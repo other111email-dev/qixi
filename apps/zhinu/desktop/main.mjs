@@ -199,12 +199,23 @@ app.whenReady().then(async () => {
     // whole run, from its start).
     setTimeout(() => (console.log(`ZHINU_SMOKE timed out at ${smokeStage()}`), app.exit(1)), 180_000).unref?.();
     smokeStep("page: waiting for live + canvas");
+    // The page's own warnings and errors, so a smoke run on another system says why a view didn't appear (the first
+    // Windows runs showed "live welcome" with no schematic and nothing else; batch 40).
+    win.webContents.on("console-message", (e) => {
+      const level = e.level ?? "";
+      if (level === "warning" || level === "error" || level === 2 || level === 3)
+        console.log(`ZHINU_SMOKE_CONSOLE ${level}: ${String(e.message).slice(0, 600)} (${e.sourceId ?? ""}:${e.lineNumber ?? ""})`);
+    });
     const deadline = Date.now() + 30_000;
     let result = "";
     while (Date.now() < deadline) {
       result = await win.webContents.executeJavaScript(`(document.querySelector(".conn-live") ? "live " : "") + (document.querySelector("canvas.viewer") ? "canvas " : "") + (document.querySelector(".chat-welcome") ? "welcome" : "")`);
       if (result.includes("live") && result.includes("canvas")) break;
       await new Promise((r) => setTimeout(r, 300));
+    }
+    if (!result.includes("canvas")) {
+      const seen = await win.webContents.executeJavaScript(`JSON.stringify({ title: document.title, location: location.href, text: (document.body?.innerText || "").replace(/\\s+/g, " ").slice(0, 700) })`).catch((e) => String(e));
+      console.log(`ZHINU_SMOKE_PAGE no schematic canvas after 30 s: ${seen}`);
     }
     // The browser tab (D0088): a locked-down <webview> loads a page (our own icon, so nothing leaves this computer).
     let browser = "";
