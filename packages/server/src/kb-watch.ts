@@ -70,7 +70,9 @@ export function watchKb(root: string, onChange: (c: KbChange) => void, opts: KbW
       if (MODEL_FILE.test(p) || existsSync(join(root, p))) continue;
       for (const d of [...itemDirs]) if (d === p || d.startsWith(`${p}/`)) { itemDirs.delete(d); removed.push(d); }
     }
-    const changed = paths.filter((p) => MODEL_FILE.test(p) || /(^|\/)README\.md$/.test(p) || removed.some((d) => d === p || d.startsWith(`${p}/`)));
+    const dirOf = (p: string) => (p.includes("/") ? p.slice(0, p.lastIndexOf("/")) : "");
+    const readme = (p: string) => /(^|\/)README\.md$/.test(p) && (!WINDOWS || isCellFile(root, p, itemDirs) || created.includes(dirOf(p)) || removed.includes(dirOf(p)));
+    const changed = paths.filter((p) => MODEL_FILE.test(p) || readme(p) || removed.some((d) => d === p || d.startsWith(`${p}/`)));
     if (!WINDOWS || changed.length || created.length || removed.length) onChange({ paths: changed, items: { created, removed } });
   };
   const seen = (rel: string) => {
@@ -78,7 +80,9 @@ export function watchKb(root: string, onChange: (c: KbChange) => void, opts: KbW
     if (SKIP.test(p)) return;
     // A folder appearing or going may carry items (a copy, a move): look again at what's under it.
     let structural = false;
-    const cellReadme = /(^|\/)README\.md$/.test(p) && (isCellReadme(root, p) || itemDirs.has(p.includes("/") ? p.slice(0, p.lastIndexOf("/")) : ""));
+    // Windows: a README's event can come while it is still being written or renamed into place, so it is read when
+    // the batch goes out (flush checks isCellFile then), not now (batch 40 q6 round 2). Elsewhere as before.
+    const cellReadme = /(^|\/)README\.md$/.test(p) && (WINDOWS || isCellReadme(root, p) || itemDirs.has(p.includes("/") ? p.slice(0, p.lastIndexOf("/")) : ""));
     if (!MODEL_FILE.test(p) && !cellReadme) {
       try { structural = statSync(join(root, p)).isDirectory(); } catch { structural = [...itemDirs].some((d) => d === p || d.startsWith(`${p}/`)); }
       if (!structural) return;

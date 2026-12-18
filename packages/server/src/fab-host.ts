@@ -6,7 +6,7 @@
  * last result is kept per design for the board view's Fab files section (`layout.fab.get`).
  */
 import { mkdirSync, writeFileSync } from "node:fs";
-import { join, resolve } from "node:path";
+import { basename, join, resolve } from "node:path";
 import { writeFabFiles } from "@zhinu/board";
 import type { FabFilesResult } from "@zhinu/core";
 import { drcLayout, type DrcEnv } from "./drc-host.ts";
@@ -20,7 +20,7 @@ export async function writeDesignFabFiles(
 ): Promise<FabFilesResult> {
   const { db, from, files: sources } = await drcLayout(env, opts.sample);
   const dir = resolve(opts.dir ?? opts.defaultDir);
-  const name = (sources[0]?.split("/").pop() ?? db.top).replace(/\.(kicad_pcb|json)$/, "").replace(/[^\w.-]+/g, "_") || "board";
+  const name = ((sources[0] ? basename(sources[0]) : undefined) ?? db.top).replace(/\.(kicad_pcb|json)$/, "").replace(/[^\w.-]+/g, "_") || "board";
   const out = writeFabFiles(db, { name, date: new Date().toISOString(), ...(opts.layers ? { layers: opts.layers } : {}) });
   mkdirSync(dir, { recursive: true });
   for (const f of out.files) writeFileSync(join(dir, f.name), f.bytes ?? f.text ?? "");

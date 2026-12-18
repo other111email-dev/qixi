@@ -126,11 +126,12 @@ describe("niulang.pad in the session", () => {
     for (let i = 0; i < 50 && !jobs.running().some((j) => j.worker === "engine:wasm"); i++) await new Promise((r) => setTimeout(r, 20));
     await new Promise((r) => setTimeout(r, 200));
     process.kill(pid, "SIGKILL");
-    await expect(busy).rejects.toThrow(/was killed \(SIGKILL\)/);
+    // Windows ends a killed process with an exit code, not a signal (batch 40 q6).
+    await expect(busy).rejects.toThrow(process.platform === "win32" ? /exited/ : /was killed \(SIGKILL\)/);
     // The session answers as before …
     expect((await b.call("niulang.items.list", {})).map((i) => i.id)).toContain("bracket");
     const listed = await b.call("jobs.list", {} as never) as { workers: { name: string; state: string; lastError?: string }[] };
-    expect(listed.workers.find((w) => w.name === "engine:wasm")).toMatchObject({ state: "crashed", lastError: expect.stringMatching(/SIGKILL/) });
+    expect(listed.workers.find((w) => w.name === "engine:wasm")).toMatchObject({ state: "crashed", lastError: expect.stringMatching(process.platform === "win32" ? /exited/ : /SIGKILL/) });
     // … and the next pad starts a new worker.
     const r = await b.call("niulang.pad", { item: "bracket", feature: "bracket-pad-1", sketch: plate, length: 20 });
     // The body is the plate (0 … 20) fused with the agent's proposed boss (−2.5 … 2.5): one 22.5 mm prism.

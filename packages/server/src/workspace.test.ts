@@ -224,7 +224,7 @@ describe("knowledge base layout (D0108)", () => {
 
     // The v6 step (run at the next start) moves both into their cells' views; they are found there, by content.
     migrateKbV6(root);
-    const v6 = scanWorkspace(root).map((d) => [d.id, d.dir.slice(root.length + 1)]);
+    const v6 = scanWorkspace(root).map((d) => [d.id, relKey(root, d.dir)]);
     expect(v6).toEqual([["my/amp", "projects/amp/amp/views/schematic"], ["demo/copy", "projects/copy/copy/views/schematic"]]);
     expect(designDir(root, "my/amp")).toBe(join(root, "projects/amp/amp/views/schematic"));
     expect(designDir(root, "demo/copy")).toBe(join(root, "projects/copy/copy/views/schematic"));

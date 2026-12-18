@@ -70,7 +70,7 @@ describe("the board's trash on the v6 cell layout (D0327, Q0008)", () => {
 
     await c.call("layout.start", { from: "board" });
     expect((await c.call("layout.get", {})).layout).toBeDefined();
-    const lay = relative(ws, layoutDirOf(dir));
+    const lay = relKey(ws, layoutDirOf(dir));
     const pcbIn = (root: string) => join(root, relative(ws, boardDirOf(dir)), "trash_board.kicad_pcb");
 
     // Remove the board (to the trash), undo (back, files too), redo: a whole-board trash with the board inside the

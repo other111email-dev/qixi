@@ -4,7 +4,7 @@ import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "no
 import { dirname, join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { fakeHome, fakeHooks, fakePayload, SIMULATES_POSIX } from "./fixture.test-helpers.ts";
-import { checkAppFiles, compareVersions, desktopEntry, detect, install, type InstallRecord, keepSetupFolder, planInstall, planUninstall, readPayload, uninstall, UNINSTALL_KEY, unpackPayloadFile } from "./install.ts";
+import { checkAppFiles, compareVersions, desktopEntry, detect, install, type InstallRecord, keepSetupFolder, planInstall, windowsSetupEntry, planUninstall, readPayload, uninstall, UNINSTALL_KEY, unpackPayloadFile } from "./install.ts";
 import { installPaths, qixiConfigDir, qixiVenvPython } from "./platform.ts";
 
 const payload = (v: string, o?: Parameters<typeof fakePayload>[1]) => {
@@ -230,6 +230,8 @@ describe("Windows (paths and commands checked with a fake runner on Linux)", () 
     expect(readFileSync(copy, "utf8")).toBe("MZ plain 2");
     expect(keepSetupFolder(e, { dir: p.setupDir, exe: "qixi-setup.exe", skip: [] })).toBe(copy);
     expect(readFileSync(copy, "utf8")).toBe("MZ plain 2");
+    // AI apps run the kept copy's MCP face as Node on its own mcp-main.ts (round 2: the Electron app's --mcp exited).
+    expect(windowsSetupEntry(e, copy)).toEqual({ command: copy, args: [join(p.setupDir, "resources", "app", "setup", "src", "mcp-main.ts")], env: { ELECTRON_RUN_AS_NODE: "1" } });
     // Setup's program missing from the folder: refused, the kept copy untouched.
     expect(() => keepSetupFolder(e, { ...folder, exe: "nope.exe" })).toThrow(/isn't in/);
     expect(readFileSync(copy, "utf8")).toBe("MZ plain 2");

@@ -14,7 +14,7 @@ import { type CellContext, findCell, libraryAdd, libraryUses, ownCellsText, plac
 import { type Actor, STANDARD_HARDWARE_LIBRARY } from "@zhinu/core";
 import { createHash } from "node:crypto";
 import { type Dirent, existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
-import { dirname, join, resolve } from "node:path";
+import { basename, dirname, join, resolve } from "node:path";
 import { measureHandlers } from "./measure.ts";
 import { cellFileAt, viewFileIn } from "./cell-files.ts";
 import { buildsPathOf, isView3dFile, writeViewNodes } from "./view-store.ts";
@@ -176,7 +176,9 @@ export function treeSignature(root: string): string {
     for (const e of entries) {
       if (e.name === ".git" || e.name === "node_modules") continue;
       const p = join(dir, e.name);
-      if (e.name === "index" && (dir.endsWith("_kb") || dir.endsWith("_kb/local"))) continue;
+      // The index Qixi rewrites on every open isn't a change. By folder names, not "/" (batch 40 q6: on Windows the
+      // index was never skipped, so the knowledge base was never kept and every item open read it all again).
+      if (e.name === "index" && (basename(dir) === "_kb" || (basename(dir) === "local" && basename(dirname(dir)) === "_kb"))) continue;
       if (e.isDirectory()) {
         h.update(`d ${p}\n`);
         walk(p);

@@ -21,7 +21,7 @@ import { app, BrowserWindow, clipboard, dialog, ipcMain, nativeTheme, protocol, 
 import { AI_APPS, aiApp, applyConnect, type ConnectPlan, connectState, type McpEntry, otherAppLines, planConnect } from "./core/connect.ts";
 import { extrasState, type ExtraId, runExtra } from "./core/extras.ts";
 import { realRunner } from "./core/files.ts";
-import { clearUnpackedPayloads, detect, type Hooks, install, keepSetupFolder, type SetupFolder, type InstallPlan, type Payload, planInstall, planUninstall, readPayload, uninstall, type UninstallOptions, unpackPayloadFile } from "./core/install.ts";
+import { clearUnpackedPayloads, detect, type Hooks, install, keepSetupFolder, windowsSetupEntry, type SetupFolder, type InstallPlan, type Payload, planInstall, planUninstall, readPayload, uninstall, type UninstallOptions, unpackPayloadFile } from "./core/install.ts";
 import { recommendFile, readRecommend, type SetupContext, status } from "./core/state.ts";
 import { CARRIED_PAYLOAD_DIRS, processContext, SETUP_VERSION } from "./context.ts";
 import { hostEnv, installPaths } from "./core/platform.ts";
@@ -54,7 +54,9 @@ const hostE = hostEnv();
  */
 function setupEntry(): McpEntry {
   if (!app.isPackaged) return { command: process.execPath, args: [app.getAppPath(), "--mcp"] };
-  if (portableFolder) return { command: join(installPaths(hostE).setupDir, portableFolder.exe), args: ["--mcp"] };
+  if (portableFolder) return windowsSetupEntry(hostE, join(installPaths(hostE).setupDir, portableFolder.exe));
+  // Windows: Setup's face runs as Node, not as the Electron app (core/install.ts windowsSetupEntry, batch 40 q6).
+  if (process.platform === "win32") return windowsSetupEntry(hostE, process.execPath);
   return { command: setupProgram(), args: ["--mcp"] };
 }
 

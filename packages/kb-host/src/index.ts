@@ -71,7 +71,9 @@ export function setRacyWindowMs(ms: number): number {
  */
 function fileStamp(st: { size: number; mtimeMs: number; ctimeMs: number; ino: number }, now: number): string {
   const stamp = `${st.size}-${st.mtimeMs}-${st.ctimeMs}-${st.ino}`;
-  return now - Math.max(st.mtimeMs, st.ctimeMs) < racyMs ? `${stamp}~racy${++racyN}` : stamp;
+  // racyMs 0 (tests) means never racy: a file time a fraction of a millisecond ahead of Date.now() (Windows keeps
+  // 100 ns times) isn't a reason then (batch 40 q6).
+  return racyMs > 0 && now - Math.max(st.mtimeMs, st.ctimeMs) < racyMs ? `${stamp}~racy${++racyN}` : stamp;
 }
 
 export function readConfig(root: string): KbConfig | undefined {

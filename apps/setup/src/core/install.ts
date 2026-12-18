@@ -346,6 +346,17 @@ export interface SetupFolder {
 }
 
 /**
+ * How an AI app starts Setup's MCP face from a packaged Windows Setup program `exe` (batch 40 q6 round 2): as Node
+ * (ELECTRON_RUN_AS_NODE=1) on Setup's own `resources/app/setup/src/mcp-main.ts` (build-setup.sh puts the app in setup/), the way Qixi's own bridge runs, not the
+ * Electron app with `--mcp`. The kept copy started with `--mcp` on GitHub's Windows runner exited before it answered
+ * (Setup run 50394542785, "Connection closed"); a GUI program's main process is the wrong place for stdio there.
+ */
+export function windowsSetupEntry(e: SetupEnv, exe: string): { command: string; args: string[]; env: Record<string, string> } {
+  const path = pathFor(e);
+  return { command: exe, args: [path.join(path.dirname(exe), "resources", "app", "setup", "src", "mcp-main.ts")], env: { ELECTRON_RUN_AS_NODE: "1" } };
+}
+
+/**
  * Keep a plain copy of Setup in `<setupDir>` (Windows; batch 40 q6) and return its program. The portable .exe unpacks
  * itself, Setup and the whole Qixi it carries, into %TEMP% on every start and removes that folder when Setup quits
  * (electron-builder 26.18.0 templates/nsis/portable.nsi: `RMDir /r $INSTDIR`, `File /r`, `ExecWait`). An AI app

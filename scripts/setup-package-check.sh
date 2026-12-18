@@ -178,7 +178,6 @@ node -e 'const r=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8"));
 qixi nosim
 
 echo "== 4. Setup's --mcp face (the program AI apps are pointed at, and the plain program)"
-mcp_progs=("$setup_prog" "$plain_setup")
 if [ "$os" = win32 ]; then
   # Not the portable download: it unpacks Setup and the whole Qixi it carries into %TEMP% on every start, and an AI
   # app gave up before it answered (Setup run 50381594641). AI apps and "Add or remove programs" run the plain copy
@@ -191,20 +190,35 @@ if [ "$os" = win32 ]; then
   for pl in qp qixi-payload; do [ ! -e "$opt/setup/resources/$pl" ] || fail "the kept copy of Setup carries the Qixi payload (resources/$pl)"; done
   MSYS_NO_PATHCONV=1 reg query "$uninstall_key" /v UninstallString | grep -qF "$kept" || fail "the uninstall entry doesn't run the kept copy of Setup"
   echo "kept Setup: $kept ($(du -sm "$opt/setup" | cut -f1) MB, no payload)"
-  mcp_progs=("$kept_u" "$plain_setup")
 fi
-for prog in "${mcp_progs[@]}"; do
-  t0=$SECONDS
-  limited "$LIMIT_PROBE" "the --mcp probe of $prog" "$tmp/mcp.out" "$tmp/mcp.err" "${fake[@]}" node --no-warnings "$here/apps/setup/src/mcp-probe.ts" "$prog" --mcp \
-    || { show "$tmp/mcp.out" "$tmp/mcp.err"; fail "--mcp of $prog"; }
+# One probe: <label> <expect: carried|installed> <extra env…> -- <command> <args…>. The probe prints the server's own
+# stderr if it fails (batch 40 q6 round 2).
+probe() {
+  local label=$1 expect=$2; shift 2
+  local extra=(); while [ "$1" != -- ]; do extra+=("$1"); shift; done; shift
+  local t0=$SECONDS
+  limited "$LIMIT_PROBE" "the MCP probe of $label" "$tmp/mcp.out" "$tmp/mcp.err" "${fake[@]}" ${extra[@]+"${extra[@]}"} node --no-warnings "$here/apps/setup/src/mcp-probe.ts" "$@" \
+    || { show "$tmp/mcp.out" "$tmp/mcp.err"; return 1; }
   cat "$tmp/mcp.out"
-  echo "--mcp of $prog answered in $((SECONDS - t0)) s"
-  if [ "$os" = win32 ] && [ "$prog" = "${kept_u:-}" ]; then
-    grep -q "installed=$version" "$tmp/mcp.out" || fail "--mcp of the kept Setup doesn't report the installed Qixi $version"
-  else
-    grep -q "carried=$version" "$tmp/mcp.out" || fail "--mcp of $prog doesn't report the carried Qixi $version"
-  fi
-done
+  echo "MCP face of $label answered in $((SECONDS - t0)) s"
+  grep -q "$expect=$version" "$tmp/mcp.out" || { echo "the MCP face of $label doesn't report $expect=$version" >&2; return 1; }
+}
+if [ "$os" = win32 ]; then
+  # On Windows the entry Setup writes runs Setup's MCP face as Node (ELECTRON_RUN_AS_NODE=1 on
+  # resources/app/setup/src/mcp-main.ts, core/install.ts windowsSetupEntry): the kept copy started with --mcp exited
+  # before it answered (Setup run 50394542785). Probed as written: the kept copy, then the plain program.
+  probe "the kept Setup" installed ELECTRON_RUN_AS_NODE=1 -- "$kept_u" "$(win "$opt/setup/resources/app/setup/src/mcp-main.ts")" \
+    || fail "the kept Setup's MCP face (as AI apps start it)"
+  probe "the plain Setup program" carried ELECTRON_RUN_AS_NODE=1 -- "$plain_setup" "$(win "$unpacked/resources/app/setup/src/mcp-main.ts")" \
+    || fail "the plain Setup program's MCP face"
+  # For the record only: the Electron app's own --mcp, which no Windows entry uses any more.
+  probe "the plain program with --mcp (not used on Windows)" carried -- "$plain_setup" --mcp \
+    && echo "note: --mcp also answers on Windows" || echo "note: --mcp of the Electron app doesn't answer on Windows (no entry uses it)"
+else
+  for prog in "$setup_prog" "$plain_setup"; do
+    probe "$prog" carried -- "$prog" --mcp || fail "--mcp of $prog"
+  done
+fi
 
 echo "== 5. Qixi's own bridge"
 cfg="$home/.config/zhinu"
