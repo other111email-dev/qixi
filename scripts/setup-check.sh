@@ -18,8 +18,10 @@ while [ $# -gt 0 ]; do
 done
 export NVM_DIR="$HOME/.nvm"
 # shellcheck disable=SC1091
-. "$NVM_DIR/nvm.sh" >/dev/null
-nvm use 24 >/dev/null
+case "$(node --version 2>/dev/null)" in   # nvm only when Node 24 isn't on PATH already (batch 40 g2)
+  v24.*) ;;
+  *) . "$NVM_DIR/nvm.sh" >/dev/null; nvm use 24 >/dev/null ;;
+esac
 tmp=$(mktemp -d "${TMPDIR:-/tmp}/zhinu-setup-check-XXXXXX")
 trap 'rm -rf "$tmp"' EXIT
 home="$tmp/home"

@@ -156,7 +156,21 @@ fi
 stub() { # stub <dir> <name> <productName> <entry>
   mkdir -p "$1"
   node -e 'const [d,n,p,v,e]=process.argv.slice(1); require("fs").writeFileSync(d+"/package.json", JSON.stringify({name:n, productName:p, version:v, private:true, type:"module", main:"main.mjs", description:p, author:"Qixi"}, null, 2))' "$1" "$2" "$3" "$version" "$4"
-  printf '// Entry written by scripts/build-setup.sh: the app is in %s.\nimport "./%s";\n' "${4%%/*}/" "$4" > "$1/main.mjs"
+  # The app is loaded with import() so a load error (a missing module, a type-stripping error) is printed, and ends a
+  # smoke run, instead of only Electron's modal error box: the first Windows Release runs hung there with no output
+  # at all (batch 40 g2). For a person the error is thrown on, so they still get Electron's box.
+  printf '%s\n' \
+    "// Entry written by scripts/build-setup.sh: the app is in ${4%%/*}/." \
+    'import { appendFileSync } from "node:fs";' \
+    'try {' \
+    "  await import(\"./$4\");" \
+    '} catch (e) {' \
+    '  const m = "Qixi could not load: " + (e && e.stack || e);' \
+    '  try { process.stderr.write(m + "\n"); } catch {}' \
+    '  try { if (process.env.ZHINU_SMOKE_LOG) appendFileSync(process.env.ZHINU_SMOKE_LOG, "ZHINU_SMOKE_STEP load-failed\n" + m + "\n"); } catch {}' \
+    '  if (process.env.ZHINU_SMOKE) process.exit(1);' \
+    '  throw e;' \
+    '}' > "$1/main.mjs"
   mkdir -p "$1/$(dirname "$4")"; : > "$1/$4"
 }
 config() { # config <file> <appId> <productName> <executable> <appDir> <outDir> <target> <artifactName or "">
@@ -200,7 +214,10 @@ adhoc_sign() {
   [ "$os" = darwin ] || return 0
   # Mach-O files among the resources (ngspice, its code models, native Node modules) first: --deep only reaches
   # nested code in the bundle's standard places.
-  find "$1/Contents/Resources" -type f \( -perm -u+x -o -name '*.node' -o -name '*.dylib' -o -name '*.cm' -o -name '*.so' \) -print0 |
+  # A nested .app (Qixi.app inside Setup's payload) is skipped: it was signed whole before it was copied in, and
+  # re-signing its files one by one breaks its seal ("a sealed resource is missing or invalid" in Electron
+  # Framework.framework, the installed Qixi.app on the first macOS Release runs, batch 40 g2).
+  find "$1/Contents/Resources" -name '*.app' -prune -o -type f \( -perm -u+x -o -name '*.node' -o -name '*.dylib' -o -name '*.cm' -o -name '*.so' \) -print0 |
     while IFS= read -r -d '' f; do if file -b "$f" | grep -q Mach-O; then codesign --force --sign - "$f"; fi; done
   codesign --force --deep --sign - "$1"
 }

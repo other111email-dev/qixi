@@ -19,7 +19,11 @@ here=$(cd "$(dirname "$0")/.." && pwd)
 appimage=$(realpath "${1:?usage: setup-appimage-check.sh <AppImage> [--keep]}"); keep=${2:-}
 export NVM_DIR="$HOME/.nvm"
 # shellcheck disable=SC1091
-[ -s "$NVM_DIR/nvm.sh" ] && { . "$NVM_DIR/nvm.sh" >/dev/null; nvm use 24 >/dev/null; }
+# nvm only when the Node on PATH isn't 24 already (GitHub's runners have nvm without 24; batch 40 g2)
+case "$(node --version 2>/dev/null)" in
+  v24.*) ;;
+  *) [ -s "$NVM_DIR/nvm.sh" ] && { . "$NVM_DIR/nvm.sh" >/dev/null; nvm use 24 >/dev/null; } ;;
+esac
 tmp=$(mktemp -d "${TMPDIR:-/tmp}/qixi-setup-appimage-XXXXXX")
 # The Qixi the bridge starts (step 5) runs on its own: stopped on the way out, whatever happened.
 stop_bg() { pkill -9 -f "^$tmp/home/.local/opt/qixi/app/qixi --background\$" 2>/dev/null || true; local pid; pid=$(node -e 'try{console.log(JSON.parse(require("fs").readFileSync(process.argv[1],"utf8")).pid)}catch{}' "$tmp/home/.config/zhinu/server.json" 2>/dev/null || true); [ -n "$pid" ] && kill "$pid" 2>/dev/null || true; }
