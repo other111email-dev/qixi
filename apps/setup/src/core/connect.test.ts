@@ -9,7 +9,8 @@ import { qixiVenv, qixiVenvPython, setupStateDir } from "./platform.ts";
 import { readRecommend, recommend } from "./state.ts";
 
 const SETUP = { command: "/opt/Qixi-Setup.AppImage", args: ["--mcp"] };
-const QIXI = { command: "/home/t/.local/opt/qixi/app/qixi", args: ["--mcp-bridge"] };
+// Qixi's own bridge as install.json holds it (batch 40 c2): the installed program, run as Node, on the bridge's main.ts.
+const QIXI = { command: "/home/t/.local/opt/qixi/app/qixi", args: ["/home/t/.local/opt/qixi/app/resources/app/qixi/packages/mcp/src/main.ts"], env: { ELECTRON_RUN_AS_NODE: "1" } };
 
 describe("config files on every system", () => {
   it("knows each app's file", () => {
@@ -65,12 +66,32 @@ describe("connect your AI", () => {
     expect(applyConnect(e, planConnect(e, "claude-code", SETUP)).ok).toBe(true);
     const sw = planConnect(e, "claude-code", QIXI);
     expect(sw.before).toEqual({ type: "stdio", command: SETUP.command, args: ["--mcp"] });
-    expect(sw.after).toEqual({ type: "stdio", command: QIXI.command, args: ["--mcp-bridge"] });
+    expect(sw.after).toEqual({ type: "stdio", command: QIXI.command, args: QIXI.args, env: QIXI.env });
     expect(applyConnect(e, sw).ok).toBe(true);
     expect(connectState(e, AI_APPS[1]!, SETUP, QIXI)).toBe("connected-qixi");
     expect(applyConnect(e, planConnect(e, "claude-code", QIXI, "remove")).ok).toBe(true);
     expect(JSON.parse(readFileSync(join(e.home, ".claude.json"), "utf8"))).toEqual({ numStartups: 3, mcpServers: {} });
     expect(readdirSync(join(setupStateDir(e), "backups", "claude-code")).length).toBeGreaterThanOrEqual(2);
+  });
+
+  it("switches every one of the four apps to Qixi's own bridge: the installed program, never Setup's (batch 40 c2)", () => {
+    const e = fakeHome();
+    mkdirSync(join(e.home, ".config", "Claude"), { recursive: true });
+    mkdirSync(join(e.home, ".claude"));
+    mkdirSync(join(e.home, ".copilot"));
+    for (const id of ["claude-desktop", "claude-code", "copilot-cli", "vscode"] as const) {
+      const plan = planConnect(e, id, QIXI);
+      expect(plan.action === "write" || plan.action === "none").toBe(true); // VS Code shares Copilot CLI's file and entry
+      const after = plan.after as { command: string; args: string[]; env: Record<string, string> };
+      expect(after.command).toBe(QIXI.command);
+      expect(after.args).toEqual(QIXI.args);
+      expect(after.env).toEqual({ ELECTRON_RUN_AS_NODE: "1" });
+      expect(JSON.stringify(after)).not.toContain("Setup");
+      if (plan.action === "write") expect(applyConnect(e, plan).ok).toBe(true);
+      expect(connectState(e, AI_APPS.find((a) => a.id === id)!, SETUP, QIXI)).toBe("connected-qixi");
+    }
+    // Claude Code's own command line for the same entry, with the env first (its docs).
+    expect(planConnect(e, "claude-code", QIXI).command).toContain("--env ELECTRON_RUN_AS_NODE=1 --transport stdio --scope user qixi --");
   });
 
   it("refuses to write if the file changed after it was shown", () => {

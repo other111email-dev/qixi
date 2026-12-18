@@ -27,7 +27,8 @@ function looseShape(schema: Record<string, unknown>): Record<string, z.ZodType> 
 }
 
 export interface BridgeOptions {
-  url: string;
+  /** The session's address, or how to find it for each new connection (find-qixi.ts: server.json, starting Qixi, Q0051). */
+  url: string | (() => Promise<string>);
   /** Who the agent is; resolved lazily (the MCP client's name is only known after it connects). */
   actor: () => Actor;
   /** Which design (D0189): follow a window, or one of its own; by default its person's window used last. */
@@ -125,13 +126,15 @@ export function registerTools(server: McpServer, opts: BridgeOptions): Bridge {
   };
   const link = new SessionLink(async () => {
     let c: SessionClient;
+    // Where Qixi is, looked up again for each connection (it may have moved to another port, or been started now).
+    const url = typeof opts.url === "string" ? opts.url : await opts.url();
     try {
       // 15 s: a busy computer (or Zhinü's dev server starting) can take more than a few seconds to answer.
       const actor = opts.actor();
       connectedAs = JSON.stringify(actor);
-      c = await connectSession(opts.url, actor, WebSocket as never, 15_000, { kind: "mcp" }, opts.join);
+      c = await connectSession(url, actor, WebSocket as never, 15_000, { kind: "mcp" }, opts.join);
     } catch {
-      throw new Error(`Couldn't reach Zhinü at ${opts.url} (tried for 15 s). It may not be running: ask the user to open Zhinü (app menu, or \`pnpm --filter @zhinu/web dev\`), then try again. The next tool call tries again by itself.`);
+      throw new Error(`Couldn't reach Qixi at ${url} (tried for 15 s). It may not be running: ask the user to open Qixi (app menu, or \`scripts/qixi-server.sh\` in a source checkout), then try again. The next tool call tries again by itself.`);
     }
     await watch(c);
     return c;

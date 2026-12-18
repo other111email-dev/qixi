@@ -20,6 +20,15 @@ import { readFileSync } from "node:fs";
 import { randomUUID } from "node:crypto";
 import { type FromWorker, type JobFailure, type JobInfo, type ToWorker, WORKER_PROTOCOL, type WorkerInfo, withoutKbEnv } from "@zhinu/core";
 
+/**
+ * A worker started as `process.execPath` (the router, the pour filler) inside the desktop app is Electron's own
+ * program: without ELECTRON_RUN_AS_NODE it would start a second Qixi (which the single-instance lock turns into
+ * focusing the first) instead of running the worker script. With it, Electron runs as plain Node (Q0051).
+ */
+export function childEnv(command: string, env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
+  return process.versions["electron"] && command === process.execPath ? { ...env, ELECTRON_RUN_AS_NODE: "1" } : env;
+}
+
 export class JobError extends Error {
   readonly reason: JobFailure;
   /** What the program printed before it ended (one-shot jobs). */
@@ -203,7 +212,7 @@ export class JobRunner {
     const done = new Promise<RunResult>((resolve, reject) => {
       let stdout = "", stderr = "";
       try {
-        child = spawn(spec.command, spec.args ?? [], { cwd: spec.cwd, env: spec.env ?? withoutKbEnv(process.env), stdio: ["ignore", "pipe", "pipe"], windowsHide: true });
+        child = spawn(spec.command, spec.args ?? [], { cwd: spec.cwd, env: childEnv(spec.command, spec.env ?? withoutKbEnv(process.env)), stdio: ["ignore", "pipe", "pipe"], windowsHide: true });
       } catch (e) {
         this.end(info.id, "failed", { error: (e as Error).message });
         reject(new JobError("failed", `${spec.command} didn't start: ${(e as Error).message}`));
@@ -329,7 +338,7 @@ export class Worker {
     this.state = "starting";
     this.stderr = "";
     this.startedAt = new Date().toISOString();
-    const child = spawn(this.spec.command, this.spec.args ?? [], { cwd: this.spec.cwd, env: this.spec.env ?? withoutKbEnv(process.env), stdio: ["pipe", "pipe", "pipe"], windowsHide: true });
+    const child = spawn(this.spec.command, this.spec.args ?? [], { cwd: this.spec.cwd, env: childEnv(this.spec.command, this.spec.env ?? withoutKbEnv(process.env)), stdio: ["pipe", "pipe", "pipe"], windowsHide: true });
     this.child = child;
     // Writing to a worker that just died: its exit handler reports it, the pipe error is not news.
     child.stdin!.on("error", () => undefined);

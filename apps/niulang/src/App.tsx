@@ -15,7 +15,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { DockviewReact, type DockviewApi, type IDockviewPanelProps, themeAbyssSpaced, themeLightSpaced } from "dockview-react";
 import "dockview-react/dist/styles/dockview.css";
-import { drawMode, FilesWindow, sessionAcrossStore, setKeyStripHidden, filesWindow, onOpenHotkeyIndex, useFilesTab, PanelInkTarget, pressKey, registerCommands, useLeavesMarker, settingsCommands, settingsSection, setUpWindows, ShellBar, UniversalInk, useDrawing, useFeaturesState, useRecent, windowActions, WindowTab, type WindowSetup } from "@qixi/workbench";
+import { drawMode, FilesWindow, sessionAcrossStore, setKeyStripHidden, filesWindow, onOpenHotkeyIndex, useFilesTab, PanelInkTarget, pressKey, registerCommands, registerOtherAppCommand, useLeavesMarker, settingsCommands, settingsSection, setUpWindows, ShellBar, UniversalInk, useDrawing, useFeaturesState, useRecent, windowActions, WindowTab, type WindowSetup } from "@qixi/workbench";
 import { useTheme } from "@qixi/ui";
 import { type Actor, keymapOf, showCombo } from "@zhinu/core";
 import { niulangChatInk } from "./chat.ts";
@@ -286,6 +286,8 @@ function Connected({ client, me, theme }: { client: NiulangClient; me: Actor; th
   const stateNow = useRef(state);
   stateNow.current = state;
   useEffect(() => registerCommands(drawingCommands(() => stateNow.current, keymap.drawing?.[0])), [keymap.drawing?.[0]]);
+  // "Open Zhinü" (Qixi Q0051): the other app in its own window, when the Qixi server serves both.
+  useEffect(() => registerOtherAppCommand("niulang"), []);
   useEffect(() => registerCommands([{ id: "library.open", title: "Open the library", words: ["library", "standard hardware", "screw", "nut", "washer", "standoff", "fastener", "iso"], where: "Library", run: () => api.current && addWindow(api.current, "library") }]), []);
   const settingsValue = useMemo(() => ({ prefs, setPrefs, keymap, theme: { choice: theme.choice, set: theme.setChoice } }), [prefs, keymap, theme.choice]);
 

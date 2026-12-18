@@ -6,7 +6,7 @@
  */
 import { useLibraryFromUrl } from "./library-cells.ts";
 import { WhiteboardPanel } from "./sketch/WhiteboardPanel.tsx";
-import { agentInkView, inkPlayback, onOpenHotkeyIndex, pressKey, registerCommands, setKeyStripHidden, settingsCommands, settingsSection } from "@qixi/workbench";
+import { agentInkView, inkPlayback, onOpenHotkeyIndex, pressKey, registerCommands, registerOtherAppCommand, setKeyStripHidden, settingsCommands, settingsSection } from "@qixi/workbench";
 import { schematicCommands } from "./schematic-commands.ts";
 import { AddCell } from "./AddCell.tsx";
 import { actionEdits, actorLabel, APP_ACTIONS, CIRCUIT_FILE, type EditAction, defaultExplorerRoots, EXPLORER_ROOTS_VERSION, type ExplorerRoot, type ExplorerRoots, moduleOfPanel, moveRoot, rootKey, showCombo } from "@zhinu/core";
@@ -1254,6 +1254,8 @@ function Shell({ api }: { api: React.RefObject<DockviewApi | null> }) {
     { id: "zhinu.simulation", title: "Simulation window", words: ["simulate", "simulation", "ngspice", "sweep", "corners", "ade", "assembler", "testbench", "results"], where: "Zhinü", run: () => window.dispatchEvent(new CustomEvent("zhinu-panel", { detail: "simulate" })) },
     { id: "zhinu.faults", title: "Faults", words: ["faults", "fmea", "failure modes", "coverage"], where: "Zhinü", run: () => window.dispatchEvent(new CustomEvent("zhinu-panel", { detail: "faults" })), hidden: () => !has.current("faults") },
   ]), []);
+  // "Open Niulang" (Qixi Q0051): the other app in its own window, when the Qixi server serves both.
+  useEffect(() => registerOtherAppCommand("zhinu"), []);
   useEffect(() => installAppKeys(window), []);
   // Files dragged onto the window import them (KiCad, Altium, netlists; D0112).
   const [dragging, setDragging] = useState(false);

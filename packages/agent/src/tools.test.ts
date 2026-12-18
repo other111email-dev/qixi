@@ -23,6 +23,15 @@ describe("agent tools", () => {
     expect((await runTool("get_part", { ref: "R1" }, noSession)).text).toMatch(/No cell is open/);
   });
 
+  it("sim_setup and its siblings say no cell is open, as simulate does (batch 39 trial: a TypeError came back)", async () => {
+    // A fresh server with no cell open: the call would reach the server and fail on the missing cell; the tool must say what to do instead.
+    for (const [name, args] of [["sim_setup", {}], ["sim_setup_edit", { undo: true }], ["sim_setup_run", {}]] as const) {
+      const r = await runTool(name, args, noSession);
+      expect(r.isError, name).toBe(true);
+      expect(r.text, name).toMatch(/No cell is open\. Use list_cells and open_cell first/);
+    }
+  });
+
   it("names unknown arguments instead of ignoring them (dry run 2's G37, D0407)", async () => {
     // find_library_part takes kind / value / package / …, not query: an error naming it, not the whole library.
     const r = await runTool("find_library_part", { query: "usb connector" }, noSession);

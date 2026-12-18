@@ -41,7 +41,7 @@ export { diagnosisHandlers, planText, stepText, type DiagnosisHost } from "./dia
 export { LabHostState } from "./lab.ts";
 export { handleApi, serveApp } from "./http.ts";
 export { lan, startLan } from "./lan.ts";
-export { addonFiles, FeaturesHost, resolveFeatures, storeFeature, userFeaturesFile, workspaceFeaturesFile } from "./features.ts";
+export { addonFiles, FeaturesHost, resolveFeatures, setInstalledDefaultFeatures, storeFeature, userFeaturesFile, workspaceFeaturesFile } from "./features.ts";
 export { defaultKb, kbChoice, rememberKb, designDir, migrateToKb, readProjectDir, knowledgeDir } from "./workspace.ts";
 export { readLayoutPath, readLayoutView, writeLayoutView, hasLayout, kicadFootprintCell, installLayoutFootprintSource } from "./layout-store.ts";
 export { migrateLibraryFolders, migrationLine, type LibraryMigration } from "./library-migrate.ts";
@@ -274,6 +274,12 @@ export function attachSession(http: Server, roots: DesignRoots, opts: HostOption
       socket.destroy();
       return;
     }
+    // A page of another site open in a browser on this computer may not drive the session (cross-site WebSocket, Q0051):
+    // only pages served from this computer's own addresses, or programs that send no Origin (the MCP bridge, tests).
+    if (isLocal(req) && !localOrigin(req.headers.origin)) {
+      socket.destroy();
+      return;
+    }
     wss.handleUpgrade(req, socket, head, (ws) => session.connect(ws, { userAgent: String(req.headers["user-agent"] ?? "") }));
   });
   // Don't lose the last second of changes when the server stops.
@@ -292,6 +298,21 @@ export function attachSession(http: Server, roots: DesignRoots, opts: HostOption
     process.exit(143);
   });
   return session;
+}
+
+/**
+ * Whether a WebSocket's Origin may use the session from this computer (Q0051): none (a program, not a page), or a
+ * page from localhost, 127.0.0.1 or [::1] on any port (Zhinü's and Niulang's own pages, their dev servers). Any other
+ * site, `null` (a file or a sandboxed frame) and anything unparsable are refused.
+ */
+export function localOrigin(origin: string | undefined): boolean {
+  if (origin === undefined || origin === "") return true;
+  try {
+    const u = new URL(origin);
+    return (u.protocol === "http:" || u.protocol === "https:") && ["localhost", "127.0.0.1", "[::1]"].includes(u.hostname);
+  } catch {
+    return false;
+  }
 }
 
 /** Whether a request comes from this computer (the session and its API refuse other machines, D0076). */

@@ -12,13 +12,17 @@
  * (packages/server/src/jobs.ts). Each app's Vite keeps its own HMR socket on the one HTTP server (Vite
  * tells them apart by base path).
  *
- * `pages: false` serves only the session (tests, `zhinu serve`-like use without a UI).
+ * `pages: false` serves only the session (tests, `zhinu serve`-like use without a UI). `pages: "built"` serves both
+ * apps' built pages (`vite build`, Niulang with base /niulang/) from their `dist/` folders, with the same routes and
+ * the same session: what the installed Qixi runs (Q0051), with no Vite in the process.
  */
+import { createReadStream, existsSync, statSync } from "node:fs";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
-import { resolve } from "node:path";
+import { extname, join, normalize, resolve, sep } from "node:path";
+import { kbFile } from "@niulang/kb";
 import { niulangAddon } from "@niulang/kb/session-addon";
-import { attachSession, defaultRoots, defaultKb, handleApi, type Session } from "@zhinu/server";
+import { attachSession, defaultRoots, defaultKb, handleApi, type HostOptions, isLocal, type Session } from "@zhinu/server";
 
 export const REPO = resolve(import.meta.dirname, "../../..");
 export const NIULANG_BASE = "/niulang/";
@@ -28,8 +32,82 @@ export interface QixiOptions {
   port?: number;
   /** The workspace (a knowledge base folder): default $ZHINU_KB, else Zhinü's (D0040). */
   workspace?: string;
-  /** Serve the two apps' pages (default true). */
-  pages?: boolean;
+  /** Serve the two apps' pages (default true: their Vite dev servers); "built": their `dist/` folders (Q0051). */
+  pages?: boolean | "built";
+  /** With pages "built": the two apps' build folders (default each app's `dist/` in this checkout). */
+  dist?: { zhinu?: string; niulang?: string };
+  /** When `port` is taken: listen on a free port instead of failing (the installed Qixi, Q0051: 5173 first). */
+  portFallback?: boolean;
+  /** Passed to the session (the desktop app's OS keychain for distributor keys, D0101). */
+  host?: Omit<HostOptions, "addons" | "workspace">;
+}
+
+/** Where each app's built pages are in this checkout (`pnpm --filter @qixi/server-app build:pages`). */
+export const BUILT = { zhinu: resolve(REPO, "apps/zhinu/web/dist"), niulang: resolve(REPO, "apps/niulang/dist") };
+
+const TYPES: Record<string, string> = {
+  ".html": "text/html; charset=utf-8", ".js": "text/javascript", ".mjs": "text/javascript", ".css": "text/css", ".svg": "image/svg+xml",
+  ".json": "application/json", ".webmanifest": "application/manifest+json", ".woff2": "font/woff2", ".woff": "font/woff", ".ttf": "font/ttf",
+  ".png": "image/png", ".ico": "image/x-icon", ".wasm": "application/wasm", ".map": "application/json", ".txt": "text/plain; charset=utf-8",
+};
+
+/**
+ * A file of a built app for a path under its base, or its index.html (a single-page app: deep links like
+ * /niulang/item/x load the page, which routes itself). Never a file outside `dist` (`..`, encoded or not).
+ */
+export function builtFile(dist: string, rel: string): string | undefined {
+  let p: string;
+  try {
+    p = decodeURIComponent(rel);
+  } catch {
+    return undefined;
+  }
+  const root = resolve(dist);
+  const file = normalize(join(root, p));
+  if (file !== root && !file.startsWith(root + sep)) return undefined;
+  if (existsSync(file) && statSync(file).isFile()) return file;
+  // A missing asset is a 404, not the page (a stale page asking for last build's chunk would otherwise get HTML as JS).
+  if (/\.[a-z0-9]+$/i.test(p) && !p.endsWith(".html")) return undefined;
+  const index = join(root, "index.html");
+  return existsSync(index) ? index : undefined;
+}
+
+function sendFile(res: ServerResponse, file: string) {
+  // index.html is never cached (a new build's page finds its new chunks); hashed assets may be.
+  const page = file.endsWith(".html");
+  res.writeHead(200, { "content-type": TYPES[extname(file)] ?? "application/octet-stream", "content-length": statSync(file).size, "cache-control": page ? "no-cache" : "max-age=3600" });
+  createReadStream(file).pipe(res);
+}
+
+/** The built pages (pages: "built"): Zhinü at /, Niulang under /niulang/, the workspace's files at /kb-file/, Zhinü's /api/*. */
+function builtPages(dist: { zhinu: string; niulang: string }, workspace: string, roots: ReturnType<typeof defaultRoots>): { zhinu: Middleware; niulang: Middleware } {
+  for (const [app, d] of Object.entries(dist))
+    if (!existsSync(join(d, "index.html"))) throw new Error(`${app}'s built pages aren't in ${d} (run pnpm --filter @qixi/server-app build:pages)`);
+  const notFound = (res: ServerResponse) => {
+    res.writeHead(404, { "content-type": "text/plain" });
+    res.end("Not found\n");
+  };
+  return {
+    zhinu: (req, res) => {
+      if (handleApi(roots, req, res)) return;
+      const path = new URL(req.url ?? "/", "http://localhost").pathname;
+      const f = builtFile(dist.zhinu, path);
+      return f ? sendFile(res, f) : notFound(res);
+    },
+    niulang: (req, res) => {
+      const path = new URL(req.url ?? "/", "http://localhost").pathname;
+      if (path.startsWith("/kb-file/")) {
+        // The workspace's files (STEP for the 3D view), for this computer only, like the session and its API.
+        if (!isLocal(req)) return notFound(res);
+        const abs = kbFile(workspace, path.slice("/kb-file/".length));
+        if (!abs) return notFound(res);
+        res.writeHead(200, { "content-type": "application/octet-stream", "content-length": statSync(abs).size, "cache-control": "no-cache" });
+        return void createReadStream(abs).pipe(res);
+      }
+      const f = builtFile(dist.niulang, path.slice(NIULANG_BASE.length - 1));
+      return f ? sendFile(res, f) : notFound(res);
+    },
+  };
 }
 
 export interface QixiServer {
@@ -84,9 +162,13 @@ export async function startQixiServer(opts: QixiOptions = {}): Promise<QixiServe
   });
 
   // One session for both apps, with Niulang's add-on (gated like any add-on, D0127).
-  const session = attachSession(http, roots, { workspace, addons: [niulangAddon()] });
+  const session = attachSession(http, roots, { ...opts.host, workspace, addons: [niulangAddon()] });
 
-  if (opts.pages ?? true) {
+  if (opts.pages === "built") {
+    const built = builtPages({ zhinu: opts.dist?.zhinu ?? BUILT.zhinu, niulang: opts.dist?.niulang ?? BUILT.niulang }, workspace, roots);
+    zhinu = built.zhinu;
+    niulang = built.niulang;
+  } else if (opts.pages ?? true) {
     const { createServer: vite } = await import("vite");
     const z = await vite({
       configFile: resolve(REPO, "apps/zhinu/web/vite.config.ts"),
@@ -109,10 +191,25 @@ export async function startQixiServer(opts: QixiOptions = {}): Promise<QixiServe
   }
 
   const port = opts.port ?? Number(process.env["QIXI_PORT"] ?? 5173);
-  await new Promise<void>((ok, fail) => {
-    http.once("error", fail);
-    http.listen(port, "127.0.0.1", () => ok());
+  const listen = (p: number) => new Promise<void>((ok, fail) => {
+    const onError = (e: Error) => fail(e);
+    http.once("error", onError);
+    http.listen(p, "127.0.0.1", () => {
+      http.off("error", onError);
+      ok();
+    });
   });
+  try {
+    await listen(port);
+  } catch (e) {
+    // Port taken (another program, or a Qixi of someone else on this computer): any free port (Q0051).
+    if (!opts.portFallback || (e as NodeJS.ErrnoException).code !== "EADDRINUSE" || port === 0) {
+      session.jobs.close();
+      for (const c of closers) await c().catch(() => undefined);
+      throw e;
+    }
+    await listen(0);
+  }
   return {
     http, session, workspace,
     port: (http.address() as AddressInfo).port,

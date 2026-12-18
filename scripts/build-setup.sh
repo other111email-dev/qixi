@@ -24,7 +24,7 @@
 #
 # Steps:
 #   1. the release copy (build-release.sh), then `pnpm install --offline` there (else `pnpm install`) and Zhinü's web build;
-#   2. the Qixi tree: the release copy's tracked files plus the web build, with production dependencies only
+#   2. the Qixi tree: the release copy's tracked files plus both apps' web builds (Zhinü, Niulang at /niulang/: Q0051), with production dependencies only
 #      (`pnpm install --prod`); pnpm's links stay links (relative), so the TypeScript Node runs directly stays outside
 #      node_modules (Node won't strip types there);
 #   3. the Qixi app: electron-builder `dir` (Electron 45.1.0 from the local install, no download) around a one-line
@@ -107,8 +107,11 @@ if [ -z "$version" ]; then
   [ -n "$version" ] || { echo "build-setup: no version in $rel/RELEASE-NOTES.md: pass --version" >&2; exit 1; }
 fi
 echo "build-setup: Qixi $version from $rel"
-(cd "$rel" && { pnpm install --frozen-lockfile --offline || pnpm install --frozen-lockfile; } && pnpm --filter @zhinu/web build)
+# Both apps' pages (Q0051): the installed Qixi is the Qixi server, Zhinü at / and Niulang at /niulang/.
+(cd "$rel" && { pnpm install --frozen-lockfile --offline || pnpm install --frozen-lockfile; } && pnpm --filter @zhinu/web build && pnpm --filter @niulang/app build)
 [ -f "$rel/apps/zhinu/web/dist/index.html" ] || { echo "build-setup: Zhinü's web build is missing" >&2; exit 1; }
+[ -f "$rel/apps/niulang/dist/index.html" ] || { echo "build-setup: Niulang's web build is missing" >&2; exit 1; }
+grep -q 'src="/niulang/' "$rel/apps/niulang/dist/index.html" || { echo "build-setup: Niulang's pages weren't built for /niulang/" >&2; exit 1; }
 builder="$rel/apps/setup/node_modules/.bin/electron-builder"
 electron_dist="$rel/apps/setup/node_modules/electron/dist"
 # Electron's runtime: its install script unpacks it from Electron's download cache; pnpm may skip it on a reused install.
@@ -125,7 +128,11 @@ tree="$work/qixi-tree"
 mkdir -p "$tree"
 git -C "$rel" ls-files -z | (cd "$rel" && xargs -0 cp --parents -a -t "$tree")
 cp -a "$rel/apps/zhinu/web/dist" "$tree/apps/zhinu/web/dist"
-(cd "$tree" && CI=1 pnpm install --prod --frozen-lockfile --offline)
+cp -a "$rel/apps/niulang/dist" "$tree/apps/niulang/dist"
+# Offline first (this machine's store has everything); a fresh CI runner's cache lacks some metadata, so then online.
+(cd "$tree" && { CI=1 pnpm install --prod --frozen-lockfile --offline || CI=1 pnpm install --prod --frozen-lockfile; })
+# Qixi's own MCP bridge ships in the tree (batch 40 c2): it runs on Qixi's Electron as Node, so testers need no Node.
+[ -f "$tree/packages/mcp/src/main.ts" ] && [ -d "$tree/packages/mcp/node_modules/@modelcontextprotocol/sdk" ] || { echo "build-setup: the MCP bridge (packages/mcp) or its dependencies aren't in the Qixi tree" >&2; exit 1; }
 # Links stay inside the tree they ship in (fixS): an absolute one would break once moved, and a relative one climbing
 # out of the tree would point into the installing person's own folders. Windows: links don't ship as links (n5): the
 # Qixi tree's become a list (below), Setup's are copied by electron-builder's archive.
@@ -162,6 +169,9 @@ config() { # config <file> <appId> <productName> <executable> <appDir> <outDir> 
       ...(os === "win32" ? { win: { target: [target], ...(artifactName ? { artifactName } : {}) }, portable: { ...(artifactName ? { artifactName } : {}) } } : {}),
       // macOS: unsigned by electron-builder (identity null); this script signs ad hoc with codesign afterwards.
       ...(os === "darwin" ? { mac: { target: [target], identity: null, hardenedRuntime: false, category: "public.app-category.developer-tools" } } : {}) };
+    // The Qixi icon (batch 40 c3): a folder of <n>x<n>.png for Linux, icon.ico for Windows, icon.icns for macOS.
+    const ic = process.env.QIXI_ICONS;
+    if (ic) { if (c.linux) c.linux.icon = ic; if (c.win) c.win.icon = `${ic}/icon.ico`; if (c.mac) c.mac.icon = `${ic}/icon.icns`; }
     require("fs").writeFileSync(f, JSON.stringify(c, null, 2));
   ' "$@" "$electron_dist" "$electron_version" "$os"
 }
@@ -194,6 +204,20 @@ program() { # program <app> <executableName>
   esac
 }
 
+# The Qixi icon (batch 40 c3): PNGs, icon.ico and icon.icns made from Zhinü's icon.svg by the Electron this build uses
+# (scripts/make-icons.mjs; no new tool), for the Qixi app, Setup and the Linux menu entry. Without them (no font with
+# the icon's 织, exit 3; any other failure) both keep Electron's icon: a warning, not a stop.
+icons=""
+icon_flags=()   # Linux: no setuid sandbox helper in node_modules; no display (CI) → Chromium's headless platform
+if [ "$os" = linux ]; then icon_flags=(--no-sandbox); [ -n "${DISPLAY:-}${WAYLAND_DISPLAY:-}" ] || icon_flags+=(--ozone-platform=headless); fi
+if [ -f "$tree/apps/zhinu/web/public/icon.svg" ] &&
+  env -u ELECTRON_RUN_AS_NODE "$electron_dist/$electron_bin" ${icon_flags[@]+"${icon_flags[@]}"} "$here/scripts/make-icons.mjs" "$tree/apps/zhinu/web/public/icon.svg" "$work/icons"; then
+  icons=$(jspath "$work/icons")
+else
+  echo "build-setup: warning: no Qixi icon made (above): the apps keep Electron's icon" >&2
+fi
+export QIXI_ICONS="$icons"   # read by config()
+
 # 3. the Qixi app
 stub "$work/qixi-stub" qixi Qixi "qixi/apps/zhinu/desktop/main.mjs"
 config "$work/qixi.json" org.qixi.app Qixi qixi "$work/qixi-stub" "$work/qixi-out" dir ""
@@ -222,15 +246,24 @@ if [ -f "$work/app-links.json" ]; then cp "$work/app-links.json" "$payload/app-l
 kb=$(sed -n 's/^export const KB_SCHEMA_VERSION = \([0-9]*\);.*/\1/p' "$rel/packages/kb/src/types.ts")
 icon=""
 if [ "$os" = linux ]; then icon="resources/app/qixi/apps/zhinu/web/dist/icon.svg"; [ -f "$payload/app/$icon" ] || icon=""; fi
+# The menu entry's icon as a PNG when one was made (batch 40 c3): no SVG text for the desktop to render with its fonts.
+if [ "$os" = linux ] && [ -n "$icons" ]; then mkdir -p "$payload/app/resources/icons" && cp "$work/icons/"*.png "$payload/app/resources/icons/" && icon="resources/icons/512x512.png"; fi
+# Qixi's own MCP bridge (batch 40 c2, Q0049 point 11): the installed program run as Node on the bridge's main.ts. Setup
+# fills in {exe} (the program's full path) and {app} (the app folder) when it installs.
+case "$os" in darwin) bridge_main="{app}/Contents/Resources/app/qixi/packages/mcp/src/main.ts" ;; *) bridge_main="{app}/resources/app/qixi/packages/mcp/src/main.ts" ;; esac
 node -e '
-  const [f, version, kb, icon, platform, arch, app, executable, links] = process.argv.slice(1);
+  const [f, version, kb, icon, platform, arch, app, executable, links, bridge] = process.argv.slice(1);
   // Format 2 only when the folder links come as a list (Windows); otherwise 1, which every Setup reads.
-  const m = { payloadSchemaVersion: links ? 2 : 1, product: "Qixi", version, ...(kb ? { kbSchemaVersion: Number(kb) } : {}), platform, arch, app, executable, ...(icon ? { icon } : {}), ...(links ? { links } : {}) };
+  const mcp = { command: "{exe}", args: [bridge], env: { ELECTRON_RUN_AS_NODE: "1" } };
+  const m = { payloadSchemaVersion: links ? 2 : 1, product: "Qixi", version, ...(kb ? { kbSchemaVersion: Number(kb) } : {}), platform, arch, app, executable, ...(icon ? { icon } : {}), ...(links ? { links } : {}), mcp };
   require("fs").writeFileSync(f, JSON.stringify(m, null, 2) + "\n");
-' "$payload/qixi-payload.json" "$version" "$kb" "$icon" "$os" "$arch" "$app_name" "$exe" "$links"
+' "$payload/qixi-payload.json" "$version" "$kb" "$icon" "$os" "$arch" "$app_name" "$exe" "$links" "$bridge_main"
 
 # 5. Setup, carrying the payload: an AppImage (Linux), a portable .exe (Windows), a zipped .app (macOS)
-(cd "$rel" && CI=1 pnpm --filter @qixi/setup deploy --prod --legacy --offline "$work/setup-tree")
+# Offline first; on a fresh CI runner `deploy` needs metadata the cache lacks (batch 40 g1: cors), so then online
+# into an emptied folder.
+(cd "$rel" && { CI=1 pnpm --filter @qixi/setup deploy --prod --legacy --offline "$work/setup-tree" \
+  || { rm -rf -- "$work/setup-tree"; CI=1 pnpm --filter @qixi/setup deploy --prod --legacy "$work/setup-tree"; }; })
 check_links "$work/setup-tree" "Setup's tree"
 stub "$work/setup-stub" qixi-setup "Qixi Setup" "setup/main.mjs"
 config "$work/setup-dir.json" org.qixi.setup "Qixi Setup" qixi-setup "$work/setup-stub" "$work/setup-out" dir ""

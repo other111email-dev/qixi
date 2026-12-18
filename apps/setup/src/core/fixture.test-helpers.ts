@@ -38,7 +38,7 @@ export function fakePayload(version: string, opts: Partial<PayloadManifest> & { 
   chmodSync(join(app, "qixi"), 0o755);
   writeFileSync(join(app, "resources", `only-in-${version}.txt`), opts.marker ?? version);
   const { marker: _m, ...m } = opts;
-  const manifest: PayloadManifest = { payloadSchemaVersion: 1, product: "Qixi", version, kbSchemaVersion: 21, platform: "linux", arch: "x64", app: "app", executable: "qixi", mcp: { command: "{exe}", args: ["--mcp-bridge"], env: { QIXI_APP: "{app}" } }, ...m };
+  const manifest: PayloadManifest = { payloadSchemaVersion: 1, product: "Qixi", version, kbSchemaVersion: 21, platform: "linux", arch: "x64", app: "app", executable: "qixi", mcp: { command: "{exe}", args: ["{app}/resources/app/qixi/packages/mcp/src/main.ts"], env: { ELECTRON_RUN_AS_NODE: "1" } }, ...m };
   writeFileSync(join(dir, "qixi-payload.json"), JSON.stringify(manifest, null, 2));
   return dir;
 }

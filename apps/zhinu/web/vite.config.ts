@@ -28,8 +28,9 @@ export default defineConfig({
         // pdf.js data (D0088) too, so datasheets open offline: character maps, standard fonts, decoders.
         globPatterns: ["**/*.{js,mjs,css,html,svg,woff2,woff,ttf,bcmap,pfb,wasm,icc}"],
         maximumFileSizeToCacheInBytes: 16 * 1024 * 1024,
-        // The live session and the server API are never answered from the cache.
-        navigateFallbackDenylist: [/^\/api\//, /^\/rpc/],
+        // The live session and the server API are never answered from the cache; nor Niulang's pages and the workspace's
+        // files, which the Qixi server serves beside Zhinü's (Q0051): Zhinü's page must not answer a visit to /niulang/.
+        navigateFallbackDenylist: [/^\/api\//, /^\/rpc/, /^\/niulang(\/|$)/, /^\/kb-file\//],
       },
     }),
   ],

@@ -105,7 +105,7 @@ A few records about the project's own working setup are left out, so the numberi
 
 ### Qixi (the whole suite)
 
-Cited in code as Q0001. 49 records.
+Cited in code as Q0001. 50 records.
 
 - **Q0001** Qixi decision records: decisions about the whole suite go in docs/decisions/ with Q ids — accepted
 - **Q0002** 3D views orbit without a stop (one shared rotator in @qixi/workbench); a find pill's marker shows in every view at a size you can see — proposed
@@ -156,6 +156,7 @@ Cited in code as Q0001. 49 records.
 - **Q0048** Qixi ships its own ngspice program (BSD parts only), found before the person's own — proposed
 - **Q0049** Qixi Setup, an Electron app of its own that carries Qixi, installs it per user and connects the person's AI; its MCP only informs and suggests — proposed
 - **Q0050** The release copy: the product without the internal docs, built from a committed ref into its own repo with its own history, a release-only overlay of entry docs, a decision index with public titles, and checks that fail the build — proposed
+- **Q0051** The installed Qixi runs the Qixi server: both apps' built pages and one session with Niulang's add-on, port 5173 first with a port file, one Qixi per person — proposed
 
 ### Zhinü (schematic editor)
 

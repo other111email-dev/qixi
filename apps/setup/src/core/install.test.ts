@@ -51,6 +51,16 @@ describe("payloads", () => {
     const dir = fakePayload("0.1.0", { app: "../elsewhere" });
     expect(readPayload(dir)).toMatchObject({ error: expect.stringContaining("inside the payload") });
   });
+  it("refuses a bridge entry that isn't the installed program on a file inside the app (batch 40 c2)", () => {
+    for (const mcp of [
+      { command: "/usr/bin/curl", args: ["{app}/x.ts"] },
+      { command: "{exe}", args: ["--anything"] },
+      { command: "{exe}", args: ["{app}/../../evil.ts"] },
+      { command: "{exe}", args: [] },
+      { command: "{exe}", args: ["{app}/m.ts"], env: { X: 1 as unknown as string } },
+    ]) expect(readPayload(fakePayload("0.1.0", { mcp }))).toMatchObject({ error: expect.stringContaining('"mcp" entry') });
+    expect(readPayload(fakePayload("0.1.0"))).not.toHaveProperty("error");
+  });
   it("refuses a folder with no manifest", () => {
     const dir = fakePayload("0.1.0");
     expect(readPayload(join(dir, "app"))).toMatchObject({ error: expect.stringContaining("not a Qixi payload") });
@@ -83,7 +93,7 @@ describe("install, upgrade, downgrade (Linux, fake home)", () => {
     expect(statSync(join(p.appDir, "qixi")).mode & 0o111).toBeTruthy();
     const rec = record(e);
     expect(rec).toMatchObject({ version: "0.1.0", kbSchemaVersion: 21, executable: join(p.appDir, "qixi"), shortcuts: [p.menuShortcut] });
-    expect(rec.mcp).toEqual({ command: join(p.appDir, "qixi"), args: ["--mcp-bridge"], env: { QIXI_APP: p.appDir } });
+    expect(rec.mcp).toEqual({ command: join(p.appDir, "qixi"), args: [`${p.appDir}/resources/app/qixi/packages/mcp/src/main.ts`], env: { ELECTRON_RUN_AS_NODE: "1" } });
     expect(rec.history).toEqual([{ action: "install", version: "0.1.0", at: "2026-12-17T03:00:00.000Z" }]);
     const entry = readFileSync(p.menuShortcut!, "utf8");
     expect(entry).toContain(`Exec=${join(p.appDir, "qixi")} %U`);

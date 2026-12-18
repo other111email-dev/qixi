@@ -22,7 +22,7 @@ import { homedir } from "node:os";
 import { createHash, randomUUID } from "node:crypto";
 import { applyTechProposal, formatTechLength, readTechnologyFile, readTechnologyHeader, refreshCheck, SHIPPED_OTHER_TECHNOLOGY_FILES, SHIPPED_TECHNOLOGY_FILES, techChecked, type Technology, TECHNOLOGIES, type TechnologyFile, type TechnologyHeader, type TechProposal, TechRule, writeTechnologyFile } from "@zhinu/board";
 import type { Actor, Methods, TechnologyChange, TechnologySummary } from "@zhinu/core";
-import { KB_BACKUPS_DIR, KB_CONFIG_PATH, KB_LOCAL_TECHNOLOGIES, OLD_TECHNOLOGY_SUFFIX, readTechnologyReadme, SHIPPED_TECHNOLOGY_PINS, TECHNOLOGY_FILE, technologyPaths, technologyReadmeText, type TechnologyPin } from "@zhinu/kb";
+import { frontMatterText, KB_BACKUPS_DIR, KB_CONFIG_PATH, KB_LOCAL_TECHNOLOGIES, OLD_TECHNOLOGY_SUFFIX, readTechnologyReadme, SHIPPED_TECHNOLOGY_PINS, TECHNOLOGY_FILE, technologyPaths, technologyReadmeText, type TechnologyPin } from "@zhinu/kb";
 import { TECHNOLOGIES_README_V6, technologyReadmeFor } from "@zhinu/kb-host";
 import { technologyFromKicadRules } from "@zhinu/kicad-io";
 
@@ -122,6 +122,33 @@ function writeTechFolder(workspace: string, id: string, text: string, raw: Recor
   if (flag === "wx" && existsSync(join(workspace, p.file))) throw Object.assign(new Error(`${p.file} exists`), { code: "EEXIST" });
   writeFileSync(tmp, text);
   renameSync(tmp, join(workspace, p.file));
+}
+
+/**
+ * After a shipped version is taken: the folder's README says what technology.json now says (batch 39 trial: it kept the
+ * old `version`). Its front matter gets the new version, `copiedFrom` and provenance; its title and heading only when
+ * they were still the old name (a person's own wording stays), and the rest of the body is kept. No README, or one that
+ * isn't a technology README: a new one from the file, as a copy gets. Written atomically.
+ */
+function retakeReadme(workspace: string, id: string, oldName: string, file: TechnologyFile): void {
+  const p = technologyPaths(safeId(id));
+  const path = join(workspace, p.readme);
+  const raw = JSON.parse(writeTechnologyFile(file)) as Record<string, unknown>;
+  const fresh = technologyReadmeFor(raw);
+  const cur = existsSync(path) ? readTechnologyReadme(readFileSync(path, "utf8")) : undefined;
+  let text: string;
+  if (!cur) text = technologyReadmeText(fresh.meta, fresh.description);
+  else {
+    const renamed = cur.meta.title === oldName && fresh.meta.title !== oldName;
+    const meta: Record<string, unknown> = { ...cur.meta, ...(renamed ? { title: fresh.meta.title } : {}) };
+    for (const k of ["version", "copiedFrom", "provenance"] as const) if (fresh.meta[k] !== undefined) meta[k] = fresh.meta[k];
+    const heading = `# ${oldName}`;
+    const body = renamed ? cur.body.split("\n").map((l) => (l.trimEnd() === heading ? `# ${fresh.meta.title}` : l)).join("\n") : cur.body;
+    text = frontMatterText(meta, body);
+  }
+  const tmp = join(workspace, p.dir, `.README.md.qixi-tmp-${process.pid}`);
+  writeFileSync(tmp, text);
+  renameSync(tmp, path);
 }
 
 /**
@@ -668,6 +695,7 @@ export function technologyHandlers(host: TechnologyHost): THandlers {
       mkdirSync(join(ws(), "_kb", "local", "migrations"), { recursive: true });
       writeFileSync(join(ws(), kept), writeTechnologyFile(e.file));
       const w = write(file);
+      retakeReadme(ws(), tid, e.file.technology.name, file);
       const lost = [...reviews.keys()].filter((r) => !technology.rules.some((x) => x.id === r));
       return { ...base, taken: true, path: relPath(w.path), text: `Took Zhinü's v${to} of ${tid} (was v${from.version}): ${changes.length} change${changes.length === 1 ? "" : "s"}. ${relPath(w.path)}; the copy as it was is in ${kept}. Boards keep their own copy until their technology is set again.${lost.length ? ` Order reviews of ${lost.join(", ")} stay only in that kept copy (the new version has no such rule).` : ""}` };
     },

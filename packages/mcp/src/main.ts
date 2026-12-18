@@ -5,6 +5,10 @@
  *   zhinu-mcp [--url ws://localhost:5173/rpc] [--model <id>] [--provider <name>] [--on-behalf-of <person>]
  *             [--follow <connection> | --cell <id>]
  *
+ * Which Qixi (Q0051, find-qixi.ts): --url, else ZHINU_URL, else the running Qixi's server.json, else (when this bridge
+ * runs on the installed Qixi's own Electron, Setup's "Qixi's own bridge") that Qixi started in the background, else
+ * ws://localhost:5173/rpc.
+ *
  * Which cell (D0189): by default the agent works on its person's Zhinü window used last, and follows it
  * when that window switches cell. --follow: the window with this connection id (the built-in chat
  * starts its Claude Code this way). --cell: this cell, on its own, whatever the windows show
@@ -27,12 +31,13 @@ import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js"
 import { z } from "zod";
 import { bridgeActor, ModelState, modelNotReportedNote } from "./actor.ts";
 import { claudeCodeModel, modelIdOrUndefined } from "./client-model.ts";
+import { type Found, makeFinder } from "./find-qixi.ts";
 import { registerTools } from "./tools.ts";
 import { MCP_INSTRUCTIONS } from "./instructions.ts";
 
 const { values } = parseArgs({
   options: {
-    url: { type: "string", default: process.env.ZHINU_URL ?? "ws://localhost:5173/rpc" },
+    url: { type: "string" },
     model: { type: "string", default: agentModelFromEnv(process.env) },
     provider: { type: "string", default: process.env.ZHINU_AGENT_PROVIDER },
     "on-behalf-of": { type: "string", default: process.env.ZHINU_HUMAN },
@@ -61,8 +66,23 @@ const sessionId = randomUUID().slice(0, 8);
 // No model id: the first tool call's answer says so once, and so does stderr (the client's log); never refused.
 const modelState = new ModelState(values.model);
 const modelNote = modelNotReportedNote(() => modelState.current()?.model, () => server.server.getClientVersion());
+// Where Qixi is (find-qixi.ts), looked up for each connection; said on stderr (the client's log) when it changes.
+const find = makeFinder({ ...(values.url ? { url: values.url } : {}) });
+let said = "";
+const url = async (): Promise<string> => {
+  let f: Found;
+  try {
+    f = await find();
+  } catch (e) {
+    process.stderr.write(`zhinu-mcp: ${(e as Error).message}\n`);
+    throw e;
+  }
+  const line = `using Qixi at ${f.url} (${{ url: "--url", env: "ZHINU_URL", "server-file": "the running Qixi's server.json", started: "started Qixi in the background", default: "Qixi's usual port" }[f.by]})`;
+  if (line !== said) process.stderr.write(`zhinu-mcp: ${(said = line)}\n`);
+  return f.url;
+};
 const bridge = registerTools(server, {
-  url: values.url!,
+  url,
   join: { ...(values.follow ? { follow: values.follow } : {}), ...(values.cell ?? values.design ? { cell: values.cell ?? values.design } : {}) },
   firstCallNote: () => {
     const n = modelNote.take();

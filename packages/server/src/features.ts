@@ -70,6 +70,16 @@ export function addonFiles(workspace: string | undefined): Map<string, number> {
   return out;
 }
 
+/**
+ * The add-ons an installed program has on when nothing is stored and nothing says otherwise (instead of none). The
+ * installed Qixi (Qixi Q0051, batch 40 c2) sets Niulang's add-on, so an installed Qixi has Niulang too; a stored
+ * setting, $ZHINU_FEATURES, a source checkout or found data still decide first. Default: none (the bare default).
+ */
+let installedDefault: string[] = [];
+export function setInstalledDefaultFeatures(ids: string[]): void {
+  installedDefault = [...ids];
+}
+
 /** The add-ons on for a workspace, and where that came from (no session needed: the CLI uses this too). */
 export function resolveFeatures(workspace: string | undefined, configDir = defaultConfigDir(), checkout = fromCheckout()): { on: string[]; source: FeaturesState["source"]; stored?: FeatureSettings } {
   const ws = workspace ? readSettings(workspaceFeaturesFile(workspace)) : undefined;
@@ -79,8 +89,8 @@ export function resolveFeatures(workspace: string | undefined, configDir = defau
   if (user) return { on: settingsOn(user), source: "user", stored: user };
   if (checkout) return { on: ADDON_IDS.filter((x) => !OFF_FROM_SOURCE.has(x)), source: "checkout" };
   const found = [...addonFiles(workspace).keys()];
-  if (found.length) return { on: effectiveFeatures(found), source: "detected" };
-  return { on: [], source: "default" };
+  if (found.length) return { on: effectiveFeatures([...new Set([...found, ...installedDefault])]), source: "detected" };
+  return { on: installedDefault.length ? effectiveFeatures(installedDefault) : [], source: "default" };
 }
 
 const who = (a: Actor) => (a.kind === "human" ? a.id : `${a.model} for ${a.onBehalfOf ?? "nobody"}`);

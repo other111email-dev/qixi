@@ -25,7 +25,7 @@ export interface ClaudeCodeOptions {
   /** Repository the session works in (its CLAUDE.md / AGENTS.md apply). */
   cwd: string;
   /** The MCP bridge command line (Zhinü's tools), with the agent's identity in its args. None: no tools at all (describing an image, D0144). */
-  mcp?: { command: string; args: string[] };
+  mcp?: { command: string; args: string[]; env?: Record<string, string> };
   access: "read" | "edit";
   /** Extra instructions appended to Claude Code's own system prompt. */
   appendSystemPrompt: string;
@@ -195,7 +195,7 @@ export class ClaudeCodeModel implements ChatModel {
   }
 
   private start(key: string, ctx: TurnContext): Proc {
-    const mcpConfig = JSON.stringify({ mcpServers: this.opts.mcp ? { zhinu: { type: "stdio", command: this.opts.mcp.command, args: this.opts.mcp.args } } : {} });
+    const mcpConfig = JSON.stringify({ mcpServers: this.opts.mcp ? { zhinu: { type: "stdio", command: this.opts.mcp.command, args: this.opts.mcp.args, ...(this.opts.mcp.env ? { env: this.opts.mcp.env } : {}) } } : {} });
     const full = this.opts.full;
     const args = [
       "-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose",

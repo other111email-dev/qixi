@@ -413,7 +413,7 @@ export interface FeaturesState {
 
 /** Lines for agents and the CLI. */
 export function featuresText(s: Pick<FeaturesState, "modules" | "source" | "all">): string {
-  const from = s.source === "kb" ? "this knowledge base's setting" : s.source === "env" ? "from $ZHINU_FEATURES" : s.source === "user" ? "your default" : s.source === "checkout" ? "running from a source checkout: all on" : s.source === "detected" ? "turned on because their data was found" : "bare default: all off";
+  const from = s.source === "kb" ? "this knowledge base's setting" : s.source === "env" ? "from $ZHINU_FEATURES" : s.source === "user" ? "your default" : s.source === "checkout" ? "running from a source checkout: all on" : s.source === "detected" ? "turned on because their data was found" : s.modules.some((m) => !m.core && m.on) ? "this installed Qixi's default" : "bare default: all off";
   const L = [`Core (always on): ${s.modules.filter((m) => m.core).map((m) => m.name).join(", ")}.`, `Add-ons (${from}${s.all ? "; all on, including add-ons added later" : ""}):`];
   for (const m of s.modules.filter((x) => !x.core)) {
     L.push(`  ${m.on ? "[on] " : "[off]"} ${m.id}: ${m.name}. ${m.description}${m.depends.length ? ` Needs ${m.depends.join(", ")}.` : ""}${m.files ? ` ${m.files} file${m.files > 1 ? "s" : ""} of its data in the workspace${m.on ? "" : " (kept)"}.` : ""}`);

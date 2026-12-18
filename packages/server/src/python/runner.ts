@@ -223,7 +223,7 @@ export class PythonRunner {
     const cache = pyodideCacheDir();
     mkdirSync(cache, { recursive: true });
     return new Promise((resolve) => {
-      const p = spawn(process.execPath, [join(PYTHON_DIR, "pyodide-host.ts"), "--cache", cache, "--index", dir, "--fetch"], { stdio: ["ignore", "pipe", "pipe"] });
+      const p = spawn(process.execPath, [join(PYTHON_DIR, "pyodide-host.ts"), "--cache", cache, "--index", dir, "--fetch"], { stdio: ["ignore", "pipe", "pipe"], ...(process.versions.electron ? { env: { ...process.env, ELECTRON_RUN_AS_NODE: "1" } } : {}) });
       let out = "";
       p.stdout.on("data", (d: Buffer) => (out += d.toString()));
       p.stderr.on("data", (d: Buffer) => (out += d.toString()));
@@ -293,6 +293,10 @@ export function pyodideCommand(dir: string, cache: string, memoryMb: number, how
   const inner = how !== "none" ? containedCommand(argv, [...reads, dirname(dirname(process.execPath))], how) : { cmd: argv[0]!, args: argv.slice(1) };
   // systemd-run talks to the person's systemd over D-Bus: it needs their session's address (nothing else of the environment goes in).
   const bus = Object.fromEntries(["XDG_RUNTIME_DIR", "DBUS_SESSION_BUS_ADDRESS"].flatMap((k) => (process.env[k] ? [[k, process.env[k]!]] : [])));
-  if (canScope()) return { cmd: "systemd-run", args: ["--user", "--scope", "-q", "-p", `MemoryMax=${memoryMb}M`, "-p", "MemorySwapMax=0", inner.cmd, ...inner.args], env: { PATH: process.env.PATH ?? "", LANG: process.env.LANG ?? "C.UTF-8", ...bus } };
-  return inner;
+  // Inside the desktop app (the installed Qixi) process.execPath is Qixi's Electron: run it as Node (batch 40 c2), or it
+  // would start a second Qixi instead of the host. Electron's Node keeps --permission (checked on the built app).
+  const asNode: Record<string, string> = process.versions.electron ? { ELECTRON_RUN_AS_NODE: "1" } : {};
+  const base = { PATH: process.env.PATH ?? "", LANG: process.env.LANG ?? "C.UTF-8", ...asNode };
+  if (canScope()) return { cmd: "systemd-run", args: ["--user", "--scope", "-q", "-p", `MemoryMax=${memoryMb}M`, "-p", "MemorySwapMax=0", inner.cmd, ...inner.args], env: { ...base, ...bus } };
+  return process.versions.electron ? { ...inner, env: base } : inner;
 }

@@ -10,7 +10,7 @@ import { join } from "node:path";
 import { type Actor, ADDON_IDS, connectSession } from "@zhinu/core";
 import { afterAll, beforeAll, expect, it } from "vitest";
 import { serve } from "./index.ts";
-import { FeaturesHost, resolveFeatures, storeFeature } from "./features.ts";
+import { FeaturesHost, resolveFeatures, setInstalledDefaultFeatures, storeFeature } from "./features.ts";
 process.env.ZHINU_AGENT_EDITS = "propose"; // written for Manual mode (D0041); Auto, the default since D0380, has its own tests
 const WS = mkdtempSync(join(tmpdir(), "zhinu-ws-"));
 process.env.ZHINU_KB = WS;
@@ -114,6 +114,20 @@ it("an agent's request waits for its person; only people decide", async () => {
   expect((await s.call("features.list", {})).on).toContain("faults");
   s.close();
   bot.close();
+});
+
+it("the installed program's default (batch 40 c2): on when nothing is stored; anything stored still wins", () => {
+  // The installed Qixi sets "niulang", a host add-on registered by its session; here a core add-on shows the rule.
+  const ws = mkdtempSync(join(tmpdir(), "zhinu-ws-")), cfg = mkdtempSync(join(tmpdir(), "zhinu-cfg-"));
+  setInstalledDefaultFeatures(["lab"]);
+  try {
+    expect(resolveFeatures(ws, cfg, false)).toMatchObject({ on: ["lab"], source: "default" });
+    storeFeature({ workspace: ws, configDir: cfg }, "lab", false, "Ben");
+    expect(resolveFeatures(ws, cfg, false).on).not.toContain("lab");
+  } finally {
+    setInstalledDefaultFeatures([]);
+  }
+  expect(resolveFeatures(mkdtempSync(join(tmpdir(), "zhinu-ws-")), cfg, false)).toMatchObject({ on: [], source: "default" });
 });
 
 it("settings: workspace file first, then $ZHINU_FEATURES, the person's default, data found, bare", () => {

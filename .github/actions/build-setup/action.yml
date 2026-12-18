@@ -56,7 +56,7 @@ runs:
       run: |
         sudo apt-get update
         # unsquashfs lists the AppImage; libfuse2 runs it; xvfb gives the hidden windows a display.
-        sudo apt-get install -y squashfs-tools libfuse2t64 xvfb
+        sudo apt-get install -y squashfs-tools libfuse2t64 xvfb fonts-noto-cjk
         # Ubuntu 24.04 stops unprivileged user namespaces, which Electron's sandbox needs when it runs from an AppImage.
         sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true
     - uses: actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0 # v5.0.0

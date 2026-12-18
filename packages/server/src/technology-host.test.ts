@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { clockAmpBoard, JLC_2LAYER, JLC_CAPABILITIES_2026_12_01 as PAGE, readTechnologyFile, SHIPPED_TECHNOLOGY_FILES, type Technology, TECHNOLOGIES, type TechnologyFile, type TechRule, writeTechnologyFile, SHIPPED_OTHER_TECHNOLOGY_FILES } from "@zhinu/board";
-import { KB_MIGRATIONS_DIR, newKbFiles } from "@zhinu/kb";
+import { KB_MIGRATIONS_DIR, newKbFiles, readTechnologyReadme } from "@zhinu/kb";
 import { druWithTechnology, technologyKicadRules } from "@zhinu/kicad-io";
 import type { Actor } from "@zhinu/core";
 import { ensureTechnologies, OLD_TECH_DIR, SEED_RECORD, seedsOnItsOwn, setPdkInstall, shippedState, techContentHash, technologiesLine, technologyHandlers, workspaceTechnologies } from "./technology-host.ts";
@@ -278,6 +278,11 @@ describe("a newer shipped version: review it, then take it (D0466, batch 25 c5)"
       const listed = (await h["layout.technology.list"]({}, { actor: ben })).technologies.find((t) => t.id === id)!;
       expect(listed.shipped).toEqual({ id, version: 1, edited: false, newer: 2, differs: true });
       const before = readFileSync(path, "utf8");
+      const readmePath = join(ws, "technologies", id, "README.md");
+      // A person's own line in the README's body stays through a take (batch 40 c3).
+      writeFileSync(readmePath, `${readFileSync(readmePath, "utf8").trimEnd()}\n\nOur notes: ask the shop about via tenting.\n`);
+      const readmeBefore = readTechnologyReadme(readFileSync(readmePath, "utf8"))!;
+      expect(readmeBefore.meta.version).toBe(1);
       const r = await h["layout.technology.update"]({ id }, { actor: ben });
       expect(r).toMatchObject({ id, from: 1, to: 2, edited: false, taken: false });
       expect(r.changes.map((c) => [c.part, c.id, c.change])).toEqual([["rule", last, "removed"], ["rule", "track-width", "changed"], ["rule", "new-rule", "added"], ["setting", "name", "changed"]]);
@@ -302,6 +307,14 @@ describe("a newer shipped version: review it, then take it (D0466, batch 25 c5)"
       expect(kept).toHaveLength(1);
       expect(readFileSync(join(ws, KB_MIGRATIONS_DIR, kept[0]!), "utf8")).toBe(before);
       expect((await h["layout.technology.list"]({}, { actor: ben })).technologies.find((x) => x.id === id)!.shipped).toEqual({ id, version: 2, edited: false });
+      // Its README says the same as technology.json (batch 39 trial: it kept v1): version, copiedFrom, provenance, the
+      // new name as title and heading (it was still the old one); the person's own line is kept.
+      const readme = readTechnologyReadme(readFileSync(readmePath, "utf8"))!;
+      expect(readme.meta).toMatchObject({ id, version: 2, copiedFrom: { id, version: 2 }, title: `${JLC_2LAYER.name} (2027)`, provenance: { by: "Ben", origin: "human", why: "took Zhinü's shipped v2 (was v1)" } });
+      expect(readme.body).toContain(`# ${JLC_2LAYER.name} (2027)`);
+      expect(readme.body).not.toContain(`# ${JLC_2LAYER.name}\n`);
+      expect(readme.body).toContain("Our notes: ask the shop about via tenting.");
+      expect(readdirSync(join(ws, "technologies", id)).sort()).toEqual(["README.md", "technology.json"]);
     });
   });
 

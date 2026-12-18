@@ -105,6 +105,14 @@ export function readPayload(dir: string): Payload | { error: string } {
   if (lstatSync(appPath).isSymbolicLink() || !statSync(appPath).isDirectory() || !isInside(realpathSync(dir), realpathSync(appPath))) {
     return { error: `${PAYLOAD_MANIFEST}: the app (${m.app}) must be a folder inside the payload, not a link out of it` };
   }
+  // Qixi's own bridge (batch 40 c2): always the installed program ({exe}) on a file inside the installed app ({app}),
+  // since Setup writes it into AI apps' settings. Anything else is refused rather than written there.
+  if (m.mcp !== undefined) {
+    const b = m.mcp;
+    const okArgs = Array.isArray(b?.args) && b.args.length > 0 && b.args.every((a) => typeof a === "string") && b.args[0]!.startsWith("{app}") && !b.args[0]!.split(/[\\/]/).includes("..");
+    const okEnv = b?.env === undefined || (typeof b.env === "object" && b.env !== null && Object.values(b.env).every((v) => typeof v === "string"));
+    if (b?.command !== "{exe}" || !okArgs || !okEnv) return { error: `${PAYLOAD_MANIFEST}: its "mcp" entry must run the installed program ({exe}) on a file inside the app ({app}/…)` };
+  }
   if (m.links !== undefined) {
     const list = readJson<LinkList>(join(dir, m.links));
     const bad = list ? checkLinks(list) : [`${m.links} is missing or unreadable`];

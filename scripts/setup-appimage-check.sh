@@ -6,7 +6,10 @@
 #      simulates a divider with its own ngspice (ZHINU_SMOKE_SIM), with every other ngspice hidden from PATH;
 #   3. Setup upgrades over that install (install.json set to an older version first), and Qixi starts again;
 #   4. Setup's --mcp face answers (its four tools; carried = the version inside);
-#   5. Setup uninstalls, keeping the knowledge base.
+#   5. Qixi's own bridge (batch 40 c2): Setup's "Switch to Qixi's own bridge" writes it into a fake Claude Code config
+#      (~/.claude.json); that exact command runs with Qixi not running, starts Qixi in the background, lists the tools,
+#      calls list_cells (Zhinü) and niulang_cells (Niulang); /niulang/ opens on that server; server.json goes on quit;
+#   6. Setup uninstalls, keeping the knowledge base.
 #   scripts/setup-appimage-check.sh <Qixi-Setup-…-linux-x64.AppImage> [--keep]   (--keep leaves the fake home)
 set -euo pipefail
 here=$(cd "$(dirname "$0")/.." && pwd)
@@ -15,7 +18,9 @@ export NVM_DIR="$HOME/.nvm"
 # shellcheck disable=SC1091
 [ -s "$NVM_DIR/nvm.sh" ] && { . "$NVM_DIR/nvm.sh" >/dev/null; nvm use 24 >/dev/null; }
 tmp=$(mktemp -d "${TMPDIR:-/tmp}/qixi-setup-appimage-XXXXXX")
-[ "$keep" = --keep ] && echo "fake home kept in $tmp/home" || trap 'rm -rf "$tmp"' EXIT
+# The Qixi the bridge starts (step 5) runs on its own: stopped on the way out, whatever happened.
+stop_bg() { local pid; pid=$(node -e 'try{console.log(JSON.parse(require("fs").readFileSync(process.argv[1],"utf8")).pid)}catch{}' "$tmp/home/.config/zhinu/server.json" 2>/dev/null || true); [ -n "$pid" ] && kill "$pid" 2>/dev/null || true; }
+[ "$keep" = --keep ] && { echo "fake home kept in $tmp/home"; trap stop_bg EXIT; } || trap 'stop_bg; rm -rf "$tmp"' EXIT
 home="$tmp/home"
 mkdir -p "$home/Documents" "$tmp/bin"
 # PATH without any ngspice (or KiCad / FreeCAD that bring one): only the basic programs Qixi and Setup call.
@@ -63,9 +68,33 @@ echo "== 4. Setup's --mcp face"
 "${fake[@]}" "$(command -v node)" --no-warnings "$here/apps/setup/src/mcp-probe.ts" "$appimage" --mcp | tee "$tmp/mcp.out"
 grep -q "carried=$version" "$tmp/mcp.out" || fail "--mcp doesn't report the carried Qixi $version"
 
-echo "== 5. uninstall, keeping the knowledge base"
+echo "== 5. Qixi's own bridge"
+cfg="$home/.config/zhinu"
+[ ! -e "$cfg/server.json" ] || fail "a server.json is left from an earlier Qixi"
+echo '{}' >"$home/.claude.json"   # Claude Code is "on this computer"
+"${fake[@]}" "$(command -v node)" --no-warnings "$here/apps/setup/src/bridge-probe.ts" connect claude-code || fail "Setup couldn't write the bridge entry"
+node -e 'const e=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8")).mcpServers.qixi; if (e.command!==process.argv[2]||e.env?.ELECTRON_RUN_AS_NODE!=="1"||!e.args[0].startsWith(process.argv[3])) { console.error(JSON.stringify(e)); process.exit(1) }' \
+  "$home/.claude.json" "$opt/app/qixi" "$opt/app/resources/app/qixi/packages/mcp/" || fail "the bridge entry isn't the installed Qixi's program on its bridge"
+[ -n "$(ls -A "$home/.config/qixi-setup/backups/claude-code" 2>/dev/null)" ] || fail "no backup of ~/.claude.json in Setup's folder"
+# QIXI_PORT=0: the Qixi it starts takes a free port and the bridge never falls back to 5173 (a person's own Qixi).
+# ZHINU_KB: the knowledge base Qixi would otherwise ask for on its first start.
+"${fake[@]}" ZHINU_KB="$home/Documents/Qixi" QIXI_PORT=0 "$(command -v node)" --no-warnings "$here/apps/setup/src/bridge-probe.ts" "$home/.claude.json" "$tmp/bridge.err" | tee "$tmp/bridge.out"
+grep -q "^bridge-probe: ok" "$tmp/bridge.out" || { cat "$tmp/bridge.err" >&2; fail "Qixi's own bridge"; }
+grep "zhinu-mcp:" "$tmp/bridge.err" | head -3
+grep -q "started Qixi in the background" "$tmp/bridge.err" || fail "the bridge didn't start Qixi itself"
+port=$(node -p 'JSON.parse(require("fs").readFileSync(process.argv[1],"utf8")).port' "$cfg/server.json") || fail "no server.json while Qixi runs"
+bgpid=$(node -p 'JSON.parse(require("fs").readFileSync(process.argv[1],"utf8")).pid' "$cfg/server.json")
+[ "$port" != 5173 ] || fail "the check's Qixi is on 5173"
+node -e 'fetch(process.argv[1]).then(async (r) => { const t = await r.text(); if (r.status !== 200 || !t.includes("/niulang/")) { console.error(r.status, t.slice(0, 200)); process.exit(1) } console.log("/niulang/ opens on port " + process.argv[2]) })' "http://127.0.0.1:$port/niulang/" "$port" || fail "/niulang/ didn't open on the installed server"
+kill "$bgpid"
+for _ in $(seq 1 40); do kill -0 "$bgpid" 2>/dev/null || break; sleep 0.5; done
+! kill -0 "$bgpid" 2>/dev/null || fail "Qixi didn't quit"
+[ ! -e "$cfg/server.json" ] || fail "server.json is still there after Qixi quit"
+echo "bridge: entry written by Setup, Qixi started by it on port $port, both apps' tools answered, server.json gone on quit"
+
+echo "== 6. uninstall, keeping the knowledge base"
 setup uninstall
 [ ! -e "$opt/app" ] || fail "the app is still there"
 [ ! -e "$home/.local/share/applications/qixi.desktop" ] || fail "the menu entry is still there"
 [ -d "$home/Documents/Qixi/_kb" ] || fail "the knowledge base was touched"
-echo "setup-appimage-check: ok (installed $version, Qixi started, divider simulated with its own ngspice, upgraded, --mcp answered, uninstalled, knowledge base kept)"
+echo "setup-appimage-check: ok (installed $version, Qixi started, divider simulated with its own ngspice, upgraded, --mcp answered, Qixi's own bridge started Qixi and answered for Zhinü and Niulang, uninstalled, knowledge base kept)"

@@ -9,7 +9,11 @@
 #      simulates a divider with its own ngspice (ZHINU_SMOKE_SIM);
 #   3. Setup upgrades over that install (install.json set to an older version first), and Qixi starts again;
 #   4. Setup's --mcp face answers (its four tools; carried = the version inside), from the download itself and unpacked;
-#   5. Setup uninstalls, keeping the knowledge base.
+#   5. Qixi's own bridge (batch 40 c2), as setup-appimage-check.sh: Setup's entry in a fake Claude Code config, that exact
+#      command with Qixi not running (it starts Qixi in the background), list_cells and niulang_cells, /niulang/ on that
+#      server, server.json gone on quit (macOS; Windows can only stop a windowless Qixi by force, which runs no quit
+#      handler, so there the file is checked to be stale, which the bridge ignores);
+#   6. Setup uninstalls, keeping the knowledge base.
 #
 #   scripts/setup-package-check.sh <Qixi-Setup-…-windows-x64.exe | Qixi-Setup-…-macos-<arch>.zip> <setup unpacked dir> [--keep]
 #     <setup unpacked dir>  build-setup.sh's setup-<win32|darwin>-unpacked (for the --mcp probe of the plain program)
@@ -21,7 +25,9 @@ unpacked=${2:?usage: setup-package-check.sh <Setup download> <setup unpacked dir
 keep=${3:-}
 case "$(uname -s)" in Darwin) os=darwin ;; MINGW*|MSYS*|CYGWIN*) os=win32 ;; *) echo "setup-package-check: Windows or macOS only (Linux: setup-appimage-check.sh)" >&2; exit 2 ;; esac
 tmp=$(mktemp -d "${TMPDIR:-/tmp}/qixi-setup-package-XXXXXX")
-[ "$keep" = --keep ] && echo "fake home kept in $tmp/home" || trap 'rm -rf "$tmp"' EXIT
+# The Qixi the bridge starts (step 5) runs on its own: stopped on the way out, whatever happened.
+stop_bg() { node -e 'try{process.kill(JSON.parse(require("fs").readFileSync(process.argv[1],"utf8")).pid)}catch{}' "$tmp/home/.config/zhinu/server.json" 2>/dev/null || true; }
+[ "$keep" = --keep ] && { echo "fake home kept in $tmp/home"; trap stop_bg EXIT; } || trap 'stop_bg; rm -rf "$tmp"' EXIT
 home="$tmp/home"
 mkdir -p "$home/Documents"
 fail() { echo "setup-package-check: FAILED: $*" >&2; exit 1; }
@@ -112,11 +118,44 @@ for prog in "$setup_prog" "$plain_setup"; do
   grep -q "carried=$version" "$tmp/mcp.out" || fail "--mcp of $prog doesn't report the carried Qixi $version"
 done
 
-echo "== 5. uninstall, keeping the knowledge base"
+echo "== 5. Qixi's own bridge"
+cfg="$home/.config/zhinu"
+cfgf() { if [ "$os" = win32 ]; then win "$cfg/server.json"; else echo "$cfg/server.json"; fi; }
+[ ! -e "$cfg/server.json" ] || fail "a server.json is left from an earlier Qixi"
+echo '{}' >"$home/.claude.json"   # Claude Code is "on this computer"
+"${fake[@]}" node --no-warnings "$here/apps/setup/src/bridge-probe.ts" connect claude-code || fail "Setup couldn't write the bridge entry"
+node -e 'const e=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8")).mcpServers.qixi; if (e.command!==process.argv[2]||e.env?.ELECTRON_RUN_AS_NODE!=="1"||!/packages[\\/]mcp[\\/]src[\\/]main\.ts$/.test(e.args[0])) { console.error(JSON.stringify(e)); process.exit(1) }' \
+  "$([ "$os" = win32 ] && win "$home/.claude.json" || echo "$home/.claude.json")" "$(record executable)" || fail "the bridge entry isn't the installed Qixi's program on its bridge"
+[ -n "$(ls -A "$home/.config/qixi-setup/backups/claude-code" 2>/dev/null)" ] || fail "no backup of ~/.claude.json in Setup's folder"
+# QIXI_PORT=0: the Qixi it starts takes a free port and the bridge never falls back to 5173. ZHINU_KB: the knowledge
+# base Qixi would otherwise ask for on its first start.
+"${fake[@]}" ZHINU_KB="$([ "$os" = win32 ] && win "$home/Documents/Qixi" || echo "$home/Documents/Qixi")" QIXI_PORT=0 \
+  node --no-warnings "$here/apps/setup/src/bridge-probe.ts" "$([ "$os" = win32 ] && win "$home/.claude.json" || echo "$home/.claude.json")" "$tmp/bridge.err" | tee "$tmp/bridge.out"
+grep -q "^bridge-probe: ok" "$tmp/bridge.out" || { cat "$tmp/bridge.err" >&2; fail "Qixi's own bridge"; }
+grep "zhinu-mcp:" "$tmp/bridge.err" | head -3
+grep -q "started Qixi in the background" "$tmp/bridge.err" || fail "the bridge didn't start Qixi itself"
+port=$(node -p 'JSON.parse(require("fs").readFileSync(process.argv[1],"utf8")).port' "$(cfgf)") || fail "no server.json while Qixi runs"
+bgpid=$(node -p 'JSON.parse(require("fs").readFileSync(process.argv[1],"utf8")).pid' "$(cfgf)")
+[ "$port" != 5173 ] || fail "the check's Qixi is on 5173"
+node -e 'fetch(process.argv[1]).then(async (r) => { const t = await r.text(); if (r.status !== 200 || !t.includes("/niulang/")) { console.error(r.status, t.slice(0, 200)); process.exit(1) } console.log("/niulang/ opens on port " + process.argv[2]) })' "http://127.0.0.1:$port/niulang/" "$port" || fail "/niulang/ didn't open on the installed server"
+alive() { node -e 'try{process.kill(Number(process.argv[1]),0)}catch(e){process.exit(e.code==="EPERM"?0:1)}' "$1"; }
+node -e 'process.kill(Number(process.argv[1]), "SIGTERM")' "$bgpid"
+for _ in $(seq 1 40); do alive "$bgpid" || break; sleep 0.5; done
+! alive "$bgpid" || fail "Qixi didn't quit"
+if [ "$os" = darwin ]; then
+  [ ! -e "$cfg/server.json" ] || fail "server.json is still there after Qixi quit"
+else
+  # Stopped by force (no quit handler ran): the file may stay, naming a process that is gone, which readers ignore.
+  [ ! -e "$cfg/server.json" ] || ! alive "$(node -p 'JSON.parse(require("fs").readFileSync(process.argv[1],"utf8")).pid' "$(cfgf)")" || fail "server.json names a live process"
+  rm -f "$cfg/server.json"
+fi
+echo "bridge: entry written by Setup, Qixi started by it on port $port, both apps' tools answered, Qixi stopped"
+
+echo "== 6. uninstall, keeping the knowledge base"
 setup uninstall
 [ ! -e "$installed" ] || fail "the app is still there"
 [ -d "$home/Documents/Qixi/_kb" ] || fail "the knowledge base was touched"
 if [ "$os" = win32 ]; then
   ! MSYS_NO_PATHCONV=1 reg query "$uninstall_key" >/dev/null 2>&1 || fail "the uninstall entry is still there"
 fi
-echo "setup-package-check: ok on $os (installed $version, Qixi started, divider simulated with its own ngspice, upgraded, --mcp answered, uninstalled, knowledge base kept)"
+echo "setup-package-check: ok on $os (installed $version, Qixi started, divider simulated with its own ngspice, upgraded, --mcp answered, Qixi's own bridge started Qixi and answered for Zhinü and Niulang, uninstalled, knowledge base kept)"

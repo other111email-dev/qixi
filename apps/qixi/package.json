@@ -6,6 +6,7 @@
   "description": "The Qixi server (Zhinü D0251): one process per workspace serving Zhinü's pages at / and Niulang's at /niulang/, with one session at /rpc and both apps' add-ons; heavy work in worker processes",
   "scripts": {
     "dev": "node src/main.ts",
+    "build:pages": "pnpm --filter @zhinu/web build && pnpm --filter @niulang/app build",
     "typecheck": "tsc -p tsconfig.json",
     "test": "vitest run"
   },

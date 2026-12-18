@@ -56,12 +56,18 @@ const runLine = (r: SimRunSummary) => `${r.dir}: ${r.label}${r.record.state !== 
 
 const OpSchema = z.object({ op: z.string() }).passthrough();
 
+/** The setup tools work on the open cell: with none open, say so as `simulate` does (batch 39 trial: a TypeError came back instead). */
+async function needCell(ctx: { project(): Promise<unknown> }): Promise<void> {
+  if (!(await ctx.project())) throw new Error("No cell is open. Use list_cells and open_cell first.");
+}
+
 export const SIM_SETUP_TOOLS: ToolDef[] = [
   tool(
     "sim_setup",
     `The open cell's simulation setup (views/simulation/setup.json, what the Simulation window shows): its tests, variables, swept parameters, corners, the Netlist (which view each placed cell is netlisted from), outputs with their specs, run options, and how many points a run makes; plus its runs (each Run press is a folder runs/<time>/, kept until a person deletes it). ${SIM_KNOWLEDGE_GUIDE}`,
     {},
     async (_a, ctx) => {
+      await needCell(ctx);
       const g = await ctx.call("sim.setup.get", {});
       const runs = await ctx.call("sim.runs.list", {});
       return [g.exists ? "The setup:" : "No setup.json yet (this is the empty one; sim_setup_edit makes it).", setupText(g.setup, g.points, g.problems), runs.runs.length ? `Runs, newest first:\n${runs.runs.slice(0, 12).map(runLine).join("\n")}` : "No runs yet."].join("\n");
@@ -76,6 +82,7 @@ export const SIM_SETUP_TOOLS: ToolDef[] = [
       why: z.string().optional().describe("Why, for the history"),
     },
     async (a, ctx) => {
+      await needCell(ctx);
       if (a.undo) {
         const u = await ctx.call("sim.setup.undo", {});
         return `Undid: ${u.undid}.`;
@@ -100,6 +107,7 @@ export const SIM_SETUP_TOOLS: ToolDef[] = [
       pins: z.record(z.string(), z.string()).optional().describe("With fill, a project cell drawn as a schematic: the slot's pin (number or name) → the cell's port (net name), when names differ"),
     },
     async (a, ctx) => {
+      await needCell(ctx);
       const st = await ctx.call("sim.status", {});
       if (!st.available) return `ngspice isn't installed on this computer: ${st.install ?? ""}`;
       const r = await ctx.call("sim.setup.run", { ...(a.why ? { why: a.why } : {}), ...(a.name ? { name: a.name } : {}), ...(a.mode ? { mode: a.mode } : {}), ...(a.jobs ? { jobs: a.jobs } : {}), wait: a.wait, ...(a.fill ? { fill: a.fill } : {}), ...(a.entry ? { entry: a.entry } : {}), ...(a.pins ? { pins: a.pins } : {}) });

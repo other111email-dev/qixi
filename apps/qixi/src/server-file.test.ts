@@ -1,0 +1,45 @@
+/** The running Qixi's port file (Q0051): written atomically, read back, ignored when broken, removed only by its owner. */
+import { existsSync, mkdtempSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { describe, expect, it } from "vitest";
+import { isAlive, readServerFile, removeServerFile, serverFilePath, writeServerFile } from "./server-file.ts";
+
+const dir = () => mkdtempSync(join(tmpdir(), "qixi-serverfile-"));
+
+describe("server.json", () => {
+  it("is written with port, pid, workspace and start time, for this person only, and read back", () => {
+    const d = join(dir(), "not-yet");
+    const f = writeServerFile({ port: 5173, pid: process.pid, workspace: "/tmp/Qixi" }, d);
+    const raw = JSON.parse(readFileSync(serverFilePath(d), "utf8"));
+    expect(raw).toEqual({ serverFileVersion: 1, port: 5173, pid: process.pid, workspace: "/tmp/Qixi", startedAt: f.startedAt });
+    expect(Number.isNaN(Date.parse(raw.startedAt))).toBe(false);
+    if (process.platform !== "win32") expect(statSync(serverFilePath(d)).mode & 0o077).toBe(0);
+    expect(readServerFile(d)).toEqual(f);
+  });
+
+  it("is removed on quit only by the Qixi that wrote it", () => {
+    const d = dir();
+    writeServerFile({ port: 5174, pid: process.pid + 1, workspace: "/w" }, d);
+    expect(removeServerFile(process.pid, d)).toBe(false);
+    expect(existsSync(serverFilePath(d))).toBe(true);
+    writeServerFile({ port: 5174, pid: process.pid, workspace: "/w" }, d);
+    expect(removeServerFile(process.pid, d)).toBe(true);
+    expect(existsSync(serverFilePath(d))).toBe(false);
+    expect(removeServerFile(process.pid, d)).toBe(false);
+  });
+
+  it("a missing or broken file reads as none", () => {
+    const d = dir();
+    expect(readServerFile(d)).toBeUndefined();
+    for (const bad of ["{", "[]", '{"port":"5173","pid":1}', '{"port":0,"pid":1}', '{"port":70000,"pid":1}', '{"port":5173}']) {
+      writeFileSync(serverFilePath(d), bad);
+      expect(readServerFile(d)).toBeUndefined();
+    }
+  });
+
+  it("tells a running process from a gone one", () => {
+    expect(isAlive(process.pid)).toBe(true);
+    expect(isAlive(2 ** 22 + 12345)).toBe(false);
+  });
+});

@@ -191,3 +191,33 @@ export function onOpenHotkeyIndex(f: (q?: string) => void): () => void {
 /** Before D0373: find a command's own dialog. Now the hotkey index; kept so callers from before still work. */
 export const openFindCommand = openHotkeyIndex;
 export const onOpenFindCommand = onOpenHotkeyIndex;
+
+/**
+ * Whether this page is served by the Qixi server, which has both apps (Zhinü at /, Niulang at /niulang/): it marks
+ * every answer with `x-qixi-server` (Zhinü D0251). Zhinü's or Niulang's own dev server alone has only one app.
+ */
+let qixiServed: Promise<boolean> | undefined;
+export function servedByQixi(): Promise<boolean> {
+  return (qixiServed ??= fetch("/api/whoami", { method: "HEAD", cache: "no-store" }).then((r) => r.headers.get("x-qixi-server") === "1", () => false));
+}
+
+/**
+ * "Open Niulang" in Zhinü's hotkey index, "Open Zhinü" in Niulang's (Qixi Q0051): the other app in its own window
+ * (the desktop app makes one, a browser a new tab). Registered only when the page comes from the Qixi server.
+ * Returns the unregister.
+ */
+export function registerOtherAppCommand(app: "zhinu" | "niulang"): () => void {
+  let off: (() => void) | undefined;
+  let live = true;
+  void servedByQixi().then((yes) => {
+    if (!yes || !live) return;
+    const other = app === "zhinu"
+      ? { id: "qixi.openNiulang", title: "Open Niulang", words: ["niulang", "牛郎", "mechanical", "cad", "3d", "enclosure", "other app"], path: "/niulang/" }
+      : { id: "qixi.openZhinu", title: "Open Zhinü", words: ["zhinu", "zhinü", "织女", "schematic", "electronics", "circuit", "other app"], path: "/" };
+    off = registerCommands([{ id: other.id, title: other.title, words: other.words, where: "Qixi", kind: "view", run: () => void window.open(new URL(other.path, location.origin).href, "_blank", "noopener") }]);
+  });
+  return () => {
+    live = false;
+    off?.();
+  };
+}
