@@ -351,3 +351,4 @@ export function serve(port: number, roots: DesignRoots, opts: HostOptions = {}):
   return new Promise((resolve) => http.listen(port, "127.0.0.1", () => resolve(http)));
 }
 export { editCellHeadless } from "./cell-edit.ts";
+export { isInside, toKey, relKey } from "@zhinu/kb-host";

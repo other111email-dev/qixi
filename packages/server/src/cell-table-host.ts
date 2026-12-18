@@ -8,7 +8,7 @@
 import { join, relative } from "node:path";
 import { type Actor, applyRow, cellTableText, checkCellTable, type ConfigUse, emptyTable, type CellRowsTable, type CellTableInfo, type Methods, parseCellTable, type Project, pickRow, removeRow, schematicRefs, setRow, type SimModelEntry } from "@zhinu/core";
 import { cellOfDesignDir, cellPaths, CONFIG_VIEW, knowledgeFileOf, shortNodeId, TESTBENCHES_DIR, testbenchTests } from "@zhinu/kb";
-import { cellFrontMatter, cellIndex, findCellByRef, isLibraryPartId, moveCell, openKb, readCellTableText, readKnowledgeDir, writeCellTableText, writeNode } from "@zhinu/kb-host";
+import { isInside, cellFrontMatter, cellIndex, findCellByRef, isLibraryPartId, moveCell, openKb, readCellTableText, readKnowledgeDir, writeCellTableText, writeNode } from "@zhinu/kb-host";
 import { loadDesignAt, resolveDesignDir } from "@zhinu/kb-zhinu";
 import { writeCellMeta } from "./workspace.ts";
 import { loadModels } from "./sim/models.ts";
@@ -166,7 +166,7 @@ export function cellTableHandlers(h: CellTableHost): Handlers {
       if (part && !isLibraryPartId(kb, part.id)) throw new Error(`${part.id} isn't a library part: a bench in libraries/${TESTBENCHES_DIR}/ tests only library parts (give fits: in its README for project cells, or keep the bench in a project)`);
       // Renaming the open cell's folder would leave its window on a folder that's gone: close it first.
       const open = h.openDesignDir();
-      if (folder !== undefined && folder !== c.folder && open && (open === join(kb, c.dir) || open.startsWith(`${join(kb, c.dir)}/`))) throw new Error(`${c.id} is open: open another cell first, then move and rename it`);
+      if (folder !== undefined && folder !== c.folder && open && isInside(open, join(kb, c.dir), { orSame: true })) throw new Error(`${c.id} is open: open another cell first, then move and rename it`);
       if (!dryRun) h.flush();
       // A renamed cell keeps its id: one without a README id has its folder name as id, so write that down first, or
       // links, bindings and testbench_for naming it would break (batch 34 review, chain B #2).

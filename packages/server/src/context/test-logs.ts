@@ -17,6 +17,7 @@ import { type FSWatcher, readdirSync, readFileSync, statSync, watch } from "node
 import { join, relative } from "node:path";
 import type { ContextPatch, TestResult, UnitContextConfig } from "@zhinu/core";
 import { parseCsv } from "./csv.ts";
+import { relKey } from "@zhinu/kb-host";
 
 type LogConfig = NonNullable<UnitContextConfig["testLogs"]>;
 type Row = Record<string, unknown>;
@@ -121,7 +122,7 @@ export function lookupTestLogs(cfg: LogConfig, serials: string[]): ContextPatch 
     });
     if (!mine.length) continue;
     used++;
-    const logFile = relative(cfg.dir, f.path);
+    const logFile = relKey(cfg.dir, f.path);
     const fileTime = new Date(f.mtime).toISOString();
     for (const r of mine) {
       const low = num(field(r, "low", cfg)), high = num(field(r, "high", cfg));

@@ -1,0 +1,86 @@
+# Windows unit tests (batch 40 q6): the server, the knowledge-base code and the apps around them, on GitHub's Windows
+# runner. The installed Qixi started there but refused every file ("Not allowed: buses.kicad_sch"): its path checks
+# assumed "/". These packages had never run on Windows; this run shows what still does.
+#
+# Started by hand only (Actions → Windows tests → Run workflow). Each package's vitest runs one after another; a
+# package that fails doesn't stop the next. A summary table (each package's passed / failed / skipped) ends the log and
+# the run's summary page. Tests that need KiCad, FreeCAD or ngspice skip when those aren't installed (none are here).
+# Nothing is uploaded except each package's small JSON report (one day).
+name: Windows tests
+
+on:
+  workflow_dispatch:
+    inputs:
+      packages:
+        description: "Which packages (space-separated folders); empty = all of them"
+        required: false
+        default: ""
+
+permissions:
+  contents: read
+
+jobs:
+  unit:
+    name: Unit tests (Windows)
+    runs-on: windows-2025
+    timeout-minutes: 60   # a hung test would otherwise bill up to 6 hours
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          fetch-depth: 1
+          persist-credentials: false
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
+        with:
+          node-version: 24
+          # v5 turns on a pnpm cache by itself when package.json names pnpm, before corepack has put pnpm on PATH
+          package-manager-cache: false
+      - name: pnpm (corepack, the version package.json names)
+        shell: bash
+        run: corepack enable
+      - name: Install
+        shell: bash
+        run: pnpm install --frozen-lockfile
+      - name: Tests, one package after another
+        shell: bash
+        env:
+          PACKAGES: ${{ inputs.packages }}
+        run: |
+          set -uo pipefail
+          pkgs="${PACKAGES:-packages/kb packages/core packages/kb-host packages/server packages/kb-niulang apps/qixi packages/mcp apps/setup}"
+          # D:/a/_temp/vitest: a form both Bash and Node read.
+          out="$(cygpath -m "$RUNNER_TEMP" 2>/dev/null || printf '%s' "$RUNNER_TEMP")/vitest"
+          mkdir -p "$out"
+          failed=0
+          for p in $pkgs; do
+            name=$(printf '%s' "$p" | tr '/' '-')
+            echo "::group::$p"
+            # Each package's own vitest config, from its folder; the JSON report is read for the summary below.
+            (cd "$p" && pnpm exec vitest run --reporter=default --reporter=json --outputFile.json="$out/$name.json") || failed=1
+            echo "::endgroup::"
+            [ -f "$out/$name.json" ] || echo "{\"noReport\":true}" > "$out/$name.json"
+          done
+          node -e '
+            const fs = require("node:fs"), path = require("node:path");
+            const dir = process.argv[1];
+            const rows = [["Package", "Passed", "Failed", "Skipped", "Result"]];
+            for (const f of fs.readdirSync(dir).filter((x) => x.endsWith(".json")).sort()) {
+              const j = JSON.parse(fs.readFileSync(path.join(dir, f), "utf8"));
+              const name = f.replace(/\.json$/, "");
+              if (j.noReport) { rows.push([name, "-", "-", "-", "no report (vitest did not finish)"]); continue; }
+              const skipped = (j.numPendingTests ?? 0) + (j.numTodoTests ?? 0);
+              const failedSuites = (j.testResults ?? []).filter((t) => t.status === "failed" && !(t.assertionResults ?? []).some((a) => a.status === "failed")).length;
+              rows.push([name, j.numPassedTests, j.numFailedTests, skipped, j.success ? "pass" : `FAIL${failedSuites ? ` (${failedSuites} file(s) failed to load)` : ""}`]);
+            }
+            const table = rows.map((r, i) => `| ${r.join(" | ")} |` + (i === 0 ? `\n|${r.map(() => "---").join("|")}|` : "")).join("\n");
+            console.log(table);
+            if (process.env.GITHUB_STEP_SUMMARY) fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, `## Windows unit tests\n\n${table}\n`);
+          ' "$out"
+          exit $failed
+      - name: Reports
+        if: ${{ always() }}
+        uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4 # v5.0.0
+        with:
+          name: windows-tests-reports
+          path: ${{ runner.temp }}/vitest/*.json
+          retention-days: 1
+          if-no-files-found: ignore

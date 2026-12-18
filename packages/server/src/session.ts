@@ -137,7 +137,7 @@ import { openWhyOfFile, PlotSources } from "./plot-sources.ts";
 import { designDir, insideDir as isInsideDir, isKb, itemDir, listFiles, listOwnDesigns, makeSourceFolder, nameTaken, ownDesignDir, placeOf, readProjectDir, scanWorkspace, setLinked, writeProjectDir } from "./workspace.ts";
 import { kbAbout, kbPointsHere } from "./kb.ts";
 import { openZhinuKb } from "@zhinu/kb-zhinu";
-import { agentRulesText, cellIdFindings, testbenchFindings, modelNotReportedFindings, drawingsLeftBehindFindings, knowledgeKindFindings, cellIndex, findItemDir, formatCheck, jsonlFindings, listConflicts, listProjects, newItemPath, newLibraryItemPath, projectOfDir, recordWrite, resolveConflictInFile, writeNode } from "@zhinu/kb-host";
+import { isInside, relKey, toKey, agentRulesText, cellIdFindings, testbenchFindings, modelNotReportedFindings, drawingsLeftBehindFindings, knowledgeKindFindings, cellIndex, findItemDir, formatCheck, jsonlFindings, listConflicts, listProjects, newItemPath, newLibraryItemPath, projectOfDir, recordWrite, resolveConflictInFile, writeNode } from "@zhinu/kb-host";
 import { adviceFor, cellOfDesignDir, isKnowledgeFileName, knowledgeFileOf, readCellReadme, CHAT_LAYOUT_KB_VERSION, KB_CONFIG_PATH, PROJECTS_DIR, resolve as kbResolve, shortNodeId, touches, RESERVED_LIBRARY_NAMES } from "@zhinu/kb";
 import { KICAD_STOCK_SYMBOL_LIBRARIES } from "./kicad-library-names.ts";
 import { exportDesign, footprintText, kicadFootprintLookup, kicadFootprintReader } from "./export.ts";
@@ -301,7 +301,7 @@ function openableDir(dir: string): string {
 /** A path inside a folder (refuses ../ escapes). */
 function insideDir(dir: string, rel: string): string {
   const full = normalize(join(dir, rel));
-  if (!full.startsWith(normalize(dir) + "/")) throw new Error(`Not allowed: ${rel}`);
+  if (!isInside(full, dir)) throw new Error(`Not allowed: ${rel}`);
   return full;
 }
 
@@ -976,7 +976,7 @@ export class Session {
   /** Mark files that are an add-on's data (D0127), so the explorer can show them as belonging to one that is off. */
   private tagAddons(dir: string, files: { path: string; size: number; mtime?: number }[]): ListedFile[] {
     if (!this.workspace) return files;
-    const base = relative(this.workspace, dir);
+    const base = relKey(this.workspace, dir);
     if (base.startsWith("..")) return files;
     return files.map((f) => {
       const rel = base ? `${base}/${f.path}` : f.path;
@@ -1075,7 +1075,7 @@ export class Session {
       } catch {
         b = normalize(base);
       }
-      return real === b || real.startsWith(b.replace(/\/$/, "") + "/");
+      return isInside(real, b, { orSame: true });
     };
     if (this.workspace && within(this.workspace)) return;
     const st = this.explorerRoots.get(this.workspace, !!this.workspace && isKb(this.workspace), personOf(actor));
@@ -1394,7 +1394,7 @@ export class Session {
     // Every chat in that folder (D0315) that is this place's (D0468), the person's own exchanges only (D0290 §2).
     const all = readAll(dir, cell).filter((x) => x.by === person);
     return {
-      source: { ...(p.item !== undefined ? { item: p.item } : p.kb ? { kb: true } : { designId: p.design! }), transcript: relative(this.workspace, dir) },
+      source: { ...(p.item !== undefined ? { item: p.item } : p.kb ? { kb: true } : { designId: p.design! }), transcript: relKey(this.workspace, dir) },
       exchanges: all.slice(-n).map((x) => forReading(x, dir, this.workspace)),
       total: all.length,
       readBy,
@@ -1435,7 +1435,7 @@ export class Session {
 
   /** How a client names a home (chat.list, chat.open, …): its folder before D0468; `chat` / `chat#<cell>` after. */
   private homeKey(h: ChatHome): string {
-    if (h.cell === undefined) return h.dir && this.workspace ? relative(this.workspace, h.dir) : "";
+    if (h.cell === undefined) return h.dir && this.workspace ? relKey(this.workspace, h.dir) : "";
     return h.cell === null ? "chat" : `chat#${h.cell}`;
   }
 
@@ -1472,7 +1472,7 @@ export class Session {
       const h = this.appAddon(c)?.chatHome?.(c.id);
       if (!h) return undefined;
       const dir = isAbsolute(h.dir) ? h.dir : join(ws, h.dir);
-      if (relative(ws, dir).startsWith("..")) return undefined;
+      if (relKey(ws, dir).startsWith("..")) return undefined;
       // The add-on names the item's old chat folder (<cell>/mechanical/chat); from kbSchemaVersion 5 it is chat/ (D0468).
       const cell = this.chatCellOf(dirname(dirname(dir)));
       if (cell) return { kind: "item", id: h.id, label: h.label, dir: join(ws, "chat"), ensure: () => join(ws, "chat"), cell };
@@ -1610,7 +1610,7 @@ export class Session {
     // In chat/ (D0468) the carried chat's home is the cell it names (none: the knowledge base's own).
     const named = this.chatsInKb() && dir === join(this.workspace ?? "", "chat") ? { cell: findChat(dir, cur.id)?.item ?? null } : {};
     if (named.cell === null) return [...homes, ...(homes.some((h) => h.kind === "kb") ? [] : this.kbHome() ? [this.kbHome()!] : [])];
-    const carried: ChatHome = { kind: first?.item ? "item" : "design", ...(first?.design || first?.item ? { id: (first.design ?? first.item)! } : {}), label: first?.place ?? first?.design ?? first?.item ?? named.cell ?? relative(this.workspace ?? "", dir), dir, ensure: () => dir, ...named };
+    const carried: ChatHome = { kind: first?.item ? "item" : "design", ...(first?.design || first?.item ? { id: (first.design ?? first.item)! } : {}), label: first?.place ?? first?.design ?? first?.item ?? named.cell ?? relKey(this.workspace ?? "", dir), dir, ensure: () => dir, ...named };
     return [...homes, carried];
   }
 
@@ -1881,7 +1881,7 @@ export class Session {
     // A design's knowledge/ (and sim/) files live beside hardware/ in the new layout (D0108): read them where they're written.
     const full = normalize(root === "design" ? placeOf(base, rel) : join(base, rel));
     const within = normalize(root === "design" ? itemDir(base) : base);
-    if (full !== within && !full.startsWith(within + "/")) throw new Error(`Not allowed: ${rel}`);
+    if (!isInside(full, within, { orSame: true })) throw new Error(`Not allowed: ${rel}`);
     return full;
   }
 
@@ -2391,7 +2391,7 @@ export class Session {
       const content = text ?? (path ? readFileSync(path, "utf8") : undefined);
       if (content === undefined) throw new Error("Give the netlist's text or the path of its file");
       const data = parseNetlist(content);
-      const base = name?.trim() || (path ? path.split("/").pop()!.replace(/\.[^.]+$/, "") : `Imported ${NETLIST_KINDS[data.format].label}`);
+      const base = name?.trim() || (path ? basename(path).replace(/\.[^.]+$/, "") : `Imported ${NETLIST_KINDS[data.format].label}`);
       const opened = await this.createDesign(base, client, (e) => {
         e.dispatch(client.actor, netlistCommands(data, e.state.rootFile), { why: `drawn from a ${NETLIST_KINDS[data.format].label}${path ? ` (${path})` : ""}` });
       });
@@ -2400,20 +2400,20 @@ export class Session {
     "cell.importProject": ({ name, project, ref }, client) => this.createDesign(name, client, undefined, { project, ref }),
     "cell.importAltium": async ({ paths, name }, client) => {
       const files: Record<string, Uint8Array> = {};
-      for (const p of paths) files[p.split("/").pop()!] = new Uint8Array(readFileSync(p));
-      const base = name?.trim() || paths[0]!.split("/").pop()!.replace(/\.schdoc$/i, "");
+      for (const p of paths) files[basename(p)] = new Uint8Array(readFileSync(p));
+      const base = name?.trim() || basename(paths[0]!).replace(/\.schdoc$/i, "");
       const r = importAltium(files, base);
       const opened = await this.createDesign(base, client, undefined, { project: r.project, ref: paths.join(", ") });
       return { designId: opened.designId, warnings: r.warnings, parts: Object.values(r.project.sheets).reduce((n, d) => n + d.symbols.length, 0) };
     },
     "cell.importPads": async ({ path, name }, client) => {
-      const base = name?.trim() || path.split("/").pop()!.replace(/\.[^.]+$/, "");
+      const base = name?.trim() || basename(path).replace(/\.[^.]+$/, "");
       const r = importPadsLogic(new Uint8Array(readFileSync(path)), base);
       const opened = await this.createDesign(base, client, undefined, { project: r.project, ref: path });
       return { designId: opened.designId, warnings: r.warnings, parts: Object.values(r.project.sheets).reduce((n, d) => n + d.symbols.length, 0) };
     },
     "cell.importOrcad": async ({ path, name }, client) => {
-      const base = name?.trim() || path.split("/").pop()!.replace(/\.dsn$/i, "");
+      const base = name?.trim() || basename(path).replace(/\.dsn$/i, "");
       const r = importOrcad(new Uint8Array(readFileSync(path)), base);
       const opened = await this.createDesign(base, client, undefined, { project: r.project, ref: path });
       return { designId: opened.designId, warnings: r.warnings, parts: Object.values(r.project.sheets).reduce((n, d) => n + d.symbols.length, 0) };
@@ -2453,7 +2453,7 @@ export class Session {
       const texts = new Map<string, string>();
       const incoming = await importKicadSchematic(root, async (f) => {
         const file = normalize(join(dir, f));
-        if (!file.startsWith(normalize(dir) + "/")) throw new Error(`Not allowed: ${f}`);
+        if (!isInside(file, dir)) throw new Error(`Not allowed: ${f}`);
         const text = readFileSync(file, "utf8");
         texts.set(f, text);
         return text;
@@ -2519,7 +2519,7 @@ export class Session {
       this.flush(); // knowledge added a moment ago is on disk before the knowledge base reads it
       const d = this.design;
       const dir = d ? designDir(this.workspace, d.id) : undefined;
-      const key = dir ? designKey(relative(this.workspace, dir)) : "";
+      const key = dir ? designKey(relKey(this.workspace, dir)) : "";
       const lookup = part ? `part:${part}` : net ? `net:${key}/${net}` : ref ?? "";
       const title = part ? refOfSymbol(this.requireEngine().state, part) : net ? `net ${net}` : lookup;
       // A part or net of this design: only what's about this design's one, not the same name in other designs (D0210).
@@ -3769,7 +3769,7 @@ export class Session {
       // A legacy chat moved into chat/ (D0468) has an id of its own and is marked `legacy`: it keeps the design's key too.
       const targetMeta = target.dir && !target.fresh ? findChat(target.dir, target.id) : undefined;
       const legacyChat = target.id === LEGACY_CHAT_ID || !!targetMeta?.legacy;
-      const resumeKey = !legacyChat ? `chat:${target.id}` : own?.kind === "design" && own.id && this.inHome(own, target.dir, target.id) ? own.id : `chat:${this.workspace && target.dir ? relative(this.workspace, target.dir) : ""}#${target.id}`;
+      const resumeKey = !legacyChat ? `chat:${target.id}` : own?.kind === "design" && own.id && this.inHome(own, target.dir, target.id) ? own.id : `chat:${this.workspace && target.dir ? relKey(this.workspace, target.dir) : ""}#${target.id}`;
       const app = client.app ?? (client.designId || d ? "zhinu" : undefined);
       // Where the person is (D0447): told to the model when it changed since the last message (a new conversation
       // always), and kept with the exchange. A client with no page (MCP) sends no focus; the server's part still counts.
@@ -4071,7 +4071,7 @@ export class Session {
       designId: () => this.design?.id,
       item: () => {
         const d = this.workspace && this.design ? designDir(this.workspace, this.design.id) : undefined;
-        return d ? relative(this.workspace!, d) : undefined;
+        return d ? relKey(this.workspace!, d) : undefined;
       },
       ngspice: async () => {
         const v = await ngspiceVersion();
@@ -4092,7 +4092,7 @@ export class Session {
         const d = this.workspace && this.design ? designDir(this.workspace, this.design.id) : undefined;
         if (!list || !d) return [];
         try {
-          const all = await list({ item: relative(this.workspace!, d) }, { actor: { kind: "human", id: "answers" } } as never);
+          const all = await list({ item: relKey(this.workspace!, d) }, { actor: { kind: "human", id: "answers" } } as never);
           return all.filter((x) => x.confirmed).map((x) => ({ unit: x.unit, id: x.id, ...(x.confirmed!.row ? { row: x.confirmed!.row } : {}), repaired: x.confirmed!.repaired }));
         } catch {
           return [];

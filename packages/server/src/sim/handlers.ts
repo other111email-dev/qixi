@@ -11,7 +11,7 @@ import { itemDir, placeOf, readProjectDir } from "../workspace.ts";
 import type { ComputeAnswer, PlotData, SetupBinding } from "@zhinu/core";
 import { applyRow, type ConfigUse, defaultRow, loadProject, parseCellTable, readSetup } from "@zhinu/core";
 import { cellOfDesignDir, relativePath } from "@zhinu/kb";
-import { readCellTableText } from "@zhinu/kb-host";
+import { isInside, readCellTableText } from "@zhinu/kb-host";
 import { cellRevision, newRunDir, simViewDir } from "./view.ts";
 import { exportsDirOf } from "../cell-views.ts";
 import { projectForRow } from "../cell-table-host.ts";
@@ -325,7 +325,7 @@ export function simHandlers(host: SimHost): Handlers {
       } catch {
         real = resolvePath(abs);
       }
-      return roots.some((r) => real === r || real.startsWith(r + sep));
+      return roots.some((r) => isInside(real, r, { orSame: true }));
     };
     const pathOk = (p: string) => plainRelativePath(p) && inside(simInclude(dir, p));
     for (const t of tests) {
@@ -519,7 +519,7 @@ export function simHandlers(host: SimHost): Handlers {
     // The binding comes from setup.json, which an agent may write: only a cell folder inside the knowledge base.
     const rel = cellPath.replace(/\\/g, "/");
     const abs = resolvePath(kb, rel);
-    if (isAbsolute(rel) || rel.split("/").includes("..") || !(abs.startsWith(resolvePath(kb) + sep))) throw new Error(`${cellPath}: a Netlist binding's cell is a folder inside the knowledge base (e.g. projects/preamp/preamp)`);
+    if (isAbsolute(rel) || rel.split("/").includes("..") || !isInside(abs, kb)) throw new Error(`${cellPath}: a Netlist binding's cell is a folder inside the knowledge base (e.g. projects/preamp/preamp)`);
     const files = readProjectDir(join(abs, "views", "schematic"));
     if (!files) throw new Error(`${cellPath} has no schematic`);
     const project = loadProject(files).project;

@@ -19,10 +19,10 @@
 import { createReadStream, existsSync, statSync } from "node:fs";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
-import { extname, join, normalize, resolve, sep } from "node:path";
+import { extname, join, normalize, resolve } from "node:path";
 import { kbFile } from "@niulang/kb";
 import { niulangAddon } from "@niulang/kb/session-addon";
-import { attachSession, defaultRoots, defaultKb, handleApi, type HostOptions, isLocal, localHost, type Session } from "@zhinu/server";
+import { attachSession, isInside, defaultRoots, defaultKb, handleApi, type HostOptions, isLocal, localHost, type Session } from "@zhinu/server";
 
 export const REPO = resolve(import.meta.dirname, "../../..");
 export const NIULANG_BASE = "/niulang/";
@@ -64,7 +64,7 @@ export function builtFile(dist: string, rel: string): string | undefined {
   }
   const root = resolve(dist);
   const file = normalize(join(root, p));
-  if (file !== root && !file.startsWith(root + sep)) return undefined;
+  if (!isInside(file, root, { orSame: true })) return undefined;
   if (existsSync(file) && statSync(file).isFile()) return file;
   // A missing asset is a 404, not the page (a stale page asking for last build's chunk would otherwise get HTML as JS).
   if (/\.[a-z0-9]+$/i.test(p) && !p.endsWith(".html")) return undefined;

@@ -23,7 +23,7 @@ import { homedir } from "node:os";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { type FileMap, isV24SchematicFile } from "@zhinu/core";
 import { cellOfDesignDir, cellPaths, combinedKnowledgeText, designFilePlace, designKeyOfCellPath, jsonlSpecFor, readKnowledgeFile, mergeJsonl, readJsonl, writeJsonl, DEFAULT_KB_NAME, KB_CONFIG_PATH, KB_LOCAL_CELLS, newKbFiles, readCellReadme, cellReadmeText, CELL_README_SCHEMA_VERSION } from "@zhinu/kb";
-import { designMeta, findItemDir, hasDesignFile, isZhinuDesignDir, itemDirMap, itemNames, knowledgeDirTexts, libraryFolderTaken, newItemPath, writeKnowledgeDir } from "@zhinu/kb-host";
+import { relKey, designMeta, findItemDir, hasDesignFile, isZhinuDesignDir, itemDirMap, itemNames, knowledgeDirTexts, libraryFolderTaken, newItemPath, writeKnowledgeDir } from "@zhinu/kb-host";
 import { boardsHome, dropTrashedBoardProv, readBoards, splitBoards, writeBoards } from "./cell-whiteboards.ts";
 import { readCellInkFiles, splitInk, writeCellInkFiles } from "./cell-ink-files.ts";
 import { projectLayoutFromHeader, projectLayoutToHeader } from "./layout-store.ts";
@@ -451,7 +451,7 @@ export function ownDesignNameOk(rel: string): boolean {
 
 /** Whether `p` is `root` or inside it (after resolving "..", not following links). */
 export function insideDir(root: string, p: string): boolean {
-  const r = relative(resolve(root), resolve(p));
+  const r = relKey(resolve(root), resolve(p));
   return r === "" || (!r.startsWith("..") && !isAbsolute(r));
 }
 
@@ -655,7 +655,7 @@ function backupBeforeV27(dir: string, before: FileMap, files: FileMap): void {
   for (const rel of rels) {
     const from = placeOf(dir, rel);
     if (!existsSync(from)) continue;
-    const to = join(into, relative(root, from));
+    const to = join(into, relKey(root, from));
     mkdirSync(dirname(to), { recursive: true });
     if (!existsSync(to)) cpSync(from, to);
     copied.push(relative(root, from).split(sep).join("/"));
@@ -716,7 +716,7 @@ export function writeProjectDir(dir: string, all: FileMap, opts: { by?: string }
     const moved: string[] = [];
     for (const rel of old) {
       const from = placeOf(dir, rel);
-      const to = join(kb, "_kb/local/backups/kb-v7", relative(kb, from));
+      const to = join(kb, "_kb/local/backups/kb-v7", relKey(kb, from));
       mkdirSync(dirname(to), { recursive: true });
       try {
         renameSync(from, to);

@@ -24,7 +24,7 @@ import {
   type Cell, checkLayoutHeader, ensureLayoutIds, footprintLibId, layoutHash, sameFootprint, fillZones, headerHasLayout, LAYOUT_JSONL, LAYOUT_TECHNOLOGY_JSON, type Layout, type LayoutHeader, layoutFromLines, layoutToLines, migrateLayout, namedCells, resolveRules, type Technology, timeIdBase, zoneFillKey, zonesWithoutFill,
 } from "@zhinu/board";
 import { CHAT_LAYOUT_PROPOSALS_DIR, KB_CONFIG_PATH, readHistory, type HistoryEntry } from "@zhinu/kb";
-import { appendHistoryFile, cellIdentity, findCellByRef, readJsonlFile, setLayoutFootprintSource, writeJsonlFile } from "@zhinu/kb-host";
+import { relKey, appendHistoryFile, cellIdentity, findCellByRef, readJsonlFile, setLayoutFootprintSource, writeJsonlFile } from "@zhinu/kb-host";
 import { kicadFootprintReader } from "./export.ts";
 import { importKicadLayout, writeStarterPcb } from "@zhinu/kicad-io";
 
@@ -212,7 +212,7 @@ export function readLayoutView(viewDir: string, opts: { source?: CellSource; ref
       return { db: null, header, from: "jsonl", file: LAYOUT_JSONL, notes };
     }
     const techFile = readJson<{ technologies?: Technology[] } & Technology>(join(viewDir, LAYOUT_TECHNOLOGY_JSON));
-    if (!techFile) throw new Error(`${relative(process.cwd(), join(viewDir, LAYOUT_TECHNOLOGY_JSON))} is missing or unreadable: the layout's technology (D0449)`);
+    if (!techFile) throw new Error(`${relKey(process.cwd(), join(viewDir, LAYOUT_TECHNOLOGY_JSON))} is missing or unreadable: the layout's technology (D0449)`);
     const { technologies, ...technology } = techFile;
     const objects = doc!.objects;
     // Sub-cells: the cache first, then the source; recursively (a sub-cell may place others).

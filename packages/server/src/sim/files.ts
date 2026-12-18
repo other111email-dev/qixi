@@ -11,7 +11,7 @@ import { dirname, join, normalize, relative } from "node:path";
 import { placeOf } from "../workspace.ts";
 import { CIRCUIT_FILE, fnv1a64, isRunOutOfDate, MAX_RUNS, plotsFrom, parseRaw, pointFolder, type Project, RAW_FILE, readResults, readRunRecord, type ResultLine, RESULTS_FILE, RUN_FILE, RUN_SCHEMA_VERSION, type RunRecord, type RunRecordV2, SCRATCH_SIM, SIM_POINTS_DIR, SIM_RUNS_DIR, SIM_SCRATCH_DIR, SIMS_DIR, type SimKnowledge, type SimRun } from "@zhinu/core";
 import { simViewDir } from "./view.ts";
-import { runV2FromV1 } from "@zhinu/kb-host";
+import { relKey, runV2FromV1 } from "@zhinu/kb-host";
 
 /** Write circuit.cir when it changed; its hash. */
 export function writeCircuit(dir: string, circuit: string): { path: string; hash: string; changed: boolean } {
@@ -119,7 +119,7 @@ function runPath(dir: string, rel: string): { abs: string; runRel: string } {
   const runRel = `${SIMS_DIR}/${m[1]}/${m[2]}`;
   const abs = normalize(placeOf(dir, runRel));
   const view = normalize(simViewDir(dir));
-  if (relative(view, abs).startsWith("..") || !relative(view, abs)) throw new Error(`${rel} is outside the simulation view`);
+  if (relKey(view, abs).startsWith("..") || !relKey(view, abs)) throw new Error(`${rel} is outside the simulation view`);
   return { abs, runRel };
 }
 

@@ -12,6 +12,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import { join, relative } from "node:path";
 import type { ChatExchange, ChatReadExchange, ChatWindowInfo, SavedAttachment } from "@zhinu/core";
+import { relKey } from "@zhinu/kb-host";
 
 /** A window's handle: the start of its connection id, enough to tell a person's few windows apart. */
 export const windowHandle = (connection: string) => connection.slice(0, 8);
@@ -82,7 +83,7 @@ export function forReading(x: ChatExchange, chatDir: string | undefined, workspa
     ...(a.kind ? { kind: a.kind } : {}),
     ...(a.id ? { id: a.id } : {}),
     ...(a.source ? { source: a.source } : {}),
-    ...(a.image ? { image: chatDir && workspace ? relative(workspace, join(chatDir, a.image)) : a.image } : {}),
+    ...(a.image ? { image: chatDir && workspace ? relKey(workspace, join(chatDir, a.image)) : a.image } : {}),
   }));
   return {
     at: x.at, by: x.by, model: x.model,

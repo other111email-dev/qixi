@@ -49,7 +49,7 @@ import {
   saveLibrary,
 } from "@zhinu/core";
 import { libraryCellNiulangStepFile, libraryCellStepFile } from "@zhinu/kb";
-import { isLibraryFolder, keepMachinePathsLocal, readLibraryFolderFiles, writeLibraryCells, writeLibraryFolderFiles } from "@zhinu/kb-host";
+import { isInside, isLibraryFolder, keepMachinePathsLocal, readLibraryFolderFiles, writeLibraryCells, writeLibraryFolderFiles } from "@zhinu/kb-host";
 import { FootprintLibraries } from "./footprints.ts";
 import { kicad3dModelDir } from "./model3d.ts";
 import { readPartsPolicy } from "./parts-policy.ts";
@@ -243,7 +243,7 @@ function store(ws: string, footprint: string, bytes: Uint8Array, rel: string, re
   const same = records.models.find((m) => m.sha256 === hash && m.source.kind === rec.source.kind);
   if (same) return { record: same, reused: true };
   const full = join(ws, rel);
-  if (!normalize(full).startsWith(normalize(join(ws, MODELS3D_DIR, "files")) + sep)) throw new Error(`${rel} isn't under ${MODELS3D_DIR}/files`);
+  if (!isInside(full, join(ws, MODELS3D_DIR, "files"))) throw new Error(`${rel} isn't under ${MODELS3D_DIR}/files`);
   mkdirSync(dirname(full), { recursive: true });
   if (existsSync(full) && sha256(new Uint8Array(readFileSync(full))) !== hash) throw new Error(`${rel} exists with other bytes; not overwritten`);
   writeFileSync(full, bytes);

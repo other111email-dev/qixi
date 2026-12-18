@@ -22,7 +22,7 @@
  *                             until the board is a Zhinü design with `part:` subjects
  */
 import { existsSync, readFileSync } from "node:fs";
-import { isAbsolute, join } from "node:path";
+import { basename, isAbsolute, join } from "node:path";
 import { configurationsOf } from "./configs.ts";
 import { Assembly, Body, type BodyTree, type Feature, fillTypeNames, Interface, IntentFact, type Cell, CELL_FILE, CELL_README_FILE, CellFile, cellOf, LEGACY_CELL_FILE, Mate, NamedRef, type ParamTable, parseParamTable, type RefUser, parseBodyTree, parseFeature, Sketch, treeFromV1 } from "@niulang/core";
 import type { Board } from "@zhinu/board";
@@ -395,7 +395,7 @@ function cachedBoard(abs: string): Board {
   const stamp = `${text.length}:${text.slice(0, 64)}:${text.slice(-64)}`;
   const hit = boardCache.get(abs);
   if (hit && hit.stamp === stamp) return hit.board;
-  const board = importKicadPcb(text, abs.split("/").pop()!);
+  const board = importKicadPcb(text, basename(abs));
   boardCache.set(abs, { stamp, board });
   return board;
 }

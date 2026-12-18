@@ -23,6 +23,7 @@ import type { InstrumentSnapshot, LabConsoleInfo, LabConsoleLine, LabSerialPort,
 import { loadDesignAt, loadUnits } from "@zhinu/kb-zhinu";
 import { moveToTrash, whoOf } from "./trash.ts";
 import { writerOf } from "./units.ts";
+import { relKey } from "@zhinu/kb-host";
 
 type LabMethod = Extract<keyof Methods, `lab.${string}`>;
 type Handlers = { [M in LabMethod]: (params: Methods[M]["params"], client: { actor: Actor }) => Promise<Methods[M]["result"]> | Methods[M]["result"] };
@@ -329,7 +330,7 @@ export class LabHostState {
     const ws = () => this.ws();
     const openKey = () => {
       const o = this.host.open();
-      return o?.dir ? designKey(relative(ws(), o.dir)) : undefined;
+      return o?.dir ? designKey(relKey(ws(), o.dir)) : undefined;
     };
     /** The design key a unit was built from, for the nets it was probed on. */
     const keyFor = (serial?: string) => {

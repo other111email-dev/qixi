@@ -10,6 +10,7 @@ import {
   SIM_SETUP_FILE, type SimHistoryLine, simHistoryFile, type SimRunSummary, type SimSetup, SIMS_DIR, setupText, RAW_FILE,
 } from "@zhinu/core";
 import { placeOf } from "../workspace.ts";
+import { relKey } from "@zhinu/kb-host";
 
 /** The simulation view folder of a design folder (`<cell>/views/simulation`; `<dir>/sims` outside a cell). */
 export const simViewDir = (designDir: string) => placeOf(designDir, SIMS_DIR);
@@ -96,7 +97,7 @@ export function runDirOf(view: string, rel: string): string {
   const m = r.match(/^(runs|scratch)\/([^/]+)$/);
   if (!m || !RUN_FOLDER_RE.test(m[2]!)) throw new Error(`${rel} isn't a run folder (runs/<YYYY-MM-DD_HH-MM-SS> or scratch/<…>)`);
   const abs = join(view, r);
-  if (relative(view, abs).startsWith("..")) throw new Error(`${rel} is outside the simulation view`);
+  if (relKey(view, abs).startsWith("..")) throw new Error(`${rel} is outside the simulation view`);
   return abs;
 }
 

@@ -14,6 +14,7 @@ import { lstatSync, mkdirSync, readdirSync, renameSync } from "node:fs";
 import { dirname, join, relative, sep } from "node:path";
 import { DERIVED_DIR, KB_BACKUPS_DIR, VIEWS_DIR } from "@zhinu/kb";
 import { runKbStep, type V6Step } from "./cell-layout.ts";
+import { relKey } from "./os-path.ts";
 
 const OLD_FILE = "enriched-netlist.json";
 /** Where the step puts the old files (never deleted). */
@@ -51,7 +52,7 @@ const stamp = (now: string) => now.slice(0, 19).replace(/:/g, "-");
  * Returns where it went.
  */
 export function backupEnrichedNetlist(kb: string, file: string, now = new Date().toISOString()): string | undefined {
-  const rel = relative(kb, file);
+  const rel = relKey(kb, file);
   if (!rel || rel.startsWith("..") || !isFile(file)) return undefined;
   const to = join(kb, ENRICHED_NETLIST_BACKUPS, stamp(now), rel.split(sep).join("/"));
   if (isFile(to)) return undefined; // the same second twice: leave it for the step

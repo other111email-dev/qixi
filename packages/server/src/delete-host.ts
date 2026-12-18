@@ -13,7 +13,7 @@ import { dirname, join, relative, sep } from "node:path";
 import { deleteNeedsName } from "@zhinu/core";
 import type { Actor, TrashWho, DeleteLink, DeleteProposal, DeleteReport, DeleteResult, Methods, TrashEntry } from "@zhinu/core";
 import { incoming, matchesHome, own, rulesFor } from "@zhinu/kb";
-import { type OpenedKb, unitHomes } from "@zhinu/kb-host";
+import { isInside, type OpenedKb, unitHomes } from "@zhinu/kb-host";
 import { loadUnits } from "@zhinu/kb-zhinu";
 import { getProposal, inside, isDerived, listProposals, listTrash, moveToTrash, refusal, relPath, reportText, restoreTrash, saveProposal, whoOf, writeProposal } from "./trash.ts";
 import { placeOf } from "./workspace.ts";
@@ -48,7 +48,7 @@ export function realInside(base: string, path: string): boolean {
   try {
     const b = realpathSync(base).replace(/[\\/]$/, "");
     const r = realpathSync(path);
-    return r === b || r.startsWith(b + sep);
+    return isInside(r, b, { orSame: true });
   } catch {
     return false;
   }

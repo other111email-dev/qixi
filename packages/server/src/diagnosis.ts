@@ -16,7 +16,7 @@ import {
   type Project, type ProbeInstrument, rankCandidates, runObservations, type StepResult, waveFeatures,
 } from "@zhinu/core";
 import { UNITS_DIR } from "@zhinu/kb";
-import { writeNode } from "@zhinu/kb-host";
+import { relKey, writeNode } from "@zhinu/kb-host";
 import { loadInstruments } from "@zhinu/lab";
 import { loadUnits, logUnitEvent } from "@zhinu/kb-zhinu";
 import { faultLogOf, libraryPath, readLibrary } from "./faults.ts";
@@ -56,7 +56,7 @@ export function diagnosisHandlers(host: DiagnosisHost): Handlers {
   };
   const openItem = () => {
     const o = host.open();
-    return o?.dir ? relative(ws(), o.dir) : undefined;
+    return o?.dir ? relKey(ws(), o.dir) : undefined;
   };
   const unitRecord = (serial: string) => {
     const r = loadUnits(ws()).records.get(serial);
@@ -104,7 +104,7 @@ export function diagnosisHandlers(host: DiagnosisHost): Handlers {
         } catch {
           // no design to read notes from: the old log only
         }
-        return { lib: mergeFaultLog(stored, faultLogOf(project, abs)), path: relative(root, existsSync(libraryPath(abs)) ? libraryPath(abs) : join(abs, "knowledge/faults/library.json")) };
+        return { lib: mergeFaultLog(stored, faultLogOf(project, abs)), path: relKey(root, existsSync(libraryPath(abs)) ? libraryPath(abs) : join(abs, "knowledge/faults/library.json")) };
       }
     } catch {
       // unreadable: fall through to the folder scan

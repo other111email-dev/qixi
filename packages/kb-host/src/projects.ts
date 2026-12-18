@@ -26,6 +26,7 @@ import {
   rewriteItemPaths,
   rewriteOwnershipHomes,
 } from "@zhinu/kb";
+import { relKey } from "./os-path.ts";
 
 /** The kbSchemaVersion that brought projects (D0364). */
 export const PROJECTS_KB_VERSION = 2;
@@ -224,7 +225,7 @@ export function isSafeFolderName(n: string, underscore = false): boolean {
 
 /** `child` resolves inside `parent` (not equal to it, not via `..`). */
 function isUnder(parent: string, child: string): boolean {
-  const rel = relative(resolve(parent), resolve(child));
+  const rel = relKey(resolve(parent), resolve(child));
   return !!rel && !rel.startsWith("..") && !isAbsolute(rel);
 }
 

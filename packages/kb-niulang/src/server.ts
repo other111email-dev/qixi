@@ -10,8 +10,9 @@
  */
 import { createReadStream, existsSync, statSync } from "node:fs";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
-import { join, normalize, relative, resolve, sep } from "node:path";
+import { isAbsolute, join, normalize, resolve } from "node:path";
 import { call, type HandlerOptions, makeHandlers, NotFound } from "./handlers.ts";
+import { relKey } from "@zhinu/kb-host";
 
 const MAX_BODY = 1 << 20;
 const TYPES: Record<string, string> = { step: "model/step", stp: "model/step", json: "application/json", md: "text/markdown; charset=utf-8", kicad_pcb: "text/plain; charset=utf-8" };
@@ -46,8 +47,8 @@ export function kbFile(root: string, rel: string): string | undefined {
     return undefined;
   }
   const abs = resolve(root, normalize(p));
-  const r = relative(resolve(root), abs);
-  if (!r || r.startsWith("..") || r.split(sep).some((s) => s.startsWith(".")) || r.startsWith(`_kb${sep}index`)) return undefined;
+  const r = relKey(resolve(root), abs);
+  if (!r || r.startsWith("..") || isAbsolute(r) || r.split("/").some((s) => s.startsWith(".")) || r.startsWith("_kb/index")) return undefined;
   return existsSync(abs) && statSync(abs).isFile() ? abs : undefined;
 }
 

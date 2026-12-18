@@ -11,7 +11,7 @@ import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, realpathSy
 import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { type Actor, actorLabel, cellFolder, type Engine, loadProject, plainNetlist, type Probe, type Provenance, readPlainNetlist, settleVerification } from "@zhinu/core";
 import { KNOWLEDGE_FILES, KNOWLEDGE_HISTORY_DIR, type KnowledgeNode, parseFrontMatter, testbenchFor, wikiExport, wikiHistory, wikiIndex, wikiInfo, wikiNav, wikiPage, wikiSearch, wikiTalk, type WikiIndex, type WikiMade, type WikiModel, type WikiNetlist, type WikiSource } from "@zhinu/kb";
-import { readKnowledgeDir, readKnowledgeDirHistory, restoreKnowledgeVersion, writeNode } from "@zhinu/kb-host";
+import { isInside, readKnowledgeDir, readKnowledgeDirHistory, restoreKnowledgeVersion, writeNode } from "@zhinu/kb-host";
 import type { WikiCellRef, WikiMethods, WikiResult } from "@zhinu/core";
 import { probeLiveValue } from "./probe-live.ts";
 import { writerOf } from "./units.ts";
@@ -442,7 +442,7 @@ export function wikiHandlers(host: WikiHost): Handlers {
       for (const [path, text] of Object.entries(pages)) {
         // Only plain names under derived/wiki/ (fixK6: no `..`, absolute or backslash path from a record's title).
         const file = resolve(out, path);
-        if (!plainSegments(path) || !file.startsWith(out + sep)) continue;
+        if (!plainSegments(path) || !isInside(file, out)) continue;
         mkdirSync(dirname(file), { recursive: true });
         writeFileSync(file, text);
       }

@@ -30,7 +30,7 @@ import type { NiulangData } from "./kb.ts";
 import { isTestbench, KB_BACKUPS_DIR, libraryCellNiulangStepFile, libraryCellStepFile, OLD_LIBRARY_MODELS_DIR, RESERVED_LIBRARY_NAMES, testbenchTests, type Writer } from "@zhinu/kb";
 import { actorOf } from "./actor.ts";
 import { moveToTrash, whoOf } from "@zhinu/server/trash";
-import { isLibraryFolder, keepMachinePathsLocal, readLibraryFolderFiles, writeLibraryCells, writeLibraryFolderFiles } from "@zhinu/kb-host";
+import { isInside, isLibraryFolder, keepMachinePathsLocal, readLibraryFolderFiles, writeLibraryCells, writeLibraryFolderFiles } from "@zhinu/kb-host";
 
 export const MY_PARTS_LIBRARY = "my-parts";
 export const CELL_FUNCTION_FORMAT = "niulang-cell-function";
@@ -98,7 +98,7 @@ function libFolder(root: string, library: string): string {
 function inLibrary(root: string, library: string, rel: string): string {
   const dir = libFolder(root, library);
   const abs = resolve(dir, rel);
-  if (isAbsolute(rel) || !abs.startsWith(dir + sep)) throw new Error(`${rel} is outside library ${library}'s folder`);
+  if (isAbsolute(rel) || !isInside(abs, dir)) throw new Error(`${rel} is outside library ${library}'s folder`);
   return abs;
 }
 

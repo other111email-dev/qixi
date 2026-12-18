@@ -12,6 +12,7 @@ import { homedir } from "node:os";
 import { dirname, join, normalize, relative, sep } from "node:path";
 import { realInside } from "./delete-host.ts";
 import { OLD_SIM_VIEW, PLOT_VIEW_FILE, readResults, RESULTS_FILE, RUN_FILE, RunRecordV2, runFolderTime, SIM_POINTS_DIR, SIM_SCRATCH_DIR, SIM_VIEW, type Actor, type BrowseEntry, type BrowseListing, type Methods, type OpenPlaces, type PlaceCell, type RecentCapture, type RecentRun, type RunPoint } from "@zhinu/core";
+import { isInside } from "@zhinu/kb-host";
 
 export interface OpenDialogHost {
   /** The knowledge base folder (absolute), if the server has one. */
@@ -295,7 +296,7 @@ export function openDialogHandlers(host: OpenDialogHost): Handlers {
       }
       const k = kbDir();
       const full = normalize(join(k, dir ?? ""));
-      if (full !== normalize(k) && !full.startsWith(normalize(k).replace(/\/$/, "") + sep)) throw new Error(`Not allowed: ${dir} is outside the knowledge base`);
+      if (!isInside(full, k, { orSame: true })) throw new Error(`Not allowed: ${dir} is outside the knowledge base`);
       const rel = slash(relative(k, full));
       if (!existsSync(full) || !statSync(full).isDirectory()) throw new Error(`No folder ${rel || "(top)"} in the knowledge base`);
       // Through a link the folder may really be elsewhere (batch 31 review): the real path must be in the knowledge base.

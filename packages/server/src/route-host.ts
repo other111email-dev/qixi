@@ -19,6 +19,7 @@ import { type DrcEnv, drcLayout, drcRuleInputs } from "./drc-host.ts";
 import type { JobRunner } from "./jobs.ts";
 import type { LayoutEditor } from "./layout-edit.ts";
 import { exportsDirOf } from "./cell-views.ts";
+import { relKey } from "@zhinu/kb-host";
 
 export const ROUTE_WORKER = fileURLToPath(new URL("./route-worker.ts", import.meta.url));
 
@@ -117,7 +118,7 @@ export function routeHandlers(d: RouteHostDeps): Handlers {
       const file = join(out, `${base}.dsn`);
       const { text, warnings } = writeDsn(c.db, c.rules, { name: basename(file), wiring: wiring !== false });
       writeFileSync(file, text);
-      return { file, warnings, text: `Wrote ${relative(folder, file)} (Specctra DSN for Freerouting: ${c.db.technology.layers.filter((l) => l.role === "conductor").length} layers, rules ${netRouteRules(c.rules, null).text}).${warnings.length ? ` Warnings: ${warnings.join("; ")}` : ""}` };
+      return { file, warnings, text: `Wrote ${relKey(folder, file)} (Specctra DSN for Freerouting: ${c.db.technology.layers.filter((l) => l.role === "conductor").length} layers, rules ${netRouteRules(c.rules, null).text}).${warnings.length ? ` Warnings: ${warnings.join("; ")}` : ""}` };
     },
     "layout.route.importSes": async ({ path, text, unroute, why }, client) => {
       const c = await current();
@@ -126,7 +127,7 @@ export function routeHandlers(d: RouteHostDeps): Handlers {
         if (!path) throw new Error("Give the session file's path (in the cell's folder) or its text");
         const folder = d.folder();
         const full = isAbsolute(path) ? path : folder ? resolve(folder, path) : path;
-        if (!folder || relative(folder, full).startsWith("..")) throw new Error("The session file must be inside the cell's folder");
+        if (!folder || relKey(folder, full).startsWith("..")) throw new Error("The session file must be inside the cell's folder");
         if (!existsSync(full)) throw new Error(`No file ${path}`);
         ses = readFileSync(full, "utf8");
       }

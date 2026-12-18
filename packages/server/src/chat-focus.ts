@@ -10,6 +10,7 @@ import type { ChatFocus } from "@zhinu/core";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join, relative } from "node:path";
 import { appName } from "./chat-windows.ts";
+import { relKey } from "@zhinu/kb-host";
 
 /** Where a message was asked: what the server knows of the window, plus what the page said (its `focus`). */
 export interface Where {
@@ -106,7 +107,7 @@ export class FollowedChats {
     if (!this.file) return;
     try {
       mkdirSync(dirname(this.file), { recursive: true });
-      const chats = Object.fromEntries([...this.map].map(([key, v]) => [key, { dir: relative(this.root, v.dir), id: v.id }]));
+      const chats = Object.fromEntries([...this.map].map(([key, v]) => [key, { dir: relKey(this.root, v.dir), id: v.id }]));
       writeFileSync(this.file, `${JSON.stringify({ schemaVersion: 1, chats }, null, 1)}\n`);
     } catch {
       // a read-only config folder: kept in memory for this run

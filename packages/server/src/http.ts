@@ -12,6 +12,7 @@ import { attachSession, type HostOptions, isLocal, localHost } from "./index.ts"
 import { lan, trustedRemote } from "./lan.ts";
 import { handleLicences } from "./licenses.ts";
 import { qrSvg } from "@zhinu/core";
+import { isInside } from "@zhinu/kb-host";
 
 const refuse = (res: ServerResponse) => {
   res.statusCode = 403;
@@ -69,7 +70,7 @@ export function handleApi(roots: DesignRoots, req: IncomingMessage, res: ServerR
   if (url.pathname === "/api/file") {
     const d = listDesigns(roots).find((x) => x.id === url.searchParams.get("d"));
     const file = d ? normalize(join(d.dir, url.searchParams.get("p") ?? "")) : "";
-    if (!d || !file.startsWith(d.dir + "/") || !file.endsWith(".kicad_sch") || !existsSync(file)) {
+    if (!d || !isInside(file, d.dir) || !file.endsWith(".kicad_sch") || !existsSync(file)) {
       res.statusCode = 404;
       res.end("not found");
       return true;

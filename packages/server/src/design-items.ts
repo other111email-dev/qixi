@@ -7,7 +7,7 @@ import { readMeasureNodes } from "./layout-measure.ts";
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { basename, join, relative } from "node:path";
 import { type DesignItemsHost, type DrcRunResult, type LayoutTechnology, type OtherDesign, parseCellTable } from "@zhinu/core";
-import { readCellTableText } from "@zhinu/kb-host";
+import { relKey, readCellTableText } from "@zhinu/kb-host";
 import { BOARD_FOLDER } from "./board.ts";
 import { LAYOUT_FOLDER } from "./drc-host.ts";
 import { layoutTechnologyOf } from "./layout-store.ts";
@@ -139,7 +139,7 @@ export function designItemsHost(o: { id: string; label: string; workspace?: stri
   const at = (rels: string[]) => rels.map((r) => placeOf(o.folder!, r));
   const outOfDate = !!o.folder && outputs.length > 0 && newest("/", at(design)) > newest("/", at(outputs)) + 1000;
   // The board's file by its design-relative name (`board/x.gds`; in v6 the folder is the layout view's, Qixi Q0008).
-  const boardFile = own ? own.file : layout && o.board && o.folder && o.board.dir === boardDirOf(o.folder) ? `${BOARD_FOLDER}/${layout.file}` : layout && o.board && o.folder && o.board.dir.startsWith(o.folder) ? relative(o.folder, join(o.board.dir, layout.file)) : undefined;
+  const boardFile = own ? own.file : layout && o.board && o.folder && o.board.dir === boardDirOf(o.folder) ? `${BOARD_FOLDER}/${layout.file}` : layout && o.board && o.folder && o.board.dir.startsWith(o.folder) ? relKey(o.folder, join(o.board.dir, layout.file)) : undefined;
   return {
     id: o.id,
     label: o.label,

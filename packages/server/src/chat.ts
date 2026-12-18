@@ -23,6 +23,7 @@ import { type AlwaysFile, type AlwaysRule, type ChatAgentState, CLAUDE_CODE_MODE
 import type { PermissionAsk, PermissionReply } from "@zhinu/agent";
 import { type Actor, Anchor, type ChatAttachment, type ChatConfig, type ChatEvent, type ChatStatus, connectSession, type DataRoute, type ImageModelConfig, type SavedAttachment, type SocketCtor } from "@zhinu/core";
 import { z } from "zod";
+import { relKey, isInside } from "@zhinu/kb-host";
 
 const ConfigSchema = z.object({
   provider: z.enum(["openai-compatible", "anthropic", "claude-code"]),
@@ -219,7 +220,7 @@ export function saveAttachments(chatDir: string, at: string, attachments: ChatAt
 /** An image saved with the chat, for its thumbnail; only files under chat/attachments/. */
 export function readAttachment(chatDir: string, path: string): { mediaType: string; data: string } {
   const file = normalize(join(chatDir, path));
-  if (!file.startsWith(join(chatDir, "attachments") + "/") || !/\.(png|jpe?g)$/i.test(file) || !existsSync(file)) throw new Error(`No such chat attachment: ${path}`);
+  if (!isInside(file, join(chatDir, "attachments")) || !/\.(png|jpe?g)$/i.test(file) || !existsSync(file)) throw new Error(`No such chat attachment: ${path}`);
   return { mediaType: /\.png$/i.test(file) ? "image/png" : "image/jpeg", data: readFileSync(file).toString("base64") };
 }
 
@@ -578,7 +579,7 @@ export class ChatHost {
     if (!kb) return undefined;
     // Real paths on both sides (review fix 7): scratch/x -> .. can't hide a design file, ~/x is the home folder.
     const root = realPath(kb, kb);
-    const r = relative(root, realPath(path, root));
+    const r = relKey(root, realPath(path, root));
     return r.startsWith("..") || isAbsolute(r) ? undefined : r.replace(/\\/g, "/") || ".";
   }
 

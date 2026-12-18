@@ -6,6 +6,7 @@ import { readFileSync } from "node:fs";
 import { isAbsolute, join, relative, sep } from "node:path";
 import { type Actor, actorLabel, applySetupOps, describePoints, describeSetupOps, readSetup, resultsTable, type SimSetup, SimSetup as SimSetupSchema, type SimSetupMethods, setupProblems } from "@zhinu/core";
 import { listViewRuns, readCurrentSetup, readRun, readRunResults, readSimHistory, runDirOf, runRaws, simViewDir, viewTestFiles, writeRun, writeSetup } from "./view.ts";
+import { relKey } from "@zhinu/kb-host";
 
 type Handlers = { [M in keyof SimSetupMethods]: (params: SimSetupMethods[M]["params"], client: { actor: Actor }) => Promise<SimSetupMethods[M]["result"]> | SimSetupMethods[M]["result"] };
 
@@ -37,7 +38,7 @@ const tests = (host: SimSetupHost, view: string) => [...new Set([...host.testNam
 /** The view folder relative to the knowledge base, when it is inside it (additive `path` of sim.setup.get). */
 const kbPathOf = (kb: string | undefined, view: string) => {
   if (!kb) return {};
-  const rel = relative(kb, view);
+  const rel = relKey(kb, view);
   return rel && !rel.startsWith("..") && !isAbsolute(rel) ? { path: rel.split(sep).join("/") } : {};
 };
 

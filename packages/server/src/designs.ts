@@ -5,6 +5,7 @@
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { join, normalize, relative, resolve } from "node:path";
 import type { DesignInfo } from "@zhinu/core";
+import { isInside, relKey } from "@zhinu/kb-host";
 
 export interface DesignSource extends DesignInfo {
   dir: string;
@@ -42,7 +43,7 @@ export function listDesigns(roots: DesignRoots): DesignSource[] {
       if (!statSync(dir).isDirectory()) continue;
       const pro = readdirSync(dir).find((f) => f.endsWith(".kicad_pro"));
       const root = pro?.replace(/\.kicad_pro$/, ".kicad_sch");
-      if (root && existsSync(join(dir, root))) out.push({ id: `demo/${relative(demos, dir)}`, label: `KiCad demo: ${root.replace(/\.kicad_sch$/, "")}`, dir, root });
+      if (root && existsSync(join(dir, root))) out.push({ id: `demo/${relKey(demos, dir)}`, label: `KiCad demo: ${root.replace(/\.kicad_sch$/, "")}`, dir, root });
     }
   }
   return out;
@@ -51,6 +52,6 @@ export function listDesigns(roots: DesignRoots): DesignSource[] {
 /** Read a schematic file inside a design folder (refuses anything outside it). */
 export function readDesignFile(d: DesignSource, rel: string): string {
   const file = normalize(join(d.dir, rel));
-  if (!file.startsWith(resolve(d.dir) + "/") || !file.endsWith(".kicad_sch")) throw new Error(`Not allowed: ${rel}`);
+  if (!isInside(file, d.dir) || !file.endsWith(".kicad_sch")) throw new Error(`Not allowed: ${rel}`);
   return readFileSync(file, "utf8");
 }

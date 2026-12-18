@@ -18,6 +18,7 @@ import { existsSync, readFileSync, statSync } from "node:fs";
 import { dirname, isAbsolute, join, normalize } from "node:path";
 import { KICAD_MODELS, kicadModelRef, modelFileCandidates } from "@zhinu/core";
 import { kicadFootprintDir } from "./export.ts";
+import { isInside } from "@zhinu/kb-host";
 
 const MODEL_VARS = ["KICAD9_3DMODEL_DIR", "KICAD8_3DMODEL_DIR", "KICAD7_3DMODEL_DIR", "KICAD6_3DMODEL_DIR", "KISYS3DMOD", "KICAD_3DMODEL_DIR"];
 
@@ -131,7 +132,7 @@ export class ModelFiles {
       return { found: false, reason: modelDirs.length || !what ? `Can't resolve ${path} on this computer` : `KiCad's 3D models aren't installed on this computer (set ${what[1] ?? what[2]}, or fetch the model from KiCad's library)`, tried: [] };
     }
     const allowed = [r.modelDir, ...(r.fetched ?? []), r.project, ...(r.others ?? [])].filter((d): d is string => !!d).map((d) => normalize(d));
-    const inside = (f: string) => allowed.some((d) => f === d || f.startsWith(d.endsWith("/") ? d : `${d}/`));
+    const inside = (f: string) => allowed.some((d) => isInside(f, d, { orSame: true }));
     const tried: string[] = [];
     let vrmlOnly = false;
     for (const base of new Set(bases)) {

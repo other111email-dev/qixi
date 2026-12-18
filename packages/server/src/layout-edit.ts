@@ -22,6 +22,7 @@ import { type Actor, type LayoutEditResult, type LayoutHistoryEntry, type Layout
 import { type BoardFile, druWithTechnology, importBoardFiles, importKicadLayout, layoutRuleFiles, technologyKicadRules, writeKicadPcb, writeStarterPcb, type StarterConnector } from "@zhinu/kicad-io";
 import { exportsDirOf, layoutDirOf } from "./cell-views.ts";
 import { appendLayoutHistory, defaultCellSource, readLayoutHistory, readLayoutProposals, readLayoutView, writeLayoutProposals, writeLayoutView } from "./layout-store.ts";
+import { isInside } from "@zhinu/kb-host";
 
 export const LAYOUT_FOLDER = "layout";
 /** The layout's history (D0318): one JSON line per edit, proposal, keep, drop or refusal; `cell_history` reads it. Month files since layout format v8 (D0483). */
@@ -141,7 +142,7 @@ export class LayoutEditor {
    */
   fileChanged(path: string): void {
     for (const [id, s] of this.designs) {
-      if (!s.dir || !(path === s.dir || path.startsWith(`${s.dir}/`))) continue;
+      if (!s.dir || !isInside(path, s.dir, { orSame: true })) continue;
       this.designs.delete(id);
       this.host.changed(id, s.rev + 1, true);
     }

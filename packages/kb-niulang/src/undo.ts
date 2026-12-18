@@ -19,6 +19,7 @@ import { AsyncLocalStorage } from "node:async_hooks";
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmdirSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { DIRECT_TITLES, type DirectCommand, type Method, type UndoReply } from "@niulang/core";
+import { isInside } from "@zhinu/kb-host";
 
 interface FileChange { before: Buffer | null; after: Buffer | null }
 
@@ -420,7 +421,7 @@ export class UndoJournal {
   /** The folders a file's undo left empty (a new assembly's item folder, its project), up to the root (D0117). */
   private dropEmptyDirs(dir: string): void {
     const top = join(this.root);
-    for (let d = dir; d.startsWith(top + "/") && d !== top; d = dirname(d)) {
+    for (let d = dir; isInside(d, top); d = dirname(d)) {
       try {
         if (readdirSync(d).length) return;
         rmdirSync(d);

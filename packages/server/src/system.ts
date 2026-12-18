@@ -8,7 +8,7 @@ import { relative } from "node:path";
 import { type Actor, blockFields, blockText, connectionsOf, describeConnection, type InterconnectTable, type SystemNetlist, boardInterface, CABLE_FIELDS, interconnectCsv, interconnectProblems, interconnectTable, progress as icProgress, rowState, type CommandCall, crossBoardNets, describeSystem, type Engine, INTERFACE_FIELD, instancePaths, isSystem, isCableDesign, isContactBlock, ITEM_FIELD, type Methods, otherEnd, type Project, qualify, type SystemNet, type SystemRef, systemBlocks, systemNetlist, traceAcrossBoards } from "@zhinu/core";
 import { blockLibId, blockSymbol } from "@zhinu/kicad-io";
 import { findDesigns, loadDesignAt } from "@zhinu/kb-zhinu";
-import { cellIndex, uniqueCellId, writeNode } from "@zhinu/kb-host";
+import { relKey, cellIndex, uniqueCellId, writeNode } from "@zhinu/kb-host";
 import { inTestbenchesFolder, isTestbench, readCellReadme } from "@zhinu/kb";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -49,7 +49,7 @@ export function systemHandlers(host: SystemHost): Handlers {
   };
   const openItem = () => {
     const d = host.openDir();
-    return d ? relative(ws(), d) : undefined;
+    return d ? relKey(ws(), d) : undefined;
   };
   /** Items resolve to the open design's live state, else from disk. */
   const resolver = () => {
@@ -71,7 +71,7 @@ export function systemHandlers(host: SystemHost): Handlers {
   /** A design folder's id in the session (what `cell.open` takes). */
   const idOf = (item: string) => {
     const w = ws();
-    return scanWorkspace(w).find((d) => relative(w, d.dir) === item)?.id;
+    return scanWorkspace(w).find((d) => relKey(w, d.dir) === item)?.id;
   };
   /**
    * The systems the open design is placed in (D0120): every design in the
@@ -83,7 +83,7 @@ export function systemHandlers(host: SystemHost): Handlers {
     const w = ws(), open = openItem();
     if (open === undefined) return [];
     const resolve = resolver();
-    const ids = new Map(scanWorkspace(ws()).map((d) => [relative(ws(), d.dir), d.id]));
+    const ids = new Map(scanWorkspace(ws()).map((d) => [relKey(ws(), d.dir), d.id]));
     const found: { ref: SystemRef; inside: Set<string> }[] = [];
     for (const item of findDesigns(w)) {
       if (item === open) continue;
@@ -144,7 +144,7 @@ export function systemHandlers(host: SystemHost): Handlers {
     "system.items": () => {
       const w = ws(), open = openItem();
       host.flush();
-      const ids = new Map(scanWorkspace(w).map((d) => [relative(w, d.dir), d.id]));
+      const ids = new Map(scanWorkspace(w).map((d) => [relKey(w, d.dir), d.id]));
       const index = cellIndex(w); // once: uniqueCellId would stat the whole knowledge base per design
       return findDesigns(w).flatMap((item) => {
         if (testbench(item)) return [];

@@ -11,7 +11,7 @@ import { createUnit, loadUnits, logUnitEvent, resolveDesignDir } from "@zhinu/kb
 import { readTable } from "./cell-table-host.ts";
 import { asBuiltHandlers } from "./units-asbuilt.ts";
 import { loadItem } from "./system.ts";
-import { unitHome } from "@zhinu/kb-host";
+import { relKey, unitHome } from "@zhinu/kb-host";
 
 type UnitsMethod = Extract<keyof Methods, `units.${string}`>;
 type Handlers = { [M in UnitsMethod]: (params: Methods[M]["params"], client: { actor: Actor }) => Promise<Methods[M]["result"]> | Methods[M]["result"] };
@@ -39,7 +39,7 @@ export function unitsHandlers(host: UnitsHost): Handlers {
   };
   const openItem = () => {
     const o = host.open();
-    return o?.dir ? relative(ws(), o.dir) : undefined;
+    return o?.dir ? relKey(ws(), o.dir) : undefined;
   };
   const design = (item: string | undefined): Project | undefined => {
     if (!item) return undefined;

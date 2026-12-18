@@ -364,3 +364,4 @@ export { knowledgeStep, mapNodeToLine, type KnowledgeCounts } from "./knowledge-
 export { netlistFileStep, removeEnrichedNetlists, backupEnrichedNetlist, findEnrichedNetlists, ENRICHED_NETLIST_BACKUPS } from "./netlist-cleanup.ts";
 export { migrateKbV18, datasheetRecordsStep, V18_BACKUP, type V18Step, type V18Converted, type KbV18Migration } from "./kb-v18.ts";
 export { migrateKbV21, testbenchesStep, testbenchesReadmeStep, slotOfBench, V21_BACKUP, type KbV21Migration, type BenchMove } from "./kb-v21.ts";
+export { isInside, toKey, relKey, leavesBase, type PathModule } from "./os-path.ts";
