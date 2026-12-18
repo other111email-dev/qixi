@@ -184,7 +184,7 @@ describe("install with a format-2 payload (links listed)", () => {
   });
 
   it("a newer payload format is refused with a clear message", () => {
-    const dir = fakePayload("0.3.0", { payloadSchemaVersion: 3 });
+    const dir = fakePayload("0.3.0", { payloadSchemaVersion: 4 });
     made.push(dir);
     expect(readPayload(dir)).toMatchObject({ error: expect.stringMatching(/newer Setup/) });
   });

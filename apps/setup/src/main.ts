@@ -293,6 +293,9 @@ async function smokeFlow(w: BrowserWindow, only: "all" | "install" | "uninstall"
   }
   await js(`window.qixiSetupShow("install", "light")`);
   if (!(await click("#install-go")) || !(await waitText("#install-result", "is in"))) return `failed:install ${steps.join(",")}`;
+  // A refusal also lands in #install-result (and may contain "is in": "payload is incomplete"): say it (batch 40 q5).
+  const refused = String(await js(`document.querySelector("#install-result .setup-warn")?.textContent ?? ""`));
+  if (refused) return `failed:install ${JSON.stringify(refused.slice(0, 600))}`;
   steps.push("install");
   if (!(await waitText("#status", "is installed"))) return `failed:status ${steps.join(",")}`;
   if (only === "install") return steps.join(",");

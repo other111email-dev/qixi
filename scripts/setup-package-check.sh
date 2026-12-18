@@ -27,7 +27,17 @@ download=${1:?usage: setup-package-check.sh <Setup download> <setup unpacked dir
 unpacked=${2:?usage: setup-package-check.sh <Setup download> <setup unpacked dir> [--keep]}
 keep=${3:-}
 case "$(uname -s)" in Darwin) os=darwin ;; MINGW*|MSYS*|CYGWIN*) os=win32 ;; *) echo "setup-package-check: Windows or macOS only (Linux: setup-appimage-check.sh)" >&2; exit 2 ;; esac
-tmp=$(mktemp -d "${TMPDIR:-/tmp}/qixi-setup-package-XXXXXX")
+# Windows: the fake home sits as deep as a real one with a 20-character user name (C:\Users\<20>, 29 characters:
+# C:\q\qx-<16>\home), and %TEMP% is inside it as for a person, so the portable .exe unpacks Setup exactly as deep as
+# on such a person's computer (batch 40 q5: the runner's own temp folder put the first run's fake home 100 characters
+# deep, and Windows' 260-character path limit lost a file). Elsewhere a temp folder.
+if [ "$os" = win32 ]; then
+  mkdir -p /c/q
+  tmp=$(mktemp -d /c/q/qx-XXXXXXXXXXXXXXXX)
+  [ "$(cygpath -w "$tmp/home" | wc -c)" = 30 ] || { echo "setup-package-check: the fake home isn't 29 characters deep: $(cygpath -w "$tmp/home")" >&2; exit 1; }
+else
+  tmp=$(mktemp -d "${TMPDIR:-/tmp}/qixi-setup-package-XXXXXX")
+fi
 # The Qixi the bridge starts (step 5) runs on its own: stopped on the way out, whatever happened.
 stop_bg() { node -e 'try{process.kill(JSON.parse(require("fs").readFileSync(process.argv[1],"utf8")).pid)}catch{}' "$tmp/home/.config/zhinu/server.json" 2>/dev/null || true; }
 [ "$keep" = --keep ] && { echo "fake home kept in $tmp/home"; trap stop_bg EXIT; } || trap 'stop_bg; rm -rf "$tmp"' EXIT
@@ -80,8 +90,10 @@ show() { # show <file>…: the end of each, for a failure
 
 if [ "$os" = win32 ]; then
   # Windows programs need the system's own variables (SystemRoot, TEMP …): keep the environment, move the home.
-  fake=(env "HOME=$home" "USERPROFILE=$(win "$home")" "LOCALAPPDATA=$(win "$home/AppData/Local")" "APPDATA=$(win "$home/AppData/Roaming")")
-  mkdir -p "$home/AppData/Local" "$home/AppData/Roaming"
+  # TEMP and TMP as a person's (%LOCALAPPDATA%\Temp): where the portable .exe unpacks Setup (NSIS's $TEMP).
+  fake=(env "HOME=$home" "USERPROFILE=$(win "$home")" "LOCALAPPDATA=$(win "$home/AppData/Local")" "APPDATA=$(win "$home/AppData/Roaming")"
+    "TEMP=$(win "$home/AppData/Local/Temp")" "TMP=$(win "$home/AppData/Local/Temp")")
+  mkdir -p "$home/AppData/Local/Temp" "$home/AppData/Roaming"
   setup_prog=$download
   plain_setup="$unpacked/qixi-setup.exe"
   opt="$home/AppData/Local/Programs/Qixi"
@@ -138,7 +150,7 @@ qixi() { # the installed Qixi's own smoke check; $1 = sim or nosim
   fi
 }
 
-echo "== 1. install"
+echo "== 1. install (from the download, as a person runs it$([ "$os" = win32 ] && echo ": the portable .exe unpacks Setup into %TEMP%, fake home $(win "$home")"))"
 setup install
 [ -f "$record_file" ] || fail "no install.json at $record_file"
 version=$(record version); echo "installed Qixi $version"

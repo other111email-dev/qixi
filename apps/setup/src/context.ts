@@ -15,10 +15,14 @@ import type { SetupContext } from "./core/state.ts";
 const pkg = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8")) as { version: string; qixiSetup?: { repo?: string | null; releases?: string | null } };
 export const SETUP_VERSION = pkg.version;
 
-/** The payload folder Setup carries: $QIXI_SETUP_PAYLOAD, else `qixi-payload/` in the app's resources (n1b puts it there). */
+/**
+ * The payload folder Setup carries: $QIXI_SETUP_PAYLOAD, else `qp/` in the app's resources (batch 40 q5: short, for
+ * Windows' 260-character path limit; Q0049 point 12), else `qixi-payload/` (the name builds used before).
+ */
+export const CARRIED_PAYLOAD_DIRS = ["qp", "qixi-payload"];
 export function carriedPayloadDir(e: SetupEnv, resourcesPath?: string): string | undefined {
   if (e.env.QIXI_SETUP_PAYLOAD) return e.env.QIXI_SETUP_PAYLOAD;
-  if (resourcesPath && existsSync(join(resourcesPath, "qixi-payload"))) return join(resourcesPath, "qixi-payload");
+  for (const name of CARRIED_PAYLOAD_DIRS) if (resourcesPath && existsSync(join(resourcesPath, name))) return join(resourcesPath, name);
   return undefined;
 }
 

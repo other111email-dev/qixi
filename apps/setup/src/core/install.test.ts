@@ -4,7 +4,7 @@ import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "no
 import { dirname, join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { fakeHome, fakeHooks, fakePayload } from "./fixture.test-helpers.ts";
-import { compareVersions, desktopEntry, detect, install, type InstallRecord, planInstall, planUninstall, readPayload, uninstall, UNINSTALL_KEY, unpackPayloadFile } from "./install.ts";
+import { checkAppFiles, compareVersions, desktopEntry, detect, install, type InstallRecord, planInstall, planUninstall, readPayload, uninstall, UNINSTALL_KEY, unpackPayloadFile } from "./install.ts";
 import { installPaths, qixiConfigDir, qixiVenvPython } from "./platform.ts";
 
 const payload = (v: string, o?: Parameters<typeof fakePayload>[1]) => {
@@ -264,5 +264,60 @@ describe("uninstall", () => {
   it("says when nothing is installed", async () => {
     const r = await uninstall(fakeHome(), {}, fakeHooks());
     expect(r).toMatchObject({ ok: false, error: expect.stringContaining("isn't installed") });
+  });
+});
+
+describe("the payload's file list (payload format 3, batch 40 q5: Windows' path limit)", () => {
+  /** A payload with a file list naming every file of its app (as build-setup.sh writes it). */
+  const listed = (v: string, extra: string[] = []) => {
+    const dir = fakePayload(v, { payloadSchemaVersion: 3, files: "app-files.txt" });
+    writeFileSync(join(dir, "app-files.txt"), ["qixi", `resources/only-in-${v}.txt`, ...extra].join("\n") + "\n");
+    return dir;
+  };
+  it("installs a complete payload and says it checked every file", async () => {
+    const e = fakeHome();
+    const p = readPayload(listed("0.2.0"));
+    if ("error" in p) throw new Error(p.error);
+    const r = await install(e, p, {}, fakeHooks());
+    expect(r.ok).toBe(true);
+    expect(r.lines.join("\n")).toContain("all 2 files of Qixi 0.2.0 are in place");
+  });
+  it("refuses a payload missing a listed file (as Windows drops one past MAX_PATH) and changes nothing", async () => {
+    const e = fakeHome();
+    expect((await install(e, payload("0.1.0"), {}, fakeHooks())).ok).toBe(true);
+    const p = readPayload(listed("0.2.0", ["resources/app/qixi/node_modules/deep/gone.mjs"]));
+    if ("error" in p) throw new Error(p.error);
+    const r = await install(e, p, {}, fakeHooks());
+    expect(r.ok).toBe(false);
+    expect(r.error).toMatch(/incomplete: 1 of its 3 files are missing.*gone\.mjs.*Nothing was changed/);
+    expect(record(e).version).toBe("0.1.0");
+    expect(existsSync(join(installPaths(e).appDir, "resources", "only-in-0.1.0.txt"))).toBe(true);
+  });
+  it("Windows: refuses when a file would land deeper than 259 characters in the installed app", async () => {
+    const e = fakeHome("win32");
+    const deep = `resources/${"d".repeat(120)}/${"f".repeat(120)}.mjs`;
+    const dir = fakePayload("0.2.0", { payloadSchemaVersion: 3, files: "app-files.txt", platform: "win32", executable: "qixi" });
+    mkdirSync(dirname(join(dir, "app", deep)), { recursive: true });
+    writeFileSync(join(dir, "app", deep), "x");
+    writeFileSync(join(dir, "app-files.txt"), ["qixi", "resources/only-in-0.2.0.txt", deep].join("\n") + "\n");
+    const p = readPayload(dir);
+    if ("error" in p) throw new Error(p.error);
+    const r = await install(e, p, {}, fakeHooks());
+    expect(r.ok).toBe(false);
+    expect(r.error).toMatch(/deeper than Windows' 260-character limit/);
+    expect(existsSync(installPaths(e).appDir)).toBe(false);
+  });
+  it("refuses a manifest whose file list is missing, and reads format 2 and 1 payloads as before", () => {
+    const dir = fakePayload("0.2.0", { payloadSchemaVersion: 3, files: "app-files.txt" });
+    expect(readPayload(dir)).toMatchObject({ error: expect.stringContaining("file list (app-files.txt) is missing") });
+    expect(readPayload(fakePayload("0.2.0", { payloadSchemaVersion: 2 }))).not.toHaveProperty("error");
+    expect(readPayload(fakePayload("0.2.0", { payloadSchemaVersion: 4 }))).toMatchObject({ error: expect.stringContaining("needs a newer Setup") });
+  });
+  it("checkAppFiles names the missing files and the over-long ones, longest first", () => {
+    const dir = listed("0.3.0");
+    const c = checkAppFiles(join(dir, "app"), ["qixi", "nope.js", "a/" + "b".repeat(300)], true, "C:\\Users\\u\\AppData\\Local\\Programs\\Qixi\\app", { join: (...p: string[]) => p.join("\\") });
+    expect(c.missing).toEqual(["nope.js", "a/" + "b".repeat(300)]);
+    expect(c.tooLong).toHaveLength(1);
+    expect(c.tooLong[0]!.length).toBeGreaterThan(259);
   });
 });

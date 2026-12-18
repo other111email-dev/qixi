@@ -26,14 +26,19 @@
 #   1. the release copy (build-release.sh), then `pnpm install --offline` there (else `pnpm install`) and Zhinü's web build;
 #   2. the Qixi tree: the release copy's tracked files plus both apps' web builds (Zhinü, Niulang at /niulang/: Q0051), with production dependencies only
 #      (`pnpm install --prod`); pnpm's links stay links (relative), so the TypeScript Node runs directly stays outside
-#      node_modules (Node won't strip types there);
+#      node_modules (Node won't strip types there). Short paths for Windows (Q0049 point 12, batch 40 q5): pnpm's store
+#      in `.p` (not node_modules/.pnpm) with names of at most 50 characters, and the files Qixi never loads pruned
+#      (apps/setup/src/shipped-main.ts prune: declarations, source maps, TypeScript sources, unused examples/);
 #   3. the Qixi app: electron-builder `dir` (Electron 45.1.0 from the local install, no download) around a one-line
 #      entry, then the tree in resources/app/qixi, ngspice in resources/ngspice, the licence texts in resources/licenses;
-#   4. the payload: qixi-payload.json + that app (what Setup's core reads, apps/setup/src/core/install.ts). On Windows
-#      the tree's folder links are taken out and listed in app-links.json (payload format 2, core/links.ts): Windows
-#      archives can't keep links, and Setup puts them back as junctions;
-#   5. Setup: `pnpm deploy --prod` of @qixi/setup, electron-builder `dir`, the payload in resources/qixi-payload,
-#      then electron-builder --prepackaged makes the AppImage (it fetches its AppImage tools once, into its cache).
+#   4. the payload: qixi-payload.json + that app (what Setup's core reads, apps/setup/src/core/install.ts) + app-files.txt,
+#      every file of the app, which Setup checks the install against (payload format 3). On Windows the tree's folder
+#      links are taken out and listed in app-links.json (core/links.ts): Windows archives can't keep links, and Setup
+#      puts them back as junctions;
+#   5. Setup: `pnpm deploy --prod` of @qixi/setup, electron-builder `dir`, the payload in resources/qp (short, for
+#      Windows), then electron-builder --prepackaged makes the AppImage (it fetches its AppImage tools once, into its
+#      cache). Before that every shipped file's full Windows path is measured (Setup unpacked in %TEMP%, Setup's
+#      staging folder, the installed app; a 20-character user name): one over 250 characters stops the build.
 # Nothing outside --out and the release copy is written; nothing is pushed or published.
 set -euo pipefail
 here=$(cd "$(dirname "$0")/.." && pwd)
@@ -130,7 +135,15 @@ git -C "$rel" ls-files -z | (cd "$rel" && xargs -0 cp --parents -a -t "$tree")
 cp -a "$rel/apps/zhinu/web/dist" "$tree/apps/zhinu/web/dist"
 cp -a "$rel/apps/niulang/dist" "$tree/apps/niulang/dist"
 # Offline first (this machine's store has everything); a fresh CI runner's cache lacks some metadata, so then online.
-(cd "$tree" && { CI=1 pnpm install --prod --frozen-lockfile --offline || CI=1 pnpm install --prod --frozen-lockfile; })
+# The store in `.p` with short names (Q0049 point 12): on Windows a file deeper than 259 characters is lost on the way
+# (the first Windows Release run lost one of @anthropic-ai/sdk's, 280 characters deep, batch 40 q5). Node finds the
+# packages the same way (each package's dependencies sit beside it in `.p/<name>/node_modules`).
+store_opts=(--config.virtual-store-dir=.p --config.virtual-store-dir-max-length=50)
+(cd "$tree" && { CI=1 pnpm install --prod --frozen-lockfile --offline "${store_opts[@]}" || CI=1 pnpm install --prod --frozen-lockfile "${store_opts[@]}"; })
+[ -d "$tree/.p" ] && [ ! -e "$tree/node_modules/.pnpm" ] || { echo "build-setup: pnpm didn't put its store in .p" >&2; exit 1; }
+# Files Qixi never loads, out of the store (before the links are listed: no folder a link points at is touched). It
+# stops if anything shipped imports a file it would drop.
+node "$rel/apps/setup/src/shipped-main.ts" prune "$(jspath "$tree")"
 # Qixi's own MCP bridge ships in the tree (batch 40 c2): it runs on Qixi's Electron as Node, so testers need no Node.
 [ -f "$tree/packages/mcp/src/main.ts" ] && [ -d "$tree/packages/mcp/node_modules/@modelcontextprotocol/sdk" ] || { echo "build-setup: the MCP bridge (packages/mcp) or its dependencies aren't in the Qixi tree" >&2; exit 1; }
 # Links stay inside the tree they ship in (fixS): an absolute one would break once moved, and a relative one climbing
@@ -184,7 +197,7 @@ config() { # config <file> <appId> <productName> <executable> <appDir> <outDir> 
       buildDependenciesFromSource: false, publish: null, compression: "normal", directories: { app, output },
       ...(os === "linux" ? { linux: { target: [target], category: "Development", executableName, ...(artifactName ? { artifactName } : {}) } } : {}),
       // Windows: unsigned (no certificate); the portable target is one .exe that unpacks itself and runs.
-      ...(os === "win32" ? { win: { target: [target], ...(artifactName ? { artifactName } : {}) }, portable: { ...(artifactName ? { artifactName } : {}) } } : {}),
+      ...(os === "win32" ? { win: { target: [target], ...(artifactName ? { artifactName } : {}) }, portable: { ...(artifactName ? { artifactName } : {}), ...(process.env.QIXI_UNPACK ? { unpackDirName: process.env.QIXI_UNPACK } : {}) } } : {}),
       // macOS: unsigned by electron-builder (identity null); this script signs ad hoc with codesign afterwards.
       ...(os === "darwin" ? { mac: { target: [target], identity: null, hardenedRuntime: false, category: "public.app-category.developer-tools" } } : {}) };
     // The Qixi icon (batch 40 c3): a folder of <n>x<n>.png for Linux, icon.ico for Windows, icon.icns for macOS.
@@ -243,6 +256,11 @@ else
   echo "build-setup: warning: no Qixi icon made (above): the apps keep Electron's icon" >&2
 fi
 export QIXI_ICONS="$icons"   # read by config()
+# Windows: the folder the portable .exe unpacks Setup into, under %TEMP% (electron-builder's portable.unpackDirName,
+# templates/nsis/portable.nsi). Its default is a 27-character id per build; a 6-character one per build (q + 5 random
+# letters and digits) keeps Setup's files 21 characters shallower (batch 40 q5). Like the default, one name per build.
+unpack="q$(node -e 'const c="abcdefghijkmnpqrstuvwxyz23456789"; console.log(Array.from(require("crypto").randomBytes(5), (b) => c[b % c.length]).join(""))')"
+export QIXI_UNPACK="$unpack"   # read by config()
 
 # 3. the Qixi app
 stub "$work/qixi-stub" qixi Qixi "qixi/apps/zhinu/desktop/main.mjs"
@@ -263,7 +281,7 @@ keep_copy() { # keep_copy <app> <dest>: macOS keeps the .app inside the folder (
 keep_copy "$app" "$out/qixi-$os-unpacked"
 
 # 4. the payload Setup carries
-payload="$work/qixi-payload"
+payload="$work/qp"
 mkdir -p "$payload"
 app_name=app; [ "$os" = darwin ] && app_name=Qixi.app
 cp -a "$app" "$payload/$app_name"
@@ -274,14 +292,16 @@ icon=""
 if [ "$os" = linux ]; then icon="resources/app/qixi/apps/zhinu/web/dist/icon.svg"; [ -f "$payload/app/$icon" ] || icon=""; fi
 # The menu entry's icon as a PNG when one was made (batch 40 c3): no SVG text for the desktop to render with its fonts.
 if [ "$os" = linux ] && [ -n "$icons" ]; then mkdir -p "$payload/app/resources/icons" && cp "$work/icons/"*.png "$payload/app/resources/icons/" && icon="resources/icons/512x512.png"; fi
+# Every file of the app (payload format 3; after everything above is in the app): Setup checks the payload and the installed copy against it (batch 40 q5).
+node "$rel/apps/setup/src/shipped-main.ts" list "$(jspath "$payload/$app_name")" "$(jspath "$payload/app-files.txt")"
 # Qixi's own MCP bridge (batch 40 c2, Q0049 point 11): the installed program run as Node on the bridge's main.ts. Setup
 # fills in {exe} (the program's full path) and {app} (the app folder) when it installs.
 case "$os" in darwin) bridge_main="{app}/Contents/Resources/app/qixi/packages/mcp/src/main.ts" ;; *) bridge_main="{app}/resources/app/qixi/packages/mcp/src/main.ts" ;; esac
 node -e '
   const [f, version, kb, icon, platform, arch, app, executable, links, bridge] = process.argv.slice(1);
-  // Format 2 only when the folder links come as a list (Windows); otherwise 1, which every Setup reads.
+  // Format 3: the file list (every system); the folder links come as a list on Windows only.
   const mcp = { command: "{exe}", args: [bridge], env: { ELECTRON_RUN_AS_NODE: "1" } };
-  const m = { payloadSchemaVersion: links ? 2 : 1, product: "Qixi", version, ...(kb ? { kbSchemaVersion: Number(kb) } : {}), platform, arch, app, executable, ...(icon ? { icon } : {}), ...(links ? { links } : {}), mcp };
+  const m = { payloadSchemaVersion: 3, product: "Qixi", version, ...(kb ? { kbSchemaVersion: Number(kb) } : {}), platform, arch, app, executable, ...(icon ? { icon } : {}), ...(links ? { links } : {}), files: "app-files.txt", mcp };
   require("fs").writeFileSync(f, JSON.stringify(m, null, 2) + "\n");
 ' "$payload/qixi-payload.json" "$version" "$kb" "$icon" "$os" "$arch" "$app_name" "$exe" "$links" "$bridge_main"
 
@@ -305,12 +325,24 @@ config "$work/setup-dir.json" org.qixi.setup "Qixi Setup" qixi-setup "$work/setu
 setup=$(unpacked "$work/setup-out" "Qixi Setup"); sres=$(resources "$setup")
 rm -rf -- "$sres/app/setup" "$sres/default_app.asar"
 cp -a "$work/setup-tree" "$sres/app/setup"
-cp -a "$payload" "$sres/qixi-payload"
+cp -a "$payload" "$sres/qp"   # apps/setup/src/context.ts reads qp/ (or an older build's qixi-payload/)
 [ -d "$res/licenses" ] && cp -a "$res/licenses" "$sres/licenses"
 # What goes in: no NOT-FOR-SHIPPING file, no Electron sample app (checked on the folder for every system; the AppImage
 # is listed again below).
 bad=$(find "$setup" \( -name NOT-FOR-SHIPPING -o -name default_app.asar \) -print -quit)
 [ -z "$bad" ] || { echo "build-setup: Setup holds something it mustn't: $bad" >&2; exit 1; }
+# Every shipped file's full Windows path, for a 20-character user name (Q0049 point 12, batch 40 q5): Setup's files as
+# the portable .exe unpacks them into %TEMP%\<unpack name>, then the app in Setup's staging folder and installed. Over
+# 250 characters (Windows' MAX_PATH is 260 with its NUL) stops the build. Measured on every system (the trees are the
+# same; on macOS the bundles are laid out otherwise, so the trees are measured where Windows would put them).
+if [ "$os" = darwin ]; then
+  path_stages=(--stage "portable|$work/setup-tree|resources/app/setup" --stage "portable|$tree|resources/qp/app/resources/app/qixi"
+    --stage "staging|$tree|resources/app/qixi" --stage "installed|$tree|resources/app/qixi")
+else
+  path_stages=(--stage "portable|$(jspath "$setup")" --stage "staging|$(jspath "$payload/app")" --stage "installed|$(jspath "$payload/app")")
+fi
+node "$rel/apps/setup/src/shipped-main.ts" paths --limit 250 --user 20 --unpack "$unpack" "${path_stages[@]}" \
+  || { echo "build-setup: a shipped file's path is too long for Windows (above)" >&2; exit 1; }
 rm -rf -- "$out/setup-$os-unpacked"
 case "$os" in
   linux)

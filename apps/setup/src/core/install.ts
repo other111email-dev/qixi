@@ -22,8 +22,12 @@ import { installPaths, pathFor, type Platform, PLATFORM_NAMES, qixiConfigDir, ty
 
 export const PAYLOAD_MANIFEST = "qixi-payload.json";
 export const INSTALL_SCHEMA_VERSION = 1;
-/** 2 (batch 39 n5): `links`, the folder links a Windows payload carries as a list (links.ts). Version 1 payloads read as before. */
-export const PAYLOAD_SCHEMA_VERSION = 2;
+/**
+ * 2 (batch 39 n5): `links`, the folder links a Windows payload carries as a list (links.ts).
+ * 3 (batch 40 q5): `files`, the list of every file of the app, which the install is checked against (`checkAppFiles`).
+ * Version 1 and 2 payloads read as before (installed without that check).
+ */
+export const PAYLOAD_SCHEMA_VERSION = 3;
 /** The Windows "Add or remove programs" entry (per user, HKCU: no admin rights). */
 export const UNINSTALL_KEY = "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\Qixi";
 
@@ -49,6 +53,12 @@ export interface PayloadManifest {
    * build because Windows archives can't keep them. Setup puts them back as junctions when it installs.
    */
   links?: string;
+  /**
+   * Payload format 3: a text file in the payload listing every file of the app (one path per line, relative to the app
+   * folder, with `/`). Setup checks the payload and the installed copy against it, so a file lost on the way (Windows'
+   * path limit, batch 40 q5) stops the install with a clear message instead of leaving a Qixi that can't load.
+   */
+  files?: string;
 }
 
 export interface Payload {
@@ -95,7 +105,7 @@ export function readPayload(dir: string): Payload | { error: string } {
   if (m.product !== "Qixi" || typeof m.version !== "string" || typeof m.app !== "string" || typeof m.executable !== "string") return { error: `${PAYLOAD_MANIFEST} in ${dir} isn't a Qixi payload manifest` };
   if ((m.payloadSchemaVersion ?? 0) > PAYLOAD_SCHEMA_VERSION) return { error: `This payload needs a newer Setup (payload format ${m.payloadSchemaVersion}, this Setup reads ${PAYLOAD_SCHEMA_VERSION})` };
   // Relative paths only, inside the payload: a manifest can't point Setup at another folder.
-  for (const rel of [m.app, m.executable, m.icon, m.links].filter((x): x is string => typeof x === "string")) {
+  for (const rel of [m.app, m.executable, m.icon, m.links, m.files].filter((x): x is string => typeof x === "string")) {
     if (rel.startsWith("/") || /^[A-Za-z]:/.test(rel) || rel.split(/[\\/]/).includes("..")) return { error: `${PAYLOAD_MANIFEST}: "${rel}" must be a path inside the payload` };
   }
   if (!existsSync(join(dir, m.app))) return { error: `The payload's app folder (${m.app}) is missing in ${dir}` };
@@ -115,6 +125,7 @@ export function readPayload(dir: string): Payload | { error: string } {
     const okEnv = b?.env === undefined || (typeof b.env === "object" && b.env !== null && Object.entries(b.env).every(([k, v]) => k === "ELECTRON_RUN_AS_NODE" && v === "1"));
     if (b?.command !== "{exe}" || !okArgs || !okEnv) return { error: `${PAYLOAD_MANIFEST}: its "mcp" entry must run the installed program ({exe}) on a file inside the app ({app}/…)` };
   }
+  if (m.files !== undefined && readText(join(dir, m.files)) === undefined) return { error: `The payload's file list (${m.files}) is missing in ${dir}` };
   if (m.links !== undefined) {
     const list = readJson<LinkList>(join(dir, m.links));
     const bad = list ? checkLinks(list) : [`${m.links} is missing or unreadable`];
@@ -328,6 +339,44 @@ export interface ActionResult {
   error?: string;
 }
 
+/** Windows' MAX_PATH (260) less its closing NUL (shipped.ts `WINDOWS_MAX_PATH`). */
+export const WINDOWS_MAX_PATH = 259;
+
+export interface AppFilesCheck {
+  /** Listed files not in `dir`. */
+  missing: string[];
+  /** Windows: listed files whose full path under `finalDir` is longer than MAX_PATH allows, longest first. */
+  tooLong: { path: string; length: number }[];
+}
+
+/**
+ * Check a copy of the app against the payload's file list (payload format 3, batch 40 q5): every listed file is in
+ * `dir`, and on Windows none would sit deeper than MAX_PATH once the app is at `finalDir` (Node itself copies past the
+ * limit, but Qixi's modules then can't be loaded from there).
+ */
+export function checkAppFiles(dir: string, list: string[], windows: boolean, finalDir: string, pathMod: { join: (...p: string[]) => string }): AppFilesCheck {
+  const missing: string[] = [];
+  const tooLong: AppFilesCheck["tooLong"] = [];
+  for (const rel of list) {
+    if (!rel) continue;
+    const parts = rel.split("/");
+    if (!existsSync(join(dir, ...parts))) missing.push(rel);
+    if (windows) {
+      const full = pathMod.join(finalDir, ...parts);
+      if (full.length > WINDOWS_MAX_PATH) tooLong.push({ path: full, length: full.length });
+    }
+  }
+  tooLong.sort((a, b) => b.length - a.length);
+  return { missing, tooLong };
+}
+
+const listOf = (payload: Payload): string[] | undefined => {
+  const f = payload.manifest.files;
+  const t = f === undefined ? undefined : readText(join(payload.dir, f));
+  return t === undefined ? undefined : t.split(/\r?\n/).filter(Boolean);
+};
+const some = (xs: string[]) => `${xs.slice(0, 3).join(", ")}${xs.length > 3 ? ` and ${xs.length - 3} more` : ""}`;
+
 const iso = (h: Hooks) => (h.now?.() ?? new Date()).toISOString();
 
 /** Install, upgrade, downgrade or reinstall from a payload. Only on the person's click (the window), never from the MCP. */
@@ -344,6 +393,18 @@ export async function install(e: SetupEnv, payload: Payload, opts: InstallOption
   mkdirSync(dirname(p.appDir), { recursive: true });
   const staging = `${p.appDir}.qixi-new`;
   const old = `${p.appDir}.qixi-old`;
+  // Payload format 3: the payload must hold every file of the app before anything is touched (batch 40 q5). On Windows a
+  // Setup unpacked too deep (its %TEMP%) loses files past the path limit without a word.
+  const files = listOf(payload);
+  if (files) {
+    const c = checkAppFiles(join(payload.dir, m.app), files, e.platform === "win32", p.appDir, path);
+    if (c.missing.length) {
+      return { ok: false, lines, error: `This Qixi payload is incomplete: ${c.missing.length} of its ${files.length} files are missing in ${join(payload.dir, m.app)} (${some(c.missing)}).${e.platform === "win32" ? " Windows drops files whose full path is longer than 260 characters, and Setup was unpacked into a folder too deep for some of them; please report this." : ""} Nothing was changed.` };
+    }
+    if (c.tooLong.length) {
+      return { ok: false, lines, error: `Qixi's files would be deeper than Windows' 260-character limit in ${p.appDir} (${c.tooLong.length} files, the longest ${c.tooLong[0]!.length} characters: ${c.tooLong[0]!.path}). Your user folder's name is too long for this Qixi; please report it. Nothing was changed.` };
+    }
+  }
   dropApp(e, staging);
   dropApp(e, old);
   try {
@@ -352,6 +413,15 @@ export async function install(e: SetupEnv, payload: Payload, opts: InstallOption
   } catch (err) {
     dropApp(e, staging);
     return { ok: false, lines, error: `Couldn't copy Qixi to ${dirname(p.appDir)}: ${(err as Error).message}` };
+  }
+  // The copy is complete (the same list, in the new folder) before it replaces anything.
+  if (files) {
+    const c = checkAppFiles(staging, files, false, p.appDir, path);
+    if (c.missing.length) {
+      dropApp(e, staging);
+      return { ok: false, lines, error: `The copy of Qixi in ${staging} is incomplete: ${c.missing.length} of ${files.length} files didn't arrive (${some(c.missing)}). The Qixi you had is unchanged.` };
+    }
+    lines.push(`Checked: all ${files.length} files of Qixi ${m.version} are in place.`);
   }
   // Swap: the old app aside, the new one in, then the old one removed. A failure puts the old one back.
   try {
