@@ -10,8 +10,15 @@
 #                                                   inside the Docker image that build used is still to be named (NEEDS A PERSON)
 #   SOURCES.txt                                     where each came from, with the commits
 #
-# The result is this run's artifact `release-assets`. With draft_release ticked it also becomes a DRAFT release
-# (tag v<version>, nothing public until a person presses Publish on GitHub).
+# Everything goes straight to a DRAFT release (tag v<version>, nothing public until a person presses Publish on GitHub),
+# never through run artifacts (batch 40 g1): GitHub Free has 500 MB of artifact storage and four Setups are ~900 MB.
+#   1. draft     makes the draft (or takes this commit's own earlier draft of that version) before anything is built
+#   2. setup     setup.yml with release_tag: each Setup uploaded to the draft after its smoke check passed
+#      sources   the source archives and SOURCES.txt, uploaded to the draft
+#   3. finish    downloads the draft's files, checks all four Setups and the sources are there, adds SHA256SUMS.txt.
+#                If a system or the sources failed, the draft keeps what it has, gets no SHA256SUMS.txt, and the run
+#                fails naming what is missing. Re-running the failed jobs (same run) fills it in and re-runs finish.
+# Only the jobs that write to the draft have contents: write, and in them only the upload steps see the token.
 name: Release
 
 on:
@@ -30,10 +37,10 @@ on:
         required: false
         default: ""
       draft_release:
-        description: "Also make a draft release (tag v<version>) with these files"
+        description: "Make a draft release (tag v<version>) with these files (must stay ticked: the files go only to the draft, batch 40 g1)"
         type: boolean
         required: false
-        default: false
+        default: true
 
 permissions:
   contents: read
@@ -47,15 +54,77 @@ env:
   REPLICAD_COMMIT: 5e4ad9bb5a35bb9ae0571e91c25fa1897ba0570c
 
 jobs:
+  # Its own job (fixS2), so that write access exists only where something is written to the draft.
+  draft:
+    name: Draft release
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write   # a draft release; nothing is pushed to a branch, the tag is made only when a person publishes
+    outputs:
+      version: ${{ steps.draft.outputs.version }}
+      tag: ${{ steps.draft.outputs.tag }}
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          fetch-depth: 1
+          persist-credentials: false
+      - id: draft
+        name: Make the draft (or take this commit's own)
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          DRAFT: ${{ inputs.draft_release }}
+          VERSION: ${{ inputs.version }}
+        run: |
+          set -euo pipefail
+          [ "$DRAFT" = true ] || { echo "::error::Release puts its files only on a draft release (batch 40 g1: run artifacts would pass GitHub Free's 500 MB). Tick draft_release, or run Setup for artifacts."; exit 1; }
+          # The version as setup.yml reads it: RELEASE-NOTES.md of the release copy (the release repo's top; in the
+          # internal repo release/overlay/ holds it). Passed on to setup.yml, so both use the same one.
+          notes_md=RELEASE-NOTES.md; [ -f "$notes_md" ] || notes_md=release/overlay/RELEASE-NOTES.md
+          v=${VERSION:-$(sed -n 's/^## \([0-9][0-9A-Za-z.+-]*\).*/\1/p' "$notes_md" 2>/dev/null | head -1)}
+          [ -n "$v" ] || { echo "No version: give one, or add a '## <version>' heading to RELEASE-NOTES.md"; exit 1; }
+          [[ "$v" =~ ^[0-9][0-9A-Za-z.+-]{0,63}$ ]] || { echo "Version isn't a plain version (a digit, then letters, digits, . + -)"; exit 1; }
+          tag="v$v"
+          # Releases already named by this tag (drafts included: this token may see them).
+          same=$(gh api "repos/$GH_REPO/releases?per_page=100" --paginate | jq -sc --arg t "$tag" '[(add // [])[] | select(.tag_name == $t) | {id, draft, target_commitish, html_url}]')
+          n=$(jq length <<<"$same")
+          if [ "$n" -eq 0 ]; then
+            notes=$(mktemp)
+            {
+              echo "Qixi $v (draft made by the Release workflow, run $GITHUB_RUN_ID)."
+              echo
+              echo "One download per system: Qixi-Setup-…-windows-x64.exe, -macos-arm64.zip (Apple Silicon), -macos-x64.zip (Intel), -linux-x64.AppImage."
+              echo "Unsigned: Windows asks once (More info, then Run anyway); on macOS open it with right-click, then Open. ALPHA.md has the steps."
+              echo "The source archives are the libraries' sources the licences ask for; SHA256SUMS.txt covers every file."
+            } > "$notes"
+            gh release create "$tag" --draft --prerelease --target "$GITHUB_SHA" --title "Qixi $v" --notes-file "$notes"
+            echo "Made the draft release $tag for ${GITHUB_SHA::12}" | tee -a "$GITHUB_STEP_SUMMARY"
+          elif [ "$n" -eq 1 ] && [ "$(jq -r '.[0].draft' <<<"$same")" = true ] && [ "$(jq -r '.[0].target_commitish' <<<"$same")" = "$GITHUB_SHA" ]; then
+            # A whole re-run for the same commit: its files are this commit's too; uploads replace them (--clobber).
+            echo "Taking the existing draft $tag of this same commit ${GITHUB_SHA::12}: $(jq -r '.[0].html_url' <<<"$same")" | tee -a "$GITHUB_STEP_SUMMARY"
+          else
+            echo "::error::A release named $tag already exists and isn't this commit's own draft: $(jq -c 'map({draft, target_commitish, html_url})' <<<"$same"). Give another version, or (if it's an old draft) delete that draft on GitHub."
+            exit 1
+          fi
+          { echo "version=$v"; echo "tag=$tag"; } >> "$GITHUB_OUTPUT"
+
   setup:
+    needs: draft
+    permissions:
+      contents: write   # only setup.yml's build-release jobs use it (their upload step); the rest of setup.yml stays read-only
+      actions: read
     uses: ./.github/workflows/setup.yml
     with:
       ngspice_run_id: ${{ inputs.ngspice_run_id }}
-      version: ${{ inputs.version }}
+      version: ${{ needs.draft.outputs.version }}
+      release_tag: ${{ needs.draft.outputs.tag }}
 
   sources:
     name: Sources
+    needs: draft
     runs-on: ubuntu-24.04
+    permissions:
+      contents: write   # the upload step only
     steps:
       - name: Fetch and pack
         env:
@@ -106,69 +175,49 @@ jobs:
           fi
           cat "$notes"
           du -h ../src/*
-      - uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4 # v5.0.0
-        with:
-          name: release-sources
-          path: src/*
-          if-no-files-found: error
-          compression-level: 0
-          retention-days: 1   # the draft release keeps the files; artifacts count against 500 MB (batch 40)
-
-  assets:
-    name: Release files
-    needs: [setup, sources]
-    runs-on: ubuntu-24.04
-    steps:
-      - uses: actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0 # v5.0.0
-        with:
-          pattern: setup-*
-          path: assets
-          merge-multiple: true
-      - uses: actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0 # v5.0.0
-        with:
-          name: release-sources
-          path: assets
-      - name: Checksums
-        run: |
-          set -euo pipefail
-          cd assets
-          ls Qixi-Setup-*-windows-x64.exe Qixi-Setup-*-macos-arm64.zip Qixi-Setup-*-macos-x64.zip Qixi-Setup-*-linux-x64.AppImage >/dev/null
-          sha256sum -- * | grep -v ' SHA256SUMS.txt$' > SHA256SUMS.txt
-          cat SHA256SUMS.txt | tee -a "$GITHUB_STEP_SUMMARY"
-      - uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4 # v5.0.0
-        with:
-          name: release-assets
-          path: assets/*
-          if-no-files-found: error
-          compression-level: 0
-          retention-days: 1   # the draft release keeps the files; artifacts count against 500 MB (batch 40)
-
-  # Its own job (fixS2), so that only this one, and only when draft_release is ticked, holds a token that can write.
-  draft:
-    name: Draft release
-    needs: [setup, assets]
-    if: ${{ inputs.draft_release }}
-    runs-on: ubuntu-24.04
-    permissions:
-      contents: write   # a draft release; nothing is pushed to a branch, the tag is made only when a person publishes
-    steps:
-      - uses: actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0 # v5.0.0
-        with:
-          name: release-assets
-          path: assets
-      - name: Draft release
+      - name: Upload to the draft release
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
-          VERSION: ${{ needs.setup.outputs.version }}
+          TAG: ${{ needs.draft.outputs.tag }}
+        run: gh release upload "$TAG" src/* --clobber
+
+  finish:
+    name: Checksums and check
+    needs: [draft, setup, sources]
+    # Also when a system failed: then it says what is missing and fails the run.
+    if: ${{ !cancelled() && needs.draft.result == 'success' }}
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write   # SHA256SUMS.txt onto the draft
+    steps:
+      - name: Check the draft and add SHA256SUMS.txt
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ needs.draft.outputs.tag }}
+          VERSION: ${{ needs.draft.outputs.version }}
+          SETUP_RESULT: ${{ needs.setup.result }}
+          SOURCES_RESULT: ${{ needs.sources.result }}
         run: |
           set -euo pipefail
-          notes=$(mktemp)
-          {
-            echo "Qixi $VERSION (draft made by the Release workflow, run $GITHUB_RUN_ID)."
-            echo
-            echo "One download per system: Qixi-Setup-…-windows-x64.exe, -macos-arm64.zip (Apple Silicon), -macos-x64.zip (Intel), -linux-x64.AppImage."
-            echo "Unsigned: Windows asks once (More info, then Run anyway); on macOS open it with right-click, then Open. ALPHA.md has the steps."
-            echo "The source archives are the libraries' sources the licences ask for; SHA256SUMS.txt covers every file."
-          } > "$notes"
-          gh release create "v$VERSION" assets/* --draft --prerelease --target "$GITHUB_SHA" --title "Qixi $VERSION" --notes-file "$notes"
+          # The draft's own files, checked and summed as they are on the release (not as some job thought it uploaded).
+          mkdir assets && cd assets
+          gh release download "$TAG" --dir .
+          rm -f SHA256SUMS.txt
+          missing=()
+          for f in "Qixi-Setup-$VERSION-windows-x64.exe" "Qixi-Setup-$VERSION-macos-arm64.zip" "Qixi-Setup-$VERSION-macos-x64.zip" \
+                   "Qixi-Setup-$VERSION-linux-x64.AppImage" SOURCES.txt ngspice-47.tar.gz; do
+            [ -s "$f" ] || missing+=("$f")
+          done
+          { echo "Draft $TAG holds:"; du -h -- * 2>/dev/null || true; } | tee -a "$GITHUB_STEP_SUMMARY"
+          if [ "$SETUP_RESULT" != success ] || [ "$SOURCES_RESULT" != success ] || [ "${#missing[@]}" -gt 0 ]; then
+            # An earlier attempt's sums would no longer match: take them off (the draft keeps everything else).
+            gh release delete-asset "$TAG" SHA256SUMS.txt --yes 2>/dev/null || true
+            echo "::error::The draft $TAG is incomplete (Setup: $SETUP_RESULT, sources: $SOURCES_RESULT; missing: ${missing[*]:-none}). It keeps what it has and has no SHA256SUMS.txt; re-run the failed jobs of this run to fill it in."
+            exit 1
+          fi
+          sha256sum -- * > ../SHA256SUMS.txt
+          mv ../SHA256SUMS.txt .
+          gh release upload "$TAG" SHA256SUMS.txt --clobber
+          cat SHA256SUMS.txt | tee -a "$GITHUB_STEP_SUMMARY"

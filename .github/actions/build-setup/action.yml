@@ -1,0 +1,106 @@
+# One system's Qixi Setup, built and smoke-tested on the runner it runs on (Qixi Q0049 point 10). Used by setup.yml's
+# two build jobs: `build` (a plain Setup run: the file becomes the artifact setup-<label>) and `build-release` (a
+# Release run: the file goes straight to the draft release, so no run holds the Setups as artifacts; batch 40 g1).
+# They are two jobs only so that the write permission exists only in the second; the steps live here, once.
+#
+# Needs this run's artifact qixi-release-copy (setup.yml's release-copy job) and ngspice-<platform> (this run's or
+# ngspice_run_id's). Leaves the Setup in $OUT (set in the job's environment by the first step).
+name: Build Qixi Setup
+description: Build Qixi Setup for this runner's system and run its smoke check
+
+inputs:
+  platform:
+    description: "win32-x64, darwin-arm64, darwin-x64 or linux-x64"
+    required: true
+  label:
+    description: "windows-x64, macos-arm64, macos-x64 or linux-x64 (the end of the file name)"
+    required: true
+  os:
+    description: "win32, darwin or linux"
+    required: true
+  version:
+    description: "The version to build (checked by setup.yml's release-copy job)"
+    required: true
+  ngspice_run_id:
+    description: "The run whose ngspice artifacts to use (empty = this run)"
+    required: false
+    default: ""
+
+runs:
+  using: composite
+  steps:
+    - name: Folders
+      shell: bash
+      run: |
+        # The runner's temp folder as Bash sees it (Windows: /d/a/_temp, so tar doesn't read "D:" as a remote host).
+        t=$(cygpath -u "$RUNNER_TEMP" 2>/dev/null || printf '%s' "$RUNNER_TEMP")
+        { echo "REL=$t/qixi-release"; echo "OUT=$t/setup-out"; echo "NGSPICE=$t/ngspice"; echo "DL=$t"; } >> "$GITHUB_ENV"
+    - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
+      with:
+        node-version: 24
+    - name: pnpm (corepack, the version package.json names)
+      shell: bash
+      run: corepack enable
+    - name: Tools (macOS)
+      if: ${{ inputs.os == 'darwin' }}
+      shell: bash
+      run: |
+        # build-setup.sh uses GNU cp --parents and realpath -m.
+        brew install coreutils
+        echo "$(brew --prefix coreutils)/libexec/gnubin" >> "$GITHUB_PATH"
+    - name: Tools (Linux)
+      if: ${{ inputs.os == 'linux' }}
+      shell: bash
+      run: |
+        sudo apt-get update
+        # unsquashfs lists the AppImage; libfuse2 runs it; xvfb gives the hidden windows a display.
+        sudo apt-get install -y squashfs-tools libfuse2t64 xvfb
+        # Ubuntu 24.04 stops unprivileged user namespaces, which Electron's sandbox needs when it runs from an AppImage.
+        sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true
+    - uses: actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0 # v5.0.0
+      with:
+        name: qixi-release-copy
+        path: ${{ runner.temp }}/dl-release
+    - uses: actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0 # v5.0.0
+      with:
+        name: ngspice-${{ inputs.platform }}
+        path: ${{ runner.temp }}/dl-ngspice
+        run-id: ${{ inputs.ngspice_run_id || github.run_id }}
+        github-token: ${{ github.token }}
+    - name: Unpack
+      shell: bash
+      env:
+        PLATFORM: ${{ inputs.platform }}
+      run: |
+        set -euo pipefail
+        mkdir -p "$REL" "$NGSPICE"
+        tar -xzf "$DL/dl-release/qixi-release.tar.gz" -C "$REL"
+        tar -xzf "$DL/dl-ngspice/ngspice-$PLATFORM.tar.gz" -C "$NGSPICE"
+        ls "$NGSPICE"
+    - name: Build Setup
+      shell: bash
+      env:
+        VERSION: ${{ inputs.version }}
+        PLATFORM: ${{ inputs.platform }}
+      run: |
+        set -euo pipefail
+        cd "$REL"
+        scripts/build-setup.sh --release "$REL" --no-release --ngspice "$NGSPICE" --out "$OUT" --version "$VERSION" --platform "$PLATFORM"
+        ls -la "$OUT"
+    - name: Smoke test (Linux)
+      if: ${{ inputs.os == 'linux' }}
+      shell: bash
+      run: xvfb-run -a "$REL/scripts/setup-appimage-check.sh" "$OUT"/Qixi-Setup-*-linux-x64.AppImage
+    - name: Smoke test (Windows, macOS)
+      if: ${{ inputs.os != 'linux' }}
+      shell: bash
+      env:
+        LABEL: ${{ inputs.label }}
+        OS: ${{ inputs.os }}
+      run: |
+        set -euo pipefail
+        dl=$(ls "$OUT"/Qixi-Setup-*-"$LABEL".* | head -1)
+        "$REL/scripts/setup-package-check.sh" "$dl" "$OUT/setup-$OS-unpacked"
+    - name: Size
+      shell: bash
+      run: du -h "$OUT"/Qixi-Setup-* | tee -a "$GITHUB_STEP_SUMMARY"

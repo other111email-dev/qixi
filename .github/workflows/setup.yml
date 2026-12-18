@@ -9,8 +9,10 @@
 # (which has no build-release.sh) the checkout is the release copy. ngspice comes from ngspice.yml: run here, or the
 # artifacts of an earlier run (ngspice_run_id), since it changes rarely.
 #
-# Started by hand (Actions → Setup → Run workflow), or by release.yml. Nothing is published here: the Setups are this
-# run's artifacts (setup-<system>).
+# Started by hand (Actions → Setup → Run workflow), or by release.yml. Started by hand, the Setups are this run's
+# artifacts (setup-<system>, kept one day). From release.yml (release_tag set) each Setup goes straight to that draft
+# release after its smoke check, and no Setup artifact is made (batch 40 g1: the Free plan's 500 MB of artifact storage).
+# The build steps are .github/actions/build-setup, shared by the two build jobs.
 name: Setup
 
 on:
@@ -42,6 +44,11 @@ on:
         type: string
         required: false
         default: "all"
+      release_tag:
+        description: "Release runs only (release.yml): upload each Setup to this draft release (v<version>) instead of an artifact; empty = artifacts setup-<system>"
+        type: string
+        required: false
+        default: ""
     outputs:
       version:
         description: "The version the Setups were built as"
@@ -108,14 +115,17 @@ jobs:
         name: Version
         env:
           VERSION: ${{ inputs.version }}
+          RELEASE_TAG: ${{ inputs.release_tag }}
         run: |
           set -euo pipefail
           v=${VERSION:-$(sed -n 's/^## \([0-9][0-9A-Za-z.+-]*\).*/\1/p' "$RUNNER_TEMP/qixi-release/RELEASE-NOTES.md" | head -1)}
           [ -n "$v" ] || { echo "No version: give one, or add a '## <version>' heading to RELEASE-NOTES.md"; exit 1; }
           # The version goes into file names, $GITHUB_OUTPUT and the release tag: a plain version only (fixS2).
           [[ "$v" =~ ^[0-9][0-9A-Za-z.+-]{0,63}$ ]] || { echo "Version isn't a plain version (a digit, then letters, digits, . + -)"; exit 1; }
+          # A Release run names its draft by tag: it must be this version's (batch 40 g1).
+          if [ -n "${RELEASE_TAG:-}" ] && [ "$RELEASE_TAG" != "v$v" ]; then echo "release_tag '$RELEASE_TAG' isn't v$v"; exit 1; fi
           echo "version=$v" >> "$GITHUB_OUTPUT"
-          echo "Qixi $v" >> "$GITHUB_STEP_SUMMARY"
+          echo "Qixi $v${RELEASE_TAG:+ (Setups go to the draft release $RELEASE_TAG)}" >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4 # v5.0.0
         with:
           name: qixi-release-copy
@@ -123,10 +133,11 @@ jobs:
           if-no-files-found: error
           retention-days: 1   # only this run's build jobs read it
 
+  # A plain Setup run (no release_tag): the Setup becomes this run's artifact setup-<label>, kept one day.
   build:
     name: Setup ${{ matrix.label }}
     needs: [release-copy, ngspice]
-    if: ${{ !cancelled() && needs.release-copy.result == 'success' && (needs.ngspice.result == 'success' || needs.ngspice.result == 'skipped') }}
+    if: ${{ !cancelled() && needs.release-copy.result == 'success' && (needs.ngspice.result == 'success' || needs.ngspice.result == 'skipped') && (inputs.release_tag || '') == '' }}
     strategy:
       fail-fast: false
       # windows-x64 (windows-2025), macos-arm64 (macos-15), macos-x64 (macos-15-intel), linux-x64 (ubuntu-24.04),
@@ -138,66 +149,18 @@ jobs:
       run:
         shell: bash   # Git Bash on Windows
     steps:
-      - name: Folders
-        run: |
-          # The runner's temp folder as Bash sees it (Windows: /d/a/_temp, so tar doesn't read "D:" as a remote host).
-          t=$(cygpath -u "$RUNNER_TEMP" 2>/dev/null || printf '%s' "$RUNNER_TEMP")
-          { echo "REL=$t/qixi-release"; echo "OUT=$t/setup-out"; echo "NGSPICE=$t/ngspice"; echo "DL=$t"; } >> "$GITHUB_ENV"
-      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
-          node-version: 24
-      - name: pnpm (corepack, the version package.json names)
-        run: corepack enable
-      - name: Tools (macOS)
-        if: ${{ matrix.os == 'darwin' }}
-        run: |
-          # build-setup.sh uses GNU cp --parents and realpath -m.
-          brew install coreutils
-          echo "$(brew --prefix coreutils)/libexec/gnubin" >> "$GITHUB_PATH"
-      - name: Tools (Linux)
-        if: ${{ matrix.os == 'linux' }}
-        run: |
-          sudo apt-get update
-          # unsquashfs lists the AppImage; libfuse2 runs it; xvfb gives the hidden windows a display.
-          sudo apt-get install -y squashfs-tools libfuse2t64 xvfb
-          # Ubuntu 24.04 stops unprivileged user namespaces, which Electron's sandbox needs when it runs from an AppImage.
-          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true
-      - uses: actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0 # v5.0.0
+          fetch-depth: 1
+          sparse-checkout: .github/actions   # only the shared build steps; Qixi itself comes from qixi-release-copy
+          persist-credentials: false
+      - uses: ./.github/actions/build-setup
         with:
-          name: qixi-release-copy
-          path: ${{ runner.temp }}/dl-release
-      - uses: actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0 # v5.0.0
-        with:
-          name: ngspice-${{ matrix.platform }}
-          path: ${{ runner.temp }}/dl-ngspice
-          run-id: ${{ inputs.ngspice_run_id || github.run_id }}
-          github-token: ${{ github.token }}
-      - name: Unpack
-        run: |
-          set -euo pipefail
-          mkdir -p "$REL" "$NGSPICE"
-          tar -xzf "$DL/dl-release/qixi-release.tar.gz" -C "$REL"
-          tar -xzf "$DL/dl-ngspice/ngspice-${{ matrix.platform }}.tar.gz" -C "$NGSPICE"
-          ls "$NGSPICE"
-      - name: Build Setup
-        env:
-          VERSION: ${{ needs.release-copy.outputs.version }}
-        run: |
-          set -euo pipefail
-          cd "$REL"
-          scripts/build-setup.sh --release "$REL" --no-release --ngspice "$NGSPICE" --out "$OUT" --version "$VERSION" --platform ${{ matrix.platform }}
-          ls -la "$OUT"
-      - name: Smoke test (Linux)
-        if: ${{ matrix.os == 'linux' }}
-        run: xvfb-run -a "$REL/scripts/setup-appimage-check.sh" "$OUT"/Qixi-Setup-*-linux-x64.AppImage
-      - name: Smoke test (Windows, macOS)
-        if: ${{ matrix.os != 'linux' }}
-        run: |
-          set -euo pipefail
-          dl=$(ls "$OUT"/Qixi-Setup-*-${{ matrix.label }}.* | head -1)
-          "$REL/scripts/setup-package-check.sh" "$dl" "$OUT/setup-${{ matrix.os }}-unpacked"
-      - name: Size
-        run: du -h "$OUT"/Qixi-Setup-* | tee -a "$GITHUB_STEP_SUMMARY"
+          platform: ${{ matrix.platform }}
+          label: ${{ matrix.label }}
+          os: ${{ matrix.os }}
+          version: ${{ needs.release-copy.outputs.version }}
+          ngspice_run_id: ${{ inputs.ngspice_run_id }}
       - uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4 # v5.0.0
         with:
           name: setup-${{ matrix.label }}
@@ -205,3 +168,51 @@ jobs:
           if-no-files-found: error
           compression-level: 0   # already compressed
           retention-days: 1      # ~225 MB each against the Free plan's 500 MB of artifact storage (batch 40)
+
+  # A Release run (release_tag given by release.yml, which made that draft first): the same steps, then the Setup goes
+  # straight to the draft release once its smoke check has passed. No setup-* artifact, so a release run never holds
+  # the Setups in artifact storage (the Free plan has 500 MB; four Setups are ~900 MB; batch 40 g1). Its own job so
+  # that only this one can write, and only on a Release run: a plain Setup run keeps a read-only token throughout.
+  build-release:
+    name: Setup ${{ matrix.label }} (to the draft release)
+    needs: [release-copy, ngspice]
+    if: ${{ !cancelled() && needs.release-copy.result == 'success' && (needs.ngspice.result == 'success' || needs.ngspice.result == 'skipped') && (inputs.release_tag || '') != '' }}
+    permissions:
+      contents: write   # gh release upload to the draft; nothing is pushed
+      actions: read     # ngspice from an earlier run
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.release-copy.outputs.matrix) }}
+    runs-on: ${{ matrix.runner }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          fetch-depth: 1
+          sparse-checkout: .github/actions
+          persist-credentials: false
+      - uses: ./.github/actions/build-setup
+        with:
+          platform: ${{ matrix.platform }}
+          label: ${{ matrix.label }}
+          os: ${{ matrix.os }}
+          version: ${{ needs.release-copy.outputs.version }}
+          ngspice_run_id: ${{ inputs.ngspice_run_id }}
+      - name: Upload to the draft release
+        env:
+          GH_TOKEN: ${{ github.token }}   # only this step sees the token
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ inputs.release_tag }}
+          VERSION: ${{ needs.release-copy.outputs.version }}
+          LABEL: ${{ matrix.label }}
+        run: |
+          set -euo pipefail
+          # Exactly this system's Setup (the release-copy job checked TAG = v<VERSION>).
+          shopt -s nullglob
+          files=("$OUT"/Qixi-Setup-"$VERSION"-"$LABEL".*)
+          [ "${#files[@]}" -eq 1 ] && [ -f "${files[0]}" ] || { echo "::error::Expected one Qixi-Setup-$VERSION-$LABEL.* in $OUT, found ${#files[@]}"; ls -la "$OUT"; exit 1; }
+          # --clobber: a re-run of this job (same draft, same commit) replaces its own earlier upload.
+          gh release upload "$TAG" "${files[0]}" --clobber
+          echo "Uploaded $(basename "${files[0]}") to the draft $TAG" | tee -a "$GITHUB_STEP_SUMMARY"
