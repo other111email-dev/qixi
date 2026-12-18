@@ -32,7 +32,9 @@ home="$tmp/home"
 mkdir -p "$home/Documents" "$tmp/bin"
 # PATH without any ngspice (or KiCad / FreeCAD that bring one): only the basic programs Qixi and Setup call.
 for p in sh bash env tar gzip xdg-open python3 git uname which cat; do q=$(command -v "$p" || true); [ -n "$q" ] && ln -sf "$q" "$tmp/bin/$p"; done
-fake=(env -i "HOME=$home" "USER=${USER:-user}" "LANG=${LANG:-C.UTF-8}" "PATH=$tmp/bin" "DISPLAY=${DISPLAY:-}" "WAYLAND_DISPLAY=${WAYLAND_DISPLAY:-}"
+# XAUTHORITY: xvfb-run (GitHub's Linux runner) gives its display an authorization file; without it the fake home
+# can't open the display ("Authorization required", batch 40).
+fake=(env -i "HOME=$home" "USER=${USER:-user}" "LANG=${LANG:-C.UTF-8}" "PATH=$tmp/bin" "DISPLAY=${DISPLAY:-}" "XAUTHORITY=${XAUTHORITY:-}" "WAYLAND_DISPLAY=${WAYLAND_DISPLAY:-}"
   "XDG_RUNTIME_DIR=${XDG_RUNTIME_DIR:-}" "DBUS_SESSION_BUS_ADDRESS=${DBUS_SESSION_BUS_ADDRESS:-}"
   "XDG_CONFIG_HOME=$home/.config" "XDG_DATA_HOME=$home/.local/share" "XDG_STATE_HOME=$home/.local/state" "XDG_CACHE_HOME=$home/.cache"
   "LOCALAPPDATA=$home/AppData/Local" "APPDATA=$home/AppData/Roaming" "TMPDIR=$tmp")
