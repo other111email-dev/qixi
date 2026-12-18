@@ -1,0 +1,10 @@
+{
+  "format": "zhinu",
+  "name": "workstation",
+  "rootFile": "workstation.kicad_sch",
+  "schemaVersion": 24,
+  "sheets": {
+    "workstation.kicad_sch": "sheets/workstation.json"
+  },
+  "warnings": []
+}

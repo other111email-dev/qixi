@@ -1,0 +1,954 @@
+/**
+ * The chat panel's core (Zhinü D0025, D0074, D0137, D0144; shared in batch 9, D0227): the transcript
+ * (Markdown answers, tool steps), the message box, what's attached to the next message (ink, images,
+ * pasted or dropped), and slash commands as plain-code plugins that answer with no model (hard rule 1).
+ * The app supplies a `ChatHost` (how a message is sent and the answer streams back) and plugs in its
+ * extras: the head (model, settings), its own items and actions, more buttons by the message box.
+ */
+import { type ChatAgentState, CLAUDE_CODE_MODES, claudeCodeModeInfo, type ClaudeCodeMode, type ChatAttachment, type ChatFocus, PERMISSION_ANSWERS, type PermissionRequest } from "@zhinu/core";
+import { type ReactNode, useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { type ChatHost, SHOW_PERMISSION_EVENT, type SlashCommand, type SlashContext } from "../adapters.ts";
+import { type ChatItem, type ChatStore, type ShownAttachment, shownOf, shownSaved } from "./chat-store.ts";
+import { commandName, isChatCommand, modelText } from "./commands.ts";
+import { imageFiles, pdfFiles } from "./images.ts";
+import { Markdown } from "./Markdown.tsx";
+import { AGENT_MODES, type AgentMode, agentModeInfo } from "./agent-modes.ts";
+import { askQueue, chatQueue, onChatQueued } from "./queue.ts";
+import { ChatChats } from "./ChatChats.tsx";
+import { besideOk, clampWidth, closesOnShrink, growNeeded, loadWidth, saveWidth } from "./list-width.ts";
+import { chatBar, giveBack, type Grown, growWindow } from "./chat-bar.ts";
+import { chatClock, inkRow, isInkAttachment, shownInkText } from "../ink/chat-ink.ts";
+import { inkToChat } from "../media/talk-send.ts";
+
+type Saved = Awaited<ReturnType<ChatHost["history"]>>;
+/**
+ * A saved chat as the transcript shows it (D0057). No "Now on: …" line any more (batch 25 L7, Zhinü D0456, amending
+ * D0447; Ben, 2026-12-03: "Yes, drop it"): with several cells open the focus moves often, and the chat belongs to no
+ * cell. The agent is still told what is open and when the focused cell changes (the server's focus line, D0447).
+ */
+export const savedItems = (h: Saved): ChatItem[] => {
+  const out: ChatItem[] = [];
+  for (const x of h) {
+    out.push({ kind: "user", text: x.question, ...(x.attachments?.length ? { attachments: x.attachments.map(shownSaved) } : {}) }, { kind: "text", text: x.answer });
+    // Step cards (Zhinü D0493): the app draws them (`renderItem`, custom "steps").
+    for (const c of x.cards ?? []) out.push({ kind: "custom", type: "steps", data: c });
+  }
+  return out;
+};
+
+/**
+ * The message box's buttons, in one place (batch 23 item 2, D0444; Ben: "let's try", so swapping back is one line):
+ * send is an up arrow, stop a filled square, they share one slot, and the microphone (the app's `inputExtra`) is
+ * rightmost.
+ */
+export const INPUT_ICONS = { send: "↑", stop: "■" } as const;
+const SEND_BEFORE_MIC = true;
+/** How long a chat grown for ☰ waits before a narrowing closes its list: the app's width keeper gives the width back first (batch 25 c3). */
+const SHRINK_SETTLE_MS = 150;
+
+/** One line for a tool call, e.g. "highlight R1, R2". */
+export function describeCall(name: string, args: unknown): string {
+  const a = (args ?? {}) as Record<string, unknown>;
+  const main = a.targets ?? a.target ?? a.ref ?? a.name ?? a.id ?? (a.from && a.to ? `${a.from} → ${a.to}` : a.title ?? a.filter ?? a.status);
+  return `${name.replace(/_/g, " ")}${main ? ` ${Array.isArray(main) ? main.join(", ") : String(main)}` : ""}`;
+}
+
+/** The plugin for a typed command: by name, else the catch-all ("*"). */
+export function findCommand(list: SlashCommand[], typed: string): SlashCommand | undefined {
+  const name = commandName(typed);
+  return list.find((c) => c.name === name) ?? list.find((c) => c.name === "*");
+}
+
+/** `/help` from the plugins, when the app has no help command of its own. */
+export const pluginHelp = (list: SlashCommand[]) => ["**Chat commands** (plain code, no model needed):", ...list.filter((c) => c.name !== "*").map((c) => `- \`/${c.name}\` ${c.help}`)].join("\n");
+
+/** Text a reference chip or an app's own helper waits to put in the message box. */
+export interface ChatInsert {
+  subscribe(f: () => void): () => void;
+  version(): number;
+  /** The text to add at the end of the box, once. */
+  take(): string | undefined;
+}
+
+export interface ChatProps {
+  store: ChatStore;
+  host: ChatHost | undefined;
+  /** Changes when the saved chat to show changes (Zhinü: the design). */
+  historyKey?: unknown;
+  /** Shown under the saved chat. */
+  historyNote?: string;
+  /** Who is chatting (their handle): the list of chats' width is remembered per person (D0315, D0443). */
+  person?: string;
+  /** The first message, Markdown (no model needed). */
+  welcome: string;
+  /** The welcome is hidden (settings are open). */
+  hideWelcome?: boolean;
+  /** A row under the window's bar for the app's own chips (Zhinü: the Unit chip); hidden while empty. */
+  head?: ReactNode;
+  /** What the chat is working on, named in the window's bar (the open design, the Niulang item; D0446, D0447). */
+  where?: string | undefined;
+  /** Where the person is, sent with each message (D0447): the app and its open design or item. */
+  focus?: () => ChatFocus;
+  /**
+   * The person's "Agent changes" mode (Zhinü D0380), a menu in the quiet line under the message box like Claude
+   * desktop's mode menu: Auto or Manual, each with its explanation (the same setting as Settings → Chat and models;
+   * batch 22 N; moved under the box in batch 23, D0444).
+   */
+  agentChanges?: { mode: "propose" | "direct"; set(mode: "propose" | "direct"): void };
+  /** The model, first in the line under the box; a click opens the model settings (`open`: they are open). */
+  model?: { label: string; title?: string; open?: boolean; onClick(): void };
+  /** The model's effort, when the provider has one ("high"). */
+  effort?: string | undefined;
+  /** How full the model's context is (0–1), when the host knows; the ring under the box shows it. */
+  contextFill?: number | undefined;
+  /**
+   * Plain code that answers a message itself, before it goes to a model (Zhinü: a typed or scanned unit code sets
+   * the unit, D0444). `scanned`: the text came in as fast as a barcode scanner types. The items it returns are
+   * shown after the person's message; undefined: not claimed, the message goes on as usual.
+   */
+  claim?: (text: string, how: { scanned: boolean }) => Promise<ChatItem[] | undefined>;
+  /** More entries in the + menu (Zhinü: "Scan with camera"). */
+  plusItems?: { label: string; title?: string; run(): void }[];
+  /** Between the head and the transcript (the model settings). */
+  aboveList?: ReactNode;
+  /** The app draws this item itself; undefined: the default. */
+  renderItem?: (it: ChatItem, i: number, items: ChatItem[]) => ReactNode | undefined;
+  /** Buttons under a command's answer. */
+  renderActions?: (actions: unknown[]) => ReactNode;
+  /** Thumbnails of saved images (fetched once). */
+  loadSaved?: (path: string) => Promise<string>;
+  /** Under an attachment in a sent message (Zhinü: "File in a unit"). */
+  attachmentExtra?: (a: ShownAttachment, src: string | undefined) => ReactNode;
+  /** After the attachments waiting to go (the consent question, the camera). */
+  belowAttachments?: ReactNode;
+  /** Right above the message box (reference chips). */
+  aboveInput?: ReactNode;
+  /** More buttons in the message box, right of send / stop (the microphone). */
+  inputExtra?: ReactNode;
+  /** "Take a picture" in the + menu (the camera); undefined: this device has none. */
+  onCamera?: () => void;
+  placeholder: string;
+  insert?: ChatInsert;
+  /** Before a message goes to the model: false stops it (the app asks something first and sends again). */
+  beforeSend?: (text: string, spoken: boolean, attachments: ChatAttachment[], again: () => void) => boolean;
+  /** More attachments for this text (Zhinü: what its reference chips stand for). */
+  extraAttachments?: (text: string) => ChatAttachment[];
+  /** The send failed: true when the app handled it (put the message back and asked). */
+  sendFailed?: (e: Error, text: string, spoken: boolean, attachments: ChatAttachment[], again: () => void) => boolean;
+  /** A message to the model, counted (D0148); `escaped`: it started with "//". */
+  onModelText?: (escaped: boolean) => void;
+  /** Stop the answer. */
+  onStop: () => void;
+  /** A problem the app shows under the transcript (settings that didn't save); cleared when a message is sent. */
+  error?: string | undefined;
+  clearError?: () => void;
+  /** Queued commands wait until this is true (Zhinü: a design is open). */
+  commandsReady?: boolean;
+  /** For the app's own code that sends as the person (voice): set to the send function. */
+  sendRef?: { current: ((t: string, spoken: boolean) => Promise<void>) | undefined };
+  /** For the app's own code that runs a command (an answer's button). */
+  commandRef?: { current: ((t: string, spoken?: boolean) => Promise<void>) | undefined };
+}
+
+export function Chat(p: ChatProps) {
+  const { store, host } = p;
+  const items = useSyncExternalStore(store.subscribe, () => store.items);
+  const pending = useSyncExternalStore(store.subscribe, () => store.pending);
+  const running = useSyncExternalStore(store.subscribe, () => store.running);
+  const inBar = useSyncExternalStore(chatBar.subscribe, () => !!chatBar.get().inBar);
+  const list = useRef<HTMLDivElement>(null);
+  const attachInput = useRef<HTMLInputElement>(null);
+  // Claude Code in the chat (Qixi Q0015): its mode for this chat and the cards already waiting (a second window, a
+  // reload), read on open and after each answer.
+  const [agent, setAgent] = useState<ChatAgentState>();
+  useEffect(() => {
+    const a = host?.agent;
+    if (!a) return;
+    let live = true;
+    a.state().then((st) => {
+      if (!live) return;
+      setAgent(st);
+      for (const r of st.waiting) store.onEvent({ type: "permission", request: r });
+    }, () => undefined);
+    return () => {
+      live = false;
+    };
+  }, [host, store, p.historyKey, running]);
+  const claudeCode = host?.agent && agent?.provider === "claude-code" && agent.mode ? { mode: agent.mode, set: (m: ClaudeCodeMode) => void host.agent!.state(m).then(setAgent, () => undefined) } : undefined;
+  // The session map's "1 waiting" (Qixi Q0015): bring that card into view.
+  useEffect(() => {
+    // The session map dispatches on the main window (a popped-out chat still hears it there).
+    const view = globalThis.window;
+    if (!view) return;
+    const show = (e: Event) => {
+      const id = (e as CustomEvent<{ id: string }>).detail?.id;
+      const el = id ? list.current?.querySelector<HTMLElement>(`[data-permission="${CSS.escape(id)}"]`) : undefined;
+      if (!el) return;
+      el.scrollIntoView({ block: "center" });
+      el.classList.add("flash");
+      setTimeout(() => el.classList.remove("flash"), 1200);
+    };
+    view.addEventListener(SHOW_PERMISSION_EVENT, show);
+    return () => view.removeEventListener(SHOW_PERMISSION_EVENT, show);
+  }, []);
+  // The ☰ list of past chats (D0315): a side tab beside the chat while there is room, else over the transcript (never
+  // the message box); the ☰ is the only control, click to open, click again to hide (batch 22 N). Its width is the
+  // person's (dragged by its edge, D0443).
+  const chats = host?.chats;
+  const frame = useRef<HTMLDivElement>(null);
+  const [listOpen, setListOpen] = useState(false);
+  const [frameW, setFrameW] = useState(0);
+  const [moved, setMoved] = useState(0);
+  const [listW, setListW] = useState(() => loadWidth(p.person));
+  useEffect(() => setListW(loadWidth(p.person)), [p.person]);
+  // Re-made when the chat's window tab comes up again (a pop-out or a dock move; review fix 8): a pop-out moves the
+  // chat's DOM into another window without remounting it, and an observer of the old window may not see it there.
+  const tabMounts = useSyncExternalStore(chatBar.subscribe, () => chatBar.get().tabMounts ?? 0);
+  useEffect(() => {
+    const el = frame.current;
+    // The window the chat is in (a pop-out has its own, D0168).
+    const RO = (el?.ownerDocument.defaultView as (Window & typeof globalThis) | null)?.ResizeObserver ?? globalThis.ResizeObserver;
+    if (!el || typeof RO === "undefined") return;
+    const ro = new RO(() => setFrameW(el.clientWidth));
+    ro.observe(el);
+    const view = el.ownerDocument.defaultView;
+    const measure = () => setFrameW(el.clientWidth);
+    view?.addEventListener("resize", measure);
+    // The move may land after this render: look once more.
+    const t = setTimeout(() => {
+      measure();
+      if (el.ownerDocument.defaultView !== view) setMoved((n) => n + 1);
+    }, 50);
+    return () => {
+      ro.disconnect();
+      view?.removeEventListener("resize", measure);
+      clearTimeout(t);
+    };
+  }, [tabMounts, moved]);
+  // A smaller window keeps the list at most half the chat (what's kept is the person's own width).
+  const shownW = frameW ? clampWidth(listW, frameW) : listW;
+  // In a chat too narrow for the list beside it, ☰ widens the chat's window by the list's width (batch 24 item 1,
+  // D0446; Ben: "in narrow chat, hamburger will open list by simply extending the chat window to accomodate"), and
+  // closing the list gives the width back. Only when the window can't grow (maximised, a phone's tabs, the screen's
+  // edge) does the list open over the transcript, as before (never over the message box).
+  const grown = useRef<Grown | undefined>(undefined);
+  const [grownOn, setGrownOn] = useState(false);
+  const side = !!chats && listOpen && besideOk(frameW, shownW, grownOn);
+  const closeList = (give = true) => {
+    setListOpen(false);
+    const g = grown.current;
+    grown.current = undefined;
+    setGrownOn(false);
+    chatBar.set({ grown: 0 });
+    if (give && g) giveBack(chatBar.group?.(), g);
+  };
+  const openList = () => {
+    setListOpen(true);
+    const need = frameW ? growNeeded(frameW, listW) : 0;
+    if (need <= 0) return;
+    const g = growWindow(chatBar.group?.(), need);
+    if (g.gained > 0) {
+      grown.current = g;
+      setGrownOn(true);
+      // The docked window's gain, for the apps' side-window width keeper (c3); a pop-out's OS window isn't kept by it.
+      if (chatBar.group?.()?.api.location.type === "grid") chatBar.set({ grown: g.gained });
+    }
+  };
+  const toggleList = () => (listOpen ? closeList() : openList());
+  chatBar.toggle = toggleList;
+  useEffect(() => chatBar.set({ hasList: !!chats, listOpen }), [chats, listOpen]);
+  useEffect(() => chatBar.set({ where: p.where }), [p.where]);
+  // The chat's own name in the bar, once the person or the agent gave it one (a title taken from the first question
+  // says nothing "Chat" doesn't). Looked up when an answer ends, a chat is opened or started, or the place changes.
+  const emptyChat = items.length === 0;
+  const [opened, setOpened] = useState(0);
+  useEffect(() => {
+    if (!chats || running) return;
+    let live = true;
+    chats.list().then((l) => {
+      if (!live) return;
+      // From the current chat itself (review fix 4), else its row in the one list (Q0019).
+      const cur = l.current;
+      const titleBy = cur?.titleBy ?? (cur && l.chats.find((x) => x.id === cur.id)?.titleBy);
+      chatBar.set({ title: cur?.title && titleBy && titleBy !== "question" ? cur.title : undefined });
+    }, () => undefined);
+    return () => {
+      live = false;
+    };
+  }, [chats, running, emptyChat, p.historyKey, opened]);
+  // The chat got narrower with the list open (a resize, a pop-out, a dock change) and it no longer fits beside the
+  // transcript: close it, like dragging it shut; the window is the person's now, so nothing is given back.
+  const prevW = useRef(0);
+  const latest = useRef({ frameW, listOpen, shownW });
+  latest.current = { frameW, listOpen, shownW };
+  const settle = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  useEffect(() => () => clearTimeout(settle.current), []);
+  useEffect(() => {
+    const prev = prevW.current;
+    prevW.current = frameW;
+    if (!listOpen || !closesOnShrink(prev, frameW, shownW, grownOn)) return;
+    if (!grownOn) return closeList(false);
+    // Grown for the list: a window opened or closed elsewhere narrows the chat for a moment, until the app's side-window
+    // width keeper gives the width back (batch 25 c3). Look again shortly, at the width it has then.
+    clearTimeout(settle.current);
+    settle.current = setTimeout(() => {
+      const n = latest.current;
+      if (n.listOpen && !besideOk(n.frameW, n.shownW, true)) closeList(false);
+    }, SHRINK_SETTLE_MS);
+  }, [frameW]);
+  const keepWidth = (w: number) => {
+    setListW(w);
+    saveWidth(p.person, w);
+  };
+
+  // An image pasted anywhere but a text field goes to the chat (a screenshot, D0144), unless a whiteboard in front took it (D0161).
+  useEffect(() => {
+    const paste = (e: ClipboardEvent) => {
+      if (e.defaultPrevented) return;
+      const t = e.target as HTMLElement | null;
+      if (t?.closest?.("input, select, [contenteditable]") || (t?.tagName === "TEXTAREA" && !t.closest(".chat-input"))) return;
+      const files = imageFiles(e.clipboardData?.items);
+      if (!files.length) return;
+      e.preventDefault();
+      void store.addImages(files, "paste");
+    };
+    window.addEventListener("paste", paste);
+    return () => window.removeEventListener("paste", paste);
+  }, [store]);
+
+  const commandsRun = useRef(0);
+  const shownAt = useRef(0); // commandsRun when the shown chat was loaded
+  // The saved chat (D0057): shown until this visit's conversation starts. With a folder of chats (D0315) the window's
+  // current chat, again whenever what is open changes (its chats are elsewhere), unless an answer is coming.
+  // Where the running answer's question was asked (review fix 3).
+  const askedKey = useRef<unknown>(undefined);
+  useEffect(() => {
+    if (!host) return;
+    // An answer is coming while the design or item changes: the transcript stays, so mark the move now (D0447). The
+    // line follows further moves (review fix 3): A → B → C says C; back to where the question was asked, it goes.
+    if (store.running) {
+      if (!host.chats || !p.historyKey || store.historyKey === p.historyKey) return;
+      store.historyKey = p.historyKey;
+      // The transcript stays as it is: no "Now on:" line (D0456).
+      return;
+    }
+    if (store.sent && (!host.chats || store.historyKey === p.historyKey)) return;
+    const key = p.historyKey;
+    // Commands run while nothing was open yet (key "" / undefined, e.g. Niulang before the item has loaded) belong to
+    // the first thing that opens: keep them rather than load its saved chat over them.
+    if (commandsRun.current > shownAt.current && !store.historyKey) {
+      store.historyKey = key;
+      shownAt.current = commandsRun.current;
+      return;
+    }
+    const acted = commandsRun.current;
+    host.history().then((h) => {
+      if (store.running || (store.sent && store.historyKey === key)) return;
+      // A "/" command answered while the saved chat was loading (Niulang's waits for the session to know the open
+      // item): the person is already working here, so don't put the saved chat over it.
+      if (commandsRun.current !== acted) return;
+      store.sent = false;
+      store.historyKey = key;
+      shownAt.current = commandsRun.current;
+      store.set(h.length ? [...savedItems(h), ...(p.historyNote ? [{ kind: "info" as const, text: p.historyNote }] : [])] : []);
+    }, () => undefined);
+  }, [host, p.historyKey]);
+
+  useEffect(() => {
+    if (host) store.connect(host, (fn) => host.onEvent(fn));
+  }, [host]);
+
+  useEffect(() => {
+    list.current?.scrollTo({ top: list.current.scrollHeight });
+  }, [items]);
+
+  /** A "/" command (D0137): plain code in the page, answered here, never sent to a model. */
+  const runCommand = async (typed: string, spoken = false) => {
+    commandsRun.current++;
+    const said: ChatItem = { kind: "user", text: spoken ? `🎤 ${typed}` : typed };
+    const cmd = findCommand(host?.slashCommands ?? [], typed);
+    const args = typed.trim().replace(/^\/[a-z-]+\s*/i, "");
+    if (!cmd) {
+      if (commandName(typed) === "help") return store.set([...store.items, said, { kind: "text", text: pluginHelp(host?.slashCommands ?? []) }]);
+      return store.set([...store.items, said, { kind: "error", text: `No command /${commandName(typed) ?? ""}. Type /help for the list.` }]);
+    }
+    store.set([...store.items, said]);
+    const ctx: SlashContext = { typed, spoken, say: (...x) => store.set([...store.items, ...x]) };
+    try {
+      const r = await cmd.run(args, ctx);
+      if (r) store.set([...store.items, "error" in r ? { kind: "error", text: r.error } : { kind: "text", text: r.text }]);
+    } catch (e) {
+      store.set([...store.items, { kind: "error", text: (e as Error).message }]);
+    }
+  };
+  if (p.commandRef) p.commandRef.current = runCommand;
+  const commandLive = useRef(runCommand);
+  commandLive.current = runCommand;
+  useEffect(() => {
+    if (!p.commandsReady) return;
+    const drain = () => {
+      for (const t of chatQueue.splice(0)) void commandLive.current(t);
+    };
+    drain();
+    return onChatQueued(drain);
+  }, [p.commandsReady]);
+
+  const sendText = async (raw: string, spoken: boolean): Promise<void> => {
+    if (isChatCommand(raw)) return runCommand(raw.trim(), spoken);
+    if (!host) return;
+    const t = modelText(raw);
+    p.onModelText?.(/^\s*\/\//.test(raw));
+    if (store.running) {
+      store.set([...store.items, { kind: "info", text: `Still answering; not sent: “${t}”` }]);
+      return;
+    }
+    p.clearError?.();
+    const again = () => void sendText(t, spoken);
+    // Ink drawn in what's open since the last message goes with it, the newest stroke too (D0375): the 18:39 line
+    // drawn just before Send was missed when only "Show the chat" gathered ink.
+    const fresh = await inkToChat.collect({});
+    if (fresh) store.attachInk(fresh.attachments);
+    if (p.beforeSend && !p.beforeSend(t, spoken, store.pending, again)) return;
+    fresh?.commit();
+    chatClock.sent();
+    store.sent = true;
+    store.historyKey = p.historyKey;
+    askedKey.current = p.historyKey;
+    const attachments = [...store.pending.map((a) => {
+      const g = store.removedGps.get(a);
+      return g?.keep ? { ...a, text: `${a.text ? `${a.text}\n` : ""}Location where it was taken: ${g.lat}, ${g.lon}` } : a;
+    }), ...(p.extraAttachments?.(t) ?? [])];
+    store.pending = [];
+    store.set([...store.items, { kind: "user", text: spoken ? `🎤 ${t}` : t, ...(attachments.length ? { attachments: attachments.map(shownOf) } : {}) }], true);
+    try {
+      // Where the person is (D0447): the app's part (design or item) and the window in front; the server adds what it knows.
+      const focus = { ...p.focus?.(), ...(chatBar.get().front ? { window: chatBar.get().front } : {}) };
+      await host.send(t, attachments, Object.keys(focus).length ? focus : undefined);
+    } catch (e) {
+      if (p.sendFailed?.(e as Error, t, spoken, attachments, again)) return;
+      store.set([...store.items, { kind: "error", text: (e as Error).message }], false);
+    }
+  };
+  if (p.sendRef) p.sendRef.current = sendText;
+  const sendLive = useRef(sendText);
+  sendLive.current = sendText;
+  // Prepared questions (Simulate's Ask, D0158): sent as the person's message once the chat is live.
+  useEffect(() => {
+    if (!host) return;
+    const drain = () => {
+      for (const t of askQueue.splice(0)) void sendLive.current(t, false);
+    };
+    const t = setTimeout(drain, 0);
+    const off = onChatQueued(drain);
+    return () => {
+      clearTimeout(t);
+      off();
+    };
+  }, [host]);
+
+  // Messages queued while an answer runs (Ctrl+Enter, like Claude desktop; D0444): sent one at a time, in order, once
+  // the answer ends. × takes one back out. "/" commands never wait: they run at once.
+  const [queued, setQueued] = useState<string[]>([]);
+  const sendingQueued = useRef(false);
+  const [queueTick, setQueueTick] = useState(0);
+  useEffect(() => {
+    if (running || !queued.length || sendingQueued.current) return;
+    const [first, ...rest] = queued;
+    setQueued(rest);
+    sendingQueued.current = true;
+    void sendText(first!, false).finally(() => {
+      sendingQueued.current = false;
+      setQueueTick((n) => n + 1);
+    });
+  }, [running, queued, queueTick]);
+
+  /** A message plain code answers itself (the app's `claim`): shown with its answer, never sent to a model. */
+  const tryClaim = async (t: string, scanned: boolean): Promise<boolean> => {
+    if (!p.claim || isChatCommand(t)) return false;
+    const said: ChatItem = { kind: "user", text: t };
+    const r = await p.claim(t, { scanned }).catch((e: Error): ChatItem[] => [{ kind: "error", text: e.message }]);
+    if (!r) return false;
+    store.set([...store.items, said, ...r]);
+    return true;
+  };
+
+  /**
+   * Returns false when nothing was sent (the input then keeps its text). `queue`: Ctrl+Enter, which waits for the
+   * running answer; `scanned`: typed as fast as a barcode scanner.
+   */
+  const send = async (typed: string, how: { queue?: boolean; scanned?: boolean } = {}): Promise<boolean> => {
+    // Ink on its own can be sent without typing anything.
+    const t = typed.trim() ? typed : store.pending.length ? "Look at what I drew." : "";
+    if (!t) return false;
+    if (typed.trim() && await tryClaim(typed.trim(), !!how.scanned)) return true;
+    if (store.running && !isChatCommand(t)) {
+      if (!how.queue) return false;
+      setQueued((q) => [...q, t]);
+      return true;
+    }
+    void sendText(t, false);
+    return true;
+  };
+
+  const newChat = () => {
+    if (!chats) return;
+    void chats.reset().catch(() => undefined);
+    store.sent = false;
+    store.pending = [];
+    store.set([], false);
+    if (!side) closeList();
+  };
+  const chatList = chats && (side || listOpen) && (
+    <ChatChats
+      chats={chats}
+      version={`${running}:${items.length}`}
+      pinned={side}
+      width={shownW}
+      frame={frameW}
+      onWidth={keepWidth}
+      onCollapse={() => closeList()}
+      onClose={() => closeList()}
+      onNew={newChat}
+      onChanged={() => setOpened((n) => n + 1)}
+      onOpened={(h) => {
+        store.sent = false;
+        store.historyKey = p.historyKey;
+        store.set(savedItems(h), false);
+        setOpened((n) => n + 1);
+        if (!side) closeList();
+      }}
+    />
+  );
+
+  return (
+    <div className={`chat-frame${side ? " with-side" : ""}`} ref={frame}>
+    {side && chatList}
+    <div
+      className="chat"
+      aria-label="Chat"
+      onDragOver={(e) => {
+        if ([...e.dataTransfer.items].some((i) => i.kind === "file" && (i.type.startsWith("image/") || i.type === "application/pdf"))) {
+          e.preventDefault();
+          e.stopPropagation();
+        }
+      }}
+      onDrop={(e) => {
+        // Pictures, and PDFs (schematics to port, D0509).
+        const files = [...imageFiles(e.dataTransfer.files), ...pdfFiles(e.dataTransfer.files)];
+        if (!files.length) return;
+        e.preventDefault();
+        e.stopPropagation(); // not the window's import of dropped files
+        void store.addImages(files, "drop");
+      }}
+    >
+      {/* ☰ and the title are in the window's bar (ChatTab, D0446); this row holds only what the app adds (Zhinü's Unit
+          chip, while a unit is set) and is hidden when empty. Outside a dock window, ☰ stays here. */}
+      {(p.head || (chats && !inBar)) && (
+        <div className="chat-head">
+          {chats && !inBar && <button type="button" className="mini chat-chats-button" onClick={toggleList} aria-expanded={listOpen} aria-label="Chats" title={listOpen ? "Hide your chats" : "Your chats: reopen, rename, delete, search"}>☰</button>}
+          {p.head}
+        </div>
+      )}
+      {/* The transcript's own box: a list of chats over it ends above the message box, whatever its width. */}
+      <div className="chat-middle">
+        {!side && chatList}
+        {p.aboveList}
+        <div className="chat-list" ref={list}>
+          {items.length === 0 && !p.hideWelcome && <Markdown className="msg msg-ai chat-welcome" text={p.welcome} />}
+          {items.map((it, i) => p.renderItem?.(it, i, items) ?? <DefaultItem key={i} it={it} p={p} />)}
+          {running && <div className="muted chat-thinking">Working…</div>}
+          {p.error && <div className="msg-error">{p.error}</div>}
+        </div>
+      </div>
+
+      {pending.length > 0 && (
+        <div className="chat-attach" aria-label="Attached to your next message">
+          {pending.map((a, i) => (
+            <figure key={i} title={isInkAttachment(a) ? shownInkText(a.text) : a.text}>
+              {a.image ? <img src={`data:${a.image.mediaType};base64,${a.image.data}`} alt={a.title ?? "Attached view"} /> : null}
+              <figcaption>{a.title ?? "Attachment"}{a.codes?.length ? ` · ${a.codes.length} code${a.codes.length === 1 ? "" : "s"}` : ""}</figcaption>
+              {store.removedGps.has(a) && <GpsChip store={store} a={a} />}
+              <button type="button" className="close" aria-label="Remove attachment" onClick={() => { store.pending = store.pending.filter((x) => x !== a); store.set(store.items); }}>×</button>
+            </figure>
+          ))}
+        </div>
+      )}
+      {p.belowAttachments}
+      <input ref={attachInput} type="file" accept="image/png,image/jpeg,image/webp,image/gif,application/pdf" multiple hidden aria-label="Attach images or PDFs" onChange={(e) => { void store.addImages([...(e.target.files ?? [])], "file"); e.target.value = ""; }} />
+      {p.aboveInput}
+      {queued.length > 0 && (
+        <div className="chat-queued" aria-label="Waiting to send">
+          {queued.map((q, i) => (
+            <span key={i} className="chip" title={`Sent when the answer ends: ${q}`}>
+              <span className="chat-queued-text">{q}</span>
+              <button type="button" className="chip-x" aria-label={`Unqueue “${q}”`} onClick={() => setQueued((l) => l.filter((_, j) => j !== i))}>×</button>
+            </span>
+          ))}
+        </div>
+      )}
+      <ChatInput running={running} hasPending={pending.length > 0} onSend={send} onStop={p.onStop} placeholder={p.placeholder} insert={p.insert} leading={<PlusMenu onFile={() => attachInput.current?.click()} {...(p.onCamera ? { onCamera: p.onCamera } : {})} items={p.plusItems ?? []} />}>
+        {p.inputExtra}
+      </ChatInput>
+      <ChatLine model={p.model} effort={p.effort} agentChanges={p.agentChanges} claudeCode={claudeCode} running={running} fill={p.contextFill} />
+    </div>
+    </div>
+  );
+}
+
+/** Closes a small menu on a click elsewhere or Escape. */
+function useMenu() {
+  const [open, setOpen] = useState(false);
+  const box = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!open) return;
+    const down = (e: MouseEvent) => { if (!box.current?.contains(e.target as Node)) setOpen(false); };
+    const key = (e: KeyboardEvent) => { if (e.key === "Escape") setOpen(false); };
+    document.addEventListener("mousedown", down);
+    document.addEventListener("keydown", key);
+    return () => { document.removeEventListener("mousedown", down); document.removeEventListener("keydown", key); };
+  }, [open]);
+  return { open, setOpen, box };
+}
+
+/**
+ * The design-changes menu (batch 22 N; named in Qixi Q0015): Auto or Propose, each with its line. It says which menu it
+ * is ("Design changes: Auto"), so its "Auto" reads apart from Claude Code's beside it.
+ */
+function AgentChangesMenu({ mode, set }: { mode: AgentMode; set(mode: AgentMode): void }) {
+  const m = useMenu();
+  return (
+    <div className="chat-menu-anchor chat-mode" ref={m.box}>
+      <button type="button" className="chat-line-item" aria-haspopup="menu" aria-expanded={m.open} aria-label="Design changes" title={`Design changes: ${agentModeInfo(mode).label}. ${agentModeInfo(mode).line}`} onClick={() => m.setOpen((o) => !o)}>
+        Design changes: {agentModeInfo(mode).label} ▾
+      </button>
+      {m.open && (
+        <div className="chat-menu chat-menu-up chat-menu-right" role="menu" aria-label="Design changes">
+          {AGENT_MODES.map((x) => (
+            <button key={x.value} type="button" role="menuitemradio" aria-checked={x.value === mode} className={x.value === mode ? "on" : ""} onClick={() => { m.setOpen(false); set(x.value); }}>
+              <strong>{x.label}</strong>
+              <span className="muted">{x.line}</span>
+            </button>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** Claude Code's mode for this chat (Qixi Q0015): Ask, Accept edits, Auto, Plan; the default for new chats is in Settings → Agents. */
+function ClaudeCodeMenu({ mode, set }: { mode: ClaudeCodeMode; set(mode: ClaudeCodeMode): void }) {
+  const m = useMenu();
+  const info = claudeCodeModeInfo(mode);
+  return (
+    <div className="chat-menu-anchor chat-mode" ref={m.box}>
+      <button type="button" className="chat-line-item" aria-haspopup="menu" aria-expanded={m.open} aria-label="Claude Code mode" title={`Claude Code: ${info.label}. ${info.line} For this chat; new chats start in Settings → Agents' mode.`} onClick={() => m.setOpen((o) => !o)}>
+        Claude Code: {info.label} ▾
+      </button>
+      {m.open && (
+        <div className="chat-menu chat-menu-up chat-menu-right" role="menu" aria-label="Claude Code mode">
+          {CLAUDE_CODE_MODES.map((x) => (
+            <button key={x.value} type="button" role="menuitemradio" aria-checked={x.value === mode} className={x.value === mode ? "on" : ""} onClick={() => { m.setOpen(false); set(x.value); }}>
+              <strong>{x.label}</strong>
+              <span className="muted">{x.line}</span>
+            </button>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+/**
+ * Claude Code asks (Qixi Q0015): what it wants to do and why, with the four answers, like the step cards' buttons.
+ * Unanswered, it says "waiting for you"; answered (here or in another window), it says what was answered.
+ */
+export function PermissionCard({ request: r, answered, by, onAnswer }: { request: PermissionRequest; answered?: string | undefined; by?: string | undefined; onAnswer?: (answer: (typeof PERMISSION_ANSWERS)[number]["value"]) => Promise<void> }) {
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<string>();
+  const said = answered === "cancelled" ? "Taken back by Claude Code" : answered ? `${PERMISSION_ANSWERS.find((a) => a.value === answered)?.label ?? answered}${by ? ` (${by})` : ""}` : undefined;
+  return (
+    <div className={`chat-permission${answered ? " done" : ""}`} data-permission={r.id} role="group" aria-label={`Claude Code asks: ${r.title}`}>
+      <div className="chat-permission-head">
+        <strong>Claude Code asks</strong>
+        <span className="muted">{said ?? "waiting for you"}</span>
+      </div>
+      <div className="chat-permission-title">{r.title}</div>
+      {r.reason && <div className="muted">{r.reason}</div>}
+      {r.warning && <div className="chat-permission-warning">{r.warning}</div>}
+      {r.detail && <pre>{r.detail}</pre>}
+      {!answered && (
+        <div className="chat-permission-actions">
+          {PERMISSION_ANSWERS.filter((a) => r.offers.includes(a.value)).map((a) => (
+            <button
+              key={a.value}
+              type="button"
+              className={`mini${a.value === "allow" ? " primary" : ""}`}
+              disabled={busy || !onAnswer}
+              title={a.value === "allow-folder" ? `${a.title}. Folder: ${r.folder === "." ? "the whole knowledge base" : r.folder}; kind: ${r.scope}` : a.value === "allow-chat" ? `${a.title} (${r.scope})` : a.title}
+              onClick={() => {
+                setBusy(true);
+                onAnswer?.(a.value).catch((e: Error) => setErr(e.message)).finally(() => setBusy(false));
+              }}
+            >
+              {a.label}
+            </button>
+          ))}
+        </div>
+      )}
+      {err && <div className="msg-error">{err}</div>}
+    </div>
+  );
+}
+
+/**
+ * The quiet line under the message box (batch 23 item 2, D0444; Claude desktop's): the model (a click opens its
+ * settings), the effort, the Auto / Manual menu and a ring (how full the context is, or spinning while an answer
+ * runs). What a provider lacks is left out.
+ */
+function ChatLine({ model, effort, agentChanges, claudeCode, running, fill }: { model: ChatProps["model"]; effort: string | undefined; agentChanges: ChatProps["agentChanges"]; claudeCode: { mode: ClaudeCodeMode; set(m: ClaudeCodeMode): void } | undefined; running: boolean; fill: number | undefined }) {
+  if (!model && !agentChanges && !running && fill === undefined) return null;
+  const pct = fill === undefined ? undefined : Math.round(Math.min(1, Math.max(0, fill)) * 100);
+  return (
+    <div className="chat-line" aria-label="Chat settings">
+      {model && <button type="button" className="chat-line-item chat-model" onClick={model.onClick} aria-pressed={!!model.open} title={model.title ?? "The model; click for its settings"}>{model.label}</button>}
+      {effort && <span className="chat-line-item chat-effort" title="The model's effort (in the model settings)">{effort}</span>}
+      {agentChanges && <AgentChangesMenu {...agentChanges} />}
+      {claudeCode && <ClaudeCodeMenu {...claudeCode} />}
+      {(running || pct !== undefined) && (
+        <span
+          className={`chat-ring${running ? " running" : ""}`}
+          role="img"
+          aria-label={running ? "Answering" : `Context ${pct}% full`}
+          title={running ? "Answering…" : `The model's context is ${pct}% full`}
+          style={pct !== undefined && !running ? { ["--fill" as string]: `${pct}%` } : undefined}
+        />
+      )}
+    </div>
+  );
+}
+
+/** The + at the left of the message box (batch 22 N): add pictures or files, take a picture, the app's own entries. */
+function PlusMenu({ onFile, onCamera, items }: { onFile: () => void; onCamera?: () => void; items: { label: string; title?: string; run(): void }[] }) {
+  const m = useMenu();
+  return (
+    <div className="chat-menu-anchor chat-plus" ref={m.box}>
+      <button type="button" className="mini icon-round" aria-haspopup="menu" aria-expanded={m.open} aria-label="Add" title="Add: a file or picture, or take a picture (you can also paste or drop images here)" onClick={() => m.setOpen((o) => !o)}>+</button>
+      {m.open && (
+        <div className="chat-menu chat-menu-up" role="menu" aria-label="Add">
+          <button type="button" role="menuitem" onClick={() => { m.setOpen(false); onFile(); }}>Add a file or picture…</button>
+          {onCamera && <button type="button" role="menuitem" onClick={() => { m.setOpen(false); onCamera(); }}>Take a picture</button>}
+          {items.map((x) => <button key={x.label} type="button" role="menuitem" title={x.title} onClick={() => { m.setOpen(false); x.run(); }}>{x.label}</button>)}
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** How an item looks unless the app draws it. */
+function DefaultItem({ it, p }: { it: ChatItem; p: ChatProps }) {
+  if (it.kind === "user")
+    return (
+      <div className="msg msg-user">
+        {it.text}
+        {it.attachments?.length ? <Attachments list={it.attachments} loadSaved={p.loadSaved} extra={p.attachmentExtra} /> : null}
+      </div>
+    );
+  if (it.kind === "text")
+    return (
+      <div>
+        <Markdown className="msg msg-ai" text={it.text} />
+        {it.actions && p.renderActions?.(it.actions)}
+      </div>
+    );
+  if (it.kind === "tool")
+    return (
+      <details className={`tool${it.result?.isError ? " tool-err" : ""}`}>
+        <summary>
+          {it.result ? (it.result.isError ? "✗" : "✓") : "…"} {describeCall(it.name, it.args)}
+        </summary>
+        <pre>{JSON.stringify(it.args, null, 1)}</pre>
+        {it.result && <pre>{it.result.text}</pre>}
+      </details>
+    );
+  if (it.kind === "custom") return null;
+  if (it.kind === "permission") return <PermissionCard request={it.request} answered={it.answered} by={it.by} {...(p.host?.agent ? { onAnswer: (a) => p.host!.agent!.answer(it.request.id, a) } : {})} />;
+  if (it.kind === "divider") return <div className="chat-divider" role="separator" aria-label={it.text}><span>{it.text}</span></div>;
+  return (
+    <div>
+      {/* A command's answer is Markdown (`code`, **bold**); other notes stay plain text. */}
+      {it.actions || /[`*]/.test(it.text) ? <Markdown className={`msg-${it.kind}`} text={it.text} /> : <div className={`msg-${it.kind}`}>{it.text}</div>}
+      {it.actions && p.renderActions?.(it.actions)}
+    </div>
+  );
+}
+
+/**
+ * The message box keeps its own text, so a keystroke re-renders only this form, not the transcript
+ * (every answer is Markdown + KaTeX, which took up to ~150 ms per key on a busy chat and made typing lag).
+ */
+const noInsert: ChatInsert = { subscribe: () => () => undefined, version: () => 0, take: () => undefined };
+/** Tallest the message box grows before it scrolls (px). */
+const INPUT_MAX = 200;
+/** Keys this close together (ms) came from a barcode scanner, not a person (Zhinü D0070's wedge rule). */
+const SCAN_GAP = 35;
+/** A scanner's burst is at least this long. */
+const SCAN_MIN = 4;
+
+/**
+ * Whether a run of key times (ms) is a barcode scanner's: at least SCAN_MIN keys, every gap at most SCAN_GAP
+ * (USB scanners type like a keyboard, only faster, then Enter; D0444).
+ */
+export function scannerTimed(times: readonly number[]): boolean {
+  if (times.length < SCAN_MIN) return false;
+  for (let i = 1; i < times.length; i++) if (times[i]! - times[i - 1]! > SCAN_GAP) return false;
+  return true;
+}
+
+/**
+ * The message box, Claude desktop's (batch 23 item 2, D0444): one rounded box, the text on top growing up to a limit,
+ * then + at the bottom left and [↑ send | ■ stop] [mic] at the bottom right. Enter sends, Shift+Enter is a new line;
+ * while an answer runs the box stays open and Ctrl+Enter queues the message.
+ */
+export function ChatInput({ running, hasPending, onSend, onStop, placeholder, insert = noInsert, leading, children }: { leading?: ReactNode; running: boolean; hasPending: boolean; onSend: (t: string, how: { queue?: boolean; scanned?: boolean }) => boolean | Promise<boolean>; onStop: () => void; placeholder: string; insert?: ChatInsert | undefined; children?: ReactNode }) {
+  const [text, setText] = useState("");
+  const box = useRef<HTMLTextAreaElement>(null);
+  // When each printable key of this message came (from an empty box): a scanner's burst sets a unit (D0444).
+  const keyTimes = useRef<number[]>([]);
+  // Chips (Zhinü's "Ask about this", speech while drawing, D0165): added where the text ends, then the person types.
+  const asked = useSyncExternalStore(insert.subscribe, insert.version);
+  useEffect(() => {
+    const add = insert.take();
+    if (!add) return;
+    setText((t) => `${t}${t && !/\s$/.test(t) ? " " : ""}${add} `);
+    requestAnimationFrame(() => {
+      const el = box.current;
+      if (!el) return;
+      el.focus();
+      el.setSelectionRange(el.value.length, el.value.length);
+    });
+  }, [asked]);
+  // The box grows with its text up to INPUT_MAX, then scrolls; the buttons stay at the bottom.
+  useEffect(() => {
+    const el = box.current;
+    if (!el) return;
+    el.style.height = "auto";
+    el.style.height = `${Math.min(el.scrollHeight, INPUT_MAX)}px`;
+  }, [text]);
+  const send = async (queue = false) => {
+    const sent = text;
+    const scanned = scannerTimed(keyTimes.current) && keyTimes.current.length === sent.trim().length;
+    if (await onSend(sent, { queue, scanned })) {
+      keyTimes.current = [];
+      // Only what was sent: what the person typed meanwhile stays.
+      setText((t) => (t === sent ? "" : t));
+    }
+  };
+  const canSend = !!text.trim() || hasPending;
+  // While an answer runs: ■ stops it; once something is typed, ↑ queues it (Ctrl+Enter does the same; a "/" command runs).
+  const sendOrStop = running && !text.trim() ? (
+    <button type="button" className="icon-round chat-stop" onClick={onStop} aria-label="Stop" title="Stop the answer">{INPUT_ICONS.stop}</button>
+  ) : (
+    <button type="submit" className="icon-round primary chat-send" disabled={!canSend} aria-label="Send" title={running ? "Queue: sent when the answer ends (Ctrl+Enter)" : "Send (Enter)"}>{INPUT_ICONS.send}</button>
+  );
+  return (
+    <form
+      className="chat-input"
+      onSubmit={(e) => {
+        e.preventDefault();
+        void send(running);
+      }}
+    >
+      <div className="chat-box" onClick={(e) => { if (e.target === e.currentTarget) box.current?.focus(); }}>
+        <textarea
+          ref={box}
+          value={text}
+          onChange={(e) => {
+            setText(e.target.value);
+            if (!e.target.value) keyTimes.current = [];
+          }}
+          onKeyDown={(e) => {
+            if (e.key.length === 1 && !e.ctrlKey && !e.metaKey && !e.altKey) keyTimes.current = text ? [...keyTimes.current, e.timeStamp] : [e.timeStamp];
+            if (e.key === "Enter" && !e.shiftKey) {
+              e.preventDefault();
+              void send(e.ctrlKey || e.metaKey);
+            }
+          }}
+          placeholder={running ? "Answering… Ctrl+Enter to queue" : placeholder}
+          rows={1}
+          aria-label="Message"
+        />
+        <div className="chat-box-row">
+          {leading}
+          <span className="chat-box-spacer" />
+          {SEND_BEFORE_MIC ? <>{sendOrStop}{children}</> : <>{children}{sendOrStop}</>}
+        </div>
+      </div>
+    </form>
+  );
+}
+
+/** Thumbnails and words of what was shown with a message (D0074); saved images are fetched once. */
+function useSrc(a: ShownAttachment, loadSaved: ((path: string) => Promise<string>) | undefined): string | undefined {
+  const [src, setSrc] = useState(a.src);
+  useEffect(() => {
+    if (!a.src && a.saved && loadSaved) loadSaved(a.saved).then(setSrc, () => undefined);
+  }, [a.src, a.saved, loadSaved]);
+  return a.src ?? src;
+}
+export function Attachments({ list, loadSaved, extra }: { list: ShownAttachment[]; loadSaved?: ((path: string) => Promise<string>) | undefined; extra?: ((a: ShownAttachment, src: string | undefined) => ReactNode) | undefined }) {
+  return (
+    <div className="msg-images">
+      {list.map((a, i) => (
+        <AttachmentFigure key={i} a={a} loadSaved={loadSaved} extra={extra} />
+      ))}
+    </div>
+  );
+}
+function AttachmentFigure({ a, loadSaved, extra }: { a: ShownAttachment; loadSaved?: ((path: string) => Promise<string>) | undefined; extra?: ((a: ShownAttachment, src: string | undefined) => ReactNode) | undefined }) {
+  if (isInkAttachment(a)) return <InkFold a={a} loadSaved={loadSaved} />;
+  return <PlainFigure a={a} loadSaved={loadSaved} extra={extra} />;
+}
+/**
+ * Ink sent with a message (D0375): one row, folded by default, like a tool call; ▸ unfolds the picture and the
+ * words. The raw strokes (for niulang_draw_read) go to the agent but never show. Ben: "dropdown hide/show toggle
+ * (with hide default) for ink to text in chat, so less clutter".
+ */
+function InkFold({ a, loadSaved }: { a: ShownAttachment; loadSaved?: ((path: string) => Promise<string>) | undefined }) {
+  const [open, setOpen] = useState(false);
+  const src = useSrc(a, open ? loadSaved : undefined);
+  const text = shownInkText(a.text);
+  return (
+    <details className="chat-ink-fold" open={open} onToggle={(e) => setOpen((e.currentTarget as HTMLDetailsElement).open)}>
+      <summary>{inkRow(a)}</summary>
+      {open && (
+        <>
+          {src ? <img src={src} alt={a.title ?? "Ink shown to the chat"} /> : a.saved ? <span className="muted">🖼</span> : null}
+          {text && <div className="msg-ink">{text}</div>}
+        </>
+      )}
+    </details>
+  );
+}
+function PlainFigure({ a, loadSaved, extra }: { a: ShownAttachment; loadSaved?: ((path: string) => Promise<string>) | undefined; extra?: ((a: ShownAttachment, src: string | undefined) => ReactNode) | undefined }) {
+  const src = useSrc(a, loadSaved);
+  return (
+    <figure style={{ margin: 0 }}>
+      {src ? <img src={src} alt={a.title ?? "Shown to the chat"} /> : a.saved ? <span className="muted">🖼</span> : null}
+      {a.text && <figcaption className="msg-ink">{a.text}</figcaption>}
+      {extra?.(a, src)}
+    </figure>
+  );
+}
+/** Saved images (and attachments shown before) resolved to something an <img> can show. */
+export { useSrc as useAttachmentSrc };
+
+/** A photo's location was taken out; the person can keep it (D0144). */
+function GpsChip({ store, a }: { store: ChatStore; a: ChatAttachment }) {
+  const g = store.removedGps.get(a)!;
+  const [keep, setKeep] = useState(!!g.keep);
+  return (
+    <button type="button" className={`chip${keep ? " on" : ""}`} aria-pressed={keep} title={keep ? "The location goes with it" : "The photo's location was removed"} onClick={() => { g.keep = !keep; setKeep(!keep); }}>
+      {keep ? "Location kept" : "Location removed"}
+    </button>
+  );
+}

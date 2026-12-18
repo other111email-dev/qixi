@@ -1,0 +1,44 @@
+# Dependencies
+node_modules/
+.pnpm-store/
+
+# Build output
+dist/
+build/
+out/
+*.tsbuildinfo
+
+# Test and coverage output
+coverage/
+test-results/
+playwright-report/
+
+# Generated exports (regenerated from the design)
+**/exports/kicad/
+
+# Environment and secrets (API keys for model providers, distributors)
+.env
+.env.*
+!.env.example
+
+# Editor / OS
+.vscode/
+.idea/
+.DS_Store
+*.swp
+
+# KiCad backups and lock files (test fixtures)
+*-backups/
+*.lck
+fp-info-cache
+
+# Local render previews
+.preview/
+screenshots/
+__pycache__/
+
+# Qixi's own ngspice copies (Q0048): staged by scripts/stage-ngspice.sh, shipped by the installer
+vendor/
+
+# e2e report screenshots (batch 39 n4): specs write here, never into docs/; copy the ones a report needs by hand
+tests/e2e/shots/

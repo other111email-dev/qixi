@@ -1,0 +1,258 @@
+{
+  "0d6e2d9f-acea-4004-a05d-fb81bc97114e": {
+    "createdAt": "2026-12-06T10:35:12.486Z",
+    "createdBy": {
+      "id": "fixture",
+      "kind": "human",
+      "role": "engineer"
+    },
+    "origin": "human",
+    "txn": 1,
+    "verification": {
+      "history": [],
+      "level": "unverified",
+      "stale": false
+    },
+    "why": "drawn from a Protel netlist"
+  },
+  "1b47239b-2dbf-4cc8-ad2a-4d190a1b179c": {
+    "createdAt": "2026-12-06T10:35:12.486Z",
+    "createdBy": {
+      "id": "fixture",
+      "kind": "human",
+      "role": "engineer"
+    },
+    "origin": "human",
+    "txn": 1,
+    "verification": {
+      "history": [],
+      "level": "unverified",
+      "stale": false
+    },
+    "why": "drawn from a Protel netlist"
+  },
+  "2580105d-8a52-4846-9049-fa6f7f853d2d": {
+    "createdAt": "2026-12-06T10:35:12.486Z",
+    "createdBy": {
+      "id": "fixture",
+      "kind": "human",
+      "role": "engineer"
+    },
+    "origin": "human",
+    "txn": 1,
+    "verification": {
+      "history": [],
+      "level": "unverified",
+      "stale": false
+    },
+    "why": "drawn from a Protel netlist"
+  },
+  "2777dd45-e995-4638-a13a-370b85ad8e0c": {
+    "createdAt": "2026-12-06T10:35:12.486Z",
+    "createdBy": {
+      "id": "fixture",
+      "kind": "human",
+      "role": "engineer"
+    },
+    "origin": "human",
+    "txn": 1,
+    "verification": {
+      "history": [],
+      "level": "unverified",
+      "stale": false
+    },
+    "why": "drawn from a Protel netlist"
+  },
+  "2b833320-7b29-4a75-833c-30dc05ea3ae0": {
+    "createdAt": "2026-12-06T10:35:12.486Z",
+    "createdBy": {
+      "id": "fixture",
+      "kind": "human",
+      "role": "engineer"
+    },
+    "origin": "human",
+    "txn": 1,
+    "verification": {
+      "history": [],
+      "level": "unverified",
+      "stale": false
+    },
+    "why": "drawn from a Protel netlist"
+  },
+  "2ecf3f52-0750-46c5-b516-53a3c0754fbd": {
+    "createdAt": "2026-12-06T10:35:12.486Z",
+    "createdBy": {
+      "id": "fixture",
+      "kind": "human",
+      "role": "engineer"
+    },
+    "origin": "human",
+    "txn": 1,
+    "verification": {
+      "history": [],
+      "level": "unverified",
+      "stale": false
+    },
+    "why": "drawn from a Protel netlist"
+  },
+  "5897d086-cc66-4e40-bd2a-f1412c51abf7": {
+    "createdAt": "2026-12-06T10:35:12.486Z",
+    "createdBy": {
+      "id": "fixture",
+      "kind": "human",
+      "role": "engineer"
+    },
+    "origin": "human",
+    "txn": 1,
+    "verification": {
+      "history": [],
+      "level": "unverified",
+      "stale": false
+    },
+    "why": "drawn from a Protel netlist"
+  },
+  "83442f93-4224-4c48-970a-04fc4e8689c4": {
+    "createdAt": "2026-12-06T10:35:12.486Z",
+    "createdBy": {
+      "id": "fixture",
+      "kind": "human",
+      "role": "engineer"
+    },
+    "origin": "human",
+    "txn": 1,
+    "verification": {
+      "history": [],
+      "level": "unverified",
+      "stale": false
+    },
+    "why": "drawn from a Protel netlist"
+  },
+  "8a30597f-f8b4-403e-a7a8-06de88f94498": {
+    "createdAt": "2026-12-06T10:35:12.486Z",
+    "createdBy": {
+      "id": "fixture",
+      "kind": "human",
+      "role": "engineer"
+    },
+    "origin": "human",
+    "txn": 1,
+    "verification": {
+      "history": [],
+      "level": "unverified",
+      "stale": false
+    },
+    "why": "drawn from a Protel netlist"
+  },
+  "9089ecea-c7ab-4a1a-a8e1-7fbacdfe4b45": {
+    "createdAt": "2026-12-06T10:35:12.486Z",
+    "createdBy": {
+      "id": "fixture",
+      "kind": "human",
+      "role": "engineer"
+    },
+    "origin": "human",
+    "txn": 1,
+    "verification": {
+      "history": [],
+      "level": "unverified",
+      "stale": false
+    },
+    "why": "drawn from a Protel netlist"
+  },
+  "bf85bec0-a288-4832-8575-0208644b6695": {
+    "createdAt": "2026-12-06T10:35:12.486Z",
+    "createdBy": {
+      "id": "fixture",
+      "kind": "human",
+      "role": "engineer"
+    },
+    "origin": "human",
+    "txn": 1,
+    "verification": {
+      "history": [],
+      "level": "unverified",
+      "stale": false
+    },
+    "why": "drawn from a Protel netlist"
+  },
+  "c7e3e89c-967e-424e-bc38-1cba0f0656e0": {
+    "createdAt": "2026-12-06T10:35:12.486Z",
+    "createdBy": {
+      "id": "fixture",
+      "kind": "human",
+      "role": "engineer"
+    },
+    "origin": "human",
+    "txn": 1,
+    "verification": {
+      "history": [],
+      "level": "unverified",
+      "stale": false
+    },
+    "why": "drawn from a Protel netlist"
+  },
+  "cd9de4de-a9ea-4b10-8533-86af6f151100": {
+    "createdAt": "2026-12-06T10:35:12.486Z",
+    "createdBy": {
+      "id": "fixture",
+      "kind": "human",
+      "role": "engineer"
+    },
+    "origin": "human",
+    "txn": 1,
+    "verification": {
+      "history": [],
+      "level": "unverified",
+      "stale": false
+    },
+    "why": "drawn from a Protel netlist"
+  },
+  "dd4ba836-57a3-4fc7-a0d9-a7f3739d8a36": {
+    "createdAt": "2026-12-06T10:35:12.486Z",
+    "createdBy": {
+      "id": "fixture",
+      "kind": "human",
+      "role": "engineer"
+    },
+    "origin": "human",
+    "txn": 1,
+    "verification": {
+      "history": [],
+      "level": "unverified",
+      "stale": false
+    },
+    "why": "drawn from a Protel netlist"
+  },
+  "e1f8bfee-512a-461e-859b-20dc9c72fac7": {
+    "createdAt": "2026-12-06T10:35:12.486Z",
+    "createdBy": {
+      "id": "fixture",
+      "kind": "human",
+      "role": "engineer"
+    },
+    "origin": "human",
+    "txn": 1,
+    "verification": {
+      "history": [],
+      "level": "unverified",
+      "stale": false
+    },
+    "why": "drawn from a Protel netlist"
+  },
+  "fd1bb93a-ae1f-4ded-bf0f-d518c60d201a": {
+    "createdAt": "2026-12-06T10:35:12.486Z",
+    "createdBy": {
+      "id": "fixture",
+      "kind": "human",
+      "role": "engineer"
+    },
+    "origin": "human",
+    "txn": 1,
+    "verification": {
+      "history": [],
+      "level": "unverified",
+      "stale": false
+    },
+    "why": "drawn from a Protel netlist"
+  }
+}

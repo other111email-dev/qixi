@@ -1,0 +1,36 @@
+/* The companion (D0131, D0147): layout only; buttons, chips and colours come from style.css. */
+
+/* Zhinü herself: over everything but dialogs; only her sprite and her bubble take clicks. */
+.companion-her { position: fixed; left: 0; top: 0; z-index: 45; width: 88px; height: 80px; pointer-events: none; will-change: transform; }
+.companion-her canvas { image-rendering: pixelated; pointer-events: none; display: block; }
+/* Only her body takes a click: the rest of her square (room for the magpie, the loom) lets clicks through. */
+/* Click-through until the pointer rests on her (.clickable, Companion.tsx); Tab still reaches her. */
+.companion-hit { position: absolute; left: 22px; top: 30px; width: 44px; height: 50px; pointer-events: none; cursor: pointer; border-radius: 14px; outline: none; }
+.companion-hit:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.companion-her.clickable .companion-hit { pointer-events: auto; }
+.companion-her.dragging .companion-hit { pointer-events: none; }
+.companion-bubble {
+  position: absolute; left: 50%; bottom: calc(100% + 2px); transform: translateX(calc(-50% + var(--bx, 0px))); width: max-content; max-width: 260px;
+  display: flex; flex-wrap: wrap; gap: 4px 6px; align-items: center; pointer-events: none; font-size: 12px; color: var(--fg);
+  background: var(--panel); border: 1px solid var(--border); border-radius: 12px; padding: 6px 9px; box-shadow: var(--shadow);
+}
+.companion-bubble span { flex: 1 1 100%; }
+/* Only the bubble's buttons take clicks: its words let them through to what's under them (a control, the board),
+   so a bubble left up (the night's "It's late", working past 23:00) never swallows a click (batch 22 e2e fixes). */
+.companion-bubble button { pointer-events: auto; }
+.companion-her.below .companion-bubble { bottom: auto; top: calc(100% + 2px); }
+.companion-her.below .companion-menu { bottom: auto; top: calc(100% + 56px); }
+.companion-menu {
+  position: absolute; right: 0; bottom: calc(100% + 56px); width: 330px; max-width: calc(100vw - 24px); pointer-events: auto;
+  display: flex; flex-direction: column; gap: 6px; padding: 8px 10px; font-size: 12px; color: var(--fg);
+  background: var(--bar); border: 1px solid var(--border); border-radius: 12px; box-shadow: var(--shadow);
+}
+.companion-menu > .companion-row:first-of-type { padding-right: 22px; } /* room for the corner × (D0196) */
+.companion-row { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; }
+.companion-row > span:first-child { min-width: 78px; color: var(--muted); }
+.companion-hint { color: var(--muted); font-size: 11px; margin: 0; }
+@media (prefers-reduced-motion: reduce) { .companion-her { will-change: auto; } }
+/* A character's helper (Niulang's ox, D0235): lies beside the companion, in his window, on his ledge, while work runs (Niulang D0024); above the windows like him; takes no clicks. */
+.companion-helper { position: fixed; left: 0; top: 0; z-index: 45; pointer-events: none; will-change: transform; }
+.companion-helper canvas { image-rendering: pixelated; display: block; }
+.companion-helper[hidden] { display: none; }

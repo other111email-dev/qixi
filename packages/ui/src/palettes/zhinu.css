@@ -1,0 +1,50 @@
+/* 织女 Zhinü's palette (D0079): the theme variables every shared style uses (@qixi/ui, Zhinü D0222). */
+:root {
+  /* Purple, blue and pink (D0079). */
+  --bg: #f5f2ff;
+  --fg: #262140;
+  --muted: #655f84;
+  --bar: #ffffff;
+  --border: #e0d9f5;
+  --accent: #7c4ddb;
+  --accent-blue: #3b7be8;
+  --accent-pink: #e0559b;
+  --brand: linear-gradient(90deg, #7c4ddb, #3b7be8 55%, #e0559b);
+  --soft: color-mix(in srgb, var(--accent) 10%, var(--bar));
+  --shadow: 0 2px 10px #3b2a7a14, 0 1px 2px #3b2a7a10;
+  --panel: #ffffffee;
+  /* Pass / fail / attention, for results anywhere (bring-up, checks; D0121). */
+  --good: #2f855a;
+  --bad: #c0392b;
+  --warn: #b7791f;
+  /* Agents' ink (D0128): its own colour, never one a person can pick, so it's always clear who drew what. */
+  --agent-ink: #0e8a80;
+  /* The grid behind the schematic and the 2D layout (batch 26 d15, D0471): dots and every-so-often lines; the layout's
+     on its own dark board background in both themes. */
+  --grid-dot: #5a469633;
+  --grid-line: #5a469610;
+  --layout-grid-dot: #ffffff29;
+  --layout-grid-line: #ffffff10;
+}
+:root[data-theme="dark"] {
+  --bg: #17142a;
+  --fg: #ece8ff;
+  --muted: #a8a1cc;
+  --bar: #221d3b;
+  --border: #3a3260;
+  --accent: #b393ff;
+  --accent-blue: #7aa7ff;
+  --accent-pink: #ff8cc6;
+  --brand: linear-gradient(90deg, #b393ff, #7aa7ff 55%, #ff8cc6);
+  --soft: color-mix(in srgb, var(--accent) 14%, var(--bar));
+  --shadow: 0 2px 12px #0006;
+  --panel: #221d3bee;
+  --good: #5cc98d;
+  --bad: #ff7a6b;
+  --warn: #f0b955;
+  --agent-ink: #4fd1c5;
+  --grid-dot: #dcd2ff38;
+  --grid-line: #dcd2ff10;
+  --layout-grid-dot: #ffffff29;
+  --layout-grid-line: #ffffff10;
+}

@@ -1,0 +1,17 @@
+packages:
+  - packages/*
+  - apps/*
+  - apps/zhinu/*
+  - tests/*
+
+# Supply-chain guard: only install package versions that have been
+# published for at least 14 days (in minutes). See D0010.
+minimumReleaseAge: 20160
+
+# Packages allowed to run install scripts (Electron downloads its runtime). D0045.
+onlyBuiltDependencies:
+  - electron
+# electron-winstaller (brought by electron-builder 26.18.0, Q0049 n1b) builds Squirrel installers for Windows; we
+# don't make those (Setup is a portable app), so its install script never runs.
+allowBuilds:
+  electron-winstaller: false

@@ -1,0 +1,251 @@
+// Qixi Setup's core (Q0049): install, upgrade, downgrade, uninstall on a fake home and a fake payload.
+import { execFileSync } from "node:child_process";
+import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { describe, expect, it } from "vitest";
+import { fakeHome, fakeHooks, fakePayload } from "./fixture.test-helpers.ts";
+import { compareVersions, desktopEntry, detect, install, type InstallRecord, planInstall, planUninstall, readPayload, uninstall, UNINSTALL_KEY, unpackPayloadFile } from "./install.ts";
+import { installPaths, qixiConfigDir, qixiVenvPython } from "./platform.ts";
+
+const payload = (v: string, o?: Parameters<typeof fakePayload>[1]) => {
+  const p = readPayload(fakePayload(v, o));
+  if ("error" in p) throw new Error(p.error);
+  return p;
+};
+const record = (e: ReturnType<typeof fakeHome>) => JSON.parse(readFileSync(installPaths(e).installJson, "utf8")) as InstallRecord;
+
+describe("paths on every system", () => {
+  it("Windows: %LOCALAPPDATA%\\Programs\\Qixi, Start menu and desktop shortcuts", () => {
+    const e = { platform: "win32" as const, arch: "x64", home: "C:\\Users\\tester", env: { LOCALAPPDATA: "C:\\Users\\tester\\AppData\\Local", APPDATA: "C:\\Users\\tester\\AppData\\Roaming" } };
+    const p = installPaths(e);
+    expect(p.appDir).toBe("C:\\Users\\tester\\AppData\\Local\\Programs\\Qixi\\app");
+    expect(p.installJson).toBe("C:\\Users\\tester\\AppData\\Local\\Programs\\Qixi\\install.json");
+    expect(p.menuShortcut).toBe("C:\\Users\\tester\\AppData\\Roaming\\Microsoft\\Windows\\Start Menu\\Programs\\Qixi.lnk");
+    expect(qixiConfigDir(e)).toBe("C:\\Users\\tester\\.config\\zhinu");
+    expect(qixiVenvPython(e)).toBe("C:\\Users\\tester\\.config\\zhinu\\python\\Scripts\\python.exe");
+  });
+  it("macOS: ~/Applications/Qixi.app, install.json outside the bundle", () => {
+    const p = installPaths({ platform: "darwin", arch: "arm64", home: "/Users/tester", env: {} });
+    expect(p.appDir).toBe("/Users/tester/Applications/Qixi.app");
+    expect(p.installJson).toBe("/Users/tester/Library/Application Support/Qixi Setup/install.json");
+    expect(p.menuShortcut).toBeUndefined();
+  });
+  it("Linux: ~/.local/opt/qixi and a .desktop entry in $XDG_DATA_HOME", () => {
+    const p = installPaths({ platform: "linux", arch: "x64", home: "/home/tester", env: { XDG_DATA_HOME: "/home/tester/.data" } });
+    expect(p.appDir).toBe("/home/tester/.local/opt/qixi/app");
+    expect(p.menuShortcut).toBe("/home/tester/.data/applications/qixi.desktop");
+  });
+});
+
+describe("versions", () => {
+  it("compares numbers, not text, and a pre-release sorts before its release", () => {
+    expect(compareVersions("0.1.10", "0.1.9")).toBe(1);
+    expect(compareVersions("0.2.0-alpha.2", "0.2.0-alpha.10")).toBe(-1);
+    expect(compareVersions("0.2.0-alpha.2", "0.2.0")).toBe(-1);
+    expect(compareVersions("v1.0.0", "1.0.0")).toBe(0);
+  });
+});
+
+describe("payloads", () => {
+  it("refuses a manifest pointing outside the payload", () => {
+    const dir = fakePayload("0.1.0", { app: "../elsewhere" });
+    expect(readPayload(dir)).toMatchObject({ error: expect.stringContaining("inside the payload") });
+  });
+  it("refuses a folder with no manifest", () => {
+    const dir = fakePayload("0.1.0");
+    expect(readPayload(join(dir, "app"))).toMatchObject({ error: expect.stringContaining("not a Qixi payload") });
+  });
+  it("unpacks a .tar.gz the person picks, with the system's tar", async () => {
+    const e = fakeHome();
+    const dir = fakePayload("0.3.0");
+    const tgz = join(e.home, "qixi-0.3.0.tar.gz");
+    execFileSync("tar", ["-czf", tgz, "-C", dirname(dir), dir.split("/").pop()!]);
+    const { realRunner } = await import("./files.ts");
+    const p = await unpackPayloadFile(e, tgz, { ...fakeHooks(), run: realRunner });
+    expect("error" in p ? p.error : p.manifest.version).toBe("0.3.0");
+  });
+});
+
+describe("install, upgrade, downgrade (Linux, fake home)", () => {
+  it("installs: the app, install.json, the menu entry; designs untouched", async () => {
+    const e = fakeHome();
+    const kb = join(e.home, "Documents", "Qixi", "_kb");
+    mkdirSync(kb, { recursive: true });
+    writeFileSync(join(kb, "kb.json"), JSON.stringify({ kbSchemaVersion: 21 }));
+    const plan = planInstall(e, payload("0.1.0"));
+    expect(plan.kind).toBe("install");
+    expect(plan.needsAcknowledge).toBe(false);
+    const h = fakeHooks();
+    const r = await install(e, payload("0.1.0"), {}, h);
+    expect(r.ok).toBe(true);
+    const p = installPaths(e);
+    expect(readFileSync(join(p.appDir, "qixi"), "utf8")).toContain("Qixi 0.1.0");
+    expect(statSync(join(p.appDir, "qixi")).mode & 0o111).toBeTruthy();
+    const rec = record(e);
+    expect(rec).toMatchObject({ version: "0.1.0", kbSchemaVersion: 21, executable: join(p.appDir, "qixi"), shortcuts: [p.menuShortcut] });
+    expect(rec.mcp).toEqual({ command: join(p.appDir, "qixi"), args: ["--mcp-bridge"], env: { QIXI_APP: p.appDir } });
+    expect(rec.history).toEqual([{ action: "install", version: "0.1.0", at: "2026-12-17T03:00:00.000Z" }]);
+    const entry = readFileSync(p.menuShortcut!, "utf8");
+    expect(entry).toContain(`Exec=${join(p.appDir, "qixi")} %U`);
+    expect(entry).toContain("X-Qixi-Setup=1");
+    expect(readFileSync(join(kb, "kb.json"), "utf8")).toContain("21");
+    expect(h.calls).toEqual([]); // nothing run on Linux
+    expect(detect(e).record?.version).toBe("0.1.0");
+  });
+
+  it("upgrades in place: old files gone, first install time kept, history grows", async () => {
+    const e = fakeHome();
+    await install(e, payload("0.1.0"), {}, fakeHooks());
+    const first = record(e).installedAt;
+    expect(planInstall(e, payload("0.2.0")).kind).toBe("upgrade");
+    const r = await install(e, payload("0.2.0"), {}, { ...fakeHooks(), now: () => new Date("2026-12-18T00:00:00Z") });
+    expect(r.ok).toBe(true);
+    const p = installPaths(e);
+    expect(existsSync(join(p.appDir, "resources", "only-in-0.1.0.txt"))).toBe(false);
+    expect(existsSync(join(p.appDir, "resources", "only-in-0.2.0.txt"))).toBe(true);
+    expect(existsSync(`${p.appDir}.qixi-old`) || existsSync(`${p.appDir}.qixi-new`)).toBe(false);
+    const rec = record(e);
+    expect(rec.installedAt).toBe(first);
+    expect(rec.history.map((h) => [h.action, h.version, h.from])).toEqual([["install", "0.1.0", undefined], ["upgrade", "0.2.0", "0.1.0"]]);
+  });
+
+  it("downgrades with no format change without asking more", async () => {
+    const e = fakeHome();
+    await install(e, payload("0.2.0"), {}, fakeHooks());
+    const plan = planInstall(e, payload("0.1.0"));
+    expect(plan).toMatchObject({ kind: "downgrade", from: "0.2.0", to: "0.1.0", needsAcknowledge: false });
+    expect((await install(e, payload("0.1.0"), {}, fakeHooks())).ok).toBe(true);
+    expect(record(e).version).toBe("0.1.0");
+  });
+
+  it("warns before a downgrade across a knowledge-base format change and needs the person's tick", async () => {
+    const e = fakeHome();
+    const kb = join(e.home, "Documents", "Qixi");
+    mkdirSync(join(kb, "_kb"), { recursive: true });
+    writeFileSync(join(kb, "_kb", "kb.json"), JSON.stringify({ kbSchemaVersion: 22 }));
+    await install(e, payload("0.2.0", { kbSchemaVersion: 22 }), {}, fakeHooks());
+    const old = payload("0.1.0", { kbSchemaVersion: 21 });
+    const plan = planInstall(e, old);
+    expect(plan.needsAcknowledge).toBe(true);
+    expect(plan.warnings.join(" ")).toContain(join(kb, "_kb", "local", "backups"));
+    expect(plan.warnings.join(" ")).toContain("format 22");
+    const refused = await install(e, old, {}, fakeHooks());
+    expect(refused.ok).toBe(false);
+    expect(record(e).version).toBe("0.2.0");
+    expect((await install(e, old, { acknowledged: true }, fakeHooks())).ok).toBe(true);
+    expect(record(e).version).toBe("0.1.0");
+  });
+
+  it("refuses a payload for another system", async () => {
+    const e = fakeHome();
+    const plan = planInstall(e, payload("0.1.0", { platform: "win32" }));
+    expect(plan.blocked).toContain("Windows");
+    expect((await install(e, payload("0.1.0", { platform: "win32" }), {}, fakeHooks())).ok).toBe(false);
+    expect(existsSync(installPaths(e).appDir)).toBe(false);
+  });
+
+  it("quotes the .desktop Exec line for a home with spaces", () => {
+    expect(desktopEntry("/home/a b/.local/opt/qixi/app/qixi")).toContain('Exec="/home/a b/.local/opt/qixi/app/qixi" %U');
+    expect(desktopEntry('/x/"$q`/qixi')).toContain('Exec="/x/\\"\\$q\\`/qixi" %U');
+  });
+});
+
+describe("Windows (paths and commands checked with a fake runner on Linux)", () => {
+  it("adds Start menu + desktop shortcuts, keeps Setup and registers the uninstall entry with reg.exe (no shell)", async () => {
+    const e = fakeHome("win32");
+    const setupExe = join(e.home, "Downloads", "Qixi Setup.exe");
+    mkdirSync(dirname(setupExe), { recursive: true });
+    writeFileSync(setupExe, "MZ fake");
+    const h = fakeHooks();
+    const r = await install(e, payload("0.1.0", { platform: "win32", executable: "Qixi.exe" }), { desktopShortcut: true, setupProgram: setupExe }, h);
+    expect(r.ok).toBe(true);
+    const p = installPaths(e);
+    expect(h.shortcuts.map((s) => s[0])).toEqual([p.menuShortcut, p.desktopShortcut]);
+    const copy = join(p.setupDir, "Qixi Setup.exe");
+    expect(readFileSync(copy, "utf8")).toBe("MZ fake");
+    const reg = h.calls.filter((c) => c.cmd === "reg");
+    expect(reg.every((c) => c.args[0] === "add" && c.args[1] === UNINSTALL_KEY && c.args.at(-1) === "/f")).toBe(true);
+    expect(reg.find((c) => c.args[3] === "UninstallString")?.args[7]).toBe(`"${copy}" --uninstall`);
+    expect(record(e)).toMatchObject({ uninstallEntry: UNINSTALL_KEY, setupCopy: copy });
+
+    const u = await uninstall(e, { runningProgram: copy }, h);
+    expect(u.ok).toBe(true);
+    expect(h.calls.find((c) => c.cmd === "reg" && c.args[0] === "delete")?.args).toEqual(["delete", UNINSTALL_KEY, "/f"]);
+    // Setup can't delete itself while it runs: a hidden PowerShell does it later, the path passed in the environment.
+    const ps = h.calls.find((c) => c.cmd === "powershell.exe");
+    expect(ps?.env).toEqual({ QIXI_SETUP_REMOVE: p.setupDir, QIXI_SETUP_ROOT: p.root });
+    expect(ps?.args.join(" ")).not.toContain(p.setupDir);
+  });
+});
+
+describe("macOS (with a fake runner)", () => {
+  it("clears the quarantine flag on the installed app", async () => {
+    const e = fakeHome("darwin");
+    const h = fakeHooks();
+    expect((await install(e, payload("0.1.0", { platform: "darwin", app: "app", executable: "Contents/MacOS/Qixi" }), {}, h)).ok).toBe(true);
+    expect(h.calls).toEqual([{ cmd: "xattr", args: ["-dr", "com.apple.quarantine", installPaths(e).appDir] }]);
+  });
+});
+
+describe("uninstall", () => {
+  async function installed() {
+    const e = fakeHome();
+    const kb = join(e.home, "Documents", "Qixi");
+    mkdirSync(join(kb, "_kb"), { recursive: true });
+    writeFileSync(join(kb, "design.txt"), "mine");
+    mkdirSync(qixiConfigDir(e), { recursive: true });
+    writeFileSync(join(qixiConfigDir(e), "kb.json"), JSON.stringify({ path: kb }));
+    await install(e, payload("0.1.0"), {}, fakeHooks());
+    return { e, kb };
+  }
+
+  it("keeps designs and settings unless ticked", async () => {
+    const { e, kb } = await installed();
+    const plan = planUninstall(e);
+    expect(plan.keeps.join(" ")).toContain(kb);
+    const h = fakeHooks();
+    const r = await uninstall(e, {}, h);
+    expect(r.ok).toBe(true);
+    const p = installPaths(e);
+    expect(existsSync(p.appDir)).toBe(false);
+    expect(existsSync(p.installJson)).toBe(false);
+    expect(existsSync(p.menuShortcut!)).toBe(false);
+    expect(existsSync(p.root)).toBe(false);
+    expect(readFileSync(join(kb, "design.txt"), "utf8")).toBe("mine");
+    expect(existsSync(qixiConfigDir(e))).toBe(true);
+    expect(h.trashed).toEqual([]);
+  });
+
+  it("moves designs and settings to the trash only when ticked", async () => {
+    const { e, kb } = await installed();
+    const h = fakeHooks();
+    expect((await uninstall(e, { removeDesigns: true, removeSettings: true }, h)).ok).toBe(true);
+    expect(h.trashed).toEqual([kb, qixiConfigDir(e)]);
+  });
+
+  it("never deletes a folder install.json names unless it is where Setup installs", async () => {
+    const { e } = await installed();
+    const p = installPaths(e);
+    const elsewhere = join(e.home, "precious");
+    mkdirSync(elsewhere);
+    const rec = record(e);
+    writeFileSync(p.installJson, JSON.stringify({ ...rec, appDir: elsewhere }));
+    const r = await uninstall(e, {}, fakeHooks());
+    expect(r.ok).toBe(false);
+    expect(existsSync(elsewhere)).toBe(true);
+    expect(existsSync(p.appDir)).toBe(true);
+  });
+
+  it("leaves a menu entry the person changed", async () => {
+    const { e } = await installed();
+    const p = installPaths(e);
+    writeFileSync(p.menuShortcut!, "[Desktop Entry]\nName=My own\n");
+    await uninstall(e, {}, fakeHooks());
+    expect(existsSync(p.menuShortcut!)).toBe(true);
+  });
+
+  it("says when nothing is installed", async () => {
+    const r = await uninstall(fakeHome(), {}, fakeHooks());
+    expect(r).toMatchObject({ ok: false, error: expect.stringContaining("isn't installed") });
+  });
+});

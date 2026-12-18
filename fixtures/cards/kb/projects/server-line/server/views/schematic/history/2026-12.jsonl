@@ -1,0 +1,2 @@
+{"id":"2026-12-12T10:37:33Z-kvuu","at":"2026-12-12T10:37:33.085Z","by":{"id":"fixture","kind":"human","role":"engineer"},"changes":[{"text":"placed Zhinu_Blocks:card-a","why":"place card-a as a block"}]}
+{"id":"2026-12-12T10:37:33Z-vkr0","at":"2026-12-12T10:37:33.027Z","by":{"id":"fixture","kind":"human","role":"engineer"},"changes":[{"text":"created design \"server\""}]}

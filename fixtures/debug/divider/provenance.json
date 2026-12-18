@@ -1,0 +1,182 @@
+{
+  "debug-0001": {
+    "createdAt": "2026-11-14T00:00:00Z",
+    "createdBy": {
+      "id": "fixture-build",
+      "kind": "agent",
+      "model": "claude-opus-5-5",
+      "onBehalfOf": "Ben",
+      "provider": "anthropic (cloud) via Claude Code"
+    },
+    "origin": "ai",
+    "txn": 1,
+    "verification": {
+      "history": [],
+      "level": "unverified",
+      "stale": false
+    },
+    "why": "Hand-built example tree for test T-VREF (D0068); expectations checked against the built-in DC solver"
+  },
+  "debug-0002": {
+    "createdAt": "2026-11-14T00:00:00Z",
+    "createdBy": {
+      "id": "fixture-build",
+      "kind": "agent",
+      "model": "claude-opus-5-5",
+      "onBehalfOf": "Ben",
+      "provider": "anthropic (cloud) via Claude Code"
+    },
+    "origin": "ai",
+    "txn": 1,
+    "verification": {
+      "history": [],
+      "level": "unverified",
+      "stale": false
+    },
+    "why": "Hand-built example tree for test T-VREF (D0068); expectations checked against the built-in DC solver"
+  },
+  "debug-0003": {
+    "createdAt": "2026-11-14T00:00:00Z",
+    "createdBy": {
+      "id": "fixture-build",
+      "kind": "agent",
+      "model": "claude-opus-5-5",
+      "onBehalfOf": "Ben",
+      "provider": "anthropic (cloud) via Claude Code"
+    },
+    "origin": "ai",
+    "txn": 1,
+    "verification": {
+      "history": [],
+      "level": "unverified",
+      "stale": false
+    },
+    "why": "Hand-built example tree for test T-VREF (D0068); expectations checked against the built-in DC solver"
+  },
+  "debug-0004": {
+    "createdAt": "2026-11-14T00:00:00Z",
+    "createdBy": {
+      "id": "fixture-build",
+      "kind": "agent",
+      "model": "claude-opus-5-5",
+      "onBehalfOf": "Ben",
+      "provider": "anthropic (cloud) via Claude Code"
+    },
+    "origin": "ai",
+    "txn": 1,
+    "verification": {
+      "history": [],
+      "level": "unverified",
+      "stale": false
+    },
+    "why": "Hand-built example tree for test T-VREF (D0068); expectations checked against the built-in DC solver"
+  },
+  "debug-0005": {
+    "createdAt": "2026-11-14T00:00:00Z",
+    "createdBy": {
+      "id": "fixture-build",
+      "kind": "agent",
+      "model": "claude-opus-5-5",
+      "onBehalfOf": "Ben",
+      "provider": "anthropic (cloud) via Claude Code"
+    },
+    "origin": "ai",
+    "txn": 1,
+    "verification": {
+      "history": [],
+      "level": "unverified",
+      "stale": false
+    },
+    "why": "Hand-built example tree for test T-VREF (D0068); expectations checked against the built-in DC solver"
+  },
+  "debug-0006": {
+    "createdAt": "2026-11-14T00:00:00Z",
+    "createdBy": {
+      "id": "fixture-build",
+      "kind": "agent",
+      "model": "claude-opus-5-5",
+      "onBehalfOf": "Ben",
+      "provider": "anthropic (cloud) via Claude Code"
+    },
+    "origin": "ai",
+    "txn": 1,
+    "verification": {
+      "history": [],
+      "level": "unverified",
+      "stale": false
+    },
+    "why": "Hand-built example tree for test T-VREF (D0068); expectations checked against the built-in DC solver"
+  },
+  "debug-0007": {
+    "createdAt": "2026-11-14T00:00:00Z",
+    "createdBy": {
+      "id": "fixture-build",
+      "kind": "agent",
+      "model": "claude-opus-5-5",
+      "onBehalfOf": "Ben",
+      "provider": "anthropic (cloud) via Claude Code"
+    },
+    "origin": "ai",
+    "txn": 1,
+    "verification": {
+      "history": [],
+      "level": "unverified",
+      "stale": false
+    },
+    "why": "Hand-built example tree for test T-VREF (D0068); expectations checked against the built-in DC solver"
+  },
+  "debug-0008": {
+    "createdAt": "2026-11-14T00:00:00Z",
+    "createdBy": {
+      "id": "fixture-build",
+      "kind": "agent",
+      "model": "claude-opus-5-5",
+      "onBehalfOf": "Ben",
+      "provider": "anthropic (cloud) via Claude Code"
+    },
+    "origin": "ai",
+    "txn": 1,
+    "verification": {
+      "history": [],
+      "level": "unverified",
+      "stale": false
+    },
+    "why": "Hand-built example tree for test T-VREF (D0068); expectations checked against the built-in DC solver"
+  },
+  "debug-0009": {
+    "createdAt": "2026-11-14T00:00:00Z",
+    "createdBy": {
+      "id": "fixture-build",
+      "kind": "agent",
+      "model": "claude-opus-5-5",
+      "onBehalfOf": "Ben",
+      "provider": "anthropic (cloud) via Claude Code"
+    },
+    "origin": "ai",
+    "txn": 1,
+    "verification": {
+      "history": [],
+      "level": "unverified",
+      "stale": false
+    },
+    "why": "Hand-built example tree for test T-VREF (D0068); expectations checked against the built-in DC solver"
+  },
+  "debug-0010": {
+    "createdAt": "2026-11-14T00:00:00Z",
+    "createdBy": {
+      "id": "fixture-build",
+      "kind": "agent",
+      "model": "claude-opus-5-5",
+      "onBehalfOf": "Ben",
+      "provider": "anthropic (cloud) via Claude Code"
+    },
+    "origin": "ai",
+    "txn": 1,
+    "verification": {
+      "history": [],
+      "level": "unverified",
+      "stale": false
+    },
+    "why": "Hand-built example tree for test T-VREF (D0068); expectations checked against the built-in DC solver"
+  }
+}

@@ -1,0 +1,58 @@
+{
+  "description": "Wires broken where KiCad breaks them (batch 32 review, D0509): at a junction (a T onto the middle of R6–R7's wire) and at a bus entry's wire end (R2's wire ending in the middle of R1–R3's). Saved broken, as KiCad's editor saves them (schematic.cpp SCHEMATIC::BreakSegmentsOnJunctions). kicad-cli's loader runs that clean-up too, but with no editor (m_schematicHolder null) SCHEMATIC::BreakSegment shortens the wire and never adds its far piece, so the same wires drawn unbroken lose R3 and R7 in kicad-cli; tests/kicad-oracle/oracle.test.ts checks that, and that Zhinü's nets and its export of the unbroken form agree with these.",
+  "generatedBy": "fixtures/kicad/build.ts",
+  "nets": [
+    {
+      "name": "",
+      "nodes": [
+        "R1.2",
+        "R2.1",
+        "R3.1"
+      ]
+    },
+    {
+      "name": "",
+      "nodes": [
+        "R5.1",
+        "R6.2",
+        "R7.1"
+      ]
+    },
+    {
+      "name": "",
+      "nodes": [
+        "R1.1"
+      ]
+    },
+    {
+      "name": "",
+      "nodes": [
+        "R2.2"
+      ]
+    },
+    {
+      "name": "",
+      "nodes": [
+        "R3.2"
+      ]
+    },
+    {
+      "name": "",
+      "nodes": [
+        "R5.2"
+      ]
+    },
+    {
+      "name": "",
+      "nodes": [
+        "R6.1"
+      ]
+    },
+    {
+      "name": "",
+      "nodes": [
+        "R7.2"
+      ]
+    }
+  ]
+}

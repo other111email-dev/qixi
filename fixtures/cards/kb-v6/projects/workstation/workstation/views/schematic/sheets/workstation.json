@@ -1,0 +1,575 @@
+{
+  "busAliases": {},
+  "busEntries": [],
+  "buses": [],
+  "file": "workstation.kicad_sch",
+  "junctions": [],
+  "kicad": {
+    "head": [],
+    "items": {},
+    "libSymbols": {
+      "Zhinu_Blocks:board-1": "(symbol \"Zhinu_Blocks:board-1\"\n\t(pin_names\n\t\t(offset 1.016)\n\t)\n\t(exclude_from_sim yes)\n\t(in_bom no)\n\t(on_board no)\n\t(property \"Reference\" \"A\"\n\t\t(at 0 6.35 0)\n\t\t(effects\n\t\t\t(font\n\t\t\t\t(size 1.27 1.27)\n\t\t\t)\n\t\t)\n\t)\n\t(property \"Value\" \"board-1\"\n\t\t(at 0 -6.35 0)\n\t\t(effects\n\t\t\t(font\n\t\t\t\t(size 1.27 1.27)\n\t\t\t)\n\t\t)\n\t)\n\t(property \"Footprint\" \"\"\n\t\t(at 0 0 0)\n\t\t(effects\n\t\t\t(font\n\t\t\t\t(size 1.27 1.27)\n\t\t\t)\n\t\t\t(hide yes)\n\t\t)\n\t)\n\t(property \"Datasheet\" \"\"\n\t\t(at 0 0 0)\n\t\t(effects\n\t\t\t(font\n\t\t\t\t(size 1.27 1.27)\n\t\t\t)\n\t\t\t(hide yes)\n\t\t)\n\t)\n\t(property \"Description\" \"Board/assembly block drawn by Zhinü from board-1\"\n\t\t(at 0 0 0)\n\t\t(effects\n\t\t\t(font\n\t\t\t\t(size 1.27 1.27)\n\t\t\t)\n\t\t\t(hide yes)\n\t\t)\n\t)\n\t(property \"Zhinu_Item\" \"board-1\"\n\t\t(at 0 0 0)\n\t\t(effects\n\t\t\t(font\n\t\t\t\t(size 1.27 1.27)\n\t\t\t)\n\t\t\t(hide yes)\n\t\t)\n\t)\n\t(property \"Zhinu_Interface\" \"f883834245df\"\n\t\t(at 0 0 0)\n\t\t(effects\n\t\t\t(font\n\t\t\t\t(size 1.27 1.27)\n\t\t\t)\n\t\t\t(hide yes)\n\t\t)\n\t)\n\t(symbol \"board-1_0_1\"\n\t\t(rectangle\n\t\t\t(start -7.62 5.08)\n\t\t\t(end 7.62 -5.08)\n\t\t\t(stroke\n\t\t\t\t(width 0.254)\n\t\t\t\t(type default)\n\t\t\t)\n\t\t\t(fill\n\t\t\t\t(type background)\n\t\t\t)\n\t\t)\n\t\t(text \"J2 Slot\"\n\t\t\t(at -1.62 3.81 0)\n\t\t\t(effects\n\t\t\t\t(font\n\t\t\t\t\t(size 1 1)\n\t\t\t\t\titalic\n\t\t\t\t)\n\t\t\t)\n\t\t)\n\t\t(text \"J3 Power\"\n\t\t\t(at 1.62 3.81 0)\n\t\t\t(effects\n\t\t\t\t(font\n\t\t\t\t\t(size 1 1)\n\t\t\t\t\titalic\n\t\t\t\t)\n\t\t\t)\n\t\t)\n\t)\n\t(symbol \"board-1_1_1\"\n\t\t(pin passive line\n\t\t\t(at -10.16 2.54 0)\n\t\t\t(length 2.54)\n\t\t\t(name \"VCC\"\n\t\t\t\t(effects\n\t\t\t\t\t(font\n\t\t\t\t\t\t(size 1.27 1.27)\n\t\t\t\t\t)\n\t\t\t\t)\n\t\t\t)\n\t\t\t(number \"J2.1\"\n\t\t\t\t(effects\n\t\t\t\t\t(font\n\t\t\t\t\t\t(size 1.27 1.27)\n\t\t\t\t\t)\n\t\t\t\t)\n\t\t\t)\n\t\t)\n\t\t(pin passive line\n\t\t\t(at -10.16 0 0)\n\t\t\t(length 2.54)\n\t\t\t(name \"SIG\"\n\t\t\t\t(effects\n\t\t\t\t\t(font\n\t\t\t\t\t\t(size 1.27 1.27)\n\t\t\t\t\t)\n\t\t\t\t)\n\t\t\t)\n\t\t\t(number \"J2.2\"\n\t\t\t\t(effects\n\t\t\t\t\t(font\n\t\t\t\t\t\t(size 1.27 1.27)\n\t\t\t\t\t)\n\t\t\t\t)\n\t\t\t)\n\t\t)\n\t\t(pin passive line\n\t\t\t(at -10.16 -2.54 0)\n\t\t\t(length 2.54)\n\t\t\t(name \"GND\"\n\t\t\t\t(effects\n\t\t\t\t\t(font\n\t\t\t\t\t\t(size 1.27 1.27)\n\t\t\t\t\t)\n\t\t\t\t)\n\t\t\t)\n\t\t\t(number \"J2.3\"\n\t\t\t\t(effects\n\t\t\t\t\t(font\n\t\t\t\t\t\t(size 1.27 1.27)\n\t\t\t\t\t)\n\t\t\t\t)\n\t\t\t)\n\t\t)\n\t\t(pin passive line\n\t\t\t(at 10.16 2.54 180)\n\t\t\t(length 2.54)\n\t\t\t(name \"VCC\"\n\t\t\t\t(effects\n\t\t\t\t\t(font\n\t\t\t\t\t\t(size 1.27 1.27)\n\t\t\t\t\t)\n\t\t\t\t)\n\t\t\t)\n\t\t\t(number \"J3.1\"\n\t\t\t\t(effects\n\t\t\t\t\t(font\n\t\t\t\t\t\t(size 1.27 1.27)\n\t\t\t\t\t)\n\t\t\t\t)\n\t\t\t)\n\t\t)\n\t\t(pin passive line\n\t\t\t(at 10.16 0 180)\n\t\t\t(length 2.54)\n\t\t\t(name \"GND\"\n\t\t\t\t(effects\n\t\t\t\t\t(font\n\t\t\t\t\t\t(size 1.27 1.27)\n\t\t\t\t\t)\n\t\t\t\t)\n\t\t\t)\n\t\t\t(number \"J3.2\"\n\t\t\t\t(effects\n\t\t\t\t\t(font\n\t\t\t\t\t\t(size 1.27 1.27)\n\t\t\t\t\t)\n\t\t\t\t)\n\t\t\t)\n\t\t)\n\t)\n)",
+      "Zhinu_Blocks:card-a": "(symbol \"Zhinu_Blocks:card-a\"\n\t(pin_names\n\t\t(offset 1.016)\n\t)\n\t(exclude_from_sim yes)\n\t(in_bom no)\n\t(on_board no)\n\t(property \"Reference\" \"A\"\n\t\t(at 0 6.35 0)\n\t\t(effects\n\t\t\t(font\n\t\t\t\t(size 1.27 1.27)\n\t\t\t)\n\t\t)\n\t)\n\t(property \"Value\" \"card-a\"\n\t\t(at 0 -6.35 0)\n\t\t(effects\n\t\t\t(font\n\t\t\t\t(size 1.27 1.27)\n\t\t\t)\n\t\t)\n\t)\n\t(property \"Footprint\" \"\"\n\t\t(at 0 0 0)\n\t\t(effects\n\t\t\t(font\n\t\t\t\t(size 1.27 1.27)\n\t\t\t)\n\t\t\t(hide yes)\n\t\t)\n\t)\n\t(property \"Datasheet\" \"\"\n\t\t(at 0 0 0)\n\t\t(effects\n\t\t\t(font\n\t\t\t\t(size 1.27 1.27)\n\t\t\t)\n\t\t\t(hide yes)\n\t\t)\n\t)\n\t(property \"Description\" \"Board/assembly block drawn by Zhinü from card-a\"\n\t\t(at 0 0 0)\n\t\t(effects\n\t\t\t(font\n\t\t\t\t(size 1.27 1.27)\n\t\t\t)\n\t\t\t(hide yes)\n\t\t)\n\t)\n\t(property \"Zhinu_Item\" \"card-a\"\n\t\t(at 0 0 0)\n\t\t(effects\n\t\t\t(font\n\t\t\t\t(size 1.27 1.27)\n\t\t\t)\n\t\t\t(hide yes)\n\t\t)\n\t)\n\t(property \"Zhinu_Interface\" \"4ffb6441a581\"\n\t\t(at 0 0 0)\n\t\t(effects\n\t\t\t(font\n\t\t\t\t(size 1.27 1.27)\n\t\t\t)\n\t\t\t(hide yes)\n\t\t)\n\t)\n\t(symbol \"card-a_0_1\"\n\t\t(rectangle\n\t\t\t(start -7.62 5.08)\n\t\t\t(end 7.62 -5.08)\n\t\t\t(stroke\n\t\t\t\t(width 0.254)\n\t\t\t\t(type default)\n\t\t\t)\n\t\t\t(fill\n\t\t\t\t(type background)\n\t\t\t)\n\t\t)\n\t\t(text \"J1 Edge\"\n\t\t\t(at -1.62 3.81 0)\n\t\t\t(effects\n\t\t\t\t(font\n\t\t\t\t\t(size 1 1)\n\t\t\t\t\titalic\n\t\t\t\t)\n\t\t\t)\n\t\t)\n\t)\n\t(symbol \"card-a_1_1\"\n\t\t(pin passive line\n\t\t\t(at -10.16 2.54 0)\n\t\t\t(length 2.54)\n\t\t\t(name \"VCC\"\n\t\t\t\t(effects\n\t\t\t\t\t(font\n\t\t\t\t\t\t(size 1.27 1.27)\n\t\t\t\t\t)\n\t\t\t\t)\n\t\t\t)\n\t\t\t(number \"J1.1\"\n\t\t\t\t(effects\n\t\t\t\t\t(font\n\t\t\t\t\t\t(size 1.27 1.27)\n\t\t\t\t\t)\n\t\t\t\t)\n\t\t\t)\n\t\t)\n\t\t(pin passive line\n\t\t\t(at -10.16 0 0)\n\t\t\t(length 2.54)\n\t\t\t(name \"SIG\"\n\t\t\t\t(effects\n\t\t\t\t\t(font\n\t\t\t\t\t\t(size 1.27 1.27)\n\t\t\t\t\t)\n\t\t\t\t)\n\t\t\t)\n\t\t\t(number \"J1.2\"\n\t\t\t\t(effects\n\t\t\t\t\t(font\n\t\t\t\t\t\t(size 1.27 1.27)\n\t\t\t\t\t)\n\t\t\t\t)\n\t\t\t)\n\t\t)\n\t\t(pin passive line\n\t\t\t(at -10.16 -2.54 0)\n\t\t\t(length 2.54)\n\t\t\t(name \"GND\"\n\t\t\t\t(effects\n\t\t\t\t\t(font\n\t\t\t\t\t\t(size 1.27 1.27)\n\t\t\t\t\t)\n\t\t\t\t)\n\t\t\t)\n\t\t\t(number \"J1.3\"\n\t\t\t\t(effects\n\t\t\t\t\t(font\n\t\t\t\t\t\t(size 1.27 1.27)\n\t\t\t\t\t)\n\t\t\t\t)\n\t\t\t)\n\t\t)\n\t)\n)"
+    },
+    "passthrough": []
+  },
+  "labels": [],
+  "libSymbols": {
+    "Zhinu_Blocks:board-1": {
+      "fields": {
+        "Datasheet": "",
+        "Description": "Board/assembly block drawn by Zhinü from board-1",
+        "Footprint": "",
+        "Reference": "A",
+        "Value": "board-1",
+        "Zhinu_Interface": "f883834245df",
+        "Zhinu_Item": "board-1"
+      },
+      "graphics": [
+        {
+          "a": {
+            "x": -7.62,
+            "y": 5.08
+          },
+          "b": {
+            "x": 7.62,
+            "y": -5.08
+          },
+          "bodyStyle": 1,
+          "fill": "background",
+          "kind": "rect",
+          "unit": 0,
+          "width": 0.254
+        },
+        {
+          "at": {
+            "x": -1.62,
+            "y": 3.81
+          },
+          "bodyStyle": 1,
+          "fill": "none",
+          "kind": "text",
+          "style": {
+            "angle": 0,
+            "bold": false,
+            "h": "center",
+            "hidden": false,
+            "italic": true,
+            "size": 1,
+            "v": "center"
+          },
+          "text": "J2 Slot",
+          "unit": 0,
+          "width": 0
+        },
+        {
+          "at": {
+            "x": 1.62,
+            "y": 3.81
+          },
+          "bodyStyle": 1,
+          "fill": "none",
+          "kind": "text",
+          "style": {
+            "angle": 0,
+            "bold": false,
+            "h": "center",
+            "hidden": false,
+            "italic": true,
+            "size": 1,
+            "v": "center"
+          },
+          "text": "J3 Power",
+          "unit": 0,
+          "width": 0
+        }
+      ],
+      "libId": "Zhinu_Blocks:board-1",
+      "pinNames": {
+        "hidden": false,
+        "offset": 1.016
+      },
+      "pinNumbersHidden": false,
+      "pins": [
+        {
+          "angle": 0,
+          "at": {
+            "x": -10.16,
+            "y": 2.54
+          },
+          "bodyStyle": 1,
+          "hidden": false,
+          "length": 2.54,
+          "name": "VCC",
+          "nameSize": 1.27,
+          "number": "J2.1",
+          "numberSize": 1.27,
+          "type": "passive",
+          "unit": 1
+        },
+        {
+          "angle": 0,
+          "at": {
+            "x": -10.16,
+            "y": 0
+          },
+          "bodyStyle": 1,
+          "hidden": false,
+          "length": 2.54,
+          "name": "SIG",
+          "nameSize": 1.27,
+          "number": "J2.2",
+          "numberSize": 1.27,
+          "type": "passive",
+          "unit": 1
+        },
+        {
+          "angle": 0,
+          "at": {
+            "x": -10.16,
+            "y": -2.54
+          },
+          "bodyStyle": 1,
+          "hidden": false,
+          "length": 2.54,
+          "name": "GND",
+          "nameSize": 1.27,
+          "number": "J2.3",
+          "numberSize": 1.27,
+          "type": "passive",
+          "unit": 1
+        },
+        {
+          "angle": 180,
+          "at": {
+            "x": 10.16,
+            "y": 2.54
+          },
+          "bodyStyle": 1,
+          "hidden": false,
+          "length": 2.54,
+          "name": "VCC",
+          "nameSize": 1.27,
+          "number": "J3.1",
+          "numberSize": 1.27,
+          "type": "passive",
+          "unit": 1
+        },
+        {
+          "angle": 180,
+          "at": {
+            "x": 10.16,
+            "y": 0
+          },
+          "bodyStyle": 1,
+          "hidden": false,
+          "length": 2.54,
+          "name": "GND",
+          "nameSize": 1.27,
+          "number": "J3.2",
+          "numberSize": 1.27,
+          "type": "passive",
+          "unit": 1
+        }
+      ],
+      "power": "none",
+      "unitCount": 1
+    },
+    "Zhinu_Blocks:card-a": {
+      "fields": {
+        "Datasheet": "",
+        "Description": "Board/assembly block drawn by Zhinü from card-a",
+        "Footprint": "",
+        "Reference": "A",
+        "Value": "card-a",
+        "Zhinu_Interface": "4ffb6441a581",
+        "Zhinu_Item": "card-a"
+      },
+      "graphics": [
+        {
+          "a": {
+            "x": -7.62,
+            "y": 5.08
+          },
+          "b": {
+            "x": 7.62,
+            "y": -5.08
+          },
+          "bodyStyle": 1,
+          "fill": "background",
+          "kind": "rect",
+          "unit": 0,
+          "width": 0.254
+        },
+        {
+          "at": {
+            "x": -1.62,
+            "y": 3.81
+          },
+          "bodyStyle": 1,
+          "fill": "none",
+          "kind": "text",
+          "style": {
+            "angle": 0,
+            "bold": false,
+            "h": "center",
+            "hidden": false,
+            "italic": true,
+            "size": 1,
+            "v": "center"
+          },
+          "text": "J1 Edge",
+          "unit": 0,
+          "width": 0
+        }
+      ],
+      "libId": "Zhinu_Blocks:card-a",
+      "pinNames": {
+        "hidden": false,
+        "offset": 1.016
+      },
+      "pinNumbersHidden": false,
+      "pins": [
+        {
+          "angle": 0,
+          "at": {
+            "x": -10.16,
+            "y": 2.54
+          },
+          "bodyStyle": 1,
+          "hidden": false,
+          "length": 2.54,
+          "name": "VCC",
+          "nameSize": 1.27,
+          "number": "J1.1",
+          "numberSize": 1.27,
+          "type": "passive",
+          "unit": 1
+        },
+        {
+          "angle": 0,
+          "at": {
+            "x": -10.16,
+            "y": 0
+          },
+          "bodyStyle": 1,
+          "hidden": false,
+          "length": 2.54,
+          "name": "SIG",
+          "nameSize": 1.27,
+          "number": "J1.2",
+          "numberSize": 1.27,
+          "type": "passive",
+          "unit": 1
+        },
+        {
+          "angle": 0,
+          "at": {
+            "x": -10.16,
+            "y": -2.54
+          },
+          "bodyStyle": 1,
+          "hidden": false,
+          "length": 2.54,
+          "name": "GND",
+          "nameSize": 1.27,
+          "number": "J1.3",
+          "numberSize": 1.27,
+          "type": "passive",
+          "unit": 1
+        }
+      ],
+      "power": "none",
+      "unitCount": 1
+    }
+  },
+  "noConnects": [],
+  "notes": [],
+  "paper": {
+    "x": 297,
+    "y": 210
+  },
+  "sheets": [],
+  "symbols": [
+    {
+      "annotations": [
+        {
+          "path": "/68846f73-1e93-4d0b-be9e-84a8df164ea2",
+          "reference": "A1",
+          "unit": 1
+        }
+      ],
+      "at": {
+        "x": 50.8,
+        "y": 76.2
+      },
+      "bodyStyle": 1,
+      "dnp": false,
+      "fieldStyles": {
+        "Datasheet": {
+          "at": {
+            "x": 50.8,
+            "y": 76.2
+          },
+          "style": {
+            "angle": 0,
+            "bold": false,
+            "h": "left",
+            "hidden": true,
+            "italic": false,
+            "size": 1.27,
+            "v": "center"
+          }
+        },
+        "Description": {
+          "at": {
+            "x": 50.8,
+            "y": 76.2
+          },
+          "style": {
+            "angle": 0,
+            "bold": false,
+            "h": "left",
+            "hidden": true,
+            "italic": false,
+            "size": 1.27,
+            "v": "center"
+          }
+        },
+        "Footprint": {
+          "at": {
+            "x": 50.8,
+            "y": 76.2
+          },
+          "style": {
+            "angle": 0,
+            "bold": false,
+            "h": "left",
+            "hidden": true,
+            "italic": false,
+            "size": 1.27,
+            "v": "center"
+          }
+        },
+        "Reference": {
+          "at": {
+            "x": 50.8,
+            "y": 66.04
+          },
+          "style": {
+            "angle": 0,
+            "bold": false,
+            "h": "center",
+            "hidden": false,
+            "italic": false,
+            "size": 1.27,
+            "v": "center"
+          }
+        },
+        "Value": {
+          "at": {
+            "x": 50.8,
+            "y": 68.58
+          },
+          "style": {
+            "angle": 0,
+            "bold": false,
+            "h": "center",
+            "hidden": false,
+            "italic": false,
+            "size": 1.27,
+            "v": "center"
+          }
+        },
+        "Zhinu_Interface": {
+          "at": {
+            "x": 50.8,
+            "y": 76.2
+          },
+          "style": {
+            "angle": 0,
+            "bold": false,
+            "h": "left",
+            "hidden": true,
+            "italic": false,
+            "size": 1.27,
+            "v": "center"
+          }
+        },
+        "Zhinu_Item": {
+          "at": {
+            "x": 50.8,
+            "y": 76.2
+          },
+          "style": {
+            "angle": 0,
+            "bold": false,
+            "h": "left",
+            "hidden": true,
+            "italic": false,
+            "size": 1.27,
+            "v": "center"
+          }
+        }
+      },
+      "fields": {
+        "Datasheet": "",
+        "Description": "Board/assembly block drawn by Zhinü from board-1",
+        "Footprint": "",
+        "Reference": "A1",
+        "Value": "board-1",
+        "Zhinu_Interface": "f883834245df",
+        "Zhinu_Item": "board-1"
+      },
+      "fieldsAutoplaced": true,
+      "inBom": true,
+      "libId": "Zhinu_Blocks:board-1",
+      "mirror": null,
+      "onBoard": true,
+      "rotation": 0,
+      "unit": 1,
+      "uuid": "fdb09c3c-0346-4c46-9255-08f5cf591def"
+    },
+    {
+      "annotations": [
+        {
+          "path": "/68846f73-1e93-4d0b-be9e-84a8df164ea2",
+          "reference": "A2",
+          "unit": 1
+        }
+      ],
+      "at": {
+        "x": 50.8,
+        "y": 76.2
+      },
+      "bodyStyle": 1,
+      "dnp": false,
+      "fieldStyles": {
+        "Datasheet": {
+          "at": {
+            "x": 50.8,
+            "y": 76.2
+          },
+          "style": {
+            "angle": 0,
+            "bold": false,
+            "h": "left",
+            "hidden": true,
+            "italic": false,
+            "size": 1.27,
+            "v": "center"
+          }
+        },
+        "Description": {
+          "at": {
+            "x": 50.8,
+            "y": 76.2
+          },
+          "style": {
+            "angle": 0,
+            "bold": false,
+            "h": "left",
+            "hidden": true,
+            "italic": false,
+            "size": 1.27,
+            "v": "center"
+          }
+        },
+        "Footprint": {
+          "at": {
+            "x": 50.8,
+            "y": 76.2
+          },
+          "style": {
+            "angle": 0,
+            "bold": false,
+            "h": "left",
+            "hidden": true,
+            "italic": false,
+            "size": 1.27,
+            "v": "center"
+          }
+        },
+        "Reference": {
+          "at": {
+            "x": 59.69,
+            "y": 74.9299
+          },
+          "style": {
+            "angle": 0,
+            "bold": false,
+            "h": "left",
+            "hidden": false,
+            "italic": false,
+            "size": 1.27,
+            "v": "center"
+          }
+        },
+        "Value": {
+          "at": {
+            "x": 59.69,
+            "y": 77.4699
+          },
+          "style": {
+            "angle": 0,
+            "bold": false,
+            "h": "left",
+            "hidden": false,
+            "italic": false,
+            "size": 1.27,
+            "v": "center"
+          }
+        },
+        "Zhinu_Interface": {
+          "at": {
+            "x": 50.8,
+            "y": 76.2
+          },
+          "style": {
+            "angle": 0,
+            "bold": false,
+            "h": "left",
+            "hidden": true,
+            "italic": false,
+            "size": 1.27,
+            "v": "center"
+          }
+        },
+        "Zhinu_Item": {
+          "at": {
+            "x": 50.8,
+            "y": 76.2
+          },
+          "style": {
+            "angle": 0,
+            "bold": false,
+            "h": "left",
+            "hidden": true,
+            "italic": false,
+            "size": 1.27,
+            "v": "center"
+          }
+        }
+      },
+      "fields": {
+        "Datasheet": "",
+        "Description": "Board/assembly block drawn by Zhinü from card-a",
+        "Footprint": "",
+        "Reference": "A2",
+        "Value": "card-a",
+        "Zhinu_Interface": "4ffb6441a581",
+        "Zhinu_Item": "card-a"
+      },
+      "fieldsAutoplaced": true,
+      "inBom": true,
+      "libId": "Zhinu_Blocks:card-a",
+      "mirror": null,
+      "onBoard": true,
+      "rotation": 0,
+      "unit": 1,
+      "uuid": "c3d86c7c-7f08-4a03-aed1-df6230bec35e"
+    }
+  ],
+  "uuid": "68846f73-1e93-4d0b-be9e-84a8df164ea2",
+  "wires": []
+}

@@ -1,0 +1,15 @@
+{
+  "mcpServers": {
+    "zhinu": {
+      "type": "stdio",
+      "command": "node",
+      "args": [
+        "packages/mcp/src/main.ts"
+      ],
+      "env": {
+        "ZHINU_URL": "${ZHINU_URL:-ws://localhost:5173/rpc}",
+        "ZHINU_AGENT_MODEL": "${ZHINU_AGENT_MODEL:-}"
+      }
+    }
+  }
+}

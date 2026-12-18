@@ -1,0 +1,4 @@
+serial,product,revision,step,station,board_serial,board_design,board_rev,board_variant,firmware,position
+U-1001,PSU-100 bench supply,C,ICT,ICT-2,B-1001-1,RCF-100,C,,1.4.2,main
+U-1001,PSU-100 bench supply,C,ICT,ICT-2,B-1001-2,OPA-200,A,LN,0.9.0,front panel
+U-2002,AMP-2,A,FCT,FCT-1,B-2002-1,OPA-200,A,,2.0.1,main

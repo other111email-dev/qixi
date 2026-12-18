@@ -1,0 +1,75 @@
+/**
+ * X1 (batch 37, Qixi Q0036): a library cell's datasheet view as records in the Library view. A made-up part (ZQ2404,
+ * D0135's test datasheets) is read into a library cell's datasheet view, a claim (with its page) and an issue are added
+ * through the record tools; the Datasheet view shows the issue on top, the claim under its quantity, and its Page
+ * button opens the PDF there. Core only: reading a datasheet is core (D0127), no add-on needed. Everything the test
+ * makes in the (throwaway, shared) knowledge base is deleted again, and Recent and the Workspace put back, in afterEach.
+ */
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { expect, type Page, test } from "@playwright/test";
+import { type Actor, connectSession, type Prefs, type SessionClient } from "@zhinu/core";
+
+const RPC = `ws://localhost:${process.env["ZHINU_E2E_PORT"] ?? 5190}/rpc`;
+const ben: Actor = { kind: "human", id: "Ben" };
+const SHOTS = process.env["ZHINU_X1_SHOTS"];
+const PDF = join(import.meta.dirname, "../../fixtures/datasheets/ZQ2404.pdf");
+
+let c: SessionClient | undefined;
+let prefsBefore: Prefs | undefined;
+const made: string[] = [];
+test.afterEach(async () => {
+  if (c && made.length) await c.call("files.delete", { paths: [...made], root: "kb", why: "b37-x1 spec cleanup", confirm: true }).catch(() => undefined);
+  made.length = 0;
+  if (c && prefsBefore) await c.call("prefs.set", { prefs: { workspace: prefsBefore.workspace ?? { zhinu: [] }, recent: prefsBefore.recent ?? { zhinu: [] } } as Prefs }).catch(() => undefined);
+  c?.close();
+  c = undefined;
+  prefsBefore = undefined;
+});
+
+async function goto(page: Page, cell: string) {
+  await page.goto(`/?design=${encodeURIComponent(cell)}`);
+  await expect(page.locator(".conn-live")).toBeVisible({ timeout: 30_000 });
+  await expect(page.locator(`.app[data-design="${cell}"]`)).toBeVisible({ timeout: 30_000 });
+}
+
+test("a library cell's datasheet view shows its claims, an issue, and opens the PDF at a claim's page", async ({ page }) => {
+  c = await connectSession(RPC, ben, WebSocket as never);
+  prefsBefore = await c.call("prefs.get", {});
+  const stamp = Date.now().toString(36);
+  const LIB = `x1lib${stamp}`;
+  const MPN = `ZQX1${stamp}`.toUpperCase();
+  const { designId } = await c.call("cell.create", { name: `x1-${stamp}` });
+  made.push((await c.call("sim.model.entries", { cell: designId })).dir);
+  await c.call("libraries.create", { name: LIB, title: "x1 test parts" });
+  made.push(`libraries/${LIB}`);
+  const r = (await c.call("libraries.cell", { library: "generic", cell: "R" })).cell;
+  await c.call("libraries.putCell", { library: LIB, cell: { ...r, name: MPN, role: "family", implements: [], description: "x1 test part (made up)", symbol: { ...r.symbol, libId: `X1:${MPN}` }, views: {}, sourcing: { mpn: MPN, alternates: [], distributors: {} } } });
+  // The made-up datasheet read into the cell's datasheet view (the reading goes to the cell of its part number).
+  const read = await c.call("datasheet.read", { base64: readFileSync(PDF).toString("base64"), name: "ZQ2404.pdf", mpn: MPN });
+  expect(read.path).toMatch(new RegExp(`libraries/${LIB}/${MPN}/views/datasheet/datasheet\\.jsonl$`));
+  const where = { path: `libraries/${LIB}/${MPN}/views/datasheet` };
+  await c.call("datasheet.claim.add", { ...where, claim: { id: "q1", quantity: "output_voltage", typ: "3.3", unit: "V", at: { temperature: "25 Cel" }, from: { page: 1 } }, how: "typed by the e2e test (made-up part)" });
+  await c.call("datasheet.issue.raise", { ...where, issue: { type: "missing", about: ["q1"], text: "no curve for output voltage over temperature (test)" } });
+
+  await goto(page, designId);
+  await page.getByRole("button", { name: "Library", exact: true }).click();
+  const lib = page.getByLabel("Library view");
+  const col = (name: string) => lib.getByLabel(name, { exact: true });
+  await lib.getByLabel("Search the libraries").fill(MPN);
+  await col("Cell").locator(`[data-cell="${MPN}"]`).click();
+  await col("View").locator('[data-view="datasheet"]').click();
+  const recs = lib.getByLabel("Datasheet records", { exact: true });
+  await expect(recs.getByLabel("Issues")).toContainText("no curve for output voltage over temperature");
+  const claim = recs.getByLabel("Claim q1", { exact: true });
+  await expect(claim).toContainText("typ 3.3 V");
+  await expect(claim).toContainText("temperature 25 Cel");
+  // The PDF read is the view's source (a library save had written its family records first).
+  await expect(recs.getByLabel("Sources")).toContainText("ZQ2404.pdf");
+  if (SHOTS) {
+    await recs.scrollIntoViewIfNeeded();
+    await recs.screenshot({ path: `${SHOTS}/x1-datasheet-records.png` });
+  }
+  await claim.getByRole("button", { name: "Page 1" }).click();
+  await expect(page.locator(".pdf-container").first()).toBeVisible({ timeout: 30_000 });
+});

@@ -1,0 +1,44 @@
+{
+  "description": "Simulation: non-inverting amplifier, gain 1 + 10k/10k = 2, on an LM2904 (no SPICE model: the test picks the ideal op-amp stand-in). 1 V in → 2 V out; 12 V single supply.",
+  "generatedBy": "fixtures/kicad/build.ts",
+  "nets": [
+    {
+      "name": "",
+      "nodes": [
+        "V2.1",
+        "U1.3"
+      ]
+    },
+    {
+      "name": "",
+      "nodes": [
+        "U1.2",
+        "R1.1",
+        "R2.1"
+      ]
+    },
+    {
+      "name": "",
+      "nodes": [
+        "R2.2",
+        "U1.1"
+      ]
+    },
+    {
+      "name": "",
+      "nodes": [
+        "V1.1",
+        "U1.8"
+      ]
+    },
+    {
+      "name": "",
+      "nodes": [
+        "V1.2",
+        "V2.2",
+        "R1.2",
+        "U1.4"
+      ]
+    }
+  ]
+}

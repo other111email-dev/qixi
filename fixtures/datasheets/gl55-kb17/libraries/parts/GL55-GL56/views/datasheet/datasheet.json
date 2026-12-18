@@ -1,0 +1,52 @@
+{
+  "id": "datasheet:GL5528",
+  "kind": "datasheet-reading",
+  "title": "Datasheet reading: GL5528",
+  "datasheetSchemaVersion": 3,
+  "part": {
+    "mpn": "GL5528",
+    "manufacturer": "Senba (Senba Sensing Technology)",
+    "description": "第 1 页 共 6 页 http://www.nysenba.com"
+  },
+  "source": {
+    "name": "C125627.pdf",
+    "url": "http://www.nysenba.com",
+    "pages": 6,
+    "hash": "bd3c72c978ca730f",
+    "kept": "libraries/parts/GL55-GL56/views/datasheet/C125627.pdf",
+    "sha256": "260a5d94295119f764d8e730c849ae66351a1261e1b142f6787b167e2c09fbf4"
+  },
+  "partClass": "other",
+  "packages": [],
+  "pins": [],
+  "characteristics": [],
+  "figures": [],
+  "drawings": [],
+  "revisions": [],
+  "disputes": [],
+  "extraction": {
+    "method": "pdf-text: pdf.js text positions, plain code (D0135, D0242)",
+    "at": "2026-12-11T21:36:21.993Z",
+    "tables": [],
+    "notes": [
+      "No pin table found by plain code: enter the pins by hand, or ask an agent to read the page.",
+      "No electrical characteristics table found by plain code.",
+      "No package drawing table found by plain code: enter its dimensions by hand (or an agent that can see the page), to generate a footprint."
+    ]
+  },
+  "edits": [],
+  "aliases": [
+    "GL5528"
+  ],
+  "provenance": {
+    "origin": "ai",
+    "by": "claude-code 2.1.325, model not reported",
+    "model": "claude-code 2.1.325, model not reported",
+    "provider": "claude-code 2.1.325 (model not reported)",
+    "on_behalf_of": "Ben",
+    "date": "2026-12-11T21:36:22.817Z",
+    "verification": {
+      "level": "unverified"
+    }
+  }
+}

@@ -1,0 +1,97 @@
+{
+  "bindings": {
+    "1170d5fa-1162-47af-90f5-14e7e205e392": {
+      "at": "2026-12-01T08:21:37.478Z",
+      "by": "claude-opus-5-5 via anthropic (dry-run-2-d18ceb47)",
+      "cell": "0603WAF1001T5E",
+      "from": {
+        "cell": "R",
+        "library": "generic",
+        "package": "0603"
+      },
+      "library": "jlc",
+      "package": "0603",
+      "parameters": {
+        "value": "1k"
+      },
+      "revision": 1,
+      "why": "0603, JLC basic C21190 (read on jlcpcb.com 2026-12-01: 33.9 M in stock, $0.0015); ±1 % is more than an LED needs"
+    },
+    "1d5907d1-50a2-4231-a3e1-2da9b063ee7f": {
+      "at": "2026-12-01T21:06:42.180Z",
+      "by": "claude-opus-5-5 via anthropic (dry-run-2-9294d01e)",
+      "cell": "GND",
+      "library": "generic",
+      "parameters": {
+        "value": "GND"
+      },
+      "revision": 1,
+      "why": "USB-C receptacle shield tied to GND: the usual choice for a USB receptacle on a small board (G47; agent's call, a person can change it)"
+    },
+    "8d1d05bc-0e78-4a9f-8b79-049feb0c61df": {
+      "at": "2026-12-01T08:24:14.229Z",
+      "by": "claude-opus-5-5 via anthropic (dry-run-2-9d8d4b6f)",
+      "cell": "GND",
+      "library": "generic",
+      "parameters": {
+        "value": "GND"
+      },
+      "revision": 1,
+      "why": "GND on J1.A12"
+    },
+    "bc27e3c0-b897-4028-aeb7-f020b5bddfbb": {
+      "at": "2026-12-01T08:22:09.282Z",
+      "by": "claude-opus-5-5 via anthropic (dry-run-2-ad164b9f)",
+      "cell": "KT-0603R",
+      "from": {
+        "cell": "LED",
+        "library": "generic",
+        "package": "0603"
+      },
+      "library": "jlc",
+      "package": "0603",
+      "parameters": {
+        "value": "red"
+      },
+      "revision": 1,
+      "why": "red 0603, JLC basic C2286 (read on jlcpcb.com 2026-12-01: 8.16 M in stock, $0.0077); Vf 1.8–2.4 V gives 2.6–3.2 mA through R1 1k at 5 V"
+    },
+    "c3a27dbe-3fad-4d42-a57e-1a3e4bc99f73": {
+      "at": "2026-12-01T21:06:42.165Z",
+      "by": "claude-opus-5-5 via anthropic (dry-run-2-9294d01e)",
+      "cell": "GND",
+      "library": "generic",
+      "parameters": {
+        "value": "GND"
+      },
+      "revision": 1,
+      "why": "D1's cathode to GND (it was on GND through the old header's symbol, just deleted)"
+    },
+    "c438f289-7a24-4e76-8cd4-c4f9f42cb987": {
+      "at": "2026-12-01T08:23:55.551Z",
+      "by": "claude-opus-5-5 via anthropic (dry-run-2-9ff71544)",
+      "cell": "TYPE-C-6P-C456012",
+      "library": "jlc",
+      "package": "USB-C-6P",
+      "parameters": {
+        "value": "USB-C power"
+      },
+      "revision": 1,
+      "why": "USB-C power-only receptacle, JLC C456012 (read on jlcpcb.com 2026-12-01: extended, 1.07 M in stock, $0.0368; no USB connector is a JLC basic part)"
+    }
+  },
+  "stack": [
+    {
+      "library": "jlc",
+      "policy": "prefer"
+    },
+    {
+      "library": "generic",
+      "policy": "prefer"
+    },
+    {
+      "library": "kicad9",
+      "policy": "fallback"
+    }
+  ]
+}

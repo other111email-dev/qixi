@@ -1,0 +1,1332 @@
+{
+  "00d06107-d98c-4f85-9cf8-cd8f01747cfb": {
+    "anchor": {
+      "a": {
+        "x": 155,
+        "y": 110
+      },
+      "b": {
+        "x": 156.05,
+        "y": 140
+      },
+      "path": "/b52ecca0-7cd6-4fdb-baae-9a6fbb0ad332",
+      "type": "region"
+    },
+    "color": "auto",
+    "group": "agent-sketch:ag-mwyltkqdkppo",
+    "ink": {
+      "space": {
+        "path": "/b52ecca0-7cd6-4fdb-baae-9a6fbb0ad332",
+        "type": "sheet"
+      },
+      "strokes": [
+        {
+          "by": {
+            "id": "hub-dry-run-336f4914",
+            "kind": "agent",
+            "model": "claude-opus-5-5"
+          },
+          "color": "agent",
+          "id": "ag-mwyltkqdkppo-15-1",
+          "points": [
+            {
+              "x": 155,
+              "y": 140
+            },
+            {
+              "x": 155,
+              "y": 110
+            }
+          ],
+          "shape": "arrow",
+          "tool": "pen",
+          "width": 0.35
+        },
+        {
+          "by": {
+            "id": "hub-dry-run-336f4914",
+            "kind": "agent",
+            "model": "claude-opus-5-5"
+          },
+          "color": "agent",
+          "id": "ag-mwyltkqdkppo-15-2",
+          "points": [
+            {
+              "x": 156.05,
+              "y": 124
+            }
+          ],
+          "shape": "text",
+          "size": 2,
+          "text": "XTAL",
+          "tool": "pen",
+          "width": 0.35
+        }
+      ]
+    },
+    "kind": "ink",
+    "label": "USB hub blocks",
+    "lifetime": "persisted",
+    "uuid": "00d06107-d98c-4f85-9cf8-cd8f01747cfb"
+  },
+  "190a84d7-3b40-4801-8655-2cb5e260c335": {
+    "anchor": {
+      "a": {
+        "x": 15,
+        "y": 100
+      },
+      "b": {
+        "x": 55,
+        "y": 125
+      },
+      "path": "/b52ecca0-7cd6-4fdb-baae-9a6fbb0ad332",
+      "type": "region"
+    },
+    "color": "auto",
+    "group": "agent-sketch:ag-mwyltkqdkppo",
+    "ink": {
+      "space": {
+        "path": "/b52ecca0-7cd6-4fdb-baae-9a6fbb0ad332",
+        "type": "sheet"
+      },
+      "strokes": [
+        {
+          "by": {
+            "id": "hub-dry-run-336f4914",
+            "kind": "agent",
+            "model": "claude-opus-5-5"
+          },
+          "color": "agent",
+          "id": "ag-mwyltkqdkppo-3-1",
+          "points": [
+            {
+              "x": 15,
+              "y": 100
+            },
+            {
+              "x": 55,
+              "y": 125
+            }
+          ],
+          "shape": "rect",
+          "tool": "pen",
+          "width": 0.35
+        },
+        {
+          "by": {
+            "id": "hub-dry-run-336f4914",
+            "kind": "agent",
+            "model": "claude-opus-5-5"
+          },
+          "color": "agent",
+          "id": "ag-mwyltkqdkppo-3-2",
+          "points": [
+            {
+              "x": 29,
+              "y": 111.25
+            }
+          ],
+          "shape": "text",
+          "size": 2.5,
+          "text": "Polyfuse",
+          "tool": "pen",
+          "width": 0.35
+        }
+      ]
+    },
+    "kind": "ink",
+    "label": "USB hub blocks",
+    "lifetime": "persisted",
+    "uuid": "190a84d7-3b40-4801-8655-2cb5e260c335"
+  },
+  "1ebcf3cb-a414-4fbf-9653-6cbd9b9dd8d7": {
+    "anchor": {
+      "a": {
+        "x": 205,
+        "y": 60
+      },
+      "b": {
+        "x": 240,
+        "y": 85
+      },
+      "path": "/b52ecca0-7cd6-4fdb-baae-9a6fbb0ad332",
+      "type": "region"
+    },
+    "color": "auto",
+    "group": "agent-sketch:ag-mwyltkqdkppo",
+    "ink": {
+      "space": {
+        "path": "/b52ecca0-7cd6-4fdb-baae-9a6fbb0ad332",
+        "type": "sheet"
+      },
+      "strokes": [
+        {
+          "by": {
+            "id": "hub-dry-run-336f4914",
+            "kind": "agent",
+            "model": "claude-opus-5-5"
+          },
+          "color": "agent",
+          "id": "ag-mwyltkqdkppo-7-1",
+          "points": [
+            {
+              "x": 205,
+              "y": 60
+            },
+            {
+              "x": 240,
+              "y": 85
+            }
+          ],
+          "shape": "rect",
+          "tool": "pen",
+          "width": 0.35
+        },
+        {
+          "by": {
+            "id": "hub-dry-run-336f4914",
+            "kind": "agent",
+            "model": "claude-opus-5-5"
+          },
+          "color": "agent",
+          "id": "ag-mwyltkqdkppo-7-2",
+          "points": [
+            {
+              "x": 212,
+              "y": 71.25
+            }
+          ],
+          "shape": "text",
+          "size": 2.5,
+          "text": "ESD downstream",
+          "tool": "pen",
+          "width": 0.35
+        }
+      ]
+    },
+    "kind": "ink",
+    "label": "USB hub blocks",
+    "lifetime": "persisted",
+    "uuid": "1ebcf3cb-a414-4fbf-9653-6cbd9b9dd8d7"
+  },
+  "2c0838c1-bcc8-44f1-8460-58a624aaf4c0": {
+    "anchor": {
+      "a": {
+        "x": 55,
+        "y": 109.3
+      },
+      "b": {
+        "x": 75,
+        "y": 112
+      },
+      "path": "/b52ecca0-7cd6-4fdb-baae-9a6fbb0ad332",
+      "type": "region"
+    },
+    "color": "auto",
+    "group": "agent-sketch:ag-mwyltkqdkppo",
+    "ink": {
+      "space": {
+        "path": "/b52ecca0-7cd6-4fdb-baae-9a6fbb0ad332",
+        "type": "sheet"
+      },
+      "strokes": [
+        {
+          "by": {
+            "id": "hub-dry-run-336f4914",
+            "kind": "agent",
+            "model": "claude-opus-5-5"
+          },
+          "color": "agent",
+          "id": "ag-mwyltkqdkppo-13-1",
+          "points": [
+            {
+              "x": 55,
+              "y": 112
+            },
+            {
+              "x": 75,
+              "y": 112
+            }
+          ],
+          "shape": "arrow",
+          "tool": "pen",
+          "width": 0.35
+        },
+        {
+          "by": {
+            "id": "hub-dry-run-336f4914",
+            "kind": "agent",
+            "model": "claude-opus-5-5"
+          },
+          "color": "agent",
+          "id": "ag-mwyltkqdkppo-13-2",
+          "points": [
+            {
+              "x": 62.6,
+              "y": 109.3
+            }
+          ],
+          "shape": "text",
+          "size": 2,
+          "text": "VBUS",
+          "tool": "pen",
+          "width": 0.35
+        }
+      ]
+    },
+    "kind": "ink",
+    "label": "USB hub blocks",
+    "lifetime": "persisted",
+    "uuid": "2c0838c1-bcc8-44f1-8460-58a624aaf4c0"
+  },
+  "2e38a7af-c642-4464-b056-d5bc11be85a1": {
+    "anchor": {
+      "a": {
+        "x": 205,
+        "y": 140
+      },
+      "b": {
+        "x": 240,
+        "y": 165
+      },
+      "path": "/b52ecca0-7cd6-4fdb-baae-9a6fbb0ad332",
+      "type": "region"
+    },
+    "color": "auto",
+    "group": "agent-sketch:ag-mwyltkqdkppo",
+    "ink": {
+      "space": {
+        "path": "/b52ecca0-7cd6-4fdb-baae-9a6fbb0ad332",
+        "type": "sheet"
+      },
+      "strokes": [
+        {
+          "by": {
+            "id": "hub-dry-run-336f4914",
+            "kind": "agent",
+            "model": "claude-opus-5-5"
+          },
+          "color": "agent",
+          "id": "ag-mwyltkqdkppo-9-1",
+          "points": [
+            {
+              "x": 205,
+              "y": 140
+            },
+            {
+              "x": 240,
+              "y": 165
+            }
+          ],
+          "shape": "rect",
+          "tool": "pen",
+          "width": 0.35
+        },
+        {
+          "by": {
+            "id": "hub-dry-run-336f4914",
+            "kind": "agent",
+            "model": "claude-opus-5-5"
+          },
+          "color": "agent",
+          "id": "ag-mwyltkqdkppo-9-2",
+          "points": [
+            {
+              "x": 215,
+              "y": 151.25
+            }
+          ],
+          "shape": "text",
+          "size": 2.5,
+          "text": "Status LED",
+          "tool": "pen",
+          "width": 0.35
+        }
+      ]
+    },
+    "kind": "ink",
+    "label": "USB hub blocks",
+    "lifetime": "persisted",
+    "uuid": "2e38a7af-c642-4464-b056-d5bc11be85a1"
+  },
+  "34d55ae3-441d-4baa-90de-36ae037d101f": {
+    "anchor": {
+      "a": {
+        "x": 55,
+        "y": 49.3
+      },
+      "b": {
+        "x": 75,
+        "y": 52
+      },
+      "path": "/b52ecca0-7cd6-4fdb-baae-9a6fbb0ad332",
+      "type": "region"
+    },
+    "color": "auto",
+    "group": "agent-sketch:ag-mwyltkqdkppo",
+    "ink": {
+      "space": {
+        "path": "/b52ecca0-7cd6-4fdb-baae-9a6fbb0ad332",
+        "type": "sheet"
+      },
+      "strokes": [
+        {
+          "by": {
+            "id": "hub-dry-run-336f4914",
+            "kind": "agent",
+            "model": "claude-opus-5-5"
+          },
+          "color": "agent",
+          "id": "ag-mwyltkqdkppo-10-1",
+          "points": [
+            {
+              "x": 55,
+              "y": 52
+            },
+            {
+              "x": 75,
+              "y": 52
+            }
+          ],
+          "shape": "arrow",
+          "tool": "pen",
+          "width": 0.35
+        },
+        {
+          "by": {
+            "id": "hub-dry-run-336f4914",
+            "kind": "agent",
+            "model": "claude-opus-5-5"
+          },
+          "color": "agent",
+          "id": "ag-mwyltkqdkppo-10-2",
+          "points": [
+            {
+              "x": 61.4,
+              "y": 49.3
+            }
+          ],
+          "shape": "text",
+          "size": 2,
+          "text": "USB_UP",
+          "tool": "pen",
+          "width": 0.35
+        }
+      ]
+    },
+    "kind": "ink",
+    "label": "USB hub blocks",
+    "lifetime": "persisted",
+    "uuid": "34d55ae3-441d-4baa-90de-36ae037d101f"
+  },
+  "3cf9d7f8-a00e-4325-a8f2-c111a470ec63": {
+    "anchor": {
+      "a": {
+        "x": 135,
+        "y": 60
+      },
+      "b": {
+        "x": 185,
+        "y": 110
+      },
+      "path": "/b52ecca0-7cd6-4fdb-baae-9a6fbb0ad332",
+      "type": "region"
+    },
+    "color": "auto",
+    "group": "agent-sketch:ag-mwyltkqdkppo",
+    "ink": {
+      "space": {
+        "path": "/b52ecca0-7cd6-4fdb-baae-9a6fbb0ad332",
+        "type": "sheet"
+      },
+      "strokes": [
+        {
+          "by": {
+            "id": "hub-dry-run-336f4914",
+            "kind": "agent",
+            "model": "claude-opus-5-5"
+          },
+          "color": "agent",
+          "id": "ag-mwyltkqdkppo-5-1",
+          "points": [
+            {
+              "x": 135,
+              "y": 60
+            },
+            {
+              "x": 185,
+              "y": 110
+            }
+          ],
+          "shape": "rect",
+          "tool": "pen",
+          "width": 0.35
+        },
+        {
+          "by": {
+            "id": "hub-dry-run-336f4914",
+            "kind": "agent",
+            "model": "claude-opus-5-5"
+          },
+          "color": "agent",
+          "id": "ag-mwyltkqdkppo-5-2",
+          "points": [
+            {
+              "x": 149.5,
+              "y": 83.75
+            }
+          ],
+          "shape": "text",
+          "size": 2.5,
+          "text": "USB hub ZQ2404",
+          "tool": "pen",
+          "width": 0.35
+        }
+      ]
+    },
+    "kind": "ink",
+    "label": "USB hub blocks",
+    "lifetime": "persisted",
+    "uuid": "3cf9d7f8-a00e-4325-a8f2-c111a470ec63"
+  },
+  "5955662d-cf66-4711-b312-62ce5025538a": {
+    "anchor": {
+      "a": {
+        "x": 240,
+        "y": 69.3
+      },
+      "b": {
+        "x": 250,
+        "y": 72
+      },
+      "path": "/b52ecca0-7cd6-4fdb-baae-9a6fbb0ad332",
+      "type": "region"
+    },
+    "color": "auto",
+    "group": "agent-sketch:ag-mwyltkqdkppo",
+    "ink": {
+      "space": {
+        "path": "/b52ecca0-7cd6-4fdb-baae-9a6fbb0ad332",
+        "type": "sheet"
+      },
+      "strokes": [
+        {
+          "by": {
+            "id": "hub-dry-run-336f4914",
+            "kind": "agent",
+            "model": "claude-opus-5-5"
+          },
+          "color": "agent",
+          "id": "ag-mwyltkqdkppo-17-1",
+          "points": [
+            {
+              "x": 240,
+              "y": 72
+            },
+            {
+              "x": 250,
+              "y": 72
+            }
+          ],
+          "shape": "arrow",
+          "tool": "pen",
+          "width": 0.35
+        },
+        {
+          "by": {
+            "id": "hub-dry-run-336f4914",
+            "kind": "agent",
+            "model": "claude-opus-5-5"
+          },
+          "color": "agent",
+          "id": "ag-mwyltkqdkppo-17-2",
+          "points": [
+            {
+              "x": 241.4,
+              "y": 69.3
+            }
+          ],
+          "shape": "text",
+          "size": 2,
+          "text": "USB_DN",
+          "tool": "pen",
+          "width": 0.35
+        }
+      ]
+    },
+    "kind": "ink",
+    "label": "USB hub blocks",
+    "lifetime": "persisted",
+    "uuid": "5955662d-cf66-4711-b312-62ce5025538a"
+  },
+  "6c5d54a5-8e00-4415-92ba-ef702d737019": {
+    "anchor": {
+      "a": {
+        "x": 115,
+        "y": 100
+      },
+      "b": {
+        "x": 135,
+        "y": 112
+      },
+      "path": "/b52ecca0-7cd6-4fdb-baae-9a6fbb0ad332",
+      "type": "region"
+    },
+    "color": "auto",
+    "group": "agent-sketch:ag-mwyltkqdkppo",
+    "ink": {
+      "space": {
+        "path": "/b52ecca0-7cd6-4fdb-baae-9a6fbb0ad332",
+        "type": "sheet"
+      },
+      "strokes": [
+        {
+          "by": {
+            "id": "hub-dry-run-336f4914",
+            "kind": "agent",
+            "model": "claude-opus-5-5"
+          },
+          "color": "agent",
+          "id": "ag-mwyltkqdkppo-14-1",
+          "points": [
+            {
+              "x": 115,
+              "y": 112
+            },
+            {
+              "x": 135,
+              "y": 100
+            }
+          ],
+          "shape": "arrow",
+          "tool": "pen",
+          "width": 0.35
+        },
+        {
+          "by": {
+            "id": "hub-dry-run-336f4914",
+            "kind": "agent",
+            "model": "claude-opus-5-5"
+          },
+          "color": "agent",
+          "id": "ag-mwyltkqdkppo-14-2",
+          "points": [
+            {
+              "x": 122.6,
+              "y": 103.3
+            }
+          ],
+          "shape": "text",
+          "size": 2,
+          "text": "+3V3",
+          "tool": "pen",
+          "width": 0.35
+        }
+      ]
+    },
+    "kind": "ink",
+    "label": "USB hub blocks",
+    "lifetime": "persisted",
+    "uuid": "6c5d54a5-8e00-4415-92ba-ef702d737019"
+  },
+  "6fd50137-803a-4284-b620-222cbd9dbf04": {
+    "anchor": {
+      "a": {
+        "x": 15,
+        "y": 40
+      },
+      "b": {
+        "x": 55,
+        "y": 65
+      },
+      "path": "/b52ecca0-7cd6-4fdb-baae-9a6fbb0ad332",
+      "type": "region"
+    },
+    "color": "auto",
+    "group": "agent-sketch:ag-mwyltkqdkppo",
+    "ink": {
+      "space": {
+        "path": "/b52ecca0-7cd6-4fdb-baae-9a6fbb0ad332",
+        "type": "sheet"
+      },
+      "strokes": [
+        {
+          "by": {
+            "id": "hub-dry-run-336f4914",
+            "kind": "agent",
+            "model": "claude-opus-5-5"
+          },
+          "color": "agent",
+          "id": "ag-mwyltkqdkppo-1-1",
+          "points": [
+            {
+              "x": 15,
+              "y": 40
+            },
+            {
+              "x": 55,
+              "y": 65
+            }
+          ],
+          "shape": "rect",
+          "tool": "pen",
+          "width": 0.35
+        },
+        {
+          "by": {
+            "id": "hub-dry-run-336f4914",
+            "kind": "agent",
+            "model": "claude-opus-5-5"
+          },
+          "color": "agent",
+          "id": "ag-mwyltkqdkppo-1-2",
+          "points": [
+            {
+              "x": 24.5,
+              "y": 51.25
+            }
+          ],
+          "shape": "text",
+          "size": 2.5,
+          "text": "USB-C upstream",
+          "tool": "pen",
+          "width": 0.35
+        }
+      ]
+    },
+    "kind": "ink",
+    "label": "USB hub blocks",
+    "lifetime": "persisted",
+    "uuid": "6fd50137-803a-4284-b620-222cbd9dbf04"
+  },
+  "822d6067-5cfa-4774-96e1-b377f49ba0f4": {
+    "anchor": {
+      "a": {
+        "x": 115,
+        "y": 52
+      },
+      "b": {
+        "x": 135,
+        "y": 70
+      },
+      "path": "/b52ecca0-7cd6-4fdb-baae-9a6fbb0ad332",
+      "type": "region"
+    },
+    "color": "auto",
+    "group": "agent-sketch:ag-mwyltkqdkppo",
+    "ink": {
+      "space": {
+        "path": "/b52ecca0-7cd6-4fdb-baae-9a6fbb0ad332",
+        "type": "sheet"
+      },
+      "strokes": [
+        {
+          "by": {
+            "id": "hub-dry-run-336f4914",
+            "kind": "agent",
+            "model": "claude-opus-5-5"
+          },
+          "color": "agent",
+          "id": "ag-mwyltkqdkppo-11-1",
+          "points": [
+            {
+              "x": 115,
+              "y": 52
+            },
+            {
+              "x": 135,
+              "y": 70
+            }
+          ],
+          "shape": "arrow",
+          "tool": "pen",
+          "width": 0.35
+        },
+        {
+          "by": {
+            "id": "hub-dry-run-336f4914",
+            "kind": "agent",
+            "model": "claude-opus-5-5"
+          },
+          "color": "agent",
+          "id": "ag-mwyltkqdkppo-11-2",
+          "points": [
+            {
+              "x": 121.4,
+              "y": 58.3
+            }
+          ],
+          "shape": "text",
+          "size": 2,
+          "text": "USB_UP",
+          "tool": "pen",
+          "width": 0.35
+        }
+      ]
+    },
+    "kind": "ink",
+    "label": "USB hub blocks",
+    "lifetime": "persisted",
+    "uuid": "822d6067-5cfa-4774-96e1-b377f49ba0f4"
+  },
+  "970a98fb-1e99-48fe-b761-df8b13a90f80": {
+    "anchor": {
+      "a": {
+        "x": 35,
+        "y": 65
+      },
+      "b": {
+        "x": 36.05,
+        "y": 100
+      },
+      "path": "/b52ecca0-7cd6-4fdb-baae-9a6fbb0ad332",
+      "type": "region"
+    },
+    "color": "auto",
+    "group": "agent-sketch:ag-mwyltkqdkppo",
+    "ink": {
+      "space": {
+        "path": "/b52ecca0-7cd6-4fdb-baae-9a6fbb0ad332",
+        "type": "sheet"
+      },
+      "strokes": [
+        {
+          "by": {
+            "id": "hub-dry-run-336f4914",
+            "kind": "agent",
+            "model": "claude-opus-5-5"
+          },
+          "color": "agent",
+          "id": "ag-mwyltkqdkppo-12-1",
+          "points": [
+            {
+              "x": 35,
+              "y": 65
+            },
+            {
+              "x": 35,
+              "y": 100
+            }
+          ],
+          "shape": "arrow",
+          "tool": "pen",
+          "width": 0.35
+        },
+        {
+          "by": {
+            "id": "hub-dry-run-336f4914",
+            "kind": "agent",
+            "model": "claude-opus-5-5"
+          },
+          "color": "agent",
+          "id": "ag-mwyltkqdkppo-12-2",
+          "points": [
+            {
+              "x": 36.05,
+              "y": 81.5
+            }
+          ],
+          "shape": "text",
+          "size": 2,
+          "text": "VBUS_IN",
+          "tool": "pen",
+          "width": 0.35
+        }
+      ]
+    },
+    "kind": "ink",
+    "label": "USB hub blocks",
+    "lifetime": "persisted",
+    "uuid": "970a98fb-1e99-48fe-b761-df8b13a90f80"
+  },
+  "9a0ea8d1-4395-4d63-b9f3-6487b19f46b7": {
+    "anchor": {
+      "a": {
+        "x": 250,
+        "y": 60
+      },
+      "b": {
+        "x": 285,
+        "y": 85
+      },
+      "path": "/b52ecca0-7cd6-4fdb-baae-9a6fbb0ad332",
+      "type": "region"
+    },
+    "color": "auto",
+    "group": "agent-sketch:ag-mwyltkqdkppo",
+    "ink": {
+      "space": {
+        "path": "/b52ecca0-7cd6-4fdb-baae-9a6fbb0ad332",
+        "type": "sheet"
+      },
+      "strokes": [
+        {
+          "by": {
+            "id": "hub-dry-run-336f4914",
+            "kind": "agent",
+            "model": "claude-opus-5-5"
+          },
+          "color": "agent",
+          "id": "ag-mwyltkqdkppo-8-1",
+          "points": [
+            {
+              "x": 250,
+              "y": 60
+            },
+            {
+              "x": 285,
+              "y": 85
+            }
+          ],
+          "shape": "rect",
+          "tool": "pen",
+          "width": 0.35
+        },
+        {
+          "by": {
+            "id": "hub-dry-run-336f4914",
+            "kind": "agent",
+            "model": "claude-opus-5-5"
+          },
+          "color": "agent",
+          "id": "ag-mwyltkqdkppo-8-2",
+          "points": [
+            {
+              "x": 257,
+              "y": 71.25
+            }
+          ],
+          "shape": "text",
+          "size": 2.5,
+          "text": "USB-A ports x4",
+          "tool": "pen",
+          "width": 0.35
+        }
+      ]
+    },
+    "kind": "ink",
+    "label": "USB hub blocks",
+    "lifetime": "persisted",
+    "uuid": "9a0ea8d1-4395-4d63-b9f3-6487b19f46b7"
+  },
+  "b15866ab-82f6-4430-b62e-0bb8fe65beda": {
+    "anchor": {
+      "a": {
+        "x": 75,
+        "y": 40
+      },
+      "b": {
+        "x": 115,
+        "y": 65
+      },
+      "path": "/b52ecca0-7cd6-4fdb-baae-9a6fbb0ad332",
+      "type": "region"
+    },
+    "color": "auto",
+    "group": "agent-sketch:ag-mwyltkqdkppo",
+    "ink": {
+      "space": {
+        "path": "/b52ecca0-7cd6-4fdb-baae-9a6fbb0ad332",
+        "type": "sheet"
+      },
+      "strokes": [
+        {
+          "by": {
+            "id": "hub-dry-run-336f4914",
+            "kind": "agent",
+            "model": "claude-opus-5-5"
+          },
+          "color": "agent",
+          "id": "ag-mwyltkqdkppo-2-1",
+          "points": [
+            {
+              "x": 75,
+              "y": 40
+            },
+            {
+              "x": 115,
+              "y": 65
+            }
+          ],
+          "shape": "rect",
+          "tool": "pen",
+          "width": 0.35
+        },
+        {
+          "by": {
+            "id": "hub-dry-run-336f4914",
+            "kind": "agent",
+            "model": "claude-opus-5-5"
+          },
+          "color": "agent",
+          "id": "ag-mwyltkqdkppo-2-2",
+          "points": [
+            {
+              "x": 86,
+              "y": 51.25
+            }
+          ],
+          "shape": "text",
+          "size": 2.5,
+          "text": "ESD upstream",
+          "tool": "pen",
+          "width": 0.35
+        }
+      ]
+    },
+    "kind": "ink",
+    "label": "USB hub blocks",
+    "lifetime": "persisted",
+    "uuid": "b15866ab-82f6-4430-b62e-0bb8fe65beda"
+  },
+  "b89f8b9c-014c-4af0-adb2-35cb13cc3074": {
+    "anchor": {
+      "a": {
+        "x": 185,
+        "y": 100
+      },
+      "b": {
+        "x": 205,
+        "y": 150
+      },
+      "path": "/b52ecca0-7cd6-4fdb-baae-9a6fbb0ad332",
+      "type": "region"
+    },
+    "color": "auto",
+    "group": "agent-sketch:ag-mwyltkqdkppo",
+    "ink": {
+      "space": {
+        "path": "/b52ecca0-7cd6-4fdb-baae-9a6fbb0ad332",
+        "type": "sheet"
+      },
+      "strokes": [
+        {
+          "by": {
+            "id": "hub-dry-run-336f4914",
+            "kind": "agent",
+            "model": "claude-opus-5-5"
+          },
+          "color": "agent",
+          "id": "ag-mwyltkqdkppo-18-1",
+          "points": [
+            {
+              "x": 185,
+              "y": 100
+            },
+            {
+              "x": 205,
+              "y": 150
+            }
+          ],
+          "shape": "arrow",
+          "tool": "pen",
+          "width": 0.35
+        },
+        {
+          "by": {
+            "id": "hub-dry-run-336f4914",
+            "kind": "agent",
+            "model": "claude-opus-5-5"
+          },
+          "color": "agent",
+          "id": "ag-mwyltkqdkppo-18-2",
+          "points": [
+            {
+              "x": 196.05,
+              "y": 124
+            }
+          ],
+          "shape": "text",
+          "size": 2,
+          "text": "LED",
+          "tool": "pen",
+          "width": 0.35
+        }
+      ]
+    },
+    "kind": "ink",
+    "label": "USB hub blocks",
+    "lifetime": "persisted",
+    "uuid": "b89f8b9c-014c-4af0-adb2-35cb13cc3074"
+  },
+  "c4a6338a-3243-479d-bada-d2252a25e24d": {
+    "anchor": {
+      "a": {
+        "x": 35,
+        "y": 85
+      },
+      "b": {
+        "x": 267,
+        "y": 125
+      },
+      "path": "/b52ecca0-7cd6-4fdb-baae-9a6fbb0ad332",
+      "type": "region"
+    },
+    "color": "auto",
+    "group": "agent-sketch:ag-mwyltkqdkppo",
+    "ink": {
+      "space": {
+        "path": "/b52ecca0-7cd6-4fdb-baae-9a6fbb0ad332",
+        "type": "sheet"
+      },
+      "strokes": [
+        {
+          "by": {
+            "id": "hub-dry-run-336f4914",
+            "kind": "agent",
+            "model": "claude-opus-5-5"
+          },
+          "color": "agent",
+          "id": "ag-mwyltkqdkppo-19-1",
+          "points": [
+            {
+              "x": 35,
+              "y": 125
+            },
+            {
+              "x": 267,
+              "y": 85
+            }
+          ],
+          "shape": "arrow",
+          "tool": "pen",
+          "width": 0.35
+        },
+        {
+          "by": {
+            "id": "hub-dry-run-336f4914",
+            "kind": "agent",
+            "model": "claude-opus-5-5"
+          },
+          "color": "agent",
+          "id": "ag-mwyltkqdkppo-19-2",
+          "points": [
+            {
+              "x": 148.6,
+              "y": 102.3
+            }
+          ],
+          "shape": "text",
+          "size": 2,
+          "text": "VBUS",
+          "tool": "pen",
+          "width": 0.35
+        }
+      ]
+    },
+    "kind": "ink",
+    "label": "USB hub blocks",
+    "lifetime": "persisted",
+    "uuid": "c4a6338a-3243-479d-bada-d2252a25e24d"
+  },
+  "d21e3631-e2e8-4e5e-aa13-746c18574965": {
+    "anchor": {
+      "a": {
+        "x": 185,
+        "y": 69.3
+      },
+      "b": {
+        "x": 205,
+        "y": 72
+      },
+      "path": "/b52ecca0-7cd6-4fdb-baae-9a6fbb0ad332",
+      "type": "region"
+    },
+    "color": "auto",
+    "group": "agent-sketch:ag-mwyltkqdkppo",
+    "ink": {
+      "space": {
+        "path": "/b52ecca0-7cd6-4fdb-baae-9a6fbb0ad332",
+        "type": "sheet"
+      },
+      "strokes": [
+        {
+          "by": {
+            "id": "hub-dry-run-336f4914",
+            "kind": "agent",
+            "model": "claude-opus-5-5"
+          },
+          "color": "agent",
+          "id": "ag-mwyltkqdkppo-16-1",
+          "points": [
+            {
+              "x": 185,
+              "y": 72
+            },
+            {
+              "x": 205,
+              "y": 72
+            }
+          ],
+          "shape": "arrow",
+          "tool": "pen",
+          "width": 0.35
+        },
+        {
+          "by": {
+            "id": "hub-dry-run-336f4914",
+            "kind": "agent",
+            "model": "claude-opus-5-5"
+          },
+          "color": "agent",
+          "id": "ag-mwyltkqdkppo-16-2",
+          "points": [
+            {
+              "x": 191.4,
+              "y": 69.3
+            }
+          ],
+          "shape": "text",
+          "size": 2,
+          "text": "USB_DN",
+          "tool": "pen",
+          "width": 0.35
+        }
+      ]
+    },
+    "kind": "ink",
+    "label": "USB hub blocks",
+    "lifetime": "persisted",
+    "uuid": "d21e3631-e2e8-4e5e-aa13-746c18574965"
+  },
+  "d2f8cad4-a7b4-4fff-8abc-cb128d220097": {
+    "anchor": {
+      "a": {
+        "x": 135,
+        "y": 140
+      },
+      "b": {
+        "x": 175,
+        "y": 165
+      },
+      "path": "/b52ecca0-7cd6-4fdb-baae-9a6fbb0ad332",
+      "type": "region"
+    },
+    "color": "auto",
+    "group": "agent-sketch:ag-mwyltkqdkppo",
+    "ink": {
+      "space": {
+        "path": "/b52ecca0-7cd6-4fdb-baae-9a6fbb0ad332",
+        "type": "sheet"
+      },
+      "strokes": [
+        {
+          "by": {
+            "id": "hub-dry-run-336f4914",
+            "kind": "agent",
+            "model": "claude-opus-5-5"
+          },
+          "color": "agent",
+          "id": "ag-mwyltkqdkppo-6-1",
+          "points": [
+            {
+              "x": 135,
+              "y": 140
+            },
+            {
+              "x": 175,
+              "y": 165
+            }
+          ],
+          "shape": "rect",
+          "tool": "pen",
+          "width": 0.35
+        },
+        {
+          "by": {
+            "id": "hub-dry-run-336f4914",
+            "kind": "agent",
+            "model": "claude-opus-5-5"
+          },
+          "color": "agent",
+          "id": "ag-mwyltkqdkppo-6-2",
+          "points": [
+            {
+              "x": 144.5,
+              "y": 151.25
+            }
+          ],
+          "shape": "text",
+          "size": 2.5,
+          "text": "12 MHz crystal",
+          "tool": "pen",
+          "width": 0.35
+        }
+      ]
+    },
+    "kind": "ink",
+    "label": "USB hub blocks",
+    "lifetime": "persisted",
+    "uuid": "d2f8cad4-a7b4-4fff-8abc-cb128d220097"
+  },
+  "e782dd75-ddb2-446f-be6e-be31413ff1ea": {
+    "anchor": {
+      "a": {
+        "x": 75,
+        "y": 100
+      },
+      "b": {
+        "x": 115,
+        "y": 125
+      },
+      "path": "/b52ecca0-7cd6-4fdb-baae-9a6fbb0ad332",
+      "type": "region"
+    },
+    "color": "auto",
+    "group": "agent-sketch:ag-mwyltkqdkppo",
+    "ink": {
+      "space": {
+        "path": "/b52ecca0-7cd6-4fdb-baae-9a6fbb0ad332",
+        "type": "sheet"
+      },
+      "strokes": [
+        {
+          "by": {
+            "id": "hub-dry-run-336f4914",
+            "kind": "agent",
+            "model": "claude-opus-5-5"
+          },
+          "color": "agent",
+          "id": "ag-mwyltkqdkppo-4-1",
+          "points": [
+            {
+              "x": 75,
+              "y": 100
+            },
+            {
+              "x": 115,
+              "y": 125
+            }
+          ],
+          "shape": "rect",
+          "tool": "pen",
+          "width": 0.35
+        },
+        {
+          "by": {
+            "id": "hub-dry-run-336f4914",
+            "kind": "agent",
+            "model": "claude-opus-5-5"
+          },
+          "color": "agent",
+          "id": "ag-mwyltkqdkppo-4-2",
+          "points": [
+            {
+              "x": 88.25,
+              "y": 111.25
+            }
+          ],
+          "shape": "text",
+          "size": 2.5,
+          "text": "3.3 V LDO",
+          "tool": "pen",
+          "width": 0.35
+        }
+      ]
+    },
+    "kind": "ink",
+    "label": "USB hub blocks",
+    "lifetime": "persisted",
+    "uuid": "e782dd75-ddb2-446f-be6e-be31413ff1ea"
+  }
+}

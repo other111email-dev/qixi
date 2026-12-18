@@ -1,0 +1,23 @@
+/** Session API 34 (D0467): answers carry the old cell field names beside the new ones for one version. */
+import { expect, it } from "vitest";
+import { legacyCellFields, NIULANG_SESSION_API_VERSION } from "./session.ts";
+
+const cell = { id: "a", kind: "cell", schemaVersion: 2, is: { cell: "a" }, title: "A", cellKind: "assembly", children: [{ cell: "b", qty: 2 }] };
+const old = { ...cell, itemKind: "assembly", children: [{ cell: "b", item: "b", qty: 2 }] };
+
+it("is version 44 (batch 36 Y harness drawings, Niulang 0235; 43 batch 34 e2 route.cables, k5; 42 batch 34 w1 items.list views, Q0029; 41 batch 33 n4 library cells, Niulang 0229; 40 batch 33 n2 route length and drive sweep, Q0025; 39 batch 33 routes, Q0025; 38 batch 30 noBody, Niulang 0228; 37 batch 28 colours, D0227; 36 one-node intent, Q0013; 35 assembly.get row, Q0007), the old names kept one more version", () => expect(NIULANG_SESSION_API_VERSION).toBe(44));
+
+it("items.list rows get itemKind", () => {
+  expect(legacyCellFields("items.list", [{ id: "a", title: "A", cellKind: "board", dir: "x" }])).toEqual([{ id: "a", title: "A", cellKind: "board", itemKind: "board", dir: "x" }]);
+});
+
+it("item.get, assembly.get (and its instances) and assembly answers get itemKind and children[].item", () => {
+  expect(legacyCellFields("item.get", { item: cell, dir: "x", bodies: [] })).toEqual({ item: old, dir: "x", bodies: [] });
+  expect(legacyCellFields("assembly.get", { item: cell, instances: [{ id: "i", view: { item: cell, bodies: [] } }] })).toEqual({ item: old, instances: [{ id: "i", view: { item: old, bodies: [] } }] });
+  expect(legacyCellFields("mate.add", { ok: true, assembly: { item: cell, assembly: { id: "a" } } })).toEqual({ ok: true, assembly: { item: old, assembly: { id: "a" } } });
+});
+
+it("leaves other answers as they are", () => {
+  expect(legacyCellFields("clash.check", { item: "a", pairs: [] })).toEqual({ item: "a", pairs: [] });
+  expect(legacyCellFields("export.mesh", "path.stl")).toBe("path.stl");
+});

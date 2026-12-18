@@ -1,0 +1,24 @@
+{"kind":"vocabulary","schemaVersion":1}
+{"id":"kind:attempt","kind":"kind","word":"attempt","definition":"What was tried, where (tag tried/<slug>), the evidence, the outcome and why. Always on main.","fields":{"outcome":"what happened","where":"tried/<slug>","why":"why it was dropped or kept"}}
+{"id":"kind:behaviour","kind":"kind","word":"behaviour","definition":"How it works, what it does to the signal."}
+{"id":"kind:decision","kind":"kind","word":"decision","definition":"Why something is the way it is: a small one as a line, a big one as knowledge/decisions/NNNN-slug.md.","fields":{"alternatives":"what else was considered","consequences":"what follows","context":"why it came up","title":"the choice"}}
+{"id":"kind:doubt","kind":"kind","word":"doubt","definition":"A doubt about other nodes or a selector (an instrument over a time window); those then show as doubtful.","fields":{"instrument":"the instrument doubted","window":"[from, to] dates"}}
+{"id":"kind:equation","kind":"kind","word":"equation","definition":"A governing equation in LaTeX, what its symbols mean, what it assumes.","fields":{"equation":"latex, where, model, assumptions"}}
+{"id":"kind:expected","kind":"kind","word":"expected","definition":"A value to measure, with how it was obtained.","fields":{"expected":"quantity, unit, nominal / min / max, condition, method"}}
+{"id":"kind:fact","kind":"kind","word":"fact","definition":"Niulang: a value about a part (a height above the board).","fields":{"claims":"values the engine compares"}}
+{"id":"kind:failure","kind":"kind","word":"failure","definition":"What goes wrong if it fails or drifts, and the symptoms."}
+{"id":"kind:fault-note","kind":"kind","word":"fault-note","definition":"A person's or agent's change to a generated FMEA row (severity, a note, a dispute), keyed by the row's id.","fields":{"dispute":"why not","level":"a check of the row","row":"the FMEA row's id","severity":"1–10"}}
+{"id":"kind:group","kind":"kind","word":"group","definition":"Parts, pins and nets that work as one function; members inherit its facts.","fields":{"function":"what kind of function","parent":"the group it is inside"}}
+{"id":"kind:intent","kind":"kind","word":"intent","definition":"Niulang: what a feature or body is for.","deprecated":"use role"}
+{"id":"kind:interface","kind":"kind","word":"interface","definition":"Something that must line up between two cells or views (a board's hole on a standoff).","fields":{"sides":"each side's cell and what on it","tolerance":"mm"}}
+{"id":"kind:measurement","kind":"kind","word":"measurement","definition":"A dimension or reading kept with the design."}
+{"id":"kind:note","kind":"kind","word":"note","definition":"Anything else worth knowing."}
+{"id":"kind:observation","kind":"kind","word":"observation","definition":"What was seen on a unit, by whom, how (qualitative or measured), with the instrument and its calibration then.","fields":{"calibration":"its state then","conditions":"under what","instrument":"its id","method":"qualitative / measured","unit":"the unit's serial","value":"the reading, if any"}}
+{"id":"kind:release-rules","kind":"kind","word":"release-rules","definition":"Which parts and groups are critical for a release, and whether blockers stop an export."}
+{"id":"kind:role","kind":"kind","word":"role","definition":"What a part, pin, net or group is for (\"grid leak for V1A\"): an interpretation, not a decision."}
+{"id":"kind:walkthrough","kind":"kind","word":"walkthrough","definition":"An ordered tour through the schematic, played like slides.","fields":{"steps":"anchor, title, text, highlight"}}
+{"id":"relation:because","kind":"relation","word":"because","definition":"The decision behind this node."}
+{"id":"relation:doubts","kind":"relation","word":"doubts","definition":"What a doubt is about."}
+{"id":"relation:evidence","kind":"relation","word":"evidence","definition":"A sim, reading or measurement that supports it."}
+{"id":"relation:parent","kind":"relation","word":"parent","definition":"The group this group is inside."}
+{"id":"relation:supersedes","kind":"relation","word":"supersedes","definition":"The node this one replaces (it stays, superseded)."}

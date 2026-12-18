@@ -1,0 +1,28 @@
+{
+  "name": "@zhinu/mcp",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "MCP bridge: lets AI agents (Claude Code, local models, …) work in a live Zhinü session",
+  "bin": {
+    "zhinu-mcp": "./src/main.ts",
+    "zhinu-kb-mcp": "./src/kb-main.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.32.2",
+    "@zhinu/agent": "workspace:*",
+    "@zhinu/core": "workspace:*",
+    "@zhinu/kb": "workspace:*",
+    "@zhinu/kb-host": "workspace:*",
+    "@zhinu/kb-zhinu": "workspace:*",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@types/node": "^24.19.2",
+    "@zhinu/server": "workspace:*"
+  }
+}

@@ -1,0 +1,133 @@
+%PDF-1.4
+%‚„œ”
+1 0 obj
+<< /Type /Catalog /Pages 2 0 R >>
+endobj
+2 0 obj
+<< /Type /Pages /Kids [6 0 R] /Count 1 >>
+endobj
+3 0 obj
+<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>
+endobj
+4 0 obj
+<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding >>
+endobj
+5 0 obj
+<< /Length 4591 >>
+stream
+1 w 50 696 m 562 696 l S
+0.5 w 50 615 m 320 615 l S
+0.5 w 50 603.2 m 320 603.2 l S
+0.25 w 50 590.4 m 320 590.4 l S
+0.25 w 50 577.6 m 320 577.6 l S
+0.25 w 50 564.8 m 320 564.8 l S
+0.25 w 50 552 m 320 552 l S
+0.25 w 50 539.2 m 320 539.2 l S
+0.25 w 50 526.4 m 320 526.4 l S
+0.25 w 50 513.6 m 320 513.6 l S
+0.25 w 50 500.8 m 320 500.8 l S
+0.5 w 50 385 m 620 385 l S
+0.5 w 50 373.2 m 620 373.2 l S
+0.25 w 50 360.4 m 620 360.4 l S
+0.25 w 50 347.6 m 620 347.6 l S
+0.25 w 50 334.8 m 620 334.8 l S
+0.25 w 50 322 m 620 322 l S
+0.25 w 50 298.4 m 620 298.4 l S
+BT /F2 20 Tf 1 0 0 1 50 736 Tm (ZA6202) Tj ET
+BT /F2 12 Tf 1 0 0 1 50 716.4 Tm (Dual 1-MHz Rail-to-Rail Operational Amplifier) Tj ET
+BT /F1 8 Tf 1 0 0 1 50 701.6 Tm (Zhinu Test Semiconductor - test datasheet for Zhinu \(not a real part\)) Tj ET
+BT /F2 11 Tf 1 0 0 1 50 623.2 Tm (Pin Functions) Tj ET
+BT /F2 8 Tf 1 0 0 1 50 605.6 Tm (PIN NO.) Tj ET
+BT /F2 8 Tf 1 0 0 1 100 605.6 Tm (NAME) Tj ET
+BT /F2 8 Tf 1 0 0 1 160 605.6 Tm (I/O) Tj ET
+BT /F2 8 Tf 1 0 0 1 200 605.6 Tm (DESCRIPTION) Tj ET
+BT /F1 8 Tf 1 0 0 1 50 594.8 Tm (1) Tj ET
+BT /F1 8 Tf 1 0 0 1 100 594.8 Tm (OUTA) Tj ET
+BT /F1 8 Tf 1 0 0 1 160 594.8 Tm (O) Tj ET
+BT /F1 8 Tf 1 0 0 1 200 594.8 Tm (Output, channel A) Tj ET
+BT /F1 8 Tf 1 0 0 1 50 582 Tm (2) Tj ET
+BT /F1 8 Tf 1 0 0 1 100 582 Tm (-INA) Tj ET
+BT /F1 8 Tf 1 0 0 1 160 582 Tm (I) Tj ET
+BT /F1 8 Tf 1 0 0 1 200 582 Tm (Inverting input, channel A) Tj ET
+BT /F1 8 Tf 1 0 0 1 50 569.2 Tm (3) Tj ET
+BT /F1 8 Tf 1 0 0 1 100 569.2 Tm (+INA) Tj ET
+BT /F1 8 Tf 1 0 0 1 160 569.2 Tm (I) Tj ET
+BT /F1 8 Tf 1 0 0 1 200 569.2 Tm (Noninverting input, channel A) Tj ET
+BT /F1 8 Tf 1 0 0 1 50 556.4 Tm (4) Tj ET
+BT /F1 8 Tf 1 0 0 1 100 556.4 Tm (V-) Tj ET
+BT /F1 8 Tf 1 0 0 1 160 556.4 Tm (-) Tj ET
+BT /F1 8 Tf 1 0 0 1 200 556.4 Tm (Negative supply or ground) Tj ET
+BT /F1 8 Tf 1 0 0 1 50 543.6 Tm (5) Tj ET
+BT /F1 8 Tf 1 0 0 1 100 543.6 Tm (+INB) Tj ET
+BT /F1 8 Tf 1 0 0 1 160 543.6 Tm (I) Tj ET
+BT /F1 8 Tf 1 0 0 1 200 543.6 Tm (Noninverting input, channel B) Tj ET
+BT /F1 8 Tf 1 0 0 1 50 530.8 Tm (6) Tj ET
+BT /F1 8 Tf 1 0 0 1 100 530.8 Tm (-INB) Tj ET
+BT /F1 8 Tf 1 0 0 1 160 530.8 Tm (I) Tj ET
+BT /F1 8 Tf 1 0 0 1 200 530.8 Tm (Inverting input, channel B) Tj ET
+BT /F1 8 Tf 1 0 0 1 50 518 Tm (7) Tj ET
+BT /F1 8 Tf 1 0 0 1 100 518 Tm (OUTB) Tj ET
+BT /F1 8 Tf 1 0 0 1 160 518 Tm (O) Tj ET
+BT /F1 8 Tf 1 0 0 1 200 518 Tm (Output, channel B) Tj ET
+BT /F1 8 Tf 1 0 0 1 50 505.2 Tm (8) Tj ET
+BT /F1 8 Tf 1 0 0 1 100 505.2 Tm (V+) Tj ET
+BT /F1 8 Tf 1 0 0 1 160 505.2 Tm (-) Tj ET
+BT /F1 8 Tf 1 0 0 1 200 505.2 Tm (Positive supply) Tj ET
+BT /F1 9 Tf 1 0 0 1 50 454.8 Tm (Package: SOIC-8 \(D\)) Tj ET
+BT /F2 11 Tf 1 0 0 1 50 413.2 Tm (Electrical Characteristics) Tj ET
+BT /F1 8 Tf 1 0 0 1 50 399.6 Tm (VS = 5 V, TA = 25 C, RL = 10 kohm connected to VS/2 \(unless otherwise noted\)) Tj ET
+BT /F2 8 Tf 1 0 0 1 50 375.6 Tm (PARAMETER) Tj ET
+BT /F2 8 Tf 1 0 0 1 180 375.6 Tm (SYMBOL) Tj ET
+BT /F2 8 Tf 1 0 0 1 225 375.6 Tm (CONDITIONS) Tj ET
+BT /F2 8 Tf 1 0 0 1 380 375.6 Tm (MIN) Tj ET
+BT /F2 8 Tf 1 0 0 1 420 375.6 Tm (TYP) Tj ET
+BT /F2 8 Tf 1 0 0 1 460 375.6 Tm (MAX) Tj ET
+BT /F2 8 Tf 1 0 0 1 500 375.6 Tm (UNIT) Tj ET
+BT /F1 8 Tf 1 0 0 1 50 364.8 Tm (Input offset voltage) Tj ET
+BT /F1 8 Tf 1 0 0 1 180 364.8 Tm (VOS) Tj ET
+BT /F1 8 Tf 1 0 0 1 225 364.8 Tm (VCM = VS/2) Tj ET
+BT /F1 8 Tf 1 0 0 1 420 364.8 Tm (0.5) Tj ET
+BT /F1 8 Tf 1 0 0 1 460 364.8 Tm (3) Tj ET
+BT /F1 8 Tf 1 0 0 1 500 364.8 Tm (mV) Tj ET
+BT /F1 8 Tf 1 0 0 1 50 352 Tm (Open-loop voltage gain) Tj ET
+BT /F1 8 Tf 1 0 0 1 180 352 Tm (AOL) Tj ET
+BT /F1 8 Tf 1 0 0 1 225 352 Tm (0.1 V < VO < 4.9 V) Tj ET
+BT /F1 8 Tf 1 0 0 1 380 352 Tm (90) Tj ET
+BT /F1 8 Tf 1 0 0 1 420 352 Tm (100) Tj ET
+BT /F1 8 Tf 1 0 0 1 500 352 Tm (dB) Tj ET
+BT /F1 8 Tf 1 0 0 1 50 339.2 Tm (Gain-bandwidth product) Tj ET
+BT /F1 8 Tf 1 0 0 1 180 339.2 Tm (GBW) Tj ET
+BT /F1 8 Tf 1 0 0 1 225 339.2 Tm (CL = 10 pF) Tj ET
+BT /F1 8 Tf 1 0 0 1 420 339.2 Tm (1) Tj ET
+BT /F1 8 Tf 1 0 0 1 500 339.2 Tm (MHz) Tj ET
+BT /F1 8 Tf 1 0 0 1 50 326.4 Tm (Slew rate) Tj ET
+BT /F1 8 Tf 1 0 0 1 180 326.4 Tm (SR) Tj ET
+BT /F1 8 Tf 1 0 0 1 225 326.4 Tm (G = +1, 2-V step) Tj ET
+BT /F1 8 Tf 1 0 0 1 420 326.4 Tm (0.6) Tj ET
+BT /F1 8 Tf 1 0 0 1 500 326.4 Tm (V/us) Tj ET
+BT /F1 8 Tf 1 0 0 1 50 313.6 Tm (Quiescent current per) Tj ET
+BT /F1 8 Tf 1 0 0 1 50 302.8 Tm (amplifier) Tj ET
+BT /F1 8 Tf 1 0 0 1 180 313.6 Tm (IQ) Tj ET
+BT /F1 8 Tf 1 0 0 1 225 313.6 Tm (VDD = 5 V, IO = 0 mA) Tj ET
+BT /F1 8 Tf 1 0 0 1 420 313.6 Tm (0.5) Tj ET
+BT /F1 8 Tf 1 0 0 1 460 313.6 Tm (0.75) Tj ET
+BT /F1 8 Tf 1 0 0 1 500 313.6 Tm (mA) Tj ET
+endstream
+endobj
+6 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 3 0 R /F2 4 0 R >> >> /Contents 5 0 R >>
+endobj
+xref
+0 7
+0000000000 65535 f 
+0000000015 00000 n 
+0000000064 00000 n 
+0000000121 00000 n 
+0000000218 00000 n 
+0000000320 00000 n 
+0000004963 00000 n 
+trailer
+<< /Size 7 /Root 1 0 R >>
+startxref
+5099
+%%EOF

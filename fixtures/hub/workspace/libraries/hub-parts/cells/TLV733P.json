@@ -1,0 +1,163 @@
+{
+  "datasheet": "datasheets/tlv733p.pdf",
+  "defaultPackage": "SOT-23-5",
+  "description": "",
+  "keywords": [
+    "ic",
+    "tlv733p"
+  ],
+  "kind": "ic",
+  "name": "TLV733P",
+  "packages": {
+    "SOT-23-5": {
+      "footprint": "Zhinu_Datasheet:TLV733P_SOT-23-5"
+    }
+  },
+  "parameters": {
+    "value": {
+      "default": "TLV733P",
+      "description": "Value on the schematic",
+      "field": "Value",
+      "fixed": true
+    }
+  },
+  "provenance": {
+    "createdAt": "2026-11-27T06:34:31.257Z",
+    "createdBy": {
+      "id": "hub-dry-run-3003e9e1",
+      "kind": "agent",
+      "model": "claude-opus-5-5",
+      "onBehalfOf": "Ben",
+      "provider": "anthropic (cloud)",
+      "role": "engineer"
+    },
+    "origin": "ai",
+    "verification": {
+      "history": [],
+      "level": "unverified",
+      "stale": false
+    },
+    "why": "Parts policy (D0238): symbol from the datasheet: proposal TLV733P, waiting for the person to keep; footprint generated from the package drawing: proposal TLV733P_SOT-23-5 (IPC-7351B gull wing, pitch ≥ 0.625 mm; kicad Package_TO_SOT_SMD:SOT-23-5: 10 differences, up to 0.225 mm), waiting for the person to keep; model: fitted, next: sim_model_fit TLV733P (add-on sim-models; runs ngspice)."
+  },
+  "sourcing": {
+    "alternates": [],
+    "distributors": {},
+    "mpn": "TLV733P"
+  },
+  "symbol": {
+    "fields": {
+      "Datasheet": "datasheets/tlv733p.pdf",
+      "Description": "",
+      "Footprint": "Zhinu_Datasheet:TLV733P_SOT-23-5",
+      "Reference": "U",
+      "Value": "TLV733P"
+    },
+    "graphics": [
+      {
+        "a": {
+          "x": -5.08,
+          "y": 7.62
+        },
+        "b": {
+          "x": 5.08,
+          "y": -7.62
+        },
+        "bodyStyle": 1,
+        "fill": "background",
+        "kind": "rect",
+        "unit": 1,
+        "width": 0.254
+      }
+    ],
+    "libId": "hub-parts:TLV733P",
+    "pinNames": {
+      "hidden": false,
+      "offset": 0.508
+    },
+    "pinNumbersHidden": false,
+    "pins": [
+      {
+        "angle": 0,
+        "at": {
+          "x": -7.62,
+          "y": 1.27
+        },
+        "bodyStyle": 1,
+        "hidden": false,
+        "length": 2.54,
+        "name": "IN",
+        "nameSize": 1.27,
+        "number": "1",
+        "numberSize": 1.27,
+        "type": "power_in",
+        "unit": 1
+      },
+      {
+        "angle": 90,
+        "at": {
+          "x": 0,
+          "y": -10.16
+        },
+        "bodyStyle": 1,
+        "hidden": false,
+        "length": 2.54,
+        "name": "GND",
+        "nameSize": 1.27,
+        "number": "2",
+        "numberSize": 1.27,
+        "type": "power_in",
+        "unit": 1
+      },
+      {
+        "angle": 0,
+        "at": {
+          "x": -7.62,
+          "y": -1.27
+        },
+        "bodyStyle": 1,
+        "hidden": false,
+        "length": 2.54,
+        "name": "EN",
+        "nameSize": 1.27,
+        "number": "3",
+        "numberSize": 1.27,
+        "type": "input",
+        "unit": 1
+      },
+      {
+        "angle": 180,
+        "at": {
+          "x": 7.62,
+          "y": 1.27
+        },
+        "bodyStyle": 1,
+        "hidden": false,
+        "length": 2.54,
+        "name": "NC",
+        "nameSize": 1.27,
+        "number": "4",
+        "numberSize": 1.27,
+        "type": "no_connect",
+        "unit": 1
+      },
+      {
+        "angle": 180,
+        "at": {
+          "x": 7.62,
+          "y": -1.27
+        },
+        "bodyStyle": 1,
+        "hidden": false,
+        "length": 2.54,
+        "name": "OUT",
+        "nameSize": 1.27,
+        "number": "5",
+        "numberSize": 1.27,
+        "type": "power_out",
+        "unit": 1
+      }
+    ],
+    "power": "none",
+    "unitCount": 1
+  }
+}

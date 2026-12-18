@@ -1,0 +1,69 @@
+/** What the chat loop needs from a model provider (D0025). */
+import type { ChatEvent } from "@zhinu/core";
+import type { ToolDef } from "../tools.ts";
+
+export type { ChatEvent };
+
+/** A permission prompt as the provider got it (Claude Code's `can_use_tool` control request). */
+export interface PermissionAsk {
+  tool: string;
+  input: unknown;
+  /** Claude Code's own words for it (`description`, `decision_reason`), when given. */
+  reason?: string;
+}
+
+export type PermissionReply = { behavior: "allow" } | { behavior: "deny"; message: string };
+
+/** An image shown to the model with a message (D0074): the view with the person's ink. */
+export interface ChatImage {
+  mediaType: "image/png" | "image/jpeg";
+  /** base64, no data: prefix */
+  data: string;
+}
+
+export interface TurnContext {
+  system: string;
+  /** The part of `system` that changes between messages (e.g. the unit on the bench, D0070), for providers with a fixed prompt. */
+  context?: string;
+  /**
+   * The add-on prompt sections in `system` (D0225), for providers with a fixed prompt of their own (Claude Code):
+   * they must pass these on too, or an add-on's instructions never reach the model (batch 11 item 7, D0258).
+   */
+  addons?: string;
+  tools: ToolDef[];
+  runTool(name: string, args: unknown): Promise<{ text: string; isError: boolean; images?: ChatImage[] }>;
+  emit(e: ChatEvent): void;
+  signal: AbortSignal;
+  /** Most model round trips per user message (tool loops stop here). */
+  maxSteps: number;
+  /**
+   * A tool of the provider's own wants the person's yes (Claude Code's permission prompts, Qixi Q0015): the host shows a
+   * card and resolves with the answer. `signal` aborts when the provider takes the question back. Absent: refused.
+   */
+  askPermission?(req: PermissionAsk, signal: AbortSignal): Promise<PermissionReply>;
+  /** Tokens used by one model call, for providers that report them (session map, D0078). */
+  usage?(u: { input: number; output: number }): void;
+}
+
+/** A conversation with one model. Each provider keeps its own native history. */
+export interface ChatModel {
+  /**
+   * Run one user message to completion (including any tool calls). `images`
+   * go with it to models that can see them; a provider that can't sends the
+   * text only and says so with an "info" event (D0074).
+   */
+  send(text: string, ctx: TurnContext, images?: ChatImage[]): Promise<void>;
+  /**
+   * Whether this model calls tools (false: its server refused them, so it answers in words only). Undefined: assumed
+   * yes. The answer check (D0494) and its retry are skipped for a model that can't.
+   */
+  callsTools?(): boolean;
+  /** Forget the conversation (and stop anything it keeps running). */
+  reset(): void;
+  /** Stop anything kept running between messages, keeping the conversation (a model used once, D0155). */
+  close?(): void;
+  /** The provider's own id for this conversation, for picking it up again after a restart (Claude Code, D0155). */
+  conversationId?(): string | undefined;
+  /** Continue the conversation with this id on the next message. */
+  resume?(id: string): void;
+}

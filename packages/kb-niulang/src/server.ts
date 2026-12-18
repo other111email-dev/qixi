@@ -1,0 +1,112 @@
+#!/usr/bin/env node
+/**
+ * Niulang's small HTTP server (Niulang D0008, Node `http`, no framework):
+ *   POST /rpc            { method, params } → { result } | { error: { message } }
+ *   GET  /kb-file/<path> a file under the knowledge base root (STEP files for the viewer)
+ *
+ * Root from NIULANG_KB (default: the fixture), port from NIULANG_PORT (default
+ * 5184), localhost only. `niulangRequestHandler` is the same thing as a
+ * Connect-style middleware, for the app's Vite dev server.
+ */
+import { createReadStream, existsSync, statSync } from "node:fs";
+import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
+import { join, normalize, relative, resolve, sep } from "node:path";
+import { call, type HandlerOptions, makeHandlers, NotFound } from "./handlers.ts";
+
+const MAX_BODY = 1 << 20;
+const TYPES: Record<string, string> = { step: "model/step", stp: "model/step", json: "application/json", md: "text/markdown; charset=utf-8", kicad_pcb: "text/plain; charset=utf-8" };
+
+function readBody(req: IncomingMessage): Promise<string> {
+  return new Promise((ok, fail) => {
+    let size = 0;
+    const chunks: Buffer[] = [];
+    req.on("data", (c: Buffer) => {
+      size += c.length;
+      if (size > MAX_BODY) {
+        fail(new Error("request too large"));
+        req.destroy();
+      } else chunks.push(c);
+    });
+    req.on("end", () => ok(Buffer.concat(chunks).toString("utf8")));
+    req.on("error", fail);
+  });
+}
+
+function send(res: ServerResponse, status: number, body: unknown) {
+  res.writeHead(status, { "content-type": "application/json" });
+  res.end(JSON.stringify(body));
+}
+
+/** A file under root by its relative path; undefined for anything outside root, hidden (dot) paths or the index. */
+export function kbFile(root: string, rel: string): string | undefined {
+  let p: string;
+  try {
+    p = decodeURIComponent(rel);
+  } catch {
+    return undefined;
+  }
+  const abs = resolve(root, normalize(p));
+  const r = relative(resolve(root), abs);
+  if (!r || r.startsWith("..") || r.split(sep).some((s) => s.startsWith(".")) || r.startsWith(`_kb${sep}index`)) return undefined;
+  return existsSync(abs) && statSync(abs).isFile() ? abs : undefined;
+}
+
+/** Handles /rpc and /kb-file/…; calls `next` (if given) for anything else. */
+export function niulangRequestHandler(rootArg: string, opts: HandlerOptions = {}) {
+  const root = resolve(rootArg);
+  const h = makeHandlers(root, opts);
+  return async (req: IncomingMessage, res: ServerResponse, next?: () => void) => {
+    const url = new URL(req.url ?? "/", "http://localhost");
+    if (url.pathname === "/rpc") {
+      if (req.method !== "POST") return send(res, 405, { error: { message: "POST { method, params } to /rpc" } });
+      let msg: { method?: unknown; params?: unknown };
+      try {
+        msg = JSON.parse(await readBody(req)) as typeof msg;
+      } catch (e) {
+        return send(res, 400, { error: { message: `not JSON: ${(e as Error).message}` } });
+      }
+      if (typeof msg?.method !== "string") return send(res, 400, { error: { message: "missing method" } });
+      try {
+        return send(res, 200, { result: await call(h, msg.method, msg.params) });
+      } catch (e) {
+        return send(res, e instanceof NotFound ? 404 : 400, { error: { message: (e as Error).message } });
+      }
+    }
+    if (url.pathname.startsWith("/kb-file/")) {
+      if (req.method !== "GET" && req.method !== "HEAD") return send(res, 405, { error: { message: "GET only" } });
+      const abs = kbFile(root, url.pathname.slice("/kb-file/".length));
+      if (!abs) return send(res, 404, { error: { message: "no such file in the knowledge base" } });
+      const ext = abs.slice(abs.lastIndexOf(".") + 1).toLowerCase();
+      res.writeHead(200, { "content-type": TYPES[ext] ?? "application/octet-stream", "content-length": statSync(abs).size, "cache-control": "no-cache" });
+      if (req.method === "HEAD") return res.end();
+      createReadStream(abs).pipe(res);
+      return;
+    }
+    if (next) return next();
+    send(res, 404, { error: { message: "Niulang serves POST /rpc and GET /kb-file/<path>" } });
+  };
+}
+
+export const DEFAULT_KB = join(import.meta.dirname, "../../../fixtures/niulang/ecc83-kb");
+
+export function startServer(opts: { root?: string; port?: number; host?: string } = {}): Promise<Server> {
+  const root = opts.root ?? process.env.NIULANG_KB ?? DEFAULT_KB;
+  const port = opts.port ?? Number(process.env.NIULANG_PORT ?? 5184);
+  const handle = niulangRequestHandler(root);
+  const server = createServer((req, res) => {
+    handle(req, res).catch((e: unknown) => send(res, 500, { error: { message: (e as Error).message } }));
+  });
+  return new Promise((ok, fail) => {
+    server.once("error", fail);
+    server.listen(port, opts.host ?? "127.0.0.1", () => ok(server));
+  });
+}
+
+if (import.meta.main) {
+  const s = await startServer();
+  const a = s.address();
+  console.log(`Niulang server on http://127.0.0.1:${typeof a === "object" && a ? a.port : "?"} (knowledge base ${resolve(process.env.NIULANG_KB ?? DEFAULT_KB)})`);
+  const stop = () => s.close(() => process.exit(0));
+  process.on("SIGINT", stop);
+  process.on("SIGTERM", stop);
+}

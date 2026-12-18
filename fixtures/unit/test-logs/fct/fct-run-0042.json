@@ -1,0 +1,9 @@
+{
+  "serial": "B-1001-2",
+  "station": "FCT-1",
+  "at": "2026-11-13T16:40:00Z",
+  "tests": [
+    { "name": "gain 1 kHz", "status": "pass", "value": 20.1, "min": 19.5, "max": 20.5, "units": "dB" },
+    { "name": "THD+N", "status": "pass", "value": 0.004, "max": 0.01, "units": "%" }
+  ]
+}

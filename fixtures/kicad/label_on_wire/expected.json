@@ -1,0 +1,56 @@
+{
+  "description": "Label rules found by testing against kicad-cli: a label alone in the middle of a wire connects to it; a label sitting on a pin attaches to the pin, not to a wire running through that pin.",
+  "generatedBy": "fixtures/kicad/build.ts",
+  "nets": [
+    {
+      "name": "",
+      "nodes": [
+        "R1.2",
+        "R2.1"
+      ]
+    },
+    {
+      "name": "",
+      "nodes": [
+        "R4.1",
+        "R5.1"
+      ]
+    },
+    {
+      "name": "",
+      "nodes": [
+        "R1.1"
+      ]
+    },
+    {
+      "name": "",
+      "nodes": [
+        "R2.2"
+      ]
+    },
+    {
+      "name": "",
+      "nodes": [
+        "R3.1"
+      ]
+    },
+    {
+      "name": "",
+      "nodes": [
+        "R3.2"
+      ]
+    },
+    {
+      "name": "",
+      "nodes": [
+        "R4.2"
+      ]
+    },
+    {
+      "name": "",
+      "nodes": [
+        "R5.2"
+      ]
+    }
+  ]
+}

@@ -1,0 +1,6 @@
+[
+  [
+    { "tool": "set_preference", "args": { "gridBackground": { "schematic": true, "layout": true } } },
+    { "text": "Done: the grid is on behind the schematic and the 2D layout." }
+  ]
+]

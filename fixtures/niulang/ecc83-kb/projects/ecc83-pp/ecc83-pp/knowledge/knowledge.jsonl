@@ -1,0 +1,2 @@
+{"kind":"knowledge","schemaVersion":1}
+{"id":"fact-ecc83-u1-height","kind":"fact","about":[{"alias":"U1","footprint":"ecc83-pp/U1"},{"alias":"ECC83 push-pull preamp board","context":true,"item":"ecc83-pp"}],"title":"U1 (the ECC83 valve) stands 56 mm above the board","text":"Seated valve about 49 mm plus a PCB socket of about 7 mm. A fixture value for the demo, not from a datasheet.","claims":{"height-mm":56},"prov":{"by":"claude-opus-5-5","at":"2026-11-24T00:00:00Z","origin":"ai","verification":{"level":"unverified"}}}

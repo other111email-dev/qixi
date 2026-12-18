@@ -1,0 +1,6 @@
+[
+  [
+    { "tool": "show_probe", "args": { "red": "J1.A9", "black": "J1.A12", "instrument": "dc_volts", "expected": { "value": 5, "tolerance": 0.05, "unit": "V" }, "conditions": ["USB plugged in"] } },
+    { "text": "That's VBUS against ground at the connector; the card under this answer shows where." }
+  ]
+]

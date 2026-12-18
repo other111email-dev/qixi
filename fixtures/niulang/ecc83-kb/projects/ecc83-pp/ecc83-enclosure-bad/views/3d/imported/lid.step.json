@@ -1,0 +1,23 @@
+{
+  "id": "body-ecc83-enclosure-bad-lid",
+  "kind": "mechanical-body",
+  "schemaVersion": 1,
+  "is": {
+    "body": "body-ecc83-enclosure-bad-lid"
+  },
+  "title": "ECC83 enclosure (bad): lid",
+  "units": "mm",
+  "stepHash": "308266f55763e9ac",
+  "about": [
+    {
+      "item": "ecc83-enclosure-bad"
+    }
+  ],
+  "provenance": {
+    "by": "claude-opus-5-5",
+    "at": "2026-11-24T00:00:00Z",
+    "origin": "ai",
+    "verified": false,
+    "note": "written by fixtures/niulang/build.ts (batch 8, directed by Ben)"
+  }
+}

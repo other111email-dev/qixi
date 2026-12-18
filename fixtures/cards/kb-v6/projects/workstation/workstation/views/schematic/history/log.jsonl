@@ -1,0 +1,2 @@
+{"batch":1,"from":"2026-12-06T10:35:12.538Z","to":"2026-12-06T10:35:12.538Z","actor":{"kind":"human","id":"fixture","role":"engineer"},"changes":[{"text":"created design \"workstation\""}]}
+{"batch":2,"from":"2026-12-06T10:35:12.580Z","to":"2026-12-06T10:35:12.592Z","actor":{"kind":"human","id":"fixture","role":"engineer"},"changes":[{"text":"placed Zhinu_Blocks:board-1","why":"place board-1 as a block"},{"text":"placed Zhinu_Blocks:card-a","why":"place card-a as a block"}]}

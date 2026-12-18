@@ -1,0 +1,94 @@
+export * from "./adapters.ts";
+// The file explorer (Zhinü D0139, moved here in batch 9, D0227).
+export * from "./Explorer.tsx";
+// The shared Open… dialog (batch 31 f4 / f7, Q0017): Recent runs, Cells, Knowledge base, This computer.
+export * from "./OpenDialog.tsx";
+// Deleting from Files, the same in both apps (batch 31 f10, Q0017).
+export * from "./DeleteDialog.tsx";
+// The Items tree (Zhinü D0298, batch 12).
+export * from "./ItemsTree.tsx";
+// A cell's rows in the Workspace tree: its views, the same in both apps (batch 34 w1, Q0029).
+export * from "./view-rows.ts";
+// The Knowledge window: a cell's wiki, the same in both apps (Qixi Q0043, batch 38 b6).
+export * from "./knowledge/KnowledgeWindow.tsx";
+// The ink layer (Zhinü D0073, D0074, D0107, D0128; moved here in batch 9, D0227).
+export * from "./ink/draw.ts";
+export * from "./ink/playback.ts";
+export * from "./ink/draw-mode.ts";
+export * from "./ink/InkLayer.tsx";
+export * from "./ink/InkSurface.tsx";
+export * from "./ink/PanelInkTarget.tsx";
+export * from "./ink/design-target.ts";
+export * from "./ink/file-ink.ts";
+export * from "./ink/UniversalInk.tsx";
+export * from "./ink/DrawTools.tsx";
+// The chat core (Zhinü D0025, D0074, D0137, D0144; moved here in batch 9, D0227).
+export * from "./chat/chat-store.ts";
+export * from "./chat/commands.ts";
+export * from "./chat/queue.ts";
+export * from "./chat/images.ts";
+export * from "./chat/Markdown.tsx";
+export * from "./chat/agent-modes.ts";
+export * from "./chat/Chat.tsx";
+export * from "./chat/ChatChats.tsx";
+export * from "./chat/chat-bar.ts";
+// The whiteboard's drawing core and a whiteboard over a WhiteboardStore (Zhinü D0142, D0173; shared in batch 9, D0228).
+export * from "./whiteboard/view.ts";
+export * from "./whiteboard/draw.ts";
+export * from "./whiteboard/editor.ts";
+export * from "./whiteboard/first.ts";
+export * from "./whiteboard/Whiteboard.tsx";
+export * from "./ink/ink-ops.ts";
+export * from "./ink/across-store.ts";
+// The chat's microphone and camera (Zhinü D0036, D0144, D0145; shared in batch 10, D0234).
+export * from "./media/voice.ts";
+export * from "./media/Mic.tsx";
+export * from "./media/camera.ts";
+export * from "./media/CameraCapture.tsx";
+// The session map (Zhinü D0078, D0150, D0160; shared in batch 10, D0234).
+export * from "./session-map/SessionMap.tsx";
+export * from "./session-map/leaves.ts";
+// The app shell (batch 10 item 4, D0234): the top bar both tools share, and the tool manifest.
+export * from "./shell/ShellBar.tsx";
+// The design dropdown both tools share (batch 12 item 9, Zhinü D0294).
+export * from "./shell/DesignPicker.tsx";
+export * from "./shell/picker-sections.ts";
+// Find a cell… and the Add a cell form's shell, with the one cell search (batch 26 d9 / d14, Niulang 0221).
+// Only names the shared cell search (./cells/cell-search.ts, D0469) doesn't also export: a named re-export would shadow its `export *` (the mockup check found pageItems and searchCells shadowed).
+export { capGroups, score as cellSearchScore, type SearchItem as CellSearchItem } from "./shell/cell-search.ts";
+export * from "./shell/CellFinder.tsx";
+export * from "./shell/AddCellForm.tsx";
+export * from "./shell/manifest.ts";
+// Window buttons, pop-outs and zoom per window (batch 11 item 8, Zhinü D0255, Niulang D0025).
+export * from "./shell/windows.tsx";
+// Showing never moves the view (Q0044): the edge marker and the other-sheet line.
+export * from "./edge-marker.tsx";
+export * from "./shell/popout-windows.ts";
+export * from "./shell/title-slots.ts";
+export * from "./shell/files-window.tsx";
+export * from "./shell/window-zoom.ts";
+// The key listener and the hotkey index (batch 11 item 9, Zhinü D0256, Niulang D0025).
+export * from "./shell/keys.ts";
+export * from "./shell/HotkeyIndex.tsx";
+// Commands by their words: the key strip and find a command (D0262, amending D0035), shared by every window.
+export * from "./commands/registry.ts";
+export * from "./commands/KeyStrip.tsx";
+// Settings, one window per tool (batch 12 item 13, Zhinü D0295–D0297, Niulang D0047–D0048).
+export * from "./settings/model.ts";
+export * from "./settings/Settings.tsx";
+export * from "./settings/sections.tsx";
+export * from "./settings/ModelSettings.tsx";
+export * from "./settings/commands.ts";
+export * from "./media/talk-ink.ts";
+export * from "./media/talk-send.ts";
+
+// The library view's inputs → output → card, shared by Zhinü and Niulang (Zhinü D0376, Niulang D0130).
+export * from "./library/CellFunction.tsx";
+export * from "./library/LibraryBrowser.tsx";
+// The library window's frame both apps use, and a splitter any window can use (batch 18, Zhinü D0382, Niulang D0134).
+export * from "./library/LibraryFrame.tsx";
+// "model not reported" beside a library entry's provenance (batch 37 s2).
+export * from "./library/model-note.tsx";
+export * from "./shell/Splitter.tsx";
+export * from "./cells/cell-search.ts";
+export * from "./cells/cell-name.ts";

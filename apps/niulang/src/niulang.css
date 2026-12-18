@@ -1,0 +1,295 @@
+/* Niulang's layout only (Niulang D0015). Look and colours come from @qixi/ui's style.css and the theme
+   variables of palettes/niulang.css: no own buttons, toggles or colours here (AGENTS.md "One look"). */
+.nl-side { overflow: auto; padding: 10px 12px; background: var(--bar); border-right: 1px solid var(--border); font-size: 13px; }
+.nl-info { border-right: 0; border-left: 1px solid var(--border); }
+.nl-side h3 { margin: 12px 0 6px; font-size: 12px; text-transform: uppercase; letter-spacing: 0.04em; color: var(--muted); display: flex; align-items: center; gap: 8px; }
+.nl-side section:first-child h3 { margin-top: 2px; }
+.nl-side p { margin: 4px 0 8px; }
+.nl-view { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
+.nl-canvas { position: relative; flex: 1; min-height: 0; overflow: hidden; }
+.nl-small { font-size: 11px; margin-top: 2px; }
+.nl-spacer, .nl-right { margin-left: auto !important; }
+/* Niulang's bar stays one line (batch 18 item 1, Niulang D0134): buttons keep their width and never wrap their
+   words; the item picker and the connection label give way first; the busy text fills the spacer, cut with …. */
+.niulang .bar { flex-wrap: nowrap; }
+.niulang .bar > button, .niulang .bar > select { flex: none; white-space: nowrap; }
+.niulang .bar .picker { flex: 0 1 auto; min-width: 120px; }
+.niulang .bar .picker-pill { min-width: 120px; max-width: 280px; }
+.niulang .bar .conn { flex: 0 1 auto; min-width: 40px; overflow: hidden; text-overflow: ellipsis; }
+.niulang .bar .nl-busy { flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; }
+.niulang .bar .status:empty { display: none; }
+.nl-sep { width: 1px; align-self: stretch; background: var(--border); margin: 2px 4px; }
+.nl-chips { display: flex; flex-wrap: wrap; gap: 4px; margin: 4px 0; }
+.nl-actions { display: flex; gap: 6px; margin-top: 6px; align-items: center; }
+.nl-form { display: flex; flex-direction: column; gap: 4px; cursor: default; }
+.nl-ref { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.nl-ref .nl-small { flex-basis: 100%; }
+.nl-across p { padding: 6px 8px; border: 1px solid var(--accent-pink); border-radius: 10px; background: var(--bg); }
+.nl-error { padding: 4px 16px; background: var(--bar); border-bottom: 1px solid var(--bad); font-size: 13px; }
+.nl-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 6px 10px; border-bottom: 1px solid var(--border); background: var(--bar); font-size: 13px; flex: none; }
+/* Batch 9 (Niulang D0018, D0019): windows in the dock. */
+.niulang .nl-side { height: 100%; box-sizing: border-box; border: 0; }
+.nl-view { height: 100%; }
+/* A 3D window (batch 26 d14): the white row with the cell pill, then the view with its pane. */
+.nl-view-win { display: flex; flex-direction: column; height: 100%; min-width: 0; min-height: 0; }
+.nl-view-win > .nl-view { flex: 1; min-height: 0; height: auto; }
+/* A narrow 3D window keeps its purple bar on one row (batch 26, M1 §3): its tabs (3D, a whiteboard, a sketch) shrink
+   and scroll, and Pop out / Maximise / Close stay on the right. Zhinü's narrow windows with tabs still wrap them onto a
+   row of their own (@qixi/ui style.css, D0139). */
+@container (max-width: 640px) {
+  .dv-groupview:has(.nl-view-win) > .dv-tabs-and-actions-container:has(.dv-tab + .dv-tab) { flex-wrap: nowrap; height: var(--dv-tabs-and-actions-container-height, 44px) !important; }
+  .dv-groupview:has(.nl-view-win) > .dv-tabs-and-actions-container:has(.dv-tab + .dv-tab) > .dv-scrollable { flex: 1 1 auto; order: 0; min-width: 0; height: auto; overflow-x: auto; scrollbar-width: none; }
+  .dv-groupview:has(.nl-view-win) > .dv-tabs-and-actions-container:has(.dv-tab + .dv-tab) > .dv-void-container { flex: 0 0 auto; }
+  .dv-groupview:has(.nl-view-win) > .dv-tabs-and-actions-container .dv-tab { min-width: 3.5em; }
+}
+.nl-chat, .nl-explorer, .nl-whiteboard, .nl-file { height: 100%; display: flex; flex-direction: column; min-height: 0; }
+.nl-chat > .chat, .nl-whiteboard > * { flex: 1; min-height: 0; }
+.nl-explorer { overflow: auto; }
+.nl-file .nl-pre { flex: 1; margin: 0; padding: 8px 12px; overflow: auto; font-size: 12px; line-height: 1.45; white-space: pre; }
+.nl-file .nl-md { flex: 1; overflow: auto; padding: 8px 14px; }
+.nl-settings { padding: 8px 12px; border-bottom: 1px solid var(--border); }
+.nl-settings label { display: flex; flex-direction: column; gap: 2px; font-size: 12px; }
+.nl-faded-ink { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 2; }
+/* Ink embedded in 3D (Niulang D0220): what the newest drawing at this camera was read as, and "Keep it flat". */
+.nl-ink-read { position: absolute; z-index: 3; left: 50%; bottom: 8px; transform: translateX(-50%); max-width: min(560px, 70%); display: flex; gap: 6px; align-items: center; padding: 4px 8px; border-radius: 12px; background: var(--bar); border: 1px solid var(--border); font-size: 12px; }
+.nl-ink-read-words { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.nl-back-views { position: absolute; z-index: 3; top: 8px; right: 8px; display: flex; gap: 6px; align-items: center; flex-wrap: wrap; padding: 4px 8px; border-radius: 12px; background: var(--bar); border: 1px solid var(--border); font-size: 12px; }
+
+/* The feature tree inside Items (batch 12 item 9, option A of docs/mockups/feature-tree.html; Niulang D0031). */
+.nl-filter { width: 100%; margin-bottom: 6px; }
+/* Only the open item in Items (batch 15 item 1, Niulang D0077): its sketches and Pad a sketch sit inside its tree. */
+.nl-in-item { padding-left: 14px; }
+.nl-in-item .nl-sketches { margin-top: 0; }
+.nl-arrived { display: flex; gap: 6px; align-items: flex-start; }
+.nl-arrived .row { flex: 1; }
+.nl-tree { margin: -2px 0 8px; font-size: 12.5px; }
+.nl-trow { all: unset; box-sizing: border-box; display: flex; align-items: center; gap: 6px; width: 100%; padding: 2px 6px; border-radius: 6px; white-space: nowrap; cursor: pointer; }
+.nl-trow[hidden] { display: none; }
+.nl-trow:hover, .nl-trow:focus-visible { background: color-mix(in srgb, var(--accent) 8%, transparent); }
+.nl-trow.sel { background: color-mix(in srgb, var(--accent) 14%, transparent); outline: 1px solid var(--accent); }
+.nl-trow.on { background: color-mix(in srgb, var(--accent) 10%, transparent); } /* a window that is open (Items → 3D, Niulang D0215) */
+.nl-trow.off { opacity: 0.45; }
+.nl-trow.deciding { opacity: 0.55; }
+.nl-trow.deciding .nl-v { font-style: italic; }
+.nl-said { padding: 2px 8px 4px 28px; }
+.nl-trow.off .nl-g { text-decoration: line-through; }
+.nl-trow.after { opacity: 0.4; }
+.nl-trow.bad .nl-v { color: var(--bad); }
+.nl-trow.prop { border: 1px dashed var(--agent-ink); color: var(--agent-ink); }
+.nl-trow.over { box-shadow: inset 0 -2px 0 var(--accent); }
+.nl-trow .mini { padding: 0 6px; font-size: 11px; }
+.nl-trow .chip { flex: 0 0 auto; padding: 0 6px; font-size: 11px; } /* the shared chip, row-sized (Niulang 0229: Supplied with) */
+.nl-i1 { padding-left: 14px; } .nl-i2 { padding-left: 28px; }
+.nl-tw { width: 10px; color: var(--muted); font-size: 10px; flex: none; }
+.nl-ic { width: 18px; height: 18px; flex: none; display: inline-grid; place-items: center; font-size: 13px; line-height: 1; border-radius: 4px; }
+/* The drawn icons (icons.tsx, M4): the emoji's size. */
+.nl-ic .nl-drawn-ic { width: 16px; height: 16px; display: block; }
+.nl-ic.bad { background: color-mix(in srgb, var(--bad) 15%, transparent); color: var(--bad); }
+/* A suppressed feature is faded, not a different icon (M1 §3). */
+.nl-trow.off .nl-ic, .nl-trow.faded .nl-ic { opacity: .5; }
+.nl-trow.prop .nl-ic { background: transparent; border: 1px dashed var(--agent-ink); color: var(--agent-ink); }
+.nl-g { flex: 1 1 auto; min-width: 45%; overflow: hidden; text-overflow: ellipsis; }
+.nl-v { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--muted); font-size: 11.5px; }
+.nl-roll { position: relative; height: 12px; margin: 1px 6px 1px 28px; cursor: ns-resize; outline: none; }
+.nl-roll::before { content: ""; position: absolute; left: 0; right: 0; top: 5px; border-top: 2px solid var(--accent); }
+.nl-roll span { position: absolute; right: 0; top: -3px; font-size: 10px; background: var(--accent); color: var(--bar); padding: 0 6px; border-radius: 999px; font-weight: 600; }
+.nl-roll:focus-visible span, .nl-roll.dragging span { outline: 2px solid var(--accent); }
+.nl-dropend { height: 6px; cursor: default; }
+/* Details of a feature */
+.nl-kv { display: grid; grid-template-columns: 74px 1fr; gap: 5px 8px; align-items: center; margin: 4px 0 8px; }
+.nl-kv .k { color: var(--muted); font-size: 12px; }
+.nl-num { width: 72px; }
+.nl-num.inferred { border-style: dashed; border-color: var(--agent-ink); }
+.nl-err { font-size: 12px; color: var(--bad); background: color-mix(in srgb, var(--bad) 8%, transparent); border: 1px solid color-mix(in srgb, var(--bad) 40%, var(--border)); border-radius: 8px; padding: 5px 7px; margin: 6px 0; }
+.nl-prov { border-top: 1px solid var(--border); padding-top: 6px; margin-top: 6px; }
+/* Draw to mate (Niulang D0041, batch 12 item 11): the arrow layer, its HUD, the key strip, proposals dashed in the agent's ink. */
+.nl-mate-capture { position: absolute; inset: 0; z-index: 4; cursor: crosshair; touch-action: none; }
+.nl-mate-arrow { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 5; overflow: visible; }
+.nl-mate-hud { position: absolute; left: 8px; top: 8px; z-index: 5; max-width: 70%; padding: 4px 10px; border-radius: 12px; background: var(--bar); border: 1px solid var(--border); font-size: 12px; }
+.nl-strip { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; padding: 4px 10px; border-top: 1px solid var(--border); background: var(--bar); font-size: 12px; flex: none; }
+/* The Drive row above the key strip (D0088): inputs stay small, the slider takes the room. */
+.nl-drive .field-input { width: auto; }
+.nl-drive .nl-drive-slider { flex: 1 1 160px; min-width: 120px; }
+.nl-drive .nl-drive-value { min-width: 4em; text-align: right; font-variant-numeric: tabular-nums; }
+.nl-drive .nl-gap { display: inline; }
+.nl-strip-show { position: absolute; right: 8px; bottom: 8px; z-index: 5; }
+.nl-proposed { border: 1px dashed var(--agent-ink); border-radius: 10px; }
+.nl-inferred { border-style: dashed !important; border-color: var(--agent-ink) !important; }
+.nl-mate-kv { display: grid; grid-template-columns: auto 1fr; gap: 4px 10px; align-items: center; }
+.nl-mate-question { padding: 6px 8px; border: 1px solid var(--accent); border-radius: 10px; background: var(--bg); }
+.nl-why { color: var(--muted); }
+.nl-gap { display: inline-flex; align-items: center; gap: 4px; }
+.nl-actions .primary kbd { background: transparent; color: inherit; border-color: currentColor; }
+/* Batch 12 item 10 (Niulang D0038): the sketcher. Theme variables only; buttons are @qixi/ui's .chip / .mini / primary. */
+.nl-sketch { height: 100%; display: flex; min-height: 0; background: var(--bar); }
+.nl-sketch-main { flex: 1; display: flex; flex-direction: column; min-width: 0; }
+.nl-sketch-canvas { position: relative; flex: 1; min-height: 0; overflow: hidden; outline: none; background: var(--bar); cursor: crosshair; }
+.nl-sketch-canvas:focus-visible { box-shadow: inset 0 0 0 2px var(--accent); }
+.nl-sketch-canvas svg { position: absolute; inset: 0; display: block; user-select: none; }
+.nl-sk-grid line { stroke: var(--border); stroke-width: 0.6; }
+.nl-sk-axis line { stroke: var(--muted); stroke-width: 1; opacity: 0.6; }
+.nl-sk-scale { fill: var(--muted); font-size: 11px; }
+.nl-sk-el { fill: none; stroke: var(--fg); stroke-width: 2.2; }
+/* Freedom, as FreeCAD's Sketcher colours it (Niulang D0055): fixed elements green, free ones plain, all green when fully constrained. */
+.nl-sk-el.fixed { stroke: color-mix(in srgb, var(--good) 70%, var(--fg)); }
+.nl-sk-el.full { stroke: var(--good); }
+.nl-sk-pt.fixed { stroke: color-mix(in srgb, var(--good) 70%, var(--fg)); }
+.nl-sk-pt.full { stroke: var(--good); }
+.nl-sk-pt.free { stroke-width: 1.8; }
+.nl-sk-el.cons { stroke: var(--muted); stroke-dasharray: 6 4; stroke-width: 1.4; }
+.nl-sk-el.sel { stroke: var(--accent); stroke-width: 3.2; }
+.nl-sk-el.bad { stroke: var(--bad); }
+/* External geometry (D0094): read-only, long dashes in the palette's third accent (FreeCAD draws it purple); missing in red. */
+.nl-sk-el.ext { stroke: var(--accent-pink); stroke-dasharray: 10 4; stroke-width: 1.8; }
+.nl-sk-el.ext.sel { stroke: var(--accent); stroke-width: 3; }
+.nl-sk-el.ext.missing { stroke: var(--bad); stroke-dasharray: 3 4; }
+.nl-sk-pt.ext { stroke: var(--accent-pink); }
+.nl-sk-pt { fill: var(--bar); stroke: var(--fg); stroke-width: 1.4; }
+.nl-sk-pt.sel { fill: var(--accent); stroke: var(--accent); }
+.nl-sk-dim { cursor: pointer; }
+.nl-sk-dim line { stroke: var(--muted); stroke-width: 1; }
+.nl-sk-dim text { fill: var(--muted); font-size: 12px; paint-order: stroke; stroke: var(--bar); stroke-width: 3px; }
+.nl-sk-dim.prop line { stroke: var(--agent-ink); stroke-dasharray: 4 3; }
+.nl-sk-dim.prop text { fill: var(--agent-ink); }
+.nl-sk-dim.bad line, .nl-sk-dim.bad text { stroke: var(--bad); fill: var(--bad); }
+.nl-sk-dim.bad text { stroke: var(--bar); }
+.nl-sk-dim.sel text { fill: var(--accent); font-weight: 600; }
+.nl-sk-rubber { fill: none; stroke: var(--accent); stroke-width: 1.4; stroke-dasharray: 5 3; }
+.nl-sk-rubber text { fill: var(--accent); stroke: none; font-size: 11.5px; }
+.nl-sketch-hud { position: absolute; left: 8px; top: 8px; right: 8px; display: flex; gap: 6px; flex-wrap: wrap; font-size: 11.5px; pointer-events: none; }
+.nl-sketch-hud span { background: color-mix(in srgb, var(--fg) 82%, transparent); color: var(--bar); border-radius: 7px; padding: 2px 8px; max-width: 100%; }
+.nl-sketch-callout { position: absolute; left: 8px; bottom: 8px; max-width: 360px; font-size: 11.5px; background: var(--agent-ink); color: var(--bar); border-radius: 8px; padding: 4px 9px; box-shadow: var(--shadow); }
+.nl-sketch-ask { position: absolute; left: 50%; top: 40px; transform: translateX(-50%); width: min(440px, 92%); background: var(--panel); border: 1px solid var(--border); border-radius: 12px; box-shadow: var(--shadow); padding: 8px; display: flex; flex-direction: column; gap: 6px; }
+.nl-sketch-ask { flex-direction: row; align-items: center; justify-content: space-between; }
+.nl-sk-strip { display: flex; align-items: center; gap: 4px; padding: 5px 8px; border-top: 1px solid var(--border); overflow-x: auto; white-space: nowrap; font-size: 12px; }
+.nl-sk-strip .ghost { opacity: 0.75; cursor: default; }
+.nl-sk-strip-hide { margin-left: auto; }
+.nl-sketch-side { width: 250px; flex: none; border-left: 1px solid var(--border); padding: 6px 8px; overflow: auto; font-size: 12.5px; }
+.nl-sketch-side h3 { font-size: 13px; margin: 8px 0 4px; display: flex; gap: 6px; align-items: center; }
+.nl-sketch-side .kv { display: grid; grid-template-columns: 74px 1fr; gap: 3px 8px; }
+.nl-sketch-side .badge.good, .nl-sketches .badge.good { color: var(--good); border-color: var(--good); }
+.nl-sketch-side .badge.warn, .nl-sketches .badge.warn { color: var(--warn); border-color: var(--warn); }
+.nl-sketch-side .badge.bad, .nl-sketches .badge.bad { color: var(--bad); border-color: var(--bad); }
+.nl-sketch-side .badge.ai { color: var(--agent-ink); border-color: var(--agent-ink); border-style: dashed; }
+.nl-sk-list { display: flex; flex-direction: column; gap: 1px; }
+.nl-sk-row { display: flex; align-items: center; gap: 6px; padding: 2px 6px; border-radius: 6px; cursor: pointer; border: 1px solid transparent; }
+.nl-sk-row .g { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.nl-sk-row .v { color: var(--muted); font-size: 11px; }
+.nl-sk-row.sel { background: var(--soft); border-color: var(--accent); }
+.nl-sk-row.prop { border: 1px dashed var(--agent-ink); color: var(--agent-ink); }
+.nl-sk-row.bad { color: var(--bad); }
+.nl-sk-row input { width: 5em; }
+.nl-sketch-side input.inf, .nl-sk-row input.inf { border-style: dashed; border-color: var(--agent-ink); }
+.nl-sketches { display: flex; flex-direction: column; gap: 4px; margin: 8px 0; }
+.nl-sketches > .mini { align-self: flex-start; } /* New sketch… as a small chip, like Pad a sketch… under it (M1 §3; batch 26 mockup check) */
+.nl-sk-item { display: flex; align-items: center; gap: 6px; text-align: left; background: none; border: 1px solid transparent; border-radius: 8px; padding: 2px 6px; color: var(--fg); cursor: pointer; }
+.nl-sk-item:hover { border-color: var(--border); }
+.nl-sk-item .ic.sk { width: 16px; height: 16px; display: inline-grid; place-items: center; font-size: 11px; border: 1.5px dashed var(--accent); border-radius: 4px; color: var(--accent); }
+.nl-draw-hud { top: auto; bottom: 34px; border-style: dashed; border-color: var(--agent-ink); }
+.nl-draw-values { display: grid; gap: 4px; margin: 6px 0; }
+.nl-draw-values .row { gap: 8px; align-items: center; }
+
+/* Tools in the 3D view (Niulang D0101–D0104): the tool's own row (its number) and the key strip under the view; the words of dimensions on it. */
+.nl-tool-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 4px 10px; border-top: 1px solid var(--border); background: var(--bar); font-size: 13px; flex: none; }
+.nl-key-strip { flex: none; }
+.nl-dims { position: absolute; inset: 0; pointer-events: none; z-index: 2; }
+.nl-dim { position: absolute; transform: translate(-50%, -130%); padding: 1px 6px; border-radius: 999px; font-size: 11.5px; white-space: nowrap; background: var(--panel); color: var(--accent); border: 1px solid var(--accent); }
+.nl-dim.agent { color: var(--agent-ink); border-color: var(--agent-ink); }
+.nl-dim { pointer-events: auto; cursor: pointer; }
+.nl-dims.measuring .nl-dim { pointer-events: none; }
+.nl-dim.on { background: var(--accent); color: var(--bg); }
+.nl-dim.agent.on { background: var(--agent-ink); }
+.ai-tag { margin-left: 4px; padding: 0 4px; border-radius: 999px; font-size: 9.5px; color: var(--agent-ink); border: 1px solid var(--agent-ink); }
+.nl-measure .ai-tag { vertical-align: 1px; }
+
+/* Cards at the click (batch 16 item 16, Niulang D0109): the shared .panel.info card, placed in the 3D view. */
+.nl-canvas .nl-card { z-index: 6; box-sizing: border-box; }
+.nl-card-type { margin: -2px 40px 2px 0; text-transform: none; }
+.nl-card .info-head h2 { font-size: 15px; }
+.nl-card section { margin-top: 8px; }
+.nl-card section h3 { font-size: 12px; margin: 4px 0; color: var(--muted); font-weight: 600; }
+.nl-card-fold { margin-top: 4px; padding-top: 4px; border-top: 1px solid var(--border); font-size: 12px; }
+.nl-card-fold ul { margin: 0; padding-left: 16px; }
+.nl-pieces .row { display: block; width: 100%; text-align: left; }
+.nl-problem { position: absolute; left: 10px; top: 10px; z-index: 5; color: var(--bad) !important; background: var(--panel) !important; border: 1px solid var(--bad) !important; border-radius: 10px; padding: 2px 10px !important; font-size: 12px; }
+
+/* Items, one calm list (batch 16 item 18, Niulang D0110–D0112). */
+/* The open cell's kind ("part · 4 features") in the feature pane's filter line (batch 34 d1/t10); a long one takes its own line above the filter. */
+.nl-item-kind { white-space: nowrap; color: var(--muted); }
+.nl-item-kind[aria-pressed="true"] { color: var(--fg); border-color: var(--accent); }
+.nl-item-status { color: var(--warn); padding: 2px 8px 4px; }
+.nl-type { color: var(--muted); font-size: 11.5px; font-weight: normal; }
+.nl-free { color: var(--warn); }
+.nl-i3 { padding-left: 42px; font-size: 12px; }
+.nl-trow.nl-sketch .badge { font-size: 10.5px; padding: 0 6px; }
+.nl-trow .badge.good { color: var(--good); border-color: var(--good); }
+.nl-trow .badge.warn { color: var(--warn); border-color: var(--warn); }
+.nl-trow .badge.bad { color: var(--bad); border-color: var(--bad); }
+.nl-trow.nl-sketch .nl-ic.sk { background: transparent; }
+/* A link row: indented, smaller, muted, ↗ and "link", no badge; hovering lights its home (.lit). */
+.nl-trow.nl-link { color: var(--muted); font-size: 11.5px; font-style: italic; }
+.nl-trow.lit { box-shadow: inset 0 0 0 1px var(--accent); background: color-mix(in srgb, var(--accent) 10%, transparent); }
+/* One hop from the selected row: depends on (warm edge) and used by (cool edge), with the legend's words. */
+.nl-trow.dep { box-shadow: inset 3px 0 0 var(--warn); }
+.nl-trow.user { box-shadow: inset 3px 0 0 var(--accent-blue); }
+.nl-legend { display: flex; gap: 10px; padding: 4px 8px; }
+.nl-hop { padding-left: 6px; }
+.nl-hop.dep { border-left: 3px solid var(--warn); }
+.nl-hop.user { border-left: 3px solid var(--accent-blue); }
+.nl-fold { cursor: pointer; }
+.nl-named { margin-top: 8px; }
+.nl-named-h { padding: 6px 8px 2px; }
+.nl-crumb { padding: 2px 8px 4px; }
+.nl-items-foot { margin-top: 10px; padding-top: 6px; border-top: 1px solid var(--border); }
+/* The library window fills its dock panel (Niulang D0134): the frame inside fills the height. */
+.nl-library { height: 100%; display: flex; flex-direction: column; min-height: 0; }
+.nl-library > .libview { flex: 1 1 auto; min-height: 0; }
+
+/* The view cube's arrows, ⌂ and name (batch 18 item 12): placed round the cube the viewer draws in the bottom-left
+   square (view-cube.ts: 104 px, 26 px from the left and bottom). The buttons are the shared .mini; only placed here. */
+.nl-cube { position: absolute; left: 0; bottom: 0; width: 0; height: 0; z-index: 3; }
+.nl-cube .mini { position: absolute; padding: 0 4px; min-width: 0; line-height: 18px; font-size: 11px; opacity: 0.75; }
+.nl-cube .mini:hover { opacity: 1; }
+.nl-cube-l { left: 2px; bottom: 68px; }
+.nl-cube-r { left: 132px; bottom: 68px; }
+.nl-cube-u { left: 68px; bottom: 132px; }
+.nl-cube-d { left: 68px; bottom: 2px; }
+.nl-cube-h { left: 132px; bottom: 132px; }
+.nl-cube-name { position: absolute; left: 156px; bottom: 30px; white-space: nowrap; pointer-events: none; }
+/* The parameters table in place (batch 20 item C, outputs-ui.tsx): layout only, colours from the theme. */
+.nl-params table { border-collapse: collapse; }
+.nl-params td { padding: 1px 4px; vertical-align: middle; }
+.nl-params td .field-input { min-width: 12em; }
+
+/* The Drawing window (Niulang D0174–D0178): the server's sheet SVG drawn in the theme's text colour on the panel, the key strip under it. */
+.nl-drawing { height: 100%; display: flex; flex-direction: column; min-height: 0; outline: none; background: var(--bar); }
+.nl-drawing:focus-visible { box-shadow: inset 0 0 0 2px var(--accent); }
+.nl-drawing-sheet { flex: 1; min-height: 0; overflow: auto; padding: 10px; }
+.nl-drawing-paper { margin: 0 auto; color: var(--fg); background: var(--panel); border: 1px solid var(--border); border-radius: 6px; }
+.nl-drawing-paper svg { display: block; width: 100%; height: auto; }
+.nl-drawing-paper [data-line] { pointer-events: stroke; }
+.nl-drawing-paper [data-line]:hover, .nl-drawing-paper [data-line].on { stroke: var(--accent); stroke-width: 0.8; }
+.nl-drawing-paper [data-dim] { cursor: pointer; }
+.nl-drawing-paper [data-dim].on, .nl-drawing-paper [data-dim]:hover { fill: var(--accent); }
+.nl-drawing-paper.picking [data-line] { cursor: crosshair; }
+.nl-drawing-info { flex: none; padding: 4px 10px; font-size: 12px; }
+.nl-drawing-paper [data-line].hit { stroke: transparent !important; stroke-width: 2.5 !important; }
+.nl-cell { display: flex; flex-direction: column; gap: 2px; width: 100%; }
+/* The feature pane in the 3D window (batch 25 L9, Niulang 0218): a slim column on the view's left; the rest of the
+   window (bodies row, canvas, strips) keeps its own column layout beside it, so the view's markup isn't re-nested. */
+.nl-view.with-pane { --pane-w: 240px; position: relative; padding-left: var(--pane-w); box-sizing: border-box; }
+.nl-view.with-pane:has(> .nl-pane.closed) { --pane-w: 18px; }
+.nl-view.with-pane > .nl-pane { position: absolute; left: 0; top: 0; bottom: 0; width: var(--pane-w); box-sizing: border-box; z-index: 2; }
+.niulang .nl-pane.nl-side { height: auto; overflow: auto; border-right: 1px solid var(--border); padding: 6px 10px 10px; }
+.nl-pane-head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-bottom: 4px; }
+.nl-pane-head .nl-filter { flex: 1; min-width: 60px; margin: 0; }
+.nl-pane.closed { width: 18px; display: flex; flex-direction: column; background: var(--bar); border-right: 1px solid var(--border); }
+.nl-pane-strip { all: unset; cursor: pointer; text-align: center; padding: 8px 0; color: var(--muted); font-size: 14px; }
+.nl-pane-strip:hover { color: var(--fg); background: color-mix(in srgb, var(--accent) 12%, transparent); }
+/* The workspace (the Files window's Workspace tab): the filter box, the shared tree, the assembly forms under it. */
+.nl-workspace { display: flex; flex-direction: column; height: 100%; background: var(--bar); }
+.nl-workspace > .items { flex: 1; height: auto; min-height: 0; }
+.nl-workspace > .nl-form, .nl-workspace > .nl-actions { flex: none; padding: 6px 10px; font-size: 13px; }
+.nl-routes .field-input { width: auto; }
+.nl-routes .nl-route-len { font-variant-numeric: tabular-nums; }
+.nl-routes .nl-route-end { display: inline-flex; gap: 4px; align-items: center; }

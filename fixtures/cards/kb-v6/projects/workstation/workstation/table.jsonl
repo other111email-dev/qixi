@@ -1,0 +1,4 @@
+{"schemaVersion":1,"options":[{"id":"slot","title":"Card slot","part":"A2","choices":["card-a","card-b",null]}]}
+{"row":"WS-A","partNumber":"WS-1000-A","title":"Workstation with card A","choices":{"slot":"card-a"}}
+{"row":"WS-B","partNumber":"WS-1000-B","title":"Workstation with card B","choices":{"slot":"card-b"}}
+{"row":"WS-0","partNumber":"WS-1000-0","title":"Workstation, empty slot","choices":{"slot":null}}

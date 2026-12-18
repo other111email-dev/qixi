@@ -1,0 +1,100 @@
+%PDF-1.4
+%‚„œ”
+1 0 obj
+<< /Type /Catalog /Pages 2 0 R >>
+endobj
+2 0 obj
+<< /Type /Pages /Kids [6 0 R] /Count 1 >>
+endobj
+3 0 obj
+<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>
+endobj
+4 0 obj
+<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding >>
+endobj
+5 0 obj
+<< /Length 2937 >>
+stream
+1 w 50 696 m 562 696 l S
+0.5 w 50 615 m 290 615 l S
+0.5 w 50 603.2 m 290 603.2 l S
+0.25 w 50 590.4 m 290 590.4 l S
+0.25 w 50 577.6 m 290 577.6 l S
+0.5 w 50 515 m 620 515 l S
+0.5 w 50 503.2 m 620 503.2 l S
+0.25 w 50 490.4 m 620 490.4 l S
+0.25 w 50 477.6 m 620 477.6 l S
+0.25 w 50 464.8 m 620 464.8 l S
+0.25 w 50 452 m 620 452 l S
+0.25 w 50 439.2 m 620 439.2 l S
+0.25 w 50 426.4 m 620 426.4 l S
+BT /F2 20 Tf 1 0 0 1 50 736 Tm (ZD4150) Tj ET
+BT /F2 12 Tf 1 0 0 1 50 716.4 Tm (Small-Signal Fast Switching Diode) Tj ET
+BT /F1 8 Tf 1 0 0 1 50 701.6 Tm (Zhinu Test Semiconductor - test datasheet for Zhinu \(not a real part\)) Tj ET
+BT /F2 11 Tf 1 0 0 1 50 623.2 Tm (Pin Description) Tj ET
+BT /F2 8 Tf 1 0 0 1 50 605.6 Tm (SOD-123) Tj ET
+BT /F2 8 Tf 1 0 0 1 110 605.6 Tm (NAME) Tj ET
+BT /F2 8 Tf 1 0 0 1 170 605.6 Tm (FUNCTION) Tj ET
+BT /F1 8 Tf 1 0 0 1 50 594.8 Tm (1) Tj ET
+BT /F1 8 Tf 1 0 0 1 110 594.8 Tm (K) Tj ET
+BT /F1 8 Tf 1 0 0 1 170 594.8 Tm (Cathode) Tj ET
+BT /F1 8 Tf 1 0 0 1 50 582 Tm (2) Tj ET
+BT /F1 8 Tf 1 0 0 1 110 582 Tm (A) Tj ET
+BT /F1 8 Tf 1 0 0 1 170 582 Tm (Anode) Tj ET
+BT /F2 11 Tf 1 0 0 1 50 523.2 Tm (Electrical Characteristics \(TA = 25 C\)) Tj ET
+BT /F2 8 Tf 1 0 0 1 50 505.6 Tm (PARAMETER) Tj ET
+BT /F2 8 Tf 1 0 0 1 180 505.6 Tm (SYMBOL) Tj ET
+BT /F2 8 Tf 1 0 0 1 225 505.6 Tm (CONDITIONS) Tj ET
+BT /F2 8 Tf 1 0 0 1 380 505.6 Tm (MIN) Tj ET
+BT /F2 8 Tf 1 0 0 1 420 505.6 Tm (TYP) Tj ET
+BT /F2 8 Tf 1 0 0 1 460 505.6 Tm (MAX) Tj ET
+BT /F2 8 Tf 1 0 0 1 500 505.6 Tm (UNIT) Tj ET
+BT /F1 8 Tf 1 0 0 1 50 494.8 Tm (Forward voltage) Tj ET
+BT /F1 8 Tf 1 0 0 1 180 494.8 Tm (VF) Tj ET
+BT /F1 8 Tf 1 0 0 1 225 494.8 Tm (IF = 1 mA) Tj ET
+BT /F1 8 Tf 1 0 0 1 420 494.8 Tm (0.61) Tj ET
+BT /F1 8 Tf 1 0 0 1 460 494.8 Tm (0.715) Tj ET
+BT /F1 8 Tf 1 0 0 1 500 494.8 Tm (V) Tj ET
+BT /F1 8 Tf 1 0 0 1 225 482 Tm (IF = 10 mA) Tj ET
+BT /F1 8 Tf 1 0 0 1 420 482 Tm (0.72) Tj ET
+BT /F1 8 Tf 1 0 0 1 460 482 Tm (0.855) Tj ET
+BT /F1 8 Tf 1 0 0 1 500 482 Tm (V) Tj ET
+BT /F1 8 Tf 1 0 0 1 225 469.2 Tm (IF = 100 mA) Tj ET
+BT /F1 8 Tf 1 0 0 1 420 469.2 Tm (0.91) Tj ET
+BT /F1 8 Tf 1 0 0 1 460 469.2 Tm (1.0) Tj ET
+BT /F1 8 Tf 1 0 0 1 500 469.2 Tm (V) Tj ET
+BT /F1 8 Tf 1 0 0 1 50 456.4 Tm (Reverse current) Tj ET
+BT /F1 8 Tf 1 0 0 1 180 456.4 Tm (IR) Tj ET
+BT /F1 8 Tf 1 0 0 1 225 456.4 Tm (VR = 75 V) Tj ET
+BT /F1 8 Tf 1 0 0 1 460 456.4 Tm (1) Tj ET
+BT /F1 8 Tf 1 0 0 1 500 456.4 Tm (uA) Tj ET
+BT /F1 8 Tf 1 0 0 1 50 443.6 Tm (Diode capacitance) Tj ET
+BT /F1 8 Tf 1 0 0 1 180 443.6 Tm (CD) Tj ET
+BT /F1 8 Tf 1 0 0 1 225 443.6 Tm (VR = 0 V, f = 1 MHz) Tj ET
+BT /F1 8 Tf 1 0 0 1 420 443.6 Tm (1.5) Tj ET
+BT /F1 8 Tf 1 0 0 1 460 443.6 Tm (4) Tj ET
+BT /F1 8 Tf 1 0 0 1 500 443.6 Tm (pF) Tj ET
+BT /F1 8 Tf 1 0 0 1 50 430.8 Tm (Reverse recovery time) Tj ET
+BT /F1 8 Tf 1 0 0 1 180 430.8 Tm (trr) Tj ET
+BT /F1 8 Tf 1 0 0 1 225 430.8 Tm (IF = IR = 10 mA) Tj ET
+BT /F1 8 Tf 1 0 0 1 460 430.8 Tm (4) Tj ET
+BT /F1 8 Tf 1 0 0 1 500 430.8 Tm (ns) Tj ET
+endstream
+endobj
+6 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 3 0 R /F2 4 0 R >> >> /Contents 5 0 R >>
+endobj
+xref
+0 7
+0000000000 65535 f 
+0000000015 00000 n 
+0000000064 00000 n 
+0000000121 00000 n 
+0000000218 00000 n 
+0000000320 00000 n 
+0000003309 00000 n 
+trailer
+<< /Size 7 /Root 1 0 R >>
+startxref
+3445
+%%EOF

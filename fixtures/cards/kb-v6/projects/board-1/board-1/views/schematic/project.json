@@ -1,0 +1,10 @@
+{
+  "format": "zhinu",
+  "name": "board-1",
+  "rootFile": "board-1.kicad_sch",
+  "schemaVersion": 24,
+  "sheets": {
+    "board-1.kicad_sch": "sheets/board-1.json"
+  },
+  "warnings": []
+}

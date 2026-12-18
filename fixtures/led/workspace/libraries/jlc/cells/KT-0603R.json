@@ -1,0 +1,271 @@
+{
+  "constraints": [],
+  "datasheet": "https://jlcpcb.com/parts/componentSearch?searchTxt=C2286",
+  "description": "Red LED 0603, Vf 1.8–2.4 V, 20 mA max, 615–630 nm, water clear (Hubei KENTO); JLC basic part",
+  "implements": [],
+  "keywords": [
+    "led",
+    "kt-0603r",
+    "hubei kento elec"
+  ],
+  "kind": "led",
+  "model": {
+    "fields": {
+      "Sim.Device": "D",
+      "Sim.Params": "is=1e-19 n=1.9 rs=5 cjo=10p",
+      "Sim.Pins": "1=K 2=A"
+    }
+  },
+  "name": "KT-0603R",
+  "parameters": {
+    "package": {
+      "choices": [
+        "0603"
+      ],
+      "default": "0603",
+      "description": "Package: picks the footprint",
+      "type": "choice"
+    },
+    "value": {
+      "default": "red",
+      "description": "Value on the schematic",
+      "field": "Value",
+      "fixed": true,
+      "type": "free"
+    }
+  },
+  "provenance": {
+    "createdAt": "2026-12-01T08:22:09.275Z",
+    "createdBy": {
+      "id": "dry-run-2-ad164b9f",
+      "kind": "agent",
+      "model": "claude-opus-5-5",
+      "onBehalfOf": "Ben",
+      "provider": "anthropic",
+      "role": "engineer"
+    },
+    "origin": "ai",
+    "verification": {
+      "history": [],
+      "level": "unverified",
+      "stale": false
+    }
+  },
+  "revision": 1,
+  "revisions": [
+    {
+      "at": "2026-12-01T08:22:09.276Z",
+      "by": "claude-opus-5-5 via anthropic (dry-run-2-ad164b9f)",
+      "revision": 1
+    }
+  ],
+  "role": "family",
+  "source": {
+    "kind": "datasheet",
+    "ref": "https://jlcpcb.com/parts/componentSearch?searchTxt=C2286"
+  },
+  "sourcing": {
+    "alternates": [],
+    "distributors": {},
+    "lcsc": "C2286",
+    "manufacturer": "Hubei KENTO Elec",
+    "mpn": "KT-0603R"
+  },
+  "symbol": {
+    "fields": {
+      "Datasheet": "https://jlcpcb.com/parts/componentSearch?searchTxt=C2286",
+      "Description": "Red LED 0603, Vf 1.8–2.4 V, 20 mA max, 615–630 nm, water clear (Hubei KENTO); JLC basic part",
+      "Footprint": "LED_SMD:LED_0603_1608Metric",
+      "Reference": "D",
+      "Value": "red"
+    },
+    "graphics": [
+      {
+        "bodyStyle": 1,
+        "fill": "none",
+        "kind": "polyline",
+        "pts": [
+          {
+            "x": -1.27,
+            "y": 1.27
+          },
+          {
+            "x": 1.27,
+            "y": 0
+          },
+          {
+            "x": -1.27,
+            "y": -1.27
+          },
+          {
+            "x": -1.27,
+            "y": 1.27
+          }
+        ],
+        "unit": 1,
+        "width": 0.254
+      },
+      {
+        "bodyStyle": 1,
+        "fill": "none",
+        "kind": "polyline",
+        "pts": [
+          {
+            "x": 1.27,
+            "y": 1.27
+          },
+          {
+            "x": 1.27,
+            "y": -1.27
+          }
+        ],
+        "unit": 1,
+        "width": 0.254
+      },
+      {
+        "bodyStyle": 1,
+        "fill": "none",
+        "kind": "polyline",
+        "pts": [
+          {
+            "x": -1.27,
+            "y": 0
+          },
+          {
+            "x": 1.27,
+            "y": 0
+          }
+        ],
+        "unit": 1,
+        "width": 0.254
+      },
+      {
+        "bodyStyle": 1,
+        "fill": "none",
+        "kind": "polyline",
+        "pts": [
+          {
+            "x": -0.508,
+            "y": 1.778
+          },
+          {
+            "x": 0.762,
+            "y": 3.048
+          }
+        ],
+        "unit": 1,
+        "width": 0.254
+      },
+      {
+        "bodyStyle": 1,
+        "fill": "none",
+        "kind": "polyline",
+        "pts": [
+          {
+            "x": 0.254,
+            "y": 3.048
+          },
+          {
+            "x": 0.762,
+            "y": 3.048
+          },
+          {
+            "x": 0.762,
+            "y": 2.54
+          }
+        ],
+        "unit": 1,
+        "width": 0.254
+      },
+      {
+        "bodyStyle": 1,
+        "fill": "none",
+        "kind": "polyline",
+        "pts": [
+          {
+            "x": 0.508,
+            "y": 1.778
+          },
+          {
+            "x": 1.778,
+            "y": 3.048
+          }
+        ],
+        "unit": 1,
+        "width": 0.254
+      },
+      {
+        "bodyStyle": 1,
+        "fill": "none",
+        "kind": "polyline",
+        "pts": [
+          {
+            "x": 1.27,
+            "y": 3.048
+          },
+          {
+            "x": 1.778,
+            "y": 3.048
+          },
+          {
+            "x": 1.778,
+            "y": 2.54
+          }
+        ],
+        "unit": 1,
+        "width": 0.254
+      }
+    ],
+    "libId": "jlc:KT-0603R",
+    "pinNames": {
+      "hidden": true,
+      "offset": 0
+    },
+    "pinNumbersHidden": true,
+    "pins": [
+      {
+        "angle": 180,
+        "at": {
+          "x": 3.81,
+          "y": 0
+        },
+        "bodyStyle": 1,
+        "hidden": false,
+        "length": 2.54,
+        "name": "K",
+        "nameSize": 1.27,
+        "number": "1",
+        "numberSize": 1.27,
+        "type": "passive",
+        "unit": 1
+      },
+      {
+        "angle": 0,
+        "at": {
+          "x": -3.81,
+          "y": 0
+        },
+        "bodyStyle": 1,
+        "hidden": false,
+        "length": 2.54,
+        "name": "A",
+        "nameSize": 1.27,
+        "number": "2",
+        "numberSize": 1.27,
+        "type": "passive",
+        "unit": 1
+      }
+    ],
+    "power": "none",
+    "unitCount": 1
+  },
+  "views": {
+    "footprint": {
+      "byPackage": {
+        "0603": {
+          "footprint": "LED_SMD:LED_0603_1608Metric"
+        }
+      }
+    }
+  }
+}

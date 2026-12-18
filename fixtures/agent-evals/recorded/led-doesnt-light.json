@@ -1,0 +1,21 @@
+[
+  [
+    { "text": "Let's go from the power in to the LED, one reading at a time. Set the meter to DC volts with the board plugged into USB." },
+    { "tool": "make_steps", "args": {
+      "title": "The LED doesn't light",
+      "kind": "debug",
+      "steps": [
+        { "title": "Is 5 V coming in?", "text": "Measure VBUS at the USB connector.",
+          "bullets": ["About 5 V: power is in, go to step 2", "0 V: check the cable and the charger, then J1's solder joints"],
+          "marks": [{ "type": "probe", "red": "J1.A9", "black": "J1.A12", "instrument": "dc_volts", "expected": { "value": 5, "tolerance": 0.05, "unit": "V" } }] },
+        { "title": "Does current reach the LED?", "text": "Measure across R1.",
+          "bullets": ["About 3 V: current flows, the LED is lit or backwards: go to step 3", "0 V: no current: R1 or the LED is open, go to step 3", "5 V: the LED is open or in backwards"],
+          "marks": [{ "type": "probe", "red": "R1.1", "black": "R1.2", "instrument": "dc_volts" }] },
+        { "title": "Is the LED the right way round?", "text": "Diode test across the LED, board unplugged.",
+          "bullets": ["About 1.8 V and a faint glow: the LED is fine and the right way", "OL: open, or in backwards"],
+          "marks": [{ "type": "probe", "red": "D1.2", "black": "D1.1", "instrument": "diode" }] }
+      ]
+    } },
+    { "text": "The steps are in the card under this answer: start with step 1." }
+  ]
+]

@@ -1,0 +1,428 @@
+{
+  "busAliases": {},
+  "buses": [],
+  "file": "divider.kicad_sch",
+  "junctions": [],
+  "labels": [
+    {
+      "angle": 0,
+      "at": {
+        "x": 0,
+        "y": 0
+      },
+      "kind": "local",
+      "size": 1.27,
+      "text": "+12V",
+      "uuid": "l-0-1"
+    },
+    {
+      "angle": 0,
+      "at": {
+        "x": 0,
+        "y": -10
+      },
+      "kind": "local",
+      "size": 1.27,
+      "text": "GND",
+      "uuid": "l-0-2"
+    },
+    {
+      "angle": 0,
+      "at": {
+        "x": 20,
+        "y": 0
+      },
+      "kind": "local",
+      "size": 1.27,
+      "text": "+12V",
+      "uuid": "l-20-1"
+    },
+    {
+      "angle": 0,
+      "at": {
+        "x": 20,
+        "y": -10
+      },
+      "kind": "local",
+      "size": 1.27,
+      "text": "VREF",
+      "uuid": "l-20-2"
+    },
+    {
+      "angle": 0,
+      "at": {
+        "x": 40,
+        "y": 0
+      },
+      "kind": "local",
+      "size": 1.27,
+      "text": "VREF",
+      "uuid": "l-40-1"
+    },
+    {
+      "angle": 0,
+      "at": {
+        "x": 40,
+        "y": -10
+      },
+      "kind": "local",
+      "size": 1.27,
+      "text": "GND",
+      "uuid": "l-40-2"
+    },
+    {
+      "angle": 0,
+      "at": {
+        "x": 60,
+        "y": 0
+      },
+      "kind": "local",
+      "size": 1.27,
+      "text": "VREF",
+      "uuid": "l-60-1"
+    },
+    {
+      "angle": 0,
+      "at": {
+        "x": 60,
+        "y": -10
+      },
+      "kind": "local",
+      "size": 1.27,
+      "text": "GND",
+      "uuid": "l-60-2"
+    },
+    {
+      "angle": 0,
+      "at": {
+        "x": 80,
+        "y": 0
+      },
+      "kind": "local",
+      "size": 1.27,
+      "text": "VREF",
+      "uuid": "l-80-1"
+    }
+  ],
+  "libSymbols": {
+    "Connector:Conn_01x02": {
+      "fields": {},
+      "graphics": [],
+      "libId": "Connector:Conn_01x02",
+      "pinNames": {
+        "hidden": false,
+        "offset": 0
+      },
+      "pinNumbersHidden": false,
+      "pins": [
+        {
+          "angle": 0,
+          "at": {
+            "x": 0,
+            "y": 0
+          },
+          "bodyStyle": 0,
+          "hidden": false,
+          "length": 0,
+          "name": "",
+          "nameSize": 1.27,
+          "number": "1",
+          "numberSize": 1.27,
+          "type": "passive",
+          "unit": 0
+        },
+        {
+          "angle": 0,
+          "at": {
+            "x": 0,
+            "y": 10
+          },
+          "bodyStyle": 0,
+          "hidden": false,
+          "length": 0,
+          "name": "",
+          "nameSize": 1.27,
+          "number": "2",
+          "numberSize": 1.27,
+          "type": "passive",
+          "unit": 0
+        }
+      ],
+      "power": "none",
+      "unitCount": 1
+    },
+    "Connector:TestPoint": {
+      "fields": {},
+      "graphics": [],
+      "libId": "Connector:TestPoint",
+      "pinNames": {
+        "hidden": false,
+        "offset": 0
+      },
+      "pinNumbersHidden": false,
+      "pins": [
+        {
+          "angle": 0,
+          "at": {
+            "x": 0,
+            "y": 0
+          },
+          "bodyStyle": 0,
+          "hidden": false,
+          "length": 0,
+          "name": "",
+          "nameSize": 1.27,
+          "number": "1",
+          "numberSize": 1.27,
+          "type": "passive",
+          "unit": 0
+        }
+      ],
+      "power": "none",
+      "unitCount": 1
+    },
+    "Device:C": {
+      "fields": {},
+      "graphics": [],
+      "libId": "Device:C",
+      "pinNames": {
+        "hidden": false,
+        "offset": 0
+      },
+      "pinNumbersHidden": false,
+      "pins": [
+        {
+          "angle": 0,
+          "at": {
+            "x": 0,
+            "y": 0
+          },
+          "bodyStyle": 0,
+          "hidden": false,
+          "length": 0,
+          "name": "",
+          "nameSize": 1.27,
+          "number": "1",
+          "numberSize": 1.27,
+          "type": "passive",
+          "unit": 0
+        },
+        {
+          "angle": 0,
+          "at": {
+            "x": 0,
+            "y": 10
+          },
+          "bodyStyle": 0,
+          "hidden": false,
+          "length": 0,
+          "name": "",
+          "nameSize": 1.27,
+          "number": "2",
+          "numberSize": 1.27,
+          "type": "passive",
+          "unit": 0
+        }
+      ],
+      "power": "none",
+      "unitCount": 1
+    },
+    "Device:R": {
+      "fields": {},
+      "graphics": [],
+      "libId": "Device:R",
+      "pinNames": {
+        "hidden": false,
+        "offset": 0
+      },
+      "pinNumbersHidden": false,
+      "pins": [
+        {
+          "angle": 0,
+          "at": {
+            "x": 0,
+            "y": 0
+          },
+          "bodyStyle": 0,
+          "hidden": false,
+          "length": 0,
+          "name": "",
+          "nameSize": 1.27,
+          "number": "1",
+          "numberSize": 1.27,
+          "type": "passive",
+          "unit": 0
+        },
+        {
+          "angle": 0,
+          "at": {
+            "x": 0,
+            "y": 10
+          },
+          "bodyStyle": 0,
+          "hidden": false,
+          "length": 0,
+          "name": "",
+          "nameSize": 1.27,
+          "number": "2",
+          "numberSize": 1.27,
+          "type": "passive",
+          "unit": 0
+        }
+      ],
+      "power": "none",
+      "unitCount": 1
+    }
+  },
+  "noConnects": [],
+  "notes": [],
+  "paper": {
+    "x": 297,
+    "y": 210
+  },
+  "sheets": [],
+  "symbols": [
+    {
+      "annotations": [
+        {
+          "path": "/root",
+          "reference": "J1",
+          "unit": 1
+        }
+      ],
+      "at": {
+        "x": 0,
+        "y": 0
+      },
+      "bodyStyle": 1,
+      "dnp": false,
+      "fieldStyles": {},
+      "fields": {
+        "Reference": "J1",
+        "Value": "12V in"
+      },
+      "fieldsAutoplaced": false,
+      "inBom": true,
+      "libId": "Connector:Conn_01x02",
+      "mirror": null,
+      "onBoard": true,
+      "rotation": 0,
+      "unit": 1,
+      "uuid": "j1"
+    },
+    {
+      "annotations": [
+        {
+          "path": "/root",
+          "reference": "R1",
+          "unit": 1
+        }
+      ],
+      "at": {
+        "x": 20,
+        "y": 0
+      },
+      "bodyStyle": 1,
+      "dnp": false,
+      "fieldStyles": {},
+      "fields": {
+        "Reference": "R1",
+        "Value": "10k"
+      },
+      "fieldsAutoplaced": false,
+      "inBom": true,
+      "libId": "Device:R",
+      "mirror": null,
+      "onBoard": true,
+      "rotation": 0,
+      "unit": 1,
+      "uuid": "r1"
+    },
+    {
+      "annotations": [
+        {
+          "path": "/root",
+          "reference": "R2",
+          "unit": 1
+        }
+      ],
+      "at": {
+        "x": 40,
+        "y": 0
+      },
+      "bodyStyle": 1,
+      "dnp": false,
+      "fieldStyles": {},
+      "fields": {
+        "Reference": "R2",
+        "Value": "10k"
+      },
+      "fieldsAutoplaced": false,
+      "inBom": true,
+      "libId": "Device:R",
+      "mirror": null,
+      "onBoard": true,
+      "rotation": 0,
+      "unit": 1,
+      "uuid": "r2"
+    },
+    {
+      "annotations": [
+        {
+          "path": "/root",
+          "reference": "C1",
+          "unit": 1
+        }
+      ],
+      "at": {
+        "x": 60,
+        "y": 0
+      },
+      "bodyStyle": 1,
+      "dnp": false,
+      "fieldStyles": {},
+      "fields": {
+        "Reference": "C1",
+        "Value": "100n"
+      },
+      "fieldsAutoplaced": false,
+      "inBom": true,
+      "libId": "Device:C",
+      "mirror": null,
+      "onBoard": true,
+      "rotation": 0,
+      "unit": 1,
+      "uuid": "c1"
+    },
+    {
+      "annotations": [
+        {
+          "path": "/root",
+          "reference": "TP1",
+          "unit": 1
+        }
+      ],
+      "at": {
+        "x": 80,
+        "y": 0
+      },
+      "bodyStyle": 1,
+      "dnp": false,
+      "fieldStyles": {},
+      "fields": {
+        "Reference": "TP1",
+        "Value": "TP"
+      },
+      "fieldsAutoplaced": false,
+      "inBom": true,
+      "libId": "Connector:TestPoint",
+      "mirror": null,
+      "onBoard": true,
+      "rotation": 0,
+      "unit": 1,
+      "uuid": "tp1"
+    }
+  ],
+  "uuid": "root",
+  "wires": []
+}

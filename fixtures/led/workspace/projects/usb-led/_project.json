@@ -1,0 +1,14 @@
+{
+  "id": "project-usb-led",
+  "kind": "project",
+  "schemaVersion": 1,
+  "title": "usb-led",
+  "main": "usb-led",
+  "provenance": {
+    "by": "claude-opus-5-5",
+    "date": "2026-12-01T08:18:55.353Z",
+    "origin": "tool",
+    "verification": "unverified",
+    "note": "made with its first item"
+  }
+}

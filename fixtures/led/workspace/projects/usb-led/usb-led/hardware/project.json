@@ -1,0 +1,10 @@
+{
+  "format": "zhinu",
+  "name": "usb-led",
+  "rootFile": "usb-led.kicad_sch",
+  "schemaVersion": 22,
+  "sheets": {
+    "usb-led.kicad_sch": "sheets/usb-led.json"
+  },
+  "warnings": []
+}

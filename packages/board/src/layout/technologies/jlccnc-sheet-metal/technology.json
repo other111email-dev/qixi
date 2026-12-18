@@ -1,0 +1,87 @@
+{
+  "format": "zhinu-technology",
+  "schemaVersion": 3,
+  "id": "jlccnc-sheet-metal",
+  "name": "JLCCNC sheet metal (laser cut, bent)",
+  "kind": "sheet-metal",
+  "version": 1,
+  "source": "jlccnc.com sheet metal pages (capabilities, guidelines, materials), read 2026-12-05 by claude-opus-5-5 for Ben (batch 27 e14); every value cites its page and section; unverified until a person checks it against the pages or an order.",
+  "provenance": {
+    "by": "claude-opus-5-5",
+    "origin": "joint",
+    "at": "2026-12-05T00:00:00Z",
+    "why": "Batch 27 e14, Qixi Q0010: Ben asked for a sheet metal technology from https://jlccnc.com/sheet-metal-fabrication; the values are the agent's reading of the pages, unverified"
+  },
+  "sources": [
+    { "id": "A", "title": "JLCCNC sheet metal fabrication", "url": "https://jlccnc.com/sheet-metal-fabrication", "checked": "2026-12-05", "note": "No date on the page." },
+    { "id": "B", "title": "JLCCNC capabilities: sheet metal fabrication", "url": "https://jlccnc.com/capabilities/sheet-metal-fabrication", "checked": "2026-12-05", "note": "No date on the page." },
+    { "id": "C", "title": "Sheet metal fabrication guidelines", "url": "https://jlccnc.com/help/article/sheet-metal-fabrication-guidelines", "checked": "2026-12-05", "note": "Last updated on Oct 26, 2026. Section 2.2 (flange length, hole to bend) is an image only: not read." },
+    { "id": "D", "title": "Materials supported in sheet metal fabrication", "url": "https://jlccnc.com/help/article/materials-supported-in-sheet-metal-fabrication", "checked": "2026-12-05", "note": "Last updated on Oct 15, 2026." },
+    { "id": "E", "title": "Material pages (aluminum-5052, stainless-steel-201, stainless-steel-304, cold-rolled-steel, galvanized-steel-sheet)", "url": "https://jlccnc.com/help/article/aluminum-5052", "checked": "2026-12-05", "note": "Last updated Sep–Oct 2025. No thicknesses there." }
+  ],
+  "sheetMetal": {
+    "unit": "mm",
+    "materials": [
+      { "id": "aluminium-5052", "name": "Aluminium 5052", "thicknesses": [0.5, 0.8, 1, 1.2, 1.5, 2, 2.5, 3, 4, 5, 6], "finishes": ["none", "anodizing", "hardcoat-anodizing", "conductive-anodizing", "powder-coating", "silkscreen", "laser-marking"], "cite": { "source": "D", "section": "Supported Sheet Metal Types", "note": "Finishes from B's finishing table (anodizing kinds: aluminium only); A, B and E1 list aluminium's finishes differently (B's row also says brushing, which B's brushing row gives to stainless only): left out here" } },
+      { "id": "stainless-201", "name": "Stainless steel 201", "thicknesses": [0.5, 0.8, 1, 1.2, 1.5, 2, 2.5, 3, 4, 5, 6], "finishes": ["none", "brushing", "powder-coating", "silkscreen", "laser-marking"], "cite": { "source": "D", "section": "Supported Sheet Metal Types" } },
+      { "id": "stainless-304", "name": "Stainless steel 304", "thicknesses": [0.5, 0.8, 1, 1.2, 1.5, 2, 2.5, 3, 4, 5, 6], "finishes": ["none", "brushing", "powder-coating", "silkscreen", "laser-marking"], "cite": { "source": "D", "section": "Supported Sheet Metal Types" } },
+      { "id": "cold-rolled-steel", "name": "Cold rolled steel", "thicknesses": [0.5, 0.8, 1, 1.2, 1.5, 2, 2.5, 3, 4, 5, 6], "finishes": ["none", "powder-coating", "silkscreen", "laser-marking"], "cite": { "source": "D", "section": "Supported Sheet Metal Types", "note": "B calls it \"Cold Rolled Sheet\"" } },
+      { "id": "galvanized-steel", "name": "Galvanised steel", "thicknesses": [0.5, 0.8, 1, 1.2, 1.5, 2, 2.5, 3, 4, 5, 6], "finishes": ["none", "powder-coating", "silkscreen", "laser-marking"], "cite": { "source": "D", "section": "Supported Sheet Metal Types" } }
+    ],
+    "thicknessCite": { "source": "A", "section": "Sheet Metal Capabilities", "quote": "Sheet Thickness", "note": "Same list for all five materials (D: \"other specifications are not supported for now\"). B gives \"0.5-6.0 mm\" as a range; the list is used." },
+    "bendRadius": {
+      "measured": "outer",
+      "rows": [[0.5, 1.2], [1, 1.8], [1.2, 2], [1.5, 2.75], [2, 3.7], [2.5, 5], [3, 6], [4, 8], [5, 10], [6, 12]],
+      "cite": { "source": "C", "section": "2.4 Bending Outer R Corner Radius", "note": "Rows are thickness → outer R corner radius. The radius row prints no unit: mm assumed (FITTED). No row for 0.8 mm. Inner radius = outer − thickness (derived)." }
+    },
+    "tolerances": [
+      { "id": "general", "what": "General", "plus": 0.2, "minus": 0.2, "unit": "mm", "cite": { "source": "C", "section": "3.1 Tolerance Specifications", "note": "Also A and B; B: depends on part size and geometry" } },
+      { "id": "cutting", "what": "Cutting", "plus": 0.1, "minus": 0.1, "unit": "mm", "cite": { "source": "C", "section": "3.1 Tolerance Specifications" } },
+      { "id": "bending", "what": "Bending", "plus": 0.3, "minus": 0.3, "unit": "mm", "cite": { "source": "C", "section": "3.1 Tolerance Specifications" } },
+      { "id": "bend-angle", "what": "Bend angle", "plus": 1, "minus": 1, "unit": "deg", "cite": { "source": "A", "section": "Sheet Metal Capabilities", "quote": "± 1.0°", "note": "C 3.1 writes \"+1.0°\" (plus only); A's ± is used" } },
+      { "id": "punching", "what": "Punching", "plus": 0.1, "minus": 0.1, "unit": "mm", "cite": { "source": "C", "section": "3.1 Tolerance Specifications" } },
+      { "id": "hole-diameter", "what": "Hole diameter", "plus": 0.1, "minus": 0.1, "unit": "mm", "cite": { "source": "C", "section": "3.1 Tolerance Specifications" } },
+      { "id": "thread", "what": "Thread", "plus": 0.1, "minus": 0.1, "unit": "mm", "cite": { "source": "C", "section": "3.1 Tolerance Specifications" } }
+    ],
+    "rules": [
+      { "id": "thickness-offered", "check": "thickness", "why": "Only the listed thicknesses are made", "cite": { "source": "D", "section": "Supported Sheet Metal Types", "quote": "other specifications are not supported for now" } },
+      { "id": "hole-min-diameter", "check": "hole-diameter", "min": 1, "minOfThickness": 0.5, "why": "A cut hole is at least half the sheet thickness and at least 1 mm across", "cite": { "source": "C", "section": "2.5 Minimum Diameter Specification for Sheet Metal Cutting Holes" } },
+      { "id": "hole-spacing", "check": "hole-spacing", "min": 1, "why": "Holes closer than 1 mm (edge to edge) are high risk and may be damaged", "cite": { "source": "C", "section": "2.3 Hole Spacing Requirements" } },
+      { "id": "u-min-width", "check": "u-width", "rows": [[1, 12], [2, 12], [3, 18], [4, 20], [5, 23], [6, 25]], "why": "A U bent in this sheet needs at least this centre width", "cite": { "source": "C", "section": "2.6 Bent U-Shaped Structure (Minimum Center Width)", "note": "No rows for 0.5, 0.8, 1.2, 1.5 or 2.5 mm: a U in those sheets isn't checked" } },
+      { "id": "max-length", "check": "max-length", "max": 800, "why": "The longest part made", "cite": { "source": "A", "section": "Sheet Metal Capabilities", "quote": "Maximum Length", "note": "Also D. No maximum width is given" } }
+    ],
+    "processes": [
+      { "id": "laser-cutting", "name": "Laser cutting", "cite": { "source": "A", "section": "Sheet Metal Services" } },
+      { "id": "punching", "name": "Punching", "cite": { "source": "A", "section": "Sheet Metal Services", "note": "D's intro says punching is launching soon; its processing section says the machine is there" } },
+      { "id": "bending", "name": "Bending: right angle, U, V, step", "cite": { "source": "A", "section": "Sheet Metal Services" } },
+      { "id": "hemming", "name": "Hemming", "cite": { "source": "A", "section": "Sheet Metal Services" } },
+      { "id": "laser-welding", "name": "Laser welding", "note": "Not by default: say so in a remark when ordering", "cite": { "source": "C", "section": "3.2 Welding" } },
+      { "id": "riveting", "name": "Riveting (M2.5–M10 rivet nuts, studs, screws)", "cite": { "source": "D", "section": "Current Processing Capabilities" } },
+      { "id": "tapping", "name": "Tapping and countersinking", "cite": { "source": "D", "section": "Current Processing Capabilities" } }
+    ],
+    "finishes": [
+      { "id": "none", "name": "Standard (no finish)", "cite": { "source": "A", "section": "Sheet Metal Surface Finishes" } },
+      { "id": "powder-coating", "name": "Powder coating", "colours": 7, "cite": { "source": "B", "section": "Surface Finishing Options for Sheet Metal Parts" } },
+      { "id": "anodizing", "name": "Anodizing", "colours": 9, "materials": ["aluminium-5052"], "cite": { "source": "B", "section": "Surface Finishing Options for Sheet Metal Parts" } },
+      { "id": "hardcoat-anodizing", "name": "Hardcoat anodizing", "materials": ["aluminium-5052"], "cite": { "source": "B", "section": "Surface Finishing Options for Sheet Metal Parts" } },
+      { "id": "conductive-anodizing", "name": "Conductive anodizing", "materials": ["aluminium-5052"], "cite": { "source": "B", "section": "Surface Finishing Options for Sheet Metal Parts" } },
+      { "id": "brushing", "name": "Brushing", "materials": ["stainless-201", "stainless-304"], "cite": { "source": "B", "section": "Surface Finishing Options for Sheet Metal Parts" } },
+      { "id": "silkscreen", "name": "Silkscreen", "cite": { "source": "B", "section": "Surface Finishing Options for Sheet Metal Parts", "note": "Colours in C 3.3 are an image only: not read" } },
+      { "id": "laser-marking", "name": "Laser marking", "cite": { "source": "B", "section": "Surface Finishing Options for Sheet Metal Parts" } }
+    ],
+    "files": { "model3d": ["STEP"], "drawing2d": ["PDF", "DWG", "DXF", "JPG", "PNG"], "note": "3D STEP required; text in marking files a double-line font of 0.2 mm line width (C 1.2); at most 20 drawings per upload, 100 MB a file (C 1.5)", "cite": { "source": "C", "section": "1.1 Supported Drawing Formats" } },
+    "leadTime": { "text": "2–5 business days", "cite": { "source": "A", "section": "Sheet Metal Capabilities" } },
+    "gaps": [
+      { "id": "k-factor", "what": "K-factor, bend deduction or bend allowance", "note": "No page gives one. Niulang keeps its own default (K 0.4, ANSI) and says the shop gave none." },
+      { "id": "flange-min-length", "what": "Minimum flange (bend edge) length", "note": "C 2.2 shows it in an image only (Bending-Design-Constraints.png): not read." },
+      { "id": "hole-to-bend", "what": "Minimum hole to bend distance", "note": "C 2.2, image only: not read." },
+      { "id": "hole-to-edge", "what": "Minimum hole to edge distance", "note": "No page gives one." },
+      { "id": "max-width", "what": "Maximum width (and minimum part size)", "note": "Only the maximum length (800 mm) is given." },
+      { "id": "bend-radius-0.8", "what": "Bend radius for 0.8 mm sheet", "note": "C 2.4's table has no 0.8 mm row; a 0.8 mm part needs its own radius." },
+      { "id": "u-width-thin", "what": "U minimum width for 0.5, 0.8, 1.2, 1.5 and 2.5 mm", "note": "C 2.6 has rows for 1–6 mm whole numbers only." },
+      { "id": "radius-unit", "what": "Unit of C 2.4's radius row", "note": "Not printed; mm assumed (FITTED)." },
+      { "id": "silkscreen-colours", "what": "Silkscreen colours", "note": "C 3.3, image only: not read." }
+    ]
+  },
+  "proposals": []
+}

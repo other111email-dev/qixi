@@ -1,0 +1,178 @@
+{
+  "constraints": [],
+  "datasheet": "https://jlcpcb.com/parts/componentSearch?searchTxt=C21190",
+  "description": "1 kΩ ±1 % 100 mW 75 V thick film, 0603 (UNI-ROYAL); JLC basic part",
+  "implements": [],
+  "keywords": [
+    "resistor",
+    "0603waf1001t5e",
+    "uni-royal(uniroyal elec)"
+  ],
+  "kind": "resistor",
+  "name": "0603WAF1001T5E",
+  "parameters": {
+    "package": {
+      "choices": [
+        "0603"
+      ],
+      "default": "0603",
+      "description": "Package: picks the footprint",
+      "type": "choice"
+    },
+    "value": {
+      "default": "1k",
+      "description": "Value on the schematic",
+      "field": "Value",
+      "fixed": true,
+      "type": "free"
+    }
+  },
+  "provenance": {
+    "createdAt": "2026-12-01T08:21:37.468Z",
+    "createdBy": {
+      "id": "dry-run-2-d18ceb47",
+      "kind": "agent",
+      "model": "claude-opus-5-5",
+      "onBehalfOf": "Ben",
+      "provider": "anthropic",
+      "role": "engineer"
+    },
+    "origin": "ai",
+    "verification": {
+      "history": [],
+      "level": "unverified",
+      "stale": false
+    }
+  },
+  "revision": 1,
+  "revisions": [
+    {
+      "at": "2026-12-01T08:21:37.469Z",
+      "by": "claude-opus-5-5 via anthropic (dry-run-2-d18ceb47)",
+      "revision": 1
+    }
+  ],
+  "role": "family",
+  "source": {
+    "kind": "datasheet",
+    "ref": "https://jlcpcb.com/parts/componentSearch?searchTxt=C21190"
+  },
+  "sourcing": {
+    "alternates": [],
+    "distributors": {},
+    "lcsc": "C21190",
+    "manufacturer": "UNI-ROYAL(Uniroyal Elec)",
+    "mpn": "0603WAF1001T5E"
+  },
+  "symbol": {
+    "fields": {
+      "Datasheet": "https://jlcpcb.com/parts/componentSearch?searchTxt=C21190",
+      "Description": "1 kΩ ±1 % 100 mW 75 V thick film, 0603 (UNI-ROYAL); JLC basic part",
+      "Footprint": "Resistor_SMD:R_0603_1608Metric",
+      "Reference": "R",
+      "Value": "1k"
+    },
+    "graphics": [
+      {
+        "bodyStyle": 1,
+        "fill": "none",
+        "kind": "polyline",
+        "pts": [
+          {
+            "x": 0,
+            "y": 2.54
+          },
+          {
+            "x": 0,
+            "y": 2.286
+          },
+          {
+            "x": 1.016,
+            "y": 1.905
+          },
+          {
+            "x": -1.016,
+            "y": 1.143
+          },
+          {
+            "x": 1.016,
+            "y": 0.381
+          },
+          {
+            "x": -1.016,
+            "y": -0.381
+          },
+          {
+            "x": 1.016,
+            "y": -1.143
+          },
+          {
+            "x": -1.016,
+            "y": -1.905
+          },
+          {
+            "x": 0,
+            "y": -2.286
+          },
+          {
+            "x": 0,
+            "y": -2.54
+          }
+        ],
+        "unit": 1,
+        "width": 0.254
+      }
+    ],
+    "libId": "jlc:0603WAF1001T5E",
+    "pinNames": {
+      "hidden": true,
+      "offset": 0
+    },
+    "pinNumbersHidden": true,
+    "pins": [
+      {
+        "angle": 270,
+        "at": {
+          "x": 0,
+          "y": 3.81
+        },
+        "bodyStyle": 1,
+        "hidden": false,
+        "length": 1.27,
+        "name": "",
+        "nameSize": 1.27,
+        "number": "1",
+        "numberSize": 1.27,
+        "type": "passive",
+        "unit": 1
+      },
+      {
+        "angle": 90,
+        "at": {
+          "x": 0,
+          "y": -3.81
+        },
+        "bodyStyle": 1,
+        "hidden": false,
+        "length": 1.27,
+        "name": "",
+        "nameSize": 1.27,
+        "number": "2",
+        "numberSize": 1.27,
+        "type": "passive",
+        "unit": 1
+      }
+    ],
+    "power": "none",
+    "unitCount": 1
+  },
+  "views": {
+    "footprint": {
+      "byPackage": {
+        "0603": {
+          "footprint": "Resistor_SMD:R_0603_1608Metric"
+        }
+      }
+    }
+  }
+}

@@ -1,0 +1,174 @@
+# The release page's files (Qixi Q0049, Q0048; batch 39 n5): the four Setups (setup.yml, which builds ngspice too
+# unless given an earlier run), the sources the licences ask to ship next to them, and SHA256SUMS.txt over all of it.
+#
+# Sources (release/overlay/THIRD-PARTY-NOTICES.md sections 2 and 3, LGPL-2.1 section 6):
+#   ngspice-47.tar.gz                               ngspice 47 as released (checked against the pinned sha256)
+#   OCCT-7.6.1-d2abb6d-src.tar.gz                   OpenCASCADE at commit d2abb6d (7.6.1), the one occt-import-js 0.0.23 builds
+#   occt-import-js-0.0.23-src.tar.gz                occt-import-js at its 0.0.23 tag, with its OCCT submodule
+#   replicad-5e4ad9b-src.tar.gz                     replicad at 5e4ad9b, the commit replicad-opencascadejs 1.2.1 was built from
+#   opencascade.js-<ref>-src.tar.gz                 only when opencascadejs_ref is given: the opencascade.js (and its OCCT)
+#                                                   inside the Docker image that build used is still to be named (NEEDS A PERSON)
+#   SOURCES.txt                                     where each came from, with the commits
+#
+# The result is this run's artifact `release-assets`. With draft_release ticked it also becomes a DRAFT release
+# (tag v<version>, nothing public until a person presses Publish on GitHub).
+name: Release
+
+on:
+  workflow_dispatch:
+    inputs:
+      ngspice_run_id:
+        description: "Use ngspice from this earlier run of the ngspice workflow (its run id); empty = build it now"
+        required: false
+        default: ""
+      version:
+        description: "Version (empty = the first heading of RELEASE-NOTES.md)"
+        required: false
+        default: ""
+      opencascadejs_ref:
+        description: "opencascade.js commit (full 40-digit id) used for replicad-opencascadejs 1.2.1's build (empty = left out, with a warning)"
+        required: false
+        default: ""
+      draft_release:
+        description: "Also make a draft release (tag v<version>) with these files"
+        type: boolean
+        required: false
+        default: false
+
+permissions:
+  contents: read
+  actions: read
+
+env:
+  NGSPICE_SHA256: 894e649651f1838a14095e5a5439e7d3aa63e87ede14d283173fda4fcdef675f
+  NGSPICE_URL: https://downloads.sourceforge.net/project/ngspice/ng-spice-rework/47/ngspice-47.tar.gz
+  OCCT_COMMIT: d2abb6d844231cb8f29be6894440874a4700e4a5
+  OCCT_IMPORT_JS_TAG: "0.0.23"
+  REPLICAD_COMMIT: 5e4ad9bb5a35bb9ae0571e91c25fa1897ba0570c
+
+jobs:
+  setup:
+    uses: ./.github/workflows/setup.yml
+    with:
+      ngspice_run_id: ${{ inputs.ngspice_run_id }}
+      version: ${{ inputs.version }}
+
+  sources:
+    name: Sources
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Fetch and pack
+        env:
+          OCJS_REF: ${{ inputs.opencascadejs_ref }}
+        run: |
+          set -euo pipefail
+          mkdir -p src work && cd work
+          notes=../src/SOURCES.txt
+          echo "Sources of the libraries Qixi ships, for the licences that ask for them (see THIRD-PARTY-NOTICES.md)." > "$notes"
+
+          # ngspice 47, as released
+          curl -fsSL --retry 3 -o ../src/ngspice-47.tar.gz "$NGSPICE_URL"
+          echo "$NGSPICE_SHA256  ../src/ngspice-47.tar.gz" | sha256sum -c -
+          echo "ngspice-47.tar.gz: $NGSPICE_URL (sha256 $NGSPICE_SHA256)" >> "$notes"
+
+          # packs a checkout (submodules included) without its .git folders
+          pack() { tar --exclude-vcs -czf "../src/$2" "$1"; }
+
+          # OpenCASCADE at the commit occt-import-js 0.0.23 builds (7.6.1)
+          git init -q occt && git -C occt fetch -q --depth 1 https://github.com/Open-Cascade-SAS/OCCT.git "$OCCT_COMMIT" && git -C occt checkout -q FETCH_HEAD
+          pack occt "OCCT-7.6.1-${OCCT_COMMIT::7}-src.tar.gz"
+          echo "OCCT-7.6.1-${OCCT_COMMIT::7}-src.tar.gz: https://github.com/Open-Cascade-SAS/OCCT commit $OCCT_COMMIT" >> "$notes"
+
+          # occt-import-js 0.0.23 with its submodule (which must be that same OCCT commit)
+          git clone -q --depth 1 --branch "$OCCT_IMPORT_JS_TAG" --recurse-submodules --shallow-submodules https://github.com/kovacsv/occt-import-js.git occt-import-js
+          sub=$(git -C occt-import-js submodule status --recursive | awk '{print $1}' | tr -d '+-' | head -1)
+          echo "occt-import-js $OCCT_IMPORT_JS_TAG: $(git -C occt-import-js rev-parse HEAD), submodule at $sub"
+          case "$OCCT_COMMIT" in "$sub"*) ;; *) echo "::warning::occt-import-js $OCCT_IMPORT_JS_TAG's submodule is $sub, not $OCCT_COMMIT: check THIRD-PARTY-NOTICES section 2" ;; esac
+          pack occt-import-js "occt-import-js-$OCCT_IMPORT_JS_TAG-src.tar.gz"
+          echo "occt-import-js-$OCCT_IMPORT_JS_TAG-src.tar.gz: https://github.com/kovacsv/occt-import-js tag $OCCT_IMPORT_JS_TAG ($(git -C occt-import-js rev-parse HEAD)), submodules included" >> "$notes"
+
+          # replicad at the commit replicad-opencascadejs 1.2.1 was built from
+          git init -q replicad && git -C replicad fetch -q --depth 1 https://github.com/sgenoud/replicad.git "$REPLICAD_COMMIT" && git -C replicad checkout -q FETCH_HEAD
+          pack replicad "replicad-${REPLICAD_COMMIT::7}-src.tar.gz"
+          echo "replicad-${REPLICAD_COMMIT::7}-src.tar.gz: https://github.com/sgenoud/replicad commit $REPLICAD_COMMIT" >> "$notes"
+
+          # opencascade.js as used for that build: only once a person has named the commit
+          if [ -n "$OCJS_REF" ]; then
+            # A commit id only (fixS2): never an option or a ref name handed to git fetch.
+            [[ "$OCJS_REF" =~ ^[0-9a-f]{40}$ ]] || { echo "opencascadejs_ref must be a full commit id (40 hex digits: a fetch by commit needs the whole id)"; exit 1; }
+            git init -q ocjs && git -C ocjs fetch -q --depth 1 https://github.com/donalffons/opencascade.js.git "$OCJS_REF" && git -C ocjs checkout -q FETCH_HEAD
+            git -C ocjs submodule update -q --init --recursive --depth 1 || echo "::warning::opencascade.js $OCJS_REF: submodules not fetched"
+            pack ocjs "opencascade.js-${OCJS_REF::7}-src.tar.gz"
+            echo "opencascade.js-${OCJS_REF::7}-src.tar.gz: https://github.com/donalffons/opencascade.js commit $(git -C ocjs rev-parse HEAD)" >> "$notes"
+          else
+            echo "::warning::opencascade.js source left out: the commit inside the Docker image replicad-opencascadejs 1.2.1 was built with isn't named yet (THIRD-PARTY-NOTICES section 2, NEEDS A PERSON). Fill opencascadejs_ref before a public release."
+            echo "opencascade.js: NOT INCLUDED YET (the commit used for replicad-opencascadejs 1.2.1 is still to be named)" >> "$notes"
+          fi
+          cat "$notes"
+          du -h ../src/*
+      - uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4 # v5.0.0
+        with:
+          name: release-sources
+          path: src/*
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 1   # the draft release keeps the files; artifacts count against 500 MB (batch 40)
+
+  assets:
+    name: Release files
+    needs: [setup, sources]
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0 # v5.0.0
+        with:
+          pattern: setup-*
+          path: assets
+          merge-multiple: true
+      - uses: actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0 # v5.0.0
+        with:
+          name: release-sources
+          path: assets
+      - name: Checksums
+        run: |
+          set -euo pipefail
+          cd assets
+          ls Qixi-Setup-*-windows-x64.exe Qixi-Setup-*-macos-arm64.zip Qixi-Setup-*-macos-x64.zip Qixi-Setup-*-linux-x64.AppImage >/dev/null
+          sha256sum -- * | grep -v ' SHA256SUMS.txt$' > SHA256SUMS.txt
+          cat SHA256SUMS.txt | tee -a "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4 # v5.0.0
+        with:
+          name: release-assets
+          path: assets/*
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 1   # the draft release keeps the files; artifacts count against 500 MB (batch 40)
+
+  # Its own job (fixS2), so that only this one, and only when draft_release is ticked, holds a token that can write.
+  draft:
+    name: Draft release
+    needs: [setup, assets]
+    if: ${{ inputs.draft_release }}
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write   # a draft release; nothing is pushed to a branch, the tag is made only when a person publishes
+    steps:
+      - uses: actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0 # v5.0.0
+        with:
+          name: release-assets
+          path: assets
+      - name: Draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          VERSION: ${{ needs.setup.outputs.version }}
+        run: |
+          set -euo pipefail
+          notes=$(mktemp)
+          {
+            echo "Qixi $VERSION (draft made by the Release workflow, run $GITHUB_RUN_ID)."
+            echo
+            echo "One download per system: Qixi-Setup-…-windows-x64.exe, -macos-arm64.zip (Apple Silicon), -macos-x64.zip (Intel), -linux-x64.AppImage."
+            echo "Unsigned: Windows asks once (More info, then Run anyway); on macOS open it with right-click, then Open. ALPHA.md has the steps."
+            echo "The source archives are the libraries' sources the licences ask for; SHA256SUMS.txt covers every file."
+          } > "$notes"
+          gh release create "v$VERSION" assets/* --draft --prerelease --target "$GITHUB_SHA" --title "Qixi $VERSION" --notes-file "$notes"

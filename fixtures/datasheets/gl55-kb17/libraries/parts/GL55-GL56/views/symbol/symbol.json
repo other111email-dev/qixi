@@ -1,0 +1,125 @@
+{
+  "styles": {
+    "iec": {
+      "graphics": [
+        {
+          "a": {
+            "x": -1.016,
+            "y": -2.54
+          },
+          "b": {
+            "x": 1.016,
+            "y": 2.54
+          },
+          "bodyStyle": 1,
+          "fill": "none",
+          "kind": "rect",
+          "unit": 1,
+          "width": 0.254
+        }
+      ]
+    }
+  },
+  "symbol": {
+    "fields": {
+      "Datasheet": "",
+      "Description": "Resistor (generic: value and package are parameters; not a buyable part)",
+      "Footprint": "",
+      "Reference": "R",
+      "Value": "10k"
+    },
+    "graphics": [
+      {
+        "bodyStyle": 1,
+        "fill": "none",
+        "kind": "polyline",
+        "pts": [
+          {
+            "x": 0,
+            "y": 2.54
+          },
+          {
+            "x": 0,
+            "y": 2.286
+          },
+          {
+            "x": 1.016,
+            "y": 1.905
+          },
+          {
+            "x": -1.016,
+            "y": 1.143
+          },
+          {
+            "x": 1.016,
+            "y": 0.381
+          },
+          {
+            "x": -1.016,
+            "y": -0.381
+          },
+          {
+            "x": 1.016,
+            "y": -1.143
+          },
+          {
+            "x": -1.016,
+            "y": -1.905
+          },
+          {
+            "x": 0,
+            "y": -2.286
+          },
+          {
+            "x": 0,
+            "y": -2.54
+          }
+        ],
+        "unit": 1,
+        "width": 0.254
+      }
+    ],
+    "libId": "Zhinu_Generic:R",
+    "pinNames": {
+      "hidden": true,
+      "offset": 0
+    },
+    "pinNumbersHidden": true,
+    "pins": [
+      {
+        "angle": 270,
+        "at": {
+          "x": 0,
+          "y": 3.81
+        },
+        "bodyStyle": 1,
+        "hidden": false,
+        "length": 1.27,
+        "name": "",
+        "nameSize": 1.27,
+        "number": "1",
+        "numberSize": 1.27,
+        "type": "passive",
+        "unit": 1
+      },
+      {
+        "angle": 90,
+        "at": {
+          "x": 0,
+          "y": -3.81
+        },
+        "bodyStyle": 1,
+        "hidden": false,
+        "length": 1.27,
+        "name": "",
+        "nameSize": 1.27,
+        "number": "2",
+        "numberSize": 1.27,
+        "type": "passive",
+        "unit": 1
+      }
+    ],
+    "power": "none",
+    "unitCount": 1
+  }
+}

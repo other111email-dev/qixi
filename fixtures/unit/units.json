@@ -1,0 +1,23 @@
+[
+  {
+    "id": "TRV-1001",
+    "unit": { "serial": "U-1001", "product": "PSU-100 bench supply", "revision": "C" },
+    "boards": [
+      { "serial": "B-1001-1", "design": "RCF-100", "rev": "C", "fw": "1.4.2", "position": "main" },
+      { "serial": "B-1001-2", "design": "OPA-200", "rev": "A", "variant": "LN", "fw": "0.9.0", "position": "front panel" }
+    ],
+    "productionStep": { "name": "ICT", "index": 3, "of": 7, "station": "ICT-2" },
+    "order": "WO-4711"
+  },
+  {
+    "id": "TRV-2002",
+    "serial": "U-2002",
+    "product": "AMP-2",
+    "rev": "A",
+    "step": "FCT",
+    "board1.serial": "B-2002-1",
+    "board1.design": "OPA-200",
+    "board1.rev": "A",
+    "board1.fw": "2.0.1"
+  }
+]

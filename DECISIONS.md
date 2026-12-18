@@ -1,0 +1,829 @@
+# Decisions in Qixi
+
+Qixi is two apps on one knowledge base: Zhinü (织女), a schematic editor, and Niulang (牛郎), a mechanical CAD tool. Much of the code was written by AI agents, directed and reviewed by people. To keep that honest, every choice that someone could question later is written down as a decision record.
+
+The code cites these records by id, in comments, tooltips, error messages and agent tool descriptions. This file explains how the records work and what the most important ones say. The records themselves are not part of this copy. An index of every record's title and status follows at the end.
+
+## How to read an id
+
+| Id | Covers | Example |
+|---|---|---|
+| `Q0001` | the whole suite (knowledge base, cells, shared formats, shared UI) | Q0040 |
+| `D0001` | Zhinü (sometimes written "Zhinü D0001") | D0019 |
+| `Niulang 0001` or `Niulang D0001` | Niulang; listed in the index as `N0001` | N0023 |
+
+A bare `D` id inside Niulang's own code may mean a Niulang record. When it matters, the code says "Niulang".
+
+## How a decision is made and recorded
+
+- **One record per decision.** It says the context, the choice, the alternatives that were considered and the consequences. Records are numbered in order. A number is never reused and a record is never deleted.
+- **Records change by being replaced.** A new record *supersedes* an old one, in whole or in part. The old one is marked `superseded` and names its replacement. "Partly superseded" means one point was replaced and the rest still stands.
+- **Statuses.** `proposed` means written down and in use, but not yet accepted by a person. `accepted`, `rejected` and `deferred` can only be set by a person. Most records are `proposed`: the code follows them, but no one has signed them off yet.
+- **Every status change is an event.** Each record keeps an append-only history: who changed the status, when, and on what basis (this item reviewed, or approved as part of a larger whole).
+- **Provenance.** Each record says who proposed it, who designed the choice (a person, or an agent by its model id), whether an AI was involved, and how far it was verified.
+- **Verification levels.** `unverified` (no person has reviewed it), `acknowledged` (a person approved a larger whole without reviewing this item), `verified` (a person reviewed and confirmed this item), `disputed` (a person or a check raised a doubt).
+- **Praise is not approval.** An agent records acceptance only after a clear yes from a person about that item, never from a general compliment.
+- **Agents never verify their own work.** In the product, a different model may give a second opinion, but a person's verdict is final. In the project's own records, only people verify.
+- **Commits carry provenance too.** Commit messages name the agent, the person who directed it, whether a person reviewed the diff, and the decisions involved.
+
+The same rules run inside the product. Every edit, fact, proposal and note in a knowledge base carries the same kind of provenance (D0016).
+
+## The main decisions
+
+These are the records the code cites most, plus a few that shape everything else.
+
+### Core architecture
+
+- **D0004: one command API for the UI and for agents.** The core runs as a server without UI. The UI never changes a document directly. Every change is a command, and agents call the same commands as people. This is why anything a person can do, an agent can do too, and why every change can be logged with who made it.
+- **D0019: a portable core.** `packages/core`, `kicad-io`, `render` and `kb` use no Node-only APIs. They run in Node, in a browser and in a web worker. A test bundles them for the browser with no Node globals to keep it that way. Node-only code lives in host packages such as `server`.
+- **D0251: one Qixi server per workspace.** Zhinü and Niulang share one server over one knowledge base. Heavy work (imports, autorouting, solid modelling, simulation) runs in worker processes so the editor stays responsive.
+- **D0127: a bare core and add-ons.** Zhinü ships with a small core. Add-ons (simulation models, lab bench, faults, units and more) are turned on per workspace. Each add-on declares its commands, panels and data paths in one manifest. D0138: from a source checkout, every add-on is on by default.
+- **D0020: Electron on the desktop, an installable web app elsewhere.** The same web UI runs in an Electron window on Windows, macOS and Linux, and as a web app in any browser.
+- **D0452: one set of words.** Knowledge base, project, library, cell, view, page, workspace, part, pin. Words from other tools (component, sheet symbol, port, design) are mapped to these in the UI and in agent instructions.
+
+### Knowledge base
+
+- **D0109: a knowledge base engine that belongs to no tool.** `packages/kb` knows nothing about schematics. It handles the folder tree, ids, links, the generated index, checks and migrations. Zhinü and Niulang are clients of it.
+- **D0108: the knowledge base is an ordinary folder.** It is a graph over plain files that a person can read, diff and keep in git. Ids link files together. Who may write where is checked against an ownership file.
+- **Q0006: one generalised cell.** Everything is a cell: a resistor, a board, a cable, an enclosure, a whole product. What kind of thing it is comes from the views it has (schematic, layout, symbol, 3D, assembly, simulation, datasheet).
+- **Q0007: projects are homes, products are cells.** A project is a folder that holds cells. Links between cells go by id, not by path. Options and variants live in the cell's own table. Production records live with the cell they are about.
+- **Q0008: the cell's layout.** A cell is a folder with a README for its identity and a folder per view. One function (`cellPaths`) names every path, so no code builds cell paths by hand.
+- **Q0011: canonical line files.** The knowledge base stores records as `.jsonl` files, one object per line, sorted by id, written the same way every time. History is kept by month. A merge driver merges them line by line in git.
+- **Q0037 and Q0042: one knowledge home per cell.** All of a cell's knowledge (roles, groups, signal chains, behaviour, probe points, FMEA rows, notes, questions) lives in its `knowledge/` folder, one file per kind. Anything derived from it is a cache that can be thrown away.
+- **Q0005: ready for a team.** The top folder separates what is shared from what is personal to one machine, and tells agents in which order to read its instructions.
+
+### Provenance and AI
+
+- **D0016: provenance on everything.** Every command, fact, proposal, overlay and decision records who made it, when, why, whether an AI was involved (and which model), and whether it was verified. The UI makes unverified AI work stand out.
+- **Q0040: people and models verify; a person has the final say.** A verification is a list of verdicts. Anyone may verify or dispute, but an agent never verifies its own work. A person's latest verdict settles an item over any model's. Gates that need a person (the review queue, the release check) still need one.
+- **D0041 and D0380: how agent changes land.** By default an agent's changes apply at once but stay marked as the agent's and unverified until a person checks them. A person can switch to "Ask me to keep each", where every change is a proposal to keep or drop. Hardware actions (lab supplies, sending to a device) and anything leaving the computer always ask.
+- **D0142 and D0128: agents draw too.** Agents can sketch and mark up anywhere a person can: a schematic, a layout, a PDF page, a plot, a text file. Their marks are labelled as AI-made.
+
+### Formats and versioning
+
+- **D0013: every format and API is versioned.** Every file has a `schemaVersion`, and the core has a tested migration for each step. Old files are always read and upgraded, never silently dropped.
+- **D0482: the schematic as one line file.** A schematic view is one `schematic.jsonl`: integer coordinates in KiCad's 100 nm unit, pages as a field, provenance on each line.
+- **D0023: KiCad behaviour comes from KiCad's source.** Anything meant to match KiCad is reimplemented from reading KiCad's source code, and the file and function are cited in a comment. No KiCad code is copied. Anything inferred from examples instead is marked FITTED.
+- **D0014 and D0021: KiCad as the test oracle.** Exports are checked against `kicad-cli`. Test designs are generated by the project's own scripts; KiCad's demo designs are read where they are installed, never copied.
+- **Q0016 and D0124: one shape for simulation.** A cell's simulation view holds the circuit and each simulation as plain ngspice files. Every run is a folder with its inputs frozen, so results can be traced to exactly what was simulated.
+- **Q0010 and D0410: technologies are files.** Fab and process rules (JLC PCB stack-ups, the GF180MCU open PDK, sheet metal) are versioned data files. Each rule cites the line or deck rule it came from. Full PDKs are pinned by version, not copied.
+
+### FOSS and licensing
+
+- **D0010: free and open-source dependencies only.** Every dependency must use a licence on an allow list: MIT, ISC, BSD, Apache-2.0, MPL-2.0, LGPL as a separate library, and CC-BY-SA, CC0 or OFL for data, fonts and assets. No open-core packages, no source-available licences, no required telemetry. A supply-chain guard skips package versions newer than 14 days.
+- **D0012: the project licence is not decided yet.** There are no licence headers in the source. Do not assume a licence.
+- **Q0048: Qixi ships its own ngspice.** Simulation works without KiCad or any other install. Only ngspice's BSD, MIT, MPL and LGPL parts ship; the GPL parts are left out. See THIRD-PARTY-NOTICES.md.
+
+### Standalone and offline
+
+- **D0009 and Q0018: the core works offline and without AI.** Editing, viewing, checks, simulation, plots and export never need a network or a model. Only features whose point is to automate without a person (such as porting a schematic from a photo) may need a model, and then any provider must work, including a local open-weight model.
+- **Q0041: Qixi stands alone.** KiCad, ngspice and FreeCAD are optional outside tools. A check script hides them and runs the tests, so nothing quietly comes to depend on them.
+
+### UI
+
+- **D0352: AI first, few named tools.** With an agent, you ask in the chat. Without one, you use keys and a short strip of named tools. Panels show information, not rows of action buttons.
+- **D0222: one look.** Both apps share `@qixi/ui`: one stylesheet, one set of controls, a colour palette per app. New UI reuses these styles instead of bringing its own.
+- **D0456: a cell per window.** Each schematic and layout window holds its own cell, with its path in the title bar. The chat belongs to no cell.
+- **Q0029: the Workspace tree.** The tree shows each cell's views, the same way in both apps.
+- **D0137: checks through the chat.** There are no separate review or release-check windows. The checks are plain code, reached through chat commands that work with no model.
+
+### Niulang
+
+- **N0007: one suite, shared code.** Zhinü and Niulang form the Qixi suite. Niulang reuses Zhinü's packages (knowledge base, workbench, UI) rather than copying them.
+- **N0005 and N0023: its own modeller on OpenCascade.** Niulang has its own solid modeller. The engine is OpenCascade compiled to WebAssembly, running in a worker process behind Niulang's own engine interface. FreeCAD is the reference for behaviour and an exchange format, not a dependency.
+- **N0003: stable names, not face numbers.** Links into a model point at named features and references, never at face or edge numbers that change when the model is rebuilt.
+- **N0216 and N0229: parts as library cells.** A mechanical part is a library cell. Its feature tree is the function and its parameters are the inputs. Placing it copies the tree with the chosen inputs and pins the revision.
+- **N0226 and N0231: views like Zhinü's.** The 3D, assembly and drawing views are files in the cell, in the same line-file style as Zhinü's views. Imported STEP is kept as a source; built output is derived.
+
+The full index of record titles follows.
+
+## Index of decision records
+
+Generated from the records' titles and statuses. The records themselves are not part of this copy.
+Statuses: proposed (written down, not yet accepted by a person), accepted, rejected, deferred, superseded.
+A few records about the project's own working setup are left out, so the numbering has gaps.
+
+### Qixi (the whole suite)
+
+Cited in code as Q0001. 49 records.
+
+- **Q0001** Qixi decision records: decisions about the whole suite go in docs/decisions/ with Q ids — accepted
+- **Q0002** 3D views orbit without a stop (one shared rotator in @qixi/workbench); a find pill's marker shows in every view at a size you can see — proposed
+- **Q0003** Cell search opens on focus; a tree row's name wins over its badge; a cell shows its name, its title on hover (both apps) — proposed
+- **Q0005** The knowledge base's top folder, ready for a team: shared vs personal, _kb/local/, AGENTS read order, projects as slugs with a README, units with their cells — accepted
+- **Q0006** One generalised cell: outside and inside, electrical and physical; the kind comes from its views — accepted
+- **Q0007** Projects are homes, products are cells; links by id; options and variants in the cell's table.jsonl; production lives with its cell — accepted
+- **Q0008** The cell's layout: README identity, views/<view>/ each with knowledge/history/releases/derived, production with the cell; cellPaths names every path — accepted
+- **Q0009** Libraries look like projects, `libraries/<library>/<cell>/`; `real-parts` becomes `parts`; library format v5 — accepted
+- **Q0010** Technologies as folders, `technologies/<id>/`; full PDKs pinned, not copied; open kinds for mechanical processes, the first one JLCCNC sheet metal — accepted
+- **Q0011** The knowledge base's .jsonl files: one object per line sorted by id, canonical, history by month, the qixi merge driver — proposed
+- **Q0012** Knowledge files: knowledge.jsonl at every level, one node shape, subjects by id with nets anchored by a pin, open vocabulary, generated FMEA to derived/ — proposed
+- **Q0013** One statement, one knowledge node: `parts` for what differs per subject, `amends` for a later change, no stored copies, the `kb check` merge? note — proposed
+- **Q0014** safe-run: two heavy test slots, the second gated on memory, load and OBS/Firefox; a CPU cap that follows the machine — proposed
+- **Q0015** Claude Code in the Qixi chat: all its tools, its own mode, its permission prompts as chat cards — proposed
+- **Q0016** The simulation view: views/simulation/, one run shape for every Run, frozen runs, testbench cells, Netlist bindings — proposed
+- **Q0017** Files: the shared Open… dialog, compact folders, the knowledge base's structure undeletable, a real delete dialog, Collapse / Expand all, .jsonl Preview — proposed
+- **Q0018** Everything core works offline and without AI; only power features whose point is to automate without a person (auto-porting a schematic from a picture) may need a model, and any provider, including a local one, must do (amends D0009) — accepted
+- **Q0019** The chat isn't tied to a cell: one list of chats, newest first, the same in every window and both apps; a chat lists the cells it touched; chat index v4 (amends D0316, D0468 point 1) — proposed
+- **Q0020** Model entries are views, the same in every cell (views/models/<entry>/, kbSchemaVersion 9, library format v7) — proposed
+- **Q0021** The cell's table becomes its config view: views/config/, configs based on others, Build / Simulation only, per-part changes and model choices, Niulang's configurations as configs — proposed
+- **Q0022** One window, BOM & configs: the BOM merges into the config view's window and becomes an export (Export BOM…, Release check); the cell pill names the config in every window; Simulation's Config chip and Also run; config tools — proposed
+- **Q0023** Library parts as one cell, data side: the datasheet is a view of the cell (views/datasheet/, the PDF kept in git); off-board parts have no footprint and say what they plug into; testbench cells sit beside their part and are never placeable (one isTestbench) — proposed (partly superseded by Q0045)
+- **Q0024** Where ink and review comments live: a cell's ink in chat/ink/ by place (finishing D0460 point 5); review comments are knowledge nodes (question, reply; open / resolved) in the cell's knowledge.jsonl, comments.json migrated away — proposed
+- **Q0025** Cables and wires are routed in the assembly they're installed in: a route is a tree of ends (the cable cell's connectors, mated in place), waypoints and branches, with no Y kind; a bend radius; a profile from the cable cell swept with round corners on the engine; its length (route + slack) a number tools read (assembly format v3) — proposed
+- **Q0026** Notes are knowledge: a knowledge node may carry a place on a page and show on the sheet's Notes layer; each export (KiCad, PDF, fab package) picks which notes go out; sheet text leaves the design files (design v30, kbSchemaVersion 13, knowledge file v2) — proposed
+- **Q0027** Ownership homes follow the cell layout: every home a rule gives a project cell's folder it also gives a library cell's, and the datasheet rule gains the datasheet view (kbSchemaVersion 14 adds them to an existing _kb/ownership.md, mode never touched) — proposed
+- **Q0028** Sheet notes are written in place (double-click, like Draw's Text) and dragged; ink and notes come from the same Text tool and are told apart by look; who sees a note is picked at export, not on the note (new notes ticked for KiCad only); the schematic window's bar loses Collapsed / Expand all — proposed
+- **Q0029** The Workspace tree shows a cell's views only, the same in both apps; library cells can be in it — proposed
+- **Q0030** Draw is one canvas per OS window: a stroke is drawn whole, and a stroke across windows is kept once in chat/ink/ with every place it touches as an anchor; shown whole while the windows stay, each window's piece once one moves; global Draw is flat over Niulang's 3D window, whose own Ink tool keeps ink on the faces (amends Q0024, D0460) — proposed
+- **Q0031** A whiteboard is a view of a cell, and only that: <cell>/views/whiteboard/, each board a page, one Workspace row in both apps, made only on purpose; no knowledge base whiteboards (kbSchemaVersion 17; supersedes the whiteboard points of D0142, D0348, D0453 and D0468) — proposed
+- **Q0032** A sheet note is never deleted: Remove and Back to ink retire its knowledge node (hidden from the sheet and every export, kept with its history, restorable), and a person's note edits, moves, removals and back to ink are on Undo — proposed
+- **Q0033** The Zhinü e2e runs two Playwright workers, each with its own server and fixture knowledge base — proposed
+- **Q0034** Every window has a minimum width and height; when they don't fit, the narrowest folds into its neighbour as a tab, and unfolds when room comes back — proposed
+- **Q0035** D is always the global Draw, whatever window has the focus (flat over Niulang's 3D window) and turns either Draw off; while drawing, Shift+D switches between flat and on the part's faces; the Ink bar's Flat / On the faces chips show which (amends Q0030 point 6) — proposed
+- **Q0036** The datasheet is a view of records (claims, variants, ordering, figures, issues) plus CSV data files and the makers' PDFs; family.json and a library table.jsonl are dissolved into it — proposed
+- **Q0037** One knowledge home per cell: <cell>/knowledge/knowledge.jsonl holds all of a cell's knowledge, no knowledge/ under views, no derived/ directly under a cell; derived/ is a cache (supersedes Q0012's lowest-level rule, amends Q0008) — proposed
+- **Q0038** Signal chains: a knowledge node of kind chain (exact path plus named stages, nets anchored by pins), written by the agent without a keep step; walkthroughs play a chain forward, diagnose walks it backward — proposed
+- **Q0039** FMEA rows are knowledge (layer 5): failure-mode nodes in the cell's knowledge, pointing to chain stages and the run that shows their effect; the report is a cache in knowledge/derived/. Technician answers (layer 7): answer templates are knowledge, rendered by code into a cache, a question log in production/ — proposed
+- **Q0040** People and models verify, several per item; an agent never verifies its own work; a person's verdict is final (supersedes D0016's "only humans verify" clause) — proposed
+- **Q0041** Qixi stands alone: KiCad, ngspice and FreeCAD are optional outside tools, checked by scripts/standalone-check.sh — proposed
+- **Q0042** The knowledge folder by kind: a cell's knowledge/ holds one file per kind (roles, groups, chains, behaviour, probes, fmea, answers, talk, notes) and its own history; expected readings become probe points with no copied numbers; a size warning past ~1,000 records; a database left for later (amends Q0037) — proposed
+- **Q0043** The Knowledge wiki: a cell's knowledge as Wikipedia-like pages, derived live from its knowledge folder (never stored), the same window in both apps and for library cells; a 📖 Knowledge row in the Workspace tree; an infobox filled by code; Page · Talk · History and Page information — proposed
+- **Q0044** Showing something never moves the view; only the person zooms or pans — proposed
+- **Q0045** One libraries/testbenches/ folder for the whole knowledge base (reserved, never placeable); a testbench has a slot for the part under test, says what it tests (tests:) and what may fill its slot (fits:), and keeps each part's runs side by side; a library bench run with a project cell is saved in the project (supersedes Q0023 point 5 and D0514 point 4) — proposed
+- **Q0046** The MCP bridge takes the agent's model id from the client when it can tell (Claude Code's session log), else the agent's own word, never a guess — proposed
+- **Q0047** Cards show only the basics; what's known about a thing is its Knowledge wiki page — proposed
+- **Q0048** Qixi ships its own ngspice program (BSD parts only), found before the person's own — proposed
+- **Q0049** Qixi Setup, an Electron app of its own that carries Qixi, installs it per user and connects the person's AI; its MCP only informs and suggests — proposed
+- **Q0050** The release copy: the product without the internal docs, built from a committed ref into its own repo with its own history, a release-only overlay of entry docs, a decision index with public titles, and checks that fail the build — proposed
+
+### Zhinü (schematic editor)
+
+Cited in code as D0001 (or Zhinü D0001). 459 records.
+
+- **D0001** Record design decisions in the repo — accepted
+- **D0002** Build our own schematic editor; use KiCad for PCB layout — accepted
+- **D0003** Knowledge layer is independent of any editor and keyed by UUIDs — proposed
+- **D0004** Core runs as a server without UI; one command API for UI and agents — proposed
+- **D0005** Overlays attach to design objects, not coordinates — proposed
+- **D0006** Agent edits arrive as reviewable proposals — proposed (partly superseded by D0380)
+- **D0007** TypeScript everywhere in a pnpm monorepo — accepted
+- **D0008** Electron for the desktop shell — rejected (see D0017)
+- **D0009** Works offline and without AI; interchangeable model providers — accepted
+- **D0010** FOSS-only dependency allow list — proposed
+- **D0011** Build a viewer with agent overlays before editing — proposed
+- **D0012** Project license is deferred — deferred
+- **D0013** Version every file format and API — proposed
+- **D0014** kicad-cli netlist output is the reference check for exports — proposed
+- **D0015** Project knowledge base in Markdown with front matter — proposed
+- **D0016** Record provenance on everything, in the product and in this project — accepted
+- **D0017** Tauri 2 as the app shell (desktop and Android) — superseded (superseded by D0020)
+- **D0018** Mobile support - native Android app; iOS through a hosted version in the browser — superseded (superseded by D0020)
+- **D0019** Portable core - packages/core uses no Node-only APIs — accepted
+- **D0020** Electron on desktop; installable web app (PWA) on all mobile devices — accepted
+- **D0021** Test designs - our own generated fixtures plus KiCad's demos used in place — accepted
+- **D0022** Saved history is batched per actor on save; undo data stays in memory — accepted
+- **D0023** KiCad compatibility follows KiCad's source code, not guesses — accepted
+- **D0024** Live session, overlays as annotations, and rules for agents — proposed
+- **D0025** Built-in chat runs a server-side agent with the same tools as MCP — proposed
+- **D0026** Dock layout (dockview) and movable notes now, not in Phase 3 — proposed
+- **D0027** Claude Code as a chat provider, through the MCP bridge — proposed
+- **D0028** Knowledge facts and the enriched netlist (first slice of Phase 4) — proposed
+- **D0029** The live session saves designs to a workspace folder — proposed
+- **D0030** Knowledge groups with equations; math rendered as LaTeX — proposed
+- **D0031** People verify through chat; the agent records their verdict — proposed
+- **D0032** Quiet schematic; details on request, by the person or an agent — proposed
+- **D0033** On-screen editing follows KiCad's behaviour and hotkeys — proposed
+- **D0034** Agents edit the circuit through tools, directly for now — proposed
+- **D0035** Chat-first editing - no edit buttons, personal hotkeys the agent can teach and change — proposed
+- **D0036** Voice input with Whisper on the person's own machine — proposed
+- **D0037** Infinite or bounded page per person; agents draft for readability first — proposed
+- **D0038** Lasso or box selection; open sheets from the file browser — proposed
+- **D0039** New designs live in the workspace; export to KiCad from the app, checked by KiCad — proposed
+- **D0040** The workspace is a visible folder on disk, shown as-is in the explorer — proposed
+- **D0041** Agent edits apply as pending proposal changes the person keeps or drops — proposed (partly superseded by D0380)
+- **D0042** New sub-sheets, written in KiCad 9's sheet format — proposed
+- **D0043** Drag keeps wires attached; copy/paste/duplicate; no-connect flags; junction clean-up — proposed
+- **D0044** Browser tests with Playwright against a throwaway Zhinü — proposed
+- **D0045** Desktop app runs the session inside Electron; the web app installs as a PWA — proposed
+- **D0046** Electrical rules check ported from KiCad, results as quiet markers — proposed
+- **D0047** Bill of materials as KiCad writes it, kept in exports/ — proposed
+- **D0048** Fields re-placed after rotating, as KiCad's autoplacer does (format v1) — proposed
+- **D0049** Sub-sheets and sheet pins by hotkey (S, H), pins on imported boxes exported — proposed
+- **D0050** Phones get the schematic alone, a touch toolbar, and panels as tabs — proposed
+- **D0051** Offline editing on the device: the engine in the page, designs in IndexedDB, KiCad as a zip — proposed
+- **D0052** Re-import from KiCad as a three-way merge, one undo step — proposed
+- **D0053** More of KiCad's electrical checks (labels, sheet pins, no-connects, grid, designators) — proposed
+- **D0054** Other EDA tools (Altium, OrCAD/Allegro, PADS, CADSTAR, Virtuoso) through netlists first — proposed
+- **D0055** New parts offline from KiCad symbol libraries loaded on the device — proposed
+- **D0056** Review comment threads and a review queue of unchecked agent work (format v2) — proposed
+- **D0057** Each design's chat is saved with it; a new conversation gets a recap — proposed
+- **D0058** Zhinü's copy of a KiCad design never depends on the original; linking is a per-design switch — proposed
+- **D0059** Altium .SchDoc import, following KiCad's Altium reader; test designs fetched, not committed — proposed
+- **D0060** One hierarchical model for PCB and IC schematics: cells with views, instead of KiCad-style sheets — proposed
+- **D0061** EDIF 2 0 0 netlists in and out; OrCAD binary .DSN deferred in favour of OrCAD's XML export — proposed
+- **D0062** Import PADS Logic schematics from their ASCII export, following KiCad master's PADS reader; KiCad's QA designs as test data — proposed
+- **D0063** Board viewer and probe-guided debugging in scope; one board model for every board format — proposed
+- **D0064** .kicad_pcb import into the board model, ported from KiCad's reader and checked against kicad-cli's IPC-D-356 and position exports — proposed
+- **D0065** Fab package import (Gerber X2, Excellon, IPC-D-356, pick-and-place) into the board model — proposed
+- **D0066** Board viewer in the web app; three.js for 3D, occt-import-js (OpenCascade, LGPL) for whole-board STEP — proposed
+- **D0067** Probes are overlays; schematic and board join by refdes.pad and pin-set overlap; probe spots ranked by plain code — proposed
+- **D0068** Cached debug trees: per-test fault trees stored as knowledge, run by plain code, built by agents with fault simulation — proposed
+- **D0069** Roles (engineer, technician) as capability classes, enforced where commands enter the engine — proposed
+- **D0070** Unit context from traveler scans, through pluggable offline adapters, into the chat's system context — proposed
+- **D0071** A design owns its board; agents can bring up the schematic and board together — proposed
+- **D0072** Explorer like VS Code (sheet files open as schematics, Open folder), several board views, zoom per window — proposed
+- **D0073** Hand drawing — ink you can show the chat, schematic sketches, and board sketches that become a starter .kicad_pcb — proposed
+- **D0074** Ink over the schematic and board, described in words by code and shown to the chat with a picture — proposed
+- **D0075** Schematic sketch → schematic — plain-code recognition, typed labels, agent expansion as a proposal — proposed (partly superseded by D0077)
+- **D0076** Offline opens nothing by itself and says how to connect; the server's API answers only this computer — proposed
+- **D0077** Sketch on the schematic and board views themselves, not in separate sketch panels — proposed
+- **D0078** Session map — a live, read-only graph of how the session is set up, drawn in own SVG — proposed
+- **D0079** Every view is its own window (no tabs), worded buttons, rounder purple/blue/pink look — proposed (partly superseded by D0168)
+- **D0080** Schematic sheets can share one window as tabs, or tile into their own windows — proposed
+- **D0081** Explode sub-sheets in place, scaled into their boxes, view-only; descend to edit — proposed
+- **D0082** Find a part, pin or net and cross-probe it, without the agent (Ctrl+F) — proposed
+- **D0083** Notes follow the object they are about, and go out of sight when it is deleted — proposed
+- **D0084** Draw is a shapes-and-text bar like the Claude app's; a block diagram is rectangles with text, read by plain code — proposed
+- **D0085** Board sketch → starter .kicad_pcb (shapes by plain code, connectors matched by path) — proposed (partly superseded by D0077)
+- **D0086** Knowledge inheritance with clear precedence, an Inspector window, and out-of-date facts people re-confirm or retire — proposed
+- **D0087** Release check lists what blocks a release; people mark critical parts and choose whether it stops exports — proposed
+- **D0088** Workbench tabs (PDF, browser, table, plot) with pdf.js, uPlot, a plain table, and a locked-down Electron webview — proposed
+- **D0089** Buses are edited KiCad's way; bus entries are modelled; export breaks buses at entries — proposed
+- **D0090** A web datasheet the person clicks opens in their own browser, not in Zhinü's PDF tab — superseded (superseded by D0092)
+- **D0091** Explode sub-sheets from a right-click form on the box, not header dropdowns; agents get view.explode — proposed
+- **D0092** One browser tile that works the same on desktop, PC browser and phone; part search from distributor APIs with no bundled database — accepted
+- **D0093** Layout rules from knowledge → KiCad net classes and custom rules (derived, never stored) — proposed
+- **D0094** Placement from the board sketch and knowledge groups, as a proposal the person keeps, drops or moves — proposed
+- **D0095** Layout review — the routed board checked against knowledge, findings on board and schematic — proposed
+- **D0096** Live link to KiCad's PCB editor over its IPC API — feasible, not built yet — proposed
+- **D0097** Simulation models follow KiCad's Sim.* fields; parts without one get labelled stand-in models — proposed
+- **D0098** ngspice runs from the server host using the person's own install (program, or its shared library via Python) — proposed
+- **D0099** Simulation results are knowledge tied to a design hash, shown as value tags and hover waveforms (format v11) — proposed
+- **D0101** Part search, API first: Digi-Key, Mouser and Nexar adapters on the host, the person's keys in the keychain or a 0600 file, a dated cache of parts looked at or used, results in the Table tab, Use this part as one command — proposed
+- **D0104** The browser tile's page card and part bar, product links recognised from the address, and the field names LCSC / Digi-Key_PN / Mouser_PN / MPN — proposed
+- **D0106** Knowledge groups nest; nearer groups beat outer ones, then smaller beats larger — proposed
+- **D0107** One Draw for the whole app — draw anywhere, a stroke split per place, the chat gets only the places drawn on — proposed
+- **D0108** The knowledge base is the top folder, a graph over ordinary files (about-edges, typed ID links, a generated index), with ownership checked by Zhinü — proposed
+- **D0109** Two layers: a knowledge base engine that belongs to no tool, and Zhinü as the hardware-first app on top of it — proposed
+- **D0110** Agent guidance lives with whoever owns it: the engine's guide in the engine, hardware know-how in Zhinü, conventions in the knowledge base; served as text and through MCP, pointed to, never copied — proposed
+- **D0111** Knowledge base write checks: claims, quotes and supersedes as plain fields; problems identified by key; always-refused writes; metrics in _kb/metrics/ — proposed
+- **D0112** Drop files on the window to import; the chat welcome says how — proposed
+- **D0113** Zhinü on the knowledge base engine: a plugin maps its knowledge to part/pin/net subjects; the workspace moves to products/<name>/{hardware,knowledge}; agents' facts are checked; the explorer shows the whole knowledge base — proposed
+- **D0114** The system level is a netlist one layer up: boards, cables and sub-assemblies are blocks (symbols whose pins are their connector pins) on an ordinary design; no new sheet type — proposed
+- **D0115** Unit records: every tracked thing has a serial and its own record; installs are history logged on the parent; rework is the as-built layer — proposed
+- **D0116** Lab bench: instrument cards in lab/instruments/, SCPI drivers over LAN and USB-TMC, simulated DPO2014B/DSO2C10/34465A, measurements carry the instrument and the unit, an agent's hardware actions wait for a person — proposed
+- **D0117** Fault library: FMEA rows per part and failure mode, read backwards as fault trees, secondary damage as the event-tree part; one shared schema for generator and diagnosis — proposed
+- **D0118** Serial ports through stty + Node's tty stream (no native module), a DUT console logged to the unit with an expect helper, a supply driver family with limit checks on every write, simulated supply and DUT on a pty pair — proposed
+- **D0119** As-built overlay, as-built nets, rework across units, and traveler scans that resolve to unit records — proposed
+- **D0120** Navigating the system level: open a board from its block, trace across boards, stale-block marks, points here, and a cache for loaded designs — proposed
+- **D0121** Differential diagnosis and the bring-up checklist: Bayes over the fault library with an unknown hypothesis, pairs, secondary damage; runs and diagnoses stored by the unit — proposed
+- **D0122** Agent-written simulation models, checked against the datasheet, kept per part number in the knowledge base; crystal and oscillator stand-ins; the stand-in picker never pre-picks a stand-in that doesn't fit — proposed
+- **D0123** Waveform viewer: signal browser along the design hierarchy, stacked strips with their own y axes, per-trace styles and zoom kept with the plot, plot ops shared by the Plot tab and agents, configurable zoom and pan — proposed
+- **D0124** Simulation files (circuit.cir, sims/<name>.cir) and run folders; stand-ins become part of the design on Run; honest DC results — proposed
+- **D0125** No System panel: the system level lives in the normal schematic workflow (Add part, context menu, Inspector, Release check) — proposed
+- **D0126** The interconnect table: boards, connectors, cables and pins derived from the system netlist, with name grades and per-row verification — proposed
+- **D0127** Modules: a bare core, and add-ons turned on by choice per workspace — proposed (partly superseded by D0152, D0295)
+- **D0128** Agents sketch too, so ideas go both ways as drawings — proposed
+- **D0129** The KiCad reference tests keep kicad-cli's outputs, keyed by its version, arguments and input files — proposed
+- **D0130** Mixed-signal simulation with digital Verilog, as an add-on, in steps from one-way stimulus to co-simulation — proposed
+- **D0131** A companion add-on, an 8-bit Zhinü with a day/night scene and weather, who reminds the person to take breaks — proposed (partly superseded by D0147)
+- **D0132** Verilog-A models with a real OpenVAF — which OpenVAF fits which ngspice, compile on demand into a per-part cache, a model that can't compile leaves its part out instead of stopping the run — proposed
+- **D0133** Sketch blocks become a schematic by plain code too, with templates, our own router and an ELK block view — proposed
+- **D0134** A vision model may read a drawn block diagram, but plain code keeps the places and is the fallback — proposed
+- **D0135** Datasheets read by plain code (pin table, electrical characteristics) with each value linked to its place in the PDF; symbols drawn from the pin table as proposals a person keeps into the design's project library — proposed
+- **D0136** Simulation models fitted to the datasheet — characteristics rows and figure points become checks automatically, a template per kind of part on D0122's ladder, Levenberg–Marquardt in ngspice; in the sim-models add-on — proposed
+- **D0137** No Review, Inspector or Release check windows; the checks stay as code, reached through chat commands that work with no model — proposed
+- **D0138** From a source checkout every add-on is on by default; a stored setting can say "all", including add-ons added later — proposed
+- **D0139** Text files open as tabs of one viewer window; the explorer's roots are a list the person chooses, with the open design revealed in it and indent guides — proposed (partly superseded by D0156)
+- **D0140** Simulate makes sims/main.cir on first open and says which file it edits; circuit.cir is written on open; sim files are edited in the file viewer; SPICE exports are marked as snapshots — proposed
+- **D0141** One table viewer for every table, with pluggable table sources; tables are tabs of one window like files; part search is a source — proposed
+- **D0142** Whiteboards instead of typed sketches; agents draw anywhere a person can (a file's lines, a PDF, any window); D for Draw — proposed
+- **D0144** The person's own images in the chat, read by plain code first, seen by a chosen "Images" model; paper schematics become checked proposals; photos are marked by the agent and filed in unit records — proposed
+- **D0145** Voice can go to a cloud speech-to-text provider with the person's own key (plain HTTPS, one adapter); phones on the LAN get HTTPS and a pairing link — proposed
+- **D0146** The browser tile is the desktop app's only; there it has tabs and you can draw on its pages, with the ink kept on the page's address and scroll — proposed
+- **D0147** The companion lives in the whole app, its scene the app's background and the schematic's empty space; no scene window — proposed
+- **D0148** No Units or Bring-up windows; unit records and bring-up are reached through chat commands and a step card that work with no model — proposed
+- **D0149** Draw only what a person can see; sub-sheet names stay readable at any zoom — proposed
+- **D0150** Session map nodes can be dragged (positions per design in the browser); wires are routed around boxes by our own A*, and drawn over a box, dashed with a gap in its border, only where there's no way round — proposed (partly superseded by D0160)
+- **D0151** A .temp list runs as a temperature sweep — proposed
+- **D0152** Add-ons installed on demand: a core-only install, add-ons as signed packages from a registry or a file — proposed
+- **D0153** The companion keeps roaming the whole app, but without the sky as the app's background — proposed
+- **D0154** Interconnect table: Ref and Board as separate columns, a Connection column that says the cable or "Mated", and links only from what's drawn (amends D0126) — accepted
+- **D0155** Claude Code chat: one long-running stream-json process per chat; the bridge's first tool list waits for the add-ons — accepted
+- **D0156** The explorer's default root is the open product (with its units), the whole knowledge base collapsed below it — accepted
+- **D0157** Markdown files open rendered in the text viewer, with Preview / Source remembered per person and links opening inside Zhinü — proposed
+- **D0158** Simulate: the sim file's place as a breadcrumb with Show in explorer; short notes with Ask; an unchanged rerun replaces the last run; keep-raw becomes a preference (amends D0124 point 2) — accepted
+- **D0159** Zoom without a fixed limit; limits from the design, long lines clipped, a warning before huge explodes — accepted
+- **D0160** Session map wires are ComfyUI-style curves again, bent round boxes through the router's channels, forking at their ports; hovering a wire or node brings its wires forward — accepted
+- **D0161** The first whiteboard is made on opening; pastes go to the whiteboard in front; agents put pictures on whiteboards — proposed
+- **D0162** Pending proposals show what goes away faint and under, what's new on top; Before / After held to compare — accepted
+- **D0163** Pins at the same point stay connected (as in KiCad); automatic placement never does it, a design check warns, agent tools say so — accepted
+- **D0164** The image reader places parts from the drawing, keeps printed terminal names, and builds modules as sub-sheets or box symbols (make_symbol) — proposed
+- **D0165** "Ask about this" reference chips in the chat input, and speech while drawing placed by plain code — accepted
+- **D0166** Symbols with a schematic behind them, Cadence style: any symbol can stand for a sheet, drawn freely with pins anywhere; Zhinü's own model, KiCad an export target that adapts — accepted
+- **D0167** In a knowledge-base workspace, KiCad copies live only under products/; leftover source.json stubs at the top are moved by the migration and otherwise ignored — proposed
+- **D0168** No Float; a popped-out window docks back (Dock, or its own ×) — accepted
+- **D0169** Test Zhinü end to end on two real boards, a USB hub then a signal generator — proposed
+- **D0170** A person removes one note from its card (×, right-click → Remove, Delete; undoable); an agent removes one of its own by id — proposed
+- **D0171** No Agents window; what it showed stays in files (history/log.jsonl, the design's overlays) and comes back through design_history, the schematic's right-click menu and /play — proposed
+- **D0172** A select picked with the mouse gives focus back, app-wide, so its type-to-select doesn't eat hotkeys — proposed
+- **D0173** Whiteboards have no tool buttons: draw a plain shape, then give it its meaning by right-click — proposed
+- **D0174** The Blocks window is removed; blocks live on the whiteboard and in the agent tools — proposed
+- **D0175** Draw text can be edited in place; the edited text becomes the editor's, as one undoable design edit — proposed
+- **D0176** Footprint assignment is core, a chooser over KiCad's installed footprint libraries — proposed
+- **D0177** Footprint library index and search — proposed
+- **D0178** The pad ↔ pin check follows KiCad's netlist update and schematic parity rules — proposed
+- **D0179** LCSC numbers and JLC basic / extended: an optional LCSC adapter with the person's own key, and a JLC parts list the person imports for offline basic / extended and stock — proposed
+- **D0180** Write the JLCPCB fab package from a routed .kicad_pcb: Gerbers and drill files by kicad-cli, BOM and CPL in JLC's sample layout with FITTED rotation corrections, the zip read back as a check — proposed
+- **D0181** The JLC fab package is an add-on ("fab"); LCSC numbers and basic / extended stay in core part search — proposed
+- **D0182** Fault rows say which solver solved them and keep the circuit: one ngspice deck per neighbourhood under the design's sims/faults/ (faultsSchemaVersion 2) — proposed
+- **D0183** The Faults window explained for engineers new to FMEA: standard terms with a plain line on hover, a short intro, Ask on every row (the explanation in place without a model) — proposed
+- **D0184** The fault generator's rules get ids, a short tag and one plain line; every row lists the rules it came from — proposed
+- **D0185** A design's file is known by its path in the design, not by the root it is listed under — proposed
+- **D0186** A whiteboard file opens as the whiteboard; Open as text says its drawing is ink in overlays.json — proposed
+- **D0187** Explode is one on/off toggle per box, always all levels, and is inherited when you descend — proposed
+- **D0189** Each connection has its own open design; connections on the same design share it — proposed
+- **D0190** Agents work on the design of the window they follow (the one that started them, else their person's latest), or one they name — proposed
+- **D0191** A big proposal is listed by kind, one short line per object — proposed
+- **D0193** A walkthrough an agent makes starts playing by itself, in one window of the person (view.play) — proposed
+- **D0195** The companion never stands inside a card people read; one shared marker plus every dialog, menu, tooltip and toast — proposed
+- **D0196** The companion's settings close with the shared corner ×, Esc or a click outside; no Done button — proposed
+- **D0197** The page loads a design's board, project files and KiCad source when something needs them, not when the design opens — proposed
+- **D0198** Faults at every level: one fault library for blocks with ports, from transistor to system, with each level's catalogue, predictor, detection and neighbour source plugged in, and results rolled up level by level — proposed
+- **D0199** A Faults row's details show only what its columns don't; the narrow side panel and no-model Ask keep the whole row in words — proposed
+- **D0200** Ask is the main way into a Faults row: a primary button beside each row's id and in the opened row; the chat gets the row, what was solved and the deck — proposed
+- **D0204** zhinu/v3: windows get the design without its KiCad text — proposed
+- **D0205** The server imports a design's board in a worker when the design opens, and caches it by file hash — proposed
+- **D0206** Part libraries: every part is a library cell with all its views tied to it; a design's libraries are stacked in priority order, set in the session map; Zhinü ships a generic library (R, L, C, … and a parameterised n-port block) that agents fall back to so a schematic never waits; generic and fallback parts are flagged before release — proposed
+- **D0207** Library cell format v1 (symbol view as Zhinü's LibSymbol, model as KiCad Sim fields, a footprint per package), library folders in the workspace, the design's stack and part bindings in libraries.json (design format v20), lookup through the stack, `libraries.*` methods — proposed
+- **D0208** The generic library's contents: 18 cells drawn by Zhinü, KiCad footprint ids per package, pinouts by package convention (FITTED), models as Sim fields and small subcircuits — proposed
+- **D0209** Part search for a part in the design shows only parts of its kind and pin count; the rest are left out with why, shown on request, and never put on the part without saying so — proposed
+- **D0210** A part's info card: one main button (Ask about R1), its library part and what belongs to it as one quiet line, a status line only when something needs doing, Fields and Pins, and a footer of links to what's known; points here only about this design's part — proposed
+- **D0211** A big board is sent without its zone fills first, and state.get can send library symbols once — proposed
+- **D0212** The n-port block: a generic cell whose pins are a text port layout (sides, names, types, in pin order), its symbol drawn from it, one KiCad symbol per name and layout, an optional SPICE subcircuit kept in the part's binding and put inline; sketch blocks without a template become n-port blocks — proposed
+- **D0213** Agents walk the library stack: find_library_part, place_library_part (first allowed match, else a generic part of that kind, else an n-port block with the pins needed; the reason recorded on the part's binding and the edit), place_nport, list_fallbacks; never ask about a missing part while drawing — proposed
+- **D0214** Binding a placed part to a real library part (part.bind / libraries.bindPart: symbol swapped, fields from the cell, wire ends follow the pins, one undo step, an agent's bind always a proposal), and the library stack editor in the session map — proposed
+- **D0215** Release check rules for part libraries: still generic and n-port without a real part block; from a fallback library and unverified library cell warn; each says how to fix it — proposed
+- **D0216** The library view replaces the Parts button: Library › Category › Cell › View left to right, the symbol and footprint side by side below, an info card; part search at distributors reached from it — proposed
+- **D0217** The library view's View column and previews: Symbol, Footprint, Model, Datasheet, Sourcing with a check or a dash; the symbol drawn by the sheet's renderer and the footprint by the board's drawing from KiCad's libraries; R, C and L count as modelled — proposed
+- **D0218** Binding from the part card through the library view: the card's library link opens the part's cell (or its kind, in bind mode, when it isn't from a library), a generic part's status line offers Bind, and Bind R1 to this shows part.bind's dry run before applying it — proposed
+- **D0219** Part search reads its words loosely: kind words select the kind, value words match values, package and other words rank; not every word has to match — proposed
+- **D0220** The Zhinü repo becomes the 七夕 Qixi monorepo, with Niulang in apps/niulang; Zhinü's code, package names and docs stay where they are — accepted
+- **D0222** Zhinü's look and its STEP reading become shared Qixi packages: @qixi/ui (style.css, a palette per tool, the theme choice) and @qixi/step (occt-import-js, meshes with B-rep face ranges); Zhinü keeps matchStep — proposed
+- **D0223** Zhinü moves into apps/zhinu (web, desktop, docs, CHANGELOG), beside apps/niulang; the root docs/ keeps only suite-wide plans — accepted
+- **D0224** Niulang shares Zhinü's session: its commands, chat, files, ink and whiteboards — proposed
+- **D0225** Host add-ons in the session: registered in the module registry like built-in ones, handlers given the caller's actor, tools listed and run by the session (addons.tools / addons.tool.run) for the chat and the MCP bridge — proposed
+- **D0226** With no design open, ink, whiteboards, chat and the file list are the knowledge base's: ink/<space>.json and whiteboards/<name>.json at the root or in the item's folder, chat/transcript.jsonl at the root, written through writeNode — proposed
+- **D0227** @qixi/workbench holds the explorer, the ink layer and the chat core; Zhinü plugs in its extras through InkStore and ChatHost adapters; ink on a 3D view is an ink space but never kept in a design — proposed
+- **D0228** The whiteboard's drawing core and a whiteboard over a WhiteboardStore are shared; Zhinü's whiteboard panel keeps its design commands and shares the drawing — proposed
+- **D0229** Out-of-date knowledge stays, quieter: one line on the sheet, a short list on the selection's card, short reasons in words — proposed
+- **D0230** The library view fills its dock window as in the D0216 mockup: four columns across on top, Symbol | Footprint | info card below; All is the default category — proposed
+- **D0231** Agents and people make libraries and add real parts: create_library / add_library_cell, one libraries.addPart method behind them and the UI's New library / Add to library — proposed
+- **D0232** People configure n-port blocks before placing and edit them after: a shared NPortEditor, libraries.reconfigure and the libraries.updatePart command; the agent gets edit_nport — proposed
+- **D0233** A real symbol editor in its own window, opened from the Library view: typed edits with undo, units, a pin table in and a box out, saved into a workspace library with checks, then update the parts that use it — proposed
+- **D0234** @qixi/workbench becomes the app shell: a shared top bar, the chat's mic and camera, the session map and the companion; each tool gives a manifest; the bar, media and map move first, the dock wiring follows — proposed
+- **D0235** The companion moves into @qixi/workbench (`@qixi/workbench/companion`) with the character as a parameter and its own settings type; Zhinü's looks and behaves as before — proposed
+- **D0236** Native layout: Zhinü's own board is the master copy, on a general layout database (integer nm, true arcs, cells, technology files) that IC layout can share; KiCad becomes an export target and an oracle; the USB hub dry run's layout waits for automatic layout — proposed
+- **D0237** One verification engine for PCB and IC: ERC, DRC, LVS and PEX over the general layout database, rule sets per technology as data plus TypeScript (no new language), an oracle per domain — proposed
+- **D0238** Parts from the datasheet first: symbol, footprint and models drawn from the datasheet by default, other sources as cross-checks; the order is a workspace setting; every number traceable to datasheet revision, page and box; wrong datasheets recorded as disputes — proposed
+- **D0239** The part library stack is edited in the Library view's Library column only, no longer in the session map — proposed
+- **D0242** Footprints generated from the datasheet's package drawing: dimensions read by plain code with page and box, pads by IPC-7351B as KiCad's footprint generator applies it (or the datasheet's own land pattern), written as KiCad 9 footprints and checked by kicad-cli; proposals a person keeps — proposed
+- **D0243** The parts policy is a workspace file (_kb/parts-policy.json), D0238's order by default, changed by people only through partsPolicy.set, the Parts policy page and the CLI, explained in the workspace AGENTS.md; place_library_part and add_library_cell follow it for new parts — proposed
+- **D0244** Cross-checks compare a generated footprint with KiCad's library footprint of the package and any footprint a person brings (JLC's, EasyEDA's, a distributor's): pads, pitch, pin 1, origin and rotation, differences listed, a person decides — proposed
+- **D0245** Datasheet revisions and disputes: a reading keeps its PDF's revision, date and hash; a newer revision replaces it with the old one recorded and the changed cells listed; a dispute (evidence, correction) on a cell is raised by anyone and decided by a person; what was made from a reading shows out of date, quietly, with the cells that changed — proposed
+- **D0246** Zhinü doesn't fetch symbols, footprints or models from EasyEDA, LCSC, JLC, distributors or SnapEDA: their terms forbid scripted access or redistribution; a person brings a file they downloaded, Zhinü compares it and keeps the comparison — proposed
+- **D0247** The layout database v1: integer nm, layers with roles, cells and instances, arcs as three points, PCB data on top; in @zhinu/board, with commands that return their inverse — proposed
+- **D0248** Technology files: plain data in the database's schema; the first two are JLC 2-layer (KiCad's layer names, JLC's published minimums as rule records) and GF180MCU (main layers with GDS numbers, a few rules), the latter recalled and marked unchecked — proposed
+- **D0249** Layout database in and out: KiCad boards through today's importer and a full .kicad_pcb writer, GDSII read/write written from the stream format; oracles kicad-cli (same IPC-D-356, same DRC findings) and KLayout headless (skipped until installed) — proposed
+- **D0250** Every board the viewer opens goes through the layout database; the board model is its projection (boardFromLayout), unchanged for the view — proposed
+- **D0251** One Qixi server per workspace for both apps; heavy work in worker processes — proposed
+- **D0252** The job runner and the worker message protocol (qixi-worker/1) — proposed
+- **D0253** Niulang's knowledge base merges into the shared workspace by a copy that the person runs — proposed
+- **D0254** The session map is drawn for the app looking at it (session map version 2) — proposed
+- **D0255** Window buttons, title tabs, pop-outs and zoom per window move into the shared shell — proposed
+- **D0256** One key listener and one hotkey index for every Qixi app, each app giving its keymap; other apps' keys in the person's prefs — proposed
+- **D0257** The agent's hotkey tools take the app (zhinu or niulang), Zhinü by default — proposed
+- **D0258** Every chat provider passes the add-on prompt sections; Claude Code appends them after its fixed instructions — proposed
+- **D0259** A host add-on can add what the person has open in its app to their chat agent's context — proposed
+- **D0260** Zhinü's own board is the layout database, edited by placement commands in a 2D editor that replaces the PCB layout window — proposed
+- **D0261** A first placement rule set on the layout database, and the ratsnest as its score — proposed
+- **D0262** Keys first, with an optional strip of words and keys and a find-a-command, instead of no buttons at all — proposed (partly superseded by D0373)
+- **D0263** Layout editor tools and side-pane sections come from one registry — proposed
+- **D0265** Polygon operations are our own small library (layout/poly.ts: booleans, offset, exact feature distance, point-in) in integer nm, not Clipper2 or a Martinez port — proposed
+- **D0266** DRC: one engine over the layout database; rules resolved from technology, KiCad project, .kicad_dru and knowledge, each finding naming its rule and source; KiCad's type names; general edge-pair checks for IC — proposed
+- **D0267** LVS: the copper extracted from the geometry against the schematic (open, short) plus the label parity of D0063, as DRC findings; IC device extraction is the next step — proposed
+- **D0268** DRC in the session and the GUI: layout.drc.* methods and agent tools first; the board view's Check pane (findings by rule, rule and source, click to zoom, waive with a reason); waivers in layout/waivers.json, agents' waivers are proposals — proposed
+- **D0271** Zones keep their outline and settings in the board model, the layout database and the .kicad_pcb writer; keep-outs are zones; one database zone per source zone on all its layers; KiCad's fill kept as imported — proposed
+- **D0272** Pads, vias, footprints and the board setup keep their padstack and mask details: corners, offsets, margins, thermal settings, custom primitives, per-layer padstacks, via types — proposed
+- **D0273** Layout format v2, with a v1 migration; the zone and pad records defined once for both units — proposed
+- **D0274** Cells ready for chiplets: each cell has its own technology; an instance may place a cell of another technology, joined through a pin map; DRC per technology, LVS across the join (later) — proposed
+- **D0275** Zhinü writes its own Gerber X2 and Excellon from the layout database, plotting what KiCad 9 plots; an IC writes GDS through the same call; texts wait for a stroke font — proposed
+- **D0276** The JLC fab package plots with Zhinü's own writers by default; kicad-cli stays as the fallback (writer "kicad") and the oracle — proposed
+- **D0277** Fab writers are held to kicad-cli by two oracles: our readers object by object within 1 µm, and KLayout's XOR of both Gerber sets; texts set aside only where they are — proposed
+- **D0278** The USB hub dry run uses ZQ2404 and TLV733P as datasheet parts, and a short agent-written JLC list — proposed
+- **D0279** The dry-run hub design is kept as a whole workspace in fixtures/hub, proposals left pending — proposed
+- **D0280** The hub stays a 2-layer board; the 90 Ω pair rule it gets is flagged as unbuildable, not changed — proposed
+- **D0281** Routing: one grid engine for the Path tool and the autorouter, clearance-safe by construction, rules from the DRC's resolver — proposed
+- **D0282** Autorouter: a grid maze router with vias and rip-up rounds, run as a worker job with Stop, its result one proposal with our DRC on it — proposed
+- **D0283** Board view: Path (W) routes when it starts on copper; V via, + / − layer, Esc stop; Autoroute and the rest through find a command; route proposals as ghosts — proposed
+- **D0284** Specctra DSN writer and SES/DSN readers from KiCad's specctra_export/import; Freerouting only as a separate program through ZHINU_FREEROUTING — proposed
+- **D0286** Zone filling: KiCad 9's ZONE_FILLER reimplemented on poly.ts, on any conductor layer; thermals, holes and the board edge PCB-only on top; fills stored fractured — proposed
+- **D0287** Pours in the command API: zone commands and ops for outlines and settings (agents' are proposals); a refill is a derived edit, applied for agents too, one undo step — proposed
+- **D0288** Pours in the board view: Pour on Z (a polygon with fill rules), Refill on Shift+B (B stays Box), fill rules in the info pane's Pours section, outlines-only view — proposed
+- **D0289** Pour oracle: KiCad's own refill through pcbnew's Python module (kicad-cli 9.0.8 has no refill), plus kicad-cli pcb drc on the board with our fills — proposed
+- **D0290** Each chat agent is told about the same person's other chat windows: app, what is open, working or not, last question — proposed
+- **D0291** recent_chats: an agent reads the last exchanges of one of the person's other chat windows, or their own exchanges in a saved chat; read-only, with provenance — proposed
+- **D0292** A and B are built so D0293's "ask the other chat" goes on top: the same handle, the same window list and log, the same only-the-person's-windows check — proposed
+- **D0293** A person's chats may ask each other, as the Claude desktop app's sessions do: a question from another agent is information, only the person's own words authorize action (for now; may change) — accepted
+- **D0294** One design dropdown for both tools: @qixi/workbench DesignPicker (a pill + listbox in the shared menu style, grouped, filter when long, keys); Zhinü's top-bar <select> moves to it with the same entries — proposed
+- **D0295** Features becomes Settings: one Settings window per tool, one shared component in @qixi/workbench; sections in a searchable list; the old "features" id opens it at Add-ons — proposed
+- **D0296** Every setting says who it applies to, in words: you in this browser, you on this computer, everyone using this computer, everyone in this workspace — proposed
+- **D0297** Add-ons inside a host's add-on (Niulang's): in the one registry with their own ids, following the one they are inside unless turned off (features.json v3 `off`) — proposed
+- **D0298** Items: a simple tab beside Files with the same eight entries for a PCB, an IC and a chiplet package; dies are parts that are designs; one list for people and agents — proposed
+- **D0299** Items is a tab in Files' window, before it; Files stays in front at first; the two keep one width — proposed
+- **D0300** The BOM and Parts tables show the selected row's part views below, read-only — proposed
+- **D0301** A part's library link first shows the part as it is in the design; choosing a library part is its own step — proposed
+- **D0302** Part views: the shared strip's labels, and where the placed-part strip goes in the library view — proposed
+- **D0303** Library footprints keep their 3D models, placed as KiCad's 3D viewer places them — proposed
+- **D0304** Footprint 3D model files: resolved on this computer only, STEP preferred, never downloaded — proposed
+- **D0305** The footprint box has 2D / 3D chips; 3D is the board's 3D scene on a small piece of board — proposed
+- **D0306** The agent reads footprint geometry and compares placed footprints with their library source — proposed
+- **D0307** Footprints come with a shape summary and a note when they are an unusual variant — proposed
+- **D0308** The agent can look at a footprint: a picture drawn by plain code, words for models without images — proposed
+- **D0309** Layout proposals are drawn as they will be: the board with them applied, in each layer's own colour, with a dashed neutral outline marking what's proposed — proposed
+- **D0310** Every layout proposal gets the schematic's proposals card (one shared component), with Before / After held on [ / ] and Keep / Drop — proposed
+- **D0311** Tracks end at pad anchors: the centre, or a point on an oblong pad's long axis; the join is clearance-checked or the net stays unrouted — proposed
+- **D0312** DRC: acid traps, track ends off a pad's anchor and too little track–pad overlap, as Zhinü's own checks — proposed
+- **D0313** DRC: copper_sliver as KiCad's sliver checker — proposed
+- **D0314** Join check thresholds are implicit rules from the technology's copper spacing (FITTED multiples), with no layout format change — proposed
+- **D0315** Several chats per design, item or knowledge base, in a folder with an index; a ☰ list in the chat window to reopen, rename, delete and search them, like Claude Desktop — proposed
+- **D0316** A chat is saved with what it's about: a Niulang window's with its open item (or the knowledge base's), a Zhinü window's with its design; amends D0057 and D0226 — proposed
+- **D0317** A reopened chat continues its own agent conversation: Claude Code resumes it (--resume) where it can, other providers get that chat's saved history as a recap — proposed
+- **D0318** One route per net: a new route proposal replaces pending ones for its nets, a second route asks, a short is refused; layout changes go in the design's history — proposed
+- **D0319** A clean-up pass after the grid search: the fewest 0°/45°/90° segments that keep clearance (KiCad's optimizer, reimplemented) — proposed
+- **D0320** The router's via comes from the DRC's rules (net class via, raised to the drill, diameter and annular-ring minimums); technology rules for npth / pth holes apply only to those holes — proposed
+- **D0321** JLCPCB 4- and 6-layer boards are technologies with their published stackups; a technology carries its dielectrics (layout v3), written to KiCad's stackup — proposed
+- **D0322** A board's technology changes by one undoable command (layout.setTechnology); the layer count everywhere is the technology's — proposed
+- **D0323** Planes: an inner-layer zone of a net; the router joins its pads by a stub and a via and keeps signal tracks off plane layers; the router's proposal carries the refill — proposed
+- **D0324** The ratsnest counts copper and is recomputed from the layout on every read: one value for the board summary, the side panel and get_board_layout — proposed
+- **D0325** Silkscreen width is a line's stroke width at any angle; under the fab's minimum it is a warning, not an error — proposed
+- **D0326** A footprint's texts travel with it (move, rotate, flip, KeepUpright), can be moved on their own, are written to KiCad as its Reference / Value fields, and are checked for overlap — proposed
+- **D0327** Deleting files, folders and boards goes to a trash in the workspace, with the link report first; agents' deletes of the record are proposals — accepted
+- **D0328** The schematic's right-click menu has Move, Drag, Rotate, Mirror and Delete; Delete says why when it can't; sub-sheet boxes and junctions delete — proposed
+- **D0329** In the schematic a mouse left-drag selects with a box (as KiCad); panning is middle / right drag, Space+drag and Shift+wheel — proposed
+- **D0330** Agents delete what people can, through the same commands (schematic objects, a whole sheet, files, the board) — proposed
+- **D0331** Symbol styles: one cell, ANSI and IEC drawings with the same pins; a person's style, a design's override, one switch command; rails a separate arrow / bar preference — accepted
+- **D0332** "Powered from outside" is a net property shown in the net's card, not PWR_FLAG symbols on the sheet (format v21) — accepted
+- **D0333** Rail symbols upright, named and clear of parts (add_power on a stub, lints for upside-down and overlapping), and a review warning for divider-made rails — proposed
+- **D0334** Zoomed out, power symbols keep their own lines and fade out; they never become outline boxes or dots — proposed
+- **D0335** KiCad 9's installed libraries are a read-only library in the stack (fallback, last); KiCad parts are bound to it; an unbound part selects no library — proposed
+- **D0336** Main views open as their own window beside a main view, never inside a side window — proposed
+- **D0337** Items: the design's own board (layout/layout.json) is its Board; DRC and LVS beside ERC; Start a board…; 3D Top / Bottom straight — proposed
+- **D0338** Items → Outputs open their own views (BOM table, nets table, fab view, KiCad); the raw file is one click away — proposed
+- **D0339** Find is a bar that doesn't block the window, and one reader in core understands every common way of naming a part, pin, net, value or footprint — proposed
+- **D0340** Probes lean clear of text: each tries 8 leans (both label sides when upright) against the readable text near it, through the scene's LOD index, cached per scene and zoom step — proposed
+- **D0347** Cells are functions: one library for Zhinü and Niulang where a cell is a family defined by one source document, its parameters are the domain, each view is a function of them (stored or generated), and instances only choose inputs — accepted
+- **D0348** Whiteboards opens with one ready, from one shared rule for both apps — proposed
+- **D0349** Show and draw tools from a chat go to that chat's window — proposed
+- **D0351** The Items panel shows only the open design's tree; other designs are the top picker's and Files' — proposed
+- **D0352** Qixi UI: AI first; without AI, keys and a short strip of named tools; panels show information, not action buttons — accepted
+- **D0353** Arrows in ink: one shared finder for double, curved and separate-head arrows, used by the words and Niulang's reader — proposed
+- **D0354** @niulang/core depends on @zhinu/core for the ink arrow finder, through a subpath export (@zhinu/core/ink-arrows) — proposed
+- **D0355** Both agents record stated intent unasked, not only their own choices — proposed
+- **D0356** Releasing the talk key sends the words and the new drawing at once, in both apps, from one shared implementation; a setting puts them in the input instead — proposed
+- **D0357** Ink on a 3D view goes to the chat with its raw strokes and camera, in the form niulang_draw_read takes — proposed
+- **D0359** Every connection has a wire, so every net can be clicked: stubs when placing, moving and pasting, by the person and the agent; a lint and its fix for the joins that have none — proposed
+- **D0360** A join with no wire gets no hidden click area for its net; the lint's fix is the way to the net's card in imported designs — proposed
+- **D0361** One dropdown layout in both apps: a filter always, then This project, Recent (per person, in prefs), All (grouped, a few rows then '+ N more'), then the actions; Zhinü's This project lists the Niulang items that belong with the open design — proposed (partly superseded by D0372, D0469)
+- **D0362** Undo undoes your own changes: one undo stack per actor, reverted by object, refused (with undo anyway) when someone's later change sits on it — proposed
+- **D0363** A short note after every undo and redo says what it undid and whose; an agent undoes only its own — proposed
+- **D0364** Projects: a knowledge base keeps items in projects/<project>/<item>/ (kbSchemaVersion 2), migrated once from products/ — proposed
+- **D0365** Both dropdowns' This project reads the real project: the open design's or item's project, titled, with its designs and Niulang items — proposed
+- **D0366** The explorer's project root: the open design's whole project folder (all its items), titled, with the units built from any of them — proposed
+- **D0367** The word is project: everything a person reads says project; code identifiers and stored kinds that said product keep their names — proposed
+- **D0368** Library format v2: a cell's parameters are a typed domain (free, range, choice, table, plus constraints), the package is a choice parameter that picks the stored footprint view, generic cells are specs, cells carry revisions and placed parts pin theirs (design format v22) — proposed
+- **D0369** Generators: a view is stored or made by a pure, versioned generator; outputs are cached per input set with provenance (generator, version, inputs' hash); the IPC-7351B footprint, the n-port and the 1×N connector are the built-in ones; external generators exist as an interface only — proposed
+- **D0372** Each app's dropdown lists its own things: no Niulang rows in Zhinü's Design dropdown; Zhinü's All is grouped by project like Niulang's — proposed
+- **D0373** One dialog on ? for every key and command, with "Type what you want:" at the top; find a command's own dialog, Ctrl+K and every / key go, in both apps and the sketcher — proposed
+- **D0375** Ink to the chat: only your ink in what's open, since the last message, the newest stroke always in; ink in the chat folded to one row — proposed
+- **D0376** The library view's inputs → output → card: each typed input a control checked live, the views for those inputs from a new libraries.output (stored or generated, cached), the card naming the function and the picked row; generic R, C, L chip footprints are generated by zhinu.ipc7351b and placed as KiCad's own of the same size — proposed
+- **D0377** Standard hardware: the qixi.fasteners generator (ISO 4762, 7380-1, 4032, 7089, M–F hex standoffs) makes a solid recipe of pads and pockets with named refs, threads cosmetic; a built-in, mechanical-only standard hardware library whose size × length table is the domain — proposed
+- **D0379** The 3D board draws each part's own 3D model (boxes only where there is none) — proposed
+- **D0380** Agent changes apply at once by default (both apps); Ask me to keep each is a setting; hardware and anything leaving the computer still asks — proposed
+- **D0381** Claude Code reaches both apps through the one zhinu bridge on the live session; the agent's identity is never "unknown"; a new project name makes that project — proposed
+- **D0382** One library window for both apps (@qixi/workbench LibraryFrame): search, breadcrumb, four columns, splitters, Inputs | Output | card filling the height; one output pane for the picked view; inputs that know each other, a size × length matrix and dropdowns for long choices — proposed
+- **D0383** A generic part in the library view shows a caution notice and the families that implement it, not a list of real parts; the one bind list is where binding happens (choosing a part for R4); real parts stand alone, binding goes one way — proposed
+- **D0384** The draw tool's own keys while drawing, one table for both apps — proposed
+- **D0385** Pins are click targets on the schematic: end squares, a pin card, type markers by the pin — proposed
+- **D0386** A datasheet becomes a part family: the agent reads the datasheet itself (no new table parser) and proposes a v3 family cell (MPN template, choice labels, value series, text constraints, per-point data, generator layout), checked and kept by a person — proposed
+- **D0387** The workspace keeps its own copy of a datasheet PDF (with its SHA-256 and the maker's address) beside the reading; the PDF tab opens workspace paths; amends D0135 point 4 — proposed
+- **D0388** An agent's family proposal is saved in the library as a cell marked proposed: seen with every input in the library view, not offered by lookup or placeable until a person keeps it there (libraries.decide; drop removes it) — proposed
+- **D0389** Masks: policy, inventory and availability layers over the libraries' domains, one file each in _kb/masks/ (schemaVersion 1, a v0 drawer list migrated) with the design's on / off winning; availability reads only data on this computer; greyed, never forbidden; flagged by the release check; generic parts bind to the best unmasked point; core, not an add-on — proposed
+- **D0390** Pins: no type markers on the sheet, the stick is the target, KiCad's dangling circle, squares off by default — proposed
+- **D0391** 3D models show their own colours, per B-rep face, in both apps — proposed
+- **D0392** No stand-in box for a part with no 3D model; a see-through box when its height is known — proposed
+- **D0407** Board work follows the person's Agent changes mode: an agent's placement, routing and pours are kept in Apply at once; writing fab files never asks — proposed
+- **D0408** JLC's remaining rules as technology rule kinds (layout v4), checked by the DRC and carried to KiCad's .kicad_pro / .kicad_dru on export — proposed
+- **D0409** Dry run 2's gaps (G37–G48) fixed in the tools: unknown arguments named, KiCad symbols found, real-part fields, replace on bind, leftovers on delete, board nets from the schematic, silk widened for the fab — proposed
+- **D0410** Technologies are versioned files: Zhinü ships JLC 2 / 4 / 6 layer and GF180MCU as .tech.json, a workspace keeps its own in common/technologies/; each rule cites the quoted line or deck rule it came from — proposed
+- **D0411** Technology importers: KiCad .kicad_dru / .kicad_pro rules into records (the reverse of D0408's export), and a fab's page read by the agent as quoted, proposed rule changes kept per Agent changes — proposed
+- **D0412** Technologies kept current: a refresh check finds each cited line in the source again and proposes what changed; fab exports say when the rules were last checked, suggesting a refresh after 90 days (a warning, not a block) — proposed
+- **D0413** A fab's review of a real order is recorded against a technology rule (order, result, the tightest value made), by a person only — proposed
+- **D0414** JLC rows: PTH to track, inner-layer hole clearances, non-plated slots and same-net track spacing are technology rules the DRC checks — proposed
+- **D0415** Castellated holes: hole 0.5 mm and hole to hole 0.5 mm for pads with the property castellated; the other castellation rows stay as notes — proposed
+- **D0416** JLC 2-layer 2 oz is its own technology file, with JLC's 2 oz columns; multilayer 2 oz and heavier copper are not shipped — proposed
+- **D0417** Silk texts in Zhinü's Gerbers use Zhinü's own stroke font (glyphs drawn for Zhinü), placed by KiCad's text layout; strokes never thinner than the fab's silk minimum — proposed
+- **D0418** Texts keep KiCad's `unlocked` (not kept upright) and `knockout` flags (layout format v7); knockout plotted as a box with the strokes cleared — proposed
+- **D0420** update_board_nets carries part changes: values, footprints, added and removed parts — proposed
+- **D0421** Update from schematic never changes tracks; removed parts' tracks are said in words — proposed
+- **D0422** A changed footprint drops the old footprint's 3D model choice; the result says so — proposed
+- **D0423** GF180MCU rule ids are the PDK deck's own ids (DF.1a_3.3V, DF.3a_3.3V, PL.1_3.3V, PL.3a_3.3V, CO.2a), not recalled short names — proposed
+- **D0425** 3D model records: source, URL, date, hash, licence, checks and verification per footprint model — proposed
+- **D0426** KiCad's 3D models fetched on demand into the workspace when KiCad isn't installed — proposed
+- **D0427** 3D models in the parts policy: one editable order, the agent picks per part and says why it differs — proposed
+- **D0428** 3D model checks computed by code: box against courtyard, geometry over every pad, pin 1, datasheet dimensions; failing rejects — proposed
+- **D0430** 3D model generators: plain code from the footprint's name and pads, coloured STEP, same footprint same model — proposed
+- **D0431** 3D views draw the chosen model of each part (per part number, else per footprint) — proposed
+- **D0432** Printed markings on generated models: what each family prints, and marked models are chosen per part — proposed
+- **D0434** The chat's head: "Chat · model" is the model-settings button; New chat only in the list — proposed
+- **D0435** Agent changes are named Auto and Manual, chosen in a mode menu with a line under each — proposed
+- **D0436** One + in the message box; ☰ is the only control for the chats list and it opens a side tab — proposed
+- **D0437** Top bar: the work on the left, the rest on the right — proposed
+- **D0438** Session map is a Settings section; a marker beside the connection says what leaves this computer; no "Live: <design>" text — proposed
+- **D0439** Leaves marker polls the map rather than watching it — proposed
+- **D0440** A top-bar button only for what isn't one design's data; faults never run by themselves — proposed
+- **D0442** Draw toolbar from the shared chips; Redo on R while drawing — proposed
+- **D0443** The ☰ list of chats: 200 px, resized by its edge, dragged shut to close, never over the message box — proposed
+- **D0444** The chat input like Claude desktop: one box with + and [↑ | ■][mic], a quiet line under it, Ctrl+Enter queues, no Scan unit button — proposed
+- **D0445** Link a chat to a Claude Code session: read-only live mirror, send only when idle (smaller go) — proposed
+- **D0446** The ☰ list in a narrow chat widens the chat's window; a narrower chat closes it; ☰ and the chat's title move into the window's bar — proposed
+- **D0447** The chat knows where the person is: focus on each message, a Now on line when the design changes, the chat stays with the window — proposed
+- **D0448** The explorer starts with one root, the knowledge base, as in Niulang; one short line under each root — proposed
+- **D0449** A workspace's technologies live in technologies/ at the knowledge base's top, seeded with copies of Zhinü's shipped files (version + hash); common/technologies/ still read and moved — proposed
+- **D0450** Library format v4: a cell's 3D view can be a stored STEP and its generator a Niulang feature tree; the Library view shows workspace 3D cells with a 3D model view and no symbol — proposed
+- **D0451** The top bar scrolls on narrow windows (for now) — proposed
+- **D0452** Words and hierarchy: knowledge base, project, library, cell, view, page; workspace; part, pin, instance — accepted
+- **D0453** Zhinü's Workspace: the schematic's tree follows the hierarchy, rows say what they are on hover, the cell's whiteboards are in it — proposed
+- **D0454** "Layout", not "Board", for the view in Zhinü's UI (c14) — proposed
+- **D0455** Pins on an instance (KiCad's sheet pins) get the same pin-end marks as a part's (c19) — proposed
+- **D0456** A cell per window: each schematic and layout window holds its own cell; its title is the path and a search; the chat belongs to no cell — proposed
+- **D0457** Mouse drag on a part drags it (wires follow); Ctrl+drag on a part moves it (wires stay); M and G lose their keys; Value off the strip — proposed
+- **D0458** The schematic's white row goes: path in the purple window bar, F fits; Find is a field in each window's bar, with pills drawn as the agent's marks — proposed (partly superseded by D0470)
+- **D0459** Knowledge base root layout: projects, libraries, technologies, production, chat, _kb; "Qixi" for new folders, asked at first run — proposed
+- **D0460** Two layers: raw conversation (chat/: chats, ink, whiteboards) and knowledge; "keep this" in the chat makes a kept item with the cell — proposed
+- **D0461** Multi-page cells: a cell's schematic view has one or more pages, joined by labels per instance; KiCad export makes a sub-sheet per extra page — proposed
+- **D0462** One Files button opens one window with two tabs, Workspace and Files, in both apps — proposed
+- **D0463** The Lab console, a device bar, one terminal of everything sent and received, one send-to pill — proposed
+- **D0464** The Plot window, honest dots, round exact ticks, two-dot measurements, a grouped legend, and millions of points from the server — proposed
+- **D0465** A live scope view, repeated frames from the scope in a Plot window beside the Lab console — proposed
+- **D0466** A newer shipped technology: review the difference rule by rule, then take it whole; the old copy kept in _kb/migrations/ — proposed
+- **D0467** The code says knowledge base (kb) for the folder and cell in cell files; old names still read — accepted
+- **D0468** Each cell's chats and whiteboards move into the knowledge base's chat/, naming the cell (kbSchemaVersion 5, chat index v3); amends D0142, D0316, D0460 — accepted
+- **D0469** Pages numbered everywhere; one cell search (Workspace, then All, each page under its cell) for the window's pill and Find a cell…; the Workspace sorted by last used; a deep hierarchy is counted, not listed; sheet boxes get designators A1… — accepted
+- **D0470** The cell + page pill and Find go back into a white row under the purple bar (which keeps only the window's buttons); Fit moves to the bottom toolbar; the layout row loses New layout view, Find and the Layout pill — accepted
+- **D0471** Find a cell at the Workspace's top, the Add a cell form for new cells, Files showing only the knowledge base, and a grid background that is off unless turned on — accepted
+- **D0472** Tool, protocol, parameter and CLI names say cell and layout; old names are deprecated aliases — accepted
+- **D0482** The schematic view is one schematic.jsonl: integer coordinates in KiCad's 100 nm unit, pages as a field, provenance and bindings on the line, net properties keyed by a pin (design format v25) — proposed
+- **D0483** The layout view's files: layout.jsonl (one object per line, the model as it is), sub-cells by id, fills and footprint copies derived, proposals in chat/ — proposed
+- **D0486** Layout: F fits and Shift+F flips; the Workspace tree says "page N · name"; KiCad import numbers sheet boxes A1… — accepted
+- **D0487** Dragging: wires follow live from one shared rule, the drop shows at once, only what moves is redrawn, connectivity near the edit — proposed
+- **D0488** Layout and schematic windows follow their cell, the agent works in the open window, one look, and a view-only toggle — proposed
+- **D0489** The layout window's row (Export…, Layers, View only), one Export form from one list, Remove layout / Remove schematic in the tree — proposed
+- **D0490** One probe placement for the schematic and the layout: weighted obstacles (text, bodies, pins, wires), away from the part, pairs apart, crossing only when nothing else fits — proposed
+- **D0491** An agent owns its chat's overlays (across turns and processes), says truthfully what a clear removed and what is still up, and its probes, arrows, circles and highlights are find pills marked AI — proposed
+- **D0492** The layout's side panel holds only layers; a selection card like the schematic's; Layout settings… for what is set once — proposed
+- **D0493** Step-by-step answers are step cards: the agent writes the steps as data (make_steps; show_probe as one step), kept with the cell as a walkthrough with marks; the chat draws the card; one step's marks at a time; windows follow the step — proposed
+- **D0494** Making sure the agent answers with step cards: the card from the tool, routing in the tool descriptions and one prompt line, a plain-code check with one retry and a Make steps button, and evals run on demand — proposed
+- **D0495** Layout Measure as a 2D Niulang Measure: drag for a quick ruler, click-click keeps a measurement anchored to what it snapped to; a readable mid-line label — proposed
+- **D0496** Connectivity with an edge index for big polygons, built in the background and redone only for what an edit touches; the ratsnest on demand (off by default, Shift+N, three moments, "N nets unrouted") — proposed
+- **D0497** The Plot window lists only what can be plotted: raw files, captures and CSVs of numbers, the open cell's first, newest first — proposed
+- **D0498** Agents change any setting when asked; set_preference is the one entry point, browser-kept settings go by event — proposed
+- **D0499** Layout: Measure is M; Move and Drag lose their keys and work by gesture (drag drags, Ctrl+drag moves alone); no canvas shows the browser's menu — proposed
+- **D0500** The Workspace: every cell expands (read from the knowledge base), adding a cell doesn't open it, Find a cell… shows Recent and All — proposed
+- **D0501** The Plot window: sources and Import (names first, a column read when ticked), one legend (the tree, colour squares open a style card by kind of trace), Measure on M, each strip its own zoom and pan; plot view v3 — proposed
+- **D0502** Signal names are paths from the simulated cell (/IN, /amp/FB, /R1/1), shown three ways (tree IN, chip V(amp/FB), hover /amp/FB); agents name every net they draw by its function — proposed
+- **D0503** Computed traces are Python (numpy, scipy), in the person's own Python first, contained, with Pyodide as the backup; the formula is printed from the script — proposed
+- **D0504** The Simulation window after ADE Assembler: a run bar, a Data View, tabs Outputs / Results / Corners, on a cell of its own — proposed
+- **D0505** The Plot stands on its own: sources are files by their path, named against their own run folder and cell; one tree with V / I badges and local names, flat paths (/amp/FB, /amp/U1.OUT) on chips; aliases per plot (plot view v6); agents work on the Plot window in use — proposed
+- **D0506** Save writes a plain derived/netlist.json; knowledge is joined with it on demand, never copied into it (and the cell picker closes like any menu) — proposed
+- **D0507** Every cell has a symbol view; the symbol window is the Draw toolbar plus Pin, Reference and Name; pins are stored as KiCad's and edited as Virtuoso's squares — proposed
+- **D0508** Connector pins stand for many contacts; a Fill tool in the symbol window; the system sheet collapsed by default, contacts shown per placed part — proposed
+- **D0509** Porting a schematic from a PDF or a picture is an agent job in the chat, checked by a deterministic drawing check (compare_to_original) and a netlist check; no window of its own (claims Q0018's exemption; amends D0164) — proposed
+- **D0510** XSPICE digital parts in ngspice, with automatic bridges from logic-family facts and digital strips in the Plot (D0130 steps 3 and 5) — proposed
+- **D0511** Generic sources, controlled sources, battery and a poles × throws switch, simulated with no Sim fields; KiCad's simulation sources and switches adopt to them; Style chips instead of masks for generic cells — proposed
+- **D0512** Porting places common parts from the generic library, checked by pins and box; ported notes as pen notes, then proposed knowledge; drafting rules for every agent and a plain-code readability check — proposed
+- **D0513** Open cell on every block; View only never writes the sheet; the line card stays; the Plot's keys need no click; Open… › Cells shows a cell's own runs — proposed
+- **D0514** Library cells are edited in place, cells can be made in a library, a library part's benches are made beside it, and agents read the Library view — proposed (partly superseded by Q0045)
+- **D0515** An off-board part's footprint is never deleted: a duplicate of its mate's goes to the Qixi trash, otherwise it becomes its own bought-part cell (a proposal) the part's mate points at, and a footprint that isn't a connector's is refused with the person's choice — proposed
+- **D0516** The schematic's bar has Netlist and Export…, the layout's Export…; the Outputs ▾ menus go; the BOM only from BOM & configs — proposed
+- **D0517** One Netlist window: Nets and Interconnect merged, grouped by Net, Connector / board or Part, for This cell or The system; verification only on ported cells (amends D0126, D0154, Q0029) — proposed
+- **D0518** Marks from right-click, like Find's, and the right-click menus trimmed (n4): a part, pin or net › Mark ▸ on the schematic and the layout; several at once, thick, the person's, only while the cell is open; a Marks N chip (amends D0458) — proposed
+- **D0520** The dock layout survives a reload, per cell, in the person's prefs (dockLayouts) — proposed
+
+### Niulang (mechanical CAD)
+
+Cited in code as Niulang 0001 or Niulang D0001; listed here as N0001. 202 records.
+
+- **N0001** Build Niulang the same way as Zhinü, with the same documentation and rules — proposed
+- **N0002** Niulang is a separate project and a client of Zhinü's knowledge base engine — proposed
+- **N0003** Mechanical anchors are named features and references, never face or edge numbers — proposed
+- **N0004** The project is called 牛郎 (Niulang) — proposed
+- **N0005** Niulang has its own modeller on OpenCascade; FreeCAD is the reference and an exchange format — accepted
+- **N0006** Niulang is modular like Zhinü (bare core, add-ons), and every add-on is on from a source checkout — proposed
+- **N0007** Zhinü and Niulang form the 七夕 Qixi suite and share code, not copies of it — proposed
+- **N0008** Phase 0 formats and command API: items, STEP bodies with sidecars, named references by face fingerprints, assemblies, interfaces, fit reports, in @niulang/core — proposed
+- **N0009** Refs on an imported STEP: face fingerprints fitted from triangles, found again by likeness after the STEP changes, else lost — proposed
+- **N0010** Test enclosures come from a small STEP writer (boxes and cylinders as exact B-rep); KiCad's demo board is read in place — proposed
+- **N0011** The Phase 0 fit check: mounting, outline, clearance, missing interfaces, lost refs, in words with margins (add-on zhinu-link) — proposed
+- **N0012** Board items: item.json points at the KiCad board; frame is kicad-cli's STEP frame; heights from claims, then the board, then FITTED; footprints are footprint:<item>/<ref> — proposed
+- **N0013** Niulang's palette: harvest orange on wheat and ox black, the same theme variables as Zhinü, every text pair WCAG AA in light and dark, warnings never brand orange — proposed
+- **N0015** The Phase 0 app: items left, 3D middle, what's known right; only the command API; a dev stub until the real server is merged — proposed
+- **N0016** Picking faces: B-rep face ranges from occt-import-js, numbered file-wide for ref.name; refs found again in the viewer by fingerprint, never by index — proposed
+- **N0017** Niulang's commands as niulang.* methods of Zhinü's session (add-on `niulang`), by from the caller; tools defined once for the MCP server and the session; the demo knowledge base is a session workspace — proposed
+- **N0018** Niulang's app on Zhinü's session: one server, who from hello, a dock like Zhinü's with Items, 3D, Details, Chat, Explorer and Whiteboards; chat commands run the agent's tool code with no model — proposed
+- **N0019** Ink in Niulang: one Draw over every window kept with kb.ink.*; ink on the 3D view kept with its camera, faded when it turns, "Back to this view"; whiteboards through kb.whiteboard.* — proposed
+- **N0020** Niulang uses the Qixi shell: Zhinü's top bar with Files at the top left, chat with mic and camera, the session map of its session — proposed
+- **N0021** Niulang's companion: the cowherd boy with the straw hat ("Boy A") and a plain black ox ("Plain ox") on Zhinü's companion code; the ox comes in while work runs — proposed
+- **N0022** Heavy modelling runs on the session server; phones and tablets view, review and mark up. To re-evaluate after the engine spike — proposed
+- **N0023** The modelling engine is OCCT in WebAssembly (replicad-opencascadejs 1.2.1, raw OCCT calls) in a worker process, behind Niulang's engine interface; a native engine later is our own C++ worker — accepted
+- **N0024** The ox lies beside the boy wherever he is, and has a light outline on dark — proposed
+- **N0025** Niulang's windows and keys are the shared shell's: Zhinü's window buttons, pop-outs, Shift+? index and rebinding — proposed
+- **N0026** Board items count every drilled hole by kind and size, as KiCad's drill files do — proposed
+- **N0027** Niulang's app tells the session what is open and selected; the chat is told, and that no Zhinü design is needed — proposed
+- **N0028** Sketch format v1: lines, arcs and circles on a plane, closed profiles nested even/odd, plain JSON in sketches.json — proposed
+- **N0029** The pad: niulang.pad through the one command API, after FreeCAD's PartDesign::Pad (Length type), writing sketch, feature, STEP body and refs with provenance — proposed
+- **N0030** Named references for a pad's faces from the prism's history: start, end, and a side per sketch element; ids stable across re-pads, people's names kept — proposed
+- **N0031** Bodies with history: feature format v2, one body tree per body (order, rollback mark, bodyKind brep|mesh, history on|off), pads fuse into the item's body, pocket / fillet / chamfer, reserved direct and imported features — proposed
+- **N0032** Named references through booleans, fillets and chamfers: every face of a body's result is named from history; edges are picked by references (between two refs, or around one); a split, merged or lost face says so — proposed
+- **N0033** An agent's feature changes are proposals in the body at once (Zhinü D0041 for features): dashed rows with ✓ / ✕, inferred values marked; a person keeps or drops each, an agent may only record a person's words — proposed (partly superseded by D0380)
+- **N0034** Building a body: in order on the engine; the rollback mark (Tip), suppress, failures that keep the last good shape with the later features waiting, dependency checks for moves and deletes; one solid per body; no refine yet — proposed
+- **N0035** FOSS check: everything in use passes; non-commercial research code and data (CAD-Recode, Text2CAD) are out; datasets with unknown terms aren't bundled or trained on — proposed
+- **N0036** The sketch solver is our own, in TypeScript and portable: Levenberg–Marquardt on FreeCAD's constraint equations, degrees of freedom from the Jacobian's rank, conflicts found greedily; FreeCAD's Sketcher is the oracle — proposed
+- **N0037** Sketch format v2: points, construction geometry, support (datum plane or named face) and constraints by reference; edited only by ops through sketch.edit, which solves and re-pads; agents' values are proposals — proposed
+- **N0038** The sketcher window: a 2D tab beside the 3D view, keys first (L B C A P K, / constrain by words, Enter, Esc), a hideable word + key strip, status and degrees of freedom in words, conflicts named with a Remove, agent values dashed in teal, Ctrl+Enter / Ctrl+⌫ — proposed
+- **N0039** Mates: a versioned mates.json in the assembly item, ends by name (ref, ref#end, hole, board face), five types after FreeCAD's joints, flip, kept or proposed; a mate places an interface, it doesn't replace it — proposed
+- **N0040** Mate solver: own damped least squares on rigid poses, free movements in words from the Jacobian, conflicts named with how far they miss, nothing moves when over-constrained; FITTED tolerances — proposed
+- **N0041** Draw to mate: J draws an arrow in the 3D view, its ends found by the ray and named by code, the type from the geometry with readings (Tab), a question only when ambiguous, a ghost of the moved part, Keep Ctrl+Enter / Drop Ctrl+⌫, F flips; works the same without AI — proposed
+- **N0042** Mates and agents: every mate command is an agent tool first; an agent's mate is a proposal a person keeps or drops; agents change only their own proposals; mate.suggest proposes the rest in code with reasons; mates are core, session API v4 — proposed
+- **N0043** Draw to model: view ink with an arrow is read by code on the server into readings; a reading is a draft until Keep — proposed
+- **N0044** Shape recognition and snapping for draw to model: FITTED rules, sizes to round values, inferred constraints in words — proposed
+- **N0045** Draw to model's test set: drawings rendered from known features through a camera with seeded noise, scored by the right reading in the top three — proposed
+- **N0046** Draw to model with a model: the agent reads, proposes, has code check, and adds a proposal with its guesses listed — proposed
+- **N0047** Settings in Niulang: the shared Settings window with the sections that apply; every Niulang add-on on from a source checkout — proposed
+- **N0048** One _kb/features.json for both tools (PLAN §10.8): Niulang's add-ons as niulang-<id> in Zhinü's registry, following `niulang` unless turned off — proposed
+- **N0049** Direct edits, step 1: push/pull, move, rotate, delete faces and heal, as features in the body's tree; imported STEPs start a tree; built from booleans and planar caps on the wasm engine (no defeaturing in its build); names across Refine by geometry — proposed
+- **N0050** Direct edits in the app and for agents: E / M / R / Delete with faces picked, a number box that Enter commits, unnamed faces named for the person, one `direct` command; agents' edits are proposals — proposed
+- **N0051** An arrow drawn on a face with nothing drawn on it is a push/pull of that face; an arrow with a closed shape on the face is item 12's pad or pocket — proposed
+- **N0052** Windows follow outside changes: the session watches the workspace's model files and sends one kbChanged event; every Niulang window re-reads from it — proposed
+- **N0053** One open item for every window: the newest ask wins, and a window with nothing of it to show says why — proposed
+- **N0054** The demo cube's missing pad and pocket rows were the stale model (D0053), not the proposals: kept as a test — proposed
+- **N0055** An under-constrained sketch always draws: the sketcher fits once the window has a real size, refits on resize until the person zooms or pans, never takes a zoom of 0; free and fixed geometry coloured as FreeCAD's Sketcher; the open sketch shows on its plane in 3D — proposed
+- **N0056** Agents leave every sketch they make or edit fully constrained (0 free) by default, the plain way, keeping what is there; the tools say the scheme and the agent offers another; fullyConstrain: false when the person asks — proposed
+- **N0057** The plain constraint scheme: joined ends, H/V (else parallel / perpendicular), sizes (Width, Height, diameters, radii), a turn by an angle, then position: the main shape centred on the origin or its lower-left corner from it, every other shape from that corner; each candidate kept only if the solver says it removes a freedom — proposed
+- **N0058** Niulang's chat is kept with the open item (products/<item>/mechanical/chat/), or the knowledge base's with none open, never in a Zhinü design's — proposed
+- **N0077** Items shows only the open item's tree, with its sketches and Pad a sketch inside it; other items are the dropdown's and Files' — proposed
+- **N0078** Until projects exist, the top-bar dropdown lists the open item plus the items joined to it through assembly children (both ways, transitively), and points at Files for the rest — proposed
+- **N0079** Details lists only faces that matter (named or renamed, used by something, or lost) as 'Named faces'; an open feature's own faces; a picked face's ref with Rename; 'Show all N faces' for the rest — proposed
+- **N0080** Whiteboards are kept with the item; the knowledge base's stay, listed after — proposed
+- **N0081** Clear on the 3D view clears every camera; older views' ink stays, lighter — superseded (superseded by N0085)
+- **N0082** A pad or pocket sketched on another feature's face uses that feature ("sits on"), in uses / used by, delete, move and decide — proposed
+- **N0083** Keep / drop decisions queue per body, the newest answer redraws, and they take their dependencies along — proposed
+- **N0084** With no board open, "the pcb" in Niulang's chat is a board item of the knowledge base, named in the answer — proposed
+- **N0085** No faded ink or Back-to-view bar on the 3D view: ink fades in near its camera and the view snaps to it on release (on trial); Clear still clears every camera — superseded (superseded by N0128)
+- **N0086** Assemblies are made by a command: assembly.create / add / remove, agent tools, CLI and a form in Items — proposed
+- **N0087** A new part in an assembly goes beside the others, 10 mm to the right, bottoms level — proposed
+- **N0088** Driving a joint: one value re-solved per frame from the last frame, signed hinge angles, limits per drive — proposed
+- **N0089** The Drive row above the key strip: picker, slider, Play / Pause on Y, Loop, speed, Keep this angle — proposed
+- **N0090** Clash check: exact overlap from OCCT's common volume in the engine worker; touching (within a per-assembly tolerance, default 0.01 mm) is listed apart and is not a clash — proposed
+- **N0091** Fast clash check on the meshes while a drive plays: our own small BVH and a tolerance-band triangle test; OCCT only where it sees crossing (measured: ~2–9 ms a pair vs ~30–50 ms for OCCT) — proposed
+- **N0092** Clashes over a motion: a sweep takes positions per step (from the drive) or drives an angle / distance mate itself; first contact by halving with the fast check — proposed
+- **N0093** A pad or pocket takes every region of its sketch, extruded in one prism; the one-solid rule decides (a pocket cuts any number of holes, a pad's regions must all join the body) — proposed
+- **N0094** Sketch format v3: external geometry (another sketch's element or a body edge) stored as read-only elements with their source and last projected geometry, fixed for the solver; resolved by the knowledge base, followed on every edit — proposed
+- **N0095** Body edges in a sketch are projected by the engine during the build, on the body just before the sketch's feature; the sketch is re-solved there and stored as built (engine protocol 4) — proposed
+- **N0097** Draw reader: an arrow along a face, or a double arrow, is a direction (in model axes), not a failed pad or pocket; the note says only what wasn't used, in one line — proposed
+- **N0098** Feature format v3: a feature's reasons are a list kept as history, never overwritten — proposed
+- **N0099** Niulang's agent records stated intent in the knowledge base without asking: intent and decision facts on features, refs and items — proposed
+- **N0100** Stable type names per feature ("Pocket 2"), numbered per type in the body, kept through renames, never reused — proposed
+- **N0101** Measure in 3D (M) and niulang_measure: one portable measuring code for the person's clicks and the agent; edges found in the STEP's triangles — proposed
+- **N0102** Dimensions kept with the item: mechanical/measurements.json, a snapshot with provenance; the agent's labelled AI — proposed
+- **N0103** Tools with keys: Measure M, Move faces G (was M), Fillet B and Chamfer C as click-the-edges tools, find a command Ctrl+K — proposed
+- **N0104** One key strip under the 3D view (situations, few words + keys); Details shows information only; Name… only for several faces or an unnamed one — proposed
+- **N0106** The Item dropdown in Zhinü D0361's layout: filter, This project (assembly-link stand-in), Recent, All by kind, then New part… and New assembly…; 'Other items in Files…' goes; items.list rows say where each item lives — proposed
+- **N0107** Niulang's Ctrl+Z undoes your own feature changes and direct edits, says what it undid, and asks before taking someone else's — proposed
+- **N0108** A name made and lost inside an agent's unkept, unused, never-renamed proposal is dropped (a "dropped" change), not marked lost; sketch answers say where the origin is — proposed
+- **N0109** Cards at the click replace the Details window: face, edge, hole, named face, feature and item cards, information only, one Ask button — proposed
+- **N0110** Items for an open part: one calm list; purpose name plus a stable type name in quiet text ('Slot · Pocket 2'); Named by you; no References list; rows fold; body row and rollback mark only when they say something — proposed
+- **N0111** Referenced things in Items: nest under the one feature that uses it, otherwise a home row in build order plus a link row under each user (generic: sketches now; planes, axes, parameters, layout sketches, other items' geometry later) — proposed
+- **N0112** What's open decides the tools, not a workbench; an assembly's part is edited in place from Items with a breadcrumb, Esc steps out — proposed
+- **N0113** Faster builds: timings, the engine's prefix cache, hashed naming lookups, one batch of writes, the view's mesh from the engine — proposed
+- **N0114** What faster builds left: no threads, no coarse drag preview, assemblies already reuse their parts — proposed
+- **N0115** Niulang's items live in projects (Zhinü D0364): a new part goes into the project asked for, a new assembly into the one its parts share; items.list says each item's project — proposed
+- **N0116** Niulang's Item dropdown: This project is the open item's project folder (titled), All is grouped by project — proposed
+- **N0117** Undo your own also covers assemblies, mates, Keep this angle, drive limits, intent notes, kept measurements and clash settings; agents get niulang_undo — proposed
+- **N0118** An angle mate at 0° or 180° is solved as parallel directions, can be added between parallel faces, and misses by its angle; Check clashes is X — proposed
+- **N0119** Drive limits live on the joint (mechanical/drives.json); clash.sweep takes a free movement and the joint's limits; the Drive row's Clashes? says where the parts first touch — proposed
+- **N0120** Import STEP… in the Item dropdown (niulang.step.import), rename from an edge card, and Niulang's side of one dialog on ? (Zhinü D0373) — proposed
+- **N0121** Measure snaps from every visible face within 14 px, and draws a dot on the point it snapped to — proposed
+- **N0122** Measure's card in the view's top-right corner (the first pick, then the dimension with ΔX/ΔY/ΔZ), edge–edge and three-point angles — proposed
+- **N0123** Kept measurements are objects in Items › Measurements, kept against refs and re-measured on every read; measurable from; measurements.json v2 — proposed
+- **N0125** A sketch's external geometry is drawn in 3D (dashed, its own colour); body edges for it are picked by clicking them in 3D (Pick edges in 3D, the sketch moved beside the view); fully-constrain's plain scheme puts points on external geometry and places shapes from external lines first — proposed
+- **N0126** Every card in the 3D view's top-right corner, not beside the pointer — proposed
+- **N0127** One way of clicking in 3D: a click selects and opens the card, Shift+click adds; no Look / Pick faces modes — proposed
+- **N0128** Ink from other cameras is drawn lighter again, with the Back to view bar; no fade-in near the camera and no camera snap (D0085's trial reversed) — proposed
+- **N0129** A straight stroke from one snap point to another is read as a line between those two points (niulang_draw_read), and the agent measures between them — proposed
+- **N0130** Niulang's Library window: the shared library browser from @qixi/workbench (Library › Cell, then Zhinü D0376's inputs → output → card), filtered to libraries with 3D parts, the output a 3D preview drawn from the generator's recipe — proposed
+- **N0131** Placing a library cell into an assembly: the recipe built as an ordinary feature tree, once per cell and inputs (the item id is the recipe's), its refs named as the recipe says, pinned in mechanical/library.json, and an instance added beside the others; mates as on any part — proposed
+- **N0132** Agent changes apply at once by default (Zhinü D0380); in Ask me mode Keep / Drop live only on the proposal's row in Items, with Keep all (N) at the top — proposed
+- **N0133** A new part's project: a name that doesn't exist yet makes that project (amends D0115) — proposed
+- **N0134** Niulang's library: a Library button in the top bar again (the bar kept to one line), and the same window as Zhinü's (search, Library · Category · Cell · View, one big output pane, splitters); amends D0130 — proposed
+- **N0135** Fasteners have material, strength class and finish as inputs (only real combinations, by constraints), named in the part (generator qixi.fasteners v2) and pinned; defaults the commonest stock (A2-70; brass standoffs); no company parts yet — proposed
+- **N0137** Corners can be picked outside Measure: a corner card, corner refs, corner mates — proposed
+- **N0138** Delete (and Backspace) is Delete selected: the selected measurements, else the picked faces — proposed
+- **N0139** F fits the view, Shift+F flips a mate proposal; the other strip keys stay as they are for now — proposed
+- **N0140** The view cube: a chamfered toy block in the bottom-left, clickable faces, edges and corners — proposed
+- **N0141** Library preview: key dimensions drawn as measurements, dims / X to hide, F to home, a quiet bar — proposed
+- **N0142** The handlers keep the opened knowledge base while nothing under the root changed — proposed
+- **N0143** Revolve and groove features (feature format v4) — proposed
+- **N0144** Shell: hollow a body to a wall, chosen faces open (FreeCAD Thickness) — proposed
+- **N0145** Loft: additive and subtractive, through two or more sections (FreeCAD AdditiveLoft / SubtractiveLoft) — proposed
+- **N0146** Patterns and mirror of features: linear, polar, mirror (FreeCAD LinearPattern / PolarPattern / Mirrored) — proposed
+- **N0147** Sweep: a profile along a path sketch (FreeCAD AdditivePipe / SubtractivePipe, Standard mode) — proposed
+- **N0148** Draft: faces tilted from a neutral plane along a pull direction (FreeCAD Draft) — proposed
+- **N0149** Booleans between bodies: join, subtract, intersect another body as last built (FreeCAD Boolean) — proposed
+- **N0150** Hole feature: clearance, counterbore, countersink, tapped and insert holes at a sketch's points, sized from the standards — proposed
+- **N0151** Datum planes: a sketch's support turned and moved (offset and angle), sketch format v4 — proposed
+- **N0152** Datum axes: a revolve's or polar pattern's axis by a ref's axis or through two points — proposed
+- **N0153** Splines in sketches: a clamped B-spline by control points; end tangency through its legs — proposed
+- **N0154** Features by hand: keys by context in the one strip, a small form under the view, edits in the card — proposed
+- **N0155** Split a body by a plane (or a flat face's); the other side a body of its own that follows — proposed
+- **N0156** A body built from another (a boolean, a split's other side) is rebuilt when that body's shape changes — proposed
+- **N0159** Sketch editing tools: trim, extend, fillet and chamfer at a corner, offset of a chain, mirror and patterns, as sketch.edit ops that keep constraints sensible — proposed
+- **N0160** Ellipses in sketches (format v5): centre, major and minor radius, angle; FreeCAD's solver unknowns; a circle at an angle projects to one — proposed
+- **N0161** Sketcher keys for the new tools: E ellipse, W text, T trim, X extend, R fillet, H chamfer; with a selection O offset, M mirror, N pattern; G picks a body edge in 3D — proposed
+- **N0162** Text in sketches: a string, font and size as stored closed outlines (lines and quadratic splines) riding on an anchor point; our own TrueType reader; Liberation Sans (OFL-1.1) bundled — proposed
+- **N0164** Parameters and equations per part; feature values as expressions — proposed
+- **N0165** Configurations: named sets of parameter values, one active — proposed
+- **N0166** Mass properties from the B-rep and the part's material — proposed
+- **N0167** Exports: STL and 3MF for printing, DXF of a flat face for cutting, written by us — proposed
+- **N0168** Section view: cut the 3D view with a plane, the cut capped — proposed
+- **N0169** Fillet variants: variable radius along an edge, and face-to-face fillets — proposed
+- **N0170** Rib / web from an open sketch, and thickened faces — proposed
+- **N0171** Patterns along a curve and from a table of positions — proposed
+- **N0172** Exploded views of an assembly: named views of steps, in their own file, shown by a key — proposed
+- **N0173** Item D's features by hand: shifted keys beside their kin, small forms under the view — proposed
+- **N0174** Drawing views by OCCT hidden-line removal in the engine worker, at FreeCAD TechDraw's view directions — proposed
+- **N0175** The drawing format v1: drawings.json in the part's item, views and dimensions stored, lines never — proposed
+- **N0176** Drawing dimensions are kept against named refs and picked lines become refs, so a drawing follows its part — proposed
+- **N0177** Sheet layout: third-angle projection by default, standard scales, a simple title block — proposed
+- **N0178** Drawing exports: SVG, PDF and DXF R12 by small own writers, no new dependencies — proposed
+- **N0179** Surfaces kept in a body's history beside its solid; extruded and revolved surfaces — proposed
+- **N0180** Fill (boundary) and ruled surfaces; curves from sketches or a surface's open edges — proposed
+- **N0181** Trim a surface by another; knit surfaces into a solid — proposed
+- **N0182** Surface tools by hand: Q from a sketch, a picked surface's strip (Fill, Trim, Knit) — proposed
+- **N0184** Sheet metal as panels and bends, worked out from its features — proposed
+- **N0185** Base flanges and edge flanges (feature format v8) — proposed
+- **N0186** Unfolding with the K-factor: bend allowance θ·(R + K·T) — proposed
+- **N0187** The flat pattern's DXF: writeDxf's R12 with bend lines — proposed
+- **N0188** Sheet metal by hand: Shift+N, Shift+L, Shift+X — proposed
+- **N0189** The 3D view's key strip is look-and-check only: a view / build flag on commands — proposed
+- **N0192** The review lens: what an agent just did, read from the undo journal, tinted and before / after — proposed
+- **N0193** An agent's last clash check or sweep is kept with the assembly while it holds, and lit when it opens — proposed
+- **N0194** Review keys: I (what did the agent just do), Shift+I (before / after); Review on the strip only when there's something — proposed
+- **N0196** Sketch dimensions bound to the part's parameters — proposed
+- **N0199** Drawings checked against FreeCAD TechDraw headless; hidden rims and circles under visible lines dropped — proposed
+- **N0200** Chinese, Japanese and Korean text: Droid Sans Fallback bundled whole, as the fallback for sketch text and drawings — proposed
+- **N0201** Drawing notes (format v2), and CJK text in drawing PDFs as an embedded TrueType subset — proposed
+- **N0203** Boundary surfaces from 3 or 4 curves: Coons, stretched, curved (GeomFill's poles) — proposed
+- **N0204** A fill tangent (G1) or curvature-matched (G2) to the surfaces whose edges it takes — proposed
+- **N0205** Trim a surface by a body's solid: inside / outside, or the clicked piece — proposed
+- **N0206** By hand: Boundary in Q's form, Fill's shape and continuity chips, a body's solid in Trim's list (no new keys) — proposed
+- **N0207** The flat pattern read from the finished part (cut-outs after the sheet features) — proposed
+- **N0208** Bend types: material inside, thickness outside, offset (FreeCAD's BendType) — proposed
+- **N0209** Mitred corners where two flanges meet — proposed
+- **N0210** Hems and jogs — proposed
+- **N0211** K-factor tables on the base flange (FreeCAD's lookup) — proposed
+- **N0212** A part's colour (its own, else its material's) and STEP export with colours — proposed
+- **N0213** 3MF with colours: basematerials per object — proposed
+- **N0214** Colour palette and names: FITTED material colours, a small named set — proposed
+- **N0215** The 3D view and the whiteboards are reached from Items, not the top bar — proposed
+- **N0216** A part as a library cell: its feature tree is the function (a snapshot per revision), its parameters the inputs, a preview STEP for both apps; placing copies the tree with the inputs and pins the revision — proposed
+- **N0217** Niulang uses the shared words (Zhinü D0452): cell, view, workspace, part — proposed
+- **N0218** Niulang's workspace like Zhinü's; the feature tree as a pane in the 3D window — proposed
+- **N0219** One Files button and window (Workspace / Files tabs); the bar scrolls as Zhinü's — proposed
+- **N0220** Ink on the 3D view is read into the model as it is kept (on faces, symbols by meaning, notes hung at a depth); ink file v2 — proposed
+- **N0221** Two 3D windows on two cells; no top-bar cell dropdown (3D button, Find a cell…, Add a cell…, the cell pill); the feature pane folds when narrow or for a one-entry cell — accepted
+- **N0222** 3D ink follows its face, text lies on its face or plane, marks on holes, per-stroke Show through, named Older-ink pills; ink file v3 — accepted
+- **N0223** Emoji and drawn icons in Niulang's Workspace and feature tree, one table — accepted
+- **N0224** The 3D window orbits without a stop, with Zhinü's shared rotator (Q0002) — proposed
+- **N0225** A base flange may name its sheet metal technology and material; the bend radius comes from its table, the DFM check from its rules — proposed
+- **N0226** The 3D and assembly views' files: 3d.jsonl and assembly.jsonl, imported STEP as source, built output derived — proposed
+- **N0227** Colours on faces, features and bodies: face > feature > body > part > material, shown in 3D and exported per face — proposed
+- **N0228** Niulang's Workspace is the person's: their kept cells, never every cell, never a Zhinü schematic; adding doesn't open — proposed
+- **N0229** Niulang in library cells: a library cell's 3D view holds its bodies, its assembly view places its own bodies beside the parts it comes with, an instance supplied with it is no parts-list line (assembly format v4) — proposed
+- **N0230** Connector housings in the standard hardware: a generator for JST PH / XH, 2.54 mm Dupont, Molex KK 254 and Micro-Fit 3.0, cable side and board side, each saying what it mates with — proposed
+- **N0231** Drawings are a view of their cell: views/drawing/, each drawing naming the view it draws — proposed
+- **N0232** The STEP reader runs in a worker thread, so reading a part's STEP never holds the Qixi server — proposed
+- **N0234** A library cell's stored STEP lives in the cell: views/3d/imported/<cell>.step, not the library's shared models/ (kbSchemaVersion 16) — proposed
+- **N0235** The flattened harness drawing: a cable route laid flat at true lengths as a drawing (drawing format v4, `of: harness`) — proposed
+- **N0236** The maker's STEP is a library cell's 3D model; Niulang writes its own only when the maker's is missing or bad, and a cell keeps one STEP — proposed

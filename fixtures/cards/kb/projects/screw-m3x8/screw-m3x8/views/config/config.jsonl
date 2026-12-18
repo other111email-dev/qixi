@@ -1,0 +1,4 @@
+{"kind":"config","schemaVersion":2}
+{"config":"stainless","partNumber":"M3x8-SS-ISO7380","title":"Screw M3×8, stainless","params":{"material":"stainless"}}
+{"config":"brass","partNumber":"M3x8-BR-ISO7380","title":"Screw M3×8, brass","params":{"material":"brass"}}
+{"config":"nylon","partNumber":"M3x8-NY-ISO7380","title":"Screw M3×8, nylon","params":{"material":"nylon"}}

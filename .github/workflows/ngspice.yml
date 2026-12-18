@@ -1,0 +1,196 @@
+# ngspice 47 for Qixi's own copy (Qixi Q0048; batch 39 n5): built from the release tarball on each system, staged as
+# vendor/ngspice/<platform>-<arch> (scripts/stage-ngspice.sh) with COPYING, checked (scripts/ngspice-smoke.sh), and
+# kept as one artifact per system: ngspice-win32-x64, ngspice-darwin-arm64, ngspice-darwin-x64, ngspice-linux-x64.
+# Each artifact is a .tar.gz of the staged folder (artifacts don't keep the programs' execute bits).
+#
+# What's left out, and why (Q0048, PLAN §9): readline (GPL), fftw (GPL), OpenMP (Windows: libomp140 isn't
+# redistributable; elsewhere it would need the system's libgomp), sndfile and samplerate (Windows: sndfile carries
+# LGPL MP3 code), X11, and the table code model (GPL-2.0+, left out by stage-ngspice.sh). Each build is checked to load
+# only the system's own libraries.
+#
+# Started by hand (Actions → ngspice → Run workflow), or by setup.yml / release.yml.
+name: ngspice
+
+on:
+  workflow_dispatch:
+  workflow_call:
+
+permissions:
+  contents: read
+
+env:
+  NGSPICE_VERSION: "47"
+  # sha256 of ngspice-47.tar.gz from SourceForge's ng-spice-rework/47/, the file Q0048's Linux copy was built from
+  # (its MD5 matched SourceForge's list, 2026-12-16).
+  NGSPICE_SHA256: 894e649651f1838a14095e5a5439e7d3aa63e87ede14d283173fda4fcdef675f
+  NGSPICE_URL: https://downloads.sourceforge.net/project/ngspice/ng-spice-rework/47/ngspice-47.tar.gz
+  # The configure options every system shares (Q0048 point 5, plus no OpenMP, fftw, sndfile or samplerate).
+  # The ac_cv_ values turn off configure's automatic use of sndfile and samplerate when a runner happens to have them.
+  NGSPICE_CONFIGURE: >-
+    --with-x=no --enable-xspice --enable-osdi --enable-cider
+    --with-readline=no --with-editline=no --with-fftw3=no --disable-openmp --disable-debug
+    ac_cv_header_sndfile_h=no ac_cv_lib_sndfile_sf_command=no
+    ac_cv_header_samplerate_h=no ac_cv_lib_samplerate_src_process=no
+
+jobs:
+  windows:
+    name: Windows x64 (MinGW)
+    runs-on: windows-2025
+    defaults:
+      run:
+        shell: msys2 {0}
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+      - uses: msys2/setup-msys2@44f5200f40cc9c28b5d3fdc83540783f92d61f5e # v2.35.0
+        with:
+          # UCRT64: links Windows' own C runtime (ucrtbase, part of Windows 10 and 11), no MinGW DLLs to ship.
+          msystem: UCRT64
+          update: true
+          install: >-
+            make tar gzip bison flex diffutils
+            mingw-w64-ucrt-x86_64-gcc mingw-w64-ucrt-x86_64-binutils
+      - name: Source
+        run: |
+          curl -fsSL --retry 3 -o ngspice.tar.gz "$NGSPICE_URL"
+          echo "$NGSPICE_SHA256  ngspice.tar.gz" | sha256sum -c -
+          tar -xzf ngspice.tar.gz
+      - name: Build
+        run: |
+          cd "ngspice-$NGSPICE_VERSION"
+          mkdir release && cd release
+          # A console program (no --with-wingui), libgcc and libstdc++ linked in, so nothing but Windows' DLLs is needed.
+          # shellcheck disable=SC2086
+          ../configure --prefix=/qixi-ngspice $NGSPICE_CONFIGURE \
+            CFLAGS="-O2" LDFLAGS="-s -static-libgcc -static-libstdc++"
+          make -j4
+          make install DESTDIR="$PWD/inst"
+      - name: Stage
+        run: |
+          root="ngspice-$NGSPICE_VERSION/release/inst/qixi-ngspice"
+          # MinGW's console build is bin/ngspice.exe; Qixi starts bin/ngspice_con.exe on Windows, as the official build names it.
+          cp "$root/bin/ngspice.exe" "$root/bin/ngspice_con.exe"
+          scripts/stage-ngspice.sh "$root" win32-x64 "ngspice-$NGSPICE_VERSION/COPYING"
+      - name: Only Windows' own DLLs
+        run: |
+          # Every DLL the program and the code models name must be Windows' own (in System32, or an API set).
+          bad=0
+          for f in vendor/ngspice/win32-x64/bin/*.exe vendor/ngspice/win32-x64/lib/ngspice/*.cm; do
+            for dll in $(objdump -p "$f" | sed -n 's/^\s*DLL Name: //p' | tr -d '\r'); do
+              case "${dll,,}" in api-ms-win-*) continue ;; esac
+              if [ ! -f "/c/Windows/System32/$dll" ]; then echo "$(basename "$f") needs $dll, which isn't Windows' own"; bad=1; fi
+            done
+          done
+          ls vendor/ngspice/win32-x64/bin
+          [ "$(ls vendor/ngspice/win32-x64/bin | grep -ci '\.dll$')" = 0 ] || { echo "DLLs were staged next to the program"; bad=1; }
+          exit $bad
+      - name: Check
+        run: scripts/ngspice-smoke.sh vendor/ngspice/win32-x64
+      - name: Pack
+        run: tar -czf ngspice-win32-x64.tar.gz -C vendor/ngspice win32-x64
+      - uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4 # v5.0.0
+        with:
+          name: ngspice-win32-x64
+          path: ngspice-win32-x64.tar.gz
+          if-no-files-found: error
+
+  macos:
+    name: macOS ${{ matrix.arch }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: arm64
+            runner: macos-15
+          - arch: x64
+            runner: macos-15-intel
+    runs-on: ${{ matrix.runner }}
+    env:
+      # The oldest macOS the program starts on (Electron 45 itself needs macOS 12 or later).
+      MACOSX_DEPLOYMENT_TARGET: "12.0"
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+      - name: Source
+        run: |
+          curl -fsSL --retry 3 -o ngspice.tar.gz "$NGSPICE_URL"
+          echo "$NGSPICE_SHA256  ngspice.tar.gz" | shasum -a 256 -c -
+          tar -xzf ngspice.tar.gz
+      - name: Build
+        run: |
+          cd "ngspice-$NGSPICE_VERSION"
+          mkdir release && cd release
+          # Apple's clang. The optional libraries a runner may have from Homebrew are all turned off above; the next
+          # step fails the build if anything outside the system's own libraries got linked anyway.
+          # shellcheck disable=SC2086
+          ../configure --prefix=/qixi-ngspice $NGSPICE_CONFIGURE CC=clang CXX=clang++ CFLAGS="-O2"
+          make -j4
+          make install DESTDIR="$PWD/inst"
+      - name: Stage
+        run: scripts/stage-ngspice.sh "ngspice-$NGSPICE_VERSION/release/inst/qixi-ngspice" darwin-${{ matrix.arch }} "ngspice-$NGSPICE_VERSION/COPYING"
+      - name: Only the system's libraries, the right architecture
+        run: |
+          bad=0
+          want=$([ "${{ matrix.arch }}" = arm64 ] && echo arm64 || echo x86_64)
+          for f in vendor/ngspice/darwin-${{ matrix.arch }}/bin/ngspice vendor/ngspice/darwin-${{ matrix.arch }}/lib/ngspice/*.cm; do
+            lipo -archs "$f" | grep -qw "$want" || { echo "$(basename "$f") isn't $want"; bad=1; }
+            # Only /usr/lib and /System: nothing from Homebrew (/opt/homebrew, /usr/local).
+            otool -L "$f" | tail -n +2 | awk '{print $1}' | grep -vE '^(/usr/lib/|/System/)' && { echo "$(basename "$f") needs a library outside the system"; bad=1; }
+          done
+          exit $bad
+      - name: Check
+        run: scripts/ngspice-smoke.sh vendor/ngspice/darwin-${{ matrix.arch }}
+      - name: Pack
+        run: tar -czf ngspice-darwin-${{ matrix.arch }}.tar.gz -C vendor/ngspice darwin-${{ matrix.arch }}
+      - uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4 # v5.0.0
+        with:
+          name: ngspice-darwin-${{ matrix.arch }}
+          path: ngspice-darwin-${{ matrix.arch }}.tar.gz
+          if-no-files-found: error
+
+  linux:
+    name: Linux x64 (AlmaLinux 8, glibc 2.28)
+    runs-on: ubuntu-24.04
+    # An older base, so the program starts on older distributions too (Q0048: the copy built on Ubuntu 22.04 needs
+    # glibc 2.35). AlmaLinux 8 has glibc 2.28 and is supported until 2029.
+    container: almalinux:8
+    steps:
+      - name: Tools
+        run: dnf install -y gcc gcc-c++ make bison flex tar gzip findutils diffutils binutils git which
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+      - name: Source
+        run: |
+          curl -fsSL --retry 3 -o ngspice.tar.gz "$NGSPICE_URL"
+          echo "$NGSPICE_SHA256  ngspice.tar.gz" | sha256sum -c -
+          tar -xzf ngspice.tar.gz
+      - name: Build
+        run: |
+          cd "ngspice-$NGSPICE_VERSION"
+          mkdir release && cd release
+          # shellcheck disable=SC2086
+          ../configure --prefix=/qixi-ngspice $NGSPICE_CONFIGURE CFLAGS="-O2" LDFLAGS="-s"
+          make -j4
+          make install DESTDIR="$PWD/inst"
+      - name: Stage
+        run: scripts/stage-ngspice.sh "ngspice-$NGSPICE_VERSION/release/inst/qixi-ngspice" linux-x64 "ngspice-$NGSPICE_VERSION/COPYING"
+      - name: Only basic system libraries, glibc 2.31 or older
+        run: |
+          bad=0
+          for f in vendor/ngspice/linux-x64/bin/ngspice vendor/ngspice/linux-x64/lib/ngspice/*.cm; do
+            for lib in $(objdump -p "$f" | awk '/NEEDED/ {print $2}'); do
+              case "$lib" in libc.so.*|libm.so.*|libdl.so.*|libpthread.so.*|librt.so.*|libstdc++.so.*|libgcc_s.so.*|ld-linux*) ;;
+                *) echo "$(basename "$f") needs $lib"; bad=1 ;;
+              esac
+            done
+          done
+          newest=$(objdump -T vendor/ngspice/linux-x64/bin/ngspice vendor/ngspice/linux-x64/lib/ngspice/*.cm | grep -o 'GLIBC_[0-9.]*' | sed 's/GLIBC_//' | sort -uV | tail -1)
+          echo "newest glibc symbol: $newest"
+          [ "$(printf '%s\n2.31\n' "$newest" | sort -V | tail -1)" = 2.31 ] || { echo "needs glibc $newest (more than 2.31)"; bad=1; }
+          exit $bad
+      - name: Check
+        run: scripts/ngspice-smoke.sh vendor/ngspice/linux-x64
+      - name: Pack
+        run: tar -czf ngspice-linux-x64.tar.gz -C vendor/ngspice linux-x64
+      - uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4 # v5.0.0
+        with:
+          name: ngspice-linux-x64
+          path: ngspice-linux-x64.tar.gz
+          if-no-files-found: error

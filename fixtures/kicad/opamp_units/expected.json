@@ -1,0 +1,53 @@
+{
+  "description": "Multi-unit part (LM2904: two amplifiers + power unit), one unit mirrored, power pins via +5V/GND.",
+  "generatedBy": "fixtures/kicad/build.ts",
+  "nets": [
+    {
+      "name": "",
+      "nodes": [
+        "U1.1",
+        "R1.2"
+      ]
+    },
+    {
+      "name": "",
+      "nodes": [
+        "R1.1",
+        "U1.2"
+      ]
+    },
+    {
+      "name": "",
+      "nodes": [
+        "U1.7",
+        "R2.1"
+      ]
+    },
+    {
+      "name": "",
+      "nodes": [
+        "U1.3",
+        "U1.5"
+      ]
+    },
+    {
+      "name": "",
+      "nodes": [
+        "U1.4",
+        "R2.2"
+      ]
+    },
+    {
+      "name": "",
+      "nodes": [
+        "U1.8"
+      ]
+    },
+    {
+      "name": "",
+      "nodes": [
+        "U1.6"
+      ]
+    }
+  ]
+}

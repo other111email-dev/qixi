@@ -1,0 +1,21 @@
+{
+  "name": "@zhinu/core",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Portable core: design model, connectivity, command API (no Node-only APIs, D0019)",
+  "exports": {
+    ".": "./src/index.ts",
+    "./ink-arrows": "./src/ink-arrows.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@zhinu/board": "workspace:*",
+    "@zhinu/kb": "workspace:*",
+    "immer": "^11.2.9",
+    "zod": "^4.6.7"
+  }
+}

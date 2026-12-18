@@ -1,0 +1,3 @@
+{"schemaVersion":1,"options":[]}
+{"row":"full","partNumber":"B1-FULL","title":"Board 1, full"}
+{"row":"low-cost","partNumber":"B1-LC","title":"Board 1, low cost","notFitted":["R7"],"changes":{"C3":{"fields":{"Value":"22uF"}}}}

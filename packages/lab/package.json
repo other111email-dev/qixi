@@ -1,0 +1,24 @@
+{
+  "name": "@zhinu/lab",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Lab bench host (D0116, D0118): instrument registry, SCPI drivers over LAN, USB-TMC and serial, supplies and the DUT console, simulated instruments for trying it without hardware",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@zhinu/core": "workspace:*",
+    "@zhinu/kb": "workspace:*",
+    "@zhinu/kb-host": "workspace:*",
+    "@zhinu/kb-zhinu": "workspace:*",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@types/node": "^24.19.2"
+  }
+}

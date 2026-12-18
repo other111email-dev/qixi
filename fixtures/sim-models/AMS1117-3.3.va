@@ -1,0 +1,40 @@
+// AMS1117-3.3 low-dropout regulator, behavioural: a pass device that sources
+// up to the current limit, regulated by a high-gain error amplifier, limited by
+// the dropout (Vdo = vd0 + rdo * Iout), plus the ground-pin (quiescent)
+// current. Smooth limits (tanh, soft-plus, soft minimum) with a small
+// linear slope where they flatten keep Newton happy. No thermal
+// shutdown, no line/load transient response, no reverse current.
+// Agent-written example of Zhinü's Verilog-A path (D0122, D0132).
+`include "disciplines.vams"
+`include "constants.vams"
+
+module ams1117(vin, vout, gnd);
+  inout vin, vout, gnd;
+  electrical vin, vout, gnd;
+  parameter real vref = 3.3 from (0:inf);     // output voltage, V (datasheet)
+  parameter real ilim = 1.1 from (0:inf);     // current limit, A (FITTED: datasheet min 0.9 A)
+  parameter real vd0 = 1.0 from [0:inf);      // dropout at no load, V (FITTED)
+  parameter real rdo = 0.125 from [0:inf);    // dropout slope, ohm (FITTED: 1.1 V at 800 mA, datasheet typ)
+  parameter real gm = 1000 from (0:inf);      // error amplifier transconductance, A/V (FITTED)
+  parameter real iq = 5e-3 from [0:inf);      // ground-pin current, A (datasheet typ 5 mA)
+  parameter real gl = 1e-3 from [0:inf);      // slope kept where the limits flatten, S (FITTED: so Newton always sees which way to go)
+  real err, ireg, head, iavail, ipass, d;
+  analog begin
+    err = vref - V(vout, gnd);
+    // Regulation: 0 … ilim, steep around the set point.
+    ireg = ilim * 0.5 * (1.0 + tanh(gm * err / ilim)) + gl * err;
+    // Headroom: what the pass device can carry with Vin - Vout across it (soft-plus, 10 mV knee).
+    head = V(vin, vout) - vd0;
+    if (head > 0)
+      iavail = (head + 0.01 * ln(1.0 + exp(-head / 0.01))) / rdo;
+    else
+      iavail = 0.01 * ln(1.0 + exp(head / 0.01)) / rdo;
+    iavail = iavail + gl * head;
+    // Soft minimum of the two (1 mA smoothing).
+    d = ireg - iavail;
+    ipass = 0.5 * (ireg + iavail - sqrt(d * d + 1e-6));
+    I(vin, vout) <+ ipass;
+    I(vin, gnd) <+ iq * tanh(V(vin, gnd) / 0.5);
+    I(vout, gnd) <+ 1e-9 * V(vout, gnd);
+  end
+endmodule

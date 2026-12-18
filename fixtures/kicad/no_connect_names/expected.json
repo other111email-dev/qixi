@@ -1,0 +1,37 @@
+{
+  "description": "Net naming rules from KiCad's source (SCH_PIN::GetDefaultNetName, connection_graph.cpp): a net carrying a no-connect flag is 'unconnected-(…)' even with two pins; a single pin plus a PWR_FLAG is 'Net-(…)' because the flag counts as a second driver.",
+  "generatedBy": "fixtures/kicad/build.ts",
+  "nets": [
+    {
+      "name": "",
+      "nodes": [
+        "R1.2",
+        "R2.1"
+      ]
+    },
+    {
+      "name": "",
+      "nodes": [
+        "R1.1"
+      ]
+    },
+    {
+      "name": "",
+      "nodes": [
+        "R2.2"
+      ]
+    },
+    {
+      "name": "",
+      "nodes": [
+        "R3.1"
+      ]
+    },
+    {
+      "name": "",
+      "nodes": [
+        "R3.2"
+      ]
+    }
+  ]
+}

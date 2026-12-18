@@ -1,0 +1,174 @@
+{
+  "datasheet": "https://example.com/zhinu-test/ZT0603-330R.pdf",
+  "defaultPackage": "0603",
+  "description": "TEST DATA (made-up part): thick-film resistor 330 Ω ±1 % 0.1 W, 0603",
+  "keywords": [
+    "resistor",
+    "330",
+    "0603",
+    "test"
+  ],
+  "kind": "resistor",
+  "model": {
+    "fields": {
+      "Sim.Device": "R",
+      "Sim.Params": "r=330",
+      "Sim.Pins": "1=+ 2=-"
+    }
+  },
+  "name": "ZT0603-330R",
+  "packages": {
+    "0603": {
+      "footprint": "Resistor_SMD:R_0603_1608Metric"
+    }
+  },
+  "parameters": {
+    "power": {
+      "default": "0.1W",
+      "description": "Power rating",
+      "fixed": true,
+      "unit": "W"
+    },
+    "tolerance": {
+      "default": "1%",
+      "description": "Tolerance",
+      "fixed": true
+    },
+    "value": {
+      "default": "330",
+      "description": "Resistance",
+      "field": "Value",
+      "fixed": true,
+      "unit": "Ω"
+    }
+  },
+  "provenance": {
+    "createdAt": "2026-11-24T00:00:00.000Z",
+    "createdBy": {
+      "id": "batch-6-s5",
+      "kind": "agent",
+      "model": "claude-opus-5-5",
+      "onBehalfOf": "Ben",
+      "provider": "anthropic (cloud)"
+    },
+    "origin": "ai",
+    "verification": {
+      "history": [],
+      "level": "unverified",
+      "stale": false
+    },
+    "why": "Test data for binding a generic part to a real one (D0214). Not a real part."
+  },
+  "sourcing": {
+    "alternates": [],
+    "distributors": {
+      "lcsc": "C0000330"
+    },
+    "jlc": "basic",
+    "lcsc": "C0000330",
+    "manufacturer": "Zhinu Test Parts (made up)",
+    "mpn": "ZT0603-330R"
+  },
+  "symbol": {
+    "fields": {
+      "Datasheet": "",
+      "Description": "TEST DATA: made-up 330 Ω 0603 resistor",
+      "Footprint": "Resistor_SMD:R_0603_1608Metric",
+      "Reference": "R",
+      "Value": "330"
+    },
+    "graphics": [
+      {
+        "bodyStyle": 1,
+        "fill": "none",
+        "kind": "polyline",
+        "pts": [
+          {
+            "x": 0,
+            "y": 2.54
+          },
+          {
+            "x": 0,
+            "y": 2.286
+          },
+          {
+            "x": 1.016,
+            "y": 1.905
+          },
+          {
+            "x": -1.016,
+            "y": 1.143
+          },
+          {
+            "x": 1.016,
+            "y": 0.381
+          },
+          {
+            "x": -1.016,
+            "y": -0.381
+          },
+          {
+            "x": 1.016,
+            "y": -1.143
+          },
+          {
+            "x": -1.016,
+            "y": -1.905
+          },
+          {
+            "x": 0,
+            "y": -2.286
+          },
+          {
+            "x": 0,
+            "y": -2.54
+          }
+        ],
+        "unit": 1,
+        "width": 0.254
+      }
+    ],
+    "libId": "Zhinu_Test:ZT0603-330R",
+    "pinNames": {
+      "hidden": true,
+      "offset": 0
+    },
+    "pinNumbersHidden": true,
+    "pins": [
+      {
+        "angle": 270,
+        "at": {
+          "x": 0,
+          "y": 5.08
+        },
+        "bodyStyle": 1,
+        "hidden": false,
+        "length": 2.54,
+        "name": "",
+        "nameSize": 1.27,
+        "number": "1",
+        "numberSize": 1.27,
+        "type": "passive",
+        "unit": 1
+      },
+      {
+        "angle": 90,
+        "at": {
+          "x": 0,
+          "y": -5.08
+        },
+        "bodyStyle": 1,
+        "hidden": false,
+        "length": 2.54,
+        "name": "",
+        "nameSize": 1.27,
+        "number": "2",
+        "numberSize": 1.27,
+        "type": "passive",
+        "unit": 1
+      }
+    ],
+    "power": "none",
+    "unitCount": 1
+  }
+}

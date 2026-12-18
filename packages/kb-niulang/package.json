@@ -1,0 +1,39 @@
+{
+  "name": "@niulang/kb",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "牛郎 Niulang's knowledge base host (Node): opens a knowledge base with Zhinü's plugin and Niulang's, reads STEP bodies into face fingerprints, serves the command API (Niulang D0002, D0008)",
+  "exports": {
+    ".": "./src/index.ts",
+    "./session-addon": "./src/session-addon.ts",
+    "./tools": "./src/tools.ts"
+  },
+  "bin": {
+    "niulang": "./src/cli.ts",
+    "niulang-mcp": "./src/mcp.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.32.2",
+    "@niulang/core": "workspace:*",
+    "@niulang/engine": "workspace:*",
+    "@zhinu/agent": "workspace:*",
+    "@zhinu/board": "workspace:*",
+    "@zhinu/core": "workspace:*",
+    "@zhinu/kb": "workspace:*",
+    "@zhinu/kb-host": "workspace:*",
+    "@zhinu/kb-zhinu": "workspace:*",
+    "@zhinu/kicad-io": "workspace:*",
+    "@zhinu/server": "workspace:*",
+    "occt-import-js": "0.0.23",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@qixi/step": "workspace:*",
+    "@types/node": "^24.19.2"
+  }
+}

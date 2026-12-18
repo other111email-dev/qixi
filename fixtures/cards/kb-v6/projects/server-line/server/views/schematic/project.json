@@ -1,0 +1,10 @@
+{
+  "format": "zhinu",
+  "name": "server",
+  "rootFile": "server.kicad_sch",
+  "schemaVersion": 24,
+  "sheets": {
+    "server.kicad_sch": "sheets/server.json"
+  },
+  "warnings": []
+}

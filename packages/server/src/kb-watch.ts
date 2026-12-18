@@ -1,0 +1,124 @@
+/**
+ * The workspace's model files, watched (Niulang D0052, batch 14 item 1): whoever changes an item (an agent's
+ * tool, another window, the `zhinu` / `niulang` CLI, a file copied in), the session tells every connection in
+ * one `kbChanged` event, and the windows re-read what they show. One mechanism instead of a reload after each
+ * of the page's own forms: before this, Niulang's Items only learnt of a part an agent made on F5, and a
+ * sketch's "16 free" badge stayed after the agent constrained it.
+ *
+ * Only the files cells are made of count (a cell's README.md, Qixi Q0008; cell.json or item.json before, assembly.json, refs / interfaces / sketches / features /
+ * mates / measurements.json (Niulang D0102), drawings.json (Niulang D0201: the drawing window follows an agent's edits), STEP files and their sidecars), so a Zhinü design autosaving beside them says nothing. Changes are
+ * gathered for a short while (`quietMs`) and sent together; a burst (a pad writes several files) is one event.
+ */
+import { existsSync, readdirSync, readFileSync, statSync, watch, type FSWatcher } from "node:fs";
+import { readCellReadme } from "@zhinu/kb";
+import { join } from "node:path";
+
+export interface KbChange {
+  /** Changed files, relative to the workspace, "/"-separated, sorted. */
+  paths: string[];
+  /** Item folders whose cell.json appeared or went (relative, "" for the workspace's own). */
+  items: { created: string[]; removed: string[] };
+}
+
+/** A file items are made of (Niulang's kb.ts reads these, by content; Zhinü D0108). */
+export const MODEL_FILE = /(^|\/)(cell|item|assembly|refs|interfaces|sketches|features|mates|measurements|drawings)\.json$|(^|\/)(3d|assembly)\.jsonl$|\.(step|stp)(\.json)?$|^(?!.*views\/schematic\/).*knowledge\/(knowledge|roles|behaviour|notes)\.jsonl$/i; // 3d.jsonl / assembly.jsonl: the views' files since kbSchemaVersion 7 (e18, Niulang 0226); knowledge.jsonl (interfaces, intent, kept measurements, Qixi Q0012), not a schematic view's; since Q0042 their files by kind: roles (intent, interfaces), behaviour (decisions), notes (measurements)
+const SKIP = /(^|\/)(\.|node_modules\/)/;
+
+/** A cell's README (Qixi Q0008: its identity is the README's front matter, `kind: cell`). */
+function isCellReadme(root: string, p: string): boolean {
+  if (!/(^|\/)README\.md$/.test(p)) return false;
+  try {
+    return !!readCellReadme(readFileSync(join(root, p), "utf8"));
+  } catch {
+    return false;
+  }
+}
+/** A cell's identity file: cell.json / item.json (before kbSchemaVersion 6), or a README.md with cell front matter. */
+const isCellFile = (root: string, p: string, known: Set<string>) =>
+  /(^|\/)(cell|item)\.json$/.test(p) || isCellReadme(root, p) || (/(^|\/)README\.md$/.test(p) && !existsSync(join(root, p)) && known.has(p.includes("/") ? p.slice(0, p.lastIndexOf("/")) : ""));
+
+export interface KbWatchOptions {
+  /** How long to gather changes before sending them (default 120 ms). */
+  quietMs?: number;
+  /** Something went wrong with the watch itself (it stops; the windows still re-read after their own changes). */
+  onError?: (e: Error) => void;
+}
+
+export function watchKb(root: string, onChange: (c: KbChange) => void, opts: KbWatchOptions = {}): () => void {
+  const quiet = opts.quietMs ?? 120;
+  let w: FSWatcher | undefined;
+  const pending = new Set<string>();
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  // Which item folders exist, to tell created from changed.
+  const itemDirs = new Set<string>();
+  const flush = () => {
+    timer = undefined;
+    const paths = [...pending].sort();
+    pending.clear();
+    const created: string[] = [], removed: string[] = [];
+    for (const p of paths) {
+      if (!isCellFile(root, p, itemDirs)) continue;
+      const dir = p.includes("/") ? p.slice(0, p.lastIndexOf("/")) : "";
+      const there = existsSync(join(root, p));
+      if (there && !itemDirs.has(dir)) { itemDirs.add(dir); created.push(dir); }
+      if (!there && itemDirs.has(dir)) { itemDirs.delete(dir); removed.push(dir); }
+    }
+    // A folder that went (rm -r, a rename): its items went with it.
+    for (const p of paths) {
+      if (MODEL_FILE.test(p) || existsSync(join(root, p))) continue;
+      for (const d of [...itemDirs]) if (d === p || d.startsWith(`${p}/`)) { itemDirs.delete(d); removed.push(d); }
+    }
+    onChange({ paths: paths.filter((p) => MODEL_FILE.test(p) || /(^|\/)README\.md$/.test(p) || removed.some((d) => d === p || d.startsWith(`${p}/`))), items: { created, removed } });
+  };
+  const seen = (rel: string) => {
+    const p = rel.replace(/\\/g, "/");
+    if (SKIP.test(p)) return;
+    // A folder appearing or going may carry items (a copy, a move): look again at what's under it.
+    let structural = false;
+    const cellReadme = /(^|\/)README\.md$/.test(p) && (isCellReadme(root, p) || itemDirs.has(p.includes("/") ? p.slice(0, p.lastIndexOf("/")) : ""));
+    if (!MODEL_FILE.test(p) && !cellReadme) {
+      try { structural = statSync(join(root, p)).isDirectory(); } catch { structural = [...itemDirs].some((d) => d === p || d.startsWith(`${p}/`)); }
+      if (!structural) return;
+    }
+    pending.add(p);
+    if (structural && existsSync(join(root, p))) for (const f of itemFilesUnder(root, p)) pending.add(f);
+    timer ??= setTimeout(flush, quiet);
+  };
+  try {
+    for (const f of itemFilesUnder(root, "")) itemDirs.add(f.includes("/") ? f.slice(0, f.lastIndexOf("/")) : "");
+    w = watch(root, { recursive: true }, (_kind, name) => { if (name) seen(String(name)); });
+    w.on("error", (e) => { opts.onError?.(e); w?.close(); w = undefined; });
+    w.unref();
+  } catch (e) {
+    opts.onError?.(e as Error);
+  }
+  return () => {
+    w?.close();
+    w = undefined;
+    if (timer) clearTimeout(timer);
+  };
+}
+
+/** item.json files under a folder (relative to root), not looking into hidden folders or node_modules. */
+function itemFilesUnder(root: string, rel: string, depth = 0): string[] {
+  if (depth > 8) return [];
+  const out: string[] = [];
+  let names: string[];
+  try {
+    names = readdirSync(join(root, rel));
+  } catch {
+    return out;
+  }
+  for (const n of names) {
+    if (n.startsWith(".") || n === "node_modules") continue;
+    const p = rel ? `${rel}/${n}` : n;
+    if (n === "cell.json" || n === "item.json") out.push(p); // item.json: before D0467
+    else if (n === "README.md" && isCellReadme(root, p)) out.push(p); // Qixi Q0008
+    else {
+      let dir = false;
+      try { dir = statSync(join(root, p)).isDirectory(); } catch { /* gone */ }
+      if (dir) out.push(...itemFilesUnder(root, p, depth + 1));
+    }
+  }
+  return out;
+}

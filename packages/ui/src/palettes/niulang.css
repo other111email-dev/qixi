@@ -1,0 +1,65 @@
+/*
+ * 牛郎 Niulang's palette (Niulang D0007 §3, PLAN §5.14, D0013): the same theme variables as Zhinü's, so every
+ * shared style just works, in the colours of the evening field. Harvest orange #F28C28 fills and icons, burnt
+ * orange for text and active states in light (light orange text on white fails contrast; PLAN's #B4530F is only
+ * 4.25:1 on the tinted --soft panels, so --accent is a shade darker, #A64A0B, and #B4530F starts the brand
+ * gradient), wheat panels,
+ * earth brown, ox black ink, field green. --accent-blue / --accent-pink keep Zhinü's names (the shared styles
+ * use them) but hold Niulang's second and third colours. Warnings are never brand orange: --warn is an amber
+ * that sits apart from it, --bad a crimson. Every text/background pair is checked for WCAG AA in
+ * src/contrast.test.ts; the numbers are in D0013.
+ */
+:root {
+  --bg: #faf3e4;
+  --fg: #2a2420;
+  --muted: #6b4423;
+  --bar: #fffbf3;
+  --border: #ead8b6;
+  --accent: #a64a0b;
+  --accent-blue: #f28c28;
+  --accent-pink: #7a9a55;
+  --brand: linear-gradient(90deg, #b4530f, #8f4a14 55%, #55712f);
+  --soft: color-mix(in srgb, var(--accent) 10%, var(--bar));
+  --shadow: 0 2px 10px #5a321414, 0 1px 2px #5a321410;
+  --panel: #fffbf3ee;
+  --good: #3b6b26;
+  --bad: #b3203a;
+  --warn: #7f5f00;
+  --agent-ink: #0c766e;
+  /* The view cube (batch 18 item 12, Niulang D0140; docs/mockups/view-cube.html): the toy block's tints, deeper on hover, and the axes. */
+  --block-top: #f6dfaa; --block-front: #f7c48f; --block-right: #c9dca8; --block-back: #c3d4ee; --block-other: #efe3c8;
+  --hot-top: #f1cd7e; --hot-front: #f29a7a; --hot-right: #aed286; --hot-back: #9dbbea; --hot-other: #e4cfa2;
+  --bevel: #e6cf9c; --bevel-corner: #d9b878; --hot-bevel: #f0b46a;
+  --axis-x: #c8402f; --axis-y: #5f8f35; --axis-z: #3d6fb5;
+  /* The grid behind drawings (Zhinü D0471's variables; Niulang's warm tones). */
+  --grid-dot: #7a5a3033;
+  --grid-line: #7a5a3010;
+  --layout-grid-dot: #ffffff29;
+  --layout-grid-line: #ffffff10;
+}
+:root[data-theme="dark"] {
+  --bg: #1c1713;
+  --fg: #f5e6c8;
+  --muted: #c9ae88;
+  --bar: #2a2420;
+  --border: #4a3b2e;
+  --accent: #f28c28;
+  --accent-blue: #ffb066;
+  --accent-pink: #a9c47f;
+  --brand: linear-gradient(90deg, #f28c28, #ffb066 55%, #a9c47f);
+  --soft: color-mix(in srgb, var(--accent) 14%, var(--bar));
+  --shadow: 0 2px 12px #0006;
+  --panel: #2a2420ee;
+  --good: #8fc46a;
+  --bad: #ff7b8c;
+  --warn: #e6c84a;
+  --agent-ink: #4fd1c5;
+  --block-top: #a8874b; --block-front: #b86e2c; --block-right: #6f8b4c; --block-back: #4d6688; --block-other: #5a4a38;
+  --hot-top: #c29a50; --hot-front: #cc5a3c; --hot-right: #82a656; --hot-back: #5f80b4; --hot-other: #705b42;
+  --bevel: #7a6040; --bevel-corner: #8f6f45; --hot-bevel: #c98a45;
+  --axis-x: #ff7b6b; --axis-y: #a9c47f; --axis-z: #7fa8ea;
+  --grid-dot: #f0dcc038;
+  --grid-line: #f0dcc010;
+  --layout-grid-dot: #ffffff29;
+  --layout-grid-line: #ffffff10;
+}

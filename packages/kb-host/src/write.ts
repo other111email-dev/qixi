@@ -1,0 +1,254 @@
+/**
+ * Writes and link repair on disk (D0108 §6), and the measurements that let
+ * Ben decide warn vs block from data (PLAN §10): every write appends one line
+ * to `_kb/metrics/writes.jsonl` with what the checks found, whether it was
+ * written, how long it took, and whether it was a retry after a problem.
+ *
+ * Only a Zhinü knowledge base (with _kb/kb.json) is ever written to.
+ */
+import { appendFileSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { adviceFor, diffKnowledge, fixLinksInText, isKnowledgePath, knowledgeWritePath, newFindings, planWrite, prepareNode, readKnowledgeFile, type Finding, type KnowledgeNode, type WriteRequest, type Writer } from "@zhinu/kb";
+import { appendKnowledgeHistory, splitLegacyKnowledge } from "./knowledge-dir.ts";
+import { openKb } from "./index.ts";
+import { resolveUnitPath } from "./units-home.ts";
+
+export interface WriteResult {
+  written: boolean;
+  path?: string;
+  id?: string;
+  created?: boolean;
+  mode: "warn" | "block";
+  /** New problems this write brings (outside its home, stale quotes, contradictions, broken links, …). */
+  problems: Finding[];
+  /** One message for a person or an agent: what happened and how to fix each problem. */
+  message: string;
+}
+
+/** Write metrics (D0111): this machine's, in `_kb/local/` (Qixi Q0005; `_kb/metrics/` before, still read). */
+const METRICS = "_kb/local/metrics/writes.jsonl";
+const LEGACY_METRICS = "_kb/metrics/writes.jsonl";
+/** A write by the same writer to the same node within this time after a write with problems counts as a retry. */
+const RETRY_WINDOW_MS = 15 * 60 * 1000;
+
+export interface MetricLine {
+  at: string;
+  by: string;
+  model?: string;
+  id?: string;
+  path?: string;
+  mode: "warn" | "block";
+  outcome: "written" | "refused-by-check" | "refused";
+  codes: string[];
+  ms: number;
+  retry: boolean;
+}
+
+function readMetrics(root: string): MetricLine[] {
+  const p = existsSync(join(root, METRICS)) ? join(root, METRICS) : join(root, LEGACY_METRICS);
+  if (!existsSync(p)) return [];
+  return readFileSync(p, "utf8").split("\n").filter(Boolean).flatMap((l) => {
+    try {
+      return [JSON.parse(l) as MetricLine];
+    } catch {
+      return [];
+    }
+  });
+}
+
+/** A unit's path by its serial; a knowledge file's path → the file of the record's kind (Qixi Q0042). */
+const writePath = (root: string, req: WriteRequest) => {
+  const p = knowledgeWritePath(resolveUnitPath(root, req.path), req.node.kind);
+  // A folder not split yet (kbSchemaVersion 19) is split first, so the record isn't in two files (Q0042).
+  if (isKnowledgePath(p)) splitLegacyKnowledge(dirname(join(root, p)));
+  return p;
+};
+
+/**
+ * A knowledge file written through the engine logs each changed record in its folder's history (Qixi Q0042): the
+ * record before (`was`, the file's text before) against after. Best effort: a history that can't be written never
+ * undoes the write (said on stderr).
+ */
+function logKnowledge(root: string, path: string, was: string | undefined, now: string, writer: Writer): void {
+  if (!isKnowledgePath(path)) return;
+  try {
+    const read = (t: string | undefined): KnowledgeNode[] => (t === undefined ? [] : readKnowledgeFile(t, { fill: false, conflicts: true }).nodes);
+    const changes = diffKnowledge(read(was), read(now), { by: writer.model ?? writer.id });
+    if (changes.length) appendKnowledgeHistory(dirname(join(root, path)), changes);
+  } catch (e) {
+    console.error(`knowledge history of ${path} not written: ${(e as Error).message}`);
+  }
+}
+
+/** Append one line to the write metrics (also used for agents' knowledge writes inside a Zhinü session). */
+export function recordWrite(root: string, line: MetricLine) {
+  mkdirSync(join(root, "_kb", "local", "metrics"), { recursive: true });
+  appendFileSync(join(root, METRICS), JSON.stringify(line) + "\n");
+}
+
+function writeAtomic(path: string, text: string) {
+  mkdirSync(dirname(path), { recursive: true });
+  writeFileSync(`${path}.tmp`, text);
+  renameSync(`${path}.tmp`, path);
+}
+
+export type OpenFn = typeof openKb;
+
+export async function writeNode(rootArg: string, reqIn: WriteRequest, writer: Writer, opts: { now?: () => Date; open?: OpenFn } = {}): Promise<WriteResult> {
+  // A unit's files by its serial (`production/units/<serial>/…`) go to its cell's folder (Qixi Q0008).
+  const req = { ...reqIn, path: writePath(rootArg, reqIn) };
+  const open = opts.open ?? openKb;
+  const t0 = performance.now();
+  const now = (opts.now ?? (() => new Date()))();
+  const before = await open(rootArg);
+  const mode = before.index.ownership?.mode ?? "warn";
+  const by = writer.id;
+  const id = typeof req.node.id === "string" ? req.node.id : undefined;
+  const metric = (outcome: MetricLine["outcome"], codes: string[], path?: string): MetricLine => {
+    const prior = readMetrics(before.root).reverse().find((m) => m.by === by && m.id === id);
+    const retry = !!prior && prior.codes.length > 0 && now.getTime() - Date.parse(prior.at) < RETRY_WINDOW_MS;
+    return { at: now.toISOString(), by, ...(writer.model ? { model: writer.model } : {}), ...(id ? { id } : {}), ...(path ? { path } : {}), mode, outcome, codes, ms: Math.round(performance.now() - t0), retry };
+  };
+  if (!before.kb) {
+    return { written: false, mode, problems: [], message: `${rootArg} isn't a Zhinü knowledge base (no _kb/kb.json), so nothing is written to it. Start one with \`zhinu kb init\`.` };
+  }
+
+  const node = prepareNode(before.index, req, writer, now.toISOString());
+  const cur = join(before.root, req.path);
+  const current = existsSync(cur) ? readFileSync(cur, "utf8") : undefined;
+  const plan = planWrite(before.index, req, node, current);
+  if (!plan.ok) {
+    recordWrite(before.root, metric("refused", ["invalid-write"]));
+    return { written: false, mode, problems: [], message: `Not written: ${plan.reason}.` };
+  }
+
+  const after = await open(before.root, { override: { path: plan.path, text: plan.text } });
+  const problems = newFindings(before.index.findings, after.index.findings, plan.id, plan.path);
+  const codes = problems.map((p) => p.code);
+  const advice = problems.map((p) => `- ${p.severity}: ${adviceFor(p)}`).join("\n");
+
+  if (mode === "block" && problems.length) {
+    recordWrite(before.root, metric("refused-by-check", codes, plan.path));
+    return { written: false, path: plan.path, id: plan.id, mode, problems, message: `Not written (this knowledge base is in block mode). Fix these and write again:\n${advice}` };
+  }
+  writeAtomic(join(before.root, plan.path), plan.text);
+  logKnowledge(before.root, plan.path, current, plan.text, writer);
+  await open(before.root); // refresh the saved index
+  recordWrite(before.root, metric("written", codes, plan.path));
+  const head = `${plan.created ? "Created" : "Updated"} ${plan.id} in ${plan.path}.`;
+  return { written: true, path: plan.path, id: plan.id, created: plan.created, mode, problems, message: problems.length ? `${head} Written, but it brings ${problems.length} problem(s) (warn mode); please fix:\n${advice}` : head };
+}
+
+/**
+ * Several writes by one writer as one (Niulang D0113): the same checks, provenance and metrics as `writeNode`
+ * for each node, but the knowledge base is opened once before, once per changed file to check it, and once
+ * after, instead of three times per node (a rebuild writes dozens of refs into one refs.json). Nodes are
+ * written in order; one written later to the same file sees the earlier ones. In block mode each node is
+ * written on its own (`writeNode`), so a refused one never takes the others with it.
+ */
+export async function writeNodes(rootArg: string, reqsIn: readonly WriteRequest[], writer: Writer, opts: { now?: () => Date; open?: OpenFn } = {}): Promise<WriteResult[]> {
+  if (!reqsIn.length) return [];
+  const reqs = reqsIn.map((r) => ({ ...r, path: writePath(rootArg, r) }));
+  if (reqs.length === 1) return [await writeNode(rootArg, reqs[0]!, writer, opts)];
+  const open = opts.open ?? openKb;
+  const t0 = performance.now();
+  const now = (opts.now ?? (() => new Date()))();
+  const before = await open(rootArg);
+  const mode = before.index.ownership?.mode ?? "warn";
+  if (mode === "block" || !before.kb) {
+    const out: WriteResult[] = [];
+    for (const r of reqs) out.push(await writeNode(rootArg, r, writer, opts));
+    return out;
+  }
+  const by = writer.id;
+  const metrics = readMetrics(before.root).reverse();
+  const metric = (id: string | undefined, outcome: MetricLine["outcome"], codes: string[], path?: string): MetricLine => {
+    const prior = metrics.find((m) => m.by === by && m.id === id);
+    const retry = !!prior && prior.codes.length > 0 && now.getTime() - Date.parse(prior.at) < RETRY_WINDOW_MS;
+    return { at: now.toISOString(), by, ...(writer.model ? { model: writer.model } : {}), ...(id ? { id } : {}), ...(path ? { path } : {}), mode, outcome, codes, ms: Math.round((performance.now() - t0) / reqs.length), retry };
+  };
+  const texts = new Map<string, string | undefined>();
+  const planned: { i: number; path: string; id: string; created: boolean }[] = [];
+  const out: WriteResult[] = new Array(reqs.length);
+  reqs.forEach((req, i) => {
+    const node = prepareNode(before.index, req, writer, now.toISOString());
+    const abs = join(before.root, req.path);
+    let plan = planWrite(before.index, req, node, existsSync(abs) ? readFileSync(abs, "utf8") : undefined);
+    if (plan.ok && texts.has(plan.path)) plan = planWrite(before.index, req, node, texts.get(plan.path)); // after the batch's earlier nodes in that file
+    if (!plan.ok) {
+      recordWrite(before.root, metric(typeof req.node.id === "string" ? req.node.id : undefined, "refused", ["invalid-write"]));
+      out[i] = { written: false, mode, problems: [], message: `Not written: ${plan.reason}.` };
+      return;
+    }
+    const created = !texts.has(plan.path) && plan.created;
+    texts.set(plan.path, plan.text);
+    planned.push({ i, path: plan.path, id: plan.id, created });
+  });
+  for (const [path, text] of texts) {
+    const after = await open(before.root, { override: { path, text: text! } });
+    for (const x of planned.filter((x) => x.path === path)) {
+      const problems = newFindings(before.index.findings, after.index.findings, x.id, x.path);
+      const advice = problems.map((p) => `- ${p.severity}: ${adviceFor(p)}`).join("\n");
+      const head = `${x.created ? "Created" : "Updated"} ${x.id} in ${x.path}.`;
+      out[x.i] = { written: true, path: x.path, id: x.id, created: x.created, mode, problems, message: problems.length ? `${head} Written, but it brings ${problems.length} problem(s) (warn mode); please fix:\n${advice}` : head };
+    }
+  }
+  for (const [path, text] of texts) {
+    const abs = join(before.root, path);
+    const was = existsSync(abs) ? readFileSync(abs, "utf8") : undefined;
+    writeAtomic(abs, text!);
+    logKnowledge(before.root, path, was, text!, writer);
+  }
+  await open(before.root); // refresh the saved index
+  for (const x of planned) recordWrite(before.root, metric(x.id, "written", out[x.i]!.problems.map((p) => p.code), x.path));
+  return out;
+}
+
+/** Rewrite link paths that went out of date (the ids still resolve). Without `apply`, only says what would change. */
+export async function fixLinks(rootArg: string, opts: { apply?: boolean; open?: OpenFn } = {}): Promise<{ changes: { path: string; fixed: number }[]; message: string }> {
+  const open = opts.open ?? openKb;
+  const kb = await open(rootArg);
+  const byFile = new Map<string, { id: string; raw: string; fix: string }[]>();
+  for (const e of kb.index.edges) {
+    if (e.status !== "stale-hint" || !e.raw || !e.fix || !e.to) continue;
+    const from = kb.index.nodes[e.from];
+    if (!from) continue;
+    const file = from.sidecar ?? from.path;
+    byFile.set(file, [...(byFile.get(file) ?? []), { id: e.to, raw: e.raw, fix: e.fix }]);
+  }
+  const changes: { path: string; fixed: number }[] = [];
+  for (const [file, fixes] of byFile) {
+    const abs = join(kb.root, file);
+    const r = fixLinksInText(file, readFileSync(abs, "utf8"), fixes);
+    if (!r.fixed) continue;
+    changes.push({ path: file, fixed: r.fixed });
+    if (opts.apply) {
+      if (!kb.kb) return { changes: [], message: `${rootArg} isn't a Zhinü knowledge base (no _kb/kb.json); nothing is changed in it. Run without --apply to see the fixes.` };
+      writeAtomic(abs, r.text);
+    }
+  }
+  if (opts.apply && changes.length) await open(kb.root);
+  const total = changes.reduce((n, c) => n + c.fixed, 0);
+  const list = changes.map((c) => `  ${c.path}: ${c.fixed}`).join("\n");
+  const message = !changes.length ? "No link paths to fix." : opts.apply ? `Fixed ${total} link path(s):\n${list}` : `Would fix ${total} link path(s) (run with --apply):\n${list}`;
+  return { changes, message };
+}
+
+/** What the write checks cost so far: the numbers for the warn-vs-block decision (PLAN §10). */
+export function writeMetrics(rootArg: string): string {
+  const lines = readMetrics(rootArg);
+  if (!lines.length) return "No writes through the engine yet.";
+  const count = (f: (m: MetricLine) => boolean) => lines.filter(f).length;
+  const codes = new Map<string, number>();
+  for (const m of lines) for (const c of m.codes) codes.set(c, (codes.get(c) ?? 0) + 1);
+  const ms = lines.map((m) => m.ms).sort((a, b) => a - b);
+  const withProblems = count((m) => m.codes.length > 0 && m.outcome !== "refused");
+  const writers = new Set(lines.map((m) => m.model ?? m.by));
+  return [
+    `${lines.length} writes (${lines[0]!.at.slice(0, 10)} to ${lines.at(-1)!.at.slice(0, 10)}) by ${writers.size} writer(s): ${[...writers].join(", ")}`,
+    `written ${count((m) => m.outcome === "written")}, refused by a check ${count((m) => m.outcome === "refused-by-check")}, refused as invalid ${count((m) => m.outcome === "refused")}`,
+    `writes with problems ${withProblems} (${Math.round((100 * withProblems) / lines.length)} %), retries after a problem ${count((m) => m.retry)}`,
+    `check time: median ${ms[Math.floor(ms.length / 2)]} ms, slowest ${ms.at(-1)} ms`,
+    `problems by kind: ${[...codes].sort((a, b) => b[1] - a[1]).map(([c, n]) => `${c} ${n}`).join(", ") || "none"}`,
+  ].join("\n");
+}

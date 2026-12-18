@@ -1,0 +1,32 @@
+/* The table viewer (D0141): layout only. Buttons, chips, inputs and colours are the shared ones in style.css and workbench.css's table. */
+.table-viewer { position: absolute; inset: 0; display: flex; flex-direction: column; overflow: hidden; background: var(--bg); }
+.table-panel:focus { outline: none; }
+.tv-bar .tv-filter { width: 12em; }
+.tv-chooser { position: relative; }
+.tv-columns { position: absolute; z-index: 5; top: 100%; left: 0; margin-top: 4px; display: flex; flex-wrap: wrap; gap: 4px; width: max-content; max-width: min(420px, 80vw); padding: 6px; border: 1px solid var(--border); border-radius: 8px; background: var(--bar); box-shadow: 0 4px 12px rgb(0 0 0 / 15%); }
+.data-table th { position: sticky; }
+.data-table th .tv-resize { position: absolute; top: 0; right: 0; bottom: 0; width: 6px; cursor: col-resize; }
+.data-table th .tv-resize:hover { background: color-mix(in srgb, var(--accent) 40%, transparent); }
+.data-table tr.selected td { background: color-mix(in srgb, var(--accent) 14%, transparent); }
+.data-table tr.tone-ai td:first-child { box-shadow: inset 3px 0 0 var(--accent); }
+.data-table tr.tone-human td:first-child { box-shadow: inset 3px 0 0 var(--muted); }
+.data-table tr.tone-verified td:first-child { box-shadow: inset 3px 0 0 #2f855a; }
+.data-table tr.tone-disputed td:first-child, .data-table tr.tone-bad td:first-child { box-shadow: inset 3px 0 0 #c0392b; }
+.data-table tr.tone-stale td { color: var(--muted); }
+.data-table td.tv-actions { display: flex; gap: 4px; overflow: visible; max-width: none; }
+.data-table td.tv-actions button.primary { padding: 1px 10px; }
+.data-table td.tv-open { width: 1%; }
+.data-table tr.tv-detail > td { white-space: normal; max-width: none; padding: 6px 12px 10px 32px; background: var(--bar); }
+.tv-more { margin: 8px; }
+/* Inside another panel (Faults, the datasheet pane): a block of the panel, scrolling on its own. */
+.table-embed { display: flex; flex-direction: column; min-height: 0; border: 1px solid var(--border); border-radius: 8px; overflow: hidden; }
+.table-embed > .wb-body { max-height: 60vh; display: block; }
+.table-embed > .tv-bar { padding: 4px 6px; }
+.ds-pane .table-embed { border: none; border-radius: 0; flex: 1; }
+.ds-pane .table-embed > .wb-body { max-height: none; flex: 1; }
+.table-viewer .wb-message.tv-off { margin: 24px auto; }
+/* The BOM and Parts tables with the selected row's part views below (batch 13 item 1, D0300). */
+.part-split { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.part-split-table { position: relative; flex: 1 1 0; min-height: 140px; overflow: hidden; }
+.part-views-pane { flex: 0 1 auto; min-height: 60px; display: flex; flex-direction: column; padding: 6px 8px 8px; overflow: auto; container-type: inline-size; }
+.part-views-pane > .libview-bottom { flex: 1 1 auto; min-height: 0; }

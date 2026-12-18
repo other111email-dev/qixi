@@ -1,0 +1,26 @@
+{
+  "name": "@qixi/ui",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "The Qixi look shared by Zhinü and Niulang: one stylesheet on theme variables, a palette per tool, the light/dark choice (Zhinü D0079, D0222; Niulang D0007)",
+  "exports": {
+    ".": "./src/index.ts",
+    "./style.css": "./src/style.css",
+    "./palettes/zhinu.css": "./src/palettes/zhinu.css",
+    "./palettes/niulang.css": "./src/palettes/niulang.css"
+  },
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json && tsc -p tsconfig.test.json",
+    "test": "vitest run"
+  },
+  "peerDependencies": {
+    "react": "^19.3.1"
+  },
+  "devDependencies": {
+    "@types/node": "^24.19.2",
+    "@types/react": "^19.3.0",
+    "react": "^19.3.1",
+    "vitest": "^5.0.5"
+  }
+}

@@ -1,0 +1,6 @@
+LCSC Part,First Category,Second Category,MFR.Part,Package,Solder Joint,Manufacturer,Library Type,Description,Datasheet,Price,Stock
+C25804,Resistors,Chip Resistor - Surface Mount,0603WAF1002T5E,0603,2,UNI-ROYAL(Uniroyal Elec),Basic,10kΩ ±1% 100mW,https://www.lcsc.com/datasheet/lcsc_datasheet_C25804.pdf,"1-9:0.0040,10-99:0.0030",8754123
+C14663,Capacitors,Multilayer Ceramic Capacitors MLCC - SMD/SMT,CC0603KRX7R9BB104,0603,2,YAGEO,Basic,100nF X7R 50V,,0.0021,6200000
+C7950,Amplifiers,Operational Amplifier,LM358DR2G,SOIC-8,8,onsemi,Extended,Dual op amp,,0.0712,4100
+C20526,Transistors,Bipolar Transistors - BJT,MMBT3904,SOT-23,3,CJ,Preferred Extended,NPN 40V 200mA,,0.0120,0
+bad,,,,,,,,,,,

@@ -1,0 +1,26 @@
+{
+  "_note": "Synthetic, shaped like LCSC's product pages (field names FITTED, D0179): no real LCSC API answer has been recorded yet; replace with a real capture once a key exists.",
+  "success": true,
+  "code": 200,
+  "message": "",
+  "result": {
+    "productCode": "C7950",
+    "productModel": "LM358DR2G",
+    "brandNameEn": "onsemi",
+    "encapStandard": "SOIC-8",
+    "productIntroEn": "Dual op amp, 1 MHz, 3 V to 32 V, SOIC-8",
+    "stockNumber": 123456,
+    "minBuyNumber": 5,
+    "pdfUrl": "https://www.lcsc.com/datasheet/lcsc_datasheet_C7950.pdf",
+    "productPriceList": [
+      { "ladder": 5, "usdPrice": 0.0712, "currencySymbol": "US$" },
+      { "ladder": 50, "usdPrice": 0.0561, "currencySymbol": "US$" },
+      { "ladder": 500, "usdPrice": 0.0486, "currencySymbol": "US$" }
+    ],
+    "paramVOList": [
+      { "paramNameEn": "Number of Channels", "paramValueEn": "2" },
+      { "paramNameEn": "Gain Bandwidth Product", "paramValueEn": "1MHz" },
+      { "paramNameEn": "Slew Rate", "paramValueEn": "-" }
+    ]
+  }
+}

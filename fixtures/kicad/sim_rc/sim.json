@@ -1,0 +1,5 @@
+{
+  "description": "Expected simulation results (hand-calculated): tau = R*C = 1 ms, so V(OUT) at 1 ms after the 0->5 V step is 5*(1-1/e) = 3.1606 V; the -3 dB point is 1/(2*pi*R*C) = 159.15 Hz.",
+  "tran": { "stop": "5m", "step": "10u", "at": 0.001, "net": "/OUT", "volts": 3.1606 },
+  "ac": { "net": "/OUT", "f3db": 159.15 }
+}

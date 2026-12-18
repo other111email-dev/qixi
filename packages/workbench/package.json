@@ -1,0 +1,39 @@
+{
+  "name": "@qixi/workbench",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "The workbench pieces Zhinü and Niulang share: file explorer, ink layer, chat core, whiteboard drawing, behind adapters each app supplies (Zhinü D0224; Niulang D0007)",
+  "exports": {
+    ".": "./src/index.ts",
+    "./companion": "./src/companion/index.ts",
+    "./picker": "./src/shell/picker-sections.ts",
+    "./orbit": "./src/orbit.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json && tsc -p tsconfig.test.json",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@zhinu/core": "workspace:*",
+    "@zxing/library": "0.23.0",
+    "dockview-react": "^8.8.0",
+    "katex": "^0.19.1",
+    "react-markdown": "^10.1.0",
+    "rehype-katex": "^7.0.1",
+    "remark-gfm": "^4.0.1",
+    "remark-math": "^6.0.0"
+  },
+  "peerDependencies": {
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1"
+  },
+  "devDependencies": {
+    "@types/node": "^24.19.2",
+    "@types/react": "^19.3.0",
+    "@types/react-dom": "^19.3.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "vitest": "^5.0.5"
+  }
+}

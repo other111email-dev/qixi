@@ -1,0 +1,6 @@
+{"kind":"config","schemaVersion":2,"limits":{"A2":{"option":"slot","title":"Card slot","replace":["card-a","card-b",null]}}}
+{"config":"WS-A","partNumber":"WS-1000-A","title":"Workstation with card A","parts":{"A2":{"replace":"card-a"}}}
+{"config":"WS-B","partNumber":"WS-1000-B","title":"Workstation with card B","basedOn":"WS-A","parts":{"A2":{"replace":"card-b"}}}
+{"config":"WS-0","partNumber":"WS-1000-0","title":"Workstation, empty slot","basedOn":"WS-A","parts":{"A2":{"replace":null}}}
+{"config":"low-cost","title":"Distributor build","basedOn":"WS-A","parts":{"A1":{"config":"low-cost"},"H1":{"config":"brass"},"H2":{"config":"brass"},"H3":{"config":"brass"},"H4":{"config":"brass"}}}
+{"config":"post-layout","title":"extracted layout","kind":"simulation","models":{"rule":["schematic","electrical","functional"],"mustRunIn":"ngspice"}}

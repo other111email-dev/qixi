@@ -1,0 +1,18 @@
+{
+  "name": "@zhinu/kicad-io",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "KiCad file import/export (portable, D0019)",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@zhinu/board": "workspace:*",
+    "@zhinu/core": "workspace:*"
+  }
+}

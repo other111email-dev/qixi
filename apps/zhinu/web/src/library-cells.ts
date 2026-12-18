@@ -1,0 +1,72 @@
+/**
+ * Library cells in Zhinü's Workspace (batch 34 w1, Qixi Q0029). Ben, 2026-12-12: "can library cells even be open in
+ * workspace side tab right now? should they be able to?" Agreed: a part being modelled or fixed is worked on like any
+ * cell. Find a cell… lists the knowledge base's own libraries' cells (not the built-in or KiCad's installed ones), and a
+ * pick keeps `lib:<library>/<name>` in the person's Workspace (prefs, in the config folder): nothing is written in the
+ * library. Its rows are its views (`cell.views`, names only); Zhinü's open the Library view on it, Niulang's open there.
+ */
+import { cellFolder, type SessionClient } from "@zhinu/core";
+import { useEffect, useState } from "react";
+import { openLibrary } from "./library-open.ts";
+
+export const LIB_PREFIX = "lib:";
+export interface LibCellRef { library: string; name: string }
+export const libCellId = (c: LibCellRef) => `${LIB_PREFIX}${c.library}/${c.name}`;
+export function parseLibCellId(id: string): LibCellRef | undefined {
+  if (!id.startsWith(LIB_PREFIX)) return undefined;
+  const rest = id.slice(LIB_PREFIX.length);
+  const at = rest.indexOf("/");
+  return at > 0 && at < rest.length - 1 ? { library: rest.slice(0, at), name: rest.slice(at + 1) } : undefined;
+}
+/** Its folder in the knowledge base (`libraries/<library>/<folder>`). */
+export const libCellDir = (c: LibCellRef) => `libraries/${c.library}/${cellFolder(c.name)}`;
+
+export interface LibCellEntry extends LibCellRef { description: string }
+
+/** The knowledge base's own libraries' cells (read once per session client; a library that won't read is skipped). */
+export function useLibraryCells(client: SessionClient | undefined, active = true): LibCellEntry[] {
+  const [cells, setCells] = useState<LibCellEntry[]>([]);
+  useEffect(() => {
+    if (!client || !active) return;
+    let live = true;
+    void (async () => {
+      try {
+        const { libraries } = await client.call("libraries.list", {});
+        const own = libraries.filter((l) => !l.builtin && !l.error && l.location.startsWith("libraries/"));
+        const all: LibCellEntry[] = [];
+        for (const l of own) {
+          try {
+            const r = await client.call("libraries.cells", { library: l.name });
+            for (const c of r.cells) all.push({ library: l.name, name: c.name, description: c.description });
+          } catch {
+            // a library that won't read: Library view says why
+          }
+        }
+        if (live) setCells(all);
+      } catch {
+        // no libraries method (offline): none
+      }
+    })();
+    return () => void (live = false);
+  }, [client, active]);
+  return cells;
+}
+
+/**
+ * The page was opened as `/?library=<name>&cell=<folder>` (Niulang's "Symbol in Zhinü" on a library cell, Q0029): once
+ * the session answers, the Library view opens on that cell (its name found from its folder). Once per page load.
+ */
+let urlDone = false;
+export function useLibraryFromUrl(client: SessionClient | undefined) {
+  useEffect(() => {
+    if (urlDone || !client) return;
+    const q = new URLSearchParams(location.search);
+    const library = q.get("library"), folder = q.get("cell");
+    if (!library || !folder) return;
+    urlDone = true;
+    void client.call("libraries.cells", { library }).then(
+      (r) => openLibrary({ library, cell: r.cells.find((c) => cellFolder(c.name) === folder || c.name === folder)?.name ?? folder }),
+      () => openLibrary({ library }),
+    );
+  }, [client]);
+}

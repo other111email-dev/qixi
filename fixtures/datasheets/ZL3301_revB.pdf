@@ -1,0 +1,324 @@
+%PDF-1.4
+%‚„œ”
+1 0 obj
+<< /Type /Catalog /Pages 2 0 R >>
+endobj
+2 0 obj
+<< /Type /Pages /Kids [6 0 R 8 0 R 10 0 R 12 0 R] /Count 4 >>
+endobj
+3 0 obj
+<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>
+endobj
+4 0 obj
+<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding >>
+endobj
+5 0 obj
+<< /Length 2830 >>
+stream
+1 w 50 696 m 562 696 l S
+0.5 w 50 595 m 400 595 l S
+0.5 w 50 572.4 m 400 572.4 l S
+0.25 w 50 559.6 m 400 559.6 l S
+0.25 w 50 546.8 m 400 546.8 l S
+0.25 w 50 523.2 m 400 523.2 l S
+0.25 w 50 510.4 m 400 510.4 l S
+0.25 w 50 497.6 m 400 497.6 l S
+0.25 w 50 484.8 m 400 484.8 l S
+BT /F2 20 Tf 1 0 0 1 50 736 Tm (ZL3301) Tj ET
+BT /F2 12 Tf 1 0 0 1 50 716.4 Tm (300-mA Low-Dropout Linear Regulator, 3.3 V Fixed Output) Tj ET
+BT /F1 8 Tf 1 0 0 1 50 701.6 Tm (Zhinu Test Semiconductor - test datasheet for Zhinu \(not a real part\)) Tj ET
+BT /F1 8 Tf 1 0 0 1 400 745.6 Tm (Revision B, 2026-06-02) Tj ET
+BT /F1 9 Tf 1 0 0 1 50 674.8 Tm (The ZL3301 is a low-dropout linear regulator with a 50-uA quiescent current and 230-mV dropout at 300 mA.) Tj ET
+BT /F2 11 Tf 1 0 0 1 50 623.2 Tm (6 Pin Configuration and Functions) Tj ET
+BT /F2 9 Tf 1 0 0 1 50 604.8 Tm (Table 1. Pin Functions) Tj ET
+BT /F2 8 Tf 1 0 0 1 50 585.6 Tm (PIN) Tj ET
+BT /F2 8 Tf 1 0 0 1 50 574.8 Tm (NAME) Tj ET
+BT /F2 8 Tf 1 0 0 1 110 574.8 Tm (SOT-23-5) Tj ET
+BT /F2 8 Tf 1 0 0 1 170 574.8 Tm (DFN-6) Tj ET
+BT /F2 8 Tf 1 0 0 1 230 574.8 Tm (TYPE) Tj ET
+BT /F2 8 Tf 1 0 0 1 280 574.8 Tm (DESCRIPTION) Tj ET
+BT /F1 8 Tf 1 0 0 1 50 564 Tm (VIN) Tj ET
+BT /F1 8 Tf 1 0 0 1 110 564 Tm (1) Tj ET
+BT /F1 8 Tf 1 0 0 1 170 564 Tm (6) Tj ET
+BT /F1 8 Tf 1 0 0 1 230 564 Tm (I) Tj ET
+BT /F1 8 Tf 1 0 0 1 280 564 Tm (Input supply. Bypass with a 1-uF capacitor to GND.) Tj ET
+BT /F1 8 Tf 1 0 0 1 50 551.2 Tm (GND) Tj ET
+BT /F1 8 Tf 1 0 0 1 110 551.2 Tm (2) Tj ET
+BT /F1 8 Tf 1 0 0 1 170 551.2 Tm (3) Tj ET
+BT /F1 8 Tf 1 0 0 1 230 551.2 Tm (G) Tj ET
+BT /F1 8 Tf 1 0 0 1 280 551.2 Tm (Ground.) Tj ET
+BT /F1 8 Tf 1 0 0 1 50 538.4 Tm (EN) Tj ET
+BT /F1 8 Tf 1 0 0 1 110 538.4 Tm (3) Tj ET
+BT /F1 8 Tf 1 0 0 1 170 538.4 Tm (4) Tj ET
+BT /F1 8 Tf 1 0 0 1 230 538.4 Tm (I) Tj ET
+BT /F1 8 Tf 1 0 0 1 280 538.4 Tm (Enable. Drive high to turn the regulator on; drive low to) Tj ET
+BT /F1 8 Tf 1 0 0 1 280 527.6 Tm (turn it off. Do not leave floating.) Tj ET
+BT /F1 8 Tf 1 0 0 1 50 514.8 Tm (NC) Tj ET
+BT /F1 8 Tf 1 0 0 1 110 514.8 Tm (4) Tj ET
+BT /F1 8 Tf 1 0 0 1 170 514.8 Tm (2, 5) Tj ET
+BT /F1 8 Tf 1 0 0 1 230 514.8 Tm (-) Tj ET
+BT /F1 8 Tf 1 0 0 1 280 514.8 Tm (No internal connection.) Tj ET
+BT /F1 8 Tf 1 0 0 1 50 502 Tm (VOUT) Tj ET
+BT /F1 8 Tf 1 0 0 1 110 502 Tm (5) Tj ET
+BT /F1 8 Tf 1 0 0 1 170 502 Tm (1) Tj ET
+BT /F1 8 Tf 1 0 0 1 230 502 Tm (O) Tj ET
+BT /F1 8 Tf 1 0 0 1 280 502 Tm (Regulated output. Bypass with a 1-uF capacitor to GND.) Tj ET
+BT /F1 8 Tf 1 0 0 1 50 489.2 Tm (Thermal pad) Tj ET
+BT /F1 8 Tf 1 0 0 1 110 489.2 Tm (-) Tj ET
+BT /F1 8 Tf 1 0 0 1 170 489.2 Tm (EP) Tj ET
+BT /F1 8 Tf 1 0 0 1 230 489.2 Tm (-) Tj ET
+BT /F1 8 Tf 1 0 0 1 280 489.2 Tm (Connect to GND for best thermal performance.) Tj ET
+BT /F1 7 Tf 1 0 0 1 50 456.4 Tm (I = input, O = output, G = ground.) Tj ET
+endstream
+endobj
+6 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 3 0 R /F2 4 0 R >> >> /Contents 5 0 R >>
+endobj
+7 0 obj
+<< /Length 3038 >>
+stream
+0.5 w 50 715 m 620 715 l S
+0.5 w 50 703.2 m 620 703.2 l S
+0.25 w 50 690.4 m 620 690.4 l S
+0.25 w 50 677.6 m 620 677.6 l S
+0.25 w 50 664.8 m 620 664.8 l S
+0.25 w 50 652 m 620 652 l S
+0.25 w 50 639.2 m 620 639.2 l S
+0.25 w 50 626.4 m 620 626.4 l S
+0.25 w 50 613.6 m 620 613.6 l S
+0.25 w 50 600.8 m 620 600.8 l S
+BT /F2 11 Tf 1 0 0 1 50 743.2 Tm (7.5 Electrical Characteristics) Tj ET
+BT /F1 8 Tf 1 0 0 1 50 729.6 Tm (At TA = 25 C, VIN = VOUT\(nom\) + 1 V, IOUT = 1 mA, VEN = VIN, CIN = COUT = 1 uF \(unless otherwise noted\)) Tj ET
+BT /F2 8 Tf 1 0 0 1 50 705.6 Tm (PARAMETER) Tj ET
+BT /F2 8 Tf 1 0 0 1 180 705.6 Tm (SYMBOL) Tj ET
+BT /F2 8 Tf 1 0 0 1 225 705.6 Tm (TEST CONDITIONS) Tj ET
+BT /F2 8 Tf 1 0 0 1 380 705.6 Tm (MIN) Tj ET
+BT /F2 8 Tf 1 0 0 1 420 705.6 Tm (TYP) Tj ET
+BT /F2 8 Tf 1 0 0 1 460 705.6 Tm (MAX) Tj ET
+BT /F2 8 Tf 1 0 0 1 500 705.6 Tm (UNIT) Tj ET
+BT /F1 8 Tf 1 0 0 1 50 694.8 Tm (Input voltage range) Tj ET
+BT /F1 8 Tf 1 0 0 1 180 694.8 Tm (VIN) Tj ET
+BT /F1 8 Tf 1 0 0 1 380 694.8 Tm (1.8) Tj ET
+BT /F1 8 Tf 1 0 0 1 460 694.8 Tm (6.0) Tj ET
+BT /F1 8 Tf 1 0 0 1 500 694.8 Tm (V) Tj ET
+BT /F1 8 Tf 1 0 0 1 50 682 Tm (Output voltage) Tj ET
+BT /F1 8 Tf 1 0 0 1 180 682 Tm (VOUT) Tj ET
+BT /F1 8 Tf 1 0 0 1 225 682 Tm (VIN = 4.3 V, IOUT = 1 mA) Tj ET
+BT /F1 8 Tf 1 0 0 1 380 682 Tm (3.234) Tj ET
+BT /F1 8 Tf 1 0 0 1 420 682 Tm (3.3) Tj ET
+BT /F1 8 Tf 1 0 0 1 460 682 Tm (3.366) Tj ET
+BT /F1 8 Tf 1 0 0 1 500 682 Tm (V) Tj ET
+BT /F1 8 Tf 1 0 0 1 50 669.2 Tm (Line regulation) Tj ET
+BT /F1 8 Tf 1 0 0 1 225 669.2 Tm (4.3 V < VIN < 6 V) Tj ET
+BT /F1 8 Tf 1 0 0 1 420 669.2 Tm (0.02) Tj ET
+BT /F1 8 Tf 1 0 0 1 460 669.2 Tm (0.1) Tj ET
+BT /F1 8 Tf 1 0 0 1 500 669.2 Tm (%/V) Tj ET
+BT /F1 8 Tf 1 0 0 1 50 656.4 Tm (Load regulation) Tj ET
+BT /F1 8 Tf 1 0 0 1 225 656.4 Tm (1 mA < IOUT < 300 mA) Tj ET
+BT /F1 8 Tf 1 0 0 1 420 656.4 Tm (0.5) Tj ET
+BT /F1 8 Tf 1 0 0 1 460 656.4 Tm (1) Tj ET
+BT /F1 8 Tf 1 0 0 1 500 656.4 Tm (%) Tj ET
+BT /F1 8 Tf 1 0 0 1 50 643.6 Tm (Dropout voltage) Tj ET
+BT /F1 8 Tf 1 0 0 1 180 643.6 Tm (VDO) Tj ET
+BT /F1 8 Tf 1 0 0 1 225 643.6 Tm (IOUT = 100 mA) Tj ET
+BT /F1 8 Tf 1 0 0 1 420 643.6 Tm (75) Tj ET
+BT /F1 8 Tf 1 0 0 1 460 643.6 Tm (120) Tj ET
+BT /F1 8 Tf 1 0 0 1 500 643.6 Tm (mV) Tj ET
+BT /F1 8 Tf 1 0 0 1 225 630.8 Tm (IOUT = 300 mA) Tj ET
+BT /F1 8 Tf 1 0 0 1 420 630.8 Tm (250) Tj ET
+BT /F1 8 Tf 1 0 0 1 460 630.8 Tm (350) Tj ET
+BT /F1 8 Tf 1 0 0 1 500 630.8 Tm (mV) Tj ET
+BT /F1 8 Tf 1 0 0 1 50 618 Tm (Quiescent current) Tj ET
+BT /F1 8 Tf 1 0 0 1 180 618 Tm (IQ) Tj ET
+BT /F1 8 Tf 1 0 0 1 225 618 Tm (VIN = 4.3 V, IOUT = 0 mA) Tj ET
+BT /F1 8 Tf 1 0 0 1 420 618 Tm (50) Tj ET
+BT /F1 8 Tf 1 0 0 1 460 618 Tm (90) Tj ET
+BT /F1 8 Tf 1 0 0 1 500 618 Tm (uA) Tj ET
+BT /F1 8 Tf 1 0 0 1 50 605.2 Tm (Ground pin current) Tj ET
+BT /F1 8 Tf 1 0 0 1 180 605.2 Tm (IGND) Tj ET
+BT /F1 8 Tf 1 0 0 1 225 605.2 Tm (VIN = 4.3 V, IOUT = 300 mA) Tj ET
+BT /F1 8 Tf 1 0 0 1 460 605.2 Tm (400) Tj ET
+BT /F1 8 Tf 1 0 0 1 500 605.2 Tm (uA) Tj ET
+BT /F1 7 Tf 1 0 0 1 50 46.4 Tm (ZL3301 test datasheet  -  page 2) Tj ET
+endstream
+endobj
+8 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 3 0 R /F2 4 0 R >> >> /Contents 7 0 R >>
+endobj
+9 0 obj
+<< /Length 3573 >>
+stream
+0.5 w 50 735 m 620 735 l S
+0.5 w 50 723.2 m 620 723.2 l S
+0.25 w 50 710.4 m 620 710.4 l S
+0.25 w 50 686.8 m 620 686.8 l S
+0.25 w 50 674 m 620 674 l S
+0.25 w 50 661.2 m 620 661.2 l S
+0.5 w 100 232 m 400 232 l S
+0.5 w 100 232 m 100 462 l S
+0.5 w 100 232 m 100 228 l S
+0.5 w 200 232 m 200 228 l S
+0.5 w 300 232 m 300 228 l S
+0.5 w 400 232 m 400 228 l S
+0.5 w 96 232 m 100 232 l S
+0.5 w 96 289.5 m 100 289.5 l S
+0.5 w 96 347 m 100 347 l S
+0.5 w 96 404.5 m 100 404.5 l S
+0.5 w 96 462 m 100 462 l S
+1.2 w 100 233.15 m 110 237.52 l S
+1.2 w 110 237.52 m 120 241.89 l S
+1.2 w 120 241.89 m 130 246.26 l S
+1.2 w 130 246.26 m 140 250.63 l S
+1.2 w 140 250.63 m 150 255 l S
+1.2 w 150 255 m 160 259.37 l S
+1.2 w 160 259.37 m 170 263.74 l S
+1.2 w 170 263.74 m 180 268.11 l S
+1.2 w 180 268.11 m 190 272.48 l S
+1.2 w 190 272.48 m 200 276.85 l S
+1.2 w 200 276.85 m 210 281.22 l S
+1.2 w 210 281.22 m 220 285.59 l S
+1.2 w 220 285.59 m 230 289.96 l S
+1.2 w 230 289.96 m 240 294.33 l S
+1.2 w 240 294.33 m 250 298.7 l S
+1.2 w 250 298.7 m 260 303.07 l S
+1.2 w 260 303.07 m 270 307.44 l S
+1.2 w 270 307.44 m 280 311.81 l S
+1.2 w 280 311.81 m 290 316.18 l S
+1.2 w 290 316.18 m 300 320.55 l S
+1.2 w 300 320.55 m 310 324.92 l S
+1.2 w 310 324.92 m 320 329.29 l S
+1.2 w 320 329.29 m 330 333.66 l S
+1.2 w 330 333.66 m 340 338.03 l S
+1.2 w 340 338.03 m 350 342.4 l S
+1.2 w 350 342.4 m 360 346.77 l S
+1.2 w 360 346.77 m 370 351.14 l S
+1.2 w 370 351.14 m 380 355.51 l S
+1.2 w 380 355.51 m 390 359.88 l S
+1.2 w 390 359.88 m 400 364.25 l S
+BT /F2 9 Tf 1 0 0 1 50 744.8 Tm (Electrical Characteristics \(continued\)) Tj ET
+BT /F2 8 Tf 1 0 0 1 50 725.6 Tm (PARAMETER) Tj ET
+BT /F2 8 Tf 1 0 0 1 180 725.6 Tm (SYMBOL) Tj ET
+BT /F2 8 Tf 1 0 0 1 225 725.6 Tm (TEST CONDITIONS) Tj ET
+BT /F2 8 Tf 1 0 0 1 380 725.6 Tm (MIN) Tj ET
+BT /F2 8 Tf 1 0 0 1 420 725.6 Tm (TYP) Tj ET
+BT /F2 8 Tf 1 0 0 1 460 725.6 Tm (MAX) Tj ET
+BT /F2 8 Tf 1 0 0 1 500 725.6 Tm (UNIT) Tj ET
+BT /F1 8 Tf 1 0 0 1 50 714.8 Tm (Output current limit) Tj ET
+BT /F1 8 Tf 1 0 0 1 180 714.8 Tm (ILIM) Tj ET
+BT /F1 8 Tf 1 0 0 1 225 714.8 Tm (VIN = 4.8 V, VOUT = 0.9 x VOUT\(nom\)) Tj ET
+BT /F1 8 Tf 1 0 0 1 380 714.8 Tm (330) Tj ET
+BT /F1 8 Tf 1 0 0 1 420 714.8 Tm (500) Tj ET
+BT /F1 8 Tf 1 0 0 1 460 714.8 Tm (700) Tj ET
+BT /F1 8 Tf 1 0 0 1 500 714.8 Tm (mA) Tj ET
+BT /F1 8 Tf 1 0 0 1 50 702 Tm (Power-supply rejection) Tj ET
+BT /F1 8 Tf 1 0 0 1 50 691.2 Tm (ratio) Tj ET
+BT /F1 8 Tf 1 0 0 1 180 702 Tm (PSRR) Tj ET
+BT /F1 8 Tf 1 0 0 1 225 702 Tm (f = 1 kHz, IOUT = 30 mA) Tj ET
+BT /F1 8 Tf 1 0 0 1 420 702 Tm (65) Tj ET
+BT /F1 8 Tf 1 0 0 1 500 702 Tm (dB) Tj ET
+BT /F1 8 Tf 1 0 0 1 50 678.4 Tm (EN high threshold) Tj ET
+BT /F1 8 Tf 1 0 0 1 180 678.4 Tm (VEN\(HI\)) Tj ET
+BT /F1 8 Tf 1 0 0 1 380 678.4 Tm (1.2) Tj ET
+BT /F1 8 Tf 1 0 0 1 500 678.4 Tm (V) Tj ET
+BT /F1 8 Tf 1 0 0 1 50 665.6 Tm (EN low threshold) Tj ET
+BT /F1 8 Tf 1 0 0 1 180 665.6 Tm (VEN\(LO\)) Tj ET
+BT /F1 8 Tf 1 0 0 1 460 665.6 Tm (0.4) Tj ET
+BT /F1 8 Tf 1 0 0 1 500 665.6 Tm (V) Tj ET
+BT /F2 9 Tf 1 0 0 1 120 484.8 Tm (Figure 1. Dropout Voltage vs Output Current) Tj ET
+BT /F1 7 Tf 1 0 0 1 92 218.4 Tm (0) Tj ET
+BT /F1 7 Tf 1 0 0 1 192 218.4 Tm (100) Tj ET
+BT /F1 7 Tf 1 0 0 1 292 218.4 Tm (200) Tj ET
+BT /F1 7 Tf 1 0 0 1 392 218.4 Tm (300) Tj ET
+BT /F1 7 Tf 1 0 0 1 74 229.4 Tm (0) Tj ET
+BT /F1 7 Tf 1 0 0 1 74 286.9 Tm (100) Tj ET
+BT /F1 7 Tf 1 0 0 1 74 344.4 Tm (200) Tj ET
+BT /F1 7 Tf 1 0 0 1 74 401.9 Tm (300) Tj ET
+BT /F1 7 Tf 1 0 0 1 74 459.4 Tm (400) Tj ET
+BT /F1 8 Tf 1 0 0 1 200 205.6 Tm (Output Current \(mA\)) Tj ET
+BT /F1 8 Tf 1 0 0 1 40 469.6 Tm (Dropout \(mV\)) Tj ET
+endstream
+endobj
+10 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 3 0 R /F2 4 0 R >> >> /Contents 9 0 R >>
+endobj
+11 0 obj
+<< /Length 2336 >>
+stream
+0.5 w 320 712 m 420 712 l S
+0.5 w 420 712 m 420 632 l S
+0.5 w 420 632 m 320 632 l S
+0.5 w 320 632 m 320 712 l S
+0.5 w 50 715 m 270 715 l S
+0.5 w 50 692.4 m 270 692.4 l S
+0.25 w 50 679.6 m 270 679.6 l S
+0.25 w 50 666.8 m 270 666.8 l S
+0.25 w 50 654 m 270 654 l S
+0.25 w 50 641.2 m 270 641.2 l S
+0.25 w 50 628.4 m 270 628.4 l S
+0.25 w 50 615.6 m 270 615.6 l S
+0.25 w 50 602.8 m 270 602.8 l S
+0.25 w 50 590 m 270 590 l S
+0.25 w 50 577.2 m 270 577.2 l S
+BT /F2 11 Tf 1 0 0 1 50 743.2 Tm (9 Mechanical: SOT-23-5 \(DBV\) Package Outline) Tj ET
+BT /F1 8 Tf 1 0 0 1 50 729.6 Tm (\(package drawing: top, side and end views; not to scale\)) Tj ET
+BT /F2 8 Tf 1 0 0 1 110 705.6 Tm (MILLIMETERS) Tj ET
+BT /F2 8 Tf 1 0 0 1 50 694.8 Tm (SYMBOL) Tj ET
+BT /F2 8 Tf 1 0 0 1 110 694.8 Tm (MIN) Tj ET
+BT /F2 8 Tf 1 0 0 1 160 694.8 Tm (NOM) Tj ET
+BT /F2 8 Tf 1 0 0 1 210 694.8 Tm (MAX) Tj ET
+BT /F1 8 Tf 1 0 0 1 50 684 Tm (A) Tj ET
+BT /F1 8 Tf 1 0 0 1 110 684 Tm (0.90) Tj ET
+BT /F1 8 Tf 1 0 0 1 210 684 Tm (1.45) Tj ET
+BT /F1 8 Tf 1 0 0 1 50 671.2 Tm (A1) Tj ET
+BT /F1 8 Tf 1 0 0 1 110 671.2 Tm (0.00) Tj ET
+BT /F1 8 Tf 1 0 0 1 210 671.2 Tm (0.15) Tj ET
+BT /F1 8 Tf 1 0 0 1 50 658.4 Tm (b) Tj ET
+BT /F1 8 Tf 1 0 0 1 110 658.4 Tm (0.30) Tj ET
+BT /F1 8 Tf 1 0 0 1 210 658.4 Tm (0.50) Tj ET
+BT /F1 8 Tf 1 0 0 1 50 645.6 Tm (c) Tj ET
+BT /F1 8 Tf 1 0 0 1 110 645.6 Tm (0.08) Tj ET
+BT /F1 8 Tf 1 0 0 1 210 645.6 Tm (0.22) Tj ET
+BT /F1 8 Tf 1 0 0 1 50 632.8 Tm (D) Tj ET
+BT /F1 8 Tf 1 0 0 1 110 632.8 Tm (2.80) Tj ET
+BT /F1 8 Tf 1 0 0 1 160 632.8 Tm (2.90) Tj ET
+BT /F1 8 Tf 1 0 0 1 210 632.8 Tm (3.00) Tj ET
+BT /F1 8 Tf 1 0 0 1 50 620 Tm (E) Tj ET
+BT /F1 8 Tf 1 0 0 1 110 620 Tm (2.60) Tj ET
+BT /F1 8 Tf 1 0 0 1 160 620 Tm (2.80) Tj ET
+BT /F1 8 Tf 1 0 0 1 210 620 Tm (3.00) Tj ET
+BT /F1 8 Tf 1 0 0 1 50 607.2 Tm (E1) Tj ET
+BT /F1 8 Tf 1 0 0 1 110 607.2 Tm (1.50) Tj ET
+BT /F1 8 Tf 1 0 0 1 160 607.2 Tm (1.60) Tj ET
+BT /F1 8 Tf 1 0 0 1 210 607.2 Tm (1.70) Tj ET
+BT /F1 8 Tf 1 0 0 1 50 594.4 Tm (e) Tj ET
+BT /F1 8 Tf 1 0 0 1 160 594.4 Tm (0.95 BSC) Tj ET
+BT /F1 8 Tf 1 0 0 1 50 581.6 Tm (L) Tj ET
+BT /F1 8 Tf 1 0 0 1 110 581.6 Tm (0.30) Tj ET
+BT /F1 8 Tf 1 0 0 1 160 581.6 Tm (0.45) Tj ET
+BT /F1 8 Tf 1 0 0 1 210 581.6 Tm (0.60) Tj ET
+BT /F1 8 Tf 1 0 0 1 50 485.6 Tm (NOTES: 1. All dimensions in millimeters. 2. Body dimensions D and E1 exclude mold flash.) Tj ET
+endstream
+endobj
+12 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 3 0 R /F2 4 0 R >> >> /Contents 11 0 R >>
+endobj
+xref
+0 13
+0000000000 65535 f 
+0000000015 00000 n 
+0000000064 00000 n 
+0000000141 00000 n 
+0000000238 00000 n 
+0000000340 00000 n 
+0000003222 00000 n 
+0000003358 00000 n 
+0000006448 00000 n 
+0000006584 00000 n 
+0000010209 00000 n 
+0000010346 00000 n 
+0000012735 00000 n 
+trailer
+<< /Size 13 /Root 1 0 R >>
+startxref
+12873
+%%EOF

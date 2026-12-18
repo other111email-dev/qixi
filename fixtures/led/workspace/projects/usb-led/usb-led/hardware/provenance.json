@@ -1,0 +1,549 @@
+{
+  "068859ee-28d3-46e0-a59c-a036951ece81": {
+    "createdAt": "2026-12-01T21:06:42.130Z",
+    "createdBy": {
+      "id": "dry-run-2-9294d01e",
+      "kind": "agent",
+      "model": "claude-opus-5-5",
+      "onBehalfOf": "Ben",
+      "provider": "anthropic",
+      "role": "engineer"
+    },
+    "modifiedAt": "2026-12-01T21:06:42.188Z",
+    "modifiedBy": {
+      "id": "dry-run-2-9294d01e",
+      "kind": "agent",
+      "model": "claude-opus-5-5",
+      "onBehalfOf": "Ben",
+      "provider": "anthropic",
+      "role": "engineer"
+    },
+    "origin": "ai",
+    "txn": 1,
+    "verification": {
+      "history": [],
+      "level": "unverified",
+      "stale": false
+    },
+    "why": "electrical rules check"
+  },
+  "0c7f9cfd-6c7d-4d17-b7ff-c6eb67708e5d": {
+    "createdAt": "2026-12-01T08:19:40.535Z",
+    "createdBy": {
+      "id": "dry-run-2-17b1532a",
+      "kind": "agent",
+      "model": "claude-opus-5-5",
+      "onBehalfOf": "Ben",
+      "provider": "anthropic",
+      "role": "engineer"
+    },
+    "modifiedAt": "2026-12-01T08:23:55.534Z",
+    "modifiedBy": {
+      "id": "dry-run-2-9ff71544",
+      "kind": "agent",
+      "model": "claude-opus-5-5",
+      "onBehalfOf": "Ben",
+      "provider": "anthropic",
+      "role": "engineer"
+    },
+    "origin": "ai",
+    "txn": 1,
+    "verification": {
+      "history": [],
+      "level": "unverified",
+      "stale": false
+    },
+    "why": "USB header, VBUS and GND only (Ben: usb header with only 2 pins used); pins 1 VBUS, 2 D-, 3 D+, 4 GND as a USB-A pinout"
+  },
+  "1170d5fa-1162-47af-90f5-14e7e205e392": {
+    "createdAt": "2026-12-01T08:19:40.558Z",
+    "createdBy": {
+      "id": "dry-run-2-17b1532a",
+      "kind": "agent",
+      "model": "claude-opus-5-5",
+      "onBehalfOf": "Ben",
+      "provider": "anthropic",
+      "role": "engineer"
+    },
+    "modifiedAt": "2026-12-01T08:21:37.478Z",
+    "modifiedBy": {
+      "id": "dry-run-2-d18ceb47",
+      "kind": "agent",
+      "model": "claude-opus-5-5",
+      "onBehalfOf": "Ben",
+      "provider": "anthropic",
+      "role": "engineer"
+    },
+    "origin": "ai",
+    "txn": 2,
+    "verification": {
+      "history": [],
+      "level": "unverified",
+      "stale": false
+    },
+    "why": "LED series resistor: (5 V - ~2.0 V Vf) / 1k ≈ 3 mA, within 2-5 mA"
+  },
+  "1d5907d1-50a2-4231-a3e1-2da9b063ee7f": {
+    "createdAt": "2026-12-01T21:06:42.180Z",
+    "createdBy": {
+      "id": "dry-run-2-9294d01e",
+      "kind": "agent",
+      "model": "claude-opus-5-5",
+      "onBehalfOf": "Ben",
+      "provider": "anthropic",
+      "role": "engineer"
+    },
+    "origin": "ai",
+    "txn": 5,
+    "verification": {
+      "history": [],
+      "level": "unverified",
+      "stale": false
+    },
+    "why": "USB-C receptacle shield tied to GND: the usual choice for a USB receptacle on a small board (G47; agent's call, a person can change it)"
+  },
+  "1f1cfddf-fb70-445f-bcd0-80a1d47ea346": {
+    "createdAt": "2026-12-01T08:24:14.220Z",
+    "createdBy": {
+      "id": "dry-run-2-9d8d4b6f",
+      "kind": "agent",
+      "model": "claude-opus-5-5",
+      "onBehalfOf": "Ben",
+      "provider": "anthropic",
+      "role": "engineer"
+    },
+    "origin": "ai",
+    "txn": 8,
+    "verification": {
+      "history": [],
+      "level": "unverified",
+      "stale": false
+    },
+    "why": "labelled J1.A9 VBUS"
+  },
+  "2082097c-98c0-4ab7-8023-bbd2990f6870": {
+    "createdAt": "2026-12-01T08:19:55.093Z",
+    "createdBy": {
+      "id": "dry-run-2-2d4a01fd",
+      "kind": "agent",
+      "model": "claude-opus-5-5",
+      "onBehalfOf": "Ben",
+      "provider": "anthropic",
+      "role": "engineer"
+    },
+    "origin": "ai",
+    "txn": 10,
+    "verification": {
+      "history": [],
+      "level": "unverified",
+      "stale": false
+    },
+    "why": "electrical rules check"
+  },
+  "3c982eee-af92-4b0d-bcf4-dad235792aa0": {
+    "createdAt": "2026-12-01T21:06:42.180Z",
+    "createdBy": {
+      "id": "dry-run-2-9294d01e",
+      "kind": "agent",
+      "model": "claude-opus-5-5",
+      "onBehalfOf": "Ben",
+      "provider": "anthropic",
+      "role": "engineer"
+    },
+    "origin": "ai",
+    "txn": 5,
+    "verification": {
+      "history": [],
+      "level": "unverified",
+      "stale": false
+    },
+    "why": "USB-C receptacle shield tied to GND: the usual choice for a USB receptacle on a small board (G47; agent's call, a person can change it)"
+  },
+  "527e8100-2e5d-41c8-8346-b48fde4bc78d": {
+    "createdAt": "2026-12-01T08:19:55.066Z",
+    "createdBy": {
+      "id": "dry-run-2-2d4a01fd",
+      "kind": "agent",
+      "model": "claude-opus-5-5",
+      "onBehalfOf": "Ben",
+      "provider": "anthropic",
+      "role": "engineer"
+    },
+    "origin": "ai",
+    "txn": 7,
+    "verification": {
+      "history": [],
+      "level": "unverified",
+      "stale": false
+    },
+    "why": "name the USB 5 V net"
+  },
+  "6df0f336-520c-467e-8bd7-6108d7412bc7": {
+    "createdAt": "2026-12-01T08:19:55.074Z",
+    "createdBy": {
+      "id": "dry-run-2-2d4a01fd",
+      "kind": "agent",
+      "model": "claude-opus-5-5",
+      "onBehalfOf": "Ben",
+      "provider": "anthropic",
+      "role": "engineer"
+    },
+    "modifiedAt": "2026-12-01T21:06:42.152Z",
+    "modifiedBy": {
+      "id": "dry-run-2-9294d01e",
+      "kind": "agent",
+      "model": "claude-opus-5-5",
+      "onBehalfOf": "Ben",
+      "provider": "anthropic",
+      "role": "engineer"
+    },
+    "origin": "ai",
+    "txn": 8,
+    "verification": {
+      "history": [],
+      "level": "unverified",
+      "stale": false
+    },
+    "why": "ground"
+  },
+  "87f0fbb3-967a-4387-9c24-ac8eb507b97f": {
+    "createdAt": "2026-12-01T08:19:55.043Z",
+    "createdBy": {
+      "id": "dry-run-2-2d4a01fd",
+      "kind": "agent",
+      "model": "claude-opus-5-5",
+      "onBehalfOf": "Ben",
+      "provider": "anthropic",
+      "role": "engineer"
+    },
+    "origin": "ai",
+    "txn": 4,
+    "verification": {
+      "history": [],
+      "level": "unverified",
+      "stale": false
+    },
+    "why": "VBUS to the resistor"
+  },
+  "8d1d05bc-0e78-4a9f-8b79-049feb0c61df": {
+    "createdAt": "2026-12-01T08:24:14.229Z",
+    "createdBy": {
+      "id": "dry-run-2-9d8d4b6f",
+      "kind": "agent",
+      "model": "claude-opus-5-5",
+      "onBehalfOf": "Ben",
+      "provider": "anthropic",
+      "role": "engineer"
+    },
+    "origin": "ai",
+    "txn": 9,
+    "verification": {
+      "history": [],
+      "level": "unverified",
+      "stale": false
+    },
+    "why": "GND on J1.A12"
+  },
+  "b78c1ab7-11c7-42b5-9c76-4b0c09cf03f3": {
+    "createdAt": "2026-12-01T08:19:55.061Z",
+    "createdBy": {
+      "id": "dry-run-2-2d4a01fd",
+      "kind": "agent",
+      "model": "claude-opus-5-5",
+      "onBehalfOf": "Ben",
+      "provider": "anthropic",
+      "role": "engineer"
+    },
+    "modifiedAt": "2026-12-01T21:06:42.152Z",
+    "modifiedBy": {
+      "id": "dry-run-2-9294d01e",
+      "kind": "agent",
+      "model": "claude-opus-5-5",
+      "onBehalfOf": "Ben",
+      "provider": "anthropic",
+      "role": "engineer"
+    },
+    "origin": "ai",
+    "txn": 6,
+    "verification": {
+      "history": [],
+      "level": "unverified",
+      "stale": false
+    },
+    "why": "LED cathode to GND"
+  },
+  "b9cba65d-4a27-43ef-88ea-135ff329a56d": {
+    "createdAt": "2026-12-01T08:19:55.074Z",
+    "createdBy": {
+      "id": "dry-run-2-2d4a01fd",
+      "kind": "agent",
+      "model": "claude-opus-5-5",
+      "onBehalfOf": "Ben",
+      "provider": "anthropic",
+      "role": "engineer"
+    },
+    "modifiedAt": "2026-12-01T21:06:42.152Z",
+    "modifiedBy": {
+      "id": "dry-run-2-9294d01e",
+      "kind": "agent",
+      "model": "claude-opus-5-5",
+      "onBehalfOf": "Ben",
+      "provider": "anthropic",
+      "role": "engineer"
+    },
+    "origin": "ai",
+    "txn": 8,
+    "verification": {
+      "history": [],
+      "level": "unverified",
+      "stale": false
+    },
+    "why": "ground"
+  },
+  "bc27e3c0-b897-4028-aeb7-f020b5bddfbb": {
+    "createdAt": "2026-12-01T08:19:40.566Z",
+    "createdBy": {
+      "id": "dry-run-2-17b1532a",
+      "kind": "agent",
+      "model": "claude-opus-5-5",
+      "onBehalfOf": "Ben",
+      "provider": "anthropic",
+      "role": "engineer"
+    },
+    "modifiedAt": "2026-12-01T08:22:09.282Z",
+    "modifiedBy": {
+      "id": "dry-run-2-ad164b9f",
+      "kind": "agent",
+      "model": "claude-opus-5-5",
+      "onBehalfOf": "Ben",
+      "provider": "anthropic",
+      "role": "engineer"
+    },
+    "origin": "ai",
+    "txn": 3,
+    "verification": {
+      "history": [],
+      "level": "unverified",
+      "stale": false
+    },
+    "why": "Fallback (D0206): nothing in the library stack (generic (prefer) → kicad9 (fallback)) matched led, package 0603; placed generic:LED (package 0603) instead, without package 0603. For: indicator LED, red 0603. Bind it to a real part later."
+  },
+  "c0d5fc2e-7ecb-4d11-968d-c2aecba3e20f": {
+    "createdAt": "2026-12-01T08:24:14.229Z",
+    "createdBy": {
+      "id": "dry-run-2-9d8d4b6f",
+      "kind": "agent",
+      "model": "claude-opus-5-5",
+      "onBehalfOf": "Ben",
+      "provider": "anthropic",
+      "role": "engineer"
+    },
+    "origin": "ai",
+    "txn": 9,
+    "verification": {
+      "history": [],
+      "level": "unverified",
+      "stale": false
+    },
+    "why": "GND on J1.A12"
+  },
+  "c3a27dbe-3fad-4d42-a57e-1a3e4bc99f73": {
+    "createdAt": "2026-12-01T21:06:42.165Z",
+    "createdBy": {
+      "id": "dry-run-2-9294d01e",
+      "kind": "agent",
+      "model": "claude-opus-5-5",
+      "onBehalfOf": "Ben",
+      "provider": "anthropic",
+      "role": "engineer"
+    },
+    "origin": "ai",
+    "txn": 3,
+    "verification": {
+      "history": [],
+      "level": "unverified",
+      "stale": false
+    },
+    "why": "D1's cathode to GND (it was on GND through the old header's symbol, just deleted)"
+  },
+  "c438f289-7a24-4e76-8cd4-c4f9f42cb987": {
+    "createdAt": "2026-12-01T08:23:55.551Z",
+    "createdBy": {
+      "id": "dry-run-2-9ff71544",
+      "kind": "agent",
+      "model": "claude-opus-5-5",
+      "onBehalfOf": "Ben",
+      "provider": "anthropic",
+      "role": "engineer"
+    },
+    "origin": "ai",
+    "txn": 6,
+    "verification": {
+      "history": [],
+      "level": "unverified",
+      "stale": false
+    },
+    "why": "USB-C power-only receptacle, JLC C456012 (read on jlcpcb.com 2026-12-01: extended, 1.07 M in stock, $0.0368; no USB connector is a JLC basic part)"
+  },
+  "d72e523b-7c08-4934-8710-6b21b62d6795": {
+    "createdAt": "2026-12-01T08:24:14.205Z",
+    "createdBy": {
+      "id": "dry-run-2-9d8d4b6f",
+      "kind": "agent",
+      "model": "claude-opus-5-5",
+      "onBehalfOf": "Ben",
+      "provider": "anthropic",
+      "role": "engineer"
+    },
+    "origin": "ai",
+    "txn": 7,
+    "verification": {
+      "history": [],
+      "level": "unverified",
+      "stale": false
+    },
+    "why": "VBUS to the resistor"
+  },
+  "da869e23-205c-4175-b217-0298277dfec8": {
+    "createdAt": "2026-12-01T21:06:42.165Z",
+    "createdBy": {
+      "id": "dry-run-2-9294d01e",
+      "kind": "agent",
+      "model": "claude-opus-5-5",
+      "onBehalfOf": "Ben",
+      "provider": "anthropic",
+      "role": "engineer"
+    },
+    "origin": "ai",
+    "txn": 3,
+    "verification": {
+      "history": [],
+      "level": "unverified",
+      "stale": false
+    },
+    "why": "D1's cathode to GND (it was on GND through the old header's symbol, just deleted)"
+  },
+  "db8ef174-8082-489d-be2b-7cae56e39bae": {
+    "createdAt": "2026-12-01T08:19:55.056Z",
+    "createdBy": {
+      "id": "dry-run-2-2d4a01fd",
+      "kind": "agent",
+      "model": "claude-opus-5-5",
+      "onBehalfOf": "Ben",
+      "provider": "anthropic",
+      "role": "engineer"
+    },
+    "origin": "ai",
+    "txn": 5,
+    "verification": {
+      "history": [],
+      "level": "unverified",
+      "stale": false
+    },
+    "why": "resistor to the LED anode"
+  },
+  "e654d901-0fb3-4eae-9b7b-b45c27404964": {
+    "createdAt": "2026-12-01T08:19:55.043Z",
+    "createdBy": {
+      "id": "dry-run-2-2d4a01fd",
+      "kind": "agent",
+      "model": "claude-opus-5-5",
+      "onBehalfOf": "Ben",
+      "provider": "anthropic",
+      "role": "engineer"
+    },
+    "origin": "ai",
+    "txn": 4,
+    "verification": {
+      "history": [],
+      "level": "unverified",
+      "stale": false
+    },
+    "why": "VBUS to the resistor"
+  },
+  "ebad68f6-7e65-46f4-8387-e959561dacea": {
+    "createdAt": "2026-12-01T08:24:14.205Z",
+    "createdBy": {
+      "id": "dry-run-2-9d8d4b6f",
+      "kind": "agent",
+      "model": "claude-opus-5-5",
+      "onBehalfOf": "Ben",
+      "provider": "anthropic",
+      "role": "engineer"
+    },
+    "origin": "ai",
+    "txn": 7,
+    "verification": {
+      "history": [],
+      "level": "unverified",
+      "stale": false
+    },
+    "why": "VBUS to the resistor"
+  },
+  "ef717441-12b5-49b3-8753-c0a337096dc9": {
+    "createdAt": "2026-12-01T08:19:55.056Z",
+    "createdBy": {
+      "id": "dry-run-2-2d4a01fd",
+      "kind": "agent",
+      "model": "claude-opus-5-5",
+      "onBehalfOf": "Ben",
+      "provider": "anthropic",
+      "role": "engineer"
+    },
+    "origin": "ai",
+    "txn": 5,
+    "verification": {
+      "history": [],
+      "level": "unverified",
+      "stale": false
+    },
+    "why": "resistor to the LED anode"
+  },
+  "f7d605bc-3fba-482b-a789-5d092ec65a3e": {
+    "createdAt": "2026-12-01T08:24:14.246Z",
+    "createdBy": {
+      "id": "dry-run-2-9d8d4b6f",
+      "kind": "agent",
+      "model": "claude-opus-5-5",
+      "onBehalfOf": "Ben",
+      "provider": "anthropic",
+      "role": "engineer"
+    },
+    "origin": "ai",
+    "txn": 11,
+    "verification": {
+      "history": [],
+      "level": "unverified",
+      "stale": false
+    },
+    "why": "electrical rules check"
+  },
+  "fac0f98c-64cd-4ca4-8920-21a4a8c2cb54": {
+    "createdAt": "2026-12-01T08:19:55.061Z",
+    "createdBy": {
+      "id": "dry-run-2-2d4a01fd",
+      "kind": "agent",
+      "model": "claude-opus-5-5",
+      "onBehalfOf": "Ben",
+      "provider": "anthropic",
+      "role": "engineer"
+    },
+    "modifiedAt": "2026-12-01T21:06:42.152Z",
+    "modifiedBy": {
+      "id": "dry-run-2-9294d01e",
+      "kind": "agent",
+      "model": "claude-opus-5-5",
+      "onBehalfOf": "Ben",
+      "provider": "anthropic",
+      "role": "engineer"
+    },
+    "origin": "ai",
+    "txn": 6,
+    "verification": {
+      "history": [],
+      "level": "unverified",
+      "stale": false
+    },
+    "why": "LED cathode to GND"
+  }
+}

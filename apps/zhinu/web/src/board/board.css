@@ -1,0 +1,115 @@
+/* Board viewer (D0066). */
+.board-panel { position: absolute; inset: 0; display: flex; flex-direction: column; overflow: hidden; }
+.board-panel .toolbar button:not(.link) { margin-left: 0; }
+.board-panel .toolbar button.on { background: var(--accent); color: var(--bar); border-color: var(--accent); }
+.board-panel .toolbar button:disabled { opacity: 0.5; cursor: default; }
+.board-panel .seg { display: inline-flex; }
+.board-panel .seg button:first-child { border-radius: 10px 0 0 6px; }
+.board-panel .seg button:last-child { border-radius: 0 6px 6px 0; border-left: none; }
+.board-main { flex: 1; position: relative; min-height: 0; }
+.board-canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+.board-3d { position: absolute; inset: 0; }
+.board-overlay { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+.board-status { flex: none; padding: 3px 10px; font-size: 12px; color: var(--muted); border-top: 1px solid var(--border); background: var(--bar); min-height: 18px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.layers-wrap { position: relative; }
+.layers-pop { position: absolute; top: 100%; left: 0; z-index: 5; margin-top: 4px; display: flex; flex-direction: column; gap: 2px; padding: 8px 10px; background: var(--panel); border: 1px solid var(--border); border-radius: 12px; box-shadow: 0 4px 16px rgba(0,0,0,0.25); white-space: nowrap; max-height: 60vh; overflow: auto; }
+.layers-pop label { display: flex; gap: 6px; align-items: center; cursor: pointer; }
+.step-toggle { display: inline-flex; gap: 4px; align-items: center; }
+/* A design with no board yet (D0077): a blank grid to draw on, with a hint. */
+.board-blank-hint { position: absolute; left: 16px; right: 16px; bottom: 16px; margin: 0 auto; width: fit-content; padding: 6px 12px; border-radius: 12px; background: rgba(22, 24, 28, 0.85); color: #d8dde3; font-size: 13px; text-align: center; pointer-events: auto; }
+.board-blank-hint p { margin: 2px 0; }
+.board-blank-hint .link { color: #8cc8ff; }
+
+/* Check pane (D0266): DRC + LVS findings beside the board, as the layout mockup v2's info pane. Colours from the theme. */
+.board-panel .check-pane { position: absolute; right: 8px; top: 6px; bottom: 6px; width: min(320px, 45%); overflow: auto; background: var(--panel); border: 1px solid var(--border); border-radius: 10px; padding: 4px 8px 8px; font-size: 12px; z-index: 3; box-shadow: var(--shadow); }
+/* The layout editor's cards over the board (e6 / e7, D0492): the selection card where the schematic's sits, Checks under it. */
+.layout-cards { position: absolute; top: 12px; right: 12px; width: clamp(170px, 40%, 320px); max-height: calc(100% - 24px); display: flex; flex-direction: column; gap: 8px; z-index: 3; pointer-events: none; }
+.layout-cards > * { pointer-events: auto; min-height: 0; }
+.layout-cards.left { right: auto; left: 12px; top: 36px; max-height: calc(100% - 48px); } /* below the HUD line */
+.layout-cards .panel { position: relative; top: auto; right: auto; width: auto; max-height: none; flex: 0 1 auto; overflow: auto; }
+.layout-card { display: flex; min-height: 0; flex: 0 1 auto; }
+.layout-card > .panel { flex: 1; }
+.layout-cards .check-pane { position: relative; top: auto; right: auto; bottom: auto; width: auto; flex: 0 1 auto; overflow: auto; }
+.layout-cards .check-pane h3 { padding-right: 22px; }
+.layout-card .layout-kv { margin-top: 6px; }
+.layout-card .pour-settings { margin: 6px 0 0; }
+.layout-tool-prompt-wrap { position: absolute; left: 50%; bottom: 8px; transform: translateX(-50%); max-width: calc(100% - 16px); z-index: 3; }
+.layout-tool-prompt { display: flex; flex-wrap: wrap; gap: 4px 10px; align-items: center; font-size: 12px; background: var(--panel); border: 1px solid var(--border); border-radius: 12px; padding: 6px 10px; box-shadow: var(--shadow); }
+.layout-side h3 .layout-tech { font-weight: 400; font-size: 11px; text-align: left; }
+/* No padding above or below: the line keeps its height when "ratsnest: computing…" turns into this button, so the canvas above doesn't shrink 4 px and shift a fitted view (batch 30 full e2e: e21 F fits, b28 M measure). */
+.board-status .layout-status-item .link { font-size: inherit; padding: 0 2px !important; }
+.check-pane h3 { font-size: 13px; margin: 6px 0 4px; display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.check-pane h3 .mini { margin-left: auto; }
+.check-pane kbd { font-size: 10px; color: var(--muted); }
+.check-pane .why { font-size: 11.5px; color: var(--muted); padding: 2px 4px 4px 14px; overflow-wrap: anywhere; }
+.check-pane .why b { color: var(--fg); }
+.check-pane .bad-text { color: var(--bad); }
+.check-pane .badge.bad { color: var(--bad); border-color: var(--bad); }
+.check-pane .badge.warn { color: var(--warn); border-color: var(--warn); }
+.check-pane .badge.good { color: var(--good); border-color: var(--good); }
+.check-pane .check-group-head { all: unset; cursor: pointer; display: flex; align-items: center; gap: 6px; width: 100%; padding: 3px 2px; font-weight: 600; }
+.check-pane .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--muted); }
+.check-pane .dot.error { background: var(--bad); }
+.check-pane .dot.warning { background: var(--warn); }
+.check-pane .row { display: flex; align-items: center; gap: 6px; padding: 2px 6px 2px 14px; border-radius: 6px; cursor: pointer; }
+.check-pane .row:hover { background: var(--soft); }
+.check-pane .row.sel { background: color-mix(in srgb, var(--accent) 18%, transparent); }
+.check-pane .row.waived .g { color: var(--muted); text-decoration: line-through; }
+.check-pane .row .g { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.check-pane .check-actions { display: flex; gap: 6px; margin-top: 4px; }
+.check-pane .check-actions input { flex: 1; min-width: 0; }
+/* Zhinü's own layout editor (D0260): the board, the layer list and what you look at; the key strip below. */
+.layout-editor { position: absolute; inset: 0; display: flex; flex-direction: column; outline: none; }
+.layout-body { display: flex; flex: 1; min-height: 0; }
+.layout-canvas { position: relative; flex: 1; min-width: 0; display: flex; }
+.layout-canvas .board-canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+.layout-hud { position: absolute; left: 8px; top: 8px; display: flex; gap: 6px; flex-wrap: wrap; font-size: 11.5px; pointer-events: none; max-width: calc(100% - 16px); }
+.layout-hud span { background: #000a; color: #fff; border-radius: 7px; padding: 2px 8px; }
+.layout-hud-layer { border-left: 10px solid var(--accent); }
+.layout-hud-note { max-width: 520px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.layout-side { width: 260px; flex: none; overflow: auto; border-left: 1px solid var(--border); background: var(--bar); font-size: 12.5px; }
+.layout-side h3 { font-size: 13px; margin: 8px 8px 4px; display: flex; align-items: baseline; gap: 6px; }
+.layout-side h3 .muted { font-weight: 400; font-size: 11px; }
+.layout-layer-head, .layout-layer { display: grid; grid-template-columns: 54px 60px 14px 1fr 18px; gap: 4px; align-items: center; padding: 1px 6px; }
+.layout-layer-head { color: var(--muted); font-size: 10.5px; }
+.layout-layer { border-radius: 7px; cursor: pointer; }
+.layout-layer.active { background: var(--soft); outline: 1px solid var(--accent); font-weight: 600; }
+.layout-layer.off { opacity: 0.5; }
+.layout-layer .chip { padding: 0 6px; font-size: 11px; text-align: center; }
+.layout-swatch { width: 12px; height: 12px; border-radius: 3px; }
+.layout-layer-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.layout-layer-key { font: 10.5px ui-monospace, monospace; text-align: right; }
+.layout-hint { font-size: 11px; margin: 4px 8px; }
+.layout-kv { display: flex; flex-wrap: wrap; gap: 4px 8px; align-items: center; margin-top: 2px; }
+.layout-kv input { width: 64px; }
+.layout-locked { margin-left: 6px; font-size: 10.5px; padding: 0 6px; cursor: default; }
+.board-start { position: relative; z-index: 4; background: var(--panel); padding: 3px 10px; font-size: 12px; border-top: 1px solid var(--border); } /* the Check pane sits inside .board-main, above this line */
+.layout-details > summary { cursor: pointer; padding: 6px 8px; font-weight: 600; font-size: 13px; }
+.layout-details section { padding: 4px 8px; }
+.layout-details h3 { font-size: 11px; text-transform: uppercase; letter-spacing: 0.08em; color: var(--muted); }
+/* Fab files section (D0275), in the Check pane. */
+.check-pane .fab-section { border-top: 1px solid var(--border); margin-top: 6px; }
+.check-pane .fab-files { list-style: none; margin: 0; padding: 0 0 0 14px; }
+.check-pane .fab-files li { padding: 2px 0; }
+.check-pane .fab-files code { font-size: 11px; overflow-wrap: anywhere; }
+.check-pane .fab-kind { font-size: 10.5px; color: var(--muted); }
+.check-pane .warn-text { color: var(--warn); }
+.check-pane .fab-section h4 { font-size: 13px; margin: 6px 0 4px; display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.check-pane .fab-section h4 .mini { margin-left: auto; }
+/* A pour in the layout's selection card (D0288, e6 D0492): theme colours and the shared chips only. */
+.pour-view { display: flex; gap: 4px; align-items: center; margin: 4px 8px; font-size: 11.5px; }
+.pour-view .chip { font-size: 11px; padding: 0 8px; }
+.pour-settings { margin: 4px 8px; }
+.pour-settings h4 { font-size: 12.5px; margin: 6px 0 4px; }
+.pour-kv { display: grid; grid-template-columns: 84px 1fr auto; gap: 6px; align-items: center; margin: 2px 0; font-size: 12px; }
+.pour-kv input { width: 72px; }
+.pour-chips { display: flex; flex-wrap: wrap; gap: 3px; }
+.pour-chips .chip { font-size: 11px; padding: 0 7px; }
+.pour-result { font-size: 11px; white-space: pre-wrap; margin: 4px 8px; max-height: 8em; overflow: auto; }
+
+/* The fab view's side (D0338): a fab folder read back, beside its drawn Gerbers. */
+.fab-readback h4 { font-size: 12px; margin: 6px 0 2px; }
+.fab-readback .fab-files { margin: 0; padding-left: 14px; }
+.fab-drills { border-collapse: collapse; margin: 2px 0 4px 14px; font-size: 11.5px; }
+.fab-drills th, .fab-drills td { padding: 1px 8px 1px 0; text-align: left; border-bottom: 1px solid var(--border); }
+.fab-readme { white-space: pre-wrap; font-size: 11px; max-height: 30vh; overflow: auto; background: var(--bg); border-radius: 6px; padding: 6px; }

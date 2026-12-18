@@ -1,0 +1,204 @@
+/**
+ * Ink embedded in 3D (batch 25 L4, Niulang D0220): each kind of reading on made-up parts, no STEP, no model. A
+ * 60 × 60 × 10 mm plate with a Ø8 hole through its middle, seen from above and in front; strokes are 3D shapes
+ * projected through the camera (as a person would draw them on screen), then read back.
+ */
+import { describe, expect, it } from "vitest";
+import type { StepMesh } from "./faces.ts";
+import type { Vec3 } from "./format.ts";
+import { cameraRay, type DrawCamera, type Px, projectPoint } from "./draw.ts";
+import { boxBody } from "./draw-testset.ts";
+import { embedInk, embedStroke, hitWithNormal, type InkBody, inkWorldWords, MAX_CAST, screenCircle } from "./ink3d.ts";
+
+const SIZE: [number, number] = [800, 600];
+const CAM: DrawCamera = { position: [40, -70, 90], target: [0, 0, 5], up: [0, 0, 1], fov: 40 };
+
+/** A plate [-L, L]² × [0, h] with a round hole of radius r through it at the origin, as one STEP mesh with B-rep faces. */
+function plateWithHole(L: number, h: number, r: number, n = 32): StepMesh {
+  const pos: number[] = [], idx: number[] = [], faces: { first: number; last: number }[] = [];
+  const v = (p: Vec3) => (pos.push(...p), pos.length / 3 - 1);
+  let tri = 0;
+  const face = (quads: [Vec3, Vec3, Vec3, Vec3][]) => {
+    const first = tri;
+    for (const q of quads) {
+      const [a, b, c, d] = q.map(v) as [number, number, number, number];
+      idx.push(a, b, c, a, c, d);
+      tri += 2;
+    }
+    faces.push({ first, last: tri - 1 });
+  };
+  const ang = (i: number) => (i / n) * 2 * Math.PI;
+  const circ = (i: number, z: number): Vec3 => [r * Math.cos(ang(i)), r * Math.sin(ang(i)), z];
+  const sq = (i: number, z: number): Vec3 => {
+    const c = Math.cos(ang(i)), s = Math.sin(ang(i)), k = L / Math.max(Math.abs(c), Math.abs(s));
+    return [c * k, s * k, z];
+  };
+  const ring = (z: number, up: boolean) => Array.from({ length: n }, (_, i) => (up ? [circ(i, z), sq(i, z), sq(i + 1, z), circ(i + 1, z)] : [circ(i, z), circ(i + 1, z), sq(i + 1, z), sq(i, z)]) as [Vec3, Vec3, Vec3, Vec3]);
+  face(ring(h, false)); // top
+  face(ring(0, true)); // bottom
+  face(Array.from({ length: n }, (_, i) => [circ(i, 0), circ(i + 1, 0), circ(i + 1, h), circ(i, h)] as [Vec3, Vec3, Vec3, Vec3])); // the hole's wall
+  const corners: Vec3[] = [[L, -L, 0], [L, L, 0], [-L, L, 0], [-L, -L, 0]];
+  for (let k = 0; k < 4; k++) {
+    const a = corners[k]!, b = corners[(k + 1) % 4]!;
+    face([[a, b, [b[0], b[1], h], [a[0], a[1], h]]]);
+  }
+  return { attributes: { position: { array: pos } }, index: { array: idx }, brep_faces: faces };
+}
+
+const plate: InkBody = { id: "plate", meshes: [plateWithHole(30, 10, 4)] };
+const px = (p: Vec3, cam = CAM) => projectPoint(cam, SIZE, p)!;
+const dist = (a: readonly number[], b: readonly number[]) => Math.hypot(a[0]! - b[0]!, a[1]! - b[1]!, a[2]! - b[2]!);
+const circle3 = (c: Vec3, r: number, n = 40, z = c[2]): Vec3[] => Array.from({ length: n + 1 }, (_, i) => [c[0] + r * Math.cos((i / n) * 2 * Math.PI), c[1] + r * Math.sin((i / n) * 2 * Math.PI), z]);
+
+describe("ink in 3D: projection onto the faces", () => {
+  it("a wavy stroke on the top face lies on it, and stays there from another camera", () => {
+    const path: Vec3[] = Array.from({ length: 30 }, (_, i) => [-20 + (40 * i) / 29, -18 + 3 * Math.sin(i / 3), 10]);
+    const w = embedStroke("s1", path.map((p) => px(p)), CAM, SIZE, [plate]);
+    expect(w.kind).toBe("surface");
+    expect(w.points).toHaveLength(30);
+    for (const [i, p] of w.points.entries()) expect(dist(p, path[i]!)).toBeLessThan(0.01);
+    // Orbited: the ray to each point from another camera meets the plate at that point (it's on the face, not on a picture).
+    const other: DrawCamera = { position: [-80, -20, 60], target: [0, 0, 5], up: [0, 0, 1], fov: 40 };
+    for (const p of w.points) {
+      const h = hitWithNormal([plate], cameraRay(other, SIZE, px(p as Vec3, other)))!;
+      expect(dist(h.point, p)).toBeLessThan(0.05);
+    }
+    expect(w.words).toMatch(/^drawn on the part, across one face/);
+  });
+  it("over an edge onto the front face: on both faces", () => {
+    const path: Vec3[] = [...Array.from({ length: 10 }, (_, i) => [0, -20 - i, 10] as Vec3), ...Array.from({ length: 8 }, (_, i) => [0, -30, 9 - i] as Vec3)];
+    const w = embedStroke("s2", path.map((p) => px(p)), CAM, SIZE, [plate]);
+    expect(w.kind).toBe("surface");
+    expect(w.words).toContain("2 faces");
+    for (const [i, p] of w.points.entries()) expect(dist(p, path[i]!)).toBeLessThan(0.05);
+  });
+});
+
+describe("ink in 3D: symbols anchored by meaning", () => {
+  it("a circle round the hole is a ring about its axis", () => {
+    const pts = circle3([0, 0, 10], 7).map((p) => px(p));
+    expect(screenCircle(pts)).toBeDefined();
+    const w = embedStroke("c1", pts, CAM, SIZE, [plate]);
+    expect(w.kind).toBe("ring");
+    expect(dist(w.ring!.center, [0, 0, 10])).toBeLessThan(0.01);
+    expect(Math.abs(w.ring!.axis[2])).toBeCloseTo(1, 3);
+    expect(w.ring!.hole).toBeCloseTo(4, 1);
+    expect(w.ring!.radius).toBeGreaterThan(6);
+    expect(w.ring!.radius).toBeLessThan(8);
+    // Every point on the ring: in the face's plane, the ring's radius from the axis.
+    for (const p of w.points) {
+      expect(p[2]).toBeCloseTo(10, 2);
+      expect(Math.hypot(p[0], p[1])).toBeCloseTo(w.ring!.radius, 2);
+    }
+    expect(w.words).toMatch(/^a ring round the Ø8 hole at \(0, 0, 10\), about its axis \(Z\)/);
+  });
+  it("a wobbly circle round the hole still reads as the ring; a circle beside it does not", () => {
+    const wob = circle3([0.8, -0.5, 10], 7).map((p, i) => px([p[0] + 0.6 * Math.sin(i * 1.7), p[1] + 0.5 * Math.cos(i * 2.3), 10]));
+    expect(embedStroke("c2", wob, CAM, SIZE, [plate]).kind).toBe("ring");
+    const beside = circle3([18, 5, 10], 5).map((p) => px(p));
+    expect(embedStroke("c3", beside, CAM, SIZE, [plate]).kind).not.toBe("ring");
+  });
+  it("an arrow into the top face is an arrow along its normal, anchored where its tip lands", () => {
+    const tail = px([15, 10, 30]), tip = px([15, 10, 10]);
+    const shaft: Px[] = Array.from({ length: 12 }, (_, i) => ({ x: tail.x + ((tip.x - tail.x) * i) / 11, y: tail.y + ((tip.y - tail.y) * i) / 11 }));
+    const a = Math.atan2(tip.y - tail.y, tip.x - tail.x);
+    const barb = (s: number) => ({ x: tip.x - 12 * Math.cos(a + s * 0.5), y: tip.y - 12 * Math.sin(a + s * 0.5) });
+    const w = embedStroke("a1", [...shaft, barb(1), tip, barb(-1)], CAM, SIZE, [plate]);
+    expect(w.kind).toBe("arrow");
+    expect(dist(w.arrow!.at, [15, 10, 10])).toBeLessThan(0.3);
+    expect(w.arrow!.normal[2]).toBeCloseTo(1, 3);
+    expect(w.arrow!.out).toBe(false);
+    expect(w.arrow!.length).toBeGreaterThan(15);
+    expect(w.arrow!.length).toBeLessThan(25);
+    // The shaft stands on the face along +Z (x, y stay at the anchor).
+    for (const p of w.points.slice(0, 12)) expect(Math.hypot(p[0] - w.arrow!.at[0], p[1] - w.arrow!.at[1])).toBeLessThan(0.01);
+    expect(w.words).toMatch(/^an arrow into the face at .*along its normal \(−Z\)/);
+  });
+  it("an arrow out of the top face reads as out of it", () => {
+    const tail = px([-12, 8, 10]), tip = px([-12, 8, 28]);
+    const shaft: Px[] = Array.from({ length: 12 }, (_, i) => ({ x: tail.x + ((tip.x - tail.x) * i) / 11, y: tail.y + ((tip.y - tail.y) * i) / 11 }));
+    const a = Math.atan2(tip.y - tail.y, tip.x - tail.x);
+    const barb = (s: number) => ({ x: tip.x - 12 * Math.cos(a + s * 0.5), y: tip.y - 12 * Math.sin(a + s * 0.5) });
+    const w = embedStroke("a2", [...shaft, barb(1), tip, barb(-1)], CAM, SIZE, [plate]);
+    expect(w).toMatchObject({ kind: "arrow", arrow: { out: true } });
+    expect(w.words).toContain("out of the face");
+  });
+  it("a line from corner to corner is between exactly those corners (batch 17 item 12)", () => {
+    const a = px([-30, -30, 10]), b = px([30, -30, 10]);
+    const line: Px[] = Array.from({ length: 20 }, (_, i) => ({ x: a.x + ((b.x - a.x) * i) / 19 + (i % 2 ? 1.5 : -1), y: a.y + ((b.y - a.y) * i) / 19 + 2 }));
+    const w = embedStroke("l1", line, CAM, SIZE, [plate]);
+    expect(w.kind).toBe("segment");
+    expect(w.segment).toMatchObject({ from: [-30, -30, 10], to: [30, -30, 10], fromWhat: "corner", toWhat: "corner", length: 60 });
+    expect(w.points[0]).toEqual([-30, -30, 10]);
+    expect(w.points.at(-1)).toEqual([30, -30, 10]);
+    expect(w.words).toBe("a line from corner (-30, -30, 10) to corner (30, -30, 10), 60 mm apart");
+  });
+  it("a small circle round a corner is a marker on it", () => {
+    const c = px([30, 30, 10]);
+    const pts: Px[] = Array.from({ length: 33 }, (_, i) => ({ x: c.x + 18 * Math.cos((i / 32) * 2 * Math.PI), y: c.y + 15 * Math.sin((i / 32) * 2 * Math.PI) }));
+    const w = embedStroke("m1", pts, CAM, SIZE, [plate]);
+    expect(w).toMatchObject({ kind: "marker", marker: { at: [30, 30, 10], what: "corner" } });
+    expect(w.words).toBe("a mark on the corner (30, 30, 10)");
+  });
+});
+
+describe("ink in 3D: off the part, and ambiguous", () => {
+  const forward = (cam: DrawCamera): Vec3 => {
+    const d = [cam.target[0]! - cam.position[0]!, cam.target[1]! - cam.position[1]!, cam.target[2]! - cam.position[2]!];
+    const l = Math.hypot(d[0]!, d[1]!, d[2]!);
+    return [d[0]! / l, d[1]! / l, d[2]! / l];
+  };
+  const onPlaneFacing = (pts: readonly (readonly number[])[], origin: readonly number[], cam: DrawCamera) => {
+    const f = forward(cam);
+    return pts.every((p) => Math.abs((p[0]! - origin[0]!) * f[0] + (p[1]! - origin[1]!) * f[1] + (p[2]! - origin[2]!) * f[2]) < 1e-3);
+  };
+  it("a note in empty space hangs on a plane facing the drawing camera at the nearest geometry's depth", () => {
+    const pts: Px[] = Array.from({ length: 20 }, (_, i) => ({ x: 80 + 6 * i, y: 40 + 4 * Math.sin(i) }));
+    const w = embedStroke("h1", pts, CAM, SIZE, [plate]);
+    expect(w.kind).toBe("hung");
+    expect(onPlaneFacing(w.points, w.plane!.origin, CAM)).toBe(true);
+    // Drawn back through the camera it was drawn from, it is where it was drawn.
+    for (const [i, p] of w.points.entries()) {
+      const q = px(p as Vec3);
+      expect(Math.hypot(q.x - pts[i]!.x, q.y - pts[i]!.y)).toBeLessThan(0.05);
+    }
+    expect(w.words).toMatch(/^a note off the part, hung at the part's depth/);
+  });
+  it("half on, half off the part hangs (never torn), as does a stroke with no parts at all", () => {
+    const on = px([0, -20, 10]);
+    const pts: Px[] = Array.from({ length: 20 }, (_, i) => ({ x: on.x - 400 + 22 * i, y: on.y }));
+    const w = embedStroke("h2", pts, CAM, SIZE, [plate]);
+    expect(w.kind).toBe("hung");
+    expect(w.words).toContain("partly off the part");
+    const none = embedStroke("h3", pts, CAM, SIZE, []);
+    expect(none.kind).toBe("hung");
+    expect(onPlaneFacing(none.points, CAM.target, CAM)).toBe(true);
+  });
+  it("across a silhouette (from a tall block onto the plate far behind it) hangs at the nearer depth", () => {
+    const block = boxBody("block", [-5, -40, 0], [5, -35, 60]);
+    const top = px([0, -37.5, 60]), plateFar = px([0, 25, 10]);
+    const pts: Px[] = Array.from({ length: 24 }, (_, i) => ({ x: top.x + ((plateFar.x - top.x) * i) / 23, y: top.y + ((plateFar.y - top.y) * i) / 23 }));
+    const w = embedStroke("h4", pts, CAM, SIZE, [plate, block]);
+    expect(w.kind).toBe("hung");
+    expect(w.words).toContain("across the part's edge");
+  });
+  it("embedInk reads each stroke by id; the words list what isn't flat", () => {
+    const pts = circle3([0, 0, 10], 7).map((p) => px(p));
+    const out = embedInk({ strokes: [{ id: "a", points: pts }, { id: "b", points: [] }], camera: CAM, size: SIZE }, [plate]);
+    expect(out.map((w) => [w.stroke, w.kind])).toEqual([["a", "ring"], ["b", "flat"]]);
+    expect(inkWorldWords(out)).toBe(`- ${out[0]!.words}`);
+  });
+
+  it("a long stroke on a finely meshed part reads fast: at most MAX_CAST points cast, through the tree (review item 7)", () => {
+    const fine: InkBody = { id: "fine", meshes: [plateWithHole(30, 10, 4, 4096)] }; // ~16k triangles
+    const path: Vec3[] = Array.from({ length: 600 }, (_, i) => [-25 + (50 * i) / 599, -20 + 2 * Math.sin(i / 20), 10]);
+    const t0 = Date.now();
+    const w = embedStroke("long", path.map((p) => px(p)), CAM, SIZE, [fine]);
+    const ms = Date.now() - t0;
+    expect(w.kind).toBe("surface");
+    expect(w.points.length).toBe(MAX_CAST);
+    expect(dist(w.points[0]!, path[0]!)).toBeLessThan(0.01);
+    expect(dist(w.points.at(-1)!, path.at(-1)!)).toBeLessThan(0.01);
+    expect(ms).toBeLessThan(1500);
+  });
+});

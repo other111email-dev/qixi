@@ -1,0 +1,210 @@
+{
+  "format": "zhinu-technology",
+  "schemaVersion": 3,
+  "id": "gf180mcu",
+  "name": "GlobalFoundries GF180MCU (open PDK)",
+  "kind": "ic",
+  "version": 2,
+  "source": "GF180MCU open PDK (google/gf180mcu-pdk, Apache-2.0): layers and rules checked 2026-12-01 against the installed KLayout DRC deck gf180mcu_fd_pr@9f992d5 (values and GDS numbers equal; see sources). A subset: 3.3 V front-end rules and the Metal1 / Via1 / Metal2 BEOL; the deck itself is the oracle for the rest (D0266).",
+  "provenance": {
+    "by": "claude-opus-5-5",
+    "origin": "ai",
+    "at": "2026-12-01T00:00:00Z",
+    "why": "Batch 21 item J (D0410): moved from tech.ts into a file, rules and layers unchanged; checked against the installed PDK deck 2026-12-01, cites name the deck's rule ids"
+  },
+  "sources": [
+    {
+      "id": "gf180-deck",
+      "title": "GF180MCU open PDK, KLayout DRC deck",
+      "url": "https://github.com/google/globalfoundries-pdk-libs-gf180mcu_fd_pr",
+      "file": "gf180mcu_fd_pr@9f992d5 rules/klayout/drc/ (gf180mcu.drc layer table, rule_decks/*.drc)",
+      "checked": "2026-12-01",
+      "note": "Read from a sparse checkout of gf180mcu_fd_pr (KLayout DRC / LVS decks and layer map). BEOL subset (CO.6, M1, V1, M2) read 2026-11-26 (batch 12). Checked 2026-12-01 (batch 21 item J): every rule value here equals the deck's, and every layer's GDS number equals gf180mcu.drc's polygons(…) table. The six rules first recalled from the rule manual have other ids in the deck (COMP.1 = DF.1a_3.3V, COMP.2 = DF.3a_3.3V, PL.1 = PL.1_3.3V, PL.3 = PL.3a_3.3V, CO.2 = CO.2a; each cite names it); they are the deck's 3.3 V values, the 5 V (Dualgate) ones are wider and not here. Rule ids and values kept unchanged (same DRC results)."
+    }
+  ],
+  "arcTolerance": "0.005 um",
+  "grid": "0.005 um",
+  "layers": [
+    { "id": "Pad", "name": "Pad", "role": "mask", "order": 0, "gds": {"layer":37,"datatype":0} },
+    { "id": "MetalTop", "name": "MetalTop", "role": "conductor", "order": 1, "gds": {"layer":53,"datatype":0} },
+    { "id": "Via5", "name": "Via5", "role": "cut", "order": 2, "gds": {"layer":82,"datatype":0} },
+    { "id": "Metal5", "name": "Metal5", "role": "conductor", "order": 3, "gds": {"layer":81,"datatype":0} },
+    { "id": "Via4", "name": "Via4", "role": "cut", "order": 4, "gds": {"layer":41,"datatype":0} },
+    { "id": "Metal4", "name": "Metal4", "role": "conductor", "order": 5, "gds": {"layer":46,"datatype":0} },
+    { "id": "Via3", "name": "Via3", "role": "cut", "order": 6, "gds": {"layer":40,"datatype":0} },
+    { "id": "Metal3", "name": "Metal3", "role": "conductor", "order": 7, "gds": {"layer":42,"datatype":0} },
+    { "id": "Via2", "name": "Via2", "role": "cut", "order": 8, "gds": {"layer":38,"datatype":0} },
+    { "id": "Metal2", "name": "Metal2", "role": "conductor", "order": 9, "gds": {"layer":36,"datatype":0} },
+    { "id": "Via1", "name": "Via1", "role": "cut", "order": 10, "gds": {"layer":35,"datatype":0} },
+    { "id": "Metal1", "name": "Metal1", "role": "conductor", "order": 11, "gds": {"layer":34,"datatype":0} },
+    { "id": "Contact", "name": "Contact", "role": "cut", "order": 12, "gds": {"layer":33,"datatype":0} },
+    { "id": "Poly2", "name": "Poly2", "role": "conductor", "order": 13, "gds": {"layer":30,"datatype":0} },
+    { "id": "COMP", "name": "COMP", "role": "active", "order": 14, "gds": {"layer":22,"datatype":0} },
+    { "id": "Nplus", "name": "Nplus", "role": "implant", "order": 15, "gds": {"layer":32,"datatype":0} },
+    { "id": "Pplus", "name": "Pplus", "role": "implant", "order": 16, "gds": {"layer":31,"datatype":0} },
+    { "id": "Nwell", "name": "Nwell", "role": "well", "order": 17, "gds": {"layer":21,"datatype":0} },
+    { "id": "DNWELL", "name": "DNWELL", "role": "well", "order": 18, "gds": {"layer":12,"datatype":0} },
+    { "id": "Dualgate", "name": "Dualgate", "role": "marker", "order": 19, "gds": {"layer":55,"datatype":0} },
+    { "id": "PR_bndry", "name": "PR_bndry", "role": "outline", "order": 20, "gds": {"layer":0,"datatype":0} }
+  ],
+  "rules": [
+    {
+      "id": "DF.1a_3.3V",
+      "check": "width",
+      "layer": "COMP",
+      "min": "0.22 um",
+      "why": "Smallest COMP (active) width, 3.3 V devices",
+      "source": "gf180mcu_fd_pr@9f992d5 rules/klayout/drc/rule_decks/ comp.drc \"Rule DF.1a_3.3V\" (Min. COMP Width. : 0.22µm)",
+      "cite": { "source": "gf180-deck", "deckRule": "DF.1a_3.3V", "file": "comp.drc", "read": "2026-12-01" }
+    },
+    {
+      "id": "DF.3a_3.3V",
+      "check": "spacing",
+      "layer": "COMP",
+      "min": "0.28 um",
+      "why": "COMP to COMP spacing, 3.3 V",
+      "source": "gf180mcu_fd_pr@9f992d5 rules/klayout/drc/rule_decks/ comp.drc \"Rule DF.3a_3.3V\" (Min. COMP Space P-substrate tap (PCOMP outside NWELL and DNWELL): 0.28µm)",
+      "cite": { "source": "gf180-deck", "deckRule": "DF.3a_3.3V", "file": "comp.drc", "read": "2026-12-01" }
+    },
+    {
+      "id": "PL.1_3.3V",
+      "check": "width",
+      "layer": "Poly2",
+      "min": "0.18 um",
+      "why": "Smallest poly width (interconnect)",
+      "source": "gf180mcu_fd_pr@9f992d5 rules/klayout/drc/rule_decks/ poly2.drc \"Rule PL.1_3.3V\" (Interconnect Width (outside PLFUSE). : 0.18µm)",
+      "cite": { "source": "gf180-deck", "deckRule": "PL.1_3.3V", "file": "poly2.drc", "read": "2026-12-01" }
+    },
+    {
+      "id": "PL.3a_3.3V",
+      "check": "spacing",
+      "layer": "Poly2",
+      "min": "0.24 um",
+      "why": "Poly to poly spacing",
+      "source": "gf180mcu_fd_pr@9f992d5 rules/klayout/drc/rule_decks/ poly2.drc \"Rule PL.3a_3.3V\" (Space on COMP/Field. : 0.24µm)",
+      "cite": { "source": "gf180-deck", "deckRule": "PL.3a_3.3V", "file": "poly2.drc", "read": "2026-12-01" }
+    },
+    {
+      "id": "CO.1",
+      "check": "width",
+      "layer": "Contact",
+      "min": "0.22 um",
+      "max": "0.22 um",
+      "why": "Contacts are 0.22 µm squares",
+      "source": "Layer numbers and rules recalled from the GF180MCU open PDK (google/gf180mcu-pdk, Apache-2.0: its KLayout layer properties and the design rule manual), NOT yet checked against the PDK files (not installed on 2026-11-26); to be checked before any tape-out use",
+      "cite": { "source": "gf180-deck", "deckRule": "CO.1", "file": "contact.drc", "read": "2026-12-01" }
+    },
+    {
+      "id": "CO.2a",
+      "check": "spacing",
+      "layer": "Contact",
+      "min": "0.25 um",
+      "why": "Contact to contact spacing",
+      "source": "gf180mcu_fd_pr@9f992d5 rules/klayout/drc/rule_decks/ contact.drc \"Rule CO.2a\" (min. contact spacing : 0.25µm)",
+      "cite": { "source": "gf180-deck", "deckRule": "CO.2a", "file": "contact.drc", "read": "2026-12-01" }
+    },
+    {
+      "id": "CO.6",
+      "check": "enclosure",
+      "layer": "Metal1",
+      "other": "Contact",
+      "min": "0.005 um",
+      "why": "Metal1 overlap of contact (end-of-line rule CO.6a not included)",
+      "source": "gf180mcu_fd_pr@9f992d5 rules/klayout/drc/rule_decks/ contact.drc \"Rule CO.6\"",
+      "cite": { "source": "gf180-deck", "deckRule": "CO.6", "file": "contact.drc", "read": "2026-11-26" }
+    },
+    {
+      "id": "M1.1",
+      "check": "width",
+      "layer": "Metal1",
+      "min": "0.23 um",
+      "why": "Smallest Metal1 width",
+      "source": "gf180mcu_fd_pr@9f992d5 rules/klayout/drc/rule_decks/ metal1.drc \"Rule M1.1\" (euclidian)",
+      "cite": { "source": "gf180-deck", "deckRule": "M1.1", "file": "metal1.drc", "read": "2026-11-26" }
+    },
+    {
+      "id": "M1.2a",
+      "check": "spacing",
+      "layer": "Metal1",
+      "min": "0.23 um",
+      "why": "Metal1 to Metal1 spacing (M1.2b, 0.3 µm to wide metal, not included)",
+      "source": "gf180mcu_fd_pr@9f992d5 rules/klayout/drc/rule_decks/ metal1.drc \"Rule M1.2a\" (euclidian)",
+      "cite": { "source": "gf180-deck", "deckRule": "M1.2a", "file": "metal1.drc", "read": "2026-11-26" }
+    },
+    {
+      "id": "M1.3",
+      "check": "area",
+      "layer": "Metal1",
+      "min": 144400,
+      "why": "Smallest Metal1 area, 0.1444 µm² (min in nm²)",
+      "source": "gf180mcu_fd_pr@9f992d5 rules/klayout/drc/rule_decks/ metal1.drc \"Rule M1.3\"",
+      "cite": { "source": "gf180-deck", "deckRule": "M1.3", "file": "metal1.drc", "read": "2026-11-26" }
+    },
+    {
+      "id": "V1.1",
+      "check": "width",
+      "layer": "Via1",
+      "min": "0.26 um",
+      "max": "0.26 um",
+      "why": "Via1 is a 0.26 µm square (every edge 0.26 µm)",
+      "source": "gf180mcu_fd_pr@9f992d5 rules/klayout/drc/rule_decks/ via1.drc \"Rule V1.1\"",
+      "cite": { "source": "gf180-deck", "deckRule": "V1.1", "file": "via1.drc", "read": "2026-11-26" }
+    },
+    {
+      "id": "V1.2a",
+      "check": "spacing",
+      "layer": "Via1",
+      "min": "0.26 um",
+      "why": "Via1 to Via1 spacing (V1.2b, 0.36 µm in 4×4 arrays, not included)",
+      "source": "gf180mcu_fd_pr@9f992d5 rules/klayout/drc/rule_decks/ via1.drc \"Rule V1.2a\" (euclidian)",
+      "cite": { "source": "gf180-deck", "deckRule": "V1.2a", "file": "via1.drc", "read": "2026-11-26" }
+    },
+    {
+      "id": "V1.3a",
+      "check": "enclosure",
+      "layer": "Metal1",
+      "other": "Via1",
+      "min": "0 um",
+      "why": "Via1 must be inside Metal1 (end-of-line rules V1.3c/d not included)",
+      "source": "gf180mcu_fd_pr@9f992d5 rules/klayout/drc/rule_decks/ via1.drc \"Rule V1.3a\" (via1.not(metal1))",
+      "cite": { "source": "gf180-deck", "deckRule": "V1.3a", "file": "via1.drc", "read": "2026-11-26" }
+    },
+    {
+      "id": "V1.4a",
+      "check": "enclosure",
+      "layer": "Metal2",
+      "other": "Via1",
+      "min": "0.01 um",
+      "why": "Metal2 overlap of Via1 (V1.4b/c not included)",
+      "source": "gf180mcu_fd_pr@9f992d5 rules/klayout/drc/rule_decks/ via1.drc \"Rule V1.4a\" (euclidian)",
+      "cite": { "source": "gf180-deck", "deckRule": "V1.4a", "file": "via1.drc", "read": "2026-11-26" }
+    },
+    {
+      "id": "M2.1",
+      "check": "width",
+      "layer": "Metal2",
+      "min": "0.28 um",
+      "why": "Smallest Metal2 width",
+      "source": "gf180mcu_fd_pr@9f992d5 rules/klayout/drc/rule_decks/ metal2.drc \"Rule M2.1\" (euclidian)",
+      "cite": { "source": "gf180-deck", "deckRule": "M2.1", "file": "metal2.drc", "read": "2026-11-26" }
+    },
+    {
+      "id": "M2.2a",
+      "check": "spacing",
+      "layer": "Metal2",
+      "min": "0.28 um",
+      "why": "Metal2 to Metal2 spacing (M2.2b not included)",
+      "source": "gf180mcu_fd_pr@9f992d5 rules/klayout/drc/rule_decks/ metal2.drc \"Rule M2.2a\" (euclidian)",
+      "cite": { "source": "gf180-deck", "deckRule": "M2.2a", "file": "metal2.drc", "read": "2026-11-26" }
+    },
+    {
+      "id": "M2.3",
+      "check": "area",
+      "layer": "Metal2",
+      "min": 144400,
+      "why": "Smallest Metal2 area, 0.1444 µm² (min in nm²)",
+      "source": "gf180mcu_fd_pr@9f992d5 rules/klayout/drc/rule_decks/ metal2.drc \"Rule M2.3\"",
+      "cite": { "source": "gf180-deck", "deckRule": "M2.3", "file": "metal2.drc", "read": "2026-11-26" }
+    }
+  ]
+}

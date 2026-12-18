@@ -1,0 +1,390 @@
+{
+  "conclusions": [
+    {
+      "confidence": 0.85,
+      "id": "c-r2-low",
+      "likelyFaults": [
+        "r2-1k"
+      ],
+      "repair": "R2 is the wrong value (likely 1k): replace with 10k and check the reel"
+    },
+    {
+      "confidence": 0.85,
+      "id": "c-r1-low",
+      "likelyFaults": [
+        "r1-1k"
+      ],
+      "repair": "R1 is the wrong value (likely 1k): replace with 10k and check the reel"
+    },
+    {
+      "confidence": 0.9,
+      "id": "c-r2-open",
+      "likelyFaults": [
+        "r2-open"
+      ],
+      "repair": "R2 open: reflow or replace R2"
+    },
+    {
+      "confidence": 0.9,
+      "id": "c-r1-open",
+      "likelyFaults": [
+        "r1-open"
+      ],
+      "repair": "R1 open: reflow or replace R1"
+    },
+    {
+      "confidence": 0.95,
+      "id": "c-bridge",
+      "likelyFaults": [
+        "bridge"
+      ],
+      "repair": "Remove the solder bridge (wick), then retest"
+    },
+    {
+      "confidence": 0.85,
+      "id": "c-c1-short",
+      "likelyFaults": [
+        "c1-short"
+      ],
+      "repair": "C1 shorted: replace C1 (100n)"
+    }
+  ],
+  "debugSchemaVersion": 1,
+  "designHash": "8c4a56a7b70bfd81",
+  "findings": [],
+  "hypotheses": [
+    {
+      "fault": {
+        "kind": "open",
+        "refs": [
+          "R1"
+        ]
+      },
+      "id": "r1-open",
+      "prior": 0.2,
+      "rationale": "Cracked or unsoldered R1 leaves VREF pulled to GND by R2"
+    },
+    {
+      "fault": {
+        "kind": "open",
+        "refs": [
+          "R2"
+        ]
+      },
+      "id": "r2-open",
+      "prior": 0.2,
+      "rationale": "R2 open pulls VREF up to +12V"
+    },
+    {
+      "fault": {
+        "kind": "short",
+        "refs": [
+          "C1"
+        ]
+      },
+      "id": "c1-short",
+      "prior": 0.15,
+      "rationale": "MLCC cracked short (board flex)"
+    },
+    {
+      "fault": {
+        "kind": "solder_bridge",
+        "refs": [
+          "VREF",
+          "GND"
+        ]
+      },
+      "id": "bridge",
+      "prior": 0.25,
+      "rationale": "C1 and TP1 pads sit next to GND; bridges seen at reflow"
+    },
+    {
+      "fault": {
+        "detail": "1k",
+        "kind": "wrong_value",
+        "refs": [
+          "R2"
+        ]
+      },
+      "id": "r2-1k",
+      "prior": 0.1,
+      "rationale": "1k and 10k reels swapped at the pick-and-place"
+    },
+    {
+      "fault": {
+        "detail": "1k",
+        "kind": "wrong_value",
+        "refs": [
+          "R1"
+        ]
+      },
+      "id": "r1-1k",
+      "prior": 0.1,
+      "rationale": "Same reel swap on R1"
+    }
+  ],
+  "method": "hand-built by claude-opus-5-5; expectations from the built-in DC solver",
+  "nodes": [
+    {
+      "branches": [
+        {
+          "id": "debug-0001",
+          "next": [
+            "n2",
+            "n3"
+          ],
+          "when": {
+            "max": 0.5
+          }
+        },
+        {
+          "conclusion": "c-r2-low",
+          "id": "debug-0002",
+          "when": {
+            "max": 3,
+            "min": 0.5
+          }
+        },
+        {
+          "conclusion": "c-r1-low",
+          "id": "debug-0003",
+          "when": {
+            "max": 11.5,
+            "min": 9
+          }
+        },
+        {
+          "conclusion": "c-r2-open",
+          "id": "debug-0004",
+          "when": {
+            "min": 11.5
+          }
+        }
+      ],
+      "conditions": {
+        "power": "on",
+        "text": "12 V on J1"
+      },
+      "expectedByHypothesis": {
+        "bridge": {
+          "method": "simulated",
+          "unit": "V",
+          "value": 0
+        },
+        "c1-short": {
+          "method": "simulated",
+          "unit": "V",
+          "value": 0
+        },
+        "r1-1k": {
+          "method": "simulated",
+          "unit": "V",
+          "value": 10.9091
+        },
+        "r1-open": {
+          "method": "simulated",
+          "unit": "V",
+          "value": 0
+        },
+        "r2-1k": {
+          "method": "simulated",
+          "unit": "V",
+          "value": 1.09091
+        },
+        "r2-open": {
+          "method": "simulated",
+          "unit": "V",
+          "value": 12
+        }
+      },
+      "good": {
+        "method": "simulated",
+        "unit": "V",
+        "value": 6
+      },
+      "id": "n1",
+      "instrument": "DMM, DC volts",
+      "probe": {
+        "black": {
+          "net": "GND"
+        },
+        "red": {
+          "pin": "TP1.1"
+        }
+      },
+      "quantity": "DC voltage",
+      "title": "VREF at TP1",
+      "unit": "V"
+    },
+    {
+      "branches": [
+        {
+          "id": "debug-0005",
+          "next": "n3",
+          "when": {
+            "min": 11
+          }
+        }
+      ],
+      "conditions": {
+        "power": "on"
+      },
+      "expectedByHypothesis": {
+        "bridge": {
+          "method": "simulated",
+          "unit": "V",
+          "value": 12
+        },
+        "c1-short": {
+          "method": "simulated",
+          "unit": "V",
+          "value": 12
+        },
+        "r1-open": {
+          "method": "simulated",
+          "unit": "V",
+          "value": 12
+        }
+      },
+      "good": {
+        "method": "simulated",
+        "unit": "V",
+        "value": 6
+      },
+      "id": "n2",
+      "instrument": "DMM, DC volts",
+      "probe": {
+        "black": {
+          "pin": "R1.2"
+        },
+        "red": {
+          "pin": "R1.1"
+        }
+      },
+      "quantity": "DC voltage",
+      "title": "Voltage across R1",
+      "unit": "V"
+    },
+    {
+      "branches": [
+        {
+          "id": "debug-0006",
+          "next": "n4",
+          "when": {
+            "max": 10
+          }
+        },
+        {
+          "conclusion": "c-r1-open",
+          "id": "debug-0007",
+          "when": {
+            "max": 11000,
+            "min": 9000
+          }
+        }
+      ],
+      "conditions": {
+        "power": "off",
+        "text": "unplug J1"
+      },
+      "expectedByHypothesis": {
+        "bridge": {
+          "max": 2,
+          "method": "simulated",
+          "min": 0,
+          "unit": "Ω"
+        },
+        "c1-short": {
+          "max": 2,
+          "method": "simulated",
+          "min": 0,
+          "unit": "Ω"
+        },
+        "r1-open": {
+          "method": "simulated",
+          "unit": "Ω",
+          "value": 10000
+        },
+        "r2-open": {
+          "method": "simulated",
+          "unit": "Ω",
+          "value": 333333000000
+        }
+      },
+      "good": {
+        "method": "simulated",
+        "unit": "Ω",
+        "value": 10000
+      },
+      "id": "n3",
+      "instrument": "DMM, ohms",
+      "probe": {
+        "black": {
+          "net": "GND"
+        },
+        "red": {
+          "pin": "TP1.1"
+        }
+      },
+      "quantity": "resistance",
+      "title": "Resistance VREF to GND",
+      "unit": "Ω"
+    },
+    {
+      "branches": [
+        {
+          "conclusion": "c-bridge",
+          "id": "debug-0008",
+          "when": {
+            "outcome": "bridge"
+          }
+        },
+        {
+          "conclusion": "c-c1-short",
+          "id": "debug-0009",
+          "when": {
+            "outcome": "no bridge"
+          }
+        }
+      ],
+      "conditions": {
+        "power": "off"
+      },
+      "expectedByHypothesis": {
+        "bridge": {
+          "method": "estimated",
+          "outcome": "bridge"
+        },
+        "c1-short": {
+          "method": "estimated",
+          "outcome": "no bridge"
+        }
+      },
+      "id": "n4",
+      "instrument": "microscope",
+      "probe": {
+        "black": {
+          "pin": "C1.2"
+        },
+        "red": {
+          "pin": "C1.1"
+        }
+      },
+      "quantity": "inspection",
+      "title": "Look at C1 and TP1 under the microscope",
+      "unit": ""
+    }
+  ],
+  "root": "n1",
+  "symptom": {
+    "description": "VREF at TP1 out of limits (expected 6 V ± 5 %)",
+    "limits": {
+      "max": 6.3,
+      "min": 5.7
+    },
+    "quantity": "DC voltage",
+    "testId": "T-VREF",
+    "unit": "V"
+  },
+  "uuid": "debug-0010"
+}

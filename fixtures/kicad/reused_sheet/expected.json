@@ -1,0 +1,41 @@
+{
+  "description": "One sub-sheet used twice: each copy gets its own designators (R101/R201) and nets; hierarchical labels, sheet pins, and a global label shared by both copies.",
+  "generatedBy": "fixtures/kicad/build.ts",
+  "nets": [
+    {
+      "name": "",
+      "nodes": [
+        "R1.2",
+        "R101.1",
+        "R201.1"
+      ]
+    },
+    {
+      "name": "",
+      "nodes": [
+        "R101.2",
+        "C101.1"
+      ]
+    },
+    {
+      "name": "",
+      "nodes": [
+        "R201.2",
+        "C201.1"
+      ]
+    },
+    {
+      "name": "",
+      "nodes": [
+        "C101.2",
+        "C201.2"
+      ]
+    },
+    {
+      "name": "",
+      "nodes": [
+        "R1.1"
+      ]
+    }
+  ]
+}

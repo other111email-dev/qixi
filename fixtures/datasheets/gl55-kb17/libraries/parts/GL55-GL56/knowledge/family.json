@@ -1,0 +1,352 @@
+{
+  "constraints": [],
+  "data": {
+    "columns": [
+      {
+        "label": "Max voltage",
+        "name": "vmax",
+        "unit": "V DC"
+      },
+      {
+        "label": "Max power",
+        "name": "pmax",
+        "unit": "mW"
+      },
+      {
+        "label": "Ambient temperature",
+        "name": "temp",
+        "unit": "degC"
+      },
+      {
+        "label": "Spectral peak",
+        "name": "peak",
+        "unit": "nm"
+      },
+      {
+        "label": "Light resistance at 10 lux",
+        "name": "r10",
+        "unit": "kOhm"
+      },
+      {
+        "label": "Dark resistance (min)",
+        "name": "rdark",
+        "unit": "MOhm"
+      },
+      {
+        "label": "gamma 100/10 (+-0.1)",
+        "name": "gamma",
+        "unit": ""
+      },
+      {
+        "label": "Rise time",
+        "name": "rise",
+        "unit": "ms"
+      },
+      {
+        "label": "Fall time",
+        "name": "fall",
+        "unit": "ms"
+      },
+      {
+        "label": "Illuminance-resistance figure (p5)",
+        "name": "figure",
+        "unit": ""
+      }
+    ],
+    "rows": [
+      {
+        "ref": {
+          "page": 3
+        },
+        "values": {
+          "fall": "30",
+          "figure": "Fig. 2",
+          "gamma": "0.5",
+          "peak": "540",
+          "pmax": "90",
+          "r10": "5-10",
+          "rdark": "0.5",
+          "rise": "30",
+          "temp": "-30 to +70",
+          "vmax": "150"
+        },
+        "when": {
+          "part": "GL5516"
+        }
+      },
+      {
+        "ref": {
+          "page": 3
+        },
+        "values": {
+          "fall": "30",
+          "figure": "Fig. 2",
+          "gamma": "0.6",
+          "peak": "540",
+          "pmax": "100",
+          "r10": "10-20",
+          "rdark": "1",
+          "rise": "30",
+          "temp": "-30 to +70",
+          "vmax": "150"
+        },
+        "when": {
+          "part": "GL5528"
+        }
+      },
+      {
+        "ref": {
+          "page": 3
+        },
+        "values": {
+          "fall": "30",
+          "figure": "Fig. 3",
+          "gamma": "0.6",
+          "peak": "540",
+          "pmax": "100",
+          "r10": "20-30",
+          "rdark": "2",
+          "rise": "30",
+          "temp": "-30 to +70",
+          "vmax": "150"
+        },
+        "when": {
+          "part": "GL5537-1"
+        }
+      },
+      {
+        "ref": {
+          "page": 3
+        },
+        "values": {
+          "fall": "30",
+          "figure": "Fig. 4",
+          "gamma": "0.7",
+          "peak": "540",
+          "pmax": "100",
+          "r10": "30-50",
+          "rdark": "3",
+          "rise": "30",
+          "temp": "-30 to +70",
+          "vmax": "150"
+        },
+        "when": {
+          "part": "GL5537-2"
+        }
+      },
+      {
+        "ref": {
+          "page": 3
+        },
+        "values": {
+          "fall": "30",
+          "figure": "Fig. 5",
+          "gamma": "0.8",
+          "peak": "540",
+          "pmax": "100",
+          "r10": "50-100",
+          "rdark": "5",
+          "rise": "30",
+          "temp": "-30 to +70",
+          "vmax": "150"
+        },
+        "when": {
+          "part": "GL5539"
+        }
+      },
+      {
+        "ref": {
+          "page": 3
+        },
+        "values": {
+          "fall": "30",
+          "figure": "Fig. 6",
+          "gamma": "0.9",
+          "peak": "540",
+          "pmax": "100",
+          "r10": "100-200",
+          "rdark": "10",
+          "rise": "30",
+          "temp": "-30 to +70",
+          "vmax": "150"
+        },
+        "when": {
+          "part": "GL5549"
+        }
+      },
+      {
+        "ref": {
+          "page": 3
+        },
+        "values": {
+          "fall": "30",
+          "figure": "Fig. 2",
+          "gamma": "0.5",
+          "peak": "560",
+          "pmax": "100",
+          "r10": "4-7",
+          "rdark": "0.5",
+          "rise": "30",
+          "temp": "-30 to +70",
+          "vmax": "150"
+        },
+        "when": {
+          "part": "GL5606"
+        }
+      },
+      {
+        "ref": {
+          "page": 3
+        },
+        "values": {
+          "fall": "30",
+          "figure": "Fig. 2",
+          "gamma": "0.6",
+          "peak": "560",
+          "pmax": "100",
+          "r10": "5-10",
+          "rdark": "0.8",
+          "rise": "30",
+          "temp": "-30 to +70",
+          "vmax": "150"
+        },
+        "when": {
+          "part": "GL5616"
+        }
+      },
+      {
+        "ref": {
+          "page": 3
+        },
+        "values": {
+          "fall": "30",
+          "figure": "Fig. 3",
+          "gamma": "0.6",
+          "peak": "560",
+          "pmax": "100",
+          "r10": "10-20",
+          "rdark": "2",
+          "rise": "30",
+          "temp": "-30 to +70",
+          "vmax": "150"
+        },
+        "when": {
+          "part": "GL5626"
+        }
+      },
+      {
+        "ref": {
+          "page": 3
+        },
+        "values": {
+          "fall": "30",
+          "figure": "Fig. 4",
+          "gamma": "0.7",
+          "peak": "560",
+          "pmax": "100",
+          "r10": "20-30",
+          "rdark": "3",
+          "rise": "30",
+          "temp": "-30 to +70",
+          "vmax": "150"
+        },
+        "when": {
+          "part": "GL5637-1"
+        }
+      },
+      {
+        "ref": {
+          "page": 3
+        },
+        "values": {
+          "fall": "30",
+          "figure": "Fig. 5",
+          "gamma": "0.8",
+          "peak": "560",
+          "pmax": "100",
+          "r10": "30-50",
+          "rdark": "4",
+          "rise": "30",
+          "temp": "-30 to +70",
+          "vmax": "150"
+        },
+        "when": {
+          "part": "GL5637-2"
+        }
+      },
+      {
+        "ref": {
+          "page": 3
+        },
+        "values": {
+          "fall": "30",
+          "figure": "Fig. 5",
+          "gamma": "0.9",
+          "peak": "560",
+          "pmax": "100",
+          "r10": "50-100",
+          "rdark": "8",
+          "rise": "30",
+          "temp": "-30 to +70",
+          "vmax": "150"
+        },
+        "when": {
+          "part": "GL5639"
+        }
+      },
+      {
+        "ref": {
+          "page": 3
+        },
+        "values": {
+          "fall": "30",
+          "figure": "Fig. 6",
+          "gamma": "0.95",
+          "peak": "560",
+          "pmax": "100",
+          "r10": "100-200",
+          "rdark": "15",
+          "rise": "30",
+          "temp": "-30 to +70",
+          "vmax": "150"
+        },
+        "when": {
+          "part": "GL5649"
+        }
+      }
+    ]
+  },
+  "mpn": {
+    "examples": [
+      {
+        "inputs": {
+          "part": "GL5528"
+        },
+        "mpn": "GL5528"
+      }
+    ],
+    "fields": {},
+    "template": "{part}"
+  },
+  "parameters": {
+    "part": {
+      "choices": [
+        "GL5516",
+        "GL5528",
+        "GL5537-1",
+        "GL5537-2",
+        "GL5539",
+        "GL5549",
+        "GL5606",
+        "GL5616",
+        "GL5626",
+        "GL5637-1",
+        "GL5637-2",
+        "GL5639",
+        "GL5649"
+      ],
+      "default": "GL5528",
+      "type": "choice"
+    }
+  }
+}

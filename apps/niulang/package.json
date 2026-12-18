@@ -1,0 +1,36 @@
+{
+  "name": "@niulang/app",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "牛郎 Niulang app: items and assemblies from a knowledge base in 3D, named references, interfaces and the fit check, with Zhinü's chat, explorer, ink and whiteboards, all through Zhinü's session with the Niulang add-on (Niulang D0008, D0015, D0017, D0018)",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "typecheck": "tsc -p tsconfig.json && tsc -p tsconfig.node.json",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@niulang/core": "workspace:*",
+    "@niulang/kb": "workspace:*",
+    "@qixi/step": "workspace:*",
+    "@qixi/ui": "workspace:*",
+    "@qixi/workbench": "workspace:*",
+    "@zhinu/core": "workspace:*",
+    "dockview-react": "^8.8.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "three": "0.186.1"
+  },
+  "devDependencies": {
+    "@types/node": "^24.19.2",
+    "@types/react": "^19.3.0",
+    "@types/react-dom": "^19.3.0",
+    "@types/three": "0.186.0",
+    "@vitejs/plugin-react": "^6.1.2",
+    "@zhinu/server": "workspace:*",
+    "occt-import-js": "0.0.23",
+    "vite": "^8.3.5",
+    "vitest": "^5.0.5"
+  }
+}

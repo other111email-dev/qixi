@@ -1,0 +1,1057 @@
+{
+  "busAliases": {},
+  "busEntries": [],
+  "buses": [],
+  "file": "board-1.kicad_sch",
+  "junctions": [],
+  "kicad": {
+    "head": [],
+    "items": {},
+    "libSymbols": {
+      "Netlist:C3": "(symbol \"Netlist:C3\"\n\t(pin_names\n\t\t(offset 1.016)\n\t)\n\t(exclude_from_sim no)\n\t(in_bom yes)\n\t(on_board yes)\n\t(property \"Reference\" \"C\"\n\t\t(at 0 3.81 0)\n\t\t(effects\n\t\t\t(font\n\t\t\t\t(size 1.27 1.27)\n\t\t\t)\n\t\t)\n\t)\n\t(property \"Value\" \"10uF\"\n\t\t(at 0 -3.81 0)\n\t\t(effects\n\t\t\t(font\n\t\t\t\t(size 1.27 1.27)\n\t\t\t)\n\t\t)\n\t)\n\t(property \"Footprint\" \"C_0805\"\n\t\t(at 0 0 0)\n\t\t(effects\n\t\t\t(font\n\t\t\t\t(size 1.27 1.27)\n\t\t\t)\n\t\t\t(hide yes)\n\t\t)\n\t)\n\t(property \"Datasheet\" \"\"\n\t\t(at 0 0 0)\n\t\t(effects\n\t\t\t(font\n\t\t\t\t(size 1.27 1.27)\n\t\t\t)\n\t\t\t(hide yes)\n\t\t)\n\t)\n\t(property \"Description\" \"Drawn by Zhinü from a netlist\"\n\t\t(at 0 0 0)\n\t\t(effects\n\t\t\t(font\n\t\t\t\t(size 1.27 1.27)\n\t\t\t)\n\t\t\t(hide yes)\n\t\t)\n\t)\n\t(symbol \"C3_0_1\"\n\t\t(rectangle\n\t\t\t(start -5.08 2.54)\n\t\t\t(end 5.08 -2.54)\n\t\t\t(stroke\n\t\t\t\t(width 0.254)\n\t\t\t\t(type default)\n\t\t\t)\n\t\t\t(fill\n\t\t\t\t(type background)\n\t\t\t)\n\t\t)\n\t)\n\t(symbol \"C3_1_1\"\n\t\t(pin passive line\n\t\t\t(at -7.62 0 0)\n\t\t\t(length 2.54)\n\t\t\t(name \"~\"\n\t\t\t\t(effects\n\t\t\t\t\t(font\n\t\t\t\t\t\t(size 1.27 1.27)\n\t\t\t\t\t)\n\t\t\t\t)\n\t\t\t)\n\t\t\t(number \"1\"\n\t\t\t\t(effects\n\t\t\t\t\t(font\n\t\t\t\t\t\t(size 1.27 1.27)\n\t\t\t\t\t)\n\t\t\t\t)\n\t\t\t)\n\t\t)\n\t\t(pin passive line\n\t\t\t(at 7.62 0 180)\n\t\t\t(length 2.54)\n\t\t\t(name \"~\"\n\t\t\t\t(effects\n\t\t\t\t\t(font\n\t\t\t\t\t\t(size 1.27 1.27)\n\t\t\t\t\t)\n\t\t\t\t)\n\t\t\t)\n\t\t\t(number \"2\"\n\t\t\t\t(effects\n\t\t\t\t\t(font\n\t\t\t\t\t\t(size 1.27 1.27)\n\t\t\t\t\t)\n\t\t\t\t)\n\t\t\t)\n\t\t)\n\t)\n)",
+      "Netlist:J2": "(symbol \"Netlist:J2\"\n\t(pin_names\n\t\t(offset 1.016)\n\t)\n\t(exclude_from_sim no)\n\t(in_bom yes)\n\t(on_board yes)\n\t(property \"Reference\" \"J\"\n\t\t(at 0 5.08 0)\n\t\t(effects\n\t\t\t(font\n\t\t\t\t(size 1.27 1.27)\n\t\t\t)\n\t\t)\n\t)\n\t(property \"Value\" \"Slot\"\n\t\t(at 0 -5.08 0)\n\t\t(effects\n\t\t\t(font\n\t\t\t\t(size 1.27 1.27)\n\t\t\t)\n\t\t)\n\t)\n\t(property \"Footprint\" \"Card_Slot\"\n\t\t(at 0 0 0)\n\t\t(effects\n\t\t\t(font\n\t\t\t\t(size 1.27 1.27)\n\t\t\t)\n\t\t\t(hide yes)\n\t\t)\n\t)\n\t(property \"Datasheet\" \"\"\n\t\t(at 0 0 0)\n\t\t(effects\n\t\t\t(font\n\t\t\t\t(size 1.27 1.27)\n\t\t\t)\n\t\t\t(hide yes)\n\t\t)\n\t)\n\t(property \"Description\" \"Drawn by Zhinü from a netlist\"\n\t\t(at 0 0 0)\n\t\t(effects\n\t\t\t(font\n\t\t\t\t(size 1.27 1.27)\n\t\t\t)\n\t\t\t(hide yes)\n\t\t)\n\t)\n\t(symbol \"J2_0_1\"\n\t\t(rectangle\n\t\t\t(start -5.08 3.81)\n\t\t\t(end 5.08 -3.81)\n\t\t\t(stroke\n\t\t\t\t(width 0.254)\n\t\t\t\t(type default)\n\t\t\t)\n\t\t\t(fill\n\t\t\t\t(type background)\n\t\t\t)\n\t\t)\n\t)\n\t(symbol \"J2_1_1\"\n\t\t(pin passive line\n\t\t\t(at -7.62 1.27 0)\n\t\t\t(length 2.54)\n\t\t\t(name \"~\"\n\t\t\t\t(effects\n\t\t\t\t\t(font\n\t\t\t\t\t\t(size 1.27 1.27)\n\t\t\t\t\t)\n\t\t\t\t)\n\t\t\t)\n\t\t\t(number \"1\"\n\t\t\t\t(effects\n\t\t\t\t\t(font\n\t\t\t\t\t\t(size 1.27 1.27)\n\t\t\t\t\t)\n\t\t\t\t)\n\t\t\t)\n\t\t)\n\t\t(pin passive line\n\t\t\t(at -7.62 -1.27 0)\n\t\t\t(length 2.54)\n\t\t\t(name \"~\"\n\t\t\t\t(effects\n\t\t\t\t\t(font\n\t\t\t\t\t\t(size 1.27 1.27)\n\t\t\t\t\t)\n\t\t\t\t)\n\t\t\t)\n\t\t\t(number \"2\"\n\t\t\t\t(effects\n\t\t\t\t\t(font\n\t\t\t\t\t\t(size 1.27 1.27)\n\t\t\t\t\t)\n\t\t\t\t)\n\t\t\t)\n\t\t)\n\t\t(pin passive line\n\t\t\t(at 7.62 1.27 180)\n\t\t\t(length 2.54)\n\t\t\t(name \"~\"\n\t\t\t\t(effects\n\t\t\t\t\t(font\n\t\t\t\t\t\t(size 1.27 1.27)\n\t\t\t\t\t)\n\t\t\t\t)\n\t\t\t)\n\t\t\t(number \"3\"\n\t\t\t\t(effects\n\t\t\t\t\t(font\n\t\t\t\t\t\t(size 1.27 1.27)\n\t\t\t\t\t)\n\t\t\t\t)\n\t\t\t)\n\t\t)\n\t)\n)",
+      "Netlist:J3": "(symbol \"Netlist:J3\"\n\t(pin_names\n\t\t(offset 1.016)\n\t)\n\t(exclude_from_sim no)\n\t(in_bom yes)\n\t(on_board yes)\n\t(property \"Reference\" \"J\"\n\t\t(at 0 3.81 0)\n\t\t(effects\n\t\t\t(font\n\t\t\t\t(size 1.27 1.27)\n\t\t\t)\n\t\t)\n\t)\n\t(property \"Value\" \"Power\"\n\t\t(at 0 -3.81 0)\n\t\t(effects\n\t\t\t(font\n\t\t\t\t(size 1.27 1.27)\n\t\t\t)\n\t\t)\n\t)\n\t(property \"Footprint\" \"Barrel\"\n\t\t(at 0 0 0)\n\t\t(effects\n\t\t\t(font\n\t\t\t\t(size 1.27 1.27)\n\t\t\t)\n\t\t\t(hide yes)\n\t\t)\n\t)\n\t(property \"Datasheet\" \"\"\n\t\t(at 0 0 0)\n\t\t(effects\n\t\t\t(font\n\t\t\t\t(size 1.27 1.27)\n\t\t\t)\n\t\t\t(hide yes)\n\t\t)\n\t)\n\t(property \"Description\" \"Drawn by Zhinü from a netlist\"\n\t\t(at 0 0 0)\n\t\t(effects\n\t\t\t(font\n\t\t\t\t(size 1.27 1.27)\n\t\t\t)\n\t\t\t(hide yes)\n\t\t)\n\t)\n\t(symbol \"J3_0_1\"\n\t\t(rectangle\n\t\t\t(start -5.08 2.54)\n\t\t\t(end 5.08 -2.54)\n\t\t\t(stroke\n\t\t\t\t(width 0.254)\n\t\t\t\t(type default)\n\t\t\t)\n\t\t\t(fill\n\t\t\t\t(type background)\n\t\t\t)\n\t\t)\n\t)\n\t(symbol \"J3_1_1\"\n\t\t(pin passive line\n\t\t\t(at -7.62 0 0)\n\t\t\t(length 2.54)\n\t\t\t(name \"~\"\n\t\t\t\t(effects\n\t\t\t\t\t(font\n\t\t\t\t\t\t(size 1.27 1.27)\n\t\t\t\t\t)\n\t\t\t\t)\n\t\t\t)\n\t\t\t(number \"1\"\n\t\t\t\t(effects\n\t\t\t\t\t(font\n\t\t\t\t\t\t(size 1.27 1.27)\n\t\t\t\t\t)\n\t\t\t\t)\n\t\t\t)\n\t\t)\n\t\t(pin passive line\n\t\t\t(at 7.62 0 180)\n\t\t\t(length 2.54)\n\t\t\t(name \"~\"\n\t\t\t\t(effects\n\t\t\t\t\t(font\n\t\t\t\t\t\t(size 1.27 1.27)\n\t\t\t\t\t)\n\t\t\t\t)\n\t\t\t)\n\t\t\t(number \"2\"\n\t\t\t\t(effects\n\t\t\t\t\t(font\n\t\t\t\t\t\t(size 1.27 1.27)\n\t\t\t\t\t)\n\t\t\t\t)\n\t\t\t)\n\t\t)\n\t)\n)",
+      "Netlist:R6": "(symbol \"Netlist:R6\"\n\t(pin_names\n\t\t(offset 1.016)\n\t)\n\t(exclude_from_sim no)\n\t(in_bom yes)\n\t(on_board yes)\n\t(property \"Reference\" \"R\"\n\t\t(at 0 3.81 0)\n\t\t(effects\n\t\t\t(font\n\t\t\t\t(size 1.27 1.27)\n\t\t\t)\n\t\t)\n\t)\n\t(property \"Value\" \"10k\"\n\t\t(at 0 -3.81 0)\n\t\t(effects\n\t\t\t(font\n\t\t\t\t(size 1.27 1.27)\n\t\t\t)\n\t\t)\n\t)\n\t(property \"Footprint\" \"R_0603\"\n\t\t(at 0 0 0)\n\t\t(effects\n\t\t\t(font\n\t\t\t\t(size 1.27 1.27)\n\t\t\t)\n\t\t\t(hide yes)\n\t\t)\n\t)\n\t(property \"Datasheet\" \"\"\n\t\t(at 0 0 0)\n\t\t(effects\n\t\t\t(font\n\t\t\t\t(size 1.27 1.27)\n\t\t\t)\n\t\t\t(hide yes)\n\t\t)\n\t)\n\t(property \"Description\" \"Drawn by Zhinü from a netlist\"\n\t\t(at 0 0 0)\n\t\t(effects\n\t\t\t(font\n\t\t\t\t(size 1.27 1.27)\n\t\t\t)\n\t\t\t(hide yes)\n\t\t)\n\t)\n\t(symbol \"R6_0_1\"\n\t\t(rectangle\n\t\t\t(start -5.08 2.54)\n\t\t\t(end 5.08 -2.54)\n\t\t\t(stroke\n\t\t\t\t(width 0.254)\n\t\t\t\t(type default)\n\t\t\t)\n\t\t\t(fill\n\t\t\t\t(type background)\n\t\t\t)\n\t\t)\n\t)\n\t(symbol \"R6_1_1\"\n\t\t(pin passive line\n\t\t\t(at -7.62 0 0)\n\t\t\t(length 2.54)\n\t\t\t(name \"~\"\n\t\t\t\t(effects\n\t\t\t\t\t(font\n\t\t\t\t\t\t(size 1.27 1.27)\n\t\t\t\t\t)\n\t\t\t\t)\n\t\t\t)\n\t\t\t(number \"1\"\n\t\t\t\t(effects\n\t\t\t\t\t(font\n\t\t\t\t\t\t(size 1.27 1.27)\n\t\t\t\t\t)\n\t\t\t\t)\n\t\t\t)\n\t\t)\n\t\t(pin passive line\n\t\t\t(at 7.62 0 180)\n\t\t\t(length 2.54)\n\t\t\t(name \"~\"\n\t\t\t\t(effects\n\t\t\t\t\t(font\n\t\t\t\t\t\t(size 1.27 1.27)\n\t\t\t\t\t)\n\t\t\t\t)\n\t\t\t)\n\t\t\t(number \"2\"\n\t\t\t\t(effects\n\t\t\t\t\t(font\n\t\t\t\t\t\t(size 1.27 1.27)\n\t\t\t\t\t)\n\t\t\t\t)\n\t\t\t)\n\t\t)\n\t)\n)",
+      "Netlist:R7": "(symbol \"Netlist:R7\"\n\t(pin_names\n\t\t(offset 1.016)\n\t)\n\t(exclude_from_sim no)\n\t(in_bom yes)\n\t(on_board yes)\n\t(property \"Reference\" \"R\"\n\t\t(at 0 3.81 0)\n\t\t(effects\n\t\t\t(font\n\t\t\t\t(size 1.27 1.27)\n\t\t\t)\n\t\t)\n\t)\n\t(property \"Value\" \"10k\"\n\t\t(at 0 -3.81 0)\n\t\t(effects\n\t\t\t(font\n\t\t\t\t(size 1.27 1.27)\n\t\t\t)\n\t\t)\n\t)\n\t(property \"Footprint\" \"R_0603\"\n\t\t(at 0 0 0)\n\t\t(effects\n\t\t\t(font\n\t\t\t\t(size 1.27 1.27)\n\t\t\t)\n\t\t\t(hide yes)\n\t\t)\n\t)\n\t(property \"Datasheet\" \"\"\n\t\t(at 0 0 0)\n\t\t(effects\n\t\t\t(font\n\t\t\t\t(size 1.27 1.27)\n\t\t\t)\n\t\t\t(hide yes)\n\t\t)\n\t)\n\t(property \"Description\" \"Drawn by Zhinü from a netlist\"\n\t\t(at 0 0 0)\n\t\t(effects\n\t\t\t(font\n\t\t\t\t(size 1.27 1.27)\n\t\t\t)\n\t\t\t(hide yes)\n\t\t)\n\t)\n\t(symbol \"R7_0_1\"\n\t\t(rectangle\n\t\t\t(start -5.08 2.54)\n\t\t\t(end 5.08 -2.54)\n\t\t\t(stroke\n\t\t\t\t(width 0.254)\n\t\t\t\t(type default)\n\t\t\t)\n\t\t\t(fill\n\t\t\t\t(type background)\n\t\t\t)\n\t\t)\n\t)\n\t(symbol \"R7_1_1\"\n\t\t(pin passive line\n\t\t\t(at -7.62 0 0)\n\t\t\t(length 2.54)\n\t\t\t(name \"~\"\n\t\t\t\t(effects\n\t\t\t\t\t(font\n\t\t\t\t\t\t(size 1.27 1.27)\n\t\t\t\t\t)\n\t\t\t\t)\n\t\t\t)\n\t\t\t(number \"1\"\n\t\t\t\t(effects\n\t\t\t\t\t(font\n\t\t\t\t\t\t(size 1.27 1.27)\n\t\t\t\t\t)\n\t\t\t\t)\n\t\t\t)\n\t\t)\n\t\t(pin passive line\n\t\t\t(at 7.62 0 180)\n\t\t\t(length 2.54)\n\t\t\t(name \"~\"\n\t\t\t\t(effects\n\t\t\t\t\t(font\n\t\t\t\t\t\t(size 1.27 1.27)\n\t\t\t\t\t)\n\t\t\t\t)\n\t\t\t)\n\t\t\t(number \"2\"\n\t\t\t\t(effects\n\t\t\t\t\t(font\n\t\t\t\t\t\t(size 1.27 1.27)\n\t\t\t\t\t)\n\t\t\t\t)\n\t\t\t)\n\t\t)\n\t)\n)"
+    },
+    "passthrough": []
+  },
+  "labels": [
+    {
+      "angle": 180,
+      "at": {
+        "x": 43.18,
+        "y": 33.02
+      },
+      "kind": "global",
+      "shape": "passive",
+      "size": 1.27,
+      "text": "VCC",
+      "uuid": "bf85bec0-a288-4832-8575-0208644b6695"
+    },
+    {
+      "angle": 0,
+      "at": {
+        "x": 58.419999999999995,
+        "y": 33.02
+      },
+      "kind": "global",
+      "shape": "passive",
+      "size": 1.27,
+      "text": "GND",
+      "uuid": "0d6e2d9f-acea-4004-a05d-fb81bc97114e"
+    },
+    {
+      "angle": 180,
+      "at": {
+        "x": 119.38,
+        "y": 34.29
+      },
+      "kind": "global",
+      "shape": "passive",
+      "size": 1.27,
+      "text": "VCC",
+      "uuid": "2b833320-7b29-4a75-833c-30dc05ea3ae0"
+    },
+    {
+      "angle": 180,
+      "at": {
+        "x": 119.38,
+        "y": 36.830000000000005
+      },
+      "kind": "global",
+      "shape": "passive",
+      "size": 1.27,
+      "text": "SIG",
+      "uuid": "fd1bb93a-ae1f-4ded-bf0f-d518c60d201a"
+    },
+    {
+      "angle": 0,
+      "at": {
+        "x": 134.62,
+        "y": 34.29
+      },
+      "kind": "global",
+      "shape": "passive",
+      "size": 1.27,
+      "text": "GND",
+      "uuid": "8a30597f-f8b4-403e-a7a8-06de88f94498"
+    },
+    {
+      "angle": 180,
+      "at": {
+        "x": 195.57999999999998,
+        "y": 33.02
+      },
+      "kind": "global",
+      "shape": "passive",
+      "size": 1.27,
+      "text": "VCC",
+      "uuid": "cd9de4de-a9ea-4b10-8533-86af6f151100"
+    },
+    {
+      "angle": 0,
+      "at": {
+        "x": 210.82,
+        "y": 33.02
+      },
+      "kind": "global",
+      "shape": "passive",
+      "size": 1.27,
+      "text": "GND",
+      "uuid": "5897d086-cc66-4e40-bd2a-f1412c51abf7"
+    },
+    {
+      "angle": 180,
+      "at": {
+        "x": 43.18,
+        "y": 55.88
+      },
+      "kind": "global",
+      "shape": "passive",
+      "size": 1.27,
+      "text": "VCC",
+      "uuid": "1b47239b-2dbf-4cc8-ad2a-4d190a1b179c"
+    },
+    {
+      "angle": 0,
+      "at": {
+        "x": 58.419999999999995,
+        "y": 55.88
+      },
+      "kind": "global",
+      "shape": "passive",
+      "size": 1.27,
+      "text": "SIG",
+      "uuid": "c7e3e89c-967e-424e-bc38-1cba0f0656e0"
+    },
+    {
+      "angle": 180,
+      "at": {
+        "x": 119.38,
+        "y": 55.88
+      },
+      "kind": "global",
+      "shape": "passive",
+      "size": 1.27,
+      "text": "SIG",
+      "uuid": "83442f93-4224-4c48-970a-04fc4e8689c4"
+    },
+    {
+      "angle": 0,
+      "at": {
+        "x": 134.62,
+        "y": 55.88
+      },
+      "kind": "global",
+      "shape": "passive",
+      "size": 1.27,
+      "text": "GND",
+      "uuid": "dd4ba836-57a3-4fc7-a0d9-a7f3739d8a36"
+    }
+  ],
+  "libSymbols": {
+    "Netlist:C3": {
+      "fields": {
+        "Datasheet": "",
+        "Description": "Drawn by Zhinü from a netlist",
+        "Footprint": "C_0805",
+        "Reference": "C",
+        "Value": "10uF"
+      },
+      "graphics": [
+        {
+          "a": {
+            "x": -5.08,
+            "y": 2.54
+          },
+          "b": {
+            "x": 5.08,
+            "y": -2.54
+          },
+          "bodyStyle": 1,
+          "fill": "background",
+          "kind": "rect",
+          "unit": 0,
+          "width": 0.254
+        }
+      ],
+      "libId": "Netlist:C3",
+      "pinNames": {
+        "hidden": false,
+        "offset": 1.016
+      },
+      "pinNumbersHidden": false,
+      "pins": [
+        {
+          "angle": 0,
+          "at": {
+            "x": -7.62,
+            "y": 0
+          },
+          "bodyStyle": 1,
+          "hidden": false,
+          "length": 2.54,
+          "name": "",
+          "nameSize": 1.27,
+          "number": "1",
+          "numberSize": 1.27,
+          "type": "passive",
+          "unit": 1
+        },
+        {
+          "angle": 180,
+          "at": {
+            "x": 7.62,
+            "y": 0
+          },
+          "bodyStyle": 1,
+          "hidden": false,
+          "length": 2.54,
+          "name": "",
+          "nameSize": 1.27,
+          "number": "2",
+          "numberSize": 1.27,
+          "type": "passive",
+          "unit": 1
+        }
+      ],
+      "power": "none",
+      "unitCount": 1
+    },
+    "Netlist:J2": {
+      "fields": {
+        "Datasheet": "",
+        "Description": "Drawn by Zhinü from a netlist",
+        "Footprint": "Card_Slot",
+        "Reference": "J",
+        "Value": "Slot"
+      },
+      "graphics": [
+        {
+          "a": {
+            "x": -5.08,
+            "y": 3.81
+          },
+          "b": {
+            "x": 5.08,
+            "y": -3.81
+          },
+          "bodyStyle": 1,
+          "fill": "background",
+          "kind": "rect",
+          "unit": 0,
+          "width": 0.254
+        }
+      ],
+      "libId": "Netlist:J2",
+      "pinNames": {
+        "hidden": false,
+        "offset": 1.016
+      },
+      "pinNumbersHidden": false,
+      "pins": [
+        {
+          "angle": 0,
+          "at": {
+            "x": -7.62,
+            "y": 1.27
+          },
+          "bodyStyle": 1,
+          "hidden": false,
+          "length": 2.54,
+          "name": "",
+          "nameSize": 1.27,
+          "number": "1",
+          "numberSize": 1.27,
+          "type": "passive",
+          "unit": 1
+        },
+        {
+          "angle": 0,
+          "at": {
+            "x": -7.62,
+            "y": -1.27
+          },
+          "bodyStyle": 1,
+          "hidden": false,
+          "length": 2.54,
+          "name": "",
+          "nameSize": 1.27,
+          "number": "2",
+          "numberSize": 1.27,
+          "type": "passive",
+          "unit": 1
+        },
+        {
+          "angle": 180,
+          "at": {
+            "x": 7.62,
+            "y": 1.27
+          },
+          "bodyStyle": 1,
+          "hidden": false,
+          "length": 2.54,
+          "name": "",
+          "nameSize": 1.27,
+          "number": "3",
+          "numberSize": 1.27,
+          "type": "passive",
+          "unit": 1
+        }
+      ],
+      "power": "none",
+      "unitCount": 1
+    },
+    "Netlist:J3": {
+      "fields": {
+        "Datasheet": "",
+        "Description": "Drawn by Zhinü from a netlist",
+        "Footprint": "Barrel",
+        "Reference": "J",
+        "Value": "Power"
+      },
+      "graphics": [
+        {
+          "a": {
+            "x": -5.08,
+            "y": 2.54
+          },
+          "b": {
+            "x": 5.08,
+            "y": -2.54
+          },
+          "bodyStyle": 1,
+          "fill": "background",
+          "kind": "rect",
+          "unit": 0,
+          "width": 0.254
+        }
+      ],
+      "libId": "Netlist:J3",
+      "pinNames": {
+        "hidden": false,
+        "offset": 1.016
+      },
+      "pinNumbersHidden": false,
+      "pins": [
+        {
+          "angle": 0,
+          "at": {
+            "x": -7.62,
+            "y": 0
+          },
+          "bodyStyle": 1,
+          "hidden": false,
+          "length": 2.54,
+          "name": "",
+          "nameSize": 1.27,
+          "number": "1",
+          "numberSize": 1.27,
+          "type": "passive",
+          "unit": 1
+        },
+        {
+          "angle": 180,
+          "at": {
+            "x": 7.62,
+            "y": 0
+          },
+          "bodyStyle": 1,
+          "hidden": false,
+          "length": 2.54,
+          "name": "",
+          "nameSize": 1.27,
+          "number": "2",
+          "numberSize": 1.27,
+          "type": "passive",
+          "unit": 1
+        }
+      ],
+      "power": "none",
+      "unitCount": 1
+    },
+    "Netlist:R6": {
+      "fields": {
+        "Datasheet": "",
+        "Description": "Drawn by Zhinü from a netlist",
+        "Footprint": "R_0603",
+        "Reference": "R",
+        "Value": "10k"
+      },
+      "graphics": [
+        {
+          "a": {
+            "x": -5.08,
+            "y": 2.54
+          },
+          "b": {
+            "x": 5.08,
+            "y": -2.54
+          },
+          "bodyStyle": 1,
+          "fill": "background",
+          "kind": "rect",
+          "unit": 0,
+          "width": 0.254
+        }
+      ],
+      "libId": "Netlist:R6",
+      "pinNames": {
+        "hidden": false,
+        "offset": 1.016
+      },
+      "pinNumbersHidden": false,
+      "pins": [
+        {
+          "angle": 0,
+          "at": {
+            "x": -7.62,
+            "y": 0
+          },
+          "bodyStyle": 1,
+          "hidden": false,
+          "length": 2.54,
+          "name": "",
+          "nameSize": 1.27,
+          "number": "1",
+          "numberSize": 1.27,
+          "type": "passive",
+          "unit": 1
+        },
+        {
+          "angle": 180,
+          "at": {
+            "x": 7.62,
+            "y": 0
+          },
+          "bodyStyle": 1,
+          "hidden": false,
+          "length": 2.54,
+          "name": "",
+          "nameSize": 1.27,
+          "number": "2",
+          "numberSize": 1.27,
+          "type": "passive",
+          "unit": 1
+        }
+      ],
+      "power": "none",
+      "unitCount": 1
+    },
+    "Netlist:R7": {
+      "fields": {
+        "Datasheet": "",
+        "Description": "Drawn by Zhinü from a netlist",
+        "Footprint": "R_0603",
+        "Reference": "R",
+        "Value": "10k"
+      },
+      "graphics": [
+        {
+          "a": {
+            "x": -5.08,
+            "y": 2.54
+          },
+          "b": {
+            "x": 5.08,
+            "y": -2.54
+          },
+          "bodyStyle": 1,
+          "fill": "background",
+          "kind": "rect",
+          "unit": 0,
+          "width": 0.254
+        }
+      ],
+      "libId": "Netlist:R7",
+      "pinNames": {
+        "hidden": false,
+        "offset": 1.016
+      },
+      "pinNumbersHidden": false,
+      "pins": [
+        {
+          "angle": 0,
+          "at": {
+            "x": -7.62,
+            "y": 0
+          },
+          "bodyStyle": 1,
+          "hidden": false,
+          "length": 2.54,
+          "name": "",
+          "nameSize": 1.27,
+          "number": "1",
+          "numberSize": 1.27,
+          "type": "passive",
+          "unit": 1
+        },
+        {
+          "angle": 180,
+          "at": {
+            "x": 7.62,
+            "y": 0
+          },
+          "bodyStyle": 1,
+          "hidden": false,
+          "length": 2.54,
+          "name": "",
+          "nameSize": 1.27,
+          "number": "2",
+          "numberSize": 1.27,
+          "type": "passive",
+          "unit": 1
+        }
+      ],
+      "power": "none",
+      "unitCount": 1
+    }
+  },
+  "noConnects": [],
+  "notes": [],
+  "paper": {
+    "x": 297,
+    "y": 210
+  },
+  "sheets": [],
+  "symbols": [
+    {
+      "annotations": [
+        {
+          "path": "/dafb2b80-d3f2-43ae-b3b8-a9a664a6b18c",
+          "reference": "C3",
+          "unit": 1
+        }
+      ],
+      "at": {
+        "x": 50.8,
+        "y": 33.02
+      },
+      "bodyStyle": 1,
+      "dnp": false,
+      "fieldStyles": {
+        "Datasheet": {
+          "at": {
+            "x": 50.8,
+            "y": 33.02
+          },
+          "style": {
+            "angle": 0,
+            "bold": false,
+            "h": "left",
+            "hidden": true,
+            "italic": false,
+            "size": 1.27,
+            "v": "center"
+          }
+        },
+        "Description": {
+          "at": {
+            "x": 50.8,
+            "y": 33.02
+          },
+          "style": {
+            "angle": 0,
+            "bold": false,
+            "h": "left",
+            "hidden": true,
+            "italic": false,
+            "size": 1.27,
+            "v": "center"
+          }
+        },
+        "Footprint": {
+          "at": {
+            "x": 50.8,
+            "y": 33.02
+          },
+          "style": {
+            "angle": 0,
+            "bold": false,
+            "h": "left",
+            "hidden": true,
+            "italic": false,
+            "size": 1.27,
+            "v": "center"
+          }
+        },
+        "Reference": {
+          "at": {
+            "x": 50.8,
+            "y": 25.4
+          },
+          "style": {
+            "angle": 0,
+            "bold": false,
+            "h": "center",
+            "hidden": false,
+            "italic": false,
+            "size": 1.27,
+            "v": "center"
+          }
+        },
+        "Value": {
+          "at": {
+            "x": 50.8,
+            "y": 27.94
+          },
+          "style": {
+            "angle": 0,
+            "bold": false,
+            "h": "center",
+            "hidden": false,
+            "italic": false,
+            "size": 1.27,
+            "v": "center"
+          }
+        }
+      },
+      "fields": {
+        "Datasheet": "",
+        "Description": "Drawn by Zhinü from a netlist",
+        "Footprint": "C_0805",
+        "Reference": "C3",
+        "Value": "10uF"
+      },
+      "fieldsAutoplaced": true,
+      "inBom": true,
+      "libId": "Netlist:C3",
+      "mirror": null,
+      "onBoard": true,
+      "rotation": 0,
+      "unit": 1,
+      "uuid": "2580105d-8a52-4846-9049-fa6f7f853d2d"
+    },
+    {
+      "annotations": [
+        {
+          "path": "/dafb2b80-d3f2-43ae-b3b8-a9a664a6b18c",
+          "reference": "J2",
+          "unit": 1
+        }
+      ],
+      "at": {
+        "x": 127,
+        "y": 35.56
+      },
+      "bodyStyle": 1,
+      "dnp": false,
+      "fieldStyles": {
+        "Datasheet": {
+          "at": {
+            "x": 127,
+            "y": 35.56
+          },
+          "style": {
+            "angle": 0,
+            "bold": false,
+            "h": "left",
+            "hidden": true,
+            "italic": false,
+            "size": 1.27,
+            "v": "center"
+          }
+        },
+        "Description": {
+          "at": {
+            "x": 127,
+            "y": 35.56
+          },
+          "style": {
+            "angle": 0,
+            "bold": false,
+            "h": "left",
+            "hidden": true,
+            "italic": false,
+            "size": 1.27,
+            "v": "center"
+          }
+        },
+        "Footprint": {
+          "at": {
+            "x": 127,
+            "y": 35.56
+          },
+          "style": {
+            "angle": 0,
+            "bold": false,
+            "h": "left",
+            "hidden": true,
+            "italic": false,
+            "size": 1.27,
+            "v": "center"
+          }
+        },
+        "Reference": {
+          "at": {
+            "x": 127,
+            "y": 26.67
+          },
+          "style": {
+            "angle": 0,
+            "bold": false,
+            "h": "center",
+            "hidden": false,
+            "italic": false,
+            "size": 1.27,
+            "v": "center"
+          }
+        },
+        "Value": {
+          "at": {
+            "x": 127,
+            "y": 29.21
+          },
+          "style": {
+            "angle": 0,
+            "bold": false,
+            "h": "center",
+            "hidden": false,
+            "italic": false,
+            "size": 1.27,
+            "v": "center"
+          }
+        }
+      },
+      "fields": {
+        "Datasheet": "",
+        "Description": "Drawn by Zhinü from a netlist",
+        "Footprint": "Card_Slot",
+        "Reference": "J2",
+        "Value": "Slot"
+      },
+      "fieldsAutoplaced": true,
+      "inBom": true,
+      "libId": "Netlist:J2",
+      "mirror": null,
+      "onBoard": true,
+      "rotation": 0,
+      "unit": 1,
+      "uuid": "2777dd45-e995-4638-a13a-370b85ad8e0c"
+    },
+    {
+      "annotations": [
+        {
+          "path": "/dafb2b80-d3f2-43ae-b3b8-a9a664a6b18c",
+          "reference": "J3",
+          "unit": 1
+        }
+      ],
+      "at": {
+        "x": 203.2,
+        "y": 33.02
+      },
+      "bodyStyle": 1,
+      "dnp": false,
+      "fieldStyles": {
+        "Datasheet": {
+          "at": {
+            "x": 203.2,
+            "y": 33.02
+          },
+          "style": {
+            "angle": 0,
+            "bold": false,
+            "h": "left",
+            "hidden": true,
+            "italic": false,
+            "size": 1.27,
+            "v": "center"
+          }
+        },
+        "Description": {
+          "at": {
+            "x": 203.2,
+            "y": 33.02
+          },
+          "style": {
+            "angle": 0,
+            "bold": false,
+            "h": "left",
+            "hidden": true,
+            "italic": false,
+            "size": 1.27,
+            "v": "center"
+          }
+        },
+        "Footprint": {
+          "at": {
+            "x": 203.2,
+            "y": 33.02
+          },
+          "style": {
+            "angle": 0,
+            "bold": false,
+            "h": "left",
+            "hidden": true,
+            "italic": false,
+            "size": 1.27,
+            "v": "center"
+          }
+        },
+        "Reference": {
+          "at": {
+            "x": 203.2,
+            "y": 25.4
+          },
+          "style": {
+            "angle": 0,
+            "bold": false,
+            "h": "center",
+            "hidden": false,
+            "italic": false,
+            "size": 1.27,
+            "v": "center"
+          }
+        },
+        "Value": {
+          "at": {
+            "x": 203.2,
+            "y": 27.94
+          },
+          "style": {
+            "angle": 0,
+            "bold": false,
+            "h": "center",
+            "hidden": false,
+            "italic": false,
+            "size": 1.27,
+            "v": "center"
+          }
+        }
+      },
+      "fields": {
+        "Datasheet": "",
+        "Description": "Drawn by Zhinü from a netlist",
+        "Footprint": "Barrel",
+        "Reference": "J3",
+        "Value": "Power"
+      },
+      "fieldsAutoplaced": true,
+      "inBom": true,
+      "libId": "Netlist:J3",
+      "mirror": null,
+      "onBoard": true,
+      "rotation": 0,
+      "unit": 1,
+      "uuid": "9089ecea-c7ab-4a1a-a8e1-7fbacdfe4b45"
+    },
+    {
+      "annotations": [
+        {
+          "path": "/dafb2b80-d3f2-43ae-b3b8-a9a664a6b18c",
+          "reference": "R6",
+          "unit": 1
+        }
+      ],
+      "at": {
+        "x": 50.8,
+        "y": 55.88
+      },
+      "bodyStyle": 1,
+      "dnp": false,
+      "fieldStyles": {
+        "Datasheet": {
+          "at": {
+            "x": 50.8,
+            "y": 55.88
+          },
+          "style": {
+            "angle": 0,
+            "bold": false,
+            "h": "left",
+            "hidden": true,
+            "italic": false,
+            "size": 1.27,
+            "v": "center"
+          }
+        },
+        "Description": {
+          "at": {
+            "x": 50.8,
+            "y": 55.88
+          },
+          "style": {
+            "angle": 0,
+            "bold": false,
+            "h": "left",
+            "hidden": true,
+            "italic": false,
+            "size": 1.27,
+            "v": "center"
+          }
+        },
+        "Footprint": {
+          "at": {
+            "x": 50.8,
+            "y": 55.88
+          },
+          "style": {
+            "angle": 0,
+            "bold": false,
+            "h": "left",
+            "hidden": true,
+            "italic": false,
+            "size": 1.27,
+            "v": "center"
+          }
+        },
+        "Reference": {
+          "at": {
+            "x": 50.8,
+            "y": 48.26
+          },
+          "style": {
+            "angle": 0,
+            "bold": false,
+            "h": "center",
+            "hidden": false,
+            "italic": false,
+            "size": 1.27,
+            "v": "center"
+          }
+        },
+        "Value": {
+          "at": {
+            "x": 50.8,
+            "y": 50.8
+          },
+          "style": {
+            "angle": 0,
+            "bold": false,
+            "h": "center",
+            "hidden": false,
+            "italic": false,
+            "size": 1.27,
+            "v": "center"
+          }
+        }
+      },
+      "fields": {
+        "Datasheet": "",
+        "Description": "Drawn by Zhinü from a netlist",
+        "Footprint": "R_0603",
+        "Reference": "R6",
+        "Value": "10k"
+      },
+      "fieldsAutoplaced": true,
+      "inBom": true,
+      "libId": "Netlist:R6",
+      "mirror": null,
+      "onBoard": true,
+      "rotation": 0,
+      "unit": 1,
+      "uuid": "2ecf3f52-0750-46c5-b516-53a3c0754fbd"
+    },
+    {
+      "annotations": [
+        {
+          "path": "/dafb2b80-d3f2-43ae-b3b8-a9a664a6b18c",
+          "reference": "R7",
+          "unit": 1
+        }
+      ],
+      "at": {
+        "x": 127,
+        "y": 55.88
+      },
+      "bodyStyle": 1,
+      "dnp": false,
+      "fieldStyles": {
+        "Datasheet": {
+          "at": {
+            "x": 127,
+            "y": 55.88
+          },
+          "style": {
+            "angle": 0,
+            "bold": false,
+            "h": "left",
+            "hidden": true,
+            "italic": false,
+            "size": 1.27,
+            "v": "center"
+          }
+        },
+        "Description": {
+          "at": {
+            "x": 127,
+            "y": 55.88
+          },
+          "style": {
+            "angle": 0,
+            "bold": false,
+            "h": "left",
+            "hidden": true,
+            "italic": false,
+            "size": 1.27,
+            "v": "center"
+          }
+        },
+        "Footprint": {
+          "at": {
+            "x": 127,
+            "y": 55.88
+          },
+          "style": {
+            "angle": 0,
+            "bold": false,
+            "h": "left",
+            "hidden": true,
+            "italic": false,
+            "size": 1.27,
+            "v": "center"
+          }
+        },
+        "Reference": {
+          "at": {
+            "x": 127,
+            "y": 48.26
+          },
+          "style": {
+            "angle": 0,
+            "bold": false,
+            "h": "center",
+            "hidden": false,
+            "italic": false,
+            "size": 1.27,
+            "v": "center"
+          }
+        },
+        "Value": {
+          "at": {
+            "x": 127,
+            "y": 50.8
+          },
+          "style": {
+            "angle": 0,
+            "bold": false,
+            "h": "center",
+            "hidden": false,
+            "italic": false,
+            "size": 1.27,
+            "v": "center"
+          }
+        }
+      },
+      "fields": {
+        "Datasheet": "",
+        "Description": "Drawn by Zhinü from a netlist",
+        "Footprint": "R_0603",
+        "Reference": "R7",
+        "Value": "10k"
+      },
+      "fieldsAutoplaced": true,
+      "inBom": true,
+      "libId": "Netlist:R7",
+      "mirror": null,
+      "onBoard": true,
+      "rotation": 0,
+      "unit": 1,
+      "uuid": "e1f8bfee-512a-461e-859b-20dc9c72fac7"
+    }
+  ],
+  "uuid": "dafb2b80-d3f2-43ae-b3b8-a9a664a6b18c",
+  "wires": []
+}

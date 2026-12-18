@@ -1,0 +1,10 @@
+{
+  "format": "zhinu",
+  "name": "USB hub dry run",
+  "rootFile": "usb-hub-dry-run.kicad_sch",
+  "schemaVersion": 20,
+  "sheets": {
+    "usb-hub-dry-run.kicad_sch": "sheets/usb-hub-dry-run.json"
+  },
+  "warnings": []
+}

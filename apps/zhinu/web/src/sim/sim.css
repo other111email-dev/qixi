@@ -1,0 +1,105 @@
+/* Simulate panel and simulated values (D0097–D0099). */
+.sim .sim-ok { color: #2f855a; font-weight: 600; margin: 4px 0; }
+.sim .sim-missing { border: 1px solid #d69e2e; border-radius: 8px; padding: 6px 10px; margin: 6px 0; font-size: 13px; }
+.sim .sim-missing p { margin: 4px 0; }
+.sim-kinds { display: flex; flex-wrap: wrap; gap: 4px; margin: 8px 0; }
+.sim-kinds input { position: absolute; opacity: 0; width: 1px; height: 1px; pointer-events: none; }
+.sim-kinds label:focus-within { outline: 2px solid var(--accent, #3182ce); }
+.sim-kinds label { position: relative; }
+.sim-fields { display: flex; flex-wrap: wrap; gap: 6px 10px; margin: 6px 0; font-size: 12px; }
+.sim-fields label { display: flex; gap: 4px; align-items: center; }
+.sim-fields input { width: 72px; }
+.sim-step summary { font-size: 12px; cursor: pointer; color: var(--muted); }
+.sim-error { color: #c0392b; font-size: 13px; white-space: pre-wrap; }
+.sim-warn { color: #b7791f; font-size: 12px; margin: 4px 0; }
+.sim-stale { margin-left: 6px; font-size: 11px; font-weight: 600; color: #b7791f; border: 1px solid #b7791f; border-radius: 8px; padding: 0 6px; }
+.sim-netlist { font-size: 11px; max-height: 240px; overflow: auto; background: var(--bg); border: 1px solid var(--border); border-radius: 6px; padding: 6px; }
+.sim-table { border-collapse: collapse; font-size: 12px; width: 100%; margin: 4px 0; }
+.sim-table th { text-align: left; font-weight: 500; padding: 1px 8px 1px 0; }
+.sim-table td { font-variant-numeric: tabular-nums; padding: 1px 6px; }
+.sim-table button.link { background: none; border: 0; padding: 0; color: inherit; text-decoration: underline dotted; cursor: pointer; font: inherit; }
+.sim-src { color: var(--muted); font-size: 11px; }
+.sim-src-stand-in { color: #b7791f; }
+.sim-nomodel .rv-kind, .sim-standin .rv-kind { color: #b7791f; }
+.sim-hover { position: absolute; z-index: 30; pointer-events: none; background: var(--card, var(--bg)); color: var(--fg); border: 1px solid var(--border); border-radius: 8px; padding: 6px 8px; font-size: 12px; box-shadow: 0 2px 10px #0003; }
+.sim-hover-head { display: flex; gap: 8px; align-items: baseline; }
+.sim-hover svg { display: block; margin: 4px 0 2px; color: #0072b2; }
+/* Model library (D0122). */
+.sim-badge { font-size: 11px; border: 1px solid var(--border); border-radius: 8px; padding: 0 6px; color: var(--muted); }
+.sim-badge.ok { color: #2f855a; border-color: #2f855a; }
+.sim-badge.bad { color: #c0392b; border-color: #c0392b; }
+.sim-report { margin: 4px 0; }
+.sim-report thead th { color: var(--muted); font-size: 11px; }
+.sim-table tr.sim-bad td, .sim-table tr.sim-bad th { color: #c0392b; }
+.sim-src-library { color: #2b6cb0; }
+/* D0124: the error in a sentence; ngspice's log only on request, in normal text. */
+.sim-error p { margin: 4px 0; }
+.sim-error details pre, .sim-error details summary { color: var(--fg); white-space: pre; font-size: 11px; }
+.sim-pick { align-items: center; flex-wrap: wrap; }
+.sim-lines { list-style: none; padding-left: 0; margin: 4px 0; font-size: 12px; }
+.sim-lines li { white-space: pre-wrap; }
+.sim .sim-text { font-family: ui-monospace, monospace; font-size: 12px; padding: 6px; }
+.sim-latest { margin: 6px 0; }
+.sim-part pre { white-space: pre; }
+/* Which file Simulate edits, said big and plain (D0140). */
+.sim-file-head { margin: 8px 0 10px; padding: 8px 10px; border: 1px solid var(--border); border-radius: 12px; background: var(--bg); }
+.sim-file-line { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: 16px; }
+.sim-file-verb { font-weight: 500; }
+.sim-file-name { font: inherit; font-size: 16px; font-weight: 700; background: none; border: 0; border-bottom: 1px dashed var(--accent); border-radius: 0; padding: 0 2px; color: var(--fg); cursor: text; }
+.sim-file-name:hover { background: color-mix(in srgb, var(--accent) 12%, transparent); }
+.sim-file-sub { margin-top: 4px; font-size: 13px; color: var(--muted); }
+.sim-file-sub .link { font: inherit; }
+.sim-rename { display: inline-flex; align-items: center; gap: 1px; font-weight: 700; }
+.sim-rename input { width: 10em; font-size: 15px; }
+/* Notes about the circuit (D0158): one short line per kind, Ask hands the details to the chat. */
+.sim-notes .sim-note { margin: 3px 0; }
+.sim-note .link { font: inherit; }
+.sim-note-details { margin: 4px 0 6px 10px; padding-left: 8px; border-left: 2px solid var(--border); color: var(--fg); }
+.sim-note-details p { margin: 2px 0; }
+/* Where the sim file is (D0158): its folders from the project, hover for the full path, click to show it in the explorer. */
+.sim-crumbs { font: inherit; color: var(--muted); }
+.sim-crumb-sep { opacity: 0.6; }
+/* The Simulation window (batch 31 f12, D0504): run bar, Data View on the left, tabs Outputs / Results / Corners.
+   Layout only; colours are the theme's (packages/ui style.css: .data-table, .cell-pass, .cell-fail). */
+.simw { display: flex; flex-direction: column; height: 100%; min-height: 0; font-size: 12px; container-type: inline-size; }
+.simw-bar { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; padding: 4px 8px; border-bottom: 1px solid var(--border); }
+.simw-lbl { display: inline-flex; align-items: center; gap: 4px; color: var(--muted); margin-left: 6px; }
+.simw-lbl select { color: var(--fg); max-width: 340px; }
+.simw select { font: inherit; font-size: 12px; padding: 1px 6px; border: 1px solid var(--border); border-radius: 10px; background: var(--bg); color: var(--fg); }
+.simw .simw-name { width: 140px; flex: 0 0 auto; }
+.simw-grid { display: grid; grid-template-columns: 240px minmax(0, 1fr); flex: 1; min-height: 0; }
+@container (max-width: 540px) { .simw-grid { grid-template-columns: 1fr; grid-template-rows: auto minmax(0, 1fr); } .simw-dv { border-right: 0; border-bottom: 1px solid var(--border); max-height: 40vh; } }
+.simw-dv { border-right: 1px solid var(--border); padding: 4px 8px; overflow: auto; }
+.simw-sec { margin-bottom: 8px; }
+.simw-h { display: flex; justify-content: space-between; align-items: center; font-weight: 600; padding: 3px 0; }
+.simw-r { display: flex; align-items: center; gap: 6px; padding: 1px 0 1px 8px; white-space: nowrap; min-width: 0; }
+.simw-r input[type="checkbox"] { margin: 0; }
+.simw-right { margin-left: auto; display: inline-flex; min-width: 0; }
+.simw .mono { font-family: ui-monospace, monospace; }
+.simw .small { font-size: 11px; }
+.simw-b { font-weight: 600; }
+.simw-edit { width: 9ch; min-width: 0; padding: 0 4px; border-color: transparent; background: transparent; font-family: inherit; }
+.simw-edit.wide { width: 16ch; }
+.simw-dv .simw-edit { width: auto; flex: 1 1 8ch; max-width: 18ch; }
+.simw-edit:hover:not(:disabled), .simw-edit:focus { border-color: var(--border); background: var(--bg); }
+.simw-plan { padding: 4px 0; white-space: normal; }
+.simw-main { min-width: 0; display: flex; flex-direction: column; min-height: 0; }
+.simw-tabs { display: flex; gap: 4px; padding: 4px 8px; border-bottom: 1px solid var(--border); }
+.simw-tab { overflow: auto; flex: 1; min-height: 0; }
+.simw-wrap { overflow-x: auto; }
+.simw-sub { padding: 6px 8px 2px; }
+.simw-bar2 { display: flex; gap: 4px; flex-wrap: wrap; padding: 2px 8px 6px; }
+.simw-pad { padding: 8px; }
+.simw-points td { background: var(--soft); white-space: normal; }
+.simw-ptlist { display: flex; flex-wrap: wrap; gap: 4px; }
+.simw .data-table td .link { background: none; border: 0; padding: 0; color: inherit; font: inherit; cursor: pointer; }
+.simw-ht { display: inline-flex; align-items: center; gap: 6px; }
+.simw-sec.off > .simw-r { opacity: 0.5; }
+.simw-notice { margin: 4px 8px; }
+.simw-lib { margin-top: 8px; }
+.simw-lib > summary { cursor: pointer; color: var(--muted); }
+.simw .data-table td.small { white-space: normal; }
+.simw-cellbtn { border: 0; background: none; padding: 0; margin: 0; font: inherit; color: inherit; cursor: pointer; }
+.simw-pt { display: inline-flex; gap: 2px; align-items: center; }
+.simw-op { width: auto; margin-top: 4px; }
+.simw .simw-edit.simw-bad { border-color: var(--bad); color: var(--bad); }

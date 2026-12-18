@@ -1,0 +1,15 @@
+{
+  "name": "@zhinu/render",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Turns a design into drawing primitives (portable, D0019)",
+  "exports": { ".": "./src/index.ts" },
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@zhinu/core": "workspace:*"
+  }
+}

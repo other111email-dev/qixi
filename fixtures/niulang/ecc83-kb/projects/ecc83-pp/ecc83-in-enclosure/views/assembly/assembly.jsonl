@@ -1,0 +1,3 @@
+{"kind":"assembly","schemaVersion":4,"unit":"mm","assembly":"asm-ecc83-in-enclosure","prov":{"by":"claude-opus-5-5","at":"2026-11-24T00:00:00Z","note":"written by fixtures/niulang/build.ts (batch 8, directed by Ben)","origin":"ai","verified":false}}
+{"id":"asm-ecc83-in-enclosure.board","kind":"instance","cell":"ecc83-pp","name":"ECC83 board","transform":{"translate":[-119.285,138.525,6],"rotate":[0,0,0,1]}}
+{"id":"asm-ecc83-in-enclosure.enclosure","kind":"instance","cell":"ecc83-enclosure","name":"ECC83 enclosure","order":1}

@@ -1,0 +1,30 @@
+{
+  "name": "@qixi/setup",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Qixi Setup (Qixi Q0049): a small Electron app that carries Qixi inside it and installs, upgrades, downgrades and uninstalls it per user, connects the person's AI apps, and offers extras; `--mcp` makes it a stdio MCP server that informs and suggests but never installs",
+  "main": "main.mjs",
+  "scripts": {
+    "start": "electron .",
+    "smoke": "../../scripts/setup-check.sh",
+    "typecheck": "tsc -p tsconfig.json",
+    "test": "vitest run"
+  },
+  "qixiSetup": {
+    "repo": null,
+    "releases": null,
+    "note": "The repository and release-page links the `repo` tool gives. Empty until the repository is published (batch 39: Ben makes the GitHub account live)."
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.32.2",
+    "@qixi/ui": "workspace:*",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@types/node": "^24.19.2",
+    "electron": "45.1.0",
+    "electron-builder": "26.18.0",
+    "vitest": "^5.0.5"
+  }
+}

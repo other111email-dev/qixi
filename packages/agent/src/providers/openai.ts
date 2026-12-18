@@ -1,0 +1,122 @@
+/**
+ * Local and open-weight models through the OpenAI-compatible chat API, which
+ * Ollama, llama.cpp (llama-server), vLLM and LM Studio all serve (D0009, D0025).
+ * Plain fetch: no SDK, works fully offline against a local server.
+ */
+import { toolJsonSchema } from "../tools.ts";
+import type { ChatImage, ChatModel, TurnContext } from "./types.ts";
+
+export interface OpenAICompatOptions {
+  /** e.g. http://localhost:11434/v1 (Ollama), http://localhost:8080/v1 (llama.cpp) */
+  baseUrl: string;
+  model: string;
+  /** Only for hosted endpoints; local servers don't need one. Never sent to the browser. */
+  apiKey?: string;
+}
+
+/** OpenAI's multimodal user content: text and image_url parts (images as data: URLs, D0074). */
+type Part = { type: "text"; text: string } | { type: "image_url"; image_url: { url: string } };
+type Msg =
+  | { role: "system"; content: string }
+  | { role: "user"; content: string | Part[] }
+  | { role: "assistant"; content: string | null; tool_calls?: ToolCall[] }
+  | { role: "tool"; tool_call_id: string; content: string };
+interface ToolCall {
+  id: string;
+  type: "function";
+  function: { name: string; arguments: string };
+}
+
+export class OpenAICompatModel implements ChatModel {
+  private history: Msg[] = [];
+  private opts: OpenAICompatOptions;
+  /** The server refused images once (the model has no vision): send text only from then on. */
+  private noVision = false;
+  /** The server refused tools once (e.g. Ollama's "does not support tools"): words only from then on (D0494). */
+  private noTools = false;
+
+  callsTools(): boolean {
+    return !this.noTools;
+  }
+
+  constructor(opts: OpenAICompatOptions) {
+    this.opts = opts;
+  }
+
+  reset() {
+    this.history = [];
+  }
+
+  async send(text: string, ctx: TurnContext, images: ChatImage[] = []): Promise<void> {
+    if (images.length && this.noVision) ctx.emit({ type: "info", text: "This model can't see images; it got the description in words only." });
+    const withImages = images.length > 0 && !this.noVision;
+    // A model that can't see is told so, so it doesn't answer as if it had looked (D0144).
+    const blind = `${text}\n\n(${images.length > 1 ? `${images.length} images were` : "An image was"} attached that you can't see: you have only the words above.)`;
+    this.history.push({ role: "user", content: withImages ? [{ type: "text", text }, ...images.map((i): Part => ({ type: "image_url", image_url: { url: `data:${i.mediaType};base64,${i.data}` } }))] : images.length ? blind : text });
+    let tools = this.noTools ? [] : ctx.tools.map((t) => ({ type: "function", function: { name: t.name, description: t.description, parameters: toolJsonSchema(t) } }));
+    for (let step = 0; step < ctx.maxSteps; step++) {
+      const res = await fetch(`${this.opts.baseUrl.replace(/\/$/, "")}/chat/completions`, {
+        method: "POST",
+        headers: { "content-type": "application/json", ...(this.opts.apiKey ? { authorization: `Bearer ${this.opts.apiKey}` } : {}) },
+        body: JSON.stringify({ model: this.opts.model, messages: [{ role: "system", content: ctx.system }, ...this.history], ...(tools.length ? { tools } : {}), stream: false }),
+        signal: ctx.signal,
+      });
+      if (!res.ok) {
+        const err = (await res.text()).slice(0, 300);
+        // A model without vision: Ollama, llama.cpp and vLLM refuse image parts with a 4xx naming images/vision/multimodal. Retry with words only.
+        const last = this.history.at(-1);
+        if (step === 0 && withImages && res.status >= 400 && res.status < 500 && /image|vision|multimodal|mmproj/i.test(err) && last?.role === "user" && Array.isArray(last.content)) {
+          this.noVision = true;
+          last.content = blind;
+          ctx.emit({ type: "info", text: "This model can't see images; it got the description in words only." });
+          step--;
+          continue;
+        }
+        // A model without tool calling (Ollama: "… does not support tools"): retry in words only, and say so once.
+        if (tools.length && res.status >= 400 && res.status < 500 && /(does not|doesn't|not) support (tools|tool[ _-]?(use|calling|calls))|tools? (are|is) not supported/i.test(err)) {
+          this.noTools = true;
+          tools = [];
+          ctx.emit({ type: "info", text: "This model can't call tools: it answers in words only (no cards, no edits)." });
+          step--;
+          continue;
+        }
+        throw new Error(`${this.opts.baseUrl} answered ${res.status}: ${err}`);
+      }
+      const body = (await res.json()) as { choices?: { message: { content?: string | null; tool_calls?: ToolCall[] }; finish_reason?: string }[]; usage?: { prompt_tokens?: number; completion_tokens?: number } };
+      if (body.usage) ctx.usage?.({ input: body.usage.prompt_tokens ?? 0, output: body.usage.completion_tokens ?? 0 });
+      const choice = body.choices?.[0];
+      if (!choice) throw new Error("The model returned no answer");
+      const { content, tool_calls } = choice.message;
+      this.history.push({ role: "assistant", content: content ?? null, ...(tool_calls?.length ? { tool_calls } : {}) });
+      if (content) ctx.emit({ type: "text", text: content });
+      if (!tool_calls?.length) return;
+      for (const call of tool_calls) {
+        let args: unknown;
+        try {
+          args = JSON.parse(call.function.arguments || "{}");
+        } catch {
+          args = undefined;
+        }
+        ctx.emit({ type: "tool_call", id: call.id, name: call.function.name, args });
+        const r = args === undefined ? { text: "Error: arguments were not valid JSON", isError: true } : await ctx.runTool(call.function.name, args);
+        ctx.emit({ type: "tool_result", id: call.id, text: r.text, isError: r.isError });
+        // Tool messages carry text only here (local and open-weight servers differ on images in them): a tool's
+        // pictures (D0308) are left out, and its text already says what the picture shows (hard rule 1).
+        this.history.push({ role: "tool", tool_call_id: call.id, content: r.images?.length ? `${r.text}\n(A picture came with this result; this model gets the words only.)` : r.text });
+      }
+    }
+    ctx.emit({ type: "info", text: `Stopped after ${ctx.maxSteps} steps.` });
+  }
+}
+
+/** Is a local model server answering? Lists its models if so. */
+export async function probeOpenAICompat(baseUrl: string, apiKey?: string): Promise<{ ok: boolean; models: string[]; error?: string }> {
+  try {
+    const res = await fetch(`${baseUrl.replace(/\/$/, "")}/models`, { headers: apiKey ? { authorization: `Bearer ${apiKey}` } : {}, signal: AbortSignal.timeout(1500) });
+    if (!res.ok) return { ok: false, models: [], error: `answered ${res.status}` };
+    const body = (await res.json()) as { data?: { id: string }[] };
+    return { ok: true, models: (body.data ?? []).map((m) => m.id) };
+  } catch (e) {
+    return { ok: false, models: [], error: (e as Error).message };
+  }
+}

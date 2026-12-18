@@ -1,0 +1,10 @@
+{
+  "format": "zhinu",
+  "name": "divider",
+  "rootFile": "divider.kicad_sch",
+  "schemaVersion": 3,
+  "sheets": {
+    "divider.kicad_sch": "sheets/divider.json"
+  },
+  "warnings": []
+}

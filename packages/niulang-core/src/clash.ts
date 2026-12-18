@@ -1,0 +1,444 @@
+/**
+ * Clash check (Niulang D0090–D0092, batch 16 item 3): where the bodies of an assembly overlap, in a still
+ * assembly and at each step of a motion. Portable (Zhinü D0019): the exact numbers come from the engine's
+ * `overlap` step (OCCT `BRepAlgoAPI_Common`, engine.ts); this file classifies them, says them in words, and
+ * holds the fast mesh check used while a drive plays.
+ *
+ *  - **Touching is not clashing** (D0090): bodies whose overlap is no thicker than the tolerance (default
+ *    0.01 mm, set per assembly in `views/assembly/clash.json`) or whose gap is within it are "touching", listed
+ *    apart and not flagged. Scissor blades sit face to face along the pivot: that is touching.
+ *  - **How thick an overlap is** (FITTED, D0090): the larger of the common solid's volume over half its area
+ *    (exact for a thin slab, where area ≈ 2 × the contact face) and its volume over its box's largest face
+ *    (exact for a box), capped by the smallest side of its box. A crossing wedge reads thinner than it is,
+ *    never thicker, so the call errs towards "clash".
+ *  - **Fast check** (D0091): our own small BVH over each body's triangles (no library), a triangle pair counts
+ *    as crossing only when each triangle has corners more than the tolerance on both sides of the other's
+ *    plane and their pieces on the line where the planes meet overlap by more than the tolerance; a body
+ *    inside another without any crossing (walls on walls, or wholly inside) is found by casting rays from points
+ *    just inside each triangle of it. Faces lying on each other
+ *    never count, so the fast check agrees with "touching is not clashing".
+ *  - **Sweeps** (D0092): any list of positions per step (`SweepStep`): the drive (item 2) gives them, or
+ *    the server solves them from an angle / distance mate. The fast check runs on every step; the exact
+ *    OCCT overlap on the steps where the fast check sees crossing, and first contact is found by halving the
+ *    interval between the last clear step and the first crossing one.
+ */
+import type { Mesh, OverlapAnswer } from "./engine.ts";
+import type { Transform, Vec3 } from "./format.ts";
+import { add, cross, dot, len, mm, rotate, scale, sub } from "./geom.ts";
+
+/** Bumped for any change to `views/assembly/clash.json` (Zhinü D0013). */
+export const CLASH_SCHEMA_VERSION = 1;
+
+/** FITTED defaults (D0090). */
+export const CLASH_DEFAULTS = {
+  /** Overlaps no thicker than this, and gaps no wider, are touching (mm). */
+  tolerance: 0.01,
+  /** Gaps up to this are measured exactly (mm); further apart only says "clear". */
+  near: 1,
+};
+
+/** `<assembly>/views/assembly/clash.json`: the assembly's clash settings (D0090). */
+export interface ClashSettings {
+  id: string;
+  kind: "clash-settings";
+  schemaVersion: typeof CLASH_SCHEMA_VERSION;
+  /** mm (default CLASH_DEFAULTS.tolerance). */
+  tolerance: number;
+}
+
+export type ClashStatus = "clash" | "touching" | "clear";
+
+/** One pair of bodies, classified. */
+export interface ClashPair {
+  /** Instances (ids) and their aliases. */
+  a: string;
+  b: string;
+  aAlias: string;
+  bAlias: string;
+  /** The two bodies (ids), when an instance has more than one. */
+  bodies: [string, string];
+  status: ClashStatus;
+  /** mm³ of overlap (0 if none). */
+  volume: number;
+  /** How thick the overlap is, mm (FITTED, see the top of this file). */
+  depth?: number;
+  /** The gap, mm, when they don't overlap and it was measured. */
+  distance?: number;
+  /** When further apart than `near`: at least this, mm. */
+  apart?: number;
+  /** The overlap's box in assembly mm. */
+  bbox?: [Vec3, Vec3];
+  /** The overlap's triangles in assembly mm, to draw lit red. */
+  mesh?: Mesh;
+}
+
+export interface ClashReport {
+  assembly: string;
+  tolerance: number;
+  clashes: ClashPair[];
+  touching: ClashPair[];
+  /** How many pairs are clear. */
+  clear: number;
+  /** Instances with no body to check (a board drawn from its outline, an item with no STEP). */
+  skipped: { instance: string; alias: string; why: string }[];
+  /** Exact (OCCT) time for the whole check, ms. */
+  ms: number;
+  text: string;
+}
+
+/** Classify one engine answer (D0090). */
+export function classifyOverlap(o: Pick<OverlapAnswer, "volume" | "area" | "bbox" | "distance" | "apart">, tolerance = CLASH_DEFAULTS.tolerance): { status: ClashStatus; depth?: number } {
+  if (o.volume > 0) {
+    const slab = o.area > 0 ? (2 * o.volume) / o.area : 0;
+    const sides = o.bbox ? [0, 1, 2].map((i) => o.bbox![1][i]! - o.bbox![0][i]!).sort((a, b) => a - b) : undefined;
+    // A box-like overlap: its volume over its box's largest face is its thinnest side.
+    const boxy = sides && sides[1]! * sides[2]! > 0 ? o.volume / (sides[1]! * sides[2]!) : 0;
+    const depth = Math.min(sides ? sides[0]! : Infinity, Math.max(slab, boxy) || Infinity);
+    return { status: depth > tolerance ? "clash" : "touching", depth: +depth.toFixed(6) };
+  }
+  if (o.distance !== undefined && o.distance <= tolerance) return { status: "touching" };
+  return { status: "clear" };
+}
+
+const vol = (v: number) => (v >= 100 ? v.toFixed(0) : v >= 1 ? v.toFixed(1) : v.toPrecision(2));
+
+/** One pair in words: "Plate A and Plate B overlap by 152 mm³ (0.8 mm deep)". */
+export function pairWords(p: ClashPair): string {
+  const who = `${p.aAlias} and ${p.bAlias}`;
+  if (p.status === "clash") return `${who} overlap by ${vol(p.volume)} mm³ (${mm(p.depth ?? 0, 2)} mm deep)`;
+  if (p.status === "touching") return `${who} touch${p.volume > 0 ? ` (${mm(p.depth ?? 0, 4)} mm, within the tolerance)` : p.distance ? ` (gap ${mm(p.distance, 4)} mm, within the tolerance)` : " face to face"}`;
+  return `${who} are clear${p.distance !== undefined ? ` by ${mm(p.distance, 3)} mm` : ""}`;
+}
+
+export function formatClash(r: Omit<ClashReport, "text">): string {
+  const parts: string[] = [];
+  if (r.clashes.length) parts.push(`${r.clashes.length} clash${r.clashes.length === 1 ? "" : "es"}: ${r.clashes.map(pairWords).join("; ")}.`);
+  else parts.push("No clashes.");
+  if (r.touching.length) parts.push(`Touching (not clashes, within ${r.tolerance} mm): ${r.touching.map((p) => `${p.aAlias} and ${p.bAlias}`).join("; ")}.`);
+  if (r.clear) parts.push(`${r.clear} pair${r.clear === 1 ? "" : "s"} clear.`);
+  if (r.skipped.length) parts.push(`Not checked: ${r.skipped.map((s) => `${s.alias} (${s.why})`).join("; ")}.`);
+  return parts.join(" ");
+}
+
+// ── Sweeps (D0092) ───────────────────────────────────────────────────────────────────────────────────────
+
+/** One step of a motion: the driven value and where every instance is (instances left out stay put). */
+export interface SweepStep {
+  value: number;
+  transforms: Record<string, Transform>;
+}
+
+export interface SweepStepResult {
+  value: number;
+  /** Pairs that clash at this step (exact numbers when `exact`). */
+  clashes: { a: string; b: string; aAlias: string; bAlias: string; volume: number; depth?: number }[];
+  /** Pairs touching at this step. */
+  touching: { a: string; b: string; aAlias: string; bAlias: string }[];
+  /** Whether the OCCT overlap ran on this step (else the fast check said nothing crosses). */
+  exact: boolean;
+}
+
+export interface SweepReport {
+  assembly: string;
+  /** What was driven, in words ("Blade angle") and its unit ("°", "mm"). */
+  label: string;
+  unit: string;
+  tolerance: number;
+  steps: SweepStepResult[];
+  /** Per pair that clashes anywhere: where it starts and ends, the most overlap, first contact. */
+  pairs: {
+    a: string; b: string; aAlias: string; bAlias: string;
+    /** Values (in sweep order) where it clashes, as runs [from, to]. */
+    ranges: [number, number][];
+    most: { value: number; volume: number };
+    /** Where it first touches coming from a clear step, found by halving (to `resolution`). */
+    firstContact?: number;
+    /** Where it comes clear again after clashing, found the same way. */
+    clearsAt?: number;
+  }[];
+  /** Fast check per step and exact per checked step, ms (mean); how many steps ran OCCT. */
+  timing: { fastMs: number; exactMs: number; exactSteps: number; totalMs: number };
+  text: string;
+}
+
+const num = (v: number) => +v.toFixed(3);
+
+export function formatSweep(r: Omit<SweepReport, "text">): string {
+  const u = r.unit;
+  const v = (x: number) => `${num(x)}${u}`;
+  if (!r.steps.length) return "No steps to check.";
+  const span = `${v(r.steps[0]!.value)} to ${v(r.steps[r.steps.length - 1]!.value)}, ${r.steps.length} steps`;
+  if (!r.pairs.length) {
+    const touch = new Set(r.steps.flatMap((s) => s.touching.map((t) => `${t.aAlias} and ${t.bAlias}`)));
+    return `No clashes over ${r.label} ${span}.${touch.size ? ` Touching (not clashes): ${[...touch].join("; ")}.` : ""} Fast check ${mm(r.timing.fastMs, 2)} ms per step.`;
+  }
+  const lines = r.pairs.map((p) => {
+    const runs = p.ranges.map(([a, b]) => (a === b ? `at ${v(a)}` : `from ${v(a)} to ${v(b)}`)).join(" and ");
+    const first = p.firstContact !== undefined ? `; first contact at ${v(p.firstContact)}` : r.steps[0] && p.ranges[0]?.[0] === r.steps[0].value ? `; already overlapping at ${v(r.steps[0].value)}` : "";
+    const clears = p.clearsAt !== undefined ? `; clear from ${v(p.clearsAt)}` : "";
+    return `${p.aAlias} and ${p.bAlias} overlap ${runs} (most ${vol(p.most.volume)} mm³ at ${v(p.most.value)})${first}${clears}`;
+  });
+  return `Over ${r.label} ${span}: ${lines.join("; ")}. Fast check ${mm(r.timing.fastMs, 2)} ms per step; exact overlap (OCCT) on ${r.timing.exactSteps} step${r.timing.exactSteps === 1 ? "" : "s"}, ${mm(r.timing.exactMs, 1)} ms each.`;
+}
+
+/** Between two placements, a fraction t of the way (translation straight, rotation by slerp). For halving between steps given as a list. */
+export function lerpTransform(a: Transform, b: Transform, t: number): Transform {
+  const tr = add(a.translate, scale(sub(b.translate, a.translate), t));
+  let [x1, y1, z1, w1] = a.rotate;
+  const [x2, y2, z2, w2] = b.rotate;
+  let d = x1 * x2 + y1 * y2 + z1 * z2 + w1 * w2;
+  if (d < 0) { [x1, y1, z1, w1] = [-x1, -y1, -z1, -w1]; d = -d; }
+  let s1: number, s2: number;
+  if (d > 0.9995) { s1 = 1 - t; s2 = t; } else {
+    const th = Math.acos(d), sn = Math.sin(th);
+    s1 = Math.sin((1 - t) * th) / sn; s2 = Math.sin(t * th) / sn;
+  }
+  const q = [s1 * x1 + s2 * x2, s1 * y1 + s2 * y2, s1 * z1 + s2 * z2, s1 * w1 + s2 * w2];
+  const n = Math.hypot(...q);
+  return { translate: tr, rotate: q.map((c) => c / n) as Transform["rotate"] };
+}
+
+// ── The fast mesh check (D0091): our own BVH ────────────────────────────────────────────────────────────
+
+type Box = { min: Vec3; max: Vec3 };
+interface Node { box: Box; left?: Node; right?: Node; tris?: number[] }
+
+/** A body's triangles in its own coordinates with a bounding volume hierarchy over them, built once. */
+export class MeshBvh {
+  readonly pos: Float64Array;
+  readonly idx: Uint32Array;
+  readonly root: Node;
+  readonly triangles: number;
+  private readonly tris: [Vec3, Vec3, Vec3][];
+  constructor(mesh: Pick<Mesh, "position" | "index">) {
+    this.pos = Float64Array.from(mesh.position);
+    this.idx = Uint32Array.from(mesh.index);
+    this.triangles = this.idx.length / 3;
+    this.tris = Array.from({ length: this.triangles }, (_, t) => [this.vertex(this.idx[3 * t]!), this.vertex(this.idx[3 * t + 1]!), this.vertex(this.idx[3 * t + 2]!)]);
+    const all = Array.from({ length: this.triangles }, (_, i) => i);
+    const cent = all.map((t) => this.centroid(t));
+    this.root = this.build(all, cent);
+  }
+
+  vertex(i: number): Vec3 {
+    return [this.pos[3 * i]!, this.pos[3 * i + 1]!, this.pos[3 * i + 2]!];
+  }
+  tri(t: number): [Vec3, Vec3, Vec3] {
+    return this.tris[t]!;
+  }
+  private centroid(t: number): Vec3 {
+    const [a, b, c] = this.tri(t);
+    return [(a[0] + b[0] + c[0]) / 3, (a[1] + b[1] + c[1]) / 3, (a[2] + b[2] + c[2]) / 3];
+  }
+  private boxOf(tris: number[]): Box {
+    const min: Vec3 = [Infinity, Infinity, Infinity], max: Vec3 = [-Infinity, -Infinity, -Infinity];
+    for (const t of tris) for (const p of this.tri(t)) for (let k = 0; k < 3; k++) { if (p[k]! < min[k]!) min[k] = p[k]!; if (p[k]! > max[k]!) max[k] = p[k]!; }
+    return { min, max };
+  }
+  /** Median split on the longest side of the centroids' box; leaves of up to 8 triangles. */
+  private build(tris: number[], cent: Vec3[]): Node {
+    const box = this.boxOf(tris);
+    if (tris.length <= 8) return { box, tris };
+    const cmin: Vec3 = [Infinity, Infinity, Infinity], cmax: Vec3 = [-Infinity, -Infinity, -Infinity];
+    for (const t of tris) for (let k = 0; k < 3; k++) { cmin[k] = Math.min(cmin[k]!, cent[t]![k]!); cmax[k] = Math.max(cmax[k]!, cent[t]![k]!); }
+    const ax = [0, 1, 2].reduce((m, k) => (cmax[k]! - cmin[k]! > cmax[m]! - cmin[m]! ? k : m), 0);
+    const sorted = [...tris].sort((p, q) => cent[p]![ax]! - cent[q]![ax]!);
+    const h = sorted.length >> 1;
+    return { box, left: this.build(sorted.slice(0, h), cent), right: this.build(sorted.slice(h), cent) };
+  }
+
+  /** Every triangle whose box meets `q` (grown by `pad`). */
+  query(q: Box, pad: number, out: number[] = []): number[] {
+    const stack: Node[] = [this.root];
+    while (stack.length) {
+      const n = stack.pop()!;
+      if (!boxesMeet(n.box, q, pad)) continue;
+      if (n.tris) out.push(...n.tris);
+      else stack.push(n.left!, n.right!);
+    }
+    return out;
+  }
+
+  /** Is the point inside the closed mesh? Ray parity along a direction no face of a CAD part lines up with. */
+  inside(p: Vec3): boolean {
+    const r = this.root.box;
+    if (p[0] < r.min[0] || p[1] < r.min[1] || p[2] < r.min[2] || p[0] > r.max[0] || p[1] > r.max[1] || p[2] > r.max[2]) return false;
+    const d: Vec3 = [0.5773503, 0.5773491, 0.5773515];
+    const inv: Vec3 = [1 / d[0], 1 / d[1], 1 / d[2]];
+    let hits = 0;
+    const stack: Node[] = [this.root];
+    while (stack.length) {
+      const n = stack.pop()!;
+      if (!rayMeetsBox(p, inv, n.box)) continue;
+      if (n.tris) { for (const t of n.tris) if (rayHits(p, d, this.tri(t))) hits++; }
+      else stack.push(n.left!, n.right!);
+    }
+    return hits % 2 === 1;
+  }
+}
+
+/** Slab test: does the ray from o (1/direction `inv`) meet the box ahead of o? */
+function rayMeetsBox(o: Vec3, inv: Vec3, b: Box): boolean {
+  let t0 = 0, t1 = Infinity;
+  for (let k = 0; k < 3; k++) {
+    let a = (b.min[k]! - o[k]!) * inv[k]!, c = (b.max[k]! - o[k]!) * inv[k]!;
+    if (a > c) [a, c] = [c, a];
+    t0 = Math.max(t0, a); t1 = Math.min(t1, c);
+    if (t0 > t1) return false;
+  }
+  return true;
+}
+
+function boxesMeet(a: Box, b: Box, pad: number): boolean {
+  for (let k = 0; k < 3; k++) if (a.min[k]! - pad > b.max[k]! || b.min[k]! - pad > a.max[k]!) return false;
+  return true;
+}
+
+/** Möller–Trumbore: does the ray from o along d cross the triangle (in front of o)? Scalar, no allocation (it runs per sample per triangle). */
+function rayHits(o: Vec3, d: Vec3, [a, b, c]: [Vec3, Vec3, Vec3]): boolean {
+  const e1x = b[0] - a[0], e1y = b[1] - a[1], e1z = b[2] - a[2];
+  const e2x = c[0] - a[0], e2y = c[1] - a[1], e2z = c[2] - a[2];
+  const px = d[1] * e2z - d[2] * e2y, py = d[2] * e2x - d[0] * e2z, pz = d[0] * e2y - d[1] * e2x;
+  const det = e1x * px + e1y * py + e1z * pz;
+  if (Math.abs(det) < 1e-12) return false;
+  const inv = 1 / det;
+  const sx = o[0] - a[0], sy = o[1] - a[1], sz = o[2] - a[2];
+  const u = (sx * px + sy * py + sz * pz) * inv;
+  if (u < 0 || u > 1) return false;
+  const qx = sy * e1z - sz * e1y, qy = sz * e1x - sx * e1z, qz = sx * e1y - sy * e1x;
+  const v = (d[0] * qx + d[1] * qy + d[2] * qz) * inv;
+  if (v < 0 || u + v > 1) return false;
+  return (e2x * qx + e2y * qy + e2z * qz) * inv > 0;
+}
+
+/**
+ * Do two triangles cross each other by more than `tol` (Möller's interval test with a tolerance band)? Corners
+ * within `tol` of the other's plane count as on it, so faces lying on each other or edges resting on a face
+ * never cross.
+ */
+export function trianglesCross(t1: [Vec3, Vec3, Vec3], t2: [Vec3, Vec3, Vec3], tol: number): boolean {
+  // Plane of t2, distances of t1's corners (scalar: this is the hot early-out)
+  const [p0, p1, p2] = t2;
+  let ux = p1[0] - p0[0], uy = p1[1] - p0[1], uz = p1[2] - p0[2], vx = p2[0] - p0[0], vy = p2[1] - p0[1], vz = p2[2] - p0[2];
+  let nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx;
+  let l = Math.sqrt(nx * nx + ny * ny + nz * nz);
+  if (l < 1e-14) return false;
+  const da = ((t1[0][0] - p0[0]) * nx + (t1[0][1] - p0[1]) * ny + (t1[0][2] - p0[2]) * nz) / l;
+  const db = ((t1[1][0] - p0[0]) * nx + (t1[1][1] - p0[1]) * ny + (t1[1][2] - p0[2]) * nz) / l;
+  const dc = ((t1[2][0] - p0[0]) * nx + (t1[2][1] - p0[1]) * ny + (t1[2][2] - p0[2]) * nz) / l;
+  if (!(Math.max(da, db, dc) > tol && Math.min(da, db, dc) < -tol)) return false;
+  const [q0, q1, q2] = t1;
+  ux = q1[0] - q0[0]; uy = q1[1] - q0[1]; uz = q1[2] - q0[2]; vx = q2[0] - q0[0]; vy = q2[1] - q0[1]; vz = q2[2] - q0[2];
+  nx = uy * vz - uz * vy; ny = uz * vx - ux * vz; nz = ux * vy - uy * vx;
+  l = Math.sqrt(nx * nx + ny * ny + nz * nz);
+  if (l < 1e-14) return false;
+  const ea = ((t2[0][0] - q0[0]) * nx + (t2[0][1] - q0[1]) * ny + (t2[0][2] - q0[2]) * nz) / l;
+  const eb = ((t2[1][0] - q0[0]) * nx + (t2[1][1] - q0[1]) * ny + (t2[1][2] - q0[2]) * nz) / l;
+  const ec = ((t2[2][0] - q0[0]) * nx + (t2[2][1] - q0[1]) * ny + (t2[2][2] - q0[2]) * nz) / l;
+  if (!(Math.max(ea, eb, ec) > tol && Math.min(ea, eb, ec) < -tol)) return false;
+  const d1 = [da, db, dc], d2 = [ea, eb, ec];
+  const n1 = cross(sub(t1[1], t1[0]), sub(t1[2], t1[0])), n2 = cross(sub(t2[1], t2[0]), sub(t2[2], t2[0]));
+  const L = cross(n1, n2);
+  if (len(L) < 1e-14) return false;
+  const iv = (t: [Vec3, Vec3, Vec3], d: number[]): [number, number] => {
+    // the triangle's piece on the line: where its edges cross the other's plane (d = 0)
+    const ps: number[] = [];
+    for (let i = 0; i < 3; i++) {
+      const j = (i + 1) % 3;
+      const di = d[i]!, dj = d[j]!;
+      if (di === 0) ps.push(dot(L, t[i]!));
+      if ((di < 0 && dj > 0) || (di > 0 && dj < 0)) {
+        const s = di / (di - dj);
+        ps.push(dot(L, add(t[i]!, scale(sub(t[j]!, t[i]!), s))));
+      }
+    }
+    return [Math.min(...ps), Math.max(...ps)];
+  };
+  const ll = len(L);
+  const [a0, a1] = iv(t1, d1), [b0, b1] = iv(t2, d2);
+  return (Math.min(a1, b1) - Math.max(a0, b0)) / ll > tol;
+}
+
+/** Transform helpers: p in B's coordinates → A's, given both placements (A⁻¹ · B). */
+function relative(a: Transform, b: Transform): (p: Vec3) => Vec3 {
+  const qi: Transform["rotate"] = [-a.rotate[0], -a.rotate[1], -a.rotate[2], a.rotate[3]];
+  return (p) => rotate(qi, sub(add(rotate(b.rotate, p), b.translate), a.translate));
+}
+
+export type FastState = "crossing" | "inside" | "none";
+
+/** B's placement as seen from A (A⁻¹ · B), rounded: two pairs with the same key are placed alike against each other. */
+export function relativeKey(a: Transform, b: Transform): string {
+  const qi: Transform["rotate"] = [-a.rotate[0], -a.rotate[1], -a.rotate[2], a.rotate[3]];
+  const t = rotate(qi, sub(b.translate, a.translate));
+  const [x1, y1, z1, w1] = qi, [x2, y2, z2, w2] = b.rotate;
+  let q = [w1 * x2 + x1 * w2 + y1 * z2 - z1 * y2, w1 * y2 - x1 * z2 + y1 * w2 + z1 * x2, w1 * z2 + x1 * y2 - y1 * x2 + z1 * w2, w1 * w2 - x1 * x2 - y1 * y2 - z1 * z2];
+  if (q[3]! < 0) q = q.map((c) => -c);
+  return [...t, ...q].map((v) => (Math.abs(v) < 5e-10 ? 0 : v).toFixed(9)).join(",");
+}
+
+/**
+ * The fast check with a memory (D0091): a pair placed the same way against each other as last time (a pin in
+ * the blade it doesn't move against, while the other blade turns) gives the last answer without testing again.
+ */
+export class FastChecker {
+  private last = new Map<string, { key: string; state: FastState }>();
+  check(pair: string, A: MeshBvh, ta: Transform, B: MeshBvh, tb: Transform, tol = CLASH_DEFAULTS.tolerance): FastState {
+    const key = `${tol}|${relativeKey(ta, tb)}`;
+    const m = this.last.get(pair);
+    if (m && m.key === key) return m.state;
+    const state = fastOverlap(A, ta, B, tb, tol);
+    this.last.set(pair, { key, state });
+    return state;
+  }
+}
+
+/**
+ * The fast check for one pair of placed bodies (D0091): "crossing" when some triangles cross by more than
+ * `tol`, "inside" when one sits wholly in the other, else "none" (clear or touching: no penetration).
+ */
+export function fastOverlap(A: MeshBvh, ta: Transform, B: MeshBvh, tb: Transform, tol = CLASH_DEFAULTS.tolerance): FastState {
+  const toA = relative(ta, tb);
+  const n = B.pos.length / 3;
+  const pb: Vec3[] = new Array(n);
+  for (let i = 0; i < n; i++) pb[i] = toA(B.vertex(i));
+  const bbox = { min: [Infinity, Infinity, Infinity] as Vec3, max: [-Infinity, -Infinity, -Infinity] as Vec3 };
+  for (const p of pb) for (let k = 0; k < 3; k++) { bbox.min[k] = Math.min(bbox.min[k]!, p[k]!); bbox.max[k] = Math.max(bbox.max[k]!, p[k]!); }
+  if (!boxesMeet(A.root.box, bbox, -tol)) return "none";
+  const found: number[] = [];
+  for (let t = 0; t < B.triangles; t++) {
+    const tri: [Vec3, Vec3, Vec3] = [pb[B.idx[3 * t]!]!, pb[B.idx[3 * t + 1]!]!, pb[B.idx[3 * t + 2]!]!];
+    const tbox: Box = { min: [0, 1, 2].map((k) => Math.min(tri[0][k]!, tri[1][k]!, tri[2][k]!)) as Vec3, max: [0, 1, 2].map((k) => Math.max(tri[0][k]!, tri[1][k]!, tri[2][k]!)) as Vec3 };
+    found.length = 0;
+    for (const s of A.query(tbox, 0, found)) if (trianglesCross(tri, A.tri(s), tol)) return "crossing";
+  }
+  // Nothing crosses: one could still sit inside the other with every wall on a wall of the other (no crossing),
+  // or wholly inside it. Only where the two boxes overlap by more than the band can that be; there, a point just
+  // inside each body behind each of its triangles (the centroid; halfway to the corners too for big triangles)
+  // is tested against the other by ray parity.
+  const over: Box = { min: [0, 1, 2].map((k) => Math.max(A.root.box.min[k]!, bbox.min[k]!)) as Vec3, max: [0, 1, 2].map((k) => Math.min(A.root.box.max[k]!, bbox.max[k]!)) as Vec3 };
+  if ([0, 1, 2].some((k) => over.max[k]! - over.min[k]! <= tol)) return "none";
+  const nudge = Math.max(4 * tol, 1e-3);
+  const span = Math.max(...[0, 1, 2].map((k) => over.max[k]! - over.min[k]!));
+  const within = (p: Vec3) => p[0] >= over.min[0] && p[1] >= over.min[1] && p[2] >= over.min[2] && p[0] <= over.max[0] && p[1] <= over.max[1] && p[2] <= over.max[2];
+  const insideOther = (M: MeshBvh, map: (p: Vec3) => Vec3, other: MeshBvh, toOther: (p: Vec3) => Vec3): boolean => {
+    for (let t = 0; t < M.triangles; t++) {
+      const [a, b, c] = M.tri(t).map(map) as [Vec3, Vec3, Vec3];
+      const nrm = cross(sub(b, a), sub(c, a));
+      const l = len(nrm);
+      if (l < 1e-9) continue;
+      const cen: Vec3 = [(a[0] + b[0] + c[0]) / 3, (a[1] + b[1] + c[1]) / 3, (a[2] + b[2] + c[2]) / 3];
+      const back = scale(nrm, -nudge / l);
+      const big = Math.max(len(sub(a, cen)), len(sub(b, cen)), len(sub(c, cen))) > span / 8;
+      for (const p of big ? [cen, ...[a, b, c].map((v) => scale(add(v, cen), 0.5))] : [cen]) {
+        const q = add(p, back);
+        if (within(q) && other.inside(toOther(q))) return true;
+      }
+    }
+    return false;
+  };
+  const id = (p: Vec3) => p;
+  if (insideOther(B, toA, A, id)) return "inside";
+  if (insideOther(A, id, A === B && ta === tb ? A : B, relative(tb, ta))) return "inside";
+  return "none";
+}

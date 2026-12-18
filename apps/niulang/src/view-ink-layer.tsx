@@ -1,0 +1,279 @@
+/**
+ * The 3D view's ink layer (Niulang D0019, D0220, 0222): drawing on the view, other cameras' ink drawn in the model
+ * or faded, "In 3D:", the Older-ink pills, picking ink and Show through. Its own file (batch 26 E) so the 3D window's
+ * state (group C) and the ink (group E) don't share one.
+ *
+ * Niulang 0222 (batch 26 N6):
+ * - ink follows its face: once the cell is shown (and after every recompute) each reading is followed to its faces
+ *   and, when it moved, written back (`rewrite`), so the file and the agent say where it is now;
+ * - text and step numbers lie on their face or plane (the view draws their picture there);
+ * - click a stroke or a text to select it (Shift adds), right-click → Show through (kept in the ink file);
+ * - the Older-ink pills: named by where their camera looks from, colour dots, a description on hover that also
+ *   lights that view's ink.
+ */
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { embedInk } from "@niulang/core";
+import type { Stroke } from "@zhinu/core";
+import { drawStroke, inkColor, type InkStore, useDrawing, useDrawTarget } from "@qixi/workbench";
+import { useNiulang } from "./state.tsx";
+import { followMarks, GHOST_ALPHA, isView, lastReading, otherViews, sameCamera, strokeKey, strokesForReading, viewSpace, viewTarget, viewToClient, type ViewInkMark, type WorldLine, worldLines } from "./view-ink.ts";
+import { inkPoints } from "./draw-model.tsx";
+import type { InkEmbed, NiulangInkStore } from "./stores.ts";
+import type { Ink3dLine } from "./viewer.ts";
+
+/** A hovered pill's view: its flat ink drawn this strongly (FITTED). */
+const HOT_ALPHA = 0.6;
+/** How near (px) a click must be to ink to pick it (FITTED). */
+const PICK_PX = 7;
+/** Text pictures are drawn at this many canvas px per view px (sharp when zoomed in). */
+const TEXT_RES = 4;
+
+const textFont = (px: number) => `600 ${px}px system-ui, sans-serif`;
+let measureCtx: CanvasRenderingContext2D | null | undefined;
+/** A text's width as the ink layer draws it (same font). */
+function measure(text: string, px: number): number {
+  measureCtx ??= document.createElement("canvas").getContext("2d");
+  if (!measureCtx) return 0.6 * px * Math.max(1, text.length);
+  measureCtx.font = textFont(px);
+  return measureCtx.measureText(text).width;
+}
+
+/** A text or step number drawn as at its camera, on a canvas for the view to lay on its plane (Niulang 0222). */
+function textPicture(l: WorldLine & { text: NonNullable<WorldLine["text"]> }, dark: boolean): Ink3dLine["text"] {
+  const st = l.text.stroke;
+  const pad = 2;
+  const step = st.shape === "step";
+  const px = step ? Math.max(6, (st.size ?? 4) / 2) : Math.max(6, st.size ?? 3);
+  const w = step ? 2 * px : measure(st.text ?? "", px);
+  const h = step ? 2 * px : 1.25 * px;
+  const c = document.createElement("canvas");
+  c.width = Math.ceil((w + 2 * pad) * TEXT_RES);
+  c.height = Math.ceil((h + 2 * pad) * TEXT_RES);
+  const ctx = c.getContext("2d");
+  if (ctx) drawStroke(ctx, { ...st, points: [step ? { x: pad + px, y: pad + px } : { x: pad, y: pad }] } as Stroke, (p) => ({ x: p.x * TEXT_RES, y: p.y * TEXT_RES }), TEXT_RES, dark);
+  const k = l.text.mmPerPx;
+  const n = l.text.normal, r = l.text.right;
+  const up = [n[1]! * r[2]! - n[2]! * r[1]!, n[2]! * r[0]! - n[0]! * r[2]!, n[0]! * r[1]! - n[1]! * r[0]!];
+  // The picture's top left is `pad` px above and left of the text's own.
+  const at = step ? l.text.at : l.text.at.map((v, i) => v - r[i]! * pad * k + up[i]! * pad * k);
+  return { canvas: c, at, normal: n, right: r, wMm: (c.width / TEXT_RES) * k, hMm: (c.height / TEXT_RES) * k, centre: step };
+}
+
+/** Distance from a point to a polyline on screen (px). */
+function nearLine(p: { x: number; y: number }, pts: ({ x: number; y: number } | undefined)[]): number {
+  let best = Infinity;
+  for (let i = 0; i < pts.length; i++) {
+    const a = pts[i], b = pts[i + 1] ?? (pts.length === 1 ? a : undefined);
+    if (!a || !b) continue;
+    const dx = b.x - a.x, dy = b.y - a.y, l2 = dx * dx + dy * dy;
+    const t = l2 ? Math.max(0, Math.min(1, ((p.x - a.x) * dx + (p.y - a.y) * dy) / l2)) : 0;
+    best = Math.min(best, Math.hypot(p.x - a.x - t * dx, p.y - a.y - t * dy));
+  }
+  return best;
+}
+const inPoly = (p: { x: number; y: number }, poly: { x: number; y: number }[]) => {
+  let inside = false;
+  for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+    const a = poly[i]!, b = poly[j]!;
+    if ((a.y > p.y) !== (b.y > p.y) && p.x < ((b.x - a.x) * (p.y - a.y)) / (b.y - a.y) + a.x) inside = !inside;
+  }
+  return inside;
+};
+
+/**
+ * Ink on the 3D view (Niulang D0019): drawn with Draw like any window's ink, kept with the camera. Ink of
+ * another camera is drawn here, lighter (alpha 0.18), with "Older ink from N other views · Back to view N" (D0081;
+ * back after D0085's trial, Niulang D0128: no fade-in near the camera and no camera snap on release).
+ */
+export function ViewInk({ ink, host, cam }: { ink: InkStore; host: React.RefObject<HTMLDivElement | null>; cam: number }) {
+  const s = useNiulang();
+  const model = s.model!;
+  const drawing = useDrawing();
+  const kept = useSyncExternalStore(ink.subscribe, () => ink.marks());
+  const faded = useRef<HTMLCanvasElement>(null);
+  const [hot, setHot] = useState<string>();
+  const [selected, setSelected] = useState<ReadonlySet<string>>(new Set());
+  const [menu, setMenu] = useState<{ x: number; y: number }>();
+  const now = () => {
+    const v = s.viewer.current, el = host.current;
+    if (!v || !el || !el.clientHeight) return undefined;
+    const c = v.getCamera();
+    return viewSpace(model.id, model.title, { position: c.position, target: c.target, up: c.up, fov: c.fov }, [el.clientWidth, el.clientHeight]);
+  };
+  // Keyed by window (two 3D windows may show the same cell, Niulang 0221): each its own draw target and reader.
+  const win = `${s.slot.index}`;
+  useDrawTarget(viewTarget(`view:${win}:${model.id}`, () => host.current, now, model.title, () => ink.marks()));
+  const cur = now();
+  const st = ink as InkStore & Partial<Pick<NiulangInkStore, "addEmbed" | "follows" | "flatten" | "through" | "rewrite">>;
+  // Only the first window open on this cell writes followed ink back (the others draw it where it is).
+  const writer = useSyncExternalStore(ink.subscribe, () => st.follows?.(win, model.id) ?? true);
+
+  // Ink follows its face (Niulang 0222): with every body of the cell (shown or not), after each (re)load.
+  const bodies = useMemo(() => (s.loaded ? s.viewer.current?.inkBodies({ hidden: true }) ?? [] : []), [s.loaded, model.id]);
+  const followed = useMemo(() => followMarks(kept, model.id, bodies), [kept, bodies, model.id]);
+  const marks = followed.marks;
+  const written = useRef(new Set<string>());
+  useEffect(() => {
+    if (!st.rewrite || !writer || !followed.writes.length) return;
+    // Once per mark and place (a write that didn't take isn't tried again in a loop).
+    const todo = followed.writes.filter((w) => {
+      const sig = `${w.mark.id}:${JSON.stringify(w.world.map((x) => [x.points[0], x.lost]))}`;
+      if (written.current.has(sig)) return false;
+      written.current.add(sig);
+      return true;
+    });
+    if (todo.length) void st.rewrite(todo.map((w) => ({ id: w.mark.id, world: w.world, strokes: w.strokes })));
+  }, [followed, writer]);
+
+  const others = useMemo(() => (cur ? otherViews(marks, cur) : []), [marks, cam, s.loaded, model.id, host.current?.clientWidth, host.current?.clientHeight]);
+  // Ink embedded in 3D (Niulang D0220): new ink on this view is read into the model with the bodies shown, by code
+  // (no model, hard rule 1) as it is kept; other cameras' readings are drawn in the model by the view.
+  useEffect(() => {
+    const fn: InkEmbed = (n) => {
+      const v = s.viewer.current;
+      if (!v || !isView(n.space) || n.space.item !== model.id) return undefined;
+      const c = n.space.camera;
+      const camera = { position: [...c.position], target: [...c.target], up: [...(c.up ?? [0, 0, 1])], ...(c.fov ? { fov: c.fov } : {}) };
+      return embedInk({ strokes: strokesForReading(n.strokes, inkPoints, measure), camera, size: [n.space.size[0], n.space.size[1]] }, v.inkBodies());
+    };
+    // Drawn at this window's camera: this window reads it first.
+    const here = (n: Parameters<InkEmbed>[0]) => { const c = now(); return !!c && isView(n.space) && sameCamera(n.space, c); };
+    return st.addEmbed?.(win, model.id, fn, here);
+  }, [ink, model.id, win]);
+  const lines = useMemo(() => (cur ? worldLines(marks, cur, { hot, selected }) : []), [marks, cam, s.loaded, model.id, hot, selected]);
+  useEffect(() => {
+    const v = s.viewer.current;
+    if (!v) return;
+    // While drawing, ghosts step aside as the 2D ones do; ink on the part stays where it is.
+    v.setInk3d(lines.filter((l) => !drawing || l.alpha >= 1).map((l) => ({
+      mark: l.mark, stroke: l.stroke, points: l.points, ...(l.copies ? { copies: l.copies } : {}), color: inkColor(l.color, s.dark), width: l.width, alpha: l.alpha,
+      through: l.through, lost: l.lost, ...(l.hot ? { hot: true } : {}), ...(l.selected ? { selected: true } : {}),
+      ...(l.text ? { text: textPicture(l as WorldLine & { text: NonNullable<WorldLine["text"]> }, s.dark) } : {}),
+    })));
+  }, [lines, drawing, s.dark, s.loaded]);
+  useEffect(() => () => s.viewer.current?.setInk3d([]), []);
+  const reading = cur ? lastReading(marks, cur) : undefined;
+
+  // Picking ink (Niulang 0222): a click near a stroke or on a text selects it (Shift adds); right-click → Show through.
+  const pickAt = (p: { x: number; y: number }): string | undefined => {
+    const v = s.viewer.current, el = host.current;
+    if (!v || !el || !cur) return undefined;
+    let best: { key: string; d: number } | undefined;
+    const take = (key: string, d: number) => { if (d <= PICK_PX && (!best || d < best.d)) best = { key, d }; };
+    for (const l of lines) {
+      const key = strokeKey(l.mark, l.stroke);
+      if (l.text) {
+        const t = textPicture(l as WorldLine & { text: NonNullable<WorldLine["text"]> }, s.dark)!;
+        const n = t.normal, r = t.right;
+        const up = [n[1]! * r[2]! - n[2]! * r[1]!, n[2]! * r[0]! - n[0]! * r[2]!, n[0]! * r[1]! - n[1]! * r[0]!];
+        const o = t.centre ? t.at.map((x, i) => x - r[i]! * t.wMm / 2 + up[i]! * t.hMm / 2) : t.at;
+        const corner = (a: number, b: number) => v.project(o.map((x, i) => x + r[i]! * a * t.wMm - up[i]! * b * t.hMm) as [number, number, number]);
+        const poly = [corner(0, 0), corner(1, 0), corner(1, 1), corner(0, 1)];
+        if (poly.every(Boolean) && inPoly(p, poly as { x: number; y: number }[])) take(key, 0);
+        continue;
+      }
+      for (const pts of [l.points, ...(l.copies ?? [])]) take(key, nearLine(p, pts.map((q) => v.project(q as [number, number, number]))));
+    }
+    // This camera's own ink is drawn flat as drawn: nothing to pick (Show through changes nothing there).
+    return (best as { key: string } | undefined)?.key;
+  };
+  const pickRef = useRef(pickAt);
+  pickRef.current = pickAt;
+  const selRef = useRef(selected);
+  selRef.current = selected;
+  useEffect(() => {
+    const v = s.viewer.current;
+    if (!v) return;
+    v.onInkClick = (p, shift) => {
+      const k = pickRef.current(p);
+      if (!k) {
+        if (selRef.current.size && !shift) setSelected(new Set());
+        return false;
+      }
+      setSelected((cur) => {
+        if (!shift) return new Set([k]);
+        const next = new Set(cur);
+        if (next.has(k)) next.delete(k);
+        else next.add(k);
+        return next;
+      });
+      return true;
+    };
+    v.onInkMenu = (p, client) => {
+      const k = pickRef.current(p);
+      if (!k) return false;
+      if (!selRef.current.has(k)) setSelected(new Set([k]));
+      setMenu({ x: client.x, y: client.y });
+      return true;
+    };
+    v.inkAt = (p) => !!pickRef.current(p);
+    return () => { v.onInkClick = undefined; v.onInkMenu = undefined; v.inkAt = undefined; };
+  }, [s.viewer.current, s.loaded]);
+  useEffect(() => {
+    if (!menu && !selected.size) return;
+    const key = (e: KeyboardEvent) => { if (e.key === "Escape") { setMenu(undefined); setSelected(new Set()); } };
+    const away = () => setMenu(undefined);
+    window.addEventListener("keydown", key);
+    window.addEventListener("pointerdown", away);
+    return () => { window.removeEventListener("keydown", key); window.removeEventListener("pointerdown", away); };
+  }, [menu, selected]);
+  const chosen = [...selected].map((k) => { const [mark, stroke] = k.split("\u0001") as [string, string]; return { mark, stroke }; });
+  const isThrough = (c: { mark: string; stroke: string }) => !!(marks.find((m) => m.id === c.mark) as ViewInkMark | undefined)?.world?.find((w) => w.stroke === c.stroke)?.through;
+  const allThrough = chosen.length > 0 && chosen.every(isThrough);
+
+  useEffect(() => {
+    const c = faded.current, el = host.current;
+    if (!c || !el) return;
+    const w = el.clientWidth, h = el.clientHeight, dpr = window.devicePixelRatio || 1;
+    c.width = w * dpr;
+    c.height = h * dpr;
+    const ctx = c.getContext("2d");
+    if (!ctx) return;
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.clearRect(0, 0, w, h);
+    if (drawing) return;
+    // Older ink (Niulang D0081): lighter than before, so it reads as from another view, not as today's drawing;
+    // the view whose pill is hovered stronger (Niulang 0222).
+    const rect = { left: 0, top: 0, width: w, height: h };
+    for (const o of others) {
+      ctx.globalAlpha = o.key === hot ? HOT_ALPHA : GHOST_ALPHA;
+      for (const m of o.marks) for (const st2 of m.strokes) drawStroke(ctx, st2, (p) => viewToClient(o.space, rect, p), h / (o.space.size[1] || 1), s.dark);
+    }
+  }, [others, drawing, s.dark, hot]);
+
+  return (
+    <>
+      <canvas ref={faded} className="nl-faded-ink" aria-hidden data-testid="faded-ink" data-count={others.reduce((n, o) => n + o.marks.length, 0)} data-alpha={GHOST_ALPHA} data-in-model={lines.length} data-texts={lines.filter((l) => l.text).length} data-through={lines.filter((l) => l.through).length} data-selected={selected.size} data-lost={lines.filter((l) => l.lost).length} />
+      {reading && (
+        <div className="nl-ink-read" data-testid="ink-read" title={reading.words.join("\n")}>
+          <span className="muted">In 3D:</span> <span className="nl-ink-read-words">{reading.words.join("; ")}</span>
+          {st.flatten && <button type="button" className="chip" data-testid="ink-keep-flat" onClick={() => void st.flatten!(reading.mark).catch((e: unknown) => s.setError(String(e)))} title="Read wrong? Keep this drawing as 2D ink on this view, as before (it shows faded from other cameras)">Keep it flat</button>}
+        </div>
+      )}
+      {others.length > 0 && !drawing && (
+        <div className="nl-back-views" data-testid="back-views">
+          <span className="muted" title="Drawn with the camera somewhere else: on the part it is drawn where it lies; ink with no place in the model (older, or kept flat) is faded. Hover a view to light its ink; click to turn the camera back. Clear (in Draw) erases the ink at every camera; Undo brings it back">Older ink from {others.length === 1 ? "another view" : `${others.length} other views`} · back to</span>
+          {others.map((o) => (
+            <button key={o.key} type="button" className={`chip${o.key === hot ? " on" : ""}`} data-testid="back-view" data-view={o.key}
+              onClick={() => s.viewer.current?.setCamera(o.space.camera)} onMouseEnter={() => setHot(o.key)} onMouseLeave={() => setHot(undefined)} onFocus={() => setHot(o.key)} onBlur={() => setHot(undefined)} title={o.description}>
+              {o.colors.map((c) => <span key={c} className="dot" aria-hidden style={{ background: inkColor(c, s.dark) }} />)}
+              {o.name}
+            </button>
+          ))}
+        </div>
+      )}
+      {menu && chosen.length > 0 && (
+        <div className="ctx-menu" role="menu" data-testid="ink-menu" style={{ left: menu.x, top: menu.y }} onPointerDown={(e) => e.stopPropagation()}>
+          <div className="menu-label">{chosen.length === 1 ? "1 ink stroke" : `${chosen.length} ink strokes`}</div>
+          {st.through && (
+            <button type="button" role="menuitem" data-testid="ink-show-through" title="Draw it see-through where the part is in front of it (kept with the ink)"
+              onClick={() => { setMenu(undefined); void st.through!(chosen, !allThrough).catch((e: unknown) => s.setError(String(e))); }}>
+              {allThrough ? "Stop showing through" : "Show through"}
+            </button>
+          )}
+          <button type="button" role="menuitem" onClick={() => { setMenu(undefined); setSelected(new Set()); }}>Clear the selection</button>
+        </div>
+      )}
+    </>
+  );
+}

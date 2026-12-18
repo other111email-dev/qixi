@@ -1,0 +1,24 @@
+{
+  "name": "@zhinu/agent",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Zhin\u00fc's agent tools (shared by the MCP bridge and the built-in chat) and the chat agent with model providers (Node host)",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@anthropic-ai/sdk": "^1.3.0",
+    "@zhinu/board": "workspace:*",
+    "@zhinu/core": "workspace:*",
+    "immer": "^11.2.9",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@types/node": "^24.19.2"
+  }
+}

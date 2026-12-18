@@ -1,0 +1,330 @@
+/**
+ * Where the open design comes from:
+ * - "live": a session on the dev/desktop server, shared with agents (D0004).
+ *   Changes arrive as patches and are applied here, so every client stays in sync.
+ *   Each window has its own open design (D0189): another window opening a
+ *   different design doesn't switch this one; an agent working with this window does.
+ * - "offline": no server (e.g. the phone web app): the design is imported in
+ *   the browser (D0019, D0020); no agents. KiCad files opened from the device
+ *   are kept there and edited with the engine running in the page (local.ts, D0051).
+ *   Offline opens nothing by itself (D0076): the person picks a design kept on
+ *   this device or opens a file, so a preview is never mistaken for the session.
+ */
+import { LOCAL_PREFIX, localDesigns, localSession, openStored } from "./local.ts";
+import { type Actor, type CommandCall, connectSession, type Presence, type Project, type SessionClient, unshareLibSymbols } from "@zhinu/core";
+import { importKicadSchematic } from "@zhinu/kicad-io";
+import { applyPatches, enablePatches } from "immer";
+import { useEffect, useRef, useState } from "react";
+import { requestedRole } from "./role.ts";
+
+enablePatches();
+
+export interface DesignEntry {
+  id: string;
+  label: string;
+  root?: string;
+  /** Where it lives (cells.list, absolute): matched with Niulang's cells to open a view there (Q0029). */
+  folders?: string[];
+}
+
+export interface ActivityItem {
+  seq: number;
+  actor: Actor;
+  summary: string[];
+  at: string;
+}
+
+export interface DesignSource {
+  mode: "connecting" | "live" | "offline";
+  me?: Actor;
+  client?: SessionClient;
+  designs: DesignEntry[];
+  designId: string;
+  open(id: string): void;
+  /** Read the list of cells again (a cell made without opening it: Add a cell… in the Workspace, batch 30 e6). */
+  refreshDesigns(): Promise<void>;
+  project?: Project;
+  /** KiCad source text of the sheets loaded so far: all of them on this device, on demand from a server (D0197). */
+  sources: Map<string, string>;
+  /** One sheet's KiCad source text, fetched from the session the first time (undefined: the design has none). */
+  loadSource(file: string): Promise<string | undefined>;
+  presence: Presence[];
+  activity: ActivityItem[];
+  status: string;
+  /**
+   * Offline because a Qixi server answered but its session turned this device away (it only accepts
+   * the computer it runs on, packages/server/src/index.ts): e.g. a phone on the LAN. The page says how
+   * to connect instead of showing previews of the server's designs (D0076).
+   */
+  refused: boolean;
+  /** Offline (e.g. the phone app): view KiCad files from the device, imported in the browser (D0045). */
+  openLocal(files: File[]): void;
+  /** Offline: a new design made in the page (e.g. drawn from a netlist), run by these commands and kept on the device (D0051, D0054). */
+  openProject(name: string, project: Project, commands: CommandCall[]): void;
+}
+
+/** The root of a set of .kicad_sch files: the one no other file uses as a sub-sheet. */
+export function rootOf(texts: Map<string, string>): string {
+  const names = [...texts.keys()];
+  const used = new Set<string>();
+  for (const t of texts.values()) for (const m of t.matchAll(/\(property "Sheetfile" "([^"]+)"/g)) used.add(m[1]!.split("/").pop()!);
+  return names.find((n) => !used.has(n)) ?? names[0]!;
+}
+
+/**
+ * `scoped`: a window's own connection (batch 25 L7, D0456): a dock window on another cell than the page's front one
+ * opens a session connection of its own, so the server keeps its cell apart as it does a browser window's (D0189).
+ * It never touches the page's URL, picks no default and never falls back to designs on this device. `enabled`: it
+ * connects only once it is needed.
+ */
+export interface SourceOptions {
+  scoped?: boolean;
+  enabled?: boolean;
+}
+
+export function useDesignSource(initialId: string, opts: SourceOptions = {}): DesignSource {
+  const scoped = !!opts.scoped;
+  const enabled = opts.enabled ?? true;
+  const [mode, setMode] = useState<DesignSource["mode"]>("connecting");
+  const [me, setMe] = useState<Actor>();
+  const [client, setClient] = useState<SessionClient>();
+  const [designs, setDesigns] = useState<DesignEntry[]>([]);
+  /** The design this page wants shown (from its URL, its own choice, or the session switching). */
+  const wanted = useRef<string | undefined>(initialId || undefined);
+  const [designId, setDesignId] = useState(initialId);
+  const [project, setProject] = useState<Project>();
+  const [sources, setSources] = useState<Map<string, string>>(new Map());
+  const [presence, setPresence] = useState<Presence[]>([]);
+  const [activity, setActivity] = useState<ActivityItem[]>([]);
+  const [status, setStatus] = useState("Connecting…");
+  const [refused, setRefused] = useState(false);
+  const projectRef = useRef<Project>(undefined);
+  projectRef.current = project;
+
+  // Connect to the live session if there is one; otherwise go offline.
+  useEffect(() => {
+    if (!enabled) return;
+    let cancelled = false;
+    let conn: SessionClient | undefined;
+    (async () => {
+      // A Qixi server answers this; a plain static host (the installed web app, D0045) doesn't, and one that
+      // refuses this device answers 403.
+      const who = await fetch("/api/whoami").then((r) => (r.ok ? (r.json() as Promise<{ name?: string }>) : undefined)).catch(() => undefined);
+      const name = who?.name ?? "";
+      const role = requestedRole();
+      const actor: Actor = { kind: "human", id: name || "Guest", ...(role ? { role } : {}) };
+      try {
+        const proto = location.protocol === "https:" ? "wss" : "ws";
+        // With our server there, wait for its socket: on a busy computer (the desktop app starting while a build
+        // runs) the handshake took over 3 s, and the page went offline for good. Without one, fall back quickly.
+        // A window's own connection says so: the server never takes it for the window the person used last (D0456).
+        conn = await connectSession(`${proto}://${location.host}/rpc`, actor, WebSocket, who ? 30_000 : 3000, undefined, scoped ? { scoped: true } : undefined);
+        if (cancelled) return conn.close();
+        setMe(actor);
+        setClient(conn);
+        setMode("live");
+        setDesigns(await conn.call("cells.list", {}));
+        // A page whose URL names no design opens the one opened last in the session (each window has its own, D0189).
+        const recent = conn.hello.designId ?? conn.hello.recentDesignId;
+        if (recent && !wanted.current && !scoped) setDesignId(recent);
+      } catch {
+        if (cancelled) return;
+        if (scoped) return void (setMode("offline"), setStatus("Not connected"));
+        setMe(actor);
+        setMode("offline");
+        // A Qixi server that lists designs is there, but its session refused us (another machine): don't
+        // offer read-only previews of its designs, which look like the real thing (D0076). Only designs kept
+        // on this device (D0051) are listed; nothing opens until the person picks one.
+        // (Its API answers other machines with { refused: true }; a plain static server has no API.)
+        const server = await fetch("/api/designs").then((r) => r.json()).then((x: { refused?: boolean }) => x?.refused === true, () => false);
+        if (cancelled) return;
+        setRefused(server);
+        setStatus(server ? "Not connected: Zhinü on that computer only accepts connections from itself" : "Offline: open a design kept on this device, or a KiCad file");
+        setDesigns(await localDesigns());
+      }
+    })();
+    return () => {
+      cancelled = true;
+      conn?.close();
+    };
+  }, [enabled]);
+
+  // Live: follow the session (opened designs, changes, presence).
+  useEffect(() => {
+    if (!client) return;
+    // Loads can overlap (the session switches design while one is still loading): only the newest may land,
+    // and only for the design this page asked for (or the session announced), never an older one.
+    let generation = 0;
+    /** The engine runs in this page (no server, D0051). */
+    const local = client.hello.connection === "local";
+    const reload = async () => {
+      const mine = ++generation;
+      const stale = () => mine !== generation;
+      // Library symbols once, not per sheet (batch-6 B); put back into the sheets here (the same objects).
+      const st = await client.call("state.get", { shareLibSymbols: true });
+      if (!st || stale() || (wanted.current && st.designId !== wanted.current)) return;
+      setProject(st.libSymbols ? unshareLibSymbols(st.project, st.libSymbols) : st.project);
+      setDesignId(st.designId);
+      const history = await client.call("query.history", {});
+      if (stale()) return;
+      setActivity(history.flatMap((b) => [{ seq: b.batch, actor: b.actor, summary: b.changes.map((c) => c.text), at: b.to }]).slice(-50));
+      // KiCad source text, if the design came from KiCad (designs made in Zhinü have none). From a server it's
+      // fetched when a file is opened (loadSource), not here (D0197): vme-wren's is 19.6 MB, held twice.
+      const src = new Map<string, string>();
+      for (const file of local ? Object.keys(st.project.sheets) : []) {
+        const text = await client.call("source.get", { file }).then((r) => r.text, () => undefined);
+        if (text !== undefined) src.set(file, text);
+      }
+      if (stale()) return;
+      setSources(src);
+      if (local) return setStatus(`On this device: ${st.project.name} (edits are kept here; Export downloads KiCad files)`);
+      // A design may have just been created: keep the list current. Only the newest load may set it: an older
+      // one landing after the session switched this window (an agent's design.open) re-ran "Open the chosen
+      // design" with the old designId and sent the window back (two-designs.spec after faults.spec, batch 5).
+      const list = await client.call("cells.list", {}).catch(() => [] as DesignEntry[]);
+      if (stale()) return;
+      setDesigns(list);
+      // No "Live: <design>" text any more (D0438): the design picker on the left says which design is open. The status
+      // slot is for what needs saying (errors, offline, on this device).
+      setStatus("");
+    };
+    const offs = [
+      // A cell made or removed without opening it (Add a cell… only adds it to the Workspace, batch 30 e6; an agent, the
+      // CLI): the list of cells follows, so its name and Find a cell… know it.
+      client.on("kbChanged", (c) => {
+        if (c.items.created.length || c.items.removed.length) void client.call("cells.list", {}).then((l) => setDesigns(l), () => undefined);
+      }),
+      client.on("opened", (e) => {
+        wanted.current = e.designId; // this window's design changed (here, or an agent working with it switched it): follow
+        // This window is on it already: it must not send design.open for it again, which, arriving after a
+        // newer switch, would take the window back to this older design.
+        client.hello.designId = e.designId;
+        void reload();
+      }),
+      client.on("txn", (t) => {
+        // Apply in order to the latest state (several changes can arrive before React re-renders).
+        setProject((p) => {
+          if (!p) return p;
+          try {
+            return applyPatches(p, t.patches);
+          } catch {
+            // Out of step (e.g. a change for a design this page hasn't loaded yet): load the whole state again.
+            void reload();
+            return p;
+          }
+        });
+        setActivity((a) => [...a, { seq: t.seq, actor: t.actor, summary: t.summary, at: new Date().toISOString() }].slice(-50));
+      }),
+      client.on("presence", setPresence),
+    ];
+    if (client.hello.designId) void reload();
+    if (!local)
+      void client.closed.then(() => {
+        setMode("offline");
+        setStatus("Disconnected from the session");
+      });
+    return () => offs.forEach((off) => off());
+  }, [client]);
+
+  // Pick a default design once the list is known (live only: offline opens nothing by itself, D0076).
+  useEffect(() => {
+    if (scoped || mode !== "live" || !designs.length || designId) return;
+    setDesignId(designs.find((d) => d.id.endsWith("ecc83"))?.id ?? designs[0]!.id);
+  }, [mode, designs, designId]);
+
+  // Open the chosen design. Only a new choice (or a new connection) opens one: when only the design list or the
+  // mode changed, the session may have moved this window meanwhile (an agent's design.open, whose "opened" can
+  // arrive between a render and this effect), and sending the old choice again took the window back
+  // (two-designs.spec in batch 5's full run: the window went to fixture/buses and straight back to rc_filter).
+  const asked = useRef<{ designId?: string; client?: unknown }>({});
+  useEffect(() => {
+    if (!designId || mode === "connecting") return;
+    if (mode === "live" && client) {
+      const again = asked.current.designId === designId && asked.current.client === client;
+      asked.current = { designId, client };
+      if (projectRef.current && client.hello.designId === designId) return;
+      if (again) return;
+      setStatus("Opening…");
+      wanted.current = designId;
+      client.call("cell.open", { id: designId }).catch((e: Error) => setStatus(`Error: ${e.message}`));
+      client.hello.designId = designId;
+      return;
+    }
+    // A design kept on this device: run it here (D0051).
+    if (designId.startsWith(LOCAL_PREFIX)) {
+      if (client?.hello.designId === designId) return;
+      let cancelled = false;
+      void openStored(designId.slice(LOCAL_PREFIX.length), me ?? { kind: "human", id: "Guest" }).then((r) => {
+        if (cancelled) return;
+        if (!r) return setStatus(`Not on this device any more: ${designId.slice(LOCAL_PREFIX.length)}`);
+        wanted.current = designId;
+        setClient(r.client);
+      }, (e: Error) => setStatus(`Error: ${e.message}`));
+      return () => {
+        cancelled = true;
+      };
+    }
+    // Offline, only designs kept on this device open (D0076); the server's designs need the live session.
+  }, [designId, mode, client, designs]);
+
+  useEffect(() => {
+    if (designId && !scoped) history.replaceState(null, "", `?design=${encodeURIComponent(designId)}${requestedRole() ? `&role=${requestedRole()}` : ""}`);
+  }, [designId]);
+
+  return {
+    mode, me, client, designs, designId, project, sources, presence, activity, status, refused,
+    loadSource: async (file) => {
+      const had = sources.get(file);
+      if (had !== undefined || !client) return had;
+      const text = await client.call("source.get", { file }).then((r) => r.text, () => undefined);
+      if (text !== undefined && client.hello.designId === designId) setSources((m) => new Map(m).set(file, text));
+      return text;
+    },
+    open: (id) => setDesignId(id),
+    refreshDesigns: async () => {
+      if (client && mode === "live") await client.call("cells.list", {}).then((l) => setDesigns(l), () => undefined);
+    },
+    openProject: (wantName, project, commands) => {
+      void (async () => {
+        const taken = new Set((await localDesigns()).map((x) => x.id.slice(LOCAL_PREFIX.length)));
+        let name = wantName;
+        for (let n = 2; taken.has(name); n++) name = `${wantName} (${n})`;
+        const id = `${LOCAL_PREFIX}${name}`;
+        const client = localSession(name, project, new Map(), me ?? { kind: "human", id: "Guest" });
+        await client.call("dispatch", { commands });
+        wanted.current = id;
+        setDesigns((ds) => [{ id, label: `📱 ${name}` }, ...ds]);
+        setDesignId(id);
+        setClient(client);
+      })().catch((e: Error) => setStatus(`Error: ${e.message}`));
+    },
+    openLocal: (files) => {
+      void (async () => {
+        const texts = new Map<string, string>();
+        for (const f of files) if (f.name.endsWith(".kicad_sch")) texts.set(f.name, await f.text());
+        if (!texts.size) return setStatus("Choose .kicad_sch files (the main sheet and any sub-sheets).");
+        try {
+          const root = rootOf(texts);
+          // Sub-sheets are looked up by file name among the chosen files.
+          const project = await importKicadSchematic(root, async (path) => {
+            const text = texts.get(path.split("/").pop()!);
+            if (text === undefined) throw new Error(`Also choose ${path} (a sub-sheet of ${root})`);
+            return text;
+          });
+          // Kept on this device and editable here (D0051).
+          const taken = new Set((await localDesigns()).map((x) => x.id.slice(LOCAL_PREFIX.length)));
+          const base = root.replace(/\.kicad_sch$/, "");
+          let name = base;
+          for (let n = 2; taken.has(name); n++) name = `${base} (${n})`;
+          const id = `${LOCAL_PREFIX}${name}`;
+          wanted.current = id;
+          setDesigns((ds) => [{ id, label: `📱 ${name}` }, ...ds]);
+          setDesignId(id);
+          setClient(localSession(name, project, texts, me ?? { kind: "human", id: "Guest" }));
+        } catch (e) {
+          setStatus(`Error: ${(e as Error).message}`);
+        }
+      })();
+    },
+  } as DesignSource;
+}

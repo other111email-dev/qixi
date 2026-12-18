@@ -1,0 +1,23 @@
+{
+  "name": "@zhinu/kb-zhinu",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Opens a knowledge base with Zhinü's plugin: finds the designs in it, loads them, maps their knowledge into the graph (D0108, D0109)",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@zhinu/core": "workspace:*",
+    "@zhinu/kb": "workspace:*",
+    "@zhinu/kb-host": "workspace:*"
+  },
+  "devDependencies": {
+    "@types/node": "^24.19.2",
+    "@zhinu/kicad-io": "workspace:*"
+  }
+}

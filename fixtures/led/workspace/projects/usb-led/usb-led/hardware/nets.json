@@ -1,0 +1,9 @@
+{
+  "GND": {
+    "powered": {
+      "at": "2026-12-01T08:20:02.464Z",
+      "by": "claude-opus-5-5 via anthropic (dry-run-2-93f9b929)",
+      "why": "GND comes in on the USB connector J1"
+    }
+  }
+}

@@ -1,0 +1,13 @@
+# Written by Zhinü (Qixi Q0011): history months' lines are unique, so git keeps both sides' (union); view and
+# knowledge files merge object by object with the qixi driver (`zhinu kb git-setup` registers it in each clone; without
+# it git merges them line by line, which still works for different objects); other .jsonl (tables, numbered logs) by line.
+**/history/[0-9][0-9][0-9][0-9]-[0-9][0-9].jsonl merge=union
+schematic.jsonl merge=qixi
+layout.jsonl merge=qixi
+3d.jsonl merge=qixi
+assembly.jsonl merge=qixi
+knowledge.jsonl merge=qixi
+vocabulary.jsonl merge=qixi
+table.jsonl merge=text
+*.jsonl text eol=lf
+**/views/schematic/kicad/*.kicad merge=binary

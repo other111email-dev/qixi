@@ -1,0 +1,41 @@
+/**
+ * The key strip (D0262): words + keys for what the person is doing now, 6–8 of them, never a toolbar of
+ * icons. Hideable per person (✕), back from the hotkey index (Shift+?) or Settings. Its last entry opens the index (Shift+?, D0373; labelled so since batch 18 item 8). Clicking an entry runs
+ * it, so it is also a gentle way to learn the key. Styles: `.key-strip` in @qixi/ui style.css.
+ */
+import { showCombo } from "@zhinu/core";
+import { useDrawing } from "../ink/draw-mode.ts";
+import { openHotkeyIndex, setKeyStripHidden, stripFor, useCommandsVersion, useKeyStripHidden } from "./registry.ts";
+
+export function KeyStrip({ situation: own, label: ownLabel }: { situation: string; /** What the strip is about ("Path", "Parts selected"), shown first. */ label?: string }) {
+  useCommandsVersion();
+  const hidden = useKeyStripHidden();
+  // While drawing, the draw tool's keys (batch 18 item 11, Zhinü D0384); the app's come back after Done.
+  const drawing = useDrawing();
+  const situation = drawing ? "drawing" : own;
+  const label = drawing ? "Drawing" : ownLabel;
+  if (hidden) return null;
+  const list = stripFor(situation);
+  return (
+    <div className="key-strip" role="toolbar" aria-label={`Keys${label ? ` for ${label}` : ""}`}>
+      {label && <span className="key-strip-ctx">{label}:</span>}
+      {list.map((c) => {
+        const off = c.disabled?.();
+        return (
+          <button key={c.id} type="button" className={`chip key-strip-k${c.active?.() ? " on" : ""}`} disabled={!!off} title={off ? `${c.title}: ${off}` : c.title} aria-pressed={c.active ? !!c.active() : undefined} onClick={() => c.run()}>
+            {c.short ?? c.title}
+            {c.key && <kbd>{showCombo(c.key)}</kbd>}
+          </button>
+        );
+      })}
+      {/* The one way to every key and command (D0373): the hotkey index, `?`. */}
+      <button type="button" className="chip key-strip-k" title="Every key and command, by its words (Shift+?)" onClick={() => openHotkeyIndex()}>
+        {/* Shift+? spelt out (batch 18 item 8; Ben, 2026-11-28: "labelling button with Shift+? might be more clear"). */}
+        Keys and commands <kbd>Shift+?</kbd>
+      </button>
+      <button type="button" className="mini key-strip-hide" title="Hide the key strip (Shift+? brings it back)" aria-label="Hide the key strip" onClick={() => setKeyStripHidden(true)}>
+        Hide ✕
+      </button>
+    </div>
+  );
+}

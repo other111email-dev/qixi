@@ -1,0 +1,184 @@
+{
+  "format": "zhinu-enriched-netlist",
+  "version": 2,
+  "design": "usb-led",
+  "parts": [
+    {
+      "ref": "D1",
+      "value": "red",
+      "libId": "jlc:KT-0603R",
+      "footprint": "LED_SMD:LED_0603_1608Metric",
+      "blocks": [],
+      "groups": [],
+      "facts": [],
+      "inherited": [],
+      "pins": [
+        {
+          "pin": "1",
+          "name": "K",
+          "net": "GND",
+          "facts": [],
+          "inherited": []
+        },
+        {
+          "pin": "2",
+          "name": "A",
+          "net": "Net-(D1-A)",
+          "facts": [],
+          "inherited": []
+        }
+      ]
+    },
+    {
+      "ref": "J1",
+      "value": "USB-C power",
+      "libId": "jlc:TYPE-C-6P-C456012",
+      "footprint": "Connector_USB:USB_C_Receptacle_GCT_USB4125-xx-x_6P_TopMnt_Horizontal",
+      "blocks": [],
+      "groups": [],
+      "facts": [],
+      "inherited": [],
+      "pins": [
+        {
+          "pin": "A5",
+          "name": "CC1",
+          "net": "unconnected-(J1-CC1-PadA5)",
+          "facts": [],
+          "inherited": []
+        },
+        {
+          "pin": "A9",
+          "name": "VBUS",
+          "net": "/VBUS",
+          "facts": [],
+          "inherited": []
+        },
+        {
+          "pin": "A12",
+          "name": "GND",
+          "net": "GND",
+          "facts": [],
+          "inherited": []
+        },
+        {
+          "pin": "B5",
+          "name": "CC2",
+          "net": "unconnected-(J1-CC2-PadB5)",
+          "facts": [],
+          "inherited": []
+        },
+        {
+          "pin": "B9",
+          "name": "VBUS",
+          "net": "/VBUS",
+          "facts": [],
+          "inherited": []
+        },
+        {
+          "pin": "B12",
+          "name": "GND",
+          "net": "GND",
+          "facts": [],
+          "inherited": []
+        },
+        {
+          "pin": "S1",
+          "name": "SHIELD",
+          "net": "GND",
+          "facts": [],
+          "inherited": []
+        }
+      ]
+    },
+    {
+      "ref": "R1",
+      "value": "1k",
+      "libId": "jlc:0603WAF1001T5E",
+      "footprint": "Resistor_SMD:R_0603_1608Metric",
+      "blocks": [],
+      "groups": [],
+      "facts": [],
+      "inherited": [],
+      "pins": [
+        {
+          "pin": "1",
+          "name": "",
+          "net": "/VBUS",
+          "facts": [],
+          "inherited": []
+        },
+        {
+          "pin": "2",
+          "name": "",
+          "net": "Net-(D1-A)",
+          "facts": [],
+          "inherited": []
+        }
+      ]
+    }
+  ],
+  "nets": [
+    {
+      "name": "GND",
+      "power": true,
+      "nodes": [
+        "D1.1",
+        "J1.A12",
+        "J1.B12",
+        "J1.S1"
+      ],
+      "blocks": [],
+      "groups": [],
+      "facts": [],
+      "inherited": []
+    },
+    {
+      "name": "Net-(D1-A)",
+      "power": false,
+      "nodes": [
+        "D1.2",
+        "R1.2"
+      ],
+      "blocks": [],
+      "groups": [],
+      "facts": [],
+      "inherited": []
+    },
+    {
+      "name": "unconnected-(J1-CC1-PadA5)",
+      "power": false,
+      "nodes": [
+        "J1.A5"
+      ],
+      "blocks": [],
+      "groups": [],
+      "facts": [],
+      "inherited": []
+    },
+    {
+      "name": "/VBUS",
+      "power": false,
+      "nodes": [
+        "J1.A9",
+        "J1.B9",
+        "R1.1"
+      ],
+      "blocks": [],
+      "groups": [],
+      "facts": [],
+      "inherited": []
+    },
+    {
+      "name": "unconnected-(J1-CC2-PadB5)",
+      "power": false,
+      "nodes": [
+        "J1.B5"
+      ],
+      "blocks": [],
+      "groups": [],
+      "facts": [],
+      "inherited": []
+    }
+  ],
+  "groups": []
+}

@@ -1,0 +1,6 @@
+{
+  "description": "Expected simulation results (hand-calculated, D0122): the oscillator stand-in on Y1 is a 1 MHz square wave from 0 to VCC (5 V); at t = 0 (operating point) it is low. Transient: CLK has a period of 1 µs and swings 0…5 V (less the 10 Ω output resistance against R1's 10k).",
+  "standIns": { "Y1": "oscillator" },
+  "freq": 1000000,
+  "op": { "/VCC": 5, "/CLK": 0 }
+}

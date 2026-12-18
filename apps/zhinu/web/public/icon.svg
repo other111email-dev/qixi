@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128">
+  <rect x="4" y="4" width="120" height="120" rx="26" fill="#b5532a"/>
+  <!-- threads of a loom -->
+  <g stroke="#fbe9dc" stroke-width="3" opacity="0.35">
+    <line x1="24" y1="20" x2="24" y2="108"/><line x1="40" y1="20" x2="40" y2="108"/>
+    <line x1="88" y1="20" x2="88" y2="108"/><line x1="104" y1="20" x2="104" y2="108"/>
+  </g>
+  <text x="64" y="86" text-anchor="middle" font-size="68" font-family="Noto Serif CJK SC, Noto Sans CJK SC, serif" font-weight="700" fill="#fff8f2">织</text>
+</svg>

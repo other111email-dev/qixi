@@ -1,0 +1,22 @@
+{
+  "name": "@qixi/step",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "STEP reading shared by Zhinü and Niulang: occt-import-js (OpenCascade in WebAssembly, LGPL-2.1, a separate file loaded on first use) into meshes with their B-rep face ranges, and the STEP tree's parts (Zhinü D0066, D0222)",
+  "exports": {
+    ".": "./src/index.ts",
+    "./testing": "./src/testing/solids.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json && tsc -p tsconfig.test.json",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "occt-import-js": "0.0.23"
+  },
+  "devDependencies": {
+    "@types/node": "^24.19.2",
+    "vitest": "^5.0.5"
+  }
+}

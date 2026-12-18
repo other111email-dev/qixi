@@ -1,0 +1,9 @@
+{
+  "about": "The netlist of hand-drawn-led.png (fixtures/porting/build.ts draws it from this circuit). KiCad pin numbers: Battery 1 = +, LED 1 = K, 2 = A.",
+  "nets": [
+    { "name": "BAT+", "pins": ["BT1.1", "SW1.1"] },
+    { "name": "SW", "pins": ["SW1.2", "R1.1"] },
+    { "name": "LED_A", "pins": ["R1.2", "C1.1", "D1.2"] },
+    { "name": "GND", "pins": ["D1.1", "C1.2", "BT1.2"] }
+  ]
+}

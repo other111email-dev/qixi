@@ -1,0 +1,278 @@
+{
+  "0b2d3d02-56c2-46fe-953b-0da5004f88db": {
+    "basis": "F1.1 J1.A4 J1.A9 J1.B4 J1.B9 U3.5",
+    "because": [],
+    "expected": {
+      "max": 2,
+      "method": "estimated",
+      "quantity": "current",
+      "unit": "A"
+    },
+    "kind": "expected",
+    "reconfirmed": [],
+    "sources": [],
+    "target": {
+      "name": "/VBUS_IN",
+      "type": "net"
+    },
+    "text": "Requirement R2: up to 2 A from the upstream connector through F1.",
+    "uuid": "0b2d3d02-56c2-46fe-953b-0da5004f88db"
+  },
+  "3e5a6236-43e4-43fb-a9fe-1f516e812f7c": {
+    "basis": "",
+    "because": [],
+    "kind": "note",
+    "reconfirmed": [],
+    "sources": [],
+    "target": {
+      "id": "0a92f251-b040-4395-95e9-96d85ae74b84",
+      "type": "group"
+    },
+    "text": "R3: each 100 nF decoupling capacitor on the hub chip sits within 2 mm of its supply pin.",
+    "uuid": "3e5a6236-43e4-43fb-a9fe-1f516e812f7c"
+  },
+  "469ad70b-0d74-4830-a8a3-5a8609af0c2d": {
+    "basis": "",
+    "because": [],
+    "kind": "note",
+    "reconfirmed": [],
+    "sources": [],
+    "target": {
+      "id": "0a92f251-b040-4395-95e9-96d85ae74b84",
+      "type": "group"
+    },
+    "text": "R4: USB-C upstream as a device (UFP): 5.1 kΩ pull-downs on CC1 and CC2; ESD protection on every data pair; a resettable fuse on VBUS; 12 MHz crystal; 3.3 V LDO; 2 layers, JLC assembly, about 25–35 parts.",
+    "uuid": "469ad70b-0d74-4830-a8a3-5a8609af0c2d"
+  },
+  "4ba25f9e-7145-41eb-9723-501c8d910882": {
+    "basis": "J3.2 U1.7 U5.3 U5.4 ; J3.3 U1.8 U5.1 U5.6",
+    "because": [],
+    "expected": {
+      "max": 103.5,
+      "method": "datasheet",
+      "min": 76.5,
+      "nominal": 90,
+      "quantity": "differential impedance",
+      "unit": "Ω"
+    },
+    "kind": "expected",
+    "reconfirmed": [],
+    "sources": [],
+    "target": {
+      "id": "3db8ef5b-8b1f-486d-8c9f-28e875453e70",
+      "type": "group"
+    },
+    "text": "USB 2.0 data pair: 90 Ω differential, ±15 % (USB 2.0 §7.1.1); requirement R1.",
+    "uuid": "4ba25f9e-7145-41eb-9723-501c8d910882"
+  },
+  "4e2d8713-3ff8-40c2-b6bf-43b7a232a945": {
+    "basis": "",
+    "because": [],
+    "kind": "note",
+    "reconfirmed": [],
+    "sources": [],
+    "target": {
+      "id": "0a92f251-b040-4395-95e9-96d85ae74b84",
+      "type": "group"
+    },
+    "text": "R2: VBUS from the upstream USB-C connector carries up to 2 A in total to the four downstream ports.",
+    "uuid": "4e2d8713-3ff8-40c2-b6bf-43b7a232a945"
+  },
+  "67d8f1f9-8ac4-4019-ae0d-1461316c017c": {
+    "basis": "J4.2 U1.10 U6.3 U6.4 ; J4.3 U1.11 U6.1 U6.6",
+    "because": [],
+    "expected": {
+      "max": 103.5,
+      "method": "datasheet",
+      "min": 76.5,
+      "nominal": 90,
+      "quantity": "differential impedance",
+      "unit": "Ω"
+    },
+    "kind": "expected",
+    "reconfirmed": [],
+    "sources": [],
+    "target": {
+      "id": "e7fd9bdc-5889-4b7f-8b11-9c65f631a4c5",
+      "type": "group"
+    },
+    "text": "USB 2.0 data pair: 90 Ω differential, ±15 % (USB 2.0 §7.1.1); requirement R1.",
+    "uuid": "67d8f1f9-8ac4-4019-ae0d-1461316c017c"
+  },
+  "81ac1764-a4e1-4030-8fe8-91eea5f204e0": {
+    "basis": "C1.1 C11.1 C12.1 C2.1 F1.2 J2.1 J3.1 J4.1 J5.1 R5.1 U2.1 U2.3 U4.5 U5.5 U6.5 U7.5",
+    "because": [],
+    "expected": {
+      "max": 2,
+      "method": "estimated",
+      "quantity": "current",
+      "unit": "A"
+    },
+    "kind": "expected",
+    "reconfirmed": [],
+    "sources": [],
+    "target": {
+      "name": "VBUS",
+      "type": "net"
+    },
+    "text": "Requirement R2: up to 2 A in total to the four downstream ports.",
+    "uuid": "81ac1764-a4e1-4030-8fe8-91eea5f204e0"
+  },
+  "8a185ad7-43d2-4b32-a88a-a259cf9f90ff": {
+    "basis": "",
+    "because": [],
+    "kind": "note",
+    "reconfirmed": [],
+    "sources": [],
+    "target": {
+      "id": "0a92f251-b040-4395-95e9-96d85ae74b84",
+      "type": "group"
+    },
+    "text": "R1: upstream and each of the four downstream USB D+/D− pairs is a 90 Ω differential pair (USB 2.0 §7.1.1, ±15 %).",
+    "uuid": "8a185ad7-43d2-4b32-a88a-a259cf9f90ff"
+  },
+  "94b61943-8a83-4a65-b4f5-e978f69cd63d": {
+    "basis": "J1.A6 J1.B6 U1.3 U3.1 U3.6 ; J1.A7 J1.B7 U1.2 U3.3 U3.4",
+    "because": [],
+    "expected": {
+      "max": 103.5,
+      "method": "datasheet",
+      "min": 76.5,
+      "nominal": 90,
+      "quantity": "differential impedance",
+      "unit": "Ω"
+    },
+    "kind": "expected",
+    "reconfirmed": [],
+    "sources": [],
+    "target": {
+      "id": "8fb54b89-d0f8-4160-9d99-b715e400e407",
+      "type": "group"
+    },
+    "text": "USB 2.0 data pair: 90 Ω differential, ±15 % (USB 2.0 §7.1.1); requirement R1.",
+    "uuid": "94b61943-8a83-4a65-b4f5-e978f69cd63d"
+  },
+  "ae37a38f-80d9-49f6-9d8b-1427286275c1": {
+    "basis": "Device:C|33p",
+    "because": [],
+    "equation": {
+      "assumptions": [
+        "stray capacitance estimated, not measured"
+      ],
+      "latex": "C_{9} = C_{10} = 2\\,(C_L - C_{stray})",
+      "where": {}
+    },
+    "kind": "equation",
+    "reconfirmed": [],
+    "sources": [],
+    "target": {
+      "id": "91fd5494-889a-4cf5-a0d6-7c7d8161babe",
+      "type": "symbol"
+    },
+    "text": "Crystal load capacitors",
+    "uuid": "ae37a38f-80d9-49f6-9d8b-1427286275c1"
+  },
+  "af82f7b1-899b-47fd-b760-36d9020e7cb2": {
+    "basis": "Device:C|100n ; Device:C|100n ; Device:C|100n ; hub-parts:ZQ2404|ZQ2404",
+    "because": [],
+    "expected": {
+      "max": 2,
+      "method": "estimated",
+      "quantity": "distance",
+      "unit": "mm"
+    },
+    "kind": "expected",
+    "reconfirmed": [],
+    "sources": [],
+    "target": {
+      "id": "6bf45125-e2d0-4d78-81d6-d21b8e784c8f",
+      "type": "group"
+    },
+    "text": "Requirement R3: each 100 nF cap within 2 mm of its U1 VDD33 pin.",
+    "uuid": "af82f7b1-899b-47fd-b760-36d9020e7cb2"
+  },
+  "b0c86fef-20de-45ca-85b5-c6fb9f340b29": {
+    "basis": "C1.1 C11.1 C12.1 C2.1 F1.2 J2.1 J3.1 J4.1 J5.1 R5.1 U2.1 U2.3 U4.5 U5.5 U6.5 U7.5",
+    "because": [],
+    "expected": {
+      "max": 5.25,
+      "method": "datasheet",
+      "min": 4.75,
+      "nominal": 5,
+      "quantity": "voltage",
+      "unit": "V"
+    },
+    "kind": "expected",
+    "reconfirmed": [],
+    "sources": [],
+    "target": {
+      "name": "VBUS",
+      "type": "net"
+    },
+    "text": "USB VBUS 5 V nominal, 4.75–5.25 V at the connector (USB 2.0 §7.2.1).",
+    "uuid": "b0c86fef-20de-45ca-85b5-c6fb9f340b29"
+  },
+  "c67bb89a-2e86-42a6-b621-c5c3ac4ca98d": {
+    "basis": "J5.2 U1.12 U7.3 U7.4 ; J5.3 U1.13 U7.1 U7.6",
+    "because": [],
+    "expected": {
+      "max": 103.5,
+      "method": "datasheet",
+      "min": 76.5,
+      "nominal": 90,
+      "quantity": "differential impedance",
+      "unit": "Ω"
+    },
+    "kind": "expected",
+    "reconfirmed": [],
+    "sources": [],
+    "target": {
+      "id": "5d763c4c-7bcb-4119-a7b5-e062c7c1334d",
+      "type": "group"
+    },
+    "text": "USB 2.0 data pair: 90 Ω differential, ±15 % (USB 2.0 §7.1.1); requirement R1.",
+    "uuid": "c67bb89a-2e86-42a6-b621-c5c3ac4ca98d"
+  },
+  "d016ab0f-d312-470c-a5ed-a26bcb481092": {
+    "basis": "J2.2 U1.5 U4.3 U4.4 ; J2.3 U1.6 U4.1 U4.6",
+    "because": [],
+    "expected": {
+      "max": 103.5,
+      "method": "datasheet",
+      "min": 76.5,
+      "nominal": 90,
+      "quantity": "differential impedance",
+      "unit": "Ω"
+    },
+    "kind": "expected",
+    "reconfirmed": [],
+    "sources": [],
+    "target": {
+      "id": "55f33aaa-2071-467a-89e2-3c3f0fcfbab3",
+      "type": "group"
+    },
+    "text": "USB 2.0 data pair: 90 Ω differential, ±15 % (USB 2.0 §7.1.1); requirement R1.",
+    "uuid": "d016ab0f-d312-470c-a5ed-a26bcb481092"
+  },
+  "f70a15ff-d472-4815-b890-893e6ba29165": {
+    "basis": "C3.1 C4.1 C5.1 C6.1 R4.1 R7.1 R8.1 U1.22 U1.4 U1.9 U2.5",
+    "because": [],
+    "expected": {
+      "max": 3.346,
+      "method": "datasheet",
+      "min": 3.254,
+      "nominal": 3.3,
+      "quantity": "voltage",
+      "unit": "V"
+    },
+    "kind": "expected",
+    "reconfirmed": [],
+    "sources": [],
+    "target": {
+      "name": "+3V3",
+      "type": "net"
+    },
+    "text": "From U2 (TLV733P, ±1.4 % over temperature, datasheet p6).",
+    "uuid": "f70a15ff-d472-4815-b890-893e6ba29165"
+  }
+}

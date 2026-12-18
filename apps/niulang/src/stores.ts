@@ -1,0 +1,264 @@
+/**
+ * Niulang's adapters for the shared workbench (batch 9 items 9, Niulang D0019): ink and whiteboards are
+ * kept in the knowledge base through the session's `kb.ink.*` and `kb.whiteboard.*` (Zhinü D0226), never
+ * written by the app itself (hard rule 3). Portable: `call` is any session client's `call`.
+ */
+import { describePlace, inkSpaceKey, type InkSpace, type InkWorld, type KbInk, type Stroke, type KbWhiteboard, type KbInkMethods, type KbWhiteboardMethods, placeName } from "@zhinu/core";
+import type { InkMark, InkStore, NewInk, WhiteboardStore } from "@qixi/workbench";
+import type { ViewInkMark } from "./view-ink.ts";
+
+type KbMethods = KbInkMethods & KbWhiteboardMethods;
+/** What the stores need of a session client. */
+export type KbCall = <M extends keyof KbMethods>(method: M, params: KbMethods[M]["params"]) => Promise<KbMethods[M]["result"]>;
+/** The session's kbInk event (Zhinü D0349): kept ink or a whiteboard changed, by anyone (an agent's sketch). */
+export type KbInkEvent = { space?: string; whiteboard?: string; item?: string; by: string; across?: string };
+export type KbInkEvents = (fn: (e: KbInkEvent) => void) => () => void;
+
+const markOf = (k: KbInk): ViewInkMark => ({ id: k.id, space: k.space as InkSpace, strokes: k.strokes, by: k.by, origin: k.origin, kept: true, at: k.at, ...(k.world ? { world: k.world } : {}) });
+
+/** Reads a 3D view's new ink into the model (Niulang D0220): the 3D view sets it while it shows an item. */
+export type InkEmbed = (ink: NewInk) => InkWorld[] | undefined;
+
+/** Niulang's ink store: the shared one, plus the 3D view's reading of its ink in the model (Niulang D0220). */
+export type NiulangInkStore = InkStore & {
+  load(): Promise<void>;
+  /**
+   * A 3D window's reader (Niulang 0222), one per window: new view ink of `cell` is read by a window showing that cell
+   * (the one whose camera it was drawn at, `here`, first), so two windows on two cells each read their own. Returns
+   * its removal (a window closing takes out only its own).
+   */
+  addEmbed(window: string, cell: string, fn: InkEmbed, here?: (ink: NewInk) => boolean): () => void;
+  /** Whether this window writes followed ink back for its cell: only the first window open on it (no duplicate writes). */
+  follows(window: string, cell: string): boolean;
+  /** "Keep it flat": the mark's strokes kept again with no place in the model (2D view ink, as before L4). */
+  flatten(id: string): Promise<void>;
+  /** Show through on or off for these strokes (Niulang 0222), through the session (`kb.ink.through`, who and when kept). */
+  through(strokes: { mark: string; stroke: string }[], on: boolean): Promise<void>;
+  /**
+   * Ink that followed its face (Niulang 0222): each mark rewritten in place with its strokes where they are now (still
+   * who drew it, when). Quietly: a write that fails (an older session) leaves the ink where the file says.
+   */
+  rewrite(list: { id: string; world: InkWorld[]; strokes: Stroke[] }[]): Promise<void>;
+};
+
+/** The words for the chat (and agents): the place as before, then each stroke's reading in the model, exact (Niulang D0220). */
+function describeWithWorld(space: InkSpace, marks: InkMark[], info: Parameters<typeof describePlace>[2]): ReturnType<typeof describePlace> {
+  const d = describePlace(space, marks.flatMap((m) => m.strokes), info);
+  const read = marks.flatMap((m) => ((m as ViewInkMark).world ?? []).filter((w) => w.kind !== "flat" && w.words)).map((w) => `- ${w.words}`);
+  return read.length ? { ...d, text: `${d.text}\nIn the model (read by code from the drawing camera, mm):\n${read.join("\n")}` } : d;
+}
+
+/**
+ * Ink kept in the knowledge base, one file per place (`kb.ink.*`). `load()` reads every place with ink;
+ * after each change only that place is read again (the session sends no ink events yet, S1's note).
+ * Ink that isn't kept (`keep: false`) lives in this page only.
+ */
+export function kbInkStore(call: KbCall, events?: KbInkEvents): NiulangInkStore {
+  /** The 3D windows' readers, by window id. */
+  const embeds = new Map<string, { cell: string; fn: InkEmbed; here?: (ink: NewInk) => boolean }>();
+  /** Marks by space key. */
+  const byKey = new Map<string, InkMark[]>();
+  const local: InkMark[] = [];
+  let all: InkMark[] = [];
+  const fns = new Set<() => void>();
+  const changed = () => {
+    all = [...[...byKey.values()].flat(), ...local];
+    for (const f of fns) f();
+  };
+  const keyOf = (id: string) => [...byKey].find(([, l]) => l.some((m) => m.id === id))?.[0];
+  const reread = async (key: string) => {
+    const { ink } = await call("kb.ink.get", { space: key });
+    if (ink.length) byKey.set(key, ink.map(markOf));
+    else byKey.delete(key);
+  };
+  let n = 0;
+  // Someone else's change (an agent sketching from the chat, another window): that place is read again.
+  events?.((e) => {
+    if (e.space) void reread(e.space).then(changed, () => undefined);
+  });
+  /** The reading of new 3D view ink: never in the way of keeping it (a failed reading keeps it flat). */
+  const worldFor = (ink: NewInk): InkWorld[] | undefined => {
+    if (ink.space.type !== "view") return undefined;
+    const cell = (ink.space as { item?: string }).item;
+    const all = [...embeds.values()].filter((e) => e.cell === cell);
+    const here = (e: (typeof all)[number]) => { try { return !!e.here?.(ink); } catch { return false; } };
+    for (const e of [...all.filter(here), ...all.filter((e) => !here(e))]) {
+      try {
+        const w = e.fn(ink);
+        if (w?.length) return w;
+      } catch {
+        // a failing reader keeps it flat (or the next window reads it)
+      }
+    }
+    return undefined;
+  };
+  /** Strokes kept flat at their camera, read into nothing (as "Keep it flat", Niulang D0220). */
+  const flatWorld = (strokes: Stroke[]): InkWorld[] | undefined => (strokes.length ? strokes.map((st) => ({ stroke: st.id, kind: "flat" as const, points: [], words: "" })) : undefined);
+  const store: NiulangInkStore = {
+    addEmbed(window, cell, fn, here) {
+      const e = { cell, fn, ...(here ? { here } : {}) };
+      embeds.set(window, e);
+      for (const f of fns) f();
+      return () => {
+        if (embeds.get(window) !== e) return;
+        embeds.delete(window);
+        for (const f of fns) f();
+      };
+    },
+    follows(window, cell) {
+      const first = [...embeds].find(([, e]) => e.cell === cell)?.[0];
+      return first === undefined || first === window;
+    },
+    async flatten(id) {
+      const key = keyOf(id);
+      const m = key ? byKey.get(key)?.find((x) => x.id === id) : undefined;
+      if (!key || !m) return;
+      const world = m.strokes.map((st) => ({ stroke: st.id, kind: "flat" as const, points: [], words: "" }));
+      // Rewritten in place: still Ben's, drawn when it was (not restamped by whoever pressed the chip).
+      await call("kb.ink.put", { space: key, ink: { space: m.space as unknown as Record<string, unknown>, strokes: m.strokes, world }, replaces: id });
+      await reread(key);
+      changed();
+    },
+    async through(list, on) {
+      const byKey = new Map<string, { marks: Set<string>; strokes: Set<string> }>();
+      for (const { mark, stroke } of list) {
+        const key = keyOf(mark);
+        if (!key) continue;
+        const g = byKey.get(key) ?? { marks: new Set(), strokes: new Set() };
+        g.marks.add(mark);
+        g.strokes.add(stroke);
+        byKey.set(key, g);
+      }
+      for (const [space, g] of byKey) {
+        await call("kb.ink.through", { space, marks: [...g.marks], strokes: [...g.strokes], on });
+        await reread(space);
+      }
+      changed();
+    },
+    async rewrite(list) {
+      const keys = new Set<string>();
+      for (const { id, world, strokes } of list) {
+        const key = keyOf(id);
+        const m = key ? byKey.get(key)?.find((x) => x.id === id) : undefined;
+        if (!key || !m) continue;
+        try {
+          await call("kb.ink.put", { space: key, ink: { space: m.space as unknown as Record<string, unknown>, strokes, world }, replaces: id });
+          keys.add(key);
+        } catch {
+          // an older session, or the ink went meanwhile: it stays where the file says
+        }
+      }
+      for (const k of keys) await reread(k);
+      if (keys.size) changed();
+    },
+    describe(space, marks, target) {
+      const s = space as InkSpace;
+      return describeWithWorld(s, marks, target?.info?.(s) ?? { name: target?.name(s) ?? placeName(s) });
+    },
+    async load() {
+      const { spaces } = await call("kb.ink.list", {});
+      byKey.clear();
+      await Promise.all(spaces.map((s) => reread(s.space)));
+      changed();
+    },
+    marks: () => all,
+    subscribe(fn) {
+      fns.add(fn);
+      return () => void fns.delete(fn);
+    },
+    async add(ink: NewInk, { keep }) {
+      if (!keep) {
+        const id = `local-${++n}`;
+        local.push({ id, space: ink.space, strokes: ink.strokes, by: "human", origin: "human", kept: false, at: new Date().toISOString() });
+        changed();
+        return id;
+      }
+      const key = inkSpaceKey(ink.space);
+      // The global Draw over the 3D view (Qixi Q0030): flat, pinned to its camera; the 3D window's own Ink lies it on the faces.
+      const world = ink.flat ? flatWorld(ink.strokes) : worldFor(ink);
+      const { id } = await call("kb.ink.put", { space: key, ink: { space: ink.space as unknown as Record<string, unknown>, strokes: ink.strokes, ...(world ? { world } : {}) } });
+      await reread(key);
+      changed();
+      return id;
+    },
+    async erase(ids) {
+      const groups = new Map<string, string[]>();
+      for (const id of ids) {
+        const i = local.findIndex((m) => m.id === id);
+        if (i >= 0) {
+          local.splice(i, 1);
+          continue;
+        }
+        const k = keyOf(id);
+        if (k) groups.set(k, [...(groups.get(k) ?? []), id]);
+      }
+      for (const [space, list] of groups) {
+        await call("kb.ink.remove", { space, ids: list });
+        await reread(space);
+      }
+      changed();
+    },
+  };
+  return store;
+}
+
+/**
+ * The cell whose whiteboards the window shows (batch 36 f2): the cell asked for, as soon as it is a known cell (a
+ * whiteboard needs no 3D model, so the window doesn't wait for the 3D open, nor flash "Open a cell" during it); the
+ * open model's cell otherwise. `opening`: a cell is asked for that isn't known yet (the item list still loading).
+ */
+export function whiteboardItem(s: { selected?: string | undefined; items: readonly { id: string }[]; model?: { id: string } | undefined; opening?: { state: string } | undefined }): { item: string | undefined; opening: boolean } {
+  const known = !!s.selected && s.items.some((i) => i.id === s.selected);
+  const item = known ? s.selected : s.model?.id;
+  return { item, opening: !!s.selected && !known && s.opening?.state !== "missing" && s.opening?.state !== "failed" };
+}
+
+/**
+ * The open cell's whiteboards (Qixi Q0031: a whiteboard is a view of a cell, `<cell>/views/whiteboard/`, each board a
+ * page; Niulang D0080 before) through `kb.whiteboard.*` with `item`. No knowledge base whiteboards, and none with no
+ * cell open. Never made by opening the window: ＋ Whiteboard, the Workspace's Add a view… › Whiteboard, or an agent.
+ */
+export function kbWhiteboardStore(call: KbCall, item?: string, events?: KbInkEvents): WhiteboardStore & { close(): void; setItem(item: string | undefined): void } {
+  const fns = new Set<() => void>();
+  const changed = () => {
+    for (const f of fns) f();
+  };
+  // A board changed by anyone (an agent's sketch from the chat, another window): the panel reads again.
+  const off = events?.((e) => (e.whiteboard || e.space?.startsWith("scratch:")) && changed());
+  const at = () => (item ? { item } : {});
+  return {
+    // The cell whose whiteboard view this is (none: nothing to list or add to).
+    get home() {
+      return item;
+    },
+    /** The item open now (the window's); the panel reads again. */
+    setItem(next) {
+      if (next === item) return;
+      item = next;
+      changed();
+    },
+    async list() {
+      const it = item;
+      if (!it) return [];
+      return (await call("kb.whiteboard.list", { item: it })).whiteboards.map(({ id, name }) => ({ id, name }));
+    },
+    // The open cell's board (copied cells share board ids, D0468; batch 35 fix W 1).
+    get: async (id) => (await call("kb.whiteboard.get", { id, ...at() })).whiteboard,
+    async put(board: KbWhiteboard) {
+      // A new board is the item's; one that exists stays where it is (the session keeps its folder).
+      await call("kb.whiteboard.put", { whiteboard: board, ...at() });
+    },
+    async rename(id, name) {
+      await call("kb.whiteboard.rename", { id, name, ...at() });
+    },
+    async remove(id) {
+      await call("kb.whiteboard.remove", { id, ...at() });
+      changed();
+    },
+    subscribe(fn) {
+      fns.add(fn);
+      return () => void fns.delete(fn);
+    },
+    close: () => off?.(),
+  };
+}

@@ -1,0 +1,427 @@
+/**
+ * The ngspice runner (D0098, bundling: Q0048): runs ngspice as a separate
+ * program. Qixi ships its own copy (Q0048); the person's own install is used
+ * when they point at it or when no copy ships with this build.
+ *
+ * Ways in, tried in this order:
+ * 1. $ZHINU_NGSPICE (a program the person chose), in batch mode (`ngspice -b deck.cir`).
+ * 2. Qixi's own copy (bundledNgspiceHome): <home>/bin/ngspice, its code models in
+ *    <home>/lib/ngspice, started with a spinit Qixi writes (bundledSpinit).
+ * 3. `ngspice` on the PATH.
+ * 4. The ngspice shared library ($ZHINU_LIBNGSPICE, else the usual places;
+ *    KiCad installs one) driven by ngspice-shared.py with the system Python
+ *    (standard library only). Still a separate process.
+ *
+ * Either way the deck's .control section runs the analyses and writes ASCII
+ * raw files, which sim-raw.ts reads. Offline; nothing is downloaded.
+ *
+ * Runs go through the job runner (D0251): each shows as a job while it runs,
+ * can be stopped with jobs.cancel, and a stop or a crash comes back as an
+ * error to the caller.
+ */
+import { execFile } from "node:child_process";
+import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { basename, join, relative, resolve } from "node:path";
+import { promisify } from "node:util";
+import { parseRaw, type RawPlot, withoutKbEnv } from "@zhinu/core";
+import { JobError, type JobOwner, jobs } from "../jobs.ts";
+
+const run = promisify(execFile);
+
+export interface NgspiceInfo {
+  available: boolean;
+  /** "ngspice-43", when found. */
+  version?: string;
+  via?: "program" | "shared library";
+  /** The program or library used. */
+  path?: string;
+  /** True when it is Qixi's own copy (Q0048). */
+  bundled?: boolean;
+  /** How to install it, when it isn't found (for this OS). */
+  install?: string;
+}
+
+const HELPER = join(import.meta.dirname, "ngspice-shared.py");
+
+const LIBS: Record<string, string[]> = {
+  linux: ["libngspice.so.0", "libngspice.so", "/usr/lib/x86_64-linux-gnu/libngspice.so.0", "/usr/lib/libngspice.so.0", "/usr/local/lib/libngspice.so", "/usr/lib64/libngspice.so.0"],
+  darwin: ["/opt/homebrew/lib/libngspice.dylib", "/usr/local/lib/libngspice.dylib", "/Applications/KiCad/KiCad.app/Contents/Frameworks/libngspice.dylib"],
+  win32: ["ngspice.dll", "C:\\Program Files\\KiCad\\9.0\\bin\\ngspice.dll", "C:\\Spice64_dll\\dll-vs\\ngspice.dll"],
+};
+
+export function installHint(platform = process.platform): string {
+  switch (platform) {
+    case "darwin":
+      return "Install ngspice with Homebrew: brew install ngspice (or install KiCad 9, which brings the ngspice library). Then press Check again.";
+    case "win32":
+      return "Download ngspice for Windows from https://ngspice.sourceforge.io/download.html and put ngspice.exe on your PATH (or set ZHINU_NGSPICE to it). Then press Check again.";
+    default:
+      return "Install ngspice from your package manager, e.g. sudo apt install ngspice (Debian, Ubuntu) or sudo dnf install ngspice (Fedora). Or set ZHINU_NGSPICE to the ngspice program. Then press Check again.";
+  }
+}
+
+const versionOf = (text: string) => text.match(/ngspice[- ]?(\d+(?:\.\d+)?)/i)?.[1];
+
+/** The folder name of a bundled copy for a system: linux-x64, win32-x64, darwin-arm64 … */
+export const ngspicePlatform = (platform: string = process.platform, arch: string = process.arch) => `${platform}-${arch}`;
+
+/**
+ * Where Qixi's own ngspice is (Q0048), if this build has one: a folder with
+ * bin/ngspice (bin/ngspice_con.exe on Windows) and lib/ngspice/*.cm. Looked for in
+ * $ZHINU_NGSPICE_HOME, then the packaged app's resources (<resources>/ngspice),
+ * then a source checkout's vendor/ngspice/<platform>-<arch> (scripts/stage-ngspice.sh).
+ */
+export function bundledNgspiceHome(env: NodeJS.ProcessEnv = process.env, platform: string = process.platform, arch: string = process.arch): string | undefined {
+  const resources = (process as { resourcesPath?: string }).resourcesPath;
+  const candidates = env["ZHINU_NGSPICE_HOME"]
+    ? [env["ZHINU_NGSPICE_HOME"]]
+    : [...(resources ? [join(resources, "ngspice")] : []), resolve(import.meta.dirname, "../../../../vendor/ngspice", ngspicePlatform(platform, arch))];
+  return candidates.find((h) => existsSync(bundledProgram(h, platform)));
+}
+
+/** The program inside a bundled copy (the console build on Windows: batch mode writes to stdout). */
+export const bundledProgram = (home: string, platform: string = process.platform) => join(home, "bin", platform === "win32" ? "ngspice_con.exe" : "ngspice");
+
+/**
+ * The spinit for a bundled copy (Q0048): ngspice's own (src/spinit.in, ngspice 47) loads its code
+ * models from paths fixed when it was built (C:/Spice64/… on Windows), so Qixi writes one naming the
+ * copy's own lib/ngspice/*.cm with full paths, and starts ngspice with SPICE_SCRIPTS pointing at it
+ * (src/misc/ivars.c: SPICE_SCRIPTS overrides <SPICE_LIB_DIR>/scripts). OSDI stays off, as in ngspice's
+ * spinit: Zhinü loads compiled Verilog-A models itself (pre_osdi, D0132).
+ */
+export function spinitText(cmFiles: string[]): string {
+  return [
+    "* Qixi's spinit for its own ngspice (Q0048), written from ngspice's src/spinit.in",
+    "alias exit quit",
+    "alias acct rusage all",
+    "set x11lineararcs",
+    "set num_threads=8",
+    "unset osdi_enabled",
+    "if $?xspice_enabled",
+    ...cmFiles.map((f) => ` codemodel ${f.replace(/\\/g, "/")}`),
+    "end",
+    "",
+  ].join("\n");
+}
+
+/** Write the spinit for a bundled copy (once per copy) and return its folder, for SPICE_SCRIPTS. */
+function bundledSpinit(home: string): string {
+  const libDir = join(home, "lib", "ngspice");
+  const cms = existsSync(libDir) ? readdirSync(libDir).filter((f) => f.endsWith(".cm")).sort().map((f) => join(libDir, f)) : [];
+  const text = spinitText(cms);
+  const dir = join(tmpdir(), `zhinu-ngspice-scripts-${Buffer.from(home).toString("base64url").slice(-40)}`);
+  const file = join(dir, "spinit");
+  if (!existsSync(file) || readFileSync(file, "utf8") !== text) {
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(file, text);
+  }
+  return dir;
+}
+
+/** The environment a run of this ngspice needs: a bundled copy gets its spinit (Q0048); others inherit the server's. */
+function ngspiceEnv(info: NgspiceInfo): NodeJS.ProcessEnv | undefined {
+  if (!info.bundled || !info.path) return undefined;
+  const home = resolve(info.path, "..", "..");
+  return { ...withoutKbEnv(process.env), SPICE_LIB_DIR: join(home, "share", "ngspice"), SPICE_SCRIPTS: bundledSpinit(home) };
+}
+
+async function tryProgram(bin: string, env?: NodeJS.ProcessEnv): Promise<NgspiceInfo | undefined> {
+  try {
+    const { stdout, stderr } = await run(bin, ["--version"], { timeout: 10_000, ...(env ? { env } : {}) });
+    const v = versionOf(`${stdout}\n${stderr}`);
+    return { available: true, via: "program", path: bin, version: v ? `ngspice-${v}` : "ngspice" };
+  } catch {
+    return undefined;
+  }
+}
+
+async function python(): Promise<string | undefined> {
+  for (const p of process.platform === "win32" ? ["python", "py"] : ["python3", "python"]) {
+    try {
+      const { stdout } = await run(p, ["-I", "-c", "import ctypes,sys;print(sys.version_info[0])"], { timeout: 10_000 });
+      if (stdout.trim() === "3") return p;
+    } catch {
+      // next
+    }
+  }
+  return undefined;
+}
+
+async function tryLibrary(lib: string, py: string): Promise<NgspiceInfo | undefined> {
+  if (lib.includes("/") || lib.includes("\\") ? !existsSync(lib) : false) return undefined;
+  try {
+    const { stdout } = await run(py, ["-I", HELPER, lib, "version"], { timeout: 15_000 });
+    const v = versionOf(stdout);
+    if (!v) return undefined;
+    return { available: true, via: "shared library", path: lib, version: `ngspice-${v}` };
+  } catch {
+    return undefined;
+  }
+}
+
+let cached: { at: number; info: NgspiceInfo; py?: string } | undefined;
+
+/** Find ngspice (cached for a minute; `fresh` looks again, e.g. after installing it). */
+export async function findNgspice(fresh = false): Promise<NgspiceInfo> {
+  if (!fresh && cached && Date.now() - cached.at < 60_000) return cached.info;
+  const env = process.env;
+  let info: NgspiceInfo | undefined;
+  let py: string | undefined;
+  if (env["ZHINU_NGSPICE"] !== "none") {
+    if (env["ZHINU_NGSPICE"]) info = await tryProgram(env["ZHINU_NGSPICE"]);
+    const home = info ? undefined : bundledNgspiceHome(env);
+    if (home) {
+      const bin = bundledProgram(home);
+      const found = await tryProgram(bin, ngspiceEnv({ available: true, bundled: true, path: bin }));
+      if (found) info = { ...found, bundled: true };
+    }
+    if (!info) info = await tryProgram("ngspice");
+  }
+  if (!info && env["ZHINU_LIBNGSPICE"] !== "none") {
+    py = await python();
+    if (py) {
+      for (const lib of env["ZHINU_LIBNGSPICE"] ? [env["ZHINU_LIBNGSPICE"]] : (LIBS[process.platform] ?? [])) {
+        info = await tryLibrary(lib, py);
+        if (info) break;
+      }
+    }
+  }
+  const result = info ?? { available: false, install: installHint() };
+  cached = { at: Date.now(), info: result, ...(py ? { py } : {}) };
+  return result;
+}
+
+export interface NgspiceOutput {
+  plots: RawPlot[];
+  /** ngspice's messages. */
+  log: string;
+}
+
+/** ngspice ≥ 39 knows `.probe alli` (all device currents); older ones only give source currents. */
+export const probesCurrents = (version?: string) => Number(version?.match(/(\d+)/)?.[1] ?? 0) >= 39;
+
+/**
+ * Run a deck (SPICE text ending in .end) with control commands. Each entry of
+ * `runs` is a list of commands (e.g. ["alter R5 = 2k", "op"]); after each, all
+ * vectors are written to one raw file, read back in order.
+ */
+export async function runNgspice(deck: string, runs: string[][], opts: { timeoutMs?: number; osdi?: string[]; saveAll?: { devices: string[] }; job?: JobOwner } = {}): Promise<NgspiceOutput> {
+  const info = await findNgspice();
+  if (!info.available) throw new Error(`ngspice isn't installed. ${info.install ?? installHint()}`);
+  const dir = await mkdtemp(join(tmpdir(), "zhinu-ngspice-"));
+  try {
+    const raw = join(dir, "out.raw").replace(/\\/g, "/");
+    const body = deck.replace(/\n\.end\s*$/i, "\n");
+    const control = [
+      ".control",
+      "set filetype=ascii",
+      "set appendwrite",
+      "set noaskquit",
+      // Compiled Verilog-A models (D0122): pre_ commands run before the circuit is read.
+      ...(opts.osdi ?? []).map((f, i) => `pre_osdi ${pathWithoutSpaces(f, dir, i)}`),
+      ...runs.flatMap((cmds) => [...cmds, `write ${raw} all`]),
+      ...(info.via === "program" ? ["quit"] : []),
+      ".endc",
+    ];
+    // Save all (D0123): every node (sub-circuits' insides too) and every device current; ngspice < 39 has no .probe alli, so name the two-terminal devices' currents.
+    const saveAll = opts.saveAll ? (probesCurrents(info.version) ? [".save all"] : [`.save all ${opts.saveAll.devices.filter((d) => /^[rcld]/i.test(d)).map((d) => `@${d.toLowerCase()}[i]`).join(" ")}`.trimEnd()]) : [];
+    const text = [body.trimEnd(), ...saveAll, ...(probesCurrents(info.version) ? [".probe alli"] : []), ...control, ".end", ""].join("\n");
+    const file = join(dir, "deck.cir");
+    await writeFile(file, text);
+    const timeout = opts.timeoutMs ?? 60_000;
+    let log = "";
+    try {
+      const r = await ngspiceJob(info, file, dir, timeout, opts.job ?? {}).done;
+      log = `${r.stdout}\n${r.stderr}`;
+    } catch (e) {
+      // A stop, a timeout or a crash: the caller gets the error (D0251), never a hang.
+      if (e instanceof JobError) throw new Error(e.reason === "crashed" ? `${e.message}. ${problems(`${e.stdout}\n${e.stderr}`)}`.trim() : e.message);
+      throw e;
+    }
+    if (!existsSync(raw)) throw new Error(`ngspice didn't produce results. ${problems(log) || "No message from ngspice."}`);
+    const plots = parseRaw(await readFile(raw, "utf8"));
+    if (plots.length < runs.length) throw new Error(`ngspice stopped early (${plots.length} of ${runs.length} results). ${problems(log)}`);
+    return { plots, log: trimLog(log) };
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+}
+
+/**
+ * A path ngspice can read in a `pre_osdi` command, which splits at spaces
+ * even inside quotes (seen with ngspice-43, 2026-11-20): the path as it is
+ * when it has no space, else relative to the run folder `dir` (ngspice's
+ * working directory), else a copy in `dir` (osdi-<i>.osdi).
+ */
+export function pathWithoutSpaces(file: string, dir: string, i = 0): string {
+  const plain = (p: string) => !/\s/.test(p);
+  const f = file.replace(/\\/g, "/");
+  if (plain(f)) return f;
+  const rel = relative(dir, file).replace(/\\/g, "/");
+  if (plain(rel)) return rel;
+  const name = `osdi-${i}-${basename(file).replace(/\s+/g, "_")}`;
+  copyFileSync(file, join(dir, name));
+  return name;
+}
+
+/**
+ * ngspice's shared library says this after any fatal error in a deck (a file
+ * it can't open, an undefined parameter, a broken .subckt); it can't go on
+ * in that process. Each Zhinü run is a process of its own, so the next run
+ * starts fresh.
+ */
+export const fatalInLibrary = (log: string) => /cannot recover and awaits to be detached/i.test(log);
+const FATAL_HINT = "ngspice stopped on a fatal error in the deck (the lines above say which); nothing was simulated. Fix that line and run again: each run starts a fresh ngspice.";
+
+/** The lines of a log that say what went wrong. */
+export function problems(log: string): string {
+  const said = log
+    .split("\n")
+    .filter((l) => /error|fatal|singular|not found|unknown|could not|couldn't|cannot|no such file|undefined|failed|timestep too small/i.test(l) && !/^\s*$/.test(l))
+    .filter((l) => !/cannot recover and awaits to be detached|^\s*simulation interrupted due to error!?\s*$/i.test(l))
+    .map((l) => l.trim())
+    .filter((l, i, a) => a.indexOf(l) === i)
+    .slice(0, 8)
+    .join(" · ");
+  const hints = [...(osdiLoadFailed(log) ? [OSDI_HINT] : []), ...(fatalInLibrary(log) ? [FATAL_HINT] : [])];
+  return [said, ...hints].filter(Boolean).join(" · ");
+}
+
+/**
+ * A compiled Verilog-A model (OSDI) that ngspice couldn't load (D0132). ngspice-43
+ * says `Error opening osdi lib "…"` / `Library … couldn't be loaded!` (seen) or
+ * names the OSDI version (FITTED: ngspice's osdiregistry.c checks the version).
+ */
+export const osdiLoadFailed = (log: string) => /error opening osdi lib|\.osdi couldn't be loaded|osdi.*version/i.test(log);
+const OSDI_HINT = "ngspice couldn't load the compiled Verilog-A model: OpenVAF and ngspice must agree on the OSDI version (ngspice 43 loads OSDI 0.3, from OpenVAF 23.5 or OpenVAF-reloaded's osdi_0.3 builds; OpenVAF-reloaded 24 writes OSDI 0.4, which needs ngspice 44 or newer).";
+
+const trimLog = (log: string) => {
+  const lines = log.split("\n").filter((l) => l.trim() && !/^\*\*|^\*{6}/.test(l.trim()));
+  return lines.slice(-60).join("\n");
+};
+
+/**
+ * Run a finished deck (core sim-files.ts buildRunDeck: its own .control
+ * block) in a run folder (D0124): deck.cir is written there, ngspice runs
+ * with the folder as its working directory, so out.raw and any file a
+ * script writes by plain name land in it. Nothing is deleted afterwards.
+ * Returns the plots of out.raw (none if ngspice wrote none) and the whole log.
+ */
+export async function runDeckIn(deck: string, dir: string, opts: { timeoutMs?: number; job?: JobOwner; onStart?: (jobId: string) => void; /** Where XSPICE code models read their files (D0510; the shared library only). */ cmPath?: string } = {}): Promise<{ plots: RawPlot[]; log: string; timedOut: boolean; stopped?: string; crashed?: string }> {
+  const info = await findNgspice();
+  if (!info.available) throw new Error(`ngspice isn't installed. ${info.install ?? installHint()}`);
+  const file = join(dir, "deck.cir");
+  await writeFile(file, deck);
+  const timeout = opts.timeoutMs ?? 60_000;
+  let log = "";
+  let timedOut = false;
+  let stopped: string | undefined;
+  let crashed: string | undefined;
+  try {
+    const job = ngspiceJob(info, file, dir, timeout, opts.job ?? {}, opts.cmPath);
+    opts.onStart?.(job.id);
+    const r = await job.done;
+    log = `${r.stdout}\n${r.stderr}`;
+  } catch (e) {
+    if (!(e instanceof JobError)) throw e;
+    log = `${e.stdout}\n${e.stderr}`;
+    if (e.reason === "timeout") {
+      timedOut = true;
+      log += `\nZhinü: ngspice took longer than ${Math.round(timeout / 1000)} s and was stopped.\n`;
+    } else if (e.reason === "cancelled") {
+      stopped = e.message;
+      log += `\nZhinü: ${e.message}.\n`;
+    } else {
+      crashed = e.message;
+      log += `\nZhinü: ${e.message}.\n`;
+    }
+  }
+  const raw = join(dir, "out.raw");
+  const plots = existsSync(raw) && !stopped ? parseRaw(await readFile(raw, "utf8")) : [];
+  return { plots, log: log.replace(/\n{3,}/g, "\n\n"), timedOut, ...(stopped ? { stopped } : {}), ...(crashed ? { crashed } : {}) };
+}
+
+/** One ngspice run as a job (D0251), by either path (D0098): the program in batch mode, or the shared library through the Python helper. */
+function ngspiceJob(info: NgspiceInfo, file: string, dir: string, timeoutMs: number, owner: JobOwner, cmPath?: string) {
+  const label = owner.label ?? "ngspice simulation";
+  const by = owner.by ? { by: owner.by } : {};
+  return info.via === "program"
+    ? jobs.run({ kind: "ngspice", label, ...by, command: info.path!, args: ["-b", file], cwd: dir, timeoutMs, ...(info.bundled ? { env: ngspiceEnv(info) } : {}) })
+    : jobs.run({ kind: "ngspice", label, ...by, command: cached?.py ?? "python3", args: ["-I", HELPER, info.path!, "run", file, ...(cmPath ? [cmPath] : [])], cwd: dir, timeoutMs });
+}
+
+export interface XspiceInfo {
+  available: boolean;
+  /** Why not, in words, with what to do. */
+  why?: string;
+}
+let xspiceCached: { at: number; info: XspiceInfo; ngspice?: string } | undefined;
+
+/**
+ * Can the person's ngspice run XSPICE code models (D0510)? ngspice's standard build has them (digital.cm and the
+ * others, loaded by its spinit with `codemodel`); some builds leave them out or can't find their spinit. Checked by
+ * running a two-line deck with a built-in digital inverter between two bridges (cached for a minute, like findNgspice).
+ */
+export async function findXspice(fresh = false): Promise<XspiceInfo> {
+  const ng = await findNgspice(fresh);
+  if (!ng.available) return { available: false, why: `ngspice isn't installed. ${ng.install ?? installHint()}` };
+  if (!fresh && xspiceCached && xspiceCached.ngspice === ng.path && Date.now() - xspiceCached.at < 60_000) return xspiceCached.info;
+  const dir = await mkdtemp(join(tmpdir(), "zhinu-xspice-"));
+  let info: XspiceInfo;
+  try {
+    const deck = [
+      "Zhinü XSPICE check (D0510)",
+      "V1 in 0 PULSE(0 1 0 1n 1n 5n 10n)",
+      "a1 [in] [d] zx_adc",
+      "a2 d dn zx_inv",
+      "a3 [dn] [out] zx_dac",
+      "R1 out 0 1k",
+      ".model zx_adc adc_bridge(in_low=0.4 in_high=0.6)",
+      ".model zx_inv d_inverter",
+      ".model zx_dac dac_bridge(out_low=0 out_high=1)",
+      ".control",
+      "set filetype=ascii",
+      "tran 1n 20n",
+      "write out.raw v(out)",
+      ...(ng.via === "program" ? ["quit"] : []),
+      ".endc",
+      ".end",
+      "",
+    ].join("\n");
+    const r = await runDeckIn(deck, dir, { timeoutMs: 20_000, job: { label: "check ngspice for XSPICE" } });
+    const ok = r.plots.length > 0 && !/unable to find definition of model|unknown model type|no such device|could not find .*codemodel|cannot find.*\.cm/i.test(r.log);
+    info = ok
+      ? { available: true }
+      : { available: false, why: `its XSPICE code models didn't load (${problems(r.log) || "no result"}). ngspice's standard build includes them (digital.cm, analog.cm …, loaded by its spinit); install a full ngspice (e.g. the distribution's ngspice package, or KiCad 9's) or check that its spinit loads the code models.` };
+  } catch (e) {
+    info = { available: false, why: (e as Error).message };
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+  xspiceCached = { at: Date.now(), info, ...(ng.path ? { ngspice: ng.path } : {}) };
+  return info;
+}
+
+/** ngspice's names for a node as people know it: "probe_int_net-_p4-pm__xu1_7" (.probe) → "net-_p4-pm_". */
+export function plainNode(node: string, known: string[]): string {
+  const n = node.toLowerCase();
+  if (!n.startsWith("probe_int_")) return n;
+  const rest = n.slice("probe_int_".length);
+  return [...known].map((k) => k.toLowerCase()).filter((k) => rest.startsWith(`${k}_`)).sort((a, b) => b.length - a.length)[0] ?? rest;
+}
+
+/**
+ * Did the DC operating point fail? ngspice tries gmin stepping, then source
+ * stepping, then (since ngspice 40) a "transient op": a short transient whose
+ * end is reported as the operating point. That end isn't a DC solution (a
+ * capacitor can still carry current), so for an operating point Zhinü treats
+ * it as failed (D0124). FITTED to ngspice-43's messages.
+ */
+export function dcSolveFailed(log: string): string | undefined {
+  if (/transient op started/i.test(log)) return "ngspice couldn't solve the DC operating point (gmin and source stepping failed) and fell back to a transient start, which isn't a DC solution";
+  if (/source stepping failed/i.test(log) && /gmin stepping failed/i.test(log)) return "ngspice couldn't solve the DC operating point (gmin and source stepping failed)";
+  if (/no convergence in dc|dc solution failed|iteration limit reached/i.test(log)) return "ngspice couldn't solve the DC operating point (no convergence)";
+  return undefined;
+}

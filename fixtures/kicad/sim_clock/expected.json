@@ -1,0 +1,38 @@
+{
+  "description": "Simulation (D0122): a 1 MHz XO32 clock oscillator Y1 (no SPICE model: the oscillator stand-in), loaded by R1, and a 1N4148 D1 fed from 5 V through R2 (no model: the model library's 1N4148 when one is validated). Ben's case: Y1 Oscillator:XO32 1MHz.",
+  "generatedBy": "fixtures/kicad/build.ts",
+  "nets": [
+    {
+      "name": "",
+      "nodes": [
+        "V1.1",
+        "Y1.4",
+        "Y1.1",
+        "R2.1"
+      ]
+    },
+    {
+      "name": "",
+      "nodes": [
+        "Y1.3",
+        "R1.1"
+      ]
+    },
+    {
+      "name": "",
+      "nodes": [
+        "R2.2",
+        "D1.2"
+      ]
+    },
+    {
+      "name": "",
+      "nodes": [
+        "V1.2",
+        "Y1.2",
+        "R1.2",
+        "D1.1"
+      ]
+    }
+  ]
+}

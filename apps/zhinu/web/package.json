@@ -1,0 +1,48 @@
+{
+  "name": "@zhinu/web",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Zhinü web app: schematic viewer (Phase 1). Also the mobile web app (D0020).",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "typecheck": "tsc -p tsconfig.json && tsc -p tsconfig.node.json",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@qixi/step": "workspace:*",
+    "@qixi/ui": "workspace:*",
+    "@qixi/workbench": "workspace:*",
+    "@zhinu/board": "workspace:*",
+    "@zhinu/core": "workspace:*",
+    "@zhinu/kicad-io": "workspace:*",
+    "@zhinu/render": "workspace:*",
+    "@zxing/library": "0.23.0",
+    "dockview-react": "^8.8.0",
+    "elkjs": "0.12.2",
+    "immer": "^11.2.9",
+    "katex": "^0.19.1",
+    "occt-import-js": "0.0.23",
+    "pdfjs-dist": "6.5.438",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "react-markdown": "^10.1.0",
+    "rehype-katex": "^7.0.1",
+    "remark-gfm": "^4.0.1",
+    "remark-math": "^6.0.0",
+    "three": "0.186.1",
+    "uplot": "1.6.32"
+  },
+  "devDependencies": {
+    "@types/node": "^24.19.2",
+    "@types/react": "^19.3.0",
+    "@types/react-dom": "^19.3.0",
+    "@types/three": "0.186.0",
+    "@vitejs/plugin-react": "^6.1.2",
+    "@zhinu/server": "workspace:*",
+    "vite": "^8.3.5",
+    "vite-plugin-pwa": "2.0.0",
+    "vitest": "^5.0.5"
+  }
+}

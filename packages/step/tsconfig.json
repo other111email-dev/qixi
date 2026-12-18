@@ -1,0 +1,10 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    // Portable (Zhinü D0019): runs in the browser (Vite bundles the wasm) and in Node (tests, Niulang's server).
+    "types": [],
+    "lib": ["ES2023"]
+  },
+  "include": ["src"],
+  "exclude": ["src/**/*.test.ts"]
+}

@@ -1,0 +1,4 @@
+"Refs","Value","Footprint","Qty","DNP"
+"D1","red","LED_SMD:LED_0603_1608Metric","1",""
+"J1","USB-C power","Connector_USB:USB_C_Receptacle_GCT_USB4125-xx-x_6P_TopMnt_Horizontal","1",""
+"R1","1k","Resistor_SMD:R_0603_1608Metric","1",""

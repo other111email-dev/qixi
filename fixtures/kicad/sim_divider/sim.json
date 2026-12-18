@@ -1,0 +1,5 @@
+{
+  "description": "Expected simulation results (hand-calculated). Used by packages/server/src/sim.test.ts.",
+  "op": { "/VIN": 12, "/VOUT": 3.83673 },
+  "currents": { "R1": 0.000816327 }
+}

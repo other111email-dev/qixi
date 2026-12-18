@@ -1,0 +1,2 @@
+{"kind":"knowledge","schemaVersion":1}
+{"id":"w-1","kind":"walkthrough","about":[{"subject":"part:a20c9178-8205-4e6b-8819-d5effcb68dab","alias":"R1"}],"title":"Old tour","steps":[{"anchor":{"id":"a20c9178-8205-4e6b-8819-d5effcb68dab","type":"symbol"},"highlight":[],"text":"R1 sets the corner with C1.","title":"The resistor"}],"prov":{"by":"Ben","at":"2026-12-06T10:00:00Z"}}

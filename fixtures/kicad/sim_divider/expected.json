@@ -1,0 +1,27 @@
+{
+  "description": "Simulation: 12 V source (Simulation_SPICE:VDC with Sim.* fields) and a 10k/4k7 divider. VOUT = 12·4.7/14.7 = 3.837 V.",
+  "generatedBy": "fixtures/kicad/build.ts",
+  "nets": [
+    {
+      "name": "",
+      "nodes": [
+        "V1.1",
+        "R1.1"
+      ]
+    },
+    {
+      "name": "",
+      "nodes": [
+        "R1.2",
+        "R2.1"
+      ]
+    },
+    {
+      "name": "",
+      "nodes": [
+        "V1.2",
+        "R2.2"
+      ]
+    }
+  ]
+}

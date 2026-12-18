@@ -1,0 +1,413 @@
+[
+ {
+  "id": "b1396f28-8402-4d9a-bc37-59e92d3ddc00",
+  "by": {
+   "kind": "agent",
+   "id": "dry-run-2-8a44bb4c",
+   "model": "claude-opus-5-5",
+   "provider": "anthropic",
+   "onBehalfOf": "Ben",
+   "role": "engineer"
+  },
+  "at": "2026-12-01T08:25:46.445Z",
+  "why": "autorouter (D0282): 4 nets routed",
+  "parts": [],
+  "ops": [
+   {
+    "op": "add_shape",
+    "shape": {
+     "layer": "F.Cu",
+     "net": "Net-(D1-A)",
+     "purpose": "track",
+     "geom": {
+      "type": "path",
+      "points": [
+       {
+        "x": 17787500,
+        "y": 4037500
+       },
+       {
+        "x": 17025000,
+        "y": 4800000
+       },
+       {
+        "x": 9550000,
+        "y": 4800000
+       },
+       {
+        "x": 8825000,
+        "y": 4075000
+       }
+      ],
+      "width": 250000,
+      "ends": "round"
+     }
+    }
+   },
+   {
+    "op": "add_shape",
+    "shape": {
+     "layer": "F.Cu",
+     "net": "GND",
+     "purpose": "track",
+     "geom": {
+      "type": "path",
+      "points": [
+       {
+        "x": 16212500,
+        "y": 4037500
+       },
+       {
+        "x": 16200000,
+        "y": 4050000
+       },
+       {
+        "x": 15300000,
+        "y": 4050000
+       }
+      ],
+      "width": 250000,
+      "ends": "round"
+     }
+    }
+   },
+   {
+    "op": "add_shape",
+    "shape": {
+     "layer": "B.Cu",
+     "net": "GND",
+     "purpose": "track",
+     "geom": {
+      "type": "path",
+      "points": [
+       {
+        "x": 15300000,
+        "y": 4050000
+       },
+       {
+        "x": 15300000,
+        "y": 8100000
+       }
+      ],
+      "width": 250000,
+      "ends": "round"
+     }
+    }
+   },
+   {
+    "op": "add_shape",
+    "shape": {
+     "layer": "F.Cu",
+     "net": "GND",
+     "purpose": "track",
+     "geom": {
+      "type": "path",
+      "points": [
+       {
+        "x": 15300000,
+        "y": 8100000
+       },
+       {
+        "x": 15300000,
+        "y": 8845000
+       },
+       {
+        "x": 15250000,
+        "y": 8895000
+       }
+      ],
+      "width": 250000,
+      "ends": "round"
+     }
+    }
+   },
+   {
+    "op": "add_via",
+    "via": {
+     "at": {
+      "x": 15300000,
+      "y": 4050000
+     },
+     "net": "GND",
+     "diameter": 660000,
+     "drill": 300000,
+     "from": "F.Cu",
+     "to": "B.Cu",
+     "tented": []
+    }
+   },
+   {
+    "op": "add_via",
+    "via": {
+     "at": {
+      "x": 15300000,
+      "y": 8100000
+     },
+     "net": "GND",
+     "diameter": 660000,
+     "drill": 300000,
+     "from": "F.Cu",
+     "to": "B.Cu",
+     "tented": []
+    }
+   },
+   {
+    "op": "add_shape",
+    "shape": {
+     "layer": "F.Cu",
+     "net": "GND",
+     "purpose": "track",
+     "geom": {
+      "type": "path",
+      "points": [
+       {
+        "x": 15250000,
+        "y": 8895000
+       },
+       {
+        "x": 14455000,
+        "y": 8100000
+       },
+       {
+        "x": 10545000,
+        "y": 8100000
+       },
+       {
+        "x": 9750000,
+        "y": 8895000
+       }
+      ],
+      "width": 250000,
+      "ends": "round"
+     }
+    }
+   },
+   {
+    "op": "add_shape",
+    "shape": {
+     "layer": "F.Cu",
+     "net": "/VBUS",
+     "purpose": "track",
+     "geom": {
+      "type": "path",
+      "points": [
+       {
+        "x": 14020000,
+        "y": 9315000
+       },
+       {
+        "x": 14020000,
+        "y": 9530000
+       },
+       {
+        "x": 13350000,
+        "y": 10200000
+       },
+       {
+        "x": 11550000,
+        "y": 10200000
+       },
+       {
+        "x": 10980000,
+        "y": 9630000
+       },
+       {
+        "x": 10980000,
+        "y": 9315000
+       }
+      ],
+      "width": 250000,
+      "ends": "round"
+     }
+    }
+   },
+   {
+    "op": "add_shape",
+    "shape": {
+     "layer": "F.Cu",
+     "net": "/VBUS",
+     "purpose": "track",
+     "geom": {
+      "type": "path",
+      "points": [
+       {
+        "x": 10980000,
+        "y": 9315000
+       },
+       {
+        "x": 10980000,
+        "y": 9570000
+       },
+       {
+        "x": 10500000,
+        "y": 10050000
+       }
+      ],
+      "width": 250000,
+      "ends": "round"
+     }
+    }
+   },
+   {
+    "op": "add_shape",
+    "shape": {
+     "layer": "B.Cu",
+     "net": "/VBUS",
+     "purpose": "track",
+     "geom": {
+      "type": "path",
+      "points": [
+       {
+        "x": 10500000,
+        "y": 10050000
+       },
+       {
+        "x": 10500000,
+        "y": 7500000
+       },
+       {
+        "x": 10350000,
+        "y": 7350000
+       }
+      ],
+      "width": 250000,
+      "ends": "round"
+     }
+    }
+   },
+   {
+    "op": "add_shape",
+    "shape": {
+     "layer": "F.Cu",
+     "net": "/VBUS",
+     "purpose": "track",
+     "geom": {
+      "type": "path",
+      "points": [
+       {
+        "x": 10350000,
+        "y": 7350000
+       },
+       {
+        "x": 10350000,
+        "y": 7250000
+       },
+       {
+        "x": 7175000,
+        "y": 4075000
+       }
+      ],
+      "width": 250000,
+      "ends": "round"
+     }
+    }
+   },
+   {
+    "op": "add_via",
+    "via": {
+     "at": {
+      "x": 10500000,
+      "y": 10050000
+     },
+     "net": "/VBUS",
+     "diameter": 660000,
+     "drill": 300000,
+     "from": "F.Cu",
+     "to": "B.Cu",
+     "tented": []
+    }
+   },
+   {
+    "op": "add_via",
+    "via": {
+     "at": {
+      "x": 10350000,
+      "y": 7350000
+     },
+     "net": "/VBUS",
+     "diameter": 660000,
+     "drill": 300000,
+     "from": "F.Cu",
+     "to": "B.Cu",
+     "tented": []
+    }
+   },
+   {
+    "op": "add_shape",
+    "shape": {
+     "layer": "B.Cu",
+     "net": "unconnected-(J1-SHIELD-PadS1)",
+     "purpose": "track",
+     "geom": {
+      "type": "path",
+      "points": [
+       {
+        "x": 8180000,
+        "y": 9475000
+       },
+       {
+        "x": 8180000,
+        "y": 12675000
+       }
+      ],
+      "width": 250000,
+      "ends": "round"
+     }
+    }
+   },
+   {
+    "op": "add_shape",
+    "shape": {
+     "layer": "F.Cu",
+     "net": "unconnected-(J1-SHIELD-PadS1)",
+     "purpose": "track",
+     "geom": {
+      "type": "path",
+      "points": [
+       {
+        "x": 8180000,
+        "y": 13275000
+       },
+       {
+        "x": 16820000,
+        "y": 13275000
+       }
+      ],
+      "width": 250000,
+      "ends": "round"
+     }
+    }
+   },
+   {
+    "op": "add_shape",
+    "shape": {
+     "layer": "B.Cu",
+     "net": "unconnected-(J1-SHIELD-PadS1)",
+     "purpose": "track",
+     "geom": {
+      "type": "path",
+      "points": [
+       {
+        "x": 16820000,
+        "y": 12675000
+       },
+       {
+        "x": 16820000,
+        "y": 9475000
+       }
+      ],
+      "width": 250000,
+      "ends": "round"
+     }
+    }
+   }
+  ],
+  "opsStatus": "rejected",
+  "nets": [
+   "/VBUS",
+   "GND",
+   "Net-(D1-A)",
+   "unconnected-(J1-SHIELD-PadS1)"
+  ]
+ }
+]

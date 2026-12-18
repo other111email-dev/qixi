@@ -1,0 +1,77 @@
+{
+  "description": "Every rotation and mirror; a T-join with a junction (connects) and one without (stays separate); wires crossing without a junction (stay separate); +5V/GND power; local and global labels joining distant parts; a no-connect flag.",
+  "generatedBy": "fixtures/kicad/build.ts",
+  "nets": [
+    {
+      "name": "",
+      "nodes": [
+        "R1.1",
+        "R5.1"
+      ]
+    },
+    {
+      "name": "",
+      "nodes": [
+        "R1.2",
+        "R3.1"
+      ]
+    },
+    {
+      "name": "",
+      "nodes": [
+        "R2.2",
+        "R3.2"
+      ]
+    },
+    {
+      "name": "",
+      "nodes": [
+        "R4.2",
+        "R6.1"
+      ]
+    },
+    {
+      "name": "",
+      "nodes": [
+        "R2.1",
+        "C2.2"
+      ]
+    },
+    {
+      "name": "",
+      "nodes": [
+        "R4.1"
+      ]
+    },
+    {
+      "name": "",
+      "nodes": [
+        "R5.2"
+      ]
+    },
+    {
+      "name": "",
+      "nodes": [
+        "R6.2"
+      ]
+    },
+    {
+      "name": "",
+      "nodes": [
+        "C1.1"
+      ]
+    },
+    {
+      "name": "",
+      "nodes": [
+        "C1.2"
+      ]
+    },
+    {
+      "name": "",
+      "nodes": [
+        "C2.1"
+      ]
+    }
+  ]
+}

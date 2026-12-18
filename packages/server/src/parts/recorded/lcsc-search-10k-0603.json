@@ -1,0 +1,13 @@
+{
+  "_note": "Synthetic, shaped like LCSC's product pages (field names FITTED, D0179): no real LCSC API answer has been recorded yet.",
+  "success": true,
+  "code": 200,
+  "message": "",
+  "result": {
+    "productList": [
+      { "productCode": "C25804", "productModel": "0603WAF1002T5E", "brandNameEn": "UNI-ROYAL(Uniroyal Elec)", "encapStandard": "0603", "productIntroEn": "10kΩ ±1% 100mW 0603 thick film resistor", "stockNumber": 9000000, "minBuyNumber": 100, "productPriceList": [{ "ladder": 100, "usdPrice": 0.0008 }] },
+      { "productCode": "C98220", "productModel": "RC0603FR-0710KL", "brandNameEn": "YAGEO", "encapStandard": "0603", "stockNumber": 250000, "productPriceList": [{ "ladder": 100, "usdPrice": 0.0011 }] },
+      { "productCode": "not-a-code", "productModel": "BROKEN" }
+    ]
+  }
+}

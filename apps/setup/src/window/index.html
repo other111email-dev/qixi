@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Qixi Setup</title>
+<!-- Qixi's one look (@qixi/ui, Zhinü D0222): the shared stylesheet and Zhinü's palette; Setup's layout is its block in style.css. -->
+<link rel="stylesheet" href="ui/palette.css">
+<link rel="stylesheet" href="ui/style.css">
+</head>
+<body>
+<div class="app setup" id="root">
+  <header class="bar">
+    <span class="brand">七夕 Qixi Setup</span>
+    <nav class="setup-nav" aria-label="Pages">
+      <button class="chip" data-go="connect">Connect your AI</button>
+      <button class="chip" data-go="install">Install</button>
+      <button class="chip" data-go="extras">Extras</button>
+      <button class="chip" data-go="uninstall">Uninstall</button>
+    </nav>
+    <span class="bar-right setup-theme" aria-label="Theme">
+      <button class="chip" data-theme-choice="light">Light</button>
+      <button class="chip" data-theme-choice="dark">Dark</button>
+      <button class="chip" data-theme-choice="system">System</button>
+    </span>
+  </header>
+  <main class="setup-main">
+    <div class="setup-status muted" id="status"></div>
+    <div class="setup-suggestion" id="suggestion" hidden></div>
+    <section class="setup-page" data-page="connect" hidden>
+      <h2>Connect your AI</h2>
+      <p class="muted">Let the AI app you already use talk to Qixi. Setup shows each change first and makes it only when you click, keeping a copy of the file it changes. Your AI can look and suggest; it can't install anything.</p>
+      <div id="apps" class="setup-cards"></div>
+      <div class="setup-card">
+        <h3>Other apps</h3>
+        <p class="muted">For an AI app not listed here, add these lines to its MCP settings.</p>
+        <pre class="setup-code" id="other-lines"></pre>
+        <div class="setup-actions"><button class="mini" id="copy-other">Copy</button></div>
+      </div>
+    </section>
+    <section class="setup-page" data-page="install" hidden>
+      <h2>Install</h2>
+      <div class="setup-actions" id="payload-choice">
+        <button class="chip" id="use-carried">The Qixi in this Setup</button>
+        <button class="chip" id="pick-payload">Pick a payload file…</button>
+      </div>
+      <div id="install-plan" class="setup-card"></div>
+      <div id="install-result"></div>
+    </section>
+    <section class="setup-page" data-page="extras" hidden>
+      <h2>Extras</h2>
+      <p class="muted">Optional. Each comes from your computer's own package manager or PyPI, never from Setup; the command is shown before it runs.</p>
+      <div id="extras" class="setup-cards"></div>
+      <pre class="setup-code setup-log" id="extras-log" hidden></pre>
+    </section>
+    <section class="setup-page" data-page="uninstall" hidden>
+      <h2>Uninstall</h2>
+      <div id="uninstall-plan" class="setup-card"></div>
+      <div id="uninstall-result"></div>
+    </section>
+  </main>
+</div>
+<script type="module" src="app.js"></script>
+</body>
+</html>

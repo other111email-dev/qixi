@@ -1,0 +1,152 @@
+/**
+ * A simulation run kept as files (D0124: `sims/<name>/runs/<time>/` with
+ * `deck.cir`, ngspice's own `out.raw`, `run.json`) as Plot tab data (D0123):
+ * the raw file, ASCII or binary, with the deck naming nodes and elements, so
+ * the signal browser and strips work the same as for runs kept in the design.
+ * The plot's view is its own file beside it (plotViewPathFor), not tied to
+ * the design.
+ *
+ * Binary raw format FITTED to the ngspice manual's description of rawfiles
+ * (§17.5 "write"): the same header as ASCII, then "Binary:" and, per point,
+ * every variable as a little-endian float64 (complex: real then imaginary).
+ *
+ * Portable (D0019).
+ */
+import type { PlotData } from "./plot.ts";
+import { parseRaw, type RawPlot } from "./sim-raw.ts";
+import { plotsFrom } from "./sim.ts";
+import { busValues, digitalBuses, digitalTrace, parseVcd } from "./xspice.ts";
+
+/** Bytes as Latin-1 text (portable: no TextDecoder in core). */
+function latin1(bytes: Uint8Array, start = 0, end = bytes.length): string {
+  let s = "";
+  for (let i = start; i < end; i += 8192) s += String.fromCharCode(...bytes.subarray(i, Math.min(end, i + 8192)));
+  return s;
+}
+
+/** Find `needle` (ASCII) in bytes from `from`; -1 if absent. */
+function indexOfAscii(bytes: Uint8Array, needle: string, from = 0): number {
+  const n = [...needle].map((c) => c.charCodeAt(0));
+  outer: for (let i = from; i <= bytes.length - n.length; i++) {
+    for (let k = 0; k < n.length; k++) if (bytes[i + k] !== n[k]) continue outer;
+    return i;
+  }
+  return -1;
+}
+
+/** An ngspice raw file, ASCII or binary (several plots possible). */
+export function parseRawBytes(bytes: Uint8Array): RawPlot[] {
+  if (indexOfAscii(bytes, "Binary:") < 0) return parseRaw(latin1(bytes));
+  const plots: RawPlot[] = [];
+  let at = 0;
+  while (at < bytes.length) {
+    const b = indexOfAscii(bytes, "Binary:", at);
+    if (b < 0) break;
+    const nl = bytes.indexOf(10, b);
+    const headerText = `${latin1(bytes, at, b)}Values:\n`;
+    // The header parsed as an ASCII plot with no values gives names, types and counts.
+    const head = parseRaw(headerText)[0];
+    if (!head) throw new Error("Not an ngspice raw file (no header before Binary:)");
+    const width = head.complex ? 16 : 8;
+    const start = nl + 1;
+    const need = head.points * head.vectors.length * width;
+    if (start + need > bytes.length) throw new Error(`The raw file is cut short (${bytes.length - start} of ${need} bytes of values)`);
+    const view = new DataView(bytes.buffer, bytes.byteOffset + start, need);
+    const vectors = head.vectors.map((v) => ({ ...v, real: [] as number[], ...(head.complex ? { imag: [] as number[] } : {}) }));
+    let o = 0;
+    for (let p = 0; p < head.points; p++) {
+      for (const v of vectors) {
+        v.real.push(view.getFloat64(o, true));
+        if (head.complex) v.imag!.push(view.getFloat64(o + 8, true));
+        o += width;
+      }
+    }
+    plots.push({ ...head, vectors });
+    at = start + need;
+  }
+  return plots;
+}
+
+/** How many node tokens follow an element's name, by its letter (SPICE syntax); X: all but the sub-circuit name. */
+const NODES: Record<string, number> = { r: 2, c: 2, l: 2, d: 2, v: 2, i: 2, b: 2, f: 2, h: 2, e: 4, g: 4, q: 3, j: 3, m: 4, s: 4, w: 2, t: 4, z: 3 };
+
+/** Nodes and elements of a SPICE deck, enough to name a raw file's vectors (net = node as written in the deck). */
+export function deckNetlist(deck: string): { nodes: Record<string, string>; elements: { name: string; ref: string; pins: { port: string; pin: string }[] }[] } {
+  const nodes: Record<string, string> = {};
+  const elements: { name: string; ref: string; pins: { port: string; pin: string }[] }[] = [];
+  let depth = 0;
+  for (const raw of deck.replace(/\r/g, "").split("\n")) {
+    const line = raw.trim();
+    if (/^\.subckt\b/i.test(line)) depth++;
+    else if (/^\.ends\b/i.test(line)) depth = Math.max(0, depth - 1);
+    if (depth || !line || /^[*.+;]/.test(line)) continue;
+    const toks = line.split(/\s+/);
+    const name = toks[0]!;
+    const letter = name[0]!.toLowerCase();
+    let ns: string[];
+    if (letter === "x") ns = toks.slice(1).filter((t) => !t.includes("=")).slice(0, -1);
+    else if (NODES[letter]) ns = toks.slice(1, 1 + NODES[letter]!);
+    else continue;
+    for (const n of ns) nodes[n] = n;
+    elements.push({ name, ref: letter === "x" ? name.slice(1) : name, pins: [] });
+  }
+  return { nodes, elements };
+}
+
+/**
+ * A raw file as Plot tab data: one PlotData per analysis plot (AC: magnitude
+ * and phase), named like runs kept in the design (V(net), I(R1), I(Q1.3),
+ * V(XU1A.oi)). `nodes` (net → SPICE node, from sim.netlist) gives the
+ * design's net names where the deck had to change them ("Net-(R1-Pad2)" →
+ * "Net-_R1-Pad2_"); without it the deck's own names are used.
+ */
+export function plotFromRaw(bytes: Uint8Array, opts: { deck?: string; nodes?: Record<string, string>; title?: string; /** The run's digital.vcd (D0510): its signals join the first transient plot as digital traces. */ vcd?: string } = {}): PlotData[] {
+  const raws = parseRawBytes(bytes).filter((p) => p.points > 1 || !/operating point/i.test(p.plotname));
+  if (!raws.length) throw new Error("The raw file has no waveforms (only an operating point)");
+  const deck = opts.deck ? deckNetlist(opts.deck) : { nodes: {}, elements: [] };
+  // Every node of the raw file is a net when nothing names it.
+  const nodes: Record<string, string> = { ...deck.nodes, ...opts.nodes };
+  const known = new Set(Object.values(nodes).map((n) => n.toLowerCase()));
+  for (const p of raws) for (const v of p.vectors) {
+    const n = v.name.match(/^v\((.+)\)$/)?.[1] ?? (v.type === "voltage" && !v.name.includes("(") && !v.name.includes(".") ? v.name : undefined);
+    // Not a net: a device's internal node inside a sub-circuit ("n.xy1.n1#m1", a Verilog-A model's node; plotsFrom files it under the part).
+    if (n && !known.has(n) && !/^[a-z]\.x[^.]*\..*#/i.test(n)) {
+      nodes[n] = n;
+      known.add(n);
+    }
+  }
+  const plots = raws.flatMap((p) => plotsFrom(p, { nodes, elements: deck.elements as never }, opts.title ?? (p.plotname || "Simulation"), { saveAll: true }));
+  return opts.vcd ? withDigital(plots, opts.vcd, opts.deck) : plots;
+}
+
+/**
+ * A run's digital signals (D0510: ngspice's eprvcd output) added to its first transient plot as digital traces
+ * (D0464 "steps", with their levels 0 / 1 / X / Z in `logic`), named as the deck's `* zhinu-digital <node> <name>`
+ * lines say (spice.ts), else `D(<node>)`.
+ */
+export function withDigital(plots: PlotData[], vcd: string, deck?: string): PlotData[] {
+  const i = plots.findIndex((p) => /^time$/i.test(p.x.name));
+  if (i < 0) return plots;
+  const names = new Map<string, string>();
+  for (const m of (deck ?? "").matchAll(/^\*\s*zhinu-digital\s+(\S+)\s+(\S+)/gim)) names.set(m[1]!.toLowerCase(), m[2]!);
+  const p = plots[i]!;
+  const end = p.x.values[p.x.values.length - 1];
+  const have = new Set(p.traces.map((t) => t.name));
+  const traces = parseVcd(vcd)
+    .filter((s) => s.t.length)
+    .map((s) => digitalTrace(s, names.get(s.name.toLowerCase()) ?? `D(${s.name})`, end))
+    .filter((t) => !have.has(t.name));
+  // Buses (Q0 Q1 Q2 …): one value trace each, its members MSB first, beside the bits.
+  const buses = digitalBuses(traces.map((t) => t.name)).map((b) => {
+    const v = busValues(b.members.map((m) => traces.find((t) => t.name === m)!));
+    const x = end !== undefined && v.t.length && end > v.t[v.t.length - 1]! ? [...v.t, end] : v.t;
+    const labels = x.length > v.v.length ? [...v.v, v.v[v.v.length - 1]!] : v.v;
+    return { name: b.name, x, y: x.map(() => 0.5), kind: "steps" as const, labels };
+  });
+  return plots.map((x, k) => (k === i ? { ...x, traces: [...x.traces, ...traces, ...buses] } : x));
+}
+
+/** Where a plot file's view is kept (D0123): `plot-view.json` beside a run's `out.raw`, else `<file>.view.json`. */
+export function plotViewPathFor(path: string): string {
+  return /(^|\/)out\.raw$/i.test(path) ? path.replace(/out\.raw$/i, "plot-view.json") : `${path}.view.json`;
+}

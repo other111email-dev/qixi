@@ -1,0 +1,680 @@
+/**
+ * Built-in chat (D0025). Each human's browser gets its own conversation with
+ * a chat agent that runs here, in the session server, so API keys stay on
+ * this machine and never reach the browser. The agent joins the session as
+ * its own client (in process), as an agent actor acting for that human.
+ *
+ * The chosen provider/model is kept in ~/.config/zhinu/chat.json (or
+ * $ZHINU_CONFIG_DIR). No secrets are stored: Anthropic credentials come from
+ * the SDK's environment variables or `ant auth login` profile, an optional
+ * key for a hosted OpenAI-compatible server from ZHINU_OPENAI_API_KEY.
+ */
+import { execFileSync } from "node:child_process";
+import { tmpdir } from "node:os";
+import { randomUUID } from "node:crypto";
+/** Biggest PDF kept from a chat message, in bytes (the workbench's PDF_MAX; batch 32 review, Y finding 5). */
+export const CHAT_FILE_MAX = 40_000_000;
+import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
+import { homedir } from "node:os";
+import { basename, dirname, isAbsolute, join, normalize, relative, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+import { anthropicCredentials, ChatAgent, type ChatImage, type ChatModel, claudeCodeStatus, createModel, createViewer, DEFAULT_CONFIG, imageModelConfig, probeOpenAICompat, providerLabel, SessionLink, whereOf } from "@zhinu/agent";
+import { type AlwaysFile, type AlwaysRule, type ChatAgentState, CLAUDE_CODE_MODE_DEFAULT, type ClaudeCodeMode, describePermission, guardedPath, offersFor, parseAlwaysFile, type PermissionAnswer, type PermissionRequest, ruleCovers, WRITE_TOOLS } from "@zhinu/core";
+import type { PermissionAsk, PermissionReply } from "@zhinu/agent";
+import { type Actor, Anchor, type ChatAttachment, type ChatConfig, type ChatEvent, type ChatStatus, connectSession, type DataRoute, type ImageModelConfig, type SavedAttachment, type SocketCtor } from "@zhinu/core";
+import { z } from "zod";
+
+const ConfigSchema = z.object({
+  provider: z.enum(["openai-compatible", "anthropic", "claude-code"]),
+  model: z.string().max(200),
+  baseUrl: z.url().optional(),
+  effort: z.enum(["low", "medium", "high", "xhigh", "max"]).optional(),
+  claudeCodeAccess: z.enum(["read", "edit"]).optional(),
+  images: z.object({ via: z.enum(["chat", "claude-code", "anthropic", "openai-compatible", "none"]), model: z.string().max(200).optional(), baseUrl: z.url().optional() }).optional(),
+});
+
+/** What an image model is asked about each of the person's images (D0144). */
+export const DESCRIBE_PROMPT = `Describe this image for another AI model that can't see it. It is helping an electronics engineer or technician in a schematic editor.
+Say what it shows (a board photo, a screenshot, a schematic drawing, a label, a part…). Copy exactly any text you can read: part numbers, markings, reference designators (R12, U3), values, labels, error messages. For a board: which parts and areas are visible, anything that looks damaged, reworked, missing or wrong. For a schematic: its parts with values and how they connect. Say where things are in the picture (top left, centre…) so they can be pointed at. Be factual and brief; say when you can't read something.`;
+
+/** The MCP bridge in this monorepo (run with the same Node; it strips TypeScript types itself). */
+const MCP_MAIN = fileURLToPath(new URL("../../mcp/src/main.ts", import.meta.url));
+
+/** The repository the server runs in, for Claude Code to work in. */
+function repoRoot(): string {
+  try {
+    return execFileSync("git", ["rev-parse", "--show-toplevel"], { encoding: "utf8" }).trim();
+  } catch {
+    return process.cwd();
+  }
+}
+
+interface Conversation {
+  /** Images are being described before the message goes to the chat model (D0144). */
+  preparing?: boolean;
+  agent: ChatAgent;
+  model: ChatModel;
+  /** Person + design: where its Claude Code conversation is remembered for after a restart (D0155). */
+  resumeKey?: string;
+  link: SessionLink;
+  actor: Actor;
+  person: string;
+  /** Claude Code's mode for this chat (Qixi Q0015): the person's default when it started, then the chat's menu. */
+  mode: ClaudeCodeMode;
+  /** Cards waiting for the person, by id. */
+  waiting: Map<string, { request: PermissionRequest; answer(a: PermissionAnswer, by: string): void; cancel(): void }>;
+  /** "Allow for this chat" answers: the kinds of request (`scope`, in a folder) that no longer ask in this chat. */
+  allowed: Set<string>;
+  /** When the conversation began (ms): connections opened later can't answer its cards (review fix 3). */
+  since: number;
+}
+
+/**
+ * "Always for this folder" answers (Qixi Q0015, review fix 5): per person, on this computer, in the config folder's
+ * `claude-code-always.json` (schemaVersion 1), by knowledge base (its real path). Never in the knowledge base: a shared
+ * or cloned one would bring someone else's answers. Only the person who gave a rule sees it and is covered by it.
+ */
+export class AlwaysRules {
+  private file: string;
+  private kb: () => string;
+  constructor(file: string, kb: () => string) {
+    this.file = file;
+    this.kb = kb;
+  }
+  private all(): AlwaysFile {
+    let text: string | undefined;
+    try {
+      text = readFileSync(this.file, "utf8");
+    } catch {
+      text = undefined;
+    }
+    return parseAlwaysFile(text);
+  }
+  /** The person's rules for this knowledge base. */
+  list(person: string): AlwaysRule[] {
+    return (this.all().kbs[this.kb()] ?? []).filter((r) => r.by === person);
+  }
+  private write(rules: AlwaysRule[]) {
+    const f = this.all();
+    f.kbs[this.kb()] = rules;
+    mkdirSync(join(this.file, ".."), { recursive: true });
+    writeFileSync(this.file, `${JSON.stringify(f, null, 2)}\n`);
+  }
+  add(r: AlwaysRule) {
+    const rest = (this.all().kbs[this.kb()] ?? []).filter((x) => !(x.folder === r.folder && x.scope === r.scope && x.by === r.by));
+    this.write([...rest, r]);
+  }
+  remove(person: string, folder: string, scope: string): AlwaysRule[] {
+    this.write((this.all().kbs[this.kb()] ?? []).filter((x) => !(x.folder === folder && x.scope === scope && x.by === person)));
+    return this.list(person);
+  }
+}
+
+/** A path's real place: symlinks followed as far as the path exists, `~` expanded (review fix 7). */
+export function realPath(path: string, base: string): string {
+  const p = path === "~" ? homedir() : path.startsWith("~/") ? join(homedir(), path.slice(2)) : isAbsolute(path) ? path : resolve(base, path);
+  let head = resolve(p);
+  const rest: string[] = [];
+  for (;;) {
+    try {
+      return join(realpathSync(head), ...rest.reverse());
+    } catch {
+      const up = dirname(head);
+      if (up === head) return resolve(p);
+      rest.push(basename(head));
+      head = up;
+    }
+  }
+}
+
+/** Sets up scratch/ in the knowledge base for Claude Code's own files (Qixi Q0015): git-ignored by its own .gitignore. */
+export function ensureScratch(kb: string) {
+  const dir = join(kb, "scratch");
+  if (existsSync(join(dir, ".gitignore"))) return;
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(join(dir, ".gitignore"), "# Claude Code's scratch files in the Qixi chat (Q0015): never kept in git.\n*\n");
+}
+
+/** What a client may attach (D0074): a few images of a few MB each. */
+const AttachmentsSchema = z
+  .array(
+    z.object({
+      title: z.string().max(200).optional(),
+      image: z.object({ mediaType: z.enum(["image/png", "image/jpeg"]), data: z.string().max(8_000_000).regex(/^[A-Za-z0-9+/=]*$/) }).optional(),
+      text: z.string().max(20_000).optional(),
+      anchors: z.array(Anchor).max(200).optional(),
+      overlays: z.array(z.string()).max(500).optional(),
+      kind: z.literal("image").optional(),
+      id: z.string().regex(/^[\w-]{1,40}$/).optional(),
+      source: z.enum(["paste", "drop", "file", "camera"]).optional(),
+      codes: z.array(z.object({ text: z.string().max(4000), symbology: z.string().max(40).optional() })).max(20).optional(),
+    }),
+  )
+  .max(8);
+
+export const checkAttachments = (a: unknown): ChatAttachment[] => (a === undefined ? [] : (AttachmentsSchema.parse(a) as ChatAttachment[]));
+
+/** Where a chat keeps what a person sent, by id, until the server restarts (D0144; PDFs: batch 32 g11, D0509). */
+export interface SentStore {
+  files: Map<string, { data: string; name: string; person: string }>;
+  images: Map<string, { image: ChatImage; person: string; title?: string }>;
+}
+
+/**
+ * Keep a message's PDFs and images by id for the tools that read them, and take the PDFs' bytes out of the message.
+ * The page chooses the ids, so an id another person's attachment already has gets a fresh one (nobody replaces
+ * someone else's), and a PDF over CHAT_FILE_MAX isn't kept (the workbench refuses those; a client that doesn't is
+ * refused here): batch 32 review, Y finding 5. withAttachments names the ids as they are after this.
+ */
+export function keepSent(attachments: ChatAttachment[], person: string, store: SentStore): void {
+  for (const a of attachments) {
+    const owner = (id: string) => (store.files.get(id) ?? store.images.get(id))?.person;
+    if (a.id && (a.file || a.image) && owner(a.id) !== undefined && owner(a.id) !== person) a.id = `${a.kind === "file" ? "pdf" : "img"}-${randomUUID().slice(0, 8)}`;
+    if (a.kind === "file" && a.id && a.file) {
+      a.title ??= a.file.name;
+      if (a.file.data.length > Math.ceil(CHAT_FILE_MAX / 3) * 4) {
+        a.text = `${a.text ? `${a.text}\n` : ""}This PDF is over ${CHAT_FILE_MAX / 1e6} MB, so it wasn't kept: ask the person for its path on this computer instead.`;
+        delete a.file;
+        delete a.id;
+        continue;
+      }
+      store.files.set(a.id, { data: a.file.data, name: a.file.name, person });
+      while (store.files.size > 20) store.files.delete(store.files.keys().next().value!);
+      delete a.file; // the bytes stay here, not in the model's message or the transcript
+      continue;
+    }
+    if (a.kind !== "image" || !a.id || !a.image) continue;
+    store.images.set(a.id, { image: a.image, person, ...(a.title ? { title: a.title } : {}) });
+    while (store.images.size > 40) store.images.delete(store.images.keys().next().value!);
+  }
+}
+
+/** What a person sent, only for them or an agent acting for them (`person`: personOf the caller, undefined for neither). */
+export function sentTo<T extends { person: string }>(entry: T | undefined, person: string | undefined): T | undefined {
+  return entry && person !== undefined && entry.person === person ? entry : undefined;
+}
+
+/**
+ * Keep the chat transcript small (D0057): each image becomes a file in the
+ * design's chat/attachments/ folder and the transcript keeps only its path.
+ */
+export function saveAttachments(chatDir: string, at: string, attachments: ChatAttachment[]): SavedAttachment[] {
+  return attachments.map((a, i) => {
+    const out: SavedAttachment = { ...(a.title ? { title: a.title } : {}), ...(a.text ? { text: a.text } : {}), ...(a.anchors?.length ? { anchors: a.anchors } : {}), ...(a.kind ? { kind: a.kind } : {}), ...(a.id ? { id: a.id } : {}), ...(a.source ? { source: a.source } : {}), ...(a.codes?.length ? { codes: a.codes } : {}) };
+    if (a.image) {
+      const name = `attachments/${at.replace(/[:.]/g, "-")}-${i}.${a.image.mediaType === "image/png" ? "png" : "jpg"}`;
+      mkdirSync(join(chatDir, "attachments"), { recursive: true });
+      writeFileSync(join(chatDir, name), Buffer.from(a.image.data, "base64"));
+      out.image = name;
+    }
+    return out;
+  });
+}
+
+/** An image saved with the chat, for its thumbnail; only files under chat/attachments/. */
+export function readAttachment(chatDir: string, path: string): { mediaType: string; data: string } {
+  const file = normalize(join(chatDir, path));
+  if (!file.startsWith(join(chatDir, "attachments") + "/") || !/\.(png|jpe?g)$/i.test(file) || !existsSync(file)) throw new Error(`No such chat attachment: ${path}`);
+  return { mediaType: /\.png$/i.test(file) ? "image/png" : "image/jpeg", data: readFileSync(file).toString("base64") };
+}
+
+/**
+ * The words that go with what the person showed (D0074): every model gets
+ * them, so ink reaches models without vision, and the anchors let the agent
+ * act on exactly what was marked.
+ */
+export function withAttachments(text: string, attachments: ChatAttachment[]): string {
+  if (!attachments.length) return text;
+  const blocks = attachments.map((a, i) => {
+    const lines = a.kind === "file" && !a.id
+      ? [`[PDF from the person (${a.source === "drop" ? "dropped in" : "attached"}): ${a.file?.name ?? a.title ?? "a PDF"}, not kept.]`]
+      : a.kind === "file"
+      ? [`[PDF ${a.id ?? ""} from the person (${a.source === "drop" ? "dropped in" : "attached"}): ${a.file?.name ?? a.title ?? "a PDF"}. Look at it with look_at_original (image: "${a.id ?? ""}"); to port a schematic, read schematic_porting_guide. Kept until the server restarts.]`]
+      : a.kind === "image"
+      ? [`[Image${a.id ? ` ${a.id}` : ""} from the person (${a.source === "camera" ? "a photo just taken with the camera" : a.source === "paste" ? "pasted" : a.source === "drop" ? "dropped in" : "attached"}): ${a.title ?? "image"}${a.image ? ", the picture is with this message" : ""}]`]
+      : [`[Shown to you with this message${attachments.length > 1 ? ` (${i + 1})` : ""}: ${a.title ?? "the person's view"}${a.image ? ", with a picture" : ""}]`];
+    if (a.text) lines.push(a.text);
+    if (a.anchors?.length) lines.push(`Anchors of what it marks: ${JSON.stringify(a.anchors)}`);
+    return lines.join("\n");
+  });
+  return `${text}\n\n${blocks.join("\n\n")}`;
+}
+
+export class ChatHost {
+  private file: string;
+  /** Each person's Claude Code conversation per design, so a chat picks up again after a server restart or page reload (D0155). */
+  private resumeFile: string;
+  private config: ChatConfig;
+  private conversations = new Map<string, Conversation>();
+  private socket: SocketCtor;
+  private rpcUrl: () => string | undefined;
+  /**
+   * Extra system context for a person's agent, read on every message (the unit on their bench, D0070). `window`: the
+   * connection the conversation belongs to, so it can name the person's *other* windows (D0290) and say what is open
+   * in this one.
+   */
+  contextFor: (person: string, window: string) => string | undefined = () => undefined;
+  /** The knowledge base the chat's Claude Code works in (Qixi Q0015); none: the repository, as before. */
+  kb: () => string | undefined = () => undefined;
+  /** The person's default Claude Code mode for new chats (Settings → Agents, Qixi Q0015). */
+  defaultMode: (person: string) => ClaudeCodeMode = () => CLAUDE_CODE_MODE_DEFAULT;
+  /**
+   * Cards and answers go to every window of the person in this chat (Qixi Q0015), not only the one that asked: the
+   * session sends them on. Default: the asking window only.
+   */
+  fanOut: (clientId: string, e: ChatEvent, emit: (e: ChatEvent) => void) => void = (_c, e, emit) => emit(e);
+  /** A card came or went (the session map's "1 waiting"). */
+  onWaiting: () => void = () => undefined;
+  readonly always: AlwaysRules;
+
+  /** `rpcUrl`: where external processes (Claude Code's MCP bridge) reach this session. */
+  constructor(socket: SocketCtor, rpcUrl: () => string | undefined, configDir = process.env.ZHINU_CONFIG_DIR ?? join(homedir(), ".config", "zhinu")) {
+    this.socket = socket;
+    this.rpcUrl = rpcUrl;
+    this.file = join(configDir, "chat.json");
+    this.resumeFile = join(configDir, "claude-code-chats.json");
+    this.always = new AlwaysRules(join(configDir, "claude-code-always.json"), () => {
+      const kb = this.kb();
+      return kb ? realPath(kb, kb) : "(no knowledge base)";
+    });
+    let saved: unknown;
+    try {
+      saved = JSON.parse(readFileSync(this.file, "utf8"));
+    } catch {
+      saved = undefined;
+    }
+    const parsed = ConfigSchema.safeParse(saved);
+    this.config = parsed.success ? (parsed.data as ChatConfig) : { ...DEFAULT_CONFIG };
+  }
+
+  private actorFor(human: Actor): Actor {
+    return {
+      kind: "agent",
+      id: `chat-${randomUUID().slice(0, 8)}`,
+      model: this.config.model || (this.config.provider === "openai-compatible" ? "unknown" : "claude-opus-5-5"),
+      provider: providerLabel(this.config),
+      onBehalfOf: human.id,
+      // Never more rights than the person it answers (D0069).
+      ...(human.role ? { role: human.role } : {}),
+    };
+  }
+
+  async status(allowed: (host: string) => boolean = () => true): Promise<ChatStatus> {
+    const probeUrl = this.config.images?.via === "openai-compatible" && this.config.provider !== "openai-compatible" ? this.config.images.baseUrl ?? DEFAULT_CONFIG.baseUrl! : this.config.baseUrl ?? DEFAULT_CONFIG.baseUrl!;
+    const local = this.config.provider === "openai-compatible" || this.config.baseUrl || this.config.images?.via === "openai-compatible" ? await probeOpenAICompat(probeUrl, process.env.ZHINU_OPENAI_API_KEY) : { ok: false, models: [] };
+    const images = this.imagesRoute();
+    if (images.host) images.allowed = allowed(images.host);
+    return { config: this.config, anthropic: { credentials: anthropicCredentials() }, local, claudeCode: await claudeCodeStatus(), images };
+  }
+
+  /** Where the person's own images go now (D0144), before asking whether they may. */
+  imagesRoute(): DataRoute & { via: ImageModelConfig["via"] } {
+    const r = imageModelConfig(this.config);
+    if (r === "none") return { via: "none", where: "off", label: "no image model (plain code only)", allowed: true };
+    const cfg = r === "chat" ? this.config : r;
+    const configured = cfg.provider !== "openai-compatible" || !!cfg.model;
+    if (!configured) return { via: r === "chat" ? "chat" : cfg.provider, where: "off", label: "no model chosen", allowed: true };
+    const w = whereOf(cfg);
+    const who = cfg.provider === "claude-code" ? `Claude (${cfg.model || "claude-opus-5-5"}) via Claude Code` : cfg.provider === "anthropic" ? `Claude (${cfg.model || "claude-opus-5-5"}) via the Anthropic API` : `${cfg.model} (${w.where})`;
+    return { via: r === "chat" ? "chat" : cfg.provider, where: w.where, label: r === "chat" ? `the chat model, ${who}` : who, ...(w.where === "cloud" ? { host: w.host } : {}), allowed: true };
+  }
+
+  /** The image model's config when it isn't the chat model (for the session map). */
+  imageModel(): ChatConfig | "chat" | "none" {
+    return imageModelConfig(this.config);
+  }
+
+  /** The person's recent images by the page's id (D0144), for agent tools that point at, file or read one. */
+  private recent = new Map<string, { image: ChatImage; person: string; title?: string }>();
+  image(id: string): { image: ChatImage; person: string; title?: string } | undefined {
+    return this.recent.get(id);
+  }
+
+  /** The person's recent PDFs by the page's id (batch 32 g11, D0509): what look_at_original and compare_to_original read. */
+  private recentFiles = new Map<string, { data: string; name: string; person: string }>();
+  sentFile(id: string): { data: string; name: string; person: string } | undefined {
+    return this.recentFiles.get(id);
+  }
+
+  /**
+   * Have the image model describe one image (D0144). The text goes to the chat model with the
+   * message, labelled as written by that model.
+   */
+  async describe(image: ChatImage, person: string, note?: string): Promise<{ text: string; actor: Actor }> {
+    const r = imageModelConfig(this.config);
+    if (r === "none") throw new Error("No image model (Model settings → Images: none)");
+    return this.look(r === "chat" ? this.config : r, `${DESCRIBE_PROMPT}${note ? `\n\nWhat else is known about it: ${note}` : ""}`, image, person, "You describe images in words for another model.");
+  }
+
+  /** One picture, one question, one answer from `cfg`, with no tools and nothing kept. */
+  private async look(cfg: ChatConfig, prompt: string, image: ChatImage, person: string, system: string, timeoutMs = 120_000): Promise<{ text: string; actor: Actor }> {
+    const model = createViewer(cfg, tmpdir()); // throws if not configured
+    let text = "", blind = "";
+    const ctl = new AbortController();
+    const timer = setTimeout(() => ctl.abort(), timeoutMs);
+    try {
+      await model.send(prompt, {
+        system,
+        tools: [],
+        runTool: async () => ({ text: "No tools here.", isError: true }),
+        emit: (e) => {
+          if (e.type === "text") text += e.text;
+          else if (e.type === "info" && /image|picture/i.test(e.text)) blind = e.text;
+          else if (e.type === "error") throw new Error(e.text);
+        },
+        signal: ctl.signal,
+        maxSteps: 1,
+      }, [image]);
+    } finally {
+      clearTimeout(timer);
+      model.close?.(); // used once: don't leave a Claude Code process waiting (D0155)
+    }
+    if (blind) throw new Error(`The model can't see pictures: ${blind}`);
+    return { text, actor: { kind: "agent", id: `vision-${randomUUID().slice(0, 8)}`, model: cfg.model || "claude-opus-5-5", provider: providerLabel(cfg).replace("via Zhinü chat", "via Zhinü (image model)"), onBehalfOf: person } };
+  }
+
+  /**
+   * One question, one text answer from a model, with no tools and nothing kept (Q0040's second look). Replaceable in
+   * tests (a stub provider: `vi.spyOn(ChatHost.prototype, "askOnce")`).
+   */
+  async askOnce(cfg: ChatConfig, prompt: string, system: string, signal: AbortSignal): Promise<string> {
+    const model = createViewer(cfg, tmpdir()); // throws if not configured
+    let text = "";
+    try {
+      await model.send(prompt, {
+        system,
+        tools: [],
+        runTool: async () => ({ text: "No tools here.", isError: true }),
+        emit: (e) => {
+          if (e.type === "text") text += e.text;
+          else if (e.type === "error") throw new Error(e.text);
+        },
+        signal,
+        maxSteps: 1,
+      });
+    } finally {
+      model.close?.();
+    }
+    return text;
+  }
+
+  /**
+   * The verifying model (Q0040): the chat's provider, `model` or the chat's own; refused when none is set up or when it
+   * is one of `authors` (an agent never verifies its own work). Its actor acts for `person`.
+   */
+  verifier(person: string, model?: string): { cfg: ChatConfig; actor: Actor & { kind: "agent" } } {
+    const cfg: ChatConfig = { ...this.config, ...(model ? { model } : {}) };
+    const id = cfg.model || (cfg.provider === "openai-compatible" ? "" : "claude-opus-5-5");
+    if (!id) throw new Error("No model is set up (Model settings): a person verifies instead, as before (a second model is a power feature, Q0040)");
+    return { cfg, actor: { kind: "agent", id: `verify-${randomUUID().slice(0, 8)}`, model: id, provider: providerLabel(cfg).replace("via Zhinü chat", "via Zhinü (verify with another model)"), onBehalfOf: person } };
+  }
+
+  /** One verdict from `cfg` (Q0040), with a time limit. */
+  async secondLook(cfg: ChatConfig, prompt: string, system: string, timeoutMs = 180_000): Promise<string> {
+    const ctl = new AbortController();
+    const timer = setTimeout(() => ctl.abort(), timeoutMs);
+    try {
+      return await this.askOnce(cfg, prompt, system, ctl.signal);
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  async configure(config: ChatConfig, allowed?: (host: string) => boolean): Promise<ChatStatus> {
+    const parsed = ConfigSchema.parse(config) as ChatConfig;
+    this.config = parsed;
+    mkdirSync(join(this.file, ".."), { recursive: true });
+    writeFileSync(this.file, `${JSON.stringify(parsed, null, 2)}\n`);
+    // A different model is a different actor: start fresh conversations.
+    for (const id of [...this.conversations.keys()]) this.drop(id);
+    return this.status(allowed);
+  }
+
+  private resumable(): Record<string, { id: string; model: string; at: string }> {
+    try {
+      return JSON.parse(readFileSync(this.resumeFile, "utf8")) as Record<string, { id: string; model: string; at: string }>;
+    } catch {
+      return {};
+    }
+  }
+
+  private remember(conv: Conversation) {
+    const id = conv.model.conversationId?.();
+    if (!id || !conv.resumeKey) return;
+    const all = this.resumable(), model = this.modelFor(conv);
+    if (all[conv.resumeKey]?.id === id && all[conv.resumeKey]?.model === model) return;
+    all[conv.resumeKey] = { id, model, at: new Date().toISOString() };
+    const keep = Object.entries(all).sort((a, b) => b[1].at.localeCompare(a[1].at)).slice(0, 200);
+    mkdirSync(join(this.resumeFile, ".."), { recursive: true });
+    writeFileSync(this.resumeFile, `${JSON.stringify(Object.fromEntries(keep), null, 2)}\n`);
+  }
+
+  private modelFor(conv: Conversation): string {
+    return conv.actor.kind === "agent" ? conv.actor.model : this.config.model;
+  }
+
+  /** The model answering for this client's conversation (for the saved chat). */
+  modelOf(clientId: string): string {
+    const c = this.conversations.get(clientId);
+    return c ? this.modelFor(c) : this.config.model;
+  }
+
+  /**
+   * `recap`: earlier exchanges about this design, given to a new conversation
+   * with its first message, so it knows what was said before (D0057).
+   * `resumeKey` (the design): a Claude Code chat continues its own earlier
+   * conversation about it instead, when there is one (D0155).
+   */
+  send(clientId: string, human: Actor, text: string, emit: (e: ChatEvent) => void, recap?: string, attachments: ChatAttachment[] = [], onUsage?: (u: { input: number; output: number }) => void, resumeKey?: string): void {
+    if (human.kind !== "human") throw new Error("The built-in chat is for people; agents can use the session directly.");
+    let conv = this.conversations.get(clientId);
+    if (!conv) {
+      const url = this.rpcUrl();
+      // The chat's agent works on the design of the window it was started from, and follows it there (D0189),
+      // in process and through Claude Code's MCP bridge alike.
+      // All of Claude Code (Qixi Q0015): its cwd is the knowledge base (scratch/ set up there), its mode the chat's.
+      const kb = this.kb();
+      if (kb && this.config.provider === "claude-code") ensureScratch(kb);
+      const state = { mode: this.pendingModes.get(clientId) ?? this.defaultMode(human.id) };
+      this.pendingModes.delete(clientId);
+      const model = createModel(this.config, url ? { cwd: kb ?? repoRoot(), mcp: { command: process.execPath, args: [MCP_MAIN, "--url", url, "--follow", clientId] }, human: human.id, mode: () => state.mode, ...(kb ? { kb } : {}) } : undefined); // throws if not configured
+      const actor = this.actorFor(human);
+      const link = new SessionLink(() => connectSession("memory://session", actor, this.socket, 5000, undefined, { follow: clientId }));
+      const key = resumeKey && this.config.provider === "claude-code" ? `${human.id}\u0000${resumeKey}` : undefined;
+      conv = { agent: new ChatAgent(model, link, () => this.contextFor(human.id, clientId)), model, link, actor, person: human.id, ...(key ? { resumeKey: key } : {}), get mode() { return state.mode; }, set mode(m: ClaudeCodeMode) { state.mode = m; }, waiting: new Map(), allowed: new Set(), since: Date.now() };
+      // Pick up this person's last Claude Code conversation about the design (not one another tab is using): it has the whole chat, a recap only the gist.
+      const saved = key && recap ? this.resumable()[key] : undefined;
+      const inUse = (id: string) => [...this.conversations.values()].some((c) => c.model.conversationId?.() === id);
+      const resumed = !!saved && saved.model === this.modelFor(conv) && !inUse(saved.id) && !!model.resume;
+      if (resumed) model.resume!(saved!.id);
+      this.conversations.set(clientId, conv);
+      if (recap && !resumed) text = `[Earlier conversation about this cell, saved by Zhinü; for context only]\n${recap}\n[End of earlier conversation]\n\n${text}`;
+    }
+    if (conv.agent.running || conv.preparing) throw new Error("Still answering the previous message");
+    const cv = conv, toClient = emit;
+    emit = (e) => {
+      if (e.type === "done") this.remember(cv);
+      toClient(e);
+    };
+    const askPermission = (req: PermissionAsk, signal: AbortSignal) => this.ask(clientId, cv, req, signal, toClient);
+    keepSent(attachments, human.id, { files: this.recentFiles, images: this.recent });
+    const route = imageModelConfig(this.config);
+    const own = attachments.filter((a) => a.kind === "image" && a.image);
+    if (route === "chat" || !own.length) {
+      const images = attachments.flatMap((a) => (a.image ? [a.image] : []));
+      void conv.agent.send(withAttachments(text, attachments), emit, { images, askPermission, ...(onUsage ? { onUsage } : {}) });
+      return;
+    }
+    // Another model sees the person's images (or none does): they go to it, and its words go to the chat model.
+    const c = conv;
+    c.preparing = true;
+    void (async () => {
+      for (const a of own) {
+        if (route === "none") {
+          a.text = `${a.text ? `${a.text}\n` : ""}No model looked at this image (Images: none in Model settings): only what plain code read from it is here.`;
+          continue;
+        }
+        const id = `describe-${randomUUID().slice(0, 8)}`;
+        emit({ type: "tool_call", id, name: "describe_image", args: { image: a.id ?? a.title ?? "image", model: route.model || route.provider } });
+        try {
+          const d = await this.describe(a.image!, human.id, a.text);
+          const by = d.actor.kind === "agent" ? `${d.actor.model} (${whereOf(route).where === "cloud" ? "cloud" : "local"}, the image model)` : "the image model";
+          a.text = `${a.text ? `${a.text}\n` : ""}Described by ${by}, not by you: ${d.text.trim()}`;
+          emit({ type: "tool_result", id, text: d.text.trim(), isError: false });
+        } catch (e) {
+          a.text = `${a.text ? `${a.text}\n` : ""}The image model couldn't describe it (${(e as Error).message}).`;
+          emit({ type: "tool_result", id, text: (e as Error).message, isError: true });
+        }
+      }
+      // The chat model gets Zhinü's own ink pictures as before, and the words about the person's images.
+      const images = attachments.flatMap((a) => (a.image && a.kind !== "image" ? [a.image] : []));
+      c.preparing = false;
+      await c.agent.send(withAttachments(text, attachments), emit, { images, askPermission, ...(onUsage ? { onUsage } : {}) });
+    })().catch((e: Error) => {
+      c.preparing = false;
+      emit({ type: "error", text: e.message });
+      emit({ type: "done" });
+    });
+  }
+
+  /**
+   * Show a model one picture with a question and get its text back (D0134, D0144): a fresh,
+   * tool-less conversation, nothing kept. The image model when one is set (Model settings →
+   * Images), else the chat model. Throws when no model is set up or it can't see pictures.
+   */
+  async see(prompt: string, image: { mediaType: "image/png" | "image/jpeg"; data: string }, person: string, timeoutMs = 120_000, system = "You read hand-drawn diagrams and answer with JSON only."): Promise<{ text: string; actor: Actor }> {
+    const r = imageModelConfig(this.config);
+    if (r === "none") throw new Error("No image model (Model settings → Images: none)");
+    return this.look(r === "chat" ? this.config : r, prompt, image, person, system, timeoutMs);
+  }
+
+  /** The configured model and who is talking to it now (session map, D0078). No secrets. */
+  snapshot(): { config: ChatConfig; conversations: { person: string; running: boolean }[]; images: { via: ImageModelConfig["via"]; label: string; model?: string; where?: "local" | "cloud"; host?: string } } {
+    const r = this.imagesRoute();
+    const m = imageModelConfig(this.config);
+    const images = { via: r.via, label: r.label, ...(typeof m === "object" ? { model: m.model, ...(r.where !== "off" ? { where: r.where } : {}), host: r.host ?? whereOf(m).host } : {}) };
+    return { config: this.config, conversations: [...this.conversations.values()].map((c) => ({ person: c.person, running: c.agent.running || !!c.preparing })), images };
+  }
+
+  /** One window's conversation, for the person's other chats (D0290): whether it is answering and on which model. None: no chat started there. */
+  /** Whether a window has a live agent conversation (D0447: a new one is told where the person is). */
+  hasConversation(clientId: string): boolean {
+    return this.conversations.has(clientId);
+  }
+
+  windowState(clientId: string): { running: boolean; model: string } | undefined {
+    const c = this.conversations.get(clientId);
+    return c ? { running: c.agent.running || !!c.preparing, model: this.modelFor(c) } : undefined;
+  }
+
+  /** A path from Claude Code, relative to the knowledge base ("/"-separated); undefined: outside it (or no knowledge base). */
+  private rel(path: string): string | undefined {
+    const kb = this.kb();
+    if (!kb) return undefined;
+    // Real paths on both sides (review fix 7): scratch/x -> .. can't hide a design file, ~/x is the home folder.
+    const root = realPath(kb, kb);
+    const r = relative(root, realPath(path, root));
+    return r.startsWith("..") || isAbsolute(r) ? undefined : r.replace(/\\/g, "/") || ".";
+  }
+
+  /**
+   * Claude Code asks (Qixi Q0015). Design files are refused without asking (the guard holds even if a deny rule was
+   * missed). An earlier "Allow for this chat" or the person's own "Always for this folder" answers a request with a
+   * kind and no warning; anything with a warning (on the ask list, reaching a local server, naming design files, a
+   * compound or wrapped command) always gets a card, with Allow and Deny only. The card goes to every window of the
+   * person in the chat and waits; the first answer from a window that was open before Claude Code started wins.
+   */
+  private ask(clientId: string, conv: Conversation, req: PermissionAsk, signal: AbortSignal, emit: (e: ChatEvent) => void): Promise<PermissionReply> {
+    const d = describePermission(req.tool, req.input, (p) => this.rel(p));
+    if (WRITE_TOOLS.has(req.tool) && d.path) {
+      const r = this.rel(d.path);
+      const why = r !== undefined ? guardedPath(r) : undefined;
+      if (why) return Promise.resolve({ behavior: "deny", message: `Refused by Zhinü: ${why}.` });
+    }
+    const chatKey = d.scope && !d.warning ? `${d.scope}\u0000${d.folder ?? ""}` : undefined;
+    if (chatKey && (conv.allowed.has(chatKey) || this.always.list(conv.person).some((r) => ruleCovers(r, d, conv.person)))) return Promise.resolve({ behavior: "allow" });
+    const request: PermissionRequest = {
+      id: `perm-${randomUUID().slice(0, 8)}`, tool: req.tool, title: d.title, ...(d.detail ? { detail: d.detail } : {}), ...(req.reason ? { reason: req.reason } : {}),
+      ...(d.scope ? { scope: d.scope } : {}), ...(d.warning ? { warning: d.warning } : {}), ...(d.folder !== undefined ? { folder: d.folder } : {}),
+      offers: offersFor({ tool: req.tool, ...(d.scope ? { scope: d.scope } : {}), ...(d.warning ? { warning: d.warning } : {}), ...(d.folder !== undefined ? { folder: d.folder } : {}) }), at: new Date().toISOString(),
+    };
+    return new Promise<PermissionReply>((done) => {
+      const finish = (answer: PermissionAnswer | "cancelled", by?: string) => {
+        if (!conv.waiting.delete(request.id)) return;
+        signal.removeEventListener("abort", onAbort);
+        this.fanOut(clientId, { type: "permission_done", id: request.id, answer, ...(by ? { by } : {}) }, emit);
+        this.onWaiting();
+      };
+      const onAbort = () => {
+        finish("cancelled");
+        done({ behavior: "deny", message: "Taken back." });
+      };
+      conv.waiting.set(request.id, {
+        request,
+        answer: (a, by) => {
+          if (a === "allow-chat" && chatKey) conv.allowed.add(chatKey);
+          if (a === "allow-folder" && chatKey && d.scope && d.folder !== undefined) this.always.add({ folder: d.folder, scope: d.scope, by, at: new Date().toISOString() });
+          finish(a, by);
+          done(a === "deny" ? { behavior: "deny", message: `${by} said no in Zhinü's chat. Don't try another way to do the same; ask them what they'd like instead.` } : { behavior: "allow" });
+        },
+        cancel: onAbort,
+      });
+      signal.addEventListener("abort", onAbort, { once: true });
+      this.fanOut(clientId, { type: "permission", request }, emit);
+      this.onWaiting();
+    });
+  }
+
+  /**
+   * The person answers a card from one of their windows (Qixi Q0015); the first answer wins. `from`: the answering
+   * connection and when it connected. Review fix 3: a connection opened after this conversation began (which a command
+   * Claude Code ran could have opened, as the person, since `hello` names itself) can't answer; the chat's own window
+   * always can. (Not the process start: a new window changes the chat's context, which restarts Claude Code.)
+   */
+  answer(person: string, id: string, answer: PermissionAnswer, from?: { id: string; since: number }) {
+    for (const [window, c] of this.conversations) {
+      const w = c.waiting.get(id);
+      if (!w) continue;
+      if (c.person !== person) throw new Error("That card is another person's");
+      if (!w.request.offers.includes(answer)) throw new Error(`"${answer}" isn't offered for this request`);
+      if (from && from.id !== window && from.since >= c.since) throw new Error("This window opened after Claude Code started in that chat, so it can't answer its cards; answer in the chat's own window or one that was open before");
+      w.answer(answer, person);
+      return;
+    }
+    throw new Error("That request was already answered or taken back");
+  }
+
+  /** One window's chat agent (Qixi Q0015): the mode and the cards waiting; `mode` changes it for this chat. */
+  agentState(clientId: string, person: string, mode?: ClaudeCodeMode): ChatAgentState {
+    const c = this.conversations.get(clientId);
+    if (c && c.person !== person) throw new Error("That chat is another person's");
+    if (mode && c) c.mode = mode; // the next message restarts Claude Code in it (the conversation resumes)
+    const m = c?.mode ?? this.pendingModes.get(clientId) ?? this.defaultMode(person);
+    if (mode && !c) this.pendingModes.set(clientId, mode);
+    return { window: clientId, person, provider: this.config.provider, ...(this.config.provider === "claude-code" ? { mode: mode ?? m } : {}), waiting: c ? [...c.waiting.values()].map((w) => w.request) : [] };
+  }
+
+  /** Modes chosen in a window before its first message. */
+  private pendingModes = new Map<string, ClaudeCodeMode>();
+
+  /** Every chat's agent state (the session map). */
+  agentStates(): ChatAgentState[] {
+    return [...this.conversations.entries()].map(([id, c]) => ({ window: id, person: c.person, provider: this.config.provider, ...(this.config.provider === "claude-code" ? { mode: c.mode } : {}), waiting: [...c.waiting.values()].map((w) => w.request) }));
+  }
+
+  stop(clientId: string) {
+    this.conversations.get(clientId)?.agent.stop();
+  }
+
+  /** Forget a conversation (reset, or the human disconnected). */
+  drop(clientId: string, keepMode = true) {
+    const conv = this.conversations.get(clientId);
+    if (!keepMode) this.pendingModes.delete(clientId);
+    if (!conv) return;
+    // Another chat in the same window keeps the mode chosen there; New chat starts from the person's default.
+    if (keepMode && conv.mode !== this.defaultMode(conv.person)) this.pendingModes.set(clientId, conv.mode);
+    conv.agent.reset();
+    conv.link.close();
+    this.conversations.delete(clientId);
+  }
+}

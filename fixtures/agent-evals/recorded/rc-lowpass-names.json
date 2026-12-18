@@ -1,0 +1,68 @@
+[
+  [
+    {
+      "tool": "create_cell",
+      "args": {
+        "name": "rc low-pass"
+      }
+    },
+    {
+      "tool": "place_part",
+      "args": {
+        "part": "Device:R",
+        "value": "1k",
+        "reference": "R1",
+        "at": {
+          "x": 50.8,
+          "y": 50.8
+        },
+        "rotation": 90
+      }
+    },
+    {
+      "tool": "place_part",
+      "args": {
+        "part": "Device:C",
+        "value": "100n",
+        "reference": "C1",
+        "at": {
+          "x": 63.5,
+          "y": 58.42
+        }
+      }
+    },
+    {
+      "tool": "connect",
+      "args": {
+        "from": "R1.2",
+        "to": "C1.1"
+      }
+    },
+    {
+      "tool": "add_label",
+      "args": {
+        "pin": "R1.1",
+        "name": "vin",
+        "why": "name the input by its function (D0502)"
+      }
+    },
+    {
+      "tool": "add_label",
+      "args": {
+        "pin": "C1.1",
+        "name": "vout",
+        "why": "name the filtered output by its function (D0502)"
+      }
+    },
+    {
+      "tool": "add_power",
+      "args": {
+        "pin": "C1.2",
+        "symbol": "GND"
+      }
+    },
+    {
+      "text": "Drew a first-order RC low-pass: R1 1 kΩ from vin to vout, C1 100 nF from vout to ground, so $f_c = \\frac{1}{2\\pi R_1 C_1} \\approx 1.59\\,\\mathrm{kHz}$."
+    }
+  ]
+]

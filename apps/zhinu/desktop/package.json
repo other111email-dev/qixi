@@ -1,0 +1,17 @@
+{
+  "name": "@zhinu/desktop",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Zhin\u00fc desktop app (Electron, D0020, D0045): the web app in its own window, with the session server running inside",
+  "main": "main.mjs",
+  "scripts": {
+    "start": "../../../scripts/zhinu-app.sh"
+  },
+  "dependencies": {
+    "@zhinu/server": "workspace:*"
+  },
+  "devDependencies": {
+    "electron": "45.1.0"
+  }
+}

@@ -1,0 +1,23 @@
+// 1N4148 small-signal diode: Shockley junction with series resistance,
+// diffusion (transit time) and junction capacitance. Agent-written example of
+// Zhinü's Verilog-A path (D0122, D0132); numbers in the sidecar say which are
+// from the datasheet and which are FITTED.
+`include "disciplines.vams"
+`include "constants.vams"
+
+module d1n4148_va(a, k);
+  inout a, k;
+  electrical a, k, ai;
+  parameter real is = 2.52e-9 from (0:inf);   // saturation current, A (FITTED)
+  parameter real n = 1.752 from (0:inf);      // emission coefficient (FITTED)
+  parameter real rs = 0.568 from (0:inf);     // series resistance, ohm (FITTED)
+  parameter real cjo = 2e-12 from [0:inf);    // junction capacitance at 0 V, F (FITTED; datasheet: CD max 4 pF)
+  parameter real tt = 4e-9 from [0:inf);      // transit time, s (datasheet: trr max 4 ns)
+  real vd, id;
+  analog begin
+    vd = V(ai, k);
+    id = is * (limexp(vd / (n * $vt)) - 1.0);
+    I(ai, k) <+ id + ddt(tt * id + cjo * vd);
+    I(a, ai) <+ V(a, ai) / rs;
+  end
+endmodule

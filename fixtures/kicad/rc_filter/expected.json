@@ -1,0 +1,25 @@
+{
+  "description": "RC low-pass: wires, local labels, GND power symbol, pin-to-pin wiring.",
+  "generatedBy": "fixtures/kicad/build.ts",
+  "nets": [
+    {
+      "name": "",
+      "nodes": [
+        "R1.2",
+        "C1.1"
+      ]
+    },
+    {
+      "name": "",
+      "nodes": [
+        "R1.1"
+      ]
+    },
+    {
+      "name": "",
+      "nodes": [
+        "C1.2"
+      ]
+    }
+  ]
+}

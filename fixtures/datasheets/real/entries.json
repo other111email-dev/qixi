@@ -1,0 +1,286 @@
+{
+  "about": "Real datasheets for batch 11 item 2 (D0238, D0242). The PDFs are not in the repo (makers' copyright): scripts/fetch-test-datasheets.sh downloads them to ~/.cache/zhinu/test-datasheets and checks these hashes. Their package outlines print every dimension on the drawing, not in a table, so plain code can't read them: the dimensions below were read off the page text by claude-opus-5-5 (an agent, unverified) on 2026-11-26, each with the label it came from (`labels`: text on that page, whose boxes become the dimension's ref). Ben approved the downloads (\"just tell it download whatever, it's just demo so dont care\", 2026-11-26, relayed by the coordinating session). `y`: the label's line on the page (points from the top), to pick the right one where the same number is printed twice.",
+  "enteredBy": "claude-opus-5-5",
+  "parts": [
+    {
+      "mpn": "TLV733P",
+      "manufacturer": "Texas Instruments",
+      "what": "300-mA LDO, SOT-23-5 (DBV) and X2SON-4 (DQN)",
+      "url": "https://www.ti.com/lit/ds/symlink/tlv733p.pdf",
+      "file": "tlv733p.pdf",
+      "bytes": 1064412,
+      "sha256": "5af1ef361f574c01de9c5fa6d890a2f191894ab3cecd9183d2000d97df4ea77c",
+      "revision": "C",
+      "date": "JULY 2019",
+      "literature": "SBVS235",
+      "drawing": {
+        "package": "SOT-23-5",
+        "page": 36,
+        "title": "DBV0005A SOT-23 package outline (drawing 4214839/K, 08/2024)",
+        "landPage": 37
+      },
+      "dims": [
+        {
+          "symbol": "E",
+          "min": "2.6",
+          "max": "3.0",
+          "labels": [
+            "3.0",
+            "2.6"
+          ],
+          "what": "lead span (tip to tip)",
+          "y": 131
+        },
+        {
+          "symbol": "E1",
+          "min": "1.45",
+          "max": "1.75",
+          "labels": [
+            "1.75",
+            "1.45"
+          ],
+          "what": "body width",
+          "y": 153
+        },
+        {
+          "symbol": "D",
+          "min": "2.75",
+          "max": "3.05",
+          "labels": [
+            "3.05",
+            "2.75"
+          ],
+          "what": "body length",
+          "y": 234
+        },
+        {
+          "symbol": "e",
+          "nom": "0.95",
+          "labels": [
+            "0.95"
+          ],
+          "what": "pitch (2X 0.95)",
+          "y": 222
+        },
+        {
+          "symbol": "b",
+          "min": "0.3",
+          "max": "0.5",
+          "labels": [
+            "0.5",
+            "0.3"
+          ],
+          "what": "lead width (5X)",
+          "y": 321
+        },
+        {
+          "symbol": "L",
+          "min": "0.3",
+          "max": "0.6",
+          "labels": [
+            "0.6",
+            "0.3",
+            "0.60.3"
+          ],
+          "what": "foot length (0.6 / 0.3 TYP, printed run together)",
+          "y": 470
+        },
+        {
+          "symbol": "A",
+          "min": "0.90",
+          "max": "1.45",
+          "labels": [
+            "1.45",
+            "0.90"
+          ],
+          "what": "height",
+          "y": 356
+        }
+      ],
+      "land": [
+        {
+          "symbol": "C",
+          "value": "2.6",
+          "labels": [
+            "(2.6)"
+          ],
+          "what": "pad centre to pad centre",
+          "y": 302
+        },
+        {
+          "symbol": "X",
+          "value": "0.6",
+          "labels": [
+            "5X (0.6)"
+          ],
+          "what": "pad width",
+          "y": 194
+        },
+        {
+          "symbol": "Y",
+          "value": "1.1",
+          "labels": [
+            "5X (1.1)"
+          ],
+          "what": "pad length",
+          "y": 159
+        }
+      ],
+      "kicad": "Package_TO_SOT_SMD:SOT-23-5"
+    },
+    {
+      "mpn": "TPS65131",
+      "manufacturer": "Texas Instruments",
+      "what": "Positive and negative output DC-DC converter, VQFN-24 (RGE) 4 x 4 mm with thermal pad",
+      "url": "https://www.ti.com/lit/ds/symlink/tps65131.pdf",
+      "file": "tps65131.pdf",
+      "bytes": 3145069,
+      "sha256": "e8360b9509047317416cfd9163a09d8cdf5c8accbd4e702ad6a43292ef48e0ed",
+      "revision": "E",
+      "date": "APRIL 2022",
+      "literature": "SLVS493",
+      "drawing": {
+        "package": "VQFN-24",
+        "page": 36,
+        "title": "RGE0024B VQFN package outline (drawing 4219013/A, 05/2017)",
+        "landPage": 37
+      },
+      "dims": [
+        {
+          "symbol": "D",
+          "min": "3.9",
+          "max": "4.1",
+          "labels": [
+            "4.1",
+            "3.9"
+          ],
+          "what": "body length",
+          "y": 136
+        },
+        {
+          "symbol": "E",
+          "min": "3.9",
+          "max": "4.1",
+          "labels": [
+            "4.1",
+            "3.9"
+          ],
+          "what": "body width",
+          "y": 224
+        },
+        {
+          "symbol": "D2",
+          "min": "2.35",
+          "nom": "2.45",
+          "max": "2.55",
+          "labels": [
+            "2.45",
+            "0.1"
+          ],
+          "what": "thermal pad (2.45 ± 0.1)",
+          "y": 435
+        },
+        {
+          "symbol": "E2",
+          "min": "2.35",
+          "nom": "2.45",
+          "max": "2.55",
+          "labels": [
+            "2.45",
+            "0.1"
+          ],
+          "what": "thermal pad (2.45 ± 0.1)",
+          "y": 435
+        },
+        {
+          "symbol": "e",
+          "nom": "0.5",
+          "labels": [
+            "0.5"
+          ],
+          "what": "pitch (20X 0.5)",
+          "y": 580
+        },
+        {
+          "symbol": "b",
+          "min": "0.2",
+          "max": "0.3",
+          "labels": [
+            "0.3",
+            "0.2"
+          ],
+          "what": "terminal width (24X 0.3 / 0.2)",
+          "y": 620
+        },
+        {
+          "symbol": "L",
+          "min": "0.3",
+          "max": "0.5",
+          "labels": [
+            "0.5",
+            "0.3"
+          ],
+          "what": "terminal length",
+          "y": 183
+        },
+        {
+          "symbol": "A",
+          "max": "1.0",
+          "labels": [
+            "1 MAX"
+          ],
+          "what": "height",
+          "y": 355
+        }
+      ],
+      "land": [
+        {
+          "symbol": "C",
+          "value": "3.8",
+          "labels": [
+            "(3.8)"
+          ],
+          "what": "pad centre to pad centre",
+          "y": 287
+        },
+        {
+          "symbol": "X",
+          "value": "0.25",
+          "labels": [
+            "24X (0.25)"
+          ],
+          "what": "pad width",
+          "y": 243
+        },
+        {
+          "symbol": "Y",
+          "value": "0.6",
+          "labels": [
+            "24X (0.6)"
+          ],
+          "what": "pad length",
+          "y": 192
+        },
+        {
+          "symbol": "X2",
+          "value": "2.45",
+          "labels": [
+            "2.45)"
+          ],
+          "what": "thermal pad",
+          "y": 148
+        },
+        {
+          "symbol": "Y2",
+          "value": "2.45",
+          "labels": [
+            "2.45)"
+          ],
+          "what": "thermal pad",
+          "y": 148
+        }
+      ],
+      "kicad": "Package_DFN_QFN:VQFN-24-1EP_4x4mm_P0.5mm_EP2.45x2.45mm"
+    }
+  ]
+}

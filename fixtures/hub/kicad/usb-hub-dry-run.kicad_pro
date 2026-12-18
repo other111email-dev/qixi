@@ -1,0 +1,121 @@
+{
+  "meta": {
+    "filename": "usb-hub-dry-run.kicad_pro",
+    "version": 1
+  },
+  "net_settings": {
+    "meta": {
+      "version": 4
+    },
+    "classes": [
+      {
+        "name": "Default",
+        "priority": 2147483647,
+        "clearance": 0.2,
+        "track_width": 0.2,
+        "via_diameter": 0.6,
+        "via_drill": 0.3,
+        "microvia_diameter": 0.3,
+        "microvia_drill": 0.1,
+        "diff_pair_width": 0.2,
+        "diff_pair_gap": 0.25,
+        "diff_pair_via_gap": 0.25,
+        "wire_width": 6,
+        "bus_width": 12,
+        "line_style": 0,
+        "pcb_color": "rgba(0, 0, 0, 0.000)",
+        "schematic_color": "rgba(0, 0, 0, 0.000)"
+      },
+      {
+        "name": "Zhinu-2A",
+        "priority": 0,
+        "track_width": 0.8
+      },
+      {
+        "name": "Zhinu-pair-USB_UP_D",
+        "priority": 1,
+        "diff_pair_width": 1.23,
+        "track_width": 1.23,
+        "diff_pair_gap": 0.2
+      },
+      {
+        "name": "Zhinu-pair-USB1_D",
+        "priority": 2,
+        "diff_pair_width": 1.23,
+        "track_width": 1.23,
+        "diff_pair_gap": 0.2
+      },
+      {
+        "name": "Zhinu-pair-USB2_D",
+        "priority": 3,
+        "diff_pair_width": 1.23,
+        "track_width": 1.23,
+        "diff_pair_gap": 0.2
+      },
+      {
+        "name": "Zhinu-pair-USB3_D",
+        "priority": 4,
+        "diff_pair_width": 1.23,
+        "track_width": 1.23,
+        "diff_pair_gap": 0.2
+      },
+      {
+        "name": "Zhinu-pair-USB4_D",
+        "priority": 5,
+        "diff_pair_width": 1.23,
+        "track_width": 1.23,
+        "diff_pair_gap": 0.2
+      }
+    ],
+    "netclass_patterns": [
+      {
+        "pattern": "^/VBUS_IN$",
+        "netclass": "Zhinu-2A"
+      },
+      {
+        "pattern": "^VBUS$",
+        "netclass": "Zhinu-2A"
+      },
+      {
+        "pattern": "^/USB_UP_D\\+$",
+        "netclass": "Zhinu-pair-USB_UP_D"
+      },
+      {
+        "pattern": "^/USB_UP_D-$",
+        "netclass": "Zhinu-pair-USB_UP_D"
+      },
+      {
+        "pattern": "^/USB1_D\\+$",
+        "netclass": "Zhinu-pair-USB1_D"
+      },
+      {
+        "pattern": "^/USB1_D-$",
+        "netclass": "Zhinu-pair-USB1_D"
+      },
+      {
+        "pattern": "^/USB2_D\\+$",
+        "netclass": "Zhinu-pair-USB2_D"
+      },
+      {
+        "pattern": "^/USB2_D-$",
+        "netclass": "Zhinu-pair-USB2_D"
+      },
+      {
+        "pattern": "^/USB3_D\\+$",
+        "netclass": "Zhinu-pair-USB3_D"
+      },
+      {
+        "pattern": "^/USB3_D-$",
+        "netclass": "Zhinu-pair-USB3_D"
+      },
+      {
+        "pattern": "^/USB4_D\\+$",
+        "netclass": "Zhinu-pair-USB4_D"
+      },
+      {
+        "pattern": "^/USB4_D-$",
+        "netclass": "Zhinu-pair-USB4_D"
+      }
+    ]
+  }
+}

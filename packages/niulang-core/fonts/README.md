@@ -1,0 +1,6 @@
+# Fonts for text in sketches and drawings (Niulang D0162, D0200)
+
+- `LiberationSans-Regular.ttf`: Liberation Sans 2 (Red Hat; metric-compatible with Arial), SIL Open Font License 1.1 (`OFL.txt`), allowed for fonts by Zhinü PLAN §9. Copied unchanged from Debian's `fonts-liberation2` package (2.1.x). Bundled so text works offline; FreeCAD's ShapeString can read the same file, which the tests use as the oracle.
+- `DroidSansFallbackFull.ttf`: Droid Sans Fallback (Google, the Android CJK fallback font), Apache License 2.0 (`LICENSE-Apache-2.0.txt`; the font has no NOTICE file), allowed by Zhinü PLAN §9. Copied unchanged from Ubuntu's `fonts-droid-fallback` package 1:6.0.1r16-1.1build1 (upstream android.googlesource.com/platform/frameworks/base), sha256 `acb6440a713d880a13a21b468ba7cd43f5a2b2934972e51be791c880730777b8`, 4 033 420 bytes. Chinese (simplified and traditional), Japanese kana and Korean hangul, TrueType outlines (font.ts reads them; Noto Sans CJK is CFF, which it doesn't), no Latin letters. Used for the letters Liberation Sans hasn't got in sketch text, and embedded as a subset of the glyphs used in drawings' PDFs (D0201). Why this font and not a subset of it: D0200.
+
+The portable reader is `../src/font.ts` (the subsetter for PDFs `../src/font-subset.ts`); the knowledge base reads the bytes (`packages/kb-niulang`).

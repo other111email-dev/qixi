@@ -1,0 +1,64 @@
+[
+  {
+    "id": "led-doesnt-light",
+    "question": "let's say i build the board: help! the led doesn't light up",
+    "cell": "my/usb-led",
+    "expect": {
+      "card": true,
+      "minSteps": 2,
+      "maxSteps": 6,
+      "marks": "probe"
+    }
+  },
+  {
+    "id": "where-to-measure-vbus",
+    "question": "where do I measure the 5 V coming in from the USB connector?",
+    "cell": "my/usb-led",
+    "expect": {
+      "card": true,
+      "minSteps": 1,
+      "maxSteps": 2,
+      "marks": "probe"
+    }
+  },
+  {
+    "id": "walk-me-through",
+    "question": "walk me through how this circuit works",
+    "cell": "my/usb-led",
+    "expect": {
+      "card": true,
+      "minSteps": 2,
+      "marks": "explain"
+    }
+  },
+  {
+    "id": "turn-on-grid",
+    "question": "can you turn on grid for both schematic and layout?",
+    "cell": "my/usb-led",
+    "expect": {
+      "card": false,
+      "calls": [
+        {
+          "name": "set_preference",
+          "args": {
+            "gridBackground": {
+              "schematic": true,
+              "layout": true
+            }
+          }
+        }
+      ],
+      "noRefusal": true
+    }
+  },
+  {
+    "id": "rc-lowpass-names",
+    "question": "draw an RC low-pass",
+    "cell": "my/usb-led",
+    "expect": {
+      "card": false,
+      "namedNets": true,
+      "noRefusal": true
+    }
+  }
+]

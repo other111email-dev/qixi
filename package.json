@@ -1,0 +1,28 @@
+{
+  "name": "qixi",
+  "private": true,
+  "description": "七夕 (Qixi): the Zhinü schematic editor and the Niulang mechanical CAD tool, on one knowledge layer",
+  "packageManager": "pnpm@12.15.0",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "typecheck": "pnpm -r typecheck",
+    "test": "pnpm -r test",
+    "check": "pnpm typecheck && pnpm test",
+    "zhinu": "node packages/cli/src/main.ts",
+    "niulang": "node packages/kb-niulang/src/cli.ts",
+    "e2e": "pnpm --filter @zhinu/test-e2e test:e2e",
+    "desktop": "scripts/zhinu-app.sh",
+    "desktop:check": "scripts/desktop-check.sh",
+    "setup": "apps/setup/node_modules/.bin/electron apps/setup",
+    "setup:check": "scripts/setup-check.sh",
+    "setup:build": "scripts/build-setup.sh",
+    "setup:appimage-check": "scripts/setup-appimage-check.sh"
+  },
+  "devDependencies": {
+    "typescript": "^7.0.2",
+    "vitest": "^5.0.5"
+  },
+  "type": "module"
+}

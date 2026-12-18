@@ -1,0 +1,164 @@
+/**
+ * A cell per window (batch 25 L7, D0456, superseding D0189's "one open design per connection" as the page's rule).
+ * Ben, 2026-12-03: "design only lives in windows and items".
+ *
+ * Each schematic and layout window holds its cell in its dock parameters (`cell`). The page's own session connection
+ * (context.tsx, `z.src`) is on the cell of the window last focused, so what has no window of its own (Simulate, Lab,
+ * Library, the chat, the Workspace) follows the front cell. A window on another cell opens a session connection of its
+ * own (live.ts, `scoped`): the server keeps that cell for it as it keeps a browser window's (D0189), with its own
+ * changes, selection and presence; two windows on the same cell share it. This component gives the window's contents
+ * the page's context with that cell's design in it, so the schematic and the layout views work unchanged.
+ */
+import { createContext, type ReactNode, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { type Zhinu, useDesignDerived, useZhinu, ZhinuContext } from "./context.tsx";
+import { useDesignSource } from "./live.ts";
+
+/** The window's cell: "" = an empty window (its title is the search, L7), undefined = not decided yet (follows the page). */
+export interface WindowCell {
+  cell: string | undefined;
+  panelId?: string;
+  setCell(id: string): void;
+  /** The page's own (front) cell. */
+  main: string;
+  /** Bring the window to the front in the dock. */
+  activate?(): void;
+  /** The title search's actions with nothing typed (New cell…, Import…; the old design menu's, D0456). */
+  actions: { id: string; label: string; run(): void }[];
+}
+export const CellOfWindow = createContext<WindowCell | undefined>(undefined);
+/** Set by the app each render: the actions the title search offers (they need the app's state). */
+export const barActions: { list: WindowCell["actions"] } = { list: [] };
+export const useWindowCell = () => useContext(CellOfWindow);
+
+/** Every schematic / layout window's cell and sheet, for the chat (what is open, D0456) and the title search's Workspace group. */
+export interface OpenWindow {
+  id: string;
+  kind: "schematic" | "layout";
+  cell: string;
+  /** The cell's name as shown. */
+  place?: string;
+  /** The sheet (page) shown, by its name. */
+  sheet?: string;
+  /** The page shown, by its instance path (step cards, D0493: which window shows a step's page). */
+  path?: string;
+  /** Turned to view only (batch 28 e3, D0488): the chat tells the agent, which then asks or says before editing. */
+  viewOnly?: boolean;
+}
+/**
+ * The main layout window (D0071): not in `openWindows` (it shows the page's cell and must never lead it; listing it
+ * there looped renders when the page moved, batch 28 e2e), but its cell and View only are read here by the chat and
+ * the Workspace tree (D0488).
+ */
+export const mainLayoutWindow: { value: { cell: string; place?: string; viewOnly: boolean } | undefined } = { value: undefined };
+let wins: OpenWindow[] = [];
+let front: string | undefined;
+const fns = new Set<() => void>();
+const ping = () => {
+  for (const f of fns) f();
+};
+export const openWindows = {
+  get: () => wins,
+  front: () => front,
+  subscribe(f: () => void) {
+    fns.add(f);
+    return () => void fns.delete(f);
+  },
+  set(w: OpenWindow) {
+    const i = wins.findIndex((x) => x.id === w.id);
+    const was = wins[i];
+    if (was && was.cell === w.cell && was.place === w.place && was.sheet === w.sheet && was.path === w.path && was.kind === w.kind && !!was.viewOnly === !!w.viewOnly) return;
+    wins = i >= 0 ? wins.map((x, j) => (j === i ? w : x)) : [...wins, w];
+    ping();
+  },
+  remove(id: string) {
+    if (!wins.some((x) => x.id === id)) return;
+    wins = wins.filter((x) => x.id !== id);
+    if (front === id) front = undefined;
+    ping();
+  },
+  focus(id: string) {
+    if (front === id) return;
+    front = id;
+    ping();
+  },
+};
+export function useOpenWindows(): OpenWindow[] {
+  return useSyncExternalStore(openWindows.subscribe, openWindows.get);
+}
+
+/** What the window shows while its own connection loads after the page moved to another cell: the last view, read-only. */
+function frozen(z: Zhinu): Zhinu {
+  const { client: _c, ...rest } = z.src;
+  return { ...z, src: { ...rest, status: "Opening…" } as Zhinu["src"] };
+}
+
+export function CellScope({ cell, panelId, setCell, activate, children }: { cell: string | undefined; panelId?: string; setCell(id: string): void; activate?(): void; children: ReactNode }) {
+  const outer = useZhinu();
+  const main = outer.src.designId;
+  const live = outer.src.mode === "live";
+  /** Once the window needs a connection of its own it keeps it (switching back and forth then costs nothing). */
+  const [own, setOwn] = useState(false);
+  const needOwn = live && !!cell && cell !== main;
+  useEffect(() => {
+    if (needOwn) setOwn(true);
+  }, [needOwn]);
+  // Offline (no session server: designs kept on this device, D0051) there is one engine, the page's: a window that
+  // picks another cell moves the page there (as the old pill did); a window left on another cell shows its last view
+  // until it is focused again (App's focus follow).
+  const openOuter = useRef(outer.src.open);
+  openOuter.current = outer.src.open;
+  useEffect(() => {
+    if (outer.src.mode !== "offline" || !cell || cell === outer.src.designId) return;
+    openOuter.current(cell);
+  }, [cell]);
+  const src = useDesignSource(cell ?? "", { scoped: true, enabled: own });
+  // Open the window's cell on its connection. When the session moves the connection itself (an agent working with
+  // this window opened another cell, D0190), the window follows: its cell becomes that one.
+  const asked = useRef<string | undefined>(undefined);
+  useEffect(() => {
+    if (!own || !cell) return;
+    if (src.designId === cell) return void (asked.current = cell);
+    if (asked.current === cell && src.designId) return setCell(src.designId);
+    asked.current = cell;
+    src.open(cell);
+  }, [own, cell, src.designId]);
+  const d = useDesignDerived(own ? src.project : undefined);
+  const last = useRef<Zhinu | undefined>(undefined);
+  if (!own && cell !== undefined && cell === main && outer.project) last.current = outer;
+
+  const value = useMemo((): Zhinu => {
+    if (cell === undefined) return outer;
+    if (cell === "") {
+      const { project: _p, netlist: _n, ...rest } = outer;
+      return { ...rest, src: { ...outer.src, designId: "", status: "" }, netOfPin: new Map(), instances: [], sheetPaths: {}, erc: undefined };
+    }
+    if (!own) return cell === main ? outer : last.current ? frozen(last.current) : { ...outer, src: { ...outer.src, status: "Opening…" } };
+    if (src.project && src.designId === cell) {
+      const { project, ...restSrc } = src;
+      const { netlist: _n, ...rest } = outer;
+      return {
+        ...rest,
+        src: { ...restSrc, ...(project ? { project } : {}) } as Zhinu["src"],
+        project,
+        ...(d.netlist ? { netlist: d.netlist } : {}),
+        netOfPin: d.netOfPin,
+        instances: d.instances,
+        sheetPaths: d.savedPaths,
+        sheetName: d.sheetNameOf,
+        authorOf: (id) => project.provenance[id]?.createdBy as never,
+        // The electrical check's markers are the front cell's (the page's); this window's cell has none on.
+        erc: undefined,
+      };
+    }
+    if (last.current && last.current.src.designId === cell) return frozen(last.current);
+    const { project: _p, netlist: _n, ...rest } = outer;
+    return { ...rest, src: { ...src, status: src.status || "Opening…" }, netOfPin: new Map(), instances: [], sheetPaths: {}, erc: undefined };
+  }, [cell, own, main, outer, src, d]);
+
+  const ctl = useMemo((): WindowCell => ({ cell, ...(panelId ? { panelId } : {}), setCell, main, ...(activate ? { activate } : {}), actions: barActions.list }), [cell, panelId, setCell, main, activate, barActions.list]);
+  return (
+    <CellOfWindow.Provider value={ctl}>
+      <ZhinuContext.Provider value={value}>{children}</ZhinuContext.Provider>
+    </CellOfWindow.Provider>
+  );
+}

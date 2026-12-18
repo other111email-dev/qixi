@@ -1,0 +1,536 @@
+/**
+ * The companion (D0131, D0147): Zhinü lives in the whole app, not a window.
+ *
+ * - No scene behind the app any more (D0153 rolled back D0147's sky): the app
+ *   keeps its own backgrounds; only she and her bubble are drawn.
+ * - She walks, hops and flies over the app (roam.ts), across split panes and
+ *   into popped-out windows (same page, so one controller knows every window
+ *   and where it is on the screen), goes to what Zhinü points at
+ *   (signals.ts `signalPointing`), steps out of the way of a drag, and reacts
+ *   when clicked. Only her sprite and her bubble take clicks.
+ * - Break reminders and night as before (logic.ts), now whenever the add-on is on.
+ *
+ * Everything here runs in the page from the local clock and session state;
+ * nothing about breaks or activity is sent or stored.
+ *
+ * Shared by Zhinü and Niulang since batch 10 (D0235): who she is comes in as a `Character`
+ * (characters/zhinu.ts, characters/niulang.ts), and what she reacts to as props (settings, whether an
+ * agent is working, the open document), so nothing here knows either tool.
+ */
+import { type RefObject, useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
+import type { Character } from "./character.ts";
+import { type BreakState, breakLeft, type Bubble, endBreak, input, isNight, mood as moodOf, type Mood, settingsOf, skyAt, snooze, startBreaks, takeBreak, tick } from "./logic.ts";
+import { HELPER_OFF, type HelperState, helperStep } from "./helper.ts";
+import { at, cutLedges, type Ctx, type Goal, type Ledge, type Place, poke, type Rect, type Roam, SIZE, start, step } from "./roam.ts";
+import { CH, CW } from "./scene.ts";
+import type { CompanionSettings } from "./settings.ts";
+import { OUTCOME_EVENT, type Outcome, POINT_EVENT, type Pointing } from "./signals.ts";
+import "./companion.css";
+
+const reducedMotion = () => typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+/** Event Zhinü's 织女 Zhinü button sends: she comes to it. Another tool passes its own (`callEvent`). */
+export const CALL_EVENT = "zhinu-companion-call";
+
+/** What the companion needs of the dock (dockview's `DockviewApi` is one): its groups, to find popped-out windows. */
+export interface CompanionDock {
+  readonly groups: readonly { readonly api: { readonly location: { readonly type: string; getWindow?: () => Window } } }[];
+}
+
+export interface CompanionProps {
+  api: RefObject<CompanionDock | null | undefined>;
+  character: Character;
+  /** The person's companion settings (from prefs); missing ones are the defaults. */
+  settings: Partial<CompanionSettings> | undefined;
+  /** Save the settings (the whole set). */
+  onSettings(next: CompanionSettings): void;
+  /** An agent is working (thinking mood). */
+  agentWorking: boolean;
+  /** The open document and its version: every new version (by anyone) is an edit; a new id is opening one, not an edit. */
+  docId?: string | undefined;
+  doc?: unknown;
+  /** Work is running (the chat agent's turn, a long read): the character's helper comes in after a moment and leaves after. */
+  working?: boolean;
+  /** The app's theme is dark. */
+  dark?: boolean;
+  /** Her home: the bottom-right of the biggest window holding this (Zhinü: the schematic's canvas). */
+  homeSelector?: string;
+  /** The app's name button she comes to when called. */
+  callSelector?: string;
+  /** The event that calls her. */
+  callEvent?: string;
+}
+
+/** Work shorter than this doesn't bring the helper in ("longer than a moment", docs/batch-10.md item 3). */
+export const HELPER_AFTER = 800;
+
+const winIds = new WeakMap<Window, string>();
+let popouts = 0;
+/** The pointer counts as moving for this long after its last move (ms). */
+const CURSOR_MOVING = 250;
+/** How long the pointer rests on her before she takes a click (ms). */
+const CURSOR_REST = 300;
+
+const idOf = (w: Window) => {
+  if (w === window) return "main";
+  let id = winIds.get(w);
+  if (!id) winIds.set(w, (id = `popout-${++popouts}`));
+  return id;
+};
+
+/** Every window the app is in: the main one and its popped-out ones. */
+function windowsOf(api: CompanionDock | null | undefined): Window[] {
+  const out: Window[] = [window];
+  for (const g of api?.groups ?? []) {
+    const loc = g.api.location;
+    if (loc.type === "popout" && loc.getWindow) {
+      const w = loc.getWindow();
+      if (w && !w.closed && !out.includes(w)) out.push(w);
+    }
+  }
+  return out;
+}
+
+/** A window as somewhere to be: its size, where it is on the screen, and what she can stand on. */
+/**
+ * Text boxes and buttons she shouldn't stand on, and the cards and popups people read (D0195), per
+ * window; looked up at most twice a second (placeOf runs every frame).
+ */
+const controlsSeen = new WeakMap<Window, { t: number; rects: Rect[]; surfaces: Rect[] }>();
+const CONTROLS = "input:not([type=hidden]), textarea, select, button, [contenteditable=''], [contenteditable=true], [role=button], [role=textbox]";
+/**
+ * Reading surfaces (D0195; Ben, 2026-11-23: "she's in the way of walkthrough text"): anything marked
+ * with the shared `reading-surface` class, plus every dialog, menu, tooltip and toast, so a new card or
+ * popup is covered without a list to keep. She may stand on such a card's top edge, never inside it.
+ */
+export const READING = ".reading-surface, [role=dialog], [role=alertdialog], [role=menu], [role=tooltip], .toast";
+const OWN = ".companion-her, .companion-menu, .companion-bubble";
+function controlsOf(w: Window): { rects: Rect[]; surfaces: Rect[] } {
+  const now = performance.now(), seen = controlsSeen.get(w);
+  if (seen && now - seen.t < 500) return seen;
+  const box = (el: Element): Rect | undefined => {
+    if (el.closest(OWN)) return undefined;
+    const r = el.getBoundingClientRect();
+    return r.width && r.height ? { x: r.left, y: r.top, w: r.width, h: r.height } : undefined;
+  };
+  const rects = [...w.document.querySelectorAll(CONTROLS)].map(box).filter((r): r is Rect => !!r);
+  const surfaces = [...w.document.querySelectorAll(READING)].map(box).filter((r): r is Rect => !!r);
+  const out = { t: now, rects, surfaces };
+  controlsSeen.set(w, out);
+  return out;
+}
+
+function placeOf(w: Window, homeSelector: string): Place {
+  const W = w.innerWidth, H = w.innerHeight;
+  const ledges: Ledge[] = [];
+  const add = (x0: number, x1: number, y: number) => {
+    const same = ledges.find((l) => Math.abs(l.y - y) < 3 && x0 <= l.x1 + 2 && x1 >= l.x0 - 2);
+    if (same) (same.x0 = Math.min(same.x0, x0)), (same.x1 = Math.max(same.x1, x1));
+    else ledges.push({ x0: Math.max(0, x0), x1: Math.min(W, x1), y });
+  };
+  let home: { x: number; y: number } | undefined, homeArea = 0;
+  const { rects, surfaces } = controlsOf(w);
+  for (const el of w.document.querySelectorAll(".dv-groupview")) {
+    const r = el.getBoundingClientRect();
+    if (r.width < 140 || r.height < 80) continue;
+    // Along the bottom of each window (inside it), and on top of the ones below others.
+    const bottom = Math.round(r.bottom - 6);
+    add(r.left + 8, r.right - 8, bottom);
+    if (r.top >= 90 && r.top <= H - 40) add(r.left, r.right, Math.round(r.top));
+    // On top of the window's bottom row of controls (the key strip, the chat's input row): those cut the bottom
+    // ledge away (cutLedges), and with the one-row top bar (D0437) no window top is low enough to stand on, so
+    // with nothing left she fell back to the window's bottom edge, on the chat's message box (batch 22 e2e fixes).
+    const row = rects.filter((c) => c.x < r.right && c.x + c.w > r.left && c.y < bottom && c.y + c.h > bottom - SIZE.h && c.y > r.top + SIZE.h);
+    if (row.length) add(r.left + 8, r.right - 8, Math.round(Math.min(...row.map((c) => c.y))));
+    // Home: the bottom-right corner of the biggest schematic's empty space.
+    const area = r.width * r.height;
+    if (el.querySelector(homeSelector) && area > homeArea) (homeArea = area), (home = { x: r.right - 60, y: Math.round(r.bottom - 6) });
+  }
+  // A card's top edge is somewhere to stand (D0195), when there's room above it.
+  for (const c of surfaces) if (c.w >= 120 && c.y >= 90 && c.y <= H - 40) add(c.x, c.x + c.w, Math.round(c.y));
+  // Not on top of text boxes and buttons (the chat's Send, input bars), nor inside cards people read: those stretches are cut.
+  const cut = cutLedges(ledges, [...rects, ...surfaces]);
+  ledges.splice(0, ledges.length, ...cut);
+  if (!ledges.length) ledges.push({ x0: 0, x1: W, y: H - 2 });
+  // The content's place on the screen (the frame's size is a guess; close enough for flying across).
+  const sx = w.screenX + Math.max(0, (w.outerWidth - W) / 2), sy = w.screenY + Math.max(0, w.outerHeight - H);
+  return { id: idOf(w), w: W, h: H, screenX: sx, screenY: sy, ledges, avoid: surfaces, ...(home ? { home } : {}) };
+}
+
+export function Companion(props: CompanionProps) {
+  const { api, character } = props;
+  const homeSelector = props.homeSelector ?? "canvas.viewer";
+  const callSelector = props.callSelector ?? ".bar .brand-button";
+  const callEvent = props.callEvent ?? CALL_EVENT;
+  const settings = settingsOf(props.settings);
+  const set = useRef(settings);
+  set.current = settings;
+  const save = (patch: Partial<CompanionSettings>) => props.onSettings({ ...settings, ...patch });
+
+  const [still, setStill] = useState(reducedMotion);
+  const [wins, setWins] = useState<Window[]>([window]);
+  const winsRef = useRef(wins);
+  winsRef.current = wins;
+  const [herWin, setHerWin] = useState<Window>(window);
+  const herWinRef = useRef(herWin);
+  herWinRef.current = herWin;
+  const [bubble, setBubble] = useState<Bubble>();
+  const [line, setLine] = useState<string>();
+  const [menu, setMenu] = useState(false);
+  const [, rerender] = useState(0);
+
+  // What the mood is made of. Refs: the clock reads them; nothing here re-renders per frame.
+  const breaks = useRef<BreakState>(startBreaks(Date.now()));
+  const lastEdit = useRef<number>(undefined);
+  const woven = useRef(0);
+  const outcome = useRef<{ ok: boolean; at: number }>(undefined);
+  const agentWorking = useRef(false);
+  agentWorking.current = props.agentWorking;
+  const workingSince = useRef<number>(undefined);
+  if (props.working && workingSince.current === undefined) workingSince.current = Date.now();
+  if (!props.working) workingSince.current = undefined;
+  const darkRef = useRef(!!props.dark);
+  darkRef.current = !!props.dark;
+  const moodNow = useRef<Mood>("idle");
+
+  // Edits: every change to the open design (by anyone) moves the loom; opening a design isn't one.
+  const shown = useRef<{ id?: string; at: number }>({ at: 0 });
+  useEffect(() => {
+    const id = props.docId;
+    if (id !== shown.current.id) return void (shown.current = { id, at: Date.now() });
+    if (id === undefined || Date.now() - shown.current.at < 3000) return;
+    lastEdit.current = Date.now();
+    woven.current++;
+  }, [props.doc]);
+
+  // The windows: popped-out ones come and go.
+  useEffect(() => {
+    const look = () => {
+      const now = windowsOf(api.current);
+      const cur = winsRef.current;
+      if (now.length !== cur.length || now.some((w, i) => w !== cur[i])) setWins(now);
+    };
+    look();
+    const t = setInterval(look, 700);
+    return () => clearInterval(t);
+  }, []);
+
+  // The person's input (any key, click, scroll) in any window, drags near her, and things passing or failing.
+  const drag = useRef<{ win: string; p: { x: number; y: number } }>(undefined);
+  // Where the pointer is and when it last moved: she steps aside from it while it moves near her, and
+  // takes clicks only once it has rested on her (a quick press there goes to what's under her).
+  const cursor = useRef<{ win: string; p: { x: number; y: number }; t: number }>(undefined);
+  useEffect(() => {
+    let lastMove = 0;
+    const on = () => (breaks.current = input(breaks.current, Date.now()));
+    const offs: (() => void)[] = [];
+    for (const w of wins) {
+      const id = idOf(w);
+      const down = (e: PointerEvent) => {
+        on();
+        if (!(e.target as Element | null)?.closest?.(".companion-her, .companion-menu, .companion-bubble")) drag.current = { win: id, p: { x: e.clientX, y: e.clientY } };
+      };
+      const move = (e: PointerEvent) => {
+        const now = Date.now();
+        if (e.pointerType !== "touch") cursor.current = { win: id, p: { x: e.clientX, y: e.clientY }, t: now };
+        if (now - lastMove > 1000) (lastMove = now), on();
+        if (e.buttons && drag.current?.win === id) drag.current = { win: id, p: { x: e.clientX, y: e.clientY } };
+      };
+      const up = () => (drag.current = undefined);
+      w.addEventListener("keydown", on, true);
+      w.addEventListener("pointerdown", down, true);
+      w.addEventListener("wheel", on, { capture: true, passive: true });
+      w.addEventListener("pointermove", move, { capture: true, passive: true });
+      w.addEventListener("pointerup", up, true);
+      w.addEventListener("pointercancel", up, true);
+      offs.push(() => {
+        w.removeEventListener("keydown", on, true);
+        w.removeEventListener("pointerdown", down, true);
+        w.removeEventListener("wheel", on, true);
+        w.removeEventListener("pointermove", move, true);
+        w.removeEventListener("pointerup", up, true);
+        w.removeEventListener("pointercancel", up, true);
+      });
+    }
+    return () => offs.forEach((f) => f());
+  }, [wins]);
+  useEffect(() => {
+    const result = (e: Event) => (outcome.current = { ok: (e as CustomEvent<Outcome>).detail.ok, at: Date.now() });
+    const mq = typeof matchMedia === "function" ? matchMedia("(prefers-reduced-motion: reduce)") : undefined;
+    const motion = () => setStill(reducedMotion());
+    window.addEventListener(OUTCOME_EVENT, result);
+    mq?.addEventListener("change", motion);
+    return () => {
+      window.removeEventListener(OUTCOME_EVENT, result);
+      mq?.removeEventListener("change", motion);
+    };
+  }, []);
+
+  // What Zhinü points at, per view. What's there when a view first reports is old news; new things she visits.
+  const pointing = useRef(new Map<string, Pointing>());
+  const firstSeen = useRef(new Map<string, number>());
+  const sources = useRef(new Set<string>());
+  const call = useRef<Goal & { until: number }>(undefined);
+  useEffect(() => {
+    const on = (e: Event) => {
+      const p = (e as CustomEvent<Pointing>).detail;
+      // A view's first report once it shows a design: what's there already is old news.
+      const fresh = !!p.doc && !sources.current.has(p.source);
+      if (p.doc) sources.current.add(p.source);
+      if (!p.items.length) pointing.current.delete(p.source);
+      else pointing.current.set(p.source, p);
+      for (const it of p.items) if (!firstSeen.current.has(it.key)) firstSeen.current.set(it.key, fresh && !it.sticky ? -Infinity : Date.now());
+    };
+    const called = () => {
+      const b = document.querySelector(callSelector)?.getBoundingClientRect();
+      if (b) call.current = { win: "main", key: `call:${Date.now()}`, rect: { x: b.left, y: b.top, w: b.width, h: b.height + 72 }, until: Date.now() + 6000 };
+      setLine(character.called);
+    };
+    window.addEventListener(POINT_EVENT, on);
+    window.addEventListener(callEvent, called);
+    return () => {
+      window.removeEventListener(POINT_EVENT, on);
+      window.removeEventListener(callEvent, called);
+    };
+  }, [callEvent, callSelector, character]);
+
+  /** The goal now: a walkthrough step, else the newest thing pointed at (for a while), else being called. */
+  const goalNow = (now: number): { goal?: Goal; sticky: boolean } => {
+    let best: Goal | undefined, bestAt = -Infinity, sticky: Goal | undefined;
+    for (const p of pointing.current.values()) {
+      const w = p.doc?.defaultView;
+      if (!w || !winsRef.current.includes(w)) continue;
+      for (const it of p.items) {
+        const g: Goal = { win: idOf(w), rect: it.rect, key: it.key, ...(it.stand ? { stand: it.stand } : {}) };
+        if (it.sticky) sticky = g;
+        const t = firstSeen.current.get(it.key) ?? -Infinity;
+        if (t > bestAt) (best = g), (bestAt = t);
+      }
+    }
+    if (sticky) return { goal: sticky, sticky: true };
+    if (best && bestAt > now - 20_000) return { goal: best, sticky: false };
+    if (call.current && call.current.until > now) return { goal: call.current, sticky: false };
+    return { sticky: false };
+  };
+
+  // The helper (Niulang's ox): walks in while work runs and lies down beside him, in whichever window he is,
+  // on his ledge (helper.ts, Niulang D0024); walks back out when it's done. Not at night (it sleeps with
+  // him) and never for a moment's work.
+  const helperEl = useRef<HTMLDivElement>(null);
+  const helperCanvas = useRef<HTMLCanvasElement>(null);
+  const helper = useRef<HelperState>(HELPER_OFF);
+  const helperFrame = (now: number, dt: number, place: Place, herAt: { x: number; y: number }, airborne: boolean, night: boolean) => {
+    const def = character.helper!, el = helperEl.current;
+    if (!el) return;
+    const hw = (def.w + 2) * 2, hh = (def.h + 2) * 2;
+    const wanted = !night && workingSince.current !== undefined && now - workingSince.current >= HELPER_AFTER;
+    const h = (helper.current = helperStep(helper.current, { wanted, her: { win: place.id, x: herAt.x, y: herAt.y, airborne }, winWidth: place.w, w: hw, dt, animate }));
+    el.hidden = h.phase === "off";
+    el.dataset.phase = h.phase;
+    el.dataset.win = h.win;
+    el.dataset.x = String(Math.round(h.x));
+    el.dataset.y = String(Math.round(h.y));
+    el.style.transform = `translate(${Math.round(h.x - hw / 2)}px, ${Math.round(h.y - hh)}px)`;
+    const g = helperCanvas.current?.getContext("2d");
+    if (g && h.phase !== "off") def.draw(g, { t: animate ? now : 0, walking: h.phase === "in" || h.phase === "out", face: h.face, dark: darkRef.current }, animate);
+  };
+
+  // Her, and the clock.
+  const roam = useRef<Roam>(undefined);
+  const her = useRef<HTMLDivElement>(null);
+  const sprite = useRef<HTMLCanvasElement>(null);
+  const animate = settings.animate && !still;
+  useEffect(() => {
+    let last = Date.now();
+    const frame = () => {
+      const now = Date.now();
+      const dt = Math.min(200, Math.max(0, now - last));
+      last = now;
+      const s = set.current, date = new Date(now);
+      const night = isNight(date, s);
+      const m = moodOf({ now, night, breaks: breaks.current, agentWorking: agentWorking.current, ...(lastEdit.current !== undefined ? { lastEdit: lastEdit.current } : {}), ...(outcome.current ? { lastOutcome: outcome.current } : {}) });
+      moodNow.current = m;
+      const places = winsRef.current.filter((w) => !w.closed).map((w) => placeOf(w, homeSelector));
+      if (!places.length) return;
+      if (!roam.current) roam.current = start(places, now);
+      const { goal, sticky } = goalNow(now);
+      // The pointer on her where she is now (before this frame's step): she holds still for it.
+      const was = at(roam.current, now), cw = cursor.current;
+      const held = !!cw && !drag.current && cw.win === roam.current.win && Math.abs(cw.p.x - was.x) < SIZE.w / 2 && cw.p.y < was.y && cw.p.y > was.y - SIZE.h;
+      const ctx: Ctx = { places, goal, goalSticky: sticky, mode: m === "asleep" || m === "resting" || m === "weaving" ? "rest" : "wander", roam: s.roam, motion: animate, dodge: drag.current, cursor: cursor.current && now - cursor.current.t < CURSOR_MOVING ? cursor.current : undefined, held };
+      roam.current = step(roam.current, now, dt, ctx);
+      const r = roam.current;
+      const w = winsRef.current.find((x) => idOf(x) === r.win) ?? window;
+      if (w !== herWinRef.current) setHerWin(w);
+      const p = at(r, now);
+      const el = her.current;
+      if (el) {
+        el.style.transform = `translate(${Math.round(p.x - SIZE.w / 2)}px, ${Math.round(p.y - SIZE.h)}px)`;
+        el.dataset.act = r.act.k;
+        el.dataset.win = r.win;
+        el.dataset.mood = m;
+        el.dataset.goal = r.act.k === "point" ? r.act.key : r.act.k === "fly" && r.act.goal ? r.act.goal : "";
+        el.dataset.face = r.face === 1 ? "right" : "left";
+        el.dataset.x = String(Math.round(p.x));
+        el.dataset.y = String(Math.round(p.y));
+        el.classList.toggle("dragging", !!drag.current);
+        // Clickable once the pointer has rested on her (CURSOR_REST); before that, presses go through her.
+        const cu = cursor.current;
+        const onHer = !!cu && cu.win === r.win && Math.abs(cu.p.x - p.x) < SIZE.w / 2 && cu.p.y < p.y && cu.p.y > p.y - SIZE.h;
+        // Never mid-flight or mid-hop: just after stepping aside she is still under the resting pointer for a
+        // moment, and a click then lands where she was, on whatever is under her (next-batch item 5).
+        el.classList.toggle("clickable", onHer && now - cu!.t >= CURSOR_REST && !drag.current && r.act.k !== "fly" && r.act.k !== "hop");
+        // Her bubble and menu stay inside the window: shifted in from the sides, below her near the top.
+        const half = 135, W = w.innerWidth;
+        el.style.setProperty("--bx", `${Math.round(p.x - half < 8 ? 8 - (p.x - half) : p.x + half > W - 8 ? W - 8 - (p.x + half) : 0)}px`);
+        el.classList.toggle("below", p.y - SIZE.h < 230);
+      }
+      const g = sprite.current?.getContext("2d");
+      if (g) character.draw(g, { t: animate ? now : 0, look: r.act.k, mood: m, face: r.face, night: night || skyAt(date).phase === "night", woven: woven.current, dark: darkRef.current }, animate);
+      const herPlace = places.find((x) => x.id === r.win) ?? places[0]!;
+      if (character.helper) helperFrame(now, dt, herPlace, p, r.act.k === "fly" || r.act.k === "hop", night);
+    };
+    let lastShown = "";
+    const clock = () => {
+      const r = tick(breaks.current, Date.now(), set.current);
+      breaks.current = r.state;
+      if (r.bubble) setBubble(r.bubble);
+      // Re-render only when something she shows changed (the break countdown, a suggestion, night,
+      // her mood), not every second: other views' tests check typing re-renders nothing else.
+      const n = Date.now();
+      const shown = `${breakLeft(r.state, n) ?? ""}|${r.state.suggesting ? 1 : 0}|${isNight(new Date(n), set.current) ? 1 : 0}|${moodNow.current}`;
+      if (shown !== lastShown) (lastShown = shown), rerender((x) => x + 1);
+    };
+    clock();
+    frame();
+    const timer = setInterval(clock, 1000);
+    const motion = setInterval(frame, 40);
+    return () => {
+      clearInterval(timer);
+      clearInterval(motion);
+    };
+  }, [animate, wins]);
+  // A welcome back and a line said on a click go by themselves.
+  // So does the night's "It's late" (after a while to read it): she sleeps on without a note over the work of
+  // someone still working past the night hour (batch 22 e2e fixes: it sat over the part views and the board).
+  useEffect(() => {
+    if (bubble?.kind !== "back" && bubble?.kind !== "late") return;
+    const t = setTimeout(() => setBubble(undefined), bubble.kind === "late" ? LATE_SHOWN : 6000);
+    return () => clearTimeout(t);
+  }, [bubble]);
+  useEffect(() => {
+    if (!line) return;
+    const t = setTimeout(() => setLine(undefined), 5000);
+    return () => clearTimeout(t);
+  }, [line]);
+
+  // Her settings close with the × in their corner, Esc, or a click outside them (D0196).
+  useEffect(() => {
+    if (!menu) return;
+    const doc = herWin.document;
+    const key = (e: KeyboardEvent) => e.key === "Escape" && (e.stopPropagation(), setMenu(false));
+    const down = (e: PointerEvent) => !(e.target as Element | null)?.closest?.(".companion-menu, .companion-bubble") && setMenu(false);
+    doc.addEventListener("keydown", key, true);
+    doc.addEventListener("pointerdown", down, true);
+    return () => (doc.removeEventListener("keydown", key, true), doc.removeEventListener("pointerdown", down, true));
+  }, [menu, herWin]);
+
+  const pokes = useRef(0);
+  const onPoke = () => {
+    if (roam.current) roam.current = poke(roam.current, Date.now(), animate);
+    setLine(character.pokes[pokes.current++ % character.pokes.length]);
+  };
+
+  const now = Date.now();
+  const left = breakLeft(breaks.current, now);
+  const suggesting = breaks.current.suggesting && bubble?.kind === "break";
+  const night = isNight(new Date(now), settings);
+  const showBubble = !!(left || (bubble && (bubble.kind !== "break" || suggesting)) || line);
+
+  const herEl = (
+    <div ref={her} className="companion-her" data-act="stand" data-win="main" data-character={character.id} aria-live="polite">
+      <canvas ref={sprite} width={CW} height={CH} style={{ width: SIZE.w, height: SIZE.h }} aria-hidden />
+      <div className="companion-hit" role="button" tabIndex={0} aria-label={character.label(moodNow.current)} title={character.title} onClick={onPoke} onKeyDown={(e) => (e.key === "Enter" || e.key === " ") && (e.preventDefault(), onPoke())} />
+      {showBubble && (
+        <div className="companion-bubble" role="status">
+          {left ? (
+            <>
+              <span>{character.breakLine(left)}</span>
+              <button className="mini" onClick={() => ((breaks.current = endBreak(breaks.current, Date.now())), setBubble(undefined))}>Back to work</button>
+            </>
+          ) : bubble && (bubble.kind !== "break" || suggesting) ? (
+            <>
+              <span>{character.bubbles[bubble.kind]}</span>
+              {bubble.kind === "break" ? (
+                <>
+                  <button className="mini" onClick={() => ((breaks.current = takeBreak(breaks.current, Date.now(), set.current)), setBubble(undefined))}>Taking one now</button>
+                  <button className="mini" onClick={() => ((breaks.current = snooze(breaks.current, Date.now())), setBubble(undefined))}>Snooze 10 min</button>
+                </>
+              ) : (
+                <button className="mini" onClick={() => setBubble(undefined)} aria-label="Dismiss">OK</button>
+              )}
+            </>
+          ) : (
+            <>
+              <span>{line}</span>
+              <button className={`mini${menu ? " on" : ""}`} onClick={() => setMenu((v) => !v)} aria-pressed={menu} aria-label="Companion settings">Settings</button>
+            </>
+          )}
+        </div>
+      )}
+      {menu && (
+        <div className="companion-menu" aria-label="Companion settings" role="dialog" style={(roam.current?.x ?? 999) < 360 ? { left: 0, right: "auto" } : undefined}>
+          <button className="close" onClick={() => setMenu(false)} aria-label="Close settings" title="Close (Esc)">×</button>
+          <div className="companion-row">
+            <span>Break every</span>
+            {[30, 45, 60, 90, 120, 0].map((m) => (
+              <button key={m} className={`chip${settings.breakEvery === m ? " on" : ""}`} aria-pressed={settings.breakEvery === m} onClick={() => save({ breakEvery: m })}>{m ? `${m} min` : "off"}</button>
+            ))}
+          </div>
+          <div className="companion-row">
+            <span>Break length</span>
+            {[3, 5, 10, 15].map((m) => (
+              <button key={m} className={`chip${settings.breakLength === m ? " on" : ""}`} aria-pressed={settings.breakLength === m} onClick={() => save({ breakLength: m })}>{m} min</button>
+            ))}
+          </div>
+          <div className="companion-row">
+            <span>Night</span>
+            <select value={settings.nightFrom} onChange={(e) => save({ nightFrom: Number(e.target.value) })} aria-label="Night from">
+              {HOURS.map((h) => <option key={h} value={h}>{hh(h)}</option>)}
+            </select>
+            <span>to</span>
+            <select value={settings.nightTo} onChange={(e) => save({ nightTo: Number(e.target.value) })} aria-label="Night to">
+              {HOURS.map((h) => <option key={h} value={h}>{hh(h)}</option>)}
+            </select>
+            {night && <span className="companion-hint">(now)</span>}
+          </div>
+          <div className="companion-row">
+            <button className={`chip${settings.roam ? " on" : ""}`} aria-pressed={settings.roam} onClick={() => save({ roam: !settings.roam })} title={character.wanderTitle}>Wander</button>
+            <button className={`chip${settings.animate ? " on" : ""}`} aria-pressed={settings.animate} onClick={() => save({ animate: !settings.animate })} disabled={still} title={still ? "Your system asks for reduced motion: still frames only" : undefined}>Animation</button>
+          </div>
+          <p className="companion-hint">{character.settingsHint}</p>
+        </div>
+      )}
+    </div>
+  );
+
+  return (
+    <>
+      {createPortal(herEl, herWin.document.body)}
+      {/* The helper goes where he is (his window's body), beside him (helper.ts). */}
+      {character.helper && createPortal(
+        <div ref={helperEl} className="companion-helper" data-phase="off" hidden aria-label={`${character.helper.name}, here while the work runs`} role="img">
+          <canvas ref={helperCanvas} width={character.helper.w + 2} height={character.helper.h + 2} style={{ width: (character.helper.w + 2) * 2, height: (character.helper.h + 2) * 2 }} aria-hidden />
+        </div>,
+        herWin.document.body,
+      )}
+    </>
+  );
+}
+
+/** How long the night's "It's late" stays up (ms) before it goes by itself. */
+const LATE_SHOWN = 12_000;
+
+const HOURS = Array.from({ length: 24 }, (_, i) => i);
+const hh = (h: number) => `${String(h).padStart(2, "0")}:00`;

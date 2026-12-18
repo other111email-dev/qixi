@@ -1,0 +1,26 @@
+// 16 MHz quartz crystal: Butterworth-Van Dyke model. A motional branch (Rm, Lm,
+// Cm) in parallel with the shunt capacitance C0. Lm is worked out inside the
+// module so the crystal resonates at its labelled frequency with its load
+// capacitance CL: fL = fs * (1 + Cm / (2 * (C0 + CL))). Agent-written example of
+// Zhinü's Verilog-A path (D0122, D0132).
+`include "disciplines.vams"
+`include "constants.vams"
+
+module xtal_bvd(a, b);
+  inout a, b;
+  electrical a, b, m1, m2;
+  parameter real fl = 16e6 from (0:inf);      // labelled (load) frequency, Hz (datasheet)
+  parameter real cl = 18e-12 from [0:inf);    // load capacitance, F (datasheet: B2 = 18 pF)
+  parameter real esr = 40 from (0:inf);       // motional resistance, ohm (FITTED, datasheet max 60)
+  parameter real cm = 6e-15 from (0:inf);     // motional capacitance, F (FITTED)
+  parameter real c0 = 2.5e-12 from [0:inf);   // shunt capacitance, F (FITTED, datasheet max 3 pF)
+  real fs, lm;
+  analog begin
+    fs = fl / (1.0 + cm / (2.0 * (c0 + cl)));
+    lm = 1.0 / (pow(2.0 * `M_PI * fs, 2) * cm);
+    I(a, m1) <+ V(a, m1) / esr;
+    V(m1, m2) <+ lm * ddt(I(m1, m2));
+    I(m2, b) <+ cm * ddt(V(m2, b));
+    I(a, b) <+ c0 * ddt(V(a, b));
+  end
+endmodule

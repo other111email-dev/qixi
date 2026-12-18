@@ -1,0 +1,10 @@
+{
+  "format": "zhinu",
+  "name": "card-b",
+  "rootFile": "card-b.kicad_sch",
+  "schemaVersion": 24,
+  "sheets": {
+    "card-b.kicad_sch": "sheets/card-b.json"
+  },
+  "warnings": []
+}

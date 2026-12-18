@@ -1,0 +1,53 @@
+{
+  "description": "Simulation with Verilog-A models (D0122, D0132): parts with no SPICE model whose models an agent writes in Verilog-A and the person's OpenVAF compiles. An AMS1117-3.3 regulator U1 (Regulator_Linear:AP1117-15, the parent symbol; value names the part) from 12 V, loaded by R1 33 Ω (100 mA); a 1N4148 D1 fed from 3V3 through R2 1k; a 16 MHz crystal Y1 (MPN ABM8-16.000MHZ-B2-T) in series with R3 50 Ω, driven by V2 (AC 1), for an AC sweep through its series resonance.",
+  "generatedBy": "fixtures/kicad/build.ts",
+  "nets": [
+    {
+      "name": "",
+      "nodes": [
+        "V1.1",
+        "U1.3"
+      ]
+    },
+    {
+      "name": "",
+      "nodes": [
+        "U1.2",
+        "R1.1",
+        "R2.1"
+      ]
+    },
+    {
+      "name": "",
+      "nodes": [
+        "R2.2",
+        "D1.2"
+      ]
+    },
+    {
+      "name": "",
+      "nodes": [
+        "V2.1",
+        "R3.1"
+      ]
+    },
+    {
+      "name": "",
+      "nodes": [
+        "R3.2",
+        "Y1.1"
+      ]
+    },
+    {
+      "name": "",
+      "nodes": [
+        "V1.2",
+        "U1.1",
+        "R1.2",
+        "D1.1",
+        "V2.2",
+        "Y1.2"
+      ]
+    }
+  ]
+}

@@ -1,0 +1,14 @@
+[
+  [
+    { "text": "It's a USB-powered indicator: 5 V in, a resistor to set the current, and the LED." },
+    { "tool": "make_steps", "args": {
+      "title": "How the USB LED works",
+      "kind": "explain",
+      "steps": [
+        { "title": "Power in", "text": "USB-C gives 5 V on VBUS.", "marks": [{ "type": "circle", "at": "J1", "label": "5 V in" }] },
+        { "title": "Current limit", "text": "R1 (1 kΩ) sets the LED's current to about 3 mA.", "marks": [{ "type": "arrow", "from": "J1.A9", "to": "R1.1", "label": "VBUS" }] },
+        { "title": "The LED", "text": "D1 lights with about 1.8 V across it.", "marks": [{ "type": "highlight", "at": "D1" }] }
+      ]
+    } }
+  ]
+]

@@ -1,0 +1,54 @@
+{
+  "about": "Licence texts Qixi ships for third-party material that does not carry its own (THIRD-PARTY-NOTICES.md says why each is needed). Each text is copied unchanged from the upstream source named here; KaTeX and GF180MCU have their copyright lines added above the licence. Every npm package also keeps its own licence files in node_modules.",
+  "occt": "Qixi uses Open CASCADE Technology (OCCT): Niulang's solid modelling (replicad-opencascadejs) and reading STEP files (occt-import-js) are based on facilities provided by the Open CASCADE Technology software.",
+  "files": [
+    {
+      "file": "OCCT_LGPL_EXCEPTION.txt",
+      "title": "Open CASCADE exception to the LGPL-2.1",
+      "covers": "Open CASCADE Technology (OCCT) in replicad-opencascadejs 1.2.1 and occt-import-js 0.0.23",
+      "source": "https://github.com/Open-Cascade-SAS/OCCT/blob/d2abb6d844231cb8f29be6894440874a4700e4a5/OCCT_LGPL_EXCEPTION.txt (OCCT 7.6.1)"
+    },
+    {
+      "file": "LGPL-2.1.txt",
+      "title": "GNU Lesser General Public License 2.1",
+      "covers": "Open CASCADE Technology (OCCT), with the exception above",
+      "source": "https://github.com/Open-Cascade-SAS/OCCT/blob/d2abb6d844231cb8f29be6894440874a4700e4a5/LICENSE_LGPL_21.txt (OCCT 7.6.1)"
+    },
+    {
+      "file": "KaTeX-fonts-OFL-1.1.txt",
+      "title": "SIL Open Font License 1.1 (KaTeX fonts)",
+      "covers": "The 20 KaTeX_* fonts in katex 0.16.47 (dist/fonts), used for equations",
+      "source": "https://openfontlicense.org/documents/OFL.txt; copyright lines from the fonts' own name tables"
+    },
+    {
+      "file": "Pyodide-MPL-2.0.txt",
+      "title": "Mozilla Public License 2.0 (Pyodide)",
+      "covers": "pyodide 314.0.8 (unmodified); its source is https://github.com/pyodide/pyodide (tag 314.0.8)",
+      "source": "https://github.com/pyodide/pyodide/blob/314.0.8/LICENSE"
+    },
+    {
+      "file": "CPython-LICENSE.txt",
+      "title": "CPython licence (PSF-2.0 and the licences of the libraries it bundles)",
+      "covers": "CPython 3.14.2 compiled into Pyodide",
+      "source": "https://github.com/python/cpython/blob/v3.14.2/LICENSE"
+    },
+    {
+      "file": "Emscripten-LICENSE.txt",
+      "title": "Emscripten licence (MIT / University of Illinois NCSA)",
+      "covers": "Emscripten's runtime and libc compiled into Pyodide",
+      "source": "https://github.com/emscripten-core/emscripten/blob/205895566305f5d5ca67bcbbf3a59c10d21bf52a/LICENSE (main, 2026-12-16)"
+    },
+    {
+      "file": "GF180MCU-Apache-2.0.txt",
+      "title": "Apache License 2.0 (GF180MCU PDK)",
+      "covers": "GF180MCU layer numbers and design rules in the gf180mcu technology file: Copyright 2022 GlobalFoundries PDK Authors",
+      "source": "https://github.com/google/globalfoundries-pdk-libs-gf180mcu_fd_pr/blob/9f992d5a9186d1f7820c58f039c484ad35b2edea/LICENSE"
+    },
+    {
+      "file": "ngspice-COPYING.txt",
+      "title": "ngspice licences (Modified BSD, LGPL-2.1, MPL-2.0 and others)",
+      "covers": "The bundled ngspice 47 simulator; its source is ngspice-47.tar.gz from https://sourceforge.net/projects/ngspice/files/ng-spice-rework/47/",
+      "source": "COPYING in the ngspice 47 release tarball (ng-spice-rework/47/ngspice-47.tar.gz)"
+    }
+  ]
+}

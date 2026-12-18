@@ -1,0 +1,253 @@
+{
+  "format": "zhinu-technology",
+  "schemaVersion": 3,
+  "id": "jlc-2layer-1.6mm-2oz",
+  "name": "JLCPCB 2-layer FR-4, 1.6 mm, 2 oz",
+  "kind": "pcb",
+  "version": 1,
+  "source": "jlcpcb.com/capabilities/pcb-capabilities, 2-layer 2 oz columns read 2026-12-01 (batch 22 item D); other rows as the 1 oz file; not yet checked on an order. Layers: KiCad 9's default 2-layer set (as pcbnew writes it, e.g. its demos' (layers …) table).",
+  "provenance": {
+    "by": "claude-opus-5-5",
+    "origin": "ai",
+    "at": "2026-12-01T00:00:00Z",
+    "why": "Batch 22 item D (D0416): the 2-layer file with JLC's 2 oz columns (copper 0.07 mm, track / space 0.16 mm, annular ring 0.254 mm, mask bridge 0.20 mm); every other row as in the 1 oz file"
+  },
+  "sources": [
+    {
+      "id": "jlc-capabilities",
+      "title": "JLCPCB PCB capabilities",
+      "url": "https://jlcpcb.com/capabilities/pcb-capabilities",
+      "checked": "2026-12-01",
+      "note": "1–2 layer, 1 oz values. Read 2026-11-26 (batch 11), re-read 2026-11-30 (batch 19 item 6) and 2026-12-01 (batch 21 item J): every value here unchanged on the page. Not yet checked on an order."
+    }
+  ],
+  "arcTolerance": "0.005 mm",
+  "grid": "1 nm",
+  "thickness": "1.6 mm",
+  "layers": [
+    { "id": "F.Adhes", "name": "F.Adhesive", "role": "other", "side": "top", "order": 0 },
+    { "id": "F.Paste", "name": "F.Paste", "role": "paste", "side": "top", "order": 2 },
+    { "id": "F.SilkS", "name": "F.Silkscreen", "role": "silk", "side": "top", "order": 1 },
+    { "id": "F.Mask", "name": "F.Mask", "role": "mask", "side": "top", "order": 3, "thickness": "0.01 mm" },
+    { "id": "F.Cu", "name": "F.Cu", "role": "conductor", "side": "top", "order": 4, "thickness": "0.07 mm" },
+    { "id": "B.Cu", "name": "B.Cu", "role": "conductor", "side": "bottom", "order": 6, "thickness": "0.07 mm" },
+    { "id": "B.Mask", "name": "B.Mask", "role": "mask", "side": "bottom", "order": 7, "thickness": "0.01 mm" },
+    { "id": "B.Paste", "name": "B.Paste", "role": "paste", "side": "bottom", "order": 8 },
+    { "id": "B.SilkS", "name": "B.Silkscreen", "role": "silk", "side": "bottom", "order": 9 },
+    { "id": "B.Adhes", "name": "B.Adhesive", "role": "other", "side": "bottom", "order": 10 },
+    { "id": "Dwgs.User", "name": "User.Drawings", "role": "marker", "order": 11 },
+    { "id": "Cmts.User", "name": "User.Comments", "role": "marker", "order": 12 },
+    { "id": "Eco1.User", "name": "User.Eco1", "role": "marker", "order": 13 },
+    { "id": "Eco2.User", "name": "User.Eco2", "role": "marker", "order": 14 },
+    { "id": "Edge.Cuts", "name": "Edge.Cuts", "role": "outline", "order": 15 },
+    { "id": "Margin", "name": "Margin", "role": "other", "order": 16 },
+    { "id": "F.CrtYd", "name": "F.Courtyard", "role": "courtyard", "side": "top", "order": 17 },
+    { "id": "B.CrtYd", "name": "B.Courtyard", "role": "courtyard", "side": "bottom", "order": 18 },
+    { "id": "F.Fab", "name": "F.Fab", "role": "fab", "side": "top", "order": 19 },
+    { "id": "B.Fab", "name": "B.Fab", "role": "fab", "side": "bottom", "order": 20 }
+  ],
+  "rules": [
+    {
+      "id": "track-width",
+      "check": "width",
+      "layer": "*.Cu",
+      "min": "0.16 mm",
+      "why": "JLC's smallest track on 2 oz copper, 2 layers (0.16 mm / 6.5 mil)",
+      "source": "jlcpcb.com/capabilities/pcb-capabilities, 2 oz column read 2026-12-01 (batch 22 item D, D0414); not yet checked on an order",
+      "cite": { "source": "jlc-capabilities", "after": ["Min. track width and spacing (2 oz)"], "label": "2-layer:", "quote": "2-layer: 0.16 / 0.16 mm (6.5 / 6.5 mil)", "pick": 0, "read": "2026-12-01" }
+    },
+    {
+      "id": "track-spacing",
+      "check": "spacing",
+      "layer": "*.Cu",
+      "min": "0.16 mm",
+      "why": "JLC's smallest track-to-track gap on 2 oz copper, 2 layers (0.16 mm / 6.5 mil)",
+      "source": "jlcpcb.com/capabilities/pcb-capabilities, 2 oz column read 2026-12-01 (batch 22 item D, D0414); not yet checked on an order",
+      "cite": { "source": "jlc-capabilities", "after": ["Min. track width and spacing (2 oz)"], "label": "2-layer:", "quote": "2-layer: 0.16 / 0.16 mm (6.5 / 6.5 mil)", "pick": 1, "read": "2026-12-01" }
+    },
+    {
+      "id": "smd-pad-spacing",
+      "check": "spacing",
+      "layer": "*.Cu",
+      "min": "0.15 mm",
+      "why": "SMD pad to pad, different nets",
+      "source": "jlcpcb.com/capabilities/pcb-capabilities, read 2026-11-26, re-read 2026-11-30 unchanged (1–2 layer, 1 oz values); not yet checked on an order",
+      "cite": { "source": "jlc-capabilities", "label": "SMD pad to pad clearance (different nets)", "quote": "SMD pad to pad clearance (different nets) 0.15mm", "pick": 0, "read": "2026-12-01" }
+    },
+    {
+      "id": "via-drill",
+      "check": "drill",
+      "min": "0.15 mm",
+      "why": "Smallest via hole (0.2 mm preferred; 0.1 mm only on boards ≤ 1 mm with ENIG/OSP)",
+      "source": "jlcpcb.com/capabilities/pcb-capabilities, read 2026-11-26, re-read 2026-11-30 unchanged (1–2 layer, 1 oz values); not yet checked on an order",
+      "cite": { "source": "jlc-capabilities", "after": ["Min. Via hole size/diameter"], "label": "2-layer:", "quote": "2-layer: 0.15mm hole size / 0.25mm via diameter", "pick": 0, "read": "2026-12-01" }
+    },
+    {
+      "id": "via-diameter",
+      "check": "via",
+      "min": "0.25 mm",
+      "why": "Smallest via pad; JLC asks for 0.1–0.15 mm more than the hole",
+      "source": "jlcpcb.com/capabilities/pcb-capabilities, read 2026-11-26, re-read 2026-11-30 unchanged (1–2 layer, 1 oz values); not yet checked on an order",
+      "cite": { "source": "jlc-capabilities", "after": ["Min. Via hole size/diameter"], "label": "2-layer:", "quote": "2-layer: 0.15mm hole size / 0.25mm via diameter", "pick": 1, "read": "2026-12-01" }
+    },
+    {
+      "id": "npth-drill",
+      "check": "drill",
+      "layer": "npth",
+      "min": "0.5 mm",
+      "why": "Smallest non-plated hole",
+      "source": "jlcpcb.com/capabilities/pcb-capabilities, read 2026-11-26, re-read 2026-11-30 unchanged (1–2 layer, 1 oz values); not yet checked on an order",
+      "cite": { "source": "jlc-capabilities", "label": "Min. Non-plated holes", "quote": "Min. Non-plated holes 0.50mm", "pick": 0, "read": "2026-12-01" }
+    },
+    {
+      "id": "annular-ring",
+      "check": "annular",
+      "min": "0.254 mm",
+      "why": "PTH annular ring on 2 layers, 2 oz: 0.254 mm or above",
+      "source": "jlcpcb.com/capabilities/pcb-capabilities, 2 oz column read 2026-12-01 (batch 22 item D, D0414); not yet checked on an order",
+      "cite": { "source": "jlc-capabilities", "after": ["PTH annular ring", "2-layer:"], "label": "2 oz:", "quote": "2 oz: 0.254 mm or above", "pick": 0, "read": "2026-12-01" }
+    },
+    {
+      "id": "via-hole-to-hole",
+      "check": "hole-to-hole",
+      "min": "0.2 mm",
+      "why": "Via hole to via hole",
+      "source": "jlcpcb.com/capabilities/pcb-capabilities, read 2026-11-26, re-read 2026-11-30 unchanged (1–2 layer, 1 oz values); not yet checked on an order",
+      "cite": { "source": "jlc-capabilities", "label": "Via Hole-to-Hole Spacing", "quote": "Via Hole-to-Hole Spacing 0.2mm", "pick": 0, "read": "2026-12-01" }
+    },
+    {
+      "id": "pad-hole-to-hole",
+      "check": "hole-to-hole",
+      "layer": "pth",
+      "min": "0.45 mm",
+      "why": "Pad hole to pad hole",
+      "source": "jlcpcb.com/capabilities/pcb-capabilities, read 2026-11-26, re-read 2026-11-30 unchanged (1–2 layer, 1 oz values); not yet checked on an order",
+      "cite": { "source": "jlc-capabilities", "label": "Pad Hole-to-Hole Spacing", "quote": "Pad Hole-to-Hole Spacing 0.45mm", "pick": 0, "read": "2026-12-01" }
+    },
+    {
+      "id": "hole-to-track",
+      "check": "hole-clearance",
+      "min": "0.2 mm",
+      "why": "Via hole to track and NPTH to track (0.2 mm each), read 2026-11-30",
+      "source": "jlcpcb.com/capabilities/pcb-capabilities, read 2026-11-26, re-read 2026-11-30 unchanged (1–2 layer, 1 oz values); not yet checked on an order",
+      "cite": { "source": "jlc-capabilities", "label": "Via hole to Track", "quote": "Via hole to Track 0.2mm", "pick": 0, "read": "2026-12-01" }
+    },
+    {
+      "id": "copper-to-edge",
+      "check": "edge",
+      "layer": "*.Cu",
+      "min": "0.2 mm",
+      "why": "Copper to routed edge (0.4 mm to a V-cut)",
+      "source": "jlcpcb.com/capabilities/pcb-capabilities, read 2026-11-26, re-read 2026-11-30 unchanged (1–2 layer, 1 oz values); not yet checked on an order",
+      "cite": { "source": "jlc-capabilities", "label": "Copper clearance from routed board edges:", "quote": "Copper clearance from routed board edges: ≧0.2 mm", "pick": 0, "read": "2026-12-01" }
+    },
+    {
+      "id": "silk-width",
+      "check": "width",
+      "layer": "*.SilkS",
+      "min": "0.15 mm",
+      "why": "Smallest silkscreen line",
+      "source": "jlcpcb.com/capabilities/pcb-capabilities, read 2026-11-26, re-read 2026-11-30 unchanged (1–2 layer, 1 oz values); not yet checked on an order",
+      "cite": { "source": "jlc-capabilities", "after": ["Legend"], "label": "Minimum Line Width", "quote": "Minimum Line Width ≥0.15mm", "pick": 0, "read": "2026-12-01" }
+    },
+    {
+      "id": "silk-text",
+      "check": "text-height",
+      "layer": "*.SilkS",
+      "min": "1 mm",
+      "why": "Smallest silkscreen text height (40 mil)",
+      "source": "jlcpcb.com/capabilities/pcb-capabilities, read 2026-11-26, re-read 2026-11-30 unchanged (1–2 layer, 1 oz values); not yet checked on an order",
+      "cite": { "source": "jlc-capabilities", "label": "Minimum text height", "quote": "Minimum text height 40 mil (1.0mm)", "pick": 1, "read": "2026-12-01" }
+    },
+    {
+      "id": "mask-bridge",
+      "check": "spacing",
+      "layer": "*.Mask",
+      "min": "0.2 mm",
+      "why": "Solder mask bridge on 2 oz copper, any colour (0.20 mm)",
+      "source": "jlcpcb.com/capabilities/pcb-capabilities, 2 oz column read 2026-12-01 (batch 22 item D, D0414); not yet checked on an order",
+      "cite": { "source": "jlc-capabilities", "after": ["Soldermask bridge", "2oz:"], "label": "Min. pad spacing:", "quote": "Min. pad spacing: 0.20 mm (any color)", "pick": 0, "read": "2026-12-01" }
+    },
+    {
+      "id": "pad-to-silk",
+      "check": "silk-clearance",
+      "layer": "*.Mask",
+      "min": "0.15 mm",
+      "why": "Pad to silkscreen: silk nearer a pad's mask opening is clipped (KiCad's silk_clearance between silk and the mask, D0408)",
+      "source": "jlcpcb.com/capabilities/pcb-capabilities, read 2026-11-26, re-read 2026-11-30 unchanged (1–2 layer, 1 oz values); not yet checked on an order",
+      "cite": { "source": "jlc-capabilities", "label": "Pad To Silkscreen", "quote": "Pad To Silkscreen 0.15mm", "pick": 0, "read": "2026-12-01" }
+    },
+    {
+      "id": "copper-to-slot",
+      "check": "edge",
+      "layer": "*.Cu",
+      "min": "0.2 mm",
+      "why": "Copper to a routed slot (a slot is an edge to the router bit, as KiCad's edge_clearance treats non-round NPTH holes, D0408)",
+      "source": "jlcpcb.com/capabilities/pcb-capabilities, read 2026-11-26, re-read 2026-11-30 unchanged (1–2 layer, 1 oz values); not yet checked on an order",
+      "cite": { "source": "jlc-capabilities", "label": "Copper clearance from routed slots:", "quote": "Copper clearance from routed slots: ≧0.2 mm", "pick": 0, "read": "2026-12-01" }
+    },
+    {
+      "id": "smd-pad-size",
+      "check": "pad-size",
+      "layer": "*.Cu",
+      "min": "0.25 mm",
+      "why": "Smallest SMD pad, 0.25 × 0.25 mm (D0408)",
+      "source": "jlcpcb.com/capabilities/pcb-capabilities, read 2026-11-26, re-read 2026-11-30 unchanged (1–2 layer, 1 oz values); not yet checked on an order",
+      "cite": { "source": "jlc-capabilities", "label": "Minimum SMD pad:", "quote": "Minimum SMD pad: 0.25mm × 0.25mm", "pick": 0, "read": "2026-12-01" }
+    },
+    {
+      "id": "plated-slot",
+      "check": "slot-width",
+      "layer": "pth",
+      "min": "0.5 mm",
+      "why": "Smallest plated slot width (D0408)",
+      "source": "jlcpcb.com/capabilities/pcb-capabilities, read 2026-11-26, re-read 2026-11-30 unchanged (1–2 layer, 1 oz values); not yet checked on an order",
+      "cite": { "source": "jlc-capabilities", "after": ["Min. Plated Slots Width"], "label": "2-layer:", "quote": "2-layer: 0.5mm", "pick": 0, "read": "2026-12-01" }
+    },
+    {
+      "id": "npth-slot-width",
+      "check": "slot-width",
+      "layer": "npth",
+      "min": "1.0 mm",
+      "why": "Smallest non-plated slot width (routed by CNC; D0414)",
+      "source": "jlcpcb.com/capabilities/pcb-capabilities, row read 2026-12-01 (batch 22 item D, D0414); not yet checked on an order",
+      "cite": { "source": "jlc-capabilities", "label": "Min. Non-Plated Slots", "quote": "Min. Non-Plated Slots 1.0mm", "pick": 0, "read": "2026-12-01" }
+    },
+    {
+      "id": "pth-to-track",
+      "check": "hole-clearance",
+      "layer": "pth",
+      "min": "0.28 mm",
+      "why": "Plated pad hole to copper of another net: 0.35 mm recommended, 0.28 mm minimum (D0414; vias and NPTH keep hole-to-track 0.2 mm)",
+      "source": "jlcpcb.com/capabilities/pcb-capabilities, row read 2026-12-01 (batch 22 item D, D0414); not yet checked on an order",
+      "cite": { "source": "jlc-capabilities", "label": "PTH to Track", "quote": "PTH to Track 0.28mm", "pick": 0, "read": "2026-12-01" }
+    },
+    {
+      "id": "same-net-spacing",
+      "check": "same-net-spacing",
+      "layer": "*.Cu",
+      "min": "0.25 mm",
+      "why": "Two tracks of the same net that don't touch: a fab's minimum gap (D0414; a warning, KiCad skips same-net pairs)",
+      "source": "jlcpcb.com/capabilities/pcb-capabilities, row read 2026-12-01 (batch 22 item D, D0414); not yet checked on an order",
+      "cite": { "source": "jlc-capabilities", "label": "Same-net track spacing", "quote": "Same-net track spacing 0.25mm", "pick": 0, "read": "2026-12-01" }
+    },
+    {
+      "id": "castellated-drill",
+      "check": "drill",
+      "hole": "castellated",
+      "min": "0.5 mm",
+      "why": "Smallest castellated hole (a plated half-hole on the board edge, pad property castellated; D0415)",
+      "source": "jlcpcb.com/capabilities/pcb-capabilities, row read 2026-12-01 (batch 22 item D, D0414); not yet checked on an order",
+      "cite": { "source": "jlc-capabilities", "label": "Min. Castellated Holes", "quote": "Min. Castellated Holes 0.5mm", "pick": 0, "read": "2026-12-01" }
+    },
+    {
+      "id": "castellated-hole-to-hole",
+      "check": "hole-to-hole",
+      "hole": "castellated",
+      "min": "0.5 mm",
+      "why": "Castellated hole to castellated hole (D) (D0415)",
+      "source": "jlcpcb.com/capabilities/pcb-capabilities, row read 2026-12-01 (batch 22 item D, D0414); not yet checked on an order",
+      "cite": { "source": "jlc-capabilities", "after": ["Min. Castellated Holes"], "label": "Hole to hole (D): ≥", "quote": "Hole to hole (D): ≥ 0.5 mm", "pick": 0, "read": "2026-12-01" }
+    }
+  ]
+}

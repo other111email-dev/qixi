@@ -1,0 +1,36 @@
+{
+  "bindings": {
+    "0cac5f19-0003-43fd-a232-1ff41f017eff": {
+      "at": "2026-11-27T06:37:44.967Z",
+      "by": "claude-opus-5-5 via anthropic (cloud) (hub-dry-run-2d31d3cf)",
+      "cell": "ZQ2404",
+      "library": "hub-parts",
+      "package": "QFN-24",
+      "parameters": {
+        "value": "ZQ2404"
+      },
+      "why": "sketch USB hub blocks: USB hub ZQ2404"
+    },
+    "17942486-8493-4890-a778-f5365c5310dd": {
+      "at": "2026-11-27T06:35:26.769Z",
+      "by": "claude-opus-5-5 via anthropic (cloud) (hub-dry-run-cf24ae17)",
+      "cell": "TLV733P",
+      "library": "hub-parts",
+      "package": "SOT-23-5",
+      "parameters": {
+        "value": "TLV733P"
+      },
+      "why": "sketch USB hub blocks: 3.3 V LDO"
+    }
+  },
+  "stack": [
+    {
+      "library": "hub-parts",
+      "policy": "prefer"
+    },
+    {
+      "library": "generic",
+      "policy": "prefer"
+    }
+  ]
+}

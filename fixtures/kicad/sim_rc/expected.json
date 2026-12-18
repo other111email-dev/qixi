@@ -1,0 +1,27 @@
+{
+  "description": "Simulation: 1k/1µ RC low-pass (τ = 1 ms, f−3dB = 159 Hz) driven by a 0→5 V pulse with AC 1 (Simulation_SPICE:VPULSE).",
+  "generatedBy": "fixtures/kicad/build.ts",
+  "nets": [
+    {
+      "name": "",
+      "nodes": [
+        "V1.1",
+        "R1.1"
+      ]
+    },
+    {
+      "name": "",
+      "nodes": [
+        "R1.2",
+        "C1.1"
+      ]
+    },
+    {
+      "name": "",
+      "nodes": [
+        "V1.2",
+        "C1.2"
+      ]
+    }
+  ]
+}

@@ -1,0 +1,38 @@
+{
+  "title": "Tractor lamp panel",
+  "parts": [
+    { "ref": "BT1", "kind": "battery", "value": "12V", "at": { "x": 0.08, "y": 0.25 }, "pins": ["+", "-"] },
+    { "ref": "S1", "kind": "switch", "value": "Key Switch", "at": { "x": 0.25, "y": 0.25 }, "pins": ["B", "IG", "ST", "ACC"] },
+    { "ref": "K1", "kind": "relay", "value": "Starter Relay", "at": { "x": 0.42, "y": 0.14 }, "pins": ["A1", "A2", "COM", "NO"] },
+    { "ref": "M1", "kind": "motor", "value": "Starter", "at": { "x": 0.62, "y": 0.12 }, "pins": ["+", "-"] },
+    { "ref": "F1", "kind": "fuse", "value": "10A", "at": { "x": 0.42, "y": 0.36 } },
+    { "ref": "S2", "kind": "switch", "value": "Light Sw", "at": { "x": 0.62, "y": 0.33 } },
+    { "ref": "LA1", "kind": "lamp", "value": "Head Lamp", "at": { "x": 0.82, "y": 0.33 } },
+    { "ref": "L1", "kind": "lamp", "value": "Low Oil", "at": { "x": 0.22, "y": 0.6 }, "inside": "WL" },
+    { "ref": "L2", "kind": "lamp", "value": "Hot", "at": { "x": 0.4, "y": 0.6 }, "inside": "WL" },
+    { "ref": "D1", "kind": "diode", "at": { "x": 0.27, "y": 0.68 }, "inside": "WL" },
+    { "ref": "D2", "kind": "diode", "at": { "x": 0.45, "y": 0.68 }, "inside": "WL" },
+    { "ref": "SW1", "kind": "switch", "value": "Oil Press Sw", "at": { "x": 0.12, "y": 0.88 } },
+    { "ref": "RT1", "kind": "variable-resistor", "value": "Temp Sender", "at": { "x": 0.3, "y": 0.88 } },
+    { "ref": "SW3", "kind": "switch", "value": "Lamp Test Sw", "at": { "x": 0.48, "y": 0.88 } },
+    { "ref": "RT2", "kind": "variable-resistor", "value": "Fuel Sender", "at": { "x": 0.85, "y": 0.88 } }
+  ],
+  "modules": [
+    { "ref": "WL", "label": "Warning Lamp Circuit", "box": { "x": 0.12, "y": 0.5, "w": 0.45, "h": 0.25 }, "terminals": [{ "name": "IGN", "side": "top" }, { "name": "OIL", "side": "top" }, { "name": "TEMP", "side": "top" }, { "name": "TEST", "side": "top" }] },
+    { "ref": "FG", "label": "Fuel Gauge", "box": { "x": 0.72, "y": 0.52, "w": 0.14, "h": 0.14 }, "terminals": [{ "name": "I", "side": "left" }, { "name": "S", "side": "bottom" }, { "name": "E", "side": "right" }] }
+  ],
+  "nets": [
+    { "pins": ["BT1.+", "S1.B", "K1.COM"] },
+    { "name": "GND", "pins": ["BT1.-", "K1.A2", "M1.-", "LA1.2", "SW1.2", "RT1.2", "SW3.2", "RT2.2", "FG.E"] },
+    { "pins": ["S1.ST", "K1.A1"] },
+    { "pins": ["K1.NO", "M1.+"] },
+    { "pins": ["S1.IG", "F1.1"] },
+    { "name": "IGN", "pins": ["F1.2", "S2.1", "FG.I", "WL.IGN", "L1.2", "L2.2"] },
+    { "pins": ["S2.2", "LA1.1"] },
+    { "pins": ["WL.OIL", "SW1.1", "L1.1", "D1.2"] },
+    { "pins": ["WL.TEMP", "RT1.1", "L2.1", "D2.2"] },
+    { "pins": ["WL.TEST", "SW3.1", "D1.1", "D2.1"] },
+    { "pins": ["FG.S", "RT2.1"] }
+  ],
+  "notes": ["S1's ACC terminal has no wire on the drawing."]
+}

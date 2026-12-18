@@ -1,0 +1,17 @@
+{
+  "name": "@zhinu/kb",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Knowledge base engine: a folder of ordinary files as a graph (portable, D0019, D0108, D0109). Imports nothing from the editor packages.",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "yaml": "^2.9.1"
+  }
+}

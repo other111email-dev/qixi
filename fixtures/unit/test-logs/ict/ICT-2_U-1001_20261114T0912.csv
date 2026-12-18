@@ -1,0 +1,4 @@
+serial,test,station,result,measured,low,high,unit,time
+U-1001,R_IN continuity,ICT-2,PASS,0.8,0,2,ohm,2026-11-14T09:12:03Z
+U-1001,3V3 rail,ICT-2,FAIL,2.91,3.20,3.40,V,2026-11-14T09:12:05Z
+U-1001,5V rail,ICT-2,PASS,5.02,4.85,5.15,V,2026-11-14T09:12:06Z

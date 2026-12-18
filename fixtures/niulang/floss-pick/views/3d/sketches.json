@@ -1,0 +1,3079 @@
+{
+  "sketch-floss-pick-3": {
+    "id": "sketch-floss-pick-3",
+    "kind": "sketch",
+    "schemaVersion": 2,
+    "title": "Pick outline",
+    "plane": {
+      "origin": [
+        0,
+        0,
+        0
+      ],
+      "normal": [
+        0,
+        0,
+        1
+      ],
+      "xDir": [
+        1,
+        0,
+        0
+      ]
+    },
+    "elements": [
+      {
+        "id": "e1",
+        "type": "line",
+        "from": [
+          1e-12,
+          20.000000000002
+        ],
+        "to": [
+          0.500000364411,
+          22.999999670466
+        ]
+      },
+      {
+        "id": "e2",
+        "type": "line",
+        "from": [
+          0.500000364413,
+          22.999999670471
+        ],
+        "to": [
+          3.999999849981,
+          26.499999522624
+        ]
+      },
+      {
+        "id": "e3",
+        "type": "line",
+        "from": [
+          3.999999849983,
+          26.499999522629
+        ],
+        "to": [
+          7.500000109492,
+          30.499999419981
+        ]
+      },
+      {
+        "id": "e4",
+        "type": "line",
+        "from": [
+          7.500000109493,
+          30.499999419985
+        ],
+        "to": [
+          9.499999916542,
+          32.499999436525
+        ]
+      },
+      {
+        "id": "e5",
+        "type": "line",
+        "from": [
+          9.499999916543,
+          32.49999943653
+        ],
+        "to": [
+          14.499999574212,
+          33.999999692114
+        ]
+      },
+      {
+        "id": "e6",
+        "type": "line",
+        "from": [
+          14.499999574213,
+          33.999999692119
+        ],
+        "to": [
+          19.499999574215,
+          33.999999692124
+        ]
+      },
+      {
+        "id": "e7",
+        "type": "line",
+        "from": [
+          19.499999574216,
+          33.999999692129
+        ],
+        "to": [
+          27.499999737061,
+          29.999999816572
+        ]
+      },
+      {
+        "id": "e8",
+        "type": "line",
+        "from": [
+          27.499999737062,
+          29.999999816576
+        ],
+        "to": [
+          32.499999499521,
+          28.499999910303
+        ]
+      },
+      {
+        "id": "e9",
+        "type": "line",
+        "from": [
+          32.499999499523,
+          28.499999910307
+        ],
+        "to": [
+          42.499999982343,
+          25.499999810667
+        ]
+      },
+      {
+        "id": "e10",
+        "type": "line",
+        "from": [
+          42.499999982345,
+          25.499999810672
+        ],
+        "to": [
+          50.499999717017,
+          22.999999991277
+        ]
+      },
+      {
+        "id": "e11",
+        "type": "line",
+        "from": [
+          50.499999717018,
+          22.999999991281
+        ],
+        "to": [
+          58.500000007581,
+          19.499999653195
+        ]
+      },
+      {
+        "id": "e12",
+        "type": "line",
+        "from": [
+          58.500000007583,
+          19.499999653199
+        ],
+        "to": [
+          66.50000017051,
+          15.499999777807
+        ]
+      },
+      {
+        "id": "e13",
+        "type": "line",
+        "from": [
+          66.500000170511,
+          15.499999777812
+        ],
+        "to": [
+          71.500000272371,
+          12.999999855752
+        ]
+      },
+      {
+        "id": "e14",
+        "type": "line",
+        "from": [
+          71.500000272372,
+          12.999999855756
+        ],
+        "to": [
+          73.500000349955,
+          8.999999844238
+        ]
+      },
+      {
+        "id": "e15",
+        "type": "line",
+        "from": [
+          73.500000349956,
+          8.999999844242
+        ],
+        "to": [
+          73.699999915164,
+          0.999999442751
+        ]
+      },
+      {
+        "id": "e16",
+        "type": "line",
+        "from": [
+          73.699999915165,
+          0.999999442755
+        ],
+        "to": [
+          73.30000001707,
+          0.199999605351
+        ]
+      },
+      {
+        "id": "e17",
+        "type": "line",
+        "from": [
+          73.300000017071,
+          0.199999605354
+        ],
+        "to": [
+          70.499999740132,
+          7.99999978002
+        ]
+      },
+      {
+        "id": "e18",
+        "type": "line",
+        "from": [
+          70.499999740134,
+          7.999999780024
+        ],
+        "to": [
+          64.500000153235,
+          9.499999624749
+        ]
+      },
+      {
+        "id": "e19",
+        "type": "line",
+        "from": [
+          64.500000153236,
+          9.499999624752
+        ],
+        "to": [
+          53.499999729217,
+          12.199999749922
+        ]
+      },
+      {
+        "id": "e20",
+        "type": "line",
+        "from": [
+          53.499999729218,
+          12.199999749924
+        ],
+        "to": [
+          44.4999998364,
+          13.999999651173
+        ]
+      },
+      {
+        "id": "e21",
+        "type": "line",
+        "from": [
+          44.499999836401,
+          13.999999651175
+        ],
+        "to": [
+          38.49999971423,
+          16.999999557771
+        ]
+      },
+      {
+        "id": "e22",
+        "type": "line",
+        "from": [
+          38.499999714231,
+          16.999999557773
+        ],
+        "to": [
+          35.500000043775,
+          17.499999922194
+        ]
+      },
+      {
+        "id": "e23",
+        "type": "line",
+        "from": [
+          35.500000043776,
+          17.499999922196
+        ],
+        "to": [
+          30.500000029367,
+          14.999999825237
+        ]
+      },
+      {
+        "id": "e24",
+        "type": "line",
+        "from": [
+          30.500000029367,
+          14.999999825239
+        ],
+        "to": [
+          24.499999915456,
+          8.499999939205
+        ]
+      },
+      {
+        "id": "e25",
+        "type": "line",
+        "from": [
+          24.499999915457,
+          8.499999939206
+        ],
+        "to": [
+          21.500000196107,
+          6.500000014833
+        ]
+      },
+      {
+        "id": "e26",
+        "type": "line",
+        "from": [
+          21.500000196108,
+          6.500000014835
+        ],
+        "to": [
+          18.500000135013,
+          7.999999968114
+        ]
+      },
+      {
+        "id": "e27",
+        "type": "line",
+        "from": [
+          18.500000135014,
+          7.999999968115
+        ],
+        "to": [
+          18.500000135014,
+          9.499999968117
+        ]
+      },
+      {
+        "id": "e28",
+        "type": "line",
+        "from": [
+          18.500000135015,
+          9.499999968118
+        ],
+        "to": [
+          23.500000171052,
+          14.999999430372
+        ]
+      },
+      {
+        "id": "e29",
+        "type": "line",
+        "from": [
+          23.500000171052,
+          14.999999430373
+        ],
+        "to": [
+          24.000000198099,
+          17.499999672984
+        ]
+      },
+      {
+        "id": "e30",
+        "type": "line",
+        "from": [
+          24.000000198099,
+          17.499999672985
+        ],
+        "to": [
+          21.499999972385,
+          20.999999962128
+        ]
+      },
+      {
+        "id": "e31",
+        "type": "line",
+        "from": [
+          21.499999972385,
+          20.999999962128
+        ],
+        "to": [
+          18.50000034385,
+          24.499999979382
+        ]
+      },
+      {
+        "id": "e32",
+        "type": "line",
+        "from": [
+          18.500000343851,
+          24.499999979382
+        ],
+        "to": [
+          14.499999959189,
+          25.700000076812
+        ]
+      },
+      {
+        "id": "e33",
+        "type": "line",
+        "from": [
+          14.499999959189,
+          25.700000076812
+        ],
+        "to": [
+          9.500000348369,
+          25.500000387298
+        ]
+      },
+      {
+        "id": "e34",
+        "type": "line",
+        "from": [
+          9.500000348369,
+          25.500000387298
+        ],
+        "to": [
+          6.000000059227,
+          23.000000161583
+        ]
+      },
+      {
+        "id": "e35",
+        "type": "line",
+        "from": [
+          6.000000059228,
+          23.000000161583
+        ],
+        "to": [
+          3.5,
+          20.000000000002
+        ]
+      },
+      {
+        "id": "e36",
+        "type": "line",
+        "from": [
+          3.500000000001,
+          20.000000000002
+        ],
+        "to": [
+          1e-12,
+          20.000000000002
+        ]
+      }
+    ],
+    "constraints": [
+      {
+        "id": "k1",
+        "type": "coincident",
+        "refs": [
+          "e1.start",
+          "e36.end"
+        ],
+        "source": "agent",
+        "reason": "fully constrained by default (the plain scheme); ask to constrain it another way"
+      },
+      {
+        "id": "k2",
+        "type": "coincident",
+        "refs": [
+          "e1.end",
+          "e2.start"
+        ],
+        "source": "agent",
+        "reason": "fully constrained by default (the plain scheme); ask to constrain it another way"
+      },
+      {
+        "id": "k3",
+        "type": "coincident",
+        "refs": [
+          "e2.end",
+          "e3.start"
+        ],
+        "source": "agent",
+        "reason": "fully constrained by default (the plain scheme); ask to constrain it another way"
+      },
+      {
+        "id": "k4",
+        "type": "coincident",
+        "refs": [
+          "e3.end",
+          "e4.start"
+        ],
+        "source": "agent",
+        "reason": "fully constrained by default (the plain scheme); ask to constrain it another way"
+      },
+      {
+        "id": "k5",
+        "type": "coincident",
+        "refs": [
+          "e4.end",
+          "e5.start"
+        ],
+        "source": "agent",
+        "reason": "fully constrained by default (the plain scheme); ask to constrain it another way"
+      },
+      {
+        "id": "k6",
+        "type": "coincident",
+        "refs": [
+          "e5.end",
+          "e6.start"
+        ],
+        "source": "agent",
+        "reason": "fully constrained by default (the plain scheme); ask to constrain it another way"
+      },
+      {
+        "id": "k7",
+        "type": "coincident",
+        "refs": [
+          "e6.end",
+          "e7.start"
+        ],
+        "source": "agent",
+        "reason": "fully constrained by default (the plain scheme); ask to constrain it another way"
+      },
+      {
+        "id": "k8",
+        "type": "coincident",
+        "refs": [
+          "e7.end",
+          "e8.start"
+        ],
+        "source": "agent",
+        "reason": "fully constrained by default (the plain scheme); ask to constrain it another way"
+      },
+      {
+        "id": "k9",
+        "type": "coincident",
+        "refs": [
+          "e8.end",
+          "e9.start"
+        ],
+        "source": "agent",
+        "reason": "fully constrained by default (the plain scheme); ask to constrain it another way"
+      },
+      {
+        "id": "k10",
+        "type": "coincident",
+        "refs": [
+          "e9.end",
+          "e10.start"
+        ],
+        "source": "agent",
+        "reason": "fully constrained by default (the plain scheme); ask to constrain it another way"
+      },
+      {
+        "id": "k11",
+        "type": "coincident",
+        "refs": [
+          "e10.end",
+          "e11.start"
+        ],
+        "source": "agent",
+        "reason": "fully constrained by default (the plain scheme); ask to constrain it another way"
+      },
+      {
+        "id": "k12",
+        "type": "coincident",
+        "refs": [
+          "e11.end",
+          "e12.start"
+        ],
+        "source": "agent",
+        "reason": "fully constrained by default (the plain scheme); ask to constrain it another way"
+      },
+      {
+        "id": "k13",
+        "type": "coincident",
+        "refs": [
+          "e12.end",
+          "e13.start"
+        ],
+        "source": "agent",
+        "reason": "fully constrained by default (the plain scheme); ask to constrain it another way"
+      },
+      {
+        "id": "k14",
+        "type": "coincident",
+        "refs": [
+          "e13.end",
+          "e14.start"
+        ],
+        "source": "agent",
+        "reason": "fully constrained by default (the plain scheme); ask to constrain it another way"
+      },
+      {
+        "id": "k15",
+        "type": "coincident",
+        "refs": [
+          "e14.end",
+          "e15.start"
+        ],
+        "source": "agent",
+        "reason": "fully constrained by default (the plain scheme); ask to constrain it another way"
+      },
+      {
+        "id": "k16",
+        "type": "coincident",
+        "refs": [
+          "e15.end",
+          "e16.start"
+        ],
+        "source": "agent",
+        "reason": "fully constrained by default (the plain scheme); ask to constrain it another way"
+      },
+      {
+        "id": "k17",
+        "type": "coincident",
+        "refs": [
+          "e16.end",
+          "e17.start"
+        ],
+        "source": "agent",
+        "reason": "fully constrained by default (the plain scheme); ask to constrain it another way"
+      },
+      {
+        "id": "k18",
+        "type": "coincident",
+        "refs": [
+          "e17.end",
+          "e18.start"
+        ],
+        "source": "agent",
+        "reason": "fully constrained by default (the plain scheme); ask to constrain it another way"
+      },
+      {
+        "id": "k19",
+        "type": "coincident",
+        "refs": [
+          "e18.end",
+          "e19.start"
+        ],
+        "source": "agent",
+        "reason": "fully constrained by default (the plain scheme); ask to constrain it another way"
+      },
+      {
+        "id": "k20",
+        "type": "coincident",
+        "refs": [
+          "e19.end",
+          "e20.start"
+        ],
+        "source": "agent",
+        "reason": "fully constrained by default (the plain scheme); ask to constrain it another way"
+      },
+      {
+        "id": "k21",
+        "type": "coincident",
+        "refs": [
+          "e20.end",
+          "e21.start"
+        ],
+        "source": "agent",
+        "reason": "fully constrained by default (the plain scheme); ask to constrain it another way"
+      },
+      {
+        "id": "k22",
+        "type": "coincident",
+        "refs": [
+          "e21.end",
+          "e22.start"
+        ],
+        "source": "agent",
+        "reason": "fully constrained by default (the plain scheme); ask to constrain it another way"
+      },
+      {
+        "id": "k23",
+        "type": "coincident",
+        "refs": [
+          "e22.end",
+          "e23.start"
+        ],
+        "source": "agent",
+        "reason": "fully constrained by default (the plain scheme); ask to constrain it another way"
+      },
+      {
+        "id": "k24",
+        "type": "coincident",
+        "refs": [
+          "e23.end",
+          "e24.start"
+        ],
+        "source": "agent",
+        "reason": "fully constrained by default (the plain scheme); ask to constrain it another way"
+      },
+      {
+        "id": "k25",
+        "type": "coincident",
+        "refs": [
+          "e24.end",
+          "e25.start"
+        ],
+        "source": "agent",
+        "reason": "fully constrained by default (the plain scheme); ask to constrain it another way"
+      },
+      {
+        "id": "k26",
+        "type": "coincident",
+        "refs": [
+          "e25.end",
+          "e26.start"
+        ],
+        "source": "agent",
+        "reason": "fully constrained by default (the plain scheme); ask to constrain it another way"
+      },
+      {
+        "id": "k27",
+        "type": "coincident",
+        "refs": [
+          "e26.end",
+          "e27.start"
+        ],
+        "source": "agent",
+        "reason": "fully constrained by default (the plain scheme); ask to constrain it another way"
+      },
+      {
+        "id": "k28",
+        "type": "coincident",
+        "refs": [
+          "e27.end",
+          "e28.start"
+        ],
+        "source": "agent",
+        "reason": "fully constrained by default (the plain scheme); ask to constrain it another way"
+      },
+      {
+        "id": "k29",
+        "type": "coincident",
+        "refs": [
+          "e28.end",
+          "e29.start"
+        ],
+        "source": "agent",
+        "reason": "fully constrained by default (the plain scheme); ask to constrain it another way"
+      },
+      {
+        "id": "k30",
+        "type": "coincident",
+        "refs": [
+          "e29.end",
+          "e30.start"
+        ],
+        "source": "agent",
+        "reason": "fully constrained by default (the plain scheme); ask to constrain it another way"
+      },
+      {
+        "id": "k31",
+        "type": "coincident",
+        "refs": [
+          "e30.end",
+          "e31.start"
+        ],
+        "source": "agent",
+        "reason": "fully constrained by default (the plain scheme); ask to constrain it another way"
+      },
+      {
+        "id": "k32",
+        "type": "coincident",
+        "refs": [
+          "e31.end",
+          "e32.start"
+        ],
+        "source": "agent",
+        "reason": "fully constrained by default (the plain scheme); ask to constrain it another way"
+      },
+      {
+        "id": "k33",
+        "type": "coincident",
+        "refs": [
+          "e32.end",
+          "e33.start"
+        ],
+        "source": "agent",
+        "reason": "fully constrained by default (the plain scheme); ask to constrain it another way"
+      },
+      {
+        "id": "k34",
+        "type": "coincident",
+        "refs": [
+          "e33.end",
+          "e34.start"
+        ],
+        "source": "agent",
+        "reason": "fully constrained by default (the plain scheme); ask to constrain it another way"
+      },
+      {
+        "id": "k35",
+        "type": "coincident",
+        "refs": [
+          "e34.end",
+          "e35.start"
+        ],
+        "source": "agent",
+        "reason": "fully constrained by default (the plain scheme); ask to constrain it another way"
+      },
+      {
+        "id": "k36",
+        "type": "coincident",
+        "refs": [
+          "e35.end",
+          "e36.start"
+        ],
+        "source": "agent",
+        "reason": "fully constrained by default (the plain scheme); ask to constrain it another way"
+      },
+      {
+        "id": "k37",
+        "type": "horizontal",
+        "refs": [
+          "e6"
+        ],
+        "source": "agent",
+        "reason": "fully constrained by default (the plain scheme); ask to constrain it another way"
+      },
+      {
+        "id": "k38",
+        "type": "vertical",
+        "refs": [
+          "e27"
+        ],
+        "source": "agent",
+        "reason": "fully constrained by default (the plain scheme); ask to constrain it another way"
+      },
+      {
+        "id": "k39",
+        "type": "horizontal",
+        "refs": [
+          "e36"
+        ],
+        "source": "agent",
+        "reason": "fully constrained by default (the plain scheme); ask to constrain it another way"
+      },
+      {
+        "id": "k40",
+        "type": "perpendicular",
+        "refs": [
+          "e1",
+          "e22"
+        ],
+        "source": "agent",
+        "reason": "fully constrained by default (the plain scheme); ask to constrain it another way"
+      },
+      {
+        "id": "k41",
+        "type": "parallel",
+        "refs": [
+          "e2",
+          "e4"
+        ],
+        "source": "agent",
+        "reason": "fully constrained by default (the plain scheme); ask to constrain it another way"
+      },
+      {
+        "id": "k42",
+        "type": "parallel",
+        "refs": [
+          "e8",
+          "e9"
+        ],
+        "source": "agent",
+        "reason": "fully constrained by default (the plain scheme); ask to constrain it another way"
+      },
+      {
+        "id": "k43",
+        "type": "parallel",
+        "refs": [
+          "e12",
+          "e7"
+        ],
+        "source": "agent",
+        "reason": "fully constrained by default (the plain scheme); ask to constrain it another way"
+      },
+      {
+        "id": "k44",
+        "type": "parallel",
+        "refs": [
+          "e12",
+          "e13"
+        ],
+        "source": "agent",
+        "reason": "fully constrained by default (the plain scheme); ask to constrain it another way"
+      },
+      {
+        "id": "k45",
+        "type": "perpendicular",
+        "refs": [
+          "e12",
+          "e16"
+        ],
+        "source": "agent",
+        "reason": "fully constrained by default (the plain scheme); ask to constrain it another way"
+      },
+      {
+        "id": "k46",
+        "type": "parallel",
+        "refs": [
+          "e12",
+          "e21"
+        ],
+        "source": "agent",
+        "reason": "fully constrained by default (the plain scheme); ask to constrain it another way"
+      },
+      {
+        "id": "k47",
+        "type": "parallel",
+        "refs": [
+          "e12",
+          "e26"
+        ],
+        "source": "agent",
+        "reason": "fully constrained by default (the plain scheme); ask to constrain it another way"
+      },
+      {
+        "id": "k48",
+        "type": "perpendicular",
+        "refs": [
+          "e14",
+          "e23"
+        ],
+        "source": "agent",
+        "reason": "fully constrained by default (the plain scheme); ask to constrain it another way"
+      },
+      {
+        "id": "k49",
+        "type": "perpendicular",
+        "refs": [
+          "e20",
+          "e29"
+        ],
+        "source": "agent",
+        "reason": "fully constrained by default (the plain scheme); ask to constrain it another way"
+      },
+      {
+        "id": "k50",
+        "type": "perpendicular",
+        "refs": [
+          "e30",
+          "e34"
+        ],
+        "source": "agent",
+        "reason": "fully constrained by default (the plain scheme); ask to constrain it another way"
+      },
+      {
+        "id": "k51",
+        "type": "parallel",
+        "refs": [
+          "e32",
+          "e8"
+        ],
+        "source": "agent",
+        "reason": "fully constrained by default (the plain scheme); ask to constrain it another way"
+      },
+      {
+        "id": "k54",
+        "type": "distance",
+        "refs": [
+          "e6"
+        ],
+        "value": 5,
+        "source": "agent",
+        "proposed": true,
+        "reason": "fully constrained by default (the plain scheme); ask to constrain it another way",
+        "name": "Width"
+      },
+      {
+        "id": "k55",
+        "type": "distance",
+        "refs": [
+          "e36"
+        ],
+        "value": 3.5,
+        "source": "agent",
+        "proposed": true,
+        "reason": "fully constrained by default (the plain scheme); ask to constrain it another way"
+      },
+      {
+        "id": "k56",
+        "type": "distance",
+        "refs": [
+          "e27"
+        ],
+        "value": 1.5,
+        "source": "agent",
+        "proposed": true,
+        "reason": "fully constrained by default (the plain scheme); ask to constrain it another way",
+        "name": "Height"
+      },
+      {
+        "id": "k57",
+        "type": "distance",
+        "refs": [
+          "e19"
+        ],
+        "value": 11.326518,
+        "source": "agent",
+        "proposed": true,
+        "reason": "fully constrained by default (the plain scheme); ask to constrain it another way"
+      },
+      {
+        "id": "k58",
+        "type": "distance",
+        "refs": [
+          "e9"
+        ],
+        "value": 10.440307,
+        "source": "agent",
+        "proposed": true,
+        "reason": "fully constrained by default (the plain scheme); ask to constrain it another way"
+      },
+      {
+        "id": "k59",
+        "type": "distance",
+        "refs": [
+          "e20"
+        ],
+        "value": 9.178235,
+        "source": "agent",
+        "proposed": true,
+        "reason": "fully constrained by default (the plain scheme); ask to constrain it another way"
+      },
+      {
+        "id": "k60",
+        "type": "distance",
+        "refs": [
+          "e7"
+        ],
+        "value": 8.944272,
+        "source": "agent",
+        "proposed": true,
+        "reason": "fully constrained by default (the plain scheme); ask to constrain it another way"
+      },
+      {
+        "id": "k61",
+        "type": "distance",
+        "refs": [
+          "e12"
+        ],
+        "value": 8.944272,
+        "source": "agent",
+        "proposed": true,
+        "reason": "fully constrained by default (the plain scheme); ask to constrain it another way"
+      },
+      {
+        "id": "k62",
+        "type": "distance",
+        "refs": [
+          "e24"
+        ],
+        "value": 8.845903,
+        "source": "agent",
+        "proposed": true,
+        "reason": "fully constrained by default (the plain scheme); ask to constrain it another way"
+      },
+      {
+        "id": "k63",
+        "type": "distance",
+        "refs": [
+          "e11"
+        ],
+        "value": 8.732125,
+        "source": "agent",
+        "proposed": true,
+        "reason": "fully constrained by default (the plain scheme); ask to constrain it another way"
+      },
+      {
+        "id": "k64",
+        "type": "distance",
+        "refs": [
+          "e10"
+        ],
+        "value": 8.381527,
+        "source": "agent",
+        "proposed": true,
+        "reason": "fully constrained by default (the plain scheme); ask to constrain it another way"
+      },
+      {
+        "id": "k65",
+        "type": "distance",
+        "refs": [
+          "e17"
+        ],
+        "value": 8.28734,
+        "source": "agent",
+        "proposed": true,
+        "reason": "fully constrained by default (the plain scheme); ask to constrain it another way"
+      },
+      {
+        "id": "k66",
+        "type": "distance",
+        "refs": [
+          "e15"
+        ],
+        "value": 8.0025,
+        "source": "agent",
+        "proposed": true,
+        "reason": "fully constrained by default (the plain scheme); ask to constrain it another way"
+      },
+      {
+        "id": "k67",
+        "type": "distance",
+        "refs": [
+          "e28"
+        ],
+        "value": 7.433034,
+        "source": "agent",
+        "proposed": true,
+        "reason": "fully constrained by default (the plain scheme); ask to constrain it another way"
+      },
+      {
+        "id": "k68",
+        "type": "distance",
+        "refs": [
+          "e21"
+        ],
+        "value": 6.708204,
+        "source": "agent",
+        "proposed": true,
+        "reason": "fully constrained by default (the plain scheme); ask to constrain it another way"
+      },
+      {
+        "id": "k69",
+        "type": "distance",
+        "refs": [
+          "e18"
+        ],
+        "value": 6.184658,
+        "source": "agent",
+        "proposed": true,
+        "reason": "fully constrained by default (the plain scheme); ask to constrain it another way"
+      },
+      {
+        "id": "k70",
+        "type": "distance",
+        "refs": [
+          "e13"
+        ],
+        "value": 5.59017,
+        "source": "agent",
+        "proposed": true,
+        "reason": "fully constrained by default (the plain scheme); ask to constrain it another way"
+      },
+      {
+        "id": "k71",
+        "type": "distance",
+        "refs": [
+          "e23"
+        ],
+        "value": 5.59017,
+        "source": "agent",
+        "proposed": true,
+        "reason": "fully constrained by default (the plain scheme); ask to constrain it another way"
+      },
+      {
+        "id": "k72",
+        "type": "distance",
+        "refs": [
+          "e3"
+        ],
+        "value": 5.315073,
+        "source": "agent",
+        "proposed": true,
+        "reason": "fully constrained by default (the plain scheme); ask to constrain it another way"
+      },
+      {
+        "id": "k73",
+        "type": "distance",
+        "refs": [
+          "e5"
+        ],
+        "value": 5.220153,
+        "source": "agent",
+        "proposed": true,
+        "reason": "fully constrained by default (the plain scheme); ask to constrain it another way"
+      },
+      {
+        "id": "k74",
+        "type": "distance",
+        "refs": [
+          "e8"
+        ],
+        "value": 5.220153,
+        "source": "agent",
+        "proposed": true,
+        "reason": "fully constrained by default (the plain scheme); ask to constrain it another way"
+      },
+      {
+        "id": "k75",
+        "type": "distance",
+        "refs": [
+          "e33"
+        ],
+        "value": 5.003998,
+        "source": "agent",
+        "proposed": true,
+        "reason": "fully constrained by default (the plain scheme); ask to constrain it another way"
+      },
+      {
+        "id": "k76",
+        "type": "distance",
+        "refs": [
+          "e2"
+        ],
+        "value": 4.949747,
+        "source": "agent",
+        "proposed": true,
+        "reason": "fully constrained by default (the plain scheme); ask to constrain it another way"
+      },
+      {
+        "id": "k77",
+        "type": "distance",
+        "refs": [
+          "e31"
+        ],
+        "value": 4.609772,
+        "source": "agent",
+        "proposed": true,
+        "reason": "fully constrained by default (the plain scheme); ask to constrain it another way"
+      },
+      {
+        "id": "k78",
+        "type": "distance",
+        "refs": [
+          "e14"
+        ],
+        "value": 4.472136,
+        "source": "agent",
+        "proposed": true,
+        "reason": "fully constrained by default (the plain scheme); ask to constrain it another way"
+      },
+      {
+        "id": "k79",
+        "type": "distance",
+        "refs": [
+          "e30"
+        ],
+        "value": 4.301163,
+        "source": "agent",
+        "proposed": true,
+        "reason": "fully constrained by default (the plain scheme); ask to constrain it another way"
+      },
+      {
+        "id": "k80",
+        "type": "distance",
+        "refs": [
+          "e34"
+        ],
+        "value": 4.301163,
+        "source": "agent",
+        "proposed": true,
+        "reason": "fully constrained by default (the plain scheme); ask to constrain it another way"
+      },
+      {
+        "id": "k81",
+        "type": "distance",
+        "refs": [
+          "e32"
+        ],
+        "value": 4.176123,
+        "source": "agent",
+        "proposed": true,
+        "reason": "fully constrained by default (the plain scheme); ask to constrain it another way"
+      },
+      {
+        "id": "k82",
+        "type": "distance",
+        "refs": [
+          "e35"
+        ],
+        "value": 3.905125,
+        "source": "agent",
+        "proposed": true,
+        "reason": "fully constrained by default (the plain scheme); ask to constrain it another way"
+      },
+      {
+        "id": "k83",
+        "type": "distance",
+        "refs": [
+          "e25"
+        ],
+        "value": 3.605551,
+        "source": "agent",
+        "proposed": true,
+        "reason": "fully constrained by default (the plain scheme); ask to constrain it another way"
+      },
+      {
+        "id": "k84",
+        "type": "distance",
+        "refs": [
+          "e26"
+        ],
+        "value": 3.354102,
+        "source": "agent",
+        "proposed": true,
+        "reason": "fully constrained by default (the plain scheme); ask to constrain it another way"
+      },
+      {
+        "id": "k85",
+        "type": "distance",
+        "refs": [
+          "e1"
+        ],
+        "value": 3.041381,
+        "source": "agent",
+        "proposed": true,
+        "reason": "fully constrained by default (the plain scheme); ask to constrain it another way"
+      },
+      {
+        "id": "k86",
+        "type": "distance",
+        "refs": [
+          "e22"
+        ],
+        "value": 3.041381,
+        "source": "agent",
+        "proposed": true,
+        "reason": "fully constrained by default (the plain scheme); ask to constrain it another way"
+      },
+      {
+        "id": "k87",
+        "type": "distance",
+        "refs": [
+          "e4"
+        ],
+        "value": 2.828427,
+        "source": "agent",
+        "proposed": true,
+        "reason": "fully constrained by default (the plain scheme); ask to constrain it another way"
+      },
+      {
+        "id": "k88",
+        "type": "distance",
+        "refs": [
+          "e29"
+        ],
+        "value": 2.54951,
+        "source": "agent",
+        "proposed": true,
+        "reason": "fully constrained by default (the plain scheme); ask to constrain it another way"
+      },
+      {
+        "id": "k89",
+        "type": "distance",
+        "refs": [
+          "e16"
+        ],
+        "value": 0.894427,
+        "source": "agent",
+        "proposed": true,
+        "reason": "fully constrained by default (the plain scheme); ask to constrain it another way"
+      },
+      {
+        "id": "k90",
+        "type": "angle",
+        "refs": [
+          "e1"
+        ],
+        "value": 80.53767,
+        "source": "agent",
+        "proposed": true,
+        "reason": "fully constrained by default (the plain scheme); ask to constrain it another way"
+      },
+      {
+        "id": "k91",
+        "type": "angle",
+        "refs": [
+          "e2"
+        ],
+        "value": 45.000003,
+        "source": "agent",
+        "proposed": true,
+        "reason": "fully constrained by default (the plain scheme); ask to constrain it another way"
+      },
+      {
+        "id": "k92",
+        "type": "angle",
+        "refs": [
+          "e3"
+        ],
+        "value": 48.814072,
+        "source": "agent",
+        "proposed": true,
+        "reason": "fully constrained by default (the plain scheme); ask to constrain it another way"
+      },
+      {
+        "id": "k93",
+        "type": "angle",
+        "refs": [
+          "e5"
+        ],
+        "value": 16.699248,
+        "source": "agent",
+        "proposed": true,
+        "reason": "fully constrained by default (the plain scheme); ask to constrain it another way"
+      },
+      {
+        "id": "k94",
+        "type": "angle",
+        "refs": [
+          "e7"
+        ],
+        "value": -26.56505,
+        "source": "agent",
+        "proposed": true,
+        "reason": "fully constrained by default (the plain scheme); ask to constrain it another way"
+      },
+      {
+        "id": "k95",
+        "type": "angle",
+        "refs": [
+          "e8"
+        ],
+        "value": -16.699244,
+        "source": "agent",
+        "proposed": true,
+        "reason": "fully constrained by default (the plain scheme); ask to constrain it another way"
+      },
+      {
+        "id": "k96",
+        "type": "angle",
+        "refs": [
+          "e10"
+        ],
+        "value": -17.354024,
+        "source": "agent",
+        "proposed": true,
+        "reason": "fully constrained by default (the plain scheme); ask to constrain it another way"
+      },
+      {
+        "id": "k97",
+        "type": "angle",
+        "refs": [
+          "e11"
+        ],
+        "value": -23.629379,
+        "source": "agent",
+        "proposed": true,
+        "reason": "fully constrained by default (the plain scheme); ask to constrain it another way"
+      },
+      {
+        "id": "k98",
+        "type": "angle",
+        "refs": [
+          "e14"
+        ],
+        "value": -63.434948,
+        "source": "agent",
+        "proposed": true,
+        "reason": "fully constrained by default (the plain scheme); ask to constrain it another way"
+      },
+      {
+        "id": "k99",
+        "type": "angle",
+        "refs": [
+          "e15"
+        ],
+        "value": -88.567907,
+        "source": "agent",
+        "proposed": true,
+        "reason": "fully constrained by default (the plain scheme); ask to constrain it another way"
+      },
+      {
+        "id": "k100",
+        "type": "angle",
+        "refs": [
+          "e17"
+        ],
+        "value": 109.746838,
+        "source": "agent",
+        "proposed": true,
+        "reason": "fully constrained by default (the plain scheme); ask to constrain it another way"
+      },
+      {
+        "id": "k101",
+        "type": "angle",
+        "refs": [
+          "e18"
+        ],
+        "value": 165.963757,
+        "source": "agent",
+        "proposed": true,
+        "reason": "fully constrained by default (the plain scheme); ask to constrain it another way"
+      },
+      {
+        "id": "k102",
+        "type": "angle",
+        "refs": [
+          "e19"
+        ],
+        "value": 166.209133,
+        "source": "agent",
+        "proposed": true,
+        "reason": "fully constrained by default (the plain scheme); ask to constrain it another way"
+      },
+      {
+        "id": "k103",
+        "type": "angle",
+        "refs": [
+          "e20"
+        ],
+        "value": 168.690068,
+        "source": "agent",
+        "proposed": true,
+        "reason": "fully constrained by default (the plain scheme); ask to constrain it another way"
+      },
+      {
+        "id": "k104",
+        "type": "angle",
+        "refs": [
+          "e24"
+        ],
+        "value": -132.709391,
+        "source": "agent",
+        "proposed": true,
+        "reason": "fully constrained by default (the plain scheme); ask to constrain it another way"
+      },
+      {
+        "id": "k105",
+        "type": "angle",
+        "refs": [
+          "e25"
+        ],
+        "value": -146.309931,
+        "source": "agent",
+        "proposed": true,
+        "reason": "fully constrained by default (the plain scheme); ask to constrain it another way"
+      },
+      {
+        "id": "k106",
+        "type": "angle",
+        "refs": [
+          "e28"
+        ],
+        "value": 47.726308,
+        "source": "agent",
+        "proposed": true,
+        "reason": "fully constrained by default (the plain scheme); ask to constrain it another way"
+      },
+      {
+        "id": "k107",
+        "type": "angle",
+        "refs": [
+          "e30"
+        ],
+        "value": 125.537678,
+        "source": "agent",
+        "proposed": true,
+        "reason": "fully constrained by default (the plain scheme); ask to constrain it another way"
+      },
+      {
+        "id": "k108",
+        "type": "angle",
+        "refs": [
+          "e31"
+        ],
+        "value": 130.601291,
+        "source": "agent",
+        "proposed": true,
+        "reason": "fully constrained by default (the plain scheme); ask to constrain it another way"
+      },
+      {
+        "id": "k109",
+        "type": "pointOn",
+        "refs": [
+          "e1.start",
+          "y-axis"
+        ],
+        "source": "agent",
+        "reason": "fully constrained by default (the plain scheme); ask to constrain it another way"
+      },
+      {
+        "id": "k110",
+        "type": "distanceY",
+        "refs": [
+          "origin",
+          "e1.start"
+        ],
+        "value": 20,
+        "source": "agent",
+        "proposed": true,
+        "reason": "fully constrained by default (the plain scheme); ask to constrain it another way"
+      }
+    ],
+    "provenance": {
+      "origin": "ai",
+      "by": "claude-opus-5-5",
+      "model": "claude-opus-5-5",
+      "on_behalf_of": "Ben",
+      "date": "2026-11-27T18:57:24.764Z",
+      "verification": {
+        "level": "unverified"
+      }
+    }
+  },
+  "sketch-floss-pick-4": {
+    "id": "sketch-floss-pick-4",
+    "kind": "sketch",
+    "schemaVersion": 2,
+    "title": "Sketch",
+    "plane": {
+      "origin": [
+        -1.2844,
+        23.7833,
+        1.5
+      ],
+      "normal": [
+        -0.82109,
+        0.57081,
+        0
+      ],
+      "xDir": [
+        0,
+        0,
+        1
+      ]
+    },
+    "elements": [
+      {
+        "id": "floss-cross-hole",
+        "type": "circle",
+        "center": [
+          0,
+          0
+        ],
+        "radius": 0.5
+      }
+    ],
+    "constraints": [
+      {
+        "id": "k1",
+        "type": "diameter",
+        "refs": [
+          "floss-cross-hole"
+        ],
+        "value": 1,
+        "source": "agent",
+        "proposed": true,
+        "reason": "fully constrained by default (the plain scheme); ask to constrain it another way"
+      },
+      {
+        "id": "k2",
+        "type": "coincident",
+        "refs": [
+          "floss-cross-hole.center",
+          "origin"
+        ],
+        "source": "agent",
+        "reason": "fully constrained by default (the plain scheme); ask to constrain it another way"
+      }
+    ],
+    "provenance": {
+      "origin": "ai",
+      "by": "claude-opus-5-5",
+      "model": "claude-opus-5-5",
+      "on_behalf_of": "Ben",
+      "date": "2026-11-27T18:57:40.932Z",
+      "verification": {
+        "level": "unverified"
+      }
+    }
+  },
+  "sketch-floss-pick-5": {
+    "id": "sketch-floss-pick-5",
+    "kind": "sketch",
+    "schemaVersion": 2,
+    "title": "Sketch",
+    "plane": {
+      "origin": [
+        0,
+        0,
+        3
+      ],
+      "normal": [
+        0,
+        0,
+        1
+      ],
+      "xDir": [
+        1,
+        0,
+        0
+      ]
+    },
+    "elements": [
+      {
+        "id": "handle-midline",
+        "type": "line",
+        "from": [
+          34,
+          23.163
+        ],
+        "to": [
+          70,
+          11.237
+        ],
+        "construction": true
+      },
+      {
+        "id": "lighten-1",
+        "type": "circle",
+        "center": [
+          37.5,
+          22.003527777778
+        ],
+        "radius": 2
+      }
+    ],
+    "constraints": [
+      {
+        "id": "on-midline-1",
+        "type": "pointOn",
+        "refs": [
+          "lighten-1.center",
+          "handle-midline"
+        ]
+      },
+      {
+        "id": "midline-start",
+        "type": "fix",
+        "refs": [
+          "handle-midline.start"
+        ],
+        "at": [
+          34,
+          23.163
+        ],
+        "source": "agent",
+        "reason": "Handle midline, fitted through the handle's mid-width (Ben: line the holes up on a midline)"
+      },
+      {
+        "id": "midline-end",
+        "type": "fix",
+        "refs": [
+          "handle-midline.end"
+        ],
+        "at": [
+          70,
+          11.237
+        ],
+        "source": "agent",
+        "reason": "Handle midline end"
+      },
+      {
+        "id": "hole-1-dia",
+        "type": "diameter",
+        "refs": [
+          "lighten-1"
+        ],
+        "value": 4,
+        "source": "agent",
+        "proposed": true,
+        "reason": "Ø4 lightening hole"
+      },
+      {
+        "id": "hole-1-along",
+        "type": "distanceX",
+        "refs": [
+          "handle-midline.start",
+          "lighten-1.center"
+        ],
+        "value": 3.5,
+        "source": "agent",
+        "proposed": true,
+        "reason": "Hole 1 at x = 37.5 (7.5 mm spacing)"
+      }
+    ],
+    "provenance": {
+      "origin": "ai",
+      "by": "claude-opus-5-5",
+      "model": "claude-opus-5-5",
+      "on_behalf_of": "Ben",
+      "date": "2026-11-27T19:07:11.269Z",
+      "verification": {
+        "level": "unverified"
+      }
+    }
+  },
+  "sketch-floss-pick-6": {
+    "id": "sketch-floss-pick-6",
+    "kind": "sketch",
+    "schemaVersion": 2,
+    "title": "Sketch",
+    "plane": {
+      "origin": [
+        0,
+        0,
+        3
+      ],
+      "normal": [
+        0,
+        0,
+        1
+      ],
+      "xDir": [
+        1,
+        0,
+        0
+      ]
+    },
+    "elements": [
+      {
+        "id": "handle-midline",
+        "type": "line",
+        "from": [
+          33.999999999994,
+          23.16300000001
+        ],
+        "to": [
+          70.000000000001,
+          11.237000000004
+        ],
+        "construction": true
+      },
+      {
+        "id": "lighten-2",
+        "type": "circle",
+        "center": [
+          44.99999999998,
+          19.518944444473
+        ],
+        "radius": 2
+      }
+    ],
+    "constraints": [
+      {
+        "id": "on-midline-2",
+        "type": "pointOn",
+        "refs": [
+          "lighten-2.center",
+          "handle-midline"
+        ]
+      },
+      {
+        "id": "midline-start",
+        "type": "fix",
+        "refs": [
+          "handle-midline.start"
+        ],
+        "at": [
+          34,
+          23.163
+        ],
+        "source": "agent",
+        "reason": "Handle midline, fitted through the handle's mid-width (Ben: line the holes up on a midline)"
+      },
+      {
+        "id": "midline-end",
+        "type": "fix",
+        "refs": [
+          "handle-midline.end"
+        ],
+        "at": [
+          70,
+          11.237
+        ],
+        "source": "agent",
+        "reason": "Handle midline end"
+      },
+      {
+        "id": "hole-2-dia",
+        "type": "diameter",
+        "refs": [
+          "lighten-2"
+        ],
+        "value": 4,
+        "source": "agent",
+        "proposed": true,
+        "reason": "Ø4 lightening hole"
+      },
+      {
+        "id": "hole-2-along",
+        "type": "distanceX",
+        "refs": [
+          "handle-midline.start",
+          "lighten-2.center"
+        ],
+        "value": 11,
+        "source": "agent",
+        "proposed": true,
+        "reason": "Hole 2 at x = 45 (7.5 mm spacing)"
+      }
+    ],
+    "provenance": {
+      "origin": "ai",
+      "by": "claude-opus-5-5",
+      "model": "claude-opus-5-5",
+      "on_behalf_of": "Ben",
+      "date": "2026-11-27T19:07:26.718Z",
+      "verification": {
+        "level": "unverified"
+      }
+    }
+  },
+  "sketch-floss-pick-7": {
+    "id": "sketch-floss-pick-7",
+    "kind": "sketch",
+    "schemaVersion": 2,
+    "title": "Sketch",
+    "plane": {
+      "origin": [
+        0,
+        0,
+        3
+      ],
+      "normal": [
+        0,
+        0,
+        1
+      ],
+      "xDir": [
+        1,
+        0,
+        0
+      ]
+    },
+    "elements": [
+      {
+        "id": "handle-midline",
+        "type": "line",
+        "from": [
+          34,
+          23.163
+        ],
+        "to": [
+          70,
+          11.237
+        ],
+        "construction": true
+      },
+      {
+        "id": "lighten-3",
+        "type": "circle",
+        "center": [
+          52.5,
+          17.034361111111
+        ],
+        "radius": 2
+      }
+    ],
+    "constraints": [
+      {
+        "id": "on-midline-3",
+        "type": "pointOn",
+        "refs": [
+          "lighten-3.center",
+          "handle-midline"
+        ]
+      },
+      {
+        "id": "midline-start",
+        "type": "fix",
+        "refs": [
+          "handle-midline.start"
+        ],
+        "at": [
+          34,
+          23.163
+        ],
+        "source": "agent",
+        "reason": "Handle midline, fitted through the handle's mid-width (Ben: line the holes up on a midline)"
+      },
+      {
+        "id": "midline-end",
+        "type": "fix",
+        "refs": [
+          "handle-midline.end"
+        ],
+        "at": [
+          70,
+          11.237
+        ],
+        "source": "agent",
+        "reason": "Handle midline end"
+      },
+      {
+        "id": "hole-3-dia",
+        "type": "diameter",
+        "refs": [
+          "lighten-3"
+        ],
+        "value": 4,
+        "source": "agent",
+        "proposed": true,
+        "reason": "Ø4 lightening hole"
+      },
+      {
+        "id": "hole-3-along",
+        "type": "distanceX",
+        "refs": [
+          "handle-midline.start",
+          "lighten-3.center"
+        ],
+        "value": 18.5,
+        "source": "agent",
+        "proposed": true,
+        "reason": "Hole 3 at x = 52.5 (7.5 mm spacing)"
+      }
+    ],
+    "provenance": {
+      "origin": "ai",
+      "by": "claude-opus-5-5",
+      "model": "claude-opus-5-5",
+      "on_behalf_of": "Ben",
+      "date": "2026-11-27T19:07:51.271Z",
+      "verification": {
+        "level": "unverified"
+      }
+    }
+  },
+  "sketch-floss-pick-8": {
+    "id": "sketch-floss-pick-8",
+    "kind": "sketch",
+    "schemaVersion": 2,
+    "title": "Sketch",
+    "plane": {
+      "origin": [
+        0,
+        0,
+        3
+      ],
+      "normal": [
+        0,
+        0,
+        1
+      ],
+      "xDir": [
+        1,
+        0,
+        0
+      ]
+    },
+    "elements": [
+      {
+        "id": "tipA-face",
+        "type": "line",
+        "from": [
+          73.469000461458,
+          8.808000333016
+        ],
+        "to": [
+          73.506,
+          -0.878
+        ]
+      },
+      {
+        "id": "tipA-end",
+        "type": "line",
+        "from": [
+          73.506,
+          -0.878
+        ],
+        "to": [
+          76.728000388283,
+          -0.224999848441
+        ]
+      },
+      {
+        "id": "tipA-out",
+        "type": "line",
+        "from": [
+          76.728000388283,
+          -0.224999848441
+        ],
+        "to": [
+          74.841000067453,
+          9.086000144724
+        ]
+      },
+      {
+        "id": "tipA-back",
+        "type": "line",
+        "from": [
+          74.841000067453,
+          9.086000144724
+        ],
+        "to": [
+          73.469000461457,
+          8.808000333016
+        ]
+      }
+    ],
+    "constraints": [
+      {
+        "id": "k1",
+        "type": "coincident",
+        "refs": [
+          "tipA-face.start",
+          "tipA-back.end"
+        ],
+        "source": "agent",
+        "reason": "fully constrained by default (the plain scheme); ask to constrain it another way"
+      },
+      {
+        "id": "k2",
+        "type": "coincident",
+        "refs": [
+          "tipA-face.end",
+          "tipA-end.start"
+        ],
+        "source": "agent",
+        "reason": "fully constrained by default (the plain scheme); ask to constrain it another way"
+      },
+      {
+        "id": "k3",
+        "type": "coincident",
+        "refs": [
+          "tipA-end.end",
+          "tipA-out.start"
+        ],
+        "source": "agent",
+        "reason": "fully constrained by default (the plain scheme); ask to constrain it another way"
+      },
+      {
+        "id": "k4",
+        "type": "coincident",
+        "refs": [
+          "tipA-out.end",
+          "tipA-back.start"
+        ],
+        "source": "agent",
+        "reason": "fully constrained by default (the plain scheme); ask to constrain it another way"
+      },
+      {
+        "id": "k5",
+        "type": "distance",
+        "refs": [
+          "tipA-face"
+        ],
+        "value": 9.686071,
+        "source": "agent",
+        "proposed": true,
+        "reason": "fully constrained by default (the plain scheme); ask to constrain it another way"
+      },
+      {
+        "id": "k6",
+        "type": "distance",
+        "refs": [
+          "tipA-out"
+        ],
+        "value": 9.500289,
+        "source": "agent",
+        "proposed": true,
+        "reason": "fully constrained by default (the plain scheme); ask to constrain it another way"
+      },
+      {
+        "id": "k7",
+        "type": "distance",
+        "refs": [
+          "tipA-end"
+        ],
+        "value": 3.287506,
+        "source": "agent",
+        "proposed": true,
+        "reason": "fully constrained by default (the plain scheme); ask to constrain it another way"
+      },
+      {
+        "id": "k8",
+        "type": "distance",
+        "refs": [
+          "tipA-back"
+        ],
+        "value": 1.399881,
+        "source": "agent",
+        "proposed": true,
+        "reason": "fully constrained by default (the plain scheme); ask to constrain it another way"
+      },
+      {
+        "id": "k9",
+        "type": "angle",
+        "refs": [
+          "tipA-face"
+        ],
+        "value": -89.781137,
+        "source": "agent",
+        "proposed": true,
+        "reason": "fully constrained by default (the plain scheme); ask to constrain it another way"
+      },
+      {
+        "id": "k10",
+        "type": "angle",
+        "refs": [
+          "tipA-end"
+        ],
+        "value": 11.456907,
+        "source": "agent",
+        "proposed": true,
+        "reason": "fully constrained by default (the plain scheme); ask to constrain it another way"
+      },
+      {
+        "id": "k11",
+        "type": "distanceX",
+        "refs": [
+          "origin",
+          "tipA-face.end"
+        ],
+        "value": 73.506,
+        "source": "agent",
+        "proposed": true,
+        "reason": "fully constrained by default (the plain scheme); ask to constrain it another way"
+      },
+      {
+        "id": "k12",
+        "type": "distanceY",
+        "refs": [
+          "origin",
+          "tipA-face.end"
+        ],
+        "value": -0.878,
+        "source": "agent",
+        "proposed": true,
+        "reason": "fully constrained by default (the plain scheme); ask to constrain it another way"
+      }
+    ],
+    "provenance": {
+      "origin": "ai",
+      "by": "claude-opus-5-5",
+      "model": "claude-opus-5-5",
+      "on_behalf_of": "Ben",
+      "date": "2026-11-27T19:19:15.124Z",
+      "verification": {
+        "level": "unverified"
+      }
+    }
+  },
+  "sketch-floss-pick-9": {
+    "id": "sketch-floss-pick-9",
+    "kind": "sketch",
+    "schemaVersion": 2,
+    "title": "Sketch",
+    "plane": {
+      "origin": [
+        0,
+        0,
+        3
+      ],
+      "normal": [
+        0,
+        0,
+        1
+      ],
+      "xDir": [
+        1,
+        0,
+        0
+      ]
+    },
+    "elements": [
+      {
+        "id": "tipB-face",
+        "type": "line",
+        "from": [
+          70.431000058509,
+          7.937000045439
+        ],
+        "to": [
+          74.070000376886,
+          -0.763999792207
+        ]
+      },
+      {
+        "id": "tipB-end",
+        "type": "line",
+        "from": [
+          74.070000376886,
+          -0.763999792207
+        ],
+        "to": [
+          70.848,
+          -1.417
+        ]
+      },
+      {
+        "id": "tipB-out",
+        "type": "line",
+        "from": [
+          70.848,
+          -1.417
+        ],
+        "to": [
+          69.010000398536,
+          7.649000256831
+        ]
+      },
+      {
+        "id": "tipB-back",
+        "type": "line",
+        "from": [
+          69.010000398536,
+          7.649000256831
+        ],
+        "to": [
+          70.431000058509,
+          7.937000045439
+        ]
+      }
+    ],
+    "constraints": [
+      {
+        "id": "k1",
+        "type": "coincident",
+        "refs": [
+          "tipB-face.start",
+          "tipB-back.end"
+        ],
+        "source": "agent",
+        "reason": "fully constrained by default (the plain scheme); ask to constrain it another way"
+      },
+      {
+        "id": "k2",
+        "type": "coincident",
+        "refs": [
+          "tipB-face.end",
+          "tipB-end.start"
+        ],
+        "source": "agent",
+        "reason": "fully constrained by default (the plain scheme); ask to constrain it another way"
+      },
+      {
+        "id": "k3",
+        "type": "coincident",
+        "refs": [
+          "tipB-end.end",
+          "tipB-out.start"
+        ],
+        "source": "agent",
+        "reason": "fully constrained by default (the plain scheme); ask to constrain it another way"
+      },
+      {
+        "id": "k4",
+        "type": "coincident",
+        "refs": [
+          "tipB-out.end",
+          "tipB-back.start"
+        ],
+        "source": "agent",
+        "reason": "fully constrained by default (the plain scheme); ask to constrain it another way"
+      },
+      {
+        "id": "k5",
+        "type": "distance",
+        "refs": [
+          "tipB-face"
+        ],
+        "value": 9.431316,
+        "source": "agent",
+        "proposed": true,
+        "reason": "fully constrained by default (the plain scheme); ask to constrain it another way"
+      },
+      {
+        "id": "k6",
+        "type": "distance",
+        "refs": [
+          "tipB-out"
+        ],
+        "value": 9.250438,
+        "source": "agent",
+        "proposed": true,
+        "reason": "fully constrained by default (the plain scheme); ask to constrain it another way"
+      },
+      {
+        "id": "k7",
+        "type": "distance",
+        "refs": [
+          "tipB-end"
+        ],
+        "value": 3.287506,
+        "source": "agent",
+        "proposed": true,
+        "reason": "fully constrained by default (the plain scheme); ask to constrain it another way"
+      },
+      {
+        "id": "k8",
+        "type": "distance",
+        "refs": [
+          "tipB-back"
+        ],
+        "value": 1.449891,
+        "source": "agent",
+        "proposed": true,
+        "reason": "fully constrained by default (the plain scheme); ask to constrain it another way"
+      },
+      {
+        "id": "k9",
+        "type": "angle",
+        "refs": [
+          "tipB-face"
+        ],
+        "value": -67.303961,
+        "source": "agent",
+        "proposed": true,
+        "reason": "fully constrained by default (the plain scheme); ask to constrain it another way"
+      },
+      {
+        "id": "k10",
+        "type": "angle",
+        "refs": [
+          "tipB-end"
+        ],
+        "value": -168.543092,
+        "source": "agent",
+        "proposed": true,
+        "reason": "fully constrained by default (the plain scheme); ask to constrain it another way"
+      },
+      {
+        "id": "k11",
+        "type": "distanceX",
+        "refs": [
+          "origin",
+          "tipB-out.start"
+        ],
+        "value": 70.848,
+        "source": "agent",
+        "proposed": true,
+        "reason": "fully constrained by default (the plain scheme); ask to constrain it another way"
+      },
+      {
+        "id": "k12",
+        "type": "distanceY",
+        "refs": [
+          "origin",
+          "tipB-out.start"
+        ],
+        "value": -1.417,
+        "source": "agent",
+        "proposed": true,
+        "reason": "fully constrained by default (the plain scheme); ask to constrain it another way"
+      }
+    ],
+    "provenance": {
+      "origin": "ai",
+      "by": "claude-opus-5-5",
+      "model": "claude-opus-5-5",
+      "on_behalf_of": "Ben",
+      "date": "2026-11-27T19:19:31.093Z",
+      "verification": {
+        "level": "unverified"
+      }
+    }
+  },
+  "sketch-floss-pick-10": {
+    "id": "sketch-floss-pick-10",
+    "kind": "sketch",
+    "schemaVersion": 2,
+    "title": "Sketch",
+    "plane": {
+      "origin": [
+        67.0995,
+        7.0065,
+        0
+      ],
+      "normal": [
+        -0.9801,
+        -0.1987,
+        0
+      ],
+      "xDir": [
+        0.1987,
+        -0.9801,
+        0
+      ]
+    },
+    "elements": [
+      {
+        "id": "tipT-face",
+        "type": "line",
+        "from": [
+          0,
+          3
+        ],
+        "to": [
+          9,
+          1.212
+        ]
+      },
+      {
+        "id": "tipT-end",
+        "type": "line",
+        "from": [
+          9,
+          1.212
+        ],
+        "to": [
+          9,
+          4
+        ]
+      },
+      {
+        "id": "tipT-out",
+        "type": "line",
+        "from": [
+          9,
+          4
+        ],
+        "to": [
+          0,
+          4
+        ]
+      },
+      {
+        "id": "tipT-back",
+        "type": "line",
+        "from": [
+          0,
+          4
+        ],
+        "to": [
+          0,
+          3
+        ]
+      }
+    ],
+    "constraints": [
+      {
+        "id": "k1",
+        "type": "coincident",
+        "refs": [
+          "tipT-face.start",
+          "tipT-back.end"
+        ],
+        "source": "agent",
+        "reason": "fully constrained by default (the plain scheme); ask to constrain it another way"
+      },
+      {
+        "id": "k2",
+        "type": "coincident",
+        "refs": [
+          "tipT-face.end",
+          "tipT-end.start"
+        ],
+        "source": "agent",
+        "reason": "fully constrained by default (the plain scheme); ask to constrain it another way"
+      },
+      {
+        "id": "k3",
+        "type": "coincident",
+        "refs": [
+          "tipT-end.end",
+          "tipT-out.start"
+        ],
+        "source": "agent",
+        "reason": "fully constrained by default (the plain scheme); ask to constrain it another way"
+      },
+      {
+        "id": "k4",
+        "type": "coincident",
+        "refs": [
+          "tipT-out.end",
+          "tipT-back.start"
+        ],
+        "source": "agent",
+        "reason": "fully constrained by default (the plain scheme); ask to constrain it another way"
+      },
+      {
+        "id": "k5",
+        "type": "vertical",
+        "refs": [
+          "tipT-end"
+        ],
+        "source": "agent",
+        "reason": "fully constrained by default (the plain scheme); ask to constrain it another way"
+      },
+      {
+        "id": "k6",
+        "type": "horizontal",
+        "refs": [
+          "tipT-out"
+        ],
+        "source": "agent",
+        "reason": "fully constrained by default (the plain scheme); ask to constrain it another way"
+      },
+      {
+        "id": "k7",
+        "type": "vertical",
+        "refs": [
+          "tipT-back"
+        ],
+        "source": "agent",
+        "reason": "fully constrained by default (the plain scheme); ask to constrain it another way"
+      },
+      {
+        "id": "k8",
+        "type": "distance",
+        "refs": [
+          "tipT-out"
+        ],
+        "value": 9,
+        "source": "agent",
+        "proposed": true,
+        "reason": "fully constrained by default (the plain scheme); ask to constrain it another way",
+        "name": "Width"
+      },
+      {
+        "id": "k9",
+        "type": "distance",
+        "refs": [
+          "tipT-end"
+        ],
+        "value": 2.788,
+        "source": "agent",
+        "proposed": true,
+        "reason": "fully constrained by default (the plain scheme); ask to constrain it another way",
+        "name": "Height"
+      },
+      {
+        "id": "k10",
+        "type": "distance",
+        "refs": [
+          "tipT-back"
+        ],
+        "value": 1,
+        "source": "agent",
+        "proposed": true,
+        "reason": "fully constrained by default (the plain scheme); ask to constrain it another way"
+      },
+      {
+        "id": "k11",
+        "type": "pointOn",
+        "refs": [
+          "tipT-face.start",
+          "y-axis"
+        ],
+        "source": "agent",
+        "reason": "fully constrained by default (the plain scheme); ask to constrain it another way"
+      },
+      {
+        "id": "k12",
+        "type": "distanceY",
+        "refs": [
+          "origin",
+          "tipT-face.start"
+        ],
+        "value": 3,
+        "source": "agent",
+        "proposed": true,
+        "reason": "fully constrained by default (the plain scheme); ask to constrain it another way"
+      }
+    ],
+    "provenance": {
+      "origin": "ai",
+      "by": "claude-opus-5-5",
+      "model": "claude-opus-5-5",
+      "on_behalf_of": "Ben",
+      "date": "2026-11-27T19:19:57.273Z",
+      "verification": {
+        "level": "unverified"
+      }
+    }
+  },
+  "sketch-floss-pick-11": {
+    "id": "sketch-floss-pick-11",
+    "kind": "sketch",
+    "schemaVersion": 2,
+    "title": "Sketch",
+    "plane": {
+      "origin": [
+        67.0995,
+        7.0065,
+        0
+      ],
+      "normal": [
+        -0.9801,
+        -0.1987,
+        0
+      ],
+      "xDir": [
+        0.1987,
+        -0.9801,
+        0
+      ]
+    },
+    "elements": [
+      {
+        "id": "tipU-face",
+        "type": "line",
+        "from": [
+          0,
+          0
+        ],
+        "to": [
+          9,
+          1.788
+        ]
+      },
+      {
+        "id": "tipU-end",
+        "type": "line",
+        "from": [
+          9,
+          1.788
+        ],
+        "to": [
+          9,
+          -1
+        ]
+      },
+      {
+        "id": "tipU-out",
+        "type": "line",
+        "from": [
+          9,
+          -1
+        ],
+        "to": [
+          0,
+          -1
+        ]
+      },
+      {
+        "id": "tipU-back",
+        "type": "line",
+        "from": [
+          0,
+          -1
+        ],
+        "to": [
+          0,
+          0
+        ]
+      }
+    ],
+    "constraints": [
+      {
+        "id": "k1",
+        "type": "coincident",
+        "refs": [
+          "tipU-face.start",
+          "tipU-back.end"
+        ],
+        "source": "agent",
+        "reason": "fully constrained by default (the plain scheme); ask to constrain it another way"
+      },
+      {
+        "id": "k2",
+        "type": "coincident",
+        "refs": [
+          "tipU-face.end",
+          "tipU-end.start"
+        ],
+        "source": "agent",
+        "reason": "fully constrained by default (the plain scheme); ask to constrain it another way"
+      },
+      {
+        "id": "k3",
+        "type": "coincident",
+        "refs": [
+          "tipU-end.end",
+          "tipU-out.start"
+        ],
+        "source": "agent",
+        "reason": "fully constrained by default (the plain scheme); ask to constrain it another way"
+      },
+      {
+        "id": "k4",
+        "type": "coincident",
+        "refs": [
+          "tipU-out.end",
+          "tipU-back.start"
+        ],
+        "source": "agent",
+        "reason": "fully constrained by default (the plain scheme); ask to constrain it another way"
+      },
+      {
+        "id": "k5",
+        "type": "vertical",
+        "refs": [
+          "tipU-end"
+        ],
+        "source": "agent",
+        "reason": "fully constrained by default (the plain scheme); ask to constrain it another way"
+      },
+      {
+        "id": "k6",
+        "type": "horizontal",
+        "refs": [
+          "tipU-out"
+        ],
+        "source": "agent",
+        "reason": "fully constrained by default (the plain scheme); ask to constrain it another way"
+      },
+      {
+        "id": "k7",
+        "type": "vertical",
+        "refs": [
+          "tipU-back"
+        ],
+        "source": "agent",
+        "reason": "fully constrained by default (the plain scheme); ask to constrain it another way"
+      },
+      {
+        "id": "k8",
+        "type": "distance",
+        "refs": [
+          "tipU-out"
+        ],
+        "value": 9,
+        "source": "agent",
+        "proposed": true,
+        "reason": "fully constrained by default (the plain scheme); ask to constrain it another way",
+        "name": "Width"
+      },
+      {
+        "id": "k9",
+        "type": "distance",
+        "refs": [
+          "tipU-end"
+        ],
+        "value": 2.788,
+        "source": "agent",
+        "proposed": true,
+        "reason": "fully constrained by default (the plain scheme); ask to constrain it another way",
+        "name": "Height"
+      },
+      {
+        "id": "k10",
+        "type": "distance",
+        "refs": [
+          "tipU-back"
+        ],
+        "value": 1,
+        "source": "agent",
+        "proposed": true,
+        "reason": "fully constrained by default (the plain scheme); ask to constrain it another way"
+      },
+      {
+        "id": "k11",
+        "type": "pointOn",
+        "refs": [
+          "tipU-out.end",
+          "y-axis"
+        ],
+        "source": "agent",
+        "reason": "fully constrained by default (the plain scheme); ask to constrain it another way"
+      },
+      {
+        "id": "k12",
+        "type": "distanceY",
+        "refs": [
+          "origin",
+          "tipU-out.end"
+        ],
+        "value": -1,
+        "source": "agent",
+        "proposed": true,
+        "reason": "fully constrained by default (the plain scheme); ask to constrain it another way"
+      }
+    ],
+    "provenance": {
+      "origin": "ai",
+      "by": "claude-opus-5-5",
+      "model": "claude-opus-5-5",
+      "on_behalf_of": "Ben",
+      "date": "2026-11-27T19:20:19.277Z",
+      "verification": {
+        "level": "unverified"
+      }
+    }
+  },
+  "sketch-floss-pick-12": {
+    "id": "sketch-floss-pick-12",
+    "kind": "sketch",
+    "schemaVersion": 2,
+    "title": "Sketch",
+    "plane": {
+      "origin": [
+        67.0995,
+        7.0065,
+        0
+      ],
+      "normal": [
+        -0.9801,
+        -0.1987,
+        0
+      ],
+      "xDir": [
+        0.1987,
+        -0.9801,
+        0
+      ]
+    },
+    "elements": [
+      {
+        "id": "tipE-face",
+        "type": "line",
+        "from": [
+          5.79,
+          -1
+        ],
+        "to": [
+          5.79,
+          4
+        ]
+      },
+      {
+        "id": "tipE-top",
+        "type": "line",
+        "from": [
+          5.79,
+          4
+        ],
+        "to": [
+          10,
+          4
+        ]
+      },
+      {
+        "id": "tipE-out",
+        "type": "line",
+        "from": [
+          10,
+          4
+        ],
+        "to": [
+          10,
+          -1
+        ]
+      },
+      {
+        "id": "tipE-bot",
+        "type": "line",
+        "from": [
+          10,
+          -1
+        ],
+        "to": [
+          5.79,
+          -1
+        ]
+      }
+    ],
+    "constraints": [
+      {
+        "id": "k1",
+        "type": "coincident",
+        "refs": [
+          "tipE-face.start",
+          "tipE-bot.end"
+        ],
+        "source": "agent",
+        "reason": "fully constrained by default (the plain scheme); ask to constrain it another way"
+      },
+      {
+        "id": "k2",
+        "type": "coincident",
+        "refs": [
+          "tipE-face.end",
+          "tipE-top.start"
+        ],
+        "source": "agent",
+        "reason": "fully constrained by default (the plain scheme); ask to constrain it another way"
+      },
+      {
+        "id": "k3",
+        "type": "coincident",
+        "refs": [
+          "tipE-top.end",
+          "tipE-out.start"
+        ],
+        "source": "agent",
+        "reason": "fully constrained by default (the plain scheme); ask to constrain it another way"
+      },
+      {
+        "id": "k4",
+        "type": "coincident",
+        "refs": [
+          "tipE-out.end",
+          "tipE-bot.start"
+        ],
+        "source": "agent",
+        "reason": "fully constrained by default (the plain scheme); ask to constrain it another way"
+      },
+      {
+        "id": "k5",
+        "type": "vertical",
+        "refs": [
+          "tipE-face"
+        ],
+        "source": "agent",
+        "reason": "fully constrained by default (the plain scheme); ask to constrain it another way"
+      },
+      {
+        "id": "k6",
+        "type": "horizontal",
+        "refs": [
+          "tipE-top"
+        ],
+        "source": "agent",
+        "reason": "fully constrained by default (the plain scheme); ask to constrain it another way"
+      },
+      {
+        "id": "k7",
+        "type": "vertical",
+        "refs": [
+          "tipE-out"
+        ],
+        "source": "agent",
+        "reason": "fully constrained by default (the plain scheme); ask to constrain it another way"
+      },
+      {
+        "id": "k8",
+        "type": "horizontal",
+        "refs": [
+          "tipE-bot"
+        ],
+        "source": "agent",
+        "reason": "fully constrained by default (the plain scheme); ask to constrain it another way"
+      },
+      {
+        "id": "k9",
+        "type": "distance",
+        "refs": [
+          "tipE-top"
+        ],
+        "value": 4.21,
+        "source": "agent",
+        "proposed": true,
+        "reason": "fully constrained by default (the plain scheme); ask to constrain it another way",
+        "name": "Width"
+      },
+      {
+        "id": "k10",
+        "type": "distance",
+        "refs": [
+          "tipE-face"
+        ],
+        "value": 5,
+        "source": "agent",
+        "proposed": true,
+        "reason": "fully constrained by default (the plain scheme); ask to constrain it another way",
+        "name": "Height"
+      },
+      {
+        "id": "k11",
+        "type": "distanceX",
+        "refs": [
+          "origin",
+          "tipE-face.start"
+        ],
+        "value": 5.79,
+        "source": "agent",
+        "proposed": true,
+        "reason": "fully constrained by default (the plain scheme); ask to constrain it another way"
+      },
+      {
+        "id": "k12",
+        "type": "distanceY",
+        "refs": [
+          "origin",
+          "tipE-face.start"
+        ],
+        "value": -1,
+        "source": "agent",
+        "proposed": true,
+        "reason": "fully constrained by default (the plain scheme); ask to constrain it another way"
+      }
+    ],
+    "provenance": {
+      "origin": "ai",
+      "by": "claude-opus-5-5",
+      "model": "claude-opus-5-5",
+      "on_behalf_of": "Ben",
+      "date": "2026-11-27T19:24:19.694Z",
+      "verification": {
+        "level": "unverified"
+      }
+    }
+  }
+}

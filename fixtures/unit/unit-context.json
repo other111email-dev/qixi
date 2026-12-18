@@ -1,0 +1,12 @@
+{
+  "localFile": { "path": "fixtures/unit/units.json" },
+  "testLogs": { "dir": "fixtures/unit/test-logs", "format": "auto", "columns": {}, "files": 5 },
+  "mes": { "enabled": false, "url": "http://mes.example.invalid/api/units/{id}", "fields": { "unit.product": "item.name", "unit.revision": "item.rev", "productionStep.name": "routing.current", "boards": "children" }, "headers": { "Authorization": "env:ZHINU_MES_TOKEN" }, "timeoutMs": 3000 },
+  "catalog": [
+    { "board": "RCF-100", "design": "fixture/rc_filter", "revision": "B" },
+    { "board": "OPA-200", "design": "fixture/opamp_units", "revision": "A" }
+  ],
+  "people": {
+    "Ben": { "name": "Ben", "role": "technician", "level": "2", "preferences": { "answers": "short, numbered steps", "units": "V and mV" } }
+  }
+}

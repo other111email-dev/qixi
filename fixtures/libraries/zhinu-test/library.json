@@ -1,0 +1,7 @@
+{
+  "description": "TEST DATA: made-up parts for Zhinü's tests. None of them exist.",
+  "format": "zhinu-library",
+  "name": "zhinu-test",
+  "schemaVersion": 1,
+  "title": "Zhinü test parts (made up)"
+}

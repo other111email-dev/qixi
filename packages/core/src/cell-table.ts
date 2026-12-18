@@ -1,0 +1,636 @@
+/**
+ * A cell's configs (Qixi Q0021, batch 32 g9; was its table, Q0007 / batch 27 e10): the options, SKUs and variants of
+ * one cell, now the cell's **config view**, `<cell>/views/config/config.jsonl`, with the view's own knowledge
+ * (`views/config/knowledge/`, Q0013) so each config can say why it exists. Ben, 2026-12-10: "let's have table become
+ * configs. this way when promoted to a view, inside configs we can have knowledge to keep track and explain things,
+ * otherwise easy to get confused and mess up". Before kbSchemaVersion 10 it was `<cell>/table.jsonl` (format v1, still
+ * read for one version). Format v2, one JSON object per line:
+ *
+ *   {"kind":"config","schemaVersion":2,"default":"WS-A","limits":{"A2":{"option":"slot","title":"Card slot","replace":["card-a","card-b",null]}}}
+ *   {"config":"WS-A","partNumber":"WS-A-001","title":"Workstation, card A","parts":{"A2":{"replace":"card-a"}}}
+ *   {"config":"low-cost","basedOn":"WS-A","parts":{"R7":{"fitted":false},"C3":{"fields":{"Value":"22uF"}},"A2":{"replace":null}}}
+ *   {"config":"post-layout","kind":"simulation","models":{"rule":["schematic","electrical","functional"],"mustRunIn":"ngspice"},"parts":{"U1":{"uses":"electrical"}}}
+ *   {"config":"short","params":{"length":"40 mm"}}                       (a Niulang configuration, Niulang 0165)
+ *
+ * The header: the default config (absent: the first), and the **limits**: Q0007's options (slots) as parts whose
+ * replacement is limited to a list (Ben: "slots is too specific. it might be a different screw (same dim just
+ * different metal) or could be a different resistor value"). Every other line is a **config**, in the order they are
+ * listed; each says, **per placed part**, what differs: not fitted (`fitted: false`, or `true` to fit again what its
+ * base leaves off), changed fields, a replacement (a cell id, `null` for none, or another library point), the part's
+ * own config (nested: "bracket: short") and which model or view it **uses** (an entry id, a level, or `schematic`).
+ * A config's **kind** is Build (the default; it may have a part number) or Simulation only (`"simulation"`: Export
+ * BOM… and the release check refuse it). A config may be **based on** another: it keeps only its differences and
+ * follows its base for everything else; one with no base is based on **As drawn**, the cell as drawn. Its **models**
+ * rule is an ordered list of entry levels or ids (and "must run in"), inherited from its base. `params` are the
+ * cell's own parameter values (Niulang's configurations: named parameter sets, Niulang 0165).
+ *
+ * In memory the shape is still Q0007's (`options`, rows with `row`, `choices`, `notFitted`, `changes`) so every reader
+ * keeps working; `parseCellTable` reads both formats and `cellTableText` writes v2. `pickRow` gives a config as it
+ * builds (its base's changes folded in).
+ *
+ * Applying a config to a schematic (`applyRow`) is a pure function: the BOM, the netlist, the simulation, the KiCad
+ * export, the layout and the release check all take the config by reading the project it returns. KiCad 9.0.8 has no
+ * variants (they came after 9.0; eeschema/sch_symbol.h has only `m_DNP`, written as `(dnp yes)` by
+ * sch_io_kicad_sexpr.cpp `SCH_IO_KICAD_SEXPR::saveSymbol`), so an unfitted part becomes a DNP part, and a changed
+ * value a changed field. With the model entries given (`models`), each part's model is picked by the config's rule
+ * (written as the part's `Zhinu.Sim.Model`, which the netlist reads, Q0020).
+ *
+ * Portable (D0019): no DOM, no Node.
+ */
+import type { PartBinding } from "./library-stack.ts";
+import type { Project, SymbolInstance } from "./model.ts";
+import { refRanges } from "./bom.ts";
+import { ITEM_FIELD } from "./system.ts";
+import { entriesForPart, checksPass, type SimModelEntry } from "./sim-models.ts";
+import { AUTO_STAND_IN_NOTE, LIBRARY_MODEL_FIELD, STAND_IN_FIELD, STAND_IN_NOTE_FIELD, STAND_IN_PARAMS_FIELD, STAND_IN_PINS_FIELD } from "./spice.ts";
+
+/** v2 (2026-12-10, Q0021): the config view (`views/config/config.jsonl`). v1 (2026-12-05, Q0007): `table.jsonl`. */
+export const CELL_TABLE_SCHEMA_VERSION = 2;
+export const CONFIG_SCHEMA_VERSION = CELL_TABLE_SCHEMA_VERSION;
+/** The cell as drawn: the base of every config with no other (the root of the config tree). */
+export const AS_DRAWN = "As drawn";
+/** Build (the default) or Simulation only (Ben: "or simulation only?"). */
+export type ConfigKind = "build" | "simulation";
+export const CONFIG_KINDS: readonly ConfigKind[] = ["build", "simulation"];
+/** Which model each part uses: an ordered list of entry levels or ids (`schematic` = the cell's own drawing), first match wins. */
+export interface ConfigModels {
+  rule: string[];
+  /** Only entries that run in this simulator ("ngspice"). */
+  mustRunIn?: string;
+}
+
+export interface CellOption {
+  /** The option's id, used in rows' `choices` ("slot"). */
+  id: string;
+  title?: string;
+  /** The placed part the option fills: a block designator ("A2") or an assembly instance alias. */
+  part?: string;
+  /** The cells that may fill it (cell ids); `null` = none (the slot left empty). */
+  choices: (string | null)[];
+}
+
+export interface CellRowChange {
+  /** Fields set on the part for this row ("Value": "22uF", "MPN": …). */
+  fields?: Record<string, string>;
+  /** Another library point for the part (D0206's binding): which library cell it is in this row. */
+  part?: PartBinding;
+  /** Another cell in its place (a cell id), or `null`: none (for a part whose replacement isn't limited to a list). */
+  replace?: string | null;
+  /** `true`: fitted again although the config's base leaves it off (`false` is `notFitted`). */
+  fitted?: boolean;
+  /** The part's own config (a config of its cell: "bracket: short"). */
+  config?: string;
+  /** Which model or view it uses: an entry id, a level ("electrical"), or `schematic`. */
+  uses?: string;
+}
+
+export interface CellRow {
+  /** The config's name, unique in the view ("WS-A", "low-cost"). Called `row` since Q0007. */
+  row: string;
+  /** What it is sold as (SKU). */
+  partNumber?: string;
+  title?: string;
+  /** Build (absent) or Simulation only. Inherited from the base. */
+  kind?: ConfigKind;
+  /** The config it is based on (absent: As drawn). */
+  basedOn?: string;
+  /** Which model each part uses. Inherited from the base. */
+  models?: ConfigModels;
+  /** The cell's own parameter values (Niulang's configurations). */
+  params?: Record<string, string>;
+  /** Option id → the cell that fills it (a cell id) or `null` (none). An option the row leaves out: its first choice. */
+  choices?: Record<string, string | null>;
+  /** Designators not fitted in this row (they stay on the layout, marked DNP). */
+  notFitted?: string[];
+  /** Designator → what changes in this row. */
+  changes?: Record<string, CellRowChange>;
+  /** Anything else a row carries (lead time, price, notes); kept as written. */
+  [key: string]: unknown;
+}
+
+export interface CellRowsTable {
+  schemaVersion: number;
+  options: CellOption[];
+  rows: CellRow[];
+  /** The default config's name (absent: the first). */
+  default?: string;
+}
+
+export const emptyTable = (): CellRowsTable => ({ schemaVersion: CELL_TABLE_SCHEMA_VERSION, options: [], rows: [] });
+
+const isObj = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
+const strMap = (v: unknown): Record<string, string> | undefined => (isObj(v) ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, String(x)])) : undefined);
+const isBinding = (v: unknown): v is PartBinding => isObj(v) && typeof v.library === "string" && typeof v.cell === "string";
+
+/** A config's own keys (v2), read into the in-memory row; everything else is kept as written. */
+const V2_ROW_KEYS = new Set(["config", "row", "partNumber", "title", "kind", "basedOn", "models", "params", "parts", "choices"]);
+
+function readModels(v: unknown): ConfigModels | undefined {
+  if (!isObj(v)) return undefined;
+  const rule = Array.isArray(v.rule) ? v.rule.map(String).filter((x) => x.trim()) : [];
+  return { rule, ...(typeof v.mustRunIn === "string" && v.mustRunIn.trim() ? { mustRunIn: v.mustRunIn.trim() } : {}) };
+}
+
+/** Read a cell's configs: the config view (`config.jsonl`, v2) or the old `table.jsonl` (v1). Blank lines are skipped; a line that isn't JSON throws with its line number. */
+export function parseCellTable(text: string, file = "config.jsonl"): CellRowsTable {
+  const t = emptyTable();
+  let header = false;
+  let version = 1;
+  const limits: Record<string, { option: string; title?: string; replace: (string | null)[] }> = {};
+  const raw: Record<string, unknown>[] = [];
+  text.split(/\r?\n/).forEach((line, i) => {
+    if (!line.trim()) return;
+    let v: unknown;
+    try {
+      v = JSON.parse(line);
+    } catch {
+      throw new Error(`${file} line ${i + 1}: not JSON`);
+    }
+    if (!isObj(v)) throw new Error(`${file} line ${i + 1}: not an object`);
+    if (typeof v.row === "string" || typeof v.row === "number" || typeof v.config === "string" || typeof v.config === "number") {
+      raw.push(v);
+      return;
+    }
+    if (header) throw new Error(`${file} line ${i + 1}: a second header (every config needs "config")`);
+    header = true;
+    version = typeof v.schemaVersion === "number" ? v.schemaVersion : 1;
+    if (version > CELL_TABLE_SCHEMA_VERSION) throw new Error(`${file} is schemaVersion ${version}; this Zhinü reads up to ${CELL_TABLE_SCHEMA_VERSION}`);
+    if (typeof v.default === "string" && v.default) t.default = v.default;
+    t.options = Array.isArray(v.options)
+      ? v.options.filter(isObj).map((o) => ({
+          id: String(o.id ?? ""),
+          ...(typeof o.title === "string" ? { title: o.title } : {}),
+          ...(typeof o.part === "string" ? { part: o.part } : {}),
+          choices: Array.isArray(o.choices) ? o.choices.map((c) => (c === null ? null : String(c))) : [],
+        }))
+      : [];
+    if (isObj(v.limits)) {
+      for (const [part, l] of Object.entries(v.limits)) {
+        if (!isObj(l)) continue;
+        const option = typeof l.option === "string" && l.option ? l.option : part;
+        limits[part] = { option, ...(typeof l.title === "string" ? { title: l.title } : {}), replace: Array.isArray(l.replace) ? l.replace.map((c) => (c === null ? null : String(c))) : [] };
+        t.options.push({ id: option, ...(typeof l.title === "string" ? { title: l.title } : {}), part, choices: limits[part]!.replace });
+      }
+    }
+  });
+  for (const v of raw) {
+    if (version < 2 && v.config === undefined) {
+      t.rows.push({ ...v, row: String(v.row) } as CellRow);
+      continue;
+    }
+    // v2: per-part changes → Q0007's in-memory shape.
+    const r: CellRow = { row: String(v.config ?? v.row) };
+    for (const [k, x] of Object.entries(v)) if (!V2_ROW_KEYS.has(k)) r[k] = x;
+    if (typeof v.partNumber === "string") r.partNumber = v.partNumber;
+    if (typeof v.title === "string") r.title = v.title;
+    if (v.kind === "simulation" || v.kind === "build") r.kind = v.kind;
+    else if (typeof v.kind === "string") r.kind = v.kind as ConfigKind; // kept, so the check can say it isn't one
+    if (typeof v.basedOn === "string" && v.basedOn) r.basedOn = v.basedOn;
+    const models = readModels(v.models);
+    if (models) r.models = models;
+    const params = strMap(v.params);
+    if (params) r.params = params;
+    const choices: Record<string, string | null> = isObj(v.choices) ? Object.fromEntries(Object.entries(v.choices).map(([k, c]) => [k, c === null ? null : String(c)])) : {};
+    const notFitted: string[] = [];
+    const changes: Record<string, CellRowChange> = {};
+    for (const [ref, c] of Object.entries(isObj(v.parts) ? v.parts : {})) {
+      if (!isObj(c)) continue;
+      const ch: CellRowChange = {};
+      if (c.fitted === false) notFitted.push(ref);
+      else if (c.fitted === true) ch.fitted = true;
+      const fields = strMap(c.fields);
+      if (fields) ch.fields = fields;
+      if ("replace" in c) {
+        const lim = limits[ref];
+        if (c.replace === null || typeof c.replace === "string") {
+          if (lim) choices[lim.option] = c.replace;
+          else ch.replace = c.replace;
+        } else if (isBinding(c.replace)) ch.part = c.replace;
+      }
+      if (typeof c.config === "string" && c.config) ch.config = c.config;
+      if (typeof c.uses === "string" && c.uses) ch.uses = c.uses;
+      if (Object.keys(ch).length) changes[ref] = ch;
+    }
+    if (Object.keys(choices).length) r.choices = choices;
+    if (notFitted.length) r.notFitted = notFitted;
+    if (Object.keys(changes).length) r.changes = changes;
+    t.rows.push(r);
+  }
+  return t;
+}
+
+/** Write the config view (`config.jsonl`, v2): the header, then one config per line, in order. */
+export function cellTableText(t: CellRowsTable): string {
+  const limits: Record<string, { option: string; title?: string; replace: (string | null)[] }> = {};
+  const partless: CellOption[] = [];
+  for (const o of t.options) {
+    if (o.part && !limits[o.part]) limits[o.part] = { option: o.id, ...(o.title !== undefined ? { title: o.title } : {}), replace: o.choices };
+    else partless.push(o);
+  }
+  const header = { kind: "config", schemaVersion: CELL_TABLE_SCHEMA_VERSION, ...(t.default ? { default: t.default } : {}), ...(Object.keys(limits).length ? { limits } : {}), ...(partless.length ? { options: partless } : {}) };
+  const optPart = new Map(t.options.filter((o) => o.part && limits[o.part]?.option === o.id).map((o) => [o.id, o.part!]));
+  const lines = t.rows.map((r) => {
+    const { row, partNumber, title, kind, basedOn, models, params, choices, notFitted, changes, ...rest } = r;
+    const parts: Record<string, Record<string, unknown>> = {};
+    const at = (ref: string) => (parts[ref] ??= {});
+    const keepChoices: Record<string, string | null> = {};
+    for (const [opt, c] of Object.entries(choices ?? {})) {
+      const part = optPart.get(opt);
+      if (part) at(part).replace = c;
+      else keepChoices[opt] = c;
+    }
+    for (const ref of notFitted ?? []) at(ref).fitted = false;
+    for (const [ref, c] of Object.entries(changes ?? {})) {
+      if (c.fitted === true && !(notFitted ?? []).includes(ref)) at(ref).fitted = true;
+      if (c.fields && Object.keys(c.fields).length) at(ref).fields = c.fields;
+      if (c.part) at(ref).replace = c.part;
+      else if (c.replace !== undefined) at(ref).replace = c.replace;
+      if (c.config) at(ref).config = c.config;
+      if (c.uses) at(ref).uses = c.uses;
+    }
+    return JSON.stringify({
+      config: row,
+      ...(partNumber !== undefined ? { partNumber } : {}),
+      ...(title !== undefined ? { title } : {}),
+      // Build is the default, so it's left out, except over a Simulation only base: there it is what makes this one Build.
+      ...(kind && (kind !== "build" || (basedOn && t.rows.some((x) => x.row === basedOn) && effectiveRow(t, basedOn).kind === "simulation")) ? { kind } : {}),
+      ...(basedOn ? { basedOn } : {}),
+      ...(models ? { models } : {}),
+      ...(params ? { params } : {}), // kept even when empty: a Niulang configuration with no values yet is still one
+      ...(Object.keys(parts).length ? { parts } : {}),
+      ...(Object.keys(keepChoices).length ? { choices: keepChoices } : {}),
+      ...rest,
+    });
+  });
+  return [JSON.stringify(header), ...lines].join("\n") + "\n";
+}
+
+/** A config's own entry (as written, its base not folded in); unknown: an error naming the configs there are. */
+function rawRow(t: CellRowsTable, row: string): CellRow {
+  const r = t.rows.find((x) => x.row === row);
+  if (!r) throw new Error(`No config "${row}" in this cell; configs: ${t.rows.map((x) => x.row).join(", ")}`);
+  return r;
+}
+
+/** The default config's name: the header's, else the first. */
+export const defaultRow = (t: CellRowsTable): string | undefined => (t.default && t.rows.some((r) => r.row === t.default) ? t.default : t.rows[0]?.row);
+
+/** The chain of bases from a config up (itself first); stops at a loop or an unknown base (the check reports both). */
+export function baseChain(t: CellRowsTable, row: string): CellRow[] {
+  const out: CellRow[] = [];
+  const seen = new Set<string>();
+  let r: CellRow | undefined = t.rows.find((x) => x.row === row);
+  while (r && !seen.has(r.row)) {
+    seen.add(r.row);
+    out.push(r);
+    r = r.basedOn ? t.rows.find((x) => x.row === r!.basedOn) : undefined;
+  }
+  return out;
+}
+
+/** A config as it builds: its base's (and the base's base's) changes, then its own on top. */
+export function effectiveRow(t: CellRowsTable, row: string): CellRow {
+  const chain = baseChain(t, row).reverse(); // As drawn's child first
+  const own = chain[chain.length - 1] ?? rawRow(t, row);
+  let notFitted = new Set<string>();
+  const changes: Record<string, CellRowChange> = {};
+  let choices: Record<string, string | null> = {};
+  let params: Record<string, string> = {};
+  let kind: ConfigKind | undefined;
+  let models: ConfigModels | undefined;
+  for (const r of chain) {
+    for (const ref of r.notFitted ?? []) notFitted.add(ref);
+    for (const [ref, c] of Object.entries(r.changes ?? {})) {
+      if (c.fitted === true) notFitted.delete(ref);
+      const { fitted: _f, ...rest } = c;
+      const prev = changes[ref] ?? {};
+      const fields = c.fields || prev.fields ? { ...(prev.fields ?? {}), ...(c.fields ?? {}) } : undefined;
+      // A replacement by another library point and by another cell are one choice: the later one wins.
+      const merged: CellRowChange = { ...prev, ...rest, ...(fields ? { fields } : {}) };
+      if (rest.part) delete merged.replace;
+      if (rest.replace !== undefined) delete merged.part;
+      if (Object.keys(merged).length) changes[ref] = merged;
+    }
+    choices = { ...choices, ...(r.choices ?? {}) };
+    params = { ...params, ...(r.params ?? {}) };
+    if (r.kind) kind = r.kind;
+    if (r.models) models = r.models;
+  }
+  notFitted = new Set([...notFitted].filter((x) => x));
+  const { notFitted: _n, changes: _c, choices: _ch, params: _p, kind: _k, models: _m, ...rest } = own;
+  return {
+    ...rest,
+    ...(kind ? { kind } : {}),
+    ...(models ? { models } : {}),
+    ...(Object.keys(params).length ? { params } : {}),
+    ...(Object.keys(choices).length ? { choices } : {}),
+    ...(notFitted.size ? { notFitted: [...notFitted] } : {}),
+    ...(Object.keys(changes).length ? { changes } : {}),
+  };
+}
+
+/** The config a name picks, as it builds (its base folded in); no name: the default. Unknown: an error naming the configs there are. */
+export function pickRow(t: CellRowsTable, row?: string): CellRow | undefined {
+  if (!t.rows.length) {
+    if (row) throw new Error(`This cell has no configs (asked for "${row}")`);
+    return undefined;
+  }
+  const name = row === undefined || row === "" ? defaultRow(t)! : rawRow(t, row).row;
+  return effectiveRow(t, name);
+}
+
+/** Each option's choice in a row (an option the row leaves out: its first choice). */
+export function rowChoices(t: CellRowsTable, r: CellRow): Map<string, string | null> {
+  const out = new Map<string, string | null>();
+  for (const o of t.options) out.set(o.id, r.choices && o.id in r.choices ? (r.choices[o.id] ?? null) : (o.choices[0] ?? null));
+  return out;
+}
+
+/** Add or replace a config (by `row`); a new one goes last. Returns a new table. */
+export function setRow(t: CellRowsTable, r: CellRow): CellRowsTable {
+  const i = t.rows.findIndex((x) => x.row === r.row);
+  const rows = [...t.rows];
+  if (i >= 0) rows[i] = r;
+  else rows.push(r);
+  return { ...t, rows };
+}
+
+/** Remove a config; one another config is based on is refused (say which). */
+export function removeRow(t: CellRowsTable, row: string): CellRowsTable {
+  if (!t.rows.some((x) => x.row === row)) throw new Error(`No config "${row}" in this cell`);
+  const children = t.rows.filter((x) => x.basedOn === row).map((x) => x.row);
+  if (children.length) throw new Error(`${children.join(", ")} ${children.length === 1 ? "is" : "are"} based on "${row}": change ${children.length === 1 ? "its" : "their"} base first`);
+  const { default: d, ...rest } = t;
+  return { ...rest, ...(d && d !== row ? { default: d } : {}), rows: t.rows.filter((x) => x.row !== row) };
+}
+
+/** A short label for the row ("WS-A"), as the cell pill names it ("workstation · WS-A"). */
+export const rowLabel = (r: CellRow) => r.row;
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Checks (the release check and `zhinu kb check`).
+
+export interface CellRowFinding {
+  level: "error" | "warning";
+  row?: string;
+  message: string;
+}
+
+/**
+ * What's wrong with a table, against the cell's designators (`refs`, every reference in the schematic) and, when
+ * given, the cell ids of the knowledge base (`cellIds`, so a choice naming no cell is caught).
+ */
+export function checkCellTable(t: CellRowsTable, refs: ReadonlySet<string>, cellIds?: ReadonlySet<string>): CellRowFinding[] {
+  const out: CellRowFinding[] = [];
+  const seen = new Set<string>();
+  const pns = new Map<string, string>();
+  const optIds = new Set<string>();
+  for (const o of t.options) {
+    if (!o.id) out.push({ level: "error", message: "an option has no id" });
+    else if (optIds.has(o.id)) out.push({ level: "error", message: `option "${o.id}" is listed twice` });
+    optIds.add(o.id);
+    if (!o.choices.length) out.push({ level: "error", message: `option "${o.id}" has no choices` });
+    if (o.part && refs.size && !refs.has(o.part)) out.push({ level: "warning", message: `option "${o.id}" fills ${o.part}, which isn't placed in the schematic` });
+    if (cellIds) for (const c of o.choices) if (c !== null && !cellIds.has(c)) out.push({ level: "error", message: `option "${o.id}" offers ${c}: no cell has that id` });
+  }
+  if (t.default && !t.rows.some((r) => r.row === t.default)) out.push({ level: "error", message: `the default config "${t.default}" isn't one of the configs` });
+  for (const r of t.rows) {
+    if (r.row === AS_DRAWN) out.push({ level: "error", row: r.row, message: `"${AS_DRAWN}" is the cell itself, not a config's name` });
+    if (r.kind !== undefined && !CONFIG_KINDS.includes(r.kind)) out.push({ level: "error", row: r.row, message: `config "${r.row}" has kind "${String(r.kind)}": Build ("build") or Simulation only ("simulation")` });
+    if (r.kind === "simulation" && r.partNumber) out.push({ level: "warning", row: r.row, message: `config "${r.row}" is Simulation only but has a part number ${r.partNumber}: nothing is built as it` });
+    if (r.basedOn) {
+      const chain = baseChain(t, r.row);
+      const last = chain[chain.length - 1]!;
+      if (r.basedOn === r.row) out.push({ level: "error", row: r.row, message: `config "${r.row}" is based on itself` });
+      else if (!t.rows.some((x) => x.row === r.basedOn)) out.push({ level: "error", row: r.row, message: `config "${r.row}" is based on "${r.basedOn}", which isn't a config` });
+      else if (last.basedOn && t.rows.some((x) => x.row === last.basedOn)) out.push({ level: "error", row: r.row, message: `config "${r.row}"'s bases go round in a loop (${chain.map((x) => x.row).join(" → ")} → ${last.basedOn})` });
+    }
+    if (r.models && (!Array.isArray(r.models.rule) || r.models.rule.some((x) => typeof x !== "string" || !x.trim()))) out.push({ level: "error", row: r.row, message: `config "${r.row}"'s models rule must be a list of entry levels or ids` });
+    if (!r.row) out.push({ level: "error", message: "a row has no id" });
+    if (seen.has(r.row)) out.push({ level: "error", row: r.row, message: `row "${r.row}" is listed twice` });
+    seen.add(r.row);
+    if (r.partNumber) {
+      const other = pns.get(r.partNumber);
+      if (other) out.push({ level: "error", row: r.row, message: `part number ${r.partNumber} is also row "${other}"'s` });
+      else pns.set(r.partNumber, r.row);
+    }
+    for (const [opt, choice] of Object.entries(r.choices ?? {})) {
+      const o = t.options.find((x) => x.id === opt);
+      if (!o) out.push({ level: "error", row: r.row, message: `row "${r.row}" chooses for "${opt}", which isn't an option` });
+      else if (!o.choices.includes(choice)) out.push({ level: "error", row: r.row, message: `row "${r.row}" puts ${choice ?? "none"} in "${opt}", which offers ${o.choices.map((c) => c ?? "none").join(", ")}` });
+    }
+    for (const ref of r.notFitted ?? []) if (refs.size && !refs.has(ref)) out.push({ level: "error", row: r.row, message: `row "${r.row}" leaves ${ref} unfitted, but there is no ${ref}` });
+    for (const [ref, c] of Object.entries(r.changes ?? {})) {
+      if (refs.size && !refs.has(ref)) out.push({ level: "error", row: r.row, message: `row "${r.row}" changes ${ref}, but there is no ${ref}` });
+      if (cellIds && typeof c.replace === "string" && !cellIds.has(c.replace)) out.push({ level: "error", row: r.row, message: `row "${r.row}" replaces ${ref} with ${c.replace}: no cell has that id` });
+      if (r.notFitted?.includes(ref)) out.push({ level: "warning", row: r.row, message: `row "${r.row}" both changes ${ref} and leaves it unfitted` });
+    }
+  }
+  return out;
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Applying a row to a schematic.
+
+export interface ApplyRowOptions {
+  /**
+   * Leave unfitted parts out entirely (the netlist and the simulation: "an unfitted part is out", e10). Default:
+   * keep them, marked DNP (the BOM lists them as DNP or leaves them out, the layout keeps the footprint, the KiCad
+   * export writes `(dnp yes)`).
+   */
+  dropUnfitted?: boolean;
+  /**
+   * The model entries there are (Q0020): with them, each part's model is picked by the config's rule and its parts'
+   * `uses` (written as the part's `Zhinu.Sim.Model`, which the netlist reads). Without them, models are left as drawn.
+   */
+  models?: Pick<SimModelEntry, "doc" | "text">[];
+}
+
+/** What a part uses in a config (the simulation's model list says the same, Q0020). */
+export interface ConfigUse {
+  ref: string;
+  /** The entry's id (`<cell>/<entry>` or a former id), absent: none of the rule's choices was there. */
+  entry?: string;
+  level?: string;
+  /** The rule's item that matched ("electrical"), or the part's own `uses`. */
+  via?: string;
+  /** Why none of the rule's choices could be used (the part then uses its default, as without a config). */
+  fallback?: string;
+}
+
+/** Every reference a symbol carries (one per sheet instance). */
+const refsOf = (s: SymbolInstance) => new Set(s.annotations.map((a) => a.reference).concat(s.fields["Reference"] ? [s.fields["Reference"]] : []));
+
+/** Every designator placed in a schematic (for checks). */
+export function schematicRefs(p: Project): Set<string> {
+  const out = new Set<string>();
+  for (const d of Object.values(p.sheets)) for (const s of d.symbols) for (const r of refsOf(s)) if (r && !r.startsWith("#")) out.add(r);
+  return out;
+}
+
+export interface AppliedRow {
+  project: Project;
+  row?: CellRow;
+  /** What the row did, in words ("R7 not fitted", "C3 Value 22uF", "A2 ← card-b"). */
+  applied: string[];
+  /** A row's part in a reused sheet changes every copy of it (KiCad 9 keeps DNP and fields per symbol, not per copy). */
+  warnings: string[];
+  /** The model each part uses by the config's rule (only with `models`; parts with no model entries aren't listed). */
+  uses: ConfigUse[];
+  /** Parts given their own config (nested): designator → the config of the part's cell. */
+  partConfigs: Record<string, string>;
+}
+
+const usable = (e: Pick<SimModelEntry, "doc" | "text">) => !!e.doc.default && checksPass(e);
+/** The best of several entries that match one rule item: the default whose checks pass, then the default, then one whose checks pass, then the first. */
+const best = <E extends Pick<SimModelEntry, "doc" | "text">>(es: E[]) => es.find(usable) ?? es.find((e) => e.doc.default) ?? es.find(checksPass) ?? es[0];
+/** Whether an entry answers a rule item: its entry id, its full id, its level, or `schematic` for a structural one. */
+const answers = (e: Pick<SimModelEntry, "doc">, item: string) =>
+  e.doc.entry === item || e.doc.id === item || (e.doc.formerIds ?? []).includes(item) || e.doc.level === item || (item === "schematic" && e.doc.level === "structural");
+
+/**
+ * The entry a part uses by a rule (Q0021): the first rule item some entry of the part answers. `mustRunIn`: only
+ * entries that run there (an entry that doesn't say which simulators it runs in is taken to run anywhere).
+ */
+export function pickByRule<E extends Pick<SimModelEntry, "doc" | "text">>(entries: E[], rule: readonly string[], mustRunIn?: string): { entry?: E; via?: string } {
+  const ok = mustRunIn ? entries.filter((e) => !e.doc.sims?.length || e.doc.sims.includes(mustRunIn)) : entries;
+  for (const item of rule) {
+    const hit = best(ok.filter((e) => answers(e, item)));
+    if (hit) return { entry: hit, via: item };
+  }
+  return {};
+}
+
+/**
+ * The schematic as the row builds it: unfitted parts DNP (or out, `dropUnfitted`), changed fields and bindings, each
+ * option's block given the chosen cell (its `Zhinu_Item` set to the cell id) or removed (none). No row (a cell
+ * without a table): the project unchanged.
+ */
+export function applyRow(p: Project, t: CellRowsTable | undefined, row?: string, opts: ApplyRowOptions = {}): AppliedRow {
+  const r = t ? pickRow(t, row) : undefined;
+  if (!t || !r) return { project: p, applied: [], warnings: [], uses: [], partConfigs: {} };
+  const applied: string[] = [];
+  const warnings: string[] = [];
+  const uses: ConfigUse[] = [];
+  const partConfigs: Record<string, string> = {};
+  const unfitted = new Set(r.notFitted ?? []);
+  const changes = r.changes ?? {};
+  const rule = r.models?.rule ?? [];
+  const byRule = !!opts.models && (rule.length > 0 || Object.values(changes).some((c) => c.uses));
+  const choices = rowChoices(t, r);
+  const optionOf = new Map(t.options.filter((o) => o.part).map((o) => [o.part!, o]));
+  let bindings = p.libraries?.bindings;
+  const sheets: Project["sheets"] = {};
+  for (const [file, doc] of Object.entries(p.sheets)) {
+    let touched = false;
+    const symbols: SymbolInstance[] = [];
+    for (const s of doc.symbols) {
+      const refs = refsOf(s);
+      const hit = (set: Iterable<string>) => [...set].find((x) => refs.has(x));
+      const off = hit(unfitted);
+      const ch = hit(Object.keys(changes));
+      const opt = hit(optionOf.keys());
+      if (!off && !ch && !opt && !byRule) {
+        symbols.push(s);
+        continue;
+      }
+      if (off || ch || opt) touched = true;
+      if ((off || ch || opt) && refs.size > 1 && s.annotations.length > 1) warnings.push(`${[...refs].join("/")}: a part in a reused sheet; row "${r.row}" changes every copy`);
+      let next: SymbolInstance = s;
+      if (opt) {
+        const o = optionOf.get(opt)!;
+        const cell = choices.get(o.id) ?? null;
+        if (cell === null) {
+          applied.push(`${opt} (${o.id}) empty`);
+          continue;
+        }
+        // The block names the chosen cell: its link (by id, Q0007) and its value (what the BOM lists).
+        next = { ...next, fields: { ...next.fields, [ITEM_FIELD]: cell, Value: cell } };
+        applied.push(`${opt} (${o.id}) ← ${cell}`);
+      }
+      if (ch) {
+        const c = changes[ch]!;
+        if (c.fields) {
+          next = { ...next, fields: { ...next.fields, ...c.fields } };
+          for (const [k, v] of Object.entries(c.fields)) applied.push(`${ch} ${k} ${v}`);
+        }
+        if (c.part) {
+          bindings = { ...(bindings ?? {}), [s.uuid]: c.part };
+          applied.push(`${ch} is ${c.part.library}/${c.part.cell}`);
+        } else if (c.replace !== undefined) {
+          if (c.replace === null) {
+            applied.push(`${ch} empty`);
+            continue;
+          }
+          next = { ...next, fields: { ...next.fields, [ITEM_FIELD]: c.replace, Value: c.replace } };
+          applied.push(`${ch} ← ${c.replace}`);
+        }
+        if (c.config) {
+          partConfigs[ch] = c.config;
+          applied.push(`${ch} config ${c.config}`);
+        }
+      }
+      if (off) {
+        applied.push(`${off} not fitted`);
+        if (opts.dropUnfitted) continue;
+        next = { ...next, dnp: true };
+      }
+      if (byRule) {
+        const ref = [...refs].find((x) => x && !x.startsWith("#"));
+        const own = ref ? changes[ref]?.uses : undefined;
+        const entries = ref ? entriesForPart(opts.models!, next.libId, next.fields["Value"] ?? "", next.fields) : [];
+        // With no rule, only parts with their own `uses` are picked; the others keep their models, unremarked.
+        if (ref && (own || (rule.length && entries.length))) {
+          const want = own ? [own] : rule;
+          const { entry, via } = pickByRule(entries, want, r.models?.mustRunIn);
+          if (entry) {
+            uses.push({ ref, entry: entry.doc.id, ...(entry.doc.level ? { level: entry.doc.level } : {}), ...(via ? { via } : {}) });
+            // A KiCad entry is the part's own Sim.* fields (they win anyway); any other is picked by id. Zhinü's own
+            // automatic stand-in steps aside for it (a person's or agent's stand-in doesn't).
+            if (entry.doc.form !== "kicad" && next.fields[LIBRARY_MODEL_FIELD] !== entry.doc.id) {
+              const f: Record<string, string> = { ...next.fields, [LIBRARY_MODEL_FIELD]: entry.doc.id };
+              if (f[STAND_IN_NOTE_FIELD] === AUTO_STAND_IN_NOTE) for (const k of [STAND_IN_FIELD, STAND_IN_PARAMS_FIELD, STAND_IN_PINS_FIELD, STAND_IN_NOTE_FIELD]) delete f[k];
+              next = { ...next, fields: f };
+              touched = true;
+            }
+            if (via && via !== want[0]) applied.push(`${ref} uses ${entry.doc.level ?? entry.doc.id} (no ${want.slice(0, want.indexOf(via)).join(" or ")} entry)`);
+            if (!usable(entry) && !checksPass(entry)) warnings.push(`${ref}: its ${entry.doc.level ?? ""} entry ${entry.doc.id} hasn't passed its checks`.replace("  ", " "));
+          } else {
+            const why = `no ${want.join(" or ")} entry${r.models?.mustRunIn ? ` that runs in ${r.models.mustRunIn}` : ""}`;
+            uses.push({ ref, fallback: why });
+            warnings.push(`${ref}: ${why}; it uses its default model`);
+          }
+        }
+      }
+      symbols.push(next);
+    }
+    sheets[file] = touched ? { ...doc, symbols } : doc;
+  }
+  const project: Project = { ...p, sheets, ...(p.libraries && bindings !== p.libraries.bindings ? { libraries: { ...p.libraries, bindings: bindings! } } : {}) };
+  return { project, row: r, applied, warnings, uses, partConfigs };
+}
+
+/** Designators a row leaves unfitted, as a set (the layout marks their footprints). */
+export const unfittedRefs = (t: CellRowsTable | undefined, row?: string): Set<string> => new Set((t ? pickRow(t, row)?.notFitted : undefined) ?? []);
+
+/** A table in words: options, then one line per row. */
+export function cellTableSummary(cell: string, t: CellRowsTable | null): string {
+  if (!t || (!t.rows.length && !t.options.length)) return `${cell} has no configs (no options, SKUs or variants): it is built one way, as drawn.`;
+  const lines = [`${cell}: ${t.rows.length} config${t.rows.length === 1 ? "" : "s"} in its config view (BOM & configs; the default is ${defaultRow(t) ?? "none"}).`];
+  for (const o of t.options) lines.push(`Option ${o.id}${o.title ? ` "${o.title}"` : ""}${o.part ? ` fills ${o.part}` : ""}: ${o.choices.map((c) => c ?? "none").join(" | ")}`);
+  for (const r of t.rows) {
+    const bits = [
+      r.kind === "simulation" ? "Simulation only" : "",
+      r.basedOn ? `based on ${r.basedOn}` : "",
+      r.partNumber ? `part number ${r.partNumber}` : "",
+      r.title ? `"${r.title}"` : "",
+      r.models ? `models ${r.models.rule.join(" › ")}${r.models.mustRunIn ? `, must run in ${r.models.mustRunIn}` : ""}` : "",
+      ...Object.entries(r.params ?? {}).map(([k, v]) => `${k} = ${v}`),
+      ...Object.entries(r.choices ?? {}).map(([k, v]) => `${k} = ${v ?? "none"}`),
+      r.notFitted?.length ? `not fitted ${refRanges([...r.notFitted].sort())}` : "",
+      ...Object.entries(r.changes ?? {}).map(([ref, c]) => `${ref} ${[c.fitted ? "fitted" : "", ...Object.entries(c.fields ?? {}).map(([k, v]) => `${k}=${v}`), c.part ? `is ${c.part.library}/${c.part.cell}` : "", c.replace !== undefined ? `← ${c.replace ?? "none"}` : "", c.config ? `config ${c.config}` : "", c.uses ? `uses ${c.uses}` : ""].filter(Boolean).join(", ")}`),
+    ].filter(Boolean);
+    lines.push(`- ${r.row}${bits.length ? `: ${bits.join("; ")}` : ""}`);
+  }
+  return lines.join("\n");
+}

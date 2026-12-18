@@ -1,0 +1,572 @@
+{
+  "constraints": [],
+  "datasheet": "https://jlcpcb.com/parts/componentSearch?searchTxt=C456012",
+  "description": "USB Type-C receptacle, power only (6 pins: VBUS, GND, CC1, CC2), SMD right angle (SHOU HAN TYPE-C 6P); JLC extended part. Footprint: KiCad GCT USB4125 6P, to compare with JLC's own",
+  "implements": [],
+  "keywords": [
+    "connector",
+    "type-c 6p",
+    "shou han"
+  ],
+  "kind": "connector",
+  "name": "TYPE-C-6P-C456012",
+  "parameters": {
+    "package": {
+      "choices": [
+        "USB-C-6P"
+      ],
+      "default": "USB-C-6P",
+      "description": "Package: picks the footprint",
+      "type": "choice"
+    },
+    "value": {
+      "default": "USB-C power",
+      "description": "Value on the schematic",
+      "field": "Value",
+      "fixed": true,
+      "type": "free"
+    }
+  },
+  "provenance": {
+    "createdAt": "2026-12-01T08:23:33.159Z",
+    "createdBy": {
+      "id": "dry-run-2-2c3b1657",
+      "kind": "agent",
+      "model": "claude-opus-5-5",
+      "onBehalfOf": "Ben",
+      "provider": "anthropic",
+      "role": "engineer"
+    },
+    "origin": "ai",
+    "verification": {
+      "history": [],
+      "level": "unverified",
+      "stale": false
+    }
+  },
+  "revision": 1,
+  "revisions": [
+    {
+      "at": "2026-12-01T08:23:33.160Z",
+      "by": "claude-opus-5-5 via anthropic (dry-run-2-2c3b1657)",
+      "revision": 1
+    }
+  ],
+  "role": "family",
+  "source": {
+    "kind": "datasheet",
+    "ref": "https://jlcpcb.com/parts/componentSearch?searchTxt=C456012"
+  },
+  "sourcing": {
+    "alternates": [],
+    "distributors": {},
+    "lcsc": "C456012",
+    "manufacturer": "SHOU HAN",
+    "mpn": "TYPE-C 6P"
+  },
+  "symbol": {
+    "fields": {
+      "Datasheet": "https://jlcpcb.com/parts/componentSearch?searchTxt=C456012",
+      "Description": "USB Type-C receptacle, power only (6 pins: VBUS, GND, CC1, CC2), SMD right angle (SHOU HAN TYPE-C 6P); JLC extended part. Footprint: KiCad GCT USB4125 6P, to compare with JLC's own",
+      "Footprint": "Connector_USB:USB_C_Receptacle_GCT_USB4125-xx-x_6P_TopMnt_Horizontal",
+      "Reference": "J",
+      "Value": "USB-C power",
+      "ki_fp_filters": "USB*C*Receptacle*",
+      "ki_keywords": "usb universal serial bus type-C power-only charging-only 6P 6C"
+    },
+    "graphics": [
+      {
+        "a": {
+          "x": -0.254,
+          "y": -12.7
+        },
+        "b": {
+          "x": 0.254,
+          "y": -11.684
+        },
+        "bodyStyle": 0,
+        "fill": "none",
+        "kind": "rect",
+        "unit": 0,
+        "width": 0
+      },
+      {
+        "a": {
+          "x": 10.16,
+          "y": 7.874
+        },
+        "b": {
+          "x": 9.144,
+          "y": 7.366
+        },
+        "bodyStyle": 0,
+        "fill": "none",
+        "kind": "rect",
+        "unit": 0,
+        "width": 0
+      },
+      {
+        "a": {
+          "x": 10.16,
+          "y": -4.826
+        },
+        "b": {
+          "x": 9.144,
+          "y": -5.334
+        },
+        "bodyStyle": 0,
+        "fill": "none",
+        "kind": "rect",
+        "unit": 0,
+        "width": 0
+      },
+      {
+        "a": {
+          "x": 10.16,
+          "y": -7.366
+        },
+        "b": {
+          "x": 9.144,
+          "y": -7.874
+        },
+        "bodyStyle": 0,
+        "fill": "none",
+        "kind": "rect",
+        "unit": 0,
+        "width": 0
+      },
+      {
+        "a": {
+          "x": -10.16,
+          "y": 12.7
+        },
+        "b": {
+          "x": 10.16,
+          "y": -12.7
+        },
+        "bodyStyle": 1,
+        "fill": "background",
+        "kind": "rect",
+        "unit": 0,
+        "width": 0.254
+      },
+      {
+        "bodyStyle": 1,
+        "fill": "none",
+        "kind": "polyline",
+        "pts": [
+          {
+            "x": -8.89,
+            "y": -1.27
+          },
+          {
+            "x": -8.89,
+            "y": 6.35
+          }
+        ],
+        "unit": 0,
+        "width": 0.508
+      },
+      {
+        "a": {
+          "x": -7.62,
+          "y": -1.27
+        },
+        "b": {
+          "x": -6.35,
+          "y": 6.35
+        },
+        "bodyStyle": 1,
+        "fill": "outline",
+        "kind": "rect",
+        "unit": 0,
+        "width": 0.254
+      },
+      {
+        "bodyStyle": 1,
+        "end": {
+          "x": -6.35,
+          "y": 6.35
+        },
+        "fill": "none",
+        "kind": "arc",
+        "mid": {
+          "x": -6.985,
+          "y": 6.9823
+        },
+        "start": {
+          "x": -7.62,
+          "y": 6.35
+        },
+        "unit": 0,
+        "width": 0.254
+      },
+      {
+        "bodyStyle": 1,
+        "end": {
+          "x": -6.35,
+          "y": 6.35
+        },
+        "fill": "outline",
+        "kind": "arc",
+        "mid": {
+          "x": -6.985,
+          "y": 6.9823
+        },
+        "start": {
+          "x": -7.62,
+          "y": 6.35
+        },
+        "unit": 0,
+        "width": 0.254
+      },
+      {
+        "bodyStyle": 1,
+        "end": {
+          "x": -5.08,
+          "y": 6.35
+        },
+        "fill": "none",
+        "kind": "arc",
+        "mid": {
+          "x": -6.985,
+          "y": 8.2467
+        },
+        "start": {
+          "x": -8.89,
+          "y": 6.35
+        },
+        "unit": 0,
+        "width": 0.508
+      },
+      {
+        "bodyStyle": 1,
+        "end": {
+          "x": -8.89,
+          "y": -1.27
+        },
+        "fill": "none",
+        "kind": "arc",
+        "mid": {
+          "x": -6.985,
+          "y": -3.1667
+        },
+        "start": {
+          "x": -5.08,
+          "y": -1.27
+        },
+        "unit": 0,
+        "width": 0.508
+      },
+      {
+        "bodyStyle": 1,
+        "end": {
+          "x": -7.62,
+          "y": -1.27
+        },
+        "fill": "none",
+        "kind": "arc",
+        "mid": {
+          "x": -6.985,
+          "y": -1.9023
+        },
+        "start": {
+          "x": -6.35,
+          "y": -1.27
+        },
+        "unit": 0,
+        "width": 0.254
+      },
+      {
+        "bodyStyle": 1,
+        "end": {
+          "x": -7.62,
+          "y": -1.27
+        },
+        "fill": "outline",
+        "kind": "arc",
+        "mid": {
+          "x": -6.985,
+          "y": -1.9023
+        },
+        "start": {
+          "x": -6.35,
+          "y": -1.27
+        },
+        "unit": 0,
+        "width": 0.254
+      },
+      {
+        "bodyStyle": 1,
+        "fill": "none",
+        "kind": "polyline",
+        "pts": [
+          {
+            "x": -5.08,
+            "y": 6.35
+          },
+          {
+            "x": -5.08,
+            "y": -1.27
+          }
+        ],
+        "unit": 0,
+        "width": 0.508
+      },
+      {
+        "bodyStyle": 1,
+        "center": {
+          "x": -2.54,
+          "y": 3.683
+        },
+        "fill": "outline",
+        "kind": "circle",
+        "radius": 0.635,
+        "unit": 0,
+        "width": 0.254
+      },
+      {
+        "bodyStyle": 1,
+        "fill": "outline",
+        "kind": "polyline",
+        "pts": [
+          {
+            "x": -1.27,
+            "y": 6.858
+          },
+          {
+            "x": 0,
+            "y": 9.398
+          },
+          {
+            "x": 1.27,
+            "y": 6.858
+          },
+          {
+            "x": -1.27,
+            "y": 6.858
+          }
+        ],
+        "unit": 0,
+        "width": 0.254
+      },
+      {
+        "bodyStyle": 1,
+        "fill": "none",
+        "kind": "polyline",
+        "pts": [
+          {
+            "x": 0,
+            "y": 0.508
+          },
+          {
+            "x": 2.54,
+            "y": 3.048
+          },
+          {
+            "x": 2.54,
+            "y": 4.318
+          }
+        ],
+        "unit": 0,
+        "width": 0.508
+      },
+      {
+        "bodyStyle": 1,
+        "fill": "none",
+        "kind": "polyline",
+        "pts": [
+          {
+            "x": 0,
+            "y": -0.762
+          },
+          {
+            "x": -2.54,
+            "y": 1.778
+          },
+          {
+            "x": -2.54,
+            "y": 3.048
+          }
+        ],
+        "unit": 0,
+        "width": 0.508
+      },
+      {
+        "bodyStyle": 1,
+        "fill": "none",
+        "kind": "polyline",
+        "pts": [
+          {
+            "x": 0,
+            "y": -3.302
+          },
+          {
+            "x": 0,
+            "y": 6.858
+          }
+        ],
+        "unit": 0,
+        "width": 0.508
+      },
+      {
+        "bodyStyle": 1,
+        "center": {
+          "x": 0,
+          "y": -3.302
+        },
+        "fill": "outline",
+        "kind": "circle",
+        "radius": 1.27,
+        "unit": 0,
+        "width": 0
+      },
+      {
+        "a": {
+          "x": 1.905,
+          "y": 4.318
+        },
+        "b": {
+          "x": 3.175,
+          "y": 5.588
+        },
+        "bodyStyle": 1,
+        "fill": "outline",
+        "kind": "rect",
+        "unit": 0,
+        "width": 0.254
+      }
+    ],
+    "libId": "jlc:TYPE-C-6P-C456012",
+    "pinNames": {
+      "hidden": false,
+      "offset": 1.016
+    },
+    "pinNumbersHidden": false,
+    "pins": [
+      {
+        "angle": 90,
+        "at": {
+          "x": -7.62,
+          "y": -17.78
+        },
+        "bodyStyle": 1,
+        "hidden": false,
+        "length": 5.08,
+        "name": "SHIELD",
+        "nameSize": 1.27,
+        "number": "S1",
+        "numberSize": 1.27,
+        "type": "passive",
+        "unit": 1
+      },
+      {
+        "angle": 90,
+        "at": {
+          "x": 0,
+          "y": -17.78
+        },
+        "bodyStyle": 1,
+        "hidden": false,
+        "length": 5.08,
+        "name": "GND",
+        "nameSize": 1.27,
+        "number": "A12",
+        "numberSize": 1.27,
+        "type": "passive",
+        "unit": 1
+      },
+      {
+        "angle": 90,
+        "at": {
+          "x": 0,
+          "y": -17.78
+        },
+        "bodyStyle": 1,
+        "hidden": true,
+        "length": 5.08,
+        "name": "GND",
+        "nameSize": 1.27,
+        "number": "B12",
+        "numberSize": 1.27,
+        "type": "passive",
+        "unit": 1
+      },
+      {
+        "angle": 180,
+        "at": {
+          "x": 15.24,
+          "y": 7.62
+        },
+        "bodyStyle": 1,
+        "hidden": false,
+        "length": 5.08,
+        "name": "VBUS",
+        "nameSize": 1.27,
+        "number": "A9",
+        "numberSize": 1.27,
+        "type": "passive",
+        "unit": 1
+      },
+      {
+        "angle": 180,
+        "at": {
+          "x": 15.24,
+          "y": 7.62
+        },
+        "bodyStyle": 1,
+        "hidden": true,
+        "length": 5.08,
+        "name": "VBUS",
+        "nameSize": 1.27,
+        "number": "B9",
+        "numberSize": 1.27,
+        "type": "passive",
+        "unit": 1
+      },
+      {
+        "angle": 180,
+        "at": {
+          "x": 15.24,
+          "y": -5.08
+        },
+        "bodyStyle": 1,
+        "hidden": false,
+        "length": 5.08,
+        "name": "CC1",
+        "nameSize": 1.27,
+        "number": "A5",
+        "numberSize": 1.27,
+        "type": "bidirectional",
+        "unit": 1
+      },
+      {
+        "angle": 180,
+        "at": {
+          "x": 15.24,
+          "y": -7.62
+        },
+        "bodyStyle": 1,
+        "hidden": false,
+        "length": 5.08,
+        "name": "CC2",
+        "nameSize": 1.27,
+        "number": "B5",
+        "numberSize": 1.27,
+        "type": "bidirectional",
+        "unit": 1
+      }
+    ],
+    "power": "none",
+    "unitCount": 1
+  },
+  "views": {
+    "footprint": {
+      "byPackage": {
+        "USB-C-6P": {
+          "footprint": "Connector_USB:USB_C_Receptacle_GCT_USB4125-xx-x_6P_TopMnt_Horizontal"
+        }
+      }
+    }
+  }
+}

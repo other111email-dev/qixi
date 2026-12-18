@@ -1,0 +1,894 @@
+{
+  "floss-pick-pad-1": {
+    "id": "floss-pick-pad-1",
+    "kind": "feature",
+    "schemaVersion": 2,
+    "title": "Pick body",
+    "body": "floss-pick-body",
+    "suppressed": false,
+    "refs": {
+      "sides": {}
+    },
+    "about": [
+      {
+        "subject": "item:floss-pick"
+      },
+      {
+        "subject": "body:floss-pick-body"
+      },
+      {
+        "subject": "sketch:sketch-floss-pick-3"
+      }
+    ],
+    "provenance": {
+      "origin": "human",
+      "by": "Ben",
+      "date": "2026-11-27T19:20:53.297Z",
+      "verification": {
+        "level": "unverified"
+      }
+    },
+    "feature": "pad",
+    "sketch": "sketch-floss-pick-3",
+    "length": 3,
+    "sideType": "one-side",
+    "reversed": false
+  },
+  "tree-floss-pick-body": {
+    "id": "tree-floss-pick-body",
+    "kind": "body-tree",
+    "schemaVersion": 2,
+    "body": "floss-pick-body",
+    "bodyKind": "brep",
+    "history": true,
+    "features": [
+      "floss-pick-pad-1",
+      "floss-pick-pocket-1",
+      "floss-pick-pocket-2",
+      "floss-pick-pocket-3",
+      "floss-pick-pocket-4",
+      "floss-pick-pocket-5",
+      "floss-pick-pocket-6",
+      "floss-pick-pocket-7",
+      "floss-pick-pocket-8",
+      "floss-pick-pocket-9",
+      "floss-pick-fillet-1",
+      "floss-pick-fillet-2",
+      "floss-pick-fillet-3",
+      "floss-pick-fillet-4",
+      "floss-pick-fillet-5",
+      "floss-pick-fillet-6",
+      "floss-pick-fillet-7"
+    ],
+    "about": [
+      {
+        "subject": "body:floss-pick-body"
+      },
+      {
+        "subject": "item:floss-pick"
+      }
+    ],
+    "provenance": {
+      "origin": "human",
+      "by": "Ben",
+      "date": "2026-11-27T21:03:17.866Z",
+      "verification": {
+        "level": "unverified"
+      }
+    }
+  },
+  "floss-pick-pocket-1": {
+    "id": "floss-pick-pocket-1",
+    "kind": "feature",
+    "schemaVersion": 2,
+    "title": "Floss cross-hole (through both prong tips)",
+    "body": "floss-pick-body",
+    "suppressed": false,
+    "refs": {
+      "sides": {}
+    },
+    "about": [
+      {
+        "subject": "item:floss-pick"
+      },
+      {
+        "subject": "body:floss-pick-body"
+      },
+      {
+        "subject": "sketch:sketch-floss-pick-4"
+      }
+    ],
+    "provenance": {
+      "origin": "human",
+      "by": "Ben",
+      "date": "2026-11-27T19:21:35.788Z",
+      "verification": {
+        "level": "unverified"
+      }
+    },
+    "feature": "pocket",
+    "sketch": "sketch-floss-pick-4",
+    "length": 0,
+    "sideType": "one-side",
+    "reversed": false,
+    "type": "through-all"
+  },
+  "floss-pick-pocket-2": {
+    "id": "floss-pick-pocket-2",
+    "kind": "feature",
+    "schemaVersion": 2,
+    "title": "Lightening hole 1 of 3 (handle, saves material)",
+    "body": "floss-pick-body",
+    "suppressed": false,
+    "refs": {
+      "sides": {}
+    },
+    "about": [
+      {
+        "subject": "item:floss-pick"
+      },
+      {
+        "subject": "body:floss-pick-body"
+      },
+      {
+        "subject": "sketch:sketch-floss-pick-5"
+      }
+    ],
+    "provenance": {
+      "origin": "human",
+      "by": "Ben",
+      "date": "2026-11-27T19:21:39.767Z",
+      "verification": {
+        "level": "unverified"
+      }
+    },
+    "feature": "pocket",
+    "sketch": "sketch-floss-pick-5",
+    "length": 0,
+    "sideType": "one-side",
+    "reversed": false,
+    "type": "through-all"
+  },
+  "floss-pick-pocket-3": {
+    "id": "floss-pick-pocket-3",
+    "kind": "feature",
+    "schemaVersion": 2,
+    "title": "Lightening hole 2 of 3 (handle, saves material)",
+    "body": "floss-pick-body",
+    "suppressed": false,
+    "refs": {
+      "sides": {}
+    },
+    "about": [
+      {
+        "subject": "item:floss-pick"
+      },
+      {
+        "subject": "body:floss-pick-body"
+      },
+      {
+        "subject": "sketch:sketch-floss-pick-6"
+      }
+    ],
+    "provenance": {
+      "origin": "human",
+      "by": "Ben",
+      "date": "2026-11-27T19:21:40.774Z",
+      "verification": {
+        "level": "unverified"
+      }
+    },
+    "feature": "pocket",
+    "sketch": "sketch-floss-pick-6",
+    "length": 0,
+    "sideType": "one-side",
+    "reversed": false,
+    "type": "through-all"
+  },
+  "floss-pick-pocket-4": {
+    "id": "floss-pick-pocket-4",
+    "kind": "feature",
+    "schemaVersion": 2,
+    "title": "Lightening hole 3 of 3 (handle, saves material)",
+    "body": "floss-pick-body",
+    "suppressed": false,
+    "refs": {
+      "sides": {}
+    },
+    "about": [
+      {
+        "subject": "item:floss-pick"
+      },
+      {
+        "subject": "body:floss-pick-body"
+      },
+      {
+        "subject": "sketch:sketch-floss-pick-7"
+      }
+    ],
+    "provenance": {
+      "origin": "human",
+      "by": "Ben",
+      "date": "2026-11-27T19:21:41.605Z",
+      "verification": {
+        "level": "unverified"
+      }
+    },
+    "feature": "pocket",
+    "sketch": "sketch-floss-pick-7",
+    "length": 0,
+    "sideType": "one-side",
+    "reversed": false,
+    "type": "through-all"
+  },
+  "floss-pick-pocket-5": {
+    "id": "floss-pick-pocket-5",
+    "kind": "feature",
+    "schemaVersion": 2,
+    "title": "Tip pyramid: side A",
+    "body": "floss-pick-body",
+    "suppressed": false,
+    "refs": {
+      "sides": {}
+    },
+    "about": [
+      {
+        "subject": "item:floss-pick"
+      },
+      {
+        "subject": "body:floss-pick-body"
+      },
+      {
+        "subject": "sketch:sketch-floss-pick-8"
+      }
+    ],
+    "provenance": {
+      "origin": "human",
+      "by": "Ben",
+      "date": "2026-11-27T19:21:42.518Z",
+      "verification": {
+        "level": "unverified"
+      }
+    },
+    "feature": "pocket",
+    "sketch": "sketch-floss-pick-8",
+    "length": 0,
+    "sideType": "one-side",
+    "reversed": false,
+    "type": "through-all"
+  },
+  "floss-pick-pocket-6": {
+    "id": "floss-pick-pocket-6",
+    "kind": "feature",
+    "schemaVersion": 2,
+    "title": "Tip pyramid: side B",
+    "body": "floss-pick-body",
+    "suppressed": false,
+    "refs": {
+      "sides": {}
+    },
+    "about": [
+      {
+        "subject": "item:floss-pick"
+      },
+      {
+        "subject": "body:floss-pick-body"
+      },
+      {
+        "subject": "sketch:sketch-floss-pick-9"
+      }
+    ],
+    "provenance": {
+      "origin": "human",
+      "by": "Ben",
+      "date": "2026-11-27T19:21:43.446Z",
+      "verification": {
+        "level": "unverified"
+      }
+    },
+    "feature": "pocket",
+    "sketch": "sketch-floss-pick-9",
+    "length": 0,
+    "sideType": "one-side",
+    "reversed": false,
+    "type": "through-all"
+  },
+  "floss-pick-pocket-7": {
+    "id": "floss-pick-pocket-7",
+    "kind": "feature",
+    "schemaVersion": 2,
+    "title": "Tip pyramid: top",
+    "body": "floss-pick-body",
+    "suppressed": false,
+    "refs": {
+      "sides": {}
+    },
+    "about": [
+      {
+        "subject": "item:floss-pick"
+      },
+      {
+        "subject": "body:floss-pick-body"
+      },
+      {
+        "subject": "sketch:sketch-floss-pick-10"
+      }
+    ],
+    "provenance": {
+      "origin": "human",
+      "by": "Ben",
+      "date": "2026-11-27T19:21:44.404Z",
+      "verification": {
+        "level": "unverified"
+      }
+    },
+    "feature": "pocket",
+    "sketch": "sketch-floss-pick-10",
+    "length": 0,
+    "sideType": "one-side",
+    "reversed": false,
+    "type": "through-all"
+  },
+  "floss-pick-pocket-8": {
+    "id": "floss-pick-pocket-8",
+    "kind": "feature",
+    "schemaVersion": 2,
+    "title": "Tip pyramid: bottom",
+    "body": "floss-pick-body",
+    "suppressed": false,
+    "refs": {
+      "sides": {}
+    },
+    "about": [
+      {
+        "subject": "item:floss-pick"
+      },
+      {
+        "subject": "body:floss-pick-body"
+      },
+      {
+        "subject": "sketch:sketch-floss-pick-11"
+      }
+    ],
+    "provenance": {
+      "origin": "human",
+      "by": "Ben",
+      "date": "2026-11-27T19:21:10.043Z",
+      "verification": {
+        "level": "unverified"
+      }
+    },
+    "feature": "pocket",
+    "sketch": "sketch-floss-pick-11",
+    "length": 0,
+    "sideType": "one-side",
+    "reversed": false,
+    "type": "through-all"
+  },
+  "floss-pick-fillet-1": {
+    "id": "floss-pick-fillet-1",
+    "kind": "feature",
+    "schemaVersion": 2,
+    "title": "Tip rounding",
+    "body": "floss-pick-body",
+    "suppressed": false,
+    "refs": {
+      "sides": {}
+    },
+    "about": [
+      {
+        "subject": "item:floss-pick"
+      },
+      {
+        "subject": "body:floss-pick-body"
+      }
+    ],
+    "provenance": {
+      "origin": "human",
+      "by": "Ben",
+      "date": "2026-11-27T21:02:18.100Z",
+      "verification": {
+        "level": "unverified"
+      }
+    },
+    "feature": "fillet",
+    "edges": [
+      {
+        "of": "ref-floss-pick-pocket-9-side-tipE-face"
+      },
+      {
+        "between": [
+          "ref-floss-pick-pocket-5-side-tipA-face",
+          "ref-floss-pick-pocket-7-side-tipT-face"
+        ]
+      },
+      {
+        "between": [
+          "ref-floss-pick-pocket-5-side-tipA-face",
+          "ref-floss-pick-pocket-8-side-tipU-face"
+        ]
+      },
+      {
+        "between": [
+          "ref-floss-pick-pocket-6-side-tipB-face",
+          "ref-floss-pick-pocket-7-side-tipT-face"
+        ]
+      },
+      {
+        "between": [
+          "ref-floss-pick-pocket-6-side-tipB-face",
+          "ref-floss-pick-pocket-8-side-tipU-face"
+        ]
+      }
+    ],
+    "radius": 0.3
+  },
+  "floss-pick-pocket-9": {
+    "id": "floss-pick-pocket-9",
+    "kind": "feature",
+    "schemaVersion": 2,
+    "title": "Tip pyramid: blunt end",
+    "body": "floss-pick-body",
+    "suppressed": false,
+    "refs": {
+      "sides": {}
+    },
+    "about": [
+      {
+        "subject": "item:floss-pick"
+      },
+      {
+        "subject": "body:floss-pick-body"
+      },
+      {
+        "subject": "sketch:sketch-floss-pick-12"
+      }
+    ],
+    "provenance": {
+      "origin": "human",
+      "by": "Ben",
+      "date": "2026-11-27T21:02:14.117Z",
+      "verification": {
+        "level": "unverified"
+      }
+    },
+    "feature": "pocket",
+    "sketch": "sketch-floss-pick-12",
+    "length": 0,
+    "sideType": "one-side",
+    "reversed": false,
+    "type": "through-all"
+  },
+  "floss-pick-fillet-2": {
+    "id": "floss-pick-fillet-2",
+    "kind": "feature",
+    "schemaVersion": 2,
+    "title": "Outline corners",
+    "body": "floss-pick-body",
+    "suppressed": false,
+    "refs": {
+      "sides": {}
+    },
+    "about": [
+      {
+        "subject": "item:floss-pick"
+      },
+      {
+        "subject": "body:floss-pick-body"
+      }
+    ],
+    "provenance": {
+      "origin": "human",
+      "by": "Ben",
+      "date": "2026-11-27T21:02:18.930Z",
+      "verification": {
+        "level": "unverified"
+      }
+    },
+    "feature": "fillet",
+    "edges": [
+      {
+        "between": [
+          "ref-floss-pick-pad-1-side-e2",
+          "ref-floss-pick-pad-1-side-e3"
+        ]
+      },
+      {
+        "between": [
+          "ref-floss-pick-pad-1-side-e3",
+          "ref-floss-pick-pad-1-side-e4"
+        ]
+      },
+      {
+        "between": [
+          "ref-floss-pick-pad-1-side-e4",
+          "ref-floss-pick-pad-1-side-e5"
+        ]
+      },
+      {
+        "between": [
+          "ref-floss-pick-pad-1-side-e5",
+          "ref-floss-pick-pad-1-side-e6"
+        ]
+      },
+      {
+        "between": [
+          "ref-floss-pick-pad-1-side-e6",
+          "ref-floss-pick-pad-1-side-e7"
+        ]
+      },
+      {
+        "between": [
+          "ref-floss-pick-pad-1-side-e7",
+          "ref-floss-pick-pad-1-side-e8"
+        ]
+      },
+      {
+        "between": [
+          "ref-floss-pick-pad-1-side-e9",
+          "ref-floss-pick-pad-1-side-e10"
+        ]
+      },
+      {
+        "between": [
+          "ref-floss-pick-pad-1-side-e10",
+          "ref-floss-pick-pad-1-side-e11"
+        ]
+      },
+      {
+        "between": [
+          "ref-floss-pick-pad-1-side-e11",
+          "ref-floss-pick-pad-1-side-e12"
+        ]
+      },
+      {
+        "between": [
+          "ref-floss-pick-pad-1-side-e13",
+          "ref-floss-pick-pad-1-side-e14"
+        ]
+      },
+      {
+        "between": [
+          "ref-floss-pick-pad-1-side-e18",
+          "ref-floss-pick-pad-1-side-e19"
+        ]
+      },
+      {
+        "between": [
+          "ref-floss-pick-pad-1-side-e19",
+          "ref-floss-pick-pad-1-side-e20"
+        ]
+      },
+      {
+        "between": [
+          "ref-floss-pick-pad-1-side-e20",
+          "ref-floss-pick-pad-1-side-e21"
+        ]
+      },
+      {
+        "between": [
+          "ref-floss-pick-pad-1-side-e21",
+          "ref-floss-pick-pad-1-side-e22"
+        ]
+      },
+      {
+        "between": [
+          "ref-floss-pick-pad-1-side-e22",
+          "ref-floss-pick-pad-1-side-e23"
+        ]
+      },
+      {
+        "between": [
+          "ref-floss-pick-pad-1-side-e23",
+          "ref-floss-pick-pad-1-side-e24"
+        ]
+      },
+      {
+        "between": [
+          "ref-floss-pick-pad-1-side-e24",
+          "ref-floss-pick-pad-1-side-e25"
+        ]
+      },
+      {
+        "between": [
+          "ref-floss-pick-pad-1-side-e25",
+          "ref-floss-pick-pad-1-side-e26"
+        ]
+      },
+      {
+        "between": [
+          "ref-floss-pick-pad-1-side-e26",
+          "ref-floss-pick-pad-1-side-e27"
+        ]
+      },
+      {
+        "between": [
+          "ref-floss-pick-pad-1-side-e28",
+          "ref-floss-pick-pad-1-side-e29"
+        ]
+      },
+      {
+        "between": [
+          "ref-floss-pick-pad-1-side-e29",
+          "ref-floss-pick-pad-1-side-e30"
+        ]
+      },
+      {
+        "between": [
+          "ref-floss-pick-pad-1-side-e30",
+          "ref-floss-pick-pad-1-side-e31"
+        ]
+      },
+      {
+        "between": [
+          "ref-floss-pick-pad-1-side-e31",
+          "ref-floss-pick-pad-1-side-e32"
+        ]
+      },
+      {
+        "between": [
+          "ref-floss-pick-pad-1-side-e32",
+          "ref-floss-pick-pad-1-side-e33"
+        ]
+      },
+      {
+        "between": [
+          "ref-floss-pick-pad-1-side-e33",
+          "ref-floss-pick-pad-1-side-e34"
+        ]
+      },
+      {
+        "between": [
+          "ref-floss-pick-pad-1-side-e34",
+          "ref-floss-pick-pad-1-side-e35"
+        ]
+      },
+      {
+        "between": [
+          "ref-floss-pick-pad-1-side-e36",
+          "ref-floss-pick-pad-1-side-e1"
+        ]
+      }
+    ],
+    "radius": 0.5
+  },
+  "floss-pick-fillet-3": {
+    "id": "floss-pick-fillet-3",
+    "kind": "feature",
+    "schemaVersion": 2,
+    "title": "Lightening hole rims",
+    "body": "floss-pick-body",
+    "suppressed": false,
+    "refs": {
+      "sides": {}
+    },
+    "about": [
+      {
+        "subject": "item:floss-pick"
+      },
+      {
+        "subject": "body:floss-pick-body"
+      }
+    ],
+    "provenance": {
+      "origin": "human",
+      "by": "Ben",
+      "date": "2026-11-27T21:02:19.642Z",
+      "verification": {
+        "level": "unverified"
+      }
+    },
+    "feature": "fillet",
+    "edges": [
+      {
+        "between": [
+          "ref-floss-pick-pad-1-end",
+          "ref-floss-pick-pocket-2-side-lighten-1"
+        ]
+      },
+      {
+        "between": [
+          "ref-floss-pick-pad-1-end",
+          "ref-floss-pick-pocket-3-side-lighten-2"
+        ]
+      },
+      {
+        "between": [
+          "ref-floss-pick-pad-1-end",
+          "ref-floss-pick-pocket-4-side-lighten-3"
+        ]
+      },
+      {
+        "between": [
+          "ref-floss-pick-pad-1-start",
+          "ref-floss-pick-pocket-2-side-lighten-1"
+        ]
+      },
+      {
+        "between": [
+          "ref-floss-pick-pad-1-start",
+          "ref-floss-pick-pocket-3-side-lighten-2"
+        ]
+      },
+      {
+        "between": [
+          "ref-floss-pick-pad-1-start",
+          "ref-floss-pick-pocket-4-side-lighten-3"
+        ]
+      }
+    ],
+    "radius": 0.6
+  },
+  "floss-pick-fillet-4": {
+    "id": "floss-pick-fillet-4",
+    "kind": "feature",
+    "schemaVersion": 2,
+    "title": "Outer edge rounding (top and bottom)",
+    "body": "floss-pick-body",
+    "suppressed": false,
+    "refs": {
+      "sides": {}
+    },
+    "about": [
+      {
+        "subject": "item:floss-pick"
+      },
+      {
+        "subject": "body:floss-pick-body"
+      }
+    ],
+    "provenance": {
+      "origin": "human",
+      "by": "Ben",
+      "date": "2026-11-27T21:02:20.349Z",
+      "verification": {
+        "level": "unverified"
+      }
+    },
+    "feature": "fillet",
+    "edges": [
+      {
+        "between": [
+          "ref-floss-pick-pad-1-end",
+          "ref-floss-pick-pad-1-side-e6"
+        ]
+      },
+      {
+        "between": [
+          "ref-floss-pick-pad-1-start",
+          "ref-floss-pick-pad-1-side-e6"
+        ]
+      }
+    ],
+    "radius": 0.4
+  },
+  "floss-pick-fillet-5": {
+    "id": "floss-pick-fillet-5",
+    "kind": "feature",
+    "schemaVersion": 2,
+    "title": "Inner arch rounding (top and bottom)",
+    "body": "floss-pick-body",
+    "suppressed": false,
+    "refs": {
+      "sides": {}
+    },
+    "about": [
+      {
+        "subject": "item:floss-pick"
+      },
+      {
+        "subject": "body:floss-pick-body"
+      }
+    ],
+    "provenance": {
+      "origin": "human",
+      "by": "Ben",
+      "date": "2026-11-27T21:02:21.341Z",
+      "verification": {
+        "level": "unverified"
+      }
+    },
+    "feature": "fillet",
+    "edges": [
+      {
+        "between": [
+          "ref-floss-pick-pad-1-end",
+          "ref-floss-pick-pad-1-side-e31"
+        ]
+      },
+      {
+        "between": [
+          "ref-floss-pick-pad-1-start",
+          "ref-floss-pick-pad-1-side-e31"
+        ]
+      }
+    ],
+    "radius": 0.4
+  },
+  "floss-pick-fillet-6": {
+    "id": "floss-pick-fillet-6",
+    "kind": "feature",
+    "schemaVersion": 2,
+    "title": "Handle underside rounding (top and bottom)",
+    "body": "floss-pick-body",
+    "suppressed": true,
+    "refs": {
+      "sides": {}
+    },
+    "about": [
+      {
+        "subject": "item:floss-pick"
+      },
+      {
+        "subject": "body:floss-pick-body"
+      }
+    ],
+    "provenance": {
+      "origin": "human",
+      "by": "Ben",
+      "date": "2026-11-27T21:02:22.534Z",
+      "verification": {
+        "level": "unverified"
+      }
+    },
+    "feature": "fillet",
+    "edges": [
+      {
+        "between": [
+          "ref-floss-pick-pad-1-end",
+          "ref-floss-pick-pad-1-side-e20"
+        ]
+      },
+      {
+        "between": [
+          "ref-floss-pick-pad-1-start",
+          "ref-floss-pick-pad-1-side-e20"
+        ]
+      }
+    ],
+    "radius": 0.25
+  },
+  "floss-pick-fillet-7": {
+    "id": "floss-pick-fillet-7",
+    "kind": "feature",
+    "schemaVersion": 2,
+    "title": "Left prong tip rounding (top and bottom)",
+    "body": "floss-pick-body",
+    "suppressed": false,
+    "refs": {
+      "sides": {}
+    },
+    "about": [
+      {
+        "subject": "item:floss-pick"
+      },
+      {
+        "subject": "body:floss-pick-body"
+      }
+    ],
+    "provenance": {
+      "origin": "human",
+      "by": "Ben",
+      "date": "2026-11-27T21:02:23.552Z",
+      "verification": {
+        "level": "unverified"
+      }
+    },
+    "feature": "fillet",
+    "edges": [
+      {
+        "between": [
+          "ref-floss-pick-pad-1-end",
+          "ref-floss-pick-pad-1-side-e1"
+        ]
+      },
+      {
+        "between": [
+          "ref-floss-pick-pad-1-start",
+          "ref-floss-pick-pad-1-side-e1"
+        ]
+      }
+    ],
+    "radius": 0.4
+  }
+}

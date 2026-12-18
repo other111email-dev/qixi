@@ -1,0 +1,56 @@
+import type { Role } from "./scene.ts";
+
+/** Colours per role. Familiar to KiCad users, but Zhinü's own palette. */
+export type Theme = Record<Role | "background" | "junctionFill", string>;
+
+export const lightTheme: Theme = {
+  background: "#fbfaff",
+  paper: "#b8a98a",
+  body: "#8a1c1c",
+  bodyFill: "#fdf6c9",
+  pin: "#8a1c1c",
+  pinName: "#0f6a6a",
+  pinNumber: "#a52a2a",
+  reference: "#0f6a6a",
+  value: "#0f6a6a",
+  field: "#5f6b6b",
+  wire: "#11811c",
+  bus: "#1f3fbf",
+  junction: "#11811c",
+  junctionFill: "#11811c",
+  noConnect: "#1f3fbf",
+  label: "#202020",
+  globalLabel: "#8a1c1c",
+  hierLabel: "#8a5a00",
+  sheet: "#7a1f7a",
+  sheetName: "#0f6a6a",
+  sheetFile: "#7a5a2a",
+  sheetPin: "#8a5a00",
+  note: "#3f4a7a",
+};
+
+export const darkTheme: Theme = {
+  background: "#17142a",
+  paper: "#5a5448",
+  body: "#e07a6a",
+  bodyFill: "#2e2b22",
+  pin: "#e07a6a",
+  pinName: "#6fd0cf",
+  pinNumber: "#e8a08f",
+  reference: "#6fd0cf",
+  value: "#6fd0cf",
+  field: "#9aa5a5",
+  wire: "#4cc95a",
+  bus: "#7f9bff",
+  junction: "#4cc95a",
+  junctionFill: "#4cc95a",
+  noConnect: "#7f9bff",
+  label: "#e6e6e6",
+  globalLabel: "#e07a6a",
+  hierLabel: "#e3b35a",
+  sheet: "#d07ad0",
+  sheetName: "#6fd0cf",
+  sheetFile: "#d3b27a",
+  sheetPin: "#e3b35a",
+  note: "#a3b1ff",
+};

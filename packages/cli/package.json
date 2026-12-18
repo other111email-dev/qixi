@@ -1,0 +1,27 @@
+{
+  "name": "@zhinu/cli",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "zhinu command-line tool (Node host)",
+  "bin": {
+    "zhinu": "./src/main.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@zhinu/board": "workspace:*",
+    "@zhinu/core": "workspace:*",
+    "@zhinu/kb": "workspace:*",
+    "@zhinu/kb-host": "workspace:*",
+    "@zhinu/kb-zhinu": "workspace:*",
+    "@zhinu/kicad-io": "workspace:*",
+    "@zhinu/lab": "workspace:*",
+    "@zhinu/server": "workspace:*"
+  },
+  "devDependencies": {
+    "@types/node": "^24.19.2"
+  }
+}

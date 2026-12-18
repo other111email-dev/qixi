@@ -1,0 +1,2 @@
+{"kind":"knowledge","schemaVersion":1}
+{"id":"1a6e","kind":"decision","about":[{"subject":"config:workstation/low-cost"},{"subject":"cell:workstation"}],"text":"Distributor build: board-1's low-cost config (R7 off, C3 22 µF) and brass screws, because the enclosure is the small one.","prov":{"by":"fixture","at":"2026-12-12T10:37:33.309Z","origin":"human"}}

@@ -1,0 +1,3 @@
+{"kind":"assembly","schemaVersion":4,"unit":"mm","assembly":"asm-bad-assembly","prov":{"by":"claude-opus-5-5","at":"2026-11-24T20:00:00.000Z","note":"Stand-in test fixture (apps/niulang/dev/build-fixture.ts), not a real design.","origin":"ai","verified":false}}
+{"id":"asm-bad-assembly.board","kind":"instance","cell":"ecc83","name":"Board","transform":{"translate":[0,0,6],"rotate":[0,0,0,1]}}
+{"id":"asm-bad-assembly.enclosure","kind":"instance","cell":"enclosure-bad","name":"Enclosure","order":1}

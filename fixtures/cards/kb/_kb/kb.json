@@ -1,0 +1,33 @@
+{
+  "format": "zhinu-kb",
+  "kbSchemaVersion": 13,
+  "name": "kb",
+  "kbV7Steps": [
+    "gitattributes",
+    "schematic",
+    "layout",
+    "3d-assembly",
+    "knowledge"
+  ],
+  "kbV8Steps": [
+    "simulation-view",
+    "enriched-netlist"
+  ],
+  "kbV9Steps": [
+    "models-view"
+  ],
+  "kbV10Steps": [
+    "config-view",
+    "niulang-configurations"
+  ],
+  "kbV11Steps": [
+    "datasheet-view"
+  ],
+  "kbV12Steps": [
+    "cell-ink",
+    "comments-knowledge"
+  ],
+  "kbV13Steps": [
+    "sheet-notes"
+  ]
+}

@@ -1,0 +1,2297 @@
+{
+  "busAliases": {},
+  "busEntries": [],
+  "buses": [],
+  "file": "usb-led.kicad_sch",
+  "junctions": [
+    {
+      "x": 54.61,
+      "y": 81.28
+    },
+    {
+      "x": 64.77,
+      "y": 72.39
+    },
+    {
+      "x": 100.33,
+      "y": 66.03999999999999
+    },
+    {
+      "x": 49.53,
+      "y": 97.79
+    }
+  ],
+  "kicad": {
+    "head": [],
+    "items": {},
+    "libSymbols": {
+      "Zhinu_Generic:Conn_1x02": "(symbol \"Zhinu_Generic:Conn_1x02\" (pin_numbers (hide yes)) (pin_names (offset 1.016) (hide yes)) (exclude_from_sim no) (in_bom yes) (on_board yes)\n\t(property \"Reference\" \"J\" (at 3.81 1.27 0) (effects (font (size 1.27 1.27)) (justify left)))\n\t(property \"Value\" \"Conn_1x02\" (at 3.81 -1.27 0) (effects (font (size 1.27 1.27)) (justify left)))\n\t(property \"Footprint\" \"\" (at 0 0 0) (effects (font (size 1.27 1.27)) (hide yes)))\n\t(property \"Datasheet\" \"\" (at 0 0 0) (effects (font (size 1.27 1.27)) (hide yes)))\n\t(property \"Description\" \"Connector, one row (generic: pin count and type are parameters; not a buyable part)\" (at 0 0 0) (effects (font (size 1.27 1.27)) (hide yes)))\n\t(symbol \"Conn_1x02_1_1\"\n\t\t(rectangle (start -1.27 2.54) (end 1.27 -2.54) (stroke (width 0.254) (type default)) (fill (type background)))\n\t\t(polyline (pts (xy -1.27 1.27) (xy 0 1.27)) (stroke (width 0.1524) (type default)) (fill (type none)))\n\t\t(polyline (pts (xy -1.27 -1.27) (xy 0 -1.27)) (stroke (width 0.1524) (type default)) (fill (type none)))\n\t\t(pin passive line (at -5.08 1.27 0) (length 3.81) (name \"Pin_1\" (effects (font (size 1.27 1.27)))) (number \"1\" (effects (font (size 1.27 1.27)))))\n\t\t(pin passive line (at -5.08 -1.27 0) (length 3.81) (name \"Pin_2\" (effects (font (size 1.27 1.27)))) (number \"2\" (effects (font (size 1.27 1.27)))))\n\t)\n)",
+      "Zhinu_Generic:LED": "(symbol \"Zhinu_Generic:LED\" (pin_numbers (hide yes)) (pin_names (offset 0) (hide yes)) (exclude_from_sim no) (in_bom yes) (on_board yes)\n\t(property \"Reference\" \"D\" (at 3.81 1.27 0) (effects (font (size 1.27 1.27)) (justify left)))\n\t(property \"Value\" \"red\" (at 3.81 -1.27 0) (effects (font (size 1.27 1.27)) (justify left)))\n\t(property \"Footprint\" \"\" (at 0 0 0) (effects (font (size 1.27 1.27)) (hide yes)))\n\t(property \"Datasheet\" \"\" (at 0 0 0) (effects (font (size 1.27 1.27)) (hide yes)))\n\t(property \"Description\" \"LED (generic: colour and package are parameters; not a buyable part)\" (at 0 0 0) (effects (font (size 1.27 1.27)) (hide yes)))\n\t(symbol \"LED_1_1\"\n\t\t(polyline (pts (xy -1.27 1.27) (xy 1.27 0) (xy -1.27 -1.27) (xy -1.27 1.27)) (stroke (width 0.254) (type default)) (fill (type none)))\n\t\t(polyline (pts (xy 1.27 1.27) (xy 1.27 -1.27)) (stroke (width 0.254) (type default)) (fill (type none)))\n\t\t(polyline (pts (xy -1.27 0) (xy 1.27 0)) (stroke (width 0.254) (type default)) (fill (type none)))\n\t\t(polyline (pts (xy -0.508 1.778) (xy 0.762 3.048)) (stroke (width 0.254) (type default)) (fill (type none)))\n\t\t(polyline (pts (xy 0.254 3.048) (xy 0.762 3.048) (xy 0.762 2.54)) (stroke (width 0.254) (type default)) (fill (type none)))\n\t\t(polyline (pts (xy 0.508 1.778) (xy 1.778 3.048)) (stroke (width 0.254) (type default)) (fill (type none)))\n\t\t(polyline (pts (xy 1.27 3.048) (xy 1.778 3.048) (xy 1.778 2.54)) (stroke (width 0.254) (type default)) (fill (type none)))\n\t\t(pin passive line (at 3.81 0 180) (length 2.54) (name \"K\" (effects (font (size 1.27 1.27)))) (number \"1\" (effects (font (size 1.27 1.27)))))\n\t\t(pin passive line (at -3.81 0 0) (length 2.54) (name \"A\" (effects (font (size 1.27 1.27)))) (number \"2\" (effects (font (size 1.27 1.27)))))\n\t)\n)",
+      "Zhinu_Generic:R": "(symbol \"Zhinu_Generic:R\" (pin_numbers (hide yes)) (pin_names (offset 0) (hide yes)) (exclude_from_sim no) (in_bom yes) (on_board yes)\n\t(property \"Reference\" \"R\" (at 3.81 1.27 0) (effects (font (size 1.27 1.27)) (justify left)))\n\t(property \"Value\" \"10k\" (at 3.81 -1.27 0) (effects (font (size 1.27 1.27)) (justify left)))\n\t(property \"Footprint\" \"\" (at 0 0 0) (effects (font (size 1.27 1.27)) (hide yes)))\n\t(property \"Datasheet\" \"\" (at 0 0 0) (effects (font (size 1.27 1.27)) (hide yes)))\n\t(property \"Description\" \"Resistor (generic: value and package are parameters; not a buyable part)\" (at 0 0 0) (effects (font (size 1.27 1.27)) (hide yes)))\n\t(symbol \"R_1_1\"\n\t\t(polyline (pts (xy 0 2.54) (xy 0 2.286) (xy 1.016 1.905) (xy -1.016 1.143) (xy 1.016 0.381) (xy -1.016 -0.381) (xy 1.016 -1.143) (xy -1.016 -1.905) (xy 0 -2.286) (xy 0 -2.54)) (stroke (width 0.254) (type default)) (fill (type none)))\n\t\t(pin passive line (at 0 3.81 270) (length 1.27) (name \"~\" (effects (font (size 1.27 1.27)))) (number \"1\" (effects (font (size 1.27 1.27)))))\n\t\t(pin passive line (at 0 -3.81 90) (length 1.27) (name \"~\" (effects (font (size 1.27 1.27)))) (number \"2\" (effects (font (size 1.27 1.27)))))\n\t)\n)",
+      "jlc:0603WAF1001T5E": "(symbol \"jlc:0603WAF1001T5E\" (pin_numbers (hide yes)) (pin_names (offset 0) (hide yes)) (exclude_from_sim no) (in_bom yes) (on_board yes)\n\t(property \"Datasheet\" \"https://jlcpcb.com/parts/componentSearch?searchTxt=C21190\" (at 0 0 0) (effects (font (size 1.27 1.27)) (hide yes)))\n\t(property \"Description\" \"1 kΩ ±1 % 100 mW 75 V thick film, 0603 (UNI-ROYAL); JLC basic part\" (at 0 0 0) (effects (font (size 1.27 1.27)) (hide yes)))\n\t(property \"Footprint\" \"Resistor_SMD:R_0603_1608Metric\" (at 0 0 0) (effects (font (size 1.27 1.27)) (hide yes)))\n\t(property \"Reference\" \"R\" (at 3.81 1.27 0) (effects (font (size 1.27 1.27)) (justify left)))\n\t(property \"Value\" \"1k\" (at 3.81 -1.27 0) (effects (font (size 1.27 1.27)) (justify left)))\n\t(symbol \"0603WAF1001T5E_1_1\"\n\t\t(polyline (pts (xy 0 2.54) (xy 0 2.286) (xy 1.016 1.905) (xy -1.016 1.143) (xy 1.016 0.381) (xy -1.016 -0.381) (xy 1.016 -1.143) (xy -1.016 -1.905) (xy 0 -2.286) (xy 0 -2.54)) (stroke (width 0.254) (type default)) (fill (type none)))\n\t\t(pin passive line (at 0 3.81 270) (length 1.27) (name \"~\" (effects (font (size 1.27 1.27)))) (number \"1\" (effects (font (size 1.27 1.27)))))\n\t\t(pin passive line (at 0 -3.81 90) (length 1.27) (name \"~\" (effects (font (size 1.27 1.27)))) (number \"2\" (effects (font (size 1.27 1.27)))))\n\t)\n)",
+      "jlc:KT-0603R": "(symbol \"jlc:KT-0603R\" (pin_numbers (hide yes)) (pin_names (offset 0) (hide yes)) (exclude_from_sim no) (in_bom yes) (on_board yes)\n\t(property \"Datasheet\" \"https://jlcpcb.com/parts/componentSearch?searchTxt=C2286\" (at 0 0 0) (effects (font (size 1.27 1.27)) (hide yes)))\n\t(property \"Description\" \"Red LED 0603, Vf 1.8–2.4 V, 20 mA max, 615–630 nm, water clear (Hubei KENTO); JLC basic part\" (at 0 0 0) (effects (font (size 1.27 1.27)) (hide yes)))\n\t(property \"Footprint\" \"LED_SMD:LED_0603_1608Metric\" (at 0 0 0) (effects (font (size 1.27 1.27)) (hide yes)))\n\t(property \"Reference\" \"D\" (at 3.81 1.27 0) (effects (font (size 1.27 1.27)) (justify left)))\n\t(property \"Value\" \"red\" (at 3.81 -1.27 0) (effects (font (size 1.27 1.27)) (justify left)))\n\t(symbol \"KT-0603R_1_1\"\n\t\t(polyline (pts (xy -1.27 1.27) (xy 1.27 0) (xy -1.27 -1.27) (xy -1.27 1.27)) (stroke (width 0.254) (type default)) (fill (type none)))\n\t\t(polyline (pts (xy 1.27 1.27) (xy 1.27 -1.27)) (stroke (width 0.254) (type default)) (fill (type none)))\n\t\t(polyline (pts (xy -1.27 0) (xy 1.27 0)) (stroke (width 0.254) (type default)) (fill (type none)))\n\t\t(polyline (pts (xy -0.508 1.778) (xy 0.762 3.048)) (stroke (width 0.254) (type default)) (fill (type none)))\n\t\t(polyline (pts (xy 0.254 3.048) (xy 0.762 3.048) (xy 0.762 2.54)) (stroke (width 0.254) (type default)) (fill (type none)))\n\t\t(polyline (pts (xy 0.508 1.778) (xy 1.778 3.048)) (stroke (width 0.254) (type default)) (fill (type none)))\n\t\t(polyline (pts (xy 1.27 3.048) (xy 1.778 3.048) (xy 1.778 2.54)) (stroke (width 0.254) (type default)) (fill (type none)))\n\t\t(pin passive line (at 3.81 0 180) (length 2.54) (name \"K\" (effects (font (size 1.27 1.27)))) (number \"1\" (effects (font (size 1.27 1.27)))))\n\t\t(pin passive line (at -3.81 0 0) (length 2.54) (name \"A\" (effects (font (size 1.27 1.27)))) (number \"2\" (effects (font (size 1.27 1.27)))))\n\t)\n)",
+      "jlc:TYPE-C-6P-C456012": "(symbol \"jlc:TYPE-C-6P-C456012\" (pin_names (offset 1.016)) (exclude_from_sim no) (in_bom yes) (on_board yes)\n\t(property \"Datasheet\" \"https://jlcpcb.com/parts/componentSearch?searchTxt=C456012\" (at 0 0 0) (effects (font (size 1.27 1.27)) (hide yes)))\n\t(property \"Description\" \"USB Type-C receptacle, power only (6 pins: VBUS, GND, CC1, CC2), SMD right angle (SHOU HAN TYPE-C 6P); JLC extended part. Footprint: KiCad GCT USB4125 6P, to compare with JLC's own\" (at 0 0 0) (effects (font (size 1.27 1.27)) (hide yes)))\n\t(property \"Footprint\" \"Connector_USB:USB_C_Receptacle_GCT_USB4125-xx-x_6P_TopMnt_Horizontal\" (at 0 0 0) (effects (font (size 1.27 1.27)) (hide yes)))\n\t(property \"Reference\" \"J\" (at 3.81 1.27 0) (effects (font (size 1.27 1.27)) (justify left)))\n\t(property \"Value\" \"USB-C power\" (at 3.81 -1.27 0) (effects (font (size 1.27 1.27)) (justify left)))\n\t(property \"ki_fp_filters\" \"USB*C*Receptacle*\" (at 0 0 0) (effects (font (size 1.27 1.27)) (hide yes)))\n\t(property \"ki_keywords\" \"usb universal serial bus type-C power-only charging-only 6P 6C\" (at 0 0 0) (effects (font (size 1.27 1.27)) (hide yes)))\n\t(symbol \"TYPE-C-6P-C456012_0_0\"\n\t\t(rectangle (start -0.254 -12.7) (end 0.254 -11.684) (stroke (width 0) (type default)) (fill (type none)))\n\t\t(rectangle (start 10.16 7.874) (end 9.144 7.366) (stroke (width 0) (type default)) (fill (type none)))\n\t\t(rectangle (start 10.16 -4.826) (end 9.144 -5.334) (stroke (width 0) (type default)) (fill (type none)))\n\t\t(rectangle (start 10.16 -7.366) (end 9.144 -7.874) (stroke (width 0) (type default)) (fill (type none)))\n\t)\n\t(symbol \"TYPE-C-6P-C456012_0_1\"\n\t\t(rectangle (start -10.16 12.7) (end 10.16 -12.7) (stroke (width 0.254) (type default)) (fill (type background)))\n\t\t(polyline (pts (xy -8.89 -1.27) (xy -8.89 6.35)) (stroke (width 0.508) (type default)) (fill (type none)))\n\t\t(rectangle (start -7.62 -1.27) (end -6.35 6.35) (stroke (width 0.254) (type default)) (fill (type outline)))\n\t\t(arc (start -7.62 6.35) (mid -6.985 6.9823) (end -6.35 6.35) (stroke (width 0.254) (type default)) (fill (type none)))\n\t\t(arc (start -7.62 6.35) (mid -6.985 6.9823) (end -6.35 6.35) (stroke (width 0.254) (type default)) (fill (type outline)))\n\t\t(arc (start -8.89 6.35) (mid -6.985 8.2467) (end -5.08 6.35) (stroke (width 0.508) (type default)) (fill (type none)))\n\t\t(arc (start -5.08 -1.27) (mid -6.985 -3.1667) (end -8.89 -1.27) (stroke (width 0.508) (type default)) (fill (type none)))\n\t\t(arc (start -6.35 -1.27) (mid -6.985 -1.9023) (end -7.62 -1.27) (stroke (width 0.254) (type default)) (fill (type none)))\n\t\t(arc (start -6.35 -1.27) (mid -6.985 -1.9023) (end -7.62 -1.27) (stroke (width 0.254) (type default)) (fill (type outline)))\n\t\t(polyline (pts (xy -5.08 6.35) (xy -5.08 -1.27)) (stroke (width 0.508) (type default)) (fill (type none)))\n\t\t(circle (center -2.54 3.683) (radius 0.635) (stroke (width 0.254) (type default)) (fill (type outline)))\n\t\t(polyline (pts (xy -1.27 6.858) (xy 0 9.398) (xy 1.27 6.858) (xy -1.27 6.858)) (stroke (width 0.254) (type default)) (fill (type outline)))\n\t\t(polyline (pts (xy 0 0.508) (xy 2.54 3.048) (xy 2.54 4.318)) (stroke (width 0.508) (type default)) (fill (type none)))\n\t\t(polyline (pts (xy 0 -0.762) (xy -2.54 1.778) (xy -2.54 3.048)) (stroke (width 0.508) (type default)) (fill (type none)))\n\t\t(polyline (pts (xy 0 -3.302) (xy 0 6.858)) (stroke (width 0.508) (type default)) (fill (type none)))\n\t\t(circle (center 0 -3.302) (radius 1.27) (stroke (width 0) (type default)) (fill (type outline)))\n\t\t(rectangle (start 1.905 4.318) (end 3.175 5.588) (stroke (width 0.254) (type default)) (fill (type outline)))\n\t)\n\t(symbol \"TYPE-C-6P-C456012_1_1\"\n\t\t(pin passive line (at -7.62 -17.78 90) (length 5.08) (name \"SHIELD\" (effects (font (size 1.27 1.27)))) (number \"S1\" (effects (font (size 1.27 1.27)))))\n\t\t(pin passive line (at 0 -17.78 90) (length 5.08) (name \"GND\" (effects (font (size 1.27 1.27)))) (number \"A12\" (effects (font (size 1.27 1.27)))))\n\t\t(pin passive line (at 0 -17.78 90) (length 5.08) (hide yes) (name \"GND\" (effects (font (size 1.27 1.27)))) (number \"B12\" (effects (font (size 1.27 1.27)))))\n\t\t(pin passive line (at 15.24 7.62 180) (length 5.08) (name \"VBUS\" (effects (font (size 1.27 1.27)))) (number \"A9\" (effects (font (size 1.27 1.27)))))\n\t\t(pin passive line (at 15.24 7.62 180) (length 5.08) (hide yes) (name \"VBUS\" (effects (font (size 1.27 1.27)))) (number \"B9\" (effects (font (size 1.27 1.27)))))\n\t\t(pin bidirectional line (at 15.24 -5.08 180) (length 5.08) (name \"CC1\" (effects (font (size 1.27 1.27)))) (number \"A5\" (effects (font (size 1.27 1.27)))))\n\t\t(pin bidirectional line (at 15.24 -7.62 180) (length 5.08) (name \"CC2\" (effects (font (size 1.27 1.27)))) (number \"B5\" (effects (font (size 1.27 1.27)))))\n\t)\n)"
+    },
+    "passthrough": []
+  },
+  "labels": [
+    {
+      "angle": 180,
+      "at": {
+        "x": 54.61,
+        "y": 78.74000000000001
+      },
+      "kind": "local",
+      "size": 1.27,
+      "text": "VBUS",
+      "uuid": "527e8100-2e5d-41c8-8346-b48fde4bc78d"
+    },
+    {
+      "angle": 0,
+      "at": {
+        "x": 64.77,
+        "y": 72.39
+      },
+      "kind": "local",
+      "size": 1.27,
+      "text": "VBUS",
+      "uuid": "1f1cfddf-fb70-445f-bcd0-80a1d47ea346"
+    }
+  ],
+  "libSymbols": {
+    "Zhinu_Generic:Conn_1x02": {
+      "fields": {
+        "Datasheet": "",
+        "Description": "Connector, one row (generic: pin count and type are parameters; not a buyable part)",
+        "Footprint": "",
+        "Reference": "J",
+        "Value": "Conn_1x02"
+      },
+      "graphics": [
+        {
+          "a": {
+            "x": -1.27,
+            "y": 2.54
+          },
+          "b": {
+            "x": 1.27,
+            "y": -2.54
+          },
+          "bodyStyle": 1,
+          "fill": "background",
+          "kind": "rect",
+          "unit": 1,
+          "width": 0.254
+        },
+        {
+          "bodyStyle": 1,
+          "fill": "none",
+          "kind": "polyline",
+          "pts": [
+            {
+              "x": -1.27,
+              "y": 1.27
+            },
+            {
+              "x": 0,
+              "y": 1.27
+            }
+          ],
+          "unit": 1,
+          "width": 0.1524
+        },
+        {
+          "bodyStyle": 1,
+          "fill": "none",
+          "kind": "polyline",
+          "pts": [
+            {
+              "x": -1.27,
+              "y": -1.27
+            },
+            {
+              "x": 0,
+              "y": -1.27
+            }
+          ],
+          "unit": 1,
+          "width": 0.1524
+        }
+      ],
+      "libId": "Zhinu_Generic:Conn_1x02",
+      "pinNames": {
+        "hidden": true,
+        "offset": 1.016
+      },
+      "pinNumbersHidden": true,
+      "pins": [
+        {
+          "angle": 0,
+          "at": {
+            "x": -5.08,
+            "y": 1.27
+          },
+          "bodyStyle": 1,
+          "hidden": false,
+          "length": 3.81,
+          "name": "Pin_1",
+          "nameSize": 1.27,
+          "number": "1",
+          "numberSize": 1.27,
+          "type": "passive",
+          "unit": 1
+        },
+        {
+          "angle": 0,
+          "at": {
+            "x": -5.08,
+            "y": -1.27
+          },
+          "bodyStyle": 1,
+          "hidden": false,
+          "length": 3.81,
+          "name": "Pin_2",
+          "nameSize": 1.27,
+          "number": "2",
+          "numberSize": 1.27,
+          "type": "passive",
+          "unit": 1
+        }
+      ],
+      "power": "none",
+      "unitCount": 1
+    },
+    "Zhinu_Generic:GND": {
+      "fields": {
+        "Datasheet": "",
+        "Description": "Ground (power symbol: joins the net named by its value)",
+        "Footprint": "",
+        "Reference": "#PWR",
+        "Value": "GND"
+      },
+      "graphics": [
+        {
+          "bodyStyle": 1,
+          "fill": "none",
+          "kind": "polyline",
+          "pts": [
+            {
+              "x": 0,
+              "y": 0
+            },
+            {
+              "x": 0,
+              "y": -1.27
+            },
+            {
+              "x": 1.27,
+              "y": -1.27
+            },
+            {
+              "x": 0,
+              "y": -2.54
+            },
+            {
+              "x": -1.27,
+              "y": -1.27
+            },
+            {
+              "x": 0,
+              "y": -1.27
+            }
+          ],
+          "unit": 1,
+          "width": 0.254
+        }
+      ],
+      "libId": "Zhinu_Generic:GND",
+      "pinNames": {
+        "hidden": true,
+        "offset": 0
+      },
+      "pinNumbersHidden": true,
+      "pins": [
+        {
+          "angle": 270,
+          "at": {
+            "x": 0,
+            "y": 0
+          },
+          "bodyStyle": 1,
+          "hidden": true,
+          "length": 0,
+          "name": "GND",
+          "nameSize": 1.27,
+          "number": "1",
+          "numberSize": 1.27,
+          "type": "power_in",
+          "unit": 1
+        }
+      ],
+      "power": "global",
+      "unitCount": 1
+    },
+    "Zhinu_Generic:LED": {
+      "fields": {
+        "Datasheet": "",
+        "Description": "LED (generic: colour and package are parameters; not a buyable part)",
+        "Footprint": "",
+        "Reference": "D",
+        "Value": "red"
+      },
+      "graphics": [
+        {
+          "bodyStyle": 1,
+          "fill": "none",
+          "kind": "polyline",
+          "pts": [
+            {
+              "x": -1.27,
+              "y": 1.27
+            },
+            {
+              "x": 1.27,
+              "y": 0
+            },
+            {
+              "x": -1.27,
+              "y": -1.27
+            },
+            {
+              "x": -1.27,
+              "y": 1.27
+            }
+          ],
+          "unit": 1,
+          "width": 0.254
+        },
+        {
+          "bodyStyle": 1,
+          "fill": "none",
+          "kind": "polyline",
+          "pts": [
+            {
+              "x": 1.27,
+              "y": 1.27
+            },
+            {
+              "x": 1.27,
+              "y": -1.27
+            }
+          ],
+          "unit": 1,
+          "width": 0.254
+        },
+        {
+          "bodyStyle": 1,
+          "fill": "none",
+          "kind": "polyline",
+          "pts": [
+            {
+              "x": -1.27,
+              "y": 0
+            },
+            {
+              "x": 1.27,
+              "y": 0
+            }
+          ],
+          "unit": 1,
+          "width": 0.254
+        },
+        {
+          "bodyStyle": 1,
+          "fill": "none",
+          "kind": "polyline",
+          "pts": [
+            {
+              "x": -0.508,
+              "y": 1.778
+            },
+            {
+              "x": 0.762,
+              "y": 3.048
+            }
+          ],
+          "unit": 1,
+          "width": 0.254
+        },
+        {
+          "bodyStyle": 1,
+          "fill": "none",
+          "kind": "polyline",
+          "pts": [
+            {
+              "x": 0.254,
+              "y": 3.048
+            },
+            {
+              "x": 0.762,
+              "y": 3.048
+            },
+            {
+              "x": 0.762,
+              "y": 2.54
+            }
+          ],
+          "unit": 1,
+          "width": 0.254
+        },
+        {
+          "bodyStyle": 1,
+          "fill": "none",
+          "kind": "polyline",
+          "pts": [
+            {
+              "x": 0.508,
+              "y": 1.778
+            },
+            {
+              "x": 1.778,
+              "y": 3.048
+            }
+          ],
+          "unit": 1,
+          "width": 0.254
+        },
+        {
+          "bodyStyle": 1,
+          "fill": "none",
+          "kind": "polyline",
+          "pts": [
+            {
+              "x": 1.27,
+              "y": 3.048
+            },
+            {
+              "x": 1.778,
+              "y": 3.048
+            },
+            {
+              "x": 1.778,
+              "y": 2.54
+            }
+          ],
+          "unit": 1,
+          "width": 0.254
+        }
+      ],
+      "libId": "Zhinu_Generic:LED",
+      "pinNames": {
+        "hidden": true,
+        "offset": 0
+      },
+      "pinNumbersHidden": true,
+      "pins": [
+        {
+          "angle": 180,
+          "at": {
+            "x": 3.81,
+            "y": 0
+          },
+          "bodyStyle": 1,
+          "hidden": false,
+          "length": 2.54,
+          "name": "K",
+          "nameSize": 1.27,
+          "number": "1",
+          "numberSize": 1.27,
+          "type": "passive",
+          "unit": 1
+        },
+        {
+          "angle": 0,
+          "at": {
+            "x": -3.81,
+            "y": 0
+          },
+          "bodyStyle": 1,
+          "hidden": false,
+          "length": 2.54,
+          "name": "A",
+          "nameSize": 1.27,
+          "number": "2",
+          "numberSize": 1.27,
+          "type": "passive",
+          "unit": 1
+        }
+      ],
+      "power": "none",
+      "unitCount": 1
+    },
+    "Zhinu_Generic:R": {
+      "fields": {
+        "Datasheet": "",
+        "Description": "Resistor (generic: value and package are parameters; not a buyable part)",
+        "Footprint": "",
+        "Reference": "R",
+        "Value": "10k"
+      },
+      "graphics": [
+        {
+          "bodyStyle": 1,
+          "fill": "none",
+          "kind": "polyline",
+          "pts": [
+            {
+              "x": 0,
+              "y": 2.54
+            },
+            {
+              "x": 0,
+              "y": 2.286
+            },
+            {
+              "x": 1.016,
+              "y": 1.905
+            },
+            {
+              "x": -1.016,
+              "y": 1.143
+            },
+            {
+              "x": 1.016,
+              "y": 0.381
+            },
+            {
+              "x": -1.016,
+              "y": -0.381
+            },
+            {
+              "x": 1.016,
+              "y": -1.143
+            },
+            {
+              "x": -1.016,
+              "y": -1.905
+            },
+            {
+              "x": 0,
+              "y": -2.286
+            },
+            {
+              "x": 0,
+              "y": -2.54
+            }
+          ],
+          "unit": 1,
+          "width": 0.254
+        }
+      ],
+      "libId": "Zhinu_Generic:R",
+      "pinNames": {
+        "hidden": true,
+        "offset": 0
+      },
+      "pinNumbersHidden": true,
+      "pins": [
+        {
+          "angle": 270,
+          "at": {
+            "x": 0,
+            "y": 3.81
+          },
+          "bodyStyle": 1,
+          "hidden": false,
+          "length": 1.27,
+          "name": "",
+          "nameSize": 1.27,
+          "number": "1",
+          "numberSize": 1.27,
+          "type": "passive",
+          "unit": 1
+        },
+        {
+          "angle": 90,
+          "at": {
+            "x": 0,
+            "y": -3.81
+          },
+          "bodyStyle": 1,
+          "hidden": false,
+          "length": 1.27,
+          "name": "",
+          "nameSize": 1.27,
+          "number": "2",
+          "numberSize": 1.27,
+          "type": "passive",
+          "unit": 1
+        }
+      ],
+      "power": "none",
+      "unitCount": 1
+    },
+    "jlc:0603WAF1001T5E": {
+      "fields": {
+        "Datasheet": "https://jlcpcb.com/parts/componentSearch?searchTxt=C21190",
+        "Description": "1 kΩ ±1 % 100 mW 75 V thick film, 0603 (UNI-ROYAL); JLC basic part",
+        "Footprint": "Resistor_SMD:R_0603_1608Metric",
+        "Reference": "R",
+        "Value": "1k"
+      },
+      "graphics": [
+        {
+          "bodyStyle": 1,
+          "fill": "none",
+          "kind": "polyline",
+          "pts": [
+            {
+              "x": 0,
+              "y": 2.54
+            },
+            {
+              "x": 0,
+              "y": 2.286
+            },
+            {
+              "x": 1.016,
+              "y": 1.905
+            },
+            {
+              "x": -1.016,
+              "y": 1.143
+            },
+            {
+              "x": 1.016,
+              "y": 0.381
+            },
+            {
+              "x": -1.016,
+              "y": -0.381
+            },
+            {
+              "x": 1.016,
+              "y": -1.143
+            },
+            {
+              "x": -1.016,
+              "y": -1.905
+            },
+            {
+              "x": 0,
+              "y": -2.286
+            },
+            {
+              "x": 0,
+              "y": -2.54
+            }
+          ],
+          "unit": 1,
+          "width": 0.254
+        }
+      ],
+      "libId": "jlc:0603WAF1001T5E",
+      "pinNames": {
+        "hidden": true,
+        "offset": 0
+      },
+      "pinNumbersHidden": true,
+      "pins": [
+        {
+          "angle": 270,
+          "at": {
+            "x": 0,
+            "y": 3.81
+          },
+          "bodyStyle": 1,
+          "hidden": false,
+          "length": 1.27,
+          "name": "",
+          "nameSize": 1.27,
+          "number": "1",
+          "numberSize": 1.27,
+          "type": "passive",
+          "unit": 1
+        },
+        {
+          "angle": 90,
+          "at": {
+            "x": 0,
+            "y": -3.81
+          },
+          "bodyStyle": 1,
+          "hidden": false,
+          "length": 1.27,
+          "name": "",
+          "nameSize": 1.27,
+          "number": "2",
+          "numberSize": 1.27,
+          "type": "passive",
+          "unit": 1
+        }
+      ],
+      "power": "none",
+      "unitCount": 1
+    },
+    "jlc:KT-0603R": {
+      "fields": {
+        "Datasheet": "https://jlcpcb.com/parts/componentSearch?searchTxt=C2286",
+        "Description": "Red LED 0603, Vf 1.8–2.4 V, 20 mA max, 615–630 nm, water clear (Hubei KENTO); JLC basic part",
+        "Footprint": "LED_SMD:LED_0603_1608Metric",
+        "Reference": "D",
+        "Value": "red"
+      },
+      "graphics": [
+        {
+          "bodyStyle": 1,
+          "fill": "none",
+          "kind": "polyline",
+          "pts": [
+            {
+              "x": -1.27,
+              "y": 1.27
+            },
+            {
+              "x": 1.27,
+              "y": 0
+            },
+            {
+              "x": -1.27,
+              "y": -1.27
+            },
+            {
+              "x": -1.27,
+              "y": 1.27
+            }
+          ],
+          "unit": 1,
+          "width": 0.254
+        },
+        {
+          "bodyStyle": 1,
+          "fill": "none",
+          "kind": "polyline",
+          "pts": [
+            {
+              "x": 1.27,
+              "y": 1.27
+            },
+            {
+              "x": 1.27,
+              "y": -1.27
+            }
+          ],
+          "unit": 1,
+          "width": 0.254
+        },
+        {
+          "bodyStyle": 1,
+          "fill": "none",
+          "kind": "polyline",
+          "pts": [
+            {
+              "x": -1.27,
+              "y": 0
+            },
+            {
+              "x": 1.27,
+              "y": 0
+            }
+          ],
+          "unit": 1,
+          "width": 0.254
+        },
+        {
+          "bodyStyle": 1,
+          "fill": "none",
+          "kind": "polyline",
+          "pts": [
+            {
+              "x": -0.508,
+              "y": 1.778
+            },
+            {
+              "x": 0.762,
+              "y": 3.048
+            }
+          ],
+          "unit": 1,
+          "width": 0.254
+        },
+        {
+          "bodyStyle": 1,
+          "fill": "none",
+          "kind": "polyline",
+          "pts": [
+            {
+              "x": 0.254,
+              "y": 3.048
+            },
+            {
+              "x": 0.762,
+              "y": 3.048
+            },
+            {
+              "x": 0.762,
+              "y": 2.54
+            }
+          ],
+          "unit": 1,
+          "width": 0.254
+        },
+        {
+          "bodyStyle": 1,
+          "fill": "none",
+          "kind": "polyline",
+          "pts": [
+            {
+              "x": 0.508,
+              "y": 1.778
+            },
+            {
+              "x": 1.778,
+              "y": 3.048
+            }
+          ],
+          "unit": 1,
+          "width": 0.254
+        },
+        {
+          "bodyStyle": 1,
+          "fill": "none",
+          "kind": "polyline",
+          "pts": [
+            {
+              "x": 1.27,
+              "y": 3.048
+            },
+            {
+              "x": 1.778,
+              "y": 3.048
+            },
+            {
+              "x": 1.778,
+              "y": 2.54
+            }
+          ],
+          "unit": 1,
+          "width": 0.254
+        }
+      ],
+      "libId": "jlc:KT-0603R",
+      "pinNames": {
+        "hidden": true,
+        "offset": 0
+      },
+      "pinNumbersHidden": true,
+      "pins": [
+        {
+          "angle": 180,
+          "at": {
+            "x": 3.81,
+            "y": 0
+          },
+          "bodyStyle": 1,
+          "hidden": false,
+          "length": 2.54,
+          "name": "K",
+          "nameSize": 1.27,
+          "number": "1",
+          "numberSize": 1.27,
+          "type": "passive",
+          "unit": 1
+        },
+        {
+          "angle": 0,
+          "at": {
+            "x": -3.81,
+            "y": 0
+          },
+          "bodyStyle": 1,
+          "hidden": false,
+          "length": 2.54,
+          "name": "A",
+          "nameSize": 1.27,
+          "number": "2",
+          "numberSize": 1.27,
+          "type": "passive",
+          "unit": 1
+        }
+      ],
+      "power": "none",
+      "unitCount": 1
+    },
+    "jlc:TYPE-C-6P-C456012": {
+      "fields": {
+        "Datasheet": "https://jlcpcb.com/parts/componentSearch?searchTxt=C456012",
+        "Description": "USB Type-C receptacle, power only (6 pins: VBUS, GND, CC1, CC2), SMD right angle (SHOU HAN TYPE-C 6P); JLC extended part. Footprint: KiCad GCT USB4125 6P, to compare with JLC's own",
+        "Footprint": "Connector_USB:USB_C_Receptacle_GCT_USB4125-xx-x_6P_TopMnt_Horizontal",
+        "Reference": "J",
+        "Value": "USB-C power",
+        "ki_fp_filters": "USB*C*Receptacle*",
+        "ki_keywords": "usb universal serial bus type-C power-only charging-only 6P 6C"
+      },
+      "graphics": [
+        {
+          "a": {
+            "x": -0.254,
+            "y": -12.7
+          },
+          "b": {
+            "x": 0.254,
+            "y": -11.684
+          },
+          "bodyStyle": 0,
+          "fill": "none",
+          "kind": "rect",
+          "unit": 0,
+          "width": 0
+        },
+        {
+          "a": {
+            "x": 10.16,
+            "y": 7.874
+          },
+          "b": {
+            "x": 9.144,
+            "y": 7.366
+          },
+          "bodyStyle": 0,
+          "fill": "none",
+          "kind": "rect",
+          "unit": 0,
+          "width": 0
+        },
+        {
+          "a": {
+            "x": 10.16,
+            "y": -4.826
+          },
+          "b": {
+            "x": 9.144,
+            "y": -5.334
+          },
+          "bodyStyle": 0,
+          "fill": "none",
+          "kind": "rect",
+          "unit": 0,
+          "width": 0
+        },
+        {
+          "a": {
+            "x": 10.16,
+            "y": -7.366
+          },
+          "b": {
+            "x": 9.144,
+            "y": -7.874
+          },
+          "bodyStyle": 0,
+          "fill": "none",
+          "kind": "rect",
+          "unit": 0,
+          "width": 0
+        },
+        {
+          "a": {
+            "x": -10.16,
+            "y": 12.7
+          },
+          "b": {
+            "x": 10.16,
+            "y": -12.7
+          },
+          "bodyStyle": 1,
+          "fill": "background",
+          "kind": "rect",
+          "unit": 0,
+          "width": 0.254
+        },
+        {
+          "bodyStyle": 1,
+          "fill": "none",
+          "kind": "polyline",
+          "pts": [
+            {
+              "x": -8.89,
+              "y": -1.27
+            },
+            {
+              "x": -8.89,
+              "y": 6.35
+            }
+          ],
+          "unit": 0,
+          "width": 0.508
+        },
+        {
+          "a": {
+            "x": -7.62,
+            "y": -1.27
+          },
+          "b": {
+            "x": -6.35,
+            "y": 6.35
+          },
+          "bodyStyle": 1,
+          "fill": "outline",
+          "kind": "rect",
+          "unit": 0,
+          "width": 0.254
+        },
+        {
+          "bodyStyle": 1,
+          "end": {
+            "x": -6.35,
+            "y": 6.35
+          },
+          "fill": "none",
+          "kind": "arc",
+          "mid": {
+            "x": -6.985,
+            "y": 6.9823
+          },
+          "start": {
+            "x": -7.62,
+            "y": 6.35
+          },
+          "unit": 0,
+          "width": 0.254
+        },
+        {
+          "bodyStyle": 1,
+          "end": {
+            "x": -6.35,
+            "y": 6.35
+          },
+          "fill": "outline",
+          "kind": "arc",
+          "mid": {
+            "x": -6.985,
+            "y": 6.9823
+          },
+          "start": {
+            "x": -7.62,
+            "y": 6.35
+          },
+          "unit": 0,
+          "width": 0.254
+        },
+        {
+          "bodyStyle": 1,
+          "end": {
+            "x": -5.08,
+            "y": 6.35
+          },
+          "fill": "none",
+          "kind": "arc",
+          "mid": {
+            "x": -6.985,
+            "y": 8.2467
+          },
+          "start": {
+            "x": -8.89,
+            "y": 6.35
+          },
+          "unit": 0,
+          "width": 0.508
+        },
+        {
+          "bodyStyle": 1,
+          "end": {
+            "x": -8.89,
+            "y": -1.27
+          },
+          "fill": "none",
+          "kind": "arc",
+          "mid": {
+            "x": -6.985,
+            "y": -3.1667
+          },
+          "start": {
+            "x": -5.08,
+            "y": -1.27
+          },
+          "unit": 0,
+          "width": 0.508
+        },
+        {
+          "bodyStyle": 1,
+          "end": {
+            "x": -7.62,
+            "y": -1.27
+          },
+          "fill": "none",
+          "kind": "arc",
+          "mid": {
+            "x": -6.985,
+            "y": -1.9023
+          },
+          "start": {
+            "x": -6.35,
+            "y": -1.27
+          },
+          "unit": 0,
+          "width": 0.254
+        },
+        {
+          "bodyStyle": 1,
+          "end": {
+            "x": -7.62,
+            "y": -1.27
+          },
+          "fill": "outline",
+          "kind": "arc",
+          "mid": {
+            "x": -6.985,
+            "y": -1.9023
+          },
+          "start": {
+            "x": -6.35,
+            "y": -1.27
+          },
+          "unit": 0,
+          "width": 0.254
+        },
+        {
+          "bodyStyle": 1,
+          "fill": "none",
+          "kind": "polyline",
+          "pts": [
+            {
+              "x": -5.08,
+              "y": 6.35
+            },
+            {
+              "x": -5.08,
+              "y": -1.27
+            }
+          ],
+          "unit": 0,
+          "width": 0.508
+        },
+        {
+          "bodyStyle": 1,
+          "center": {
+            "x": -2.54,
+            "y": 3.683
+          },
+          "fill": "outline",
+          "kind": "circle",
+          "radius": 0.635,
+          "unit": 0,
+          "width": 0.254
+        },
+        {
+          "bodyStyle": 1,
+          "fill": "outline",
+          "kind": "polyline",
+          "pts": [
+            {
+              "x": -1.27,
+              "y": 6.858
+            },
+            {
+              "x": 0,
+              "y": 9.398
+            },
+            {
+              "x": 1.27,
+              "y": 6.858
+            },
+            {
+              "x": -1.27,
+              "y": 6.858
+            }
+          ],
+          "unit": 0,
+          "width": 0.254
+        },
+        {
+          "bodyStyle": 1,
+          "fill": "none",
+          "kind": "polyline",
+          "pts": [
+            {
+              "x": 0,
+              "y": 0.508
+            },
+            {
+              "x": 2.54,
+              "y": 3.048
+            },
+            {
+              "x": 2.54,
+              "y": 4.318
+            }
+          ],
+          "unit": 0,
+          "width": 0.508
+        },
+        {
+          "bodyStyle": 1,
+          "fill": "none",
+          "kind": "polyline",
+          "pts": [
+            {
+              "x": 0,
+              "y": -0.762
+            },
+            {
+              "x": -2.54,
+              "y": 1.778
+            },
+            {
+              "x": -2.54,
+              "y": 3.048
+            }
+          ],
+          "unit": 0,
+          "width": 0.508
+        },
+        {
+          "bodyStyle": 1,
+          "fill": "none",
+          "kind": "polyline",
+          "pts": [
+            {
+              "x": 0,
+              "y": -3.302
+            },
+            {
+              "x": 0,
+              "y": 6.858
+            }
+          ],
+          "unit": 0,
+          "width": 0.508
+        },
+        {
+          "bodyStyle": 1,
+          "center": {
+            "x": 0,
+            "y": -3.302
+          },
+          "fill": "outline",
+          "kind": "circle",
+          "radius": 1.27,
+          "unit": 0,
+          "width": 0
+        },
+        {
+          "a": {
+            "x": 1.905,
+            "y": 4.318
+          },
+          "b": {
+            "x": 3.175,
+            "y": 5.588
+          },
+          "bodyStyle": 1,
+          "fill": "outline",
+          "kind": "rect",
+          "unit": 0,
+          "width": 0.254
+        }
+      ],
+      "libId": "jlc:TYPE-C-6P-C456012",
+      "pinNames": {
+        "hidden": false,
+        "offset": 1.016
+      },
+      "pinNumbersHidden": false,
+      "pins": [
+        {
+          "angle": 90,
+          "at": {
+            "x": -7.62,
+            "y": -17.78
+          },
+          "bodyStyle": 1,
+          "hidden": false,
+          "length": 5.08,
+          "name": "SHIELD",
+          "nameSize": 1.27,
+          "number": "S1",
+          "numberSize": 1.27,
+          "type": "passive",
+          "unit": 1
+        },
+        {
+          "angle": 90,
+          "at": {
+            "x": 0,
+            "y": -17.78
+          },
+          "bodyStyle": 1,
+          "hidden": false,
+          "length": 5.08,
+          "name": "GND",
+          "nameSize": 1.27,
+          "number": "A12",
+          "numberSize": 1.27,
+          "type": "passive",
+          "unit": 1
+        },
+        {
+          "angle": 90,
+          "at": {
+            "x": 0,
+            "y": -17.78
+          },
+          "bodyStyle": 1,
+          "hidden": true,
+          "length": 5.08,
+          "name": "GND",
+          "nameSize": 1.27,
+          "number": "B12",
+          "numberSize": 1.27,
+          "type": "passive",
+          "unit": 1
+        },
+        {
+          "angle": 180,
+          "at": {
+            "x": 15.24,
+            "y": 7.62
+          },
+          "bodyStyle": 1,
+          "hidden": false,
+          "length": 5.08,
+          "name": "VBUS",
+          "nameSize": 1.27,
+          "number": "A9",
+          "numberSize": 1.27,
+          "type": "passive",
+          "unit": 1
+        },
+        {
+          "angle": 180,
+          "at": {
+            "x": 15.24,
+            "y": 7.62
+          },
+          "bodyStyle": 1,
+          "hidden": true,
+          "length": 5.08,
+          "name": "VBUS",
+          "nameSize": 1.27,
+          "number": "B9",
+          "numberSize": 1.27,
+          "type": "passive",
+          "unit": 1
+        },
+        {
+          "angle": 180,
+          "at": {
+            "x": 15.24,
+            "y": -5.08
+          },
+          "bodyStyle": 1,
+          "hidden": false,
+          "length": 5.08,
+          "name": "CC1",
+          "nameSize": 1.27,
+          "number": "A5",
+          "numberSize": 1.27,
+          "type": "bidirectional",
+          "unit": 1
+        },
+        {
+          "angle": 180,
+          "at": {
+            "x": 15.24,
+            "y": -7.62
+          },
+          "bodyStyle": 1,
+          "hidden": false,
+          "length": 5.08,
+          "name": "CC2",
+          "nameSize": 1.27,
+          "number": "B5",
+          "numberSize": 1.27,
+          "type": "bidirectional",
+          "unit": 1
+        }
+      ],
+      "power": "none",
+      "unitCount": 1
+    }
+  },
+  "noConnects": [
+    {
+      "x": 64.77,
+      "y": 85.09
+    },
+    {
+      "x": 64.77,
+      "y": 87.63000000000001
+    }
+  ],
+  "notes": [],
+  "paper": {
+    "x": 297,
+    "y": 210
+  },
+  "sheets": [],
+  "symbols": [
+    {
+      "annotations": [
+        {
+          "path": "/b3a81145-592c-4f7e-87a9-c7c171da11bc",
+          "reference": "R1",
+          "unit": 1
+        }
+      ],
+      "at": {
+        "x": 100.33,
+        "y": 69.85
+      },
+      "bodyStyle": 1,
+      "dnp": false,
+      "fieldStyles": {
+        "Datasheet": {
+          "at": {
+            "x": 100.33,
+            "y": 69.85
+          },
+          "style": {
+            "angle": 0,
+            "bold": false,
+            "h": "left",
+            "hidden": true,
+            "italic": false,
+            "size": 1.27,
+            "v": "center"
+          }
+        },
+        "Description": {
+          "at": {
+            "x": 100.33,
+            "y": 69.85
+          },
+          "style": {
+            "angle": 0,
+            "bold": false,
+            "h": "left",
+            "hidden": true,
+            "italic": false,
+            "size": 1.27,
+            "v": "center"
+          }
+        },
+        "Footprint": {
+          "at": {
+            "x": 100.33,
+            "y": 69.85
+          },
+          "style": {
+            "angle": 0,
+            "bold": false,
+            "h": "left",
+            "hidden": true,
+            "italic": false,
+            "size": 1.27,
+            "v": "center"
+          }
+        },
+        "LCSC": {
+          "at": {
+            "x": 100.33,
+            "y": 69.85
+          },
+          "style": {
+            "angle": 0,
+            "bold": false,
+            "h": "left",
+            "hidden": true,
+            "italic": false,
+            "size": 1.27,
+            "v": "center"
+          }
+        },
+        "MPN": {
+          "at": {
+            "x": 100.33,
+            "y": 69.85
+          },
+          "style": {
+            "angle": 0,
+            "bold": false,
+            "h": "left",
+            "hidden": true,
+            "italic": false,
+            "size": 1.27,
+            "v": "center"
+          }
+        },
+        "Manufacturer": {
+          "at": {
+            "x": 100.33,
+            "y": 69.85
+          },
+          "style": {
+            "angle": 0,
+            "bold": false,
+            "h": "left",
+            "hidden": true,
+            "italic": false,
+            "size": 1.27,
+            "v": "center"
+          }
+        },
+        "Reference": {
+          "at": {
+            "x": 102.87,
+            "y": 68.5799
+          },
+          "style": {
+            "angle": 0,
+            "bold": false,
+            "h": "left",
+            "hidden": false,
+            "italic": false,
+            "size": 1.27,
+            "v": "center"
+          }
+        },
+        "Value": {
+          "at": {
+            "x": 102.87,
+            "y": 71.1199
+          },
+          "style": {
+            "angle": 0,
+            "bold": false,
+            "h": "left",
+            "hidden": false,
+            "italic": false,
+            "size": 1.27,
+            "v": "center"
+          }
+        }
+      },
+      "fields": {
+        "Datasheet": "https://jlcpcb.com/parts/componentSearch?searchTxt=C21190",
+        "Description": "Resistor (generic: value and package are parameters; not a buyable part)",
+        "Footprint": "Resistor_SMD:R_0603_1608Metric",
+        "LCSC": "C21190",
+        "MPN": "0603WAF1001T5E",
+        "Manufacturer": "UNI-ROYAL(Uniroyal Elec)",
+        "Reference": "R1",
+        "Value": "1k"
+      },
+      "fieldsAutoplaced": true,
+      "inBom": true,
+      "libId": "jlc:0603WAF1001T5E",
+      "mirror": null,
+      "onBoard": true,
+      "rotation": 0,
+      "unit": 1,
+      "uuid": "1170d5fa-1162-47af-90f5-14e7e205e392"
+    },
+    {
+      "annotations": [
+        {
+          "path": "/b3a81145-592c-4f7e-87a9-c7c171da11bc",
+          "reference": "D1",
+          "unit": 1
+        }
+      ],
+      "at": {
+        "x": 119.38,
+        "y": 80.01
+      },
+      "bodyStyle": 1,
+      "dnp": false,
+      "fieldStyles": {
+        "Datasheet": {
+          "at": {
+            "x": 119.38,
+            "y": 80.01
+          },
+          "style": {
+            "angle": 0,
+            "bold": false,
+            "h": "left",
+            "hidden": true,
+            "italic": false,
+            "size": 1.27,
+            "v": "center"
+          }
+        },
+        "Description": {
+          "at": {
+            "x": 119.38,
+            "y": 80.01
+          },
+          "style": {
+            "angle": 0,
+            "bold": false,
+            "h": "left",
+            "hidden": true,
+            "italic": false,
+            "size": 1.27,
+            "v": "center"
+          }
+        },
+        "Footprint": {
+          "at": {
+            "x": 119.38,
+            "y": 80.01
+          },
+          "style": {
+            "angle": 0,
+            "bold": false,
+            "h": "left",
+            "hidden": true,
+            "italic": false,
+            "size": 1.27,
+            "v": "center"
+          }
+        },
+        "LCSC": {
+          "at": {
+            "x": 119.38,
+            "y": 80.01
+          },
+          "style": {
+            "angle": 0,
+            "bold": false,
+            "h": "left",
+            "hidden": true,
+            "italic": false,
+            "size": 1.27,
+            "v": "center"
+          }
+        },
+        "MPN": {
+          "at": {
+            "x": 119.38,
+            "y": 80.01
+          },
+          "style": {
+            "angle": 0,
+            "bold": false,
+            "h": "left",
+            "hidden": true,
+            "italic": false,
+            "size": 1.27,
+            "v": "center"
+          }
+        },
+        "Manufacturer": {
+          "at": {
+            "x": 119.38,
+            "y": 80.01
+          },
+          "style": {
+            "angle": 0,
+            "bold": false,
+            "h": "left",
+            "hidden": true,
+            "italic": false,
+            "size": 1.27,
+            "v": "center"
+          }
+        },
+        "Reference": {
+          "at": {
+            "x": 119.634,
+            "y": 72.39
+          },
+          "style": {
+            "angle": 0,
+            "bold": false,
+            "h": "center",
+            "hidden": false,
+            "italic": false,
+            "size": 1.27,
+            "v": "center"
+          }
+        },
+        "Sim.Device": {
+          "at": {
+            "x": 119.38,
+            "y": 80.01
+          },
+          "style": {
+            "angle": 0,
+            "bold": false,
+            "h": "left",
+            "hidden": true,
+            "italic": false,
+            "size": 1.27,
+            "v": "center"
+          }
+        },
+        "Sim.Params": {
+          "at": {
+            "x": 119.38,
+            "y": 80.01
+          },
+          "style": {
+            "angle": 0,
+            "bold": false,
+            "h": "left",
+            "hidden": true,
+            "italic": false,
+            "size": 1.27,
+            "v": "center"
+          }
+        },
+        "Sim.Pins": {
+          "at": {
+            "x": 119.38,
+            "y": 80.01
+          },
+          "style": {
+            "angle": 0,
+            "bold": false,
+            "h": "left",
+            "hidden": true,
+            "italic": false,
+            "size": 1.27,
+            "v": "center"
+          }
+        },
+        "Value": {
+          "at": {
+            "x": 119.634,
+            "y": 74.93
+          },
+          "style": {
+            "angle": 0,
+            "bold": false,
+            "h": "center",
+            "hidden": false,
+            "italic": false,
+            "size": 1.27,
+            "v": "center"
+          }
+        }
+      },
+      "fields": {
+        "Datasheet": "https://jlcpcb.com/parts/componentSearch?searchTxt=C2286",
+        "Description": "LED (generic: colour and package are parameters; not a buyable part)",
+        "Footprint": "LED_SMD:LED_0603_1608Metric",
+        "LCSC": "C2286",
+        "MPN": "KT-0603R",
+        "Manufacturer": "Hubei KENTO Elec",
+        "Reference": "D1",
+        "Sim.Device": "D",
+        "Sim.Params": "is=1e-19 n=1.9 rs=5 cjo=10p",
+        "Sim.Pins": "1=K 2=A",
+        "Value": "red"
+      },
+      "fieldsAutoplaced": true,
+      "inBom": true,
+      "libId": "jlc:KT-0603R",
+      "mirror": null,
+      "onBoard": true,
+      "rotation": 0,
+      "unit": 1,
+      "uuid": "bc27e3c0-b897-4028-aeb7-f020b5bddfbb"
+    },
+    {
+      "annotations": [
+        {
+          "path": "/b3a81145-592c-4f7e-87a9-c7c171da11bc",
+          "reference": "J1",
+          "unit": 1
+        }
+      ],
+      "at": {
+        "x": 49.53,
+        "y": 80.01
+      },
+      "bodyStyle": 1,
+      "dnp": false,
+      "fieldStyles": {
+        "Datasheet": {
+          "at": {
+            "x": 49.53,
+            "y": 80.01
+          },
+          "style": {
+            "angle": 0,
+            "bold": false,
+            "h": "left",
+            "hidden": true,
+            "italic": false,
+            "size": 1.27,
+            "v": "center"
+          }
+        },
+        "Description": {
+          "at": {
+            "x": 49.53,
+            "y": 80.01
+          },
+          "style": {
+            "angle": 0,
+            "bold": false,
+            "h": "left",
+            "hidden": true,
+            "italic": false,
+            "size": 1.27,
+            "v": "center"
+          }
+        },
+        "Footprint": {
+          "at": {
+            "x": 49.53,
+            "y": 80.01
+          },
+          "style": {
+            "angle": 0,
+            "bold": false,
+            "h": "left",
+            "hidden": true,
+            "italic": false,
+            "size": 1.27,
+            "v": "center"
+          }
+        },
+        "LCSC": {
+          "at": {
+            "x": 49.53,
+            "y": 80.01
+          },
+          "style": {
+            "angle": 0,
+            "bold": false,
+            "h": "left",
+            "hidden": true,
+            "italic": false,
+            "size": 1.27,
+            "v": "center"
+          }
+        },
+        "MPN": {
+          "at": {
+            "x": 49.53,
+            "y": 80.01
+          },
+          "style": {
+            "angle": 0,
+            "bold": false,
+            "h": "left",
+            "hidden": true,
+            "italic": false,
+            "size": 1.27,
+            "v": "center"
+          }
+        },
+        "Manufacturer": {
+          "at": {
+            "x": 49.53,
+            "y": 80.01
+          },
+          "style": {
+            "angle": 0,
+            "bold": false,
+            "h": "left",
+            "hidden": true,
+            "italic": false,
+            "size": 1.27,
+            "v": "center"
+          }
+        },
+        "Reference": {
+          "at": {
+            "x": 49.53,
+            "y": 62.23
+          },
+          "style": {
+            "angle": 0,
+            "bold": false,
+            "h": "center",
+            "hidden": false,
+            "italic": false,
+            "size": 1.27,
+            "v": "center"
+          }
+        },
+        "Value": {
+          "at": {
+            "x": 49.53,
+            "y": 64.77
+          },
+          "style": {
+            "angle": 0,
+            "bold": false,
+            "h": "center",
+            "hidden": false,
+            "italic": false,
+            "size": 1.27,
+            "v": "center"
+          }
+        },
+        "ki_fp_filters": {
+          "at": {
+            "x": 49.53,
+            "y": 80.01
+          },
+          "style": {
+            "angle": 0,
+            "bold": false,
+            "h": "left",
+            "hidden": true,
+            "italic": false,
+            "size": 1.27,
+            "v": "center"
+          }
+        },
+        "ki_keywords": {
+          "at": {
+            "x": 49.53,
+            "y": 80.01
+          },
+          "style": {
+            "angle": 0,
+            "bold": false,
+            "h": "left",
+            "hidden": true,
+            "italic": false,
+            "size": 1.27,
+            "v": "center"
+          }
+        }
+      },
+      "fields": {
+        "Datasheet": "https://jlcpcb.com/parts/componentSearch?searchTxt=C456012",
+        "Description": "USB Type-C receptacle, power only (6 pins: VBUS, GND, CC1, CC2), SMD right angle (SHOU HAN TYPE-C 6P); JLC extended part. Footprint: KiCad GCT USB4125 6P, to compare with JLC's own",
+        "Footprint": "Connector_USB:USB_C_Receptacle_GCT_USB4125-xx-x_6P_TopMnt_Horizontal",
+        "LCSC": "C456012",
+        "MPN": "TYPE-C 6P",
+        "Manufacturer": "SHOU HAN",
+        "Reference": "J1",
+        "Value": "USB-C power",
+        "ki_fp_filters": "USB*C*Receptacle*",
+        "ki_keywords": "usb universal serial bus type-C power-only charging-only 6P 6C"
+      },
+      "fieldsAutoplaced": true,
+      "inBom": true,
+      "libId": "jlc:TYPE-C-6P-C456012",
+      "mirror": null,
+      "onBoard": true,
+      "rotation": 0,
+      "unit": 1,
+      "uuid": "c438f289-7a24-4e76-8cd4-c4f9f42cb987"
+    },
+    {
+      "annotations": [
+        {
+          "path": "/b3a81145-592c-4f7e-87a9-c7c171da11bc",
+          "reference": "#PWR2",
+          "unit": 1
+        }
+      ],
+      "at": {
+        "x": 49.53,
+        "y": 100.33
+      },
+      "bodyStyle": 1,
+      "dnp": false,
+      "fieldStyles": {
+        "Datasheet": {
+          "at": {
+            "x": 49.53,
+            "y": 100.33
+          },
+          "style": {
+            "angle": 0,
+            "bold": false,
+            "h": "left",
+            "hidden": true,
+            "italic": false,
+            "size": 1.27,
+            "v": "center"
+          }
+        },
+        "Description": {
+          "at": {
+            "x": 49.53,
+            "y": 100.33
+          },
+          "style": {
+            "angle": 0,
+            "bold": false,
+            "h": "left",
+            "hidden": true,
+            "italic": false,
+            "size": 1.27,
+            "v": "center"
+          }
+        },
+        "Footprint": {
+          "at": {
+            "x": 49.53,
+            "y": 100.33
+          },
+          "style": {
+            "angle": 0,
+            "bold": false,
+            "h": "left",
+            "hidden": true,
+            "italic": false,
+            "size": 1.27,
+            "v": "center"
+          }
+        },
+        "Reference": {
+          "at": {
+            "x": 49.53,
+            "y": 95.25
+          },
+          "style": {
+            "angle": 0,
+            "bold": false,
+            "h": "left",
+            "hidden": true,
+            "italic": false,
+            "size": 1.27,
+            "v": "center"
+          }
+        },
+        "Value": {
+          "at": {
+            "x": 49.53,
+            "y": 105.41
+          },
+          "style": {
+            "angle": 0,
+            "bold": false,
+            "h": "center",
+            "hidden": false,
+            "italic": false,
+            "size": 1.27,
+            "v": "center"
+          }
+        }
+      },
+      "fields": {
+        "Datasheet": "",
+        "Description": "Ground (power symbol: joins the net named by its value)",
+        "Footprint": "",
+        "Reference": "#PWR2",
+        "Value": "GND"
+      },
+      "fieldsAutoplaced": true,
+      "inBom": true,
+      "libId": "Zhinu_Generic:GND",
+      "mirror": null,
+      "onBoard": true,
+      "rotation": 0,
+      "unit": 1,
+      "uuid": "8d1d05bc-0e78-4a9f-8b79-049feb0c61df"
+    },
+    {
+      "annotations": [
+        {
+          "path": "/b3a81145-592c-4f7e-87a9-c7c171da11bc",
+          "reference": "#PWR1",
+          "unit": 1
+        }
+      ],
+      "at": {
+        "x": 125.73,
+        "y": 80.01
+      },
+      "bodyStyle": 1,
+      "dnp": false,
+      "fieldStyles": {
+        "Datasheet": {
+          "at": {
+            "x": 125.73,
+            "y": 80.01
+          },
+          "style": {
+            "angle": 0,
+            "bold": false,
+            "h": "left",
+            "hidden": true,
+            "italic": false,
+            "size": 1.27,
+            "v": "center"
+          }
+        },
+        "Description": {
+          "at": {
+            "x": 125.73,
+            "y": 80.01
+          },
+          "style": {
+            "angle": 0,
+            "bold": false,
+            "h": "left",
+            "hidden": true,
+            "italic": false,
+            "size": 1.27,
+            "v": "center"
+          }
+        },
+        "Footprint": {
+          "at": {
+            "x": 125.73,
+            "y": 80.01
+          },
+          "style": {
+            "angle": 0,
+            "bold": false,
+            "h": "left",
+            "hidden": true,
+            "italic": false,
+            "size": 1.27,
+            "v": "center"
+          }
+        },
+        "Reference": {
+          "at": {
+            "x": 125.73,
+            "y": 74.93
+          },
+          "style": {
+            "angle": 0,
+            "bold": false,
+            "h": "left",
+            "hidden": true,
+            "italic": false,
+            "size": 1.27,
+            "v": "center"
+          }
+        },
+        "Value": {
+          "at": {
+            "x": 125.73,
+            "y": 85.09
+          },
+          "style": {
+            "angle": 0,
+            "bold": false,
+            "h": "center",
+            "hidden": false,
+            "italic": false,
+            "size": 1.27,
+            "v": "center"
+          }
+        }
+      },
+      "fields": {
+        "Datasheet": "",
+        "Description": "Ground (power symbol: joins the net named by its value)",
+        "Footprint": "",
+        "Reference": "#PWR1",
+        "Value": "GND"
+      },
+      "fieldsAutoplaced": true,
+      "inBom": true,
+      "libId": "Zhinu_Generic:GND",
+      "mirror": null,
+      "onBoard": true,
+      "rotation": 0,
+      "unit": 1,
+      "uuid": "c3a27dbe-3fad-4d42-a57e-1a3e4bc99f73"
+    },
+    {
+      "annotations": [
+        {
+          "path": "/b3a81145-592c-4f7e-87a9-c7c171da11bc",
+          "reference": "#PWR3",
+          "unit": 1
+        }
+      ],
+      "at": {
+        "x": 41.91,
+        "y": 100.33
+      },
+      "bodyStyle": 1,
+      "dnp": false,
+      "fieldStyles": {
+        "Datasheet": {
+          "at": {
+            "x": 41.91,
+            "y": 100.33
+          },
+          "style": {
+            "angle": 0,
+            "bold": false,
+            "h": "left",
+            "hidden": true,
+            "italic": false,
+            "size": 1.27,
+            "v": "center"
+          }
+        },
+        "Description": {
+          "at": {
+            "x": 41.91,
+            "y": 100.33
+          },
+          "style": {
+            "angle": 0,
+            "bold": false,
+            "h": "left",
+            "hidden": true,
+            "italic": false,
+            "size": 1.27,
+            "v": "center"
+          }
+        },
+        "Footprint": {
+          "at": {
+            "x": 41.91,
+            "y": 100.33
+          },
+          "style": {
+            "angle": 0,
+            "bold": false,
+            "h": "left",
+            "hidden": true,
+            "italic": false,
+            "size": 1.27,
+            "v": "center"
+          }
+        },
+        "Reference": {
+          "at": {
+            "x": 41.91,
+            "y": 95.25
+          },
+          "style": {
+            "angle": 0,
+            "bold": false,
+            "h": "left",
+            "hidden": true,
+            "italic": false,
+            "size": 1.27,
+            "v": "center"
+          }
+        },
+        "Value": {
+          "at": {
+            "x": 41.91,
+            "y": 105.41
+          },
+          "style": {
+            "angle": 0,
+            "bold": false,
+            "h": "center",
+            "hidden": false,
+            "italic": false,
+            "size": 1.27,
+            "v": "center"
+          }
+        }
+      },
+      "fields": {
+        "Datasheet": "",
+        "Description": "Ground (power symbol: joins the net named by its value)",
+        "Footprint": "",
+        "Reference": "#PWR3",
+        "Value": "GND"
+      },
+      "fieldsAutoplaced": true,
+      "inBom": true,
+      "libId": "Zhinu_Generic:GND",
+      "mirror": null,
+      "onBoard": true,
+      "rotation": 0,
+      "unit": 1,
+      "uuid": "1d5907d1-50a2-4231-a3e1-2da9b063ee7f"
+    }
+  ],
+  "uuid": "b3a81145-592c-4f7e-87a9-c7c171da11bc",
+  "wires": [
+    {
+      "a": {
+        "x": 54.61,
+        "y": 78.74000000000001
+      },
+      "b": {
+        "x": 54.61,
+        "y": 66.03999999999999
+      },
+      "uuid": "e654d901-0fb3-4eae-9b7b-b45c27404964"
+    },
+    {
+      "a": {
+        "x": 54.61,
+        "y": 66.03999999999999
+      },
+      "b": {
+        "x": 100.33,
+        "y": 66.03999999999999
+      },
+      "uuid": "87f0fbb3-967a-4387-9c24-ac8eb507b97f"
+    },
+    {
+      "a": {
+        "x": 100.33,
+        "y": 73.66
+      },
+      "b": {
+        "x": 115.57,
+        "y": 73.66
+      },
+      "uuid": "ef717441-12b5-49b3-8753-c0a337096dc9"
+    },
+    {
+      "a": {
+        "x": 115.57,
+        "y": 73.66
+      },
+      "b": {
+        "x": 115.57,
+        "y": 80.01
+      },
+      "uuid": "db8ef174-8082-489d-be2b-7cae56e39bae"
+    },
+    {
+      "a": {
+        "x": 64.77,
+        "y": 72.39
+      },
+      "b": {
+        "x": 100.33,
+        "y": 72.39
+      },
+      "uuid": "d72e523b-7c08-4934-8710-6b21b62d6795"
+    },
+    {
+      "a": {
+        "x": 100.33,
+        "y": 72.39
+      },
+      "b": {
+        "x": 100.33,
+        "y": 66.03999999999999
+      },
+      "uuid": "ebad68f6-7e65-46f4-8387-e959561dacea"
+    },
+    {
+      "a": {
+        "x": 49.53,
+        "y": 97.79
+      },
+      "b": {
+        "x": 49.53,
+        "y": 100.33
+      },
+      "uuid": "c0d5fc2e-7ecb-4d11-968d-c2aecba3e20f"
+    },
+    {
+      "a": {
+        "x": 123.19,
+        "y": 80.01
+      },
+      "b": {
+        "x": 125.73,
+        "y": 80.01
+      },
+      "uuid": "da869e23-205c-4175-b217-0298277dfec8"
+    },
+    {
+      "a": {
+        "x": 41.910000000000004,
+        "y": 97.79
+      },
+      "b": {
+        "x": 41.91,
+        "y": 100.33
+      },
+      "uuid": "3c982eee-af92-4b0d-bcf4-dad235792aa0"
+    }
+  ]
+}

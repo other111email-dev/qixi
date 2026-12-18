@@ -1,0 +1,123 @@
+/**
+ * Agent changes in Niulang (Zhinü D0380): by default an agent's feature and mate are kept when made (Apply at
+ * once), still the agent's; its person's "Manual" (Zhinü's prefs, through the session) makes them
+ * proposals again (D0033, D0039). Also batch 17 item 17: a new project name makes that project.
+ */
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import type { Server } from "node:http";
+import type { AddressInfo } from "node:net";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { type NiulangSessionMethods, rectangleSketch } from "@niulang/core";
+import { serverEngine } from "@niulang/engine";
+import { type Actor, connectSession, type Methods } from "@zhinu/core";
+import { newKbFiles, readProjectReadme } from "@zhinu/kb";
+import { serve } from "@zhinu/server";
+import { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { buildFixture, ECC83_PCB } from "./fixture.ts";
+import { makeHandlers } from "./handlers.ts";
+import { NIULANG_ADDON_ID, niulangAddon } from "./session-addon.ts";
+import { readNodeMap as readNodes, writeNodeMap } from "./view-store.ts";
+// A view file's nodes, loosely typed for the assertions (as JSON.parse gave them before e18).
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+const readNodeMap = (root: string, rel: string) => readNodes(root, rel) as Record<string, any>;
+delete process.env.ZHINU_AGENT_EDITS; // the real default
+
+const ben: Actor = { kind: "human", id: "Ben" };
+const agent: Actor = { kind: "agent", id: "chat-1", model: "claude-opus-5-5", provider: "anthropic (cloud)", onBehalfOf: "Ben" };
+const join_ = (url: string, a: Actor) => connectSession<Methods & NiulangSessionMethods>(url, a, WebSocket as never);
+const { id: _id, ...bar } = rectangleSketch({ id: "x", width: 60, height: 10, holes: [{ center: [30, 5], diameter: 4 }] });
+
+describe("agent changes through the session", () => {
+  let dir: string, url: string, http: Server;
+  beforeAll(async () => {
+    process.env.ZHINU_FEATURES = NIULANG_ADDON_ID;
+    process.env.ZHINU_CONFIG_DIR = mkdtempSync(join(tmpdir(), "niulang-cfg-"));
+    dir = mkdtempSync(join(tmpdir(), "niulang-auto-"));
+    for (const [p, t] of Object.entries(newKbFiles("Auto test"))) {
+      mkdirSync(join(dir, p, ".."), { recursive: true });
+      writeFileSync(join(dir, p), t);
+    }
+    http = await serve(0, {}, { workspace: dir, addons: [niulangAddon()] });
+    url = `ws://127.0.0.1:${(http.address() as AddressInfo).port}/rpc`;
+  }, 60_000);
+  afterAll(() => {
+    serverEngine().close();
+    http?.close();
+    delete process.env.ZHINU_FEATURES;
+    rmSync(dir, { recursive: true, force: true });
+  });
+
+  it("an agent's pad is kept at once by default, in the new project it named; Manual makes the next one a proposal", { timeout: 120_000 }, async () => {
+    const b = await join_(url, ben);
+    const g = await join_(url, agent);
+    expect((await b.call("prefs.get", {})).agentEdits).toBe("direct");
+    const a = await g.call("niulang.pad", { item: "scissor-blade-a", itemTitle: "Blade A", project: "scissor-test", sketch: bar, length: 3, reason: "a flat bar with a hole in the middle", by: "ignored" });
+    expect(a.feature.proposal).toBeUndefined();
+    expect(a.feature.provenance).toMatchObject({ by: "claude-opus-5-5" });
+    expect(a.step).toBe("projects/scissor-test/scissor-blade-a/views/3d/derived/scissor-blade-a-body.step");
+    expect(readProjectReadme(readFileSync(join(dir, "projects/scissor-test/README.md"), "utf8"))?.meta).toMatchObject({ title: "scissor-test" });
+    // The reason is kept, not marked proposed (kept ≠ verified: it's still the agent's).
+    expect(a.feature.reasons).toMatchObject([{ text: "a flat bar with a hole in the middle", by: "claude-opus-5-5" }]);
+    expect(a.feature.reasons[0]).not.toHaveProperty("proposed");
+
+    await b.call("prefs.set", { prefs: { agentEdits: "propose" } });
+    const p = await g.call("niulang.pad", { item: "scissor-blade-b", itemTitle: "Blade B", project: "scissor-test", sketch: bar, length: 3 });
+    expect(p.feature.proposal).toMatchObject({ action: "add", by: "claude-opus-5-5" });
+    expect(existsSync(join(dir, "projects/scissor-test/scissor-blade-b/README.md"))).toBe(true);
+    await b.call("prefs.set", { prefs: { agentEdits: "direct" } });
+    b.close();
+    g.close();
+  });
+
+  it("through the zhinu bridge as .mcp.json starts it, the feature is the model's, never \"unknown\" (batch 17 item 17)", { timeout: 120_000 }, async () => {
+    const mcp = new Client({ name: "claude-code", version: "2.1.330" });
+    const env = { ...process.env, ZHINU_URL: url, ZHINU_AGENT_MODEL: "claude-opus-5-5", ZHINU_HUMAN: "Ben" } as Record<string, string>;
+    await mcp.connect(new StdioClientTransport({ command: process.execPath, args: ["--no-warnings", join(import.meta.dirname, "../../mcp/src/main.ts")], env }));
+    try {
+      await expect.poll(async () => (await mcp.listTools()).tools.map((t) => t.name), { timeout: 20_000 }).toContain("niulang_pad");
+      const r = (await mcp.callTool({ name: "niulang_pad", arguments: { item: "dowel", project: "scissor-test", rectangle: { width: 6, height: 6 }, length: 12 } })) as { content: { text: string }[]; isError?: boolean };
+      expect(r.isError, r.content[0]?.text).toBeFalsy();
+      const feats = readNodeMap(dir, "projects/scissor-test/dowel/views/3d/3d.jsonl") as Record<string, { provenance?: { by: string }; proposal?: unknown }>;
+      const f = Object.values(feats).find((x) => x.provenance)!;
+      expect(f.provenance!.by).toBe("claude-opus-5-5");
+      expect(f.proposal).toBeUndefined();
+    } finally {
+      await mcp.close();
+    }
+  });
+});
+
+describe.skipIf(!existsSync(ECC83_PCB))("an agent's mate in both modes", () => {
+  let dir: string, kb: string;
+  const ASM = "ecc83-in-enclosure";
+  beforeAll(async () => {
+    process.env.NIULANG_FEATURES = "zhinu-link";
+    dir = mkdtempSync(join(tmpdir(), "niulang-auto-mates-"));
+    kb = join(dir, "kb");
+    await buildFixture(kb, { kicadCli: false });
+  }, 60_000);
+  afterAll(() => rmSync(dir, { recursive: true, force: true }));
+
+  it("Auto keeps it and it places the parts; Manual proposes it", async () => {
+    const h = makeHandlers(kb);
+    for (const m of (await h["mates.get"]({ assembly: ASM })).mates) await h["mate.remove"]({ assembly: ASM, mate: m.id, by: "Ben" });
+    const sug = await h["mate.suggest"]({ assembly: ASM });
+    expect(sug.suggestions.length).toBeGreaterThan(1);
+    const direct = makeHandlers(kb, { writerKind: "agent", onBehalfOf: "Ben" });
+    const k = await direct["mate.add"]({ assembly: ASM, mate: { ...sug.suggestions[0]!.mate, reason: sug.suggestions[0]!.reason }, by: "claude-opus-5-5" });
+    expect(k.mate.state).toBe("kept");
+    expect(k.text).not.toMatch(/waiting for a person/);
+    // Kept, so the agent may change its own mate too (in Manual only proposals are an agent's to change).
+    await expect(direct["mate.edit"]({ assembly: ASM, mate: k.mate.id, title: "First pin", by: "claude-opus-5-5" })).resolves.toBeTruthy();
+
+    const ask = makeHandlers(kb, { writerKind: "agent", onBehalfOf: "Ben", agentEdits: "propose" });
+    const p = await ask["mate.add"]({ assembly: ASM, mate: { ...sug.suggestions[1]!.mate, reason: sug.suggestions[1]!.reason }, by: "claude-opus-5-5" });
+    expect(p.mate.state).toBe("proposed");
+    await expect(ask["mate.edit"]({ assembly: ASM, mate: k.mate.id, flip: true, by: "claude-opus-5-5" })).rejects.toThrow(/is kept \(Manual mode\)/);
+    const mates = readNodeMap(kb, `projects/ecc83-pp/${ASM}/views/assembly/assembly.jsonl`);
+    expect(Object.values(mates).filter((m) => m.kind === "mate").map((m) => (m as { provenance: { by: string } }).provenance.by)).toEqual(["claude-opus-5-5", "claude-opus-5-5"]);
+  });
+});

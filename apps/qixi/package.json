@@ -1,0 +1,23 @@
+{
+  "name": "@qixi/server-app",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "The Qixi server (Zhinü D0251): one process per workspace serving Zhinü's pages at / and Niulang's at /niulang/, with one session at /rpc and both apps' add-ons; heavy work in worker processes",
+  "scripts": {
+    "dev": "node src/main.ts",
+    "typecheck": "tsc -p tsconfig.json",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@niulang/core": "workspace:*",
+    "@niulang/kb": "workspace:*",
+    "@zhinu/core": "workspace:*",
+    "@zhinu/server": "workspace:*",
+    "vite": "^8.3.5"
+  },
+  "devDependencies": {
+    "@types/node": "^24.19.2",
+    "vitest": "^5.0.5"
+  }
+}

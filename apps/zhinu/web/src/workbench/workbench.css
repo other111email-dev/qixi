@@ -1,0 +1,245 @@
+/* Workbench tabs (D0088): PDF, browser, table, plot. Each is a window in the dock. */
+.wb { position: absolute; inset: 0; display: flex; flex-direction: column; overflow: hidden; color: var(--fg); background: var(--bg); font-size: 13px; }
+.wb-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 6px 8px; background: var(--bar); border-bottom: 1px solid var(--border); }
+.wb-bar input { min-width: 0; }
+.wb-bar button[aria-pressed="true"]:not(.chip) { background: var(--accent); color: var(--bar); border-color: var(--accent); }
+.wb-bar button:disabled { opacity: 0.5; cursor: default; }
+.wb-bar a.button, .wb-message a.button { display: inline-block; padding: 3px 10px; border: 1px solid var(--border); border-radius: 6px; color: var(--fg); background: var(--bar); text-decoration: none; }
+.wb-message a.button.primary { background: var(--accent); color: var(--bar); border-color: var(--accent); }
+.wb-sep { width: 1px; align-self: stretch; background: var(--border); margin: 0 2px; }
+.wb-body { position: relative; flex: 1; min-height: 0; display: flex; overflow: hidden; }
+.wb-message { margin: 24px auto; max-width: 560px; padding: 12px 16px; border: 1px solid var(--border); border-radius: 8px; background: var(--bar); line-height: 1.5; }
+.wb-message.error { border-color: #d55e00; }
+.wb-page, .wb-find, .browser-address { display: flex; align-items: center; gap: 4px; margin: 0; }
+.wb-page input { width: 3em; text-align: right; }
+.wb-find input { width: 12em; }
+.wb-matches, .wb-zoom { min-width: 3.5em; }
+
+/* PDF */
+.pdf-scroll { position: relative; flex: 1; min-width: 0; overflow: hidden; }
+.pdf-container { position: absolute; inset: 0; overflow: auto; background: color-mix(in srgb, var(--fg) 12%, var(--bg)); }
+.pdf-container:focus { outline: none; }
+.pdf-scroll > .wb-message { position: absolute; left: 0; right: 0; top: 0; max-height: calc(100% - 48px); overflow: auto; box-sizing: border-box; margin: 24px 16px; margin-inline: max(16px, calc(50% - 280px)); }
+.pdf-failed p { margin: 0 0 8px; }
+.pdf-failed-url { word-break: break-all; font-size: 12px; color: var(--muted); }
+.pdf-failed-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.wb-message .button.primary, .wb-message a.button.primary { padding: 6px 14px; font-weight: 600; }
+.pdf-pins { width: 190px; flex: none; overflow: auto; border-right: 1px solid var(--border); background: var(--bar); padding: 6px; display: flex; flex-direction: column; gap: 2px; }
+.pdf-pins > div { padding: 2px 4px 6px; font-size: 12px; }
+.pdf-pins button { text-align: left; border: none; background: transparent; padding: 3px 6px; border-radius: 4px; font-size: 12px; color: var(--fg); }
+.pdf-pins button:hover { background: var(--soft); }
+.pin-num { display: inline-block; min-width: 2.2em; color: var(--muted); font-variant-numeric: tabular-nums; }
+
+/* Browser */
+.browser-address { flex: 1 1 240px; min-width: 0; }
+.browser-nav, .browser-shops { display: flex; align-items: center; gap: 4px; }
+.browser-nav button { min-width: 2.2em; }
+.browser-partbar { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; padding: 5px 8px; border-bottom: 1px solid var(--border); background: color-mix(in srgb, var(--accent) 10%, var(--bar)); }
+.browser-partbar strong { word-break: break-all; }
+.browser-partbar button.primary { margin-left: auto; background: var(--accent); color: var(--bar); border-color: var(--accent); }
+.page-card { margin: 24px 16px; margin-inline: max(16px, calc(50% - 280px)); }
+.page-card-title { margin: 0 0 4px; font-size: 16px; word-break: break-word; }
+.page-card-url { margin: 0 0 8px; font-size: 12px; color: var(--muted); word-break: break-all; }
+.page-card-part { margin: 0 0 12px; }
+.page-card-actions { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 12px; }
+.wb-message a.button.big { padding: 10px 28px; font-size: 15px; }
+.page-card-why { margin: 0; font-size: 12px; }
+.browser-address input { flex: 1; }
+.browser-body { flex-direction: column; }
+.browser-view { flex: 1; width: 100%; border: none; display: flex; }
+.browser-title { padding: 2px 8px; font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+/* Table */
+.table-scroll { overflow: auto; display: block; }
+.data-table { border-collapse: collapse; font-size: 12px; min-width: 100%; }
+.data-table th { position: sticky; top: 0; z-index: 1; background: var(--bar); border-bottom: 1px solid var(--border); text-align: left; padding: 0; }
+.data-table th button { width: 100%; text-align: left; border: none; background: transparent; padding: 5px 8px; font-weight: 600; color: var(--fg); white-space: nowrap; border-radius: 0; }
+.data-table td { padding: 3px 8px; border-bottom: 1px solid var(--border); white-space: nowrap; max-width: 420px; overflow: hidden; text-overflow: ellipsis; }
+.data-table td.num { font-variant-numeric: tabular-nums; }
+.data-table td.editable { cursor: text; }
+.data-table td.editable:hover { background: var(--soft); }
+.data-table td input { width: 100%; min-width: 8em; font: inherit; }
+.data-table tr:hover td { background: color-mix(in srgb, var(--accent) 5%, transparent); }
+
+/* Plot */
+.plot-box { display: block; padding: 4px 8px; }
+.plot-box .uplot { font-family: inherit; color: var(--fg); }
+.plot-box .u-legend { font-size: 12px; }
+/* D0123: signal browser, stacked strips, popovers. Buttons and toggles are style.css's .chip / .mini; this is layout only. */
+.plot-seg { display: inline-flex; align-items: center; gap: 3px; padding: 0 4px; border-left: 1px solid var(--border); }
+.plot-seg > .muted { margin-right: 2px; font-size: 12px; }
+.plot-main { flex-direction: row; }
+.plot-signals { width: 230px; flex: none; display: flex; flex-direction: column; gap: 4px; padding: 6px 0; border-right: 1px solid var(--border); background: var(--bar); overflow: hidden; }
+.plot-signals input[type="search"] { margin: 0 6px; }
+.plot-saveall { display: flex; flex-direction: column; gap: 4px; margin: 0 6px; padding: 6px 8px; font-size: 12px; border-radius: 8px; background: var(--soft); }
+.plot-saveall button { align-self: flex-start; }
+.sig-tree, .sig-tree ul { list-style: none; margin: 0; padding: 0; }
+.sig-tree { flex: 1; overflow: auto; font-size: 12px; }
+.sig-tree .tree-dir, .sig-tree .tree-file { padding-top: 2px; padding-bottom: 2px; }
+.sig-row { display: flex; align-items: center; }
+.sig-row .tree-dir { flex: 1; min-width: 0; }
+.sig-all { visibility: hidden; margin-right: 6px; }
+.sig-row:hover .sig-all { visibility: visible; }
+/* The colour square of a ticked signal (D0501): opens its style card. */
+.sig-swatch { width: 11px; height: 11px; flex: none; padding: 0; border-radius: 3px; border: 1px solid var(--border); cursor: pointer; }
+.sig-swatch.off { background: color-mix(in srgb, var(--muted) 35%, transparent); cursor: default; }
+.sig-swatch.on, .sig-swatch:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.sig-source > .sig-row .tree-name { font-weight: 600; }
+.sig-kind, .sig-params { margin-left: 6px; font-size: 11px; font-weight: 400; white-space: nowrap; }
+.sig-tree .tree-size.muted { font-style: italic; }
+.plot-measure-row { display: flex; align-items: center; }
+.plot-measure-row .tree-file { flex: 1; min-width: 0; text-align: left; border: none; background: none; color: inherit; font: inherit; cursor: pointer; font-variant-numeric: tabular-nums; }
+.plot-measure-row.on .tree-file { background: color-mix(in srgb, var(--accent) 22%, transparent); }
+.sig-leaf.unsaved, .sig-folder.unsaved > .sig-row { opacity: 0.45; }
+.sig-leaf.unsaved .tree-file { cursor: not-allowed; }
+.sig-none { font-size: 12px; padding: 4px 12px; }
+.plot-strips { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; overflow-x: hidden; overflow-y: auto; }
+/* f3 (D0505): a strip never shrinks below its chips plus a usable plot (flex-basis auto: its chip row, however many
+   lines it wraps to, sits above the plot); below that the strips scroll instead of squeezing. */
+.plot-strip { position: relative; flex: 1 0 auto; min-height: 170px; display: flex; flex-direction: column; }
+.plot-strip + .plot-strip { border-top: 1px solid var(--border); }
+.plot-chart { flex: 1; min-height: 130px; overflow: hidden; } /* room for a plot area under the x axis, however many chips (D0464) */
+.plot-legend { flex: none; display: flex; flex-wrap: wrap; gap: 4px; padding: 3px 4px; align-items: center; position: relative; z-index: 1; user-select: none; -webkit-user-select: none; }
+.plot-chip .plot-path { font-family: ui-monospace, monospace; font-size: 12px; }
+.sig-swatch.unticked { opacity: 0.55; }
+.sig-leaf .sig-badge { margin-right: 4px; }
+.plot-alias-card { min-width: 260px; }
+.plot-chip { display: inline-flex; align-items: center; gap: 5px; cursor: grab; user-select: none; }
+.plot-chip i { width: 14px; height: 3px; display: inline-block; border-radius: 2px; }
+.plot-chip.hidden { opacity: 0.5; text-decoration: line-through; }
+.plot-chip small { color: var(--muted); }
+.plot-x { padding: 0 5px; line-height: 1.1; }
+.plot-strip-x { margin-left: auto; }
+.plot-newstrip { flex: none; text-align: center; font-size: 11px; color: var(--muted); padding: 3px; border: 1px dashed var(--border); border-radius: 8px; }
+.plot-boxzoom { position: absolute; display: none; pointer-events: none; background: color-mix(in srgb, var(--accent) 15%, transparent); border: 1px solid var(--accent); border-radius: 3px; }
+.plot-pop { position: absolute; z-index: 20; display: flex; flex-direction: column; gap: 6px; min-width: 190px; padding: 10px 12px; border-radius: 10px; border: 1px solid var(--border); background: var(--bar); box-shadow: 0 6px 24px #0003; font-size: 12px; }
+.plot-pop label { display: flex; align-items: center; gap: 6px; justify-content: space-between; }
+.plot-pop label:has(input[type="checkbox"]) { justify-content: flex-start; }
+.plot-swatches { display: flex; gap: 4px; }
+.plot-swatch { width: 18px; height: 18px; padding: 0; }
+@media (max-width: 600px) { .plot-signals { width: 160px; } }
+
+/* Part search (D0101): the Table tab with a search box, Keys, Use this part */
+.parts-panel .parts-query { flex: 1; min-width: 220px; }
+.parts-status { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 6px 8px; font-size: 12px; border-bottom: 1px solid var(--border); }
+.parts-table td.parts-actions { display: flex; gap: 4px; overflow: visible; }
+.parts-table td.parts-actions button { padding: 1px 8px; font-size: 12px; }
+.parts-table td.parts-actions button.primary:not(:disabled) { background: var(--accent); color: var(--bar); border-color: var(--accent); }
+.parts-table td.stale { color: #d55e00; }
+.parts-table tr.open td { background: color-mix(in srgb, var(--accent) 8%, transparent); }
+.parts-table tr.parts-detail > td { white-space: normal; max-width: none; padding: 6px 12px 10px 32px; background: var(--bar); }
+.parts-offers .data-table { min-width: 0; }
+.parts-offers tr.best td { font-weight: 600; }
+.parts-params { margin-top: 6px; line-height: 1.5; }
+.parts-keys { display: flex; flex-direction: column; gap: 10px; padding: 8px 10px; border-bottom: 1px solid var(--border); background: var(--bar); font-size: 12px; max-height: 50%; overflow: auto; }
+.parts-key { display: flex; flex-direction: column; gap: 4px; }
+.parts-key-fields { display: flex; flex-wrap: wrap; gap: 6px; }
+.parts-key-fields input { min-width: 180px; }
+.parts-keys .error-text, .parts-panel .error-text { color: #d55e00; }
+.th-pad { display: inline-block; width: 7.5em; }
+
+/* Interconnect table (D0126): layout only; buttons, chips and badges are the shared ones in style.css */
+.interconnect .ic-group { margin: 10px 8px 4px; }
+.interconnect tr.selected { background: color-mix(in srgb, var(--accent) 18%, transparent); }
+.interconnect tbody tr[data-conn], .interconnect tbody tr[data-pin] { cursor: pointer; }
+
+/* Datasheet tables beside the PDF (D0135, D0136): layout only; buttons, chips and inputs are the shared ones (style.css). */
+.ds-pane { width: min(46%, 560px); flex: none; overflow: auto; border-left: 1px solid var(--border); background: var(--bar); padding: 8px; display: flex; flex-direction: column; gap: 6px; font-size: 12px; }
+.ds-head { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+.ds-tabs { display: flex; gap: 4px; flex-wrap: wrap; }
+.ds-msg { font-size: 12px; }
+.ds-table { border-collapse: collapse; width: 100%; }
+.ds-table th { text-align: left; font-weight: 600; color: var(--muted); padding: 2px 3px; border-bottom: 1px solid var(--border); position: sticky; top: 0; background: var(--bar); }
+.ds-table td { padding: 1px 2px; border-bottom: 1px solid color-mix(in srgb, var(--border) 50%, transparent); vertical-align: top; }
+.ds-table td input:not([type]) { width: 100%; min-width: 3em; border: 1px solid transparent; background: transparent; color: var(--fg); font: inherit; padding: 1px 3px; border-radius: 4px; }
+.ds-table td input:not([type]):focus { border-color: var(--accent); background: var(--bg); outline: none; }
+.ds-table tr.ds-ai td:nth-child(2) { box-shadow: inset 3px 0 0 var(--accent); }
+.ds-table tr.ds-human td:nth-child(2) { box-shadow: inset 3px 0 0 var(--muted); }
+.ds-table tr.bad td, .ds-checks li.bad { color: var(--bad); }
+.ds-checks { margin: 0; padding-left: 4px; list-style: none; }
+.ds-checks li.warn { color: var(--warn); }
+.ds-rows, .ds-sym, .ds-model, .ds-figs { display: flex; flex-direction: column; gap: 6px; align-items: flex-start; }
+.ds-sym > *, .ds-model > * { max-width: 100%; }
+.ds-svg { background: #fff; border: 1px solid var(--border); border-radius: 6px; width: min(100%, 360px); height: auto; max-height: 320px; }
+.ds-fig { border: 1px solid var(--border); border-radius: 8px; padding: 6px; display: flex; flex-direction: column; align-items: flex-start; gap: 4px; width: 100%; box-sizing: border-box; }
+.ds-fig > input, .ds-fig > select { align-self: stretch; }
+.ds-mark { position: absolute; border: 2px solid var(--accent); border-radius: 4px; background: color-mix(in srgb, var(--accent) 12%, transparent); pointer-events: none; z-index: 5; }
+.ds-picking .page { cursor: crosshair; }
+/* Footprint tab (D0242, D0244): ours filled, theirs outlined over it; theme colours only. */
+.ds-fp { display: flex; flex-direction: column; gap: 6px; align-items: flex-start; }
+.ds-fp > * { max-width: 100%; }
+.ds-table tr.warn td { color: var(--warn); }
+.fp-pair { display: flex; gap: 8px; flex-wrap: wrap; width: 100%; }
+.fp-view { margin: 0; flex: 1 1 200px; min-width: 160px; border: 1px solid var(--border); border-radius: 8px; padding: 4px; background: var(--bg); }
+.fp-view svg { width: 100%; height: 180px; display: block; }
+.fp-axis { stroke: var(--border); stroke-width: 0.02; }
+.fp-ours { fill: color-mix(in srgb, var(--accent) 45%, transparent); stroke: var(--accent); stroke-width: 0.02; }
+.fp-ours.fp-pin1 { stroke: var(--fg); stroke-width: 0.06; }
+.fp-theirs { fill: none; stroke: var(--warn); stroke-width: 0.04; stroke-dasharray: 0.1 0.06; }
+
+/* Parts panel: a pasted or shared product link (D0146) and the distributors' own sites */
+.parts-link { display: flex; align-items: stretch; border-bottom: 1px solid var(--border); }
+.parts-link > .browser-partbar { flex: 1; border-bottom: 0; }
+.parts-link > .muted { flex: 1; padding: 5px 8px; }
+.parts-link-actions { display: flex; align-items: center; gap: 4px; padding: 0 8px; background: color-mix(in srgb, var(--accent) 10%, var(--bar)); }
+.parts-shops { display: inline-flex; flex-wrap: wrap; gap: 4px; align-items: center; }
+a.mini { text-decoration: none; display: inline-block; }
+
+/* Browser tile tabs (desktop app, D0146): .chip look from style.css, layout only */
+.browser-tabs { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; padding: 4px 8px 0; }
+.browser-tab { display: inline-flex; align-items: center; gap: 2px; max-width: 220px; padding: 0 4px 0 0; }
+.browser-tab button { border: 0; background: transparent; color: inherit; font: inherit; cursor: pointer; padding: 2px 6px; }
+.browser-tab-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 190px; }
+.browser-tab-close { padding: 0 4px !important; opacity: 0.7; }
+.browser-pages { position: relative; flex: 1; min-height: 0; display: flex; }
+.browser-page { position: absolute; inset: 0; display: flex; }
+.browser-page.hidden { visibility: hidden; pointer-events: none; }
+/* The Plot window (D0464): dot bubble, side legend with sweep columns, kept measurements, big plots. */
+/* .wb fills the window (absolute, inset 0), which is also the containing block the picked-dots bubble needs. */
+/* Out of the plot's way: top right, beside the legend, never over the dots being picked. */
+.plot-big-canvas { position: relative; flex: 1; min-width: 0; padding: 0; overflow: hidden; }
+.plot-big-canvas canvas { display: block; cursor: grab; }
+
+/* The Plot window to M3 (batch 26 d12, d13): the white row's pill and its menu, the bottom toolbar, the empty window. */
+.plot-grow { flex: 1; }
+.plot-panel:focus { outline: none; }
+.plot-what { position: relative; }
+.plot-what .chip.cell { font-weight: 600; }
+.plot-what .plot-when { font-weight: 400; }
+.chip .caret { color: var(--muted); font-size: 10px; }
+.ctx-menu.plot-what-menu { position: absolute; left: 0; top: calc(100% + 4px); z-index: 20; min-width: 260px; max-height: 60vh; overflow: auto; }
+.plot-what-menu button.on, .plot-empty-list button.on { font-weight: 600; }
+.plot-foot { gap: 6px; }
+.plot-foot .plot-seg { display: inline-flex; align-items: center; gap: 3px; }
+.plot-foot .plot-units { display: inline-flex; align-items: center; gap: 4px; }
+.plot-empty-body { flex-direction: column; padding: 14px 16px; gap: 8px; overflow: auto; }
+.plot-empty-list { align-self: flex-start; min-width: 280px; max-width: 560px; }
+.plot-none { padding: 2px 10px; }
+.plot-bar select { width: auto; max-width: 150px; }
+.plot-bar label { white-space: nowrap; }
+
+/* The Plot window (D0501): hover bubble, style card, source menu, strip hint, top title, foot hint. */
+.plot-hover { position: absolute; display: none; z-index: 5; pointer-events: none; white-space: nowrap; padding: 3px 8px; border-radius: 8px; border: 1px solid var(--border); background: var(--bar); color: var(--fg); font-size: 12px; font-variant-numeric: tabular-nums; box-shadow: 0 4px 14px #0002; }
+.plot-style-card { min-width: 220px; gap: 5px; }
+.plot-style-card .plot-swatches { flex-wrap: wrap; align-items: center; }
+.plot-style-card input[type="color"] { width: 22px; height: 20px; padding: 0; border: 1px solid var(--border); border-radius: 4px; background: none; }
+.plot-swatch { width: 16px; height: 16px; padding: 0; border-radius: 4px; border: 1px solid var(--border); cursor: pointer; }
+.plot-swatch.on { outline: 2px solid var(--accent); outline-offset: 1px; }
+.plot-opts { display: flex; align-items: center; gap: 3px; flex-wrap: wrap; }
+.plot-opts > .muted { min-width: 40px; }
+.plot-opt { padding: 0 7px; line-height: 1.5; font-size: 12px; }
+.plot-key-glyph { font-size: 11px; line-height: 1; }
+.plot-chip.loading { opacity: 0.6; }
+.plot-strip-hint { margin-left: auto; font-size: 11px; user-select: none; -webkit-user-select: none; }
+.plot-strip-hint + .plot-strip-x { margin-left: 4px; }
+.plot-title { font-size: 13px; padding: 0 4px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 50%; }
+.plot-title .plot-when { font-weight: 400; }
+.plot-foot .plot-hint { font-size: 11.5px; padding-left: 4px; }
+.plot-source-menu { z-index: 40; min-width: 200px; }
+.plot-offset { position: absolute; left: 12px; top: 80px; }
+.plot-panel[data-measuring="1"] .u-over { cursor: crosshair; }
+.plot-import .ctx-menu.plot-what-menu { left: auto; right: 0; }
+/* The Alias card (D0505): its field takes the row; Set and Clear sit together. */
+.plot-alias-card label { justify-content: flex-start; }
+.plot-alias-card label input { flex: 1; min-width: 0; }
+.plot-alias-card .row { display: flex; gap: 6px; }

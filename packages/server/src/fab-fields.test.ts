@@ -1,0 +1,44 @@
+/** Dry run 2 (D0409): the JLC BOM takes each part's LCSC number from the schematic, bound after the board was made. */
+import { JLC_2LAYER, LAYOUT_SCHEMA_VERSION, type Layout, boardFromLayout, jlcAssembly } from "@zhinu/board";
+import { expect, it } from "vitest";
+import { jlcFolder, withSchematicFields } from "./fab-package.ts";
+
+it("schematic fields (LCSC, MPN) go onto the footprints for the BOM; the board's own fields and the layout stay", () => {
+  const db: Layout = {
+    layoutSchemaVersion: LAYOUT_SCHEMA_VERSION, technology: JLC_2LAYER, top: "board", source: { format: "zhinu", files: [] }, warnings: [],
+    cells: [
+      { name: "R_0603", shapes: [], instances: [], pads: [{ number: "1", kind: "smd", shape: "rect", at: { x: -800_000, y: 0 }, rotation: 0, size: { w: 800_000, h: 900_000 }, layers: ["F.Cu"], otherLayers: [] }] },
+      { name: "board", shapes: [], vias: [], instances: [{ name: "R1", cell: "R_0603", at: { x: 5e6, y: 5e6 }, rotation: 0, mirror: false, mag: 1, pcb: { side: "top", value: "1k", nets: ["A"], labels: [], models: [], dnp: false, testPoint: false, fields: { Footprint: "Resistor_SMD:R_0603_1608Metric" } } }] },
+    ],
+  };
+  const project = { sheets: { s: { symbols: [{ fields: { Reference: "R1", Value: "1k", LCSC: "C21190", MPN: "0603WAF1001T5E", Description: "generic words", "Sim.Device": "R" }, annotations: [{ reference: "R1" }] }] } } };
+  expect(jlcAssembly(boardFromLayout(db)).noLcsc).toEqual(["R1"]);
+  const withFields = withSchematicFields(db, project);
+  expect(jlcAssembly(boardFromLayout(withFields)).bom[0]).toMatchObject({ lcsc: "C21190" });
+  const fields = withFields.cells[1]!.instances[0]!.pcb!.fields!;
+  expect(fields).toMatchObject({ LCSC: "C21190", MPN: "0603WAF1001T5E", Footprint: "Resistor_SMD:R_0603_1608Metric" });
+  expect(fields["Description"]).toBeUndefined();
+  expect(fields["Sim.Device"]).toBeUndefined();
+  expect(db.cells[1]!.instances[0]!.pcb!.fields).toEqual({ Footprint: "Resistor_SMD:R_0603_1608Metric" });
+});
+
+it("a config's dropped parts (\"none\") are DNP on the JLC board, only for a config (review of g10)", () => {
+  const inst = (name: string) => ({ name, cell: "R_0603", at: { x: 5e6, y: 5e6 }, rotation: 0, mirror: false, mag: 1, pcb: { side: "top" as const, value: "1k", nets: ["A"], labels: [], models: [], dnp: false, testPoint: false, fields: {} } });
+  const db: Layout = {
+    layoutSchemaVersion: LAYOUT_SCHEMA_VERSION, technology: JLC_2LAYER, top: "board", source: { format: "zhinu", files: [] }, warnings: [],
+    cells: [
+      { name: "R_0603", shapes: [], instances: [], pads: [{ number: "1", kind: "smd", shape: "rect", at: { x: -800_000, y: 0 }, rotation: 0, size: { w: 800_000, h: 900_000 }, layers: ["F.Cu"], otherLayers: [] }] },
+      { name: "board", shapes: [], vias: [], instances: [inst("R1"), inst("R2"), inst("MH1")] },
+    ],
+  };
+  // R2 is gone from the config's schematic (replaced by none); MH1 is board-only (never on it), so not dropped.
+  const project = { sheets: { s: { symbols: [{ fields: { Reference: "R1", Value: "1k", LCSC: "C21190" }, annotations: [{ reference: "R1" }] }] } } };
+  const dnp = (l: Layout) => Object.fromEntries(l.cells[1]!.instances.map((i) => [i.name, i.pcb!.dnp]));
+  expect(dnp(withSchematicFields(db, project, { dnp: true, dropped: new Set(["R2"]) }))).toEqual({ R1: false, R2: true, MH1: false });
+  expect(dnp(withSchematicFields(db, project, { dropped: new Set(["R2"]) }))).toEqual({ R1: false, R2: false, MH1: false });
+});
+
+it("each config's JLC package has its own folder, so Export BOM… for every Build config keeps them all (review of g10)", () => {
+  expect(jlcFolder()).toBe("jlc");
+  expect(new Set(["WS-A", "WS-B", "low cost/2"].map(jlcFolder))).toEqual(new Set(["jlc-WS-A", "jlc-WS-B", "jlc-low_cost_2"]));
+});

@@ -1,0 +1,163 @@
+/**
+ * What each app supplies to the shared workbench (batch 9 contract, D0224 §4; as built, D0227). The shared
+ * panels never touch a design, a session or a knowledge base directly: Zhinü's adapters go through its
+ * design (`project.overlays`, `dispatch`, the design's whiteboards and chat), Niulang's through the
+ * session's `kb.ink.*`, `kb.whiteboard.*` and chat methods. Both go through the one command API (hard rule 3).
+ *
+ * Changed from the contract by S2 (D0227): `InkMark.at`; `InkStore.change`, `shown`, `editText`,
+ * `undoOther`; `InkStore.describe` is synchronous and gets the place and its view; `WhiteboardStore`
+ * gets `marks` for the drawing on a board; `SlashCommand.run` gets a context; `ChatHost.attachInk` takes the
+ * attachments the ink layer made (pictures and words), and `history` entries may carry attachments.
+ */
+import type { ChatAgentState, ClaudeCodeMode, PermissionAnswer } from "@zhinu/core";
+import type { ChatAttachment, ChatEvent, ChatFocus, ChatList, InkAcross, InkDescription, InkInfo, InkSpace, KbWhiteboard, SavedAttachment, Stroke } from "@zhinu/core";
+import type { DrawTarget } from "./ink/draw-mode.ts";
+import type { ChatItem } from "./chat/chat-store.ts";
+
+/** Where ink can be: Zhinü's spaces and a 3D view (`InkSpace` includes `view` since D0227). */
+export type AnyInkSpace = InkSpace;
+
+/** One ink mark as the ink layer shows it. */
+export interface InkMark {
+  id: string;
+  space: AnyInkSpace;
+  strokes: Stroke[];
+  /** "human" or an agent's model id; agent ink plays back (D0107). For a person, their id. */
+  by: string;
+  origin: "human" | "ai";
+  /** Kept (saved) or only for this session. */
+  kept: boolean;
+  /** When it was drawn (ISO time): "Show the chat" sends what's new in the order it was drawn. */
+  at?: string;
+}
+
+/** Ink to add: one mark's strokes in one place. */
+export type NewInk = Pick<InkInfo, "strokes"> & {
+  space: AnyInkSpace;
+  /** Drawn with the global Draw over a 3D view (Qixi Q0030): kept flat at its camera, not read onto the faces. */
+  flat?: boolean;
+};
+
+export interface InkStore {
+  /** Every mark the app has now; the ink layer filters by its targets' spaces. The same array until marks change. */
+  marks(): InkMark[];
+  /** Called when marks change (any source: this person, an agent, another window). */
+  subscribe(fn: () => void): () => void;
+  add(ink: NewInk, opts: { keep: boolean }): Promise<string>;
+  erase(ids: string[]): Promise<void>;
+  /**
+   * Marks erased and added as one change (one stroke across two places, a moved stroke): the ids of the
+   * added marks, in order. Without it, the ink layer erases, then adds one by one.
+   */
+  change?(c: { erase: string[]; add: NewInk[] }): Promise<string[]>;
+  /** The strokes as shown now (Zhinü: sheet ink follows the part it's anchored to, D0128); default the mark's own. */
+  shown?(mark: InkMark): Stroke[];
+  /** Change the words of Draw text in place (D0175), on the app's undo; without it, the stroke is replaced. */
+  editText?(mark: InkMark, stroke: Stroke, text: string): Promise<void>;
+  /** Undo or redo a step that isn't the ink's own (a sketch on a view, an edited text): the app's undo. */
+  undoOther?(which: "undo" | "redo"): void;
+  /** What the ink in a place marks, in words, for chat ("Ink on the lid, near Standoff 2"): the app's own describer. Default: core `describePlace` with the view's `info`. */
+  describe?(space: AnyInkSpace, marks: InkMark[], target: DrawTarget | undefined): InkDescription;
+}
+
+/**
+ * Strokes drawn across places, each kept once (Qixi Q0030): the session's `kb.ink.across.*`. `available` is false
+ * with no knowledge base (a design folder on its own): then a stroke across windows is kept as one piece per place,
+ * as before.
+ */
+export interface AcrossStore {
+  available(): boolean;
+  /** Every stroke across places, oldest first; the same array until they change. */
+  list(): InkAcross[];
+  subscribe(fn: () => void): () => void;
+  /** Keep one (a new one, or the same id again: redo, a new colour); shown at once, before the session answers. */
+  put(a: Omit<InkAcross, "by" | "at" | "origin">): Promise<void>;
+  remove(ids: string[]): Promise<void>;
+}
+
+export interface WhiteboardStore {
+  /**
+   * The whiteboards shown. `group`: kept elsewhere and shown under that heading (Niulang: the knowledge base's own,
+   * beside an item's, Niulang D0080); none: the store's own (what "the first whiteboard" counts, Zhinü D0348).
+   */
+  list(): Promise<{ id: string; name: string; group?: string }[]>;
+  /** What the whiteboards are with (a design, an item): the shared panel makes a first one once per home (Zhinü D0348). */
+  home?: string;
+  get(id: string): Promise<KbWhiteboard>;
+  /** Saves the whole whiteboard; the store decides how (design command or `kb.whiteboard.put`). */
+  put(board: KbWhiteboard): Promise<void>;
+  rename(id: string, name: string): Promise<void>;
+  remove(id: string): Promise<void>;
+  subscribe?(fn: () => void): () => void;
+}
+
+/** What a slash command can do besides answering: add items to the chat (a card, a picture). */
+export interface SlashContext {
+  /** The whole line as typed (with any reference chips). */
+  typed: string;
+  /** Said with the microphone. */
+  spoken: boolean;
+  say(...items: ChatItem[]): void;
+}
+
+/** A slash command that runs as plain code with no model (hard rule 1). */
+export interface SlashCommand {
+  /** Without the "/". `"*"`: any command no other plugin takes (the app's "unknown command" answer). */
+  name: string;
+  /** One line for `/help`. */
+  help: string;
+  run(args: string, ctx: SlashContext): Promise<{ text: string } | { error: string } | void>;
+}
+
+/** A saved exchange as the chat shows it: `design` / `item` / `place` say where it was asked (D0447; older ones don't). */
+export interface SavedExchange {
+  question: string;
+  answer: string;
+  by: string;
+  at: string;
+  attachments?: SavedAttachment[];
+  design?: string;
+  item?: string;
+  place?: string;
+  /** Step cards the answer made (Zhinü batch 28 e9, D0493), drawn again under it after a reload. */
+  cards?: { cell: string; walkthrough: string }[];
+}
+
+export interface ChatHost {
+  /** Whether a model is set up; without one, only slash commands answer. */
+  status(): { model?: string; ready: boolean; offline?: boolean };
+  /** `focus`: where the person is (D0447), filled in by the chat. */
+  send(text: string, attachments: ChatAttachment[], focus?: ChatFocus): Promise<void>;
+  /** Streamed steps of the answer to this person's question. */
+  onEvent(fn: (e: ChatEvent) => void): () => void;
+  /** Saved transcript to show on open. */
+  history(): Promise<SavedExchange[]>;
+  slashCommands: SlashCommand[];
+  /** Ink the person sends to chat ("what's this?"): pictures cropped round it and its words, one per place. */
+  attachInk?(list: ChatAttachment[]): void;
+  /** Past chats (Zhinü D0315): with it, the chat has a ☰ list to reopen, rename and delete them. */
+  chats?: ChatChatsHost;
+  /** Claude Code in the chat (Qixi Q0015): its permission cards and its mode (`chat.permission`, `chat.agent`). */
+  agent?: ChatAgentHost;
+}
+
+/** The chat agent's own state (Qixi Q0015), as the chat and the session map use it. */
+export interface ChatAgentHost {
+  answer(id: string, answer: PermissionAnswer): Promise<void>;
+  /** This window's agent: provider, Claude Code's mode, cards waiting; with `mode`, sets it for this chat. */
+  state(mode?: ClaudeCodeMode): Promise<ChatAgentState>;
+}
+
+/** Shows a waiting card in the chat (the session map's "1 waiting", Qixi Q0015): scrolled into view and flashed. */
+export const SHOW_PERMISSION_EVENT = "qixi-show-permission";
+
+/** The session's folder of chats (D0315), as the ☰ list uses it: `chat.list`, `chat.open`, `chat.rename`, `chat.delete`, `chat.reset`. */
+export interface ChatChatsHost {
+  list(query?: string): Promise<ChatList>;
+  /** Chats are named by id alone (Qixi Q0019: a chat belongs to no cell). */
+  open(id: string): Promise<SavedExchange[]>;
+  rename(id: string, title: string): Promise<unknown>;
+  remove(id: string): Promise<unknown>;
+  /** New chat: the old one stays in the list. */
+  reset(): Promise<unknown>;
+}

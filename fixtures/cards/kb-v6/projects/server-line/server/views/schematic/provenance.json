@@ -1,0 +1,18 @@
+{
+  "c0af2cb2-da46-43e8-9fe1-d8480f3314ca": {
+    "createdAt": "2026-12-06T10:35:12.649Z",
+    "createdBy": {
+      "id": "fixture",
+      "kind": "human",
+      "role": "engineer"
+    },
+    "origin": "human",
+    "txn": 1,
+    "verification": {
+      "history": [],
+      "level": "unverified",
+      "stale": false
+    },
+    "why": "place card-a as a block"
+  }
+}

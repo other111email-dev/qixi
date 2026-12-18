@@ -1,0 +1,5 @@
+{
+  "description": "Expected simulation results (hand-calculated): non-inverting gain 1 + R2/R1 = 2 with the ideal op-amp stand-in, so 1 V in gives 2 V out; the inverting input follows the input (1 V).",
+  "standIns": { "U1": "opamp" },
+  "op": { "/IN": 1, "/OUT": 2, "Net-(U1A--)": 1 }
+}

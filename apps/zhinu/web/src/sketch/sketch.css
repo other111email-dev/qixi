@@ -1,0 +1,17 @@
+/* Sketches drawn on the views (D0077): blocks and links over the schematic sheet. */
+.sheet-blocks { position: absolute; inset: 0; pointer-events: none; overflow: hidden; z-index: 5; }
+.sheet-blocks-svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
+.sheet-blocks .sketch-block rect { fill: color-mix(in srgb, var(--accent) 6%, transparent); stroke: var(--accent); stroke-width: 1.5; stroke-dasharray: 6 4; }
+.sheet-blocks .sketch-block.unnamed rect { stroke-dasharray: 2 4; }
+.sheet-blocks text { fill: var(--accent); font: 600 12px system-ui, sans-serif; paint-order: stroke; stroke: var(--bg); stroke-width: 3px; }
+.sheet-blocks .sketch-block.unnamed text { font-style: italic; font-weight: 400; }
+.sheet-blocks .role { font-weight: 400; fill: var(--muted); }
+.sheet-blocks .sketch-link polyline { fill: none; stroke: var(--accent); stroke-width: 1.5; }
+.sheet-blocks #sheet-arrow path { fill: var(--accent); }
+.sheet-block-fields, .sheet-link-fields { position: absolute; display: flex; gap: 2px; align-items: center; pointer-events: auto; }
+.sheet-link-fields { transform: translateX(-50%); }
+.sheet-block-fields input, .sheet-link-fields input { min-width: 0; font: inherit; font-size: 12px; padding: 2px 4px; border: 1px solid var(--accent); border-radius: 8px; background: var(--bg); color: var(--fg); }
+.sheet-block-fields input.label { flex: 1; font-weight: 600; }
+.sheet-block-fields input.role { width: 7em; flex: none; }
+.sheet-link-fields input { width: 6em; }
+.sheet-block-fields button, .sheet-link-fields button { min-width: 22px; min-height: 22px; padding: 0 4px; font-size: 12px; border: 1px solid var(--border); border-radius: 8px; background: var(--bg); color: var(--fg); cursor: pointer; }

@@ -1,0 +1,18 @@
+(version 1)
+# --- Zhinü technology rules (the board's fab minimums; replaced on every export) ---
+(rule "jlc-2layer-1.6mm npth-drill"
+  (constraint hole_size (min 0.5mm))
+  (condition "A.Type == 'Pad' && !A.isPlated()"))
+(rule "jlc-2layer-1.6mm pad-hole-to-hole"
+  (constraint hole_to_hole (min 0.45mm))
+  (condition "A.Type == 'Pad' && B.Type == 'Pad' && A.isPlated() && B.isPlated()"))
+(rule "jlc-2layer-1.6mm pad-to-silk F.Mask"
+  (constraint silk_clearance (min 0.15mm))
+  (layer "F.Mask"))
+(rule "jlc-2layer-1.6mm pad-to-silk B.Mask"
+  (constraint silk_clearance (min 0.15mm))
+  (layer "B.Mask"))
+(rule "jlc-2layer-1.6mm plated-slot"
+  (constraint hole_size (min 0.5mm))
+  (condition "A.Type == 'Pad' && A.isPlated() && A.Hole_Shape == 'Oblong'"))
+# --- end of Zhinü technology rules ---

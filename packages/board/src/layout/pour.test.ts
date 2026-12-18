@@ -1,0 +1,157 @@
+import { describe, expect, it } from "vitest";
+import { boardOutline, collectDrcItems, fillZones, resolveRules, runDrc, smoothCorners, zoneFill } from "./index.ts";
+import { JLC_2LAYER } from "./tech.ts";
+import { LAYOUT_SCHEMA_VERSION, type Layout, type LayoutZone } from "./model.ts";
+import { area, featureDistance, fracture, normalise, pointInPolys, rectRing, signedArea } from "./poly.ts";
+
+const mm = (v: number) => Math.round(v * 1e6);
+const P = (x: number, y: number) => ({ x: mm(x), y: mm(y) });
+const rect = (x0: number, y0: number, x1: number, y1: number) => [P(x0, y0), P(x1, y0), P(x1, y1), P(x0, y1)];
+
+/** 30 × 20 mm board: R1 (GND, A), R2 (GND, C), a THT pad on GND, a track of A; a GND pour over all of F.Cu. */
+function board(zone: Partial<LayoutZone> = {}, extra: (db: Layout) => void = () => {}): Layout {
+  const db: Layout = {
+    layoutSchemaVersion: LAYOUT_SCHEMA_VERSION,
+    technology: { ...JLC_2LAYER, rules: [] },
+    top: "board",
+    cells: [
+      {
+        name: "R0603", shapes: [], instances: [],
+        pads: [
+          { number: "1", kind: "smd", shape: "rect", at: P(-0.8, 0), rotation: 0, size: { w: mm(0.8), h: mm(0.9) }, layers: ["F.Cu"] },
+          { number: "2", kind: "smd", shape: "rect", at: P(0.8, 0), rotation: 0, size: { w: mm(0.8), h: mm(0.9) }, layers: ["F.Cu"] },
+        ],
+      },
+      {
+        name: "TP", shapes: [], instances: [],
+        pads: [{ number: "1", kind: "tht", shape: "circle", at: P(0, 0), rotation: 0, size: { w: mm(1.7), h: mm(1.7) }, drill: { w: mm(1), h: mm(1) }, layers: ["F.Cu", "B.Cu"] }],
+      },
+      {
+        name: "board",
+        shapes: [
+          { layer: "Edge.Cuts", purpose: "outline", geom: { type: "polygon", points: rect(0, 0, 30, 20), width: mm(0.1), filled: false } },
+          { id: "t1", layer: "F.Cu", net: "A", purpose: "track", geom: { type: "path", points: [P(5.8, 10), P(10, 10)], width: mm(0.25), ends: "round" } },
+        ],
+        instances: [
+          { name: "R1", cell: "R0603", at: P(5, 10), rotation: 0, mirror: false, mag: 1, pcb: { side: "top", value: "", nets: ["GND", "A"], labels: [], models: [], dnp: false, testPoint: false } },
+          { name: "R2", cell: "R0603", at: P(20, 10), rotation: 0, mirror: false, mag: 1, pcb: { side: "top", value: "", nets: ["GND", "C"], labels: [], models: [], dnp: false, testPoint: false } },
+          { name: "TP1", cell: "TP", at: P(15, 5), rotation: 0, mirror: false, mag: 1, pcb: { side: "top", value: "", nets: ["GND"], labels: [], models: [], dnp: false, testPoint: false } },
+        ],
+        vias: [],
+        zones: [{ net: "GND", layers: ["F.Cu"], fills: [], outline: rect(0.5, 0.5, 29.5, 19.5), clearance: mm(0.3), minWidth: mm(0.25), ...zone } as LayoutZone],
+      },
+    ],
+    source: { format: "zhinu", files: [] },
+    warnings: [],
+  };
+  extra(db);
+  return db;
+}
+const topOf = (db: Layout) => db.cells.find((c) => c.name === db.top)!;
+
+describe("poly.fracture (D0286)", () => {
+  it("joins holes to the outside with a slit; the area stays the same", () => {
+    const p = normalise([rectRing(0, 0, 100, 100), rectRing(20, 20, 40, 40).reverse(), rectRing(60, 50, 80, 70).reverse()]);
+    const rings = fracture(p);
+    expect(rings).toHaveLength(1);
+    expect(Math.abs(signedArea(rings[0]!) - area(p))).toBeLessThan(1);
+    expect(pointInPolys(rings, { x: 30, y: 30 }, false)).toBe(false);
+    expect(pointInPolys(rings, { x: 50, y: 10 }, false)).toBe(true);
+  });
+});
+
+describe("pour filling (D0286, after KiCad's ZONE_FILLER)", () => {
+  it("fills inside the outline and the board, clear of other nets by the zone clearance, joining its own pads by spokes", () => {
+    const db = board();
+    const rules = resolveRules(db);
+    const r = fillZones(db, rules);
+    expect(r.zones).toHaveLength(1);
+    const z = topOf(r.db).zones![0]!;
+    expect(z.filled).toBe(true);
+    const fill = zoneFill(z, "F.Cu");
+    // Most of the 29 × 19 mm outline is copper.
+    expect(area(fill) / 1e12).toBeGreaterThan(29 * 19 * 0.8);
+    expect(area(fill) / 1e12).toBeLessThan(29 * 19);
+    const items = collectDrcItems(r.db);
+    const fillF = { rings: fill, r: 0 };
+    for (const it of items.filter((i) => i.layer === "F.Cu" && i.kind !== "zone" && i.net !== "GND")) {
+      expect(featureDistance(fillF, it.feature).d).toBeGreaterThanOrEqual(mm(0.3) - rules.maxError);
+    }
+    // GND pads: thermal (4 spokes each on R1.1, R2.1, TP1), touching the fill; the spoke of R1.1 and of R2.1
+    // that points at the other pad of the resistor ends in that pad's clearance and is dropped (as KiCad's).
+    expect(r.zones[0]!.thermalPads).toBe(3);
+    expect(r.zones[0]!.spokes).toBe(10);
+    expect(r.zones[0]!.spokesDropped).toBe(2);
+    for (const it of items.filter((i) => i.layer === "F.Cu" && i.kind === "pad" && i.net === "GND")) expect(featureDistance(fillF, it.feature).d).toBeLessThanOrEqual(0);
+    // Our own DRC finds no clearance problem from the fill, and GND is one piece.
+    const drc = runDrc(r.db, rules, { checks: ["clearance", "copper_edge_clearance", "unconnected_items"] });
+    expect(drc.findings.filter((f) => f.items.some((i) => i.id.startsWith("zone")))).toEqual([]);
+    expect(r.text).toMatch(/Zone 1 \(GND\) on F\.Cu: .* mm² in 1 piece, 3 thermal pads \(10 spokes, 2 dropped\)/);
+  });
+
+  it("solid connection has no spokes and no relief gap; none keeps the clearance", () => {
+    const full = fillZones(board({ connect: "full" }), resolveRules(board()));
+    expect(full.zones[0]!.spokes).toBe(0);
+    const fillF = { rings: zoneFill(topOf(full.db).zones![0]!, "F.Cu"), r: 0 };
+    const pad = collectDrcItems(full.db).find((i) => i.kind === "pad" && i.owner === "TP1" && i.layer === "F.Cu")!;
+    expect(featureDistance(fillF, pad.feature).d).toBeLessThanOrEqual(0);
+    const none = fillZones(board({ connect: "none" }), resolveRules(board()));
+    const fillN = { rings: zoneFill(topOf(none.db).zones![0]!, "F.Cu"), r: 0 };
+    expect(featureDistance(fillN, pad.feature).d).toBeGreaterThanOrEqual(mm(0.3) - mm(0.01));
+  });
+
+  it("removes islands (always), keeps them marked (never), and keeps all when every piece is an island", () => {
+    // A wall of net A track across the board cuts off the right side, which has no GND item... except R2.1 is there: move R2 to the left.
+    const wall = (db: Layout) => {
+      topOf(db).shapes.push({ id: "w", layer: "F.Cu", net: "A", purpose: "track", geom: { type: "path", points: [P(25, 0), P(25, 20)], width: mm(0.5), ends: "round" } });
+      topOf(db).instances[1]!.at = P(10, 15);
+    };
+    const always = fillZones(board({}, wall), resolveRules(board()));
+    expect(always.zones[0]!.islandsRemoved).toBe(1);
+    expect(always.zones[0]!.pieces).toBe(1);
+    const never = fillZones(board({ islands: "never" }, wall), resolveRules(board()));
+    expect(never.zones[0]!.islandsKept).toBe(1);
+    expect(topOf(never.db).zones![0]!.fills.filter((f) => f.island)).toHaveLength(1);
+    const lonely = fillZones(board({ net: "NOTHING" }), resolveRules(board()));
+    expect(lonely.zones[0]!.islandsRemoved).toBe(0);
+  });
+
+  it("min width removes necks narrower than it", () => {
+    // Two GND regions joined by a 0.6 mm neck between A tracks: min width 1 mm breaks it.
+    const neck = (db: Layout) => {
+      topOf(db).shapes.push(
+        { id: "n1", layer: "F.Cu", net: "A", purpose: "track", geom: { type: "path", points: [P(12, 0), P(12, 9.2)], width: mm(0.3), ends: "round" } },
+        { id: "n2", layer: "F.Cu", net: "A", purpose: "track", geom: { type: "path", points: [P(12, 10.8), P(12, 20)], width: mm(0.3), ends: "round" } },
+      );
+    };
+    const thin = fillZones(board({ minWidth: mm(0.25), islands: "never" }, neck), resolveRules(board()));
+    const thick = fillZones(board({ minWidth: mm(1.2), islands: "never" }, neck), resolveRules(board()));
+    expect(thin.zones[0]!.pieces).toBe(1);
+    expect(thick.zones[0]!.pieces).toBe(2);
+  });
+
+  it("priority: a higher zone of another net is cleared; keep-outs are cut out", () => {
+    const two = (db: Layout) => {
+      topOf(db).zones!.push(
+        { net: "C", layers: ["F.Cu"], fills: [], outline: rect(22, 2, 28, 8), priority: 1, clearance: mm(0.3) } as LayoutZone,
+        { net: null, layers: ["F.Cu"], fills: [], outline: rect(2, 2, 4, 4), keepout: { tracks: false, vias: false, pads: false, pour: true, footprints: false } } as LayoutZone,
+      );
+    };
+    const r = fillZones(board({}, two), resolveRules(board()));
+    const zs = topOf(r.db).zones!;
+    const gnd = zoneFill(zs[0]!, "F.Cu"), c = zoneFill(zs[1]!, "F.Cu");
+    expect(area(c) / 1e12).toBeGreaterThan(30);
+    expect(featureDistance({ rings: gnd, r: 0 }, { rings: c, r: 0 }).d).toBeGreaterThanOrEqual(mm(0.3) - mm(0.01));
+    expect(pointInPolys(gnd, P(3, 3))).toBe(false);
+    expect(zs[2]!.fills).toEqual([]);
+  });
+
+  it("board outline from Edge.Cuts; corner smoothing", () => {
+    const items = collectDrcItems(board());
+    const o = boardOutline(items)!;
+    expect(area(o) / 1e12).toBeCloseTo(600, 3);
+    const sq = normalise([rectRing(0, 0, mm(10), mm(10))]);
+    expect(area(smoothCorners(sq, "chamfer", mm(1), 1000)) / 1e12).toBeCloseTo(100 - 2, 2);
+    expect(area(smoothCorners(sq, "fillet", mm(1), 1000)) / 1e12).toBeCloseTo(100 - (4 - Math.PI), 1);
+  });
+});

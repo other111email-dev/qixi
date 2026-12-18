@@ -1,0 +1,13 @@
+(footprint "SOT-23_Test"
+	(version 20241229)
+	(generator "zhinu-fixture")
+	(layer "F.Cu")
+	(descr "Made-up SOT-23, 3 pins, test fixture")
+	(tags "SOT-23 transistor")
+	(attr smd)
+	(fp_rect (start -1.9 -1.7) (end 1.9 1.7) (stroke (width 0.05) (type solid)) (fill no) (layer "F.CrtYd"))
+	(fp_rect (start -0.7 -1.45) (end 0.7 1.45) (stroke (width 0.1) (type solid)) (fill no) (layer "F.Fab"))
+	(pad "1" smd rect (at -1.1 -0.95) (size 1.0 0.6) (layers "F.Cu" "F.Mask" "F.Paste"))
+	(pad "2" smd rect (at -1.1 0.95) (size 1.0 0.6) (layers "F.Cu" "F.Mask" "F.Paste"))
+	(pad "3" smd rect (at 1.1 0) (size 1.0 0.6) (layers "F.Cu" "F.Mask" "F.Paste"))
+)

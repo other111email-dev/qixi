@@ -1,0 +1,390 @@
+(kicad_sch
+	(version 20250114)
+	(generator "zhinu-fixture-builder")
+	(generator_version "9.0")
+	(uuid "08d32df4-81c4-4486-87d4-affe46fd13c8")
+	(paper "A4")
+	(lib_symbols
+		(symbol "Device:R"
+			(pin_numbers
+				(hide yes)
+			)
+			(pin_names
+				(offset 0)
+			)
+			(exclude_from_sim no)
+			(in_bom yes)
+			(on_board yes)
+			(property "Reference" "R"
+				(at 2.032 0 90)
+				(effects
+					(font
+						(size 1.27 1.27)
+					)
+				)
+			)
+			(property "Value" "R"
+				(at 0 0 90)
+				(effects
+					(font
+						(size 1.27 1.27)
+					)
+				)
+			)
+			(property "Footprint" ""
+				(at -1.778 0 90)
+				(effects
+					(font
+						(size 1.27 1.27)
+					)
+					(hide yes)
+				)
+			)
+			(property "Datasheet" "~"
+				(at 0 0 0)
+				(effects
+					(font
+						(size 1.27 1.27)
+					)
+					(hide yes)
+				)
+			)
+			(property "Description" "Resistor"
+				(at 0 0 0)
+				(effects
+					(font
+						(size 1.27 1.27)
+					)
+					(hide yes)
+				)
+			)
+			(property "ki_keywords" "R res resistor"
+				(at 0 0 0)
+				(effects
+					(font
+						(size 1.27 1.27)
+					)
+					(hide yes)
+				)
+			)
+			(property "ki_fp_filters" "R_*"
+				(at 0 0 0)
+				(effects
+					(font
+						(size 1.27 1.27)
+					)
+					(hide yes)
+				)
+			)
+			(symbol "R_0_1"
+				(rectangle
+					(start -1.016 -2.54)
+					(end 1.016 2.54)
+					(stroke
+						(width 0.254)
+						(type default)
+					)
+					(fill
+						(type none)
+					)
+				)
+			)
+			(symbol "R_1_1"
+				(pin passive line
+					(at 0 3.81 270)
+					(length 1.27)
+					(name "~"
+						(effects
+							(font
+								(size 1.27 1.27)
+							)
+						)
+					)
+					(number "1"
+						(effects
+							(font
+								(size 1.27 1.27)
+							)
+						)
+					)
+				)
+				(pin passive line
+					(at 0 -3.81 90)
+					(length 1.27)
+					(name "~"
+						(effects
+							(font
+								(size 1.27 1.27)
+							)
+						)
+					)
+					(number "2"
+						(effects
+							(font
+								(size 1.27 1.27)
+							)
+						)
+					)
+				)
+			)
+			(embedded_fonts no)
+		)
+	)
+	(symbol
+		(lib_id "Device:R")
+		(at 40 60 90)
+		(unit 1)
+		(exclude_from_sim no)
+		(in_bom yes)
+		(on_board yes)
+		(dnp no)
+		(uuid "caee7803-efbe-4204-84d0-8fabcf77cb4b")
+		(property "Reference" "R1"
+			(at 40 57 0)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Value" "1k"
+			(at 40 63 0)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Footprint" ""
+			(at 40 60 0)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+				(hide yes)
+			)
+		)
+		(property "Datasheet" ""
+			(at 40 60 0)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+				(hide yes)
+			)
+		)
+		(pin "1"
+			(uuid "41d8327b-2fc4-4228-8ead-8212a8e6d12b")
+		)
+		(pin "2"
+			(uuid "d837bc6c-22e2-4181-8a85-57652c2fb81c")
+		)
+		(instances
+			(project "reused_sheet"
+				(path "/08d32df4-81c4-4486-87d4-affe46fd13c8"
+					(reference "R1")
+					(unit 1)
+				)
+			)
+		)
+	)
+	(wire
+		(pts
+			(xy 43.81 60)
+			(xy 70 60)
+		)
+		(stroke
+			(width 0)
+			(type default)
+		)
+		(uuid "99a894fa-8120-4cfa-813f-9657ac8e0951")
+	)
+	(wire
+		(pts
+			(xy 70 60)
+			(xy 70 110)
+		)
+		(stroke
+			(width 0)
+			(type default)
+		)
+		(uuid "58da5550-b1c7-497f-8731-19da7c8901a5")
+	)
+	(wire
+		(pts
+			(xy 70 60)
+			(xy 80 60)
+		)
+		(stroke
+			(width 0)
+			(type default)
+		)
+		(uuid "d5e79ff0-0ddd-4bc0-8c87-f6b42a00e6fc")
+	)
+	(wire
+		(pts
+			(xy 70 110)
+			(xy 80 110)
+		)
+		(stroke
+			(width 0)
+			(type default)
+		)
+		(uuid "fe8dc0db-0d7f-467b-801f-2a4839a6e568")
+	)
+	(wire
+		(pts
+			(xy 110.48 60)
+			(xy 130 60)
+		)
+		(stroke
+			(width 0)
+			(type default)
+		)
+		(uuid "0ee603f5-af32-49e9-8f1e-428c2f4a8185")
+	)
+	(label "OUT_A"
+		(at 130 60 0)
+		(effects
+			(font
+				(size 1.27 1.27)
+			)
+			(justify left bottom)
+		)
+		(uuid "ce4813b1-a82d-459d-85af-c1351019e71e")
+	)
+	(junction
+		(at 70 60)
+		(diameter 0)
+		(color 0 0 0 0)
+		(uuid "92459c3c-12c1-4b23-869a-33022e091a1a")
+	)
+	(sheet
+		(at 80 50)
+		(size 30.48 20.32)
+		(exclude_from_sim no)
+		(in_bom yes)
+		(on_board yes)
+		(dnp no)
+		(stroke
+			(width 0)
+			(type solid)
+		)
+		(fill
+			(color 0 0 0 0)
+		)
+		(uuid "48a67460-a45c-4797-8590-29ec82f39a24")
+		(property "Sheetname" "stage_a"
+			(at 80 49 0)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+				(justify left bottom)
+			)
+		)
+		(property "Sheetfile" "stage.kicad_sch"
+			(at 80 71 0)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+				(justify left top)
+			)
+		)
+		(pin "IN" bidirectional
+			(at 80 60 180)
+			(uuid "cd74934a-e342-4dda-8b7c-a079a43339ce")
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+				(justify left)
+			)
+		)
+		(pin "OUT" bidirectional
+			(at 110.48 60 0)
+			(uuid "8b5829e6-330e-4661-865a-85e6e7c20f5a")
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+				(justify left)
+			)
+		)
+		(instances
+			(project "reused_sheet"
+				(path "/08d32df4-81c4-4486-87d4-affe46fd13c8"
+					(page "2")
+				)
+			)
+		)
+	)
+	(sheet
+		(at 80 100)
+		(size 30.48 20.32)
+		(exclude_from_sim no)
+		(in_bom yes)
+		(on_board yes)
+		(dnp no)
+		(stroke
+			(width 0)
+			(type solid)
+		)
+		(fill
+			(color 0 0 0 0)
+		)
+		(uuid "6be933fa-d192-4ac4-8ffa-153afcb3dbbc")
+		(property "Sheetname" "stage_b"
+			(at 80 99 0)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+				(justify left bottom)
+			)
+		)
+		(property "Sheetfile" "stage.kicad_sch"
+			(at 80 121 0)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+				(justify left top)
+			)
+		)
+		(pin "IN" bidirectional
+			(at 80 110 180)
+			(uuid "0e276a56-4ce4-4cc4-843e-d3c048a1b54c")
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+				(justify left)
+			)
+		)
+		(pin "OUT" bidirectional
+			(at 110.48 110 0)
+			(uuid "60b7b1df-c0a4-4cc7-8d71-8a31707c5a8c")
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+				(justify left)
+			)
+		)
+		(instances
+			(project "reused_sheet"
+				(path "/08d32df4-81c4-4486-87d4-affe46fd13c8"
+					(page "3")
+				)
+			)
+		)
+	)
+	(sheet_instances
+		(path "/"
+			(page "1")
+		)
+	)
+	(embedded_fonts no)
+)

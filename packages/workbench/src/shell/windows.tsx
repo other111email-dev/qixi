@@ -1,0 +1,406 @@
+/**
+ * Window buttons and pop-outs, shared by Zhinü and Niulang (batch 11 item 8, Zhinü D0255, Niulang D0025).
+ * Ben, 2026-11-26: "also realized niulang windows still a bit different, missing the pop out, maximize,
+ * buttons etc". Moved here from Zhinü's App.tsx (D0079, D0168) so both tools have the same buttons and
+ * can't drift:
+ *
+ * - In the dock: Pop out (into a separate window, e.g. another monitor), Maximise / Restore, Close.
+ * - In a pop-out: Dock (back where it came from) and Close. Closing the pop-out with the OS's × docks it
+ *   back too: dockview puts the group back into the spot it left (its `beforeunload` / closed-window
+ *   watch), so Dock, the OS × and the app's Dock are one path (D0168).
+ * - Every window (main and pop-outs) zooms on its own (window-zoom.ts), follows the app's light/dark theme
+ *   (dockview copies the stylesheets into a pop-out but not `<html data-theme>`), and gets the app's keys.
+ *
+ * Each app keeps its own extra buttons (Zhinü's Tile sheets, Own window) through `extra`.
+ * Styles: the shared `.dock-actions` in @qixi/ui style.css.
+ */
+import { type DockviewApi, DockviewDefaultTab, type IDockviewHeaderActionsProps, type IDockviewPanelHeaderProps } from "dockview-react";
+import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
+import { installWindowZoom } from "./window-zoom.ts";
+import { popoutWindows } from "./popout-windows.ts";
+import { CHAT_PANEL, chatBar } from "../chat/chat-bar.ts";
+import { ChatTab } from "../chat/ChatTab.tsx";
+import { titleSlots, useTitleClaimed } from "./title-slots.ts";
+import { FILES_PANEL, FilesWindowTab, filesWindow } from "./files-window.tsx";
+import { type Axis, canUnfold, fitTree, type Folded, type GridJson, nextFold, placeOf, sideOf, standingFolds } from "./window-fit.ts";
+
+export type WindowGroup = IDockviewHeaderActionsProps["group"];
+
+/** A popped-out window back into the main window's layout (D0168): close its window; dockview redocks it where it was. */
+export function dockBack(group: WindowGroup): void {
+  const loc = group.api.location;
+  if (loc.type === "popout") loc.getWindow().close();
+}
+
+export interface WindowActionsOptions {
+  /** The pop-out page (each app serves a blank one: `public/popout.html`). */
+  popoutUrl: string;
+  /** Says something short to the person (the app's toast). */
+  toast(text: string): void;
+  /** The app's own buttons, before the shared ones. */
+  extra?: (p: IDockviewHeaderActionsProps) => ReactNode;
+}
+
+export const POPUP_BLOCKED = "The browser blocked the pop-out window. Allow pop-ups for this page (usually an icon in the address bar), then try again.";
+
+/** The dock's `rightHeaderActionsComponent`: the window buttons. */
+export function windowActions(o: WindowActionsOptions): (p: IDockviewHeaderActionsProps) => ReactNode {
+  return function WindowActions(p: IDockviewHeaderActionsProps) {
+    const { containerApi, group } = p;
+    const loc = group.api.location.type;
+    const [max, setMax] = useState(() => loc === "grid" && group.api.isMaximized());
+    useEffect(() => {
+      const sync = () => setMax(loc === "grid" && group.api.isMaximized());
+      const subs = [containerApi.onDidMaximizedGroupChange(sync), containerApi.onDidLayoutChange(sync)];
+      sync();
+      return () => subs.forEach((x) => x.dispose());
+    }, [containerApi, group, loc]);
+    return (
+      <div className="dock-actions">
+        {o.extra?.(p)}
+        {loc === "popout" && (
+          // Dock (D0168): back into the main window's layout, where it came from. Closing the pop-out does that
+          // (dockview puts the group back into the spot it left), so Dock and the window's own × are one path.
+          <button title="Put this window back into the main window's tiled layout" onClick={() => dockBack(group)} aria-label="Dock">Dock</button>
+        )}
+        {loc !== "popout" && (
+          <button
+            className="dock-mid"
+            title="Pop out into a separate window (e.g. another monitor)"
+            onClick={() =>
+              void containerApi.addPopoutGroup(group, { popoutUrl: o.popoutUrl }).then((ok) => {
+                if (!ok) o.toast(POPUP_BLOCKED);
+              })
+            }
+            aria-label="Pop out"
+          >
+            Pop out
+          </button>
+        )}
+        {loc === "grid" && (
+          <button className="dock-max" title={max ? "Back to the tiled layout" : "Fill the whole area"} onClick={() => (group.api.isMaximized() ? group.api.exitMaximized() : group.api.maximize())} aria-label="Maximise" aria-pressed={max}>{max ? "Restore" : "Maximise"}</button>
+        )}
+        <button className="dock-close" title={group.panels.length > 1 ? "Close the tab in front" : "Close this window"} onClick={() => (group.activePanel ?? group.panels[0])?.api.close()} aria-label="Close">Close</button>
+      </div>
+    );
+  };
+}
+
+/** A phone-width window (D0050): every view stacks as tabs there. */
+export const narrowWindow = () => window.innerWidth < 700;
+
+/**
+ * A window's title tab (`defaultTabComponent`): one view per window has no × of its own (the window's
+ * Close does it); windows that hold several tabs give each its own ×, except on a phone (D0050, D0080).
+ */
+export function WindowTab(p: IDockviewPanelHeaderProps) {
+  // The chat's window hands it its dock group, so ☰ can widen the window for the list (batch 24 item 1, D0446).
+  useEffect(() => {
+    if (p.api.id !== CHAT_PANEL) return;
+    const get = () => p.api.group;
+    chatBar.group = get;
+    return () => {
+      if (chatBar.group === get) chatBar.group = undefined;
+    };
+  }, [p.api]);
+  const [many, setMany] = useState(false);
+  const claimed = useTitleClaimed(p.api.id);
+  useEffect(() => {
+    const sync = () => setMany((p.api.group?.panels.length ?? 1) > 1);
+    sync();
+    const sub = p.containerApi.onDidLayoutChange(sync);
+    return () => sub.dispose();
+  }, [p.api, p.containerApi]);
+  // The chat's window: ☰ and the chat's title in the bar (batch 24 item 3, D0446).
+  if (p.api.id === CHAT_PANEL) return <ChatTab {...p} hideClose={!many || narrowWindow()} />;
+  // The Files window: its two tabs, Workspace and Files, in its bar (batch 25 c16, Zhinü D0462).
+  if (p.api.id === FILES_PANEL) return <FilesWindowTab {...p} hideClose={!many || narrowWindow()} />;
+  // A window that draws its own bar (title-slots.ts: a schematic's path, search and find, D0456, D0458).
+  if (claimed) return <OwnBar {...p} hideClose={!many || narrowWindow()} />;
+  return <DockviewDefaultTab {...p} hideClose={!many || narrowWindow()} />;
+}
+
+/** The title tab of a window that draws its own bar: an element for the panel's portal, and the tab's × when it has tabs. */
+function OwnBar(p: IDockviewPanelHeaderProps & { hideClose: boolean }) {
+  const ref = useRef<HTMLElement | null>(null);
+  const id = p.api.id;
+  const set = useCallback((el: HTMLSpanElement | null) => {
+    if (ref.current && ref.current !== el) titleSlots.dropSlot(id, ref.current);
+    ref.current = el;
+    if (!el) return;
+    titleSlots.setSlot(id, el);
+    // Clicks on the bar's own controls (path, search, find, pills) stay theirs: not a drag of the window by its tab and
+    // not the tab's own click. Native, since the panel's portal is outside the tab's React tree.
+    if (!el.dataset.own) {
+      el.dataset.own = "1";
+      const stop = (e: Event) => {
+        if ((e.target as HTMLElement | null)?.closest?.("button, input, a, [role=option], [role=listbox], .own-bar-stop")) e.stopPropagation();
+      };
+      el.addEventListener("pointerdown", stop);
+      el.addEventListener("mousedown", stop);
+      el.addEventListener("dragstart", (e) => {
+        if ((e.target as HTMLElement | null)?.closest?.("input")) e.preventDefault();
+      });
+    }
+  }, [id]);
+  return (
+    <div className="dv-default-tab own-bar-tab" title="">
+      <span className="dv-default-tab-content own-bar" ref={set} />
+      {!p.hideClose && (
+        <button type="button" className="dv-default-tab-action" aria-label="Close tab" onPointerDown={(e) => e.preventDefault()} onClick={(e) => { e.preventDefault(); p.api.close(); }}>
+          ×
+        </button>
+      )}
+    </div>
+  );
+}
+
+/** A pop-out's `<html>` follows the main window's theme (`data-theme`) and carries the app's root classes. */
+const followed = new WeakSet<Window>();
+export function followMainWindow(win: Window, rootClass?: string): void {
+  if (win === window || followed.has(win)) return;
+  followed.add(win);
+  const src = document.documentElement, dst = win.document.documentElement;
+  if (rootClass) dst.classList.add(...rootClass.split(/\s+/).filter(Boolean));
+  const copy = () => {
+    if (src.dataset.theme) dst.dataset.theme = src.dataset.theme;
+    else delete dst.dataset.theme;
+    dst.lang = src.lang;
+  };
+  copy();
+  const watch = new MutationObserver(copy);
+  watch.observe(src, { attributes: true, attributeFilter: ["data-theme", "lang"] });
+  win.addEventListener("pagehide", () => watch.disconnect());
+}
+
+export interface WindowSetup {
+  /** The tool, for remembered zoom levels ("zhinu", "niulang"). */
+  app: string;
+  /** Classes the app's own CSS hangs on `<html>` in a pop-out (Niulang's "niulang"). */
+  rootClass?: string;
+  /** Anything else per window (the app's keys: `installAppKeys`). */
+  each?(win: Window): void;
+  /** A window's minimum width in px by its view's id (batch 36 M, Q0034); undefined keeps the shared default. */
+  minWidth?(panelId: string): number | undefined;
+  /** A window's minimum height in px by its view's id (batch 37 s6, Q0034); undefined keeps the shared default. */
+  minHeight?(panelId: string): number | undefined;
+}
+
+/** The narrowest a window gets beside others (Q0034): the Files window and the chat less, every other window this. */
+export const MIN_WINDOW_WIDTH = 260;
+const SHARED_MINS: Record<string, number> = { [FILES_PANEL]: 180, [CHAT_PANEL]: 240 };
+/** The space between windows (both apps' dock themes: the spaced themes with `gap: 10`). */
+const DOCK_GAP = 10;
+
+/** A view's minimum width: the app's own, else the shared one. */
+export function windowMinWidth(s: Pick<WindowSetup, "minWidth">, panelId: string): number {
+  return s.minWidth?.(panelId) ?? SHARED_MINS[panelId] ?? MIN_WINDOW_WIDTH;
+}
+/** The lowest a window gets with others above or below it (batch 37 s6): its bar and a few lines of what it shows. */
+export const MIN_WINDOW_HEIGHT = 160;
+/** A view's minimum height: the app's own, else the shared one. */
+export function windowMinHeight(s: Pick<WindowSetup, "minHeight">, panelId: string): number {
+  return s.minHeight?.(panelId) ?? MIN_WINDOW_HEIGHT;
+}
+
+/**
+ * Minimum widths and heights, folding and unfolding (batch 36 M, batch 37 s6, Q0034): every window in the main layout
+ * keeps its minimum width and height (a divider drag stops there); when the windows side by side (or stacked) can't all
+ * have theirs, the narrowest (lowest) folds into its neighbour as a tab, until the rest fit. A click on the tab brings it
+ * to the front; dragging the tab out makes it a window again. When room comes back (a window closed, the app window
+ * bigger), a window the app folded unfolds back to where it was, the last folded first; a tab a person made (or a
+ * folded tab the person moved) stays where it is. Pop-outs, floating windows and a maximised window are left alone;
+ * a phone stacks every view as tabs anyway (D0050). Each window's element carries its minimums as `data-min-width` and
+ * `data-min-height` (the e2e reads them), and a folded view's tab carries `data-folded` on the window holding it.
+ */
+export function installWindowFit(api: DockviewApi, s: Pick<WindowSetup, "minWidth" | "minHeight">): { dispose(): void } {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let busy = false;
+  /** The dock's size when the last fit ran. */
+  let seen = { width: -1, height: -1 };
+  /** The folds the app made, oldest first; only these unfold. */
+  let folded: Folded[] = [];
+  const mins = (ids: string[]): Record<Axis, number> => ({
+    width: Math.max(0, ...ids.map((id) => windowMinWidth(s, id))),
+    height: Math.max(0, ...ids.map((id) => windowMinHeight(s, id))),
+  });
+  const groupMins = (g: WindowGroup) => mins(g.panels.map((p) => p.id));
+  // dockview's spaced themes take the gap out of each window's own size, so the size it holds is the minimum plus the gap
+  // (else a window at its limit shows a few px under its minimum).
+  const held = (min: number) => (min ? min + DOCK_GAP : 0);
+  const constrain = (g: WindowGroup) => {
+    const m = narrowWindow() ? { width: 0, height: 0 } : groupMins(g);
+    if (g.element.dataset["minWidth"] !== String(m.width) || g.element.dataset["minHeight"] !== String(m.height)) {
+      g.element.dataset["minWidth"] = String(m.width);
+      g.element.dataset["minHeight"] = String(m.height);
+      g.api.setConstraints({ minimumWidth: held(m.width), minimumHeight: held(m.height) });
+    }
+  };
+  const inGrid = (id: string) => {
+    const g = api.getGroup(id) as WindowGroup | undefined;
+    return g && g.api.location.type === "grid" ? g : undefined;
+  };
+  const trees = (): Record<Axis, ReturnType<typeof fitTree>> => {
+    const grid = (api.toJSON().grid as unknown) as GridJson;
+    const leaf = (axis: Axis) => (id: string) => {
+      const g = api.getGroup(id) as WindowGroup | undefined;
+      return { min: g ? held(groupMins(g)[axis]) : 0, width: g ? (axis === "width" ? g.api.width : g.api.height) : 0 };
+    };
+    return { width: fitTree(grid, leaf("width"), "width"), height: fitTree(grid, leaf("height"), "height") };
+  };
+  /** Marks the windows holding a folded view (the e2e and a person's eye: nothing drawn, just the attribute). */
+  const mark = () => {
+    for (const g of api.groups) {
+      const ids = folded.filter((f) => f.host === g.id).flatMap((f) => f.panels);
+      if (ids.length) g.element.dataset["folded"] = ids.join(" ");
+      else delete g.element.dataset["folded"];
+    }
+  };
+  /** Forgets folds a person undid or changed (standingFolds). */
+  const prune = () => {
+    folded = standingFolds(folded, (id) => inGrid(id)?.panels.map((p) => p.id), (id) => api.getPanel(id) !== undefined);
+  };
+  const fold = (axis: Axis): boolean => {
+    const t = trees();
+    const f = nextFold(t[axis], axis === "width" ? api.width : api.height, 0);
+    if (!f) return false;
+    const from = inGrid(f.group), into = inGrid(f.into);
+    if (!from || !into) return false;
+    // Where it was, before it moves: its own neighbour if that's a single window, then beside the one it folds into.
+    const own = placeOf(t[axis], f.group, axis);
+    const places = [...(own ? [own] : []), { beside: f.into, side: sideOf(axis, true, f.after) }];
+    const front = into.activePanel;
+    const ids = from.panels.map((p) => p.id);
+    // Into the neighbour as tabs, behind the one in front there.
+    for (const p of [...from.panels]) p.api.moveTo({ group: into, position: "center", skipSetActive: true });
+    front?.api.setActive();
+    // Folds that lived in the window that just folded now live in its neighbour.
+    for (const x of folded) if (x.host === f.group) x.host = f.into;
+    folded.push({ panels: ids, host: f.into, places });
+    constrain(into);
+    return true;
+  };
+  const unfold = (): boolean => {
+    for (let i = folded.length - 1; i >= 0; i--) {
+      const f = folded[i]!;
+      const host = inGrid(f.host);
+      if (!host) continue;
+      // Keep at least one view in the host: the views that were there before the fold.
+      if (host.panels.length <= f.panels.length) continue;
+      const place = f.places.find((p) => inGrid(p.beside));
+      if (!place) continue;
+      const m = mins(f.panels);
+      if (!canUnfold(trees(), { width: api.width, height: api.height }, place.beside, place.side, { width: held(m.width), height: held(m.height) }, 0)) continue;
+      const beside = inGrid(place.beside)!;
+      const panels = f.panels.map((id) => api.getPanel(id)).filter((p) => p !== undefined);
+      const [first, ...rest] = panels;
+      if (!first) continue;
+      const front = host.activePanel && !f.panels.includes(host.activePanel.id) ? host.activePanel : undefined;
+      first.api.moveTo({ group: beside, position: place.side, skipSetActive: true });
+      const back = first.group as WindowGroup;
+      for (const p of rest) p.api.moveTo({ group: back, position: "center", skipSetActive: true });
+      first.api.setActive();
+      front?.api.setActive();
+      folded.splice(i, 1);
+      constrain(back);
+      constrain(host);
+      return true;
+    }
+    return false;
+  };
+  const fit = () => {
+    timer = undefined;
+    if (busy) return;
+    busy = true;
+    seen = { width: api.width, height: api.height };
+    try {
+      prune();
+      for (const g of api.groups.filter((g) => g.api.location.type === "grid")) constrain(g);
+      if (narrowWindow() || api.hasMaximizedGroup() || api.width <= 0 || api.height <= 0) return;
+      // At most one move per window and pass: each fold leaves one window fewer, each unfold one more.
+      const n = api.groups.length + folded.length + 1;
+      let folds = 0;
+      for (let i = 0; i < n; i++) {
+        if (fold("width") || fold("height")) folds++;
+        else break;
+      }
+      // Unfold only when this pass folded nothing (no fold and unfold of the same window in one go).
+      if (!folds) for (let i = 0; i < n && unfold(); i++);
+    } finally {
+      mark();
+      busy = false;
+    }
+  };
+  // After the apps' own fix-ups of a new window's width (Zhinü's side windows keep theirs: a setTimeout 0).
+  const later = () => {
+    if (!busy && timer === undefined) timer = setTimeout(fit, 40);
+  };
+  // dockview takes the window's new size a frame or two after the resize event (a ResizeObserver, then a
+  // requestAnimationFrame): on a busy machine the 40 ms timer can run first and see the old size, fold nothing, and
+  // nothing would call it again (batch 38 fixE2E: b37-s6's 1280 px fold missed in the two-worker run). So a fit also
+  // follows the dock's own size, whenever it differs from the size the last fit saw. dockview has no event for its own
+  // size (onDidLayoutChange stays quiet on a resize), but every window it lays out to the new size reports it.
+  const resized = () => {
+    if (api.width !== seen.width || api.height !== seen.height) later();
+  };
+  const sized = new Map<string, { dispose(): void }>();
+  const watch = (g: WindowGroup) => {
+    if (!sized.has(g.id)) sized.set(g.id, g.api.onDidDimensionsChange(resized));
+  };
+  for (const g of api.groups) watch(g as WindowGroup);
+  const subs = [
+    api.onDidAddPanel(later),
+    api.onDidMovePanel(later),
+    api.onDidRemovePanel(later),
+    api.onDidMaximizedGroupChange(later),
+    api.onDidAddGroup((g) => watch(g as WindowGroup)),
+    api.onDidRemoveGroup((g) => {
+      sized.get(g.id)?.dispose();
+      sized.delete(g.id);
+    }),
+  ];
+  window.addEventListener("resize", later);
+  later();
+  return {
+    dispose: () => {
+      subs.forEach((x) => x.dispose());
+      sized.forEach((x) => x.dispose());
+      window.removeEventListener("resize", later);
+      if (timer !== undefined) clearTimeout(timer);
+    },
+  };
+}
+
+/** Zoom, theme and keys in one window, main or pop-out. Safe to call again. */
+export function setUpWindow(win: Window, s: WindowSetup): void {
+  installWindowZoom(win, win === window ? "main" : "popout", s.app);
+  followMainWindow(win, s.rootClass);
+  s.each?.(win);
+}
+
+/**
+ * Sets up every window of this dock from the moment it opens (call in `onReady`): a panel's own effect may
+ * still see the main window when it is moved out. Returns the subscription.
+ */
+export function setUpWindows(api: DockviewApi, s: WindowSetup): { dispose(): void } {
+  setUpWindow(window, s);
+  // The Files window opens on the tab last used in this app (Zhinü D0462).
+  filesWindow.app(s.app);
+  // The window in front for the chat (D0447): the last one used other than the chat itself.
+  const front = api.onDidActivePanelChange(({ panel: p }) => {
+    if (p && p.id !== CHAT_PANEL) chatBar.set({ front: p.title ?? p.id });
+  });
+  // Each pop-out also gets its own Draw canvas (batch 37 s7, D0107 amended): the ink layer draws into the windows listed.
+  const pop = api.onDidAddPopoutGroup(({ window: w }) => {
+    if (!w) return;
+    setUpWindow(w, s);
+    popoutWindows.add(w);
+  });
+  const unpop = api.onDidRemovePopoutGroup(({ window: w }) => {
+    if (w && !api.getPopouts().some((p) => p.window === w)) popoutWindows.remove(w);
+  });
+  for (const p of api.getPopouts()) if (p.window) popoutWindows.add(p.window);
+  // Minimum widths and folding to a tab (batch 36 M, Q0034).
+  const fit = installWindowFit(api, s);
+  return { dispose: () => { front.dispose(); pop.dispose(); unpop.dispose(); fit.dispose(); } };
+}

@@ -1,0 +1,110 @@
+/**
+ * Undo undoes your own changes in Niulang, and says what it undid (Niulang D0107, Zhinü D0362; batch 16 item 17),
+ * through the session on a copy of the ECC83 knowledge base: Ben push/pulls the lid's top, an agent pads a
+ * part elsewhere, Ben's Ctrl+Z takes back his push/pull only. Then an agent pads onto the lid Ben edited:
+ * Ben's undo is refused, naming it; undo anyway takes both in one step; redo brings both back.
+ */
+import { cpSync, existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import type { Server } from "node:http";
+import type { AddressInfo } from "node:net";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { type NiulangSessionMethods, rectangleSketch } from "@niulang/core";
+import { serverEngine } from "@niulang/engine";
+import { type Actor, connectSession, type Methods } from "@zhinu/core";
+import { serve } from "@zhinu/server";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { NIULANG_ADDON_ID, niulangAddon } from "./session-addon.ts";
+import { readStep } from "./step.ts";
+import { readNodeMap as readNodes } from "./view-store.ts";
+// A view file's nodes, loosely typed for the assertions (as JSON.parse gave them before e18).
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+const readNodeMap = (root: string, rel: string) => readNodes(root, rel) as Record<string, any>;
+process.env.ZHINU_AGENT_EDITS = "propose"; // written for Manual mode (D0041); Auto, the default since D0380, has its own tests
+
+const ben: Actor = { kind: "human", id: "Ben" };
+const agent: Actor = { kind: "agent", id: "chat-1", model: "claude-opus-5-5", provider: "anthropic (cloud)", onBehalfOf: "Ben" };
+const join_ = (url: string, a: Actor) => connectSession<Methods & NiulangSessionMethods>(url, a, WebSocket as never);
+const FIXTURE = fileURLToPath(new URL("../../../fixtures/niulang/ecc83-kb", import.meta.url));
+const MECH = "projects/ecc83-pp/ecc83-enclosure/views/3d";
+const LID = "body-ecc83-enclosure-lid";
+const { id: _id, ...plate } = rectangleSketch({ id: "x", width: 20, height: 10 });
+
+describe("undo your own changes in Niulang (D0107)", () => {
+  let dir: string;
+  let url: string;
+  let http: Server;
+  beforeAll(async () => {
+    process.env.ZHINU_FEATURES = NIULANG_ADDON_ID;
+    process.env.ZHINU_CONFIG_DIR = mkdtempSync(join(tmpdir(), "niulang-cfg-"));
+    dir = mkdtempSync(join(tmpdir(), "niulang-undo-"));
+    cpSync(FIXTURE, dir, { recursive: true });
+    http = await serve(0, {}, { workspace: dir, addons: [niulangAddon()] });
+    url = `ws://127.0.0.1:${(http.address() as AddressInfo).port}/rpc`;
+  }, 60_000);
+  afterAll(() => {
+    serverEngine().close();
+    http?.close();
+    delete process.env.ZHINU_FEATURES;
+    rmSync(dir, { recursive: true, force: true });
+  });
+
+  // The lid as it is now: built from its tree into derived/ once it has one (e18), else the STEP brought in.
+  const lidPath = () => (existsSync(join(dir, MECH, "derived/lid.step")) ? `${MECH}/derived/lid.step` : `${MECH}/imported/lid.step`);
+  const lidTop = async () => {
+    const step = await readStep(join(dir, lidPath()));
+    return Math.max(...step.faces.filter((f) => f.surface === "plane" && f.normal![2] > 0.99).map((f) => f.centroid[2]));
+  };
+  const read = (p: string) => readFileSync(join(dir, p), "utf8");
+
+  it("Ben push/pulls the lid, the agent pads another part: Ben's undo takes back his push/pull only", async () => {
+    const b = await join_(url, ben);
+    const g = await join_(url, agent);
+    const lidBefore = read(`${MECH}/imported/lid.step`);
+    const step = await readStep(join(dir, MECH, "imported/lid.step"));
+    const top = step.faces.findIndex((f) => f.surface === "plane" && f.normal![2] > 0.99 && Math.abs(f.centroid[2] - 72) < 1e-3);
+    await b.call("niulang.direct", { op: "push-pull", body: LID, pick: [top], distance: 2 });
+    expect(await lidTop()).toBeCloseTo(74, 5);
+    await g.call("niulang.pad", { item: "bracket", itemTitle: "Bracket", sketch: plate as never, length: 5, reason: "a bracket" });
+    const bracket = read("projects/bracket/bracket/views/3d/3d.jsonl");
+    const r = await b.call("niulang.undo", {});
+    expect(r).toMatchObject({ text: "Undid: push/pull Lid top face 2 mm (you)" });
+    expect(read(`${MECH}/imported/lid.step`)).toBe(lidBefore); // the STEP brought in never changed (source, e18)
+    // The push/pull made the lid's feature tree and its built body (derived/): undone, they go (D0117), the sidecar is back.
+    expect(existsSync(join(dir, `${MECH}/derived/lid.step`))).toBe(false);
+    expect(existsSync(join(dir, `${MECH}/imported/lid.step.json`))).toBe(true);
+    expect(Object.values(readNodeMap(dir, `${MECH}/3d.jsonl`)).some((n) => n.kind === "feature" || n.kind === "body-tree")).toBe(false);
+    expect(read("projects/bracket/bracket/views/3d/3d.jsonl")).toBe(bracket);
+    // Nothing more of Ben's; the agent's pad is the agent's.
+    expect(await b.call("niulang.undo", {})).toBeNull();
+    // Redo per person: Ben's comes back.
+    expect(await b.call("niulang.redo", {})).toMatchObject({ text: "Redid: push/pull Lid top face 2 mm (you)" });
+    expect(await lidTop()).toBeCloseTo(74, 5);
+  }, 240_000);
+
+  it("the agent pads onto the lid Ben edited: Ben's undo is refused with the reason; undo anyway takes both, redo both back", async () => {
+    const b = await join_(url, ben);
+    const g = await join_(url, agent);
+    const before = { lid: read(lidPath()), features: readNodeMap(dir, `${MECH}/3d.jsonl`) };
+    await b.call("niulang.direct", { op: "push-pull", faces: ["Lid top face"], distance: 1 });
+    expect(await lidTop()).toBeCloseTo(75, 5);
+    // A boss on the lid's top, fused into it (a sketch on the top face's plane, centred on it).
+    const top = (await readStep(join(dir, lidPath()))).faces.find((f) => f.surface === "plane" && f.normal![2] > 0.99 && Math.abs(f.centroid[2] - 75) < 1e-3)!;
+    const boss = { ...plate, plane: { origin: [top.centroid[0] - 10, top.centroid[1] - 5, 75], normal: [0, 0, 1], xDir: [1, 0, 0] } };
+    await g.call("niulang.pad", { item: "ecc83-enclosure", body: LID, title: "Boss", sketch: boss as never, length: 3, reason: "a boss on the lid" });
+    const r = await b.call("niulang.undo", {});
+    expect(r?.refused).toMatch(/^Can't undo push\/pull Lid top face 1 mm: Claude has since padded Boss\. Drop that first, or undo anyway \(takes both in one step\)\.$/);
+    expect(r?.refused && r.blocking).toEqual([{ by: "claude-opus-5-5", label: "padded Boss" }]);
+    expect(await lidTop()).toBeCloseTo(78, 5); // nothing changed: the boss is still on top
+    const a = await b.call("niulang.undo", { anyway: true });
+    expect(a).toMatchObject({ text: "Undid: push/pull Lid top face 1 mm (you), and with it padded Boss (Claude)" });
+    expect(read(lidPath())).toBe(before.lid);
+    expect(readNodeMap(dir, `${MECH}/3d.jsonl`)).toEqual(before.features); // with the build results (derived/builds.json, undone with it)
+    // The agent's pad went with it: not the agent's to undo any more.
+    expect(await g.call("niulang.undo", {})).toMatchObject({ text: expect.stringMatching(/^Undid: padded Pad 1 \(you\)/) }); // its earlier bracket pad
+    expect(await b.call("niulang.redo", {})).toMatchObject({ text: "Redid: push/pull Lid top face 1 mm (you), and with it padded Boss (Claude)" });
+    expect(await lidTop()).toBeCloseTo(78, 5);
+    expect(Object.values(readNodeMap(dir, `${MECH}/3d.jsonl`)).some((f) => (f as { title?: string }).title === "Boss")).toBe(true);
+  }, 240_000);
+});

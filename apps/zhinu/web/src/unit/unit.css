@@ -1,0 +1,44 @@
+/* Unit chip and panel (D0070) */
+.unit-wrap { position: relative; min-width: 0; display: inline-flex; }
+.unit-chip { max-width: 260px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); transition: background 0.3s, border-color 0.3s; }
+.unit-chip-set { color: var(--fg); }
+.unit-chip-warn { border-color: #c9a227; }
+.unit-chip-flash { background: color-mix(in srgb, var(--accent) 25%, var(--bg)); border-color: var(--accent); }
+.unit-panel { position: absolute; top: calc(100% + 6px); right: 0; z-index: 30; width: min(440px, calc(100vw - 32px)); max-height: 70vh; overflow: auto; background: var(--bar); border: 1px solid var(--border); border-radius: 14px; box-shadow: 0 8px 28px #0003; padding: 10px 12px; font-size: 13px; display: flex; flex-direction: column; gap: 6px; }
+.unit-panel-head { display: flex; align-items: baseline; gap: 8px; }
+.unit-panel-head .muted { flex: 1; font-size: 11px; }
+.unit-panel h4 { margin: 8px 0 2px; font-size: 12px; text-transform: uppercase; letter-spacing: 0.04em; color: var(--muted); }
+.unit-scan form { display: flex; gap: 4px; }
+.unit-scan input { flex: 1; min-width: 0; font: inherit; padding: 4px 6px; border: 1px solid var(--border); border-radius: 10px; background: var(--bg); color: var(--fg); }
+.unit-video { width: 100%; max-height: 220px; border-radius: 10px; background: #000; margin-top: 6px; }
+.unit-warn { margin: 0; padding: 4px 6px; border-radius: 10px; background: color-mix(in srgb, #c9a227 18%, var(--bar)); }
+.unit-table { width: 100%; border-collapse: collapse; }
+.unit-table th { text-align: left; font-weight: 500; color: var(--muted); padding: 2px 6px 2px 0; width: 80px; vertical-align: top; }
+.unit-table td { padding: 2px 4px 2px 0; vertical-align: top; }
+.unit-edit { font: inherit; width: 100%; min-width: 60px; padding: 1px 4px; border: 1px solid transparent; border-radius: 8px; background: transparent; color: var(--fg); }
+.unit-edit:hover, .unit-edit:focus { border-color: var(--border); background: var(--bg); }
+.unit-src { font-size: 10px; color: var(--muted); border: 1px solid var(--border); border-radius: 12px; padding: 0 5px; white-space: nowrap; }
+.unit-src-manual { border-style: dashed; }
+.unit-board { border: 1px solid var(--border); border-radius: 12px; padding: 6px 8px; display: flex; flex-direction: column; gap: 3px; }
+.unit-board-warn { border-color: #c9a227; }
+.unit-board-fields { display: grid; grid-template-columns: 1fr 1fr; gap: 2px 8px; }
+.unit-board-fields label { display: flex; align-items: center; gap: 4px; color: var(--muted); font-size: 11px; }
+.unit-tests td:first-child { font-weight: 600; font-size: 11px; }
+.unit-test-fail td:first-child, .unit-test-error td:first-child { color: #d0342c; }
+.unit-test-pass td:first-child { color: #2e8b57; }
+.unit-actions { display: flex; justify-content: space-between; align-items: center; margin-top: 6px; font-size: 11px; }
+
+/* As-built layer (D0119) */
+.asbuilt-legend { position: absolute; top: 8px; right: 8px; z-index: 20; max-width: min(360px, 60%); max-height: 60%; overflow: auto; background: var(--bar); color: var(--fg); border: 1px solid var(--border); border-radius: 12px; box-shadow: 0 4px 16px #0003; padding: 8px 10px; font-size: 12px; display: flex; flex-direction: column; gap: 4px; }
+.asbuilt-head { display: flex; align-items: baseline; gap: 8px; }
+.asbuilt-head .muted { flex: 1; }
+.asbuilt-note { color: var(--warn, #b7791f); font-size: 11px; }
+.asbuilt-row { all: unset; display: grid; grid-template-columns: 12px 1fr; column-gap: 6px; padding: 3px 4px; border-radius: 6px; cursor: pointer; }
+.asbuilt-row:hover, .asbuilt-row.on, .asbuilt-row:focus-visible { background: color-mix(in srgb, var(--accent) 18%, transparent); }
+.asbuilt-row small { grid-column: 2; color: var(--muted, #718096); }
+.asbuilt-dot { width: 8px; height: 8px; border-radius: 50%; margin-top: 4px; background: #dd6b20; }
+.asbuilt-dot.cut, .asbuilt-dot.remove { background: #e53e3e; }
+.asbuilt-dot.add { background: #2f855a; }
+.unit-scan-box { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+.unit-unknown { border: 1px dashed var(--border); border-radius: 10px; padding: 8px; }
+.timeline li.focus { background: color-mix(in srgb, var(--accent) 22%, transparent); border-radius: 6px; }
