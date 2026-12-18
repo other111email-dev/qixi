@@ -233,10 +233,17 @@ node -e 'const e=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8")).
 [ -n "$(ls -A "$home/.config/qixi-setup/backups/claude-code" 2>/dev/null)" ] || fail "no backup of ~/.claude.json in Setup's folder"
 # QIXI_PORT=0: the Qixi it starts takes a free port and the bridge never falls back to 5173. ZHINU_KB: the knowledge
 # base Qixi would otherwise ask for on its first start.
-limited "$LIMIT_PROBE" "the bridge probe" "$tmp/bridge.out" "$tmp/bridge-probe.err" "${fake[@]}" ZHINU_KB="$(nat "$home/Documents/Qixi")" QIXI_PORT=0 \
+# No git user name, as on most testers' computers (batch 40 q3; the AppImage check does the same): the bridge's agent
+# acts for "Guest" and must still place parts (the probe creates a cell and places R1). Run from the fake home, not
+# the checkout, whose own git config could name someone; no system git config either.
+cd "$home"
+! "${fake[@]}" GIT_CONFIG_NOSYSTEM=1 git config user.name >/dev/null 2>&1 || fail "the fake home has a git user name"
+limited "$LIMIT_PROBE" "the bridge probe" "$tmp/bridge.out" "$tmp/bridge-probe.err" "${fake[@]}" GIT_CONFIG_NOSYSTEM=1 ZHINU_KB="$(nat "$home/Documents/Qixi")" QIXI_PORT=0 \
   node --no-warnings "$here/apps/setup/src/bridge-probe.ts" "$(nat "$home/.claude.json")" "$(nat "$tmp/bridge.err")" || true
+cd "$here"
 cat "$tmp/bridge.out"
 grep -q "^bridge-probe: ok" "$tmp/bridge.out" || { show "$tmp/bridge.out" "$tmp/bridge-probe.err" "$tmp/bridge.err"; fail "Qixi's own bridge"; }
+grep -q "placed R1" "$tmp/bridge.out" || fail "the bridge didn't place a part with no git user name"
 grep "zhinu-mcp:" "$tmp/bridge.err" | head -3
 grep -q "started Qixi in the background" "$tmp/bridge.err" || fail "the bridge didn't start Qixi itself"
 port=$(node -p 'JSON.parse(require("fs").readFileSync(process.argv[1],"utf8")).port' "$(cfgf)") || fail "no server.json while Qixi runs"

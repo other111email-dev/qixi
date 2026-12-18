@@ -14,6 +14,9 @@ import { serverEngine } from "@niulang/engine";
 import { type Actor, connectSession, type Events, type Methods } from "@zhinu/core";
 import { newKbFiles } from "@zhinu/kb";
 import { serve } from "@zhinu/server";
+
+// On Windows the watcher's raw events go to the log, so a run there shows what the system reported (batch 40 q6).
+if (process.platform === "win32") process.env.ZHINU_KB_WATCH_DEBUG = "1";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { NIULANG_ADDON_ID, niulangAddon } from "./session-addon.ts";
 process.env.ZHINU_AGENT_EDITS = "propose"; // written for Manual mode (D0041); Auto, the default since D0380, has its own tests

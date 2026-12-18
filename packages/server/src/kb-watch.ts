@@ -53,8 +53,17 @@ export function watchKb(root: string, onChange: (c: KbChange) => void, opts: KbW
   let timer: ReturnType<typeof setTimeout> | undefined;
   // Which item folders exist, to tell created from changed.
   const itemDirs = new Set<string>();
+  // An event with no file name: the system lost track of what changed (Windows' change buffer overflowed in a burst
+  // of writes, as an agent's pad makes). Then everything is looked at again (batch 40 q6 round 3).
+  let lostTrack = false;
   const flush = () => {
     timer = undefined;
+    if (lostTrack) {
+      lostTrack = false;
+      for (const f of modelFilesUnder(root, "")) pending.add(f);
+      const now = new Set(itemFilesUnder(root, "").map((f) => (f.includes("/") ? f.slice(0, f.lastIndexOf("/")) : "")));
+      for (const d of itemDirs) if (!now.has(d)) pending.add(d ? `${d}/README.md` : "README.md");
+    }
     const paths = [...pending].sort();
     pending.clear();
     const created: string[] = [], removed: string[] = [];
@@ -96,7 +105,12 @@ export function watchKb(root: string, onChange: (c: KbChange) => void, opts: KbW
   };
   try {
     for (const f of itemFilesUnder(root, "")) itemDirs.add(f.includes("/") ? f.slice(0, f.lastIndexOf("/")) : "");
-    w = watch(root, { recursive: true }, (_kind, name) => { if (name) seen(String(name)); });
+    const debug = !!process.env.ZHINU_KB_WATCH_DEBUG; // what the system reports, raw (to find a system's differences)
+    w = watch(root, { recursive: true }, (kind, name) => {
+      if (debug) console.error(`kb-watch: ${kind} ${name ?? "(no name: lost track)"}`);
+      if (name) seen(String(name));
+      else { lostTrack = true; timer ??= setTimeout(flush, quiet); }
+    });
     w.on("error", (e) => { opts.onError?.(e); w?.close(); w = undefined; });
     w.unref();
   } catch (e) {
@@ -107,6 +121,27 @@ export function watchKb(root: string, onChange: (c: KbChange) => void, opts: KbW
     w = undefined;
     if (timer) clearTimeout(timer);
   };
+}
+
+/** Every model file and cell README under a folder (relative to root), for a look at everything after lost events. */
+function modelFilesUnder(root: string, rel: string, depth = 0): string[] {
+  if (depth > 10) return [];
+  const out: string[] = [];
+  let names: string[];
+  try {
+    names = readdirSync(join(root, rel));
+  } catch {
+    return out;
+  }
+  for (const n of names) {
+    const p = rel ? `${rel}/${n}` : n;
+    if (SKIP.test(p) || p === "_kb") continue;
+    let dir = false;
+    try { dir = statSync(join(root, p)).isDirectory(); } catch { /* gone */ }
+    if (dir) out.push(...modelFilesUnder(root, p, depth + 1));
+    else if (MODEL_FILE.test(p) || (n === "README.md" && isCellReadme(root, p))) out.push(p);
+  }
+  return out;
 }
 
 /** item.json files under a folder (relative to root), not looking into hidden folders or node_modules. */
