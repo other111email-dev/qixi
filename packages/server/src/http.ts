@@ -51,7 +51,7 @@ export function handleApi(roots: DesignRoots, req: IncomingMessage, res: ServerR
       return true;
     }
     try {
-      name = execFileSync("git", ["config", "user.name"], { encoding: "utf8" }).trim();
+      name = execFileSync("git", ["config", "user.name"], { encoding: "utf8", timeout: 5000, windowsHide: true, stdio: ["ignore", "pipe", "ignore"] }).trim();
     } catch {
       /* no git */
     }

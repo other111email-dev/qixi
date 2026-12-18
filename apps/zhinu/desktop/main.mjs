@@ -23,14 +23,16 @@
  * ZHINU_SMOKE=1: start hidden, check the app loads, print the result, quit (for tests).
  * QIXI_USER_DATA: Electron's own folder (its lock, its storage), for tests on a throwaway one.
  * QIXI_PORT: the port to try first (default 5173; 0 any free port).
+ * ZHINU_SMOKE_LOG: a file the smoke run also writes its steps to (smoke-steps.mjs, batch 40 q4).
  */
-import { dirname, join } from "node:path";
-import { fileURLToPath } from "node:url";
+// First: in a smoke run it prints its first step before the modules below load (batch 40 q4).
+import { smokeFail, smokeStage, smokeStep } from "./smoke-steps.mjs";
 import { app, BrowserWindow, dialog, safeStorage, session, shell, webContents } from "electron";
 import { rememberKb, kbChoice, setInstalledDefaultFeatures } from "@zhinu/server";
 import { startQixiServer } from "../../qixi/src/qixi-server.ts";
 import { readServerFile, removeServerFile, serverFilePath, writeServerFile } from "../../qixi/src/server-file.ts";
 
+smokeStep("modules loaded");
 const smoke = process.env.ZHINU_SMOKE === "1";
 const background = process.argv.includes("--background");
 if (process.env.QIXI_USER_DATA) app.setPath("userData", process.env.QIXI_USER_DATA);
@@ -170,14 +172,18 @@ app.on("browser-window-created", (_e, w) => {
 
 app.whenReady().then(async () => {
   if (!locked) return;
+  smokeStep("electron ready");
   if (!smoke) chooseWorkspace();
+  smokeStep("keychain");
   const box = keychain();
   // The Qixi server (Q0051): both apps' built pages, one session with Niulang's add-on; 5173 first, else a free port.
   // Niulang's add-on on unless the person (or their knowledge base) says otherwise (Q0051: testers get Niulang too).
   setInstalledDefaultFeatures(["niulang"]);
   const want = Number(process.env.QIXI_PORT ?? 5173);
+  smokeStep(`server starting (port ${want} first, knowledge base ${process.env.ZHINU_KB || process.env.ZHINU_WORKSPACE || "default"})`);
   server = await startQixiServer({ pages: "built", port: Number.isInteger(want) && want >= 0 ? want : 5173, portFallback: true, ...(box ? { host: { secretBox: box } } : {}) });
   origin = `http://127.0.0.1:${server.port}`;
+  smokeStep(`server listening on ${origin}`);
   writeServerFile({ port: server.port, pid: process.pid, workspace: server.workspace });
 
   // Microphone for voice input, only for our own pages.
@@ -185,12 +191,14 @@ app.whenReady().then(async () => {
 
   setUpBrowserSession();
   if (background && !smoke) return;
+  smokeStep(`window loading ${origin}`);
   await openWindow();
 
   if (smoke) {
-    // Never hang a test run: give up after 3 minutes, saying where it was.
-    let stage = "loading";
-    setTimeout(() => (console.log(`ZHINU_SMOKE timed out at ${stage}`), app.exit(1)), 180_000).unref?.();
+    // Never hang a test run: give up after 3 minutes from here, saying where it was (smoke-steps.mjs also limits the
+    // whole run, from its start).
+    setTimeout(() => (console.log(`ZHINU_SMOKE timed out at ${smokeStage()}`), app.exit(1)), 180_000).unref?.();
+    smokeStep("page: waiting for live + canvas");
     const deadline = Date.now() + 30_000;
     let result = "";
     while (Date.now() < deadline) {
@@ -200,6 +208,7 @@ app.whenReady().then(async () => {
     }
     // The browser tab (D0088): a locked-down <webview> loads a page (our own icon, so nothing leaves this computer).
     let browser = "";
+    smokeStep(`browser tab (page: ${result.trim() || "nothing"})`);
     if (result.includes("live")) {
       await win.webContents.executeJavaScript(`window.dispatchEvent(new CustomEvent("zhinu-tab", { detail: { tab: "browser", url: ${JSON.stringify(`${origin}/icon.svg`)} } }))`);
       const until = Date.now() + 15_000;
@@ -211,7 +220,7 @@ app.whenReady().then(async () => {
     }
     // Tabs (D0146): a second address opens a second tab, its own locked-down <webview>; the shown page can be captured for the chat.
     let tabs = "";
-    stage = `browser ${browser || "none"}`;
+    smokeStep(`second browser tab (browser: ${browser || "none"})`);
     if (browser === "browser") {
       await win.webContents.executeJavaScript(`window.dispatchEvent(new CustomEvent("zhinu-browser-tab", { detail: { url: ${JSON.stringify(`${origin}/icon.svg?tab=2`)} } }))`);
       const until = Date.now() + 15_000;
@@ -221,7 +230,7 @@ app.whenReady().then(async () => {
         else await new Promise((r) => setTimeout(r, 200));
       }
       if (tabs) {
-        stage = "capture";
+        smokeStep("capture");
         // The tab this check opened, once its page is ready (a second start over the same knowledge base also brings back
         // the tabs of the run before, whose pages on that run's port are gone: batch 39 n1b). Retried for up to 10 s.
         const want = JSON.stringify(`${origin}/icon.svg?tab=2`);
@@ -238,8 +247,9 @@ app.whenReady().then(async () => {
         await win.webContents.executeJavaScript(`[...document.querySelectorAll(".dv-groupview")].find((g) => g.querySelector(".schematic"))?.querySelector('button[aria-label="Pop out"]')?.click()`, true);
         return wait(async () => !!child() && !(await win.webContents.executeJavaScript(`!!document.querySelector("canvas.viewer")`)) && (await child().webContents.executeJavaScript(`!!document.querySelector("canvas.viewer")`).catch(() => false)));
       };
-      stage = "popout";
+      smokeStep("popout");
       if (await popOut()) {
+        smokeStep("popout: dock");
         await child().webContents.executeJavaScript(`document.querySelector('button[aria-label="Dock"]')?.click()`, true);
         popout = (await docked()) ? "popout-dock" : "popout-no-dock";
         if (popout === "popout-dock" && (await popOut())) {
@@ -250,17 +260,18 @@ app.whenReady().then(async () => {
     }
     // The Qixi server (Q0051): its port file, Niulang in its own window (from Zhinü's page, as "Open Niulang" does),
     // one niulang.* call over the session, and a second start focusing this one instead of starting another Qixi.
-    stage = "qixi";
+    smokeStep(`qixi checks (popout: ${popout || "none"})`);
     const qixi = await qixiChecks(wait);
     console.log(`ZHINU_SMOKE ${result.trim() || "nothing loaded"} ${browser || "no-browser"} ${tabs || "no-tabs"} ${popout || "no-popout"} ${qixi}`);
     // ZHINU_SMOKE_SIM=1 (Qixi Setup's packaged check, batch 39 n1b): simulate a divider (10 V over 1k / 1k) with the
     // ngspice this app finds first, its own copy in a packaged app (Q0048), and say which one it used.
     let sim = true;
     if (process.env.ZHINU_SMOKE_SIM === "1") {
-      stage = "sim";
+      smokeStep("sim: finding ngspice");
       try {
         const { findNgspice, runNgspice } = await import("../../../packages/server/src/sim/ngspice.ts");
         const info = await findNgspice(true);
+        smokeStep(`sim: running ${info.path ?? "?"}`);
         const { plots } = await runNgspice("* divider\nV1 in 0 DC 10\nR1 in out 1k\nR2 out 0 1k\n.end", [["op"]]);
         const out = plots[0]?.vectors.find((v) => v.name === "v(out)" || v.name === "out")?.real[0];
         sim = info.bundled === true && typeof out === "number" && Math.abs(out - 5) < 1e-6;
@@ -271,8 +282,16 @@ app.whenReady().then(async () => {
       }
     }
     removeServerFile(process.pid);
+    smokeStep("done");
     app.exit(result.includes("live") && browser === "browser" && tabs === "tabs capture" && popout === "popout-dock popout-close" && qixi === QIXI_OK && sim ? 0 : 1);
   }
+}).catch((e) => {
+  // A start that fails (the server can't listen, the knowledge base can't be opened…) ends this process, saying why,
+  // instead of leaving a Qixi with no window and no server running (batch 40 q4).
+  if (smoke) smokeFail(`start failed: ${e?.stack ?? e}`);
+  console.error(`Qixi couldn't start: ${e?.stack ?? e}`);
+  if (!background) dialog.showErrorBox("Qixi couldn't start", String(e?.message ?? e));
+  app.exit(1);
 });
 
 const QIXI_OK = "server-file niulang-window niulang-call second-launch-focus";
@@ -280,9 +299,11 @@ const QIXI_OK = "server-file niulang-window niulang-call second-launch-focus";
 /** The smoke run's Qixi checks (Q0051); each word is one that passed, or says what failed. */
 async function qixiChecks() {
   const out = [];
+  smokeStep("qixi: server.json");
   // server.json: this process, this port.
   const f = readServerFile();
   out.push(f && f.pid === process.pid && f.port === server.port ? "server-file" : `server-file-wrong(${JSON.stringify(f ?? null)} at ${serverFilePath()})`);
+  smokeStep("qixi: niulang window");
   // Niulang in its own window, opened by Zhinü's page as its "Open Niulang" command does, live on the session.
   const before = new Set(BrowserWindow.getAllWindows());
   await win.webContents.executeJavaScript(`void window.open(new URL("/niulang/", location.origin).href, "_blank", "noopener")`, true);
@@ -294,6 +315,7 @@ async function qixiChecks() {
   out.push(opened ? "niulang-window" : `niulang-window-failed(${nw ? nw.webContents.getURL() : "no window"})`);
   nw?.close();
   // One niulang.* call over the session, as an agent's bridge makes it.
+  smokeStep("qixi: niulang call");
   try {
     const { connectSession } = await import("../../../packages/core/src/client.ts");
     const c = await connectSession(`ws://127.0.0.1:${server.port}/rpc`, { kind: "human", id: "qixi-smoke" }, WebSocket, 10_000, { app: "niulang" });
@@ -305,6 +327,7 @@ async function qixiChecks() {
   }
   // A second start (same Electron folder): it must find this one, hand over and quit, and this one focuses.
   if (process.env.QIXI_USER_DATA) {
+    smokeStep("qixi: second launch");
     secondLaunches = 0;
     const { spawn } = await import("node:child_process");
     const env = { ...process.env, QIXI_SECOND_LAUNCH_CHECK: "1" };

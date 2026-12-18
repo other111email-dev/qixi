@@ -162,7 +162,11 @@ stub() { # stub <dir> <name> <productName> <entry>
 config() { # config <file> <appId> <productName> <executable> <appDir> <outDir> <target> <artifactName or "">
   node -e '
     const [f, appId, productName, executableName, app, output, target, artifactName, electronDist, electronVersion, os] = process.argv.slice(1);
-    const c = { appId, productName, executableName, electronVersion, electronDist, asar: false, npmRebuild: false, nodeGypRebuild: false,
+    // macOS: no executableName. electron-builder names the bundle after it when set (app-builder-lib appInfo.js
+    // productFilename, electronMac.js `${productFilename}.app`), so "Qixi Setup" became qixi-setup.app and the
+    // first macOS Release run (batch 40 g2) found no "Qixi Setup.app"; Qixi.app only matched qixi.app because
+    // macOS ignores case. The bundles are named by productName; the program inside is read from Info.plist.
+    const c = { appId, productName, ...(os === "darwin" ? {} : { executableName }), electronVersion, electronDist, asar: false, npmRebuild: false, nodeGypRebuild: false,
       buildDependenciesFromSource: false, publish: null, compression: "normal", directories: { app, output },
       ...(os === "linux" ? { linux: { target: [target], category: "Development", executableName, ...(artifactName ? { artifactName } : {}) } } : {}),
       // Windows: unsigned (no certificate); the portable target is one .exe that unpacks itself and runs.
@@ -181,7 +185,12 @@ unpacked() { # unpacked <out dir> <productName>
   case "$os" in
     linux) echo "$1/linux-unpacked" ;;
     win32) echo "$1/win-unpacked" ;;
-    darwin) ls -d "$1"/mac*/"$2.app" | head -1 ;;  # mac-arm64/ or mac/
+    darwin) # mac-arm64/ or mac/; if the bundle isn't there, say what is (batch 40 g2)
+      local d; d=$(ls -d "$1"/mac*/"$2.app" 2>/dev/null | head -1)
+      if [ -z "$d" ]; then
+        echo "build-setup: no $2.app in $1/mac*; found:" >&2; ls -la "$1"/mac* >&2 || true
+      fi
+      echo "$d" ;;
   esac
 }
 resources() { if [ "$os" = darwin ]; then echo "$1/Contents/Resources"; else echo "$1/resources"; fi; }
@@ -297,7 +306,10 @@ case "$os" in
       const { dirname } = require("path");
       const lib = require(require.resolve("app-builder-lib/out/toolsets/linux.js", { paths: [require("fs").realpathSync(process.argv[1])] }));
       lib.getAppImageTools("0.0.0", 1).then((t) => console.log(dirname(t.runtime)), (e) => { console.error(e.message); process.exit(1); });
-    ' "$rel/apps/setup/node_modules/electron-builder")
+    ' "$rel/apps/setup/node_modules/electron-builder" | tail -n 1)
+    # (only the last line: on a machine without the tools cached, electron-builder first prints its "downloaded" lines
+    # on stdout; batch 40 g2)
+    [ -d "$tools_src" ] || { echo "build-setup: electron-builder's AppImage tools not found (got: $tools_src)" >&2; exit 1; }
     rm -rf -- "$work/appimage-tools"
     cp -a "$tools_src" "$work/appimage-tools"
     find "$work/appimage-tools/lib" -mindepth 2 -delete

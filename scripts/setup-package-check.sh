@@ -14,6 +14,9 @@
 #      server, server.json gone on quit (macOS; Windows can only stop a windowless Qixi by force, which runs no quit
 #      handler, so there the file is checked to be stale, which the bridge ignores);
 #   6. Setup uninstalls, keeping the knowledge base.
+# Every start of Setup, Qixi and the probes runs under a time limit (batch 40 q4: the first Windows run hung 37 min in
+# step 2 with nothing printed): on a timeout its whole process tree is stopped, and on a timeout or failure the tail of
+# its output and the smoke steps Qixi reached are printed before the check fails.
 #
 #   scripts/setup-package-check.sh <Qixi-Setup-…-windows-x64.exe | Qixi-Setup-…-macos-<arch>.zip> <setup unpacked dir> [--keep]
 #     <setup unpacked dir>  build-setup.sh's setup-<win32|darwin>-unpacked (for the --mcp probe of the plain program)
@@ -32,6 +35,48 @@ home="$tmp/home"
 mkdir -p "$home/Documents"
 fail() { echo "setup-package-check: FAILED: $*" >&2; exit 1; }
 win() { cygpath -w "$1"; }
+# Native path for the program being run (Windows programs get Windows paths).
+nat() { if [ "$os" = win32 ]; then win "$1"; else echo "$1"; fi; }
+
+# Time limits (seconds), generous for a slow runner: Setup's install unpacks ~750 MB (5.5 min on the first Windows run).
+LIMIT_SETUP=1200; LIMIT_QIXI=600; LIMIT_PROBE=600
+descendants() { local c; for c in $(pgrep -P "$1" 2>/dev/null || true); do descendants "$c"; echo "$c"; done; }
+kill_tree() { # kill_tree <pid>: the process and everything it started
+  local pid=$1 w
+  if [ "$os" = win32 ]; then
+    # $! is Git Bash's own number for the process; taskkill /T needs Windows' and stops the whole tree (a GUI
+    # program's renderer, GPU and worker processes). Then by program name: on a CI runner only this check runs them.
+    w=$(cat "/proc/$pid/winpid" 2>/dev/null || true)
+    [ -n "$w" ] && taskkill //T //F //PID "$w" >/dev/null 2>&1 || true
+    kill -9 "$pid" 2>/dev/null || true
+    for im in qixi.exe qixi-setup.exe ngspice_con.exe "$(basename "$download")"; do taskkill //T //F //IM "$im" >/dev/null 2>&1 || true; done
+  else
+    local all; all="$(descendants "$pid") $pid"
+    # shellcheck disable=SC2086
+    kill -9 $all 2>/dev/null || true
+  fi
+}
+limited() { # limited <seconds> <what> <stdout file> <stderr file> <command…>: 124 when it ran out of time (then stopped)
+  local secs=$1 what=$2 out=$3 err=$4 pid waited=0; shift 4
+  "$@" >"$out" 2>"$err" &
+  pid=$!
+  while kill -0 "$pid" 2>/dev/null; do
+    if [ "$waited" -ge "$secs" ]; then
+      echo "setup-package-check: $what still running after ${secs} s: stopping it and everything it started" >&2
+      kill_tree "$pid"
+      wait "$pid" 2>/dev/null || true
+      return 124
+    fi
+    sleep 2; waited=$((waited + 2))
+  done
+  wait "$pid"
+}
+show() { # show <file>…: the end of each, for a failure
+  local f
+  for f in "$@"; do
+    if [ -s "$f" ]; then echo "----- last 40 lines of $(basename "$f")" >&2; tail -40 "$f" >&2; else echo "----- $(basename "$f"): empty" >&2; fi
+  done
+}
 
 if [ "$os" = win32 ]; then
   # Windows programs need the system's own variables (SystemRoot, TEMP …): keep the environment, move the home.
@@ -62,23 +107,31 @@ setup() { # setup install|uninstall: Setup's window, hidden, clicks only that (Q
   local res="$tmp/setup-$1.result"
   rm -f "$res"
   # The result also goes to a file: Windows' portable wrapper doesn't pass the app's output on.
-  "${fake[@]}" QIXI_SETUP_SMOKE=1 QIXI_SETUP_SMOKE_FLOW="$1" QIXI_SETUP_SMOKE_OUT="$([ "$os" = win32 ] && win "$res" || echo "$res")" \
-    "$setup_prog" >"$tmp/setup-$1.out" 2>"$tmp/setup-$1.err" || true
+  local rc=0
+  limited "$LIMIT_SETUP" "Setup $1" "$tmp/setup-$1.out" "$tmp/setup-$1.err" \
+    "${fake[@]}" QIXI_SETUP_SMOKE=1 QIXI_SETUP_SMOKE_FLOW="$1" QIXI_SETUP_SMOKE_OUT="$(nat "$res")" "$setup_prog" || rc=$?
   # The portable wrapper may return before the unpacked Setup is done: wait for its line (at most 3 minutes).
-  for _ in $(seq 1 180); do [ -s "$res" ] && break; sleep 1; done
+  if [ "$rc" != 124 ]; then for _ in $(seq 1 180); do [ -s "$res" ] && break; sleep 1; done; fi
   cat "$res" 2>/dev/null || true
-  grep -q "QIXI_SETUP_SMOKE ok" "$res" 2>/dev/null || { tail -20 "$tmp/setup-$1.err" >&2; fail "Setup $1"; }
+  grep -q "QIXI_SETUP_SMOKE ok" "$res" 2>/dev/null || { show "$tmp/setup-$1.out" "$tmp/setup-$1.err"; fail "Setup $1 ($([ "$rc" = 124 ] && echo "timed out" || echo "exit $rc"))"; }
 }
 record() { node -e 'const r=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8")); console.log(process.argv[2].split(".").reduce((o,k)=>o?.[k], r))' "$([ "$os" = win32 ] && win "$record_file" || echo "$record_file")" "$1"; }
 qixi() { # the installed Qixi's own smoke check; $1 = sim or nosim
-  local sim=0 try; [ "$1" = sim ] && sim=1
+  local sim=0 try rc steps="$tmp/qixi-steps.log"; [ "$1" = sim ] && sim=1
   for try in 1 2; do
-    if "${fake[@]}" ZHINU_SMOKE=1 ZHINU_SMOKE_SIM=$sim ZHINU_KB="$([ "$os" = win32 ] && win "$home/Documents/Qixi" || echo "$home/Documents/Qixi")" \
-      ZHINU_CONFIG_DIR="$([ "$os" = win32 ] && win "$home/.config/zhinu" || echo "$home/.config/zhinu")" \
-      "$qixi_prog" 2>"$tmp/qixi.err" >"$tmp/qixi.out"; then grep "ZHINU_SMOKE" "$tmp/qixi.out"; break; fi
-    grep "ZHINU_SMOKE" "$tmp/qixi.out" || true
-    # One retry, said out loud: the hidden window's page capture sometimes comes back empty (seen once in n1b).
-    [ "$try" = 1 ] && echo "setup-package-check: Qixi's smoke check failed; trying once more" || { tail -30 "$tmp/qixi.err" >&2; fail "Qixi's smoke check"; }
+    rm -f "$steps"; rc=0
+    # ZHINU_SMOKE_LOG: Qixi's smoke steps, each as it starts (main.mjs); ELECTRON_ENABLE_LOGGING: Chromium's own log on stderr.
+    limited "$LIMIT_QIXI" "Qixi's smoke check" "$tmp/qixi.out" "$tmp/qixi.err" \
+      "${fake[@]}" ZHINU_SMOKE=1 ZHINU_SMOKE_SIM=$sim ZHINU_SMOKE_LOG="$(nat "$steps")" ELECTRON_ENABLE_LOGGING=1 \
+      ZHINU_KB="$(nat "$home/Documents/Qixi")" ZHINU_CONFIG_DIR="$(nat "$home/.config/zhinu")" "$qixi_prog" || rc=$?
+    if [ "$rc" = 0 ]; then grep "ZHINU_SMOKE" "$tmp/qixi.out" | grep -v "ZHINU_SMOKE_STEP" || true; break; fi
+    echo "setup-package-check: Qixi's smoke check $([ "$rc" = 124 ] && echo "timed out" || echo "failed (exit $rc)"); the steps it reached:" >&2
+    cat "$steps" >&2 2>/dev/null || echo "(no steps written: it stopped before its first module ran, or couldn't write $steps)" >&2
+    grep "ZHINU_SMOKE" "$tmp/qixi.out" | grep -v "ZHINU_SMOKE_STEP" >&2 || true
+    show "$tmp/qixi.out" "$tmp/qixi.err"
+    # One retry, said out loud: the hidden window's page capture sometimes comes back empty (seen once in n1b). Not after
+    # a timeout: a hang would only hang again.
+    [ "$try" = 1 ] && [ "$rc" != 124 ] && echo "setup-package-check: trying once more" || fail "Qixi's smoke check"
   done
   if [ "$sim" = 1 ]; then
     grep -E "^ZHINU_SMOKE_SIM ok .*bundled=true .*path=.*$spice_tail" "$tmp/qixi.out" || fail "the divider didn't simulate with Qixi's own ngspice"
@@ -114,7 +167,9 @@ qixi nosim
 
 echo "== 4. Setup's --mcp face (the download itself, which AI apps are pointed at, and the plain program)"
 for prog in "$setup_prog" "$plain_setup"; do
-  "${fake[@]}" node --no-warnings "$here/apps/setup/src/mcp-probe.ts" "$prog" --mcp | tee "$tmp/mcp.out"
+  limited "$LIMIT_PROBE" "the --mcp probe of $prog" "$tmp/mcp.out" "$tmp/mcp.err" "${fake[@]}" node --no-warnings "$here/apps/setup/src/mcp-probe.ts" "$prog" --mcp \
+    || { show "$tmp/mcp.out" "$tmp/mcp.err"; fail "--mcp of $prog"; }
+  cat "$tmp/mcp.out"
   grep -q "carried=$version" "$tmp/mcp.out" || fail "--mcp of $prog doesn't report the carried Qixi $version"
 done
 
@@ -123,15 +178,18 @@ cfg="$home/.config/zhinu"
 cfgf() { if [ "$os" = win32 ]; then win "$cfg/server.json"; else echo "$cfg/server.json"; fi; }
 [ ! -e "$cfg/server.json" ] || fail "a server.json is left from an earlier Qixi"
 echo '{}' >"$home/.claude.json"   # Claude Code is "on this computer"
-"${fake[@]}" node --no-warnings "$here/apps/setup/src/bridge-probe.ts" connect claude-code || fail "Setup couldn't write the bridge entry"
+limited "$LIMIT_PROBE" "Setup's bridge entry" "$tmp/connect.out" "$tmp/connect.err" "${fake[@]}" node --no-warnings "$here/apps/setup/src/bridge-probe.ts" connect claude-code \
+  || { show "$tmp/connect.out" "$tmp/connect.err"; fail "Setup couldn't write the bridge entry"; }
+cat "$tmp/connect.out"
 node -e 'const e=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8")).mcpServers.qixi; if (e.command!==process.argv[2]||e.env?.ELECTRON_RUN_AS_NODE!=="1"||!/packages[\\/]mcp[\\/]src[\\/]main\.ts$/.test(e.args[0])) { console.error(JSON.stringify(e)); process.exit(1) }' \
   "$([ "$os" = win32 ] && win "$home/.claude.json" || echo "$home/.claude.json")" "$(record executable)" || fail "the bridge entry isn't the installed Qixi's program on its bridge"
 [ -n "$(ls -A "$home/.config/qixi-setup/backups/claude-code" 2>/dev/null)" ] || fail "no backup of ~/.claude.json in Setup's folder"
 # QIXI_PORT=0: the Qixi it starts takes a free port and the bridge never falls back to 5173. ZHINU_KB: the knowledge
 # base Qixi would otherwise ask for on its first start.
-"${fake[@]}" ZHINU_KB="$([ "$os" = win32 ] && win "$home/Documents/Qixi" || echo "$home/Documents/Qixi")" QIXI_PORT=0 \
-  node --no-warnings "$here/apps/setup/src/bridge-probe.ts" "$([ "$os" = win32 ] && win "$home/.claude.json" || echo "$home/.claude.json")" "$tmp/bridge.err" | tee "$tmp/bridge.out"
-grep -q "^bridge-probe: ok" "$tmp/bridge.out" || { cat "$tmp/bridge.err" >&2; fail "Qixi's own bridge"; }
+limited "$LIMIT_PROBE" "the bridge probe" "$tmp/bridge.out" "$tmp/bridge-probe.err" "${fake[@]}" ZHINU_KB="$(nat "$home/Documents/Qixi")" QIXI_PORT=0 \
+  node --no-warnings "$here/apps/setup/src/bridge-probe.ts" "$(nat "$home/.claude.json")" "$(nat "$tmp/bridge.err")" || true
+cat "$tmp/bridge.out"
+grep -q "^bridge-probe: ok" "$tmp/bridge.out" || { show "$tmp/bridge.out" "$tmp/bridge-probe.err" "$tmp/bridge.err"; fail "Qixi's own bridge"; }
 grep "zhinu-mcp:" "$tmp/bridge.err" | head -3
 grep -q "started Qixi in the background" "$tmp/bridge.err" || fail "the bridge didn't start Qixi itself"
 port=$(node -p 'JSON.parse(require("fs").readFileSync(process.argv[1],"utf8")).port' "$(cfgf)") || fail "no server.json while Qixi runs"

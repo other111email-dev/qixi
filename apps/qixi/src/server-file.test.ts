@@ -3,7 +3,7 @@ import { existsSync, mkdtempSync, readFileSync, statSync, writeFileSync } from "
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { isAlive, readServerFile, removeServerFile, serverFilePath, writeServerFile } from "./server-file.ts";
+import { isAlive, readServerFile, removeServerFile, renameOver, serverFilePath, writeServerFile } from "./server-file.ts";
 
 const dir = () => mkdtempSync(join(tmpdir(), "qixi-serverfile-"));
 
@@ -41,5 +41,30 @@ describe("server.json", () => {
   it("tells a running process from a gone one", () => {
     expect(isAlive(process.pid)).toBe(true);
     expect(isAlive(2 ** 22 + 12345)).toBe(false);
+  });
+});
+
+describe("renameOver (batch 40 q4: Windows refuses a rename over a file another program has open)", () => {
+  const busy = (code: string) => Object.assign(new Error(code), { code });
+  it("tries again while the target is busy, then renames", () => {
+    let calls = 0;
+    renameOver("a", "b", 10, () => {
+      if (++calls < 3) throw busy("EPERM");
+    });
+    expect(calls).toBe(3);
+  });
+  it("gives up after its tries, removing the temporary file", () => {
+    const dir = mkdtempSync(join(tmpdir(), "qixi-rename-"));
+    const from = join(dir, "server.json.1.tmp");
+    writeFileSync(from, "{}");
+    let calls = 0;
+    expect(() => renameOver(from, join(dir, "server.json"), 3, () => (calls++, (() => { throw busy("EBUSY"); })()))).toThrow(/EBUSY/);
+    expect(calls).toBe(3);
+    expect(existsSync(from)).toBe(false);
+  });
+  it("doesn't retry other errors", () => {
+    let calls = 0;
+    expect(() => renameOver("a", "b", 10, () => (calls++, (() => { throw busy("ENOENT"); })()))).toThrow(/ENOENT/);
+    expect(calls).toBe(1);
   });
 });

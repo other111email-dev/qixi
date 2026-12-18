@@ -2062,7 +2062,7 @@ export class Session {
 
   private defaultHuman(): string | undefined {
     try {
-      return execFileSync("git", ["config", "user.name"], { encoding: "utf8" }).trim() || undefined;
+      return execFileSync("git", ["config", "user.name"], { encoding: "utf8", timeout: 5000, windowsHide: true, stdio: ["ignore", "pipe", "ignore"] }).trim() || undefined;
     } catch {
       return undefined;
     }

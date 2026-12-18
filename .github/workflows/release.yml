@@ -58,6 +58,7 @@ jobs:
   draft:
     name: Draft release
     runs-on: ubuntu-24.04
+    timeout-minutes: 15   # a hung step would otherwise bill up to 6 hours (batch 40 g2)
     permissions:
       contents: write   # a draft release; nothing is pushed to a branch, the tag is made only when a person publishes
     outputs:
@@ -123,6 +124,7 @@ jobs:
     name: Sources
     needs: draft
     runs-on: ubuntu-24.04
+    timeout-minutes: 30   # a hung step would otherwise bill up to 6 hours (batch 40 g2)
     permissions:
       contents: write   # the upload step only
     steps:
@@ -149,12 +151,15 @@ jobs:
           echo "OCCT-7.6.1-${OCCT_COMMIT::7}-src.tar.gz: https://github.com/Open-Cascade-SAS/OCCT commit $OCCT_COMMIT" >> "$notes"
 
           # occt-import-js 0.0.23 with its submodule (which must be that same OCCT commit)
-          git clone -q --depth 1 --branch "$OCCT_IMPORT_JS_TAG" --recurse-submodules --shallow-submodules https://github.com/kovacsv/occt-import-js.git occt-import-js
+          # Its .gitmodules names git.dev.opencascade.org, which GitHub's runners couldn't resolve (batch 40 g2); the
+          # submodule commit is fetched from OpenCASCADE's own GitHub mirror instead (the same commits, as the OCCT pack above).
+          git -c url."https://github.com/Open-Cascade-SAS/OCCT.git".insteadOf="https://git.dev.opencascade.org/repos/occt.git" \
+            clone -q --depth 1 --branch "$OCCT_IMPORT_JS_TAG" --recurse-submodules --shallow-submodules https://github.com/kovacsv/occt-import-js.git occt-import-js
           sub=$(git -C occt-import-js submodule status --recursive | awk '{print $1}' | tr -d '+-' | head -1)
           echo "occt-import-js $OCCT_IMPORT_JS_TAG: $(git -C occt-import-js rev-parse HEAD), submodule at $sub"
           case "$OCCT_COMMIT" in "$sub"*) ;; *) echo "::warning::occt-import-js $OCCT_IMPORT_JS_TAG's submodule is $sub, not $OCCT_COMMIT: check THIRD-PARTY-NOTICES section 2" ;; esac
           pack occt-import-js "occt-import-js-$OCCT_IMPORT_JS_TAG-src.tar.gz"
-          echo "occt-import-js-$OCCT_IMPORT_JS_TAG-src.tar.gz: https://github.com/kovacsv/occt-import-js tag $OCCT_IMPORT_JS_TAG ($(git -C occt-import-js rev-parse HEAD)), submodules included" >> "$notes"
+          echo "occt-import-js-$OCCT_IMPORT_JS_TAG-src.tar.gz: https://github.com/kovacsv/occt-import-js tag $OCCT_IMPORT_JS_TAG ($(git -C occt-import-js rev-parse HEAD)), submodules included (OCCT fetched from github.com/Open-Cascade-SAS/OCCT)" >> "$notes"
 
           # replicad at the commit replicad-opencascadejs 1.2.1 was built from
           git init -q replicad && git -C replicad fetch -q --depth 1 https://github.com/sgenoud/replicad.git "$REPLICAD_COMMIT" && git -C replicad checkout -q FETCH_HEAD
@@ -188,6 +193,7 @@ jobs:
     # Also when a system failed: then it says what is missing and fails the run.
     if: ${{ !cancelled() && needs.draft.result == 'success' }}
     runs-on: ubuntu-24.04
+    timeout-minutes: 20   # a hung step would otherwise bill up to 6 hours (batch 40 g2)
     permissions:
       contents: write   # SHA256SUMS.txt onto the draft
     steps:

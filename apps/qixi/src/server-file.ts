@@ -34,8 +34,29 @@ export function writeServerFile(info: Omit<ServerFile, "serverFileVersion" | "st
   // A new file, never through whatever is at the temporary name (a leftover, or a link planted there): `wx` (review rq).
   rmSync(tmp, { force: true });
   writeFileSync(tmp, JSON.stringify(f, null, 2) + "\n", { mode: 0o600, flag: "wx" });
-  renameSync(tmp, path);
+  renameOver(tmp, path);
   return f;
+}
+
+/**
+ * Rename over an existing file. On Windows that fails with EPERM / EBUSY / EACCES while another program has the old
+ * file open for a moment (a reader, a virus scanner): a few tries over about a second, then the error (batch 40 q4).
+ */
+export function renameOver(from: string, to: string, tries = 10, rename: (a: string, b: string) => void = renameSync): void {
+  for (let n = 1; ; n++) {
+    try {
+      rename(from, to);
+      return;
+    } catch (e) {
+      const code = (e as NodeJS.ErrnoException).code;
+      if (n >= tries || !(code === "EPERM" || code === "EBUSY" || code === "EACCES")) {
+        rmSync(from, { force: true });
+        throw e;
+      }
+      // A short pause without timers (this runs synchronously, also in Electron's main process).
+      for (const until = Date.now() + 100; Date.now() < until; );
+    }
+  }
 }
 
 /** The file as written, or undefined (missing, unreadable, or not a port file). Doesn't check the process. */

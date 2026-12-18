@@ -66,6 +66,7 @@ jobs:
   release-copy:
     name: Release copy
     runs-on: ubuntu-24.04
+    timeout-minutes: 20   # a hung step would otherwise bill up to 6 hours (batch 40 g2)
     outputs:
       version: ${{ steps.version.outputs.version }}
       matrix: ${{ steps.systems.outputs.matrix }}
@@ -148,6 +149,7 @@ jobs:
       # https://docs.github.com/en/actions/reference/runners/github-hosted-runners (read 2026-12-17).
       matrix: ${{ fromJSON(needs.release-copy.outputs.matrix) }}
     runs-on: ${{ matrix.runner }}
+    timeout-minutes: 90   # a hung step would otherwise bill up to 6 hours (batch 40 g2)
     defaults:
       run:
         shell: bash   # Git Bash on Windows
@@ -187,6 +189,7 @@ jobs:
       fail-fast: false
       matrix: ${{ fromJSON(needs.release-copy.outputs.matrix) }}
     runs-on: ${{ matrix.runner }}
+    timeout-minutes: 90   # a hung step would otherwise bill up to 6 hours (batch 40 g2)
     defaults:
       run:
         shell: bash

@@ -11,6 +11,8 @@
 #      calls list_cells (Zhinü) and niulang_cells (Niulang), and with no git user name creates a cell and places a
 #      resistor (batch 40 q3); /niulang/ opens on that server; server.json goes on quit;
 #   6. Setup uninstalls, keeping the knowledge base.
+# Setup and Qixi run under a time limit (batch 40 q4, as setup-package-check.sh): on a timeout their process tree is
+# stopped, and on a timeout or failure the tail of their output and the smoke steps Qixi reached are printed.
 #   scripts/setup-appimage-check.sh <Qixi-Setup-…-linux-x64.AppImage> [--keep]   (--keep leaves the fake home)
 set -euo pipefail
 here=$(cd "$(dirname "$0")/.." && pwd)
@@ -31,16 +33,53 @@ fake=(env -i "HOME=$home" "USER=${USER:-user}" "LANG=${LANG:-C.UTF-8}" "PATH=$tm
   "XDG_CONFIG_HOME=$home/.config" "XDG_DATA_HOME=$home/.local/share" "XDG_STATE_HOME=$home/.local/state" "XDG_CACHE_HOME=$home/.cache"
   "LOCALAPPDATA=$home/AppData/Local" "APPDATA=$home/AppData/Roaming" "TMPDIR=$tmp")
 fail() { echo "setup-appimage-check: FAILED: $*" >&2; exit 1; }
-setup() { "${fake[@]}" QIXI_SETUP_SMOKE=1 QIXI_SETUP_SMOKE_FLOW="$1" "$appimage" 2>"$tmp/setup-$1.err" | tee "$tmp/setup-$1.out"; grep -q "QIXI_SETUP_SMOKE ok" "$tmp/setup-$1.out" || { tail -20 "$tmp/setup-$1.err" >&2; fail "Setup $1"; }; }
+LIMIT_SETUP=1200; LIMIT_QIXI=600
+descendants() { local c; for c in $(pgrep -P "$1" 2>/dev/null || true); do descendants "$c"; echo "$c"; done; }
+limited() { # limited <seconds> <what> <stdout file> <stderr file> <command…>: 124 when it ran out of time (then stopped, with all it started)
+  local secs=$1 what=$2 out=$3 err=$4 pid waited=0 all; shift 4
+  "$@" >"$out" 2>"$err" &
+  pid=$!
+  while kill -0 "$pid" 2>/dev/null; do
+    if [ "$waited" -ge "$secs" ]; then
+      echo "setup-appimage-check: $what still running after ${secs} s: stopping it and everything it started" >&2
+      all="$(descendants "$pid") $pid"
+      # shellcheck disable=SC2086
+      kill -9 $all 2>/dev/null || true
+      wait "$pid" 2>/dev/null || true
+      return 124
+    fi
+    sleep 2; waited=$((waited + 2))
+  done
+  wait "$pid"
+}
+show() { # show <file>…: the end of each, for a failure
+  local f
+  for f in "$@"; do
+    if [ -s "$f" ]; then echo "----- last 40 lines of $(basename "$f")" >&2; tail -40 "$f" >&2; else echo "----- $(basename "$f"): empty" >&2; fi
+  done
+}
+setup() {
+  local rc=0
+  limited "$LIMIT_SETUP" "Setup $1" "$tmp/setup-$1.out" "$tmp/setup-$1.err" "${fake[@]}" QIXI_SETUP_SMOKE=1 QIXI_SETUP_SMOKE_FLOW="$1" "$appimage" || rc=$?
+  cat "$tmp/setup-$1.out"
+  grep -q "QIXI_SETUP_SMOKE ok" "$tmp/setup-$1.out" || { show "$tmp/setup-$1.err"; fail "Setup $1 ($([ "$rc" = 124 ] && echo "timed out" || echo "exit $rc"))"; }
+}
 opt="$home/.local/opt/qixi"
 qixi() { # the installed Qixi's own smoke check (all of it: page, browser tabs, capture, pop-out; exit 0); $1 = sim or nosim
-  local sim=0 try; [ "$1" = sim ] && sim=1
+  local sim=0 try rc steps="$tmp/qixi-steps.log"; [ "$1" = sim ] && sim=1
   for try in 1 2; do
-    if "${fake[@]}" ZHINU_SMOKE=1 ZHINU_SMOKE_SIM=$sim ZHINU_KB="$home/Documents/Qixi" ZHINU_CONFIG_DIR="$home/.config/zhinu" \
-      "$opt/app/qixi" 2>"$tmp/qixi.err" >"$tmp/qixi.out"; then grep "ZHINU_SMOKE" "$tmp/qixi.out"; break; fi
-    grep "ZHINU_SMOKE" "$tmp/qixi.out" || true
-    # One retry, said out loud: the hidden window's page capture sometimes comes back empty (seen once in n1b).
-    [ "$try" = 1 ] && echo "setup-appimage-check: Qixi's smoke check failed; trying once more" || { tail -30 "$tmp/qixi.err" >&2; fail "Qixi's smoke check"; }
+    rm -f "$steps"; rc=0
+    # ZHINU_SMOKE_LOG: Qixi's smoke steps, each as it starts (main.mjs).
+    limited "$LIMIT_QIXI" "Qixi's smoke check" "$tmp/qixi.out" "$tmp/qixi.err" \
+      "${fake[@]}" ZHINU_SMOKE=1 ZHINU_SMOKE_SIM=$sim ZHINU_SMOKE_LOG="$steps" ZHINU_KB="$home/Documents/Qixi" ZHINU_CONFIG_DIR="$home/.config/zhinu" "$opt/app/qixi" || rc=$?
+    if [ "$rc" = 0 ]; then grep "ZHINU_SMOKE" "$tmp/qixi.out" | grep -v "ZHINU_SMOKE_STEP" || true; break; fi
+    echo "setup-appimage-check: Qixi's smoke check $([ "$rc" = 124 ] && echo "timed out" || echo "failed (exit $rc)"); the steps it reached:" >&2
+    cat "$steps" >&2 2>/dev/null || echo "(no steps written)" >&2
+    grep "ZHINU_SMOKE" "$tmp/qixi.out" | grep -v "ZHINU_SMOKE_STEP" >&2 || true
+    show "$tmp/qixi.err"
+    # One retry, said out loud: the hidden window's page capture sometimes comes back empty (seen once in n1b). Not after
+    # a timeout: a hang would only hang again.
+    [ "$try" = 1 ] && [ "$rc" != 124 ] && echo "setup-appimage-check: trying once more" || fail "Qixi's smoke check"
   done
   if [ "$sim" = 1 ]; then
     grep -q "^ZHINU_SMOKE_SIM ok .*path=$opt/app/resources/ngspice/bin/ngspice" "$tmp/qixi.out" || fail "the divider didn't simulate with Qixi's own ngspice"

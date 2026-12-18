@@ -125,6 +125,9 @@ export function appFor(pathname: string): "zhinu" | "niulang" {
   return pathname === "/niulang" || pathname.startsWith(NIULANG_BASE) || pathname.startsWith("/kb-file/") ? "niulang" : "zhinu";
 }
 
+/** Listen errors after which `portFallback` takes a free port instead (taken; reserved or not allowed; not here). */
+export const PORT_FALLBACK_CODES = ["EADDRINUSE", "EACCES", "EADDRNOTAVAIL"];
+
 export async function startQixiServer(opts: QixiOptions = {}): Promise<QixiServer> {
   const workspace = opts.workspace ?? (process.env["ZHINU_KB"] || process.env["ZHINU_WORKSPACE"]) ?? defaultKb();
   // Both apps' configs read the workspace from here (Niulang's vite.config, its /kb-file).
@@ -208,8 +211,10 @@ export async function startQixiServer(opts: QixiOptions = {}): Promise<QixiServe
   try {
     await listen(port);
   } catch (e) {
-    // Port taken (another program, or a Qixi of someone else on this computer): any free port (Q0051).
-    if (!opts.portFallback || (e as NodeJS.ErrnoException).code !== "EADDRINUSE" || port === 0) {
+    // Port taken (another program, or a Qixi of someone else on this computer): any free port (Q0051). Also when the
+    // port may not be used: Windows refuses ports in its reserved ranges (Hyper-V, WinNAT; `netsh int ipv4 show
+    // excludedportrange`) with EACCES, not EADDRINUSE (batch 40 q4, the first Windows run).
+    if (!opts.portFallback || !PORT_FALLBACK_CODES.includes(String((e as NodeJS.ErrnoException).code)) || port === 0) {
       session.jobs.close();
       for (const c of closers) await c().catch(() => undefined);
       throw e;

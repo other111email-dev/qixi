@@ -2,7 +2,7 @@
  * The Qixi server (Zhinü D0251): one process, one session over one workspace for both apps. A Zhinü design
  * and Niulang's items in the same workspace; each app's session map drawn for it (D0254); both apps' pages.
  */
-import { cpSync, mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { cpSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { createServer, request } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
@@ -16,6 +16,14 @@ process.env.ZHINU_CONFIG_DIR = mkdtempSync(join(tmpdir(), "qixi-cfg-"));
 process.env.ZHINU_FEATURES = "niulang,session-map";
 
 const ben: Actor = { kind: "human", id: "Ben" };
+/** Linux's first port anyone may use (1024 unless lowered); "0" where there is no such setting. */
+const readUnprivilegedStart = (): string => {
+  try {
+    return readFileSync("/proc/sys/net/ipv4/ip_unprivileged_port_start", "utf8").trim();
+  } catch {
+    return "0";
+  }
+};
 
 /** A throwaway workspace: Niulang's demo knowledge base, as if merged into a Zhinü workspace (D0253). */
 function workspace(): string {
@@ -251,5 +259,15 @@ describe("the port rule (Q0051): the port asked for first, a free one when it's 
     const s2 = await startQixiServer({ port: taken, workspace: workspace(), pages: false, portFallback: true });
     expect(s2.port).toBe(taken);
     await s2.close();
+  });
+
+  // Windows refuses a port in its reserved ranges with EACCES (batch 40 q4); here a port below 1024 does the same for a
+  // person who isn't root (skipped when this system lets anyone use them).
+  const lowPortsRefused = process.platform !== "win32" && process.getuid?.() !== 0 && Number(readUnprivilegedStart()) > 80;
+  it.skipIf(!lowPortsRefused)("falls back to a free port when the port may not be used (EACCES)", async () => {
+    await expect(startQixiServer({ port: 80, workspace: workspace(), pages: false })).rejects.toThrow(/EACCES/);
+    const s = await startQixiServer({ port: 80, workspace: workspace(), pages: false, portFallback: true });
+    expect(s.port).toBeGreaterThan(1023);
+    await s.close();
   });
 });
