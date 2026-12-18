@@ -160,9 +160,10 @@ describe("live session", () => {
     expect((await heard).keymap?.wire).toEqual(["ctrl+w"]);
     expect((await human.call("prefs.get", {})).keymap?.wire).toEqual(["ctrl+w"]);
     await expect(bot.call("prefs.set", { prefs: { keymap: { fly: ["f"] } as never } })).rejects.toThrow(/No action/);
-    // An agent acting for nobody has no preferences to touch.
+    // An agent acting for nobody reads the default preferences (batch 40 q3, Q0051 point 10) but can't change any.
     const loner = await connect({ kind: "agent", id: "x", model: "m", provider: "p" });
-    await expect(loner.call("prefs.get", {})).rejects.toThrow(/doesn't act for a person/);
+    expect((await loner.call("prefs.get", {})).keymap?.wire).toBeUndefined();
+    await expect(loner.call("prefs.set", { prefs: { keymap: { wire: ["w"] } } })).rejects.toThrow(/doesn't act for a person/);
     for (const c of [human, bot, loner]) c.close();
   });
 

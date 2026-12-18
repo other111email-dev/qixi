@@ -2,8 +2,9 @@
 /**
  * The packaged checks' probe of Qixi's own bridge (batch 40 c2, Q0049 point 11): run the `qixi` entry Setup wrote into
  * an AI app's settings file exactly as that app would (its command, args and env over this environment), list the
- * tools, and call one Zhinü tool (`list_cells`) and one Niulang tool (`niulang_cells`). Prints one line; exit 1 if
- * either tool is missing or fails. The bridge's own words (stderr: where it found Qixi) go to <stderr file>.
+ * tools, and call one Zhinü tool (`list_cells`) and one Niulang tool (`niulang_cells`), then create a cell and place a
+ * resistor in it (batch 40 q3: an agent acting for whoever is at a computer with no git user name). Prints one line;
+ * exit 1 if a tool is missing or fails. The bridge's own words (stderr: where it found Qixi) go to <stderr file>.
  *   node apps/setup/src/bridge-probe.ts <settings file> <stderr file>
  *
  * And the step before it, as Setup's Connect page does on a click ("Switch to Qixi's own bridge"): plan the change
@@ -44,7 +45,7 @@ const client = new Client({ name: "bridge-probe", version: "1.0.0" });
 const transport = new StdioClientTransport({ command: entry.command, args: entry.args ?? [], env, stderr: "pipe" });
 const log = createWriteStream(errFile);
 transport.stderr?.pipe(log);
-const fail = (why: string) => {
+const fail = (why: string): never => {
   console.log(`bridge-probe: FAILED: ${why}`);
   process.exit(1);
 };
@@ -70,6 +71,21 @@ for (const until = Date.now() + 30_000; !tools.includes("niulang_cells") && Date
 if (!tools.includes("niulang_cells")) fail(`no niulang_cells among ${tools.length} tools`);
 const ncells = await client.callTool({ name: "niulang_cells", arguments: {} });
 if ((ncells as { isError?: boolean }).isError) fail(`niulang_cells: ${text(ncells).slice(0, 300)}`);
+// Batch 40 q3 (trial finding 1): the agent draws, on a home with no git user name (the check's fake home has none).
+// A new cell, a resistor from the generic library (shipped, no KiCad needed), and KiCad's Device:R where KiCad's
+// symbol libraries are on this computer; then the cell's summary must name what was placed.
+const call = async (name: string, args: Record<string, unknown>) => {
+  const r = await client.callTool({ name, arguments: args });
+  return { ok: !(r as { isError?: boolean }).isError, text: text(r) };
+};
+const made = await call("create_cell", { name: "bridge-check", project: "bridge-check" });
+if (!made.ok) fail(`create_cell: ${made.text.slice(0, 300)}`);
+const r1 = await call("place_library_part", { library: "generic", cell: "R", at: { x: 50.8, y: 50.8 }, rotation: 0, reference: "R1", value: "10k" });
+if (!r1.ok) fail(`place_library_part generic R: ${r1.text.slice(0, 300)}`);
+const r2 = await call("place_part", { part: "Device:R", at: { x: 76.2, y: 50.8 }, rotation: 0, reference: "R2", value: "1k" });
+const kicad = r2.ok ? "placed" : /librar|not found|no symbol/i.test(r2.text) ? "skipped (no KiCad symbol libraries here)" : fail(`place_part Device:R: ${r2.text.slice(0, 300)}`);
+const summary = await call("cell_summary", {});
+if (!summary.ok || !/\bR1\b/.test(summary.text) || (r2.ok && !/\bR2\b/.test(summary.text))) fail(`the placed parts aren't in the cell: ${summary.text.slice(0, 300)}`);
 await client.close();
-console.log(`bridge-probe: ok: ${tools.length} tools; list_cells: ${text(cells).replace(/\s+/g, " ").slice(0, 80)}; niulang_cells: ${text(ncells).replace(/\s+/g, " ").slice(0, 80)}`);
+console.log(`bridge-probe: ok: ${tools.length} tools; list_cells: ${text(cells).replace(/\s+/g, " ").slice(0, 80)}; niulang_cells: ${text(ncells).replace(/\s+/g, " ").slice(0, 80)}; placed R1 (generic), Device:R ${kicad}`);
 process.exit(0);

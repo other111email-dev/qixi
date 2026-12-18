@@ -29,7 +29,7 @@ import { type Actor, agentModelFromEnv, aliasToolCalls } from "@zhinu/core";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { z } from "zod";
-import { bridgeActor, ModelState, modelNotReportedNote } from "./actor.ts";
+import { bridgeActor, ModelState, modelNotReportedNote, personAtThisComputer } from "./actor.ts";
 import { claudeCodeModel, modelIdOrUndefined } from "./client-model.ts";
 import { type Found, makeFinder } from "./find-qixi.ts";
 import { registerTools } from "./tools.ts";
@@ -48,13 +48,15 @@ const { values } = parseArgs({
   },
 });
 
-function human(): string | undefined {
-  if (values["on-behalf-of"]) return values["on-behalf-of"];
-  try {
-    return execFileSync("git", ["config", "user.name"], { encoding: "utf8" }).trim() || undefined;
-  } catch {
-    return undefined;
-  }
+/** The person this bridge's agent acts for: given, else git's user name, else "Guest" as the pages say (batch 40 q3). */
+function human(): string {
+  return personAtThisComputer(values["on-behalf-of"], () => {
+    try {
+      return execFileSync("git", ["config", "user.name"], { encoding: "utf8" }).trim() || undefined;
+    } catch {
+      return undefined;
+    }
+  });
 }
 
 const server = new McpServer(
@@ -110,7 +112,7 @@ server.registerTool("say_model", {
   const text = (t: string) => ({ content: [{ type: "text" as const, text: t }] });
   if (!id) return { ...text(`"${String(model).slice(0, 80)}" doesn't look like a model id (a name like claude-opus-5-5); nothing recorded.`), isError: true };
   // fixABV: the agent's word names a model, never a person (the person it works for is `onBehalfOf`).
-  const person = human()?.trim().toLowerCase();
+  const person = human().toLowerCase();
   if (person && id.toLowerCase() === person) return { ...text(`"${id}" is the person you work for, not a model id; nothing recorded.`), isError: true };
   if (now && now.from !== "agent") return text(`Your model is already recorded as ${now.model} (${now.from === "given" ? "set when the bridge was started" : "from the client's session log"}); kept.`);
   modelState.saidByAgent(id);

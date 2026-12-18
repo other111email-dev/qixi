@@ -31,6 +31,24 @@ export function bridgeActor(o: { model?: string; modelFrom?: ModelFrom; provider
 }
 
 /**
+ * What the pages call the person at this computer when it has no git user name (`/api/whoami` answers "", and
+ * Zhinü's `live.ts` and Niulang's `session.ts` connect as "Guest").
+ */
+export const UNNAMED_PERSON = "Guest";
+
+/**
+ * Who the bridge's agent acts for (batch 40 q3): `--on-behalf-of` / ZHINU_HUMAN, else this computer's git user name
+ * (what `/api/whoami` gives the pages), else the person the pages name when there is none ("Guest"). The bridge only
+ * talks to a Qixi on this computer, so this is the person whose pages it works beside. It says nothing about
+ * verifying or directing anything (D0016, Q0040): it is whose preferences, windows and chats the agent uses.
+ * A tester's computer often has no git identity; without this fallback the agent acted for nobody and every tool that
+ * reads the person's page style (place_part, place_library_part, drawing) failed.
+ */
+export function personAtThisComputer(given: string | undefined, gitName: () => string | undefined): string {
+  return given?.trim() || gitName()?.trim() || UNNAMED_PERSON;
+}
+
+/**
  * The bridge's model id as it becomes known (Q0046): what the person gave wins; else what the client's log says for the
  * latest call (followed when it changes, e.g. `/model`); else what the agent said. Never guessed: none of them, none.
  */

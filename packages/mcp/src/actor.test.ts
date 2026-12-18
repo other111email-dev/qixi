@@ -1,6 +1,6 @@
 /** The bridge's agent identity (D0016; batch 17 item 17): never "unknown". */
 import { expect, it } from "vitest";
-import { bridgeActor, ModelState, modelNotReportedNote } from "./actor.ts";
+import { bridgeActor, ModelState, modelNotReportedNote, personAtThisComputer, UNNAMED_PERSON } from "./actor.ts";
 
 it("records the model given, else the MCP client's name and version with the model marked not reported", () => {
   expect(bridgeActor({ model: "claude-opus-5-5", provider: "anthropic (cloud)", client: { name: "claude-code", version: "2.1.330" }, onBehalfOf: "Ben", session: "ab12" }))
@@ -54,4 +54,13 @@ it("says where the model id came from, and keeps the order given > client log > 
   expect(g.saidByAgent("x-model")).toBe(false);
   expect(g.current()).toEqual({ model: "test-model", from: "given" });
   expect(new ModelState("  ").current()).toBeUndefined();
+});
+
+// Batch 40 q3: a computer with no git user name (most testers) — the agent acts for the person the pages name, "Guest".
+it("acts for the person given, else git's user name, else the pages' Guest", () => {
+  expect(personAtThisComputer("Ada", () => "Ben")).toBe("Ada");
+  expect(personAtThisComputer(undefined, () => "Ben")).toBe("Ben");
+  expect(personAtThisComputer("  ", () => " Ben ")).toBe("Ben");
+  expect(personAtThisComputer(undefined, () => undefined)).toBe(UNNAMED_PERSON);
+  expect(personAtThisComputer("", () => "")).toBe("Guest");
 });

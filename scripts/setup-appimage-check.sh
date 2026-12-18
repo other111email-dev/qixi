@@ -8,7 +8,8 @@
 #   4. Setup's --mcp face answers (its four tools; carried = the version inside);
 #   5. Qixi's own bridge (batch 40 c2): Setup's "Switch to Qixi's own bridge" writes it into a fake Claude Code config
 #      (~/.claude.json); that exact command runs with Qixi not running, starts Qixi in the background, lists the tools,
-#      calls list_cells (Zhinü) and niulang_cells (Niulang); /niulang/ opens on that server; server.json goes on quit;
+#      calls list_cells (Zhinü) and niulang_cells (Niulang), and with no git user name creates a cell and places a
+#      resistor (batch 40 q3); /niulang/ opens on that server; server.json goes on quit;
 #   6. Setup uninstalls, keeping the knowledge base.
 #   scripts/setup-appimage-check.sh <Qixi-Setup-…-linux-x64.AppImage> [--keep]   (--keep leaves the fake home)
 set -euo pipefail
@@ -95,7 +96,13 @@ pkill -9 -f "^$opt/app/qixi --type=" 2>/dev/null || true   # any of its helper p
 echo "first request on a fresh install: Qixi started and asked where to keep the designs; the bridge said to answer it"
 # QIXI_PORT=0: the Qixi it starts takes a free port and the bridge never falls back to 5173 (a person's own Qixi).
 # ZHINU_KB: the knowledge base Qixi would otherwise ask for on its first start.
-"${fake[@]}" ZHINU_KB="$home/Documents/Qixi" QIXI_PORT=0 "$(command -v node)" --no-warnings "$here/apps/setup/src/bridge-probe.ts" "$home/.claude.json" "$tmp/bridge.err" | tee "$tmp/bridge.out"
+# No git user name on the fake home (batch 40 q3, the trial's finding 1: most testers have none): the bridge's agent
+# acts for the person the pages name ("Guest") and must still place parts (the probe creates a cell and places R1).
+# Run from the fake home, not the repo: inside a checkout `git config user.name` also reads the repo's own config.
+cd "$home"
+! "${fake[@]}" GIT_CONFIG_NOSYSTEM=1 git config user.name >/dev/null 2>&1 || fail "the fake home has a git user name"
+"${fake[@]}" GIT_CONFIG_NOSYSTEM=1 ZHINU_KB="$home/Documents/Qixi" QIXI_PORT=0 "$(command -v node)" --no-warnings "$here/apps/setup/src/bridge-probe.ts" "$home/.claude.json" "$tmp/bridge.err" | tee "$tmp/bridge.out"
+cd "$here"
 grep -q "^bridge-probe: ok" "$tmp/bridge.out" || { cat "$tmp/bridge.err" >&2; fail "Qixi's own bridge"; }
 grep "zhinu-mcp:" "$tmp/bridge.err" | head -3
 grep -q "started Qixi in the background" "$tmp/bridge.err" || fail "the bridge didn't start Qixi itself"
@@ -107,11 +114,11 @@ kill "$bgpid"
 for _ in $(seq 1 40); do kill -0 "$bgpid" 2>/dev/null || break; sleep 0.5; done
 ! kill -0 "$bgpid" 2>/dev/null || fail "Qixi didn't quit"
 [ ! -e "$cfg/server.json" ] || fail "server.json is still there after Qixi quit"
-echo "bridge: entry written by Setup, Qixi started by it on port $port, both apps' tools answered, server.json gone on quit"
+echo "bridge: entry written by Setup, Qixi started by it on port $port, both apps' tools answered, a part placed with no git user name, server.json gone on quit"
 
 echo "== 6. uninstall, keeping the knowledge base"
 setup uninstall
 [ ! -e "$opt/app" ] || fail "the app is still there"
 [ ! -e "$home/.local/share/applications/qixi.desktop" ] || fail "the menu entry is still there"
 [ -d "$home/Documents/Qixi/_kb" ] || fail "the knowledge base was touched"
-echo "setup-appimage-check: ok (installed $version, Qixi started, divider simulated with its own ngspice, upgraded, --mcp answered, Qixi's own bridge started Qixi and answered for Zhinü and Niulang, uninstalled, knowledge base kept)"
+echo "setup-appimage-check: ok (installed $version, Qixi started, divider simulated with its own ngspice, upgraded, --mcp answered, Qixi's own bridge started Qixi, answered for Zhinü and Niulang and placed a part with no git user name, uninstalled, knowledge base kept)"

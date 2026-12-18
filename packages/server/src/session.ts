@@ -3185,7 +3185,9 @@ export class Session {
       if (this.design) this.broadcast("files", { designId: this.design.id });
       return r;
     },
-    "prefs.get": (_p, client) => this.prefs.get(personOf(client.actor)),
+    // An agent acting for no person (a bridge with no name to give, batch 40 q3) reads the defaults, as the sim and
+    // Python reads below do; writing preferences still needs a person (prefs.set refuses through personOf).
+    "prefs.get": (_p, client) => (client.actor.kind === "agent" && !client.actor.onBehalfOf ? this.prefs.defaults() : this.prefs.get(personOf(client.actor))),
     "prefs.set": ({ prefs }, client) => {
       // Claude Code's mode is the person's to choose, not an agent's (Qixi Q0015 review fix 3).
       if (prefs?.claudeCodeMode !== undefined && client.actor.kind !== "human") throw new Error("Only the person changes Claude Code's mode (Settings → Agents)");

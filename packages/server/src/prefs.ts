@@ -27,6 +27,11 @@ export class PrefsStore {
     return p.agentEdits ? p : { ...p, agentEdits: agentEditsDefault() };
   }
 
+  /** What nobody chose: the defaults, for an agent acting for no person (batch 40 q3). */
+  defaults(): Prefs {
+    return { agentEdits: agentEditsDefault() };
+  }
+
   /** Only what the person chose, nothing filled in (for writing back). */
   private stored(person: string): Prefs {
     return this.all[person] ?? {};
