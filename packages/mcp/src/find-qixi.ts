@@ -56,14 +56,31 @@ export function readServerPort(configDir: string): { port: number; pid: number }
   }
 }
 
-/** Whether a process with this id is running (signal 0 checks without sending anything). */
+/**
+ * Whether a process with this id is running and is this person's (signal 0 checks without sending anything). A process
+ * we may not signal (EPERM) belongs to another user: after a crash its pid was reused, so it is not this person's Qixi,
+ * and the port in the file may now be another user's server (batch 40 review rq). Treated as gone.
+ */
 export function isAlive(pid: number): boolean {
+  if (!Number.isInteger(pid) || pid <= 0) return false;
   try {
     process.kill(pid, 0);
     return true;
-  } catch (e) {
-    return (e as NodeJS.ErrnoException).code === "EPERM";
+  } catch {
+    return false;
   }
+}
+
+/**
+ * The AI app's environment, for the Qixi this bridge starts (it outlives the bridge and is the person's app): without
+ * ELECTRON_RUN_AS_NODE (the program is Qixi itself this time, not Node), and without the markers of the AI app's own
+ * session (Claude Code's CLAUDECODE / CLAUDE_CODE_ENTRYPOINT), which Qixi's built-in chat would otherwise pass to the
+ * Claude Code it starts, and that one refuses to run "inside another Claude Code session" (batch 40 review rq).
+ */
+export function qixiEnv(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
+  const out = { ...env };
+  for (const k of ["ELECTRON_RUN_AS_NODE", "CLAUDECODE", "CLAUDE_CODE_ENTRYPOINT"]) delete out[k];
+  return out;
 }
 
 /** The live Qixi's session address from server.json, or undefined (none, broken, or its process is gone). */
@@ -92,12 +109,23 @@ export function installedQixi(here = fileURLToPath(import.meta.url), versions: N
 
 /** Start Qixi in the background: its own process (it outlives the bridge), no window, no Node mode, no output kept. */
 function startDetached(program: string, env: NodeJS.ProcessEnv): ChildProcess {
-  const childEnv = { ...env };
-  delete childEnv["ELECTRON_RUN_AS_NODE"]; // the program is Qixi itself this time, not Node
-  const child = spawn(program, ["--background"], { env: childEnv, detached: true, stdio: "ignore", windowsHide: true });
+  const child = spawn(program, ["--background"], { env: qixiEnv(env), detached: true, stdio: "ignore", windowsHide: true });
   child.on("error", () => undefined); // reported by the wait below (no server.json)
   child.unref();
   return child;
+}
+
+/**
+ * Why the Qixi this bridge started isn't answering, in words for the person (batch 40 review rq: a tester's first AI
+ * request on a fresh install). Still running without a server.json: on a first start Qixi asks where to keep the
+ * designs (a small window titled Qixi) before its server starts, so the person is told to answer it and ask again; the
+ * same Qixi is then found by its server.json (no second start). Gone: it quit, so the person is told to open Qixi.
+ */
+export function notReady(started: { pid?: number; exitCode: number | null } | undefined, timeout: number, program: string): string {
+  const s = Math.round(timeout / 1000);
+  if (started && started.exitCode === null)
+    return `Qixi isn't ready yet: the first time Qixi runs it asks where to keep your designs, in a small window titled "Qixi" (it may be behind other windows). Please answer it, then ask again; the next tool call finds Qixi by itself. (Tell the person this in these words. Started ${program} --background ${s} s ago.)`;
+  return `Qixi didn't start (${program} --background${started?.exitCode != null ? ` quit with exit code ${started.exitCode}` : ""}). Ask the person to open Qixi from their app menu, then try again; the next tool call looks again by itself.`;
 }
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -130,7 +158,7 @@ export function makeFinder(opts: FindOptions = {}): () => Promise<Found> {
       starting ??= startAndWait(program).finally(() => (starting = undefined));
       const url = await starting;
       if (url) return { url, by: "started" };
-      throw new Error(`Qixi didn't start within ${Math.round(timeout / 1000)} s (${program} --background). It may be asking where to keep your designs: answer it, or open Qixi yourself, then try again. The next tool call looks again by itself.`);
+      throw new Error(notReady(started, timeout, program));
     }
     const port = env["QIXI_PORT"] === undefined || env["QIXI_PORT"] === "" ? 5173 : Number(env["QIXI_PORT"]);
     if (Number.isInteger(port) && port > 0 && port <= 65535) return { url: `ws://localhost:${port}/rpc`, by: "default" };

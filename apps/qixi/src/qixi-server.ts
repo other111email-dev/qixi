@@ -22,7 +22,7 @@ import type { AddressInfo } from "node:net";
 import { extname, join, normalize, resolve, sep } from "node:path";
 import { kbFile } from "@niulang/kb";
 import { niulangAddon } from "@niulang/kb/session-addon";
-import { attachSession, defaultRoots, defaultKb, handleApi, type HostOptions, isLocal, type Session } from "@zhinu/server";
+import { attachSession, defaultRoots, defaultKb, handleApi, type HostOptions, isLocal, localHost, type Session } from "@zhinu/server";
 
 export const REPO = resolve(import.meta.dirname, "../../..");
 export const NIULANG_BASE = "/niulang/";
@@ -137,6 +137,12 @@ export async function startQixiServer(opts: QixiOptions = {}): Promise<QixiServe
     const path = new URL(req.url ?? "/", "http://localhost").pathname;
     // So scripts/qixi-server.sh can tell this from an older Zhinü-only server on the same port.
     res.setHeader("x-qixi-server", "1");
+    // DNS rebinding (batch 40 review rq): from this computer, only under its own names (localhost, 127.0.0.1, [::1]).
+    // A page of another site whose name points at 127.0.0.1 could otherwise read /api/*, /kb-file/* and the pages.
+    if (isLocal(req) && !localHost(req.headers.host)) {
+      res.writeHead(403, { "content-type": "text/plain" });
+      return res.end("Refused: Qixi answers only under localhost / 127.0.0.1 on this computer\n");
+    }
     const notFound = () => {
       res.writeHead(404, { "content-type": "text/plain" });
       res.end("Not found\n");

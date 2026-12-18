@@ -98,6 +98,9 @@ jobs:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
           fetch-depth: 1
+          # No token left in .git/config: in the release repo this checkout is copied whole into the qixi-release-copy
+          # artifact (batch 40 rf).
+          persist-credentials: false
       - name: Build the release copy (internal repo) or take the checkout (release repo)
         run: |
           set -euo pipefail

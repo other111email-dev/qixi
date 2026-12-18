@@ -19,7 +19,7 @@ export NVM_DIR="$HOME/.nvm"
 [ -s "$NVM_DIR/nvm.sh" ] && { . "$NVM_DIR/nvm.sh" >/dev/null; nvm use 24 >/dev/null; }
 tmp=$(mktemp -d "${TMPDIR:-/tmp}/qixi-setup-appimage-XXXXXX")
 # The Qixi the bridge starts (step 5) runs on its own: stopped on the way out, whatever happened.
-stop_bg() { local pid; pid=$(node -e 'try{console.log(JSON.parse(require("fs").readFileSync(process.argv[1],"utf8")).pid)}catch{}' "$tmp/home/.config/zhinu/server.json" 2>/dev/null || true); [ -n "$pid" ] && kill "$pid" 2>/dev/null || true; }
+stop_bg() { pkill -9 -f "^$tmp/home/.local/opt/qixi/app/qixi --background\$" 2>/dev/null || true; local pid; pid=$(node -e 'try{console.log(JSON.parse(require("fs").readFileSync(process.argv[1],"utf8")).pid)}catch{}' "$tmp/home/.config/zhinu/server.json" 2>/dev/null || true); [ -n "$pid" ] && kill "$pid" 2>/dev/null || true; }
 [ "$keep" = --keep ] && { echo "fake home kept in $tmp/home"; trap stop_bg EXIT; } || trap 'stop_bg; rm -rf "$tmp"' EXIT
 home="$tmp/home"
 mkdir -p "$home/Documents" "$tmp/bin"
@@ -76,6 +76,23 @@ echo '{}' >"$home/.claude.json"   # Claude Code is "on this computer"
 node -e 'const e=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8")).mcpServers.qixi; if (e.command!==process.argv[2]||e.env?.ELECTRON_RUN_AS_NODE!=="1"||!e.args[0].startsWith(process.argv[3])) { console.error(JSON.stringify(e)); process.exit(1) }' \
   "$home/.claude.json" "$opt/app/qixi" "$opt/app/resources/app/qixi/packages/mcp/" || fail "the bridge entry isn't the installed Qixi's program on its bridge"
 [ -n "$(ls -A "$home/.config/qixi-setup/backups/claude-code" 2>/dev/null)" ] || fail "no backup of ~/.claude.json in Setup's folder"
+# A tester's first AI request on a fresh install (review rq): no knowledge base chosen yet, so the Qixi the bridge
+# starts asks where to keep the designs (a dialog) before its server starts. The request must fail with words that
+# tell the person to answer that question and ask again, not hang and not start a second Qixi.
+"${fake[@]}" QIXI_PORT=0 "$(command -v node)" --no-warnings "$here/apps/setup/src/bridge-probe.ts" "$home/.claude.json" "$tmp/bridge-first.err" | tee "$tmp/bridge-first.out" || true
+grep -q "isn't ready yet: the first time Qixi runs it asks where to keep your designs" "$tmp/bridge-first.out" || { cat "$tmp/bridge-first.err" >&2; fail "the first request on a fresh install didn't say to answer Qixi's question"; }
+asking=$(pgrep -f "^$opt/app/qixi --background\$" || true)
+[ "$(echo "$asking" | grep -c .)" = 1 ] || fail "expected one Qixi asking its question, found: ${asking:-none}"
+[ ! -e "$cfg/server.json" ] || fail "server.json written before the designs folder was chosen"
+# Its question is a modal dialog that holds Electron's main thread, so a polite SIGTERM waits for an answer: stop it
+# by force after a moment (this is the check's cleanup, not a test of quitting; the lock is Chromium's, pid-checked).
+kill "$asking" 2>/dev/null || true
+for _ in $(seq 1 10); do kill -0 "$asking" 2>/dev/null || break; sleep 0.5; done
+kill -0 "$asking" 2>/dev/null && kill -9 "$asking" 2>/dev/null || true
+for _ in $(seq 1 20); do kill -0 "$asking" 2>/dev/null || break; sleep 0.5; done
+! kill -0 "$asking" 2>/dev/null || fail "the asking Qixi didn't stop"
+pkill -9 -f "^$opt/app/qixi --type=" 2>/dev/null || true   # any of its helper processes left behind
+echo "first request on a fresh install: Qixi started and asked where to keep the designs; the bridge said to answer it"
 # QIXI_PORT=0: the Qixi it starts takes a free port and the bridge never falls back to 5173 (a person's own Qixi).
 # ZHINU_KB: the knowledge base Qixi would otherwise ask for on its first start.
 "${fake[@]}" ZHINU_KB="$home/Documents/Qixi" QIXI_PORT=0 "$(command -v node)" --no-warnings "$here/apps/setup/src/bridge-probe.ts" "$home/.claude.json" "$tmp/bridge.err" | tee "$tmp/bridge.out"

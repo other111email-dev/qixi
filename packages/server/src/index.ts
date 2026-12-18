@@ -280,6 +280,12 @@ export function attachSession(http: Server, roots: DesignRoots, opts: HostOption
       socket.destroy();
       return;
     }
+    // DNS rebinding (batch 40 review rq): a page of another site whose name now points at 127.0.0.1 sends its own name as
+    // Host. Its Origin is refused above; the Host check stands on its own too (a program that sends neither is let in).
+    if (isLocal(req) && !localHost(req.headers.host)) {
+      socket.destroy();
+      return;
+    }
     wss.handleUpgrade(req, socket, head, (ws) => session.connect(ws, { userAgent: String(req.headers["user-agent"] ?? "") }));
   });
   // Don't lose the last second of changes when the server stops.
@@ -310,6 +316,21 @@ export function localOrigin(origin: string | undefined): boolean {
   try {
     const u = new URL(origin);
     return (u.protocol === "http:" || u.protocol === "https:") && ["localhost", "127.0.0.1", "[::1]"].includes(u.hostname);
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Whether a request's Host names this computer (batch 40 review rq, DNS rebinding): localhost, 127.0.0.1 or [::1] on any
+ * port, or no Host at all (an HTTP/1.0 program). A browser always sends the name it used, so a page of another site
+ * whose DNS name was pointed at 127.0.0.1 (same origin to the browser, so it could read the answers) says its own name
+ * and is refused. Applies to requests from this computer; paired phones (D0145) come over the LAN and are checked there.
+ */
+export function localHost(host: string | undefined): boolean {
+  if (host === undefined) return true;
+  try {
+    return ["localhost", "127.0.0.1", "[::1]"].includes(new URL(`http://${host}`).hostname);
   } catch {
     return false;
   }

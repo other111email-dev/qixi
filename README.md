@@ -15,7 +15,7 @@ The names come from the festival on which the weaver girl and the cowherd meet. 
 
 **Niulang** models parts from sketches and features on exact geometry (OpenCascade, in WebAssembly), imports and exports STEP, and builds assemblies with mates, motion and clash checks. It also has sheet metal, 2D drawings, cable routes and a check that a Zhinü board fits its enclosure. It is younger than Zhinü.
 
-Both tools run in one Qixi server: Zhinü at `/`, Niulang at `/niulang/`. They work on the same knowledge base folder and share one session, one history and one chat.
+Both tools run in one Qixi server: Zhinü at `/`, Niulang at `/niulang/`. They work on the same knowledge base folder and share one session, one history and one chat. The installed Qixi is that same server in a desktop app.
 
 ## Key ideas
 
@@ -28,13 +28,15 @@ Both tools run in one Qixi server: Zhinü at `/`, Niulang at `/niulang/`. They w
 
 ## Try it
 
-Qixi runs from a source checkout for now (Node 24 and pnpm). [ALPHA.md](ALPHA.md) has the steps for installing, running, connecting an AI and sending feedback. An AI agent can follow it too: ask yours to *"read ALPHA.md, then help me install and try Qixi"*.
+Download **Qixi Setup** for your computer (Windows, Mac or Linux) from the release page and open it. Setup installs Qixi for you (no administrator rights, no Node, KiCad or ngspice needed) and can connect your AI app to it. [ALPHA.md](ALPHA.md) has the steps: which file to pick, opening it the first time, where your designs go, connecting an AI and sending feedback. An AI agent can follow it too: ask yours to *"read ALPHA.md, then help me install and try Qixi"*.
 
-An installer is coming: a small app that sets up Qixi for you and can connect it to your AI. It is not built yet.
+Qixi opens as a desktop app: Zhinü in the Qixi window, Niulang in a window of its own, both on the same designs. While it runs, a browser tab at http://localhost:5173 works too.
+
+Developers can also run it from a source checkout (Node 24 and pnpm, [ALPHA.md §8](ALPHA.md#8-from-a-source-checkout-developers)).
 
 ## Let your AI drive it
 
-Qixi has an MCP server (`packages/mcp`), so any AI app that speaks MCP (Claude Code, Claude Desktop and others) can work in the running app with you: look at what you see, highlight parts, trace signals, edit, model and simulate. Its changes are labelled with its model id and show up for you to keep or drop. Setup is in [ALPHA.md](ALPHA.md#5-connect-an-ai).
+Qixi has its own MCP bridge, so any AI app that speaks MCP (Claude Desktop, Claude Code, Copilot CLI, VS Code with Copilot and others) can work in the running app with you: look at what you see, highlight parts, trace signals, edit, model and simulate, in Zhinü and Niulang. Setup connects it with one click per app and shows the change first; if Qixi isn't open, the bridge starts it in the background. Its changes are labelled with its model id and show up for you to keep or drop. Details in [ALPHA.md](ALPHA.md#5-connect-an-ai).
 
 The app also has its own chat panel. It works with no model at all (slash commands such as `/help`), with a local model (Ollama or any OpenAI-compatible server), or with a hosted one.
 
@@ -42,7 +44,7 @@ The app also has its own chat panel. It works with no model at all (slash comman
 
 | File | For |
 |---|---|
-| [ALPHA.md](ALPHA.md) | Installing, running and testing the alpha |
+| [ALPHA.md](ALPHA.md) | Installing with Setup, running and testing the alpha |
 | [RELEASE-NOTES.md](RELEASE-NOTES.md) | What is in this release |
 | [ARCHITECTURE.md](ARCHITECTURE.md) | How the code is laid out: packages, the session, add-ons |
 | [FORMATS.md](FORMATS.md) | The knowledge base on disk and the file formats |

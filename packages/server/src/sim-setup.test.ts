@@ -36,6 +36,11 @@ async function divider(c: SessionClient) {
 }
 
 describe("setup.json through commands (no ngspice needed)", () => {
+  it("with no cell open says so, not a TypeError (batch 40 rf)", async () => {
+    const c = await connect(ben);
+    await expect(c.call("sim.setup.get", {})).rejects.toThrow(/No cell is open/);
+  });
+
   it("edits, says its points and problems, keeps a history, undoes", async () => {
     const c = await connect(ben);
     await divider(c);

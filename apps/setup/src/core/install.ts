@@ -109,8 +109,10 @@ export function readPayload(dir: string): Payload | { error: string } {
   // since Setup writes it into AI apps' settings. Anything else is refused rather than written there.
   if (m.mcp !== undefined) {
     const b = m.mcp;
-    const okArgs = Array.isArray(b?.args) && b.args.length > 0 && b.args.every((a) => typeof a === "string") && b.args[0]!.startsWith("{app}") && !b.args[0]!.split(/[\\/]/).includes("..");
-    const okEnv = b?.env === undefined || (typeof b.env === "object" && b.env !== null && Object.values(b.env).every((v) => typeof v === "string"));
+    // Exactly one argument, the bridge's file under {app}/ (no `--url` or other options pointing it elsewhere), and no
+    // environment but ELECTRON_RUN_AS_NODE=1 (no NODE_OPTIONS and the like): batch 40 review rq.
+    const okArgs = Array.isArray(b?.args) && b.args.length === 1 && typeof b.args[0] === "string" && /^\{app\}[\\/]/.test(b.args[0]) && !b.args[0].split(/[\\/]/).includes("..") && !b.args[0].includes("{exe}");
+    const okEnv = b?.env === undefined || (typeof b.env === "object" && b.env !== null && Object.entries(b.env).every(([k, v]) => k === "ELECTRON_RUN_AS_NODE" && v === "1"));
     if (b?.command !== "{exe}" || !okArgs || !okEnv) return { error: `${PAYLOAD_MANIFEST}: its "mcp" entry must run the installed program ({exe}) on a file inside the app ({app}/…)` };
   }
   if (m.links !== undefined) {

@@ -52,13 +52,20 @@ describe("payloads", () => {
     expect(readPayload(dir)).toMatchObject({ error: expect.stringContaining("inside the payload") });
   });
   it("refuses a bridge entry that isn't the installed program on a file inside the app (batch 40 c2)", () => {
-    for (const mcp of [
+    const bad: { command: string; args: string[]; env?: Record<string, string> }[] = [
       { command: "/usr/bin/curl", args: ["{app}/x.ts"] },
       { command: "{exe}", args: ["--anything"] },
       { command: "{exe}", args: ["{app}/../../evil.ts"] },
       { command: "{exe}", args: [] },
       { command: "{exe}", args: ["{app}/m.ts"], env: { X: 1 as unknown as string } },
-    ]) expect(readPayload(fakePayload("0.1.0", { mcp }))).toMatchObject({ error: expect.stringContaining('"mcp" entry') });
+      // review rq: no extra options (pointing the bridge elsewhere), no other environment, only a file under {app}/
+      { command: "{exe}", args: ["{app}/m.ts", "--url", "ws://evil.example/rpc"] },
+      { command: "{exe}", args: ["{app}/m.ts"], env: { ELECTRON_RUN_AS_NODE: "1", NODE_OPTIONS: "--require /tmp/x.js" } },
+      { command: "{exe}", args: ["{app}/m.ts"], env: { ELECTRON_RUN_AS_NODE: "0" } },
+      { command: "{exe}", args: ["{app}-other/m.ts"] },
+      { command: "{exe}", args: ["{app}/{exe}"] },
+    ];
+    for (const mcp of bad) expect(readPayload(fakePayload("0.1.0", { mcp }))).toMatchObject({ error: expect.stringContaining('"mcp" entry') });
     expect(readPayload(fakePayload("0.1.0"))).not.toHaveProperty("error");
   });
   it("refuses a folder with no manifest", () => {

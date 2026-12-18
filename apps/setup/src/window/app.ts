@@ -133,6 +133,7 @@ async function planFor(a: any, which: string, mode: string, into: HTMLElement) {
     h("p", {}, mode === "remove" ? `Remove the "qixi" entry from ${p.file}:` : `In ${p.file}, ${p.before ? "replace" : "add"} the "qixi" entry:`),
     p.before !== undefined && h("div", {}, h("div", { class: "muted" }, "Now"), h("pre", { class: "setup-code setup-before" }, json(p.before))),
     p.after !== undefined && h("div", {}, h("div", { class: "muted" }, "After"), h("pre", { class: "setup-code setup-after" }, json(p.after))),
+    p.sharedWith?.length && h("p", { class: "setup-warn" }, `${p.sharedWith.join(" and ")} ${p.sharedWith.length === 1 ? "reads" : "read"} this same file and entry, so this changes Qixi there too.`),
     h("p", { class: "muted" }, `Nothing else in the file changes. A copy of the file as it is now goes to ${p.backupDir}.`),
     p.command && h("p", { class: "muted" }, `Or run it yourself: ${p.command}`),
     h("div", { class: "setup-actions" },

@@ -40,7 +40,8 @@ pnpm --filter @qixi/server-app dev   # the Qixi server: Zhinü at http://localho
 pnpm --filter @zhinu/web dev         # Zhinü alone on http://localhost:5173 (test designs + KiCad demos)
 ZHINU_KB=$(mktemp -d) ZHINU_CONFIG_DIR=$(mktemp -d) QIXI_PORT=5180 pnpm --filter @qixi/server-app dev   # throwaway instance for trying edits
 scripts/qixi-server.sh [start|stop|restart|status]   # the Qixi server in the background, opens the browser (zhinu-desktop.sh / niulang-desktop.sh open one app)
-pnpm desktop          # the desktop app (Electron); pnpm desktop:check runs it hidden as a smoke test
+pnpm desktop          # the desktop app (Electron), as Setup installs it: the Qixi server (5173 first, else a free port), Zhinü's window, Niulang in its own; pnpm desktop:check runs it hidden as a smoke test
+scripts/build-setup.sh --release . --no-release --ngspice vendor/ngspice   # Qixi Setup for this system (apps/setup) from this checkout, as the Setup workflow does; scripts/setup-appimage-check.sh <AppImage> installs and checks it on a fake home (Linux)
 cd tests/e2e && node desktop/draw-on-page.mjs   # drives the desktop app (a visible window): draw on a web page in the browser tile
 scripts/standalone-check.sh    # runs the suites with KiCad, ngspice and FreeCAD hidden (Linux, bubblewrap)
 scripts/stage-ngspice.sh <install-root> <system-cpu> <COPYING>   # stage Qixi's own ngspice into vendor/ngspice/ (see ALPHA.md)
@@ -50,7 +51,8 @@ scripts/fetch-test-designs.sh  # open-source Altium/OrCAD designs for the import
 pnpm zhinu import <file.kicad_sch> <dir>   # import into Zhinü's own format
 pnpm zhinu log <dir>           # history + provenance summary
 pnpm zhinu export <dir> <out>  # write a KiCad project back out
-node packages/mcp/src/main.ts --model <id> --provider <name>   # MCP bridge (stdio) into the live session at ws://localhost:5173/rpc (.mcp.json registers it for Claude Code); Niulang's tools are its niulang_* tools on the same session
+node packages/mcp/src/main.ts --model <id> --provider <name>   # MCP bridge (stdio) into the live session (.mcp.json registers it for Claude Code); Niulang's tools are its niulang_* tools on the same session
+# The bridge finds Qixi by --url, ZHINU_URL, the running desktop app's server.json (in the settings folder), then ws://localhost:5173/rpc; run by an installed Qixi it starts that Qixi in the background when none is running.
 # Set ZHINU_AGENT_MODEL=<your model id> before starting Claude Code so changes carry it; without it the model is read from Claude Code's session log, else recorded as "model not reported".
 node packages/kb-niulang/src/mcp.ts --root <kb>   # Niulang's own MCP server over a knowledge base folder (never writes into fixtures/niulang unless that path is given)
 pnpm zhinu kb check <dir> [--all]   # knowledge base engine: links, mentions, READMEs
@@ -92,7 +94,7 @@ Qixi ships with a bare core; add-ons are turned on per knowledge base (`zhinu fe
 - **Niulang add-on:** a manifest in `packages/niulang-core/src/modules.ts` (methods, CLI commands, data paths).
 - **Tests turn it on:** `process.env.ZHINU_FEATURES = "<id>"` in server tests; e2e specs skip with `test.skip(!addonsOn(id), …)`.
 
-From a source checkout every add-on is on; installed copies start with the core only.
+From a source checkout every add-on is on; an installed Qixi starts with the core and Niulang (when the knowledge base has no setting of its own).
 
 **Connectivity rules learned from KiCad** are written at the top of `packages/core/src/connectivity.ts`, and each has a test design. If you change a rule, a fixture must prove it against `kicad-cli`.
 

@@ -189,6 +189,30 @@ describe("built pages (pages: \"built\", what the installed Qixi serves)", () =>
     expect(await upgrade("null")).toBe("refused");
   });
 
+  it("answers only under this computer's own names: a rebound DNS name (another site at 127.0.0.1) is refused (review rq)", async () => {
+    /** A request to this server with a chosen Host header (fetch won't let a page or a test set it). */
+    const get = (path: string, host: string, extra: Record<string, string> = {}) => new Promise<number | "refused">((ok) => {
+      const req = request({ host: "127.0.0.1", port: s.port, path, headers: { host, ...extra } });
+      req.on("upgrade", (res, socket) => (socket.destroy(), ok(res.statusCode ?? 0)));
+      req.on("response", (res) => (res.resume(), ok(res.statusCode ?? 0)));
+      req.on("error", () => ok("refused"));
+      req.end();
+    });
+    writeFileSync(join(ws, "secret.step"), "ISO-10303-21;");
+    for (const path of ["/", "/api/whoami", "/api/designs", "/kb-file/secret.step", "/niulang/"]) {
+      expect(await get(path, `127.0.0.1:${s.port}`)).toBe(200);
+      expect(await get(path, `localhost:${s.port}`)).toBe(200);
+      expect(await get(path, `[::1]:${s.port}`)).toBe(200);
+      expect(await get(path, `rebind.evil.example:${s.port}`)).toBe(403);
+      expect(await get(path, "localhost.evil.example")).toBe(403);
+      expect(await get(path, `localhost@evil.example:${s.port}`)).toBe(403);
+    }
+    const ws101 = { connection: "Upgrade", upgrade: "websocket", "sec-websocket-version": "13", "sec-websocket-key": "dGhlIHNhbXBsZSBub25jZQ==" };
+    expect(await get("/rpc", `localhost:${s.port}`, ws101)).toBe(101);
+    // A program (no Origin) under a foreign name is refused too: the session's own Host check, not only the page server's.
+    expect(await get("/rpc", `rebind.evil.example:${s.port}`, ws101)).not.toBe(101);
+  });
+
   it("says so when an app's build is missing", async () => {
     const empty = mkdtempSync(join(tmpdir(), "qixi-nodist-"));
     await expect(startQixiServer({ port: 0, workspace: workspace(), pages: "built", dist: { zhinu: empty, niulang: empty } })).rejects.toThrow(/built pages/);

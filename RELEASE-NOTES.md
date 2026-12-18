@@ -2,7 +2,25 @@
 
 ## 0.1.0-alpha.1 (unreleased)
 
-The first alpha of Qixi: Zhinü (schematics and boards) and Niulang (mechanical CAD) on one knowledge base. It runs from a source checkout (see [ALPHA.md](ALPHA.md)); an installer is coming. Everything here is early. Formats will change, always with a migration.
+The first alpha of Qixi: Zhinü (schematics and boards) and Niulang (mechanical CAD) on one knowledge base. It installs with **Qixi Setup**, one download per system (see [ALPHA.md](ALPHA.md)). Everything here is early. Formats will change, always with a migration.
+
+### Installing: Qixi Setup
+
+- **One download per system:** Windows (`.exe`), macOS for Apple Silicon and for Intel (`.zip`), Linux (`.AppImage`). Setup carries Qixi inside it and installs it for the current user only, with no administrator rights; nothing else is needed (no Node, KiCad or ngspice).
+- **Install, upgrade, go back, uninstall.** Setup shows which Qixi is installed and which it carries. Upgrades keep designs, settings and AI connections; going back to an older Qixi warns first when the designs folder is newer. Uninstall removes only what Setup installed and keeps designs and settings unless ticked, and then moves them to the trash.
+- **Connect your AI** (Setup's first page): Claude Desktop, Claude Code, Copilot CLI and VS Code (Copilot). Each change to an app's settings is shown first, applied only on your click, with a copy of the file kept. Apps Setup doesn't know, or settings files with comments, get the lines to paste.
+- **Extras on request:** Python 3 with numpy and scipy, the command shown before it runs.
+- Setup has its own small MCP helper too, so an AI app can look at what is installed and suggest options; it changes nothing but its suggestion.
+- The apps aren't signed by Microsoft or Apple yet: Windows asks to confirm the first start, and on a Mac the first open is right-click → Open.
+
+### The installed Qixi
+
+- **The same Qixi as from source:** the Qixi server in a desktop app, with Zhinü and Niulang, one session and both apps' tools for agents. Zhinü opens in the Qixi window; **Open Niulang** (and **Open Zhinü** back) in the key list opens the other app in its own window.
+- **One Qixi per person:** opening it again brings the running one to the front. It listens on `localhost:5173` when that port is free (another free port otherwise), so a browser tab on the same computer works too. Web pages from other sites can't reach the session.
+- **Designs** go in a folder chosen at first start (`Documents/Qixi` suggested).
+- **Qixi's own MCP bridge** comes with it and runs on Qixi's own program, so AI apps need no Node. It finds the running Qixi by itself; if Qixi isn't running, it starts it in the background, and opening Qixi later joins that one. Setup switches each AI app to it ("Switch to Qixi's own bridge").
+- **Add-ons:** an installed Qixi starts with the core and Niulang on; the others are turned on in Settings → Add-ons.
+- **Its own ngspice** for every system, and Qixi's own icon.
 
 ### The suite
 
@@ -13,14 +31,14 @@ The first alpha of Qixi: Zhinü (schematics and boards) and Niulang (mechanical 
 - **Provenance.** Every change records who made it (a person, or an agent with its model id and provider), when and why. Agent work is marked as AI-made and unverified until a person checks it; people and other models can give verdicts, and a person's is final. Each person can undo their own changes.
 - **The workbench.** Windows dock, fold into tabs when space runs out and pop out into their own browser windows; the layout is kept per cell. A Files window with the Workspace (the cells you work on) and the knowledge base. One look across both apps, light and dark.
 - **Draw anywhere.** Ink over any window (a schematic, a layout, a 3D view, a PDF, a plot, a text file), kept with the design and shown to the chat. Whiteboards are a view of a cell.
-- **Add-ons.** A bare core plus add-ons turned on per knowledge base (the Features page, `zhinu features`). From a source checkout every add-on is on.
+- **Add-ons.** A bare core plus add-ons turned on per knowledge base (Settings → Add-ons, `zhinu features`). An installed Qixi starts with the core and Niulang; from a source checkout every add-on is on.
 - **Standalone.** No KiCad, FreeCAD or separate ngspice install is needed. Qixi ships its own ngspice 47 (the program only, without its GPL parts). A check runs every test suite with KiCad, ngspice and FreeCAD hidden.
 
 ### AI, optional
 
 - **Works with no model.** Every feature has keys and clicks (press **?**). The chat answers slash commands (`/help`, `/why C1`, `/stale`, `/fit`) with no model.
 - **Any provider.** Local models through Ollama or any OpenAI-compatible server, Anthropic, hosted OpenAI-compatible services, or Claude Code as the chat's model (with its own tools, its permission prompts shown as chat cards).
-- **MCP bridge.** Any MCP app can drive the live session: look at what you see, highlight, trace signals, edit, simulate, model. A second MCP server works on a knowledge base folder with no app running.
+- **MCP bridge.** Any MCP app can drive the live session: look at what you see, highlight, trace signals, edit, simulate, model. It ships with the installed Qixi and starts Qixi when needed. A second MCP server works on a knowledge base folder with no app running (from a source checkout).
 - **Agents propose; you decide.** Agent edits show as proposals with a visual before and after, kept or dropped (or applied at once, if you choose). Agents show things without moving your view, write walkthroughs, and can change any setting when asked.
 - **Checked by code.** Where an agent reads a picture, a PDF, a datasheet or a drawing, plain code checks the result against the source before you see it.
 - **No telemetry.** The session map shows who is connected, which models, and what leaves the computer.
@@ -59,7 +77,7 @@ The first alpha of Qixi: Zhinü (schematics and boards) and Niulang (mechanical 
 - **Fault library** (`faults`): what each part failing would do, an FMEA report and CSV, coverage gaps.
 - **Bring-up and diagnosis** (`bringup`): a bring-up checklist from the design, run on a unit, and a guided diagnosis when a step fails.
 - **Technician answers** (`answers`): answers to "no output at this stage" questions, rendered by code from the signal chain and expected readings.
-- **Phones and tablets:** the web app installs as an app and pairs over the local network; photos from the camera go to the knowledge base.
+- **Phones and tablets** (from a source checkout only, not yet in the installed Qixi): Zhinü's own dev server with `ZHINU_LAN=1` pairs a phone over the local network (`/phone` in the chat), and photos from its camera go to the knowledge base.
 - **Companion** (`companion`): a small pixel-art Zhinü and her magpie who live in the app, point at things and suggest breaks.
 
 ### Niulang: parts
@@ -86,7 +104,9 @@ The first alpha of Qixi: Zhinü (schematics and boards) and Niulang (mechanical 
 
 ### Known limits
 
-- Runs from a source checkout only; tested daily on Linux, untested on macOS and Windows. The installer isn't built yet.
+- Tested daily on Linux. Each Setup on the release page passed a smoke test on GitHub's machine for its system (install, start, simulate, upgrade, connect an AI, uninstall), but the Windows and macOS ones have had little use on real computers yet.
+- Setup and Qixi are unsigned (no Microsoft or Apple signature, not notarized), so the systems warn on first start.
+- If an AI app starts Qixi before Qixi was ever opened, Qixi first asks where to keep the designs; the AI's first request then times out. Open Qixi once first, or answer and ask again.
 - No licence chosen yet; all rights reserved for now.
 - Without KiCad, parts come from the generic library, your own libraries and datasheets; KiCad's own libraries need KiCad installed.
 - Qixi's ngspice leaves out the GPL `table` code model, so the `table2d` and `table3d` models need your own ngspice.

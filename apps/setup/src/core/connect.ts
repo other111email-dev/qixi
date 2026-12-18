@@ -145,6 +145,8 @@ export interface ConnectPlan {
   snippet: string;
   command?: string;
   reason?: string;
+  /** Other AI apps that read this same file and entry (Copilot CLI and VS Code): the change reaches them too. */
+  sharedWith?: string[];
   /** The file's hash when planned: `applyConnect` refuses if it changed since. */
   fileHash?: string;
   backupDir: string;
@@ -190,6 +192,8 @@ export function planConnect(e: SetupEnv, appId: AiAppId, server: McpEntry, mode:
   const base = {
     app: app.id, name: app.name, file, mode, snippet, backupDir: pathFor(e).join(setupStateDir(e), "backups", app.id), then: app.after,
     ...(app.command?.(server) ? { command: app.command(server)! } : {}),
+    // One file, one entry (batch 40 rf): connecting or removing Qixi here does the same for these apps.
+    ...(() => { const s = AI_APPS.filter((a) => a.id !== app.id && a.file(e) === file).map((a) => a.name); return s.length ? { sharedWith: s } : {}; })(),
   };
   if (!existsSync(file) && !app.present(e)) return { ...base, action: "manual", reason: `${app.name} wasn't found on this computer (no ${pathFor(e).dirname(file)}). If you use it elsewhere, paste these lines into its MCP settings.` };
   const c = readConfig(file);
@@ -231,7 +235,8 @@ export function applyConnect(e: SetupEnv, plan: ConnectPlan, now = new Date()): 
   const indent = /^\{\n(\t| +)"/.exec(c.raw ?? "")?.[1] ?? 2;
   writeAtomic(plan.file, `${JSON.stringify(out, null, indent)}\n`, undefined, { followLink: true });
   const verb = plan.mode === "remove" ? "Removed Qixi from" : "Connected Qixi to";
-  return { ok: true, ...(backup ? { backup } : {}), message: `${verb} ${app.name} (${plan.file}).${backup ? ` The file as it was is kept in ${backup}.` : ""} ${plan.mode === "add" ? app.after : ""}`.trim() };
+  const shared = plan.sharedWith?.length ? ` ${plan.sharedWith.join(" and ")} ${plan.sharedWith.length === 1 ? "reads" : "read"} the same file, so ${plan.mode === "remove" ? "Qixi is gone there too" : "Qixi is there too"}.` : "";
+  return { ok: true, ...(backup ? { backup } : {}), message: `${verb} ${app.name} (${plan.file}).${shared}${backup ? ` The file as it was is kept in ${backup}.` : ""} ${plan.mode === "add" ? app.after : ""}`.trim() };
 }
 
 /** For an app Setup doesn't know: the lines to paste and the command line. */

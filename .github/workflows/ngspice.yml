@@ -41,6 +41,8 @@ jobs:
         shell: msys2 {0}
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false   # the build runs ngspice's own configure and make: no token for them
       - uses: msys2/setup-msys2@44f5200f40cc9c28b5d3fdc83540783f92d61f5e # v2.35.0
         with:
           # UCRT64: links Windows' own C runtime (ucrtbase, part of Windows 10 and 11), no MinGW DLLs to ship.
@@ -78,6 +80,21 @@ jobs:
           # MinGW's console build is bin/ngspice.exe; Qixi starts bin/ngspice_con.exe on Windows, as the official build names it.
           cp "$root/bin/ngspice.exe" "$root/bin/ngspice_con.exe"
           scripts/stage-ngspice.sh "$root" win32-x64 "ngspice-$NGSPICE_VERSION/COPYING"
+      - name: Licences of the MinGW pieces linked in
+        run: |
+          # libgcc / libstdc++ (GCC), winpthreads and MinGW-w64's C start-up code are linked into the program, so their
+          # licence files ship with it (THIRD-PARTY-NOTICES section 3; batch 40 rf). Each package is found by the file
+          # the link used, and its licence files by pacman's own list; a package with none is a warning, not a guess.
+          lic=vendor/ngspice/win32-x64/licenses
+          mkdir -p "$lic"
+          for f in "$(gcc -print-file-name=libgcc.a)" "$(g++ -print-file-name=libstdc++.a)" /ucrt64/lib/libwinpthread.a /ucrt64/lib/crt2.o; do
+            pkg=$(pacman -Qqo "$f" 2>/dev/null) || { echo "::warning::no MSYS2 package owns $f: its licence isn't shipped"; continue; }
+            files=$(pacman -Qlq "$pkg" | grep -iE '/(share/licenses|share/doc)/.*(copying|licen[cs]e|exception)[^/]*$' | grep -v '/$' || true)
+            [ -n "$files" ] || { echo "::warning::$pkg (for $(basename "$f")) lists no licence file"; continue; }
+            mkdir -p "$lic/$pkg"
+            while IFS= read -r l; do cp "$l" "$lic/$pkg/$(basename "$(dirname "$l")")-$(basename "$l")"; done <<<"$files"
+          done
+          find "$lic" -type f | sort
       - name: Only Windows' own DLLs
         run: |
           # Every DLL the program and the code models name must be Windows' own (in System32, or an API set).
@@ -117,6 +134,8 @@ jobs:
       MACOSX_DEPLOYMENT_TARGET: "12.0"
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false   # the build runs ngspice's own configure and make: no token for them
       - name: Source
         run: |
           curl -fsSL --retry 3 -o ngspice.tar.gz "$NGSPICE_URL"
@@ -164,6 +183,8 @@ jobs:
       - name: Tools
         run: dnf install -y gcc gcc-c++ make bison flex tar gzip findutils diffutils binutils git which
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false   # the build runs ngspice's own configure and make: no token for them
       - name: Source
         run: |
           curl -fsSL --retry 3 -o ngspice.tar.gz "$NGSPICE_URL"

@@ -3673,7 +3673,11 @@ export class Session {
     ...simHandlers({
       engine: () => this.requireEngine(),
       sourceDir: () => (this.design && !this.design.own ? dirname(join(this.design.dir, this.design.root)) : undefined),
-      exportDir: () => (this.workspace ? this.folderFor(this.design!) : join(tmpdir(), "zhinu-export", this.design!.id.replace(/[^\w.-]+/g, "_"))),
+      exportDir: () => {
+        // No cell open: the protocol's own words, not a TypeError (batch 40 rf; c3 fixed the agent tools only).
+        if (!this.design) throw new Error("No cell is open. Call design.open first.");
+        return this.workspace ? this.folderFor(this.design) : join(tmpdir(), "zhinu-export", this.design.id.replace(/[^\w.-]+/g, "_"));
+      },
       filesChanged: () => this.design && this.toDesign(this.design.id, "files", { designId: this.design.id }),
       workspace: () => this.workspace,
       modelsChanged: () => this.broadcast("simModels", { at: new Date().toISOString() }),

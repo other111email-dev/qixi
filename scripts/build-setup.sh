@@ -262,8 +262,16 @@ node -e '
 # 5. Setup, carrying the payload: an AppImage (Linux), a portable .exe (Windows), a zipped .app (macOS)
 # Offline first; on a fresh CI runner `deploy` needs metadata the cache lacks (batch 40 g1: cors), so then online
 # into an emptied folder.
-(cd "$rel" && { CI=1 pnpm --filter @qixi/setup deploy --prod --legacy --offline "$work/setup-tree" \
-  || { rm -rf -- "$work/setup-tree"; CI=1 pnpm --filter @qixi/setup deploy --prod --legacy "$work/setup-tree"; }; })
+# Hoisted (flat, no links): Setup's own tree must hold no links, since the Windows portable .exe's 7-Zip can't read them
+# ("Access is denied", batch 40 g1 Windows shakedown); .bin holds the only link left and Setup runs no bins.
+(cd "$rel" && { CI=1 pnpm --filter @qixi/setup deploy --prod --legacy --offline --config.node-linker=hoisted "$work/setup-tree" \
+  || { rm -rf -- "$work/setup-tree"; CI=1 pnpm --filter @qixi/setup deploy --prod --legacy --config.node-linker=hoisted "$work/setup-tree"; }; })
+rm -rf -- "$work/setup-tree/node_modules/.bin"
+if [ -n "$(find "$work/setup-tree" -type l -print -quit)" ]; then
+  echo "build-setup: Setup's tree still holds links:" >&2; find "$work/setup-tree" -type l | head -5 >&2; exit 1
+fi
+# Online, the legacy deploy resolves again: every package it put in must still be a version the lockfile names (rf).
+node "$here/scripts/check-deployed-lock.mjs" "$work/setup-tree" "$rel/pnpm-lock.yaml" || { echo "build-setup: Setup's deployed packages differ from pnpm-lock.yaml (above)" >&2; exit 1; }
 check_links "$work/setup-tree" "Setup's tree"
 stub "$work/setup-stub" qixi-setup "Qixi Setup" "setup/main.mjs"
 config "$work/setup-dir.json" org.qixi.setup "Qixi Setup" qixi-setup "$work/setup-stub" "$work/setup-out" dir ""

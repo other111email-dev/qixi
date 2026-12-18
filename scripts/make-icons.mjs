@@ -110,6 +110,9 @@ async function render() {
 }
 
 app.disableHardwareAcceleration();
+// A renderer that never answers (a CI runner's display, a GPU stall) must not hang the build: build-setup.sh then
+// warns and keeps Electron's icon, as for any other failure (batch 40 rf).
+setTimeout(() => { console.error("make-icons: no icon after 120 s; giving up"); app.exit(1); }, 120_000).unref();
 app.whenReady().then(async () => {
   try {
     const pngs = await render();

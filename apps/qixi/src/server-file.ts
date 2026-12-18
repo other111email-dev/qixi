@@ -31,7 +31,9 @@ export function writeServerFile(info: Omit<ServerFile, "serverFileVersion" | "st
   mkdirSync(configDir, { recursive: true });
   const path = serverFilePath(configDir);
   const tmp = `${path}.${process.pid}.tmp`;
-  writeFileSync(tmp, JSON.stringify(f, null, 2) + "\n", { mode: 0o600 });
+  // A new file, never through whatever is at the temporary name (a leftover, or a link planted there): `wx` (review rq).
+  rmSync(tmp, { force: true });
+  writeFileSync(tmp, JSON.stringify(f, null, 2) + "\n", { mode: 0o600, flag: "wx" });
   renameSync(tmp, path);
   return f;
 }
@@ -49,11 +51,13 @@ export function readServerFile(configDir = qixiConfigDir()): ServerFile | undefi
 
 /** Whether a process with this id is running (signal 0 checks without sending anything). */
 export function isAlive(pid: number): boolean {
+  // A process we may not signal (EPERM) is another user's: a reused pid, not this person's Qixi (batch 40 review rq).
+  if (!Number.isInteger(pid) || pid <= 0) return false;
   try {
     process.kill(pid, 0);
     return true;
-  } catch (e) {
-    return (e as NodeJS.ErrnoException).code === "EPERM";
+  } catch {
+    return false;
   }
 }
 

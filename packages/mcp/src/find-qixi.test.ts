@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { removeServerFile, writeServerFile } from "../../../apps/qixi/src/server-file.ts";
-import { fromServerFile, installedQixi, makeFinder, readServerPort } from "./find-qixi.ts";
+import { fromServerFile, installedQixi, isAlive, makeFinder, qixiEnv, readServerPort } from "./find-qixi.ts";
 
 const dirs: string[] = [];
 const tmp = () => {
@@ -75,7 +75,23 @@ describe("the finding rule", () => {
   it("says so when the started Qixi doesn't come up in time", async () => {
     const cfg = tmp();
     const find = makeFinder({ env: { ZHINU_CONFIG_DIR: cfg }, program: "/opt/qixi/qixi", startTimeout: 400, start: () => ({ exitCode: null }) });
-    await expect(find()).rejects.toThrow(/didn't start within/);
+    // Still running (on a first start: asking where to keep the designs): the person is told to answer it (review rq).
+    await expect(find()).rejects.toThrow(/isn't ready yet: the first time Qixi runs it asks where to keep your designs.*answer it, then ask again/);
+    // It quit: the person is told to open Qixi.
+    const gone = makeFinder({ env: { ZHINU_CONFIG_DIR: tmp() }, program: "/opt/qixi/qixi", startTimeout: 400, start: () => ({ exitCode: 1 }) });
+    await expect(gone()).rejects.toThrow(/didn't start .*quit with exit code 1.*open Qixi/);
+  });
+
+  it("finds the Qixi it started once its question is answered, without starting another (review rq)", async () => {
+    const cfg = tmp();
+    let starts = 0;
+    const find = makeFinder({ env: { ZHINU_CONFIG_DIR: cfg }, program: "/opt/qixi/qixi", startTimeout: 300, start: () => (starts++, { pid: 1, exitCode: null }) });
+    await expect(find()).rejects.toThrow(/isn't ready/);
+    await expect(find()).rejects.toThrow(/isn't ready/); // still asking: no second Qixi
+    expect(starts).toBe(1);
+    writeServerFile({ port: 51115, pid: process.pid, workspace: "/x" }, cfg); // answered: its server is up
+    expect(await find()).toEqual({ url: "ws://127.0.0.1:51115/rpc", by: "server-file" });
+    expect(starts).toBe(1);
   });
 });
 
@@ -92,5 +108,27 @@ describe("the installed Qixi's own bridge", () => {
     // Electron, but not inside Qixi's app folder (the development Electron): none.
     writeFileSync(join(app, "package.json"), JSON.stringify({ name: "something-else" }));
     expect(installedQixi(here, electron, "/x/electron")).toBeUndefined();
+  });
+});
+
+describe("review rq", () => {
+  it("a server.json whose pid is another user's process (a reused pid) is not this person's Qixi", () => {
+    expect(isAlive(process.pid)).toBe(true);
+    expect(isAlive(DEAD)).toBe(false);
+    expect(isAlive(0)).toBe(false);
+    expect(isAlive(-1)).toBe(false);
+    // pid 1 (init / launchd) exists but isn't ours: signalling it is EPERM for a normal user.
+    if (process.platform !== "win32" && process.getuid?.() !== 0) {
+      expect(isAlive(1)).toBe(false);
+      const cfg = tmp();
+      writeFileSync(join(cfg, "server.json"), JSON.stringify({ serverFileVersion: 1, port: 51112, pid: 1, workspace: "/x", startedAt: "" }));
+      expect(fromServerFile({ ZHINU_CONFIG_DIR: cfg })).toBeUndefined();
+    }
+  });
+
+  it("the Qixi the bridge starts doesn't get Node mode or the AI app's session markers", () => {
+    const env = { PATH: "/bin", ELECTRON_RUN_AS_NODE: "1", CLAUDECODE: "1", CLAUDE_CODE_ENTRYPOINT: "cli", ZHINU_CONFIG_DIR: "/c" };
+    expect(qixiEnv(env)).toEqual({ PATH: "/bin", ZHINU_CONFIG_DIR: "/c" });
+    expect(env.ELECTRON_RUN_AS_NODE).toBe("1"); // the bridge's own environment is left as it is
   });
 });

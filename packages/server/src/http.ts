@@ -8,7 +8,7 @@ import { existsSync, readFileSync, statSync } from "node:fs";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import { extname, join, normalize } from "node:path";
 import { type DesignRoots, listDesigns } from "./designs.ts";
-import { attachSession, type HostOptions, isLocal } from "./index.ts";
+import { attachSession, type HostOptions, isLocal, localHost } from "./index.ts";
 import { lan, trustedRemote } from "./lan.ts";
 import { handleLicences } from "./licenses.ts";
 import { qrSvg } from "@zhinu/core";
@@ -27,7 +27,8 @@ export function handleApi(roots: DesignRoots, req: IncomingMessage, res: ServerR
   // Like the session, the API answers only this computer: designs and the user's name stay off the LAN.
   // Another machine is told it was refused, so its page can say how to connect instead (D0076).
   const paired = !isLocal(req) && trustedRemote(req);
-  if (!isLocal(req) && !paired) {
+  // From this computer, only under its own names (DNS rebinding, batch 40 review rq: see localHost).
+  if ((!isLocal(req) && !paired) || (isLocal(req) && !localHost(req.headers.host))) {
     res.statusCode = 403;
     res.setHeader("content-type", "application/json");
     res.end(JSON.stringify({ refused: true }));

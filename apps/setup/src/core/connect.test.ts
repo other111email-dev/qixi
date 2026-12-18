@@ -142,6 +142,13 @@ describe("connect your AI", () => {
     expect(JSON.parse(readFileSync(join(e.home, ".copilot", "mcp-config.json"), "utf8"))).toEqual({ mcpServers: { qixi: { type: "stdio", command: SETUP.command, args: ["--mcp"], tools: ["*"] } } });
     expect(connectState(e, vs, SETUP)).toBe("connected-setup");
     expect(connectState(e, cli, SETUP)).toBe("connected-setup");
+    // Removing it from Copilot CLI's card says VS Code loses it too (one file, one entry; batch 40 rf).
+    const rm = planConnect(e, "copilot-cli", SETUP, "remove");
+    expect(rm.sharedWith).toEqual(["VS Code (Copilot)"]);
+    const done = applyConnect(e, rm);
+    expect(done.message).toContain("VS Code (Copilot) reads the same file, so Qixi is gone there too");
+    expect(connectState(e, vs, SETUP)).toBe("not-connected");
+    expect(planConnect(e, "claude-code", SETUP).sharedWith).toBeUndefined();
   });
 
   it("command lines: Copilot CLI's own, Claude Code's with --env first", () => {
