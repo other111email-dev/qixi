@@ -38,6 +38,8 @@ runs:
     - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
       with:
         node-version: 24
+        # v5 turns on a pnpm cache by itself when package.json names pnpm, before corepack has put pnpm on PATH
+        package-manager-cache: false
     - name: pnpm (corepack, the version package.json names)
       shell: bash
       run: corepack enable
