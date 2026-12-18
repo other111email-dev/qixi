@@ -52,7 +52,11 @@ while [ $# -gt 0 ]; do
 done
 export NVM_DIR="$HOME/.nvm"
 # shellcheck disable=SC1091
-[ -s "$NVM_DIR/nvm.sh" ] && { . "$NVM_DIR/nvm.sh" >/dev/null; nvm use 24 >/dev/null; }
+# nvm only when the Node on PATH isn't 24 already (GitHub's runners have nvm without 24, and setup-node's 24 on PATH)
+case "$(node --version 2>/dev/null)" in
+  v24.*) ;;
+  *) [ -s "$NVM_DIR/nvm.sh" ] && { . "$NVM_DIR/nvm.sh" >/dev/null; nvm use 24 >/dev/null; } ;;
+esac
 # This machine's system, in Node's names (ngspice's vendor/ folders use the same).
 case "$(uname -s)" in Linux) host_os=linux ;; Darwin) host_os=darwin ;; MINGW*|MSYS*|CYGWIN*) host_os=win32 ;; *) host_os=unknown ;; esac
 case "$(uname -m)" in x86_64|amd64) host_arch=x64 ;; arm64|aarch64) host_arch=arm64 ;; *) host_arch=unknown ;; esac
