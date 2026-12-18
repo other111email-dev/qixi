@@ -73,7 +73,8 @@ describe("distributor adapters (D0101), against a mock shaped like the real APIs
     expect(p.lifecycle).toBe("obsolete");
     expect(p.datasheet).toBe("https://www.ti.com/lit/ds/symlink/lm358.pdf"); // protocol-relative made https
     // The key file: only this user can read it.
-    expect(statSync(join(dir, KEY_FILE)).mode & 0o777).toBe(0o600);
+    // Windows has no Unix mode bits (Node reports 0666): only checked elsewhere (batch 40 q6).
+    if (process.platform !== "win32") expect(statSync(join(dir, KEY_FILE)).mode & 0o777).toBe(0o600);
     expectNoSecrets(dir);
   });
 

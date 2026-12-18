@@ -16,8 +16,9 @@
  */
 import { createHash } from "node:crypto";
 import { createRequire } from "node:module";
-import { dirname } from "node:path";
+import { dirname, join } from "node:path";
 import { createInterface } from "node:readline";
+import { pathToFileURL } from "node:url";
 import { hlr } from "./occt-hlr.ts";
 import {
   arcGeometry,
@@ -178,7 +179,8 @@ const send = (msg: unknown) => process.stdout.write(`${JSON.stringify(msg)}\n`);
 async function load(): Promise<OC> {
   const require = createRequire(import.meta.url);
   const dir = dirname(require.resolve("replicad-opencascadejs/package.json"));
-  const m = await import(`${dir}/dist/replicad_${THREADS ? "multi" : "single"}.js`);
+  // A file URL, not a path: on Windows `C:\…` reads as a URL scheme and the import fails (batch 40 q6).
+  const m = await import(pathToFileURL(join(dir, "dist", `replicad_${THREADS ? "multi" : "single"}.js`)).href);
   return m.default({ locateFile: (p: string) => `${dir}/dist/${p}` });
 }
 

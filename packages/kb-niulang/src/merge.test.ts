@@ -4,7 +4,7 @@
  * and Niulang's ecc83-kb with its items, one of them in the same product folder.
  */
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
-import { migrateCellFiles } from "@zhinu/kb-host";
+import { migrateCellFiles, relKey } from "@zhinu/kb-host";
 import { tmpdir } from "node:os";
 import { join, relative } from "node:path";
 import { describe, expect, it } from "vitest";
@@ -20,7 +20,7 @@ function tree(root: string, dir = root): Record<string, string> {
   for (const n of readdirSync(dir)) {
     const abs = join(dir, n);
     if (statSync(abs).isDirectory()) Object.assign(out, tree(root, abs));
-    else out[relative(root, abs)] = readFileSync(abs, "base64");
+    else out[relKey(root, abs)] = readFileSync(abs, "base64");
   }
   return out;
 }

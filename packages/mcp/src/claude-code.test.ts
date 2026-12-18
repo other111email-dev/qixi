@@ -11,7 +11,11 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { type Actor, type ChatEvent, connectSession, type SessionClient } from "@zhinu/core";
 import { serve } from "@zhinu/server";
-import { afterAll, beforeAll, expect, it } from "vitest";
+import { afterAll, beforeAll, expect, it as itBase } from "vitest";
+
+// The stand-in Claude Code is a #! .mjs script, which Windows can't start as a program: these are skipped there
+// (batch 40 q6). The server still starts, so beforeAll / afterAll run as usual.
+const it = (process.platform === "win32" ? itBase.skip : itBase) as typeof itBase;
 process.env.ZHINU_AGENT_EDITS = "propose"; // written for Manual mode (D0041); Auto, the default since D0380, has its own tests
 const KB = (process.env.ZHINU_KB = mkdtempSync(join(tmpdir(), "zhinu-ws-"))); // never save into the real workspace from tests
 

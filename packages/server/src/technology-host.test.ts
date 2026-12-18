@@ -221,7 +221,8 @@ describe("technologies/ in the knowledge base (D0449)", () => {
     expect(workspaceTechnologies(ws).find((t) => t.id === "my-shop")?.name).toBe("My shop");
   });
 
-  it.skipIf(process.getuid?.() === 0)("a file that can't be moved stays where it is, still read, and the record says so", () => {
+  // A folder's mode doesn't stop a move on Windows: POSIX only (batch 40 q6).
+  it.skipIf(process.getuid?.() === 0 || process.platform === "win32")("a file that can't be moved stays where it is, still read, and the record says so", () => {
     const ws = newKb();
     ensureTechnologies(ws);
     mkdirSync(join(ws, OLD_TECH_DIR), { recursive: true });

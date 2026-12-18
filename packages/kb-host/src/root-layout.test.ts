@@ -1,3 +1,4 @@
+import { toKey } from "./os-path.ts";
 import { existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -173,7 +174,7 @@ describe("migrateRootLayout (D0459, D0460)", () => {
     expect(readFileSync(join(kb, "production/units/TEST-001/record.md"), "utf8")).toBe("newer code wrote this");
     expect(readFileSync(join(kb, "production/units/TEST-001/bringup/run-001.json"), "utf8")).toContain("run-001");
     // The clashing files stay where they were, untouched (nothing deleted); everything else left units/.
-    expect(readdirSync(join(kb, "units"), { recursive: true }).map(String).sort()).toEqual(["README.md", "TEST-001", "TEST-001/record.md"]);
+    expect(readdirSync(join(kb, "units"), { recursive: true }).map((x) => toKey(String(x))).sort()).toEqual(["README.md", "TEST-001", "TEST-001/record.md"]);
     expect(readFileSync(join(kb, "units/README.md"), "utf8")).toContain("serial_prefix: TEST-");
     expect(JSON.parse(readFileSync(join(kb, r.record!), "utf8")).clashes).toEqual(r.clashes);
     // Again: nothing more moves; the clashes are still reported.

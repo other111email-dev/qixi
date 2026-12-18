@@ -59,7 +59,8 @@ async function runningJob(c: Awaited<ReturnType<typeof connectSession>>, since: 
   }
 }
 
-describe("the ngspice program on the job runner (a stand-in program)", () => {
+// The stand-in is a #!/bin/sh script, which Windows can't start (batch 40 q6).
+describe.skipIf(process.platform === "win32")("the ngspice program on the job runner (a stand-in program)", () => {
   beforeAll(async () => {
     process.env.ZHINU_NGSPICE = FAKE;
     expect((await findNgspice(true)).via).toBe("program");

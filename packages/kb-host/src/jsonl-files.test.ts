@@ -107,7 +107,7 @@ describe("files on disk", () => {
     expect(readFileSync(f, "utf8")).toBe('{"kind":"schematic","schemaVersion":26}\n{"id":"a"}\n{"id":"b"}\n');
     expect(writeJsonlFile(f, readJsonlFile(f)!)).toBe(false);
     const h = appendHistoryFile(join(d, "views/schematic/history"), { by: "Ben", why: "x" }, "2026-12-05T21:11:00Z");
-    expect(h.file.endsWith("history/2026-12.jsonl")).toBe(true);
+    expect(h.file).toMatch(/history[\\/]2026-12\.jsonl$/);
     expect(h.id).toMatch(/^2026-12-05T21:11:00Z-[0-9a-z]{4}$/);
   });
 });

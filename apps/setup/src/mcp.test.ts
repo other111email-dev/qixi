@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 import { afterEach, describe, expect, it } from "vitest";
-import { fakeHome, fakePayload } from "./core/fixture.test-helpers.ts";
+import { fakeHome, fakePayload, SIMULATES_POSIX } from "./core/fixture.test-helpers.ts";
 import { installPaths, setupStateDir } from "./core/platform.ts";
 
 let client: Client | undefined;
@@ -17,7 +17,7 @@ afterEach(async () => {
 const text = (r: unknown) => JSON.parse((r as { content: { text: string }[] }).content[0]!.text);
 
 describe("qixi-setup MCP (stdio)", () => {
-  it("answers status, options, recommend and repo, and has no install tool", async () => {
+  it.skipIf(SIMULATES_POSIX)("answers status, options, recommend and repo, and has no install tool", async () => {
     const e = fakeHome();
     const payload = fakePayload("0.4.0");
     client = new Client({ name: "setup-test-client", version: "1.0.0" });

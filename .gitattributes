@@ -1,0 +1,6 @@
+# Text files check out with LF on every system (batch 40 q6). GitHub's Windows runner has core.autocrlf=true, which
+# turned every text file into CRLF there: the Windows Setup then shipped CRLF READMEs and technology files, and tests
+# comparing a shipped file with what Qixi writes failed. Qixi writes LF everywhere, so the checkout is LF everywhere.
+* text=auto eol=lf
+# JLC's BOM / CPL exports keep the CRLF they were written with (a fixture of what JLC's tools produce).
+fixtures/led/workspace/projects/usb-led/usb-led/hardware/exports/jlc/*.csv -text

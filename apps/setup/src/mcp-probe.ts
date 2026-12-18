@@ -16,5 +16,5 @@ const tools = (await client.listTools()).tools.map((t) => t.name).sort();
 const status = JSON.parse((await client.callTool({ name: "status", arguments: {} }) as { content: { text: string }[] }).content[0]!.text);
 await client.close();
 const ok = tools.join(",") === "options,recommend,repo,status";
-console.log(`setup-check: --mcp ${ok ? "ok" : "WRONG TOOLS"}: tools=${tools.join(",")} carried=${status.carried?.version ?? "none"}`);
+console.log(`setup-check: --mcp ${ok ? "ok" : "WRONG TOOLS"}: tools=${tools.join(",")} carried=${status.carried?.version ?? "none"} installed=${status.installed?.version ?? "none"}`);
 process.exit(ok ? 0 : 1);

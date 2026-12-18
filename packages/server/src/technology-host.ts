@@ -23,7 +23,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { applyTechProposal, formatTechLength, readTechnologyFile, readTechnologyHeader, refreshCheck, SHIPPED_OTHER_TECHNOLOGY_FILES, SHIPPED_TECHNOLOGY_FILES, techChecked, type Technology, TECHNOLOGIES, type TechnologyFile, type TechnologyHeader, type TechProposal, TechRule, writeTechnologyFile } from "@zhinu/board";
 import type { Actor, Methods, TechnologyChange, TechnologySummary } from "@zhinu/core";
 import { frontMatterText, KB_BACKUPS_DIR, KB_CONFIG_PATH, KB_LOCAL_TECHNOLOGIES, OLD_TECHNOLOGY_SUFFIX, readTechnologyReadme, SHIPPED_TECHNOLOGY_PINS, TECHNOLOGY_FILE, technologyPaths, technologyReadmeText, type TechnologyPin } from "@zhinu/kb";
-import { TECHNOLOGIES_README_V6, technologyReadmeFor } from "@zhinu/kb-host";
+import { expandHome, isInside, relKey, TECHNOLOGIES_README_V6, technologyReadmeFor } from "@zhinu/kb-host";
 import { technologyFromKicadRules } from "@zhinu/kicad-io";
 
 /** A workspace's own technologies (D0449), at the knowledge base's top. */
@@ -520,12 +520,12 @@ export function technologyHandlers(host: TechnologyHost): THandlers {
     const w = write(file);
     return { file, where: "kb", path: w.path };
   };
-  const relPath = (p: string) => p.replace(`${host.workspace()}/`, "");
+  const relPath = (p: string) => { const ws = host.workspace(); return ws && isInside(p, ws) ? relKey(ws, p) : p; };
   const readArg = (a: { path?: string; text?: string; name?: string } | undefined, ext: string) => {
     if (!a) return undefined;
     if (a.text !== undefined) return { name: a.name ?? `rules${ext}`, text: a.text };
     if (!a.path) throw new Error(`Give the ${ext} as path or text`);
-    const full = a.path.replace(/^~(?=\/|$)/, homedir());
+    const full = expandHome(a.path, homedir());
     if (!existsSync(full)) throw new Error(`No file ${a.path}`);
     return { name: a.name ?? basename(full), text: readFileSync(full, "utf8") };
   };

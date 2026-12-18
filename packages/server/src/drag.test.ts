@@ -4,7 +4,7 @@
  * offsets. Also: the junction tidy with its point index keeps the dots the per-point scan kept, after each drag.
  */
 import { existsSync, readdirSync, readFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import { computeNetlist, dragPreview, Engine, junctionNeeded, NetlistCache, type Point, type Project, sheetInstances, type SheetDoc } from "@zhinu/core";
 import { importKicadSchematic } from "@zhinu/kicad-io";
 import { describe, expect, it } from "vitest";
@@ -15,7 +15,7 @@ const designs = [
   ...readdirSync(join(REPO, "fixtures/kicad")).filter((n) => existsSync(join(REPO, "fixtures/kicad", n, `${n}.kicad_sch`))).map((n) => join(REPO, "fixtures/kicad", n, `${n}.kicad_sch`)),
   ...(existsSync(join(DEMOS, "ecc83/ecc83-pp.kicad_sch")) ? [join(DEMOS, "ecc83/ecc83-pp.kicad_sch")] : []),
 ];
-const load = (file: string): Promise<Project> => importKicadSchematic(file.split("/").pop()!, async (p) => readFileSync(join(dirname(file), p), "utf8"));
+const load = (file: string): Promise<Project> => importKicadSchematic(basename(file), async (p) => readFileSync(join(dirname(file), p), "utf8"));
 const seg = (w: { a: Point; b: Point }) => `${w.a.x},${w.a.y}-${w.b.x},${w.b.y}`;
 const r4 = (v: number) => Math.round(v * 1e4) / 1e4;
 

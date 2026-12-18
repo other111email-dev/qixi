@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, 
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { migrateKbV6 } from "@zhinu/kb-host";
+import { relKey, migrateKbV6 } from "@zhinu/kb-host";
 import { designDir, isKb, makeSourceFolder, migrateToKb, nameTaken, placeOf, readProjectDir, readSourceInfo, scanWorkspace, writeProjectDir } from "./workspace.ts";
 
 const dirs: string[] = [];
@@ -214,7 +214,7 @@ describe("knowledge base layout (D0108)", () => {
     expect(readFileSync(join(root, "notes.txt"), "utf8")).toBe("mine");
     expect(migrateToKb(root)).toEqual([]);
 
-    const found = scanWorkspace(root).map((d) => [d.id, d.dir.slice(root.length + 1)]);
+    const found = scanWorkspace(root).map((d) => [d.id, relKey(root, d.dir)]);
     expect(found).toEqual([["my/amp", "projects/amp/amp/hardware"], ["demo/copy", "projects/copy/copy/hardware"]]);
     expect(designDir(root, "my/amp")).toBe(join(root, "projects/amp/amp/hardware"));
     expect(designDir(root, "demo/copy")).toBe(join(root, "projects/copy/copy/hardware"));

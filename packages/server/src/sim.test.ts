@@ -51,7 +51,7 @@ describe("simulation: netlist (no ngspice needed)", () => {
     expect(n.text).toMatch(/^V2 \/IN GND DC 1$/m);
     expect(n.missing.map((m) => m.ref)).toEqual(["U1"]);
     expect(n.missing[0]!.suggestions[0]).toBe("opamp");
-    expect(n.file).toMatch(/exports\/spice\/sim_opamp\.cir$/);
+    expect(n.file).toMatch(/exports[\\/]spice[\\/]sim_opamp\.cir$/);
     if (n.file!.includes("/views/schematic/")) expect(n.file).toMatch(/\/views\/schematic\/derived\/exports\/spice\//);
     // The export is the netlist with a line saying it is a snapshot (D0140).
     const exported = readFileSync(n.file!, "utf8").split("\n");

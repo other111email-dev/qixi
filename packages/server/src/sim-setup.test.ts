@@ -60,7 +60,7 @@ describe("setup.json through commands (no ngspice needed)", () => {
     expect(got.exists).toBe(true);
     expect(got.points).toBe("2 R2 × 2 corners = 4 points");
     expect(got.history.at(-1)).toMatchObject({ by: "Ben", what: "setup", why: "sweep R2 at two temperatures" });
-    expect(got.dir).toMatch(/views\/simulation$/);
+    expect(got.dir).toMatch(/views[\\/]simulation$/);
     expect(existsSync(join(got.dir!, "setup.json"))).toBe(true);
     await c.call("sim.setup.edit", { ops: [{ op: "variable.set", variable: { name: "VDD", value: "9" } }] });
     const u = await c.call("sim.setup.undo", {});

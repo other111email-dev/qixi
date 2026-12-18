@@ -15,7 +15,8 @@ export function fakeHome(platform: Platform = "linux", extra: Record<string, str
     platform,
     arch: "x64",
     home,
-    ...(platform === "win32" ? { posixPaths: true } : {}),
+    // Windows simulated on a POSIX host: Windows names, POSIX paths. On a Windows host: real Windows paths (batch 40 q6).
+    ...(platform === "win32" && process.platform !== "win32" ? { posixPaths: true } : {}),
     env: {
       HOME: home,
       XDG_CONFIG_HOME: join(home, ".config"),
@@ -73,3 +74,10 @@ export function fakeHooks(answers?: Parameters<typeof fakeRunner>[0]): Hooks & {
     setupVersion: "0.1.0",
   };
 }
+
+/**
+ * Tests that simulate Linux or macOS with POSIX paths, modes, links or GNU tar on the host's own files: only on a POSIX
+ * host. On Windows the host's `join` gives backslashes and its files have no modes (batch 40 q6); Setup's real Windows
+ * behaviour is checked by the Windows-simulating tests here and by setup-package-check.sh on the Windows runner.
+ */
+export const SIMULATES_POSIX = process.platform === "win32";

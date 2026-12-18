@@ -15,7 +15,7 @@
  */
 import { randomUUID } from "node:crypto";
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, statSync, writeFileSync } from "node:fs";
-import { basename, dirname, join } from "node:path";
+import { basename, dirname, join, posix } from "node:path";
 import { type AssemblyView, type CableSpec, checkTree, driveStep, endWorld, type Engine, fastOverlap, IDENTITY, infoKey, type LengthNeed, type LengthProposalRecord, makeDriver, type Mate, MeshBvh, parseLength, parseStockLengths, proposeCableLength, Route, ROUTE_LIMITS, type RouteDraft, type RouteDriveStep, type RouteGeometry, routeDriveReport, routeGeometry, routeLineId, routeText, runsOf, type Methods, type Mesh, type Transform, tubeMesh, DEFAULT_LEAD_FACTOR } from "@niulang/core";
 import { type Actor, ASSEMBLY_VIEW_FILE, ASSEMBLY_VIEW_SCHEMA_VERSION, blockFields, CABLE_FIELDS, computeNetlist, isCableDesign, loadProject, systemBlocks } from "@zhinu/core";
 import type { Writer } from "@zhinu/kb";
@@ -127,9 +127,10 @@ export function routeIdFor(asmId: string, draft: { id?: string; ref?: string; ti
  */
 export function sweepStepPath(cellDir: string, routeId: string): string {
   const suffix = routeId.split(".route-").pop() ?? "";
-  const base = join(cellDir, "views", "assembly", "derived", "routes");
-  const rel = join(base, `${suffix}.step`);
-  if (!ROUTE_SUFFIX.test(suffix) || dirname(rel) !== base) throw new Error(`route ${routeId}: its id isn't a plain slug after ".route-", so its sweep isn't written (route.set it again under a plain id)`);
+  // A knowledge-base key, "/"-separated on every system (batch 40 q6: join gave "\\" on Windows).
+  const base = posix.join(cellDir.replace(/\\/g, "/"), "views", "assembly", "derived", "routes");
+  const rel = posix.join(base, `${suffix}.step`);
+  if (!ROUTE_SUFFIX.test(suffix) || posix.dirname(rel) !== base) throw new Error(`route ${routeId}: its id isn't a plain slug after ".route-", so its sweep isn't written (route.set it again under a plain id)`);
   return rel;
 }
 

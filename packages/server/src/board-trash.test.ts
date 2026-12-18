@@ -13,6 +13,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { boardDirOf, boardTrashPaths, layoutDirOf } from "./cell-views.ts";
 import { serve } from "./index.ts";
 import { TRASH_DIR } from "./trash.ts";
+import { relKey } from "@zhinu/kb-host";
 
 process.env.ZHINU_KB = mkdtempSync(join(tmpdir(), "zhinu-ws-"));
 process.env.ZHINU_CONFIG_DIR = mkdtempSync(join(tmpdir(), "zhinu-cfg-"));
@@ -47,7 +48,7 @@ describe("the board's trash on the v6 cell layout (D0327, Q0008)", () => {
     for (const d of [sch, join(tmp, "c/views/layout/board"), join(tmp, "c/views/layout/derived")]) mkdirSync(d, { recursive: true });
     copyFileSync(PCB, join(tmp, "c/views/layout/layout.json"));
     copyFileSync(PCB, join(tmp, "c/views/layout/README.md"));
-    const rel = (ps: string[]) => ps.map((p) => relative(tmp, p)).sort();
+    const rel = (ps: string[]) => ps.map((p) => relKey(tmp, p)).sort();
     expect(rel(boardTrashPaths(sch, true))).toEqual(["c/views/layout"]);
     expect(rel(boardTrashPaths(sch, false))).toEqual(["c/views/layout/layout.json"]);
     // Before v6: the two folders, as they were.
@@ -62,7 +63,7 @@ describe("the board's trash on the v6 cell layout (D0327, Q0008)", () => {
     if (r) await c.call("dispatch", { commands: [{ type: "symbol.place", args: { sheet: st.project.rootFile, libSymbol: r, at: { x: 25.4, y: 50.8 }, fields: {} } }] as never, why: "a part" });
     const dir = await folderOf(c);
     const ws = (await c.call("files.list", {})).workspace!;
-    expect(relative(ws, dir).split("/").slice(-2)).toEqual(["views", "schematic"]);
+    expect(relKey(ws, dir).split("/").slice(-2)).toEqual(["views", "schematic"]);
     mkdirSync(boardDirOf(dir), { recursive: true });
     copyFileSync(PCB, join(boardDirOf(dir), "trash_board.kicad_pcb"));
     await c.call("cell.open", { id: "my/trash_board" }); // the board is looked for when the cell opens

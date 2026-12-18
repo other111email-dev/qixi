@@ -78,7 +78,8 @@ it("marks only plottable files, with their time, and names the open cell's folde
   // A FIFO named .csv is never listed, so never opened (it would block a read forever).
   const fifo = join(WS, cell, "derived/exports/pipe.csv");
   let made = false;
-  try {
+  // Git for Windows has a mkfifo that makes no real FIFO: POSIX only (batch 40 q6).
+  if (process.platform !== "win32") try {
     execFileSync("mkfifo", [fifo]);
     made = true;
   } catch {

@@ -5,6 +5,7 @@
  * crash at any point safe; the ownership file gains the drawing rule with `mode` untouched, and in block mode a
  * drawing is written in its view and refused in the 3D view.
  */
+import { relKey } from "./os-path.ts";
 import { existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, relative } from "node:path";
@@ -78,9 +79,9 @@ function tree(kb: string): Record<string, string> {
     for (const n of readdirSync(d)) {
       const p = join(d, n);
       const st = lstatSync(p);
-      if (st.isSymbolicLink()) out[relative(kb, p)] = "(a link)"; // not followed
+      if (st.isSymbolicLink()) out[relKey(kb, p)] = "(a link)"; // not followed
       else if (st.isDirectory()) walk(p);
-      else out[relative(kb, p)] = readFileSync(p, "utf8");
+      else out[relKey(kb, p)] = readFileSync(p, "utf8");
     }
   };
   walk(kb);

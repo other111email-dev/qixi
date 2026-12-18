@@ -177,12 +177,33 @@ setup install
 node -e 'const r=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8")); const h=r.history.at(-1); if (h.action!=="upgrade"||h.from!=="0.0.1") { console.error(JSON.stringify(h)); process.exit(1) }' "$([ "$os" = win32 ] && win "$record_file" || echo "$record_file")" || fail "the last action wasn't an upgrade from 0.0.1"
 qixi nosim
 
-echo "== 4. Setup's --mcp face (the download itself, which AI apps are pointed at, and the plain program)"
-for prog in "$setup_prog" "$plain_setup"; do
+echo "== 4. Setup's --mcp face (the program AI apps are pointed at, and the plain program)"
+mcp_progs=("$setup_prog" "$plain_setup")
+if [ "$os" = win32 ]; then
+  # Not the portable download: it unpacks Setup and the whole Qixi it carries into %TEMP% on every start, and an AI
+  # app gave up before it answered (Setup run 50381594641). AI apps and "Add or remove programs" run the plain copy
+  # Setup keeps without the payload (batch 40 q6, core/install.ts keepSetupFolder).
+  kept=$(record setupCopy)
+  [ -n "$kept" ] && [ "$kept" != undefined ] || fail "install.json names no kept copy of Setup"
+  kept_u=$(cygpath -u "$kept")
+  [ -f "$kept_u" ] || fail "the kept copy of Setup ($kept) isn't there"
+  [ "$(cd "$(dirname "$kept_u")" && pwd)" = "$(cd "$opt/setup" && pwd)" ] || fail "the kept copy of Setup isn't in $opt/setup"
+  for pl in qp qixi-payload; do [ ! -e "$opt/setup/resources/$pl" ] || fail "the kept copy of Setup carries the Qixi payload (resources/$pl)"; done
+  MSYS_NO_PATHCONV=1 reg query "$uninstall_key" /v UninstallString | grep -qF "$kept" || fail "the uninstall entry doesn't run the kept copy of Setup"
+  echo "kept Setup: $kept ($(du -sm "$opt/setup" | cut -f1) MB, no payload)"
+  mcp_progs=("$kept_u" "$plain_setup")
+fi
+for prog in "${mcp_progs[@]}"; do
+  t0=$SECONDS
   limited "$LIMIT_PROBE" "the --mcp probe of $prog" "$tmp/mcp.out" "$tmp/mcp.err" "${fake[@]}" node --no-warnings "$here/apps/setup/src/mcp-probe.ts" "$prog" --mcp \
     || { show "$tmp/mcp.out" "$tmp/mcp.err"; fail "--mcp of $prog"; }
   cat "$tmp/mcp.out"
-  grep -q "carried=$version" "$tmp/mcp.out" || fail "--mcp of $prog doesn't report the carried Qixi $version"
+  echo "--mcp of $prog answered in $((SECONDS - t0)) s"
+  if [ "$os" = win32 ] && [ "$prog" = "${kept_u:-}" ]; then
+    grep -q "installed=$version" "$tmp/mcp.out" || fail "--mcp of the kept Setup doesn't report the installed Qixi $version"
+  else
+    grep -q "carried=$version" "$tmp/mcp.out" || fail "--mcp of $prog doesn't report the carried Qixi $version"
+  fi
 done
 
 echo "== 5. Qixi's own bridge"

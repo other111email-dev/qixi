@@ -104,7 +104,8 @@ const photo = (id: string, extra: Partial<ChatAttachment> = {}): ChatAttachment 
 const lastUser = (model: string) => requests.filter((r) => r.model === model).at(-1)!.messages.filter((m) => m.role === "user").at(-1)!.content;
 
 describe("the person's own images (D0144)", () => {
-  it("text-only local chat model + a local vision model: the image goes to the vision model, its description to the chat model", async () => {
+  // The stand-in Claude Code is a #! .mjs script, which Windows can't start as a program (batch 40 q6).
+  it.skipIf(process.platform === "win32")("text-only local chat model + a local vision model: the image goes to the vision model, its description to the chat model", async () => {
     const c = await connectSession(url, ben, WebSocket as never);
     await c.call("cell.open", { id: "fixture/rc_filter" });
     const st = await c.call("chat.configure", { config: { provider: "openai-compatible", baseUrl: llmUrl, model: "text-7b", images: { via: "openai-compatible", model: "vl-7b", baseUrl: llmUrl } } });
@@ -131,7 +132,8 @@ describe("the person's own images (D0144)", () => {
     c.close();
   });
 
-  it("Images: none: only what plain code read goes, and the chat model is told no model looked", async () => {
+  // The stand-in Claude Code is a #! .mjs script, which Windows can't start as a program (batch 40 q6).
+  it.skipIf(process.platform === "win32")("Images: none: only what plain code read goes, and the chat model is told no model looked", async () => {
     const c = await connectSession(url, ben, WebSocket as never);
     await c.call("chat.configure", { config: { provider: "openai-compatible", baseUrl: llmUrl, model: "text-7b", images: { via: "none" } } });
     script["text-7b"] = [{ content: "The QR says MB-7." }];
@@ -144,7 +146,8 @@ describe("the person's own images (D0144)", () => {
     c.close();
   });
 
-  it("Images: the chat model, which can't see: told an image it can't see was attached", async () => {
+  // The stand-in Claude Code is a #! .mjs script, which Windows can't start as a program (batch 40 q6).
+  it.skipIf(process.platform === "win32")("Images: the chat model, which can't see: told an image it can't see was attached", async () => {
     const c = await connectSession(url, ben, WebSocket as never);
     await c.call("chat.configure", { config: { provider: "openai-compatible", baseUrl: llmUrl, model: "text-7b" } });
     script["text-7b"] = [{ status: 400, error: "this model does not support images" }, { content: "I can only read the QR text." }];
@@ -156,7 +159,8 @@ describe("the person's own images (D0144)", () => {
     c.close();
   });
 
-  it("Images: Claude in the cloud through Claude Code: asked once, then described by Claude (no tools) for a local chat model", async () => {
+  // The stand-in Claude Code is a #! .mjs script, which Windows can't start as a program (batch 40 q6).
+  it.skipIf(process.platform === "win32")("Images: Claude in the cloud through Claude Code: asked once, then described by Claude (no tools) for a local chat model", async () => {
     const c = await connectSession(url, ben, WebSocket as never);
     const st = await c.call("chat.configure", { config: { provider: "openai-compatible", baseUrl: llmUrl, model: "text-7b", images: { via: "claude-code", model: "claude-opus-5-5" } } });
     expect(st.images).toMatchObject({ via: "claude-code", where: "cloud", host: "api.anthropic.com", allowed: false });
@@ -252,7 +256,8 @@ describe("the person's own images (D0144)", () => {
     c.close();
   });
 
-  it("files a photo from the chat in a unit's record, with who and when (units add-on)", async () => {
+  // Files the image the stand-in Claude Code tests above attach; those are skipped on Windows (batch 40 q6).
+  it.skipIf(process.platform === "win32")("files a photo from the chat in a unit's record, with who and when (units add-on)", async () => {
     const c = await connectSession(url, ben, WebSocket as never);
     await c.call("cell.importNetlist", { name: "mainboard", text: "[\nJ1\nFP\nConn\n\n\n\n]\n[\nU1\nFP\nMCU\n\n\n\n]\n(\nVBAT\nJ1-1\nU1-1\n)\n" });
     await c.call("units.create", { type: "board", serial: "MB-7", item: "projects/mainboard/mainboard/views/schematic" });
@@ -297,7 +302,8 @@ describe("cloud voice (D0145)", () => {
     expect(speech.at(-1)).toMatchObject({ auth: "Bearer sk-test-123", model: "gpt-4o-mini-transcribe" });
     // Kept 0600, never in speech.json.
     expect(readFileSync(join(configDir, "speech.json"), "utf8")).not.toContain("sk-test");
-    expect((await import("node:fs")).statSync(join(configDir, "speech-keys.json")).mode & 0o777).toBe(0o600);
+    // Windows has no Unix mode bits (Node reports 0666): only checked elsewhere (batch 40 q6).
+    if (process.platform !== "win32") expect((await import("node:fs")).statSync(join(configDir, "speech-keys.json")).mode & 0o777).toBe(0o600);
     // The session map: voice → OpenAI speech-to-text (cloud), audio leaves to api.openai.com.
     const map = await c.call("session.map", {});
     expect(map.nodes.find((n) => n.id === "service:speech")).toMatchObject({ where: "cloud", host: "api.openai.com", subtitle: "voice → OpenAI speech-to-text (cloud)" });

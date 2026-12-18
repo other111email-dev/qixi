@@ -3,8 +3,8 @@ import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { fakeHome, fakeHooks, fakePayload } from "./fixture.test-helpers.ts";
-import { checkAppFiles, compareVersions, desktopEntry, detect, install, type InstallRecord, planInstall, planUninstall, readPayload, uninstall, UNINSTALL_KEY, unpackPayloadFile } from "./install.ts";
+import { fakeHome, fakeHooks, fakePayload, SIMULATES_POSIX } from "./fixture.test-helpers.ts";
+import { checkAppFiles, compareVersions, desktopEntry, detect, install, type InstallRecord, keepSetupFolder, planInstall, planUninstall, readPayload, uninstall, UNINSTALL_KEY, unpackPayloadFile } from "./install.ts";
 import { installPaths, qixiConfigDir, qixiVenvPython } from "./platform.ts";
 
 const payload = (v: string, o?: Parameters<typeof fakePayload>[1]) => {
@@ -72,7 +72,7 @@ describe("payloads", () => {
     const dir = fakePayload("0.1.0");
     expect(readPayload(join(dir, "app"))).toMatchObject({ error: expect.stringContaining("not a Qixi payload") });
   });
-  it("unpacks a .tar.gz the person picks, with the system's tar", async () => {
+  it.skipIf(SIMULATES_POSIX)("unpacks a .tar.gz the person picks, with the system's tar", async () => {
     const e = fakeHome();
     const dir = fakePayload("0.3.0");
     const tgz = join(e.home, "qixi-0.3.0.tar.gz");
@@ -84,7 +84,7 @@ describe("payloads", () => {
 });
 
 describe("install, upgrade, downgrade (Linux, fake home)", () => {
-  it("installs: the app, install.json, the menu entry; designs untouched", async () => {
+  it.skipIf(SIMULATES_POSIX)("installs: the app, install.json, the menu entry; designs untouched", async () => {
     const e = fakeHome();
     const kb = join(e.home, "Documents", "Qixi", "_kb");
     mkdirSync(kb, { recursive: true });
@@ -135,7 +135,7 @@ describe("install, upgrade, downgrade (Linux, fake home)", () => {
     expect(record(e).version).toBe("0.1.0");
   });
 
-  it("warns before a downgrade across a knowledge-base format change and needs the person's tick", async () => {
+  it.skipIf(SIMULATES_POSIX)("warns before a downgrade across a knowledge-base format change and needs the person's tick", async () => {
     const e = fakeHome();
     const kb = join(e.home, "Documents", "Qixi");
     mkdirSync(join(kb, "_kb"), { recursive: true });
@@ -192,6 +192,47 @@ describe("Windows (paths and commands checked with a fake runner on Linux)", () 
     const ps = h.calls.find((c) => c.cmd === "powershell.exe");
     expect(ps?.env).toEqual({ QIXI_SETUP_REMOVE: p.setupDir, QIXI_SETUP_ROOT: p.root });
     expect(ps?.args.join(" ")).not.toContain(p.setupDir);
+  });
+
+  it("from the portable .exe: keeps a plain copy of Setup's folder without the payload, and the uninstall entry runs it (batch 40 q6)", async () => {
+    const e = fakeHome("win32");
+    // Setup as the portable .exe unpacks it into %TEMP%: its program, its code, the Qixi it carries.
+    const unpacked = join(e.home, "AppData", "Local", "Temp", "quv4ia");
+    mkdirSync(join(unpacked, "resources", "app", "src"), { recursive: true });
+    mkdirSync(join(unpacked, "resources", "qp", "app"), { recursive: true });
+    writeFileSync(join(unpacked, "qixi-setup.exe"), "MZ plain");
+    writeFileSync(join(unpacked, "ffmpeg.dll"), "dll");
+    writeFileSync(join(unpacked, "resources", "app", "src", "main.ts"), "// setup");
+    writeFileSync(join(unpacked, "resources", "qp", "app", "big.bin"), "qixi");
+    const download = join(e.home, "Downloads", "Qixi-Setup.exe");
+    mkdirSync(dirname(download), { recursive: true });
+    writeFileSync(download, "MZ portable");
+    const folder = { dir: unpacked, exe: "qixi-setup.exe", skip: [join(unpacked, "resources", "qp")] };
+    const h = fakeHooks();
+    const pl = payload("0.1.0", { platform: "win32", executable: "Qixi.exe" });
+    expect(planInstall(e, pl, { setupFolder: folder }).steps.join(" ")).toContain("without the Qixi it carries");
+    const r = await install(e, pl, { setupProgram: download, setupFolder: folder }, h);
+    expect(r.ok).toBe(true);
+    const p = installPaths(e);
+    const copy = join(p.setupDir, "qixi-setup.exe");
+    expect(readFileSync(copy, "utf8")).toBe("MZ plain");
+    expect(existsSync(join(p.setupDir, "ffmpeg.dll"))).toBe(true);
+    expect(existsSync(join(p.setupDir, "resources", "app", "src", "main.ts"))).toBe(true);
+    expect(existsSync(join(p.setupDir, "resources", "qp"))).toBe(false);
+    expect(existsSync(join(p.setupDir, "Qixi Setup.exe"))).toBe(false); // never the portable .exe
+    expect(existsSync(`${p.setupDir}.qixi-new`)).toBe(false);
+    expect(h.calls.find((c) => c.cmd === "reg" && c.args[3] === "UninstallString")?.args[7]).toBe(`"${copy}" --uninstall`);
+    expect(record(e)).toMatchObject({ setupCopy: copy });
+
+    // An upgrade from a newer download replaces the copy; one run from the copy itself leaves it.
+    writeFileSync(join(unpacked, "qixi-setup.exe"), "MZ plain 2");
+    expect(keepSetupFolder(e, folder)).toBe(copy);
+    expect(readFileSync(copy, "utf8")).toBe("MZ plain 2");
+    expect(keepSetupFolder(e, { dir: p.setupDir, exe: "qixi-setup.exe", skip: [] })).toBe(copy);
+    expect(readFileSync(copy, "utf8")).toBe("MZ plain 2");
+    // Setup's program missing from the folder: refused, the kept copy untouched.
+    expect(() => keepSetupFolder(e, { ...folder, exe: "nope.exe" })).toThrow(/isn't in/);
+    expect(readFileSync(copy, "utf8")).toBe("MZ plain 2");
   });
 });
 

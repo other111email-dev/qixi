@@ -86,7 +86,8 @@ describe("without OpenVAF (mocked; always runs)", { timeout: 120_000 }, () => {
     c.close();
   });
 
-  it("OpenVAF's compile errors reach the person in plain lines, as a failed validation of this text", async () => {
+  // The stand-in OpenVAF is a #!/bin/sh script, which Windows can't start (batch 40 q6).
+  it.skipIf(process.platform === "win32")("OpenVAF's compile errors reach the person in plain lines, as a failed validation of this text", async () => {
     // A stand-in program that answers --version and prints an error the way OpenVAF 23.5.0 does.
     const bin = join(mkdtempSync(join(tmpdir(), "zhinu-fake-openvaf-")), "openvaf");
     writeFileSync(bin, [

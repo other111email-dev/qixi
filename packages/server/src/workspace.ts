@@ -23,7 +23,7 @@ import { homedir } from "node:os";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { type FileMap, isV24SchematicFile } from "@zhinu/core";
 import { cellOfDesignDir, cellPaths, combinedKnowledgeText, designFilePlace, designKeyOfCellPath, jsonlSpecFor, readKnowledgeFile, mergeJsonl, readJsonl, writeJsonl, DEFAULT_KB_NAME, KB_CONFIG_PATH, KB_LOCAL_CELLS, newKbFiles, readCellReadme, cellReadmeText, CELL_README_SCHEMA_VERSION } from "@zhinu/kb";
-import { relKey, designMeta, findItemDir, hasDesignFile, isZhinuDesignDir, itemDirMap, itemNames, knowledgeDirTexts, libraryFolderTaken, newItemPath, writeKnowledgeDir } from "@zhinu/kb-host";
+import { expandHome, relKey, designMeta, findItemDir, hasDesignFile, isZhinuDesignDir, itemDirMap, itemNames, knowledgeDirTexts, libraryFolderTaken, newItemPath, writeKnowledgeDir } from "@zhinu/kb-host";
 import { boardsHome, dropTrashedBoardProv, readBoards, splitBoards, writeBoards } from "./cell-whiteboards.ts";
 import { readCellInkFiles, splitInk, writeCellInkFiles } from "./cell-ink-files.ts";
 import { projectLayoutFromHeader, projectLayoutToHeader } from "./layout-store.ts";
@@ -58,8 +58,8 @@ export function kbChoice(configDir = process.env.ZHINU_CONFIG_DIR ?? join(homedi
       // kb.json (D0467), or workspace.json from before.
       const file = existsSync(join(configDir, KB_CHOICE_FILE)) ? KB_CHOICE_FILE : LEGACY_KB_CHOICE_FILE;
       const p = (JSON.parse(readFileSync(join(configDir, file), "utf8")) as { path?: string }).path;
-      if (p) chosen = p.replace(/^~(?=$|\/)/, home);
-      if (chosen && chosen.replace(/\/+$/, "") === old && !existsSync(old) && qixiThere) {
+      if (p) chosen = expandHome(p, home);
+      if (chosen && chosen.replace(/[\\/]+$/, "") === old && !existsSync(old) && qixiThere) {
         chosen = qixi;
         rememberKb(qixi, configDir);
       }

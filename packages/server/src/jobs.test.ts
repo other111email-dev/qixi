@@ -86,6 +86,8 @@ describe("one-shot jobs", () => {
     const r = fresh();
     const slow = r.run({ kind: "test", label: "slow", command: node, args: ["-e", "setInterval(() => {}, 1000)"], timeoutMs: 200 });
     await expect(slow.done).rejects.toMatchObject({ reason: "timeout", message: "slow took longer than 200 ms and was stopped" });
+    // A crash by a signal is POSIX: Windows has no SIGSEGV (batch 40 q6).
+    if (process.platform === "win32") return;
     const crash = r.run({ kind: "test", label: "crashy", command: node, args: ["-e", "console.error('segfault here'); process.kill(process.pid, 'SIGSEGV')"] });
     const err = (await crash.done.catch((e: unknown) => e)) as JobError;
     expect(err.reason).toBe("crashed");
@@ -137,7 +139,8 @@ describe("workers", () => {
     process.kill(w.pid!, "SIGKILL");
     const err = (await slow.done.catch((e: unknown) => e)) as JobError;
     expect(err.reason).toBe("crashed");
-    expect(err.message).toMatch(/engine:stuck was killed \(SIGKILL\)/);
+    // Windows ends a killed process with an exit code, not a signal (batch 40 q6).
+    expect(err.message).toMatch(process.platform === "win32" ? /engine:stuck exited/ : /engine:stuck was killed \(SIGKILL\)/);
     expect(r.workerInfo()[0]).toMatchObject({ state: "crashed" });
 
     // It crashes on its own: same.

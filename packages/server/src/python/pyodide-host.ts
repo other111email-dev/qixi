@@ -17,7 +17,7 @@
 import { constants as fsConstants, readFileSync } from "node:fs";
 import { createInterface } from "node:readline";
 import { dirname, join } from "node:path";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { createRequire } from "node:module";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -40,7 +40,7 @@ async function main() {
     if (n === "constants") return { fs: fsConstants };
     throw new Error(`process.binding("${n}") isn't available here`);
   };
-  const { loadPyodide } = (await import(join(indexURL, "pyodide.mjs"))) as typeof import("pyodide");
+  const { loadPyodide } = (await import(pathToFileURL(join(indexURL, "pyodide.mjs")).href)) as typeof import("pyodide");
   const py = await loadPyodide({ indexURL, packageCacheDir: cache, jsglobals: {}, stdout: () => undefined, stderr: () => undefined });
   try {
     await py.loadPackage(PACKAGES, { messageCallback: () => undefined, errorCallback: () => undefined });

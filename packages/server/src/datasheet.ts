@@ -18,7 +18,7 @@ import { tmpdir } from "node:os";
 import { createHash } from "node:crypto";
 import { homedir } from "node:os";
 import { basename, dirname, isAbsolute, join, resolve } from "node:path";
-import { datasheetCellFor, datasheetRecordsFile, datasheetViewFile, loadDatasheetView, looseRecordsFile, readingFiles, writeDatasheetView } from "@zhinu/kb-host";
+import { expandHome, datasheetCellFor, datasheetRecordsFile, datasheetViewFile, loadDatasheetView, looseRecordsFile, readingFiles, writeDatasheetView } from "@zhinu/kb-host";
 import { promisify } from "node:util";
 import {
   type Actor, actorLabel, DATASHEET_LIB, type DatasheetDoc, DatasheetDoc as DatasheetDocSchema, datasheetDoc, type DatasheetOp, type DatasheetSummary, datasheetSlug, DATASHEETS_DIR, editDatasheet, footprintFor, guessMpn, type PdfTextItem, planSymbol,
@@ -191,7 +191,7 @@ export function keepPdf(ws: string, mpn: string, bytes: Uint8Array, name: string
 
 /** A path the person names ("~/Downloads/x.pdf", an absolute path): any PDF on this computer (D0386). */
 export function personPath(path: string): string {
-  const p = path.trim().replace(/^~(?=$|[\\/])/, homedir());
+  const p = expandHome(path.trim(), homedir());
   if (!isAbsolute(p)) throw new Error(`Give the PDF's full path (like ~/Downloads/x.pdf), not ${path}`);
   if (!/\.pdf$/i.test(p)) throw new Error(`${path} isn't a .pdf file`);
   return resolve(p);

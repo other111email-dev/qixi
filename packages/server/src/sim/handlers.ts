@@ -11,7 +11,7 @@ import { itemDir, placeOf, readProjectDir } from "../workspace.ts";
 import type { ComputeAnswer, PlotData, SetupBinding } from "@zhinu/core";
 import { applyRow, type ConfigUse, defaultRow, loadProject, parseCellTable, readSetup } from "@zhinu/core";
 import { cellOfDesignDir, relativePath } from "@zhinu/kb";
-import { isInside, readCellTableText } from "@zhinu/kb-host";
+import { relKey, isInside, readCellTableText } from "@zhinu/kb-host";
 import { cellRevision, newRunDir, simViewDir } from "./view.ts";
 import { exportsDirOf } from "../cell-views.ts";
 import { projectForRow } from "../cell-table-host.ts";
@@ -240,7 +240,7 @@ export function simHandlers(host: SimHost): Handlers {
     const d = host.designFolder?.();
     const kb = host.workspace?.();
     if (!d || !kb) return {};
-    const cell = cellOfDesignDir(relativePath(kb, d));
+    const cell = cellOfDesignDir(relKey(kb, d));
     const table = cell ? readCellTableText(kb, cell) : undefined;
     if (table === undefined) return {};
     let name: string | undefined = override;
@@ -498,7 +498,7 @@ export function simHandlers(host: SimHost): Handlers {
     const kb = ws();
     if (!d) return [];
     const cell = itemDir(d);
-    const rel = kb ? relativePath(kb, cell) : cell;
+    const rel = kb ? relKey(kb, cell) : cell;
     const placed = placedCells(host.engine().state, kb);
     for (const b of currentBindings()) if (b.cell && !placed.some((p) => p.path === b.cell)) placed.push({ role: "placed", path: b.cell, ...(kb ? cellRevision(join(kb, b.cell)) : {}), source: b.view === "extracted" ? "extracted" : "schematic", ...(b.layoutRev ? { layoutRev: b.layoutRev } : {}) });
     return [{ role: "testbench", path: rel, ...cellRevision(cell), hash: designHash, source: "schematic" }, ...placed];
@@ -534,7 +534,7 @@ export function simHandlers(host: SimHost): Handlers {
     const kb = ws();
     const d = host.designFolder?.();
     if (!kb || !d) throw new Error("A slot is filled on a bench in the knowledge base: open the bench first");
-    const bench = relativePath(kb, itemDir(d));
+    const bench = relKey(kb, itemDir(d));
     // No slot: in its README: the parts using a model entry of a cell the bench tests (as the netlist chose them).
     const slotByModel = (ids: string[]) => [...new Set(netlistOf().partModels.filter((u) => !!(u as { cell?: string }).cell && ids.includes((u as { cell?: string }).cell!)).map((u) => u.ref))].sort();
     return resolveFill(kb, bench, p, { models: netlistModels(loadModels(kb)), slotByModel, deviceSubckt, portsCount: (cell) => { try { return deviceSubckt(cell).ports.length; } catch { return undefined; } } });

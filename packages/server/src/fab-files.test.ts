@@ -51,7 +51,7 @@ describe("fab files through the session (D0275)", () => {
     expect(await told).toMatchObject({ designId: "fixture/tiny" });
     expect(r.from).toBe("kicad_pcb");
     expect(r.technology).toBe("pcb");
-    expect(r.dir).toMatch(/exports\/fab$/);
+    expect(r.dir).toMatch(/exports[\\/]fab$/);
     const names = r.files.map((f) => f.name);
     expect(names).toEqual(expect.arrayContaining(["tiny-F_Cu.gtl", "tiny-B_Cu.gbl", "tiny-Edge_Cuts.gm1"]));
     for (const f of r.files) expect(existsSync(join(r.dir, f.name)), f.name).toBe(true);

@@ -44,6 +44,8 @@ export interface KbWatchOptions {
   onError?: (e: Error) => void;
 }
 
+const WINDOWS = process.platform === "win32";
+
 export function watchKb(root: string, onChange: (c: KbChange) => void, opts: KbWatchOptions = {}): () => void {
   const quiet = opts.quietMs ?? 120;
   let w: FSWatcher | undefined;
@@ -68,7 +70,8 @@ export function watchKb(root: string, onChange: (c: KbChange) => void, opts: KbW
       if (MODEL_FILE.test(p) || existsSync(join(root, p))) continue;
       for (const d of [...itemDirs]) if (d === p || d.startsWith(`${p}/`)) { itemDirs.delete(d); removed.push(d); }
     }
-    onChange({ paths: paths.filter((p) => MODEL_FILE.test(p) || /(^|\/)README\.md$/.test(p) || removed.some((d) => d === p || d.startsWith(`${p}/`))), items: { created, removed } });
+    const changed = paths.filter((p) => MODEL_FILE.test(p) || /(^|\/)README\.md$/.test(p) || removed.some((d) => d === p || d.startsWith(`${p}/`)));
+    if (!WINDOWS || changed.length || created.length || removed.length) onChange({ paths: changed, items: { created, removed } });
   };
   const seen = (rel: string) => {
     const p = rel.replace(/\\/g, "/");
@@ -81,7 +84,10 @@ export function watchKb(root: string, onChange: (c: KbChange) => void, opts: KbW
       if (!structural) return;
     }
     pending.add(p);
-    if (structural && existsSync(join(root, p))) for (const f of itemFilesUnder(root, p)) pending.add(f);
+    // Windows also reports a folder when a file inside it changes (a note written beside an item), which isn't a
+    // change to the items already there: there, only items not known yet (batch 40 q6). Elsewhere as before.
+    const known = (f: string) => WINDOWS && itemDirs.has(f.includes("/") ? f.slice(0, f.lastIndexOf("/")) : "");
+    if (structural && existsSync(join(root, p))) for (const f of itemFilesUnder(root, p)) if (!known(f)) pending.add(f);
     timer ??= setTimeout(flush, quiet);
   };
   try {

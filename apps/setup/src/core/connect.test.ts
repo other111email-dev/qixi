@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { AI_APPS, applyConnect, connectState, otherAppLines, planConnect } from "./connect.ts";
 import { extrasState, numpySteps, pythonSteps, runExtra, stepCommand } from "./extras.ts";
-import { fakeHome, fakeRunner } from "./fixture.test-helpers.ts";
+import { fakeHome, fakeRunner, SIMULATES_POSIX } from "./fixture.test-helpers.ts";
 import { qixiVenv, qixiVenvPython, setupStateDir } from "./platform.ts";
 import { readRecommend, recommend } from "./state.ts";
 
@@ -36,7 +36,7 @@ describe("config files on every system", () => {
 });
 
 describe("connect your AI", () => {
-  it("shows the change, then adds only the qixi entry, keeping everything else, the file's mode and a backup", () => {
+  it.skipIf(SIMULATES_POSIX)("shows the change, then adds only the qixi entry, keeping everything else, the file's mode and a backup", () => {
     const e = fakeHome();
     const file = join(e.home, ".config", "Claude", "claude_desktop_config.json");
     mkdirSync(join(e.home, ".config", "Claude"), { recursive: true });
@@ -182,7 +182,7 @@ describe("extras", () => {
     return { e, bin };
   };
 
-  it("Python on Linux: apt in a terminal (it asks for the password there)", () => {
+  it.skipIf(SIMULATES_POSIX)("Python on Linux: apt in a terminal (it asks for the password there)", () => {
     const { e, bin } = withPath(["apt-get", "xterm"]);
     const s = pythonSteps(e).steps;
     expect(s).toEqual([{ cmd: "sudo", args: ["apt-get", "install", "-y", "python3", "python3-venv"], shown: "sudo apt-get install -y python3 python3-venv", terminal: true }]);
@@ -198,14 +198,14 @@ describe("extras", () => {
     expect(pythonSteps(mac)).toMatchObject({ steps: [], link: "https://www.python.org/downloads/macos/" });
   });
 
-  it("numpy and scipy need Python first, then go into Qixi's own environment", () => {
+  it.skipIf(SIMULATES_POSIX)("numpy and scipy need Python first, then go into Qixi's own environment", () => {
     const e = fakeHome();
     expect(numpySteps(e).blocked).toBe("Install Python 3 first.");
     const s = numpySteps(e, { path: "/usr/bin/python3", args: [] }).steps.map((x) => x.shown);
     expect(s).toEqual([`/usr/bin/python3 -m venv ${qixiVenv(e)}`, `${qixiVenvPython(e)} -m pip install --disable-pip-version-check numpy scipy`]);
   });
 
-  it("runs the shown steps in order on the person's click, and reports what's found", async () => {
+  it.skipIf(SIMULATES_POSIX)("runs the shown steps in order on the person's click, and reports what's found", async () => {
     const { e, bin } = withPath(["python3"]);
     const { run, calls } = fakeRunner((c) => (c.args.includes("--version") ? { stdout: "Python 3.12.3" } : undefined));
     const state = await extrasState(e, run);

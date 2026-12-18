@@ -269,7 +269,9 @@ describe("a trashed whiteboard's prov line (batch 36 f2)", () => {
     expect(dropTrashedBoardProv(dir, home, files)).toEqual([]);
     expect(readFileSync(path, "utf8")).toBe(saved);
     expect(files["schematic.jsonl"]).toBe(text);
-    // A folder that can't be written: the cell opens, the file unchanged, no temporary file.
+    // A folder that can't be written: the cell opens, the file unchanged, no temporary file. (A folder's mode doesn't
+    // stop writes on Windows: POSIX only, batch 40 q6.)
+    if (process.platform === "win32") return;
     writeFileSync(path, text);
     chmodSync(dir, 0o555);
     try {

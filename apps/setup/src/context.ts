@@ -29,7 +29,7 @@ export function carriedPayloadDir(e: SetupEnv, resourcesPath?: string): string |
 export function processContext(opts: { setupEntry: McpEntry; resourcesPath?: string; e?: SetupEnv }): SetupContext {
   const e = opts.e ?? hostEnv();
   const dir = carriedPayloadDir(e, opts.resourcesPath);
-  const carried = dir ? readPayload(dir) : { error: "This Setup carries no Qixi (a development build): pick a payload file to install from." };
+  const carried = dir ? readPayload(dir) : { error: "This Setup carries no Qixi (the copy Setup keeps once Qixi is installed, or a development build): download Setup again to install another version, or pick a payload file." };
   return {
     e,
     run: realRunner,

@@ -15,15 +15,16 @@
  */
 import { appendFileSync, existsSync, mkdirSync, readFileSync, rmSync, unwatchFile, watchFile, writeFileSync } from "node:fs";
 import { stripTypeScriptTypes } from "node:module";
-import { dirname, extname, join } from "node:path";
+import { basename, dirname, extname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { app, BrowserWindow, clipboard, dialog, ipcMain, nativeTheme, protocol, shell } from "electron";
 import { AI_APPS, aiApp, applyConnect, type ConnectPlan, connectState, type McpEntry, otherAppLines, planConnect } from "./core/connect.ts";
 import { extrasState, type ExtraId, runExtra } from "./core/extras.ts";
 import { realRunner } from "./core/files.ts";
-import { clearUnpackedPayloads, detect, type Hooks, install, type InstallPlan, type Payload, planInstall, planUninstall, readPayload, uninstall, type UninstallOptions, unpackPayloadFile } from "./core/install.ts";
+import { clearUnpackedPayloads, detect, type Hooks, install, keepSetupFolder, type SetupFolder, type InstallPlan, type Payload, planInstall, planUninstall, readPayload, uninstall, type UninstallOptions, unpackPayloadFile } from "./core/install.ts";
 import { recommendFile, readRecommend, type SetupContext, status } from "./core/state.ts";
-import { processContext, SETUP_VERSION } from "./context.ts";
+import { CARRIED_PAYLOAD_DIRS, processContext, SETUP_VERSION } from "./context.ts";
+import { hostEnv, installPaths } from "./core/platform.ts";
 import { runMcp } from "./mcp.ts";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -32,17 +33,32 @@ const mcpMode = argv.includes("--mcp");
 const uninstallMode = argv.includes("--uninstall");
 const smoke = process.env.QIXI_SETUP_SMOKE === "1";
 
-/** The program an AI app runs for Setup's MCP face: the AppImage / portable .exe when packaged, the kept copy on Windows once installed. */
+/** The program the person started: the AppImage / portable .exe when packaged, else this process. */
 function setupProgram(): string {
   if (!app.isPackaged) return process.execPath;
   return process.env.APPIMAGE || process.env.PORTABLE_EXECUTABLE_FILE || process.execPath;
 }
+/**
+ * Windows, run from the portable .exe: the folder it unpacked Setup into (%TEMP%, gone when Setup quits). Setup keeps
+ * a plain copy of it, without the Qixi it carries, in <setupDir> (core/install.ts `keepSetupFolder`, batch 40 q6).
+ */
+const portableFolder: SetupFolder | undefined =
+  app.isPackaged && process.platform === "win32" && process.env.PORTABLE_EXECUTABLE_FILE
+    ? { dir: dirname(process.execPath), exe: basename(process.execPath), skip: CARRIED_PAYLOAD_DIRS.map((n) => join(process.resourcesPath, n)) }
+    : undefined;
+const hostE = hostEnv();
+/**
+ * The program an AI app runs for Setup's MCP face: the AppImage on Linux, the app on macOS; on Windows never the
+ * portable .exe, which unpacks the whole Qixi it carries on every start (an AI app gave up before it answered), but the
+ * plain copy Setup keeps (made when this entry is written or Qixi installed).
+ */
 function setupEntry(): McpEntry {
   if (!app.isPackaged) return { command: process.execPath, args: [app.getAppPath(), "--mcp"] };
+  if (portableFolder) return { command: join(installPaths(hostE).setupDir, portableFolder.exe), args: ["--mcp"] };
   return { command: setupProgram(), args: ["--mcp"] };
 }
 
-const ctx: SetupContext = processContext({ setupEntry: setupEntry(), resourcesPath: process.resourcesPath });
+const ctx: SetupContext = processContext({ setupEntry: setupEntry(), resourcesPath: process.resourcesPath, e: hostE });
 
 if (mcpMode) {
   app.dock?.hide();
@@ -82,7 +98,7 @@ function serve(req: Request): Response {
 
 // ── The plans the page has been shown (the page applies by id only) ──────────────────────────────────────────────
 let nextId = 1;
-const plans = new Map<string, { kind: "install"; plan: InstallPlan; payload: Payload } | { kind: "connect"; plan: ConnectPlan } | { kind: "uninstall"; opts: UninstallOptions; kbDir: string | null }>();
+const plans = new Map<string, { kind: "install"; plan: InstallPlan; payload: Payload } | { kind: "connect"; plan: ConnectPlan; setupFace: boolean } | { kind: "uninstall"; opts: UninstallOptions; kbDir: string | null }>();
 const keep = (v: Parameters<typeof plans.set>[1]) => {
   const id = `p${nextId++}`;
   plans.set(id, v);
@@ -122,17 +138,36 @@ const METHODS: Record<string, (a: Record<string, unknown>) => unknown> = {
     if (!which) return { error: "Qixi's own bridge isn't available: install Qixi first." };
     if (!aiApp(String(a.app))) return { error: "No such app" };
     const plan = planConnect(ctx.e, String(a.app) as ConnectPlan["app"], which, a.mode === "remove" ? "remove" : "add");
-    return { id: keep({ kind: "connect", plan }), plan };
+    return { id: keep({ kind: "connect", plan, setupFace: a.which !== "qixi" }), plan };
   },
   applyConnect: (a) => {
     const p = plans.get(String(a.id));
     if (p?.kind !== "connect") return { ok: false, message: "That change wasn't shown here; look again." };
     plans.delete(String(a.id));
-    return applyConnect(ctx.e, p.plan);
+    // Setup's own face on Windows runs the plain copy Setup keeps: make it first (batch 40 q6).
+    let kept: string | undefined;
+    if (portableFolder && p.setupFace && p.plan.mode === "add" && p.plan.action === "write") {
+      try {
+        kept = keepSetupFolder(ctx.e, portableFolder);
+      } catch (err) {
+        return { ok: false, message: `Couldn't keep a copy of Setup for the AI app to run: ${(err as Error).message}` };
+      }
+    }
+    const r = applyConnect(ctx.e, p.plan);
+    return kept && r.ok ? { ...r, message: `${r.message} Setup keeps a copy of itself, without the Qixi it carries, for the AI app to run (${dirname(kept)}).` } : r;
   },
   otherLines: (a) => {
     const which = a.which === "qixi" ? qixiEntry() : ctx.setupEntry;
-    return which ? otherAppLines(which) : { error: "Install Qixi first." };
+    if (!which) return { error: "Install Qixi first." };
+    // Lines to paste into another app name the plain copy of Setup (Windows): it must be there (batch 40 q6).
+    if (portableFolder && a.which !== "qixi") {
+      try {
+        keepSetupFolder(ctx.e, portableFolder);
+      } catch (err) {
+        return { error: `Couldn't keep a copy of Setup for the AI app to run: ${(err as Error).message}` };
+      }
+    }
+    return otherAppLines(which);
   },
   payload: () => {
     const p = picked ?? carried();
@@ -157,14 +192,14 @@ const METHODS: Record<string, (a: Record<string, unknown>) => unknown> = {
   planInstall: (a) => {
     const payload = picked ?? carried();
     if (!payload) return { error: "There's no Qixi to install: this Setup carries none. Pick a payload file." };
-    const plan = planInstall(ctx.e, payload, { desktopShortcut: a.desktopShortcut === true });
+    const plan = planInstall(ctx.e, payload, { desktopShortcut: a.desktopShortcut === true, ...(portableFolder ? { setupFolder: portableFolder } : {}) });
     return { id: keep({ kind: "install", plan, payload }), plan };
   },
   install: async (a) => {
     const p = plans.get(String(a.id));
     if (p?.kind !== "install") return { ok: false, lines: [], error: "That install wasn't shown here; look again." };
     plans.delete(String(a.id));
-    const r = await install(ctx.e, p.payload, { acknowledged: a.acknowledged === true, desktopShortcut: a.desktopShortcut === true, setupProgram: setupProgram() }, hooks);
+    const r = await install(ctx.e, p.payload, { acknowledged: a.acknowledged === true, desktopShortcut: a.desktopShortcut === true, setupProgram: setupProgram(), ...(portableFolder ? { setupFolder: portableFolder } : {}) }, hooks);
     // A picked payload file is cleared once installed (core/install.ts): back to the one Setup carries.
     if (picked && !existsSync(picked.dir)) picked = undefined;
     return r;

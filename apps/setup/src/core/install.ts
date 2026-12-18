@@ -268,7 +268,7 @@ export interface InstallPlan {
   blocked?: string;
 }
 
-export function planInstall(e: SetupEnv, payload: Payload, opts: { desktopShortcut?: boolean } = {}): InstallPlan {
+export function planInstall(e: SetupEnv, payload: Payload, opts: { desktopShortcut?: boolean; setupFolder?: SetupFolder } = {}): InstallPlan {
   const d = detect(e);
   const m = payload.manifest;
   const from = d.record?.version;
@@ -286,7 +286,7 @@ export function planInstall(e: SetupEnv, payload: Payload, opts: { desktopShortc
   if (e.platform === "linux") steps.push(`Add Qixi to the applications menu (${p.menuShortcut}).`);
   if (e.platform === "win32") {
     steps.push(`Add Qixi to the Start menu${opts.desktopShortcut ? " and the desktop" : ""}.`);
-    steps.push(`Keep a copy of Setup in ${p.setupDir} and list Qixi in "Add or remove programs", so it can be uninstalled from there.`);
+    steps.push(`Keep a copy of Setup in ${p.setupDir}${opts.setupFolder ? " (without the Qixi it carries)" : ""} and list Qixi in "Add or remove programs", so it can be uninstalled from there.`);
   }
   steps.push(`Write ${p.installJson} (what is installed and when).`);
   steps.push("Your designs, settings and AI connections stay as they are.");
@@ -331,6 +331,47 @@ export interface InstallOptions {
   desktopShortcut?: boolean;
   /** Windows: Setup's own program, copied into the install for the uninstall entry. */
   setupProgram?: string;
+  /**
+   * Windows, Setup run from its portable .exe: the folder it was unpacked into. Setup keeps a plain copy of that folder,
+   * without the Qixi it carries, instead of the portable .exe (batch 40 q6, `keepSetupFolder`).
+   */
+  setupFolder?: SetupFolder;
+}
+
+/** Setup's own unpacked folder (Windows portable runs): its program's file name and the parts not to keep (the payload). */
+export interface SetupFolder {
+  dir: string;
+  exe: string;
+  skip: string[];
+}
+
+/**
+ * Keep a plain copy of Setup in `<setupDir>` (Windows; batch 40 q6) and return its program. The portable .exe unpacks
+ * itself, Setup and the whole Qixi it carries, into %TEMP% on every start and removes that folder when Setup quits
+ * (electron-builder 26.18.0 templates/nsis/portable.nsi: `RMDir /r $INSTDIR`, `File /r`, `ExecWait`). An AI app
+ * starting it with `--mcp` waited for that whole unpack (GitHub's Windows runner: no answer within 60 s). The copy
+ * leaves the carried Qixi out (`skip`), so it starts at once; "Add or remove programs" and AI apps run it. Copied
+ * beside the old one and swapped, so a failed copy leaves the old one. Nothing to do when Setup already runs from there.
+ */
+export function keepSetupFolder(e: SetupEnv, from: SetupFolder): string {
+  const path = pathFor(e);
+  const p = installPaths(e);
+  const exe = path.join(p.setupDir, from.exe);
+  if (path.resolve(from.dir) === path.resolve(p.setupDir)) return exe;
+  if (!existsSync(path.join(from.dir, from.exe))) throw new Error(`Setup's program isn't in ${from.dir}`);
+  const next = `${p.setupDir}.qixi-new`;
+  rmSync(next, { recursive: true, force: true });
+  mkdirSync(dirname(next), { recursive: true });
+  const skip = from.skip.map((x) => path.resolve(x));
+  cpSync(from.dir, next, { recursive: true, filter: (src) => !skip.some((k) => path.resolve(src) === k || isInside(k, src)) });
+  try {
+    rmSync(p.setupDir, { recursive: true, force: true });
+  } catch (err) {
+    rmSync(next, { recursive: true, force: true });
+    throw new Error(`The copy of Setup in ${p.setupDir} is in use (an AI app may be running it): close that app and try again (${(err as Error).message})`);
+  }
+  renameSync(next, p.setupDir);
+  return exe;
 }
 
 export interface ActionResult {
@@ -462,12 +503,20 @@ export async function install(e: SetupEnv, payload: Payload, opts: InstallOption
       else lines.push(`Couldn't make the shortcut ${lnk}.`);
     }
     if (shortcuts.length) lines.push(`Added ${shortcuts.length === 1 ? "a shortcut" : "shortcuts"}: ${shortcuts.join(", ")}.`);
-    if (opts.setupProgram && existsSync(opts.setupProgram)) {
+    if (opts.setupFolder) {
+      try {
+        setupCopy = keepSetupFolder(e, opts.setupFolder);
+      } catch (err) {
+        lines.push(`Couldn't keep a copy of Setup: ${(err as Error).message}`);
+      }
+    } else if (opts.setupProgram && existsSync(opts.setupProgram)) {
       setupCopy = path.join(p.setupDir, "Qixi Setup.exe");
       if (path.resolve(opts.setupProgram) !== path.resolve(setupCopy)) {
         mkdirSync(p.setupDir, { recursive: true });
         cpSync(opts.setupProgram, setupCopy);
       }
+    }
+    if (setupCopy) {
       const reg = (name: string, type: string, data: string) => hooks.run("reg", ["add", UNINSTALL_KEY, "/v", name, "/t", type, "/d", data, "/f"]);
       const results = await Promise.all([
         reg("DisplayName", "REG_SZ", "Qixi"),

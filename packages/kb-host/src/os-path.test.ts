@@ -1,6 +1,6 @@
 import { posix, win32 } from "node:path";
 import { describe, expect, it } from "vitest";
-import { isInside, leavesBase, relKey, toKey } from "./os-path.ts";
+import { expandHome, isInside, leavesBase, relKey, toKey } from "./os-path.ts";
 
 describe("isInside (batch 40 q6)", () => {
   it("POSIX: inside, the folder itself, siblings and escapes", () => {
@@ -50,5 +50,18 @@ describe("toKey / relKey / leavesBase", () => {
     expect(leavesBase("..\\x", win32)).toBe(true);
     expect(leavesBase("D:\\x", win32)).toBe(true);
     expect(leavesBase("a\\b", win32)).toBe(false);
+  });
+});
+
+describe("expandHome", () => {
+  it("POSIX: as before", () => {
+    expect(expandHome("~/Desktop/Qixi", "/home/a", posix)).toBe("/home/a/Desktop/Qixi");
+    expect(expandHome("~", "/home/a", posix)).toBe("/home/a");
+    expect(expandHome("~x/y", "/home/a", posix)).toBe("~x/y");
+    expect(expandHome("/abs", "/home/a", posix)).toBe("/abs");
+  });
+  it("Windows: one separator", () => {
+    expect(expandHome("~/Desktop/Zhinu Designs", "C:\\Users\\a", win32)).toBe("C:\\Users\\a\\Desktop\\Zhinu Designs");
+    expect(expandHome("~\\Old place", "C:\\Users\\a", win32)).toBe("C:\\Users\\a\\Old place");
   });
 });

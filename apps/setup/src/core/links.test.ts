@@ -7,7 +7,7 @@ import { existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSyn
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { fakeHome, fakeHooks, fakePayload } from "./fixture.test-helpers.ts";
+import { fakeHome, fakeHooks, fakePayload, SIMULATES_POSIX } from "./fixture.test-helpers.ts";
 import { install, readPayload } from "./install.ts";
 import { installPaths } from "./platform.ts";
 import { checkLinks, collectLinks, restoreLinks, unlinkLinksIn } from "./links.ts";
@@ -108,7 +108,7 @@ describe("checkLinks: crafted lists (fixS2)", () => {
 });
 
 describe("restoreLinks", () => {
-  it("elsewhere: relative links, as they were", () => {
+  it.skipIf(SIMULATES_POSIX)("elsewhere: relative links, as they were", () => {
     const root = tmp();
     pnpmTree(root);
     const list = collectLinks(root);
@@ -130,7 +130,7 @@ describe("restoreLinks", () => {
     expect(() => restoreLinks(root, "/final/app", { linksSchemaVersion: 1, links: [{ path: "f/l", target: "../a" }] }, false)).toThrow(/isn't a folder/);
   });
 
-  it("Windows: junctions to the app's final folder (absolute)", () => {
+  it.skipIf(SIMULATES_POSIX)("Windows: junctions to the app's final folder (absolute)", () => {
     const root = tmp();
     pnpmTree(root);
     const list = collectLinks(root);

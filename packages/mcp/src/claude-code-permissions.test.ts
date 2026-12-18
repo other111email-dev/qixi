@@ -13,7 +13,13 @@ import { type ChatEvent, connectSession, type PermissionAnswer, type PermissionR
 import { newKbFiles } from "@zhinu/kb";
 import { initKb } from "@zhinu/kb-host";
 import { serve } from "@zhinu/server";
-import { afterAll, beforeAll, expect, it, vi } from "vitest";
+import { afterAll, beforeAll as beforeAllBase, expect, it as itBase, vi } from "vitest";
+
+// The stand-in Claude Code is a #! .mjs script, which Windows can't start as a program: the whole file is skipped
+// there (batch 40 q6).
+const WIN = process.platform === "win32";
+const it = (WIN ? itBase.skip : itBase) as typeof itBase;
+const beforeAll = (WIN ? () => undefined : beforeAllBase) as typeof beforeAllBase;
 
 vi.setConfig({ testTimeout: 60_000 }); // a new chat starts a stand-in Claude Code and its MCP bridge
 
@@ -44,7 +50,7 @@ beforeAll(async () => {
   b = await connectSession(url, { kind: "human", id: "Ben" }, WebSocket as never);
   await a.call("chat.configure", { config: { provider: "claude-code", model: "claude-opus-5-5" } });
 });
-afterAll(() => stop());
+afterAll(() => stop?.());
 
 /** Send a message from window `a`; `answer` is called for each card that window sees. Resolves with a's events. */
 function ask(text: string, answer?: (r: PermissionRequest) => void): Promise<ChatEvent[]> {

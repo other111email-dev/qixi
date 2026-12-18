@@ -9,7 +9,8 @@ describe("voice input (D0036)", () => {
     expect(new VoiceHost(mkdtempSync(join(tmpdir(), "zhinu-cfg-"))).status()).toMatchObject({ available: false });
   });
 
-  it("sends clips to the worker and returns its text; the worker stays up between clips", async () => {
+  // The stand-in Python is a #! .mjs script, which Windows can't start as a program (batch 40 q6).
+  it.skipIf(process.platform === "win32")("sends clips to the worker and returns its text; the worker stays up between clips", async () => {
     const dir = mkdtempSync(join(tmpdir(), "zhinu-cfg-"));
     writeFileSync(join(dir, "voice.json"), JSON.stringify({ python: join(import.meta.dirname, "../test/fake-python.mjs"), model: "fake", language: "en" }));
     const v = new VoiceHost(dir);

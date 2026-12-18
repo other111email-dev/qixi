@@ -137,7 +137,7 @@ export function designItemsHost(o: { id: string; label: string; workspace?: stri
   const outputs = files.filter((f) => f.startsWith("exports/") && f !== "exports/bom.csv");
   const design = files.filter((f) => f.startsWith("sheets/") || f === "project.json" || f === "schematic.jsonl");
   const at = (rels: string[]) => rels.map((r) => placeOf(o.folder!, r));
-  const outOfDate = !!o.folder && outputs.length > 0 && newest("/", at(design)) > newest("/", at(outputs)) + 1000;
+  const outOfDate = !!o.folder && outputs.length > 0 && newest("", at(design)) > newest("", at(outputs)) + 1000;
   // The board's file by its design-relative name (`board/x.gds`; in v6 the folder is the layout view's, Qixi Q0008).
   const boardFile = own ? own.file : layout && o.board && o.folder && o.board.dir === boardDirOf(o.folder) ? `${BOARD_FOLDER}/${layout.file}` : layout && o.board && o.folder && o.board.dir.startsWith(o.folder) ? relKey(o.folder, join(o.board.dir, layout.file)) : undefined;
   return {

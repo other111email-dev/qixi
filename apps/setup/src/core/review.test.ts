@@ -6,7 +6,7 @@ import { dirname, join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { applyConnect, planConnect } from "./connect.ts";
 import { realRunner, writeAtomic } from "./files.ts";
-import { fakeHome, fakeHooks, fakePayload } from "./fixture.test-helpers.ts";
+import { fakeHome, fakeHooks, fakePayload, SIMULATES_POSIX } from "./fixture.test-helpers.ts";
 import { install, PAYLOAD_DIR_PREFIX, planUninstall, readPayload, uninstall, unpackPayloadFile } from "./install.ts";
 import { installPaths, qixiConfigDir } from "./platform.ts";
 
@@ -24,7 +24,7 @@ describe("payloads", () => {
     expect(readPayload(dir)).toMatchObject({ error: expect.stringContaining("not a link out of it") });
   });
 
-  it("clears an unpacked payload file once installed, and on uninstall", async () => {
+  it.skipIf(SIMULATES_POSIX)("clears an unpacked payload file once installed, and on uninstall", async () => {
     const e = fakeHome();
     const dir = fakePayload("0.3.0");
     const tgz = join(e.home, "qixi-0.3.0.tar.gz");
@@ -72,7 +72,7 @@ describe("uninstall moves only a knowledge base, and only the one shown", () => 
     expect(h.trashed).toEqual([]);
   });
 
-  it("changes nothing when the knowledge base isn't the one shown", async () => {
+  it.skipIf(SIMULATES_POSIX)("changes nothing when the knowledge base isn't the one shown", async () => {
     const e = fakeHome();
     const kb = join(e.home, "Documents", "Qixi");
     mkdirSync(join(kb, "_kb"), { recursive: true });

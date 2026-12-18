@@ -49,3 +49,10 @@ export function leavesBase(rel: string, path: Pick<PathModule, "isAbsolute" | "s
   const k = toKey(rel, path);
   return k === ".." || k.startsWith("../") || path.isAbsolute(rel);
 }
+
+/** A saved `~` path (`~`, `~/…`, `~\…`) under `home`; on Windows normalised, so `~/Desktop/Qixi` reads `C:\…\Desktop\Qixi`. */
+export function expandHome(p: string, home: string, path: Pick<PathModule, "sep"> & { normalize: (p: string) => string } = nodePath): string {
+  if (!/^~(?=$|[\\/])/.test(p)) return p;
+  const r = home + p.slice(1);
+  return path.sep === "\\" ? path.normalize(r) : r;
+}
