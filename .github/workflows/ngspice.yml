@@ -58,9 +58,17 @@ jobs:
         run: |
           cd "ngspice-$NGSPICE_VERSION"
           mkdir release && cd release
-          # A console program (no --with-wingui), libgcc and libstdc++ linked in, so nothing but Windows' DLLs is needed.
+          # A console program (no --with-wingui), libgcc, libstdc++ and winpthread linked in, so nothing but Windows' DLLs
+          # is needed. The first run (batch 40 g1) still needed libstdc++-6, libwinpthread-1 and libgcc_s_seh-1: libtool
+          # drops -static-libgcc / -static-libstdc++ from LDFLAGS, and the code models are linked without LDFLAGS. So the
+          # flags ride in CC / CXX (used for every link), and MinGW's import libraries for libstdc++ and winpthread are
+          # moved aside on this throwaway runner, leaving the linker only their static archives.
+          for lib in "$(g++ -print-file-name=libstdc++.dll.a)" /ucrt64/lib/libwinpthread.dll.a /ucrt64/lib/libpthread.dll.a; do
+            if [ -f "$lib" ]; then mv "$lib" "$lib.qixi-aside"; echo "moved aside: $lib"; fi
+          done
           # shellcheck disable=SC2086
           ../configure --prefix=/qixi-ngspice $NGSPICE_CONFIGURE \
+            CC="gcc -static-libgcc" CXX="g++ -static-libgcc -static-libstdc++" \
             CFLAGS="-O2" LDFLAGS="-s -static-libgcc -static-libstdc++"
           make -j4
           make install DESTDIR="$PWD/inst"
