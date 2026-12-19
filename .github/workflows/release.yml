@@ -95,7 +95,7 @@ jobs:
               echo "Qixi $v (draft made by the Release workflow, run $GITHUB_RUN_ID)."
               echo
               echo "One download per system: Qixi-Setup-…-windows-x64.exe, -macos-arm64.zip (Apple Silicon), -macos-x64.zip (Intel), -linux-x64.AppImage."
-              echo "Unsigned: Windows asks once (More info, then Run anyway); on macOS open it with right-click, then Open. ALPHA.md has the steps."
+              echo "Unsigned: Windows asks once (More info, then Run anyway); on macOS 15 and later, System Settings → Privacy & Security → Open Anyway (earlier: right-click, then Open). ALPHA.md has the steps."
               echo "The source archives are the libraries' sources the licences ask for; SHA256SUMS.txt covers every file."
             } > "$notes"
             gh release create "$tag" --draft --prerelease --target "$GITHUB_SHA" --title "Qixi $v" --notes-file "$notes"

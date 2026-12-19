@@ -11,7 +11,7 @@ The first alpha of Qixi: Zhinü (schematics and boards) and Niulang (mechanical 
 - **Connect your AI** (Setup's first page): Claude Desktop, Claude Code, Copilot CLI and VS Code (Copilot). Each change to an app's settings is shown first, applied only on your click, with a copy of the file kept. Apps Setup doesn't know, or settings files with comments, get the lines to paste.
 - **Extras on request:** Python 3 with numpy and scipy, the command shown before it runs.
 - Setup has its own small MCP helper too, so an AI app can look at what is installed and suggest options; it changes nothing but its suggestion.
-- The apps aren't signed by Microsoft or Apple yet: Windows asks to confirm the first start, and on a Mac the first open is right-click → Open.
+- The apps aren't signed by Microsoft or Apple yet: Windows asks to confirm the first start; on a Mac the first open of Setup goes through System Settings → Privacy & Security → Open Anyway (macOS 15 and later) or right-click → Open (earlier).
 
 ### The installed Qixi
 

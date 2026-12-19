@@ -46,7 +46,11 @@ Not sure which Mac? Apple menu → About This Mac: "Chip: Apple M…" means Appl
 Qixi Setup isn't signed by Microsoft or Apple yet, so the system warns the first time:
 
 - **Windows:** double-click the `.exe`. If Windows says "Windows protected your PC", click **More info**, then **Run anyway**. Setup takes a few seconds to start (it unpacks itself each time).
-- **Mac:** double-click the `.zip` to unpack it, then **right-click** (or Control-click) **Qixi Setup** → **Open** → **Open**. A plain double-click the first time only says it can't be checked. After the first time it opens normally.
+- **Mac:** double-click the `.zip` to unpack it, then open **Qixi Setup**. Setup isn't signed by Apple yet, so the first time macOS stops it:
+  - **macOS 15 (Sequoia) and later:** double-click Qixi Setup, click **Done** on the message, then open **System Settings → Privacy & Security**, scroll down to "Qixi Setup was blocked…", click **Open Anyway** and confirm with your password.
+  - **macOS 14 and earlier:** **right-click** (or Control-click) **Qixi Setup** → **Open** → **Open**.
+
+  After the first time it opens normally, and the Qixi it installs opens without asking.
 - **Linux:** make the file executable (right-click → Properties → "Allow executing", or `chmod +x Qixi-Setup-*.AppImage`), then double-click it.
 
 **Linux is tested daily; Windows and macOS are new in this alpha.** If Setup or Qixi won't start, that is useful feedback: note the exact message (a screenshot is fine).
@@ -100,7 +104,7 @@ Qixi doesn't need KiCad. With KiCad 9 installed, Qixi also offers KiCad's parts 
 | Problem | What to do |
 |---|---|
 | Windows: "Windows protected your PC" | **More info** → **Run anyway** (§2.2) |
-| Mac: "can't be opened because it is from an unidentified developer" or "can't be checked" | Right-click → **Open** → **Open** (§2.2) |
+| Mac: "can't be opened because it is from an unidentified developer", "can't be checked" or "Not Opened" | macOS 15 and later: System Settings → Privacy & Security → **Open Anyway**; earlier: right-click → **Open** → **Open** (§2.2) |
 | Upgrade or uninstall fails | Quit Qixi (close all its windows), then try again. Setup puts the old Qixi back if a step fails |
 | Parts search shows no KiCad parts | KiCad isn't installed (§2.9). Qixi's own parts still work |
 | A button says an add-on is off | Settings → Add-ons (§2.7) |
