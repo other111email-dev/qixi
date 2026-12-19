@@ -116,6 +116,15 @@ function setUpBrowserSession() {
  * its 0600 config file like the plain server does, and says so in Keys.
  */
 function keychain() {
+  // macOS: asking isEncryptionAvailable() opens the login keychain, which can wait for a person's answer (the GitHub
+  // macOS runner hung here for 10 minutes, batch 40). The Keychain is always there on macOS, so the box is handed over
+  // unchecked and the keychain is opened only when a key is first sealed or read.
+  if (process.platform === "darwin") {
+    return {
+      encrypt: (plain) => safeStorage.encryptString(plain).toString("base64"),
+      decrypt: (sealed) => safeStorage.decryptString(Buffer.from(sealed, "base64")),
+    };
+  }
   if (!safeStorage.isEncryptionAvailable()) return undefined;
   if (process.platform === "linux" && safeStorage.getSelectedStorageBackend?.() === "basic_text") return undefined;
   return {
