@@ -88,6 +88,10 @@ show() { # show <file>…: the end of each, for a failure
   done
 }
 
+# The check's own probes run on the Node that runs this script, by its full path: on macOS the fake environment has
+# only the system PATH (as a program started from Finder does), which has no node. The programs under test get that PATH.
+node_bin="$(command -v node)"
+
 if [ "$os" = win32 ]; then
   # Windows programs need the system's own variables (SystemRoot, TEMP …): keep the environment, move the home.
   # TEMP and TMP as a person's (%LOCALAPPDATA%\Temp): where the portable .exe unpacks Setup (NSIS's $TEMP).
@@ -197,7 +201,7 @@ probe() {
   local label=$1 expect=$2; shift 2
   local extra=(); while [ "$1" != -- ]; do extra+=("$1"); shift; done; shift
   local t0=$SECONDS
-  limited "$LIMIT_PROBE" "the MCP probe of $label" "$tmp/mcp.out" "$tmp/mcp.err" "${fake[@]}" ${extra[@]+"${extra[@]}"} node --no-warnings "$here/apps/setup/src/mcp-probe.ts" "$@" \
+  limited "$LIMIT_PROBE" "the MCP probe of $label" "$tmp/mcp.out" "$tmp/mcp.err" "${fake[@]}" ${extra[@]+"${extra[@]}"} "$node_bin" --no-warnings "$here/apps/setup/src/mcp-probe.ts" "$@" \
     || { show "$tmp/mcp.out" "$tmp/mcp.err"; return 1; }
   cat "$tmp/mcp.out"
   echo "MCP face of $label answered in $((SECONDS - t0)) s"
@@ -225,7 +229,7 @@ cfg="$home/.config/zhinu"
 cfgf() { if [ "$os" = win32 ]; then win "$cfg/server.json"; else echo "$cfg/server.json"; fi; }
 [ ! -e "$cfg/server.json" ] || fail "a server.json is left from an earlier Qixi"
 echo '{}' >"$home/.claude.json"   # Claude Code is "on this computer"
-limited "$LIMIT_PROBE" "Setup's bridge entry" "$tmp/connect.out" "$tmp/connect.err" "${fake[@]}" node --no-warnings "$here/apps/setup/src/bridge-probe.ts" connect claude-code \
+limited "$LIMIT_PROBE" "Setup's bridge entry" "$tmp/connect.out" "$tmp/connect.err" "${fake[@]}" "$node_bin" --no-warnings "$here/apps/setup/src/bridge-probe.ts" connect claude-code \
   || { show "$tmp/connect.out" "$tmp/connect.err"; fail "Setup couldn't write the bridge entry"; }
 cat "$tmp/connect.out"
 node -e 'const e=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8")).mcpServers.qixi; if (e.command!==process.argv[2]||e.env?.ELECTRON_RUN_AS_NODE!=="1"||!/packages[\\/]mcp[\\/]src[\\/]main\.ts$/.test(e.args[0])) { console.error(JSON.stringify(e)); process.exit(1) }' \
@@ -239,7 +243,7 @@ node -e 'const e=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8")).
 cd "$home"
 ! "${fake[@]}" GIT_CONFIG_NOSYSTEM=1 git config user.name >/dev/null 2>&1 || fail "the fake home has a git user name"
 limited "$LIMIT_PROBE" "the bridge probe" "$tmp/bridge.out" "$tmp/bridge-probe.err" "${fake[@]}" GIT_CONFIG_NOSYSTEM=1 ZHINU_KB="$(nat "$home/Documents/Qixi")" QIXI_PORT=0 \
-  node --no-warnings "$here/apps/setup/src/bridge-probe.ts" "$(nat "$home/.claude.json")" "$(nat "$tmp/bridge.err")" || true
+  "$node_bin" --no-warnings "$here/apps/setup/src/bridge-probe.ts" "$(nat "$home/.claude.json")" "$(nat "$tmp/bridge.err")" || true
 cd "$here"
 cat "$tmp/bridge.out"
 grep -q "^bridge-probe: ok" "$tmp/bridge.out" || { show "$tmp/bridge.out" "$tmp/bridge-probe.err" "$tmp/bridge.err"; fail "Qixi's own bridge"; }
