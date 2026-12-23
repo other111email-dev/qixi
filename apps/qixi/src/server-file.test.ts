@@ -12,10 +12,19 @@ describe("server.json", () => {
     const d = join(dir(), "not-yet");
     const f = writeServerFile({ port: 5173, pid: process.pid, workspace: "/tmp/Qixi" }, d);
     const raw = JSON.parse(readFileSync(serverFilePath(d), "utf8"));
-    expect(raw).toEqual({ serverFileVersion: 1, port: 5173, pid: process.pid, workspace: "/tmp/Qixi", startedAt: f.startedAt });
+    expect(raw).toEqual({ serverFileVersion: 2, port: 5173, pid: process.pid, workspace: "/tmp/Qixi", startedAt: f.startedAt });
     expect(Number.isNaN(Date.parse(raw.startedAt))).toBe(false);
     if (process.platform !== "win32") expect(statSync(serverFilePath(d)).mode & 0o077).toBe(0);
     expect(readServerFile(d)).toEqual(f);
+  });
+
+  it("holds the programs' token when sign-in is on; a file without one still reads (Q0058)", () => {
+    const d = dir();
+    writeServerFile({ port: 5173, pid: process.pid, workspace: "/w", token: "abc" }, d);
+    expect(readServerFile(d)?.token).toBe("abc");
+    writeFileSync(serverFilePath(d), JSON.stringify({ serverFileVersion: 1, port: 5173, pid: process.pid, workspace: "/w", startedAt: "" }));
+    expect(readServerFile(d)).toMatchObject({ port: 5173 });
+    expect(readServerFile(d)?.token).toBeUndefined();
   });
 
   it("is removed on quit only by the Qixi that wrote it", () => {

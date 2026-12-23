@@ -358,7 +358,7 @@ export function comparePlacedFootprint(lib: Footprint, placed: BoardFootprint): 
 }
 
 /** The comparison in words. */
-export function comparisonText(ref: string, libId: string, c: FootprintComparison, library = "the installed KiCad footprint library"): string {
+export function comparisonText(ref: string, libId: string, c: FootprintComparison, library = "KiCad's footprint library"): string {
   const flip = c.mirror ? ` (on the bottom side: compared as the library footprint flipped ${c.mirror === "y" ? "top/bottom" : "left/right"})` : "";
   const what = `Checked: ${c.checked.join("; ")}.`;
   if (c.identical) return `${ref}'s footprint is identical to ${libId} in ${library}${flip}.\n${what}`;

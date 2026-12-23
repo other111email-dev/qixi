@@ -16,7 +16,7 @@
 import { randomUUID } from "node:crypto";
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, statSync, writeFileSync } from "node:fs";
 import { basename, dirname, join, posix } from "node:path";
-import { type AssemblyView, type CableSpec, checkTree, driveStep, endWorld, type Engine, fastOverlap, IDENTITY, infoKey, type LengthNeed, type LengthProposalRecord, makeDriver, type Mate, MeshBvh, parseLength, parseStockLengths, proposeCableLength, Route, ROUTE_LIMITS, type RouteDraft, type RouteDriveStep, type RouteGeometry, routeDriveReport, routeGeometry, routeLineId, routeText, runsOf, type Methods, type Mesh, type Transform, tubeMesh, DEFAULT_LEAD_FACTOR } from "@niulang/core";
+import { oneMesh, type AssemblyView, type CableSpec, checkTree, driveStep, endWorld, type Engine, fastOverlap, IDENTITY, infoKey, type LengthNeed, type LengthProposalRecord, makeDriver, type Mate, MeshBvh, parseLength, parseStockLengths, proposeCableLength, Route, ROUTE_LIMITS, type RouteDraft, type RouteDriveStep, type RouteGeometry, routeDriveReport, routeGeometry, routeLineId, routeText, runsOf, type Methods, type Mesh, type Transform, tubeMesh, DEFAULT_LEAD_FACTOR } from "@niulang/core";
 import { type Actor, ASSEMBLY_VIEW_FILE, ASSEMBLY_VIEW_SCHEMA_VERSION, blockFields, CABLE_FIELDS, computeNetlist, isCableDesign, loadProject, systemBlocks } from "@zhinu/core";
 import type { Writer } from "@zhinu/kb";
 import { cellIndex, findCellByRef, readCellDesignFiles, uniqueCellId } from "@zhinu/kb-host";
@@ -26,7 +26,7 @@ import { findDesigns, loadDesignAt } from "@zhinu/kb-zhinu";
 import { editCellHeadless } from "@zhinu/server/cell-edit";
 import { actorOf } from "./actor.ts";
 import { readDriveLimits } from "./drive-limits.ts";
-import { hashBytes } from "./step.ts";
+import { hashBytes, readStep } from "./step.ts";
 import type { NiulangData } from "./kb.ts";
 import { assemblyBackupPath, isView3dFile, readNodeMap, removeNodes, upgradeAssemblyFile } from "./view-store.ts";
 
@@ -645,6 +645,10 @@ export function routeHandlers(ctx: RouteContext): RouteHandlers {
       const bytes = new Uint8Array(readFileSync(abs));
       const key = hashBytes(bytes);
       let bvh = bvhCache.get(key);
+      if (!bvh && b.body.mesh) {
+        const r = await readStep(abs); // a mesh body (Niulang 0242): its own triangles
+        bvh = new MeshBvh(oneMesh(r.meshes), !r.about?.closed, true);
+      }
       if (!bvh) {
         e ??= await ctx.engine();
         const { shape } = await e.call("load", { step: new TextDecoder().decode(bytes) }, { label: "engine: load (cable drive sweep)" });

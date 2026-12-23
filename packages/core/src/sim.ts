@@ -20,13 +20,20 @@ import type { SpiceNetlist } from "./spice.ts";
 
 // ---------- Analyses ----------
 
-const Num = z.union([z.string().min(1), z.number()]).transform(String);
+/**
+ * One word of a deck line. These go into a simulation file's text, where a line break would start a line of its own, a
+ * `.control` script too (batch 43 rs: `source: "V1\n.control\nshell …"` ran a shell for whoever could call sim.run).
+ */
+const word = (v: string) => /^[^\s;<>&|$`!\\'"]+$/.test(v);
+const WORD = "must be one word: no spaces, line breaks, quotes or ; < > & | $ ! \\";
+const Word = z.string().trim().min(1).refine(word, WORD);
+const Num = z.union([z.string().trim().min(1), z.number()]).transform(String).refine(word, WORD);
 
 export const SimAnalysis = z.discriminatedUnion("kind", [
   /** DC operating point: every node's voltage and every part's current. */
   z.object({ kind: z.literal("op") }),
   /** DC sweep of a source (or a resistor, ngspice allows it): `source` is its designator. */
-  z.object({ kind: z.literal("dc"), source: z.string().min(1), start: Num, stop: Num, step: Num }),
+  z.object({ kind: z.literal("dc"), source: Word, start: Num, stop: Num, step: Num }),
   /** Small-signal AC: every V/I source with an AC value drives it. */
   z.object({ kind: z.literal("ac"), start: Num.default("1"), stop: Num.default("1Meg"), points: z.number().int().positive().default(20), sweep: z.enum(["dec", "oct", "lin"]).default("dec") }),
   /** Transient: `stop` time, optional `step` (default stop/1000) and `start` (data before it isn't kept). */
@@ -36,7 +43,7 @@ export type SimAnalysis = z.output<typeof SimAnalysis>;
 export type SimAnalysisInput = z.input<typeof SimAnalysis>;
 
 /** Step a part's value: one run per value, results side by side ("sweep R5"). */
-export const SimStep = z.object({ ref: z.string().min(1), values: z.array(Num).min(1).max(50) });
+export const SimStep = z.object({ ref: Word, values: z.array(Num).min(1).max(50) });
 export type SimStep = z.output<typeof SimStep>;
 
 /** The ngspice command for an analysis (ngspice manual §15.3 / §17). */

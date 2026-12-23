@@ -263,6 +263,30 @@ export function spiceLogicalLines(text: string): { text: string; line: number }[
   return out;
 }
 
+/**
+ * Why a raw line is an ngspice command although it looks like a comment (undefined: it isn't). ngspice runs a line that
+ * starts `*#` as a command anywhere in a deck, an included file too (ngspice 47 src/frontend/inp.c, inp_spsource:
+ * `commands || prefix("*#", dd->line)`), and a line starting `##` becomes `*#` (inpcom.c, inp_stripcomments_line), after
+ * a byte order mark was dropped (inpcom.c, inp_read). Seen with ngspice 47: `*#shell …` in a model ran the shell
+ * (batch 43 l1). A banner (`*#####`) names no command and stays a comment. `*ng_script` as a file's first line makes
+ * every line a command (inpcom.c, inp_read).
+ */
+export function commandComment(raw: string): string | undefined {
+  const l = raw.replace(/^[\s\uFEFF]+/, "");
+  if (/^[*#]#/.test(l) && /[A-Za-z0-9_$`!./]/.test(l)) return "a comment starting *# (or ##) is a command to ngspice";
+  if (/^\*\s*ng_script/i.test(l)) return "*ng_script makes ngspice run every line as a command";
+  return undefined;
+}
+
+/**
+ * A line that starts or ends a `.control` block, as ngspice decides it: by its first letters only, so `.controlled`
+ * starts one too (ngspice 47 src/frontend/inp.c, inp_spsource: `ciprefix(".control", …)`, `ciprefix(".endc", …)`; seen to
+ * run the block's commands). Only leading spaces and tabs are dropped before (inpcom.c, readline), so another blank before
+ * `.endc` doesn't end the block; `startsControl` allows any, to be on the safe side. Give `endsControl` the raw line.
+ */
+export const startsControl = (line: string): boolean => /^\s*\.control/i.test(line);
+export const endsControl = (line: string): boolean => /^[ \t]*\.endc/i.test(line);
+
 const PLAIN_FILE = /^[\w][\w.+-]{0,100}$/;
 
 /**

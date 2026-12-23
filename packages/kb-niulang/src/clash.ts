@@ -6,11 +6,17 @@
  * Bodies go to the engine once per STEP (by its hash) and stay there as shapes; their meshes stay here as
  * BVHs for the fast check (@niulang/core clash.ts). After the engine restarts, shape ids are unknown: the cache
  * is dropped and the call runs again once.
+ *
+ * Every part is checked, at any depth of sub-assemblies (0243): a part inside one goes with it when only the
+ * sub-assembly's place is given, and stands where its own mates turn it in a drive.
  */
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import {
   type AssemblyView,
+  compose,
+  inverse,
+  type MateDraftWithId,
   CLASH_DEFAULTS,
   CLASH_SCHEMA_VERSION,
   type ClashPair,
@@ -25,8 +31,9 @@ import {
   type DriveTarget,
   infoKey,
   makeDriver,
-  type Mate,
   MeshBvh,
+  meshOverlap,
+  oneMesh,
   type Methods,
   type OverlapAnswer,
   type SweepReport,
@@ -35,10 +42,12 @@ import {
   type Transform,
 } from "@niulang/core";
 import type { NiulangData } from "./kb.ts";
-import { hashBytes } from "./step.ts";
+import { leftOutWords, madeExact } from "./mesh-exact.ts";
+import { hashBytes, readStep } from "./step.ts";
 import { readDriveLimits } from "./drive-limits.ts";
 import { rememberClash } from "./review.ts";
 import { cellFileAt } from "./cell-files.ts";
+import { type Nested, standing } from "./nested.ts";
 
 export type ClashMethod = "clash.check" | "clash.sweep" | "clash.settings";
 type ClashHandlers = { [M in ClashMethod]: (params: Methods[M]["params"]) => Promise<Methods[M]["result"]> };
@@ -47,6 +56,8 @@ export interface ClashContext {
   root: string;
   open(): Promise<{ data: NiulangData }>;
   assemblyView(s: string): Promise<AssemblyView & { _dir: string }>;
+  /** The same with every part inside its sub-assemblies, and their mates (0243, nested.ts). */
+  nested(view: AssemblyView): Promise<Nested>;
   engine(): Promise<Engine>;
   write(path: string, node: Record<string, unknown>, by: string): Promise<unknown>;
   /** Before writing a file (relative to the root) outside `write`: undo keeps its bytes (Niulang D0107, D0117). */
@@ -59,8 +70,45 @@ export interface ClashContext {
 const MESH_DEFLECTION = 0.02;
 
 interface Loaded {
+  /** Its shape in the engine; for a mesh (Niulang 0242) a name of its own, never sent to the engine. */
   shape: string;
   bvh: MeshBvh;
+  isMesh?: true;
+}
+/**
+ * Mesh bodies kept ready for the check: only as many as have this many triangles together (the newest always).
+ * Measured 2026-12-23: 498 436 triangles hold 227 MB, so about 0.5 GB at the most. Safe to drop: made again from the file (2.2 s for that one).
+ */
+export const MESH_BVH_TRIANGLES = 1_000_000;
+/** The oldest out until they fit; the last one always stays. */
+export function bvhToKeep(c: Map<string, { bvh: { triangles: number } }>, most = MESH_BVH_TRIANGLES): void {
+  let total = [...c.values()].reduce((s, x) => s + x.bvh.triangles, 0);
+  for (const [k, x] of c) {
+    if (total <= most || c.size === 1) break;
+    total -= x.bvh.triangles;
+    c.delete(k);
+  }
+}
+
+/**
+ * The most triangles kept between checks (0243; the memory had no bound before). A part's triangles and their boxes take 421
+ * bytes a triangle (measured 2026-12-22, Node 24, a 180 000-triangle surface), so this is about 210 MB. Past it the parts longest unused go first, never those of
+ * the check just done; their shapes are released in the engine too. All of it is safe to drop: a part is loaded again
+ * from its STEP when it is next checked.
+ */
+export const CLASH_CACHE_TRIANGLES = 500_000;
+
+/** What to forget: the entries longest unused (first in `order`) until the rest is within `most`, never one in `keep`. */
+export function clashCacheOver(order: readonly { key: string; triangles: number }[], keep: ReadonlySet<string>, most = CLASH_CACHE_TRIANGLES): string[] {
+  let total = order.reduce((s, x) => s + x.triangles, 0);
+  const out: string[] = [];
+  for (const x of order) {
+    if (total <= most) break;
+    if (keep.has(x.key)) continue;
+    out.push(x.key);
+    total -= x.triangles;
+  }
+  return out;
 }
 
 /** One body to check: which instance, which body, its shape in the engine. */
@@ -77,6 +125,23 @@ export function clashHandlers(ctx: ClashContext): ClashHandlers {
   /** STEP hash → its shape and mesh in this engine. */
   let cache = new Map<string, Promise<Loaded>>();
   let cachedEngine: Engine | undefined;
+  /** Checks running now, and the parts the last ones used: nothing is forgotten while a check runs. */
+  let running = 0;
+  const used = new Set<string>();
+
+  async function trim(e: Engine) {
+    const order: { key: string; triangles: number; shape: string }[] = [];
+    for (const [key, p] of cache) {
+      const l = await p.catch(() => undefined);
+      if (l) order.push({ key, triangles: l.bvh.triangles, shape: l.shape });
+    }
+    if (running || cachedEngine !== e) return; // another check began meanwhile: it trims when it ends
+    const gone = new Set(clashCacheOver(order, used));
+    used.clear();
+    if (!gone.size) return;
+    for (const k of gone) cache.delete(k);
+    await e.call("release", { shapes: order.filter((x) => gone.has(x.key)).map((x) => x.shape) }).catch(() => undefined); // an engine that restarted holds none of them
+  }
 
   async function loadStep(e: Engine, abs: string): Promise<Loaded> {
     const bytes = new Uint8Array(readFileSync(abs));
@@ -88,32 +153,51 @@ export function clashHandlers(ctx: ClashContext): ClashHandlers {
         const mesh = await e.call("tessellate", { shape, linearDeflection: MESH_DEFLECTION, angularDeflection: 0.3 });
         return { shape, bvh: new MeshBvh(mesh) };
       })();
-      cache.set(key, p);
       p.catch(() => cache.delete(key));
-    }
+    } else cache.delete(key); // put back last: the order is the order of use
+    cache.set(key, p);
+    used.add(key);
     return p;
   }
 
+  /** A mesh body: its own triangles, no engine. */
+  const meshBvhs = new Map<string, Loaded>();
+  async function loadMesh(abs: string): Promise<Loaded> {
+    const r = await readStep(abs);
+    const size = r.about ? r.about.bbox.flat().join() : "";
+    const key = `mesh:${r.hash}:${size}`; // the same file in another unit is another body
+    let l = meshBvhs.get(key);
+    if (!l) l = { shape: key, bvh: new MeshBvh(oneMesh(r.meshes), !r.about?.closed, true), isMesh: true };
+    meshBvhs.delete(key);
+    meshBvhs.set(key, l);
+    bvhToKeep(meshBvhs);
+    return l;
+  }
+
   /** The assembly's bodies, loaded; and what couldn't be checked. */
-  async function partsOf(view: AssemblyView, e: Engine): Promise<{ parts: Part[]; skipped: ClashReport["skipped"] }> {
+  async function partsOf(view: AssemblyView, e: Engine): Promise<{ parts: Part[]; skipped: ClashReport["skipped"]; left: string[] }> {
     if (cachedEngine !== e) { cache = new Map(); cachedEngine = e; }
     const parts: Part[] = [], skipped: ClashReport["skipped"] = [];
+    const twice = madeExact((await ctx.open()).data); // Niulang 0248: a mesh and the exact body made from it are one part
     for (const inst of view.instances) {
-      const bodies = inst.view.bodies.filter((b) => existsSync(join(ctx.root, b.step)));
+      const bodies = inst.view.bodies.filter((b) => !twice.has(b.body.id) && existsSync(join(ctx.root, b.step)));
       if (!bodies.length) {
+        if (view.instances.some((x) => x.in === inst.id)) continue; // a sub-assembly: its parts are checked themselves
         skipped.push({ instance: inst.id, alias: inst.alias, why: inst.view.board ? "a board drawn from its outline: no solid" : "no STEP body" });
         continue;
       }
       for (const b of bodies) {
         try {
-          parts.push({ instance: inst.id, alias: inst.alias, body: b.body.id, loaded: await loadStep(e, join(ctx.root, b.step)) });
+          parts.push({ instance: inst.id, alias: inst.alias, body: b.body.id, loaded: b.body.mesh ? await loadMesh(join(ctx.root, b.step)) : await loadStep(e, join(ctx.root, b.step)) });
         } catch (err) {
           skipped.push({ instance: inst.id, alias: inst.alias, why: `${b.body.id}: ${(err as Error).message}` });
         }
       }
     }
-    return { parts, skipped };
+    return { parts, skipped, left: leftOutWords(twice, view.instances.flatMap((x) => x.view.bodies.map((b) => b.body.id))) };
   }
+
+  const openOf = (parts: Part[]) => { const open = [...new Set(parts.filter((p) => p.loaded.bvh.open).map((p) => p.alias))]; return open.length ? { open } : {}; };
 
   /** Every pair of bodies of different instances. */
   const pairsOf = (parts: Part[]) => parts.flatMap((a, i) => parts.slice(i + 1).filter((b) => b.instance !== a.instance).map((b) => [a, b] as const));
@@ -121,12 +205,16 @@ export function clashHandlers(ctx: ClashContext): ClashHandlers {
   /** Run with the engine; once more with a fresh cache when its shapes died with a restart. */
   async function withEngine<T>(f: (e: Engine) => Promise<T>): Promise<T> {
     const e = await ctx.engine();
+    running++;
     try {
       return await f(e);
     } catch (err) {
       if (!/unknown shape/.test(String((err as Error)?.message))) throw err;
       cache = new Map();
-      return f(e);
+      return await f(e);
+    } finally {
+      running--;
+      if (!running) await trim(e);
     }
   }
 
@@ -145,12 +233,20 @@ export function clashHandlers(ctx: ClashContext): ClashHandlers {
     }
   }
 
-  const placeOf = (view: AssemblyView, over: Record<string, Transform> | undefined) => (id: string): Transform => over?.[id] ?? view.instances.find((i) => i.id === id)!.transform;
+  /** Where each part is, with some places given: a part inside a sub-assembly goes with it when only that one's is. */
+  function placeOf(view: AssemblyView, over: Record<string, Transform> | undefined): (id: string) => Transform {
+    const at = new Map<string, Transform>(), was = new Map(view.instances.map((i) => [i.id, i.transform]));
+    for (const i of view.instances) {
+      const up = i.in, there = over?.[i.id];
+      at.set(i.id, there ?? (up && at.get(up) !== was.get(up) ? compose(at.get(up)!, compose(inverse(was.get(up)!), i.transform)) : i.transform));
+    }
+    return (id) => at.get(id)!;
+  }
 
   /** The fast check on every pair; which cross. Pairs placed against each other as last time answer from memory. */
   const fastMemo = new FastChecker();
   function fastPairs(pairs: ReturnType<typeof pairsOf>, at: (id: string) => Transform, band: number) {
-    return pairs.filter(([a, b]) => fastMemo.check(`${a.loaded.shape}|${b.loaded.shape}`, a.loaded.bvh, at(a.instance), b.loaded.bvh, at(b.instance), band) !== "none");
+    return pairs.filter(([a, b]) => fastMemo.check(`${a.instance}:${a.loaded.shape}|${b.instance}:${b.loaded.shape}`, a.loaded.bvh, at(a.instance), b.loaded.bvh, at(b.instance), band) !== "none");
   }
 
   function classify(a: Part, b: Part, o: OverlapAnswer, tolerance: number): ClashPair {
@@ -162,8 +258,31 @@ export function clashHandlers(ctx: ClashContext): ClashHandlers {
     };
   }
 
-  async function exact(e: Engine, pairs: ReturnType<typeof pairsOf>, at: (id: string) => Transform, tolerance: number, mesh: boolean) {
+  async function exact(e: Engine, pairs: ReturnType<typeof pairsOf>, at: (id: string) => Transform, tolerance: number, mesh: boolean): Promise<{ pairs: ClashPair[]; ms: number }> {
     if (!pairs.length) return { pairs: [] as ClashPair[], ms: 0 };
+    // Pairs with a mesh (Niulang 0242): by triangles, here; the rest in the engine, in the same order.
+    if (pairs.some(([a, b]) => a.loaded.isMesh || b.loaded.isMesh)) {
+      const t0 = performance.now();
+      const own = new Map<(typeof pairs)[number], ClashPair>();
+      for (const pr of pairs) {
+        const [a, b] = pr;
+        if (!a.loaded.isMesh && !b.loaded.isMesh) continue;
+        if (own.size) await new Promise((r) => setImmediate(r)); // on the server's main thread: others' calls between two pairs
+        let o: ReturnType<typeof meshOverlap>;
+        try {
+          o = meshOverlap(a.loaded.bvh, at(a.instance), b.loaded.bvh, at(b.instance), { tolerance, near: Math.max(CLASH_DEFAULTS.near, tolerance * 10), mesh });
+        } catch (err) {
+          throw new Error(`${a.alias} and ${b.alias} can't be checked: ${(err as Error).message}`);
+        }
+        const status = o.meets ? "clash" as const : o.distance !== undefined && o.distance <= tolerance ? "touching" as const : "clear" as const;
+        const pair: ClashPair = { a: a.instance, b: b.instance, aAlias: a.alias, bAlias: b.alias, bodies: [a.body, b.body], status, volume: 0, byTriangles: true, ...(o.distance !== undefined ? { distance: o.distance } : {}), ...(o.apart !== undefined ? { apart: o.apart } : {}), ...(o.bbox ? { bbox: o.bbox } : {}), ...(o.mesh ? { mesh: o.mesh } : {}) };
+        own.set(pr, pair);
+      }
+      const ms = performance.now() - t0;
+      const rest = pairs.filter((pr) => !own.has(pr));
+      const r: { pairs: ClashPair[]; ms: number } = await exact(e, rest, at, tolerance, mesh);
+      return { pairs: pairs.map((pr) => own.get(pr) ?? r.pairs[rest.indexOf(pr)]!), ms: r.ms + ms };
+    }
     const r = await e.call("overlap", { pairs: pairs.map(([a, b]) => ({ a: { shape: a.loaded.shape, transform: at(a.instance) }, b: { shape: b.loaded.shape, transform: at(b.instance) } })), near: Math.max(CLASH_DEFAULTS.near, tolerance * 10), mesh }, { label: "engine: overlap (clash check)" });
     return { pairs: r.pairs.map((o, i) => classify(pairs[i]![0], pairs[i]![1], o, tolerance)), ms: r.ms };
   }
@@ -172,7 +291,7 @@ export function clashHandlers(ctx: ClashContext): ClashHandlers {
    * Positions for a mate driven to `value`, walked from `from` (the positions at `fromValue`) by the drive's own
    * continuous solve (Niulang D0088, `makeDriver`), so the sweep sees exactly the frames the slider and Play show.
    */
-  function jointDriver(view: AssemblyView, mates: Mate[], target: DriveTarget, limits?: { min?: number; max?: number }) {
+  function jointDriver(view: AssemblyView, mates: MateDraftWithId[], target: DriveTarget, limits?: { min?: number; max?: number }) {
     if ("mate" in target) {
       const mate = mates.find((m) => m.id === target.mate)!;
       if (mate.mate !== "angle" && mate.mate !== "distance" && mate.mate !== "insert") throw new Error(`${mate.title} is a ${mate.mate} mate: only an angle, distance or insert mate can be driven`);
@@ -190,10 +309,10 @@ export function clashHandlers(ctx: ClashContext): ClashHandlers {
   const handlers: ClashHandlers = {
     async "clash.check"({ assembly, transforms, tolerance, fast, mesh, by }) {
       const v = await ctx.assemblyView(assembly);
-      const view = strip(v);
+      const top = strip(v), { view } = await ctx.nested(top);
       const tol = tolerance ?? toleranceOf(v);
       return withEngine(async (e) => {
-        const { parts, skipped } = await partsOf(view, e);
+        const { parts, skipped, left } = await partsOf(view, e);
         const at = placeOf(view, transforms);
         const all = pairsOf(parts);
         let pairs: ClashPair[];
@@ -208,17 +327,17 @@ export function clashHandlers(ctx: ClashContext): ClashHandlers {
           pairs = r.pairs;
           ms = r.ms;
         }
-        const out = { assembly: view.item.id, tolerance: tol, clashes: pairs.filter((p) => p.status === "clash"), touching: pairs.filter((p) => p.status === "touching"), clear: pairs.filter((p) => p.status === "clear").length, skipped, ms: +ms.toFixed(2) };
+        const out = { assembly: view.item.id, tolerance: tol, clashes: pairs.filter((p) => p.status === "clash"), touching: pairs.filter((p) => p.status === "touching"), clear: pairs.filter((p) => p.status === "clear").length, skipped, ...(left.length ? { left } : {}), ...openOf(parts), ms: +ms.toFixed(2) };
         const text = formatClash(out);
         // An agent's exact check of the parts where they stand (not a drive's frame): the review lens shows it (D0193).
-        if (!fast && !transforms && by && ctx.isAgent?.(by)) rememberClash(ctx.root, view.item.id, view, { kind: "check", by, at: new Date().toISOString(), clashes: out.clashes.map((c) => ({ a: c.a, b: c.b, aAlias: c.aAlias, bAlias: c.bAlias })), text });
+        if (!fast && !transforms && by && ctx.isAgent?.(by)) rememberClash(ctx.root, view.item.id, top, { kind: "check", by, at: new Date().toISOString(), clashes: out.clashes.map((c) => ({ a: c.a, b: c.b, aAlias: c.aAlias, bAlias: c.bAlias })), text });
         return { ...out, text: fast ? `${text} (Fast mesh check: crossing only, no volumes; ${out.ms} ms.)` : text };
       });
     },
 
     async "clash.sweep"(p) {
       const v = await ctx.assemblyView(p.assembly);
-      const view = strip(v);
+      const top = strip(v), nested = await ctx.nested(top), view = nested.view;
       const tol = p.tolerance ?? toleranceOf(v);
       // The positions per step: given, or solved from a driven mate.
       let steps: SweepStep[];
@@ -238,7 +357,7 @@ export function clashHandlers(ctx: ClashContext): ClashHandlers {
       } else {
         if (!p.mate && !p.instance) throw new Error("give steps (positions per step), or a mate, or an instance (its free movement, motion as in drive)");
         const { data } = await ctx.open();
-        const mates = [...data.mates.values()].filter((m) => m.item === view.item.id).map((m) => m.value);
+        const mates: MateDraftWithId[] = [...standing(view, [...data.mates.values()].filter((m) => m.item === view.item.id).map((m) => m.value)).mates, ...nested.mates];
         let target: DriveTarget;
         let title: string | undefined;
         if (p.mate) {
@@ -261,6 +380,7 @@ export function clashHandlers(ctx: ClashContext): ClashHandlers {
           last = drive.at(value, last, lastValue);
           lastValue = value;
           steps.push({ value: +value.toFixed(9), transforms: last });
+          await new Promise<void>((r) => setImmediate(r)); // others are answered between two positions (Q0054)
         }
         at = (value, from, i) => drive.at(value, from, steps[i - 1]!.value);
         label ??= title ?? drive.info.label;
@@ -274,7 +394,10 @@ export function clashHandlers(ctx: ClashContext): ClashHandlers {
         const res: SweepStepResult[] = [];
         const crossingAt: Set<(typeof all)[number]>[] = [];
         let fastTotal = 0, exactTotal = 0, exactSteps = 0;
+        let breath = performance.now();
         for (let i = 0; i < steps.length; i++) {
+          // Many clear steps in a row wait for nothing: others get their turn in between (Q0054's 50 ms).
+          if (performance.now() - breath > 30) { await new Promise((r) => setImmediate(r)); breath = performance.now(); }
           const s = steps[i]!;
           const place = placeOf(view, s.transforms);
           const f0 = performance.now();
@@ -293,7 +416,7 @@ export function clashHandlers(ctx: ClashContext): ClashHandlers {
           }
           res.push({
             value: s.value,
-            clashes: ex.filter((x) => x.status === "clash").map((x) => ({ a: x.a, b: x.b, aAlias: x.aAlias, bAlias: x.bAlias, volume: x.volume, ...(x.depth !== undefined ? { depth: x.depth } : {}) })),
+            clashes: ex.filter((x) => x.status === "clash").map((x) => ({ a: x.a, b: x.b, aAlias: x.aAlias, bAlias: x.bAlias, volume: x.volume, ...(x.depth !== undefined ? { depth: x.depth } : {}), ...(x.byTriangles ? { byTriangles: true as const } : {}) })),
             touching: ex.filter((x) => x.status === "touching").map((x) => ({ a: x.a, b: x.b, aAlias: x.aAlias, bAlias: x.bAlias })),
             exact: check.length > 0,
           });
@@ -332,7 +455,7 @@ export function clashHandlers(ctx: ClashContext): ClashHandlers {
           const first = on.findIndex((c, i) => c && i > 0 && !on[i - 1]);
           const clears = on.findIndex((c, i) => !c && i > 0 && on[i - 1]);
           pairs.push({
-            ...n, ranges, most: { value: res[mostI]!.value, volume: on[mostI]!.volume },
+            a: n.a, b: n.b, aAlias: n.aAlias, bAlias: n.bAlias, ...(on.find(Boolean)?.byTriangles ? { byTriangles: true as const } : {}), ranges, most: { value: res[mostI]!.value, volume: on[mostI]!.volume },
             ...(first > 0 ? { firstContact: edge(first) } : {}),
             ...(clears > 0 ? { clearsAt: edge(clears) } : {}),
           });
@@ -343,7 +466,7 @@ export function clashHandlers(ctx: ClashContext): ClashHandlers {
         };
         const text = formatSweep(out);
         // An agent's sweep: the review lens lights the pairs that clash anywhere in the motion (D0193).
-        if (p.by && ctx.isAgent?.(p.by)) rememberClash(ctx.root, view.item.id, view, { kind: "sweep", by: p.by, at: new Date().toISOString(), clashes: pairs.map((x) => ({ a: x.a, b: x.b, aAlias: x.aAlias, bAlias: x.bAlias })), text });
+        if (p.by && ctx.isAgent?.(p.by)) rememberClash(ctx.root, view.item.id, top, { kind: "sweep", by: p.by, at: new Date().toISOString(), clashes: pairs.map((x) => ({ a: x.a, b: x.b, aAlias: x.aAlias, bAlias: x.bAlias })), text });
         return { ...out, text };
       });
     },

@@ -1,7 +1,7 @@
 /**
  * KiCad footprint libraries for the footprint chooser (D0176, D0177): the
- * `.pretty` folders of the local KiCad install, used by reference like the
- * symbol libraries (PLAN §9, offline D0009). The index (names, descriptions,
+ * `.pretty` folders of the local KiCad install, else of the copy shipped with
+ * Qixi (kicad-libraries.ts, D0523; offline D0009). The index (names, descriptions,
  * tags, pad numbers of every footprint) is built on the first search (or
  * warmed when a part is selected), asynchronously, like
  * KiCad's FOOTPRINT_LIST_IMPL; a footprint is parsed in full only for its
@@ -24,7 +24,7 @@ export class FootprintLibraries {
   private building?: Promise<Entry[]>;
   private byId = new Map<string, Entry>();
 
-  /** Library folders: each holds `<Lib>.pretty` folders. Default: KiCad's install (KICAD9_FOOTPRINT_DIR, else the usual places). */
+  /** Library folders: each holds `<Lib>.pretty` folders. Default: kicadFootprintDir(). */
   constructor(dirs?: string[]) {
     this.dirs = (dirs ?? [kicadFootprintDir()]).filter((d): d is string => !!d && existsSync(d));
   }

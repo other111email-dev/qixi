@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { removeServerFile, writeServerFile } from "../../../apps/qixi/src/server-file.ts";
-import { fromServerFile, installedQixi, isAlive, makeFinder, qixiEnv, readServerPort } from "./find-qixi.ts";
+import { fromServerFile, installedQixi, isAlive, makeFinder, qixiEnv, readServerPort, tokenFor } from "./find-qixi.ts";
 
 const dirs: string[] = [];
 const tmp = () => {
@@ -39,6 +39,16 @@ describe("the finding rule", () => {
     expect(fromServerFile({ ZHINU_CONFIG_DIR: cfg })).toBeUndefined();
     writeFileSync(join(cfg, "server.json"), "{ not json");
     expect(readServerPort(cfg)).toBeUndefined();
+  });
+
+  it("shows the token of server.json to that very server on this computer only (Q0058)", () => {
+    const cfg = tmp(), env = { ZHINU_CONFIG_DIR: cfg };
+    writeServerFile({ port: 51114, pid: process.pid, workspace: "/x", token: "t0k" }, cfg);
+    for (const h of ["localhost", "127.0.0.1", "[::1]"]) expect(tokenFor(`ws://${h}:51114/rpc`, env)).toBe("t0k");
+    for (const u of ["ws://127.0.0.1:51115/rpc", "ws://example.com:51114/rpc", "ws://localhost.example.com:51114/rpc", "wss://qixi.example.com/rpc", "not a url"]) expect(tokenFor(u, env)).toBeUndefined();
+    removeServerFile(process.pid, cfg);
+    writeServerFile({ port: 51114, pid: DEAD, workspace: "/x", token: "t0k" }, cfg);
+    expect(tokenFor("ws://127.0.0.1:51114/rpc", env)).toBeUndefined();
   });
 
   it("then 5173, or QIXI_PORT; QIXI_PORT=0 leaves no usual port", async () => {
@@ -80,6 +90,17 @@ describe("the finding rule", () => {
     // It quit: the person is told to open Qixi.
     const gone = makeFinder({ env: { ZHINU_CONFIG_DIR: tmp() }, program: "/opt/qixi/qixi", startTimeout: 400, start: () => ({ exitCode: 1 }) });
     await expect(gone()).rejects.toThrow(/didn't start .*quit with exit code 1.*open Qixi/);
+  });
+
+  it("says it is still starting, not asking, when the designs folder is already chosen (D0525)", async () => {
+    const cfg = tmp();
+    writeFileSync(join(cfg, "kb.json"), JSON.stringify({ path: "/x/Qixi" }));
+    const slow = (env: NodeJS.ProcessEnv) => makeFinder({ env, program: "/opt/qixi/qixi", startTimeout: 300, start: () => ({ exitCode: null }) })();
+    await expect(slow({ ZHINU_CONFIG_DIR: cfg })).rejects.toThrow(/still starting/);
+    await expect(slow({ ZHINU_CONFIG_DIR: tmp(), ZHINU_KB: "/x" })).rejects.toThrow(/still starting/);
+    writeFileSync(join(cfg, "kb.json"), "{ not json");
+    writeFileSync(join(cfg, "workspace.json"), JSON.stringify({ path: "/x/old" })); // Qixi doesn't look past a kb.json either
+    await expect(slow({ ZHINU_CONFIG_DIR: cfg })).rejects.toThrow(/asks where to keep/);
   });
 
   it("finds the Qixi it started once its question is answered, without starting another (review rq)", async () => {

@@ -94,6 +94,8 @@ export interface SheetModel {
   reliefs: { panel: string; loop: Edge2[] }[];
   /** Features after the base that change the body but aren't in the sheet (holes, pockets…): read from the finished body (D0207). */
   outside: string[];
+  /** The feature that moved, turned, scaled or mirrored the whole part (Niulang 0240): sheet features and cut-outs can't follow it. */
+  moved?: string;
   /** The base flange's K-factor table (D0211): a bend without its own K takes the table's for its R / T. */
   kTable?: KFactorTable;
   /** Edge flanges' walls, for mitring a later one against them (D0209). */

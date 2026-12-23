@@ -1,12 +1,12 @@
 /**
  * Agent tools for footprints (D0176–D0178): the same chooser and pad ↔ pin
- * check the person has, over KiCad's installed footprint libraries. A part's
+ * check the person has, over KiCad's footprint libraries. A part's
  * symbol narrows the search the way KiCad's chooser does (its footprint
  * filters and pin count). Assigning goes through `symbol.setField`, so it is
  * a proposal when the person has agent edits set to proposals (D0041).
  */
 import { boardFromLayout, type Footprint as BoardFootprint } from "@zhinu/board";
-import { commonAlternatives, comparePlacedFootprint, comparisonText, type Footprint, type FootprintCheck, footprintPicture, footprintReport, footprintShape, geometryText, libraryGeometry, placedAsFootprint, placedGeometry, shapeSummary } from "@zhinu/core";
+import { commonAlternatives, kicadLibrariesHowTo, comparePlacedFootprint, comparisonText, type Footprint, type FootprintCheck, footprintPicture, footprintReport, footprintShape, geometryText, libraryGeometry, placedAsFootprint, placedGeometry, shapeSummary } from "@zhinu/core";
 import { z } from "zod";
 import type { ToolContext, ToolDef, ToolOutput } from "./tools.ts";
 
@@ -17,7 +17,7 @@ const tool = <S extends z.ZodRawShape>(name: string, description: string, shape:
   run: run as ToolDef["run"],
 });
 
-const NO_LIBRARY = "KiCad's footprint libraries aren't installed on this computer (install KiCad 9, or set KICAD9_FOOTPRINT_DIR if they're somewhere else). The generic chip resistors, capacitors and inductors (0402–1206) still get footprints from Zhinü's IPC-7351B generator; datasheet_propose_footprint makes others from a package drawing.";
+const NO_LIBRARY = `KiCad's footprint libraries aren't here. ${kicadLibrariesHowTo("footprint")} Without them the generic chip resistors, capacitors and inductors (0402–1206) still get footprints from Zhinü's IPC-7351B generator; datasheet_propose_footprint makes others from a package drawing.`;
 
 async function partRow(ctx: ToolContext, ref: string): Promise<FootprintCheck> {
   const row = (await ctx.call("footprint.check", { refs: [ref] })).parts[0];
@@ -101,7 +101,7 @@ export const FOOTPRINT_TOOLS: ToolDef[] = [
 
   tool(
     "assign_footprint",
-    "Set the footprint of one or more parts (e.g. refs [\"R1\",\"R2\"], footprint \"Resistor_SMD:R_0603_1608Metric\"), every unit of each. The footprint is checked against each symbol first: pins without a pad and pads without a pin are reported (a footprint not in the installed libraries is refused unless force is true). The result gives the footprint's shape (and common alternatives for an unusual variant): tell the person what kind of footprint it is and anything they might not expect (e.g. staggered pads), and offer the common choice next to it.",
+    "Set the footprint of one or more parts (e.g. refs [\"R1\",\"R2\"], footprint \"Resistor_SMD:R_0603_1608Metric\"), every unit of each. The footprint is checked against each symbol first: pins without a pad and pads without a pin are reported (a footprint not in KiCad's libraries is refused unless force is true). The result gives the footprint's shape (and common alternatives for an unusual variant): tell the person what kind of footprint it is and anything they might not expect (e.g. staggered pads), and offer the common choice next to it.",
     { refs: z.array(z.string()).min(1), footprint: z.string(), force: z.boolean().default(false), why: z.string().optional() },
     async ({ refs, footprint, force, why }, ctx) => {
       const id = footprint.trim();
@@ -126,7 +126,7 @@ export const FOOTPRINT_TOOLS: ToolDef[] = [
 
   tool(
     "check_footprints",
-    "Check every part's footprint (or just refs): missing footprints, footprints not in the installed libraries, symbol pins without a pad (an error: that pin won't connect on the board), pads without a pin (they stay unconnected), and footprints outside the symbol's footprint filters. With show=true the problems are marked on the schematic.",
+    "Check every part's footprint (or just refs): missing footprints, footprints not in KiCad's libraries, symbol pins without a pad (an error: that pin won't connect on the board), pads without a pin (they stay unconnected), and footprints outside the symbol's footprint filters. With show=true the problems are marked on the schematic.",
     { refs: z.array(z.string()).optional(), show: z.boolean().default(false), why: z.string().optional() },
     async ({ refs, show, why }, ctx) => {
       const r = await ctx.call("footprint.check", refs?.length ? { refs } : {});
@@ -158,12 +158,12 @@ export const FOOTPRINT_TOOLS: ToolDef[] = [
         const libId = await libIdOf(ctx, ref);
         if (!libId) return `${ref} isn't on a board and has no footprint assigned.`;
         const fp = await libraryFootprint(ctx, libId);
-        if (!fp) return `${ref} isn't on a board; its footprint ${libId} isn't in the installed libraries, so its geometry can't be read.`;
+        if (!fp) return `${ref} isn't on a board; its footprint ${libId} isn't in KiCad's libraries, so its geometry can't be read.`;
         return `${ref} isn't on a board yet; its footprint ${libId} from the library:\n${geometryText(libraryGeometry(fp, libId), { itemsPerLayer: outlines })}\n${shapeLine(fp, libId)}`;
       }
       const id = footprint!.trim();
       const fp = await libraryFootprint(ctx, id);
-      if (!fp) throw new Error(`No footprint ${id} in the installed libraries`);
+      if (!fp) throw new Error(`No footprint ${id} in KiCad's libraries`);
       return `${geometryText(libraryGeometry(fp, id), { itemsPerLayer: outlines })}\n${shapeLine(fp, id)}`;
     },
   ),
@@ -203,7 +203,7 @@ export const FOOTPRINT_TOOLS: ToolDef[] = [
         }
         const lib = await libraryFootprint(ctx, libId);
         if (!lib) {
-          out.push(`${ref}: ${libId} isn't in the installed libraries, so it wasn't compared.`);
+          out.push(`${ref}: ${libId} isn't in KiCad's libraries, so it wasn't compared.`);
           continue;
         }
         const c = comparePlacedFootprint(lib, placed.fp);
@@ -233,12 +233,12 @@ export const FOOTPRINT_TOOLS: ToolDef[] = [
           fp = await libraryFootprint(ctx, libId);
           where = " (not on a board yet: its library footprint)";
         }
-        if (!fp) throw new Error(`${ref} has no footprint to show${libId ? ` (${libId} isn't in the installed libraries)` : ""}`);
+        if (!fp) throw new Error(`${ref} has no footprint to show${libId ? ` (${libId} isn't in KiCad's libraries)` : ""}`);
         title = `${ref}: ${libId ?? fp.name}`;
       } else {
         libId = footprint!.trim();
         fp = await libraryFootprint(ctx, libId);
-        if (!fp) throw new Error(`No footprint ${libId} in the installed libraries`);
+        if (!fp) throw new Error(`No footprint ${libId} in KiCad's libraries`);
         title = libId;
       }
       const pic = footprintPicture(fp, { title, size, ...(nets ? { nets } : {}) });

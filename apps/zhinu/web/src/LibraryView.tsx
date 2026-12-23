@@ -40,7 +40,7 @@
 import { DatasheetRecords } from "./DatasheetRecords.tsx";
 import { CellModel3D, FootprintModel3D } from "./CellModel3D.tsx";
 import { openCellWindow } from "./ItemsPanel.tsx";
-import { cellDefaultPackage, cellPackages, GENERIC_LIBRARY, PACKAGE_PARAM, KICAD_LIBRARY, withInstalled, NPORT_CELL, type ReconfigureResult, type CellSummary,  type LibraryCell, type LibraryInfo, librariesOf, genericSimWords, normalizeStack, parametricCell, styledSymbol, type PartKind, type BindResult, type SessionClient, type TestbenchListing } from "@zhinu/core";
+import { cellDefaultPackage, cellPackages, GENERIC_LIBRARY, PACKAGE_PARAM, KICAD_LIBRARY, kicadLibrariesHowTo, withInstalled, NPORT_CELL, type ReconfigureResult, type CellSummary,  type LibraryCell, type LibraryInfo, librariesOf, genericSimWords, normalizeStack, parametricCell, styledSymbol, type PartKind, type BindResult, type SessionClient, type TestbenchListing } from "@zhinu/core";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { stackEdits } from "./library-stack.ts";
 import { StackTools } from "./LibraryStack.tsx";
@@ -53,7 +53,7 @@ import { useZhinu } from "./context.tsx";
 import { GenericStyleChips, useGenericStyle } from "./GenericStyleChips.tsx";
 import { FootprintBox, PlacedPartViews, placedPart, placedPartByRef, SymbolDrawing } from "./PartViews.tsx";
 import { FootprintView } from "./FootprintView.tsx";
-import { CellFacts, CellInputs, footprintCaption, LibraryFrame, MaskFacts, maskedPlaceNote, ModelNotReported, useCellOutput, useMasks, usePoint } from "@qixi/workbench";
+import { CellFacts, CellInputs, footprintCaption, GetSharedParts, LibraryFrame, MaskFacts, maskedPlaceNote, ModelNotReported, useCellOutput, useMasks, usePoint, useSharedLibrary } from "@qixi/workbench";
 import { showOnSchematic } from "./show.ts";
 import { openKnowledge } from "./knowledge-open.ts";
 import { openDatasheet, openTab } from "./workbench/tabs.ts";
@@ -146,7 +146,7 @@ export function LibraryView({ req }: { req: LibraryRequest }) {
   const client = z.src.mode === "live" ? z.src.client : undefined;
   const dark = z.dark;
   const [libs, setLibs] = useState<LibraryInfo[]>([]);
-  // KiCad's installed libraries are in the stack, last, when KiCad is installed and the design doesn't place them (D0335).
+  // KiCad's libraries are in the stack, last, when KiCad is installed and the design doesn't place them (D0335).
   const stack = withInstalled(normalizeStack(librariesOf(z.project ?? {}).stack), libs.some((l) => l.name === KICAD_LIBRARY));
   const stackKey = JSON.stringify(stack);
   /** An unbound part's link selects no library or category (batch 14 item 22): Choose a library part… picks them. */
@@ -164,7 +164,7 @@ export function LibraryView({ req }: { req: LibraryRequest }) {
     if (!req.library && !req.part && library === was) setLibrary(stack[0]?.library ?? GENERIC_LIBRARY);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [z.project]);
-  /** A kind, or for KiCad's installed library one of KiCad's libraries ("Oscillator"). */
+  /** A kind, or for KiCad's library one of KiCad's libraries ("Oscillator"). */
   const [category, setCategory] = useState<string>(req.kind ?? kicadCategory(req.library, req.cell));
   const [kicadCats, setKicadCats] = useState<{ name: string; count: number }[]>([]);
   const [cells, setCells] = useState<CellSummary[]>([]);
@@ -189,6 +189,16 @@ export function LibraryView({ req }: { req: LibraryRequest }) {
   const [tick, setTick] = useState(0);
   /** ＋ New library (D0231) and the Add to library form. */
   const [newLib, setNewLib] = useState(false);
+  /** Get shared parts (Qixi Q0057): open on the click, or when an agent asks for them. */
+  const [getting, setGetting] = useState(false);
+  const [shared] = useSharedLibrary(client);
+  const sharedRef = useRef<HTMLDivElement>(null);
+  useEffect(() => void (shared?.asks.length && setGetting(true)), [shared?.asks.length]);
+  useEffect(() => {
+    if (!getting) return;
+    const id = requestAnimationFrame(() => reveal(viewRef.current, sharedRef.current));
+    return () => cancelAnimationFrame(id);
+  }, [getting]);
   const [addReq, setAddReq] = useState<AddRequest | undefined>(req.add);
   /** The n-port block's editor (D0232): configuring the cell before Place, or a placed block (`editing`). */
   const [np, setNp] = useState<NPortValue>();
@@ -262,7 +272,7 @@ export function LibraryView({ req }: { req: LibraryRequest }) {
     return () => void (live = false);
   }, [client, stackKey, tick]);
 
-  // KiCad's installed library is big: its categories (KiCad's libraries) first, a category's cells when one is chosen.
+  // KiCad's library is big: its categories (KiCad's libraries) first, a category's cells when one is chosen.
   const kicad = library === KICAD_LIBRARY;
   useEffect(() => {
     if (!client || !library || (kicad && !category)) return setCells([]);
@@ -547,9 +557,9 @@ export function LibraryView({ req }: { req: LibraryRequest }) {
                 </div>
               );
             })}
-            {/* KiCad's libraries come with KiCad: without it the row would just be gone, so say so (batch 38 b1, Q0041). */}
+            {/* No KiCad install and no copy shipped with Qixi (a source checkout, D0523): the row would just be gone, so say so (batch 38 b1, Q0041). */}
             {libs.length > 0 && !libs.some((l) => l.name === KICAD_LIBRARY) && (
-              <div className="muted" role="note" data-kicad-missing title="KiCad's symbol libraries are read from a KiCad 9 install (or KICAD9_SYMBOL_DIR); nothing is downloaded">KiCad 9: not installed on this computer. The generic parts and your own libraries work without it; installing KiCad 9 adds its libraries here.</div>
+              <div className="muted" role="note" data-kicad-missing title="KiCad's symbol libraries come with Qixi, or from a KiCad 9 install (or KICAD9_SYMBOL_DIR)">KiCad 9: its libraries aren't here. The generic parts and your own libraries work without them. {kicadLibrariesHowTo("symbol")}</div>
             )}
             {adding ? (
               <div className="libview-add">
@@ -565,6 +575,7 @@ export function LibraryView({ req }: { req: LibraryRequest }) {
               <>
                 <button className="link libview-row" onClick={() => setAdding(true)} title="Put another library of the knowledge base in this cell's stack">＋ Add library</button>
                 <button className="link libview-row" onClick={() => setNewLib(true)} title="Make a new library folder in the knowledge base (libraries/<name>/)">＋ New library</button>
+                {shared && <button className="link libview-row" onClick={() => setGetting(true)} title="Parts people share: see what's there and take them into this knowledge base">Get shared parts</button>}
               </>
             )}
         </> },
@@ -624,6 +635,7 @@ export function LibraryView({ req }: { req: LibraryRequest }) {
         </> },
       ]}
       below={<>
+        {getting && <div className="libview-bottom libview-bottom-empty" ref={sharedRef}><GetSharedParts client={client} onClose={() => setGetting(false)} onShow={pickLibrary} /></div>}
         {addReq && (
           <div className="libview-bottom libview-bottom-empty" ref={formRef}>
             <AddToLibraryForm client={client} libs={libs} req={{ ...addReq, ...(addReq.library ? {} : library !== GENERIC_LIBRARY ? { library } : {}) }} dark={dark} onCancel={() => setAddReq(undefined)}
@@ -642,11 +654,11 @@ export function LibraryView({ req }: { req: LibraryRequest }) {
               }} title={`Browse the library for a part to bind ${p.ref} to, shown next to ${p.ref}'s own symbol and footprint (D0218, D0301)`}>Choose a library part for {p.ref}…</button>
               {libs.some((l) => l.name === KICAD_LIBRARY) && <button className="mini" onClick={() => {
                 client.call("libraries.inferSources", { check: true }).then((r) => {
-                  if (!r.found.length) return toast("No part of this cell matches a symbol in KiCad's installed libraries (same name and pins).");
-                  if (!window.confirm(`Bind ${r.found.map((f) => `${f.reference} → ${f.cell}`).join(", ")} to KiCad 9 (installed)? Marked inferred; one undo step.`)) return;
-                  void client.call("libraries.inferSources", {}).then(() => toast(`Bound ${r.found.length} part${r.found.length > 1 ? "s" : ""} to KiCad 9 (installed), marked inferred.`), (e: Error) => toast(e.message));
+                  if (!r.found.length) return toast("No part of this cell matches a symbol in KiCad's libraries (same name and pins).");
+                  if (!window.confirm(`Bind ${r.found.map((f) => `${f.reference} → ${f.cell}`).join(", ")} to KiCad 9? Marked inferred; one undo step.`)) return;
+                  void client.call("libraries.inferSources", {}).then(() => toast(`Bound ${r.found.length} part${r.found.length > 1 ? "s" : ""} to KiCad 9, marked inferred.`), (e: Error) => toast(e.message));
                 }, (e: Error) => toast(e.message));
-              }} title="Parts whose symbol is in KiCad's installed libraries (same name, same pins): bind them there, marked inferred (D0335)">Find where it came from</button>}
+              }} title="Parts whose symbol is in KiCad's libraries (same name, same pins): bind them there, marked inferred (D0335)">Find where it came from</button>}
               <button className="mini" onClick={() => setAddReq({ part: p.ref })} title="Save this part as a cell of one of your libraries: its symbol, footprint, value, MPN and model (D0231)">Add to library</button>
             </>
           )} />

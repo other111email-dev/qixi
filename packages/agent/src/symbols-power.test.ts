@@ -1,7 +1,7 @@
 /**
  * Batch 14 items 19, 20 and 22 through the agent's tools (D0331–D0335): parts from the library stack in
  * the person's style, rails upright and clear of parts, powered nets instead of PWR_FLAGs, KiCad parts
- * bound to "KiCad 9 (installed)". Engine only, no model; the session methods are stood in for here.
+ * bound to "KiCad 9". Engine only, no model; the session methods are stood in for here.
  */
 import { type Actor, bareJoins, Engine, findParts, genericLibrary, KICAD_LIBRARY, type LibSymbol, librariesOf, placeCell, type Project, powerLints, styleFor, type SymbolStyle, withInstalled } from "@zhinu/core";
 import { describe, expect, it } from "vitest";
@@ -133,11 +133,11 @@ describe("add_power: rails upright, named, never on a part (items 19 and 20)", (
   });
 });
 
-describe("KiCad parts are bound to KiCad 9 (installed) (item 22, D0335)", () => {
+describe("KiCad parts are bound to KiCad 9 (item 22, D0335)", () => {
   it("place_part of a KiCad symbol binds it and says where it came from", async () => {
     const { e, ctx } = session();
     const t = await ok("place_part", { part: "Oscillator:XO32", value: "1MHz", at: { x: 101.6, y: 50.8 } }, ctx);
-    expect(t).toMatch(/From KiCad 9 \(installed\) › Oscillator/);
+    expect(t).toMatch(/From KiCad 9 › Oscillator/);
     const y = parts(e)[0]!;
     expect(y.libId).toBe("Oscillator:XO32");
     expect(librariesOf(e.state).bindings[y.uuid]).toMatchObject({ library: KICAD_LIBRARY, cell: "Oscillator:XO32" });

@@ -272,13 +272,19 @@ export function viewDirOf(fileDir: string): string {
   return fileDir.replace(/\\/g, "/").replace(new RegExp(`/(${DERIVED_DIR}|${IMPORTED_DIR})(/.*)?$`), "");
 }
 
+/** The record of a body that is a triangle file (Niulang 0242). */
+export const BODY_MESH_VERSION = 2;
+
 /** The sidecar next to a STEP file: the body as a node, home of `body:<id>`. */
 export const Body = z.object({
   id: z.string(),
   kind: z.literal("mechanical-body"),
-  schemaVersion: z.literal(NIULANG_SCHEMA_VERSION),
+  /** 2: a body that is a triangle file (`mesh`, Niulang 0242); a body that is a STEP stays 1. */
+  schemaVersion: z.union([z.literal(NIULANG_SCHEMA_VERSION), z.literal(BODY_MESH_VERSION)]),
   is: z.object({ body: z.string() }),
   title: z.string(),
+  /** The body's file is a mesh (STL, OBJ, 3MF): kept as it came, `unit` says what an STL's or OBJ's numbers are in (the person said so at the import). */
+  mesh: z.object({ format: z.enum(["stl", "obj", "3mf"]), unit: z.enum(["mm", "inch"]).optional() }).optional(),
   /** Unit of the STEP's coordinates as read (occt-import-js gives millimetres). */
   units: z.literal("mm").default("mm"),
   /** Hash of the STEP file when the refs were last matched; a different hash means re-match (refs.json `fingerprint`). */
@@ -303,6 +309,8 @@ export const FaceFingerprint = z.object({
   /** Cylinder: axis direction and radius. */
   axis: Vec3.optional(),
   radius: z.number().optional(),
+  /** A face found on a mesh (Niulang 0242): how far its triangles' corners are from the plane or cylinder fitted to them, mm (the farthest; root mean square), and how many triangles. */
+  fit: z.object({ max: z.number(), rms: z.number(), triangles: z.number(), /** Found within the roughness of a scanned surface: it may not really be there. */ rough: z.literal(true).optional() }).optional(),
 });
 export type FaceFingerprint = z.infer<typeof FaceFingerprint>;
 
@@ -361,6 +369,12 @@ export const Assembly = z.object({
       body: z.string().optional(),
       /** Supplied with the cell (Niulang 0229): it comes inside the bought part, so it is no line of the parts list. */
       supplied: z.boolean().optional(),
+      /**
+       * Where parts inside this sub-assembly stand in this assembly, when moved here (Niulang 0243, assembly format v5): by
+       * their path under this instance ("gear-a", "stage/gear-b"), in the sub-assembly they sit in. The others stand
+       * as their own assembly has them.
+       */
+      poses: z.record(z.string(), Transform).optional(),
     }),
   ),
   provenance: Provenance.optional(),

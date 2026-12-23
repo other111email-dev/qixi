@@ -44,6 +44,7 @@ pnpm desktop          # the desktop app (Electron), as Setup installs it: the Qi
 scripts/build-setup.sh --release . --no-release --ngspice vendor/ngspice   # Qixi Setup for this system (apps/setup) from this checkout, as the Setup workflow does; scripts/setup-appimage-check.sh <AppImage> installs and checks it on a fake home (Linux)
 cd tests/e2e && node desktop/draw-on-page.mjs   # drives the desktop app (a visible window): draw on a web page in the browser tile
 scripts/standalone-check.sh    # runs the suites with KiCad, ngspice and FreeCAD hidden (Linux, bubblewrap)
+node scripts/fetch-kicad-libraries.mjs   # KiCad's symbols and footprints, pinned (scripts/kicad-libraries.json), into vendor/kicad-libraries/ (see INSTALL.md)
 scripts/stage-ngspice.sh <install-root> <system-cpu> <COPYING>   # stage Qixi's own ngspice into vendor/ngspice/ (see INSTALL.md)
 node fixtures/kicad/build.ts   # regenerate the KiCad test designs
 pnpm zhinu check <file.kicad_sch>   # compare Zhinü's nets with kicad-cli
@@ -69,7 +70,7 @@ pnpm zhinu features list|on|off <id> [<kb>]   # which add-ons are on in a knowle
 pnpm zhinu cell list|table|row|bom|move <kb> …   # cells by id, a cell's table (options, SKUs, variants: <cell>/table.jsonl), moving a cell between projects; `node fixtures/cards/build.ts` rebuilds the cards fixture
 pnpm niulang …                 # Niulang's CLI (items, sketches, features, mates, fit, drawings, export; `pnpm niulang` lists them)
 ZHINU_FEATURES=core pnpm --filter @qixi/server-app dev   # from a source checkout every add-on is on by default; `core` (or ids) for a narrower server
-cd tests/e2e && ZHINU_E2E_FEATURES=core npx playwright test   # the core-only e2e pass (add-on specs skip); default is all on
+cd tests/e2e && ZHINU_E2E_FEATURES=core npx playwright test   # the core-only e2e pass: the specs in core-specs.ts (ZHINU_E2E_CORE_ALL=1 for every spec); default is all on
 cd tests/e2e && npx playwright test -c niulang/playwright.config.ts   # Niulang's browser tests (own server on 5203, over a throwaway copy of fixtures/niulang/ecc83-kb)
 ```
 

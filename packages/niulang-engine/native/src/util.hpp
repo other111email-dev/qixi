@@ -31,10 +31,19 @@ struct Error : std::runtime_error {
 
 using V3 = std::array<double, 3>;
 
+/**
+ * What printf must be given to round as JavaScript's toFixed: an exact tie (20.3125 to 3 places) goes away from zero there,
+ * to the even digit in printf. A tie is an odd multiple of 2^-(d+1), so it can be told exactly.
+ */
+inline double tieAway(double x, int d) {
+  const double k = std::ldexp(x, d + 1);
+  if (std::fabs(k) >= 9007199254740992.0 || k != std::trunc(k) || std::fmod(k, 2) == 0) return x;
+  return std::nextafter(x, x < 0 ? -HUGE_VAL : HUGE_VAL);
+}
 /** `+n.toFixed(d)`: rounded to d decimals (exact decimal rounding, as JavaScript's toFixed). */
 inline double fixed(double x, int d) {
   char buf[400];
-  std::snprintf(buf, sizeof buf, "%.*f", d, x);
+  std::snprintf(buf, sizeof buf, "%.*f", d, tieAway(x, d));
   return std::strtod(buf, nullptr);
 }
 inline double r9(double x) { return fixed(x, 9); }
@@ -47,7 +56,7 @@ inline std::string jsNum(double x) {
 /** `n.toFixed(d)` as text (for error messages). */
 inline std::string fixedText(double x, int d) {
   char buf[400];
-  std::snprintf(buf, sizeof buf, "%.*f", d, x);
+  std::snprintf(buf, sizeof buf, "%.*f", d, tieAway(x, d));
   std::string s(buf);
   if (s.size() > 1 && s[0] == '-' && s.find_first_not_of("-0.") == std::string::npos) s = s.substr(1);  // (-0).toFixed → "0"
   return s;

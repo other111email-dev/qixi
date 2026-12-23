@@ -77,6 +77,7 @@ These are the records the code cites most, plus a few that shape everything else
 ### Standalone and offline
 
 - **D0009 and Q0018: the core works offline and without AI.** Editing, viewing, checks, simulation, plots and export never need a network or a model. Only features whose point is to automate without a person (such as porting a schematic from a photo) may need a model, and then any provider must work, including a local open-weight model.
+- **D0523: KiCad's symbols and footprints ship with Qixi.** Unchanged, in their own folder, under their own licence, at a pinned version checked by hash. A KiCad installed on the computer comes first. The 3D models stay out.
 - **Q0041: Qixi stands alone.** KiCad, ngspice and FreeCAD are optional outside tools. A check script hides them and runs the tests, so nothing quietly comes to depend on them.
 
 ### UI
@@ -105,7 +106,7 @@ A few records about the project's own working setup are left out, so the numberi
 
 ### Qixi (the whole suite)
 
-Cited in code as Q0001. 55 records.
+Cited in code as Q0001. 58 records.
 
 - **Q0001** Qixi decision records: decisions about the whole suite go in docs/decisions/ with Q ids — accepted
 - **Q0002** 3D views orbit without a stop (one shared rotator in @qixi/workbench); a find pill's marker shows in every view at a size you can see — proposed
@@ -162,10 +163,13 @@ Cited in code as Q0001. 55 records.
 - **Q0054** The Qixi server's main thread only coordinates: Niulang's reads in a worker thread, a 50 ms budget per synchronous stretch (logged with what ran), chat.status never waits for Claude Code, WebSocket compression only for connections from another machine — proposed
 - **Q0055** Niulang's helpers (the engine process, the read worker thread) run while Niulang is used and stop after 10 minutes with no Niulang page or call; the index worker stops after 10 idle minutes; a closed window keeps nothing; Qixi's disk caches get a 64 MB bound each — proposed
 - **Q0056** Qixi is licensed AGPL-3.0-or-later; your designs are yours; content Qixi copies into a design is CC0-1.0; About links the licence and the source at the release's tag — accepted
+- **Q0057** The shared parts library is its own public CC0 repository, a Qixi library folder named shared; people add parts by pull request, which a checker without secrets tests and the maintainer approves; one rules file serves the repository and Qixi — proposed
+- **Q0058** Who may connect: people sign in with a one-time link; the server says who they are; owner, editor and viewer are checked for every method; programs use a token; off by default in a source checkout — proposed
+- **Q0059** Qixi on a server: a mode that refuses to start unless it is safe to put behind a proxy, one public name, limits per person, and a setup script that can go back — proposed
 
 ### Zhinü (schematic editor)
 
-Cited in code as D0001 (or Zhinü D0001). 461 records.
+Cited in code as D0001 (or Zhinü D0001). 464 records.
 
 - **D0001** Record design decisions in the repo — accepted
 - **D0002** Build our own schematic editor; use KiCad for PCB layout — accepted
@@ -628,10 +632,13 @@ Cited in code as D0001 (or Zhinü D0001). 461 records.
 - **D0520** The dock layout survives a reload, per cell, in the person's prefs (dockLayouts) — proposed
 - **D0521** Zhinü opens the cell first; the front window leads the page; the server reads each design folder once while it is unchanged — proposed
 - **D0522** A page asks once and draws the cell first; the server resolves the chain in one open call — proposed
+- **D0523** KiCad's symbol and footprint libraries ship with Qixi, unchanged and pinned; a KiCad on the computer comes first — proposed
+- **D0524** Two people on one cell each have their own selection, see each other, and the later move wins — proposed
+- **D0525** Setup's Install page settles where the designs go, so an AI app's first request works before Qixi was ever opened — proposed
 
 ### Niulang (mechanical CAD)
 
-Cited in code as Niulang 0001 or Niulang D0001; listed here as N0001. 205 records.
+Cited in code as Niulang 0001 or Niulang D0001; listed here as N0001. 215 records.
 
 - **N0001** Build Niulang the same way as Zhinü, with the same documentation and rules — proposed
 - **N0002** Niulang is a separate project and a client of Zhinü's knowledge base engine — proposed
@@ -838,3 +845,13 @@ Cited in code as Niulang 0001 or Niulang D0001; listed here as N0001. 205 record
 - **N0237** The writers are named, reads keep the kept knowledge base, and opening rewrites no unchanged index (amends 0142) — proposed
 - **N0238** A mesh for every STEP, made once on the server; the pages draw only meshes (amends 0113) — proposed
 - **N0239** A native engine worker next to the WebAssembly one: the same OCCT, the same protocol, chosen per message (amends 0023) — proposed
+- **N0240** The everyday 3D tools that were missing are options of the features there are: ends, tapers, whole-body edits, picked planes and axes, a mirrored part, slot and polygon, failures that name the edge — proposed
+- **N0241** Freer 3D shapes are options of the features there are: lofts with guides, square ends and points, sweeps that twist, grow, follow a guide and leave the plane, sketches and text laid on curved faces, loose surfaces offset, extended and thickened — proposed
+- **N0242** STL, OBJ and 3MF files come in as bodies whose flat and round areas are found and fitted when the file is read; the mesh itself is never edited — proposed
+- **N0243** Mechanisms that move together: couplings, tangent, width and slot mates, and mates inside sub-assemblies (mate format v2; extends 0039, 0088, 0090) — proposed
+- **N0244** Generated machine parts: spur gears, racks, timing pulleys and compression springs from their standards, whose teeth tell a coupling its numbers (extends 0131, 0230, 0243) — proposed
+- **N0245** Section, detail and broken-out views in drawings: made from another view, kept against refs, cut by the engine; a scale per view — proposed
+- **N0246** Tolerances set once on the part: kept with the size's feature, ISO 286 limits from its table, shown on every drawing by itself — proposed
+- **N0247** A closed mesh can be cut into and added to with the tools there are; the exact engine makes each tool's shape, Manifold joins or cuts the triangles, and the result is a mesh — proposed
+- **N0248** A mesh of flat, round, cone and ball faces is made into an exact body beside it, checked both ways against the mesh, or refused — proposed
+- **N0249** A mesh body takes the overlap, whole-body moves, plane cuts, mending and fewer triangles, through the tools and calls exact bodies have; mending shows what it found first, and distances are the person's — proposed

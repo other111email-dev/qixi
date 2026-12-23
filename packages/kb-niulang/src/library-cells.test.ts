@@ -116,7 +116,7 @@ describe("a library cell's 3D and assembly views, through the session", () => {
       expect(made.text).toMatch(/Parts list: no lines of its own; supplied with it \(no lines\): PHR-T2 × 1/);
       const asmFile = join(ztDir, "views", "assembly", "assembly.jsonl");
       const lines = readFileSync(asmFile, "utf8").trimEnd().split("\n").map((l) => JSON.parse(l));
-      expect(lines[0]).toMatchObject({ kind: "assembly", schemaVersion: 4 });
+      expect(lines[0]).toMatchObject({ kind: "assembly", schemaVersion: 5 });
       expect(lines.filter((l) => l.kind === "instance" && l.body).map((l) => l.cell)).toEqual([ztId, ztId]);
       expect(lines.find((l) => l.kind === "instance" && l.cell === phrId)).toMatchObject({ supplied: true });
       const v = await b.call("niulang.assembly.get", { item: ztId });

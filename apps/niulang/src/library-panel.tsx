@@ -10,7 +10,7 @@
  * once and with no engine; Place builds the real solid with OCCT, the same recipe as a feature tree.
  */
 import { LibraryBrowser, type LibraryViewDef, maskedPlaceNote } from "@qixi/workbench";
-import { BLACK_OXIDE_TINT, type CellOutput, keyDims, type LibraryCell, matesText, MATERIAL_TINT, type Profile, type SolidRecipe } from "@zhinu/core";
+import { BLACK_OXIDE_TINT, type CellOutput, keyDims, type LibraryCell, MACHINE_PART_GENERATOR_ID, matesText, MATERIAL_TINT, pathPoints, type Profile, type RecipeHelix, type SolidRecipe } from "@zhinu/core";
 import { useEffect, useRef, useState } from "react";
 import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
@@ -19,8 +19,9 @@ import { decodeStepMesh, meshMagic, readStep } from "@qixi/step";
 import { useNiulang } from "./state.tsx";
 import { ViewCube, viewDir } from "./view-cube.ts";
 
-/** A profile's corner points (a hexagon's, a rectangle's), on its `at`; none for a circle. */
+/** A profile's corner points (a hexagon's, a rectangle's), on its `at`; where an outline's pieces meet (teeth); none for a circle. */
 function cornersOf(p: Profile): [number, number][] {
+  if ("path" in p) return p.path.segs.map((s) => s.to);
   const [cx, cy] = p.at ?? [0, 0];
   if ("circle" in p) return [];
   if ("rect" in p) {
@@ -38,10 +39,27 @@ function shapeOf(p: Profile): THREE.Shape | THREE.Path {
     s.absarc(cx, cy, p.circle / 2, 0, Math.PI * 2, false);
     return s;
   }
-  const pts = cornersOf(p);
+  const pts = "path" in p ? pathPoints(p.path) : cornersOf(p);
   pts.forEach(([x, y], i) => (i ? s.lineTo(x, y) : s.moveTo(x, y)));
   s.lineTo(pts[0]![0], pts[0]![1]);
   return s;
+}
+
+/** A sweep's helix as three.js draws a tube along it. */
+class Helix extends THREE.Curve<THREE.Vector3> {
+  private readonly at: number;
+  private readonly length: number;
+  private readonly h: RecipeHelix;
+  constructor(at: number, length: number, h: RecipeHelix) {
+    super();
+    this.at = at;
+    this.length = length;
+    this.h = h;
+  }
+  override getPoint(t: number): THREE.Vector3 {
+    const a = (this.h.start * Math.PI) / 180 + (this.h.leftHanded ? -1 : 1) * 2 * Math.PI * ((this.length * t) / this.h.pitch);
+    return new THREE.Vector3(this.h.radius * Math.cos(a), this.h.radius * Math.sin(a), this.at + this.length * t);
+  }
 }
 
 /** The recipe as meshes: pads solid, pockets drawn as dark insets on the face they cut. */
@@ -52,7 +70,17 @@ function recipeGroup(r: SolidRecipe, colour: string): THREE.Group {
   // A step's own colour (Niulang D0230: a connector's plastic, its brass pins), less metallic for plastic.
   const tinted = new Map<string, THREE.MeshStandardMaterial>();
   const matOf = (t: string, metal: boolean) => tinted.get(t) ?? (tinted.set(t, new THREE.MeshStandardMaterial({ color: t, metalness: metal ? 0.6 : 0.05, roughness: metal ? 0.35 : 0.7 })), tinted.get(t)!);
+  // A spring's ground ends (Niulang 0244): the wire is cut off flat at the part's bottom and top.
+  const flat = r.steps.some((s) => s.op === "sweep") && r.steps.some((s) => s.op === "pocket");
   for (const s of r.steps) {
+    if (s.op === "sweep") {
+      const wire = s.profiles[0];
+      const m = solid.clone();
+      if (flat) Object.assign(m, { side: THREE.DoubleSide, clippingPlanes: [new THREE.Plane(new THREE.Vector3(0, 0, 1), -r.zMin), new THREE.Plane(new THREE.Vector3(0, 0, -1), r.zMax)] });
+      if (wire && "circle" in wire && s.helix) g.add(new THREE.Mesh(new THREE.TubeGeometry(new Helix(s.at, s.length, s.helix), Math.ceil((s.length / s.helix.pitch) * 48), wire.circle / 2, 16), m));
+      continue;
+    }
+    if (flat) continue;
     // An islands step (a header's pins, a housing's cavities): every profile its own outline; else the first is the outline, the rest holes.
     const shapes = s.islands ? s.profiles.map((p) => shapeOf(p) as THREE.Shape) : (() => {
       const [outer, ...holes] = s.profiles;
@@ -79,6 +107,11 @@ function recipeGroup(r: SolidRecipe, colour: string): THREE.Group {
 function recipeSnaps(r: SolidRecipe): SnapPoint[] {
   const out: SnapPoint[] = [];
   for (const st of r.steps) {
+    if (st.op === "sweep") {
+      // A coil's ends on the axis: what a spring is measured by is its length.
+      for (const z of [st.at, st.at + st.length]) out.push({ at: [0, 0, z], what: "centre" });
+      continue;
+    }
     const z0 = st.op === "pad" ? (st.dir === 1 ? st.at : st.at - st.length) : st.at - st.length;
     for (const z of [z0, z0 + st.length]) {
       for (const p of st.profiles) {
@@ -129,6 +162,7 @@ function RecipePreview({ recipe }: { recipe: SolidRecipe }) {
     const css = getComputedStyle(el);
     const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, preserveDrawingBuffer: true });
     renderer.setPixelRatio(window.devicePixelRatio);
+    renderer.localClippingEnabled = true; // a spring's ground ends
     el.prepend(renderer.domElement);
     const scene = new THREE.Scene();
     scene.add(new THREE.HemisphereLight(0xffffff, 0x444444, 1.6));
@@ -159,11 +193,11 @@ function RecipePreview({ recipe }: { recipe: SolidRecipe }) {
       return d;
     });
     // Sized and centred on the whole part (a connector's pins run along +x from the origin, Niulang D0230).
-    const xy = recipe.steps.flatMap((s) => s.profiles.flatMap((p): [number, number][] => { const [cx, cy] = p.at ?? [0, 0]; if ("circle" in p) return [[cx - p.circle / 2, cy - p.circle / 2], [cx + p.circle / 2, cy + p.circle / 2]]; return cornersOf(p); }));
+    const xy = recipe.steps.flatMap((s) => s.profiles.flatMap((p): [number, number][] => { if (s.helix && "circle" in p) { const o = s.helix.radius + p.circle / 2; return [[-o, -o], [o, o]]; } const [cx, cy] = p.at ?? [0, 0]; if ("circle" in p) return [[cx - p.circle / 2, cy - p.circle / 2], [cx + p.circle / 2, cy + p.circle / 2]]; return cornersOf(p); }));
     const xs = xy.map((q) => q[0]), ys = xy.map((q) => q[1]);
     const size = Math.max(recipe.zMax - recipe.zMin, Math.max(...xs) - Math.min(...xs), Math.max(...ys) - Math.min(...ys));
     const centre = new THREE.Vector3((Math.max(...xs) + Math.min(...xs)) / 2, (Math.max(...ys) + Math.min(...ys)) / 2, (recipe.zMax + recipe.zMin) / 2);
-    const camera = new THREE.PerspectiveCamera(35, 1, 0.1, 1000);
+    const camera = new THREE.PerspectiveCamera(35, 1, Math.min(0.1, size / 100), Math.max(1000, size * 20));
     camera.up.set(0, 0, 1);
     const controls = new OrbitControls(camera, renderer.domElement);
     const home = () => {
@@ -366,6 +400,7 @@ function OtherView({ cell, view }: { cell: LibraryCell; view: string }) {
     </dl>
   );
   if (cell.views.model3d?.generator?.id === "qixi.connectors") return <div className="muted libview-empty">Bought by the part number the 3D model's card names for these inputs ({cell.source?.ref ?? "the maker"}).</div>;
+  if (cell.views.model3d?.generator?.id === MACHINE_PART_GENERATOR_ID) return <div className="muted libview-empty">No sourcing: a part to make, or to match with a catalogue's by its numbers ({cell.source?.ref}).</div>;
   return <div className="muted libview-empty">No sourcing: standard hardware is bought by its standard, size and class (any maker).</div>;
 }
 
@@ -478,6 +513,7 @@ function Output({ out }: { out: CellOutput | undefined }) {
       <figcaption className="libview-caption">
         <b>{r.title}</b> · generated: {m.generator} v{m.version} · {m.cached ? "from the cache" : "made now"}
         {r.threads.length > 0 && <> · thread cosmetic ({r.threads.map((t) => `M${t.d} × ${t.length} mm`).join(", ")})</>}
+        {r.about && <><br /><span data-about>{r.about}</span></>}
         {r.connector && <><br /><span data-mates>{matesText(r.connector)}</span><br /><span className="muted">Board-side numbers: {r.connector.measured}. FITTED: {r.connector.fitted.join("; ")}.</span></>}
       </figcaption>
     </figure>
@@ -495,7 +531,7 @@ export function LibraryPanel() {
         client={s.client as never}
         filter={(l) => !!l.mechanical}
         views={NIULANG_LIBRARY_VIEWS}
-        searchHint="Search every library: M3, socket head, nut, ISO 7089…"
+        searchHint="Search every library: M3, socket head, gear, spring, ISO 7089…"
         output={(cell, out, _p, view) => (view === "model3d" ? <Output out={out} /> : <figure className="libview-box" aria-label={NIULANG_LIBRARY_VIEWS.find((v) => v.id === view)?.label}><OtherView cell={cell} view={view} /></figure>)}
         actions={(cell, point, out, inputs, masks) => {
           const ok = !!point?.check.ok && (out?.model3d?.source === "generated" || out?.model3d?.source === "stored");

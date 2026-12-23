@@ -8,13 +8,14 @@
  * value written as an expression keeps the expression in the feature's `exprs` and its number where it always was,
  * so everything that reads numbers reads the same number (features.ts v5).
  *
- * Bump PARAMS_SCHEMA_VERSION with a migration for any change (Zhinü D0013).
+ * Bump PARAMS_SCHEMA_VERSION with a migration for any change (Zhinü D0013). 2 (batch 43 n4, Niulang 0246):
+ * `generalTolerance`; only an addition, so v1 reads as v2 unchanged.
  */
 import { z } from "zod";
 import { Provenance } from "./format.ts";
 import { asKind, evaluate, ExprError, namesIn, parseExpr, type Quantity, quantityWords, UNITS, type ValueKind } from "./expr.ts";
 
-export const PARAMS_SCHEMA_VERSION = 1;
+export const PARAMS_SCHEMA_VERSION = 2;
 
 export const Parameter = z.object({
   /** Letters, digits, `_`; starts with a letter or `_`; not a unit word ("m", "in") or a constant (pi, e). */
@@ -48,6 +49,8 @@ export const ParamTable = z.object({
   density: z.number().positive().optional(),
   /** "#rrggbb" the part is shown and exported in (Niulang D0212, additive: no schema bump); absent: its material's usual colour. */
   colour: z.string().optional(),
+  /** v2 (Niulang 0246): the tolerance of every size without its own, printed on the part's drawings ("ISO 2768-m"); absent: none is stated. */
+  generalTolerance: z.string().optional(),
   about: z.array(z.record(z.string(), z.unknown())).default([]),
   provenance: Provenance.optional(),
 });
@@ -57,7 +60,8 @@ export const paramTableId = (item: string) => `params-${item}`;
 
 export function parseParamTable(raw: unknown): ParamTable {
   const v = (raw as { schemaVersion?: unknown } | null)?.schemaVersion;
-  if (v !== PARAMS_SCHEMA_VERSION) throw new Error(`parameters schemaVersion ${String(v)} isn't known here (this build reads ${PARAMS_SCHEMA_VERSION})`);
+  if (v === 1) return ParamTable.parse({ ...(raw as object), schemaVersion: PARAMS_SCHEMA_VERSION });
+  if (v !== PARAMS_SCHEMA_VERSION) throw new Error(`parameters schemaVersion ${String(v)} isn't known here (this build reads 1 to ${PARAMS_SCHEMA_VERSION})`);
   return ParamTable.parse(raw);
 }
 
@@ -194,13 +198,13 @@ export function paramsText(t: ParamTable, r: Resolved = resolveParams(t)): strin
  */
 export function fieldKind(path: string): ValueKind {
   const last = path.split(".").pop()!;
-  if (/^angle\d?$/.test(last)) return "angle";
-  if (last === "occurrences") return "number";
+  if (/^(angle|taper)\d?$/.test(last) || last === "twist") return "angle";
+  if (last === "occurrences" || last === "factor" || last === "endScale" || last === "squareStart" || last === "squareEnd") return "number";
   return "length";
 }
 
 /** Fields a feature can bind to an expression (its own numbers); anything else is refused, in words. */
-const BINDABLE = new Set(["length", "length2", "radius", "size", "size2", "angle", "angle2", "thickness", "occurrences", "depth", "diameter", "counterbore.diameter", "counterbore.depth", "countersink.diameter", "countersink.angle", "helix.pitch", "helix.height", "helix.radius", "params.distance", "params.angle"]);
+const BINDABLE = new Set(["length", "length2", "radius", "size", "size2", "angle", "angle2", "thickness", "occurrences", "depth", "diameter", "counterbore.diameter", "counterbore.depth", "countersink.diameter", "countersink.angle", "helix.pitch", "helix.height", "helix.radius", "params.distance", "params.angle", "params.factor", "taper", "taper2", "twist", "endScale", "squareStart", "squareEnd", "extend"]);
 /** Fields that look bindable but hold words for some kinds: a hole's `size` is "M3", not a number. */
 const WORDS: Record<string, readonly string[]> = { hole: ["size"] };
 export const isBindable = (path: string, kind?: string) => BINDABLE.has(path) && !(kind && WORDS[kind]?.includes(path));

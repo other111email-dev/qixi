@@ -4,7 +4,11 @@
  * server listens and removes it on quit, so an AI app's bridge (batch 40 c2) and a browser tab find Qixi when
  * 5173 was taken and it listens elsewhere.
  *
- *   { "serverFileVersion": 1, "port": 5173, "pid": 12345, "workspace": "/home/x/Documents/Qixi", "startedAt": "2026-12-18T01:02:03.000Z" }
+ *   { "serverFileVersion": 2, "port": 5173, "pid": 12345, "workspace": "/home/x/Documents/Qixi", "startedAt": "2026-12-18T01:02:03.000Z", "token": "…" }
+ *
+ * Version 2 (Q0058) adds `token`, when sign-in is on: what a program of this account (the AI app's bridge) shows the
+ * server instead of a person's cookie. New at every start, and the file is 0600, so another account can't read it.
+ * A version 1 file (an older Qixi, or sign-in off) has none and reads as before.
  *
  * A file whose process is gone (a crash) is stale: readers check `pid` (`isAlive`) and ignore it.
  */
@@ -12,7 +16,7 @@ import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node
 import { homedir } from "node:os";
 import { join } from "node:path";
 
-export const SERVER_FILE_VERSION = 1;
+export const SERVER_FILE_VERSION = 2;
 
 export interface ServerFile {
   serverFileVersion: number;
@@ -20,6 +24,8 @@ export interface ServerFile {
   pid: number;
   workspace: string;
   startedAt: string;
+  /** For programs of this account, when sign-in is on (Q0058). */
+  token?: string;
 }
 
 export const qixiConfigDir = (): string => process.env["ZHINU_CONFIG_DIR"] ?? join(homedir(), ".config", "zhinu");
@@ -27,7 +33,7 @@ export const serverFilePath = (configDir = qixiConfigDir()): string => join(conf
 
 /** Write it (atomically: a reader never sees half a file). */
 export function writeServerFile(info: Omit<ServerFile, "serverFileVersion" | "startedAt"> & { startedAt?: string }, configDir = qixiConfigDir()): ServerFile {
-  const f: ServerFile = { serverFileVersion: SERVER_FILE_VERSION, port: info.port, pid: info.pid, workspace: info.workspace, startedAt: info.startedAt ?? new Date().toISOString() };
+  const f: ServerFile = { serverFileVersion: SERVER_FILE_VERSION, port: info.port, pid: info.pid, workspace: info.workspace, startedAt: info.startedAt ?? new Date().toISOString(), ...(info.token ? { token: info.token } : {}) };
   mkdirSync(configDir, { recursive: true });
   const path = serverFilePath(configDir);
   const tmp = `${path}.${process.pid}.tmp`;
@@ -64,7 +70,7 @@ export function readServerFile(configDir = qixiConfigDir()): ServerFile | undefi
   try {
     const f = JSON.parse(readFileSync(serverFilePath(configDir), "utf8")) as Partial<ServerFile>;
     if (typeof f.port !== "number" || !Number.isInteger(f.port) || f.port <= 0 || f.port > 65535 || typeof f.pid !== "number") return undefined;
-    return { serverFileVersion: f.serverFileVersion ?? 1, port: f.port, pid: f.pid, workspace: String(f.workspace ?? ""), startedAt: String(f.startedAt ?? "") };
+    return { serverFileVersion: f.serverFileVersion ?? 1, port: f.port, pid: f.pid, workspace: String(f.workspace ?? ""), startedAt: String(f.startedAt ?? ""), ...(typeof f.token === "string" ? { token: f.token } : {}) };
   } catch {
     return undefined;
   }

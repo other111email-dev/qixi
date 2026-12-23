@@ -2,7 +2,7 @@
 
 Niulang ("nyoh-lahng", the cowherd) is the mechanical CAD tool of the 七夕 Qixi suite, the companion to [织女 Zhinü](../../README.md). Zhinü handles the schematics and boards; Niulang handles the parts, enclosures and assemblies they go in. Both work on the same knowledge base, so one product folder holds the schematic, the board, the enclosure, the cables and the reasons behind each.
 
-**Status: beta (part of Qixi 0.2.0-beta.1).** Niulang is younger than Zhinü. It models real parts and assemblies, but expect gaps, and expect its file formats to change (each change comes with a migration).
+**Status: beta (part of Qixi 0.2.0-beta.2).** Niulang is younger than Zhinü. It models real parts and assemblies, but expect gaps, and expect its file formats to change (each change comes with a migration).
 
 ## What it does today
 
@@ -29,12 +29,13 @@ Niulang ("nyoh-lahng", the cowherd) is the mechanical CAD tool of the 七夕 Qix
 
 **In and out**
 - STEP import and export; STL and 3MF export.
+- STL, OBJ and 3MF import as mesh bodies, which can be edited and, when their faces are simple, made exact.
 
 **Shared with Zhinü**
 - The Qixi workbench: windows that dock, fold into tabs and pop out; the Files window and the Workspace; the chat (with no model, a local one or a hosted one); Draw over any window and on the 3D view's faces; whiteboards; the Knowledge wiki of every cell; undo of your own changes; the review of what changed last and who changed it.
 - Every change carries provenance: who made it (you, or an agent and its model), when and why.
 
-Planned and not built yet: mesh bodies and sculpting, mesh to B-rep, AI help with repairing named references, redlining and a paper round trip for drawings, quick physics checks, assembly instructions from the mates.
+Planned and not built yet: sculpting, AI help with repairing named references, redlining and a paper round trip for drawings, quick physics checks, assembly instructions from the mates.
 
 ## Running it
 

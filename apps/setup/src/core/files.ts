@@ -6,9 +6,15 @@
 import { execFile, spawn } from "node:child_process";
 import { createHash } from "node:crypto";
 import { copyFileSync, existsSync, lstatSync, mkdirSync, readFileSync, realpathSync, renameSync, statSync, writeFileSync } from "node:fs";
-import { basename, dirname, join } from "node:path";
+import { basename, dirname, join, relative, resolve, sep } from "node:path";
 
 export const sha256 = (s: string | Buffer) => createHash("sha256").update(s).digest("hex");
+
+/** Is `child` strictly inside `parent` (host paths)? */
+export function isInside(parent: string, child: string): boolean {
+  const r = relative(resolve(parent), resolve(child));
+  return r !== "" && r !== ".." && !r.startsWith(`..${sep}`) && !r.startsWith(sep) && !/^[A-Za-z]:/.test(r);
+}
 
 export function readText(path: string): string | undefined {
   try {

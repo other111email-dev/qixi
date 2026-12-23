@@ -5,7 +5,7 @@
  */
 import { drawUnfitted, useCellRows } from "./cell-rows.ts";
 import { isAutoNetName, shownNotes, unfittedRefs } from "@zhinu/core";
-import { EdgeMarker, ElsewhereLine, registerCommands, usePlaybackFrame } from "@qixi/workbench";
+import { EdgeMarker, ElsewhereLine, narrowWindow, registerCommands, usePlaybackFrame } from "@qixi/workbench";
 import { bundleMarks, designHash, expandBundles, hasBundles, isRunStale, type LibSymbol, resolveTarget, runsOf, stubFixAll } from "@zhinu/core";
 import { openTab } from "./workbench/tabs.ts";
 import { openKnowledgePage, wikiPageOf } from "./knowledge-link.ts";
@@ -48,6 +48,8 @@ import { centreOf, colorFor, type DrawOverlay, drawOverlays, hasNote, innerNetAt
 import { useSettings } from "./settings.ts";
 import { useFrontView, views } from "./views.ts";
 import { KeyStrip } from "@qixi/workbench";
+import type { PersonHere } from "@zhinu/core";
+import { PeopleLayer, usePointerOut } from "./people.tsx";
 import { type AreaSelect, type LiveLayer, Viewer, type ViewerHandle } from "./Viewer.tsx";
 import { drawInk, type InkMapping, inkIn } from "@qixi/workbench";
 import { drawMode, useDrawing, useDrawTarget } from "@qixi/workbench";
@@ -617,10 +619,12 @@ export function SchematicPanel({ panelId, initialPath, pathAsked, onTitle, viewO
     for (const x of selection) for (const n of netlist.busNets.get(`${scene.path}|${x.id}`) ?? []) if (n) add({ type: "net", name: n }, oc.info);
     for (const pr of src.presence) {
       if (pr.connection === src.client?.hello.connection) continue;
+      // Another person's selection has its own outline and name (PeopleLayer, D0524).
+      if (pr.actor.kind === "human" && src.people.some((x) => !x.you && x.person === pr.actor.id)) continue;
       for (const f of pr.focus ?? []) add(f, pr.actor.kind === "agent" ? oc.agent : oc.human);
     }
     return t;
-  }, [project?.overlays, project?.provenance, project?.groups, scene, netlist, z.dark, step, walkthrough, src.presence, hot, boardPicked, kHighlight, selection, innerNet, focus, sv.blocks, sv.stale, pillAnchors]);
+  }, [project?.overlays, project?.provenance, project?.groups, scene, netlist, z.dark, step, walkthrough, src.presence, src.people, hot, boardPicked, kHighlight, selection, innerNet, focus, sv.blocks, sv.stale, pillAnchors]);
 
   /** The editor's preview (set below, once the editor exists); ghostKey redraws when it changes. */
   const ghost = useRef<((ctx: CanvasRenderingContext2D, v: View) => void) | undefined>(undefined);
@@ -925,6 +929,13 @@ export function SchematicPanel({ panelId, initialPath, pathAsked, onTitle, viewO
     });
   }, [primary, src.client, scene?.path]);
 
+  // The other people on this cell (D0524).
+  const pointerOut = usePointerOut(src.client, src.people.length > 0);
+  const findSelected = useCallback(
+    (p: PersonHere) => (project && scene && netlist ? (p.selection?.anchors ?? []).flatMap((a) => locate(a, scene, boxes, netlist.itemNets, project) ?? []) : []),
+    [project, scene, boxes, netlist],
+  );
+
   // ---------- Editing (Phase 2) ----------
   const [chooser, setChooser] = useState(false);
   /** A name being asked for: a label to place, a new sub-sheet, or a pin on one. */
@@ -997,6 +1008,7 @@ export function SchematicPanel({ panelId, initialPath, pathAsked, onTitle, viewO
     // Live session, or the engine running in this page (D0051).
     live: !!src.client,
     viewOnly,
+    shared: src.people.length > 0,
     ...(selected ? { selected } : {}),
     selection,
     boxOf: (id) => boxes.get(id),
@@ -1151,7 +1163,7 @@ export function SchematicPanel({ panelId, initialPath, pathAsked, onTitle, viewO
   };
   const notePointerDown = (e: ReactPointerEvent) => {
     if (e.button !== 0 || e.shiftKey || e.ctrlKey || e.metaKey || e.altKey || !view) return;
-    const n = noteUnder(e);
+    const n = e.pointerType === "touch" ? undefined : noteUnder(e); // a finger pans, also from a note (D0050)
     if (!n) return;
     e.stopPropagation();
     const start = { x: e.clientX, y: e.clientY }, k = view.scale;
@@ -1416,6 +1428,8 @@ export function SchematicPanel({ panelId, initialPath, pathAsked, onTitle, viewO
   if (win?.cell === "") return <div className="schematic">{bar}<div className="panel-empty win-empty">Type in the cell search to open a cell or one of its pages here: its name, initials and a number (pb1), or “page 2”.</div></div>;
   if (!project) return <div className="schematic">{bar}{src.mode === "offline" && !src.designId.startsWith(LOCAL_PREFIX) ? <NotConnected /> : <div className="panel-empty">{src.status || "Loading…"}</div>}</div>;
 
+  // On a phone the card of what's selected covers the lower third of the sheet: away while a tool is in hand (D0050).
+  const cardAway = narrowWindow() && editor.mode.kind !== "select" && editor.mode.kind !== "move";
   return (
     <div className="schematic" ref={root} data-path={scene?.path ?? ""} data-cell={cell} data-exploded={scene?.exploded?.map((e) => e.path).join(" ") ?? ""} data-inner-tint={[...new Set([...tint.keys()].filter((k) => k.startsWith("/")).map((k) => k.slice(0, k.indexOf("|"))))].join(" ")}>
       {bar}
@@ -1494,6 +1508,7 @@ export function SchematicPanel({ panelId, initialPath, pathAsked, onTitle, viewO
             page={z.prefs.page ?? "infinite"}
             onSelectArea={selectArea}
             highlightColor={z.dark ? "#ffd166" : "#e07a00"}
+            {...(src.people.length ? { onPointer: (at: { x: number; y: number } | undefined) => pointerOut(at && { view: "schematic", path: scene.path, x: at.x, y: at.y }) } : {})}
             tint={tint}
             drawUnder={drawUnder}
             {...(hiddenNow ? { hidden: hiddenNow } : {})}
@@ -1646,6 +1661,7 @@ export function SchematicPanel({ panelId, initialPath, pathAsked, onTitle, viewO
             }}
           />
         )}
+        {scene && view && src.people.length > 0 && <PeopleLayer client={src.client} people={src.people} view={view} path={scene.path} find={findSelected} />}
         {/* Showing never moves the view (Q0044): what's shown off screen gets a marker at the edge; on another sheet, a line. */}
         {showing && scene && netlist && project && view && (
           <EdgeMarker
@@ -1870,7 +1886,7 @@ export function SchematicPanel({ panelId, initialPath, pathAsked, onTitle, viewO
           const items: MenuItem[] = mayAnnotate && project?.overlays[id] ? [{ label: "Remove note", run: () => removeOverlay(id) }] : [];
           if (ref || items.length) setAskMenu({ ...at, refs: ref ? [ref] : [], items });
         }} />}
-        {pinCards.length > 0 && project && scene && (
+        {pinCards.length > 0 && !cardAway && project && scene && (
           <PinCard
             pins={pinCards}
             onKnowledge={(id) => openKnowledgePage(cell || undefined, `part:${id}`)}
@@ -1890,7 +1906,7 @@ export function SchematicPanel({ panelId, initialPath, pathAsked, onTitle, viewO
             onPin={(key) => select({ id: key, kind: "pin" })}
           />
         )}
-        {info && (
+        {info && !cardAway && (
           <InfoPanel
             info={info}
             staleFacts={stale.find((x) => x.title === info.title || `net ${info.title}` === x.title)?.facts ?? []}
@@ -1943,14 +1959,15 @@ function NotConnected() {
   return (
     <div className="not-connected" role="region" aria-label="Not connected">
       <h2>Not connected to a Zhinü session</h2>
-      {src.refused ? (
+      {src.refusedWhy ? (
+        <p>{src.refusedWhy}.</p>
+      ) : src.refused ? (
         <>
           <p>
-            Zhinü is running on the computer at <code>{location.hostname}</code>, but it only accepts connections from that computer
-            itself: the session can change your designs, and there's no sign-in yet. Its designs, the chat and agents aren't
-            available here.
+            Qixi is running at <code>{location.hostname}</code>, but this browser isn't signed in to it (or was signed out). Ask its
+            owner for a link, then <a href="/sign-in">sign in</a>.
           </p>
-          <p><strong>To use the live session from an Android phone</strong> (adb tunnels the connection so it counts as local):</p>
+          <p><strong>Without a link, from an Android phone of the same computer's owner</strong> (adb tunnels the connection so it counts as local; not when Qixi asks everyone to sign in):</p>
           <ol>
             <li>On the phone, turn on Developer options → USB debugging (or Wireless debugging) and connect it to that computer with <code>adb</code>.</li>
             <li>On the computer, run <code>adb reverse tcp:{port} tcp:{port}</code></li>

@@ -15,7 +15,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { DockviewReact, type DockviewApi, type IDockviewPanelProps, themeAbyssSpaced, themeLightSpaced } from "dockview-react";
 import "dockview-react/dist/styles/dockview.css";
-import { drawMode, FilesWindow, sessionAcrossStore, setKeyStripHidden, filesWindow, onOpenHotkeyIndex, useFilesTab, PanelInkTarget, pressKey, registerCommands, registerOtherAppCommand, useLeavesMarker, settingsCommands, settingsSection, setUpWindows, ShellBar, UniversalInk, useDrawing, useFeaturesState, useRecent, windowActions, WindowTab, type WindowSetup } from "@qixi/workbench";
+import { drawMode, FilesWindow, sessionAcrossStore, setKeyStripHidden, filesWindow, onOpenHotkeyIndex, useFilesTab, PanelInkTarget, pressKey, registerCommands, registerOtherAppCommand, useLeavesMarker, settingsCommands, settingsSection, setUpWindows, ShellBar, UniversalInk, useDrawing, useFeaturesState, useSharedAsks, useRecent, windowActions, WindowTab, type WindowSetup } from "@qixi/workbench";
 import { useTheme } from "@qixi/ui";
 import { type Actor, keymapOf, showCombo } from "@zhinu/core";
 import { niulangChatInk } from "./chat.ts";
@@ -30,7 +30,7 @@ import { frontView, isViewId, NEW_VIEW_EVENT, OPEN_WHITEBOARD_EVENT, openWindows
 import { DIRECT_OF, KeymapCtx, NIULANG_APP_ACTIONS, NiulangHotkeys, niulangKeys, PANEL_OF, useKeymap, useNiulangKeymap, usePrefs } from "./keys.tsx";
 import { kbInkStore, type KbInkEvents, kbWhiteboardStore, type KbCall, whiteboardItem } from "./stores.ts";
 import { NiulangSettingsCtx, SettingsPanel } from "./settings.tsx";
-import { lazyPanel } from "@qixi/workbench";
+import { lazyPanel, PeopleHere, usePeopleHere } from "@qixi/workbench";
 // Windows whose code loads the first time they open (batch 41 p2, F20): the library (its own 3D previews) and the
 // Knowledge window.
 const LibraryPanel = lazyPanel(() => import("./library-panel.tsx"), "LibraryPanel");
@@ -38,8 +38,10 @@ const KnowledgePanel = lazyPanel(() => import("./knowledge-panel.tsx"), "Knowled
 import type { KnowledgeTarget } from "@qixi/workbench";
 import { DrawingPanel, drawingCommands, openDrawingOfOpenPart } from "./drawing-panel.tsx";
 import { mateFromSelection } from "./corners.tsx";
-import { cancelTool, deleteSelectedDimensions, startEdges, startTool } from "./tools.tsx";
-import { cancelFeatureForm, featureFormState, FORM_OF, startFeatureForm } from "./feature-tools.tsx";
+import { cancelTool, deleteSelectedDimensions, startEdges, leaveForms, startTool } from "./tools.tsx";
+import { cancelExactForm } from "./exact-form.tsx";
+import { cancelToleranceForm, startToleranceForm } from "./tolerance-form.tsx";
+import { cancelFeatureForm, featureFormState, FORM_OF, meshPicked, startFeatureForm } from "./feature-tools.tsx";
 import { cancelOutputs, toggleParams, toggleSection } from "./outputs-ui.tsx";
 import { cancelReview, toggleBefore, toggleReview } from "./review-lens.tsx";
 import { cancelMoreForm, explodeKey, MORE_FORM_OF, startMoreForm, cancelSurfaceForm, startSurfaceForm, SURFACE_FORM_OF, cancelSheetForm, flatKey, setSheetAddon, SHEET_FORM_OF, startSheetForm } from "./forms.tsx";
@@ -131,7 +133,7 @@ function Connected({ client, me, theme }: { client: NiulangClient; me: Actor; th
   const firstFront = useRef(true);
   useEffect(() => {
     if (firstFront.current) { firstFront.current = false; return; }
-    cancelFeatureForm(); cancelMoreForm(); cancelSurfaceForm(); cancelSheetForm(); cancelTool(); cancelOutputs(); cancelReview();
+    cancelToleranceForm(); cancelExactForm(); cancelFeatureForm(); cancelMoreForm(); cancelSurfaceForm(); cancelSheetForm(); cancelTool(); cancelOutputs(); cancelReview();
   }, [front]);
   const call = useMemo<KbCall>(() => ((m, p) => client.call(m, p as never)) as KbCall, [client]);
   // Kept ink and whiteboards hear the session's kbInk (an agent's sketch from the chat shows at once, Zhinü D0349).
@@ -184,6 +186,7 @@ function Connected({ client, me, theme }: { client: NiulangClient; me: Actor; th
       else if (a === "measureAngle") { if (state.model) startTool({ kind: "measure", three: true }); else state.setError("Open a cell first, then A measures an angle from three points"); }
       else if (a === "fillet" || a === "chamfer") startEdges(state, a);
       // Batch 19's features by hand (batch 20 item A, Niulang D0154): a small form under the view.
+      else if (a === "tolerance") startToleranceForm(state, leaveForms); // Niulang 0246
       else if (FORM_OF[a]) startFeatureForm(state, FORM_OF[a]!);
       // Parameters (=) and the section view (Shift+S), batch 20 item C (outputs-ui.tsx, Niulang D0164, D0168).
       else if (a === "params") toggleParams(state);
@@ -207,7 +210,9 @@ function Connected({ client, me, theme }: { client: NiulangClient; me: Actor; th
       }
       else if (DIRECT_OF[a]) {
         const op = DIRECT_OF[a]!;
-        if (!state.picked?.faces.length) state.setError("Click a face in 3D first (Shift+click for more)");
+        // No faces but a feature selected: its whole body (Niulang 0240).
+        if (op !== "push-pull" && state.model?.kind === "item" && (state.picked?.faces.length ? meshPicked(state) : state.feature)) startFeatureForm(state, "body"); // a mesh moves whole (Niulang 0249)
+        else if (!state.picked?.faces.length) state.setError("Click a face in 3D first (Shift+click for more)");
         else startTool({ kind: "direct", op });
       }
       else if (a === "sessionMap") {
@@ -224,7 +229,7 @@ function Connected({ client, me, theme }: { client: NiulangClient; me: Actor; th
       // Draw to model (Niulang D0043): a reading shown on a part takes Tab, Ctrl+Enter, Ctrl+⌫ and Esc first.
       const dr = state.draw;
       // Esc leaves the tool that's on (the measurement in progress first).
-      if (a === "cancel" && (cancelFeatureForm() || cancelMoreForm() || cancelSurfaceForm() || cancelSheetForm() || cancelTool() || cancelOutputs() || cancelReview())) { e.preventDefault(); return; }
+      if (a === "cancel" && (cancelToleranceForm() || cancelExactForm() || cancelFeatureForm() || cancelMoreForm() || cancelSurfaceForm() || cancelSheetForm() || cancelTool() || cancelOutputs() || cancelReview())) { e.preventDefault(); return; }
       if (dr.draft && (a === "nextReading" || a === "keepProposal" || a === "dropProposal" || a === "cancel")) {
         const ok = a === "nextReading" ? dr.next() : a === "keepProposal" ? dr.keep() : dr.drop();
         if (ok) e.preventDefault();
@@ -628,7 +633,9 @@ function Bar({ theme, companion, api, shown, sessionMap }: { theme: Theme; compa
   const s = useNiulang();
   const keymap = useKeymap();
   const drawing = useDrawing();
-  const pending = useFeaturesState(s.client as never)?.pending.length;
+  const asks = useSharedAsks(s.client as never);
+  const pending = (useFeaturesState(s.client as never)?.pending.length ?? 0) + asks;
+  const people = usePeopleHere(s.client);
   const leavesMarker = useLeavesMarker(s.client as never, true, s.me.id, sessionMap);
   // New cells not seen yet (batch 25 review: with the Files window closed or on Files, they'd show nowhere): a count on
   // Files while the workspace isn't in sight. Seeing the workspace takes them off (workspace-panel.tsx).
@@ -660,10 +667,11 @@ function Bar({ theme, companion, api, shown, sessionMap }: { theme: Theme; compa
         <span className="nl-spacer nl-busy muted" data-testid="busy" title={s.busy || undefined}>{s.busy}</span>
       </>}
       {...(leavesMarker ? { leaves: { ...leavesMarker, open: () => { settingsSection.ask("session-map"); if (api.current) addWindow(api.current, "settings"); } } } : {})}
-      settings={{ on: !!shown.settings, toggle: () => toggleWindow(api.current, "settings"), pending: pending ?? 0 }}
+      settings={{ on: !!shown.settings, toggle: () => toggleWindow(api.current, "settings"), pending }}
       chat={{ on: !!shown.chat, toggle: () => toggleWindow(api.current, "chat") }}
       theme={{ choice: theme.choice, set: theme.setChoice }}
       conn={{ mode: "live", label: s.me.id, title: "Connected to the session: changes are recorded as yours, and agents can join" }}
+      afterConn={<PeopleHere people={people} />}
     />
   );
 }

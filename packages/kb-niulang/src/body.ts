@@ -8,7 +8,7 @@
 import { copyFileSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { isAbsolute, join, resolve } from "node:path";
 import { ensureStepMesh } from "@zhinu/server/step-mesh";
-import {
+import { exactOnly, BODY_MESH_VERSION,
   builtStepOfTree,
   cell3dDir,
   cellReadmePath,
@@ -78,12 +78,26 @@ import {
   hem,
   jog,
   type SheetModel,
+  isBodyOp,
+  MESH_OPS,
+  type PickedAxis,
+  givesSurface,
+  refsUsed,
+  sketchPoint,
 } from "@niulang/core";
 import type { Writer } from "@zhinu/kb";
 import { DERIVED_DIR } from "@zhinu/core";
 import { listFiles, readConfig, recordWrite } from "@zhinu/kb-host";
+import { dropTolerances, keepTolerances, toleranceRow } from "./tolerances.ts";
+import { featureNamed, refNamed } from "./by-name.ts";
 import type { NiulangData } from "./kb.ts";
-import { hashBytes } from "./step.ts";
+import { hashBytes, readStep } from "./step.ts";
+import { meshFormatOf } from "@zhinu/server/mesh-source";
+import { MESH_EDIT_TRIANGLES } from "@niulang/engine";
+import { buildMeshBody, MESH_FEATURES, type MeshBuildInput, type MeshBuildOutput, meshRefusal } from "./mesh-build.ts";
+import { CantMakeExact, exactFaces, type ExactResult, exactWords, makeExact } from "./mesh-exact.ts";
+import { meshToImport, openWords } from "./mesh-import.ts";
+import { mendFirst } from "./mesh-look.ts";
 import { viewFileIn } from "./cell-files.ts";
 import { removeNodes, storeBuildResult } from "./view-store.ts";
 import { newItemDir } from "./project.ts";
@@ -92,9 +106,11 @@ import { baseFlangeTechText, loadSheetTechnology, sheetTechnologyOrWhy } from ".
 /**
  * Where an "Imported STEP" feature's original is (relative to the root): its `step` path, or where the v6 migration
  * put it when that path is from before (`…/mechanical/x.imported.step` → `…/views/3d/imported/x.imported.step`), or
- * where night A's first build put it (`…/views/3d/derived/…`); undefined when none is there.
+ * where night A's first build put it (`…/views/3d/derived/…`); undefined when none is there. `hash`: what the file was when
+ * it came in; a file somewhere else must be that one (a mesh's result in derived/ can have its original's very name, and
+ * taken for it every feature would be done twice, Niulang 0247).
  */
-export function importedStepAt(root: string, step: string): string | undefined {
+export function importedStepAt(root: string, step: string, hash?: string): string | undefined {
   const name = step.split("/").pop()!;
   const cands = [
     step,
@@ -103,7 +119,7 @@ export function importedStepAt(root: string, step: string): string | undefined {
     step.replace(/\/views\/3d\/imported\/[^/]+$/, `/views/3d/derived/${name}`),
     step.replace(/\/views\/3d\/imported\/[^/]+$/, `/mechanical/${name}`),
   ];
-  return cands.find((c) => existsSync(join(root, c)));
+  return cands.find((c) => existsSync(join(root, c)) && (c === step || hash === undefined || hashBytes(readFileSync(join(root, c))) === hash));
 }
 
 /** A file's text, or undefined when it can't be read. */
@@ -202,6 +218,33 @@ function refRole(feature: string, ref: string): { role: "start" | "end" | "side"
   return undefined;
 }
 
+/**
+ * A ref's name before anyone names it, from its id (Niulang 0240 adds the last ones, which read "side undefined" before):
+ * a feature's own faces ("Pad 1 end face"), a split's cut, a pattern's copy ("Boss end face (Mirror 1 copy 2)"), the inside
+ * a shell made ("Lid end face inside"), a copied body's ("Pad 1 end face (Copy of Bracket)").
+ */
+function defaultRefName(d: NiulangData, title: string, feature: string, ref: string, titles: ReadonlyMap<string, string>): string {
+  const role = refRole(feature, ref);
+  if (role) return featureRefName(title, role.role, role.element);
+  const rest = ref.startsWith(`ref-${feature}-`) ? ref.slice(`ref-${feature}-`.length) : ref;
+  if (rest === "cut") return `${title} cut face`;
+  const of = (r: string): string => {
+    const known = d.refs.get(r)?.value.name;
+    if (known) return known;
+    const own = [...titles.keys()].filter((id) => r.startsWith(`ref-${id}-`)).sort((a, b) => b.length - a.length)[0];
+    return own ? defaultRefName(d, titles.get(own)!, own, r, titles) : r.replace(/^ref-/, "").replace(/-/g, " ");
+  };
+  const copy = /^(\d+)-(.+)$/.exec(rest);
+  if (copy) return `${of(`ref-${copy[2]!}`)} (${title} copy ${copy[1]!})`;
+  if (rest.startsWith("in-")) return `${of(`ref-${rest.slice(3)}`)} inside`;
+  return `${of(`ref-${rest}`)} (${title})`;
+}
+
+/** Ref ids in the engine's words said by name (Niulang 0240): "the edge between Pad 1 end face and Pad 1 side bottom". */
+function refWords(text: string, name: (ref: string) => string | undefined): string {
+  return text.replace(/\bref-[A-Za-z0-9_-]*[A-Za-z0-9_]/g, (r) => name(r) ?? r);
+}
+
 /** A sketch with constraints, solved first (Niulang D0036), its geometry from other sketches brought up to date (D0094); one that doesn't solve isn't built. */
 export function solvedSketch(d: NiulangData, sk0: Sketch, who: string): Sketch {
   const sk = refreshExternal(sk0, (id) => d.sketches.get(id)?.value).sketch;
@@ -239,7 +282,7 @@ export function stepsOf(root: string, d: NiulangData, body: string, tree: BodyTr
       if (!(l > 1e-9)) throw new Error(`${title}: the axis's two points are the same`);
       return { origin: p, dir: v.map((x) => x / l) as [number, number, number] };
     }
-    const r = d.refs.get(a.ref)?.value ?? [...d.refs.values()].find((x) => x.value.name === a.ref)?.value;
+    const r = refNamed(d, a.ref, [body]) ?? [...d.refs.values()].find((x) => x.value.name === a.ref)?.value;
     if (!r) throw new NotFound(`${title}: no named ref "${a.ref}" for its axis`);
     if (r.geometry.type !== "axis") throw new Error(`${title}: ${r.name} isn't an axis (it's ${r.geometry.type}); pick a round face (a hole, a boss) or give two points`);
     return { origin: r.geometry.origin as [number, number, number], dir: r.geometry.dir as [number, number, number] };
@@ -257,7 +300,10 @@ export function stepsOf(root: string, d: NiulangData, body: string, tree: BodyTr
   let sheet: SheetModel | undefined;
   const sheetStep = (f: Feature, s: { skip?: BuildStep["skip"] }): BuildStep | undefined => {
     if (f.feature !== "base-flange" && f.feature !== "edge-flange" && f.feature !== "hem" && f.feature !== "jog") {
-      if (sheet && !s.skip) sheet.outside.push(f.title);
+      if (sheet && !s.skip) {
+        if (f.feature === "direct" && isBodyOp(f.op)) sheet.moved ??= f.title;
+        else sheet.outside.push(f.title);
+      }
       return undefined;
     }
     const fail = (e: unknown): BuildStep => ({ id: f.id, op: "sheet", pieces: [], error: `${f.title}: ${(e as Error).message}`, ...s });
@@ -279,6 +325,7 @@ export function stepsOf(root: string, d: NiulangData, body: string, tree: BodyTr
       }
     }
     if (!sheet) return fail(new Error(`${f.feature === "edge-flange" ? "an edge flange" : `a ${f.feature}`} goes on sheet metal: start the body with a base flange`));
+    if (sheet.moved) return fail(new Error(`it comes after ${sheet.moved}, which moves the whole part away from where its sheet is worked out: move it above ${sheet.moved}`));
     try {
       const r = f.feature === "hem" ? hem(sheet, f) : f.feature === "jog" ? jog(sheet, f) : edgeFlange(sheet, f);
       sheet = r.model;
@@ -287,12 +334,24 @@ export function stepsOf(root: string, d: NiulangData, body: string, tree: BodyTr
       return fail(e);
     }
   };
-  const steps: BuildStep[] = plan.map(({ feature: f, skip }): BuildStep => {
+  // Planes and axes picked on the body (Niulang 0240): the engine takes them from the body as it is just before the step, when
+  // the feature that made the face is built by then; else (a STEP's own ref, a face gone since) where the ref was last found.
+  const made = ownersOf(d, body, plan.map((p) => p.feature.id));
+  const live = (ref: string, i: number): boolean => {
+    const at = plan.findIndex((p) => p.feature.id === made.get(ref));
+    return at >= 0 && at < i && !plan[at]!.skip && !d.refs.get(ref)?.value.lost;
+  };
+  const steps: BuildStep[] = plan.map(({ feature: f, skip }, i): BuildStep => {
     const s = skip ? { skip } : {};
     const sh = sheetStep(f, s);
     if (sh) return sh;
     if (f.feature === "base-flange" || f.feature === "edge-flange" || f.feature === "hem" || f.feature === "jog") throw new Error("unreachable");
     const curve = (c: CurveSource): EngineCurve => ("sketch" in c ? { sketch: sketch(c.sketch) } : { surface: sheetOf(c.surface), ...(c.near ? { near: c.near } : {}), ...(c.continuity && c.continuity !== "C0" ? { continuity: c.continuity } : {}) });
+    // A loft's section: a sketch that is one point goes whole (Niulang 0241).
+    const section = (id: string): Sketch => {
+      const full = d.sketches.get(id)?.value;
+      return full && sketchPoint(full) ? { ...solvedSketch(d, full, `${f.title} (${f.id})`), constraints: [], external: [] } : sketch(id);
+    };
     const sketch = (id: string): Sketch => {
       const sk = d.sketches.get(id)?.value;
       if (!sk) throw new NotFound(`${f.title} (${f.id}) extrudes sketch "${id}", which isn't in the knowledge base`);
@@ -303,8 +362,9 @@ export function stepsOf(root: string, d: NiulangData, body: string, tree: BodyTr
       return { ...solved, elements: profileElements(solved), constraints: [], external: [] };
     };
     switch (f.feature) {
-      case "pad": return { id: f.id, op: "pad", sketch: sketch(f.sketch), length: f.length, ...(f.length2 !== undefined ? { length2: f.length2 } : {}), sideType: f.sideType, reversed: f.reversed, ...s };
-      case "pocket": return { id: f.id, op: "pocket", sketch: sketch(f.sketch), length: f.length, ...(f.length2 !== undefined ? { length2: f.length2 } : {}), sideType: f.sideType, reversed: f.reversed, type: f.type, ...s };
+      // (`type` only when it isn't the plain length: a plain pad's step is as it was, so kept builds still answer.)
+      case "pad": return { id: f.id, op: "pad", sketch: sketch(f.sketch), length: f.length, ...(f.length2 !== undefined ? { length2: f.length2 } : {}), sideType: f.sideType, reversed: f.reversed, ...(f.type !== "length" ? { type: f.type } : {}), ...ending(f), ...s };
+      case "pocket": return { id: f.id, op: "pocket", sketch: sketch(f.sketch), length: f.length, ...(f.length2 !== undefined ? { length2: f.length2 } : {}), sideType: f.sideType, reversed: f.reversed, type: f.type, ...ending(f), ...s };
       case "revolve":
       case "groove": {
         // The axis in model space (Niulang D0143): the sketch's own H / V axis (FreeCAD's H_Axis / V_Axis) or one of
@@ -314,8 +374,11 @@ export function stepsOf(root: string, d: NiulangData, body: string, tree: BodyTr
         const solved = solvedSketch(d, full, `${f.title} (${f.id})`);
         const fr = planeFrame(solved.plane);
         const at = (u: number, v: number): [number, number, number] => [0, 1, 2].map((i) => fr.origin[i]! + u * fr.x[i]! + v * fr.y[i]!) as [number, number, number];
-        let axis: { origin: [number, number, number]; dir: [number, number, number] };
-        if ("sketchAxis" in f.axis) axis = { origin: fr.origin as [number, number, number], dir: (f.axis.sketchAxis === "h" ? fr.x : fr.y) as [number, number, number] };
+        let axis: { origin: [number, number, number]; dir: [number, number, number] } | undefined;
+        let picked: PickedAxis = {};
+        if ("edge" in f.axis) picked = { axisEdge: f.axis.edge };
+        else if ("ref" in f.axis && live(f.axis.ref, i)) picked = { axisRef: f.axis.ref };
+        else if ("sketchAxis" in f.axis) axis = { origin: fr.origin as [number, number, number], dir: (f.axis.sketchAxis === "h" ? fr.x : fr.y) as [number, number, number] };
         else if ("ref" in f.axis || "points" in f.axis) axis = datumAxis(f.axis, f.title);
         else {
           const id = f.axis.element;
@@ -326,7 +389,7 @@ export function stepsOf(root: string, d: NiulangData, body: string, tree: BodyTr
           if (!(n > 1e-9)) throw new Error(`${f.title}: its axis line "${id}" has no length`);
           axis = { origin: a, dir: [(b[0] - a[0]) / n, (b[1] - a[1]) / n, (b[2] - a[2]) / n] };
         }
-        return { id: f.id, op: f.feature, sketch: sketch(f.sketch), axis, angle: f.angle, ...(f.angle2 !== undefined ? { angle2: f.angle2 } : {}), sideType: f.sideType, reversed: f.reversed, ...s };
+        return { id: f.id, op: f.feature, sketch: sketch(f.sketch), ...(axis ? { axis } : {}), ...picked, angle: f.angle, ...(f.angle2 !== undefined ? { angle2: f.angle2 } : {}), sideType: f.sideType, reversed: f.reversed, ...s };
       }
       case "hole": {
         // Each point of the sketch (point elements and circles' centres) in model space, the hole going in against
@@ -346,15 +409,20 @@ export function stepsOf(root: string, d: NiulangData, body: string, tree: BodyTr
       }
       case "boolean": {
         // The other bodies as last built (their STEPs): FreeCAD's Boolean takes each body's Tip shape the same way.
+        if (tree.bodyKind === "mesh") return { id: f.id, op: "boolean", operation: f.operation, tools: [], ...s }; // mesh-build.ts reads the bodies itself (0247)
         const tools = f.bodies.map((id) => {
           if (id === f.body) throw new Error(`${f.title}: a body can't ${f.operation} itself`);
           const ob = d.bodies.get(id);
           if (!ob) throw new NotFound(`${f.title} (${f.id}) uses body "${id}", which isn't in the knowledge base`);
+          exactOnly(ob.value, `${f.title}'s ${f.operation}`);
           const abs = join(root, ob.step);
           if (!existsSync(abs)) throw new NotFound(`${f.title} (${f.id}) uses body "${id}", whose STEP (${ob.step}) isn't built yet`);
           return readFileSync(abs, "utf8");
         });
-        return { id: f.id, op: "boolean", operation: f.operation, tools, ...s };
+        // A join that starts the body is a copy of the other one (Niulang 0240): its named faces are found on it.
+        const starts = f.operation === "join" && !plan.slice(0, i).some((p) => !p.skip);
+        const names = starts ? Object.fromEntries([...d.refs.values()].filter((r) => r.value.body === f.bodies[0] && !r.value.lost && r.value.faces.length).map((r) => [r.value.id, r.value.faces] as const).sort(([a], [b]) => (a < b ? -1 : 1))) : undefined;
+        return { id: f.id, op: "boolean", operation: f.operation, tools, ...(names ? { names } : {}), ...s };
       }
       case "draft": return { id: f.id, op: "draft", faces: f.faces, angle: f.angle, pull: f.pull, neutral: f.neutral, ...s };
       case "split": {
@@ -364,28 +432,32 @@ export function stepsOf(root: string, d: NiulangData, body: string, tree: BodyTr
           const src = d.features.get(f.of.feature)?.value;
           if (!src || src.feature !== "split" || src.deleted) throw new NotFound(`${f.title}: no split "${f.of.feature}" in body ${f.of.body} to take the other side of`);
           const base = pieces.get(f.id);
-          if (!skip && !base) throw new Error(`${f.title}: ${src.title} in body ${f.of.body} has nothing before it to split`);
+          if (!skip && !base && tree.bodyKind !== "mesh") throw new Error(`${f.title}: ${src.title} in body ${f.of.body} has nothing before it to split`);
           return { id: f.id, op: "split", plane: splitPlane(d, src), keep: src.keep === "front" ? "back" : "front", ...(base ? { base } : {}), ...s };
         }
         return { id: f.id, op: "split", plane: splitPlane(d, f), keep: f.keep, ...s };
       }
       case "sweep": {
-        if (!f.path && !f.helix) throw new Error(`${f.title}: a sweep needs a path sketch or a helix`);
-        return { id: f.id, op: "sweep", profile: sketch(f.profile), ...(f.path ? { path: sketch(f.path) } : {}), ...(f.helix ? { helix: f.helix } : {}), subtractive: f.subtractive, ...s };
+        if (!f.path && !f.paths && !f.points && !f.helix) throw new Error(`${f.title}: a sweep needs a path sketch or a helix`);
+        return {
+          id: f.id, op: "sweep", profile: sketch(f.profile), ...(f.path ? { path: sketch(f.path) } : {}), ...(f.helix ? { helix: f.helix } : {}), subtractive: f.subtractive,
+          ...(f.paths ? { paths: f.paths.map(sketch) } : {}), ...(f.points ? { points: f.points } : {}), ...(f.twist ? { twist: f.twist } : {}), ...(f.endScale !== undefined && f.endScale !== 1 ? { endScale: f.endScale } : {}), ...(f.guide ? { guide: sketch(f.guide) } : {}), ...s,
+        };
       }
-      case "pattern": return { id: f.id, op: "pattern", pattern: f.pattern, features: f.features, occurrences: f.occurrences, ...(f.path ? { path: sketch(f.path) } : {}), align: f.align, ...(f.positions ? { positions: f.positions } : {}), ...(f.direction ? { direction: f.direction } : {}), ...(f.length !== undefined ? { length: f.length } : {}), ...(f.axisRef ? { axis: datumAxis({ ref: f.axisRef }, f.title) } : f.axis ? { axis: f.axis } : {}), angle: f.angle, ...(f.plane ? { plane: f.plane } : {}), ...s };
-      case "loft": return { id: f.id, op: "loft", sections: f.sections.map(sketch), ruled: f.ruled, closed: f.closed, subtractive: f.subtractive, ...s };
+      case "pattern": return { id: f.id, op: "pattern", pattern: f.pattern, features: f.features, occurrences: f.occurrences, ...(f.path ? { path: sketch(f.path) } : {}), align: f.align, ...(f.positions ? { positions: f.positions } : {}), ...(f.direction ? { direction: f.direction } : {}), ...(f.length !== undefined ? { length: f.length } : {}), ...(f.axisEdge ? { axisEdge: f.axisEdge } : f.axisRef ? (live(f.axisRef, i) ? { axisRef: f.axisRef } : { axis: datumAxis({ ref: f.axisRef }, f.title) }) : f.axis ? { axis: f.axis } : {}), angle: f.angle, ...(f.planeRef ? (live(f.planeRef, i) ? { planeRef: f.planeRef } : { plane: refPlane(d, f.planeRef, f.title) }) : f.plane ? { plane: f.plane } : {}), ...(f.whole ? { whole: true } : {}), ...s };
+      case "loft": return { id: f.id, op: "loft", sections: f.sections.map(section), ruled: f.ruled, closed: f.closed, subtractive: f.subtractive, ...(f.guides ? { guides: f.guides.map(sketch) } : {}), ...(f.squareStart !== undefined ? { squareStart: f.squareStart } : {}), ...(f.squareEnd !== undefined ? { squareEnd: f.squareEnd } : {}), ...s };
       case "shell": return { id: f.id, op: "shell", faces: f.faces, thickness: f.thickness, outward: f.outward, ...s };
       case "fillet": return { id: f.id, op: "fillet", edges: f.edges, radius: f.radius, ...(f.radius2 !== undefined ? { radius2: f.radius2 } : {}), ...(f.from ? { from: f.from } : {}), ...s };
       case "face-fillet": return { id: f.id, op: "face-fillet", faces: f.faces, radius: f.radius, ...s };
       case "rib": return { id: f.id, op: "rib", sketch: sketch(f.sketch), thickness: f.thickness, side: f.side, flip: f.flip, ...s };
-      case "thicken": return { id: f.id, op: "thicken", faces: f.faces, thickness: f.thickness, side: f.side, ...s };
+      case "thicken": return { id: f.id, op: "thicken", faces: f.faces, thickness: f.thickness, side: f.side, ...(f.surface ? { surface: sheetOf(f.surface) } : {}), ...(f.result === "surface" ? { result: f.result } : {}), ...s };
       case "chamfer": return { id: f.id, op: "chamfer", edges: f.edges, chamferType: f.chamferType, size: f.size, size2: f.size2, angle: f.angle, flip: f.flip, ...s };
       case "imported": {
         // The engine has no files: the original STEP's text (D0049), and the refs it had when it was imported.
-        const at = importedStepAt(root, f.step);
+        const at = importedStepAt(root, f.step, f.mesh ? f.stepHash : undefined);
         if (!at) throw new NotFound(`${f.title} (${f.id}) imports ${f.step}, which isn't there any more`);
         const abs = join(root, at);
+        if (f.mesh) return { id: f.id, op: "imported", step: "", ...s }; // a mesh (0247): mesh-build.ts reads it
         return { id: f.id, op: "imported", step: readFileSync(abs, "utf8"), ...(f.names ? { names: f.names } : {}), ...s };
       }
       case "direct": return { id: f.id, op: "direct", kind: f.op, faces: f.faces, params: f.params, ...s };
@@ -393,19 +465,22 @@ export function stepsOf(root: string, d: NiulangData, body: string, tree: BodyTr
       // sheet is kept under in the engine (a trim's result under the trimmed surface's).
       case "surface-extrude": return { id: f.id, op: "surface-extrude", sketch: sketch(f.sketch), length: f.length, ...(f.length2 !== undefined ? { length2: f.length2 } : {}), sideType: f.sideType, reversed: f.reversed, ...s };
       case "surface-revolve": {
-        const r = revolveAxis(d, f, datumAxis);
-        return { id: f.id, op: "surface-revolve", sketch: sketch(f.sketch), axis: r, angle: f.angle, ...(f.angle2 !== undefined ? { angle2: f.angle2 } : {}), sideType: f.sideType, reversed: f.reversed, ...s };
+        const picked: PickedAxis = "edge" in f.axis ? { axisEdge: f.axis.edge } : "ref" in f.axis && live(f.axis.ref, i) ? { axisRef: f.axis.ref } : {};
+        const r = picked.axisEdge || picked.axisRef ? {} : { axis: revolveAxis(d, f, datumAxis) };
+        return { id: f.id, op: "surface-revolve", sketch: sketch(f.sketch), ...r, ...picked, angle: f.angle, ...(f.angle2 !== undefined ? { angle2: f.angle2 } : {}), sideType: f.sideType, reversed: f.reversed, ...s };
       }
       case "fill": return { id: f.id, op: "fill", edges: f.edges.map(curve), ...s };
       case "ruled": return { id: f.id, op: "ruled", curves: [curve(f.curves[0]), curve(f.curves[1])], orientation: f.orientation, ...s };
       case "boundary": return { id: f.id, op: "boundary", curves: f.curves.map(curve), style: f.style, ...s };
       case "trim": {
         const pick = { ...(f.at ? { at: f.at } : {}), remove: f.remove, ...(f.keep ? { keep: f.keep } : {}) };
+        if (f.extend !== undefined) return { id: f.id, op: "trim", surface: sheetOf(f.surface), extend: f.extend, ...(f.at ? { at: f.at } : {}), ...s };
         if (f.by) return { id: f.id, op: "trim", surface: sheetOf(f.surface), by: sheetOf(f.by), ...pick, ...s };
         if (!f.byBody) throw new Error(`${f.title}: a trim needs a surface or a body to trim by`);
         // By a body's solid (Niulang D0205): this body's as built so far; another body's as last built (its STEP, as a boolean's).
         if (f.byBody === f.body) return { id: f.id, op: "trim", surface: sheetOf(f.surface), solid: "self", ...pick, ...s };
         const ob = d.bodies.get(f.byBody);
+        if (ob) exactOnly(ob.value, "trimming by a body");
         if (!ob) throw new NotFound(`${f.title} (${f.id}) trims by body "${f.byBody}", which isn't in the knowledge base`);
         const abs = join(root, ob.step);
         if (!existsSync(abs)) throw new NotFound(`${f.title} (${f.id}) trims by body "${f.byBody}", whose STEP (${ob.step}) isn't built yet`);
@@ -429,6 +504,7 @@ function revolveAxis(d: NiulangData, f: Extract<Feature, { feature: "surface-rev
   const at = (u: number, v: number): [number, number, number] => [0, 1, 2].map((i) => fr.origin[i]! + u * fr.x[i]! + v * fr.y[i]!) as [number, number, number];
   if ("sketchAxis" in f.axis) return { origin: fr.origin as [number, number, number], dir: (f.axis.sketchAxis === "h" ? fr.x : fr.y) as [number, number, number] };
   if ("ref" in f.axis || "points" in f.axis) return datumAxis(f.axis, f.title);
+  if ("edge" in f.axis) throw new Error(`${f.title}: a picked edge's axis is worked out on the body`); // stepsOf passes it on
   const id = f.axis.element;
   const e = solved.elements.find((x) => x.id === id) ?? solved.external.find((x) => x.id === id);
   if (!e || e.type !== "line") throw new Error(`${f.title}: its axis "${id}" isn't a line of sketch ${f.sketch}`);
@@ -438,11 +514,24 @@ function revolveAxis(d: NiulangData, f: Extract<Feature, { feature: "surface-rev
   return { origin: a, dir: [(b[0] - a[0]) / n, (b[1] - a[1]) / n, (b[2] - a[2]) / n] as [number, number, number] };
 }
 
+/** A flat face's plane as last found, by its ref. */
+function refPlane(d: NiulangData, ref: string, title: string): { origin: [number, number, number]; normal: [number, number, number] } {
+  const r = d.refs.get(ref)?.value;
+  if (!r) throw new NotFound(`${title}: no named face "${ref}" for its plane`);
+  if (r.geometry.type !== "plane") throw new Error(`${title}: ${r.name} isn't flat (it's ${r.geometry.type}); pick a flat face`);
+  return { origin: r.geometry.origin as [number, number, number], normal: r.geometry.normal as [number, number, number] };
+}
+
+/** How a pad or pocket ends and leans (Niulang 0240), only what is set. */
+function ending(f: { type: string; upTo?: string | undefined; taper?: number | undefined; taper2?: number | undefined; onto?: string | undefined }) {
+  return { ...(f.onto ? { onto: f.onto } : {}), ...(f.type === "up-to-face" && f.upTo ? { upTo: f.upTo } : {}), ...(f.taper ? { taper: f.taper } : {}), ...(f.taper2 !== undefined ? { taper2: f.taper2 } : {}) };
+}
+
 /** A split's plane in model mm (Niulang D0155): given, or a flat face's (its ref's geometry), moved `offset` along the normal. */
 export function splitPlane(d: NiulangData, f: Extract<Feature, { feature: "split" }>): { origin: [number, number, number]; normal: [number, number, number] } {
   let p = f.plane;
   if (!p && f.face) {
-    const r = d.refs.get(f.face)?.value ?? [...d.refs.values()].find((x) => x.value.name === f.face)?.value;
+    const r = refNamed(d, f.face, [f.body]) ?? [...d.refs.values()].find((x) => x.value.name === f.face)?.value;
     if (!r) throw new NotFound(`${f.title}: no named face "${f.face}" for its plane`);
     if (r.geometry.type !== "plane") throw new Error(`${f.title}: ${r.name} isn't flat (it's ${r.geometry.type}); pick a flat face or give a plane`);
     p = { origin: r.geometry.origin as [number, number, number], normal: r.geometry.normal as [number, number, number] };
@@ -487,7 +576,7 @@ function linksToRefs(d: NiulangData, root: string): (ref: string, name: string, 
   ];
   // Everything else as text (facts, holes, notes); the files read above, refs.json and the STEPs aren't.
   // 3d.jsonl / assembly.jsonl hold those nodes since kbSchemaVersion 7 (e18); derived/ (builds.json) is output.
-  const skip = /(^|\/)(refs|features|sketches|mates|interfaces)\.json$|(^|\/)(3d|assembly)\.jsonl$|(^|\/)derived\/|\.(step|stp|kicad_pcb|kicad_sch|pdf|png|jpe?g)$/i;
+  const skip = /(^|\/)(refs|features|sketches|mates|interfaces)\.json$|(^|\/)(3d|assembly)\.jsonl$|(^|\/)derived\/|\.(step|stp|stl|obj|3mf|kicad_pcb|kicad_sch|pdf|png|jpe?g)$/i;
   const texts = listFiles(root, readConfig(root)).filter((e) => !e.path.startsWith("_kb/") && !skip.test(e.path) && e.size < 2_000_000).map((e) => {
     try { return readFileSync(join(root, e.path), "utf8"); } catch { return ""; }
   });
@@ -497,6 +586,9 @@ function linksToRefs(d: NiulangData, root: string): (ref: string, name: string, 
     return structured.some((n) => n.owner !== owner && n.s.some((x) => hit(x, n.byName))) || texts.some((t) => t.includes(ref));
   };
 }
+
+/** Features that can be a body's first solid. */
+const STARTS_A_BODY = new Set(["pad", "revolve", "loft", "sweep", "base-flange", "surface-extrude", "surface-revolve", "boolean"]);
 
 export function bodyCommands(ctx: BodyContext) {
   const { write } = ctx;
@@ -514,9 +606,10 @@ export function bodyCommands(ctx: BodyContext) {
     if (!t) throw new NotFound(`no body "${body}" with features (bodies with features: ${[...d.trees.keys()].join(", ") || "none"})`);
     return t;
   }
-  function featureOf(d: NiulangData, id: string) {
-    const f = d.features.get(id) ?? [...d.features.values()].find((x) => x.value.title.toLowerCase() === id.toLowerCase() && !x.value.deleted);
-    if (!f || f.value.deleted) throw new NotFound(`no feature "${id}" (features: ${[...d.features.values()].filter((x) => !x.value.deleted).map((x) => `${x.value.id} "${x.value.title}"`).join(", ") || "none"})`);
+  /** By id or title; a title that fits several is refused with their ids (by-name.ts). `body`: only its features, except by id. */
+  function featureOf(d: NiulangData, id: string, body?: string) {
+    const f = featureNamed(d, id, body);
+    if (!f) throw new NotFound(`no feature "${id}" (features: ${[...d.features.values()].filter((x) => !x.value.deleted).map((x) => `${x.value.id} "${x.value.title}"`).join(", ") || "none"})`);
     return f;
   }
   /** The view folder a tree's files are in (`<cell>/views/3d`; `mechanical/` before kbSchemaVersion 6). */
@@ -562,11 +655,11 @@ export function bodyCommands(ctx: BodyContext) {
       const status: StepResult = steps.get(f.id) ?? { feature: f.id, status: planned?.skip ?? "waiting", ...(planned?.skip ? {} : { error: "not built yet" }) };
       const sk = "sketch" in f ? d.sketches.get(f.sketch)?.value : undefined;
       const refs = [...owners].filter(([, o]) => o === f.id).map(([r]) => r).sort();
-      const how = status.status === "ok" ? `ok${status.delta !== undefined ? `, ${status.delta >= 0 ? "+" : "−"}${r1(Math.abs(status.delta))} mm³` : ""}` : `${status.status}${status.error ? `: ${status.error}` : ""}`;
+      const how = status.status === "ok" ? `ok${status.delta !== undefined ? `, ${status.delta >= 0 ? "+" : "−"}${r1(Math.abs(status.delta))} mm³` : ""}${status.note ? `, ${status.note}` : ""}` : `${status.status}${status.error ? `: ${status.error}` : ""}`;
       const prop = f.proposal ? ` [proposed ${f.proposal.action} by ${f.proposal.by}${f.proposal.reason ? `: ${f.proposal.reason}` : ""}]` : "";
       return {
         feature: f, index: i + 1, status, sketch: sk, uses: dependsOn(f, owners, sits), usedBy: users.get(f.id) ?? [], refs,
-        text: `${i + 1}. ${f.title}${f.typeName && f.typeName !== f.title ? ` · ${f.typeName}` : ""} (${f.id}, ${FEATURE_WORDS[f.feature]}) ${describeFeature(f)}${f.exprs && Object.keys(f.exprs).length ? ` (${exprWords(f.exprs, node(f))})` : ""}${f.suppressed ? ", suppressed" : ""}${f.feature === "base-flange" ? baseFlangeTechText(ctx.root, f, sheet) : ""}: ${how}${prop}${f.reasons.length ? ` (${reasonWords(f)})` : ""}`,
+        text: `${i + 1}. ${f.title}${f.typeName && f.typeName !== f.title ? ` · ${f.typeName}` : ""} (${f.id}, ${FEATURE_WORDS[f.feature]}) ${refWords(describeFeature(f), (x) => d.refs.get(x)?.value.name)}${f.tolerances ? `, ${toleranceRow(d, f)}` : ""}${f.exprs && Object.keys(f.exprs).length ? ` (${exprWords(f.exprs, node(f))})` : ""}${f.suppressed ? ", suppressed" : ""}${f.feature === "base-flange" ? baseFlangeTechText(ctx.root, f, sheet) : ""}: ${how}${prop}${f.reasons.length ? ` (${reasonWords(f)})` : ""}`,
       };
     });
     const tipAt = t.value.tip ? order.findIndex((f) => f.id === t.value.tip) : -1;
@@ -664,12 +757,20 @@ export function bodyCommands(ctx: BodyContext) {
     const { plan, steps } = stepsOf(ctx.root, d, body, t.value, pieces);
     lap("plan");
     const info = await e.call("info", {}, { by });
+    const isMesh = t.value.bodyKind === "mesh"; // cut and joined as triangles, its file an OBJ (Niulang 0247)
     // What the engine is doing (batch 33 c4): per feature and per pattern copy, in the job list and in body.get.
     const token = Symbol(body);
     const marks = building.get(body) ?? new Map<symbol, { since: number; text?: string; fraction?: number }>();
     building.set(body, marks);
     marks.set(token, { since: performance.now() });
-    const r = await e.call("build", { steps }, { by, label: `build ${body}`, onProgress: (p) => { const m = marks.get(token); if (m) marks.set(token, { ...m, ...p }); } }).finally(() => {
+    const onProgress = (p: { fraction?: number; text?: string }) => { const m = marks.get(token); if (m) marks.set(token, { ...m, ...p }); };
+    let made: MeshBuildOutput | undefined;
+    const exact = () => e.call("build", { steps }, { by, label: `build ${body}`, onProgress });
+    const asMesh = async (): Promise<Awaited<ReturnType<typeof exact>>> => {
+      made = await meshOf(d, t, plan, steps, by, e, onProgress);
+      return { steps: made.steps, names: made.names, unnamed: made.unnamed };
+    };
+    const r = await (isMesh ? asMesh() : exact()).finally(() => {
       marks.delete(token);
       if (!marks.size && building.get(body) === marks) building.delete(body);
     });
@@ -677,6 +778,7 @@ export function bodyCommands(ctx: BodyContext) {
     let stepText: string | undefined;
     let mesh: Mesh | undefined;
     try {
+      if (made) stepText = made.obj;
       if (r.shape) stepText = (await e.call("exportStep", { shape: r.shape }, { by, label: `STEP of ${body}` })).step;
       lap("step");
       // The 3D view's mesh from the engine (Niulang D0113), meshed as the view's STEP reader did (occt-import-js
@@ -698,6 +800,7 @@ export function bodyCommands(ctx: BodyContext) {
       mkdirSync(join(ctx.root, dirOf(stepPath)), { recursive: true });
       const bytes = new TextEncoder().encode(stepText);
       ctx.touch?.(stepPath);
+      if (isMesh) keepMeshRecord(stepPath);
       writeFileSync(join(ctx.root, stepPath), bytes);
       hash = hashBytes(bytes);
       const meshPath = join(ctx.root, `${stepPath}${MESH_FILE_SUFFIX}`);
@@ -730,10 +833,9 @@ export function bodyCommands(ctx: BodyContext) {
     const refChanges: RefChange[] = [];
     for (const n of r.names) {
       const prev = d.refs.get(n.ref)?.value;
-      const role = refRole(n.feature, n.ref);
       const next = {
         id: n.ref, kind: "named-ref", is: { ref: n.ref },
-        name: prev?.name ?? featureRefName(titles.get(n.feature) ?? n.feature, role?.role ?? "side", role?.element),
+        name: prev?.name ?? defaultRefName(d, titles.get(n.feature) ?? n.feature, n.feature, n.ref, titles),
         aliases: prev?.aliases ?? [], body, role: prev?.role ?? "other", geometry: n.geometry, faces: n.faces,
         // Links people or other features made (an interface, a hole) stay; body and feature are this build's.
         about: [...(((prev ? node(prev).about : undefined) ?? []) as { subject?: string }[]).filter((a) => !a.subject?.startsWith("body:") && !a.subject?.startsWith("feature:")), { subject: `body:${body}` }, { subject: `feature:${n.feature}` }],
@@ -757,6 +859,8 @@ export function bodyCommands(ctx: BodyContext) {
       named.add(m.ref);
     }
     const owners = ownersOf(d, body, order.map((f) => f.id));
+    // A face a person named on a mesh has no feature until the next build: gone in that one, it is lost too (Niulang 0247).
+    if (isMesh) for (const x of d.refs.values()) if (x.value.body === body && x.value.faces.length && !owners.has(x.value.id)) owners.set(x.value.id, order[0]!.id);
     let linked: ((ref: string, name: string, owner: string) => boolean) | undefined;
     const feats = new Map(order.map((x) => [x.id, x] as const));
     for (const [ref, f] of owners) {
@@ -765,7 +869,7 @@ export function bodyCommands(ctx: BodyContext) {
       if (!x) continue;
       // Made and lost inside an agent's unkept proposal, unused and never renamed: dropped, not lost (Niulang D0108).
       const owner = feats.get(f);
-      if (owner?.proposal?.action === "add" && !x.value.aliases.length && x.value.name === featureRefName(owner.title, refRole(f, ref)?.role ?? "side", refRole(f, ref)?.element)
+      if (owner?.proposal?.action === "add" && !x.value.aliases.length && x.value.name === defaultRefName(d, owner.title, f, ref, titles)
         && !(linked ??= linksToRefs(d, ctx.root))(ref, x.value.name, f)) {
         refChanges.push({ ref, change: "dropped", faces: 0, text: `${x.value.name}: made and lost within the unkept ${owner.title} proposal, unused; dropped` });
         if (!derivedOnly) removeRef(x.file, ref, by);
@@ -777,20 +881,29 @@ export function bodyCommands(ctx: BodyContext) {
       writes.push({ path: x.file, node: { ...node(x.value), lost: true } });
     }
 
+    const started = made ? d.features.get(order[0]!.id) : undefined;
+    if (started?.value.feature === "imported" && Object.entries(made!.pins).some(([k, v]) => JSON.stringify((started.value as { names?: Record<string, unknown> }).names?.[k]) !== JSON.stringify(v))) writes.push({ path: started.file, node: { ...node(started.value), names: { ...started.value.names, ...made!.pins } } });
     lap("refs");
     // The body sidecar and the tree's result.
     const prevBody = d.bodies.get(body)?.value;
     if (stepText) {
       const it = t.item ? d.items.get(t.item) : undefined;
       const first = order[0];
-      writes.push({ path: `${stepPath}.json`, node: { id: body, kind: "mechanical-body", schemaVersion: 1, is: { body }, title: prevBody?.title ?? t.value.bodyTitle ?? `${it?.value.title ?? t.item ?? body}${first ? ` (${first.title})` : ""}`, units: "mm", stepHash: hash, about: prevBody?.about?.length ? prevBody.about : t.value.bodyAbout?.length ? t.value.bodyAbout : [{ subject: `feature:${first?.id ?? body}` }] } });
+      writes.push({ path: `${stepPath}.json`, node: { id: body, kind: "mechanical-body", schemaVersion: isMesh ? BODY_MESH_VERSION : 1, is: { body }, ...(isMesh ? { mesh: { format: "obj", unit: "mm" } } : {}), title: prevBody?.title ?? t.value.bodyTitle ?? `${it?.value.title ?? t.item ?? body}${first ? ` (${first.title})` : ""}`, units: "mm", stepHash: hash, about: prevBody?.about?.length ? prevBody.about : t.value.bodyAbout?.length ? t.value.bodyAbout : [{ subject: `feature:${first?.id ?? body}` }] } });
     }
     const failed = r.steps.find((s) => s.status === "failed" || s.status === "not-built");
+    // The engine's words with the faces by name (Niulang 0240): as the tree, the failure window and agents say them.
+    const sayRef = (ref: string): string | undefined => {
+      const known = d.refs.get(ref)?.value.name;
+      if (known) return known;
+      const f = [...titles.keys()].filter((id) => ref.startsWith(`ref-${id}-`)).sort((a, b) => b.length - a.length)[0];
+      return f ? defaultRefName(d, titles.get(f)!, f, ref, titles) : undefined;
+    };
     const result = {
-      status: !r.shape ? "empty" : failed ? "failed" : "ok",
-      ...(r.props ? { volume: r.props.volume, area: r.props.area, faces: r.props.faces, edges: r.props.edges, vertices: r.props.vertices, bbox: r.props.bbox } : {}),
-      engine: `${info.engine}: ${info.build}, OCCT ${info.occt ?? "?"}`,
-      steps: r.steps.map((s) => (s.status === "waiting" && failed ? { ...s, error: `not built: waits for ${titles.get(failed.feature) ?? failed.feature}, which ${failed.status === "failed" ? "failed" : "can't be built yet"}` } : s)),
+      status: !r.shape && !made ? "empty" : failed ? "failed" : "ok",
+      ...(r.props ? { volume: r.props.volume, area: r.props.area, faces: r.props.faces, edges: r.props.edges, vertices: r.props.vertices, bbox: r.props.bbox } : made ? made.props : {}),
+      engine: `${isMesh ? "manifold-3d 3.5.5, on shapes from " : ""}${info.engine}: ${info.build}, OCCT ${info.occt ?? "?"}`,
+      steps: r.steps.map((s) => (s.status === "waiting" && failed ? { ...s, error: `not built: waits for ${titles.get(failed.feature) ?? failed.feature}, which ${failed.status === "failed" ? "failed" : "can't be built yet"}` } : s.error ? { ...s, error: refWords(s.error, sayRef) } : s)),
       refChanges, unnamed: r.unnamed, ...(r.failedEdges ? { failedEdges: r.failedEdges } : {}), ...(r.surfaces?.length ? { surfaces: r.surfaces } : {}),
     };
     // The tree as it is now: a command may have changed it (an order, a mark) while this one built (D0113).
@@ -823,7 +936,7 @@ export function bodyCommands(ctx: BodyContext) {
     const e = await ctx.engine();
     let n = 0;
     for (const t of d.trees.values()) {
-      if (t.item !== item || !t.value.features.length || building.has(t.value.body)) continue;
+      if (t.item !== item || !t.value.features.length || t.value.bodyKind === "mesh" || building.has(t.value.body)) continue;
       try {
         const { steps } = stepsOf(ctx.root, d, t.value.body, t.value);
         const r = await e.call("build", { steps }, { label: `engine: warm-up, ${t.value.body}` });
@@ -834,6 +947,86 @@ export function bodyCommands(ctx: BodyContext) {
       }
     }
     return n;
+  }
+
+  /** Whether a body is a mesh: one brought in, or one with a history on it (Niulang 0247). */
+  const meshBody = (d: NiulangData, body: string): boolean => !!d.bodies.get(body)?.value.mesh || d.trees.get(body)?.value.bodyKind === "mesh";
+
+  /** A mesh that can be cut or joined: closed. Said before anything is written. */
+  async function closedMesh(d: NiulangData, body: string, mendedBy?: Record<string, unknown>): Promise<void> {
+    const b = d.bodies.get(body);
+    if (!b?.value.mesh || !existsSync(join(ctx.root, b.step))) return;
+    const { about } = await readStep(join(ctx.root, b.step));
+    // A mend or fewer triangles, this one or one its history has (and that failed), is what puts these two right (Niulang 0249).
+    const acts = [mendedBy, ...(d.trees.get(body)?.value.features ?? []).map((id) => d.features.get(id)?.value).filter((f) => f && !f.deleted && !f.suppressed)].map((f) => (f?.feature === "direct" ? f.op : undefined));
+    if (!about?.closed && !acts.includes("mend-body")) throw new Error(`${b.value.title} is a mesh that isn't closed (${openWords(about)}), so it has no inside to cut into or add to. Mend it first (right-click it, Mend mesh), or in the program it came from`);
+    if (about && about.triangles > MESH_EDIT_TRIANGLES && !acts.includes("thin-body")) throw new Error(`${b.value.title} has ${about.triangles} triangles; the most that can be worked on is ${MESH_EDIT_TRIANGLES}. Make them fewer first (right-click it, Fewer triangles), or in the program it came from`);
+  }
+
+  /** The file a mesh's history starts from: there, and the very one that came in. Else in words, before anything is written (Niulang 0247). */
+  function originalOf(d: NiulangData, body: string): string | undefined {
+    const t = d.trees.get(body)?.value;
+    const first = t?.bodyKind === "mesh" ? t.features.map((id) => d.features.get(id)?.value).find((f) => f && !f.deleted) : undefined;
+    if (first?.feature !== "imported") return undefined;
+    const at = importedStepAt(ctx.root, first.step, first.stepHash);
+    if (!at) throw new NotFound(`${first.title} (${first.id}) imports ${first.step}, which isn't there any more`);
+    if (first.stepHash && hashBytes(readFileSync(join(ctx.root, at))) !== first.stepHash) throw new Error(`${at} isn't the file that was imported: it has changed since, so what was cut into it may no longer fit. Put the old file back, or import the new one as a part of its own`);
+    return at;
+  }
+
+  /** A feature on a mesh, checked before anything is written (Niulang 0247). */
+  async function meshFeature(d: NiulangData, body: string, f: Record<string, unknown>): Promise<void> {
+    const sketch = typeof f.sketch === "string" ? d.sketches.get(f.sketch)?.value : undefined;
+    const why = meshRefusal(f, sketch);
+    if (why) throw new Error(why);
+    originalOf(d, body);
+    await closedMesh(d, body, f);
+    if (f.feature !== "boolean") return;
+    for (const x of (f.bodies as string[] | undefined) ?? []) {
+      if (x === body) throw new Error(`a body can't ${String(f.operation)} itself`);
+      if (!d.bodies.has(x)) throw new NotFound(`no body "${x}" (bodies: ${[...d.bodies.keys()].join(", ") || "none"})`);
+      await closedMesh(d, x);
+    }
+  }
+
+  /** A mesh body's build (mesh-build.ts) with what it needs from the knowledge base. */
+  async function meshOf(d: NiulangData, t: Pick<ReturnType<typeof treeOf>, "value">, plan: ReturnType<typeof stepsOf>["plan"], steps: BuildStep[], by: string, e: Engine, onProgress: (p: { fraction?: number; text?: string }) => void, only?: Pick<MeshBuildInput, "ask" | "refs">): Promise<MeshBuildOutput> {
+    const body = t.value.body, first = plan[0]?.feature;
+    const at = originalOf(d, body);
+    let before: MeshBuildInput["before"], copied: MeshBuildInput["copied"];
+    if (first?.feature === "split" && first.of) {
+      // The other side of another mesh's split (Niulang 0249): that mesh built up to it, and the split's plane as it is there.
+      const src = d.trees.get(first.of.body)?.value, cut = d.features.get(first.of.feature)?.value, k = src?.features.indexOf(first.of.feature) ?? -1;
+      if (!src || k < 1 || cut?.feature !== "split") throw new Error(`${first.title}: ${first.of.body} has nothing before its split to take the other side of`);
+      const { tip: _tip, ...rest } = src, upTo = { ...rest, tip: src.features[k - 1]! } as BodyTree, s = stepsOf(ctx.root, d, src.body, upTo);
+      const r = await meshOf(d, { value: upTo }, s.plan, s.steps, by, e, () => undefined, { ...(cut.face ? { ask: refNamed(d, cut.face, [src.body])?.id ?? cut.face } : {}), refs: [] });
+      const bad = r.steps.find((x) => x.status === "failed" || x.status === "waiting");
+      if (bad) throw new Error(`${first.title}: ${src.body} isn't whole before its split (${bad.error ?? bad.status})`);
+      const p = r.asked ?? splitPlane(d, cut), l = Math.hypot(...p.normal);
+      before = { obj: r.obj, plane: r.asked && cut.offset ? { ...p, origin: p.origin.map((x, i) => x + (cut.offset * p.normal[i]!) / l) as [number, number, number] } : p };
+    } else if (first?.feature === "boolean") {
+      const of = first.bodies[0];
+      copied = [...d.refs.values()].filter((r) => r.value.body === of && !r.value.lost && r.value.faces.length).map((r) => ({ ref: `ref-${first.id}-${r.value.id.replace(/^ref-/, "")}`, faces: r.value.faces }));
+    } else if (!at) throw new Error(`${body} is a mesh, but its history doesn't start with the file it came as`);
+    const owners = ownersOf(d, body, plan.map((p) => p.feature.id));
+    const last = d.bodies.get(body);
+    return buildMeshBody({
+      root: ctx.root, engine: e, by, plan, steps, ...(at ? { original: join(ctx.root, at) } : {}), before, copied, onProgress,
+      other: (id) => { const b = d.bodies.get(id); if (!b) throw new NotFound(`body "${id}" isn't in the knowledge base`); return { file: join(ctx.root, b.step), mesh: !!b.value.mesh, title: b.value.title }; },
+      refs: [...d.refs.values()].filter((r) => r.value.body === body).map((r) => ({ ref: r.value, owner: owners.get(r.value.id) })),
+      ...(only?.ask ? { ask: only.ask } : {}),
+      ...(last && /\/derived\/[^/]+\.obj$/.test(last.step) ? { previous: join(ctx.root, last.step) } : {}),
+    });
+  }
+
+  /** The record beside a built mesh says how it is read; it must say so before anything reads the new file. */
+  function keepMeshRecord(stepPath: string): void {
+    const abs = join(ctx.root, `${stepPath}.json`), text = readTextOrUndefined(abs);
+    if (text === undefined) return; // read as mm without one
+    const rec = JSON.parse(text) as { mesh?: { format?: string; unit?: string } };
+    if (rec.mesh?.format === "obj" && rec.mesh.unit === "mm") return;
+    ctx.touch?.(`${stepPath}.json`);
+    writeFileSync(abs, `${JSON.stringify({ ...rec, mesh: { format: "obj", unit: "mm" } }, null, 2)}\n`);
   }
 
   /** Bodies being rebuilt because one they use changed: a chain stops at a body already in it (two bodies using each other). */
@@ -859,6 +1052,7 @@ export function bodyCommands(ctx: BodyContext) {
    */
   async function piecesFor(d: NiulangData, tree: BodyTree, by: string, e: Engine): Promise<Map<string, string>> {
     const out = new Map<string, string>();
+    if (tree.bodyKind === "mesh") return out; // meshOf makes it (Niulang 0249)
     for (const id of tree.features) {
       const f = d.features.get(id)?.value;
       if (!f || f.deleted || f.feature !== "split" || !f.of || f.suppressed) continue;
@@ -890,7 +1084,8 @@ export function bodyCommands(ctx: BodyContext) {
     if (reason) out.reasons = [...((f.reasons as unknown[] | undefined) ?? old?.reasons ?? []), { text: reason, by, at: now(), action, ...(proposes(by) ? { proposed: true } : {}) }];
     if (proposes(by)) {
       const prior = old?.proposal;
-      const before = prior?.before ?? (old && prior?.action !== "add" ? (() => { const { proposal: _p, provenance: _v, ...rest } = node(old); return rest; })() : undefined);
+      // A waiting tolerance's `before` is only good for its tolerance (a person may have changed the rest since, Niulang 0246).
+      const before = old && prior?.fields ? (({ provenance: _v, ...rest }) => rest)(dropTolerances(old)) : prior?.before ?? (old && prior?.action !== "add" ? (() => { const { proposal: _p, provenance: _v, ...rest } = node(old); return rest; })() : undefined);
       out = { ...out, proposal: { action: prior?.action === "add" ? "add" : action, by, at: now(), ...(o.reason ? { reason: o.reason } : prior?.reason ? { reason: prior.reason } : {}), inferred: o.inferred ?? prior?.inferred ?? [], ...(before ? { before } : {}) } };
     }
     Feature.parse({ ...out, provenance: { by } }); // readable errors before anything is written
@@ -899,13 +1094,13 @@ export function bodyCommands(ctx: BodyContext) {
 
 
   /** A sketch for a feature: an existing id, or a draft written to sketches.json (keeping `keepId` when redoing). */
-  async function sketchFor(d: NiulangData, item: string, mech: string, raw: unknown, by: string, keepId?: string, open = false): Promise<string> {
+  async function sketchFor(d: NiulangData, item: string, mech: string, raw: unknown, by: string, keepId?: string, open: boolean | "section" = false): Promise<string> {
     if (typeof raw === "string") {
       if (!d.sketches.has(raw)) throw new NotFound(`no sketch "${raw}" (sketches: ${[...d.sketches.keys()].join(", ") || "none"})`);
       return raw;
     }
     const sk = solvedSketch(d, parseSketch({ id: keepId ?? `sketch-${slug(item)}-${d.sketches.size + 1}`, ...(raw as object) }), "the sketch");
-    if (!open) profileOf(sk); // readable errors before anything is written (D0028); a sweep's path is open (D0147)
+    if (open === "section" ? !sketchPoint(sk) : !open) profileOf(sk); // readable errors before anything is written (D0028); a sweep's path is open (D0147)
     ctx.ensureCollection(viewFileIn(ctx.root, mech, "sketches.json"));
     await write(viewFileIn(ctx.root, mech, "sketches.json"), { ...sk, provenance: undefined } as unknown as Record<string, unknown>, by);
     return sk.id;
@@ -913,8 +1108,7 @@ export function bodyCommands(ctx: BodyContext) {
 
   /** A ref by id, or by name (or alias) on a body; NotFound with the body's refs in words. */
   function refOf(d: NiulangData, x: string, body?: string) {
-    const low = x.toLowerCase();
-    const r = d.refs.get(x)?.value ?? [...d.refs.values()].map((y) => y.value).find((y) => (!body || y.body === body) && (y.name.toLowerCase() === low || y.aliases.some((a) => a.toLowerCase() === low)));
+    const r = refNamed(d, x, body ? [body] : undefined);
     if (!r) throw new NotFound(`no ref "${x}"${body ? ` on ${body} (its refs: ${[...d.refs.values()].filter((y) => y.value.body === body).map((y) => y.value.name).join(", ") || "none"})` : ""}`);
     return r;
   }
@@ -924,25 +1118,29 @@ export function bodyCommands(ctx: BodyContext) {
    * snapshot its refs' fingerprints, and make "Imported STEP" its first feature. Written as a plain change, not a
    * proposal, even for an agent: it doesn't change the shape (the person keeps or drops the edit that needed it).
    */
-  async function importBody(body: string, by: string): Promise<BodyAnswer> {
+  async function importBody(body: string, by: string, first?: Record<string, unknown>): Promise<BodyAnswer> {
     const { data: d } = await ctx.open();
     if (d.trees.has(body)) return { ...view(d, body), refChanges: [], changed: [] };
     const b = d.bodies.get(body);
     if (!b) throw new NotFound(`no body "${body}" (bodies: ${[...d.bodies.keys()].join(", ") || "none"})`);
+    if (b.value.mesh) await closedMesh(d, body, first);
     if (!b.item) throw new Error(`${body} isn't in an item's folder, so its features would have nowhere to go`);
     const src = join(ctx.root, b.step);
     if (!existsSync(src)) throw new NotFound(`${body}'s STEP ${b.step} isn't there`);
     // The original is source, read-only: the cell's 3D view's imported/ (Qixi Q0008, M5); an earlier import's original
     // (beside the STEP, before v6) stays the original.
-    const name = `${b.step.replace(/\.(step|stp)$/i, "").split("/").pop()}.imported.step`;
+    const mesh = b.value.mesh;
+    const ext = mesh ? mesh.format : "step", bare = b.step.replace(/\.(step|stp|stl|obj|3mf)$/i, "");
+    const name = `${bare.split("/").pop()}.imported.${ext}`;
+    const built = mesh ? `${bare.split("/").pop()}.obj` : b.step.split("/").pop()!; // what is made of a mesh is an OBJ in mm (Niulang 0247)
     const itemDir = d.items.get(b.item)?.dir;
-    const beside = `${b.step.replace(/\.(step|stp)$/i, "")}.imported.step`;
+    const beside = `${bare}.imported.${ext}`;
     // A STEP already in imported/ (kbSchemaVersion 7, e18) is the original itself: no copy. Its sidecar (the body node)
     // moves to derived/, so the body built from the tree is written there and the STEP brought in stays as it came.
     const inImported = /(^|\/)imported\/[^/]+$/.test(b.step);
     const copy = inImported ? b.step : itemDir !== undefined && !existsSync(join(ctx.root, beside)) ? `${cell3dDir(itemDir)}/imported/${name}` : beside;
     if (inImported) {
-      const to = `${viewDirOf(dirOf(b.step))}/${DERIVED_DIR}/${b.step.split("/").pop()}.json`;
+      const to = `${viewDirOf(dirOf(b.step))}/${DERIVED_DIR}/${built}.json`;
       if (!existsSync(join(ctx.root, to))) {
         ctx.touch?.(b.file);
         ctx.touch?.(to);
@@ -964,15 +1162,175 @@ export function bodyCommands(ctx: BodyContext) {
     ctx.ensureCollection(viewFileIn(ctx.root, mech, "features.json"));
     const n = [...d.features.values()].filter((f) => f.item === b.item && f.value.feature === "imported").length + 1;
     const id = `${slug(b.item)}-imported-${n}`;
-    const f = { id, kind: "feature", schemaVersion: FEATURE_SCHEMA_VERSION, feature: "imported", title: "Imported STEP", typeName: nextTypeName("imported", [...d.features.values()].filter((x) => x.value.body === body).map((x) => x.value)), body, step: copy, stepHash: hash, names, about: [{ subject: `cell:${b.item}` }, { subject: `body:${body}` }] };
+    const f = { id, kind: "feature", schemaVersion: FEATURE_SCHEMA_VERSION, feature: "imported", title: mesh ? `Imported ${mesh.format.toUpperCase()}` : "Imported STEP", ...(mesh ? { mesh } : {}), typeName: nextTypeName("imported", [...d.features.values()].filter((x) => x.value.body === body).map((x) => x.value)), body, step: copy, stepHash: hash, names, about: [{ subject: `cell:${b.item}` }, { subject: `body:${body}` }] };
     Feature.parse({ ...f, provenance: { by } });
     await write(viewFileIn(ctx.root, mech, "features.json"), f, by);
     // A body brought in keeps its title and links on its tree (tracked), and where it is built: its sidecar moves to
     // derived/ with the built body (review of e18: a clone without derived/ keeps them).
-    const tree = { id: bodyTreeId(body), kind: "body-tree", schemaVersion: FEATURE_SCHEMA_VERSION, body, bodyKind: "brep", history: true, features: [id], about: [{ subject: `body:${body}` }, { subject: `cell:${b.item}` }],
-      ...(inImported ? { bodyTitle: b.value.title, ...(b.value.about?.length ? { bodyAbout: b.value.about } : {}), built: b.step.split("/").pop()! } : {}) };
+    const tree = { id: bodyTreeId(body), kind: "body-tree", schemaVersion: FEATURE_SCHEMA_VERSION, body, bodyKind: mesh ? "mesh" : "brep", history: true, features: [id], about: [{ subject: `body:${body}` }, { subject: `cell:${b.item}` }],
+      ...(inImported ? { bodyTitle: b.value.title, ...(b.value.about?.length ? { bodyAbout: b.value.about } : {}), built } : {}) };
     await write(viewFileIn(ctx.root, mech, "features.json"), tree, by);
     return rebuild(body, by, [id]);
+  }
+
+  /** The last few worked out, so keeping one that was just looked at doesn't make it again (Niulang 0248). */
+  const exacts = new Map<string, ExactResult>();
+
+  /** An exact body beside a mesh body (Niulang 0248; mesh-exact.ts does the work and the checking). */
+  const exact: H<"body.exact"> = async ({ body, within, try: only, title, reason, by }) => {
+    if (within !== undefined && !(typeof within === "number" && Number.isFinite(within) && within > 0)) throw new Error("within is a distance over 0, in mm");
+    const { data: d } = await ctx.open();
+    const b = d.bodies.get(body);
+    if (!b) throw new NotFound(`no body "${body}" (bodies: ${[...d.bodies.keys()].join(", ") || "none"})`);
+    if (!b.value.mesh) throw new Error(`${b.value.title} is exact already: only a mesh (an imported STL, OBJ or 3MF) is made exact`);
+    if (!b.item) throw new Error(`${body} isn't in an item's folder, so the exact body would have nowhere to go`);
+    const abs = join(ctx.root, b.step);
+    if (!existsSync(abs)) throw new NotFound(`${b.value.title}'s file ${b.step} isn't there`);
+    const hash = hashBytes(new Uint8Array(readFileSync(abs))), key = `${hash} ${b.value.mesh.unit ?? ""} ${within ?? ""}`;
+    let r = exacts.get(key);
+    try {
+      r ??= await makeExact(await readStep(abs), await ctx.engine(), { by, ...(within !== undefined ? { within } : {}) });
+    } catch (e) {
+      if (!(e instanceof CantMakeExact)) throw e;
+      const text = `${b.value.title} can't be made exact: ${e.message}. Nothing was made.`;
+      if (only) return { ok: false, text, ...(e.areas ? { areas: e.areas } : {}) };
+      throw new Error(text);
+    }
+    exacts.delete(key);
+    exacts.set(key, r);
+    if (exacts.size > 3) exacts.delete(exacts.keys().next().value!);
+    const said = `${exactFaces(r.faces)}. ${exactWords(r)} Sizes are as measured on the mesh, not rounded.`;
+    const about = { max: r.max, usual: r.usual, within: r.within, at: r.at, faces: r.faces, volume: r.volume, meshVolume: r.meshVolume, ...(r.careful ? { careful: r.careful } : {}) };
+    if (only) return { ok: true, text: said, ...about, mesh: r.mesh };
+    const item = b.item, dir = d.items.get(item)?.dir;
+    if (dir === undefined) throw new NotFound(`no item "${item}"`);
+    // Someone may have changed the mesh, or made this, while it was worked out.
+    const { data: now1 } = await ctx.open();
+    if (hashBytes(new Uint8Array(readFileSync(abs))) !== hash) throw new Error(`${b.value.title} was changed meanwhile: try again`);
+    const mech = cell3dDir(dir);
+    const taken = (x: string) => now1.bodies.has(x) || now1.trees.has(x);
+    let id = `${body}-exact`;
+    for (let k = 2; taken(id); k++) id = `${body}-exact-${k}`;
+    const rel = `${mech}/imported/${id}.step`, fid = `${id}-imported`;
+    if (existsSync(join(ctx.root, rel)) || now1.features.has(fid)) throw new Error(`${rel} is there already: move it away first`);
+    ctx.ensureCollection(viewFileIn(ctx.root, mech, "features.json"));
+    ctx.touch?.(rel);
+    mkdirSync(join(ctx.root, dirOf(rel)), { recursive: true });
+    writeFileSync(join(ctx.root, rel), r.step);
+    const from = now1.trees.get(body)?.value.features.map((x) => now1.features.get(x)?.value).find((x) => x && !x.deleted);
+    const file = from?.feature === "imported" ? from.step : b.step;
+    const name = title?.trim() || `${b.value.title}, exact`;
+    const f = {
+      id: fid, kind: "feature", feature: "imported", title: `Made exact from ${b.value.title}`, typeName: "Imported", body: id, step: rel, stepHash: hashBytes(new TextEncoder().encode(r.step)),
+      madeFrom: { body, title: b.value.title, file, fileHash: hash, max: r.max, usual: r.usual, within: r.within, points: r.points, coarse: r.coarse, volume: r.volume, meshVolume: r.meshVolume, faces: r.faces },
+      about: [{ subject: `cell:${item}` }, { subject: `body:${id}` }, { subject: `body:${body}` }],
+    };
+    await putFeature(viewFileIn(ctx.root, mech, "features.json"), f, by, "add", undefined, reason ? { reason } : {});
+    await write(viewFileIn(ctx.root, mech, "features.json"), { id: bodyTreeId(id), kind: "body-tree", schemaVersion: FEATURE_SCHEMA_VERSION, body: id, bodyKind: "brep", history: true, features: [fid], bodyTitle: name, about: [{ subject: `body:${id}` }, { subject: `cell:${item}` }] }, by);
+    const made = await rebuild(id, by, [fid]);
+    if (made.tree.result?.status !== "ok") throw new Error(`${name} didn't build: ${made.tree.result?.steps.find((x) => x.error)?.error ?? "the engine gave no shape"}`);
+    return { ok: true, text: `Made ${name} (${id}) beside ${b.value.title}: ${said}`, ...about, made };
+  };
+
+  /** The faces of refs no feature of the body made (named on the STEP as it is), so the engine can find them (D0049). */
+  function seedOf(d: NiulangData, bodyId: string, refs: readonly { id: string; faces: FaceFingerprint[] }[]): Record<string, FaceFingerprint[]> {
+    const t = d.trees.get(bodyId);
+    const owners = ownersOf(d, bodyId, t ? t.value.features.filter((id) => !d.features.get(id)?.value.deleted) : []);
+    return Object.fromEntries(refs.filter((r) => !owners.has(r.id)).map((r) => [r.id, r.faces] as const));
+  }
+
+  /**
+   * A face named after a STEP's history began (a body made exact has one from its first day, Niulang 0248) belongs to the
+   * import too, when it is still as it was there: without it the build can't find what a fillet or a shell names. A face
+   * changed since isn't added; the build says it has no face of that name.
+   */
+  async function nameOnImport(d: NiulangData, bodyId: string, first: string | undefined, f: Feature, by: string): Promise<void> {
+    const imp = first !== undefined ? d.features.get(first) : undefined;
+    if (imp?.value.feature !== "imported" || imp.value.mesh) return;
+    const names = imp.value.names ?? {};
+    const faces = f.feature === "shell" || f.feature === "draft" ? (f.faces as string[]) : [];
+    const refs = [...new Set([...refsUsed(f), ...faces])].flatMap((x) => { const r = d.refs.get(x)?.value; return r && r.body === bodyId && !r.lost && r.faces.length && !names[x] ? [r] : []; });
+    const seed = Object.entries(seedOf(d, bodyId, refs));
+    if (!seed.length) return;
+    const there = (await readStep(join(ctx.root, imp.value.step))).faces;
+    const same = (a: FaceFingerprint, b: FaceFingerprint) => {
+      const near = 1e-3 * Math.sqrt(a.area) + 1e-4, dir = (x: FaceFingerprint["normal"], y: FaceFingerprint["normal"]) => !x || !y || Math.abs(x[0] * y[0] + x[1] * y[1] + x[2] * y[2]) > 0.99999;
+      return a.surface === b.surface && Math.abs(a.area - b.area) <= 1e-3 * a.area && Math.hypot(...a.centroid.map((v, k) => v - b.centroid[k]!)) <= near && dir(a.normal, b.normal) && dir(a.axis, b.axis) && Math.abs((a.radius ?? 0) - (b.radius ?? 0)) <= near;
+    };
+    const found = seed.filter(([, want]) => want.every((w) => there.some((x) => same(w, x))));
+    if (found.length) await write(imp.file, { ...node(imp.value), names: { ...names, ...Object.fromEntries(found) } }, by);
+  }
+
+  /**
+   * The faces and edges a feature's plane, axis or end is picked by (Niulang 0240), by ref id or name, as ref ids of `body`.
+   * A face of another body can't follow there: its plane or axis as it is now is taken instead (`plane`, `axis`).
+   */
+  /** The faces a fillet, chamfer, shell or draft names, by name as well as by id, as every other feature takes them (batch 43 rn2); one the body doesn't have stays as said, and the build names it. */
+  function byName(d: NiulangData, body: string, f: Record<string, unknown>): void {
+    const id = (x: unknown) => (typeof x === "string" ? (refNamed(d, x, [body])?.id ?? x) : x);
+    const edge = (e: unknown): unknown => { const p = e as { between?: unknown[]; of?: unknown } | undefined; return Array.isArray(p?.between) ? { ...p, between: p.between.map(id) } : typeof p?.of === "string" ? { ...p, of: id(p.of) } : e; };
+    if ((f.feature === "fillet" || f.feature === "chamfer") && Array.isArray(f.edges)) f.edges = f.edges.map(edge);
+    if ((f.feature === "shell" || f.feature === "draft") && Array.isArray(f.faces)) f.faces = f.faces.map(id);
+  }
+
+  /** On a mesh, the name a feature gave the face a person named too: that one goes along when the body is edited (Niulang 0249). */
+  const madeName = (d: NiulangData, body: string, id: string): string => {
+    const t = d.trees.get(body)?.value, r = d.refs.get(id)?.value;
+    if (t?.bodyKind !== "mesh" || !r) return id;
+    const owned = ownersOf(d, body, t.features), at = JSON.stringify(r.faces);
+    return owned.has(id) ? id : ([...owned.keys()].find((x) => { const o = d.refs.get(x)?.value; return !!o && !o.lost && JSON.stringify(o.faces) === at; }) ?? id);
+  };
+  function pickedRefs<T extends Record<string, unknown>>(d: NiulangData, body: string, f: T): T {
+    const out: Record<string, unknown> = { ...f };
+    const here = (x: string) => {
+      const r = refOf(d, x, body);
+      if (r.body !== body) throw new Error(`${r.name} is on ${r.body}, not ${body}: pick on the body itself`);
+      if (r.lost) throw new Error(`${r.name} has no face now (lost): pick another`);
+      return madeName(d, body, r.id);
+    };
+    const edge = (e: unknown): unknown => {
+      const p = e as { between?: string[]; of?: string };
+      if (Array.isArray(p?.between)) return { between: p.between.map(here) };
+      if (typeof p?.of === "string") return { of: here(p.of) };
+      throw new Error("an edge is {between: [face, face]} (the edge between two faces), or {of: face}");
+    };
+    if (typeof out.upTo === "string") out.upTo = here(out.upTo);
+    if (typeof out.onto === "string") out.onto = here(out.onto);
+    if (out.axisEdge) out.axisEdge = edge(out.axisEdge);
+    if (out.axis && typeof out.axis === "object" && "edge" in out.axis) out.axis = { edge: edge((out.axis as { edge: unknown }).edge) };
+    if (out.axis && typeof out.axis === "object" && typeof (out.axis as { ref?: unknown }).ref === "string") out.axis = { ref: refOf(d, (out.axis as { ref: string }).ref, body).id };
+    if (typeof out.planeRef === "string") {
+      const r = refOf(d, out.planeRef, body);
+      if (r.geometry.type !== "plane") throw new Error(`${r.name} isn't flat, so it gives no plane: pick a flat face`);
+      if (r.body === body) out.planeRef = here(r.id);
+      else { delete out.planeRef; out.plane = { origin: r.geometry.origin, normal: r.geometry.normal }; }
+    }
+    if (typeof out.axisRef === "string") {
+      const r = refOf(d, out.axisRef, body);
+      if (r.geometry.type !== "axis") throw new Error(`${r.name} isn't round, so it has no axis: pick a round face (a hole, a boss) or an edge`);
+      if (r.body === body) out.axisRef = here(r.id);
+      else { delete out.axisRef; out.axis = { origin: r.geometry.origin, dir: r.geometry.dir }; }
+    }
+    return out as T;
+  }
+
+  /** A pad's or pocket's end (Niulang 0240), checked before anything is written. */
+  function checkEnding(f: Record<string, unknown>): void {
+    const word = f.feature as string, type = (f.type as string | undefined) ?? "length";
+    if (typeof f.onto === "string") {
+      // Laid on a curved face (Niulang 0241): a length out from it or into it, nothing else.
+      if (type !== "length" || (f.sideType !== undefined && f.sideType !== "one-side") || f.taper || f.taper2) throw new Error(`a ${word} onto a curved face has a length ${word === "pad" ? "out from" : "into"} the face and nothing else: type length, sideType one-side, no taper`);
+      if (typeof f.length === "number" ? !(f.length > 0) : f.length === undefined) throw new Error(`a ${word} onto a face needs a length: how ${word === "pad" ? "far it stands out" : "deep it goes"}`);
+    }
+    if (type === "up-to-face" && typeof f.upTo !== "string") throw new Error(`a ${word} up to a face needs the face (upTo: its name or id)`);
+    if (type === "to-next" || type === "up-to-face") {
+      if (f.length === undefined || f.length === null) f.length = 0; // not used: it ends where it meets the face
+      if (f.sideType !== undefined && f.sideType !== "one-side") throw new Error(`a ${word} ${type === "to-next" ? "to the next face" : "up to a face"} goes one way from the sketch: sideType one-side`);
+      if (f.taper || f.taper2) throw new Error(`a ${word} ${type === "to-next" ? "to the next face" : "up to a face"} can't be tapered yet: give it a length, or draft its sides after`);
+    } else {
+      if (type === "length" && f.length === undefined && word === "pad") throw new Error("a pad needs a length (or type to-next, or up-to-face with upTo)");
+      for (const k of ["taper", "taper2"]) if (typeof f[k] === "number" && !(Math.abs(f[k] as number) < 90)) throw new Error(`the taper must be between -90° and 90° (it's ${String(f[k])}°)`);
+    }
   }
 
   /**
@@ -980,7 +1338,17 @@ export function bodyCommands(ctx: BodyContext) {
    * for refs no feature of the body made (named on the STEP as it is), so the engine can find their faces (D0049).
    */
   function directParts(d: NiulangData, op: string, faces: readonly string[], params: Record<string, unknown> | undefined, body?: string) {
-    const { seed: _old, ...given } = params ?? {};
+    const { seed: _old, ...given0 } = params ?? {};
+    if (isBodyOp(op)) {
+      // The whole body (Niulang 0240): no faces; a plane or axis picked by a face or edge, by id or name.
+      if (faces.length) throw new Error(`${op} takes the whole body, not faces (to move some faces, use ${op === "rotate-body" ? "rotate" : "move"})`);
+      if (!body) throw new Error("say which body");
+      const { seed: _s0, op: _o0, ...nums } = checkDirect(op, pickedRefs(d, body, given0));
+      const used = refsUsed({ feature: "direct", faces: [], params: nums } as unknown as Feature).map((x) => refOf(d, x, body));
+      const seed = seedOf(d, body, used);
+      return { bodyId: body, refs: [] as ReturnType<typeof refOf>[], op: op as DirectOp, params: { ...nums, ...(Object.keys(seed).length ? { seed } : {}) } as Record<string, unknown> & { seed?: Record<string, FaceFingerprint[]> } };
+    }
+    const given = given0;
     const checked = checkDirect(op, given);
     if (!faces.length) throw new Error("say which faces: refs (ids or names) on the body");
     const refs = faces.map((x) => refOf(d, x, body));
@@ -989,11 +1357,7 @@ export function bodyCommands(ctx: BodyContext) {
     if (other.length) throw new Error(`one direct edit works on one body: ${other.map((r) => r.name).join(", ")} ${other.length === 1 ? "is" : "are"} on ${other[0]!.body}, not ${bodyId}`);
     const lost = refs.filter((r) => r.lost);
     if (lost.length) throw new Error(`${lost.map((r) => r.name).join(", ")} ${lost.length === 1 ? "has" : "have"} no face now (lost); name the face again first`);
-    const t = d.trees.get(bodyId);
-    const ids = t ? t.value.features.filter((id) => !d.features.get(id)?.value.deleted) : [];
-    const owners = ownersOf(d, bodyId, ids);
-    const seed: Record<string, FaceFingerprint[]> = {};
-    for (const r of refs) if (!owners.has(r.id)) seed[r.id] = r.faces;
+    const seed = seedOf(d, bodyId, refs);
     const { op: _op, seed: _s, ...nums } = checked;
     return { bodyId, refs, op: checked.op as DirectOp, params: { ...nums, ...(Object.keys(seed).length ? { seed } : {}) } };
   }
@@ -1017,9 +1381,9 @@ export function bodyCommands(ctx: BodyContext) {
       return id;
     };
     const surface = (x: string): string => {
-      const g = featureOf(d, x).value;
+      const g = featureOf(d, x, body).value;
       if (g.body !== body) throw new Error(`${g.title} is in another body (${g.body}); surfaces are used in their own body`);
-      if (!(SURFACE_KINDS as readonly string[]).includes(g.feature)) throw new Error(`${g.title} is a ${FEATURE_WORDS[g.feature]}, not a surface (surfaces: extruded or revolved surfaces, fills, ruled surfaces, trims, knits as a surface)`);
+      if (!givesSurface(g)) throw new Error(`${g.title} is a ${FEATURE_WORDS[g.feature]}, not a surface (surfaces: extruded or revolved surfaces, fills, ruled surfaces, trims, knits as a surface, offset surfaces)`);
       return g.id;
     };
     const curve = async (c: Record<string, unknown>) => {
@@ -1057,8 +1421,17 @@ export function bodyCommands(ctx: BodyContext) {
         if (f.style !== undefined && !["coons", "stretched", "curved"].includes(String(f.style))) throw new Error(`a boundary surface's style is coons, stretched or curved, not ${JSON.stringify(f.style)}`);
         break;
       }
+      case "thicken":
+        f.surface = surface(String(f.surface));
+        break;
       case "trim":
         f.surface = surface(String(f.surface));
+        if (f.extend !== undefined && f.extend !== null) {
+          // Made larger instead of cut (Niulang 0241).
+          if (f.by != null || f.byBody != null || f.keep != null) throw new Error("extending a surface takes no surface or body to trim by: give extend (mm) and, for one edge, a point near it (at)");
+          if (typeof f.extend === "number" && !(f.extend > 0)) throw new Error("extend must be more than zero (mm past the surface's open edge)");
+          break;
+        }
         if (f.byBody !== undefined && f.byBody !== null && f.by !== undefined && f.by !== null) throw new Error("a trim is by a surface (by) or by a body's solid (byBody), not both");
         if (f.byBody !== undefined && f.byBody !== null) {
           // Niulang D0205: this body (its solid so far) or another body of the same part, by id or title.
@@ -1085,25 +1458,92 @@ export function bodyCommands(ctx: BodyContext) {
   }
 
   const add: H<"feature.add"> = async ({ item, itemTitle, project, body, newBody, after, feature: draft, reason, inferred, by }) => {
+    if ("tolerances" in draft) throw new Error("a tolerance is set on its size once the feature is there: tolerance.set (niulang_tolerance)");
     let { data: d } = await ctx.open();
+    body ||= undefined;
+    // A pad, pocket or hole on a mesh's face, with no body said, is for that mesh, as on an exact body (Niulang 0247).
+    if (!body && !newBody && (draft.feature === "pad" || draft.feature === "pocket" || draft.feature === "hole")) {
+      const sup = (typeof draft.sketch === "string" ? d.sketches.get(draft.sketch)?.value : (draft.sketch as Partial<Sketch>))?.support;
+      const on = sup?.kind === "face" ? refNamed(d, sup.ref, [...d.bodies.values()].filter((b) => b.item === item).map((b) => b.value.id))?.body : undefined;
+      if (on && d.bodies.get(on)?.item === item && meshBody(d, on)) body = on;
+    }
+    if (body && newBody && meshBody(d, body)) body = undefined; // beside it
+    // No body said means the part's first one, which may be a mesh with a history.
+    if (!body && !newBody && draft.feature !== "direct") { const t1 = [...d.trees.values()].find((t) => t.item === item); if (t1?.value.bodyKind === "mesh") body = t1.value.body; }
+    if (body && meshBody(d, body) && !(draft.feature === "direct" && isBodyOp(draft.op))) { // the whole body: below
+      const b = d.bodies.get(body)?.value;
+      if (!MESH_FEATURES.has(draft.feature)) {
+        // What starts a solid starts a body of its own beside the mesh (Niulang 0242); anything else is refused.
+        if (!STARTS_A_BODY.has(draft.feature) || (draft as { subtractive?: boolean }).subtractive) exactOnly(b ?? { title: body, mesh: { format: "obj" } }, `a ${draft.feature === "direct" ? "change of its shape" : FEATURE_WORDS[draft.feature]}`);
+        body = undefined;
+        if ([...d.trees.values()].find((t) => t.item === item)?.value.bodyKind === "mesh") newBody = true;
+      } else {
+        await meshFeature(d, body, draft as unknown as Record<string, unknown>);
+        if (draft.feature === "split" && draft.face) { const r = refNamed(d, draft.face, [body]); if (r) draft = { ...draft, face: madeName(d, body, r.id) }; }
+        if (!d.trees.has(body)) {
+          await importBody(body, by);
+          ({ data: d } = await ctx.open());
+        }
+      }
+    } else if (draft.feature === "boolean") {
+      const copied = newBody && draft.operation === "join" && draft.bodies?.length === 1; // a copy of a mesh is a mesh (Niulang 0249)
+      for (const x of (draft.bodies as string[] | undefined) ?? []) { const o = d.bodies.get(x)?.value; if (o && copied) await closedMesh(d, x); else if (o) exactOnly(o, `a ${draft.operation}`); }
+    }
     if (draft.feature === "direct") {
+      if (isBodyOp(draft.op) && !body) {
+        const own = [...new Set([...[...d.trees.values()].filter((t) => t.item === item).map((t) => t.value.body), ...[...d.bodies.values()].filter((b) => b.item === item).map((b) => b.value.id)])];
+        if (!own.length) throw new Error("say which body (or the part)");
+        if (own.length > 1) throw new Error(`${d.items.get(item)?.value.title ?? item} has ${own.length} bodies: say which one (body): ${own.map((b) => `${b} (${d.bodies.get(b)?.value.title ?? b})`).join(", ")}`);
+        body = own[0]!;
+      }
+      const onto = body ?? (draft.faces?.length ? directParts(d, draft.op, draft.faces, draft.params).bodyId : undefined);
+      const { copy, ...one } = draft;
+      draft = one;
+      if (onto && meshBody(d, onto)) {
+        if (!isBodyOp(draft.op)) exactOnly(d.bodies.get(onto)?.value ?? { title: onto, mesh: { format: "obj" } }, "a change of some of its faces");
+        if (copy && MESH_OPS.has(draft.op)) throw new Error("a copy is of a whole body as it is: mend it or make its triangles fewer after");
+        directParts(d, draft.op, draft.faces ?? [], draft.params, onto); // its numbers and picks, before anything is written
+        await meshFeature(d, onto, { feature: "direct", op: draft.op });
+        if (draft.op === "mend-body" && !after) await mendFirst(ctx.root, d.bodies.get(onto), d.trees.get(onto)?.value, checkDirect(draft.op, draft.params));
+      } else if (onto && MESH_OPS.has(draft.op)) throw new Error(`${d.bodies.get(onto)?.value.title ?? onto} is an exact body: ${DIRECT_TITLES[draft.op as DirectOp].toLowerCase()} is for a mesh (an STL, OBJ or 3MF brought in)`);
+      if (copy) {
+        // The result as a body of its own (Niulang 0240): a copy that follows the original (a join that starts it), then the edit.
+        if (!isBodyOp(draft.op)) throw new Error("only a whole body can be copied (move-body, rotate-body, scale-body, mirror-body)");
+        const p = directParts(d, draft.op, [], draft.params, body);
+        const src = d.trees.get(body!)?.value, b = d.bodies.get(body!);
+        const home = d.trees.get(body!)?.item ?? b?.item;
+        if (!home) throw new Error(`${body} isn't in a part's folder, so its copy would have nowhere to go`);
+        const name = b?.value.title ?? src?.bodyTitle ?? body!;
+        const why = { ...(reason ? { reason } : {}), ...(inferred ? { inferred } : {}) };
+        const made = await add({ item: home, newBody: true, feature: { feature: "boolean", title: `Copy of ${name}`, operation: "join", bodies: [body!] }, ...why, by });
+        const start = made.changed[0]!;
+        const onCopy = (x: string) => `ref-${start}-${x.replace(/^ref-/, "")}`;
+        const { seed: _seed, ...nums } = p.params as Record<string, unknown> & { planeRef?: string; axisRef?: string; axisEdge?: { between: string[] } | { of: string } };
+        const params = {
+          ...nums,
+          ...(nums.planeRef ? { planeRef: onCopy(nums.planeRef) } : {}), ...(nums.axisRef ? { axisRef: onCopy(nums.axisRef) } : {}),
+          ...(nums.axisEdge ? { axisEdge: "between" in nums.axisEdge ? { between: nums.axisEdge.between.map(onCopy) } : { of: onCopy(nums.axisEdge.of) } } : {}),
+        };
+        const moved = await add({ item: home, body: made.body.id, feature: { ...draft, faces: [], params }, ...why, by });
+        return { ...moved, changed: [...made.changed, ...moved.changed] };
+      }
       // A direct edit on a body that came as a STEP starts its tree first (D0049).
-      const first = directParts(d, draft.op, draft.faces, draft.params, body);
+      const first = directParts(d, draft.op, draft.faces ?? [], draft.params, body);
       if (!d.trees.has(first.bodyId)) {
-        await importBody(first.bodyId, by);
+        await importBody(first.bodyId, by, { feature: "direct", op: draft.op });
         ({ data: d } = await ctx.open());
       }
-      const p = directParts(d, draft.op, draft.faces, draft.params, first.bodyId);
+      const p = directParts(d, draft.op, draft.faces ?? [], draft.params, first.bodyId);
       body = p.bodyId;
       item = item?.trim() ? item : (d.trees.get(p.bodyId)?.item ?? "");
-      draft = { ...draft, op: p.op, faces: p.refs.map((r) => r.id), params: p.params, ...(draft.title?.trim() ? {} : { title: `${DIRECT_TITLES[p.op]}: ${p.refs.map((r) => r.name).join(", ")}` }) };
+      draft = { ...draft, op: p.op, faces: p.refs.map((r) => r.id), params: p.params, ...(draft.title?.trim() ? {} : { title: p.refs.length ? `${DIRECT_TITLES[p.op]}: ${p.refs.map((r) => r.name).join(", ")}` : DIRECT_TITLES[p.op] }) };
     }
     if (!item?.trim()) throw new Error("say which item the feature belongs to (a new id makes a new part)");
     let it = d.items.get(item);
     if (!it) {
       if (!/^[a-z0-9][a-z0-9-]*$/.test(item)) throw new Error(`a new item's id is lowercase letters, digits and dashes ("${item}" isn't)`);
       const surfaceStart = draft.feature === "surface-extrude" || draft.feature === "surface-revolve" || ((draft.feature === "fill" || draft.feature === "ruled" || draft.feature === "boundary") && !JSON.stringify(draft).includes('"surface"'));
-      if (draft.feature !== "pad" && draft.feature !== "revolve" && draft.feature !== "base-flange" && !((draft.feature === "loft" || draft.feature === "sweep") && !draft.subtractive) && !surfaceStart) throw new Error(`a new part starts with a pad, a revolve, a loft, a sweep or a surface from a sketch (a ${draft.feature}${draft.feature === "loft" ? " that cuts" : ""} needs a solid or a surface to work on)`);
+      if (draft.feature !== "pad" && draft.feature !== "revolve" && draft.feature !== "base-flange" && !(draft.feature === "boolean" && draft.operation === "join") && !((draft.feature === "loft" || draft.feature === "sweep") && !draft.subtractive) && !surfaceStart) throw new Error(`a new part starts with a pad, a revolve, a loft, a sweep or a surface from a sketch (a ${draft.feature}${draft.feature === "loft" ? " that cuts" : ""} needs a solid or a surface to work on)`);
       // A new part goes into a project (Niulang D0115): the one asked for, else its own.
       await write(cellReadmePath(newItemDir(ctx.root, d, item, { ...(project ? { project } : {}), title: itemTitle?.trim() || item, by })), newCellNode({ id: item, title: itemTitle?.trim() || item }), by);
       ({ data: d } = await ctx.open());
@@ -1124,7 +1564,9 @@ export function bodyCommands(ctx: BodyContext) {
       const k = ofItem.length + [...d.bodies.values()].filter((b) => b.item === item && !d.trees.has(b.value.id)).length;
       bodyId = `${slug(item)}-body${k ? `-${k + 1}` : ""}`;
       while (d.bodies.has(bodyId) || d.trees.has(bodyId)) bodyId = `${bodyId}-x`;
-      tree = { id: bodyTreeId(bodyId), kind: "body-tree", schemaVersion: FEATURE_SCHEMA_VERSION, body: bodyId, bodyKind: "brep", history: true, features: [], about: [{ subject: `body:${bodyId}` }, { subject: `cell:${item}` }] };
+      // A copy of a mesh, or the other side of its split, is a mesh too (Niulang 0249).
+      const from = draft.feature === "boolean" ? draft.bodies?.[0] : draft.feature === "split" ? draft.of?.body : undefined, asMesh = !!from && meshBody(d, from);
+      tree = { id: bodyTreeId(bodyId), kind: "body-tree", schemaVersion: FEATURE_SCHEMA_VERSION, body: bodyId, ...(asMesh ? { built: `${bodyId}.obj` } : {}), bodyKind: asMesh ? "mesh" : "brep", history: true, features: [], about: [{ subject: `body:${bodyId}` }, { subject: `cell:${item}` }] };
     } else {
       const t = d.trees.get(bodyId)!;
       tree = t.value;
@@ -1132,11 +1574,17 @@ export function bodyCommands(ctx: BodyContext) {
     }
     const typeName = nextTypeName(draft.feature, [...d.features.values()].filter((x) => x.value.body === bodyId).map((x) => x.value));
     const title = draft.title?.trim() || typeName;
-    const { title: _t, otherSide: _o, ...params0 } = draft as FeatureDraft & Record<string, unknown>;
+    const { title: _t, otherSide: _o, ...params1 } = draft as FeatureDraft & Record<string, unknown>;
+    const picks = draft.feature === "pad" || draft.feature === "pocket" || draft.feature === "pattern" || draft.feature === "revolve" || draft.feature === "groove" || draft.feature === "surface-revolve";
+    const params0 = picks ? pickedRefs(d, bodyId, params1) : params1;
+    if (draft.feature === "pad" || draft.feature === "pocket") checkEnding(params0);
+    if (draft.feature === "pattern" && !draft.whole && !draft.features?.length) throw new Error("a pattern needs the features to repeat (features), or the whole body (whole: true)");
+    if (draft.feature === "pattern" && draft.whole) params0.features = [];
     // Values written as expressions of the part's parameters (Niulang D0164) are bound, and worked out now.
     const split = splitEdit(params0, draft.feature);
     const params = Object.keys(split.exprs).length ? bound(d, item, { ...split.numbers, exprs: split.exprs }) : params0;
     const f: Record<string, unknown> = { ...params, id, kind: "feature", title, typeName, body: bodyId, about: [{ subject: `cell:${item}` }, { subject: `body:${bodyId}` }] };
+    byName(d, bodyId, f);
     if (draft.feature === "rib") {
       f.sketch = await sketchFor(d, item, mech, draft.sketch, by, undefined, true); // an open line: not a profile (Niulang D0170)
       (f.about as unknown[]).push({ subject: `sketch:${f.sketch}` });
@@ -1144,6 +1592,11 @@ export function bodyCommands(ctx: BodyContext) {
     if (draft.feature === "pattern" && draft.path !== undefined) {
       f.path = await sketchFor(d, item, mech, draft.path, by, undefined, true); // a path, open or closed (Niulang D0171)
       (f.about as unknown[]).push({ subject: `sketch:${f.path}` });
+    }
+    if (draft.feature === "thicken") {
+      if (draft.surface ? !!draft.faces?.length : !draft.faces?.length) throw new Error("thicken takes faces of the body (faces) or one loose surface (surface), not both");
+      if (draft.surface) await surfaceParts(d, item, mech, bodyId, f, by);
+      thickenSides(f);
     }
     if ((draft.feature === "face-fillet" || draft.feature === "thicken") && Array.isArray(draft.faces)) {
       // Faces by ref id or name on the body (as a direct edit takes them).
@@ -1180,25 +1633,36 @@ export function bodyCommands(ctx: BodyContext) {
         while (d.sketches.has(k));
         return k;
       };
+      const ways = [draft.path !== undefined || !!draft.paths?.length, !!draft.points, !!draft.helix].filter(Boolean).length;
+      if (!ways) throw new Error("a sweep needs a path sketch or a helix");
+      if (ways > 1) throw new Error("a sweep's path is sketches (path, paths), or points, or a helix: choose one");
       f.profile = await sketchFor(d, item, mech, draft.profile, by, idFor(draft.profile));
       if (draft.path !== undefined) f.path = await sketchFor(d, item, mech, draft.path, by, idFor(draft.path), true);
-      else if (!draft.helix) throw new Error("a sweep needs a path sketch or a helix");
-      (f.about as unknown[]).push({ subject: `sketch:${f.profile}` }, ...(f.path ? [{ subject: `sketch:${f.path}` }] : []));
+      if (draft.paths) {
+        const ids: string[] = [];
+        for (const x of draft.paths) ids.push(await sketchFor(d, item, mech, x, by, idFor(x), true));
+        f.paths = ids;
+      }
+      if (draft.guide !== undefined) f.guide = await sketchFor(d, item, mech, draft.guide, by, idFor(draft.guide), true);
+      for (const x of [f.profile, f.path, ...((f.paths as string[] | undefined) ?? []), f.guide]) if (x) (f.about as unknown[]).push({ subject: `sketch:${x as string}` });
     }
     if (draft.feature === "loft") {
       const ids: string[] = [];
       // One at a time (each writes sketches.json), each inline section with its own id: sketchFor numbers a new sketch
       // from the sketches loaded at the start of this call, which doesn't count the ones written since.
       let n = d.sketches.size;
-      for (const sec of draft.sections) {
+      const guides = draft.guides ?? [];
+      for (const [i, sec] of [...draft.sections, ...guides].entries()) {
         let keep: string | undefined;
         if (typeof sec !== "string") {
           do keep = `sketch-${slug(item)}-${++n}`;
           while (d.sketches.has(keep) || ids.includes(keep));
         }
-        ids.push(await sketchFor(d, item, mech, sec, by, keep));
+        ids.push(await sketchFor(d, item, mech, sec, by, keep, i < draft.sections.length ? "section" : true)); // a section may be one point, a guide is open (Niulang 0241)
       }
-      f.sections = ids;
+      f.sections = ids.slice(0, draft.sections.length);
+      if (guides.length) f.guides = ids.slice(draft.sections.length);
+      else delete f.guides;
       for (const x of ids) (f.about as unknown[]).push({ subject: `sketch:${x}` });
     }
     if ((SURFACE_KINDS as readonly string[]).includes(draft.feature)) await surfaceParts(d, item, mech, bodyId, f, by);
@@ -1213,6 +1677,7 @@ export function bodyCommands(ctx: BodyContext) {
     const before = placed.features.slice(0, placed.features.indexOf(id)).map((x) => d.features.get(x)?.value).filter((x) => x && !x.deleted);
     const imp = before.length === 1 && before[0]!.feature === "imported" ? d.features.get(before[0]!.id)! : undefined;
     if (seed && imp && imp.value.feature === "imported") await write(imp.file, { ...node(imp.value), names: { ...(imp.value.names ?? {}), ...seed } }, by);
+    else await nameOnImport(d, bodyId, before.find((x) => x)?.id, f as unknown as Feature, by);
     const built = await rebuild(bodyId, by, [id]);
     // Split with `otherSide` (Niulang D0155): the other side becomes a body of its own in the same item, following this one.
     if (draft.feature === "split" && draft.otherSide && !draft.of) {
@@ -1232,17 +1697,32 @@ export function bodyCommands(ctx: BodyContext) {
     return r.feature;
   }
 
+  /** Which way a thicken may go (Niulang 0241): both ways only for the solid of a loose surface. */
+  function thickenSides(f: Record<string, unknown>): void {
+    if (f.side !== "both") return;
+    if (f.result === "surface") throw new Error("an offset surface goes one way: side out or in");
+    if (!f.surface) throw new Error("a face of the body goes out or in; both ways is for a loose surface");
+  }
+
+  /** `had` without the planes or axes that one of `set` replaces: a plane or a face for it, an axis, a round face or an edge. */
+  function onePick(had: Record<string, unknown>, set: Record<string, unknown>): Record<string, unknown> {
+    const out = { ...had };
+    for (const kin of [["axis", "axisRef", "axisEdge"], ["plane", "planeRef"]]) if (kin.some((k) => k in set && set[k] !== null)) for (const k of kin) if (!(k in set)) delete out[k];
+    return out;
+  }
+
   /** Fields whose change leaves the shape as it is: no rebuild (D0113). */
   const SHAPELESS = new Set(["title"]);
-  const FIXED = new Set(["id", "kind", "schemaVersion", "body", "feature", "typeName", "reasons", "refs", "proposal", "deleted", "provenance", "about"]);
+  const FIXED = new Set(["id", "kind", "schemaVersion", "body", "feature", "typeName", "reasons", "refs", "proposal", "deleted", "provenance", "about", "tolerances"]);
 
   const edit: H<"feature.edit"> = async ({ feature, set, reason, inferred, by }) => {
     const { data: d } = await ctx.open();
     const f = featureOf(d, feature);
     const bad = Object.keys(set).filter((k) => FIXED.has(k) || k === "exprs");
+    if (bad.includes("tolerances")) throw new Error("a tolerance is set on its size: tolerance.set (niulang_tolerance)");
     if (bad.length) throw new Error(`can't change ${bad.join(", ")} of a feature (make a new one instead)`);
     // Expressions (Niulang D0164): a string on a numeric field binds it, a plain number unbinds it.
-    const asked = Object.keys(set);
+    const asked = Object.keys(set), asked0: Record<string, unknown> = set;
     const split = splitEdit(set, f.value.feature);
     const exprs: Record<string, string> = { ...(f.value.exprs ?? {}) };
     const numbers: Record<string, unknown> = { ...split.numbers };
@@ -1261,12 +1741,27 @@ export function bodyCommands(ctx: BodyContext) {
     set = numbers;
     if (f.value.feature === "direct") {
       // A direct edit's numbers can be set as they are (distance, by, axis, angle) or as params; faces re-seeded (D0049).
-      const nums = Object.fromEntries(["distance", "by", "axis", "angle"].filter((k) => k in set).map((k) => [k, set[k]] as const));
+      const nums = Object.fromEntries(["distance", "by", "axis", "angle", "axisRef", "axisEdge", "factor", "about", "plane", "planeRef", "hole", "join", "within"].filter((k) => k in set).map((k) => [k, set[k]] as const));
       for (const k of Object.keys(nums)) delete next[k];
-      const params = { ...f.value.params, ...((set.params as Record<string, unknown> | undefined) ?? {}), ...nums };
+      const given = { ...((set.params as Record<string, unknown> | undefined) ?? {}), ...nums };
+      const params: Record<string, unknown> = { ...onePick(f.value.params, given), ...given };
       const p = directParts(d, String(next.op), (next.faces as string[]) ?? f.value.faces, params, f.value.body);
       const seed = { ...((f.value.params.seed as object | undefined) ?? {}), ...(p.params.seed ?? {}) };
       Object.assign(next, { faces: p.refs.map((r) => r.id), params: { ...p.params, ...(Object.keys(seed).length ? { seed } : {}) } });
+    }
+    if (["pad", "pocket", "pattern", "revolve", "groove", "surface-revolve"].includes(f.value.feature)) {
+      // The face it ends at, its picked plane or axis (Niulang 0240): by id or name; a new one takes the old one's place.
+      for (const k of Object.keys(next)) if (["axis", "axisRef", "axisEdge", "plane", "planeRef"].includes(k) && !(k in onePick(next, set)) && !(k in set)) delete next[k];
+      Object.assign(next, pickedRefs(d, f.value.body, Object.fromEntries(["upTo", "onto", "axis", "axisRef", "axisEdge", "planeRef"].filter((k) => k in set && set[k] !== null).map((k) => [k, set[k]] as const))));
+      if (f.value.feature === "pattern" && set.whole === true) next.features = [];
+      if (f.value.feature === "pattern" && !next.whole && !(next.features as string[] | undefined)?.length) throw new Error("a pattern needs the features to repeat (features), or the whole body (whole: true)");
+      if (f.value.feature === "pad" || f.value.feature === "pocket") {
+        if (next.type !== "up-to-face") delete next.upTo;
+        // Its length isn't used there: said, or the edit would look done and change nothing (batch 43 rn2).
+        if ((next.type === "to-next" || next.type === "up-to-face") && !("type" in set) && !("upTo" in set) && "length" in asked0 && asked0.length !== null) throw new Error(`${f.value.title} ends ${next.type === "to-next" ? "at the next face" : "at a face"}, so it has no length to set: give type "length" with it`);
+        if (next.type === "length" && f.value.type !== "length" && !(Number(next.length) > 0)) throw new Error(`a ${f.value.feature} needs a length`);
+        checkEnding(next);
+      }
     }
     if ("sketch" in set && typeof set.sketch !== "string") {
       const old = "sketch" in f.value ? f.value.sketch : undefined;
@@ -1275,11 +1770,42 @@ export function bodyCommands(ctx: BodyContext) {
     if ("path" in set && set.path !== undefined && typeof set.path !== "string" && f.value.feature === "pattern") {
       next.path = await sketchFor(d, f.item ?? "", dirOf(f.file), set.path, by, f.value.path, true); // Niulang D0171
     }
+    // A loft's and a sweep's sketches (Niulang 0241), by id or inline as when added; a new kind of path drops the old one.
+    if (f.value.feature === "loft" || f.value.feature === "sweep") {
+      let n = d.sketches.size;
+      const one = async (raw: unknown, open: boolean | "section") => {
+        let keep: string | undefined;
+        if (typeof raw !== "string") do keep = `sketch-${slug(f.item ?? "")}-${++n}`; while (d.sketches.has(keep));
+        return sketchFor(d, f.item ?? "", dirOf(f.file), raw, by, keep, open);
+      };
+      for (const [k, open] of [["profile", false], ["path", true], ["guide", true]] as const) if (k in set && set[k] !== null) next[k] = await one(set[k], open);
+      for (const [k, open] of [["sections", "section"], ["guides", true], ["paths", true]] as const) {
+        if (!(k in set) || set[k] === null) continue;
+        const ids: string[] = [];
+        for (const x of set[k] as unknown[]) ids.push(await one(x, open));
+        if (ids.length || k === "sections") next[k] = ids;
+        else delete next[k];
+      }
+      const kin = [["path", "paths"], ["points"], ["helix"]];
+      const chosen = kin.filter((g) => g.some((k) => k in set && set[k] !== null));
+      if (chosen.length > 1) throw new Error("a sweep's path is sketches (path, paths), or points, or a helix: choose one");
+      if (chosen.length) for (const g of kin) if (g !== chosen[0]) for (const k of g) delete next[k];
+    }
+    if (f.value.feature === "thicken") {
+      if ("surface" in set && set.surface !== null) {
+        next.faces = [];
+        await surfaceParts(d, f.item ?? "", dirOf(f.file), f.value.body, next, by);
+      } else if ("faces" in set) delete next.surface;
+      thickenSides(next);
+    }
     // Surfaces (Niulang D0179–D0181, D0203–D0205): curves, surfaces to trim or knit, by id or title, as when added.
-    if (f.value.feature === "trim" && ["surface", "by", "byBody", "at", "keep"].some((k) => k in set)) {
-      // A trim checked whole (Niulang D0181, D0205): by a surface or by a body's solid, switching drops the other.
+    if (f.value.feature === "trim" && ["surface", "by", "byBody", "at", "keep", "extend"].some((k) => k in set)) {
+      // A trim checked whole (Niulang D0181, D0205): by a surface or by a body's solid, switching drops the other; or extended (0241).
       const part: Record<string, unknown> = { feature: "trim", about: [], surface: next.surface, at: next.at, keep: next.keep };
-      if ("byBody" in set && set.byBody != null) part.byBody = set.byBody;
+      if (next.extend !== undefined && !(set.by != null || set.byBody != null)) {
+        part.extend = next.extend;
+        if (!("keep" in set)) delete part.keep;
+      } else if ("byBody" in set && set.byBody != null) part.byBody = set.byBody;
       else if ("by" in set && set.by != null) {
         part.by = set.by;
         if (!("keep" in set)) delete part.keep; // keep belongs to the solid's trim it switches from (review b22)
@@ -1288,7 +1814,7 @@ export function bodyCommands(ctx: BodyContext) {
       if (part.keep == null) delete part.keep;
       if (part.at == null) delete part.at;
       await surfaceParts(d, f.item ?? "", dirOf(f.file), f.value.body, part, by);
-      for (const k of ["surface", "by", "byBody", "keep", "at"]) if (k in part) next[k] = part[k]; else delete next[k];
+      for (const k of ["surface", "by", "byBody", "keep", "at", "extend"]) if (k in part) next[k] = part[k]; else delete next[k];
     } else if ((SURFACE_KINDS as readonly string[]).includes(f.value.feature) && ["edges", "curves", "surface", "surfaces"].some((k) => k in set)) {
       const part: Record<string, unknown> = { feature: f.value.feature, about: [], ...Object.fromEntries(["edges", "curves", "surface", "surfaces"].filter((k) => k in set).map((k) => [k, set[k]] as const)) };
       await surfaceParts(d, f.item ?? "", dirOf(f.file), f.value.body, part, by);
@@ -1296,7 +1822,10 @@ export function bodyCommands(ctx: BodyContext) {
     }
     if ("edge" in set && (f.value.feature === "edge-flange" || f.value.feature === "hem" || f.value.feature === "jog")) next.edge = refOf(d, String(set.edge), f.value.body).id;
     if ("faces" in set && (f.value.feature === "face-fillet" || f.value.feature === "thicken")) next.faces = (set.faces as string[]).map((x) => refOf(d, x, f.value.body).id);
+    if ("edges" in set || "faces" in set) byName(d, f.value.body, next);
     if ("title" in set && !String(set.title ?? "").trim()) throw new Error("a feature needs a title");
+    if (meshBody(d, f.value.body) && !asked.every((k) => SHAPELESS.has(k) || k === "suppressed")) await meshFeature(d, f.value.body, next);
+    if (!asked.every((k) => SHAPELESS.has(k))) originalOf(d, f.value.body);
     await putFeature(f.file, next, by, "edit", f.value, { ...(reason ? { reason } : {}), ...(inferred ? { inferred } : {}) });
     // A new title can't change the shape (Niulang D0113): answer from what's stored instead of building again.
     // Its refs keep their names (people's names stay, D0032); refs it makes later are named after the new title.
@@ -1321,6 +1850,7 @@ export function bodyCommands(ctx: BodyContext) {
     const title = (id: string) => d.features.get(id)?.value.title ?? id;
     if (deps.length && !withDependents) throw new Error(`Can't delete ${f.value.title}: ${deps.map(title).join(", ")} use${deps.length === 1 ? "s" : ""} its faces. Delete ${deps.length === 1 ? "it" : "them"} too (withDependents), or change ${deps.length === 1 ? "it" : "them"} to use other references first.`);
     const gone = [f.value.id, ...deps];
+    originalOf(d, f.value.body);
     for (const id of gone) {
       const x = d.features.get(id)!;
       if (proposes(by)) await putFeature(x.file, node(x.value), by, "delete", x.value, { ...(reason ? { reason } : {}) });
@@ -1346,6 +1876,7 @@ export function bodyCommands(ctx: BodyContext) {
     const t = treeOf(d, f.value.body);
     const order = t.value.features.map((id) => d.features.get(id)?.value).filter((x): x is Feature => !!x && !x.deleted);
     const { owners, sits } = linksOf(d, f.value.body, order);
+    originalOf(d, f.value.body);
     const m = moveFeature(order, f.value.id, after ?? undefined, owners, sits);
     if ("error" in m) throw new Error(m.error);
     const kept = t.value.features.filter((id) => !m.order.includes(id)); // deleted ones stay out of the order
@@ -1356,6 +1887,7 @@ export function bodyCommands(ctx: BodyContext) {
   const rollback: H<"body.rollback"> = async ({ body, to, by }) => {
     const { data: d } = await ctx.open();
     const t = treeOf(d, body);
+    originalOf(d, body);
     if (to !== undefined) {
       const f = featureOf(d, to);
       if (f.value.body !== body) throw new Error(`${to} isn't a feature of ${body}`);
@@ -1412,7 +1944,7 @@ export function bodyCommands(ctx: BodyContext) {
       if (!p) throw new Error(`${x.value.title} has no proposal`);
       const { proposal: _p, ...rest } = node(x.value);
       // Kept: its reasons are no longer proposals (D0098). Dropped edits restore `before`, which has the reasons as they were.
-      const plain = { ...rest, reasons: x.value.reasons.map(({ proposed: _q, ...r }) => r) };
+      const plain = { ...rest, reasons: x.value.reasons.map(({ proposed: _q, ...r }) => r), ...keepTolerances(x.value.tolerances) };
       const note = words?.trim() ? { note: `${keep ? "kept" : "dropped"} for the person: "${words.trim()}"` } : {};
       if (keep && p.action === "delete") {
         await write(x.file, { ...plain, deleted: { by, at: now() }, ...note }, by);
@@ -1422,17 +1954,21 @@ export function bodyCommands(ctx: BodyContext) {
       } else if (p.action === "add") {
         await write(x.file, { ...rest, deleted: { by, at: now() }, ...note }, by); // its reasons stay marked proposed: never kept
         order = order.filter((y) => y !== id);
+      } else if (p.fields) {
+        await write(x.file, { ...dropTolerances(x.value), ...note }, by); // only what was proposed goes back (Niulang 0246)
       } else if (p.action === "edit" && p.before) {
         await write(x.file, { ...p.before, ...note }, by);
       } else {
-        // A dropped removal: the feature stays as it was, without the reasons that came with the removal.
-        await write(x.file, { ...rest, reasons: x.value.reasons.filter((r) => !r.proposed), ...note }, by);
+        // A dropped removal: the feature stays as it was, without the reasons that came with the removal, and without a
+        // tolerance proposed before it (the one a person had holds again: nothing would be left to keep or drop it by).
+        await write(x.file, { ...dropTolerances(x.value), ...note }, by);
       }
     }
     const { tip, ...rest } = t.value;
     const keepTip = tip && order.includes(tip) ? { tip } : {};
     await write(t.file, { ...rest, features: order, ...keepTip } as unknown as Record<string, unknown>, by);
-    const a = await rebuild(bodyId, by, ids);
+    // Tolerances aren't shape (Niulang 0246): nothing to build when only they were proposed.
+    const a = ids.every((id) => d.features.get(id)!.value.proposal?.fields) ? { ...view((await ctx.open()).data, bodyId), refChanges: [], changed: ids } : await rebuild(bodyId, by, ids);
     return { ...a, decided: { keep, features: ids, also, text: said } };
   };
 
@@ -1450,11 +1986,13 @@ export function bodyCommands(ctx: BodyContext) {
   };
 
   /** The pad (D0029) on top of the tree (D0031): a new pad fuses into the item's body; with `feature`, redoes it. */
-  const pad: H<"pad"> = async ({ item, itemTitle, project, feature, title, sketch, length, length2, sideType, reversed, body, newBody, reason, by }) => {
-    const p = { length, ...(length2 !== undefined ? { length2 } : {}), ...(sideType ? { sideType } : {}), ...(reversed !== undefined ? { reversed } : {}) };
+  const pad: H<"pad"> = async ({ item, itemTitle, project, feature, title, sketch, length, length2, sideType, reversed, type, upTo, taper, taper2, onto, body, newBody, reason, by }) => {
+    const plain = (type ?? "length") === "length";
+    if (plain && length === undefined) throw new Error("a pad needs a length (or type to-next, or up-to-face with upTo)");
+    const p = { ...(length !== undefined ? { length } : {}), ...(type ? { type } : {}), ...(upTo ? { upTo } : {}), ...(onto ? { onto } : {}), ...(taper !== undefined ? { taper } : {}), ...(taper2 !== undefined ? { taper2 } : {}), ...(length2 !== undefined ? { length2 } : {}), ...(sideType ? { sideType } : {}), ...(reversed !== undefined ? { reversed } : {}) };
     // The pad's own checks before anything is written (D0029): the sketch closes, the length isn't zero.
     profileOf(solvedSketch((await ctx.open()).data, parseSketch({ id: "check", ...(sketch as object) }), "the pad"));
-    padExtent(p);
+    if (plain) padExtent({ ...p, length: length! });
     let a: BodyAnswer;
     if (feature) {
       const { data: d } = await ctx.open();
@@ -1482,21 +2020,24 @@ export function bodyCommands(ctx: BodyContext) {
    * a project (the one asked for, else its own, Niulang D0115) with the file as its body, as a STEP is (no feature
    * tree: the first direct edit starts one, D0049). `data` is the file's bytes in base64.
    */
-  const stepImport: H<"step.import"> = async ({ item, title, project, file, data, path, by }) => {
+  const stepImport: H<"step.import"> = async ({ item, title, project, file, data, path, unit, by }) => {
     const { data: d } = await ctx.open();
     // `path` (Niulang D0216, the agent's way): a .step / .stp file on this computer, absolute or in the knowledge base.
     let bytes: Uint8Array;
     if (path?.trim()) {
       const abs = resolve(ctx.root, path.trim());
-      if (!/\.(step|stp)$/i.test(abs)) throw new Error(`${path} isn't a .step or .stp file`);
+      if (!/\.(step|stp|stl|obj|3mf)$/i.test(abs)) throw new Error(`${path} isn't a .step, .stp, .stl, .obj or .3mf file`);
       if (!existsSync(abs)) throw new Error(`no file ${path}${isAbsolute(path) ? "" : ` (relative paths are in the knowledge base, ${ctx.root})`}`);
       bytes = new Uint8Array(readFileSync(abs));
       file ||= abs;
-    } else if (data !== undefined) bytes = Uint8Array.from(atob(data.replace(/\s+/g, "")), (c) => c.charCodeAt(0));
-    else throw new Error("give the STEP file: path (a file on this computer) or data (its bytes, base64)");
+    } else if (data !== undefined) bytes = new Uint8Array(Buffer.from(data, "base64"));
+    else throw new Error("give the file (STEP, STL, OBJ or 3MF): path (a file on this computer) or data (its bytes, base64)");
     if (!bytes.length) throw new Error(`${file || "the file"} is empty`);
-    if (!new TextDecoder().decode(bytes.subarray(0, 64)).trimStart().startsWith("ISO-10303-21")) throw new Error(`${file || "the file"} isn't a STEP file (it doesn't start with ISO-10303-21)`);
-    const base = file.replace(/^.*[\\/]/, "").replace(/\.(step|stp)$/i, "");
+    // A mesh (Niulang 0242): read whole here, so a broken or crafted file is refused before anything is written.
+    const format = meshFormatOf(file);
+    const mesh = format ? await meshToImport(bytes, format, unit, file) : undefined;
+    if (!mesh && !new TextDecoder().decode(bytes.subarray(0, 64)).trimStart().startsWith("ISO-10303-21")) throw new Error(`${file || "the file"} isn't a STEP file (it doesn't start with ISO-10303-21)`);
+    const base = file.replace(/^.*[\\/]/, "").replace(/\.(step|stp|stl|obj|3mf)$/i, "");
     const name = title?.trim() || base || "Imported part";
     let id = item?.trim() || slug(name);
     if (!/^[a-z0-9][a-z0-9-]*$/.test(id)) throw new Error(`a new item's id is lowercase letters, digits and dashes ("${id}" isn't)`);
@@ -1504,20 +2045,21 @@ export function bodyCommands(ctx: BodyContext) {
     for (let k = 2; d.items.has(id); k++) id = `${slug(name)}-${k}`;
     const dir = newItemDir(ctx.root, d, id, { ...(project ? { project } : {}), title: name, by });
     await write(cellReadmePath(dir), newCellNode({ id, title: name }), by);
-    const rel = importedStepPath(dir, slug(base || name));
+    const rel = `${importedStepPath(dir, slug(base || name)).replace(/\.step$/, "")}.${format ?? "step"}`;
     mkdirSync(join(ctx.root, dirOf(rel)), { recursive: true });
     ctx.touch?.(rel);
     writeFileSync(join(ctx.root, rel), bytes);
-    meshNow(rel); // the 3D view's mesh, made in the mesh thread while the answer goes back (batch 41 m1)
     const body = `body-${id}`;
-    await write(`${rel}.json`, { id: body, kind: "mechanical-body", schemaVersion: 1, is: { body }, title: name, units: "mm", stepHash: hashBytes(bytes), about: [{ item: id }] }, by);
-    return { item: id, body, step: rel, title: name };
+    // The record first: it says the unit a mesh is read in.
+    await write(`${rel}.json`, { id: body, kind: "mechanical-body", schemaVersion: mesh ? BODY_MESH_VERSION : 1, is: { body }, title: name, ...(mesh ? { mesh: mesh.source } : {}), units: "mm", stepHash: hashBytes(bytes), about: [{ item: id }] }, by);
+    meshNow(rel); // the 3D view's mesh, made in the mesh thread while the answer goes back (batch 41 m1)
+    return { item: id, body, step: rel, title: name, ...(mesh ? { mesh: mesh.about } : {}) };
   };
 
   const commands = {
     "body.get": get, "feature.add": add, "feature.edit": edit, "feature.rename": rename, "feature.suppress": suppress,
     "feature.delete": del, "feature.move": move, "body.rollback": rollback, "feature.decide": decide, "body.recompute": recompute, pad,
-    "body.import": ({ body, by }) => importBody(body, by), "step.import": stepImport,
+    "body.import": ({ body, by }) => importBody(body, by), "step.import": stepImport, "body.exact": exact,
   } satisfies { [M in keyof Methods]?: H<M> };
   // Not a method: the host calls it when a part opens with its derived output missing (e18). Not enumerable, so
   // spreading the commands into the handlers leaves it out.

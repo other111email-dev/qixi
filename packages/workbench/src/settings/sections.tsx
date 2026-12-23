@@ -3,17 +3,24 @@
  * built from the session (one command per change, Zhinü D0004) and what the tool passes in; each setting says
  * who it applies to (D0296). Zhinü's Features page (D0127) is the Add-ons and Agents ask sections now.
  */
+import { PeopleSection } from "./People.tsx";
 import { actorLabel, type Actor, type AlwaysRule, CLAUDE_CODE_MODE_DEFAULT, CLAUDE_CODE_MODES, type ClaudeCodeMode, type CommandUsage, type FeatureInfo, type FeaturesState, PLOT_GESTURE_ACTIONS, PLOT_GESTURES, type PlotGesture, type PlotGestureAction, type Prefs, resolvePlotMouse, type SessionClient } from "@zhinu/core";
 import { type ReactNode, useEffect, useState } from "react";
 import { COMPANION_DEFAULTS, type CompanionSettings } from "../companion/settings.ts";
 import { setKeyStripHidden, useKeyStripHidden } from "../commands/registry.ts";
+import { GetSharedParts, useSharedLibrary } from "../library/GetSharedParts.tsx";
 import { AGENT_MODES } from "../chat/agent-modes.ts";
 import { ModelSettingsForm } from "./ModelSettings.tsx";
+import { NewerQixi } from "./NewerQixi.tsx";
+import { ReportProblem } from "./ReportProblem.tsx";
 import { Setting, type SettingsSection } from "./Settings.tsx";
 import type { ShellTheme } from "../shell/ShellBar.tsx";
 
 /** What the sections need of the session (Zhinü's client, or Niulang's with its own methods too). */
 export type SettingsClient = Pick<SessionClient, "call" | "on" | "hello">;
+
+/** What someone who isn't the owner finds in Settings (Qixi Q0058): their own choices; the rest is refused to them. */
+const FOR_EVERYONE = ["people", "hotkeys", "display", "companion", "about", "plot"];
 
 export type SettingsApp = "zhinu" | "niulang";
 const APP_NAME: Record<SettingsApp, string> = { zhinu: "Zhinü", niulang: "Niulang" };
@@ -49,6 +56,8 @@ export interface SharedSectionsOptions {
   client: SettingsClient;
   me: Actor;
   features: FeaturesState | undefined;
+  /** Agents waiting for the shared parts (useSharedAsks). */
+  sharedAsks: number;
   /** Engineers change workspace and computer settings (Zhinü D0069). */
   admin: boolean;
   prefs: Prefs;
@@ -144,9 +153,12 @@ export function AgentsAskSection({ o }: { o: SharedSectionsOptions }) {
   const f = o.features;
   const name = (id: string) => f?.modules.find((m) => m.id === id)?.name ?? id;
   const decide = (id: string, allow: boolean) => void o.client.call("features.decide", { id, allow }).catch((e: Error) => o.toast(e.message));
-  if (!f?.pending.length) return <p className="muted">No agent is asking for anything. When one asks to turn an add-on on or off, it waits here for you.</p>;
+  const [shared] = useSharedLibrary(o.client as SessionClient);
+  const parts = shared?.asks.length ? <GetSharedParts client={o.client as SessionClient} toast={o.toast} /> : null;
+  if (!f?.pending.length) return parts ?? <p className="muted">No agent is asking for anything. When one asks to turn an add-on on or off, or to get shared parts, it waits here for you.</p>;
   return (
     <section aria-label="Agents ask">
+      {parts}
       {f.pending.map((p) => (
         <div key={p.id} className="rv">
           <div className="rv-title">
@@ -427,6 +439,8 @@ export function AboutSection({ o }: { o: SharedSectionsOptions }) {
         <strong>{o.app === "zhinu" ? "织女 Zhinü" : "牛郎 Niulang"}</strong>, part of 七夕 Qixi with {other}
         {qixi?.version ? <>, version {qixi.version}</> : " (beta)"}.
       </p>
+      {(o.client.hello.access?.level ?? "owner") === "owner" && <NewerQixi client={o.client} />}
+      <ReportProblem app={o.app} client={o.client} />
       <div className="about-licence" role="group" aria-label="Qixi's licence">
         <p>
           <strong>{QIXI_LICENCE_LINE}</strong>{" "}
@@ -478,20 +492,22 @@ export function AboutSection({ o }: { o: SharedSectionsOptions }) {
 export function sharedSections(o: SharedSectionsOptions, extra: { after: string; section: SettingsSection }[] = []): SettingsSection[] {
   const base: SettingsSection[] = [
     { id: "addons", title: "Add-ons", words: ["features", "modules", "plugins", "on", "off", "all", "core", "niulang", "zhinu", "lab", "faults", "companion", "session map", "layout"], render: () => <AddonsSection o={o} /> },
-    { id: "agents-ask", title: "Agents ask", words: ["requests", "allow", "refuse", "approve", "permission", "agent"], ...(o.features?.pending.length ? { badge: o.features.pending.length } : {}), render: () => <AgentsAskSection o={o} /> },
+    { id: "agents-ask", title: "Agents ask", words: ["requests", "allow", "refuse", "approve", "permission", "agent"], ...((o.features?.pending.length ?? 0) + o.sharedAsks ? { badge: (o.features?.pending.length ?? 0) + o.sharedAsks } : {}), render: () => <AgentsAskSection o={o} /> },
     { id: "chat", title: "Chat and models", words: ["ai", "model", "provider", "claude", "ollama", "local", "anthropic", "llm", "images", "vision", "voice", "speech", "whisper", "microphone", "key", "talk", "space", "send", "drawing", "ink"], render: () => <ChatSection o={o} /> },
     { id: "agents", title: "Agents", words: ["agent", "design changes", "auto", "propose", "manual", "claude code", "mode", "ask", "accept edits", "plan", "permission", "allow", "always", "folder"], render: () => <AgentsSection o={o} /> },
     { id: "hotkeys", title: "Hotkeys", words: ["keys", "keyboard", "shortcuts", "bindings", "rebind", "key strip", "strip", "find a command"], render: () => <HotkeysSection o={o} /> },
     { id: "display", title: "Display", words: ["theme", "dark", "light", "colours", "colors", "look", "ink", "drawings", "agents", "page", "selection", "lasso", "box", "info panel", "fields", "grid", "background", "dots"], render: () => <DisplaySection o={o} /> },
     { id: "companion", title: "Companion", words: ["breaks", "timer", "night", "sleep", "weather", "sky", "roam", "animation", "seasons", "hemisphere", "pet"], render: () => <CompanionSection o={o} /> },
     { id: "kb", title: "Knowledge base", words: ["kb", "path", "folder", "knowledge base", "who", "me", "role", "engineer", "technician", "user"], render: () => <KbSection o={o} /> },
+    { id: "people", title: "People and devices", words: ["share", "invite", "link", "sign in", "sign out", "login", "phone", "device", "owner", "editor", "viewer", "access", "who may connect", "remove"], render: () => <PeopleSection client={o.client} toast={o.toast} /> },
     { id: "session-map", title: "Session map", words: ["who is connected", "models", "what leaves this computer", "cloud", "privacy", "audio", "voice", "wires", "agents", "connections"], render: () => <SessionMapSection o={o} /> },
     { id: "usage", title: "Usage", words: ["chat commands", "counts", "statistics", "slash"], render: () => <UsageSection o={o} /> },
-    { id: "about", title: "About", words: ["about", "licences", "licenses", "licence", "license", "agpl", "gpl", "source", "source code", "version", "credits", "open source", "third-party", "notices", "open cascade", "occt"], render: () => <AboutSection o={o} /> },
+    { id: "about", title: "About", words: ["about", "licences", "licenses", "licence", "license", "agpl", "gpl", "source", "source code", "version", "credits", "open source", "third-party", "notices", "open cascade", "occt", "newer", "update", "upgrade", "release", "report", "problem", "bug", "error", "crash", "issue", "feedback"], render: () => <AboutSection o={o} /> },
   ];
   for (const e of extra) {
     const i = base.findIndex((s) => s.id === e.after);
     base.splice(i < 0 ? base.length : i + 1, 0, e.section);
   }
-  return base;
+  const level = o.client.hello.access?.level;
+  return level && level !== "owner" ? base.filter((s) => FOR_EVERYONE.includes(s.id)) : base;
 }

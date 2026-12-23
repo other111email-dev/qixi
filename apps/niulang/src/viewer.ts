@@ -164,6 +164,8 @@ const loadStep = (path: string, hash = "") => {
         loadCounts.mesh++;
         return m;
       }
+      // An STL, OBJ or 3MF (Niulang 0242) is read on the server only: occt-import-js reads none of them.
+      if (/\.(stl|obj|3mf)$/i.test(path)) throw new Error(`${path.split("/").pop()} couldn't be shown: the server made no view of it.`);
       // The fallback (no mesh could be made on the server): occt-import-js, downloaded only now.
       loadCounts.step++;
       return fetchKbFile(path).then(readStep);
@@ -402,6 +404,7 @@ export class Viewer {
     for (const g of [this.edgeLines, this.dims, this.ink3d]) g.traverse((o) => { const m = (o as THREE.Mesh).material as LineMaterial | undefined; if (m && "resolution" in m) m.resolution.set(w, h); });
     this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();
+    this.onCamera?.(); // the labels and cards over the view sit where the picture is now (a tool's row opening makes it shorter)
     this.render();
   }
 

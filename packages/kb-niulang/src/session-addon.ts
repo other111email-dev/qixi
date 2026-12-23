@@ -14,11 +14,11 @@ import type { Server } from "node:http";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { featuresOn, legacyCellFields, type Method, MODULES as NIULANG_MODULES, NIULANG_SESSION_API_VERSION, NIULANG_SESSION_METHODS, type NiulangView } from "@niulang/core";
 import type { ToolDef } from "@zhinu/agent";
-import { type Actor, DEFAULT_ROLE, type ModuleManifest, refusalMessage, roleAllows } from "@zhinu/core";
+import { type AccessLevel, type Actor, DEFAULT_ROLE, type ModuleManifest, refusalMessage, roleAllows } from "@zhinu/core";
 import type { AddonHost, HostAddon, HostAddonHandler, HostOptions } from "@zhinu/server";
 import { z } from "zod";
 import { type Handlers, makeHandlers } from "./handlers.ts";
-import { writes } from "./kept.ts";
+import { NIULANG_READS, NIULANG_WRITERS, writes } from "./kept.ts";
 import { MAIN_STATE_READS, MAIN_THREAD_READS, NiulangReadWorker, offThread, readWorkerOn } from "./read-off-thread.ts";
 import type { ReadOpts } from "./read-worker.ts";
 import { InUse } from "./in-use.ts";
@@ -237,6 +237,25 @@ export function niulangHandlers(workspace: string, features: Pick<ReadonlySet<st
   return out;
 }
 
+/** Shared by every design, or brought in from outside: the owner's (Qixi Q0058). */
+const OWNERS = new Set(["library.add"]);
+/** Long work in the engine that writes nothing: not for someone who only looks. */
+const HEAVY = new Set(["clash.sweep", "draw.check", "mesh.look", "body.exact"]);
+
+/**
+ * What a signed-in person needs for each command (Qixi Q0058), from the list of what writes (kept.ts): reads for a
+ * viewer, writes for an editor; a file path of the server's computer (`path`, `out`) for the owner. A command in
+ * neither list: undefined, so the owner only.
+ */
+export function niulangAccess(method: string, params: unknown): AccessLevel | undefined {
+  if (method === "niulang.view.set") return "viewer";
+  const m = method.replace(/^niulang\./, "");
+  if (!(m in NIULANG_WRITERS) && !NIULANG_READS.has(m)) return undefined;
+  const p = (params ?? {}) as Record<string, unknown>;
+  if (OWNERS.has(m) || p["out"] !== undefined || (m === "step.import" && p["path"] !== undefined)) return "owner";
+  return writes(m, params) || HEAVY.has(m) ? "editor" : "viewer";
+}
+
 /** Niulang's tools as Zhinü agent tools: each runs its `niulang.*` method through the session as the caller. */
 export const NIULANG_AGENT_TOOLS: ToolDef[] = NIULANG_TOOLS.flatMap((t) =>
   t.method
@@ -349,8 +368,9 @@ export function niulangAddon(): HostAddon & { warm(): void; inUse: InUse } {
       windows.delete(connection);
       inUse.closed(connection);
     },
+    access: niulangAccess,
     // Naming refs and keeping interfaces change the knowledge base's mechanical records (Zhinü D0069).
-    capabilities: { "niulang.ref.name": "edit_design", "niulang.ref.rename": "edit_design", "niulang.interface.add": "edit_design", "niulang.pad": "edit_design", "niulang.mate.add": "edit_design", "niulang.mate.edit": "edit_design", "niulang.mate.decide": "edit_design", "niulang.mate.remove": "edit_design", ...Object.fromEntries(["feature.add", "feature.edit", "feature.rename", "feature.suppress", "feature.delete", "feature.move", "body.rollback", "feature.decide", "body.recompute", "body.import", "step.import", "direct", "assembly.create", "assembly.add", "assembly.remove", "assembly.supplied", "intent.add", "library.place", "library.add", "colour.set", "route.set", "route.remove", "route.decide", "route.length", "route.lengthDecide"].map((m) => [`niulang.${m}`, "edit_design"])) },
+    capabilities: { "niulang.ref.name": "edit_design", "niulang.ref.rename": "edit_design", "niulang.interface.add": "edit_design", "niulang.pad": "edit_design", "niulang.mate.add": "edit_design", "niulang.mate.edit": "edit_design", "niulang.mate.decide": "edit_design", "niulang.mate.remove": "edit_design", ...Object.fromEntries(["feature.add", "feature.edit", "feature.rename", "feature.suppress", "feature.delete", "feature.move", "body.rollback", "feature.decide", "body.recompute", "body.import", "body.exact", "step.import", "direct", "assembly.create", "assembly.add", "assembly.remove", "assembly.supplied", "assembly.mirror", "intent.add", "library.place", "library.add", "colour.set", "tolerance.set", "route.set", "route.remove", "route.decide", "route.length", "route.lengthDecide"].map((m) => [`niulang.${m}`, "edit_design"])) },
   };
 }
 
@@ -382,7 +402,7 @@ export function niulangSessionPlugin(opts: { workspace?: string; host?: Omit<Hos
       const workspace = opts.workspace ?? (process.env.ZHINU_KB || process.env.ZHINU_WORKSPACE) ?? process.env.NIULANG_KB;
       if (!workspace) throw new Error("Set ZHINU_KB (or NIULANG_KB) to the knowledge base Niulang opens");
       // Loaded here, not at the top, so importing this module for its types or handlers doesn't start Zhinü's server code.
-      const { attachSession, handleApi } = await import("@zhinu/server");
+      const { attachSession, handleApi, mayReadKbFile } = await import("@zhinu/server");
       // In middleware mode (no HTTP server of its own) a host owns the session: the Qixi server (Zhinü D0251),
       // which serves Zhinü and Niulang over one /rpc. Then this only serves /kb-file and /api.
       const addon = server.httpServer ? niulangAddon() : undefined;
@@ -395,7 +415,7 @@ export function niulangSessionPlugin(opts: { workspace?: string; host?: Omit<Hos
         // Zhinü's small HTTP API (this computer only): /api/whoami is who the app connects as (Niulang D0018).
         if (url.pathname.startsWith("/api/") && handleApi({}, req, res)) return;
         if (!url.pathname.startsWith("/kb-file/")) return next();
-        const abs = kbFile(workspace, url.pathname.slice("/kb-file/".length));
+        const abs = mayReadKbFile(workspace, req as IncomingMessage, url.pathname) && kbFile(workspace, url.pathname.slice("/kb-file/".length));
         if (!abs) {
           res.writeHead(404, { "content-type": "application/json" });
           return res.end(JSON.stringify({ error: { message: "no such file in the knowledge base" } }));

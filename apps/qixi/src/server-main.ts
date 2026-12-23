@@ -4,15 +4,59 @@
  * QIXI_PAGES=built for both apps' built pages (`dist/`, as the installed Qixi) instead of Vite's dev servers
  * (scripts/qixi-server.sh sets it unless QIXI_DEV=1, batch 41 d1), QIXI_DIST_ZHINU / QIXI_DIST_NIULANG other build folders.
  *
+ * QIXI_SIGN_IN=1: everyone signs in, this computer's browser too (Q0058). The first owner's link is printed; the MCP
+ * bridge finds its token in `server.json`, which is written while the server runs, as the installed Qixi does.
+ *
+ * QIXI_SERVER=1: a server others reach through a proxy (Q0059, docs/server.md): sign-in, built pages, only its public
+ * name (QIXI_PUBLIC_URL), limits per person. Wrong settings end it with exit code 78 before it listens.
+ *
  * Listen first (qixi-listen.ts): the port answers before the server's code is loaded; requests wait until it's ready.
  */
+import { accessSync, constants } from "node:fs";
+import { resolve } from "node:path";
+import { serverMode, type ServerMode } from "@zhinu/server/server-mode";
 import { listenEarly } from "./qixi-listen.ts";
 
-const early = await listenEarly({ port: Number(process.env["QIXI_PORT"] ?? 5173) });
+function writable(dir: string): boolean {
+  try {
+    accessSync(dir, constants.W_OK);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+let server: ServerMode | undefined;
+try {
+  server = serverMode(process.env, { program: resolve(import.meta.dirname, "../../..") });
+} catch (e) {
+  console.error((e as Error).message);
+  process.exit(78); // sysexits' EX_CONFIG: starting again won't help (the service unit doesn't)
+}
+const signIn = !!server || process.env["QIXI_SIGN_IN"] === "1";
+const early = await listenEarly({ port: Number(process.env["QIXI_PORT"] ?? 5173), ...(signIn ? { quiet: true } : {}), ...(server ? { only: server.host } : {}) });
 const { NIULANG_BASE, startQixiServer } = await import("./qixi-server.ts");
-const pages = process.env["QIXI_NO_PAGES"] === "1" ? false : process.env["QIXI_PAGES"] === "built" ? "built" : true;
+const pages = process.env["QIXI_NO_PAGES"] === "1" ? false : server || process.env["QIXI_PAGES"] === "built" ? "built" : true;
 // QIXI_DIST_ZHINU / QIXI_DIST_NIULANG: other build folders (scripts/qixi-server.sh's tests use a stand-in dist).
 const dist = { ...(process.env["QIXI_DIST_ZHINU"] ? { zhinu: process.env["QIXI_DIST_ZHINU"] } : {}), ...(process.env["QIXI_DIST_NIULANG"] ? { niulang: process.env["QIXI_DIST_NIULANG"] } : {}) };
-const s = await startQixiServer({ pages, early, dist });
+const s = await startQixiServer({ pages, early, dist, signIn, ...(server ? { server } : {}) });
 const base = `http://localhost:${s.port}`;
 console.log(`Qixi server on ${base}: Zhinü at ${base}/, Niulang at ${base}${NIULANG_BASE}, the session at ws://localhost:${s.port}/rpc, over ${s.workspace} (pages: ${s.pages === "built" ? "built, dist/" : s.pages === "dev" ? "Vite dev mode" : "none"})`);
+if (signIn) {
+  const { removeServerFile, writeServerFile } = await import("./server-file.ts");
+  const gate = s.session.gate!;
+  writeServerFile({ port: s.port, pid: process.pid, workspace: s.workspace, token: gate.programToken });
+  process.once("exit", () => removeServerFile());
+  // Nobody can sign in yet: the first link, for whoever can read this terminal.
+  // On a server the output is the system's log, so no link goes in it: its owner makes one there.
+  if (server) {
+    const l = server.limits, mib = (n: number | undefined) => (n === undefined ? undefined : `${n / 1024 / 1024} MB`);
+    console.log(`Server for ${server.origin}. Per person (owners aside): ${l.simulations} simulation(s) at once, ${mib(l.uploadBytes)} at a time, ${l.connections} connections, ${mib(l.dayBytes) ?? "no limit"} written a day; ${mib(l.freeBytes) ?? "room for a backup"} stays free on the disk.`);
+    if (writable(resolve(import.meta.dirname, "../../.."))) console.warn("The program folder can be changed by the account Qixi runs as: a server's should be read-only to it.");
+    if (!gate.store.hasOwnerDevice()) console.log("No owner is signed in yet. On the server: sudo qixi-server invite <your name> --as owner");
+  } else if (!gate.store.hasOwnerDevice()) {
+    const { gitUserName } = await import("@zhinu/server");
+    const i = gate.store.invite({ person: (await gitUserName()) || "Owner", level: "owner", by: "this server" });
+    console.log(`Sign-in is on. Open this once, in the browser to sign in as ${i.person} (owner): ${base}/sign-in#${i.code}`);
+  }
+}

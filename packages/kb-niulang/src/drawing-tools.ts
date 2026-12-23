@@ -10,6 +10,7 @@ import type { NiulangTool } from "./tools.ts";
 const DRAWING = z.string().describe("The drawing: its id (e.g. drawing-floss-pick) or title. niulang_drawing with list: true lists them.");
 const VIEWS = z.array(z.enum(VIEW_KINDS)).describe("Standard views: front (looking along +Y), top (down −Z), right (from +X), left, bottom, rear, iso. Default front, top, right, iso");
 const ANCHOR = z.union([z.object({ ref: z.string() }), z.object({ point: z.tuple([z.number(), z.number(), z.number()]) }), z.object({ line: z.number().int() })]);
+const PLACE = z.union([z.object({ ref: z.string() }), z.object({ point: z.tuple([z.number(), z.number(), z.number()]) }), z.object({ line: z.number().int(), view: z.string().optional() }), z.object({ at: z.tuple([z.number(), z.number()]), view: z.string().optional() })]);
 
 export const DRAWING_TOOLS: NiulangTool[] = [
   {
@@ -72,6 +73,32 @@ export const DRAWING_TOOLS: NiulangTool[] = [
       const r = await call("drawing.dimension", a as never);
       if (a.remove) return `Removed ${String(a.remove)}. ${r.text}`;
       return `Added ${r.added!.id}: ${r.added!.text} mm in the ${r.added!.view} view. ${r.text}`;
+    },
+  },
+  {
+    name: "niulang_drawing_view",
+    method: "drawing.view",
+    description: "Sections, details and broken-out sections of a part's drawing (Niulang 0245), made from one of its views, and a scale per view. add: 'section': the part cut through something seen in the view `of`, hatched, lettered (SECTION A-A), with the cut's line and arrows on that view: through: {ref} (a hole's or shaft's cylinder, so it follows the part; best), {point: [x,y,z]} or {at: [x,y]} (the view's own 2D, model mm); line vertical (default; looked at from the right) or horizontal (from above; in the top view from the front, so the part stands upright); a shaft or hole seen from the side is cut along its axis when no line is said; to: a second thing, the line then goes through both; flip: true looks from the other side. add: 'detail': a circle around a {ref} or place, radius in mm on the part, drawn larger (scale, default the next standard one at twice the view's). add: 'breakout' (broken-out section): cut away inside outline (points [x,y] in the view's 2D, model mm, one loop) or a circle (around, radius), down to depth ({ref} or {point}; default the part's middle). Change one with view (its id or letter): scale (any view, also front or iso; null = default), letter, through / to / line / flip, around / radius. remove: its id or letter (a cut-away: b1). Dimensions go in them like in any view (niulang_drawing_dimension, view: 'section-a'). Prefer refs; use a section to show what hidden lines would hide, and say what it cuts. Answers in words, with the area of material cut.",
+    input: {
+      drawing: DRAWING,
+      add: z.enum(["section", "detail", "breakout"]).optional(),
+      of: z.string().optional().describe("add: the view it is made from (default front)"),
+      view: z.string().optional().describe("Change this view: its id (section-a, detail-b, front, iso) or letter"),
+      through: PLACE.optional(),
+      to: PLACE.optional(),
+      line: z.enum(["vertical", "horizontal"]).optional(),
+      flip: z.boolean().optional(),
+      around: PLACE.optional(),
+      radius: z.number().optional().describe("mm on the part"),
+      outline: z.array(z.tuple([z.number(), z.number()])).optional(),
+      depth: PLACE.optional(),
+      scale: z.number().nullable().optional().describe("e.g. 5 for 5:1, 0.5 for 1:2; null = the default"),
+      letter: z.string().optional().describe("Default: the next free one"),
+      remove: z.string().optional(),
+    },
+    run: async (a, call) => {
+      const r = await call("drawing.view", a as never);
+      return `${a.remove ? `Removed ${String(a.remove)}.` : r.added ? `${a.add ? "Added" : "Changed"} ${r.added}.` : "Changed."} ${r.text}`;
     },
   },
   {

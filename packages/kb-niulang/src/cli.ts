@@ -6,6 +6,7 @@
  */
 import { execFileSync } from "node:child_process";
 import { type Dirent, existsSync, readdirSync, readFileSync } from "node:fs";
+import { isMeshPath } from "@zhinu/server/mesh-source";
 import { dirname, join } from "node:path";
 import { ASSEMBLY_VIEW_SCHEMA_VERSION, upgradeAssemblyText } from "@zhinu/core";
 import { formatFit, formatSolve, type MateEndInput, type MateType, MODULES, rectangleSketch, type SketchDraft, type SketchSupport, type Vec3 } from "@niulang/core";
@@ -48,12 +49,13 @@ export const usage = `usage: pnpm niulang <command> <kb> …
   rollback  <kb> <body> [<feature>]              the rollback mark after <feature>; none: the end
   recompute <kb> <body>
   mates     <kb> <assembly>                      the mates and how they solve (placed / what's free / what misses)
-  mate propose <kb> <assembly> <from> <to> [--type coincident|distance|concentric|insert|angle] [--flip] [--offset <mm>] [--angle <deg>]
+  mate propose <kb> <assembly> <from> <to> [--type coincident|distance|concentric|insert|angle|tangent|width|slot|gear|belt|rack|screw] [--flip] [--offset <mm>] [--angle <deg>]
+                                                 [--ratio 20:40 (gear, belt: teeth)] [--lead <mm per turn> (rack, screw)] [--from2 <end>] [--to2 <end>] (width, slot)
                                                  a dry run: the type from the geometry, readings, question, fit after
             an end is <instance>/<ref> (board/hole:P5, enclosure/Standoff 2, enclosure/Standoff 2#end, board/face:bottom)
             or a point x,y,z[@instance] in assembly mm (hit-tested to a named end, as an arrow's end is)
   mate add  <kb> <assembly> <from> <to> […same]  add it (an agent's --by is kept at once; a proposal with ZHINU_AGENT_EDITS=propose)
-  mate edit <kb> <assembly> <mate> [--flip|--no-flip] [--offset <mm>] [--angle <deg>] [--type <t>] [--suppress|--unsuppress]
+  mate edit <kb> <assembly> <mate> [--flip|--no-flip] [--offset <mm>] [--angle <deg>] [--ratio 20:40] [--lead <mm>] [--phase <0–1>] [--type <t>] [--suppress|--unsuppress]
   mate keep|drop <kb> <assembly> <mate>          a person keeps or drops an agent's proposed mate
   mate remove  <kb> <assembly> <mate>
   mate suggest <kb> <assembly>                   mates for what's still free, with reasons (a dry run)
@@ -71,9 +73,10 @@ export const usage = `usage: pnpm niulang <command> <kb> …
   clash tolerance <kb> <assembly> [<mm>]         read or set the assembly's clash tolerance
   flat      <kb> <item> [--out path] [--no-write]  a sheet metal part's flat pattern (add-on sheet-metal, Niulang D0186):
                                                  size, bends, and its DXF written to <cell>/views/3d/derived/exports/<cell>-flat.dxf
-  drawing   <kb> <drawing> [--dim '<json>' | --note '<text>'] [--export svg|pdf|dxf]   a part's drawing (add-on drawings, Niulang D0174; --note adds a general note, D0201):
+  drawing   <kb> <drawing> [--dim '<json>' | --view '<json>' | --note '<text>'] [--export svg|pdf|dxf]   a part's drawing (add-on drawings, Niulang D0174; --note adds a general note, D0201):
                                                  its views and dimensions; --dim adds one ({view, type, a, b} as
-                                                 niulang_drawing_dimension); --export writes <cell>/views/drawing/derived/<id>.<ext>
+                                                 niulang_drawing_dimension); --view adds or changes a section, detail or
+                                                 broken-out section (as niulang_drawing_view, Niulang 0245); --export writes <cell>/views/drawing/derived/<id>.<ext>
   drawing   <kb> <item> --new [--views front,top,right,iso] [--sheet A3] [--projection first] [--scale 2]
   draw read <kb> <item> --file <drawing.json>   read strokes on a part's 3D view by code: face, shapes, arrow, readings (Niulang D0043)
   draw keep <kb> <item> --file <drawing.json> [--reading n] [--length <mm>] [--through]
@@ -90,6 +93,10 @@ export const usage = `usage: pnpm niulang <command> <kb> …
   import    <kb> <body>                          start a tree on a body that came as a STEP: "Imported STEP" first (Niulang D0049)
   direct    <kb> push-pull|move|rotate|delete-faces <ref…> [--body <id>] [--distance <mm>] [--move x,y,z]
             [--axis ox,oy,oz,dx,dy,dz --angle <deg>] [--title <name>]
+  direct    <kb> move-body|rotate-body|scale-body|mirror-body (--item <cell> | --body <id>) [--move x,y,z] [--angle <deg> (--axis … | --axis-ref <face>)]
+            [--factor <n> [--about x,y,z]] [--plane ox,oy,oz,nx,ny,nz | --plane-ref <face>] [--copy]   the whole body (Niulang 0240)
+  direct    <kb> mend-body --body <id> --hole <mm> [--join <mm>] | thin-body --body <id> --within <mm>   a mesh (Niulang 0249)
+  mesh-look <kb> <body> [--hole <mm>] [--join <mm>]   what is wrong with a mesh, and what that mend would do
                                                  a direct edit of named faces, an imported STEP too (D0049)
   why       <kb> <feature | ref | sketch | body | item>   what it is for: intent and decision facts, its reasons (Niulang D0098, D0099)
   note      <kb> intent|decision "<text>" --about <a>[,<b>…] [--words "<their words>"]
@@ -121,7 +128,7 @@ function parse(argv: string[]) {
     if (a.startsWith("--")) {
       const k = a.slice(2);
       const next = argv[i + 1];
-      if (next !== undefined && !next.startsWith("--") && !["json", "all", "dry-run", "trash-old", "reversed", "flip", "no-flip", "suppress", "unsuppress", "no-repad", "keep", "supplied"].includes(k)) {
+      if (next !== undefined && !next.startsWith("--") && !["json", "all", "dry-run", "trash-old", "reversed", "flip", "no-flip", "suppress", "unsuppress", "no-repad", "keep", "supplied", "copy"].includes(k)) {
         flags[k] = next;
         i++;
       } else flags[k] = true;
@@ -346,8 +353,23 @@ export async function main(argv: string[]): Promise<number> {
           ...(nums("move") ? { move: nums("move") as [number, number, number] } : {}),
           ...(ax ? { axis: { origin: ax.slice(0, 3) as [number, number, number], dir: ax.slice(3, 6) as [number, number, number] } } : {}),
           ...(typeof flags.angle === "string" ? { angle: Number(flags.angle) } : {}),
+          ...(typeof flags.item === "string" ? { item: flags.item } : {}),
+          ...(typeof flags["axis-ref"] === "string" ? { axisRef: flags["axis-ref"] } : {}),
+          ...(typeof flags.factor === "string" ? { factor: Number(flags.factor) } : {}),
+          ...(nums("about") ? { about: nums("about") as [number, number, number] } : {}),
+          ...(nums("plane") ? { plane: { origin: nums("plane")!.slice(0, 3) as [number, number, number], normal: nums("plane")!.slice(3, 6) as [number, number, number] } } : {}),
+          ...(typeof flags["plane-ref"] === "string" ? { planeRef: flags["plane-ref"] } : {}),
+          ...(typeof flags.hole === "string" ? { hole: Number(flags.hole) } : {}),
+          ...(typeof flags.join === "string" ? { join: Number(flags.join) } : {}),
+          ...(typeof flags.within === "string" ? { within: Number(flags.within) } : {}),
+          ...(flags.copy ? { copy: true } : {}),
           ...(typeof flags.title === "string" ? { title: flags.title } : {}),
         }));
+        return 0;
+      }
+      case "mesh-look": {
+        const r = await h["mesh.look"]({ body: args[0] ?? "", ...(typeof flags.hole === "string" ? { hole: Number(flags.hole) } : {}), ...(typeof flags.join === "string" ? { join: Number(flags.join) } : {}) });
+        out(r, r.text);
         return 0;
       }
       case "items": {
@@ -461,6 +483,7 @@ export async function main(argv: string[]): Promise<number> {
         let r;
         if (flags.new) r = await h["drawing.create"]({ item: x, ...(typeof flags.views === "string" ? { views: flags.views.split(",") as never } : {}), ...(typeof flags.sheet === "string" ? { sheet: flags.sheet as never } : {}), ...(typeof flags.projection === "string" ? { projection: flags.projection as never } : {}), ...(typeof flags.scale === "string" ? { scale: Number(flags.scale) } : {}), by: needBy() });
         else if (typeof flags.dim === "string") r = await h["drawing.dimension"]({ drawing: x, ...json("dim"), by: needBy() } as never);
+        else if (typeof flags.view === "string") r = await h["drawing.view"]({ drawing: x, ...json("view"), by: needBy() } as never);
         else if (typeof flags.note === "string") r = (await h["drawing.edit"]({ drawing: x, addNote: flags.note, by: needBy() })) as Awaited<ReturnType<(typeof h)["drawing.get"]>>;
         else r = await h["drawing.get"]({ drawing: x });
         if (typeof flags.export === "string") {
@@ -497,7 +520,7 @@ export async function main(argv: string[]): Promise<number> {
       case "mate add": {
         const [assembly, from, to] = args;
         if (!assembly || !from || !to) throw new Error(`mate ${sub} <kb> <assembly> <from> <to>`);
-        const p = await h["mate.propose"]({ assembly, from: endArg(from), to: endArg(to), ...(typeof flags.type === "string" ? { mate: flags.type as MateType } : {}), ...(flags.flip ? { flip: true } : flags["no-flip"] ? { flip: false } : {}), ...(typeof flags.offset === "string" ? { offset: Number(flags.offset) } : {}), ...(typeof flags.angle === "string" ? { angle: Number(flags.angle) } : {}) });
+        const p = await h["mate.propose"]({ assembly, from: endArg(from), to: endArg(to), ...(typeof flags.type === "string" ? { mate: flags.type as MateType } : {}), ...(flags.flip ? { flip: true } : flags["no-flip"] ? { flip: false } : {}), ...(typeof flags.offset === "string" ? { offset: Number(flags.offset) } : {}), ...(typeof flags.angle === "string" ? { angle: Number(flags.angle) } : {}), ...ratioFlag(flags), ...(typeof flags.from2 === "string" ? { from2: endArg(flags.from2) } : {}), ...(typeof flags.to2 === "string" ? { to2: endArg(flags.to2) } : {}) });
         if (sub === "propose") {
           out(p, [p.text, ...p.readings.map((r, i) => `  reading ${i + 1}: ${r.mate.mate}${r.mate.flip ? " (flipped)" : ""}: ${r.why}`)].join("\n"));
           return 0;
@@ -508,7 +531,7 @@ export async function main(argv: string[]): Promise<number> {
       }
       case "mate edit": {
         const [assembly, mate] = args;
-        const r = await h["mate.edit"]({ assembly: assembly ?? "", mate: mate ?? "", by: needBy(), ...(flags.flip ? { flip: true } : flags["no-flip"] ? { flip: false } : {}), ...(typeof flags.offset === "string" ? { offset: Number(flags.offset) } : {}), ...(typeof flags.angle === "string" ? { angle: Number(flags.angle) } : {}), ...(typeof flags.type === "string" ? { type: flags.type as MateType } : {}), ...(flags.suppress ? { suppressed: true } : flags.unsuppress ? { suppressed: false } : {}) });
+        const r = await h["mate.edit"]({ assembly: assembly ?? "", mate: mate ?? "", by: needBy(), ...(flags.flip ? { flip: true } : flags["no-flip"] ? { flip: false } : {}), ...(typeof flags.offset === "string" ? { offset: Number(flags.offset) } : {}), ...(typeof flags.angle === "string" ? { angle: Number(flags.angle) } : {}), ...ratioFlag(flags), ...(typeof flags.phase === "string" ? { phase: Number(flags.phase) } : {}), ...(typeof flags.type === "string" ? { type: flags.type as MateType } : {}), ...(flags.suppress ? { suppressed: true } : flags.unsuppress ? { suppressed: false } : {}) });
         out(r, r.text);
         return 0;
       }
@@ -537,6 +560,16 @@ export async function main(argv: string[]): Promise<number> {
       }
       case "assembly supplied": {
         const r = await h["assembly.supplied"]({ assembly: args[0] ?? "", instance: args[1] ?? "", supplied: args[2] !== "no", by: needBy() });
+        out(r, r.text);
+        return 0;
+      }
+      case "assembly mirror": {
+        // zhinu niulang assembly mirror <assembly> <instance>… --normal 1,0,0 [--origin x,y,z] | --face <instance>:<face> [--copy same|opposite]
+        const vec = (x: unknown) => (typeof x === "string" ? (x.split(",").map(Number) as [number, number, number]) : undefined);
+        const face = typeof flags.face === "string" ? /^([^:]+):(.+)$/.exec(flags.face) : undefined;
+        const normal = vec(flags.normal), origin = vec(flags.origin);
+        if (!face && !normal) throw new Error("say the plane: --normal x,y,z [--origin x,y,z], or --face <instance>:<face>");
+        const r = await h["assembly.mirror"]({ assembly: args[0] ?? "", instances: args.slice(1), plane: face ? { instance: face[1]!, ref: face[2]! } : { normal: normal!, ...(origin ? { origin } : {}) }, ...(flags.copy === "same" || flags.copy === "opposite" ? { copy: flags.copy } : {}), by: needBy() });
         out(r, r.text);
         return 0;
       }
@@ -627,10 +660,20 @@ export async function main(argv: string[]): Promise<number> {
   }
 }
 
-/** A mate end on the command line: `<instance>/<ref>` or a point `x,y,z[@instance]` (hit-tested). */
+/** A coupling's numbers on the command line: `--ratio 20:40`, `--lead 2`. */
+function ratioFlag(flags: Record<string, unknown>): { ratio?: [number, number]; lead?: number } {
+  const r = typeof flags.ratio === "string" ? flags.ratio.split(":").map(Number) : undefined;
+  if (r && (r.length !== 2 || !r.every((x) => x > 0))) throw new Error("--ratio is two numbers, e.g. --ratio 20:40");
+  return { ...(r ? { ratio: [r[0]!, r[1]!] } : {}), ...(typeof flags.lead === "string" ? { lead: Number(flags.lead) } : {}) };
+}
+
+/** A mate end on the command line: `<instance>/<ref>` or a point `x,y,z[@instance]` (hit-tested).
+ *  A part inside a sub-assembly is `gearbox/gear-a/ref:bore` (0243): the ref then starts with ref:, hole: or face:. */
 export function endArg(s: string): MateEndInput {
   const pt = /^(-?[\d.]+),(-?[\d.]+),(-?[\d.]+)(?:@(.+))?$/.exec(s);
   if (pt) return { at: [Number(pt[1]), Number(pt[2]), Number(pt[3])] as Vec3, ...(pt[4] ? { instance: pt[4] } : {}) };
+  const deep = /^(.+)\/((?:ref|hole|face):.+)$/.exec(s);
+  if (deep) return { instance: deep[1]!, ref: deep[2]! };
   const i = s.indexOf("/");
   if (i <= 0) throw new Error(`"${s}" isn't an end: <instance>/<ref> (board/hole:P5) or x,y,z[@instance]`);
   return { instance: s.slice(0, i), ref: s.slice(i + 1) };
@@ -658,7 +701,7 @@ export function stepsToMesh(kb: string): string[] {
         // change a backup.
         if (e.name === ".git" || e.name === "node_modules" || e.name === "exports" || r === "_kb/local" || r === "_kb/trash" || r === "_kb/backups") continue;
         walk(r);
-      } else if (/\.(step|stp)$/i.test(e.name)) out.push(r);
+      } else if (/\.(step|stp)$/i.test(e.name) || (isMeshPath(e.name) && existsSync(join(kb, `${r}.json`)))) out.push(r); // an STL is a body only with its record
     }
   };
   walk("");

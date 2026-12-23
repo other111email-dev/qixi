@@ -95,12 +95,12 @@ describe("the sheet", () => {
     expect(harnessWords(node("kept"), r)).toMatch(/turned as routed; .*no wire list \(the zhinu-link add-on is off/);
   });
 
-  it("format v4: a v3 node reads as it was; v5 is refused", () => {
+  it("a v3 node reads as it was; a newer format than this one's is refused", () => {
     const v3 = migrateDrawing({ id: "d", kind: "drawing", schemaVersion: 3, title: "Box", item: "box", of: "3d", views: [{ id: "front", kind: "front" }], titleBlock: { title: "Box" } });
-    expect(v3.schemaVersion).toBe(4);
+    expect(v3.schemaVersion).toBe(5);
     expect(v3.of).toBe("3d");
     expect(v3.harness).toBeUndefined();
     expect(node().harness).toEqual({ assembly: "asm", route: Y.id, angles: "straight" });
-    expect(() => migrateDrawing({ ...v3, schemaVersion: 5 })).toThrow(/format v5; this Niulang reads up to v4/);
+    expect(() => migrateDrawing({ ...v3, schemaVersion: 6 })).toThrow(/format v6; this Niulang reads up to v5/);
   });
 });

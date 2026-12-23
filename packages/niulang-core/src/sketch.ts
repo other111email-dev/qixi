@@ -343,35 +343,58 @@ export function splineKnots(e: { poles: Vec2[] }): { knots: number[]; mults: num
   const knots = Array.from({ length: spans + 1 }, (_, i) => i / spans);
   return { knots, mults: knots.map((_, i) => (i === 0 || i === spans ? p + 1 : 1)) };
 }
-/** A point on a spline at parameter t in [0, 1] (de Boor's algorithm). */
-export function splinePoint(e: { from: Vec2; to: Vec2; poles: Vec2[] }, t: number): Vec2 {
+/**
+ * A spline's points by parameter t in [0, 1] (de Boor's algorithm): its knots are laid out once, so many points of one
+ * spline cost little (a gear's outline has hundreds of splines, each measured at thousands of points; batch 43 n2).
+ */
+export function splineSampler(e: { from: Vec2; to: Vec2; poles: Vec2[] }): (t: number) => Vec2 {
   const P = splineControl(e), p = splineDegree(e), n = P.length;
   const { knots, mults } = splineKnots(e);
   const U = knots.flatMap((k, i) => Array<number>(mults[i]!).fill(k));
-  const u = Math.min(Math.max(t, 0), 1);
-  let k = p;
-  while (k < n - 1 && U[k + 1]! <= u) k++;
-  const d = Array.from({ length: p + 1 }, (_, j) => [...P[j + k - p]!] as Vec2);
-  for (let r = 1; r <= p; r++) {
-    for (let j = p; j >= r; j--) {
-      const i = j + k - p, den = U[i + p - r + 1]! - U[i]!;
-      const a = den ? (u - U[i]!) / den : 0;
-      d[j] = [(1 - a) * d[j - 1]![0] + a * d[j]![0], (1 - a) * d[j - 1]![1] + a * d[j]![1]];
+  const X = new Float64Array(p + 1), Y = new Float64Array(p + 1);
+  return (t) => {
+    const u = Math.min(Math.max(t, 0), 1);
+    let k = p;
+    while (k < n - 1 && U[k + 1]! <= u) k++;
+    for (let j = 0; j <= p; j++) { const q = P[j + k - p]!; X[j] = q[0]; Y[j] = q[1]; }
+    for (let r = 1; r <= p; r++) {
+      for (let j = p; j >= r; j--) {
+        const i = j + k - p, den = U[i + p - r + 1]! - U[i]!;
+        const a = den ? (u - U[i]!) / den : 0;
+        X[j] = (1 - a) * X[j - 1]! + a * X[j]!;
+        Y[j] = (1 - a) * Y[j - 1]! + a * Y[j]!;
+      }
     }
-  }
-  return d[p]!;
+    return [X[p]!, Y[p]!];
+  };
 }
+/** A point on a spline at parameter t in [0, 1]. */
+export const splinePoint = (e: { from: Vec2; to: Vec2; poles: Vec2[] }, t: number): Vec2 => splineSampler(e)(t);
 
 /** A spline's length and centre of mass along its length (sketch mm), by a fine polyline (D0153; to 1e-7 for naming). */
 export function splineMeasure(e: { from: Vec2; to: Vec2; poles: Vec2[] }): { length: number; centroid: Vec2 } {
-  const n = 8000;
-  let prev = splinePoint(e, 0), length = 0, cx = 0, cy = 0;
+  const n = 8000, at = splineSampler(e), spans = splineKnots(e).knots.length - 1;
+  let [px, py] = at(0), length = 0, cx = 0, cy = 0, span = -1, c: number[][] = [];
   for (let i = 1; i <= n; i++) {
-    const q = splinePoint(e, i / n), l = Math.hypot(q[0] - prev[0], q[1] - prev[1]);
+    // Each span is one cubic (or lower): its coefficients from four places on it, then every other place by Horner's rule.
+    const u = (i / n) * spans, j = Math.min(spans - 1, Math.floor(u));
+    if (j !== span) {
+      span = j;
+      const f = [0, 1, 2, 3].map((k) => at((j + (k + 0.5) / 4) / spans));
+      c = [0, 1].map((d) => {
+        const [y0, y1, y2, y3] = f.map((q) => q[d]!) as [number, number, number, number];
+        const d1 = y1 - y0, d2 = (y2 - 2 * y1 + y0) / 2, d3 = (y3 - 3 * y2 + 3 * y1 - y0) / 6; // in s = 4 t − ½
+        return [y0, d1 - d2 + 2 * d3, d2 - 3 * d3, d3];
+      });
+    }
+    const s = 4 * (u - j) - 0.5, X = c[0]!, Y = c[1]!;
+    const x = X[0]! + s * (X[1]! + s * (X[2]! + s * X[3]!)), y = Y[0]! + s * (Y[1]! + s * (Y[2]! + s * Y[3]!));
+    const dx = x - px, dy = y - py, l = Math.sqrt(dx * dx + dy * dy);
     length += l;
-    cx += ((prev[0] + q[0]) / 2) * l;
-    cy += ((prev[1] + q[1]) / 2) * l;
-    prev = q;
+    cx += ((px + x) / 2) * l;
+    cy += ((py + y) / 2) * l;
+    px = x;
+    py = y;
   }
   return { length, centroid: [cx / length, cy / length] };
 }
@@ -456,8 +479,8 @@ function polylineOf(e: ProfileElement, reversed: boolean): Vec2[] {
   }
   if (e.type === "spline") {
     // A text's quadratic pieces (D0162) are short and gentle: fewer samples keep a line of text quick to check.
-    const n = e.text ? 24 : 400;
-    const pts = Array.from({ length: n + 1 }, (_, i) => splinePoint(e, i / n));
+    const n = e.text ? 24 : 400, at = splineSampler(e);
+    const pts = Array.from({ length: n + 1 }, (_, i) => at(i / n));
     return reversed ? pts.reverse() : pts;
   }
   const n = Math.max(4, Math.ceil(Math.abs(arcGeometry(e).sweep) / (Math.PI / 32)));
@@ -468,8 +491,10 @@ function polylineOf(e: ProfileElement, reversed: boolean): Vec2[] {
 function pointInPolygon(p: Vec2, poly: Vec2[]): boolean {
   let inside = false;
   for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
-    const [xi, yi] = poly[i]!, [xj, yj] = poly[j]!;
-    if (yi > p[1] !== yj > p[1] && p[0] < ((xj - xi) * (p[1] - yi)) / (yj - yi) + xi) inside = !inside;
+    const yi = poly[i]![1], yj = poly[j]![1];
+    if (yi > p[1] === yj > p[1]) continue;
+    const xi = poly[i]![0], xj = poly[j]![0];
+    if (p[0] < ((xj - xi) * (p[1] - yi)) / (yj - yi) + xi) inside = !inside;
   }
   return inside;
 }
@@ -546,12 +571,16 @@ export function profileOf(sketchIn: Sketch): Profile {
       if (p[2] < q[0] - 1e-9 || q[2] < p[0] - 1e-9 || p[3] < q[1] - 1e-9 || q[3] < p[1] - 1e-9) continue;
       const a = loops[i]!.polyline, b = loops[j]!.polyline;
       const msg = `loops ${loops[i]!.steps[0]!.element}… and ${loops[j]!.steps[0]!.element}… cross`;
-      for (let p = 0; p + 1 < a.length; p++) for (let q = 0; q + 1 < b.length; q++) {
-        if (segmentsCross(a[p]!, a[p + 1]!, b[q]!, b[q + 1]!)) throw new Error(msg);
+      const [bx0, by0, bx1, by1] = q;
+      for (let s = 0; s + 1 < a.length; s++) {
+        // A piece outside the other loop's box can't cross it (a gear's bore against its thousands of outline pieces).
+        const [c, d] = [a[s]!, a[s + 1]!];
+        if ((c[0] < bx0 && d[0] < bx0) || (c[0] > bx1 && d[0] > bx1) || (c[1] < by0 && d[1] < by0) || (c[1] > by1 && d[1] > by1)) continue;
+        for (let k = 0; k + 1 < b.length; k++) if (segmentsCross(c, d, b[k]!, b[k + 1]!)) throw new Error(msg);
       }
       // Crossings exactly through a vertex aren't strict crossings: a loop with points both inside and outside the other crosses it too.
-      for (const [x, y] of [[a, b], [b, a]] as const) {
-        const inside = x.map((pt) => pointInPolygon(pt, y));
+      for (const [x, y, box] of [[a, b, boxes[j]!], [b, a, boxes[i]!]] as const) {
+        const inside = x.map((pt) => pt[0] >= box[0]! && pt[0] <= box[2]! && pt[1] >= box[1]! && pt[1] <= box[3]! && pointInPolygon(pt, y));
         if (inside.some(Boolean) && inside.some((v) => !v)) throw new Error(msg);
       }
     }

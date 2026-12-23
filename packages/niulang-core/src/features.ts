@@ -11,7 +11,7 @@
  *   (format.ts `cellFilePath` / `builtStepPath` say where; Qixi Q0008, kbSchemaVersion 6)
  *
  * Format v2 (D0031) is open for the whole modelling matrix (Niulang PLAN §5.2, history or direct × B-rep or
- * mesh): a body tree records its `bodyKind` ("brep" now, "mesh" reserved) and whether it keeps `history`; a
+ * mesh): a body tree records its `bodyKind` ("brep", or "mesh": Niulang 0247) and whether it keeps `history`; a
  * feature takes a sketch, edges by named reference, or named faces (direct edits, batch 12 item 15).
  *
  * Format v3 (Niulang D0098): a feature keeps why it is there as history (`reasons`, oldest first: the first says
@@ -26,6 +26,7 @@
  */
 import { z } from "zod";
 import { FaceFingerprint, Provenance } from "./format.ts";
+import { SizeTolerance } from "./tolerance.ts";
 
 /**
  * 1: a pad per body (D0029). 2: bodies with history, pocket, fillet, chamfer, reserved direct and imported features (D0031).
@@ -54,8 +55,26 @@ import { FaceFingerprint, Provenance } from "./format.ts";
  * 13 (batch 28 e13, Niulang D0227): colours. A feature may have a `colour` (the faces it makes take it), a body tree a
  * `colour` (the whole body) and `faceColours` (named ref → colour, a face's own); colour.ts `bodyColours` says which wins.
  * Only additions, so v3–v12 read as v13 unchanged.
+ * 14 (batch 43 n9, Niulang 0240): a pad's `type` (length, to-next, up-to-face), a pocket's the same beside through-all, with
+ * `upTo` (the face, by ref) and `taper` / `taper2` (degrees); direct edits of the whole body (`move-body`, `rotate-body`,
+ * `scale-body`, `mirror-body`: `faces` empty); a pattern of the `whole` body (`features` empty), its plane or axis by a
+ * picked face or edge (`planeRef`, `axisEdge`), a revolve's axis by an `edge`; a boolean join may start a body (a copy of
+ * another). Only additions, so v3–v13 read as v14 unchanged.
+ * 15 (batch 43 n4, Niulang 0246): `tolerances`, a feature's sizes with
+ * their tolerance; a proposal's `fields`, when it is only about those. Only additions, so v3–v14 read as v15 unchanged.
+ * 16 (batch 43 n10, Niulang 0241): freer shapes. A loft may start or end in a sketch that is one point, follow `guides`
+ * and leave its ends square (`squareStart`, `squareEnd`); a sweep's path may be several sketches (`paths`) or a curve
+ * through `points`, and it may `twist`, change size (`endScale`) or follow a `guide`; a pad or pocket may be wrapped
+ * `onto` a curved face; a thicken may take a loose `surface`, go to `both` sides, and give its offset `result` as a
+ * surface; a trim may `extend` its surface. Only additions, so v3–v15 read as v16 unchanged.
+ * 17 (batch 43 m1, Niulang 0247): a body tree of `bodyKind` "mesh" (its features cut into or add to a mesh), started by an
+ * imported feature with `mesh` (the file's format and unit). Only additions, so v3–v16 read as v17 unchanged.
+ * 18 (batch 43 m1b, Niulang 0249): on a mesh body, direct edits `mend-body` and `thin-body`, a mesh body that starts as a copy of
+ * another (a boolean join) or as the other side of its split, and a step result's `note`. Only additions, so v3–v17 read as v18 unchanged.
+ * 19 (batch 43 m2, Niulang 0248; 18 is m1b's): an imported feature's `madeFrom`, when its STEP was made from a mesh body: which
+ * body and file, and how close the two are. Only additions, so v3–v18 read as v19 unchanged.
  */
-export const FEATURE_SCHEMA_VERSION = 13;
+export const FEATURE_SCHEMA_VERSION = 19;
 
 const V3 = z.tuple([z.number(), z.number(), z.number()]);
 
@@ -94,6 +113,8 @@ export const FeatureProposal = z.object({
   inferred: z.array(z.string()).default([]),
   /** The feature as it was before an edit (a whole node, for drop). */
   before: z.record(z.string(), z.unknown()).optional(),
+  /** v15: an edit of these fields only: drop restores only what was proposed in them, and the shape isn't rebuilt. */
+  fields: z.array(z.enum(["tolerances"])).optional(),
 });
 export type FeatureProposal = z.infer<typeof FeatureProposal>;
 
@@ -141,6 +162,12 @@ const common = {
   exprs: z.record(z.string(), z.string()).optional(),
   /** v13 (Niulang D0227): the colour of the faces this feature makes ("#rrggbb"); a pattern's copies without one take their seed's. */
   colour: z.string().optional(),
+  /**
+   * v15 (Niulang 0246): tolerances, by the size they are on: "length" (a pad's or pocket's), "diameter" and
+   * "counterbore" (a hole's, every one it makes and a pattern's copies), "ref:<ref>" (a round face this feature made),
+   * "between:<ref>|<ref>" (two parallel flat faces, the later one this feature's).
+   */
+  tolerances: z.record(z.string(), SizeTolerance).optional(),
   provenance: Provenance.optional(),
 };
 
@@ -153,15 +180,31 @@ const extent = {
   reversed: z.boolean().default(false),
 };
 
-/** A pad (FreeCAD's PartDesign::Pad, Length type; engine.ts PadParams), fused into the body's solid. */
-export const PadFeature = z.object({ ...common, feature: z.literal("pad"), ...extent });
+/**
+ * How a pad or pocket ends and leans (v14, Niulang 0240), as FreeCAD's Pad and Pocket have them (Type UpToFirst and
+ * UpToFace, TaperAngle and TaperAngle2; FITTED to what FreeCAD 26.3.0 builds, its source not read): a positive taper gets
+ * wider away from the sketch, holes too. `upTo` is the face's ref id ("up-to-face"); `taper2` is the second side's (absent: `taper`).
+ * To the next or a chosen face: one side only and no taper (said in words); `length` is ignored there.
+ */
+const ending = {
+  upTo: z.string().optional(), taper: z.number().optional(), taper2: z.number().optional(),
+  /**
+   * v16 (Niulang 0241): the curved face (ref) the sketch is laid on, `length` thick (a pad) or deep (a pocket). A round
+   * face: wrapped, lengths along it kept (the sketch's plane beside it, along its axis); any other curved face: straight
+   * onto it along the sketch's normal. One side only, no taper, no other ending.
+   */
+  onto: z.string().optional(),
+};
+
+/** A pad (FreeCAD's PartDesign::Pad; engine.ts PadParams), fused into the body's solid. */
+export const PadFeature = z.object({ ...common, feature: z.literal("pad"), ...extent, ...ending, type: z.enum(["length", "to-next", "up-to-face"]).default("length") });
 export type PadFeature = z.infer<typeof PadFeature>;
 
 /**
  * A pocket (FreeCAD 1.1.4 FeaturePocket.cpp `Pocket::Pocket`: Length or ThroughAll), cut from the body's
  * solid, going against the sketch normal (`Pocket::getProfileNormal`). `length` is ignored through all.
  */
-export const PocketFeature = z.object({ ...common, feature: z.literal("pocket"), ...extent, type: z.enum(["length", "through-all"]).default("length") });
+export const PocketFeature = z.object({ ...common, feature: z.literal("pocket"), ...extent, ...ending, type: z.enum(["length", "through-all", "to-next", "up-to-face"]).default("length") });
 export type PocketFeature = z.infer<typeof PocketFeature>;
 
 /**
@@ -206,20 +249,29 @@ export type ChamferFeature = z.infer<typeof ChamferFeature>;
  * found again on the imported solid by geometry, since a STEP has no history (D0049 §3). `names` is optional and
  * new in batch 12 item 15 with no format bump: v2 reserved this kind, and a v2 reader that ignores it loses nothing.
  */
-export const ImportedFeature = z.object({ ...common, feature: z.literal("imported"), step: z.string(), stepHash: z.string().optional(), names: z.record(z.string(), z.array(FaceFingerprint)).optional() });
+/** What an exact body was made from (Niulang 0248), mm: `max` and `usual` (root mean square) are the distances between the two shapes over all of both, both ways; `within` is what was allowed. */
+export const MadeFromMesh = z.object({
+  body: z.string(), title: z.string(), file: z.string(), fileHash: z.string(),
+  max: z.number(), usual: z.number(), within: z.number(), points: z.number(), coarse: z.number(),
+  volume: z.number(), meshVolume: z.number(), faces: z.object({ flat: z.number(), round: z.number(), cone: z.number(), ball: z.number() }),
+});
+export type MadeFromMesh = z.infer<typeof MadeFromMesh>;
+
+export const ImportedFeature = z.object({ ...common, feature: z.literal("imported"), step: z.string(), /** v17 (Niulang 0247): `step` is a mesh, read this way. */ mesh: z.object({ format: z.enum(["stl", "obj", "3mf"]), unit: z.enum(["mm", "inch"]).optional() }).optional(), stepHash: z.string().optional(), names: z.record(z.string(), z.array(FaceFingerprint)).optional(), /** v19 (Niulang 0248): made exact from a mesh body. */ madeFrom: MadeFromMesh.optional() });
 export type ImportedFeature = z.infer<typeof ImportedFeature>;
 
 /**
  * A direct edit (Niulang PLAN §5.2, D0049): named faces in, no sketch. `op` says which ("push-pull", "move",
- * "rotate", "delete-faces": direct.ts); its numbers are in `params`, checked by `checkDirect`.
+ * "rotate", "delete-faces": direct.ts); its numbers are in `params`, checked by `checkDirect`. v14 (Niulang 0240):
+ * "move-body", "rotate-body", "scale-body" and "mirror-body" take the whole body: `faces` is empty.
  */
 export const DirectFeature = z.object({
   ...common,
   feature: z.literal("direct"),
   op: z.string(),
-  faces: z.array(z.string()).min(1),
+  faces: z.array(z.string()).default([]),
   params: z.record(z.string(), z.unknown()).default({}),
-});
+}).refine((f) => f.faces.length > 0 || f.op.endsWith("-body"), { message: "a direct edit needs at least one face (only the whole-body ones take none)", path: ["faces"] });
 export type DirectFeature = z.infer<typeof DirectFeature>;
 
 /**
@@ -233,6 +285,8 @@ export const RevolveAxis = z.union([
   z.object({ ref: z.string() }),
   /** A datum axis through two points, model mm (Niulang D0152). */
   z.object({ points: z.tuple([z.tuple([z.number(), z.number(), z.number()]), z.tuple([z.number(), z.number(), z.number()])]) }),
+  /** v14 (Niulang 0240): a picked edge of the body: a straight one, or a round one's axis. */
+  z.object({ edge: EdgePick }),
 ]);
 export type RevolveAxis = z.infer<typeof RevolveAxis>;
 
@@ -269,7 +323,16 @@ export type ShellFeature = z.infer<typeof ShellFeature>;
  * A loft (v4, Niulang D0145) through two or more sketches in order, after FreeCAD 1.1.4 PartDesign AdditiveLoft /
  * SubtractiveLoft (FeatureLoft.cpp: Sections, Ruled, Closed): each section one closed profile; `subtractive` cuts.
  */
-export const LoftFeature = z.object({ ...common, feature: z.literal("loft"), sections: z.array(z.string()).min(2), ruled: z.boolean().default(false), closed: z.boolean().default(false), subtractive: z.boolean().default(false) });
+export const LoftFeature = z.object({ ...common, feature: z.literal("loft"), sections: z.array(z.string()).min(2), ruled: z.boolean().default(false), closed: z.boolean().default(false), subtractive: z.boolean().default(false),
+  /** v16 (Niulang 0241): curves the sides follow, each a sketch id; each touches every section. */
+  guides: z.array(z.string()).min(1).optional(),
+  /**
+   * v16: leave the first section, or arrive at the last, square to it, this strongly (1: as a circular arc would; a point
+   * gets a rounded tip). Absent: free, as FreeCAD's Loft always is.
+   */
+  squareStart: z.number().optional(),
+  squareEnd: z.number().optional(),
+});
 export type LoftFeature = z.infer<typeof LoftFeature>;
 
 /**
@@ -284,7 +347,9 @@ export const PatternFeature = z.object({
   feature: z.literal("pattern"),
   /** v5 (Niulang D0171): "curve" along a path sketch, "table" at listed offsets. */
   pattern: z.enum(["linear", "polar", "mirror", "curve", "table"]),
-  features: z.array(z.string()).min(1),
+  features: z.array(z.string()).default([]),
+  /** v14 (Niulang 0240): the whole body as it is so far, again at each place (`features` empty): a mirror keeps both halves. */
+  whole: z.boolean().optional(),
   /** Curve: the path sketch (its lines, arcs and splines end to end); copies spread evenly over `length` along it (absent: the whole path). */
   path: z.string().optional(),
   /** Curve: each copy turned with the path's tangent (true), or only moved (false). */
@@ -297,8 +362,12 @@ export const PatternFeature = z.object({
   axis: z.object({ origin: z.tuple([z.number(), z.number(), z.number()]), dir: z.tuple([z.number(), z.number(), z.number()]) }).optional(),
   /** Polar: the axis by a named ref instead (a cylinder's axis, Niulang D0152). */
   axisRef: z.string().optional(),
+  /** Polar (v14): the axis by a picked edge of the body: a straight one, or a round one's axis. */
+  axisEdge: EdgePick.optional(),
   angle: z.number().default(360),
   plane: z.object({ origin: z.tuple([z.number(), z.number(), z.number()]), normal: z.tuple([z.number(), z.number(), z.number()]) }).optional(),
+  /** Mirror (v14): the plane by a picked flat face's ref instead. */
+  planeRef: z.string().optional(),
 });
 export type PatternFeature = z.infer<typeof PatternFeature>;
 
@@ -318,6 +387,16 @@ export const SweepFeature = z.object({
    * Turns, LeftHanded, the axis): about `axis` (default the z axis), starting at `radius` along `xDir`.
    */
   helix: z.object({ pitch: z.number(), height: z.number(), radius: z.number(), leftHanded: z.boolean().default(false), axis: z.object({ origin: z.tuple([z.number(), z.number(), z.number()]), dir: z.tuple([z.number(), z.number(), z.number()]) }).default({ origin: [0, 0, 0], dir: [0, 0, 1] }), xDir: z.tuple([z.number(), z.number(), z.number()]).default([1, 0, 0]) }).optional(),
+  /** v16 (Niulang 0241): more path sketches, joined end to end with `path` (any order), each in its own plane: a path that isn't flat. */
+  paths: z.array(z.string()).min(1).optional(),
+  /** v16: or a smooth curve through these places (model mm) instead of a sketch. */
+  points: z.array(z.tuple([z.number(), z.number(), z.number()])).min(2).optional(),
+  /** v16: degrees the profile turns about the path from start to end (right-handed along it). */
+  twist: z.number().optional(),
+  /** v16: its size at the path's end, as a factor of its size at the start (evenly between). */
+  endScale: z.number().optional(),
+  /** v16: a sketch beside the path, starting on the profile's outline: the profile turns and grows so the outline stays on it. */
+  guide: z.string().optional(),
   subtractive: z.boolean().default(false),
 });
 export type SweepFeature = z.infer<typeof SweepFeature>;
@@ -409,7 +488,19 @@ export type RibFeature = z.infer<typeof RibFeature>;
  * taken away), after FreeCAD 1.1.4 Part Thickness of a face (Part/App/FeatureOffset.cpp `Thickness::execute`, OCCT
  * BRepOffsetAPI_MakeThickSolid; for a single face the simple offset, `MakeThickSolidBySimple`).
  */
-export const ThickenFeature = z.object({ ...common, feature: z.literal("thicken"), faces: z.array(z.string()).min(1), thickness: z.number().default(1), side: z.enum(["out", "in"]).default("out") });
+export const ThickenFeature = z.object({
+  ...common,
+  feature: z.literal("thicken"),
+  /** Faces of the body, by ref; empty with `surface`. */
+  faces: z.array(z.string()).default([]),
+  /** v16 (Niulang 0241): or a loose surface (its feature's id), which it uses up as a knit does; it may start the body. */
+  surface: z.string().optional(),
+  thickness: z.number().default(1),
+  /** "out" is away from the material, or along a loose surface's own normal; "both" (v16, a loose surface): half each way. */
+  side: z.enum(["out", "in", "both"]).default("out"),
+  /** v16: "surface" keeps only the offset copy, `thickness` away, as a loose surface under this feature's id. */
+  result: z.enum(["solid", "surface"]).default("solid"),
+}).refine((f) => (f.surface ? !f.faces.length : f.faces.length > 0), { message: "thicken needs faces of the body or one loose surface, not both" });
 export type ThickenFeature = z.infer<typeof ThickenFeature>;
 
 // ── Surfaces (v8, batch 21 item F, Niulang D0179–D0181) ───────────────────────────────────────────────────────
@@ -491,6 +582,8 @@ export const TrimFeature = z.object({
   remove: z.boolean().default(false),
   /** v10: trimmed by a body, the part of the surface inside its solid or outside it (FreeCAD Part Common / Cut of the sheet with the solid). */
   keep: z.enum(["inside", "outside"]).optional(),
+  /** v16 (Niulang 0241): made larger instead, by this many mm past its open edge nearest `at` (absent: all of them). FreeCAD's Surface Extend. */
+  extend: z.number().optional(),
 });
 export type TrimFeature = z.infer<typeof TrimFeature>;
 
@@ -666,6 +759,8 @@ export const StepResult = z.object({
   faces: z.number().optional(),
   /** The volume this feature added (+) or removed (−). */
   delta: z.number().optional(),
+  /** v18 (Niulang 0249): what it did, when a number doesn't say it: what a mend found, how far fewer triangles lie off. */
+  note: z.string().optional(),
 });
 export type StepResult = z.infer<typeof StepResult>;
 
@@ -689,7 +784,7 @@ export const BodyTree = z.object({
   kind: z.literal("body-tree"),
   schemaVersion: z.literal(FEATURE_SCHEMA_VERSION),
   body: z.string(),
-  /** "brep": OCCT solids (now). "mesh": triangle meshes (reserved; D0031 says what it needs). */
+  /** "brep": OCCT solids. "mesh": a mesh brought in and what is cut from or added to it (v17, Niulang 0247); its built file is an OBJ in mm. */
   bodyKind: z.enum(["brep", "mesh"]).default("brep"),
   /** On: the features are rebuilt in order. Off (allowed by the format, not built yet): the STEP is the body and edits are baked in. */
   history: z.boolean().default(true),
@@ -750,7 +845,7 @@ export function parseFeature(raw: unknown): Feature {
     return Feature.parse(fromV2(rest));
   }
   if (r?.schemaVersion === 2) return Feature.parse(fromV2(r as Record<string, unknown>));
-  // v4, v5, v7, v8 and v9 only added kinds and fields, v6 `exprs`, v10 (K) kinds and fields: read as they are. v11: an older edge flange doesn't mitre (D0209). v12: an older base flange keeps its radius (1 when absent, D0225). v13 only added `colour` (D0227).
+  // v4, v5, v7, v8 and v9 only added kinds and fields, v6 `exprs`, v10 (K) kinds and fields: read as they are. v11: an older edge flange doesn't mitre (D0209). v12: an older base flange keeps its radius (1 when absent, D0225). v13 only added `colour` (D0227), v14 options of pads, pockets, patterns, revolves and direct edits (0240), v15 `tolerances` (0246), v16 options of lofts, sweeps, pads, pockets, thickens and trims (0241), v17 an imported mesh (0247), v18 a mesh's mend and fewer triangles, a step's `note`, and a mesh body that starts as a copy or a cut-off side (0249).
   if (typeof r?.schemaVersion === "number" && r.schemaVersion >= 3 && r.schemaVersion < FEATURE_SCHEMA_VERSION) return Feature.parse({ ...(r as object), ...(r.feature === "edge-flange" && (r.schemaVersion as number) < 11 && (r as { mitre?: unknown }).mitre === undefined ? { mitre: false } : {}), ...(r.feature === "base-flange" && (r.schemaVersion as number) < 12 && (r as { radius?: unknown }).radius === undefined ? { radius: 1 } : {}), schemaVersion: FEATURE_SCHEMA_VERSION });
   if (r?.schemaVersion !== FEATURE_SCHEMA_VERSION) throw new Error(`feature schemaVersion ${String(r?.schemaVersion)} isn't known here (this build reads 1 to ${FEATURE_SCHEMA_VERSION})`);
   return Feature.parse(raw);
@@ -759,7 +854,7 @@ export function parseFeature(raw: unknown): Feature {
 /** Read a body tree (new in v2: there is no v1 tree; `treeFromV1` makes one for a v1 pad's body). v2 and v3 trees are the same. */
 export function parseBodyTree(raw: unknown): BodyTree {
   const v = (raw as { schemaVersion?: unknown } | null)?.schemaVersion;
-  // Trees didn't change from v2 to v12 (only features did); v13 added `colour` and `faceColours` (D0227): every earlier version reads as it is.
+  // Trees didn't change from v2 to v12 (only features did); v13 added `colour` and `faceColours` (D0227), v14 to v16 nothing, v17 the mesh kind in use (0247), v18 a step's `note` (0249): every earlier version reads as it is.
   if (typeof v === "number" && v >= 2 && v < FEATURE_SCHEMA_VERSION) return BodyTree.parse({ ...(raw as object), schemaVersion: FEATURE_SCHEMA_VERSION });
   if (v !== FEATURE_SCHEMA_VERSION) throw new Error(`body-tree schemaVersion ${String(v)} isn't known here (this build reads 2 to ${FEATURE_SCHEMA_VERSION})`);
   return BodyTree.parse(raw);
@@ -792,7 +887,16 @@ export function featureRefName(title: string, role: RefRole, element?: string): 
 /** Every ref a feature uses (its edge picks and direct-edit faces). */
 export function refsUsed(f: Feature): string[] {
   if (f.feature === "fillet" || f.feature === "chamfer") return [...new Set(f.edges.flatMap((e) => ("between" in e ? e.between : [e.of])))];
-  if (f.feature === "direct" || f.feature === "thicken") return [...new Set(f.faces)];
+  const ofEdge = (e: EdgePick | undefined) => (!e ? [] : "between" in e ? e.between : [e.of]);
+  if (f.feature === "direct") {
+    const p = f.params as { planeRef?: unknown; axisRef?: unknown; axisEdge?: EdgePick };
+    return [...new Set([...f.faces, ...[p.planeRef, p.axisRef].filter((x): x is string => typeof x === "string"), ...ofEdge(p.axisEdge)])];
+  }
+  // v14 (Niulang 0240): the face a pad ends at, a pattern's picked plane or axis, a revolve's picked axis.
+  if (f.feature === "pad" || f.feature === "pocket") return [...new Set([...(f.type === "up-to-face" && f.upTo ? [f.upTo] : []), ...(f.onto ? [f.onto] : [])])];
+  if (f.feature === "pattern") return [...new Set([...(f.planeRef ? [f.planeRef] : []), ...(f.axisRef ? [f.axisRef] : []), ...ofEdge(f.axisEdge)])];
+  if ((f.feature === "revolve" || f.feature === "groove" || f.feature === "surface-revolve") && "edge" in f.axis) return [...new Set(ofEdge(f.axis.edge))];
+  if (f.feature === "thicken") return [...new Set(f.faces)];
   if (f.feature === "face-fillet") return [...new Set(f.faces)];
   if (f.feature === "edge-flange" || f.feature === "hem" || f.feature === "jog") return [f.edge];
   return [];
@@ -805,7 +909,22 @@ export function surfacesUsed(f: Feature): string[] {
   if (f.feature === "ruled" || f.feature === "boundary") return [...new Set(f.curves.flatMap(of))];
   if (f.feature === "trim") return [...new Set([f.surface, ...(f.by ? [f.by] : [])])];
   if (f.feature === "knit") return [...new Set(f.surfaces)];
+  if (f.feature === "thicken") return f.surface ? [f.surface] : [];
   return [];
+}
+
+/** Does a feature leave an open surface under its own id or its surface's (what a trim, knit or thicken can take)? An offset surface does (Niulang 0241). */
+export const givesSurface = (f: Feature): boolean => (SURFACE_KINDS as readonly string[]).includes(f.feature) || (f.feature === "thicken" && f.result === "surface");
+
+/** The sketches (ids) a feature is made from: its own, a loft's sections and guides, a sweep's profile, paths and guide, a surface's curves. */
+export function sketchesUsed(f: Feature): string[] {
+  const of = (c: CurveSource) => ("sketch" in c ? [c.sketch] : []);
+  if (f.feature === "loft") return [...new Set([...f.sections, ...(f.guides ?? [])])];
+  if (f.feature === "sweep") return [...new Set([f.profile, ...(f.path ? [f.path] : []), ...(f.paths ?? []), ...(f.guide ? [f.guide] : [])])];
+  if (f.feature === "pattern") return f.path ? [f.path] : [];
+  if (f.feature === "fill") return [...new Set(f.edges.flatMap(of))];
+  if (f.feature === "ruled" || f.feature === "boundary") return [...new Set(f.curves.flatMap(of))];
+  return "sketch" in f ? [f.sketch] : [];
 }
 
 /** Every ref a feature made. */

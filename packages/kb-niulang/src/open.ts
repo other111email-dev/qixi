@@ -8,7 +8,8 @@
  *  - An assembly: its view (as `assembly.get`, with `row`), and every sub-assembly followed down to any depth: a
  *    sub-assembly's instance stays as it was (its cell's own bodies), and its parts follow it as instances of their own,
  *    `<instance>/<sub-instance>` with the transforms composed and `in` naming the instance they sit in. A cell that
- *    contains itself (through any chain) is followed once, and `nestProblems` says where it stopped.
+ *    contains itself (through any chain) is followed once, and `nestProblems` says where it stopped (nested.ts, which
+ *    mates, drives and the clash check use too, 0243).
  *  - `meshes`: each STEP the first frame draws, whether its `.mesh` (Niulang D0113) is there and the STEP hash it was
  *    made from (batch 41 m1, Niulang 0238): one missing is made first (in the server's mesh thread), so the page fetches
  *    only meshes, by a URL that names the hash (cached by the browser; no 404 round trips).
@@ -16,18 +17,8 @@
  * Reads only, like the calls it stands for: it runs `item.get` / `assembly.get` / `body.get` in the server (the same
  * handlers, so the answers are the same as asking each), on the knowledge base the server keeps (Niulang D0142).
  */
-import { applyPoint, type AssemblyView, type BodyTreeView, type ItemView, type Methods, type OpenAnswer, type Transform } from "@niulang/core";
-
-type Inst = AssemblyView["instances"][number] & { in?: string };
-
-/** `outer` after `inner` (a part's transform in a sub-assembly, then the sub-assembly's in its parent). */
-export function compose(outer: Transform, inner: Transform): Transform {
-  const [ax, ay, az, aw] = outer.rotate, [bx, by, bz, bw] = inner.rotate;
-  return {
-    translate: applyPoint(outer, inner.translate),
-    rotate: [aw * bx + ax * bw + ay * bz - az * by, aw * by - ax * bz + ay * bw + az * bx, aw * bz + ax * by - ay * bx + az * bw, aw * bw - ax * bx - ay * by - az * bz],
-  };
-}
+import type { AssemblyView, BodyTreeView, ItemView, Mate, Methods, OpenAnswer } from "@niulang/core";
+import { nestedAssembly } from "./nested.ts";
 
 export interface OpenContext {
   root: string;
@@ -37,6 +28,8 @@ export interface OpenContext {
   hasTree(body: string): Promise<boolean>;
   itemGet(p: Methods["item.get"]["params"]): Promise<ItemView>;
   assemblyGet(p: Methods["assembly.get"]["params"]): Promise<AssemblyView>;
+  /** The mates an assembly's cell keeps (0243: parts moved inside a sub-assembly stand by them). */
+  mates(item: string): Promise<Mate[]>;
   bodyGet(p: Methods["body.get"]["params"]): Promise<BodyTreeView>;
   /** The STEP's mesh, made if it isn't there (batch 41 m1): its STEP hash, or undefined when it couldn't be made. */
   mesh(step: string): Promise<{ hash: string } | undefined>;
@@ -75,37 +68,11 @@ export function openHandler(ctx: OpenContext): (p: Methods["open"]["params"]) =>
       return { kind: "item", item: view, trees: await treesOf([view]), meshes: await meshesOf([view]), timings: { ms: Math.round(performance.now() - t0) } };
     }
     const { timings: _t, ...top } = await ctx.assemblyGet({ item, ...(row ? { row } : {}) });
-    const instances: Inst[] = [];
-    const nestProblems: string[] = [];
-    let depth = 1;
-    // Follow each instance that is itself an assembly, depth first, so its parts come right after it.
-    const follow = async (list: readonly Inst[], prefix: string, outer: Transform | undefined, chain: readonly string[], level: number) => {
-      depth = Math.max(depth, level);
-      for (const i0 of list) {
-        const i: Inst = prefix ? { ...i0, id: `${prefix}/${i0.id}`, ...(outer ? { transform: compose(outer, i0.transform) } : {}), in: prefix } : i0;
-        instances.push(i);
-        const cell = i0.view.item;
-        if (cell.cellKind !== "assembly") continue;
-        if (chain.includes(cell.id)) {
-          nestProblems.push(`${[...chain, cell.id].join(" › ")}: ${cell.id} contains itself; followed once`);
-          continue;
-        }
-        let sub: AssemblyView;
-        try {
-          sub = await ctx.assemblyGet({ item: cell.id });
-        } catch (e) {
-          nestProblems.push(`${i.id} (${cell.id}): ${(e as Error).message}`);
-          continue;
-        }
-        // The sub-assembly's own bodies are the instance above (as assembly.get answers); its parts follow it.
-        await follow(sub.instances, i.id, i.transform, [...chain, cell.id], level + 1);
-      }
-    };
-    await follow(top.instances, "", undefined, [top.item.id], 1);
-    const views = instances.map((i) => i.view);
+    const { view: assembly, depth, problems: nestProblems } = await nestedAssembly({ sub: (cell) => ctx.assemblyGet({ item: cell }), mates: ctx.mates }, top);
+    const views = assembly.instances.map((i) => i.view);
     return {
       kind: "assembly",
-      assembly: { ...top, instances },
+      assembly,
       trees: {},
       meshes: await meshesOf(views),
       depth,

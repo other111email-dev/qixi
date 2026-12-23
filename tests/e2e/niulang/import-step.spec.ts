@@ -1,6 +1,6 @@
 /**
  * Niulang's Add a cell and cards, the rest (batch 17 item 4, Niulang D0120; since batch 26 d14 the form, not the
- * dropdown): **Import a STEP file** in Add a cell brings a STEP file in as a new part (opened, in the open item's project); an edge card renames its two faces
+ * dropdown): **Import a file** in Add a cell brings a STEP file in as a new part (opened, in the open item's project); an edge card renames its two faces
  * (an edge's name is its faces' names, D0032).
  * Run: cd tests/e2e && NIULANG_E2E_PORT=5327 npx playwright test -c niulang/playwright.config.ts --workers=1 import-step.spec.ts
  */
@@ -26,7 +26,7 @@ async function clickAt(page: Page, p: [number, number, number]) {
   await page.mouse.click(box.x + xy.x, box.y + xy.y);
 }
 
-test("Niulang: Import a STEP file in Add a cell makes a new part in the open item's project, in the Workspace; its row opens it", async ({ page }) => {
+test("Niulang: Import a file in Add a cell makes a new part in the open item's project, in the Workspace; its row opens it", async ({ page }) => {
   test.setTimeout(180_000);
   // In a project of its own (a new project name makes it, Niulang D0133), so the ECC83 project's item list stays
   // as items-project.spec.ts expects; there is no item delete to clean up with.
@@ -39,8 +39,8 @@ test("Niulang: Import a STEP file in Add a cell makes a new part in the open ite
   const tree = await showWorkspace(page);
   await tree.getByRole("button", { name: "Add a cell…" }).click();
   const form = page.getByRole("form", { name: "Add a cell" });
-  await form.getByRole("radio", { name: "Import a STEP file" }).click();
-  await form.getByLabel("STEP file to import").setInputFiles(LID);
+  await form.getByRole("radio", { name: "Import a file" }).click();
+  await form.getByLabel("File to import").setInputFiles(LID);
   await expect(form.getByLabel("Name", { exact: true })).toHaveValue("lid");
   await form.getByRole("button", { name: "Import", exact: true }).click();
   // It joins the Workspace without opening (batch 30 e6, Niulang 0228); its row opens it.

@@ -10,11 +10,16 @@
  * draws bodies and picks faces. Both read through here.
  */
 
+import type { MeshFit } from "./mesh-regions.ts";
+
 /** One B-rep face of a mesh: triangles `first`..`last` (inclusive, triangle indices, not vertex indices). */
 export interface OcctBrepFace {
   first: number;
   last: number;
   color?: [number, number, number] | null;
+  /** A mesh body's face (Niulang 0242): how many of its triangles, the first ones, are on its outline; its fit. */
+  rim?: number;
+  fit?: MeshFit;
 }
 
 /** What occt-import-js returns (the parts we use). */
@@ -124,13 +129,16 @@ export interface StepFace {
   local: number;
   first: number;
   last: number;
+  /** A mesh body's face (Niulang 0242): see `OcctBrepFace`. */
+  rim?: number;
+  fit?: MeshFit;
 }
 
 export function stepFaces(r: OcctResult): StepFace[] {
   const out: StepFace[] = [];
   r.meshes.forEach((m, mesh) => {
-    const faces = m.brep_faces?.length ? m.brep_faces : [{ first: 0, last: m.index.array.length / 3 - 1 }];
-    faces.forEach((f, local) => out.push({ index: out.length, mesh, local, first: f.first, last: f.last }));
+    const faces: OcctBrepFace[] = m.brep_faces?.length ? m.brep_faces : [{ first: 0, last: m.index.array.length / 3 - 1 }];
+    faces.forEach((f, local) => out.push({ index: out.length, mesh, local, first: f.first, last: f.last, ...(f.fit ? { rim: f.rim, fit: f.fit } : {}) }));
   });
   return out;
 }

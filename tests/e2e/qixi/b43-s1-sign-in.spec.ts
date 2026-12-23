@@ -1,0 +1,104 @@
+/**
+ * Signing in to Qixi (batch 43 s1, Q0058): a Qixi with sign-in on, of its own (port QIXI_E2E_PORT + 1, a throwaway copy
+ * of the knowledge base and its own config folder). The first owner's link from the server's terminal, a link for a
+ * viewer made in Settings, what the viewer gets, and signing their device out.
+ */
+import { type ChildProcess, spawn } from "node:child_process";
+import { cpSync } from "node:fs";
+import { join } from "node:path";
+import { type Browser, expect, type Page, test } from "@playwright/test";
+import { e2eTmp } from "../run-tmp.ts";
+
+const PORT = Number(process.env.QIXI_E2E_PORT ?? 5208) + 1;
+const BASE = `http://localhost:${PORT}`;
+const REPO = join(import.meta.dirname, "../../..");
+/** Where the report's screenshots go when asked for (QIXI_SHOTS), else the ignored folder. */
+const SHOTS = process.env.QIXI_SHOTS ?? "shots/batch-43-s1";
+let server: ChildProcess, link = "";
+
+test.describe.configure({ mode: "serial" });
+test.beforeAll(async () => {
+  test.setTimeout(120_000);
+  const tmp = e2eTmp("sign-in-"), ws = join(tmp, "Qixi Designs");
+  cpSync(join(REPO, "fixtures/niulang/ecc83-kb"), ws, { recursive: true });
+  server = spawn(process.execPath, ["apps/qixi/src/main.ts"], { cwd: REPO, env: { ...process.env, ZHINU_KB: ws, ZHINU_CONFIG_DIR: join(tmp, "config"), ZHINU_FEATURES: "all", QIXI_PORT: String(PORT), QIXI_SIGN_IN: "1" }, stdio: ["ignore", "pipe", "inherit"] });
+  link = await new Promise<string>((ok, no) => {
+    let said = "";
+    server.stdout!.on("data", (d) => {
+      said += d;
+      const m = /\/sign-in#([\w-]{43})/.exec(said);
+      if (m) ok(`${BASE}/sign-in#${m[1]}`);
+    });
+    server.on("exit", (c) => no(new Error(`the server ended (${c}): ${said}`)));
+  });
+});
+test.afterAll(() => void server?.kill());
+
+async function both(page: Page, name: string) {
+  for (const colorScheme of ["light", "dark"] as const) {
+    await page.emulateMedia({ colorScheme });
+    await page.waitForTimeout(150);
+    await page.screenshot({ path: `${SHOTS}/${name}-${colorScheme}.png` });
+  }
+  await page.emulateMedia({ colorScheme: "light" });
+}
+const someone = async (browser: Browser) => (await browser.newContext({ viewport: { width: 1360, height: 820 } })).newPage();
+
+test("sign in by link, invite a viewer, what they get, sign them out", async ({ browser }) => {
+  test.setTimeout(180_000);
+  const stranger = await someone(browser);
+  const asked: string[] = [];
+  stranger.on("response", (r) => asked.push(`${r.status()} ${new URL(r.url()).pathname}`));
+  await stranger.goto(BASE);
+  await expect(stranger.getByRole("heading", { name: "Sign in to Qixi" })).toBeVisible();
+  // The page alone: no bundle, no source files.
+  expect(asked.filter((a) => a.startsWith("200"))).toEqual([]);
+  expect((await stranger.request.get(`${BASE}/src/main.tsx`)).status()).toBe(401);
+  await both(stranger, "1-not-signed-in");
+
+  const owner = await someone(browser);
+  await owner.goto(link);
+  await owner.getByRole("button", { name: /^Sign in/ }).click();
+  await expect(owner.locator(".conn-live")).toBeVisible({ timeout: 60_000 });
+  expect(owner.url()).not.toContain("#");
+  await owner.getByRole("button", { name: "Settings", exact: true }).click();
+  await owner.getByRole("navigation").getByRole("button", { name: /People and devices/ }).or(owner.getByRole("tab", { name: /People and devices/ })).first().click();
+  await owner.getByLabel("Name of the person").fill("Mei");
+  await owner.getByRole("group", { name: "What they may do" }).getByRole("button", { name: "Viewer" }).click();
+  await owner.getByRole("button", { name: "Make a link" }).click();
+  const url = await owner.getByLabel("Sign-in link").inputValue();
+  expect(url).toMatch(new RegExp(`^${BASE}/sign-in#[\\w-]{43}$`));
+  await both(owner, "2-people-and-devices");
+
+  // Mei opens it: who it is for and what they may do, then in.
+  await stranger.goto(url);
+  await expect(stranger.getByRole("status")).toContainText("Mei");
+  await both(stranger, "3-mei-link");
+  await stranger.getByRole("button", { name: /^Sign in/ }).click();
+  await expect(stranger.locator(".conn-live")).toBeVisible({ timeout: 60_000 });
+  // Settings has their own choices only, and says who they are here.
+  await stranger.getByRole("button", { name: "Settings", exact: true }).click();
+  await stranger.getByRole("button", { name: /People and devices/ }).or(stranger.getByRole("tab", { name: /People and devices/ })).first().click();
+  await expect(stranger.getByText("You're signed in as Mei, viewer")).toBeVisible();
+  await expect(stranger.getByText("Chat and models")).toHaveCount(0);
+  await both(stranger, "4-viewer-settings");
+  // The same cookie opens Niulang.
+  const n = await stranger.context().newPage();
+  await n.goto(`${BASE}/niulang/`);
+  await expect(n.locator(".conn-live")).toBeVisible({ timeout: 60_000 });
+  await both(n, "5-viewer-niulang");
+  await n.close();
+
+  // The link is used up, for anyone.
+  const late = await someone(browser);
+  await late.goto(url);
+  await expect(late.getByRole("status")).toContainText("This link doesn't work any more");
+
+  // The owner signs Mei's device out: their page loses the session, and a reload is the sign-in page.
+  await owner.getByRole("button", { name: "Done" }).click();
+  await owner.getByRole("button", { name: /^Sign out Mei's/ }).click();
+  await expect(owner.getByRole("button", { name: /^Sign out Mei's/ })).toHaveCount(0);
+  await expect(stranger.locator(".conn-live")).toHaveCount(0, { timeout: 30_000 });
+  await stranger.reload();
+  await expect(stranger.getByRole("heading", { name: "Sign in to Qixi" })).toBeVisible({ timeout: 30_000 });
+});

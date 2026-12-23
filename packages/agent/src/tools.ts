@@ -5,7 +5,7 @@
  * errors. Every change goes through the session's command API and carries
  * the agent's identity (D0004, D0016, D0024).
  */
-import { applyRow, applyTransform, symbolTransform, COMPANION_DEFAULTS, resolveKnowledge, DesignDecision, contextPrompt, sessionMapText, jobLine, bomRows, refRanges, reviewQueue, runErc, ercAnchor, checkReadability, readabilityText, sheetInstances, contentBox, findFreeSpot, inside, libSymbolBox, paperBox, ACTIONS_OF, APP_NAMES, DEFAULTS_OF, defaultsPatch, KEYMAP_APPS, keymapOf, overridesOf, rebindApp, showCombo, type Anchor, type LibSymbol, pinLocation, pinPoints, type Point, type SheetDoc, enrichedNetlist, Equation, Expected, type Fact, FactKind, type FactTarget, groupsOf, isGroupStale, isStale, type KnowledgeGroup, type Member, memberText, type Methods, OverlayKind, type Project, busMembers, isBusName, splitPinRef, GENERIC_LIBRARY, genericLibrary, isGroundRail, librariesOf, placeCell, powerSpot, dropStub, placingPoints, movingPoints, stubSpot, stubFixAll, onSegment, junctionNeeded, railPointsDown, styleFor, type SymbolStyle, KICAD_LIBRARY, KICAD_LIBRARY_TITLE, partLeftovers, leftoversText, kbRootOf , renameNote, cellFolderName, projectOfCell, type ProjectInfo, renameOldArgs, resolveToolName, unnamedNetLabel, unnamedSignalNets, computeNetlist, netSignal, resolveSignal, settleVerification } from "@zhinu/core";
+import { applyRow, applyTransform, symbolTransform, COMPANION_DEFAULTS, resolveKnowledge, DesignDecision, contextPrompt, sessionMapText, jobLine, bomRows, refRanges, reviewQueue, runErc, ercAnchor, checkReadability, readabilityText, sheetInstances, contentBox, findFreeSpot, inside, libSymbolBox, paperBox, ACTIONS_OF, APP_NAMES, DEFAULTS_OF, defaultsPatch, KEYMAP_APPS, keymapOf, overridesOf, rebindApp, showCombo, type Anchor, type LibSymbol, pinLocation, pinPoints, type Point, type SheetDoc, enrichedNetlist, Equation, Expected, type Fact, FactKind, type FactTarget, groupsOf, isGroupStale, isStale, type KnowledgeGroup, type Member, memberText, type Methods, OverlayKind, type Project, busMembers, isBusName, splitPinRef, GENERIC_LIBRARY, genericLibrary, isGroundRail, librariesOf, placeCell, powerSpot, dropStub, placingPoints, movingPoints, stubSpot, stubFixAll, onSegment, junctionNeeded, railPointsDown, styleFor, type SymbolStyle, KICAD_LIBRARY, KICAD_LIBRARY_TITLE, kicadLibrariesHowTo, partLeftovers, leftoversText, kbRootOf , renameNote, cellFolderName, projectOfCell, type ProjectInfo, renameOldArgs, resolveToolName, unnamedNetLabel, unnamedSignalNets, computeNetlist, netSignal, resolveSignal, settleVerification } from "@zhinu/core";
 import { BOARD_DELETE_TOOLS, DELETE_TOOLS } from "./delete-tools.ts";
 import { z } from "zod";
 import { clearReport, countWords } from "./overlay-report.ts";
@@ -526,14 +526,14 @@ async function loadPart(ctx: ToolContext, libId: string): Promise<{ symbol: LibS
 }
 
 /**
- * The place command for a part (D0335): a symbol from KiCad's installed libraries is placed bound to
- * "KiCad 9 (installed)" with its KiCad libId as the cell, so its card says where it came from.
+ * The place command for a part (D0335): a symbol from KiCad's libraries is placed bound to
+ * "KiCad 9" with its KiCad libId as the cell, so its card says where it came from.
  */
 function placeCommand(file: string, part: string, loaded: { symbol: LibSymbol; kicad?: string; fromKicad?: boolean }, rest: Record<string, unknown>): { type: string; args: Record<string, unknown> } {
   const args = { sheet: file, libSymbol: loaded.symbol, ...(loaded.kicad ? { kicad: loaded.kicad } : {}), ...rest };
   if (!loaded.fromKicad) return { type: "symbol.place", args };
   const fields = (rest["fields"] as Record<string, string> | undefined) ?? {};
-  return { type: "libraries.place", args: { ...args, binding: { library: KICAD_LIBRARY, cell: part, parameters: fields["Value"] ? { value: fields["Value"] } : {}, why: `placed from KiCad's installed ${part.split(":")[0]} library` } } };
+  return { type: "libraries.place", args: { ...args, binding: { library: KICAD_LIBRARY, cell: part, parameters: fields["Value"] ? { value: fields["Value"] } : {}, why: `placed from KiCad's ${part.split(":")[0]} library` } } };
 }
 const fromText = (loaded: { fromKicad?: boolean }, part: string) => (loaded.fromKicad ? ` From ${KICAD_LIBRARY_TITLE} › ${part.split(":")[0]}.` : "");
 
@@ -1323,7 +1323,7 @@ export const TOOLS: ToolDef[] = [
 
   tool(
     "search_parts",
-    "Find parts to place: symbols already used in this cell, then KiCad's libraries when KiCad is installed on this computer (Zhinü works without them: place_library_part places generic parts and the workspace's own libraries). Returns library ids like Device:R, Device:C, power:GND, Amplifier_Operational:LM358. For buyable parts (stock, prices, MPN at Digi-Key / Mouser / Octopart) use search_distributors.",
+    "Find parts to place: symbols already used in this cell, then KiCad's libraries (a KiCad 9 on this computer, else the copy that comes with Qixi; place_library_part places generic parts and the workspace's own libraries). Returns library ids like Device:R, Device:C, power:GND, Amplifier_Operational:LM358. For buyable parts (stock, prices, MPN at Digi-Key / Mouser / Octopart) use search_distributors.",
     { query: z.string(), limit: z.number().int().default(10) },
     async ({ query, limit }, ctx) => {
       const project = await design(ctx);
@@ -1332,7 +1332,7 @@ export const TOOLS: ToolDef[] = [
       const lib = await ctx.call("library.search", { query, limit });
       return [
         ...(local.length ? ["In this cell: " + local.join(", ")] : []),
-        ...(lib.available ? lib.hits.map((h) => `${h.libId}${h.description ? ` — ${h.description}` : ""}`) : ["(KiCad's symbol libraries aren't installed on this computer: place_library_part places Zhinü's generic parts and the workspace's own libraries; add_power places supply and ground symbols. Installing KiCad 9 adds its libraries.)"]),
+        ...(lib.available ? lib.hits.map((h) => `${h.libId}${h.description ? ` — ${h.description}` : ""}`) : [`(KiCad's symbol libraries aren't here: place_library_part places Zhinü's generic parts and the workspace's own libraries; add_power places supply and ground symbols. ${kicadLibrariesHowTo("symbol")})`]),
       ].join("\n") || "Nothing found.";
     },
   ),
@@ -2144,7 +2144,8 @@ export const TOOLS: ToolDef[] = [
     {},
     async (_a, ctx) => {
       const project = await design(ctx);
-      const me = (await ctx.call("presence.list", {})).filter((p) => p.actor.kind === "human");
+      // Their person's windows only: someone else's pick on the same cell isn't "these" (D0524).
+      const me = (await ctx.call("presence.list", { mine: true })).filter((p) => p.actor.kind === "human");
       const anchors = me.flatMap((p) => p.focus ?? []);
       if (!anchors.length) return "Nothing is selected.";
       const names = anchors.map((a) => (a.type === "symbol" || a.type === "pin" || a.type === "net" ? memberText(project, a) : a.type));

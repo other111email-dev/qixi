@@ -32,6 +32,26 @@ export const applyPoint = (t: Transform, p: Vec3): Vec3 => add(rotate(t.rotate, 
 /** A direction (no translation). */
 export const applyDir = (t: Transform, d: Vec3): Vec3 => rotate(t.rotate, d);
 
+/** `outer` after `inner` (a part's transform in a sub-assembly, then the sub-assembly's in its parent). */
+export function compose(outer: Transform, inner: Transform): Transform {
+  const [ax, ay, az, aw] = outer.rotate, [bx, by, bz, bw] = inner.rotate;
+  return {
+    translate: applyPoint(outer, inner.translate),
+    rotate: [aw * bx + ax * bw + ay * bz - az * by, aw * by - ax * bz + ay * bw + az * bx, aw * bz + ax * by - ay * bx + az * bw, aw * bw - ax * bx - ay * by - az * bz],
+  };
+}
+/** The transform that undoes `t`. */
+export function inverse(t: Transform): Transform {
+  const q: Transform["rotate"] = [-t.rotate[0], -t.rotate[1], -t.rotate[2], t.rotate[3]];
+  return { rotate: q, translate: scale(rotate(q, t.translate), -1) };
+}
+
+/** Signed angle (rad) from `w` to `u` about the unit axis `k`, both seen along it. */
+export function signedAbout(u: Vec3, w: Vec3, k: Vec3): number {
+  const a = sub(u, scale(k, dot(u, k))), b = sub(w, scale(k, dot(w, k)));
+  return Math.atan2(dot(cross(b, a), k), dot(b, a));
+}
+
 /** Distance between two lines given by a point and a direction, measured perpendicular to the first one (for near-parallel axes: how far apart they sit). */
 export function axisOffset(p1: Vec3, d1: Vec3, p2: Vec3): number {
   const n = norm(d1);

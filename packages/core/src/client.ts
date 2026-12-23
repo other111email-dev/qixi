@@ -38,6 +38,12 @@ export class SessionError extends Error {
   notSent?: boolean;
 }
 
+let callError: ((method: string, message: string) => void) | undefined;
+/** Hear of every call the server refuses or fails, on any connection of this page (batch 43 a4: "Report a problem" offers the last one). One listener. */
+export function onCallError(fn: (method: string, message: string) => void): void {
+  callError = fn;
+}
+
 const OPEN = 1; // WebSocket.OPEN
 
 /**
@@ -53,7 +59,7 @@ export function connectSession(url: string, actor: Actor, Socket: SocketCtor, ti
   return new Promise((resolve, reject) => {
     const ws = new Socket(url);
     let nextId = 1;
-    const pending = new Map<number, { resolve(v: unknown): void; reject(e: Error): void }>();
+    const pending = new Map<number, { method: string; resolve(v: unknown): void; reject(e: Error): void }>();
     const listeners = new Map<string, Set<(d: unknown) => void>>();
     let closedResolve!: () => void;
     const closed = new Promise<void>((r) => (closedResolve = r));
@@ -68,7 +74,7 @@ export function connectSession(url: string, actor: Actor, Socket: SocketCtor, ti
           return rej(e);
         }
         const id = nextId++;
-        pending.set(id, { resolve: res, reject: rej });
+        pending.set(id, { method, resolve: res, reject: rej });
         ws.send(JSON.stringify({ id, method, params }));
       });
 
@@ -81,8 +87,10 @@ export function connectSession(url: string, actor: Actor, Socket: SocketCtor, ti
       const p = msg.id !== undefined ? pending.get(msg.id) : undefined;
       if (!p) return;
       pending.delete(msg.id!);
-      if (msg.error) p.reject(new SessionError(msg.error.message));
-      else p.resolve(msg.result);
+      if (msg.error) {
+        callError?.(p.method, msg.error.message);
+        p.reject(new SessionError(msg.error.message));
+      } else p.resolve(msg.result);
     });
     ws.addEventListener("close", () => {
       for (const p of pending.values()) p.reject(new SessionError("Connection closed"));

@@ -5,7 +5,8 @@
  * tools, and call one Zhinü tool (`list_cells`) and one Niulang tool (`niulang_cells`), then create a cell and place a
  * resistor in it (batch 40 q3: an agent acting for whoever is at a computer with no git user name). Prints one line;
  * exit 1 if a tool is missing or fails. The bridge's own words (stderr: where it found Qixi) go to <stderr file>.
- *   node apps/setup/src/bridge-probe.ts <settings file> <stderr file>
+ *   node apps/setup/src/bridge-probe.ts <settings file> <stderr file> [kicad]
+ *     kicad: the app carries KiCad's libraries (Zhinü D0523), so a named chip must be found and placed with its footprint
  *
  * And the step before it, as Setup's Connect page does on a click ("Switch to Qixi's own bridge"): plan the change
  * for one AI app from the installed Qixi's install.json (this home), then apply that plan (backup first).
@@ -33,7 +34,7 @@ if (process.argv[2] === "connect") {
   process.exit(r.ok ? 0 : 1);
 }
 
-const [file, errFile] = process.argv.slice(2);
+const [file, errFile, carried] = process.argv.slice(2);
 if (!file || !errFile) throw new Error("usage: bridge-probe.ts <settings file> <stderr file>");
 const entry = (JSON.parse(readFileSync(file, "utf8")) as { mcpServers?: Record<string, { command: string; args?: string[]; env?: Record<string, string> }> }).mcpServers?.["qixi"];
 if (!entry) {
@@ -83,9 +84,23 @@ if (!made.ok) fail(`create_cell: ${made.text.slice(0, 300)}`);
 const r1 = await call("place_library_part", { library: "generic", cell: "R", at: { x: 50.8, y: 50.8 }, rotation: 0, reference: "R1", value: "10k" });
 if (!r1.ok) fail(`place_library_part generic R: ${r1.text.slice(0, 300)}`);
 const r2 = await call("place_part", { part: "Device:R", at: { x: 76.2, y: 50.8 }, rotation: 0, reference: "R2", value: "1k" });
+if (carried === "kicad" && !r2.ok) fail(`place_part Device:R, with KiCad's libraries in the app: ${r2.text.slice(0, 300)}`);
+let chip = "";
+if (carried === "kicad") {
+  const footprint = "Package_SO:SOIC-8_3.9x4.9mm_P1.27mm";
+  for (const [tool, args, want] of [
+    ["place_part", { part: "Timer:NE555D", at: { x: 101.6, y: 76.2 }, rotation: 0, reference: "U1" }, "U1"],
+    ["get_part", { ref: "U1" }, footprint],
+    ["search_footprints", { query: "SOIC-8 3.9x4.9" }, footprint],
+  ] as const) {
+    const r = await call(tool, args);
+    if (!r.ok || !r.text.includes(want)) fail(`${tool} with KiCad's libraries in the app: ${r.text.slice(0, 300)}`);
+  }
+  chip = `, Timer:NE555D placed with ${footprint}`;
+}
 const kicad = r2.ok ? "placed" : /librar|not found|no symbol/i.test(r2.text) ? "skipped (no KiCad symbol libraries here)" : fail(`place_part Device:R: ${r2.text.slice(0, 300)}`);
 const summary = await call("cell_summary", {});
 if (!summary.ok || !/\bR1\b/.test(summary.text) || (r2.ok && !/\bR2\b/.test(summary.text))) fail(`the placed parts aren't in the cell: ${summary.text.slice(0, 300)}`);
 await client.close();
-console.log(`bridge-probe: ok: ${tools.length} tools; list_cells: ${text(cells).replace(/\s+/g, " ").slice(0, 80)}; niulang_cells: ${text(ncells).replace(/\s+/g, " ").slice(0, 80)}; placed R1 (generic), Device:R ${kicad}`);
+console.log(`bridge-probe: ok: ${tools.length} tools; list_cells: ${text(cells).replace(/\s+/g, " ").slice(0, 80)}; niulang_cells: ${text(ncells).replace(/\s+/g, " ").slice(0, 80)}; placed R1 (generic), Device:R ${kicad}${chip}`);
 process.exit(0);

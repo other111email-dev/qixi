@@ -1,0 +1,180 @@
+{
+  "symbol": {
+    "fields": {
+      "Datasheet": "",
+      "Description": "Senba GL55 / GL56 series 5 mm CdS light-dependent resistors (13 parts), 150 V, 90-100 mW",
+      "Footprint": "",
+      "Reference": "R",
+      "Value": "GL55-GL56"
+    },
+    "graphics": [
+      {
+        "bodyStyle": 1,
+        "fill": "none",
+        "kind": "polyline",
+        "pts": [
+          {
+            "x": 0,
+            "y": 2.54
+          },
+          {
+            "x": 0.889,
+            "y": 2.2225
+          },
+          {
+            "x": -0.889,
+            "y": 1.5875
+          },
+          {
+            "x": 0.889,
+            "y": 0.9525
+          },
+          {
+            "x": -0.889,
+            "y": 0.3175
+          },
+          {
+            "x": 0.889,
+            "y": -0.3175
+          },
+          {
+            "x": -0.889,
+            "y": -0.9525
+          },
+          {
+            "x": 0.889,
+            "y": -1.5875
+          },
+          {
+            "x": -0.889,
+            "y": -2.2225
+          },
+          {
+            "x": 0,
+            "y": -2.54
+          }
+        ],
+        "unit": 1,
+        "width": 0.254
+      },
+      {
+        "bodyStyle": 1,
+        "fill": "none",
+        "kind": "polyline",
+        "pts": [
+          {
+            "x": -3.302,
+            "y": 2.159
+          },
+          {
+            "x": -1.524,
+            "y": 1.143
+          }
+        ],
+        "unit": 1,
+        "width": 0.254
+      },
+      {
+        "bodyStyle": 1,
+        "fill": "none",
+        "kind": "polyline",
+        "pts": [
+          {
+            "x": -1.905,
+            "y": 1.778
+          },
+          {
+            "x": -1.524,
+            "y": 1.143
+          },
+          {
+            "x": -2.286,
+            "y": 1.143
+          }
+        ],
+        "unit": 1,
+        "width": 0.254
+      },
+      {
+        "bodyStyle": 1,
+        "fill": "none",
+        "kind": "polyline",
+        "pts": [
+          {
+            "x": -3.302,
+            "y": 0.8889999999999998
+          },
+          {
+            "x": -1.524,
+            "y": -0.127
+          }
+        ],
+        "unit": 1,
+        "width": 0.254
+      },
+      {
+        "bodyStyle": 1,
+        "fill": "none",
+        "kind": "polyline",
+        "pts": [
+          {
+            "x": -1.905,
+            "y": 0.508
+          },
+          {
+            "x": -1.524,
+            "y": -0.127
+          },
+          {
+            "x": -2.286,
+            "y": -0.127
+          }
+        ],
+        "unit": 1,
+        "width": 0.254
+      }
+    ],
+    "libId": "shared:GL55-GL56",
+    "pinNames": {
+      "hidden": true,
+      "offset": 0
+    },
+    "pinNumbersHidden": true,
+    "pins": [
+      {
+        "angle": 270,
+        "at": {
+          "x": 0,
+          "y": 3.81
+        },
+        "bodyStyle": 1,
+        "hidden": false,
+        "length": 1.27,
+        "name": "",
+        "nameSize": 1.27,
+        "number": "1",
+        "numberSize": 1.27,
+        "type": "passive",
+        "unit": 1
+      },
+      {
+        "angle": 90,
+        "at": {
+          "x": 0,
+          "y": -3.81
+        },
+        "bodyStyle": 1,
+        "hidden": false,
+        "length": 1.27,
+        "name": "",
+        "nameSize": 1.27,
+        "number": "2",
+        "numberSize": 1.27,
+        "type": "passive",
+        "unit": 1
+      }
+    ],
+    "power": "none",
+    "unitCount": 1
+  }
+}

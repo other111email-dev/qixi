@@ -26,6 +26,7 @@ import {
   infoKey,
   newCellNode,
   makeDriver,
+  movedBetween,
   type Mate,
   type MateAnswer,
   type Methods,
@@ -35,16 +36,18 @@ import {
   type Vec3,
 } from "@niulang/core";
 import type { Writer } from "@zhinu/kb";
+import { refNamed } from "./by-name.ts";
 import type { NiulangData } from "./kb.ts";
 import { readStep } from "./step.ts";
 import { boardView } from "./board.ts";
 import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { recordWrite } from "@zhinu/kb-host";
 import { newItemDir } from "./project.ts";
+import { type Nested, placesKept, standing } from "./nested.ts";
 import { readDriveLimits, storeDriveLimits } from "./drive-limits.ts";
 import { removeNodes } from "./view-store.ts";
 
-export type AssemblyMethod = "assembly.create" | "assembly.add" | "assembly.remove" | "assembly.supplied" | "drive";
+export type AssemblyMethod = "assembly.create" | "assembly.add" | "assembly.remove" | "assembly.supplied" | "assembly.mirror" | "drive";
 type AssemblyHandlers = { [M in AssemblyMethod]: (params: Methods[M]["params"]) => Promise<Methods[M]["result"]> };
 
 export interface AssemblyContext {
@@ -56,9 +59,13 @@ export interface AssemblyContext {
   proposes(by: string): boolean;
   open(): Promise<{ data: NiulangData }>;
   assemblyView(s: string): Promise<AssemblyView & { _dir: string }>;
+  /** The same with every part inside its sub-assemblies, and their mates (0243, nested.ts). */
+  nested(view: AssemblyView): Promise<Nested>;
   write(path: string, node: Record<string, unknown>, by: string): Promise<unknown>;
   writer(by: string): Writer;
   mateEdit(p: Methods["mate.edit"]["params"]): Promise<MateAnswer>;
+  /** An opposite hand's bodies are features like any other (Niulang 0240). */
+  featureAdd(p: Methods["feature.add"]["params"]): Promise<Methods["feature.add"]["result"]>;
   /** Before writing a file outside `write` (undo keeps its bytes, Niulang D0107, D0117); `created`: it is new, made just now. */
   touch(rel: string, created?: boolean): void;
 }
@@ -75,6 +82,28 @@ function rot(q: Transform["rotate"], v: Vec3): Vec3 {
   const ix = w * v[0] + y * v[2] - z * v[1], iy = w * v[1] + z * v[0] - x * v[2], iz = w * v[2] + x * v[1] - y * v[0], iw = -x * v[0] - y * v[1] - z * v[2];
   return [ix * w + iw * -x + iy * -z - iz * -y, iy * w + iw * -y + iz * -x - ix * -z, iz * w + iw * -z + ix * -y - iy * -x];
 }
+const dot = (a: Vec3, b: Vec3) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+type Quat = Transform["rotate"];
+const times = ([ax, ay, az, aw]: Quat, [bx, by, bz, bw]: Quat): Quat => [aw * bx + ax * bw + ay * bz - az * by, aw * by - ax * bz + ay * bw + az * bx, aw * bz + ax * by - ay * bx + az * bw, aw * bw - ax * bx - ay * by - az * bz];
+const AXES: Vec3[] = [[1, 0, 0], [0, 1, 0], [0, 0, 1]];
+/** The part's own axis nearest to a direction given in the assembly: a tidy plane to mirror the part itself about. */
+function ownAxis(q: Quat, n: Vec3): Vec3 {
+  const own = rot([-q[0], -q[1], -q[2], q[3]], n);
+  return AXES.reduce((best, a) => (Math.abs(dot(a, own)) > Math.abs(dot(best, own)) + 1e-9 ? a : best));
+}
+/**
+ * Where a part mirrored about its own plane (`m` through `c`) goes so that it is the mirror image, across the plane through
+ * `o` with unit normal `n`, of the part placed at `t`: two reflections make a turn, so this is always a plain placement.
+ */
+function mirroredPlace(t: Transform, o: Vec3, n: Vec3, m: Vec3, c: Vec3): Transform {
+  const q = times(times([...n, 0], t.rotate), [...m, 0]);
+  const l = Math.hypot(...q) || 1, s = q[3] < 0 ? -1 : 1;
+  const rotate = q.map((x) => (s * x) / l || 0) as unknown as Quat;
+  const p = rot(t.rotate, c).map((x, k) => x + t.translate[k]!) as Vec3;
+  const d = 2 * (dot(p, n) - dot(o, n));
+  const back = rot(rotate, c);
+  return { translate: [0, 1, 2].map((k) => +(p[k]! - d * n[k]! - back[k]!).toFixed(9) || 0) as Vec3, rotate };
+}
 /** A box moved by a transform (its eight corners' box). */
 function placedBox(b: Box, t: Transform): Box {
   const lo: Vec3 = [Infinity, Infinity, Infinity], hi: Vec3 = [-Infinity, -Infinity, -Infinity];
@@ -90,10 +119,16 @@ function union(a: Box | undefined, b: Box): Box {
 }
 
 export function assemblyHandlers(ctx: AssemblyContext): AssemblyHandlers {
-  /** An item's box in its own frame (mm). */
-  async function boxOf(d: NiulangData, itemId: string, only?: string): Promise<Box> {
+  /** An item's box in its own frame (mm); a sub-assembly's has everything placed in it (0243: it was put on the others). */
+  async function boxOf(d: NiulangData, itemId: string, only?: string, inside: readonly string[] = []): Promise<Box> {
     let box: Box | undefined;
-    for (const b of [...d.bodies.values()].filter((x) => x.item === itemId && (!only || x.value.id === only))) {
+    const parts = only || inside.includes(itemId) ? [] : (d.assemblies.get(itemId)?.value.instances ?? []);
+    for (const i of parts) {
+      const b = await boxOf(d, i.item, i.body, [...inside, itemId]);
+      if (b !== EMPTY) box = union(box, placedBox(b, i.transform));
+    }
+    const placed = new Set(parts.flatMap((i) => (i.body ? [i.body] : []))); // its own bodies placed above
+    for (const b of [...d.bodies.values()].filter((x) => x.item === itemId && !placed.has(x.value.id) && (!only || x.value.id === only))) {
       const built = d.trees.get(b.value.id)?.value.result?.bbox;
       if (built && built.some((p) => p.some((x) => x !== 0))) { box = union(box, built as Box); continue; }
       const abs = join(ctx.root, b.step);
@@ -156,6 +191,35 @@ export function assemblyHandlers(ctx: AssemblyContext): AssemblyHandlers {
     const it = d.items.get(s) ?? [...d.items.values()].find((x) => x.value.title.toLowerCase() === s.toLowerCase());
     if (!it) throw new Error(`no item "${s}" to put in an assembly (items: ${[...d.items.keys()].join(", ") || "none"})`);
     return it;
+  }
+
+  /** The body a body is the mirrored copy of and nothing more (Niulang 0240), and about which of its axes. */
+  function mirrorOf(d: NiulangData, body: string): { of: string; m: Vec3 } | undefined {
+    const [first, second, ...rest] = (d.trees.get(body)?.value.features ?? []).map((f) => d.features.get(f)?.value).filter((f) => f && !f.deleted && !f.suppressed);
+    if (rest.length || first?.feature !== "boolean" || first.operation !== "join" || first.bodies.length !== 1) return undefined;
+    if (second?.feature !== "direct" || second.op !== "mirror-body") return undefined;
+    const p = (second.params as { plane?: { origin: Vec3; normal: Vec3 } }).plane;
+    return p && Math.hypot(...p.origin) < 1e-9 ? { of: first.bodies[0]!, m: p.normal } : undefined;
+  }
+
+  /**
+   * A part's opposite hand made before: the cell whose bodies are mirrored copies of its, about which of its axes, and the
+   * bodies the part got since, which it lacks. The opposite hand of an opposite hand is the part it was made from.
+   */
+  function oppositeOf(d: NiulangData, item: string): { cell: string; m: Vec3; lacks: string[] } | undefined {
+    const mine = [...d.bodies.values()].filter((x) => x.item === item).map((x) => x.value.id);
+    const from = mine.map((b) => mirrorOf(d, b));
+    const src = from[0] && d.bodies.get(from[0].of)?.item;
+    const same = (a: Vec3, b: Vec3) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]) < 1e-9;
+    if (src && src !== item && from.every((f) => f && same(f.m, from[0]!.m) && d.bodies.get(f.of)?.item === src) && [...d.bodies.values()].every((b) => b.item !== src || from.some((f) => f!.of === b.value.id))) return { cell: src, m: from[0]!.m, lacks: [] };
+    for (const t of d.trees.values()) {
+      if (!t.item || t.item === item) continue;
+      const hit = mirrorOf(d, t.value.body);
+      if (!hit || !mine.includes(hit.of)) continue;
+      const there = [...d.trees.values()].filter((x) => x.item === t.item).map((x) => mirrorOf(d, x.value.body));
+      return { cell: t.item, m: hit.m, lacks: mine.filter((b) => !there.some((x) => x?.of === b && same(x.m, hit.m))) };
+    }
+    return undefined;
   }
 
   async function answer(assembly: string, placed: Assembly["instances"], removed: AssemblyAnswer["removed"], verb: string): Promise<AssemblyAnswer> {
@@ -263,12 +327,86 @@ export function assemblyHandlers(ctx: AssemblyContext): AssemblyHandlers {
       await writeAsm(asm.file, { ...asm.value, instances }, by);
       return answer(v.item.id, [], { instances: [], mates: [] }, `${hits.map((h) => h.alias).join(", ")} ${supplied ? "now supplied with" : "now bought on its own for"}`);
     },
+    async "assembly.mirror"({ assembly, instances: which, plane, copy, by }) {
+      const { v, d, asm } = await loaded(assembly);
+      const find = (s: string) => {
+        const hit = asm.value.instances.find((i) => i.id === s || i.alias.toLowerCase() === s.trim().toLowerCase());
+        if (!hit) throw new Error(`no instance "${s}" in ${v.item.title} (instances: ${asm.value.instances.map((i) => `${i.id} (${i.alias})`).join(", ") || "none"})`);
+        return hit;
+      };
+      if (!which?.length) throw new Error("say which parts to mirror (instances, by id or alias)");
+      const picked = [...new Map(which.map(find).map((i) => [i.id, i])).values()];
+      let o: Vec3, n: Vec3, across: string;
+      if ("ref" in plane) {
+        const at = find(plane.instance);
+        const own = [...d.bodies.values()].filter((b) => b.item === at.item && (!at.body || b.value.id === at.body)).map((b) => b.value.id);
+        const r = refNamed(d, plane.ref.trim(), own);
+        if (!r || !own.includes(r.body)) throw new Error(`${at.alias} has no face called "${plane.ref}"${r ? ` (it's on ${d.bodies.get(r.body)?.value.title ?? r.body})` : ""}`);
+        if (r.lost) throw new Error(`${r.name} has no face now (lost): pick another`);
+        if (r.geometry.type !== "plane") throw new Error(`${r.name} isn't flat: mirror across a flat face`);
+        n = rot(at.transform.rotate, r.geometry.normal);
+        o = rot(at.transform.rotate, r.geometry.origin).map((x, k) => x + at.transform.translate[k]!) as Vec3;
+        across = `${at.alias}'s ${r.name}`;
+      } else {
+        n = plane.normal;
+        o = plane.origin ?? [0, 0, 0];
+        across = `the plane through (${o.join(", ")}) facing (${n.join(", ")})`;
+      }
+      const l = Math.hypot(...n);
+      if (!(l > 1e-9)) throw new Error("the mirror plane's normal needs a direction that isn't zero");
+      n = n.map((x) => x / l) as Vec3;
+      const taken = new Set(asm.value.instances.map((i) => i.id));
+      const added: Assembly["instances"] = [], said: string[] = [];
+      for (const i of picked) {
+        const it = d.items.get(i.item);
+        if (!it) throw new Error(`${i.alias}'s cell (${i.item}) isn't in the knowledge base`);
+        if (i.body) throw new Error(`${i.alias} is one of ${v.item.title}'s own bodies, placed once: mirror the body itself (mirror body, as a new body)`);
+        const isPart = it.value.cellKind === "mechanical" && !it.library;
+        const bodies = [...d.bodies.values()].filter((b) => b.item === i.item);
+        const hand = copy ?? (isPart && bodies.length ? "opposite" : "same");
+        if (hand === "opposite" && (!isPart || !bodies.length)) throw new Error(`${i.alias} can't be made as an opposite hand (${it.library ? "it's a library cell" : it.value.cellKind === "mechanical" ? "it has no body" : `it's ${it.value.cellKind === "assembly" ? "an assembly" : "a board"}`}): mirror it with copy "same"`);
+        let item = i.item, m = ownAxis(i.transform.rotate, n), c: Vec3 = [0, 0, 0], title = it.value.title;
+        if (hand === "same") {
+          const b = await boxOf(d, i.item);
+          c = [0, 1, 2].map((k) => (b[0][k]! + b[1][k]!) / 2) as Vec3;
+          said.push(`${i.alias} is the same part, turned to its mirrored place: right when it looks the same mirrored about its own middle`);
+        } else {
+          const old = oppositeOf((await ctx.open()).data, i.item);
+          if (old) ({ cell: item, m } = old);
+          else {
+            const base = `${slug(i.item)}-opposite`;
+            item = base;
+            for (let k = 2; d.items.has(item); k++) item = `${base}-${k}`;
+          }
+          {
+            const project = /^projects\/([^/]+)\//.exec(it.dir)?.[1];
+            for (const b of old ? bodies.filter((x) => old.lacks.includes(x.value.id)) : bodies) {
+              const made = await ctx.featureAdd({ item, itemTitle: `${it.value.title}, opposite hand`, ...(project ? { project } : {}), newBody: true, feature: { feature: "boolean", title: `Copy of ${b.value.title}`, operation: "join", bodies: [b.value.id] }, by });
+              const done = await ctx.featureAdd({ item, body: made.body.id, feature: { feature: "direct", op: "mirror-body", faces: [], params: { plane: { origin: [0, 0, 0], normal: m } } }, by });
+              const bad = done.features.find((f) => f.status.status === "failed");
+              if (bad) throw new Error(`${i.alias}'s opposite hand couldn't be built: ${bad.status.error}`);
+            }
+          }
+          const back = old && mirrorOf(d, bodies[0]!.value.id) && d.bodies.get(mirrorOf(d, bodies[0]!.value.id)!.of)?.item === item;
+          title = d.items.get(item)?.value.title ?? `${it.value.title}, opposite hand`;
+          said.push(back ? `${it.value.title} is itself an opposite hand: mirrored it is ${title} (\`${item}\`) again` : `${title} (\`${item}\`) is a part of its own that follows ${it.value.title}${old ? "" : ": new"}`);
+        }
+        let id = `${i.id}-mirrored`;
+        for (let k = 2; taken.has(id); k++) id = `${i.id}-mirrored-${k}`;
+        taken.add(id);
+        added.push({ id, item, alias: `${i.alias} mirrored`, transform: mirroredPlace(i.transform, o, n, m, c), ...(i.supplied ? { supplied: true } : {}), ...(i.poses && item === i.item ? { poses: i.poses } : {}) }); // the same sub-assembly, standing as the first (0243)
+      }
+      await writeAsm(asm.file, { ...asm.value, instances: [...asm.value.instances, ...added] }, by);
+      const a = await answer(v.item.id, [], { instances: [], mates: [] }, "Mirrored in");
+      const placed = added.map((p) => ({ instance: p.id, alias: p.alias, item: p.item, at: p.transform.translate }));
+      return { ...a, placed, text: `${a.text} ${added.map((p) => p.alias).join(", ")} placed across ${across}. ${[...new Set(said)].join(". ")}. Nothing holds ${added.length > 1 ? "them" : "it"} yet: mate ${added.length > 1 ? "them" : "it"} if the parts move.` };
+    },
     async "assembly.remove"({ assembly, instance, by }) {
       const { v, d, asm } = await loaded(assembly);
       const s = instance.trim().toLowerCase();
       const hit = asm.value.instances.find((i) => i.id === instance || i.alias.toLowerCase() === s) ?? [...asm.value.instances].reverse().find((i) => i.item === instance);
       if (!hit) throw new Error(`no instance "${instance}" in ${v.item.title} (instances: ${asm.value.instances.map((i) => `${i.id} (${i.alias})`).join(", ") || "none"})`);
-      const users = [...d.mates.values()].filter((m) => m.item === v.item.id && (m.value.a.instance === hit.id || m.value.b?.instance === hit.id));
+      const users = [...d.mates.values()].filter((m) => m.item === v.item.id && [m.value.a.instance, m.value.b?.instance].some((x) => x === hit.id || x?.startsWith(`${hit.id}/`)));
       if (ctx.proposes(by) && users.some((m) => m.value.state === "kept")) throw new Error(`${hit.alias} is held by mates a person kept (${users.filter((m) => m.value.state === "kept").map((m) => m.value.title).join(", ")}): ask them to take it out.`);
       // The mates that used it go with it (they'd point at nothing).
       if (users.length) {
@@ -283,8 +421,9 @@ export function assemblyHandlers(ctx: AssemblyContext): AssemblyHandlers {
     },
     async drive({ assembly, mate, instance, motion, value, from, to, steps, min, max, keep, by }) {
       const { v, d, asm } = await loaded(assembly);
-      const { _dir: _x, ...view } = v;
-      const mates = [...d.mates.values()].filter((m) => m.item === v.item.id).map((m) => m.value);
+      const { _dir: _x, ...top } = v;
+      const nested = await ctx.nested(top), view = nested.view;
+      const mates = [...standing(view, [...d.mates.values()].filter((m) => m.item === v.item.id).map((m) => m.value)).mates, ...nested.mates];
       if (!mate && !instance) throw new Error("say what to drive: a mate (an angle or distance mate) or an instance (its free movement)");
       const target: DriveTarget = mate ? { mate } : { instance: instance!, ...(motion !== undefined ? { motion } : {}) };
       if (keep && ctx.writer(by ?? "").kind === "agent") throw new Error("Keeping a driven position changes the assembly: only a person keeps it (\"Keep this angle\" in Niulang). Tell them the value; or propose an angle mate with niulang_mate_add.");
@@ -306,10 +445,7 @@ export function assemblyHandlers(ctx: AssemblyContext): AssemblyHandlers {
         const info = { ...dr.info };
         const word = `${info.label} at ${+value.toFixed(3)}${info.unit}`;
         const frameAnswer = (text: string): DriveAnswer => ({ drive: info, frames: [{ value: f.value, transforms: f.transforms, holds: f.holds, misses: f.misses, ms: f.ms }], steps: [], text });
-        const moved = view.instances.filter((i) => {
-          const t = f.transforms[i.id]!;
-          return Math.hypot(...t.translate.map((x, k) => x - i.transform.translate[k]!)) > 1e-4 || t.rotate.some((x, k) => Math.abs(x - i.transform.rotate[k]!) > 1e-6);
-        });
+        const moved = movedBetween(view, Object.fromEntries(view.instances.map((i) => [i.id, i.transform])), f.transforms);
         const said = `${word}: ${f.holds ? "every mate holds" : `the mates don't all hold (${f.misses.join("; ") || `missed by ${f.miss.toFixed(3)}${info.unit}`})`}; ${moved.length ? `moves ${moved.map((i) => i.alias).join(", ")}` : "nothing moves"} (${f.ms.toFixed(2)} ms).`;
         if (!keep) return frameAnswer(said);
         if (ctx.proposes(by ?? "")) throw new Error("Keeping a driven position changes the assembly: in Manual mode only a person keeps it (\"Keep this angle\" in Niulang). Tell them the value; or propose an angle mate with niulang_mate_add.");
@@ -317,14 +453,16 @@ export function assemblyHandlers(ctx: AssemblyContext): AssemblyHandlers {
         if (!f.holds) throw new Error(`Not kept: ${said}`);
         if (info.mate) {
           const m = mates.find((x) => x.id === info.mate)!;
+          const inner = nested.mates.find((x) => x.id === m.id);
+          if (inner) throw new Error(`Not kept: ${inner.title} is a size of ${view.instances.find((i) => i.id === inner.in)?.alias ?? "the sub-assembly"} itself. Open that assembly and set it there; every place that uses it follows.`);
           // An angle mate keeps its angle as a size (0–180°, its own cos rule); the parts stay where the drive put them.
-          const asmNode = { ...asm.value, instances: asm.value.instances.map((i) => ({ ...i, transform: f.transforms[i.id] ?? i.transform })) };
+          const asmNode = { ...asm.value, instances: placesKept(asm.value.instances, nested, f.transforms) };
           await ctx.write(asm.file, asmNode as unknown as Record<string, unknown>, by);
           const set = m.mate === "angle" ? { angle: +Math.abs(((value + 180) % 360 + 360) % 360 - 180).toFixed(6) } : { offset: +value.toFixed(6), ...(m.mate === "coincident" ? { type: "distance" as const } : {}) };
           const r = await ctx.mateEdit({ assembly: v.item.id, mate: m.id, ...set, by });
           return { ...frameAnswer(`Kept ${word}: ${m.title} now ${m.mate === "angle" ? `${set.angle}°` : `${(set as { offset: number }).offset} mm`}. ${r.text}`), kept: { mate: m.id, value } };
         }
-        const asmNode = { ...asm.value, instances: asm.value.instances.map((i) => ({ ...i, transform: f.transforms[i.id] ?? i.transform })) };
+        const asmNode = { ...asm.value, instances: placesKept(asm.value.instances, nested, f.transforms) };
         await ctx.write(asm.file, asmNode as unknown as Record<string, unknown>, by);
         return { ...frameAnswer(`Kept ${word}: the positions are stored (${info.alias} is still free to move).`), kept: { value } };
       }

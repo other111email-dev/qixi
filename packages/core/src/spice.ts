@@ -55,7 +55,7 @@ import type { PartModelUse } from "./model-entries.ts";
 import { type PartPin, standInById, standInParams, suggestStandIns } from "./sim-standins.ts";
 import type { StandInAssignment } from "./sim.ts";
 import { digitalNodes, floatingNodes, subcktDigitalPorts, voltageLoops } from "./spice-dc.ts";
-import { bridgeLevels, bridgeModels, type BridgeUse, DEFAULT_FAMILY, type LogicFamily, logicFamilyOf, xspiceRisk } from "./xspice.ts";
+import { bridgeLevels, bridgeModels, type BridgeUse, DEFAULT_FAMILY, type LogicFamily, logicFamilyOf, endsControl, startsControl, xspiceRisk } from "./xspice.ts";
 import { includePathOf, simFileRisks } from "./sim-files.ts";
 
 // ---------- Fields ----------
@@ -222,9 +222,9 @@ export function sheetDirectives(project: Project): { directives: string[]; analy
       let inControl = false;
       for (const raw of note.text.split(/\r?\n/)) {
         const line = raw.trim();
-        if (/^\.control\b/i.test(line)) inControl = true;
+        if (startsControl(raw)) inControl = true;
         if (inControl) {
-          if (/^\.endc\b/i.test(line)) inControl = false;
+          if (endsControl(raw)) inControl = false;
           continue;
         }
         if (!line.startsWith(".") && !line.startsWith("+")) continue;

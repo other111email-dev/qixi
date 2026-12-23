@@ -3,26 +3,24 @@
  * only on https or localhost, and the session refuses other machines
  * (D0076). With `ZHINU_LAN=1` the server also listens on HTTPS on the LAN
  * (port `$ZHINU_LAN_PORT`, default the web port + 1000) with a self-signed
- * certificate made here (Node's crypto, no dependency, no openssl), and lets
- * in only devices paired with a one-time link shown on this computer:
- *
- *   https://<this computer's LAN address>:<port>/pair/<code>
- *
- * Opening it (the QR code from `/phone` in the chat) sets a pairing cookie
- * on the phone; from then on that phone is a live client like this
- * computer's browser. Off by default; nothing changes without ZHINU_LAN.
+ * certificate made here (Node's crypto, no dependency, no openssl). Who gets
+ * in is the gate's (access/gate.ts, Q0058): a device signed in with a
+ * one-time link (`/phone` in the chat, or Settings, People and devices).
+ * Off by default; nothing changes without ZHINU_LAN.
  *
  * Certificate: ECDSA P-256, valid 397 days, subjectAltName = every LAN IPv4
  * address and the host name; kept in <config>/lan/ and remade when the
  * addresses change. The phone shows a certificate warning once (accept it,
  * or install lan/zhinu-lan.crt on the phone to trust it).
  */
-import { createHash, createPrivateKey, createPublicKey, generateKeyPairSync, randomBytes, sign, timingSafeEqual, X509Certificate } from "node:crypto";
+import { createHash, createPrivateKey, createPublicKey, generateKeyPairSync, randomBytes, sign, X509Certificate } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { createServer as createHttps, type Server as HttpsServer } from "node:https";
-import type { IncomingMessage, Server, ServerResponse } from "node:http";
+import type { Server } from "node:http";
+import type { AddressInfo } from "node:net";
 import { homedir, hostname, networkInterfaces } from "node:os";
 import { join } from "node:path";
+import type { Gate } from "./access/gate.ts";
 
 // ── A minimal DER writer: just what a self-signed server certificate needs ──
 const len = (n: number): Buffer => (n < 0x80 ? Buffer.from([n]) : n < 0x100 ? Buffer.from([0x81, n]) : Buffer.from([0x82, n >> 8, n & 0xff]));
@@ -83,67 +81,11 @@ export function lanAddresses(): string[] {
   return Object.values(networkInterfaces()).flatMap((l) => l ?? []).filter((a) => a.family === "IPv4" && !a.internal && !a.address.startsWith("169.254.")).map((a) => a.address);
 }
 
-/** Pairing: one link to show on this computer, cookies for the phones that opened it. */
-export class LanAccess {
-  readonly code = randomBytes(12).toString("base64url");
-  private tokens = new Set<string>();
-  enabled = false;
-  port = 0;
-
-  /** A paired device's request (its cookie), for the session's and the API's "this computer only" check. */
-  paired(req: IncomingMessage): boolean {
-    if (!this.enabled) return false;
-    const m = /(?:^|;\s*)zhinu_pair=([\w-]+)/.exec(String(req.headers.cookie ?? ""));
-    if (!m) return false;
-    const got = Buffer.from(m[1]!);
-    return [...this.tokens].some((t) => t.length === got.length && timingSafeEqual(Buffer.from(t), got));
-  }
-
-  /** /pair/<code>: set the cookie and go to the app. True when handled. */
-  handlePair(req: IncomingMessage, res: ServerResponse): boolean {
-    const url = new URL(req.url ?? "/", "https://x");
-    if (!url.pathname.startsWith("/pair/")) return false;
-    const code = url.pathname.slice(6);
-    if (!this.enabled || code.length !== this.code.length || !timingSafeEqual(Buffer.from(code), Buffer.from(this.code))) {
-      res.statusCode = 403;
-      res.setHeader("content-type", "text/plain; charset=utf-8");
-      res.end("This pairing link isn't valid (Zhinü was restarted?). Type /phone in the chat on the computer for a new one.\n");
-      return true;
-    }
-    const token = randomBytes(24).toString("base64url");
-    this.tokens.add(token);
-    res.statusCode = 302;
-    res.setHeader("set-cookie", `zhinu_pair=${token}; Path=/; Secure; HttpOnly; SameSite=Strict; Max-Age=31536000`);
-    res.setHeader("location", "/");
-    res.end();
-    return true;
-  }
-
-  /** What /phone shows on this computer: the addresses to open, with the code. */
-  info(): { enabled: boolean; urls: string[]; pairUrl?: string; fingerprint?: string; hint?: string } {
-    if (!this.enabled) return { enabled: false, urls: [], hint: "Phones on the Wi-Fi: start Zhinü with ZHINU_LAN=1 (e.g. ZHINU_LAN=1 pnpm --filter @zhinu/web dev), then type /phone again." };
-    const urls = lanAddresses().map((ip) => `https://${ip}:${this.port}`);
-    return { enabled: true, urls, ...(urls[0] ? { pairUrl: `${urls[0]}/pair/${this.code}` } : {}), ...(this.fingerprint ? { fingerprint: this.fingerprint } : {}) };
-  }
-  fingerprint?: string;
-}
-
-/** The one pairing state for this process (the session's upgrade check and the API read it). */
-export const lan = new LanAccess();
-
-/** Is this request from a device that may use the session: this computer, or a paired phone on the LAN? */
-export function trustedRemote(req: IncomingMessage): boolean {
-  if (!lan.paired(req)) return false;
-  // A paired cookie is only good from Zhinü's own page (no cross-site WebSocket).
-  const origin = req.headers.origin;
-  return !origin || origin === `https://${req.headers.host}`;
-}
-
 /**
  * Listen on HTTPS on the LAN, handing every request and upgrade to `http` (the dev server or the desktop app's
  * server), so the page, its API and the session are the same ones. Returns the HTTPS server.
  */
-export function startLan(http: Server, port: number, configDir = process.env.ZHINU_CONFIG_DIR ?? join(homedir(), ".config", "zhinu")): HttpsServer {
+export function startLan(http: Server, port: number, gate: Gate, configDir = process.env.ZHINU_CONFIG_DIR ?? join(homedir(), ".config", "zhinu")): HttpsServer {
   const dir = join(configDir, "lan");
   mkdirSync(dir, { recursive: true });
   const ips = lanAddresses();
@@ -159,16 +101,18 @@ export function startLan(http: Server, port: number, configDir = process.env.ZHI
     writeFileSync(keyFile, key, { mode: 0o600 });
     writeFileSync(certFile, cert);
   }
-  lan.fingerprint = createHash("sha256").update(new X509Certificate(cert).raw).digest("hex").toUpperCase().match(/../g)!.join(":");
-  const https = createHttps({ key, cert }, (req, res) => {
-    if (lan.handlePair(req, res)) return;
-    http.emit("request", req, res);
-  });
+  const fingerprint = createHash("sha256").update(new X509Certificate(cert).raw).digest("hex").toUpperCase().match(/../g)!.join(":");
+  const https = createHttps({ key, cert }, (req, res) => http.emit("request", req, res));
   https.on("upgrade", (req, socket, head) => http.emit("upgrade", req, socket, head));
-  https.listen(port, "0.0.0.0");
-  lan.enabled = true;
-  lan.port = port;
-  const i = lan.info();
-  console.log(`Zhinü: phones on this Wi-Fi can open ${i.pairUrl ?? `https://<this computer>:${port}/pair/${lan.code}`} (accept the certificate warning once; type /phone in the chat for a QR code).`);
+  https.on("error", (e) => {
+    gate.lan = undefined;
+    console.error(`Qixi: phones on this Wi-Fi can't connect: port ${port}: ${e.message}`);
+  });
+  https.listen(port, "0.0.0.0", () => {
+    const at = (https.address() as AddressInfo).port;
+    gate.lan = { port: at, fingerprint, addresses: () => lanAddresses().map((ip) => `https://${ip}:${at}`) };
+    console.log(`Qixi: phones and computers on this Wi-Fi reach it at ${gate.lan.addresses().join(", ") || `https://<this computer>:${at}`}, once signed in: type /phone in the chat for a QR code, or make a link in Settings, under People and devices.`);
+  });
+  https.on("close", () => (gate.lan = undefined));
   return https;
 }

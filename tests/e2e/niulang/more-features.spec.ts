@@ -153,6 +153,12 @@ test("an assembly's exploded view: Shift+E makes and shows it, [ and ] step, Shi
   await expect(strip(page)).toContainText("Exploded: step 2 of 2");
   await expect.poll(() => z("e2e-more-lid")).toBeCloseTo(lid0 + 30, 3);
   await expect.poll(() => z("e2e-more-box")).toBeCloseTo(box0 - 10, 3);
+  // Drawn again while exploded (another part is added by a call): the parts stay where the strip says (batch 43).
+  const loaded = async () => Number(await page.getByTestId("viewer").getAttribute("data-loaded"));
+  const before = await loaded();
+  await ben.call("niulang.feature.add", { item: "e2e-more-box", feature: { feature: "pad", title: "Rim", sketch: rect("Rim", [0, 0], [5, 5]), length: 12 } });
+  await expect.poll(loaded, { timeout: 30_000 }).toBeGreaterThan(before);
+  await expect.poll(() => z("e2e-more-lid")).toBeCloseTo(lid0 + 30, 3);
   await page.keyboard.press("[");
   await expect(strip(page)).toContainText("Exploded: step 1 of 2");
   await expect.poll(() => z("e2e-more-box")).toBeCloseTo(box0, 3);

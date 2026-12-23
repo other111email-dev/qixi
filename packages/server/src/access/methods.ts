@@ -1,0 +1,244 @@
+/**
+ * What each person may call (Qixi Q0058), for every session method and event: checked in the session's one place that
+ * finds a method's handler (`handlerFor`), so messages, agents' tools and add-ons' tools are all held to it.
+ *
+ * Adding a method: add its line here (the type check fails without it: `satisfies Record<keyof Methods, …>`); a host
+ * add-on's methods say theirs in `HostAddon.access`. A method listed nowhere is the owner's only, and
+ * methods.test.ts fails until it is listed. When unsure, "owner".
+ *
+ *   viewer  looks: changes nothing and starts nothing heavy
+ *   editor  edits designs and runs simulations
+ *   owner   everything: AI, terminals, Python, the lab, settings, folders and files of the server's disk, the network,
+ *           shared libraries and rules, deleting
+ *
+ * GUARDS: a method that non-owners may call, but not with every parameter (a path on the server's disk).
+ * checkEditorParams: what an editor may not write into a design, whichever method carries it.
+ */
+import { type AccessLevel, type Events, includePathOf, type Methods, plainRelativePath, simFileRisks } from "@zhinu/core";
+
+export type MethodAccess = AccessLevel;
+
+export const METHOD_ACCESS = {
+  hello: "viewer",
+  // About's buttons (batch 43 a3, a4): asking GitHub reaches the network; a report answers with the person's own text, cleaned.
+  "about.newer": "owner", "about.report": "viewer",
+  // Who may connect.
+  "access.me": "viewer", "access.signOut": "viewer",
+  "access.list": "owner", "access.invite": "owner", "access.cancelInvite": "owner", "access.removeDevice": "owner", "access.setLevel": "owner", "access.phone": "owner",
+
+  // Cells.
+  "cells.list": "viewer", "cell.items": "viewer", "cell.pages": "viewer", "cell.outline": "viewer", "cell.views": "viewer", "cell.symbol": "viewer", "cell.table": "viewer", "cell.configUses": "viewer", "cell.open": "viewer", "projects.list": "viewer",
+  "cell.create": "editor", "cell.updateParts": "editor", "cell.saveSymbol": "editor", "cell.removeSymbol": "editor", "cell.setRow": "editor", "cell.removeRow": "editor", "cell.exportNetlist": "editor", "cell.export": "editor", "cell.exportPdf": "editor",
+  "cell.importNetlist": "editor", // its text; a path is the owner's (GUARDS)
+  "cell.importProject": "owner", "cell.importAltium": "owner", "cell.importPads": "owner", "cell.importOrcad": "owner", "cell.reimport": "owner", "cell.setLinked": "owner", "cell.move": "owner",
+  "features.list": "viewer", "features.set": "owner", "features.decide": "owner",
+  "state.get": "viewer", "source.get": "viewer", dispatch: "editor", undo: "editor", redo: "editor",
+  "query.netlist": "viewer", "query.resolve": "viewer", "query.trace": "viewer", "query.history": "viewer",
+
+  // Files and folders: the knowledge base's designs (GUARDS), never a folder of the server's disk.
+  "files.list": "viewer", "files.read": "viewer", "files.readBytes": "viewer", "files.fabView": "viewer", "files.writePlotView": "editor",
+  "files.reveal": "owner", "files.openInKicad": "owner", "files.openPlaces": "owner", "files.browse": "owner",
+  "files.delete": "owner", "files.trash": "owner", "files.restore": "owner", "files.decideDelete": "owner", "layout.remove": "owner", "schematic.remove": "owner",
+  "folder.list": "owner", "folder.read": "owner", "folder.readBytes": "owner", "folder.browse": "owner",
+  "explorer.roots.get": "owner", "explorer.roots.set": "owner", "explorer.roots.setShared": "owner",
+  "web.fetchPdf": "owner",
+
+  // The knowledge base.
+  "kb.about": "viewer", "kb.pointsHere": "viewer", "kb.resolve": "viewer", "kb.conflicts": "viewer", "kb.problemsFor": "editor", "kb.check": "editor", "kb.conflicts.resolve": "owner",
+  "knowledge.record": "editor", "knowledge.verifyWithModel": "owner",
+  "knowledge.wiki": "viewer", "knowledge.talk": "editor", "knowledge.restore": "editor", "knowledge.wikiExport": "editor",
+  "kb.ink.get": "viewer", "kb.ink.list": "viewer", "kb.ink.across.list": "viewer", "kb.ink.put": "editor", "kb.ink.remove": "editor", "kb.ink.through": "editor", "kb.ink.across.put": "editor", "kb.ink.across.remove": "editor",
+  "kb.whiteboard.list": "viewer", "kb.whiteboard.get": "viewer", "kb.whiteboard.put": "editor", "kb.whiteboard.rename": "editor", "kb.whiteboard.remove": "editor", "kb.keep": "editor",
+
+  // The windows of the person who asks.
+  "presence.set": "viewer", "presence.list": "viewer", "selection.get": "viewer",
+  "selection.set": "viewer", // each person's own (D0524)
+  "people.list": "viewer", "pointer.set": "viewer", "selection.show": "viewer",
+  "prefs.get": "viewer", "prefs.set": "viewer",
+  "view.show": "viewer", "view.play": "viewer", "view.openTab": "viewer", "view.setLocal": "viewer", "view.openFile": "viewer", "view.explode": "viewer", "view.plot": "viewer", "view.plots": "viewer", "window.target": "viewer",
+  "steps.resolve": "viewer", "steps.get": "viewer", "steps.show": "editor", "steps.clear": "editor",
+  "plot.windows": "viewer", "plot.names": "viewer", "plot.runFile": "viewer", "plot.why": "viewer",
+  "plot.big.open": "viewer", "plot.big.info": "viewer", "plot.big.view": "viewer", "plot.big.close": "viewer",
+
+  // The computer it runs on, AI, voice.
+  "session.map": "owner", "jobs.list": "editor", "jobs.cancel": "editor", // a job of their own (GUARDS)
+  "voice.status": "owner", "voice.configure": "owner", "voice.transcribe": "owner", "cloud.consent": "owner",
+  "chat.status": "owner", "chat.configure": "owner", "chat.send": "owner", "chat.attachment": "owner", "chat.history": "owner", "chat.list": "owner", "chat.open": "owner", "chat.rename": "owner", "chat.delete": "owner", "chat.stop": "owner", "chat.permission": "owner", "chat.agent": "owner", "chat.reset": "owner", "chat.windows": "owner", "chat.recent": "owner", "chat.commandUsage": "owner", "agents.always": "owner",
+  "addons.tools": "owner", "addons.tool.run": "owner",
+  "image.schematic": "owner", "port.original": "owner", "port.compare": "owner", "port.netlist": "viewer",
+  "sketch.expand": "editor", "sketch.recognize": "owner", "sketch.image": "owner",
+  "python.status": "owner", "python.evaluate": "owner", "python.warm": "owner", "python.fetchPyodide": "owner", "python.install": "owner",
+
+  // Libraries: used by editors, written by the owner.
+  "library.search": "viewer", "library.get": "viewer",
+  "footprint.search": "viewer", "footprint.libraries": "viewer", "footprint.get": "viewer", "footprint.model": "viewer", "footprint.check": "viewer",
+  "libraries.list": "viewer", "libraries.cells": "viewer", "libraries.categories": "viewer", "libraries.cell": "viewer", "libraries.output": "viewer", "libraries.find": "viewer", "libraries.stack": "viewer", "libraries.view": "viewer",
+  "libraries.place": "editor", "libraries.updateParts": "editor", "libraries.reconfigure": "editor", "part.bind": "editor",
+  "libraries.create": "owner", "libraries.putCell": "owner", "libraries.decide": "owner", "libraries.addPart": "owner", "libraries.saveSymbol": "owner", "libraries.editCell": "owner", "libraries.inferSources": "owner",
+  "libraries.shared": "owner", "libraries.getShared": "owner", "libraries.declineShared": "owner", // downloads, and writes a library
+  "masks.list": "viewer", "masks.evaluate": "viewer", "masks.unmasked": "viewer", "masks.check": "viewer", "masks.bindBest": "editor",
+  "masks.set": "owner", "masks.none": "owner", "masks.put": "owner", "masks.inventory.set": "owner", "masks.inventory.import": "owner", "masks.refresh": "owner",
+  "models3d.list": "viewer", "models3d.get": "viewer", "models3d.chosenFor": "viewer", "models3d.fetchKicad": "owner", "models3d.add": "owner", "models3d.check": "owner", "models3d.choose": "owner", "models3d.generate": "owner", "models3d.verify": "owner",
+  "parts.search": "owner", "parts.get": "viewer", "parts.remember": "owner", "parts.providers": "owner", "parts.setKey": "owner", "parts.testKey": "owner", "parts.removeKey": "owner", "parts.jlcList.status": "viewer", "parts.jlcList.import": "owner", "parts.jlcList.clear": "owner",
+  "partsPolicy.get": "viewer", "partsPolicy.set": "owner",
+  "datasheet.text": "viewer", "datasheet.get": "viewer", "datasheet.list": "viewer", "datasheet.derived": "viewer", "datasheet.checks": "viewer", "datasheet.view": "viewer", "datasheet.claims": "viewer", "datasheet.symbol.list": "viewer", "datasheet.footprint.list": "viewer",
+  "datasheet.read": "owner", "datasheet.family.propose": "owner", "datasheet.edit": "owner", "datasheet.symbol.propose": "owner", "datasheet.symbol.make": "owner", "datasheet.symbol.decide": "owner", "datasheet.footprint.propose": "owner", "datasheet.footprint.crossCheck": "owner", "datasheet.footprint.decide": "owner", "datasheet.claim.add": "owner", "datasheet.claim.edit": "owner", "datasheet.figure.add": "owner", "datasheet.issue.raise": "owner", "datasheet.groups.set": "owner", "datasheet.source.add": "owner",
+
+  // The layout.
+  "layout.file": "viewer", "layout.fills": "viewer", "layout.step": "viewer", "layout.get": "viewer", "layout.history": "viewer", "layout.technologies": "viewer", "layout.technology.list": "viewer", "layout.technology.get": "viewer", "layout.measure": "viewer", "layout.measure.get": "viewer", "layout.drc.get": "viewer", "layout.drc.rules": "viewer", "layout.fab.get": "viewer", "layout.pour.list": "viewer", "layout.route.rules": "viewer",
+  "layout.start": "editor", "layout.setTechnology": "editor", "layout.edit": "editor", "layout.placeBySchematic": "editor", "layout.syncNets": "editor", "layout.undo": "editor", "layout.redo": "editor", "layout.autoplace": "editor", "layout.propose": "editor", "layout.decide": "editor", "layout.exportKicad": "editor", "layout.placement.plan": "editor",
+  "layout.measure.keep": "editor", "layout.measure.remove": "editor", "layout.pour.fill": "editor", "layout.review": "editor", "layout.drc.run": "editor", "layout.drc.waive": "editor", "layout.drc.keepWaiver": "editor", "layout.drc.unwaive": "editor",
+  "layout.route.plan": "editor", "layout.route.autoroute": "editor", "layout.route.exportDsn": "editor",
+  "layout.route.importSes": "editor", "layout.fab.write": "editor", // a path or folder is the owner's (GUARDS)
+  "layout.route.freeroute": "owner", // starts Freerouting, a program of the server's
+  "layout.attach": "owner",
+  "layout.technology.save": "owner", "layout.technology.importKicad": "owner", "layout.technology.propose": "owner", "layout.technology.decide": "owner", "layout.technology.refresh": "owner", "layout.technology.review": "owner", "layout.technology.update": "owner",
+  "fab.jlc": "editor",
+
+  // Simulations. A deck line that reaches the shell or files is refused for non-owners (sim/handlers.ts, dispatch).
+  "sim.status": "viewer", "sim.files": "viewer", "sim.part": "viewer", "sim.setup.get": "viewer", "sim.runs.list": "viewer", "sim.runs.get": "viewer", "sim.runs.changes": "viewer", "sim.runs.asRan": "viewer", "sim.testbench.list": "viewer", "sim.model.list": "viewer", "sim.model.entries": "viewer",
+  "sim.netlist": "editor", "sim.circuit": "editor", "sim.run": "editor", "sim.setup.write": "editor", "sim.setup.edit": "editor", "sim.setup.undo": "editor", "sim.setup.run": "editor", "sim.runs.resume": "editor", "sim.runs.stop": "editor", "sim.runs.reevaluate": "editor", "sim.runs.name": "editor", "sim.testbench.create": "editor",
+  "sim.runs.restore": "owner", "sim.runs.remove": "owner", "sim.runs.clean": "owner",
+  "sim.model.link": "owner", "sim.model.write": "owner", "sim.model.validate": "owner", "sim.model.review": "owner", "sim.model.default": "owner", "sim.model.fit": "owner",
+
+  // Systems, faults, answers.
+  "system.items": "viewer", "system.netlist": "viewer", "system.otherEnd": "viewer", "system.upstream": "viewer", "system.trace": "viewer", "system.placeBlock": "editor", "system.updateBlocks": "editor",
+  "interconnect.get": "viewer", "interconnect.setCable": "editor", "interconnect.csv": "editor",
+  "faults.fmea": "viewer", "faults.library": "viewer", "faults.report": "viewer", "faults.circuit": "viewer", "faults.stale": "viewer", "faults.generate": "editor", "faults.fmeaWrite": "editor", "faults.fmeaReport": "editor", "faults.addRow": "editor", "faults.verify": "editor", "faults.note": "editor",
+  "answers.templates": "viewer", "answers.render": "viewer", "answers.log": "viewer", "answers.ask": "editor", "answers.cache": "owner",
+
+  // Boards on a bench: records are the owner's for now, and so is everything that reaches an instrument.
+  "unit.get": "viewer", "unit.scan": "owner", "unit.correct": "owner", "unit.clear": "owner", "unit.config.get": "owner", "unit.config.set": "owner", "unit.profile.set": "owner",
+  "units.list": "viewer", "units.get": "viewer", "units.asBuilt": "viewer", "units.withRework": "viewer", "units.create": "owner", "units.log": "owner", "units.install": "owner", "units.remove": "owner", "units.applyRework": "owner", "units.scan": "owner", "units.traveler": "owner", "units.config": "owner", "units.photo": "owner",
+  "bringup.plan": "viewer", "bringup.run.get": "viewer", "bringup.run.list": "viewer", "bringup.run.start": "owner", "bringup.run.record": "owner", "bringup.run.read": "owner", "bringup.supply": "owner",
+  "diagnosis.get": "viewer", "diagnosis.list": "viewer", "diagnosis.start": "owner", "diagnosis.observe": "owner", "diagnosis.observeCapture": "owner", "diagnosis.rank": "owner", "diagnosis.next": "owner", "diagnosis.ruleOut": "owner", "diagnosis.confirm": "owner", "diagnosis.measure": "owner",
+  "lab.instruments": "owner", "lab.instrument.delete": "owner", "lab.connect": "owner", "lab.disconnect": "owner", "lab.terminal.read": "owner", "lab.terminal.send": "owner", "lab.instrument.save": "owner", "lab.instrument.status": "owner", "lab.identify": "owner", "lab.card": "owner", "lab.read": "owner", "lab.recordReading": "owner", "lab.readings": "owner", "lab.settings": "owner", "lab.setup": "owner", "lab.frame": "owner", "lab.capture": "owner", "lab.pending": "owner", "lab.decide": "owner", "lab.simulate": "owner", "lab.serial.ports": "owner", "lab.console.open": "owner", "lab.console.list": "owner", "lab.console.read": "owner", "lab.console.send": "owner", "lab.console.expect": "owner", "lab.console.allow": "owner", "lab.console.close": "owner", "lab.supply.status": "owner", "lab.supply.set": "owner", "lab.supply.output": "owner", "lab.supply.measure": "owner", "lab.supply.allOff": "owner", "lab.simulate.dut": "owner", "lab.keepScript": "owner",
+} as const satisfies Record<keyof Methods, MethodAccess>;
+
+/** Work that can keep a core busy: on a server, one of these at a time for each person who isn't an owner (Limits.longWork). */
+export const LONG_WORK: ReadonlySet<string> = new Set<keyof Methods>([
+  "layout.route.plan", "layout.route.autoroute", "layout.route.exportDsn", "layout.fab.write", "fab.jlc", "layout.drc.run", "layout.pour.fill", "layout.review", "layout.autoplace", "layout.step", "layout.exportKicad",
+  "cell.export", "cell.exportPdf", "faults.generate", "faults.fmeaReport", "knowledge.wikiExport", "kb.check",
+]);
+
+/** Who hears each event. One that isn't listed (a host add-on's own) goes to the owner only. */
+export const EVENT_ACCESS = {
+  opened: "viewer", txn: "viewer", presence: "viewer", selection: "viewer", people: "viewer", pointer: "viewer", movedAfterYou: "viewer", files: "viewer", kbChanged: "viewer", kbInk: "viewer", drc: "viewer", prefs: "viewer", view: "viewer", play: "viewer", steps: "viewer", tab: "viewer", local: "viewer", openFile: "viewer", explode: "viewer", plot: "viewer", board: "viewer", plotBig: "viewer",
+  simModels: "viewer", libraries: "viewer", masks: "viewer", units: "viewer", diagnosis: "viewer", faults: "viewer", answers: "viewer", unit: "viewer", features: "viewer", datasheets: "viewer", partsPolicy: "viewer", models3d: "viewer", layout: "viewer", layoutMeasure: "viewer", deleted: "viewer",
+  jobs: "editor",
+  labPending: "owner", lab: "owner", labConsole: "owner", labSupply: "owner", labTerminal: "owner", chat: "owner", sessionMap: "owner", sessionActivity: "owner", featuresPending: "owner", deleteProposals: "owner", sharedLibrary: "owner",
+} as const satisfies Record<keyof Events, MethodAccess>;
+
+const refuse = (what: string): never => {
+  throw new Error(`${what} is for the owner of this Qixi only (Q0058)`);
+};
+
+/**
+ * A knowledge base path (relative) someone other than the owner may read: a project's or library's files, never the
+ * chats, hidden folders or the knowledge base's own records.
+ */
+export function sharedKbPath(rel: string): boolean {
+  const parts = rel.replace(/\\/g, "/").split("/").filter(Boolean);
+  if (!["projects", "libraries", "technologies"].includes(parts[0] ?? "")) return false;
+  return !parts.some((p) => p.startsWith(".") || ["chat", "_kb"].includes(p.toLowerCase()));
+}
+
+/** What a guard needs from the session. */
+export interface GuardContext {
+  person: string;
+  /** A file by its root and path, relative to the knowledge base with links resolved; undefined: outside it. */
+  kbPath(root: string, path: string): string | undefined;
+  jobBy(id: string): string | undefined;
+}
+
+type P = Record<string, unknown>;
+const readable = (p: P, c: GuardContext) => {
+  const rel = c.kbPath(String(p["root"]), String(p["path"] ?? ""));
+  if (rel === undefined || !sharedKbPath(rel)) refuse("That file");
+};
+/** A Plot window's file id: `disk:<root>:<path>`, or (plot.names) a knowledge base path. `folder:` is the server's disk. */
+const plotFile = (id: unknown, c: GuardContext) => {
+  const m = /^disk:(design|kb|workspace):(.+)$/.exec(String(id));
+  const rel = m ? c.kbPath(m[1]!, m[2]!) : /^[a-z]+:/i.test(String(id)) ? undefined : c.kbPath("kb", String(id));
+  if (rel === undefined || !sharedKbPath(rel)) refuse("That file");
+};
+const without = (key: string, what: string) => (p: P) => {
+  if (p[key] !== undefined) refuse(what);
+};
+
+/** For a non-owner's call, before its handler: throws when a parameter reaches further than their level. */
+export const GUARDS: Partial<Record<keyof Methods, (params: P, c: GuardContext) => void>> = {
+  "files.read": readable,
+  "files.readBytes": readable,
+  "files.writePlotView": readable,
+  "files.fabView": (p, c) => readable({ ...p, root: "design" }, c),
+  "plot.big.open": (p, c) => plotFile(p["fileId"], c),
+  "plot.why": (p, c) => plotFile(p["fileId"], c),
+  "plot.names": (p, c) => plotFile(p["file"], c),
+  "cell.importNetlist": without("path", "Reading a file from the server's disk"),
+  "layout.route.importSes": without("path", "Reading a file from the server's disk"),
+  "layout.fab.write": without("dir", "Choosing the folder"),
+  "cell.views": (p, c) => readable({ root: "kb", path: p["dir"] }, c),
+  "sim.run": (p) => checkDeck(p["text"]),
+  "footprint.model": (p) => {
+    // Only where KiCad's models and the design's own are, never a path of the server's disk.
+    const path = String(p["path"]);
+    if (!/^\$\{(KICAD\d*_3DMODEL_DIR|KISYS3DMOD|KIPRJMOD)\}\//.test(path) || path.split(/[\\/]/).includes("..") || !/\.(step|stp|stpz|wrl)$/i.test(path)) refuse("That 3D model file");
+  },
+  // Settings → Python names a program of the server's that runs their setup's outputs, and whether it is contained.
+  "prefs.set": (p) => {
+    const prefs = p["prefs"] as P | undefined;
+    if (prefs?.["python"] !== undefined) refuse("Settings → Python");
+    if (prefs?.["claudeCodeMode"] !== undefined) refuse("Claude Code's mode");
+  },
+  "jobs.cancel": (p, c) => {
+    const by = c.jobBy(String(p["id"]));
+    if (by !== undefined && by !== c.person) refuse("Stopping someone else's job");
+  },
+};
+
+/**
+ * What an editor writes into a design is later read and run by the owner's Qixi: a simulation deck can reach the shell
+ * and any file (D0124), and an included file's lines come back in the run's log. So a non-owner's parameters are
+ * refused wherever they are (a command, a proposal's commands, a field, a sheet's text) when they hold:
+ *  - a simulation file with a line that reaches outside, or the approval of one;
+ *  - a model or include path outside the design's folder.
+ * An agent's lines like these wait for a person's approval; an editor's wait for the owner to write them.
+ */
+export function checkEditorParams(params: unknown): void {
+  // Zhinü's generic models and KiCad's own libraries by their variable, else a path below the design's folder.
+  const outside = (path: string) => !plainRelativePath(path.replace(/^\$\{(ZHINU_GENERIC|KICAD\d*_SYMBOL_DIR)\}\//, ""));
+  const library = (v: unknown) => {
+    if (typeof v === "string" && v.trim() && outside(v.trim())) refuse(`A simulation model outside the design's folder (${v})`);
+  };
+  const walk = (x: unknown, depth: number): void => {
+    if (depth > 60) refuse("Something nested this deep");
+    if (typeof x === "string") {
+      // ngspice takes these by their first letters and drops carriage returns (includePathOf).
+      const text = x.replace(/\r/g, "");
+      if (/^\s*\.(inc|lib)/im.test(text))
+        for (const line of text.split("\n")) {
+          const path = includePathOf(line);
+          if (path !== undefined) library(path);
+        }
+      return;
+    }
+    if (Array.isArray(x)) return x.forEach((y) => walk(y, depth + 1));
+    if (!x || typeof x !== "object") return;
+    const o = x as P;
+    if (o["type"] === "sim.file.approve") refuse("Approving a simulation's script");
+    if (o["type"] === "kicad.reimport") refuse("Importing again from KiCad");
+    if (o["type"] === "sim.file.write") checkDeck((o["args"] as P | undefined)?.["text"]);
+    library(o["Sim.Library"]);
+    // A field as { name, value } or [name, value]-like arguments (symbol.setField, a symbol's properties).
+    if (["name", "field", "key"].some((k) => o[k] === "Sim.Library")) library(o["value"]);
+    for (const v of Object.values(o)) walk(v, depth + 1);
+  };
+  walk(params, 0);
+}
+
+/** A deck an editor writes or runs: no line that needs approval (sim-files.ts). */
+export function checkDeck(text: unknown): void {
+  const risks = typeof text === "string" ? simFileRisks(text) : [];
+  if (risks.length) refuse(`A simulation that reaches outside its run (${risks.map((r) => `line ${r.line + 1}: ${r.why}`).join("; ")})`);
+}

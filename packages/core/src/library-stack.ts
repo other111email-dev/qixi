@@ -12,16 +12,20 @@ import { SymbolStyle } from "./symbol-style.ts";
 export const GENERIC_LIBRARY = "generic";
 
 /**
- * KiCad 9's installed symbol libraries as one read-only library (batch 14 item 22, D0335): "KiCad 9
- * (installed)", its categories KiCad's own libraries (Device, Oscillator, …), its cells their symbols
- * by KiCad libId ("Oscillator:XO32"). Found offline where KiCad is installed; absent when it isn't.
+ * KiCad 9's symbol libraries as one read-only library (batch 14 item 22, D0335): "KiCad 9", its categories KiCad's own libraries (Device, Oscillator, …), its cells their symbols
+ * by KiCad libId ("Oscillator:XO32"). Read from a KiCad install, else from the
+ * copy shipped with Qixi (D0523); absent when there is neither.
  */
 export const KICAD_LIBRARY = "kicad9";
-export const KICAD_LIBRARY_TITLE = "KiCad 9 (installed)";
+export const KICAD_LIBRARY_TITLE = "KiCad 9";
+
+/** How to get KiCad's libraries where they're missing (Q0041, D0523): Qixi Setup ships them, so mostly a source checkout. */
+export const kicadLibrariesHowTo = (kind: "symbol" | "footprint"): string =>
+  `Qixi Setup brings KiCad's libraries with it (if they have gone missing, run Setup again); in a source checkout, run node scripts/fetch-kicad-libraries.mjs (a 23 MB download) and restart. A KiCad 9 install is used too (or set KICAD9_${kind.toUpperCase()}_DIR to its ${kind}s folder; when that is set, only that folder is looked at).`;
 
 /**
- * The stack as used (D0335): KiCad's installed library comes after the design's own libraries and the
- * generic one, as a fallback, whenever KiCad is installed and the design's stack doesn't place it.
+ * The stack as used (D0335): KiCad's library comes after the design's own libraries and the
+ * generic one, as a fallback, whenever it is there and the design's stack doesn't place it.
  * Taking it out of the stack means setting it to "never" (it stays listed, so it never seems to vanish).
  */
 export function withInstalled(stack: readonly StackEntry[], kicadInstalled: boolean): StackEntry[] {

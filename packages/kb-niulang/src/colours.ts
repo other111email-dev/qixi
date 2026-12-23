@@ -6,6 +6,7 @@
  * like any edit (one command API).
  */
 import { type BodyColours, bodyColours, FEATURE_SCHEMA_VERSION, featureOfRef, type Methods, parseColour, colourNames } from "@niulang/core";
+import { featureNamed, refNamed } from "./by-name.ts";
 import type { NiulangData } from "./kb.ts";
 
 type H<M extends keyof Methods> = (p: Methods[M]["params"]) => Promise<Methods[M]["result"]>;
@@ -49,7 +50,7 @@ export function colourCommands(ctx: ColourContext) {
       return t;
     };
     if (ref) {
-      const r = d.refs.get(ref) ?? [...d.refs.values()].find((x) => lower(x.value.name) === lower(ref) || x.value.aliases.some((a) => lower(a) === lower(ref)));
+      const r = d.refs.get(refNamed(d, ref)?.id ?? "");
       if (!r) throw new Error(`no named ref "${ref}" (niulang_body lists a body's refs)`);
       const t = treeFor(r.value.body, r.value.name);
       const faceColours = { ...(t.value.faceColours ?? {}) };
@@ -60,8 +61,8 @@ export function colourCommands(ctx: ColourContext) {
       target = { kind: "face", id: r.value.id, title: r.value.name };
       bodies = [r.value.body];
     } else if (feature) {
-      const f = d.features.get(feature) ?? [...d.features.values()].find((x) => !x.value.deleted && (lower(x.value.title) === lower(feature) || lower(x.value.typeName ?? "") === lower(feature)));
-      if (!f || f.value.deleted) throw new Error(`no feature "${feature}"`);
+      const f = featureNamed(d, feature);
+      if (!f) throw new Error(`no feature "${feature}"`);
       const { colour: _c, ...rest } = f.value;
       const reasons = reason?.trim() ? [...f.value.reasons, { text: reason.trim(), by, at: now(), action: "edit" as const }] : f.value.reasons;
       await ctx.write(f.file, { ...node(rest), schemaVersion: FEATURE_SCHEMA_VERSION, reasons, ...(hex ? { colour: hex } : {}) }, by);

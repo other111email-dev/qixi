@@ -6,11 +6,13 @@
 import { whiteboardItem } from "./stores.ts";
 import { useEffect, useMemo, useRef, useState, useContext } from "react";
 import { type BodyTreeView, type Interface, type NamedRef } from "@niulang/core";
-import { CameraCapture, Chat, typingIn, Explorer, type FileEntry, KB_ROOT_NAME, kbRootDetail, type InkStore, Markdown, MicButton, PanelInkTarget, type SlashCommand, touchScreen, useTalkKey, useVoice, useWebcam, Whiteboard, type WhiteboardStore, beginTalk, createTalkInsert, deliverRelease, finishTalk, talkAutoSend } from "@qixi/workbench";
-import { type ChatConfig, type ChatStatus, isJsonlFile, jsonlToMarkdown, showCombo, type VoiceStatus, type SpokenWord } from "@zhinu/core";
+import { CameraCapture, Chat, isOwner, OwnersChat, typingIn, Explorer, type FileEntry, KB_ROOT_NAME, kbRootDetail, type InkStore, Markdown, MicButton, PanelInkTarget, type SlashCommand, touchScreen, useTalkKey, useVoice, useWebcam, Whiteboard, type WhiteboardStore, beginTalk, createTalkInsert, deliverRelease, finishTalk, talkAutoSend } from "@qixi/workbench";
+import { type ChatConfig, type ChatStatus, isJsonlFile, jsonlToMarkdown, type SessionClient, showCombo, type VoiceStatus, type SpokenWord } from "@zhinu/core";
 import { useKeymap } from "./keys.tsx";
 import { chatStore, niulangChatHost, niulangCommands, niulangChatInk } from "./chat.ts";
 import { cornerClick, cornerLabel } from "./corners.tsx";
+import { exactHighlights, useExactForm } from "./exact-form.tsx";
+import { ToleranceLabel } from "./tolerance-form.tsx";
 import { DimLabels, MeasureCard, MeasurementsGroup, selectDimension, toolClick, ViewTools } from "./tools.tsx";
 import { ParamsTable, SectionRow } from "./outputs-ui.tsx";
 import { ViewCards, ViewProblem } from "./cards.tsx";
@@ -361,6 +363,7 @@ export function ViewPanel({ ink, searchFirst }: { ink: InkStore; searchFirst?: n
   const { model, bodies, holes, viewer } = s;
   // The review lens (Niulang D0192–D0194): what the agent just did, read when the item opens or changes.
   const lens = useReviewLens();
+  const exactForm = useExactForm();
   const hover = useValue(s.hover);
   const host = useRef<HTMLDivElement>(null);
   const [no3d, setNo3d] = useState(false);
@@ -477,11 +480,12 @@ export function ViewPanel({ ink, searchFirst }: { ink: InkStore; searchFirst?: n
     for (const r of s.lit.picked) litRef(r, "picked");
     // The review lens (Niulang D0192, D0193): the agent's new and changed faces; an agent's clashing parts.
     hl.push(...lensHighlights(v, s));
+    hl.push(...exactHighlights(exactForm)); // make exact: what isn't recognised (Niulang 0248)
     if (picked) hl.push({ ...picked, tone: "picked" });
     if (hover?.hit.kind === "face") hl.push({ body: hover.hit.body, faces: [hover.hit.face], tone: "hover" });
     if (hover?.hit.kind === "hole") holeTones.set(hover.hit.hole.key, "hover");
     v.paint(hl, holeTones, markers);
-  }, [hover, s.picked, s.focusRef, s.across, s.fit, s.finding, holes, model, s.loaded, s.dark, s.lit, lens]);
+  }, [hover, s.picked, s.focusRef, s.across, s.fit, s.finding, holes, model, s.loaded, s.dark, s.lit, lens, exactForm]);
 
   // One way of clicking (Niulang D0127, superseding D0104's Look / Pick faces modes; Ben, 2026-11-28: "what are look
   // and pick faces buttons L and P? seems unnecessary?"): a click selects what it hits and opens its card (D0109,
@@ -536,7 +540,7 @@ export function ViewPanel({ ink, searchFirst }: { ink: InkStore; searchFirst?: n
               : hover.hit.kind === "dim" ? "Measurement line (click to measure from it)"
               : hover.hit.kind === "vertex" ? (hover.hit.what === "centre" ? "Hole centre" : hover.hit.what === "middle" ? "Edge middle" : hover.hit.corner && s.viewer.current ? `Corner: ${cornerLabel(s.viewer.current, hover.hit.body, hover.hit.corner).name}` : "Corner")
               : hover.hit.ref ? `${hover.hit.ref.name}${hover.hit.ref.lost ? " (lost)" : ""}`
-              : `Face ${hover.hit.face} · ${hover.hit.info.flat ? "flat" : "curved"} · ${hover.hit.info.area.toFixed(1)} mm²`}
+              : `Face ${hover.hit.face} · ${hover.hit.info.flat || s.viewer.current?.faceFit(hover.hit.body, hover.hit.face)?.surface === "plane" ? "flat" : "curved"} · ${hover.hit.info.area.toFixed(1)} mm²`}
           </div>
         )}
         {!no3d && openNote(s) && <div className="panel-empty" role="status" data-testid="view-note">{openNote(s)}</div>}
@@ -547,7 +551,7 @@ export function ViewPanel({ ink, searchFirst }: { ink: InkStore; searchFirst?: n
         {model && <FollowCam tick={tick}>{(cam) => <ViewInk ink={ink} host={host} cam={cam} />}</FollowCam>}
         {model?.kind === "assembly" && <MateLayer host={host} />}
         {model?.kind === "item" && <DrawModelLayer ink={ink} host={host} />}
-        {model && <FollowCam tick={tick}>{(cam) => <DimLabels cam={cam} />}</FollowCam>}
+        {model && <FollowCam tick={tick}>{(cam) => <><DimLabels cam={cam} /><ToleranceLabel cam={cam} /></>}</FollowCam>}
         {!no3d && <ViewCubeControls viewer={viewer} hot={cubeHot} />}
         {/* A tool belongs to the 3D window in front (batch 26 N3): its card shows there only. */}
         {s.slot.front && <MeasureCard host={host} />}
@@ -673,6 +677,12 @@ function useChatMedia(say: (kind: "info" | "error", text: string) => void, send:
 }
 
 export function ChatPanel() {
+  const { client } = useNiulang();
+  const me = client as unknown as Pick<SessionClient, "hello">;
+  return isOwner(me) ? <OwnerChatPanel /> : <OwnersChat client={me} />;
+}
+
+function OwnerChatPanel() {
   const s = useNiulang();
   const [status, setStatus] = useState<ChatStatus>();
   const [settings, setSettings] = useState(false);
@@ -765,7 +775,7 @@ function ModelSettings({ status, onSaved, onError }: { status: ChatStatus | unde
 // ── Files ───────────────────────────────────────────────────────────────
 
 const langOf = (p: string): FileEntry["lang"] => (/\.json$/i.test(p) ? "json" : "text");
-const isStep = (p: string) => /\.(step|stp)$/i.test(p);
+const isStep = (p: string) => /\.(step|stp|stl|obj|3mf)$/i.test(p);
 
 export function ExplorerPanel() {
   const s = useNiulang();

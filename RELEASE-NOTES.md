@@ -1,5 +1,53 @@
 # Release notes
 
+## 0.2.0-beta.2 (a security fix, and a lot more to design with)
+
+**If you use 0.2.0-beta.1, please update.** It has a security hole in simulation, closed here. Download the new Setup and choose **Upgrade**: your designs, settings and AI connections stay.
+
+### Security
+
+- **A model file could run commands on your computer.** ngspice runs commands it finds in a file. 0.2.0-beta.1 passed on commands in a model file (`.lib` and the like) linked to a part, or in a file that one includes, when you pressed Run, with no warning. A model you downloaded, or a design from someone else, could use this. Qixi now reads those files first and doesn't start the simulation; the message names the file and the line.
+- **An AI agent's simulation file could run commands, or write a file, without asking you.** Some spellings slipped past the approval step. They are now caught.
+- **A sheet's file name could point outside the design's folder**, and an export then wrote there. New sheets can't have such a name, and an export refuses one.
+- We know of nobody who was harmed. Until you update, only simulate with model files and designs you trust.
+- **What this changes for you:** if a model file of your own holds a `.control` block or a `*#` line, move those lines into the simulation file.
+
+### Both apps
+
+- **KiCad's parts without KiCad.** Qixi now carries KiCad 9.0.9's symbol and footprint libraries, unchanged. The download grows by about 35 MB and the installed Qixi by about 380 MB. A KiCad on your computer is still used first.
+- **Setup asks where your designs go**, so an AI app can start Qixi even if you never opened it.
+- **A newer version?** Settings → About → **Check now**. It asks GitHub only when you click.
+- **Report a problem** (Settings → About) makes a text with names, paths and addresses taken out as far as Qixi can tell, shows it to you, then opens GitHub's form. Read it before you send it.
+- **Several people in one Qixi:** one-time sign-in links, with owner, editor and viewer rights; you see each other's pointers and selections. Off unless you ask for it: Qixi listens only on your own computer, or on your Wi-Fi too when started with `ZHINU_LAN=1`. It's new, so use it on a network you trust and don't open it to the internet.
+- **On a phone or tablet:** pan, pinch, tap, drag and wire by finger in the schematic. It needs `ZHINU_LAN=1` as well. Tried with simulated touch only.
+
+### Zhinü
+
+- **Get shared parts** in the Library view fetches parts from a shared library, checks them, and never overwrites one you edited. The library itself isn't public yet; until it is, the button says so.
+- **Fixed: wrong results with a lifted ground pin.** The stand-in regulator (also used for an adjustable one with a divider), the stand-in clock oscillator and regulator models made from a datasheet were wrong when their ground pin wasn't at 0 V: 3 V instead of 5 V with the pin at 2 V. Make regulator models you kept from a datasheet again.
+
+### Niulang
+
+- **Work from a part you were given.** STL, OBJ and 3MF files come in as bodies: sketch on, mate to and measure their flat and round faces, with the fit shown.
+- **Edit meshes.** Pad, pocket, hole, join, subtract, overlap, move, mirror, scale, cut by a plane, mend, and use fewer triangles. A mesh of flat, round, cone and ball faces can be made exact.
+- **Motion.** Gears, belts, racks and screws turn or move one part with another. Tangent, width and slot mates, and mates inside sub-assemblies.
+- **Machine parts:** gears, racks, pulleys and springs in the standard hardware.
+- **Drawings:** section, detail and broken-out views, each with its own scale.
+- **Tolerances:** fits, plus/minus and general tolerances, set once on the part and shown on its drawings.
+- **More 3D tools:** pads and pockets up to a face, tapered sides, scale, move, copy, mirror in an assembly, lofts with guides, sweeps along paths in space, twist, and sketches on curved faces. Failures say more clearly what went wrong.
+- **Changed:** a sweep round a sharp corner is now mitred, and a sweep that runs through itself fails and says where. Such parts change the next time they are built.
+
+### Known limits
+
+- Tested daily on Linux. The Windows and macOS versions have had little use on real computers.
+- **Windows and macOS use the WebAssembly engine** for Niulang; only the Linux Qixi carries the native one.
+- **Setup and Qixi are unsigned** (no Microsoft or Apple signature, not notarized), so the systems warn on first start. Windows: **More info**, then **Run anyway**. macOS 15 and later: System Settings → Privacy & Security → **Open Anyway**; earlier: right-click → **Open**. [INSTALL.md](INSTALL.md) §2.2 has the steps.
+- Large meshes are slow: a pocket in a mesh of 193,000 triangles took 33 seconds.
+- Mesh tools were tested mostly on made-up files, not on real scans or downloads.
+- Qixi's ngspice leaves out the GPL `table` code model, so the `table2d` and `table3d` models need your own ngspice.
+- AI help with named references, redlining, physics checks and assembly instructions are planned for Niulang, not built.
+- Much of the code was written by AI agents and is labelled that way. The author reviews the design and uses and tests the app by hand a lot; most of the code itself has not been read line by line by a person.
+
 ## 0.2.0-beta.1 (the first public release)
 
 The first public release of Qixi: Zhinü (schematics and boards) and Niulang (mechanical CAD) on one knowledge base. It is a **beta**: usable, with rough edges, and its formats can still change (always with a migration). Install it with **Qixi Setup**, one download per system ([INSTALL.md](INSTALL.md)).

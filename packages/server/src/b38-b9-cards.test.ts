@@ -55,9 +55,9 @@ async function oldWindow(protocol: string) {
 }
 
 describe("cards show only the basics; knowledge is the wiki (Qixi Q0047)", () => {
-  it("speaks zhinu/v5 and still takes v4 and older clients", () => {
-    expect(PROTOCOL).toBe("zhinu/v5");
-    expect(PROTOCOLS_ACCEPTED).toEqual(expect.arrayContaining(["zhinu/v5", "zhinu/v4", "zhinu/v3", "zhinu/v2", "zhinu/v1"]));
+  it("speaks zhinu/v6 and still takes v5, v4 and older clients", () => {
+    expect(PROTOCOL).toBe("zhinu/v6");
+    expect(PROTOCOLS_ACCEPTED).toEqual(expect.arrayContaining(["zhinu/v6", "zhinu/v5", "zhinu/v4", "zhinu/v3", "zhinu/v2", "zhinu/v1"]));
     expect([...INFO_SECTIONS]).toEqual(["fields", "pins"]);
   });
 

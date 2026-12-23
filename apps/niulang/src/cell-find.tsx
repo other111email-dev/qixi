@@ -3,11 +3,11 @@
  * dropdown. we should make it consistent with zhinu"): the top bar's "Open a cell… ▾" went. Cells are found with the
  * Workspace's **Find a cell…** or a 3D window's **cell pill** (its white row), both the shared `CellFinder`
  * (@qixi/workbench, the one cell search); new cells come from **Add a cell…**, the shared form shell with Niulang's
- * ways: New (a part, an assembly or a sheet-metal part) and Import a STEP file. Every change goes through the session's
+ * ways: New (a part, an assembly or a sheet-metal part) and Import a file. Every change goes through the session's
  * commands (hard rule 3).
  */
 import { useContext, useEffect, useRef, useState } from "react";
-import { rectangleSketch } from "@niulang/core";
+import { rectangleSketch, meshSizeWords } from "@niulang/core";
 import { agoWords } from "@zhinu/core";
 import { AddCellForm, CellFinder, cellName, ChipChoice, type FinderAction, type FinderItem, FormField } from "@qixi/workbench";
 import { askNewPart } from "./pad-form.tsx";
@@ -104,6 +104,23 @@ export function idFor(name: string, taken: ReadonlySet<string>): string {
 type Way = "new" | "step";
 type Kind = "part" | "assembly" | "sheet";
 
+/** An STL or OBJ doesn't say its unit (Niulang 0242): its size as numbers, read here, so the form can show both. */
+function useMeshSize(file: File | undefined): { asks: boolean; size?: number[]; error?: string } {
+  const [r, setR] = useState<{ of: File; size?: number[]; error?: string }>();
+  const asks = !!file && /\.(stl|obj)$/i.test(file.name);
+  useEffect(() => {
+    if (!file || !asks) return;
+    let live = true;
+    void (async () => {
+      const { meshFormatOf, rawBox, readMeshFile } = await import("@qixi/step/mesh");
+      const b = rawBox(readMeshFile(new Uint8Array(await file.arrayBuffer()), meshFormatOf(file.name)!));
+      if (live) setR({ of: file, size: b.max.map((x, k) => x - b.min[k]!) });
+    })().catch((e: unknown) => live && setR({ of: file, error: e instanceof Error ? e.message : String(e) }));
+    return () => { live = false; };
+  }, [file, asks]);
+  return { asks, ...(r && r.of === file ? { ...(r.size ? { size: r.size } : {}), ...(r.error ? { error: r.error } : {}) } : {}) };
+}
+
 /** Niulang's Add a cell form (M1 §2's shape with Niulang's ways): under the Workspace tree. */
 export function AddCell() {
   const s = useNiulang();
@@ -114,6 +131,8 @@ export function AddCell() {
   const [project, setProject] = useState<string>("");
   const [thick, setThick] = useState("1.5");
   const [file, setFile] = useState<File>();
+  const mesh = useMeshSize(file);
+  const [unit, setUnit] = useState<"mm" | "inch">();
   const [error, setError] = useState<string>();
   const [busy, setBusy] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
@@ -125,7 +144,7 @@ export function AddCell() {
       if (!asked) return;
       setName(asked.name);
       asked = undefined;
-      setWay("new"); setKind("part"); setError(undefined); setFile(undefined); setProject(openProject);
+      setWay("new"); setKind("part"); setError(undefined); setFile(undefined); setUnit(undefined); setProject(openProject);
       setOpen(true);
     };
     take();
@@ -143,14 +162,14 @@ export function AddCell() {
     setBusy(true);
     try {
       if (way === "step") {
-        if (!file) throw new Error("Choose a STEP file first");
+        if (!file) throw new Error("Choose a file first");
         const data = await new Promise<string>((ok, no) => {
           const r = new FileReader();
           r.onload = () => ok(String(r.result).replace(/^data:[^,]*,/, ""));
           r.onerror = () => no(r.error);
           r.readAsDataURL(file);
         });
-        const r = await s.call("step.import", { file: file.name, data, ...(name.trim() ? { title: name.trim() } : {}), ...(project ? { project } : {}) });
+        const r = await s.call("step.import", { file: file.name, data, ...(mesh.asks && unit ? { unit } : {}), ...(name.trim() ? { title: name.trim() } : {}), ...(project ? { project } : {}) });
         await s.loadItems();
         close();
         return void added(r.item);
@@ -187,12 +206,12 @@ export function AddCell() {
   const sheetOff = !sheetAddonOn();
   return (
     <AddCellForm
-      ways={[{ id: "new", label: "New" }, { id: "step", label: "Import a STEP file" }]}
+      ways={[{ id: "new", label: "New" }, { id: "step", label: "Import a file" }]}
       way={way}
       onWay={(w) => (setWay(w as Way), setError(undefined))}
       note={way === "new" && kind === "part" ? "Opens Pad a sketch in the 3D window: its first pad makes the part" : "Joins the Workspace: click it there to open it"}
       submitLabel={way === "step" ? "Import" : "Create"}
-      canSubmit={way === "step" ? !!file : !!name.trim()}
+      canSubmit={way === "step" ? !!file && (!mesh.asks || !!unit) && !mesh.error : !!name.trim()}
       busy={busy}
       error={error}
       onSubmit={() => void submit()}
@@ -212,9 +231,14 @@ export function AddCell() {
         </>
       ) : (
         <>
-          <FormField label="STEP file">
-            <input ref={fileRef} type="file" accept=".step,.stp,.STEP,.STP" aria-label="STEP file to import" onChange={(e) => { const f = e.target.files?.[0]; setFile(f); if (f && !name.trim()) setName(f.name.replace(/\.(step|stp)$/i, "")); }} />
+          <FormField label="File" hint="STEP, or a mesh: STL, OBJ, 3MF">
+            <input ref={fileRef} type="file" accept=".step,.stp,.stl,.obj,.3mf,.STEP,.STP,.STL,.OBJ,.3MF" aria-label="File to import" onChange={(e) => { const f = e.target.files?.[0]; setFile(f); setUnit(undefined); if (f && !name.trim()) setName(f.name.replace(/\.(step|stp|stl|obj|3mf)$/i, "")); }} />
           </FormField>
+          {mesh.asks && (
+            <FormField label="Its numbers are in" hint={mesh.error ?? (mesh.size ? "The file doesn't say its unit: pick the size the part really has" : "Reading its size…")}>
+              <ChipChoice label="Unit" value={unit ?? ""} onChange={(v) => setUnit(v as "mm" | "inch")} options={(["mm", "inch"] as const).map((u) => ({ id: u, label: mesh.size ? `${u}: ${meshSizeWords(mesh.size.map((x) => (u === "inch" ? 25.4 * x : x)))}` : u }))} />
+            </FormField>
+          )}
           <FormField label="Name" hint="Leave it as the file's name, or give it another"><input className="field-input" value={name} onChange={(e) => setName(e.target.value)} aria-label="Name" /></FormField>
         </>
       )}

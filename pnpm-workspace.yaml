@@ -15,3 +15,19 @@ onlyBuiltDependencies:
 # don't make those (Setup is a portable app), so its install script never runs.
 allowBuilds:
   electron-winstaller: false
+
+# manifold-3d (mesh cutting and joining, Niulang 0247): only its manifold.js and manifold.wasm are used, and they import
+# nothing. What its other tools (glTF, 3MF, a bundler, image files) would bring is left out.
+overrides:
+  "manifold-3d>@gltf-transform/core": "-"
+  "manifold-3d>@gltf-transform/extensions": "-"
+  "manifold-3d>@gltf-transform/functions": "-"
+  "manifold-3d>@jridgewell/resolve-uri": "-"
+  "manifold-3d>@jridgewell/trace-mapping": "-"
+  "manifold-3d>@jscadui/3mf-export": "-"
+  "manifold-3d>commander": "-"
+  "manifold-3d>convert-source-map": "-"
+  "manifold-3d>esbuild-wasm": "-"
+  "manifold-3d>fast-xml-parser": "-"
+  "manifold-3d>fflate": "-"
+  "manifold-3d>magic-string": "-"

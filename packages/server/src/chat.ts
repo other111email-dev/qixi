@@ -42,9 +42,15 @@ Say what it shows (a board photo, a screenshot, a schematic drawing, a label, a 
 const MCP_MAIN = fileURLToPath(new URL("../../mcp/src/main.ts", import.meta.url));
 /**
  * Inside the desktop app (the installed Qixi, Q0051) `process.execPath` is Qixi's Electron: the bridge runs on it as
- * Node (batch 40 c2), or it would start a second Qixi, which hands over to this one and quits.
+ * Node (batch 40 c2), or it would start a second Qixi, which hands over to this one and quits. With sign-in on it finds
+ * its token in this server's `server.json` (Q0058): it is told the folder, never the token (Claude Code's command line
+ * holds this, and other accounts can read a command line).
  */
-const BRIDGE_ENV = process.versions.electron ? { env: { ELECTRON_RUN_AS_NODE: "1" } } : {};
+const bridgeEnv = () => {
+  const cfg = process.env["ZHINU_CONFIG_DIR"];
+  const env = { ...(process.versions.electron ? { ELECTRON_RUN_AS_NODE: "1" } : {}), ...(cfg ? { ZHINU_CONFIG_DIR: cfg } : {}) };
+  return Object.keys(env).length ? { env } : {};
+};
 
 /** The repository the server runs in, for Claude Code to work in. */
 function repoRoot(): string {
@@ -494,7 +500,7 @@ export class ChatHost {
       if (kb && this.config.provider === "claude-code") ensureScratch(kb);
       const state = { mode: this.pendingModes.get(clientId) ?? this.defaultMode(human.id) };
       this.pendingModes.delete(clientId);
-      const model = createModel(this.config, url ? { cwd: kb ?? repoRoot(), mcp: { command: process.execPath, args: [MCP_MAIN, "--url", url, "--follow", clientId], ...BRIDGE_ENV }, human: human.id, mode: () => state.mode, ...(kb ? { kb } : {}) } : undefined); // throws if not configured
+      const model = createModel(this.config, url ? { cwd: kb ?? repoRoot(), mcp: { command: process.execPath, args: [MCP_MAIN, "--url", url, "--follow", clientId], ...bridgeEnv() }, human: human.id, mode: () => state.mode, ...(kb ? { kb } : {}) } : undefined); // throws if not configured
       const actor = this.actorFor(human);
       const link = new SessionLink(() => connectSession("memory://session", actor, this.socket, 5000, undefined, { follow: clientId }));
       const key = resumeKey && this.config.provider === "claude-code" ? `${human.id}\u0000${resumeKey}` : undefined;

@@ -27,8 +27,8 @@ function count(v: string | undefined): number | undefined {
   return n >= 1 ? n : undefined;
 }
 
-/** `args`: the command line after node and the CLI script (`test`, options, filters). */
-export function e2eWorkers(args: readonly string[], env: string | undefined): number {
+/** What the command line (after node and the CLI script: `test`, options, filters) says: a worker count, and whether it picks specs. */
+function read(args: readonly string[]): { flag: number | undefined; filtered: boolean } {
   let flag: number | undefined;
   let filtered = false;
   for (let i = 0; i < args.length; i++) {
@@ -50,5 +50,16 @@ export function e2eWorkers(args: readonly string[], env: string | undefined): nu
     }
     if (!a.startsWith("-")) filtered = true;
   }
+  return { flag, filtered };
+}
+
+export function e2eWorkers(args: readonly string[], env: string | undefined): number {
+  const { flag, filtered } = read(args);
   return flag ?? count(env) ?? (filtered ? 1 : DEFAULT_WORKERS);
 }
+
+/**
+ * Whether the command line names specs (a file or pattern, or --grep): then the core-only run leaves its list aside
+ * (core-specs.ts). The speed pass of `pnpm e2e` (`--grep @perf`) names none: it keeps to the list too.
+ */
+export const picksSpecs = (args: readonly string[]): boolean => read(args).filtered && !args.includes("@perf");

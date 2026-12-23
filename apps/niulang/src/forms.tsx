@@ -28,6 +28,7 @@ import { createContext, useContext, useEffect, useRef, useSyncExternalStore, typ
 import { type CommandDef } from "@qixi/workbench";
 import { explodedTransforms, type BodyAnswer, type CurveDraft, type ExplodedView, type FeatureDraft, type SheetFlatAnswer, type SketchSummary } from "@niulang/core";
 import type { NiulangAction } from "@zhinu/core";
+import { meshPicked } from "./feature-tools.tsx";
 import { useFeatureCall } from "./features-panel.tsx";
 import { useNiulang } from "./state.tsx";
 
@@ -130,7 +131,7 @@ export type MoreKind = "rib" | "thicken" | "faceFillet" | "curvePattern" | "tabl
 export const MORE_FORM_OF: Partial<Record<NiulangAction, MoreKind>> = { rib: "rib", thicken: "thicken", faceFillet: "faceFillet", curvePattern: "curvePattern", tablePattern: "tablePattern" };
 export const MORE_WORDS: Record<MoreKind, string> = { rib: "Rib", thicken: "Thicken", faceFillet: "Face fillet", curvePattern: "Pattern along a curve", tablePattern: "Pattern from a table" };
 
-interface MoreFormV { kind: MoreKind; v: Vals; body: string; faces?: string[]; feature?: string }
+interface MoreFormV { kind: MoreKind; v: Vals; body: string; faces?: string[]; feature?: string; /** Thicken: the loose surface picked (Niulang 0241). */ surface?: string }
 interface MState { form?: MoreFormV; sketches: SketchSummary[]; explode?: { on: boolean; step: number; assembly: string; view?: ExplodedView } }
 
 
@@ -150,10 +151,11 @@ export function moreBlocked(s: S, kind: MoreKind): string | false {
   if (s.model?.kind !== "item") return s.model ? "Open the part (features are added in the part)" : "Open a part first";
   if (!Object.keys(s.trees).length) return "The part has no features yet: pad something first";
   if (FACE_KINDS.includes(kind)) {
+    if (kind === "thicken" && pickedSurface(s)) return false; // a loose surface (Niulang 0241)
     const n = s.picked?.faces.length ?? 0;
     if (kind === "faceFillet" && n !== 2) return "Pick two faces (click one, Shift+click the other)";
     if (!n) return "Click a face first (Shift+click for more)";
-    return false;
+    return meshPicked(s);
   }
   if (FEATURE_KINDS.includes(kind)) {
     const f = Object.values(s.trees).flatMap((t) => t.features).find((x) => x.feature.id === s.feature);
@@ -174,7 +176,11 @@ export function startMoreForm(s: S, kind: MoreKind): void {
   let faces: string[] | undefined;
   let feature: string | undefined;
   const v: Vals = {};
-  if (FACE_KINDS.includes(kind)) {
+  const loose = kind === "thicken" ? pickedSurface(s) : undefined;
+  if (loose) {
+    body = loose.body;
+    Object.assign(v, { thickness: "2", side: "out", result: "solid" });
+  } else if (FACE_KINDS.includes(kind)) {
     const p = s.picked!, vw = s.viewer.current;
     const spec = vw?.bodySpec(p.body);
     if (!vw || !spec) return s.setError("That face's body isn't shown");
@@ -183,13 +189,13 @@ export function startMoreForm(s: S, kind: MoreKind): void {
     if (refs.some((r) => !r)) return s.setError("Name the picked faces first (several faces → Name…), or ask the chat: the feature keeps them by their names");
     faces = [...new Set(refs.map((r) => r!.id))];
     if (kind === "faceFillet" && faces.length !== 2) return s.setError("The two picked faces have one name: pick two faces with names of their own");
-    Object.assign(v, kind === "thicken" ? { thickness: "2", side: "out" } : { radius: "2" });
+    Object.assign(v, kind === "thicken" ? { thickness: "2", side: "out", result: "solid" } : { radius: "2" });
   } else if (FEATURE_KINDS.includes(kind)) {
     feature = s.feature;
     body = Object.values(s.trees).find((t) => t.features.some((f) => f.feature.id === feature))?.body.id ?? body;
     Object.assign(v, kind === "curvePattern" ? { path: "", count: "3", align: "on" } : { rows: "20 0 0" });
   } else Object.assign(v, { sketch: "", thickness: "2", side: "both", flip: "" });
-  M.put({ form: { kind, v, body, ...(faces ? { faces } : {}), ...(feature ? { feature } : {}) } });
+  M.put({ form: { kind, v, body, ...(faces ? { faces } : {}), ...(feature ? { feature } : {}), ...(loose ? { surface: loose.id } : {}) } });
   if ((kind === "rib" || kind === "curvePattern") && s.model) void s.call("sketch.list", { item: s.model.id }).then((r) => M.put({ sketches: r }), () => undefined);
   focusFirst("[data-testid=more-form] input");
 }
@@ -208,7 +214,9 @@ export function moreDraftOf(f: MoreFormV): FeatureDraft | string {
     case "thicken": {
       const t = num(v.thickness);
       if (!(t > 0)) return "Give a thickness above 0 mm";
-      return { feature: "thicken", faces: f.faces!, thickness: t, side: v.side === "in" ? "in" : "out" };
+      const offset = v.result === "surface";
+      const side = v.side === "in" ? "in" : v.side === "both" && f.surface && !offset ? "both" : "out";
+      return { feature: "thicken", ...(f.surface ? { surface: f.surface } : { faces: f.faces! }), thickness: t, side, ...(offset ? { result: "surface" } : {}) };
     }
     case "faceFillet": {
       const r = num(v.radius);
@@ -305,7 +313,7 @@ export function moreCommands(S: () => S, key: (a: NiulangAction) => string | und
   // A's situations (niulang.feature, niulang.sketch) are listed too, so the keys show there once both are in.
   return [
     cmd("rib", ["niulang.sketch"], "Rib / web from an open sketch line, grown to the body", ["web", "stiffener", "gusset"]),
-    cmd("thicken", ["niulang.picked"], "Thicken the picked faces into a layer (out joins, in cuts)", ["offset", "layer", "solid"]),
+    cmd("thicken", ["niulang.picked", "niulang.surface"], "Thicken the picked faces into a layer (out joins, in cuts) or a loose surface into a solid; or offset either as a new surface", ["offset", "layer", "solid"]),
     cmd("faceFillet", ["niulang.picked"], "Round between the two picked faces (face-to-face fillet)", ["fillet", "round", "blend"]),
     cmd("curvePattern", ["niulang.feature"], "Pattern the selected feature along a curve (a path sketch)", ["array", "path", "along"]),
     cmd("tablePattern", ["niulang.feature"], "Pattern the selected feature at listed offsets", ["array", "table", "positions"]),
@@ -326,6 +334,13 @@ export function MoreForm() {
   sRef.current = s;
   // Another item opened: the form closes and the exploded view is off.
   useEffect(() => { M.put({ form: undefined, explode: undefined }); cancelAnimationFrame(anim); }, [s.model?.id]);
+  // Drawn again while exploded (a change saved, here or by anyone): the bodies came in at their assembled places, so
+  // they go back to the step the strip says (batch 43).
+  useEffect(() => {
+    const e = M.st.explode;
+    if (!e?.on || e.assembly !== sRef.current.model?.id) return;
+    showExplode(sRef.current, sRef.current.model.exploded?.[0] ?? e.view, e.step, e.step);
+  }, [s.loaded]);
   const f = t.form;
   if (!f || !s.model) return null;
   const apply = () => {
@@ -352,9 +367,9 @@ export function MoreForm() {
   const faceWords = f.faces?.map((r) => s.refs.find((x) => x.ref.id === r)?.ref.name ?? r).join(" and ");
   return (
     <FormRow store={M} testid="more-form" kind={f.kind} label={`${MORE_WORDS[f.kind]}: its values`} onApply={apply} onCancel={cancelMoreForm}>
-      <span className="nl-small"><b>{MORE_WORDS[f.kind]}</b>{FACE_KINDS.includes(f.kind) ? ` ${faceWords}` : FEATURE_KINDS.includes(f.kind) ? ` ${feature?.title ?? ""}` : ""}:</span>
+      <span className="nl-small"><b>{MORE_WORDS[f.kind]}</b>{f.surface ? ` ${openSurfaces(s).find((x) => x.id === f.surface)?.title ?? f.surface}` : FACE_KINDS.includes(f.kind) ? ` ${faceWords}` : FEATURE_KINDS.includes(f.kind) ? ` ${feature?.title ?? ""}` : ""}:</span>
       {f.kind === "rib" && <>{pickSketch("sketch", "Sketch with the open line")}{numBox("thickness", "Thickness (mm)", "mm thick")}<Chips k="side" opts={[["both", "Both sides"], ["first", "One side"], ["second", "Other side"]]} /><Toggle k="flip" words="Flip" /></>}
-      {f.kind === "thicken" && <>{numBox("thickness", "Thickness (mm)", "mm")}<Chips k="side" opts={[["out", "Out (join)"], ["in", "In (cut)"]]} /></>}
+      {f.kind === "thicken" && <>{numBox("thickness", "Thickness (mm)", "mm")}<Chips k="side" opts={f.surface || f.v.result === "surface" ? [["out", "Out"], ["in", "In"], ...(f.surface && f.v.result !== "surface" ? [["both", "Both ways"] as [string, string]] : [])] : [["out", "Out (join)"], ["in", "In (cut)"]]} /><Chips k="result" opts={[["solid", "Solid"], ["surface", "Offset surface"]]} /></>}
       {f.kind === "faceFillet" && numBox("radius", "Radius (mm)", "mm radius")}
       {f.kind === "curvePattern" && <>{pickSketch("path", "Path sketch")}<input className="field-input nl-num" type="number" step="1" min={2} value={f.v.count ?? ""} aria-label="Count" onChange={(e) => M.setV({ count: e.target.value })} /> ×<Toggle k="align" words="Turn with the path" /></>}
       {f.kind === "tablePattern" && <><input className="field-input" style={{ minWidth: 220 }} value={f.v.rows ?? ""} aria-label="Offsets x y z mm, rows split by ;" placeholder="20 0 0; 40 10 0" onChange={(e) => M.setV({ rows: e.target.value })} /><span className="nl-small">x y z mm per copy, rows split by ;</span></>}
@@ -427,7 +442,7 @@ export function startSurfaceForm(s: S, kind: SurfaceKind, sketch?: string): void
   // Trim by: another surface of the body, else the body's own solid (Niulang D0205): `solid:<body>`.
   if (kind === "surface") Object.assign(v, { sketch: sketch ?? "", how: "extrude", length: "10", axis: "v", angle: "360", other: "" });
   if (kind === "fill") Object.assign(v, { surfaces: p?.id ?? (mine.length === 1 ? mine[0]!.id : ""), sketches: "", shape: "fill", continuity: "C0" });
-  if (kind === "trim") Object.assign(v, { by: mine.find((x) => x.id !== p?.id)?.id ?? `solid:${body}`, remove: "" });
+  if (kind === "trim") Object.assign(v, { by: mine.find((x) => x.id !== p?.id)?.id ?? `solid:${body}`, remove: "", by_mm: "5", all: "" });
   if (kind === "knit") Object.assign(v, { surfaces: mine.map((x) => x.id).join(","), solid: "on", cut: "" });
   SF.put({ form: { kind, v, body, ...(p ? { surface: p.id } : {}), ...(at ? { at: at as V3 } : {}) } });
   window.dispatchEvent(new CustomEvent("niulang-panel", { detail: "view" }));
@@ -467,6 +482,11 @@ export function surfaceDraftOf(f: SurfaceFormV): FeatureDraft | string {
     case "trim":
       if (!f.surface || !f.at) return "Click the piece of a surface to keep in 3D first";
       if (!v.by) return "Choose the surface or body to trim by";
+      if (v.by === "extend") {
+        const mm = num(v.by_mm); // larger instead (Niulang 0241)
+        if (!(mm > 0)) return "Give how far to extend, above 0 mm";
+        return { feature: "trim", surface: f.surface, extend: mm, ...(v.all ? {} : { at: f.at }) };
+      }
       if (v.by.startsWith("solid:")) return { feature: "trim", surface: f.surface, byBody: v.by.slice(6), at: f.at, ...(v.remove ? { remove: true } : {}) };
       return { feature: "trim", surface: f.surface, by: v.by, at: f.at, ...(v.remove ? { remove: true } : {}) };
     case "knit": {
@@ -486,7 +506,7 @@ export function surfaceCommands(S: () => S, key: (a: NiulangAction) => string | 
   return [
     cmd("surface", "surface", ["niulang.sketch"], "Surface from the selected sketch: extrude, revolve, ruled to another sketch, or a boundary on its 3 or 4 edges (no caps)", ["surface", "sheet", "extrude", "revolve", "ruled", "boundary", "coons"]),
     cmd("fill", "fillSurface", ["niulang.surface"], "Fill: a surface bounded by open edges (the loop nearest the click) or sketches; tangent to the surface (G1) or a Coons boundary", ["fill", "boundary", "patch", "cap", "coons", "tangent", "g1", "blend"]),
-    cmd("trim", "trimSurface", ["niulang.surface"], "Trim the clicked surface by another, or by a body's solid: keep (or remove) the clicked piece", ["trim", "cut", "split", "solid"]),
+    cmd("trim", "trimSurface", ["niulang.surface"], "Trim the clicked surface by another, or by a body's solid: keep (or remove) the clicked piece; or extend it past an open edge", ["trim", "cut", "split", "solid", "extend", "larger"]),
     cmd("knit", "knit", ["niulang.surface"], "Knit the open surfaces into a solid (sew), joined to the body or cut from it", ["knit", "sew", "solid", "close"]),
   ];
 }
@@ -542,9 +562,11 @@ export function SurfaceForm() {
         <span className="nl-small">by</span>
         <select className="field-input" aria-label="Surface to trim by" value={f.v.by ?? ""} onChange={(e) => SF.setV({ by: e.target.value })}>
           {mine.filter((x) => x.id !== f.surface).map((x) => <option key={x.id} value={x.id}>{x.title}</option>)}
+          <option value="extend">Nothing: extend it</option>
           {Object.values(s.trees).map((x) => <option key={`solid:${x.body.id}`} value={`solid:${x.body.id}`}>{x.body.id === f.body ? "This body's solid" : `Solid of ${x.body.title ?? x.body.id}`}</option>)}
         </select>
-        <Chips k="remove" opts={[["", "Keep the clicked piece"], ["on", "Remove it"]]} />
+        {f.v.by === "extend" ? <>{numBox("by_mm", "Extend by (mm)", "mm")}<Chips k="all" opts={[["", "Edge nearest the click"], ["on", "All open edges"]]} /></>
+          : <Chips k="remove" opts={[["", "Keep the clicked piece"], ["on", "Remove it"]]} />}
       </>}
       {f.kind === "knit" && <>
         <Many k="surfaces" label="Surfaces to knit" opts={mine.map((x) => [x.id, x.title])} />

@@ -144,7 +144,7 @@ test("a Qixi server that refuses this device: how to connect, no previews of its
   await page.goto(`http://localhost:${Number(process.env["ZHINU_E2E_PORT"] ?? 5190) + 1}/`);
   await expect(page.locator(".conn-offline")).toHaveText("Not connected", { timeout: 15_000 });
   const card = page.getByRole("region", { name: "Not connected" });
-  await expect(card).toContainText("only accepts connections from that computer");
+  await expect(card).toContainText("this browser isn't signed in to it");
   await expect(card).toContainText(`adb reverse tcp:${Number(process.env["ZHINU_E2E_PORT"] ?? 5190) + 1} tcp:${Number(process.env["ZHINU_E2E_PORT"] ?? 5190) + 1}`);
   await expect(page.locator("canvas.viewer")).toHaveCount(0);
   await expect((await openPicker(page)).filter({ hasText: "ecc83" })).toHaveCount(0);

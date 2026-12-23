@@ -28,7 +28,8 @@ export async function connect(): Promise<{ client: NiulangClient; me: Actor }> {
   if (new URLSearchParams(location.search).get("item")) w.holdSide();
   calls = w;
   (window as unknown as { __niulangCalls?: CallsWrapper<NiulangClient> }).__niulangCalls = w;
-  return { client: w.client, me };
+  // Signed in: the server says who this is (Qixi Q0058).
+  return { client: w.client, me: { ...me, id: raw.hello.access?.person ?? me.id } };
 }
 
 let calls: CallsWrapper<NiulangClient> | undefined;

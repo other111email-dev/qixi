@@ -25,7 +25,7 @@
  * Portable (D0019).
  */
 
-import { aLineNodes, modelTypes, parseALine } from "./xspice.ts";
+import { aLineNodes, endsControl, modelTypes, parseALine, startsControl } from "./xspice.ts";
 
 const GROUND = new Set(["0", "gnd"]);
 
@@ -197,9 +197,9 @@ export function floatingNodes(deck: string, libraries: string[] = []): string[][
   let inControl = false;
   // The first line of a deck is its title, whatever it says.
   for (const l of logicalLines(deck.replace(/\r/g, "").split("\n").slice(1).join("\n"))) {
-    if (/^\.control\b/i.test(l)) inControl = true;
+    if (startsControl(l)) inControl = true;
     if (inControl) {
-      if (/^\.endc\b/i.test(l)) inControl = false;
+      if (endsControl(l)) inControl = false;
       continue;
     }
     if (/^\.subckt\b/i.test(l)) inSub++;
@@ -245,9 +245,9 @@ export function voltageLoops(deck: string): { elements: string[]; nodes: string[
   let inSub = 0;
   let inControl = false;
   for (const l of logicalLines(deck.replace(/\r/g, "").split("\n").slice(1).join("\n"))) {
-    if (/^\.control\b/i.test(l)) inControl = true;
+    if (startsControl(l)) inControl = true;
     if (inControl) {
-      if (/^\.endc\b/i.test(l)) inControl = false;
+      if (endsControl(l)) inControl = false;
       continue;
     }
     if (/^\.subckt\b/i.test(l)) inSub++;
@@ -321,9 +321,9 @@ export function digitalNodes(deck: string, libraries: string[] = []): Set<string
   let inSub = 0;
   let inControl = false;
   for (const l of logicalLines(deck.replace(/\r/g, "").split("\n").slice(1).join("\n"))) {
-    if (/^\.control\b/i.test(l)) inControl = true;
+    if (startsControl(l)) inControl = true;
     if (inControl) {
-      if (/^\.endc\b/i.test(l)) inControl = false;
+      if (endsControl(l)) inControl = false;
       continue;
     }
     if (/^\.subckt\b/i.test(l)) inSub++;

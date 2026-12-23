@@ -19,6 +19,14 @@
   --warn: #b7791f;
   /* Agents' ink (D0128): its own colour, never one a person can pick, so it's always clear who drew what. */
   --agent-ink: #0e8a80;
+  /* One colour per person on a shared cell (Zhinü D0524), and the text on it; the name is always beside it. */
+  --person-ink: #ffffff;
+  --person-1: #1d62c9;
+  --person-2: #b8206f;
+  --person-3: #2c7331;
+  --person-4: #7336bd;
+  --person-5: #a63a16;
+  --person-6: #55606f;
   /* The grid behind the schematic and the 2D layout (batch 26 d15, D0471): dots and every-so-often lines; the layout's
      on its own dark board background in both themes. */
   --grid-dot: #5a469633;
@@ -43,6 +51,13 @@
   --bad: #ff7a6b;
   --warn: #f0b955;
   --agent-ink: #4fd1c5;
+  --person-ink: #17142a;
+  --person-1: #7fb2ff;
+  --person-2: #ff8fc8;
+  --person-3: #7ed787;
+  --person-4: #c9a2ff;
+  --person-5: #ff9d7a;
+  --person-6: #b9c3d1;
   --grid-dot: #dcd2ff38;
   --grid-line: #dcd2ff10;
   --layout-grid-dot: #ffffff29;

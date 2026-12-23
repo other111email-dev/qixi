@@ -5,7 +5,7 @@
  */
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { cellExportPath, dfmWords, drawingSvg, type Engine, type EngineMethods, flatDrawing, flatHoles, flatPieces, flatWords, type Methods, sheetMetalDfm, sheetUs, writeDxf } from "@niulang/core";
+import { cellExportPath, dfmWords, drawingSvg, type Engine, type EngineMethods, flatDrawing, flatHoles, flatPieces, flatWords, isBodyOp, type Methods, sheetMetalDfm, sheetUs, writeDxf } from "@niulang/core";
 import { sheetTechnologyOrWhy } from "./sheet-tech.ts";
 import type { NiulangData } from "./kb.ts";
 import { stepsOf } from "./body.ts";
@@ -44,13 +44,16 @@ export function sheetCommands(ctx: SheetContext) {
     let shape: string | undefined;
     let cutouts = false;
     {
-      const { steps } = stepsOf(ctx.root, d, t.value.body, t.value);
+      const { steps: all } = stepsOf(ctx.root, d, t.value.body, t.value);
+      // The part before anything moved or scaled it whole (Niulang 0240): that is where its sheet is worked out.
+      const moves = sheet.moved ? all.findIndex((s) => !s.skip && s.op === "direct" && isBodyOp(s.kind)) : -1;
+      const steps = moves >= 0 ? all.slice(0, moves) : all;
       const b = await e.call("build", { steps }, { by, label: `${t.value.body} for its flat pattern` }).catch(() => undefined);
       if (b?.shape && b.steps.every((s) => s.status !== "failed" && s.status !== "waiting" && s.status !== "not-built")) shape = b.shape;
       else {
         if (b?.shape) await e.call("release", { shapes: [b.shape] }).catch(() => undefined);
         const stored = d.bodies.get(t.value.body)?.step;
-        if (stored && existsSync(join(ctx.root, stored))) shape = (await e.call("load", { step: readFileSync(join(ctx.root, stored), "utf8") }, { by, label: `load ${stored}` }).catch(() => undefined))?.shape;
+        if (stored && !sheet.moved && existsSync(join(ctx.root, stored))) shape = (await e.call("load", { step: readFileSync(join(ctx.root, stored), "utf8") }, { by, label: `load ${stored}` }).catch(() => undefined))?.shape;
       }
     }
     let r: EngineMethods["flatPattern"]["result"];
@@ -82,7 +85,7 @@ export function sheetCommands(ctx: SheetContext) {
       writeFileSync(join(ctx.root, file), text);
       dxfBytes = text.length;
     }
-    return { item: itemId, body: t.value.body, size, area: r.area, thickness: sheet.thickness, bends: pieces.bends, outside: sheet.outside, ...(cutouts ? { cutouts } : {}), ...(file ? { file, dxfBytes } : {}), ...(sheet.technology ? { technology: sheet.technology } : {}), ...(dfm ? { dfm } : {}), svg, text: `${others.length ? `Body ${t.value.body} (the part's other sheet bodies: ${others.join(", ")}; give body for one of them). ` : ""}${words}${file ? ` Wrote ${file} (DXF R12: outline on VISIBLE, bend lines on THIN, notes on TEXT).` : ""}${dfmText}` };
+    return { item: itemId, body: t.value.body, size, area: r.area, thickness: sheet.thickness, bends: pieces.bends, outside: sheet.outside, ...(cutouts ? { cutouts } : {}), ...(file ? { file, dxfBytes } : {}), ...(sheet.technology ? { technology: sheet.technology } : {}), ...(dfm ? { dfm } : {}), svg, text: `${others.length ? `Body ${t.value.body} (the part's other sheet bodies: ${others.join(", ")}; give body for one of them). ` : ""}${words}${sheet.moved ? ` It is the part as it was before ${sheet.moved}.` : ""}${file ? ` Wrote ${file} (DXF R12: outline on VISIBLE, bend lines on THIN, notes on TEXT).` : ""}${dfmText}` };
   };
   return { "sheet.flat": flat } satisfies { [M in keyof Methods]?: H<M> };
 }

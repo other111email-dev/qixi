@@ -20,7 +20,7 @@
  *
  * Portable (D0019).
  */
-import { type Circuit, type Element, RSHUNT, solveLinearDc, type Solver } from "./debug-sim.ts";
+import { deckLines, type Circuit, type Element, RSHUNT, solveLinearDc, type Solver } from "./debug-sim.ts";
 import type { FaultSolver } from "./faults.ts";
 import { formatSi } from "./sim.ts";
 
@@ -122,8 +122,7 @@ export function faultDeck(opts: { design: string; key: string; basis: string; at
   }
   // FITTED: a generic silicon diode (ngspice's default model), as debug-sim's spiceDeck.
   if (diodes) L.push(".model DZHINU D");
-  L.push("*", ".control", "op", "print all", ".endc", ".end", "");
-  return { text: L.join("\n"), refs };
+  return { text: [...deckLines(L), "*", ".control", "op", "print all", ".endc", ".end", ""].join("\n"), refs };
 }
 
 // ---------- What was solved, in a few lines ----------

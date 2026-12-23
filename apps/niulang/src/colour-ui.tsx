@@ -4,8 +4,10 @@
  * `.chip .dot`), a free #rrggbb box and Clear: words on the buttons. Everything goes through `colour.set`, the same
  * command the agent's `niulang_colour` runs (one command API), so undo, history and provenance follow.
  */
+import { BodyMenuItems } from "./feature-tools.tsx";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { parseColour } from "@niulang/core";
+import { startExactForm } from "./exact-form.tsx";
 import { useNiulang } from "./state.tsx";
 
 /** The colours offered as pills (colour.ts's names); anything else by #rrggbb. */
@@ -92,6 +94,8 @@ export function FaceColourMenu({ menu, onClose }: { menu: { body: string; face: 
   return (
     <div ref={box} className="ctx-menu" role="menu" data-testid="face-menu" style={{ left: at.x, top: at.y }} onPointerDown={(e) => e.stopPropagation()} aria-label={ref ? ref.name : `Face ${menu.face}`}>
       {!picking && <button role="menuitem" type="button" disabled={!ref} title={ref ? undefined : "Name this face first (its card's Name…): a colour is kept on a named face"} onClick={() => setPicking(true)}>Colour…</button>}
+      {!picking && spec && s.model?.kind === "item" && <BodyMenuItems body={spec.view.body.id} mesh={!!spec.view.body.mesh} act={(fn) => () => { onClose(); fn(); }} />}
+      {!picking && spec?.view.body.mesh && s.model?.kind === "item" && <button role="menuitem" type="button" title="An exact body from this mesh, beside it: shown before it is kept" onClick={() => { startExactForm(s, undefined, menu.body); onClose(); }}>Make exact…</button>}
       {picking && ref && (
         <>
           <div className="menu-label">{ref.name}</div>

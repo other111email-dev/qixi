@@ -25,7 +25,8 @@ export interface StepMesh {
   name?: string;
   attributes: { position: { array: ArrayLike<number> }; normal?: { array: ArrayLike<number> } };
   index: { array: ArrayLike<number> };
-  brep_faces?: { first: number; last: number }[];
+  /** `rim`, `fit`: a mesh body's face (Niulang 0242, @qixi/step mesh-regions.ts): its triangles on the outline come first, and it was fitted when it was found. */
+  brep_faces?: { first: number; last: number; rim?: number; fit?: Omit<FaceFit, "index"> }[];
 }
 
 /** One B-rep face: which mesh and which triangles (inclusive range). */
@@ -34,6 +35,8 @@ export interface StepFace {
   mesh: number;
   first: number;
   last: number;
+  rim?: number;
+  fit?: Omit<FaceFit, "index">;
 }
 
 /** A fitted face: its fingerprint plus what geometry needs and fingerprints don't store. */
@@ -43,6 +46,8 @@ export interface FaceFit extends FaceFingerprint {
   axisPoint?: Vec3;
   /** Extent along the cylinder's axis (min, max of vertices projected on `axis` from `axisPoint`). */
   span?: [number, number];
+  /** Cylinder: true when the material is outside it (a hole), false when inside (a shaft); from the outward normals. */
+  hollow?: boolean;
   /** Bounding box of the face's vertices. */
   bbox: [Vec3, Vec3];
 }
@@ -52,8 +57,8 @@ export function stepFaces(meshes: readonly StepMesh[]): StepFace[] {
   const out: StepFace[] = [];
   meshes.forEach((m, mi) => {
     const tris = m.index.array.length / 3;
-    const faces = m.brep_faces?.length ? m.brep_faces : [{ first: 0, last: tris - 1 }];
-    for (const f of faces) out.push({ index: out.length, mesh: mi, first: f.first, last: f.last });
+    const faces: NonNullable<StepMesh["brep_faces"]> = m.brep_faces?.length ? m.brep_faces : [{ first: 0, last: tris - 1 }];
+    for (const f of faces) out.push({ index: out.length, mesh: mi, first: f.first, last: f.last, ...(f.fit ? { rim: f.rim, fit: f.fit } : {}) });
   });
   return out;
 }
@@ -69,6 +74,7 @@ function vertex(pos: ArrayLike<number>, i: number): Vec3 {
 /** Fit one face. */
 export function fitFace(meshes: readonly StepMesh[], face: StepFace): FaceFit {
   const m = meshes[face.mesh]!;
+  if (face.fit) return { index: face.index, ...face.fit };
   const pos = m.attributes.position.array, idx = m.index.array, nrm = m.attributes.normal?.array;
   let area = 0;
   let centroid: Vec3 = [0, 0, 0];
@@ -128,7 +134,13 @@ export function fitFace(meshes: readonly StepMesh[], face: StepFace): FaceFit {
   // A loop, not Math.min(...along): a face of a big STEP can have more vertices than a call takes arguments.
   let s0 = Infinity, s1 = -Infinity;
   for (const p of pts) { const t = dot(sub(p, axisPoint), axis); if (t < s0) s0 = t; if (t > s1) s1 = t; }
-  return { ...base, surface: "cylinder", axis, radius: r, axisPoint, span: [s0, s1] };
+  // Outward normals point to the axis on a hole's wall, away from it on a shaft's. Without vertex normals the winding says it.
+  let out = 0;
+  for (let t = face.first; t <= face.last; t++) {
+    const a = vertex(pos, idx[3 * t]!), b = vertex(pos, idx[3 * t + 1]!), c = vertex(pos, idx[3 * t + 2]!);
+    out += flip * dot(cross(sub(b, a), sub(c, a)), sub(scale(add(add(a, b), c), 1 / 3), axisPoint));
+  }
+  return { ...base, surface: "cylinder", axis, radius: r, axisPoint, span: [s0, s1], hollow: out < 0 };
 }
 
 /** An axis has no sense; store it pointing the same way every time (largest component positive). */
@@ -174,6 +186,7 @@ export function fingerprintOf(f: FaceFit): FaceFingerprint {
     ...(f.normal ? { normal: round(f.normal) } : {}),
     ...(f.axis ? { axis: round(f.axis) } : {}),
     ...(f.radius !== undefined ? { radius: Number(f.radius.toFixed(4)) } : {}),
+    ...(f.fit ? { fit: { max: Number(f.fit.max.toPrecision(3)), rms: Number(f.fit.rms.toPrecision(3)), triangles: f.fit.triangles, ...(f.fit.rough ? { rough: true as const } : {}) } } : {}),
   };
 }
 

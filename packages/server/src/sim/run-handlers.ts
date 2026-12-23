@@ -11,7 +11,9 @@ import {
   type Actor, actorLabel, defaultJobs, emptySetup, fnv1a64, parseRaw, plotsFrom, type PlotData, pointFolder, pointPass, type PointSettings, pointSettings, readSetup, RESULTS_FILE, resultLineText, resultsText, resultsTable, type ResultLine,
   type RunRecordV2, type SetupBinding, type SetupOutput, type SimPoint, type SimRun, type SimRunChange, type SimSetup, type SimSetupMethods, SIM_SETUP_FILE, SIM_POINTS_DIR, RAW_FILE, setupPoints, setupProblems, setupText, simTextHash, specPass, type SpiceNetlist, type ComputeAnswer,
 } from "@zhinu/core";
+import { asked } from "../access/limits.ts";
 import { jobs } from "../jobs.ts";
+import { withJobSlot } from "./slots.ts";
 import { type SimSetupHost, viewOrThrow } from "./setup-handlers.ts";
 import { appendSimHistory, cellHistory, NOT_CIRCUIT, newRunDir, readCurrentSetup, readRun, readRunResults, readSimHistory, runDirOf, viewTestFiles, writeSetup } from "./view.ts";
 import { type SlotFill, testbenchHandlers } from "./testbench.ts";
@@ -93,23 +95,6 @@ const release = (view: string, dir: string, me: Live) => {
   if (live.get(liveKey(view, dir)) === me) live.delete(liveKey(view, dir));
 };
 
-/**
- * Batch 31 review fix 6: ngspice jobs of every run on this server together, at most `processJobs()` at once (each
- * run's Jobs at once applies within this). Defaults to min(cores − 1, 3); ZHINU_SIM_JOBS overrides it.
- */
-const processJobs = () => Math.max(1, Number(process.env.ZHINU_SIM_JOBS) || defaultJobs(cpus().length));
-let running = 0;
-const waiting: (() => void)[] = [];
-async function withJobSlot<T>(fn: () => Promise<T>): Promise<T> {
-  while (running >= processJobs()) await new Promise<void>((ok) => waiting.push(ok));
-  running++;
-  try {
-    return await fn();
-  } finally {
-    running--;
-    waiting.shift()?.();
-  }
-}
 /** An agent may start at most this many points in one run (review fix 6); a person can start more. */
 export const AGENT_MAX_POINTS = 200;
 const agentPointsOk = (actor: Actor, n: number) => {
@@ -302,8 +287,20 @@ export function runHandlers<P extends PreparedLike>(host: RunHost, deps: RunDeps
     return { setup: ranWith(fz, rec), tests: fz.tests };
   };
 
+  /** One of the person's simulations (Q0059) from the call until its points have run: `until` says when that is. */
+  const counted = async <R>(fn: (until: (done: Promise<void>) => void) => Promise<R>): Promise<R> => {
+    const end = asked()?.startSimulation() ?? (() => {});
+    let going: Promise<void> | undefined;
+    try {
+      return await fn((done) => (going = done));
+    } finally {
+      if (going) going.then(end, end);
+      else end();
+    }
+  };
+
   return {
-    "sim.setup.run": async ({ why, name, mode, jobs: jobsIn, wait, config, group, fill: fillIn, entry, pins }, client) => {
+    "sim.setup.run": ({ why, name, mode, jobs: jobsIn, wait, config, group, fill: fillIn, entry, pins }, client) => counted(async (until) => {
       const benchView = viewOrThrow(host);
       // A bench's slot (Qixi Q0045): which part fills it for this run. A library bench with a project's cell in the
       // slot saves the run in that cell (views/simulation/benches/<bench>/), never in the library.
@@ -351,12 +348,13 @@ export function runHandlers<P extends PreparedLike>(host: RunHost, deps: RunDeps
       writeFileSync(join(runDirOf(view, runRel), RESULTS_FILE), "");
       host.filesChanged();
       const done = execute(view, runRel, prep, client.actor, setup, tests, points, jobsAtOnce);
+      until(done);
       if (wait) await done;
       else done.catch(() => {});
       return { dir: runRel, points: points.length, record: readRun(view, runRel) ?? rec, ...(fill?.saveIn ? { path: `${fill.saveIn}/${runRel}` } : {}) };
-    },
+    }),
 
-    "sim.runs.resume": async ({ dir, jobs: jobsIn, wait }, client) => {
+    "sim.runs.resume": ({ dir, jobs: jobsIn, wait }, client) => counted(async (until) => {
       const view = viewOrThrow(host);
       const rec = readRun(view, dir);
       if (!rec) throw new Error(`No run ${dir}`);
@@ -385,6 +383,7 @@ export function runHandlers<P extends PreparedLike>(host: RunHost, deps: RunDeps
       const jobsAtOnce = Math.max(1, Math.min(jobsIn ?? rec.jobs ?? defaultJobs(cpus().length), 64));
       deps.writeRunFile(view, dir, { ...rec, state: "running", warnings, pid: process.pid, jobs: jobsAtOnce });
       const done = execute(view, dir, prep, client.actor, setup, tests, points, jobsAtOnce, me);
+      until(done);
       if (wait) await done;
       else done.catch(() => {});
       return { dir, left, record: readRun(view, dir)! };
@@ -392,7 +391,7 @@ export function runHandlers<P extends PreparedLike>(host: RunHost, deps: RunDeps
         release(view, dir, me);
         throw e;
       }
-    },
+    }),
 
     "sim.runs.stop": ({ dir }, client) => {
       const view = viewOrThrow(host);

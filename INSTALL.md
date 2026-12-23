@@ -62,7 +62,7 @@ Qixi Setup isn't signed by Microsoft or Apple yet, so the system warns the first
 Setup has four pages, and nothing changes on the computer until you click a button that says what it does.
 
 1. **Connect your AI** (the first page). Lists the AI apps Setup knows: Claude Desktop, Claude Code, Copilot CLI and VS Code (Copilot). **Connect** gives an app Setup's own small helper, so that AI can look at the computer with you and suggest what to install (it only reads and suggests; its suggestions show in Setup as "Suggested by your AI"). This step is optional. Once Qixi is installed, the same page connects the AI to Qixi itself (§5).
-2. **Install.** **Install Qixi** puts Qixi in your user folder and adds it to the Start menu (Windows, plus a desktop shortcut if ticked), the Applications folder in your home (Mac) or the app menu (Linux). The same page later offers **Upgrade**, **Reinstall** or going back to an older version.
+2. **Install.** First says **where your designs will go**: a new folder **Qixi** in your Documents, designs you already have, or **Choose another folder…** (in a folder that holds other files, Qixi makes its own **Qixi** folder inside). Everything you make goes there: projects, libraries, chats and production records, as plain files you can browse and back up. An upgrade keeps the folder you have. **Install Qixi** then puts Qixi in your user folder and adds it to the Start menu (Windows, plus a desktop shortcut if ticked), the Applications folder in your home (Mac) or the app menu (Linux). The same page later offers **Upgrade**, **Reinstall** or going back to an older version.
 3. **Extras.** Optional: Python 3 with numpy and scipy, for computed traces in Qixi's plots. Setup shows the command first and runs it only when you click.
 4. **Uninstall** (§2.8).
 
@@ -70,7 +70,6 @@ Setup has four pages, and nothing changes on the computer until you click a butt
 
 Open **Qixi** from the Start menu, the desktop shortcut, the Applications folder or the app menu.
 
-- **The first time**, Qixi asks **where to keep your designs**. The suggested folder is **Qixi** in your Documents folder. Everything you make goes there: projects, libraries, chats and production records, as plain files you can browse and back up.
 - **Zhinü** opens in the Qixi window: a list of cells (designs), including Qixi's test designs. Open one and you should see a schematic.
 - **Niulang** opens in a window of its own: press **?** for the key list, type "niulang" and pick **Open Niulang**. (In Niulang, **Open Zhinü** goes back the other way.) Both windows work on the same designs and share one session, so a change made in one shows in the other.
 - **Only one Qixi runs at a time.** Opening Qixi again brings the running one to the front.
@@ -79,7 +78,7 @@ Open **Qixi** from the Start menu, the desktop shortcut, the Applications folder
 
 ### 2.5 Where things are saved
 
-- **Designs:** the folder chosen at first start (normally `Documents/Qixi`). Qixi never moves or deletes it. When a new version changes the file layout, the folder is updated the first time the new Qixi opens it, and a backup is kept inside it first (`_kb/local/backups/`).
+- **Designs:** the folder chosen on Setup's Install page (normally `Documents/Qixi`; its name is kept in `kb.json` in the settings folder below). Qixi never moves or deletes it. When a new version changes the file layout, the folder is updated the first time the new Qixi opens it, and a backup is kept inside it first (`_kb/local/backups/`).
 - **Settings** (chat model, keys, add-ons): a `.config/zhinu` folder in your home folder, on every system.
 - **Setup's own files** (its backups of AI app settings, its suggestion file): `.config/qixi-setup` in your home folder.
 
@@ -101,7 +100,11 @@ Qixi has a core and add-ons (layout, fab package, system level, units, lab bench
 
 ### 2.9 KiCad (optional)
 
-Qixi doesn't need KiCad. With KiCad 9 installed, Qixi also offers KiCad's parts libraries and demo designs, **Open in KiCad**, and checks exports with `kicad-cli`. On Linux it finds KiCad by itself. On macOS and Windows, see §8.4.
+Qixi doesn't need KiCad. It carries KiCad's own symbol and footprint libraries (version 9.0.9, unchanged), so KiCad's parts can be searched, placed and laid out right after installing. KiCad's 3D models are not carried: they are fetched one at a time when you ask for one.
+
+With KiCad 9 installed, Qixi uses that KiCad's libraries instead of its own copy, and also offers KiCad's demo designs, **Open in KiCad**, and checks exports with `kicad-cli`. It finds a KiCad in the usual place by itself; for another place, see §8.4.
+
+KiCad's libraries are under CC-BY-SA 4.0 with an exception for designs: your designs that use them stay yours, under any terms. Only passing on the libraries themselves, as a collection, has to keep their licence.
 
 ### 2.10 Troubleshooting
 
@@ -110,7 +113,7 @@ Qixi doesn't need KiCad. With KiCad 9 installed, Qixi also offers KiCad's parts 
 | Windows: "Windows protected your PC" | **More info** → **Run anyway** (§2.2) |
 | Mac: "can't be opened because it is from an unidentified developer", "can't be checked" or "Not Opened" | macOS 15 and later: System Settings → Privacy & Security → **Open Anyway**; earlier: right-click → **Open** → **Open** (§2.2) |
 | Upgrade or uninstall fails | Quit Qixi (close all its windows), then try again. Setup puts the old Qixi back if a step fails |
-| Parts search shows no KiCad parts | KiCad isn't installed (§2.9). Qixi's own parts still work |
+| Parts search shows no KiCad parts | `KICAD9_SYMBOL_DIR` or `KICAD_SYMBOL_DIR` is set on this computer but names a folder that isn't there: correct or remove it (§8.4). In a source checkout: §8.4. Qixi's own parts still work |
 | A button says an add-on is off | Settings → Add-ons (§2.7) |
 | The AI app doesn't see Qixi | Restart the AI app after connecting it (§5) |
 | Anything else: a blank window, an error, a crash | Screenshot it, note what you did just before, and report it (§7) |
@@ -170,7 +173,7 @@ An AI app that speaks MCP (Claude Desktop, Claude Code, Copilot CLI, VS Code wit
 3. Setup shows exactly what it will change in that app's settings file, and where it keeps a copy of the file as it was. Click **Make this change**. (Copilot CLI and VS Code read one shared file, so connecting or removing one does the same for the other; Setup says so.)
 4. **Restart the AI app**, then ask it something about Qixi, for example "list my Qixi cells".
 
-The bridge is part of the installed Qixi, so no Node or other program is needed. **Qixi doesn't have to be open:** if it isn't running, the bridge starts it in the background (no window) and the AI works on it; when you open Qixi later, its window joins that same Qixi. The very first time, if Qixi has never been opened, it first asks where to keep your designs; the AI then says Qixi didn't start in time. Answer the question and ask the AI again.
+The bridge is part of the installed Qixi, so no Node or other program is needed. **Qixi doesn't have to be open:** if it isn't running, the bridge starts it in the background (no window) and the AI works on it; when you open Qixi later, its window joins that same Qixi. This works even if you have never opened Qixi: Setup already settled where your designs go.
 
 If an AI app's settings file has comments in it, or the app isn't one Setup knows, Setup shows the lines to paste yourself instead (**Other apps**).
 
@@ -226,7 +229,7 @@ Most people don't need this. It is for people who want to run Qixi from its sour
 | Node.js **24** | runs Qixi | `node --version` → `v24.x` |
 | pnpm 12 | installs packages (comes with Node through corepack) | `pnpm --version` |
 | *Optional:* an ngspice 47 build to stage (§8.3) | Qixi's own copy of ngspice, for simulation | `ls vendor/ngspice` |
-| *Optional:* KiCad 9 | KiCad's parts libraries, demo designs, **Open in KiCad**, checking exports with `kicad-cli` | `kicad-cli version` |
+| *Optional:* KiCad 9 | its parts libraries (or fetch them alone, §8.4), demo designs, **Open in KiCad**, checking exports with `kicad-cli` | `kicad-cli version` |
 
 ```bash
 nvm install 24
@@ -273,9 +276,15 @@ scripts/stage-ngspice.sh <install-root> <system-cpu> <COPYING>
 
 Which ngspice Qixi uses, in order: `ZHINU_NGSPICE` (a program you name), Qixi's own copy (`ZHINU_NGSPICE_HOME`, then the app's, then `vendor/`), `ngspice` on the PATH, then an ngspice shared library (KiCad's, or `ZHINU_LIBNGSPICE`). So installing ngspice from a package manager also works.
 
-### 8.4 KiCad on macOS and Windows
+### 8.4 KiCad's libraries in a checkout
 
-On Linux, Qixi finds KiCad's parts in `/usr/share/kicad`. On other systems, point it at KiCad's folders before starting:
+They aren't in git. To get them as Qixi Setup carries them (KiCad 9.0.9's symbols and footprints, 23 MB to download, 376 MB on disk, in `vendor/kicad-libraries/`):
+
+```bash
+node scripts/fetch-kicad-libraries.mjs
+```
+
+Which libraries Qixi uses, in order: the folder named in `KICAD9_SYMBOL_DIR` / `KICAD9_FOOTPRINT_DIR` (when set, only that one), a KiCad 9 in its usual place, then Qixi's own copy (`QIXI_KICAD_LIBRARIES`, then the app's, then `vendor/`). For a KiCad 9 somewhere else, name its folders before starting, for example:
 
 - macOS: `KICAD9_SYMBOL_DIR=/Applications/KiCad/KiCad.app/Contents/SharedSupport/symbols` (and `KICAD9_FOOTPRINT_DIR=…/footprints`)
 - Windows (PowerShell): `$env:KICAD9_SYMBOL_DIR="C:\Program Files\KiCad\9.0\share\kicad\symbols"` (and `KICAD9_FOOTPRINT_DIR`)

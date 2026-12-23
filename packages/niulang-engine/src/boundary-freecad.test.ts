@@ -78,6 +78,7 @@ json.dump({"area": theirs.Area, "ours": mine.Area, "dist": grid_dist(theirs, min
   }
 
   // FreeCAD's BoundaryOrder is OCCT's GeomAbs_Shape as a number: 0 C0, 1 G1, 2 C1, 3 G2 (2 gives the flat disc here).
+  // FreeCAD 26.3.0 refuses 3 ("The continuity is not G0 G1 or G2") and takes 2 for G2: seen by running it, its source not read.
   for (const [c, order] of [["G1", 1], ["G2", 3]] as const) it(`a dome's top filled ${c} to it, from two halves: FreeCAD's Filling with BoundaryFaces and BoundaryOrder ${order}`, async () => {
     const o = await compare(`dome-${c}`, dome2(c), `H = ${DOME_H}
 arc = Part.Arc(V(10, 0, 0), V(10 * math.cos(math.pi / 6), 0, 10 * math.sin(math.pi / 6)), V(5, 0, H)).toShape()
@@ -92,7 +93,8 @@ for o in objs:
 fl = doc.addObject("Surface::Filling", "cap")
 fl.BoundaryEdges = edges
 fl.BoundaryFaces = faces
-fl.BoundaryOrder = [${order}, ${order}]
+order = ${order} if ${order} < 3 or int(App.Version()[0]) < 26 else 2
+fl.BoundaryOrder = [order, order]
 doc.recompute()
 cap = fl.Shape.Faces[0]
 floor = Part.Face(Part.Wire(Part.makeCircle(10)))

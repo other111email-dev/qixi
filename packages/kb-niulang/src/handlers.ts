@@ -9,19 +9,27 @@
  * the views re-match the refs in memory (found again: new geometry; not
  * found: `lost`), and the next write to that body stores the result.
  */
+import { refNamed } from "./by-name.ts";
 import { libraryPlace, libraryFindText } from "./library.ts";
-import { type CellContext, findCell, libraryAdd, libraryUses, ownCellsText, placeOwnCell } from "./cells.ts";
+import { type CellContext, findCell, libraryAdd, libraryUses, ownCellsText, placedHash, placeOwnCell } from "./cells.ts";
 import { type Actor, STANDARD_HARDWARE_LIBRARY } from "@zhinu/core";
 import { createHash } from "node:crypto";
 import { type Dirent, existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
+import { meshLook } from "./mesh-look.ts";
 import { measureHandlers } from "./measure.ts";
+import { nestedAssembly } from "./nested.ts";
 import { openHandler } from "./open.ts";
 import { ensureStepMesh } from "@zhinu/server/step-mesh";
 import { cellFileAt, viewFileIn } from "./cell-files.ts";
 import { buildsPathOf, isView3dFile, writeViewNodes } from "./view-store.ts";
 import { loadFont } from "./fonts.ts";
 import {
+  type FaceRow,
+  fitWords,
+  meshWords,
+  type Vec3,
+  sketchesUsed,
   across,
   type AssemblyView,
   type BodyView,
@@ -80,10 +88,12 @@ import { drawingHandlers } from "./drawing.ts";
 import { harnessSource } from "./harness.ts";
 import { sheetCommands } from "./sheet.ts";
 import { explodeHandlers, readExploded } from "./explode.ts";
+import { partTolerances, toleranceCommands } from "./tolerances.ts";
+import { madeExact } from "./mesh-exact.ts";
 import { hashBytes, readStep } from "./step.ts";
 import { niulangFeaturesFor } from "./features.ts";
 import { NIULANG_READS, NIULANG_WRITERS, writes } from "./kept.ts";
-import { bomOf } from "@niulang/core";
+import { bomOf, isBodyOp } from "@niulang/core";
 import { journalFor, replyOf, trackHandlers } from "./undo.ts";
 import { reviewHandlers } from "./review.ts";
 import { readRoutes, routeAnswer, routeHandlers } from "./routes.ts";
@@ -336,13 +346,15 @@ export function makeHandlers(rootArg: string, opts: HandlerOptions = {}): Handle
     if (!existsSync(abs)) return { body: b.value, step: b.step, refs: refs.map((r) => ({ ...r, lost: true })), changed: true };
     const hash = hashBytes(new Uint8Array(readFileSync(abs)));
     const changed = !!b.value.stepHash && b.value.stepHash !== hash;
-    if (!changed) return { body: b.value, step: b.step, refs, hash, changed };
+    if (!changed) return { body: b.value, step: b.step, refs: b.value.mesh && !bodies.isBuilding(bodyId) ? await stillRound(abs, `${hash} ${b.value.mesh.unit ?? ""}`, refs) : refs, hash, changed };
     // Being rebuilt (batch 33 c4): the STEP is written before its sidecar and refs, so between the two it looks
     // changed. Its refs are as stored until the build has written them; reading the STEP here would hold the server's
     // main thread (8 s for the pilot's 1719-face panel) for every viewer that asks meanwhile, for nothing.
     if (bodies.isBuilding(bodyId)) return { body: b.value, step: b.step, refs, changed: false };
     const { faces } = await readStep(abs);
     const now = refs.map((r): NamedRef => {
+      // An axis with no face of its own (0244: a spring's) is where it was put, whatever the faces do.
+      if (!r.faces.length && !r.lost && r.geometry.type === "axis") return r;
       const found = matchFaces(r.faces, faces);
       if (!found) return { ...r, lost: true };
       const { lost: _lost, ...rest } = r;
@@ -351,6 +363,25 @@ export function makeHandlers(rootArg: string, opts: HandlerOptions = {}): Handle
       return { ...rest, faces: found.map(fingerprintOf), geometry: geometryOf(found) };
     });
     return { body: b.value, step: b.step, refs: now, hash, changed, fits: faces };
+  }
+
+  /**
+   * A mesh file's faces are found by our own reader, so they can change while the file doesn't (Niulang 0248: a flat between
+   * two rounded corners was read as one huge round). A round face named before that and not there now is lost, and says so;
+   * else it would go on standing for an axis the part doesn't have. Only rounds are asked: a flat was never read wrong.
+   */
+  const roundThere = new Map<string, boolean>();
+  async function stillRound(abs: string, file: string, refs: NamedRef[]): Promise<NamedRef[]> {
+    const ask = refs.filter((r) => !r.lost && r.faces.some((f) => f.surface === "cylinder"));
+    if (!ask.length) return refs;
+    const keyOf = (r: NamedRef) => `${file} ${JSON.stringify(r.faces)}`;
+    if (ask.some((r) => !roundThere.has(keyOf(r)))) {
+      const read = await readStep(abs).catch(() => undefined); // can't be read now: nothing is said about them
+      if (!read) return refs;
+      if (roundThere.size > 5000) roundThere.clear();
+      for (const r of ask) roundThere.set(keyOf(r), !!matchFaces(r.faces, read.faces));
+    }
+    return refs.map((r) => (ask.includes(r) && roundThere.get(keyOf(r)) === false ? { ...r, lost: true } : r));
   }
 
   async function itemView(d: NiulangData, index: Awaited<ReturnType<typeof open>>["kb"]["index"], itemId: string): Promise<ItemView> {
@@ -363,7 +394,34 @@ export function makeHandlers(rootArg: string, opts: HandlerOptions = {}): Handle
       bodies.push({ body: v.body, step: v.step, refs: v.refs, ...(Object.keys(users).length ? { refUsers: users } : {}), colours: bodyColoursOf(d, b.value.id) });
     }
     const board = d.boards.get(itemId);
-    return { item: it.value, dir: it.dir, bodies, ...(board ? { board: boardView(board, heightClaims(index, itemId)) } : {}) };
+    const wheel = await wheelOf(d, itemId);
+    return { item: it.value, dir: it.dir, bodies, ...(wheel ? { wheel } : {}), ...(board ? { board: boardView(board, heightClaims(index, itemId)) } : {}) };
+  }
+
+  async function readPin(d: NiulangData, item: string): Promise<LibraryPin | undefined> {
+    const dir = d.items.get(item)?.dir;
+    if (dir === undefined) return undefined;
+    // The 3D view's pin (kbSchemaVersion 6), else the old mechanical/ one (one-version fallback).
+    const f = [join(root, cellFilePath(dir, "library.json")), join(root, dir, "mechanical", "library.json")].find((x) => existsSync(x));
+    if (!f) return undefined;
+    try {
+      const raw = JSON.parse(readFileSync(f, "utf8")) as LibraryPin & { kind?: string };
+      return raw.kind === "library-pin" ? raw : undefined;
+    } catch {
+      return undefined;
+    }
+  }
+
+  /** What a generated part with teeth is (0244), from its pin, only while the part is as it was made: worked out once per open. */
+  const wheels = new WeakMap<NiulangData, Map<string, ItemView["wheel"]>>();
+  async function wheelOf(d: NiulangData, item: string): Promise<ItemView["wheel"]> {
+    let of = wheels.get(d);
+    if (!of) wheels.set(d, (of = new Map()));
+    if (!of.has(item)) {
+      const pin = await readPin(d, item);
+      of.set(item, pin?.wheel && pin.functionHash === placedHash(d, item) ? pin.wheel : undefined);
+    }
+    return of.get(item);
   }
 
   function findAssembly(d: NiulangData, s: string) {
@@ -410,6 +468,11 @@ export function makeHandlers(rootArg: string, opts: HandlerOptions = {}): Handle
   }
 
   const strip = ({ _dir, ...v }: AssemblyView & { _dir: string }): AssemblyView => v;
+
+  /** The mates an assembly's cell has (its own file's). */
+  const matesOf = async (item: string) => [...(await openData()).mates.values()].filter((m) => m.item === item).map((m) => m.value);
+  /** An assembly with everything inside its sub-assemblies (0243, nested.ts), named in full. */
+  const nested = (view: AssemblyView) => nestedAssembly({ sub: async (cell) => strip(await assemblyView(cell)), mates: matesOf }, view, { longNames: true });
 
   // Your own undo (Niulang D0107): every file a tracked command writes is kept as it was before.
   const journal = journalFor(root);
@@ -497,7 +560,8 @@ export function makeHandlers(rootArg: string, opts: HandlerOptions = {}): Handle
    */
   async function externalResolver(d: NiulangData, sketchId: string, item: string | undefined, sk: Sketch, ops: readonly { op: string; source?: ExternalSource }[], by: string): Promise<(s: ExternalSource) => ExternalGeometry> {
     const all = new Map([...d.sketches].map(([k, v]) => [k, { sketch: v.value, ...(v.item ? { item: v.item } : {}) }] as const));
-    const refId = (x: string) => d.refs.get(x)?.value.id ?? [...d.refs.values()].find((r) => r.value.name.toLowerCase() === x.toLowerCase() || r.value.aliases.some((a) => a.toLowerCase() === x.toLowerCase()))?.value.id;
+    const own = item ? [...d.bodies.values()].filter((b) => b.item === item).map((b) => b.value.id) : [];
+    const refId = (x: string) => ((own.length ? refNamed(d, x, own) : undefined) ?? refNamed(d, x))?.id;
     const edges = new Map<string, ExternalGeometry | Error>();
     for (const op of ops) {
       if (op.op !== "external" || op.source?.kind !== "edge") continue;
@@ -527,7 +591,7 @@ export function makeHandlers(rootArg: string, opts: HandlerOptions = {}): Handle
   }
 
   /** The features (pads, pockets) that extrude a sketch. */
-  const usersOf = (d: NiulangData, sketchId: string) => [...d.features.values()].filter((f) => "sketch" in f.value && f.value.sketch === sketchId);
+  const usersOf = (d: NiulangData, sketchId: string) => [...d.features.values()].filter((f) => sketchesUsed(f.value).includes(sketchId));
 
   /**
    * Sketches that use this one's geometry (D0094), brought up to date and solved, nearest first; their ids. Run
@@ -568,7 +632,7 @@ export function makeHandlers(rootArg: string, opts: HandlerOptions = {}): Handle
   }
 
   // Parameters, configurations, mass and exports (Niulang D0164–D0167): outputs.ts.
-  const outputs = outputsCommands({ root, open, write, ensureCollection, engine: getEngine, recompute: (body, by) => handlers["body.recompute"]({ body, by }).then((a) => ({ ...(a.tree.result ? { result: a.tree.result } : {}), text: a.text })), assembly: (item) => handlers["assembly.get"]({ item }), touch: (rel) => journal.touch(rel),
+  const outputs = outputsCommands({ root, open, write, isAgent: (by) => writerFor(by, opts).kind === "agent", ensureCollection, engine: getEngine, recompute: (body, by) => handlers["body.recompute"]({ body, by }).then((a) => ({ ...(a.tree.result ? { result: a.tree.result } : {}), text: a.text })), assembly: (item) => handlers["assembly.get"]({ item }), touch: (rel) => journal.touch(rel),
     // A parameter moved bound sketch dimensions (D0196): the sketches that follow them, and the bodies built on any of them.
     sketchesMoved: async (ids, by) => {
       const followed: string[] = [];
@@ -580,6 +644,14 @@ export function makeHandlers(rootArg: string, opts: HandlerOptions = {}): Handle
 
   // Colours on faces, features, bodies and parts (Niulang D0227): colours.ts.
   const colours = colourCommands({ open, write, setPartColour: (item, colour, by) => handlers["params.set"]({ item, colour, by }) });
+
+  // Tolerances on sizes (Niulang 0246): tolerances.ts.
+  const tolerances = toleranceCommands({
+    open, write,
+    isAgent: (by) => writerFor(by, opts).kind === "agent",
+    view: (body) => handlers["body.get"]({ body }),
+    faces: async (body) => { const b = (await open()).data.bodies.get(body); return b ? (await readStep(join(root, b.step))).faces : []; },
+  });
 
   /** What cells.ts needs (Niulang D0216): the knowledge base, writes, and the commands placing uses. */
   const cellContext = (): CellContext => ({
@@ -606,24 +678,13 @@ export function makeHandlers(rootArg: string, opts: HandlerOptions = {}): Handle
       if (dir === undefined) throw new Error(`no item ${item} to pin`);
       await write(cellFilePath(dir, "library.json"), { id: `library-${item}`, kind: "library-pin", schemaVersion: 1, ...pin }, by);
     },
-    readPin: async (item) => {
-      const dir = (await open()).data.items.get(item)?.dir;
-      if (dir === undefined) return undefined;
-      // The 3D view's pin (kbSchemaVersion 6), else the old mechanical/ one (one-version fallback).
-      const f = [join(root, cellFilePath(dir, "library.json")), join(root, dir, "mechanical", "library.json")].find((x) => existsSync(x));
-      if (!f) return undefined;
-      try {
-        const raw = JSON.parse(readFileSync(f, "utf8")) as LibraryPin & { kind?: string };
-        return raw.kind === "library-pin" ? raw : undefined;
-      } catch {
-        return undefined;
-      }
-    },
+    readPin: async (item) => readPin((await open()).data, item),
   });
 
   const handlers: Handlers = {
     ...outputs,
     ...colours,
+    ...tolerances,
     // Sheet metal's flat pattern (batch 21 item G, Niulang D0186): kb-niulang/src/sheet.ts.
     ...sheetCommands({ root, open, engine: getEngine, touch: (rel) => journal.touch(rel) }),
     // Measuring (Niulang D0101, D0102): kb-niulang/src/measure.ts.
@@ -638,11 +699,11 @@ export function makeHandlers(rootArg: string, opts: HandlerOptions = {}): Handle
       return replyOf(() => journal.redo(by, anyway === true));
     },
     // Mates (Niulang D0039–D0042): kb-niulang/src/mates.ts.
-    ...mateHandlers({ root, open, assemblyView, write, writer: (by) => writerFor(by, opts), proposes: (by) => proposesFor(by, opts), fitOn: () => methodOn("fit.check", on), touch: (rel) => journal.touch(rel) }),
+    ...mateHandlers({ root, open, assemblyView, nested, write, writer: (by) => writerFor(by, opts), proposes: (by) => proposesFor(by, opts), fitOn: () => methodOn("fit.check", on), touch: (rel) => journal.touch(rel) }),
     // Cable routes (Qixi Q0025, batch 33 n1): kb-niulang/src/routes.ts. The cable cell's conductors are read with zhinu-link on.
     ...routeHandlers({ root, open, assemblyView, write, engine: getEngine, linkOn: () => methodOn("fit.check", on), touch: (rel) => journal.touch(rel), writer: (by) => writerFor(by, opts), proposes: (by) => proposesFor(by, opts), ...(opts.editCell ? { editCell: opts.editCell } : {}) }),
     // Making assemblies and driving joints (Niulang D0086–D0089): kb-niulang/src/assembly.ts.
-    ...assemblyHandlers({ root, open, assemblyView, write, writer: (by) => writerFor(by, opts), proposes: (by) => proposesFor(by, opts), mateEdit: (p) => handlers["mate.edit"](p), touch: (rel, created) => journal.touch(rel, created) }),
+    ...assemblyHandlers({ root, open, assemblyView, nested, write, writer: (by) => writerFor(by, opts), proposes: (by) => proposesFor(by, opts), mateEdit: (p) => handlers["mate.edit"](p), featureAdd: (p) => handlers["feature.add"](p), touch: (rel, created) => journal.touch(rel, created) }),
     async "items.list"() {
       const d = await openData(); // no index and no Zhinü designs (batch 41 n2)
       // `project` (Niulang D0115): the project folder the item is in, and that project's title.
@@ -750,9 +811,34 @@ export function makeHandlers(rootArg: string, opts: HandlerOptions = {}): Handle
       hasTree: async (body) => (await open()).data.trees.has(body),
       itemGet: (p) => handlers["item.get"](p),
       assemblyGet: (p) => handlers["assembly.get"](p),
+      mates: matesOf,
       bodyGet: (p) => handlers["body.get"](p),
       mesh: (step) => ensureStepMesh(join(root, step), { kbRoot: root }),
     }),
+    async "mesh.look"({ body, hole = 0, join: near }) {
+      const { data: d } = await open();
+      const b = d.bodies.get(body);
+      if (!b) throw new NotFound(`no body "${body}" (bodies: ${[...d.bodies.keys()].join(", ") || "none"})`);
+      if (!b.value.mesh) throw new Error(`${b.value.title} is an exact body, not a mesh: there is nothing to mend`);
+      if (!existsSync(join(root, b.step))) throw new NotFound(`${b.value.title} isn't built yet`);
+      return meshLook(body, b.value.title, await readStep(join(root, b.step)), hole, near);
+    },
+    async "body.faces"({ body, limit = 30 }) {
+      const { data: d } = await open();
+      const b = d.bodies.get(body);
+      if (!b) throw new NotFound(`no body "${body}" (bodies: ${[...d.bodies.keys()].join(", ") || "none"})`);
+      if (!existsSync(join(root, b.step))) throw new NotFound(`${b.value.title} isn't built yet`);
+      const step = await readStep(join(root, b.step));
+      const names = new Map<number, string>();
+      for (const r of (await bodyView(d, body)).refs) if (!r.lost) for (const f of matchFaces(r.faces, step.faces) ?? []) if (!names.has(f.index)) names.set(f.index, r.name);
+      const v3 = (v: Vec3 | undefined) => (v ? `(${v.map((x) => +x.toFixed(3) + 0).join(", ")})` : "");
+      const faces = [...step.faces].sort((x, y) => y.area - x.area).slice(0, limit).map((f): FaceRow => ({
+        face: f.index, surface: f.surface, area: +f.area.toFixed(4), at: f.surface === "cylinder" ? f.axisPoint! : f.centroid,
+        ...(f.normal ? { dir: f.normal } : f.axis ? { dir: f.axis } : {}), ...(f.radius !== undefined ? { radius: f.radius } : {}), ...(f.hollow !== undefined ? { hollow: f.hollow } : {}), ...(f.fit ? { fit: f.fit } : {}), ...(names.has(f.index) ? { ref: names.get(f.index)! } : {}),
+      }));
+      const lines = faces.map((f) => `${f.face}: ${f.surface === "plane" ? `flat, facing ${v3(f.dir)}, middle ${v3(f.at)}` : f.surface === "cylinder" ? `round${f.hollow === undefined ? "" : f.hollow ? " (a hole)" : " (a shaft)"}, Ø${+(2 * f.radius!).toFixed(4)}, axis ${v3(f.dir)} through ${v3(f.at)}` : `neither flat nor round, middle ${v3(f.at)}`}, ${+f.area.toFixed(2)} mm²${f.fit ? `, ${fitWords(f)}` : ""}${f.ref ? `, named ${f.ref}` : ""}`);
+      return { body, total: step.faces.length, faces, text: [`${b.value.title}${b.value.mesh ? ` (${meshWords(b.value)})` : ""}: ${step.faces.length} face${step.faces.length === 1 ? "" : "s"}${faces.length < step.faces.length ? `, the ${faces.length} largest` : ""}. Millimetres.`, ...lines].join("\n") };
+    },
     async "ref.name"({ body, name, role, faces, corner, by }) {
       if (!name.trim()) throw new Error("a ref needs a name");
       if (!faces.length) throw new Error("pick at least one face");
@@ -792,7 +878,7 @@ export function makeHandlers(rootArg: string, opts: HandlerOptions = {}): Handle
     },
     async "ref.rename"({ ref, name, by }) {
       const { data: d } = await open();
-      const r = d.refs.get(ref) ?? [...d.refs.values()].find((x) => x.value.name.toLowerCase() === ref.toLowerCase());
+      const r = d.refs.get(refNamed(d, ref)?.id ?? "");
       if (!r) throw new NotFound(`no ref "${ref}"`);
       if (!name.trim()) throw new Error("a ref needs a name");
       const old = r.value.name;
@@ -824,11 +910,11 @@ export function makeHandlers(rootArg: string, opts: HandlerOptions = {}): Handle
     },
     ...bodies,
     // Clash check (Niulang D0090–D0092): kb-niulang/src/clash.ts.
-    ...clashHandlers({ root, open, assemblyView, engine: getEngine, write, touch: (rel) => journal.touch(rel), isAgent: (by) => writerFor(by, opts).kind === "agent" }),
+    ...clashHandlers({ root, open, assemblyView, nested, engine: getEngine, write, touch: (rel) => journal.touch(rel), isAgent: (by) => writerFor(by, opts).kind === "agent" }),
     // The review lens (Niulang D0192–D0194): what an agent just did, from the undo journal; kb-niulang/src/review.ts.
     ...reviewHandlers({ root, journal, open, bodyGet: (body) => handlers["body.get"]({ body }), assemblyView: async (item) => strip(await assemblyView(item)) }),
     // Drawings (add-on `drawings`, Niulang D0174–D0178): kb-niulang/src/drawing.ts.
-    ...drawingHandlers({ root, items: () => handlers["items.list"]({}), item: (item) => handlers["item.get"]({ item }), engine: getEngine, write, ensureCollection, touch: (rel, created) => journal.touch(rel, created), faceWords, nameFaces: async (body, faces, name, by) => (await handlers["ref.name"]({ body, name, role: "other", faces, by })).id, harness: (assembly, route) => harnessSource({ root, open, routeGet: (p) => handlers["route.get"](p), assemblyTitle: async (asm) => (await assemblyView(asm)).item.title, linkOn: () => methodOn("fit.check", on) }, assembly, route) }),
+    ...drawingHandlers({ root, madeExact: async () => madeExact((await open()).data), tolerances: async (item) => partTolerances((await open()).data, item), items: () => handlers["items.list"]({}), item: (item) => handlers["item.get"]({ item }), engine: getEngine, write, ensureCollection, touch: (rel, created) => journal.touch(rel, created), faceWords, nameFaces: async (body, faces, name, by) => (await handlers["ref.name"]({ body, name, role: "other", faces, by })).id, harness: (assembly, route) => harnessSource({ root, open, routeGet: (p) => handlers["route.get"](p), assemblyTitle: async (asm) => (await assemblyView(asm)).item.title, linkOn: () => methodOn("fit.check", on) }, assembly, route) }),
     // Exploded views (Niulang D0172): kb-niulang/src/explode.ts.
     ...explodeHandlers({ root, assemblyView, write, touch: (rel, created) => journal.touch(rel, created) }),
     // Draw to model (Niulang D0043–D0046): kb-niulang/src/draw.ts; keeping a reading is feature.add.
@@ -855,9 +941,19 @@ export function makeHandlers(rootArg: string, opts: HandlerOptions = {}): Handle
         assemblyAdd: (x) => handlers["assembly.add"](x),
         assemblyCreate: (x) => handlers["assembly.create"](x),
         writePin: async (item, pin, by) => {
-          const dir = (await open()).data.items.get(item)?.dir;
+          const { data: d } = await open();
+          const dir = d.items.get(item)?.dir;
           if (dir === undefined) throw new Error(`no item ${item} to pin`);
-          await write(cellFilePath(dir, "library.json"), { id: `library-${item}`, kind: "library-pin", schemaVersion: 1, ...pin }, by);
+          // A part with teeth says what it was made as, so a coupling trusts its teeth only while it still is (0244).
+          await write(cellFilePath(dir, "library.json"), { id: `library-${item}`, kind: "library-pin", schemaVersion: 1, ...pin, ...(pin.wheel ? { functionHash: placedHash(d, item) } : {}) }, by);
+        },
+        nameAxis: async (item, name, origin, dir, by) => {
+          const { data: d } = await open();
+          const b = [...d.bodies.values()].find((x) => x.item === item);
+          if (!b) throw new Error(`no body of ${item} to name an axis on`);
+          const id = `ref-${slug(item)}-${slug(name)}`, path = viewFileIn(root, viewDirOf(dirOf(b.file)), "refs.json");
+          ensureCollection(path);
+          await write(path, { id, kind: "named-ref", is: { ref: id }, name, aliases: [], body: b.value.id, role: "datum", geometry: { type: "axis", origin, dir }, faces: [], about: [{ subject: `body:${b.value.id}` }] }, by);
         },
       }, p);
     },
@@ -943,8 +1039,18 @@ export function makeHandlers(rootArg: string, opts: HandlerOptions = {}): Handle
       return { sketch: r.sketch, report: r.report, item: itemId!, made: r.made, ...(r.did ? { did: r.did } : {}), usedBy };
     },
     // A direct edit in one call (Niulang D0049, D0050): picked faces named first, then a direct feature.
-    async direct({ op, body, faces, pick, name, distance, move, axis, angle, title, reason, inferred, by }) {
-      const refs = [...(faces ?? [])];
+    async direct({ op, body, item, faces, pick, name, distance, move, axis, angle, axisRef, axisEdge, factor, about, plane, planeRef, hole, join: near, within, copy, title, reason, inferred, by }) {
+      if (isBodyOp(op)) {
+        // The whole body, in place or as a copy (Niulang 0240).
+        if (faces?.length || pick?.length) throw new Error(`${op} takes the whole body, not faces (to move some faces, use ${op === "rotate-body" ? "rotate" : "move"})`);
+        const params = op === "move-body" ? { by: move } : op === "rotate-body" ? { angle, ...(axisRef ? { axisRef } : axisEdge ? { axisEdge } : { axis }) } : op === "scale-body" ? { factor, ...(about ? { about } : {}) } : op === "mend-body" ? { hole, ...(near !== undefined ? { join: near } : {}) } : op === "thin-body" ? { within } : { ...(planeRef ? { planeRef } : { plane }) };
+        return handlers["feature.add"]({ item: item ?? "", ...(body ? { body } : {}), feature: { feature: "direct", op, params, ...(copy ? { copy } : {}), ...(title?.trim() ? { title: title.trim() } : {}) }, ...(reason ? { reason } : {}), ...(inferred ? { inferred } : {}), by });
+      }
+      if (copy) throw new Error("only a whole body can be copied (move-body, rotate-body, scale-body, mirror-body)");
+      const { data: d0 } = await open();
+      // By name: on the body or part asked for; without either, a name several parts have is refused (batch 43 rn2).
+      const on = body ? [body] : item ? [...d0.bodies.values()].filter((b) => b.item === item).map((b) => b.value.id) : undefined;
+      const refs = (faces ?? []).map((x) => refNamed(d0, x, on)?.id ?? x);
       if (pick?.length) {
         if (!body) throw new Error("say which body the picked faces are on");
         const { data: d } = await open();
@@ -962,7 +1068,7 @@ export function makeHandlers(rootArg: string, opts: HandlerOptions = {}): Handle
       if (op === "rotate" && axis && !axis.origin) {
         // Through the middle of the faces: their area-weighted centre (D0050), from the refs as they are now.
         const { data: d } = await open();
-        const fs = refs.flatMap((x) => (d.refs.get(x)?.value ?? [...d.refs.values()].map((y) => y.value).find((y) => y.name.toLowerCase() === x.toLowerCase()))?.faces ?? []);
+        const fs = refs.flatMap((x) => d.refs.get(x)?.value.faces ?? []);
         const area = fs.reduce((a, f) => a + f.area, 0) || 1;
         turn = { ...axis, origin: [0, 1, 2].map((i) => fs.reduce((a, f) => a + f.centroid[i]! * f.area, 0) / area) as [number, number, number] };
       }

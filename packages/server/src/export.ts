@@ -5,9 +5,11 @@
  */
 import { copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { dirname, isAbsolute, join } from "node:path";
 import { adaptPages, adaptSymbolViews, boardSketches, cellPackages, checkFootprints, computeNetlist, footprintLandInput, genericLibrary, IPC_FOOTPRINT_GENERATOR, type LandInput, runGenerator, type SymbolViewChange, type SymbolViewExport, DATASHEET_LIB, type FootprintLookup, type Project, symLibTableWith } from "@zhinu/core";
 import { diffNets, exportKicadSchematic, footprintInfo, layoutRuleFiles, parseKicadNetlist, parseKicadNetlistFootprints, starterBoardFromSketch, toSimpleNets, writeFootprint, writeStarterPcb } from "@zhinu/kicad-io";
+import { isInside } from "@zhinu/kb-host";
+import { kicadLibraryFolder } from "./kicad-libraries.ts";
 import { generatorCache } from "./generator-cache.ts";
 import { runKicadCliSync } from "./kicad-cli.ts";
 import { fpLibTableWith } from "./datasheet-footprint.ts";
@@ -50,18 +52,9 @@ export interface StarterBoardResult {
   warnings: string[];
 }
 
-/** Where KiCad 9's footprint library is installed (KICAD9_FOOTPRINT_DIR, else the usual places). A variable that's set wins, even when its folder is missing (then: none). */
+/** KiCad 9's footprint folder (kicad-libraries.ts): named, else a KiCad install, else the copy shipped with Qixi (D0523). */
 export function kicadFootprintDir(): string | undefined {
-  const set = process.env.KICAD9_FOOTPRINT_DIR || process.env.KICAD_FOOTPRINT_DIR;
-  if (set) return existsSync(set) ? set : undefined;
-  const candidates = [
-    "/usr/share/kicad/footprints",
-    "/usr/local/share/kicad/footprints",
-    "/var/lib/flatpak/app/org.kicad.KiCad/current/active/files/share/kicad/footprints",
-    "/Applications/KiCad/KiCad.app/Contents/SharedSupport/footprints",
-    "C:\\Program Files\\KiCad\\9.0\\share\\kicad\\footprints",
-  ];
-  return candidates.find((d): d is string => !!d && existsSync(d));
+  return kicadLibraryFolder("footprints")?.dir;
 }
 
 /** A footprint's `.kicad_mod` text from the installed library, by library id ("Lib:Name"). */
@@ -79,7 +72,7 @@ let chipInputs: Map<string, LandInput> | undefined;
 /**
  * A generic chip footprint (R, C, L in 0402–1206: the footprint ids the generic library names, e.g.
  * Resistor_SMD:R_0603_1608Metric) made by Zhinü's IPC-7351B generator (D0242, D0386) from the EIA chip sizes,
- * for when KiCad's footprint library isn't installed (batch 38 b1, Q0041: Qixi stands alone). The pads are the
+ * for when KiCad's footprint library isn't here (batch 38 b1, Q0041: Qixi stands alone). The pads are the
  * generator's, not KiCad's own file of that name (FITTED: a preview size for any maker, cell-output.ts);
  * KiCad's Update PCB from Schematic swaps in its own where KiCad is installed. Undefined for any other id.
  */
@@ -97,12 +90,12 @@ export function generatedFootprintText(libId: string): string | undefined {
   }
 }
 
-/** A footprint's `.kicad_mod` text: KiCad's installed library first, else a generated generic chip footprint (b1). */
+/** A footprint's `.kicad_mod` text: KiCad's library first, else a generated generic chip footprint (b1). */
 export function footprintText(libId: string): string | undefined {
   return kicadFootprintReader()?.(libId) ?? generatedFootprintText(libId);
 }
 
-/** Footprint sizes and pads from KiCad's installed library, for placement (D0094); without it, only the generated generic chips (b1). */
+/** Footprint sizes and pads from KiCad's library, for placement (D0094); without it, only the generated generic chips (b1). */
 export function kicadFootprintLookup(dir = kicadFootprintDir()): FootprintLookup | undefined {
   const installed = kicadFootprintReader(dir);
   const read = (libId: string) => installed?.(libId) ?? generatedFootprintText(libId);
@@ -161,6 +154,9 @@ export function exportDesign(project: Project, outDir: string, sourceDir?: strin
   const paged = adaptPages(project);
   const adapted = adaptSymbolViews(paged.project, opts.symbolViews ?? "sheet");
   const files = exportKicadSchematic(adapted.project, opts.notes ? { notes: opts.notes } : {});
+  // A KiCad project's sheet may sit beside its folder (`../shared.kicad_sch`); further out nothing is written.
+  const far = Object.keys(files).find((rel) => isAbsolute(rel) || !isInside(join(outDir, rel), dirname(outDir)));
+  if (far) throw new Error(`Not exported: the sheet file ${far} lies outside the export's folder. Rename that sheet's file first`);
   for (const [rel, text] of Object.entries(files)) {
     mkdirSync(dirname(join(outDir, rel)), { recursive: true });
     writeFileSync(join(outDir, rel), text);

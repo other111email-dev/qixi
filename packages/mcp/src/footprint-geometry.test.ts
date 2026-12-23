@@ -84,7 +84,7 @@ describe.skipIf(!have)("footprint geometry, compare, summary and picture (KiCad 
     // Did something happen to the footprints? Every one is the library's.
     const same = await text("compare_footprint", {});
     expect(same).toMatch(/^3 of 3 footprints are identical to their library footprints\./);
-    expect(same).toContain(`${j}'s footprint is identical to ${HEADER} in the installed KiCad footprint library.`);
+    expect(same).toContain(`${j}'s footprint is identical to ${HEADER} in KiCad's footprint library.`);
     expect(same).toMatch(/Checked: 2 pads: number, position in the footprint, size, angle, shape, SMD\/THT, drill, copper layers; drawings on .*F\.CrtYd.*: the box each layer spans/);
 
     // Turned and flipped, still the library's (read back through the rotation and the flip).
@@ -92,7 +92,7 @@ describe.skipIf(!have)("footprint geometry, compare, summary and picture (KiCad 
     expect(edited.text).toBeTruthy();
     const after = await text("compare_footprint", { refs: [j, r] });
     expect(after).toMatch(/^2 of 2 footprints are identical/);
-    expect(after).toMatch(new RegExp(`${r}'s footprint is identical to Resistor_SMD:R_0805_2012Metric in the installed KiCad footprint library \\(on the bottom side`));
+    expect(after).toMatch(new RegExp(`${r}'s footprint is identical to Resistor_SMD:R_0805_2012Metric in KiCad's footprint library \\(on the bottom side`));
     expect(await text("get_footprint", { ref: j })).toMatch(/rotated 90°, top side[\s\S]*footprint \(-1\.655, -1\.27\)/);
 
     // Looking at it: a picture (PNG) of the placed part and of a library footprint, with words for models that can't see.

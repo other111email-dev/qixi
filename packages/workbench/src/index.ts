@@ -33,6 +33,7 @@ export * from "./katex-lazy.ts";
 export * from "./early-whoami.ts";
 export * from "./chat/agent-modes.ts";
 export * from "./chat/Chat.tsx";
+export * from "./chat/OwnersChat.tsx";
 export * from "./chat/ChatChats.tsx";
 export * from "./chat/chat-bar.ts";
 // The whiteboard's drawing core and a whiteboard over a WhiteboardStore (Zhinü D0142, D0173; shared in batch 9, D0228).
@@ -53,6 +54,7 @@ export * from "./session-map/SessionMap.tsx";
 export * from "./session-map/leaves.ts";
 // The app shell (batch 10 item 4, D0234): the top bar both tools share, and the tool manifest.
 export * from "./shell/ShellBar.tsx";
+export * from "./shell/PeopleHere.tsx";
 // The design dropdown both tools share (batch 12 item 9, Zhinü D0294).
 export * from "./shell/DesignPicker.tsx";
 export * from "./shell/picker-sections.ts";
@@ -82,12 +84,15 @@ export * from "./settings/Settings.tsx";
 export * from "./settings/sections.tsx";
 export * from "./settings/ModelSettings.tsx";
 export * from "./settings/commands.ts";
+export { noteError, watchErrors } from "./settings/problem.ts";
 export * from "./media/talk-ink.ts";
 export * from "./media/talk-send.ts";
 
 // The library view's inputs → output → card, shared by Zhinü and Niulang (Zhinü D0376, Niulang D0130).
 export * from "./library/CellFunction.tsx";
 export * from "./library/LibraryBrowser.tsx";
+// Get shared parts, in both Library views (Qixi Q0057).
+export * from "./library/GetSharedParts.tsx";
 // The library window's frame both apps use, and a splitter any window can use (batch 18, Zhinü D0382, Niulang D0134).
 export * from "./library/LibraryFrame.tsx";
 // "model not reported" beside a library entry's provenance (batch 37 s2).

@@ -22,7 +22,7 @@ import { z } from "zod";
 import { fnv1a64 } from "./debug-sim.ts";
 import type { RawPlot } from "./sim-raw.ts";
 import { siNumber } from "./sim-standins.ts";
-import { spiceLogicalLines, xspiceRisk } from "./xspice.ts";
+import { commandComment, endsControl, spiceLogicalLines, startsControl, xspiceRisk } from "./xspice.ts";
 
 /**
  * 2 (batch 32 g8, Qixi Q0020): a model is an **entry of a cell's model view**, `<cell>/views/models/<entry>/entry.json`
@@ -298,11 +298,16 @@ export function modelStatus(e: Pick<SimModelEntry, "doc" | "text">): string {
 
 /** Why this SPICE text can't be used in a model or bench (undefined: fine). */
 export function unsafeSpice(text: string): string | undefined {
+  // Both ways: ngspice drops every carriage return (inpcom.c, readline), so "*\r#shell" is "*#shell" to it.
+  for (const raw of [...text.split(/\r\n|\r|\n/), ...text.replace(/\r/g, "").split("\n")]) {
+    const why = commandComment(raw); // before comments are dropped: these run
+    if (why) return why;
+  }
   // Logical lines (D0510 review): ngspice joins `+` continuations and strips comments before it reads a line.
   for (const { text: l } of spiceLogicalLines(text)) {
-    if (/^\.(control|endc)\b/i.test(l)) return "no .control blocks (the harness runs the analysis)";
-    if (/^\.(include|inc)\b/i.test(l)) return "no .include: a model must be self-contained";
-    if (/^\.lib\s+\S+\s+\S+/i.test(l) || /^\.lib\s+["'/~.]/i.test(l)) return "no .lib file references: a model must be self-contained";
+    if (startsControl(l) || endsControl(l)) return "no .control blocks (the harness runs the analysis)";
+    if (/^\.inc/i.test(l)) return "no .include: a model must be self-contained";
+    if (/^\.lib\S*\s+\S+\s+\S+/i.test(l) || /^\.lib\S*\s+["'/~.]/i.test(l)) return "no .lib file references: a model must be self-contained";
     if (/^(shell|pre_\w+|osdi|codemodel|source|\.exec)\b/i.test(l)) return `"${l.split(/\s+/)[0]}" isn't allowed`;
   }
   // XSPICE (D0510): only ngspice's built-in code models, never d_cosim or d_process, files by plain name only.
@@ -311,9 +316,11 @@ export function unsafeSpice(text: string): string | undefined {
 
 const ANALYSIS = /^(op|dc\s+\w+(\s+[-+\w.]+){3}(\s+\w+(\s+[-+\w.]+){3})?|ac\s+(dec|oct|lin)(\s+[-+\w.]+){3}|tran(\s+[-+\w.]+){2,4})$/i;
 export function unsafeAnalysis(a: string): string | undefined {
+  if (/[\r\n]/.test(a)) return "an analysis is one line (a second line would be a command of its own)";
   return ANALYSIS.test(a.trim()) ? undefined : `analysis "${a}" isn't one of: op, dc <src> <start> <stop> <step>, ac dec|oct|lin <n> <f1> <f2>, tran <step> <stop>`;
 }
 export function unsafeVector(v: string): string | undefined {
+  if (/[\r\n]/.test(v)) return "a vector is one line (a second line would be a command of its own)";
   return /^[\w\s().,+\-*/#:^]+$/.test(v) && !/;/.test(v) ? undefined : `vector "${v}" may only use names, numbers, ( ) , + - * / ^ # :`;
 }
 

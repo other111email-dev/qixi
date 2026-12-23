@@ -26,13 +26,13 @@ export function openSketch(p: { sketch: string; item: string; support?: SketchSu
   window.dispatchEvent(new CustomEvent(SKETCH_PANEL_EVENT, { detail: { id: `sketch:${p.sketch}`, params: p } }));
 }
 
-type Tool = "select" | "line" | "box" | "circle" | "arc" | "point" | "dimension" | "ellipse" | "text" | "trim" | "extend" | "fillet" | "chamfer";
+type Tool = "select" | "line" | "box" | "circle" | "arc" | "point" | "dimension" | "ellipse" | "text" | "slot" | "polygon" | "trim" | "extend" | "fillet" | "chamfer";
 // Batch 20 item B (Niulang D0161): E ellipse, W words (text), T trim, X extend, R round (fillet), H chamfer; with a
 // selection O offset, M mirror, N pattern (asked in place); G picks a body edge in 3D to project (D0125).
-const TOOL_KEYS: Record<string, Tool> = { l: "line", b: "box", c: "circle", a: "arc", p: "point", k: "dimension", e: "ellipse", w: "text", t: "trim", x: "extend", r: "fillet", h: "chamfer" };
-const TOOL_WORDS: Record<Tool, string> = { select: "Select", line: "Line", box: "Box", circle: "Circle", arc: "Arc", point: "Point", dimension: "Dimension", ellipse: "Ellipse", text: "Text", trim: "Trim", extend: "Extend", fillet: "Fillet", chamfer: "Chamfer" };
+const TOOL_KEYS: Record<string, Tool> = { l: "line", b: "box", c: "circle", a: "arc", p: "point", k: "dimension", e: "ellipse", w: "text", t: "trim", x: "extend", r: "fillet", h: "chamfer", s: "slot", y: "polygon" };
+const TOOL_WORDS: Record<Tool, string> = { select: "Select", line: "Line", box: "Box", circle: "Circle", arc: "Arc", point: "Point", dimension: "Dimension", ellipse: "Ellipse", text: "Text", trim: "Trim", extend: "Extend", fillet: "Fillet", chamfer: "Chamfer", slot: "Slot", polygon: "Polygon" };
 /** The drawing tools first in the strip; the editing tools after them. */
-const DRAW_TOOLS: Tool[] = ["line", "box", "circle", "arc", "ellipse", "point", "text", "dimension"];
+const DRAW_TOOLS: Tool[] = ["line", "box", "circle", "arc", "slot", "polygon", "ellipse", "point", "text", "dimension"];
 const EDIT_TOOLS: Tool[] = ["trim", "extend", "fillet", "chamfer"];
 const TOOL_HELP: Record<Tool, string> = {
   select: "Click to select (Shift adds), drag a point to move it; ? constrains what's selected",
@@ -40,6 +40,8 @@ const TOOL_HELP: Record<Tool, string> = {
   box: "Click one corner, then the opposite one",
   circle: "Click the centre, then a point on the circle",
   arc: "Click the centre, the start, then the end (counter-clockwise)",
+  slot: "Click the centre of one round end, the centre of the other, then a point on its side",
+  polygon: "Click the centre, then a corner, then type how many sides",
   point: "Click to place a point",
   dimension: "Click a line (length), a circle (diameter), an arc (radius), or two points (distance)",
   ellipse: "Click the centre, the end of the long axis, then a point the short side passes",
@@ -72,6 +74,7 @@ export function SketchPanel({ sketch: id, item, support, title, onTitle, onClose
   const [size, setSize] = useState({ w: 0, h: 0 });
   const [strip, setStrip] = useState(() => { try { return localStorage.getItem("niulang.sketch.strip") !== "off"; } catch { return true; } });
   const [padLen, setPadLen] = useState("8");
+  const [cutIn, setCutIn] = useState(false); // a pocket instead of a pad
   const [error, setError] = useState<string>();
   const box = useRef<HTMLDivElement>(null);
   const svg = useRef<SVGSVGElement>(null);
@@ -232,6 +235,20 @@ export function SketchPanel({ sketch: id, item, support, title, onTitle, onClose
       if (pts.length < 2) return setClicks(pts);
       setClicks([]);
       await edit([{ op: "add", element: { type: "circle", center: pts[0]!, radius: Math.max(dist(pts[0]!, pts[1]!), 0.01) } }]);
+      return;
+    }
+    if (tool === "slot") {
+      if (pts.length < 3) return setClicks(pts);
+      setClicks([]);
+      const [a, b, side] = pts as [Vec2, Vec2, Vec2];
+      await edit([{ op: "slot", from: a, to: b, width: Math.max(2 * segDist(side, a, b, true), 0.01) }]);
+      return;
+    }
+    if (tool === "polygon") {
+      if (pts.length < 2) return setClicks(pts);
+      setClicks([]);
+      const [center, to] = pts as [Vec2, Vec2];
+      setAsk({ words: "Polygon: how many sides", value: "6", unit: "", make: (v) => [{ op: "polygon", center, to, sides: v }] });
       return;
     }
     if (tool === "ellipse") {
@@ -458,11 +475,26 @@ export function SketchPanel({ sketch: id, item, support, title, onTitle, onClose
     setView((v) => { const scale = Math.min(Math.max(v.scale * f, 0.05), 2000); return { scale, cx: at[0] - (px - size.w / 2) / scale, cy: at[1] + (py - size.h / 2) / scale }; });
   }
 
+  // The pad this sketch already makes: its users can be anything made from it (a loft, a sweep, a pocket).
+  const madeOf = (kind: "pad" | "pocket") => answer?.usedBy.map((u) => Object.values(s.trees).flatMap((t) => t.features).find((f) => f.feature.id === u.feature)?.feature).find((f) => f?.feature === kind);
+  const padOf = madeOf("pad"), pocketOf = madeOf("pocket");
+
+  async function pocket() {
+    const len = Number(padLen);
+    if (!answer || !(len > 0)) return setError("Cut: give a depth in mm");
+    const r = await s.run("Cutting…", () => pocketOf ? s.call("feature.edit", { feature: pocketOf.id, set: { type: "length", length: len } }) : s.call("feature.add", { item, feature: { feature: "pocket", sketch: answer.sketch.id, length: len } }));
+    if (!r) return;
+    const row = r.features.find((f) => f.feature.id === r.changed[0]);
+    if (row) setAnswer({ ...answer, usedBy: [...answer.usedBy.filter((u) => u.feature !== row.feature.id), { feature: row.feature.id, title: row.feature.title, ...(row.status.error ? { error: row.status.error } : { result: `volume ${r.tree.result?.volume?.toFixed(3) ?? "?"} mm³` }) }] });
+    await s.loadItems();
+    await s.reload(item);
+  }
+
   async function pad() {
     const len = Number(padLen);
     if (!answer || !(len > 0)) return setError("Pad: give a length in mm");
-    const users = answer.usedBy;
-    const r = await s.run("Padding…", () => s.call("pad", users[0] ? { item, feature: users[0].feature, sketch: answer.sketch, length: len } : { item, sketch: answer.sketch, length: len }));
+    const user = padOf;
+    const r = await s.run("Padding…", () => s.call("pad", user ? { item, feature: user.id, sketch: answer.sketch, length: len } : { item, sketch: answer.sketch, length: len }));
     if (!r) return;
     setAnswer({ ...answer, usedBy: [{ feature: r.feature.id, title: r.feature.title, result: `volume ${r.props.volume.toFixed(3)} mm³, ${r.props.faces} faces` }] });
     await s.loadItems();
@@ -595,7 +627,8 @@ export function SketchPanel({ sketch: id, item, support, title, onTitle, onClose
         <h3>Pad</h3>
         <div className="nl-actions">
           <input className="field-input" size={4} value={padLen} onChange={(e) => setPadLen(e.target.value)} aria-label="Pad length (mm)" /> mm
-          <button type="button" className="primary" disabled={!answer || status === "over" || status === "failed" || !!s.busy} onClick={() => void pad()}>{answer?.usedBy.length ? "Pad again" : "Pad"}</button>
+          <button type="button" className={`chip${cutIn ? " on" : ""}`} aria-pressed={cutIn} title="Cut the sketch into the part (a pocket), instead of padding it" onClick={() => setCutIn(!cutIn)}>Cut</button>
+          <button type="button" className="primary" disabled={!answer || status === "over" || status === "failed" || !!s.busy} onClick={() => void (cutIn ? pocket() : pad())}>{cutIn ? (pocketOf ? "Cut again" : "Cut in") : padOf ? "Pad again" : "Pad"}</button>
         </div>
         {answer?.usedBy.map((u) => <p key={u.feature} className="muted nl-small" data-testid="sketch-pad">{u.title}: {u.error ?? u.result ?? "pads this sketch"}</p>)}
         {error && <p className="nl-error nl-small" role="alert">{error}</p>}
@@ -820,6 +853,13 @@ function Rubber({ tool, clicks, cursor, toPx }: { tool: Tool; clicks: Vec2[]; cu
   if (first && tool === "line") shape = <line x1={toPx(clicks.at(-1)!)[0]} y1={toPx(clicks.at(-1)!)[1]} x2={cx} y2={cy} />;
   if (first && tool === "box") shape = <rect x={Math.min(first[0], cx)} y={Math.min(first[1], cy)} width={Math.abs(cx - first[0])} height={Math.abs(cy - first[1])} />;
   if (first && tool === "circle") shape = <circle cx={first[0]} cy={first[1]} r={Math.hypot(cx - first[0], cy - first[1])} />;
+  if (first && tool === "slot") {
+    const e = clicks[1] ? toPx(clicks[1]) : ([cx, cy] as [number, number]);
+    const half = clicks[1] ? segDist([cx, cy], first, e, true) : 0;
+    shape = half < 0.5 ? <line x1={first[0]} y1={first[1]} x2={e[0]} y2={e[1]} />
+      : <><line x1={first[0]} y1={first[1]} x2={e[0]} y2={e[1]} /><circle cx={first[0]} cy={first[1]} r={half} /><circle cx={e[0]} cy={e[1]} r={half} /></>;
+  }
+  if (first && tool === "polygon") shape = <><circle cx={first[0]} cy={first[1]} r={Math.hypot(cx - first[0], cy - first[1])} /><line x1={first[0]} y1={first[1]} x2={cx} y2={cy} /></>;
   if (first && tool === "ellipse") {
     const r = clicks[1] ? Math.hypot(toPx(clicks[1])[0] - first[0], toPx(clicks[1])[1] - first[1]) : Math.hypot(cx - first[0], cy - first[1]);
     const ang = clicks[1] ? Math.atan2(toPx(clicks[1])[1] - first[1], toPx(clicks[1])[0] - first[0]) : Math.atan2(cy - first[1], cx - first[0]);

@@ -7,14 +7,16 @@
  * every key, no toolbar (Ben, 2026-11-26).
  */
 import { useEffect, useRef, useState } from "react";
-import type { Mate, Transform } from "@niulang/core";
+import { isCoupling, type Mate, mateNumbers, movedWith, type Transform } from "@niulang/core";
 import { showCombo } from "@zhinu/core";
 import { useKeymap } from "./keys.tsx";
 import type { DrawnArrow } from "./mate-state.ts";
 import { useNiulang } from "./state.tsx";
 
-const TYPE_WORD: Record<Mate["mate"], string> = { coincident: "coincident", distance: "distance", concentric: "concentric", insert: "insert", angle: "angle", ground: "ground" };
-const TYPE_ICON: Record<Mate["mate"], string> = { coincident: "▭", distance: "↕", concentric: "◎", insert: "⊙", angle: "∠", ground: "⏚" };
+const TYPE_WORD: Record<Mate["mate"], string> = { coincident: "coincident", distance: "distance", concentric: "concentric", insert: "insert", angle: "angle", ground: "ground", tangent: "tangent", width: "width", slot: "slot", gear: "gear", belt: "belt", rack: "rack and pinion", screw: "screw" };
+/** What Flip means for a type, said as it stands (Niulang 0243); the others are "as drawn" / "flipped". */
+const FLIP_WORD: Partial<Record<Mate["mate"], [string, string]>> = { gear: ["outside teeth", "ring gear, inside teeth"], belt: ["open belt", "crossed belt"], screw: ["right-hand thread", "left-hand thread"], tangent: ["outside", "inside"], rack: ["as drawn", "the other way"] };
+const TYPE_ICON: Record<Mate["mate"], string> = { coincident: "▭", distance: "↕", concentric: "◎", insert: "⊙", angle: "∠", ground: "⏚", tangent: "⌒", width: "↔", slot: "⊖", gear: "⚙", belt: "∞", rack: "⇄", screw: "⌇" };
 
 /** The first key of an action, as the index shows it. */
 function useKey() {
@@ -38,7 +40,8 @@ export function MateLayer({ host }: { host: React.RefObject<HTMLDivElement | nul
   }, [m.drawing, s.loaded]);
 
   // The ghost: the instances the proposal moves, where it would put them.
-  const moved = m.draft?.proposal.solve.moved.map((x) => x.instance) ?? [];
+  // A sub-assembly's parts go with it (Niulang 0243).
+  const moved = m.draft ? movedWith(s.model?.instances ?? [], m.draft.proposal.solve.moved.map((x) => x.instance)) : [];
   const ghostKey = m.draft ? JSON.stringify(moved.map((id) => m.draft!.proposal.solve.transforms[id])) : "";
   useEffect(() => {
     const ts = m.draft ? Object.fromEntries(moved.map((id) => [id, m.draft!.proposal.solve.transforms[id]!])) as Record<string, Transform> : undefined;
@@ -125,7 +128,7 @@ export function MatesSection() {
             <span className="muted">Type</span>
             <span className="nl-chips">
               {d.proposal.readings.map((r, i) => (
-                <button key={r.mate.mate} type="button" className={`chip${i === d.reading ? " on" : ""}`} onClick={() => i !== d.reading && m.nextReading()}>{TYPE_WORD[r.mate.mate]}</button>
+                <button key={r.mate.mate} type="button" className={`chip${i === d.reading ? " on" : ""}`} onClick={() => i !== d.reading && m.toReading(i)}>{TYPE_WORD[r.mate.mate]}</button>
               ))}
             </span>
             <span className="muted">Ends</span>
@@ -136,8 +139,11 @@ export function MatesSection() {
                 <GapInput value={d.mate.mate === "distance" ? (d.mate.offset ?? 0) : 0} inferred={d.mate.mate === "distance"} onSet={(v) => m.setGap(v)} />
               </>
             )}
+            {isCoupling(d.mate.mate) && <NumbersRow mate={d.mate} onSet={(p) => m.setNumbers(p)} />}
+            {d.mate.mate !== "width" && d.mate.mate !== "slot" && (<>
             <span className="muted">Flip</span>
-            <span>{d.mate.flip ? "flipped" : "as drawn"} <button type="button" className="mini" onClick={() => m.flip()}>Flip <kbd>{key("flipMate")}</kbd></button></span>
+            <span>{(FLIP_WORD[d.mate.mate] ?? ["as drawn", "flipped"])[d.mate.flip ? 1 : 0]} <button type="button" className="mini" onClick={() => m.flip()}>Flip <kbd>{key("flipMate")}</kbd></button></span>
+            </>)}
           </div>
           {d.proposal.question && <p className="nl-mate-question" data-testid="mate-question">{d.proposal.question}</p>}
           <h3>Why this type</h3>
@@ -162,10 +168,11 @@ export function MatesSection() {
           const c = a.solve.checks.find((k) => k.mate === x.id);
           return (
             <div key={x.id} className={`row nl-mate${x.state === "proposed" ? " nl-proposed" : ""}`} data-mate={x.id} data-state={x.state}>
-              <span aria-hidden>{TYPE_ICON[x.mate]}</span> {x.title} <span className="muted nl-small">{TYPE_WORD[x.mate]}{x.flip ? ", flipped" : ""}{x.mate === "distance" ? `, ${x.offset} mm` : ""}{x.suppressed ? ", suppressed" : ""}</span>
+              <span aria-hidden>{TYPE_ICON[x.mate]}</span> {x.title} <span className="muted nl-small">{TYPE_WORD[x.mate]}{x.flip && !isCoupling(x.mate) ? ", flipped" : ""}{x.mate === "distance" ? `, ${x.offset} mm` : isCoupling(x.mate) && x.state === "proposed" ? `, ${mateNumbers(x)}` : ""}{x.suppressed ? ", suppressed" : ""}</span>
               {x.state === "proposed" && <span className="badge badge-unverified">proposed by {x.provenance.by}</span>}
               {c && !c.holds && <span className="badge badge-disputed">misses {c.missMm.toFixed(2)} mm</span>}
               {x.reason && <div className="muted nl-small">{x.reason}</div>}
+              {isCoupling(x.mate) && x.state === "kept" && <div className="nl-mate-kv"><NumbersRow mate={x} onSet={(p) => m.edit(x.id, p)} /></div>}
               <div className="nl-actions">
                 {/* A proposed mate is kept or dropped on its row in Items, not here (Zhinü D0380, Niulang D0132). */}
                 {x.state === "proposed" ? (
@@ -198,6 +205,28 @@ export function MatesSection() {
           </div>
         )}
       </section>
+    </>
+  );
+}
+
+/** A coupling's numbers (Niulang 0243): the teeth of both wheels, or how far it goes per turn. Never guessed: empty until known. */
+function NumbersRow({ mate, onSet }: { mate: Pick<Mate, "mate" | "title"> & { ratio?: [number, number]; lead?: number }; onSet(p: { ratio?: [number, number]; lead?: number }): void }) {
+  const wheels = mate.mate === "gear" || mate.mate === "belt";
+  const now = wheels ? (mate.ratio ? mate.ratio.map((x) => +x.toFixed(4)).join(" : ") : "") : mate.lead ? `${+mate.lead.toFixed(4)}` : "";
+  const [text, setText] = useState(now);
+  useEffect(() => setText(now), [now]);
+  const set = () => {
+    if (text.trim() === now) return;
+    const n = text.split(wheels ? /\s*[:/x×,]\s*|\s+/ : /\s+/).filter(Boolean).map(Number);
+    if (wheels ? n.length === 2 && n.every((x) => x > 0) : n[0]! > 0) onSet(wheels ? { ratio: [n[0]!, n[1]!] } : { lead: n[0]! });
+  };
+  const label = mate.mate === "gear" ? "Teeth" : mate.mate === "belt" ? "Teeth or Ø" : "Travel";
+  return (
+    <>
+      <span className="muted">{label}</span>
+      <form onSubmit={(e) => { e.preventDefault(); set(); }} className="nl-gap">
+        <input aria-label={wheels ? `${label}, first : second` : "Travel per turn in mm"} value={text} onChange={(e) => setText(e.target.value)} onBlur={set} size={8} placeholder={wheels ? "20 : 40" : undefined} title={wheels ? `Teeth (or pitch diameters) in the order of ${mate.title}; press Enter` : mate.mate === "screw" ? "mm per turn: the pitch of a single-start thread; press Enter" : "mm per turn: π × the pinion's pitch diameter; press Enter"} />{wheels ? "" : " mm a turn"}
+      </form>
     </>
   );
 }

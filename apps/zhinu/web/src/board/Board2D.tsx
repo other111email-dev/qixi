@@ -283,6 +283,7 @@ export function Board2D({ board, side, visible, highlight, background, grid, hig
       }}
       onPointerMove={(e) => {
         const p = local(e);
+        viewer.emitPointer(toBoard(p.x, p.y));
         if (tool && toolPointer.current === e.pointerId) return tool.move?.(toBoard(p.x, p.y), e);
         const prev = pointers.current.get(e.pointerId);
         if (tool && !prev) tool.hover?.(toBoard(p.x, p.y));
@@ -328,6 +329,7 @@ export function Board2D({ board, side, visible, highlight, background, grid, hig
         if (toolPointer.current === e.pointerId) (toolPointer.current = undefined), tool?.cancel?.();
       }}
       onPointerLeave={() => {
+        viewer.emitPointer(undefined);
         if (pointers.current.size) return;
         setHover(undefined);
         onHover(undefined);

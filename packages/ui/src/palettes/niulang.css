@@ -26,6 +26,14 @@
   --bad: #b3203a;
   --warn: #7f5f00;
   --agent-ink: #0c766e;
+  /* One colour per person on a shared cell (Zhinü D0524), and the text on it; the name is always beside it. */
+  --person-ink: #ffffff;
+  --person-1: #1d62c9;
+  --person-2: #b8206f;
+  --person-3: #2c7331;
+  --person-4: #7336bd;
+  --person-5: #a63a16;
+  --person-6: #55606f;
   /* The view cube (batch 18 item 12, Niulang D0140; docs/mockups/view-cube.html): the toy block's tints, deeper on hover, and the axes. */
   --block-top: #f6dfaa; --block-front: #f7c48f; --block-right: #c9dca8; --block-back: #c3d4ee; --block-other: #efe3c8;
   --hot-top: #f1cd7e; --hot-front: #f29a7a; --hot-right: #aed286; --hot-back: #9dbbea; --hot-other: #e4cfa2;
@@ -54,6 +62,13 @@
   --bad: #ff7b8c;
   --warn: #e6c84a;
   --agent-ink: #4fd1c5;
+  --person-ink: #1c1713;
+  --person-1: #7fb2ff;
+  --person-2: #ff8fc8;
+  --person-3: #7ed787;
+  --person-4: #c9a2ff;
+  --person-5: #ff9d7a;
+  --person-6: #b9c3d1;
   --block-top: #a8874b; --block-front: #b86e2c; --block-right: #6f8b4c; --block-back: #4d6688; --block-other: #5a4a38;
   --hot-top: #c29a50; --hot-front: #cc5a3c; --hot-right: #82a656; --hot-back: #5f80b4; --hot-other: #705b42;
   --bevel: #7a6040; --bevel-corner: #8f6f45; --hot-bevel: #c98a45;

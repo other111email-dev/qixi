@@ -26,7 +26,7 @@
  * - trigo.cpp RotatePoint: board = position + (x·cos + y·sin, y·cos − x·sin).
  *
  * Connector footprints: with the footprint's library text (the server reads
- * KiCad's installed library), the real footprint is embedded under the
+ * KiCad's library), the real footprint is embedded under the
  * schematic's library id, so F8 only assigns nets. Without it (the browser
  * preview, or a library that isn't installed) a placeholder outline is
  * written under `Zhinu_Starter:<name>`, which F8 swaps for the real one in
@@ -382,7 +382,7 @@ export function writeStarterPcb(b: StarterBoard, opts: StarterOptions = {}): { t
     const text = lib ? opts.footprint?.(lib) : undefined;
     const fp = lib && text ? embeddedFootprint(c, lib, text, o) : undefined;
     if (lib && text && !fp) warnings.push(`${c.ref}: couldn't read ${lib} from KiCad's library; placed as an outline`);
-    if (lib && !text && opts.footprint) warnings.push(`${c.ref}: ${lib} isn't available here (KiCad's footprint libraries aren't installed, or don't have it); placed as an outline with no pads, which Update PCB from Schematic in KiCad replaces`);
+    if (lib && !text && opts.footprint) warnings.push(`${c.ref}: ${lib} isn't available here (KiCad's footprint libraries aren't here, or don't have it); placed as an outline with no pads, which Update PCB from Schematic in KiCad replaces`);
     items.push(fp ?? placeholderFootprint(c, o));
   });
 
@@ -392,7 +392,7 @@ export function writeStarterPcb(b: StarterBoard, opts: StarterOptions = {}): { t
     const text = lib ? opts.footprint?.(lib) : undefined;
     const fp = lib && text ? embeddedFootprint(c, lib, text, o) : undefined;
     if (lib && text && !fp) warnings.push(`${c.ref}: couldn't read ${lib} from KiCad's library; placed as an outline`);
-    if (lib && !text && opts.footprint) warnings.push(`${c.ref}: ${lib} isn't available here (KiCad's footprint libraries aren't installed, or don't have it); placed as an outline with no pads, which Update PCB from Schematic in KiCad replaces`);
+    if (lib && !text && opts.footprint) warnings.push(`${c.ref}: ${lib} isn't available here (KiCad's footprint libraries aren't here, or don't have it); placed as an outline with no pads, which Update PCB from Schematic in KiCad replaces`);
     items.push(fp ?? placeholderFootprint(c, o));
   }
 

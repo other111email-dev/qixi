@@ -16,6 +16,7 @@ import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { Worker } from "node:worker_threads";
 import { type FaceFit, fitFaces, type StepMesh } from "@niulang/core";
+import { type MeshBody, type MeshSource, meshSourceOf, readMeshInThread } from "@zhinu/server/mesh-source";
 
 interface OcctResult {
   success: boolean;
@@ -39,24 +40,44 @@ export interface ReadStep {
   hash: string;
   meshes: StepMesh[];
   faces: FaceFit[];
+  /** The file is a mesh (STL, OBJ, 3MF; Niulang 0242): its triangles, whether it is closed, its volume. */
+  about?: MeshBody["about"];
 }
+type Parsed = Omit<ReadStep, "hash">;
 
 export const hashBytes = (b: Uint8Array) => createHash("sha256").update(b).digest("hex").slice(0, 16);
 
+/**
+ * What was read, by the file's hash (and a mesh's unit). Bounded twice, oldest out: 32 files, and their arrays together
+ * `CACHE_BYTES` (a mesh of the largest size taken, half a million triangles, is 12 to 40 MB; before Niulang 0242 only the count bounded it, and 32
+ * of those would be over 1 GB). The one just read always stays. Safe to drop: read again.
+ */
 const cache = new Map<string, ReadStep>();
+export const CACHE_FILES = 32;
+export const CACHE_BYTES = 256 * 1024 * 1024;
+const bytesOf = (r: Pick<ReadStep, "meshes">) => r.meshes.reduce((s, m) => s + [m.attributes.position.array, m.attributes.normal?.array, m.index.array].reduce<number>((n, a) => n + (a ? ((a as Partial<Float32Array>).byteLength ?? 8 * a.length) : 0), 0), 0);
+export function keepRead(c: Map<string, ReadStep>, key: string, r: ReadStep, maxFiles = CACHE_FILES, maxBytes = CACHE_BYTES): void {
+  c.set(key, r);
+  let total = [...c.values()].reduce((s, x) => s + bytesOf(x), 0);
+  for (const [k, x] of c) {
+    if (k === key || (c.size <= maxFiles && total <= maxBytes)) break;
+    total -= bytesOf(x);
+    c.delete(k);
+  }
+}
 
 /** The read itself, on whichever thread calls it (the worker, or here as the fallback). */
-export async function parseStep(bytes: Uint8Array): Promise<{ meshes: StepMesh[]; faces: FaceFit[] }> {
+export async function parseStep(bytes: Uint8Array): Promise<Parsed> {
   const o = await loadOcct();
   const r = o.ReadStepFile(bytes, null);
   if (!r.success) throw new Error("occt-import-js could not read this STEP file");
   return { meshes: r.meshes, faces: fitFaces(r.meshes) };
 }
 
-type Reply = { id: number; ok: true; meshes: StepMesh[]; faces: FaceFit[] } | { id: number; ok: false; error: string };
+type Reply = ({ id: number; ok: true } & Parsed) | { id: number; ok: false; error: string };
 let worker: Worker | undefined;
 let nextId = 0;
-const pending = new Map<number, { resolve(r: { meshes: StepMesh[]; faces: FaceFit[] }): void; reject(e: Error): void }>();
+const pending = new Map<number, { resolve(r: Parsed): void; reject(e: Error): void }>();
 /** Set once the worker failed to start (or died before its first answer): later reads run here without trying again. */
 let noWorker = false;
 /** The worker answered at least once: it loads on this host, so a later death is the file's doing, not the host's. */
@@ -103,7 +124,7 @@ function stepWorker(): Worker | undefined {
 }
 
 /** In the worker if there is one; a worker that died mid-read is not retried, the read runs here. */
-async function parseOffThread(bytes: Uint8Array): Promise<{ meshes: StepMesh[]; faces: FaceFit[] }> {
+async function parseOffThread(bytes: Uint8Array): Promise<Parsed> {
   const w = process.env.NIULANG_STEP_IN_THREAD === "1" ? undefined : stepWorker();
   const here = () => (reads.here++, parseStep(bytes));
   if (!w) return here();
@@ -124,27 +145,40 @@ async function parseOffThread(bytes: Uint8Array): Promise<{ meshes: StepMesh[]; 
   }
 }
 
+/** A triangle file (Niulang 0242): in its own thread, with a time limit; its faces come fitted. */
+async function parseMesh(bytes: Uint8Array, hash: string, source: MeshSource): Promise<Parsed> {
+  const b = await readMeshInThread(bytes, hash, source);
+  return { meshes: b.meshes, faces: fitFaces(b.meshes), about: b.about };
+}
+
 const inflight = new Map<string, Promise<ReadStep>>();
 
-/** Read and fit a STEP (bytes or a path). Same tessellation settings every time, so face numbering is stable for one file. */
+/** Read and fit a STEP (bytes or a path), or a mesh by its path (Niulang 0242). Same tessellation settings every time, so face numbering is stable for one file. */
 export async function readStep(src: string | Uint8Array): Promise<ReadStep> {
   const bytes = typeof src === "string" ? new Uint8Array(readFileSync(src)) : src;
+  return read(bytes, typeof src === "string" ? meshSourceOf(src) : undefined);
+}
+
+/** A mesh's bytes before they are a file in the knowledge base (the import). */
+export const readMeshBytes = (bytes: Uint8Array, source: MeshSource): Promise<ReadStep> => read(bytes, source);
+
+async function read(bytes: Uint8Array, source?: MeshSource): Promise<ReadStep> {
   const hash = hashBytes(bytes);
-  const hit = cache.get(hash);
+  const key = source ? `${hash} ${source.format} ${source.unit ?? ""}` : hash;
+  const hit = cache.get(key);
   if (hit) return hit;
   // The same file asked twice at once (Promise.all over bodies) is read once.
-  const going = inflight.get(hash);
+  const going = inflight.get(key);
   if (going) return going;
-  const p = parseOffThread(bytes).then(({ meshes, faces }) => {
-    const out = { hash, meshes, faces };
-    if (cache.size > 32) cache.delete(cache.keys().next().value!);
-    cache.set(hash, out);
+  const p = (source ? parseMesh(bytes, hash, source) : parseOffThread(bytes)).then((r) => {
+    const out: ReadStep = { hash, ...r };
+    keepRead(cache, key, out);
     return out;
   });
-  inflight.set(hash, p);
+  inflight.set(key, p);
   try {
     return await p;
   } finally {
-    inflight.delete(hash);
+    inflight.delete(key);
   }
 }

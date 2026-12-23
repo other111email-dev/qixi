@@ -7,6 +7,9 @@
   "description": "STEP reading shared by Zhinü and Niulang: occt-import-js (OpenCascade in WebAssembly, LGPL-2.1, a separate file loaded on first use) into meshes with their B-rep face ranges, and the STEP tree's parts (Zhinü D0066, D0222)",
   "exports": {
     ".": "./src/index.ts",
+    "./mesh": "./src/mesh.ts",
+    "./mesh-exact": "./src/mesh-exact.ts",
+    "./testing/meshes": "./src/testing/meshes.ts",
     "./testing": "./src/testing/solids.ts"
   },
   "scripts": {

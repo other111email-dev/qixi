@@ -109,7 +109,7 @@ describe("a body with history in the session", () => {
 
     a = await b.call("niulang.feature.suppress", { feature: "Mounting hole", suppressed: true });
     expect(status(a)).toEqual(["Plate:ok", "Boss:ok", "Mounting hole:suppressed", "Slot:ok", "Corners:ok", "Hole chamfer:failed"]);
-    expect(a.features.at(-1)!.status.error).toBe("Invalid edge link: ref-bracket-pocket-1-side-c (no face of the body has that name now)");
+    expect(a.features.at(-1)!.status.error).toBe("Invalid edge link: Mounting hole side c (no face of the body has that name now)");
     expect(a.refChanges.find((c) => c.ref === "ref-bracket-pocket-1-side-c")).toMatchObject({ change: "lost" });
     a = await b.call("niulang.feature.suppress", { feature: "Mounting hole", suppressed: false });
     expect(status(a).every((s) => s.endsWith(":ok"))).toBe(true);

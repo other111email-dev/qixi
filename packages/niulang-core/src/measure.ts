@@ -40,7 +40,8 @@ export function meshEdges(meshes: readonly StepMesh[], faces: readonly StepFace[
   for (const f of faces) {
     const m = meshes[f.mesh]!;
     const pos = m.attributes.position.array, idx = m.index.array;
-    for (let t = f.first; t <= f.last; t++) {
+    // A mesh body's face (Niulang 0242): only the triangles on its outline can have a side of another face.
+    for (let t = f.first; t <= (f.rim === undefined ? f.last : f.first + f.rim - 1); t++) {
       const k = [0, 1, 2].map((c) => {
         const i = idx[3 * t + c]! * 3;
         const p: Vec3 = [pos[i]!, pos[i + 1]!, pos[i + 2]!];

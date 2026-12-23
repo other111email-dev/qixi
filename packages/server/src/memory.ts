@@ -10,6 +10,8 @@ export interface ServerSocket {
   readonly readyState: number;
   readonly OPEN: number;
   send(data: string): void;
+  /** End the connection (a device signed out, Q0058); an in-process one has none. */
+  close?(): void;
   on(type: "message", fn: (raw: unknown) => void): void;
   on(type: "close", fn: () => void): void;
 }

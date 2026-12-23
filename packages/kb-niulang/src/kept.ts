@@ -18,11 +18,11 @@ type Params = Record<string, unknown> | undefined;
 export const NIULANG_WRITERS: Readonly<Record<string, true | ((p: Params) => boolean)>> = {
   // Parts and features (body.ts, handlers.ts).
   "feature.add": true, "feature.edit": true, "feature.rename": true, "feature.suppress": true, "feature.delete": true, "feature.move": true, "feature.decide": true,
-  "body.rollback": true, "body.recompute": true, pad: true, direct: true, "body.import": true, "step.import": true,
-  "ref.name": true, "ref.rename": true, "sketch.edit": true, "params.set": true, "colour.set": true,
+  "body.rollback": true, "body.recompute": true, pad: true, direct: true, "body.import": true, "step.import": true, "body.exact": (p) => !p?.try,
+  "ref.name": true, "ref.rename": true, "sketch.edit": true, "params.set": true, "colour.set": true, "tolerance.set": true,
   undo: true, redo: true,
   // Assemblies, mates, interfaces, library cells.
-  "assembly.create": true, "assembly.add": true, "assembly.supplied": true, "assembly.remove": true,
+  "assembly.create": true, "assembly.add": true, "assembly.supplied": true, "assembly.mirror": true, "assembly.remove": true,
   drive: (p) => !!p?.keep,
   "mate.add": true, "mate.edit": true, "mate.decide": true, "mate.remove": true,
   "interface.add": true, "library.place": true, "library.add": true,
@@ -34,7 +34,7 @@ export const NIULANG_WRITERS: Readonly<Record<string, true | ((p: Params) => boo
   "route.get": (p) => !!p?.sweep, "route.length": (p) => !!p?.apply,
   "route.set": true, "route.remove": true, "route.decide": true, "route.lengthDecide": true, "route.drive": true,
   // Drawings and draw-to-model.
-  "drawing.create": true, "drawing.edit": true, "drawing.dimension": true, "drawing.export": true, "draw.keep": true,
+  "drawing.create": true, "drawing.edit": true, "drawing.dimension": true, "drawing.view": true, "drawing.export": true, "draw.keep": true,
   // Files out (into the knowledge base's exports).
   "export.mesh": true, "export.dxf": true, "sheet.flat": (p) => p?.write !== false,
 };
@@ -46,11 +46,11 @@ export const NIULANG_WRITERS: Readonly<Record<string, true | ((p: Params) => boo
  * `item.get`, `assembly.get` and `body.get`.
  */
 export const NIULANG_READS: ReadonlySet<string> = new Set([
-  "items.list", "projects.list", "item.get", "assembly.get", "open", "body.get", "review.last", "review.before",
+  "items.list", "projects.list", "item.get", "assembly.get", "open", "body.get", "body.faces", "mesh.look", "review.last", "review.before",
   "sketch.list", "sketch.get", "sketch.solve",
   "measurements.get", "mates.get", "mate.hit", "mate.propose", "mate.suggest",
   "fit.check", "interface.propose", "across", "clash.check", "clash.sweep",
-  "params.get", "mass.get", "route.cables",
+  "params.get", "tolerance.get", "mass.get", "route.cables",
   "library.find", "library.uses",
   "drawing.get", "drawing.list", "draw.read", "draw.check", "intent.about",
 ]);

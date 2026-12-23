@@ -46,6 +46,7 @@ export function ClashSection() {
               {report.touching.map((c) => <div key={`${c.a}/${c.b}/${c.bodies.join("/")}`} className="row muted nl-small" data-touching={`${c.a}/${c.b}`}>{c.aAlias} and {c.bAlias}</div>)}
             </div>
           )}
+          {report.left && <p className="muted nl-small">{report.left.join(". ")}.</p>}
           {report.skipped.length > 0 && <p className="muted nl-small">Not checked: {report.skipped.map((x) => `${x.alias} (${x.why})`).join("; ")}</p>}
         </>
       )}

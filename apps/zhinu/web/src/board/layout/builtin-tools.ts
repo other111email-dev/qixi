@@ -6,7 +6,7 @@
  * schematic, propose placement, align / distribute, KiCad export with KiCad's DRC. PCB and IC alike;
  * Flip and Via-with-drill are PCB only. Each is a `registerLayoutTool` (tools.ts), like any later one.
  */
-import { attachedTracks, boxGeom, dragObstacles, followClearance, followGeometry, type FollowingTrack, type Geom, geomBox, type Instance, instanceBox, instancesIn, type NmPoint, type PlaceOp, topCell } from "@zhinu/board";
+import { attachedTracks, boxGeom, dragObstacles, followClearance, followGeometry, type FollowingTrack, type Geom, geomBox, type Instance, type Layout, instanceBox, instancesIn, type NmPoint, type PlaceOp, topCell } from "@zhinu/board";
 import { openHotkeyIndex } from "@qixi/workbench";
 import { runInChat } from "../../chat-queue.ts";
 import type { OverlayView } from "../api.ts";
@@ -60,7 +60,7 @@ function poly(g: CanvasRenderingContext2D, v: OverlayView, pts: { x: number; y: 
 
 // ---- Select (and drag to move) -------------------------------------------------------------------
 
-let press: { at: { x: number; y: number }; mode: "drag" | "box"; names: string[]; shapes: string[]; texts?: string[]; moved: boolean; alone?: boolean; follow?: FollowMemo } | undefined;
+let press: { at: { x: number; y: number }; mode: "drag" | "box"; names: string[]; shapes: string[]; texts?: string[]; moved: boolean; alone?: boolean; follow?: FollowMemo; /** The layout at the press (D0524). */ picked?: Layout } | undefined;
 /**
  * The tracks that follow a Drag, where they'd go (q1), their lines reshaped whole with the reshaped pieces checked
  * for clearance (s5). The lines and what they must keep clear of are worked out once per press (`memo`), the
@@ -94,10 +94,20 @@ let rubber: { a: { x: number; y: number }; b: { x: number; y: number } } | undef
 /** Where the pointer is (board mm): where M picks the selection up. */
 export let cursor = { x: 0, y: 0 };
 
-function movedPreview(ctx: ToolContext, names: string[], by: NmPoint): Map<string, Instance> {
+/** `picked`: the layout when they were picked up; with other people here (D0524) `by` counts from there, else from now. */
+function movedPreview(ctx: ToolContext, names: string[], by: NmPoint, picked?: Layout): Map<string, Instance> {
   const m = new Map<string, Instance>();
-  for (const i of topCell(ctx.layout()).instances) if (names.includes(i.name)) m.set(i.name, { ...i, at: { x: i.at.x + by.x, y: i.at.y + by.y } });
+  const from = pickedAt(ctx, names, picked);
+  for (const i of topCell(ctx.layout()).instances) {
+    const at = from?.[i.name] ?? i.at;
+    if (names.includes(i.name)) m.set(i.name, { ...i, at: { x: at.x + by.x, y: at.y + by.y } });
+  }
   return m;
+}
+/** Where the parts were when picked up, while other people are here (D0524). */
+function pickedAt(ctx: ToolContext, names: string[], picked: Layout | undefined): Record<string, NmPoint> | undefined {
+  if (!picked || !ctx.shared?.()) return undefined;
+  return Object.fromEntries(topCell(picked).instances.flatMap((i) => (names.includes(i.name) ? [[i.name, i.at]] : [])));
 }
 const delta = (ctx: ToolContext, a: { x: number; y: number }, b: { x: number; y: number }, free: boolean): NmPoint => {
   const p = ctx.snap(a, free), q = ctx.snap(b, free);
@@ -109,18 +119,19 @@ const delta = (ctx: ToolContext, a: { x: number; y: number }, b: { x: number; y:
  * whose tracks on the parts' pads follow, bent at 45° (KiCad's Drag, packages/board/src/layout/drag.ts). One edit,
  * so one undo step puts parts and tracks back.
  */
-function commitMove(ctx: ToolContext, names: string[], shapes: string[], by: NmPoint, texts: string[] = [], alone = false) {
+function commitMove(ctx: ToolContext, names: string[], shapes: string[], by: NmPoint, texts: string[] = [], alone = false, picked?: Layout) {
   textOffset = undefined;
   // The drop: the parts stay drawn where they went (preview) until the server's layout arrives, or an error clears it (e15, D0487).
   liveDrag.value = undefined;
   // Drag: the tracks that follow stay drawn where they go with the parts' preview (q1).
   // Selected tracks move whole with move_shape below, as the drag op leaves them (q1 review).
   liveTracks.value = !alone && names.length ? follow(ctx.layout(), names, shapes, by).tracks : undefined;
-  if (names.length && (by.x || by.y)) ctx.set({ preview: movedPreview(ctx, names, by) });
+  if (names.length && (by.x || by.y)) ctx.set({ preview: movedPreview(ctx, names, by, picked) });
+  const from = pickedAt(ctx, names, picked);
   const ops: PlaceOp[] = [];
   // Texts of parts that move anyway go with them; the others on their own.
   if (texts.length && (by.x || by.y)) ops.push(...textOps(ctx, { by }).filter((o) => o.op === "move_label" && !names.includes(o.name)));
-  if (names.length) ops.push({ op: alone ? "move" : "drag", names, by });
+  if (names.length) ops.push({ op: alone ? "move" : "drag", names, by, ...(from ? { from } : {}) });
   if (shapes.length) ops.push({ op: "move_shape", ids: shapes, by });
   if (!ops.length || (!by.x && !by.y)) return ctx.set({ preview: undefined });
   void ctx.edit(ops, alone ? "moved in the layout view" : "dragged in the layout view");
@@ -198,7 +209,7 @@ registerLayoutTool({
         }
         const locked = names.filter((n) => topCell(ctx.layout()).instances.find((i) => i.name === n)?.locked);
         // Ctrl (⌘ on a Mac) at the press: Move alone; else Drag (D0499, the schematic's gesture, D0457).
-        press = { at: p, mode: "drag", names: names.filter((n) => !locked.includes(n)), shapes, moved: false, alone: e.ctrlKey || !!e.metaKey };
+        press = { at: p, mode: "drag", names: names.filter((n) => !locked.includes(n)), shapes, moved: false, picked: ctx.layout(), alone: e.ctrlKey || !!e.metaKey };
         if (locked.length && inst && locked.includes(inst)) ctx.set({ note: `${locked.join(", ")} locked: L unlocks` });
         if (inst) editor.viewer().highlight([inst]);
         return true;
@@ -218,7 +229,7 @@ registerLayoutTool({
       // A move repaints the overlays over the kept board image, no React render (e15, D0487).
       else if (press.mode === "drag" && press.moved && press.names.length + press.shapes.length) {
         const by = delta(ctx, press.at, p, e.altKey);
-        liveDrag.value = movedPreview(ctx, press.names, by);
+        liveDrag.value = movedPreview(ctx, press.names, by, press.picked);
         // A plain drag: the tracks on the parts' pads follow (q1); which ones is worked out once per press.
         if (press.alone || !press.names.length) liveTracks.value = undefined;
         else {
@@ -235,7 +246,7 @@ registerLayoutTool({
       press = undefined;
       if (!pr) return;
       if (pr.mode === "drag") {
-        if (pr.moved && !ctx.viewOnly?.()) commitMove(ctx, pr.names, pr.shapes, delta(ctx, pr.at, p, e.altKey), pr.texts ?? [], pr.alone);
+        if (pr.moved && !ctx.viewOnly?.()) commitMove(ctx, pr.names, pr.shapes, delta(ctx, pr.at, p, e.altKey), pr.texts ?? [], pr.alone, pr.picked);
         return;
       }
       rubber = undefined;
@@ -280,6 +291,8 @@ export function pickableInstance(db: ReturnType<ToolContext["layout"]>, i: Insta
 // follows the pointer, a click puts it down. Not on the strip: the gesture on a part does the same ------------------
 
 let moveFrom: { x: number; y: number } | undefined;
+/** The layout when Move / Drag picked the selection up (D0524). */
+let movePicked: Layout | undefined;
 /** The Drag command's tracks on the selection's pads, worked out once when it starts (q1). */
 let moveAttached: FollowMemo | undefined;
 /** M / G's click is a drop: stopping the tool then keeps the dropped preview (e15, D0487). */
@@ -294,6 +307,7 @@ for (const [id, title, words] of [["move", "Move alone (or Ctrl+drag a part)", [
     disabled: needSel,
     start(ctx) {
       moveFrom = cursor;
+      movePicked = ctx.layout();
       if (!unlockedSel(ctx).length && !ctx.state().shapes.length) {
         ctx.toast("The selected parts are locked: L unlocks them");
         ctx.done();
@@ -301,6 +315,7 @@ for (const [id, title, words] of [["move", "Move alone (or Ctrl+drag a part)", [
     },
     stop(ctx) {
       moveFrom = undefined;
+      movePicked = undefined;
       moveAttached = undefined;
       if (!pendingDrop) liveTracks.value = undefined;
       if (liveDrag.value) (liveDrag.value = undefined), ctx.repaint();
@@ -312,7 +327,7 @@ for (const [id, title, words] of [["move", "Move alone (or Ctrl+drag a part)", [
         cursor = p;
         if (!moveFrom) return;
         const by = delta(ctx, moveFrom, p, false);
-        liveDrag.value = movedPreview(ctx, unlockedSel(ctx), by);
+        liveDrag.value = movedPreview(ctx, unlockedSel(ctx), by, movePicked);
         // Move alone: no tracks follow (a hover of the Drag tool before may have left some; q1 review).
         if (id === "drag") {
           const f = follow(ctx.layout(), unlockedSel(ctx), ctx.state().shapes, by, moveAttached);
@@ -326,7 +341,7 @@ for (const [id, title, words] of [["move", "Move alone (or Ctrl+drag a part)", [
         const by = delta(ctx, moveFrom, p, e.altKey);
         moveFrom = undefined;
         pendingDrop = true; // done() stops the tool: the dropped preview stays until the server answers
-        commitMove(ctx, unlockedSel(ctx), ctx.state().shapes, by, [], id === "move");
+        commitMove(ctx, unlockedSel(ctx), ctx.state().shapes, by, [], id === "move", movePicked);
         ctx.done();
         pendingDrop = false;
         return true;

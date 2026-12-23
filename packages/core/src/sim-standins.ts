@@ -166,10 +166,11 @@ const STAND_INS: StandIn[] = [
         lines: [`${name} ${inp} ${gnd} ${out} ${sub}`],
         models: [
           [
-            `.subckt ${sub} in gnd out`,
+            // `com`, not `gnd`: ngspice ties a subcircuit port called gnd to node 0, wrong when the pin is lifted (batch 43 l3).
+            `.subckt ${sub} in com out`,
             "* Zhinü stand-in: linear regulator, fixed output with dropout",
-            "Rq in gnd 1e6",
-            `Bo oi gnd V = min(${p["vout"]}, max(v(in,gnd) - ${p["dropout"]}, 0))`,
+            "Rq in com 1e6",
+            `Bo oi com V = min(${p["vout"]}, max(v(in,com) - ${p["dropout"]}, 0))`,
             "Ro oi out 0.1",
             ".ends",
           ].join("\n"),
@@ -354,9 +355,9 @@ const STAND_INS: StandIn[] = [
       const per = 1 / f;
       const tr = Math.min(rise, per / 20);
       const sub = `zhinu_osc_${n(name)}`;
-      const ports = ["out", "gnd", ...(vcc !== undefined ? ["vcc"] : []), ...(en !== undefined ? ["en"] : [])];
-      const high = vcc !== undefined ? "v(vcc,gnd)" : String(p["vhigh"]);
-      const enable = en !== undefined ? ` * u(v(en,gnd) - 0.5*${vcc !== undefined ? "v(vcc,gnd)" : String(p["vhigh"])})` : "";
+      const ports = ["out", "com", ...(vcc !== undefined ? ["vcc"] : []), ...(en !== undefined ? ["en"] : [])];
+      const high = vcc !== undefined ? "v(vcc,com)" : String(p["vhigh"]);
+      const enable = en !== undefined ? ` * u(v(en,com) - 0.5*${vcc !== undefined ? "v(vcc,com)" : String(p["vhigh"])})` : "";
       return {
         lines: [`${name} ${[out, gnd, ...(vcc !== undefined ? [vcc] : []), ...(en !== undefined ? [en] : [])].join(" ")} ${sub}`],
         models: [
@@ -364,9 +365,9 @@ const STAND_INS: StandIn[] = [
             `.subckt ${sub} ${ports.join(" ")}`,
             `* Zhinü stand-in: clock oscillator, ${spiceSi(f)}Hz square wave`,
             `Vclk clk 0 PULSE(0 1 0 ${tr.toExponential(3)} ${tr.toExponential(3)} ${(per / 2 - tr).toExponential(6)} ${per.toExponential(6)})`,
-            `Bo oi gnd V = v(clk) * ${high}${enable}`,
+            `Bo oi com V = v(clk) * ${high}${enable}`,
             "Ro oi out 10",
-            ...(vcc !== undefined ? ["Rq vcc gnd 10k"] : []),
+            ...(vcc !== undefined ? ["Rq vcc com 10k"] : []),
             ".ends",
           ].join("\n"),
         ],

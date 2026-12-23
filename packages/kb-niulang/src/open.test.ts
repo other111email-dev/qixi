@@ -17,7 +17,8 @@ import { type Actor, connectSession, type Methods } from "@zhinu/core";
 import { newKbFiles } from "@zhinu/kb";
 import { serve } from "@zhinu/server";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { compose, openHandler } from "./open.ts";
+import { compose } from "@niulang/core";
+import { openHandler } from "./open.ts";
 import { NIULANG_ADDON_ID, niulangAddon } from "./session-addon.ts";
 import { NIULANG_TOOLS } from "./tools.ts";
 
@@ -129,7 +130,7 @@ describe("following the nesting (fake knowledge base)", () => {
   it("stops at a cell that contains itself, and says where", async () => {
     const kb: Record<string, AssemblyView> = { a: asm("a", [["b", "assembly"]]), b: asm("b", [["a", "assembly"], ["p", "mechanical"]]) };
     const h = openHandler({
-      root: tmpdir(), kindOf: async (i) => (kb[i] ? "assembly" : "mechanical"), hasTree: async () => false,
+      root: tmpdir(), kindOf: async (i) => (kb[i] ? "assembly" : "mechanical"), hasTree: async () => false, mates: async () => [],
       itemGet: async (p) => view(p.item, "mechanical"), assemblyGet: async (p) => kb[p.item]!, bodyGet: async () => { throw new Error("no tree"); },
       mesh: async () => undefined,
     });

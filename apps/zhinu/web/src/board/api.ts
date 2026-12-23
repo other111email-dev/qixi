@@ -29,6 +29,9 @@ export interface BoardPick {
   net?: string;
 }
 
+/** Marker sources that aren't something being shown to this person: other people's selections (D0524; the edge marker and Go to leave them out). */
+export const PEOPLE_MARKS = "people:";
+
 /** Where a marker sits: on a pad (by `padKey`, e.g. "U3.7") or at a board point (mm) on one side. */
 export type BoardAnchor = { pad: string } | { point: Point; side?: Side };
 
@@ -105,6 +108,7 @@ export function createBoardViewer(id: string) {
   let state: State = { serial: 0, highlight: [], markers: {}, overlays: [] };
   const subs = new Set<() => void>();
   const picks = new Set<(p: BoardPick) => void>();
+  const pointerFns = new Set<(p: Point | undefined) => void>();
   const set = (patch: Partial<State>) => {
     state = { ...state, ...patch };
     for (const f of subs) f();
@@ -154,7 +158,7 @@ export function createBoardViewer(id: string) {
     markerPoints(): Point[] {
       const b = state.board;
       if (!b) return [];
-      return Object.entries(state.markers).filter(([k]) => !k.startsWith("pills:")).flatMap(([, ms]) => ms).flatMap((m) => anchorPoint(b, m.at)?.point ?? []);
+      return Object.entries(state.markers).filter(([k]) => !k.startsWith("pills:") && !k.startsWith(PEOPLE_MARKS)).flatMap(([, ms]) => ms).flatMap((m) => anchorPoint(b, m.at)?.point ?? []);
     },
     /** A whole-board STEP file for the 3D view's real look. */
     openStep(name: string, data: Uint8Array) {
@@ -166,6 +170,14 @@ export function createBoardViewer(id: string) {
     onPick(fn: (p: BoardPick) => void): () => void {
       picks.add(fn);
       return () => void picks.delete(fn);
+    },
+    /** The pointer over the 2D board (board mm), or undefined when it leaves; for the other people here (D0524). */
+    onPointer(fn: (p: Point | undefined) => void): () => void {
+      pointerFns.add(fn);
+      return () => void pointerFns.delete(fn);
+    },
+    emitPointer(p: Point | undefined) {
+      for (const f of pointerFns) f(p);
     },
     /** Called by the views when something is clicked. */
     emitPick(p: BoardPick) {

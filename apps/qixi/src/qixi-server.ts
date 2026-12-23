@@ -22,7 +22,8 @@ import { extname, join, normalize, relative, resolve, sep } from "node:path";
 import { kbFile, sendKbFile } from "@niulang/kb";
 import { niulangAddon } from "@niulang/kb/session-addon";
 import { pruneCacheFolders } from "./cache-folders.ts";
-import { attachSession, isInside, defaultRoots, defaultKb, handleApi, type HostOptions, isLocal, localHost, type Session } from "@zhinu/server";
+import { attachSession, mayReadKbFile, isInside, defaultRoots, defaultKb, handleApi, type HostOptions, type Session } from "@zhinu/server";
+import { serverMode, type ServerMode } from "@zhinu/server/server-mode";
 import { type EarlyServer, listenEarly, PORT_FALLBACK_CODES } from "./qixi-listen.ts";
 
 export { PORT_FALLBACK_CODES };
@@ -41,6 +42,13 @@ export interface QixiOptions {
   dist?: { zhinu?: string; niulang?: string };
   /** When `port` is taken: listen on a free port instead of failing (the installed Qixi, Q0051: 5173 first). */
   portFallback?: boolean;
+  /**
+   * Everyone signs in (Q0058): the installed Qixi, a Qixi behind a proxy. Default: $QIXI_SIGN_IN=1. `session.gate` then
+   * has the token for `server.json` and the one-time link for this computer's own window.
+   */
+  signIn?: boolean;
+  /** Server mode (Q0059): settings of `serverMode()`; default: read from the environment (QIXI_SERVER=1). */
+  server?: ServerMode;
   /** Passed to the session (the desktop app's OS keychain for distributor keys, D0101). */
   host?: Omit<HostOptions, "addons" | "workspace">;
   /**
@@ -121,8 +129,7 @@ function builtPages(dist: { zhinu: string; niulang: string }, workspace: string,
     niulang: (req, res) => {
       const path = new URL(req.url ?? "/", "http://localhost").pathname;
       if (path.startsWith("/kb-file/")) {
-        // The workspace's files (STEP for the 3D view), for this computer only, like the session and its API.
-        if (!isLocal(req)) return notFound(res);
+        // The workspace's files (STEP for the 3D view), for whom the gate let in; mayReadKbFile has checked the path.
         const abs = kbFile(workspace, path.slice("/kb-file/".length));
         if (!abs) return notFound(res);
         return sendKbFile(req, res, abs); // ETag / 304, a mesh by its STEP hash cacheable for good (batch 41 m1)
@@ -177,6 +184,9 @@ export function appFor(pathname: string): "zhinu" | "niulang" {
 }
 
 export async function startQixiServer(opts: QixiOptions = {}): Promise<QixiServer> {
+  const server = opts.server ?? serverMode(process.env, { program: REPO });
+  if (server && opts.signIn === false) throw new Error("A Qixi server never runs without sign-in (QIXI_SERVER=1, Q0059)");
+  if (server && (opts.pages ?? true) === true) throw new Error("A server serves built pages only (QIXI_PAGES=built), never Vite's dev mode (Q0059)");
   const workspace = opts.workspace ?? (process.env["ZHINU_KB"] || process.env["ZHINU_WORKSPACE"]) ?? defaultKb();
   // Both apps' configs read the workspace from here (Niulang's vite.config, its /kb-file).
   process.env["ZHINU_KB"] = workspace;
@@ -185,20 +195,19 @@ export async function startQixiServer(opts: QixiOptions = {}): Promise<QixiServe
   const closers: (() => Promise<void>)[] = [];
   const mode: PagesMode = opts.pages === "built" ? "built" : (opts.pages ?? true) ? "dev" : "none";
 
+  const signIn = !!server || (opts.signIn ?? process.env["QIXI_SIGN_IN"] === "1");
+
   // Listen first (Q0053): the port answers now; requests wait in `early` until the server is ready below.
-  const early = opts.early ?? (await listenEarly({ port: opts.port ?? Number(process.env["QIXI_PORT"] ?? 5173), ...(opts.portFallback ? { portFallback: true } : {}) }));
+  const early = opts.early ?? (await listenEarly({ port: opts.port ?? Number(process.env["QIXI_PORT"] ?? 5173), ...(opts.portFallback ? { portFallback: true } : {}), ...(signIn ? { quiet: true } : {}), ...(server ? { only: server.host } : {}) }));
   const http = early.http;
   const handler = (req: IncomingMessage, res: ServerResponse) => {
     const path = new URL(req.url ?? "/", "http://localhost").pathname;
     // So scripts/qixi-server.sh can tell this from an older Zhinü-only server on the same port.
     res.setHeader("x-qixi-server", "1");
     res.setHeader("x-qixi-pages", mode);
-    // DNS rebinding (batch 40 review rq): from this computer, only under its own names (localhost, 127.0.0.1, [::1]).
-    // A page of another site whose name points at 127.0.0.1 could otherwise read /api/*, /kb-file/* and the pages.
-    if (isLocal(req) && !localHost(req.headers.host)) {
-      res.writeHead(403, { "content-type": "text/plain" });
-      return res.end("Refused: Qixi answers only under localhost / 127.0.0.1 on this computer\n");
-    }
+    // Who may connect (Q0058). The gate has answered for the others already, except for requests that waited for the
+    // server to be ready (qixi-listen.ts hands those over directly).
+    if (session!.gate!.answers(req, res)) return;
     const notFound = () => {
       res.writeHead(404, { "content-type": "text/plain" });
       res.end("Not found\n");
@@ -207,6 +216,7 @@ export async function startQixiServer(opts: QixiOptions = {}): Promise<QixiServe
       res.writeHead(302, { location: NIULANG_BASE });
       return res.end();
     }
+    if (path.startsWith("/kb-file/") && !mayReadKbFile(workspace, req, path)) return notFound();
     if (!zhinu && !niulang) {
       // No pages: the session's API only.
       if (handleApi(roots, req, res)) return;
@@ -235,7 +245,8 @@ export async function startQixiServer(opts: QixiOptions = {}): Promise<QixiServe
   const nl = niulangAddon();
   try {
     // One session for both apps, with Niulang's add-on (gated like any add-on, D0127).
-    session = attachSession(http, roots, { ...opts.host, workspace, addons: [nl] });
+    session = attachSession(http, roots, { ...opts.host, workspace, addons: [nl], signIn, ...(server ? { server } : {}) });
+    session.gate!.headers = { "x-qixi-server": "1", "x-qixi-pages": mode };
 
     if (opts.pages === "built") {
       const built = builtPages({ zhinu: opts.dist?.zhinu ?? BUILT.zhinu, niulang: opts.dist?.niulang ?? BUILT.niulang }, workspace, roots);

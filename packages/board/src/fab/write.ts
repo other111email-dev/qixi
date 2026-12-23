@@ -37,7 +37,7 @@ export interface FabWriteResult {
 export function padlessNote(board: { footprints: readonly { pads: readonly unknown[]; dnp?: boolean; libId?: string; refdes: string }[] }): string | undefined {
   const padless = board.footprints.filter((f) => f.pads.length === 0 && !f.dnp && f.libId?.startsWith("Zhinu_Starter:"));
   if (!padless.length) return undefined;
-  return `${padless.length} part${padless.length === 1 ? " has" : "s have"} no pads, so no copper here: ${padless.slice(0, 12).map((f) => f.refdes).join(", ")}${padless.length > 12 ? ", …" : ""}. Their footprints weren't found when the layout was made (KiCad's footprint libraries aren't installed here, or don't have them): give them footprints that exist and update the layout before ordering.`;
+  return `${padless.length} part${padless.length === 1 ? " has" : "s have"} no pads, so no copper here: ${padless.slice(0, 12).map((f) => f.refdes).join(", ")}${padless.length > 12 ? ", …" : ""}. Their footprints weren't found when the layout was made (KiCad's footprint libraries aren't here, or don't have them): give them footprints that exist and update the layout before ordering.`;
 }
 
 export function writeFabFiles(db: Layout, opts: GerberWriteOptions = {}): FabWriteResult {

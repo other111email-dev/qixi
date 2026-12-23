@@ -22,7 +22,7 @@ import type { Edge2, FlatEdge, FlatSection, SheetPiece } from "./sheet-metal.ts"
 import type { RouteSegment } from "./route.ts";
 
 /** Bumped when a message below changes shape (Zhinü D0013); a worker says which it speaks in `info`. */
-export const ENGINE_PROTOCOL_VERSION = 10; // 10: `flatPattern` takes `body` + `sections` (cut-outs made after the sheet features unfolded from the finished body, Niulang D0207; batch 22 item L); 9: `build` takes `sheet` steps and `flatPattern` (sheet metal, Niulang D0185, D0186; batch 21 item G); 8: `hlr` (hidden-line views for drawings, Niulang D0174; batch 20 item E, renumbered at the merge); 7: `mass` (centre of mass, inertia) and `faceOutline` (a flat face's edges, for DXF) (Niulang D0166, D0167); 6: `build` timings and its prefix cache, `forget` (Niulang D0113; "4" on niulang-speed's branch, renumbered at the batch-16 merge); 5: body edges in sketches: `build` takes `project` (EdgeProjection) and answers `sketches` (re-solved pad/pocket sketches) and `projected`; a pad/pocket step's prism takes every region of its sketch (Niulang D0093, D0095; "4" on sketch-regions' branch, renumbered at the batch-16 merge); 4: `load` (a STEP as a shape) and `overlap` (where placed shapes overlap: BRepAlgoAPI_Common volume, BRepExtrema distance; Niulang D0090); 2: `build` (a body's features in order, Niulang D0031, D0034); 3: `imported` and `direct` steps (D0049)
+export const ENGINE_PROTOCOL_VERSION = 13; // 13: `build`'s lofts to a point, along guides and leaving square; sweeps along several sketches or points, twisting, growing or following a guide; pads and pockets `onto` a curved face; thickens of a loose surface, both ways or as an offset surface; trims that `extend` (Niulang 0241; batch 43 n10); 12: `build`'s pads and pockets to the next or a chosen face and tapered, whole-body direct edits and patterns, planes and axes by picked faces and edges, a boolean join that starts a body, failures that name the edge or face (Niulang 0240; batch 43 n9); 11: `hlr` views take `cuts` (section planes, broken-out pockets) and answer `faces`, the cut material to hatch (Niulang 0245; batch 43 n3); 10: `flatPattern` takes `body` + `sections` (cut-outs made after the sheet features unfolded from the finished body, Niulang D0207; batch 22 item L); 9: `build` takes `sheet` steps and `flatPattern` (sheet metal, Niulang D0185, D0186; batch 21 item G); 8: `hlr` (hidden-line views for drawings, Niulang D0174; batch 20 item E, renumbered at the merge); 7: `mass` (centre of mass, inertia) and `faceOutline` (a flat face's edges, for DXF) (Niulang D0166, D0167); 6: `build` timings and its prefix cache, `forget` (Niulang D0113; "4" on niulang-speed's branch, renumbered at the batch-16 merge); 5: body edges in sketches: `build` takes `project` (EdgeProjection) and answers `sketches` (re-solved pad/pocket sketches) and `projected`; a pad/pocket step's prism takes every region of its sketch (Niulang D0093, D0095; "4" on sketch-regions' branch, renumbered at the batch-16 merge); 4: `load` (a STEP as a shape) and `overlap` (where placed shapes overlap: BRepAlgoAPI_Common volume, BRepExtrema distance; Niulang D0090); 2: `build` (a body's features in order, Niulang D0031, D0034); 3: `imported` and `direct` steps (D0049)
 
 export type ShapeId = string;
 
@@ -49,8 +49,7 @@ export interface EngineInfo {
 /**
  * How far and which way to pad, after FreeCAD's `PartDesign::Pad` (FreeCAD
  * 1.1.4 src/Mod/PartDesign/App/FeaturePad.cpp, `Pad::Pad`, property names
- * SideType / Length / Length2 / Reversed). Only the "Length" type for now
- * (no up-to-face, no taper, no custom direction: later steps).
+ * SideType / Length / Length2 / Reversed). How it ends and leans besides: `PadEnding` (a build's steps only).
  */
 export interface PadParams {
   /** Along the sketch normal, mm. */
@@ -62,6 +61,21 @@ export interface PadParams {
   /** Pad the other way (FreeCAD's Reversed). */
   reversed?: boolean;
 }
+
+/**
+ * How a build's pad or pocket ends and leans (protocol 12, Niulang 0240). `upTo`: the target face's ref ("up-to-face");
+ * `taper` degrees, positive wider away from the sketch (holes too), `taper2` the second side's (absent: `taper`).
+ */
+export interface PadEnding {
+  upTo?: string;
+  taper?: number;
+  taper2?: number;
+  /** Protocol 13 (Niulang 0241): laid on this curved face (its ref), `length` thick or deep. */
+  onto?: string;
+}
+
+/** A plane or axis picked on the body (protocol 12): resolved on the body as it is just before the step. */
+export interface PickedAxis { axisRef?: string; axisEdge?: EdgePick }
 
 export interface ShapeProps {
   /** mm³ (positive for a valid solid). */
@@ -260,7 +274,8 @@ export interface HelixParams {
 
 /** A revolve's or groove's numbers (Niulang D0143): the axis in model space (mm), degrees. */
 export interface RevolveParams {
-  axis: { origin: Vec3; dir: Vec3 };
+  /** Absent only when the axis is picked on the body (`PickedAxis`, protocol 12). */
+  axis?: { origin: Vec3; dir: Vec3 };
   angle: number;
   angle2?: number;
   sideType?: "one-side" | "two-sides" | "symmetric";
@@ -274,31 +289,40 @@ export interface RevolveParams {
  * chamfer's `ref-<id>-e<k>` (its k-th edge pick, from 1).
  */
 export type BuildStep = { id: string; skip?: "suppressed" | "rolled-back" | "pending-delete" } & (
-  | ({ op: "pad"; sketch: Sketch } & PadParams)
-  | ({ op: "pocket"; sketch: Sketch; type?: "length" | "through-all" } & PadParams)
+  | ({ op: "pad"; sketch: Sketch; type?: "length" | "to-next" | "up-to-face" } & PadParams & PadEnding)
+  | ({ op: "pocket"; sketch: Sketch; type?: "length" | "through-all" | "to-next" | "up-to-face" } & PadParams & PadEnding)
   /**
    * A revolve or groove (v4, Niulang D0143): the sketch turned about `axis` (sheet mm, the kb side resolves the
    * sketch's axis or line), `angle` degrees; faces named `ref-<id>-start`, `-end` (not on a full turn), `-side-<element>`.
    */
-  | ({ op: "revolve"; sketch: Sketch } & RevolveParams)
-  | ({ op: "groove"; sketch: Sketch } & RevolveParams)
+  | ({ op: "revolve"; sketch: Sketch } & RevolveParams & PickedAxis)
+  | ({ op: "groove"; sketch: Sketch } & RevolveParams & PickedAxis)
   /** A shell (Niulang D0144): `faces` are ref ids left open, the wall `thickness` mm, inward unless `outward`. */
   | { op: "shell"; faces: string[]; thickness: number; outward?: boolean }
   /** A loft (Niulang D0145) through the sections in order; faces `ref-<id>-start` / `-end`, `-side-<element of the first section>`. */
-  | { op: "loft"; sections: Sketch[]; ruled?: boolean; closed?: boolean; subtractive?: boolean }
+  /**
+   * Protocol 13 (Niulang 0241): the first or last section may be one point; `guides` the sides follow, `squareStart` /
+   * `squareEnd` how strongly an end is square to its section (skin.ts `loftSkin`).
+   */
+  | { op: "loft"; sections: Sketch[]; ruled?: boolean; closed?: boolean; subtractive?: boolean; guides?: Sketch[]; squareStart?: number; squareEnd?: number }
   /** Holes (Niulang D0150): at each point, along `dir`, the diameter `depth` deep (absent: through all), with a counterbore or countersink. */
   | { op: "hole"; at: Vec3[]; dir: Vec3; diameter: number; depth?: number; counterbore?: { diameter: number; depth: number }; countersink?: { diameter: number; angle: number } }
-  /** A boolean with other bodies (Niulang D0149): their STEP texts (the engine has no files). */
-  | { op: "boolean"; operation: "join" | "subtract" | "intersect"; tools: string[] }
+  /**
+   * A boolean with other bodies (Niulang D0149): their STEP texts (the engine has no files). A join with nothing before it
+   * starts the body as a copy of the first (protocol 12): `names` are that body's refs, found on it by geometry and named
+   * `ref-<id>-<that ref without "ref-">`.
+   */
+  | { op: "boolean"; operation: "join" | "subtract" | "intersect"; tools: string[]; names?: Record<string, FaceFingerprint[]> }
   /** A split (batch 20, Niulang D0155): the body cut by the plane, the side the normal points to kept ("front") or the other ("back"); the cut face `ref-<id>-cut`. */
   | { op: "split"; plane: { origin: Vec3; normal: Vec3 }; keep: "front" | "back"; /** Start from this STEP's solid instead (another body's shape before its split: this body is its other side). */ base?: string }
   /** A draft (Niulang D0148): faces (ref ids) tilted `angle`° from the neutral plane, along `pull`. */
   | { op: "draft"; faces: string[]; angle: number; pull: Vec3; neutral: { origin: Vec3; normal: Vec3 } }
   /** A sweep (Niulang D0147): `profile`'s region along `path`; faces `ref-<id>-start` / `-end` / `-side-<profile element>`. */
-  | { op: "sweep"; profile: Sketch; path?: Sketch; helix?: HelixParams; subtractive?: boolean }
+  /** Protocol 13 (Niulang 0241): `paths` joined end to end with `path`, or a curve through `points`; `twist` degrees, `endScale`, or a `guide` (skin.ts `sweepSkin`). */
+  | { op: "sweep"; profile: Sketch; path?: Sketch; helix?: HelixParams; subtractive?: boolean; paths?: Sketch[]; points?: Vec3[]; twist?: number; endScale?: number; guide?: Sketch }
   /** A pattern (Niulang D0146): `features` (ids of earlier steps) again at each place; model-space vectors. */
   /** v5 (Niulang D0171): "curve" along `path` (`align` turns copies with its tangent), "table" at `positions` (offsets). */
-  | { op: "pattern"; pattern: "linear" | "polar" | "mirror" | "curve" | "table"; features: string[]; path?: Sketch; align?: boolean; positions?: Vec3[]; occurrences: number; direction?: Vec3; length?: number; axis?: { origin: Vec3; dir: Vec3 }; angle?: number; plane?: { origin: Vec3; normal: Vec3 } }
+  | { op: "pattern"; pattern: "linear" | "polar" | "mirror" | "curve" | "table"; features: string[]; /** The body so far, instead of features (protocol 12). */ whole?: boolean; path?: Sketch; align?: boolean; positions?: Vec3[]; occurrences: number; direction?: Vec3; length?: number; axis?: { origin: Vec3; dir: Vec3 }; axisRef?: string; axisEdge?: EdgePick; angle?: number; plane?: { origin: Vec3; normal: Vec3 }; planeRef?: string }
   /** `radius2`: variable radius (Niulang D0169), `radius` at the end nearer `from` (else the edge's start). */
   | { op: "fillet"; edges: EdgePick[]; radius: number; radius2?: number; from?: Vec3 }
   /** A face-to-face fillet (Niulang D0169): faces ref ids; the round's face is named `ref-<id>-e1`. */
@@ -306,7 +330,8 @@ export type BuildStep = { id: string; skip?: "suppressed" | "rolled-back" | "pen
   /** A rib (Niulang D0170): `sketch` open lines / arcs; faces `ref-<id>-side-<element>` (the two faces along each element), `-start` / `-end` (the plane faces). */
   | { op: "rib"; sketch: Sketch; thickness: number; side: "both" | "first" | "second"; flip?: boolean }
   /** A thickened face (Niulang D0170): faces ref ids; the layer's far face named `ref-<id>-end`. */
-  | { op: "thicken"; faces: string[]; thickness: number; side: "out" | "in" }
+  /** Protocol 13 (Niulang 0241): `surface` a loose sheet instead of faces (used up); `side` both; `result` "surface": only the offset copy, a sheet under this id. */
+  | { op: "thicken"; faces: string[]; thickness: number; side: "out" | "in" | "both"; surface?: string; result?: "solid" | "surface" }
   /**
    * Sheet metal (batch 21 item G, Niulang D0185): the panels and bends a base or edge flange adds (sheet-metal.ts works
    * them out from the features), joined to the body, reliefs cut; faces `ref-<id>-side-<name>` as each piece names them.
@@ -324,7 +349,7 @@ export type BuildStep = { id: string; skip?: "suppressed" | "rolled-back" | "pen
    * ruled: `ref-<id>-face`; knit sews `surfaces` into a solid joined to (or cut from) the body, or one sheet (`solid` false).
    */
   | ({ op: "surface-extrude"; sketch: Sketch } & PadParams)
-  | ({ op: "surface-revolve"; sketch: Sketch } & RevolveParams)
+  | ({ op: "surface-revolve"; sketch: Sketch } & RevolveParams & PickedAxis)
   | { op: "fill"; edges: EngineCurve[] }
   | { op: "ruled"; curves: [EngineCurve, EngineCurve]; orientation?: "auto" | "forward" | "reversed" }
   /**
@@ -334,9 +359,10 @@ export type BuildStep = { id: string; skip?: "suppressed" | "rolled-back" | "pen
   | { op: "boundary"; curves: EngineCurve[]; style: "coons" | "stretched" | "curved" }
   /**
    * Trim by another surface (`by`) or by a solid (Niulang D0205): `solid` "self" is the body's solid as built so far, a
-   * STEP's text another body's; then `keep` inside / outside, or the piece nearest `at`.
+   * STEP's text another body's; then `keep` inside / outside, or the piece nearest `at`. `extend` (protocol 13, Niulang
+   * 0241): larger instead, by this many mm past the open edge nearest `at` (all of them without).
    */
-  | { op: "trim"; surface: string; by?: string; solid?: string; at?: Vec3; remove?: boolean; keep?: "inside" | "outside" }
+  | { op: "trim"; surface: string; by?: string; solid?: string; at?: Vec3; remove?: boolean; keep?: "inside" | "outside"; extend?: number }
   | { op: "knit"; surfaces: string[]; tolerance?: number; solid?: boolean; operation?: "join" | "cut" }
 );
 
@@ -378,7 +404,7 @@ export interface BuildResult {
   names: NamedFaces[];
   /** Faces of the result no feature named. */
   unnamed: number;
-  /** For a feature that failed: the edges it was given, as polylines (mm), to draw dashed red. */
+  /** For a feature that failed: the edges at fault (the ones it was given, a face's outline, a loose piece's), as polylines (mm), to draw dashed red. */
   failedEdges?: { feature: string; lines: Vec3[][] };
   /** Refs whose faces a direct edit took away on purpose (delete-faces), so they aren't "lost" by accident (D0049). */
   removed?: { ref: string; feature: string; owner: string }[];
@@ -408,7 +434,19 @@ export interface BuildTimings {
 }
 
 /** One view to project (Niulang D0174): where the eye looks from (`dir`, toward the viewer) and the view's right (`xDir`). */
-export interface HlrViewSpec { id: string; dir: Vec3; xDir: Vec3 }
+export interface HlrViewSpec {
+  id: string;
+  dir: Vec3;
+  xDir: Vec3;
+  /** Material taken away before the lines are made, in order (sections, broken-out sections; Niulang 0245). */
+  cuts?: HlrCut[];
+}
+
+/**
+ * One cut (Niulang 0245): everything on the `normal` side of the plane is taken away; with `inside` (a closed
+ * polygon in the view's 2D coordinates, `normal` then the view's `dir`) only what lies inside it, a broken-out section.
+ */
+export interface HlrCut { origin: Vec3; normal: Vec3; inside?: [number, number][] }
 
 export interface HlrParams {
   /** Shapes held by the worker, hidden-line removed together. */
@@ -430,7 +468,21 @@ export interface HlrLine {
   visible: boolean;
   pts: [number, number][];
   circle?: { c: [number, number]; r: number; full?: boolean };
+  /** Set by the drawing, not the engine: the border of this broken-out section (Niulang 0245). */
+  broken?: string;
 }
 
-export interface HlrView { id: string; lines: HlrLine[]; box: [[number, number], [number, number]] }
+/**
+ * The material a cut goes through, per shape: its edges in the view's 2D coordinates (each a polyline, in no order;
+ * inside is by the even-odd rule, so holes need no marking) and its true area (mm²).
+ */
+export interface HlrCutFace { cut: number; shape: number; area: number; edges: [number, number][][] }
+
+export interface HlrView {
+  id: string;
+  lines: HlrLine[];
+  box: [[number, number], [number, number]];
+  /** Only for a view with `cuts`. */
+  faces?: HlrCutFace[];
+}
 export interface HlrResult { views: HlrView[]; ms: number }

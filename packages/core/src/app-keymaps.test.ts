@@ -36,7 +36,7 @@ describe("app keymaps", () => {
     expect(actionIn(km, "p")).toBe("pattern");
     const old = { keymaps: { niulang: { look: ["q"], pick: ["w"], fit: ["f"] } } };
     expect(overridesOf(old, "niulang")).toEqual({ fit: ["f"] });
-    expect(rebindApp(old, "niulang", "seeThrough", ["o"]).patch).toEqual({ keymaps: { niulang: { fit: ["f"], seeThrough: ["o"] } } });
+    expect(rebindApp(old, "niulang", "seeThrough", ["z"]).patch).toEqual({ keymaps: { niulang: { fit: ["f"], seeThrough: ["z"] } } });
     expect(checkAppKeymaps({ niulang: { look: ["q"], fit: ["f"] } })).toEqual({ niulang: { fit: ["f"] } });
     expect(checkAppKeymaps({ niulang: { findCommand: ["ctrl+k"], command: ["/"], fit: ["f"] } })).toEqual({ niulang: { fit: ["f"] } }); // Find a command and / went with ? (Niulang D0120)
     expect(() => checkAppKeymaps({ niulang: { lookAround: ["q"] } })).toThrow(/no action "lookAround"/);

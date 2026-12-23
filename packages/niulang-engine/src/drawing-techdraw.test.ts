@@ -9,6 +9,9 @@
  *    those, D0174; TechDraw keeps both and draws the visible one on top),
  *  - dimensions: a width as TechDraw's DistanceX between the view's outermost vertices, and a hole's Ø as its
  *    Diameter dimension, against `drawDimension` on the same geometry.
+ * Sections, details and a broken-out section (Niulang 0245) in a test of their own: TechDraw's DrawViewSection and
+ * DrawViewDetail on the same part and planes, and for the broken-out section (TechDraw has none) FreeCAD's own cut
+ * of the same prism drawn as a plain view; the cut material against Part's common of the shape and the plane.
  * The differences found are printed (and listed in docs/batch-22-reports/b22-drawings-cjk.md). Skips without FreeCAD.
  *
  * FITTED tolerances: our arcs and curves are polylines (64 segments a circle, 48 a curve), so lengths agree to
@@ -17,7 +20,7 @@
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
-import { type AnchorGeom, drawDimension, type Engine, type HlrView, layout, parseSketch, rectangleSketch, VIEW_DIRS, type ViewKind } from "@niulang/core";
+import { type AnchorGeom, drawDimension, type Engine, type HlrView, layout, parseSketch, rectangleSketch, resolveViews, VIEW_DIRS, type ViewKind, withDetails } from "@niulang/core";
 import { JobRunner } from "@zhinu/server/jobs";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { freecadAvailable, freecadRun } from "./freecad-oracle.ts";
@@ -272,4 +275,89 @@ describe.skipIf(!freecadAvailable())("drawings against FreeCAD 1.1.4 TechDraw", 
       await e.call("release", { shapes: [shape] });
     }, 400_000);
   }
+
+  it("a section, a detail and a broken-out section (Niulang 0245)", async () => {
+    const shape = (await e.call("build", { steps: plate() })).shape!;
+    const step = (await e.call("exportStep", { shape })).step;
+    const dir = join(homedir(), ".cache", "niulang", "freecad-oracle", "techdraw");
+    mkdirSync(dir, { recursive: true });
+    const stepPath = join(dir, "cuts.step"), tplPath = join(dir, "template.svg");
+    writeFileSync(stepPath, step);
+    writeFileSync(tplPath, `<?xml version="1.0" encoding="UTF-8"?>\n<svg xmlns="http://www.w3.org/2000/svg" width="297mm" height="210mm" viewBox="0 0 297 210"></svg>\n`);
+    // Our side: made as the drawing makes them, from refs, through @niulang/core.
+    const hole: AnchorGeom = { kind: "axis", origin: [10, 15, 5], dir: [0, 0, 1], radius: 4, name: "Hole" };
+    const boss: AnchorGeom = { kind: "axis", origin: [28, 15, 13], dir: [0, 0, 1], radius: 6, name: "Boss" };
+    const inside: P[] = [[20, 2], [36, 2], [36, 12], [20, 12]];
+    const R = resolveViews({ views: [
+      { id: "top", kind: "top" },
+      { id: "front", kind: "front", breakouts: [{ id: "b1", outline: inside, to: { ref: "boss" } }] },
+      { id: "level", kind: "section", of: "top", letter: "A", section: { through: { ref: "hole" }, line: "horizontal" } },
+      { id: "upright", kind: "section", of: "top", letter: "B", section: { through: { ref: "hole" } } },
+      { id: "both", kind: "section", of: "top", letter: "C", section: { through: { ref: "hole" }, to: { point: [28, 5, 0] } } },
+      { id: "det", kind: "detail", of: "top", letter: "D", detail: { around: { point: [14, 15, 0] }, radius: 3 } },
+    ] }, (a) => ("point" in a ? { kind: "point", at: a.point, name: "p" } : a.ref === "hole" ? hole : boss));
+    const ids = ["top", "front", "level", "upright", "both"];
+    const got = (await e.call("hlr", { shapes: [shape], views: ids.map((id) => ({ id, ...R[id]!.frame, cuts: R[id]!.cuts })), hidden: false })).views;
+    const views = withDetails(R, Object.fromEntries(got.map((v) => [v.id, v])));
+
+    const sections = ["level", "upright", "both"].map((id) => ({ id, n: R[id]!.frame.dir, x: R[id]!.frame.xDir, o: R[id]!.cuts[0]!.origin }));
+    const script = `import os, json, FreeCAD as App, Part, TechDraw
+V = App.Vector
+doc = App.newDocument("td")
+f = doc.addObject("Part::Feature", "P"); f.Shape = Part.read(${JSON.stringify(stepPath)})
+page = doc.addObject("TechDraw::DrawPage", "Page")
+tp = doc.addObject("TechDraw::DrawSVGTemplate", "Template"); tp.Template = ${JSON.stringify(tplPath)}; page.Template = tp
+def pt(v): return [round(v.x, 6), round(v.y, 6)]
+def edges(v):
+    out = []
+    for e in v.getVisibleEdges():
+        o = {"kind": "other", "len": e.Length, "a": pt(e.Vertexes[0].Point), "b": pt(e.Vertexes[-1].Point), "mid": pt(e.valueAt((e.FirstParameter + e.LastParameter) / 2)), "pts": [pt(q) for q in e.discretize(Number=97)]}
+        n = e.Curve.__class__.__name__
+        if n in ("Line", "LineSegment"): o["kind"] = "line"
+        elif n == "Circle": o["kind"] = "circle"; o["c"] = pt(e.Curve.Center); o["r"] = e.Curve.Radius; o["full"] = e.isClosed()
+        out.append(o)
+    return {"vis": out, "hid": [], "verts": [], "dims": {}}
+def view(t, name, src, d, x):
+    v = doc.addObject(t, name); page.addView(v); v.Source = [src]; v.Direction = V(*d); v.XDirection = V(*x); v.Scale = 1; v.SmoothVisible = True
+    return v
+out, area = {}, {}
+base = view("TechDraw::DrawViewPart", "Top", f, (0, 0, 1), (1, 0, 0)); doc.recompute(); out["top"] = edges(base)
+for s in json.loads(${JSON.stringify(JSON.stringify(sections))}):
+    v = view("TechDraw::DrawViewSection", "S_" + s["id"], f, s["n"], s["x"]); v.BaseView = base
+    v.SectionNormal = V(*s["n"]); v.SectionOrigin = V(*s["o"]); v.SectionSymbol = "A"; doc.recompute(); out[s["id"]] = edges(v)
+    n = V(*s["n"]); c = f.Shape.BoundBox.Center; pl = Part.makePlane(200, 200, V(0, 0, 0), n)
+    pl.translate(c - n * ((c - V(*s["o"])).dot(n)) - pl.CenterOfMass); area[s["id"]] = f.Shape.common(pl).Area
+det = view("TechDraw::DrawViewDetail", "Det", f, (0, 0, 1), (1, 0, 0)); det.BaseView = base; det.Radius = 3
+c = f.Shape.BoundBox.Center; det.AnchorPoint = V(14 - c.x, 15 - c.y, 0); doc.recompute(); out["det"] = edges(det)
+q = json.loads(${JSON.stringify(JSON.stringify(inside))}); p = [V(a, -50, b) for a, b in q]; p.append(p[0])
+tool = Part.Face(Part.makePolygon(p)).extrude(V(0, 65, 0))
+g = doc.addObject("Part::Feature", "G"); g.Shape = f.Shape.cut(tool)
+bv = view("TechDraw::DrawViewPart", "Out2", g, (0, -1, 0), (1, 0, 0)); doc.recompute(); out["front"] = edges(bv)
+floor = Part.Face(Part.makePolygon([V(a.x, 15, a.z) for a in p])); area["front"] = f.Shape.common(floor).Area
+json.dump({"views": out, "area": area}, open(os.environ["NIULANG_ORACLE_OUT"], "w"))
+os.sys.stdout.flush(); os._exit(0)
+`;
+    writeFileSync(join(dir, "cuts.py"), script);
+    const td = freecadRun<{ views: Record<string, TdView>; area: Record<string, number> }>(script, 240_000);
+    for (const id of ["level", "upright", "both", "front"]) {
+      const o = ours(views[id]!), t = theirs(td.views[id]!);
+      const size = (b: [P, P]) => [b[1][0] - b[0][0], b[1][1] - b[0][1]] as P;
+      const [ow, oh] = size(o.box), [tw, th] = size(t.box);
+      const mine = views[id]!.faces!.reduce((s, f) => s + f.area, 0);
+      console.log(`cuts · ${id}: extent ours ${ow.toFixed(4)} × ${oh.toFixed(4)}, TechDraw ${tw.toFixed(4)} × ${th.toFixed(4)}; visible ours ${o.visLen.toFixed(3)} TechDraw ${t.visLen.toFixed(3)}; cut material ours ${mine.toFixed(4)} FreeCAD ${td.area[id]!.toFixed(4)} mm²`);
+      expect(Math.abs(ow - tw)).toBeLessThan(1e-3);
+      expect(Math.abs(oh - th)).toBeLessThan(1e-3);
+      expect(Math.abs(o.visLen - t.visLen) / t.visLen).toBeLessThan(2e-3);
+      expect(mine).toBeCloseTo(td.area[id]!, 3);
+    }
+    // The detail: the hole's rim inside the circle. TechDraw cuts with a slightly larger tool and shows its rim too, so
+    // the arc is compared by its circle, and its length to within what that larger tool shows.
+    const arc = views.det!.lines.filter((l) => l.circle && Math.abs(l.circle.r - 4) < 1e-6);
+    const arcs = td.views.det!.vis.filter((x) => x.kind === "circle" && Math.abs(x.r! - 4) < 1e-6);
+    const ol = arc.reduce((s, l) => s + len(l.pts), 0), tl = arcs.reduce((s, x) => s + x.len, 0);
+    console.log(`cuts · detail: the hole's arc ours ${ol.toFixed(3)}, TechDraw ${tl.toFixed(3)}; TechDraw's edges ${td.views.det!.vis.map((x) => `${x.kind} ${x.r?.toFixed(3) ?? ""} ${x.len.toFixed(3)}`).join("; ")}`);
+    expect(ol).toBeCloseTo(4 * 4 * Math.asin(3 / 8), 1);
+    expect(Math.abs(ol - tl) / tl).toBeLessThan(0.03);
+    await e.call("release", { shapes: [shape] });
+  }, 400_000);
 });

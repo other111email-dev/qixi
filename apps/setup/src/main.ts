@@ -17,12 +17,13 @@ import { appendFileSync, existsSync, mkdirSync, readFileSync, rmSync, unwatchFil
 import { stripTypeScriptTypes } from "node:module";
 import { basename, dirname, extname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { app, BrowserWindow, clipboard, dialog, ipcMain, nativeTheme, protocol, shell } from "electron";
+import { app, BrowserWindow, clipboard, dialog, ipcMain, nativeTheme, net, protocol, shell } from "electron";
 import { AI_APPS, aiApp, applyConnect, type ConnectPlan, connectState, type McpEntry, otherAppLines, planConnect } from "./core/connect.ts";
+import { designsChoice, pickedDesigns } from "./core/designs.ts";
 import { extrasState, type ExtraId, runExtra } from "./core/extras.ts";
 import { realRunner } from "./core/files.ts";
 import { clearUnpackedPayloads, detect, type Hooks, install, keepSetupFolder, windowsSetupEntry, type SetupFolder, type InstallPlan, type Payload, planInstall, planUninstall, readPayload, uninstall, type UninstallOptions, unpackPayloadFile } from "./core/install.ts";
-import { recommendFile, readRecommend, type SetupContext, status } from "./core/state.ts";
+import { newerQixi, recommendFile, readRecommend, type SetupContext, status } from "./core/state.ts";
 import { CARRIED_PAYLOAD_DIRS, processContext, SETUP_VERSION } from "./context.ts";
 import { hostEnv, installPaths } from "./core/platform.ts";
 import { runMcp } from "./mcp.ts";
@@ -107,6 +108,8 @@ const keep = (v: Parameters<typeof plans.set>[1]) => {
   return id;
 };
 let picked: Payload | undefined;
+/** The designs folder the person picked in the system's dialog (D0525): the page can only choose among the offered ones and this. */
+let pickedDesignsDir: string | undefined;
 
 const hooks: Hooks = {
   run: realRunner,
@@ -125,6 +128,9 @@ function qixiEntry(): McpEntry | undefined {
 }
 
 let win: BrowserWindow | undefined;
+
+/** How long the "newer Qixi?" button waits for GitHub before it says it couldn't reach it. */
+const NEWER_WAIT_MS = 15_000;
 
 /** Everything the page may ask for. Anything else is refused. */
 const METHODS: Record<string, (a: Record<string, unknown>) => unknown> = {
@@ -191,17 +197,26 @@ const METHODS: Record<string, (a: Record<string, unknown>) => unknown> = {
     if (a.which === "carried") picked = undefined;
     return { ok: true };
   },
+  pickDesigns: async () => {
+    const r = await dialog.showOpenDialog(win!, { title: "Folder for your designs", defaultPath: dirname(designsChoice(ctx.e).options[0]!.dir), properties: ["openDirectory", "createDirectory"] });
+    const f = r.filePaths[0];
+    if (!f) return { cancelled: true };
+    const got = pickedDesigns(ctx.e, f);
+    if ("dir" in got) pickedDesignsDir = got.dir;
+    return got;
+  },
   planInstall: (a) => {
     const payload = picked ?? carried();
     if (!payload) return { error: "There's no Qixi to install: this Setup carries none. Pick a payload file." };
-    const plan = planInstall(ctx.e, payload, { desktopShortcut: a.desktopShortcut === true, ...(portableFolder ? { setupFolder: portableFolder } : {}) });
+    const offered = designsChoice(ctx.e, pickedDesignsDir).options.find((o) => o.dir === a.designsDir)?.dir;
+    const plan = planInstall(ctx.e, payload, { desktopShortcut: a.desktopShortcut === true, ...(offered ? { designsDir: offered } : {}), ...(portableFolder ? { setupFolder: portableFolder } : {}) });
     return { id: keep({ kind: "install", plan, payload }), plan };
   },
   install: async (a) => {
     const p = plans.get(String(a.id));
     if (p?.kind !== "install") return { ok: false, lines: [], error: "That install wasn't shown here; look again." };
     plans.delete(String(a.id));
-    const r = await install(ctx.e, p.payload, { acknowledged: a.acknowledged === true, desktopShortcut: a.desktopShortcut === true, setupProgram: setupProgram(), ...(portableFolder ? { setupFolder: portableFolder } : {}) }, hooks);
+    const r = await install(ctx.e, p.payload, { acknowledged: a.acknowledged === true, desktopShortcut: a.desktopShortcut === true, designsDir: p.plan.designs.dir, setupProgram: setupProgram(), ...(portableFolder ? { setupFolder: portableFolder } : {}) }, hooks);
     // A picked payload file is cleared once installed (core/install.ts): back to the one Setup carries.
     if (picked && !existsSync(picked.dir)) picked = undefined;
     return r;
@@ -227,6 +242,8 @@ const METHODS: Record<string, (a: Record<string, unknown>) => unknown> = {
     rmSync(recommendFile(ctx.e), { force: true });
     return { ok: true };
   },
+  // Asks GitHub, on the person's click only (batch 43 a3). Electron's fetch uses the system's proxy settings.
+  newer: () => newerQixi(ctx, (url, init) => net.fetch(url, { ...init, credentials: "omit" }), AbortSignal.timeout(NEWER_WAIT_MS)),
   openLink: (a) => {
     const url = String(a.url);
     if (/^https:\/\//.test(url)) void shell.openExternal(url);
@@ -329,6 +346,11 @@ async function smokeFlow(w: BrowserWindow, only: "all" | "install" | "uninstall"
     return "uninstall";
   }
   await js(`window.qixiSetupShow("install", "light")`);
+  // With a stand-in GitHub ($QIXI_GITHUB_API, setup-check.sh --flow): "Is there a newer Qixi?" asks and answers (batch 43 a3).
+  if (only === "all" && process.env.QIXI_GITHUB_API) {
+    if (!(await click("#newer-ask")) || !(await waitText("#newer-answer", "There is a newer Qixi: 9.0.0")) || !(await waitText("#newer-answer", "Open the release page"))) return "failed:newer";
+    steps.push("newer");
+  }
   if (!(await click("#install-go")) || !(await waitText("#install-result", "is in"))) return `failed:install ${steps.join(",")}`;
   // A refusal also lands in #install-result (and may contain "is in": "payload is incomplete"): say it (batch 40 q5).
   const refused = String(await js(`document.querySelector("#install-result .setup-warn")?.textContent ?? ""`));

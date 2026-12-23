@@ -2,7 +2,7 @@
  * The Add a cell form's shell (batch 26 d9 / d14, Niulang 0221; Ben, 2026-12-04: "clicking that would open up the
  * thing that we kind of had previously in that dropdown in top bar. but now i want try have it be a full on form"),
  * shared by both apps: a title, the ways in as chips at the top (Zhinü: New, Import from another tool, Open a KiCad
- * file; Niulang: New, Import a STEP file), the chosen way's fields (the app's), a quiet line on what happens, then
+ * file; Niulang: New, Import a file), the chosen way's fields (the app's), a quiet line on what happens, then
  * Cancel and the primary button. Enter submits (outside a text area), Esc cancels. Only for cells you don't have yet:
  * Find a cell… opens the ones you have (M1 §2, mark 2).
  *

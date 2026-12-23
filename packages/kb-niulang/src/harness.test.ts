@@ -79,7 +79,7 @@ describe.skipIf(!existsSync(ECC83_PCB))("the flattened harness drawing (Niulang 
   it("lays W1 flat: each branch at route.get's length, the breakout a joint, kept with the assembly as drawing format v4", async () => {
     const g = (await h["route.get"]({ assembly: ASM, route: "W1" })).routes[0]!.geometry;
     const made = await h["drawing.create"]({ item: ASM, route: "W1", by });
-    expect(made.drawing).toMatchObject({ id: "harness-ecc83-in-enclosure-w1", of: "harness", schemaVersion: 4, sheet: "A3", harness: { assembly: ASM, route: "asm-ecc83-in-enclosure.route-w1", angles: "straight" } });
+    expect(made.drawing).toMatchObject({ id: "harness-ecc83-in-enclosure-w1", of: "harness", schemaVersion: 5, sheet: "A3", harness: { assembly: ASM, route: "asm-ecc83-in-enclosure.route-w1", angles: "straight" } });
     const H = made.harness!;
     expect(H.branches.map((b) => b.id).sort()).toEqual(["to-j2", "to-j3", "trunk"]);
     for (const b of H.branches) {
@@ -97,7 +97,7 @@ describe.skipIf(!existsSync(ECC83_PCB))("the flattened harness drawing (Niulang 
     expect(made.dims.map((d) => d.value)).toEqual(H.branches.map((b) => b.length));
     expect(H.cut.length).toBeCloseTo(g.length.length, 6);
     const stored = JSON.parse(readFileSync(join(kb, "projects/ecc83-pp/ecc83-in-enclosure/views/drawing/drawings.json"), "utf8"));
-    expect(stored["harness-ecc83-in-enclosure-w1"]).toMatchObject({ kind: "drawing", schemaVersion: 4, of: "harness" });
+    expect(stored["harness-ecc83-in-enclosure-w1"]).toMatchObject({ kind: "drawing", schemaVersion: 5, of: "harness" });
     expect(made.text).toMatch(/flattened harness of W1, A3, scale [\d:.]+, branches straightened; trunk J1→split/);
     expect((await h["drawing.list"]({ item: ASM })).find((d) => d.id === made.drawing.id)?.route).toBe("asm-ecc83-in-enclosure.route-w1");
   });

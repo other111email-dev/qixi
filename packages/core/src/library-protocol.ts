@@ -11,6 +11,7 @@
  */
 import type { CellDatasheetFile, CellPackage, CellSourcing, DomainSummary, LibraryCell, LibraryPolicy, PartBinding, PartKind, PartMatch, PartQuery, StackEntry } from "./library.ts";
 import type { LibSymbol, Rotation } from "./model.ts";
+import type { Actor } from "./provenance.ts";
 import type { SymbolEditCheck } from "./symbol-edit.ts";
 import type { DomainCheck } from "./cell-domain.ts";
 import type { SolidRecipe } from "./fasteners.ts";
@@ -56,7 +57,7 @@ export interface CellSummary {
   offBoard?: boolean;
   /** Its symbol, when asked for (`libraries.cells` with `symbols: true`): the library view's cell icons (D0216). */
   symbol?: LibraryCell["symbol"];
-  /** Its category when the library has its own (KiCad's installed library: the KiCad library name, D0335). */
+  /** Its category when the library has its own (KiCad's library: the KiCad library name, D0335). */
   category?: string;
   /** Library format v2 (D0368; additive in zhinu/v3): a family or a spec, its revision, its domain. */
   role?: "family" | "spec";
@@ -64,7 +65,58 @@ export interface CellSummary {
   domain?: DomainSummary;
 }
 
+/** One part of the shared parts library, against what is in the knowledge base (Qixi Q0057, batch 43 l2). */
+export interface SharedPartChange {
+  name: string;
+  /**
+   * `new`: would be added; `changed`: would be replaced (not edited here); `same`: nothing to do, or only to note that it
+   * is the library's (`adopt`); `yours`: edited here, so never replaced; `deleted`: deleted here, brought back only when
+   * asked for by name; `gone`: no longer in the shared library, stays here; `refused`: failed the checks, never taken.
+   */
+  change: "new" | "changed" | "same" | "yours" | "deleted" | "gone" | "refused";
+  adopt?: boolean;
+  description?: string;
+  /** `changed`: what in it differs, in words. */
+  what?: string[];
+  /** `yours`, `refused`: why. */
+  why?: string;
+  /** What the library's own checks say about it, such as failing ones. */
+  notes?: string[];
+}
+/** A download that was checked and waits for the person to take it: nothing of it is in the knowledge base yet. */
+export interface SharedLibraryOffer {
+  commit: string;
+  bytes: number;
+  at: string;
+  parts: SharedPartChange[];
+  /** How many parts taking it adds, replaces or adopts. */
+  takes: number;
+}
+export interface SharedLibraryState {
+  /** Where it goes, relative to the knowledge base. */
+  folder: string;
+  /** Its page, and the one address a download asks. */
+  source: { page: string; url: string };
+  installed?: { commit: string; at: string; by: string; parts: number };
+  offer?: SharedLibraryOffer;
+  /** Agents waiting for the person to get the shared parts, or say no. */
+  asks: { id: string; by: Actor; why?: string; at: string }[];
+  /** Downloading or checking now. */
+  busy: boolean;
+}
+
 export interface LibraryMethods {
+  /** The shared parts library here: where it comes from, what was taken, what waits. No network. */
+  "libraries.shared": { params: Record<string, never>; result: SharedLibraryState };
+  /**
+   * Get or update the shared parts (Qixi Q0057, batch 43 l2; additive in zhinu/v5). A person's call without `take`
+   * downloads and checks the library and gives the list (`look`, or `current` when there is nothing to take); with `take`
+   * (the listed commit) it writes the listed parts, and those of `bringBack` they had deleted. Parts edited here are
+   * never replaced. An agent's call waits until its person has done both in the Library view, or said no.
+   */
+  "libraries.getShared": { params: { take?: string; bringBack?: string[]; why?: string }; result: { status: "look" | "current" | "taken"; text: string; state: SharedLibraryState } };
+  /** Say no: to an agent's request (`ask`), or to the waiting list (dropped from memory). People only. */
+  "libraries.declineShared": { params: { ask?: string }; result: SharedLibraryState };
   /** Every library this workspace has (the generic one first), with each one's place in the open design's stack. */
   "libraries.list": { params: Record<string, never>; result: { libraries: LibraryInfo[]; stack: StackEntry[] } };
   /** A library's cells, optionally of one kind or matching words; `symbols: true` adds each one's symbol (for drawing them, D0216). */
@@ -76,8 +128,8 @@ export interface LibraryMethods {
   "libraries.categories": { params: { library: string }; result: { categories: { name: string; count: number }[] } };
   /**
    * Bind already-placed parts to where they came from (D0335; additive in zhinu/v3): each unbound part whose
-   * libId is a symbol of KiCad's installed libraries with the same pins (numbers and places) is bound to
-   * "KiCad 9 (installed)", marked inferred. `check: true` lists them without binding. One undo step.
+   * libId is a symbol of KiCad's libraries with the same pins (numbers and places) is bound to
+   * "KiCad 9", marked inferred. `check: true` lists them without binding. One undo step.
    */
   "libraries.inferSources": { params: { check?: boolean; why?: string }; result: { found: { uuid: string; reference: string; library: string; cell: string }[]; seq?: number } };
   /** One cell in full: symbol, parameters, model, packages, datasheet, sourcing, provenance. */

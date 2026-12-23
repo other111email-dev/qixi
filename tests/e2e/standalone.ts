@@ -6,21 +6,20 @@
 import { execFileSync } from "node:child_process";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
+import { kicadLibraryFolder } from "../../packages/server/src/kicad-libraries.ts";
 import { KICAD_DEMOS } from "./demos.ts";
-
-const firstDir = (dirs: (string | undefined)[]) => dirs.find((d): d is string => !!d && existsSync(d));
 
 /** KiCad's ecc83 demo (and the other installed demos) as test data. */
 export const HAS_KICAD_DEMOS = existsSync(join(KICAD_DEMOS, "ecc83"));
 export const NO_KICAD_DEMOS = "uses KiCad's demo designs as test data, and KiCad isn't installed here (scripts/standalone-check.sh)";
 
-/** KiCad's symbol libraries (placing Device:R, an op-amp from Amplifier_Operational, …). */
-export const HAS_KICAD_SYMBOLS = !!firstDir([process.env["KICAD9_SYMBOL_DIR"], process.env["KICAD_SYMBOL_DIR"], "/usr/share/kicad/symbols", "/usr/local/share/kicad/symbols"]);
-export const NO_KICAD_SYMBOLS = "places parts from KiCad's symbol libraries, which aren't installed here (scripts/standalone-check.sh)";
+/** KiCad's symbol libraries (placing Device:R, an op-amp from Amplifier_Operational, …): a KiCad install's, or the copy Qixi ships (D0523). */
+export const HAS_KICAD_SYMBOLS = !!kicadLibraryFolder("symbols");
+export const NO_KICAD_SYMBOLS = "places parts from KiCad's symbol libraries, which aren't here (no KiCad, and no scripts/fetch-kicad-libraries.mjs copy)";
 
 /** KiCad's footprint libraries (comparing a generated footprint with KiCad's own). */
-export const HAS_KICAD_FOOTPRINTS = !!firstDir([process.env["KICAD9_FOOTPRINT_DIR"], process.env["KICAD_FOOTPRINT_DIR"], "/usr/share/kicad/footprints", "/usr/local/share/kicad/footprints"]);
-export const NO_KICAD_FOOTPRINTS = "compares with KiCad's footprint libraries, which aren't installed here (scripts/standalone-check.sh)";
+export const HAS_KICAD_FOOTPRINTS = !!kicadLibraryFolder("footprints");
+export const NO_KICAD_FOOTPRINTS = "compares with KiCad's footprint libraries, which aren't here (no KiCad, and no scripts/fetch-kicad-libraries.mjs copy)";
 
 /** ngspice: the program on the PATH, or KiCad's shared library (what packages/server/src/sim/ngspice.ts looks for). */
 export const HAS_NGSPICE = (() => {

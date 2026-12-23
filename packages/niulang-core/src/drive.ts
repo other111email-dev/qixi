@@ -14,6 +14,8 @@
  *    so the value runs through 0° and 180° and on past them without bouncing back.
  *  - **Free movements** (no mate to drive: "Blade B can still turn about the pivot axis"): the value is how far
  *    the part has turned or slid from where it was when the drive started (0 at the start).
+ *  - **Couplings and sub-assemblies** (0243): gears, belts, racks and screws pass the movement on (couplings.ts). A joint
+ *    inside a sub-assembly is measured against that sub-assembly, which is held still while it can be.
  *  - Nothing here writes. Keeping a value ("Keep this angle") is the server's `drive` with `keep` (an edit of
  *    the mate, or the transforms, with provenance).
  *
@@ -22,8 +24,8 @@
  */
 import type { AssemblyView } from "./api.ts";
 import type { Transform, Vec3 } from "./format.ts";
-import { applyDir, applyPoint, cross, dot, len, mm, norm, rotate, scale, sub } from "./geom.ts";
-import { DIR_WEIGHT, endWorld, type FreeMotion, type MateDraftWithId, type MateSolveReport, type Row, activeMates, dirOfGeom, gapOf, resolveEnd, solveMates } from "./mates.ts";
+import { applyDir, applyPoint, compose, cross, dot, inverse, len, mm, norm, rotate, scale, signedAbout, sub } from "./geom.ts";
+import { bodyOf, DIR_WEIGHT, flexibleParts, endWorld, type FreeMotion, type MateDraftWithId, type MateSolveReport, type Row, activeMates, dirOfGeom, gapOf, movedBetween, resolveEnd, solveMates } from "./mates.ts";
 
 export const DRIVE_DEFAULTS = {
   /** Largest step the solver takes at once, in degrees and mm (bigger changes are walked). */
@@ -108,11 +110,6 @@ const now = () => (perf ? perf.now() : Date.now());
 const wrap = (a: number) => Math.atan2(Math.sin(a), Math.cos(a));
 const perp = (v: Vec3, k: Vec3): Vec3 => sub(v, scale(k, dot(v, k)));
 const inv = (t: Transform): Transform["rotate"] => [-t.rotate[0], -t.rotate[1], -t.rotate[2], t.rotate[3]];
-/** Signed angle (rad) from w to u about k, both projected onto the plane across k. */
-function signedAbout(u: Vec3, w: Vec3, k: Vec3): number {
-  const a = perp(u, k), b = perp(w, k);
-  return Math.atan2(dot(cross(b, a), k), dot(b, a));
-}
 const dirOf = (g: ReturnType<typeof endWorld>): Vec3 => dirOfGeom(g);
 const copy = (ts: Record<string, Transform>) => Object.fromEntries(Object.entries(ts).map(([k, t]) => [k, { translate: [...t.translate] as Vec3, rotate: [...t.rotate] as Transform["rotate"] }]));
 
@@ -139,20 +136,27 @@ export function makeDriver(view: AssemblyView, matesIn: readonly MateDraftWithId
   let rowsFor: (v: number) => ((ts: Record<string, Transform>) => Row[]) | undefined;
   let measure: (ts: Record<string, Transform>) => number;
 
+  const driven = "mate" in target ? findMate(mates, target.mate) : undefined;
+  // What moves on its own inside the sub-assemblies, without the driven mate (it would hold its part still).
+  const flex = view.instances.some((i) => i.in) ? flexibleParts(view, driven ? mates.filter((x) => x.id !== driven.id) : mates) : new Set<string>();
+  const upOf = (id: string) => view.instances.find((i) => i.id === id)?.in;
+  const freeOf = (rep: MateSolveReport, id: string) => [...rep.free, ...(rep.inside ?? [])].find((f) => f.instance === id);
+
   const lim = (d: [number, number]) => ({ min: limits?.min ?? d[0], max: limits?.max ?? d[1], limits: (limits?.min !== undefined || limits?.max !== undefined ? "given" : "default") as DriveInfo["limits"] });
 
-  if ("mate" in target) {
-    const m = findMate(mates, target.mate);
+  if (driven) {
+    const m = driven;
     if (m.mate === "angle") {
       const rest = mates.filter((x) => x.id !== m.id);
       const a = resolveEnd(view, m.a), b = resolveEnd(view, m.b!);
       // The hinge: a turn left free without this mate, by one of its two parts, across both directions.
-      const base = solveMates(view, rest, { start: t0 });
+      const base = solveMates(view, rest, { start: t0, flex });
+      const ai = bodyOf(view, flex, a.end.instance), bi = bodyOf(view, flex, b.end.instance);
       const u0 = dirOf(endWorld(view, m.a, t0)), w0 = dirOf(endWorld(view, m.b!, t0));
       const across = cross(u0, w0);
       let best: { inst: string; other: string; k: Vec3; score: number } | undefined;
-      for (const [inst, other] of [[a.end.instance, b.end.instance], [b.end.instance, a.end.instance]] as const) {
-        for (const mo of base.free.find((f) => f.instance === inst)?.motions ?? []) {
+      for (const [inst, other] of [[ai, bi], [bi, ai]] as const) {
+        for (const mo of freeOf(base, inst)?.motions ?? []) {
           if (mo.kind !== "turn") continue;
           const score = len(across) > 1e-3 ? Math.abs(dot(mo.dir, norm(across))) : 1 - Math.abs(dot(mo.dir, u0));
           if (!best || score > best.score) best = { inst, other, k: mo.dir, score };
@@ -171,7 +175,7 @@ export function makeDriver(view: AssemblyView, matesIn: readonly MateDraftWithId
       rowsFor = (v) => (ts) => [{ mate: "drive", kind: "dir", v: DIR_WEIGHT * wrap(signed(ts, kLocal) - v * DEG) }];
     } else if (m.mate === "distance" || m.mate === "coincident" || m.mate === "insert") {
       const v0 = m.mate === "coincident" ? 0 : (m.offset ?? 0);
-      const moving = resolveEnd(view, m.a).end.instance;
+      const moving = bodyOf(view, flex, resolveEnd(view, m.a).end.instance);
       info = { kind: "distance", unit: "mm", label: `${m.title} ${m.mate === "insert" ? "depth" : "gap"}`, mate: m.id, instance: moving, alias: alias(moving), value: v0, ...lim([Math.min(0, v0), Math.max(DRIVE_DEFAULTS.slideMm, 2 * v0)]) };
       matesAt = (v) => mates.map((x) => (x.id === m.id ? { ...x, mate: x.mate === "coincident" ? "distance" : x.mate, offset: v } : x));
       rowsFor = () => undefined;
@@ -181,30 +185,34 @@ export function makeDriver(view: AssemblyView, matesIn: readonly MateDraftWithId
       };
     } else throw new Error(`${m.title} is a ${m.mate} mate: only an angle or distance mate (or a coincident or insert one, as a gap) has a value to drive. Drive the part's free movement instead (instance + motion).`);
   } else {
+    if (!("instance" in target)) throw new Error("say what to drive: a mate, or a part's free movement");
     const inst = view.instances.find((i) => i.id === target.instance || i.alias.toLowerCase() === target.instance.toLowerCase());
     if (!inst) throw new Error(`no instance "${target.instance}" in ${view.item.title} (instances: ${view.instances.map((i) => `${i.id} (${i.alias})`).join(", ")})`);
-    const base = solveMates(view, mates, { start: t0 });
-    const free = base.free.find((f) => f.instance === inst.id);
+    const base = solveMates(view, mates, { start: t0, flex });
+    const free = freeOf(base, inst.id);
     const motions = free?.motions ?? [];
     if (!motions.length) throw new Error(`${inst.alias} has no free movement to drive (${base.text})`);
     const k = target.motion ?? Math.max(0, motions.findIndex((x) => x.kind === "turn"));
     const mo: FreeMotion | undefined = motions[k];
     if (!mo) throw new Error(`${inst.alias} has ${motions.length} free movement${motions.length > 1 ? "s" : ""} (${motions.map((x, i) => `${i}: ${x.words}`).join("; ")}); there is no ${k}`);
     const id = inst.id;
-    const T0 = t0[id]!;
+    // A part inside a sub-assembly is measured against it (the sub-assembly may itself be carried along).
+    const up = inst.in;
+    const place = (ts: Record<string, Transform>): Transform => (up ? compose(inverse(ts[up]!), ts[id]!) : ts[id]!);
+    const T0 = place(t0), dir = up ? applyDir(inverse(t0[up]!), mo.dir) : mo.dir;
     if (mo.kind === "turn") {
       // A direction across the axis, carried by the part: how far it turned is the angle it makes with where it was.
-      const any: Vec3 = Math.abs(mo.dir[0]) < 0.9 ? [1, 0, 0] : [0, 1, 0];
-      const r0 = norm(perp(any, mo.dir));
+      const any: Vec3 = Math.abs(dir[0]) < 0.9 ? [1, 0, 0] : [0, 1, 0];
+      const r0 = norm(perp(any, dir));
       const rLocal = rotate(inv(T0), r0);
-      measure = (ts) => signedAbout(applyDir(ts[id]!, rLocal), r0, mo.dir) / DEG;
+      measure = (ts) => signedAbout(applyDir(place(ts), rLocal), r0, dir) / DEG;
       info = { kind: "turn", unit: "°", label: `${inst.alias}: ${mo.words}`, instance: id, motion: k, alias: inst.alias, value: 0, ...lim(DRIVE_DEFAULTS.turn) };
       rowsFor = (v) => (ts) => [{ mate: "drive", kind: "dir", v: DIR_WEIGHT * wrap(measure(ts) * DEG - v * DEG) }];
     } else {
       // How far the part's own origin has gone along the slide.
       const pLocal: Vec3 = [0, 0, 0];
       const p0 = applyPoint(T0, pLocal);
-      measure = (ts) => dot(sub(applyPoint(ts[id]!, pLocal), p0), mo.dir);
+      measure = (ts) => dot(sub(applyPoint(place(ts), pLocal), p0), dir);
       info = { kind: "slide", unit: "mm", label: `${inst.alias}: ${mo.words}`, instance: id, motion: k, alias: inst.alias, value: 0, ...lim([-DRIVE_DEFAULTS.slideMm, DRIVE_DEFAULTS.slideMm]) };
       rowsFor = (v) => (ts) => [{ mate: "drive", kind: "pos", v: measure(ts) - v }];
     }
@@ -212,10 +220,15 @@ export function makeDriver(view: AssemblyView, matesIn: readonly MateDraftWithId
   }
 
   const angular = info.kind === "angle" || info.kind === "turn";
-  const sub1 = angular ? DRIVE_DEFAULTS.subDeg : DRIVE_DEFAULTS.subMm;
+  // Through a coupling another part may turn many times as far (a worm driven from its wheel): smaller steps then, so
+  // no part turns more than about half a turn in one.
+  const gain = speedUp(view, mates, flex);
+  const fastest = angular ? DRIVE_DEFAULTS.subDeg * gain : mates.reduce((g, m) => (m.lead ? Math.max(g, (360 * DRIVE_DEFAULTS.subMm * gain) / m.lead) : g), 0);
+  const sub1 = (angular ? DRIVE_DEFAULTS.subDeg : DRIVE_DEFAULTS.subMm) / Math.max(1, fastest / 180);
+  let hold: ReadonlySet<string> | undefined;
   const solveAt = (v: number, from: Record<string, Transform>): { ts: Record<string, Transform>; rep: MateSolveReport } => {
     const extra = rowsFor(v);
-    const rep = solveMates(view, matesAt(v), { start: from, maxIterations: 60, ...(extra ? { extra } : {}) });
+    const rep = solveMates(view, matesAt(v), { start: from, maxIterations: 60, placesOnly: true, flex, ...(hold ? { hold } : {}), ...(extra ? { extra } : {}) });
     return { ts: rep.transforms, rep };
   };
   const frame = (v: number, ts: Record<string, Transform>, rep: MateSolveReport | undefined, ms: number): DriveFrame => {
@@ -224,6 +237,17 @@ export function makeDriver(view: AssemblyView, matesIn: readonly MateDraftWithId
     const misses = (rep?.checks ?? []).filter((c) => !c.holds).map((c) => `${c.title} misses by ${mm(c.missMm)} mm`);
     return { value: v, transforms: ts, holds: !misses.length && miss <= (angular ? DRIVE_DEFAULTS.holdDeg : DRIVE_DEFAULTS.holdMm), miss, misses, ms };
   };
+
+  // A joint inside a sub-assembly moves its part, not the sub-assembly round it, unless something needs that to move too.
+  const inside = upOf(info.instance);
+  if (inside) {
+    const ups = new Set<string>();
+    for (let u: string | undefined = inside; u; u = upOf(u)) ups.add(u);
+    hold = ups;
+    const v = info.value + (angular ? 1 : 0.1);
+    const tried = solveAt(v, t0);
+    if (!frame(v, tried.ts, tried.rep, 0).holds) hold = undefined;
+  }
 
   const first = solveAt(info.value, t0);
   const start = frame(info.value, first.ts, first.rep, 0);
@@ -240,6 +264,42 @@ export function makeDriver(view: AssemblyView, matesIn: readonly MateDraftWithId
       return last;
     },
   };
+}
+
+/**
+ * The most any wheel can turn for a turn of another it is geared to: in each set of wheels on gears and belts, the
+ * fastest against the slowest (idlers add nothing; ten wheels in a row of 20 and 40 teeth give 2, not 2⁹). Sets not
+ * geared to each other may still be joined some other way (two wheels fixed on a shaft), so theirs multiply.
+ */
+export function speedUp(view: AssemblyView, mates: readonly MateDraftWithId[], flex: ReadonlySet<string>): number {
+  const links = new Map<string, { to: string; times: number }[]>();
+  const link = (from: string, to: string, times: number) => links.set(from, [...(links.get(from) ?? []), { to, times }]);
+  for (const m of mates) {
+    if (!m.ratio || !m.b || (m.mate !== "gear" && m.mate !== "belt")) continue;
+    const a = bodyOf(view, flex, resolveEnd(view, m.a).end.instance), b = bodyOf(view, flex, resolveEnd(view, m.b).end.instance);
+    link(a, b, m.ratio[0] / m.ratio[1]);
+    link(b, a, m.ratio[1] / m.ratio[0]);
+  }
+  const speed = new Map<string, number>();
+  let gain = 1;
+  for (const first of links.keys()) {
+    if (speed.has(first)) continue;
+    speed.set(first, 1);
+    let slow = 1, fast = 1;
+    for (const queue = [first]; queue.length; ) {
+      const from = queue.pop()!;
+      for (const { to, times } of links.get(from)!) {
+        if (speed.has(to)) continue;
+        const v = speed.get(from)! * times;
+        speed.set(to, v);
+        slow = Math.min(slow, v);
+        fast = Math.max(fast, v);
+        queue.push(to);
+      }
+    }
+    gain *= fast / slow;
+  }
+  return gain;
 }
 
 export interface DriveStep {
@@ -262,12 +322,6 @@ export interface DriveSweep {
   text: string;
 }
 
-function between(a: Transform, b: Transform): { mm: number; deg: number } {
-  const q = b.rotate, p = a.rotate;
-  const w = Math.abs(q[0] * p[0] + q[1] * p[1] + q[2] * p[2] + q[3] * p[3]);
-  return { mm: len(sub(b.translate, a.translate)), deg: (2 * Math.acos(Math.min(1, w))) / DEG };
-}
-
 /** Sweep a drive from one value to another in `steps` steps (default 12), each starting from the last: positions, what moved, what stopped holding. */
 export function sweepDrive(view: AssemblyView, mates: readonly MateDraftWithId[], target: DriveTarget, o: { from?: number; to?: number; steps?: number; min?: number; max?: number } = {}): DriveSweep {
   const d = makeDriver(view, mates, target, { ...(o.min !== undefined ? { min: o.min } : {}), ...(o.max !== undefined ? { max: o.max } : {}) });
@@ -276,11 +330,10 @@ export function sweepDrive(view: AssemblyView, mates: readonly MateDraftWithId[]
   let f = d.at(from, d.start);
   frames.push(f);
   for (let i = 1; i <= n; i++) frames.push((f = d.at(from + ((to - from) * i) / n, f)));
-  const alias = (id: string) => view.instances.find((x) => x.id === id)?.alias ?? id;
   const steps: DriveStep[] = frames.map((fr, i) => ({
     value: fr.value,
     holds: fr.holds,
-    moved: i ? Object.keys(fr.transforms).map((id) => ({ instance: id, alias: alias(id), ...between(frames[i - 1]!.transforms[id]!, fr.transforms[id]!) })).filter((x) => x.mm > 1e-4 || x.deg > 1e-4) : [],
+    moved: i ? movedBetween(view, frames[i - 1]!.transforms, fr.transforms) : [],
     misses: fr.misses,
     ms: fr.ms,
   }));
@@ -288,7 +341,7 @@ export function sweepDrive(view: AssemblyView, mates: readonly MateDraftWithId[]
   const maxStepDeg = Math.max(0, ...steps.flatMap((s) => s.moved.map((x) => x.deg)));
   const msPerFrame = frames.slice(1).reduce((s, x) => s + x.ms, 0) / Math.max(1, frames.length - 1);
   const u = d.info.unit, r = (v: number) => `${+v.toFixed(2)}${u}`;
-  const total = Object.keys(frames[0]!.transforms).map((id) => ({ alias: alias(id), ...between(frames[0]!.transforms[id]!, frames[frames.length - 1]!.transforms[id]!) })).filter((x) => x.mm > 1e-3 || x.deg > 1e-3);
+  const total = movedBetween(view, frames[0]!.transforms, frames[frames.length - 1]!.transforms, 1e-3);
   const broke = steps.find((s) => !s.holds);
   const text = [
     `Drove ${d.info.label} from ${r(from)} to ${r(to)} in ${n} step${n > 1 ? "s" : ""} (${msPerFrame.toFixed(2)} ms a frame).`,

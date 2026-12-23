@@ -21,6 +21,8 @@ function pairs(v: Record<string, string>, mode: "light" | "dark"): [string, Rgb 
   for (const bg of ["bg", "bar"] as const) {
     for (const fg of ["fg", "muted", "accent", "good", "bad", "warn", "agent-ink"]) out.push([`${fg} on ${bg}`, v[fg]!, v[bg]!, 4.5]);
   }
+  // People's colours (Zhinü D0524): their name on it, and the colour itself (a dot, an outline) on the page.
+  for (let i = 1; i <= 6; i++) out.push([`person-ink on person-${i}`, v["person-ink"]!, v[`person-${i}`]!, 4.5], [`person-${i} on bg`, v[`person-${i}`]!, v.bg!, 3], [`person-${i} on bar`, v[`person-${i}`]!, v.bar!, 3]);
   out.push(["fg on soft", v.fg!, soft, 4.5], ["muted on soft", v.muted!, soft, 4.5], ["accent on soft", v.accent!, soft, 4.5]);
   out.push(["fg on chip.on", v.fg!, chipOn, 4.5]);
   out.push(["primary button: bar on accent", v.bar!, v.accent!, 4.5]);
@@ -63,5 +65,7 @@ describe("palette contrast (WCAG AA)", () => {
     const rows = report("zhinu");
     if (process.env.QIXI_CONTRAST_PRINT) console.table(rows);
     expect(rows.length).toBeGreaterThan(20);
+    // People's colours are new (D0524), so they must pass here too.
+    expect(rows.filter((r) => r.pair.includes("person-") && !(r.ratio >= r.min))).toEqual([]);
   });
 });

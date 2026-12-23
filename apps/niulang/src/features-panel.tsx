@@ -16,7 +16,7 @@ import { registerCommands } from "@qixi/workbench";
 import { layoutTree, oneHop, type TreeLayout } from "./tree-layout.ts";
 import { purposeOf, typeLabel, typeNames } from "./type-names.ts";
 import { openSketch } from "./sketcher.tsx";
-import { selectSketch } from "./feature-tools.tsx";
+import { BodyMenuItems, selectSketch, useFeatureForms, waitForEnd } from "./feature-tools.tsx";
 import { type BodyTreeView, DIRECT_TITLES, type DirectOp, describeFeature, type EdgePick, type Feature, FEATURE_WORDS, type FeatureView } from "@niulang/core";
 import { useNiulang } from "./state.tsx";
 import { localMinute } from "@zhinu/core";
@@ -28,25 +28,28 @@ const STATUS_WORDS: Record<FeatureView["status"]["status"], string> = {
 };
 
 function short(f: Feature): string {
-  if (f.feature === "pad") return `${f.length} mm`;
-  if (f.feature === "pocket") return f.type === "through-all" ? "through all" : `${f.length} mm`;
+  if (f.feature === "pad" || f.feature === "pocket") return `${f.type === "through-all" ? "through all" : f.type === "to-next" ? "to the next face" : f.type === "up-to-face" ? "up to a face" : `${f.length} mm`}${f.taper ? ` · ${f.taper}°` : ""}`;
   if (f.feature === "fillet") return `${f.radius2 !== undefined ? `${f.radius} → ${f.radius2}` : f.radius} mm · ${f.edges.length} pick${f.edges.length === 1 ? "" : "s"}`;
   if (f.feature === "chamfer") return `${f.size} mm · ${f.edges.length} pick${f.edges.length === 1 ? "" : "s"}`;
   if (f.feature === "direct") {
-    const p = f.params as { distance?: number; by?: number[]; angle?: number };
+    const p = f.params as { distance?: number; by?: number[]; angle?: number; factor?: number };
     if (f.op === "push-pull" && typeof p.distance === "number") return `${p.distance >= 0 ? "+" : "−"}${Math.abs(p.distance)} mm`;
-    if (f.op === "move" && p.by) return `${+Math.hypot(...p.by).toFixed(3)} mm`;
-    if (f.op === "rotate" && typeof p.angle === "number") return `${p.angle}°`;
+    if (f.op === "scale-body") return `× ${p.factor}`;
+    if (f.op === "mirror-body") return "whole body";
+    if (f.op === "mend-body") return `holes up to ${(p as { hole?: number }).hole} mm`;
+    if (f.op === "thin-body") return `within ${(p as { within?: number }).within} mm`;
+    if ((f.op === "move" || f.op === "move-body") && p.by) return `${+Math.hypot(...p.by).toFixed(3)} mm`;
+    if ((f.op === "rotate" || f.op === "rotate-body") && typeof p.angle === "number") return `${p.angle}°`;
     if (f.op === "delete-faces") return "healed";
   }
-  if (f.feature === "imported") return "no history";
+  if (f.feature === "imported") return f.madeFrom ? "from the mesh" : "no history";
   // Batch 19 (Niulang D0143–D0150).
   if (f.feature === "revolve" || f.feature === "groove") return f.sideType === "two-sides" ? `${f.angle}° + ${f.angle2 ?? 0}°` : `${f.angle}°${f.sideType === "symmetric" ? " sym." : ""}`;
   if (f.feature === "hole") return `${f.size} ${f.hole === "simple" ? "clearance" : f.hole} · ${f.depth !== undefined ? `${f.depth} mm` : "through"}`;
-  if (f.feature === "pattern") return f.pattern === "mirror" ? "mirror" : f.pattern === "table" ? `table × ${f.positions?.length ?? 0}` : f.pattern === "curve" ? `along a curve × ${f.occurrences}` : `${f.pattern} × ${f.occurrences}`;
+  if (f.feature === "pattern") return f.pattern === "mirror" ? (f.whole ? "mirror · whole body" : "mirror") : f.pattern === "table" ? `table × ${f.positions?.length ?? 0}` : f.pattern === "curve" ? `along a curve × ${f.occurrences}` : `${f.pattern} × ${f.occurrences}`;
   // Batch 20 item D (Niulang D0169, D0170).
   if (f.feature === "rib") return `${f.thickness} mm${f.side === "both" ? "" : " · one side"}`;
-  if (f.feature === "thicken") return `${f.thickness} mm ${f.side}`;
+  if (f.feature === "thicken") return f.result === "surface" ? `surface · ${f.thickness} mm ${f.side}` : `${f.thickness} mm ${f.side === "both" ? "both ways" : f.side}`;
   if (f.feature === "face-fillet") return `${f.radius} mm · 2 faces`;
   // Batch 21 item F (Niulang D0179–D0181): surfaces.
   if (f.feature === "surface-extrude") return `surface · ${f.length} mm`;
@@ -54,6 +57,7 @@ function short(f: Feature): string {
   if (f.feature === "fill") return `${f.edges.length} curve${f.edges.length === 1 ? "" : "s"}`;
   if (f.feature === "ruled") return "2 curves";
   if (f.feature === "boundary") return `${f.style} · ${f.curves.length} curve${f.curves.length === 1 ? "" : "s"}`;
+  if (f.feature === "trim" && f.extend !== undefined) return `extended ${f.extend} mm${f.at ? "" : " all round"}`;
   if (f.feature === "trim") return `${f.byBody ? `by body ${f.byBody}${f.keep ? `, ${f.keep} ${f.remove ? "removed" : "kept"}` : ""}` : `by ${f.by}`}${f.remove && !f.keep ? " · removed" : ""}`;
   if (f.feature === "knit") return `${f.surfaces.length} surfaces${f.solid ? f.operation === "cut" ? " · cut" : " · solid" : ""}`;
   // Batch 21 item G (Niulang D0185).
@@ -62,8 +66,8 @@ function short(f: Feature): string {
   if (f.feature === "hem") return `${f.hemType} ${f.width} mm`;
   if (f.feature === "jog") return `${f.offset} mm step`;
   if (f.feature === "boolean") return `${f.operation} ${f.bodies.length} bod${f.bodies.length === 1 ? "y" : "ies"}`;
-  if (f.feature === "loft") return `${f.sections.length} sections${f.subtractive ? " · cut" : ""}`;
-  if (f.feature === "sweep") return `${f.helix ? `helix ${+(f.helix.height / f.helix.pitch).toFixed(2)} turns` : "along a path"}${f.subtractive ? " · cut" : ""}`;
+  if (f.feature === "loft") return `${f.sections.length} sections${f.guides ? ` · ${f.guides.length} guide${f.guides.length === 1 ? "" : "s"}` : ""}${f.subtractive ? " · cut" : ""}`;
+  if (f.feature === "sweep") return `${f.helix ? `helix ${+(f.helix.height / f.helix.pitch).toFixed(2)} turns` : "along a path"}${f.twist ? ` · ${f.twist}°` : ""}${f.endScale !== undefined && f.endScale !== 1 ? ` · × ${f.endScale}` : ""}${f.subtractive ? " · cut" : ""}`;
   if (f.feature === "shell") return `${f.thickness} mm wall`;
   if (f.feature === "draft") return `${f.angle}° · ${f.faces.length} face${f.faces.length === 1 ? "" : "s"}`;
   if (f.feature === "split") return f.of ? "other side" : `${f.keep === "front" ? "front" : "back"} kept${f.offset ? ` · ${f.offset} mm` : ""}`;
@@ -403,6 +407,7 @@ function FeatureMenu({ at, tree, onClose, onRename }: { at: { x: number; y: numb
       <button role="menuitem" onClick={act(() => void go(f.suppressed ? "Unsuppressing…" : "Suppressing…", () => s.call("feature.suppress", { feature: f.id, suppressed: !f.suppressed })))}>{f.suppressed ? "Unsuppress" : "Suppress"}</button>
       <button role="menuitem" onClick={act(() => void go("Rolling back…", () => s.call("body.rollback", { body: tree.body.id, ...(last ? {} : { to: f.id }) })))}>{last ? "Roll forward to the end" : "Roll back to here"}</button>
       <button role="menuitem" onClick={act(onRename)}>Rename</button>
+      <BodyMenuItems body={tree.body.id} mesh={tree.tree.bodyKind === "mesh"} act={act} />
       <button role="menuitem" onClick={act(() => deleteFeature(s, go, at.f))}>Delete…</button>
       <hr />
       <button role="menuitem" onClick={act(() => askAbout(at.f))}>Ask about this</button>
@@ -443,6 +448,10 @@ export function FeatureDetails() {
   const s = useNiulang();
   const go = useFeatureCall();
   const f = s.openFeature;
+  const open = f?.feature.id;
+  const waiting = useFeatureForms().end;
+  const picksEnd = waiting?.feature === open && !!open && !waiting?.onto, picksOnto = waiting?.feature === open && !!open && !!waiting?.onto;
+  useEffect(() => () => waitForEnd(undefined, open), [open]); // the card gone: it waits for no face
   if (!f) return null;
   const x = f.feature;
   const inferred = new Set(x.proposal?.inferred ?? []);
@@ -488,15 +497,34 @@ export function FeatureDetails() {
         {(x.feature === "pad" || x.feature === "pocket") && (
           <>
             <span className="k">Sketch</span><span><span className="chip">{f.sketch?.title ?? x.sketch}</span> <button type="button" className="mini" disabled title="The sketcher comes with batch 12 item 10; agents and the pad form change sketches now">Edit sketch</button></span>
-            {x.feature === "pocket" && <><span className="k">Type</span>{chips("type", [["length", "Length"], ["through-all", "Through all"]] as const, x.type)}</>}
-            <span className="k">Side</span>{chips("sideType", SIDES, x.sideType)}
-            {!(x.feature === "pocket" && x.type === "through-all") && <><span className="k">Length</span>{numberBox("length", x.length)}</>}
-            {x.sideType === "two-sides" && <><span className="k">Length 2</span>{numberBox("length2", x.length2 ?? 0)}</>}
+            {/* How it ends (Niulang 0240): "Up to face" waits for a click on the face in the 3D view. */}
+            <span className="k">Ends</span><span className="nl-chips">{([["length", "Length"], ...(x.feature === "pocket" ? [["through-all", "Through all"] as const] : []), ["to-next", "Next face"], ["up-to-face", "Up to face"]] as const).map(([v, w]) => (
+              <button key={v} type="button" className={`chip${(x.type === v && !x.onto) || (picksEnd && v === "up-to-face") ? " on" : ""}`} aria-pressed={x.type === v && !x.onto} onClick={() => {
+                if (v === "up-to-face") {
+                  s.setError(undefined);
+                  return waitForEnd(picksEnd ? undefined : { feature: x.id, take: (ref) => set({ type: v, upTo: ref, ...(x.onto ? { onto: null } : {}) }) }, x.id);
+                }
+                if (x.type !== v || x.onto) set({ type: v, ...(x.onto ? { onto: null } : {}), ...(v === "length" && !x.length ? { length: 10 } : {}) });
+              }}>{w}</button>))}
+              {/* Laid on a curved face (Niulang 0241), a length out from it or into it. */}
+              <button type="button" className={`chip${x.onto || picksOnto ? " on" : ""}`} aria-pressed={!!x.onto} title="Wrap the sketch round a round face, or lay it on another curved one" onClick={() => {
+                s.setError(undefined);
+                waitForEnd(picksOnto ? undefined : { feature: x.id, onto: true, take: (ref) => set({ onto: ref, type: "length", sideType: "one-side", taper: null, taper2: null, ...(x.length ? {} : { length: 1 }) }) }, x.id);
+              }}>Onto a curved face</button>
+              {picksEnd && <span className="nl-small" role="status">Click the face it should end at</span>}{picksOnto && <span className="nl-small" role="status">Click the curved face</span>}</span>
+            {x.onto && <><span className="k">Onto</span><span className="nl-small">{refName(x.onto)}</span></>}
+            {x.type === "up-to-face" && <><span className="k">Up to</span><span className="nl-small">{x.upTo ? refName(x.upTo) : "?"}</span></>}
+            {!x.onto && <><span className="k">Side</span>{chips("sideType", SIDES, x.sideType)}</>}
+            {x.type === "length" && <><span className="k">Length</span>{numberBox("length", x.length)}</>}
+            {x.sideType === "two-sides" && x.type !== "through-all" && <><span className="k">Length 2</span>{numberBox("length2", x.length2 ?? 0)}</>}
+            {!x.onto && (x.type === "length" || x.type === "through-all") && <><span className="k">Taper</span><span title="Tilts the sides: above 0° the outline grows away from the sketch, below 0° it shrinks">{numberBox("taper", x.taper ?? 0, "°")}</span></>}
+            {x.sideType === "two-sides" && (x.type === "length" || x.type === "through-all") && <><span className="k">Taper 2</span>{numberBox("taper2", x.taper2 ?? 0, "°")}</>}
             <span className="k">Reversed</span><span><button type="button" className={`chip${x.reversed ? " on" : ""}`} onClick={() => set({ reversed: !x.reversed })}>{x.reversed ? "on" : "off"}</button></span>
           </>
         )}
         {x.feature === "fillet" && <><span className="k">Radius</span>{numberBox("radius", x.radius)}</>}
-        {x.feature === "imported" && <><span className="k">From</span><span className="nl-small">{x.step}</span><span className="k">Refs found</span><span className="nl-small">{Object.keys(x.names ?? {}).length} (by where their faces are: a STEP has no history)</span></>}
+        {x.feature === "imported" && x.madeFrom && <><span className="k">Made from</span><span className="nl-small">{x.madeFrom.title}, {x.madeFrom.file}</span><span className="k">From the mesh</span><span className="nl-small">at most {+x.madeFrom.max.toPrecision(2)} mm, {+x.madeFrom.usual.toPrecision(2)} mm typically ({+x.madeFrom.within.toPrecision(2)} mm allowed); sizes as measured</span></>}
+        {x.feature === "imported" && <><span className="k">From</span><span className="nl-small">{x.step}</span><span className="k">Refs found</span><span className="nl-small">{Object.keys(x.names ?? {}).filter((k) => !k.startsWith("on:")).length} (by where their faces are: a STEP has no history)</span></>}
         {x.feature === "direct" && <DirectParams x={x} numberBox={numberBox} set={set} refName={refName} />}
         {x.feature === "chamfer" && (
           <>
@@ -509,12 +537,12 @@ export function FeatureDetails() {
         )}
         <NewFeatureParams x={x} numberBox={numberBox} chips={chips} set={set} refName={refName} />
         {(x.feature === "fillet" || x.feature === "chamfer") && <><span className="k">Edges</span><span className="nl-small">{x.edges.map((e, i) => <div key={i}>{pick(e)}</div>)}</span></>}
-        <span className="k">Result</span><span className="muted">{st.status === "ok" ? `${delta ?? ""} · ${st.faces} faces` : STATUS_WORDS[st.status]}</span>
+        <span className="k">Result</span><span className="muted">{st.status === "ok" ? `${[delta, st.faces !== undefined ? `${st.faces} faces` : "", st.note].filter(Boolean).join(" · ")}` : STATUS_WORDS[st.status]}</span>
       </div>
       <div className="muted nl-small">Used by: {f.usedBy.length ? f.usedBy.map((u) => <span key={u.feature}><b>{title(u.feature)}</b> ({u.refs.length} ref{u.refs.length === 1 ? "" : "s"}) </span>) : "none"}</div>
       {f.uses.length > 0 && <div className="muted nl-small">Uses: {f.uses.map((u) => <span key={u.feature}><b>{title(u.feature)}</b> </span>)}</div>}
       {/* Suppress, Roll back to here, Delete: right-click the row in Items (the card holds information, Zhinü D0352). */}
-      <div className="nl-prov muted nl-small">{describeFeature(x)} · made by {prov?.by ?? "?"}{prov?.date || prov?.at ? `, ${localMinute(prov.date ?? prov.at)}` : ""}{x.proposal ? ` · proposed by ${x.proposal.by}, waiting for you` : ""}</div>
+      <div className="nl-prov muted nl-small">{describeFeature(x).replace(/\bref-[\w-]+/g, refName)} · made by {prov?.by ?? "?"}{prov?.date || prov?.at ? `, ${localMinute(prov.date ?? prov.at)}` : ""}{x.proposal ? ` · proposed by ${x.proposal.by}, waiting for you` : ""}</div>
     </section>
   );
 }
@@ -536,8 +564,11 @@ const unit = (a: "x" | "y" | "z", sign = 1): [number, number, number] => [a === 
  * the card (double-click the row: its first number takes the focus). Each change is `feature.edit` (one command API).
  */
 function NewFeatureParams({ x, numberBox, chips, set, refName }: { x: Feature; numberBox: NumberBox; chips: Chips; set(p: Record<string, unknown>): void; refName(id: string): string }) {
+  const named = (f: Feature) => describeFeature(f).replace(/\bref-[\w-]+/g, refName);
   const onOff = (key: string, on: boolean, words = on ? "on" : "off") => <span><button type="button" className={`chip${on ? " on" : ""}`} aria-pressed={on} aria-label={key} onClick={() => set({ [key]: !on })}>{words}</button></span>;
   const faces = (ids: string[]) => <span className="nl-small">{ids.map((r) => <div key={r}>{refName(r)}</div>)}</span>;
+  /** A loft's end square to its section (Niulang 0241): on or off, and how strongly. */
+  const square = (key: string, v: number | undefined) => <><button type="button" className={`chip${v !== undefined ? " on" : ""}`} aria-pressed={v !== undefined} aria-label={key} onClick={() => set({ [key]: v === undefined ? 1 : null })}>{v !== undefined ? "on" : "off"}</button>{v !== undefined && numberBox(key, v, "×")}</>;
   switch (x.feature) {
     case "revolve":
     case "groove":
@@ -546,7 +577,7 @@ function NewFeatureParams({ x, numberBox, chips, set, refName }: { x: Feature; n
           <span className="k">Angle</span>{numberBox("angle", x.angle, "°")}
           <span className="k">Side</span>{chips("sideType", SIDES, x.sideType)}
           {x.sideType === "two-sides" && <><span className="k">Angle 2</span>{numberBox("angle2", x.angle2 ?? 0, "°")}</>}
-          <span className="k">Axis</span>{"sketchAxis" in x.axis ? chips("axis", [["v", "Sketch V"], ["h", "Sketch H"]] as const, x.axis.sketchAxis) : <span className="nl-small">{describeFeature(x).replace(/^.* about /, "").replace(/, sketch .*$/, "")}</span>}
+          <span className="k">Axis</span>{"sketchAxis" in x.axis ? chips("axis", [["v", "Sketch V"], ["h", "Sketch H"]] as const, x.axis.sketchAxis) : <span className="nl-small">{named(x).replace(/^.* about /, "").replace(/, sketch .*$/, "")}</span>}
           <span className="k">Reversed</span>{onOff("reversed", x.reversed)}
         </>
       );
@@ -565,14 +596,16 @@ function NewFeatureParams({ x, numberBox, chips, set, refName }: { x: Feature; n
       return (
         <>
           <span className="k">Kind</span><span><span className="chip on">{x.pattern === "linear" ? "Linear" : x.pattern === "polar" ? "Polar" : "Mirror"}</span></span>
-          <span className="k">Of</span><span className="nl-small">{x.features.join(", ")}</span>
+          <span className="k">Of</span><span className="nl-small">{x.whole ? "the whole body" : x.features.join(", ")}</span>
           {x.pattern !== "mirror" && <><span className="k">Count</span>{numberBox("occurrences", x.occurrences, "×")}</>}
           {x.pattern === "linear" && <>
             <span className="k">Along</span>{dir ? <span>{chips("dirAxis", AX, dir)} <button type="button" className={`chip${neg ? " on" : ""}`} aria-pressed={neg} onClick={() => set({ direction: unit(dir, neg ? 1 : -1) })}>Reverse</button></span> : <span className="nl-small">({x.direction?.join(", ")})</span>}
             <span className="k">Length</span>{numberBox("length", x.length ?? 0)}
           </>}
           {x.pattern === "polar" && <><span className="k">Angle</span>{numberBox("angle", x.angle, "°")}</>}
-          {x.pattern === "mirror" && x.plane && <><span className="k">Across</span>{axisOf(x.plane.normal) ? chips("planeAxis", [["x", "YZ plane"], ["y", "XZ plane"], ["z", "XY plane"]] as const, axisOf(x.plane.normal)!) : <span className="nl-small">normal ({x.plane.normal.join(", ")})</span>}</>}
+          {(x.axisRef || x.axisEdge) && <><span className="k">About</span><span className="nl-small">{x.axisRef ? refName(x.axisRef) : edgeWords(x.axisEdge!, refName)}</span></>}
+          {x.pattern === "mirror" && x.planeRef && <><span className="k">Across</span><span className="nl-small">{refName(x.planeRef)}</span></>}
+          {x.pattern === "mirror" && x.plane && !x.planeRef && <><span className="k">Across</span>{axisOf(x.plane.normal) ? chips("planeAxis", [["x", "YZ plane"], ["y", "XZ plane"], ["z", "XY plane"]] as const, axisOf(x.plane.normal)!) : <span className="nl-small">normal ({x.plane.normal.join(", ")})</span>}</>}
         </>
       );
     }
@@ -583,10 +616,23 @@ function NewFeatureParams({ x, numberBox, chips, set, refName }: { x: Feature; n
           <span className="k">With</span><span className="nl-small">{x.bodies.join(", ")} (rebuilt here when it changes)</span>
         </>
       );
+    case "thicken":
+      return (
+        <>
+          <span className="k">{x.result === "surface" ? "Distance" : "Thickness"}</span>{numberBox("thickness", x.thickness)}
+          <span className="k">Side</span>{chips("side", [["out", "Out"], ["in", "In"], ...(x.surface && x.result !== "surface" ? [["both", "Both ways"] as const] : [])], x.side)}
+          {x.surface ? <><span className="k">Surface</span><span className="nl-small">{x.surface}</span></> : <><span className="k">Faces</span>{faces(x.faces)}</>}
+        </>
+      );
+    case "trim":
+      return x.extend !== undefined ? <><span className="k">Extend by</span>{numberBox("extend", x.extend)}</> : null;
     case "loft":
       return (
         <>
           <span className="k">Sections</span><span className="nl-small">{x.sections.join(" → ")}</span>
+          {x.guides && <><span className="k">Guides</span><span className="nl-small">{x.guides.join(", ")}</span></>}
+          <span className="k">Square start</span><span className="nl-chips">{square("squareStart", x.squareStart)}</span>
+          <span className="k">Square end</span><span className="nl-chips">{square("squareEnd", x.squareEnd)}</span>
           <span className="k">Ruled</span>{onOff("ruled", x.ruled)}
           <span className="k">Closed</span>{onOff("closed", x.closed)}
           <span className="k">Cut</span>{onOff("subtractive", x.subtractive)}
@@ -596,11 +642,16 @@ function NewFeatureParams({ x, numberBox, chips, set, refName }: { x: Feature; n
       return (
         <>
           <span className="k">Profile</span><span className="nl-small">{x.profile}</span>
-          {x.path && <><span className="k">Path</span><span className="nl-small">{x.path}</span></>}
+          {(x.path || x.paths) && <><span className="k">Path</span><span className="nl-small">{[x.path, ...(x.paths ?? [])].filter(Boolean).join(" + ")}</span></>}
+          {x.points && <><span className="k">Path</span><span className="nl-small">a curve through {x.points.length} points</span></>}
           {x.helix && <>
             <span className="k">Pitch</span>{numberBox("helix.pitch", x.helix.pitch)}
             <span className="k">Height</span>{numberBox("helix.height", x.helix.height)}
             <span className="k">Radius</span>{numberBox("helix.radius", x.helix.radius)}
+          </>}
+          {x.guide ? <><span className="k">Guide</span><span className="nl-small">{x.guide}</span></> : <>
+            <span className="k">Twist</span>{numberBox("twist", x.twist ?? 0, "°")}
+            <span className="k">Size at the end</span>{numberBox("endScale", x.endScale ?? 1, "×")}
           </>}
           <span className="k">Cut</span>{onOff("subtractive", x.subtractive)}
         </>
@@ -638,17 +689,18 @@ function NewFeatureParams({ x, numberBox, chips, set, refName }: { x: Feature; n
 
 // ── Direct edits (Niulang D0049, D0050) ──────────────────────────────────────
 
+const edgeWords = (e: EdgePick, name: (id: string) => string) => ("between" in e ? `the edge between ${name(e.between[0])} and ${name(e.between[1])}` : `the edge around ${name(e.of)}`);
 type NumberBox = (key: string, value: number, unit?: string) => JSX.Element;
 
 /** A direct edit's numbers in Details: the distance, the move (x, y, z), the angle; Enter or leaving the box rebuilds. */
 function DirectParams({ x, numberBox, set, refName }: { x: Extract<Feature, { feature: "direct" }>; numberBox: NumberBox; set(p: Record<string, unknown>): void; refName(id: string): string }) {
-  const p = x.params as { distance?: number; by?: [number, number, number]; angle?: number; axis?: { origin: number[]; dir: number[] } };
+  const p = x.params as { distance?: number; by?: [number, number, number]; angle?: number; axis?: { origin: number[]; dir: number[] }; axisRef?: string; axisEdge?: EdgePick; factor?: number; about?: number[]; plane?: { origin: number[]; normal: number[] }; planeRef?: string; hole?: number; join?: number; within?: number };
   return (
     <>
       <span className="k">Edit</span><span><span className="chip on">{DIRECT_TITLES[x.op as DirectOp] ?? x.op}</span></span>
-      <span className="k">Faces</span><span className="nl-small">{x.faces.map((r) => <div key={r}>{refName(r)}</div>)}</span>
+      {x.faces.length > 0 && <><span className="k">Faces</span><span className="nl-small">{x.faces.map((r) => <div key={r}>{refName(r)}</div>)}</span></>}
       {x.op === "push-pull" && <><span className="k">Distance</span>{numberBox("distance", p.distance ?? 0)}</>}
-      {x.op === "move" && (["x", "y", "z"] as const).map((a, i) => (
+      {(x.op === "move" || x.op === "move-body") && (["x", "y", "z"] as const).map((a, i) => (
         <span key={a} style={{ display: "contents" }}>
           <span className="k">Move {a}</span>
           <span><input key={`${x.id}:${a}:${p.by?.[i]}`} className="field-input nl-num" type="number" step="any" defaultValue={p.by?.[i] ?? 0} aria-label={`move ${a}`}
@@ -656,6 +708,11 @@ function DirectParams({ x, numberBox, set, refName }: { x: Extract<Feature, { fe
             onBlur={(e) => { const v = Number(e.currentTarget.value); const by = [...(p.by ?? [0, 0, 0])] as [number, number, number]; if (Number.isFinite(v) && v !== by[i]) { by[i] = v; set({ by }); } }} /> mm</span>
         </span>
       ))}
+      {x.op === "scale-body" && <><span className="k">Factor</span>{numberBox("factor", p.factor ?? 1, "×")}<span className="k">About</span><span className="nl-small">({(p.about ?? [0, 0, 0]).join(", ")})</span></>}
+      {x.op === "mend-body" && <><span className="k">Fill holes up to</span>{numberBox("hole", p.hole ?? 0)}<span className="k">Join edges within</span>{numberBox("join", p.join ?? 0)}</>}
+      {x.op === "thin-body" && <><span className="k">Surface may move</span>{numberBox("within", p.within ?? 0)}</>}
+      {x.op === "mirror-body" && <><span className="k">Across</span><span className="nl-small">{p.planeRef ? refName(p.planeRef) : `plane (${p.plane?.origin.join(", ")}) ⟂ (${p.plane?.normal.join(", ")})`}</span></>}
+      {x.op === "rotate-body" && <><span className="k">Angle</span>{numberBox("angle", p.angle ?? 0, "°")}<span className="k">About</span><span className="nl-small">{p.axisRef ? refName(p.axisRef) : p.axisEdge ? edgeWords(p.axisEdge, refName) : `(${p.axis?.dir.join(", ")}) through (${p.axis?.origin.join(", ")})`}</span></>}
       {x.op === "rotate" && <><span className="k">Angle</span>{numberBox("angle", p.angle ?? 0, "°")}<span className="k">About</span><span className="nl-small">({p.axis?.dir.join(", ")}) through ({p.axis?.origin.join(", ")})</span></>}
     </>
   );

@@ -10,9 +10,9 @@
  *  - a suppressed feature passes the shape before it through (`Feature::recompute` → `getBaseTopoShape`);
  *  - removing the Tip moves it to the feature before (`Body::removeObject`).
  */
-import type { BodyTree, CurveSource, Feature, StepResult } from "./features.ts";
+import type { BodyTree, CurveSource, Feature, RevolveAxis, StepResult } from "./features.ts";
 import { FEATURE_WORDS, refsMade, refsUsed, surfacesUsed } from "./features.ts";
-import { describeDirect } from "./direct.ts";
+import { describeDirect, isBodyOp } from "./direct.ts";
 import { planeFrame, type Sketch, toPlane } from "./sketch.ts";
 
 /** Why a feature isn't built, or undefined when it is (before failures, which only the engine knows). */
@@ -106,6 +106,8 @@ export function sitsOn(order: readonly Feature[], sketchOf: (id: string) => Sket
   const tol = 1e-3;
   const dot = (a: readonly number[], b: readonly number[]) => a[0]! * b[0]! + a[1]! * b[1]! + a[2]! * b[2]!;
   order.forEach((f, i) => {
+    // The whole body moved, or repeated (v14, Niulang 0240): it needs the body, so the feature that starts it.
+    if (i > 0 && ((f.feature === "direct" && isBodyOp(f.op)) || (f.feature === "pattern" && f.whole))) out.set(f.id, [{ feature: order[0]!.id, refs: [] }]);
     if (f.feature !== "pad" && f.feature !== "pocket") return;
     const s = sketchOf(f.sketch);
     if (!s) return;
@@ -128,7 +130,8 @@ export function sitsOn(order: readonly Feature[], sketchOf: (id: string) => Sket
       // The pad's faces away from its sketch (FreeCAD FeatureExtrude: one side along the normal, reversed
       // against it, symmetric half each way, two sides `length` and `length2`), with the ref each one has.
       const ends: { off: number; ref?: string }[] =
-        g.sideType === "symmetric" ? [{ off: g.length / 2, ref: g.refs.end }, { off: -g.length / 2, ref: g.refs.start }]
+        g.type !== "length" ? [] // its end is where it met the body, not at `length` (v14)
+        : g.sideType === "symmetric" ? [{ off: g.length / 2, ref: g.refs.end }, { off: -g.length / 2, ref: g.refs.start }]
         : g.sideType === "two-sides" ? [{ off: g.reversed ? -g.length : g.length, ref: g.refs.end }, { off: g.reversed ? g.length2 ?? 0 : -(g.length2 ?? 0), ref: g.refs.start }]
         : [{ off: g.reversed ? -g.length : g.length, ref: g.refs.end }];
       for (const e of ends) {
@@ -217,8 +220,8 @@ export function describeFeature(f: Feature): string {
   switch (f.feature) {
     case "pad":
     case "pocket": {
-      const len = f.feature === "pocket" && f.type === "through-all" ? "through all" : `${f.length} mm${f.sideType === "two-sides" ? ` + ${f.length2 ?? 0} mm` : f.sideType === "symmetric" ? " symmetric" : ""}`;
-      return `${len}${f.reversed ? ", reversed" : ""}, sketch ${f.sketch}`;
+      const len = f.feature === "pocket" && f.type === "through-all" ? "through all" : f.type === "to-next" ? "to the next face" : f.type === "up-to-face" ? `up to ${f.upTo ?? "a face"}` : `${f.length} mm${f.sideType === "two-sides" ? ` + ${f.length2 ?? 0} mm` : f.sideType === "symmetric" ? " symmetric" : ""}`;
+      return `${len}${f.taper || f.taper2 ? `, tapered ${f.taper ?? 0}°${f.sideType === "two-sides" && f.taper2 !== undefined ? ` / ${f.taper2}°` : ""}` : ""}${f.reversed ? ", reversed" : ""}, sketch ${f.sketch}${f.onto ? ` wrapped onto ${f.onto}` : ""}`;
     }
     case "fillet":
       if (f.radius2 !== undefined) return `${f.radius} → ${f.radius2} mm (variable) on ${f.edges.length} edge pick${f.edges.length === 1 ? "" : "s"}`;
@@ -226,6 +229,7 @@ export function describeFeature(f: Feature): string {
     case "chamfer":
       return `${f.chamferType === "equal" ? `${f.size} mm` : f.chamferType === "two-distances" ? `${f.size} × ${f.size2} mm` : `${f.size} mm at ${f.angle}°`} on ${f.edges.length} edge pick${f.edges.length === 1 ? "" : "s"}`;
     case "imported":
+      if (f.madeFrom) return `made exact from ${f.madeFrom.title} (${f.madeFrom.file}): at most ${+f.madeFrom.max.toPrecision(2)} mm from it, ${+f.madeFrom.usual.toPrecision(2)} mm typically`;
       return `from ${f.step}`;
     case "direct":
       return describeDirect(f.op, f.params, f.faces.length);
@@ -238,12 +242,14 @@ export function describeFeature(f: Feature): string {
     case "draft":
       return `${f.angle}° on ${f.faces.length} face${f.faces.length === 1 ? "" : "s"}, pull [${f.pull.join(", ")}]`;
     case "sweep":
-      return `${f.subtractive ? "subtractive, " : ""}sketch ${f.profile} along ${f.helix ? `a ${f.helix.leftHanded ? "left" : "right"}-hand helix, pitch ${f.helix.pitch} mm, ${f.helix.height} mm tall (${Math.round((f.helix.height / f.helix.pitch) * 100) / 100} turns), radius ${f.helix.radius} mm` : f.path}`;
+      return `${f.subtractive ? "subtractive, " : ""}sketch ${f.profile} along ${f.helix ? `a ${f.helix.leftHanded ? "left" : "right"}-hand helix, pitch ${f.helix.pitch} mm, ${f.helix.height} mm tall (${Math.round((f.helix.height / f.helix.pitch) * 100) / 100} turns), radius ${f.helix.radius} mm` : f.points ? `a curve through ${f.points.length} points` : [f.path, ...(f.paths ?? [])].filter(Boolean).join(" + ")}${f.twist ? `, twisted ${f.twist}°` : ""}${f.endScale !== undefined && f.endScale !== 1 ? `, × ${f.endScale} at the end` : ""}${f.guide ? `, along guide ${f.guide}` : ""}`;
     case "face-fillet":
       return `${f.radius} mm between ${f.faces[0]} and ${f.faces[1]}`;
     case "rib":
       return `${f.thickness} mm ${f.side === "both" ? "both sides" : f.side === "first" ? "one side" : "other side"}${f.flip ? ", flipped" : ""}, sketch ${f.sketch}`;
     case "thicken":
+      if (f.result === "surface") return `a surface ${f.thickness} mm ${f.side === "in" ? "in" : "out"} from ${f.surface ?? `${f.faces.length} face${f.faces.length === 1 ? "" : "s"}`}`;
+      if (f.surface) return `${f.thickness} mm ${f.side === "both" ? "in all, half each way," : f.side} from surface ${f.surface}`;
       return `${f.thickness} mm ${f.side === "out" ? "out (joined)" : "in (cut)"} on ${f.faces.length} face${f.faces.length === 1 ? "" : "s"}`;
     case "base-flange":
       return `${f.thickness} mm${f.material ? ` ${f.material}` : ""} sheet${f.technology ? ` (${f.technology})` : ""}, bends ${f.radius !== undefined ? `R${f.radius}${f.technology ? " (own, overrides the technology)" : ""}` : f.technology ? "R from the technology" : "R1"}, K ${f.kFactorTable ? `from ${f.kFactorTable.name ? `table ${f.kFactorTable.name}` : "a table"} (${f.kFactorTable.rows.length} rows, ${f.kFactorTable.standard.toUpperCase()})` : f.kFactor}, sketch ${f.sketch} (open: ${f.length} mm walls${f.midplane ? " both ways" : ""})${f.flip ? ", flipped" : ""}`;
@@ -253,23 +259,26 @@ export function describeFeature(f: Feature): string {
       return `${f.offset} mm ${f.up ? "up" : "down"} at ${f.angle}°${f.radius !== undefined ? ` R${f.radius}` : ""}, then ${f.length} mm, on ${f.edge}${f.gap1 || f.gap2 ? `, gaps ${f.gap1} / ${f.gap2} mm` : ""}`;
     case "edge-flange":
       return `${f.bendType && f.bendType !== "outside" ? `bend ${f.bendType}${f.bendType === "offset" ? ` ${f.offset ?? 0} mm` : ""}, ` : ""}${f.length} mm (${f.lengthSpec === "leg" ? "straight part" : `${f.lengthSpec} corner`}) ${f.up ? "up" : "down"} ${f.angle}°${f.radius !== undefined ? ` R${f.radius}` : ""} on ${f.edge}${f.gap1 || f.gap2 ? `, gaps ${f.gap1} / ${f.gap2} mm, ${f.relief === "none" ? "no relief" : `${f.relief === "rect" ? "square" : "round"} reliefs`}` : ""}${f.kFactor !== undefined ? `, K ${f.kFactor}` : ""}`;
-    case "pattern":
-      if (f.pattern === "curve") return `along sketch ${f.path ?? "?"} × ${f.occurrences}${f.length !== undefined ? ` over ${f.length} mm` : ""}${f.align ? ", turned with it" : ""} of ${f.features.join(", ")}`;
-      if (f.pattern === "table") return `at ${f.positions?.length ?? 0} listed place${(f.positions?.length ?? 0) === 1 ? "" : "s"} of ${f.features.join(", ")}`;
-      return f.pattern === "mirror" ? `mirror of ${f.features.join(", ")}` : `${f.pattern} × ${f.occurrences}${f.pattern === "linear" ? `${f.length !== undefined ? ` over ${f.length} mm` : ""}` : `, ${f.angle}°`} of ${f.features.join(", ")}`;
+    case "pattern": {
+      const of = f.whole ? "the whole body" : f.features.join(", ");
+      if (f.pattern === "curve") return `along sketch ${f.path ?? "?"} × ${f.occurrences}${f.length !== undefined ? ` over ${f.length} mm` : ""}${f.align ? ", turned with it" : ""} of ${of}`;
+      if (f.pattern === "table") return `at ${f.positions?.length ?? 0} listed place${(f.positions?.length ?? 0) === 1 ? "" : "s"} of ${of}`;
+      return f.pattern === "mirror" ? `mirror of ${of}${f.planeRef ? ` across ${f.planeRef}` : ""}` : `${f.pattern} × ${f.occurrences}${f.pattern === "linear" ? `${f.length !== undefined ? ` over ${f.length} mm` : ""}` : `, ${f.angle}°`} of ${of}`;
+    }
     case "loft":
-      return `${f.subtractive ? "subtractive, " : ""}through ${f.sections.length} sections${f.ruled ? ", ruled" : ""}${f.closed ? ", closed" : ""}: ${f.sections.join(" → ")}`;
+      return `${f.subtractive ? "subtractive, " : ""}through ${f.sections.length} sections${f.ruled ? ", ruled" : ""}${f.closed ? ", closed" : ""}: ${f.sections.join(" → ")}${f.guides?.length ? `, along guide${f.guides.length === 1 ? "" : "s"} ${f.guides.join(", ")}` : ""}${[f.squareStart, f.squareEnd].some((x) => x !== undefined) ? `, square at ${f.squareStart !== undefined && f.squareEnd !== undefined ? "both ends" : f.squareStart !== undefined ? "the start" : "the end"}${[f.squareStart, f.squareEnd].some((x) => x !== undefined && x !== 1) ? ` (strength ${[f.squareStart, f.squareEnd].filter((x) => x !== undefined).join(", ")})` : ""}` : ""}`;
     case "shell":
       return `${f.thickness} mm wall ${f.outward ? "outward" : "inward"}, ${f.faces.length} face${f.faces.length === 1 ? "" : "s"} open`;
     case "revolve":
     case "groove": {
       const ang = f.sideType === "two-sides" ? `${f.angle}° + ${f.angle2 ?? 0}°` : `${f.angle}°${f.sideType === "symmetric" ? " symmetric" : ""}`;
-      const axis = "sketchAxis" in f.axis ? `the sketch's ${f.axis.sketchAxis === "h" ? "horizontal" : "vertical"} axis` : "element" in f.axis ? `line ${f.axis.element}` : "ref" in f.axis ? `the axis of ${f.axis.ref}` : `the axis through (${f.axis.points[0].join(", ")}) and (${f.axis.points[1].join(", ")})`;
+      const axis = axisWords(f.axis);
       return `${ang} about ${axis}${f.reversed ? ", reversed" : ""}, sketch ${f.sketch}`;
-    }    case "surface-extrude":
+    }
+    case "surface-extrude":
       return `surface, ${f.length} mm${f.sideType === "two-sides" ? ` + ${f.length2 ?? 0} mm` : f.sideType === "symmetric" ? " symmetric" : ""}${f.reversed ? ", reversed" : ""}, sketch ${f.sketch}`;
     case "surface-revolve": {
-      const axis = "sketchAxis" in f.axis ? `the sketch's ${f.axis.sketchAxis === "h" ? "horizontal" : "vertical"} axis` : "element" in f.axis ? `line ${f.axis.element}` : "ref" in f.axis ? `the axis of ${f.axis.ref}` : `the axis through (${f.axis.points[0].join(", ")}) and (${f.axis.points[1].join(", ")})`;
+      const axis = axisWords(f.axis);
       return `surface, ${f.angle}°${f.sideType === "symmetric" ? " symmetric" : ""} about ${axis}, sketch ${f.sketch}`;
     }
     case "fill":
@@ -277,6 +286,7 @@ export function describeFeature(f: Feature): string {
     case "ruled":
       return `between ${curveWords(f.curves[0])} and ${curveWords(f.curves[1])}${f.orientation !== "auto" ? `, ${f.orientation}` : ""}`;
     case "trim":
+      if (f.extend !== undefined) return `${f.surface} extended ${f.extend} mm ${f.at ? `at its open edge near (${f.at.map((x) => +x.toFixed(3)).join(", ")})` : "at all its open edges"}`;
       if (f.byBody && f.keep) return `${f.surface} by the solid of body ${f.byBody}, the part ${f.keep} it ${f.remove ? "removed" : "kept"}`;
       return `${f.surface} by ${f.by ?? `the solid of body ${f.byBody}`}, ${f.remove ? "the piece at" : "kept at"} (${(f.at ?? [0, 0, 0]).map((x) => +x.toFixed(3)).join(", ")})${f.remove ? " removed" : ""}`;
     case "boundary":
@@ -285,6 +295,14 @@ export function describeFeature(f: Feature): string {
       return `${f.surfaces.join(", ")} ${f.solid ? `into a solid, ${f.operation === "cut" ? "cut from" : "joined to"} the body` : "into one surface"}${f.tolerance !== 1e-7 ? `, tolerance ${f.tolerance} mm` : ""}`;
   }
 }
+
+/** A revolve's axis in words. */
+const axisWords = (a: RevolveAxis): string =>
+  "sketchAxis" in a ? `the sketch's ${a.sketchAxis === "h" ? "horizontal" : "vertical"} axis`
+  : "element" in a ? `line ${a.element}`
+  : "ref" in a ? `the axis of ${a.ref}`
+  : "edge" in a ? ("between" in a.edge ? `the edge between ${a.edge.between.join(" and ")}` : `the edge of ${a.edge.of}`)
+  : `the axis through (${a.points[0].join(", ")}) and (${a.points[1].join(", ")})`;
 
 /** A curve source in words (v8): "sketch s1", "the open edges of surf-1 near (0, 0, 30)". */
 function curveWords(c: CurveSource): string {

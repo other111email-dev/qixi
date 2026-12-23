@@ -26,7 +26,7 @@
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import type { Engine, EngineInfo, EngineMethod, EngineMethods } from "@niulang/core";
+import { type Engine, ENGINE_PROTOCOL_VERSION, type EngineInfo, type EngineMethod, type EngineMethods } from "@niulang/core";
 import { JobError, type JobRunner, jobs as defaultJobs } from "@zhinu/server/jobs";
 import { nativeBuild, nativePad } from "./native-prep.ts";
 
@@ -217,6 +217,14 @@ export function routedEngine(
     if (off || !native) return Promise.resolve(new Set());
     methods ??= native.call("info", {}, { label: "engine: info (native)" }).then(
       (i: EngineInfo) => {
+        // A worker built before a message changed would leave out what it doesn't know, silently (a section drawn uncut,
+        // Niulang 0245): off, so the WebAssembly worker answers, until it is built again.
+        if (i.protocol !== ENGINE_PROTOCOL_VERSION) {
+          const why = `the native engine speaks protocol ${i.protocol}, this Niulang ${ENGINE_PROTOCOL_VERSION}: build it again (pnpm niulang native build)`;
+          if (mode === "native") throw new Error(why);
+          turnOff(why);
+          return new Set<string>();
+        }
         nativeStarted = true;
         say(`Niulang's engine: native (${i.build}, ${path})`);
         buildOps = new Set(i.buildOps ?? []);
@@ -379,3 +387,5 @@ export function serverEngine(): Engine {
 export { BRACKET_SKETCHES, bracketFreecadScript, bracketSteps, CORNERS } from "./test-bracket.ts";
 export { type FreecadView, freecadAvailable, freecadRead, freecadRun } from "./freecad-oracle.ts";
 export { bladeB, HINGE, PIVOT } from "./test-hinge.ts";
+export { editMesh, lookAtMesh, MESH_EDIT_TRIANGLES, MESH_THIN_TRIANGLES, type MeshAct, type MeshEditOp, type MeshFound } from "./mesh-edit.ts";
+export { sizeUp } from "./mesh-mend.ts";

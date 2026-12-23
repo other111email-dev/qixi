@@ -210,8 +210,9 @@ never deletes its files.
   model. With no model configured, nothing asks for one. Features whose whole point is to work without a person may
   need a model, and must work with any provider, local open-weight models included.
 - **Standalone.** KiCad, ngspice and FreeCAD are optional. KiCad files are read and written in-process; KiCad's
-  behaviour is reimplemented from its source. A feature that needs an outside tool (`kicad-cli` cross-checks, KiCad's
-  libraries, simulation without a bundled ngspice, FreeCAD as Niulang's test oracle) says what is missing and how to
+  behaviour is reimplemented from its source. KiCad's symbols and footprints come from a KiCad install, else from the
+  copy Qixi Setup carries (`packages/server/src/kicad-libraries.ts`). A feature that needs an outside tool (`kicad-cli`
+  cross-checks, simulation without a bundled ngspice, FreeCAD as Niulang's test oracle) says what is missing and how to
   get it. Tests that need one skip with a reason. `scripts/standalone-check.sh` hides all three and runs the suites.
 - **Portable core.** Model, commands, formats and the knowledge base engine run in any JavaScript host. Time and ids
   come from the host.

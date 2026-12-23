@@ -87,7 +87,7 @@ test("BOM and Parts: the selected row's symbol, footprint and card below; refs c
   await expect(page.locator(".panel.info h2", { hasText: "R2" })).toBeVisible();
   // R2 selected on the session too, before the Parts tab opens: since batch 32 g10 that tab mounts fresh, and a late
   // R2 selection arriving after the R3 click below would select R2 again (1 run in 8 before this wait).
-  const probe = await connectSession(RPC, { kind: "human", id: "e2e-probe" }, WebSocket as never);
+  const probe = await connectSession(RPC, { kind: "human", id: "Ben" }, WebSocket as never);
   try {
     await probe.call("cell.open", { id: DESIGN });
     const r2 = (await probe.call("query.resolve", { target: "R2" })).anchors.find((a) => a.type === "symbol")!;

@@ -30,7 +30,7 @@
 // main.mjs imported it first: in a smoke run its first step comes before the modules below load (batch 40 q4).
 import { smokeFail, smokeStage, smokeStep } from "./smoke-steps.mjs";
 import { app, BrowserWindow, dialog, safeStorage, session, shell, webContents } from "electron";
-import { rememberKb, kbChoice, setInstalledDefaultFeatures } from "@zhinu/server";
+import { gitUserName, rememberKb, kbChoice, setInstalledDefaultFeatures } from "@zhinu/server";
 import { startQixiServer } from "../../qixi/src/qixi-server.ts";
 import { readServerFile, removeServerFile, serverFilePath, writeServerFile } from "../../qixi/src/server-file.ts";
 
@@ -176,12 +176,27 @@ const ours = (url) => {
 };
 
 /** Qixi's window (Zhinü). Its pages open pop-outs and the other app (Niulang, Q0051) as windows of their own. */
-function openWindow() {
+async function openWindow() {
   win = new BrowserWindow({ width: 1440, height: 900, show: !smoke, title: "Qixi", autoHideMenuBar: true, webPreferences });
   // The window is Qixi's whatever page it shows (the brief: window title "Qixi").
   win.on("page-title-updated", (e) => e.preventDefault());
   win.on("closed", () => (win = undefined));
-  return win.loadURL(origin);
+  await signInHere();
+  return win?.loadURL(origin);
+}
+
+/**
+ * Qixi's own windows sign in with a one-time link too (Q0058), so another account on this computer can't open this
+ * Qixi in its browser. Used here in the main process, once per start: the cookie goes to the windows' session (the web
+ * browser tile has its own), and ends with this Qixi.
+ */
+let signedIn = false;
+async function signInHere() {
+  if (signedIn) return;
+  const code = server.session.gate.store.appCode((await gitUserName()) || "Guest");
+  const r = await session.defaultSession.fetch(`${origin}/sign-in`, { method: "POST", credentials: "include", headers: { "content-type": "application/json", origin }, body: JSON.stringify({ code }) });
+  if (!r.ok) throw new Error(`Qixi's window couldn't sign in to its own server (${r.status})`);
+  signedIn = true;
 }
 
 app.on("browser-window-created", (_e, w) => {
@@ -203,10 +218,10 @@ app.whenReady().then(async () => {
   setInstalledDefaultFeatures(["niulang"]);
   const want = Number(process.env.QIXI_PORT ?? 5173);
   smokeStep(`server starting (port ${want} first, knowledge base ${process.env.ZHINU_KB || process.env.ZHINU_WORKSPACE || "default"})`);
-  server = await startQixiServer({ pages: "built", port: Number.isInteger(want) && want >= 0 ? want : 5173, portFallback: true, ...(box ? { host: { secretBox: box } } : {}) });
+  server = await startQixiServer({ pages: "built", port: Number.isInteger(want) && want >= 0 ? want : 5173, portFallback: true, signIn: true, ...(box ? { host: { secretBox: box } } : {}) });
   origin = `http://127.0.0.1:${server.port}`;
   smokeStep(`server listening on ${origin}`);
-  writeServerFile({ port: server.port, pid: process.pid, workspace: server.workspace });
+  writeServerFile({ port: server.port, pid: process.pid, workspace: server.workspace, token: server.session.gate.programToken });
 
   // Microphone for voice input, only for our own pages.
   session.defaultSession.setPermissionRequestHandler((_wc, permission, done, details) => done(permission === "media" && ours(details.requestingUrl)));
@@ -243,11 +258,11 @@ app.whenReady().then(async () => {
     let browser = "";
     smokeStep(`browser tab (page: ${result.trim() || "nothing"})`);
     if (result.includes("live")) {
-      await win.webContents.executeJavaScript(`window.dispatchEvent(new CustomEvent("zhinu-tab", { detail: { tab: "browser", url: ${JSON.stringify(`${origin}/icon.svg`)} } }))`);
+      await win.webContents.executeJavaScript(`window.dispatchEvent(new CustomEvent("zhinu-tab", { detail: { tab: "browser", url: ${JSON.stringify(`${origin}/sign-in`)} } }))`);
       const until = Date.now() + 15_000;
       while (Date.now() < until && !browser) {
         const guest = webContents.getAllWebContents().find((w) => w.getType() === "webview");
-        if (guest && !guest.isLoading() && guest.getURL().endsWith("/icon.svg")) browser = guest.session === session.fromPartition(BROWSER_PARTITION) ? "browser" : "browser-wrong-partition";
+        if (guest && !guest.isLoading() && guest.getURL().endsWith("/sign-in")) browser = guest.session === session.fromPartition(BROWSER_PARTITION) ? "browser" : "browser-wrong-partition";
         else await new Promise((r) => setTimeout(r, 200));
       }
     }
@@ -255,7 +270,7 @@ app.whenReady().then(async () => {
     let tabs = "";
     smokeStep(`second browser tab (browser: ${browser || "none"})`);
     if (browser === "browser") {
-      await win.webContents.executeJavaScript(`window.dispatchEvent(new CustomEvent("zhinu-browser-tab", { detail: { url: ${JSON.stringify(`${origin}/icon.svg?tab=2`)} } }))`);
+      await win.webContents.executeJavaScript(`window.dispatchEvent(new CustomEvent("zhinu-browser-tab", { detail: { url: ${JSON.stringify(`${origin}/sign-in?tab=2`)} } }))`);
       const until = Date.now() + 15_000;
       while (Date.now() < until && !tabs) {
         const guests = webContents.getAllWebContents().filter((w) => w.getType() === "webview");
@@ -266,7 +281,7 @@ app.whenReady().then(async () => {
         smokeStep("capture");
         // The tab this check opened, once its page is ready (a second start over the same knowledge base also brings back
         // the tabs of the run before, whose pages on that run's port are gone: batch 39 n1b). Retried for up to 10 s.
-        const want = JSON.stringify(`${origin}/icon.svg?tab=2`);
+        const want = JSON.stringify(`${origin}/sign-in?tab=2`);
         const shot = await win.webContents.executeJavaScript(`(async () => { let last = 0; for (let n = 0; n < 40; n++) { const shown = [...document.querySelectorAll("webview")].filter((w) => w.closest(".browser-page:not(.hidden)")); const v = shown.find((w) => { try { return w.getURL() === ${want}; } catch { return false; } }) ?? shown[0]; if (v) { try { const i = await Promise.race([v.capturePage(), new Promise((r) => setTimeout(() => r(null), 10000))]); if (i && i.toDataURL().length > 100) return i.toDataURL().length; last = i ? i.toDataURL().length : "timeout"; } catch (e) { last = "error " + e.message; } } await new Promise((r) => setTimeout(r, 250)); } return last; })()`).catch((e) => `error ${e.message}`);
         tabs = typeof shot === "number" && shot > 100 ? "tabs capture" : `tabs no-capture(${shot})`;
       }
@@ -351,7 +366,9 @@ async function qixiChecks() {
   smokeStep("qixi: niulang call");
   try {
     const { connectSession } = await import("../../../packages/core/src/client.ts");
-    const c = await connectSession(`ws://127.0.0.1:${server.port}/rpc`, { kind: "human", id: "qixi-smoke" }, WebSocket, 10_000, { app: "niulang" });
+    const { socketWith, tokenFor } = await import("../../../packages/mcp/src/find-qixi.ts");
+    const url = `ws://127.0.0.1:${server.port}/rpc`;
+    const c = await connectSession(url, { kind: "agent", id: "qixi-smoke", model: "none", provider: "smoke check" }, socketWith(tokenFor(url)), 10_000, { app: "niulang" });
     const items = await c.call("niulang.items.list", {});
     c.close();
     out.push(items && typeof items === "object" ? "niulang-call" : "niulang-call-empty");

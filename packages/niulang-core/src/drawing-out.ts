@@ -5,7 +5,8 @@
  * - **SVG**: millimetres (`width="297mm"`, the viewBox in mm), y flipped (the sheet's y is up). Each view line
  *   carries `data-view` / `data-line`, so the app can hit-test the same picture it shows.
  * - **DXF**: AutoCAD R12 ASCII (AC1009), the version every reader takes (FreeCAD, LibreCAD, laser cutters):
- *   layers VISIBLE, HIDDEN (linetype DASHED), THIN, FRAME, TEXT; LINE, CIRCLE, POLYLINE, SOLID (arrow heads),
+ *   layers VISIBLE, HIDDEN (linetype DASHED), THIN, FRAME, TEXT, and for sections (Niulang 0245) SECTION_LINE (linetype
+ *   CHAIN), SECTION_ENDS and HATCH (plain lines: R12 has no hatch entity); LINE, CIRCLE, POLYLINE, SOLID (arrow heads),
  *   TEXT; "Ø" as AutoCAD's `%%c`, other non-ASCII as `\U+XXXX`. Units mm (1 drawing unit = 1 sheet mm). The
  *   group codes are from Autodesk's DXF Reference (R12); written, not copied from any writer.
  * - **PDF**: PDF 1.4, one page the sheet's size, vector paths in mm (one `cm` from points), Helvetica (a
@@ -16,13 +17,18 @@
  * `readDxf` reads back what `writeDxf` writes (and plain R12 entity sections), for the tests and for anyone
  * who wants the numbers out of a DXF.
  */
-import type { Pen, Prim, RenderedDrawing } from "./drawing.ts";
+import type { Pen, Prim, RenderedDrawing, SheetLine } from "./drawing.ts";
 import type { Font } from "./font.ts";
 import { subsetFont } from "./font-subset.ts";
 
 type Pt = [number, number];
 
-const WIDTH: Record<Pen, number> = { visible: 0.5, hidden: 0.25, thin: 0.18, frame: 0.7 };
+const WIDTH: Record<Pen, number> = { visible: 0.5, hidden: 0.25, thin: 0.18, frame: 0.7, chain: 0.18, cut: 0.7, hatch: 0.13 };
+/** Dashes and gaps, sheet mm: hidden lines, and a section's chain line (long, short). */
+const DASH: Partial<Record<Pen, number[]>> = { hidden: [2.5, 1.2], chain: [8, 1.2, 1, 1.2] };
+/** Drawn from the view lines (`r.lines`), not from the primitives. */
+const ofLines = (p: Pen) => p === "visible" || p === "hidden";
+const penOf = (l: SheetLine): Pen => l.pen ?? (l.visible ? "visible" : "hidden");
 const r3 = (v: number) => (Math.round(v * 1000) / 1000 || 0).toString();
 const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 
@@ -46,10 +52,10 @@ export function drawingSvg(r: RenderedDrawing, o: SvgOptions = {}): string {
   if ((o.paper ?? "#fff") !== "none") out.push(`<rect x="0" y="0" width="${W}" height="${H}" fill="${o.paper ?? "#fff"}"/>`);
   out.push(`<g fill="none" stroke="${col}" stroke-linecap="round" stroke-linejoin="round">`);
   // View lines first (in index order per view, for data-line), then the rest.
-  const pen = (p: Pen) => `stroke-width="${WIDTH[p]}"${p === "hidden" ? ' stroke-dasharray="2.5 1.2"' : ""}`;
+  const pen = (p: Pen) => `stroke-width="${WIDTH[p]}"${DASH[p] ? ` stroke-dasharray="${DASH[p]!.join(" ")}"` : ""}`;
   for (const l of r.lines) {
-    const pn: Pen = !l.visible ? "hidden" : "visible";
-    const id = o.ids ? ` data-view="${esc(l.view)}" data-line="${l.index}"` : "";
+    const pn = penOf(l);
+    const id = o.ids ? ` data-view="${esc(l.view)}" data-line="${l.index}"${l.broken ? ` data-broken="${esc(l.broken)}"` : ""}` : "";
     if (l.circle && l.pts.length > 2 && Math.hypot(l.pts[0]![0] - l.pts[l.pts.length - 1]![0], l.pts[0]![1] - l.pts[l.pts.length - 1]![1]) < 1e-6) out.push(`<circle cx="${r3(l.circle.c[0])}" cy="${Y(l.circle.c[1])}" r="${r3(l.circle.r)}" ${pen(pn)}${id}/>`);
     else if (l.pts.length === 2) out.push(`<line x1="${r3(l.pts[0]![0])}" y1="${Y(l.pts[0]![1])}" x2="${r3(l.pts[1]![0])}" y2="${Y(l.pts[1]![1])}" ${pen(pn)}${id}/>`);
     else out.push(`<polyline points="${l.pts.map(P).join(" ")}" ${pen(pn)}${id}/>`);
@@ -58,15 +64,15 @@ export function drawingSvg(r: RenderedDrawing, o: SvgOptions = {}): string {
   for (const p of r.prims) {
     switch (p.t) {
       case "line":
-        if (p.pen === "visible" || p.pen === "hidden") break; // drawn above from r.lines
+        if (ofLines(p.pen)) break; // drawn above from r.lines
         out.push(`<line x1="${r3(p.a[0])}" y1="${Y(p.a[1])}" x2="${r3(p.b[0])}" y2="${Y(p.b[1])}" ${pen(p.pen)}/>`);
         break;
       case "path":
-        if (p.pen === "visible" || p.pen === "hidden") break;
+        if (ofLines(p.pen)) break;
         out.push(`<${p.closed ? "polygon" : "polyline"} points="${p.pts.map(P).join(" ")}" ${pen(p.pen)}/>`);
         break;
       case "circle":
-        if (p.pen === "visible" || p.pen === "hidden") break;
+        if (ofLines(p.pen)) break;
         out.push(`<circle cx="${r3(p.c[0])}" cy="${Y(p.c[1])}" r="${r3(p.r)}" ${pen(p.pen)}/>`);
         break;
       case "arrow":
@@ -76,7 +82,7 @@ export function drawingSvg(r: RenderedDrawing, o: SvgOptions = {}): string {
         const anchor = p.anchor && p.anchor !== "start" ? ` text-anchor="${p.anchor}"` : "";
         const rot = p.angle ? ` transform="rotate(${r3(-p.angle)} ${r3(p.at[0])} ${Y(p.at[1])})"` : "";
         const dim = o.ids && p.size === 3.5 ? ` data-dim="${dimText++}"` : "";
-        out.push(`<text x="${r3(p.at[0])}" y="${Y(p.at[1])}" font-size="${p.size}"${p.bold ? ' font-weight="bold"' : ""}${anchor}${rot} fill="${col}" stroke="none"${dim}>${esc(p.text)}</text>`);
+        out.push(`<text x="${r3(p.at[0])}" y="${Y(p.at[1])}" font-size="${p.size}"${p.bold ? ' font-weight="bold"' : ""}${anchor}${rot} fill="${col}" stroke="none"${dim}${o.ids && p.view ? ` data-name="${esc(p.view)}"` : ""}>${esc(p.text)}</text>`);
         break;
       }
     }
@@ -87,7 +93,7 @@ export function drawingSvg(r: RenderedDrawing, o: SvgOptions = {}): string {
 
 // ── DXF ──────────────────────────────────────────────────────────────────────
 
-const LAYER: Record<Pen | "text", string> = { visible: "VISIBLE", hidden: "HIDDEN", thin: "THIN", frame: "FRAME", text: "TEXT" };
+const LAYER: Record<Pen | "text", string> = { visible: "VISIBLE", hidden: "HIDDEN", thin: "THIN", frame: "FRAME", chain: "SECTION_LINE", cut: "SECTION_ENDS", hatch: "HATCH", text: "TEXT" };
 
 function dxfText(s: string): string {
   let o = "";
@@ -110,13 +116,14 @@ export function writeDxf(r: RenderedDrawing): string {
   put(9, "$EXTMAX"); put(10, r.sheet[0]); put(20, r.sheet[1]);
   put(0, "ENDSEC");
   put(0, "SECTION"); put(2, "TABLES");
-  put(0, "TABLE"); put(2, "LTYPE"); put(70, 2);
+  put(0, "TABLE"); put(2, "LTYPE"); put(70, 3);
   put(0, "LTYPE"); put(2, "CONTINUOUS"); put(70, 0); put(3, "Solid line"); put(72, 65); put(73, 0); put(40, 0);
   put(0, "LTYPE"); put(2, "DASHED"); put(70, 0); put(3, "__ __ __"); put(72, 65); put(73, 2); put(40, 3.7); put(49, 2.5); put(49, -1.2);
+  put(0, "LTYPE"); put(2, "CHAIN"); put(70, 0); put(3, "____ _ ____ _"); put(72, 65); put(73, 4); put(40, 11.4); put(49, 8); put(49, -1.2); put(49, 1); put(49, -1.2);
   put(0, "ENDTAB");
   const layers = Object.values(LAYER);
   put(0, "TABLE"); put(2, "LAYER"); put(70, layers.length);
-  for (const l of layers) { put(0, "LAYER"); put(2, l); put(70, 0); put(62, 7); put(6, l === "HIDDEN" ? "DASHED" : "CONTINUOUS"); }
+  for (const l of layers) { put(0, "LAYER"); put(2, l); put(70, 0); put(62, 7); put(6, l === LAYER.hidden ? "DASHED" : l === LAYER.chain ? "CHAIN" : "CONTINUOUS"); }
   put(0, "ENDTAB");
   put(0, "ENDSEC");
   put(0, "SECTION"); put(2, "ENTITIES");
@@ -127,7 +134,7 @@ export function writeDxf(r: RenderedDrawing): string {
     put(0, "SEQEND"); put(8, layer);
   };
   for (const l of r.lines) {
-    const layer = l.visible ? LAYER.visible : LAYER.hidden;
+    const layer = LAYER[penOf(l)];
     const closed = l.pts.length > 2 && Math.hypot(l.pts[0]![0] - l.pts[l.pts.length - 1]![0], l.pts[0]![1] - l.pts[l.pts.length - 1]![1]) < 1e-6;
     if (l.circle && closed) { put(0, "CIRCLE"); put(8, layer); put(10, l.circle.c[0]); put(20, l.circle.c[1]); put(30, 0); put(40, l.circle.r); }
     else if (l.circle && l.pts.length > 2) {
@@ -140,9 +147,9 @@ export function writeDxf(r: RenderedDrawing): string {
     else poly(l.pts, layer);
   }
   for (const p of r.prims) {
-    if (p.t === "line" && p.pen !== "visible" && p.pen !== "hidden") line(p.a, p.b, LAYER[p.pen]);
-    else if (p.t === "path" && p.pen !== "visible" && p.pen !== "hidden") poly(p.pts, LAYER[p.pen], p.closed);
-    else if (p.t === "circle" && p.pen !== "visible" && p.pen !== "hidden") { put(0, "CIRCLE"); put(8, LAYER[p.pen]); put(10, p.c[0]); put(20, p.c[1]); put(30, 0); put(40, p.r); }
+    if (p.t === "line" && !ofLines(p.pen)) line(p.a, p.b, LAYER[p.pen]);
+    else if (p.t === "path" && !ofLines(p.pen)) poly(p.pts, LAYER[p.pen], p.closed);
+    else if (p.t === "circle" && !ofLines(p.pen)) { put(0, "CIRCLE"); put(8, LAYER[p.pen]); put(10, p.c[0]); put(20, p.c[1]); put(30, 0); put(40, p.r); }
     else if (p.t === "arrow") {
       // SOLID's corners go 1, 2, 4, 3; a triangle repeats its last corner.
       const [a, b, c] = p.pts;
@@ -268,7 +275,7 @@ export function writePdf(r: RenderedDrawing, title = "Drawing", o: PdfOptions = 
   const setPen = (p: Pen) => {
     if (p === pen) return;
     pen = p;
-    c.push(`${WIDTH[p]} w ${p === "hidden" ? "[2.5 1.2] 0 d" : "[] 0 d"}`);
+    c.push(`${WIDTH[p]} w ${DASH[p] ? `[${DASH[p]!.join(" ")}] 0 d` : "[] 0 d"}`);
   };
   const path = (pts: Pt[], closed?: boolean) => c.push(`${pts.map((p, i) => `${r3(p[0])} ${r3(p[1])} ${i ? "l" : "m"}`).join(" ")} ${closed ? "s" : "S"}`);
   const circle = (cc: Pt, rr: number) => {
@@ -277,7 +284,7 @@ export function writePdf(r: RenderedDrawing, title = "Drawing", o: PdfOptions = 
     c.push(`${r3(x + rr)} ${r3(y)} m ${r3(x + rr)} ${r3(y + K)} ${r3(x + K)} ${r3(y + rr)} ${r3(x)} ${r3(y + rr)} c ${r3(x - K)} ${r3(y + rr)} ${r3(x - rr)} ${r3(y + K)} ${r3(x - rr)} ${r3(y)} c ${r3(x - rr)} ${r3(y - K)} ${r3(x - K)} ${r3(y - rr)} ${r3(x)} ${r3(y - rr)} c ${r3(x + K)} ${r3(y - rr)} ${r3(x + rr)} ${r3(y - K)} ${r3(x + rr)} ${r3(y)} c S`);
   };
   for (const l of r.lines) {
-    setPen(l.visible ? "visible" : "hidden");
+    setPen(penOf(l));
     const closed = l.pts.length > 2 && Math.hypot(l.pts[0]![0] - l.pts[l.pts.length - 1]![0], l.pts[0]![1] - l.pts[l.pts.length - 1]![1]) < 1e-6;
     if (l.circle && closed) circle(l.circle.c, l.circle.r);
     else path(l.pts);
@@ -292,9 +299,9 @@ export function writePdf(r: RenderedDrawing, title = "Drawing", o: PdfOptions = 
   const em = (g: number) => (sub ? sub.advances[sub.gid.get(g)!]! / sub.unitsPerEm : 1);
   let ti = 0;
   for (const p of r.prims) {
-    if (p.t === "line" && p.pen !== "visible" && p.pen !== "hidden") { setPen(p.pen); path([p.a, p.b]); }
-    else if (p.t === "path" && p.pen !== "visible" && p.pen !== "hidden") { setPen(p.pen); path(p.pts, p.closed); }
-    else if (p.t === "circle" && p.pen !== "visible" && p.pen !== "hidden") { setPen(p.pen); circle(p.c, p.r); }
+    if (p.t === "line" && !ofLines(p.pen)) { setPen(p.pen); path([p.a, p.b]); }
+    else if (p.t === "path" && !ofLines(p.pen)) { setPen(p.pen); path(p.pts, p.closed); }
+    else if (p.t === "circle" && !ofLines(p.pen)) { setPen(p.pen); circle(p.c, p.r); }
     else if (p.t === "arrow") c.push(`${p.pts.map((q, i) => `${r3(q[0])} ${r3(q[1])} ${i ? "l" : "m"}`).join(" ")} f`);
     else if (p.t === "text") {
       const runs = texts[ti++]!.runs;

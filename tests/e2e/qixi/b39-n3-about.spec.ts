@@ -33,7 +33,7 @@ test("About in Zhinü and Niulang: the Open CASCADE notice and the licence list,
         await expect(panel.locator(".about-occt")).toContainText("Qixi uses Open CASCADE Technology (OCCT).");
         const list = panel.getByRole("list", { name: "Licence texts" });
         await expect(list.getByRole("link", { name: "Open CASCADE exception to the LGPL-2.1" })).toBeVisible();
-        await expect(list.getByRole("listitem")).toHaveCount(11);
+        await expect(list.getByRole("listitem")).toHaveCount(12);
         await expect(list.getByRole("link", { name: "Creative Commons CC0 1.0 Universal" })).toBeVisible();
         // Qixi's own licence (Q0056): the line, "your designs are yours", and the source link (from the server's one constant).
         const own = panel.getByLabel("Qixi's licence");

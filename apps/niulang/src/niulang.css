@@ -119,7 +119,6 @@
 .nl-mate-question { padding: 6px 8px; border: 1px solid var(--accent); border-radius: 10px; background: var(--bg); }
 .nl-why { color: var(--muted); }
 .nl-gap { display: inline-flex; align-items: center; gap: 4px; }
-.nl-actions .primary kbd { background: transparent; color: inherit; border-color: currentColor; }
 /* Batch 12 item 10 (Niulang D0038): the sketcher. Theme variables only; buttons are @qixi/ui's .chip / .mini / primary. */
 .nl-sketch { height: 100%; display: flex; min-height: 0; background: var(--bar); }
 .nl-sketch-main { flex: 1; display: flex; flex-direction: column; min-width: 0; }
@@ -199,6 +198,9 @@
 .nl-dims.measuring .nl-dim { pointer-events: none; }
 .nl-dim.on { background: var(--accent); color: var(--bg); }
 .nl-dim.agent.on { background: var(--agent-ink); }
+/* A selected size with its tolerance (Niulang 0246): above what it is of, a short leader down to it. */
+.nl-tol { transform: translate(-50%, calc(-100% - 18px)); pointer-events: none; }
+.nl-tol::after { content: ""; position: absolute; left: 50%; top: 100%; height: 18px; border-left: 1px solid currentColor; }
 .ai-tag { margin-left: 4px; padding: 0 4px; border-radius: 999px; font-size: 9.5px; color: var(--agent-ink); border: 1px solid var(--agent-ink); }
 .nl-measure .ai-tag { vertical-align: 1px; }
 
@@ -272,6 +274,12 @@
 .nl-drawing-paper [data-dim] { cursor: pointer; }
 .nl-drawing-paper [data-dim].on, .nl-drawing-paper [data-dim]:hover { fill: var(--accent); }
 .nl-drawing-paper.picking [data-line] { cursor: crosshair; }
+.nl-drawing-stack { position: relative; margin: 0 auto; }
+.nl-drawing-paper [data-name], .nl-drawing-paper [data-broken] { cursor: pointer; }
+.nl-drawing-paper [data-name].on, .nl-drawing-paper [data-name]:hover { fill: var(--accent); }
+.nl-drawing-paper.dragging { cursor: crosshair; touch-action: none; }
+.nl-drawing-paper.dragging [data-line], .nl-drawing-paper.dragging text { pointer-events: none; }
+.nl-drawing-ghost { position: absolute; inset: 1px; width: calc(100% - 2px); height: calc(100% - 2px); pointer-events: none; fill: none; stroke: var(--accent); stroke-width: 0.6; }
 .nl-drawing-info { flex: none; padding: 4px 10px; font-size: 12px; }
 .nl-drawing-paper [data-line].hit { stroke: transparent !important; stroke-width: 2.5 !important; }
 .nl-cell { display: flex; flex-direction: column; gap: 2px; width: 100%; }

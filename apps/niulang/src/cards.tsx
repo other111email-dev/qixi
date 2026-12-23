@@ -21,6 +21,7 @@ import { typingIn } from "@qixi/workbench";
 import { chatStore } from "./chat.ts";
 import { edgeWords, faceWords } from "./card-words.ts";
 import { FeatureDetails } from "./features-panel.tsx";
+import { pickWanted, useFeatureForms } from "./feature-tools.tsx";
 import { openKnowledge } from "./knowledge-open.ts";
 import { ClashSection } from "./clash-panel.tsx";
 import { lensProblems, useLens } from "./review-lens.tsx";
@@ -141,7 +142,9 @@ export function ViewCards({ host }: { host: React.RefObject<HTMLDivElement | nul
   // A drawing read into features (Draw to model) waits for Keep in the item's card: open it.
   const drafting = !!s.draw.draft;
   useEffect(() => { if (drafting && !live.current.card) live.current.setCard({ kind: "item" }); }, [drafting]);
-  if (!s.model) return null;
+  // A form waiting for a click in the view (its mirror plane or axis, Niulang 0240): the card steps aside, and is back after.
+  const form = useFeatureForms().form;
+  if (!s.model || (form && pickWanted({ form }))) return null;
   const close = () => s.setCard(undefined);
   const el = host.current;
   if (card?.kind === "face") return <FaceCard key={`${card.body}/${card.face}`} c={card} host={el} onClose={close} />;

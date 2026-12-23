@@ -26,7 +26,6 @@ import {
   splineControl,
   splineDegree,
   splineKnots,
-  splineMeasure,
   type BuildResult,
   type BuildStep,
   type HelixParams,
@@ -65,7 +64,13 @@ import {
   type PadResult,
   parseSketch,
   planeFrame,
+  type DirectOp,
+  type DirectParams,
+  isBodyOp,
+  type PadEnding,
+  type PadParams,
   profileOf,
+  taperRoom,
   type RefGeometry,
   type ShapeProps,
   type Sketch,
@@ -77,6 +82,18 @@ import {
   type FlatEdge,
   type FlatSection,
   type SheetPiece,
+  curveThrough,
+  loftPoints,
+  loftSkin,
+  curvePoint,
+  type FlatCurve,
+  outlineCurves,
+  pathCorner,
+  pathOrder,
+  profileMiddle,
+  type Skin,
+  checkSweep,
+  sweepSkin,
 } from "@niulang/core";
 
 const PROTOCOL = "qixi-worker/1"; // @zhinu/core WORKER_PROTOCOL (not imported: a worker loads as little as it can)
@@ -136,10 +153,11 @@ const ms = (x: number) => Math.round(x * 10) / 10;
  */
 /**
  * How far OCCT's measured length of an element's edge may be off ours when matching edges to sketch elements: none for
- * lines, arcs, circles and splines; an ellipse's length and centre come from GProp's approximation (0.02 mm and
- * 0.005 mm off on a 41 mm ellipse), so 0.1 % of its length (Niulang D0160).
+ * lines, arcs and circles; an ellipse's length and centre come from GProp's approximation (0.02 mm and
+ * 0.005 mm off on a 41 mm ellipse), so 0.1 % of its length (Niulang D0160). A strongly bent spline's too: its side had
+ * no name (batch 43 rn2).
  */
-const lengthSlack = (e: ProfileElement) => (e.type === "ellipse" ? 1e-3 * elementLength(e) : 0);
+const lengthSlack = (e: ProfileElement) => (e.type === "ellipse" || e.type === "spline" ? 1e-3 * elementLength(e) : 0);
 
 class Shapes {
   readonly list: O[] = [];
@@ -171,6 +189,43 @@ class Shapes {
     b.push(this.list.length);
     this.list.push(s);
     return true;
+  }
+}
+
+/** The names of a prism's or a turned solid's faces, by what made them. */
+type SideNames = { role: "start" | "end" | "side"; element?: string; faces: O[] }[];
+/** Names keyed "role element" (as `padSolid` follows them through an operation) back to a list, those with no face left out. */
+const sideNames = (m: Names): SideNames => [...m].filter(([, v]) => v.faces.length).map(([k, v]) => {
+  const i = k.indexOf(" ");
+  const element = k.slice(i + 1);
+  return { role: k.slice(0, i) as "start" | "end" | "side", ...(element ? { element } : {}), faces: v.faces };
+});
+/** A number as failure messages write it: 3 decimals at most. */
+const r3 = (n: number) => `${+n.toFixed(3) || 0}`;
+/** A place as failure messages write it. */
+const at3 = (p: Vec3) => `(${p.map((x) => `${+x.toFixed(2) || 0}`).join(", ")})`;
+/** Two directions square to `n` and each other. */
+function squareTo(n: Vec3): [Vec3, Vec3] {
+  const a: Vec3 = Math.abs(n[0]) < 0.9 ? [1, 0, 0] : [0, 1, 0];
+  const d = a[0] * n[0] + a[1] * n[1] + a[2] * n[2];
+  const u0 = a.map((x, i) => x - d * n[i]!) as Vec3, l = Math.hypot(...u0);
+  const u = u0.map((x) => x / l) as Vec3;
+  return [u, [n[1] * u[2] - n[2] * u[1], n[2] * u[0] - n[0] * u[2], n[0] * u[1] - n[1] * u[0]]];
+}
+/** "a", "a and b", "a, b and 3 more". */
+const these = (xs: string[]) => (xs.length > 3 ? `${xs.slice(0, 2).join(", ")} and ${xs.length - 2} more` : xs.length > 1 ? `${xs.slice(0, -1).join(", ")} and ${xs[xs.length - 1]}` : (xs[0] ?? ""));
+/** What size would do, as tried: "2.25 mm works, 2.438 mm doesn't." */
+const fits = (c: { fits: number; fails: number }, size: (k: number) => string, on = 1) => (c.fits ? `${cap(size(c.fits))} works${on > 1 ? ` on all ${on}` : ""}, ${size(c.fails)} doesn't.` : `Not even ${size(c.fails)} works: the size isn't what's wrong.`);
+const cap = (x: string) => x.charAt(0).toUpperCase() + x.slice(1);
+/** What to do about loose pieces, by the kind of step. */
+const looseHint = (op: string) => (["pocket", "groove", "hole", "split"].includes(op) || op === "cut" ? "The cut goes right through and leaves the body in pieces: make it shallower or smaller, or split the body instead." : "What is added must touch or overlap the body.");
+
+/** A result in several pieces: the loose ones, to draw (Niulang 0240). */
+class LoosePieces extends Error {
+  readonly pieces: O[];
+  constructor(message: string, pieces: O[]) {
+    super(message);
+    this.pieces = pieces;
   }
 }
 
@@ -329,7 +384,7 @@ class OcctEngine {
    * edge as the built one is (GProp approximates an ellipse's length and centre; D0160).
    */
   private elementLen(sk: Sketch, e: ProfileElement, shift: number): number {
-    return e.type === "ellipse" ? this.gprops(this.edgeOf(sk, e, shift), "linear").Mass() : elementLength(e);
+    return e.type === "ellipse" || e.type === "spline" ? this.gprops(this.edgeOf(sk, e, shift), "linear").Mass() : elementLength(e);
   }
 
   /** Where an element's edge has its centre of mass (sketch coordinates → 3D), to find it among a face's edges. */
@@ -337,9 +392,8 @@ class OcctEngine {
     const f = planeFrame(sk.plane);
     let c: [number, number];
     if (e.type === "line") c = [(e.from[0] + e.to[0]) / 2, (e.from[1] + e.to[1]) / 2];
-    else if (e.type === "ellipse") return this.xyz(this.gprops(this.edgeOf(sk, e, shift), "linear").CentreOfMass()); // measured as the built edge is (D0160)
+    else if (e.type === "ellipse" || e.type === "spline") return this.xyz(this.gprops(this.edgeOf(sk, e, shift), "linear").CentreOfMass()); // measured as the built edge is (D0160): OCCT's own measure of a strongly bent spline is off by 0.3 % (rn2)
     else if (e.type === "circle") c = e.center;
-    else if (e.type === "spline") c = splineMeasure(e).centroid;
     else {
       // centroid of a circular arc: at distance r·sin(φ)/φ from the center along the mid direction (φ = half the sweep)
       const { radius, start, sweep } = arcGeometry(e);
@@ -362,8 +416,10 @@ class OcctEngine {
     const r = (n: number) => +n.toFixed(9);
     const rv = (v: Vec3) => v.map(r) as Vec3;
     if (t === oc.GeomAbs_SurfaceType.GeomAbs_Plane) {
-      let n = this.xyz(ad.Plane().Axis().Direction());
-      if (reversed) n = n.map((x) => -x) as Vec3;
+      // A mirrored plane keeps its x and y and turns its axis (a left-handed gp_Ax3), so its own normal, x × y, is the other way.
+      const pos = ad.Plane().Position();
+      let n = this.xyz(pos.Direction());
+      if (reversed === !!pos.Direct()) n = n.map((x) => -x) as Vec3;
       return { fingerprint: { surface: "plane", area: r(area), centroid: rv(centroid), normal: rv(n) }, geometry: { type: "plane", origin: rv(centroid), normal: rv(n) } };
     }
     if (t === oc.GeomAbs_SurfaceType.GeomAbs_Cylinder) {
@@ -464,6 +520,302 @@ class OcctEngine {
       if (sideFace) { out.push({ role: "side", element: best.id, ...this.describe(sideFace) }); named.push({ role: "side", element: best.id, faces: [sideFace] }); }
     }
     return { solid, faces: out, named, direction: dirv, extent: [a, b] as [number, number], face, regions: regionFaces.length };
+  }
+
+  // ── How a pad or pocket ends and leans, picked axes and planes, whole bodies (batch 43 n9, Niulang 0240) ─────────
+
+  /**
+   * A pad's or pocket's solid: the plain prism, or tapered (Niulang 0240). Each side of the sketch on its
+   * own: its prism has its walls tilted about the sketch plane (BRepOffsetAPI_DraftAngle, as the draft feature), holes
+   * widening when the outline does. FITTED: the same solids as FreeCAD 26.3.0's Pad and Pocket with TaperAngle
+   * (endings-bodies-freecad.test.ts), its source not read. Splines and ellipses can't be tilted that way and say so.
+   */
+  private padSolid(sk: Sketch, st: PadParams & PadEnding, sign: 1 | -1, zeroWords?: string) {
+    const t1 = st.taper ?? 0, t2 = st.sideType === "two-sides" ? (st.taper2 ?? t1) : t1;
+    if (!t1 && !t2) return this.prism(sk, st, sign, st.length, zeroWords);
+    for (const x of [t1, t2]) if (!(Math.abs(x) < 90)) throw new Error(`the taper must be between -90° and 90° (it's ${x}°)`);
+    const [a, b] = (() => { try { return padExtent(st); } catch (e) { throw new Error(zeroWords ?? (e as Error).message); } })();
+    if (a > 0 || b < 0) throw new Error("a tapered side leans from the sketch: the second length must go the other way (a positive number)");
+    const odd = profileElements(sk).find((e) => e.type === "spline" || e.type === "ellipse");
+    if (odd) throw new Error(`the taper can't lean the side of ${odd.id}: it's ${odd.type === "spline" ? "a spline" : "an ellipse"}, and only lines, arcs and circles can (draw it with arcs, or loft between two sketches)`);
+    const half = (len: number, back: boolean, taper: number) => {
+      const pr = this.prism(sk, { length: len, reversed: !!st.reversed !== back }, sign, len);
+      return taper ? this.leaned(sk, pr, len, taper) : { solid: pr.solid, named: pr.named, regions: pr.regions };
+    };
+    const role = (named: SideNames, from: "start" | "end", to: "start" | "end"): SideNames => named.filter((n) => n.role === from).map((n) => ({ ...n, role: to }));
+    const sides = (n: SideNames) => n.filter((x) => x.role === "side");
+    const fwd = b > 0 ? half(b, false, t1) : undefined;
+    const bwd = a < 0 ? half(-a, true, t2) : undefined;
+    if (!fwd || !bwd) {
+      const one = (fwd ?? bwd)!;
+      return { ...one, named: fwd ? one.named : [...role(one.named, "end", "start"), ...role(one.named, "start", "end"), ...sides(one.named)] };
+    }
+    const op = new this.oc.BRepAlgoAPI_Fuse(fwd.solid, bwd.solid, this.range());
+    if (!op.IsDone()) throw new Error("the two tapered sides couldn't be joined at the sketch");
+    const own: Names = new Map();
+    const put = (n: SideNames[number]) => {
+      const k = `${n.role} ${n.element ?? ""}`;
+      own.set(k, { feature: "", faces: [...(own.get(k)?.faces ?? []), ...n.faces] });
+    };
+    for (const n of [...role(bwd.named, "end", "start"), ...role(fwd.named, "end", "end"), ...sides(fwd.named), ...sides(bwd.named)]) put(n);
+    const solid = op.Shape();
+    return { solid, named: sideNames(this.remap(op, own, solid)), regions: fwd.regions };
+  }
+
+  /** A prism with its walls leaned `taper`° out (+) or in (−) from the sketch plane, its names followed. */
+  private leaned(sk: Sketch, pr: { solid: O; named: SideNames; direction: Vec3; regions: number }, len: number, taper: number): { solid: O; named: SideNames; regions: number } {
+    const oc = this.oc;
+    const f = planeFrame(sk.plane);
+    const room = taperRoom(sk);
+    const holes = new Set(room.holes); // they widen when the outline does (as FreeCAD 26.3.0 Pad, measured)
+    const tilt = (deg: number) => {
+      const mk = new oc.BRepOffsetAPI_DraftAngle(pr.solid);
+      const pln = new oc.gp_Pln(this.pnt(f.origin as Vec3), this.dir(f.n as Vec3));
+      for (const n of pr.named) if (n.role === "side") for (const x of n.faces) {
+        mk.Add(oc.TopoDS.Face(x), this.dir(pr.direction), ((holes.has(n.element ?? "") ? deg : -deg) * Math.PI) / 180, pln, true); // the draft tapers in for a positive angle
+        if (!mk.AddDone()) throw new Error(`the side of ${n.element} can't lean`);
+      }
+      mk.Build(this.range());
+      if (!mk.IsDone()) throw new Error("not done");
+      const solid = mk.Shape();
+      if (!new oc.BRepCheck_Analyzer(solid, true, false, false).IsValid()) throw new Error("not valid");
+      const own: Names = new Map(pr.named.map((n) => [`${n.role} ${n.element ?? ""}`, { feature: "", faces: n.faces }] as const));
+      return { solid, named: sideNames(this.remap(this.drafted(mk), own, solid)), regions: pr.regions };
+    };
+    // Where walls that lean towards each other meet before the end, worked out first (@niulang/core taper.ts): OCCT can
+    // return a solid turned inside out there.
+    const far = len * Math.tan((taper * Math.PI) / 180);
+    const lim = far > 0 ? room.out : room.in;
+    if (lim && Math.abs(far) > lim.offset - 1e-6) throw new Error(`the sides meet before the end: ${these(lim.elements)} ${lim.elements.length === 1 ? "has" : "have"} no room left at ${r3(len)} mm with ${r3(taper)}°. Less than ${r3(Math.abs((Math.atan(lim.offset / len) * 180) / Math.PI))}° fits this length, or less than ${r3(lim.offset / Math.abs(Math.tan((taper * Math.PI) / 180)))} mm this taper.`);
+    try {
+      return tilt(taper);
+    } catch (e) {
+      const m = e instanceof Error ? e.message : "";
+      throw new Error(m.startsWith("the side of") ? m : `the walls can't lean ${r3(taper)}° over ${r3(len)} mm: they run into each other or don't close; try a smaller taper or a shorter length`);
+    }
+  }
+
+  /**
+   * A pad or pocket up to a chosen face or the next one (Niulang 0240), what FreeCAD's UpToFace and UpToFirst are for
+   * (FITTED: compared with what 26.3.0 builds, its source not read): a long prism, cut where it meets
+   * the chosen face's whole surface (a flat or round face carried on past its edges), or, for
+   * the next face, by the body itself: a pad fills the gap in front of it, a pocket takes the first wall. The piece on the
+   * sketch is the solid; its new faces are named `end`.
+   */
+  private padUpTo(sk: Sketch, st: { type?: string; upTo?: string; sideType?: string; reversed?: boolean; taper?: number; taper2?: number }, sign: 1 | -1, cur: O | undefined, names: Names) {
+    const oc = this.oc;
+    const E = this.E();
+    const word = sign === 1 ? "pad" : "pocket";
+    const next = st.type === "to-next";
+    const to = next ? "to the next face" : "up to a face";
+    if (!cur) throw new Error(`a ${word} ${to} needs a body to reach: give the first one a length`);
+    if (st.sideType && st.sideType !== "one-side") throw new Error(`a ${word} ${to} goes one way from the sketch: choose One side`);
+    if (st.taper || st.taper2) throw new Error(`a ${word} ${to} can't be tapered yet: give it a length, or draft its sides after`);
+    if (!next && !st.upTo) throw new Error(`a ${word} up to a face needs the face: pick one`);
+    const probe = this.prism(sk, { length: 1, reversed: !!st.reversed }, sign, 1);
+    const box = new oc.Bnd_Box();
+    oc.BRepBndLib.Add(cur, box, false);
+    oc.BRepBndLib.Add(probe.face, box, false);
+    box.SetGap(0);
+    const len = 4 * Math.sqrt(box.SquareExtent());
+    const pr = this.prism(sk, { length: len, reversed: !!st.reversed }, sign, len);
+    const own: Names = new Map(pr.named.map((n) => [`${n.role} ${n.element ?? ""}`, { feature: "", faces: n.faces }] as const));
+    let op: O;
+    let missed: string;
+    if (next) {
+      op = sign === 1 ? new oc.BRepAlgoAPI_Cut(pr.solid, cur, this.range()) : new oc.BRepAlgoAPI_Common(pr.solid, cur, this.range());
+      missed = sign === 1 ? "part of the profile meets nothing that way: the next face must cover it all (reverse it, make the profile smaller, or give a length)" : "the material goes on past the end";
+    } else {
+      const faces = this.facesOfRefs([st.upTo!], names);
+      const g = this.geometryOfFaces(faces).geometry;
+      const d = pr.direction;
+      let sheet: O;
+      if (g.type === "plane") {
+        const n = g.normal;
+        if (Math.abs(n[0] * d[0] + n[1] * d[1] + n[2] * d[2]) < 1e-9) throw new Error(`the ${word} runs alongside ${st.upTo} and never meets it: pick a face across its way`);
+        const [u, v] = squareTo(n);
+        const o = this.xyz(box.CornerMin()).map((x, i) => (x + this.xyz(box.CornerMax())[i]!) / 2) as Vec3;
+        const off = (o[0] - g.origin[0]) * n[0] + (o[1] - g.origin[1]) * n[1] + (o[2] - g.origin[2]) * n[2];
+        const at = (a: number, b: number): Vec3 => [0, 1, 2].map((i) => o[i]! - off * n[i]! + 4 * len * (a * u[i]! + b * v[i]!)) as Vec3;
+        sheet = this.polygonFace([at(-1, -1), at(1, -1), at(1, 1), at(-1, 1)]);
+      } else if (g.type === "axis" && g.radius) {
+        const cyl = new oc.BRepPrimAPI_MakeCylinder(new oc.gp_Ax2(this.pnt(g.origin.map((x, i) => x - 4 * len * g.dir[i]!) as Vec3), this.dir(g.dir)), g.radius, 8 * len, 2 * Math.PI).Shape();
+        sheet = this.unique(cyl, E.TopAbs_FACE).find((f) => this.surfaceOf(f) === oc.GeomAbs_SurfaceType.GeomAbs_Cylinder);
+      } else if (faces.length === 1) sheet = faces[0];
+      else throw new Error(`${st.upTo} is ${faces.length} faces now: pick one flat or round face`);
+      const args = new oc.NCollection_List_TopoDS_Shape();
+      args.Append(pr.solid);
+      const tls = new oc.NCollection_List_TopoDS_Shape();
+      tls.Append(sheet);
+      op = new oc.BRepAlgoAPI_Splitter();
+      op.SetArguments(args);
+      op.SetTools(tls);
+      op.Build(this.range());
+      missed = `it doesn't reach ${st.upTo}: that face isn't in front of the whole profile that way (reverse it, or pick another face)`;
+    }
+    if (!op.IsDone()) throw new Error(`the ${word} couldn't be cut where it meets ${next ? "the next face" : st.upTo}`);
+    const out = op.Shape();
+    const nm = this.remap(op, own, out);
+    const has = (s: O, k: string) => nm.get(k)!.faces.some((f) => this.index(s, E.TopAbs_FACE).has(f));
+    const kept = this.unique(out, E.TopAbs_SOLID).filter((s) => has(s, "start "));
+    if (!kept.length) throw new Error(sign === 1 ? "there's no gap to fill: the sketch is already inside the body that way (reverse it)" : "there's no material at the sketch that way (reverse it, or give a length)");
+    if (kept.some((s) => has(s, "end "))) throw new Error(missed);
+    let solid: O = kept[0];
+    if (kept.length > 1) {
+      const comp = new oc.TopoDS_Compound();
+      const bb = new oc.TopoDS_Builder();
+      bb.MakeCompound(comp);
+      for (const s of kept) bb.Add(comp, s);
+      solid = comp;
+    }
+    const all = this.index(solid, E.TopAbs_FACE);
+    const known = this.set();
+    const named: SideNames = [];
+    for (const n of sideNames(nm)) {
+      const faces = n.faces.filter((f) => all.has(f));
+      if (n.role === "end" || !faces.length) continue;
+      for (const f of faces) known.add(f);
+      named.push({ ...n, faces });
+    }
+    const ends = all.list.filter((f) => !known.has(f));
+    if (ends.length) named.push({ role: "end", faces: ends });
+    return { solid, named, regions: pr.regions };
+  }
+
+  /** The plane of a picked flat face (Niulang 0240). */
+  private pickedPlane(ref: string, names: Names): { origin: Vec3; normal: Vec3 } {
+    const g = this.geometryOfFaces(this.facesOfRefs([ref], names)).geometry;
+    if (g.type !== "plane") throw new Error(`${ref} isn't flat, so it gives no plane: pick a flat face`);
+    return { origin: g.origin as Vec3, normal: g.normal as Vec3 };
+  }
+
+  /**
+   * The axis of a picked round face, or of a picked edge (Niulang 0240): a straight edge's own line, a round one's axis.
+   * An edge has no way round of its own: its direction is the one whose largest part is positive, so an angle always turns
+   * the same way.
+   */
+  private pickedAxis(st: { axisRef?: string; axisEdge?: EdgePick; axis?: { origin: Vec3; dir: Vec3 } }, names: Names, cur: O | undefined): { origin: Vec3; dir: Vec3 } | undefined {
+    const oc = this.oc;
+    if (!st.axisRef && !st.axisEdge) return st.axis;
+    if (!cur) throw new Error("there is no body yet to take the axis from");
+    if (st.axisRef) {
+      const g = this.geometryOfFaces(this.facesOfRefs([st.axisRef], names)).geometry;
+      if (g.type !== "axis") throw new Error(`${st.axisRef} isn't round, so it has no axis: pick a round face (a hole, a boss) or an edge`);
+      return { origin: g.origin as Vec3, dir: g.dir as Vec3 };
+    }
+    const { edges } = this.edgesOf(st.axisEdge!, names, cur);
+    let out: { origin: Vec3; dir: Vec3 } | undefined;
+    for (const e of edges) {
+      const c = new oc.BRepAdaptor_Curve(oc.TopoDS.Edge(e));
+      const ty = c.GetType();
+      let origin: Vec3, d: Vec3;
+      if (ty === oc.GeomAbs_CurveType.GeomAbs_Line) {
+        origin = this.xyz(c.Value(c.FirstParameter()));
+        const q = this.xyz(c.Value(c.LastParameter()));
+        d = [q[0] - origin[0], q[1] - origin[1], q[2] - origin[2]];
+      } else if (ty === oc.GeomAbs_CurveType.GeomAbs_Circle) {
+        const circ = c.Circle();
+        origin = this.xyz(circ.Location());
+        d = this.xyz(circ.Axis().Direction());
+      } else throw new Error("the picked edge is neither straight nor round, so it gives no axis");
+      const l = Math.hypot(d[0], d[1], d[2]);
+      d = d.map((x) => x / l) as Vec3;
+      const m = Math.max(...d.map(Math.abs));
+      if (d.find((x) => Math.abs(x) > m - 1e-9)! < 0) d = d.map((x) => -x) as Vec3;
+      if (!out) out = { origin, dir: d };
+      else {
+        const v = [0, 1, 2].map((i) => origin[i]! - out!.origin[i]!);
+        const along = v[0]! * out.dir[0] + v[1]! * out.dir[1] + v[2]! * out.dir[2];
+        const off = Math.hypot(...v.map((x, i) => x - along * out!.dir[i]!));
+        if (off > 1e-6 || Math.hypot(...d.map((x, i) => x - out!.dir[i]!)) > 1e-6) throw new Error(`that pick is ${edges.length} edges with different axes: pick one edge`);
+      }
+    }
+    if (!out) throw new Error("that pick has no edge to turn about");
+    return out;
+  }
+
+  /** A turned feature's axis: given, or picked on the body. */
+  private axisOf(st: { axisRef?: string; axisEdge?: EdgePick; axis?: { origin: Vec3; dir: Vec3 } }, names: Names, cur: O | undefined): { origin: Vec3; dir: Vec3 } {
+    const a = this.pickedAxis(st, names, cur);
+    if (!a) throw new Error("it needs an axis to turn about");
+    return a;
+  }
+
+  /** The move of a whole-body direct edit (Niulang 0240). */
+  private bodyMove(p: DirectParams & { op: DirectOp }, names: Names, cur: O): O {
+    const oc = this.oc;
+    const tr = new oc.gp_Trsf();
+    if (p.op === "move-body") tr.SetTranslation(new oc.gp_Vec(p.by![0], p.by![1], p.by![2]));
+    else if (p.op === "rotate-body") {
+      const ax = this.axisOf(p, names, cur);
+      tr.SetRotation(new oc.gp_Ax1(this.pnt(ax.origin), this.dir(ax.dir)), (p.angle! * Math.PI) / 180);
+    } else if (p.op === "scale-body") tr.SetScale(this.pnt(p.about ?? [0, 0, 0]), p.factor!);
+    else {
+      const pl = p.planeRef ? this.pickedPlane(p.planeRef, names) : p.plane!;
+      tr.SetMirror(new oc.gp_Ax2(this.pnt(pl.origin), this.dir(pl.normal)));
+    }
+    return tr;
+  }
+
+  /** A shape moved by `tr` with the faces named on it, as the whole body or a feature's own solid moves (Niulang 0240). */
+  private movedWith(s: O, tr: O): { shape: O; to: (f: O) => O | undefined } {
+    const mt = new this.oc.BRepBuilderAPI_Transform(s, tr, true, false);
+    if (!mt.IsDone()) throw new Error("the body couldn't be moved");
+    let shape = mt.Shape();
+    if (this.unique(shape, this.E().TopAbs_SOLID).length && this.gprops(shape, "volume").Mass() < 0) shape = shape.Reversed();
+    const index = this.index(shape, this.E().TopAbs_FACE);
+    return { shape, to: (f) => index.get(mt.ModifiedShape(f)) };
+  }
+  private movedNames(names: Names, to: (f: O) => O | undefined): Names {
+    return new Map([...names].map(([n, v]) => [n, { feature: v.feature, faces: v.faces.map(to).filter(Boolean) as O[] }] as const));
+  }
+
+  // ── Why it failed, by name (batch 43 n9, Niulang 0240) ──────────────────────────────────────────────────────────
+
+  /** A face in words: its first name, else where it is. */
+  private faceLabel(f: O, names: Names): string {
+    for (const [n, v] of names) if (v.faces.some((x) => x.IsSame(f))) return n;
+    return `the face at ${at3(this.xyz(this.gprops(f, "area").CentreOfMass()))}`;
+  }
+
+  /** An edge in words: the faces it is between, and its middle. */
+  private edgeLabel(e: O, names: Names, solid: O): string {
+    const E = this.E();
+    const c = new this.oc.BRepAdaptor_Curve(this.oc.TopoDS.Edge(e));
+    const mid = at3(this.xyz(c.Value((c.FirstParameter() + c.LastParameter()) / 2)));
+    const by = this.unique(solid, E.TopAbs_FACE).filter((f) => this.index(f, E.TopAbs_EDGE).has(e)).map((f) => this.faceLabel(f, names));
+    if (by.length === 2 && by[0] !== by[1]) return `the edge between ${by[0]} and ${by[1]}, at ${mid}`;
+    return by.length ? `an edge of ${by[0]}, at ${mid}` : `the edge at ${mid}`;
+  }
+
+  /**
+   * What is at fault when an operation on several things (edges to round, faces to tilt) fails, and what size would do:
+   * each one alone (up to 24), else the first that breaks it with those before; then the size halved in (sixteenths of
+   * the one asked, 4 tries) until one works on all of them; when even a sixteenth is too much, halved on down to about
+   * 0.01 (`asked` is the size asked for). Every size named was tried on this body.
+   */
+  private culprits<T>(items: T[], asked: number, works: (items: T[], scale: number) => boolean): { bad: T[]; alone: boolean; fits: number; fails: number } {
+    let bad = items;
+    let alone = items.length === 1;
+    if (items.length > 1 && items.length <= 24) {
+      const b = items.filter((x) => !works([x], 1));
+      if (b.length) { bad = b; alone = true; }
+      else for (let k = 2; k <= items.length; k++) if (!works(items.slice(0, k), 1)) { bad = [items[k - 1]!]; break; }
+    }
+    let lo = 0, hi = 16;
+    while (hi - lo > 1) {
+      const m = (lo + hi) >> 1;
+      if (works(items, m / 16)) lo = m; else hi = m;
+    }
+    let fits = lo / 16, fails = hi / 16;
+    while (!fits && fails > 2 ** -20 && (fails * Math.abs(asked)) / 2 >= 0.01) if (works(items, fails / 2)) fits = fails / 2; else fails /= 2;
+    if (fits && !lo) for (let k = 0; k < 3; k++) { const m = (fits + fails) / 2; if (works(items, m)) fits = m; else fails = m; }
+    return { bad, alone, fits, fails };
+  }
+
+  /** Every edge of a face, as lines to draw. */
+  private outline(fs: O[]): Vec3[][] {
+    return fs.flatMap((f) => this.unique(f, this.E().TopAbs_EDGE)).slice(0, 200).map((e) => this.polyline(e));
   }
 
   /**
@@ -570,19 +922,38 @@ class OcctEngine {
    * `Pipe::execute` in Standard mode (OCCT `BRepOffsetAPI_MakePipe`, corrected Frenet). The path's lines and arcs
    * are joined end to end in the order they're listed. Names from history: start / end, each profile element's side.
    */
-  private sweep(profile: Sketch, path: Sketch | undefined, helix?: HelixParams) {
+  private sweep(profile: Sketch, path: Sketch | undefined, helix: HelixParams | undefined, o: { paths?: Sketch[]; points?: Vec3[]; twist?: number; endScale?: number; guide?: Sketch } = {}) {
     const oc = this.oc;
+    const paths = [...(path ? [path] : []), ...(o.paths ?? [])];
+    if ([paths.length > 0, !!o.points, !!helix].filter(Boolean).length > 1) throw new Error("Sweep: a path is sketches, or points, or a helix: choose one");
+    if (o.twist || (o.endScale !== undefined && o.endScale !== 1) || o.guide) {
+      if (!paths.length && !o.points && !helix) throw new Error("Sweep: a path sketch or a helix is needed");
+      return this.skinSolid(sweepSkin(profile, helix ? { helix } : o.points ? { points: o.points } : { paths }, { twist: o.twist, scale: o.endScale, guide: o.guide }), "Sweep");
+    }
     const E = this.E();
     const { face, regionFaces } = this.profileFace(profile, 0);
     if (regionFaces.length !== 1) throw new Error("Sweep: the profile must be one closed region");
     let spine: O;
     if (helix) spine = this.helixWire(helix);
-    else {
-      if (!path) throw new Error("Sweep: a path sketch or a helix is needed");
+    else if (o.points) {
+      checkSweep(profile, { points: o.points });
+      spine = new oc.BRepBuilderAPI_MakeWire(new oc.BRepBuilderAPI_MakeEdge(this.bspline(curveThrough(o.points))).Edge()).Wire();
+    } else {
+      if (!paths.length) throw new Error("Sweep: a path sketch or a helix is needed");
+      // The sketches' elements end to end in space, from the end at the profile (one sketch, or several for a path that isn't flat; Niulang 0241).
+      const from = profileMiddle(profile);
       const mw = new oc.BRepBuilderAPI_MakeWire();
-      for (const e of profileElements(path)) mw.Add(this.edgeOf(path, e, 0));
+      const ordered = paths.length > 1 || pathCorner(paths, from) !== undefined;
+      if (ordered) for (const x of pathOrder(paths, from)) {
+        const e = this.edgeOf(paths[x.sketch]!, x.element, 0);
+        mw.Add(x.reversed ? oc.TopoDS.Edge(e.Reversed()) : e);
+        if (!mw.IsDone()) throw new Error("Sweep: the path's lines and arcs must join end to end");
+      }
+      else for (const e of profileElements(paths[0]!)) mw.Add(this.edgeOf(paths[0]!, e, 0));
       if (!mw.IsDone()) throw new Error("Sweep: the path's lines and arcs must join end to end");
       spine = mw.Wire();
+      checkSweep(profile, { paths });
+      if (ordered && pathCorner(paths, from)) return this.mitred(profile, spine, face);
     }
     const mk = new oc.BRepOffsetAPI_MakePipe(spine, face);
     mk.Build(this.range());
@@ -920,6 +1291,421 @@ class OcctEngine {
     return { solid, far };
   }
 
+  /** A surface's outward normal (its face's orientation counted) at a point of one of its edges, half way along it. */
+  private normalAtEdge(edge: O, face: O): Vec3 {
+    const oc = this.oc;
+    const f = oc.TopoDS.Face(face);
+    const c = new oc.BRepAdaptor_Curve2d(oc.TopoDS.Edge(edge), f);
+    const uv = c.Value((c.FirstParameter() + c.LastParameter()) / 2);
+    const p = new oc.gp_Pnt(0, 0, 0), n = new oc.gp_Vec(0, 0, 0);
+    new oc.BRepGProp_Face(f, false).Normal(uv.X(), uv.Y(), p, n);
+    const v = this.xyz(n), l = Math.hypot(...v) || 1;
+    return v.map((x) => x / l) as Vec3;
+  }
+
+  /** The first edge where two faces of a sheet meet at an angle (more than about 0.1°), undefined when it's smooth all over. */
+  private crease(sheet: O): O | undefined {
+    const E = this.E();
+    const on = this.set();
+    const faces: O[][] = [];
+    for (const f of this.unique(sheet, E.TopAbs_FACE)) for (const e of this.unique(f, E.TopAbs_EDGE)) {
+      if (this.oc.BRep_Tool.Degenerated(this.oc.TopoDS.Edge(e))) continue;
+      const i = on.indexOf(e);
+      if (i < 0) { on.add(e); faces.push([f]); } else faces[i]!.push(f);
+    }
+    return on.list.find((e, i) => {
+      if (faces[i]!.length < 2) return false;
+      const [a, b] = [this.normalAtEdge(e, faces[i]![0]), this.normalAtEdge(e, faces[i]![1])];
+      return Math.abs(a[0] * b[0] + a[1] * b[1] + a[2] * b[2]) < 1 - 1.5e-6;
+    });
+  }
+
+  /** Faces joined into one open shell the way the first of them faces; one face stays as it is. */
+  private oneSheet(faces: O[], words: string): O {
+    const oc = this.oc;
+    if (faces.length === 1) return faces[0];
+    const sew = new oc.BRepBuilderAPI_Sewing(1e-5, true, true, true, false);
+    for (const f of faces) sew.Add(f);
+    sew.Perform(this.range());
+    const shells = this.unique(sew.SewedShape(), this.E().TopAbs_SHELL);
+    if (shells.length !== 1) throw new Error(`Thicken: ${words} is ${Math.max(shells.length, 2)} separate pieces: thicken each on its own`);
+    const sh = shells[0];
+    const f0 = faces[0], g0 = sew.IsModified(f0) ? sew.Modified(f0) : f0;
+    const inShell = this.unique(sh, this.E().TopAbs_FACE).find((x) => x.IsSame(g0)) ?? g0;
+    const e = this.unique(inShell, this.E().TopAbs_EDGE).find((x) => !oc.BRep_Tool.Degenerated(oc.TopoDS.Edge(x)));
+    const at = this.edgeMiddle(e);
+    const e0 = this.unique(f0, this.E().TopAbs_EDGE).filter((x) => !oc.BRep_Tool.Degenerated(oc.TopoDS.Edge(x))).map((x) => ({ x, p: this.edgeMiddle(x) })).sort((a, b) => Math.hypot(...a.p.map((q, i) => q - at[i]!)) - Math.hypot(...b.p.map((q, i) => q - at[i]!)))[0]!.x;
+    const [n, m] = [this.normalAtEdge(e, inShell), this.normalAtEdge(e0, f0)];
+    return n[0] * m[0] + n[1] * m[1] + n[2] * m[2] < 0 ? sh.Reversed() : sh;
+  }
+
+  private edgeMiddle(e: O): Vec3 {
+    const c = new this.oc.BRepAdaptor_Curve(this.oc.TopoDS.Edge(e));
+    return this.xyz(c.Value((c.FirstParameter() + c.LastParameter()) / 2));
+  }
+
+  /**
+   * Whether a sheet moved `d` along its normals folds over itself: a curve tighter than that on that side (batch 43 rn2).
+   * OCCT's simple offset carries on past the centre (R 10 moved 11 inward gives an R 1 tube, inside out, that it calls
+   * good), so each curved face is walked on a grid: neighbours on the moved face must run the way they do on the face
+   * itself. A spot the face is trimmed away at doesn't count.
+   */
+  private folds(sheet: O, d: number): boolean {
+    const oc = this.oc;
+    const N = 32;
+    for (const x of this.unique(sheet, this.E().TopAbs_FACE)) {
+      const f = oc.TopoDS.Face(x);
+      if (new oc.BRepAdaptor_Surface(f, true).GetType() === oc.GeomAbs_SurfaceType.GeomAbs_Plane) continue;
+      const b = oc.BRepTools.UVBounds(f), g = new oc.BRepGProp_Face(f, false);
+      const P: Vec3[][] = [], Q: Vec3[][] = [];
+      for (let i = 0; i <= N; i++) {
+        P.push([]); Q.push([]);
+        for (let j = 0; j <= N; j++) {
+          const p = new oc.gp_Pnt(0, 0, 0), n = new oc.gp_Vec(0, 0, 0);
+          g.Normal(b.UMin + ((b.UMax - b.UMin) * i) / N, b.VMin + ((b.VMax - b.VMin) * j) / N, p, n);
+          const a = this.xyz(p), v = this.xyz(n), l = Math.hypot(...v) || 1;
+          P[i]!.push(a);
+          Q[i]!.push([a[0] + (d * v[0]) / l, a[1] + (d * v[1]) / l, a[2] + (d * v[2]) / l]);
+        }
+      }
+      const turns = (i: number, j: number, k: number, m: number) => {
+        const [p, q, r, s] = [P[i]![j]!, P[k]![m]!, Q[i]![j]!, Q[k]![m]!];
+        const u = [q[0] - p[0], q[1] - p[1], q[2] - p[2]], w = [s[0] - r[0], s[1] - r[1], s[2] - r[2]];
+        const uu = u[0]! ** 2 + u[1]! ** 2 + u[2]! ** 2;
+        return uu > 1e-18 && u[0]! * w[0]! + u[1]! * w[1]! + u[2]! * w[2]! < 1e-6 * uu;
+      };
+      for (let i = 0; i <= N; i++) for (let j = 0; j <= N; j++) {
+        if ((i < N && turns(i, j, i + 1, j)) || (j < N && turns(i, j, i, j + 1))) if (this.distance(P[i]![j]!, x) < 1e-6) return true;
+      }
+    }
+    return false;
+  }
+
+  /**
+   * A sheet moved `d` along its normals (Niulang 0241), as FreeCAD's Part Offset does for a surface (OCCT
+   * BRepOffsetAPI_MakeOffsetShape): the simple way where its faces run smoothly into each other; where they meet at an angle,
+   * each face offset and carried on to where they meet again (the join by intersection).
+   */
+  private offsetSheet(sheet: O, d: number): { shape: O; creased: boolean } {
+    const oc = this.oc;
+    const creased = !!this.crease(sheet);
+    const mk = new oc.BRepOffsetAPI_MakeOffsetShape();
+    try {
+      if (this.folds(sheet, d)) throw new Error("folds");
+      if (creased) mk.PerformByJoin(sheet, d, 1e-5, oc.BRepOffset_Mode.BRepOffset_Skin, false, false, oc.GeomAbs_JoinType.GeomAbs_Intersection, false, this.range());
+      else mk.PerformBySimple(sheet, d);
+      if (!mk.IsDone()) throw new Error("not done");
+      const shape = mk.Shape();
+      if (this.unique(shape, this.E().TopAbs_FACE).length < this.unique(sheet, this.E().TopAbs_FACE).length) throw new Error("faces lost");
+      return { shape, creased };
+    } catch {
+      throw new Error(`Thicken: the surface can't be offset by ${r3(Math.abs(d))} mm ${d > 0 ? "out" : "in"} (a bend tighter than that on that side, or ${creased ? "faces at an angle whose offsets don't meet again" : "a sharp point, is the usual cause"}). Try the other side or a smaller distance.`);
+    }
+  }
+
+  /** The solid between a sheet and its copy `d` away (Niulang 0241): near, far, and one wall per open edge. */
+  private sheetLayer(sheet: O, d: number): { solid: O; near: O[]; far: O[]; walls: O[] } {
+    const oc = this.oc;
+    const E = this.E();
+    let solid: O | undefined;
+    if (this.folds(sheet, d)) this.offsetSheet(sheet, d); // the same failure, in words
+    if (!this.crease(sheet)) {
+      const mk = new oc.BRepOffsetAPI_MakeThickSolid();
+      try {
+        mk.MakeThickSolidBySimple(sheet, d);
+        if (mk.IsDone()) solid = this.unique(mk.Shape(), E.TopAbs_SOLID)[0];
+      } catch { /* said below */ }
+      if (!solid) this.offsetSheet(sheet, d); // the same failure, in words
+      if (!solid) throw new Error(`Thicken: the surface and its copy ${r3(Math.abs(d))} mm away don't close into a solid`);
+    } else {
+      const off = this.offsetSheet(sheet, d).shape;
+      const sew = new oc.BRepBuilderAPI_Sewing(1e-5, true, true, true, false);
+      sew.Add(sheet);
+      sew.Add(off);
+      // A ruled wall from each loop of open edges to the loop it became.
+      const loops = this.openLoops(sheet), others = this.openLoops(off);
+      const mid = (l: { points: Vec3[] }) => [0, 1, 2].map((k) => l.points.reduce((a, p) => a + p[k]!, 0) / l.points.length);
+      for (const l of loops) {
+        const c = mid(l);
+        const o = [...others].sort((a, b) => Math.hypot(...mid(a).map((x, i) => x - c[i]!)) - Math.hypot(...mid(b).map((x, i) => x - c[i]!)))[0];
+        if (!o || o.edges.length !== l.edges.length) throw new Error("Thicken: the walls round the surface's edge can't be made; thicken its faces one by one");
+        for (const e of l.edges) {
+          const p = this.edgeMiddle(e);
+          const to = o.edges.map((x) => ({ x, d: Math.hypot(...this.edgeMiddle(x).map((q, i) => q - p[i]!)) })).sort((a, b) => a.d - b.d)[0]!.x;
+          const [a, b] = [this.edgeEnds(e), this.edgeEnds(to)];
+          const near = (x: Vec3, y: Vec3) => Math.hypot(x[0] - y[0], x[1] - y[1], x[2] - y[2]);
+          const wall = new oc.BRepOffsetAPI_ThruSections(false, true, 1e-6);
+          wall.AddWire(new oc.BRepBuilderAPI_MakeWire(oc.TopoDS.Edge(e)).Wire());
+          wall.AddWire(new oc.BRepBuilderAPI_MakeWire(oc.TopoDS.Edge(near(a[0], b[0]) + near(a[1], b[1]) <= near(a[0], b[1]) + near(a[1], b[0]) + 1e-9 ? to : to.Reversed())).Wire());
+          wall.CheckCompatibility(false);
+          wall.Build(this.range());
+          for (const f of this.unique(wall.Shape(), E.TopAbs_FACE)) sew.Add(f);
+        }
+      }
+      sew.Perform(this.range());
+      const shells = this.unique(sew.SewedShape(), E.TopAbs_SHELL);
+      if (shells.length !== 1 || sew.NbFreeEdges() > 0) throw new Error(`Thicken: the surface and its copy ${r3(Math.abs(d))} mm away don't close into a solid; thicken its faces one by one`);
+      solid = new oc.ShapeFix_Solid().SolidFromShell(oc.TopoDS.Shell(shells[0]));
+    }
+    if (this.gprops(solid, "volume").Mass() < 0) solid = solid!.Reversed();
+    const out = { solid, near: [] as O[], far: [] as O[], walls: [] as O[] };
+    for (const g of this.unique(solid, E.TopAbs_FACE)) {
+      const x = this.distance(this.interior(g), sheet);
+      (x < 1e-5 ? out.near : x > Math.abs(d) - 1e-5 ? out.far : out.walls).push(g);
+    }
+    if (!out.far.length || !new oc.BRepCheck_Analyzer(solid, true, false, false).IsValid()) throw new Error(`Thicken: the surface can't be ${r3(Math.abs(d))} mm thick ${d > 0 ? "out" : "in"}: a bend tighter than that on that side folds over itself. Try the other side or less thickness.`);
+    return out;
+  }
+
+  /**
+   * A sheet made larger past its open edges (Niulang 0241; what FreeCAD's Surface Extend is for, its source not read): each
+   * face's own surface carried on by OCCT's BRepLib::ExtendFace, on the asked sides only. A flat face of any outline grows
+   * too: a strip along a straight edge, or its whole outline.
+   */
+  private extendSheet(S: { shape: O; names: Names }, st: { surface: string; extend: number; at?: Vec3 }): { shape: O; names: Names } {
+    const oc = this.oc;
+    const E = this.E();
+    const d = st.extend;
+    if (!(d > 0)) throw new Error("Extend: how far must be more than zero");
+    const loops = this.openLoops(S.shape);
+    let open = loops.flatMap((l) => l.edges.map((e, i) => ({ e, f: l.faces[i]! })));
+    if (!open.length) throw new Error(`Extend: ${st.surface} has no open edges (it is closed)`);
+    if (st.at) {
+      const at = st.at;
+      open = [open.map((x) => ({ x, d: this.distance(at, x.e) })).sort((a, b) => a.d - b.d)[0]!.x];
+    }
+    const faces = this.unique(S.shape, E.TopAbs_FACE);
+    const made = faces.map((f0): O => {
+      const f = oc.TopoDS.Face(f0);
+      const mine = open.filter((x) => x.f.IsSame(f0)).map((x) => x.e);
+      if (!mine.length) return f0;
+      const b = oc.BRepTools.UVBounds(f);
+      const plain = new oc.BRepBuilderAPI_MakeFace(oc.BRep_Tool.Surface(f), b.UMin, b.UMax, b.VMin, b.VMax, 1e-7);
+      const area = this.gprops(f, "area").Mass();
+      if (plain.IsDone() && Math.abs(this.gprops(plain.Face(), "area").Mass() - area) < 1e-6 * area) {
+        const side = { u0: false, u1: false, v0: false, v1: false };
+        for (const e of mine) {
+          const c = new oc.BRepAdaptor_Curve2d(oc.TopoDS.Edge(e), f), p = c.Value((c.FirstParameter() + c.LastParameter()) / 2);
+          const near = [["u0", (p.X() - b.UMin) / (b.UMax - b.UMin)], ["u1", (b.UMax - p.X()) / (b.UMax - b.UMin)], ["v0", (p.Y() - b.VMin) / (b.VMax - b.VMin)], ["v1", (b.VMax - p.Y()) / (b.VMax - b.VMin)]] as const;
+          side[[...near].sort((x, y) => Math.abs(x[1]) - Math.abs(y[1]))[0]![0]] = true;
+        }
+        const out = new oc.TopoDS_Face();
+        oc.BRepLib.ExtendFace(f, d, side.u0, side.u1, side.v0, side.v1, out);
+        if (!out.IsNull()) return f0.Orientation() === oc.TopAbs_Orientation.TopAbs_REVERSED && out.Orientation() !== f0.Orientation() ? out.Reversed() : out;
+      }
+      if (this.surfaceOf(f0) !== oc.GeomAbs_SurfaceType.GeomAbs_Plane) throw new Error(`Extend: ${this.faceLabel(f0, S.names)} is curved and trimmed to an outline of its own, so there is no side to carry on: extend the surface before it's trimmed`);
+      const edges = this.unique(f0, E.TopAbs_EDGE);
+      if (mine.length === edges.length) {
+        if (this.unique(f0, E.TopAbs_WIRE).length > 1) throw new Error(`Extend: ${this.faceLabel(f0, S.names)} has a hole; say which edge to extend (a point near it)`);
+        const mk = new oc.BRepOffsetAPI_MakeOffset(f, oc.GeomAbs_JoinType.GeomAbs_Intersection, false);
+        mk.Perform(d, 0);
+        const w = mk.IsDone() ? this.unique(mk.Shape(), E.TopAbs_WIRE)[0] : undefined;
+        if (!w) throw new Error(`Extend: the outline of ${this.faceLabel(f0, S.names)} can't grow by ${r3(d)} mm`);
+        return new oc.BRepBuilderAPI_MakeFace(oc.TopoDS.Wire(w), true).Face();
+      }
+      // Straight edges of a flat face: a strip on each, one face with it.
+      const n = this.describe(f0).fingerprint.normal!;
+      let shape: O = f0;
+      for (const e of mine) {
+        const [p, q] = this.edgeEnds(e);
+        const L = Math.hypot(q[0] - p[0], q[1] - p[1], q[2] - p[2]);
+        if (Math.abs(this.gprops(e, "linear").Mass() - L) > 1e-6) throw new Error(`Extend: that edge of ${this.faceLabel(f0, S.names)} is curved; extend all its open edges instead (no point)`);
+        const t = [0, 1, 2].map((i) => (q[i]! - p[i]!) / L) as Vec3;
+        let o: Vec3 = [t[1] * n[2] - t[2] * n[1], t[2] * n[0] - t[0] * n[2], t[0] * n[1] - t[1] * n[0]];
+        const m = this.edgeMiddle(e);
+        if (this.distance(m.map((x, i) => x + 1e-3 * o[i]!) as Vec3, f0) < 5e-4) o = o.map((x) => -x) as Vec3; // out of the face
+        const by = (a: Vec3) => a.map((x, i) => x + d * o[i]!) as Vec3;
+        // Wound as the face is, or the two aren't merged into one.
+        const u = [t[1] * o[2] - t[2] * o[1], t[2] * o[0] - t[0] * o[2], t[0] * o[1] - t[1] * o[0]];
+        const strip = this.polygonFace(u[0]! * n[0] + u[1]! * n[1] + u[2]! * n[2] > 0 ? [p, q, by(q), by(p)] : [p, by(p), by(q), q]);
+        const op = new oc.BRepAlgoAPI_Fuse(shape, strip, this.range());
+        shape = this.unify(op.Shape(), new Map()).shape;
+      }
+      const fs = this.unique(shape, E.TopAbs_FACE);
+      if (fs.length !== 1) throw new Error(`Extend: ${this.faceLabel(f0, S.names)} couldn't be made larger there`);
+      return fs[0];
+    });
+    const names: Names = new Map();
+    const at = this.set(faces);
+    const to = (g: O[]) => (f: O) => { const i = at.indexOf(f); return i < 0 ? f : g[i]!; };
+    if (made.length === 1) {
+      for (const [k, v] of S.names) names.set(k, { feature: v.feature, faces: v.faces.map(to(made)) });
+      return { shape: made[0], names };
+    }
+    const sew = new oc.BRepBuilderAPI_Sewing(1e-5, true, true, true, false);
+    for (const f of made) sew.Add(f);
+    sew.Perform(this.range());
+    const shape = sew.SewedShape();
+    const sewn = made.map((f) => (sew.IsModified(f) ? sew.Modified(f) : f));
+    for (const [k, v] of S.names) names.set(k, { feature: v.feature, faces: v.faces.map(to(sewn)) });
+    return { shape, names: this.remap({ IsDeleted: () => false, Modified: () => null }, names, shape) };
+  }
+
+  /**
+   * A pad or pocket laid on a curved face (Niulang 0241). On a round face the sketch is wrapped: lengths round it and along
+   * its axis stay as drawn (its middle where the sketch looks at the axis), the walls run square to the axis, and the end is
+   * a round face `length` further out or in. On any other curved face it is put straight along the sketch's normal, the end
+   * following the face at that distance. FITTED: FreeCAD 26.3.0 has only the projection (Part's Projection on surface), no wrap.
+   */
+  private wrapped(sk: Sketch, st: { length: number; reversed?: boolean; type?: string; sideType?: string; taper?: number; taper2?: number; onto?: string }, sign: 1 | -1, names: Names, body: O | undefined): { solid: O; named: SideNames; regions: number } {
+    const oc = this.oc;
+    const word = sign === 1 ? "pad" : "pocket";
+    const ref = st.onto!;
+    if (!body) throw new Error(`a ${word} onto a face needs a body with that face`);
+    if ((st.type && st.type !== "length") || (st.sideType && st.sideType !== "one-side") || st.taper || st.taper2) throw new Error(`a ${word} onto a curved face has a length ${sign === 1 ? "out from" : "into"} the face and nothing else: One side, no taper, and not to a face or through all`);
+    if (!(st.length > 0)) throw new Error(`how ${sign === 1 ? "far the pad stands out" : "deep the pocket goes"} must be more than zero`);
+    const faces = this.facesOfRefs([ref], names);
+    const outline = outlineCurves(sk);
+    if (!outline.length) throw new Error("Creating a face from sketch failed");
+    const g = faces.map((f) => this.describe(f));
+    if (g.every((x) => x.fingerprint.surface === "plane")) throw new Error(`${ref} is flat: an ordinary ${word} from a sketch on it does this`);
+    const g0 = g[0]!.geometry, pl = planeFrame(sk.plane);
+    const dot = (a: readonly number[], b: readonly number[]) => a[0]! * b[0]! + a[1]! * b[1]! + a[2]! * b[2]!;
+    const round = g0.type === "axis" && g.every((x) => {
+      if (x.geometry.type !== "axis" || Math.abs((x.geometry.radius ?? 0) - (g0.radius ?? 0)) > 1e-6 || Math.abs(Math.abs(dot(x.geometry.dir, g0.dir)) - 1) > 1e-9) return false;
+      const w = x.geometry.origin.map((q, i) => q - g0.origin[i]!), a = dot(w, g0.dir);
+      return Math.hypot(...w.map((q, i) => q - a * g0.dir[i]!)) < 1e-6;
+    });
+    /** Three places of every element, on the face as `at` puts them: all of them must be on it. */
+    const covers = (at: (q: [number, number]) => O, regions = outline) => {
+      for (const r of regions) for (const c of [r.outer, ...r.holes].flat()) for (const t of [0, 1 / 3, 2 / 3]) {
+        const q = curvePoint(c, t), v = at(q);
+        const off = Math.min(...faces.map((f) => { const x = new oc.BRepExtrema_DistShapeShape(v, f); return x.IsDone() ? x.Value() : Infinity; }));
+        if (off > 1e-5) throw new Error(`the sketch runs off ${ref}: ${c.element} is past its edge at (${r3(q[0])}, ${r3(q[1])}) in the sketch${Number.isFinite(off) ? `, by ${r3(off)} mm` : ""}. Move it or make it smaller`);
+      }
+    };
+    if (!round || g0.type !== "axis" || !g0.radius) return this.projected(sk, st, sign, faces, covers);
+
+    const R = g0.radius, C = g0.origin, A = g0.dir;
+    const lean = Math.abs(dot(pl.n, A));
+    if (lean > 1e-6) throw new Error(`to wrap onto ${ref} the sketch's plane must run along the round face's axis; it leans ${r3((Math.asin(Math.min(1, lean)) * 180) / Math.PI)}°`);
+    const rel = pl.origin.map((x, i) => x - C[i]!), high = dot(rel, pl.n);
+    const side = (high < -1e-6 ? -1 : 1) * (st.reversed ? -1 : 1); // the side the sketch is on; from the middle, the side it faces
+    const W = pl.n.map((x) => x * side) as Vec3;
+    const T: Vec3 = [A[1] * W[2] - A[2] * W[1], A[2] * W[0] - A[0] * W[2], A[0] * W[1] - A[1] * W[0]];
+    // Sketch (x, y) → (angle, height): straight lines stay straight.
+    const M = [dot(rel, T) / R, dot(pl.x, T) / R, dot(pl.y, T) / R, dot(rel, A), dot(pl.x, A), dot(pl.y, A)] as const;
+    const flat = (q: [number, number]): [number, number] => [M[0] + M[1] * q[0] + M[2] * q[1], M[3] + M[4] * q[0] + M[5] * q[1]];
+    const turns = outline.flatMap((x) => x.outer.flatMap((c) => c.poles.map((q) => flat(q)[0])));
+    const lo = Math.min(...turns), hi = Math.max(...turns);
+    if (hi - lo > 2 * Math.PI - 1e-6) throw new Error(`the sketch is ${r3((hi - lo) * R)} mm wide, more than once round ${ref} (${r3(2 * Math.PI * R)} mm): make it narrower`);
+    const mid = (lo + hi) / 2;
+    const X = W.map((x, i) => -(Math.cos(mid) * x + Math.sin(mid) * T[i]!)) as Vec3; // the seam opposite the middle
+    const on = (rad: number, [a, h]: [number, number]) => [0, 1, 2].map((i) => C[i]! + rad * (Math.cos(a) * W[i]! + Math.sin(a) * T[i]!) + h * A[i]!) as Vec3;
+    covers((q) => new oc.BRepBuilderAPI_MakeVertex(this.pnt(on(R, flat(q)))).Vertex());
+    // Which side of the face is air: outward on a boss, towards the axis in a hole.
+    const e0 = this.unique(faces[0], this.E().TopAbs_EDGE).find((x) => !oc.BRep_Tool.Degenerated(oc.TopoDS.Edge(x)));
+    const p0 = this.edgeMiddle(e0).map((x, i) => x - C[i]!);
+    const air = dot(this.normalAtEdge(e0, faces[0]), p0.map((x, i) => x - dot(p0, A) * A[i]!)) > 0 ? 1 : -1;
+    // From the face itself: started a little inside it, OCCT's fuse can drop the pad without a word (seen on a boss, 8.0).
+    const from = R, to = R + sign * air * st.length;
+    if (!(to > 1e-6)) throw new Error(`${r3(st.length)} mm reaches the middle of ${ref} (R ${r3(R)} mm): make it less than ${r3(R)} mm`);
+    const surf = new oc.Geom_CylindricalSurface(new oc.gp_Ax3(this.pnt(C), this.dir(A), this.dir(X)), from);
+    const comp = new oc.TopoDS_Compound();
+    const bb = new oc.TopoDS_Builder();
+    bb.MakeCompound(comp);
+    const named = new Map<string, SideNames[number]>();
+    const put = (role: "start" | "end" | "side", element: string | undefined, f: O) => {
+      const k = `${role} ${element ?? ""}`, had = named.get(k);
+      if (had) had.faces.push(f);
+      else named.set(k, { role, ...(element !== undefined ? { element } : {}), faces: [f] });
+    };
+    for (const region of outline) {
+      const wire = (loop: FlatCurve[]) => {
+        const mw = new oc.BRepBuilderAPI_MakeWire();
+        for (const c of loop) {
+          const P = c.poles.map((q) => { const [a, h] = flat(q); return [Math.PI + a - mid, h] as [number, number]; });
+          const [a, b] = [P[0]!, P[P.length - 1]!], dx = b[0] - a[0], dy = b[1] - a[1], l = Math.hypot(dx, dy);
+          let edge: O;
+          if (l > 0 && P.every((q) => Math.abs((q[0] - a[0]) * dy - (q[1] - a[1]) * dx) <= 1e-12 * l)) {
+            edge = new oc.BRepBuilderAPI_MakeEdge(new oc.Geom2d_Line(new oc.gp_Pnt2d(a[0], a[1]), new oc.gp_Dir2d(dx, dy)), surf, 0, l).Edge();
+          } else {
+            const arr = new oc.NCollection_Array1_gp_Pnt2d(1, P.length);
+            P.forEach((q, i) => arr.SetValue(i + 1, new oc.gp_Pnt2d(q[0], q[1])));
+            edge = new oc.BRepBuilderAPI_MakeEdge(new oc.Geom2d_BSplineCurve(arr, this.array(c.knots), this.array(c.mults, true), 3, false), surf, c.knots[0], c.knots[c.knots.length - 1]).Edge();
+          }
+          oc.BRepLib.BuildCurves3d(edge);
+          mw.Add(edge);
+        }
+        if (!mw.IsDone()) throw new Error(`couldn't join the loop ${loop.map((x) => x.element).join(", ")} into a wire on ${ref}`);
+        return mw.Wire();
+      };
+      // Seen from behind, the sketch is mirrored on the face: its loops run the other way round, holes too.
+      const way = (w: O) => (M[1] * M[5] - M[2] * M[4] < 0 ? oc.TopoDS.Wire(w.Reversed()) : w);
+      const mf = new oc.BRepBuilderAPI_MakeFace(surf, way(wire(region.outer)), true);
+      for (const h of region.holes) mf.Add(way(wire(h)));
+      if (!mf.IsDone()) throw new Error(`the sketch couldn't be laid on ${ref}`);
+      const cap = mf.Face();
+      const mk = new oc.BRepOffsetAPI_MakeThickSolid();
+      const inward = cap.Orientation() === oc.TopAbs_Orientation.TopAbs_REVERSED ? -1 : 1;
+      mk.MakeThickSolidBySimple(cap, inward * (to - from));
+      let solid = mk.IsDone() ? this.unique(mk.Shape(), this.E().TopAbs_SOLID)[0] : undefined;
+      if (!solid) throw new Error(`the sketch laid on ${ref} couldn't be made ${r3(st.length)} mm ${sign === 1 ? "thick" : "deep"}`);
+      if (this.gprops(solid, "volume").Mass() < 0) solid = solid.Reversed();
+      bb.Add(comp, solid);
+      // Names: the two round faces by their radius, each wall by the cap's edge it stands on.
+      const mids = [region.outer, ...region.holes].flat().map((c) => ({ id: c.element, at: on(from, flat(curvePoint(c, 0.5))) }));
+      const capEdges = this.unique(cap, this.E().TopAbs_EDGE);
+      const idx = this.set(capEdges);
+      const idOf = capEdges.map((e) => { const p = this.edgeMiddle(e); return mids.reduce((m, x) => { const d = Math.hypot(...x.at.map((q, i) => q - p[i]!)); return d < m.d ? { id: x.id, d } : m; }, { id: "", d: Infinity }).id; });
+      for (const f of this.unique(solid, this.E().TopAbs_FACE)) {
+        const x = this.describe(f).geometry;
+        const isRound = x.type === "axis" && Math.abs(Math.abs(dot(x.dir, A)) - 1) < 1e-9 && [from, to].find((q) => Math.abs((x.radius ?? 0) - q) < 1e-7);
+        if (isRound) { put(isRound === from ? "start" : "end", undefined, f); continue; }
+        const k = this.unique(f, this.E().TopAbs_EDGE).map((e) => idx.indexOf(e)).find((i) => i >= 0);
+        if (k !== undefined) put("side", idOf[k], f);
+      }
+    }
+    return { solid: comp, named: [...named.values()], regions: outline.length };
+  }
+
+  /** `wrapped` on a face that isn't round: the layer `length` thick on the face, where the sketch, moved straight along its normal, first meets it. */
+  private projected(sk: Sketch, st: { length: number; reversed?: boolean; onto?: string }, sign: 1 | -1, faces: O[], covers: (at: (q: [number, number]) => O, regions?: { outer: FlatCurve[]; holes: FlatCurve[][] }[]) => void): { solid: O; named: SideNames; regions: number } {
+    const oc = this.oc;
+    const E = this.E();
+    const layer = this.thicken(faces, st.length, sign === 1 ? "out" : "in");
+    const pl = planeFrame(sk.plane);
+    const box = new oc.Bnd_Box();
+    oc.BRepBndLib.Add(layer.solid, box, false);
+    oc.BRepBndLib.Add(this.profileFace(sk, 0).face, box, false);
+    box.SetGap(0);
+    const len = 2 * Math.sqrt(box.SquareExtent());
+    const outline = outlineCurves(sk);
+    const parts = outline.map((r) => {
+      const ids = new Set([r.outer, ...r.holes].flat().map((c) => c.element));
+      return { r, sk: { ...sk, constraints: [], elements: sk.elements.filter((e) => ids.has(e.id)) } as Sketch };
+    });
+    const hit = (part: Sketch, dir: 1 | -1) => {
+      const pr = this.prism(part, { length: len }, dir, len);
+      const op = new oc.BRepAlgoAPI_Common(pr.solid, layer.solid, this.range());
+      if (!op.IsDone()) return undefined;
+      const all = op.Shape();
+      const near = this.unique(all, E.TopAbs_SOLID).map((x) => ({ x, off: Math.abs(this.xyz(this.gprops(x, "volume").CentreOfMass()).reduce((a, q, i) => a + (q - pl.origin[i]!) * pl.n[i]!, 0)) })).sort((a, b) => a.off - b.off)[0];
+      return near && { solid: near.x, off: near.off, op, pr, all };
+    };
+    // The way the face is nearer; reversed, the other way.
+    const ways = ([-1, 1] as const).map((d) => ({ d, h: hit(parts[0]!.sk, d) })).filter((x) => x.h).sort((a, b) => a.h!.off - b.h!.off);
+    const way = st.reversed ? ways[1] : ways[0];
+    if (!way) throw new Error(`the sketch, moved straight along its normal, doesn't meet ${st.onto}${st.reversed && ways.length ? " on that side (turn Reversed off)" : ""}`);
+    const reach = (q: [number, number]) => {
+      const p = [0, 1, 2].map((i) => pl.origin[i]! + q[0] * pl.x[i]! + q[1] * pl.y[i]!) as Vec3;
+      return new oc.BRepBuilderAPI_MakeEdge(this.pnt(p), this.pnt(p.map((x, i) => x + way.d * len * pl.n[i]!) as Vec3)).Edge();
+    };
+    const comp = new oc.TopoDS_Compound();
+    const bb = new oc.TopoDS_Builder();
+    bb.MakeCompound(comp);
+    const names: Names = new Map();
+    for (const [i, part] of parts.entries()) {
+      covers(reach, [part.r]);
+      const h = i === 0 ? way.h! : hit(part.sk, way.d);
+      if (!h) throw new Error(`the sketch, moved straight along its normal, doesn't meet ${st.onto} at ${these(part.r.outer.map((c) => c.element))}`);
+      bb.Add(comp, h.solid);
+      const own: Names = new Map(h.pr.named.filter((n) => n.role === "side").map((n) => [`side ${n.element ?? ""}`, { feature: "", faces: n.faces }] as const));
+      own.set("end ", { feature: "", faces: layer.far });
+      for (const [k, v] of this.remap(h.op, own, h.solid)) if (v.faces.length) names.set(k, { feature: "", faces: [...(names.get(k)?.faces ?? []), ...v.faces] });
+    }
+    return { solid: comp, named: sideNames(names), regions: parts.length };
+  }
 
   // ── Sheet metal (batch 21 item G, Niulang D0185, D0186) ────────────────────────────────────────────────────────
 
@@ -1415,7 +2201,7 @@ class OcctEngine {
       if (!(total > 0)) throw new Error("Revolve angle must be greater than zero");
       if (total > 360 + 1e-9) throw new Error("Angle of revolution too large");
       const sg = st.reversed ? -1 : 1;
-      const ax = new oc.gp_Ax1(this.pnt(st.axis.origin), this.dir(st.axis.dir.map((x) => sg * x) as Vec3));
+      const ax = new oc.gp_Ax1(this.pnt(st.axis!.origin), this.dir(st.axis!.dir.map((x) => sg * x) as Vec3));
       const w = this.sketchWires(st.sketch, 0);
       let base: O = w.shape;
       let moved: O | undefined;
@@ -1520,6 +2306,10 @@ class OcctEngine {
     const S = sheets.get(st.surface);
     if (!S) throw new Error(`Trim: ${st.surface} isn't an open surface of this body here (not made yet, or knitted already)`);
     let T: { shape: O };
+    if (st.extend !== undefined) {
+      const x = this.extendSheet(S, { surface: st.surface, extend: st.extend, ...(st.at ? { at: st.at } : {}) });
+      return x;
+    }
     if (st.solid !== undefined) {
       // By a solid (Niulang D0205): this body's as built so far, or another body's (its STEP).
       const tool = st.solid === "self" ? solid : this.importStep(st.solid);
@@ -1823,18 +2613,28 @@ class OcctEngine {
    * first section again at the end). Names from history (D0030): start / end from the first and last shapes, each
    * of the first section's elements by the face its edge generated.
    */
-  private loft(sks: Sketch[], st: { ruled?: boolean; closed?: boolean }) {
+  private loft(sks: Sketch[], st: { ruled?: boolean; closed?: boolean; guides?: Sketch[] | undefined; squareStart?: number; squareEnd?: number }) {
     const oc = this.oc;
     if (sks.length < 2) throw new Error("Loft: at least two sections are needed");
     const E = this.E();
+    const points = loftPoints(sks, st.closed);
+    if (st.guides?.length || st.squareStart !== undefined || st.squareEnd !== undefined) {
+      const what = st.guides?.length ? "guide curves" : "square ends";
+      if (st.ruled) throw new Error(`Loft: a ruled loft goes straight from section to section, so it can't have ${what}: turn one of them off`);
+      if (st.closed) throw new Error(`Loft: a loft that closes on itself can't have ${what}: turn one of them off`);
+      return this.skinSolid(loftSkin(sks, { ...(st.guides?.length ? { guides: st.guides } : {}), start: st.squareStart, end: st.squareEnd }), "Loft");
+    }
     const mk = new oc.BRepOffsetAPI_ThruSections(true, !!st.ruled, 1e-6);
     let firstFace: O | undefined;
     let firstWire: O | undefined;
+    let named0 = sks[0]!; // the first section with an outline: its elements name the sides
     sks.forEach((sk, i) => {
+      // A section that is one point: the sides come together there (AddVertex; Niulang 0241).
+      if (points[i]) return mk.AddVertex(new oc.BRepBuilderAPI_MakeVertex(this.pnt(points[i])).Vertex());
       const { face, regionFaces } = this.profileFace(sk, 0);
       if (regionFaces.length !== 1) throw new Error(`Loft: section ${i + 1} (${sk.title}) must be one closed profile`);
       const w = oc.BRepTools.OuterWire(oc.TopoDS.Face(face));
-      if (i === 0) (firstFace = face), (firstWire = w);
+      if (!firstWire) (firstFace = face), (firstWire = w), (named0 = sk);
       mk.AddWire(w);
     });
     if (st.closed) mk.AddWire(firstWire);
@@ -1851,7 +2651,7 @@ class OcctEngine {
         if (xs.length) named.push({ role, faces: xs });
       }
     }
-    const sk = sks[0]!;
+    const sk = named0;
     const centroids = profileElements(sk).map((e) => ({ id: e.id, at: this.elementCentroid(sk, e, 0), length: this.elementLen(sk, e, 0), slack: lengthSlack(e) }));
     for (const edge of this.unique(firstWire, E.TopAbs_EDGE)) {
       const g = this.gprops(edge, "linear");
@@ -1865,7 +2665,129 @@ class OcctEngine {
     return { solid, named };
   }
 
+  /**
+   * A sweep round sharp corners, mitred (Niulang 0241): BRepOffsetAPI_MakePipeShell with its right-corner transition, one
+   * shell per outline of the profile (holes cut out). MakePipe, which the smooth paths keep, leaves the path after a corner out.
+   */
+  private mitred(profile: Sketch, spine: O, face: O): { solid: O; named: SideNames } {
+    const oc = this.oc;
+    const E = this.E();
+    const centroids = profileElements(profile).map((e) => ({ id: e.id, at: this.elementCentroid(profile, e, 0), length: this.elementLen(profile, e, 0), slack: lengthSlack(e) }));
+    const outer = oc.BRepTools.OuterWire(oc.TopoDS.Face(face));
+    let solid: O | undefined;
+    let names: Names = new Map();
+    const why = "Sweep: could not move the profile round the path's corner (is a piece of the path shorter than the profile reaches?)";
+    for (const w of [outer, ...this.unique(face, E.TopAbs_WIRE).filter((x) => !x.IsSame(outer))]) {
+      const mk = new oc.BRepOffsetAPI_MakePipeShell(spine);
+      mk.SetMode(false);
+      mk.SetTransitionMode(oc.BRepBuilderAPI_TransitionMode.BRepBuilderAPI_RightCorner);
+      mk.Add(w, false, false);
+      mk.Build(this.range());
+      if (!mk.IsDone() || !mk.MakeSolid()) throw new Error(why);
+      let one = mk.Shape();
+      if (!new oc.BRepCheck_Analyzer(one, true, false, false).IsValid()) throw new Error(why); // two mitres run into each other
+      if (this.gprops(one, "volume").Mass() < 0) one = one.Reversed();
+      const faces = this.index(one, E.TopAbs_FACE);
+      const own: Names = new Map();
+      const taken = this.set();
+      for (const edge of this.unique(w, E.TopAbs_EDGE)) {
+        const g = this.gprops(edge, "linear");
+        const c = this.xyz(g.CentreOfMass());
+        const best = centroids.map((x) => ({ id: x.id, d: Math.max(0, Math.hypot(x.at[0] - c[0], x.at[1] - c[1], x.at[2] - c[2], x.length - g.Mass()) - x.slack) })).sort((p, q) => p.d - q.d)[0];
+        const gen = this.list(mk.Generated(edge)).map((h) => faces.get(h)).filter((x): x is O => !!x);
+        for (const f of gen) taken.add(f);
+        if (best && best.d <= 1e-4 && gen.length) own.set(`side ${best.id}`, { feature: "", faces: gen });
+      }
+      // What is left are the two flat ends; the start is the one on the profile's plane.
+      const pl = planeFrame(profile.plane);
+      const ends = faces.list.filter((f) => taken.indexOf(f) < 0).map((f) => { const p = this.interior(f); return { f, off: Math.abs([0, 1, 2].reduce((a, i) => a + (p[i]! - pl.origin[i]!) * pl.n[i]!, 0)) }; }).sort((a, b) => a.off - b.off);
+      if (!solid) {
+        if (ends[0]) own.set("start ", { feature: "", faces: [ends[0].f] });
+        if (ends[1]) own.set("end ", { feature: "", faces: [ends[1].f] });
+        solid = one;
+        names = own;
+      } else {
+        const op = new oc.BRepAlgoAPI_Cut(solid, one, this.range());
+        if (!op.IsDone()) throw new Error("Sweep: the hole couldn't be cut out along the path");
+        solid = op.Shape();
+        names = this.remap(op, new Map([...names, ...own]), solid);
+      }
+    }
+    return { solid, named: sideNames(names) };
+  }
+
+  /** A cubic B-spline curve from its numbers (skin.ts). */
+  private bspline(c: { poles: Vec3[]; knots: number[]; mults: number[] }): O {
+    const oc = this.oc;
+    const P = new oc.NCollection_Array1_gp_Pnt(1, c.poles.length);
+    c.poles.forEach((p, i) => P.SetValue(i + 1, this.pnt(p)));
+    return new oc.Geom_BSplineCurve(P, this.array(c.knots), this.array(c.mults, true), 3, false);
+  }
+
+  private array(xs: number[], int = false): O {
+    const a = int ? new this.oc.NCollection_Array1_int(1, xs.length) : new this.oc.NCollection_Array1_double(1, xs.length);
+    xs.forEach((x, i) => a.SetValue(i + 1, x));
+    return a;
+  }
+
+  /**
+   * The solid of sides worked out in numbers (Niulang 0241; @niulang/core skin.ts): each side a face over its whole
+   * B-spline surface, the flat ends bounded by the sides' first and last rows, sewn and made a solid as a knit's are.
+   * Names: start and end, each side by the element it came from.
+   */
+  private skinSolid(skin: Skin, words: string): { solid: O; named: SideNames } {
+    const oc = this.oc;
+    const pieces: { role: "start" | "end" | "side"; element?: string; face: O }[] = [];
+    for (const p of skin.patches) {
+      const nu = p.poles[0]!.length, nv = p.poles.length;
+      const P = new oc.NCollection_Array2_gp_Pnt(1, nu, 1, nv);
+      p.poles.forEach((row, j) => row.forEach((q, i) => P.SetValue(i + 1, j + 1, this.pnt(q))));
+      const surf = new oc.Geom_BSplineSurface(P, this.array(p.uKnots), this.array(p.vKnots), this.array(p.uMults, true), this.array(p.vMults, true), 3, 3, false, false);
+      const mf = new oc.BRepBuilderAPI_MakeFace(surf, p.uKnots[0], p.uKnots[p.uKnots.length - 1], p.vKnots[0], p.vKnots[p.vKnots.length - 1], 1e-7);
+      if (!mf.IsDone()) throw new Error(`${words}: the side${p.element ? ` of ${p.element}` : ""} couldn't be made`);
+      pieces.push({ role: "side", ...(p.element !== undefined ? { element: p.element } : {}), face: mf.Face() });
+    }
+    for (const [cap, role] of [[skin.start, "start"], [skin.end, "end"]] as const) {
+      if (!cap) continue;
+      const wires = Array.from({ length: skin.loops }, (_x, k) => {
+        const mw = new oc.BRepBuilderAPI_MakeWire();
+        for (const p of skin.patches) if (p.loop === k) mw.Add(new oc.BRepBuilderAPI_MakeEdge(this.bspline({ poles: role === "start" ? p.poles[0]! : p.poles[p.poles.length - 1]!, knots: p.uKnots, mults: p.uMults })).Edge());
+        if (!mw.IsDone()) throw new Error(`${words}: the outline at the ${role} doesn't close`);
+        return mw.Wire();
+      });
+      const mf = new oc.BRepBuilderAPI_MakeFace(new oc.gp_Pln(this.pnt(cap.origin), this.dir(cap.normal)), wires[0], true);
+      for (const w of wires.slice(1)) mf.Add(w);
+      if (!mf.IsDone()) throw new Error(`${words}: the flat ${role} couldn't be made`);
+      pieces.push({ role, face: mf.Face() });
+    }
+    const sew = new oc.BRepBuilderAPI_Sewing(1e-5, true, true, true, false);
+    for (const p of pieces) sew.Add(p.face);
+    sew.Perform(this.range());
+    const sewed = sew.SewedShape();
+    const shells = sewed.IsNull() ? [] : this.unique(sewed, this.E().TopAbs_SHELL);
+    const open = sew.NbFreeEdges();
+    if (shells.length !== 1 || open > 0) throw new Error(`${words}: the sides don't close into a solid (${open} open edge${open === 1 ? "" : "s"}); they may run into each other`);
+    let solid = new oc.ShapeFix_Solid().SolidFromShell(oc.TopoDS.Shell(shells[0]));
+    if (this.gprops(solid, "volume").Mass() < 0) solid = solid.Reversed();
+    const named = new Map<string, SideNames[number]>();
+    const faces = this.index(solid, this.E().TopAbs_FACE);
+    for (const p of pieces) {
+      const f = faces.get(sew.IsModifiedSubShape(p.face) ? sew.ModifiedSubShape(p.face) : sew.IsModified(p.face) ? sew.Modified(p.face) : p.face);
+      if (!f) continue;
+      const k = `${p.role} ${p.element ?? ""}`;
+      const had = named.get(k);
+      if (had) had.faces.push(f);
+      else named.set(k, { role: p.role, ...(p.element !== undefined ? { element: p.element } : {}), faces: [f] });
+    }
+    return { solid, named: [...named.values()] };
+  }
+
   // ── bodies with history (Niulang D0031, D0032, D0034) ──────────────────────
+
+  /** A draft's history for `remap`: BRepOffsetAPI_DraftAngle answers a tilted face in Generated, its neighbours in Modified. */
+  private drafted(mk: O): O {
+    return { IsDeleted: (f: O) => mk.IsDeleted(f), Modified: (f: O) => { const g = mk.Generated(f); return g.Size() ? g : mk.Modified(f); } };
+  }
 
   /** A list OCCT returns (Modified, Generated) as an array, without touching the algorithm's own list. */
   private list(l: O): O[] {
@@ -1881,11 +2803,23 @@ class OcctEngine {
   }
 
   /** The one solid of a result, checked as FreeCAD checks a feature's result (FeatureExtrude.cpp `buildExtrusion`). */
-  private oneSolid(s: O): O {
+  private oneSolid(s: O, names?: () => Names): O {
     const solids = this.unique(s, this.E().TopAbs_SOLID);
     if (solids.length === 0) throw new Error("Resulting shape is not a solid");
     // FreeCAD 1.1.4 allows compounds by default (Body.cpp AllowCompound true); a Niulang body is one solid for now (D0034).
-    if (solids.length > 1) throw new Error("Result has multiple solids: a Niulang body is one solid for now (FreeCAD would need 'Allow Compound' in the active body).");
+    if (solids.length > 1) {
+      // Which pieces are loose (Niulang 0240): all but the biggest, by a name on them, their size and place.
+      const p = solids.map((x) => { const g = this.gprops(x, "volume"); return { x, v: Math.abs(g.Mass()), c: this.xyz(g.CentreOfMass()) }; });
+      const big = p.reduce((a, b) => (b.v > a.v ? b : a));
+      const loose = p.filter((x) => x !== big);
+      const nm = names?.();
+      const label = (x: (typeof p)[number]) => {
+        const fs = this.index(x.x, this.E().TopAbs_FACE);
+        const n = nm && [...nm].reverse().find(([, v]) => v.faces.some((f) => fs.has(f)))?.[0]; // the newest name: the piece just made
+        return `${r3(x.v)} mm³ at ${at3(x.c)}${n ? ` (with ${n})` : ""}`;
+      };
+      throw new LoosePieces(`Result has multiple solids: ${solids.length} separate pieces, but a body is one solid. Loose: ${loose.slice(0, 3).map(label).join("; ")}${loose.length > 3 ? ` and ${loose.length - 3} more` : ""}.`, loose.map((x) => x.x));
+    }
     const solid = this.oc.TopoDS.Solid(solids[0]);
     if (!new this.oc.BRepCheck_Analyzer(solid, true, false, false).IsValid()) throw new Error("Resulting shape is invalid (BRepCheck): try a smaller size or other edges");
     return solid;
@@ -2247,10 +3181,16 @@ class OcctEngine {
   }
 
   /** One direct edit on the solid before it (D0049); returns the new solid, its names, and refs it removed. */
-  private direct(st: Extract<BuildStep, { op: "direct" }>, cur: O, names: Names, owner: string): { shape: O; names: Names; removed: string[] } {
+  private direct(st: Extract<BuildStep, { op: "direct" }>, cur: O, names: Names, owner: string): { shape: O; names: Names; removed: string[]; moved?: O } {
     const oc = this.oc;
     const p = checkDirect(st.kind, st.params);
     this.seedNames(names, p.seed, cur, owner);
+    if (isBodyOp(p.op)) {
+      if (st.faces.length) throw new Error(`${p.op} takes the whole body, not faces (to move some faces, use ${p.op === "rotate-body" ? "rotate" : "move"})`);
+      const tr = this.bodyMove(p, names, cur);
+      const m = this.movedWith(cur, tr);
+      return { shape: this.oneSolid(m.shape), names: this.movedNames(names, m.to), removed: [], moved: tr };
+    }
     const picked = this.facesOfRefs(st.faces, names);
     const refsOn = [...names].filter(([, v]) => v.faces.some((f) => picked.some((x) => x.IsSame(f)))).map(([r]) => r);
     const what = st.faces.length === 1 ? `the faces of ${st.faces[0]}` : `the faces of ${st.faces.join(", ")}`;
@@ -2306,7 +3246,7 @@ class OcctEngine {
    *  - imported (D0049): the STEP's solids fused and unified; its refs found again by geometry;
    *  - direct (D0049): push/pull, move, rotate, delete faces and heal, each unified after (as FreeCAD's Refine).
    * Not matched: Refine after pads and pockets (FreeCAD's default refines coplanar faces after booleans; Niulang
-   * doesn't yet there), taper, up-to types, offset, AllowCompound.
+   * doesn't yet there), a taper on an up-to type, Up to last, Offset, AllowCompound.
    */
   /**
    * One edge pick on a solid, projected into a sketch plane (Niulang D0095; FreeCAD 1.1.4 SketchObject.cpp
@@ -2454,8 +3394,22 @@ class OcctEngine {
               box.SetGap(0);
               length = 2.02 * Math.sqrt(box.SquareExtent());
               if (st.sideType === "two-sides") length2 = length;
+              if (st.taper || st.taper2) {
+                // Tapered, only as far as the body goes: over twice its diagonal the sides would meet long before the end (batch 43 rn2).
+                const own = new oc.Bnd_Box();
+                oc.BRepBndLib.Add(cur, own, false);
+                own.SetGap(0);
+                const pl = planeFrame(sk.plane), [a, b] = [this.xyz(own.CornerMin()), this.xyz(own.CornerMax())];
+                const at = [0, 1, 2, 3, 4, 5, 6, 7].map((i) => [0, 1, 2].reduce((s, k) => s + ((i >> k & 1 ? b : a)[k]! - pl.origin[k]!) * pl.n[k]!, 0));
+                const [down, up] = [Math.max(0, -Math.min(...at)), Math.max(0, ...at)];
+                const [one, two] = st.reversed ? [up, down] : [down, up], far = (x: number) => (x > 1e-6 ? 1.001 * x : x);
+                if (st.sideType === "two-sides") [length, length2] = [far(one), far(two)];
+                else if (st.sideType === "symmetric") length = 2 * far(Math.max(one, two));
+                else if (one > 1e-6) length = far(one);
+              }
             }
-            const pr = t("op", () => this.prism(sk, { ...st, ...(length2 !== undefined ? { length2 } : {}) }, sign, length, st.op === "pocket" ? "Cannot create a pocket with a total length of zero." : undefined));
+            const zero = st.op === "pocket" ? "Cannot create a pocket with a total length of zero." : undefined;
+            const pr = t("op", () => st.onto !== undefined ? this.wrapped(sk, st, sign, names, cur) : st.type === "to-next" || st.type === "up-to-face" ? this.padUpTo(sk, st, sign, cur, names) : this.padSolid(sk, { ...st, length, ...(length2 !== undefined ? { length2 } : {}) }, sign, zero));
             tools.set(st.id, { solid: pr.solid, cut: st.op === "pocket", named: pr.named.map((n) => ({ ref: featureRef(st.id, n.role, n.element), faces: n.faces })) });
             const own = new Map<string, { feature: string; faces: O[] }>();
             for (const n of pr.named) own.set(featureRef(st.id, n.role, n.element), { feature: st.id, faces: n.faces });
@@ -2466,11 +3420,13 @@ class OcctEngine {
               const base = cur;
               const op = t("op", () => st.op === "pad" ? new oc.BRepAlgoAPI_Fuse(base, pr.solid, this.range()) : new oc.BRepAlgoAPI_Cut(base, pr.solid, this.range()));
               if (!op.IsDone()) throw new Error(st.op === "pad" ? "Fusion with base feature failed" : "Cut out of base feature failed");
-              next = t("check", () => this.oneSolid(op.Shape()));
+              next = t("check", () => this.oneSolid(op.Shape(), () => this.remap(op, new Map([...names, ...own]), op.Shape())));
               nextNames = t("names", () => this.remap(op, new Map([...names, ...own]), next));
+              // Laid on a curved face it must change the body: OCCT can drop a tool that only touches one (Niulang 0241).
+              if (st.onto !== undefined && Math.abs(vol(next) - before) < 1e-6 * Math.abs(this.gprops(pr.solid, "volume").Mass())) throw new Error(`the ${st.op} on ${st.onto} didn't change the body: the engine couldn't join it there; make it a little longer or move it a little`);
             }
           } else if (st.op === "revolve" || st.op === "groove") {
-            const rv = t("op", () => this.revolve(parseSketch(st.sketch), st));
+            const rv = t("op", () => this.revolve(parseSketch(st.sketch), { ...st, axis: this.axisOf(st, names, cur) }));
             tools.set(st.id, { solid: rv.solid, cut: st.op === "groove", named: rv.named.map((n) => ({ ref: featureRef(st.id, n.role, n.element), faces: n.faces })) });
             const own = new Map<string, { feature: string; faces: O[] }>();
             for (const n of rv.named) own.set(featureRef(st.id, n.role, n.element), { feature: st.id, faces: n.faces });
@@ -2482,11 +3438,11 @@ class OcctEngine {
               const base = cur;
               const op = t("op", () => st.op === "revolve" ? new oc.BRepAlgoAPI_Fuse(base, rv.solid, this.range()) : new oc.BRepAlgoAPI_Cut(base, rv.solid, this.range()));
               if (!op.IsDone()) throw new Error(st.op === "revolve" ? "Fusion with base feature failed" : "Cut out of base feature failed");
-              next = t("check", () => this.oneSolid(op.Shape()));
+              next = t("check", () => this.oneSolid(op.Shape(), () => this.remap(op, new Map([...names, ...own]), op.Shape())));
               nextNames = t("names", () => this.remap(op, new Map([...names, ...own]), next));
             }
           } else if (st.op === "loft") {
-            const lf = t("op", () => this.loft(st.sections.map((x) => parseSketch(x)), st));
+            const lf = t("op", () => this.loft(st.sections.map((x) => parseSketch(x)), { ...st, guides: st.guides?.map((x) => parseSketch(x)) }));
             tools.set(st.id, { solid: lf.solid, cut: !!st.subtractive, named: lf.named.map((n) => ({ ref: featureRef(st.id, n.role, n.element), faces: n.faces })) });
             const own = new Map<string, { feature: string; faces: O[] }>();
             for (const n of lf.named) own.set(featureRef(st.id, n.role, n.element), { feature: st.id, faces: n.faces });
@@ -2498,7 +3454,7 @@ class OcctEngine {
               const base = cur;
               const op = t("op", () => !st.subtractive ? new oc.BRepAlgoAPI_Fuse(base, lf.solid, this.range()) : new oc.BRepAlgoAPI_Cut(base, lf.solid, this.range()));
               if (!op.IsDone()) throw new Error(!st.subtractive ? "Fusion with base feature failed" : "Cut out of base feature failed");
-              next = t("check", () => this.oneSolid(op.Shape()));
+              next = t("check", () => this.oneSolid(op.Shape(), () => this.remap(op, new Map([...names, ...own]), op.Shape())));
               nextNames = t("names", () => this.remap(op, new Map([...names, ...own]), next));
             }
           } else if (st.op === "hole") {
@@ -2607,10 +3563,13 @@ class OcctEngine {
             nextNames = t("names", () => this.remap(op, new Map([...names, [`ref-${st.id}-cut`, { feature: st.id, faces: [cutFace] }]]), next));
           } else if (st.op === "boolean") {
             // Niulang D0149, after FreeCAD 1.1.4 FeatureBoolean.cpp `Boolean::execute` (Fuse / Cut / Common with each body).
-            if (!cur) throw new Error("Cannot do boolean operation with invalid base shape");
-            let s0: O = cur;
+            // A join with nothing before it starts the body as a copy of the other (Niulang 0240): its refs found on it by
+            // geometry (a STEP has no names, D0049), each under this feature's own.
+            if (!cur && (st.operation !== "join" || !st.tools.length)) throw new Error("Cannot do boolean operation with invalid base shape");
+            let s0: O = cur ?? t("op", () => this.importStep(st.tools[0]!));
             let nm = names;
-            for (const text of st.tools) {
+            if (!cur) this.seedNames((nm = new Map()), Object.fromEntries(Object.entries(st.names ?? {}).map(([r, f]) => [`ref-${st.id}-${r.replace(/^ref-/, "")}`, f])), s0, st.id);
+            for (const text of cur ? st.tools : st.tools.slice(1)) {
               const tool = t("op", () => this.importStep(text));
               const base = s0;
               const op = t("op", () => (st.operation === "join" ? new oc.BRepAlgoAPI_Fuse(base, tool, this.range()) : st.operation === "subtract" ? new oc.BRepAlgoAPI_Cut(base, tool, this.range()) : new oc.BRepAlgoAPI_Common(base, tool, this.range())));
@@ -2634,19 +3593,36 @@ class OcctEngine {
               if (!n?.faces.length) throw new Error(`the face ${r} isn't on the body any more`);
               return n.faces;
             });
-            const mk = new oc.BRepOffsetAPI_DraftAngle(base);
             const pln = new oc.gp_Pln(this.pnt(st.neutral.origin), this.dir(st.neutral.normal));
             const pull = this.dir(st.pull);
-            for (const f of faces) {
-              mk.Add(oc.TopoDS.Face(f), pull, (st.angle * Math.PI) / 180, pln, true);
-              if (!mk.AddDone()) throw new Error("Draft: a face can't be tilted from this neutral plane (is it a flat or ruled face that the plane crosses?)");
+            const tilt = (fs: O[], k: number) => {
+              const m = new oc.BRepOffsetAPI_DraftAngle(base);
+              for (const f of fs) {
+                m.Add(oc.TopoDS.Face(f), pull, (k * st.angle * Math.PI) / 180, pln, true);
+                if (!m.AddDone()) {
+                  failedEdges = { feature: st.id, lines: this.outline([f]) };
+                  throw new Error(`Draft: ${this.faceLabel(f, names)} can't be tilted from this neutral plane (is it a flat or ruled face that the plane crosses?)`);
+                }
+              }
+              m.Build(this.range());
+              if (!m.IsDone()) throw new Error("not done");
+              return m;
+            };
+            let mk: O;
+            try {
+              mk = t("op", () => tilt(faces, 1));
+              next = t("check", () => this.oneSolid(mk.Shape()));
+            } catch (e) {
+              if (e instanceof Error && e.message.startsWith("Draft:")) throw e;
+              // Which face, and what angle would do (Niulang 0240).
+              const works = (fs: O[], k: number) => { try { this.oneSolid(tilt(fs, k).Shape()); return true; } catch { return false; } };
+              const c = t("why", () => this.culprits(faces, st.angle, works));
+              failedEdges = { feature: st.id, lines: this.outline(c.bad) };
+              throw new Error(`Draft: the tilted faces don't close into a solid: ${r3(st.angle)}° doesn't fit on ${these(c.bad.map((f) => this.faceLabel(f, names)))}${c.alone ? "" : ` with the other${faces.length > 2 ? "s" : ""}`}. ${fits(c, (k) => `${r3(k * st.angle)}°`)}`);
             }
-            t("op", () => mk.Build(this.range()));
-            if (!mk.IsDone()) throw new Error("Draft: the tilted faces don't close into a solid; try a smaller angle");
-            next = t("check", () => this.oneSolid(mk.Shape()));
-            nextNames = t("names", () => this.remap(mk, names, next));
+            nextNames = t("names", () => this.remap(this.drafted(mk), names, next));
           } else if (st.op === "sweep") {
-            const sw = t("op", () => this.sweep(parseSketch(st.profile), st.path ? parseSketch(st.path) : undefined, st.helix));
+            const sw = t("op", () => this.sweep(parseSketch(st.profile), st.path ? parseSketch(st.path) : undefined, st.helix, { ...(st.paths ? { paths: st.paths.map((x) => parseSketch(x)) } : {}), ...(st.points ? { points: st.points } : {}), ...(st.twist !== undefined ? { twist: st.twist } : {}), ...(st.endScale !== undefined ? { endScale: st.endScale } : {}), ...(st.guide ? { guide: parseSketch(st.guide) } : {}) }));
             tools.set(st.id, { solid: sw.solid, cut: !!st.subtractive, named: sw.named.map((n) => ({ ref: featureRef(st.id, n.role, n.element), faces: n.faces })) });
             const own = new Map<string, { feature: string; faces: O[] }>();
             for (const n of sw.named) own.set(featureRef(st.id, n.role, n.element), { feature: st.id, faces: n.faces });
@@ -2658,18 +3634,22 @@ class OcctEngine {
               const base = cur;
               const op = t("op", () => !st.subtractive ? new oc.BRepAlgoAPI_Fuse(base, sw.solid, this.range()) : new oc.BRepAlgoAPI_Cut(base, sw.solid, this.range()));
               if (!op.IsDone()) throw new Error(!st.subtractive ? "Fusion with base feature failed" : "Cut out of base feature failed");
-              next = t("check", () => this.oneSolid(op.Shape()));
+              next = t("check", () => this.oneSolid(op.Shape(), () => this.remap(op, new Map([...names, ...own]), op.Shape())));
               nextNames = t("names", () => this.remap(op, new Map([...names, ...own]), next));
             }
           } else if (st.op === "pattern") {
             if (!cur) throw new Error("Base feature's shape is not defined");
-            const trs = t("op", () => this.patternPlaces(st));
+            const at = { ...st, ...(st.pattern === "polar" ? { axis: this.pickedAxis(st, names, cur) } : {}), ...(st.planeRef ? { plane: this.pickedPlane(st.planeRef, names) } : {}) };
+            const trs = t("op", () => this.patternPlaces(at));
+            const whole = { solid: cur, cut: false, named: [...names].map(([ref, v]) => ({ ref, faces: v.faces })) }; // the body so far (Niulang 0240)
             let s0: O = cur;
             let nm = names;
-            const copies = st.features.length * trs.length;
+            const of = st.whole ? [""] : st.features;
+            if (!of.length) throw new Error("a pattern needs features to repeat, or the whole body");
+            const copies = of.length * trs.length;
             let made = 0;
-            for (const id of st.features) {
-              const tl = tools.get(id);
+            for (const id of of) {
+              const tl = st.whole ? whole : tools.get(id);
               if (!tl) throw new Error(`${id} can't be patterned: only pads, pockets, revolves, grooves and lofts can, and it must come before the pattern`);
               for (const [k, tr] of trs.entries()) {
                 this.progress?.(`building ${stepTitle(st)} (feature ${i + 1} of ${nSteps}): copy ${++made} of ${copies}`, (i + made / copies) / nSteps);
@@ -2681,13 +3661,13 @@ class OcctEngine {
                 for (const n of tl.named ?? []) copyNames.set(`ref-${st.id}-${k + 2}-${n.ref.replace(/^ref-/, "")}`, { feature: st.id, faces: n.faces.map((f) => mt.ModifiedShape(f)) });
                 const base = s0;
                 const op = t("op", () => (tl.cut ? new oc.BRepAlgoAPI_Cut(base, moved, this.range()) : new oc.BRepAlgoAPI_Fuse(base, moved, this.range())));
-                if (!op.IsDone()) throw new Error(`Transformed: the copy of ${id} couldn't be ${tl.cut ? "cut from" : "joined to"} the body`);
+                if (!op.IsDone()) throw new Error(`Transformed: the copy of ${id || "the body"} couldn't be ${tl.cut ? "cut from" : "joined to"} the body`);
                 const out = op.Shape();
                 nm = t("names", () => this.remap(op, new Map([...nm, ...copyNames]), out));
                 s0 = out;
               }
             }
-            next = t("check", () => this.oneSolid(s0));
+            next = t("check", () => this.oneSolid(s0, () => nm));
             nextNames = t("names", () => this.remap({ IsDeleted: () => false, Modified: () => null }, nm, next));
           } else if (st.op === "shell") {
             // Niulang D0144, after FreeCAD 1.1.4 FeatureThickness.cpp `Thickness::execute` (TopoShape::makeElementThickSolid
@@ -2703,14 +3683,37 @@ class OcctEngine {
             });
             const list = new oc.NCollection_List_TopoDS_Shape();
             for (const f of open) list.Append(f);
-            const mk = new oc.BRepOffsetAPI_MakeThickSolid();
+            const solid = this.gprops(base, "volume").Mass();
+            const hollow = (k: number) => {
+              const m = new oc.BRepOffsetAPI_MakeThickSolid();
+              m.MakeThickSolidByJoin(base, list, (st.outward ? 1 : -1) * k * st.thickness, 1e-3, oc.BRepOffset_Mode.BRepOffset_Skin, false, false, oc.GeomAbs_JoinType.GeomAbs_Arc, false, this.range());
+              if (!m.IsDone()) throw new Error("not done");
+              // Too thick, OCCT can give the body back as it was and call it done: nothing hollowed isn't a shell (Niulang 0240).
+              const v = this.gprops(m.Shape(), "volume").Mass();
+              if (Math.abs(v - solid) <= 1e-9 * Math.abs(solid)) throw new Error("not done");
+              return m;
+            };
+            let mk: O;
             try {
-              t("op", () => mk.MakeThickSolidByJoin(base, list, st.outward ? st.thickness : -st.thickness, 1e-3, oc.BRepOffset_Mode.BRepOffset_Skin, false, false, oc.GeomAbs_JoinType.GeomAbs_Arc, false, this.range()));
-              if (!mk.IsDone()) throw new Error("not done");
+              mk = t("op", () => hollow(1));
+              next = t("check", () => this.oneSolid(mk.Shape()));
             } catch {
-              throw new Error(`Shell failed: a ${st.thickness} mm wall doesn't fit this body${st.outward ? "" : " from the inside"}. A fillet or a curved face smaller than the wall is the usual cause: try a thinner wall, a bigger fillet, or the wall outward.`);
+              // The round faces the wall can't follow (tighter than it, on the side it grows to), and what wall would do (Niulang 0240).
+              const tight = t("why", () => this.unique(base, E.TopAbs_FACE).filter((f) => {
+                if (open.some((o) => o.IsSame(f))) return false;
+                const g = this.describe(f).geometry;
+                if (g.type !== "axis" || !g.radius || g.radius > st.thickness + 1e-9) return false;
+                const p = this.interior(f), h = Math.min(0.01, g.radius / 10);
+                const v = [0, 1, 2].map((i) => g.origin[i]! - p[i]!), al = v[0]! * g.dir[0] + v[1]! * g.dir[1] + v[2]! * g.dir[2];
+                const q = [0, 1, 2].map((i) => p[i]! + (h * (v[i]! - al * g.dir[i]!)) / g.radius!) as Vec3; // a little towards the axis
+                return this.inside(q, base, h / 4) !== !!st.outward;
+              }));
+              const works = (_: number[], k: number) => { try { this.oneSolid(hollow(k).Shape()); return true; } catch { return false; } };
+              const c = t("why", () => this.culprits([0], st.thickness, works));
+              if (tight.length) failedEdges = { feature: st.id, lines: this.outline(tight) };
+              const why = tight.length ? `It is thicker than ${these(tight.map((f) => { const g = this.describe(f).geometry; return `${this.faceLabel(f, names)} is round (R ${r3(g.type === "axis" ? g.radius! : 0)} mm)`; }))}. ` : "";
+              throw new Error(`Shell failed: a ${st.thickness} mm wall doesn't fit this body${st.outward ? "" : " from the inside"}. ${why}${fits(c, (k) => `a ${r3(k * st.thickness)} mm wall`)}`);
             }
-            next = t("check", () => this.oneSolid(mk.Shape()));
             const kept = t("names", () => this.remap(mk, names, next));
             // The inside faces (Niulang D0144, later the same night): each offset face is what the shell generated from
             // a named face of the body; it is named after it, `ref-<shell>-in-<that ref without "ref-">`, so a mate or a
@@ -2736,49 +3739,55 @@ class OcctEngine {
               if (st.chamferType === "two-distances" && !((st.size2 ?? 1) > 0)) throw new Error("Size2 must be greater than zero");
               if (st.chamferType === "distance-angle" && !((st.angle ?? 45) > 0 && (st.angle ?? 45) < 180)) throw new Error("Angle must be greater than 0 and less than 180");
             }
-            let mk: O;
-            try {
+            type Item = { e: O; pick: (typeof picks)[number] };
+            const items: Item[] = picks.flatMap((pick) => pick.edges.map((e) => ({ e, pick })));
+            const make = (on: Item[], k: number): O => {
+              let m: O;
               if (st.op === "fillet") {
-                mk = new oc.BRepFilletAPI_MakeFillet(base, oc.ChFi3d_FilletShape.ChFi3d_Rational);
-                for (const e of all) {
+                m = new oc.BRepFilletAPI_MakeFillet(base, oc.ChFi3d_FilletShape.ChFi3d_Rational);
+                for (const { e } of on) {
                   const edge = oc.TopoDS.Edge(e);
-                  if (st.radius2 === undefined) mk.Add(st.radius, edge);
+                  if (st.radius2 === undefined) m.Add(k * st.radius, edge);
                   else {
                     // Variable radius (Niulang D0169), as FreeCAD's Part Fillet (Part/App/FeatureFillet.cpp `Fillet::execute`:
                     // mkFillet.Add(radius1, radius2, edge)): `radius` at the end nearer `from` (else the edge's start).
-                    let [r1, r2] = [st.radius, st.radius2];
+                    let [r1, r2] = [k * st.radius, k * st.radius2];
                     if (st.from) {
                       const c = new oc.BRepAdaptor_Curve(edge);
                       const p0 = this.xyz(c.Value(c.FirstParameter())), p1 = this.xyz(c.Value(c.LastParameter()));
                       const f = st.from;
                       if (Math.hypot(p1[0] - f[0], p1[1] - f[1], p1[2] - f[2]) < Math.hypot(p0[0] - f[0], p0[1] - f[1], p0[2] - f[2])) [r1, r2] = [r2, r1];
                     }
-                    mk.Add(r1, r2, edge);
+                    m.Add(r1, r2, edge);
                   }
                 }
               } else {
-                mk = new oc.BRepFilletAPI_MakeChamfer(base);
-                for (const p of picks) for (const e of p.edges) {
-                  const face = oc.TopoDS.Face(p.faceOf(e, !!st.flip));
+                m = new oc.BRepFilletAPI_MakeChamfer(base);
+                for (const { e, pick } of on) {
+                  const face = oc.TopoDS.Face(pick.faceOf(e, !!st.flip));
                   const edge = oc.TopoDS.Edge(e);
-                  if (st.chamferType === "distance-angle") mk.AddDA(st.size, ((st.angle ?? 45) * Math.PI) / 180, edge, face);
-                  else mk.Add(st.size, st.chamferType === "two-distances" ? (st.size2 ?? 1) : st.size, edge, face);
+                  if (st.chamferType === "distance-angle") m.AddDA(k * st.size, ((st.angle ?? 45) * Math.PI) / 180, edge, face);
+                  else m.Add(k * st.size, k * (st.chamferType === "two-distances" ? (st.size2 ?? 1) : st.size), edge, face);
                 }
               }
-              t("op", () => mk.Build(this.range()));
-              if (!mk.IsDone()) throw new Error("not done");
-            } catch (e) {
-              failedEdges = { feature: st.id, lines: all.map((x) => this.polyline(x)) };
-              const why = e instanceof Error && e.message !== "not done" ? ` (${e.message})` : "";
-              throw new Error(st.op === "fillet"
-                ? `Fillet operation failed. The selected edges may contain geometry that cannot be filleted together. Try filleting edges individually or with a smaller radius.${why}`
-                : `Failed to create chamfer${why}`);
-            }
+              m.Build(this.range());
+              if (!m.IsDone()) throw new Error("not done");
+              return m;
+            };
+            let mk: O;
             try {
+              mk = t("op", () => make(items, 1));
               next = t("check", () => this.oneSolid(mk.Shape()));
-            } catch (e) {
-              failedEdges = { feature: st.id, lines: all.map((x) => this.polyline(x)) };
-              throw e;
+            } catch {
+              // Which edge, and what size would do (Niulang 0240).
+              const works = (on: Item[], k: number) => { try { this.oneSolid(make(on, k).Shape()); return true; } catch { return false; } };
+              const c = t("why", () => this.culprits(items, st.op === "fillet" ? st.radius : st.size, works));
+              failedEdges = { feature: st.id, lines: c.bad.map((x) => this.polyline(x.e)) };
+              const size = (k: number) => st.op === "fillet"
+                ? (st.radius2 === undefined ? `${r3(k * st.radius)} mm` : `${r3(k * st.radius)} → ${r3(k * st.radius2)} mm`)
+                : st.chamferType === "two-distances" ? `${r3(k * st.size)} × ${r3(k * (st.size2 ?? 1))} mm` : `${r3(k * st.size)} mm`;
+              const on = these(c.bad.map((x) => this.edgeLabel(x.e, names, base)));
+              throw new Error(`${st.op === "fillet" ? "Fillet operation failed" : "Failed to create chamfer"}: ${c.alone || items.length > 24 ? `${size(1)} doesn't fit on ${on}` : `each edge takes ${size(1)} alone, but not together; it breaks at ${on}`}. ${fits(c, size, items.length)}`);
             }
             const done = next;
             nextNames = t("names", () => {
@@ -2803,8 +3812,40 @@ class OcctEngine {
             for (const n of rb.named) own.set(featureRef(st.id, n.role, n.element), { feature: st.id, faces: n.faces });
             const op = t("op", () => new oc.BRepAlgoAPI_Fuse(base, rb.solid, this.range()));
             if (!op.IsDone()) throw new Error("Fusion with base feature failed");
-            next = t("check", () => this.oneSolid(op.Shape()));
+            next = t("check", () => this.oneSolid(op.Shape(), () => this.remap(op, new Map([...names, ...own]), op.Shape())));
             nextNames = t("names", () => this.remap(op, new Map([...names, ...own]), next));
+          } else if (st.op === "thicken" && (st.surface !== undefined || st.result === "surface")) {
+            // A loose surface, or an offset copy as one (Niulang 0241).
+            if (!(st.thickness > 0)) throw new Error("Thickness must be greater than zero");
+            const from = st.surface !== undefined ? sheets.get(st.surface) : undefined;
+            if (st.surface !== undefined && !from) throw new Error(`Thicken: ${st.surface} isn't an open surface of this body here (not made yet, or knitted or thickened already)`);
+            const sheet = t("op", () => this.oneSheet(from ? this.unique(from.shape, E.TopAbs_FACE) : this.facesOfRefs(st.faces, names), st.surface ?? "what is picked"));
+            const nextSheets: Sheets = new Map(sheets);
+            const ref = (role: "start" | "end" | "side", element?: string) => featureRef(st.id, role, element);
+            if (st.result === "surface") {
+              if (st.side === "both") throw new Error("Thicken: an offset surface goes one way: out or in");
+              const off = t("op", () => this.offsetSheet(sheet, st.side === "in" ? -st.thickness : st.thickness).shape);
+              nextSheets.set(st.id, { shape: off, names: new Map([[ref("end"), { feature: st.id, faces: this.unique(off, E.TopAbs_FACE) }]]) });
+              sheets = nextSheets;
+              steps.push({ feature: st.id, status: "ok", volume: r9(before), faces: this.unique(off, E.TopAbs_FACE).length, delta: 0 });
+              timings.features.push({ feature: st.id, ms: ms(performance.now() - f0), stages: Object.fromEntries(Object.entries(stages).map(([k, v]) => [k, ms(v)])) });
+              continue;
+            }
+            if (st.surface !== undefined) nextSheets.delete(st.surface); // used up; an offset only copies it
+            const th = t("op", () => (st.side === "both" ? this.sheetLayer(this.offsetSheet(sheet, -st.thickness / 2).shape, st.thickness) : this.sheetLayer(sheet, st.side === "in" ? -st.thickness : st.thickness)));
+            const own: Names = new Map([[ref("start"), { feature: st.id, faces: th.near }], [ref("end"), { feature: st.id, faces: th.far }], ...th.walls.map((f, k) => [ref("side", `e${k + 1}`), { feature: st.id, faces: [f] }] as [string, { feature: string; faces: O[] }])]);
+            tools.set(st.id, { solid: th.solid, cut: false, named: [...own].map(([r, v]) => ({ ref: r, faces: v.faces })) });
+            if (!cur) {
+              next = t("check", () => this.oneSolid(th.solid));
+              nextNames = t("names", () => this.remap({ IsDeleted: () => false, Modified: () => null }, own, next));
+            } else {
+              const base = cur;
+              const op = t("op", () => new oc.BRepAlgoAPI_Fuse(base, th.solid, this.range()));
+              if (!op.IsDone()) throw new Error("Fusion with base feature failed");
+              next = t("check", () => this.oneSolid(op.Shape(), () => this.remap(op, new Map([...names, ...own]), op.Shape())));
+              nextNames = t("names", () => this.remap(op, new Map([...names, ...own]), next));
+            }
+            sheets = nextSheets;
           } else if (st.op === "thicken") {
             if (!cur) throw new Error("Base feature's shape is not defined");
             const base = cur;
@@ -2813,12 +3854,14 @@ class OcctEngine {
               if (!n?.faces.length) throw new Error(`the face ${r} isn't on the body any more`);
               return n.faces;
             });
-            const th = t("op", () => this.thicken(faces, st.thickness, st.side));
+            const side = st.side;
+            if (side === "both") throw new Error("Thicken: a face of the body goes out or in; both ways is for a loose surface");
+            const th = t("op", () => this.thicken(faces, st.thickness, side));
             const own: Names = new Map([[`ref-${st.id}-end`, { feature: st.id, faces: th.far }]]);
             tools.set(st.id, { solid: th.solid, cut: st.side === "in", named: [{ ref: `ref-${st.id}-end`, faces: th.far }] });
             const op = t("op", () => (st.side === "out" ? new oc.BRepAlgoAPI_Fuse(base, th.solid, this.range()) : new oc.BRepAlgoAPI_Cut(base, th.solid, this.range())));
             if (!op.IsDone()) throw new Error(st.side === "out" ? "Fusion with base feature failed" : "Cut out of base feature failed");
-            next = t("check", () => this.oneSolid(op.Shape()));
+            next = t("check", () => this.oneSolid(op.Shape(), () => this.remap(op, new Map([...names, ...own]), op.Shape())));
             nextNames = t("names", () => this.remap(op, new Map([...names, ...own]), next));
           } else if (st.op === "face-fillet") {
             // Niulang D0169: faces that share edges are filleted along them (an edge fillet, FreeCAD's Fillet); two flat
@@ -2878,7 +3921,7 @@ class OcctEngine {
             }
           } else if (st.op === "surface-extrude" || st.op === "surface-revolve" || st.op === "fill" || st.op === "ruled" || st.op === "boundary" || st.op === "trim") {
             // Surfaces (batch 21 item F, Niulang D0179–D0181): an open sheet made or changed; the solid stays as it was.
-            const sh = t("op", () => this.surfaceStep(st, sheets, cur));
+            const sh = t("op", () => this.surfaceStep(st.op === "surface-revolve" ? { ...st, axis: this.axisOf(st, names, cur) } : st, sheets, cur));
             const nextSheets: Sheets = new Map(sheets);
             nextSheets.set(st.op === "trim" ? st.surface : st.id, sh);
             sheets = nextSheets;
@@ -3037,6 +4080,11 @@ class OcctEngine {
             const d = t("op", () => this.direct(st, base, names, importedBy ?? st.id));
             next = this.oneSolid(d.shape);
             nextNames = d.names;
+            if (d.moved) {
+              // The whole body moved (Niulang 0240): its open surfaces and the solids a later pattern repeats go with it.
+              sheets = new Map([...sheets].map(([k, x]) => { const m = this.movedWith(x.shape, d.moved); return [k, { shape: m.shape, names: this.movedNames(x.names, m.to) }] as const; }));
+              for (const [k, x] of tools) if (patterned.has(k)) { const m = this.movedWith(x.solid, d.moved); tools.set(k, { ...x, solid: m.shape, ...(x.named ? { named: x.named.map((n) => ({ ref: n.ref, faces: n.faces.map(m.to).filter(Boolean) as O[] })) } : {}) }); }
+            }
             for (const ref of d.removed) removed.push({ ref, feature: st.id, owner: names.get(ref)?.feature ?? st.id });
           }
           cur = next;
@@ -3046,7 +4094,11 @@ class OcctEngine {
           const nFaces = t("measure", () => this.unique(next, E.TopAbs_FACE).length);
           steps.push({ feature: st.id, status: "ok", volume: r9(after), faces: nFaces, delta: r9(after - before) });
         } catch (e) {
-          const m = e instanceof Error ? e.message : typeof e === "number" ? `OCCT error (${e})` : String(e);
+          let m = e instanceof Error ? e.message : typeof e === "number" ? `OCCT error (${e})` : String(e);
+          if (e instanceof LoosePieces) {
+            m = `${m} ${looseHint("subtractive" in st && st.subtractive ? "cut" : st.op === "boolean" && st.operation !== "join" ? "cut" : st.op)}`;
+            failedEdges ??= { feature: st.id, lines: e.pieces.flatMap((x) => this.unique(x, E.TopAbs_EDGE)).slice(0, 200).map((x) => this.polyline(x)) };
+          }
           steps.push({ feature: st.id, status: "failed", error: m });
           failed = st.id;
         }

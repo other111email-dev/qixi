@@ -36,6 +36,10 @@ export type SketchOp =
   | { op: "add"; element: ElementDraft; infer?: boolean }
   /** A rectangle (key B): four lines joined at the corners, two horizontal, two vertical. */
   | { op: "box"; from: Vec2; to: Vec2; id?: string; infer?: boolean }
+  /** A slot (key S, Niulang 0240): two sides and two round ends `width` across, `from` and `to` the centres of its ends. */
+  | { op: "slot"; from: Vec2; to: Vec2; width: number; id?: string; infer?: boolean }
+  /** A regular polygon (key Y, Niulang 0240): `sides` equal lines with their corners on a construction circle; `to` is a corner. */
+  | { op: "polygon"; center: Vec2; to: Vec2; sides: number; id?: string; infer?: boolean }
   | { op: "constrain"; constraint: ConstraintDraft }
   /**
    * Change a dimension's value (mm, or degrees for an angle). A string is an expression of the part's parameters
@@ -303,6 +307,59 @@ export function editSketch(input: Sketch, ops: SketchOp[], opts: EditOptions = {
           // The first corner may snap onto an existing point (e.g. the origin).
           const near = sketchPoints(sk).filter((p) => !sides.includes(p.element)).find((p) => dist(p.at, c[0]!) <= snap());
           if (near) addConstraint({ type: "coincident", refs: [`${sides[0]}.start`, near.ref], source: "snap", reason: `drawn onto ${near.ref}` });
+        }
+        break;
+      }
+      case "slot": {
+        // Two lines and two arcs, tangent where they join, the arcs equal. FITTED: what FreeCAD's slot tool draws, not read from its source.
+        const [a, b] = [op.from, op.to], l = dist(a, b), r = op.width / 2;
+        if (!(l > 1e-9)) throw new Error("a slot needs its two ends' centres apart (for a round hole draw a circle)");
+        if (!(r > 1e-9)) throw new Error("a slot needs a width above 0 mm");
+        const base = op.id ?? freshId(taken, "slot");
+        taken.add(base);
+        const n: Vec2 = [(-(b[1] - a[1]) / l) * r, ((b[0] - a[0]) / l) * r];
+        const at = (p: Vec2, k: 1 | -1): Vec2 => [p[0] + k * n[0], p[1] + k * n[1]];
+        // Counter-clockwise round it: the side on the right of from → to, the end at `to`, the other side, the end at `from`.
+        const s1 = addElement({ id: `${base}-side1`, type: "line", from: at(a, -1), to: at(b, -1) }, false);
+        const e2 = addElement({ id: `${base}-end2`, type: "arc", center: b, from: at(b, -1), to: at(b, 1) }, false);
+        const s2 = addElement({ id: `${base}-side2`, type: "line", from: at(b, 1), to: at(a, 1) }, false);
+        const e1 = addElement({ id: `${base}-end1`, type: "arc", center: a, from: at(a, 1), to: at(a, -1) }, false);
+        for (const [x, y] of [[s1, e2], [e2, s2], [s2, e1], [e1, s1]] as const) {
+          addConstraint({ type: "coincident", refs: [`${x}.end`, `${y}.start`], source: "snap", reason: "slot" });
+          const line = x === s1 || x === s2 ? x : y;
+          addConstraint({ type: "tangent", refs: [line, line === x ? y : x, `${x}.end`], source: "snap", reason: "slot" });
+        }
+        addConstraint({ type: "equal", refs: [e1, e2], source: "snap", reason: "slot" });
+        if (op.infer ?? !agent) {
+          const own = new Set([s1, s2, e1, e2]);
+          const others = sketchPoints(sk).filter((p) => !own.has(p.element));
+          for (const [e, c] of [[e1, a], [e2, b]] as const) {
+            const near = others.find((p) => dist(p.at, c) <= snap());
+            if (near) addConstraint({ type: "coincident", refs: [`${e}.center`, near.ref], source: "snap", reason: `drawn onto ${near.ref}` });
+          }
+          if (Math.abs(a[1] - b[1]) < 1e-9) addConstraint({ type: "horizontal", refs: [s1], source: "snap", reason: "drawn level" });
+          else if (Math.abs(a[0] - b[0]) < 1e-9) addConstraint({ type: "vertical", refs: [s1], source: "snap", reason: "drawn upright" });
+        }
+        break;
+      }
+      case "polygon": {
+        // As FreeCAD 26.3.0 Mod/Sketcher/ProfileLib/RegularPolygon.py `makeRegularPolygon`: equal lines, corners on a construction circle.
+        const r = dist(op.center, op.to);
+        if (!Number.isInteger(op.sides) || op.sides < 3 || op.sides > 100) throw new Error(`a polygon has 3 to 100 sides (got ${op.sides}); for more, draw a circle`);
+        if (!(r > 1e-9)) throw new Error("a polygon needs its corner away from its centre");
+        const base = op.id ?? freshId(taken, "poly");
+        taken.add(base);
+        const a0 = Math.atan2(op.to[1] - op.center[1], op.to[0] - op.center[0]);
+        const corner = (i: number): Vec2 => (i % op.sides === 0 ? op.to : [op.center[0] + r * Math.cos(a0 + (2 * Math.PI * i) / op.sides), op.center[1] + r * Math.sin(a0 + (2 * Math.PI * i) / op.sides)]);
+        const round = addElement({ id: `${base}-circle`, type: "circle", center: op.center, radius: r, construction: true }, false);
+        const lines = Array.from({ length: op.sides }, (_, i) => addElement({ id: `${base}-${i + 1}`, type: "line", from: corner(i), to: corner(i + 1) }, false));
+        lines.forEach((l, i) => addConstraint({ type: "coincident", refs: [`${l}.end`, `${lines[(i + 1) % lines.length]}.start`], source: "snap", reason: "polygon corner" }));
+        for (const l of lines) addConstraint({ type: "pointOn", refs: [`${l}.start`, round], source: "snap", reason: "polygon" });
+        for (const l of lines.slice(1)) addConstraint({ type: "equal", refs: [lines[0]!, l], source: "snap", reason: "polygon" });
+        if (op.infer ?? !agent) {
+          const own = new Set([round, ...lines]);
+          const near = sketchPoints(sk).filter((p) => !own.has(p.element)).find((p) => dist(p.at, op.center) <= snap());
+          if (near) addConstraint({ type: "coincident", refs: [`${round}.center`, near.ref], source: "snap", reason: `drawn onto ${near.ref}` });
         }
         break;
       }

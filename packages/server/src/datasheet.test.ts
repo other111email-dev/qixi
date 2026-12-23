@@ -244,7 +244,7 @@ describe.skipIf(!ngspice.available)("datasheet → model (D0136)", () => {
     const part = await b.call("sim.part", { symbol: u.uuid });
     expect(part.source).toBe("library");
     expect(part.lines.join("\n")).toMatch(/^XU\d+ \S+ \S+ \S+ zh_zl3301$/m);
-    expect(part.defs.join("\n")).toContain(".subckt zh_zl3301 vin vout gnd");
+    expect(part.defs.join("\n")).toContain(".subckt zh_zl3301 vin vout com");
     b.close();
   }, 120_000);
 

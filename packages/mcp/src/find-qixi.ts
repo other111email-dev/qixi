@@ -45,12 +45,12 @@ export interface FindOptions {
 /** Qixi's config folder, as apps/qixi/src/server-file.ts `qixiConfigDir`. */
 export const qixiConfigDir = (env: NodeJS.ProcessEnv = process.env): string => env["ZHINU_CONFIG_DIR"] ?? join(homedir(), ".config", "zhinu");
 
-/** server.json as apps/qixi/src/server-file.ts `readServerFile` reads it: the port, the process; undefined if not usable. */
-export function readServerPort(configDir: string): { port: number; pid: number } | undefined {
+/** server.json as apps/qixi/src/server-file.ts `readServerFile` reads it: the port, the process, the token when sign-in is on (Q0058); undefined if not usable. */
+export function readServerPort(configDir: string): { port: number; pid: number; token?: string } | undefined {
   try {
-    const f = JSON.parse(readFileSync(join(configDir, "server.json"), "utf8")) as { port?: unknown; pid?: unknown };
+    const f = JSON.parse(readFileSync(join(configDir, "server.json"), "utf8")) as { port?: unknown; pid?: unknown; token?: unknown };
     if (typeof f.port !== "number" || !Number.isInteger(f.port) || f.port <= 0 || f.port > 65535 || typeof f.pid !== "number") return undefined;
-    return { port: f.port, pid: f.pid };
+    return { port: f.port, pid: f.pid, ...(typeof f.token === "string" ? { token: f.token } : {}) };
   } catch {
     return undefined;
   }
@@ -90,6 +90,31 @@ export function fromServerFile(env: NodeJS.ProcessEnv = process.env): string | u
 }
 
 /**
+ * The token to show the Qixi at `url` (Q0058, sign-in on), from its own server.json: only for that very server, on this
+ * computer (loopback, the same port, its process alive), however the address was found. Never sent anywhere else.
+ */
+export function tokenFor(url: string, env: NodeJS.ProcessEnv = process.env): string | undefined {
+  const f = readServerPort(qixiConfigDir(env));
+  if (!f?.token || !isAlive(f.pid)) return undefined;
+  try {
+    const u = new URL(url);
+    return u.protocol === "ws:" && ["localhost", "127.0.0.1", "[::1]"].includes(u.hostname) && Number(u.port || 80) === f.port ? f.token : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/** A WebSocket that shows the token when there is one (Node's own takes headers; a page's can't). */
+export function socketWith(token: string | undefined): typeof WebSocket {
+  if (!token) return WebSocket;
+  return class extends WebSocket {
+    constructor(url: string | URL) {
+      super(url, { headers: { authorization: `Bearer ${token}` } } as never);
+    }
+  };
+}
+
+/**
  * The installed Qixi's program, when this bridge runs on it: on Electron (`ELECTRON_RUN_AS_NODE`), from inside an app
  * folder that build-setup.sh made (`…/app/package.json` named "qixi", with this file under `…/app/qixi/`). From a
  * source checkout (plain Node, or the development Electron) there is none.
@@ -120,12 +145,28 @@ function startDetached(program: string, env: NodeJS.ProcessEnv): ChildProcess {
  * request on a fresh install). Still running without a server.json: on a first start Qixi asks where to keep the
  * designs (a small window titled Qixi) before its server starts, so the person is told to answer it and ask again; the
  * same Qixi is then found by its server.json (no second start). Gone: it quit, so the person is told to open Qixi.
+ * `chosen`: the designs folder is already settled (Setup's Install page asks since Zhinü D0525), so Qixi asks nothing
+ * and is only slow to start.
  */
-export function notReady(started: { pid?: number; exitCode: number | null } | undefined, timeout: number, program: string): string {
+export function notReady(started: { pid?: number; exitCode: number | null } | undefined, timeout: number, program: string, chosen = false): string {
   const s = Math.round(timeout / 1000);
+  if (started && started.exitCode === null && chosen)
+    return `Qixi is still starting (${program} --background, ${s} s ago). Ask again in a moment; the next tool call finds it by itself.`;
   if (started && started.exitCode === null)
     return `Qixi isn't ready yet: the first time Qixi runs it asks where to keep your designs, in a small window titled "Qixi" (it may be behind other windows). Please answer it, then ask again; the next tool call finds Qixi by itself. (Tell the person this in these words. Started ${program} --background ${s} s ago.)`;
   return `Qixi didn't start (${program} --background${started?.exitCode != null ? ` quit with exit code ${started.exitCode}` : ""}). Ask the person to open Qixi from their app menu, then try again; the next tool call looks again by itself.`;
+}
+
+/** Is Qixi's designs folder settled ($ZHINU_KB, or its setting; packages/server/src/workspace.ts `kbChoice`)? */
+export function designsChosen(env: NodeJS.ProcessEnv = process.env): boolean {
+  if (env["ZHINU_KB"] || env["ZHINU_WORKSPACE"]) return true;
+  // As kbChoice: workspace.json (the old name) only without a kb.json, even one that can't be read.
+  const f = ["kb.json", "workspace.json"].map((n) => join(qixiConfigDir(env), n)).find((x) => existsSync(x));
+  try {
+    return !!f && !!(JSON.parse(readFileSync(f, "utf8")) as { path?: unknown }).path;
+  } catch {
+    return false;
+  }
 }
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -158,7 +199,7 @@ export function makeFinder(opts: FindOptions = {}): () => Promise<Found> {
       starting ??= startAndWait(program).finally(() => (starting = undefined));
       const url = await starting;
       if (url) return { url, by: "started" };
-      throw new Error(notReady(started, timeout, program));
+      throw new Error(notReady(started, timeout, program, designsChosen(env)));
     }
     const port = env["QIXI_PORT"] === undefined || env["QIXI_PORT"] === "" ? 5173 : Number(env["QIXI_PORT"]);
     if (Number.isInteger(port) && port > 0 && port <= 65535) return { url: `ws://localhost:${port}/rpc`, by: "default" };

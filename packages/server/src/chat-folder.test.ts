@@ -487,4 +487,14 @@ describe("chats per window, through the session (D0315, D0316)", () => {
     other.close();
     again.close();
   });
+
+  it("people.list: Niulang's page with no item yet is with nobody, not with the people of the cell opened last (batch 43 rs)", async () => {
+    const b = await connect(ben, "zhinu"), a = await connect(ada, "zhinu"), n = await connect(ben, "niulang");
+    for (const c of [b, a]) await c.call("cell.open", { id: "fixture/sim_rc" });
+    expect((await b.call("people.list", {})).map((x) => x.person).sort()).toEqual(["Ada", "Ben"]);
+    expect(await n.call("people.list", {})).toEqual([]);
+    await n.call("fakeniulang.open" as never, { item: "box" } as never);
+    await expect.poll(async () => (await n.call("people.list", {})).map((x) => x.person)).toEqual(["Ben"]);
+    for (const c of [b, a, n]) c.close();
+  });
 });

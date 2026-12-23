@@ -12,7 +12,9 @@ import { existsSync } from "node:fs";
 import { type AiAppId, AI_APPS, connectState, type McpEntry } from "./connect.ts";
 import { type ExtraId, extrasState } from "./extras.ts";
 import { readJson, type Runner, writeAtomic } from "./files.ts";
-import { detect, findKb, type Payload } from "./install.ts";
+import { designsChoice, findKb } from "./designs.ts";
+import { compareVersions, detect, type Payload } from "./install.ts";
+import { askNewerRelease, type FetchLike, type NewerRelease } from "./newer-release.ts";
 import { pathFor, PLATFORM_NAMES, qixiConfigDir, setupStateDir, type SetupEnv } from "./platform.ts";
 
 export interface SetupContext {
@@ -38,7 +40,7 @@ export function status(ctx: SetupContext) {
       : d.unknownApp ? { version: "unknown (no install.json)", where: d.unknownApp } : null,
     carried: carried ? { version: carried.version, kbSchemaVersion: carried.kbSchemaVersion ?? null, platform: carried.platform, arch: carried.arch } : null,
     ...(ctx.carried && "error" in ctx.carried ? { carriedProblem: ctx.carried.error } : {}),
-    knowledgeBase: kb.dir ? { where: kb.dir, exists: existsSync(kb.dir), kbSchemaVersion: kb.kbSchemaVersion ?? null } : { where: pathFor(ctx.e).join(ctx.e.home, "Documents", "Qixi"), exists: false, note: "Qixi asks on first start; this is its suggestion" },
+    knowledgeBase: kb.dir ? { where: kb.dir, exists: existsSync(kb.dir), kbSchemaVersion: kb.kbSchemaVersion ?? null } : { where: designsChoice(ctx.e).options[0]!.dir, exists: false, note: "Not chosen yet: Setup's Install page suggests this folder and the person can pick another there" },
   };
 }
 
@@ -94,4 +96,19 @@ export function repo(ctx: SetupContext) {
     releases: ctx.links.releases,
     ...(ctx.links.repo ? {} : { note: "This Setup was built before Qixi's repository was published, so it carries no link yet. Ask the person who sent you Setup for it." }),
   };
+}
+
+/**
+ * "Is there a newer Qixi?" (batch 43 a3), on the person's click only. Compared with the installed Qixi, or with the one
+ * this Setup carries when none is installed. When this Setup already carries what GitHub calls newer, it says so
+ * instead of sending the person to download it again.
+ */
+export async function newerQixi(ctx: SetupContext, fetch: FetchLike, signal?: unknown): Promise<NewerRelease> {
+  const s = status(ctx);
+  const known = s.installed && !s.installed.version.startsWith("unknown") ? s.installed.version : (s.carried?.version ?? null);
+  const r = await askNewerRelease({ current: known, repo: ctx.links.repo ?? "", fetch, signal, ...(ctx.e.env.QIXI_GITHUB_API ? { api: ctx.e.env.QIXI_GITHUB_API } : {}) });
+  if (r.state === "unversioned") return { ...r, message: `The newest release is Qixi ${r.newest}. No Qixi is installed here to compare it with.` };
+  if (r.state === "newer" && s.installed && s.carried && compareVersions(s.carried.version, r.newest!) >= 0)
+    return { ...r, message: `There is a newer Qixi, ${r.newest}, and this Setup carries it: use the button above. The installed one is ${known}.` };
+  return r;
 }

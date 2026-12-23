@@ -1,0 +1,93 @@
+/**
+ * Who may connect (Qixi Q0058): the session's methods for people, one-time invite links and signed-in devices.
+ * Additive in zhinu/v5. People only (an agent never lets anyone in), and the owner only, except `access.me` and
+ * `access.signOut`.
+ */
+
+/** Owner: everything. Editor: edits designs and runs simulations. Viewer: looks only. */
+export type AccessLevel = "owner" | "editor" | "viewer";
+
+export interface AccessPerson {
+  name: string;
+  level: AccessLevel;
+}
+
+export interface AccessInvite {
+  id: string;
+  person: string;
+  by: string;
+  at: string;
+  expires: string;
+}
+
+export interface AccessDevice {
+  id: string;
+  person: string;
+  /** "Firefox on Android". */
+  label: string;
+  at: string;
+  expires: string;
+  lastSeen: string;
+}
+
+/** How this connection is known. `open`: from this computer with sign-in off (the default in a source checkout). */
+export interface AccessMe {
+  person: string;
+  level: AccessLevel;
+  via: "open" | "device" | "program";
+  /** Sign-in is on for every connection, this computer's too. */
+  signIn: boolean;
+  device?: string;
+}
+
+/** A link to give to a person: opened once, it signs that browser in. `urls` are complete addresses. */
+export interface AccessLink {
+  id: string;
+  person: string;
+  level: AccessLevel;
+  expires: string;
+  /** "/sign-in#<code>", for an address the page knows better than the server. */
+  path: string;
+  urls: string[];
+}
+
+export interface AccessList {
+  people: AccessPerson[];
+  invites: AccessInvite[];
+  devices: (AccessDevice & { connected: boolean; current: boolean })[];
+  signIn: boolean;
+  /** The addresses other devices open: a server's public one (Q0059), or those on the Wi-Fi (ZHINU_LAN=1); none: only this computer reaches Qixi. */
+  lan: string[];
+  /** Why a link would be no use now, if it would be. */
+  hint?: string;
+}
+
+/** A phone of the caller's own (`/phone` in the chat). */
+export type AccessPhone = { enabled: false; hint: string } | { enabled: true; url: string; qrSvg: string; fingerprint?: string; expires: string };
+
+export interface AccessMethods {
+  "access.me": { params: Record<string, never>; result: AccessMe };
+  /** Sign this device out: its cookie ends and its connections close. */
+  "access.signOut": { params: Record<string, never>; result: null };
+  "access.list": { params: Record<string, never>; result: AccessList };
+  "access.invite": { params: { person: string; level: AccessLevel }; result: AccessLink };
+  "access.cancelInvite": { params: { id: string }; result: null };
+  "access.removeDevice": { params: { id: string }; result: null };
+  "access.setLevel": { params: { person: string; level: AccessLevel }; result: null };
+  "access.phone": { params: Record<string, never>; result: AccessPhone };
+}
+
+const RANK: Record<AccessLevel, number> = { viewer: 0, editor: 1, owner: 2 };
+
+/** Whether `level` includes what `needed` may do. */
+export function accessAllows(level: AccessLevel, needed: AccessLevel): boolean {
+  return RANK[level] >= RANK[needed];
+}
+
+/** The refusal, in words for the person. */
+export function accessRefusal(level: AccessLevel, needed: AccessLevel, method: string): string {
+  const may = level === "viewer" ? "look, not change anything" : "edit designs and run simulations";
+  return needed === "owner"
+    ? `Only the owner of this Qixi can do that (${method}, Q0058). You're here as ${level === "viewer" ? "a viewer" : "an editor"}: you can ${may}.`
+    : `You're here as a viewer: you can ${may}. Ask the owner of this Qixi if you need to (${method}, Q0058).`;
+}

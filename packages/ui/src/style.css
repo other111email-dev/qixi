@@ -38,6 +38,22 @@ html, body, #root { margin: 0; height: 100%; background: var(--bg); color: var(-
 .conn-pill .conn-where { color: var(--muted); font-weight: 400; }
 .bar button.conn-pill.out { border-color: var(--warn); }
 .conn-pill.out .conn-where { color: var(--warn); font-weight: 600; }
+/* Who else is on this cell (Zhinü D0524): only while someone is. */
+.people-here { position: relative; display: inline-flex; }
+.person-dot { width: 9px; height: 9px; border-radius: 50%; background: var(--person); display: inline-block; flex: none; }
+.people-pop { position: absolute; right: 0; top: calc(100% + 6px); z-index: 1100; min-width: 190px; max-width: min(320px, 90vw); max-height: 60vh; overflow: auto; background: var(--bar); color: var(--fg); border: 1px solid var(--border); border-radius: 12px; box-shadow: 0 8px 28px #0004; padding: 6px 12px; font-size: 13px; }
+.people-pop ul { list-style: none; margin: 0; padding: 0; }
+.people-pop li { display: flex; align-items: center; gap: 8px; padding: 4px 0; }
+/* Their selections and pointers over the schematic, in their colour with their name; never in the way of the mouse. */
+.people-layer { position: absolute; inset: 0; overflow: hidden; pointer-events: none; }
+.people-layer svg { position: absolute; inset: 0; width: 100%; height: 100%; }
+.people-layer path { fill: none; stroke: var(--person); stroke-width: 2; }
+.people-layer path.net { stroke-width: 5; stroke-opacity: 0.45; stroke-linecap: round; }
+.person-tag { position: absolute; left: 0; top: 0; background: var(--person); color: var(--person-ink); border-radius: 6px; padding: 0 6px; font-size: 12px; line-height: 17px; white-space: nowrap; max-width: 160px; overflow: hidden; text-overflow: ellipsis; }
+.person-pointer { position: absolute; left: 0; top: 0; width: 16px; height: 20px; }
+.people-layer .person-pointer svg { position: absolute; inset: auto; left: 0; top: 0; width: 16px; height: 20px; }
+.people-layer .person-pointer path { fill: var(--person); stroke: var(--bar); stroke-width: 1; }
+.person-pointer .person-tag { left: 12px; top: 17px; }
 .main { position: relative; flex: 1; min-height: 0; }
 .viewer { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
 .panel {
@@ -467,6 +483,8 @@ button.icon-round.primary { font-size: 15px; font-weight: 700; }
 /* The main action of a panel (Run, Open…): one look everywhere (AGENTS.md "One look for the UI"). */
 button.primary { font: inherit; font-size: 12px; padding: 3px 16px; border-radius: 999px; border: 1px solid var(--accent); background: var(--accent); color: var(--bar); font-weight: 600; cursor: pointer; }
 button.primary:disabled { opacity: 0.5; cursor: default; }
+/* A key hint inside a filled button: the button's own colours, or it can't be read on the fill (batch 43 rn2). */
+button.primary kbd { background: transparent; color: inherit; border-color: currentColor; }
 .chip { font: inherit; font-size: 12px; padding: 2px 9px; border: 1px solid var(--border); border-radius: 999px; background: var(--bg); color: var(--fg); cursor: pointer; }
 .chip.on { background: color-mix(in srgb, var(--accent) 22%, transparent); border-color: var(--accent); }
 /* A choice that doesn't exist with the others (Zhinü D0382): faint, dashed, still pickable; why on hover. */
@@ -1124,6 +1142,9 @@ kbd { font-family: "DejaVu Sans Mono", ui-monospace, monospace; font-size: 12px;
 .libview-form label > input:not([type="checkbox"]), .libview-form label > select { flex: 1; min-width: 0; }
 .libview-addcell { border: 1px solid var(--border); border-radius: 12px; background: var(--panel); max-width: 720px; overflow: auto; }
 .libview-addcell h3 { margin: 0; font-size: 15px; }
+/* Get shared parts (Qixi Q0057): the list of what a download would change. */
+.shared-parts { margin: 2px 0 6px; padding-left: 18px; }
+.shared-url { overflow-wrap: anywhere; }
 .libview-preview { max-height: 200px; min-height: 120px; }
 /* The n-port block's editor (D0232): name, a pin table (or its text form), an optional model. */
 .nport-editor { display: flex; flex-direction: column; gap: 6px; font-size: 12.5px; }
@@ -1388,6 +1409,11 @@ kbd { font-family: "DejaVu Sans Mono", ui-monospace, monospace; font-size: 12px;
 .settings-control { display: flex; flex-wrap: wrap; gap: 6px 12px; align-items: center; }
 .settings-control select, .settings-control input:not([type=checkbox]) { font: inherit; font-size: 12.5px; padding: 3px 6px; border: 1px solid var(--border); border-radius: 10px; background: var(--bg); color: var(--fg); }
 .settings-hint { font-size: 12px; }
+/* People and devices (Q0058): one block per person, their devices and links indented under them. */
+.people-list, .people-list ul { list-style: none; margin: 0; padding: 0; }
+.people-list > li { padding: 6px 0; border-top: 1px solid var(--border); }
+.people-list ul { padding-left: 12px; }
+.people-list .chat-actions { align-items: center; }
 /* About (batch 39 n3): the Open CASCADE notice stands out; the licence list is a plain list of links. */
 .about p { margin: 0 0 8px; }
 .about a { color: var(--accent); }
@@ -1395,6 +1421,10 @@ kbd { font-family: "DejaVu Sans Mono", ui-monospace, monospace; font-size: 12px;
 .about-licence { margin: 0 0 8px; }
 .about-licence p:last-child { margin-bottom: 0; }
 .about-source a { overflow-wrap: anywhere; }
+.about-report dl { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 4px 12px; margin: 0 0 8px; }
+.about-report dt { color: var(--muted); }
+.about-report dd { margin: 0; overflow-wrap: anywhere; }
+.about-report textarea { display: block; width: 100%; box-sizing: border-box; resize: vertical; margin-top: 2px; padding: 6px 8px; border: 1px solid var(--border); border-radius: 8px; background: var(--bg); color: var(--fg); font-family: var(--mono, monospace); font-size: 12px; }
 .about-licences { list-style: none; margin: 0; padding: 0; }
 .about-licences li { border-bottom: 1px solid var(--border); padding: 6px 0; }
 .settings-switch { display: inline-flex; gap: 6px; align-items: center; }
@@ -1490,6 +1520,14 @@ kbd { font-family: "DejaVu Sans Mono", ui-monospace, monospace; font-size: 12px;
 .pill-swatch { width: 22px; height: 22px; padding: 0; background: var(--pill) !important; }
 .pill-swatch.on { outline: 2px solid var(--fg); outline-offset: 1px; }
 .edit-tools.floating { position: absolute; top: 6px; left: 8px; z-index: 5; background: var(--bar); border: 1px solid var(--border); border-radius: 999px; padding: 2px 6px; box-shadow: var(--shadow); }
+/* A phone (D0050): the tools fit its width, without those that have nothing to act on; the window's row scrolls sideways, its cell's name whole. */
+@media (max-width: 700px) {
+  .edit-tools.floating { right: 8px; width: auto; border-radius: 20px; justify-content: flex-start; }
+  .edit-tools.floating button { font-size: 14px; }
+  .edit-tools.floating button:disabled, .edit-tools.floating .sep { display: none; }
+  .win-row { overflow-x: auto; flex-wrap: nowrap; }
+  .win-row > *, .win-row .chip { flex-shrink: 0; white-space: nowrap; }
+}
 .win-empty { text-align: center; padding-top: 48px; }
 
 /* Zhinü's Add a cell form (batch 26 d9, D0471): C's .add-cell-form as a dialog over the window, a row of chips in Settings, the path line. */
@@ -1814,6 +1852,7 @@ button.danger:disabled { opacity: 0.45; cursor: default; }
 .setup-cards { display: flex; flex-direction: column; gap: 10px; margin-bottom: 10px; }
 .setup-card { background: var(--bar); border: 1px solid var(--border); border-radius: 12px; padding: 10px 14px; box-shadow: var(--shadow); }
 .setup-card:empty { display: none; }
+.setup-page > .setup-card { margin-bottom: 10px; }
 .setup-card h3 { margin: 0; font-size: 15px; }
 .setup-card p { margin: 6px 0; }
 .setup-card ul { margin: 6px 0; padding-left: 20px; }

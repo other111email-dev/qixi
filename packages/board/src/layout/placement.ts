@@ -37,12 +37,18 @@ import type { RuleSet } from "./rules.ts";
 import { instanceXform, kiround, rotateExact } from "./geometry.ts";
 import { type Cell, type CellPad, type Geom, Instance, type Layout, LayoutShape, LayoutVia, LayoutZone, NmPoint, type TechLayer, type Technology, topCell } from "./model.ts";
 
+/**
+ * Where the sender had each part when it picked them up (Zhinü D0524): what someone else moved meanwhile goes back there
+ * first, so the drop lands where the sender put it and the later of two moves wins, instead of both offsets adding up.
+ */
+const PickedUp = z.record(z.string(), NmPoint).optional();
+
 /** One placement edit. Lengths in nm (the database's unit), angles in degrees counter-clockwise. `cell` defaults to the top cell. */
 export const PlaceOp = z.discriminatedUnion("op", [
   /** Move by an offset (the parts alone: tracks stay; KiCad's Move). */
-  z.object({ op: z.literal("move"), names: z.array(z.string()).min(1), by: NmPoint, cell: z.string().optional() }),
+  z.object({ op: z.literal("move"), names: z.array(z.string()).min(1), by: NmPoint, from: PickedUp, cell: z.string().optional() }),
   /** PCB: drag by an offset with the tracks on their pads following (KiCad's Drag, drag.ts; batch 36 q1). Elsewhere as `move`. */
-  z.object({ op: z.literal("drag"), names: z.array(z.string()).min(1), by: NmPoint, cell: z.string().optional() }),
+  z.object({ op: z.literal("drag"), names: z.array(z.string()).min(1), by: NmPoint, from: PickedUp, cell: z.string().optional() }),
   /** Put one instance's anchor at a point; `rotation` too if given. */
   z.object({ op: z.literal("move_to"), name: z.string(), at: NmPoint, rotation: z.number().optional(), cell: z.string().optional() }),
   /** Turn by an angle: one instance about its anchor, several about their bounding box's centre. */
@@ -465,8 +471,23 @@ export function applyPlaceOps(db0: Layout, ops: PlaceOp[], prov: LayoutProvenanc
     const p = PlaceOp.safeParse(o);
     return p.success && p.data.op === "move_shape" && (p.data.cell ?? db.top) === db.top ? p.data.ids : [];
   }));
-  for (const raw of ops) {
-    const op = PlaceOp.parse(raw);
+  const todo = [...ops];
+  for (let k = 0; k < todo.length; k++) {
+    const op = PlaceOp.parse(todo[k]);
+    if ((op.op === "move" || op.op === "drag") && op.from) {
+      const { from, ...rest } = op;
+      const back = new Map<string, { names: string[]; by: NmPoint }>();
+      for (const n of new Set(op.names)) {
+        const was = Object.hasOwn(from, n) ? from[n] : undefined;
+        if (!was) continue;
+        const now = inst(cellOf(op.cell), n).at, by = { x: was.x - now.x, y: was.y - now.y };
+        if (!by.x && !by.y) continue;
+        const key = `${by.x},${by.y}`;
+        (back.get(key) ?? back.set(key, { names: [], by }).get(key)!).names.push(n);
+      }
+      todo.splice(k--, 1, ...[...back.values()].map((g) => ({ ...rest, ...g })), rest);
+      continue;
+    }
     if (op.op === "command") {
       const before = db.technology;
       run(op.command);

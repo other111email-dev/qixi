@@ -76,13 +76,13 @@ describe("assembly.jsonl (e18)", () => {
       { id: "cyl", item: "cyl", alias: "Cylinder", transform: { translate: [0, 0, 0], rotate: [0, 0, 0, 1] } },
     ],
   };
-  const mate = { id: "mate-a-1", kind: "mate", schemaVersion: 1, mate: "concentric", title: "Rod in bore", a: { instance: "rod", ref: "ref:r1" }, b: { instance: "cyl", ref: "ref:c1" }, state: "kept", provenance: prov };
+  const mate = { id: "mate-a-1", kind: "mate", schemaVersion: 2, mate: "concentric", title: "Rod in bore", a: { instance: "rod", ref: "ref:r1" }, b: { instance: "cyl", ref: "ref:c1" }, state: "kept", provenance: prov };
   const drive = { id: "drive-a-1", kind: "drive-limits", schemaVersion: 1, joint: "mate:mate-a-1", min: 0, max: 25, about: [{ item: "a" }], provenance: prov };
 
   it("names each instance's cell by id (the old words go on disk), with the assembly's id in its line id", () => {
     const text = encodeAssembly([drive, mate, asm]);
     const lines = text.trimEnd().split("\n").map((l) => JSON.parse(l));
-    expect(lines[0]).toMatchObject({ kind: "assembly", schemaVersion: 4, unit: "mm", assembly: "asm-a" });
+    expect(lines[0]).toMatchObject({ kind: "assembly", schemaVersion: 5, unit: "mm", assembly: "asm-a" });
     expect(lines[1]).toEqual({ id: "asm-a.cyl", kind: "instance", cell: "cyl", name: "Cylinder", order: 1 });
     expect(lines[2]).toMatchObject({ id: "asm-a.rod", kind: "instance", cell: "rod", name: "Piston", transform: { translate: [0, 0, 10], rotate: [0, 0, 0, 1] } });
     expect(lines[2].order).toBeUndefined(); // the first (it stays put when mates solve): 0, left out
@@ -108,23 +108,39 @@ describe("assembly.jsonl (e18)", () => {
     const text2 = encodeAssembly([asm, v2line]);
     expect(decodeAssembly(text2).nodes["asm-a.route-w2"]).toEqual(v2line);
     expect(encodeAssembly([asm, { ...v2line, state: "kept" }])).not.toMatch(/"state":"kept"/);
-    const v2 = text.replace('"schemaVersion":4', '"schemaVersion":2').replace(/\n\{"id":"asm-a\.route-w1".*\n/, "\n");
+    const v2 = text.replace('"schemaVersion":5', '"schemaVersion":2').replace(/\n\{"id":"asm-a\.route-w1".*\n/, "\n");
     const up = upgradeAssemblyText(v2);
     expect(up).toMatchObject({ changed: true, from: 2 });
     expect(up.text).toBe(encodeAssembly([asm]));
-    expect(upgradeAssemblyText(up.text)).toEqual({ text: up.text, changed: false, from: 4 });
-    expect(() => upgradeAssemblyText(v2.replace('"schemaVersion":2', '"schemaVersion":5'))).toThrow(/newer than this build reads/);
+    expect(upgradeAssemblyText(up.text)).toEqual({ text: up.text, changed: false, from: 5 });
+    expect(() => upgradeAssemblyText(v2.replace('"schemaVersion":2', '"schemaVersion":6'))).toThrow(/newer than this build reads/);
+  });
+
+  it("v5 (Niulang 0243): a v1 mate line comes up to v2 with the header, or on reading; new mate fields and poses read back as written", () => {
+    const text = encodeAssembly([drive, mate, asm]);
+    const v4 = text.replace('"schemaVersion":5', '"schemaVersion":4').split("\n").map((l) => (l.includes('"kind":"mate"') ? l.replace('"schemaVersion":2', '"schemaVersion":1') : l)).join("\n");
+    expect(v4).not.toBe(text);
+    expect(upgradeAssemblyText(v4)).toEqual({ text, changed: true, from: 4 });
+    expect(decodeAssembly(v4).nodes["mate-a-1"]).toEqual(mate);
+    expect(decodeAssembly(v4).nodes["drive-a-1"]).toEqual(drive); // only mates have a new version
+    const gear = { ...mate, id: "mate-a-2", mate: "gear", ratio: [20, 40], phase: 0.25 };
+    const width = { ...mate, id: "mate-a-3", mate: "width", a2: { instance: "rod", ref: "ref:r2" }, b2: { instance: "cyl", ref: "ref:c2" } };
+    const posed = { ...asm, instances: asm.instances.map((i) => (i.id === "cyl" ? { ...i, poses: { "gear-a": { translate: [1, 2, 3], rotate: [0, 0, 0, 1] } } } : i)) };
+    const back = decodeAssembly(encodeAssembly([gear, width, posed]));
+    expect(back.nodes["mate-a-2"]).toEqual(gear);
+    expect(back.nodes["mate-a-3"]).toEqual(width);
+    expect(back.nodes["asm-a"]).toEqual(posed);
   });
 
   it("v4 (Niulang 0229): an instance of the cell's own body and one supplied with it read back as written; a v3 file upgrades by its header only, once", () => {
     const own = { id: "asm-a", kind: "assembly", schemaVersion: 1, instances: [{ id: "frame", item: "parts-zt-01", alias: "Frame", body: "parts-zt-01-body", transform: { translate: [0, 0, 0], rotate: [0, 0, 0, 1] } }, { id: "housing", item: "parts-phr", alias: "Housing", supplied: true, transform: { translate: [5, 0, 0], rotate: [0, 0, 0, 1] } }], provenance: prov };
     const text = encodeAssembly([own]);
     const lines = text.trimEnd().split("\n").map((l) => JSON.parse(l));
-    expect(lines[0]).toMatchObject({ schemaVersion: 4 });
+    expect(lines[0]).toMatchObject({ schemaVersion: 5 });
     expect(Object.keys(lines.find((l) => l.id === "asm-a.frame"))).toEqual(["id", "kind", "cell", "body", "name"]); // where it was modelled: no order or transform
     expect(Object.keys(lines.find((l) => l.id === "asm-a.housing"))).toEqual(["id", "kind", "cell", "name", "supplied", "order", "transform"]);
     expect(decodeAssembly(text).nodes["asm-a"]).toEqual(own);
-    const v3 = text.replace('"schemaVersion":4', '"schemaVersion":3');
+    const v3 = text.replace('"schemaVersion":5', '"schemaVersion":3');
     const up = upgradeAssemblyText(v3);
     expect(up).toMatchObject({ changed: true, from: 3 });
     expect(up.text).toBe(text);

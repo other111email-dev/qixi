@@ -29,6 +29,9 @@ import { setupHandlers } from "./setup-handlers.ts";
 import { runHandlers, type RunHost } from "./run-handlers.ts";
 import { deviceSubckt as deviceSubckt0, resolveFill, type SlotFill, subcktName } from "./testbench.ts";
 import { findDatasheet } from "../datasheet.ts";
+import { asked } from "../access/limits.ts";
+import { withJobSlot } from "./slots.ts";
+import { defaultSymbolDir } from "../library.ts";
 import { dcSolveFailed, findNgspice, findXspice, pathWithoutSpaces, plainNode, probesCurrents, problems, runDeckIn } from "./ngspice.ts";
 
 /** A library model as the session reports it. */
@@ -53,6 +56,11 @@ export interface SimHost {
   designFolder?(): string | undefined;
   /** Runs per sim that keep out.raw for whoever runs (their `simKeepRaw` preference, D0158; default SIM_KEEP_RAW_DEFAULT, 0 = all). */
   keepRaw?(actor: Actor): number;
+  /**
+   * Whether the call being answered is the owner's word (batch 43 rs): someone signed in as an editor is a person, but
+   * their simulations are held to an agent's rules here, since this is the owner's computer. Absent: yes.
+   */
+  ownersCall?(): boolean;
   /** The open cell's name (run labels, Q0016). */
   cellName?(): string | undefined;
   /** Run a Python expression on a plot (D0503's runner): a point's outputs (Q0016). */
@@ -183,13 +191,11 @@ function partInfo(p: Project, symbol: string, n: SpiceNetlist, library: SimModel
   };
 }
 
-/** KiCad's symbol folder, for ${KICAD9_SYMBOL_DIR} in Sim.Library (KiCad's simulation library, Simulation_SPICE.sp). */
+/** KiCad's symbol folder, for ${KICAD9_SYMBOL_DIR} in Sim.Library (KiCad's simulation library, Simulation_SPICE.sp); an older KiCad's variable counts too. */
 function kicadSymbolDir(): string {
   const env = process.env;
   for (const v of ["KICAD9_SYMBOL_DIR", "KICAD8_SYMBOL_DIR", "KICAD7_SYMBOL_DIR", "KICAD_SYMBOL_DIR"]) if (env[v]) return env[v]!;
-  if (process.platform === "darwin") return "/Applications/KiCad/KiCad.app/Contents/SharedSupport/symbols";
-  if (process.platform === "win32") return "C:\\Program Files\\KiCad\\9.0\\share\\kicad\\symbols";
-  return "/usr/share/kicad/symbols";
+  return defaultSymbolDir();
 }
 
 /**
@@ -316,7 +322,7 @@ export function simHandlers(host: SimHost): Handlers {
   const prepareRun = async (actor: Actor, tests: TestToRun[], opts: { standIns: boolean; beforeChange?: () => void; bindings?: SetupBinding[]; config?: string; fill?: SlotFill }) => {
     const e = host.engine();
     const dir = simDir();
-    const human = actor.kind === "human";
+    const human = actor.kind === "human" && (host.ownersCall?.() ?? true);
     const roots = [ws(), host.designFolder?.(), host.sourceDir(), kicadSymbolDir()].filter((x): x is string => !!x && existsSync(x)).map((x) => realpathSync(x));
     const inside = (abs: string) => {
       let real: string;
@@ -331,11 +337,12 @@ export function simHandlers(host: SimHost): Handlers {
     for (const t of tests) {
       const risks = simFileRisks(t.text, { pathOk });
       if (risks.length && t.author === "agent" && !t.approved) {
+        if (actor.kind === "human" && !human) throw new Error(`${t.name === SCRATCH_SIM ? "This deck" : `${t.name}.cir`} has lines that reach outside the simulation (${risks.map((r) => `line ${r.line + 1}: ${r.why}`).join("; ")}). Only the owner of this Qixi can run them.`);
         throw new Error(`${t.name === SCRATCH_SIM ? "This deck" : `${t.name}.cir`} has lines an agent wrote that reach outside the simulation (${risks.map((r) => `line ${r.line + 1}: ${r.why}`).join("; ")}). They run only after the person approves the exact text: ${t.name === SCRATCH_SIM ? "write it as a sim file (sim_file_write) and ask them to approve it in Simulate" : "ask them to approve it in Simulate"}.`);
       }
     }
     const agentFiles = agentWrittenFiles(e.state, host.sourceDir(), inside, !human);
-    if (agentFiles.length) throw new Error(`${agentFiles.join("; ")}: outside the knowledge base, the cell's folders and KiCad's libraries. An agent can't simulate with that (ngspice would show the file's lines in the log); the person can run it themselves, or move the file into the knowledge base.`);
+    if (agentFiles.length) throw new Error(`${agentFiles.join("; ")}: outside the knowledge base, the cell's folders and KiCad's libraries. ${actor.kind === "human" ? "Only the owner of this Qixi can simulate with that (ngspice would show the file's lines in the log);" : "An agent can't simulate with that (ngspice would show the file's lines in the log); the person can run it themselves,"} or move the file into the knowledge base.`);
     const info = await findNgspice();
     if (!info.available) throw new Error(`ngspice isn't installed. ${info.install ?? ""}`);
     opts.beforeChange?.();
@@ -593,9 +600,11 @@ export function simHandlers(host: SimHost): Handlers {
     },
     "sim.run": async (params, client) => {
       const { record, facts, overlays, why, saveAll } = params;
+      const ended = asked()?.startSimulation(); // one of the person's (Q0059): refused before anything changes
+      try {
       const e = host.engine();
       const dir = simDir();
-      const human = client.actor.kind === "human";
+      const human = client.actor.kind === "human" && (host.ownersCall?.() ?? true);
       // Everything that can refuse the run comes first, so a refused or impossible run doesn't change the design (D0124).
       // 1. The sim file to run: as it is, with the form's lines set (written below), or a scratch deck.
       let name: string;
@@ -648,7 +657,8 @@ export function simHandlers(host: SimHost): Handlers {
       mkdirSync(join(view, pointRel), { recursive: true });
       let r: Awaited<ReturnType<typeof runTest>>;
       try {
-        r = await runTest(prep, client.actor, { name, text }, join(view, pointRel), { ...(saveAll ? { saveAll } : {}), label: `simulate ${name}` });
+        const run = () => runTest(prep, client.actor, { name, text }, join(view, pointRel), { ...(saveAll ? { saveAll } : {}), label: `simulate ${name}` });
+        r = await (ended ? withJobSlot(run) : run());
       } catch (err) {
         rmSync(join(view, runRel), { recursive: true, force: true });
         throw err;
@@ -703,6 +713,9 @@ export function simHandlers(host: SimHost): Handlers {
       if (keep > 0) cleanRuns(dir, keep);
       host.filesChanged();
       return { run, recorded, added: prep.added, standIns: rec.standIns.map((x) => ({ ref: x.ref, standIn: x.standIn, summary: x.summary, auto: x.auto })), noModel: prep.netlist.missing.map((m) => ({ ref: m.ref, why: m.why })), log: r.out.log };
+      } finally {
+        ended?.();
+      }
     },
 
     "sim.files": () => {

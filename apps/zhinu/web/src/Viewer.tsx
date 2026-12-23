@@ -28,7 +28,10 @@ type Hit = { id: string; kind: string } | undefined;
  */
 export interface ViewerTool {
   /** `mods`: Shift / Ctrl (or ⌘) held, which make a left-drag a selection box (D0329). */
-  down?(p: { x: number; y: number }, hit: Hit, mods?: { shift: boolean; ctrl: boolean }): boolean;
+  /** `touch`: a finger, which pans unless it starts on something selected (D0050). */
+  down?(p: { x: number; y: number }, hit: Hit, mods?: { shift: boolean; ctrl: boolean; touch?: boolean }): boolean;
+  /** The press the tool took is over without a drop: a second finger came down (a pinch), or the browser took the pointer. */
+  cancel?(): void;
   /** `hover`: what is under the pointer when no button is down (undefined while dragging). */
   move?(p: { x: number; y: number }, hover?: Hit): void;
   up?(p: { x: number; y: number }): void;
@@ -49,6 +52,13 @@ export interface LiveLayer {
   /** The layer shows an edit's result before the server's answer (an optimistic drop). */
   settled?: boolean;
 }
+
+/** How far a finger may wander and still be tapping, px: Android's own (ViewConfiguration TOUCH_SLOP, 8 dp). */
+const TOUCH_SLOP = 8;
+/** What a fingertip covers around its point, px: half the 24 px target WCAG 2.2 asks for at least (2.5.8). */
+const FINGER = 12;
+/** Android's ViewConfiguration DOUBLE_TAP_TIMEOUT. */
+const DOUBLE_TAP_MS = 300;
 
 /** A drag-selection on empty space (sheet mm). Box: `greedy` when dragged right-to-left (KiCad's rule). */
 export interface AreaSelect {
@@ -95,12 +105,14 @@ interface Props {
   live?: LiveLayer;
   /** The pointer moved over something (or nothing) with no button down; `at` in px within the viewer. */
   onHover?(id: string | undefined, kind: string | undefined, at: { x: number; y: number }, name?: string): void;
+  /** Where the pointer is (sheet mm), pressed or not; undefined when it leaves: for the other people here (D0524). */
+  onPointer?(at: Point | undefined): void;
   /** Called when the camera moves (for things drawn as HTML over the canvas, like notes). */
   onViewChange?: (view: View) => void;
   ref?: Ref<ViewerHandle>;
 }
 
-export function Viewer({ scene: fullScene, page = "infinite", theme, selected, selectShape = "lasso", onSelectArea, highlightColor, tint, tool, onPick, onOpen, onContextMenu, drawUnder, hidden, drawExtra, live, onViewChange, onHover, ref }: Props) {
+export function Viewer({ scene: fullScene, page = "infinite", theme, selected, selectShape = "lasso", onSelectArea, highlightColor, tint, tool, onPick, onOpen, onContextMenu, drawUnder, hidden, drawExtra, live, onViewChange, onHover, onPointer, ref }: Props) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const drawnScene = useRef<Scene | undefined>(undefined);
   /** The page without the live layer's objects, painted once per drag (and per pan / zoom during it). */
@@ -305,8 +317,8 @@ export function Viewer({ scene: fullScene, page = "infinite", theme, selected, s
     return text.size * view.scale < readablePx(dpr) * LOD.fadeBand ? g.label : undefined;
   };
 
-  /** Smallest object box containing the point (with a few px of slack). */
-  const pick = (sx: number, sy: number) => {
+  /** Smallest object box containing the point (with a few px of slack); for a finger, else the nearest one it covers. */
+  const pick = (sx: number, sy: number, finger = false) => {
     const p = toSheet(sx, sy), slack = 4 / view.scale;
     let best: { id: string; kind: string; area: number } | undefined;
     for (const [id, b] of boxGrid.query({ min: { x: p.x - slack, y: p.y - slack }, max: { x: p.x + slack, y: p.y + slack } })) {
@@ -314,12 +326,23 @@ export function Viewer({ scene: fullScene, page = "infinite", theme, selected, s
       const area = (b.max.x - b.min.x + slack) * (b.max.y - b.min.y + slack);
       if (!best || area < best.area) best = { id, kind: b.kind, area };
     }
+    if (best || !finger) return best;
+    const reach = FINGER / view.scale;
+    let near = reach;
+    for (const [id, b] of boxGrid.query({ min: { x: p.x - reach, y: p.y - reach }, max: { x: p.x + reach, y: p.y + reach } })) {
+      const d = Math.hypot(Math.max(b.min.x - p.x, 0, p.x - b.max.x), Math.max(b.min.y - p.y, 0, p.y - b.max.y));
+      if (d < near) (near = d), (best = { id, kind: b.kind, area: 0 });
+    }
     return best;
   };
 
   // Pointer handling: one pointer pans, two pointers pinch-zoom.
   const pointers = useRef(new Map<number, { x: number; y: number }>());
   const moved = useRef(false);
+  /** Where this press began. A finger never lies still: within TOUCH_SLOP of it, the press is a tap (D0050). */
+  const press = useRef({ x: 0, y: 0 });
+  const lastTap = useRef<{ x: number; y: number; t: number } | undefined>(undefined);
+  const byTouch = useRef(false);
   /** The tool took over the current press (e.g. dragging a part). */
   const toolGesture = useRef(false);
   /** This press draws a selection area (mouse, left button, on empty space). */
@@ -328,7 +351,8 @@ export function Viewer({ scene: fullScene, page = "infinite", theme, selected, s
     const r = canvasRef.current!.getBoundingClientRect();
     return { x: e.clientX - r.left, y: e.clientY - r.top };
   };
-  const zoomAt = (sx: number, sy: number, factor: number) => {
+  /** `pan`: how far the point itself went, for two fingers that move while they pinch. */
+  const zoomAt = (sx: number, sy: number, factor: number, pan = { x: 0, y: 0 }) => {
     userMoved.current = true;
     setZoomShown(true);
     clearTimeout(zoomTimer.current);
@@ -336,8 +360,13 @@ export function Viewer({ scene: fullScene, page = "infinite", theme, selected, s
     setView((v) => {
       const scale = clampScale(v.scale, factor, limits);
       const k = scale / v.scale;
-      return { scale, ox: sx - (sx - v.ox) * k, oy: sy - (sy - v.oy) * k };
+      return { scale, ox: sx - (sx - pan.x - v.ox) * k, oy: sy - (sy - pan.y - v.oy) * k };
     });
+  };
+
+  const doubleTap = (p: Point, hit: Hit) => {
+    if (tool?.doubleTap?.(toSheet(p.x, p.y), hit)) return;
+    if (hit) onOpen(hit.id, hit.kind, toSheet(p.x, p.y));
   };
 
   return (
@@ -360,10 +389,21 @@ export function Viewer({ scene: fullScene, page = "infinite", theme, selected, s
         canvasRef.current!.setPointerCapture(e.pointerId);
         if (e.button === 1) e.preventDefault(); // middle-drag pans: no autoscroll, no X11 middle-click paste
         const p = local(e);
+        if (e.pointerType === "mouse") pointers.current.clear(); // one pointer: anything left of it is a lost button-up (as Board2D)
         pointers.current.set(e.pointerId, p);
+        const touch = (byTouch.current = e.pointerType === "touch");
+        if (pointers.current.size > 1) {
+          // A second finger: a pinch, never a tap, and what the first one had picked up goes back.
+          moved.current = true;
+          lastTap.current = undefined;
+          if (toolGesture.current) tool?.cancel?.();
+          toolGesture.current = false;
+          return;
+        }
         moved.current = false;
-        const hit = pick(p.x, p.y);
-        toolGesture.current = !spaceHeld && pointers.current.size === 1 && e.button === 0 && !!tool?.down?.(toSheet(p.x, p.y), hit, { shift: e.shiftKey, ctrl: e.ctrlKey || e.metaKey });
+        press.current = p;
+        const hit = pick(p.x, p.y, touch);
+        toolGesture.current = !spaceHeld && pointers.current.size === 1 && e.button === 0 && !!tool?.down?.(toSheet(p.x, p.y), hit, { shift: e.shiftKey, ctrl: e.ctrlKey || e.metaKey, ...(touch ? { touch } : {}) });
         // KiCad-style (D0329): with a mouse, a left-drag the tool didn't take selects; right/middle drag and Space+drag pan.
         // Touch: one finger pans. KiCad 9.0.8 sch_selection_tool.cpp SCH_SELECTION_TOOL::Main: a drag not starting on the
         // selection runs selectMultiple().
@@ -374,7 +414,9 @@ export function Viewer({ scene: fullScene, page = "infinite", theme, selected, s
       onContextMenu={(e) => e.preventDefault()}
       onPointerMove={(e) => {
         const p = local(e);
+        onPointer?.(toSheet(p.x, p.y));
         const prev = pointers.current.get(e.pointerId);
+        if (prev && !moved.current && e.pointerType === "touch" && Math.hypot(p.x - press.current.x, p.y - press.current.y) < TOUCH_SLOP) return;
         if (prev && selecting.current) {
           if (Math.hypot(p.x - prev.x, p.y - prev.y) > 0) moved.current = true;
           setArea((a) => {
@@ -393,7 +435,10 @@ export function Viewer({ scene: fullScene, page = "infinite", theme, selected, s
             setHover(over?.id);
             onHover?.(over?.id, over?.kind, p, unreadableName(p));
           }
-          else if (Math.hypot(p.x - prev.x, p.y - prev.y) > 3) moved.current = true;
+          else {
+            if (Math.hypot(p.x - press.current.x, p.y - press.current.y) > 3) moved.current = true;
+            pointers.current.set(e.pointerId, p);
+          }
           tool?.move?.(toSheet(p.x, p.y), over);
           return;
         }
@@ -405,7 +450,7 @@ export function Viewer({ scene: fullScene, page = "infinite", theme, selected, s
           const [a0, b0] = [...pointers.current.values()] as [typeof p, typeof p];
           const d0 = Math.hypot(a0.x - b0.x, a0.y - b0.y), d1 = Math.hypot(a.x - b.x, a.y - b.y);
           const mid = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
-          if (d0 > 0) zoomAt(mid.x, mid.y, d1 / d0);
+          if (d0 > 0) zoomAt(mid.x, mid.y, d1 / d0, { x: mid.x - (a0.x + b0.x) / 2, y: mid.y - (a0.y + b0.y) / 2 });
           moved.current = true;
         }
         pointers.current.set(e.pointerId, p);
@@ -414,6 +459,7 @@ export function Viewer({ scene: fullScene, page = "infinite", theme, selected, s
         // Nothing is under the pointer once it has left: no hover highlight stays behind.
         setHover(undefined);
         onHover?.(undefined, undefined, { x: 0, y: 0 });
+        onPointer?.(undefined);
       }}
       onPointerUp={(e) => {
         const p = local(e);
@@ -435,17 +481,26 @@ export function Viewer({ scene: fullScene, page = "infinite", theme, selected, s
         }
         if (wasTap && e.button === 2 && onContextMenu) return onContextMenu(toSheet(p.x, p.y), { x: e.clientX, y: e.clientY });
         if (wasTap) {
-          const hit = pick(p.x, p.y);
+          const hit = pick(p.x, p.y, e.pointerType === "touch");
+          if (e.pointerType === "touch") {
+            // The double tap is counted here: not every phone's browser sends dblclick.
+            const t = lastTap.current, again = !!t && e.timeStamp - t.t < DOUBLE_TAP_MS && Math.hypot(p.x - t.x, p.y - t.y) < 2 * FINGER;
+            lastTap.current = again ? undefined : { ...p, t: e.timeStamp };
+            if (again) return doubleTap(p, hit);
+          }
           if (tool?.tap?.(toSheet(p.x, p.y), hit)) return;
           onPick(hit?.id, hit?.kind, { add: e.shiftKey, toggle: e.ctrlKey || e.metaKey }, toSheet(p.x, p.y));
         }
       }}
-      onPointerCancel={(e) => pointers.current.delete(e.pointerId)}
+      onPointerCancel={(e) => {
+        pointers.current.delete(e.pointerId);
+        if (toolGesture.current) tool?.cancel?.();
+        toolGesture.current = false;
+      }}
       onDoubleClick={(e) => {
+        if (byTouch.current) return; // counted in onPointerUp
         const p = local(e);
-        const hit = pick(p.x, p.y);
-        if (tool?.doubleTap?.(toSheet(p.x, p.y), hit)) return;
-        if (hit) onOpen(hit.id, hit.kind, toSheet(p.x, p.y));
+        doubleTap(p, pick(p.x, p.y));
       }}
     />
   );

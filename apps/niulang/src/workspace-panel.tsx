@@ -10,7 +10,7 @@
  * A click on a cell opens it in the 3D window in front; right-click has Open in 3D, Open in a new 3D window, New
  * assembly… (with it), Add to <assembly>, Add a part… (on an assembly); the forms open under the tree
  * (assembly-form.tsx). At the top, Find a cell… (batch 26 d14: the old top-bar dropdown, which went); under the cells,
- * Add a cell… (Niulang's form: New part, assembly or sheet-metal part, or Import a STEP file). M1 §3.
+ * Add a cell… (Niulang's form: New part, assembly or sheet-metal part, or Import a file). M1 §3.
  * Every change goes through the session's commands (hard rule 3).
  */
 import { useContext, useEffect, useState } from "react";

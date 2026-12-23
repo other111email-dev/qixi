@@ -35,6 +35,8 @@ The content below is what Qixi copies, or writes as text and data, into a person
 
 - `packages/board/src/layout/technologies/jlc-2layer-1.6mm/technology.json`, `jlc-2layer-1.6mm-2oz/`, `jlc-4layer-1.6mm/`, `jlc-6layer-1.6mm/` and `jlccnc-sheet-metal/technology.json`: the fab technology files `zhinu tech seed` copies into a knowledge base's `technologies/` (the numbers are facts from the fabs' public capability pages).
 
+- The shared parts library's rules, planted bad samples and one part, copied from `qixi-library`: `packages/server/src/shared-library/rules.mjs`, `fixtures/shared-library/`.
+
 **Text and data written into a knowledge base**
 
 - A new knowledge base's files (`_kb/kb.json`, `_kb/README.md`, `_kb/ownership.md`, AGENTS.md part, READMEs, `.gitignore`, `.gitattributes`, the default knowledge vocabulary): `packages/kb/src/config.ts`, `kb-files.ts`, `layout.ts`, `cell-paths.ts`, `jsonl.ts`, `knowledge.ts`.
@@ -49,7 +51,7 @@ The content below is what Qixi copies, or writes as text and data, into a person
 - Block templates expanded into schematic parts: `packages/core/src/block-templates.ts`.
 - Stand-in simulation models and the model templates fitted into a model library: `packages/core/src/sim-standins.ts`, `packages/core/src/model-fit.ts`.
 - What the generators write into library cells: footprints (`packages/core/src/land-pattern.ts`), symbols (`symbol-gen.ts`), 3D models and their dot font (`model-gen.ts`, `model-gen-font.ts`), n-port blocks and connectors (`generators.ts`).
-- Standard hardware geometry built into assemblies: `packages/core/src/fasteners.ts`, `packages/niulang-core/src/holes.ts`.
+- Standard hardware geometry built into assemblies: `packages/core/src/fasteners.ts`, `packages/core/src/machine-parts.ts` and `gear-teeth.ts`, `packages/niulang-core/src/holes.ts`.
 - The drawing frame and title block in drawing exports: `packages/niulang-core/src/drawing.ts`.
 
 ## Third-party content keeps its own licence
@@ -58,5 +60,5 @@ Some content Qixi copies into designs is not Qixi's own and keeps its licence; [
 
 - `packages/board/src/layout/technologies/gf180mcu/technology.json`: layer numbers and design rules from GlobalFoundries' GF180MCU PDK, Copyright 2022 GlobalFoundries PDK Authors, Apache-2.0 ([licenses/GF180MCU-Apache-2.0.txt](licenses/GF180MCU-Apache-2.0.txt)).
 - Fonts in `packages/niulang-core/fonts/`: a subset of Droid Sans Fallback (Apache-2.0) is embedded in exported PDFs; Liberation Sans 2 (SIL OFL-1.1) outlines become sketch text geometry. Both licences allow this in your documents and parts.
-- KiCad's symbols, footprints and 3D models are not shipped with Qixi: they come from your own KiCad install (CC-BY-SA 4.0 with KiCad's exception for designs).
+- KiCad's symbol and footprint libraries, by the KiCad Libraries contributors, ship with Qixi unchanged, in a folder of their own, under CC-BY-SA 4.0 with KiCad's exception for designs ([licenses/KiCad-libraries-LICENSE.md](licenses/KiCad-libraries-LICENSE.md)). A design that uses them stays yours, under any terms; passing on the libraries themselves as a collection keeps their licence. A KiCad installed on your computer is used instead of this copy. KiCad's 3D models are not shipped: they come from your KiCad install, or are fetched when you ask, under the same licence.
 - The dependencies Qixi runs on (npm packages, ngspice, Open CASCADE Technology and others) are listed with their licences in THIRD-PARTY-NOTICES.md.

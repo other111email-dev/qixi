@@ -10,6 +10,9 @@ import { NEW_PART_EVENT } from "./item-sections.ts";
 
 const SIDES = [["one-side", "One side"], ["symmetric", "Symmetric"], ["two-sides", "Two sides"]] as const;
 type Side = (typeof SIDES)[number][0];
+/** How it ends (Niulang 0240). */
+const ENDS = [["length", "Length"], ["to-next", "Next face"], ["up-to-face", "Up to face"]] as const;
+type End = (typeof ENDS)[number][0];
 
 let newPartAsked: false | { name: string; project?: string | undefined } = false;
 /**
@@ -38,6 +41,8 @@ export function PadForm() {
   const [length, setLength] = useState("10");
   const [length2, setLength2] = useState("5");
   const [side, setSide] = useState<Side>("one-side");
+  const [end, setEnd] = useState<End>("length");
+  const [taper, setTaper] = useState("0");
   const [reversed, setReversed] = useState(false);
   const [done, setDone] = useState<PadAnswer>();
   const [error, setError] = useState<string>();
@@ -80,13 +85,17 @@ export function PadForm() {
     setError(undefined);
     let sk: SketchDraft;
     try { sk = sketch(); } catch (e) { setError((e as Error).message); return; }
+    const p = s.picked;
+    const upTo = end === "up-to-face" && p?.faces.length === 1 ? s.viewer.current?.refOfFace(p.body, p.faces[0]!)?.id : undefined;
+    if (end === "up-to-face" && !upTo) { setError("Click the face it should end at in the 3D view (one with a name), then Pad"); return; }
+    if (end === "length" && !Number.isFinite(num(taper || "0"))) { setError("Taper is an angle in degrees (0: straight sides)"); return; }
     // A name (Add a cell's "Hat bracket") becomes an id; the name is the new part's title (batch 26 d14).
     const typed = item.trim() || "new-part";
     const target = s.items.some((i) => i.id === typed) || /^[a-z0-9][a-z0-9-]*$/.test(typed) ? typed : typed.toLowerCase().normalize("NFKD").replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "") || "new-part";
     const openProject = project ?? s.items.find((i) => i.id === s.selected)?.project?.folder;
     const r = await s.run("Padding…", () => s.call("pad", {
-      item: target, sketch: sk, length: num(length), sideType: side, reversed,
-      ...(side === "two-sides" ? { length2: num(length2) } : {}),
+      item: target, sketch: sk, reversed,
+      ...(end === "length" ? { length: num(length), sideType: side, ...(num(taper || "0") ? { taper: num(taper) } : {}), ...(side === "two-sides" ? { length2: num(length2) } : {}) } : { type: end, ...(upTo ? { upTo } : {}) }),
       // A new part goes into the open item's project (Niulang D0115), else a project of its own.
       ...(!s.items.some((i) => i.id === target) ? { itemTitle: typed, ...(openProject ? { project: openProject } : {}) } : {}),
     }));
@@ -120,13 +129,18 @@ export function PadForm() {
           placeholder={'{ "elements": [ { "id": "a", "type": "line", "from": [0,0], "to": [10,0] }, … ] }'} />
       )}
       <div className="nl-chips">
-        {SIDES.map(([id, label]) => <button key={id} type="button" className={`chip${side === id ? " on" : ""}`} onClick={() => setSide(id)}>{label}</button>)}
+        {ENDS.map(([id, label]) => <button key={id} type="button" className={`chip${end === id ? " on" : ""}`} aria-pressed={end === id} onClick={() => setEnd(id)}>{label}</button>)}
+      </div>
+      <div className="nl-chips">
+        {end === "length" && SIDES.map(([id, label]) => <button key={id} type="button" className={`chip${side === id ? " on" : ""}`} onClick={() => setSide(id)}>{label}</button>)}
         <button type="button" className={`chip${reversed ? " on" : ""}`} onClick={() => setReversed(!reversed)} aria-pressed={reversed}>Reversed</button>
       </div>
-      <div className="nl-actions">
+      {end === "up-to-face" && <p className="muted nl-small">Ends at the face picked in the 3D view.</p>}
+      {end === "length" && <div className="nl-actions">
         Length <input className="field-input" value={length} onChange={(e) => setLength(e.target.value)} aria-label="Length (mm)" size={5} /> mm
         {side === "two-sides" && <>· other side <input className="field-input" value={length2} onChange={(e) => setLength2(e.target.value)} aria-label="Length 2 (mm)" size={5} /> mm</>}
-      </div>
+        {" "}· taper <input className="field-input" value={taper} onChange={(e) => setTaper(e.target.value)} aria-label="Taper (°)" title="Tilts the sides: above 0° the outline grows away from the sketch, below 0° it shrinks" size={4} /> °
+      </div>}
       <div className="nl-actions">
         <button type="submit" className="primary" disabled={!!s.busy}>Pad</button>
         <button type="button" className="mini" onClick={() => { setOpen(false); setDone(undefined); }}>Close</button>

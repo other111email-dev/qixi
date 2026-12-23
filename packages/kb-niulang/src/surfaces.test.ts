@@ -80,7 +80,7 @@ describe("batch 21 item F: surfaces through the session", () => {
 
   it("format v8 reads v7 features and trees as they are; the agent tool says how to make surfaces", () => {
     const v7 = { id: "f", kind: "feature", schemaVersion: 7, feature: "pad", title: "Pad", body: "b", sketch: "s", length: 5 };
-    expect(FEATURE_SCHEMA_VERSION).toBe(13); // v13 (batch 28 e13): colours
+    expect(FEATURE_SCHEMA_VERSION).toBe(19); // v19 (batch 43 m2): made exact from a mesh, 0248; v18 (batch 43 m1b): more on meshes, 0249; v17 (batch 43 m1): meshes, 0247; v16 (batch 43 n10): 0241; v15 (batch 43 n4): tolerances; v14 (batch 43 n9): 0240; v13 (batch 28 e13): colours
     expect(parseFeature(v7).schemaVersion).toBe(FEATURE_SCHEMA_VERSION);
     for (const v of [5, 6, 7, 8, 9, 10]) expect(parseBodyTree({ id: "tree-b", kind: "body-tree", schemaVersion: v, body: "b", features: ["f"] }).schemaVersion).toBe(FEATURE_SCHEMA_VERSION);
     const add = NIULANG_TOOLS.find((t) => t.name === "niulang_feature_add")!;

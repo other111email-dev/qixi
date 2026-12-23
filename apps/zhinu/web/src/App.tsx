@@ -63,7 +63,8 @@ import { needsOf, noteOf, planStepWindows, stepWindows, windowsNow } from "./ste
 import { useSimDecor } from "./sim/explorer.ts";
 import type { ToastAction } from "./undo-note.ts";
 import { DOCK_APP, dockMemoryOn, layoutToRestore, savableLayout, saveLayoutPatch } from "./dock-memory.ts";
-import { lazyChunk, lazyPanel } from "@qixi/workbench";
+import { lazyChunk, lazyPanel, useSharedAsks } from "@qixi/workbench";
+import { ZhinuPeople } from "./people.tsx";
 // Notes a person's open gestures from the start, for the Plot that loads later (plot-gestures.ts).
 import "./workbench/plot-gestures.ts";
 
@@ -1334,6 +1335,7 @@ function Shell({ api }: { api: React.RefObject<DockviewApi | null> }) {
   const role = roleOf(src.client);
   const editor = can(src.client, "edit_design");
   // "What leaves this computer" beside the connection (D0437), with the session-map add-on.
+  const sharedAsks = useSharedAsks(src.client);
   const leavesMarker = useLeavesMarker(src.client, src.mode === "live", src.me?.id, z.has("session-map"));
 
   return (
@@ -1341,7 +1343,7 @@ function Shell({ api }: { api: React.RefObject<DockviewApi | null> }) {
       <ShellBar
         brand="织女 Zhinü"
         files={{ on: open.explorer, toggle: () => togglePanel("explorer"), title: "Your workspace and the cell's files (one window, two tabs: Workspace and Files)" }}
-        {...(z.has("companion") ? { companion: { call: () => window.dispatchEvent(new Event(CALL_EVENT)), title: "Zhinü, your companion: call her over. Click her for her settings (D0147)" } } : {})}
+        {...(z.has("companion") && !narrow() ? { companion: { call: () => window.dispatchEvent(new Event(CALL_EVENT)), title: "Zhinü, your companion: call her over. Click her for her settings (D0147)" } } : {})}
         afterBrand={
           <>
             <input ref={localFiles} type="file" accept=".kicad_sch" multiple hidden onChange={(e) => e.target.files && src.openLocal([...e.target.files])} aria-label="KiCad files" />
@@ -1365,17 +1367,18 @@ function Shell({ api }: { api: React.RefObject<DockviewApi | null> }) {
           </>
         }
         {...(leavesMarker ? { leaves: { ...leavesMarker, open: () => openTab({ tab: "settings", section: "session-map" }) } } : {})}
-        {...(src.mode === "live" ? { settings: { on: open.settings, toggle: () => togglePanel("settings"), pending: z.features?.pending.length ?? 0 } } : {})}
+        {...(src.mode === "live" ? { settings: { on: open.settings, toggle: () => togglePanel("settings"), pending: (z.features?.pending.length ?? 0) + sharedAsks } } : {})}
         chat={{ on: open.chat, toggle: () => togglePanel("chat") }}
         theme={{ choice: z.themeChoice, set: (c) => z.setThemeChoice(c) }}
         conn={{
           mode: src.mode,
-          title: src.mode === "live" ? "Connected to the live session: agents can join" : src.mode === "offline" ? (src.refused ? "This computer's Zhinü only accepts connections from itself: not the live session, no agents" : "No session server: only cells kept on this device, no agents") : "",
-          label: src.mode === "live" ? `${src.me?.id}` : src.mode === "offline" ? (src.refused ? "Not connected" : "Offline") : "…",
+          title: src.mode === "live" ? "Connected to the live session: agents can join" : src.mode === "offline" ? (src.refusedWhy ? `${src.refusedWhy}.` : src.refused ? "This browser isn't signed in to that Qixi: not the live session, no agents" : "No session server: only cells kept on this device, no agents") : "",
+          label: src.mode === "live" ? `${src.me?.id}` : src.mode === "offline" ? (src.refusedWhy || src.refused ? "Not connected" : "Offline") : "…",
         }}
         afterConn={
           <>
             {!editor && <span className="role-badge" data-role={role} title="Technician: browse, comment, mark probes and record measurements; editing the schematic is for engineers (D0069)">Technician</span>}
+            <ZhinuPeople client={src.client} people={src.people} sheetName={z.sheetName} />
             {src.presence.filter((p) => p.actor.kind === "agent").map((p) => (
               <span key={p.connection} className="presence" title={actorLabel(p.actor)}>
                 {p.actor.kind === "agent" ? p.actor.model : p.actor.id}{p.status ? `: ${p.status}` : ""}
@@ -1504,7 +1507,8 @@ function Shell({ api }: { api: React.RefObject<DockviewApi | null> }) {
         </div>
       </div>
       {/* The companion (D0147): the scene behind the app, and Zhinü over it, in every window. */}
-      {z.has("companion") && <Companion api={api} />}
+      {/* Not on a phone (D0050): she and her words would stand on the notes and parts a small screen shows. */}
+      {z.has("companion") && !narrow() && <Companion api={api} />}
       <UniversalInk />
       {z.helpOpen && <HotkeyHelp {...(helpQuery ? { query: helpQuery } : {})} onAsk={(text) => runInChat(text)} runAction={(a) => ((APP_ACTIONS as readonly string[]).includes(a) ? runApp(a as EditAction) : pressKey(z.keymap[a as EditAction]?.[0]))} />}
       {z.newDesignAsk && <AddCell />}

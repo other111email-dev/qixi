@@ -6,7 +6,7 @@
  * the workspace's features. Batch 9's S1 implements `attachSession(http, roots, { addons })`.
  */
 import type { ToolDef } from "@zhinu/agent";
-import type { Actor, Capability, CommandCall, ModuleManifest } from "@zhinu/core";
+import type { AccessLevel, Actor, Capability, CommandCall, ModuleManifest } from "@zhinu/core";
 
 /** What a host add-on's handlers get from the session for one call. */
 export interface HostAddonContext {
@@ -88,6 +88,12 @@ export interface HostAddon {
    * beyond being connected (reads). Writes should say "edit_design" or "annotate". Added by D0225.
    */
   capabilities?: Record<string, Capability>;
+  /**
+   * What each method needs of a signed-in person (Q0058), as the session's own table (access/methods.ts): "viewer"
+   * looks, "editor" changes designs, "owner" the rest; by its parameters where they matter (a path on the server's
+   * disk). Undefined, or no `access` at all: the owner only.
+   */
+  access?: (method: string, params: unknown) => AccessLevel | undefined;
   /** On from a source checkout (D0138), like the built-in add-ons; default true. */
   onFromSource?: boolean;
 }

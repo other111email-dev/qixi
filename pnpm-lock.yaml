@@ -162,6 +162,20 @@ settings:
   autoInstallPeers: true
   excludeLinksFromLockfile: false
 
+overrides:
+  manifold-3d>@gltf-transform/core: '-'
+  manifold-3d>@gltf-transform/extensions: '-'
+  manifold-3d>@gltf-transform/functions: '-'
+  manifold-3d>@jridgewell/resolve-uri: '-'
+  manifold-3d>@jridgewell/trace-mapping: '-'
+  manifold-3d>@jscadui/3mf-export: '-'
+  manifold-3d>commander: '-'
+  manifold-3d>convert-source-map: '-'
+  manifold-3d>esbuild-wasm: '-'
+  manifold-3d>fast-xml-parser: '-'
+  manifold-3d>fflate: '-'
+  manifold-3d>magic-string: '-'
+
 importers:
 
   .:
@@ -640,6 +654,9 @@ importers:
       '@zhinu/server':
         specifier: workspace:*
         version: link:../server
+      manifold-3d:
+        specifier: 3.5.5
+        version: 3.5.5
       replicad-opencascadejs:
         specifier: 1.2.1
         version: 1.2.1
@@ -3316,6 +3333,10 @@ packages:
 
   magic-string@1.4.3:
     resolution: {integrity: sha512-z12OxmaPGE0F4xlpGdjuAUckipLpQlTAuAmyGhNoD7ODpYUzvDfvtxUbjM/jwznyP178oju/KDdyi220wNJ0RQ==}
+
+  manifold-3d@3.5.5:
+    resolution: {integrity: sha512-IinnMlac/DNvde+nJTqxmqeyAA9fmFVZ9Vupqgl5juXLbh0lw5KNaPIh8BEwWIORu240D5YvH0FGw9f10uW7Yg==}
+    hasBin: true
 
   markdown-table@3.0.4:
     resolution: {integrity: sha512-wiYz4+JrLyb/DqW2hkFJxP7Vd7JuTDm77fvbM8VfEQdmSMqcImWeeRbHwZjBjIFki/VaMK2BhFi7oUUZeM5bqw==}
@@ -7192,6 +7213,8 @@ snapshots:
   magic-string@1.4.3:
     dependencies:
       '@jridgewell/sourcemap-codec': 1.6.0
+
+  manifold-3d@3.5.5: {}
 
   markdown-table@3.0.4: {}
 

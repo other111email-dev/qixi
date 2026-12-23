@@ -158,6 +158,9 @@ echo "== 1. install (from the download, as a person runs it$([ "$os" = win32 ] &
 setup install
 [ -f "$record_file" ] || fail "no install.json at $record_file"
 version=$(record version); echo "installed Qixi $version"
+kb_setting="$home/.config/zhinu/kb.json"
+[ "$(node -p 'JSON.parse(require("fs").readFileSync(process.argv[1],"utf8")).path' "$(nat "$kb_setting")")" = "$(nat "$home/Documents/Qixi")" ] || fail "Setup's install didn't keep Documents/Qixi as the designs folder"
+cp "$kb_setting" "$tmp/kb.json.setup"
 if [ "$os" = win32 ]; then
   [ -f "$qixi_prog" ] || fail "no $qixi_prog"
   MSYS_NO_PATHCONV=1 reg query "$uninstall_key" /v DisplayVersion | grep -q "$version" || fail "no uninstall entry for $version"
@@ -179,6 +182,7 @@ node -e 'const f=process.argv[1], fs=require("fs"); const r=JSON.parse(fs.readFi
 setup install
 [ "$(record version)" = "$version" ] || fail "install.json says $(record version) after the upgrade"
 node -e 'const r=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8")); const h=r.history.at(-1); if (h.action!=="upgrade"||h.from!=="0.0.1") { console.error(JSON.stringify(h)); process.exit(1) }' "$([ "$os" = win32 ] && win "$record_file" || echo "$record_file")" || fail "the last action wasn't an upgrade from 0.0.1"
+cmp -s "$kb_setting" "$tmp/kb.json.setup" || fail "the upgrade changed the designs folder"
 qixi nosim
 
 echo "== 4. Setup's --mcp face (the program AI apps are pointed at, and the plain program)"
@@ -235,15 +239,17 @@ cat "$tmp/connect.out"
 node -e 'const e=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8")).mcpServers.qixi; if (e.command!==process.argv[2]||e.env?.ELECTRON_RUN_AS_NODE!=="1"||!/packages[\\/]mcp[\\/]src[\\/]main\.ts$/.test(e.args[0])) { console.error(JSON.stringify(e)); process.exit(1) }' \
   "$([ "$os" = win32 ] && win "$home/.claude.json" || echo "$home/.claude.json")" "$(record executable)" || fail "the bridge entry isn't the installed Qixi's program on its bridge"
 [ -n "$(ls -A "$home/.config/qixi-setup/backups/claude-code" 2>/dev/null)" ] || fail "no backup of ~/.claude.json in Setup's folder"
-# QIXI_PORT=0: the Qixi it starts takes a free port and the bridge never falls back to 5173. ZHINU_KB: the knowledge
-# base Qixi would otherwise ask for on its first start.
+# QIXI_PORT=0: the Qixi it starts takes a free port and the bridge never falls back to 5173. No
+# ZHINU_KB: the designs folder comes only from what Setup's Install click kept (Zhinü D0525), so nothing is asked.
 # No git user name, as on most testers' computers (batch 40 q3; the AppImage check does the same): the bridge's agent
 # acts for "Guest" and must still place parts (the probe creates a cell and places R1). Run from the fake home, not
 # the checkout, whose own git config could name someone; no system git config either.
 cd "$home"
 ! "${fake[@]}" GIT_CONFIG_NOSYSTEM=1 git config user.name >/dev/null 2>&1 || fail "the fake home has a git user name"
-limited "$LIMIT_PROBE" "the bridge probe" "$tmp/bridge.out" "$tmp/bridge-probe.err" "${fake[@]}" GIT_CONFIG_NOSYSTEM=1 ZHINU_KB="$(nat "$home/Documents/Qixi")" QIXI_PORT=0 \
-  "$node_bin" --no-warnings "$here/apps/setup/src/bridge-probe.ts" "$(nat "$home/.claude.json")" "$(nat "$tmp/bridge.err")" || true
+# With KiCad's libraries in the app (build-setup.sh's default, D0523) the probe also places a named chip with its footprint.
+carried=""; [ -n "$(find "$installed" -type d -path '*esources/kicad/symbols' -print -quit)" ] && carried=kicad
+limited "$LIMIT_PROBE" "the bridge probe" "$tmp/bridge.out" "$tmp/bridge-probe.err" "${fake[@]}" GIT_CONFIG_NOSYSTEM=1 QIXI_PORT=0 \
+  "$node_bin" --no-warnings "$here/apps/setup/src/bridge-probe.ts" "$(nat "$home/.claude.json")" "$(nat "$tmp/bridge.err")" $carried || true
 cd "$here"
 cat "$tmp/bridge.out"
 grep -q "^bridge-probe: ok" "$tmp/bridge.out" || { show "$tmp/bridge.out" "$tmp/bridge-probe.err" "$tmp/bridge.err"; fail "Qixi's own bridge"; }
@@ -253,7 +259,7 @@ grep -q "started Qixi in the background" "$tmp/bridge.err" || fail "the bridge d
 port=$(node -p 'JSON.parse(require("fs").readFileSync(process.argv[1],"utf8")).port' "$(cfgf)") || fail "no server.json while Qixi runs"
 bgpid=$(node -p 'JSON.parse(require("fs").readFileSync(process.argv[1],"utf8")).pid' "$(cfgf)")
 [ "$port" != 5173 ] || fail "the check's Qixi is on 5173"
-node -e 'fetch(process.argv[1]).then(async (r) => { const t = await r.text(); if (r.status !== 200 || !t.includes("/niulang/")) { console.error(r.status, t.slice(0, 200)); process.exit(1) } console.log("/niulang/ opens on port " + process.argv[2]) })' "http://127.0.0.1:$port/niulang/" "$port" || fail "/niulang/ didn't open on the installed server"
+node -e 'const f = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")), u = `http://127.0.0.1:${f.port}/niulang/`; (async () => { const out = await fetch(u); if (out.status !== 401 || (await out.text()).includes("/assets/")) { console.error("without signing in:", out.status); process.exit(1) } const r = await fetch(u, { headers: { authorization: `Bearer ${f.token}` } }), t = await r.text(); if (r.status !== 200 || !t.includes("/niulang/")) { console.error(r.status, t.slice(0, 200)); process.exit(1) } console.log(`/niulang/ opens on port ${f.port}, signed in only`) })()' "$(cfgf)" || fail "/niulang/ didn't open on the installed server, or opened without signing in"
 alive() { node -e 'try{process.kill(Number(process.argv[1]),0)}catch(e){process.exit(e.code==="EPERM"?0:1)}' "$1"; }
 node -e 'process.kill(Number(process.argv[1]), "SIGTERM")' "$bgpid"
 for _ in $(seq 1 40); do alive "$bgpid" || break; sleep 0.5; done

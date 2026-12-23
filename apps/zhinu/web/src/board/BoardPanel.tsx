@@ -9,7 +9,7 @@ import { EdgeMarker, registerCommands, typingIn, usePlaybackFrame } from "@qixi/
 import { openFind } from "../FindDialog.tsx";
 import "./board.css";
 import { Board, layoutFromBoard, padKey } from "@zhinu/board";
-import { actionIn, comboOf, describeInk, keymapOf, showCombo, type Sketch, unfittedRefs } from "@zhinu/core";
+import { actionIn, comboOf, describeInk, keymapOf, type PersonHere, showCombo, type Sketch, unfittedRefs } from "@zhinu/core";
 import { useCellRows } from "../cell-rows.ts";
 import { sketchBoard } from "@zhinu/kicad-io";
 import { drawInk, type InkMapping, inkIn } from "@qixi/workbench";
@@ -35,8 +35,10 @@ import { AskMenu, type ChatRef, type MenuItem } from "../ask-about.tsx";
 import { layoutMarkTarget, markMenu } from "../find-pills.ts";
 import { focusNetlistNet } from "../table/netlist-focus.ts";
 import { openTab } from "../workbench/tabs.ts";
-import { BoardViewerContext, MAIN_BOARD, type BoardViewer, useBoardState, viewerFor, type BoardPick } from "./api.ts";
+import { BoardViewerContext, MAIN_BOARD, PEOPLE_MARKS, type BoardViewer, useBoardState, viewerFor, type BoardPick } from "./api.ts";
 import { Board2D, type ViewHandle } from "./Board2D.tsx";
+import { usePointerOut } from "../people.tsx";
+import { useLayoutPeople } from "./layout-people.ts";
 import { CheckSection, GF180_SAMPLE_TITLE } from "./CheckPane.tsx";
 import { FabReadBack, FabSection } from "./FabPane.tsx";
 import { exampleBoard } from "./fixture.ts";
@@ -48,6 +50,8 @@ import { removeLayout } from "../remove-views.ts";
 import { cellLoaded } from "../live.ts";
 
 const BG_2D = "#16181c";
+const NOBODY: PersonHere[] = [];
+
 /** Where the shown board came from (D0071): probes and selections only line up with the design's own board. */
 const FROM: Record<string, string> = {
   attached: "this cell's board",
@@ -376,6 +380,11 @@ function BoardPanelBody({ viewer, main, onTitle, row, prefs }: { viewer: BoardVi
     if (!main || !board || !client) return;
     return connectBoard({ viewer: viewerApi(board, () => sideRef.current), board, client, project: () => projectRef.current });
   }, [main, board, client]);
+  // The other people on this cell (D0524): what they have selected, their pointers, and this window's pointer for them.
+  const people = s.designId === designId ? z.src.people : NOBODY;
+  useLayoutPeople(viewer, client, people, board, () => projectRef.current, z.dark);
+  const pointerOut = usePointerOut(client, people.length > 0);
+  useEffect(() => (people.length ? viewer.onPointer((p) => pointerOut(p && { view: "layout", x: p.x, y: p.y })) : undefined), [viewer, pointerOut, people.length > 0]);
   // Probes (and the link) follow the design as this page has it, e.g. right after an agent's probe.show arrives.
   useEffect(() => {
     if (main) refreshBoardMarkers();
@@ -400,7 +409,7 @@ function BoardPanelBody({ viewer, main, onTitle, row, prefs }: { viewer: BoardVi
   // What's shown (highlighted, probes and other markers) stays where it is (Q0044): off screen, a marker at the window's
   // edge with Go to. Hidden with its × until something else is shown.
   const boardMain = useRef<HTMLDivElement>(null);
-  const shownKey = `${s.highlight.join(" ")}|${Object.entries(s.markers).filter(([k]) => !k.startsWith("pills:")).map(([k, m]) => `${k}:${m.length}`).join(" ")}`;
+  const shownKey = `${s.highlight.join(" ")}|${Object.entries(s.markers).filter(([k]) => !k.startsWith("pills:") && !k.startsWith(PEOPLE_MARKS)).map(([k, m]) => `${k}:${m.length}`).join(" ")}`;
   const [hiddenMarker, setHiddenMarker] = useState<string>();
   const shownPoints = () => (s.highlight.length ? viewer.highlightPoints() : viewer.markerPoints());
   // The design's STEP, fetched the first time 3D is shown.

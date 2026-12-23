@@ -9,6 +9,7 @@
  * `GET /kb-file/<path relative to the root>`. The CLI and the MCP server call
  * the same handlers in-process.
  */
+import type { Wheel } from "@zhinu/core";
 import type { FlatBend } from "./sheet-metal.ts";
 import type { SheetDfmFinding } from "./sheet-metal-tech.ts";
 import type { BuildTimings, ShapeProps } from "./engine.ts";
@@ -20,7 +21,7 @@ import type { ExplodedView, ExplodeStepDraft } from "./explode.ts";
 import type { CableSpec, LengthProposalRecord, Route, RouteDraft, RouteGeometry } from "./route.ts";
 import type { LengthProposal, RouteDriveReport } from "./route-plan.ts";
 import type { Mesh } from "./engine.ts";
-import type { HitAnswer, Mate, MateDraft, MateEnd, MateProposal, MateSolveReport, MateSuggestion, MateType } from "./mates.ts";
+import type { HitAnswer, Mate, MateDraft, MateEnd, MateProposal, MateSolveReport, MateSuggestion, MateType, NestedMate } from "./mates.ts";
 import type { Sketch, SketchDraft, SketchSupport } from "./sketch.ts";
 import type { SketchOp } from "./sketch-edit.ts";
 import type { SolveReport } from "./sketch-solve.ts";
@@ -30,7 +31,66 @@ import type { Measurement } from "./measure.ts";
 import type { IntentAbout, IntentAdded, IntentKind } from "./intent.ts";
 import type { Configuration, ParamTable } from "./params.ts";
 import type { MassProps } from "./outputs.ts";
-import type { DimAnchor, DimAnswer, DrawingAnswer, DrawingDim, SheetSize, TitleBlock, ViewKind } from "./drawing.ts";
+import type { MeshAbout } from "./mesh-body.ts";
+import type { SizeSide } from "./tolerance.ts";
+import type { DimAnchor, DimAnswer, DrawingAnswer, DrawingDim, SheetSize, TitleBlock, ViewKind, ViewPick } from "./drawing.ts";
+
+/** What `mesh.look` answers (Niulang 0249). */
+export interface MeshLook {
+  body: string;
+  triangles: number;
+  /** Closed and facing out already, so there is nothing to mend. */
+  sound: boolean;
+  /** Whether a mend with these numbers closes it. */
+  closes: boolean;
+  /** What the mend would do, each in words. */
+  would: string[];
+  /** The 200 largest. */
+  holes: { /** Largest distance across, mm. */ size: number; sides: number; at: [number, number, number]; filled: boolean; why?: string }[];
+  /** What would still keep it open, and where (mm). */
+  left: { what: string; at: [number, number, number] }[];
+  text: string;
+}
+
+/** What `body.exact` answers (Niulang 0248). Lengths in mm. */
+export interface ExactAnswer {
+  ok: boolean;
+  /** All of it in words. */
+  text: string;
+  /** Which of the mesh's faces aren't flat, round, a cone or a ball: how many areas, and their share of the surface (0 to 1). */
+  areas?: { faces: number[]; count: number; share: number };
+  max?: number;
+  usual?: number;
+  within?: number;
+  /** Where the largest distance is. */
+  at?: Vec3;
+  faces?: { flat: number; round: number; cone: number; ball: number };
+  volume?: number;
+  meshVolume?: number;
+  /** What to look at before keeping it, in words (also in `text`): rounds the mesh draws with so few flat sides that they may be meant flat. */
+  careful?: string;
+  /** With `try`: the shape, to look at before keeping it. */
+  mesh?: Mesh;
+  /** Kept: the new body, as body.get gives it. */
+  made?: BodyAnswer;
+}
+
+/** One face as `body.faces` lists it. */
+export interface FaceRow {
+  face: number;
+  surface: "plane" | "cylinder" | "other";
+  area: number;
+  /** A flat face's outward normal; a round one's axis. */
+  dir?: Vec3;
+  /** A flat face's middle; a point on a round one's axis. */
+  at: Vec3;
+  radius?: number;
+  /** A round face: true for a hole, false for a shaft. */
+  hollow?: boolean;
+  fit?: { max: number; rms: number; triangles: number; rough?: true };
+  /** Its named reference, when it has one. */
+  ref?: string;
+}
 
 /** A body ready to draw: its node, where the STEP is, and its refs. */
 export interface BodyView {
@@ -46,6 +106,24 @@ export interface BodyView {
   refUsers?: Record<string, RefUser[]>;
   /** Its colours resolved (Niulang D0227; additive, optional: an older session doesn't send it), for the 3D and assembly views. */
   colours?: BodyColours;
+}
+
+/** A size of a part and its tolerance (Niulang 0246), as `tolerance.get` answers it. */
+export interface SizeAnswer {
+  /** The feature it is kept with, and under which size ("diameter", "length", "ref:…", "between:…": features.ts `tolerances`). */
+  feature: string;
+  title: string;
+  key: string;
+  /** Ø (a round one) or a length, mm. */
+  round: boolean;
+  nominal: number;
+  /** A hole (or slot), a shaft (or width), or a step (a depth, a height: no fit). Absent: not known. */
+  side?: SizeSide;
+  /** What it is in words ("Hole 1 Ø8"), and as a drawing shows it ("Ø8 H7"). */
+  words: string;
+  label: string;
+  /** Its tolerance now, an agent's proposal included (`proposed`); `limits` in mm, or `why` there are none. */
+  tolerance?: { text: string; limits?: string; why?: string; by: string; at: string; reason?: string; proposed?: boolean };
 }
 
 /** What `colour.set` did (Niulang D0227). */
@@ -76,6 +154,8 @@ export interface ItemView {
   /** Folder of the item relative to the knowledge base root. */
   dir: string;
   bodies: BodyView[];
+  /** A generated part with teeth (0244), while its shape is still the one that was made: what a coupling needs to mesh it. */
+  wheel?: Wheel;
   /** For a board item: holes and outline read from its board (Zhinü's board model), in board mm, y down as KiCad. */
   board?: {
     holes: { ref: string; part?: string; at: [number, number]; diameter: number }[];
@@ -110,7 +190,7 @@ export interface AssemblyView {
    * `body` (Niulang 0229, additive): the instance places this one of the assembly cell's own bodies (`view` then holds
    * only it); `supplied`: it comes with the cell (no parts-list line).
    */
-  instances: { id: string; alias: string; transform: Transform; view: ItemView; config?: string; body?: string; supplied?: boolean }[];
+  instances: { id: string; alias: string; transform: Transform; view: ItemView; config?: string; body?: string; supplied?: boolean; /** The sub-assembly's instance it sits in (0243, additive; only where the nesting is asked for): `id` is then `<in>/<its id there>`, its place in this assembly. */ in?: string }[];
   /**
    * The parts list (Niulang 0229, additive): one line per cell bought on its own, with how many. The cell's own bodies
    * and instances supplied with it are no lines; `supplied` lists those cells (they come inside it).
@@ -140,7 +220,7 @@ export interface OpenAnswer {
   /** A part (or board): as item.get answers it. */
   item?: ItemView;
   /** An assembly: as assembly.get answers it, with its sub-assemblies' parts too. */
-  assembly?: Omit<AssemblyView, "instances"> & { instances: (AssemblyView["instances"][number] & { in?: string })[] };
+  assembly?: AssemblyView;
   /** The feature tree of each body that has one, by body id (as body.get); an imported STEP has none. */
   trees: Record<string, BodyTreeView>;
   /**
@@ -193,6 +273,8 @@ export interface LibraryPin {
    * point again reuses the part only while it still matches (not after it was edited by hand).
    */
   functionHash?: string;
+  /** A generated part with teeth (0244, additive): module and teeth, or the belt it takes. */
+  wheel?: Wheel;
 }
 
 /** A pin's grade as shown: its own, else from its inputs, else "material not set" (a v1 pin: never guessed). */
@@ -337,6 +419,14 @@ export interface Methods {
   "assembly.supplied": { params: { assembly: string; instance: string; supplied: boolean; by: string }; result: AssemblyAnswer };
   /** Take one instance out (by instance id or alias, or an item id: its last instance), and the mates that use it. */
   "assembly.remove": { params: { assembly: string; instance: string; by: string }; result: AssemblyAnswer };
+  /**
+   * Mirror parts of an assembly across a plane (Niulang 0240, additive): each named instance gets a second one at its
+   * mirrored place. `plane`: assembly mm, or a flat face of an instance (`ref`, id or name). `copy` "opposite" places the
+   * part's opposite hand, a cell of its own whose bodies are mirrored copies that follow the part (made once per part);
+   * "same" places the part itself, turned to its mirrored place. Default: "opposite" for a part, "same" for library cells,
+   * boards and assemblies (which can't be made as an opposite hand).
+   */
+  "assembly.mirror": { params: { assembly: string; instances: string[]; plane: { origin?: Vec3; normal: Vec3 } | { instance: string; ref: string }; copy?: "opposite" | "same"; by: string }; result: AssemblyAnswer };
   // ── Library cells into assemblies (Niulang D0131, Zhinü D0377; batch 17 item 15) ──
   /**
    * A standard hardware cell with its inputs (size, length) as a part: built once per cell and inputs (its id is the
@@ -389,6 +479,22 @@ export interface Methods {
   pad: { params: PadCommand & { by: string }; result: PadAnswer };
   /** A body's feature tree as it stands (Niulang D0031): features in order, each with its last build, what it uses and what uses it. Give `body`, or `item` for its first body. */
   "body.get": { params: { body?: string; item?: string }; result: BodyTreeView };
+  /**
+   * The faces of a body by the numbers `ref.name` takes (Niulang 0242), largest first: what each is, where, and on a mesh
+   * how well it fits. For naming a face without the 3D view. At most `limit` (30); `total` says how many there are.
+   */
+  /** What mending a mesh would find and do (Niulang 0249); changes nothing. `hole`: the widest hole to close, mm (none given: 0, so each is listed with its size). */
+  "mesh.look": { params: { body: string; hole?: number; join?: number }; result: MeshLook };
+  "body.faces": { params: { body: string; limit?: number }; result: { body: string; total: number; faces: FaceRow[]; text: string } };
+  /**
+   * An exact body from a mesh body (Niulang 0248): its flat, round, cone and ball faces as exact surfaces, meeting in exact
+   * edges, as one closed solid beside the mesh, which stays as it is. Checked first: valid, and no further from the mesh than
+   * `within` (mm; what the mesh's own points and triangles allow when left out), both ways over the whole surface. Sizes stay
+   * as measured. `try`: only work it out and say how close it is, nothing is kept; a mesh that can't be made exact answers
+   * `ok: false` with why, and the mesh's faces (by number, as body.faces lists them) that weren't recognised. Without `try`
+   * that is an error. An agent's is a proposal, as its other changes.
+   */
+  "body.exact": { params: { body: string; within?: number; try?: boolean; title?: string; reason?: string; by: string }; result: ExactAnswer };
   /**
    * Add a feature to a body (D0031): after the rollback mark (or `after`), then the body is rebuilt. `item`'s
    * first body by default; `newBody` starts another; an `item` that doesn't exist yet is made (a mechanical
@@ -444,6 +550,25 @@ export interface Methods {
    * named quietly); `remove` takes one off by id.
    */
   "drawing.dimension": { params: { drawing: string; view?: string; type?: DrawingDim["type"]; a?: DimAnchor | { line: number }; b?: DimAnchor | { line: number }; orient?: DrawingDim["orient"]; offset?: number; remove?: string; by: string }; result: DrawingAnswer & { added?: DimAnswer } };
+  /**
+   * Views made from another view (Niulang 0245, drawing format v5). `add` one on the view `of`:
+   * - `section`: cut `through` something seen in that view (upright, or `line: "horizontal"`; along a shaft's axis seen
+   *   from the side; or a line through `through` and `to`), looked at from the right or from above, `flip` for the other side;
+   * - `detail`: a circle `around` something, `radius` in model mm, drawn larger (`scale`, default twice, the next standard one);
+   * - `breakout`: cut away inside `outline` (model mm in the view's 2D) or the circle `around` / `radius`, down to
+   *   `depth` (default the part's middle).
+   * Or change `view` (any view's `scale`, null = its default; a section's or detail's letter, place, flip), or `remove`
+   * a section, a detail (with what was made from it) or a broken-out section by id.
+   */
+  "drawing.view": {
+    params: {
+      drawing: string; add?: "section" | "detail" | "breakout"; of?: string; view?: string;
+      through?: ViewPick; to?: ViewPick; line?: "vertical" | "horizontal"; flip?: boolean;
+      around?: ViewPick; radius?: number; outline?: [number, number][]; depth?: ViewPick;
+      scale?: number | null; letter?: string; remove?: string; by: string;
+    };
+    result: DrawingAnswer & { added?: string };
+  };
   /** Write the drawing out (svg, pdf, dxf) next to the part (`<cell>/views/drawing/derived/<id>.<ext>`); returns the path and the text (PDF: base64). */
   "drawing.export": { params: { drawing: string; format: "svg" | "pdf" | "dxf"; by: string }; result: { path: string; bytes: number; format: string; content: string; text: string } };
   /**
@@ -472,11 +597,11 @@ export interface Methods {
    * the assembly solved with it, and the fit check after (zhinu-link on). Ends by name, or by a point (an arrow's
    * tail and tip), hit-tested first. Nothing is written.
    */
-  "mate.propose": { params: { assembly: string; from: MateEndInput; to: MateEndInput; mate?: MateType; flip?: boolean; offset?: number; angle?: number }; result: MateProposalAnswer };
+  "mate.propose": { params: { assembly: string; from: MateEndInput; to: MateEndInput; /** Second ends (0243): width's other tab face (from2) and wall (to2), a slot's other rounded end (to2). */ from2?: MateEndInput; to2?: MateEndInput; mate?: MateType; flip?: boolean; offset?: number; angle?: number; /** gear, belt: teeth or pitch diameters of from's and to's wheel. */ ratio?: [number, number]; /** rack, screw: mm per turn. */ lead?: number }; result: MateProposalAnswer };
   /** Keep a mate: a person's is kept and solved into the assembly's transforms; an agent's is stored as a proposal for a person to keep or drop (Zhinü D0041). */
   "mate.add": { params: { assembly: string; mate: MateDraft; by: string }; result: MateAnswer };
   /** Change a mate (flip, gap, angle, type, suppress, tolerance); a kept one re-solves. */
-  "mate.edit": { params: { assembly: string; mate: string; flip?: boolean; offset?: number; angle?: number; type?: MateType; suppressed?: boolean; tolerance?: number; title?: string; by: string }; result: MateAnswer };
+  "mate.edit": { params: { assembly: string; mate: string; flip?: boolean; offset?: number; angle?: number; /** gear, belt: teeth or pitch diameters of a's and b's wheel (0243). */ ratio?: [number, number]; /** rack, screw: mm per turn (0243). */ lead?: number; /** How the teeth meet, 0–1 of a tooth or turn; left out: as the parts stand (0243). */ phase?: number; type?: MateType; suppressed?: boolean; tolerance?: number; title?: string; by: string }; result: MateAnswer };
   /** A person keeps (solves it in) or drops an agent's proposed mate. */
   "mate.decide": { params: { assembly: string; mate: string; keep: boolean; by: string }; result: MatesAnswer };
   "mate.remove": { params: { assembly: string; mate: string; by: string }; result: MatesAnswer };
@@ -583,8 +708,11 @@ export interface Methods {
    * file name unless given; in `project`, else a project of its own) whose body is the file as it is. `data`: the
    * file's bytes, base64; or `path` (Niulang D0216, the agent's way): a .step / .stp file on this computer, absolute or
    * relative to the knowledge base. Refused when it isn't a STEP file (no ISO-10303-21 header).
+   * An STL, OBJ or 3MF file too (Niulang 0242), as a body that is a mesh, kept as it came: an STL or OBJ needs `unit` (what
+   * its numbers are in; without it the answer is an error that gives its size in both), a 3MF says its own. `mesh` in the
+   * answer: its size in mm, what was found on it, whether it is closed.
    */
-  "step.import": { params: { item?: string; title?: string; project?: string; file: string; data?: string; path?: string; by: string }; result: { item: string; body: string; step: string; title: string } };
+  "step.import": { params: { item?: string; title?: string; project?: string; file: string; data?: string; path?: string; unit?: "mm" | "inch"; by: string }; result: { item: string; body: string; step: string; title: string; mesh?: MeshAbout } };
   /** One direct edit in one call (D0049, D0050): faces by ref, or picked by number on the body's STEP and named first. */
   direct: { params: DirectCommand; result: BodyAnswer };
   /**
@@ -625,6 +753,13 @@ export interface Methods {
    * dimension's expression would fail, or a sketch wouldn't solve.
    */
   "params.set": { params: ParamsSetParams; result: ParamsAnswer };
+  /** The sizes a face (`refs`: one round one, or two flat parallel ones) or a feature has, or every size of a part (`item`) with a tolerance (Niulang 0246). */
+  "tolerance.get": { params: { refs?: string[]; feature?: string; item?: string }; result: { sizes: SizeAnswer[]; general?: string; text: string } };
+  /**
+   * Set or clear (null) the tolerance of one size: "H7" (ISO 286), "±0.1", "+0.2/-0.1". An agent's is always a proposal,
+   * and it must say in `reason` where the number comes from. Doesn't rebuild the part.
+   */
+  "tolerance.set": { params: { refs?: string[]; feature?: string; size?: string; tolerance: string | null; reason?: string; by: string }; result: BodyAnswer & { size: SizeAnswer } };
   /**
    * Colour a face (a named ref), a feature, a body or a part (Niulang D0227): exactly one of `ref`, `feature`, `body`,
    * `item`; `colour` a name or #rrggbb, null clears it. A face's own colour wins over its feature's, then the body's,
@@ -710,6 +845,8 @@ export interface ParamsSetParams {
   density?: number | null;
   /** A name (red, black, silver…) or #rrggbb the part is exported in (STEP, 3MF); null: back to its material's colour. */
   colour?: string | null;
+  /** The general tolerance its drawings print: a class of ISO 2768-1 (f, m, c, v) or words; null clears it (Niulang 0246). An agent gives the person's words in `reason`. */
+  generalTolerance?: string | null;
   configuration?: { name: string; values?: Record<string, string>; unset?: string[]; note?: string; remove?: boolean; rename?: string };
   /** The configuration to make active; null: none (the parameters' own values). */
   active?: string | null;
@@ -729,6 +866,8 @@ export interface MassAnswer extends MassProps {
   item?: string;
   body?: string;
   material?: string;
+  /** Bodies not counted, each with why: of a mesh and the exact body made from it only one is (Niulang 0248). */
+  left?: string[];
   text: string;
 }
 
@@ -801,8 +940,11 @@ export type UndoReply =
  * `name` first (default: from the face, e.g. "Lid top face"). The numbers: `distance`, `move`, `axis` + `angle`.
  */
 export interface DirectCommand {
-  op: "push-pull" | "move" | "rotate" | "delete-faces";
+  /** Those ending in -body (Niulang 0240, 0249) take the whole body, no faces: `move`, `axis` | `axisRef` | `axisEdge` + `angle`, `factor` (+ `about`), `plane` | `planeRef`. */
+  op: "push-pull" | "move" | "rotate" | "delete-faces" | "move-body" | "rotate-body" | "scale-body" | "mirror-body" | "mend-body" | "thin-body";
   body?: string;
+  /** Whole-body ones: the part, for its first body. */
+  item?: string;
   faces?: string[];
   pick?: number[];
   name?: string;
@@ -811,6 +953,20 @@ export interface DirectCommand {
   /** No origin: through the middle of the faces (their area-weighted centre). */
   axis?: { origin?: [number, number, number]; dir: [number, number, number] };
   angle?: number;
+  /** Turn a body about a round face's axis (ref id or name), or about a picked edge. */
+  axisRef?: string;
+  axisEdge?: EdgePick;
+  factor?: number;
+  about?: [number, number, number];
+  /** Mirror a body: a plane, or a flat face's (ref id or name). */
+  plane?: { origin?: [number, number, number]; normal: [number, number, number] };
+  planeRef?: string;
+  /** On a mesh only (Niulang 0249), mm. mend-body: the widest hole to close, and how near open edges must be to be joined; thin-body: how far the surface may move. */
+  hole?: number;
+  join?: number;
+  within?: number;
+  /** Whole-body ones: leave the body as it is and make a new one, which follows it. */
+  copy?: boolean;
   title?: string;
   /** Why (shown with an agent's proposal, D0033). */
   reason?: string;
@@ -863,6 +1019,8 @@ export type MateEndInput = MateEnd | { at: Vec3; instance?: string };
 
 export interface MatesAnswer {
   mates: Mate[];
+  /** The mates its sub-assemblies' own cells keep, ends named from here (0243, additive): changed in their own assembly. */
+  nested?: NestedMate[];
   solve: MateSolveReport;
   /** The fit check on the solved positions (only with the zhinu-link add-on on). */
   fit?: FitReport;
@@ -898,16 +1056,17 @@ export type CurveDraft = { sketch: SketchDraft | string } | { surface: string; n
 
 /** A feature as a command gives it: no id, kind, body or refs (the command fills them in). The sketch: inline (format v1) or an existing sketch's id. */
 export type FeatureDraft =
-  | { feature: "pad"; title?: string; sketch: SketchDraft | string; length: number; length2?: number; sideType?: "one-side" | "two-sides" | "symmetric"; reversed?: boolean }
-  | { feature: "pocket"; title?: string; sketch: SketchDraft | string; type?: "length" | "through-all"; length?: number; length2?: number; sideType?: "one-side" | "two-sides" | "symmetric"; reversed?: boolean }
+  /** A pad; `type` (Niulang 0240) to the next face or up to one (`upTo`: ref id or name), `taper` degrees (positive: wider away from the sketch); `onto` (Niulang 0241) a curved face (ref id or name) it's laid on, `length` thick or deep. */
+  | { feature: "pad"; title?: string; sketch: SketchDraft | string; type?: "length" | "to-next" | "up-to-face"; length?: number; length2?: number; sideType?: "one-side" | "two-sides" | "symmetric"; reversed?: boolean; upTo?: string; taper?: number; taper2?: number; onto?: string }
+  | { feature: "pocket"; title?: string; sketch: SketchDraft | string; type?: "length" | "through-all" | "to-next" | "up-to-face"; length?: number; length2?: number; sideType?: "one-side" | "two-sides" | "symmetric"; reversed?: boolean; upTo?: string; taper?: number; taper2?: number; onto?: string }
   /** A fillet; `radius2` makes it variable (Niulang D0169): `radius` at the end nearer `from`, `radius2` at the other. */
   | { feature: "fillet"; title?: string; edges: EdgePick[]; radius: number; radius2?: number; from?: [number, number, number] }
   /** A face-to-face fillet (Niulang D0169): a round between two faces (ref ids), meeting or not (two flat faces). */
   | { feature: "face-fillet"; title?: string; faces: [string, string]; radius: number }
   /** A rib or web (Niulang D0170): an open sketch thickened in its plane and grown to the body. */
   | { feature: "rib"; title?: string; sketch: SketchDraft | string; thickness: number; side?: "both" | "first" | "second"; flip?: boolean }
-  /** A thickened face (Niulang D0170): faces (ref ids) grown into a layer, joined (out) or cut (in). */
-  | { feature: "thicken"; title?: string; faces: string[]; thickness: number; side?: "out" | "in" }
+  /** A thickened face (Niulang D0170): faces (ref ids) grown into a layer, joined (out) or cut (in); or a loose `surface` (id or title; Niulang 0241), and `result: "surface"` for its offset copy alone. */
+  | { feature: "thicken"; title?: string; faces?: string[]; surface?: string; thickness: number; side?: "out" | "in" | "both"; result?: "solid" | "surface" }
   /** A base flange (Niulang D0185): a closed sketch is a plate, an open one walls with bends; thickness, bend radius, K-factor. */
   | { feature: "base-flange"; title?: string; sketch: SketchDraft | string; thickness: number; radius?: number; kFactor?: number; technology?: string; material?: string; length?: number; midplane?: boolean; reversed?: boolean; flip?: boolean; kFactorTable?: { standard?: "ansi" | "din"; rows: [number, number][]; name?: string; source?: string } }
   /** An edge flange (Niulang D0185) on the thin face along a straight edge of the sheet (ref id or name). */
@@ -917,38 +1076,39 @@ export type FeatureDraft =
   /** A jog (Niulang D0210): the sheet stepped `offset` mm by two opposite bends, then `length` mm on. */
   | { feature: "jog"; title?: string; edge: string; offset: number; length: number; angle?: number; radius?: number; up?: boolean; gap1?: number; gap2?: number; relief?: "rect" | "round" | "none"; reliefWidth?: number; reliefDepth?: number; kFactor?: number }
   | { feature: "chamfer"; title?: string; edges: EdgePick[]; chamferType?: "equal" | "two-distances" | "distance-angle"; size: number; size2?: number; angle?: number; flip?: boolean }
-  | { feature: "direct"; title?: string; op: string; faces: string[]; params?: Record<string, unknown> }
+  /** A direct edit (direct.ts). The whole-body ones (Niulang 0240) take no `faces`; `copy` leaves the body as it is and makes a new body of the result, which follows it. */
+  | { feature: "direct"; title?: string; op: string; faces?: string[]; params?: Record<string, unknown>; copy?: boolean }
   /** A revolve or groove (Niulang D0143): the sketch turned about its H / V axis or one of its lines, `angle` degrees (360 by default). */
   /** A shell (Niulang D0144): hollow the body, `faces` (ref ids) open, wall `thickness` mm, inward unless `outward`. */
   | { feature: "shell"; title?: string; faces: string[]; thickness: number; outward?: boolean }
-  /** A loft (Niulang D0145) through two or more sketches (inline or ids) in order; `subtractive` cuts. */
+  /** A loft (Niulang D0145) through two or more sketches (inline or ids) in order; `subtractive` cuts; the first or last may be one point; `guides`, `squareStart` / `squareEnd` (Niulang 0241). */
   /** Holes (Niulang D0150) at a sketch's points (point elements, circle centres): size, kind, fit; through all unless `depth`. */
   | { feature: "hole"; title?: string; sketch: SketchDraft | string; size: "M2" | "M2.5" | "M3" | "M4" | "M5" | "M6" | "M8" | "M10"; hole?: "simple" | "counterbore" | "countersink" | "tapped" | "insert"; fit?: "fine" | "normal" | "coarse"; depth?: number; diameter?: number; counterbore?: { diameter: number; depth: number }; countersink?: { diameter: number; angle?: number } }
   /** A boolean with other bodies (Niulang D0149), by body id. */
   | { feature: "boolean"; title?: string; operation: "join" | "subtract" | "intersect"; bodies: string[] }
   /** A draft (Niulang D0148): faces (ref ids) tilted `angle`° (1.5 default) from a neutral plane, along `pull` (+z default). */
   | { feature: "draft"; title?: string; faces: string[]; angle?: number; pull?: [number, number, number]; neutral: { origin: [number, number, number]; normal: [number, number, number] } }
-  /** A sweep (Niulang D0147): a closed profile sketch along a path sketch of lines and arcs joined end to end. */
-  | { feature: "sweep"; title?: string; profile: SketchDraft | string; path?: SketchDraft | string; helix?: { pitch: number; height: number; radius: number; leftHanded?: boolean; axis?: { origin: [number, number, number]; dir: [number, number, number] }; xDir?: [number, number, number] }; subtractive?: boolean }
+  /** A sweep (Niulang D0147): a closed profile sketch along a path sketch of lines and arcs joined end to end; more `paths` or `points` for one that isn't flat, `twist`, `endScale`, or a `guide` (Niulang 0241). */
+  | { feature: "sweep"; title?: string; profile: SketchDraft | string; path?: SketchDraft | string; helix?: { pitch: number; height: number; radius: number; leftHanded?: boolean; axis?: { origin: [number, number, number]; dir: [number, number, number] }; xDir?: [number, number, number] }; subtractive?: boolean; paths?: (SketchDraft | string)[]; points?: [number, number, number][]; twist?: number; endScale?: number; guide?: SketchDraft | string }
   /** A pattern (Niulang D0146) of earlier features: linear (direction, length overall), polar (axis, angle), mirror (plane). */
-  | { feature: "pattern"; title?: string; pattern: "linear" | "polar" | "mirror" | "curve" | "table"; features: string[]; path?: SketchDraft | string; align?: boolean; positions?: [number, number, number][]; occurrences?: number; direction?: [number, number, number]; length?: number; axis?: { origin: [number, number, number]; dir: [number, number, number] }; axisRef?: string; angle?: number; plane?: { origin: [number, number, number]; normal: [number, number, number] } }
+  | { feature: "pattern"; title?: string; pattern: "linear" | "polar" | "mirror" | "curve" | "table"; features?: string[]; whole?: boolean; path?: SketchDraft | string; align?: boolean; positions?: [number, number, number][]; occurrences?: number; direction?: [number, number, number]; length?: number; axis?: { origin: [number, number, number]; dir: [number, number, number] }; axisRef?: string; axisEdge?: EdgePick; planeRef?: string; angle?: number; plane?: { origin: [number, number, number]; normal: [number, number, number] } }
   /** A split (Niulang D0155): cut by a plane (or a flat face's, `offset` mm along it), `keep` one side; `otherSide` also makes a new body of the other side. */
   | { feature: "split"; title?: string; plane?: { origin: [number, number, number]; normal: [number, number, number] }; face?: string; offset?: number; keep?: "front" | "back"; otherSide?: boolean; of?: { body: string; feature: string } }
-  | { feature: "loft"; title?: string; sections: (SketchDraft | string)[]; ruled?: boolean; closed?: boolean; subtractive?: boolean }
+  | { feature: "loft"; title?: string; sections: (SketchDraft | string)[]; ruled?: boolean; closed?: boolean; subtractive?: boolean; guides?: (SketchDraft | string)[]; squareStart?: number; squareEnd?: number }
   /**
    * Surfaces (batch 21 item F, Niulang D0179–D0181). A curve: {sketch} (inline or an id) or {surface: a surface feature's
    * id or title, near?: [x,y,z] to pick one loop of its open edges}. Surfaces are named by feature id or title.
    */
   | { feature: "surface-extrude"; title?: string; sketch: SketchDraft | string; length: number; length2?: number; sideType?: "one-side" | "two-sides" | "symmetric"; reversed?: boolean }
-  | { feature: "surface-revolve"; title?: string; sketch: SketchDraft | string; axis: { sketchAxis: "h" | "v" } | { element: string } | { ref: string } | { points: [[number, number, number], [number, number, number]] }; angle?: number; angle2?: number; sideType?: "one-side" | "two-sides" | "symmetric"; reversed?: boolean }
+  | { feature: "surface-revolve"; title?: string; sketch: SketchDraft | string; axis: { sketchAxis: "h" | "v" } | { element: string } | { ref: string } | { points: [[number, number, number], [number, number, number]] } | { edge: EdgePick }; angle?: number; angle2?: number; sideType?: "one-side" | "two-sides" | "symmetric"; reversed?: boolean }
   | { feature: "fill"; title?: string; edges: CurveDraft[] }
   | { feature: "ruled"; title?: string; curves: [CurveDraft, CurveDraft]; orientation?: "auto" | "forward" | "reversed" }
   /** A trim (Niulang D0181, D0205): by another surface (`by`, the piece nearest `at`), or by a body's solid (`byBody`: this body or another; `keep` inside / outside, or `at`). */
-  | { feature: "trim"; title?: string; surface: string; by?: string; byBody?: string; at?: [number, number, number]; remove?: boolean; keep?: "inside" | "outside" }
+  | { feature: "trim"; title?: string; surface: string; by?: string; byBody?: string; at?: [number, number, number]; remove?: boolean; keep?: "inside" | "outside"; extend?: number }
   /** A boundary surface (Niulang D0203) from 3 or 4 curves meeting end to end; style coons (default), stretched or curved. */
   | { feature: "boundary"; title?: string; curves: CurveDraft[]; style?: "coons" | "stretched" | "curved" }
   | { feature: "knit"; title?: string; surfaces: string[]; tolerance?: number; solid?: boolean; operation?: "join" | "cut" }
-  | { feature: "revolve" | "groove"; title?: string; sketch: SketchDraft | string; axis: { sketchAxis: "h" | "v" } | { element: string } | { ref: string } | { points: [[number, number, number], [number, number, number]] }; angle?: number; angle2?: number; sideType?: "one-side" | "two-sides" | "symmetric"; reversed?: boolean };
+  | { feature: "revolve" | "groove"; title?: string; sketch: SketchDraft | string; axis: { sketchAxis: "h" | "v" } | { element: string } | { ref: string } | { points: [[number, number, number], [number, number, number]] } | { edge: EdgePick }; angle?: number; angle2?: number; sideType?: "one-side" | "two-sides" | "symmetric"; reversed?: boolean };
 
 /** One row of the tree (D0031): the feature, its last build, its words, and its links. */
 export interface FeatureView {
@@ -1031,10 +1191,18 @@ export interface PadCommand {
   title?: string;
   /** Sketch format v1 (sketch.ts); its `id` names it in sketches.json. */
   sketch: SketchDraft;
-  length: number;
+  /** Needed for `type` "length" (the default). */
+  length?: number;
   length2?: number;
   sideType?: "one-side" | "two-sides" | "symmetric";
   reversed?: boolean;
+  /** How it ends and leans (Niulang 0240), as `FeatureDraft`'s pad. */
+  type?: "length" | "to-next" | "up-to-face";
+  upTo?: string;
+  taper?: number;
+  taper2?: number;
+  /** A curved face it's laid on (Niulang 0241), as `FeatureDraft`'s pad. */
+  onto?: string;
 }
 
 export interface PadAnswer {

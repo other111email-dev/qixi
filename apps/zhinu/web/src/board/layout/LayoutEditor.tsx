@@ -106,6 +106,8 @@ function LayoutEditorBody(p: LayoutEditorProps & { store: EditorStore }) {
   const viewOnly = !!p.viewOnly || !!p.fixed;
   const viewOnlyRef = useRef(viewOnly);
   viewOnlyRef.current = viewOnly;
+  const sharedRef = useRef(false);
+  sharedRef.current = z.src.people.length > 0;
   const fixedRef = useRef(!!p.fixed);
   fixedRef.current = !!p.fixed;
   const [tick, setTick] = useState(0);
@@ -138,6 +140,14 @@ function LayoutEditorBody(p: LayoutEditorProps & { store: EditorStore }) {
   useEffect(() => {
     if (viewOnly && editor.get().tool !== "select" && editor.get().tool !== "measure") editor.set({ tool: "select" });
   }, [viewOnly, editor]);
+
+  // What is picked here, for the other people on this cell (D0524): sent only while someone else is here.
+  const shared = z.src.people.length > 0 && !p.fixed;
+  const picked = JSON.stringify(s.selected);
+  useEffect(() => {
+    if (shared) void client?.call("selection.show", { parts: JSON.parse(picked) as string[] }).catch(() => undefined);
+  }, [client, shared, picked]);
+  useEffect(() => (shared ? () => void client?.call("selection.show", { parts: [] }).catch(() => undefined) : undefined), [client, shared]);
 
   const layout = s.layout;
   // Connectivity in the background (batch 29 f1, D0496): the board draws now, the pads' copper pieces follow from a worker.
@@ -184,6 +194,7 @@ function LayoutEditorBody(p: LayoutEditorProps & { store: EditorStore }) {
     toast: (t) => window.dispatchEvent(new CustomEvent("zhinu-toast", { detail: t })),
     done: () => setTool("select"),
     viewOnly: () => viewOnlyRef.current,
+    shared: () => sharedRef.current,
     shown: (l) => !p.hidden.has(l),
   }), [client, redraw, p.side, p.hidden, viewer, editor]);
   ctxRef.current = ctx;

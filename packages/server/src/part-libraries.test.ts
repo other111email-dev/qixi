@@ -89,14 +89,14 @@ it("lists, finds, places and binds library parts through the stack", async () =>
     expect(n.text).toMatch(/^D1 /m);
 
     await expect(s.call("libraries.putCell", { library: "generic", cell: real })).rejects.toThrow(/can't be changed/);
-    expect((await s.call("libraries.list", {})).libraries.filter((l) => l.name !== "kicad9").map((l) => [l.name, l.cells, l.policy])).toEqual([["generic", Object.keys(genericLibrary().cells).length, "fallback"], ["standard-hardware", 15, undefined], ["jlc", 1, "prefer"]]);
+    expect((await s.call("libraries.list", {})).libraries.filter((l) => l.name !== "kicad9").map((l) => [l.name, l.cells, l.policy])).toEqual([["generic", Object.keys(genericLibrary().cells).length, "fallback"], ["standard-hardware", 19, undefined], ["jlc", 1, "prefer"]]);
   } finally {
     s.close();
     bot.close();
   }
 });
 
-describe.skipIf(!existsSync(defaultSymbolDir()))("KiCad 9 (installed) as a library (batch 14 item 22, D0335)", () => {
+describe.skipIf(!existsSync(defaultSymbolDir()))("KiCad 9 as a library (batch 14 item 22, D0335)", () => {
   it("lists KiCad's libraries as categories, its symbols as cells, binds placed KiCad parts it finds (inferred)", async () => {
     const s = await connectSession(url, ben, WebSocket as never);
     try {

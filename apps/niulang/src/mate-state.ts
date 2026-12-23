@@ -11,7 +11,7 @@
  *  Ctrl+Enter keep · Ctrl+⌫ drop (the drawn proposal, else the agent's oldest proposed mate)
  */
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { MateDraft, MateProposalAnswer, MatesAnswer, MateSuggestion, Vec3 } from "@niulang/core";
+import { couplingNeeds, isCoupling, type MateDraft, type MateProposalAnswer, type MatesAnswer, type MateSuggestion, type Vec3 } from "@niulang/core";
 import type { NiulangCall } from "@niulang/kb/tools";
 
 /** A drawn arrow: its ends on screen (px in the view) and where they met a part. */
@@ -31,6 +31,8 @@ export interface MateDraftView {
   mate: MateDraft;
   /** From the code's suggestions (with their reason) rather than an arrow. */
   suggestion?: MateSuggestion;
+  /** What the arrow itself asked (flush, or keep the gap?): it stays while the readings are gone through. */
+  asked?: string;
 }
 
 type Run = <T>(label: string, f: () => Promise<T>) => Promise<T | undefined>;
@@ -75,15 +77,22 @@ export function useMateState(call: NiulangCall, assembly: string | undefined, ru
   const repropose = (d: MateDraftView, mate: MateDraft, reading = d.reading) => {
     if (!assembly || !mate.b) return;
     void run("Solving…", async () => {
-      const p = await call("mate.propose", { assembly, from: mate.a, to: mate.b!, mate: mate.mate, ...(mate.flip !== undefined ? { flip: mate.flip } : {}), ...(mate.offset !== undefined ? { offset: mate.offset } : {}), ...(mate.angle !== undefined ? { angle: mate.angle } : {}) });
-      setDraft({ ...d, proposal: { ...p, readings: d.proposal.readings, ...(d.proposal.question ? { question: d.proposal.question } : {}) }, reading, mate: { ...p.mate, ...(mate.interface ? { interface: mate.interface } : {}) } });
+      const p = await call("mate.propose", { assembly, from: mate.a, to: mate.b!, mate: mate.mate, ...(mate.flip !== undefined ? { flip: mate.flip } : {}), ...(mate.offset !== undefined ? { offset: mate.offset } : {}), ...(mate.angle !== undefined ? { angle: mate.angle } : {}), ...(mate.a2 ? { from2: mate.a2 } : {}), ...(mate.b2 ? { to2: mate.b2 } : {}), ...(mate.ratio ? { ratio: mate.ratio } : {}), ...(mate.lead !== undefined ? { lead: mate.lead } : {}) });
+      // A coupling asks for its teeth or its travel until they are given; the others what the arrow asked.
+      const asked = d.asked ?? (couplingNeeds(d.mate) ? undefined : d.proposal.question);
+      const question = isCoupling(p.mate.mate) ? (couplingNeeds(p.mate) ? p.question : undefined) : asked;
+      const { question: _q, ...rest } = p;
+      setDraft({ ...d, ...(asked ? { asked } : {}), proposal: { ...rest, readings: d.proposal.readings, ...(question ? { question } : {}) }, reading, mate: { ...p.mate, ...(mate.interface ? { interface: mate.interface } : {}) } });
     });
   };
 
-  const nextReading = () => {
-    if (!draft || draft.proposal.readings.length < 2) return false;
-    const i = (draft.reading + 1) % draft.proposal.readings.length;
-    repropose(draft, { ...draft.proposal.readings[i]!.mate, flip: draft.mate.flip }, i);
+  const nextReading = () => (!draft || draft.proposal.readings.length < 2 ? false : toReading((draft.reading + 1) % draft.proposal.readings.length));
+  const toReading = (i: number) => {
+    if (!draft) return false;
+    const next = draft.proposal.readings[i]!.mate;
+    // Flip carries over between the ways two ends face each other; for the rest it means something else (a ring gear, inside).
+    const faces = (t: MateDraft["mate"]) => ["coincident", "distance", "concentric", "insert", "angle"].includes(t);
+    repropose(draft, { ...next, flip: faces(next.mate) && faces(draft.mate.mate) ? draft.mate.flip : next.flip }, i);
     return true;
   };
   const flip = () => {
@@ -92,6 +101,9 @@ export function useMateState(call: NiulangCall, assembly: string | undefined, ru
     return true;
   };
   const setGap = (offset: number) => draft && repropose(draft, { ...draft.mate, mate: draft.mate.mate === "coincident" && offset ? "distance" : draft.mate.mate, offset });
+
+  /** A coupling's teeth or travel per turn (Niulang 0243). */
+  const setNumbers = (p: { ratio?: [number, number]; lead?: number }) => draft && repropose(draft, { ...draft.mate, ...p });
 
   const after = async (a: MatesAnswer) => {
     setMates(a);
@@ -129,7 +141,7 @@ export function useMateState(call: NiulangCall, assembly: string | undefined, ru
     await run(keepIt ? "Keeping the mate…" : "Dropping the mate…", async () => after(await call("mate.decide", { assembly, mate: id, keep: keepIt })));
   };
   const remove = (id: string) => assembly && void run("Removing the mate…", async () => after(await call("mate.remove", { assembly, mate: id })));
-  const edit = (id: string, p: { flip?: boolean; offset?: number; suppressed?: boolean }) => assembly && void run("Solving…", async () => after(await call("mate.edit", { assembly, mate: id, ...p })));
+  const edit = (id: string, p: { flip?: boolean; offset?: number; suppressed?: boolean; ratio?: [number, number]; lead?: number }) => assembly && void run("Solving…", async () => after(await call("mate.edit", { assembly, mate: id, ...p })));
   const suggest = () => assembly && void run("Looking at what's free…", async () => setSuggestions(await call("mate.suggest", { assembly })));
   /** Show one suggestion as the proposal (ghost, readings, fit after). */
   const trySuggestion = (sg: MateSuggestion) => {
@@ -140,7 +152,7 @@ export function useMateState(call: NiulangCall, assembly: string | undefined, ru
     });
   };
 
-  return { mates, loadMates: load, drawing, setDrawing, draft, setDraft, fromArrow, nextReading, flip, setGap, keep, drop, decide, remove, edit, suggestions, suggest, trySuggestion };
+  return { mates, loadMates: load, drawing, setDrawing, draft, setDraft, fromArrow, nextReading, toReading, flip, setGap, setNumbers, keep, drop, decide, remove, edit, suggestions, suggest, trySuggestion };
 }
 
 export type MateState = ReturnType<typeof useMateState>;

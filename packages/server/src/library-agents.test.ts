@@ -49,7 +49,7 @@ it("an agent draws a small circuit from the generic library only, a missing part
     const ctx = ctxOf(bot);
     expect(await ok("find_library_part", { kind: "resistor", value: "330", package: "0603" }, ctx)).toMatch(/generic:R \(resistor\).*package 0603/);
     // G38 (D0409): KiCad's installed symbols are found by name (the hub below is a made-up chip: KiCad has the real USB2514B).
-    if (existsSync("/usr/share/kicad/symbols/Connector.kicad_sym") || process.env.KICAD9_SYMBOL_DIR) {
+    if (KICAD_SYMBOLS) {
       expect(await ok("find_library_part", { text: "USB_C_Receptacle_USB2.0" }, ctx)).toMatch(/kicad9:Connector:USB_C_Receptacle_USB2\.0_14P \(connector\)/);
       expect(await ok("find_library_part", { kind: "ic", text: "USB2514B" }, ctx)).toMatch(/kicad9:Interface_USB:USB2514B_Bi/);
     }

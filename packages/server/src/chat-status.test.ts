@@ -50,7 +50,7 @@ describe("Claude Code's status, kept", () => {
 });
 
 describe("WebSocket compression per connection (F28)", () => {
-  const req = (addr: string) => ({ socket: { remoteAddress: addr } }) as unknown as IncomingMessage;
+  const req = (addr: string) => ({ headers: {}, socket: { remoteAddress: addr } }) as unknown as IncomingMessage;
   it("off from this computer, on from another machine, by default", () => {
     for (const a of ["127.0.0.1", "::1", "::ffff:127.0.0.1"]) expect(wsCompress(req(a), undefined)).toBe(false);
     for (const a of ["203.0.113.20", "10.0.0.3", "fe80::1"]) expect(wsCompress(req(a), undefined)).toBe(true);

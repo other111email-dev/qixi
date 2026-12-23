@@ -23,7 +23,8 @@
 import { defineConfig } from "@playwright/test";
 import { ECC83_SPECS, KICAD_DEMOS } from "./demos.ts";
 import { runTmp } from "./run-tmp.ts";
-import { e2eWorkers, MAX_WORKERS, workerPort } from "./workers.ts";
+import { CORE_SPECS } from "./core-specs.ts";
+import { e2eWorkers, MAX_WORKERS, picksSpecs, workerPort } from "./workers.ts";
 
 // This run's temp folder (ZHINU_E2E_TMP): the servers' folders below and the specs' own go in it, removed at the end.
 runTmp();
@@ -48,6 +49,9 @@ const PORT = PARALLEL === undefined ? BASE : workerPort(BASE, Number(PARALLEL));
 process.env.ZHINU_E2E_PORT = String(PORT);
 // Add-ons on in this run (D0127): all by default; ZHINU_E2E_FEATURES=core is the core-only pass.
 const FEATURES = process.env.ZHINU_E2E_FEATURES ?? "all";
+// The core-only pass runs the specs where that can matter (core-specs.ts), unless the command names some. Said to the
+// workers like the worker count: a worker's config load gets no command line.
+if (PARALLEL === undefined) process.env.ZHINU_E2E_CORE_LIST = FEATURES === "core" && process.env.ZHINU_E2E_CORE_ALL !== "1" && !picksSpecs(ARGS) ? "1" : "";
 const MOCK = BASE + 7;
 // Never a real Claude Code from the e2e servers (Qixi Q0015): a chat set to Claude Code runs the stand-in, which sends
 // permission prompts on request (`ask <Tool> <json>`). A run may point it elsewhere with ZHINU_CLAUDE_BIN.
@@ -81,6 +85,7 @@ export default defineConfig({
   // Anchored: a bare "qixi/**" glob would also match a repo folder whose name starts with "qixi" and ignore every spec.
   // The perf gates (perf/, batch 41 b1) have their own config and server too (built pages).
   testIgnore: [/[\\/]tests[\\/]e2e[\\/]niulang[\\/]/, /[\\/]tests[\\/]e2e[\\/]qixi[\\/]/, /[\\/]tests[\\/]e2e[\\/]perf[\\/]/],
+  ...(process.env.ZHINU_E2E_CORE_LIST ? { testMatch: CORE_SPECS.map((n) => new RegExp(`[\\\\/]e2e[\\\\/]${n.replaceAll(".", "\\.")}$`)) } : {}),
   timeout: 60_000,
   // Files go to the workers whole: a file's tests run in order on one worker (one server), as before.
   fullyParallel: false,

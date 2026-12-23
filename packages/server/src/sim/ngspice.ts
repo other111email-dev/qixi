@@ -26,7 +26,9 @@ import { tmpdir } from "node:os";
 import { basename, join, relative, resolve } from "node:path";
 import { promisify } from "node:util";
 import { parseRaw, type RawPlot, withoutKbEnv } from "@zhinu/core";
+import { asked } from "../access/limits.ts";
 import { JobError, type JobOwner, jobs } from "../jobs.ts";
+import { includedCommand } from "./included.ts";
 
 const run = promisify(execFile);
 
@@ -230,6 +232,8 @@ export async function runNgspice(deck: string, runs: string[][], opts: { timeout
     const text = [body.trimEnd(), ...saveAll, ...(probesCurrents(info.version) ? [".probe alli"] : []), ...control, ".end", ""].join("\n");
     const file = join(dir, "deck.cir");
     await writeFile(file, text);
+    const danger = includedCommand(text, dir);
+    if (danger) throw new Error(danger);
     const timeout = opts.timeoutMs ?? 60_000;
     let log = "";
     try {
@@ -314,14 +318,19 @@ export async function runDeckIn(deck: string, dir: string, opts: { timeoutMs?: n
   if (!info.available) throw new Error(`ngspice isn't installed. ${info.install ?? installHint()}`);
   const file = join(dir, "deck.cir");
   await writeFile(file, deck);
+  const danger = includedCommand(deck, dir);
+  if (danger) return { plots: [], log: `Zhinü: ${danger}\n`, timedOut: false, crashed: danger };
   const timeout = opts.timeoutMs ?? 60_000;
   let log = "";
   let timedOut = false;
   let stopped: string | undefined;
   let crashed: string | undefined;
+  let unwatch: (() => void) | undefined;
   try {
     const job = ngspiceJob(info, file, dir, timeout, opts.job ?? {}, opts.cmPath);
     opts.onStart?.(job.id);
+    // On a server (Q0059): stopped when its results fill the disk or the person's day.
+    unwatch = asked()?.watchFolder(dir, (why) => jobs.cancel(job.id, why));
     const r = await job.done;
     log = `${r.stdout}\n${r.stderr}`;
   } catch (e) {
@@ -337,6 +346,8 @@ export async function runDeckIn(deck: string, dir: string, opts: { timeoutMs?: n
       crashed = e.message;
       log += `\nZhinü: ${e.message}.\n`;
     }
+  } finally {
+    unwatch?.();
   }
   const raw = join(dir, "out.raw");
   const plots = existsSync(raw) && !stopped ? parseRaw(await readFile(raw, "utf8")) : [];

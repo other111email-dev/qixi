@@ -8,6 +8,9 @@
   "exports": {
     ".": "./src/index.ts",
     "./features": "./src/features.ts",
+    "./access": "./src/access/store.ts",
+    "./server-mode": "./src/access/server-mode.ts",
+    "./git-user": "./src/git-user.ts",
     "./workspace": "./src/workspace.ts",
     "./chat-folder": "./src/chat-folder.ts",
     "./diagnosis": "./src/diagnosis.ts",
@@ -26,9 +29,11 @@
     "./parts": "./src/parts/host.ts",
     "./jobs": "./src/jobs.ts",
     "./step-mesh": "./src/step-mesh.ts",
+    "./mesh-source": "./src/mesh-source.ts",
     "./layout-store": "./src/layout-store.ts",
     "./export": "./src/export.ts",
     "./kicad-cli": "./src/kicad-cli.ts",
+    "./kicad-libraries": "./src/kicad-libraries.ts",
     "./agent-eval": "./src/agent-eval.ts"
   },
   "scripts": {

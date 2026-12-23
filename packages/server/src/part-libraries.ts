@@ -15,7 +15,7 @@ import {
 } from "@zhinu/core";
 import { libSymbolKicad, parseFootprint, parseSymbolLibrary, writeFootprint } from "@zhinu/kicad-io";
 import { expandSymbol, hasPartQuery, PartKind as PartKindSchema, partQueryScore, partQueryWords, type PartMatch, type PartQuery, searchKindOfCell, type StackEntry } from "@zhinu/core";
-import { type BuiltinGenerator, cellCategory, STANDARD_HARDWARE_LIBRARY, standardHardwareLibrary, hardwareModel, type SolidRecipe, type CellOutput, cellPoint, footprintLandInput, footprintSource, IPC_FOOTPRINT_GENERATOR, PACKAGE_PARAM, runGenerator, symbolSource } from "@zhinu/core";
+import { type BuiltinGenerator, cellCategory, STANDARD_HARDWARE_LIBRARY, standardHardwareLibrary, hardwareModel, MACHINE_PART_GENERATOR_ID, MemoryGeneratorCache, type SolidRecipe, type CellOutput, cellPoint, footprintLandInput, footprintSource, IPC_FOOTPRINT_GENERATOR, PACKAGE_PARAM, runGenerator, symbolSource } from "@zhinu/core";
 import { generatorCache } from "./generator-cache.ts";
 import { testbenchesOf } from "./sim/testbench.ts";
 import { isTestbench, RESERVED_LIBRARY_NAMES, testbenchTests } from "@zhinu/kb";
@@ -24,6 +24,7 @@ import { adoptReading, isLibraryFolder, keepMachinePathsLocal, libraryFolderStam
 import { upgradeLibraryFolder } from "./library-migrate.ts";
 import { moveToTrash, whoOf as trashWho } from "./trash.ts";
 import { cellNameOf, connectorCell } from "@zhinu/core";
+import type { SharedMethod } from "./shared-library/host.ts";
 
 const NAME_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
 
@@ -60,6 +61,11 @@ export class PartLibraries {
   /** Newest change in a library folder's format files, to reload when it changes. */
   private stamp(dir: string): number {
     return libraryFolderStamp(dir);
+  }
+
+  /** Read a library again next time: its files were written, or one removed, outside this class (the shared parts, Q0057). */
+  forget(name: string): void {
+    this.cache.delete(name);
   }
 
   private read(name: string): { lib?: Library; error?: string } {
@@ -370,15 +376,15 @@ export interface PartLibraryHost {
   changed?(library: string): void;
   /** The symbol style of the person placing (an agent: the person it acts for, D0035), D0331. */
   personStyle?(actor: Actor): SymbolStyle | undefined;
-  /** KiCad's installed symbol libraries (D0335): the index (no symbol read) and where they are; absent = not installed. */
-  kicadInstalled?(): { path: string; hits: readonly { libId: string; description: string; keywords: string; reference?: string; pins?: number }[] } | undefined;
-  /** A KiCad library symbol with its original text, for placing it from "KiCad 9 (installed)". */
+  /** KiCad's symbol libraries (D0335): the index (no symbol read), where they are, and whether that is Qixi's own copy (D0523); absent = none here. */
+  kicadInstalled?(): { path: string; shipped?: boolean; hits: readonly { libId: string; description: string; keywords: string; reference?: string; pins?: number }[] } | undefined;
+  /** A KiCad library symbol with its original text, for placing it from "KiCad 9". */
   kicadEntry?(libId: string): { symbol: LibSymbol; kicad: string } | undefined;
 }
 
 const KICAD_PROVENANCE: Provenance = {
   origin: "human", createdBy: { kind: "human", id: "KiCad libraries" }, createdAt: "2026-11-27T00:00:00.000Z",
-  why: "KiCad 9's installed symbol library, read where KiCad is installed (D0335); read-only in Zhinü",
+  why: "KiCad 9's symbol library, from a KiCad install or the copy shipped with Qixi (D0335, D0523); read-only in Zhinü",
   verification: { level: "unverified", stale: false, history: [] },
 };
 
@@ -500,7 +506,7 @@ export function addPart(host: PartLibraryHost, p: AddPartParams, actor: Actor): 
 }
 
 /**
- * KiCad's installed symbols matching a query (G38, D0409), when the stack has the KiCad library: by text (its
+ * KiCad's symbols matching a query (G38, D0409), when the stack has the KiCad library: by text (its
  * name first, then description and keywords, as the part search ranks them; an exact name comes first), kind and
  * pin count. Without text nothing (a kind alone would list hundreds). Indexed on first use (SymbolLibraries).
  */
@@ -531,7 +537,8 @@ export function kicadMatches(host: Pick<PartLibraryHost, "kicadInstalled">, stac
   return scored.sort((a, b) => b[0] - a[0]).slice(0, 20).map(([, m]) => m);
 }
 
-type LibMethod = Extract<keyof Methods, `libraries.${string}`>;
+/** The shared parts' own methods are in shared-library/host.ts (Q0057). */
+type LibMethod = Exclude<Extract<keyof Methods, `libraries.${string}`>, SharedMethod>;
 type LibHandlers = { [M in LibMethod]: (params: Methods[M]["params"], client: { actor: Actor }) => Methods[M]["result"] };
 
 export function partLibraryHandlers(host: PartLibraryHost): LibHandlers {
@@ -548,7 +555,7 @@ export function partLibraryHandlers(host: PartLibraryHost): LibHandlers {
       const k = host.kicadInstalled?.();
       const stack = withInstalled(design().stack, !!k);
       const policy = stack.find((e) => e.library === KICAD_LIBRARY)?.policy;
-      const kicad: LibraryInfo[] = k ? [{ name: KICAD_LIBRARY, title: KICAD_LIBRARY_TITLE, description: "KiCad's own symbol libraries, installed on this computer (read-only). Its categories are KiCad's libraries.", builtin: true, cells: k.hits.length, location: k.path, ...(policy ? { policy } : {}) }] : [];
+      const kicad: LibraryInfo[] = k ? [{ name: KICAD_LIBRARY, title: KICAD_LIBRARY_TITLE, description: k.shipped ? "KiCad's own symbol libraries, shipped with Qixi (read-only; CC-BY-SA 4.0 with KiCad's exception for designs). Its categories are KiCad's libraries." : "KiCad's own symbol libraries, installed on this computer (read-only). Its categories are KiCad's libraries.", builtin: true, cells: k.hits.length, location: k.path, ...(policy ? { policy } : {}) }] : [];
       return { libraries: [...libs.info(stack), ...kicad], stack };
     },
     "libraries.categories": ({ library }) => {
@@ -575,7 +582,7 @@ export function partLibraryHandlers(host: PartLibraryHost): LibHandlers {
           found.push({ uuid: sym.uuid, reference: sym.annotations[0]?.reference ?? sym.fields["Reference"] ?? "?", library: KICAD_LIBRARY, cell: sym.libId });
         }
       if (check || !found.length) return { found };
-      const r = host.dispatch(found.map((f) => ({ type: "libraries.bind", args: { uuid: f.uuid, binding: { library: KICAD_LIBRARY, cell: f.cell, parameters: {}, why: `Inferred: ${f.reference}'s symbol ${f.cell} is the one in KiCad's installed libraries (same pins)` } } })), why ?? "bound parts to the KiCad library they came from (inferred)", client);
+      const r = host.dispatch(found.map((f) => ({ type: "libraries.bind", args: { uuid: f.uuid, binding: { library: KICAD_LIBRARY, cell: f.cell, parameters: {}, why: `Inferred: ${f.reference}'s symbol ${f.cell} is the one in KiCad's libraries (same pins)` } } })), why ?? "bound parts to the KiCad library they came from (inferred)", client);
       return { found, seq: r.seq };
     },
     "libraries.cells": ({ library, kind, text, symbols, category }) => {
@@ -607,7 +614,7 @@ export function partLibraryHandlers(host: PartLibraryHost): LibHandlers {
     "libraries.cell": ({ library, cell }) => {
       if (library === KICAD_LIBRARY) {
         const k = host.kicadEntry?.(cell);
-        if (!k) throw new Error(`No symbol ${cell} in KiCad's installed libraries`);
+        if (!k) throw new Error(`No symbol ${cell} in KiCad's libraries`);
         return { cell: kicadCell(cell, k.symbol) };
       }
       const c = libs.get(library).cells[cell];
@@ -623,7 +630,7 @@ export function partLibraryHandlers(host: PartLibraryHost): LibHandlers {
     "libraries.find": ({ stack, ...q }) => {
       const s = withInstalled(stack ?? design().stack, !!host.kicadInstalled?.());
       const own = findParts(libs.all(), s, q);
-      // KiCad's installed symbols by name and words too (G38, D0409): "USB_C_Receptacle_USB2.0" is found.
+      // KiCad's symbols by name and words too (G38, D0409): "USB_C_Receptacle_USB2.0" is found.
       const kicad = kicadMatches(host, s, q);
       const matches = [...own, ...kicad].sort((a, b) => a.rank - b.rank);
       return { matches: q.limit ? matches.slice(0, q.limit) : matches, stack: s };
@@ -635,7 +642,7 @@ export function partLibraryHandlers(host: PartLibraryHost): LibHandlers {
     "libraries.place": (p, client) => {
       const project = needDesign();
       const kicad = p.library === KICAD_LIBRARY ? host.kicadEntry?.(p.cell) : undefined;
-      if (p.library === KICAD_LIBRARY && !kicad) throw new Error(`No symbol ${p.cell} in KiCad's installed libraries`);
+      if (p.library === KICAD_LIBRARY && !kicad) throw new Error(`No symbol ${p.cell} in KiCad's libraries`);
       const lib: Pick<Library, "name"> & { cells: Record<string, LibraryCell> } = kicad ? { name: KICAD_LIBRARY, cells: { [p.cell]: kicadCell(p.cell, kicad.symbol) } } : libs.get(p.library);
       const cell = lib.cells[p.cell];
       if (!cell) throw new Error(`No cell ${p.cell} in library ${p.library}`);
@@ -709,11 +716,12 @@ export function cellOutput(c: LibraryCell, given: Record<string, string>, folder
   }
   const sym = symbolSource(c);
   // A generated 3D model (the standard hardware's fasteners, D0377; connector housings, Niulang D0230): the recipe Niulang builds and previews.
+  // Machine parts (Niulang 0244) aren't kept on disk: any number is an input there and a gear's outline is tens of kB, made in a few ms.
   let model3d: CellOutput["model3d"];
   const hw = point.check.ok ? hardwareModel(c, point.inputs) : undefined;
   if (hw) {
     try {
-      const g = runGenerator(hw.generator as BuiltinGenerator<unknown, SolidRecipe>, hw.inputs, { cache: generatorCache() });
+      const g = runGenerator(hw.generator as BuiltinGenerator<unknown, SolidRecipe>, hw.inputs, { cache: hw.generator.id === MACHINE_PART_GENERATOR_ID ? new MemoryGeneratorCache(1) : generatorCache() });
       model3d = { source: "generated", generator: g.provenance.generator, version: g.provenance.version, cached: g.provenance.cached, inputsHash: g.provenance.inputs, recipe: g.output };
     } catch (e) {
       model3d = { source: "error", generator: hw.generator.id, error: (e as Error).message };

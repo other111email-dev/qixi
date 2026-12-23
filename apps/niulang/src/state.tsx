@@ -21,7 +21,7 @@ import type { BodySpec, Hit, HoleSpec, PlateSpec, Viewer } from "./viewer.ts";
 import { noteMeshes } from "./meshes-known.ts";
 
 export type ItemRow = Methods["items.list"]["result"][number];
-export interface Inst { id: string; alias: string; transform: Transform; view: ItemView; /** One of the assembly cell's own bodies; supplied with the cell (Niulang 0229). */ body?: string; supplied?: boolean }
+export interface Inst { id: string; alias: string; transform: Transform; view: ItemView; /** One of the assembly cell's own bodies; supplied with the cell (Niulang 0229). */ body?: string; supplied?: boolean; /** The sub-assembly's instance it sits in (Niulang 0243). */ in?: string }
 /**
  * The card shown at the click (batch 16 item 16, Niulang D0109): a face, an edge, a hole's other side, a named face
  * from Items, or the whole item (empty space, the Items header). A feature's card shows while a feature is open.

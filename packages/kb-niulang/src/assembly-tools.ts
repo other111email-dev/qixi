@@ -47,6 +47,13 @@ export const ASSEMBLY_TOOLS: NiulangTool[] = [
     run: async ({ assembly, instance, supplied }, call) => (await call("assembly.supplied", { assembly: String(assembly), instance: String(instance), supplied: !!supplied })).text,
   },
   {
+    name: "niulang_assembly_mirror",
+    method: "assembly.mirror",
+    description: "Mirror parts of an assembly across a plane (Niulang 0240): each named instance gets a second one at its mirrored place; the first stays. plane: {normal, origin?} in assembly mm, or {instance, ref}: a flat face of an instance, by name. copy 'opposite' (default for a part) places the part's opposite hand: a new cell whose bodies are mirrored copies and follow the part when it changes (made once, used again). copy 'same' (default for library cells, boards and assemblies) places the same part turned to the mirrored place: right for a part that looks the same mirrored, and one line of the parts list. If the part is symmetric (a screw, a plain plate), choose 'same'. The new ones have no mates.",
+    input: { assembly: ASM, instances: z.array(z.string()).describe("Instances by id or alias"), plane: z.union([z.object({ normal: z.tuple([z.number(), z.number(), z.number()]), origin: z.tuple([z.number(), z.number(), z.number()]).optional() }), z.object({ instance: z.string(), ref: z.string() })]), copy: z.enum(["opposite", "same"]).optional() },
+    run: async ({ assembly, instances, plane, copy }, call) => (await call("assembly.mirror", { assembly: String(assembly), instances: (instances as string[]).map(String), plane: plane as never, ...(copy ? { copy: copy as "same" } : {}) })).text,
+  },
+  {
     name: "niulang_assembly_remove",
     method: "assembly.remove",
     description: "Take one instance out of an assembly (by instance id or alias, or a part's cell id), with the mates that used it. A part held by mates a person kept is theirs to take out.",
@@ -57,7 +64,7 @@ export const ASSEMBLY_TOOLS: NiulangTool[] = [
     name: "niulang_drive",
     method: "drive",
     description: "Drive a joint of an assembly and say what happens: an angle or distance mate (mate), or a part's free movement (instance, and motion: its index in niulang_mates' free list for that part). Give value for one position, or from/to/steps for a sweep (each step solved from the last, so it never jumps): per step whether every mate holds and how far each part moved. min/max set the limits (e.g. 0–60° for scissors) and are stored on the joint (the slider's From/To, and niulang_clash_sweep's default range), as yours. Nothing else is written: a person keeps a position (\"Keep this angle\" in Niulang).",
-    input: { assembly: ASM, mate: z.string().optional().describe("An angle or distance mate's id or title"), instance: z.string().optional().describe("Or an instance, to drive its free movement"), motion: z.number().int().nonnegative().optional(), value: z.number().optional(), from: z.number().optional(), to: z.number().optional(), steps: z.number().int().positive().optional(), min: z.number().optional(), max: z.number().optional() },
+    input: { assembly: ASM, mate: z.string().optional().describe("An angle or distance mate's id or title"), instance: z.string().optional().describe("Or an instance, to drive its free movement (a gear turns every gear meshed with it; a part inside a sub-assembly: gearbox/gear-a)"), motion: z.number().int().nonnegative().optional(), value: z.number().optional(), from: z.number().optional(), to: z.number().optional(), steps: z.number().int().positive().optional(), min: z.number().optional(), max: z.number().optional() },
     run: async (a, call) => {
       const num = (k: string) => (a[k] !== undefined ? { [k]: Number(a[k]) } : {});
       return formatDrive(await call("drive", { assembly: String(a.assembly), ...(a.mate ? { mate: String(a.mate) } : {}), ...(a.instance ? { instance: String(a.instance) } : {}), ...num("motion"), ...num("value"), ...num("from"), ...num("to"), ...num("steps"), ...num("min"), ...num("max") }));

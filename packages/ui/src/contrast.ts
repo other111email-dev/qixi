@@ -37,7 +37,7 @@ export function paletteVars(css: string): { light: Record<string, string>; dark:
   const block = (re: RegExp) => {
     const m = re.exec(css);
     const out: Record<string, string> = {};
-    for (const [, k, v] of (m?.[1] ?? "").matchAll(/--([a-z-]+):\s*(#[0-9a-fA-F]{3,8})\s*;/g)) out[k!] = v!;
+    for (const [, k, v] of (m?.[1] ?? "").matchAll(/--([a-z0-9-]+):\s*(#[0-9a-fA-F]{3,8})\s*;/g)) out[k!] = v!;
     return out;
   };
   return { light: block(/:root\s*\{([^}]*)\}/), dark: block(/:root\[data-theme="dark"\]\s*\{([^}]*)\}/) };

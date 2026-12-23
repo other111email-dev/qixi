@@ -14,6 +14,7 @@
 import { type CellOutput, type CellPoint, type CellSummary, type LibraryCell, type LibraryInfo, type SessionClient } from "@zhinu/core";
 import { type ReactNode, useEffect, useState } from "react";
 import { CellFacts, CellInputs, MaskFacts, type MasksState, useCellOutput, useMasks, usePoint } from "./CellFunction.tsx";
+import { GetSharedParts, useSharedLibrary } from "./GetSharedParts.tsx";
 import { LibraryFrame } from "./LibraryFrame.tsx";
 import { ModelNotReported } from "./model-note.tsx";
 
@@ -58,6 +59,13 @@ export function LibraryBrowser(p: LibraryBrowserProps) {
   const [text, setText] = useState("");
   const [found, setFound] = useState<CellSummary[]>();
   const [error, setError] = useState<string>();
+  const [tick, setTick] = useState(0);
+  const [shared] = useSharedLibrary(client);
+  const [getting, setGetting] = useState(false);
+  // An agent's request opens the panel it waits in (Qixi Q0057).
+  useEffect(() => void (shared?.asks.length && setGetting(true)), [shared?.asks.length]);
+  // A library was written: read them again.
+  useEffect(() => client?.on("libraries", () => setTick((t) => t + 1)), [client]);
 
   useEffect(() => {
     if (!client) return;
@@ -70,13 +78,13 @@ export function LibraryBrowser(p: LibraryBrowserProps) {
     }, (e: Error) => live && setError(e.message));
     return () => void (live = false);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [client]);
+  }, [client, tick]);
   useEffect(() => {
     if (!client || !library) return setCells([]);
     let live = true;
     client.call("libraries.cells", { library }).then((r) => live && setCells(r.cells), (e: Error) => live && setError(e.message));
     return () => void (live = false);
-  }, [client, library]);
+  }, [client, library, tick]);
   useEffect(() => {
     setCell(undefined);
     setVals({});
@@ -132,6 +140,7 @@ export function LibraryBrowser(p: LibraryBrowserProps) {
             </button>
           ))}
           {!libs.length && <div className="muted libview-note">No libraries with 3D parts here.</div>}
+          {shared && <button className="link libview-row" onClick={() => setGetting(true)} title="Parts people share: see what's there and take them into this knowledge base">Get shared parts</button>}
         </> },
         { label: "Category", body: found ? <div className="muted libview-note">Search results from every library</div> : <>
           {library && <button className={`libview-row${!category ? " on" : ""}`} aria-pressed={!category} onClick={() => (setCategory(""), setCellName(""))}><span className="libview-name">All</span><span className="libview-count">{cells.length}</span></button>}
@@ -160,7 +169,8 @@ export function LibraryBrowser(p: LibraryBrowserProps) {
           })}
         </> : <div className="muted libview-note">Pick a cell.</div> },
       ]}
-      {...(cell ? { fn: {
+      below={getting && <div className="libview-bottom libview-bottom-empty"><GetSharedParts client={client} onClose={() => setGetting(false)} onShow={pickLibrary} /></div>}
+      {...(cell && !getting ? { fn: {
         inputs: <CellInputs cell={cell} values={inputs} onChange={(k, v) => setVals((x) => ({ ...x, [k]: v }))} point={point} masks={masks} />,
         output: { sub: <>{viewOf?.label.toLowerCase()} for these inputs</>, body: p.output(cell, out, point, viewOf?.id ?? "") },
         card: (
@@ -172,7 +182,7 @@ export function LibraryBrowser(p: LibraryBrowserProps) {
             <div className="libview-actions">{p.actions(cell, point, out, inputs, masks)}</div>
           </div>
         ),
-      } } : { empty: "Pick a cell to see its inputs, the part they make and its card here." })}
+      } } : getting ? {} : { empty: "Pick a cell to see its inputs, the part they make and its card here." })}
     />
   );
 }

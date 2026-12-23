@@ -12,7 +12,7 @@
  */
 import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { type Actor, isUsable, type RunRecordV2, SIM_MODEL_KIND, SIM_MODEL_SCHEMA_VERSION, type SimModelEntry, type SimSetupMethods, type SpiceNetlist, type TestbenchListing, SIM_SETUP_FILE, setupText, emptySetup, applySetupOps } from "@zhinu/core";
+import { type Actor, isUsable, type RunRecordV2, SIM_MODEL_KIND, SIM_MODEL_SCHEMA_VERSION, type SimModelEntry, type SimSetupMethods, type SpiceNetlist, type TestbenchListing, SIM_SETUP_FILE, setupText, emptySetup, applySetupOps, endsControl, startsControl } from "@zhinu/core";
 import { benchFolderName, benchTakes, fitsMatch, formerPathsOf, hasTestbenchMeta, isTestbench, parseFits, readCellReadme, TESTBENCH_FOR, TESTBENCH_FITS, TESTBENCH_SLOT, TESTBENCH_TESTS, TESTBENCHES_DIR, testbenchFits, testbenchSlot, testbenchTests, type SlotCandidate, type TestbenchFits } from "@zhinu/kb";
 import { isLibraryPartId, writeTestbenchesReadmes } from "@zhinu/kb-host";
 import { writeCellMeta } from "../workspace.ts";
@@ -43,9 +43,9 @@ export function deviceSubckt(n: Pick<SpiceNetlist, "nodes" | "circuit">, name: s
   lines.forEach((l, i) => {
     const t = l.trim();
     if (i === 0) return; // the title
-    if (/^\.control\b/i.test(t)) control = true;
+    if (startsControl(l)) control = true;
     if (control) {
-      if (/^\.endc\b/i.test(t)) control = false;
+      if (endsControl(l)) control = false;
       return;
     }
     if (/^\.(end|op|tran|ac|dc|noise|tf|sens|pz|disto|step|temp|probe|save|print|plot|meas|measure)\b/i.test(t)) return;

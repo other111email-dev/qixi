@@ -18,20 +18,22 @@
  */
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { type CommandDef, drawMode, KeyStrip, registerCommands, setLookOnlyStrips, setSituation, typingIn, useDrawing } from "@qixi/workbench";
-import { type BodyAnswer, DIRECT_TITLES, type DirectOp, type EdgePick, type KeptMeasurement, type MeasureAt, type Measurement, type MeasureTarget, measureOne, measureThree, measureTwo, mm, sizeOf, type Vec3 } from "@niulang/core";
+import { type BodyAnswer, DIRECT_TITLES, type EdgePick, type FaceOp, type KeptMeasurement, type MeasureAt, type Measurement, type MeasureTarget, measureOne, measureThree, measureTwo, mm, sizeOf, type Vec3 } from "@niulang/core";
 import { askInChat, CardShell } from "./cards.tsx";
 import { useKeymap } from "./keys.tsx";
 import { useFeatureCall } from "./features-panel.tsx";
-import { cancelFeatureForm, FeatureForm, featureFormCommands, featureFormState, FORM_WORDS, useFeatureForms } from "./feature-tools.tsx";
+import { cancelFeatureForm, FeatureForm, featureFormCommands, featureFormState, FORM_WORDS, meshPicked, pickWanted, startFeatureForm, takePick, useFeatureForms } from "./feature-tools.tsx";
 import { cancelMoreForm, explodeLabel, MORE_WORDS, moreCommands, MoreForm, useMoreForms, cancelSurfaceForm, pickedSurface, SURFACE_WORDS, surfaceCommands, SurfaceForm, useSurfaceForms, cancelSheetForm, SHEET_WORDS, sheetCommands, SheetForm, useSheetForms } from "./forms.tsx";
 import { useNiulang } from "./state.tsx";
+import { cancelExactForm, exactCommand, ExactForm, useExactForm } from "./exact-form.tsx";
+import { cancelToleranceForm, toleranceCommand, ToleranceForm, useToleranceForm } from "./tolerance-form.tsx";
 import { useValue } from "./view-stores.ts";
 import { reviewLabel, useLens } from "./review-lens.tsx";
 import type { DimSpec, EdgeMark, Hit } from "./viewer.ts";
 
 // ── The tool store (one per page: the main window and its pop-outs share it) ─────────────────────────
 
-export type Tool = { kind: "measure"; three?: boolean } | { kind: "edges"; feature: "fillet" | "chamfer" } | { kind: "direct"; op: Exclude<DirectOp, "delete-faces"> };
+export type Tool = { kind: "measure"; three?: boolean } | { kind: "edges"; feature: "fillet" | "chamfer" } | { kind: "direct"; op: Exclude<FaceOp, "delete-faces"> };
 
 /** Something picked for a measurement: what to draw lit, what to measure, and how to send it to the server. */
 interface Picked { target: MeasureTarget; words: string; at: MeasureAt; hit: Hit }
@@ -302,7 +304,8 @@ export function toolClick(s: ReturnType<typeof useNiulang>, hit: Hit | undefined
   if (st.edgeFor) { sketchEdgeClick(s, hit); return true; }
   if (st.tool?.kind === "measure") { measureClick(s, hit); return true; }
   if (st.tool?.kind === "edges") { edgeClick(s, hit); return true; }
-  return false;
+  // A feature form waiting for its axis or plane (Niulang 0240).
+  return takePick(s, hit);
 }
 
 // ── The view's part: viewer sync, commands, the tool row and the strip ──────────────────────────────
@@ -313,6 +316,7 @@ const AXES = { x: [1, 0, 0], y: [0, 1, 0], z: [0, 0, 1] } as const;
 export function useToolView() {
   const s = useNiulang();
   const t = useTools();
+  const ff = useFeatureForms();
   const hover = useValue(s.hover);
   const v = s.viewer.current;
   const item = s.model?.id;
@@ -335,7 +339,7 @@ export function useToolView() {
   }, [s.trees, s.loaded]);
   useEffect(() => { v?.setPickMode(t.edgeFor ? "edges" : t.tool?.kind === "measure" ? "measure" : t.tool?.kind === "edges" ? "edges" : s.model?.kind === "item" ? "edges" : "faces"); }, [t.tool, t.edgeFor, v, s.loaded, s.model?.kind]);
   // Corners outside Measure (batch 18 item 5): not while Fillet / Chamfer or a direct edit wants edges and faces.
-  useEffect(() => { v?.setCornerPick(t.tool?.kind !== "edges" && t.tool?.kind !== "direct"); }, [t.tool, v, s.loaded]);
+  useEffect(() => { v?.setCornerPick(t.tool?.kind !== "edges" && t.tool?.kind !== "direct" && !pickWanted(ff)); }, [t.tool, v, s.loaded, ff]);
   useEffect(() => { v?.setCornerDots(s.corners.map((c) => c.at)); }, [s.corners, v, s.loaded]);
   // Lit edges: the one under the pointer, and the fillet tool's.
   useEffect(() => {
@@ -345,11 +349,14 @@ export function useToolView() {
       if (p.edge !== undefined) marks.push({ body: p.body, edge: p.edge, tone: "picked" });
       else if (p.face !== undefined) for (const e of v.edgesOfFace(p.body, p.face)) marks.push({ body: p.body, edge: e.index, tone: "picked" });
     }
+    // The edge picked as a form's axis (Niulang 0240).
+    const axis = ff.form?.pick;
+    if (axis?.index !== undefined && ff.form!.v.axis === "pick") marks.push({ body: axis.body, edge: axis.index, tone: "picked" });
     const h = hover?.hit;
     if (h?.kind === "edge") marks.push({ body: h.body, edge: h.edge.index, tone: "hover" });
     if (t.first?.hit.kind === "edge") marks.push({ body: t.first.hit.body, edge: t.first.hit.edge.index, tone: "picked" });
     v.paintEdges(marks);
-  }, [t.picks, t.first, hover, v, s.loaded]);
+  }, [t.picks, t.first, ff.form, hover, v, s.loaded]);
   // The first pick's dot, when it was a snap point (batch 17 item 5).
   useEffect(() => { v?.setSnapDot("picked", t.first?.hit.kind === "vertex" ? t.first.hit.at : undefined); }, [t.first, v, s.loaded]);
   useEffect(() => {
@@ -380,20 +387,22 @@ export function useViewCommands(): string {
   const ff = useFeatureForms();
   const mf = useMoreForms(); // batch 20 item D: a form of forms.tsx open
   const sf = useSurfaceForms(); // batch 21 item F: a form of forms.tsx open
+  const tf = useToleranceForm(); // batch 43 n4: a size's tolerance (tolerance-form.tsx)
+  const xf = useExactForm(); // batch 43 m2: make exact (exact-form.tsx)
   const shf = useSheetForms(); // batch 21 item G: a sheet metal form (forms.tsx)
   // An open surface picked in 3D, or a surface feature selected in Items: the surface tools' strip (Niulang D0182).
   const onSurface = !asm && !!pickedSurface(s);
   // The review lens on (Niulang D0194): its own strip (Before, See through, Measure, Fit view, Done) until I or Esc.
   const lens = useLens();
-  const situation = t.tool?.kind === "measure" ? "niulang.measure" : t.tool?.kind === "edges" ? "niulang.edges" : ff.form || mf.form || sf.form || shf.form ? "niulang.form" : lens.on ? "niulang.review" : asm && s.mate.draft ? "niulang.mate" : onSurface ? "niulang.surface" : picked ? "niulang.picked" : asm ? "niulang.assembly" : s.feature ? "niulang.feature" : ff.sketch ? "niulang.sketch" : "niulang.idle";
+  const situation = t.tool?.kind === "measure" ? "niulang.measure" : t.tool?.kind === "edges" ? "niulang.edges" : ff.form || mf.form || sf.form || shf.form || tf || xf ? "niulang.form" : lens.on ? "niulang.review" : asm && s.mate.draft ? "niulang.mate" : onSurface ? "niulang.surface" : picked ? "niulang.picked" : asm ? "niulang.assembly" : s.feature ? "niulang.feature" : ff.sketch ? "niulang.sketch" : "niulang.idle";
   // Two 3D windows (batch 26 N3): the one in front owns the strip's situation and the commands (the keys act on it).
   const front = s.slot.front;
   useEffect(() => { if (s.model && front) setSituation(situation); }, [situation, !!s.model, front]);
   const defs = useMemo<CommandDef[]>(() => {
     const S = () => sNow.current;
-    const noFaces = () => (S().picked?.faces.length ? false : "Click a face first (Shift+click for more)");
-    const noPart = () => (S().model?.kind === "item" ? false : S().model ? "Open the part to fillet it (an assembly's parts are filleted in the part)" : "Open a part first");
-    const direct = (op: Exclude<DirectOp, "delete-faces">, id: string, key: string | undefined, short: string): CommandDef => ({ id: `view.${id}`, title: `${DIRECT_TITLES[op]} the picked faces`, short, where: "3D view", kind: "build", ...(key ? { key } : {}), strip: ["niulang.picked"], disabled: noFaces, active: () => st.tool?.kind === "direct" && st.tool.op === op, run: () => startTool({ kind: "direct", op }) });
+    const noFaces = () => (S().picked?.faces.length ? meshPicked(S()) : "Click a face first (Shift+click for more)");
+    const noPart = () => (S().model?.kind === "item" ? false : S().model ? "Open the part to fillet it (an assembly's parts are filleted in the part)" : "Open a part first") || meshPicked(S());
+    const direct = (op: Exclude<FaceOp, "delete-faces">, id: string, key: string | undefined, short: string): CommandDef => ({ id: `view.${id}`, title: `${DIRECT_TITLES[op]} the picked faces`, short, where: "3D view", kind: "build", ...(key ? { key } : {}), strip: ["niulang.picked"], disabled: noFaces, active: () => st.tool?.kind === "direct" && st.tool.op === op, run: () => startTool({ kind: "direct", op }) });
     return [
       { id: "view.seeThrough", title: "See through on/off", short: "See through", where: "3D view", kind: "view", words: ["transparent", "x-ray"], ...(k("seeThrough") ? { key: k("seeThrough") } : {}), strip: ["niulang.idle", "niulang.assembly", "niulang.review"], active: () => S().seeThrough, run: () => S().setSeeThrough((x) => !x) },
       // The 3D window's own Ink tool (Qixi Q0030): strokes lie on the part's faces (Niulang D0220). The top bar's Draw
@@ -406,6 +415,8 @@ export function useViewCommands(): string {
       direct("push-pull", "pushPull", k("pushPull"), "Push/pull"),
       direct("move", "moveFaces", k("moveFaces"), "Move faces"),
       direct("rotate", "rotateFaces", k("rotateFaces"), "Rotate"),
+      toleranceCommand(S, k("tolerance"), leaveForms),
+      exactCommand(S, leaveForms),
       { id: "view.deleteFaces", title: "Delete the picked faces and heal the hole", short: "Delete face", where: "3D view", kind: "build", words: ["remove", "heal"], ...(k("deleteSelected") ? { key: k("deleteSelected") } : {}), strip: ["niulang.picked"], disabled: noFaces, run: () => runDeleteFaces(S()) },
       { id: "view.fillet", title: "Fillet: click edges (or a face: every edge around it), type the radius, Enter", short: "Fillet", where: "3D view", kind: "build", words: ["round", "blend", "radius"], ...(k("fillet") ? { key: k("fillet") } : {}), strip: ["niulang.picked", "niulang.edges"], disabled: noPart, active: () => st.tool?.kind === "edges" && st.tool.feature === "fillet", run: () => startEdges(S(), "fillet") },
       { id: "view.chamfer", title: "Chamfer: click edges (or a face: every edge around it), type the size, Enter", short: "Chamfer", where: "3D view", kind: "build", words: ["bevel"], ...(k("chamfer") ? { key: k("chamfer") } : {}), strip: ["niulang.picked", "niulang.edges"], disabled: noPart, active: () => st.tool?.kind === "edges" && st.tool.feature === "chamfer", run: () => startEdges(S(), "chamfer") },
@@ -419,7 +430,7 @@ export function useViewCommands(): string {
       { id: "view.mateFlip", title: "Flip the proposed mate", short: "Flip mate", where: "3D view", ...(k("flipMate") ? { key: k("flipMate") } : {}), strip: ["niulang.mate"], run: () => void S().mate.flip() },
       { id: "view.mateNext", title: "The proposed mate's next reading", short: "Next reading", where: "3D view", ...(k("nextReading") ? { key: k("nextReading") } : {}), strip: ["niulang.mate"], disabled: () => ((S().mate.draft?.proposal.readings.length ?? 0) > 1 ? false : "Only one reading"), run: () => void S().mate.nextReading() },
       { id: "view.clearMeasurements", title: "Clear measurements (yours on this view; kept ones stay until removed in Workspace › Measurements)", short: "Clear measurements", where: "3D view", words: ["remove", "dimensions"], strip: ["niulang.measure"], disabled: () => (st.mine.length || st.first ? false : "No measurements of yours on the view"), run: () => clearMeasurements() },
-      { id: "view.done", title: "Done: leave the tool", short: "Done", where: "3D view", key: "escape", strip: ["niulang.measure", "niulang.edges", "niulang.form"], run: () => { if (!cancelFeatureForm() && !cancelMoreForm() && !cancelSurfaceForm() && !cancelSheetForm()) cancelTool(); } },
+      { id: "view.done", title: "Done: leave the tool", short: "Done", where: "3D view", key: "escape", strip: ["niulang.measure", "niulang.edges", "niulang.form"], run: () => { if (!cancelToleranceForm() && !cancelExactForm() && !cancelFeatureForm() && !cancelMoreForm() && !cancelSurfaceForm() && !cancelSheetForm()) cancelTool(); } },
       { id: "view.fit", title: "Fit everything in view", short: "Fit view", where: "3D view", kind: "view", words: ["zoom", "home", "frame"], ...(k("fit") ? { key: k("fit") } : {}), strip: ["niulang.idle", "niulang.assembly", "niulang.measure", "niulang.edges", "niulang.form", "niulang.feature", "niulang.sketch", "niulang.surface", "niulang.review"], run: () => S().viewer.current?.frameAll() },
       // Batch 19's features by hand (batch 20 item A, feature-tools.tsx).
       ...featureFormCommands(S, (a) => k(a as keyof typeof keys)),
@@ -461,6 +472,11 @@ function runDeleteFaces(s: ReturnType<typeof useNiulang>) {
   window.dispatchEvent(new CustomEvent("niulang-direct-run", { detail: { op: "delete-faces" } }));
 }
 
+/** Leave whatever row or tool is open (before another takes its place). */
+export function leaveForms(): void {
+  cancelFeatureForm(); cancelMoreForm(); cancelSurfaceForm(); cancelSheetForm(); startTool(undefined);
+}
+
 /** The tool's own row (its number), and the strip, under the view. */
 export function ViewTools() {
   const s = useNiulang();
@@ -473,10 +489,11 @@ export function ViewTools() {
   const mfl = useMoreForms();
   const sfl = useSurfaceForms();
   const shfl = useSheetForms();
-  const label = situation === "niulang.review" ? reviewLabel() : situation === "niulang.form" ? (ffl.form ? FORM_WORDS[ffl.form.kind] : mfl.form ? MORE_WORDS[mfl.form.kind] : sfl.form ? SURFACE_WORDS[sfl.form.kind] : shfl.form ? SHEET_WORDS[shfl.form.kind] : undefined) : situation === "niulang.surface" ? `Surface: ${pickedSurface(s)?.title ?? ""}` : situation === "niulang.assembly" && explodeLabel(s) ? explodeLabel(s) : situation === "niulang.feature" ? "Feature selected" : situation === "niulang.sketch" ? "Sketch selected" : situation === "niulang.mate" ? "Mate proposal" : situation === "niulang.assembly" ? (s.mate.drawing ? "Drawing a mate" : "Assembly") : situation === "niulang.picked" ? `${s.picked?.faces.length ?? 0} face${s.picked?.faces.length === 1 ? "" : "s"} picked` : situation === "niulang.measure" ? (t.tool?.kind === "measure" && t.tool.three ? "Measure: angle from 3 points" : "Measure") : situation === "niulang.edges" ? (t.tool?.kind === "edges" && t.tool.feature === "chamfer" ? "Chamfer" : "Fillet") : undefined;
+  const tfl = useToleranceForm();
+  const label = situation === "niulang.review" ? reviewLabel() : situation === "niulang.form" ? (ffl.form ? FORM_WORDS[ffl.form.kind] : mfl.form ? MORE_WORDS[mfl.form.kind] : sfl.form ? SURFACE_WORDS[sfl.form.kind] : shfl.form ? SHEET_WORDS[shfl.form.kind] : tfl ? "Tolerance" : undefined) : situation === "niulang.surface" ? `Surface: ${pickedSurface(s)?.title ?? ""}` : situation === "niulang.assembly" && explodeLabel(s) ? explodeLabel(s) : situation === "niulang.feature" ? "Feature selected" : situation === "niulang.sketch" ? "Sketch selected" : situation === "niulang.mate" ? "Mate proposal" : situation === "niulang.assembly" ? (s.mate.drawing ? "Drawing a mate" : "Assembly") : situation === "niulang.picked" ? `${s.picked?.faces.length ?? 0} face${s.picked?.faces.length === 1 ? "" : "s"} picked` : situation === "niulang.measure" ? (t.tool?.kind === "measure" && t.tool.three ? "Measure: angle from 3 points" : "Measure") : situation === "niulang.edges" ? (t.tool?.kind === "edges" && t.tool.feature === "chamfer" ? "Chamfer" : "Fillet") : undefined;
 
   // Direct edits on the picked faces (D0049, D0050): faces already named go by ref, else by number (named for you).
-  const runDirect = (op: DirectOp) => {
+  const runDirect = (op: FaceOp) => {
     const p = s.picked, v = s.viewer.current;
     if (!p?.faces.length || !v) return s.setError("Click a face in 3D first (Shift+click for more)");
     const spec = v.bodySpec(p.body);
@@ -520,7 +537,7 @@ export function ViewTools() {
   const runRef = useRef(runDirect);
   runRef.current = runDirect;
   useEffect(() => {
-    const on = (e: Event) => runRef.current((e as CustomEvent<{ op: DirectOp }>).detail.op);
+    const on = (e: Event) => runRef.current((e as CustomEvent<{ op: FaceOp }>).detail.op);
     window.addEventListener("niulang-direct-run", on);
     return () => window.removeEventListener("niulang-direct-run", on);
   }, []);
@@ -585,11 +602,14 @@ export function ViewTools() {
               <input ref={box} className="field-input nl-num" type="number" step="any" value={t.amount} aria-label={tool.op === "rotate" ? "Angle (°)" : "Distance (mm)"}
                 onChange={(e) => set({ amount: e.target.value })}
                 onKeyDown={(e) => { e.stopPropagation(); if (e.key === "Enter") runDirect(tool.op); if (e.key === "Escape") cancelTool(); }} /> {tool.op === "rotate" ? "°" : "mm"}
+              {tool.op !== "push-pull" && <button type="button" className="chip" title="Move, turn, scale or mirror the whole body instead of these faces" onClick={() => { startTool(undefined); startFeatureForm(s, "body"); }}>Whole body</button>}
               <button type="button" className="primary" onClick={() => runDirect(tool.op)}>{DIRECT_TITLES[tool.op]} <kbd>Enter</kbd></button>
             </>
           )}
         </div>
       )}
+      <ToleranceForm />
+      <ExactForm />
       <FeatureForm />
       <MoreForm />
       <SurfaceForm />

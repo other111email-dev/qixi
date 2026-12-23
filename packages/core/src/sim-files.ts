@@ -30,7 +30,7 @@ import { z } from "zod";
 import { fnv1a64 } from "./debug-sim.ts";
 import { SimAnalysis, type SimAnalysisInput, SimStep } from "./sim.ts";
 import { SIM_CIRCUIT_INCLUDE, SPICE_NAME_RE, spiceValueOk, testNameOk } from "./sim-setup.ts";
-import { DIGITAL_FILE, eprvcdCommand, spiceLogicalLines, vcdSafeNode, xspiceRisk } from "./xspice.ts";
+import { commandComment, DIGITAL_FILE, endsControl, eprvcdCommand, spiceLogicalLines, startsControl, vcdSafeNode, xspiceRisk } from "./xspice.ts";
 export type { SimFile } from "./sim.ts";
 
 export const CIRCUIT_FILE = "circuit.cir";
@@ -148,12 +148,12 @@ export function simForm(text: string): SimForm {
   lines.forEach((raw, i) => {
     if (i === 0) return;
     const l = raw.trim();
-    if (/^\.control\b/i.test(l)) {
+    if (startsControl(raw)) {
       inControl = true;
       f.hasControl = true;
     }
     if (inControl) {
-      if (/^\.endc\b/i.test(l)) inControl = false;
+      if (endsControl(raw)) inControl = false;
       f.other.push({ line: i, text: raw });
       return;
     }
@@ -232,9 +232,13 @@ export function newSimText(title: string, change: FormLines = { analysis: { kind
  */
 export const plainRelativePath = (p: string) => !!p && !/^[/\\~$]|^[A-Za-z]:|\$\{|(^|[/\\])\.\.([/\\]|$)/.test(p);
 
-/** The file a `.include` / `.inc` / `.lib` line reads (`.lib file section`), if any. */
+/**
+ * The file a `.include` / `.inc` / `.lib` line reads (`.lib file section`), if any. ngspice knows them by their first
+ * letters, so `.incpslt` and `.included` read one too (ngspice 47 src/frontend/inpcom.c, inp_read: `ciprefix(".inc", …)`),
+ * and it drops carriage returns (readline).
+ */
 export function includePathOf(line: string): string | undefined {
-  const m = line.trim().match(/^\.(include|inc|lib)\s+("([^"]*)"|'([^']*)'|(\S+))/i);
+  const m = line.replace(/\r/g, "").trim().match(/^\.(inc|lib)\S*\s+("([^"]*)"|'([^']*)'|(\S+))/i);
   if (!m) return undefined;
   const p = m[3] ?? m[4] ?? m[5]!;
   // `.lib section` inside a library file names a section, not a file.
@@ -243,12 +247,31 @@ export function includePathOf(line: string): string | undefined {
 }
 
 /**
+ * An analysis line as ngspice's command language gets it: its first tokens, without a trailing comment. `buildRunDeck`
+ * moves analysis lines into its `.control` block, where they are commands, not deck lines.
+ */
+const analysisWords = (line: string): string => line.replace(/^\./, "").replace(/(;|\s\$\s|\s\/\/).*$/, "").trim();
+
+/**
+ * Why a command Zhinü built from a file's or a point's text can't run (undefined: fine). In ngspice's command language
+ * `>` and `>>` write a file, `<` reads one, `&` joins error output to it, `|`, `;`, a backquote, `$` and `!` start or fetch
+ * something else (ngspice manual, "Commands"). Seen with ngspice 43 and 47: `.op > name` wrote the file `name` (batch 43 rs).
+ */
+export function unsafeCommand(cmd: string): string | undefined {
+  // eslint-disable-next-line no-control-regex
+  const m = cmd.match(/[;<>&|$`!\\\u0000-\u0008\u000a-\u001f]/);
+  return m ? `${JSON.stringify(m[0])} isn't part of an analysis: ngspice would read it as a command of its own (> writes a file)` : undefined;
+}
+
+/**
  * What in a sim file needs the person's approval when an agent wrote it
  * (D0124). An allowlist, not a parser of ngspice's command language:
  * - every line of a `.control` script (ngspice commands can reach the shell,
  *   files and code in many spellings: `;`, aliases, variables);
  * - a title starting `*ng_script`, which makes ngspice run every line as a command;
+ * - a comment starting `*#` or `##` (ngspice runs it as a command, also outside `.control`);
  * - backquotes anywhere (they run a shell command);
+ * - an analysis line with more than an analysis on it (`.op > file`): Zhinü runs those lines as commands;
  * - `.include` / `.lib` of a file outside the knowledge base (`pathOk`; default: a plain relative path).
  * The person's own text runs as written.
  */
@@ -259,14 +282,18 @@ export function simFileRisks(text: string, opts: { pathOk?: (path: string) => bo
   text.replace(/\r/g, "").split("\n").forEach((raw, i) => {
     const l = raw.trim();
     if (i === 0 && /^\*\s*ng_script/i.test(l)) out.push({ line: i, text: raw, why: "this title makes ngspice run every line as a command" });
-    if (/^\.control\b/i.test(l)) inControl = true;
+    const hidden = /^\*\s*ng_script/i.test(l) ? undefined : commandComment(raw);
+    if (hidden) out.push({ line: i, text: raw, why: hidden });
+    if (startsControl(raw)) inControl = true;
     if (inControl) {
-      if (l && !l.startsWith("*") && !/^\.(control|endc)\s*$/i.test(l)) out.push({ line: i, text: raw, why: "a line of a .control script (ngspice commands can reach files and the shell)" });
-      if (/^\.endc\b/i.test(l)) inControl = false;
+      if (l && !/^[ \t]*\*/.test(raw) && !/^[ \t]*\.(control|endc)[ \t]*$/i.test(raw)) out.push({ line: i, text: raw, why: "a line of a .control script (ngspice commands can reach files and the shell)" });
+      if (endsControl(raw)) inControl = false;
       return;
     }
     if (l.includes("`")) out.push({ line: i, text: raw, why: "backquotes run a shell command" });
     if (isCircuitInclude(l)) return;
+    const extra = ANALYSIS.test(l) ? unsafeCommand(analysisWords(l)) : undefined;
+    if (extra) out.push({ line: i, text: raw, why: extra });
     const p = includePathOf(l);
     if (p !== undefined && !pathOk(p)) out.push({ line: i, text: raw, why: `reads ${p}, outside the knowledge base` });
   });
@@ -336,9 +363,9 @@ export function buildRunDeck(
   for (let i = start; i < lines.length; i++) {
     const raw = lines[i]!;
     const l = raw.trim();
-    if (/^\.control\b/i.test(l)) inControl = true;
+    if (startsControl(raw)) inControl = true;
     if (inControl) {
-      if (/^\.endc\b/i.test(l)) inControl = false;
+      if (endsControl(raw)) inControl = false;
       out.push(raw);
       continue;
     }
@@ -419,7 +446,7 @@ export function buildRunDeck(
   if (opts.probeCurrents && !/^\s*\.probe\b/im.test(simText)) out.push(".probe alli");
 
   const cmdOf = (line: string) => {
-    const t = line.replace(/^\./, "").split(/\s+/);
+    const t = analysisWords(line).split(/\s+/);
     if (t[0]!.toLowerCase() === "dc" && t[1] && opts.elementName) {
       const el = opts.elementName(t[1]);
       if (!el) throw new Error(`${t[1]} isn't in the simulated circuit, so it can't be swept`);
@@ -463,6 +490,11 @@ export function buildRunDeck(
   };
   const commands: string[][] = [];
   if (!own) for (const v of step ? step.values : [undefined]) for (const a of analyses) commands.push([...pointCmds, ...(v === undefined ? [] : stepCmd(v)), cmdOf(a.line)]);
+  // Everything above came from a file, a design or a setup: one check of what ngspice will run, whichever way it came.
+  for (const c of commands.flat()) {
+    const bad = unsafeCommand(c);
+    if (bad) throw new Error(`"${c}" can't run: ${bad}`);
+  }
   const osdi = (opts.osdi ?? []).map((f) => `pre_osdi ${f.replace(/\\/g, "/")}`);
   if (!own) {
     out.push(
@@ -478,7 +510,7 @@ export function buildRunDeck(
     );
   } else {
     // The file's own script runs as written; before it, ASCII output; after it, the last plot to out.raw unless the script writes it.
-    const first = out.findIndex((l) => /^\s*\.control\b/i.test(l));
+    const first = out.findIndex((l) => startsControl(l));
     out.splice(first, 0, "* ---- added by Zhinü: ASCII raw files ----", ".control", "set filetype=ascii", "set noaskquit", ...osdi, ".endc");
     if (!/\bout\.raw\b/i.test(simText)) out.push("* ---- added by Zhinü: the last result to out.raw ----", ".control", "write out.raw all", ...(opts.program ? ["quit"] : []), ".endc");
   }

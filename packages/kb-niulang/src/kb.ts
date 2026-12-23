@@ -6,7 +6,7 @@
  * Everything is found by content, never by path (Zhinü D0108): a cell is a
  * `README.md` whose front matter has `kind: cell` (Qixi Q0008, kbSchemaVersion 6; a `cell.json` from before, or an
  * `item.json` with `kind: "item"`, still reads for one version; a folder with a README cell uses the README); a body
- * is a `*.step.json` sidecar with `kind: "mechanical-body"`; refs, assemblies and interfaces are `refs.json`,
+ * is a `*.step.json` sidecar (or `*.stl.json`, `*.obj.json`, `*.3mf.json`: a mesh, Niulang 0242) with `kind: "mechanical-body"`; refs, assemblies and interfaces are `refs.json`,
  * `assembly.json` and `interfaces.json` (since kbSchemaVersion 7: a level's `knowledge.jsonl`, Qixi Q0012) whose entries have those kinds. A file belongs to the cell whose folder is
  * its nearest ancestor with a cell README (or an old cell file). A cell's kind comes from its views (Q0006: the
  * folders under `views/`, or what its old `hardware/` and `mechanical/` files map to), its parts list from its
@@ -208,7 +208,7 @@ export function loadNiulang(root: string): NiulangData {
   itemDirs.sort((a, b) => b[0].length - a[0].length);
   const owner = (p: string) => itemDirs.find(([dir]) => dir === "" || p.startsWith(`${dir}/`))?.[1];
 
-  for (const p of files.filter((f) => /\.(step|stp)\.json$/i.test(f))) {
+  for (const p of files.filter((f) => /\.(step|stp|stl|obj|3mf)\.json$/i.test(f))) {
     try {
       const raw = parseJson(root, p) as { kind?: unknown };
       if (raw?.kind !== "mechanical-body") continue;

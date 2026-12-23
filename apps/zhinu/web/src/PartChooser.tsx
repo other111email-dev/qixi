@@ -3,7 +3,7 @@
  * symbol libraries loaded from this device (works offline, D0055), then the
  * KiCad libraries installed on this machine (searched by the session server).
  */
-import { type BoxPinSpec, historyOf, type LibSymbol, type Project, type SessionClient, type SymbolHistory, type SymbolProposal } from "@zhinu/core";
+import { type BoxPinSpec, historyOf, kicadLibrariesHowTo, type LibSymbol, type Project, type SessionClient, type SymbolHistory, type SymbolProposal } from "@zhinu/core";
 import { type LibraryEntry, parseSymbolLibrary } from "@zhinu/kicad-io";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { deviceLibraries, saveDeviceLibrary } from "./local.ts";
@@ -196,7 +196,7 @@ export function PartChooser({ project, client, onPick, onBlock, onClose }: Props
         .call("library.search", { query: q, limit: 60 })
         .then((r) => {
           setRemote(r.hits);
-          setStatus(r.available ? (r.hits.length ? "" : "No library matches.") : "KiCad's symbol libraries aren't installed on this computer: the generic parts and your own libraries still work, and Load .kicad_sym… reads a symbol library file. Installing KiCad 9 adds its libraries.");
+          setStatus(r.available ? (r.hits.length ? "" : "No library matches.") : `KiCad's symbol libraries aren't here: the generic parts and your own libraries still work, and Load .kicad_sym… reads a symbol library file. ${kicadLibrariesHowTo("symbol")}`);
         })
         .catch((e: Error) => setStatus(e.message));
     }, 200);

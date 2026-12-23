@@ -15,10 +15,13 @@
  * - Commands run as a program plus arguments, never through a shell (files.ts `Runner`).
  */
 import { cpSync, existsSync, lstatSync, mkdirSync, readdirSync, realpathSync, renameSync, rmdirSync, rmSync, statSync } from "node:fs";
-import { dirname, join, relative, resolve, sep } from "node:path";
+import { dirname, join, resolve } from "node:path";
+import { designsChoice, type DesignsOption, findKb, holdsOtherFiles, kbInfo, rememberDesigns } from "./designs.ts";
 import { checkLinks, type LinkList, restoreLinks, unlinkLinksIn } from "./links.ts";
-import { readJson, readText, type Runner, showCommand, writeAtomic } from "./files.ts";
+import { isInside, readJson, readText, type Runner, showCommand, writeAtomic } from "./files.ts";
 import { installPaths, pathFor, type Platform, PLATFORM_NAMES, qixiConfigDir, type SetupEnv } from "./platform.ts";
+
+export { findKb, isInside };
 
 export const PAYLOAD_MANIFEST = "qixi-payload.json";
 export const INSTALL_SCHEMA_VERSION = 1;
@@ -134,12 +137,6 @@ export function readPayload(dir: string): Payload | { error: string } {
   return { dir, manifest: m };
 }
 
-/** Is `child` strictly inside `parent` (host paths)? */
-export function isInside(parent: string, child: string): boolean {
-  const r = relative(resolve(parent), resolve(child));
-  return r !== "" && r !== ".." && !r.startsWith(`..${sep}`) && !r.startsWith(sep) && !/^[A-Za-z]:/.test(r);
-}
-
 /** The folders Setup unpacks picked payload files into (in its root). */
 export const PAYLOAD_DIR_PREFIX = ".payload-";
 
@@ -232,28 +229,6 @@ export function compareVersions(a: string, b: string): number {
   return 0;
 }
 
-export interface KbInfo {
-  dir?: string;
-  kbSchemaVersion?: number;
-  backups?: string;
-}
-
-/**
- * The person's knowledge base, found as Qixi finds it (packages/server/src/workspace.ts `kbChoice`): $ZHINU_KB, then
- * kb.json in Qixi's settings, then a `Qixi` folder with `_kb/` on the Desktop, then `Documents/Qixi`. Only read.
- */
-export function findKb(e: SetupEnv): KbInfo {
-  const p = pathFor(e);
-  const fromEnv = e.env.ZHINU_KB || e.env.ZHINU_WORKSPACE;
-  const conf = readJson<{ path?: string }>(p.join(qixiConfigDir(e), "kb.json"))?.path?.replace(/^~(?=$|[\\/])/, e.home);
-  const desktop = p.join(e.home, "Desktop", "Qixi");
-  const docs = p.join(e.home, "Documents", "Qixi");
-  const dir = fromEnv || conf || [desktop, docs].find((d) => existsSync(p.join(d, "_kb")));
-  if (!dir) return {};
-  const v = readJson<{ kbSchemaVersion?: number }>(p.join(dir, "_kb", "kb.json"))?.kbSchemaVersion;
-  return { dir, ...(typeof v === "number" ? { kbSchemaVersion: v } : {}), backups: p.join(dir, "_kb", "local", "backups") };
-}
-
 export interface InstallPlan {
   kind: InstallKind;
   from?: string;
@@ -266,9 +241,11 @@ export interface InstallPlan {
   needsAcknowledge: boolean;
   /** Something stops the install (a payload for another system). */
   blocked?: string;
+  /** Where the designs go (D0525): `kept` when a folder is already chosen (never changed), else the one offered or picked. */
+  designs: { dir: string; kept: boolean; options: DesignsOption[] };
 }
 
-export function planInstall(e: SetupEnv, payload: Payload, opts: { desktopShortcut?: boolean; setupFolder?: SetupFolder } = {}): InstallPlan {
+export function planInstall(e: SetupEnv, payload: Payload, opts: { desktopShortcut?: boolean; setupFolder?: SetupFolder; designsDir?: string } = {}): InstallPlan {
   const d = detect(e);
   const m = payload.manifest;
   const from = d.record?.version;
@@ -280,6 +257,7 @@ export function planInstall(e: SetupEnv, payload: Payload, opts: { desktopShortc
   if (m.platform !== e.platform) blocked = `This payload is Qixi for ${PLATFORM_NAMES[m.platform] ?? m.platform}; this computer runs ${PLATFORM_NAMES[e.platform]}.`;
   else if (m.arch !== e.arch) warnings.push(`This payload is built for ${m.arch}; this computer is ${e.arch}. It may run slowly (through translation) or not at all.`);
   const p = d.paths;
+  const path = pathFor(e);
   steps.push(`${kind === "install" ? "Copy" : "Replace"} the Qixi app ${kind === "install" ? "to" : "in"} ${p.appDir}${from ? ` (now ${from})` : ""} with Qixi ${m.version}.`);
   if (d.unknownApp) warnings.push(`${p.appDir} is there but Setup has no record of installing it; it will be replaced.`);
   if (e.platform === "darwin") steps.push("Clear macOS's download flag on the app, so it opens with a double click.");
@@ -289,9 +267,19 @@ export function planInstall(e: SetupEnv, payload: Payload, opts: { desktopShortc
     steps.push(`Keep a copy of Setup in ${p.setupDir}${opts.setupFolder ? " (without the Qixi it carries)" : ""} and list Qixi in "Add or remove programs", so it can be uninstalled from there.`);
   }
   steps.push(`Write ${p.installJson} (what is installed and when).`);
-  steps.push("Your designs, settings and AI connections stay as they are.");
+  const choice = designsChoice(e, opts.designsDir);
+  const designs = { dir: choice.chosen ?? opts.designsDir ?? choice.options[0]!.dir, kept: !!choice.chosen, options: choice.options };
+  if (designs.kept) {
+    steps.push(`Your designs stay in ${designs.dir}. Settings and AI connections stay as they are.`);
+    if (!existsSync(designs.dir)) warnings.push(`${designs.dir}, the folder for your designs, isn't there now. If it is on another drive, connect that before you start Qixi. If you moved it, write the new place in ${path.join(qixiConfigDir(e), "kb.json")}.`);
+  }
+  else {
+    steps.push(`Keep your designs in ${designs.dir} (written to ${path.join(qixiConfigDir(e), "kb.json")}, so Qixi doesn't ask).`);
+    steps.push("Other settings and AI connections stay as they are.");
+    if (holdsOtherFiles(e, designs.dir)) warnings.push(`${designs.dir} already holds other files. Qixi leaves them alone and puts its own folders beside them.`);
+  }
   // Knowledge-base format: a newer Qixi may have moved the knowledge base on; an older one may not read it.
-  const kb = findKb(e);
+  const kb = kbInfo(e, designs.dir);
   const atFormat = Math.max(d.record?.kbSchemaVersion ?? 0, kb.kbSchemaVersion ?? 0);
   let needsAcknowledge = false;
   if (m.kbSchemaVersion !== undefined && atFormat > m.kbSchemaVersion) {
@@ -301,7 +289,7 @@ export function planInstall(e: SetupEnv, payload: Payload, opts: { desktopShortc
         `An older Qixi may not open it, or may misread it. Before every format change Qixi kept a backup${kb.backups ? ` in ${kb.backups}` : " in your knowledge base's _kb/local/backups folder"}: to go back, restore the backup from before that change.`,
     );
   } else if (kind === "downgrade") warnings.push(`This goes back from Qixi ${from} to ${m.version}.`);
-  return { kind, ...(from ? { from } : {}), to: m.version, where: p.appDir, steps, warnings, needsAcknowledge, ...(blocked ? { blocked } : {}) };
+  return { kind, ...(from ? { from } : {}), to: m.version, where: p.appDir, steps, warnings, needsAcknowledge, designs, ...(blocked ? { blocked } : {}) };
 }
 
 /** Quote a .desktop `Exec` argument (the Desktop Entry spec: double quotes, with `"`, `` ` ``, `$` and `\` escaped). */
@@ -329,6 +317,8 @@ export interface InstallOptions {
   /** The person ticked "I understand" for a downgrade across a format change. */
   acknowledged?: boolean;
   desktopShortcut?: boolean;
+  /** The designs folder the person was shown (D0525); used only while Qixi has none chosen. */
+  designsDir?: string;
   /** Windows: Setup's own program, copied into the install for the uninstall entry. */
   setupProgram?: string;
   /**
@@ -567,7 +557,15 @@ export async function install(e: SetupEnv, payload: Payload, opts: InstallOption
   writeAtomic(p.installJson, `${JSON.stringify(record, null, 2)}\n`);
   // A payload file the person picked was unpacked into Setup's folder: it has been copied in, so it goes (fixS).
   if (isInside(p.root, payload.dir)) clearUnpackedPayloads(e);
-  lines.push("Your designs, settings and AI connections are as they were.");
+  if (plan.designs.kept) lines.push(`Your designs (${plan.designs.dir}), settings and AI connections are as they were.`);
+  else {
+    try {
+      rememberDesigns(e, plan.designs.dir, hooks.now?.());
+      lines.push(`Your designs go in ${plan.designs.dir}. A connected AI app can start using Qixi right away.`);
+    } catch (err) {
+      lines.push(`Couldn't set ${plan.designs.dir} as the folder for your designs (${(err as Error).message}). Qixi will ask where to keep them when it first starts: open it once before asking your AI app.`);
+    }
+  }
   return { ok: true, lines };
 }
 

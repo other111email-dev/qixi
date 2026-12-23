@@ -49,6 +49,8 @@ export interface ToolContext {
   done(): void;
   /** The window is view only (batch 28 e3, D0488): Select picks for info but doesn't drag. */
   viewOnly?(): boolean;
+  /** Other people are on this cell (D0524): a drop says where its parts were picked up. */
+  shared?(): boolean;
   /** Whether a layer is shown (👁) in this window: what may be picked on the board (e6, D0492). */
   shown?(layer: string): boolean;
 }

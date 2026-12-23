@@ -45,6 +45,12 @@
       "source": "https://github.com/google/globalfoundries-pdk-libs-gf180mcu_fd_pr/blob/9f992d5a9186d1f7820c58f039c484ad35b2edea/LICENSE"
     },
     {
+      "file": "KiCad-libraries-LICENSE.md",
+      "title": "KiCad Libraries licence (CC-BY-SA 4.0 with an exception for designs)",
+      "covers": "KiCad's symbol and footprint libraries 9.0.9, by the KiCad Libraries contributors, shipped unchanged in a folder of their own (kicad/); designs made with them stay yours",
+      "source": "LICENSE.md in kicad-symbols 9.0.9 (https://gitlab.com/kicad/libraries/kicad-symbols), the same file as in kicad-footprints 9.0.9"
+    },
+    {
       "file": "ngspice-COPYING.txt",
       "title": "ngspice licences (Modified BSD, LGPL-2.1, MPL-2.0 and others)",
       "covers": "The bundled ngspice 47 simulator; its source is ngspice-47.tar.gz from https://sourceforge.net/projects/ngspice/files/ng-spice-rework/47/",

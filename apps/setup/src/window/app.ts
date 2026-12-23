@@ -149,6 +149,8 @@ async function planFor(a: any, which: string, mode: string, into: HTMLElement) {
 
 // ── Install ──────────────────────────────────────────────────────────────────────────────────────────────────────
 let desktopShortcut = true;
+/** The designs folder chosen on this page (one of those offered, or the one picked); undefined: the suggestion. */
+let designsDir: string | undefined;
 async function loadInstall() {
   const box = $("install-plan");
   box.replaceChildren();
@@ -158,7 +160,7 @@ async function loadInstall() {
   $("pick-payload").classList.toggle("on", payload.from === "picked");
   if (payload.error) return void box.append(h("p", { class: "muted" }, payload.error));
   const status = await api.call("status");
-  const r = await api.call("planInstall", { desktopShortcut });
+  const r = await api.call("planInstall", { desktopShortcut, designsDir });
   if (r.error) return void box.append(h("p", { class: "setup-warn" }, r.error));
   const p = r.plan;
   const verb = p.kind === "install" ? `Install Qixi ${p.to}` : p.kind === "upgrade" ? `Upgrade to Qixi ${p.to}` : p.kind === "downgrade" ? `Go back to Qixi ${p.to}` : `Reinstall Qixi ${p.to}`;
@@ -177,6 +179,7 @@ async function loadInstall() {
   put(box,
     h("div", { class: "setup-card-head" }, h("h3", {}, verb), suggestion?.install && h("span", { class: "role-badge" }, "suggested by your AI")),
     p.blocked && h("p", { class: "setup-warn" }, p.blocked),
+    designsBlock(p.designs),
     h("ul", {}, ...p.steps.map((s: string) => h("li", {}, s))),
     ...p.warnings.map((w: string) => h("p", { class: "setup-warn" }, w)),
     p.needsAcknowledge && h("label", { class: "setup-tick" }, ack, " I understand: I'll restore the backup if this older Qixi can't open my designs."),
@@ -184,6 +187,47 @@ async function loadInstall() {
     h("div", { class: "setup-actions" }, go),
   );
 }
+
+/** Where the designs go (D0525): only said when a folder is already chosen, else the offered ones and a picker. */
+const DESIGNS_KIND: Record<string, string> = { new: "New folder", existing: "Use my designs in", picked: "Folder" };
+function designsBlock(d: any) {
+  if (d.kept) return h("div", { id: "designs" }, h("p", {}, "Your designs stay in ", h("strong", {}, d.dir), "."));
+  const problem = h("p", { class: "setup-warn", hidden: true });
+  return h("div", { id: "designs" },
+    h("p", {}, "Where should your designs go? Everything you make is kept in this one folder, as files you can browse and back up."),
+    h("div", { class: "setup-actions" },
+      ...d.options.map((o: any) => h("button", { class: `chip${o.dir === d.dir ? " on" : ""}`, "data-designs": o.dir, click: async () => { designsDir = o.dir; await loadInstall(); } }, `${DESIGNS_KIND[o.kind]}: ${o.dir}`)),
+      h("button", { class: "chip", id: "pick-designs", click: async () => {
+        const r = await api.call("pickDesigns");
+        if (r.dir) {
+          designsDir = r.dir;
+          await loadInstall();
+        } else if (r.error) {
+          problem.textContent = r.error;
+          problem.hidden = false;
+        }
+      } }, "Choose another folder…"),
+    ),
+    problem,
+  );
+}
+
+// Is there a newer Qixi? (batch 43 a3): asks GitHub only on this click, and only offers the release page.
+$("newer-ask").addEventListener("click", async () => {
+  const b = $("newer-ask") as HTMLButtonElement;
+  b.disabled = true;
+  $("newer-answer").replaceChildren(h("p", { class: "muted" }, "Asking GitHub…"));
+  try {
+    const r = await api.call("newer");
+    $("newer-answer").replaceChildren(
+      h("p", { "data-state": r.state }, r.message),
+      ...(r.page ? [h("div", { class: "setup-actions" }, h("button", { class: "mini", click: () => api.call("openLink", { url: r.page }) }, "Open the release page"))] : []),
+    );
+  } catch (e) {
+    $("newer-answer").replaceChildren(h("p", { class: "setup-warn" }, (e as Error).message));
+  }
+  b.disabled = false;
+});
 
 // ── Extras ───────────────────────────────────────────────────────────────────────────────────────────────────────
 async function loadExtras() {

@@ -3,17 +3,16 @@
  * search KiCad's footprint libraries narrowed by its symbol (footprint filters
  * R_*, 2 pins), see the preview and the pad ↔ pin check, assign through a
  * command; a wrong footprint (a 3-pad SOT-23) is flagged on the card.
- * Needs KiCad's footprint library installed (skips otherwise; the fixture
+ * Needs KiCad's footprint library, an install's or the copy Qixi ships (D0523; skips otherwise; the fixture
  * library covers the rest in packages/mcp/src/footprint-tools.test.ts).
  */
-import { existsSync } from "node:fs";
 import { expect, type Page, test } from "@playwright/test";
 import { type Actor, connectSession } from "@zhinu/core";
+import { HAS_KICAD_FOOTPRINTS, NO_KICAD_FOOTPRINTS } from "./standalone.ts";
 
 const PORT = Number(process.env.ZHINU_E2E_PORT ?? 5190);
 const RPC = `ws://localhost:${PORT}/rpc`;
 const ben: Actor = { kind: "human", id: "Ben" };
-const LIBRARY = process.env.KICAD9_FOOTPRINT_DIR ?? "/usr/share/kicad/footprints";
 
 async function card(page: Page, ref: string) {
   await page.locator("canvas.viewer").first().click({ position: { x: 5, y: 5 } });
@@ -26,7 +25,7 @@ async function card(page: Page, ref: string) {
   return page.locator(".panel.info", { has: page.locator("h2", { hasText: ref }) });
 }
 
-test.skip(!existsSync(LIBRARY), "KiCad's footprint library isn't installed");
+test.skip(!HAS_KICAD_FOOTPRINTS, NO_KICAD_FOOTPRINTS);
 
 test("footprint chooser: filtered search, preview, pad/pin check, assign, a mismatch flagged", async ({ page }) => {
   const c = await connectSession(RPC, ben, WebSocket as never);

@@ -73,7 +73,8 @@ describe("night B's 3d-assembly step (e18)", () => {
     expect(existsSync(join(kb, PART, "views/3d/derived/pc-body.step"))).toBe(true); // derived stays derived
 
     const a = decodeAssembly(read(kb, `${ASM}/views/assembly/assembly.jsonl`));
-    expect(a.nodes).toEqual({ [assembly.id]: assembly, ...mates, ...drives });
+    // As they were, but for the mates' version: reading raises it to 2 (Niulang 0243), nothing else changes.
+    expect(a.nodes).toEqual({ [assembly.id]: assembly, "mate-1": { ...mates["mate-1"], schemaVersion: 2 }, ...drives });
     expect(read(kb, `${ASM}/views/assembly/assembly.jsonl`)).toContain('"cell":"piston-cylinder"');
     expect(existsSync(join(kb, ASM, "views/assembly/knowledge/intent.json"))).toBe(true);
     expect(existsSync(join(kb, ASM, "knowledge"))).toBe(false); // emptied: pruned (M5)

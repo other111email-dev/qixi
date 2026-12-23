@@ -47,8 +47,8 @@ async function v3(calls: { method: string; params: unknown }[]): Promise<unknown
 }
 
 describe("old names (D0472)", () => {
-  it("speaks zhinu/v5 (v4's names) and still takes a zhinu/v3 client using design.* names", async () => {
-    expect(PROTOCOL).toBe("zhinu/v5"); // v5 (Qixi Q0047) changed only the card's sections; the names are v4's
+  it("speaks zhinu/v6 (v4's names) and still takes a zhinu/v3 client using design.* names", async () => {
+    expect(PROTOCOL).toBe("zhinu/v6"); // v5 (Qixi Q0047) changed only the card's sections, v6 (D0524) whose selection it is; the names are v4's
     const [hello, list, opened] = await v3([{ method: "designs.list", params: {} }, { method: "design.open", params: { id: "fixture/rc_filter" } }]);
     expect(hello).toMatchObject({ connection: expect.any(String) });
     expect((list as { id: string }[]).some((d) => d.id === "fixture/rc_filter")).toBe(true);

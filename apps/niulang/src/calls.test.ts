@@ -42,6 +42,16 @@ describe("every read once (batch 41 v1)", () => {
     expect(f.sent).toHaveLength(2);
   });
 
+  it("keeps the answers when the page only asks who is here and for the shared parts' state (batch 43)", async () => {
+    const f = fake();
+    const w = wrapCalls(f.client);
+    await w.client.call("niulang.items.list", {});
+    await w.client.call("people.list", {});
+    await w.client.call("libraries.shared", {});
+    await w.client.call("niulang.items.list", {});
+    expect(f.sent.map((s) => s.method)).toEqual(["niulang.items.list", "people.list", "libraries.shared"]);
+  });
+
   it("asks again after any change: a kbChanged or kbInk event, or a change this page sends", async () => {
     const f = fake();
     const w = wrapCalls(f.client);

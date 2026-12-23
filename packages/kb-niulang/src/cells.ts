@@ -24,7 +24,7 @@ import { readOldFile } from "./view-store.ts";
 import { createHash } from "node:crypto";
 import { copyFileSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, renameSync, rmdirSync, rmSync, writeFileSync } from "node:fs";
 import { basename, dirname, isAbsolute, join, resolve, sep } from "node:path";
-import { applyExprs, cellFilePath, applySketchExprs, type AssemblyAnswer, type CellInput, editSketch, hasSketchExprs, type LibraryAddAnswer, type LibraryAddParams, type LibraryPin, type LibraryPlaceAnswer, type LibraryPlaceParams, type LibraryUse, type LibraryUsesAnswer, type Methods, type ParamsAnswer, ParamTable, type ParamsView, resolveParams, type Sketch } from "@niulang/core";
+import { exactOnly, applyExprs, cellFilePath, applySketchExprs, type AssemblyAnswer, type CellInput, editSketch, hasSketchExprs, type LibraryAddAnswer, type LibraryAddParams, type LibraryPin, type LibraryPlaceAnswer, type LibraryPlaceParams, type LibraryUse, type LibraryUsesAnswer, type Methods, type ParamsAnswer, parseParamTable, type ParamsView, resolveParams, type Sketch } from "@niulang/core";
 import { type Actor, canonicalJson, cellFile, cellFolder, cellPoint, libraryCellId, FEATURE_TREE_GENERATOR, type Library, LibraryCell, type LibraryCellInput, loadLibrary, originOf, reviseCell, saveLibrary, STANDARD_HARDWARE_LIBRARY } from "@zhinu/core";
 import type { NiulangData } from "./kb.ts";
 import { isTestbench, KB_BACKUPS_DIR, libraryCellNiulangStepFile, libraryCellStepFile, OLD_LIBRARY_MODELS_DIR, RESERVED_LIBRARY_NAMES, testbenchTests, type Writer } from "@zhinu/kb";
@@ -254,7 +254,7 @@ function evaluatedKey(files: CellFunction["files"], inputs: Record<string, strin
     const tables = Object.entries(files["parameters.json"] ?? {}).filter(([, n]) => n.kind === "parameters");
     if (tables.length !== 1) return undefined;
     const [tk, raw] = tables[0]!;
-    const t = ParamTable.parse(structuredClone(raw));
+    const t = parseParamTable(structuredClone(raw));
     const conf = t.active ? t.configurations.find((c) => c.name === t.active) : undefined;
     for (const [name, v] of Object.entries(inputs)) {
       const e = exprOf(v, units[name]);
@@ -517,6 +517,7 @@ export async function libraryAdd(ctx: CellContext, p: LibraryAddParams): Promise
   let modelHash: string | undefined;
   const firstBody = stored ? bodies[0]! : d.bodies.get(snap.trees[0]!);
   if (!firstBody || !existsSync(join(ctx.root, firstBody.step))) throw new Error(`${snap.title} isn't built yet (no STEP of its body): build it first`);
+  exactOnly(firstBody.value, "a library cell");
   const stepBytes = readFileSync(join(ctx.root, firstBody.step));
   const stepHash = createHash("sha256").update(stepBytes).digest("hex").slice(0, 16);
   if (!stored) {
@@ -814,7 +815,7 @@ function earlierNiulangStepToTrash(root: string, folderRel: string, cellName: st
 // ── placing a cell of the knowledge base's own ──
 
 /** A placed part's function as it is now (its tree, or for a STEP part its body's STEP hash): edited by hand, it differs. */
-function placedHash(d: NiulangData, item: string): string {
+export function placedHash(d: NiulangData, item: string): string {
   const snap = snapshotOf(d, item, { allowProposals: true });
   const steps = [...d.bodies.values()].filter((b) => b.item === item && !snap.trees.length).map((b) => (b.value as { stepHash?: string }).stepHash ?? "");
   return hash(functionKey(snap.files) + steps.join(","));

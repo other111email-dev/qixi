@@ -23,7 +23,7 @@ test("Niulang Settings: add-ons all on, one off and on again; sections, search, 
     await expect(page.locator(".bar .brand").first()).toContainText("Niulang");
     await page.getByRole("button", { name: "Settings", exact: true }).click();
     const panel = page.getByLabel("Niulang settings", { exact: true });
-    await expect(panel.getByRole("tab")).toHaveText([/^Add-ons/, /^Agents ask/, "Chat and models", "Agents", "Hotkeys", "Display", "Companion", "Knowledge base", "Session map", "Usage", "About"]);
+    await expect(panel.getByRole("tab")).toHaveText([/^Add-ons/, /^Agents ask/, "Chat and models", "Agents", "Hotkeys", "Display", "Companion", "Knowledge base", "People and devices", "Session map", "Usage", "About"]);
 
     // Niulang's add-ons first, all on; Zhinü's beside them; the planned ones named, nothing to turn on.
     const mine = panel.getByRole("region", { name: "Niulang's add-ons" });

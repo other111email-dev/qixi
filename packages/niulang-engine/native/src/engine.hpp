@@ -3,6 +3,11 @@
 #pragma once
 
 #include <BRepAdaptor_Curve.hxx>
+#include <BRepAdaptor_Curve2d.hxx>
+#include <BRepGProp_Face.hxx>
+#include <BRepOffsetAPI_MakeOffset.hxx>
+#include <BRepOffsetAPI_MakeOffsetShape.hxx>
+#include <Geom2d_BSplineCurve.hxx>
 #include <BRepAdaptor_Surface.hxx>
 #include <BRepAlgoAPI_Common.hxx>
 #include <BRepAlgoAPI_Cut.hxx>
@@ -94,9 +99,9 @@
 
 namespace nw {
 
-// @niulang/core ENGINE_PROTOCOL_VERSION: the engine messages this worker speaks (its methods answer as protocol 10's).
+// @niulang/core ENGINE_PROTOCOL_VERSION: the engine messages this worker speaks (its methods answer as protocol 13's).
 // The engine host's test checks this against the TypeScript constant, so a bump there fails until this is looked at.
-constexpr int ENGINE_PROTOCOL = 10;
+constexpr int ENGINE_PROTOCOL = 13;
 // Which OCCT it is linked to (batch 41 o5): build.sh's QIXI_OCCT=source passes QIXI_OCCT_SOURCE (OCCT built by
 // build-occt.sh without FreeImage, what ships); o1's conda-forge package otherwise.
 #ifdef QIXI_OCCT_SOURCE
@@ -142,6 +147,11 @@ struct PSketch {
   std::vector<PElem> el;
   std::vector<PRegion> regions;
   bool hasRegions = false;
+  /** @niulang/core `taperRoom` (worked out by the host): how far the outline can move out and in, and the elements that end it. */
+  struct Room { bool has = false; double offset = 0; std::vector<std::string> elements; };
+  Room roomOut, roomIn;
+  std::vector<std::string> holes; // the elements round a hole in the profile
+  std::string roomError;
   /** `parseSketch`: where the WebAssembly worker parses the sketch. */
   void parsed() const {
     if (!parseError.empty()) throw Error(parseError);
@@ -166,6 +176,19 @@ inline PSketch readSketch(const qjson::Value* v) {
   s.frameError = strOf(*v, "frameError");
   s.title = strOf(*v, "title", "undefined");
   s.chainsError = strOf(*v, "chainsError");
+  s.roomError = strOf(*v, "roomError");
+  if (const qjson::Value* rm = v->get("room"); rm && rm->kind == qjson::Value::Object) {
+    auto side = [&](const char* k, PSketch::Room& r) {
+      const qjson::Value* x = rm->get(k);
+      if (!x || x->kind != qjson::Value::Object) return;
+      r.has = true;
+      r.offset = num(*x, "offset");
+      for (const auto& e : x->get("elements")->a) r.elements.push_back(e.s);
+    };
+    side("out", s.roomOut);
+    side("in", s.roomIn);
+    if (const qjson::Value* h = rm->get("holes"); h && h->kind == qjson::Value::Array) for (const auto& e : h->a) s.holes.push_back(e.s);
+  }
   if (const qjson::Value* cs = v->get("chains"); cs && cs->kind == qjson::Value::Array)
     for (const auto& c : cs->a) {
       std::vector<int> ch;
@@ -325,6 +348,50 @@ struct Snapshot {
 /** The request being answered says where it is (the protocol's `progress`); set by main. */
 inline std::function<void(const std::string&, double)> progress;
 
+/** A result in several pieces: the loose ones, to draw (occt-worker.ts `LoosePieces`, Niulang 0240). */
+struct LoosePieces : Error {
+  Shapes pieces;
+  LoosePieces(const std::string& m, Shapes p) : Error(m), pieces(std::move(p)) {}
+};
+
+/** A number as failure messages write it: 3 decimals at most (occt-worker.ts `r3`). */
+inline std::string r3(double n) { const double x = fixed(n, 3); return jsNum(x == 0 ? 0 : x); }
+/** A place as failure messages write it (occt-worker.ts `at3`). */
+inline std::string at3(const V3& p) {
+  std::string o = "(";
+  for (int i = 0; i < 3; i++) { const double x = fixed(p[static_cast<size_t>(i)], 2); o += (i ? ", " : "") + jsNum(x == 0 ? 0 : x); }
+  return o + ")";
+}
+/** Two directions square to `n` and each other. */
+inline std::pair<V3, V3> squareTo(const V3& n) {
+  const V3 a = std::fabs(n[0]) < 0.9 ? V3{1, 0, 0} : V3{0, 1, 0};
+  const double d = a[0] * n[0] + a[1] * n[1] + a[2] * n[2];
+  const V3 u0 = {a[0] - d * n[0], a[1] - d * n[1], a[2] - d * n[2]};
+  const double l = jshypot({u0[0], u0[1], u0[2]});
+  const V3 u = {u0[0] / l, u0[1] / l, u0[2] / l};
+  return {u, {n[1] * u[2] - n[2] * u[1], n[2] * u[0] - n[0] * u[2], n[0] * u[1] - n[1] * u[0]}};
+}
+/** "a", "a and b", "a, b and 3 more". */
+inline std::string these(const std::vector<std::string>& xs) {
+  if (xs.empty()) return "";
+  if (xs.size() > 3) return xs[0] + ", " + xs[1] + " and " + std::to_string(xs.size() - 2) + " more";
+  std::string o = xs[0];
+  for (size_t i = 1; i < xs.size(); i++) o += (i + 1 == xs.size() ? " and " : ", ") + xs[i];
+  return o;
+}
+/** What size would do, as tried (occt-worker.ts `fits`). */
+template <class F> std::string fitsText(double fits, double fails, F size, size_t on = 1) {
+  if (fits == 0) return "Not even " + size(fails) + " works: the size isn't what's wrong.";
+  std::string c = size(fits);
+  if (!c.empty() && c[0] >= 'a' && c[0] <= 'z') c[0] = static_cast<char>(c[0] - 32);
+  return c + " works" + (on > 1 ? " on all " + std::to_string(on) : "") + ", " + size(fails) + " doesn't.";
+}
+/** What to do about loose pieces, by the kind of step (occt-worker.ts `looseHint`). */
+inline std::string looseHint(const std::string& op) {
+  if (op == "pocket" || op == "groove" || op == "hole" || op == "split" || op == "cut") return "The cut goes right through and leaves the body in pieces: make it shallower or smaller, or split the body instead.";
+  return "What is added must touch or overlap the body.";
+}
+
 /** Thrown past a surface step's tail (it doesn't change the solid). */
 struct SheetDone {};
 
@@ -443,11 +510,33 @@ class Engine {
     return oneSolid(u.Shape());
   }
   /** The one solid of a result, checked as FreeCAD checks a feature's result (occt-worker.ts `oneSolid`). */
-  TopoDS_Shape oneSolid(const TopoDS_Shape& s) {
+  TopoDS_Shape oneSolid(const TopoDS_Shape& s, const std::function<Names()>& names = nullptr) {
     auto solids = unique(s, TopAbs_SOLID);
     if (solids.empty()) throw Error("Resulting shape is not a solid");
-    if (solids.size() > 1)
-      throw Error("Result has multiple solids: a Niulang body is one solid for now (FreeCAD would need 'Allow Compound' in the active body).");
+    if (solids.size() > 1) {
+      // Which pieces are loose (Niulang 0240): all but the biggest, by a name on them, their size and place.
+      struct Piece { TopoDS_Shape x; double v; V3 c; };
+      std::vector<Piece> p;
+      for (const auto& x : solids) { const GProp_GProps g = gp(x, 'v'); p.push_back({x, std::fabs(g.Mass()), xyz(g.CentreOfMass())}); }
+      size_t big = 0;
+      for (size_t i = 1; i < p.size(); i++) if (p[i].v > p[big].v) big = i;
+      Shapes loose;
+      std::vector<std::string> words;
+      const Names nm = names ? names() : Names();
+      for (size_t i = 0; i < p.size(); i++) {
+        if (i == big) continue;
+        loose.push_back(p[i].x);
+        if (words.size() == 3) continue;
+        const ShapeSet& fs = index(p[i].x, TopAbs_FACE);
+        std::string n;
+        for (auto it = nm.v.rbegin(); it != nm.v.rend() && n.empty(); ++it) for (const auto& f : it->second.faces) if (fs.has(f)) { n = it->first; break; }
+        words.push_back(r3(p[i].v) + " mm³ at " + at3(p[i].c) + (n.empty() ? "" : " (with " + n + ")"));
+      }
+      std::string list;
+      for (size_t i = 0; i < words.size(); i++) list += (i ? "; " : "") + words[i];
+      if (loose.size() > 3) list += " and " + std::to_string(loose.size() - 3) + " more";
+      throw LoosePieces("Result has multiple solids: " + std::to_string(solids.size()) + " separate pieces, but a body is one solid. Loose: " + list + ".", loose);
+    }
     TopoDS_Solid solid = TopoDS::Solid(solids[0]);
     if (!BRepCheck_Analyzer(solid, true, false, false).IsValid()) throw Error("Resulting shape is invalid (BRepCheck): try a smaller size or other edges");
     return solid;
@@ -672,8 +761,9 @@ class Engine {
     d.area = r9(area);
     d.centroid = rv(centroid);
     if (t == GeomAbs_Plane) {
-      V3 n = xyz(ad.Plane().Axis().Direction());
-      if (reversed) n = {-n[0], -n[1], -n[2]};
+      const gp_Ax3 pos = ad.Plane().Position();
+      V3 n = xyz(pos.Direction());
+      if (reversed == pos.Direct()) n = {-n[0], -n[1], -n[2]};
       d.surface = "plane";
       d.normal = rv(n);
       d.gtype = "plane";
@@ -741,6 +831,8 @@ class Engine {
       Shapes got;
       if (!h || !h->IsDeleted(f)) {
         Shapes mods = h ? list(h->Modified(f)) : Shapes();
+        // A draft answers a tilted face in Generated, its neighbours in Modified (occt-worker.ts `drafted`).
+        if (mods.empty() && dynamic_cast<BRepOffsetAPI_DraftAngle*>(h)) mods = list(h->Generated(f));
         if (mods.empty()) mods.push_back(f);
         for (const auto& m : mods) if (const TopoDS_Shape* x = faces.get(m)) got.push_back(*x);
       }
@@ -888,10 +980,10 @@ class Engine {
     return BRepBuilderAPI_MakeEdge(gp_Circ(ax, e.radius)).Edge();
   }
   double elementLen(const PSketch& sk, const PElem& e, double shift) {
-    return e.type == "ellipse" ? gprops(edgeOf(sk, e, shift), 'l') : e.length.value_or(NAN);
+    return e.type == "ellipse" || e.type == "spline" ? gprops(edgeOf(sk, e, shift), 'l') : e.length.value_or(NAN);
   }
   V3 elementCentroid(const PSketch& sk, const PElem& e, double shift) {
-    if (e.type == "ellipse") return xyz(gp(edgeOf(sk, e, shift), 'l').CentreOfMass());
+    if (e.type == "ellipse" || e.type == "spline") return xyz(gp(edgeOf(sk, e, shift), 'l').CentreOfMass());
     return at(sk, e.centroid, shift);
   }
 
@@ -1182,6 +1274,409 @@ class Engine {
     return out;
   }
 
+
+
+  // ── How a pad or pocket ends and leans, picked axes and planes, whole bodies (occt-worker.ts, same names; Niulang 0240) ──
+
+  /** What padSolid and padUpTo give: the solid and its faces' names. */
+  struct Made {
+    TopoDS_Shape solid;
+    std::vector<Named> named;
+    size_t regions = 0;
+  };
+  static std::string sideKey(const Named& n) { return n.role + " " + n.element; }
+  /** Names keyed "role element" back to a list, those with no face left out (occt-worker.ts `sideNames`). */
+  static std::vector<Named> sideNames(const Names& m) {
+    std::vector<Named> out;
+    for (const auto& [k, v] : m.v) {
+      if (v.faces.empty()) continue;
+      const size_t i = k.find(' ');
+      out.push_back({k.substr(0, i), k.substr(i + 1), v.faces});
+    }
+    return out;
+  }
+  static Names keyed(const std::vector<Named>& named) {
+    Names own;
+    for (const auto& n : named) own.set(sideKey(n), Name{"", n.faces});
+    return own;
+  }
+
+  /** A prism with its walls leaned (occt-worker.ts `leaned`). */
+  Made leaned(const PSketch& sk, const PrismOut& pr, double len, double taper) {
+    if (!sk.roomError.empty()) throw Error(sk.roomError);
+    const double far = len * std::tan((taper * M_PI) / 180);
+    const PSketch::Room& lim = far > 0 ? sk.roomOut : sk.roomIn;
+    if (lim.has && std::fabs(far) > lim.offset - 1e-6)
+      throw Error("the sides meet before the end: " + these(lim.elements) + " " + (lim.elements.size() == 1 ? "has" : "have") + " no room left at " + r3(len) + " mm with " + r3(taper) + "°. Less than " +
+                  r3(std::fabs((std::atan(lim.offset / len) * 180) / M_PI)) + "° fits this length, or less than " + r3(lim.offset / std::fabs(std::tan((taper * M_PI) / 180))) + " mm this taper.");
+    try {
+      BRepOffsetAPI_DraftAngle mk(pr.solid);
+      const gp_Pln pln(pnt(sk.origin), dir(sk.n));
+      for (const auto& n : pr.named) {
+        if (n.role != "side") continue;
+        const bool hole = std::find(sk.holes.begin(), sk.holes.end(), n.element) != sk.holes.end();
+        for (const auto& x : n.faces) {
+          mk.Add(TopoDS::Face(x), dir(pr.direction), ((hole ? taper : -taper) * M_PI) / 180, pln, true);
+          if (!mk.AddDone()) throw Error("the side of " + n.element + " can't lean");
+        }
+      }
+      mk.Build(Message_ProgressRange());
+      if (!mk.IsDone()) throw Error("not done");
+      const TopoDS_Shape solid = mk.Shape();
+      if (!BRepCheck_Analyzer(solid, true, false, false).IsValid()) throw Error("not valid");
+      return {solid, sideNames(remap(&mk, keyed(pr.named), solid)), pr.regions};
+    } catch (const std::exception& e) {
+      const std::string m = e.what();
+      if (m.rfind("the side of", 0) == 0) throw Error(m);
+    } catch (...) {
+    }
+    throw Error("the walls can't lean " + r3(taper) + "° over " + r3(len) + " mm: they run into each other or don't close; try a smaller taper or a shorter length");
+  }
+
+  /** A pad's or pocket's solid: the plain prism, or tapered (occt-worker.ts `padSolid`). */
+  Made padSolid(const PSketch& sk, const qjson::Value& st, double length, std::optional<double> length2, int sign, const std::string& zeroWords) {
+    const std::string side = strOf(st, "sideType", "one-side");
+    const bool rev = boolOf(st, "reversed");
+    const double t1 = num(st, "taper", 0), t2 = side == "two-sides" ? num(st, "taper2", t1) : t1;
+    if (!t1 && !t2) {
+      PrismOut p = zeroWords.empty() ? prism(sk, length2, side, rev, sign, length) : prism(sk, length2, side, rev, sign, length, zeroWords);
+      return {p.solid, p.named, p.regions};
+    }
+    for (const double x : {t1, t2}) if (!(std::fabs(x) < 90)) throw Error("the taper must be between -90° and 90° (it's " + jsNum(x) + "°)");
+    double a, b;
+    try {
+      std::tie(a, b) = padExtent(length, length2, side);
+    } catch (const Error& e) {
+      throw Error(zeroWords.empty() ? std::string(e.what()) : zeroWords);
+    }
+    if (a > 0 || b < 0) throw Error("a tapered side leans from the sketch: the second length must go the other way (a positive number)");
+    for (const auto& e : sk.el)
+      if (e.type == "spline" || e.type == "ellipse")
+        throw Error("the taper can't lean the side of " + e.id + ": it's " + (e.type == "spline" ? "a spline" : "an ellipse") + ", and only lines, arcs and circles can (draw it with arcs, or loft between two sketches)");
+    auto half = [&](double len, bool back, double taper) -> Made {
+      PrismOut pr = prism(sk, std::nullopt, "one-side", rev != back, sign, len);
+      if (taper) return leaned(sk, pr, len, taper);
+      return {pr.solid, pr.named, pr.regions};
+    };
+    std::vector<Named> out;
+    auto role = [&](const std::vector<Named>& named, const char* from, const char* to) { for (const auto& n : named) if (n.role == from) out.push_back({to, n.element, n.faces}); };
+    std::optional<Made> fwd, bwd;
+    if (b > 0) fwd = half(b, false, t1);
+    if (a < 0) bwd = half(-a, true, t2);
+    if (!bwd) return *fwd;
+    if (!fwd) {
+      role(bwd->named, "end", "start");
+      role(bwd->named, "start", "end");
+      role(bwd->named, "side", "side");
+      return {bwd->solid, out, bwd->regions};
+    }
+    BRepAlgoAPI_Fuse op(fwd->solid, bwd->solid, Message_ProgressRange());
+    if (!op.IsDone()) throw Error("the two tapered sides couldn't be joined at the sketch");
+    role(bwd->named, "end", "start");
+    role(fwd->named, "end", "end");
+    role(fwd->named, "side", "side");
+    role(bwd->named, "side", "side");
+    Names own;
+    for (const auto& n : out) {
+      Shapes fs;
+      if (const Name* had = own.get(sideKey(n))) fs = had->faces;
+      fs.insert(fs.end(), n.faces.begin(), n.faces.end());
+      own.set(sideKey(n), Name{"", fs});
+    }
+    const TopoDS_Shape solid = op.Shape();
+    return {solid, sideNames(remap(&op, own, solid)), fwd->regions};
+  }
+
+  /** A pad or pocket up to a chosen face or the next one (occt-worker.ts `padUpTo`). */
+  Made padUpTo(const PSketch& sk, const qjson::Value& st, int sign, const TopoDS_Shape& cur, const Names& names) {
+    const std::string word = sign == 1 ? "pad" : "pocket";
+    const bool next = strOf(st, "type") == "to-next";
+    const std::string to = next ? "to the next face" : "up to a face";
+    const std::string upTo = strOf(st, "upTo");
+    if (cur.IsNull()) throw Error("a " + word + " " + to + " needs a body to reach: give the first one a length");
+    if (const std::string side = strOf(st, "sideType"); !side.empty() && side != "one-side") throw Error("a " + word + " " + to + " goes one way from the sketch: choose One side");
+    if (num(st, "taper", 0) || num(st, "taper2", 0)) throw Error("a " + word + " " + to + " can't be tapered yet: give it a length, or draft its sides after");
+    if (!next && upTo.empty()) throw Error("a " + word + " up to a face needs the face: pick one");
+    const bool rev = boolOf(st, "reversed");
+    const PrismOut probe = prism(sk, std::nullopt, "one-side", rev, sign, 1);
+    Bnd_Box bx;
+    BRepBndLib::Add(cur, bx, false);
+    BRepBndLib::Add(probe.face, bx, false);
+    bx.SetGap(0);
+    const double len = 4 * std::sqrt(bx.SquareExtent());
+    const PrismOut pr = prism(sk, std::nullopt, "one-side", rev, sign, len);
+    const Names own = keyed(pr.named);
+    std::unique_ptr<BRepAlgoAPI_BuilderAlgo> op;
+    std::string missed;
+    if (next) {
+      if (sign == 1) op = std::make_unique<BRepAlgoAPI_Cut>(pr.solid, cur, Message_ProgressRange());
+      else op = std::make_unique<BRepAlgoAPI_Common>(pr.solid, cur, Message_ProgressRange());
+      missed = sign == 1 ? "part of the profile meets nothing that way: the next face must cover it all (reverse it, make the profile smaller, or give a length)" : "the material goes on past the end";
+    } else {
+      const Shapes faces = faceLinks({upTo}, names);
+      const Desc g = geometryOfFaces(faces).second;
+      const V3 d = pr.direction;
+      TopoDS_Shape sheet;
+      if (g.gtype == "plane") {
+        const V3 n = g.gdir;
+        if (std::fabs(n[0] * d[0] + n[1] * d[1] + n[2] * d[2]) < 1e-9) throw Error("the " + word + " runs alongside " + upTo + " and never meets it: pick a face across its way");
+        const auto [u, v] = squareTo(n);
+        const V3 lo = xyz(bx.CornerMin()), hi = xyz(bx.CornerMax());
+        const V3 o = {(lo[0] + hi[0]) / 2, (lo[1] + hi[1]) / 2, (lo[2] + hi[2]) / 2};
+        const double off = (o[0] - g.gorigin[0]) * n[0] + (o[1] - g.gorigin[1]) * n[1] + (o[2] - g.gorigin[2]) * n[2];
+        auto at = [&, u = u, v = v](double a, double b) {
+          V3 q;
+          for (size_t i = 0; i < 3; i++) q[i] = o[i] - off * n[i] + 4 * len * (a * u[i] + b * v[i]);
+          return q;
+        };
+        sheet = polygonFace({at(-1, -1), at(1, -1), at(1, 1), at(-1, 1)});
+      } else if (g.gtype == "axis" && g.radius) {
+        const V3 base = {g.gorigin[0] - 4 * len * g.gdir[0], g.gorigin[1] - 4 * len * g.gdir[1], g.gorigin[2] - 4 * len * g.gdir[2]};
+        const TopoDS_Shape cyl = BRepPrimAPI_MakeCylinder(gp_Ax2(pnt(base), dir(g.gdir)), g.radius, 8 * len, 2 * M_PI).Shape();
+        for (const auto& f : unique(cyl, TopAbs_FACE)) if (surfaceOf(f) == GeomAbs_Cylinder) { sheet = f; break; }
+      } else if (faces.size() == 1) sheet = faces[0];
+      else throw Error(upTo + " is " + std::to_string(faces.size()) + " faces now: pick one flat or round face");
+      NCollection_List<TopoDS_Shape> args, tls;
+      args.Append(pr.solid);
+      tls.Append(sheet);
+      auto sp = std::make_unique<BRepAlgoAPI_Splitter>();
+      sp->SetArguments(args);
+      sp->SetTools(tls);
+      sp->Build(Message_ProgressRange());
+      op = std::move(sp);
+      missed = "it doesn't reach " + upTo + ": that face isn't in front of the whole profile that way (reverse it, or pick another face)";
+    }
+    if (!op->IsDone()) throw Error("the " + word + " couldn't be cut where it meets " + (next ? "the next face" : upTo));
+    const TopoDS_Shape outS = op->Shape();
+    const Names nm = remap(op.get(), own, outS);
+    auto hasRole = [&](const TopoDS_Shape& x, const char* k) {
+      const ShapeSet& fs = index(x, TopAbs_FACE);
+      if (const Name* n = nm.get(k)) for (const auto& f : n->faces) if (fs.has(f)) return true;
+      return false;
+    };
+    Shapes kept;
+    for (const auto& x : unique(outS, TopAbs_SOLID)) if (hasRole(x, "start ")) kept.push_back(x);
+    if (kept.empty()) throw Error(sign == 1 ? "there's no gap to fill: the sketch is already inside the body that way (reverse it)" : "there's no material at the sketch that way (reverse it, or give a length)");
+    for (const auto& x : kept) if (hasRole(x, "end ")) throw Error(missed);
+    TopoDS_Shape solid = kept[0];
+    if (kept.size() > 1) {
+      TopoDS_Compound comp;
+      BRep_Builder bb;
+      bb.MakeCompound(comp);
+      for (const auto& x : kept) bb.Add(comp, x);
+      solid = comp;
+    }
+    const ShapeSet all = index(solid, TopAbs_FACE);
+    ShapeSet known;
+    std::vector<Named> named;
+    for (const auto& n : sideNames(nm)) {
+      Shapes fs;
+      for (const auto& f : n.faces) if (all.has(f)) fs.push_back(f);
+      if (n.role == "end" || fs.empty()) continue;
+      for (const auto& f : fs) known.add(f);
+      named.push_back({n.role, n.element, fs});
+    }
+    Shapes ends;
+    for (const auto& f : all.list()) if (!known.has(f)) ends.push_back(f);
+    if (!ends.empty()) named.push_back({"end", "", ends});
+    return {solid, named, pr.regions};
+  }
+
+  /** The body's faces by ref, each once ("Invalid face link", as a direct edit and occt-worker.ts `facesOfRefs` say it). */
+  Shapes faceLinks(const std::vector<std::string>& refs, const Names& names) {
+    Shapes picked;
+    for (const auto& ref : refs) {
+      const Name* n = names.get(ref);
+      if (!n || n->faces.empty()) throw Error("Invalid face link: " + ref + " (no face of the body has that name now)");
+      for (const auto& f : n->faces) {
+        bool dup = false;
+        for (const auto& x : picked) if (x.IsSame(f)) { dup = true; break; }
+        if (!dup) picked.push_back(f);
+      }
+    }
+    return picked;
+  }
+
+  static qjson::Value vecValue(const V3& v) {
+    qjson::Value a;
+    a.kind = qjson::Value::Array;
+    for (const double x : v) { qjson::Value n; n.kind = qjson::Value::Number; n.n = x; a.a.push_back(n); }
+    return a;
+  }
+  static void put(qjson::Value& o, const std::string& k, qjson::Value v) {
+    if (!o.o.count(k)) o.keys.push_back(k);
+    o.o[k] = std::move(v);
+  }
+  /** `{origin, dir | normal}` as a value, so a step can carry a picked axis or plane like a given one. */
+  static qjson::Value frameValue(const std::pair<V3, V3>& f, const char* k) {
+    qjson::Value o;
+    o.kind = qjson::Value::Object;
+    put(o, "origin", vecValue(f.first));
+    put(o, k, vecValue(f.second));
+    return o;
+  }
+
+  /** The plane of a picked flat face (occt-worker.ts `pickedPlane`). */
+  std::pair<V3, V3> pickedPlane(const std::string& ref, const Names& names) {
+    const Desc g = geometryOfFaces(faceLinks({ref}, names)).second;
+    if (g.gtype != "plane") throw Error(ref + " isn't flat, so it gives no plane: pick a flat face");
+    return {g.gorigin, g.gdir};
+  }
+
+  /** The axis of a picked round face or edge, else the given one (occt-worker.ts `pickedAxis`). */
+  std::optional<std::pair<V3, V3>> pickedAxis(const qjson::Value& st, const Names& names, const TopoDS_Shape& cur) {
+    const std::string ref = strOf(st, "axisRef");
+    const qjson::Value* pick = st.get("axisEdge");
+    if (pick && pick->kind != qjson::Value::Object) pick = nullptr;
+    if (ref.empty() && !pick) {
+      const qjson::Value* a = st.get("axis");
+      if (!a || a->kind != qjson::Value::Object) return std::nullopt;
+      return std::make_pair(v3(a->get("origin")), v3(a->get("dir")));
+    }
+    if (cur.IsNull()) throw Error("there is no body yet to take the axis from");
+    if (!ref.empty()) {
+      const Desc g = geometryOfFaces(faceLinks({ref}, names)).second;
+      if (g.gtype != "axis") throw Error(ref + " isn't round, so it has no axis: pick a round face (a hole, a boss) or an edge");
+      return std::make_pair(g.gorigin, g.gdir);
+    }
+    const Picked picked = edgesOf(*pick, names, cur);
+    std::optional<std::pair<V3, V3>> out;
+    for (const auto& e : picked.edges) {
+      BRepAdaptor_Curve c(TopoDS::Edge(e));
+      V3 origin, d;
+      if (c.GetType() == GeomAbs_Line) {
+        origin = xyz(c.Value(c.FirstParameter()));
+        const V3 q = xyz(c.Value(c.LastParameter()));
+        d = {q[0] - origin[0], q[1] - origin[1], q[2] - origin[2]};
+      } else if (c.GetType() == GeomAbs_Circle) {
+        const gp_Circ circ = c.Circle();
+        origin = xyz(circ.Location());
+        d = xyz(circ.Axis().Direction());
+      } else throw Error("the picked edge is neither straight nor round, so it gives no axis");
+      const double l = jshypot({d[0], d[1], d[2]});
+      for (double& x : d) x = x / l;
+      const double m = std::max({std::fabs(d[0]), std::fabs(d[1]), std::fabs(d[2])});
+      for (const double x : V3(d)) if (std::fabs(x) > m - 1e-9) { if (x < 0) for (double& y : d) y = -y; break; }
+      if (!out) out = std::make_pair(origin, d);
+      else {
+        const V3 v = {origin[0] - out->first[0], origin[1] - out->first[1], origin[2] - out->first[2]};
+        const V3 od = out->second;
+        const double along = v[0] * od[0] + v[1] * od[1] + v[2] * od[2];
+        const double off = jshypot({v[0] - along * od[0], v[1] - along * od[1], v[2] - along * od[2]});
+        if (off > 1e-6 || jshypot({d[0] - od[0], d[1] - od[1], d[2] - od[2]}) > 1e-6)
+          throw Error("that pick is " + std::to_string(picked.edges.size()) + " edges with different axes: pick one edge");
+      }
+    }
+    if (!out) throw Error("that pick has no edge to turn about");
+    return out;
+  }
+  /** A turned feature's axis: given, or picked on the body (occt-worker.ts `axisOf`). */
+  std::pair<V3, V3> axisOf(const qjson::Value& st, const Names& names, const TopoDS_Shape& cur) {
+    const auto a = pickedAxis(st, names, cur);
+    if (!a) throw Error("it needs an axis to turn about");
+    return *a;
+  }
+  /** The step with its axis found (for `revolve` and `surfaceStep`, which read `axis`). */
+  qjson::Value withAxis(const qjson::Value& st, const Names& names, const TopoDS_Shape& cur) {
+    qjson::Value x = st;
+    put(x, "axis", frameValue(axisOf(st, names, cur), "dir"));
+    return x;
+  }
+
+  static bool isBodyOp(const std::string& op) { return op == "move-body" || op == "rotate-body" || op == "scale-body" || op == "mirror-body"; }
+  /** The move of a whole-body direct edit (occt-worker.ts `bodyMove`). */
+  gp_Trsf bodyMove(const qjson::Value& p, const Names& names, const TopoDS_Shape& cur) {
+    const std::string op = strOf(p, "op");
+    gp_Trsf tr;
+    if (op == "move-body") { const V3 b = v3(p.get("by")); tr.SetTranslation(gp_Vec(b[0], b[1], b[2])); }
+    else if (op == "rotate-body") {
+      const auto ax = axisOf(p, names, cur);
+      tr.SetRotation(gp_Ax1(pnt(ax.first), dir(ax.second)), (num(p, "angle") * M_PI) / 180);
+    } else if (op == "scale-body") tr.SetScale(pnt(has(p, "about") ? v3(p.get("about")) : V3{0, 0, 0}), num(p, "factor"));
+    else {
+      const std::string ref = strOf(p, "planeRef");
+      const qjson::Value* pl = p.get("plane");
+      const std::pair<V3, V3> at = !ref.empty() ? pickedPlane(ref, names) : std::make_pair(v3(pl->get("origin")), v3(pl->get("normal")));
+      tr.SetMirror(gp_Ax2(pnt(at.first), dir(at.second)));
+    }
+    return tr;
+  }
+  /** A shape moved by `tr`, and where each of its faces went (occt-worker.ts `movedWith`). */
+  struct Moved {
+    TopoDS_Shape shape;
+    std::shared_ptr<BRepBuilderAPI_Transform> mt;
+    ShapeSet faces;
+    Shapes to(const Shapes& fs) const {
+      Shapes out;
+      for (const auto& f : fs) if (const TopoDS_Shape* x = faces.get(mt->ModifiedShape(f))) out.push_back(*x);
+      return out;
+    }
+    Names to(const Names& names) const {
+      Names out;
+      for (const auto& [n, v] : names.v) out.set(n, Name{v.feature, to(v.faces)});
+      return out;
+    }
+  };
+  Moved movedWith(const TopoDS_Shape& s, const gp_Trsf& tr) {
+    Moved m;
+    m.mt = std::make_shared<BRepBuilderAPI_Transform>(s, tr, true, false);
+    if (!m.mt->IsDone()) throw Error("the body couldn't be moved");
+    m.shape = m.mt->Shape();
+    if (count(m.shape, TopAbs_SOLID) && gprops(m.shape, 'v') < 0) m.shape = m.shape.Reversed();
+    m.faces = index(m.shape, TopAbs_FACE);
+    return m;
+  }
+
+  // ── Why it failed, by name (occt-worker.ts `faceLabel`, `edgeLabel`, `culprits`, `outline`; Niulang 0240) ──
+  std::string faceLabel(const TopoDS_Shape& f, const Names& names) {
+    for (const auto& [n, v] : names.v) for (const auto& x : v.faces) if (x.IsSame(f)) return n;
+    return "the face at " + at3(xyz(gp(f, 'a').CentreOfMass()));
+  }
+  std::string edgeLabel(const TopoDS_Shape& e, const Names& names, const TopoDS_Shape& solid) {
+    BRepAdaptor_Curve c(TopoDS::Edge(e));
+    const std::string mid = at3(xyz(c.Value((c.FirstParameter() + c.LastParameter()) / 2)));
+    std::vector<std::string> by;
+    for (const auto& f : unique(solid, TopAbs_FACE)) if (index(f, TopAbs_EDGE).has(e)) by.push_back(faceLabel(f, names));
+    if (by.size() == 2 && by[0] != by[1]) return "the edge between " + by[0] + " and " + by[1] + ", at " + mid;
+    return !by.empty() ? "an edge of " + by[0] + ", at " + mid : "the edge at " + mid;
+  }
+  template <class T> struct Culprits {
+    std::vector<T> bad;
+    bool alone = false;
+    double fits = 0, fails = 1;
+  };
+  template <class T> Culprits<T> culprits(const std::vector<T>& items, double asked, const std::function<bool(const std::vector<T>&, double)>& works) {
+    Culprits<T> c;
+    c.bad = items;
+    c.alone = items.size() == 1;
+    if (items.size() > 1 && items.size() <= 24) {
+      std::vector<T> b;
+      for (const auto& x : items) if (!works({x}, 1)) b.push_back(x);
+      if (!b.empty()) { c.bad = b; c.alone = true; }
+      else
+        for (size_t k = 2; k <= items.size(); k++)
+          if (!works(std::vector<T>(items.begin(), items.begin() + static_cast<long>(k)), 1)) { c.bad = {items[k - 1]}; break; }
+    }
+    int lo = 0, hi = 16;
+    while (hi - lo > 1) {
+      const int m = (lo + hi) >> 1;
+      if (works(items, m / 16.0)) lo = m; else hi = m;
+    }
+    c.fits = lo / 16.0;
+    c.fails = hi / 16.0;
+    // Even a sixteenth too much: halved on down to about 0.01 of the size asked for.
+    while (c.fits == 0 && c.fails > std::ldexp(1.0, -20) && (c.fails * std::fabs(asked)) / 2 >= 0.01) {
+      if (works(items, c.fails / 2)) c.fits = c.fails / 2; else c.fails /= 2;
+    }
+    if (c.fits != 0 && lo == 0)
+      for (int k = 0; k < 3; k++) { const double m = (c.fits + c.fails) / 2; if (works(items, m)) c.fits = m; else c.fails = m; }
+    return c;
+  }
+  Shapes outline(const Shapes& fs) {
+    Shapes out;
+    for (const auto& f : fs) for (const auto& e : unique(f, TopAbs_EDGE)) if (out.size() < 200) out.push_back(e);
+    return out;
+  }
 
   // ── imported STEPs, unify, thicken, face fillets (occt-worker.ts `interior`, `distance`, `unify`, `seedNames`, …) ──
 
@@ -1944,18 +2439,137 @@ class Engine {
     }
     return out;
   }
+  // ── hlr's cuts (occt-hlr.ts `cutTool`, `faceEdges`, `cutShapes`; Niulang 0245) ──
+  struct HCut { V3 origin{}, normal{}; std::vector<P2> inside; bool hasInside = false; };
+  struct HCutFace { size_t cut, shape; TopoDS_Shape face; };
+  static V3 hunit(const V3& a) {
+    const double l = jshypot({a[0], a[1], a[2]});
+    if (!(l > 0)) throw Error("a view's or a cut's direction can't be zero");
+    return {a[0] / l, a[1] / l, a[2] / l};
+  }
+  static V3 hcross(const V3& a, const V3& b) { return {a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]}; }
+  /** The cut's face on its plane, and the prism over it that is taken away (out past the shape's box). */
+  std::pair<TopoDS_Face, TopoDS_Shape> cutTool(const TopoDS_Shape& s, const HCut& c, const V3& dir, const V3& xDir) {
+    const V3 n = hunit(c.normal);
+    Bnd_Box box;
+    BRepBndLib::Add(s, box, false);
+    const gp_Pnt a = box.CornerMin(), b = box.CornerMax();
+    const V3 lo{a.X(), a.Y(), a.Z()}, hi{b.X(), b.Y(), b.Z()};
+    const V3 mid{(lo[0] + hi[0]) / 2, (lo[1] + hi[1]) / 2, (lo[2] + hi[2]) / 2};
+    const double D = jshypot({hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2]}) + 1;
+    const double w = dot3({mid[0] - c.origin[0], mid[1] - c.origin[1], mid[2] - c.origin[2]}, n);
+    std::vector<V3> pts;
+    if (c.hasInside) {
+      if (c.inside.size() < 3) throw Error("a broken-out section needs an outline of at least three points");
+      const V3 x = hunit(xDir), y = hcross(hunit(dir), x);
+      if (dot3(n, hunit(dir)) < 1 - 1e-9) throw Error("a broken-out section is cut along the view's own direction");
+      const double k = dot3(c.origin, n);
+      for (const auto& q : c.inside) pts.push_back({q[0] * x[0] + q[1] * y[0] + k * n[0], q[0] * x[1] + q[1] * y[1] + k * n[1], q[0] * x[2] + q[1] * y[2] + k * n[2]});
+    } else {
+      const V3 s0 = std::fabs(n[2]) < 0.9 ? V3{0, 0, 1} : V3{1, 0, 0};
+      const V3 x = hunit(hcross(s0, n)), y = hcross(n, x);
+      const V3 o{mid[0] - w * n[0], mid[1] - w * n[1], mid[2] - w * n[2]};
+      for (const auto& q : {P2{-D, -D}, P2{D, -D}, P2{D, D}, P2{-D, D}}) pts.push_back({o[0] + q[0] * x[0] + q[1] * y[0], o[1] + q[0] * x[1] + q[1] * y[1], o[2] + q[0] * x[2] + q[1] * y[2]});
+    }
+    const TopoDS_Face face = polygonFace(pts);
+    const double L = std::max(w, 0.0) + D;
+    return {face, BRepPrimAPI_MakePrism(face, gp_Vec(n[0] * L, n[1] * L, n[2] * L), false, true).Shape()};
+  }
+  static bool hasFace(const TopoDS_Shape& s) { return TopExp_Explorer(s, TopAbs_FACE, TopAbs_SHAPE).More(); }
+  /** Each edge of the cut faces as a polyline in the view's 2D (sampled as `linesOf` samples lines). */
+  static std::vector<std::vector<P2>> faceEdges(const TopoDS_Shape& s, const V3& dir, const V3& xDir) {
+    const V3 x = hunit(xDir), y = hcross(hunit(dir), x);
+    std::vector<std::vector<P2>> out;
+    for (TopExp_Explorer ex(s, TopAbs_EDGE, TopAbs_SHAPE); ex.More(); ex.Next()) {
+      BRepAdaptor_Curve c(TopoDS::Edge(ex.Current()));
+      const double t0 = c.FirstParameter(), t1 = c.LastParameter();
+      const GeomAbs_CurveType ty = c.GetType();
+      const int n = ty == GeomAbs_Line ? 1 : ty == GeomAbs_Circle ? std::max(8, static_cast<int>(std::ceil(((t1 - t0) / (2 * M_PI)) * 64))) : 48;
+      std::vector<P2> pts;
+      for (int i = 0; i <= n; i++) {
+        const gp_Pnt p = c.Value(t0 + ((t1 - t0) * i) / n);
+        const V3 q{p.X(), p.Y(), p.Z()};
+        pts.push_back({r4(dot3(q, x)), r4(dot3(q, y))});
+      }
+      out.push_back(pts);
+    }
+    return out;
+  }
+  /** The shape's own flat faces that lie in the cut's plane (occt-hlr.ts `facesInPlane`); null when it has none. */
+  static TopoDS_Shape facesInPlane(const TopoDS_Shape& s, const HCut& c) {
+    const V3 n = hunit(c.normal);
+    BRep_Builder b;
+    TopoDS_Compound all;
+    for (TopExp_Explorer ex(s, TopAbs_FACE, TopAbs_SHAPE); ex.More(); ex.Next()) {
+      BRepAdaptor_Surface ad(TopoDS::Face(ex.Current()), true);
+      if (ad.GetType() != GeomAbs_Plane) continue;
+      const gp_Pln pl = ad.Plane();
+      const gp_Dir d = pl.Axis().Direction();
+      const gp_Pnt p = pl.Location();
+      if (std::fabs(dot3({d.X(), d.Y(), d.Z()}, n)) < 1 - 1e-9 || std::fabs(dot3({p.X() - c.origin[0], p.Y() - c.origin[1], p.Z() - c.origin[2]}, n)) > 1e-5) continue;
+      if (all.IsNull()) b.MakeCompound(all);
+      b.Add(all, ex.Current());
+    }
+    return all;
+  }
+  /** The shapes with a view's cuts taken away, and the material each cut goes through. */
+  std::pair<Shapes, std::vector<HCutFace>> cutShapes(const Shapes& shapes, const std::vector<HCut>& cuts, const V3& dir, const V3& xDir) {
+    Shapes kept;
+    std::vector<HCutFace> found;
+    for (size_t i = 0; i < shapes.size(); i++) {
+      TopoDS_Shape s = shapes[i];
+      std::vector<HCutFace> mine;
+      for (size_t k = 0; k < cuts.size(); k++) {
+        if (!hasFace(s)) continue;
+        const auto [face, prism] = cutTool(s, cuts[k], dir, xDir);
+        BRepAlgoAPI_Common com(face, s, Message_ProgressRange());
+        BRepAlgoAPI_Cut rest(s, prism, Message_ProgressRange());
+        if (!com.IsDone() || !rest.IsDone()) throw Error("the section couldn't be cut (OCCT's boolean failed)");
+        for (auto& m : mine) m.face = BRepAlgoAPI_Cut(m.face, prism, Message_ProgressRange()).Shape();
+        const TopoDS_Shape touched = facesInPlane(shapes[i], cuts[k]);
+        mine.push_back({k, i, touched.IsNull() ? com.Shape() : BRepAlgoAPI_Cut(com.Shape(), touched, Message_ProgressRange()).Shape()});
+        s = rest.Shape();
+      }
+      found.insert(found.end(), mine.begin(), mine.end());
+      if (hasFace(s)) kept.push_back(s);
+    }
+    return {kept, found};
+  }
+  void cutFacesOut(std::string& o, const std::vector<HCutFace>& faces, const V3& dir, const V3& xDir) {
+    o += ",\"faces\":[";
+    bool first = true;
+    for (const auto& f : faces) {
+      if (!hasFace(f.face)) continue;
+      if (!first) o += ',';
+      first = false;
+      o += "{\"cut\":"; qjson::num(o, static_cast<double>(f.cut));
+      o += ",\"shape\":"; qjson::num(o, static_cast<double>(f.shape));
+      o += ",\"area\":"; qjson::num(o, r4(gprops(f.face, 'a')));
+      o += ",\"edges\":[";
+      const auto edges = faceEdges(f.face, dir, xDir);
+      for (size_t i = 0; i < edges.size(); i++) {
+        if (i) o += ',';
+        o += '[';
+        for (size_t k = 0; k < edges[i].size(); k++) { if (k) o += ','; o += '['; qjson::num(o, edges[i][k][0]); o += ','; qjson::num(o, edges[i][k][1]); o += ']'; }
+        o += ']';
+      }
+      o += "]}";
+    }
+    o += ']';
+  }
+  static TopoDS_Shape together(const Shapes& list) {
+    if (list.size() == 1) return list[0];
+    BRep_Builder b;
+    TopoDS_Compound c;
+    b.MakeCompound(c);
+    for (const auto& s : list) b.Add(c, s);
+    return c;
+  }
   void hlr(std::string& o, const qjson::Value& params) {
     const auto t0 = std::chrono::steady_clock::now();
     Shapes ss;
     if (const qjson::Value* sv = params.get("shapes")) for (const auto& x : sv->a) ss.push_back(shape(x.isString() ? x.s : "undefined"));
-    TopoDS_Shape sh = ss.empty() ? TopoDS_Shape() : ss[0];
-    if (ss.size() > 1) {
-      BRep_Builder b;
-      TopoDS_Compound comp;
-      b.MakeCompound(comp);
-      for (const auto& x : ss) b.Add(comp, x);
-      sh = comp;
-    }
+    const TopoDS_Shape whole = ss.empty() ? TopoDS_Shape() : together(ss);
     const bool hidden = boolOf(params, "hidden");
     const qjson::Value* sm = params.get("smooth");
     const bool smooth = !(sm && sm->kind == qjson::Value::Bool && !sm->b);
@@ -1963,9 +2577,35 @@ class Engine {
     bool firstView = true;
     if (const qjson::Value* views = params.get("views"))
       for (const auto& v : views->a) {
+        const V3 d = v3(v.get("dir")), xd = v3(v.get("xDir"));
+        std::vector<HCut> cuts;
+        if (const qjson::Value* cv = v.get("cuts"))
+          for (const auto& c : cv->a) {
+            HCut h;
+            h.origin = v3(c.get("origin"));
+            h.normal = v3(c.get("normal"));
+            if (const qjson::Value* in = c.get("inside")) { h.hasInside = true; for (const auto& q : in->a) h.inside.push_back({q.a.at(0).n, q.a.at(1).n}); }
+            cuts.push_back(h);
+          }
+        TopoDS_Shape sh = whole;
+        std::vector<HCutFace> cutFaces;
+        if (!cuts.empty()) {
+          auto [kept, found] = cutShapes(ss, cuts, d, xd);
+          cutFaces = std::move(found);
+          if (kept.empty()) { // the cut took everything away
+            if (!firstView) o += ',';
+            firstView = false;
+            o += "{\"id\":";
+            qjson::str(o, strOf(v, "id"));
+            o += ",\"lines\":[],\"box\":[[0,0],[0,0]]";
+            cutFacesOut(o, cutFaces, d, xd);
+            o += '}';
+            continue;
+          }
+          sh = together(kept);
+        }
         occ::handle<HLRBRep_Algo> algo = new HLRBRep_Algo();
         algo->Add(sh, 0);
-        const V3 d = v3(v.get("dir")), xd = v3(v.get("xDir"));
         const gp_Ax2 ax(gp_Pnt(0, 0, 0), gp_Dir(d[0], d[1], d[2]), gp_Dir(xd[0], xd[1], xd[2]));
         algo->Projector(HLRAlgo_Projector(ax));
         algo->Update();
@@ -2010,6 +2650,7 @@ class Engine {
         o += "],\"box\":";
         if (kept.empty()) o += "[[0,0],[0,0]]";
         else { o += "[["; qjson::num(o, x0); o += ','; qjson::num(o, y0); o += "],["; qjson::num(o, x1); o += ','; qjson::num(o, y1); o += "]]"; }
+        if (!cuts.empty()) cutFacesOut(o, cutFaces, d, xd);
         o += '}';
       }
     o += "],\"ms\":";
@@ -2145,19 +2786,36 @@ class Engine {
     if (best < 0 || bd > 1e-4) return "";
     return centroids[static_cast<size_t>(best)].id;
   }
-  /** A sweep (Niulang D0147): the profile's one region along the path (or a helix), BRepOffsetAPI_MakePipe. */
-  std::pair<TopoDS_Shape, std::vector<Named>> sweep(const PSketch& profile, const PSketch* path, const qjson::Value* helix) {
+  /**
+   * A sweep (Niulang D0147, 0241): the profile's one region along the path (or a helix), BRepOffsetAPI_MakePipe. `st`: its
+   * `spine` as the host found it (src/native-prep.ts): the elements in order and the way they run, a curve through points,
+   * whether the path turns sharply (`corner`), or a whole `skin` when it twists, grows or follows a guide.
+   */
+  std::pair<TopoDS_Shape, std::vector<Named>> sweep(const PSketch& profile, const qjson::Value& st) {
+    if (has(st, "error")) throw Error(strOf(st, "error"));
+    if (has(st, "skin")) return skinSolid(*st.get("skin"), "Sweep");
     auto [face, regionFaces] = profileFace(profile, 0);
     if (regionFaces.size() != 1) throw Error("Sweep: the profile must be one closed region");
+    if (has(st, "spineError")) throw Error(strOf(st, "spineError"));
     TopoDS_Wire spine;
-    if (helix) spine = helixWire(*helix);
+    const qjson::Value* helix = st.get("helix");
+    if (helix && helix->kind == qjson::Value::Object) spine = helixWire(*helix);
+    else if (const qjson::Value* c = st.get("curve"); c && c->kind == qjson::Value::Object) spine = BRepBuilderAPI_MakeWire(BRepBuilderAPI_MakeEdge(bspline(*c->get("poles"), c->get("knots"), c->get("mults"))).Edge()).Wire();
     else {
-      if (!path) throw Error("Sweep: a path sketch or a helix is needed");
-      path->framed();
+      std::vector<PSketch> paths;
+      for (const auto& x : st.get("spine")->a) { paths.push_back(readSketch(&x)); paths.back().framed(); }
       BRepBuilderAPI_MakeWire mw;
-      for (const auto& e : path->el) mw.Add(edgeOf(*path, e, 0));
+      if (const qjson::Value* order = st.get("order"); order && order->kind == qjson::Value::Array) {
+        for (const auto& x : order->a) {
+          const PSketch& p = paths.at(static_cast<size_t>(x.a.at(0).n));
+          const TopoDS_Edge e = edgeOf(p, p.el.at(static_cast<size_t>(x.a.at(1).n)), 0);
+          mw.Add(x.a.at(2).b ? TopoDS::Edge(e.Reversed()) : e);
+          if (!mw.IsDone()) throw Error("Sweep: the path's lines and arcs must join end to end");
+        }
+      } else for (const auto& e : paths.at(0).el) mw.Add(edgeOf(paths[0], e, 0));
       if (!mw.IsDone()) throw Error("Sweep: the path's lines and arcs must join end to end");
       spine = mw.Wire();
+      if (boolOf(st, "corner")) return mitred(profile, spine, face);
     }
     BRepOffsetAPI_MakePipe mk(spine, face);
     mk.Build(Message_ProgressRange());
@@ -2182,16 +2840,25 @@ class Engine {
     }
     return {solid, named};
   }
-  /** A loft (Niulang D0145) through the sections' outer wires, BRepOffsetAPI_ThruSections. */
-  std::pair<TopoDS_Shape, std::vector<Named>> loft(const std::vector<PSketch>& sks, bool ruled, bool closed) {
-    if (sks.size() < 2) throw Error("Loft: at least two sections are needed");
+  /**
+   * A loft (Niulang D0145, 0241) through the sections' outer wires, BRepOffsetAPI_ThruSections. `st.points`: which sections
+   * are one point; `st.skin`: the sides worked out by the host when it has guides or square ends.
+   */
+  std::pair<TopoDS_Shape, std::vector<Named>> loft(const std::vector<PSketch>& sks, const qjson::Value& st) {
+    if (has(st, "error")) throw Error(strOf(st, "error"));
+    if (has(st, "skin")) return skinSolid(*st.get("skin"), "Loft");
+    const bool ruled = boolOf(st, "ruled"), closed = boolOf(st, "closed");
     BRepOffsetAPI_ThruSections mk(true, ruled, 1e-6);
     TopoDS_Wire firstWire;
+    size_t named0 = 0;  // the first section with an outline: its elements name the sides
+    const auto& points = st.get("points")->a;
     for (size_t i = 0; i < sks.size(); i++) {
+      // A section that is one point: the sides come together there (AddVertex; Niulang 0241).
+      if (points.at(i).kind == qjson::Value::Array) { mk.AddVertex(BRepBuilderAPI_MakeVertex(pnt(v3(&points[i]))).Vertex()); continue; }
       auto [face, regionFaces] = profileFace(sks[i], 0);
       if (regionFaces.size() != 1) throw Error("Loft: section " + std::to_string(i + 1) + " (" + sks[i].title + ") must be one closed profile");
       const TopoDS_Wire w = BRepTools::OuterWire(TopoDS::Face(face));
-      if (i == 0) firstWire = w;
+      if (firstWire.IsNull()) { firstWire = w; named0 = i; }
       mk.AddWire(w);
     }
     if (closed) mk.AddWire(firstWire);
@@ -2209,7 +2876,7 @@ class Engine {
         if (!xs.empty()) named.push_back({role, "", xs});
       }
     }
-    const auto centroids = elementsAt(sks[0], 0);
+    const auto centroids = elementsAt(sks[named0], 0);
     for (const auto& edge : unique(firstWire, TopAbs_EDGE)) {
       const std::string id = elementNear(centroids, edge);
       if (id.empty()) continue;
@@ -2463,6 +3130,659 @@ class Engine {
     const V3 start = startAt >= 0 && tail == &ends[first].first ? ends[first].second : head;
     return {mw.Wire(), near3(start, *tail), ordered};
   }
+
+  // ── Freer shapes (occt-worker.ts, same names; Niulang 0241): the numbers of a skin, a path or an outline come worked out
+  // by the host (src/native-prep.ts, @niulang/core skin.ts) ──
+
+  static std::vector<double> nums(const qjson::Value* v) {
+    std::vector<double> out;
+    if (v) for (const auto& x : v->a) out.push_back(x.n);
+    return out;
+  }
+  static NCollection_Array1<double> reals(const std::vector<double>& xs) {
+    NCollection_Array1<double> a(1, static_cast<int>(xs.size()));
+    for (size_t i = 0; i < xs.size(); i++) a.SetValue(static_cast<int>(i) + 1, xs[i]);
+    return a;
+  }
+  static NCollection_Array1<int> ints(const std::vector<double>& xs) {
+    NCollection_Array1<int> a(1, static_cast<int>(xs.size()));
+    for (size_t i = 0; i < xs.size(); i++) a.SetValue(static_cast<int>(i) + 1, static_cast<int>(xs[i]));
+    return a;
+  }
+  /** A cubic B-spline curve from its numbers. */
+  static occ::handle<Geom_BSplineCurve> bspline(const qjson::Value& poles, const qjson::Value* knots, const qjson::Value* mults) {
+    NCollection_Array1<gp_Pnt> P(1, static_cast<int>(poles.a.size()));
+    for (size_t i = 0; i < poles.a.size(); i++) P.SetValue(static_cast<int>(i) + 1, pnt(v3(&poles.a[i])));
+    return new Geom_BSplineCurve(P, reals(nums(knots)), ints(nums(mults)), 3, false);
+  }
+
+  /** The solid of sides worked out in numbers (occt-worker.ts `skinSolid`). */
+  std::pair<TopoDS_Shape, std::vector<Named>> skinSolid(const qjson::Value& skin, const std::string& words) {
+    struct Piece { std::string role, element; TopoDS_Shape face; };
+    std::vector<Piece> pieces;
+    const auto& patches = skin.get("patches")->a;
+    for (const auto& p : patches) {
+      const auto& rows = p.get("poles")->a;
+      const int nu = static_cast<int>(rows.at(0).a.size()), nv = static_cast<int>(rows.size());
+      NCollection_Array2<gp_Pnt> P(1, nu, 1, nv);
+      for (int j = 0; j < nv; j++) for (int i = 0; i < nu; i++) P.SetValue(i + 1, j + 1, pnt(v3(&rows[static_cast<size_t>(j)].a[static_cast<size_t>(i)])));
+      const auto uk = nums(p.get("uKnots")), vk = nums(p.get("vKnots"));
+      const std::string el = strOf(p, "element");
+      occ::handle<Geom_BSplineSurface> surf = new Geom_BSplineSurface(P, reals(uk), reals(vk), ints(nums(p.get("uMults"))), ints(nums(p.get("vMults"))), 3, 3, false, false);
+      BRepBuilderAPI_MakeFace mf(surf, uk.front(), uk.back(), vk.front(), vk.back(), 1e-7);
+      if (!mf.IsDone()) throw Error(words + ": the side" + (el.empty() ? "" : " of " + el) + " couldn't be made");
+      pieces.push_back({"side", el, mf.Face()});
+    }
+    const int loops = static_cast<int>(num(skin, "loops"));
+    for (const std::string role : {"start", "end"}) {
+      const qjson::Value* cap = skin.get(role.c_str());
+      if (!cap || cap->kind != qjson::Value::Object) continue;
+      std::vector<TopoDS_Wire> wires;
+      for (int k = 0; k < loops; k++) {
+        BRepBuilderAPI_MakeWire mw;
+        for (const auto& p : patches) {
+          if (static_cast<int>(num(p, "loop")) != k) continue;
+          const auto& rows = p.get("poles")->a;
+          mw.Add(BRepBuilderAPI_MakeEdge(bspline(role == "start" ? rows.front() : rows.back(), p.get("uKnots"), p.get("uMults"))).Edge());
+        }
+        if (!mw.IsDone()) throw Error(words + ": the outline at the " + role + " doesn't close");
+        wires.push_back(mw.Wire());
+      }
+      BRepBuilderAPI_MakeFace mf(gp_Pln(pnt(v3(cap->get("origin"))), dir(v3(cap->get("normal")))), wires.at(0), true);
+      for (size_t i = 1; i < wires.size(); i++) mf.Add(wires[i]);
+      if (!mf.IsDone()) throw Error(words + ": the flat " + role + " couldn't be made");
+      pieces.push_back({role, "", mf.Face()});
+    }
+    BRepBuilderAPI_Sewing sew(1e-5, true, true, true, false);
+    for (const auto& p : pieces) sew.Add(p.face);
+    sew.Perform(Message_ProgressRange());
+    const TopoDS_Shape sewed = sew.SewedShape();
+    const Shapes shells = sewed.IsNull() ? Shapes{} : unique(sewed, TopAbs_SHELL);
+    const int open = sew.NbFreeEdges();
+    if (shells.size() != 1 || open > 0) throw Error(words + ": the sides don't close into a solid (" + std::to_string(open) + " open edge" + (open == 1 ? "" : "s") + "); they may run into each other");
+    TopoDS_Shape solid = ShapeFix_Solid().SolidFromShell(TopoDS::Shell(shells[0]));
+    if (gprops(solid, 'v') < 0) solid = solid.Reversed();
+    Names named;
+    const ShapeSet& faces = index(solid, TopAbs_FACE);
+    for (const auto& p : pieces) {
+      const TopoDS_Shape* f = faces.get(sew.IsModifiedSubShape(p.face) ? sew.ModifiedSubShape(p.face) : sew.IsModified(p.face) ? sew.Modified(p.face) : p.face);
+      if (!f) continue;
+      const std::string k = p.role + " " + p.element;
+      if (Name* had = named.get(k)) had->faces.push_back(*f);
+      else named.set(k, Name{"", {*f}});
+    }
+    return {solid, sideNames(named)};
+  }
+
+  /** A sweep round sharp corners, mitred (occt-worker.ts `mitred`). */
+  std::pair<TopoDS_Shape, std::vector<Named>> mitred(const PSketch& profile, const TopoDS_Wire& spine, const TopoDS_Shape& face) {
+    const auto centroids = elementsAt(profile, 0);
+    const TopoDS_Wire outer = BRepTools::OuterWire(TopoDS::Face(face));
+    Shapes wires = {outer};
+    for (const auto& w : unique(face, TopAbs_WIRE)) if (!w.IsSame(outer)) wires.push_back(w);
+    TopoDS_Shape solid;
+    Names names;
+    const char* why = "Sweep: could not move the profile round the path's corner (is a piece of the path shorter than the profile reaches?)";
+    for (const auto& w : wires) {
+      BRepOffsetAPI_MakePipeShell mk(spine);
+      mk.SetMode(false);
+      mk.SetTransitionMode(BRepBuilderAPI_RightCorner);
+      mk.Add(w, false, false);
+      mk.Build(Message_ProgressRange());
+      if (!mk.IsDone() || !mk.MakeSolid()) throw Error(why);
+      TopoDS_Shape one = mk.Shape();
+      if (!BRepCheck_Analyzer(one, true, false, false).IsValid()) throw Error(why);  // two mitres run into each other
+      if (gprops(one, 'v') < 0) one = one.Reversed();
+      const ShapeSet& faces = index(one, TopAbs_FACE);
+      Names own;
+      ShapeSet taken;
+      for (const auto& edge : unique(w, TopAbs_EDGE)) {
+        const std::string id = elementNear(centroids, edge);
+        Shapes gen;
+        for (const auto& h : list(mk.Generated(edge))) if (const TopoDS_Shape* x = faces.get(h)) { gen.push_back(*x); taken.add(*x); }
+        if (!id.empty() && !gen.empty()) own.set("side " + id, Name{"", gen});
+      }
+      // What is left are the two flat ends; the start is the one on the profile's plane.
+      std::vector<std::pair<TopoDS_Shape, double>> ends;
+      for (const auto& f : faces.list()) {
+        if (taken.has(f)) continue;
+        const V3 p = interior(f);
+        double a = 0;
+        for (int i = 0; i < 3; i++) a = a + (p[static_cast<size_t>(i)] - profile.origin[static_cast<size_t>(i)]) * profile.n[static_cast<size_t>(i)];
+        ends.emplace_back(f, std::fabs(a));
+      }
+      std::stable_sort(ends.begin(), ends.end(), [](const auto& a, const auto& b) { return a.second < b.second; });
+      if (solid.IsNull()) {
+        if (!ends.empty()) own.set("start ", Name{"", {ends[0].first}});
+        if (ends.size() > 1) own.set("end ", Name{"", {ends[1].first}});
+        solid = one;
+        names = own;
+      } else {
+        BRepAlgoAPI_Cut op(solid, one, Message_ProgressRange());
+        if (!op.IsDone()) throw Error("Sweep: the hole couldn't be cut out along the path");
+        solid = op.Shape();
+        names = remap(&op, names.with(own), solid);
+      }
+    }
+    return {solid, sideNames(names)};
+  }
+
+  // ── Loose surfaces: thicken, offset, extend (occt-worker.ts, same names; Niulang 0241) ──
+
+  V3 edgeMiddle(const TopoDS_Shape& e) {
+    BRepAdaptor_Curve c(TopoDS::Edge(e));
+    return xyz(c.Value((c.FirstParameter() + c.LastParameter()) / 2));
+  }
+  static bool degenerated(const TopoDS_Shape& e) { return BRep_Tool::Degenerated(TopoDS::Edge(e)); }
+  static double apart(const V3& a, const V3& b) { return jshypot({a[0] - b[0], a[1] - b[1], a[2] - b[2]}); }
+  /** A surface's outward normal at a point of one of its edges, half way along it. */
+  V3 normalAtEdge(const TopoDS_Shape& edge, const TopoDS_Shape& face) {
+    const TopoDS_Face f = TopoDS::Face(face);
+    BRepAdaptor_Curve2d c(TopoDS::Edge(edge), f);
+    const gp_Pnt2d uv = c.Value((c.FirstParameter() + c.LastParameter()) / 2);
+    gp_Pnt p;
+    gp_Vec n;
+    BRepGProp_Face(f, false).Normal(uv.X(), uv.Y(), p, n);
+    double l = jshypot({n.X(), n.Y(), n.Z()});
+    if (l == 0) l = 1;
+    return {n.X() / l, n.Y() / l, n.Z() / l};
+  }
+  /** Do two faces of a sheet meet at an angle (more than about 0.1°)? */
+  bool creased(const TopoDS_Shape& sheet) {
+    ShapeSet on;
+    std::vector<Shapes> faces;
+    for (const auto& f : unique(sheet, TopAbs_FACE)) for (const auto& e : unique(f, TopAbs_EDGE)) {
+      if (degenerated(e)) continue;
+      const int i = on.indexOf(e);
+      if (i < 0) { on.add(e); faces.push_back({f}); } else faces[static_cast<size_t>(i)].push_back(f);
+    }
+    for (int i = 0; i < on.size(); i++) {
+      const Shapes& fs = faces[static_cast<size_t>(i)];
+      if (fs.size() < 2) continue;
+      const V3 a = normalAtEdge(on.at(i), fs[0]), b = normalAtEdge(on.at(i), fs[1]);
+      if (std::fabs(dot3(a, b)) < 1 - 1.5e-6) return true;
+    }
+    return false;
+  }
+  /** Faces joined into one open shell the way the first of them faces; one face stays as it is. */
+  TopoDS_Shape oneSheet(const Shapes& faces, const std::string& words) {
+    if (faces.size() == 1) return faces[0];
+    BRepBuilderAPI_Sewing sew(1e-5, true, true, true, false);
+    for (const auto& f : faces) sew.Add(f);
+    sew.Perform(Message_ProgressRange());
+    const Shapes shells = unique(sew.SewedShape(), TopAbs_SHELL);
+    if (shells.size() != 1) throw Error("Thicken: " + words + " is " + std::to_string(std::max<size_t>(shells.size(), 2)) + " separate pieces: thicken each on its own");
+    const TopoDS_Shape sh = shells[0], f0 = faces[0], g0 = sew.IsModified(f0) ? sew.Modified(f0) : f0;
+    TopoDS_Shape inShell = g0;
+    for (const auto& x : unique(sh, TopAbs_FACE)) if (x.IsSame(g0)) { inShell = x; break; }
+    TopoDS_Shape e, e0;
+    for (const auto& x : unique(inShell, TopAbs_EDGE)) if (!degenerated(x)) { e = x; break; }
+    const V3 at = edgeMiddle(e);
+    double best = INFINITY;
+    for (const auto& x : unique(f0, TopAbs_EDGE)) if (!degenerated(x)) if (const double d = apart(edgeMiddle(x), at); d < best) { best = d; e0 = x; }
+    return dot3(normalAtEdge(e, inShell), normalAtEdge(e0, f0)) < 0 ? sh.Reversed() : sh;
+  }
+  /** Whether a sheet moved `d` along its normals folds over itself (occt-worker.ts `folds`). */
+  bool folds(const TopoDS_Shape& sheet, double d) {
+    constexpr int N = 32;
+    for (const auto& x : unique(sheet, TopAbs_FACE)) {
+      const TopoDS_Face f = TopoDS::Face(x);
+      if (BRepAdaptor_Surface(f, true).GetType() == GeomAbs_Plane) continue;
+      double u0, u1, v0, v1;
+      BRepTools::UVBounds(f, u0, u1, v0, v1);
+      BRepGProp_Face g(f, false);
+      std::vector<std::vector<V3>> P(N + 1), Q(N + 1);
+      for (int i = 0; i <= N; i++)
+        for (int j = 0; j <= N; j++) {
+          gp_Pnt p;
+          gp_Vec n;
+          g.Normal(u0 + ((u1 - u0) * i) / N, v0 + ((v1 - v0) * j) / N, p, n);
+          const double l = n.Magnitude() > 0 ? n.Magnitude() : 1;
+          P[i].push_back({p.X(), p.Y(), p.Z()});
+          Q[i].push_back({p.X() + (d * n.X()) / l, p.Y() + (d * n.Y()) / l, p.Z() + (d * n.Z()) / l});
+        }
+      auto turns = [&](int i, int j, int k, int m) {
+        const V3 &p = P[i][j], &q = P[k][m], &r = Q[i][j], &s = Q[k][m];
+        const V3 u = {q[0] - p[0], q[1] - p[1], q[2] - p[2]}, w = {s[0] - r[0], s[1] - r[1], s[2] - r[2]};
+        const double uu = dot3(u, u);
+        return uu > 1e-18 && dot3(u, w) < 1e-6 * uu;
+      };
+      for (int i = 0; i <= N; i++)
+        for (int j = 0; j <= N; j++)
+          if ((i < N && turns(i, j, i + 1, j)) || (j < N && turns(i, j, i, j + 1)))
+            if (distance(P[i][j], x) < 1e-6) return true;
+    }
+    return false;
+  }
+  /** A sheet moved `d` along its normals (occt-worker.ts `offsetSheet`). */
+  TopoDS_Shape offsetSheet(const TopoDS_Shape& sheet, double d) {
+    const bool bent = creased(sheet);
+    BRepOffsetAPI_MakeOffsetShape mk;
+    try {
+      if (folds(sheet, d)) throw Error("folds");
+      if (bent) mk.PerformByJoin(sheet, d, 1e-5, BRepOffset_Skin, false, false, GeomAbs_Intersection, false, Message_ProgressRange());
+      else mk.PerformBySimple(sheet, d);
+      if (!mk.IsDone()) throw Error("not done");
+      const TopoDS_Shape shape = mk.Shape();
+      if (count(shape, TopAbs_FACE) < count(sheet, TopAbs_FACE)) throw Error("faces lost");
+      return shape;
+    } catch (...) {
+      throw Error("Thicken: the surface can't be offset by " + r3(std::fabs(d)) + " mm " + (d > 0 ? "out" : "in") + " (a bend tighter than that on that side, or " + (bent ? "faces at an angle whose offsets don't meet again" : "a sharp point, is the usual cause") + "). Try the other side or a smaller distance.");
+    }
+  }
+  struct Layer {
+    TopoDS_Shape solid;
+    Shapes near, far, walls;
+  };
+  /** The solid between a sheet and its copy `d` away (occt-worker.ts `sheetLayer`). */
+  Layer sheetLayer(const TopoDS_Shape& sheet, double d) {
+    TopoDS_Shape solid;
+    const std::string dw = r3(std::fabs(d));
+    if (folds(sheet, d)) offsetSheet(sheet, d);  // the same failure, in words
+    if (!creased(sheet)) {
+      BRepOffsetAPI_MakeThickSolid mk;
+      try {
+        mk.MakeThickSolidBySimple(sheet, d);
+        if (mk.IsDone()) { const Shapes s = unique(mk.Shape(), TopAbs_SOLID); if (!s.empty()) solid = s[0]; }
+      } catch (...) { /* said below */ }
+      if (solid.IsNull()) offsetSheet(sheet, d);  // the same failure, in words
+      if (solid.IsNull()) throw Error("Thicken: the surface and its copy " + dw + " mm away don't close into a solid");
+    } else {
+      const TopoDS_Shape off = offsetSheet(sheet, d);
+      BRepBuilderAPI_Sewing sew(1e-5, true, true, true, false);
+      sew.Add(sheet);
+      sew.Add(off);
+      const auto loops = openLoops(sheet), others = openLoops(off);
+      auto mid = [](const Loop& l) {
+        V3 o{};
+        for (size_t k = 0; k < 3; k++) { double s = 0; for (const auto& p : l.points) s = s + p[k]; o[k] = s / static_cast<double>(l.points.size()); }
+        return o;
+      };
+      for (const auto& l : loops) {
+        const V3 c = mid(l);
+        const Loop* o = nullptr;
+        double best = INFINITY;
+        for (const auto& x : others) if (const double q = apart(mid(x), c); !o || q < best) { o = &x; best = q; }
+        if (!o || o->edges.size() != l.edges.size()) throw Error("Thicken: the walls round the surface's edge can't be made; thicken its faces one by one");
+        for (const auto& e : l.edges) {
+          const V3 p = edgeMiddle(e);
+          TopoDS_Shape to;
+          double bd = INFINITY;
+          for (const auto& x : o->edges) if (const double q = apart(edgeMiddle(x), p); to.IsNull() || q < bd) { to = x; bd = q; }
+          const auto a = edgeEnds(e), b = edgeEnds(to);
+          BRepOffsetAPI_ThruSections wall(false, true, 1e-6);
+          wall.AddWire(BRepBuilderAPI_MakeWire(TopoDS::Edge(e)).Wire());
+          const bool same = apart(a.first, b.first) + apart(a.second, b.second) <= apart(a.first, b.second) + apart(a.second, b.first) + 1e-9;
+          wall.AddWire(BRepBuilderAPI_MakeWire(TopoDS::Edge(same ? to : to.Reversed())).Wire());
+          wall.CheckCompatibility(false);
+          wall.Build(Message_ProgressRange());
+          for (const auto& f : unique(wall.Shape(), TopAbs_FACE)) sew.Add(f);
+        }
+      }
+      sew.Perform(Message_ProgressRange());
+      const Shapes shells = unique(sew.SewedShape(), TopAbs_SHELL);
+      if (shells.size() != 1 || sew.NbFreeEdges() > 0) throw Error("Thicken: the surface and its copy " + dw + " mm away don't close into a solid; thicken its faces one by one");
+      solid = ShapeFix_Solid().SolidFromShell(TopoDS::Shell(shells[0]));
+    }
+    if (gprops(solid, 'v') < 0) solid = solid.Reversed();
+    Layer out;
+    out.solid = solid;
+    for (const auto& g : unique(solid, TopAbs_FACE)) {
+      const double x = distance(interior(g), sheet);
+      (x < 1e-5 ? out.near : x > std::fabs(d) - 1e-5 ? out.far : out.walls).push_back(g);
+    }
+    if (out.far.empty() || !BRepCheck_Analyzer(solid, true, false, false).IsValid())
+      throw Error("Thicken: the surface can't be " + dw + " mm thick " + (d > 0 ? "out" : "in") + ": a bend tighter than that on that side folds over itself. Try the other side or less thickness.");
+    return out;
+  }
+
+  /** A sheet made larger past its open edges (occt-worker.ts `extendSheet`). */
+  Sheet extendSheet(const Sheet& S, const std::string& surface, double d, const std::optional<V3>& at) {
+    if (!(d > 0)) throw Error("Extend: how far must be more than zero");
+    std::vector<std::pair<TopoDS_Shape, TopoDS_Shape>> open;  // edge, its face
+    for (const auto& l : openLoops(S.shape)) for (size_t i = 0; i < l.edges.size(); i++) open.emplace_back(l.edges[i], l.faces[i]);
+    if (open.empty()) throw Error("Extend: " + surface + " has no open edges (it is closed)");
+    if (at) {
+      size_t k = 0;
+      double best = INFINITY;
+      for (size_t i = 0; i < open.size(); i++) if (const double q = distance(*at, open[i].first); q < best) { best = q; k = i; }
+      open = {open[k]};
+    }
+    const Shapes faces = unique(S.shape, TopAbs_FACE);
+    Shapes made;
+    for (const auto& f0 : faces) made.push_back(extendFace(f0, open, d, S.names));
+    ShapeSet from;
+    for (const auto& f : faces) from.add(f);
+    auto named = [&](const Shapes& g) {
+      Names names;
+      for (const auto& [k, v] : S.names.v) {
+        Shapes fs;
+        for (const auto& f : v.faces) { const int i = from.indexOf(f); fs.push_back(i < 0 ? f : g[static_cast<size_t>(i)]); }
+        names.set(k, Name{v.feature, fs});
+      }
+      return names;
+    };
+    if (made.size() == 1) return {made[0], named(made)};
+    BRepBuilderAPI_Sewing sew(1e-5, true, true, true, false);
+    for (const auto& f : made) sew.Add(f);
+    sew.Perform(Message_ProgressRange());
+    const TopoDS_Shape shape = sew.SewedShape();
+    Shapes sewn;
+    for (const auto& f : made) sewn.push_back(sew.IsModified(f) ? sew.Modified(f) : f);
+    return {shape, remap(nullptr, named(sewn), shape)};
+  }
+  TopoDS_Shape extendFace(const TopoDS_Shape& f0, const std::vector<std::pair<TopoDS_Shape, TopoDS_Shape>>& open, double d, const Names& names) {
+    const TopoDS_Face f = TopoDS::Face(f0);
+    Shapes mine;
+    for (const auto& [e, g] : open) if (g.IsSame(f0)) mine.push_back(e);
+    if (mine.empty()) return f0;
+    double u0, u1, v0, v1;
+    BRepTools::UVBounds(f, u0, u1, v0, v1);
+    BRepBuilderAPI_MakeFace plain(BRep_Tool::Surface(f), u0, u1, v0, v1, 1e-7);
+    const double area = gp(f, 'a').Mass();
+    if (plain.IsDone() && std::fabs(gp(plain.Face(), 'a').Mass() - area) < 1e-6 * area) {
+      bool side[4] = {false, false, false, false};
+      for (const auto& e : mine) {
+        BRepAdaptor_Curve2d c(TopoDS::Edge(e), f);
+        const gp_Pnt2d p = c.Value((c.FirstParameter() + c.LastParameter()) / 2);
+        const double near[4] = {(p.X() - u0) / (u1 - u0), (u1 - p.X()) / (u1 - u0), (p.Y() - v0) / (v1 - v0), (v1 - p.Y()) / (v1 - v0)};
+        int k = 0;
+        for (int i = 1; i < 4; i++) if (std::fabs(near[i]) < std::fabs(near[k])) k = i;
+        side[k] = true;
+      }
+      TopoDS_Face out;
+      BRepLib::ExtendFace(f, d, side[0], side[1], side[2], side[3], out);
+      if (!out.IsNull()) return f0.Orientation() == TopAbs_REVERSED && out.Orientation() != f0.Orientation() ? out.Reversed() : TopoDS_Shape(out);
+    }
+    if (surfaceOf(f0) != static_cast<int>(GeomAbs_Plane)) throw Error("Extend: " + faceLabel(f0, names) + " is curved and trimmed to an outline of its own, so there is no side to carry on: extend the surface before it's trimmed");
+    const Shapes edges = unique(f0, TopAbs_EDGE);
+    if (mine.size() == edges.size()) {
+      if (unique(f0, TopAbs_WIRE).size() > 1) throw Error("Extend: " + faceLabel(f0, names) + " has a hole; say which edge to extend (a point near it)");
+      BRepOffsetAPI_MakeOffset mk(f, GeomAbs_Intersection, false);
+      mk.Perform(d, 0);
+      Shapes w;
+      if (mk.IsDone()) w = unique(mk.Shape(), TopAbs_WIRE);
+      if (w.empty()) throw Error("Extend: the outline of " + faceLabel(f0, names) + " can't grow by " + r3(d) + " mm");
+      return BRepBuilderAPI_MakeFace(TopoDS::Wire(w[0]), true).Face();
+    }
+    // Straight edges of a flat face: a strip on each, one face with it.
+    const V3 n = describe(f0).normal;
+    TopoDS_Shape shape = f0;
+    auto cross = [](const V3& a, const V3& b) { return V3{a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]}; };
+    for (const auto& e : mine) {
+      const auto [p, q] = edgeEnds(e);
+      const double L = apart(q, p);
+      if (std::fabs(gp(e, 'l').Mass() - L) > 1e-6) throw Error("Extend: that edge of " + faceLabel(f0, names) + " is curved; extend all its open edges instead (no point)");
+      const V3 t = {(q[0] - p[0]) / L, (q[1] - p[1]) / L, (q[2] - p[2]) / L};
+      V3 o = cross(t, n);
+      const V3 m = edgeMiddle(e);
+      if (distance({m[0] + 1e-3 * o[0], m[1] + 1e-3 * o[1], m[2] + 1e-3 * o[2]}, f0) < 5e-4) o = {-o[0], -o[1], -o[2]};  // out of the face
+      auto by = [&](const V3& a) { return V3{a[0] + d * o[0], a[1] + d * o[1], a[2] + d * o[2]}; };
+      // Wound as the face is, or the two aren't merged into one.
+      const TopoDS_Face strip = polygonFace(dot3(cross(t, o), n) > 0 ? std::vector<V3>{p, q, by(q), by(p)} : std::vector<V3>{p, by(p), by(q), q});
+      BRepAlgoAPI_Fuse op(shape, strip, Message_ProgressRange());
+      shape = unify(op.Shape(), {}).first;
+    }
+    const Shapes fs = unique(shape, TopAbs_FACE);
+    if (fs.size() != 1) throw Error("Extend: " + faceLabel(f0, names) + " couldn't be made larger there");
+    return fs[0];
+  }
+
+  // ── A pad or pocket laid on a curved face (occt-worker.ts `wrapped`, `projected`; Niulang 0241) ──
+
+  using Q2 = std::array<double, 2>;
+  /** One element of the outline as a flat cubic curve, with the places on it the host worked out (0, 1/3, 1/2, 2/3 of it). */
+  struct Flat {
+    std::string element;
+    std::vector<Q2> poles;
+    std::vector<double> knots, mults;
+    std::array<Q2, 4> at{};
+  };
+  struct FlatRegion {
+    std::vector<Flat> outer;
+    std::vector<std::vector<Flat>> holes;
+    std::vector<const Flat*> all() const {
+      std::vector<const Flat*> out;
+      for (const auto& c : outer) out.push_back(&c);
+      for (const auto& h : holes) for (const auto& c : h) out.push_back(&c);
+      return out;
+    }
+  };
+  static std::vector<FlatRegion> readOutline(const qjson::Value* v) {
+    auto q2 = [](const qjson::Value& q) { return Q2{q.a.at(0).n, q.a.at(1).n}; };
+    auto loop = [&](const qjson::Value& l) {
+      std::vector<Flat> out;
+      for (const auto& c : l.a) {
+        Flat f;
+        f.element = strOf(c, "element");
+        for (const auto& p : c.get("poles")->a) f.poles.push_back(q2(p));
+        f.knots = nums(c.get("knots"));
+        f.mults = nums(c.get("mults"));
+        for (size_t i = 0; i < 4; i++) f.at[i] = q2(c.get("at")->a.at(i));
+        out.push_back(std::move(f));
+      }
+      return out;
+    };
+    std::vector<FlatRegion> out;
+    if (v) for (const auto& r : v->a) {
+      FlatRegion g;
+      g.outer = loop(*r.get("outer"));
+      for (const auto& h : r.get("holes")->a) g.holes.push_back(loop(h));
+      out.push_back(std::move(g));
+    }
+    return out;
+  }
+  static std::string placeOf(const Q2& q) { return "(" + r3(q[0]) + ", " + r3(q[1]) + ")"; }
+  /** Three places of every element, on the face as `at` puts them: all of them must be on it. */
+  template <class At> void covers(const FlatRegion& r, const Shapes& faces, const std::string& ref, At at) {
+    for (const Flat* c : r.all()) for (const size_t k : {size_t(0), size_t(1), size_t(3)}) {
+      const TopoDS_Shape v = at(c->at[k]);
+      double off = INFINITY;
+      for (const auto& f : faces) { BRepExtrema_DistShapeShape x(v, f); if (x.IsDone()) off = std::min(off, x.Value()); }
+      if (off > 1e-5) throw Error("the sketch runs off " + ref + ": " + c->element + " is past its edge at " + placeOf(c->at[k]) + " in the sketch" + (std::isfinite(off) ? ", by " + r3(off) + " mm" : "") + ". Move it or make it smaller");
+    }
+  }
+  Made wrapped(const PSketch& sk, const qjson::Value& st, int sign, const Names& names, const TopoDS_Shape& body) {
+    const std::string word = sign == 1 ? "pad" : "pocket", ref = strOf(st, "onto");
+    if (body.IsNull()) throw Error("a " + word + " onto a face needs a body with that face");
+    const std::string type = strOf(st, "type", "length"), side0 = strOf(st, "sideType", "one-side");
+    const double length = num(st, "length");
+    if (type != "length" || side0 != "one-side" || num(st, "taper", 0) != 0 || num(st, "taper2", 0) != 0)
+      throw Error("a " + word + " onto a curved face has a length " + (sign == 1 ? "out from" : "into") + " the face and nothing else: One side, no taper, and not to a face or through all");
+    if (!(length > 0)) throw Error(std::string("how ") + (sign == 1 ? "far the pad stands out" : "deep the pocket goes") + " must be more than zero");
+    const Name* on0 = names.get(ref);
+    if (!on0 || on0->faces.empty()) throw Error("the face " + ref + " isn't on the body any more");
+    const Shapes faces = on0->faces;
+    if (has(st, "outlineError")) throw Error(strOf(st, "outlineError"));
+    const std::vector<FlatRegion> outline = readOutline(st.get("outline"));
+    if (outline.empty()) throw Error("Creating a face from sketch failed");
+    std::vector<Desc> g;
+    for (const auto& f : faces) g.push_back(describe(f));
+    if (std::all_of(g.begin(), g.end(), [](const Desc& x) { return x.surface == "plane"; })) throw Error(ref + " is flat: an ordinary " + word + " from a sketch on it does this");
+    const Desc& g0 = g[0];
+    const V3 C = g0.gorigin, A = g0.gdir;
+    const double R = g0.radius;
+    const bool round = g0.gtype == "axis" && R != 0 && std::all_of(g.begin(), g.end(), [&](const Desc& x) {
+      if (x.gtype != "axis" || std::fabs(x.radius - R) > 1e-6 || std::fabs(std::fabs(dot3(x.gdir, A)) - 1) > 1e-9) return false;
+      const V3 w = {x.gorigin[0] - C[0], x.gorigin[1] - C[1], x.gorigin[2] - C[2]};
+      const double a = dot3(w, A);
+      return jshypot({w[0] - a * A[0], w[1] - a * A[1], w[2] - a * A[2]}) < 1e-6;
+    });
+    const bool rev = boolOf(st, "reversed");
+    if (!round) return projected(sk, st, sign, ref, length, rev, faces, outline);
+
+    const double lean = std::fabs(dot3(sk.n, A));
+    if (lean > 1e-6) throw Error("to wrap onto " + ref + " the sketch's plane must run along the round face's axis; it leans " + r3((std::asin(std::min(1.0, lean)) * 180) / M_PI) + "°");
+    const V3 rel = {sk.origin[0] - C[0], sk.origin[1] - C[1], sk.origin[2] - C[2]};
+    const double side = (dot3(rel, sk.n) < -1e-6 ? -1 : 1) * (rev ? -1 : 1);
+    const V3 W = {sk.n[0] * side, sk.n[1] * side, sk.n[2] * side};
+    const V3 T = {A[1] * W[2] - A[2] * W[1], A[2] * W[0] - A[0] * W[2], A[0] * W[1] - A[1] * W[0]};
+    const double M[6] = {dot3(rel, T) / R, dot3(sk.x, T) / R, dot3(sk.y, T) / R, dot3(rel, A), dot3(sk.x, A), dot3(sk.y, A)};
+    auto flat = [&](const Q2& q) { return Q2{M[0] + M[1] * q[0] + M[2] * q[1], M[3] + M[4] * q[0] + M[5] * q[1]}; };
+    double lo = INFINITY, hi = -INFINITY;
+    for (const auto& r : outline) for (const auto& c : r.outer) for (const auto& q : c.poles) { const double a = flat(q)[0]; lo = std::min(lo, a); hi = std::max(hi, a); }
+    if (hi - lo > 2 * M_PI - 1e-6) throw Error("the sketch is " + r3((hi - lo) * R) + " mm wide, more than once round " + ref + " (" + r3(2 * M_PI * R) + " mm): make it narrower");
+    const double mid = (lo + hi) / 2;
+    V3 X{};
+    for (size_t i = 0; i < 3; i++) X[i] = -(std::cos(mid) * W[i] + std::sin(mid) * T[i]);  // the seam opposite the middle
+    auto on = [&](double rad, const Q2& q) {
+      V3 o{};
+      for (size_t i = 0; i < 3; i++) o[i] = C[i] + rad * (std::cos(q[0]) * W[i] + std::sin(q[0]) * T[i]) + q[1] * A[i];
+      return o;
+    };
+    for (const auto& r : outline) covers(r, faces, ref, [&](const Q2& q) -> TopoDS_Shape { return BRepBuilderAPI_MakeVertex(pnt(on(R, flat(q)))).Vertex(); });
+    // Which side of the face is air: outward on a boss, towards the axis in a hole.
+    TopoDS_Shape e0;
+    for (const auto& x : unique(faces[0], TopAbs_EDGE)) if (!degenerated(x)) { e0 = x; break; }
+    const V3 m0 = edgeMiddle(e0), p0 = {m0[0] - C[0], m0[1] - C[1], m0[2] - C[2]};
+    const double pa = dot3(p0, A);
+    const int air = dot3(normalAtEdge(e0, faces[0]), {p0[0] - pa * A[0], p0[1] - pa * A[1], p0[2] - pa * A[2]}) > 0 ? 1 : -1;
+    // From the face itself: started a little inside it, OCCT's fuse can drop the pad without a word (seen on a boss, 8.0).
+    const double from = R, to = R + sign * air * length;
+    if (!(to > 1e-6)) throw Error(r3(length) + " mm reaches the middle of " + ref + " (R " + r3(R) + " mm): make it less than " + r3(R) + " mm");
+    occ::handle<Geom_CylindricalSurface> surf = new Geom_CylindricalSurface(gp_Ax3(pnt(C), dir(A), dir(X)), from);
+    TopoDS_Compound comp;
+    BRep_Builder bb;
+    bb.MakeCompound(comp);
+    Names named;
+    auto put = [&](const std::string& role, const std::string& element, const TopoDS_Shape& f) {
+      const std::string k = role + " " + element;
+      if (Name* had = named.get(k)) had->faces.push_back(f);
+      else named.set(k, Name{"", {f}});
+    };
+    for (const auto& region : outline) {
+      auto wire = [&](const std::vector<Flat>& loop) {
+        BRepBuilderAPI_MakeWire mw;
+        for (const auto& c : loop) {
+          std::vector<Q2> P;
+          for (const auto& q : c.poles) { const Q2 f = flat(q); P.push_back({M_PI + f[0] - mid, f[1]}); }
+          const Q2 a = P.front(), b = P.back();
+          const double dx = b[0] - a[0], dy = b[1] - a[1], l = jshypot({dx, dy});
+          TopoDS_Edge edge;
+          if (l > 0 && std::all_of(P.begin(), P.end(), [&](const Q2& q) { return std::fabs((q[0] - a[0]) * dy - (q[1] - a[1]) * dx) <= 1e-12 * l; })) {
+            occ::handle<Geom2d_Line> line = new Geom2d_Line(gp_Pnt2d(a[0], a[1]), gp_Dir2d(dx, dy));
+            edge = BRepBuilderAPI_MakeEdge(line, surf, 0, l).Edge();
+          } else {
+            NCollection_Array1<gp_Pnt2d> arr(1, static_cast<int>(P.size()));
+            for (size_t i = 0; i < P.size(); i++) arr.SetValue(static_cast<int>(i) + 1, gp_Pnt2d(P[i][0], P[i][1]));
+            occ::handle<Geom2d_BSplineCurve> bs = new Geom2d_BSplineCurve(arr, reals(c.knots), ints(c.mults), 3, false);
+            edge = BRepBuilderAPI_MakeEdge(bs, surf, c.knots.front(), c.knots.back()).Edge();
+          }
+          BRepLib::BuildCurves3d(edge);
+          mw.Add(edge);
+        }
+        if (!mw.IsDone()) {
+          std::string ids;
+          for (size_t i = 0; i < loop.size(); i++) ids += (i ? ", " : "") + loop[i].element;
+          throw Error("couldn't join the loop " + ids + " into a wire on " + ref);
+        }
+        return mw.Wire();
+      };
+      // Seen from behind, the sketch is mirrored on the face: its loops run the other way round, holes too.
+      const auto way = [&](const TopoDS_Wire& w) { return M[1] * M[5] - M[2] * M[4] < 0 ? TopoDS::Wire(w.Reversed()) : w; };
+      BRepBuilderAPI_MakeFace mf(surf, way(wire(region.outer)), true);
+      for (const auto& h : region.holes) mf.Add(way(wire(h)));
+      if (!mf.IsDone()) throw Error("the sketch couldn't be laid on " + ref);
+      const TopoDS_Face cap = mf.Face();
+      BRepOffsetAPI_MakeThickSolid mk;
+      const int inward = cap.Orientation() == TopAbs_REVERSED ? -1 : 1;
+      mk.MakeThickSolidBySimple(cap, inward * (to - from));
+      TopoDS_Shape solid;
+      if (mk.IsDone()) { const Shapes s = unique(mk.Shape(), TopAbs_SOLID); if (!s.empty()) solid = s[0]; }
+      if (solid.IsNull()) throw Error("the sketch laid on " + ref + " couldn't be made " + r3(length) + " mm " + (sign == 1 ? "thick" : "deep"));
+      if (gprops(solid, 'v') < 0) solid = solid.Reversed();
+      bb.Add(comp, solid);
+      // Names: the two round faces by their radius, each wall by the cap's edge it stands on.
+      std::vector<std::pair<std::string, V3>> mids;
+      for (const Flat* c : region.all()) mids.emplace_back(c->element, on(from, flat(c->at[2])));
+      ShapeSet idx;
+      std::vector<std::string> idOf;
+      for (const auto& e : unique(cap, TopAbs_EDGE)) {
+        idx.add(e);
+        const V3 p = edgeMiddle(e);
+        std::string id;
+        double best = INFINITY;
+        for (const auto& [i, q] : mids) if (const double x = apart(q, p); x < best) { best = x; id = i; }
+        idOf.push_back(id);
+      }
+      for (const auto& f : unique(solid, TopAbs_FACE)) {
+        const Desc x = describe(f);
+        if (x.gtype == "axis" && std::fabs(std::fabs(dot3(x.gdir, A)) - 1) < 1e-9) {
+          if (std::fabs(x.radius - from) < 1e-7) { put("start", "", f); continue; }
+          if (std::fabs(x.radius - to) < 1e-7) { put("end", "", f); continue; }
+        }
+        for (const auto& e : unique(f, TopAbs_EDGE)) if (const int i = idx.indexOf(e); i >= 0) { put("side", idOf[static_cast<size_t>(i)], f); break; }
+      }
+    }
+    return {comp, sideNames(named), outline.size()};
+  }
+  Made projected(const PSketch& sk, const qjson::Value& st, int sign, const std::string& ref, double length, bool rev, const Shapes& faces, const std::vector<FlatRegion>& outline) {
+    const auto layer = thicken(faces, length, sign == 1 ? "out" : "in");
+    Bnd_Box box;
+    BRepBndLib::Add(layer.first, box, false);
+    BRepBndLib::Add(profileFace(sk, 0).first, box, false);
+    box.SetGap(0);
+    const double len = 2 * std::sqrt(box.SquareExtent());
+    std::vector<PSketch> parts;
+    for (const auto& p : st.get("parts")->a) parts.push_back(readSketch(&p));
+    struct Hit {
+      TopoDS_Shape solid;
+      double off = 0;
+      std::shared_ptr<BRepAlgoAPI_Common> op;
+      std::vector<Named> named;
+    };
+    auto hit = [&](const PSketch& part, int way) -> std::optional<Hit> {
+      const PrismOut pr = prism(part, std::nullopt, "one-side", false, way, len);
+      auto op = std::make_shared<BRepAlgoAPI_Common>(pr.solid, layer.first, Message_ProgressRange());
+      if (!op->IsDone()) return std::nullopt;
+      std::optional<Hit> best;
+      for (const auto& x : unique(op->Shape(), TopAbs_SOLID)) {
+        const V3 c = xyz(gp(x, 'v').CentreOfMass());
+        double a = 0;
+        for (size_t i = 0; i < 3; i++) a = a + (c[i] - sk.origin[i]) * sk.n[i];
+        if (!best || std::fabs(a) < best->off) best = Hit{x, std::fabs(a), op, pr.named};
+      }
+      return best;
+    };
+    // The way the face is nearer; reversed, the other way.
+    std::vector<std::pair<int, Hit>> ways;
+    for (const int d : {-1, 1}) if (auto h = hit(parts.at(0), d)) ways.emplace_back(d, *h);
+    std::stable_sort(ways.begin(), ways.end(), [](const auto& a, const auto& b) { return a.second.off < b.second.off; });
+    const size_t pick = rev ? 1 : 0;
+    if (ways.size() <= pick) throw Error("the sketch, moved straight along its normal, doesn't meet " + ref + (rev && !ways.empty() ? " on that side (turn Reversed off)" : ""));
+    const int d = ways[pick].first;
+    auto reach = [&](const Q2& q) -> TopoDS_Shape {
+      V3 p{}, e{};
+      for (size_t i = 0; i < 3; i++) { p[i] = sk.origin[i] + q[0] * sk.x[i] + q[1] * sk.y[i]; e[i] = p[i] + d * len * sk.n[i]; }
+      return BRepBuilderAPI_MakeEdge(pnt(p), pnt(e)).Edge();
+    };
+    TopoDS_Compound comp;
+    BRep_Builder bb;
+    bb.MakeCompound(comp);
+    Names names;
+    for (size_t i = 0; i < parts.size(); i++) {
+      covers(outline.at(i), faces, ref, reach);
+      std::optional<Hit> h = i == 0 ? std::optional<Hit>(ways[pick].second) : hit(parts[i], d);
+      if (!h) {
+        std::vector<std::string> ids;
+        for (const auto& c : outline[i].outer) ids.push_back(c.element);
+        throw Error("the sketch, moved straight along its normal, doesn't meet " + ref + " at " + these(ids));
+      }
+      bb.Add(comp, h->solid);
+      Names own;
+      for (const auto& n : h->named) if (n.role == "side") own.set("side " + n.element, Name{"", n.faces});
+      own.set("end ", Name{"", layer.second});
+      for (const auto& [k, v] : remap(h->op.get(), own, h->solid).v) {
+        if (v.faces.empty()) continue;
+        Shapes fs;
+        if (const Name* had = names.get(k)) fs = had->faces;
+        fs.insert(fs.end(), v.faces.begin(), v.faces.end());
+        names.set(k, Name{"", fs});
+      }
+    }
+    return {comp, sideNames(names), parts.size()};
+  }
+
   /** One surface step's sheet (occt-worker.ts `surfaceStep`; Niulang D0179–D0181, D0204, D0205). */
   Sheet surfaceStep(const qjson::Value& st, const std::string& id, const std::string& op, const Sheets& sheets, const TopoDS_Shape& solid) {
     auto named = [&](const TopoDS_Shape& shape, const std::vector<std::pair<std::string, Shapes>>& pairs) {
@@ -2609,6 +3929,7 @@ class Engine {
     const std::string surface = strOf(st, "surface", "undefined");
     const Sheet* S = sheets.get(surface);
     if (!S) throw Error("Trim: " + surface + " isn't an open surface of this body here (not made yet, or knitted already)");
+    if (has(st, "extend")) return extendSheet(*S, surface, num(st, "extend"), has(st, "at") ? std::optional<V3>(v3(st.get("at"))) : std::nullopt);
     TopoDS_Shape T;
     const bool bySolid = has(st, "solid");
     const bool remove = boolOf(st, "remove");
@@ -3057,6 +4378,7 @@ class Engine {
     TopoDS_Shape shape;
     Names names;
     std::vector<std::string> removed;
+    std::optional<gp_Trsf> moved = std::nullopt;  // the whole body moved (Niulang 0240)
   };
   DirectOut direct(const qjson::Value& st, const TopoDS_Shape& cur, Names& names, const std::string& owner) {
     if (has(st, "checkError")) throw Error(strOf(st, "checkError"));
@@ -3066,16 +4388,13 @@ class Engine {
     seedNames(names, p->get("seed"), cur, owner);
     std::vector<std::string> refs;
     if (const qjson::Value* fv = st.get("faces")) for (const auto& x : fv->a) refs.push_back(x.s);
-    Shapes picked;
-    for (const auto& ref : refs) {
-      const Name* n = names.get(ref);
-      if (!n || n->faces.empty()) throw Error("Invalid face link: " + ref + " (no face of the body has that name now)");
-      for (const auto& f : n->faces) {
-        bool dup = false;
-        for (const auto& x : picked) if (x.IsSame(f)) { dup = true; break; }
-        if (!dup) picked.push_back(f);
-      }
+    if (isBodyOp(pop)) {
+      if (!refs.empty()) throw Error(pop + " takes the whole body, not faces (to move some faces, use " + (pop == "rotate-body" ? "rotate" : "move") + ")");
+      const gp_Trsf tr = bodyMove(*p, names, cur);
+      const Moved m = movedWith(cur, tr);
+      return {oneSolid(m.shape), m.to(names), {}, tr};
     }
+    const Shapes picked = faceLinks(refs, names);
     std::vector<std::string> refsOn;
     for (const auto& [r, v] : names.v) {
       bool on = false;
@@ -3246,7 +4565,7 @@ class Engine {
     if (cut) op = std::make_unique<BRepAlgoAPI_Cut>(cur, tool, Message_ProgressRange());
     else op = std::make_unique<BRepAlgoAPI_Fuse>(cur, tool, Message_ProgressRange());
     if (!op->IsDone()) throw Error(cut ? "Cut out of base feature failed" : "Fusion with base feature failed");
-    TopoDS_Shape next = oneSolid(op->Shape());
+    TopoDS_Shape next = oneSolid(op->Shape(), [&] { return remap(op.get(), names.with(own), op->Shape()); });
     return {next, remap(op.get(), names.with(own), next)};
   }
 
@@ -3328,7 +4647,7 @@ class Engine {
           Names nextNames;
           bool sheetOnly = false;  // a surface step: the solid stays as it was
           if (op == "surface-extrude" || op == "surface-revolve" || op == "fill" || op == "ruled" || op == "boundary" || op == "trim") {
-            Sheet sh = t("op", [&] { return surfaceStep(st, id, op, sheets, cur); });
+            Sheet sh = t("op", [&] { return surfaceStep(op == "surface-revolve" ? withAxis(st, names, cur) : st, id, op, sheets, cur); });
             const int nf = count(sh.shape, TopAbs_FACE);
             sheets.set(op == "trim" ? strOf(st, "surface", "undefined") : id, std::move(sh));
             results.emplace_back(id, stepOk(id, before, nf, 0));
@@ -3377,7 +4696,6 @@ class Engine {
             double length = num(st, "length");
             std::optional<double> length2 = optNum(st, "length2");
             const std::string side = strOf(st, "sideType", "one-side");
-            const bool rev = boolOf(st, "reversed");
             if (op == "pocket" && strOf(st, "type") == "through-all") {
               if (cur.IsNull()) throw Error("Base feature's shape is not defined");
               // ProfileBased::getThroughAllLength: one box around the base and the profile face, no gap, 2.02 × its diagonal.
@@ -3388,14 +4706,39 @@ class Engine {
               box.SetGap(0);
               length = 2.02 * std::sqrt(box.SquareExtent());
               if (side == "two-sides") length2 = length;
+              if (num(st, "taper", 0) != 0 || num(st, "taper2", 0) != 0) {
+                // Tapered, only as far as the body goes (occt-worker.ts, batch 43 rn2).
+                Bnd_Box own;
+                BRepBndLib::Add(cur, own, false);
+                own.SetGap(0);
+                double lo[3], hi[3];
+                own.Get(lo[0], lo[1], lo[2], hi[0], hi[1], hi[2]);
+                double down = 0, up = 0;
+                for (int i = 0; i < 8; i++) {
+                  double x = 0;
+                  for (int k = 0; k < 3; k++) x += ((i >> k & 1 ? hi[k] : lo[k]) - sk.origin[static_cast<size_t>(k)]) * sk.n[static_cast<size_t>(k)];
+                  down = std::max(down, -x);
+                  up = std::max(up, x);
+                }
+                const double one = boolOf(st, "reversed") ? up : down, two = boolOf(st, "reversed") ? down : up;
+                auto far = [](double x) { return x > 1e-6 ? 1.001 * x : x; };
+                if (side == "two-sides") { length = far(one); length2 = far(two); }
+                else if (side == "symmetric") length = 2 * far(std::max(one, two));
+                else if (one > 1e-6) length = far(one);
+              }
             }
-            PrismOut pr = t("op", [&] {
-              return op == "pocket" ? prism(sk, length2, side, rev, sign, length, "Cannot create a pocket with a total length of zero.")
-                                    : prism(sk, length2, side, rev, sign, length);
+            const std::string end = strOf(st, "type");
+            Made pr = t("op", [&] {
+              return has(st, "onto") ? wrapped(sk, st, sign, names, cur)
+                     : end == "to-next" || end == "up-to-face" ? padUpTo(sk, st, sign, cur, names)
+                                                              : padSolid(sk, st, length, length2, sign, op == "pocket" ? "Cannot create a pocket with a total length of zero." : "");
             });
             tools[id] = toolOf(id, pr.solid, op == "pocket", pr.named);
             const Names own = ownOf(id, pr.named);
             std::tie(nextS, nextNames) = t("op", [&] { return joinTool(cur, names, pr.solid, own, op == "pocket"); });
+            // Laid on a curved face it must change the body: OCCT can drop a tool that only touches one (Niulang 0241).
+            if (has(st, "onto") && std::fabs(vol(nextS) - before) < 1e-6 * std::fabs(gprops(pr.solid, 'v')))
+              throw Error("the " + op + " on " + strOf(st, "onto") + " didn't change the body: the engine couldn't join it there; make it a little longer or move it a little");
           } else if (op == "fillet" || op == "chamfer") {
             if (cur.IsNull()) throw Error("Base feature's shape is not defined");
             const TopoDS_Shape base = cur;
@@ -3420,17 +4763,20 @@ class Engine {
               if (ctype == "two-distances" && !(size2 > 0)) throw Error("Size2 must be greater than zero");
               if (ctype == "distance-angle" && !(angle > 0 && angle < 180)) throw Error("Angle must be greater than 0 and less than 180");
             }
-            std::unique_ptr<BRepFilletAPI_LocalOperation> mk;
-            try {
+            struct Item { TopoDS_Shape e; const Picked* pick; };
+            std::vector<Item> items;
+            for (const auto& p : picks) for (const auto& e : p.edges) items.push_back({e, &p});
+            auto make = [&](const std::vector<Item>& on, double k) {
+              std::unique_ptr<BRepFilletAPI_LocalOperation> m;
               if (op == "fillet") {
                 auto f = std::make_unique<BRepFilletAPI_MakeFillet>(base, ChFi3d_Rational);
                 const qjson::Value* fromV = st.get("from");
-                for (const auto& e : all) {
-                  const TopoDS_Edge edge = TopoDS::Edge(e);
-                  if (!radius2) f->Add(radius, edge);
+                for (const auto& it : on) {
+                  const TopoDS_Edge edge = TopoDS::Edge(it.e);
+                  if (!radius2) f->Add(k * radius, edge);
                   else {
                     // Variable radius (Niulang D0169): `radius` at the end nearer `from` (else the edge's start).
-                    double r1 = radius, r2 = *radius2;
+                    double r1 = k * radius, r2 = k * *radius2;
                     if (fromV && fromV->kind == qjson::Value::Array) {
                       BRepAdaptor_Curve c(edge);
                       const V3 p0 = xyz(c.Value(c.FirstParameter())), p1 = xyz(c.Value(c.LastParameter()));
@@ -3440,38 +4786,46 @@ class Engine {
                     f->Add(r1, r2, edge);
                   }
                 }
-                mk = std::move(f);
+                m = std::move(f);
               } else {
                 auto c = std::make_unique<BRepFilletAPI_MakeChamfer>(base);
                 const bool flip = boolOf(st, "flip");
-                for (const auto& p : picks)
-                  for (const auto& e : p.edges) {
-                    const TopoDS_Shape fs = p.faceOf(e, flip);
-                    if (fs.IsNull()) throw Error("the chamfer's edge has no face");
-                    const TopoDS_Face face = TopoDS::Face(fs);
-                    const TopoDS_Edge edge = TopoDS::Edge(e);
-                    if (ctype == "distance-angle") c->AddDA(size, (angle * M_PI) / 180, edge, face);
-                    else c->Add(size, ctype == "two-distances" ? size2 : size, edge, face);
-                  }
-                mk = std::move(c);
+                for (const auto& it : on) {
+                  const TopoDS_Shape fs = it.pick->faceOf(it.e, flip);
+                  if (fs.IsNull()) throw Error("the chamfer's edge has no face");
+                  const TopoDS_Face face = TopoDS::Face(fs);
+                  const TopoDS_Edge edge = TopoDS::Edge(it.e);
+                  if (ctype == "distance-angle") c->AddDA(k * size, (angle * M_PI) / 180, edge, face);
+                  else c->Add(k * size, k * (ctype == "two-distances" ? size2 : size), edge, face);
+                }
+                m = std::move(c);
               }
-              t("op", [&] { mk->Build(Message_ProgressRange()); return 0; });
-              if (!mk->IsDone()) throw Error("not done");
-            } catch (const Standard_Failure&) {
-              failedEdges = failedEdgesJson(id, all);
-              throw Error(op == "fillet" ? "Fillet operation failed. The selected edges may contain geometry that cannot be filleted together. Try filleting edges individually or with a smaller radius."
-                                         : "Failed to create chamfer");
-            } catch (const std::exception& e) {
-              failedEdges = failedEdgesJson(id, all);
-              const std::string why = std::string(e.what()) != "not done" ? std::string(" (") + e.what() + ")" : "";
-              throw Error(op == "fillet" ? "Fillet operation failed. The selected edges may contain geometry that cannot be filleted together. Try filleting edges individually or with a smaller radius." + why
-                                         : "Failed to create chamfer" + why);
-            }
+              m->Build(Message_ProgressRange());
+              if (!m->IsDone()) throw Error("not done");
+              return m;
+            };
+            std::unique_ptr<BRepFilletAPI_LocalOperation> mk;
             try {
+              mk = t("op", [&] { return make(items, 1); });
               nextS = t("check", [&] { return oneSolid(mk->Shape()); });
             } catch (...) {
-              failedEdges = failedEdgesJson(id, all);
-              throw;
+              // Which edge, and what size would do (Niulang 0240).
+              const auto c = t("why", [&] {
+                return culprits<Item>(items, op == "fillet" ? radius : size, [&](const std::vector<Item>& on, double k) {
+                  try { oneSolid(make(on, k)->Shape()); return true; } catch (...) { return false; }
+                });
+              });
+              Shapes bad;
+              std::vector<std::string> words;
+              for (const auto& x : c.bad) { bad.push_back(x.e); words.push_back(edgeLabel(x.e, names, base)); }
+              failedEdges = failedEdgesJson(id, bad);
+              auto sized = [&](double k) {
+                if (op == "fillet") return radius2 ? r3(k * radius) + " → " + r3(k * *radius2) + " mm" : r3(k * radius) + " mm";
+                return ctype == "two-distances" ? r3(k * size) + " × " + r3(k * size2) + " mm" : r3(k * size) + " mm";
+              };
+              const std::string on = these(words);
+              throw Error(std::string(op == "fillet" ? "Fillet operation failed" : "Failed to create chamfer") + ": " +
+                          (c.alone || items.size() > 24 ? sized(1) + " doesn't fit on " + on : "each edge takes " + sized(1) + " alone, but not together; it breaks at " + on) + ". " + fitsText(c.fits, c.fails, sized, items.size()));
             }
             nextNames = t("names", [&] {
               Names nn = remap(mk.get(), names, nextS);
@@ -3488,7 +4842,7 @@ class Engine {
           } else if (op == "revolve" || op == "groove") {
             const PSketch sk = readSketch(st.get("sketch"));
             sk.parsed();
-            RevolveOut rv = t("op", [&] { return revolve(sk, st); });
+            RevolveOut rv = t("op", [&] { return revolve(sk, withAxis(st, names, cur)); });
             tools[id] = toolOf(id, rv.solid, op == "groove", rv.named);
             const Names own = ownOf(id, rv.named);
             std::tie(nextS, nextNames) = t("op", [&] { return joinTool(cur, names, rv.solid, own, op == "groove", op == "groove" ? "Base feature's shape is not defined" : nullptr); });
@@ -3610,12 +4964,24 @@ class Engine {
             nextNames = t("names", [&] { return remap(&opc, names.with(own), nextS); });
           } else if (op == "boolean") {
             // Niulang D0149: Fuse / Cut / Common with each body's STEP.
-            if (cur.IsNull()) throw Error("Cannot do boolean operation with invalid base shape");
-            TopoDS_Shape s0 = cur;
-            Names nm = names;
+            // A join with nothing before it starts the body as a copy of the other, its refs found on it (Niulang 0240).
             const std::string operation = strOf(st, "operation");
-            if (const qjson::Value* tl = st.get("tools"))
-              for (const auto& text : tl->a) {
+            const qjson::Value* tl = st.get("tools");
+            const bool starts = cur.IsNull();
+            if (starts && (operation != "join" || !tl || tl->a.empty())) throw Error("Cannot do boolean operation with invalid base shape");
+            TopoDS_Shape s0 = starts ? t("op", [&] { return importStep(tl->a[0].s); }) : cur;
+            Names nm = names;
+            if (starts) {
+              nm = Names();
+              qjson::Value seed;
+              seed.kind = qjson::Value::Object;
+              if (const qjson::Value* nv = st.get("names"); nv && nv->kind == qjson::Value::Object)
+                for (const auto& r : nv->keys) put(seed, "ref-" + id + "-" + (r.rfind("ref-", 0) == 0 ? r.substr(4) : r), nv->o.at(r));
+              seedNames(nm, &seed, s0, id);
+            }
+            if (tl)
+              for (size_t ti = starts ? 1 : 0; ti < tl->a.size(); ti++) {
+                const qjson::Value& text = tl->a[ti];
                 const TopoDS_Shape tool = t("op", [&] { return importStep(text.s); });
                 std::unique_ptr<BRepAlgoAPI_BooleanOperation> bo;
                 t("op", [&] {
@@ -3639,19 +5005,47 @@ class Engine {
             const double angle = num(st, "angle");
             if (!(std::fabs(angle) > 0 && std::fabs(angle) < 90)) throw Error("Draft angle must be between 0 and 90 degrees");
             const Shapes faces = facesOfRefs(st, "faces", names);
-            BRepOffsetAPI_DraftAngle mk(base);
             const qjson::Value* neutral = st.get("neutral");
             if (!neutral || neutral->kind != qjson::Value::Object) throw Error("Cannot read properties of undefined (reading 'origin')");
             const gp_Pln pln(pnt(v3(neutral->get("origin"))), dir(v3(neutral->get("normal"))));
             const gp_Dir pull = dir(v3(st.get("pull")));
-            for (const auto& f : faces) {
-              mk.Add(TopoDS::Face(f), pull, (angle * M_PI) / 180, pln, true);
-              if (!mk.AddDone()) throw Error("Draft: a face can't be tilted from this neutral plane (is it a flat or ruled face that the plane crosses?)");
+            auto tilt = [&](const Shapes& fs, double k) {
+              auto m = std::make_unique<BRepOffsetAPI_DraftAngle>(base);
+              for (const auto& f : fs) {
+                m->Add(TopoDS::Face(f), pull, (k * angle * M_PI) / 180, pln, true);
+                if (!m->AddDone()) {
+                  failedEdges = failedEdgesJson(id, outline({f}));
+                  throw Error("Draft: " + faceLabel(f, names) + " can't be tilted from this neutral plane (is it a flat or ruled face that the plane crosses?)");
+                }
+              }
+              m->Build(Message_ProgressRange());
+              if (!m->IsDone()) throw Error("not done");
+              return m;
+            };
+            std::unique_ptr<BRepOffsetAPI_DraftAngle> mk;
+            bool drafted = false;
+            try {
+              mk = t("op", [&] { return tilt(faces, 1); });
+              nextS = t("check", [&] { return oneSolid(mk->Shape()); });
+              drafted = true;
+            } catch (const Error& e) {
+              if (std::string(e.what()).rfind("Draft:", 0) == 0) throw;
+            } catch (...) {
             }
-            t("op", [&] { mk.Build(Message_ProgressRange()); return 0; });
-            if (!mk.IsDone()) throw Error("Draft: the tilted faces don't close into a solid; try a smaller angle");
-            nextS = t("check", [&] { return oneSolid(mk.Shape()); });
-            nextNames = t("names", [&] { return remap(&mk, names, nextS); });
+            if (!drafted) {
+              // Which face, and what angle would do (Niulang 0240).
+              const auto c = t("why", [&] {
+                return culprits<TopoDS_Shape>(faces, angle, [&](const Shapes& fs, double k) {
+                  try { oneSolid(tilt(fs, k)->Shape()); return true; } catch (...) { return false; }
+                });
+              });
+              failedEdges = failedEdgesJson(id, outline(c.bad));
+              std::vector<std::string> words;
+              for (const auto& f : c.bad) words.push_back(faceLabel(f, names));
+              throw Error("Draft: the tilted faces don't close into a solid: " + r3(angle) + "° doesn't fit on " + these(words) + (c.alone ? "" : std::string(" with the other") + (faces.size() > 2 ? "s" : "")) + ". " +
+                          fitsText(c.fits, c.fails, [&](double k) { return r3(k * angle) + "°"; }));
+            }
+            nextNames = t("names", [&] { return remap(mk.get(), names, nextS); });
           } else if (op == "shell") {
             // Niulang D0144: BRepOffsetAPI_MakeThickSolid::MakeThickSolidByJoin, Skin mode, Arc join; inward unless outward.
             if (cur.IsNull()) throw Error("Base feature's shape is not defined");
@@ -3662,62 +5056,108 @@ class Engine {
             const Shapes open = facesOfRefs(st, "faces", names);
             NCollection_List<TopoDS_Shape> lst;
             for (const auto& f : open) lst.Append(f);
-            BRepOffsetAPI_MakeThickSolid mk;
+            const double solidV = gp(base, 'v').Mass();
+            auto hollow = [&](double k) {
+              auto m = std::make_unique<BRepOffsetAPI_MakeThickSolid>();
+              m->MakeThickSolidByJoin(base, lst, (outward ? 1 : -1) * k * thickness, 1e-3, BRepOffset_Skin, false, false, GeomAbs_Arc, false, Message_ProgressRange());
+              if (!m->IsDone()) throw Error("not done");
+              // Too thick, OCCT can give the body back as it was and call it done (occt-worker.ts).
+              if (std::fabs(gp(m->Shape(), 'v').Mass() - solidV) <= 1e-9 * std::fabs(solidV)) throw Error("not done");
+              return m;
+            };
+            std::unique_ptr<BRepOffsetAPI_MakeThickSolid> mk;
             try {
-              t("op", [&] { mk.MakeThickSolidByJoin(base, lst, outward ? thickness : -thickness, 1e-3, BRepOffset_Skin, false, false, GeomAbs_Arc, false, Message_ProgressRange()); return 0; });
-              if (!mk.IsDone()) throw Error("not done");
+              mk = t("op", [&] { return hollow(1); });
+              nextS = t("check", [&] { return oneSolid(mk->Shape()); });
             } catch (...) {
-              throw Error("Shell failed: a " + jsNum(thickness) + " mm wall doesn't fit this body" + (outward ? "" : " from the inside") + ". A fillet or a curved face smaller than the wall is the usual cause: try a thinner wall, a bigger fillet, or the wall outward.");
+              // The round faces the wall can't follow, and what wall would do (Niulang 0240).
+              Shapes tight;
+              std::vector<std::string> words;
+              t("why", [&] {
+                for (const auto& f : unique(base, TopAbs_FACE)) {
+                  bool opened = false;
+                  for (const auto& o1 : open) if (o1.IsSame(f)) { opened = true; break; }
+                  if (opened) continue;
+                  const Desc g = describe(f);
+                  if (g.gtype != "axis" || !g.radius || g.radius > thickness + 1e-9) continue;
+                  const V3 p = interior(f);
+                  const double h = std::min(0.01, g.radius / 10);
+                  const V3 v = {g.gorigin[0] - p[0], g.gorigin[1] - p[1], g.gorigin[2] - p[2]};
+                  const double al = v[0] * g.gdir[0] + v[1] * g.gdir[1] + v[2] * g.gdir[2];
+                  V3 q;
+                  for (size_t x = 0; x < 3; x++) q[x] = p[x] + (h * (v[x] - al * g.gdir[x])) / g.radius;  // a little towards the axis
+                  if (inside(q, base, h / 4) == outward) continue;
+                  tight.push_back(f);
+                  words.push_back(faceLabel(f, names) + " is round (R " + r3(g.radius) + " mm)");
+                }
+                return 0;
+              });
+              const auto c = t("why", [&] {
+                return culprits<int>({0}, thickness, [&](const std::vector<int>&, double k) {
+                  try { oneSolid(hollow(k)->Shape()); return true; } catch (...) { return false; }
+                });
+              });
+              if (!tight.empty()) failedEdges = failedEdgesJson(id, outline(tight));
+              throw Error("Shell failed: a " + jsNum(thickness) + " mm wall doesn't fit this body" + (outward ? "" : " from the inside") + ". " + (tight.empty() ? "" : "It is thicker than " + these(words) + ". ") +
+                          fitsText(c.fits, c.fails, [&](double k) { return "a " + r3(k * thickness) + " mm wall"; }));
             }
-            nextS = t("check", [&] { return oneSolid(mk.Shape()); });
-            Names kept = t("names", [&] { return remap(&mk, names, nextS); });
+            Names kept = t("names", [&] { return remap(mk.get(), names, nextS); });
             // The inside faces (D0144): what the shell generated from each named face, `ref-<shell>-in-<that ref>`.
             const ShapeSet& inFaces = index(nextS, TopAbs_FACE);
             for (const auto& [ref, n] : names.v) {
               Shapes gen;
               for (const auto& f : n.faces)
-                for (const auto& x : list(mk.Generated(f)))
+                for (const auto& x : list(mk->Generated(f)))
                   if (const TopoDS_Shape* g = inFaces.get(x)) gen.push_back(*g);
               if (!gen.empty()) kept.set("ref-" + id + "-in-" + (ref.rfind("ref-", 0) == 0 ? ref.substr(4) : ref), Name{id, gen});
             }
             nextNames = std::move(kept);
           } else if (op == "pattern") {
             if (cur.IsNull()) throw Error("Base feature's shape is not defined");
-            const std::vector<gp_Trsf> trs = t("op", [&] { return patternPlaces(st); });
+            qjson::Value at = st;
+            if (strOf(st, "pattern") == "polar") if (const auto ax = pickedAxis(st, names, cur)) put(at, "axis", frameValue(*ax, "dir"));
+            if (has(st, "planeRef")) put(at, "plane", frameValue(pickedPlane(strOf(st, "planeRef"), names), "normal"));
+            const std::vector<gp_Trsf> trs = t("op", [&] { return patternPlaces(at); });
+            const bool isWhole = boolOf(st, "whole");  // the body so far (Niulang 0240)
+            Tool whole{cur, false, {}};
+            if (isWhole) for (const auto& [ref, v] : names.v) whole.named.emplace_back(ref, v.faces);
             TopoDS_Shape s0 = cur;
             Names nm = names;
             std::vector<std::string> feats;
-            if (const qjson::Value* fs = st.get("features")) for (const auto& f : fs->a) feats.push_back(f.s);
+            if (isWhole) feats.push_back("");
+            else if (const qjson::Value* fs = st.get("features")) for (const auto& f : fs->a) feats.push_back(f.s);
+            if (feats.empty()) throw Error("a pattern needs features to repeat, or the whole body");
             const size_t copies = feats.size() * trs.size();
             size_t made = 0;
             for (const auto& fid : feats) {
-              auto tl = tools.find(fid);
-              if (tl == tools.end()) throw Error(fid + " can't be patterned: only pads, pockets, revolves, grooves and lofts can, and it must come before the pattern");
+              const auto found = tools.find(fid);
+              if (!isWhole && found == tools.end()) throw Error(fid + " can't be patterned: only pads, pockets, revolves, grooves and lofts can, and it must come before the pattern");
+              const Tool& tl = isWhole ? whole : found->second;
               for (size_t k = 0; k < trs.size(); k++) {
                 ++made;
                 if (progress) progress("building " + (title.empty() ? id : title) + " (feature " + std::to_string(i + 1) + " of " + std::to_string(nSteps) + "): copy " + std::to_string(made) + " of " + std::to_string(copies), (i + static_cast<double>(made) / copies) / nSteps);
-                BRepBuilderAPI_Transform mt(tl->second.solid, trs[k], true, false);
+                BRepBuilderAPI_Transform mt(tl.solid, trs[k], true, false);
                 const TopoDS_Shape moved = mt.Shape();
                 // Each copy's faces named after the original's (D0146): `ref-<pattern>-<n>-<the original ref without "ref-">`.
                 Names copyNames;
-                for (const auto& [ref, fs] : tl->second.named) {
+                for (const auto& [ref, fs] : tl.named) {
                   Shapes mf;
                   for (const auto& f : fs) mf.push_back(mt.ModifiedShape(f));
                   copyNames.set("ref-" + id + "-" + std::to_string(k + 2) + "-" + (ref.rfind("ref-", 0) == 0 ? ref.substr(4) : ref), Name{id, mf});
                 }
                 std::unique_ptr<BRepAlgoAPI_BooleanOperation> bo;
                 t("op", [&] {
-                  if (tl->second.cut) bo = std::make_unique<BRepAlgoAPI_Cut>(s0, moved, Message_ProgressRange());
+                  if (tl.cut) bo = std::make_unique<BRepAlgoAPI_Cut>(s0, moved, Message_ProgressRange());
                   else bo = std::make_unique<BRepAlgoAPI_Fuse>(s0, moved, Message_ProgressRange());
                   return 0;
                 });
-                if (!bo->IsDone()) throw Error("Transformed: the copy of " + fid + " couldn't be " + (tl->second.cut ? "cut from" : "joined to") + " the body");
+                if (!bo->IsDone()) throw Error("Transformed: the copy of " + (fid.empty() ? std::string("the body") : fid) + " couldn't be " + (tl.cut ? "cut from" : "joined to") + " the body");
                 const TopoDS_Shape outS = bo->Shape();
                 nm = t("names", [&] { return remap(bo.get(), nm.with(copyNames), outS); });
                 s0 = outS;
               }
             }
-            nextS = t("check", [&] { return oneSolid(s0); });
+            nextS = t("check", [&] { return oneSolid(s0, [&] { return nm; }); });
             nextNames = t("names", [&] { return remap(nullptr, nm, nextS); });
           } else if (op == "imported") {
             // The STEP's solid starts the body (D0049); a STEP after other features is fused onto them.
@@ -3736,11 +5176,44 @@ class Engine {
               nextNames = un;
             }
             if (!importedBy) importedBy = id;
+          } else if (op == "thicken" && (has(st, "surface") || strOf(st, "result") == "surface")) {
+            // A loose surface, or an offset copy as one (Niulang 0241).
+            const double thick = num(st, "thickness");
+            if (!(thick > 0)) throw Error("Thickness must be greater than zero");
+            const std::string sid = strOf(st, "surface"), side = strOf(st, "side");
+            const Sheet* from = has(st, "surface") ? sheets.get(sid) : nullptr;
+            if (has(st, "surface") && !from) throw Error("Thicken: " + sid + " isn't an open surface of this body here (not made yet, or knitted or thickened already)");
+            const TopoDS_Shape sheet = t("op", [&] { return oneSheet(from ? unique(from->shape, TopAbs_FACE) : facesOfRefs(st, "faces", names), from ? sid : "what is picked"); });
+            Sheets nextSheets = sheets;
+            if (strOf(st, "result") == "surface") {
+              if (side == "both") throw Error("Thicken: an offset surface goes one way: out or in");
+              const TopoDS_Shape off = t("op", [&] { return offsetSheet(sheet, side == "in" ? -thick : thick); });
+              const Shapes fs = unique(off, TopAbs_FACE);
+              Sheet made{off, {}};
+              made.names.set(featureRef(id, "end"), Name{id, fs});
+              nextSheets.set(id, made);
+              sheets = nextSheets;
+              results.emplace_back(id, stepOk(id, before, static_cast<int>(fs.size()), 0));
+              sheetOnly = true;
+            } else {
+              if (from) nextSheets.erase(sid);
+              const Layer th = t("op", [&] { return side == "both" ? sheetLayer(offsetSheet(sheet, -thick / 2), thick) : sheetLayer(sheet, side == "in" ? -thick : thick); });
+              Names own;
+              own.set(featureRef(id, "start"), Name{id, th.near});
+              own.set(featureRef(id, "end"), Name{id, th.far});
+              for (size_t k = 0; k < th.walls.size(); k++) own.set(featureRef(id, "side", "e" + std::to_string(k + 1)), Name{id, {th.walls[k]}});
+              Tool tl{th.solid, false, {}};
+              for (const auto& [k, v] : own.v) tl.named.emplace_back(k, v.faces);
+              tools[id] = tl;
+              std::tie(nextS, nextNames) = t("op", [&] { return joinTool(cur, names, th.solid, own, false); });
+              sheets = nextSheets;
+            }
           } else if (op == "thicken") {
             if (cur.IsNull()) throw Error("Base feature's shape is not defined");
             const TopoDS_Shape base = cur;
             const Shapes faces = facesOfRefs(st, "faces", names);
             const std::string side = strOf(st, "side");
+            if (side == "both") throw Error("Thicken: a face of the body goes out or in; both ways is for a loose surface");
             auto th = t("op", [&] { return thicken(faces, num(st, "thickness"), side); });
             Names own;
             own.set("ref-" + id + "-end", Name{id, th.second});
@@ -3938,15 +5411,11 @@ class Engine {
             if (op == "sweep") {
               const PSketch prof = readSketch(st.get("profile"));
               prof.parsed();
-              std::optional<PSketch> path;
-              if (has(st, "path")) { path = readSketch(st.get("path")); path->parsed(); }
-              const qjson::Value* helix = st.get("helix");
-              if (helix && helix->kind != qjson::Value::Object) helix = nullptr;
-              sw = t("op", [&] { return sweep(prof, path ? &*path : nullptr, helix); });
+              sw = t("op", [&] { return sweep(prof, st); });
             } else {
               std::vector<PSketch> sks;
               if (const qjson::Value* secs = st.get("sections")) for (const auto& x : secs->a) { sks.push_back(readSketch(&x)); sks.back().parsed(); }
-              sw = t("op", [&] { return loft(sks, boolOf(st, "ruled"), boolOf(st, "closed")); });
+              sw = t("op", [&] { return loft(sks, st); });
             }
             const bool sub = boolOf(st, "subtractive");
             tools[id] = toolOf(id, sw.first, sub, sw.second);
@@ -3958,6 +5427,16 @@ class Engine {
             DirectOut d = t("op", [&] { return direct(st, base, names, importedBy ? *importedBy : id); });
             nextS = oneSolid(d.shape);
             nextNames = d.names;
+            if (d.moved) {
+              // The whole body moved (Niulang 0240): its open surfaces and the solids a later pattern repeats go with it.
+              for (auto& [k, x] : sheets.v) { const Moved m = movedWith(x.shape, *d.moved); x = Sheet{m.shape, m.to(x.names)}; }
+              for (auto& [k, x] : tools)
+                if (patterned.count(k)) {
+                  const Moved m = movedWith(x.solid, *d.moved);
+                  x.solid = m.shape;
+                  for (auto& [r, fs] : x.named) fs = m.to(fs);
+                }
+            }
             for (const auto& ref : d.removed) {
               const Name* n = names.get(ref);
               removed.push_back({ref, id, n ? n->feature : id});
@@ -3977,6 +5456,15 @@ class Engine {
         } catch (const Standard_Failure& e) {
           const char* w = e.what();
           results.emplace_back(id, stepStatus(id, "failed", std::string("OCCT error") + (w && *w ? std::string(" (") + w + ")" : "")));
+          failed = id;
+        } catch (const LoosePieces& e) {
+          const std::string operation = strOf(st, "operation");
+          results.emplace_back(id, stepStatus(id, "failed", std::string(e.what()) + " " + looseHint(boolOf(st, "subtractive") ? "cut" : op == "boolean" && operation != "join" ? "cut" : op)));
+          if (failedEdges.empty()) {
+            Shapes es;
+            for (const auto& x : e.pieces) for (const auto& ed : unique(x, TopAbs_EDGE)) if (es.size() < 200) es.push_back(ed);
+            failedEdges = failedEdgesJson(id, es);
+          }
           failed = id;
         } catch (const std::exception& e) {
           results.emplace_back(id, stepStatus(id, "failed", e.what()));

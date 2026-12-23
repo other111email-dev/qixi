@@ -65,9 +65,9 @@ describe("drawings (D0174–D0178)", () => {
 
   it("the format: a node with no version read as v1 (and migrated to v3), a newer one refused", () => {
     const { schemaVersion: _v, notes: _n, of: _o, ...raw } = node();
-    expect(migrateDrawing(raw).schemaVersion).toBe(4);
+    expect(migrateDrawing(raw).schemaVersion).toBe(5);
     expect(migrateDrawing(raw).sheet).toBe("A4");
-    expect(() => migrateDrawing({ ...raw, schemaVersion: 5 })).toThrow("format v5; this Niulang reads up to v4");
+    expect(() => migrateDrawing({ ...raw, schemaVersion: 6 })).toThrow("format v6; this Niulang reads up to v5");
   });
 
   it("an id that isn't letters, digits, - and _ is refused on read: exports are named after it (batch 36 Y review)", () => {
@@ -125,9 +125,9 @@ describe("drawings (D0174–D0178)", () => {
 
   it("format v2: a v1 drawing gains empty notes; notes are drawn numbered beside the title block and wrap (D0201)", () => {
     const v1 = migrateDrawing({ id: "d", kind: "drawing", schemaVersion: 1, title: "Box", item: "box", views: [{ id: "front", kind: "front" }], titleBlock: { title: "Box" } });
-    expect(v1.schemaVersion).toBe(4);
+    expect(v1.schemaVersion).toBe(5);
     expect(v1.notes).toEqual([]);
-    expect(() => migrateDrawing({ ...v1, schemaVersion: 5 })).toThrow(/format v5; this Niulang reads up to v4/);
+    expect(() => migrateDrawing({ ...v1, schemaVersion: 6 })).toThrow(/format v6; this Niulang reads up to v5/);
     const long = "Break all sharp edges and remove burrs, 0.2 × 45° unless the drawing says otherwise";
     const d = node({ notes: [{ text: "未注倒角 C0.5", by: "Ben" }, { text: long }], titleBlock: { title: "支架 Bracket" } });
     const r = renderDrawing(d, boxViews(), resolve);

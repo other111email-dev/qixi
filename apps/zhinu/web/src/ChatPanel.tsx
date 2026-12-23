@@ -10,7 +10,7 @@ import { useZhinu } from "./context.tsx";
 import { mainLayoutWindow, openWindows } from "./cell-scope.tsx";
 import { pillsInWords } from "./find-pills.ts";
 import { can } from "./role.ts";
-import { beginTalk, CameraCapture, Chat, type ChatItem, deliverRelease, finishTalk, Markdown, MicButton, talkAutoSend, ModelSettingsForm, type ShownAttachment, type SlashCommand, touchScreen, useAttachmentSrc, useTalkKey, useVoice, useWebcam } from "@qixi/workbench";
+import { beginTalk, CameraCapture, Chat, isOwner, OwnersChat, type ChatItem, deliverRelease, finishTalk, Markdown, MicButton, talkAutoSend, ModelSettingsForm, type ShownAttachment, type SlashCommand, touchScreen, useAttachmentSrc, useTalkKey, useVoice, useWebcam } from "@qixi/workbench";
 import { EDIT_ACTIONS, type EditAction, type Keymap, type ReleaseCells, releaseCellsFor, showCombo, STEP_CARD_RE, subjectTitle } from "@zhinu/core";
 import { CameraScan, UnitChip } from "./unit/UnitChip.tsx";
 import { unitCodeOf } from "./unit/chat-scan.ts";
@@ -81,6 +81,11 @@ const toast = (detail: string) => window.dispatchEvent(new CustomEvent("zhinu-to
  * marks, live cards, reference chips, and its slash commands as plugins (schematic, unit and phone).
  */
 export function ChatPanel() {
+  const client = useZhinu().src.client;
+  return client && !isOwner(client) ? <OwnersChat client={client} /> : <OwnerChatPanel />;
+}
+
+function OwnerChatPanel() {
   const z = useZhinu();
   const { src, keymap } = z;
   const client = src.client;
@@ -199,16 +204,16 @@ export function ChatPanel() {
       if (r.card) addCard(r.card);
     },
   });
-  /** /phone (D0145): the server's pairing link (this computer only), as a QR code to scan with the phone. */
+  /** /phone (D0145, Q0058): a one-time sign-in link for a phone of this person's own (the owner only), as a QR code to scan with the phone. */
   const phone: SlashCommand = {
     name: "phone",
     help: "a QR code that opens Zhinü on a phone on this Wi-Fi",
     async run(_args, ctx) {
       prep(ctx.typed);
-      const r = await fetch("/api/lan").then((x) => (x.ok ? (x.json() as Promise<{ enabled: boolean; urls: string[]; pairUrl?: string; qrSvg?: string; fingerprint?: string; hint?: string }>) : undefined)).catch(() => undefined);
-      if (!r) return { error: "This page can't ask the Qixi server for a phone link (only the computer running Zhinü can)." };
-      if (!r.enabled || !r.pairUrl || !r.qrSvg) return { text: r.hint ?? "No LAN address found: is this computer on the Wi-Fi?" };
-      ctx.say({ kind: "custom", type: "qr", data: { svg: r.qrSvg, text: `Scan with the phone (same Wi-Fi), or open **${r.pairUrl}**. The phone warns about the certificate once: it's Zhinü's own (SHA-256 ${r.fingerprint?.slice(0, 23) ?? "?"}…); accept it. The link pairs that phone with this Zhinü until it restarts.` } });
+      if (!client) return { error: "This page isn't connected to a Qixi server, so there is nothing for a phone to open." };
+      const r = await client.call("access.phone", {});
+      if (!r.enabled) return { text: r.hint };
+      ctx.say({ kind: "custom", type: "qr", data: { svg: r.qrSvg, text: `${r.fingerprint ? `Scan with the phone (same Wi-Fi), or open **${r.url}**. The phone warns about the certificate once: it's Zhinü's own (SHA-256 ${r.fingerprint.slice(0, 23)}…); accept it.` : `Scan with the phone, or open **${r.url}**.`} The link works once, for a day, and signs that phone in as you; sign it out in Settings, under People and devices.` } });
     },
   };
   /** Everything else (/check, /why, /play, /help, …, and unknown commands): the design's commands (chat-commands.ts). */

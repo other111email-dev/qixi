@@ -1,0 +1,7 @@
+* Senba GL55 / GL56 CdS light-dependent resistor family, one parameterised model (defaults: GL5528)
+* lux    = illuminance in lux (Qixi light convention: LDRs take E in lux; PV takes G in W/m^2; sunlight E ~ 120 x G)
+* pr10   = light resistance at 10 lux (row's range middle), pgamma = lg(R10/R100), prdark = dark resistance (row's min)
+* R = R10 * (E/10)^-gamma, limited to the dark resistance (static: the 30 ms rise / fall is not modelled)
+.subckt GL55XX a b params: pr10=15k pgamma=0.6 prdark=1Meg lux=10
+R1 a b {min(pr10*pow(max(lux,1e-9)/10,-pgamma),prdark)}
+.ends GL55XX

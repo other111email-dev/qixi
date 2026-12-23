@@ -11,8 +11,9 @@
  *   this device or opens a file, so a preview is never mistaken for the session.
  */
 import { LOCAL_PREFIX, localDesigns, localSession, openStored } from "./local.ts";
-import { whoami } from "@qixi/workbench";
-import { type Actor, type CommandCall, connectSession, type Methods, type Presence, type Project, type SessionClient, unshareLibSymbols } from "@zhinu/core";
+import { usePeopleHere, whoami } from "@qixi/workbench";
+import { movedText } from "./people.tsx";
+import { type Actor, type CommandCall, connectSession, type Methods, type PersonHere, type Presence, type Project, type SessionClient, SessionError, unshareLibSymbols } from "@zhinu/core";
 import { importKicadSchematic } from "@zhinu/kicad-io";
 import { applyPatches, enablePatches } from "immer";
 import { useEffect, useRef, useState } from "react";
@@ -52,6 +53,8 @@ export interface DesignSource {
   /** One sheet's KiCad source text, fetched from the session the first time (undefined: the design has none). */
   loadSource(file: string): Promise<string | undefined>;
   presence: Presence[];
+  /** Who is on this cell, this person included; empty while nobody else is (D0524). */
+  people: PersonHere[];
   activity: ActivityItem[];
   status: string;
   /**
@@ -60,6 +63,8 @@ export interface DesignSource {
    * to connect instead of showing previews of the server's designs (D0076).
    */
   refused: boolean;
+  /** Offline because the server said no to this window, though this browser is signed in: its reason (too many windows, Qixi Q0059). */
+  refusedWhy?: string | undefined;
   /** Offline (e.g. the phone app): view KiCad files from the device, imported in the browser (D0045). */
   openLocal(files: File[]): void;
   /** Offline: a new design made in the page (e.g. drawn from a netlist), run by these commands and kept on the device (D0051, D0054). */
@@ -109,6 +114,8 @@ export function useDesignSource(initialId: string, opts: SourceOptions = {}): De
   const [activity, setActivity] = useState<ActivityItem[]>([]);
   const [status, setStatus] = useState("Connecting…");
   const [refused, setRefused] = useState(false);
+  const [refusedWhy, setRefusedWhy] = useState<string>();
+  const people = usePeopleHere(mode === "live" ? client : undefined);
   const projectRef = useRef<Project>(undefined);
   projectRef.current = project;
   /**
@@ -141,7 +148,9 @@ export function useDesignSource(initialId: string, opts: SourceOptions = {}): De
         // A window's own connection says so: the server never takes it for the window the person used last (D0456).
         conn = await connectSession(`${proto}://${location.host}/rpc`, actor, WebSocket, who ? 30_000 : 3000, undefined, scoped ? { scoped: true } : undefined);
         if (cancelled) return conn.close();
-        setMe(actor);
+        // Signed in: the server says who this is (Q0058).
+        const person = conn.hello.access?.person;
+        setMe(person ? { ...actor, id: person } : actor);
         const first = !scoped && wanted.current && !wanted.current.startsWith(LOCAL_PREFIX) ? wanted.current : undefined;
         if (first) {
           const c = conn;
@@ -168,9 +177,12 @@ export function useDesignSource(initialId: string, opts: SourceOptions = {}): De
         // A page whose URL names no design opens the one opened last in the session (each window has its own, D0189).
         const recent = conn.hello.designId ?? conn.hello.recentDesignId;
         if (recent && !wanted.current && !scoped) setDesignId(recent);
-      } catch {
+      } catch (e) {
         if (cancelled) return;
-        if (scoped) return void (setMode("offline"), setStatus("Not connected"));
+        // The server answered and said why not (too many windows of this person's, Qixi Q0059).
+        const why = conn === undefined && e instanceof SessionError && !/^(Couldn't connect|Connection closed)/.test(e.message) ? e.message : undefined;
+        setRefusedWhy(why);
+        if (scoped) return void (setMode("offline"), setStatus(why ? `Not connected: ${why}` : "Not connected"));
         setMe(actor);
         setMode("offline");
         // A Qixi server that lists designs is there, but its session refused us (another machine): don't
@@ -180,7 +192,7 @@ export function useDesignSource(initialId: string, opts: SourceOptions = {}): De
         const server = await fetch("/api/designs").then((r) => r.json()).then((x: { refused?: boolean }) => x?.refused === true, () => false);
         if (cancelled) return;
         setRefused(server);
-        setStatus(server ? "Not connected: Zhinü on that computer only accepts connections from itself" : "Offline: open a design kept on this device, or a KiCad file");
+        setStatus(why ? "" : (server ? "Not connected: this browser isn't signed in to that Qixi" : "Offline: open a design kept on this device, or a KiCad file"));
         setDesigns(await localDesigns());
       }
     })();
@@ -270,6 +282,7 @@ export function useDesignSource(initialId: string, opts: SourceOptions = {}): De
         setActivity((a) => [...a, { seq: t.seq, actor: t.actor, summary: t.summary, at: new Date().toISOString() }].slice(-50));
       }),
       client.on("presence", setPresence),
+      client.on("movedAfterYou", (m) => window.dispatchEvent(new CustomEvent("zhinu-toast", { detail: movedText(m) }))),
     ];
     if (client.hello.designId) void reload();
     if (!local)
@@ -326,7 +339,7 @@ export function useDesignSource(initialId: string, opts: SourceOptions = {}): De
   }, [designId]);
 
   return {
-    mode, me, client, designs, designId, project, projectId, sources, presence, activity, status, refused,
+    mode, me, client, designs, designId, project, projectId, sources, presence, people, activity, status, refused, refusedWhy,
     loadSource: async (file) => {
       const had = sources.get(file);
       if (had !== undefined || !client) return had;

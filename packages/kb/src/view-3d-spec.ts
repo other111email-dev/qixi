@@ -22,13 +22,13 @@ export const THREE_D_SPEC: JsonlSpec = {
 export const ASSEMBLY_SPEC: JsonlSpec = {
   headerOrder: ["unit", "assembly", "title"],
   order: {
-    instance: ["cell", "body", "name", "supplied", "order", "transform"],
-    mate: ["title", "mate", "a", "b", "state"],
+    instance: ["cell", "body", "name", "supplied", "order", "transform", "poses"],
+    mate: ["title", "mate", "a", "a2", "b", "b2", "ratio", "lead", "phase", "state"],
     "drive-limits": ["joint", "min", "max"],
     // A cable route (format v3, Qixi Q0025): the cable cell, then its tree.
     // v2 lines (batch 33 n2) add `state` and `lengthProposal`; a v1 line (no schemaVersion written) reads as v2, kept.
     route: ["title", "ref", "cable", "state", "ends", "points", "branches", "bendRadius", "slack", "profile", "lengthProposal"],
   },
   defaults: { instance: { order: 0, transform: { translate: [0, 0, 0], rotate: [0, 0, 0, 1] } }, route: { schemaVersion: 1, state: "kept", points: [], about: [] } },
-  nested: { transform: ["translate", "rotate"], a: ["instance", "ref"], b: ["instance", "ref"], on: ["instance", "ref", "offset"], at: ["instance", "ref"] },
+  nested: { transform: ["translate", "rotate"], a: ["instance", "ref"], b: ["instance", "ref"], a2: ["instance", "ref"], b2: ["instance", "ref"], on: ["instance", "ref", "offset"], at: ["instance", "ref"] },
 };

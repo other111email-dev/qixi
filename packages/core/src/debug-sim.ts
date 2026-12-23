@@ -357,9 +357,14 @@ export function spiceDeck(c: Circuit, title = "zhinu fault simulation"): string 
   }
   // FITTED: a generic silicon diode (ngspice's default model); real parts need their own model.
   if (models) L.push(".model DZHINU D");
-  L.push(".control", "op", "print all", ".endc", ".end", "");
-  return L.join("\n");
+  return [...deckLines(L), ".control", "op", "print all", ".endc", ".end", ""].join("\n");
 }
+
+/**
+ * Lines of a deck, each kept to one line and without backquotes: a designator or a net name goes in as the design has it,
+ * and `R1<line break>.control` in one would be ngspice's commands (batch 43 rs).
+ */
+export const deckLines = (lines: string[]): string[] => lines.map((l) => l.replace(/[\r\n`]+/g, " "));
 
 /**
  * Node voltages from ngspice's batch output. `print all` writes lines like

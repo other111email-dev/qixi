@@ -1,13 +1,14 @@
 /**
- * KiCad symbol libraries for placing parts (Phase 2). The user's KiCad
- * install provides them (PLAN §9: use the libraries by reference, don't bundle
- * them). Names, descriptions and keywords are indexed on the first search;
+ * KiCad symbol libraries for placing parts (Phase 2): the user's KiCad
+ * install, else the copy shipped with Qixi (kicad-libraries.ts, D0523). Names, descriptions and keywords are indexed on the first search;
  * a library is parsed only when a part from it is picked.
  */
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { hasPartQuery, kindOf, type LibSymbol, partQueryScore, partQueryWords } from "@zhinu/core";
+import { hasPartQuery, kicadLibrariesHowTo, kindOf, type LibSymbol, partQueryScore, partQueryWords } from "@zhinu/core";
 import { parseSymbolLibrary } from "@zhinu/kicad-io";
+import { holdsLibraries, kicadLibraryFolder } from "./kicad-libraries.ts";
+import { KICAD_STOCK_SYMBOL_LIBRARIES } from "./kicad-library-names.ts";
 
 export interface LibraryHit {
   libId: string;
@@ -18,20 +19,9 @@ export interface LibraryHit {
   pins?: number;
 }
 
-/**
- * KiCad 9's symbol folder (D0335): KICAD9_SYMBOL_DIR or KICAD_SYMBOL_DIR as KiCad itself reads them, else
- * the usual install places (Linux packages, Flatpak, macOS, Windows). Offline: only the disk is looked at.
- */
+/** KiCad 9's symbol folder (kicad-libraries.ts): named, else a KiCad install, else the copy shipped with Qixi. A folder that isn't there when there is none. */
 export function defaultSymbolDir(): string {
-  const env = process.env.KICAD9_SYMBOL_DIR ?? process.env.KICAD_SYMBOL_DIR;
-  if (env) return env;
-  const usual = [
-    "/usr/share/kicad/symbols", "/usr/local/share/kicad/symbols",
-    "/var/lib/flatpak/app/org.kicad.KiCad/current/active/files/share/kicad/symbols",
-    "/Applications/KiCad/KiCad.app/Contents/SharedSupport/symbols",
-    "C:\\Program Files\\KiCad\\9.0\\share\\kicad\\symbols",
-  ];
-  return usual.find((d) => existsSync(d)) ?? usual[0]!;
+  return kicadLibraryFolder("symbols")?.dir ?? process.env.KICAD9_SYMBOL_DIR ?? process.env.KICAD_SYMBOL_DIR ?? "/usr/share/kicad/symbols";
 }
 
 /**
@@ -40,8 +30,11 @@ export function defaultSymbolDir(): string {
  */
 export function notInstalled(libId: string, what = "placed"): string {
   const power = /^power:/i.test(libId);
-  return `${libId} is from KiCad's symbol libraries, which aren't installed on this computer, so it can't be ${what}. ${power ? "For a supply or ground symbol use Zhinü's own rail and ground symbols (add_power). " : ""}Zhinü's generic parts and your own libraries work without KiCad (place_library_part). To use KiCad's libraries, install KiCad 9 (or set KICAD9_SYMBOL_DIR to its symbols folder).`;
+  return `${libId} is from KiCad's symbol libraries, which aren't here, so it can't be ${what}. ${power ? "For a supply or ground symbol use Zhinü's own rail and ground symbols (add_power). " : ""}Zhinü's generic parts and your own libraries work without them (place_library_part). ${kicadLibrariesHowTo("symbol")}`;
 }
+
+/** What mends Qixi's own copy of KiCad's libraries. */
+const MEND = "Run Qixi Setup again to put it back (in a source checkout: node scripts/fetch-kicad-libraries.mjs), then restart Qixi.";
 
 export class SymbolLibraries {
   private dir: string;
@@ -53,7 +46,13 @@ export class SymbolLibraries {
   }
 
   get available(): boolean {
-    return existsSync(this.dir);
+    return holdsLibraries("symbols", this.dir);
+  }
+
+  /** These are the libraries shipped with Qixi, not a KiCad install's (D0523). */
+  get shipped(): boolean {
+    const f = kicadLibraryFolder("symbols");
+    return f?.from === "shipped" && f.dir === this.dir;
   }
 
   /** Where the libraries are read from. */
@@ -73,7 +72,12 @@ export class SymbolLibraries {
     if (!this.available) return out;
     for (const file of readdirSync(this.dir).filter((f) => f.endsWith(".kicad_sym")).sort()) {
       const lib = file.slice(0, -".kicad_sym".length);
-      const text = readFileSync(join(this.dir, file), "utf8");
+      let text: string;
+      try {
+        text = readFileSync(join(this.dir, file), "utf8");
+      } catch {
+        continue; // one library that can't be read doesn't stop the search; picking from it says so (blocks)
+      }
       const starts = [...text.matchAll(/^\t\(symbol "((?:[^"\\]|\\.)*)"/gm)];
       const here: (LibraryHit & { extends?: string })[] = [];
       for (const [i, m] of starts.entries()) {
@@ -116,8 +120,13 @@ export class SymbolLibraries {
   /** Text of each top-level symbol in a library file, by name. */
   private blocks(lib: string): Map<string, string> {
     const file = join(this.dir, `${lib}.kicad_sym`);
-    if (!existsSync(file)) throw new Error(this.available ? `No library ${lib}` : notInstalled(`${lib}:…`));
-    const text = readFileSync(file, "utf8");
+    if (!existsSync(file)) throw new Error(!this.available ? notInstalled(`${lib}:…`) : this.shipped && KICAD_STOCK_SYMBOL_LIBRARIES.has(lib) ? `KiCad's library ${lib} is missing from Qixi's copy of KiCad's libraries (${this.dir}). ${MEND}` : `No library ${lib}`);
+    let text: string;
+    try {
+      text = readFileSync(file, "utf8");
+    } catch (e) {
+      throw new Error(`KiCad's library ${lib} can't be read (${(e as Error).message}).${this.shipped ? ` ${MEND}` : ""}`);
+    }
     const starts = [...text.matchAll(/^\t\(symbol "((?:[^"\\]|\\.)*)"/gm)];
     const out = new Map<string, string>();
     for (const [i, m] of starts.entries()) {
@@ -142,7 +151,13 @@ export class SymbolLibraries {
       n = b.match(/^\t\t\(extends "((?:[^"\\]|\\.)*)"\)/m)?.[1];
       if (n && needed.length > 10) throw new Error(`${libId}: extends chain too long`);
     }
-    const e = parseSymbolLibrary(`(kicad_symbol_lib\n${needed.join("\n")}\n)`, lib).get(name)!;
+    let e: { symbol: LibSymbol; kicad: string } | undefined, why = "";
+    try {
+      e = parseSymbolLibrary(`(kicad_symbol_lib\n${needed.join("\n")}\n)`, lib).get(name);
+    } catch (err) {
+      why = `: ${(err as Error).message}`;
+    }
+    if (!e) throw new Error(`KiCad's library ${lib} is damaged at ${name} (${join(this.dir, `${lib}.kicad_sym`)}${why}).${this.shipped ? ` ${MEND}` : ""}`);
     this.parsed.set(libId, e);
     return e;
   }

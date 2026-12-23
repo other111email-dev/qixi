@@ -52,7 +52,7 @@ const settle = () => new Promise((r) => setTimeout(r, 150));
 
 describe("lean state (zhinu/v3, D0204)", () => {
   it("v3 gets the project without KiCad text, v2 with it; patches keep each copy right", async () => {
-    expect(PROTOCOL).toBe("zhinu/v5"); // v4 is v3 with new method names (D0472), v5 v4 with the card's basics (Q0047), lean the same way
+    expect(PROTOCOL).toBe("zhinu/v6"); // v4 is v3 with new method names (D0472), v5 v4 with the card's basics (Q0047), v6 with a selection per person (D0524), lean the same way
     const page = await connectSession(url, ben, WebSocket as never, 5000);
     await page.call("cell.open", { id: D });
     const old = await rawClient("zhinu/v2");

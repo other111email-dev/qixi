@@ -156,3 +156,19 @@ describe("placement ops (D0260)", () => {
     expect(describePlacementDb(r.db)).toMatch(/GF180MCU.*IC/);
   });
 });
+
+describe("where the sender picked parts up (D0524)", () => {
+  const at = (db: Layout, n: string) => topCell(db).instances.find((i) => i.name === n)!.at;
+  it.each(["move", "drag"] as const)("%s: what someone else moved meanwhile goes back first, so the later one wins; undo gives theirs back", (op) => {
+    const start = board(), from = { R1: at(start, "R1"), R2: at(start, "R2") };
+    const theirs = applyPlaceOps(start, [{ op, names: ["R1"], by: { x: mm(3), y: 0 } }], prov).db;
+    const r = applyPlaceOps(theirs, [{ op, names: ["R1", "R2"], by: { x: 0, y: mm(4) }, from }], prov);
+    expect([at(r.db, "R1"), at(r.db, "R2")]).toEqual([{ x: from.R1.x, y: from.R1.y + mm(4) }, { x: from.R2.x, y: from.R2.y + mm(4) }]);
+    expect(applyCommands(r.db, r.inverse, prov).db.cells).toEqual(theirs.cells);
+  });
+  it("nobody moved them: the same as without it", () => {
+    const start = board(), names = ["R1", "R2"], by = { x: mm(1), y: mm(1) };
+    const from = Object.fromEntries(names.map((n) => [n, at(start, n)]));
+    expect(applyPlaceOps(start, [{ op: "drag", names, by, from }], prov)).toEqual(applyPlaceOps(start, [{ op: "drag", names, by }], prov));
+  });
+});

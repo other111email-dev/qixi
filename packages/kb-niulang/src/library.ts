@@ -12,7 +12,7 @@
 import type { AssemblyAnswer, BodyAnswer, FeatureDraft, LibraryPin, LibraryPlaceAnswer, LibraryPlaceParams, Methods } from "@niulang/core";
 import { z } from "zod";
 import type { NiulangTool } from "./tools.ts";
-import { type BuiltinGenerator, cellPoint, hardwareModel, matesText, type Profile, runGenerator, type SolidRecipe, STANDARD_HARDWARE_LIBRARY, standardHardwareLibrary } from "@zhinu/core";
+import { type BuiltinGenerator, cellPoint, hardwareModel, MACHINE_PART_GENERATOR_ID, matesText, MemoryGeneratorCache, type Profile, runGenerator, type SolidRecipe, STANDARD_HARDWARE_LIBRARY, standardHardwareLibrary } from "@zhinu/core";
 
 export interface LibraryContext {
   hasItem(id: string): Promise<boolean>;
@@ -23,16 +23,27 @@ export interface LibraryContext {
   assemblyAdd(p: Methods["assembly.add"]["params"]): Promise<AssemblyAnswer>;
   assemblyCreate(p: Methods["assembly.create"]["params"]): Promise<AssemblyAnswer>;
   writePin(item: string, pin: LibraryPin, by: string): Promise<void>;
+  /** Name an axis no face of the part has (Niulang 0244). */
+  nameAxis(item: string, name: string, origin: [number, number, number], dir: [number, number, number], by: string): Promise<void>;
 }
 
 /**
  * A profile as sketch elements, centred on the origin or on its `at`: a circle, a hexagon (flats parallel to x),
- * or a rectangle (four lines `<id>1` … `<id>4`, Niulang D0230).
+ * or a rectangle (four lines `<id>1` … `<id>4`, Niulang D0230); an outline's pieces are `<id>-<piece>` (Niulang 0244).
  */
 export function elements(p: Profile): Record<string, unknown>[] {
   const [cx, cy] = p.at ?? [0, 0];
   const r6 = (v: number) => +v.toFixed(6);
   if ("circle" in p) return [{ id: p.id, type: "circle", center: [cx, cy], radius: p.circle / 2 }];
+  if ("path" in p) {
+    const pt = ([x, y]: readonly [number, number]) => [r6(x), r6(y)];
+    let from = p.path.from;
+    return p.path.segs.map((s) => {
+      const e = { id: `${p.id}-${s.id}`, from: pt(from), to: pt(s.to) };
+      from = s.to;
+      return "poles" in s ? { ...e, type: "spline", poles: s.poles.map(pt) } : "center" in s ? { ...e, type: "arc", center: pt(s.center), ccw: s.ccw } : { ...e, type: "line" };
+    });
+  }
   let pts: [number, number][];
   if ("rect" in p) {
     const [w, h] = p.rect;
@@ -45,8 +56,15 @@ export function elements(p: Profile): Record<string, unknown>[] {
   return pts.map((a, i) => ({ id: `${p.id}${i + 1}`, type: "line", from: a, to: pts[(i + 1) % pts.length] }));
 }
 
-/** One recipe step as a Niulang feature: the sketch on the plane z = at (normal +z), extruded along ±z. */
+/** One recipe step as a Niulang feature: the sketch on the plane z = at (normal +z), extruded along ±z; or a circle swept along a helix. */
 export function stepFeature(s: SolidRecipe["steps"][number]): FeatureDraft {
+  if (s.op === "sweep") {
+    // The wire's section stands in the plane through the z axis and the helix's start: x outward, y up.
+    const h = s.helix!, a = (h.start * Math.PI) / 180, r9 = (v: number) => +v.toFixed(9);
+    const out: [number, number, number] = [r9(Math.cos(a)), r9(Math.sin(a)), 0];
+    const profile = { title: `${s.title} sketch`, plane: { origin: [0, 0, s.at], normal: [out[1], -out[0], 0], xDir: out }, elements: s.profiles.flatMap((p) => elements({ ...p, at: [h.radius, 0] })) } as never;
+    return { feature: "sweep", title: s.title, profile, helix: { pitch: h.pitch, height: s.length, radius: h.radius, leftHanded: h.leftHanded, axis: { origin: [0, 0, s.at], dir: [0, 0, 1] }, xDir: out } };
+  }
   const sketch = { title: `${s.title} sketch`, plane: { origin: [0, 0, s.at], normal: [0, 0, 1], xDir: [1, 0, 0] }, elements: s.profiles.flatMap(elements) } as never;
   // A pad goes along the normal unless reversed; a pocket cuts against it (FreeCAD's Pocket::getProfileNormal).
   return s.op === "pad"
@@ -66,10 +84,10 @@ export async function libraryPlace(ctx: LibraryContext, p: LibraryPlaceParams): 
   const hw = hardwareModel(cell, point.inputs);
   if (!hw) throw new Error(`${cell.name} has no built-in 3D generator`);
   const G = hw.generator as BuiltinGenerator<unknown, SolidRecipe>;
-  const gen = runGenerator(G, hw.inputs);
+  const gen = runGenerator(G, hw.inputs, G.id === MACHINE_PART_GENERATOR_ID ? { cache: new MemoryGeneratorCache(1) } : {}); // a gear is made in a few ms and is tens of kB: not kept
   const recipe = gen.output;
   // v2 (Niulang D0135): the grade (material, class, finish) is in the part's name and pinned with it.
-  const pin: LibraryPin = { library, cell: cell.name, revision: cell.revision, inputs: point.inputs, generator: gen.provenance.generator, version: gen.provenance.version, inputsHash: gen.provenance.inputs, ...(recipe.grade ? { grade: recipe.grade } : {}) };
+  const pin: LibraryPin = { library, cell: cell.name, revision: cell.revision, inputs: point.inputs, generator: gen.provenance.generator, version: gen.provenance.version, inputsHash: gen.provenance.inputs, ...(recipe.grade ? { grade: recipe.grade } : {}), ...(recipe.wheel ? { wheel: recipe.wheel } : {}) };
 
   let built = false;
   if (!(await ctx.hasItem(recipe.id))) {
@@ -79,6 +97,10 @@ export async function libraryPlace(ctx: LibraryContext, p: LibraryPlaceParams): 
     // "<feature> start face", "<feature> end face", "<feature> side <element>").
     const auto = await ctx.refsOf(recipe.id);
     for (const r of recipe.refs) {
+      if (r.face === "z-axis") {
+        await ctx.nameAxis(recipe.id, r.name, [0, 0, recipe.zMax], [0, 0, 1], p.by); // its end is the top, as a cylinder's
+        continue;
+      }
       const t = recipe.steps[r.step]!.title;
       const id = auto[r.face === "start" ? `${t} start face` : r.face === "end" ? `${t} end face` : `${t} side ${r.face.side}`];
       if (id) await ctx.refRename({ ref: id, name: r.name, by: p.by });
@@ -92,7 +114,7 @@ export async function libraryPlace(ctx: LibraryContext, p: LibraryPlaceParams): 
   else if (p.assemblyTitle) assembly = await ctx.assemblyCreate({ title: p.assemblyTitle, parts: [{ item: recipe.id }], ...(p.project ? { project: p.project } : {}), by: p.by });
   const instance = assembly?.assembly.instances.filter((x) => x.item === recipe.id).at(-1)?.id;
   const names = recipe.refs.map((r) => r.name).filter((n) => refs[n]);
-  const text = `${recipe.title}: ${built ? "built" : "already in the project, reused"} (${recipe.id})${assembly ? `, placed in ${assembly.assembly.id} as ${instance}` : ""}. Refs: ${names.map((n) => `${n} = ref:${refs[n]}`).join(", ")}. ${recipe.connector ? `${matesText(recipe.connector)} Mate a housing on its header: coincident mating face on mating floor, concentric pin 1 axis and last pin axis (flipped: the housing's axes run down, the header's up).` : `Threads cosmetic (${recipe.threads.map((t) => `M${t.d} × ${t.length} mm`).join(", ") || "none"}).`}`;
+  const text = `${recipe.title}: ${built ? "built" : "already in the project, reused"} (${recipe.id})${assembly ? `, placed in ${assembly.assembly.id} as ${instance}` : ""}. Refs: ${names.map((n) => `${n} = ref:${refs[n]}`).join(", ")}. ${recipe.connector ? `${matesText(recipe.connector)} Mate a housing on its header: coincident mating face on mating floor, concentric pin 1 axis and last pin axis (flipped: the housing's axes run down, the header's up).` : recipe.about ? `${recipe.about}${recipe.wheel ? ` Mate its ${recipe.wheel.kind === "rack" ? "back face" : "axis"} where it goes, then ${recipe.wheel.kind === "pulley" ? "belt it to another pulley's axis" : recipe.wheel.kind === "rack" ? "a gear's axis to its back face (rack)" : "gear it to another gear's axis, or rack it to a rack's back face"}: the numbers and how the teeth meet come from the teeth.` : ""}` : `Threads cosmetic (${recipe.threads.map((t) => `M${t.d} × ${t.length} mm`).join(", ") || "none"}).`}`;
   return { item: recipe.id, title: recipe.title, built, refs, ...(assembly ? { assembly } : {}), ...(instance ? { instance } : {}), pin, text };
 }
 
@@ -113,6 +135,11 @@ export function libraryFindText(text?: string): string {
       const per = col("rows").map((r) => { const ps = (c.table?.rows ?? []).filter((x) => x.values["rows"] === r).map((x) => Number(x.values["pins"])); return `${r} row${r === "1" ? "" : "s"}: ${Math.min(...ps)}–${Math.max(...ps)} pins per row`; });
       return `- ${c.name}: ${c.description}. Inputs: pins, rows (${per.join("; ")}).`;
     }
+    // A machine part (Niulang 0244): every input is a number or a choice of its own.
+    if (c.views.model3d?.generator?.id === MACHINE_PART_GENERATOR_ID) {
+      const one = ([k, d]: [string, (typeof c.parameters)[string]]) => `${k} ${d.choices ? d.choices.join(" / ") : `${d.min ?? ""}${d.max ? `–${d.max}` : d.min ? " or more" : ""}`} (${d.description}; default ${d.default})`;
+      return `- ${c.name}: ${c.description}. Inputs: ${Object.entries(c.parameters).map(one).join("; ")}.${c.constraints.length ? ` Rules: ${c.constraints.map((x) => x.message ?? x.expr).join("; ")}.` : ""}`;
+    }
     const sizes = col("size");
     const lengths = (s: string) => (c.table?.rows ?? []).filter((r) => r.values["size"] === s && r.values["length"]).map((r) => r.values["length"]);
     const lens = c.parameters["length"] ? `; length (mm) per size: ${sizes.map((s) => `${s} ${lengths(s).join("/")}`).join(", ")}` : "";
@@ -126,18 +153,18 @@ export const LIBRARY_TOOLS: NiulangTool[] = [
   {
     name: "niulang_library_find",
     method: "library.find",
-    description: "The libraries' 3D parts: the standard hardware (ISO screws, nuts, washers, hex standoffs; connector housings and headers: JST PH / XH, 2.54 mm Dupont and pin headers, Molex KK 254 / Micro-Fit 3.0, cable side and board side, each saying what it mates with) with their inputs (size, standard lengths), and the knowledge base's own parts saved as cells (niulang_library_add) with theirs. Then niulang_library_place.",
-    input: { text: z.string().optional().describe("Words to match, e.g. 'screw', 'nut', 'standoff', 'bracket'") },
+    description: "The libraries' 3D parts: the standard hardware (ISO screws, nuts, washers, hex standoffs; connector housings and headers: JST PH / XH, 2.54 mm Dupont and pin headers, Molex KK 254 / Micro-Fit 3.0, cable side and board side, each saying what it mates with; machine parts: spur gears, gear racks, timing pulleys, compression springs) with their inputs (size, standard lengths), and the knowledge base's own parts saved as cells (niulang_library_add) with theirs. Then niulang_library_place.",
+    input: { text: z.string().optional().describe("Words to match, e.g. 'screw', 'nut', 'standoff', 'gear', 'spring', 'bracket'") },
     run: async ({ text }, call) => (await call("library.find", { ...(text ? { text: String(text) } : {}) })).text,
   },
   {
     name: "niulang_library_place",
     method: "library.place",
-    description: "Place a library part into an assembly: standard hardware (e.g. cell ISO4762, inputs {size: 'M3', length: '10', material: 'stainless A2', class: 'A2-70'}; a connector, e.g. cell JST-PH-Housing inputs {pins: '2'} for a PHR-2 and JST-PH-Header for its B2B-PH-K-S, Molex-MicroFit3-Housing {pins: '2', rows: '2'}) or one of the knowledge base's own cells (niulang_library_find lists them; its inputs are its exposed parameters, e.g. {length: '30'}; built from the cell's feature tree and pinned to its revision). Into an assembly, beside its parts; or into a new assembly (assemblyTitle). The part is built once per cell and inputs and reused; its refs are named (screw: 'head underside', 'shank axis', 'tip'; nut: 'bearing face', 'thread axis'; washer: 'bottom face', 'axis'). Then mate it: concentric shank axis on a hole's side ref, coincident head underside on the plate's top face (niulang_mate_add).",
+    description: "Place a library part into an assembly: standard hardware (e.g. cell ISO4762, inputs {size: 'M3', length: '10', material: 'stainless A2', class: 'A2-70'}; a connector, e.g. cell JST-PH-Housing inputs {pins: '2'} for a PHR-2 and JST-PH-Header for its B2B-PH-K-S, Molex-MicroFit3-Housing {pins: '2', rows: '2'}; a gear, cell SpurGear {module: '1', teeth: '20', width: '10', bore: '5'}, GearRack, TimingPulley, CompressionSpring) or one of the knowledge base's own cells (niulang_library_find lists them; its inputs are its exposed parameters, e.g. {length: '30'}; built from the cell's feature tree and pinned to its revision). Into an assembly, beside its parts; or into a new assembly (assemblyTitle). The part is built once per cell and inputs and reused; its refs are named (screw: 'head underside', 'shank axis', 'tip'; nut: 'bearing face', 'thread axis'; washer, gear, pulley: 'bottom face', 'top face', 'axis'; rack: 'back face'; spring: 'axis', ground ends 'bottom face', 'top face'). Two generated gears (or a gear and a rack, or two pulleys) mated with gear / rack / belt take their ratio from their teeth and mesh; the answer says how far apart the axes go. A width, bore, height or backlash is the person's to give: say which you chose. Then mate it: concentric shank axis on a hole's side ref, coincident head underside on the plate's top face (niulang_mate_add).",
     input: {
-      cell: z.string().describe("The cell: ISO4762, ISO7380, ISO4032, ISO7089, Standoff-MF, a connector (JST-PH-Housing / JST-PH-Header, JST-XH-…, Dupont-2.54-…, Molex-KK254-…, Molex-MicroFit3-…; niulang_library_find 'connector' lists them), or a knowledge base cell's name"),
+      cell: z.string().describe("The cell: ISO4762, ISO7380, ISO4032, ISO7089, Standoff-MF, a connector (JST-PH-Housing / JST-PH-Header, JST-XH-…, Dupont-2.54-…, Molex-KK254-…, Molex-MicroFit3-…; niulang_library_find 'connector' lists them), SpurGear, GearRack, TimingPulley, CompressionSpring, or a knowledge base cell's name"),
       library: z.string().optional().describe("The library, for a knowledge base cell when the name is in more than one (default: found by name)"),
-      inputs: z.record(z.string(), z.string()).describe("Its inputs: a connector's pins (per row) and rows; a fastener's size (M2–M6), for screws and standoffs length in mm, and material / class / finish (e.g. material 'stainless A2', class 'A2-70'; steel 'steel' with class '8.8' / '10.9' / '12.9'); left out, the family's default (A2-70 for screws, nuts, washers; brass for standoffs)"),
+      inputs: z.record(z.string(), z.string()).describe("Its inputs: a connector's pins (per row) and rows; a fastener's size (M2–M6), for screws and standoffs length in mm, and material / class / finish (e.g. material 'stainless A2', class 'A2-70'; steel 'steel' with class '8.8' / '10.9' / '12.9'); a machine part's as niulang_library_find 'machine part' gives them; left out, the family's default (A2-70 for screws, nuts, washers; brass for standoffs)"),
       assembly: ASM_IN.optional(),
       assemblyTitle: z.string().optional().describe("Or a new assembly's title"),
       project: z.string().optional(),
@@ -180,15 +207,16 @@ export const LIBRARY_TOOLS: NiulangTool[] = [
   {
     name: "niulang_import_step",
     method: "step.import",
-    description: "Import a STEP file (.step / .stp) as a new part, the same import the person has: a bought part's model becomes a cell (a body as the file is; a direct edit starts a feature tree on it), which niulang_library_add can then save as a library cell. path: a file on this computer, absolute, or relative to the knowledge base (an attached file: the path it was saved to).",
+    description: "Import a STEP file (.step / .stp), or a mesh (.stl, .obj, .3mf), as a new part, the same import the person has. A STEP: a bought part's model becomes a cell (a body as the file is; a direct edit starts a feature tree on it), which niulang_library_add can then save as a library cell. A mesh (a scan, a download, a print file) is a file that never changes: its flat areas and round holes are found and fitted, so they can be named, sketched on, mated, measured, clash-checked and designed against with a new body; a closed one can also be cut into and added to (niulang_feature_add: pad, pocket, hole, or a boolean join / subtract with another body), the result a mesh (mass and STL / 3MF export work; STEP export, drawings, fillets and direct edits need an exact shape). An STL or OBJ doesn't say its unit: leave unit out to get its size both ways, then ask the person or judge from the size and say so. path: a file on this computer, absolute, or relative to the knowledge base (an attached file: the path it was saved to).",
     input: {
-      path: z.string().describe("The STEP file"),
+      path: z.string().describe("The STEP, STL, OBJ or 3MF file"),
+      unit: z.enum(["mm", "inch"]).optional().describe("What an STL's or OBJ's numbers are in (needed for those, not for the others)"),
       title: z.string().optional().describe("The part's title (default the file name)"),
       project: z.string().optional().describe("The project it goes in (default a project of its own)"),
     },
-    run: async ({ path, title, project }, call) => {
-      const r = await call("step.import", { file: "", path: String(path), ...(title ? { title: String(title) } : {}), ...(project ? { project: String(project) } : {}) });
-      return `Imported ${r.title} as part ${r.item} (body ${r.body}, ${r.step}).`;
+    run: async ({ path, title, project, unit }, call) => {
+      const r = await call("step.import", { file: "", path: String(path), ...(unit ? { unit: unit as "mm" | "inch" } : {}), ...(title ? { title: String(title) } : {}), ...(project ? { project: String(project) } : {}) });
+      return `Imported ${r.title} as part ${r.item} (body ${r.body}, ${r.step}).${r.mesh ? ` ${r.mesh.text}` : ""}`;
     },
   },
 ];

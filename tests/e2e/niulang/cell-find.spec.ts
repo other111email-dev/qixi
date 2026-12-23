@@ -70,7 +70,7 @@ test("no cell dropdown in the bar; Find a cell… adds a cell to the Workspace (
   await list.locator('[data-value="create"]').click();
   const form = page.getByRole("form", { name: "Add a cell" });
   await expect(form.getByLabel("Name", { exact: true })).toHaveValue("Tube bracket");
-  for (const w of ["New", "Import a STEP file"]) await expect(form.getByRole("radio", { name: w, exact: true })).toBeVisible();
+  for (const w of ["New", "Import a file"]) await expect(form.getByRole("radio", { name: w, exact: true })).toBeVisible();
   for (const k of ["Part", "Assembly", "Sheet-metal part"]) await expect(form.getByRole("radio", { name: k, exact: true })).toBeVisible();
   // An assembly: made and in the Workspace, not opened (batch 30 e6).
   await form.getByRole("radio", { name: "Assembly", exact: true }).click();

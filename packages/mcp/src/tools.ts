@@ -13,6 +13,7 @@
  */
 import { runTool, SessionLink, TOOLS, toolsFor } from "@zhinu/agent";
 import { type Actor, connectSession, type JoinOptions, type Methods, type SessionClient } from "@zhinu/core";
+import { socketWith, tokenFor } from "./find-qixi.ts";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
 
@@ -132,7 +133,7 @@ export function registerTools(server: McpServer, opts: BridgeOptions): Bridge {
       // 15 s: a busy computer (or Zhinü's dev server starting) can take more than a few seconds to answer.
       const actor = opts.actor();
       connectedAs = JSON.stringify(actor);
-      c = await connectSession(url, actor, WebSocket as never, 15_000, { kind: "mcp" }, opts.join);
+      c = await connectSession(url, actor, socketWith(tokenFor(url)) as never, 15_000, { kind: "mcp" }, opts.join);
     } catch {
       throw new Error(`Couldn't reach Qixi at ${url} (tried for 15 s). It may not be running: ask the user to open Qixi (app menu, or \`scripts/qixi-server.sh\` in a source checkout), then try again. The next tool call tries again by itself.`);
     }

@@ -16,11 +16,14 @@
  * then for each mesh in order its float32 positions (3 per node), float32 normals (3 per node, if it has them) and
  * uint32 triangle indices (3 per triangle).
  *   header: { stepHash, reader, root, meshes: [{ name, color?, nodes, triangles, normals, faces: [first, last, colour | null][] }] }
+ *   A face of a mesh body (STL, OBJ, 3MF; Niulang 0242) has a fourth entry, { rim, fit }: its outline's triangle count and
+ *   the plane or cylinder fitted to it. Only their `reader` writes it, so nothing older is read differently.
  * `stepHash` is the STEP's hash (sha256, first 16 hex) when the mesh was made: a view trusts a mesh only when it is the
  * hash it asked for. `reader` says how the STEP was read (occt-import-js's version and settings), so a change of either
  * makes every mesh again.
  */
 import type { OcctMesh, OcctNode, OcctResult } from "./index.ts";
+import type { MeshFit } from "./mesh-regions.ts";
 
 export const MESH1_MAGIC = "NLMESH1\n";
 export const MESH2_MAGIC = "NLMESH2\n";
@@ -40,11 +43,12 @@ const asciiJson = (v: unknown) => JSON.stringify(v).replace(/[\u007f-￿]/g, (c)
 const littleEndian = new Uint8Array(new Uint16Array([1]).buffer)[0] === 1;
 
 type Rgb = [number, number, number];
+type Face2 = [number, number, Rgb | null] | [number, number, Rgb | null, { rim: number; fit: MeshFit }];
 interface Mesh2Head {
   stepHash: string;
   reader: string;
   root: OcctNode;
-  meshes: { name: string; color?: Rgb; nodes: number; triangles: number; normals: boolean; faces: [number, number, Rgb | null][] }[];
+  meshes: { name: string; color?: Rgb; nodes: number; triangles: number; normals: boolean; faces: Face2[] }[];
 }
 
 /** A decoded mesh file: the reading it holds, with typed arrays (no copy into plain arrays). */
@@ -61,7 +65,7 @@ export function encodeStepMesh(r: OcctResult, stepHash: string, reader = MESH_RE
   const meshes = r.meshes.map((m) => {
     const nodes = m.attributes.position.array.length / 3, triangles = m.index.array.length / 3;
     const normals = !!m.attributes.normal && m.attributes.normal.array.length === m.attributes.position.array.length;
-    const faces = (m.brep_faces ?? []).map((f): [number, number, Rgb | null] => [f.first, f.last, f.color ? [f.color[0], f.color[1], f.color[2]] : null]);
+    const faces = (m.brep_faces ?? []).map((f): Face2 => { const c: Rgb | null = f.color ? [f.color[0], f.color[1], f.color[2]] : null; return f.fit ? [f.first, f.last, c, { rim: f.rim ?? f.last - f.first + 1, fit: f.fit }] : [f.first, f.last, c]; });
     return { name: m.name ?? "", ...(m.color ? { color: [m.color[0], m.color[1], m.color[2]] as Rgb } : {}), nodes, triangles, normals, faces };
   });
   const head: Mesh2Head = { stepHash, reader, root: r.root, meshes };
@@ -161,7 +165,7 @@ export function decodeStepMesh(bytes: Uint8Array): StepMeshFile {
       ...(m.color ? { color: m.color } : {}),
       attributes: { position: { array: position }, ...(normal ? { normal: { array: normal } } : {}) },
       index: { array: index },
-      brep_faces: m.faces.map(([first, last, color]) => ({ first, last, color })),
+      brep_faces: m.faces.map(([first, last, color, more]) => ({ first, last, color, ...(more ?? {}) })),
     };
   });
   if (at > bytes.length) throw new Error("mesh file cut short");

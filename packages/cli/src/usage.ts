@@ -124,6 +124,10 @@ export const featuresUsage = `  zhinu features list [<kb>]                     t
   zhinu features on|off <id> [<kb>] [--default]  turn an add-on on (with what it needs) or off (its data is kept); --default: your default for workspaces with no setting
   zhinu features on|off all [<kb>] [--default]   every add-on, including ones added later (D0138); from a source checkout that is already the default`;
 
+export const peopleUsage = `  zhinu people                                   who may connect to this computer's Qixi: people, their devices, unused links (Q0058)
+  zhinu people invite <name> [--as owner|editor|viewer] [--url https://…]   a one-time sign-in link, good for a day (default: editor)
+  zhinu people remove <device-id> | cancel <link-id> | set <name> owner|editor|viewer`;
+
 export const cellUsage = [
   "  zhinu cell list  <kb>                            every cell by id and folder (Q0007: ids unique across the knowledge base)",
   "  zhinu cell table <kb> <cell>                     a cell's options and configs (SKUs, variants; <cell>/views/config/)",

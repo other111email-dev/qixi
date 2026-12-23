@@ -7,7 +7,7 @@
  *   server → client  { event, data }   (broadcasts)
  *
  * Every connection says who it is first ("hello"), so every change carries
- * its actor (D0016). Protocol version: `PROTOCOL` below (now "zhinu/v5"; the versions and what each added are
+ * its actor (D0016). Protocol version: `PROTOCOL` below (now "zhinu/v6"; the versions and what each added are
  * listed beside it, D0013).
  *
  * Each connection has its own open design (zhinu/v2, D0189): two windows on two
@@ -43,12 +43,14 @@ import type { PythonMethods } from "./python-protocol.ts";
 import type { DatasheetEvents, DatasheetMethods } from "./datasheet-protocol.ts";
 import type { Models3dEvents, Models3dMethods } from "./model-records-protocol.ts";
 import type { LayoutEditEvents, LayoutEditMethods } from "./layout-edit-protocol.ts";
+import type { AccessMe, AccessMethods } from "./access-protocol.ts";
+import type { PeopleEvents, PeopleMethods } from "./people-protocol.ts";
 import type { TrashEvents, TrashMethods } from "./trash-protocol.ts";
 import type { OpenDialogMethods } from "./open-protocol.ts";
 import type { PourMethods } from "./pour-protocol.ts";
 import type { LayoutMeasureEvents, LayoutMeasureMethods } from "./layout-measure-protocol.ts";
 import type { RouteMethods } from "./route-protocol.ts";
-import type { LibraryMethods } from "./library-protocol.ts";
+import type { LibraryMethods, SharedLibraryState } from "./library-protocol.ts";
 import type { WikiMethods } from "./wiki-protocol.ts";
 import type { MasksMethods } from "./masks-protocol.ts";
 import type { BindMethods } from "./library-bind.ts";
@@ -70,14 +72,21 @@ import type { PlotOp, PlotRequest, PlotView, PlotWindowInfo } from "./plot-view.
 import type { PlotNames } from "./plot-files.ts";
 import type { PersonInfo, Symbology, UnitContext, UnitContextConfig, UnitCorrection } from "./unit-context.ts";
 import type { FeaturePending, FeaturesState } from "./modules.ts";
+import type { NewerRelease } from "./newer-release.ts";
+import type { ProblemReport } from "./problem-report.ts";
 
 /**
+ * zhinu/v6 (Zhinü D0524, batch 43 s3): several people on one cell. `selection.set` / `selection.get` and the `selection`
+ * event are the person's own (an agent's: its person's), no longer one for everyone on the cell; the others' come with
+ * `people`. New: `people.list`, `pointer.set`, the `people`, `pointer` and `movedAfterYou` events, and `from` on
+ * `objects.move` / `objects.drag` and the layout's move and drag. An older client needs no translation: it gets its
+ * person's selection, which for one person is what it got before.
  * zhinu/v5 (Qixi Q0047, batch 38 b9): the card's sections are only Fields and Pins; what's known about a part or net is
  * its Knowledge wiki page (`view.show` / the `view` event's `wiki`). A v4 or older client's `knowledge` / `groups` /
  * `history` sections become `wiki: true` (`viewShowSections`), and a v4 window still gets its old sections (`oldViewEvent`).
  * zhinu/v4 (D0472): methods say cell and layout (`cell.open`, `layout.file`, …); the old names still work, from any client (renames.ts).
  */
-export const PROTOCOL = "zhinu/v5";
+export const PROTOCOL = "zhinu/v6";
 
 /** What an undo or redo did, or why it didn't (D0362). `who`: "you", a person's name, "Claude" or a model id. */
 export type UndoReply =
@@ -90,11 +99,13 @@ export type UndoReply =
  * for the knowledge base (D0467: masks' choice, add-ons' and the parts policy's source, a technology's where, a Settings
  * section or file root in the tab / openFile events), v1–v3 clients get "workspace" as before (renames.ts oldKbWords).
  */
-export const PROTOCOLS_ACCEPTED = ["zhinu/v5", "zhinu/v4", "zhinu/v3", "zhinu/v2", "zhinu/v1"];
+export const PROTOCOLS_ACCEPTED = ["zhinu/v6", "zhinu/v5", "zhinu/v4", "zhinu/v3", "zhinu/v2", "zhinu/v1"];
 /** Protocols whose `state.get` and `txn` carry the lean project (D0204). */
-export const LEAN_PROTOCOLS = ["zhinu/v5", "zhinu/v4", "zhinu/v3"];
+export const LEAN_PROTOCOLS = ["zhinu/v6", "zhinu/v5", "zhinu/v4", "zhinu/v3"];
 /** Protocols that say "kb" for the knowledge base (D0467, D0472); older ones get "workspace" (renames.ts oldKbWords). */
-export const KB_WORD_PROTOCOLS = ["zhinu/v5", "zhinu/v4"];
+export const KB_WORD_PROTOCOLS = ["zhinu/v6", "zhinu/v5", "zhinu/v4"];
+/** Protocols whose info card has only Fields and Pins (Qixi Q0047); older ones get the old sections (`oldViewEvent`). */
+export const BASIC_CARD_PROTOCOLS = ["zhinu/v6", "zhinu/v5"];
 
 /**
  * Which design a connection is on (D0189). Neither: a person's window has none until it opens one; an
@@ -159,7 +170,7 @@ export interface Presence {
 }
 
 /**
- * The session's shared selection (D0067): what someone picked last, on the
+ * A person's selection on a cell (D0067; each person their own since zhinu/v6, D0524): what they picked last, on the
  * schematic or on the board, in both forms. The client that picks fills in
  * the other side through the board link (packages/board link.ts), since it
  * has the board loaded; every view and agent then sees the same thing.
@@ -587,7 +598,7 @@ export interface KbAbout {
   pointsHere: { rel: string; via: string; text?: string; from: KbItem }[];
 }
 
-export interface Methods extends SimMethods, PythonMethods, DatasheetMethods, Models3dMethods, LayoutEditMethods, TrashMethods, RouteMethods, PourMethods, LayoutMeasureMethods, LibraryMethods, MasksMethods, BindMethods, SystemMethods, UnitsMethods, LabMethods, FaultsMethods, AnswersMethods, DiagnosisMethods, KbInkMethods, KbWhiteboardMethods, KbKeepMethods, PlotBigMethods, OpenDialogMethods, WikiMethods {
+export interface Methods extends SimMethods, PythonMethods, DatasheetMethods, Models3dMethods, LayoutEditMethods, TrashMethods, RouteMethods, PourMethods, LayoutMeasureMethods, LibraryMethods, MasksMethods, BindMethods, SystemMethods, UnitsMethods, LabMethods, FaultsMethods, AnswersMethods, DiagnosisMethods, KbInkMethods, KbWhiteboardMethods, KbKeepMethods, PlotBigMethods, OpenDialogMethods, WikiMethods, AccessMethods, PeopleMethods {
   /** `role`: the role this connection acts in (D0069), from the server's local config; ask for a lower one with `actor.role`. */
   /** `client`: what kind of client this is (D0078), for the session map; otherwise the server guesses from the connection. */
   /**
@@ -595,7 +606,7 @@ export interface Methods extends SimMethods, PythonMethods, DatasheetMethods, Mo
    * `follows`: the window it follows. `recentDesignId`: the design opened last in the session, for a new
    * window that names none (it opens it with design.open).
    */
-  hello: { params: { protocol: string; actor: Actor; client?: ClientInfo } & JoinOptions; result: { connection: string; designId?: string; follows?: string; recentDesignId?: string; defaultHuman?: string; role?: Role } };
+  hello: { params: { protocol: string; actor: Actor; client?: ClientInfo } & JoinOptions; result: { connection: string; designId?: string; follows?: string; recentDesignId?: string; defaultHuman?: string; role?: Role; /** Who the server says this connection is (Qixi Q0058): its person, whatever `actor` said, and what they may do. */ access?: AccessMe } };
   "cells.list": { params: Record<string, never>; result: DesignInfo[] };
   /** The open design's Items (D0298): Schematic · Board / Layout / Package layout · Parts · … · Outputs, then other designs. Words for agents with `text`. */
   "cell.items": { params: { text?: boolean; all?: boolean }; result: DesignItems & { text?: string } };
@@ -634,6 +645,13 @@ export interface Methods extends SimMethods, PythonMethods, DatasheetMethods, Mo
   "cell.saveSymbol": { params: { id?: string; symbol: LibSymbol; check?: boolean; why?: string }; result: { saved: boolean; symbol: LibSymbol; checks: (SymbolEditCheck | { id: "kicad"; level: "error" | "warning"; ok: boolean; message: string })[] } };
   /** Remove the cell's symbol view into the trash (D0507, D0327: Restore brings it back). Additive. */
   "cell.removeSymbol": { params: { id?: string; why?: string }; result: { trash?: string } };
+  /** "Is there a newer Qixi?" (batch 43 a3): asks GitHub for the list of releases. People only, on their click. Additive. */
+  "about.newer": { params: Record<string, never>; result: NewerRelease };
+  /**
+   * "Report a problem" (batch 43 a4): the version, the system and the page's last error (`text`, `during` a method) with
+   * paths, links and names taken out, for the page to show. Sends and stores nothing. People only. Additive.
+   */
+  "about.report": { params: { error?: { text: string; during?: string } }; result: ProblemReport };
   /** Modules (D0127): the core, the add-ons and which are on in this workspace, plus agents' requests waiting for a person. */
   "features.list": { params: Record<string, never>; result: FeaturesState };
   /**
@@ -817,7 +835,7 @@ export interface Methods extends SimMethods, PythonMethods, DatasheetMethods, Mo
   /** Stop a running job (a simulation, an engine call); its caller gets an error. `cancelled: false` when it had already ended. */
   "jobs.cancel": { params: { id: string }; result: { cancelled: boolean; job: JobInfo } };
   "presence.set": { params: { status?: string; focus?: Anchor[] }; result: null };
-  /** Share a selection with every view (D0067); empty lists clear it. */
+  /** This person's selection, for their own windows and agents, and shown to the others here (D0067, D0524); empty lists clear it. */
   "selection.set": { params: { origin: "schematic" | "board"; anchors: Anchor[]; board: BoardKey[] }; result: null };
   "selection.get": { params: Record<string, never>; result: Selection | null };
   /** A traveler barcode was scanned (D0070): look the unit up and make it this person's current unit. */
@@ -832,14 +850,14 @@ export interface Methods extends SimMethods, PythonMethods, DatasheetMethods, Mo
   "unit.config.set": { params: { config: UnitContextConfig }; result: UnitContextConfig };
   /** The person's own profile (level, preferences) given to the chat with every unit. */
   "unit.profile.set": { params: { profile: { name?: string; role?: string; level?: string; preferences?: Record<string, string> } }; result: PersonInfo };
-  /** Who's here and what each is looking at or has selected. */
-  "presence.list": { params: Record<string, never>; result: Presence[] };
+  /** The connections here and what each is looking at or has selected; `mine`: only this person's windows (an agent: its person's, D0524). */
+  "presence.list": { params: { mine?: boolean }; result: Presence[] };
   /** Search the KiCad symbol libraries (for placing parts). */
   "library.search": { params: { query: string; limit?: number }; result: { available: boolean; hits: { libId: string; description: string; keywords: string }[] } };
   /** A library symbol, ready for symbol.place. */
   "library.get": { params: { libId: string }; result: { symbol: LibSymbol; kicad: string } };
   /**
-   * Footprint chooser (D0176): search KiCad's installed footprint libraries. `pinCount` and `filters`
+   * Footprint chooser (D0176): search KiCad's footprint libraries. `pinCount` and `filters`
    * (the symbol's ki_fp_filters) narrow it as KiCad's chooser does; `total` counts every match.
    */
   "footprint.search": { params: { query: string; pinCount?: number; filters?: string[]; library?: string; limit?: number; /** Each hit's shape summary too (D0307; added 2026-11-27, optional). */ shapes?: boolean }; result: { available: boolean; hits: FootprintHit[]; total: number } };
@@ -1218,13 +1236,13 @@ export interface DesignBoard {
   fillsLater?: boolean;
 }
 
-export interface Events extends DatasheetEvents, Models3dEvents, LayoutEditEvents, TrashEvents, LayoutMeasureEvents {
+export interface Events extends DatasheetEvents, Models3dEvents, LayoutEditEvents, TrashEvents, LayoutMeasureEvents, PeopleEvents {
   /** A design was opened (clients reload state). */
   opened: { designId: string };
   /** A transaction was applied; clients apply `patches` to stay in sync. */
   txn: { seq: number; actor: Actor; kind: string; patches: Patch[]; summary: string[] };
   presence: Presence[];
-  /** The shared selection changed (null: cleared). */
+  /** This person's selection changed (null: cleared), here or in another window of theirs (D0524). */
   selection: Selection | null;
   /** Files of the open design changed on disk (a save or an export). */
   files: { designId: string };
@@ -1278,6 +1296,8 @@ export interface Events extends DatasheetEvents, Models3dEvents, LayoutEditEvent
   simModels: { at: string };
   /** A part library was written: made, a cell added, a symbol saved (D0231, D0233). Library views reload. */
   libraries: { library: string };
+  /** The shared parts library's state changed: a list waits, parts were taken, an agent asks (Qixi Q0057). To the owner. */
+  sharedLibrary: SharedLibraryState;
   /** Masks changed (D0389): one turned on or off, an inventory count, a mask written. Library views ask again. */
   masks: { at: string };
   /** A unit record or log changed (D0115). */

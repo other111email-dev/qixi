@@ -100,7 +100,7 @@ describe("setup values can't reach the deck as commands (batch 31 review fix 1)"
       expect(() => buildRunDeck(text, "c\nR1 a 0 1k\n.end", { point: { params: [], alters: [["R1", v]] } }), v).toThrow(/one SPICE value/);
       expect(() => buildRunDeck(text, "c\nR1 a 0 1k\n.end", { point: { params: [], alters: [], temp: v } }), v).toThrow(/isn't a number/);
     }
-    expect(() => buildRunDeck("T\n.op\n.step R1 list 1k 2k;shell\n.end", "c\nR1 a 0 1k\n.end")).toThrow(/sweep value/);
+    expect(() => buildRunDeck("T\n.op\n.step R1 list 1k 2k;shell\n.end", "c\nR1 a 0 1k\n.end")).toThrow(/Can't read|sweep value/);
     expect(buildRunDeck(text, "c\nR1 a 0 1k\n.end", { point: { params: [["VDD", "9"]], alters: [["R1", "2k"]], temp: "85" } }).deck).toMatch(/^alter R1 = 2k$/m);
   });
 });

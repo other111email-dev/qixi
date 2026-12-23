@@ -106,7 +106,7 @@ Then restart the server. Designs in the workspace folder are kept.
 | `Port 5173 is in use` | Zhinü is already running (open http://localhost:5173), or use `--port 5180` |
 | `engine "node" is incompatible` / syntax errors on startup | Wrong Node version: `nvm use 24` |
 | `pnpm: command not found` | `corepack enable` (with Node 24 active) |
-| Parts search shows no KiCad parts | KiCad isn't installed, or set `KICAD_SYMBOL_DIR` (§2.5) |
+| Parts search shows no KiCad parts | Run `node scripts/fetch-kicad-libraries.mjs` (KiCad's symbols and footprints without KiCad), install KiCad, or set `KICAD_SYMBOL_DIR` (§2.5) |
 | Simulation says ngspice not found | Install KiCad 9 (it includes ngspice) or ngspice itself; or set `ZHINU_LIBNGSPICE` to the `libngspice` file |
 | Verilog-A models say OpenVAF isn't installed, or ngspice can't load the compiled model | Optional, only for Verilog-A models. Put `openvaf` on your PATH or set `ZHINU_OPENVAF` to it. KiCad 9's ngspice 43 needs an OSDI 0.3 build (OpenVAF 23.5 / OpenVAF-Reloaded `osdi_0.3`); ngspice 44+ takes any |
 | Blank page | Look in the browser console (F12) and the terminal for red errors; report them (§6) |

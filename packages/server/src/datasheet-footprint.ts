@@ -92,7 +92,7 @@ export function crossCheck(ours: ComparePad[], kicad: string[], others: { source
     for (const id of kicad.slice(0, 1)) {
       const [lib, n] = id.split(":") as [string, string];
       const file = join(dir!, `${lib}.pretty`, `${n}.kicad_mod`);
-      sides.push(existsSync(file) ? compareFootprints(ours, padsOf(readFileSync(file, "utf8")).filter((p) => p.number !== ""), { source: "kicad", name: id }, tolerance) : unavailable("kicad", id, "not in the installed library"));
+      sides.push(existsSync(file) ? compareFootprints(ours, padsOf(readFileSync(file, "utf8")).filter((p) => p.number !== ""), { source: "kicad", name: id }, tolerance) : unavailable("kicad", id, "not in KiCad's library"));
     }
   }
   for (const o of others) {

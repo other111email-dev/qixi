@@ -302,6 +302,7 @@ export function MassLine() {
   return (
     <div className="info-line nl-small" data-testid="card-mass" title={m.text}>
       {n(m.volume / 1000)} cm³{m.mass !== undefined ? ` · ${n(m.mass)} g (${m.material})` : " · no material"} · centre of mass ({m.centre.map((x) => n(x)).join(", ")}) mm
+      {m.left && <div className="muted" data-testid="mass-left">{m.left.join(". ")}. The same for exports and drawings.</div>}
     </div>
   );
 }

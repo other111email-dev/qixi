@@ -6,15 +6,14 @@
  *   existing ones (one undo step).
  * - A net's card: "Powered from outside", toggled, and ERC's undriven power finding goes away.
  * - Library view: an unbound part opens with no library or category selected; a part placed from
- *   KiCad's installed libraries opens KiCad 9 › its library › its cell (skips without KiCad).
+ *   KiCad's libraries (an install's, or the copy Qixi ships, D0523) opens KiCad 9 › its library › its cell.
  */
-import { existsSync } from "node:fs";
 import { expect, type Page, test } from "@playwright/test";
 import { type Actor, connectSession, genericLibrary, pinLocation, placeCell } from "@zhinu/core";
+import { HAS_KICAD_SYMBOLS, NO_KICAD_SYMBOLS } from "./standalone.ts";
 
 const RPC = `ws://localhost:${process.env["ZHINU_E2E_PORT"] ?? 5190}/rpc`;
 const ben: Actor = { kind: "human", id: "Ben" };
-const KICAD = existsSync(process.env["KICAD9_SYMBOL_DIR"] ?? "/usr/share/kicad/symbols");
 
 async function card(page: Page, ref: string) {
   await page.locator("canvas.viewer").first().click({ position: { x: 5, y: 5 } });
@@ -119,8 +118,8 @@ test("library view: an unbound part selects no library or category; Choose a lib
   }
 });
 
-test("KiCad 9 (installed): in the stack; a KiCad part's link opens KiCad 9 › Oscillator › XO32", async ({ page }) => {
-  test.skip(!KICAD, "needs KiCad 9's symbol libraries");
+test("KiCad 9: in the stack; a KiCad part's link opens KiCad 9 › Oscillator › XO32", async ({ page }) => {
+  test.skip(!HAS_KICAD_SYMBOLS, NO_KICAD_SYMBOLS);
   test.setTimeout(150_000);
   const { c, designId, root } = await design("kicad9-e2e");
   try {
@@ -132,7 +131,7 @@ test("KiCad 9 (installed): in the stack; a KiCad part's link opens KiCad 9 › O
     await info.getByRole("button", { name: /Oscillator:XO32 · from KiCad 9/ }).click();
     const lib = page.getByLabel("Library view");
     await expect(lib.getByLabel("Library", { exact: true }).locator('[data-library="kicad9"]')).toHaveAttribute("aria-pressed", "true");
-    await expect(lib.getByLabel("Library", { exact: true }).locator('[data-library="kicad9"]')).toContainText("KiCad 9 (installed)");
+    await expect(lib.getByLabel("Library", { exact: true }).locator('[data-library="kicad9"]')).toContainText("KiCad 9");
     await expect(lib.getByLabel("Category", { exact: true }).locator('[data-kind="Oscillator"]')).toHaveAttribute("aria-pressed", "true");
     await expect(lib.getByLabel("Cell", { exact: true }).locator('[data-cell="Oscillator:XO32"]')).toHaveAttribute("aria-pressed", "true");
     await expect(lib.getByLabel("Footprint preview")).toContainText(/XO32/, { timeout: 45_000 });

@@ -97,16 +97,17 @@ function mapPins(doc: Pick<DatasheetDoc, "pins">, rules: [RegExp, string][]): Re
 
 // ---------- LDO ----------
 
-/** The regulator's equations (behavioural subcircuit): a pass device limited by the error amplifier, the current limit and the headroom, plus the ground-pin current. Same shape as fixtures/sim-models/AMS1117-3.3.va (D0132). */
-const LDO_SUBCKT = (name: string) => `.subckt ${name} vin vout gnd
+/** The ground port is `com`: ngspice ties a subcircuit port called `gnd` to node 0 (batch 43 l3), wrong with a lifted ground pin.
+ * The regulator's equations (behavioural subcircuit): a pass device limited by the error amplifier, the current limit and the headroom, plus the ground-pin current. Same shape as fixtures/sim-models/AMS1117-3.3.va (D0132). */
+const LDO_SUBCKT = (name: string) => `.subckt ${name} vin vout com
 * Zhinü: LDO regulator fitted to its datasheet (D0136), behavioural.
 * ireg: error amplifier (0 … ilim); iavail: what the headroom vin - vout - vd0 allows (soft-plus, 10 mV knee) over rdo;
 * the pass current is their soft minimum; gl keeps a slope where the limits flatten (Newton, D0132).
-Bir zir 0 V = {ilim}*0.5*(1+tanh({gm}*({vref}-v(vout,gnd))/{ilim})) + {gl}*({vref}-v(vout,gnd))
+Bir zir 0 V = {ilim}*0.5*(1+tanh({gm}*({vref}-v(vout,com))/{ilim})) + {gl}*({vref}-v(vout,com))
 Bia zia 0 V = ((v(vin,vout)-{vd0}) > 0 ? (v(vin,vout)-{vd0}) + 0.01*ln(1+exp(-(v(vin,vout)-{vd0})/0.01)) : 0.01*ln(1+exp((v(vin,vout)-{vd0})/0.01)))/{rdo} + {gl}*(v(vin,vout)-{vd0})
 Bpass vin vout I = 0.5*(v(zir)+v(zia)-sqrt((v(zir)-v(zia))*(v(zir)-v(zia))+1e-6))
-Bq vin gnd I = {iq}*tanh(v(vin,gnd)/0.5)
-Rleak vout gnd 1G
+Bq vin com I = {iq}*tanh(v(vin,com)/0.5)
+Rleak vout com 1G
 .ends ${name}`;
 
 const LDO_VA = (name: string) => `// Zhinü: LDO regulator fitted to its datasheet (D0136), Verilog-A. Same equations as
@@ -186,12 +187,13 @@ export function ldoTemplate(doc: Pick<DatasheetDoc, "part" | "pins" | "character
   }
   const name = `zh_${doc.part.mpn.replace(/[^A-Za-z0-9]+/g, "_").toLowerCase()}`.slice(0, 40);
   const p = (name: string, value: number, min: number, max: number, log: boolean, from: "datasheet" | "FITTED", where: string, unit?: string, fixed?: boolean): FitParam => ({ name, value, min, max, log, from, where, ...(unit ? { unit } : {}), ...(fixed ? { fixed } : {}) });
+  const com = form === "verilog-a" ? "gnd" : "com";
   return {
     cls: "ldo",
     form,
     name,
-    ports: ["vin", "vout", "gnd"],
-    pins: mapPins(doc, [[/^(V?IN|VI|PVIN)\d?$/, "vin"], [/^(V?OUT|VO)\d?$/, "vout"], [/^(GND|VSS|PGND|AGND|EP|PAD)$/, "gnd"]]),
+    ports: ["vin", "vout", com],
+    pins: mapPins(doc, [[/^(V?IN|VI|PVIN)\d?$/, "vin"], [/^(V?OUT|VO)\d?$/, "vout"], [/^(GND|VSS|PGND|AGND|EP|PAD)$/, com]]),
     text: form === "verilog-a" ? LDO_VA(name) : LDO_SUBCKT(name),
     params: [
       p("vref", vref, vref * 0.9, vref * 1.1, false, vrow ? "datasheet" : "FITTED", vrow ? rowWhere(vrow.r) : "no output voltage row", "V"),

@@ -1,6 +1,6 @@
 // Setup's MCP face (Qixi Q0049) over stdio with a test client: exactly four tools, none that installs or changes
 // anything but Setup's own suggestion file; on a fake home with a fake payload.
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
@@ -19,6 +19,7 @@ const text = (r: unknown) => JSON.parse((r as { content: { text: string }[] }).c
 describe("qixi-setup MCP (stdio)", () => {
   it.skipIf(SIMULATES_POSIX)("answers status, options, recommend and repo, and has no install tool", async () => {
     const e = fakeHome();
+    mkdirSync(join(e.home, "Documents"));
     const payload = fakePayload("0.4.0");
     client = new Client({ name: "setup-test-client", version: "1.0.0" });
     const env = Object.fromEntries(Object.entries({ ...e.env, PATH: process.env.PATH, QIXI_SETUP_PAYLOAD: payload }).filter((x): x is [string, string] => typeof x[1] === "string"));

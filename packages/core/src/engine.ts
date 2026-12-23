@@ -138,9 +138,12 @@ export function shortActor(a: Actor, me?: Actor): string {
   return /^claude/i.test(a.model) ? "Claude" : a.model;
 }
 
-/** The actor's own undo stack is keyed by this (D0362): a person by id, an agent by its session id. */
+/**
+ * The actor's own undo stack is keyed by this (D0362): a person by id, an agent by its session id and whom it works for
+ * (batch 43 rs: another person's agent that connects later under the same id isn't it).
+ */
 export function actorKey(a: Actor): string {
-  return a.kind === "human" ? `h:${a.id}` : `a:${a.id}`;
+  return a.kind === "human" ? `h:${a.id}` : `a:${a.id}${a.onBehalfOf ? `\n${a.onBehalfOf}` : ""}`;
 }
 
 const changesText = (u: Undone) => u.changes.join("; ") || "a change";
@@ -273,6 +276,17 @@ function sketchOf(draft: Draft<Project>, id: string): Draft<Project>["sketches"]
   return k;
 }
 
+/**
+ * A new sheet's file: a plain path below the cell. Exports write a file by this name, so `../../x.kicad_sch` wrote one
+ * anywhere on the computer (batch 43 rs). Sheets that came with a KiCad project keep whatever they were called.
+ */
+function newSheetFile(file: string): string {
+  const parts = file.split("/");
+  // eslint-disable-next-line no-control-regex
+  if (/[\\:\u0000-\u001f]/.test(file) || parts.some((p) => p === "" || p === "." || p === "..")) throw new CommandError(`${JSON.stringify(file)} can't be a sheet file: give a name like power.kicad_sch, or a folder and a name`);
+  return file;
+}
+
 function sheetOf(draft: Draft<Project>, file: string): Draft<SheetDoc> {
   const s = draft.sheets[file];
   if (!s) throw new CommandError(`No sheet ${file}`);
@@ -281,9 +295,9 @@ function sheetOf(draft: Draft<Project>, file: string): Draft<SheetDoc> {
 
 const Uuid = z.string().min(1);
 
-/** Same actor: same kind and id (agents: also the same model). */
+/** Same actor: same kind and id (agents: also the same model, and not another person's). */
 function sameActor(a: Actor, b: Actor): boolean {
-  return a.kind === b.kind && a.id === b.id && (a.kind === "human" || (b.kind === "agent" && a.model === b.model));
+  return a.kind === b.kind && a.id === b.id && (a.kind === "human" || (b.kind === "agent" && a.model === b.model && (!a.onBehalfOf || !b.onBehalfOf || a.onBehalfOf === b.onBehalfOf)));
 }
 
 function isOwn(d: Draft<Project>, uuid: string, actor: Actor): boolean {
@@ -650,6 +664,28 @@ const symbolPlace = {
  */
 export const PAPER_MIN_MM = 25.4;
 export const PAPER_MAX_MM = 3048;
+
+/**
+ * Where the sender had each part and label when it picked them up (D0524). Optional: with it, what someone else moved
+ * meanwhile goes back there first, so the drop lands where the sender put it and the later of two moves wins, instead
+ * of the two offsets adding up.
+ */
+const From = z.record(z.string(), Point).optional();
+function backTo(type: "objects.move" | "objects.drag", d: Draft<Project>, a: { uuids: string[]; from?: Record<string, Point> | undefined }, ctx: Ctx): void {
+  if (!a.from) return;
+  // Those that went the same way go back together, so the wires between them go with them.
+  const groups = new Map<string, { uuids: string[]; delta: Point }>();
+  for (const uuid of new Set(a.uuids)) {
+    const was = Object.hasOwn(a.from, uuid) ? a.from[uuid] : undefined;
+    if (!was) continue;
+    const now = objectPoints(find(d, uuid))[0]!;
+    const delta = { x: Math.round((was.x - now.x) * 1e4) / 1e4, y: Math.round((was.y - now.y) * 1e4) / 1e4 };
+    if (!delta.x && !delta.y) continue;
+    const key = `${delta.x},${delta.y}`;
+    (groups.get(key) ?? groups.set(key, { uuids: [], delta }).get(key)!).uuids.push(uuid);
+  }
+  for (const g of groups.values()) commands[type].apply(d, g, ctx);
+}
 
 export const commands = {
   "symbol.place": symbolPlace,
@@ -1043,6 +1079,7 @@ export const commands = {
       const target = d.sheets[a.file];
       if (target?.pageOf) throw new CommandError(`${a.file} is page ${target.page ?? 2} of ${target.pageOf}; place ${target.pageOf} (its first page) and every page comes with it`);
       if (!d.sheets[a.file]) {
+        newSheetFile(a.file);
         d.sheets[a.file] = { file: a.file, uuid: ctx.newId(), libSymbols: {}, symbols: [], wires: [], junctions: [], noConnects: [], labels: [], sheets: [], buses: [], busEntries: [], busAliases: {}, notes: [], paper: { x: 297, y: 210 } };
       }
       const uuid = a.uuid ?? ctx.newId();
@@ -1102,6 +1139,7 @@ export const commands = {
         return f;
       })();
       if (d.sheets[file]) throw new CommandError(`${file} already exists`);
+      if (a.file) newSheetFile(file);
       const uuid = ctx.newId();
       d.sheets[file] = {
         file, uuid, libSymbols: {}, symbols: [], wires: [], junctions: [], noConnects: [], labels: [], sheets: [], buses: [], busEntries: [], busAliases: {}, notes: [],
@@ -1158,6 +1196,7 @@ export const commands = {
       const target = d.sheets[a.file];
       if (target?.pageOf) throw new CommandError(`${a.file} is page ${target.page ?? 2} of ${target.pageOf}; put ${target.pageOf} (its first page) behind the symbol and every page comes with it`);
       if (!d.sheets[a.file]) {
+        newSheetFile(a.file);
         const pins = placedLibPins(lib as LibSymbol, s as SymbolInstance);
         const names = [...new Set(pins.map((p) => viewPinName(p.pin)))];
         const left = names.filter((n) => pins.find((p) => viewPinName(p.pin) === n)!.pin.type === "input");
@@ -1241,8 +1280,9 @@ export const commands = {
    * editor's live preview (e15, D0487). Junction dots are tidied afterwards.
    */
   "objects.drag": {
-    args: z.object({ uuids: z.array(Uuid).min(1), delta: Point }),
+    args: z.object({ uuids: z.array(Uuid).min(1), delta: Point, from: From }),
     apply(d, a, ctx) {
+      backTo("objects.drag", d, a, ctx);
       const ids = new Set(a.uuids);
       // The sheets holding the objects, and their moving points, read before anything moves.
       const sheets = new Map<string, MovingPoints>();
@@ -1261,7 +1301,7 @@ export const commands = {
         tidyJunctions(doc as SheetDoc);
       }
     },
-  } satisfies CommandDef<{ uuids: string[]; delta: Point }>,
+  } satisfies CommandDef<{ uuids: string[]; delta: Point; from?: Record<string, Point> | undefined }>,
 
   /** A no-connect flag on a pin (KiCad's Q), or off again if there is one. */
   "noconnect.toggle": {
@@ -1276,8 +1316,9 @@ export const commands = {
 
   /** Move several objects (parts with their fields, labels, wires) by the same offset: one undo step. */
   "objects.move": {
-    args: z.object({ uuids: z.array(Uuid).min(1), delta: Point }),
+    args: z.object({ uuids: z.array(Uuid).min(1), delta: Point, from: From }),
     apply(d, a, ctx) {
+      backTo("objects.move", d, a, ctx);
       const r4 = (v: number) => Math.round(v * 1e4) / 1e4;
       const mv = (p: { x: number; y: number }) => ({ x: r4(p.x + a.delta.x), y: r4(p.y + a.delta.y) });
       for (const uuid of a.uuids) {
@@ -1292,7 +1333,7 @@ export const commands = {
       // KiCad tidies junction dots after a move (SchematicCleanUp).
       for (const doc of Object.values(d.sheets)) if (a.uuids.some((u) => OBJECT_LISTS.some(([, list]) => (doc[list] as { uuid?: string }[]).some((o) => o.uuid === u)))) tidyJunctions(doc as SheetDoc);
     },
-  } satisfies CommandDef<{ uuids: string[]; delta: Point }>,
+  } satisfies CommandDef<{ uuids: string[]; delta: Point; from?: Record<string, Point> | undefined }>,
 
   /**
    * Rotate several objects 90° about a point, as KiCad does for a multi-item
@@ -2009,7 +2050,7 @@ export const commands = {
     }),
     annotation: true,
     apply(d, a, ctx) {
-      const reserved = ["id", "kind", "about", "title", "text", "links", "prov", "status", "statusHistory", "basis"];
+      const reserved = ["id", "kind", "about", "title", "text", "links", "prov", "provenance", "judgedBy", "status", "statusHistory", "basis"];
       const bad = Object.keys(a.fields).filter((k) => reserved.includes(k));
       if (bad.length) throw new CommandError(`fields can't set ${bad.join(", ")}`);
       if (["role", "behaviour", "expected", "probe", "failure", "note", "equation", "group", "walkthrough"].includes(a.kind)) throw new CommandError(`A "${a.kind}" is added with knowledge.add / knowledge.group.create`);
@@ -2088,7 +2129,8 @@ export const commands = {
       const node: Record<string, unknown> = { ...(was ?? { title: a.row, text: `FMEA row ${a.row}.`, mode: a.row.split(".").slice(1).join(".") || a.row }), id, kind: FMEA_KIND, row: a.row };
       if (a.text !== undefined) node.note = a.text;
       if (a.reasoned) node.reasoned = a.reasoned;
-      if (a.check) node.check = a.check;
+      // Whose check it is, is who makes it, whatever the caller says (batch 43 rs: an editor could write someone else's verdict).
+      if (a.check) node.check = { ...a.check, verification: { ...a.check.verification, by: ctx.actor.kind === "human" ? ctx.actor.id : ctx.actor.model } };
       if (a.severity !== undefined) node.severity = a.severity;
       if (changesJudgement && ctx.actor.kind === "human") node.judgedBy = ctx.actor.id;
       delete node.outOfDate;

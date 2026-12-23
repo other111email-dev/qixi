@@ -48,7 +48,7 @@ export const facesInfo = (r: OcctResult, faces: StepFace[]) => faces.map((f) => 
 
 /** Does a stored fingerprint describe this face? */
 export function sameFace(fp: FaceFingerprint, f: FaceInfo): boolean {
-  if ((fp.surface === "plane") !== f.flat) return false;
+  if (!fp.fit && (fp.surface === "plane") !== f.flat) return false; // a face fitted on a mesh (Niulang 0242): a scan's plane is not flat triangle by triangle
   const d = Math.hypot(fp.centroid[0] - f.centroid[0], fp.centroid[1] - f.centroid[1], fp.centroid[2] - f.centroid[2]);
   return d <= 0.05 && Math.abs(fp.area - f.area) <= 0.05 * Math.max(fp.area, f.area);
 }

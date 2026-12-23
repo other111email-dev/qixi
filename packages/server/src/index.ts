@@ -8,7 +8,7 @@ import type { AddressInfo } from "node:net";
 import { createServer } from "node:http";
 import { join, relative, sep } from "node:path";
 import type { Duplex } from "node:stream";
-import { WebSocketServer } from "ws";
+import { type WebSocket, WebSocketServer } from "ws";
 import type { DesignRoots } from "./designs.ts";
 import { Session } from "./session.ts";
 import { listDesigns } from "./designs.ts";
@@ -18,7 +18,11 @@ import { migrateCellFiles, migrateChatIndexV4, migrateChatLayout, migrateKbV6, m
 import { installLayoutFootprintSource } from "./layout-store.ts";
 import { migrateLibraryFolders, migrationLine } from "./library-migrate.ts";
 import type { SecretBox } from "./parts/keys.ts";
-import { trustedRemote } from "./lan.ts";
+import { Gate } from "./access/gate.ts";
+import { Limits } from "./access/limits.ts";
+import { isLocal } from "./access/local.ts";
+import type { ServerMode } from "./access/server-mode.ts";
+import { startLan } from "./lan.ts";
 
 export type { SecretBox } from "./parts/keys.ts";
 export { PartSearchHost } from "./parts/host.ts";
@@ -32,6 +36,15 @@ export interface HostOptions {
   addons?: HostAddon[];
   /** The workspace (a knowledge base folder); default $ZHINU_KB, the person's setting, an existing ~/Desktop/Qixi, an existing ~/Desktop/Zhinu Designs (its name before), or ~/Documents/Qixi (D0040, D0459, Q0004). */
   workspace?: string;
+  /**
+   * Everyone signs in, this computer's own pages and programs too (Q0058): the installed Qixi, and a Qixi others reach
+   * through a proxy. Default: $QIXI_SIGN_IN=1. Off: this computer is the owner without signing in, as in a source checkout.
+   */
+  signIn?: boolean;
+  /** A gate made by the host (tests: its own list of people). */
+  gate?: Gate;
+  /** Server mode (Q0059), its settings checked already: only the Qixi server (apps/qixi) runs as one. */
+  server?: ServerMode;
 }
 
 export { defaultRoots, listDesigns, type DesignRoots, type DesignSource } from "./designs.ts";
@@ -40,7 +53,11 @@ export type { AddonHost, HostAddon, HostAddonContext, HostAddonHandler } from ".
 export { diagnosisHandlers, planText, stepText, type DiagnosisHost } from "./diagnosis.ts";
 export { LabHostState } from "./lab.ts";
 export { handleApi, serveApp } from "./http.ts";
-export { lan, startLan } from "./lan.ts";
+export { startLan } from "./lan.ts";
+export { fromLoopback, isLocal, localHost, localOrigin } from "./access/local.ts";
+export { Gate, mayReadKbFile, requestAccess } from "./access/gate.ts";
+export { AccessStore } from "./access/store.ts";
+export { gitUserName } from "./git-user.ts";
 export { addonFiles, FeaturesHost, resolveFeatures, setInstalledDefaultFeatures, storeFeature, userFeaturesFile, workspaceFeaturesFile } from "./features.ts";
 export { defaultKb, kbChoice, rememberKb, designDir, migrateToKb, readProjectDir, knowledgeDir } from "./workspace.ts";
 export { readLayoutPath, readLayoutView, writeLayoutView, hasLayout, kicadFootprintCell, installLayoutFootprintSource } from "./layout-store.ts";
@@ -50,6 +67,8 @@ export const RPC_PATH = "/rpc";
 
 /** Serve the session on an existing HTTP server's WebSocket upgrades at /rpc. */
 export function attachSession(http: Server, roots: DesignRoots, opts: HostOptions = {}): Session {
+  // Asked for by the environment, but this program doesn't do it: never serve as if it were on.
+  if (!opts.server && !["", "0", undefined].includes(process.env["QIXI_SERVER"])) throw new Error("QIXI_SERVER=1 is for the Qixi server (node apps/qixi/src/main.ts): this program can't run as one (Q0059)");
   const workspace = opts.workspace ?? defaultKb();
   // Saved designs from the old hidden location move into the visible workspace, once (D0040).
   const moved = migrateLegacy(workspace, (id) => {
@@ -257,8 +276,15 @@ export function attachSession(http: Server, roots: DesignRoots, opts: HostOption
   }
   // Library folders to library format v2 (D0368), once per folder; designs migrate when opened.
   for (const m of migrateLibraryFolders(workspace)) if (m.written || m.error) console.log(`Zhinü: libraries: ${migrationLine(m)}`);
+  // Who may connect (Q0058): in front of every request and upgrade of this server, pages and Vite's included.
+  if (opts.server && opts.gate && opts.gate.server !== opts.server) throw new Error("A server's gate has to know it is one (Q0059)");
+  const gate = opts.gate ?? new Gate(opts.server ? { ...(opts.signIn === undefined ? {} : { signIn: opts.signIn }), server: opts.server } : { signIn: opts.signIn ?? process.env["QIXI_SIGN_IN"] === "1" });
+  gate.guard(http);
+  const limits = opts.server ? new Limits(opts.server.limits, workspace) : undefined;
   const session = new Session(roots, {
     workspace,
+    gate,
+    ...(limits ? { limits } : {}),
     ...(opts.secretBox ? { parts: { secretBox: opts.secretBox } } : {}),
     ...(opts.addons?.length ? { addons: opts.addons } : {}),
     rpcUrl: () => {
@@ -270,30 +296,35 @@ export function attachSession(http: Server, roots: DesignRoots, opts: HostOption
   // connections from other machines (a phone paired on the LAN, later a remote server), small messages left as they are.
   const wssLocal = new WebSocketServer({ noServer: true, perMessageDeflate: false });
   const wssRemote = new WebSocketServer({ noServer: true, perMessageDeflate: deflateOptions() });
+  // Server mode: a non-owner's message is refused in words when it is over their limit (session.ts), and cut off at
+  // twice that, before it is all in memory.
+  const wssLimited = limits && new WebSocketServer({ noServer: true, perMessageDeflate: deflateOptions(), maxPayload: 2 * limits.settings.uploadBytes });
+  const alive = opts.server ? keepAlive([wssLocal, wssRemote, wssLimited!]) : undefined;
   http.on("upgrade", (req: IncomingMessage, socket: Duplex, head: Buffer) => {
     if (new URL(req.url ?? "/", "http://localhost").pathname !== RPC_PATH) return; // e.g. Vite's own HMR socket
-    // Local only: the session can change designs, so don't accept other machines, except phones paired on the LAN (D0145).
-    if (!isLocal(req) && !trustedRemote(req)) {
-      socket.destroy();
-      return;
-    }
-    // A page of another site open in a browser on this computer may not drive the session (cross-site WebSocket, Q0051):
-    // only pages served from this computer's own addresses, or programs that send no Origin (the MCP bridge, tests).
-    if (isLocal(req) && !localOrigin(req.headers.origin)) {
-      socket.destroy();
-      return;
-    }
-    // DNS rebinding (batch 40 review rq): a page of another site whose name now points at 127.0.0.1 sends its own name as
-    // Host. Its Origin is refused above; the Host check stands on its own too (a program that sends neither is let in).
-    if (isLocal(req) && !localHost(req.headers.host)) {
-      socket.destroy();
-      return;
-    }
-    const wss = wsCompress(req) ? wssRemote : wssLocal;
-    wss.handleUpgrade(req, socket, head, (ws) => session.connect(ws, { userAgent: String(req.headers["user-agent"] ?? "") }));
+    // The gate let it through (Q0058), and says who it is.
+    const access = gate.accessOf(req);
+    if (!access) return void socket.destroy();
+    const wss = wssLimited && gate.standing(access)?.level !== "owner" ? wssLimited : wsCompress(req) ? wssRemote : wssLocal;
+    wss.handleUpgrade(req, socket, head, (ws) => {
+      // A broken or oversized frame: ws closes the connection itself. Unheard, the error would end the whole server.
+      ws.on("error", () => undefined);
+      session.connect(ws, { userAgent: String(req.headers["user-agent"] ?? ""), access });
+    });
   });
+  // Phones on the Wi-Fi (D0145): HTTPS on the LAN, only when asked for; for every program that serves the session.
+  if (process.env["ZHINU_LAN"] === "1") {
+    const start = () => {
+      const lan = startLan(http, Number(process.env["ZHINU_LAN_PORT"] || (http.address() as AddressInfo).port + 1000), gate);
+      http.once("close", () => lan.close());
+    };
+    if (http.listening) start();
+    else http.once("listening", start);
+  }
   // Don't lose the last second of changes when the server stops.
   http.on("close", () => {
+    gate.close();
+    clearInterval(alive);
     session.flush();
     session.close();
   });
@@ -310,39 +341,29 @@ export function attachSession(http: Server, roots: DesignRoots, opts: HostOption
   return session;
 }
 
-/**
- * Whether a WebSocket's Origin may use the session from this computer (Q0051): none (a program, not a page), or a
- * page from localhost, 127.0.0.1 or [::1] on any port (Zhinü's and Niulang's own pages, their dev servers). Any other
- * site, `null` (a file or a sandboxed frame) and anything unparsable are refused.
- */
-export function localOrigin(origin: string | undefined): boolean {
-  if (origin === undefined || origin === "") return true;
-  try {
-    const u = new URL(origin);
-    return (u.protocol === "http:" || u.protocol === "https:") && ["localhost", "127.0.0.1", "[::1]"].includes(u.hostname);
-  } catch {
-    return false;
-  }
-}
+/** Half of nginx's default proxy_read_timeout (60 s), after which it cuts a WebSocket nobody spoke on. */
+const PING_MS = 30_000;
 
 /**
- * Whether a request's Host names this computer (batch 40 review rq, DNS rebinding): localhost, 127.0.0.1 or [::1] on any
- * port, or no Host at all (an HTTP/1.0 program). A browser always sends the name it used, so a page of another site
- * whose DNS name was pointed at 127.0.0.1 (same origin to the browser, so it could read the answers) says its own name
- * and is refused. Applies to requests from this computer; paired phones (D0145) come over the LAN and are checked there.
+ * Behind a proxy (Q0059): a ping to every page. One that didn't answer the last is gone (a phone that left the Wi-Fi)
+ * and is closed, so it doesn't count as one of its person's connections for hours; the traffic keeps the others open.
  */
-export function localHost(host: string | undefined): boolean {
-  if (host === undefined) return true;
-  try {
-    return ["localhost", "127.0.0.1", "[::1]"].includes(new URL(`http://${host}`).hostname);
-  } catch {
-    return false;
-  }
-}
-
-/** Whether a request comes from this computer (the session and its API refuse other machines, D0076). */
-export function isLocal(req: IncomingMessage): boolean {
-  return ["127.0.0.1", "::1", "::ffff:127.0.0.1"].includes(req.socket.remoteAddress ?? "");
+export function keepAlive(servers: WebSocketServer[], every = PING_MS): NodeJS.Timeout {
+  const asked = new WeakSet<WebSocket>();
+  const t = setInterval(() => {
+    for (const s of servers)
+      for (const ws of s.clients) {
+        if (asked.has(ws)) {
+          ws.terminate();
+          continue;
+        }
+        asked.add(ws);
+        ws.once("pong", () => asked.delete(ws));
+        ws.ping();
+      }
+  }, every);
+  t.unref();
+  return t;
 }
 
 /**

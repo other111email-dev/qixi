@@ -5,7 +5,7 @@
  * Display, Companion, Workspace, Usage. Every change is a session command, as in Zhinü.
  */
 import { createContext, useContext, useState } from "react";
-import { HotkeyTable, SessionMapView, SettingsWindow, sharedSections, type SettingsClient, type ShellTheme, useFeaturesState } from "@qixi/workbench";
+import { HotkeyTable, SessionMapView, SettingsWindow, sharedSections, type SettingsClient, type ShellTheme, useFeaturesState, useSharedAsks } from "@qixi/workbench";
 import { defaultsPatch, keymapPatch, NIULANG_ACTIONS, type NiulangKeymap, overridesOf, type Prefs, roleAllows } from "@zhinu/core";
 import { MODULES } from "@niulang/core";
 import { useNiulang } from "./state.tsx";
@@ -57,12 +57,14 @@ export function SettingsPanel() {
   const v = useContext(NiulangSettingsCtx);
   const client = s.client as unknown as SettingsClient;
   const features = useFeaturesState(client);
+  const sharedAsks = useSharedAsks(s.client as never);
   if (!v) return <div className="panel-empty">Loading…</div>;
   const sections = sharedSections({
     app: "niulang",
     client,
     me: s.me,
     features,
+    sharedAsks,
     admin: roleAllows(client.hello.role ?? "engineer", "admin"),
     prefs: v.prefs,
     setPrefs: v.setPrefs,

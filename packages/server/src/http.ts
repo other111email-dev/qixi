@@ -8,54 +8,31 @@ import { createServer, type IncomingMessage, type Server, type ServerResponse } 
 import { extname, join, normalize } from "node:path";
 import { type DesignRoots, listDesigns } from "./designs.ts";
 import { gitUserName } from "./git-user.ts";
-import { attachSession, type HostOptions, isLocal, localHost } from "./index.ts";
-import { lan, trustedRemote } from "./lan.ts";
+import { requestAccess } from "./access/gate.ts";
+import { attachSession, type HostOptions } from "./index.ts";
 import { handleAbout } from "./about.ts";
 import { handleLicences } from "./licenses.ts";
-import { qrSvg } from "@zhinu/core";
 import { isInside } from "@zhinu/kb-host";
-
-const refuse = (res: ServerResponse) => {
-  res.statusCode = 403;
-  res.setHeader("content-type", "application/json");
-  res.end(JSON.stringify({ refused: true }));
-  return true;
-};
 
 /** Handle /api/*; returns false for anything else. */
 export function handleApi(roots: DesignRoots, req: IncomingMessage, res: ServerResponse): boolean {
   const url = new URL(req.url ?? "/", "http://localhost");
   if (!url.pathname.startsWith("/api/")) return false;
-  // Like the session, the API answers only this computer: designs and the user's name stay off the LAN.
-  // Another machine is told it was refused, so its page can say how to connect instead (D0076).
-  const paired = !isLocal(req) && trustedRemote(req);
-  // From this computer, only under its own names (DNS rebinding, batch 40 review rq: see localHost).
-  if ((!isLocal(req) && !paired) || (isLocal(req) && !localHost(req.headers.host))) {
+  // Like the session, the API answers only this computer and signed-in devices (Q0058): designs and the user's name
+  // stay off the LAN. The gate has refused the others already; without one, only this computer under its own names.
+  const who = requestAccess(req);
+  const refuse = () => {
     res.statusCode = 403;
     res.setHeader("content-type", "application/json");
     res.end(JSON.stringify({ refused: true }));
     return true;
-  }
-  // Phones on the LAN (D0145): the pairing link and its QR code, for this computer only.
-  if (url.pathname === "/api/lan") {
-    if (paired) return refuse(res);
-    res.setHeader("content-type", "application/json");
-    const i = lan.info();
-    res.end(JSON.stringify({ ...i, ...(i.pairUrl ? { qrSvg: qrSvg(i.pairUrl, 5) } : {}) }));
-    return true;
-  }
+  };
+  if (!who) return refuse();
   if (url.pathname === "/api/whoami") {
-    let name = "";
-    // A paired phone isn't this computer's user: it joins as a guest and says who it is in the app.
-    if (paired) {
+    // A signed-in device is the person its link was for; this computer's own page is its user.
+    void (who.standing.person !== undefined ? Promise.resolve(who.standing.person) : gitUserName()).then((name) => {
       res.setHeader("content-type", "application/json");
-      res.end(JSON.stringify({ name: "" }));
-      return true;
-    }
-    void gitUserName().then((n) => {
-      name = n;
-      res.setHeader("content-type", "application/json");
-      res.end(JSON.stringify({ name }));
+      res.end(JSON.stringify({ name, level: who.standing.level, ...(who.standing.person !== undefined ? { signedIn: true } : {}) }));
     });
     return true;
   }
@@ -63,6 +40,8 @@ export function handleApi(roots: DesignRoots, req: IncomingMessage, res: ServerR
   if (handleLicences(url.pathname, res)) return true;
   // Qixi's own licence and source (Q0056): About in both apps links them, offline.
   if (handleAbout(url.pathname, res)) return true;
+  // Folders of this computer (the test designs, KiCad's demos): the owner's.
+  if ((url.pathname === "/api/designs" || url.pathname === "/api/file") && who.standing.level !== "owner") return refuse();
   if (url.pathname === "/api/designs") {
     res.setHeader("content-type", "application/json");
     res.end(JSON.stringify(listDesigns(roots).map(({ id, label, root }) => ({ id, label, root }))));

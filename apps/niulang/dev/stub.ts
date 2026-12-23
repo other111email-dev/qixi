@@ -132,6 +132,8 @@ export function stubHandlers(root: string): Handlers {
     },
     // Nor feature trees (Niulang D0031–D0034): they need the engine worker too.
     "body.get": noEngine,
+    "body.faces": noEngine, "body.exact": noEngine,
+    "mesh.look": noEngine,
     "feature.add": noEngine,
     "sheet.flat": noEngine,
     "feature.edit": noEngine,
@@ -163,6 +165,7 @@ export function stubHandlers(root: string): Handlers {
     // Nor assemblies made or driven (Niulang D0086–D0089): the session's niulang add-on writes and solves them.
     "assembly.create": noMates,
     "assembly.add": noMates,
+    "assembly.mirror": noMates,
     "assembly.remove": noMates,
     "assembly.supplied": noMates,
     drive: noMates,
@@ -187,6 +190,8 @@ export function stubHandlers(root: string): Handlers {
     "params.set": noMates,
     // Nor colours (Niulang D0227): kept in the 3D view's file by the session's niulang add-on.
     "colour.set": noMates,
+    "tolerance.get": noMates,
+    "tolerance.set": noMates,
     "mass.get": noEngine,
     "export.mesh": noEngine,
     "export.dxf": noEngine,
@@ -196,6 +201,7 @@ export function stubHandlers(root: string): Handlers {
     "drawing.list": noEngine,
     "drawing.edit": noEngine,
     "drawing.dimension": noEngine,
+    "drawing.view": noEngine,
     "drawing.export": noEngine,
     // Nor drawings (Niulang D0043–D0046): read by the session's niulang add-on, from the bodies' meshes.
     "draw.read": noDraw,

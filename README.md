@@ -9,7 +9,7 @@ The names come from the festival on which the weaver girl and the cowherd meet. 
 
 Qixi is **AI-native**: any AI app can work in it with you, and every change records who made it. But it **works fully offline and without AI**: everything you do by hand needs no model and no network.
 
-**Status: beta (0.2.0-beta.1), the first public release.** Expect rough edges, missing pieces and file format changes (each one comes with a migration). See [RELEASE-NOTES.md](RELEASE-NOTES.md) for what is in it.
+**Status: beta (0.2.0-beta.2).** Expect rough edges, missing pieces and file format changes (each one comes with a migration). See [RELEASE-NOTES.md](RELEASE-NOTES.md) for what is in it.
 
 ## What each tool does today
 
@@ -26,7 +26,7 @@ Both tools run in one Qixi server: Zhinü at `/`, Niulang at `/niulang/`. They w
 - **Provenance on every change.** Each command, fact and proposal records who made it (a person, or an agent with its model id), when and why. Agent work is labelled as AI-made and unverified until a person checks it. A person's verdict is final.
 - **AI is optional.** Everything a person does by hand works with no model and no network. If you want AI, any provider works, including local open-weight models.
 - **Offline first.** No account, no telemetry, nothing sent anywhere unless you ask (a part search, a hosted AI model).
-- **Standalone.** Qixi does not need KiCad, FreeCAD or a separate ngspice install. It ships its own ngspice. KiCad, when installed, adds its parts libraries and its demo designs.
+- **Standalone.** Qixi does not need KiCad, FreeCAD or a separate ngspice install. It ships its own ngspice and KiCad's symbol and footprint libraries. KiCad, when installed, adds its demo designs and checks.
 
 ## Install
 

@@ -13,6 +13,7 @@
  *   zhinu bringup | diagnose …              bring-up checklists and differential diagnosis on units (D0121)
  *   zhinu fab jlc <board.kicad_pcb> [out]  JLCPCB Gerber zip, BOM and CPL (add-on fab, D0180)
  *   zhinu parts lookup|jlc-list …           LCSC numbers, JLC basic / extended (D0179)
+ *   zhinu people [invite|remove|cancel|set] who may connect to this computer's Qixi (Q0058)
  *   zhinu features list|on|off <id>         which add-ons are on in a workspace (D0127); add-on commands are refused where theirs is off
  *   zhinu chat list|untangle …              folders of chats (D0315); move Niulang exchanges out of a design's chat (D0316)
  *   zhinu eval <model>                      the agent evals (fixtures/agent-evals, D0494): step cards, not probe places in text
@@ -26,7 +27,7 @@ import { parseArgs } from "node:util";
 import type { Actor, EnrichedNetlist, FileMap, Host, PlainNetlist, Project } from "@zhinu/core";
 // Each command's code is imported only when that command runs (Q0053, batch 41 s1): printing usage or making a
 // netlist loads no agent, board, server or ELK. The usage texts are in usage.ts, with no imports.
-import { CLASSIC, benchUsage, cellUsage, datasheetUsage, diagnoseUsage, evalUsage, fabUsage, faultsUsage, featuresUsage, kbUsage, modelsUsage, partsUsage, techUsage } from "./usage.ts";
+import { CLASSIC, benchUsage, cellUsage, datasheetUsage, diagnoseUsage, evalUsage, fabUsage, faultsUsage, featuresUsage, kbUsage, modelsUsage, partsUsage, peopleUsage, techUsage } from "./usage.ts";
 
 const host: Host = { now: () => new Date().toISOString(), newId: () => randomUUID() };
 
@@ -134,7 +135,7 @@ function joinedNetlistText(en: EnrichedNetlist): string {
 
 const { positionals, values } = parseArgs({
   allowPositionals: true,
-  options: { quantity: { type: "string" }, knowledge: { type: "boolean" }, md: { type: "boolean" }, take: { type: "string" }, actor: { type: "string" }, force: { type: "boolean" }, flatten: { type: "boolean" }, help: { type: "boolean", short: "h" }, json: { type: "boolean" }, all: { type: "boolean" }, name: { type: "string" }, node: { type: "string" }, body: { type: "string" }, "body-file": { type: "string" }, agent: { type: "string" }, apply: { type: "boolean" }, "dry-run": { type: "boolean" }, "fix-readmes": { type: "boolean" }, fix: { type: "boolean" }, type: { type: "string" }, item: { type: "string" }, cell: { type: "string" }, revision: { type: "string" }, row: { type: "string" }, project: { type: "string" }, event: { type: "string" }, target: { type: "string" }, unit: { type: "string" }, text: { type: "string" }, rework: { type: "string" }, id: { type: "string" }, port: { type: "string" }, design: { type: "string" }, create: { type: "string" }, csv: { type: "string" }, full: { type: "boolean" }, context: { type: "string" }, path: { type: "string" }, baud: { type: "string" }, serial: { type: "boolean" }, protocol: { type: "string" }, yes: { type: "boolean" }, status: { type: "string" }, default: { type: "boolean" }, "keep-dnp": { type: "boolean" }, writer: { type: "string" }, offline: { type: "boolean" }, density: { type: "string" }, symbol: { type: "string" }, footprint: { type: "string" }, model: { type: "string" }, model3d: { type: "string" }, tag: { type: "string" }, reason: { type: "string" }, differs: { type: "string" }, mpn: { type: "string" }, from: { type: "string" }, kind: { type: "string" }, url: { type: "string" }, note: { type: "string" }, check: { type: "boolean" }, value: { type: "string" }, colour: { type: "string" }, height: { type: "string" }, provider: { type: "string" }, "base-url": { type: "string" }, case: { type: "string" }, out: { type: "string" } },
+  options: { quantity: { type: "string" }, knowledge: { type: "boolean" }, md: { type: "boolean" }, take: { type: "string" }, actor: { type: "string" }, as: { type: "string" }, force: { type: "boolean" }, flatten: { type: "boolean" }, help: { type: "boolean", short: "h" }, json: { type: "boolean" }, all: { type: "boolean" }, name: { type: "string" }, node: { type: "string" }, body: { type: "string" }, "body-file": { type: "string" }, agent: { type: "string" }, apply: { type: "boolean" }, "dry-run": { type: "boolean" }, "fix-readmes": { type: "boolean" }, fix: { type: "boolean" }, type: { type: "string" }, item: { type: "string" }, cell: { type: "string" }, revision: { type: "string" }, row: { type: "string" }, project: { type: "string" }, event: { type: "string" }, target: { type: "string" }, unit: { type: "string" }, text: { type: "string" }, rework: { type: "string" }, id: { type: "string" }, port: { type: "string" }, design: { type: "string" }, create: { type: "string" }, csv: { type: "string" }, full: { type: "boolean" }, context: { type: "string" }, path: { type: "string" }, baud: { type: "string" }, serial: { type: "boolean" }, protocol: { type: "string" }, yes: { type: "boolean" }, status: { type: "string" }, default: { type: "boolean" }, "keep-dnp": { type: "boolean" }, writer: { type: "string" }, offline: { type: "boolean" }, density: { type: "string" }, symbol: { type: "string" }, footprint: { type: "string" }, model: { type: "string" }, model3d: { type: "string" }, tag: { type: "string" }, reason: { type: "string" }, differs: { type: "string" }, mpn: { type: "string" }, from: { type: "string" }, kind: { type: "string" }, url: { type: "string" }, note: { type: "string" }, check: { type: "boolean" }, value: { type: "string" }, colour: { type: "string" }, height: { type: "string" }, provider: { type: "string" }, "base-url": { type: "string" }, case: { type: "string" }, out: { type: "string" } },
 });
 const [cmd, ...args] = positionals;
 const { actorLabel, adaptPages, enrichedNetlist, plainNetlist, applyRow, parseCellTable, adaptSymbolViews, batchTransactions, boardSketches, computeNetlist, Engine, loadProject, saveProject } =
@@ -168,6 +169,7 @@ ${datasheetUsage}
 ${techUsage}
 ${modelsUsage}
 ${featuresUsage}
+${peopleUsage}
 ${cellUsage}
   zhinu library migrate <workspace> [--check]   library folders to library format v2 (D0368); --check only lists
 
@@ -321,7 +323,8 @@ switch (cmd) {
       if (readdirSync(out).some((n) => n.endsWith(".kicad_pcb")) || existsSync(join(dir, "board"))) console.log(`  board sketch "${sketch.name}" not written: the design already has a board`);
       else if (!starter) console.log(`  board sketch "${sketch.name}" needs an outline and a scale before it can become a starter board`);
       else {
-        const lib = [process.env.KICAD9_FOOTPRINT_DIR, "/usr/share/kicad/footprints", "/usr/local/share/kicad/footprints"].find((d): d is string => !!d && existsSync(d));
+        const { kicadLibraryFolder } = await import("@zhinu/server/kicad-libraries");
+        const lib = kicadLibraryFolder("footprints")?.dir;
         const footprint = (id: string) => {
           const f = lib && id.includes(":") ? join(lib, `${id.slice(0, id.indexOf(":"))}.pretty`, `${id.slice(id.indexOf(":") + 1)}.kicad_mod`) : undefined;
           return f && existsSync(f) ? readFileSync(f, "utf8") : undefined;
@@ -349,6 +352,13 @@ switch (cmd) {
   case "features":
     try {
       process.exitCode = (await import("./features.ts")).runFeatures(args, values, () => resolveActor(values.actor).id);
+    } catch (e) {
+      fail((e as Error).message);
+    }
+    break;
+  case "people":
+    try {
+      process.exitCode = await (await import("./people.ts")).runPeople(args, values, () => resolveActor(values.actor).id);
     } catch (e) {
       fail((e as Error).message);
     }

@@ -20,6 +20,10 @@
 #                work/                                    staging (kept for looking into; rebuilt every run)
 #   --ngspice  the vendor/ngspice folder (default: this checkout's, else the main checkout's). Its linux-x64 copy
 #              ships in the app's resources (Q0048). A copy holding NOT-FOR-SHIPPING is refused.
+#   --without-kicad-libraries  leave KiCad's symbols and footprints out. By default (batch 43 a1, D0523) every system's Setup
+#              carries KiCad's own libraries, unchanged, in resources/kicad: the version pinned in scripts/kicad-libraries.json,
+#              fetched and checked by scripts/fetch-kicad-libraries.mjs (22.8 MB from KiCad's GitLab the first time, then from
+#              ~/.cache/zhinu/kicad-libraries). A KiCad on the person's computer still comes first.
 #   --version  the version (default: the first heading of RELEASE-NOTES.md in the release copy, e.g. 0.2.0-beta.1).
 #   --without-native-engine  (Linux) leave Niulang's native engine worker out: the installed Niulang then uses only the
 #              WebAssembly engine. By default (batch 41 o5; o3 made it, opt-in) a Linux Setup carries it in
@@ -53,7 +57,7 @@
 # Nothing outside --out and the release copy is written; nothing is pushed or published.
 set -euo pipefail
 here=$(cd "$(dirname "$0")/.." && pwd)
-rel="" no_release=0 ref=HEAD out="$here/dist/setup" ngspice="" version="" platform="" with_native=""
+rel="" no_release=0 ref=HEAD out="$here/dist/setup" ngspice="" version="" platform="" with_native="" with_kicad=1
 while [ $# -gt 0 ]; do
   case "$1" in
     --release) rel=$2; shift 2 ;;
@@ -64,6 +68,7 @@ while [ $# -gt 0 ]; do
     --version) version=$2; shift 2 ;;
     --platform) platform=$2; shift 2 ;;
     --with-native-engine) with_native=1; shift ;;
+    --without-kicad-libraries) with_kicad=0; shift ;;
     --without-native-engine) with_native=0; shift ;;
     *) echo "build-setup: unknown argument $1" >&2; exit 2 ;;
   esac
@@ -300,6 +305,11 @@ if [ "$with_native" = 1 ]; then
   # payload's file list and the path-length check below cover it.
   echo "build-setup: carrying Niulang's native engine worker (OCCT built from source; --without-native-engine leaves it out)" >&2
   QIXI_OCCT=source "$rel/packages/niulang-engine/native/package.sh" "$res/occt-native" >/dev/null
+fi
+if [ "$with_kicad" = 1 ]; then
+  # KiCad's symbols and footprints (D0523), hash-checked, each folder with KiCad's own LICENSE.md. Before app-files.txt too.
+  node "$here/scripts/fetch-kicad-libraries.mjs" --out "$(jspath "$res/kicad")" || { echo "build-setup: no KiCad libraries (above); --without-kicad-libraries leaves them out" >&2; exit 1; }
+  [ -f "$res/kicad/symbols/LICENSE.md" ] && [ -f "$res/kicad/footprints/LICENSE.md" ] || { echo "build-setup: KiCad's licence isn't beside its libraries" >&2; exit 1; }
 fi
 # Qixi's own licence (Q0056) beside the app, where a person looks first (the tree has them too, in app/qixi).
 [ -f "$rel/LICENSE" ] && [ -f "$rel/NOTICE.md" ] || { echo "build-setup: no LICENSE or NOTICE.md in $rel (Q0056)" >&2; exit 1; }

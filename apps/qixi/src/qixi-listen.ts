@@ -31,7 +31,12 @@ export interface EarlyServer {
 /** A request for a page (a browser navigating), as opposed to a script, an asset, the API or a WebSocket. */
 export function wantsPage(req: IncomingMessage): boolean {
   if (req.method !== "GET" && req.method !== "HEAD") return false;
-  const path = new URL(req.url ?? "/", "http://localhost").pathname;
+  let path: string;
+  try {
+    path = new URL(req.url ?? "/", "http://localhost").pathname;
+  } catch {
+    return false; // "//" and the like: waits, and the gate answers 400
+  }
   if (path.startsWith("/api/") || path.startsWith("/kb-file/") || path.startsWith("/rpc")) return false;
   if (/\.[a-z0-9]+$/i.test(path) && !path.endsWith(".html")) return false;
   return /text\/html/.test(String(req.headers.accept ?? ""));
@@ -61,8 +66,17 @@ export function rebound(req: IncomingMessage): boolean {
   }
 }
 
+/** A Host header names this host ("name" or "name:port"; 443 is https's own). */
+function isHost(header: string | undefined, host: string): boolean {
+  try {
+    return new URL(`https://${header ?? ""}`).host === host;
+  } catch {
+    return false;
+  }
+}
+
 /** Creates the HTTP server and listens on the port before anything else (see the top). */
-export async function listenEarly(o: { port: number; portFallback?: boolean; host?: string }): Promise<EarlyServer> {
+export async function listenEarly(o: { port: number; portFallback?: boolean; host?: string; quiet?: boolean; only?: string }): Promise<EarlyServer> {
   let handler: RequestListener | undefined;
   let failure: string | undefined;
   const waiting: [IncomingMessage, ServerResponse][] = [];
@@ -71,11 +85,18 @@ export async function listenEarly(o: { port: number; portFallback?: boolean; hos
     if (handler) return handler(req, res);
     // DNS rebinding (batch 40 review rq), as the server's own handler: from this computer, only under its own names.
     // The starting page (and a failed start's reason, which may name folders) is not for another site's page.
-    if (rebound(req)) {
+    // With sign-in on (`quiet`) a proxy's visitors come under its public name, and nothing here says anything.
+    // `only` (server mode, Q0059): a page is answered under the public name alone, from the first moment.
+    if (o.only !== undefined && wantsPage(req) && !isHost(req.headers.host, o.only)) {
+      res.writeHead(421, { "content-type": "text/plain", "x-qixi-server": "1" });
+      return res.end("Refused: this Qixi answers only under its own address\n");
+    }
+    if (!o.quiet && rebound(req)) {
       res.writeHead(403, { "content-type": "text/plain" });
       return res.end("Refused: Qixi answers only under localhost / 127.0.0.1 on this computer\n");
     }
-    if (failure !== undefined || wantsPage(req)) return starting(res, failure);
+    // `quiet` (sign-in on, Q0058): nobody is signed in yet, so why it failed (it may name folders) stays in the log.
+    if (failure !== undefined || wantsPage(req)) return starting(res, failure === undefined ? undefined : o.quiet ? "its log says why" : failure);
     waiting.push([req, res]);
   });
   const holdUpgrade = (req: IncomingMessage, socket: Duplex, head: Buffer) => {
@@ -123,7 +144,7 @@ export async function listenEarly(o: { port: number; portFallback?: boolean; hos
     },
     failed(why) {
       failure = why;
-      for (const [, res] of waiting.splice(0)) if (!res.writableEnded) starting(res, why);
+      for (const [, res] of waiting.splice(0)) if (!res.writableEnded) starting(res, o.quiet ? "its log says why" : why);
       for (const [, socket] of upgrades.splice(0)) socket.destroy();
     },
   };

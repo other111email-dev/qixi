@@ -38,9 +38,15 @@ export const ASSEMBLY_VIEW_FILE = "assembly.jsonl";
  * the assembly's **own cell's bodies** (`body`: the body's id; `cell` is then the assembly's own cell) and mark an
  * instance **supplied with** the cell (`supplied: true`: it comes inside the bought part, so it is no line of the parts
  * list); both optional, so a v2 / v3 file reads as v4 unchanged and the upgrade is again the header only.
+ * 5 (Niulang 0243, batch 43 n1) has mates of format v2 (tangent, width, slot, gear, belt, rack, screw; second ends `a2`
+ * and `b2`, `ratio`, `lead`, `phase`) and lets an instance keep `poses` (parts that move inside a sub-assembly). A v1
+ * mate line is a v2 one but for its number, which the upgrade raises with the header's; reading does the same.
  */
 export const THREE_D_VIEW_SCHEMA_VERSION = 2;
-export const ASSEMBLY_VIEW_SCHEMA_VERSION = 4;
+export const ASSEMBLY_VIEW_SCHEMA_VERSION = 5;
+/** The mates' own version in an assembly view (Niulang's `MATE_SCHEMA_VERSION`). */
+const MATE_NODE_SCHEMA_VERSION = 2;
+const upgradeMateLine = <T extends JsonlObject>(o: T): T => (o.kind === "mate" && (o.schemaVersion ?? 1) === 1 ? { ...o, schemaVersion: MATE_NODE_SCHEMA_VERSION } : o);
 /** The only unit these files are written in; a reader refuses another (like e17's layout). */
 export const VIEW_3D_UNIT = "mm";
 /** The old map files each view file replaces (Niulang's names; the migration and the readers use this table). */
@@ -296,7 +302,7 @@ export function decodeAssembly(text: string): DecodedView {
     else if (o.kind === "instance" && asmId && o.id.startsWith(`${asmId}.`)) {
       const { id, kind: _ik, cell, name, order, ...rest } = o;
       instances.push({ id: id.slice(asmId.length + 1), item: cell, alias: name ?? "", ...rest, [ORDER]: typeof order === "number" ? order : 0 });
-    } else out.nodes[o.id] = fromLine(o) as ViewNode;
+    } else out.nodes[o.id] = fromLine(upgradeMateLine(o)) as ViewNode;
   }
   instances.sort((a, b) => (a[ORDER] as number) - (b[ORDER] as number) || (String(a.id) < String(b.id) ? -1 : String(a.id) > String(b.id) ? 1 : 0));
   for (const i of instances) delete i[ORDER];
@@ -318,7 +324,7 @@ export function upgradeAssemblyText(text: string): { text: string; changed: bool
   const h = checkHeader(doc.header, "assembly", ASSEMBLY_VIEW_SCHEMA_VERSION);
   const from = typeof h.schemaVersion === "number" ? h.schemaVersion : 1;
   if (from >= ASSEMBLY_VIEW_SCHEMA_VERSION) return { text, changed: false, from };
-  return { text: writeJsonl({ header: { ...h, schemaVersion: ASSEMBLY_VIEW_SCHEMA_VERSION }, objects: doc.objects }, ASSEMBLY_SPEC), changed: true, from };
+  return { text: writeJsonl({ header: { ...h, schemaVersion: ASSEMBLY_VIEW_SCHEMA_VERSION }, objects: doc.objects.map(upgradeMateLine) }, ASSEMBLY_SPEC), changed: true, from };
 }
 
 // ---------------------------------------------------------------------------------------------------------------------

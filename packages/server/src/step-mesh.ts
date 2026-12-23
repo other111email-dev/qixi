@@ -12,6 +12,7 @@
  *   else `~/.cache/zhinu`).
  * - **Keyed by the STEP's hash** (sha256, first 16 hex, as body records' `stepHash`): a mesh whose hash or reader isn't
  *   the STEP's now is made again, so a changed STEP never shows an old shape.
+ * - A triangle file (STL, OBJ, 3MF; Niulang 0242) gets one too, made in a thread of its own (mesh-thread.ts).
  *
  * `QIXI_STEP_MESHES=0` turns it off: only the engine's meshes of built bodies are used, as before batch 41.
  *
@@ -24,6 +25,9 @@ import { homedir } from "node:os";
 import { join, relative, resolve, sep } from "node:path";
 import { Worker } from "node:worker_threads";
 import { MESH_READER, meshHeader, STEP_MESH_SUFFIX } from "@qixi/step";
+import { meshReader, type MeshSource } from "@qixi/step/mesh";
+import { meshSourceOf } from "./mesh-source.ts";
+import { makeMeshView } from "./mesh-thread.ts";
 
 /** The STEP's hash as body records keep it (`stepHash`): sha256, the first 16 hex digits. */
 export const stepHashOf = (bytes: Uint8Array) => createHash("sha256").update(bytes).digest("hex").slice(0, 16);
@@ -105,8 +109,10 @@ export function meshFileHeader(file: string): ReturnType<typeof meshHeader> {
 }
 
 /** Is this mesh file the one for this STEP hash (any reader for an engine's NLMESH1, this server's for NLMESH2)? */
-export function meshIsCurrent(file: string, hash: string): boolean {
+export function meshIsCurrent(file: string, hash: string, source?: MeshSource): boolean {
   const h = meshFileHeader(file);
+  // A triangle file (Niulang 0242): only its own reader's mesh, with the unit it is read in now.
+  if (source) return !!h && h.stepHash === hash && h.reader === meshReader(source);
   return !!h && h.stepHash === hash && (h.version === 1 || h.reader === MESH_READER);
 }
 
@@ -192,21 +198,22 @@ export function ensureStepMesh(stepAbs: string, opts: { kbRoot?: string } = {}):
     return Promise.reject(e);
   }
   const file = meshFileFor(stepAbs, hash, opts.kbRoot);
-  const key = `${file}\0${hash}`;
+  const source = meshSourceOf(stepAbs);
+  const key = `${file}\0${hash}\0${source?.unit ?? ""}`;
   const had = inflight.get(key);
   if (had) return had;
-  if (process.env.QIXI_STEP_MESHES === "0") {
+  if (process.env.QIXI_STEP_MESHES === "0" && !source) { // a triangle file has no other way to a page
     // Off (for comparing with before batch 41, or if a mesh were ever wrong): only a built body's engine mesh (D0113), as
     // before; every other STEP is read in the page again.
     const h = meshFileHeader(file);
     return h?.version === 1 && h.stepHash === hash ? Promise.resolve({ hash, file, made: false }) : Promise.reject(new Error("mesh making is off (QIXI_STEP_MESHES=0)"));
   }
-  if (meshIsCurrent(file, hash)) {
+  if (meshIsCurrent(file, hash, source)) {
     counts.reused++;
     if (!opts.kbRoot || file.startsWith(meshCacheDir())) touch(file);
     return Promise.resolve({ hash, file, made: false });
   }
-  const p = runJob(stepAbs, file, hash).then(
+  const p = (source ? makeMeshView(stepAbs, file, source) : runJob(stepAbs, file, hash)).then(
     (r) => {
       counts.made++;
       if (file.startsWith(meshCacheDir() + sep)) pruneMeshCache();
@@ -230,7 +237,7 @@ export function currentStepMesh(stepAbs: string, opts: { kbRoot?: string } = {})
   try {
     const hash = stepFileHash(stepAbs);
     const file = meshFileFor(stepAbs, hash, opts.kbRoot);
-    return meshIsCurrent(file, hash) ? { hash, file, made: false } : undefined;
+    return meshIsCurrent(file, hash, meshSourceOf(stepAbs)) ? { hash, file, made: false } : undefined;
   } catch {
     return undefined;
   }

@@ -56,7 +56,7 @@ describe("starter .kicad_pcb (D0085)", () => {
     expect(joined.board.connectors.map((c) => c.ref)).toEqual(["J1", "P1", undefined, undefined]);
     expect(joined.board.connectors[1]).toMatchObject({ path: "/SH/u-p1", sheetName: "/io/", sheetFile: "io.kicad_sch", footprint: "Missing:Thing" });
     expect(joined.warnings).toEqual(['Connector "aux": no part J9 in the schematic, drawn only']);
-    expect(warnings).toEqual(["P1: Missing:Thing isn't available here (KiCad's footprint libraries aren't installed, or don't have it); placed as an outline with no pads, which Update PCB from Schematic in KiCad replaces"]);
+    expect(warnings).toEqual(["P1: Missing:Thing isn't available here (KiCad's footprint libraries aren't here, or don't have it); placed as an outline with no pads, which Update PCB from Schematic in KiCad replaces"]);
     expect(starterBoardFromSketch(project, { ...sketch, mmPerUnit: undefined } as Sketch)).toBeUndefined();
   });
 

@@ -170,7 +170,7 @@ test("every section of Settings works; search; the key strip switch; who each se
     await open(page);
     const panel = await settings(page);
     const tabs = panel.getByRole("tab");
-    await expect(tabs).toHaveText([/^Add-ons/, /^Agents ask/, "Chat and models", "Parts policy", "Python", "Agents", "Hotkeys", "Display", "Plot", "Companion", "Knowledge base", "Session map", "Usage", "About"]);
+    await expect(tabs).toHaveText([/^Add-ons/, /^Agents ask/, "Chat and models", "Parts policy", "Python", "Agents", "Hotkeys", "Display", "Plot", "Companion", "Knowledge base", "People and devices", "Session map", "Usage", "About"]);
 
     // Search: by the words of a setting, not only the section's name.
     const search = panel.getByRole("searchbox", { name: "Search settings" });

@@ -1,0 +1,24 @@
+{
+  "about": "KiCad's symbol and footprint libraries that Qixi Setup carries, pinned (Zhinü D0523). Read by scripts/fetch-kicad-libraries.mjs, which checks both hashes. No 3D models.",
+  "version": "9.0.9",
+  "licence": "CC-BY-SA 4.0 with KiCad's exception for designs (LICENSE.md in each archive)",
+  "archives": [
+    {
+      "name": "symbols",
+      "repository": "https://gitlab.com/kicad/libraries/kicad-symbols",
+      "commit": "ad36cd14bcd1b1cd0484f629ccdd3481366f74f3",
+      "url": "https://gitlab.com/kicad/libraries/kicad-symbols/-/archive/9.0.9/kicad-symbols-9.0.9.tar.gz",
+      "bytes": 10803350,
+      "sha256": "06ef18935edb5aab03708006a37753c607ef2dcd735a8abdf36d816523696516"
+    },
+    {
+      "name": "footprints",
+      "repository": "https://gitlab.com/kicad/libraries/kicad-footprints",
+      "commit": "2b941bf1d97862be429793b46fd52a5add09a2fc",
+      "url": "https://gitlab.com/kicad/libraries/kicad-footprints/-/archive/9.0.9/kicad-footprints-9.0.9.tar.gz",
+      "bytes": 12025242,
+      "sha256": "f36f804056ebbe36e7fb53e897d20e905c6b5863f7cff43cceccdf54492f7d9a"
+    }
+  ],
+  "content": { "files": 15702, "bytes": 375539761, "sha256": "13296a9e21f38caa6ac6c78669df8ceb662486349dee0f7ce47bfdfabde3509c" }
+}

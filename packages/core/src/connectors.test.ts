@@ -99,7 +99,7 @@ describe("the standard hardware library's connector cells", () => {
     const lib = standardHardwareLibrary();
     const names = Object.keys(lib.cells);
     expect(names.slice(0, 5)).toEqual(["ISO4762", "ISO7380", "ISO4032", "ISO7089", "Standoff-MF"]);
-    expect(names.slice(5)).toEqual(["JST-PH-Housing", "JST-PH-Header", "JST-XH-Housing", "JST-XH-Header", "Dupont-2.54-Housing", "Dupont-2.54-Header", "Molex-KK254-Housing", "Molex-KK254-Header", "Molex-MicroFit3-Housing", "Molex-MicroFit3-Header"]);
+    expect(names.slice(5, 15)).toEqual(["JST-PH-Housing", "JST-PH-Header", "JST-XH-Housing", "JST-XH-Header", "Dupont-2.54-Housing", "Dupont-2.54-Header", "Molex-KK254-Housing", "Molex-KK254-Header", "Molex-MicroFit3-Housing", "Molex-MicroFit3-Header"]);
     const ph = lib.cells["JST-PH-Housing"]!;
     expect(ph.keywords).toEqual(expect.arrayContaining(["connector", "cable side", "category:Connectors"]));
     expect(ph.description).toMatch(/mates with the header of as many pins \(B2B-PH-K-S for 2\); contacts SPH-002T-P0\.5S/);

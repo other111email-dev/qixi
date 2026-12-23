@@ -10,13 +10,13 @@ Test data in `fixtures/` is listed separately in [fixtures/LICENSES.md](fixtures
 
 ## 1. npm packages
 
-These are the runtime (production) dependencies of the workspace packages, from `pnpm -r licenses list --prod` (counted again 2026-12-22 for 0.2.0-beta.1, batch 42 r1: three MIT packages more than at the first count, `has-flag`, `supports-color` and `jiti`, which came with Qixi Setup; batch 41 added no dependency, and the packages not under MIT, ISC or BSD are the same). They are installed by `pnpm install`, and an installer bundles them. 270 packages in total:
+These are the runtime (production) dependencies of the workspace packages, from `pnpm -r licenses list --prod` (counted again 2026-12-23 for 0.2.0-beta.2: one more than for 0.2.0-beta.1, `manifold-3d`. At the 0.2.0-beta.1 count: three MIT packages more than at the first count, `has-flag`, `supports-color` and `jiti`, which came with Qixi Setup; batch 41 added no dependency, and the packages not under MIT, ISC or BSD are the same). They are installed by `pnpm install`, and an installer bundles them. 270 packages in total:
 
 | Licence | Packages |
 |---|---|
 | MIT | 239 |
 | ISC | 11 |
-| Apache-2.0 | 5 |
+| Apache-2.0 | 6 |
 | BSD-3-Clause | 4 |
 | BSD-2-Clause | 3 |
 | MPL-2.0 | 3 |
@@ -38,6 +38,7 @@ Each package carries its own licence file in `node_modules`. An installer must k
 | `@opentelemetry/api` | 1.10.0 | Apache-2.0 | Dependency of `@anthropic-ai/sdk` | The API package alone sends nothing; it does work only if an OpenTelemetry SDK is installed, and Qixi installs none. Checked 2026-12-16: `@opentelemetry/api` 1.10.0 is the only `@opentelemetry/*` package in the install (`node_modules/.pnpm`), the SDK only `require`s the API, and no Qixi code mentions OpenTelemetry, so no exporter can be loaded. |
 | `@zxing/library` | 0.23.0 | Apache-2.0 | QR and barcode reading where the browser has no BarcodeDetector | |
 | `@zxing/text-encoding` | 0.9.0 | Unlicense OR Apache-2.0 | Dependency of `@zxing/library` | Used under Apache-2.0. |
+| `manifold-3d` | 3.5.5 | Apache-2.0 | Cutting and joining meshes in Niulang (Niulang 0247) | Manifold compiled to WebAssembly. Only `manifold.js` and `manifold.wasm` are used; what its other tools depend on is not installed. The wasm has Clipper2 (BSL-1.0, https://github.com/AngusJohnson/Clipper2) compiled in; found by its strings. BSL-1.0 is on the allow list since 2026-12-23. The package carries no Clipper2 licence text, so it is given below. |
 | `detect-libc` | 2.1.2 | Apache-2.0 | Picks the right prebuilt native binary | |
 | `pyodide` | 314.0.8 | MPL-2.0 | Backup Python (CPython in WebAssembly) for computed plot traces when the person has no usable Python | Checked 2026-12-16. What ships is `pyodide.asm.wasm`, `pyodide.asm.mjs`, `pyodide.mjs`/`.js` and `python_stdlib.zip`; none of the 357 packages in `pyodide-lock.json` is in the npm package (numpy and scipy, BSD-3-Clause, are downloaded on the person's click). Compiled into the wasm (found by its strings): CPython 3.14.2 (PSF-2.0), zlib (Zlib), bzip2 (bzip2-1.0.6, BSD-style), xz/liblzma (0BSD / public domain), libffi (MIT), expat (MIT), mpdecimal (BSD-2-Clause), SQLite (public domain), HACL\* (MIT / Apache-2.0), and Emscripten's runtime and libc (MIT / UIUC-NCSA, https://github.com/emscripten-core/emscripten/blob/main/LICENSE) with libc++ (Apache-2.0 WITH LLVM-exception). No GPL part was found (no GNU readline, ncurses or gdbm code). Pyodide's own licence is MPL-2.0 (https://github.com/pyodide/pyodide/blob/main/LICENSE). **ACTION**: the npm package carries **no licence file at all**, so an installer must add: the MPL-2.0 text, CPython's `LICENSE` (PSF-2.0, from https://github.com/python/cpython/blob/v3.14.2/LICENSE, which also covers the libraries above that CPython bundles) and Emscripten's `LICENSE`; and say where Pyodide's source is (https://github.com/pyodide/pyodide, the release that npm 314.0.8 was built from). Pyodide is unmodified, so MPL-2.0 asks only for the licence text and the source location. **Done** (batch 39 n3): `licenses/Pyodide-MPL-2.0.txt` (Pyodide's `LICENSE` at tag 314.0.8), `licenses/CPython-LICENSE.txt` (v3.14.2) and `licenses/Emscripten-LICENSE.txt`; the source location (https://github.com/pyodide/pyodide, tag 314.0.8) is in `licenses/index.json` and the licence list. |
 | `lightningcss`, `lightningcss-linux-x64-gnu` | 1.33.0 | MPL-2.0 | CSS processing by Vite | Checked 2026-12-16: it **does ship today**. `lightningcss` is a hard dependency of `vite` 8.3.5 (`pnpm why lightningcss`), and `@qixi/server-app` lists `vite` as a runtime dependency because the Qixi server serves both apps through Vite in middleware mode at run time (`apps/qixi/src/qixi-server.ts`). So an installer that copies the server's production `node_modules` carries lightningcss and its native `.node` binary. MPL-2.0 is on the allow list and the files are unmodified: keep each package's `LICENSE` (both have one) and the source location (https://github.com/parcel-bundler/lightningcss). It would drop out only if installers served prebuilt static pages instead of running Vite. |
@@ -45,6 +46,36 @@ Each package carries its own licence file in `node_modules`. An installer must k
 | `fast-sha256` | 1.3.0 | Unlicense | Dependency of `standardwebhooks` 1.1.1, which `@anthropic-ai/sdk` 1.3.0 brings in for `@zhinu/agent` (`pnpm why fast-sha256`) | Checked 2026-12-16: it ships wherever `@zhinu/agent`'s production `node_modules` ship. Its `LICENSE` is the standard Unlicense text (public-domain dedication plus a fallback all-permissive licence, OSI-approved). It imposes no conditions, so it is compatible with every licence Qixi could choose. **Accepted:** the Unlicense is on the allow list (the maintainer, 2026-12-16: "please add"). |
 
 Packages with licences on the allow list but worth naming: `three` (MIT, 3D views), `uplot` (MIT, plots), `react` and `react-dom` (MIT), `katex` (MIT, equations; its 20 fonts in `dist/fonts` (ttf/woff/woff2) are under the **SIL Open Font License 1.1**, as each font's own name table says: "Copyright (c) 2009-2010, Design Science, Inc." and "Copyright (c) 2014-2018 Khan Academy", derived from the MathJax fonts. Checked 2026-12-16 in katex 0.16.47. OFL is on the allow list for fonts. **ACTION**: the npm package has only KaTeX's MIT `LICENSE` and no OFL text, so an installer must add the OFL-1.1 text (https://openfontlicense.org/open-font-license-official-text/) with those two copyright lines. **Done** (batch 39 n3): `licenses/KaTeX-fonts-OFL-1.1.txt`, the OFL-1.1 text with the two copyright lines and the fonts' Reserved Font Names.), `@napi-rs/canvas` (MIT; its prebuilt native binary bundles Skia, BSD-3-Clause), `ws` (MIT), `yaml` (ISC), `zod` (MIT).
+
+### Clipper2 (inside `manifold-3d`)
+
+https://github.com/AngusJohnson/Clipper2, by Angus Johnson. Its licence, as in its repository on 2026-12-23:
+
+```text
+Boost Software License - Version 1.0 - August 17th, 2003
+
+Permission is hereby granted, free of charge, to any person or organization
+obtaining a copy of the software and accompanying documentation covered by
+this license (the "Software") to use, reproduce, display, distribute,
+execute, and transmit the Software, and to prepare derivative works of the
+Software, and to permit third-parties to whom the Software is furnished to
+do so, all subject to the following:
+
+The copyright notices in the Software and this entire statement, including
+the above license grant, this restriction and the following disclaimer,
+must be included in all copies of the Software, in whole or in part, and
+all derivative works of the Software, unless such copies or derivative
+works are solely in the form of machine-executable object code generated by
+a source language processor.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE, TITLE AND NON-INFRINGEMENT. IN NO EVENT
+SHALL THE COPYRIGHT HOLDERS OR ANYONE DISTRIBUTING THE SOFTWARE BE LIABLE
+FOR ANY DAMAGES OR OTHER LIABILITY, WHETHER IN CONTRACT, TORT OR OTHERWISE,
+ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
+DEALINGS IN THE SOFTWARE.
+```
 
 ### Electron (desktop app only)
 
@@ -146,7 +177,13 @@ Qixi is compatible with KiCad but contains no KiCad code. Behaviour is reimpleme
 
 - **ERC pin-conflict table** (`packages/core/src/erc.ts`): KiCad's default pin-type conflict matrix (12 × 12 entries of OK, warning or error) and its pin-type weights, written out as data so Qixi's ERC gives the same results as KiCad's. This is compatibility data, not code. Agent's view (checked 2026-12-16, not legal advice): the table is 144 cells of OK / warning / error plus 12 integer weights. It records functional facts about which pin types conflict, chosen to match KiCad's results. It is written in TypeScript in a different form (letters and comments, not KiCad's C++ initialiser). The same matrix is part of KiCad's file format: every `.kicad_pro` stores it as `erc.pin_map` (for example `/usr/share/kicad/template/raspberrypi_hat/raspberrypi_hat.kicad_pro` holds exactly these 144 values). So any tool that reads KiCad projects must carry it, and the values sit in files that users own and share. A small matrix of rule outcomes is very unlikely to be protected expression (17 U.S.C. § 102(b); EU Software Directive art. 1(2), on ideas, principles and interfaces). Hard rule 7 forbids copying KiCad's *code*, and none is copied. **Accepted** by the maintainer, 2026-12-16 ("accept it"). A low-risk option, if wanted: read the matrix from the project's own `.kicad_pro` when there is one, and keep the built-in table only as the default.
 - **KiCad library symbols in test designs**: the generated test schematics in `fixtures/` embed symbols from KiCad's symbol libraries. These are under CC-BY-SA 4.0 with KiCad's design exception. See [fixtures/LICENSES.md](fixtures/LICENSES.md).
-- **KiCad's libraries and 3D models** are not bundled. They are read from the person's own KiCad install. 3D models can be fetched on demand from KiCad's library repository (CC-BY-SA 4.0 with the design exception) into the person's knowledge base, with a record of where each came from.
+- **KiCad's symbol and footprint libraries ship with Qixi**, by the KiCad Libraries contributors, under **CC-BY-SA 4.0 with KiCad's exception for designs**. Qixi Setup carries them unchanged in a folder of their own (`<resources>/kicad`), apart from Qixi's own code and content.
+  - **Source:** https://gitlab.com/kicad/libraries/kicad-symbols (commit `ad36cd14bcd1b1cd0484f629ccdd3481366f74f3`) and https://gitlab.com/kicad/libraries/kicad-footprints (commit `2b941bf1d97862be429793b46fd52a5add09a2fc`), both tagged 9.0.9. `scripts/kicad-libraries.json` has the addresses and sha256, checked by `scripts/fetch-kicad-libraries.mjs` at every build.
+  - **Changes:** none to any library file. Left out: the repositories' build and CI files (CMake, `.git*`, `.gitlab-ci.yml`).
+  - **Licence text:** KiCad's `LICENSE.md`, with the exception, is in `<resources>/kicad/symbols` and `<resources>/kicad/footprints` as KiCad ships it, and in `licenses/KiCad-libraries-LICENSE.md`. The licence itself: https://creativecommons.org/licenses/by-sa/4.0/legalcode. The Würth Elektronik footprint folders keep their maker's disclaimer (`Wurth_Elektronik_DISCLAIMER.md`), which names the same licence and exception.
+  - **What it means:** designs and files made with the libraries are free of the ShareAlike condition (the exception waives article 3 for them). Passing on the libraries, or parts of them, as a collection keeps CC-BY-SA 4.0 and the attribution.
+  - A KiCad 9 installed on the computer is used instead of this copy.
+- **KiCad's 3D models** are not bundled. They are read from the person's own KiCad install, or can be fetched on demand from KiCad's library repository (CC-BY-SA 4.0 with the design exception) into the person's knowledge base, with a record of where each came from.
 - **KiCad's demo designs** (for example `ecc83`) are GPL. They are read where KiCad installs them and never copied into this repository.
 - **Footprint names** in Qixi's generic library follow KiCad's standard library names, so exported designs find the right footprints. Only the names are used.
 

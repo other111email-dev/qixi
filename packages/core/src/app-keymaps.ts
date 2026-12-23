@@ -54,6 +54,8 @@ export const NIULANG_ACTIONS = {
   loft: { label: "Sketch selected: loft through it and more sketches", keys: ["l"] },
   shell: { label: "Picked faces: shell the body, these faces open (type the wall)", keys: ["s"] },
   draft: { label: "Picked faces: draft them (type the angle)", keys: ["shift+d"] },
+  // Tolerances (batch 43 n4, Niulang 0246): O, for tOlerance (T is See through); only O and Z were free. Shift+O is the drawing they show on.
+  tolerance: { label: "Selected size: its tolerance (±, limits, a fit such as H7); nothing selected: the part's general tolerance", keys: ["o"] },
   split: { label: "Picked flat face: split the body by its plane", keys: ["k"] },
   pattern: { label: "Feature selected: linear pattern (count, direction, length)", keys: ["p"] },
   polarPattern: { label: "Feature selected: polar pattern (count, axis, angle)", keys: ["shift+p"] },

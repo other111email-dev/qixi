@@ -42,16 +42,23 @@ export function driveChoices(mates: MatesAnswer | undefined): DriveChoice[] {
     if (m.mate === "angle") out.push({ key: `mate:${m.id}`, label: `${m.title} (angle)`, target: { mate: m.id } });
     else if (m.mate === "distance" || m.mate === "coincident" || m.mate === "insert") out.push({ key: `mate:${m.id}`, label: `${m.title} (${m.mate === "insert" ? "depth" : "gap"})`, target: { mate: m.id } });
   }
-  for (const f of mates.solve.free) (f.motions ?? []).forEach((mo, i) => out.push({ key: `free:${f.instance}:${i}`, label: `${f.alias}: ${mo.words}`, target: { instance: f.instance, motion: i } }));
+  // Also what moves inside a sub-assembly (Niulang 0243), after the assembly's own.
+  for (const f of [...mates.solve.free, ...(mates.solve.inside ?? [])]) (f.motions ?? []).forEach((mo, i) => out.push({ key: `free:${f.instance}:${i}`, label: `${f.alias}: ${mo.words}`, target: { instance: f.instance, motion: i } }));
   return out;
 }
+
+const fullName = (all: Model["instances"], i: Model["instances"][number]): string => {
+  const up = i.in ? all.find((x) => x.id === i.in) : undefined;
+  return up ? `${fullName(all, up)} › ${i.alias}` : i.alias;
+};
 
 /** The open model as the solver reads it. */
 export function viewOf(model: Model): AssemblyView {
   return {
     assembly: { id: `asm-${model.id}`, kind: "assembly", schemaVersion: 1, instances: [] },
     item: { id: model.id, kind: "cell", schemaVersion: 2, is: { cell: model.id }, title: model.title, cellKind: "assembly", children: [] },
-    instances: model.instances,
+    // A part inside a sub-assembly is named in full, as the server names it ("Gearbox › Gear A").
+    instances: model.instances.map((i) => (i.in ? { ...i, alias: fullName(model.instances, i) } : i)),
     interfaces: model.interfaces,
   };
 }
@@ -76,7 +83,7 @@ export function useDriveState(model: Model | undefined, mates: MatesAnswer | und
   const dir = useRef(1);
 
   // A new model or new mates: the old driver is stale; the view goes back to the stored positions.
-  const stamp = mates ? JSON.stringify(mates.mates.map((m: Mate) => [m.id, m.state, m.angle, m.offset, m.suppressed])) : "";
+  const stamp = mates ? JSON.stringify(mates.mates.map((m: Mate) => [m.id, m.state, m.angle, m.offset, m.suppressed, m.ratio, m.lead, m.phase, m.flip]).concat((mates.nested ?? []).map((m) => [m.id, m.angle, m.offset, m.ratio, m.lead]))) : "";
   useEffect(() => {
     setDriver(undefined); setFrame(undefined); setPlaying(false); setSweep(undefined); last.current = undefined;
     viewer.current?.setPose(undefined);
@@ -93,7 +100,7 @@ export function useDriveState(model: Model | undefined, mates: MatesAnswer | und
     if (!c || !model || !mates) return;
     try {
       // The joint's stored limits (D0119), else the drive's defaults.
-      const d = makeDriver(viewOf(model), mates.mates, c.target, setHere.current.get(`${assembly}/${c.key}`) ?? mates.limits?.[c.key] ?? {});
+      const d = makeDriver(viewOf(model), [...mates.mates, ...(mates.nested ?? [])], c.target, setHere.current.get(`${assembly}/${c.key}`) ?? mates.limits?.[c.key] ?? {});
       setDriver(d);
       setLimitsState({ min: d.info.min, max: d.info.max });
       last.current = d.start;

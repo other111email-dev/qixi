@@ -23,19 +23,30 @@ import {
   chainOf,
   chainPlaces,
   chainsOf,
+  curvePoint,
+  curveThrough,
   elementLength,
   type EngineCurve,
   type EngineMethods,
+  type FlatCurve,
+  loftPoints,
+  loftSkin,
+  outlineCurves,
   parseSketch,
+  pathCorner,
+  pathOrder,
   planeFrame,
   type ProfileElement,
   profileElements,
+  profileMiddle,
   profileOf,
   type Sketch,
   splineControl,
   splineDegree,
   splineKnots,
-  splineMeasure,
+  checkSweep,
+  sweepSkin,
+  taperRoom,
   type Vec3,
 } from "@niulang/core";
 
@@ -56,6 +67,9 @@ export interface NativeSketch {
   profileError?: string;
   /** `planeFrame` threw this. */
   frameError?: string;
+  /** For a tapered pad or pocket (occt-worker.ts `leaned`): how far the outline can move out and in, or the error. */
+  room?: ReturnType<typeof taperRoom>;
+  roomError?: string;
   frame?: { origin: Vec3; x: Vec3; y: Vec3; n: Vec3 };
   elements?: NativeElement[];
   /** Each region's outer loop and holes: element indexes, reversed. */
@@ -79,9 +93,9 @@ export interface NativeElement {
   minor?: number;
   /** An ellipse's major axis direction (in 3D). */
   xd?: Vec3;
-  /** The element's centroid (not an ellipse's: the worker measures that one on its edge). */
+  /** The element's centroid (not an ellipse's or a spline's: the worker measures those on their edge). */
   centroid?: Vec3;
-  /** Its length (not an ellipse's: measured too). */
+  /** Its length (not theirs: measured too). */
   length?: number;
   /** How far OCCT's length may be off (lengthSlack). */
   slack: number;
@@ -90,10 +104,10 @@ export interface NativeElement {
 const msg = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
 /** occt-worker.ts `lengthSlack`. */
-const lengthSlack = (e: ProfileElement) => (e.type === "ellipse" ? 1e-3 * elementLength(e) : 0);
+const lengthSlack = (e: ProfileElement) => (e.type === "ellipse" || e.type === "spline" ? 1e-3 * elementLength(e) : 0);
 
 /** A sketch prepared for the native worker. */
-export function nativeSketch(raw: unknown, o: { rib?: boolean; chains?: boolean } = {}): NativeSketch {
+export function nativeSketch(raw: unknown, o: { rib?: boolean; chains?: boolean; room?: boolean } = {}): NativeSketch {
   let sk: Sketch;
   try {
     sk = parseSketch(raw);
@@ -105,6 +119,9 @@ export function nativeSketch(raw: unknown, o: { rib?: boolean; chains?: boolean 
   if (o.chains) {
     const idx = new Map(els.map((e, i) => [e, i] as const));
     try { out.chains = chainsOf(els).map((c) => c.map((x) => idx.get(x.element)!)); } catch (e) { out.chainsError = msg(e); }
+  }
+  if (o.room) {
+    try { out.room = taperRoom(sk); } catch (e) { out.roomError = msg(e); }
   }
   if (o.rib) {
     // A rib's line (occt-worker.ts `rib`): the elements that aren't circles, chained; each error where it is thrown there.
@@ -173,7 +190,6 @@ export function nativeSketch(raw: unknown, o: { rib?: boolean; chains?: boolean 
       x.knots = k.knots;
       x.mults = k.mults;
       x.degree = splineDegree(e);
-      c = splineMeasure(e).centroid;
     } else if (e.type === "ellipse") {
       x.center = at(e.center);
       x.major = e.major;
@@ -182,7 +198,7 @@ export function nativeSketch(raw: unknown, o: { rib?: boolean; chains?: boolean 
       x.xd = [0, 1, 2].map((i) => Math.cos(a) * f.x[i]! + Math.sin(a) * f.y[i]!) as Vec3;
     }
     if (c) x.centroid = at(c);
-    if (e.type !== "ellipse") {
+    if (e.type !== "ellipse" && e.type !== "spline") {
       try {
         x.length = elementLength(e);
       } catch {
@@ -199,6 +215,76 @@ export function nativeSketch(raw: unknown, o: { rib?: boolean; chains?: boolean 
   return out;
 }
 
+type Step<K extends BuildStep["op"]> = Extract<BuildStep, { op: K }>;
+
+/** A loft (occt-worker.ts `loft`, Niulang 0241): which sections are points, and the sides' numbers with guides or square ends. */
+function nativeLoft(st: Step<"loft">): Record<string, unknown> {
+  const sections = st.sections.map((raw) => nativeSketch(raw));
+  try {
+    const sks = st.sections.map((x) => parseSketch(x)), guides = st.guides?.map((x) => parseSketch(x));
+    if (sks.length < 2) throw new Error("Loft: at least two sections are needed");
+    const points = loftPoints(sks, st.closed).map((p) => p ?? null);
+    if (guides?.length || st.squareStart !== undefined || st.squareEnd !== undefined) {
+      const what = guides?.length ? "guide curves" : "square ends";
+      if (st.ruled) throw new Error(`Loft: a ruled loft goes straight from section to section, so it can't have ${what}: turn one of them off`);
+      if (st.closed) throw new Error(`Loft: a loft that closes on itself can't have ${what}: turn one of them off`);
+      return { sections, points, skin: loftSkin(sks, { ...(guides?.length ? { guides } : {}), start: st.squareStart, end: st.squareEnd }) };
+    }
+    return { sections, points };
+  } catch (e) {
+    return { sections, error: msg(e) };
+  }
+}
+
+/** A sweep's path (occt-worker.ts `sweep`, Niulang 0241): `spine` its sketches, `order` its elements end to end, `curve` through points, or the whole `skin`. */
+function nativeSweep(st: Step<"sweep">): Record<string, unknown> {
+  let profile: Sketch, paths: Sketch[], guide: Sketch | undefined;
+  try {
+    profile = parseSketch(st.profile);
+    paths = [...(st.path ? [st.path] : []), ...(st.paths ?? [])].map((x) => parseSketch(x));
+    guide = st.guide ? parseSketch(st.guide) : undefined;
+    if ([paths.length > 0, !!st.points, !!st.helix].filter(Boolean).length > 1) throw new Error("Sweep: a path is sketches, or points, or a helix: choose one");
+    if (st.twist || (st.endScale !== undefined && st.endScale !== 1) || guide) {
+      if (!paths.length && !st.points && !st.helix) throw new Error("Sweep: a path sketch or a helix is needed");
+      return { skin: sweepSkin(profile, st.helix ? { helix: st.helix } : st.points ? { points: st.points } : { paths }, { twist: st.twist, scale: st.endScale, guide }) };
+    }
+  } catch (e) {
+    return { error: msg(e) };
+  }
+  if (st.helix) return {};
+  try {
+    if (st.points) checkSweep(profile, { points: st.points });
+    if (st.points) return { curve: curveThrough(st.points) };
+    if (!paths.length) throw new Error("Sweep: a path sketch or a helix is needed");
+    const spine = paths.map((x) => nativeSketch(x));
+    const from = profileMiddle(profile), corner = pathCorner(paths, from) !== undefined;
+    checkSweep(profile, { paths });
+    if (paths.length === 1 && !corner) return { spine };
+    const at = paths.map((p) => new Map(profileElements(p).map((e, i) => [e.id, i] as const)));
+    return { spine, corner, order: pathOrder(paths, from).map((x) => [x.sketch, at[x.sketch]!.get(x.element.id)!, x.reversed]) };
+  } catch (e) {
+    return { spineError: msg(e) };
+  }
+}
+
+/** A pad or pocket on a curved face (occt-worker.ts `wrapped`, Niulang 0241): its outline as flat curves, and each region a sketch of its own. */
+function nativeOnto(raw: unknown): Record<string, unknown> {
+  try {
+    const sk = parseSketch(raw);
+    const curve = (c: FlatCurve) => ({ ...c, at: [0, 1 / 3, 0.5, 2 / 3].map((t) => curvePoint(c, t)) });
+    const outline = outlineCurves(sk);
+    return {
+      outline: outline.map((r) => ({ outer: r.outer.map(curve), holes: r.holes.map((h) => h.map(curve)) })),
+      parts: outline.map((r) => {
+        const ids = new Set([r.outer, ...r.holes].flat().map((c) => c.element));
+        return nativeSketch({ ...sk, constraints: [], elements: sk.elements.filter((e) => ids.has(e.id)) });
+      }),
+    };
+  } catch (e) {
+    return { outlineError: msg(e) };
+  }
+}
+
 /** occt-worker.ts `prefixKeys`: keys[i] a hash of steps 0..i (each its JSON), chained. */
 export function prefixKeys(steps: readonly BuildStep[]): string[] {
   let k = "";
@@ -206,7 +292,7 @@ export function prefixKeys(steps: readonly BuildStep[]): string[] {
 }
 
 /** Sketch fields of a step that the native worker takes prepared (`nsketch` …). */
-const SKETCH_FIELDS: Record<string, string[]> = { pad: ["sketch"], pocket: ["sketch"], revolve: ["sketch"], groove: ["sketch"], rib: ["sketch"], sweep: ["profile", "path"], "surface-extrude": ["sketch"], "surface-revolve": ["sketch"] };
+const SKETCH_FIELDS: Record<string, string[]> = { pad: ["sketch"], pocket: ["sketch"], revolve: ["sketch"], groove: ["sketch"], rib: ["sketch"], sweep: ["profile"], "surface-extrude": ["sketch"], "surface-revolve": ["sketch"] };
 const SURFACE = new Set(["surface-extrude", "surface-revolve", "fill", "ruled", "trim", "knit", "boundary"]);
 
 /** Does a sketch have body edges (external geometry from an edge, D0095)? Those re-solve during the build. */
@@ -231,7 +317,7 @@ export function nativeBuild(params: EngineMethods["build"]["params"], ops: Reado
       const raw = (st as Record<string, unknown>)[k];
       if (raw === undefined) continue;
       if (hasBodyEdges(raw)) return { why: `${st.op} with body edges in its sketch` };
-      x[k] = nativeSketch(raw, { rib: st.op === "rib", chains: SURFACE.has(st.op) });
+      x[k] = nativeSketch(raw, { rib: st.op === "rib", chains: SURFACE.has(st.op), room: (st.op === "pad" || st.op === "pocket") && !!(st.taper || st.taper2) });
     }
     // A pattern along a curve (occt-worker.ts `patternPlaces`, "curve"): each copy's move and turn, worked out here.
     if (st.op === "pattern" && st.pattern === "curve" && st.path) {
@@ -257,7 +343,12 @@ export function nativeBuild(params: EngineMethods["build"]["params"], ops: Reado
     if (st.op === "direct") {
       try { x.checked = checkDirect(st.kind, st.params); } catch (e) { x.checkError = msg(e); }
     }
-    if (st.op === "loft") x.sections = st.sections.map((raw) => nativeSketch(raw));
+    if (st.op === "loft") Object.assign(x, { guides: undefined }, nativeLoft(st));
+    if (st.op === "sweep") {
+      if ([st.path, ...(st.paths ?? []), st.guide].some(hasBodyEdges)) return { why: "sweep with body edges in its sketch" };
+      Object.assign(x, { path: undefined, paths: undefined, guide: undefined }, nativeSweep(st));
+    }
+    if ((st.op === "pad" || st.op === "pocket") && st.onto !== undefined) Object.assign(x, nativeOnto(st.sketch));
     // A surface's curves (EngineCurve): a sketch's profile prepared, a surface's open edges as they are.
     const curve = (c: EngineCurve): unknown => (c && "sketch" in c ? { ...c, sketch: nativeSketch(c.sketch, { chains: true }) } : c);
     if (st.op === "fill") x.edges = st.edges.map(curve);

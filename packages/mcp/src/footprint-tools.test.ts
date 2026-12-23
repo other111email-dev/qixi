@@ -89,7 +89,7 @@ describe("no footprint library here", () => {
     const s = await server("/no/such/footprints");
     try {
       await s.run("open_cell", { id: "fixture/rc_filter" });
-      expect(await s.run("search_footprints", { query: "0603" })).toMatch(/aren't installed/);
+      expect(await s.run("search_footprints", { query: "0603" })).toMatch(/footprint libraries aren't here/);
       expect(await s.run("assign_footprint", { refs: ["R1"], footprint: "Resistor_SMD:R_0603_1608Metric" })).toMatch(/Pads weren't compared/);
       expect(await s.run("check_footprints", {})).toMatch(/isn't installed here/);
     } finally {

@@ -525,11 +525,13 @@ export function replyOf(fn: () => UndoAnswer | null): UndoReply | null {
 
 type AnyHandlers = Record<string, (p: never) => Promise<unknown>>;
 export const TRACKED: Method[] = [
-  "pad", "feature.add", "feature.edit", "feature.rename", "feature.suppress", "feature.delete", "feature.move", "body.rollback", "feature.decide", "draw.keep", "sketch.edit", "body.import", "direct", "ref.name", "ref.rename",
+  "pad", "feature.add", "feature.edit", "feature.rename", "feature.suppress", "feature.delete", "feature.move", "body.rollback", "feature.decide", "draw.keep", "sketch.edit", "body.import", "body.exact", "direct", "ref.name", "ref.rename",
   // Niulang D0117: assemblies, mates, Keep this angle, intent notes, kept measurements, clash settings.
-  "assembly.create", "assembly.add", "assembly.remove", "assembly.supplied", "drive", "mate.add", "mate.edit", "mate.decide", "mate.remove", "route.set", "route.remove", "route.decide", "interface.add", "intent.add", "measure", "measurements.clear", "clash.settings", "explode",
+  "assembly.create", "assembly.add", "assembly.remove", "assembly.supplied", "assembly.mirror", "drive", "mate.add", "mate.edit", "mate.decide", "mate.remove", "route.set", "route.remove", "route.decide", "interface.add", "intent.add", "measure", "measurements.clear", "clash.settings", "explode",
   // Niulang D0227: colours.
   "colour.set",
+  // Niulang 0246: tolerances.
+  "tolerance.set",
 ];
 
 /** Titles of the features a command changed, from its answer. */
@@ -547,7 +549,7 @@ export function changeLabel(method: Method, p: Record<string, unknown>, r: unkno
     case "direct": {
       const d = p as unknown as DirectCommand;
       const faces = d.faces?.join(", ") || d.name || (d.pick ? `${d.pick.length} picked face${d.pick.length === 1 ? "" : "s"}` : "");
-      const n = d.op === "push-pull" && d.distance !== undefined ? ` ${d.distance} mm` : d.op === "rotate" && d.angle !== undefined ? ` ${d.angle}°` : "";
+      const n = d.op === "push-pull" && d.distance !== undefined ? ` ${d.distance} mm` : (d.op === "rotate" || d.op === "rotate-body") && d.angle !== undefined ? ` ${d.angle}°` : d.op === "scale-body" && d.factor !== undefined ? ` × ${d.factor}` : d.op === "mend-body" && d.hole !== undefined ? ` (holes up to ${d.hole} mm)` : d.op === "thin-body" && d.within !== undefined ? ` (within ${d.within} mm)` : "";
       // The edit's own title ("Push/pull: Lid top face"), else the faces as given.
       return `${t ? t.replace(/^(.*?): /, (_m, op: string) => `${op.toLowerCase()} `) : `${DIRECT_TITLES[d.op].toLowerCase()} ${faces}`}${n}`.trim();
     }
@@ -558,6 +560,10 @@ export function changeLabel(method: Method, p: Record<string, unknown>, r: unkno
       const a = r as { target?: { kind: string; title: string } } | undefined;
       return `${p.colour === null ? "cleared the colour of" : "coloured"} ${a?.target ? `${a.target.kind} ${a.target.title}` : of(p.ref) || of(p.feature) || of(p.body) || of(p.item)}${p.colour === null ? "" : ` ${of(p.colour)}`}`;
     }
+    case "tolerance.set": {
+      const z = (r as { size?: { words: string } } | undefined)?.size?.words ?? "a size";
+      return p.tolerance === null ? `took the tolerance off ${z}` : `set ${z} to ${of(p.tolerance)}`;
+    }
     case "feature.rename": return `renamed ${of(p.feature)} to ${of(p.title)}`;
     case "feature.suppress": return `${p.suppressed ? "suppressed" : "unsuppressed"} ${t || of(p.feature)}`;
     case "feature.delete": return `deleted ${t || of(p.feature)}`;
@@ -566,12 +572,14 @@ export function changeLabel(method: Method, p: Record<string, unknown>, r: unkno
     case "feature.decide": return `${p.keep ? "kept" : "dropped"} ${t || of(p.feature) || "the proposals"}`;
     case "draw.keep": return `added ${t || "a feature"} from a drawing`;
     case "sketch.edit": return `edited sketch ${of((r as { sketch?: { title?: string } } | undefined)?.sketch?.title) || of(p.sketch)}`;
+    case "body.exact": return `made ${of((r as { made?: { body?: { title?: string } } } | undefined)?.made?.body?.title) || of(p.body)} exact`;
     case "body.import": return `started a feature tree on ${of(p.body)}`;
     case "ref.name": return `named ${of(p.name)}`;
     case "ref.rename": return `renamed ${of(p.ref)} to ${of(p.name)}`;
     case "assembly.create": return `made assembly ${of(p.title)}`;
     case "assembly.add": return `added ${of((r as { placed?: { alias: string }[] } | undefined)?.placed?.map((x) => x.alias).join(", ")) || of(p.item)} to ${of((r as { item?: { title?: string } } | undefined)?.item?.title) || of(p.assembly)}`;
     case "assembly.supplied": return `marked ${of(p.instance)} ${(p as { supplied?: boolean }).supplied ? "supplied with" : "bought on its own for"} ${of((r as { item?: { title?: string } } | undefined)?.item?.title) || of(p.assembly)}`;
+    case "assembly.mirror": return `mirrored ${Array.isArray(p.instances) ? p.instances.join(", ") : "parts"} in ${of((r as { item?: { title?: string } } | undefined)?.item?.title) || of(p.assembly)}`;
     case "assembly.remove": return `took ${of((r as { removed?: { instances: string[] } } | undefined)?.removed?.instances.join(", ")) || of(p.instance)} out of ${of((r as { item?: { title?: string } } | undefined)?.item?.title) || of(p.assembly)}`;
     case "drive": {
       const a = r as { drive?: { label?: string; unit?: string; min?: number; max?: number } } | undefined;

@@ -1,0 +1,91 @@
+/**
+ * The session's `access.*` methods (Q0058): the owner's people, links and devices; everyone's own "who am I" and sign
+ * out. People only: an agent, whoever it works for, never lets anyone in, removes anyone or changes what they may do.
+ */
+import { type AccessMe, type AccessMethods, type Actor, qrSvg } from "@zhinu/core";
+import type { Access, Gate, Standing } from "./gate.ts";
+import { samePerson } from "./store.ts";
+
+export interface AccessCaller {
+  actor: Actor;
+  access?: Access;
+}
+
+type Handlers = { [M in keyof AccessMethods]: (params: AccessMethods[M]["params"], c: AccessCaller) => AccessMethods[M]["result"] };
+
+export interface AccessHandlerHost {
+  gate(): Gate | undefined;
+  standing(c: AccessCaller): Standing | undefined;
+  /** The devices with a connection open now. */
+  connected(): Set<string>;
+}
+
+const NO_LAN = "Only this computer reaches this Qixi now. For phones and computers on the same Wi-Fi, start it with ZHINU_LAN=1 (e.g. ZHINU_LAN=1 pnpm --filter @zhinu/web dev), then make the link.";
+
+export function accessMe(c: AccessCaller, standing: Standing | undefined, gate: Gate | undefined): AccessMe {
+  return {
+    person: c.actor.kind === "human" ? c.actor.id : (c.actor.onBehalfOf ?? c.actor.id),
+    level: standing?.level ?? "viewer", via: c.access?.via ?? "open", signIn: !!gate?.signIn, ...(c.access?.device ? { device: c.access.device } : {}),
+  };
+}
+
+export function accessHandlers(host: AccessHandlerHost): Handlers {
+  const gate = (c: AccessCaller): Gate => {
+    if (c.actor.kind !== "human") throw new Error("Who may connect is for a person to decide, in Settings, under People and devices (Q0058)");
+    const g = host.gate();
+    if (!g) throw new Error("This session has no sign-in of its own");
+    return g;
+  };
+  return {
+    "access.me": (_p, c) => accessMe(c, host.standing(c), host.gate()),
+    "access.signOut": (_p, c) => {
+      const g = gate(c), device = c.access?.device;
+      if (!device) throw new Error("This page is open at Qixi's own computer without signing in: there is nothing to sign out of");
+      if (device.startsWith("app-")) throw new Error("This is Qixi's own window on its own computer: close Qixi instead");
+      // After the answer: ending the device closes this connection.
+      setTimeout(() => {
+        try {
+          g.store.removeDevice(device);
+        } catch (e) {
+          console.error(`Qixi sign-in: couldn't sign a device out: ${(e as Error).message}`);
+        }
+      }, 50);
+      return null;
+    },
+    "access.list": (_p, c) => {
+      const g = gate(c), l = g.store.list(), on = host.connected();
+      return {
+        people: l.people, invites: l.invites, devices: l.devices.map((d) => ({ ...d, connected: on.has(d.id), current: d.id === c.access?.device })),
+        signIn: g.signIn, lan: g.addresses(), ...(!g.signIn && !g.lan ? { hint: NO_LAN } : {}),
+      };
+    },
+    "access.invite": ({ person, level }, c) => {
+      const g = gate(c);
+      const i = g.store.invite({ person, level, by: c.actor.id });
+      const path = `/sign-in#${i.code}`;
+      return { id: i.id, person: i.person, level: i.level, expires: i.expires, path, urls: g.addresses().map((a) => a + path) };
+    },
+    "access.cancelInvite": ({ id }, c) => {
+      if (!gate(c).store.cancelInvite(String(id))) throw new Error("That link is used, ended or cancelled already");
+      return null;
+    },
+    "access.removeDevice": ({ id }, c) => {
+      if (!gate(c).store.removeDevice(String(id))) throw new Error("That device is signed out already");
+      return null;
+    },
+    "access.setLevel": ({ person, level }, c) => {
+      const g = gate(c);
+      // Signed in themselves: the last owner can't lock everyone out by a slip.
+      if (c.access?.device && level !== "owner" && samePerson(host.standing(c)?.person ?? "", String(person))) throw new Error("You can't take your own rights away: another owner can");
+      g.store.setLevel(String(person), level);
+      return null;
+    },
+    "access.phone": (_p, c) => {
+      const g = gate(c), at = g.addresses()[0];
+      if (!at) return { enabled: false, hint: g.lan ? "This computer has no address on a network now: connect it to the Wi-Fi, then type /phone again." : NO_LAN.replace("then make the link", "then type /phone again") };
+      const i = g.store.invite({ person: c.actor.id, level: "owner", by: c.actor.id, phone: true });
+      const url = `${at}/sign-in#${i.code}`;
+      return { enabled: true, url, qrSvg: qrSvg(url, 5), ...(g.server ? {} : { fingerprint: g.lan!.fingerprint }), expires: i.expires };
+    },
+  };
+}

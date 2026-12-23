@@ -69,7 +69,9 @@ describe("building a body from its features", () => {
     expect(r.steps[4]!.error).toBe("not built: waits for f, which failed");
     expect(r.props!.volume).toBeCloseTo(14400 + 4000 - Math.PI * 256, 4);
     expect(r.failedEdges?.feature).toBe("f");
-    expect(r.failedEdges?.lines).toHaveLength(4);
+    // Only the edge that breaks it is lit, not all four picked, and the words say which and what fits (Niulang 0240).
+    expect(r.failedEdges?.lines).toHaveLength(1);
+    expect(r.steps[3]!.error).toMatch(/25 mm .*the edge between .* and .*/);
     await e.call("release", { shapes: [r.shape!] });
   }, 120_000);
 

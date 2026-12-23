@@ -26,6 +26,7 @@ import { drawScene, type View } from "./draw.ts";
 import type { LiveLayer, ViewerTool } from "./Viewer.tsx";
 import { can } from "./role.ts";
 import { undoRedo } from "./undo-note.ts";
+import { parsePinKey } from "./pin-marks.ts";
 import { GRID, magnet, snap } from "./magnet.ts";
 
 export { GRID, magnet, snap };
@@ -57,7 +58,7 @@ export type NameRequest = { kind: "sheet"; at: Point; size: Point } | { kind: "s
 export type Mode =
   | { kind: "select" }
   /** Dragging (mouse held) or moving with M (follows the cursor until a click): everything selected. */
-  | { kind: "move"; ids: string[]; grab: Point; delta: Point; held: boolean; keepWires: boolean; toggle?: { id: string; kind: string } }
+  | { kind: "move"; ids: string[]; grab: Point; delta: Point; held: boolean; keepWires: boolean; toggle?: { id: string; kind: string }; /** Where the parts and labels were when picked up (D0524). */ from: Record<string, Point> }
   /** Placing copied things (paste / duplicate): they follow the cursor until a click. */
   | { kind: "paste"; clip: Clip; cursor?: Point }
   /** Q: click pins to toggle no-connect flags. */
@@ -207,6 +208,8 @@ interface Options {
   explodeSheet?(at?: Point): void;
   /** The window is view only (batch 28 e3, D0488). */
   viewOnly?: boolean;
+  /** Other people are on this cell (D0524): a drop says where its parts were picked up. */
+  shared?: boolean;
 }
 
 export function useEditor(o: Options) {
@@ -265,6 +268,22 @@ export function useEditor(o: Options) {
     return nearestOnSegment(q, b.a, b.b);
   };
 
+  /** Where the parts and labels of a move are now (D0524). */
+  const pickedUp = (ids: string[]): Record<string, Point> => {
+    const want = new Set(ids);
+    return Object.fromEntries([...(doc?.symbols ?? []), ...(doc?.labels ?? [])].flatMap((x) => (x.uuid && want.has(x.uuid) ? [[x.uuid, { x: x.at.x, y: x.at.y }]] : [])));
+  };
+  /**
+   * Someone else moved them since they were picked up (D0524): how far back they go, so they are drawn and dropped
+   * where this person has them. `mixed`: not all the same way, so only the server's answer shows the result.
+   */
+  const movedMeanwhile = (m: Extract<Mode, { kind: "move" }>): { back: Point; mixed: boolean } => {
+    const now = o.shared ? pickedUp(m.ids) : {};
+    const backs = Object.entries(now).flatMap(([id, at]) => (m.from[id] ? [{ x: m.from[id].x - at.x, y: m.from[id].y - at.y }] : []));
+    const back = backs[0] ?? { x: 0, y: 0 };
+    return { back, mixed: backs.some((b) => !same(b, back)) };
+  };
+
   const finishMove = async (m: Extract<Mode, { kind: "move" }>) => {
     setMode({ kind: "select" });
     if (same(m.delta, { x: 0, y: 0 })) {
@@ -273,13 +292,14 @@ export function useEditor(o: Options) {
       return;
     }
     // A connection point landing straight on a bare pin end: the drop goes one stub further, with a wire (D0359).
-    let delta = m.delta;
+    const { back, mixed } = movedMeanwhile(m);
+    let delta = add(m.delta, back);
     const stubs: { type: string; args: Record<string, unknown> }[] = [];
-    if (doc && o.scene) {
+    if (doc && o.scene && !mixed) {
       const ids = new Set(m.ids);
-      const s = dropStub(doc, movingPoints(doc, ids, m.delta, m.keepWires), { except: ids });
+      const s = dropStub(doc, movingPoints(doc, ids, delta, m.keepWires), { except: ids });
       if (s) {
-        delta = add(m.delta, s.delta);
+        delta = add(delta, s.delta);
         for (const [a, b] of s.wires) stubs.push({ type: "wire.add", args: { sheet: o.scene.file, a, b } });
       }
     }
@@ -290,9 +310,13 @@ export function useEditor(o: Options) {
     // Optimistic (e15, D0487): the page shows the result now, drawn by the same rule the server applies; the
     // server's answer replaces it, and an error takes it back (dispatch says why).
     const mine = { ids: m.ids, delta, keepWires: m.keepWires, stubs: stubs.map((c) => [c.args["a"], c.args["b"]] as [Point, Point]), doc };
-    pendingRef.current = mine;
-    setPending(mine);
-    const r = await dispatch([{ type: m.keepWires ? "objects.drag" : "objects.move", args: { uuids: m.ids, delta } }, ...stubs]);
+    if (!mixed) {
+      pendingRef.current = mine;
+      setPending(mine);
+    }
+    // With others here the delta counts from where the parts were picked up, whatever happened to them since.
+    const args = o.shared ? { uuids: m.ids, delta: { x: delta.x - back.x, y: delta.y - back.y }, from: m.from } : { uuids: m.ids, delta };
+    const r = await dispatch([{ type: m.keepWires ? "objects.drag" : "objects.move", args }, ...stubs]);
     if (!r) {
       if (pendingRef.current === mine) pendingRef.current = undefined;
       setPending((p) => (p === mine ? undefined : p));
@@ -366,13 +390,26 @@ export function useEditor(o: Options) {
             if (mods?.ctrl && !mods.shift && hit && movable(hit.kind)) {
               const inSel = o.selection.some((x) => x.id === hit.id);
               const ids = inSel ? o.selection.filter((x) => movable(x.kind)).map((x) => x.id) : [hit.id];
-              setMode({ kind: "move", ids, grab: p, delta: { x: 0, y: 0 }, held: true, keepWires: false, toggle: { id: hit.id, kind: hit.kind } });
+              setMode({ kind: "move", from: pickedUp(ids), ids, grab: p, delta: { x: 0, y: 0 }, held: true, keepWires: false, toggle: { id: hit.id, kind: hit.kind } });
               return true;
             }
             // Shift / Ctrl+Shift held, or Ctrl from empty space: the drag is a selection box that adds, toggles or takes
             // away, Shift even when it starts on a part (KiCad 9.0.8 sch_selection_tool.cpp SCH_SELECTION_TOOL::Main: a
             // left-drag with a modifier runs selectMultiple()), D0329.
             if (mods?.shift || mods?.ctrl) return false;
+            // A finger (D0050): it pans, wherever it lands, so looking around never edits. Only what was tapped first
+            // moves, its wires with it; one of its pins counts as the part.
+            if (mods?.touch) {
+              const near = 12 / o.pxPerMm;
+              const held = [...new Set(o.selection.flatMap((x) => (x.kind === "pin" ? parsePinKey(x.id)?.id ?? [] : movable(x.kind) ? x.id : [])))];
+              const on = held.some((id) => {
+                const b = o.boxOf(id);
+                return !!b && p.x >= b.min.x - near && p.x <= b.max.x + near && p.y >= b.min.y - near && p.y <= b.max.y + near;
+              });
+              if (!on) return false;
+              setMode({ kind: "move", from: pickedUp(held), ids: held, grab: p, delta: { x: 0, y: 0 }, held: true, keepWires: true });
+              return true;
+            }
             // On an unconnected pin or wire end: start a wire there (KiCad's auto-start); drag and release to draw it in one go.
             const q = doc ? magnet(doc, p, o.pxPerMm) : p;
             if (canEdit && doc && danglingEnd(doc, q) && Math.hypot(q.x - p.x, q.y - p.y) < 1.5) {
@@ -384,7 +421,7 @@ export function useEditor(o: Options) {
             if (!inSel) o.select(hit);
             const ids = inSel ? o.selection.filter((x) => movable(x.kind)).map((x) => x.id) : [hit.id];
             // KiCad's default (eeschema_settings.cpp input.drag_is_move = false): a mouse drag keeps wires attached.
-            setMode({ kind: "move", ids, grab: p, delta: { x: 0, y: 0 }, held: true, keepWires: true });
+            setMode({ kind: "move", from: pickedUp(ids), ids, grab: p, delta: { x: 0, y: 0 }, held: true, keepWires: true });
             return true;
           },
         };
@@ -557,6 +594,11 @@ export function useEditor(o: Options) {
         };
     }
   };
+  /** A held move or wire ended by a second finger or by the browser: back as it was, nothing sent. */
+  const letGo = () => {
+    const m = modeRef.current;
+    if ((m.kind === "move" || m.kind === "wire") && m.held) setMode({ kind: "select" });
+  };
   const latestBuild = useRef(buildTool);
   latestBuild.current = buildTool;
   /** Handlers built at event time from the newest mode and props, so a click never acts on a mode that hasn't rendered yet. */
@@ -565,7 +607,7 @@ export function useEditor(o: Options) {
     if (!shown) return undefined;
     const live = <K extends "down" | "move" | "up" | "tap" | "doubleTap">(k: K) =>
       ((...args: unknown[]) => (latestBuild.current(modeRef.current)?.[k] as ((...a: unknown[]) => unknown) | undefined)?.(...args)) as NonNullable<ViewerTool[K]>;
-    return { ...(shown.cursor ? { cursor: shown.cursor } : {}), down: live("down"), move: live("move"), up: live("up"), tap: live("tap"), doubleTap: live("doubleTap") };
+    return { ...(shown.cursor ? { cursor: shown.cursor } : {}), down: live("down"), move: live("move"), up: live("up"), tap: live("tap"), doubleTap: live("doubleTap"), cancel: letGo };
   }, [canEdit, mode, o.selected?.id, doc, o.scene, dispatch]);
 
   /** A drop shown before the server's answer (e15, D0487): cleared when the page changes, or rolled back on an error. */
@@ -609,11 +651,12 @@ export function useEditor(o: Options) {
     const hidden = new Set([...ids, ...(preview?.followers ?? [])]);
     const hl = { ids: new Set(["drag"]), color: o.ghostColor };
     const settled = what === shown;
+    const back = mode.kind === "move" ? movedMeanwhile(mode).back : { x: 0, y: 0 };
     return {
       hidden,
       settled,
       draw(ctx, v) {
-        const delta = settled ? what.delta : modeRef.current.kind === "move" ? modeRef.current.delta : what.delta;
+        const delta = settled ? what.delta : add(modeRef.current.kind === "move" ? modeRef.current.delta : what.delta, back);
         const follow = preview?.at(delta) ?? { wires: [], buses: [] };
         const seg = (w: { uuid?: string | undefined; a: Point; b: Point }, bus: boolean): Prim => {
           const style = (w.uuid && styleOf.get(w.uuid)) || (bus ? { ...wireStyle, role: "bus" } : wireStyle);
@@ -629,7 +672,7 @@ export function useEditor(o: Options) {
         if (TESTING) ctx.canvas.dataset.dragWires = JSON.stringify(follow.wires.map((w) => [w.a, w.b]));
       },
     };
-  }, [mode, pending, o.scene, doc, o.theme, o.ghostColor]);
+  }, [mode, pending, o.scene, doc, o.theme, o.ghostColor, o.shared]);
 
   /** What's being edited, drawn over the schematic. */
   const drawGhost = useCallback(
@@ -832,13 +875,13 @@ export function useEditor(o: Options) {
       const items = targets();
       const ids = items.filter((x) => movable(x.kind)).map((x) => x.id);
       const c = selectionCenter(items);
-      if (ids.length && c) setMode({ kind: "move", ids, grab: c, delta: { x: 0, y: 0 }, held: false, keepWires: false });
+      if (ids.length && c) setMode({ kind: "move", from: pickedUp(ids), ids, grab: c, delta: { x: 0, y: 0 }, held: false, keepWires: false });
     },
     drag: () => {
       const items = targets();
       const ids = items.filter((x) => movable(x.kind)).map((x) => x.id);
       const c = selectionCenter(items);
-      if (ids.length && c) setMode({ kind: "move", ids, grab: c, delta: { x: 0, y: 0 }, held: false, keepWires: true });
+      if (ids.length && c) setMode({ kind: "move", from: pickedUp(ids), ids, grab: c, delta: { x: 0, y: 0 }, held: false, keepWires: true });
     },
     noConnect: () => setMode({ kind: "noconnect" }),
     /** Right-click › No connect on a pin (batch 35 n4, D0518): toggle the flag at its end, as the Q tool's click does. */

@@ -21,6 +21,8 @@
 import { registerGenerator, type BuiltinGenerator } from "./generators.ts";
 import { type Library, LibraryCell, type LibraryCellInput } from "./library.ts";
 import type { Provenance } from "./provenance.ts";
+import type { Path } from "./gear-teeth.ts";
+import { MACHINE_PART_GENERATOR, type MachineInputs, machineCells, machineInputs, machineKeyDims, type Wheel } from "./machine-parts.ts";
 import { CONNECTOR_HOUSING_GENERATOR, type ConnectorInfo, type ConnectorInputs, connectorCells, connectorInputs, connectorKeyDims } from "./connectors.ts";
 
 export const FASTENER_GENERATOR_ID = "qixi.fasteners";
@@ -73,12 +75,23 @@ const STANDOFF_LENGTHS = [5, 6, 8, 10, 12, 15, 20, 25, 30];
  * A profile on a sketch plane normal to z: a circle (Ø), a hexagon (across flats, flats parallel to x) or (batch 33
  * n3, Niulang D0230: connector housings) a rectangle [width along x, depth along y]; centred on the axis, or on
  * `at` [x, y] when given. The fasteners' profiles never set `at` and draw no rectangles, so their recipes are unchanged.
+ * A `path` (batch 43 n2, Niulang 0244: teeth) is a closed outline of lines, arcs and splines where it says, without `at`.
  */
-export type Profile = ({ id: string; circle: number } | { id: string; hex: number } | { id: string; rect: [number, number] }) & { at?: [number, number] };
+export type Profile = ({ id: string; circle: number } | { id: string; hex: number } | { id: string; rect: [number, number] } | { id: string; path: Path }) & { at?: [number, number] };
 
-/** One step: a pad (adds) or pocket (cuts) of profiles drawn at height `at`, extruded `length` along `dir` (±z). The first profile is the outline, the rest holes. */
+/**
+ * A helix a profile is swept along (Niulang 0244: springs): about z, starting at the step's `at`, at `radius` from the
+ * axis in the direction `start` (degrees from +x), climbing `pitch` a turn over the step's `length`.
+ */
+export interface RecipeHelix { pitch: number; radius: number; start: number; leftHanded: boolean }
+
+/**
+ * One step: a pad (adds) or pocket (cuts) of profiles drawn at height `at`, extruded `length` along `dir` (±z). The first
+ * profile is the outline, the rest holes. A `sweep` (Niulang 0244) moves its one circle, centred on the helix and drawn in
+ * the plane through z, along `helix`.
+ */
 export interface RecipeStep {
-  op: "pad" | "pocket";
+  op: "pad" | "pocket" | "sweep";
   title: string;
   at: number;
   dir: 1 | -1;
@@ -86,15 +99,20 @@ export interface RecipeStep {
   profiles: Profile[];
   /** Every profile is an outline of its own (a header's pins, a housing's contact cavities), none a hole in the first (Niulang D0230). */
   islands?: boolean;
+  /** A sweep's path. */
+  helix?: RecipeHelix;
   /** The preview's colour for this step (Niulang D0230: plastic housings, brass pins); the material's tint otherwise. */
   tint?: string;
 }
 
-/** Where a named reference is on the built part: a step's start or end face, or the side face swept from one of its profiles. */
+/**
+ * Where a named reference is on the built part: a step's start or end face, or the side face swept from one of its
+ * profiles; `z-axis`: the axis itself, for a part that may have no round face on it (a spring, a gear without a bore; Niulang 0244).
+ */
 export interface RecipeRef {
   name: string;
   step: number;
-  face: "start" | "end" | { side: string };
+  face: "start" | "end" | "z-axis" | { side: string };
   role: "plane" | "axis";
 }
 
@@ -123,6 +141,10 @@ export interface SolidRecipe {
   finish?: string;
   /** A connector part (Niulang D0230). */
   connector?: ConnectorInfo;
+  /** A part with teeth (Niulang 0244): what a mate needs to mesh it. */
+  wheel?: Wheel;
+  /** What the part is and what to do with it, in words, for the card and the agent (Niulang 0244). */
+  about?: string;
 }
 
 export interface FastenerRecipe extends SolidRecipe {
@@ -367,8 +389,10 @@ export function standardHardwareLibrary(): Library {
     family("Standoff-MF", "standoff-mf", "catalogue sizes (FITTED, no ISO standard)", "Hex standoff, male–female; thread cosmetic", SIZES, () => STANDOFF_LENGTHS),
     // Connector housings, cable and board side (batch 33 n3, Niulang D0230).
     ...connectorCells(),
+    // Gears, racks, timing pulleys, compression springs (batch 43 n2, Niulang 0244).
+    ...machineCells(),
   ];
-  cached = { name: STANDARD_HARDWARE_LIBRARY, title: "Standard hardware (built in)", description: "ISO screws, nuts, washers and hex standoffs, and connector housings (JST PH / XH, Dupont, Molex KK / Micro-Fit; cable and board side), generated for the inputs (Niulang); mechanical only", builtin: true, cells: Object.fromEntries(cells.map((c) => [c.name, c])) };
+  cached = { name: STANDARD_HARDWARE_LIBRARY, title: "Standard hardware (built in)", description: "ISO screws, nuts, washers and hex standoffs, and connector housings (JST PH / XH, Dupont, Molex KK / Micro-Fit; cable and board side), spur gears, racks, timing pulleys and compression springs, generated for the inputs (Niulang); mechanical only", builtin: true, cells: Object.fromEntries(cells.map((c) => [c.name, c])) };
   return cached;
 }
 
@@ -397,6 +421,7 @@ export interface KeyDim {
  */
 export function keyDims(r: SolidRecipe): KeyDim[] {
   if (r.connector) return connectorKeyDims(r);
+  if (r.family.startsWith("machine-")) return machineKeyDims(r);
   const D = r.dims;
   const d = D["d"] ?? 0;
   const v = (name: string, value: number, from: [number, number, number], to: [number, number, number]): KeyDim => ({ name, value, from, to });
@@ -436,10 +461,12 @@ export function keyDims(r: SolidRecipe): KeyDim[] {
  * The standard hardware generator for a cell and its input values, whichever family it is (fasteners or, since
  * batch 33 n3, connector housings, Niulang D0230); undefined for a cell no built-in 3D generator makes.
  */
-export function hardwareModel(cell: Pick<LibraryCell, "views">, values: Record<string, string>): { generator: BuiltinGenerator<FastenerInputs, FastenerRecipe>; inputs: FastenerInputs } | { generator: BuiltinGenerator<ConnectorInputs, SolidRecipe>; inputs: ConnectorInputs } | undefined {
+export function hardwareModel(cell: Pick<LibraryCell, "views">, values: Record<string, string>): { generator: BuiltinGenerator<FastenerInputs, FastenerRecipe>; inputs: FastenerInputs } | { generator: BuiltinGenerator<ConnectorInputs, SolidRecipe>; inputs: ConnectorInputs } | { generator: BuiltinGenerator<MachineInputs, SolidRecipe>; inputs: MachineInputs } | undefined {
   const f = fastenerInputs(cell, values);
   if (f) return { generator: FASTENER_GENERATOR, inputs: f };
   const c = connectorInputs(cell, values);
   if (c) return { generator: CONNECTOR_HOUSING_GENERATOR, inputs: c };
+  const m = machineInputs(cell, values);
+  if (m) return { generator: MACHINE_PART_GENERATOR, inputs: m };
   return undefined;
 }

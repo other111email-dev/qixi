@@ -4,7 +4,8 @@ import type { RawPlot } from "./sim-raw.ts";
 import {
   checkCommands, checkDeck, checksPass, docHash, evaluateCheck, isUsable, lintModel, modelForPart, modelPinMap, openvafMessages, osdiWrapper, type SimCheck, SimModelDoc, unsafeModel, unsafeVerilogA,
 } from "./sim-models.ts";
-import { frequencyOf, siNumber, standInById, standInParams, suggestStandIns } from "./sim-standins.ts";
+import { ldoTemplate } from "./model-fit.ts";
+import { frequencyOf, siNumber, standInById, standInParams, standIns, suggestStandIns } from "./sim-standins.ts";
 
 describe("crystal and oscillator stand-ins", () => {
   it("suggests the oscillator for Ben's Y1 Oscillator:XO32 1MHz, and nothing that doesn't fit", () => {
@@ -34,7 +35,7 @@ describe("crystal and oscillator stand-ins", () => {
     const { lines, models } = s.spice("XY1", ["clk", "0", "vcc", "vcc"], p);
     expect(lines[0]).toMatch(/^XY1 clk 0 vcc vcc zhinu_osc_XY1$/);
     expect(models[0]).toMatch(/PULSE\(0 1 0 5\.000e-9 5\.000e-9 4\.95\d*e-7 1\.000000e-6\)/);
-    expect(models[0]).toMatch(/Bo oi gnd V = v\(clk\) \* v\(vcc,gnd\) \* u\(v\(en,gnd\)/);
+    expect(models[0]).toMatch(/Bo oi com V = v\(clk\) \* v\(vcc,com\) \* u\(v\(en,com\)/);
     // Without a supply pin it swings to vhigh, and says so.
     const bare = s.spice("XY1", ["clk", "0", undefined, undefined], p);
     expect(bare.models[0]).toMatch(/V = v\(clk\) \* 3\.3$/m);
@@ -183,4 +184,14 @@ describe("model checks against the datasheet", () => {
     expect(modelPinMap(d, [{ number: "1", name: "K" }, { number: "2", name: "A" }])).toEqual(["2", "1"]);
     expect(modelPinMap({ ports: ["a", "k"], pins: { "1": "k", "2": "a" } }, [{ number: "1", name: "~" }, { number: "2", name: "~" }])).toEqual(["2", "1"]);
   });
+});
+
+it("no model Qixi writes has a port called gnd: ngspice ties it to node 0, wrong with a lifted ground pin (batch 43 l3)", () => {
+  const reg = standIns.find((x) => x.label.startsWith("Linear regulator"))!, osc = standIns.find((x) => x.id === "oscillator")!;
+  const text = [reg.spice("XU1", ["i", "g", "o"], { vout: "5", dropout: "2" }), osc.spice("XY1", ["o", "g", "v", "e"], { freq: "1Meg", vhigh: "3.3", rise: "5n" })].flatMap((x) => x.models).join("\n");
+  expect(text).toMatch(/\.subckt \S+ in com out/);
+  expect(text).not.toMatch(/\bgnd\b/i);
+  const ldo = ldoTemplate({ part: { mpn: "X1" }, pins: [], characteristics: [] } as never);
+  expect(ldo.ports).toEqual(["vin", "vout", "com"]);
+  expect(ldo.text).not.toMatch(/\bgnd\b/i);
 });

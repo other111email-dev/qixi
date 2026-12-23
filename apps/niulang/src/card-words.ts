@@ -3,7 +3,7 @@
  * 30 × 30 mm · 900 mm²", "Cylinder Ø6 · 12 mm long", "Straight · 30 mm · 90° convex". From the face fits and
  * mesh edges the viewer already has (niulang-core faces.ts, measure.ts); sizes are from the triangles (FITTED).
  */
-import type { FaceFit, MeshEdge, Vec3 } from "@niulang/core";
+import { type FaceFit, fitWords, type MeshEdge, type Vec3 } from "@niulang/core";
 
 /** A length for words: up to 2 decimals, no trailing zeros ("30", "6.35"). */
 const mm = (x: number) => String(Math.abs(x) < 0.005 ? 0 : +x.toFixed(2));
@@ -19,7 +19,13 @@ export function facing(n: Vec3): string {
 }
 
 /** The face in one line. */
-export function faceWords(f: Pick<FaceFit, "surface" | "normal" | "axis" | "radius" | "span" | "bbox" | "area">): string {
+export function faceWords(f: Pick<FaceFit, "surface" | "normal" | "axis" | "radius" | "span" | "bbox" | "area" | "fit">): string {
+  // A face found on a mesh says how well it fits (Niulang 0242).
+  const fitted = fitWords(f);
+  return fitted ? `${shapeWords(f)} · ${fitted}` : shapeWords(f);
+}
+
+function shapeWords(f: Pick<FaceFit, "surface" | "normal" | "axis" | "radius" | "span" | "bbox" | "area">): string {
   const area = `${f.area >= 100 ? Math.round(f.area) : +f.area.toFixed(1)} mm²`;
   if (f.surface === "cylinder" && f.radius !== undefined) {
     const long = f.span ? ` · ${mm(f.span[1] - f.span[0])} mm long` : "";

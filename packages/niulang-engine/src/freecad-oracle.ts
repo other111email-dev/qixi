@@ -10,7 +10,7 @@
  * Pattern from the engine spike's `freecad_oracle.py`.
  */
 import { execFileSync, spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 
@@ -63,7 +63,7 @@ export function freecadRead(steps: Record<string, string>, timeoutMs = 120_000):
     const script = join(dir, "oracle.py");
     writeFileSync(script, SCRIPT);
     const out = join(dir, "out.json");
-    const env = { NIULANG_ORACLE_FILES: files.join(":"), NIULANG_ORACLE_OUT: out };
+    const env = { NIULANG_ORACLE_FILES: files.join(":"), NIULANG_ORACLE_OUT: out, FREECAD_USER_HOME: dir }; // its settings go in the throwaway folder too
     execFileSync(cached!.cmd, cached!.args(script, env), { env: { ...process.env, ...env }, stdio: ["ignore", "pipe", "pipe"], timeout: timeoutMs });
     const res = JSON.parse(readFileSync(out, "utf8")) as Record<string, FreecadView>;
     return Object.fromEntries(Object.keys(steps).map((n) => [n, res[n.endsWith(".step") ? n : `${n}.step`]!]));
@@ -86,8 +86,10 @@ export function freecadRun<T = unknown>(python: string, timeoutMs = 180_000): T 
     const script = join(dir, "oracle.py");
     writeFileSync(script, python);
     const out = join(dir, "out.json");
-    const env = { NIULANG_ORACLE_OUT: out };
-    execFileSync(cached!.cmd, cached!.args(script, env), { env: { ...process.env, ...env }, stdio: ["ignore", "pipe", "pipe"], timeout: timeoutMs });
+    const env = { NIULANG_ORACLE_OUT: out, FREECAD_USER_HOME: join(dir, "home") }; // never the person's own settings
+    mkdirSync(env.FREECAD_USER_HOME);
+    const ran = spawnSync(cached!.cmd, cached!.args(script, env), { env: { ...process.env, ...env }, encoding: "utf8", timeout: timeoutMs });
+    if (ran.error || ran.status !== 0 || !existsSync(out)) throw new Error(`FreeCAD gave no answer${ran.error ? ` (${ran.error.message})` : ran.status ? ` (exit ${ran.status})` : ""}: ${`${ran.stderr || ran.stdout}`.trim().slice(-1500) || "it said nothing"}`); // it exits 0 after a script error
     return JSON.parse(readFileSync(out, "utf8")) as T;
   } finally {
     rmSync(dir, { recursive: true, force: true });

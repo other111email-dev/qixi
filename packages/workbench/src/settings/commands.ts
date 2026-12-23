@@ -6,6 +6,7 @@
 import type { CommandDef } from "../commands/registry.ts";
 import { keyStripHidden, setKeyStripHidden } from "../commands/registry.ts";
 import { settingsSection } from "./model.ts";
+import { reportAsk } from "./problem.ts";
 
 /** `open()` shows the tool's Settings window (it reads `settingsSection` for where). */
 /**
@@ -23,6 +24,8 @@ export function settingsCommands(open: () => void, o: { sessionMap?: () => boole
     ...(o.sessionMap ? [{ id: "settings.sessionMap", title: "Session map", words: ["session", "who is connected", "models", "what leaves this computer", "privacy", "cloud"], where: "Settings", run: at("session-map"), hidden: () => !o.sessionMap!() }] : []),
     { id: "settings.companion", title: "Companion settings", words: ["breaks", "night", "weather", "pet"], where: "Settings", run: at("companion") },
     // About and the licence list (batch 39 n3): "uses Open CASCADE Technology", the licence texts, offline.
-    { id: "settings.about", title: "About and licences", words: ["about", "licences", "licenses", "licence", "license", "agpl", "gpl", "source", "source code", "version", "credits", "open source", "third-party", "notices", "open cascade", "occt"], where: "Settings", run: at("about") },
+    { id: "settings.about", title: "About and licences", words: ["about", "licences", "licenses", "licence", "license", "agpl", "gpl", "source", "source code", "version", "credits", "open source", "third-party", "notices", "open cascade", "occt", "newer", "update", "upgrade", "release"], where: "Settings", run: at("about") },
+    // "Report a problem" (batch 43 a4): About, with the report's text already shown.
+    { id: "settings.report", title: "Report a problem", words: ["bug", "issue", "crash", "error", "broken", "feedback", "support", "github"], where: "Settings", run: () => { reportAsk.ask(); at("about")(); } },
   ];
 }

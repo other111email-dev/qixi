@@ -59,7 +59,7 @@ describe.skipIf(!existsSync(ECC83_PCB))("cable routes on the ecc83 demo (Q0025)"
     writeCable(kb);
     // The fixture's assembly view as a v2 file (as on a knowledge base from before this batch).
     const abs = join(kb, asmRel);
-    writeFileSync(abs, readFileSync(abs, "utf8").replace(/"schemaVersion":4/, '"schemaVersion":2'));
+    writeFileSync(abs, readFileSync(abs, "utf8").replace(/"schemaVersion":[45]/, '"schemaVersion":2'));
     h = makeHandlers(kb);
   }, 60_000);
   afterAll(() => {
@@ -80,7 +80,7 @@ describe.skipIf(!existsSync(ECC83_PCB))("cable routes on the ecc83 demo (Q0025)"
     expect((await h["route.get"]({ assembly: ASM })).text).toMatch(/has no cable routes/);
   });
 
-  it("routes the cable board → enclosure: written to the assembly view, which goes to v4 with a backup first", async () => {
+  it("routes the cable board → enclosure: written to the assembly view, which goes to v5 with a backup first", async () => {
     const before = readFileSync(join(kb, asmRel), "utf8");
     const r = await h["route.set"]({
       assembly: ASM,
@@ -97,21 +97,21 @@ describe.skipIf(!existsSync(ECC83_PCB))("cable routes on the ecc83 demo (Q0025)"
     });
     expect(r.route.id).toBe("asm-ecc83-in-enclosure.route-w1");
     expect(r.text).toMatch(/^Added Power lead\. W1 \(Power lead\): \d+\.\d mm long \(.* route \+ 30\.0 mm slack\)/);
-    expect(r.text).toMatch(/upgraded to assembly format v4; the old file is kept in _kb\/local\/backups\/assembly-v4\//);
+    expect(r.text).toMatch(/upgraded to assembly format v5; the old file is kept in _kb\/local\/backups\/assembly-v5\//);
     expect(r.cable?.conductors.map((c) => c.name)).toEqual(["gnd", "vin"]);
     expect(r.geometry.branches[0]!.conductors).toEqual(["gnd", "vin"]);
     const od = 0.127 * 92 ** (14 / 39) + 0.8;
     expect(r.geometry.branches[0]!.diameter).toBeCloseTo(2 * od, 6);
     expect(r.geometry.length.length).toBeCloseTo(r.geometry.length.longest + 30, 6);
     expect(r.geometry.findings.filter((f) => f.level === "warn")).toEqual([]);
-    // On disk: a v4 header, a route line, the v2 file kept as it was.
+    // On disk: a v5 header, a route line, the v2 file kept as it was.
     const text = readFileSync(join(kb, asmRel), "utf8");
-    expect(JSON.parse(text.split("\n")[0]!)).toMatchObject({ kind: "assembly", schemaVersion: 4 });
+    expect(JSON.parse(text.split("\n")[0]!)).toMatchObject({ kind: "assembly", schemaVersion: 5 });
     const line = text.split("\n").filter(Boolean).map((l) => JSON.parse(l)).find((l) => l.kind === "route");
     expect(line).toMatchObject({ id: "asm-ecc83-in-enclosure.route-w1", cable: "w-power-lead", ref: "W1", prov: { by: "Ben" } });
     expect(readFileSync(join(kb, assemblyBackupPath(asmRel)), "utf8")).toBe(before);
     // A second upgrade does nothing, and never overwrites the backup.
-    expect(upgradeAssemblyFile(kb, asmRel)).toEqual({ changed: false, from: 4 });
+    expect(upgradeAssemblyFile(kb, asmRel)).toEqual({ changed: false, from: 5 });
     expect(readFileSync(join(kb, assemblyBackupPath(asmRel)), "utf8")).toBe(before);
   });
 
@@ -140,14 +140,14 @@ describe.skipIf(!existsSync(ECC83_PCB))("cable routes on the ecc83 demo (Q0025)"
       expect(logs.join("\n")).toMatch(/^W1 \(Power lead\): \d+\.\d mm long/);
       // The bad enclosure's assembly view is still v2 (nothing wrote to it): upgraded, then left alone.
       const bad = `projects/ecc83-pp/ecc83-in-bad-enclosure/views/assembly/assembly.jsonl`;
-      writeFileSync(join(kb, bad), readFileSync(join(kb, bad), "utf8").replace(/"schemaVersion":4/, '"schemaVersion":2'));
+      writeFileSync(join(kb, bad), readFileSync(join(kb, bad), "utf8").replace(/"schemaVersion":[45]/, '"schemaVersion":2'));
       expect(await main(["assembly", "upgrade", kb, "--dry-run"])).toBe(0);
       expect(logs.at(-1)).toMatch(/Would upgrade[\s\S]*ecc83-in-bad-enclosure/);
       expect(readFileSync(join(kb, bad), "utf8")).toMatch(/"schemaVersion":2/);
       expect(await main(["assembly", "upgrade", kb])).toBe(0);
-      expect(logs.at(-1)).toMatch(/ecc83-in-bad-enclosure\/views\/assembly\/assembly\.jsonl \(was v2; old file in _kb\/local\/backups\/assembly-v4\//);
+      expect(logs.at(-1)).toMatch(/ecc83-in-bad-enclosure\/views\/assembly\/assembly\.jsonl \(was v2; old file in _kb\/local\/backups\/assembly-v5\//);
       expect(await main(["assembly", "upgrade", kb])).toBe(0);
-      expect(logs.at(-1)).toBe("Every assembly view is at format v4 already.");
+      expect(logs.at(-1)).toBe("Every assembly view is at format v5 already.");
     } finally {
       console.log = log;
     }
