@@ -1,8 +1,10 @@
 {
   "name": "@zhinu/board",
   "version": "0.0.0",
+  "license": "AGPL-3.0-or-later",
   "private": true,
   "type": "module",
+  "sideEffects": false,
   "description": "Board model and board file import (portable, D0019, D0063)",
   "exports": {
     ".": "./src/index.ts"

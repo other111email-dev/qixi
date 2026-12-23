@@ -1,6 +1,7 @@
 {
   "name": "@zhinu/lab",
   "version": "0.0.0",
+  "license": "AGPL-3.0-or-later",
   "private": true,
   "type": "module",
   "description": "Lab bench host (D0116, D0118): instrument registry, SCPI drivers over LAN, USB-TMC and serial, supplies and the DUT console, simulated instruments for trying it without hardware",

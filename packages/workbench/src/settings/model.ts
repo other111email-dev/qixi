@@ -63,6 +63,9 @@ export const SETTINGS_ALIASES: Record<string, { window: "settings"; section?: st
   settings: { window: "settings" },
   about: { window: "settings", section: "about" },
   licenses: { window: "settings", section: "about" },
+  // Qixi's own licence and source (Q0056) are on About too.
+  license: { window: "settings", section: "about" },
+  source: { window: "settings", section: "about" },
 };
 
 /** The ids of the sections both tools have, in this order (each tool adds its own between them). */

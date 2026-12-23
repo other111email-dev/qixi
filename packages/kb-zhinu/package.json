@@ -1,6 +1,7 @@
 {
   "name": "@zhinu/kb-zhinu",
   "version": "0.0.0",
+  "license": "AGPL-3.0-or-later",
   "private": true,
   "type": "module",
   "description": "Opens a knowledge base with Zhinü's plugin: finds the designs in it, loads them, maps their knowledge into the graph (D0108, D0109)",

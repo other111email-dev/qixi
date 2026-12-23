@@ -8,6 +8,8 @@
     <title>Zhinü</title>
   </head>
   <body>
+    <!-- Ask who is here while the code loads (batch 41 p2): the session's hello then goes out one round trip sooner (early-whoami.ts). -->
+    <script>window.__qixiWho = fetch("/api/whoami").then(function (r) { return r.ok ? r.json() : undefined; }).catch(function () { return undefined; });</script>
     <div id="root"></div>
     <script type="module" src="/src/main.tsx"></script>
   </body>

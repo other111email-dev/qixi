@@ -41,6 +41,14 @@ export function ModelSettingsForm({ client, onSaved, onCancel, canChange = true 
     client.call("voice.status", {}).then((v) => live && (setVoiceOk(v), setVoiceDraft(voiceDraftOf(v))), () => undefined);
     return () => { live = false; };
   }, [client]);
+  // chat.status never waits for Claude Code (Q0054): while it is being checked, ask again shortly for its answer.
+  const checking = !!status?.claudeCode.checking;
+  useEffect(() => {
+    if (!checking) return;
+    let live = true;
+    const t = setTimeout(() => client.call("chat.status", {}).then((s) => live && setStatus((old) => (old ? { ...old, claudeCode: s.claudeCode } : s)), () => undefined), 1000);
+    return () => { live = false; clearTimeout(t); };
+  }, [client, checking, status]);
   if (!draft || !status) return error ? <p className="muted" role="alert">{error}</p> : <p className="muted">Loading…</p>;
   const save = async () => {
     try {
@@ -109,7 +117,9 @@ export function ModelSettingsForm({ client, onSaved, onCancel, canChange = true 
             </select>
           </label>
           <p className="muted">
-            {!status.claudeCode.installed
+            {status.claudeCode.checking && !status.claudeCode.installed
+              ? "Checking Claude Code…"
+              : !status.claudeCode.installed
               ? "Claude Code isn't installed where Zhinü runs (npm install -g @anthropic-ai/claude-code)."
               : status.claudeCode.loggedIn
                 ? `Claude Code ${status.claudeCode.version ?? ""} · signed in.`

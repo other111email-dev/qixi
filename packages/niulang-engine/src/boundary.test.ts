@@ -6,7 +6,7 @@
 import { type BuildResult, type BuildStep, type Engine } from "@niulang/core";
 import { JobRunner } from "@zhinu/server/jobs";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { wasmEngine } from "./index.ts";
+import { testEngine } from "./test-engine.ts";
 import { ARCH_VOLUME, archedBox, dome, dome2, DOME_C0_VOLUME, FLAT, HEMISPHERE, saddle, sliced, TUBE_IN_BLOCK, TUBE_IN_BLOCK_AREA } from "./test-boundary.ts";
 
 const ok = (r: BuildResult, steps: BuildStep[]) => expect(r.steps.map((s) => `${s.feature}:${s.status}${s.error ? ` ${s.error}` : ""}`)).toEqual(steps.map((s) => `${s.id}:ok`));
@@ -16,7 +16,7 @@ describe("batch 22 item K: boundary surfaces, G1 fills, trims by a solid (engine
   const runner = new JobRunner();
   let e: Engine;
   beforeAll(() => {
-    e = wasmEngine({ runner, name: "engine:boundary" });
+    e = testEngine({ runner, name: "engine:boundary" });
   });
   afterAll(() => e.close());
   const build = async (steps: BuildStep[], good = true) => {

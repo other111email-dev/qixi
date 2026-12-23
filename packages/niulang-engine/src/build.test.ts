@@ -7,7 +7,7 @@ import { type BuildResult, type BuildStep, type Engine, rectangleSketch } from "
 import { JobRunner } from "@zhinu/server/jobs";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { freecadAvailable, freecadRead, freecadRun } from "./freecad-oracle.ts";
-import { wasmEngine } from "./index.ts";
+import { testEngine } from "./test-engine.ts";
 import { bracketFreecadScript, bracketSteps, CORNERS } from "./test-bracket.ts";
 
 const names = (r: BuildResult) => new Map(r.names.map((n) => [n.ref, n] as const));
@@ -16,7 +16,7 @@ describe("building a body from its features", () => {
   const runner = new JobRunner();
   let e: Engine;
   beforeAll(() => {
-    e = wasmEngine({ runner, name: "engine:build-test" });
+    e = testEngine({ runner, name: "engine:build-test" });
   });
   afterAll(() => e.close());
 

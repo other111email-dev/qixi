@@ -9,6 +9,7 @@
  */
 import { expect, type Page, test } from "@playwright/test";
 import { connectSession } from "@zhinu/core";
+import { pageSettled } from "./settled.ts";
 import { openFilesWindow } from "./workspace.ts";
 
 const PORT = Number(process.env.NIULANG_E2E_PORT ?? 5203);
@@ -52,9 +53,10 @@ async function draws(page: Page, freedom: "free" | "full") {
 
 test.describe("Niulang: under-constrained sketches draw (batch 14 item 8)", () => {
   for (const free of [16, 4, 0] as const) {
-    test(`a rectangle with ${free} free opens from Items, draws in 2D and on its plane in 3D, and pads`, async ({ page }) => {
+    test(`a rectangle with ${free} free opens from Items, draws in 2D and on its plane in 3D, and pads`, async ({ page }, info) => {
       test.setTimeout(120_000);
-      const item = `e2e-free-${free}`, id = `${item}-sk`;
+      // Its own cell per repeat (batch 41 fx6: `--repeat-each` on one server found "element id bottom is used already").
+      const item = `e2e-free-${free}${info.repeatEachIndex ? `-r${info.repeatEachIndex}` : ""}`, id = `${item}-sk`;
       const c = await ben();
       // No night for the companion (equal hours): after 23:00 her bedtime bubble covered the Pad button (batch 19).
       await c.call("prefs.set" as never, { prefs: { companion: { nightFrom: 0, nightTo: 0 } } } as never);
@@ -62,6 +64,8 @@ test.describe("Niulang: under-constrained sketches draw (batch 14 item 8)", () =
       const e = (await c.call("niulang.sketch.edit", { sketch: id, item, title: `Rectangle ${free} free`, support: { kind: "datum", plane: "XY" }, ops })) as { report: { dof: number } };
       expect(e.report.dof).toBe(free);
       await page.goto(`/?item=${item}`);
+      // The sketch rows come with sketch.list, which waits for the 3D view to be drawn (batch 41 v1; fx6).
+      await pageSettled(page);
       const row = page.locator(".nl-sk-item", { hasText: `Rectangle ${free} free` });
       await expect(row).toContainText(free ? `${free} free` : "fully constrained");
       await row.click();

@@ -13,7 +13,7 @@ import { copyFileSync, existsSync, mkdirSync, readFileSync, renameSync, writeFil
 import { basename, dirname, join } from "node:path";
 import { ASSEMBLY_VIEW_FILE, ASSEMBLY_VIEW_SCHEMA_VERSION, BUILDS_FILE, decodeView3d, DERIVED_DIR, encodeView3d, isView3dFile, upgradeAssemblyText, type ViewNode } from "@zhinu/core";
 import { adviceFor, jsonEqual, newFindings, prepareNode, type Writer } from "@zhinu/kb";
-import { openKb, recordWrite, type OpenFn, type WriteResult } from "@zhinu/kb-host";
+import { openKb, recordWrite, writeChecked, type OpenFn, type WriteResult } from "@zhinu/kb-host";
 
 export { isView3dFile };
 
@@ -175,16 +175,21 @@ export function storeBuildResult(root: string, treeFile: string, body: string, r
 
 function writeBuilds(root: string, rel: string, builds: Record<string, unknown>) {
   const abs = join(root, buildsPathOf(rel));
+  const text = buildsText(root, rel, builds);
+  if (!existsSync(abs) || readFileSync(abs, "utf8") !== text) writeAtomic(abs, text);
+}
+
+/** A view's `derived/builds.json` text with these build results merged in; `viewText`: the view file as it will be. */
+function buildsText(root: string, rel: string, builds: Record<string, unknown>, viewText?: string): string {
   // Only bodies that still have a tree in the view file (a deleted body's last build goes with it).
   let bodies: Set<string> | undefined;
   try {
-    bodies = new Set(Object.values(decodeView3d(rel, readFileSync(join(root, rel), "utf8")).nodes).filter((n) => n.kind === "body-tree").map((n) => n.body as string));
+    bodies = new Set(Object.values(decodeView3d(rel, viewText ?? readFileSync(join(root, rel), "utf8")).nodes).filter((n) => n.kind === "body-tree").map((n) => n.body as string));
   } catch {
     bodies = undefined;
   }
   const next = Object.fromEntries(Object.entries({ ...readBuilds(root, rel), ...builds }).filter(([b]) => !bodies || bodies.has(b)).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)));
-  const text = `${JSON.stringify(next, null, 2)}\n`;
-  if (!existsSync(abs) || readFileSync(abs, "utf8") !== text) writeAtomic(abs, text);
+  return `${JSON.stringify(next, null, 2)}\n`;
 }
 
 /** Take nodes out of a file by id (writeNode only adds or replaces). Returns the ids that were there. */
@@ -241,6 +246,14 @@ export async function writeViewNodes(root: string, reqs: readonly { path: string
     planned.push({ i, path: req.path, id, created });
   });
   const texts = new Map([...maps].map(([p, m]) => [p, nodeMapText(root, p, m)] as const));
+  if (mode === "warn") {
+    // One open with every file (and each view's build results) as it will be, written, kept (batch 41 n3, kb-host
+    // writeChecked): before, one open per file and another of everything after.
+    const extra = new Map<string, string>();
+    for (const [path, t] of texts) if (t.builds) extra.set(buildsPathOf(path), buildsText(root, path, t.builds, t.text));
+    await writeChecked(before, new Map([...texts].map(([p, t]) => [p, t.text] as const)), planned, out, writer, { now: new Date(now), t0, count: reqs.length, ...(opts.open ? { open: opts.open } : {}), extra, beforeWrite: (path) => backupBeforeUpgrade(root, path), metrics: [] }); // retry: false, as here before
+    return out;
+  }
   for (const [path, t] of texts) {
     const after = await open(root, { override: { path, text: t.text } });
     for (const x of planned.filter((p) => p.path === path)) {

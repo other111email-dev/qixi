@@ -8,7 +8,7 @@ import { type Engine } from "@niulang/core";
 import { JobRunner } from "@zhinu/server/jobs";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { freecadAvailable, freecadRun } from "./freecad-oracle.ts";
-import { wasmEngine } from "./index.ts";
+import { testEngine } from "./test-engine.ts";
 import { BOX, CAN, SLANT } from "./test-surfaces.ts";
 
 const FC_HEAD = `import os, json, math, FreeCAD as App, Part
@@ -78,7 +78,7 @@ describe.skipIf(!freecadAvailable())("batch 21 item F against FreeCAD 1.1.4", ()
   const runner = new JobRunner();
   let e: Engine;
   beforeAll(() => {
-    e = wasmEngine({ runner, name: "engine:surfaces-freecad" });
+    e = testEngine({ runner, name: "engine:surfaces-freecad" });
   });
   afterAll(() => e.close());
   for (const c of CASES) {

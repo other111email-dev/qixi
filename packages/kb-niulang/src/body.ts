@@ -7,6 +7,7 @@
  */
 import { copyFileSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { isAbsolute, join, resolve } from "node:path";
+import { ensureStepMesh } from "@zhinu/server/step-mesh";
 import {
   builtStepOfTree,
   cell3dDir,
@@ -105,6 +106,15 @@ export function importedStepAt(root: string, step: string): string | undefined {
   return cands.find((c) => existsSync(join(root, c)));
 }
 
+/** A file's text, or undefined when it can't be read. */
+function readTextOrUndefined(abs: string): string | undefined {
+  try {
+    return readFileSync(abs, "utf8");
+  } catch {
+    return undefined;
+  }
+}
+
 type H<M extends keyof Methods> = (p: Methods[M]["params"]) => Promise<Methods[M]["result"]>;
 
 export interface BodyContext {
@@ -123,6 +133,13 @@ export interface BodyContext {
   writer(by: string): Writer;
   /** Before writing a file (relative to the root) outside `write`: undo keeps its bytes (Niulang D0107). */
   touch?(rel: string): void;
+  /**
+   * How many times the kept knowledge base was dropped so far (every write through `write` / `writeMany` and every
+   * writer command drops it, batch 41 n3): unchanged means nothing in this process wrote meanwhile.
+   */
+  generation?(): number;
+  /** Niulang's files only, without the index (handlers `openData`): enough for `stepsOf`. Default: `open`. */
+  openData?(): Promise<NiulangData>;
 }
 
 /**
@@ -483,6 +500,10 @@ function linksToRefs(d: NiulangData, root: string): (ref: string, name: string, 
 
 export function bodyCommands(ctx: BodyContext) {
   const { write } = ctx;
+  /** A STEP just written gets its mesh in the background (batch 41 m1, Niulang 0238); an error only costs the shortcut. */
+  const meshNow = (rel: string) => {
+    if (process.env.NIULANG_MESHES !== "0") void ensureStepMesh(join(ctx.root, rel), { kbRoot: ctx.root }).catch(() => undefined);
+  };
   const isAgent = (by: string) => ctx.writer(by).kind === "agent";
   /** An agent's change waits as a proposal only in Manual mode (Zhinü D0380); in Auto it is kept when made. */
   const proposes = (by: string) => ctx.proposes(by);
@@ -631,6 +652,13 @@ export function bodyCommands(ctx: BodyContext) {
     };
     const { data: d } = await ctx.open();
     const t = treeOf(d, body);
+    // The tree's file as this build read it (batch 41 n3): if nothing in this process wrote meanwhile (`generation`) and
+    // the file still holds this text, the tree is still `t` after the build, and the knowledge base isn't read again
+    // (the build's own STEP changed the tree signature, so it would have been). The file is read after the open and
+    // the open checked again (a stat walk), so the text is the one the open read.
+    const gen0 = ctx.generation?.();
+    const treeText0 = gen0 === undefined ? undefined : readTextOrUndefined(join(ctx.root, t.file));
+    const sameOpen = treeText0 !== undefined && (await ctx.open()).data === d;
     const e = await ctx.engine();
     const pieces = await piecesFor(d, t.value, by, e);
     const { plan, steps } = stepsOf(ctx.root, d, body, t.value, pieces);
@@ -675,7 +703,10 @@ export function bodyCommands(ctx: BodyContext) {
       const meshPath = join(ctx.root, `${stepPath}${MESH_FILE_SUFFIX}`);
       ctx.touch?.(`${stepPath}${MESH_FILE_SUFFIX}`); // derived too: a refused write takes it back with the STEP (batch 34 k1)
       if (mesh) writeFileSync(meshPath, encodeMesh(mesh, hash));
-      else rmSync(meshPath, { force: true }); // an old mesh would show an old shape
+      else {
+        rmSync(meshPath, { force: true }); // an old mesh would show an old shape
+        meshNow(stepPath); // the engine's didn't come: the mesh thread's, from the STEP (batch 41 m1)
+      }
     }
     lap("step");
 
@@ -763,7 +794,8 @@ export function bodyCommands(ctx: BodyContext) {
       refChanges, unnamed: r.unnamed, ...(r.failedEdges ? { failedEdges: r.failedEdges } : {}), ...(r.surfaces?.length ? { surfaces: r.surfaces } : {}),
     };
     // The tree as it is now: a command may have changed it (an order, a mark) while this one built (D0113).
-    const tNow = (await ctx.open()).data.trees.get(body) ?? t;
+    const unchanged = sameOpen && ctx.generation?.() === gen0 && readTextOrUndefined(join(ctx.root, t.file)) === treeText0;
+    const tNow = unchanged ? t : ((await ctx.open()).data.trees.get(body) ?? t);
     const toWrite = derivedOnly ? writes.filter((w) => /(^|\/)derived\//.test(w.path)) : [...writes, { path: tNow.file, node: { ...node(tNow.value), result } }];
     if (derivedOnly) storeBuildResult(ctx.root, tNow.file, body, result);
     if (ctx.writeMany) await ctx.writeMany(toWrite, by);
@@ -777,6 +809,31 @@ export function bodyCommands(ctx: BodyContext) {
     // Bodies built from this one (a boolean's other body, a split's other side, Niulang D0155) follow it when its shape changed.
     if (!derivedOnly && hash && hash !== (prevBody as { stepHash?: string } | undefined)?.stepHash) await rebuildUsers(after, body, by);
     return { ...view(after, body), refChanges, changed };
+  }
+
+  /**
+   * Build an item's bodies in the engine and keep nothing but the engine's own cache (batch 41 n3): the page has the
+   * item open, so its first edit finds every feature before the edited one already built (the engine's prefix cache,
+   * NIULANG_ENGINE_CACHE) instead of building the whole tree cold (3–4 s for the floss pick, measured). Nothing is
+   * written; a body building now, or one that fails, is left out (its own build says why). Split bodies' other sides
+   * aren't made here, so their tree is warmed up to the split. Returns how many bodies were built.
+   */
+  async function warmItem(item: string): Promise<number> {
+    const d = ctx.openData ? await ctx.openData() : (await ctx.open()).data;
+    const e = await ctx.engine();
+    let n = 0;
+    for (const t of d.trees.values()) {
+      if (t.item !== item || !t.value.features.length || building.has(t.value.body)) continue;
+      try {
+        const { steps } = stepsOf(ctx.root, d, t.value.body, t.value);
+        const r = await e.call("build", { steps }, { label: `engine: warm-up, ${t.value.body}` });
+        if (r.shape) await e.call("release", { shapes: [r.shape] }).catch(() => undefined);
+        n++;
+      } catch {
+        /* the person's own build reports it */
+      }
+    }
+    return n;
   }
 
   /** Bodies being rebuilt because one they use changed: a chain stops at a body already in it (two bodies using each other). */
@@ -897,6 +954,7 @@ export function bodyCommands(ctx: BodyContext) {
       ctx.touch?.(copy);
       mkdirSync(join(ctx.root, copy, ".."), { recursive: true });
       copyFileSync(src, join(ctx.root, copy));
+      meshNow(copy);
     }
     const hash = hashBytes(new Uint8Array(readFileSync(join(ctx.root, copy))));
     const names = Object.fromEntries([...d.refs.values()].filter((r) => r.value.body === body && !r.value.lost).map((r) => [r.value.id, r.value.faces] as const));
@@ -1450,6 +1508,7 @@ export function bodyCommands(ctx: BodyContext) {
     mkdirSync(join(ctx.root, dirOf(rel)), { recursive: true });
     ctx.touch?.(rel);
     writeFileSync(join(ctx.root, rel), bytes);
+    meshNow(rel); // the 3D view's mesh, made in the mesh thread while the answer goes back (batch 41 m1)
     const body = `body-${id}`;
     await write(`${rel}.json`, { id: body, kind: "mechanical-body", schemaVersion: 1, is: { body }, title: name, units: "mm", stepHash: hashBytes(bytes), about: [{ item: id }] }, by);
     return { item: id, body, step: rel, title: name };
@@ -1463,7 +1522,8 @@ export function bodyCommands(ctx: BodyContext) {
   // Not a method: the host calls it when a part opens with its derived output missing (e18). Not enumerable, so
   // spreading the commands into the handlers leaves it out.
   Object.defineProperty(commands, "isBuilding", { enumerable: false, value: (body: string) => building.has(body) || [...builds.keys()].some((k) => k.startsWith(`${body}\u0000`)) });
-  return Object.defineProperty(commands, "rebuildDerived", { enumerable: false, value: (body: string) => buildNow(body, DERIVED_REBUILDER, [], true) }) as typeof commands & { rebuildDerived(body: string): Promise<BodyAnswer>; isBuilding(body: string): boolean };
+  Object.defineProperty(commands, "warmItem", { enumerable: false, value: warmItem });
+  return Object.defineProperty(commands, "rebuildDerived", { enumerable: false, value: (body: string) => buildNow(body, DERIVED_REBUILDER, [], true) }) as typeof commands & { rebuildDerived(body: string): Promise<BodyAnswer>; isBuilding(body: string): boolean; warmItem(item: string): Promise<number> };
 }
 
 /** Who a rebuild of derived output on open is recorded as (only derived files are written by it). */

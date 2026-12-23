@@ -7,7 +7,7 @@ import { type BuildStep, DATUM_PLANES, datumPlane, type Engine, parseSketch, typ
 import { JobRunner } from "@zhinu/server/jobs";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { freecadAvailable, freecadRun } from "./freecad-oracle.ts";
-import { wasmEngine } from "./index.ts";
+import { testEngine } from "./test-engine.ts";
 
 type P = [number, number];
 const plane = (z: number) => ({ origin: [0, 0, z] as [number, number, number], normal: [0, 0, 1] as [number, number, number], xDir: [1, 0, 0] as [number, number, number] });
@@ -228,7 +228,7 @@ describe.skipIf(!freecadAvailable())("batch 19 features against FreeCAD 1.1.4 Pa
   const runner = new JobRunner();
   let e: Engine;
   beforeAll(() => {
-    e = wasmEngine({ runner, name: "engine:features-freecad" });
+    e = testEngine({ runner, name: "engine:features-freecad" });
   });
   afterAll(() => e.close());
   for (const c of CASES) {

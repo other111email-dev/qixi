@@ -69,7 +69,7 @@ Node, Electron or the browser page.
 | `packages/kb-host` | `@zhinu/kb-host` | Node host for the knowledge base engine: walks the folder, keeps the index, writes nodes, runs migrations. | host (Node) |
 | `packages/kb-zhinu` | `@zhinu/kb-zhinu` | Opens a knowledge base with Zhinü's plugin: finds the designs in it and maps their knowledge into the graph. | host (Node) |
 | `packages/kb-niulang` | `@niulang/kb` | Niulang's host: opens a knowledge base with Zhinü's and Niulang's plugins, reads STEP bodies, Niulang's session add-on, tools, CLI and MCP server. | host (Node) |
-| `packages/niulang-engine` | `@niulang/engine` | Niulang's modelling engine: OCCT compiled to WebAssembly in a worker process on the server's job runner. | host (Node) |
+| `packages/niulang-engine` | `@niulang/engine` | Niulang's modelling engine: OCCT compiled to WebAssembly in a worker process on the server's job runner, and a native OCCT worker (`native/`, N0239) used when it starts (`NIULANG_ENGINE=wasm` turns it off). | host (Node) |
 | `packages/lab` | `@zhinu/lab` | Lab bench host: instrument registry, SCPI drivers (LAN, USB-TMC, serial), supplies, the device console, simulated instruments. | host (Node) |
 
 Other top-level folders: `fixtures/` (test designs and knowledge bases, built by scripts), `tests/` (`e2e` with
@@ -187,7 +187,8 @@ hosts. KiCad board read and write is in `packages/kicad-io`.
 Niulang's formats and checks are in `packages/niulang-core`. Its host (`packages/kb-niulang`) reads STEP bodies into
 face fingerprints, solves sketches, keeps assemblies, mates, routes and drawings, and serves Niulang's methods as a
 session add-on. Modelling runs in `packages/niulang-engine`: OCCT compiled to WebAssembly (LGPL-2.1, a separate
-library) in a worker process. Named references are stable ids chosen by a person or a tool, never face numbers.
+library) in a worker process, or a native worker program linked to OCCT 8.0.1 as shared libraries (built from source by
+`native/build-occt.sh`; carried by the Linux Qixi), which answers the same messages. Named references are stable ids chosen by a person or a tool, never face numbers.
 
 ## Add-ons
 

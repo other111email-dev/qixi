@@ -17,7 +17,7 @@ import { useContext, useEffect, useState } from "react";
 import { ItemsTree, PanelInkTarget, type TreeMenuItem, useFilesTab } from "@qixi/workbench";
 import { AssemblyForm, askAssemblyForm } from "./assembly-form.tsx";
 import { showPanel } from "./panels.tsx";
-import { openKnowledge } from "./knowledge-panel.tsx";
+import { openKnowledge } from "./knowledge-open.ts";
 import { useNiulang } from "./state.tsx";
 import { openInZhinu } from "./other-app.ts";
 import { CELL_VIEW_APP, type CellViewKey } from "@qixi/workbench";

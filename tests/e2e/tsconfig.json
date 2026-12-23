@@ -1,5 +1,5 @@
 {
   "extends": "../../tsconfig.base.json",
   "compilerOptions": { "types": ["node"], "lib": ["ES2023", "DOM"] },
-  "include": ["*.ts", "niulang/*.ts", "qixi/*.ts"]
+  "include": ["*.ts", "niulang/*.ts", "qixi/*.ts", "perf/*.ts"]
 }

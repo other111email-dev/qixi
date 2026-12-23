@@ -8,7 +8,8 @@
  */
 import type { CellOutput, SessionClient } from "@zhinu/core";
 import { levelUp } from "@qixi/workbench/orbit";
-import { lazy, Suspense, useEffect, useRef, useState } from "react";
+import { Suspense, useEffect, useRef, useState } from "react";
+import { lazyChunk } from "@qixi/workbench";
 import type { Footprint } from "@zhinu/core";
 import { useFootprint } from "./PartViews.tsx";
 import * as THREE from "three";
@@ -88,7 +89,7 @@ export function CellModel3D({ out, client, offBoard }: { out: CellOutput | undef
 }
 
 // three.js and the STEP reader load only when someone asks for 3D (as FootprintView does).
-const Footprint3D = lazy(() => import("./Footprint3D.tsx").then((m) => ({ default: m.Footprint3D })));
+const Footprint3D = lazyChunk(() => import("./Footprint3D.tsx"), "Footprint3D");
 
 /**
  * The 3D model view of a cell with no 3D view of its own (Qixi Q0023, b1; Ben: "it did good job for having 3d model for

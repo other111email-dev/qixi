@@ -62,8 +62,9 @@ async function load(client: SessionClient, designId: string, reveal: boolean): P
 export async function loadDesignStep(client: SessionClient): Promise<void> {
   const s = boardViewer.get();
   if (!s.board?.step || s.step?.name === s.board.step || !s.designId) return;
-  const step = await client.call("layout.step", {}).catch(() => null);
-  if (step && boardViewer.get().designId === s.designId) boardViewer.openStep(step.name, fromBase64(step.base64));
+  // The board STEP's mesh, made on the server (batch 41 m1); the 3D view reads either (Board3D readStepOrMesh).
+  const step = await client.call("layout.step", { mesh: true }).catch(() => null);
+  if (step && boardViewer.get().designId === s.designId) boardViewer.openStep(step.name, fromBase64(step.mesh ?? step.base64 ?? ""));
 }
 
 /** Attach picked files to the open design (saved with it, D0071); returns false when there is no design to attach to. */

@@ -30,7 +30,9 @@ async function openMap(page: Page) {
 }
 
 test("session map: nodes, paths, what leaves, activity, SVG export", async ({ page }) => {
-  const c = await connectSession(RPC, ben, WebSocket as never);
+  // Its own app name, so its own box: the map groups a person's connections by device and app and names the box after
+  // the first, and a spec on the other worker may have a Ben script connected first (batch 41 fx4).
+  const c = await connectSession(RPC, ben, WebSocket as never, 5000, { kind: "script", app: "e2e-session-map" });
   const agent = await connectSession(RPC, tiasAgent, WebSocket as never, 5000, { kind: "mcp", app: "e2e" });
   await c.call("cell.open", { id: "fixture/rc_filter" });
   await page.goto("/?design=fixture/rc_filter");

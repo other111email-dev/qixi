@@ -12,14 +12,13 @@
  * library with the same pins, and `kicad-cli sym export svg` draws it (the
  * picture the proposal shows).
  */
-import { execFile } from "node:child_process";
+import { kicadCliPath, runKicadCli } from "./kicad-cli.ts";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { createHash } from "node:crypto";
 import { homedir } from "node:os";
 import { basename, dirname, isAbsolute, join, resolve } from "node:path";
 import { expandHome, datasheetCellFor, datasheetRecordsFile, datasheetViewFile, loadDatasheetView, looseRecordsFile, readingFiles, writeDatasheetView } from "@zhinu/kb-host";
-import { promisify } from "node:util";
 import {
   type Actor, actorLabel, DATASHEET_LIB, type DatasheetDoc, DatasheetDoc as DatasheetDocSchema, datasheetDoc, type DatasheetOp, type DatasheetSummary, datasheetSlug, DATASHEETS_DIR, editDatasheet, footprintFor, guessMpn, type PdfTextItem, planSymbol,
   type SymbolCheck, symLibTableWith, linesOf, cellsOf, type SymbolProposal, upsertLibrarySymbol, planBoxSymbol, type BoxSymbolSpec, diffReadings, cellOf, type LandDensity,
@@ -33,7 +32,6 @@ import { writeSidecar } from "./sim/models.ts";
 import { proposeFamily } from "./datasheet-family.ts";
 import type { PartLibraries } from "./part-libraries.ts";
 
-const run = promisify(execFile);
 
 // ---------- PDF → text items ----------
 
@@ -305,17 +303,8 @@ export function listProposals(dir: string | undefined): SymbolProposal[] {
   });
 }
 
-/** kicad-cli on PATH (or $ZHINU_KICAD_CLI), else undefined. */
-async function kicadCli(): Promise<string | undefined> {
-  const bin = process.env["ZHINU_KICAD_CLI"] ?? "kicad-cli";
-  if (bin === "none") return undefined;
-  try {
-    await run(bin, ["version"], { timeout: 10_000 });
-    return bin;
-  } catch {
-    return undefined;
-  }
-}
+/** kicad-cli on PATH (or $ZHINU_KICAD_CLI), else undefined; found without running it (batch 41 f1). */
+const kicadCli = async (): Promise<string | undefined> => kicadCliPath();
 
 /**
  * KiCad's own reader on the symbol (D0014): kicad-cli must load the library,
@@ -330,7 +319,7 @@ export async function kicadSymbolCheck(libText: string, name: string): Promise<{
     const src = join(tmp, `${DATASHEET_LIB}.kicad_sym`), out = join(tmp, "resaved.kicad_sym");
     writeFileSync(src, libText);
     try {
-      await run(cli, ["sym", "upgrade", "--force", "-o", out, src], { timeout: 60_000 });
+      await runKicadCli(["sym", "upgrade", "--force", "-o", out, src], { timeout: 60_000 }, cli);
     } catch (e) {
       const err = e as Error & { stderr?: string; stdout?: string };
       return { check: { id: "kicad", level: "error", ok: false, message: `KiCad couldn't read the symbol: ${(err.stderr || err.stdout || err.message).trim().split("\n").slice(0, 3).join(" · ")}` } };
@@ -346,7 +335,7 @@ export async function kicadSymbolCheck(libText: string, name: string): Promise<{
     if (differ.length) return { check: { id: "kicad", level: "error", ok: false, message: `KiCad read ${differ.length} pin(s) differently: ${differ.slice(0, 3).join("; ")}` } };
     let svg: string | undefined;
     try {
-      await run(cli, ["sym", "export", "svg", "-s", name, "-o", tmp, src], { timeout: 60_000 });
+      await runKicadCli(["sym", "export", "svg", "-s", name, "-o", tmp, src], { timeout: 60_000 }, cli);
       const f = readdirSync(tmp).find((x) => x.endsWith(".svg"));
       if (f) svg = readFileSync(join(tmp, f), "utf8");
     } catch {

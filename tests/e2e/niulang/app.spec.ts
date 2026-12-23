@@ -91,7 +91,9 @@ test("Niulang: pick faces, name a reference, rename it", async ({ page }) => {
   await page.getByTestId("picked").getByRole("button", { name: "datum" }).click();
   await page.getByRole("button", { name: "Name", exact: true }).click();
   const row = page.getByTestId("face-card");
-  await expect(row.locator(".nl-ref")).toContainText("Lid top");
+  // ref.name reads the STEP on the server (2–3 s on a busy laptop, its reader thread cold); on a fresh server the first
+  // open's meshes (batch 41 m1) are made at about the same time, so allow more than the default 5 s.
+  await expect(row.locator(".nl-ref")).toContainText("Lid top", { timeout: 15_000 });
   await expect(row).toContainText("Role: datum");
   // Named on hover now.
   await page.mouse.move(mid.x + 1, mid.y + 1);

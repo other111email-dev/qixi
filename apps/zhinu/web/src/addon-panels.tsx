@@ -12,7 +12,8 @@
  * see D0152 "Order of work".
  */
 import type { IDockviewPanelProps } from "dockview-react";
-import { type ComponentType, lazy, Suspense, useEffect } from "react";
+import { type ComponentType, Suspense, useEffect } from "react";
+import { lazyChunk } from "@qixi/workbench";
 
 /**
  * Popped-out windows copy the main window's stylesheets once, when they open
@@ -44,7 +45,8 @@ function StylesFor({ win }: { win: Window }) {
 
 /** A panel from a module that loads when first shown. */
 function addon<T extends Record<string, unknown>>(load: () => Promise<T>, name: keyof T) {
-  const Lazy = lazy(async () => ({ default: (await load())[name] as ComponentType }));
+  // A chunk that doesn't load draws what happened, not a blank page (batch 41 rc, lazyChunk).
+  const Lazy = lazyChunk(load as () => Promise<Record<string, ComponentType>>, name as string) as ComponentType;
   return (p: IDockviewPanelProps) => (
     <Suspense fallback={<p className="muted" style={{ padding: 12, margin: 0 }}>Loading…</p>}>
       <Lazy />

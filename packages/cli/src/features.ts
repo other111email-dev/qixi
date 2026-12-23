@@ -11,10 +11,9 @@ import { featureOffMessage, featuresText, MODULES, moduleById, moduleOfCli, depe
 // Subpaths, not "@zhinu/server": its index brings the whole server and the agent (~700 modules, seconds per CLI run).
 import { ALL, addonFiles, resolveFeatures, storeFeature, userFeaturesFile, workspaceFeaturesFile } from "@zhinu/server/features";
 import { defaultKb } from "@zhinu/server/workspace";
+import { featuresUsage } from "./usage.ts";
 
-export const featuresUsage = `  zhinu features list [<kb>]                     the core and the add-ons, which are on in this workspace (default: your workspace)
-  zhinu features on|off <id> [<kb>] [--default]  turn an add-on on (with what it needs) or off (its data is kept); --default: your default for workspaces with no setting
-  zhinu features on|off all [<kb>] [--default]   every add-on, including ones added later (D0138); from a source checkout that is already the default`;
+export { featuresUsage };
 
 const isKbDir = (p: string) => existsSync(resolve(p, "_kb", "kb.json")) && statSync(p).isDirectory();
 

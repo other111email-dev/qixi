@@ -58,4 +58,7 @@ it("/check lists a part from an unverified workspace library cell when the cells
   } finally {
     s.close();
   }
-});
+  // A hang guard, not a speed gate (batch 41 fx4): 1.5–3.0 s measured at load ~4.2, over vitest's default 5 s at load
+  // ~11 (the coordinator's rerun); main and the batch tip use the same CPU here (13–14 s for the file); 30 s is 10×
+  // the slowest seen.
+}, 30_000);

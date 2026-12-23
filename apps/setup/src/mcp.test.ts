@@ -47,7 +47,10 @@ describe("qixi-setup MCP (stdio)", () => {
     expect(bad.isError).toBe(true);
 
     const repo = text(await client.callTool({ name: "repo", arguments: {} }));
-    expect(repo).toMatchObject({ repo: null, releases: null });
+    expect(repo).toMatchObject({
+      repo: "https://github.com/other111email-dev/qixi",
+      releases: "https://github.com/other111email-dev/qixi/releases",
+    });
 
     // Nothing was installed and no AI config was made.
     expect(existsSync(installPaths(e).root)).toBe(false);

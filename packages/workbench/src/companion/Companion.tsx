@@ -36,6 +36,8 @@ export const CALL_EVENT = "zhinu-companion-call";
 /** What the companion needs of the dock (dockview's `DockviewApi` is one): its groups, to find popped-out windows. */
 export interface CompanionDock {
   readonly groups: readonly { readonly api: { readonly location: { readonly type: string; getWindow?: () => Window } } }[];
+  /** The dock's layout changed (a window popped out or back, moved, resized): she looks again (dockview's has it). */
+  readonly onDidLayoutChange?: (listener: () => void) => { dispose(): void };
 }
 
 export interface CompanionProps {
@@ -71,6 +73,20 @@ let popouts = 0;
 const CURSOR_MOVING = 250;
 /** How long the pointer rests on her before she takes a click (ms). */
 const CURSOR_REST = 300;
+/**
+ * Her frame while she moves (ms): 25 a second, as before. At rest she isn't drawn on a timer at all (batch 41 p1,
+ * F19; Ben's page at rest used ~0.32 cores): the next frame is when something she does is due (the next beat of
+ * her animation, the end of a stand, the helper coming in), when the person does something (a key, the pointer, a
+ * scroll), when something is pointed at or called, or when the page's state changes; and at most a second later
+ * (the clock), which also catches a layout that moved under her.
+ */
+export const FRAME = 40;
+/** The clock: break reminders, night, and the frame's backstop at rest (ms). */
+export const CLOCK = 1000;
+/** Set a data attribute only when it changes (writing the same value still costs the page a style check). */
+const setData = (el: HTMLElement, k: string, v: string) => {
+  if (el.dataset[k] !== v) el.dataset[k] = v;
+};
 
 const idOf = (w: Window) => {
   if (w === window) return "main";
@@ -121,7 +137,23 @@ function controlsOf(w: Window): { rects: Rect[]; surfaces: Rect[] } {
   return out;
 }
 
+/**
+ * Each window's place as last worked out: kept for PLACE_KEEP ms, the same as the controls above, and dropped
+ * when the window is resized or the dock's layout changes (forgetPlaces). Working it out cuts every ledge around
+ * every button (cutLedges), ~8 ms on Niulang's item page on this laptop (batch 41 p1's trace); per 40 ms frame
+ * while she walked, that was a fifth of a core.
+ */
+const placeSeen = new WeakMap<Window, { t: number; home: string; place: Place }>();
+const PLACE_KEEP = 500;
+const forgetPlaces = (ws: readonly Window[]) => ws.forEach((w) => placeSeen.delete(w));
 function placeOf(w: Window, homeSelector: string): Place {
+  const now = performance.now(), seen = placeSeen.get(w);
+  if (seen && seen.home === homeSelector && now - seen.t < PLACE_KEEP && seen.place.w === w.innerWidth && seen.place.h === w.innerHeight) return seen.place;
+  const place = workOutPlace(w, homeSelector);
+  placeSeen.set(w, { t: now, home: homeSelector, place });
+  return place;
+}
+function workOutPlace(w: Window, homeSelector: string): Place {
   const W = w.innerWidth, H = w.innerHeight;
   const ledges: Ledge[] = [];
   const add = (x0: number, x1: number, y: number) => {
@@ -204,17 +236,16 @@ export function Companion(props: CompanionProps) {
     woven.current++;
   }, [props.doc]);
 
-  // The windows: popped-out ones come and go.
-  useEffect(() => {
-    const look = () => {
-      const now = windowsOf(api.current);
-      const cur = winsRef.current;
-      if (now.length !== cur.length || now.some((w, i) => w !== cur[i])) setWins(now);
-    };
-    look();
-    const t = setInterval(look, 700);
-    return () => clearInterval(t);
-  }, []);
+  // The windows: popped-out ones come and go. Looked at on each of her frames and when the dock's layout changes
+  // (no 700 ms timer any more, batch 41 p1).
+  const lookWins = useRef(() => {
+    const now = windowsOf(api.current);
+    const cur = winsRef.current;
+    if (now.length !== cur.length || now.some((w, i) => w !== cur[i])) setWins(now);
+  });
+  /** Ask for a frame soon (an input, a pointing, a change of state): not sooner than FRAME after the last one. */
+  const wake = useRef<() => void>(() => undefined);
+  useEffect(() => lookWins.current(), []);
 
   // The person's input (any key, click, scroll) in any window, drags near her, and things passing or failing.
   const drag = useRef<{ win: string; p: { x: number; y: number } }>(undefined);
@@ -223,7 +254,10 @@ export function Companion(props: CompanionProps) {
   const cursor = useRef<{ win: string; p: { x: number; y: number }; t: number }>(undefined);
   useEffect(() => {
     let lastMove = 0;
-    const on = () => (breaks.current = input(breaks.current, Date.now()));
+    const on = () => {
+      breaks.current = input(breaks.current, Date.now());
+      wake.current();
+    };
     const offs: (() => void)[] = [];
     for (const w of wins) {
       const id = idOf(w);
@@ -236,14 +270,24 @@ export function Companion(props: CompanionProps) {
         if (e.pointerType !== "touch") cursor.current = { win: id, p: { x: e.clientX, y: e.clientY }, t: now };
         if (now - lastMove > 1000) (lastMove = now), on();
         if (e.buttons && drag.current?.win === id) drag.current = { win: id, p: { x: e.clientX, y: e.clientY } };
+        wake.current();
       };
-      const up = () => (drag.current = undefined);
+      const up = () => {
+        drag.current = undefined;
+        wake.current();
+      };
+      const shown = () => {
+        forgetPlaces([w]);
+        wake.current();
+      };
       w.addEventListener("keydown", on, true);
       w.addEventListener("pointerdown", down, true);
       w.addEventListener("wheel", on, { capture: true, passive: true });
       w.addEventListener("pointermove", move, { capture: true, passive: true });
       w.addEventListener("pointerup", up, true);
       w.addEventListener("pointercancel", up, true);
+      w.addEventListener("resize", shown);
+      w.document.addEventListener("visibilitychange", shown);
       offs.push(() => {
         w.removeEventListener("keydown", on, true);
         w.removeEventListener("pointerdown", down, true);
@@ -251,12 +295,17 @@ export function Companion(props: CompanionProps) {
         w.removeEventListener("pointermove", move, true);
         w.removeEventListener("pointerup", up, true);
         w.removeEventListener("pointercancel", up, true);
+        w.removeEventListener("resize", shown);
+        w.document.removeEventListener("visibilitychange", shown);
       });
     }
     return () => offs.forEach((f) => f());
   }, [wins]);
   useEffect(() => {
-    const result = (e: Event) => (outcome.current = { ok: (e as CustomEvent<Outcome>).detail.ok, at: Date.now() });
+    const result = (e: Event) => {
+      outcome.current = { ok: (e as CustomEvent<Outcome>).detail.ok, at: Date.now() };
+      wake.current();
+    };
     const mq = typeof matchMedia === "function" ? matchMedia("(prefers-reduced-motion: reduce)") : undefined;
     const motion = () => setStill(reducedMotion());
     window.addEventListener(OUTCOME_EVENT, result);
@@ -281,11 +330,13 @@ export function Companion(props: CompanionProps) {
       if (!p.items.length) pointing.current.delete(p.source);
       else pointing.current.set(p.source, p);
       for (const it of p.items) if (!firstSeen.current.has(it.key)) firstSeen.current.set(it.key, fresh && !it.sticky ? -Infinity : Date.now());
+      wake.current();
     };
     const called = () => {
       const b = document.querySelector(callSelector)?.getBoundingClientRect();
       if (b) call.current = { win: "main", key: `call:${Date.now()}`, rect: { x: b.left, y: b.top, w: b.width, h: b.height + 72 }, until: Date.now() + 6000 };
       setLine(character.called);
+      wake.current();
     };
     window.addEventListener(POINT_EVENT, on);
     window.addEventListener(callEvent, called);
@@ -320,30 +371,48 @@ export function Companion(props: CompanionProps) {
   const helperEl = useRef<HTMLDivElement>(null);
   const helperCanvas = useRef<HTMLCanvasElement>(null);
   const helper = useRef<HelperState>(HELPER_OFF);
-  const helperFrame = (now: number, dt: number, place: Place, herAt: { x: number; y: number }, airborne: boolean, night: boolean) => {
+  /** What the helper's canvas shows now: drawn again only when this changes or its next beat is due. */
+  const helperShown = useRef<{ key: string; at: number; canvas?: HTMLCanvasElement | null }>({ key: "", at: 0 });
+  /** One frame of the helper; returns how soon it needs the next one (ms). */
+  const helperFrame = (now: number, dt: number, place: Place, herAt: { x: number; y: number }, airborne: boolean, night: boolean): number => {
     const def = character.helper!, el = helperEl.current;
-    if (!el) return;
+    if (!el) return Infinity;
     const hw = (def.w + 2) * 2, hh = (def.h + 2) * 2;
-    const wanted = !night && workingSince.current !== undefined && now - workingSince.current >= HELPER_AFTER;
+    const since = workingSince.current;
+    const wanted = !night && since !== undefined && now - since >= HELPER_AFTER;
     const h = (helper.current = helperStep(helper.current, { wanted, her: { win: place.id, x: herAt.x, y: herAt.y, airborne }, winWidth: place.w, w: hw, dt, animate }));
-    el.hidden = h.phase === "off";
-    el.dataset.phase = h.phase;
-    el.dataset.win = h.win;
-    el.dataset.x = String(Math.round(h.x));
-    el.dataset.y = String(Math.round(h.y));
-    el.style.transform = `translate(${Math.round(h.x - hw / 2)}px, ${Math.round(h.y - hh)}px)`;
-    const g = helperCanvas.current?.getContext("2d");
-    if (g && h.phase !== "off") def.draw(g, { t: animate ? now : 0, walking: h.phase === "in" || h.phase === "out", face: h.face, dark: darkRef.current }, animate);
+    if (el.hidden !== (h.phase === "off")) el.hidden = h.phase === "off";
+    setData(el, "phase", h.phase);
+    setData(el, "win", h.win);
+    setData(el, "x", String(Math.round(h.x)));
+    setData(el, "y", String(Math.round(h.y)));
+    const tr = `translate(${Math.round(h.x - hw / 2)}px, ${Math.round(h.y - hh)}px)`;
+    if (el.style.transform !== tr) el.style.transform = tr;
+    const walking = h.phase === "in" || h.phase === "out";
+    const f = { t: animate ? now : 0, walking, face: h.face, dark: darkRef.current };
+    const canvas = helperCanvas.current, shown = helperShown.current, key = `${h.phase}|${walking}|${h.face}|${f.dark}|${animate}`;
+    if (canvas && h.phase !== "off" && (key !== shown.key || now >= shown.at || canvas !== shown.canvas)) {
+      const g = canvas.getContext("2d");
+      if (g) def.draw(g, f, animate);
+      helperShown.current = { key, at: now + (def.changesIn ? def.changesIn(f, animate) : FRAME), canvas };
+    }
+    // Walking in or out: every frame. Waiting to come in: when the work has run long enough. Else its next beat.
+    if (walking) return FRAME;
+    if (h.phase === "off") return !night && since !== undefined && !wanted ? since + HELPER_AFTER - now : Infinity;
+    return wanted && canvas ? Math.max(1, helperShown.current.at - now) : FRAME;
   };
 
-  // Her, and the clock.
+  // Her, and the clock: one timer, set to when she next needs a frame (batch 41 p1).
   const roam = useRef<Roam>(undefined);
   const her = useRef<HTMLDivElement>(null);
   const sprite = useRef<HTMLCanvasElement>(null);
   const animate = settings.animate && !still;
+  /** What her canvas shows now: drawn again only when this changes or her next beat is due. */
+  const herShown = useRef<{ key: string; at: number; canvas?: HTMLCanvasElement | null }>({ key: "", at: 0 });
   useEffect(() => {
     let last = Date.now();
-    const frame = () => {
+    /** One frame: where she is and what she does, drawn where it changed. Returns how soon the next is needed (ms). */
+    const frame = (): number => {
       const now = Date.now();
       const dt = Math.min(200, Math.max(0, now - last));
       last = now;
@@ -352,44 +421,66 @@ export function Companion(props: CompanionProps) {
       const m = moodOf({ now, night, breaks: breaks.current, agentWorking: agentWorking.current, ...(lastEdit.current !== undefined ? { lastEdit: lastEdit.current } : {}), ...(outcome.current ? { lastOutcome: outcome.current } : {}) });
       moodNow.current = m;
       const places = winsRef.current.filter((w) => !w.closed).map((w) => placeOf(w, homeSelector));
-      if (!places.length) return;
+      if (!places.length) return Infinity;
       if (!roam.current) roam.current = start(places, now);
       const { goal, sticky } = goalNow(now);
       // The pointer on her where she is now (before this frame's step): she holds still for it.
       const was = at(roam.current, now), cw = cursor.current;
       const held = !!cw && !drag.current && cw.win === roam.current.win && Math.abs(cw.p.x - was.x) < SIZE.w / 2 && cw.p.y < was.y && cw.p.y > was.y - SIZE.h;
-      const ctx: Ctx = { places, goal, goalSticky: sticky, mode: m === "asleep" || m === "resting" || m === "weaving" ? "rest" : "wander", roam: s.roam, motion: animate, dodge: drag.current, cursor: cursor.current && now - cursor.current.t < CURSOR_MOVING ? cursor.current : undefined, held };
+      const cursorMoving = !!cursor.current && now - cursor.current.t < CURSOR_MOVING;
+      const ctx: Ctx = { places, goal, goalSticky: sticky, mode: m === "asleep" || m === "resting" || m === "weaving" ? "rest" : "wander", roam: s.roam, motion: animate, dodge: drag.current, cursor: cursorMoving ? cursor.current : undefined, held };
       roam.current = step(roam.current, now, dt, ctx);
       const r = roam.current;
       const w = winsRef.current.find((x) => idOf(x) === r.win) ?? window;
       if (w !== herWinRef.current) setHerWin(w);
       const p = at(r, now);
       const el = her.current;
+      let clickableAt = Infinity;
       if (el) {
-        el.style.transform = `translate(${Math.round(p.x - SIZE.w / 2)}px, ${Math.round(p.y - SIZE.h)}px)`;
-        el.dataset.act = r.act.k;
-        el.dataset.win = r.win;
-        el.dataset.mood = m;
-        el.dataset.goal = r.act.k === "point" ? r.act.key : r.act.k === "fly" && r.act.goal ? r.act.goal : "";
-        el.dataset.face = r.face === 1 ? "right" : "left";
-        el.dataset.x = String(Math.round(p.x));
-        el.dataset.y = String(Math.round(p.y));
+        const tr = `translate(${Math.round(p.x - SIZE.w / 2)}px, ${Math.round(p.y - SIZE.h)}px)`;
+        if (el.style.transform !== tr) el.style.transform = tr;
+        setData(el, "act", r.act.k);
+        setData(el, "win", r.win);
+        setData(el, "mood", m);
+        setData(el, "goal", r.act.k === "point" ? r.act.key : r.act.k === "fly" && r.act.goal ? r.act.goal : "");
+        setData(el, "face", r.face === 1 ? "right" : "left");
+        setData(el, "x", String(Math.round(p.x)));
+        setData(el, "y", String(Math.round(p.y)));
         el.classList.toggle("dragging", !!drag.current);
         // Clickable once the pointer has rested on her (CURSOR_REST); before that, presses go through her.
         const cu = cursor.current;
         const onHer = !!cu && cu.win === r.win && Math.abs(cu.p.x - p.x) < SIZE.w / 2 && cu.p.y < p.y && cu.p.y > p.y - SIZE.h;
         // Never mid-flight or mid-hop: just after stepping aside she is still under the resting pointer for a
         // moment, and a click then lands where she was, on whatever is under her (next-batch item 5).
-        el.classList.toggle("clickable", onHer && now - cu!.t >= CURSOR_REST && !drag.current && r.act.k !== "fly" && r.act.k !== "hop");
+        const rested = onHer && now - cu!.t >= CURSOR_REST;
+        el.classList.toggle("clickable", rested && !drag.current && r.act.k !== "fly" && r.act.k !== "hop");
+        if (onHer && !rested) clickableAt = cu!.t + CURSOR_REST - now;
         // Her bubble and menu stay inside the window: shifted in from the sides, below her near the top.
         const half = 135, W = w.innerWidth;
-        el.style.setProperty("--bx", `${Math.round(p.x - half < 8 ? 8 - (p.x - half) : p.x + half > W - 8 ? W - 8 - (p.x + half) : 0)}px`);
+        const bx = `${Math.round(p.x - half < 8 ? 8 - (p.x - half) : p.x + half > W - 8 ? W - 8 - (p.x + half) : 0)}px`;
+        if (el.style.getPropertyValue("--bx") !== bx) el.style.setProperty("--bx", bx);
         el.classList.toggle("below", p.y - SIZE.h < 230);
       }
-      const g = sprite.current?.getContext("2d");
-      if (g) character.draw(g, { t: animate ? now : 0, look: r.act.k, mood: m, face: r.face, night: night || skyAt(date).phase === "night", woven: woven.current, dark: darkRef.current }, animate);
+      // Her picture: drawn only when what she shows changed, or her next beat is due (and on a new canvas: she
+      // moved to another window's body).
+      const h = { t: animate ? now : 0, look: r.act.k, mood: m, face: r.face, night: night || skyAt(date).phase === "night", woven: woven.current, dark: darkRef.current };
+      const canvas = sprite.current, shown = herShown.current;
+      const key = `${h.look}|${h.mood}|${h.face}|${h.night}|${h.woven}|${h.dark}|${animate}`;
+      if (canvas && (key !== shown.key || now >= shown.at || canvas !== shown.canvas)) {
+        const g = canvas.getContext("2d");
+        if (g) character.draw(g, h, animate);
+        herShown.current = { key, at: now + (character.changesIn ? character.changesIn(h, animate) : FRAME), canvas };
+      }
       const herPlace = places.find((x) => x.id === r.win) ?? places[0]!;
-      if (character.helper) helperFrame(now, dt, herPlace, p, r.act.k === "fly" || r.act.k === "hop", night);
+      const helperNext = character.helper ? helperFrame(now, dt, herPlace, p, r.act.k === "fly" || r.act.k === "hop", night) : Infinity;
+      // When the next frame is due: every FRAME while she moves, steps aside, is dragged near or (with Wander off) a
+      // hop or spin lands; else at her next beat, the end of her stand, the pointer resting long enough to click her.
+      const a = r.act;
+      const moving = a.k === "walk" || a.k === "hop" || a.k === "fly" || a.k === "spin" || !!drag.current || cursorMoving;
+      if (moving) return FRAME;
+      const standEnds = a.k === "stand" ? a.until - now : Infinity;
+      const beat = canvas ? herShown.current.at - now : Infinity;
+      return Math.max(1, Math.min(beat, standEnds, clickableAt, helperNext));
     };
     let lastShown = "";
     const clock = () => {
@@ -402,15 +493,53 @@ export function Companion(props: CompanionProps) {
       const shown = `${breakLeft(r.state, n) ?? ""}|${r.state.suggesting ? 1 : 0}|${isNight(new Date(n), set.current) ? 1 : 0}|${moodNow.current}`;
       if (shown !== lastShown) (lastShown = shown), rerender((x) => x + 1);
     };
-    clock();
-    frame();
-    const timer = setInterval(clock, 1000);
-    const motion = setInterval(frame, 40);
+
+    // The one timer. `due` is when it fires; a wake only ever brings it closer.
+    let timer: ReturnType<typeof setTimeout> | undefined, due = Infinity, lastFrame = -Infinity, lastClock = -Infinity, stopped = false;
+    let dock: { dispose(): void } | undefined, dockOf: CompanionDock | undefined;
+    const visible = () => winsRef.current.some((x) => !x.closed && x.document.visibilityState !== "hidden");
+    const schedule = (ms: number) => {
+      if (stopped || !Number.isFinite(ms)) return;
+      const at = Date.now() + Math.max(0, ms);
+      if (timer !== undefined && at >= due) return;
+      if (timer !== undefined) clearTimeout(timer);
+      due = at;
+      timer = setTimeout(run, Math.max(0, ms));
+    };
+    const run = () => {
+      timer = undefined;
+      due = Infinity;
+      // Hidden (every window she can be in): nothing runs until one shows again (visibilitychange wakes her).
+      if (!visible()) return;
+      const n = Date.now();
+      if (n - lastClock >= CLOCK - 5) (lastClock = n), clock();
+      // The dock's layout events, once there is a dock (it comes after her first render).
+      if (api.current && api.current !== dockOf) {
+        dock?.dispose();
+        dockOf = api.current;
+        dock = dockOf.onDidLayoutChange?.(() => {
+          forgetPlaces(winsRef.current);
+          lookWins.current();
+          wake.current();
+        });
+      }
+      lookWins.current();
+      lastFrame = n;
+      const next = frame();
+      schedule(Math.min(next, lastClock + CLOCK - Date.now()));
+    };
+    wake.current = () => schedule(lastFrame + FRAME - Date.now());
+    run();
     return () => {
-      clearInterval(timer);
-      clearInterval(motion);
+      stopped = true;
+      if (timer !== undefined) clearTimeout(timer);
+      dock?.dispose();
+      wake.current = () => undefined;
     };
   }, [animate, wins]);
+  // Anything else she shows or reacts to changed (the open document, an agent or work starting, the theme, her
+  // settings, a bubble or line): a frame now, not at the next beat.
+  useEffect(() => wake.current(), [props.doc, props.docId, props.agentWorking, props.working, props.dark, props.settings, bubble, line, menu, herWin]);
   // A welcome back and a line said on a click go by themselves.
   // So does the night's "It's late" (after a while to read it): she sleeps on without a note over the work of
   // someone still working past the night hour (batch 22 e2e fixes: it sat over the part views and the board).

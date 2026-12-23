@@ -49,3 +49,29 @@ test("with only the core on, no add-on panel code is fetched", async ({ page }) 
   await page.waitForTimeout(1000);
   expect(seen).toEqual([]);
 });
+
+/**
+ * The first screen loads only what it draws (batch 41 p2, F20): the windows that load on first use (the Library with
+ * the 3D view, the plot, the simulation window, the PDF / datasheet reader, tables, the symbol editor) and the
+ * libraries only they need (three.js, uPlot, pdf.js, ZXing) are not fetched while a cell opens; the Library opens as
+ * before and its code (with the 3D view) comes then. The dev server serves modules by path (and dependencies from
+ * .vite/deps), so a request for the file is its chunk loading.
+ */
+const FIRST_USE = /\/src\/(LibraryView\.tsx|CellModel3D\.tsx|board\/scene3d\.ts|workbench\/PlotPanel\.tsx|sim\/SimulationWindow\.tsx|workbench\/PdfPanel\.tsx|table\/TableViewer\.tsx|symbol-editor\/SymbolEditorWindow\.tsx|chat\/zxing\.ts)|\/\.vite\/deps\/(three|uplot|pdfjs-dist|@zxing)/;
+
+test("the first screen fetches no code of the windows it doesn't draw; the Library loads its own when it opens", async ({ page }) => {
+  const seen: string[] = [];
+  page.on("request", (r) => {
+    if (FIRST_USE.test(r.url())) seen.push(new URL(r.url()).pathname);
+  });
+  await page.goto("/?design=fixture/rc_filter");
+  await expect(page.locator(".conn-live")).toBeVisible();
+  await expect(page.locator("canvas.viewer[data-view]").first()).toBeVisible();
+  // Give late imports a moment: nothing on the first screen asks for them.
+  await page.waitForTimeout(1000);
+  expect(seen).toEqual([]);
+
+  await page.getByRole("button", { name: "Library", exact: true }).click();
+  await expect(page.getByLabel("Library view")).toBeVisible({ timeout: 30_000 });
+  expect(seen.some((p) => p.endsWith("/LibraryView.tsx"))).toBe(true);
+});

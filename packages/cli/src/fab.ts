@@ -16,11 +16,9 @@ import { writeJlcFabPackage } from "@zhinu/server/fab";
 import { PartSearchHost } from "@zhinu/server/parts";
 import { readLayoutPath } from "@zhinu/server/layout-store";
 import { kicadFootprintReader } from "@zhinu/server/export";
+import { fabUsage, partsUsage } from "./usage.ts";
 
-export const fabUsage = `  zhinu fab jlc <board.kicad_pcb> [<out-dir>] [--keep-dnp] [--writer zhinu|kicad] [--json]   JLCPCB Gerber zip, BOM and CPL (add-on fab; --writer kicad needs kicad-cli)
-  zhinu fab write <board.kicad_pcb | layout.jsonl | views/layout | layout.json> [<out-dir>] [--json]   Gerber X2 + Excellon drill (or GDS for an IC) from Zhinü's own writers`;
-export const partsUsage = `  zhinu parts lookup <C-number | MPN | words> [--offline]   LCSC numbers, stock, JLC basic / extended
-  zhinu parts jlc-list import <file.csv> | status | clear   the JLC parts list used for basic / extended, offline`;
+export { fabUsage, partsUsage };
 
 export async function runFab(args: string[], flags: { json?: boolean; "keep-dnp"?: boolean; writer?: string }): Promise<number> {
   const [sub, pcb, out] = args;

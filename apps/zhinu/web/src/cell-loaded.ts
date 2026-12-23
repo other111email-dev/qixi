@@ -1,0 +1,29 @@
+import type { DesignSource } from "./live.ts";
+
+/**
+ * The page has the state of the cell it asks for (batch 41 z1). Side panels wait for it before their first call on
+ * an open or a switch. Kept apart from live.ts so it can be tested without a page.
+ */
+export const cellLoaded = (s: Pick<DesignSource, "project" | "projectId" | "designId">): boolean => !!s.project && (!s.projectId || s.projectId === s.designId);
+
+/**
+ * What a window says while the page moves to its cell (review rb of batch 41 z1): "Opening…", or the page's error when
+ * the open failed (a cell removed meanwhile), which would otherwise stay hidden behind "Opening…" for good.
+ */
+export const openingStatus = (pageStatus: string): string => (pageStatus.startsWith("Error") ? pageStatus : "Opening…");
+
+/**
+ * Counts what the page made by itself in place of the session's answer (batch 41 fx7): "items" (the Workspace's rows,
+ * designItems) and "files" (the Files list's Zhinü project and plain netlist). A live page waits for the session's
+ * rows and listing instead, so on a cold open both stay 0; offline they count up with each change. Kept as one
+ * performance mark per name holding the count in `detail` (the previous mark is cleared, so at most two entries
+ * ever), read by the e2e spec b41-fx7-open-work.spec.ts.
+ */
+export function countPageMade(what: "items" | "files"): void {
+  const name = `zhinu:page-made-${what}`;
+  if (typeof performance === "undefined" || !performance.mark) return;
+  const last = performance.getEntriesByName(name, "mark")[0] as PerformanceMark | undefined;
+  const n = ((last?.detail as number | undefined) ?? 0) + 1;
+  performance.clearMarks(name);
+  performance.mark(name, { detail: n });
+}

@@ -1,12 +1,14 @@
 {
   "name": "@zhinu/test-e2e",
   "version": "0.0.0",
+  "license": "AGPL-3.0-or-later",
   "private": true,
   "type": "module",
   "description": "Browser tests of the web app (Playwright, Chromium): editing, selection, explorer, proposals",
   "scripts": {
     "test:e2e": "playwright test --grep-invert @perf; a=$?; echo \"e2e: the speed tests (@perf), one worker\"; playwright test --grep @perf --workers=1 --pass-with-no-tests; b=$?; [ $a -eq 0 ] && [ $b -eq 0 ]",
     "test:e2e:perf": "playwright test --grep @perf --workers=1 --pass-with-no-tests",
+    "test:perf-gates": "playwright test -c perf/playwright.config.ts",
     "typecheck": "tsc -p tsconfig.json --noEmit"
   },
   "devDependencies": {

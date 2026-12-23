@@ -19,7 +19,8 @@ import { drawStroke } from "@qixi/workbench";
 import { blankBoard, designBoardSketch, scaleStroke, useBoardSketchInk } from "../sketch/BoardSketchInk.tsx";
 import { colors, drawSketch } from "../sketch/board-draw.ts";
 import type { OverlayView } from "./api.ts";
-import { lazy, type ReactNode, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { type ReactNode, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { lazyChunk } from "@qixi/workbench";
 import { useZhinu } from "../context.tsx";
 import { ReworkMenu, useAsBuilt } from "../AsBuiltLayer.tsx";
 import { asBuiltBoard } from "./asbuilt-board.ts";
@@ -44,6 +45,7 @@ import type { StepMatch } from "./step.ts";
 import { modelsNote, type ModelsState } from "./models3d.ts";
 import { ExportForm } from "../Interop.tsx";
 import { removeLayout } from "../remove-views.ts";
+import { cellLoaded } from "../live.ts";
 
 const BG_2D = "#16181c";
 /** Where the shown board came from (D0071): probes and selections only line up with the design's own board. */
@@ -82,11 +84,11 @@ function drawGrid(ctx: CanvasRenderingContext2D, v: OverlayView) {
   ctx.restore();
 }
 // three.js loads with the first 3D view, not with the app.
-const Board3D = lazy(() => import("./Board3D.tsx").then((m) => ({ default: m.Board3D })));
+const Board3D = lazyChunk(() => import("./Board3D.tsx"), "Board3D");
 // Zhinü's own layout editor (D0260, layout add-on): loads when the design has its own board.
 // The layout review in Checks (e7) and the editor's store are the layout add-on's: loaded with it, not at start.
-const LayoutReviewChecks = lazy(() => import("./layout/rules-review.tsx").then((m) => ({ default: m.LayoutReviewChecks })));
-const LayoutEditor = lazy(() => import("./layout/LayoutEditor.tsx").then((m) => ({ default: m.LayoutEditor })));
+const LayoutReviewChecks = lazyChunk(() => import("./layout/rules-review.tsx"), "LayoutReviewChecks");
+const LayoutEditor = lazyChunk(() => import("./layout/LayoutEditor.tsx"), "LayoutEditor");
 
 /**
  * A board panel. The main one ("board") shows the open design's board and is
@@ -141,7 +143,7 @@ function BoardPanelBody({ viewer, main, onTitle, row, prefs }: { viewer: BoardVi
   const board = s.board;
   // A configurable cell (Qixi Q0007): the row its pill shows leaves some parts unfitted; their footprints stay,
   // marked DNP (a cross in 2D, left out of the 3D view), like KiCad's DNP footprints.
-  const cellTable = useCellRows(z.src.client, z.src.designId);
+  const cellTable = useCellRows(z.src.client, cellLoaded(z.src) ? z.src.designId : "");
   const unfitted = useMemo(() => (cellTable.table ? unfittedRefs(cellTable.table, cellTable.row) : new Set<string>()), [cellTable.table, cellTable.row]);
   const shown = useMemo(() => (board && unfitted.size ? { ...board, footprints: board.footprints.map((f) => (unfitted.has(f.refdes) && !f.dnp ? { ...f, dnp: true } : f)) } : board), [board, unfitted]);
   const [mode, setMode] = useState<"2d" | "3d">("2d");

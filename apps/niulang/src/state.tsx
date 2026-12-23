@@ -4,18 +4,21 @@
  * calls. Every change goes through `niulang.*` methods of the session (D0008, D0017); this only holds view
  * state. The windows (panels.tsx) read it from context.
  */
+import { valueStore } from "./view-stores.ts";
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import type { AcrossAnswer, AssemblyView, BodyTreeView, ClashReport, Corner, ExplodedView, FitReport, Interface, ItemView, Methods, Transform, Vec3 } from "@niulang/core";
 import type { NiulangCall } from "@niulang/kb/tools";
 import type { Actor } from "@zhinu/core";
 import { applyDir, applyPoint, boardToItem } from "./frames.ts";
-import { niulangCall, type NiulangClient } from "./session.ts";
+import { firstDrawn, niulangCall, type NiulangClient } from "./session.ts";
 import { useMateState } from "./mate-state.ts";
 import { useDrawState } from "./draw-model.tsx";
 import { useDriveState } from "./drive-panel.tsx";
 import { relatedItems } from "./item-sections.ts";
+import { listMayChange } from "./list-changes.ts";
 import { SHEET_FEATURES } from "./icons.tsx";
 import type { BodySpec, Hit, HoleSpec, PlateSpec, Viewer } from "./viewer.ts";
+import { noteMeshes } from "./meshes-known.ts";
 
 export type ItemRow = Methods["items.list"]["result"][number];
 export interface Inst { id: string; alias: string; transform: Transform; view: ItemView; /** One of the assembly cell's own bodies; supplied with the cell (Niulang 0229). */ body?: string; supplied?: boolean }
@@ -83,7 +86,8 @@ export function useAppState(client: NiulangClient, me: Actor, dark: boolean) {
   }, fail), [call, fail, itemsLoaded]);
   useEffect(() => { void loadItems(); }, []);
   // Outside changes (Niulang D0052): the list is read again; each window reads its own cell again (useCellState).
-  useEffect(() => client.on("kbChanged", () => { void loadItems(); }), [client, loadItems]);
+  // Only a change that can change the list (batch 41 v1, list-changes.ts): an edit inside a part leaves it.
+  useEffect(() => client.on("kbChanged", (c) => { if (listMayChange(c, itemsRef.current)) void loadItems(); }), [client, loadItems]);
   const dismissArrived = useCallback((id: string) => setArrived((a) => a.filter((x) => x !== id)), []);
   // Cells seen to be sheet metal (their features read in some window): the Workspace draws them 🥫 (d10).
   const [sheetMetal, setSheetMetal] = useState<ReadonlySet<string>>(() => new Set());
@@ -113,7 +117,10 @@ export function useCellState(app: AppState, slot: CellSlot) {
 
   const [seeThrough, setSeeThrough] = useState(true);
   const [hidden, setHidden] = useState<string[]>([]);
-  const [hover, setHover] = useState<{ hit: Hit; x: number; y: number }>();
+  // What's under the pointer in the 3D view: its own store, not state of the page, so a hover re-renders only what
+  // shows it (batch 41 r1, view-stores.ts); read it with useValue(s.hover).
+  const hover = useRef(valueStore<{ hit: Hit; x: number; y: number } | undefined>(undefined)).current;
+  const setHover = hover.set;
   const [picked, setPicked] = useState<{ body: string; faces: number[] }>();
   // Corners in the selection (Shift+click adds, with the faces), batch 18 item 5.
   const [corners, setCorners] = useState<PickedCorner[]>([]);
@@ -156,24 +163,21 @@ export function useCellState(app: AppState, slot: CellSlot) {
   // assembly.jsonl changes the file without changing the shapes.
   const reload = useCallback(async (id: string, opts: { quiet?: boolean } = {}) => {
     const n = ++reads.current;
-    const row = itemsRef.current.find((i) => i.id === id);
-    if (!row) throw new Error(`There is no cell "${id}" in the knowledge base.`);
-    if (row.cellKind === "assembly") {
-      const picked = rowOf.current.get(id);
-      const a: AssemblyView = await call("assembly.get", { item: id, ...(picked ? { row: picked } : {}) });
-      if (wanted.current !== id || n !== reads.current) return;
+    // One call (batch 41 v1, niulang.open): the cell, its bodies' feature trees (no body.get, none for an imported STEP)
+    // or an assembly with its sub-assemblies followed on the server, so no level is found and asked for again.
+    const picked = rowOf.current.get(id);
+    const o = await call("open", { item: id, ...(picked ? { row: picked } : {}) });
+    noteMeshes(o.meshes); // the 3D view fetches these meshes, not the STEPs (batch 41 m1)
+    if (wanted.current !== id || n !== reads.current) return;
+    if (o.kind === "assembly" && o.assembly) {
+      const a = o.assembly;
       const next: Model = { kind: "assembly", id, title: a.item.title, instances: a.instances, interfaces: a.interfaces, ...(a.exploded ? { exploded: a.exploded } : {}), ...(a.row ? { row: { row: a.row.row, rows: a.row.rows } } : {}), ...(a.rowError ? { rowError: a.rowError } : {}), ...(a.routes?.length ? { routes: a.routes } : {}) };
       if (opts.quiet && sameShown(next, modelRef.current)) return;
       setModel(next);
       setTrees({});
     } else {
-      const v = await call("item.get", { item: id });
-      // Bodies made by features have a tree; a STEP someone imported has none (body.get says so: skipped).
-      const got: Record<string, BodyTreeView> = {};
-      for (const b of v.bodies) {
-        try { got[b.body.id] = await call("body.get", { body: b.body.id }); } catch { /* no features: an imported STEP */ }
-      }
-      if (wanted.current !== id || n !== reads.current) return;
+      const v = o.item!;
+      const got: Record<string, BodyTreeView> = o.trees;
       const next: Model = { kind: "item", id, title: v.item.title, instances: [{ id: "self", alias: v.item.title, transform: IDENTITY, view: v }], interfaces: [] };
       if (opts.quiet && sameShown(next, modelRef.current) && sameShown(got, treesRef.current)) return;
       setModel(next);
@@ -181,12 +185,17 @@ export function useCellState(app: AppState, slot: CellSlot) {
     }
   }, [call]);
 
-  // Open an item: fresh view state, and every window on it.
+  // Open an item: fresh view state, and every window on it. The open goes at once, with the list of cells (batch 41
+  // v1: one wave, not two): the server says what kind of cell it is. Once the list is in, a cell that isn't there says so.
   const selKind = items.find((i) => i.id === selected)?.cellKind;
+  const started = useRef<string>(undefined);
   useEffect(() => {
     wanted.current = selected;
-    if (!selected) { setModel(undefined); setOpening(undefined); return; }
-    if (!itemsLoaded) return;
+    if (!selected) { started.current = undefined; setModel(undefined); setOpening(undefined); if (slot.url) firstDrawn(); return; }
+    if (itemsLoaded && !selKind) { started.current = undefined; setOpening({ id: selected, state: "missing" }); if (slot.url) firstDrawn(); return; }
+    // The open sent before the list came (the same cell): nothing more to do.
+    if (started.current === selected) return;
+    started.current = selected;
     setModel(undefined); setTrees({}); setFeature(undefined); setCard(undefined); setPicked(undefined); setCorners([]); setFocusRef(undefined); setAcross(undefined); setProposals(undefined); setFit(undefined); setClash(undefined); setFinding(undefined); setHidden([]);
     if (slot.url) {
       const u = new URL(location.href);
@@ -195,12 +204,16 @@ export function useCellState(app: AppState, slot: CellSlot) {
         history.pushState(null, "", u);
       }
     }
-    if (!selKind) { setOpening({ id: selected, state: "missing" }); return; }
     setOpening({ id: selected, state: "opening" });
     setBusy("Opening…");
-    reload(selected).then(
-      () => { if (wanted.current === selected) setOpening(undefined); },
-      (e: unknown) => { if (wanted.current === selected) setOpening({ id: selected, state: "failed", text: e instanceof Error ? e.message : String(e) }); },
+    const id = selected;
+    reload(id).then(
+      () => { if (wanted.current === id) setOpening(undefined); if (slot.url && !viewer.current) firstDrawn(); },
+      (e: unknown) => {
+        if (slot.url) firstDrawn();
+        // A cell found missing by the list meanwhile stays "missing" (started was cleared).
+        if (wanted.current === id && started.current === id) { started.current = undefined; setOpening({ id, state: "failed", text: e instanceof Error ? e.message : String(e) }); }
+      },
     ).finally(() => setBusy((b) => (b === "Opening…" ? undefined : b)));
   }, [selected, selKind, itemsLoaded]);
 

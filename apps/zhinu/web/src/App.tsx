@@ -5,7 +5,6 @@
  * (other monitors). dockview (MIT) handles the layout.
  */
 import { useLibraryFromUrl } from "./library-cells.ts";
-import { WhiteboardPanel } from "./sketch/WhiteboardPanel.tsx";
 import { agentInkView, inkPlayback, onOpenHotkeyIndex, pressKey, registerCommands, registerOtherAppCommand, setKeyStripHidden, settingsCommands, settingsSection } from "@qixi/workbench";
 import { schematicCommands } from "./schematic-commands.ts";
 import { AddCell } from "./AddCell.tsx";
@@ -22,50 +21,38 @@ import {
   type AddPanelPositionOptions,
 } from "dockview-react";
 import "dockview-react/dist/styles/dockview.css";
-import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { Suspense, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { createPortal } from "react-dom";
 import { TrashDialog } from "./TrashDialog.tsx";
 import { useExplorerReveal } from "./explorer-reveal.ts";
 import { CALL_EVENT, Companion } from "./companion/ZhinuCompanion.tsx";
-import { SimulationWindow } from "./sim/SimulationWindow.tsx";
-import { ChatPanel } from "./ChatPanel.tsx";
 import { ADDON_PANELS } from "./addon-panels.tsx";
-import { SettingsPanel } from "./SettingsPanel.tsx";
-import { type LibraryRequest, LibraryView, openLibrary } from "./LibraryView.tsx";
-import { type SymbolEditorRequest, SymbolEditorWindow } from "./symbol-editor/SymbolEditorWindow.tsx";
-import { CodeView } from "./CodeView.tsx";
-import { TechnologyUpdate } from "./TechnologyUpdate.tsx";
+import { type LibraryRequest, openLibrary } from "./library-open.ts";
+import type { SymbolEditorRequest } from "./symbol-editor/open.ts";
 import { isMarkdownFile, type MarkdownMode, MarkdownToggle, MarkdownView, showLink } from "./MarkdownView.tsx";
 import { folderFileOf, GROUPS, useZhinu, ZhinuProvider } from "./context.tsx";
 import { ItemsPanel } from "./ItemsPanel.tsx";
-import { ExportWizard, ImportWizard } from "./Interop.tsx";
 import { HotkeyHelp } from "./HotkeyHelp.tsx";
 import { FindDialog } from "./FindDialog.tsx";
 import { type DeleteTarget, Explorer, type FileEntry, isBoardFile, type MenuItem, type OpenAs, sheetDefault, sheetPlace } from "@qixi/workbench";
-import { SimFileEditor } from "./sim/SimFileEditor.tsx";
 import { boardViewer, viewerFor } from "./board/api.ts";
 import { fromBase64 } from "./board/open-files.ts";
-import { importBoardFiles } from "@zhinu/kicad-io";
 import { SchematicPanel } from "./SchematicPanel.tsx";
-import { BoardPanel, type BoardWindowPrefs } from "./board/index.ts";
+import type { BoardWindowPrefs } from "./board/index.ts";
 import { ensureDesignBoard, useDesignBoard } from "./board/design-board.ts";
 import { barActions, CellScope, openWindows, useOpenWindows } from "./cell-scope.tsx";
 import { chatStore } from "./chat-host.ts";
-import { LayoutWindow } from "./board/board-window.tsx";
 import { useFrontViewOnly, views } from "./views.ts";
 import { installAppKeys, setAppKeys } from "./app-keys.ts";
 import { openFind } from "./FindDialog.tsx";
 import { runInChat } from "./chat-queue.ts";
 import { can, roleOf } from "./role.ts";
 import { cellInkFileName, isJsonlFile, jsonlToMarkdown, plotOpenWhy, tabForFile } from "@zhinu/core";
-import { BrowserPanel } from "./workbench/BrowserPanel.tsx";
-import { PdfPanel } from "./workbench/PdfPanel.tsx";
-import { PlotPanel } from "./workbench/PlotPanel.tsx";
 import { PointsHere } from "./PointsHere.tsx";
-import { TableViewer, tableTitleOf } from "./table/TableViewer.tsx";
+import { tableTitleOf } from "./table/table-title.ts";
 import { inDesktopApp, nameOf, type OpenTab, openLocalFile, openTab, panelIdOf, pasteProductLink, readText, takeSharedLink } from "./workbench/tabs.ts";
 import { webInstead } from "./workbench/web-links.tsx";
-import { KNOWLEDGE_EVENT, KnowledgePanel } from "./KnowledgePanel.tsx";
+import { KNOWLEDGE_EVENT } from "./knowledge-open.ts";
 import type { KnowledgeTarget } from "@qixi/workbench";
 import { CHAT_PANEL, drawMode, FilesWindow, filesWindow, keptChatWidth, narrowWindow, rememberedChatWidth, useLeavesMarker, setUpWindow, setUpWindows, ShellBar, useDrawing, windowActions, WindowTab, type WindowSetup } from "@qixi/workbench";
 import { type DeletePlace, OpenDialog, PanelInkTarget, useExplorerDelete } from "@qixi/workbench";
@@ -76,6 +63,31 @@ import { needsOf, noteOf, planStepWindows, stepWindows, windowsNow } from "./ste
 import { useSimDecor } from "./sim/explorer.ts";
 import type { ToastAction } from "./undo-note.ts";
 import { DOCK_APP, dockMemoryOn, layoutToRestore, savableLayout, saveLayoutPatch } from "./dock-memory.ts";
+import { lazyChunk, lazyPanel } from "@qixi/workbench";
+// Notes a person's open gestures from the start, for the Plot that loads later (plot-gestures.ts).
+import "./workbench/plot-gestures.ts";
+
+// Windows whose code loads the first time they open (batch 41 p2, F20): the first screen carries only what it draws.
+// The 3D view comes with the Library and the layout; the plot (uPlot, KaTeX), the simulation window, chat, the
+// datasheet / PDF reader, tables, whiteboards and the symbol editor are each their own chunk.
+const WhiteboardPanel = lazyPanel(() => import("./sketch/WhiteboardPanel.tsx"), "WhiteboardPanel");
+const SimulationWindow = lazyPanel(() => import("./sim/SimulationWindow.tsx"), "SimulationWindow");
+const ChatPanel = lazyPanel(() => import("./ChatPanel.tsx"), "ChatPanel");
+const SettingsPanel = lazyPanel(() => import("./SettingsPanel.tsx"), "SettingsPanel");
+const LibraryView = lazyPanel(() => import("./LibraryView.tsx"), "LibraryView");
+const SymbolEditorWindow = lazyPanel(() => import("./symbol-editor/SymbolEditorWindow.tsx"), "SymbolEditorWindow");
+const CodeView = lazyPanel(() => import("./CodeView.tsx"), "CodeView");
+const TechnologyUpdate = lazyPanel(() => import("./TechnologyUpdate.tsx"), "TechnologyUpdate");
+const ExportWizard = lazyPanel(() => import("./Interop.tsx"), "ExportWizard", null);
+const ImportWizard = lazyPanel(() => import("./Interop.tsx"), "ImportWizard", null);
+const SimFileEditor = lazyPanel(() => import("./sim/SimFileEditor.tsx"), "SimFileEditor");
+const BoardPanel = lazyPanel(() => import("./board/index.ts"), "BoardPanel");
+const LayoutWindow = lazyPanel(() => import("./board/board-window.tsx"), "LayoutWindow");
+const BrowserPanel = lazyPanel(() => import("./workbench/BrowserPanel.tsx"), "BrowserPanel");
+const PdfPanel = lazyPanel(() => import("./workbench/PdfPanel.tsx"), "PdfPanel");
+const PlotPanel = lazyPanel(() => import("./workbench/PlotPanel.tsx"), "PlotPanel");
+const TableViewer = lazyPanel(() => import("./table/TableViewer.tsx"), "TableViewer");
+const KnowledgePanel = lazyPanel(() => import("./KnowledgePanel.tsx"), "KnowledgePanel");
 
 /** `lines`: 0-based first and last line to highlight (D0142: an agent pointing at lines). */
 type FileParams = { fileId: string; line?: number; key?: number; lines?: [number, number] };
@@ -118,9 +130,10 @@ function ExplorerPanel({ containerApi }: IDockviewPanelProps) {
         ? client.call("folder.readBytes", { dir, path }).then((r) => fromBase64(r.base64))
         : client.call("files.read", { root: root as "design" | "source" | "workspace", path: rest.join(":") }).then((r) => new TextEncoder().encode(r.text));
       return void ready
-        .then(() => (!f.folder && designs() ? boardViewer.reveal() : bytes().then((data) => {
+        .then(() => (!f.folder && designs() ? boardViewer.reveal() : bytes().then(async (data) => {
           const name = path.split("/").pop()!;
-          const { board } = importBoardFiles([{ name, data }]);
+          // The KiCad board reader loads with the first board file opened (batch 41 p2).
+          const { board } = (await import("@zhinu/kicad-io")).importBoardFiles([{ name, data }]);
           if (!board) throw new Error(`${name} isn't a board`);
           viewerFor(`board-${Date.now().toString(36)}`).openBoard(board, { from: "file", title: name });
         })))
@@ -305,7 +318,7 @@ function SchematicWindow(p: IDockviewPanelProps<CellParams>) {
 }
 
 // The layout add-on's settings form (e7): its chunk loads on the first "zhinu-layout-settings" ask, not at start (D0152).
-const LayoutSettingsHost = lazy(() => import("./board/layout/LayoutSettings.tsx").then((m) => ({ default: m.LayoutSettingsHost })));
+const LayoutSettingsHost = lazyChunk(() => import("./board/layout/LayoutSettings.tsx"), "LayoutSettingsHost");
 const rawComponents = {
   // The Files window (batch 25 c16, D0462): one window, its tabs Workspace and Files (in its bar, @qixi/workbench WindowTab).
   explorer: (p: IDockviewPanelProps) => <FilesWindow workspace={<ItemsPanel />} files={<ExplorerPanel {...p} />} />,

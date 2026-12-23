@@ -38,7 +38,93 @@ function grid(g: CanvasRenderingContext2D, cells: (string | undefined)[][], x0: 
   for (let y = 0; y < cells.length; y++) for (let x = 0; x < cells[y]!.length; x++) if (cells[y]![x]) px(g, x0 + x, y0 + y, cells[y]![x]!);
 }
 
-export const sprite = (g: CanvasRenderingContext2D, s: Sprite, x0: number, y0: number, over: Px[] = [], outline?: string) => grid(g, compose(s, over, outline), x0, y0);
+/**
+ * A sprite with its overlays and outline, drawn once into a small bitmap and then copied with one `drawImage`
+ * (batch 41 p1, F19: one `fillRect` per pixel every 40 ms was most of an idle page's CPU). The pixels are the
+ * same: whole-pixel offsets, no smoothing, and the bitmap is filled with the same `fillRect` calls once.
+ *
+ * Cache rule (docs/batch-41.md, Items):
+ * - **bound:** at most SPRITE_CACHE_MAX bitmaps. The poses are a fixed set. Drawing every look × mood × face ×
+ *   night × dark every 10 ms over 8.4 s made 41 bitmaps for Zhinü, 32 for Niulang's boy and 6 for the ox (batch 41
+ *   p1's report); the most there could be is Zhinü's 2 ribbons × 8 arms × 5 faces × 4 feet = 320 and 3 magpies.
+ *   512 is above both; scene.test.ts checks every pose stays under it. A bitmap is at most 30 × 24 px (2.9 KB of
+ *   pixels), so the bound is under 1.5 MB.
+ * - **cleanup:** over the bound, the whole cache is dropped and refills as she's drawn (never in practice).
+ * - **who may delete it:** anything; it's in memory only and rebuilt on the next draw.
+ * Where no canvas can be made (tests without a DOM), it draws pixel by pixel as before.
+ */
+export const SPRITE_CACHE_MAX = 512;
+type Bitmap = HTMLCanvasElement | OffscreenCanvas;
+let bitmaps = new WeakMap<Sprite, Map<string, Bitmap>>();
+let bitmapCount = 0;
+/** How many bitmaps are cached now (for the bound's test). */
+export const spriteCacheSize = () => bitmapCount;
+/** Drop the cache (tests; safe any time). */
+export function clearSpriteCache() {
+  bitmaps = new WeakMap();
+  bitmapCount = 0;
+}
+function newBitmap(w: number, h: number): Bitmap | undefined {
+  if (typeof OffscreenCanvas === "function") return new OffscreenCanvas(w, h);
+  if (typeof document !== "undefined") return Object.assign(document.createElement("canvas"), { width: w, height: h });
+  return undefined;
+}
+const keyOf = (over: Px[], outline?: string) => `${outline ?? ""}|${over.map((p) => p.join(",")).join(";")}`;
+/** The bitmap of a sprite with these overlays and outline (made once), or undefined where no canvas can be made. */
+export function spriteBitmap(s: Sprite, over: Px[] = [], outline?: string): Bitmap | undefined {
+  let per = bitmaps.get(s);
+  const key = keyOf(over, outline);
+  const hit = per?.get(key);
+  if (hit) return hit;
+  const cells = compose(s, over, outline);
+  const b = newBitmap(cells[0]?.length ?? 0, cells.length);
+  const g = b?.getContext("2d") as CanvasRenderingContext2D | null | undefined;
+  if (!b || !g) return undefined;
+  grid(g, cells, 0, 0);
+  if (bitmapCount >= SPRITE_CACHE_MAX) clearSpriteCache(), (per = undefined);
+  if (!per) bitmaps.set(s, (per = new Map()));
+  per.set(key, b);
+  bitmapCount++;
+  return b;
+}
+export const sprite = (g: CanvasRenderingContext2D, s: Sprite, x0: number, y0: number, over: Px[] = [], outline?: string) => {
+  const b = spriteBitmap(s, over, outline);
+  if (b) {
+    try {
+      g.drawImage(b, Math.round(x0), Math.round(y0));
+      return;
+    } catch {
+      // A canvas from another window's realm it can't take: pixel by pixel, as before.
+    }
+  }
+  grid(g, compose(s, over, outline), x0, y0);
+};
+
+/**
+ * How long (ms from `h.t`) her drawing stays the same: until the next beat of what she's doing (the walk's step,
+ * the ribbon's sway, a blink, the magpie's flap, the z's, the thought dots, the loom's shuttle, a spin's turn).
+ * Infinity without animation. Both characters' drawings use these beats (drawZhinu, characters/niulang.ts drawBoy):
+ * the companion draws again only then, or when something else she shows changes (batch 41 p1).
+ */
+export function herChangesIn(h: Her, animate: boolean): number {
+  if (!animate) return Infinity;
+  const t = h.t;
+  const until = (p: number, offset = 0) => p - ((((t - offset) % p) + p) % p);
+  const flying = h.look === "fly";
+  const asleep = h.mood === "asleep" || h.mood === "dozing";
+  let n = Math.min(until(4200), until(4200, 160)); // a blink starts and ends
+  n = Math.min(n, until(flying ? 200 : 700)); // the ribbon's sway (Zhinü)
+  if (h.look === "walk" || h.mood === "weaving" || h.mood === "cheering") n = Math.min(n, until(300));
+  if (h.look === "spin") n = Math.min(n, until(110));
+  if (flying || h.look === "hop" || h.look === "spin" || h.mood === "cheering") n = Math.min(n, until(180));
+  if (asleep) n = Math.min(n, until(800));
+  if (h.mood === "thinking") n = Math.min(n, until(400));
+  if (h.mood === "weaving") n = Math.min(n, until(250));
+  return Math.max(1, n);
+}
+
+/** The same for a helper (the ox): its step while walking; lying down it doesn't change. */
+export const helperChangesIn = (t: number, walking: boolean, animate: boolean, period = 280) => (animate && walking ? Math.max(1, period - (((t % period) + period) % period)) : Infinity);
 
 /** Mix two #rrggbb colours. */
 function mix(a: string, b: string, t: number): string {

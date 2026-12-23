@@ -15,7 +15,7 @@ import { useEffect, useRef, useState } from "react";
 import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { nearestSnap, type SnapPoint } from "@niulang/core";
-import { readStep } from "@qixi/step";
+import { decodeStepMesh, meshMagic, readStep } from "@qixi/step";
 import { useNiulang } from "./state.tsx";
 import { ViewCube, viewDir } from "./view-cube.ts";
 
@@ -385,10 +385,12 @@ function StepPreview({ file }: { file: string }) {
     setState("loading");
     void (async () => {
       try {
-        const r = await client.call("footprint.model", { path: file });
+        // Its mesh, made on the server (batch 41 m1); a STEP only when the server couldn't mesh it.
+        const r = await client.call("footprint.model", { path: file, mesh: true });
         if (!r.found) throw new Error(r.reason);
-        const bin = atob(r.base64);
-        const step = await readStep(Uint8Array.from(bin, (c) => c.charCodeAt(0)));
+        const bin = atob(r.mesh ?? r.base64 ?? "");
+        const bytes = Uint8Array.from(bin, (c) => c.charCodeAt(0));
+        const step = meshMagic(bytes) ? decodeStepMesh(bytes).result : await readStep(bytes);
         if (!live) return;
         const css = getComputedStyle(el);
         const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, preserveDrawingBuffer: true });

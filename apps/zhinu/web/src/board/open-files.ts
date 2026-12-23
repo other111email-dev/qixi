@@ -3,7 +3,6 @@
  * import them the same way the server does (`importBoardFiles`, D0071).
  */
 import type { Board } from "@zhinu/board";
-import { importBoardFiles } from "@zhinu/kicad-io";
 
 export interface Opened {
   board?: Board;
@@ -14,6 +13,8 @@ export const readFiles = (files: File[]): Promise<{ name: string; data: Uint8Arr
   Promise.all(files.map(async (f) => ({ name: f.name, data: new Uint8Array(await f.arrayBuffer()) })));
 
 export async function readBoardFiles(files: File[]): Promise<Opened> {
+  // The KiCad readers load with the first board opened (batch 41 p2, F20).
+  const { importBoardFiles } = await import("@zhinu/kicad-io");
   return importBoardFiles(await readFiles(files));
 }
 

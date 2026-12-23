@@ -155,4 +155,25 @@ describe("kept measurements follow the design", () => {
     expect(dep.value).toBeCloseTo(45, 3);
     b.close();
   }, 120_000);
+
+  it("a measurement from a kept one, while another item's measurements are asked for at once, finds its source (batch 41 rn)", async () => {
+    // `measure` read the kept measurements it uses from the folder last measured by any call; a measurements.get of
+    // another item between its two targets sent it to that item's folder ("the measurement … was removed").
+    const b = await join_(url, ben);
+    const other = "kept-other";
+    const { id: _i, kind: _k, schemaVersion: _v, ...square } = rectangleSketch({ id: "s", width: 10, height: 10, plane: xy });
+    await b.call("niulang.feature.add", { item: other, itemTitle: "Other cube", feature: { feature: "pad", title: "Cube", sketch: square, length: 10 } });
+    const x = (await b.call("niulang.measure", { item, a: { point: [0, 0, 0] }, b: { point: [0, 0, 20] }, show: true })).kept!;
+    for (let i = 0; i < 6; i++) {
+      const [m] = await Promise.all([
+        // A face first (it waits for the STEP's faces), then the kept line: the other item's call runs in between.
+        b.call("niulang.measure", { item, a: { ref: ref(/cube.*(end|top)/i).id }, b: { measure: x.id } }),
+        b.call("niulang.measurements.get", { item: other }),
+        b.call("niulang.measurements.get", { item: other }),
+      ]);
+      expect(m.kind).toBeDefined();
+    }
+    await b.call("niulang.measurements.clear", { item });
+    b.close();
+  }, 120_000);
 });

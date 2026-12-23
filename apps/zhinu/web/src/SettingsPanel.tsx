@@ -5,7 +5,8 @@
  */
 import { ACTIONS_OF, type Actor, defaultsPatch, keymapOf, keymapPatch, overridesOf, SIM_KEEP_RAW_DEFAULT } from "@zhinu/core";
 import { currentSituation, HotkeyTable, PlotSection, ScopeBadge, Setting, SettingsWindow, sharedSections, type SharedSectionsOptions } from "@qixi/workbench";
-import { lazy, Suspense, useState } from "react";
+import { Suspense, useState } from "react";
+import { lazyChunk } from "@qixi/workbench";
 import { useZhinu } from "./context.tsx";
 import { type PinEnds, pinEnds } from "./pin-marks.ts";
 import { PartsPolicySection } from "./PartsPolicyPanel.tsx";
@@ -14,7 +15,7 @@ import { SymbolStyleSettings } from "./SymbolStyleSettings.tsx";
 import { PythonSettings } from "./PythonSettings.tsx";
 
 /** The session map is the "session" add-on's code (D0127, D0152): it loads when its Settings section opens, not at startup. */
-const SessionMapPanel = lazy(async () => ({ default: (await import("./SessionMapPanel.tsx")).SessionMapPanel }));
+const SessionMapPanel = lazyChunk(() => import("./SessionMapPanel.tsx"), "SessionMapPanel");
 
 const toast = (text: string) => window.dispatchEvent(new CustomEvent("zhinu-toast", { detail: text }));
 

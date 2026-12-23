@@ -89,11 +89,18 @@ export class ViewCube {
   }
 
   private build() {
+    // Built again on a theme change: the old pieces' buffers and materials go (batch 41 r1).
+    this.scene.traverse((o) => {
+      const m = o as THREE.Mesh;
+      m.geometry?.dispose();
+      for (const x of Array.isArray(m.material) ? m.material : m.material ? [m.material] : []) { (x as THREE.MeshBasicMaterial).map?.dispose(); x.dispose(); }
+    });
     this.scene.clear();
     this.pieces = [];
     const win = this.win;
     const font = win.getComputedStyle(win.document.body).fontFamily || "sans-serif";
     const ink = css(win, "--fg", "#2a2420");
+    const outline: number[] = [];
     for (const t of cubeTargets()) {
       const g = new THREE.BufferGeometry();
       const p = t.pts;
@@ -106,11 +113,13 @@ export class ViewCube {
       if (t.kind === "face") mesh.userData.label = CUBE_WORDS[FACES.find((x) => x.n.join(",") === t.key)!.label];
       this.pieces.push(mesh);
       this.scene.add(mesh);
-      // A thin outline round each piece, so the chamfer reads as separate targets.
-      const loop = new THREE.LineLoop(new THREE.BufferGeometry().setFromPoints(p.map((q) => new THREE.Vector3(...q).multiplyScalar(1.001))), new THREE.LineBasicMaterial({ color: css(win, "--border", "#ead8b6") }));
-      loop.raycast = () => undefined;
-      this.scene.add(loop);
+      // A thin outline round each piece, so the chamfer reads as separate targets (all 26 in one line object below).
+      p.forEach((q, i) => outline.push(...q.map((x) => x * 1.001), ...p[(i + 1) % p.length]!.map((x) => x * 1.001)));
     }
+    // One draw for every piece's outline (batch 41 r1: 26 loops were 26 draw calls a frame).
+    const lines = new THREE.LineSegments(new THREE.BufferGeometry().setAttribute("position", new THREE.Float32BufferAttribute(outline, 3)), new THREE.LineBasicMaterial({ color: css(win, "--border", "#ead8b6") }));
+    lines.raycast = () => undefined;
+    this.scene.add(lines);
     // X / Y / Z from the block's front-left-bottom corner (red / green / blue), z up as Niulang's frame.
     const o = new THREE.Vector3(-1.08, -1.08, -1.08);
     const axes: [string, Vec3, string, string][] = [["X", [1, 0, 0], "--axis-x", "#c8402f"], ["Y", [0, 1, 0], "--axis-y", "#5f8f35"], ["Z", [0, 0, 1], "--axis-z", "#3d6fb5"]];

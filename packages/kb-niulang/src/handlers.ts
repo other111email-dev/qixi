@@ -14,8 +14,10 @@ import { type CellContext, findCell, libraryAdd, libraryUses, ownCellsText, plac
 import { type Actor, STANDARD_HARDWARE_LIBRARY } from "@zhinu/core";
 import { createHash } from "node:crypto";
 import { type Dirent, existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
-import { basename, dirname, join, resolve } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { measureHandlers } from "./measure.ts";
+import { openHandler } from "./open.ts";
+import { ensureStepMesh } from "@zhinu/server/step-mesh";
 import { cellFileAt, viewFileIn } from "./cell-files.ts";
 import { buildsPathOf, isView3dFile, writeViewNodes } from "./view-store.ts";
 import { loadFont } from "./fonts.ts";
@@ -62,13 +64,13 @@ import {
 } from "@niulang/core";
 import { knowledgeWritePath, type Writer } from "@zhinu/kb";
 import { agentEditsDefault } from "@zhinu/core";
-import { listProjects, readCellTableText, writeNode, writeNodes } from "@zhinu/kb-host";
+import { holdIndexSaves, listProjects, readCellTableText, writeNode, writeNodes } from "@zhinu/kb-host";
 import { parseCellTable, pickRow, rowChoices } from "@zhinu/core";
 import { BodyNotFound, bodyCommands, paramValues, stepsOf } from "./body.ts";
 import { outputsCommands } from "./outputs.ts";
 import { bodyColoursOf, colourCommands } from "./colours.ts";
 import { boardView } from "./board.ts";
-import { heightClaims, type NiulangData, openNiulangKb, refUsers, sideAbout } from "./kb.ts";
+import { heightClaims, loadNiulang, type NiulangData, openNiulangKb, refUsers, sideAbout } from "./kb.ts";
 import { drawHandlers } from "./draw.ts";
 import { intentHandlers } from "./intent.ts";
 import { mateHandlers } from "./mates.ts";
@@ -80,6 +82,7 @@ import { sheetCommands } from "./sheet.ts";
 import { explodeHandlers, readExploded } from "./explode.ts";
 import { hashBytes, readStep } from "./step.ts";
 import { niulangFeaturesFor } from "./features.ts";
+import { NIULANG_READS, NIULANG_WRITERS, writes } from "./kept.ts";
 import { bomOf } from "@niulang/core";
 import { journalFor, replyOf, trackHandlers } from "./undo.ts";
 import { reviewHandlers } from "./review.ts";
@@ -160,11 +163,37 @@ export function cellViewFolders(root: string, dir: string): string[] {
 }
 
 /**
+ * Folders of `_kb/` (and of `_kb/local/`, Qixi Q0005) that `treeSignature` doesn't walk (batch 41 n1): the engine's own
+ * index, which opening rewrites (it is made from the rest), and what is never part of the knowledge base: migration
+ * backups (679 of Ben's 1,630 files), the trash, write metrics, migration logs. The knowledge base engine ignores them
+ * too (`isIgnored`, packages/kb), so nothing Niulang reads is in them. `_kb/local/cells.json` (machine paths, read by
+ * kb.ts) is a file, not one of these, so it still counts.
+ */
+const UNSIGNED_KB_FOLDERS = new Set(["index", "backups", "trash", "metrics", "migrations"]);
+
+/**
  * Every file and folder under `root` with its size and modification time, hashed: what changed since the last
- * open, cheaply (batch 19 item 8). Version control and dependency folders are skipped, and so is the engine's own
- * index (`_kb/local/index`, `_kb/index` before kbSchemaVersion 6), which opening rewrites every time (it is made from the rest).
+ * open, cheaply (batch 19 item 8). Version control and dependency folders are skipped, and so are `_kb/`'s own
+ * folders above (`UNSIGNED_KB_FOLDERS`).
  */
 export function treeSignature(root: string): string {
+  return treeStamp(root).sig;
+}
+
+/**
+ * Files changed this recently may change again within one tick of the file system's clock and keep their size and
+ * time (git's racy-clean rule, as kb-host's open does): the kept knowledge base keeps their content hashes and checks
+ * them before it is handed out again (batch 41 n3).
+ */
+const RACY_MS = 2000;
+
+/** A mesh's temporary file while the mesh thread writes it (step-mesh-worker.ts). */
+const MESH_TMP = /\.mesh\.\d+\.\d+\.\d+\.tmp$/;
+
+/** `treeSignature`, plus the files inside the racy window (absolute paths). */
+function treeStamp(root: string): { sig: string; racy: string[] } {
+  const racy: string[] = [];
+  const now = Date.now();
   const h = createHash("sha1");
   const walk = (dir: string) => {
     let entries: Dirent[];
@@ -176,16 +205,22 @@ export function treeSignature(root: string): string {
     for (const e of entries) {
       if (e.name === ".git" || e.name === "node_modules") continue;
       const p = join(dir, e.name);
-      // The index Qixi rewrites on every open isn't a change. By folder names, not "/" (batch 40 q6: on Windows the
-      // index was never skipped, so the knowledge base was never kept and every item open read it all again).
-      if (e.name === "index" && (basename(dir) === "_kb" || (basename(dir) === "local" && basename(dirname(dir)) === "_kb"))) continue;
+      // The index Qixi rewrites on every open isn't a change, nor are backups, trash, metrics. By folder names, not "/"
+      // (batch 40 q6: on Windows the index was never skipped, so the knowledge base was never kept and every item open
+      // read it all again).
+      if (UNSIGNED_KB_FOLDERS.has(e.name) && e.isDirectory() && (dir === join(root, "_kb") || dir === join(root, "_kb", "local"))) continue;
       if (e.isDirectory()) {
         h.update(`d ${p}\n`);
         walk(p);
       } else {
+        // A STEP's mesh (batch 41 m1) is derived for the 3D view only, made on open: nothing the knowledge base reads.
+        // Its temporary file too (`<step>.mesh.<pid>.<thread>.<job>.tmp`, step-mesh-worker.ts), seen for a moment while a
+        // mesh is written: it made the next call read the whole knowledge base again, twice (batch 41 rn).
+        if (e.name.endsWith(".mesh") || MESH_TMP.test(e.name)) continue;
         try {
           const st = statSync(p);
           h.update(`f ${p} ${st.size} ${st.mtimeMs}\n`);
+          if (now - Math.max(st.mtimeMs, st.ctimeMs) < RACY_MS) racy.push(p);
         } catch {
           /* gone meanwhile */
         }
@@ -193,33 +228,105 @@ export function treeSignature(root: string): string {
     }
   };
   walk(root);
-  return h.digest("hex");
+  return { sig: h.digest("hex"), racy };
+}
+
+/** The content hashes of racy files, to check before a kept copy is handed out again. */
+function racyHashes(paths: readonly string[]): Map<string, string> {
+  const out = new Map<string, string>();
+  for (const p of paths) {
+    try {
+      out.set(p, createHash("sha1").update(readFileSync(p)).digest("hex"));
+    } catch {
+      out.set(p, "gone");
+    }
+  }
+  return out;
+}
+
+/** Whether every racy file kept with a copy still holds what it held (none: always). */
+function racyStill(kept: ReadonlyMap<string, string>): boolean {
+  for (const [p, h] of kept) {
+    let now: string;
+    try {
+      now = createHash("sha1").update(readFileSync(p)).digest("hex");
+    } catch {
+      now = "gone";
+    }
+    if (now !== h) return false;
+  }
+  return true;
 }
 
 export function makeHandlers(rootArg: string, opts: HandlerOptions = {}): Handlers {
   const root = rootArg;
+  /**
+   * Each body's mesh made in the background if it is missing (batch 41 m1, Niulang 0238): `item.get` / `assembly.get`
+   * answer at once, and the page's next look (or `open`, which waits for it) finds the mesh there.
+   */
+  const meshesLater = <V extends { bodies: { step: string }[] }>(v: V): V => {
+    if (process.env.NIULANG_MESHES === "0") return v;
+    for (const b of v.bodies) void ensureStepMesh(join(root, b.step), { kbRoot: root }).catch(() => undefined);
+    return v;
+  };
   const on = opts.features ?? niulangFeaturesFor(root).on;
   // The opened knowledge base, kept while nothing under the root changed (batch 19 item 8): opening it indexes every
   // file (~0.9 s on Ben's 784-file workspace) and opening an item asks for it several times (item.get, body.get per
   // body, assembly.get, fit.check…), which made switching items take 15–30 s. A stat walk (~10 ms) says whether
   // anything changed since; our own writes drop it at once.
-  let cached: { sig: string; at: ReturnType<typeof openNiulangKb> } | undefined;
+  let cached: { sig: string; racy: Map<string, string>; at: ReturnType<typeof openNiulangKb> } | undefined;
+  // "read" once any open() during an item.get / assembly.get read the knowledge base again (batch 41 n1: it said "kept"
+  // when the last of several opens in the call was kept, though an earlier one had read it all).
   let lastOpen: "kept" | "read" = "read";
+  /** How often the knowledge base was read again (batch 41 n1): for the tests and kept-bench.ts. */
+  const stats = { reads: 0, kept: 0, dataReads: 0 };
+  // Niulang's files alone (loadNiulang), for calls that need no index (batch 41 n2: items.list). Opening the whole
+  // knowledge base also loads every Zhinü design and its netlist (zhinuPlugins) and indexes every file; listing items
+  // needs none of that, and it was most of the page's first wave. Kept for the same tree signature as `cached`, and
+  // handed to the next full open of that tree, so nothing is read twice. Bound: one (the last tree's); dropped with
+  // `cached` by every writer.
+  let dataCached: { sig: string; racy: Map<string, string>; data: NiulangData } | undefined;
   const open = () => {
-    const sig = treeSignature(root);
-    if (cached?.sig === sig) {
-      lastOpen = "kept";
+    const { sig, racy } = treeStamp(root);
+    if (cached?.sig === sig && racyStill(cached.racy)) {
+      stats.kept++;
       return cached.at;
     }
     lastOpen = "read";
-    const at = openNiulangKb(root);
-    cached = { sig, at };
+    stats.reads++;
+    const given = dataCached?.sig === sig && racyStill(dataCached.racy) ? dataCached.data : undefined;
+    // Hashed before reading: a racy file changed while it is read fails its check next time (read again).
+    const hashes = racyHashes(racy);
+    const at = openNiulangKb(root, given ? { data: given } : {});
+    cached = { sig, racy: hashes, at };
     at.catch(() => {
       if (cached?.at === at) cached = undefined;
     });
     return at;
   };
-  const forget = () => (cached = undefined);
+  const openData = async (): Promise<NiulangData> => {
+    const { sig, racy } = treeStamp(root);
+    if (cached?.sig === sig && racyStill(cached.racy)) {
+      stats.kept++;
+      return (await cached.at).data;
+    }
+    if (dataCached?.sig === sig && racyStill(dataCached.racy)) {
+      stats.kept++;
+      return dataCached.data;
+    }
+    stats.dataReads++;
+    const hashes = racyHashes(racy);
+    const data = loadNiulang(root);
+    dataCached = { sig, racy: hashes, data };
+    return data;
+  };
+  /** How many times the kept knowledge base was dropped (body.ts: whether anything here wrote during a build). */
+  let generation = 0;
+  const forget = () => {
+    generation++;
+    cached = undefined;
+    dataCached = undefined;
+  };
 
   /** A body's refs as they stand against its STEP now (re-matched in memory if the STEP changed). */
   async function bodyView(d: NiulangData, bodyId: string): Promise<BodyView & { hash?: string; changed: boolean; fits?: FaceFit[] }> {
@@ -275,7 +382,9 @@ export function makeHandlers(rootArg: string, opts: HandlerOptions = {}): Handle
       // One of the assembly cell's own bodies (Niulang 0229): only that body of it is placed here.
       if (inst.body) {
         const own = view.bodies.filter((b) => b.body.id === inst.body);
-        if (!own.length) d.problems.push(`${a.file}: instance ${inst.id} places body ${inst.body}, which ${view.item.title} hasn't (its bodies: ${view.bodies.map((b) => b.body.id).join(", ") || "none"})`);
+        // Once: `d` is the kept knowledge base, and every assembly.get would add the same line again (batch 41 n1).
+        const problem = `${a.file}: instance ${inst.id} places body ${inst.body}, which ${view.item.title} hasn't (its bodies: ${view.bodies.map((b) => b.body.id).join(", ") || "none"})`;
+        if (!own.length && !d.problems.includes(problem)) d.problems.push(problem);
         view.bodies = own;
       }
       instances.push({ id: inst.id, alias: inst.alias, transform: inst.transform, view, ...(inst.body ? { body: inst.body } : {}), ...(inst.supplied ? { supplied: true } : {}) });
@@ -285,6 +394,19 @@ export function makeHandlers(rootArg: string, opts: HandlerOptions = {}): Handle
     const exploded = readExploded(root, owner.dir); // Niulang D0172 (additive)
     const bom = bomOf(owner.value.id, a.value.instances, (c) => d.items.get(c)?.value);
     return { assembly: a.value, item: owner.value, instances, ...(bom.lines.length || bom.supplied.length ? { bom } : {}), interfaces, ...(exploded.length ? { exploded } : {}), _dir: owner.dir };
+  }
+
+  /**
+   * Whether items.list lists a cell. A library cell (Niulang 0229) is listed once it has something of Niulang's: bodies
+   * or an assembly view. The rest of a library (symbols, footprints) is Zhinü's Library view's, not Niulang's Items.
+   */
+  const isListed = (d: NiulangData, i: { value: { id: string }; library?: string }) => !i.library || d.assemblies.has(i.value.id) || [...d.bodies.values()].some((b) => b.item === i.value.id);
+
+  /** One item's row as items.list has it (id, dir, title, cellKind), without listing every item (batch 41 n2). */
+  async function itemRow(id: string) {
+    const d = await openData();
+    const i = d.items.get(id);
+    return i && isListed(d, i) ? { id: i.value.id, dir: i.dir, title: i.value.title, cellKind: i.value.cellKind } : undefined;
   }
 
   const strip = ({ _dir, ...v }: AssemblyView & { _dir: string }): AssemblyView => v;
@@ -357,7 +479,7 @@ export function makeHandlers(rootArg: string, opts: HandlerOptions = {}): Handle
   }
 
   // Bodies with history and the pad (Niulang D0031–D0034): body.ts.
-  const bodies = bodyCommands({ root, open, write, writeMany, ensureCollection, engine: getEngine, writer: (by) => writerFor(by, opts), proposes: (by) => proposesFor(by, opts), touch: (rel) => journal.touch(rel) });
+  const bodies = bodyCommands({ root, open, write, writeMany, ensureCollection, engine: getEngine, writer: (by) => writerFor(by, opts), proposes: (by) => proposesFor(by, opts), touch: (rel) => journal.touch(rel), generation: () => generation, openData: () => openData() });
 
   /** Solve for a view; a malformed sketch still shows, with the reason as its report. */
   function safeSolve(sk: Sketch): ReturnType<typeof solveSketch> {
@@ -505,7 +627,7 @@ export function makeHandlers(rootArg: string, opts: HandlerOptions = {}): Handle
     // Sheet metal's flat pattern (batch 21 item G, Niulang D0186): kb-niulang/src/sheet.ts.
     ...sheetCommands({ root, open, engine: getEngine, touch: (rel) => journal.touch(rel) }),
     // Measuring (Niulang D0101, D0102): kb-niulang/src/measure.ts.
-    ...measureHandlers({ root, items: (p) => handlers["items.list"](p), item: (p) => handlers["item.get"](p), assembly: (p) => handlers["assembly.get"](p), write, writer: (by) => writerFor(by, opts), faceWords, rolledBack: async (body) => !!(await handlers["body.get"]({ body })).tree.tip, nameFaces: async (body, faces, name, by) => (await handlers["ref.name"]({ body, name, role: "other", faces, by })).id, touch: (rel) => journal.touch(rel) }),
+    ...measureHandlers({ root, items: (p) => handlers["items.list"](p), row: itemRow, item: (p) => handlers["item.get"](p), assembly: (p) => handlers["assembly.get"](p), write, writer: (by) => writerFor(by, opts), faceWords, rolledBack: async (body) => !!(await handlers["body.get"]({ body })).tree.tip, nameFaces: async (body, faces, name, by) => (await handlers["ref.name"]({ body, name, role: "other", faces, by })).id, touch: (rel) => journal.touch(rel) }),
     // Your own changes, with what it undid (Niulang D0107): undo.ts.
     async undo({ by, anyway }) {
       await journal.settled(by); // your change still on its way is the one to undo (undo.ts settled)
@@ -522,13 +644,10 @@ export function makeHandlers(rootArg: string, opts: HandlerOptions = {}): Handle
     // Making assemblies and driving joints (Niulang D0086–D0089): kb-niulang/src/assembly.ts.
     ...assemblyHandlers({ root, open, assemblyView, write, writer: (by) => writerFor(by, opts), proposes: (by) => proposesFor(by, opts), mateEdit: (p) => handlers["mate.edit"](p), touch: (rel, created) => journal.touch(rel, created) }),
     async "items.list"() {
-      const { data: d } = await open();
+      const d = await openData(); // no index and no Zhinü designs (batch 41 n2)
       // `project` (Niulang D0115): the project folder the item is in, and that project's title.
       const titles = new Map(listProjects(root).map((p) => [p.folder, p.title]));
-      // A library cell (Niulang 0229) is listed once it has something of Niulang's: bodies or an assembly view. The rest
-      // of a library (symbols, footprints) is Zhinü's Library view's, not Niulang's Items.
-      const hasNiulang = (id: string) => d.assemblies.has(id) || [...d.bodies.values()].some((b) => b.item === id);
-      return [...d.items.values()].filter((i) => !i.library || hasNiulang(i.value.id)).map((i) => {
+      return [...d.items.values()].filter((i) => isListed(d, i)).map((i) => {
         const p = projectOfItemDir(i.dir);
         // A board with no board file read (a Zhinü schematic) has no body to show (batch 30 e3, Niulang 0228).
         const noBody = i.value.cellKind === "board" && !d.boards.has(i.value.id);
@@ -541,7 +660,7 @@ export function makeHandlers(rootArg: string, opts: HandlerOptions = {}): Handle
     async "item.get"({ item }) {
       await rebuildMissing([item]);
       const { kb, data } = await open();
-      return itemView(data, kb.index, item);
+      return meshesLater(await itemView(data, kb.index, item));
     },
     async "assembly.get"({ item, row }) {
       {
@@ -549,6 +668,7 @@ export function makeHandlers(rootArg: string, opts: HandlerOptions = {}): Handle
         await rebuildMissing([item, ...(data.assemblies.get(item)?.value.instances.map((i) => i.item) ?? [])]);
       }
       const raw = await assemblyView(item);
+      for (const i of raw.instances) meshesLater(i.view);
       const v0 = strip(raw);
       // Its cable routes (Qixi Q0025): geometry in plain code, cheap; left out when it has none (additive).
       const v = await (async () => {
@@ -623,6 +743,16 @@ export function makeHandlers(rootArg: string, opts: HandlerOptions = {}): Handle
       }
       return { ...v, instances, row: { row: r.row, rows: table.rows.map((x) => x.row), ...(r.partNumber ? { partNumber: r.partNumber } : {}), applied } };
     },
+    // One call for the first drawing (batch 41 v1, kb-niulang/src/open.ts): the handlers here (timed), run in the server.
+    open: openHandler({
+      root,
+      kindOf: async (item) => (await open()).data.items.get(item)?.value.cellKind,
+      hasTree: async (body) => (await open()).data.trees.has(body),
+      itemGet: (p) => handlers["item.get"](p),
+      assemblyGet: (p) => handlers["assembly.get"](p),
+      bodyGet: (p) => handlers["body.get"](p),
+      mesh: (step) => ensureStepMesh(join(root, step), { kbRoot: root }),
+    }),
     async "ref.name"({ body, name, role, faces, corner, by }) {
       if (!name.trim()) throw new Error("a ref needs a name");
       if (!faces.length) throw new Error("pick at least one face");
@@ -876,19 +1006,30 @@ export function makeHandlers(rootArg: string, opts: HandlerOptions = {}): Handle
       return { ...r, timings: { ms, kb } };
     };
   }
-  // The review lens (D0192) reads only, and asks on every open (review b22).
-  const READS = new Set(["items.list", "projects.list", "item.get", "assembly.get", "body.get", "review.last", "review.before", "route.cables"]);
+  // Writers drop the kept knowledge base before and after they run; reads leave it kept (kept.ts, batch 41 n1, Niulang
+  // 0237). Before, every handler not on a short list of reads dropped it, and the page's sketch.list, measurements.get
+  // and mates.get made each page load and each edit read the whole knowledge base again.
   for (const [name, f] of Object.entries(handlers) as [string, (...a: unknown[]) => Promise<unknown>][]) {
-    if (READS.has(name) || typeof f !== "function") continue;
+    if (typeof f !== "function" || (NIULANG_READS.has(name) && !(name in NIULANG_WRITERS))) continue;
     (handlers as Record<string, unknown>)[name] = async (...a: unknown[]) => {
-      forget();
+      if (!writes(name, a[0])) return f(...a);
+      // Not dropped around a writer any more (batch 41 n3): the kept copy is handed out only while the tree signature
+      // is the same and every file written in the last 2 s holds the very bytes it held (`racyStill`), so a write
+      // inside one tick of the file system's clock is seen too. Writes through `write` / `writeMany` still drop it.
+      // Before, each feature edit read the whole knowledge base once more at its start for this.
+      // The index is saved once, after the command (kb-host holdIndexSaves): its opens (before and after each write,
+      // Niulang's own with its plugins) each saved the whole index before.
+      const release = holdIndexSaves();
       try {
         return await f(...a);
       } finally {
-        forget();
+        release();
       }
     };
   }
+  Object.defineProperty(handlers, "keptStats", { enumerable: false, value: () => ({ ...stats }) });
+  // Not a method: the session warms the engine for the item a page shows (batch 41 n3, body.ts warmItem).
+  Object.defineProperty(handlers, "warmItem", { enumerable: false, value: (item: string) => bodies.warmItem(item) });
   return handlers;
 }
 

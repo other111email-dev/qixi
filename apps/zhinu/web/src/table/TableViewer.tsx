@@ -6,9 +6,8 @@
  * window" moves it beside, for two tables side by side. Which source draws a
  * tab comes from the request (`table`, or a file); sources are in ./sources/.
  */
-import { TABLE_SOURCES } from "@zhinu/core";
 import { useZhinu } from "../context.tsx";
-import { fileIdOf, isDesignBom, nameOf, type OpenTab } from "../workbench/tabs.ts";
+import { fileIdOf, isDesignBom, type OpenTab } from "../workbench/tabs.ts";
 import { DataSource } from "./sources/data.tsx";
 import { DatasheetSource } from "./sources/datasheet.tsx";
 import { BomConfigsSource } from "./sources/bom-configs.tsx";
@@ -20,24 +19,7 @@ import { OpSource } from "./sources/op.tsx";
 import { ReadingsSource } from "./sources/readings.tsx";
 import "./table.css";
 
-/** A tab's (and the window's) title. */
-export function tableTitleOf(r: OpenTab): string {
-  if (r.title) return r.title;
-  switch (r.table) {
-    case "search":
-      return r.part ? `Parts: ${r.part}` : "Parts";
-    case "datasheet-pins":
-      return `${r.mpn} pins`;
-    case "datasheet-chars":
-      return `${r.mpn} characteristics`;
-    case "readings":
-      return r.query ? `Readings: ${r.query}` : "Lab readings";
-    case undefined:
-      return isDesignBom(fileIdOf(r)) ? "BOM & configs" : nameOf(r) || "Table";
-    default:
-      return TABLE_SOURCES[r.table];
-  }
-}
+export { tableTitleOf } from "./table-title.ts";
 
 // The Netlist window (D0517) is core: its connector grouping across the system needs the system add-on, and asks for it there.
 const ADDON: Partial<Record<NonNullable<OpenTab["table"]>, string>> = { fmea: "faults", readings: "lab" };

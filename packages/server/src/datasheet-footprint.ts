@@ -9,11 +9,10 @@
  * (`datasheet-footprints/<name>.json`) until a person keeps one into the
  * design's footprint library (`Zhinu_Datasheet.pretty` + `fp-lib-table`).
  */
-import { execFile } from "node:child_process";
+import { kicadCliPath, runKicadCli } from "./kicad-cli.ts";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { promisify } from "node:util";
 import {
   type Actor, actorLabel, compareFootprints, type ComparePad, type CrossCheck, type CrossSide, DATASHEET_FP_LIB, type DatasheetDoc, derivedState, type DerivedItem, footprintFor, type FootprintProposal,
   IPC_FOOTPRINT_GENERATOR, landInputFrom, rowsUsed, runGenerator, unavailable, type LandDensity, type SymbolProposal,
@@ -22,19 +21,10 @@ import { generatorCache } from "./generator-cache.ts";
 import { parseFootprint, writeFootprint } from "@zhinu/kicad-io";
 import { kicadFootprintDir } from "./export.ts";
 
-const run = promisify(execFile);
 export const FP_PROPOSALS = "datasheet-footprints";
 
-async function kicadCli(): Promise<string | undefined> {
-  const bin = process.env["ZHINU_KICAD_CLI"] ?? "kicad-cli";
-  if (bin === "none") return undefined;
-  try {
-    await run(bin, ["version"], { timeout: 10_000 });
-    return bin;
-  } catch {
-    return undefined;
-  }
-}
+/** kicad-cli on PATH (or $ZHINU_KICAD_CLI), else undefined; found without running it (batch 41 f1). */
+const kicadCli = async (): Promise<string | undefined> => kicadCliPath();
 
 const padsOf = (text: string): ComparePad[] => (parseFootprint(text)?.pads ?? []).filter((p) => p.copper || p.layers.includes("F.Paste")).map((p) => ({ number: p.number, x: p.x, y: p.y, w: p.w, h: p.h, angle: p.angle }));
 const padKey = (p: ComparePad) => `${p.number}|${p.x.toFixed(3)},${p.y.toFixed(3)}|${p.w.toFixed(3)}x${p.h.toFixed(3)}`;
@@ -49,7 +39,7 @@ export async function kicadFootprintCheck(text: string, name: string): Promise<{
     mkdirSync(src);
     writeFileSync(join(src, `${name}.kicad_mod`), text);
     try {
-      await run(cli, ["fp", "upgrade", "--force", "-o", out, src], { timeout: 60_000 });
+      await runKicadCli(["fp", "upgrade", "--force", "-o", out, src], { timeout: 60_000 }, cli);
     } catch (e) {
       const err = e as Error & { stderr?: string; stdout?: string };
       return { id: "kicad", level: "error", ok: false, message: `KiCad couldn't read the footprint: ${(err.stderr || err.stdout || err.message).trim().split("\n").slice(0, 3).join(" · ")}` };

@@ -11,6 +11,8 @@
 #      calls list_cells (Zhinü) and niulang_cells (Niulang), and with no git user name creates a cell and places a
 #      resistor (batch 40 q3); /niulang/ opens on that server; server.json goes on quit;
 #   6. Setup uninstalls, keeping the knowledge base.
+# With an AppImage carrying Niulang's native engine worker (a Linux build-setup.sh's default since batch 41 o5), step
+# 2b also builds and loads a body with it, and once with it removed (packages/niulang-engine/native/installed-check.mjs).
 # Setup and Qixi run under a time limit (batch 40 q4, as setup-package-check.sh): on a timeout their process tree is
 # stopped, and on a timeout or failure the tail of their output and the smoke steps Qixi reached are printed.
 #   scripts/setup-appimage-check.sh <Qixi-Setup-…-linux-x64.AppImage> [--keep]   (--keep leaves the fake home)
@@ -102,6 +104,24 @@ version=$(record version); echo "installed Qixi $version"
 echo "== 2. Qixi starts and simulates a divider with its own ngspice"
 qixi sim
 [ -d "$home/Documents/Qixi/_kb" ] || fail "Qixi made no knowledge base in Documents/Qixi"
+
+# Only when the AppImage carries Niulang's native engine worker (Linux build-setup.sh's default since batch 41 o5;
+# --without-native-engine leaves it out): the installed Qixi's engine builds the bracket (a feature edit's build) and loads its
+# STEP back (an item's STEP opened) on the native worker, then once more with the worker removed (WebAssembly).
+native="$opt/app/resources/occt-native"
+if [ -d "$native" ]; then
+  echo "== 2b. Niulang's engine with the native worker the app carries, then without it"
+  tree_dir="$opt/app/resources/app/qixi"
+  for mode in native wasm; do
+    [ "$mode" = wasm ] && mv "$native" "$native.off"
+    rc=0
+    limited 300 "the $mode engine check" "$tmp/engine-$mode.out" "$tmp/engine-$mode.err" "${fake[@]}" ELECTRON_RUN_AS_NODE=1 \
+      "$opt/app/qixi" "$tree_dir/packages/niulang-engine/native/installed-check.mjs" "$tree_dir" "$mode" || rc=$?
+    [ "$mode" = wasm ] && mv "$native.off" "$native"
+    cat "$tmp/engine-$mode.out"
+    [ "$rc" = 0 ] || { show "$tmp/engine-$mode.err"; fail "Niulang's engine ($mode) in the installed Qixi"; }
+  done
+fi
 
 echo "== 3. upgrade over the install"
 node -e 'const f=process.argv[1], fs=require("fs"); const r=JSON.parse(fs.readFileSync(f,"utf8")); r.version="0.0.1"; fs.writeFileSync(f, JSON.stringify(r,null,2))' "$opt/install.json"

@@ -14,38 +14,9 @@ import { createUnit, loadDesignAt, loadSerialConfig, loadUnits, logUnitEvent, re
 import { findCellByRef, readCellTableText } from "@zhinu/kb-host";
 import { applySupply, railLimitsFromFacts, DutConsole, describePort, fmtA, listSerialPorts, planSupply, startFakeDut, startFakeSupply, supplyAllOff, supplyRead, unitConsoleSettings, saveUnitConsoleSettings, writeConsoleLog } from "@zhinu/lab";
 import { captureScope, describeCard, DMM_FUNCTIONS, type DmmFunction, FAKE_MODELS, type FakeModel, identify, keepScript, loadInstruments, readDmm, serialMismatch, setInstrumentStatus, InstrumentStatus, snapshot, startFake, statusOfCard, withInstrument, writeCapture, writeReading } from "@zhinu/lab";
+import { benchUsage } from "./usage.ts";
 
-export const benchUsage = `usage:
-  zhinu system  <kb> <cell-dir> [--row R]         the netlist one layer up: nets crossing boards, problems (--row: one row of the cell's table, Q0007)
-  zhinu system  <kb> <cell-dir> <block> <net|pin> what's on the other end (block A1, net VBAT or pin J1.3)
-  zhinu system  <kb> <cell-dir> interconnect [csv] the interconnect table as JSON (boards, cables, connections, pin rows) or CSV, for your own script (D0126)
-  zhinu unit list    <kb> [--cell DIR] [--rework REF] [--text T]
-  zhinu unit show    <kb> <serial>
-  zhinu unit create  <kb> <serial> --type board|assembly|cable|part [--cell DIR] [--revision R] [--row R: its cell's table row, Q0007]
-  zhinu unit log     <kb> <serial> --event '<json>'   e.g. '{"kind":"rework","action":"wire","from":"U3.7","to":"R12.1","text":"…"}'
-  zhinu unit as-built <kb> <serial> [--cell DIR]   the rework in effect, and where each bodge / cut is (D0119)
-  zhinu unit traveler <kb> <serial> [out.html]      the printable traveler sheet, serial as a QR code (stdout when no file)
-  zhinu unit scan    <kb> <text> [--create board|assembly|cable|part --cell DIR]   which unit a scanned traveler names; unknown serial: create it
-  zhinu unit install <kb> <parent> <slot> <child>
-  zhinu unit remove  <kb> <parent> <slot>
-  zhinu lab list     <kb>
-  zhinu lab card     <kb> <id>                       address, notes and scripts (the ad-hoc route starts here)
-  zhinu lab identify <kb> <id>
-  zhinu lab read     <kb> <id> <vdc|vac|idc|iac|res|fres|freq|cont|diode|cap> [--target NET] [--unit SERIAL]
-  zhinu lab record   <kb> <target> <value> <unit> [--id INSTRUMENT] [--unit SERIAL]   a reading taken by hand or by your own script
-  zhinu lab capture  <kb> <id> <ch[:net],…> [--unit SERIAL]
-  zhinu lab status   <kb> <id> <status> [--text NOTE]
-  zhinu lab keep     <kb> <id> <script-file>         keep a script that worked with the device
-  zhinu lab simulate <DPO2014B|DSO2C10|34465A> [--port N]   run a simulated instrument until Ctrl+C
-  zhinu lab simulate SUPPLY [--port N] [--serial [--protocol line]]   a simulated 3-channel supply (TCP, or a virtual serial port)
-  zhinu lab simulate DUT                             a simulated DUT console on a virtual serial port
-  zhinu lab ports                                    serial ports on this computer (USB vendor/product/serial)
-  zhinu lab console  <kb> [--path /dev/ttyUSB0] [--baud 115200] [--unit SERIAL]   a terminal to the DUT; the log is kept with the unit
-  zhinu lab supply   <kb> <id> status
-  zhinu lab supply   <kb> <id> set <ch> <volts> <amps> [--unit SERIAL]   checked against the card's limits
-  zhinu lab supply   <kb> <id> on|off <ch> | off all | measure <ch>
-                     (--agent: each write is shown and needs a person's y on this terminal, or --yes from that person)
-Writers: --actor <name> (a person) or --agent <model id> (an AI, for the person in --actor or git user.name).`;
+export { benchUsage };
 
 export interface BenchFlags { actor?: string; agent?: string; type?: string; item?: string; revision?: string; row?: string; event?: string; target?: string; unit?: string; text?: string; rework?: string; id?: string; port?: string; design?: string; create?: string; path?: string; baud?: string; serial?: boolean; protocol?: string; yes?: boolean }
 

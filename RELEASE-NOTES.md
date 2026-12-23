@@ -1,8 +1,54 @@
 # Release notes
 
-## 0.1.0-alpha.1 (unreleased)
+## 0.2.0-beta.1 (the first public release)
 
-The first alpha of Qixi: Zhinü (schematics and boards) and Niulang (mechanical CAD) on one knowledge base. It installs with **Qixi Setup**, one download per system (see [ALPHA.md](ALPHA.md)). Everything here is early. Formats will change, always with a migration.
+The first public release of Qixi: Zhinü (schematics and boards) and Niulang (mechanical CAD) on one knowledge base. It is a **beta**: usable, with rough edges, and its formats can still change (always with a migration). Install it with **Qixi Setup**, one download per system ([INSTALL.md](INSTALL.md)).
+
+### Now open source
+
+- **Qixi is free software under the GNU AGPL, version 3 or later** ([LICENSE](LICENSE), [NOTICE.md](NOTICE.md)). Using it, at home or in a company, asks nothing of you.
+- **Your designs are yours.** What you make with Qixi is not covered by its licence.
+- **Shipped content is CC0-1.0:** the library parts, templates, technology files and other content Qixi copies into your designs can go into any design, with no conditions.
+- Settings → About in both apps says so, with a link to the licence and to the source of the version you run.
+- Bug reports and ideas go to the repository's issues ([CONTRIBUTING.md](CONTRIBUTING.md)); security problems privately ([SECURITY.md](SECURITY.md)).
+
+### Faster and lighter
+
+Since 0.1.0-alpha.1, most of the work went into speed, measured against KiCad and FreeCAD on the same computer.
+
+- **Niulang's native engine on Linux.** The Linux Qixi carries OpenCascade 8.0.1 built for the computer, not only for WebAssembly. It gives the same shapes. Opening a big assembly is up to a third faster, and the engine uses about a fifth of the memory it did. Windows and macOS keep the WebAssembly engine for now.
+- **Programs start faster.** The Qixi server, the `zhinu` command and the MCP bridge start from pre-built code. The server is ready with less than half the work it did; a `zhinu` command starts in a fraction of a second.
+- **Pages load faster.** Each app loads about half as much code before its first screen. Other windows load their code when you first open them (a window whose code can't load says so and offers to try again).
+- **Zhinü opens the cell first**, then the side panels, so a big design shows sooner. Switching cells takes about a third of the work.
+- **Niulang opens an item in one request**, with every level of a nested assembly (sub-assemblies used to show only their top level). Listing and opening items read only what they need.
+- **Feature edits cost about a third** of what they did.
+- **The 3D views turn and zoom smoothly**, even with big parts: each part is drawn in one go.
+- **3D models come as meshes made once on the server**, so pages no longer download STEP files and the STEP reader for them.
+- **Nothing heavy blocks the server.** Opening a big assembly in Niulang no longer holds up everything else.
+- **Lighter at rest.** An idle page uses almost no CPU; Niulang's helpers stop after 10 minutes without use; an empty server uses about a third of the memory.
+- `kicad-cli`, when installed, no longer rewrites your KiCad settings.
+
+### Fixes
+
+- A board opened again shows its latest layout.
+- A STEP file rewritten with the same size (an edit that changes only digits) shows its new shape.
+- A Plot strip zoomed right after another keeps its zoom; a table row picked right after another stays picked.
+- A window switched to a cell that can't open says why, instead of "Opening…" for good.
+
+### Known limits
+
+- Tested daily on Linux. Each Setup passed a smoke test on GitHub's machine for its system (install, start, simulate, upgrade, connect an AI, uninstall), but the Windows and macOS ones have had little use on real computers yet.
+- **Windows and macOS use the WebAssembly engine** for Niulang; only the Linux Qixi carries the native one.
+- **Setup and Qixi are unsigned** (no Microsoft or Apple signature, not notarized), so the systems warn on first start. Windows: **More info**, then **Run anyway**. macOS 15 and later: System Settings → Privacy & Security → **Open Anyway**; earlier: right-click → **Open**. [INSTALL.md](INSTALL.md) §2.2 has the steps.
+- If an AI app starts Qixi before Qixi was ever opened, Qixi first asks where to keep the designs; the AI's first request then times out. Open Qixi once first, or answer and ask again.
+- Without KiCad, parts come from the generic library, your own libraries and datasheets; KiCad's own libraries need KiCad installed.
+- Qixi's ngspice leaves out the GPL `table` code model, so the `table2d` and `table3d` models need your own ngspice.
+- Niulang is younger than Zhinü. Mesh bodies, AI help with named references, redlining, physics checks and assembly instructions are planned, not built.
+- Much of the code was written by AI agents and is labelled that way. The author reviews the design and uses and tests the app by hand a lot; most of the code itself has not been read line by line by a person.
+
+## 0.1.0-alpha.1 (a private pre-release)
+
+The first alpha of Qixi: Zhinü (schematics and boards) and Niulang (mechanical CAD) on one knowledge base. It installs with **Qixi Setup**, one download per system (see [INSTALL.md](INSTALL.md)). Everything here is early. Formats will change, always with a migration.
 
 ### Installing: Qixi Setup
 
@@ -107,7 +153,7 @@ The first alpha of Qixi: Zhinü (schematics and boards) and Niulang (mechanical 
 - Tested daily on Linux. Each Setup on the release page passed a smoke test on GitHub's machine for its system (install, start, simulate, upgrade, connect an AI, uninstall), but the Windows and macOS ones have had little use on real computers yet.
 - Setup and Qixi are unsigned (no Microsoft or Apple signature, not notarized), so the systems warn on first start.
 - If an AI app starts Qixi before Qixi was ever opened, Qixi first asks where to keep the designs; the AI's first request then times out. Open Qixi once first, or answer and ask again.
-- No licence chosen yet; all rights reserved for now.
+- No licence chosen yet (0.2.0-beta.1 is AGPL-3.0-or-later).
 - Without KiCad, parts come from the generic library, your own libraries and datasheets; KiCad's own libraries need KiCad installed.
 - Qixi's ngspice leaves out the GPL `table` code model, so the `table2d` and `table3d` models need your own ngspice.
 - Niulang is younger than Zhinü. Mesh bodies, AI help with named references, redlining, physics checks and assembly instructions are planned, not built.

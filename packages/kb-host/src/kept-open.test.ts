@@ -124,7 +124,7 @@ describe("the kept plain open (batch 37 s1)", () => {
     expect(again.index.subjects["x:1"]).toBeUndefined();
   });
 
-  it("a write's after is the next write's before (one open saved per write)", async () => {
+  it("a write's checked open is the next write's before (one build per write)", async () => {
     const root = tree({ ...newKbFiles("T"), "notes/a.md": A("A one") });
     let opens = 0;
     let built = 0;
@@ -140,9 +140,11 @@ describe("the kept plain open (batch 37 s1)", () => {
     expect(r1.written).toBe(true);
     const r2 = await writeNode(root, { path: "notes/c.json", node: { id: "c", kind: "expected", claims: { v: 2 } } }, w, { open: counting });
     expect(r2.written).toBe(true);
-    expect(opens).toBe(6);
-    // Built: each write's "as it would be" and "after"; both "before"s were the kept open.
-    expect(built).toBe(4);
+    // Batch 41 n3: no "after" open any more; each write's "as it would be" open becomes the kept open once written
+    // (adoptOpen), so it is the next write's "before".
+    expect(opens).toBe(4);
+    // Built: each write's "as it would be" only; both "before"s were the kept open.
+    expect(built).toBe(2);
     const now = await openKb(root);
     expect(Object.keys(now.index.nodes)).toEqual(expect.arrayContaining(["a", "b", "c"]));
   });

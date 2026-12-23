@@ -10,6 +10,7 @@ import { useEffect, useState } from "react";
 import { useZhinu } from "../context.tsx";
 import type { FileDecoration, FileEntry } from "@qixi/workbench";
 import { can } from "../role.ts";
+import { cellLoaded } from "../live.ts";
 
 const toast = (text: string) => window.dispatchEvent(new CustomEvent("zhinu-toast", { detail: text }));
 
@@ -22,12 +23,13 @@ export function useSimDecor(): ((f: FileEntry) => FileDecoration | undefined) | 
 
   useEffect(() => {
     if (!client || !z.project) return setRuns([]);
+    if (!cellLoaded(z.src)) return; // after the cell itself (batch 41 z1)
     let live = true;
     client.call("sim.files", {}).then((r) => live && setRuns(r.runs), () => live && setRuns([]));
     return () => {
       live = false;
     };
-  }, [client, z.src.designId, tick, z.project?.sims, z.project?.sheets]);
+  }, [client, z.src.designId, tick, z.project?.sims, z.project?.sheets, cellLoaded(z.src)]);
   if (!client) return undefined;
   const canEdit = can(client, "edit_design");
   return (f) => {

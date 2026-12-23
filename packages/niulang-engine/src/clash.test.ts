@@ -11,7 +11,7 @@ import { classifyOverlap, type Engine, fastOverlap, IDENTITY, MeshBvh, type Tran
 import { JobRunner } from "@zhinu/server/jobs";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { freecadAvailable, freecadRun } from "./freecad-oracle.ts";
-import { wasmEngine } from "./index.ts";
+import { testEngine } from "./test-engine.ts";
 import { bladeB, HINGE } from "./test-hinge.ts";
 
 describe("the overlap step (engine protocol 4)", () => {
@@ -19,7 +19,7 @@ describe("the overlap step (engine protocol 4)", () => {
   let e: Engine;
   const s: Record<string, string> = {};
   beforeAll(async () => {
-    e = wasmEngine({ runner, name: "engine:clash-test" });
+    e = testEngine({ runner, name: "engine:clash-test" });
     for (const [k, steps] of [["a", HINGE.bladeA()], ["b", HINGE.bladeB()], ["pin", HINGE.pin()]] as const) {
       const r = await e.call("build", { steps });
       expect(r.steps.every((x) => x.status === "ok")).toBe(true);

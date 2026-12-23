@@ -6,16 +6,35 @@
  */
 import type { Method, Methods as NiulangMethods, NiulangSessionMethods } from "@niulang/core";
 import type { NiulangCall } from "@niulang/kb/tools";
+import { whoami } from "@qixi/workbench";
 import { type Actor, connectSession, type Methods, type SessionClient } from "@zhinu/core";
+import { type CallsWrapper, wrapCalls } from "./calls.ts";
 
 export type NiulangClient = SessionClient<Methods & NiulangSessionMethods>;
 
 export async function connect(): Promise<{ client: NiulangClient; me: Actor }> {
-  const who = await fetch("/api/whoami").then((r) => (r.ok ? (r.json() as Promise<{ name?: string }>) : undefined)).catch(() => undefined);
+  const who = await whoami();
   const me: Actor = { kind: "human", id: who?.name || "Guest" };
   const proto = location.protocol === "https:" ? "wss" : "ws";
-  const client = await connectSession<Methods & NiulangSessionMethods>(`${proto}://${location.host}/rpc`, me, WebSocket, 30_000, { app: "niulang" });
-  return { client, me };
+  const raw = await connectSession<Methods & NiulangSessionMethods>(`${proto}://${location.host}/rpc`, me, WebSocket, 30_000, { app: "niulang" });
+  // Every read once, and the item first (batch 41 v1, calls.ts): a person's key or click lets side calls go at once.
+  // Shown again (another tab or window was in front): kept answers are forgotten, a change no event tells of (a board's
+  // layout edited in Zhinü) may have come meanwhile (batch 41 ra).
+  const w = wrapCalls(raw, {
+    input: (go) => { for (const e of ["keydown", "pointerdown"]) window.addEventListener(e, go, { capture: true, once: true }); },
+    shown: (forget) => document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") forget(); }),
+  });
+  // Opening an item from the address: side panels wait until it is drawn (firstDrawn), or its open failed.
+  if (new URLSearchParams(location.search).get("item")) w.holdSide();
+  calls = w;
+  (window as unknown as { __niulangCalls?: CallsWrapper<NiulangClient> }).__niulangCalls = w;
+  return { client: w.client, me };
+}
+
+let calls: CallsWrapper<NiulangClient> | undefined;
+/** The open item is drawn, or won't be (it failed, isn't there, or no 3D window shows it): side panels' calls go. */
+export function firstDrawn(): void {
+  calls?.releaseSide();
 }
 
 /** A Niulang command (D0008 name) through the session as `niulang.<name>`; the session fills in `by`. */
@@ -24,8 +43,9 @@ export function niulangCall(client: Pick<NiulangClient, "call">): NiulangCall {
     client.call(`niulang.${method}` as `niulang.${M}`, params as never) as Promise<NiulangMethods[M]["result"]>) as NiulangCall;
 }
 
-export async function fetchKbFile(path: string): Promise<Uint8Array> {
-  const res = await fetch(`/kb-file/${path.split("/").map(encodeURIComponent).join("/")}`);
+/** A knowledge base file. `v` (a mesh's STEP hash, batch 41 m1): its address names it, so the browser may keep it. */
+export async function fetchKbFile(path: string, v?: string): Promise<Uint8Array> {
+  const res = await fetch(`/kb-file/${path.split("/").map(encodeURIComponent).join("/")}${v ? `?v=${encodeURIComponent(v)}` : ""}`);
   if (!res.ok) throw new Error(`Couldn't load ${path} (${res.status}).`);
   return new Uint8Array(await res.arrayBuffer());
 }

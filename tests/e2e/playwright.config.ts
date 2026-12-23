@@ -77,9 +77,10 @@ function previewServer(port: number, build: boolean) {
 
 export default defineConfig({
   testDir: ".",
-  // Niulang (niulang/playwright.config.ts) and the Qixi server with both apps (qixi/playwright.config.ts) have their own configs and servers.
+  // Niulang (niulang/playwright.config.ts), the perf gates (perf/) and the Qixi server with both apps (qixi/playwright.config.ts) have their own configs and servers.
   // Anchored: a bare "qixi/**" glob would also match a repo folder whose name starts with "qixi" and ignore every spec.
-  testIgnore: [/[\\/]tests[\\/]e2e[\\/]niulang[\\/]/, /[\\/]tests[\\/]e2e[\\/]qixi[\\/]/],
+  // The perf gates (perf/, batch 41 b1) have their own config and server too (built pages).
+  testIgnore: [/[\\/]tests[\\/]e2e[\\/]niulang[\\/]/, /[\\/]tests[\\/]e2e[\\/]qixi[\\/]/, /[\\/]tests[\\/]e2e[\\/]perf[\\/]/],
   timeout: 60_000,
   // Files go to the workers whole: a file's tests run in order on one worker (one server), as before.
   fullyParallel: false,

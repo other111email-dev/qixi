@@ -127,8 +127,16 @@ test("names with badges, colours that stay, Alias, chips above the strip at 400 
   await expect(plot.getByText("isn't in the cell any more")).toHaveCount(0);
 
   // f3: 400 × 800, two strips of four chips: no chip over a strip's plot.
+  // The Plot fills the area, maximised while the page is still wide (batch 41 fx8): opening rc_filter above brought
+  // the schematic forward, which leaves the dock's maximise, and at 400 px a window under 270 px hides its Maximise
+  // (style.css, .dock-max). Clicking it after the resize raced the dock's re-layout: when the re-layout came first,
+  // the click (no timeout of its own) waited out the test's 60 s.
+  const max = page.locator(".dv-groupview", { has: plot }).getByRole("button", { name: "Maximise" });
+  await expect(max).toBeVisible();
+  if ((await max.getAttribute("aria-pressed")) !== "true") await max.click();
+  await expect(max).toHaveAttribute("aria-pressed", "true");
   await page.setViewportSize({ width: 400, height: 800 });
-  await page.locator(".dv-groupview", { has: plot }).getByRole("button", { name: "Maximise" }).click().catch(() => undefined);
+  await expect(max).toHaveAttribute("aria-pressed", "true");
   await expect(plot).toHaveAttribute("data-strips", "2");
   const overlaps = await plot.evaluate((el) => {
     const out: string[] = [];

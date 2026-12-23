@@ -103,8 +103,11 @@ export interface KbInkMethods {
   /** `world`: a 3D view's strokes in the model (Niulang D0220), by stroke id; kept as given, checked by shape. */
   "kb.ink.put": { params: { space: string; ink: Pick<InkInfo, "strokes"> & { space: Record<string, unknown>; world?: InkWorld[] }; replaces?: string }; result: { id: string } };
   "kb.ink.remove": { params: { space: string; ids: string[] }; result: { removed: number } };
-  /** Spaces that have kept ink (for "ink on this item"), with a count each. */
-  "kb.ink.list": { params: { item?: string }; result: { spaces: { space: string; title?: string; count: number }[] } };
+  /**
+   * Spaces that have kept ink (for "ink on this item"), with a count each. `marks: true` (batch 41 v1, additive): each
+   * space's ink too, as kb.ink.get answers it, so a page reads all its ink in one call, not one per place.
+   */
+  "kb.ink.list": { params: { item?: string; marks?: boolean }; result: { spaces: { space: string; title?: string; count: number; ink?: KbInk[] }[] } };
   /**
    * Show through on or off for strokes of kept 3D view ink (Niulang 0222): by mark id, all its strokes or those named.
    * Anyone may set it on anyone's ink (it changes how the ink is drawn, not what was drawn); who and when are kept.

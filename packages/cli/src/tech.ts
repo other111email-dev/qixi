@@ -18,19 +18,9 @@ import { parseTechLength } from "@zhinu/board";
 import type { Actor } from "@zhinu/core";
 import { ensureTechnologies, SEED_RECORD, setPdkInstall, TECH_DIR, technologiesLine, technologyHandlers } from "@zhinu/server/technology-host";
 import { KB_LOCAL_TECHNOLOGIES } from "@zhinu/kb";
+import { techUsage } from "./usage.ts";
 
-export const techUsage = [
-  "  zhinu tech list <kb>                                   technologies (fab processes, PDKs) and when their rules were last checked (D0410)",
-  "  zhinu tech show <kb> <id>                              a technology file: rules, quoted sources, proposals",
-  "  zhinu tech copy <kb> <from> [--id new-id] [--name N]   copy one into the workspace (technologies/) to edit or add to",
-  "  zhinu tech seed <kb>                                   give a knowledge base technologies/ with Zhinü's shipped ones (once, D0449)",
-  "  zhinu tech import-kicad <kb> <id> <file.kicad_dru|.kicad_pro>... --name N [--target url]   a technology from KiCad rules (D0411)",
-  "  zhinu tech refresh <kb> <id> [--path page.txt]          check the rules against their source again (D0412)",
-  "  zhinu tech decide <kb> <id> <proposal> keep|reject [--note …]   keep or reject a proposed rule change",
-  "  zhinu tech review <kb> <id> <rule> <order> passed|queried|failed [--text 0.1mm] [--note …]   record a fab's review of an order (D0413)",
-  "  zhinu tech update <kb> <id> [--apply] [--force]        what Zhinü's newer version of a seeded copy changes; --apply takes it whole, --force also over edits made here (D0466)",
-  "  zhinu tech pdk <kb> <id> [<path>]                       a technology's pinned PDK: where it is on this machine (sets it with a path; _kb/local/technologies.json, Qixi Q0010)",
-].join("\n");
+export { techUsage };
 
 type Flags = { id?: string; name?: string; path?: string; note?: string; text?: string; target?: string; json?: boolean; apply?: boolean; force?: boolean };
 

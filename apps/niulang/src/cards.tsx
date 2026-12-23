@@ -21,7 +21,7 @@ import { typingIn } from "@qixi/workbench";
 import { chatStore } from "./chat.ts";
 import { edgeWords, faceWords } from "./card-words.ts";
 import { FeatureDetails } from "./features-panel.tsx";
-import { openKnowledge } from "./knowledge-panel.tsx";
+import { openKnowledge } from "./knowledge-open.ts";
 import { ClashSection } from "./clash-panel.tsx";
 import { lensProblems, useLens } from "./review-lens.tsx";
 import { CornerCard } from "./corners.tsx";

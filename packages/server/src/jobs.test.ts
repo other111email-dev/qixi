@@ -150,6 +150,25 @@ describe("workers", () => {
     expect(r.workerInfo()[0]?.state).toBe("ready");
   });
 
+  it("closeIfIdle stops an idle worker but never one that is working (batch 41 s3, Q0055); it starts again on the next request", async () => {
+    const r = fresh();
+    const w = r.worker({ name: "engine:idle", kind: "engine", command: node, args: [WORKER] });
+    expect(w.closeIfIdle()).toBe(true); // never started: nothing to stop
+    await expect(w.request("echo", 1).done).resolves.toEqual({ got: 1 });
+    const slow = w.request("slow");
+    await until(() => w.busy);
+    expect(w.closeIfIdle()).toBe(false);
+    expect(r.workerInfo()[0]?.state).toBe("ready");
+    r.cancel(slow.id);
+    await expect(slow.done).rejects.toMatchObject({ reason: "cancelled" });
+    expect(w.busy).toBe(false);
+    expect(w.closeIfIdle()).toBe(true);
+    await until(() => r.workerInfo()[0]?.state === "stopped");
+    expect(w.pid).toBeUndefined();
+    await expect(w.request("echo", 2).done).resolves.toEqual({ got: 2 });
+    expect(r.workerInfo()[0]?.state).toBe("ready");
+  });
+
   it("a worker speaking another protocol is refused", async () => {
     const r = fresh();
     const other = join(dir, "other.mjs");

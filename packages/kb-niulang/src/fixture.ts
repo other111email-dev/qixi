@@ -25,7 +25,7 @@
  *   and the lid's inside at z 60, under the valve U1 (56 mm claimed, top at 63.6).
  */
 import { encodeView3d } from "@zhinu/core";
-import { execFileSync } from "node:child_process";
+import { kicadCliInstalled, runKicadCliSync } from "@zhinu/server/kicad-cli";
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { cellFilePath, cellReadmePath, type FaceFit, fingerprintOf, geometryOf, importedStepPath, layoutStepPath, type NamedRef, newCellNode, type Solid, type Vec3, writeStep } from "@niulang/core";
@@ -183,7 +183,7 @@ KiCad's ecc83 demo board, read in place from \`${pcb}\` (GPL; not copied; the pa
     writeFileSync(tmp, readFileSync(pcb, "utf8").replace(/\.wrl"/g, '.step"'));
     try {
       const vars = ["KICAD6_3DMODEL_DIR", "KICAD7_3DMODEL_DIR", "KICAD8_3DMODEL_DIR", "KICAD9_3DMODEL_DIR"].flatMap((v) => ["--define-var", `${v}=${models}`]);
-      execFileSync("kicad-cli", ["pcb", "export", "step", ...vars, "--subst-models", "-f", "-o", step, tmp], { stdio: "ignore" });
+      runKicadCliSync(["pcb", "export", "step", ...vars, "--subst-models", "-f", "-o", step, tmp], { stdio: "ignore" });
     } finally {
       rmSync(tmp, { force: true });
     }
@@ -286,13 +286,9 @@ export function withNiulangRules(starter: string): string {
 `);
 }
 
+/** Found without running it: kicad-cli rewrites its settings on every run (batch 41 f1). */
 export function hasKicadCli(): boolean {
-  try {
-    execFileSync("kicad-cli", ["version"], { stdio: "ignore" });
-    return true;
-  } catch {
-    return false;
-  }
+  return kicadCliInstalled();
 }
 
 export const readText = (p: string) => readFileSync(p, "utf8");

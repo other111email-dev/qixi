@@ -1,0 +1,65 @@
+# Issue form for bug reports (batch 42 r1). Ships in the release copy; issues there are public.
+name: Bug report
+description: Something crashed, lost work, showed something wrong, or differs from KiCad / your CAD tool
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thank you for reporting. One report per problem, please. Issues are public: leave out anything private.
+        A security problem goes privately instead (SECURITY.md).
+  - type: dropdown
+    id: app
+    attributes:
+      label: Where
+      options:
+        - Zhinü (schematics, boards)
+        - Niulang (mechanical CAD)
+        - Qixi Setup (installing, upgrading, connecting an AI)
+        - An AI app through Qixi's MCP bridge
+        - Something else
+    validations:
+      required: true
+  - type: textarea
+    id: did
+    attributes:
+      label: What you did
+      description: The steps, as exactly as you can.
+      placeholder: "1. Opened the rc_filter test design\n2. Dragged R1\n3. ..."
+    validations:
+      required: true
+  - type: textarea
+    id: happened
+    attributes:
+      label: What happened
+      description: The exact message, if there was one. Screenshots help (drag them in).
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What you expected
+    validations:
+      required: true
+  - type: input
+    id: system
+    attributes:
+      label: System
+      description: Windows, Mac (Apple Silicon or Intel) or Linux, and its version; the Qixi window or a browser.
+      placeholder: "Windows 11, Qixi window"
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Qixi version
+      description: Setup's Install page or Settings → About shows it. From source, the commit.
+      placeholder: "0.2.0-beta.1"
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs
+      description: Errors from the terminal or the browser console (F12), if you have them. Check them for private paths or keys first.
+      render: text

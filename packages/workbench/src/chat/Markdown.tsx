@@ -3,24 +3,15 @@
  * knowledge facts and `.md` files in the file viewer (MarkdownView.tsx). KaTeX
  * and its fonts are bundled, so it works offline (D0009). Raw HTML in the text
  * is never rendered.
+ *
+ * The renderer (react-markdown, GFM, KaTeX) is its own chunk, MarkdownRender.tsx, fetched the first time a Markdown
+ * text is drawn (batch 41 p2, F20): until it is there (a few ms from the page's own server) the text shows as it
+ * is, wrapped, in the same box.
  */
-import "katex/dist/katex.min.css";
-import { memo, useMemo } from "react";
-import ReactMarkdown, { type Components, type Options } from "react-markdown";
-import rehypeKatex from "rehype-katex";
-import remarkGfm from "remark-gfm";
-import remarkMath from "remark-math";
+import { lazy, memo, Suspense } from "react";
 
-/** Models often write \( … \) and \[ … \]; remark-math only knows $ … $ and $$ … $$. */
-function normaliseMath(text: string): string {
-  return text.replace(/\\\[([\s\S]+?)\\\]/g, (_m, x: string) => `\n$$\n${x.trim()}\n$$\n`).replace(/\\\(([\s\S]+?)\\\)/g, (_m, x: string) => `$${x.trim()}$`);
-}
-
-const remarkPlugins: Options["remarkPlugins"] = [remarkGfm, [remarkMath, { singleDollarTextMath: true }]];
-const rehypePlugins: Options["rehypePlugins"] = [[rehypeKatex, { throwOnError: false, strict: "ignore" }]];
 /** A link or image on another site (`https:`, `mailto:`, …), not a file next to this one. */
 export const isOutsideLink = (href?: string) => !!href && /^[a-z][a-z0-9+.-]*:/i.test(href);
-const components: Components = { a: ({ children, href }) => <a href={href} target="_blank" rel="noopener noreferrer">{children}</a> };
 
 /**
  * Links and images inside Zhinü (a `.md` file of the knowledge base): `link` is
@@ -35,44 +26,30 @@ export interface MarkdownLinks {
   Image?: (p: { src: string; alt?: string }) => React.ReactNode;
 }
 
+/** The text as it is, wrapped: while the renderer loads, and for good if its chunk doesn't come (batch 41 rc). */
+function PlainMarkdown({ text, className }: { text: string; className?: string }) {
+  return <div className={`md md-loading${className ? ` ${className}` : ""}`}>{text}</div>;
+}
+
+// A chunk that doesn't load (Qixi updated while the page was open, the server gone) leaves the text plain instead of
+// throwing, which with no error boundary above would blank the whole page (batch 41 rc).
+const MarkdownRender = lazy(() => import("./MarkdownRender.tsx").catch(() => ({ default: PlainMarkdown })));
+
+/** Starts loading the renderer without drawing anything (e.g. when a chat answer starts streaming). */
+export function preloadMarkdown(): void {
+  void import("./MarkdownRender.tsx").catch(() => undefined);
+}
+
 /**
  * Memoised: parsing Markdown + KaTeX is slow (tens of ms for a long answer),
  * so it only runs again when the text changes, not on every render of the
  * chat or a knowledge list. `links` should be stable (memoised by the caller).
  */
-export const Markdown = memo(function Markdown({ text, className, links }: { text: string; className?: string; links?: MarkdownLinks }) {
-  const comps = useMemo<Components>(() => {
-    if (!links) return components;
-    const { link, Image } = links;
-    return {
-      a: ({ children, href, title }) =>
-        isOutsideLink(href) ? (
-          <a href={href} target="_blank" rel="noopener noreferrer">{children}</a>
-        ) : (
-          <a
-            href={href}
-            {...(title ? { title } : {})}
-            className="md-link-in"
-            onClick={(e) => {
-              e.preventDefault();
-              if (href) link(href, title ?? undefined);
-            }}
-          >
-            {children}
-          </a>
-        ),
-      img: ({ src, alt }) => {
-        const s = typeof src === "string" ? src : "";
-        if (s && !isOutsideLink(s) && Image) return <Image src={s} {...(alt ? { alt } : {})} />;
-        return <span className="md-img-off" title={s}>[image{alt ? `: ${alt}` : ""}{isOutsideLink(s) ? " (on another site, not loaded)" : ""}]</span>;
-      },
-    };
-  }, [links]);
+export const Markdown = memo(function Markdown(props: { text: string; className?: string; links?: MarkdownLinks }) {
+  const { text, className } = props;
   return (
-    <div className={`md${className ? ` ${className}` : ""}`}>
-      <ReactMarkdown remarkPlugins={remarkPlugins} rehypePlugins={rehypePlugins} components={comps}>
-        {normaliseMath(text)}
-      </ReactMarkdown>
-    </div>
+    <Suspense fallback={<PlainMarkdown text={text} {...(className ? { className } : {})} />}>
+      <MarkdownRender {...props} />
+    </Suspense>
   );
 });

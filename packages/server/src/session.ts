@@ -112,7 +112,7 @@ import {
   SIM_KEEP_RAW_DEFAULT,
   checkFootprints, compareFootprintPads, footprintPadNumbers, partNumbersOf, partSymbol,
 } from "@zhinu/core";
-import { compareConnectivity, toSimpleNets, exportNetlist, importAltium, importKicadSchematic, importOrcad, importPadsLogic, NETLIST_KINDS, netlistCommands, parseNetlist, parseSymbolLibrary } from "@zhinu/kicad-io";
+import { compareConnectivity, toSimpleNets, exportNetlist, importAltium, importKicadSchematic, importOrcad, importPadsLogic, isStepFile, NETLIST_KINDS, netlistCommands, parseNetlist, parseSymbolLibrary } from "@zhinu/kicad-io";
 import { isAbsolute, join } from "node:path";
 import { ChatHost, checkAttachments, readAttachment, saveAttachments, sentTo } from "./chat.ts";
 import { ChatWindowLog, forReading, oneLine, windowHandle, windowsContext } from "./chat-windows.ts";
@@ -134,7 +134,8 @@ import { memorySocket, type ServerSocket } from "./memory.ts";
 import { ModelFiles } from "./model3d.ts";
 import { fetchedKicadDirs, modelRecordHandlers, recordForFile } from "./model-records.ts";
 import { openWhyOfFile, PlotSources } from "./plot-sources.ts";
-import { designDir, insideDir as isInsideDir, isKb, itemDir, listFiles, listOwnDesigns, makeSourceFolder, nameTaken, ownDesignDir, placeOf, readProjectDir, scanWorkspace, setLinked, writeProjectDir } from "./workspace.ts";
+import { gitUserNameNow } from "./git-user.ts";
+import { designDir, insideDir as isInsideDir, isKb, itemDir, listFiles, makeSourceFolder, nameTaken, ownDesignDir, ownDesignsOf, placeOf, readProjectDir, scanWorkspace, setLinked, type WorkspaceDesign, writeProjectDir } from "./workspace.ts";
 import { kbAbout, kbPointsHere } from "./kb.ts";
 import { openZhinuKb } from "@zhinu/kb-zhinu";
 import { isInside, relKey, toKey, agentRulesText, cellIdFindings, testbenchFindings, modelNotReportedFindings, drawingsLeftBehindFindings, knowledgeKindFindings, cellIndex, findItemDir, formatCheck, jsonlFindings, listConflicts, listProjects, newItemPath, newLibraryItemPath, projectOfDir, recordWrite, resolveConflictInFile, writeNode } from "@zhinu/kb-host";
@@ -148,7 +149,8 @@ import { moveToTrash, restoreTrash, whoOf } from "./trash.ts";
 import { POUR_CAPABILITIES, pourHandlers } from "./pour-host.ts";
 import { layoutMeasureHandlers } from "./layout-measure.ts";
 import { routeHandlers } from "./route-host.ts";
-import { attachBoard, boardFiles, boardJsonOffThread, readStep, withFills } from "./board.ts";
+import { attachBoard, boardFiles, boardJsonOffThread, boardStepFile, readStep, withFills } from "./board.ts";
+import { ensureStepMesh } from "./step-mesh.ts";
 import { UnitContextHost } from "./context/index.ts";
 import { unitHandlers } from "./context/handlers.ts";
 import { partHandlers } from "./parts/handlers.ts";
@@ -205,6 +207,8 @@ import { type Anchor, STEP_CARD_RE, type StepEnd, type StepShown } from "@zhinu/
 import { marksByCell, placesOf, stepMarks } from "./steps-host.ts";
 import { boardTrashPaths, exportsDirOf, layoutDirOf } from "./cell-views.ts";
 import { schematicPdfs } from "./schematic-pdf.ts";
+import { StallWatch } from "./stalls.ts";
+import { KbIndexWorker } from "./kb-index-off-thread.ts";
 
 /** A picture put on a whiteboard by the server (D0161) is kept in the whiteboard file as a data URL: at most this many bytes. */
 const PICTURE_MAX = 6_000_000;
@@ -584,6 +588,8 @@ export class Session {
   private map: SessionMapHost;
   /** Heavy work in worker processes (D0251); the server's one runner unless a test gives its own. */
   readonly jobs: JobRunner;
+  /** The main thread's budget (Q0054): long synchronous stretches are logged with what ran. */
+  readonly stalls = new StallWatch();
   private offJobs: () => void;
   private rpcUrl: () => string | undefined;
   /** Where designs are saved; undefined = don't save (D0029). */
@@ -615,7 +621,9 @@ export class Session {
   private offKbWatch?: () => void;
   private hostCaps: Record<string, Capability> = {};
   /** Ink and whiteboards kept in the knowledge base, with no design open (D0226). */
-  private kbInk = kbInkHandlers(() => this.workspace);
+  /** The knowledge base's index for ink calls, opened in a worker thread (Q0054). */
+  private kbIndex = new KbIndexWorker();
+  private kbInk = kbInkHandlers(() => this.workspace, (root) => this.kbIndex.nodes(root));
 
   /**
    * The window a connection follows (D0189): the one it named, else its person's window used last (an agent's
@@ -998,7 +1006,7 @@ export class Session {
       const before = new Map([...this.clients.values()].map((c) => [c.id, this.designIdOf(c)]));
       this.clients.delete(client.id);
       this.bigPlots.closeOwner(client.id);
-      this.chat.drop(client.id);
+      this.chat.drop(client.id, false); // the window is gone: a mode chosen in it can never be used again (batch 41 s3)
       this.chatLog.drop(client.id);
       this.chatCurrent.delete(client.id);
       this.chatConv.delete(client.id);
@@ -1216,11 +1224,15 @@ export class Session {
       const h = this.handlerFor(client, msg.method);
       if (ACTIVE.has(msg.method) && !client.scoped) client.active = Date.now();
       let result: unknown;
+      // The main thread's budget (Q0054): the handler's own first stretch is timed, and stretches while it runs logged.
+      const token = this.stalls.begin(msg.method);
       try {
-        result = await this.as(client, () => h(msg.params as never, client as Client & { actor: Actor }));
+        result = await this.as(client, () => this.stalls.slice(msg.method, () => h(msg.params as never, client as Client & { actor: Actor })));
       } catch (e) {
         if (client.actor) this.map.observe(client.id, client.actor, client.device ?? deviceOf(client.actor, client.info), msg.method, msg.params, false);
         throw e;
+      } finally {
+        this.stalls.end(token);
       }
       this.map.observe(client.id, client.actor!, client.device ?? deviceOf(client.actor!, client.info), msg.method, msg.params, true);
       if (MAP_CHANGES.has(msg.method)) this.map.changed();
@@ -1249,6 +1261,9 @@ export class Session {
     this.labHost?.close();
     this.features.close();
     this.offKbWatch?.();
+    this.stalls.close();
+    for (const a of this.hostAddons) void Promise.resolve(a.stop?.()).catch(() => undefined);
+    void this.kbIndex.close();
   }
 
   /**
@@ -1728,7 +1743,7 @@ export class Session {
       designId: d.id,
       ...(this.workspace && designDir(this.workspace, d.id) ? { folder: designDir(this.workspace, d.id)! } : {}),
       ...(this.workspace ? { ensureFolder: () => this.folderFor(d) } : {}),
-      ...(this.boardWhere() ? { where: this.boardWhere()! } : {}),
+      ...((where) => (where ? { where } : {}))(this.boardWhere()),
       board: async () => (await this.designBoard())?.board,
       ...(e ? { project: e.state, netlist: this.netlist() } : {}),
       footprint: (id) => footprintText(id),
@@ -1738,8 +1753,10 @@ export class Session {
   private boardWhere() {
     const d = this.design;
     if (!d) return undefined;
-    const folder = this.workspace ? designDir(this.workspace, d.id) : undefined;
-    return boardFiles(folder, !d.own && !d.copyOnly && this.linked(d) ? { dir: d.dir, root: d.root } : undefined);
+    // One scan for both lookups (batch 41 z1); a cell of the person's own needs none.
+    const ws = d.id.startsWith("my/") && (d.own || d.copyOnly) ? undefined : scanWorkspace(this.workspace);
+    const folder = this.workspace ? designDir(this.workspace, d.id, ws) : undefined;
+    return boardFiles(folder, !d.own && !d.copyOnly && this.linked(d, ws) ? { dir: d.dir, root: d.root } : undefined);
   }
 
   /**
@@ -1943,20 +1960,21 @@ export class Session {
     return { id: cid, label: mine?.name ?? project?.name ?? cid.split("/").pop() ?? cid, dir, ...(project ? { project } : {}) };
   }
 
-  private allDesigns(): DesignSource[] {
+  /** `ws`: a scan the caller already made (batch 41 z1: one scan per call, not three). */
+  private allDesigns(ws: WorkspaceDesign[] = scanWorkspace(this.workspace)): DesignSource[] {
     const sources = listDesigns(this.roots);
     // Zhinü's copies stay listed when their KiCad original is gone (D0058).
     const known = new Set(sources.map((d) => d.id));
-    const orphans = scanWorkspace(this.workspace)
+    const orphans = ws
       .filter((w) => !w.own && !known.has(w.id))
       .map((w) => ({ id: w.id, label: `${w.name} (Zhinü copy)`, dir: w.dir, root: w.rootFile, copyOnly: true }));
-    return [...listOwnDesigns(this.workspace), ...sources, ...orphans];
+    return [...ownDesignsOf(ws), ...sources, ...orphans];
   }
 
   /** Whether this KiCad copy may read its original (re-import); designs made in Zhinü have none (D0058). */
-  private linked(d: DesignSource): boolean {
+  private linked(d: DesignSource, ws?: WorkspaceDesign[]): boolean {
     if (d.own || d.copyOnly) return false;
-    const w = this.workspace ? scanWorkspace(this.workspace).find((x) => x.id === d.id) : undefined;
+    const w = this.workspace ? (ws ?? scanWorkspace(this.workspace)).find((x) => x.id === d.id) : undefined;
     return w ? w.linked : true;
   }
 
@@ -2061,11 +2079,8 @@ export class Session {
   }
 
   private defaultHuman(): string | undefined {
-    try {
-      return execFileSync("git", ["config", "user.name"], { encoding: "utf8", timeout: 5000, windowsHide: true, stdio: ["ignore", "pipe", "ignore"] }).trim() || undefined;
-    } catch {
-      return undefined;
-    }
+    // Kept, not git started on every hello (batch 41 z1, git-user.ts).
+    return gitUserNameNow() || undefined;
   }
 
   private handlers: { [M in CoreMethod]: Handler<M> } = {
@@ -2112,7 +2127,7 @@ export class Session {
     "cells.list": () => {
       const ws = scanWorkspace(this.workspace);
       const titles = new Map(this.workspace ? listProjects(this.workspace).map((p) => [p.folder, p.title]) : []);
-      return this.allDesigns().map(({ id, label, dir }) => {
+      return this.allDesigns(ws).map(({ id, label, dir }) => {
         const copy = ws.find((w) => w.id === id)?.dir;
         const folders = [...new Set([dir, itemDir(dir), ...(copy ? [copy, itemDir(copy)] : [])].map((f) => normalize(f)))];
         const folder = this.workspace ? projectOfDir(this.workspace, copy ?? dir) : undefined;
@@ -2816,13 +2831,15 @@ export class Session {
         switchTo(have);
         return { designId: id };
       }
-      const d = this.allDesigns().find((x) => x.id === id);
+      // One scan of the knowledge base for the whole open (batch 41 z1; it was one per lookup).
+      const ws = scanWorkspace(this.workspace);
+      const d = this.allDesigns(ws).find((x) => x.id === id);
       if (!d) throw new Error(`No design ${id}`);
       const sources = new Map<string, string>();
       // Saved before? Continue from there (knowledge, walkthroughs, edits): the KiCad files aren't needed,
       // so a deleted or broken original can't stop it opening (D0058). Otherwise start from the KiCad files.
       // Its whiteboards as read now are the ones this design has seen (Q0031: a save never removes one Niulang added).
-      const saved = this.workspace ? tracked(() => readProjectDir(designDir(this.workspace!, id))) : undefined;
+      const saved = this.workspace ? tracked(() => readProjectDir(designDir(this.workspace!, id, ws))) : undefined;
       const project = d.own || d.copyOnly || saved
         ? undefined
         : await importKicadSchematic(d.root, async (f) => {
@@ -2831,7 +2848,7 @@ export class Session {
             return text;
           });
       // The original's text, only to show it under "KiCad original" (skipped if it's gone or unlinked).
-      if (saved && this.linked(d)) {
+      if (saved && this.linked(d, ws)) {
         for (const f of savedSheetFiles(saved)) {
           try {
             sources.set(f, readDesignFile(d, f));
@@ -2880,12 +2897,17 @@ export class Session {
       } catch {
         /* no board files: nothing to warm */
       }
-      // circuit.cir as soon as the design is open (D0140), in a design that has its folder; best effort.
-      try {
-        void this.as({ pinned: od }, () => this.handlers["sim.circuit"]({}, {} as never));
-      } catch {
-        /* written again on the next save or run */
-      }
+      // circuit.cir as soon as the design is open (D0140), in a design that has its folder; best effort. Right after
+      // this call (batch 41 z1), not inside it: the netlist and the SPICE deck held the reply and the page's state.get
+      // sent right behind it (0.55 server CPU-s for video).
+      setImmediate(() => {
+        if (this.opened.get(id) !== od) return;
+        try {
+          void this.as({ pinned: od }, () => this.handlers["sim.circuit"]({}, {} as never));
+        } catch {
+          /* written again on the next save or run */
+        }
+      });
       return { designId: id };
     },
     // zhinu/v3 connections get the project without its sheets' KiCad text (D0204); v1/v2 the full one.
@@ -3284,14 +3306,18 @@ export class Session {
       if (!ref || !this.engine) return { footprint };
       return { footprint, issues: compareFootprintPads(partSymbol(this.engine.state, ref), libId, { padNumbers: footprintPadNumbers(footprint.pads) }) };
     },
-    "footprint.model": ({ path }) => {
+    "footprint.model": async ({ path, mesh }) => {
       const d = this.design, ws = this.workspace;
       const own = d && ws ? designDir(ws, d.id) : undefined;
       const project = d && !d.own ? d.dir : own;
-      const r = this.modelFiles.resolve(path, { ...(project ? { project } : {}), others: [own, ws].filter((x): x is string => !!x), fetched: fetchedKicadDirs(ws) });
-      if (!r.found) return r;
+      const r0 = this.modelFiles.resolve(path, { ...(project ? { project } : {}), others: [own, ws].filter((x): x is string => !!x), fetched: fetchedKicadDirs(ws) });
+      if (!r0.found) return r0;
       // A model recorded in the workspace (D0425): its record's line for the view's note.
-      const rec = recordForFile(ws, r.file, { path, bytes: Buffer.from(r.base64, "base64") });
+      const rec = recordForFile(ws, r0.file, { path, bytes: Buffer.from(r0.base64, "base64") });
+      // Its mesh instead of the STEP (batch 41 m1): made once in the mesh thread, beside it in the workspace or in the cache.
+      const m = mesh && isStepFile(r0.file) ? await ensureStepMesh(r0.file, ws ? { kbRoot: ws } : {}).catch(() => undefined) : undefined;
+      const { base64, ...rest } = r0;
+      const r = m ? { ...rest, mesh: readFileSync(m.file).toString("base64") } : { ...rest, base64 };
       return rec ? { ...r, record: { id: rec.record.id, footprint: rec.footprint, line: modelRecordLine(rec.record), level: rec.record.provenance.verification.level } } : r;
     },
     // 3D model records (D0425–D0428): packages/server/src/model-records.ts.
@@ -3403,9 +3429,13 @@ export class Session {
       const fills = await this.designFillsText();
       return (fills === null || !d || this.design !== d ? null : new RawJson(`{"designId":${JSON.stringify(d.id)},"zones":${fills}}`)) as never;
     },
-    "layout.step": () => {
+    "layout.step": async ({ mesh } = {}) => {
       const where = this.boardWhere();
-      return where ? readStep(where) : null;
+      if (!where) return null;
+      // Its mesh instead of the STEP (batch 41 m1), as footprint.model.
+      const f = mesh ? boardStepFile(where) : null;
+      const m = f ? await ensureStepMesh(f.file, this.workspace ? { kbRoot: this.workspace } : {}).catch(() => undefined) : undefined;
+      return m && f ? { name: f.name, mesh: readFileSync(m.file).toString("base64") } : readStep(where);
     },
     "layout.attach": async ({ files }) => {
       const d = this.design;

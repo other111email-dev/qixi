@@ -1,6 +1,7 @@
 /**
- * About in both apps (batch 39 n3, THIRD-PARTY-NOTICES ACTIONs): Settings → About says "Qixi uses Open CASCADE
- * Technology (OCCT)" and lists the licence texts; its link opens the licence list and a text from this computer's
+ * About in both apps (batch 39 n3, THIRD-PARTY-NOTICES ACTIONs; Qixi's own licence, batch 42 l1, Q0056): Settings →
+ * About says Qixi is AGPL-3.0-or-later, opens the licence from this computer, says "Your designs are yours", links the
+ * source (a link only, nothing fetched), says "Qixi uses Open CASCADE Technology (OCCT)" and lists the licence texts; its link opens the licence list and a text from this computer's
  * server, with nothing fetched from anywhere else. Screenshots light and dark. Changes nothing it must restore
  * (theme by emulated system setting only; the pages it opens are closed).
  */
@@ -32,8 +33,27 @@ test("About in Zhinü and Niulang: the Open CASCADE notice and the licence list,
         await expect(panel.locator(".about-occt")).toContainText("Qixi uses Open CASCADE Technology (OCCT).");
         const list = panel.getByRole("list", { name: "Licence texts" });
         await expect(list.getByRole("link", { name: "Open CASCADE exception to the LGPL-2.1" })).toBeVisible();
-        await expect(list.getByRole("listitem")).toHaveCount(8);
+        await expect(list.getByRole("listitem")).toHaveCount(11);
+        await expect(list.getByRole("link", { name: "Creative Commons CC0 1.0 Universal" })).toBeVisible();
+        // Qixi's own licence (Q0056): the line, "your designs are yours", and the source link (from the server's one constant).
+        const own = panel.getByLabel("Qixi's licence");
+        await expect(own).toContainText("Qixi is free software under the GNU AGPL, version 3 or later.");
+        await expect(own).toContainText("Your designs are yours.");
+        const source = own.locator(".about-source a");
+        await expect(source).toHaveAttribute("href", /^https:\/\/github\.com\/[^/]+\/qixi(\/tree\/v[0-9][0-9A-Za-z.+-]*)?$/);
+        await expect(source).toHaveAttribute("target", "_blank");
         await panel.screenshot({ path: `${SHOTS}/${app === "Zhinü" ? "zhinu" : "niulang"}-about-${scheme}.png` });
+      }
+      // Qixi's licence opens from this server: the unmodified AGPL text, nothing from outside.
+      outside.length = 0;
+      const [licPage] = await Promise.all([context.waitForEvent("page"), page.getByRole("link", { name: "Read the licence" }).click()]);
+      try {
+        await licPage.waitForLoadState();
+        expect(new URL(licPage.url()).pathname).toBe("/api/about/license");
+        await expect(licPage.locator("body")).toContainText("GNU AFFERO GENERAL PUBLIC LICENSE");
+        expect(outside).toEqual([]);
+      } finally {
+        await licPage.close();
       }
       // The link opens the list as a page of its own, then one text, both from this server and nothing else.
       outside.length = 0;

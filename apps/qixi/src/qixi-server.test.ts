@@ -10,7 +10,7 @@ import { join } from "node:path";
 import type { NiulangSessionMethods } from "@niulang/core";
 import { type Actor, connectSession, type Methods } from "@zhinu/core";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { appFor, builtFile, NIULANG_BASE, type QixiServer, REPO, startQixiServer } from "./qixi-server.ts";
+import { appFor, builtFile, NIULANG_BASE, type QixiServer, REPO, startQixiServer, SW_UNREGISTER } from "./qixi-server.ts";
 
 process.env.ZHINU_CONFIG_DIR = mkdtempSync(join(tmpdir(), "qixi-cfg-"));
 process.env.ZHINU_FEATURES = "niulang,session-map";
@@ -74,10 +74,12 @@ describe("one session for both apps", () => {
     expect(nm.nodes.filter((x) => x.kind === "client" && / · niulang$/.test(x.subtitle ?? "")).length).toBe(1);
     z.close();
     n.close();
-  });
+    // The first Niulang read starts the read worker (Q0054): its modules load cold under vitest (no compile cache).
+  }, 60_000);
 
   it("answers plain HTTP with what it is", async () => {
     const r = await fetch(`http://127.0.0.1:${s.port}/`);
+    expect(r.headers.get("x-qixi-pages")).toBe("none");
     expect(await r.text()).toMatch(/Qixi server/);
     const who = await fetch(`http://127.0.0.1:${s.port}/api/whoami`);
     expect(who.ok).toBe(true);
@@ -109,6 +111,18 @@ describe.skipIf(process.env.QIXI_SKIP_PAGES === "1")("both apps' pages from the 
     // Niulang's 3D view reads STEP from the workspace.
     const step = await fetch(`${base}/kb-file/projects/ecc83-pp/ecc83-pp/mechanical/board.step.json`);
     expect(step.status).toBeLessThan(500);
+  }, 60_000);
+
+  it("says it serves Vite's dev pages, and answers /sw.js with a worker that removes the built pages' one (batch 41 d1)", async () => {
+    expect(s.pages).toBe("dev");
+    const r = await fetch(`${base}/sw.js`);
+    expect(r.headers.get("x-qixi-pages")).toBe("dev");
+    expect(r.headers.get("content-type")).toBe("text/javascript");
+    expect(r.headers.get("cache-control")).toBe("no-store");
+    const js = await r.text();
+    expect(js).toBe(SW_UNREGISTER);
+    expect(js).toMatch(/registration\.unregister\(\)/);
+    expect(js).toMatch(/caches\.delete/);
   }, 60_000);
 });
 
@@ -142,6 +156,8 @@ describe("built pages (pages: \"built\", what the installed Qixi serves)", () =>
   it("serves Zhinü at / and Niulang at /niulang/, deep links get each app's page", async () => {
     const z = await fetch(`${base}/`);
     expect(z.headers.get("x-qixi-server")).toBe("1");
+    expect(z.headers.get("x-qixi-pages")).toBe("built");
+    expect(s.pages).toBe("built");
     expect(z.headers.get("content-type")).toMatch(/text\/html/);
     expect(await z.text()).toMatch(/<title>Zhinü/);
     expect(await (await fetch(`${base}/cell/some/deep/link`)).text()).toMatch(/<title>Zhinü/);
@@ -179,7 +195,8 @@ describe("built pages (pages: \"built\", what the installed Qixi serves)", () =>
     const n = await connectSession<Methods & NiulangSessionMethods>(`ws://127.0.0.1:${s.port}/rpc`, ben, WebSocket as never, 5000, { app: "niulang" });
     expect(JSON.stringify(await n.call("niulang.items.list", {}))).toMatch(/ecc83-pp/);
     n.close();
-  });
+    // The first Niulang read starts the read worker (Q0054): its modules load cold under vitest (no compile cache).
+  }, 60_000);
 
   it("refuses the session to another site's page, keeps it for its own pages and for programs", async () => {
     const upgrade = (origin?: string) => new Promise<number | "refused">((ok) => {

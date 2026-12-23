@@ -25,6 +25,7 @@ import { useFeatureCall } from "./features-panel.tsx";
 import { cancelFeatureForm, FeatureForm, featureFormCommands, featureFormState, FORM_WORDS, useFeatureForms } from "./feature-tools.tsx";
 import { cancelMoreForm, explodeLabel, MORE_WORDS, moreCommands, MoreForm, useMoreForms, cancelSurfaceForm, pickedSurface, SURFACE_WORDS, surfaceCommands, SurfaceForm, useSurfaceForms, cancelSheetForm, SHEET_WORDS, sheetCommands, SheetForm, useSheetForms } from "./forms.tsx";
 import { useNiulang } from "./state.tsx";
+import { useValue } from "./view-stores.ts";
 import { reviewLabel, useLens } from "./review-lens.tsx";
 import type { DimSpec, EdgeMark, Hit } from "./viewer.ts";
 
@@ -312,6 +313,7 @@ const AXES = { x: [1, 0, 0], y: [0, 1, 0], z: [0, 0, 1] } as const;
 export function useToolView() {
   const s = useNiulang();
   const t = useTools();
+  const hover = useValue(s.hover);
   const v = s.viewer.current;
   const item = s.model?.id;
   // The dimensions kept with the item: read on open and when its measurements.json changes.
@@ -343,11 +345,11 @@ export function useToolView() {
       if (p.edge !== undefined) marks.push({ body: p.body, edge: p.edge, tone: "picked" });
       else if (p.face !== undefined) for (const e of v.edgesOfFace(p.body, p.face)) marks.push({ body: p.body, edge: e.index, tone: "picked" });
     }
-    const h = s.hover?.hit;
+    const h = hover?.hit;
     if (h?.kind === "edge") marks.push({ body: h.body, edge: h.edge.index, tone: "hover" });
     if (t.first?.hit.kind === "edge") marks.push({ body: t.first.hit.body, edge: t.first.hit.edge.index, tone: "picked" });
     v.paintEdges(marks);
-  }, [t.picks, t.first, s.hover, v, s.loaded]);
+  }, [t.picks, t.first, hover, v, s.loaded]);
   // The first pick's dot, when it was a snap point (batch 17 item 5).
   useEffect(() => { v?.setSnapDot("picked", t.first?.hit.kind === "vertex" ? t.first.hit.at : undefined); }, [t.first, v, s.loaded]);
   useEffect(() => {

@@ -7,23 +7,22 @@
  * Written 2026-11-22 in daytime mode and not run yet (rule 10 of docs/batch-3.md): it runs with the
  * merged branch's full e2e pass.
  */
-import { execFileSync } from "node:child_process";
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
+import { readFileSync, statSync } from "node:fs";
+import { delimiter, join } from "node:path";
 import { expect, test } from "@playwright/test";
 import { type Actor, connectSession } from "@zhinu/core";
 import { addonsOn, offReason } from "./features.ts";
 import { openBoardViewer } from "./open-window.ts";
 
 test.skip(!addonsOn("fab"), offReason("fab"));
-const kicadCli = (() => {
+// Looked for on PATH, never run: kicad-cli rewrites the person's KiCad settings on every run (batch 41 f1).
+const kicadCli = (process.env["PATH"] ?? "").split(delimiter).some((d) => {
   try {
-    execFileSync("kicad-cli", ["version"], { stdio: "ignore" });
-    return true;
+    return d !== "" && (statSync(join(d, "kicad-cli")).mode & 0o111) !== 0;
   } catch {
     return false;
   }
-})();
+});
 
 const RPC = `ws://localhost:${process.env["ZHINU_E2E_PORT"] ?? 5190}/rpc`;
 const ben: Actor = { kind: "human", id: "Ben" };

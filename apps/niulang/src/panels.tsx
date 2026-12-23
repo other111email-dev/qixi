@@ -30,8 +30,10 @@ import { itemOfPath, type ItemRow, NiulangCtx, SlotsCtx, useNiulang } from "./st
 import { isNarrow, isOneEntry, paneOpen } from "./pane-state.ts";
 import { CellRow } from "./cell-find.tsx";
 import { VIEW_IDS } from "./windows.ts";
+import { firstDrawn } from "./session.ts";
 import { ROW_ICON } from "./icons.tsx";
 import { ViewInk } from "./view-ink-layer.tsx";
+import { camTick, type CamTick, useCamTick, useValue } from "./view-stores.ts";
 import { type Highlight, type MarkerSpec, Viewer, type ViewerCamera } from "./viewer.ts";
 
 /** The open item's kind, as the Items panel's heading. */
@@ -359,9 +361,12 @@ export function ViewPanel({ ink, searchFirst }: { ink: InkStore; searchFirst?: n
   const { model, bodies, holes, viewer } = s;
   // The review lens (Niulang D0192–D0194): what the agent just did, read when the item opens or changes.
   const lens = useReviewLens();
+  const hover = useValue(s.hover);
   const host = useRef<HTMLDivElement>(null);
   const [no3d, setNo3d] = useState(false);
-  const [cam, setCam] = useState(0);
+  // The camera's tick: only what follows the camera re-renders when it moves (batch 41 r1, view-stores.ts).
+  const cams = useRef<CamTick>(undefined);
+  const tick = (cams.current ??= camTick());
   // The view cube's target under the pointer, named under it (batch 18 item 12).
   const [cubeHot, setCubeHot] = useState<string>();
   const firstModel = useRef<string>(undefined);
@@ -384,7 +389,7 @@ export function ViewPanel({ ink, searchFirst }: { ink: InkStore; searchFirst?: n
     const camera = kept.current && kept.current.model === firstModel.current ? kept.current.camera : undefined;
     try { v = new Viewer(host.current, camera ? { camera } : {}); } catch { setNo3d(true); return; }
     viewer.current = v;
-    v.onCamera = () => setCam((n) => n + 1);
+    v.onCamera = () => tick.bump();
     v.onHover = (hit, at) => s.setHover(hit ? { hit, ...at } : undefined);
     v.onClick = (hit, shift, at) => clickRef.current(hit, shift, at);
     v.onFaceMenu = (hit, client) => { setFaceMenu({ body: hit.body, face: hit.face, ...client }); return true; };
@@ -412,8 +417,11 @@ export function ViewPanel({ ink, searchFirst }: { ink: InkStore; searchFirst?: n
     if (!model) { void v.show([], [], { plates: [] }); return; }
     const keep = firstModel.current === model.id;
     firstModel.current = model.id;
-    v.show(bodies, holes, { keepCamera: keep, plates: s.plates }).then(() => s.setLoaded((n) => n + 1), s.fail);
+    v.show(bodies, holes, { keepCamera: keep, plates: s.plates }).then(() => s.setLoaded((n) => n + 1), (e: unknown) => { firstDrawn(); s.fail(e); });
   }, [bodies, holes, s.plates, model, built]);
+  // Drawn and shown (after the render that says so): the side panels' calls held while the item opened go now (batch 41
+  // v1, calls.ts). A failed drawing lets them go above.
+  useEffect(() => { if (s.loaded > 0) firstDrawn(); }, [s.loaded]);
 
   // Cable routes (Qixi Q0025): drawn from their centrelines once the bodies are in.
   // While a joint is driven, they re-fit to the frame (batch 33 n2: the ends follow the parts they plug into).
@@ -434,7 +442,7 @@ export function ViewPanel({ ink, searchFirst }: { ink: InkStore; searchFirst?: n
   useEffect(() => {
     const v = viewer.current;
     if (!v) return;
-    const { fit, finding, across, focusRef, picked, hover } = s;
+    const { fit, finding, across, focusRef, picked } = s;
     const hl: Highlight[] = [];
     const holeTones = new Map<string, Highlight["tone"]>();
     const markers: MarkerSpec[] = [];
@@ -473,7 +481,7 @@ export function ViewPanel({ ink, searchFirst }: { ink: InkStore; searchFirst?: n
     if (hover?.hit.kind === "face") hl.push({ body: hover.hit.body, faces: [hover.hit.face], tone: "hover" });
     if (hover?.hit.kind === "hole") holeTones.set(hover.hit.hole.key, "hover");
     v.paint(hl, holeTones, markers);
-  }, [s.hover, s.picked, s.focusRef, s.across, s.fit, s.finding, holes, model, s.loaded, s.dark, s.lit, lens]);
+  }, [hover, s.picked, s.focusRef, s.across, s.fit, s.finding, holes, model, s.loaded, s.dark, s.lit, lens]);
 
   // One way of clicking (Niulang D0127, superseding D0104's Look / Pick faces modes; Ben, 2026-11-28: "what are look
   // and pick faces buttons L and P? seems unnecessary?"): a click selects what it hits and opens its card (D0109,
@@ -503,7 +511,6 @@ export function ViewPanel({ ink, searchFirst }: { ink: InkStore; searchFirst?: n
   };
   clickRef.current = onClick;
 
-  const { hover } = s;
   return (
     <div className="nl-view-win" ref={win3d} data-testid="view-window" data-slot={s.slot.index} data-cell={s.selected ?? ""} data-front={s.slot.front}>
     {/* The white row: the cell as a pill (batch 26 d14, M1 §3 mark 1). */}
@@ -537,10 +544,10 @@ export function ViewPanel({ ink, searchFirst }: { ink: InkStore; searchFirst?: n
           <div className="panel-empty" role="status" data-testid="view-note">{model.title} has no body yet: pad a sketch (Pad a sketch… in the features on the left), or ask the chat.</div>
         )}
         {no3d && <div className="panel-empty">The 3D view needs WebGL, which this browser has turned off. The lists beside it still work.</div>}
-        {model && <ViewInk ink={ink} host={host} cam={cam} />}
+        {model && <FollowCam tick={tick}>{(cam) => <ViewInk ink={ink} host={host} cam={cam} />}</FollowCam>}
         {model?.kind === "assembly" && <MateLayer host={host} />}
         {model?.kind === "item" && <DrawModelLayer ink={ink} host={host} />}
-        {model && <DimLabels cam={cam} />}
+        {model && <FollowCam tick={tick}>{(cam) => <DimLabels cam={cam} />}</FollowCam>}
         {!no3d && <ViewCubeControls viewer={viewer} hot={cubeHot} />}
         {/* A tool belongs to the 3D window in front (batch 26 N3): its card shows there only. */}
         {s.slot.front && <MeasureCard host={host} />}
@@ -560,6 +567,11 @@ export function ViewPanel({ ink, searchFirst }: { ink: InkStore; searchFirst?: n
     </section>
     </div>
   );
+}
+
+/** What's drawn over the view and follows its camera: re-rendered when the camera moves, alone (view-stores.ts). */
+function FollowCam({ tick, children }: { tick: CamTick; children: (cam: number) => React.ReactNode }) {
+  return <>{children(useCamTick(tick))}</>;
 }
 
 /** A body's label in an assembly: its instance alias, unless the body's title already starts with it ("ECC83 enclosure: base"). */

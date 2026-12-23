@@ -8,41 +8,15 @@ import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { basename, resolve } from "node:path";
 import { KB_GUIDE, newKbFiles, sortFindings, summarize } from "@zhinu/kb";
-import { datasheetRecordFindings, cellIdFindings, leftoverWhiteboardFindings, testbenchFindings, writeTestbenchesReadmes, modelNotReportedFindings, drawingsLeftBehindFindings, fixLinks, formatAbout, formatCheck, formatSearch, formatShow, gitSetup, initKb, jsonlFindings, listConflicts, migrateCellFiles, migrateChatLayout, migrateKbV6, migrateKbV7, migrateKbV8, migrateKbV9, migrateKbV10, migrateKbV11, migrateKbV12, migrateKbV13, migrateKbV14, migrateKbV15, migrateKbV16, migrateKbV17, migrateKbV18, migrateKbV19, migrateKbV20, migrateKbV21, knowledgeKindFindings, viewKnowledgeFindings, migrateRootLayout, migrateToProjects, resolveConflictInFile, writeMetrics, writeNode } from "@zhinu/kb-host";
+import { datasheetRecordFindings, cellIdFindings, leftoverWhiteboardFindings, testbenchFindings, writeTestbenchesReadmes, modelNotReportedFindings, drawingsLeftBehindFindings, orphanMeshFindings, removeOrphanMeshes, fixLinks, formatAbout, formatCheck, formatSearch, formatShow, gitSetup, initKb, jsonlFindings, listConflicts, migrateCellFiles, migrateChatLayout, migrateKbV6, migrateKbV7, migrateKbV8, migrateKbV9, migrateKbV10, migrateKbV11, migrateKbV12, migrateKbV13, migrateKbV14, migrateKbV15, migrateKbV16, migrateKbV17, migrateKbV18, migrateKbV19, migrateKbV20, migrateKbV21, knowledgeKindFindings, viewKnowledgeFindings, migrateRootLayout, migrateToProjects, resolveConflictInFile, writeMetrics, writeNode } from "@zhinu/kb-host";
 import { fileURLToPath } from "node:url";
 import { mergeDriverMain } from "./kb-merge-driver.ts";
 import { openZhinuKb } from "@zhinu/kb-zhinu";
 import type { Writer } from "@zhinu/kb";
 import { isJsonlFile, jsonlToMarkdown } from "@zhinu/core";
+import { kbUsage } from "./usage.ts";
 
-export const kbUsage = `usage:
-  zhinu kb index     <dir>                 build or update the index; print a summary
-  zhinu kb check     <dir> [--all] [--json] links, mentions, READMEs, ids (exit 1 on errors)
-  zhinu kb show      <dir> <ref>           a node or subject: links, what points at it
-  zhinu kb show      <file> --md           a .jsonl file as readable Markdown (knowledge by subject, history as a
-                                           timeline, others as a table; the viewer's Preview, batch 31 f9); reads only
-  zhinu kb about     <dir> <subject>       everything about a part, net, unit, …, by kind
-  zhinu kb backlinks <dir> <ref>           same as show (what points at it is included)
-  zhinu kb search    <dir> <text>          nodes and subjects by id, title, alias or path
-  zhinu kb write     <dir> <path> --node '<json>' [--body <text> | --body-file <file>] [--agent <model id>] [--actor <name>]
-                                           add or update one node, checked first (warn or block: _kb/ownership.md)
-  zhinu kb fix-links <dir> [--apply]       update link paths that went out of date
-  zhinu kb metrics   <dir>                 what the write checks found and cost (for warn vs block)
-  zhinu kb init      <dir> [--name NAME]   start a knowledge base (never overwrites files)
-  zhinu kb migrate   <dir> [--dry-run] [--json]  bring a knowledge base up to date, once each: items from products/ into
-                                           projects (D0364, v2; the untouched products/ kept in _kb/backups/), then the
-                                           root layout (D0459, D0460, v3: units/ → production/units/, ink and
-                                           whiteboards → chat/, backups → _kb/backups/), …, then v6 (Qixi Q0005,
-                                           Q0006, Q0008: _kb/local/, project slugs and READMEs, the cell layout with
-                                           views/<view>/, units with their cells, .gitignore, AGENTS.md); nothing is deleted
-                                           then v7 (Qixi Q0011: .gitattributes; the .jsonl view and knowledge files), then v8 (Q0016: views/simulation), then v9 (Q0020: views/models), then v10 (Q0021: the config view), then v11 (Q0023: the datasheet view), then v12 (Q0024: a cell's ink in chat/ink/, comments as knowledge), then v13 (Q0026: sheet text as notes), then v14 (Q0027: library cells' ownership homes), then v15 (Niulang 0231: drawings in views/drawing/), then v16 (Niulang 0234: a library cell's stored STEP in views/3d/imported/), then v17 (Q0031: whiteboards in their cells' views/whiteboard/), then v18 (Q0036: the datasheet as records), then v19 (Q0037: one knowledge home per cell), then v20 (Q0042: the knowledge folder by kind, probes, knowledge history)
-  zhinu kb git-setup <dir>                 in a git clone of the knowledge base: write .gitattributes and register the
-                                           qixi merge driver (.jsonl files merged object by object, Q0011)
-  zhinu kb merge-driver <base> <ours> <theirs> [<path>]   what git runs (%O %A %B %P); conflicts become records
-  zhinu kb conflicts <dir> [<folder>] [--json]            open conflict records a merge left
-  zhinu kb resolve-conflict <dir> <file> <id> --take before|after   keep yours (before) or take theirs (after)
-  zhinu kb guide                           how ids, about, links and the index work
-<ref> is a node id, a path relative to <dir>, a subject (net:…, unit:0042) or a name (VIN).`;
+export { kbUsage };
 
 function gitUser(): string | undefined {
   try {
@@ -61,7 +35,7 @@ function writer(flags: KbFlags): Writer | string {
   return "can't tell who is writing: pass --actor <name> (a person) or --agent <model id> (an AI), or set git config user.name";
 }
 
-export interface KbFlags { take?: string; "dry-run"?: boolean; json?: boolean; all?: boolean; name?: string; node?: string; body?: string; "body-file"?: string; agent?: string; actor?: string; apply?: boolean; md?: boolean; "fix-readmes"?: boolean }
+export interface KbFlags { take?: string; "dry-run"?: boolean; json?: boolean; all?: boolean; name?: string; node?: string; body?: string; "body-file"?: string; agent?: string; actor?: string; apply?: boolean; md?: boolean; "fix-readmes"?: boolean; fix?: boolean }
 
 export async function runKb(args: string[], flags: KbFlags): Promise<number> {
   const [sub, dir, ...rest] = args;
@@ -379,7 +353,10 @@ export async function runKb(args: string[], flags: KbFlags): Promise<number> {
       if (flags["fix-readmes"]) for (const w of writeTestbenchesReadmes(resolve(dir))) console.log(`wrote ${w}`);
       const benches = testbenchFindings(resolve(dir));
       // Library entries an agent wrote without its model id (batch 33 c8).
-      const models = [...modelNotReportedFindings(resolve(dir)), ...drawingsLeftBehindFindings(resolve(dir))]; // and drawings kb v15 left (batch 35 r1)
+      const models: { severity: "warning"; code: string; path: string; message: string }[] = [...modelNotReportedFindings(resolve(dir)), ...drawingsLeftBehindFindings(resolve(dir))]; // and drawings kb v15 left (batch 35 r1)
+      // 3D views' meshes whose STEP is gone (batch 41 m1, Niulang 0238): listed; --fix removes them (derived, safe to delete).
+      if (flags.fix) for (const r of removeOrphanMeshes(resolve(dir))) console.log(`removed ${r} (its STEP is gone)`);
+      models.push(...orphanMeshFindings(resolve(dir)));
       // Whiteboards the v17 migration found no cell for (Qixi Q0031): still in chat/whiteboards/, the person's to place.
       const boards = leftoverWhiteboardFindings(resolve(dir));
       // Knowledge still under a view, a derived/ directly under a cell (Qixi Q0037, kbSchemaVersion 19).

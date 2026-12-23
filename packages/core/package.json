@@ -1,8 +1,10 @@
 {
   "name": "@zhinu/core",
   "version": "0.0.0",
+  "license": "AGPL-3.0-or-later",
   "private": true,
   "type": "module",
+  "sideEffects": false,
   "description": "Portable core: design model, connectivity, command API (no Node-only APIs, D0019)",
   "exports": {
     ".": "./src/index.ts",

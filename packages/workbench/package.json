@@ -1,8 +1,10 @@
 {
   "name": "@qixi/workbench",
   "version": "0.0.0",
+  "license": "AGPL-3.0-or-later",
   "private": true,
   "type": "module",
+  "sideEffects": ["*.css"],
   "description": "The workbench pieces Zhinü and Niulang share: file explorer, ink layer, chat core, whiteboard drawing, behind adapters each app supplies (Zhinü D0224; Niulang D0007)",
   "exports": {
     ".": "./src/index.ts",

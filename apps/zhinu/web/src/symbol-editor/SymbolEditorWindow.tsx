@@ -18,28 +18,12 @@ import { type CellPin, cellSymbolFromPins, historyOf, type LibSymbol, matchCellP
 import { darkTheme, lightTheme } from "@zhinu/render";
 import { useEffect, useRef, useState } from "react";
 import { useZhinu } from "../context.tsx";
-import { openLibrary } from "../LibraryView.tsx";
+import { openLibrary } from "../library-open.ts";
 import { blankSymbol, SymbolEditor } from "../SymbolEditor.tsx";
 import { askInChat } from "../ask-about.tsx";
 
-export interface SymbolEditorRequest {
-  library?: string;
-  cell?: string;
-  /** A placed part (designator): its cell, or its own symbol as a new cell when it has none. */
-  part?: string;
-  /** A new cell (name optional). */
-  new?: boolean;
-  name?: string;
-  /** A cell of yours (its id): its symbol view (D0507). */
-  cellId?: string;
-  /** With `cellId`: make its first symbol from the schematic's pins (Make a symbol…). */
-  make?: boolean;
-}
-
-/** Open (or bring forward) the symbol window: App.tsx docks it. */
-export function openSymbolEditor(req: SymbolEditorRequest) {
-  window.dispatchEvent(new CustomEvent<SymbolEditorRequest>("zhinu-symbol-editor", { detail: req }));
-}
+export { type SymbolEditorRequest, openSymbolEditor } from "./open.ts";
+import type { SymbolEditorRequest } from "./open.ts";
 
 const toast = (text: string) => window.dispatchEvent(new CustomEvent("zhinu-toast", { detail: text }));
 /** The Workspace reads its rows again (the Symbol row's badge, Make a symbol… → Symbol). */

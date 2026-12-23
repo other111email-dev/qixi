@@ -263,6 +263,19 @@ export const TOOLS_AS_WRITTEN: NiulangTool[] = [
     },
   },
   {
+    name: "niulang_open",
+    method: "open",
+    description: "Open a cell in one call, as Niulang's page does (batch 41 v1): a part with its bodies and feature trees, or an assembly with every sub-assembly followed to any depth (a sub-assembly's parts listed as <instance>/<sub-instance>, placed in the top assembly), and which STEPs are drawn. Use it to see what an assembly is made of, all levels at once.",
+    input: { cell: z.string(), row: z.string().optional().describe("An assembly's row of its cell's table; default the first") },
+    run: async ({ cell, row }, call) => {
+      const o = await call("open", { item: String(cell), ...(row ? { row: String(row) } : {}) });
+      if (o.kind === "item") return `${o.item!.item.title} (${o.item!.item.cellKind}): ${o.item!.bodies.length} bod${o.item!.bodies.length === 1 ? "y" : "ies"}, ${Object.keys(o.trees).length} with a feature tree.\n` + JSON.stringify({ ...o, item: { ...o.item, bodies: o.item!.bodies.map((b) => ({ body: b.body.id, step: b.step, refs: b.refs.map((r) => r.name) })) } }, null, 1);
+      const a = o.assembly!;
+      const lines = a.instances.map((i) => `${"  ".repeat(i.id.split("/").length - 1)}${i.id}: ${i.alias} (${i.view.item.id}, ${i.view.item.cellKind}) at [${i.transform.translate.map((x) => +x.toFixed(3)).join(", ")}] mm`);
+      return [`${a.item.title}: ${a.instances.length} instances, ${o.depth ?? 1} level${(o.depth ?? 1) === 1 ? "" : "s"}.`, ...lines, ...(o.nestProblems ?? []).map((p) => `Stopped: ${p}`)].join("\n");
+    },
+  },
+  {
     name: "niulang_fit",
     method: "fit.check",
     description: "Does the board fit its enclosure? Checks mounting (hole vs standoff axis, with tolerance), outline (board edge vs inner walls), clearance (part heights vs the lid), holes with no interface and lost refs. Each finding in words with its margin in mm.",

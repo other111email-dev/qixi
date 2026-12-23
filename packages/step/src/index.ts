@@ -188,3 +188,4 @@ export function materialOf(c: [number, number, number] | null): { metalness: num
   const gold = c[0] > 0.6 && c[1] > 0.4 && c[2] < c[1] * 0.75 && c[0] >= c[1];
   return grey || gold ? { metalness: 0.75, roughness: 0.35 } : { metalness: 0.05, roughness: 0.7 };
 }
+export * from "./mesh-file.ts";

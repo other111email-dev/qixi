@@ -1,8 +1,10 @@
 {
   "name": "@zhinu/kicad-io",
   "version": "0.0.0",
+  "license": "AGPL-3.0-or-later",
   "private": true,
   "type": "module",
+  "sideEffects": false,
   "description": "KiCad file import/export (portable, D0019)",
   "exports": {
     ".": "./src/index.ts"

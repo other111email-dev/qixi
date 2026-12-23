@@ -1,6 +1,7 @@
 {
   "name": "@qixi/setup",
   "version": "0.1.0",
+  "license": "AGPL-3.0-or-later",
   "private": true,
   "type": "module",
   "description": "Qixi Setup (Qixi Q0049): a small Electron app that carries Qixi inside it and installs, upgrades, downgrades and uninstalls it per user, connects the person's AI apps, and offers extras; `--mcp` makes it a stdio MCP server that informs and suggests but never installs",
@@ -12,9 +13,9 @@
     "test": "vitest run"
   },
   "qixiSetup": {
-    "repo": null,
-    "releases": null,
-    "note": "The repository and release-page links the `repo` tool gives. Empty until the repository is published (batch 39: Ben makes the GitHub account live)."
+    "repo": "https://github.com/other111email-dev/qixi",
+    "releases": "https://github.com/other111email-dev/qixi/releases",
+    "note": "The repository and release-page links the `repo` tool gives. Set for the public beta (batch 42)."
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.32.2",

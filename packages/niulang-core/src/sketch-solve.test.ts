@@ -96,7 +96,9 @@ describe("sketch solver (Niulang D0036)", () => {
     const clash = solveSketch(parseSketch({ id: "chain", elements, constraints: [...constraints, { id: "d17b", type: "distance", refs: ["l17"], value: 2 }] }));
     expect(clash.report.status).toBe("over");
     expect(clash.report.conflicting.map((r) => [r.constraint, r.with])).toEqual([["d17b", ["d17"]]]);
-  });
+    // A hang guard, not a speed gate (batch 41 fx4): 1.5–1.7 s measured at load ~4.2, over vitest's default 5 s at
+    // load ~11 (the standalone check); main and the batch tip use the same CPU here; 30 s is ~18× the measured time.
+  }, 30_000);
 
   it("every constraint type holds after solving", () => {
     const sk = parseSketch({ id: "all", elements: [

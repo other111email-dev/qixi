@@ -13,13 +13,9 @@ import { basename, dirname, join, resolve } from "node:path";
 import { findMixed, listChats, moveMixed, type CellFilter } from "@zhinu/server/chat-folder";
 import { findItemDir } from "@zhinu/kb-host";
 import { CHAT_DIR, CHAT_LAYOUT_KB_VERSION, KB_CONFIG_PATH, readCellReadme } from "@zhinu/kb";
+import { chatUsage } from "./usage.ts";
 
-export const chatUsage = `zhinu chat list <folder>
-zhinu chat untangle <kb> <cell-folder> --cell <cell-id> [--apply]
-  <folder>: a design's folder (projects/<project>/<cell>/views/schematic; .../hardware before kbSchemaVersion 6), a cell's (projects/<project>/<cell>), the knowledge base, or a chat/ folder.
-  untangle: Niulang exchanges saved in a Zhinü design's chat before D0316 (asked in Niulang, or only niulang_* tools)
-  are listed; with --apply they move into a new chat of the item (in the knowledge base's chat/, or before
-  kbSchemaVersion 5 in <item folder>/mechanical/chat/), each changed file kept first as <file>.before-untangle-<time>.`;
+export { chatUsage };
 
 /** The knowledge base a folder is in (it or one of the four folders above it), when it keeps every chat in chat/ (D0468). */
 function chatLayoutKb(d: string): string | undefined {

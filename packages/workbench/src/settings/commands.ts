@@ -23,6 +23,6 @@ export function settingsCommands(open: () => void, o: { sessionMap?: () => boole
     ...(o.sessionMap ? [{ id: "settings.sessionMap", title: "Session map", words: ["session", "who is connected", "models", "what leaves this computer", "privacy", "cloud"], where: "Settings", run: at("session-map"), hidden: () => !o.sessionMap!() }] : []),
     { id: "settings.companion", title: "Companion settings", words: ["breaks", "night", "weather", "pet"], where: "Settings", run: at("companion") },
     // About and the licence list (batch 39 n3): "uses Open CASCADE Technology", the licence texts, offline.
-    { id: "settings.about", title: "About and licences", words: ["about", "licences", "licenses", "credits", "open source", "third-party", "notices", "open cascade", "occt"], where: "Settings", run: at("about") },
+    { id: "settings.about", title: "About and licences", words: ["about", "licences", "licenses", "licence", "license", "agpl", "gpl", "source", "source code", "version", "credits", "open source", "third-party", "notices", "open cascade", "occt"], where: "Settings", run: at("about") },
   ];
 }

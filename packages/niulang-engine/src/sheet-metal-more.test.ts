@@ -5,14 +5,14 @@
 import { type BuildStep, type Engine, bendAllowance, edgeFlange, flatPieces, hem, jog, kFactorFrom, outsideSetback, parseSketch, type SheetModel, type Vec3 } from "@niulang/core";
 import { JobRunner } from "@zhinu/server/jobs";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { wasmEngine } from "./index.ts";
+import { testEngine } from "./test-engine.ts";
 import { base, flange, type P, rect } from "./test-sheet.ts";
 
 describe("batch 22 item L: sheet metal, step 2 (engine)", () => {
   const runner = new JobRunner();
   let e: Engine;
   beforeAll(() => {
-    e = wasmEngine({ runner, name: "engine:sheet-metal-more" });
+    e = testEngine({ runner, name: "engine:sheet-metal-more" });
   });
   afterAll(() => e.close());
   const build = async (steps: BuildStep[]) => {

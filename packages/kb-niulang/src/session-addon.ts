@@ -12,14 +12,17 @@
  */
 import type { Server } from "node:http";
 import type { IncomingMessage, ServerResponse } from "node:http";
-import { createReadStream, statSync } from "node:fs";
 import { featuresOn, legacyCellFields, type Method, MODULES as NIULANG_MODULES, NIULANG_SESSION_API_VERSION, NIULANG_SESSION_METHODS, type NiulangView } from "@niulang/core";
 import type { ToolDef } from "@zhinu/agent";
 import { type Actor, DEFAULT_ROLE, type ModuleManifest, refusalMessage, roleAllows } from "@zhinu/core";
 import type { AddonHost, HostAddon, HostAddonHandler, HostOptions } from "@zhinu/server";
 import { z } from "zod";
 import { type Handlers, makeHandlers } from "./handlers.ts";
-import { kbFile } from "./server.ts";
+import { writes } from "./kept.ts";
+import { MAIN_STATE_READS, MAIN_THREAD_READS, NiulangReadWorker, offThread, readWorkerOn } from "./read-off-thread.ts";
+import type { ReadOpts } from "./read-worker.ts";
+import { InUse } from "./in-use.ts";
+import { kbFile, sendKbFile } from "./server.ts";
 import { NIULANG_INSTRUCTIONS, NIULANG_TOOLS } from "./tools.ts";
 
 export const NIULANG_ADDON_ID = "niulang";
@@ -136,29 +139,81 @@ export async function viewContext(h: Pick<Handlers, "items.list" | "assembly.get
 /** Niulang's add-ons as the session has them on now (Niulang D0048): `zhinu-link` is on when `niulang-zhinu-link` is. */
 export const liveFeatures = (host: { on(): ReadonlySet<string> }): Pick<ReadonlySet<string>, "has"> => ({ has: (id: string) => host.on().has(niulangAddonId(id)) });
 
-export function niulangHandlers(workspace: string, features: Pick<ReadonlySet<string>, "has"> = featuresOn(process.env.NIULANG_FEATURES), views: NiulangViews = new Map(), windows: NiulangWindows = new Map(), editCell?: AddonHost["editCell"]): Record<string, HostAddonHandler> {
+export function niulangHandlers(workspace: string, features: Pick<ReadonlySet<string>, "has"> = featuresOn(process.env.NIULANG_FEATURES), views: NiulangViews = new Map(), windows: NiulangWindows = new Map(), editCell?: AddonHost["editCell"], reads?: NiulangReadWorker): Record<string, HostAddonHandler> {
   // One handler set per kind of writer (makeHandlers takes it at construction; building one is cheap).
   const sets = new Map<string, Handlers>();
   // An agent's set also carries its person's "Agent changes" mode (Zhinü D0380), read from the session on each call.
+  const keyOf = (a: Actor, agentEdits: "propose" | "direct") => (a.kind === "human" ? "human" : `agent:${a.onBehalfOf ?? ""}:${agentEdits}:${a.provider}`);
+  const optsOf = (a: Actor, agentEdits: "propose" | "direct"): ReadOpts => ({ writerKind: a.kind === "human" ? "human" : "agent", agentEdits, ...(a.kind === "agent" && a.onBehalfOf ? { onBehalfOf: a.onBehalfOf } : {}), ...(a.kind === "agent" ? { provider: a.provider } : {}) });
   const forActor = (a: Actor, agentEdits: "propose" | "direct" = "direct"): Handlers => {
-    const key = a.kind === "human" ? "human" : `agent:${a.onBehalfOf ?? ""}:${agentEdits}:${a.provider}`;
+    const key = keyOf(a, agentEdits);
     let h = sets.get(key);
     if (!h) {
-      h = makeHandlers(workspace, { features, writerKind: a.kind === "human" ? "human" : "agent", agentEdits, ...(a.kind === "agent" && a.onBehalfOf ? { onBehalfOf: a.onBehalfOf } : {}), ...(a.kind === "agent" ? { provider: a.provider } : {}), ...(editCell ? { editCell } : {}) });
+      h = makeHandlers(workspace, { features, ...optsOf(a, agentEdits), ...(editCell ? { editCell } : {}) });
       sets.set(key, h);
     }
     return h;
   };
+  /**
+   * One call: a read in the worker thread (Qixi Q0054) when there is one, else here. A writer here tells the worker to
+   * drop its kept knowledge base before and after (its own copy; the tree signature would see most writes anyway).
+   */
+  // What this thread holds that a read may answer from (the undo journal, building marks, clash answers): while a
+  // writer runs here, every read runs here too (it may ask how the build is going); once a writer or a clash check ran
+  // here, the reads of MAIN_STATE_READS stay here.
+  let writing = 0;
+  let mainState = false;
+  /** The item last warmed in the engine for a page (one value: nothing to grow). */
+  let lastWarmed: string | undefined;
+  const run = async (a: Actor, agentEdits: "propose" | "direct" | undefined, m: string, params: unknown): Promise<unknown> => {
+    const edits = agentEdits ?? "direct";
+    if (reads?.usable && offThread(m, params) && writing === 0 && !(mainState && MAIN_STATE_READS.has(m))) {
+      const on = NIULANG_MODULES.filter((x) => features.has(x.id)).map((x) => x.id);
+      try {
+        return await reads.call(workspace, keyOf(a, edits), optsOf(a, edits), on, m, params);
+      } catch (e) {
+        if (reads.usable) throw e;
+        // The worker stopped: this read runs here (and every one after it).
+      }
+    }
+    const w = !!reads && writes(m, params);
+    if (w) {
+      reads!.forget();
+      writing++;
+      mainState = true;
+    }
+    if (MAIN_THREAD_READS.has(m)) mainState = true;
+    try {
+      return await (forActor(a, edits)[m as Method] as (p: unknown) => Promise<unknown>)(params);
+    } finally {
+      if (w) {
+        writing--;
+        reads!.forget();
+      }
+    }
+  };
+  /** The two reads the view context needs, through `run` (so in the worker too). */
+  const reader = (a: Actor) => ({ "items.list": (p: object) => run(a, undefined, "items.list", p), "assembly.get": (p: object) => run(a, undefined, "assembly.get", p) }) as unknown as Pick<Handlers, "items.list" | "assembly.get">;
   const out: Record<string, HostAddonHandler> = {};
   // The app says what is open (D0027); kept per person, for their chat agent's context.
   out["niulang.view.set"] = (async (params: NiulangView | undefined, ctx) => {
     if (ctx.actor.kind !== "human") throw new Error("niulang.view.set is for Niulang's app: it says what the person has open");
-    const context = await viewContext(forActor(ctx.actor), params ?? {});
+    // The engine builds the item the page shows, in the background (batch 41 n3): its first edit isn't a cold build.
+    // Not again for the item warmed last (a second page on it, the view changing within it); a warm-up of an item
+    // already built costs the engine's cache lookups only. Not in tests, nor with NIULANG_ENGINE_WARM=0.
+    // Keyed by the engine's idle stops too (Q0055): after a stop the engine starts empty, so the item is warmed again.
+    if (params?.item && lastWarmed !== `${engineStops} ${params.item}` && !process.env.VITEST && process.env.NIULANG_ENGINE_WARM !== "0") {
+      lastWarmed = `${engineStops} ${params.item}`;
+      const h = forActor(ctx.actor, ctx.agentEdits ?? "direct") as unknown as { warmItem?: (item: string) => Promise<number> };
+      const item = params.item;
+      setTimeout(() => void h.warmItem?.(item).catch(() => undefined), 0).unref?.();
+    }
+    const context = await viewContext(reader(ctx.actor), params ?? {});
     if (context) views.set(ctx.actor.id, context);
     else views.delete(ctx.actor.id);
-    const what = context ? await viewWhat(forActor(ctx.actor), params ?? {}) : undefined;
+    const what = context ? await viewWhat(reader(ctx.actor), params ?? {}) : undefined;
     // The item's folder too: the window's chat is kept with it (Zhinü D0316, Niulang D0058).
-    const row = context && params?.item ? (await forActor(ctx.actor)["items.list"]({})).find((r) => r.id === params.item) : undefined;
+    const row = context && params?.item ? (await reader(ctx.actor)["items.list"]({})).find((r) => r.id === params.item) : undefined;
     if (context && what) windows.set(ctx.connection, { person: ctx.actor.id, context, what, ...(row ? { item: { id: row.id, title: row.title, dir: row.dir } } : {}) });
     else windows.delete(ctx.connection);
     return context ? { context } : {};
@@ -176,7 +231,7 @@ export function niulangHandlers(workspace: string, features: Pick<ReadonlySet<st
         if (!roleAllows(role, "edit_design")) throw new Error(refusalMessage(role, "niulang.route.get with sweep", "edit_design"));
       }
       // The old cell field names beside the new ones for one version (session API 34, D0467).
-      return legacyCellFields(m, await (forActor(ctx.actor, ctx.agentEdits)[m] as (p: unknown) => Promise<unknown>)({ ...rest, by: byOf(ctx.actor) }));
+      return legacyCellFields(m, await run(ctx.actor, ctx.agentEdits, m, { ...rest, by: byOf(ctx.actor) }) as never);
     }) as HostAddonHandler;
   }
   return out;
@@ -197,34 +252,79 @@ export const NIULANG_AGENT_TOOLS: ToolDef[] = NIULANG_TOOLS.flatMap((t) =>
 );
 
 /**
- * Start the engine when the session starts (Niulang D0113), not on the first build: loading OCCT's WebAssembly
- * takes a second or two, which the first pad after a server start used to wait for. Its ready line says how long
- * ("loaded in N ms", the session map). Not in tests (each test starts the engine it needs and closes it), nor
- * with NIULANG_ENGINE_WARM=0; a failure here is the first build's to report.
+ * Start the engine when Niulang is first used (Niulang D0113, amended by Qixi Q0055, batch 41 s3), not on the first
+ * build: loading OCCT's WebAssembly takes a second or two, which the first pad used to wait for. Until s3 that was at
+ * the session's start, so every Qixi start ran the engine process (~150–190 MB) even for a day of Zhinü only; now the
+ * first Niulang page request or call starts it, in the background. Its ready line says how long ("loaded in N ms", the
+ * session map). Not in tests unless one sets NIULANG_ENGINE_WARM=1 (each test starts the engine it needs and closes it),
+ * nor with NIULANG_ENGINE_WARM=0; a failure here is the first build's to report.
  */
-function warmEngine(host?: { on(): ReadonlySet<string> }) {
-  if (process.env.VITEST || process.env.NIULANG_ENGINE_WARM === "0") return;
-  // After the session is built: its add-on list isn't there while it builds the handlers.
-  setTimeout(() => {
-    try {
-      if (host && !host.on().has(NIULANG_ADDON_ID)) return;
-    } catch {
-      return;
-    }
-    void import("@niulang/engine").then((m) => m.serverEngine().call("info", {}, { label: "engine: warm start" })).catch(() => undefined);
-  }, 0).unref?.();
+/** In tests the helpers start only when a test asks (NIULANG_ENGINE_WARM=1): each test starts the engine it needs. */
+const helpersOffInTests = () => !!process.env.VITEST && process.env.NIULANG_ENGINE_WARM !== "1";
+
+function warmEngine(): void {
+  if (helpersOffInTests() || process.env.NIULANG_ENGINE_WARM === "0") return;
+  void import("@niulang/engine").then((m) => m.serverEngine().call("info", {}, { label: "engine: warm start" })).catch(() => undefined);
 }
 
-export function niulangAddon(): HostAddon {
+/** Stop the shared engine if it isn't building something (true when stopped, or when it wasn't running). */
+async function engineCloseIfIdle(): Promise<boolean> {
+  if (helpersOffInTests()) return true; // tests start and close their own engines
+  const e = (await import("@niulang/engine")).serverEngine();
+  const stopped = e.closeIfIdle ? e.closeIfIdle() : (e.close(), true);
+  if (stopped) engineStops++;
+  return stopped;
+}
+
+/** How often the idle stop ended the engine: an item warmed before a stop is warmed again after it (n3's warm-up). */
+let engineStops = 0;
+
+export function niulangAddon(): HostAddon & { warm(): void; inUse: InUse } {
   const views: NiulangViews = new Map();
   const windows: NiulangWindows = new Map();
+  // Reads in a worker thread (Qixi Q0054), one per session; QIXI_READ_WORKER=0 keeps them on the main thread.
+  let reads: NiulangReadWorker | undefined;
+  let host: AddonHost | undefined;
+  let built = false;
+  const niulangOn = () => {
+    try {
+      return !host || host.on().has(NIULANG_ADDON_ID);
+    } catch {
+      return false;
+    }
+  };
+  // Niulang's helpers (the engine process, the read worker thread) run while Niulang is used (Qixi Q0055).
+  const inUse = new InUse({
+    wake: () => {
+      if (!built || !niulangOn()) return;
+      warmEngine();
+      // Its modules load in its own thread before the page's first read (not in tests: each starts what it needs).
+      if (!helpersOffInTests()) reads?.warm();
+    },
+    // The engine first (a build may still run: then nothing stops), then the read worker.
+    sleep: async () => (await engineCloseIfIdle()) && (!reads || reads.sleep()),
+  });
+  const touching = (hs: Record<string, HostAddonHandler>): Record<string, HostAddonHandler> =>
+    Object.fromEntries(Object.entries(hs).map(([m, h]) => [m, ((p, ctx) => {
+      inUse.touch(ctx?.connection);
+      return h(p, ctx);
+    }) as HostAddonHandler]));
   return {
     manifest: NIULANG_ADDON_MANIFEST,
     addons: NIULANG_SUB_MANIFESTS,
     // Inside the session, Niulang's add-ons are the workspace's (Niulang D0048); a host without that passes none.
-    handlers: (workspace, host) => {
-      warmEngine(host);
-      return niulangHandlers(workspace, host ? liveFeatures(host) : undefined, views, windows, host?.editCell ? (d, c, a, w) => host.editCell!(d, c, a, w) : undefined);
+    handlers: (workspace, h) => {
+      host = h;
+      built = true;
+      if (readWorkerOn() && !reads) reads = new NiulangReadWorker();
+      return touching(niulangHandlers(workspace, h ? liveFeatures(h) : undefined, views, windows, h?.editCell ? (d, c, a, w) => h.editCell!(d, c, a, w) : undefined, reads));
+    },
+    // A Niulang page is being loaded (its HTML, before its first call): start the helpers now, in the background.
+    warm: () => inUse.touch(),
+    inUse,
+    stop: () => {
+      inUse.stop();
+      return reads?.close();
     },
     tools: NIULANG_AGENT_TOOLS,
     prompt: NIULANG_PROMPT,
@@ -245,13 +345,23 @@ export function niulangAddon(): HostAddon {
       const it = windows.get(connection)?.item;
       return it ? { dir: `${it.dir.replace(/\/+$/, "")}/mechanical/chat`, id: it.id, label: it.title } : undefined;
     },
-    closed: (connection) => void windows.delete(connection),
+    closed: (connection) => {
+      windows.delete(connection);
+      inUse.closed(connection);
+    },
     // Naming refs and keeping interfaces change the knowledge base's mechanical records (Zhinü D0069).
     capabilities: { "niulang.ref.name": "edit_design", "niulang.ref.rename": "edit_design", "niulang.interface.add": "edit_design", "niulang.pad": "edit_design", "niulang.mate.add": "edit_design", "niulang.mate.edit": "edit_design", "niulang.mate.decide": "edit_design", "niulang.mate.remove": "edit_design", ...Object.fromEntries(["feature.add", "feature.edit", "feature.rename", "feature.suppress", "feature.delete", "feature.move", "body.rollback", "feature.decide", "body.recompute", "body.import", "step.import", "direct", "assembly.create", "assembly.add", "assembly.remove", "assembly.supplied", "intent.add", "library.place", "library.add", "colour.set", "route.set", "route.remove", "route.decide", "route.length", "route.lengthDecide"].map((m) => [`niulang.${m}`, "edit_design"])) },
   };
 }
 
 // ── For Niulang's Vite config (round 2 wires it, docs/batch-9.md item 6) ────────────────────────────────
+
+/** A page's HTML (no extension, or .html), not a module, asset or file request: as qixi-server.ts's niulangPage. */
+export function isPageRequest(pathname: string): boolean {
+  if (pathname.startsWith("/kb-file/") || pathname.startsWith("/api/") || pathname.startsWith("/@") || pathname.startsWith("/node_modules/") || pathname === "/rpc") return false;
+  const last = pathname.slice(pathname.lastIndexOf("/") + 1);
+  return !last.includes(".") || last.endsWith(".html");
+}
 
 /** What this needs of a Vite dev server (structural, so this package doesn't depend on Vite). */
 interface DevServerLike {
@@ -275,9 +385,13 @@ export function niulangSessionPlugin(opts: { workspace?: string; host?: Omit<Hos
       const { attachSession, handleApi } = await import("@zhinu/server");
       // In middleware mode (no HTTP server of its own) a host owns the session: the Qixi server (Zhinü D0251),
       // which serves Zhinü and Niulang over one /rpc. Then this only serves /kb-file and /api.
-      if (server.httpServer) attachSession(server.httpServer, {}, { ...opts.host, workspace, addons: [niulangAddon()] });
+      const addon = server.httpServer ? niulangAddon() : undefined;
+      if (server.httpServer) attachSession(server.httpServer, {}, { ...opts.host, workspace, addons: [addon!] });
       server.middlewares.use((req, res, next) => {
         const url = new URL(req.url ?? "/", "http://localhost");
+        // A page is coming (its HTML, before its first call): start Niulang's helpers now, in the background, as the
+        // Qixi server does (Q0055; batch 41 fx5: without it the page's first read waited for the read worker's start).
+        if (addon && isPageRequest(url.pathname)) addon.warm();
         // Zhinü's small HTTP API (this computer only): /api/whoami is who the app connects as (Niulang D0018).
         if (url.pathname.startsWith("/api/") && handleApi({}, req, res)) return;
         if (!url.pathname.startsWith("/kb-file/")) return next();
@@ -286,8 +400,7 @@ export function niulangSessionPlugin(opts: { workspace?: string; host?: Omit<Hos
           res.writeHead(404, { "content-type": "application/json" });
           return res.end(JSON.stringify({ error: { message: "no such file in the knowledge base" } }));
         }
-        res.writeHead(200, { "content-type": "application/octet-stream", "content-length": statSync(abs).size, "cache-control": "no-cache" });
-        createReadStream(abs).pipe(res);
+        sendKbFile(req, res, abs);
       });
     },
   };

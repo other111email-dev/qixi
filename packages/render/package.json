@@ -1,8 +1,10 @@
 {
   "name": "@zhinu/render",
   "version": "0.0.0",
+  "license": "AGPL-3.0-or-later",
   "private": true,
   "type": "module",
+  "sideEffects": false,
   "description": "Turns a design into drawing primitives (portable, D0019)",
   "exports": { ".": "./src/index.ts" },
   "scripts": {

@@ -503,6 +503,21 @@ export class Worker {
     t.unref();
   }
 
+  /** Whether a request is waiting for the worker's answer. */
+  get busy(): boolean {
+    return this.pending.size > 0;
+  }
+
+  /**
+   * Stop the worker only if it isn't working on something (batch 41 s3, Qixi Q0055: an idle stop never cuts a build
+   * short). True when it's stopped (or wasn't running). It starts again on the next request.
+   */
+  closeIfIdle(): boolean {
+    if (this.pending.size) return false;
+    this.close();
+    return true;
+  }
+
   /** Stop the worker (pending requests get an error). It starts again on the next request. */
   close(): void {
     if (!this.child) return;

@@ -156,9 +156,14 @@ export function kbInkStore(call: KbCall, events?: KbInkEvents): NiulangInkStore 
       return describeWithWorld(s, marks, target?.info?.(s) ?? { name: target?.name(s) ?? placeName(s) });
     },
     async load() {
-      const { spaces } = await call("kb.ink.list", {});
+      // Every place's ink in one call (batch 41 v1: was one kb.ink.get per place, 13 on Ben's knowledge base). A server
+      // from before (no `ink` in the answer) is read place by place as then.
+      const { spaces } = await call("kb.ink.list", { marks: true });
       byKey.clear();
-      await Promise.all(spaces.map((s) => reread(s.space)));
+      await Promise.all(spaces.map(async (s) => {
+        if (!s.ink) return reread(s.space);
+        if (s.ink.length) byKey.set(s.space, s.ink.map(markOf));
+      }));
       changed();
     },
     marks: () => all,

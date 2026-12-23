@@ -9,7 +9,8 @@
  *     auditing someone's folder never writes into it.
  */
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { threadId } from "node:worker_threads";
 import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { buildIndex, INDEX_FORMAT, isIgnored, KB_CONFIG_PATH, OWNERSHIP_PATH, parseOwnership, type FileEntry, type Finding, type KbConfig, type KbIndex, type Ownership, type KbPlugin, hashText, readKbConfig } from "@zhinu/kb";
@@ -69,7 +70,7 @@ export function setRacyWindowMs(ms: number): number {
  * A file's stamp (batch 36 review): size, modification and change times, inode. The change time can't be set back and
  * moves on every write; an editor's save-by-rename or a restored copy gets a new inode.
  */
-function fileStamp(st: { size: number; mtimeMs: number; ctimeMs: number; ino: number }, now: number): string {
+export function fileStamp(st: { size: number; mtimeMs: number; ctimeMs: number; ino: number }, now: number): string {
   const stamp = `${st.size}-${st.mtimeMs}-${st.ctimeMs}-${st.ino}`;
   // racyMs 0 (tests) means never racy: a file time a fraction of a millisecond ahead of Date.now() (Windows keeps
   // 100 ns times) isn't a reason then (batch 40 q6).
@@ -130,16 +131,40 @@ function loadCache(dir: string): Pick<KbIndex, "files"> | undefined {
   const here = builtHere.get(dir);
   if (here) return { files: here };
   try {
-    const v = JSON.parse(readFileSync(join(dir, CACHE_FILE), "utf8")) as KbIndex;
-    return v.indexFormat === INDEX_FORMAT ? v : undefined;
+    const path = join(dir, CACHE_FILE);
+    const stamp = stampOf(path);
+    const v = JSON.parse(readFileSync(path, "utf8")) as KbIndex;
+    if (v.indexFormat !== INDEX_FORMAT) return undefined;
+    // What is on disk is what writeIndex would write again while every record is reused (batch 41 n1): a process's
+    // first open no longer rewrites an unchanged cache.json (13 MB on Ben's knowledge base). Only when the file wasn't
+    // changed between the stat and the read.
+    // Bounded as the rest (KEEP_BUILT folders): the oldest goes.
+    if (stamp && stamp === stampOf(path)) {
+      cacheFilesHere.delete(path);
+      cacheFilesHere.set(path, { files: v.files, stamp });
+      while (cacheFilesHere.size > KEEP_BUILT) cacheFilesHere.delete(cacheFilesHere.keys().next().value!);
+    }
+    return v;
   } catch {
     return undefined;
   }
 }
 
+/**
+ * A temp file of its own, then a rename. Not one fixed `<file>.tmp`: the server's threads (the main thread, Niulang's
+ * read worker, the ink index worker) each open the knowledge base and may write its index at the same moment; with one
+ * temp name the first rename took the file and the second failed with ENOENT, failing that thread's call (batch 41 fx5,
+ * seen in drive.spec on a fresh server). The last rename wins; both wrote an index of the same files.
+ */
 function writeAtomic(path: string, text: string) {
-  writeFileSync(`${path}.tmp`, text);
-  renameSync(`${path}.tmp`, path);
+  const tmp = `${path}.${process.pid}-${threadId}-${Math.random().toString(36).slice(2)}.tmp`;
+  try {
+    writeFileSync(tmp, text);
+    renameSync(tmp, path);
+  } catch (e) {
+    rmSync(tmp, { force: true });
+    throw e;
+  }
 }
 
 /**
@@ -174,10 +199,27 @@ function stampOf(path: string): string | undefined {
 function writeIfChanged(path: string, text: string) {
   const was = writtenHere.get(path);
   if (was && was.text === text && was.stamp === stampOf(path)) return;
+  // Not written by this process yet (its first open, batch 41 n1): the file on disk, when it is this very text, isn't
+  // written again. Its size first, so a changed index is rewritten without reading the old one.
+  if (!was && sameOnDisk(path, text)) {
+    const stamp = stampOf(path);
+    if (stamp) writtenHere.set(path, { text, stamp });
+    return;
+  }
   writeAtomic(path, text);
   const stamp = stampOf(path);
   if (stamp) writtenHere.set(path, { text, stamp });
   else writtenHere.delete(path);
+}
+
+/** Is the file at `path` exactly `text` (UTF-8)? Reads it only when its size matches. */
+function sameOnDisk(path: string, text: string): boolean {
+  try {
+    if (statSync(path).size !== Buffer.byteLength(text)) return false;
+    return readFileSync(path, "utf8") === text;
+  } catch {
+    return false;
+  }
 }
 
 /**
@@ -185,7 +227,14 @@ function writeIfChanged(path: string, text: string) {
  * and grep well. cache.json additionally keeps per-file extraction for
  * incremental rebuilds.
  */
+/** How many times an index was saved by this process (tests: one save per command, batch 41 n3). */
+let indexSaves = 0;
+export function indexSaveCount(): number {
+  return indexSaves;
+}
+
 function writeIndex(dir: string, index: KbIndex) {
+  indexSaves++;
   mkdirSync(dir, { recursive: true });
   const jsonl = (rows: unknown[]) => rows.map((r) => JSON.stringify(r)).join("\n") + (rows.length ? "\n" : "");
   writeIfChanged(join(dir, "nodes.jsonl"), jsonl(Object.values(index.nodes)));
@@ -209,45 +258,168 @@ export function readOwnership(root: string): { ownership?: Ownership; problems: 
 
 /**
  * Open a folder: list it, rebuild the index incrementally, and save the index.
- * `override` lets a caller see the tree as it would be after a write, without
- * writing (one path → its would-be text).
+ * `override` (or several, `overrides`) lets a caller see the tree as it would be after a write, without
+ * writing (each path → its would-be text).
  */
-export async function openKb(rootArg: string, opts: { save?: boolean; override?: { path: string; text: string }; plugins?: KbPlugin[] } = {}): Promise<OpenedKb> {
+export async function openKb(rootArg: string, opts: { save?: boolean; override?: { path: string; text: string }; overrides?: readonly { path: string; text: string }[]; plugins?: KbPlugin[] } = {}): Promise<OpenedKb> {
   const root = resolve(rootArg);
   if (!existsSync(root) || !statSync(root).isDirectory()) throw new Error(`${rootArg} is not a folder`);
   const kb = readConfig(root);
   const { ownership, problems } = readOwnership(root);
   const indexDir = indexDirFor(root, kb);
   let entries = listFiles(root, kb);
-  const ov = opts.override;
+  // Several overrides at once (batch 41 n3): a batch of writes checked in one open instead of one per file.
+  const ovs = new Map<string, string>([...(opts.override ? [opts.override] : []), ...(opts.overrides ?? [])].filter((o) => !isIgnored(o.path, kb)).map((o) => [o.path, o.text] as const));
+  const ov = ovs.size > 0;
   // A plain open (no plugins, no override) of a tree that is as the last plain open saw it is that open (batch 37 s1).
   const plain = !ov && !opts.plugins?.length;
-  const settings = plain ? JSON.stringify([kb ?? null, ownership ?? null, problems]) : "";
+  const settings = JSON.stringify([kb ?? null, ownership ?? null, problems]);
   if (plain) {
     const kept = keptOpenFor(root, indexDir, settings, entries);
     if (kept) {
       keepBuilt(indexDir, kept.index.files);
-      if (opts.save !== false) writeIndex(indexDir, kept.index);
+      if (opts.save !== false) saveIndex(indexDir, kept.index);
       return { ...kept, reread: 0 };
     }
   }
   const previous = loadCache(indexDir);
-  if (ov) entries = [...entries.filter((e) => e.path !== ov.path), { path: ov.path, size: ov.text.length, stamp: `pending-${ov.text.length}-${hashText(ov.text)}` }];
-  const racy = plain ? new Set(entries.filter((e) => isRacy(e.stamp)).map((e) => e.path)) : undefined;
+  if (ov) entries = [...entries.filter((e) => !ovs.has(e.path)), ...[...ovs].map(([path, text]) => ({ path, size: text.length, stamp: `pending-${text.length}-${hashText(text)}` }))];
+  // Racy files' content hashes (batch 37 s1), for every open now (batch 41 n3): a plain open is kept by them, and a
+  // checked batch of writes (`adoptOpen`) becomes the kept open by them.
+  const racy = new Set(entries.filter((e) => isRacy(e.stamp)).map((e) => e.path));
   const racyHashes = new Map<string, string>();
   let reread = 0;
   const index = await buildIndex(entries, async (p) => {
     reread++;
-    const text = ov && p === ov.path ? ov.text : readFileSync(join(root, p), "utf8");
-    if (racy?.has(p)) racyHashes.set(p, contentHash(text));
+    const text = ovs.has(p) ? ovs.get(p)! : readFileSync(join(root, p), "utf8");
+    if (racy.has(p)) racyHashes.set(p, contentHash(text));
     return text;
   }, { ...(previous ? { previous } : {}), ...(kb ? { kb } : {}), ...(ownership ? { ownership } : {}), ...(opts.plugins?.length ? { plugins: opts.plugins } : {}) });
   index.findings.push(...problems);
   if (!ov) keepBuilt(indexDir, index.files);
-  if (opts.save !== false && !ov) writeIndex(indexDir, index);
+  if (opts.save !== false && !ov) saveIndex(indexDir, index);
   const opened: OpenedKb = { root, ...(kb ? { kb } : {}), index, indexDir, reread };
   if (plain) keepOpen(opened, settings, entries, racyHashes);
+  else if (ov && !opts.plugins?.length) checkedOpens.set(opened, { settings, entries: new Map(entries.map((e) => [e.path, e.stamp] as const)), racyHashes, overrides: ovs });
   return opened;
+}
+
+/**
+ * What a plain open with overrides saw (batch 41 n3), so `adoptOpen` can make it the kept open once those texts are
+ * written. Weak: gone with the open.
+ */
+const checkedOpens = new WeakMap<OpenedKb, { settings: string; entries: Map<string, string>; racyHashes: Map<string, string>; overrides: Map<string, string> }>();
+
+/**
+ * A batch of writes checked by one open with overrides, then written (batch 41 n3): that open is the knowledge base as it
+ * is now, so it becomes the kept open and its index is saved, instead of opening (indexing) everything again after
+ * writing. Only when the tree is exactly that: every other file has the stamp the open saw, and every overridden file
+ * holds the very text the open saw (read back and compared). Anything else (another process wrote meanwhile) adopts
+ * nothing, and the next open builds as before. Returns whether it was adopted.
+ */
+export function adoptOpen(opened: OpenedKb): boolean {
+  const c = checkedOpens.get(opened);
+  checkedOpens.delete(opened);
+  if (!c) return false;
+  // The other files are taken as the open listed them, without walking the folder again: the next plain open lists
+  // it and compares every stamp (keptOpenFor), so a file another process changed meanwhile is still noticed then.
+  const racyHashes = new Map(c.racyHashes);
+  const files = { ...opened.index.files };
+  const entries: FileEntry[] = [];
+  const now = Date.now();
+  for (const [path, stamp] of c.entries) {
+    const text = c.overrides.get(path);
+    if (text === undefined) {
+      entries.push({ path, size: 0, stamp });
+      continue;
+    }
+    let disk: string;
+    let st;
+    try {
+      st = statSync(join(opened.root, path));
+      disk = readFileSync(join(opened.root, path), "utf8");
+    } catch {
+      return false; // not written (refused), or gone
+    }
+    if (disk !== text) return false;
+    const e = { path, size: st.size, stamp: fileStamp(st, now) };
+    entries.push(e);
+    const rec = Object.hasOwn(files, path) ? files[path] : undefined;
+    if (rec) files[path] = { ...rec, stamp: e.stamp };
+    if (isRacy(e.stamp)) racyHashes.set(path, contentHash(text));
+  }
+  const adopted: OpenedKb = { ...opened, index: { ...opened.index, files }, reread: 0 };
+  keepBuilt(opened.indexDir, files);
+  saveIndex(opened.indexDir, adopted.index);
+  keepOpen(adopted, c.settings, entries, racyHashes);
+  return true;
+}
+
+/**
+ * Saving the index, held while a command runs (batch 41 n3). A command that writes opens the knowledge base several
+ * times (before and after each write, Niulang's own opens with its plugins), and each open saved the whole index
+ * (~16 MB on Ben's knowledge base: 34 % of a feature edit's CPU, measured). While a hold is on, only the last index
+ * per folder is kept and written once when the last hold ends (on the next turn of the event loop, so a command's
+ * answer goes out first), or when the process exits. The index on disk is a cache (cache.json's records are reused by
+ * their stamps; the .jsonl files are for people), so writing it a moment later never changes an answer.
+ */
+let holds = 0;
+/** Bound: one index per folder, at most KEEP_BUILT folders (the oldest is written at once to make room). */
+const pendingSaves = new Map<string, KbIndex>();
+let exitHook = false;
+let flushQueued = false;
+
+function saveIndex(dir: string, index: KbIndex) {
+  if (holds <= 0) {
+    pendingSaves.delete(dir);
+    writeIndex(dir, index);
+    return;
+  }
+  pendingSaves.delete(dir);
+  pendingSaves.set(dir, index);
+  while (pendingSaves.size > KEEP_BUILT) {
+    const [d, i] = pendingSaves.entries().next().value!;
+    pendingSaves.delete(d);
+    writeIndex(d, i);
+  }
+  if (!exitHook) {
+    exitHook = true;
+    process.once("exit", () => flushIndexSaves());
+  }
+}
+
+/** Hold index saves until the returned function is called (each hold released once; holds nest). */
+export function holdIndexSaves(): () => void {
+  holds++;
+  let released = false;
+  return () => {
+    if (released) return;
+    released = true;
+    holds--;
+    if (holds > 0 || !pendingSaves.size || flushQueued) return;
+    flushQueued = true;
+    setImmediate(() => {
+      flushQueued = false;
+      if (holds <= 0) flushIndexSaves();
+    }).unref();
+  };
+}
+
+/** Write every held index now (tests, and at exit). */
+export function flushIndexSaves(): void {
+  for (const [d, i] of [...pendingSaves]) {
+    pendingSaves.delete(d);
+    try {
+      writeIndex(d, i);
+    } catch (e) {
+      console.error(`index of ${d} not saved: ${(e as Error).message}`);
+    }
+  }
+}
+
+/** Held index saves waiting (tests: the bound). */
+export function pendingIndexSaves(): number {
+  return pendingSaves.size;
 }
 
 /**
@@ -311,7 +483,7 @@ export function forgetKeptOpen(): void {
   keptOpen = undefined;
 }
 
-export { writeNode, writeNodes, fixLinks, writeMetrics, recordWrite, type WriteResult, type OpenFn, type MetricLine } from "./write.ts";
+export { writeNode, writeNodes, writeChecked, type PlannedWrite, fixLinks, writeMetrics, recordWrite, type WriteResult, type OpenFn, type MetricLine } from "./write.ts";
 
 export { formatShow, formatAbout, formatCheck, formatSearch } from "./format.ts";
 
@@ -359,7 +531,7 @@ export { datasheetCellFor, datasheetViewDir, datasheetViewFile, datasheetRecords
 export { migrateKbV10, V10_STEPS, configViewStep, niulangConfigurationsStep, V10_BACKUP, type V10Step, type KbV10Migration } from "./kb-v10.ts";
 export { migrateKbV7, V7_STEPS, gitattributesStep, KB_V7_BACKUPS, type V7Step, type KbV7Migration } from "./kb-v7.ts";
 export { layoutStep, planCellLayout, setLayoutFootprintSource, type LayoutFootprintSource, type LayoutV7Plan } from "./layout-v7.ts";
-export { DESIGN_MARKERS, hasDesignFile, isZhinuDesignDir, designMeta } from "./design-dir.ts";
+export { DESIGN_MARKERS, hasDesignFile, isZhinuDesignDir, designMeta, readFirstLine } from "./design-dir.ts";
 export { schematicStep, convertCellSchematic, readCellDesignFiles } from "./schematic-v7.ts";
 export { threeDAssemblyStep, findViewDirs } from "./kb-v7-3d.ts";
 export { knowledgeStep, mapNodeToLine, type KnowledgeCounts } from "./knowledge-v7.ts";
@@ -367,3 +539,4 @@ export { netlistFileStep, removeEnrichedNetlists, backupEnrichedNetlist, findEnr
 export { migrateKbV18, datasheetRecordsStep, V18_BACKUP, type V18Step, type V18Converted, type KbV18Migration } from "./kb-v18.ts";
 export { migrateKbV21, testbenchesStep, testbenchesReadmeStep, slotOfBench, V21_BACKUP, type KbV21Migration, type BenchMove } from "./kb-v21.ts";
 export { expandHome, isInside, toKey, relKey, leavesBase, type PathModule } from "./os-path.ts";
+export { orphanMeshes, orphanMeshFindings, removeOrphanMeshes, type OrphanMeshFinding } from "./mesh-files.ts";

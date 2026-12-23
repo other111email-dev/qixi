@@ -1,7 +1,0 @@
-{
-  "description": "Real parts for the USB hub dry run (batch 12 item 5), datasheet first (D0238)",
-  "format": "zhinu-library",
-  "name": "hub-parts",
-  "schemaVersion": 1,
-  "title": "USB hub parts"
-}

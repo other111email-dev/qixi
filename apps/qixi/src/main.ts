@@ -1,9 +1,9 @@
 /**
- * Starts the Qixi server (Zhinü D0251): `node apps/qixi/src/main.ts` (what scripts/qixi-server.sh runs).
- * QIXI_PORT (default 5173), ZHINU_KB (default Zhinü's workspace, D0040), QIXI_NO_PAGES=1 for the session only.
+ * Starts the Qixi server (Zhinü D0251): `node apps/qixi/src/main.ts` (what scripts/qixi-server.sh runs). The server
+ * itself is server-main.ts; this file only turns on the compile cache and picks the pre-built bundle or the source
+ * (node-start.ts, Q0053). QIXI_PORT (default 5173), ZHINU_KB (default Zhinü's workspace, D0040), QIXI_NO_PAGES=1 for
+ * the session only, QIXI_PAGES=built for the built pages.
  */
-import { NIULANG_BASE, startQixiServer } from "./qixi-server.ts";
+import { startNode } from "./node-start.ts";
 
-const s = await startQixiServer({ pages: process.env["QIXI_NO_PAGES"] !== "1" });
-const base = `http://localhost:${s.port}`;
-console.log(`Qixi server on ${base}: Zhinü at ${base}/, Niulang at ${base}${NIULANG_BASE}, the session at ws://localhost:${s.port}/rpc, over ${s.workspace}`);
+await startNode("server", new URL("./server-main.ts", import.meta.url));

@@ -1,8 +1,10 @@
 {
   "name": "@niulang/core",
   "version": "0.0.0",
+  "license": "AGPL-3.0-or-later",
   "private": true,
   "type": "module",
+  "sideEffects": false,
   "description": "\u725b\u90ce Niulang's portable core: file formats for mechanical items, named references, assemblies and interfaces (Phase 0), and the checks on them (Zhin\u00fc D0019, D0220; Niulang D0003)",
   "exports": {
     ".": "./src/index.ts"

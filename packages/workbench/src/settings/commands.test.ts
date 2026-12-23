@@ -31,4 +31,9 @@ describe("settings commands", () => {
     expect(settingsSection.get().section).toBe("about");
     settingsSection.ask(undefined);
   });
+
+  it("Qixi's licence and source are found under About too (Q0056)", () => {
+    const about = settingsCommands(() => undefined).find((c) => c.id === "settings.about")!;
+    for (const w of ["agpl", "license", "licence", "source"]) expect(about.words).toContain(w);
+  });
 });

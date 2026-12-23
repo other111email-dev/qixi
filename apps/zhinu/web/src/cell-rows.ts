@@ -45,9 +45,27 @@ export const cellRows = {
   },
 };
 
+/**
+ * The reads under way, one per connection and cell (batch 41 z1): the schematic, the layout, the BOM and the table
+ * windows each asked for the same table as the cell opened. Bound: the reads in flight; each entry goes when its read
+ * answers. A read for a changed file (`again`) never joins one that started before the change.
+ */
+const reading = new WeakMap<object, Map<string, Promise<void>>>();
+
 /** Read the open cell's table from the session (again when `stamp` changes: a file changed on disk). */
-export async function loadCellTable(client: Pick<SessionClient, "call" | "on"> | undefined, cell: string): Promise<void> {
-  if (!client || !cell) return;
+export function loadCellTable(client: Pick<SessionClient, "call" | "on"> | undefined, cell: string, again = false): Promise<void> {
+  if (!client || !cell) return Promise.resolve();
+  const mine = reading.get(client) ?? new Map<string, Promise<void>>();
+  reading.set(client, mine);
+  const was = mine.get(cell);
+  if (was && !again) return was;
+  const p = readCellTable(client, cell).finally(() => {
+    if (mine.get(cell) === p) mine.delete(cell);
+  });
+  mine.set(cell, p);
+  return p;
+}
+async function readCellTable(client: Pick<SessionClient, "call" | "on">, cell: string): Promise<void> {
   try {
     const r = await client.call("cell.table", {});
     cellRows.setTable(cell, r.table && r.table.rows.length ? r.table : null);
@@ -61,10 +79,11 @@ export function useCellRows(client: Pick<SessionClient, "call" | "on"> | undefin
   useSyncExternalStore(cellRows.subscribe, cellRows.version);
   useEffect(() => {
     if (!cell) return;
-    void loadCellTable(client, cell);
+    // A `stamp` means a file changed: never join a read that started before.
+    void loadCellTable(client, cell, stamp !== undefined);
     // The table written by anyone (an agent's set_config, `zhinu cell row`): read again.
     return client?.on("kbChanged", (k) => {
-      if (k.paths.some((x) => x.endsWith("table.jsonl") || x.endsWith("views/config/config.jsonl"))) void loadCellTable(client, cell);
+      if (k.paths.some((x) => x.endsWith("table.jsonl") || x.endsWith("views/config/config.jsonl"))) void loadCellTable(client, cell, true);
     });
   }, [client, cell, stamp]);
   return { table: cellRows.table(cell), row: cellRows.row(cell), setRow: (row) => cellRows.setRow(cell, row) };

@@ -6,7 +6,7 @@
 import { type BuildResult, type BuildStep, type Engine, parseSketch } from "@niulang/core";
 import { JobRunner } from "@zhinu/server/jobs";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { wasmEngine } from "./index.ts";
+import { testEngine } from "./test-engine.ts";
 import { BOX, CAN, circle, lineAt, rect, SLANT, xyAt } from "./test-surfaces.ts";
 
 const ok = (r: BuildResult, steps: BuildStep[]) => expect(r.steps.map((s) => `${s.feature}:${s.status}${s.error ? ` ${s.error}` : ""}`)).toEqual(steps.map((s) => `${s.id}:ok`));
@@ -16,7 +16,7 @@ describe("batch 21 item F: surfaces (engine)", () => {
   const runner = new JobRunner();
   let e: Engine;
   beforeAll(() => {
-    e = wasmEngine({ runner, name: "engine:surfaces" });
+    e = testEngine({ runner, name: "engine:surfaces" });
   });
   afterAll(() => e.close());
   const build = async (steps: BuildStep[], good = true) => {

@@ -21,7 +21,7 @@ import { type AnchorGeom, drawDimension, type Engine, type HlrView, layout, pars
 import { JobRunner } from "@zhinu/server/jobs";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { freecadAvailable, freecadRun } from "./freecad-oracle.ts";
-import { wasmEngine } from "./index.ts";
+import { testEngine } from "./test-engine.ts";
 
 type P = [number, number];
 interface TdEdge { kind: "line" | "circle" | "other"; len: number; a: P; b: P; mid: P; pts: P[]; c?: P; r?: number; full?: boolean }
@@ -175,7 +175,7 @@ function theirs(t: TdView) {
 describe.skipIf(!freecadAvailable())("drawings against FreeCAD 1.1.4 TechDraw", () => {
   const runner = new JobRunner();
   let e: Engine;
-  beforeAll(() => { e = wasmEngine({ runner, name: "engine:drawing-techdraw" }); });
+  beforeAll(() => { e = testEngine({ runner, name: "engine:drawing-techdraw" }); });
   afterAll(() => e.close());
 
   const plate = () => {

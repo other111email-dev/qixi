@@ -6,7 +6,7 @@
 import { type BuildResult, type BuildStep, type Engine, parseSketch, planeFrame, type Sketch, type Vec3 } from "@niulang/core";
 import { JobRunner } from "@zhinu/server/jobs";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { wasmEngine } from "./index.ts";
+import { testEngine } from "./test-engine.ts";
 
 type P = [number, number];
 const xyAt = (z: number) => ({ origin: [0, 0, z] as Vec3, normal: [0, 0, 1] as Vec3, xDir: [1, 0, 0] as Vec3 });
@@ -31,7 +31,7 @@ describe("batch 20 item D: more features (engine)", () => {
   const runner = new JobRunner();
   let e: Engine;
   beforeAll(() => {
-    e = wasmEngine({ runner, name: "engine:more-features" });
+    e = testEngine({ runner, name: "engine:more-features" });
   });
   afterAll(() => e.close());
   const build = async (steps: BuildStep[]) => {

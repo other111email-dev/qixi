@@ -8,7 +8,7 @@ import { type Engine, filletPolyline, Route, routeGeometry, type Vec3 } from "@n
 import { JobRunner } from "@zhinu/server/jobs";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { freecadAvailable, freecadRun } from "./freecad-oracle.ts";
-import { wasmEngine } from "./index.ts";
+import { testEngine } from "./test-engine.ts";
 
 const U: Vec3[] = [[0, 0, 0], [0, 0, 40], [60, 0, 40], [60, 30, 40], [60, 30, 0]];
 
@@ -16,10 +16,12 @@ describe("batch 33 n1: route sweep (engine)", () => {
   const runner = new JobRunner();
   let e: Engine;
   beforeAll(() => {
-    e = wasmEngine({ runner, name: "engine:routes" });
+    e = testEngine({ runner, name: "engine:routes" });
   });
   afterAll(() => e.close());
 
+  // The first call starts the engine (its worker and the OCCT wasm): seconds under load, so the timeouts are the
+  // other engine tests' (engine.test.ts, clash.test.ts), not vitest's 5 s (batch 41 fx1: timed out at 5 s, load 4.3).
   it("a straight lead: a cylinder", async () => {
     const f = filletPolyline([[0, 0, 0], [0, 0, 50]], 5);
     const r = await e.call("routeSweep", { branches: [{ id: "w", segments: f.segments, diameter: 4 }] });
@@ -27,7 +29,7 @@ describe("batch 33 n1: route sweep (engine)", () => {
     expect(r.props.valid).toBe(true);
     expect(r.props.volume).toBeCloseTo(Math.PI * 4 * 50, 2);
     await e.call("release", { shapes: [r.shape] });
-  });
+  }, 120_000);
 
   it("a route with round corners in three directions: area × centreline length (Pappus)", async () => {
     const f = filletPolyline(U, 8);
@@ -37,7 +39,7 @@ describe("batch 33 n1: route sweep (engine)", () => {
     expect(r.props.valid).toBe(true);
     expect(r.props.volume / (Math.PI * 1.5 ** 2 * length)).toBeCloseTo(1, 4);
     await e.call("release", { shapes: [r.shape] });
-  });
+  }, 60_000);
 
   it("a Y: three branches and a ball at the breakout fuse into one solid", async () => {
     const route = Route.parse({
@@ -58,7 +60,7 @@ describe("batch 33 n1: route sweep (engine)", () => {
     expect(r.props.volume).toBeLessThan(tubes + (4 / 3) * Math.PI * 1.5 ** 3);
     expect(r.props.volume).toBeGreaterThan(tubes - (4 / 3) * Math.PI * 1.5 ** 3 * 3);
     await e.call("release", { shapes: [r.shape] });
-  });
+  }, 60_000);
 
   it.skipIf(!freecadAvailable())("the same route in FreeCAD 1.1.4: filletWire, then makePipeShell as Arch Pipe (volume, area)", { timeout: 240_000 }, async () => {
     const f = filletPolyline(U, 8);

@@ -9,12 +9,13 @@ import { fileURLToPath } from "node:url";
 import react from "@vitejs/plugin-react";
 import { niulangSessionPlugin } from "@niulang/kb/session-addon";
 import { defineConfig } from "vite";
+import { bundleReport } from "../../scripts/bundle-report.ts";
 
 const fixture = fileURLToPath(new URL("../../fixtures/niulang/ecc83-kb", import.meta.url));
 
 export default defineConfig({
   // Not under vitest: its server has no HTTP server to attach the session to (the tests start their own).
-  plugins: [react(), ...(process.env.VITEST ? [] : [niulangSessionPlugin({ workspace: (process.env.ZHINU_KB || process.env.ZHINU_WORKSPACE) ?? process.env.NIULANG_KB ?? fixture })])],
+  plugins: [react(), bundleReport(), ...(process.env.VITEST ? [] : [niulangSessionPlugin({ workspace: (process.env.ZHINU_KB || process.env.ZHINU_WORKSPACE) ?? process.env.NIULANG_KB ?? fixture })])],
   server: {
     port: Number(process.env.NIULANG_APP_PORT ?? 5183),
     strictPort: true,

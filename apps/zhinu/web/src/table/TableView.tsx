@@ -184,11 +184,25 @@ export function TableView(p: TableViewProps) {
   const byId = useMemo(() => new Map(table.rows.map((r) => [r.id, r])), [table.rows]);
   const linkable = p.link ?? table.rows.some((r) => r.anchors?.length || r.parts?.length);
 
+  /**
+   * A pick of ours on its way to the session (its selection.set not answered yet), else 0. The session answers in
+   * order on the same connection as its events, so a selection heard before that answer is older than the pick and
+   * mustn't take it back (batch 41 fx2: R2 picked on a card, the Parts table opened, R3 clicked there before the
+   * page's own R2 echo reached it; the card went back to R2, part-views.spec.ts).
+   */
+  const picking = useRef(0);
   const select = (ids: string[]) => {
     const list = ids.map((id) => byId.get(id)).filter((r): r is TableRow => !!r);
     if (!p.selected) setMine(ids);
     p.onSelect?.(ids, list);
-    if (linkable && client && z.project) void schematicSelection(client, z.project, anchorsOfRows(list)).catch(() => undefined);
+    if (linkable && client && z.project) {
+      const n = ++picking.current;
+      void schematicSelection(client, z.project, anchorsOfRows(list))
+        .catch(() => undefined)
+        .finally(() => {
+          if (picking.current === n) picking.current = 0;
+        });
+    }
   };
   // Selected on the schematic or board: those rows are selected here too (unless they already include ours, e.g. our own echo).
   const live = useRef({ selected, byId, onSelect: p.onSelect, controlled: !!p.selected });
@@ -196,6 +210,7 @@ export function TableView(p: TableViewProps) {
   useEffect(() => {
     if (!client || !linkable) return;
     return client.on("selection", (sel) => {
+      if (picking.current) return;
       const l = live.current;
       const ids = rowsForSelection(table.rows, sel?.anchors ?? []);
       if (!ids.length || (l.selected.length && l.selected.every((id) => ids.includes(id)))) return;

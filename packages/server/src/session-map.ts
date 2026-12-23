@@ -5,7 +5,7 @@
  * for them (called session.map). Pulses carry only an edge id and a time,
  * never content.
  */
-import { spawnSync } from "node:child_process";
+import { kicadCliInstalled } from "./kicad-cli.ts";
 import { type Actor, buildSessionMap, type ClientInfo, type DeviceKind, edgeId, type Events, type ModelStats, type SessionFacts, type SessionMap } from "@zhinu/core";
 
 /** What kind of client a connection is: what it said in hello, else a guess from how it connected. */
@@ -38,18 +38,6 @@ export function isAgentBrowser(info: { userAgent?: string; inProcess?: boolean }
     }
   }
   return /Electron\//.test(ua) && /\bClaude\/\d/.test(ua);
-}
-
-let kicadCli: boolean | undefined;
-function kicadCliInstalled(): boolean {
-  if (kicadCli === undefined) {
-    try {
-      kicadCli = spawnSync("kicad-cli", ["version"], { stdio: "ignore", timeout: 5000 }).status === 0;
-    } catch {
-      kicadCli = false;
-    }
-  }
-  return kicadCli;
 }
 
 /** Which app's view of the map (D0254): Niulang's when its page says so in hello, else Zhinü's. */

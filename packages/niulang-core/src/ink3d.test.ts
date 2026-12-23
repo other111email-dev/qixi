@@ -192,13 +192,20 @@ describe("ink in 3D: off the part, and ambiguous", () => {
   it("a long stroke on a finely meshed part reads fast: at most MAX_CAST points cast, through the tree (review item 7)", () => {
     const fine: InkBody = { id: "fine", meshes: [plateWithHole(30, 10, 4, 4096)] }; // ~16k triangles
     const path: Vec3[] = Array.from({ length: 600 }, (_, i) => [-25 + (50 * i) / 599, -20 + 2 * Math.sin(i / 20), 10]);
-    const t0 = Date.now();
+    // CPU time of this thread, not the clock (batch 41 fx4): the clock gave 3962 ms at load ~11 on 4 threads (the
+    // standalone check) for the same code that passes at load ~5; the CPU this thread used is what the code costs.
+    // Not process.cpuUsage: that counts V8's own GC and compiler threads too, and went over 1500 at 1.1 s of clock.
+    // (Through globalThis: this package has no Node types, D0019; vitest always runs it in Node.)
+    type Cpu = { user: number; system: number };
+    const proc = (globalThis as unknown as { process: { threadCpuUsage(since?: Cpu): Cpu } }).process;
+    const t0 = proc.threadCpuUsage();
     const w = embedStroke("long", path.map((p) => px(p)), CAM, SIZE, [fine]);
-    const ms = Date.now() - t0;
+    const used = proc.threadCpuUsage(t0);
+    const ms = (used.user + used.system) / 1000;
     expect(w.kind).toBe("surface");
     expect(w.points.length).toBe(MAX_CAST);
     expect(dist(w.points[0]!, path[0]!)).toBeLessThan(0.01);
     expect(dist(w.points.at(-1)!, path.at(-1)!)).toBeLessThan(0.01);
-    expect(ms).toBeLessThan(1500);
+    expect(ms, `${ms} ms of CPU`).toBeLessThan(1500);
   });
 });

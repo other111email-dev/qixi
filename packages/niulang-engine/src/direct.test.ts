@@ -12,7 +12,7 @@ import { decodeView3d } from "@zhinu/core";
 import { JobRunner } from "@zhinu/server/jobs";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { freecadAvailable, freecadRead, freecadRun } from "./freecad-oracle.ts";
-import { wasmEngine } from "./index.ts";
+import { testEngine } from "./test-engine.ts";
 
 const MECH = fileURLToPath(new URL("../../../fixtures/niulang/ecc83-kb/projects/ecc83-pp/ecc83-enclosure/views/3d/", import.meta.url));
 // kbSchemaVersion 7 (e18, Niulang 0226): the STEPs brought in are in imported/, the named references in 3d.jsonl.
@@ -32,7 +32,7 @@ describe("direct edits on an imported STEP", () => {
   const steps: Record<string, string> = {};
   let imported = 0;
   beforeAll(() => {
-    e = wasmEngine({ runner, name: "engine:direct-test" });
+    e = testEngine({ runner, name: "engine:direct-test" });
   });
   afterAll(() => e.close());
 

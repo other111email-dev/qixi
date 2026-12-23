@@ -27,6 +27,7 @@ import { openDatasheet, openTab } from "../../workbench/tabs.ts";
 import { download, TableView, toast } from "../TableView.tsx";
 import { PartViewsPane } from "./design.tsx";
 import { undoRedo } from "../../undo-note.ts";
+import { cellLoaded } from "../../live.ts";
 
 type Filter = "changes" | "all";
 const LEVELS = ["schematic", "electrical", "functional", "signal-integrity"];
@@ -39,14 +40,15 @@ export function BomConfigsSource() {
   const z = useZhinu();
   const client = z.src.client;
   const cell = z.src.designId;
-  const shown = useCellRows(client, cell);
+  const loaded = cellLoaded(z.src);
+  const shown = useCellRows(client, loaded ? cell : "");
   const t = shown.table;
   const project = z.project;
   // Notes and findings (cell.table): read again when the config view changes.
   const [info, setInfo] = useState<CellTableInfo>();
   const [stamp, setStamp] = useState(0);
   useEffect(() => {
-    if (!client || !cell) return;
+    if (!client || !cell || !loaded) return;
     let live = true;
     client.call("cell.table", {}).then((r) => live && setInfo(r), () => live && setInfo(undefined));
     const off = client.on("kbChanged", (k) => {
@@ -56,7 +58,7 @@ export function BomConfigsSource() {
       live = false;
       off?.();
     };
-  }, [client, cell, stamp, t]);
+  }, [client, cell, stamp, t, loaded]);
 
   // The config this window shows: the cell pill's (the shown config), or As drawn when picked here.
   const [drawn, setDrawn] = useState(false);

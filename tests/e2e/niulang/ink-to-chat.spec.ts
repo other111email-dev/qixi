@@ -134,6 +134,10 @@ test("a message from item B carries only B's line, drawn just before Send, folde
     await page.getByRole("button", { name: "Done" }).click();
   } finally {
     await c.call("chat.reset", {}).catch(() => undefined);
+    // Leave no model for the other specs (workbench.spec.ts wants "no model chosen"). Until batch 41 the leftover
+    // "scripted" went unseen: chat.status took seconds (Claude Code's check), so the next page showed "no model chosen"
+    // until it answered; s2 made it answer at once (batch 41 fx1).
+    await c.call("chat.configure", { config: { provider: "openai-compatible", model: "", baseUrl: "http://localhost:11434/v1" } }).catch(() => undefined);
     // What this spec made: the whiteboard (batch 35: a cell view now, Q0031) and the ink it drew.
     for (const w of (await c.call("kb.whiteboard.list", { item: "ecc83-enclosure-bad" }).catch(() => ({ whiteboards: [] as { id: string }[] }))).whiteboards) {
       if (!boardsBefore.has(w.id)) await c.call("kb.whiteboard.remove", { id: w.id, item: "ecc83-enclosure-bad" }).catch(() => undefined);

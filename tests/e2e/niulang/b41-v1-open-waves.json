@@ -1,0 +1,20 @@
+{
+  "why": [
+    "2026-12-20 batch 41 v1 (Vite dev pages, React's development double effects: hello, features.list and prefs.get are sent twice by the page itself). Before v1: ecc83-enclosure 52 calls in 11 waves, ecc83-in-enclosure 50 in 8, the nested e2e-v1-top 50 in 8. After: 18 calls in 3 waves for each; the assembly measured 3 and 4 waves across runs (a reply landing between the doubled sends), so 4 is the accepted count for all three.",
+    "2026-12-20 batch 41 v1, later: chat.status is no longer held until the drawing (a held one made the chat say \"no model chosen\" while the item drew; chat-history.spec.ts caught it). It goes in the first wave, twice in dev: 20 calls, waves unchanged."
+  ],
+  "items": {
+    "ecc83-enclosure": {
+      "rpcs": 20,
+      "waves": 4
+    },
+    "ecc83-in-enclosure": {
+      "rpcs": 20,
+      "waves": 4
+    },
+    "e2e-v1-top": {
+      "rpcs": 20,
+      "waves": 4
+    }
+  }
+}

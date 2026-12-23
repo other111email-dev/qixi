@@ -34,7 +34,11 @@ describe("niulang.pad in the session", () => {
   let dir: string;
   let url: string;
   let http: Server;
+  const engineWas = process.env.NIULANG_ENGINE;
   beforeAll(async () => {
+    // These tests list and kill the WebAssembly worker (test.busy is its test-only message): pinned to it since the
+    // default became `auto` (batch 41 o5); the native worker's own crash fallback is in niulang-engine's native.test.ts.
+    process.env.NIULANG_ENGINE = "wasm";
     process.env.NIULANG_ENGINE_TEST = "1"; // the worker inherits it: allows test.busy for the kill below
     process.env.ZHINU_FEATURES = NIULANG_ADDON_ID;
     process.env.ZHINU_CONFIG_DIR = mkdtempSync(join(tmpdir(), "niulang-cfg-"));
@@ -50,6 +54,8 @@ describe("niulang.pad in the session", () => {
     serverEngine().close();
     http?.close();
     delete process.env.ZHINU_FEATURES;
+    if (engineWas === undefined) delete process.env.NIULANG_ENGINE;
+    else process.env.NIULANG_ENGINE = engineWas;
     rmSync(dir, { recursive: true, force: true });
   });
 

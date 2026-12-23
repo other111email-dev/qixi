@@ -29,9 +29,18 @@ export function useLeavesMarker(client: Pick<SessionMapClient, "call" | "on"> | 
     let alive = true;
     const read = () => client.call("session.map", {}).then((map) => alive && setM(leavesOf(map, me)), () => undefined);
     void read();
-    const t = setInterval(read, EVERY_MS);
+    // Not while the page is hidden (batch 41 p1): asked again as soon as it shows.
+    const hidden = () => typeof document !== "undefined" && document.visibilityState === "hidden";
+    const t = setInterval(() => void (hidden() || read()), EVERY_MS);
+    const shown = () => void (hidden() || read());
+    if (typeof document !== "undefined") document.addEventListener("visibilitychange", shown);
     const off = client.on("sessionMap", (map) => alive && setM(leavesOf(map, me)));
-    return () => { alive = false; clearInterval(t); off(); };
+    return () => {
+      alive = false;
+      clearInterval(t);
+      if (typeof document !== "undefined") document.removeEventListener("visibilitychange", shown);
+      off();
+    };
   }, [client, live, me, on]);
   return m;
 }

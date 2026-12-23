@@ -10,19 +10,9 @@ import { type Actor, observableText, type ObservationInput } from "@zhinu/core";
 import { loadDesignAt } from "@zhinu/kb-zhinu";
 import { diagnosisHandlers, planText } from "@zhinu/server/diagnosis";
 import { LabHostState } from "@zhinu/server/lab";
+import { diagnoseUsage } from "./usage.ts";
 
-export const diagnoseUsage = `usage:
-  zhinu bringup plan   <kb> <cell-dir>                the bring-up checklist for a design
-  zhinu bringup start  <kb> <serial>                    start a bring-up run on a unit
-  zhinu bringup show   <kb> <serial> [--id RUN]         where a run is: next step, failures, blocked steps
-  zhinu bringup record <kb> <serial> <step> <check>=<value>… [--id RUN] [--status pass|fail|skipped] [--text NOTE]
-                                                        record values (numbers are logged as readings); a fail opens a diagnosis
-  zhinu diagnose list    <kb> <serial>
-  zhinu diagnose start   <kb> <serial>                  open a diagnosis (context: --type bringup|production|field)
-  zhinu diagnose show    <kb> <serial> <id>             ranked candidates, evidence, ruled out, next measurement
-  zhinu diagnose observe <kb> <serial> <id> --event '<observation json>'   e.g. '{"observable":{"type":"dc_voltage","at":{"net":"+3V3"}},"state":"powered_idle","value":0.02}'
-  zhinu diagnose ruleout <kb> <serial> <id> <row> --text WHY
-  zhinu diagnose confirm <kb> <serial> <id> <row> --actor NAME [--status repaired|not-repaired] [--text NOTE]   a person only`;
+export { diagnoseUsage };
 
 export interface DiagnoseFlags { actor?: string; agent?: string; id?: string; status?: string; text?: string; event?: string; type?: string }
 

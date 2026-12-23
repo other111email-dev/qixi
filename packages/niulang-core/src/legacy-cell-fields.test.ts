@@ -5,7 +5,7 @@ import { legacyCellFields, NIULANG_SESSION_API_VERSION } from "./session.ts";
 const cell = { id: "a", kind: "cell", schemaVersion: 2, is: { cell: "a" }, title: "A", cellKind: "assembly", children: [{ cell: "b", qty: 2 }] };
 const old = { ...cell, itemKind: "assembly", children: [{ cell: "b", item: "b", qty: 2 }] };
 
-it("is version 44 (batch 36 Y harness drawings, Niulang 0235; 43 batch 34 e2 route.cables, k5; 42 batch 34 w1 items.list views, Q0029; 41 batch 33 n4 library cells, Niulang 0229; 40 batch 33 n2 route length and drive sweep, Q0025; 39 batch 33 routes, Q0025; 38 batch 30 noBody, Niulang 0228; 37 batch 28 colours, D0227; 36 one-node intent, Q0013; 35 assembly.get row, Q0007), the old names kept one more version", () => expect(NIULANG_SESSION_API_VERSION).toBe(44));
+it("is version 46 (batch 41 m1 open meshes hash, Niulang 0238; 45 batch 41 v1 niulang.open; 44 batch 36 Y harness drawings, Niulang 0235; 43 batch 34 e2 route.cables, k5; 42 batch 34 w1 items.list views, Q0029; 41 batch 33 n4 library cells, Niulang 0229; 40 batch 33 n2 route length and drive sweep, Q0025; 39 batch 33 routes, Q0025; 38 batch 30 noBody, Niulang 0228; 37 batch 28 colours, D0227; 36 one-node intent, Q0013; 35 assembly.get row, Q0007), the old names kept one more version", () => expect(NIULANG_SESSION_API_VERSION).toBe(46));
 
 it("items.list rows get itemKind", () => {
   expect(legacyCellFields("items.list", [{ id: "a", title: "A", cellKind: "board", dir: "x" }])).toEqual([{ id: "a", title: "A", cellKind: "board", itemKind: "board", dir: "x" }]);

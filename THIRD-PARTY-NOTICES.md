@@ -1,6 +1,6 @@
 # Third-party notices
 
-Qixi includes or redistributes material made by others. This file lists it, with its licence and where it comes from. Qixi's own licence is not decided yet.
+Qixi includes or redistributes material made by others. This file lists it, with its licence and where it comes from. Qixi itself is under AGPL-3.0-or-later ([LICENSE](LICENSE), [NOTICE.md](NOTICE.md)).
 
 Items that were marked **UNVERIFIED** were checked by an agent (claude-opus-5-5, 2026-12-16) against the installed packages and official sources; each finding gives its source. These findings are themselves unverified: no person has reviewed them. Items marked **NEEDS A PERSON** are still open and say exactly what has to be decided. **ACTION** marks something an installer or the repository must change before the files ship; **Done** after it says where it was done.
 
@@ -10,17 +10,17 @@ Test data in `fixtures/` is listed separately in [fixtures/LICENSES.md](fixtures
 
 ## 1. npm packages
 
-These are the runtime (production) dependencies of the workspace packages, from `pnpm licenses list --prod`. They are installed by `pnpm install`, and an installer would bundle them. 267 packages in total:
+These are the runtime (production) dependencies of the workspace packages, from `pnpm -r licenses list --prod` (counted again 2026-12-22 for 0.2.0-beta.1, batch 42 r1: three MIT packages more than at the first count, `has-flag`, `supports-color` and `jiti`, which came with Qixi Setup; batch 41 added no dependency, and the packages not under MIT, ISC or BSD are the same). They are installed by `pnpm install`, and an installer bundles them. 270 packages in total:
 
 | Licence | Packages |
 |---|---|
-| MIT | 236 |
+| MIT | 239 |
 | ISC | 11 |
 | Apache-2.0 | 5 |
 | BSD-3-Clause | 4 |
 | BSD-2-Clause | 3 |
 | MPL-2.0 | 3 |
-| LGPL-2.1 | 2 |
+| LGPL-2.1 (one says LGPL-2.1-only) | 2 |
 | EPL-2.0 OR GPL-3.0-or-later | 1 |
 | Unlicense | 1 |
 | Unlicense OR Apache-2.0 | 1 |
@@ -88,10 +88,20 @@ How Qixi uses them, and what the LGPL asks for:
 
 Checked 2026-12-16:
 
-- **Versions.** `occt-import-js` 0.0.23 builds OCCT from a git submodule pinned at commit `d2abb6d` ("Update version up to 7.6.1"), so it carries **OCCT 7.6.1** (https://github.com/kovacsv/occt-import-js/tree/0.0.23, https://github.com/Open-Cascade-SAS/OCCT/commit/d2abb6d844231cb8f29be6894440874a4700e4a5). `replicad-opencascadejs` 1.2.1 was built from replicad commit `5e4ad9b` (https://github.com/sgenoud/replicad/tree/5e4ad9bb5a35bb9ae0571e91c25fa1897ba0570c/packages/replicad-opencascadejs) in the `donalffons/opencascade.js` Docker image; the source paths in its wasm use OCCT's 7.8-and-later folder layout. **NEEDS A PERSON** (or the replicad maintainer): the exact OCCT commit inside that Docker image, so the matching source can be named.
+- **Versions.** `occt-import-js` 0.0.23 builds OCCT from a git submodule pinned at commit `d2abb6d` ("Update version up to 7.6.1"), so it carries **OCCT 7.6.1** (https://github.com/kovacsv/occt-import-js/tree/0.0.23, https://github.com/Open-Cascade-SAS/OCCT/commit/d2abb6d844231cb8f29be6894440874a4700e4a5). `replicad-opencascadejs` 1.2.1 was built from replicad commit `5e4ad9b` (https://github.com/sgenoud/replicad/tree/5e4ad9bb5a35bb9ae0571e91c25fa1897ba0570c/packages/replicad-opencascadejs) in the `donalffons/opencascade.js` Docker image; the source paths in its wasm use OCCT's 7.8-and-later folder layout. **Found** (batch 41 o1, claude-opus-5-5, 2026-12-21, from the projects' own files; unverified by a person): replicad's `package.json` at its tag `v1.2.1` builds with the `ghcr.io/taucad/opencascade.js:3.1.0-single-threaded` / `-multi-threaded` images (not donalffons'), and taucad/opencascade.js at its tag `v3.1.0` pins OCCT in `DEPS.json` as `V8_0_1`, commit `b8f597c677811d1f9f4d8a97f5ae2825c0353a42` (https://github.com/taucad/opencascade.js/blob/v3.1.0/DEPS.json); the wasm's own strings say "Open CASCADE STEP translator 8.0". So it carries **OCCT 8.0.1**. Not checked: that the published image was built from that tagged tree.
 - **Licence files.** `occt-import-js` ships the LGPL-2.1 text twice (`LICENSE.md`, `dist/license.occt.txt`). `replicad-opencascadejs` ships the LGPL-2.1 text (`LICENSE`). **Neither ships Open Cascade's exception** (https://github.com/Open-Cascade-SAS/OCCT/blob/master/OCCT_LGPL_EXCEPTION.txt). **ACTION**: add that exception text and a prominent line in the app's About / notices saying "Qixi uses Open CASCADE Technology (OCCT)", which is the exception's one condition. **Done** (batch 39 n3): `licenses/OCCT_LGPL_EXCEPTION.txt` and `licenses/LGPL-2.1.txt` (both from OCCT 7.6.1, commit `d2abb6d`); About in Zhinü and Niulang (Settings → About) shows "Qixi uses Open CASCADE Technology (OCCT)." and the licence list.
-- **Source.** For a binary distribution, LGPL-2.1 section 6 asks for the library's complete source to come with it, or a written offer valid for three years, or (6d) equal access to copy it from the same place. A link to someone else's repository is not one of these. **ACTION**: put the exact sources next to the installers (or inside them): OCCT 7.6.1 plus occt-import-js 0.0.23 (its tag, with the submodule), and replicad at `5e4ad9b` plus the OCCT and opencascade.js sources its build used. Once the private alpha becomes public, a public mirror of these archives at the download location meets 6d. Still open (with the installers, not in `licenses/`).
+- **Source.** For a binary distribution, LGPL-2.1 section 6 asks for the library's complete source to come with it, or a written offer valid for three years, or (6d) equal access to copy it from the same place. A link to someone else's repository is not one of these. **ACTION**: put the exact sources next to the installers (or inside them): OCCT 7.6.1 plus occt-import-js 0.0.23 (its tag, with the submodule), and replicad at `5e4ad9b` plus the OCCT and opencascade.js sources its build used. A public copy of these archives at the download location meets 6d. **Done** for OCCT 7.6.1, occt-import-js 0.0.23 and replicad `5e4ad9b` (batch 40: the Release workflow puts them on the release page, with `SOURCES.txt`), and for **OCCT 8.0.1**, the OCCT of replicad-opencascadejs 1.2.1 (batch 42 r1: `OCCT-8.0.1-b8f597c-src.tar.gz`, below). **Done** for the opencascade.js bindings that build used too: taucad/opencascade.js tag `v3.1.0` (commit `341fa789f49ce73db76a0209d89ae518cc64a52d`, found by batch 41 o1), packed by the Release workflow as `opencascade.js-341fa78-src.tar.gz` (batch 42).
 - **Relinking.** Qixi does not compile or link these libraries into its own code. Each is a separate `.js` + `.wasm` loaded at run time, so a person can swap in their own build with the same interface. That is the "suitable shared library mechanism" of section 6b. No object files need to ship. Don't merge either `.wasm` into a Qixi bundle.
+
+### The native engine worker (Linux Qixi, `<resources>/occt-native/`)
+
+Batch 41 (Niulang record 0239) made a native engine worker for Niulang (`packages/niulang-engine/native/`), linked dynamically to OCCT 8.0.1. **Since batch 41 o5 (2026-12-22) a Linux Qixi carries it** in `<resources>/occt-native/` and uses it by default (`NIULANG_ENGINE=wasm` turns it off; Windows and macOS: WebAssembly only). That folder's `MANIFEST.txt` lists every file with its size, sha256, where it came from and its licence. It carries:
+
+- **OCCT 8.0.1, built from source** by `packages/niulang-engine/native/build-occt.sh` (in the release copy; it is the build recipe) without FreeImage, FreeType, X11 and OpenGL: 26 toolkits (`libTK*.so.8.0`), unmodified. Source: commit `b8f597c677811d1f9f4d8a97f5ae2825c0353a42` of https://github.com/Open-Cascade-SAS/OCCT (tag `V8_0_1`), archive sha256 `dba62b81078dd43cec23feba89432be301582341001edad1b93342ad8bda35ea`. LGPL-2.1 with the Open CASCADE exception: [`licenses/LGPL-2.1.txt`](licenses/LGPL-2.1.txt) and [`licenses/OCCT_LGPL_EXCEPTION.txt`](licenses/OCCT_LGPL_EXCEPTION.txt). The worker loads the toolkits as separate shared libraries (RUNPATH `$ORIGIN`), so a person can replace them with their own build. **ACTION** (LGPL-2.1 §6, as for the WebAssembly builds above): put that exact source archive next to the installers before the release becomes public. **Done** (batch 42 r1): the Release workflow's sources job downloads GitHub's archive of that commit, checks it against the sha256 above and puts it on the release page as `OCCT-8.0.1-b8f597c-src.tar.gz`, listed in `SOURCES.txt`.
+- **GCC's C++ runtime**, libstdc++ and libgcc_s, from conda-forge's `libstdcxx` / `libgcc` 16.2.0: GPL-3.0 WITH the GCC Runtime Library Exception 3.1, which lets a program compiled with GCC carry them under its own terms. On the allow list for the C++ runtime since 2026-12-22 (Ben: "Yes, add it"; Zhinü PLAN §9). Texts: [`licenses/GPL-3.0.txt`](licenses/GPL-3.0.txt) and [`licenses/GCC-runtime-library-exception-3.1.txt`](licenses/GCC-runtime-library-exception-3.1.txt).
+- glibc is the system's, not carried (the worker needs glibc 2.34 or newer; on an older system it doesn't start and the WebAssembly engine answers).
+
+**Not shipped:** o1's first build on conda-forge's OCCT (`QIXI_OCCT=conda`), which loads FreeImage (GPL-2.0+ OR GPL-3.0+ OR the FreeImage licence) and other libraries not on the allow list; the list, library by library, stays in Zhinü PLAN §9 as history. A Setup is never built with it.
 
 ## 3. ngspice 47 (bundled simulator)
 
@@ -144,7 +154,7 @@ Qixi is compatible with KiCad but contains no KiCad code. Behaviour is reimpleme
 
 - **No parts database is bundled.** Part search goes to distributors' APIs with the person's own keys.
 - **JLC / LCSC rows** in test fixtures: a few rows from JLC's public parts list (LCSC number, maker's part number, package, maker, a one-line description). See [fixtures/LICENSES.md](fixtures/LICENSES.md).
-- **Datasheets:** makers' datasheet PDFs are not in the repository. Two fixtures hold short extracts (pin tables, characteristics, short quoted sentences) read from public datasheets: the Texas Instruments TLV733P and the Senba GL55 series photoresistor. See [fixtures/LICENSES.md](fixtures/LICENSES.md). Checked 2026-12-16 (agent's view, not legal advice): the TLV733P reading has 6 pin rows, 36 characteristic rows and one package outline. The GL55 reading has a 10-column table of values for each part in the family. Neither holds figures, page images or paragraphs; the quoted text is limited to one-line pin descriptions and the parameter and condition labels. Numbers and parameter names are facts. The short pin descriptions are a very small, functional part of a 39-page datasheet. That is low risk for a test fixture. **ACTION** (courtesy, cheap): add an attribution line to each fixture ("Values read from Texas Instruments TLV733P datasheet SBVS235C, July 2019; © Texas Instruments" and the same for Senba). **Done** (batch 39 n3): an `attribution` field in the TLV733P reading, a line in the GL55-GL56 cell's README. **NEEDS A PERSON**: before the public release, Ben to decide whether the one-line pin descriptions stay verbatim or are rewritten in the project's own words, which removes the question entirely.
+- **Datasheets:** makers' datasheet PDFs are not in the repository. One fixture holds a short extract read from a public datasheet: the Senba GL55 series photoresistor (a table of values for each part of the family, with page references; no figures, page images or paragraphs). Numbers and parameter names are facts; it carries the line "Values read from Senba's GL55 series datasheet (LCSC C125627)". See [fixtures/LICENSES.md](fixtures/LICENSES.md). The TLV733P reading of earlier copies was in the USB hub dry run, which the public release leaves out (batch 42).
 
 ## 8. Outside programs Qixi can use but does not ship
 

@@ -415,6 +415,10 @@ button.icon-round.primary { font-size: 15px; font-weight: 700; }
 .badge-disputed, .badge-stale { color: #c0392b; border-color: #c0392b66; }
 
 /* Markdown + math in chat and facts */
+/* A Markdown text while its renderer loads (batch 41 p2): the text as it is, wrapped. */
+.md.md-loading { white-space: pre-wrap; }
+/* A panel while its code loads (batch 41 p2, lazyPanel). */
+.panel-loading { padding: 12px; }
 .md p { margin: 0 0 6px; }
 .md p:last-child { margin-bottom: 0; }
 .md ul, .md ol { margin: 4px 0 6px; padding-left: 20px; }
@@ -1387,7 +1391,10 @@ kbd { font-family: "DejaVu Sans Mono", ui-monospace, monospace; font-size: 12px;
 /* About (batch 39 n3): the Open CASCADE notice stands out; the licence list is a plain list of links. */
 .about p { margin: 0 0 8px; }
 .about a { color: var(--accent); }
-.about-occt { padding: 8px 10px; border: 1px solid var(--border); border-radius: 8px; }
+.about-occt, .about-licence { padding: 8px 10px; border: 1px solid var(--border); border-radius: 8px; }
+.about-licence { margin: 0 0 8px; }
+.about-licence p:last-child { margin-bottom: 0; }
+.about-source a { overflow-wrap: anywhere; }
 .about-licences { list-style: none; margin: 0; padding: 0; }
 .about-licences li { border-bottom: 1px solid var(--border); padding: 6px 0; }
 .settings-switch { display: inline-flex; gap: 6px; align-items: center; }

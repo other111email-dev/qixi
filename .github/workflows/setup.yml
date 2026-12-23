@@ -23,7 +23,7 @@ on:
         required: false
         default: ""
       version:
-        description: "Version (empty = the first heading of RELEASE-NOTES.md, e.g. 0.1.0-alpha.1)"
+        description: "Version (empty = the first heading of RELEASE-NOTES.md, e.g. 0.2.0-beta.1)"
         required: false
         default: ""
       systems:

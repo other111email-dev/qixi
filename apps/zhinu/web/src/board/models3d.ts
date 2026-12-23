@@ -12,7 +12,7 @@
 import type { Footprint, Model3d } from "@zhinu/board";
 import type { SessionClient } from "@zhinu/core";
 import type { OcctResult } from "@qixi/step";
-import { readStep } from "./step.ts";
+import { readStepOrMesh } from "./step.ts";
 
 /** `record`: the model's record line when it is a recorded model (D0425); `fetchable`: missing, but in KiCad's library (D0426). */
 export type ModelRead = { result: OcctResult; file: string; ms: number; record?: string } | { missing: string; fetchable?: { library: string; name: string; tag: string } };
@@ -48,13 +48,14 @@ export function loadModel(client: SessionClient, path: string, opts: { urgent?: 
         urgent: !!opts.urgent,
         run: async () => {
           try {
-            const r = await client.call("footprint.model", { path });
+            // The model's mesh, made on the server (batch 41 m1): the page reads no STEP unless the server sends one.
+            const r = await client.call("footprint.model", { path, mesh: true });
             if (!r.found) return resolve({ missing: r.reason, ...(r.fetchable ? { fetchable: r.fetchable } : {}) });
             const t0 = performance.now();
-            const bin = atob(r.base64);
+            const bin = atob(r.mesh ?? r.base64 ?? "");
             const bytes = new Uint8Array(bin.length);
             for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
-            resolve({ result: await readStep(bytes), file: r.file, ms: performance.now() - t0, ...(r.record ? { record: r.record.line } : {}) });
+            resolve({ result: await readStepOrMesh(bytes), file: r.file, ms: performance.now() - t0, ...(r.record ? { record: r.record.line } : {}) });
           } catch (e) {
             reject(e);
           }

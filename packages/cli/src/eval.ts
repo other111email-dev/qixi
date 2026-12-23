@@ -7,13 +7,9 @@
  */
 import { appendFileSync } from "node:fs";
 import { evalModel, readCases, recordedModel, resultsTable, runEvals } from "@zhinu/server/agent-eval";
+import { evalUsage } from "./usage.ts";
 
-export const evalUsage = `zhinu eval <model> [--provider anthropic|openai-compatible] [--base-url URL] [--case id] [--out file.md] [--json]
-zhinu eval recorded      the recorded replies in fixtures/agent-evals/recorded (no model)
-  Asks each question of fixtures/agent-evals/cases.json on a copy of the USB LED (fixtures/led) and checks the answer
-  had a step card with the right number of steps, probes on real pins, and no probe places in the text.
-  --out appends the dated rows to a Markdown table (the file you name). Claude Code isn't offered here:
-  use --provider anthropic with the same model id.`;
+export { evalUsage };
 
 export async function runEval(args: string[], v: { provider?: string; "base-url"?: string; case?: string; out?: string; json?: boolean }): Promise<number> {
   const [model] = args;

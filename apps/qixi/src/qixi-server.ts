@@ -17,12 +17,15 @@
  * the same session: what the installed Qixi runs (Q0051), with no Vite in the process.
  */
 import { createReadStream, existsSync, statSync } from "node:fs";
-import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
-import type { AddressInfo } from "node:net";
-import { extname, join, normalize, resolve } from "node:path";
-import { kbFile } from "@niulang/kb";
+import type { IncomingMessage, Server, ServerResponse } from "node:http";
+import { extname, join, normalize, relative, resolve, sep } from "node:path";
+import { kbFile, sendKbFile } from "@niulang/kb";
 import { niulangAddon } from "@niulang/kb/session-addon";
+import { pruneCacheFolders } from "./cache-folders.ts";
 import { attachSession, isInside, defaultRoots, defaultKb, handleApi, type HostOptions, isLocal, localHost, type Session } from "@zhinu/server";
+import { type EarlyServer, listenEarly, PORT_FALLBACK_CODES } from "./qixi-listen.ts";
+
+export { PORT_FALLBACK_CODES };
 
 export const REPO = resolve(import.meta.dirname, "../../..");
 export const NIULANG_BASE = "/niulang/";
@@ -40,6 +43,11 @@ export interface QixiOptions {
   portFallback?: boolean;
   /** Passed to the session (the desktop app's OS keychain for distributor keys, D0101). */
   host?: Omit<HostOptions, "addons" | "workspace">;
+  /**
+   * The port already listening (qixi-listen.ts, Q0053): the program listened before it loaded this module, and
+   * requests have been waiting for the server since. Without it the server listens first thing (port, portFallback).
+   */
+  early?: EarlyServer;
 }
 
 /** Where each app's built pages are in this checkout (`pnpm --filter @qixi/server-app build:pages`). */
@@ -72,10 +80,26 @@ export function builtFile(dist: string, rel: string): string | undefined {
   return existsSync(index) ? index : undefined;
 }
 
-function sendFile(res: ServerResponse, file: string) {
-  // index.html is never cached (a new build's page finds its new chunks); hashed assets may be.
-  const page = file.endsWith(".html");
-  res.writeHead(200, { "content-type": TYPES[extname(file)] ?? "application/octet-stream", "content-length": statSync(file).size, "cache-control": page ? "no-cache" : "max-age=3600" });
+/** Vite's content-hashed files: `assets/<name>-<8-character hash>.<ext>` (rolldown's default `[name]-[hash]`). */
+const HASHED_ASSET = /^assets\/[^/]+-[A-Za-z0-9_-]{8}\.[a-z0-9]+$/i;
+
+/**
+ * How long a browser may keep a built file (F27, Q0053):
+ *  - a page (index.html, popout.html): never kept without asking (`no-cache`), so a new build's page finds its chunks;
+ *  - a content-hashed asset: kept for a year and never asked again (`immutable`). A changed file gets a new name, so
+ *    it can never be stale. "For a year" means until the browser's cache evicts it: Chromium bounds its own disk
+ *    cache, and the installed Qixi sets its size (apps/zhinu/desktop/app.mjs, the cache rule);
+ *  - anything else (the icon, the manifest, pdf.js's files): an hour, as before.
+ */
+export function cacheControl(rel: string): string {
+  if (rel.endsWith(".html")) return "no-cache";
+  if (HASHED_ASSET.test(rel.replace(/^\/+/, ""))) return "public, max-age=31536000, immutable";
+  return "max-age=3600";
+}
+
+function sendFile(res: ServerResponse, file: string, dist: string) {
+  const rel = relative(resolve(dist), file).split(sep).join("/");
+  res.writeHead(200, { "content-type": TYPES[extname(file)] ?? "application/octet-stream", "content-length": statSync(file).size, "cache-control": cacheControl(rel) });
   createReadStream(file).pipe(res);
 }
 
@@ -92,7 +116,7 @@ function builtPages(dist: { zhinu: string; niulang: string }, workspace: string,
       if (handleApi(roots, req, res)) return;
       const path = new URL(req.url ?? "/", "http://localhost").pathname;
       const f = builtFile(dist.zhinu, path);
-      return f ? sendFile(res, f) : notFound(res);
+      return f ? sendFile(res, f, dist.zhinu) : notFound(res);
     },
     niulang: (req, res) => {
       const path = new URL(req.url ?? "/", "http://localhost").pathname;
@@ -101,32 +125,56 @@ function builtPages(dist: { zhinu: string; niulang: string }, workspace: string,
         if (!isLocal(req)) return notFound(res);
         const abs = kbFile(workspace, path.slice("/kb-file/".length));
         if (!abs) return notFound(res);
-        res.writeHead(200, { "content-type": "application/octet-stream", "content-length": statSync(abs).size, "cache-control": "no-cache" });
-        return void createReadStream(abs).pipe(res);
+        return sendKbFile(req, res, abs); // ETag / 304, a mesh by its STEP hash cacheable for good (batch 41 m1)
       }
       const f = builtFile(dist.niulang, path.slice(NIULANG_BASE.length - 1));
-      return f ? sendFile(res, f) : notFound(res);
+      return f ? sendFile(res, f, dist.niulang) : notFound(res);
     },
   };
 }
+
+/**
+ * What a Vite dev server answers at /sw.js (batch 41 d1). Zhinü's built pages register a service worker at / (its PWA,
+ * D0020), which keeps answering from its own cache. Ben's 5173 now serves the built pages by default and Vite's dev
+ * pages only with QIXI_DEV=1, on the same address: without this, the built pages' worker would keep serving the last
+ * build's page in dev mode (Vite has no /sw.js, so the browser's update check fails and the old worker stays). This
+ * worker replaces it, empties its caches, unregisters itself and reloads the open pages, which then come from Vite.
+ */
+export const SW_UNREGISTER = `// Qixi dev mode (QIXI_DEV=1): removes the built pages' service worker.
+self.addEventListener("install", () => self.skipWaiting());
+self.addEventListener("activate", (e) => e.waitUntil((async () => {
+  for (const k of await caches.keys()) await caches.delete(k);
+  await self.registration.unregister();
+  for (const c of await self.clients.matchAll({ type: "window" })) c.navigate(c.url);
+})()));
+`;
+
+/** Which pages a server serves: "built" (dist/), "dev" (Vite) or "none" (the session only). Sent as x-qixi-pages. */
+export type PagesMode = "built" | "dev" | "none";
 
 export interface QixiServer {
   http: Server;
   session: Session;
   port: number;
   workspace: string;
+  /** Which pages it serves (also the x-qixi-pages header, read by scripts/qixi-server.sh status). */
+  pages: PagesMode;
   close(): Promise<void>;
 }
 
 type Middleware = (req: IncomingMessage, res: ServerResponse, next: (err?: unknown) => void) => void;
 
 /** Which app a request is for: Niulang's base and its knowledge-base files, else Zhinü. */
+/** A Niulang page itself (its HTML: `/niulang/`, `/niulang/item/x`), not one of its assets or a /kb-file/. */
+export function niulangPage(pathname: string): boolean {
+  if (!pathname.startsWith(NIULANG_BASE)) return false;
+  const last = pathname.slice(pathname.lastIndexOf("/") + 1);
+  return !last.includes(".") || last.endsWith(".html");
+}
+
 export function appFor(pathname: string): "zhinu" | "niulang" {
   return pathname === "/niulang" || pathname.startsWith(NIULANG_BASE) || pathname.startsWith("/kb-file/") ? "niulang" : "zhinu";
 }
-
-/** Listen errors after which `portFallback` takes a free port instead (taken; reserved or not allowed; not here). */
-export const PORT_FALLBACK_CODES = ["EADDRINUSE", "EACCES", "EADDRNOTAVAIL"];
 
 export async function startQixiServer(opts: QixiOptions = {}): Promise<QixiServer> {
   const workspace = opts.workspace ?? (process.env["ZHINU_KB"] || process.env["ZHINU_WORKSPACE"]) ?? defaultKb();
@@ -135,11 +183,16 @@ export async function startQixiServer(opts: QixiOptions = {}): Promise<QixiServe
   const roots = defaultRoots(REPO);
   let zhinu: Middleware | undefined, niulang: Middleware | undefined;
   const closers: (() => Promise<void>)[] = [];
+  const mode: PagesMode = opts.pages === "built" ? "built" : (opts.pages ?? true) ? "dev" : "none";
 
-  const http = createServer((req, res) => {
+  // Listen first (Q0053): the port answers now; requests wait in `early` until the server is ready below.
+  const early = opts.early ?? (await listenEarly({ port: opts.port ?? Number(process.env["QIXI_PORT"] ?? 5173), ...(opts.portFallback ? { portFallback: true } : {}) }));
+  const http = early.http;
+  const handler = (req: IncomingMessage, res: ServerResponse) => {
     const path = new URL(req.url ?? "/", "http://localhost").pathname;
     // So scripts/qixi-server.sh can tell this from an older Zhinü-only server on the same port.
     res.setHeader("x-qixi-server", "1");
+    res.setHeader("x-qixi-pages", mode);
     // DNS rebinding (batch 40 review rq): from this computer, only under its own names (localhost, 127.0.0.1, [::1]).
     // A page of another site whose name points at 127.0.0.1 could otherwise read /api/*, /kb-file/* and the pages.
     if (isLocal(req) && !localHost(req.headers.host)) {
@@ -160,7 +213,15 @@ export async function startQixiServer(opts: QixiOptions = {}): Promise<QixiServe
       res.writeHead(200, { "content-type": "text/plain" });
       return res.end("Qixi server. Connect a WebSocket to /rpc.\n");
     }
-    const target = appFor(path) === "niulang" ? niulang : zhinu;
+    if (mode === "dev" && path === "/sw.js") {
+      res.writeHead(200, { "content-type": "text/javascript", "cache-control": "no-store" });
+      return res.end(SW_UNREGISTER);
+    }
+    const app = appFor(path);
+    // A Niulang page is coming (its HTML, ~1 s before its first call): start Niulang's helpers in the background
+    // (Qixi Q0055, batch 41 s3: they run only while Niulang is used, not from every server start).
+    if (app === "niulang" && niulangPage(path)) nl.warm();
+    const target = app === "niulang" ? niulang : zhinu;
     if (!target) return notFound();
     target(req, res, (err) => {
       if (err) {
@@ -168,67 +229,64 @@ export async function startQixiServer(opts: QixiOptions = {}): Promise<QixiServe
         res.end(String((err as Error).message ?? err));
       } else notFound();
     });
-  });
+  };
 
-  // One session for both apps, with Niulang's add-on (gated like any add-on, D0127).
-  const session = attachSession(http, roots, { ...opts.host, workspace, addons: [niulangAddon()] });
-
-  if (opts.pages === "built") {
-    const built = builtPages({ zhinu: opts.dist?.zhinu ?? BUILT.zhinu, niulang: opts.dist?.niulang ?? BUILT.niulang }, workspace, roots);
-    zhinu = built.zhinu;
-    niulang = built.niulang;
-  } else if (opts.pages ?? true) {
-    const { createServer: vite } = await import("vite");
-    const z = await vite({
-      configFile: resolve(REPO, "apps/zhinu/web/vite.config.ts"),
-      root: resolve(REPO, "apps/zhinu/web"),
-      server: { middlewareMode: true, ws: { server: http } },
-      appType: "spa",
-      clearScreen: false,
-    });
-    const n = await vite({
-      configFile: resolve(REPO, "apps/niulang/vite.config.ts"),
-      root: resolve(REPO, "apps/niulang"),
-      base: NIULANG_BASE,
-      server: { middlewareMode: true, ws: { server: http } },
-      appType: "spa",
-      clearScreen: false,
-    });
-    zhinu = z.middlewares as unknown as Middleware;
-    niulang = n.middlewares as unknown as Middleware;
-    closers.push(() => z.close(), () => n.close());
-  }
-
-  const port = opts.port ?? Number(process.env["QIXI_PORT"] ?? 5173);
-  const listen = (p: number) => new Promise<void>((ok, fail) => {
-    const onError = (e: Error) => fail(e);
-    http.once("error", onError);
-    http.listen(p, "127.0.0.1", () => {
-      http.off("error", onError);
-      ok();
-    });
-  });
+  let session: Session | undefined;
+  const nl = niulangAddon();
   try {
-    await listen(port);
-  } catch (e) {
-    // Port taken (another program, or a Qixi of someone else on this computer): any free port (Q0051). Also when the
-    // port may not be used: Windows refuses ports in its reserved ranges (Hyper-V, WinNAT; `netsh int ipv4 show
-    // excludedportrange`) with EACCES, not EADDRINUSE (batch 40 q4, the first Windows run).
-    if (!opts.portFallback || !PORT_FALLBACK_CODES.includes(String((e as NodeJS.ErrnoException).code)) || port === 0) {
-      session.jobs.close();
-      for (const c of closers) await c().catch(() => undefined);
-      throw e;
+    // One session for both apps, with Niulang's add-on (gated like any add-on, D0127).
+    session = attachSession(http, roots, { ...opts.host, workspace, addons: [nl] });
+
+    if (opts.pages === "built") {
+      const built = builtPages({ zhinu: opts.dist?.zhinu ?? BUILT.zhinu, niulang: opts.dist?.niulang ?? BUILT.niulang }, workspace, roots);
+      zhinu = built.zhinu;
+      niulang = built.niulang;
+    } else if (opts.pages ?? true) {
+      const { createServer: vite } = await import("vite");
+      const z = await vite({
+        configFile: resolve(REPO, "apps/zhinu/web/vite.config.ts"),
+        root: resolve(REPO, "apps/zhinu/web"),
+        server: { middlewareMode: true, ws: { server: http } },
+        appType: "spa",
+        clearScreen: false,
+      });
+      const n = await vite({
+        configFile: resolve(REPO, "apps/niulang/vite.config.ts"),
+        root: resolve(REPO, "apps/niulang"),
+        base: NIULANG_BASE,
+        server: { middlewareMode: true, ws: { server: http } },
+        appType: "spa",
+        clearScreen: false,
+      });
+      zhinu = z.middlewares as unknown as Middleware;
+      niulang = n.middlewares as unknown as Middleware;
+      closers.push(() => z.close(), () => n.close());
     }
-    await listen(0);
+  } catch (e) {
+    // Couldn't start (built pages missing, …): what waited is told so, and a port this call opened is closed again.
+    session?.jobs.close();
+    for (const c of closers) await c().catch(() => undefined);
+    early.failed((e as Error).message ?? String(e));
+    if (!opts.early) {
+      http.closeAllConnections();
+      await new Promise<void>((ok) => http.close(() => ok()));
+    }
+    throw e;
   }
+
+  early.ready(handler);
+  // The disk caches' bounds (batch 41 s3), after the port answers; not in tests (they'd check the person's folders).
+  if (!process.env["VITEST"]) setTimeout(() => pruneCacheFolders(), 5000).unref();
+  const s = session;
   return {
-    http, session, workspace,
-    port: (http.address() as AddressInfo).port,
+    http, session: s, workspace,
+    port: early.port,
+    pages: mode,
     async close() {
       for (const c of closers) await c().catch(() => undefined);
       http.closeAllConnections();
       await new Promise<void>((ok) => http.close(() => ok()));
-      session.jobs.close();
+      s.jobs.close();
     },
   };
 }

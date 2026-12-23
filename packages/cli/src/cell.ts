@@ -13,14 +13,9 @@ import { resolve } from "node:path";
 import { applyRow, bomCsv, cellTableSummary as tableText, cellTableText, checkCellTable, emptyTable, parseCellTable, removeRow, schematicRefs, setRow, type CellRow } from "@zhinu/core";
 import { cellIndex, duplicateCellIds, findCellByRef, moveCell, readCellTableText, writeCellTableText } from "@zhinu/kb-host";
 import { loadDesignAt, resolveDesignDir } from "@zhinu/kb-zhinu";
+import { cellUsage } from "./usage.ts";
 
-export const cellUsage = [
-  "  zhinu cell list  <kb>                            every cell by id and folder (Q0007: ids unique across the knowledge base)",
-  "  zhinu cell table <kb> <cell>                     a cell's options and configs (SKUs, variants; <cell>/views/config/)",
-  "  zhinu cell row   <kb> <cell> set '<json>' | remove <row>   add, replace or remove one config (row, basedOn, kind, models, …)",
-  "  zhinu cell bom   <kb> <cell> [--row R]           the BOM as a row builds it (unfitted parts out)",
-  "  zhinu cell move  <kb> <cell> <project> [--dry-run]   into another project; links by id keep working",
-].join("\n");
+export { cellUsage };
 
 const say = (s: string) => console.log(s);
 

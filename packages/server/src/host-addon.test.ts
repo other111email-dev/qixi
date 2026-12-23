@@ -155,6 +155,8 @@ describe("the knowledge base with no design open (D0226)", () => {
       ["qwen3-coder-30b", "ai", { kind: "agent", id: "chat-1", model: "qwen3-coder-30b" }],
     ]);
     expect(await b.call("kb.ink.list", {})).toEqual({ spaces: [{ space: "panel:fit", title: "Fit list", count: 2 }] });
+    // `marks` (batch 41 v1): each place's ink in the same call, exactly as kb.ink.get answers it (one call, not one per place).
+    expect(await b.call("kb.ink.list", { marks: true })).toEqual({ spaces: [{ space: "panel:fit", title: "Fit list", count: 2, ink }] });
 
     await expect(g.call("kb.ink.remove", { space: "panel:fit", ids: [mine.id] })).rejects.toThrow(/only remove its own/);
     expect(await g.call("kb.ink.remove", { space: "panel:fit", ids: [its.id] })).toEqual({ removed: 1 });
@@ -185,6 +187,7 @@ describe("the knowledge base with no design open (D0226)", () => {
     expect(JSON.parse(readFileSync(join(ws, n.path), "utf8")).item).toBe("box-item");
     expect(await b.call("kb.ink.list", { item: "box-item" })).toEqual({ spaces: [{ space: key, count: 1 }] });
     expect(await b.call("kb.ink.list", { item: "other" })).toEqual({ spaces: [] });
+    expect((await b.call("kb.ink.list", { item: "box-item", marks: true })).spaces[0]!.ink).toEqual((await b.call("kb.ink.get", { space: key })).ink);
     await expect(b.call("kb.ink.put", { space: "view:nope@0,0,100,0,0,0", ink: { space: { ...space, item: "nope" }, strokes: [stroke("v2")] } })).rejects.toThrow(/No item "nope"/);
   });
 

@@ -47,7 +47,10 @@ export const inkNodeId = (space: string) => `ink-${hash(space)}`;
 export const ACROSS_REMEMBER = 500;
 type AcrossStamps = Pick<InkAcross, "by" | "at" | "origin" | "editedBy" | "editedAt"> & { author?: StrokeAuthor; content: string };
 
-export function kbInkHandlers(workspace: () => string | undefined): KbInkHandlers {
+/** The nodes kb-ink looks up: by id, their kind, file and parent (from a worker thread in the session, Qixi Q0054). */
+export type InkIndex = (root: string) => Promise<Record<string, { kind: string; path: string; parent?: string }>>;
+
+export function kbInkHandlers(workspace: () => string | undefined, nodesOf?: InkIndex): KbInkHandlers {
   /**
    * Who drew the strokes across places erased in this server's life, and when (last ACROSS_REMEMBER, by knowledge
    * base and id): undo puts the same stroke back, and it is still theirs (D0016), not the undoer's.
@@ -63,7 +66,7 @@ export function kbInkHandlers(workspace: () => string | undefined): KbInkHandler
     if (!w) throw new Error("Ink and whiteboards with no cell open are kept in the knowledge base; this server has none");
     return w;
   };
-  const index = async () => (await openKb(root())).index;
+  const index = async () => ({ nodes: nodesOf ? await nodesOf(root()) : (await openKb(root())).index.nodes });
 
   /** The folder of the item a space or whiteboard is about: the folder of the node with that id. */
   async function itemFolder(item: string | undefined): Promise<string> {
@@ -352,9 +355,9 @@ export function kbInkHandlers(workspace: () => string | undefined): KbInkHandler
       return { changed };
     },
 
-    async "kb.ink.list"({ item }) {
+    async "kb.ink.list"({ item, marks }) {
       const idx = await index();
-      const spaces: { space: string; title?: string; count: number }[] = [];
+      const spaces: { space: string; title?: string; count: number; ink?: KbInk[] }[] = [];
       for (const n of Object.values(idx.nodes)) {
         if (n.kind !== "ink" || n.parent) continue;
         let f: KbInkFile;
@@ -364,7 +367,8 @@ export function kbInkHandlers(workspace: () => string | undefined): KbInkHandler
           continue; // not one of ours (or broken): kb check reports it
         }
         if (!f.marks.length || (item !== undefined && f.item !== item)) continue;
-        spaces.push({ space: f.space, ...(f.title ? { title: f.title } : {}), count: f.marks.length });
+        // With `marks` (batch 41 v1): the file's ink as kb.ink.get answers it (read here already), one call for a page's ink.
+        spaces.push({ space: f.space, ...(f.title ? { title: f.title } : {}), count: f.marks.length, ...(marks ? { ink: f.marks } : {}) });
       }
       return { spaces: spaces.sort((a, b) => a.space.localeCompare(b.space)) };
     },

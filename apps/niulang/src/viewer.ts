@@ -13,10 +13,12 @@ import { freeOrbit, levelUp } from "@qixi/workbench/orbit";
 import { LineMaterial } from "three/examples/jsm/lines/LineMaterial.js";
 import { LineSegments2 } from "three/examples/jsm/lines/LineSegments2.js";
 import { LineSegmentsGeometry } from "three/examples/jsm/lines/LineSegmentsGeometry.js";
-import { type BodyColours, type BodyView, colourOfFace, type Corner, type InkBody, cornersOf, decodeMesh, isCornerRef, type FaceFit, MESH_FILE_SUFFIX, fitFace, type MeasureTarget, type MeshEdge, meshEdges, type NamedRef, nearestSnap, placeTarget, type RouteSegment, type SnapPoint, snapPoints, type Transform, type Vec3 } from "@niulang/core";
-import { colourRuns, faceOfTriangle, materialOf, readStep, stepFaces, type OcctMesh, type OcctResult, type StepFace } from "@qixi/step";
+import { type BodyColours, type BodyView, colourOfFace, type Corner, type InkBody, cornersOf, isCornerRef, type FaceFit, fitFace, type MeasureTarget, type MeshEdge, meshEdges, type NamedRef, nearestSnap, placeTarget, type RouteSegment, type SnapPoint, snapPoints, type Transform, type Vec3 } from "@niulang/core";
+import { colourVertices } from "./colour-vertices.ts";
+import { colourRuns, decodeStepMesh, faceOfTriangle, materialOf, readStep, STEP_MESH_SUFFIX, stepFaces, type OcctMesh, type OcctResult, type StepFace } from "@qixi/step";
 import { facesInfo, refFaces, type FaceInfo } from "./faces.ts";
 import { fetchKbFile } from "./session.ts";
+import { knownMeshes } from "./meshes-known.ts";
 import { type CubeTarget, ViewCube, viewDir } from "./view-cube.ts";
 
 export interface BodySpec {
@@ -142,11 +144,30 @@ export function paintFaces(step: OcctResult, faces: readonly StepFace[], refFace
 
 // Keyed by path and the body's STEP hash: a re-padded body (same path, new geometry, Niulang D0029) is read again.
 const cache = new Map<string, Promise<OcctResult>>();
+
+/** How each body came in, for tests and the report: from a mesh, or read from its STEP here (occt-import-js). */
+export const loadCounts = { mesh: 0, step: 0 };
+
 const loadStep = (path: string, hash = "") => {
-  const key = `${path}#${hash}`;
+  const known = knownMeshes.get(path);
+  // The hash the server named too (batch 41 rn): a STEP changed outside (its body record's hash unchanged) gets a new
+  // mesh hash from the next open, and the shape kept here for the old one isn't shown again.
+  const key = `${path}#${hash}#${typeof known === "string" ? known : ""}`;
   let p = cache.get(key);
   if (!p) {
-    p = (hash ? loadMesh(path, hash) : Promise.resolve(undefined)).then((m) => m ?? fetchKbFile(path).then(readStep));
+    // The server's hash when it named one (open), else the body's: the mesh's address names it, so the browser may keep it.
+    const v = typeof known === "string" ? known : hash;
+    // A hash the server named is the STEP's as it is now (it made the mesh from the file); the body's own is checked only
+    // when the server named none (a body record's hash a step behind would otherwise send the page back to the STEP).
+    p = (known !== false && v ? loadMesh(path, v, typeof known === "string" ? "" : hash) : Promise.resolve(undefined)).then((m) => {
+      if (m) {
+        loadCounts.mesh++;
+        return m;
+      }
+      // The fallback (no mesh could be made on the server): occt-import-js, downloaded only now.
+      loadCounts.step++;
+      return fetchKbFile(path).then(readStep);
+    });
     p.catch(() => cache.delete(key)); // a failed read is tried again next time
     cache.set(key, p);
   }
@@ -154,16 +175,16 @@ const loadStep = (path: string, hash = "") => {
 };
 
 /**
- * The engine's mesh of a built body (Niulang D0113, `<step>.mesh`), as a STEP reading with one mesh: the
- * same faces in the same shape the rest of the view works on, without downloading and tessellating the STEP.
- * Only when its STEP hash is the body's (an older mesh, or none: the STEP is read as before).
+ * A STEP's mesh (`<step>.mesh`, Niulang D0113, 0238), as the STEP reading the rest of the view works on: the engine's
+ * `NLMESH1` of a built body, or the server's `NLMESH2` (occt-import-js's whole reading: meshes, face ranges, colours).
+ * Fetched by the STEP hash (`?v=`), which the server answers as cacheable for good when it is the mesh's; used only
+ * when its hash is the body's (`want`; none: the one the server named).
  */
-async function loadMesh(path: string, hash: string): Promise<OcctResult | undefined> {
+async function loadMesh(path: string, v: string, want: string): Promise<OcctResult | undefined> {
   try {
-    const m = decodeMesh(await fetchKbFile(`${path}${MESH_FILE_SUFFIX}`));
-    if (m.stepHash !== hash) return undefined;
-    const mesh = { name: "", attributes: { position: { array: m.position }, ...(m.normal ? { normal: { array: m.normal } } : {}) }, index: { array: m.index }, brep_faces: m.faces };
-    return { success: true, root: { name: "", meshes: [0], children: [] }, meshes: [mesh] };
+    const m = decodeStepMesh(await fetchKbFile(`${path}${STEP_MESH_SUFFIX}`, v));
+    if (m.stepHash !== v || (want && m.stepHash !== want)) return undefined;
+    return m.result;
   } catch {
     return undefined;
   }
@@ -248,6 +269,8 @@ export class Viewer {
   onCubeHover?: (t: CubeTarget | undefined) => void;
   private cube: ViewCube;
   private easing = 0;
+  /** A drag of the view's own controls is under way (no hover picks during it, batch 41 r1). */
+  private dragging = false;
 
   private el: HTMLElement;
   /** The window the view is in: the main one, or a pop-out (batch 11 item 8, Niulang D0025). Its frames, size
@@ -299,6 +322,20 @@ export class Viewer {
         return;
       }
       if (this.cube.setHot(undefined)) { this.render(); this.onCubeHover?.(undefined); canvas.style.cursor = ""; }
+      // Orbiting or panning (a button held while the view's own controls are on; batch 41 r1, F22): no hover pick. A
+      // pick raycasts every body and its edges, and the hover it sets re-rendered the whole page and repainted the
+      // highlights on every pointer move of the drag, which cost more than drawing the frame. The hover clears once
+      // when the drag starts and comes back on the next move after it. A tool that turns the controls off (drawing,
+      // dragging a handle) still picks while a button is held.
+      if (down && e.buttons !== 0 && this.controls.enabled) {
+        if (!this.dragging) {
+          this.dragging = true;
+          this.setSnapDot("hover", undefined);
+          this.onHover?.(undefined, px);
+        }
+        return;
+      }
+      this.dragging = false;
       const hit = this.pick(e);
       this.setSnapDot("hover", hit?.kind === "vertex" ? hit.at : undefined);
       this.onHover?.(hit, { x: e.clientX - r.left, y: e.clientY - r.top });
@@ -417,19 +454,35 @@ export class Viewer {
       const painted = spec.view.colours ? paintFaces(step, faces, rf, spec.view.colours) : step.meshes;
       const meshes = painted.map((m, i) => {
         const g = new THREE.BufferGeometry();
-        g.setAttribute("position", new THREE.BufferAttribute(f32(m.attributes.position.array), 3));
-        if (m.attributes.normal) g.setAttribute("normal", new THREE.BufferAttribute(f32(m.attributes.normal.array), 3));
-        g.setIndex(new THREE.BufferAttribute(m.index.array instanceof Uint32Array ? m.index.array : Uint32Array.from(m.index.array), 1));
-        if (!m.attributes.normal) g.computeVertexNormals();
-        // The model's own colours, per B-rep face (Zhinü D0391, batch 19 item 7): one material per colour run.
+        // The model's own colours, per B-rep face (Zhinü D0391, batch 19 item 7). One colour: one material of that
+        // colour. Several: each vertex carries its face's colour and look, so the mesh is still one draw (batch 41 r1;
+        // a run per material cost ~1,200 draw calls a frame on TPS-24-360W). The triangles keep their order (picks).
         const fallback = spec.kind === "board" ? (i === 0 ? 0x2f6b45 : 0x6d6a66) : 0xd8c39a;
         const runs = colourRuns(m);
-        const mats = runs.map((r, k) => {
-          g.addGroup(r.start, r.count, k);
-          const look = r.color ? materialOf(r.color) : { roughness: 0.75, metalness: 0.05 };
-          return new THREE.MeshStandardMaterial({ color: r.color ? new THREE.Color(r.color[0], r.color[1], r.color[2]) : fallback, ...look, side: THREE.DoubleSide });
-        });
-        const mesh = new THREE.Mesh(g, mats.length === 1 ? mats[0]! : mats);
+        const lookOf = (r: (typeof runs)[number]) => ({ ...(r.color ? materialOf(r.color) : { roughness: 0.75, metalness: 0.05 }) });
+        const index = m.index.array instanceof Uint32Array ? m.index.array : Uint32Array.from(m.index.array);
+        let mat: THREE.MeshStandardMaterial;
+        if (runs.length <= 1) {
+          g.setAttribute("position", new THREE.BufferAttribute(f32(m.attributes.position.array), 3));
+          if (m.attributes.normal) g.setAttribute("normal", new THREE.BufferAttribute(f32(m.attributes.normal.array), 3));
+          g.setIndex(new THREE.BufferAttribute(index, 1));
+          const r = runs[0];
+          mat = new THREE.MeshStandardMaterial({ color: r?.color ? new THREE.Color(r.color[0], r.color[1], r.color[2]) : fallback, ...(r ? lookOf(r) : { roughness: 0.75, metalness: 0.05 }), side: THREE.DoubleSide });
+        } else {
+          const fb = new THREE.Color(fallback);
+          const cv = colourVertices(f32(m.attributes.position.array), m.attributes.normal ? f32(m.attributes.normal.array) : undefined, index, runs, (r) => ({ color: r.color ? [r.color[0], r.color[1], r.color[2]] : [fb.r, fb.g, fb.b], ...lookOf(r) }));
+          g.setAttribute("position", new THREE.BufferAttribute(cv.position, 3));
+          if (cv.normal) g.setAttribute("normal", new THREE.BufferAttribute(cv.normal, 3));
+          g.setIndex(new THREE.BufferAttribute(cv.index, 1));
+          g.setAttribute("color", new THREE.BufferAttribute(cv.color, 3));
+          mat = new THREE.MeshStandardMaterial({ color: 0xffffff, vertexColors: true, ...(cv.oneLook ?? { roughness: 0.75, metalness: 0.05 }), side: THREE.DoubleSide });
+          if (!cv.oneLook) {
+            g.setAttribute("look", new THREE.BufferAttribute(cv.look, 2));
+            perVertexLook(mat);
+          }
+        }
+        if (!m.attributes.normal) g.computeVertexNormals();
+        const mesh = new THREE.Mesh(g, mat);
         mesh.userData = { body: spec.key, mesh: i };
         group.add(mesh);
         return mesh;
@@ -724,7 +777,9 @@ export class Viewer {
     this.lastHighlights = highlights;
     this.lastHoleTones = holeTones;
     this.lastMarkers = markers;
-    for (const [, b] of this.bodies) for (const c of [...b.group.children]) if (c.userData.highlight) b.group.remove(c);
+    // The old highlights' geometry and material go with them (batch 41 r1: every hover made new ones and kept the old
+    // ones' GPU buffers until the page closed).
+    for (const [, b] of this.bodies) for (const c of [...b.group.children]) if (c.userData.highlight) { b.group.remove(c); disposeMesh(c); }
     const tone: Record<Highlight["tone"], string> = { hover: css(this.win, "--accent-blue"), picked: css(this.win, "--accent"), other: css(this.win, "--accent-pink"), fail: css(this.win, "--bad"), warn: css(this.win, "--warn"), review: css(this.win, "--agent-ink"), clash: css(this.win, "--bad") };
     for (const h of highlights) {
       const b = this.bodies.get(h.body);
@@ -749,6 +804,7 @@ export class Viewer {
       (mesh.material as THREE.MeshBasicMaterial).color.set(t ? tone[t] : css(this.win, "--accent-blue"));
       mesh.scale.setScalar(t ? 1.25 : 1);
     }
+    for (const c of this.markers.children) disposeMesh(c);
     this.markers.clear();
     for (const m of markers) {
       const s = new THREE.Mesh(new THREE.SphereGeometry(1.6, 20, 12), new THREE.MeshBasicMaterial({ color: m.level === "fail" ? tone.fail : m.level === "warn" ? tone.warn : css(this.win, "--good"), depthTest: false, transparent: true, opacity: 0.9 }));
@@ -1562,6 +1618,32 @@ export class Viewer {
 }
 
 /** Distance from a point to a segment, on screen (px). */
+/**
+ * Metalness and roughness from each vertex's `look` attribute (metal pins beside a matte body in one draw, batch 41
+ * r1). The standard material's own chunks set `metalnessFactor` / `roughnessFactor` from its uniforms; here from the
+ * vertex. One program for every such material (the cache key).
+ */
+function perVertexLook(mat: THREE.MeshStandardMaterial) {
+  mat.onBeforeCompile = (sh) => {
+    sh.vertexShader = sh.vertexShader
+      .replace("#include <color_pars_vertex>", "#include <color_pars_vertex>\nattribute vec2 look;\nvarying vec2 vLook;")
+      .replace("#include <color_vertex>", "#include <color_vertex>\nvLook = look;");
+    sh.fragmentShader = sh.fragmentShader
+      .replace("#include <color_pars_fragment>", "#include <color_pars_fragment>\nvarying vec2 vLook;")
+      .replace("#include <roughnessmap_fragment>", "float roughnessFactor = vLook.y;")
+      .replace("#include <metalnessmap_fragment>", "float metalnessFactor = vLook.x;");
+  };
+  mat.customProgramCacheKey = () => "niulang-vertex-look";
+  mat.userData.vertexLook = true;
+}
+
+/** Free a mesh's own geometry and material(s) (one made for it alone: highlights, markers). */
+function disposeMesh(o: THREE.Object3D) {
+  const m = o as THREE.Mesh;
+  m.geometry?.dispose();
+  for (const x of Array.isArray(m.material) ? m.material : m.material ? [m.material] : []) x.dispose();
+}
+
 function segDist(p: { x: number; y: number }, a: { x: number; y: number }, b: { x: number; y: number }): number {
   const dx = b.x - a.x, dy = b.y - a.y;
   const l = dx * dx + dy * dy;

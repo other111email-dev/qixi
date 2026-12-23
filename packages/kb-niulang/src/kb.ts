@@ -149,7 +149,7 @@ export function loadNiulang(root: string): NiulangData {
   const files = entries.map((e) => e.path);
   const parsed = parserFor(root, entries);
   const parseJson = (r: string, path: string): unknown => parsed("json", path, () => parseJsonUncached(r, path));
-  const d: NiulangData = { root, items: new Map(), bodies: new Map(), refs: new Map(), assemblies: new Map(), interfaces: new Map(), sketches: new Map(), features: new Map(), trees: new Map(), mates: new Map(), facts: new Map(), params: new Map(), boards: new Map(), problems: [] };
+  const d: NiulangData = { root, items: new Map(), bodies: new Map(), refs: new Map(), assemblies: new Map(), interfaces: new Map(), sketches: new Map(), features: new Map(), trees: new Map(), mates: new Map(), facts: new Map(), params: new Map(), boards: new LazyBoards(), problems: [] };
   const note = (path: string, e: unknown) => d.problems.push(`${path}: ${e instanceof Error ? e.message.split("\n")[0] : String(e)}`);
   const pick = (name: string) => files.filter((p) => p === name || p.endsWith(`/${name}`));
 
@@ -360,13 +360,87 @@ export function loadNiulang(root: string): NiulangData {
       d.problems.push(`${it.file}: board file ${pcb} isn't there`);
       continue;
     }
-    try {
-      d.boards.set(it.value.id, cachedBoard(abs));
-    } catch (e) {
-      note(it.file, e);
-    }
+    // Read when first asked for (batch 41 n2): listing items needs none of them; opening a board item, an assembly
+    // with one, fit.check and the knowledge base's footprint subjects read theirs then. A board that fails to read is
+    // a problem from then on, as before (openNiulangKb reads them all before it collects the problems).
+    (d.boards as LazyBoards).later(it.value.id, () => {
+      try {
+        return cachedBoard(abs);
+      } catch (e) {
+        note(it.file, e);
+        return undefined;
+      }
+    });
   }
   return d;
+}
+
+/**
+ * Boards by item id, each read from its KiCad file on first use (batch 41 n2). Reading every board on every load made
+ * `items.list` parse them all; now `get` / `has` read only the one asked for, and iterating reads the rest. A board
+ * that doesn't read is left out (`has` false), as when they were read eagerly. No cache of its own beyond the
+ * NiulangData it belongs to: dropped with it (the kept knowledge base, n1); the parsed boards are `cachedBoard`'s.
+ */
+export class LazyBoards extends Map<string, Board> {
+  #later = new Map<string, () => Board | undefined>();
+  later(id: string, read: () => Board | undefined): void {
+    this.#later.set(id, read);
+  }
+  #load(id: string): void {
+    const read = this.#later.get(id);
+    if (!read) return;
+    this.#later.delete(id);
+    const b = read();
+    if (b) super.set(id, b);
+  }
+  /** Read every board not read yet. */
+  loadAll(): this {
+    for (const id of [...this.#later.keys()]) this.#load(id);
+    return this;
+  }
+  /** Boards still to read (for the tests). */
+  get pending(): number {
+    return this.#later.size;
+  }
+  override get(id: string): Board | undefined {
+    this.#load(id);
+    return super.get(id);
+  }
+  override has(id: string): boolean {
+    this.#load(id);
+    return super.has(id);
+  }
+  override set(id: string, b: Board): this {
+    this.#later?.delete(id);
+    return super.set(id, b);
+  }
+  override delete(id: string): boolean {
+    const had = this.#later.delete(id);
+    return super.delete(id) || had;
+  }
+  override get size(): number {
+    this.loadAll();
+    return super.size;
+  }
+  override keys(): MapIterator<string> {
+    this.loadAll();
+    return super.keys();
+  }
+  override values(): MapIterator<Board> {
+    this.loadAll();
+    return super.values();
+  }
+  override entries(): MapIterator<[string, Board]> {
+    this.loadAll();
+    return super.entries();
+  }
+  override [Symbol.iterator](): MapIterator<[string, Board]> {
+    return this.entries();
+  }
+  override forEach(f: (v: Board, k: string, m: Map<string, Board>) => void, self?: unknown): void {
+    this.loadAll();
+    super.forEach(f, self);
+  }
 }
 
 /** `_kb/local/cells.json` (Qixi Q0005, e8): machine paths by cell id, never in a shared file. */
@@ -453,10 +527,13 @@ export function niulangPlugin(d: NiulangData): KbPlugin {
 }
 
 /** Open the knowledge base with Zhinü's plugin and Niulang's. */
-export async function openNiulangKb(root: string, opts: { save?: boolean } = {}): Promise<{ kb: OpenedKb; data: NiulangData }> {
-  const data = loadNiulang(root);
+export async function openNiulangKb(root: string, opts: { save?: boolean; data?: NiulangData } = {}): Promise<{ kb: OpenedKb; data: NiulangData }> {
+  // `data`: what loadNiulang just read for this same tree (batch 41 n2: items.list reads only that), not read again.
+  const { data: given, ...open } = opts;
+  const data = given ?? loadNiulang(root);
+  (data.boards as LazyBoards).loadAll?.(); // the footprint subjects need every board, and their problems are collected here
   const z = zhinuPlugins(root);
-  const opened = await openKb(root, { ...opts, plugins: [...z.plugins, niulangPlugin(data)] });
+  const opened = await openKb(root, { ...open, plugins: [...z.plugins, niulangPlugin(data)] });
   const problems = [...z.problems, ...data.problems];
   // A new findings list, never a push into what openKb returned (it may hand the same index back later: batch 37 fixBCD).
   const kb = problems.length ? { ...opened, index: { ...opened.index, findings: [...opened.index.findings, ...problems.map((p) => ({ severity: "warn" as const, code: "invalid-json" as const, path: p.split(":")[0]!, message: p }))] } } : opened;
@@ -483,6 +560,47 @@ export function heightClaims(index: KbIndex, item: string): Map<string, number> 
  * body it is on (every ref is about its body, not the other way round).
  */
 export function refUsers(index: KbIndex, refs: string[]): Record<string, RefUser[]> {
+  // One pass over the edges for all refs (batch 41 n2): `incoming` per ref scanned every edge once per ref, which for
+  // TPS-24-360W's 1,362 refs was most of item.get's time. Same keys as `incoming` (the ref, its subject's homes, its
+  // node's `is`), same edge order per ref, so the answer is the same (refUsersOneByOne in the tests).
+  const has = <T,>(o: Record<string, T>, k: string): T | undefined => (Object.hasOwn(o, k) ? o[k] : undefined);
+  const byKey = new Map<string, string[]>();
+  const lists = new Map<string, { seen: Set<string>; list: RefUser[] }>();
+  for (const id of refs) {
+    if (lists.has(id)) continue;
+    lists.set(id, { seen: new Set(), list: [] });
+    const keys = new Set([id]);
+    for (const h of has(index.subjects, id)?.homes ?? []) keys.add(h);
+    for (const s of has(index.nodes, id)?.is ?? []) keys.add(s);
+    for (const k of keys) byKey.get(k)?.push(id) ?? byKey.set(k, [id]);
+  }
+  for (const e of index.edges) {
+    const hit = new Set<string>();
+    const add = (k: string | undefined) => {
+      if (k !== undefined) for (const id of byKey.get(k) ?? []) hit.add(id);
+    };
+    add(e.to);
+    add(e.subject);
+    if (e.status === "ambiguous") for (const c of e.candidates ?? []) add(c);
+    for (const id of hit) {
+      const x = lists.get(id)!;
+      if (e.from === id || x.seen.has(e.from)) continue;
+      x.seen.add(e.from);
+      const n = index.nodes[e.from];
+      if (!n || n.kind === "named-ref" || n.kind === "mechanical-body") continue;
+      x.list.push({ id: n.id, kind: n.kind, ...(n.title ? { title: n.title } : {}) });
+    }
+  }
+  const out: Record<string, RefUser[]> = {};
+  for (const id of refs) {
+    const list = lists.get(id)!.list;
+    if (list.length && !out[id]) out[id] = list;
+  }
+  return out;
+}
+
+/** The old one-ref-at-a-time `refUsers` (before batch 41 n2): kept for the test that the new one answers the same. */
+export function refUsersOneByOne(index: KbIndex, refs: string[]): Record<string, RefUser[]> {
   const out: Record<string, RefUser[]> = {};
   for (const id of refs) {
     const seen = new Set<string>();

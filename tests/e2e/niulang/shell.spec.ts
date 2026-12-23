@@ -9,6 +9,7 @@ import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { expect, type Page, test } from "@playwright/test";
 import { type Actor, connectSession } from "@zhinu/core";
+import { pageSettled } from "./settled.ts";
 import { openFilesWindow } from "./workspace.ts";
 
 const PORT = Number(process.env.NIULANG_E2E_PORT ?? 5203);
@@ -71,6 +72,8 @@ test("Niulang chat: the mic sends what was heard; the camera's photo goes with t
   c.close();
   await light(page);
   await page.goto("/");
+  // The mic shows once voice.status answers: at load ~8 that took over 5 s (batch 41 fx6).
+  await pageSettled(page);
   const chat = page.locator(".nl-chat");
   const mic = chat.getByRole("button", { name: "Dictate" });
   await expect(mic).toBeVisible();

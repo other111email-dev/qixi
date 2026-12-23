@@ -30,8 +30,11 @@ import { frontView, isViewId, NEW_VIEW_EVENT, OPEN_WHITEBOARD_EVENT, openWindows
 import { DIRECT_OF, KeymapCtx, NIULANG_APP_ACTIONS, NiulangHotkeys, niulangKeys, PANEL_OF, useKeymap, useNiulangKeymap, usePrefs } from "./keys.tsx";
 import { kbInkStore, type KbInkEvents, kbWhiteboardStore, type KbCall, whiteboardItem } from "./stores.ts";
 import { NiulangSettingsCtx, SettingsPanel } from "./settings.tsx";
-import { LibraryPanel } from "./library-panel.tsx";
-import { KnowledgePanel } from "./knowledge-panel.tsx";
+import { lazyPanel } from "@qixi/workbench";
+// Windows whose code loads the first time they open (batch 41 p2, F20): the library (its own 3D previews) and the
+// Knowledge window.
+const LibraryPanel = lazyPanel(() => import("./library-panel.tsx"), "LibraryPanel");
+const KnowledgePanel = lazyPanel(() => import("./knowledge-panel.tsx"), "KnowledgePanel");
 import type { KnowledgeTarget } from "@qixi/workbench";
 import { DrawingPanel, drawingCommands, openDrawingOfOpenPart } from "./drawing-panel.tsx";
 import { mateFromSelection } from "./corners.tsx";

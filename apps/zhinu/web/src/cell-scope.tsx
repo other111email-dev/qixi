@@ -10,7 +10,9 @@
  * the page's context with that cell's design in it, so the schematic and the layout views work unchanged.
  */
 import { createContext, type ReactNode, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { chatStore } from "./chat-host.ts";
 import { type Zhinu, useDesignDerived, useZhinu, ZhinuContext } from "./context.tsx";
+import { openingStatus } from "./cell-loaded.ts";
 import { useDesignSource } from "./live.ts";
 
 /** The window's cell: "" = an empty window (its title is the search, L7), undefined = not decided yet (follows the page). */
@@ -98,7 +100,13 @@ export function CellScope({ cell, panelId, setCell, activate, children }: { cell
   const live = outer.src.mode === "live";
   /** Once the window needs a connection of its own it keeps it (switching back and forth then costs nothing). */
   const [own, setOwn] = useState(false);
-  const needOwn = live && !!cell && cell !== main;
+  // The window in front leads the page: when its cell changes, the page's connection moves there (App's focus follow),
+  // so it needs no connection of its own for that. Opening one too loaded the cell twice on every switch (batch 41 z1:
+  // a second hello, cell.open and state.get, 2.4 MB for video, on the way to the first drawing). While the chat's agent
+  // is answering the page doesn't follow (App), so then the window opens its own as before.
+  const leads = useSyncExternalStore(openWindows.subscribe, () => !!panelId && openWindows.front() === panelId);
+  const answering = useSyncExternalStore(chatStore.subscribe, () => chatStore.running);
+  const needOwn = live && !!cell && cell !== main && !(leads && !answering);
   useEffect(() => {
     if (needOwn) setOwn(true);
   }, [needOwn]);
@@ -124,15 +132,28 @@ export function CellScope({ cell, panelId, setCell, activate, children }: { cell
   }, [own, cell, src.designId]);
   const d = useDesignDerived(own ? src.project : undefined);
   const last = useRef<Zhinu | undefined>(undefined);
-  if (!own && cell !== undefined && cell === main && outer.project) last.current = outer;
+  if (!own && cell !== undefined && cell === main && outer.project && (!outer.src.projectId || outer.src.projectId === cell)) last.current = outer;
 
   const value = useMemo((): Zhinu => {
     if (cell === undefined) return outer;
+    // The page is on this cell but still has the one it left loaded (a switch, until its state arrives): nothing drawn
+    // yet, never the old cell under this one's name (batch 41 z1; it showed for the ~4 s of a KiCad file's import).
+    // `failed`: the page is on this cell and its open failed (review rb: "Opening…" stayed for good, the error hidden).
+    const opening = (failed = false) => {
+      const { project: _p, netlist: _n, ...rest } = outer;
+      return { ...rest, src: { ...outer.src, designId: cell, status: openingStatus(failed ? outer.src.status : "") }, netOfPin: new Map(), instances: [], sheetPaths: {}, erc: undefined } as Zhinu;
+    };
     if (cell === "") {
       const { project: _p, netlist: _n, ...rest } = outer;
       return { ...rest, src: { ...outer.src, designId: "", status: "" }, netOfPin: new Map(), instances: [], sheetPaths: {}, erc: undefined };
     }
-    if (!own) return cell === main ? outer : last.current ? frozen(last.current) : { ...outer, src: { ...outer.src, status: "Opening…" } };
+    if (!own) {
+      if (cell === main) return outer.project && outer.src.projectId && outer.src.projectId !== cell ? opening(true) : outer;
+      // The window in front while the page moves to its cell: nothing drawn until it is there (never the cell it
+      // left under the new cell's name); a window left behind on its cell keeps its last view.
+      if (last.current && (!(leads && !answering) || last.current.src.designId === cell)) return frozen(last.current);
+      return opening();
+    }
     if (src.project && src.designId === cell) {
       const { project, ...restSrc } = src;
       const { netlist: _n, ...rest } = outer;
@@ -153,7 +174,7 @@ export function CellScope({ cell, panelId, setCell, activate, children }: { cell
     if (last.current && last.current.src.designId === cell) return frozen(last.current);
     const { project: _p, netlist: _n, ...rest } = outer;
     return { ...rest, src: { ...src, status: src.status || "Opening…" }, netOfPin: new Map(), instances: [], sheetPaths: {}, erc: undefined };
-  }, [cell, own, main, outer, src, d]);
+  }, [cell, own, main, outer, src, d, leads, answering]);
 
   const ctl = useMemo((): WindowCell => ({ cell, ...(panelId ? { panelId } : {}), setCell, main, ...(activate ? { activate } : {}), actions: barActions.list }), [cell, panelId, setCell, main, activate, barActions.list]);
   return (

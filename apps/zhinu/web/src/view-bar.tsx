@@ -14,8 +14,11 @@ import { useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useZhinu } from "./context.tsx";
 import { showLayoutChecks } from "./board/CheckPane.tsx";
-import { ExportForm } from "./Interop.tsx";
+import { lazyPanel } from "@qixi/workbench";
 import { openTab } from "./workbench/tabs.ts";
+
+// The export form's code (Interop.tsx) loads when Export… is first asked for (batch 41 p2, F20).
+const ExportForm = lazyPanel(() => import("./Interop.tsx"), "ExportForm", null);
 
 export function ViewBarChips({ kind, cell }: { kind: "schematic" | "layout"; cell: string }) {
   const z = useZhinu();

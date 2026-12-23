@@ -6,7 +6,7 @@
 import { type BuildStep, type Engine, parseSketch, type Vec3 } from "@niulang/core";
 import { JobRunner } from "@zhinu/server/jobs";
 import { afterAll, beforeAll, expect, it } from "vitest";
-import { wasmEngine } from "./index.ts";
+import { testEngine } from "./test-engine.ts";
 
 const xy = { origin: [0, 0, 0] as Vec3, normal: [0, 0, 1] as Vec3, xDir: [1, 0, 0] as Vec3 };
 const plate: BuildStep = { id: "p", op: "pad", length: 2, sketch: parseSketch({ id: "plate", title: "plate", plane: xy, elements: [
@@ -19,7 +19,7 @@ const positions = Array.from({ length: 196 }, (_, k) => [20 * (k % 14), 20 * Mat
 let e: Engine;
 const runner = new JobRunner();
 beforeAll(() => {
-  e = wasmEngine({ runner, name: "engine:progress" });
+  e = testEngine({ runner, name: "engine:progress" });
 });
 afterAll(() => e.close());
 

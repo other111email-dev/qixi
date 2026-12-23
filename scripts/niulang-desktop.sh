@@ -3,7 +3,7 @@
 # D0251), the same process and workspace as Zhinü. Starts it if it isn't running, then opens the browser.
 #   niulang-desktop.sh [start|restart|status]   as scripts/qixi-server.sh
 #   niulang-desktop.sh stop                      stops the Qixi server (Zhinü too: it is one server), and Niulang's own server of earlier versions on 5183
-# NIULANG_NO_BROWSER=1 doesn't open the browser.
+# NIULANG_NO_BROWSER=1 doesn't open the browser. Built pages by default; QIXI_DEV=1 for Vite's dev mode (qixi-server.sh).
 #
 # Niulang's knowledge base is the shared one (~/Desktop/Qixi, Q0004). The demo one of batches 8–10 ("~/Desktop/Niulang
 # Designs/ecc83-kb", in ~/Desktop/Qixi_backup/ after scripts/tidy-desktop.sh) is brought over by

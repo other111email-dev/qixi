@@ -10,6 +10,7 @@ import type { Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { readStep as readOcct, stepFaces } from "@qixi/step";
 import { type BodyAnswer, decodeMesh, FEATURE_SCHEMA_VERSION, type NiulangSessionMethods } from "@niulang/core";
 import { BRACKET_SKETCHES, bracketSteps, CORNERS, serverEngine } from "@niulang/engine";
 import { type Actor, connectSession, type Methods } from "@zhinu/core";
@@ -203,6 +204,14 @@ describe("a body with history in the session", () => {
     expect(mesh.stepHash).toBe(a.body.stepHash);
     expect(mesh.faces).toHaveLength(a.tree.result!.faces!);
     expect(mesh.normal).toHaveLength(mesh.position.length);
+    // The built body's mesh against occt-import-js's reading of its STEP, what the page drew without it (batch 41 m1): the
+    // same B-rep faces in the same order, about the same triangles (the engine meshes with the reader's deflection).
+    const occt = await readOcct(new Uint8Array(readFileSync(join(dir, a.step))));
+    const occtFaces = stepFaces(occt);
+    expect(mesh.faces).toHaveLength(occtFaces.length);
+    const tri = (f: { first: number; last: number }) => f.last - f.first + 1;
+    const total = (fs: { first: number; last: number }[]) => fs.reduce((n, f) => n + tri(f), 0);
+    expect(Math.abs(total(mesh.faces) - total(occtFaces)) / total(occtFaces)).toBeLessThan(0.25);
     // A new title doesn't build again: the same build's timings come back, and the shape is the same.
     const r = await b.call("niulang.feature.rename", { feature: "Corners", title: "Rounded corners" });
     expect(r.timings).toEqual(a.timings);

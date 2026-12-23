@@ -11,7 +11,8 @@
  *   this device or opens a file, so a preview is never mistaken for the session.
  */
 import { LOCAL_PREFIX, localDesigns, localSession, openStored } from "./local.ts";
-import { type Actor, type CommandCall, connectSession, type Presence, type Project, type SessionClient, unshareLibSymbols } from "@zhinu/core";
+import { whoami } from "@qixi/workbench";
+import { type Actor, type CommandCall, connectSession, type Methods, type Presence, type Project, type SessionClient, unshareLibSymbols } from "@zhinu/core";
 import { importKicadSchematic } from "@zhinu/kicad-io";
 import { applyPatches, enablePatches } from "immer";
 import { useEffect, useRef, useState } from "react";
@@ -44,6 +45,8 @@ export interface DesignSource {
   /** Read the list of cells again (a cell made without opening it: Add a cell… in the Workspace, batch 30 e6). */
   refreshDesigns(): Promise<void>;
   project?: Project;
+  /** The cell `project` is (batch 41 z1): `designId` changes as soon as another is asked for, the project when it has loaded. */
+  projectId?: string;
   /** KiCad source text of the sheets loaded so far: all of them on this device, on demand from a server (D0197). */
   sources: Map<string, string>;
   /** One sheet's KiCad source text, fetched from the session the first time (undefined: the design has none). */
@@ -62,6 +65,13 @@ export interface DesignSource {
   /** Offline: a new design made in the page (e.g. drawn from a netlist), run by these commands and kept on the device (D0051, D0054). */
   openProject(name: string, project: Project, commands: CommandCall[]): void;
 }
+
+/**
+ * The page's cell has loaded: its state is the one asked for (batch 41 z1). Side panels (Items, Files, the cell's
+ * table, simulation files) wait for it before their first call on an open or a switch, so the cell's own state isn't
+ * queued behind them on the server, and calls that answer for the connection's cell don't get the one it left.
+ */
+export { cellLoaded } from "./cell-loaded.ts";
 
 /** The root of a set of .kicad_sch files: the one no other file uses as a sub-sheet. */
 export function rootOf(texts: Map<string, string>): string {
@@ -93,6 +103,7 @@ export function useDesignSource(initialId: string, opts: SourceOptions = {}): De
   const wanted = useRef<string | undefined>(initialId || undefined);
   const [designId, setDesignId] = useState(initialId);
   const [project, setProject] = useState<Project>();
+  const [projectId, setProjectId] = useState<string>();
   const [sources, setSources] = useState<Map<string, string>>(new Map());
   const [presence, setPresence] = useState<Presence[]>([]);
   const [activity, setActivity] = useState<ActivityItem[]>([]);
@@ -100,6 +111,16 @@ export function useDesignSource(initialId: string, opts: SourceOptions = {}): De
   const [refused, setRefused] = useState(false);
   const projectRef = useRef<Project>(undefined);
   projectRef.current = project;
+  /**
+   * The cell first (batch 41 z1): a page whose URL names a cell opens it the moment it is connected, and asks for its
+   * state right behind (one round trip, not two), before the Workspace, chat, ink and the other side panels send
+   * theirs. Those are sent from their own effects, which React runs before this hook's, and the server answers in
+   * the order it receives: cell.open came 8th of 15 and its state waited ~1 s behind them on a cold open.
+   * `early`: that open and state, for the first load to use. `expectOpened`: the "opened" event this open causes, which
+   * that load already covers (the session sends it before cell.open's reply; any later one loads again as always).
+   */
+  const early = useRef<{ id: string; opened: Promise<unknown>; state: Promise<Methods["state.get"]["result"]> }>(undefined);
+  const expectOpened = useRef<string | undefined>(undefined);
 
   // Connect to the live session if there is one; otherwise go offline.
   useEffect(() => {
@@ -109,7 +130,7 @@ export function useDesignSource(initialId: string, opts: SourceOptions = {}): De
     (async () => {
       // A Qixi server answers this; a plain static host (the installed web app, D0045) doesn't, and one that
       // refuses this device answers 403.
-      const who = await fetch("/api/whoami").then((r) => (r.ok ? (r.json() as Promise<{ name?: string }>) : undefined)).catch(() => undefined);
+      const who = await whoami();
       const name = who?.name ?? "";
       const role = requestedRole();
       const actor: Actor = { kind: "human", id: name || "Guest", ...(role ? { role } : {}) };
@@ -121,9 +142,29 @@ export function useDesignSource(initialId: string, opts: SourceOptions = {}): De
         conn = await connectSession(`${proto}://${location.host}/rpc`, actor, WebSocket, who ? 30_000 : 3000, undefined, scoped ? { scoped: true } : undefined);
         if (cancelled) return conn.close();
         setMe(actor);
+        const first = !scoped && wanted.current && !wanted.current.startsWith(LOCAL_PREFIX) ? wanted.current : undefined;
+        if (first) {
+          const c = conn;
+          expectOpened.current = first;
+          const opened = c.call("cell.open", { id: first }).then(
+            () => undefined,
+            (e: Error) => {
+              setStatus(`Error: ${e.message}`);
+              // The list wasn't asked for (the open's load asks for it): the person picks another cell from it.
+              void c.call("cells.list", {}).then((l) => !cancelled && setDesigns(l), () => undefined);
+            },
+          ).finally(() => {
+            if (expectOpened.current === first) expectOpened.current = undefined;
+          });
+          early.current = { id: first, opened, state: c.call("state.get", { shareLibSymbols: true }) };
+          // The open effect below sends nothing more for it; the first load (the client effect) takes it from here.
+          asked.current = { designId: first, client: c };
+          c.hello.designId = first;
+        }
         setClient(conn);
         setMode("live");
-        setDesigns(await conn.call("cells.list", {}));
+        // The cell's load reads the list after its state (reload); without one the list is what the page shows first.
+        if (!first) setDesigns(await conn.call("cells.list", {}));
         // A page whose URL names no design opens the one opened last in the session (each window has its own, D0189).
         const recent = conn.hello.designId ?? conn.hello.recentDesignId;
         if (recent && !wanted.current && !scoped) setDesignId(recent);
@@ -161,9 +202,20 @@ export function useDesignSource(initialId: string, opts: SourceOptions = {}): De
       const mine = ++generation;
       const stale = () => mine !== generation;
       // Library symbols once, not per sheet (batch-6 B); put back into the sheets here (the same objects).
-      const st = await client.call("state.get", { shareLibSymbols: true });
+      // The state asked for with the page's first open (above), if it is this cell's; else (the open was still
+      // reading KiCad files when it was answered, or it failed) once more now that the open is done.
+      const pre = early.current && early.current.id === wanted.current ? early.current : undefined;
+      early.current = undefined;
+      let st = pre ? await pre.state.catch(() => null) : undefined;
+      if (pre && (!st || st.designId !== pre.id)) {
+        await pre.opened;
+        if (stale()) return;
+        st = undefined;
+      }
+      st ??= await client.call("state.get", { shareLibSymbols: true });
       if (!st || stale() || (wanted.current && st.designId !== wanted.current)) return;
       setProject(st.libSymbols ? unshareLibSymbols(st.project, st.libSymbols) : st.project);
+      setProjectId(st.designId);
       setDesignId(st.designId);
       const history = await client.call("query.history", {});
       if (stale()) return;
@@ -195,6 +247,8 @@ export function useDesignSource(initialId: string, opts: SourceOptions = {}): De
         if (c.items.created.length || c.items.removed.length) void client.call("cells.list", {}).then((l) => setDesigns(l), () => undefined);
       }),
       client.on("opened", (e) => {
+        // The page's own first open (above): its load is already under way.
+        if (expectOpened.current && expectOpened.current === e.designId) return void (expectOpened.current = undefined);
         wanted.current = e.designId; // this window's design changed (here, or an agent working with it switched it): follow
         // This window is on it already: it must not send design.open for it again, which, arriving after a
         // newer switch, would take the window back to this older design.
@@ -272,7 +326,7 @@ export function useDesignSource(initialId: string, opts: SourceOptions = {}): De
   }, [designId]);
 
   return {
-    mode, me, client, designs, designId, project, sources, presence, activity, status, refused,
+    mode, me, client, designs, designId, project, projectId, sources, presence, activity, status, refused,
     loadSource: async (file) => {
       const had = sources.get(file);
       if (had !== undefined || !client) return had;

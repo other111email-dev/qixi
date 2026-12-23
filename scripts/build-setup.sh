@@ -2,7 +2,7 @@
 # build-setup.sh (pnpm setup:build): build Qixi Setup with Qixi inside it (Qixi Q0049, batch 39 n1b; Windows and macOS n5).
 #
 #   scripts/build-setup.sh [--release <dir>] [--no-release] [--ref <git ref>] [--out <dir>] [--ngspice <dir>] [--version <v>]
-#                          [--platform linux-x64|win32-x64|darwin-arm64|darwin-x64]
+#                          [--platform linux-x64|win32-x64|darwin-arm64|darwin-x64] [--with-native-engine]
 #
 #   --platform the system to build for; it must be this machine's (default), since ngspice and the smoke checks are
 #              native. Linux: Bash and GNU tools. Windows: Git Bash (GNU coreutils), run where symbolic links can be made
@@ -20,7 +20,17 @@
 #                work/                                    staging (kept for looking into; rebuilt every run)
 #   --ngspice  the vendor/ngspice folder (default: this checkout's, else the main checkout's). Its linux-x64 copy
 #              ships in the app's resources (Q0048). A copy holding NOT-FOR-SHIPPING is refused.
-#   --version  the version (default: the first heading of RELEASE-NOTES.md in the release copy, e.g. 0.1.0-alpha.1).
+#   --version  the version (default: the first heading of RELEASE-NOTES.md in the release copy, e.g. 0.2.0-beta.1).
+#   --without-native-engine  (Linux) leave Niulang's native engine worker out: the installed Niulang then uses only the
+#              WebAssembly engine. By default (batch 41 o5; o3 made it, opt-in) a Linux Setup carries it in
+#              resources/occt-native: the worker and every library it loads, from the release copy's
+#              packages/niulang-engine/native/package.sh (QIXI_OCCT=source: OCCT 8.0.1 built from source without FreeImage
+#              by build-occt.sh, ~/.cache/zhinu/occt-native, plus conda-forge's libstdc++ / libgcc_s; RUNPATH $ORIGIN;
+#              MANIFEST.txt). The installed server finds it (nativeWorkerPath) and uses it (NIULANG_ENGINE=auto, the
+#              default). Licences: OCCT LGPL-2.1 as a separate library, the C++ runtime under the GCC runtime exception
+#              (Ben, 2026-12-22: "Yes, add it"; PLAN §9). A machine without the OCCT build makes it first (~2.5 h, a
+#              45 MB source download). Windows and macOS: WebAssembly only (no native build yet).
+#   --with-native-engine  the default on Linux (kept so older command lines work); an error elsewhere.
 #
 # Steps:
 #   1. the release copy (build-release.sh), then `pnpm install --offline` there (else `pnpm install`) and Zhinü's web build;
@@ -28,7 +38,8 @@
 #      (`pnpm install --prod`); pnpm's links stay links (relative), so the TypeScript Node runs directly stays outside
 #      node_modules (Node won't strip types there). Short paths for Windows (Q0049 point 12, batch 40 q5): pnpm's store
 #      in `.p` (not node_modules/.pnpm) with names of at most 50 characters, and the files Qixi never loads pruned
-#      (apps/setup/src/shipped-main.ts prune: declarations, source maps, TypeScript sources, unused examples/);
+#      (apps/setup/src/shipped-main.ts prune: declarations, source maps, TypeScript sources, unused examples/); then the
+#      pre-built programs in it (apps/qixi/dist/node: the server, CLI, MCP bridge and desktop main, Q0053);
 #   3. the Qixi app: electron-builder `dir` (Electron 45.1.0 from the local install, no download) around a one-line
 #      entry, then the tree in resources/app/qixi, ngspice in resources/ngspice, the licence texts in resources/licenses;
 #   4. the payload: qixi-payload.json + that app (what Setup's core reads, apps/setup/src/core/install.ts) + app-files.txt,
@@ -42,7 +53,7 @@
 # Nothing outside --out and the release copy is written; nothing is pushed or published.
 set -euo pipefail
 here=$(cd "$(dirname "$0")/.." && pwd)
-rel="" no_release=0 ref=HEAD out="$here/dist/setup" ngspice="" version="" platform=""
+rel="" no_release=0 ref=HEAD out="$here/dist/setup" ngspice="" version="" platform="" with_native=""
 while [ $# -gt 0 ]; do
   case "$1" in
     --release) rel=$2; shift 2 ;;
@@ -52,6 +63,8 @@ while [ $# -gt 0 ]; do
     --ngspice) ngspice=$2; shift 2 ;;
     --version) version=$2; shift 2 ;;
     --platform) platform=$2; shift 2 ;;
+    --with-native-engine) with_native=1; shift ;;
+    --without-native-engine) with_native=0; shift ;;
     *) echo "build-setup: unknown argument $1" >&2; exit 2 ;;
   esac
 done
@@ -69,9 +82,12 @@ case "$(uname -m)" in x86_64|amd64) host_arch=x64 ;; arm64|aarch64) host_arch=ar
 case "$platform" in linux-x64|win32-x64|darwin-arm64|darwin-x64) ;; *) echo "build-setup: no Setup for $platform (linux-x64, win32-x64, darwin-arm64, darwin-x64)" >&2; exit 2 ;; esac
 [ "$platform" = "$host_os-$host_arch" ] || { echo "build-setup: $platform is built on a $platform machine (this one is $host_os-$host_arch)" >&2; exit 1; }
 os=${platform%-*} arch=${platform#*-}
+[ "$with_native" != 1 ] || [ "$os" = linux ] || { echo "build-setup: --with-native-engine is Linux only so far (batch 41 o3)" >&2; exit 2; }
+# Linux carries the native engine unless --without-native-engine (batch 41 o5); elsewhere there is none yet.
+[ -n "$with_native" ] || { if [ "$os" = linux ]; then with_native=1; else with_native=0; fi; }
 # --version goes into file names under --out and into the payload: a plain version only, never a path (fixS2). One read
 # from RELEASE-NOTES.md is plain already (the same characters, below).
-if [ -n "$version" ] && ! [[ "$version" =~ ^[0-9][0-9A-Za-z.+-]*$ ]]; then echo "build-setup: --version must be a plain version (e.g. 0.1.0-alpha.1)" >&2; exit 2; fi
+if [ -n "$version" ] && ! [[ "$version" =~ ^[0-9][0-9A-Za-z.+-]*$ ]]; then echo "build-setup: --version must be a plain version (e.g. 0.2.0-beta.1)" >&2; exit 2; fi
 case "$os" in
   linux)  eb_os=--linux; spice_prog=bin/ngspice;          electron_bin=electron;                            label=linux-$arch ;;
   win32)  eb_os=--win;   spice_prog=bin/ngspice_con.exe;  electron_bin=electron.exe;                        label=windows-$arch
@@ -144,6 +160,11 @@ store_opts=(--config.virtual-store-dir=.p --config.virtual-store-dir-max-length=
 # Files Qixi never loads, out of the store (before the links are listed: no folder a link points at is touched). It
 # stops if anything shipped imports a file it would drop.
 node "$rel/apps/setup/src/shipped-main.ts" prune "$(jspath "$tree")"
+# Pre-built JavaScript for the server, the CLI, the MCP bridge and the desktop main (Q0053, batch 41 s1), built in the
+# tree itself (its packages are where the bundle imports them from) after the prune, with the release copy's rolldown.
+# --release: the installed Qixi trusts it as it is (nobody edits that tree), so no source check at each start.
+node "$rel/apps/qixi/src/build-node.ts" --root "$(jspath "$tree")" --release --quiet
+[ -f "$tree/apps/qixi/dist/node/server.mjs" ] && [ -f "$tree/apps/qixi/dist/node/desktop.mjs" ] && [ -f "$tree/apps/qixi/dist/node/mcp.mjs" ] || { echo "build-setup: the pre-built programs (apps/qixi/dist/node) are missing" >&2; exit 1; }
 # Qixi's own MCP bridge ships in the tree (batch 40 c2): it runs on Qixi's Electron as Node, so testers need no Node.
 [ -f "$tree/packages/mcp/src/main.ts" ] && [ -d "$tree/packages/mcp/node_modules/@modelcontextprotocol/sdk" ] || { echo "build-setup: the MCP bridge (packages/mcp) or its dependencies aren't in the Qixi tree" >&2; exit 1; }
 # Links stay inside the tree they ship in (fixS): an absolute one would break once moved, and a relative one climbing
@@ -168,7 +189,8 @@ fi
 # electron-builder around a one-line entry: its node_modules handling never sees the tree (pnpm links kept as they are)
 stub() { # stub <dir> <name> <productName> <entry>
   mkdir -p "$1"
-  node -e 'const [d,n,p,v,e]=process.argv.slice(1); require("fs").writeFileSync(d+"/package.json", JSON.stringify({name:n, productName:p, version:v, private:true, type:"module", main:"main.mjs", description:p, author:"Qixi"}, null, 2))' "$1" "$2" "$3" "$version" "$4"
+  # license (Q0056): the app's package metadata (electron-builder reads it for the Linux packages).
+  node -e 'const [d,n,p,v,e]=process.argv.slice(1); require("fs").writeFileSync(d+"/package.json", JSON.stringify({name:n, productName:p, version:v, private:true, type:"module", main:"main.mjs", description:p, author:"Qixi", license:"AGPL-3.0-or-later"}, null, 2))' "$1" "$2" "$3" "$version" "$4"
   # The app is loaded with import() so a load error (a missing module, a type-stripping error) is printed, and ends a
   # smoke run, instead of only Electron's modal error box: the first Windows Release runs hung there with no output
   # at all (batch 40 g2). For a person the error is thrown on, so they still get Electron's box.
@@ -193,7 +215,9 @@ config() { # config <file> <appId> <productName> <executable> <appDir> <outDir> 
     // productFilename, electronMac.js `${productFilename}.app`), so "Qixi Setup" became qixi-setup.app and the
     // first macOS Release run (batch 40 g2) found no "Qixi Setup.app"; Qixi.app only matched qixi.app because
     // macOS ignores case. The bundles are named by productName; the program inside is read from Info.plist.
-    const c = { appId, productName, ...(os === "darwin" ? {} : { executableName }), electronVersion, electronDist, asar: false, npmRebuild: false, nodeGypRebuild: false,
+    // copyright (Q0056): shown with the licence in the Windows .exe (Properties, Details) and in macOS Get Info.
+    const copyright = "Copyright (C) 2026 Ben. Free software under the GNU AGPL, version 3 or later (LICENSE).";
+    const c = { appId, productName, copyright, ...(os === "darwin" ? {} : { executableName }), electronVersion, electronDist, asar: false, npmRebuild: false, nodeGypRebuild: false,
       buildDependenciesFromSource: false, publish: null, compression: "normal", directories: { app, output },
       ...(os === "linux" ? { linux: { target: [target], category: "Development", executableName, ...(artifactName ? { artifactName } : {}) } } : {}),
       // Windows: unsigned (no certificate); the portable target is one .exe that unpacks itself and runs.
@@ -270,6 +294,16 @@ app=$(unpacked "$work/qixi-out" Qixi); res=$(resources "$app")
 rm -rf -- "$res/app/qixi" "$res/default_app.asar"   # default_app.asar: Electron's own sample app, not ours
 cp -a "$tree" "$res/app/qixi"
 cp -a "$spice" "$res/ngspice"
+if [ "$with_native" = 1 ]; then
+  # Linux by default (above): the native engine worker and its libraries, checked by package.sh (ldd from the folder
+  # alone, relative RUNPATHs, an `info` answered under env -i). It's in the app before app-files.txt is made, so the
+  # payload's file list and the path-length check below cover it.
+  echo "build-setup: carrying Niulang's native engine worker (OCCT built from source; --without-native-engine leaves it out)" >&2
+  QIXI_OCCT=source "$rel/packages/niulang-engine/native/package.sh" "$res/occt-native" >/dev/null
+fi
+# Qixi's own licence (Q0056) beside the app, where a person looks first (the tree has them too, in app/qixi).
+[ -f "$rel/LICENSE" ] && [ -f "$rel/NOTICE.md" ] || { echo "build-setup: no LICENSE or NOTICE.md in $rel (Q0056)" >&2; exit 1; }
+cp "$rel/LICENSE" "$rel/NOTICE.md" "$res/"
 if [ -f "$rel/licenses/index.json" ]; then cp -a "$rel/licenses" "$res/licenses"; else echo "build-setup: warning: no licenses/ in the release copy (batch 39 n3 not in yet): the app ships without it" >&2; fi
 find "$res" -name NOT-FOR-SHIPPING | grep -q . && { echo "build-setup: a NOT-FOR-SHIPPING file is inside the app" >&2; exit 1; }
 exe=$(program "$app" qixi)
@@ -327,6 +361,7 @@ rm -rf -- "$sres/app/setup" "$sres/default_app.asar"
 cp -a "$work/setup-tree" "$sres/app/setup"
 cp -a "$payload" "$sres/qp"   # apps/setup/src/context.ts reads qp/ (or an older build's qixi-payload/)
 [ -d "$res/licenses" ] && cp -a "$res/licenses" "$sres/licenses"
+cp "$rel/LICENSE" "$rel/NOTICE.md" "$sres/"   # Setup carries Qixi's licence too (Q0056): the Windows portable .exe has no licence page
 # What goes in: no NOT-FOR-SHIPPING file, no Electron sample app (checked on the folder for every system; the AppImage
 # is listed again below).
 bad=$(find "$setup" \( -name NOT-FOR-SHIPPING -o -name default_app.asar \) -print -quit)
@@ -379,7 +414,7 @@ case "$os" in
     ;;
   win32)
     # The portable target: one .exe that unpacks Setup into a temporary folder and runs it (no installer of its own,
-    # the installer plan point 1). Unsigned: SmartScreen asks once ("More info" → "Run anyway"), as ALPHA.md shows.
+    # the installer plan point 1). Unsigned: SmartScreen asks once ("More info" → "Run anyway"), as INSTALL.md (the release copy) shows.
     artifact="Qixi-Setup-$version-$label.exe"
     config "$work/setup-portable.json" org.qixi.setup "Qixi Setup" qixi-setup "$work/setup-stub" "$work/setup-portable" portable "$artifact"
     "$builder" --win portable --x64 --config "$work/setup-portable.json" --projectDir "$work/setup-stub" --prepackaged "$setup"
@@ -388,7 +423,7 @@ case "$os" in
     ;;
   darwin)
     # A zip of the .app made by macOS's own ditto (keeps the bundle's links and signature). Unsigned for Gatekeeper: the
-    # first open is right-click → Open, as ALPHA.md shows.
+    # first open is right-click → Open, as INSTALL.md (the release copy) shows.
     adhoc_sign "$setup"
     artifact="Qixi-Setup-$version-$label.zip"
     (cd "$(dirname "$setup")" && ditto -c -k --sequesterRsrc --keepParent "$(basename "$setup")" "$out/$artifact")

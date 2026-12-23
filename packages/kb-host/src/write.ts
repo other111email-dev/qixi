@@ -6,11 +6,11 @@
  *
  * Only a Zhinü knowledge base (with _kb/kb.json) is ever written to.
  */
-import { appendFileSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { appendFileSync, closeSync, existsSync, fstatSync, mkdirSync, openSync, readFileSync, readSync, renameSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { adviceFor, diffKnowledge, fixLinksInText, isKnowledgePath, knowledgeWritePath, newFindings, planWrite, prepareNode, readKnowledgeFile, type Finding, type KnowledgeNode, type WriteRequest, type Writer } from "@zhinu/kb";
 import { appendKnowledgeHistory, splitLegacyKnowledge } from "./knowledge-dir.ts";
-import { openKb } from "./index.ts";
+import { adoptOpen, openKb, type OpenedKb } from "./index.ts";
 import { resolveUnitPath } from "./units-home.ts";
 
 export interface WriteResult {
@@ -54,6 +54,44 @@ function readMetrics(root: string): MetricLine[] {
       return [];
     }
   });
+}
+
+/**
+ * The metric lines a retry check needs (batch 41 n3): those of the last RETRY_WINDOW_MS (a retry is a write within it
+ * after one with problems; the latest line of a node, if it is inside the window, is among these, and one outside
+ * never makes a retry). The log only grows (Ben's: 1.35 MB, ~30 lines more per feature edit), and every write parsed
+ * all of it; now only its end is read, a larger piece at a time until a line older than the window (with a minute's
+ * slack for another process's lines appended a little out of order) or the start of the file.
+ */
+function recentMetrics(root: string, now: Date): MetricLine[] {
+  const p = existsSync(join(root, METRICS)) ? join(root, METRICS) : join(root, LEGACY_METRICS);
+  let fd: number;
+  try {
+    fd = openSync(p, "r");
+  } catch {
+    return [];
+  }
+  try {
+    const size = fstatSync(fd).size;
+    const since = now.getTime() - RETRY_WINDOW_MS - 60_000;
+    for (let want = 64 * 1024; ; want *= 4) {
+      const n = Math.min(size, want);
+      const buf = Buffer.alloc(n);
+      readSync(fd, buf, 0, n, size - n);
+      let text = buf.toString("utf8");
+      if (n < size) text = text.slice(text.indexOf("\n") + 1); // a cut first line
+      const lines = text.split("\n").filter(Boolean).flatMap((l) => {
+        try {
+          return [JSON.parse(l) as MetricLine];
+        } catch {
+          return [];
+        }
+      });
+      if (n === size || (lines.length && Date.parse(lines[0]!.at) < since)) return lines.filter((m) => !(Date.parse(m.at) < since));
+    }
+  } finally {
+    closeSync(fd);
+  }
 }
 
 /** A unit's path by its serial; a knowledge file's path → the file of the record's kind (Qixi Q0042). */
@@ -105,7 +143,7 @@ export async function writeNode(rootArg: string, reqIn: WriteRequest, writer: Wr
   const by = writer.id;
   const id = typeof req.node.id === "string" ? req.node.id : undefined;
   const metric = (outcome: MetricLine["outcome"], codes: string[], path?: string): MetricLine => {
-    const prior = readMetrics(before.root).reverse().find((m) => m.by === by && m.id === id);
+    const prior = recentMetrics(before.root, now).reverse().find((m) => m.by === by && m.id === id);
     const retry = !!prior && prior.codes.length > 0 && now.getTime() - Date.parse(prior.at) < RETRY_WINDOW_MS;
     return { at: now.toISOString(), by, ...(writer.model ? { model: writer.model } : {}), ...(id ? { id } : {}), ...(path ? { path } : {}), mode, outcome, codes, ms: Math.round(performance.now() - t0), retry };
   };
@@ -122,6 +160,12 @@ export async function writeNode(rootArg: string, reqIn: WriteRequest, writer: Wr
     return { written: false, mode, problems: [], message: `Not written: ${plan.reason}.` };
   }
 
+  if (mode === "warn") {
+    // One open with the new text, then written and kept as the open (batch 41 n3): no second index of everything after.
+    const out: WriteResult[] = [];
+    await writeChecked(before, new Map([[plan.path, plan.text]]), [{ i: 0, path: plan.path, id: plan.id, created: plan.created }], out, writer, { now, t0, count: 1, ...(opts.open ? { open: opts.open } : {}) });
+    return out[0]!;
+  }
   const after = await open(before.root, { override: { path: plan.path, text: plan.text } });
   const problems = newFindings(before.index.findings, after.index.findings, plan.id, plan.path);
   const codes = problems.map((p) => p.code);
@@ -161,7 +205,7 @@ export async function writeNodes(rootArg: string, reqsIn: readonly WriteRequest[
     return out;
   }
   const by = writer.id;
-  const metrics = readMetrics(before.root).reverse();
+  const metrics = recentMetrics(before.root, now).reverse();
   const metric = (id: string | undefined, outcome: MetricLine["outcome"], codes: string[], path?: string): MetricLine => {
     const prior = metrics.find((m) => m.by === by && m.id === id);
     const retry = !!prior && prior.codes.length > 0 && now.getTime() - Date.parse(prior.at) < RETRY_WINDOW_MS;
@@ -184,24 +228,50 @@ export async function writeNodes(rootArg: string, reqsIn: readonly WriteRequest[
     texts.set(plan.path, plan.text);
     planned.push({ i, path: plan.path, id: plan.id, created });
   });
-  for (const [path, text] of texts) {
-    const after = await open(before.root, { override: { path, text: text! } });
-    for (const x of planned.filter((x) => x.path === path)) {
-      const problems = newFindings(before.index.findings, after.index.findings, x.id, x.path);
-      const advice = problems.map((p) => `- ${p.severity}: ${adviceFor(p)}`).join("\n");
-      const head = `${x.created ? "Created" : "Updated"} ${x.id} in ${x.path}.`;
-      out[x.i] = { written: true, path: x.path, id: x.id, created: x.created, mode, problems, message: problems.length ? `${head} Written, but it brings ${problems.length} problem(s) (warn mode); please fix:\n${advice}` : head };
-    }
+  await writeChecked(before, texts as Map<string, string>, planned, out, writer, { now, t0, count: reqs.length, ...(opts.open ? { open: opts.open } : {}), metrics });
+  return out;
+}
+
+/** A node planned into a file of a batch (`writeChecked`): its place in the answers, file, id, whether it is new. */
+export interface PlannedWrite { i: number; path: string; id: string; created: boolean }
+
+/**
+ * Check a planned batch of file texts and write them (batch 41 n3; warn mode only: nothing is refused for a problem).
+ * One open with every file overridden says what the batch brings (before: one open per file, so a node in one file
+ * linking to one made in another file of the same batch was reported as a broken link), the files are written, and
+ * that open becomes the kept one (`adoptOpen`) instead of indexing everything again; if the tree changed meanwhile,
+ * it is opened again as before. `extra`: files written with the batch that hold no planned node (a view's build
+ * results). `beforeWrite`: called for each file about to change. Each planned node's answer is put in `out`, and each
+ * is recorded in the write metrics.
+ */
+export async function writeChecked(before: OpenedKb, texts: ReadonlyMap<string, string>, planned: readonly PlannedWrite[], out: WriteResult[], writer: Writer, o: { now: Date; t0: number; count: number; open?: OpenFn; extra?: ReadonlyMap<string, string>; beforeWrite?: (path: string) => void; metrics?: MetricLine[] }): Promise<void> {
+  const open = o.open ?? openKb;
+  const mode = before.index.ownership?.mode ?? "warn";
+  const all = new Map([...texts, ...(o.extra ?? [])]);
+  const after = all.size ? await open(before.root, { overrides: [...all].map(([path, text]) => ({ path, text })) }) : before;
+  for (const x of planned) {
+    const problems = newFindings(before.index.findings, after.index.findings, x.id, x.path);
+    const advice = problems.map((p) => `- ${p.severity}: ${adviceFor(p)}`).join("\n");
+    const head = `${x.created ? "Created" : "Updated"} ${x.id} in ${x.path}.`;
+    out[x.i] = { written: true, path: x.path, id: x.id, created: x.created, mode, problems, message: problems.length ? `${head} Written, but it brings ${problems.length} problem(s) (warn mode); please fix:\n${advice}` : head };
   }
-  for (const [path, text] of texts) {
+  for (const [path, text] of all) {
     const abs = join(before.root, path);
     const was = existsSync(abs) ? readFileSync(abs, "utf8") : undefined;
-    writeAtomic(abs, text!);
-    logKnowledge(before.root, path, was, text!, writer);
+    if (was !== text) {
+      o.beforeWrite?.(path);
+      writeAtomic(abs, text);
+    }
+    if (texts.has(path)) logKnowledge(before.root, path, was, text, writer);
   }
-  await open(before.root); // refresh the saved index
-  for (const x of planned) recordWrite(before.root, metric(x.id, "written", out[x.i]!.problems.map((p) => p.code), x.path));
-  return out;
+  if (after === before || !adoptOpen(after)) await open(before.root); // refresh the saved index
+  const by = writer.id;
+  const metrics = o.metrics ?? recentMetrics(before.root, o.now).reverse();
+  for (const x of planned) {
+    const prior = metrics.find((m) => m.by === by && m.id === x.id);
+    const retry = !!prior && prior.codes.length > 0 && o.now.getTime() - Date.parse(prior.at) < RETRY_WINDOW_MS;
+    recordWrite(before.root, { at: o.now.toISOString(), by, ...(writer.model ? { model: writer.model } : {}), id: x.id, path: x.path, mode, outcome: "written", codes: out[x.i]!.problems.map((p) => p.code), ms: Math.round((performance.now() - o.t0) / Math.max(1, o.count)), retry });
+  }
 }
 
 /** Rewrite link paths that went out of date (the ids still resolve). Without `apply`, only says what would change. */

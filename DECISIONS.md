@@ -71,7 +71,7 @@ These are the records the code cites most, plus a few that shape everything else
 ### FOSS and licensing
 
 - **D0010: free and open-source dependencies only.** Every dependency must use a licence on an allow list: MIT, ISC, BSD, Apache-2.0, MPL-2.0, LGPL as a separate library, and CC-BY-SA, CC0 or OFL for data, fonts and assets. No open-core packages, no source-available licences, no required telemetry. A supply-chain guard skips package versions newer than 14 days.
-- **D0012: the project licence is not decided yet.** There are no licence headers in the source. Do not assume a licence.
+- **Q0056: Qixi is AGPL-3.0-or-later** (supersedes D0012, which had left the licence open). What people design with Qixi is theirs; the content Qixi copies into designs is CC0-1.0. There are still no licence headers in the source files. New dependencies stay compatible with GPL-3.0 and Apache-2.0 too, so the licence can still change later. See [NOTICE.md](NOTICE.md).
 - **Q0048: Qixi ships its own ngspice.** Simulation works without KiCad or any other install. Only ngspice's BSD, MIT, MPL and LGPL parts ship; the GPL parts are left out. See THIRD-PARTY-NOTICES.md.
 
 ### Standalone and offline
@@ -90,7 +90,7 @@ These are the records the code cites most, plus a few that shape everything else
 ### Niulang
 
 - **N0007: one suite, shared code.** Zhinü and Niulang form the Qixi suite. Niulang reuses Zhinü's packages (knowledge base, workbench, UI) rather than copying them.
-- **N0005 and N0023: its own modeller on OpenCascade.** Niulang has its own solid modeller. The engine is OpenCascade compiled to WebAssembly, running in a worker process behind Niulang's own engine interface. FreeCAD is the reference for behaviour and an exchange format, not a dependency.
+- **N0005 and N0023: its own modeller on OpenCascade.** Niulang has its own solid modeller. The engine is OpenCascade compiled to WebAssembly, running in a worker process behind Niulang's own engine interface. N0239 adds a native build of the same OpenCascade next to it, used when it starts (the Linux Qixi carries it); both answer the same messages. FreeCAD is the reference for behaviour and an exchange format, not a dependency.
 - **N0003: stable names, not face numbers.** Links into a model point at named features and references, never at face or edge numbers that change when the model is rebuilt.
 - **N0216 and N0229: parts as library cells.** A mechanical part is a library cell. Its feature tree is the function and its parameters are the inputs. Placing it copies the tree with the chosen inputs and pins the revision.
 - **N0226 and N0231: views like Zhinü's.** The 3D, assembly and drawing views are files in the cell, in the same line-file style as Zhinü's views. Imported STEP is kept as a source; built output is derived.
@@ -105,7 +105,7 @@ A few records about the project's own working setup are left out, so the numberi
 
 ### Qixi (the whole suite)
 
-Cited in code as Q0001. 50 records.
+Cited in code as Q0001. 55 records.
 
 - **Q0001** Qixi decision records: decisions about the whole suite go in docs/decisions/ with Q ids — accepted
 - **Q0002** 3D views orbit without a stop (one shared rotator in @qixi/workbench); a find pill's marker shows in every view at a size you can see — proposed
@@ -157,10 +157,15 @@ Cited in code as Q0001. 50 records.
 - **Q0049** Qixi Setup, an Electron app of its own that carries Qixi, installs it per user and connects the person's AI; its MCP only informs and suggests — proposed
 - **Q0050** The release copy: the product without the internal docs, built from a committed ref into its own repo with its own history, a release-only overlay of entry docs, a decision index with public titles, and checks that fail the build — proposed
 - **Q0051** The installed Qixi runs the Qixi server: both apps' built pages and one session with Niulang's add-on, port 5173 first with a port file, one Qixi per person — proposed
+- **Q0052** Speed targets are KiCad's and FreeCAD's numbers on the same machine; Qixi is measured by one standing benchmark (load-independent numbers first) and kept there by no-regression gates that count work — proposed
+- **Q0053** Qixi's Node programs start fast: Node's compile cache, pre-built JavaScript (rolldown) used only while current, listen first, each CLI command loaded when it runs, hashed page assets cached as immutable — proposed
+- **Q0054** The Qixi server's main thread only coordinates: Niulang's reads in a worker thread, a 50 ms budget per synchronous stretch (logged with what ran), chat.status never waits for Claude Code, WebSocket compression only for connections from another machine — proposed
+- **Q0055** Niulang's helpers (the engine process, the read worker thread) run while Niulang is used and stop after 10 minutes with no Niulang page or call; the index worker stops after 10 idle minutes; a closed window keeps nothing; Qixi's disk caches get a 64 MB bound each — proposed
+- **Q0056** Qixi is licensed AGPL-3.0-or-later; your designs are yours; content Qixi copies into a design is CC0-1.0; About links the licence and the source at the release's tag — accepted
 
 ### Zhinü (schematic editor)
 
-Cited in code as D0001 (or Zhinü D0001). 459 records.
+Cited in code as D0001 (or Zhinü D0001). 461 records.
 
 - **D0001** Record design decisions in the repo — accepted
 - **D0002** Build our own schematic editor; use KiCad for PCB layout — accepted
@@ -173,7 +178,7 @@ Cited in code as D0001 (or Zhinü D0001). 459 records.
 - **D0009** Works offline and without AI; interchangeable model providers — accepted
 - **D0010** FOSS-only dependency allow list — proposed
 - **D0011** Build a viewer with agent overlays before editing — proposed
-- **D0012** Project license is deferred — deferred
+- **D0012** Project license is deferred — superseded (superseded by Q0056)
 - **D0013** Version every file format and API — proposed
 - **D0014** kicad-cli netlist output is the reference check for exports — proposed
 - **D0015** Project knowledge base in Markdown with front matter — proposed
@@ -621,10 +626,12 @@ Cited in code as D0001 (or Zhinü D0001). 459 records.
 - **D0517** One Netlist window: Nets and Interconnect merged, grouped by Net, Connector / board or Part, for This cell or The system; verification only on ported cells (amends D0126, D0154, Q0029) — proposed
 - **D0518** Marks from right-click, like Find's, and the right-click menus trimmed (n4): a part, pin or net › Mark ▸ on the schematic and the layout; several at once, thick, the person's, only while the cell is open; a Marks N chip (amends D0458) — proposed
 - **D0520** The dock layout survives a reload, per cell, in the person's prefs (dockLayouts) — proposed
+- **D0521** Zhinü opens the cell first; the front window leads the page; the server reads each design folder once while it is unchanged — proposed
+- **D0522** A page asks once and draws the cell first; the server resolves the chain in one open call — proposed
 
 ### Niulang (mechanical CAD)
 
-Cited in code as Niulang 0001 or Niulang D0001; listed here as N0001. 202 records.
+Cited in code as Niulang 0001 or Niulang D0001; listed here as N0001. 205 records.
 
 - **N0001** Build Niulang the same way as Zhinü, with the same documentation and rules — proposed
 - **N0002** Niulang is a separate project and a client of Zhinü's knowledge base engine — proposed
@@ -828,3 +835,6 @@ Cited in code as Niulang 0001 or Niulang D0001; listed here as N0001. 202 record
 - **N0234** A library cell's stored STEP lives in the cell: views/3d/imported/<cell>.step, not the library's shared models/ (kbSchemaVersion 16) — proposed
 - **N0235** The flattened harness drawing: a cable route laid flat at true lengths as a drawing (drawing format v4, `of: harness`) — proposed
 - **N0236** The maker's STEP is a library cell's 3D model; Niulang writes its own only when the maker's is missing or bad, and a cell keeps one STEP — proposed
+- **N0237** The writers are named, reads keep the kept knowledge base, and opening rewrites no unchanged index (amends 0142) — proposed
+- **N0238** A mesh for every STEP, made once on the server; the pages draw only meshes (amends 0113) — proposed
+- **N0239** A native engine worker next to the WebAssembly one: the same OCCT, the same protocol, chosen per message (amends 0023) — proposed

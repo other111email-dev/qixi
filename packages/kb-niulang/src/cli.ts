@@ -5,8 +5,8 @@
  * person can read; `--json` prints the result as JSON.
  */
 import { execFileSync } from "node:child_process";
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
+import { type Dirent, existsSync, readdirSync, readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
 import { ASSEMBLY_VIEW_SCHEMA_VERSION, upgradeAssemblyText } from "@zhinu/core";
 import { formatFit, formatSolve, type MateEndInput, type MateType, MODULES, rectangleSketch, type SketchDraft, type SketchSupport, type Vec3 } from "@niulang/core";
 import { niulangFeaturesFor } from "./features.ts";
@@ -23,6 +23,10 @@ import { formatMerge, mergeIntoWorkspace, mergesOf, trashMerged } from "./merge.
 export const usage = `usage: pnpm niulang <command> <kb> …
   items     <kb>                                 the items in the knowledge base
   show      <kb> <item>                          an item: bodies, refs, board holes and heights
+  native build | status | package <dir> [--no-build]
+                                                 the native engine worker (Linux): build it (native/build.sh), say what the
+                                                 server would use (it does when built; NIULANG_ENGINE=wasm turns it off), package it
+  meshes    <kb> [--dry-run]                     a mesh for every STEP a view may show (<step>.mesh, made once; the page reads only meshes)
   fit       <kb> <assembly>                      does the board fit? (add-on zhinu-link)
   across    <kb> <assembly> <subject>            what's on the other side of P5 / Standoff 2 / ref:<id>
   ref name  <kb> <body> <name> <face,face,…> [--role mount|clearance-face|cutout|datum|other]
@@ -166,6 +170,69 @@ export async function main(argv: string[]): Promise<number> {
       return 1;
     }
   }
+  if (cmd === "native") {
+    // The native engine worker (batch 41 o3, Niulang 0239): build it in a checkout, say what the server would use,
+    // package it as an installed Qixi carries it. The server uses it when it's there (NIULANG_ENGINE=auto, the default
+    // since o5); NIULANG_ENGINE=wasm turns it off.
+    const { NATIVE_WORKER_BUILT, NATIVE_WORKER_BUILT_CONDA, nativeWorkerPath } = await import("@niulang/engine");
+    const native = dirname(dirname(NATIVE_WORKER_BUILT)); // packages/niulang-engine/native
+    const sub = rest[0];
+    if (sub === "build" || sub === "package") {
+      if (sub === "package" && !rest[1]) {
+        console.log(usage);
+        return 1;
+      }
+      try {
+        const out = execFileSync(join(native, sub === "build" ? "build.sh" : "package.sh"), sub === "package" ? [rest[1]!, ...(flags["no-build"] ? ["--no-build"] : [])] : [], { stdio: ["ignore", "pipe", "inherit"], encoding: "utf8" }).trim();
+        console.log(sub === "build" ? `Built ${out}. The server uses it (NIULANG_ENGINE=auto, the default; NIULANG_ENGINE=wasm turns it off).` : `Packaged in ${out} (MANIFEST.txt lists every file).`);
+        return 0;
+      } catch (e) {
+        console.error(`native ${sub} failed${(e as { status?: number }).status ? ` (exit ${(e as { status?: number }).status})` : ""}`);
+        return 1;
+      }
+    }
+    if (sub === "status" || !sub) {
+      const mode = process.env.NIULANG_ENGINE || "auto";
+      const path = nativeWorkerPath();
+      const v = { mode, built: [NATIVE_WORKER_BUILT, NATIVE_WORKER_BUILT_CONDA].find((p) => existsSync(p)) ?? null, using: mode === "wasm" ? null : (path ?? null) };
+      out(v, [
+        `NIULANG_ENGINE=${mode}${process.env.NIULANG_ENGINE ? "" : " (the default)"}`,
+        v.built ? `native worker built: ${v.built}` : "native worker not built (pnpm niulang native build; Linux only so far)",
+        v.using ? `the server would use the native worker (${v.using}) for what it answers, WebAssembly for the rest` : "the server would use the WebAssembly worker for everything",
+      ].join("\n"));
+      return 0;
+    }
+    console.log(usage);
+    return 1;
+  }
+  if (cmd === "meshes") {
+    // A mesh for every STEP a page may show (batch 41 m1, Niulang 0238), made in the mesh thread, one at a time.
+    const kbDir = rest[0];
+    if (!kbDir) {
+      console.log(usage);
+      return 1;
+    }
+    const { ensureStepMesh } = await import("@zhinu/server/step-mesh");
+    const steps = stepsToMesh(kbDir);
+    const done = { made: 0, there: 0, failed: 0 };
+    for (const rel of steps) {
+      if (flags["dry-run"]) {
+        console.log(rel);
+        continue;
+      }
+      const t0 = performance.now();
+      try {
+        const r = await ensureStepMesh(join(kbDir, rel), { kbRoot: kbDir });
+        done[r.made ? "made" : "there"]++;
+        if (r.made) console.log(`made ${rel}.mesh (${Math.round(performance.now() - t0)} ms)`);
+      } catch (e) {
+        done.failed++;
+        console.error(`couldn't mesh ${rel}: ${(e as Error).message}`);
+      }
+    }
+    out({ steps: steps.length, ...done }, `${steps.length} STEP files: ${done.made} meshes made, ${done.there} already there${done.failed ? `, ${done.failed} couldn't be read` : ""}.`);
+    return done.failed ? 1 : 0;
+  }
   const sub = cmd === "ref" || cmd === "interface" || cmd === "kb" || cmd === "feature" || cmd === "mate" || cmd === "sketch" || cmd === "draw" || cmd === "assembly" || (cmd === "clash" && rest[0] === "tolerance") ? rest.shift() : undefined;
   const [kb, ...args] = rest;
   if (!kb) {
@@ -173,7 +240,7 @@ export async function main(argv: string[]): Promise<number> {
     return 1;
   }
   // The engine worker only starts if a command needs it; closed at the end so the CLI exits.
-  const engine = (cmd === "routes" && flags.sweep) || ["pad", "feature", "rollback", "recompute", "import", "direct", "clash", "params", "mass", "export", "drawing", "flat"].includes(cmd ?? "") || (cmd === "sketch" && sub === "edit") || (cmd === "draw" && sub === "keep") ? (await import("@niulang/engine")).wasmEngine({ name: "engine:wasm (cli)" }) : undefined;
+  const engine = (cmd === "routes" && flags.sweep) || ["pad", "feature", "rollback", "recompute", "import", "direct", "clash", "params", "mass", "export", "drawing", "flat"].includes(cmd ?? "") || (cmd === "sketch" && sub === "edit") || (cmd === "draw" && sub === "keep") ? (await import("@niulang/engine")).routedEngine({ name: "engine:wasm (cli)", nativeName: "engine:native (cli)" }) : undefined;
   const h = makeHandlers(kb, engine ? { engine } : {});
   const needBy = () => {
     if (!by) throw new Error("who is writing? pass --by <handle or model id> (Zhinü D0016)");
@@ -570,3 +637,30 @@ export function endArg(s: string): MateEndInput {
 }
 
 if (import.meta.main) process.exitCode = await main(process.argv.slice(2));
+
+/**
+ * The STEP files a page may show (batch 41 m1): every `.step` / `.stp` in the knowledge base but its exports (files out,
+ * `derived/exports/`, which no view draws) and this machine's `_kb/local` (backups, trash), as knowledge base paths.
+ */
+export function stepsToMesh(kb: string): string[] {
+  const out: string[] = [];
+  const walk = (rel: string) => {
+    let entries: Dirent[];
+    try {
+      entries = readdirSync(join(kb, rel), { withFileTypes: true });
+    } catch {
+      return;
+    }
+    for (const e of entries) {
+      const r = rel ? `${rel}/${e.name}` : e.name;
+      if (e.isDirectory()) {
+        // Not the old `_kb/trash` / `_kb/backups` either (batch 41 rn): no view shows them, and a mesh written there would
+        // change a backup.
+        if (e.name === ".git" || e.name === "node_modules" || e.name === "exports" || r === "_kb/local" || r === "_kb/trash" || r === "_kb/backups") continue;
+        walk(r);
+      } else if (/\.(step|stp)$/i.test(e.name)) out.push(r);
+    }
+  };
+  walk("");
+  return out.sort();
+}

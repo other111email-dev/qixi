@@ -1,8 +1,10 @@
 {
   "name": "@niulang/kb",
   "version": "0.0.0",
+  "license": "AGPL-3.0-or-later",
   "private": true,
   "type": "module",
+  "sideEffects": false,
   "description": "牛郎 Niulang's knowledge base host (Node): opens a knowledge base with Zhinü's plugin and Niulang's, reads STEP bodies into face fingerprints, serves the command API (Niulang D0002, D0008)",
   "exports": {
     ".": "./src/index.ts",

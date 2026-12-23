@@ -112,6 +112,8 @@ test("one legend, Import with names first, per-strip zoom, Ctrl+wheel never the 
     expect(await page.evaluate(() => devicePixelRatio)).toBe(dpr);
     // Shift+wheel on the lower strip: its x only; the upper strip's x stays (each strip its own zoom).
     // The upper strip's y labels got longer with its zoom: the lower strip may sit below the window's fold now.
+    // Batch 41 fx2: no retry here (fx1 had one). The misses were the Plot's own race (its earlier commit's view, drawn
+    // late, put this strip's zoom back), fixed in plot-zoom-merge.ts; a retry would hide it coming back.
     await strips.nth(1).locator(".u-over").scrollIntoViewIfNeeded();
     const o2 = (await strips.nth(1).locator(".u-over").boundingBox())!;
     await page.mouse.move(o2.x + o2.width / 2, o2.y + o2.height / 2);

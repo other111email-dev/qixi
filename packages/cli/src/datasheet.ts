@@ -24,17 +24,9 @@ import { decideSymbol, findDatasheet, findView, listProposals, loadDatasheets, p
 import { decideFootprint, derivedItems, proposeFootprint } from "@zhinu/server/datasheet-footprint";
 import { readPartsPolicy, storePartsPolicy } from "@zhinu/server/parts-policy";
 import { fitFromDatasheet, fitToWrite, validateModel, writeModel } from "@zhinu/server/sim-fit";
+import { datasheetUsage } from "./usage.ts";
 
-export const datasheetUsage = [
-  "  zhinu datasheet read <kb> <file.pdf> [--name MPN] [--force]   read a datasheet's pin table and characteristics (D0135)",
-  "  zhinu datasheet show|claims|issues <kb> <cell-or-mpn> [--quantity Q] [--variant V]   the datasheet view as records (Q0036); show --reading: the reading as before",
-  "  zhinu datasheet symbol <kb> <mpn> <cell-dir> [--type PACKAGE] [--apply]   symbol proposal; --apply keeps it into the design's project library",
-  "  zhinu datasheet footprint <kb> <mpn> <cell-dir> [--type DRAWING] [--density least|nominal|most] [--apply]   footprint from the package drawing (D0242); --apply keeps it",
-  "  zhinu datasheet revision <kb> <file.pdf> --name MPN            read a newer revision of a datasheet (D0245)",
-  "  zhinu datasheet derived <kb> <cell-dir>                    what was made from readings, and what's out of date",
-  "  zhinu parts policy <kb> [show|set|reset] [--symbol a,b] [--footprint a,b] [--model a,b] [--model3d a,b] [--density …]   the parts policy (D0243; model3d: where 3D models come from, D0427)",
-  "  zhinu fit <kb> <mpn> [--type behavioural|verilog-a]          fit a model to the datasheet in ngspice (D0136, add-on sim-models)",
-].join("\n");
+export { datasheetUsage };
 
 type Flags = { quantity?: string; variant?: string; condition?: string; reading?: boolean; name?: string; force?: boolean; type?: string; apply?: boolean; json?: boolean; density?: string; symbol?: string; footprint?: string; model?: string; model3d?: string; note?: string };
 

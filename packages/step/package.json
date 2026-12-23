@@ -1,6 +1,7 @@
 {
   "name": "@qixi/step",
   "version": "0.0.0",
+  "license": "AGPL-3.0-or-later",
   "private": true,
   "type": "module",
   "description": "STEP reading shared by Zhinü and Niulang: occt-import-js (OpenCascade in WebAssembly, LGPL-2.1, a separate file loaded on first use) into meshes with their B-rep face ranges, and the STEP tree's parts (Zhinü D0066, D0222)",

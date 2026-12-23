@@ -10,7 +10,7 @@
  * agent or a long read is working ("does the heavy lifting") and leaves after.
  */
 import type { Character, Helper, HelperFrame } from "../character.ts";
-import { CH, CW, type Her, puff, px, sprite, zee } from "../scene.ts";
+import { CH, CW, type Her, helperChangesIn, herChangesIn, puff, px, sprite, zee } from "../scene.ts";
 import type { Px, Sprite } from "../sprites.ts";
 
 const BOY_PALETTE: Record<string, string> = {
@@ -244,7 +244,7 @@ export function drawOx(g: CanvasRenderingContext2D, f: HelperFrame, animate: boo
   g.setTransform(1, 0, 0, 1, 0, 0);
 }
 
-export const OX_HELPER: Helper = { w: 30, h: 16, name: "The ox", draw: drawOx };
+export const OX_HELPER: Helper = { w: 30, h: 16, name: "The ox", draw: drawOx, changesIn: (f, animate) => helperChangesIn(f.t, f.walking, animate, 280) };
 
 export const NIULANG_CHARACTER: Character = {
   id: "niulang",
@@ -270,5 +270,6 @@ export const NIULANG_CHARACTER: Character = {
   wanderTitle: "Off: he stays in his corner, and still goes to what Niulang points at",
   settingsHint: "Nothing goes on the network. Five minutes away counts as a break. Turn him off in Settings → Add-ons (the companion add-on); his other settings are in Settings → Companion too.",
   draw: drawBoy,
+  changesIn: herChangesIn,
   helper: OX_HELPER,
 };

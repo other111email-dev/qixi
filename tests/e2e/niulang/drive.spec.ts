@@ -91,7 +91,10 @@ test("Niulang: make an assembly of two plates, mate a hinge, drive it with the s
   await page.getByTestId("viewer").click({ position: { x: 5, y: 5 } });
   await page.keyboard.press("y");
   await expect(row.getByTestId("drive-play")).toHaveText(/Pause/);
-  await page.waitForTimeout(1500);
+  // Until it has moved, not a fixed 1.5 s (batch 41 fx3): Play's first tick moves it by one frame's time only, and
+  // under load (the final run's load was ~8 on 4 cores, WebGL drawn in software) that frame's draw alone took longer
+  // than 1.5 s, so the second Y was read before the second tick and the value had moved 0.001°.
+  await expect.poll(async () => Math.abs(Number(await row.getByTestId("drive-value").getAttribute("data-value")) - 50), { timeout: 30_000 }).toBeGreaterThan(1);
   await page.keyboard.press("y");
   await expect(row.getByTestId("drive-play")).toHaveText(/Play/);
   const v = Number(await row.getByTestId("drive-value").getAttribute("data-value"));

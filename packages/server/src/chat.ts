@@ -305,13 +305,23 @@ export class ChatHost {
     };
   }
 
-  async status(allowed: (host: string) => boolean = () => true): Promise<ChatStatus> {
+  /**
+   * The chat's status. `fresh` (after the person saves the settings): Claude Code is asked again and the reply waits for
+   * it. Otherwise (every page load asks) the reply never waits on Claude Code (F13, Q0054): it carries the last answer,
+   * and a check runs in the background; `claudeCode.checking` says one is running (Settings asks again when it ends).
+   */
+  async status(allowed: (host: string) => boolean = () => true, opts: { fresh?: boolean } = {}): Promise<ChatStatus> {
     const probeUrl = this.config.images?.via === "openai-compatible" && this.config.provider !== "openai-compatible" ? this.config.images.baseUrl ?? DEFAULT_CONFIG.baseUrl! : this.config.baseUrl ?? DEFAULT_CONFIG.baseUrl!;
+    // The local server's probe has its own 1.5 s limit (probeOpenAICompat) and answers in milliseconds when it runs.
     const local = this.config.provider === "openai-compatible" || this.config.baseUrl || this.config.images?.via === "openai-compatible" ? await probeOpenAICompat(probeUrl, process.env.ZHINU_OPENAI_API_KEY) : { ok: false, models: [] };
     const images = this.imagesRoute();
     if (images.host) images.allowed = allowed(images.host);
-    return { config: this.config, anthropic: { credentials: anthropicCredentials() }, local, claudeCode: await claudeCodeStatus(), images };
+    const claudeCode = opts.fresh ? await this.claudeCode.refresh() : this.claudeCode.peek();
+    return { config: this.config, anthropic: { credentials: anthropicCredentials() }, local, claudeCode, images };
   }
+
+  /** Claude Code's install and login (`claude auth status`, 2.1–5.2 s each in batch 41's baseline), kept and refreshed in the background. */
+  readonly claudeCode = new ClaudeCodeCheck();
 
   /** Where the person's own images go now (D0144), before asking whether they may. */
   imagesRoute(): DataRoute & { via: ImageModelConfig["via"] } {
@@ -433,7 +443,8 @@ export class ChatHost {
     writeFileSync(this.file, `${JSON.stringify(parsed, null, 2)}\n`);
     // A different model is a different actor: start fresh conversations.
     for (const id of [...this.conversations.keys()]) this.drop(id);
-    return this.status(allowed);
+    // The person just saved (maybe after `claude auth login`): ask Claude Code again and wait for its answer.
+    return this.status(allowed, { fresh: true });
   }
 
   private resumable(): Record<string, { id: string; model: string; at: string }> {
@@ -682,5 +693,46 @@ export class ChatHost {
     conv.agent.reset();
     conv.link.close();
     this.conversations.delete(clientId);
+  }
+}
+
+type ClaudeCodeState = ChatStatus["claudeCode"];
+
+/**
+ * Claude Code's status, kept (Q0054): `peek()` answers at once with the last answer (`checking: true` while a check
+ * runs, and before the first answer `installed: false` with `checking: true`) and starts a check when none ran in the
+ * last {@link ClaudeCodeCheck.GAP_MS}. One value, no growth: nothing to bound or clean up; a new server asks again.
+ */
+export class ClaudeCodeCheck {
+  /**
+   * How long after a check ends `peek()` won't start another. A page load asks `chat.status` from several panels
+   * within a second or two (ChatPanel, Niulang's panels and cards): one check serves them all. Chosen, not measured;
+   * Settings' Save always checks again (`refresh`).
+   */
+  static readonly GAP_MS = 5000;
+  private last: ClaudeCodeState | undefined;
+  private endedAt = 0;
+  private running: Promise<ClaudeCodeState> | undefined;
+  private readonly check: () => Promise<ClaudeCodeState>;
+  constructor(check: () => Promise<ClaudeCodeState> = claudeCodeStatus) {
+    this.check = check;
+  }
+
+  peek(): ClaudeCodeState {
+    if (!this.running && Date.now() - this.endedAt > ClaudeCodeCheck.GAP_MS) void this.refresh();
+    const v = this.last ?? { installed: false, loggedIn: false };
+    return this.running ? { ...v, checking: true } : v;
+  }
+
+  refresh(): Promise<ClaudeCodeState> {
+    this.running ??= this.check()
+      .catch(() => ({ installed: false, loggedIn: false }))
+      .then((v) => {
+        this.last = v;
+        this.endedAt = Date.now();
+        this.running = undefined;
+        return v;
+      });
+    return this.running;
   }
 }

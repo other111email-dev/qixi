@@ -87,7 +87,9 @@ runs:
       run: |
         set -euo pipefail
         cd "$REL"
-        scripts/build-setup.sh --release "$REL" --no-release --ngspice "$NGSPICE" --out "$OUT" --version "$VERSION" --platform "$PLATFORM"
+        # --without-native-engine (batch 41 o5): Linux Setups carry Niulang's native engine by default, but it needs OCCT
+        # built from source (~2.5 h); the runners have no cache of that build yet, so CI's Setups stay WebAssembly-only.
+        scripts/build-setup.sh --release "$REL" --no-release --ngspice "$NGSPICE" --out "$OUT" --version "$VERSION" --platform "$PLATFORM" --without-native-engine
         ls -la "$OUT"
     - name: Smoke test (Linux)
       if: ${{ inputs.os == 'linux' }}

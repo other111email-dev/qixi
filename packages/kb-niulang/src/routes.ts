@@ -21,7 +21,9 @@ import { type Actor, ASSEMBLY_VIEW_FILE, ASSEMBLY_VIEW_SCHEMA_VERSION, blockFiel
 import type { Writer } from "@zhinu/kb";
 import { cellIndex, findCellByRef, readCellDesignFiles, uniqueCellId } from "@zhinu/kb-host";
 import { findDesigns, loadDesignAt } from "@zhinu/kb-zhinu";
-import { editCellHeadless } from "@zhinu/server";
+// The subpath, not the package: the read worker loads routes.ts, and the package index is the whole server, its chat
+// agent and the Anthropic SDK (batch 41 fx5: 1,123 modules, ~3 CPU-s before the worker's first read).
+import { editCellHeadless } from "@zhinu/server/cell-edit";
 import { actorOf } from "./actor.ts";
 import { readDriveLimits } from "./drive-limits.ts";
 import { hashBytes } from "./step.ts";

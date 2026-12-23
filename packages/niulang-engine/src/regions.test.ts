@@ -7,7 +7,7 @@ import { type BuildResult, type BuildStep, type Engine, parseSketch, rectangleSk
 import { JobRunner } from "@zhinu/server/jobs";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { freecadAvailable, freecadRun } from "./freecad-oracle.ts";
-import { wasmEngine } from "./index.ts";
+import { testEngine } from "./test-engine.ts";
 
 const top = { origin: [0, 0, 4] as [number, number, number], normal: [0, 0, 1] as [number, number, number], xDir: [1, 0, 0] as [number, number, number] };
 /** Three Ø4 holes on the plate's midline (y = 10), 15 mm apart: the floss pick's lightening holes. */
@@ -25,7 +25,7 @@ describe("several regions in one pad or pocket (D0093)", () => {
   const runner = new JobRunner();
   let e: Engine;
   beforeAll(() => {
-    e = wasmEngine({ runner, name: "engine:regions-test" });
+    e = testEngine({ runner, name: "engine:regions-test" });
   });
   afterAll(() => e.close());
 
@@ -120,7 +120,7 @@ describe("body edges in a sketch (D0095)", () => {
   const runner = new JobRunner();
   let e: Engine;
   beforeAll(() => {
-    e = wasmEngine({ runner, name: "engine:edges-test" });
+    e = testEngine({ runner, name: "engine:edges-test" });
   });
   afterAll(() => e.close());
 

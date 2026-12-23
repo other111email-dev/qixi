@@ -3,12 +3,14 @@ import { defineConfig } from "vite";
 import { VitePWA } from "vite-plugin-pwa";
 import { devDesigns } from "./dev-designs.ts";
 import { pdfjsAssets } from "./pdfjs-assets.ts";
+import { bundleReport } from "../../../scripts/bundle-report.ts";
 
 export default defineConfig({
   plugins: [
     react(),
     devDesigns(),
     pdfjsAssets(),
+    bundleReport(),
     // Installable web app for phones and tablets (D0020, D0045): the app itself works offline once loaded.
     VitePWA({
       registerType: "autoUpdate",
@@ -35,6 +37,11 @@ export default defineConfig({
     }),
   ],
   server: { port: 5173, strictPort: true },
+  // React and React DOM in a chunk of their own (batch 41 p2): with the windows loaded on first use, a chunk shared by
+  // the first screen and a lazy window ended up importing React DOM's CommonJS wrapper from a chunk that imports it
+  // back, and the built page stopped with "n is not a function" before drawing. Libraries in their own chunk are
+  // never part of such a cycle.
+  build: { rolldownOptions: { output: { codeSplitting: { groups: [{ name: "react", test: /[\\/]node_modules[\\/](react|react-dom|scheduler)[\\/]/ }] } } } },
   // Loaded lazily by the board viewer (D0066); listed so the dev server doesn't discover them late and reload the page.
   optimizeDeps: { include: ["three", "three/examples/jsm/controls/OrbitControls.js", "occt-import-js"] },
 });

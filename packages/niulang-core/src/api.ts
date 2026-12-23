@@ -130,6 +130,31 @@ export interface AssemblyView {
   routes?: { route: Route; geometry: RouteGeometry; cable?: CableSpec }[];
 }
 
+/**
+ * What `open` answers (batch 41 v1): everything the first frame of a cell needs, the nesting resolved on the server.
+ * `assembly.instances` holds a sub-assembly's parts after it, as `<instance>/<sub-instance>` with `in` (the instance
+ * they sit in) and their transform in the top assembly; `depth` is how many levels were followed (1: no sub-assembly).
+ */
+export interface OpenAnswer {
+  kind: "item" | "assembly";
+  /** A part (or board): as item.get answers it. */
+  item?: ItemView;
+  /** An assembly: as assembly.get answers it, with its sub-assemblies' parts too. */
+  assembly?: Omit<AssemblyView, "instances"> & { instances: (AssemblyView["instances"][number] & { in?: string })[] };
+  /** The feature tree of each body that has one, by body id (as body.get); an imported STEP has none. */
+  trees: Record<string, BodyTreeView>;
+  /**
+   * Each STEP the first frame draws, and whether its `.mesh` (Niulang D0113) is beside it. `hash` (batch 41 m1, Niulang
+   * 0238; additive): the STEP hash the mesh was made from; the page fetches `/kb-file/<step>.mesh?v=<hash>`, which the
+   * browser may keep (a changed STEP has another hash, so another address).
+   */
+  meshes: { step: string; mesh: boolean; hash?: string }[];
+  depth?: number;
+  /** Where following the nesting stopped (a cell containing itself, a sub-assembly that didn't read). */
+  nestProblems?: string[];
+  timings: { ms: number };
+}
+
 /** One line of an assembly's parts list (Niulang 0229): a cell and how many of it. */
 export interface BomLine { cell: string; title: string; qty: number; partNumber?: string }
 
@@ -284,6 +309,11 @@ export interface Methods {
   "projects.list": { params: Record<string, never>; result: { folder: string; title: string; main?: string; items: string[] }[] };
   "item.get": { params: { item: string }; result: ItemView };
   "assembly.get": { params: { item: string; /** A row of its cell's table (Q0007); default the first. */ row?: string }; result: AssemblyView };
+  /**
+   * Open a cell in one round trip (batch 41 v1, session API 45): a part with its bodies' feature trees, or an assembly with
+   * every sub-assembly followed to any depth, and the STEPs the first frame draws (kb-niulang/src/open.ts). Reads only.
+   */
+  "open": { params: { item: string; /** An assembly's row of its cell's table (Q0007); default the first. */ row?: string }; result: OpenAnswer };
   // ── Making assemblies (Niulang D0086, D0087; batch 16 item 1) ──
   /**
    * A new assembly cell from parts: its `README.md` (identity) and `views/assembly/assembly.json` with one

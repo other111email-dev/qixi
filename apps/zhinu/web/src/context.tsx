@@ -10,7 +10,8 @@ import { darkTheme, lightTheme, type Theme } from "@zhinu/render";
 import { createContext, type ReactNode, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { signalOutcome } from "@qixi/workbench/companion";
 import { type FileEntry, KB_ROOT_NAME, kbRootDetail } from "@qixi/workbench";
-import { type DesignSource, useDesignSource } from "./live.ts";
+import { cellLoaded, type DesignSource, useDesignSource } from "./live.ts";
+import { countPageMade } from "./cell-loaded.ts";
 import { type OverlayColors, overlayColors } from "./overlays.ts";
 import { type ThemeChoice, useTheme } from "@qixi/ui";
 import { runInChat } from "./chat-queue.ts";
@@ -215,18 +216,32 @@ export function ZhinuProvider({ children, openFile }: { children: ReactNode; ope
   // Live: the open design's real folders (D0040), re-listed when Zhinü saves or exports.
   const [disk, setDisk] = useState<FolderListing>();
   const [diskText, setDiskText] = useState<Map<string, string>>(new Map());
+  // Once the cell has loaded (batch 41 z1): listed when the page moved to another cell but before its state came, it
+  // was asked twice per open (on the switch and on "opened") and waited in front of the cell's state.
+  const filesFor = src.client && cellLoaded(src) ? src.designId : undefined;
+  const loadedNow = useRef(filesFor);
+  loadedNow.current = filesFor;
+  // The session has answered files.list at least once on this connection (batch 41 fx7). Until then a live page has
+  // no listing yet and waits for it: the offline stand-in below (the project as it would be saved, the plain netlist)
+  // cost 1.5 s of the page's work on video's cold open once z1 asked for the listing after the cell's state.
+  const [listed, setListed] = useState(false);
   useEffect(() => {
     const c = src.client;
-    if (!c) return setDisk(undefined);
+    if (!c) {
+      setListed(false);
+      return setDisk(undefined);
+    }
+    if (filesFor === undefined) return;
     const load = () => {
       setDiskText(new Map());
-      void c.call("files.list", {}).then(setDisk, () => setDisk(undefined));
+      void c.call("files.list", {}).then(setDisk, () => setDisk(undefined)).finally(() => setListed(true));
     };
     load();
     // kbChanged (Niulang D0052): an item folder made or removed in the workspace by anyone shows in Files.
-    const offs = [c.on("files", load), c.on("opened", load), c.on("kbChanged", (k) => { if (k.items.created.length || k.items.removed.length) load(); })];
+    // "opened" for the cell shown (read again from disk, F1): list again; another cell's is listed once it has loaded.
+    const offs = [c.on("files", load), c.on("opened", (e) => { if (e.designId === loadedNow.current) load(); }), c.on("kbChanged", (k) => { if (k.items.created.length || k.items.removed.length) load(); })];
     return () => offs.forEach((off) => off());
-  }, [src.client, src.designId]);
+  }, [src.client, filesFor]);
   // Modules (D0127): which add-ons are on, and agents' requests waiting for a person.
   const [features, setFeatures] = useState<FeaturesState>();
   useEffect(() => {
@@ -497,6 +512,7 @@ export function ZhinuProvider({ children, openFile }: { children: ReactNode; ope
   if (lazy.current.project !== project) lazy.current = { ...(project ? { project } : {}) };
   const nativeFiles = (): FileMap => (lazy.current.native ??= project ? saveProject(project) : {});
   const netlistText = (): string | undefined => (project && netlist ? (lazy.current.netlistText ??= plainNetlistText(project, netlist)) : undefined);
+  const listingDue = !!src.client && !disk && !listed;
   const files = useMemo<FileEntry[]>(() => {
     const out: FileEntry[] = [];
     // Sheet files open as their schematic (D0072): saved path → sheet → its first copy in the hierarchy.
@@ -544,14 +560,17 @@ export function ZhinuProvider({ children, openFile }: { children: ReactNode; ope
       return out;
     }
     for (const [path, text] of sources) out.push(withSheet({ id: `kicad/${path}`, group: "KiCad source", path, lang: "sexpr", size: text.length }, path));
+    // A live page whose listing is on its way: nothing made here (it comes in a moment, batch 41 fx7).
+    if (listingDue) return out;
     // Without the disk listing (no server): the Zhinü project as it would be saved, made here.
+    if (project) countPageMade("files");
     const native = nativeFiles();
     const plain = netlistText();
     for (const [path, text] of Object.entries(native)) out.push(withSheet({ id: `zhinu/${path}`, group: "Zhinü project", path, lang: path.endsWith(".json") || path.endsWith(".jsonl") ? "json" : "text", size: text.length }, path));
     out.push({ id: "knowledge/README.md", group: "knowledge", path: "README.md", lang: "text", size: KNOWLEDGE_README.length });
     if (plain) out.push({ id: `zhinu/derived/${NETLIST_FILE}`, group: "Zhinü project", path: `derived/${NETLIST_FILE}`, lang: "json", size: plain.length });
     return out;
-  }, [sources, disk ? undefined : project, disk ? undefined : netlist, savedPaths, instances, project?.sheets, project?.sketches, disk, folders, folderFiles, designInWorkspace, product?.dir]);
+  }, [sources, listingDue, disk ? undefined : project, disk ? undefined : netlist, savedPaths, instances, project?.sheets, project?.sketches, disk, folders, folderFiles, designInWorkspace, product?.dir]);
   const home = (p: string) => p.replace(/^\/home\/[^/]+|^\/Users\/[^/]+/, "~");
   const reveal = (root: "design" | "source" | "kb") => () =>
     void src.client?.call("files.reveal", { root }).catch((e: Error) => window.dispatchEvent(new CustomEvent("zhinu-toast", { detail: e.message })));

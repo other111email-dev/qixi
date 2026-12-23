@@ -13,4 +13,7 @@ fi
 if [ ! -f apps/niulang/dist/index.html ] || [ -n "$(find apps/niulang/src packages/*/src -newer apps/niulang/dist/index.html -name '*.ts*' -print -quit)" ]; then
   pnpm --filter @niulang/app build >/dev/null
 fi
+# The pre-built programs (Q0053): rebuilt when the source changed since (a few seconds), else the app would run from
+# source (node-start.ts falls back to it by itself, slower to start).
+node apps/qixi/src/build-node.ts --if-stale --quiet >/dev/null
 exec apps/zhinu/desktop/node_modules/.bin/electron apps/zhinu/desktop "$@"

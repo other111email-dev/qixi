@@ -12,8 +12,7 @@
  *
  * The app says what a pill or an acting link does (`onAct`): Show highlights and never moves the view (Q0044).
  */
-import katex from "katex";
-import "katex/dist/katex.min.css";
+import { useKatex } from "../katex-lazy.ts";
 import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { SessionClient, WikiAct, WikiBlock, WikiHistoryRow, WikiInfobox, WikiInline, WikiItem, WikiResult, WikiTab } from "@zhinu/core";
 
@@ -221,14 +220,16 @@ function Infobox({ box, follow, act }: { box: WikiInfobox; follow(to: string): v
 }
 
 function MathBlock({ tex }: { tex: string }) {
+  const katex = useKatex();
   const html = useMemo(() => {
+    if (!katex) return undefined;
     try {
       // Trust off (fixK6): a record's TeX gets no \href, \url or \html… (no links or classes out of the wiki); bounded macros and sizes.
       return katex.renderToString(tex, { displayMode: true, throwOnError: false, strict: "ignore", trust: false, maxExpand: 200, maxSize: 20 });
     } catch {
       return undefined;
     }
-  }, [tex]);
+  }, [katex, tex]);
   return html ? <div className="wiki-math" dangerouslySetInnerHTML={{ __html: html }} /> : <pre className="wiki-math">{tex}</pre>;
 }
 

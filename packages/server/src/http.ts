@@ -3,13 +3,14 @@
  * app (D0045): a small API for the offline in-browser mode and the local
  * user's name, plus (desktop) the built web app as static files.
  */
-import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync, statSync } from "node:fs";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import { extname, join, normalize } from "node:path";
 import { type DesignRoots, listDesigns } from "./designs.ts";
+import { gitUserName } from "./git-user.ts";
 import { attachSession, type HostOptions, isLocal, localHost } from "./index.ts";
 import { lan, trustedRemote } from "./lan.ts";
+import { handleAbout } from "./about.ts";
 import { handleLicences } from "./licenses.ts";
 import { qrSvg } from "@zhinu/core";
 import { isInside } from "@zhinu/kb-host";
@@ -51,17 +52,17 @@ export function handleApi(roots: DesignRoots, req: IncomingMessage, res: ServerR
       res.end(JSON.stringify({ name: "" }));
       return true;
     }
-    try {
-      name = execFileSync("git", ["config", "user.name"], { encoding: "utf8", timeout: 5000, windowsHide: true, stdio: ["ignore", "pipe", "ignore"] }).trim();
-    } catch {
-      /* no git */
-    }
-    res.setHeader("content-type", "application/json");
-    res.end(JSON.stringify({ name }));
+    void gitUserName().then((n) => {
+      name = n;
+      res.setHeader("content-type", "application/json");
+      res.end(JSON.stringify({ name }));
+    });
     return true;
   }
   // The licence list (batch 39 n3): About in both apps opens it, offline.
   if (handleLicences(url.pathname, res)) return true;
+  // Qixi's own licence and source (Q0056): About in both apps links them, offline.
+  if (handleAbout(url.pathname, res)) return true;
   if (url.pathname === "/api/designs") {
     res.setHeader("content-type", "application/json");
     res.end(JSON.stringify(listDesigns(roots).map(({ id, label, root }) => ({ id, label, root }))));

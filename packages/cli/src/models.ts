@@ -15,16 +15,9 @@ import { basename, resolve } from "node:path";
 import type { Actor } from "@zhinu/core";
 import { parseFootprint } from "@zhinu/kicad-io";
 import { cliFootprints, modelRecordHandlers } from "@zhinu/server/model-records";
+import { modelsUsage } from "./usage.ts";
 
-export const modelsUsage = [
-  "  zhinu models list|show <kb> [<Lib:Footprint>]           3D model records: source, URL, date, hash, checks, choice (D0425)",
-  "  zhinu models fetch <kb> <Lib:Footprint> [--tag 9.0.8] [--from auto|installed|fetch]   KiCad's 3D model, fetched when KiCad isn't installed (D0426)",
-  "  zhinu models add <kb> <Lib:Footprint> <file.step> --kind manufacturer|easyeda|kicad|zhinu-generator [--url …] [--note …]",
-  "  zhinu models generate <kb> <Lib:Footprint> [--value 1k] [--colour red] [--height mm] [--mpn …] [--reason …]   generate, record, check (and choose with --reason) a model (D0430)",
-  "  zhinu models check <kb> <Lib:Footprint> <model> [--footprint file.kicad_mod]   the model against the footprint's pads (D0428)",
-  "  zhinu models choose <kb> <Lib:Footprint> <model> --reason … [--differs …] [--mpn …]   which model, and why (D0427)",
-  "  zhinu models verify <kb> <Lib:Footprint> <model> verified|disputed --note …",
-].join("\n");
+export { modelsUsage };
 
 type Flags = { tag?: string; from?: string; kind?: string; url?: string; note?: string; reason?: string; differs?: string; mpn?: string; footprint?: string; json?: boolean; value?: string; colour?: string; height?: string };
 

@@ -36,7 +36,7 @@ export let fallback: ((video: HTMLVideoElement) => Promise<{ text: string; symbo
   c.height = Math.round(h * k);
   const ctx = c.getContext("2d", { willReadFrequently: true })!;
   ctx.drawImage(video, 0, 0, c.width, c.height);
-  return zxingDecode(ctx.getImageData(0, 0, c.width, c.height));
+  return await zxingDecode(ctx.getImageData(0, 0, c.width, c.height));
 };
 export function setFallback(f: typeof fallback) {
   fallback = f;

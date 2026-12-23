@@ -26,10 +26,25 @@
  * board outline. (FITTED: an alignment heuristic, not a KiCad rule.)
  */
 import type { Board } from "@zhinu/board";
-import type { Box3, StepPart } from "@qixi/step";
+import { decodeStepMesh, meshMagic, readStep, type Box3, type OcctResult, type StepPart } from "@qixi/step";
 import { boardBounds, footprintBody } from "./geometry.ts";
 
 export { loadOcct, readStep, stepParts, type Box3, type OcctMesh, type OcctNode, type OcctResult, type StepPart } from "@qixi/step";
+
+/**
+ * A model's bytes as the 3D views draw them (batch 41 m1, Niulang 0238): the server's mesh (`NLMESH2`, made once from the
+ * STEP with the same occt-import-js reading, so matching by name and position and the colours are as before), or a STEP
+ * (a file someone opened on the page, or a model the server couldn't mesh), read here with occt-import-js, which is
+ * downloaded only then.
+ */
+export async function readStepOrMesh(bytes: Uint8Array): Promise<OcctResult> {
+  if (meshMagic(bytes)) return decodeStepMesh(bytes).result;
+  stepReads.step++;
+  return readStep(bytes);
+}
+
+/** How many models the page read from a STEP itself (the fallback), for tests: 0 on a normal open. */
+export const stepReads = { step: 0 };
 
 export interface StepMatch {
   /** STEP → board transform: board.x = s.x + dx, board.y = -(s.y) + dy, z: board top at `top`. */

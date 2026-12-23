@@ -9,7 +9,7 @@ import { type BuildStep, type Engine, parseSketch, planeFrame, type Sketch, type
 import { JobRunner } from "@zhinu/server/jobs";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { freecadAvailable, freecadRun } from "./freecad-oracle.ts";
-import { wasmEngine } from "./index.ts";
+import { testEngine } from "./test-engine.ts";
 
 type P = [number, number];
 const xyAt = (z: number) => ({ origin: [0, 0, z] as Vec3, normal: [0, 0, 1] as Vec3, xDir: [1, 0, 0] as Vec3 });
@@ -99,7 +99,7 @@ describe.skipIf(!freecadAvailable())("batch 20 item D against FreeCAD 1.1.4", ()
   const runner = new JobRunner();
   let e: Engine;
   beforeAll(() => {
-    e = wasmEngine({ runner, name: "engine:more-features-freecad" });
+    e = testEngine({ runner, name: "engine:more-features-freecad" });
   });
   afterAll(() => e.close());
   for (const c of CASES) {

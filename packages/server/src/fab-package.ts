@@ -16,17 +16,15 @@
  * decimal zeros, alternate drill mode for ovals. Separate PTH / NPTH drill files are FITTED (the article
  * doesn't say; JLC reads both ways, and separate files say plainly which holes are plated).
  */
-import { execFile } from "node:child_process";
+import { runKicadCli } from "./kicad-cli.ts";
 import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync, mkdirSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
-import { promisify } from "node:util";
 import { boardFromLayout, importFabPackage, jlcAssembly, jlcReportText, type JlcAssembly, type Layout, padlessNote, type Technology, TECHNOLOGIES, techChecked, widenSilk, writeFabFiles } from "@zhinu/board";
 import { JLC_LIBRARY_LABEL, type JlcInfo } from "@zhinu/core";
 import { importKicadLayout } from "@zhinu/kicad-io";
 import { readZip, writeZip } from "./zip.ts";
 
-const run = promisify(execFile);
 
 export interface FabPackageOptions {
   /** Folder to write into (created). */
@@ -102,7 +100,7 @@ export function jlcLayers(copper: string[]): string[] {
 
 async function kicad(cli: string, args: string[]) {
   try {
-    await run(cli, args, { timeout: 120_000, maxBuffer: 16 << 20 });
+    await runKicadCli(args, { timeout: 120_000, maxBuffer: 16 << 20 }, cli);
   } catch (e) {
     const err = e as NodeJS.ErrnoException & { stderr?: string };
     if (err.code === "ENOENT") throw new Error("kicad-cli not found: install KiCad 9 (it plots the Gerbers and drill files)");

@@ -1,6 +1,7 @@
 {
   "name": "@zhinu/kb-host",
   "version": "0.0.0",
+  "license": "AGPL-3.0-or-later",
   "private": true,
   "type": "module",
   "description": "Node host for the knowledge base engine: walks a folder, keeps the index (D0108, D0109)",

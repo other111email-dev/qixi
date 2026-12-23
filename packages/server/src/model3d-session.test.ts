@@ -47,7 +47,7 @@ describe("footprint 3D models over the session", () => {
     expect(r.found).toBe(true);
     if (r.found) {
       expect(r.file).toBe(join(modelDir, "Test.3dshapes", "Boxy.step"));
-      expect(Buffer.from(r.base64, "base64").toString()).toBe("ISO-10303-21; boxy");
+      expect(Buffer.from(r.base64!, "base64").toString()).toBe("ISO-10303-21; boxy");
     }
   });
 

@@ -139,6 +139,7 @@ export function SessionMapView(props: SessionMapProps) {
       const now = performance.now();
       for (const p of pulses) glow.current.set(p.edge, now);
       tick((t) => t + 1);
+      fade.current();
     });
     return () => {
       alive = false;
@@ -148,16 +149,26 @@ export function SessionMapView(props: SessionMapProps) {
     };
   }, [src.client, src.mode]);
 
-  // Fade glows out.
+  // Fade glows out: a timer only while something glows (batch 41 p1: it ran every 120 ms while the map was open).
+  const fade = useRef<() => void>(() => undefined);
   useEffect(() => {
-    const id = setInterval(() => {
-      const now = performance.now();
-      let any = false;
-      for (const [k, t] of glow.current) if (now - t > GLOW_MS) glow.current.delete(k);
-      else any = true;
-      if (any) tick((t) => t + 1);
-    }, 120);
-    return () => clearInterval(id);
+    let id: ReturnType<typeof setInterval> | undefined;
+    const stop = () => {
+      if (id !== undefined) clearInterval(id);
+      id = undefined;
+    };
+    fade.current = () => {
+      if (id !== undefined) return;
+      id = setInterval(() => {
+        const now = performance.now();
+        let any = false;
+        for (const [k, t] of glow.current) if (now - t > GLOW_MS) glow.current.delete(k);
+        else any = true;
+        tick((t) => t + 1);
+        if (!any) stop();
+      }, 120);
+    };
+    return stop;
   }, []);
 
   const map = useMemo(() => (src.mode === "live" ? live : src.mode === "offline" ? offlineMap(src.me?.id, props.app) : null), [src.mode, live, src.me?.id, props.app]);

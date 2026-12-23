@@ -6,6 +6,7 @@
 import { createServer, type Server } from "node:http";
 import { expect, type Page, test } from "@playwright/test";
 import { type Actor, connectSession } from "@zhinu/core";
+import { pageSettled } from "./settled.ts";
 
 const PORT = Number(process.env.NIULANG_E2E_PORT ?? 5203);
 const RPC = `ws://localhost:${PORT}/rpc`;
@@ -57,6 +58,8 @@ test("Niulang's chat comes back after a reload, and is in ☰ naming the item it
   await ask(page, "Does the board fit at P5?");
 
   await page.reload();
+  // chat.history waits for the assembly's 3D view to be drawn (batch 41 v1); under load that was over 5 s (fx6).
+  await pageSettled(page);
   await expect(chat.locator(".msg-user")).toHaveText(["Does the board fit at P5?"]);
   await page.getByRole("button", { name: "Chats", exact: true }).click();
   const list = page.getByRole("complementary", { name: "Chats" });

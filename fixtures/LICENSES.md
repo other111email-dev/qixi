@@ -2,7 +2,9 @@
 
 `fixtures/` holds test data. Most of it is made by the project's own scripts or written by the project's agents and tests, and is made up for testing. This file says, for each folder, where its content came from and under what terms.
 
-"Project-made" means the project wrote it (by hand, by a build script, or by running Qixi itself). It falls under Qixi's own licence, which is not decided yet.
+"Project-made" means the project wrote it (by hand, by a build script, or by running Qixi itself). It falls under Qixi's own licence, AGPL-3.0-or-later ([LICENSE](../LICENSE), [NOTICE.md](../NOTICE.md)).
+
+The public release leaves out two fixture folders that nothing in the code or tests reads: the USB hub dry run (`hub/`, with its JLC parts list and its TLV733P datasheet reading) and the porting evaluation picture (`porting/`). The release is kept to what Qixi and its tests need.
 
 Items that were marked **UNVERIFIED** were checked by an agent (claude-opus-5-5, 2026-12-16) against the files and their git history. These findings are not yet reviewed by a person. Items marked **NEEDS A PERSON** are still open, with the exact question.
 
@@ -10,10 +12,10 @@ Items that were marked **UNVERIFIED** were checked by an agent (claude-opus-5-5,
 
 | What | Where | Licence or status |
 |---|---|---|
-| KiCad library symbols embedded in test schematics | `kicad/`, `hub/kicad/`, `v25-walkthrough/kicad/`, and Zhinü copies of these designs in other folders | CC-BY-SA 4.0 with KiCad's design exception |
+| KiCad library symbols embedded in test schematics | `kicad/`, `v25-walkthrough/kicad/`, and Zhinü copies of these designs in other folders | CC-BY-SA 4.0 with KiCad's design exception |
 | Footprints named after KiCad library footprints | `board/`, `footprints/` (hand-written for tests); `led/…/exports/layout/` and its Gerbers (copied from KiCad's library) | `board/`, `footprints/`: project-made. `led/`: CC-BY-SA 4.0 with KiCad's design exception (see below) |
-| JLC / LCSC part rows | `hub/jlc-parts-agent-list.csv`, `led/workspace/libraries/jlc/`, `parts/jlc-small.csv` | Facts from JLC's public parts list (8 + 9 rows, 3 cells); **NEEDS A PERSON** for JLC's site terms (see below) |
-| Datasheet extracts | `hub/workspace/common/datasheets/TLV733P/`, `datasheets/gl55-kb17/` | Facts and one-line quotes from makers' datasheets; low risk, attribution line added (see below) |
+| JLC / LCSC part rows | `led/workspace/libraries/jlc/`, `parts/jlc-small.csv` | Facts from JLC's public parts list (a short list and 3 cells); **NEEDS A PERSON** for JLC's site terms (see below) |
+| Datasheet extracts | `datasheets/gl55-kb17/` | Facts and one-line quotes from makers' datasheets; low risk, attribution line added (see below) |
 | Makers' datasheet PDFs | none | Not in the repository |
 | KiCad demo designs | none | Read where KiCad installs them, never copied |
 
@@ -45,13 +47,6 @@ A divider design with a hand-built debug tree, written by `debug/build.ts` in Zh
 ### `footprints/`
 `Zhinu_Test.pretty/`: five footprints (`C_0402_Test`, `R_0603_Test`, `SOT-23-5_Test`, `SOT-23_Test`, `USB_C_Power_Test`) written for the footprint tests. Project-made. Checked 2026-12-16: added in commit `e909421e` (2026-11-22). Each file says `(generator "zhinu-fixture")` and "Made-up … test fixture" in its `descr`, and has its own names (`*_Test`), 11–19 lines, and simple `fp_rect` outlines. Not copied from KiCad's library.
 
-### `hub/`
-A dry-run USB hub design, kept as a whole knowledge base, made by an agent driving Qixi.
-- `kicad/usb-hub-dry-run.kicad_sch` embeds symbols from KiCad's libraries (`Device:R`, `Device:C`, `Connector:USB_A`, `Power_Protection:USBLC6-2SC6`, `power:*` and others): CC-BY-SA 4.0 with KiCad's design exception. The rest of the design is project-made.
-- `workspace/common/datasheets/TLV733P/TLV733P.datasheet.json`: a reading of Texas Instruments' TLV733P LDO datasheet (literature number SBVS235, revision C): the pin table, electrical characteristics and short quoted sentences such as pin descriptions. The PDF is not included. Checked 2026-12-16: 6 pin rows, 36 characteristic rows (values with parameter and condition labels), one package outline (dimensions) and 0 figures. The only prose is three one-line pin descriptions. Facts, with a very small functional quote; low risk. **ACTION** (courtesy): add "Values read from TI TLV733P datasheet SBVS235C (July 2019), © Texas Instruments". **Done** (batch 39 n3): the reading's `attribution` field. **NEEDS A PERSON**: before the public release, keep the three pin descriptions verbatim or reword them.
-- `ZQ2404` (datasheet, symbol, footprint, PDF): a made-up part from `datasheets/build.ts`. Project-made.
-- `jlc-parts-agent-list.csv`: 8 rows from JLC's public parts list (LCSC number, maker's part number, package, maker, a one-line description, basic or extended). Facts: each row names a real part and its catalogue number; the descriptions are short and functional. Individual facts are not protected. EU database right protects only a substantial part of a database, and 8 rows out of JLC's hundreds of thousands are not one. **NEEDS A PERSON**: whether JLC's / LCSC's website terms of use (a contract, not copyright) forbid reusing rows. They were not checked: a person should read https://jlcpcb.com's terms before the public release. Low risk; the fix if needed is to replace the descriptions with the project's own words.
-
 ### `ic-design/`
 Scripts that generate a large IC-like design on demand. Nothing generated is committed. Project-made.
 
@@ -59,8 +54,8 @@ Scripts that generate a large IC-like design on demand. Nothing generated is com
 Small KiCad test designs (`rc_filter`, `buses`, `opamp_units`, `sim_tube`, …) with the nets each is meant to have (`expected.json`). Written by `kicad/build.ts`. The designs are project-made, but each schematic embeds copies of the symbols it uses, taken from the KiCad symbol libraries installed on the machine that ran the build (`Device:R`, `Device:C`, `Valve:ECC81`, `power:GND`, …). Those symbols are under CC-BY-SA 4.0 with KiCad's design exception, which allows them to be used in designs under any licence.
 
 ### `led/`
-A second dry run: a USB-powered LED, as the workspace was left (design, routed board, exports, JLC fab package, Gerbers) plus a transcript of the agent's tool calls. Made by an agent driving Qixi. Project-made, except:
-- `workspace/libraries/jlc/cells/`: three part cells built from JLC / LCSC parts-list rows (a USB-C receptacle, a 1 kΩ resistor, a red LED). Facts. JLC's terms: **NEEDS A PERSON**, as for `hub/`.
+A dry run, kept because tests and the agent evaluation read it: a USB-powered LED, as the workspace was left (design, routed board, exports, JLC fab package, Gerbers) plus a transcript of the agent's tool calls. Made by an agent driving Qixi. Project-made, except:
+- `workspace/libraries/jlc/cells/`: three part cells built from JLC / LCSC parts-list rows (a USB-C receptacle, a 1 kΩ resistor, a red LED). Facts. JLC's terms: **NEEDS A PERSON**: whether JLC's / LCSC's website terms of use (a contract, not copyright) forbid reusing rows. Individual facts are not protected, and a few rows out of JLC's hundreds of thousands are not a substantial part of the database; a person should read https://jlcpcb.com's terms. Low risk; the fix if needed is to replace the descriptions with the project's own words.
 - `…/exports/layout/usb-led.kicad_pcb` and the Gerbers in the fab package: the board as Zhinü exported it. Its footprints carry KiCad library names (`Connector_USB:USB_C_Receptacle_GCT_USB4125-xx-x_6P_TopMnt_Horizontal`, `LED_SMD:LED_0603_1608Metric`, `Resistor_SMD:R_0603_1608Metric`). Checked 2026-12-16: **the geometry came from KiCad's footprint library.** Zhinü reads footprints from the person's KiCad install by default (`packages/server/src/footprints.ts`). Every pad of the USB-C footprint matches `Connector_USB.pretty/USB_C_Receptacle_GCT_USB4125-xx-x_6P_TopMnt_Horizontal.kicad_mod` in KiCad 9 exactly, and it carries KiCad's "PCB Edge" text. So these footprints, and the Gerbers made from them, are CC-BY-SA 4.0 with KiCad's design exception. The exception waives article 3 (attribution and share-alike) for designs and "any generated files which use data provided as part of the Licensed Material" (https://www.kicad.org/libraries/license/). A test design like this one may be redistributed under any licence. Nothing to change. Optional: a line naming KiCad's libraries as the source.
 
 ### `libraries/`
@@ -75,10 +70,7 @@ A second dry run: a USB-powered LED, as the workspace was left (design, routed b
 A made-up wiring drawing in the style of an old vehicle manual, drawn by `paper-schematic/build.ts`, with the reading an image model would give of it. Invented for the test, not copied from any manual. Project-made.
 
 ### `parts/`
-`jlc-small.csv`: a short parts list in the column layout of JLC's parts spreadsheet. The LCSC numbers, part numbers and descriptions follow real parts; prices and stock are made up. Facts plus made-up values. JLC's terms: **NEEDS A PERSON**, as for `hub/`.
-
-### `porting/`
-A "hand-drawn" schematic picture drawn by `porting/build.ts` (wobbly strokes made by code, not traced from anything) and its true netlist. Project-made.
+`jlc-small.csv`: a short parts list in the column layout of JLC's parts spreadsheet. The LCSC numbers, part numbers and descriptions follow real parts; prices and stock are made up. Facts plus made-up values. JLC's terms: **NEEDS A PERSON**, as for `led/`.
 
 ### `sim-models/`
 Behavioural Verilog-A models of a 1N4148 diode, a 16 MHz crystal and an AMS1117-3.3 regulator, written by an AI agent from the parts' published characteristics as examples. The part numbers name real parts; the model code is project-made. Not makers' models.

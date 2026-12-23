@@ -81,6 +81,8 @@ export interface HostAddon {
   chatHome?: (connection: string) => { dir: string; id: string; label: string } | undefined;
   /** A connection closed: forget what it showed (D0290). */
   closed?: (connection: string) => void;
+  /** The session closed: stop what the add-on started (its worker threads, Qixi Q0054). */
+  stop?: () => void | Promise<void>;
   /**
    * The role capability each method needs (D0069), like the session's own methods; unlisted methods need none
    * beyond being connected (reads). Writes should say "edit_design" or "annotate". Added by D0225.

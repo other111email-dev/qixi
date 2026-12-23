@@ -243,8 +243,11 @@ export interface ChatStatus {
   config: ChatConfig;
   /** Credentials in the environment ("env"); otherwise only an `ant auth login` profile can work. */
   anthropic: { credentials: "env" | "profile-or-none" };
-  /** The Claude Code CLI: installed, and signed in. */
-  claudeCode: { installed: boolean; loggedIn: boolean; version?: string };
+  /**
+   * The Claude Code CLI: installed, and signed in. `chat.status` answers from the last check and never waits for one
+   * (Qixi Q0054); `checking` (optional, additive) says a check is running now, so a form may ask again shortly.
+   */
+  claudeCode: { installed: boolean; loggedIn: boolean; version?: string; checking?: boolean };
   /** The configured OpenAI-compatible server: reachable, and its models. */
   local: { ok: boolean; models: string[]; error?: string };
   /** Who the chat agent acts as, once configured. */
@@ -852,7 +855,12 @@ export interface Methods extends SimMethods, PythonMethods, DatasheetMethods, Mo
    * Batch 22 H1 (D0426, optional both ways): a KiCad library model fetched into the workspace is found there too, and
    * `record` is its model record's line; not found but in KiCad's library, `fetchable` says so (models3d.fetchKicad).
    */
-  "footprint.model": { params: { path: string }; result: { found: true; file: string; base64: string; record?: { id: string; footprint: string; line: string; level: string } } | { found: false; reason: string; tried: string[]; fetchable?: { library: string; name: string; tag: string } } };
+  /**
+   * `mesh` (batch 41 m1, Niulang 0238; additive): answer the model's mesh (`NLMESH2`, @qixi/step mesh-file.ts, made on
+   * the server once) in `mesh` instead of the STEP in `base64`, so the page never reads a STEP (occt-import-js). A
+   * model that couldn't be meshed (not a STEP, unreadable) still comes as `base64`.
+   */
+  "footprint.model": { params: { path: string; mesh?: boolean }; result: { found: true; file: string; base64?: string; mesh?: string; record?: { id: string; footprint: string; line: string; level: string } } | { found: false; reason: string; tried: string[]; fetchable?: { library: string; name: string; tag: string } } };
   "footprint.check": { params: { refs?: string[] }; result: { available: boolean; parts: FootprintCheck[] } };
   /** Voice input on this machine (D0036): is it set up? */
   "voice.status": { params: Record<string, never>; result: VoiceStatus };
@@ -1046,7 +1054,8 @@ export interface Methods extends SimMethods, PythonMethods, DatasheetMethods, Mo
   "layout.fab.get": { params: Record<string, never>; result: FabFilesResult | null };
   "layout.placement.plan": { params: { sketch?: string; /** Only these shapes of the whiteboard (D0142): the board regions someone selected. */ shapes?: string[] }; result: { sketch: string; placed: number; unplaced: number; text: string } };
   /** The whole-board STEP that goes with the design's board, base64 (can be several MB). */
-  "layout.step": { params: Record<string, never>; result: { name: string; base64: string } | null };
+  /** `mesh` (batch 41 m1, additive): the board STEP's mesh in `mesh` (as footprint.model), else the STEP in `base64`. */
+  "layout.step": { params: { mesh?: boolean }; result: { name: string; base64?: string; mesh?: string } | null };
   /** Attach a board to the open design: .kicad_pcb, a fab package, board JSON, optionally a STEP (saved in its board/ folder). */
   "layout.attach": { params: { files: { name: string; base64: string }[] }; result: DesignBoard };
   "chat.status": { params: Record<string, never>; result: ChatStatus };

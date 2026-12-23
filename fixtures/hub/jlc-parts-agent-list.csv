@@ -1,9 +1,0 @@
-LCSC Part,MFR.Part,Package,Manufacturer,Library Type,Description
-C25804,0603WAF1002T5E,0603,UNI-ROYAL(Uniroyal Elec),Basic,10kΩ ±1% 100mW 0603 thick film resistor
-C21190,0603WAF1001T5E,0603,UNI-ROYAL(Uniroyal Elec),Basic,1kΩ ±1% 100mW 0603 thick film resistor
-C23186,0603WAF5101T5E,0603,UNI-ROYAL(Uniroyal Elec),Basic,5.1kΩ ±1% 100mW 0603 thick film resistor
-C14663,CL10B104KB8NNNC,0603,Samsung Electro-Mechanics,Basic,100nF ±10% 50V X7R 0603 MLCC
-C15849,CL10A105KB8NNNC,0603,Samsung Electro-Mechanics,Basic,1uF ±10% 50V X5R 0603 MLCC
-C15850,CL21A106KAYNNNE,0805,Samsung Electro-Mechanics,Basic,10uF ±10% 25V X5R 0805 MLCC
-C9002,X322512MSB4SI,SMD3225-4P,Yangxing Tech,Basic,12MHz ±20ppm 20pF SMD3225-4P crystal
-C165948,TYPE-C-31-M-12,SMD,Korean Hroparts Elec,Extended,USB Type-C 16-pin receptacle (USB 2.0)

@@ -2,13 +2,13 @@
 
 Niulang ("nyoh-lahng", the cowherd) is the mechanical CAD tool of the 七夕 Qixi suite, the companion to [织女 Zhinü](../../README.md). Zhinü handles the schematics and boards; Niulang handles the parts, enclosures and assemblies they go in. Both work on the same knowledge base, so one product folder holds the schematic, the board, the enclosure, the cables and the reasons behind each.
 
-**Status: early alpha.** Niulang is younger than Zhinü. It models real parts and assemblies, but expect gaps, and expect its file formats to change (each change comes with a migration).
+**Status: beta (part of Qixi 0.2.0-beta.1).** Niulang is younger than Zhinü. It models real parts and assemblies, but expect gaps, and expect its file formats to change (each change comes with a migration).
 
 ## What it does today
 
 **Parts**
 - Sketches with a constraint solver (Niulang's own), dimensions that can be driven by named parameters, and text.
-- Features on exact B-rep geometry (OpenCascade in WebAssembly, run in a worker): pad, pocket, revolve, hole, fillet, chamfer, pattern, mirror, shell, draft, rib, loft, sweep, thicken, split, booleans, and surfaces (extrude, revolve). Parts can have several bodies.
+- Features on exact B-rep geometry (OpenCascade, run in a worker: a native build on Linux, WebAssembly elsewhere): pad, pocket, revolve, hole, fillet, chamfer, pattern, mirror, shell, draft, rib, loft, sweep, thicken, split, booleans, and surfaces (extrude, revolve). Parts can have several bodies.
 - A feature tree with edit, suppress, reorder, roll back and recompute; direct edits (push and pull a face) recorded in the history, on Niulang's parts and on imported STEP files alike.
 - **Named references**: faces and edges you name ("lid inner face") are found again after an edit or a new STEP file, so knowledge stays attached to the right place. Knowledge never points at face numbers.
 - Draw to model: draw a closed shape on a face and an arrow out of it (or into it) and Niulang reads it as a pad (or a pocket), by code, with no model needed. You choose what to keep.
@@ -58,7 +58,7 @@ pnpm niulang across "$kb" ecc83-in-enclosure P5    # what sits on the other side
 
 `pnpm --filter @niulang/app dev` starts Niulang alone on port 5183, for working on its pages. Without `ZHINU_KB` it opens `fixtures/niulang/ecc83-kb` and writes into it, so set `ZHINU_KB` to a copy.
 
-See [ALPHA.md](../../ALPHA.md) for installing, connecting an AI and sending feedback.
+See [INSTALL.md](../../INSTALL.md) for installing, connecting an AI and sending feedback.
 
 ## Letting your AI drive it
 

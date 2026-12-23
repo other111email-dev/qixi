@@ -24,7 +24,7 @@ import { frameBox, useBoardMarkers, type ViewHandle } from "./Board2D.tsx";
 import { boardBounds, hitTest, type Hit } from "./geometry.ts";
 import { boardObjects, createScene, disposeGroup, fitCamera, stepMeshes, type Scene3D } from "./scene3d.ts";
 import { chosenModels, loadModel, type ModelsState } from "./models3d.ts";
-import { matchStep, readStep, stepParts, type StepMatch } from "./step.ts";
+import { matchStep, readStepOrMesh, stepParts, type StepMatch } from "./step.ts";
 
 interface Props {
   board: Board;
@@ -238,7 +238,7 @@ export function Board3D({ board, side, highlight, background, highlightColor, us
     }
     let cancelled = false;
     onStep?.({ loading: true });
-    readStep(step.data)
+    readStepOrMesh(step.data)
       .then((r) => {
         if (cancelled) return;
         const match = matchStep(board, stepParts(r));

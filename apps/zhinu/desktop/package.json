@@ -1,6 +1,7 @@
 {
   "name": "@zhinu/desktop",
   "version": "0.0.0",
+  "license": "AGPL-3.0-or-later",
   "private": true,
   "type": "module",
   "description": "Zhin\u00fc desktop app (Electron, D0020, D0045): the web app in its own window, with the session server running inside",

@@ -23,6 +23,8 @@ export interface Helper {
   /** Its name, for the label people and screen readers get. */
   name: string;
   draw(g: CanvasRenderingContext2D, f: HelperFrame, animate: boolean): void;
+  /** How long (ms from `f.t`) its drawing stays the same; without it, it's drawn on every frame (batch 41 p1). */
+  changesIn?(f: HelperFrame, animate: boolean): number;
 }
 
 export interface Character {
@@ -48,5 +50,10 @@ export interface Character {
   settingsHint: string;
   /** Draws the companion on its canvas (CW × CH sprite pixels, scene.ts). */
   draw(g: CanvasRenderingContext2D, h: Her, animate: boolean): void;
+  /**
+   * How long (ms from `h.t`) the drawing stays the same if nothing else changes (scene.ts herChangesIn): the
+   * companion draws again only then (batch 41 p1, F19). Without it, it's drawn on every frame.
+   */
+  changesIn?(h: Her, animate: boolean): number;
   helper?: Helper;
 }

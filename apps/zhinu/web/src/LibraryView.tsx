@@ -40,14 +40,14 @@
 import { DatasheetRecords } from "./DatasheetRecords.tsx";
 import { CellModel3D, FootprintModel3D } from "./CellModel3D.tsx";
 import { openCellWindow } from "./ItemsPanel.tsx";
-import { cellDefaultPackage, cellPackages, GENERIC_LIBRARY, PACKAGE_PARAM, KICAD_LIBRARY, withInstalled, NPORT_CELL, type ReconfigureResult, type CellSummary, type PartBinding, kindOf, type LibraryCell, type LibraryInfo, librariesOf, genericSimWords, normalizeStack, parametricCell, styledSymbol, type PartKind, type SearchKind, type BindResult, type SessionClient, type TestbenchListing } from "@zhinu/core";
+import { cellDefaultPackage, cellPackages, GENERIC_LIBRARY, PACKAGE_PARAM, KICAD_LIBRARY, withInstalled, NPORT_CELL, type ReconfigureResult, type CellSummary,  type LibraryCell, type LibraryInfo, librariesOf, genericSimWords, normalizeStack, parametricCell, styledSymbol, type PartKind, type BindResult, type SessionClient, type TestbenchListing } from "@zhinu/core";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { stackEdits } from "./library-stack.ts";
 import { StackTools } from "./LibraryStack.tsx";
 import { reveal } from "./reveal.ts";
 import { askInChat } from "./ask-about.tsx";
 import { type AddRequest, AddToLibraryForm, NewLibraryForm } from "./LibraryAuthor.tsx";
-import { openSymbolEditor } from "./symbol-editor/SymbolEditorWindow.tsx";
+import { openSymbolEditor } from "./symbol-editor/open.ts";
 import { NPortEditor, nportParameters, nportPreview, type NPortValue, rowsOfPorts } from "./NPortEditor.tsx";
 import { useZhinu } from "./context.tsx";
 import { GenericStyleChips, useGenericStyle } from "./GenericStyleChips.tsx";
@@ -55,7 +55,7 @@ import { FootprintBox, PlacedPartViews, placedPart, placedPartByRef, SymbolDrawi
 import { FootprintView } from "./FootprintView.tsx";
 import { CellFacts, CellInputs, footprintCaption, LibraryFrame, MaskFacts, maskedPlaceNote, ModelNotReported, useCellOutput, useMasks, usePoint } from "@qixi/workbench";
 import { showOnSchematic } from "./show.ts";
-import { openKnowledge } from "./KnowledgePanel.tsx";
+import { openKnowledge } from "./knowledge-open.ts";
 import { openDatasheet, openTab } from "./workbench/tabs.ts";
 
 export { type LibraryRequest, openLibrary } from "./library-open.ts";
@@ -68,29 +68,8 @@ const KIND_NAME: Record<PartKind, string> = {
   power: "Power symbols", nport: "N-port blocks", ic: "ICs", module: "Modules", other: "Other",
 };
 
-/**
- * The library actions on a placed part's card (InfoPanel's part line), kept here so the card changes by one
- * line: Edit block… for an n-port block (D0232), Edit symbol… for a part from one of your libraries (D0233),
- * Save as a cell… (D0231).
- */
-export function libraryActions(client: unknown, partId: string | undefined, ref: string, binding: PartBinding | undefined): ReactNode[] {
-  if (!client || !partId) return [];
-  return [
-    binding?.library === GENERIC_LIBRARY && binding.cell === NPORT_CELL && <button key="edit-block" className="link" onClick={() => openLibrary({ edit: ref })} title="Its name, pins (rename, add, remove, reorder) and model; wires on pins that stay follow them (D0232)">Edit block…</button>,
-    binding && binding.library !== GENERIC_LIBRARY && <button key="edit-symbol" className="link" onClick={() => openSymbolEditor({ part: ref })} title={`Edit ${binding.library}:${binding.cell}'s symbol in the symbol editor, then update the parts that use it (D0233)`}>Edit symbol…</button>,
-    <button key="save-cell" className="link" onClick={() => openLibrary({ add: { part: ref } })} title="Save this part as a cell of one of your libraries: its symbol, footprint, value, MPN and model (D0231)">Save as a cell…</button>,
-  ];
-}
-
-/** A placed part's kind (part-kind.ts, D0209) as a library category, where there is one. */
-const FROM_SEARCH: Partial<Record<SearchKind, PartKind>> = {
-  resistor: "resistor", capacitor: "capacitor", inductor: "inductor", diode: "diode", led: "led", connector: "connector",
-  switch: "switch", fuse: "fuse", crystal: "crystal", power: "power", ic: "ic",
-};
-export const categoryOfPart = (p: { libId?: string; reference?: string }): PartKind | undefined => {
-  const k = kindOf(p);
-  return k ? FROM_SEARCH[k] : undefined;
-};
+export { categoryOfPart, libraryActions } from "./library-actions.tsx";
+import { categoryOfPart } from "./library-actions.tsx";
 
 /** R, C and L need no Sim fields: the simulator takes them from the value (KiCad 9 eeschema/sim/sim_model.cpp, SIM_MODEL::InferSimModel). */
 /** One model entry in words (Qixi Q0020): level, language, where it came from, its last checks, a link. */

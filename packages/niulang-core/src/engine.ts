@@ -34,6 +34,16 @@ export interface EngineInfo {
   build: string;
   /** OCCT version the build is made from, e.g. "8.0". */
   occt?: string;
+  /**
+   * The messages this engine answers, when it answers only some (batch 41 o1, Niulang 0239: the native worker while
+   * its port is partial; additive, an engine without it answers every message). The host sends it only these.
+   */
+  methods?: string[];
+  /**
+   * The build steps (`BuildStep` ops) this engine builds, when it builds only some (batch 41 o2, Niulang 0239; additive):
+   * the host sends it a build only when every step's op is in this list.
+   */
+  buildOps?: string[];
 }
 
 /**
@@ -216,6 +226,8 @@ export interface Engine {
   call<M extends EngineMethod>(method: M, params: EngineMethods[M]["params"], opts?: { by?: string; label?: string; timeoutMs?: number; onProgress?: (p: { fraction?: number; text?: string }) => void }): Promise<EngineMethods[M]["result"]>;
   /** Stop the worker (it starts again on the next call). */
   close(): void;
+  /** Stop it only if no call is running; true when stopped (Qixi Q0055: Niulang's helpers stop after a long idle). */
+  closeIfIdle?(): boolean;
 }
 
 /**

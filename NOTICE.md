@@ -1,0 +1,62 @@
+# Qixi: copyright and licence
+
+七夕 Qixi (织女 Zhinü and 牛郎 Niulang)
+
+Copyright (C) 2026 Ben <370136257+other111email-dev@users.noreply.github.com>
+
+This program is free software: you can redistribute it and/or modify
+it under the terms of the GNU Affero General Public License as published
+by the Free Software Foundation, either version 3 of the License, or
+(at your option) any later version.
+
+This program is distributed in the hope that it will be useful,
+but WITHOUT ANY WARRANTY; without even the implied warranty of
+MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+GNU Affero General Public License for more details.
+
+You should have received a copy of the GNU Affero General Public License
+along with this program.  If not, see <https://www.gnu.org/licenses/>.
+
+The licence text is in [LICENSE](LICENSE). SPDX: `AGPL-3.0-or-later`.
+
+In plain words: you can use Qixi for anything, including designing products for your employer or your own company, and owe nothing. If you give a changed Qixi to others, or let others use a changed Qixi over a network, you must offer them its source under the same licence. Settings → About in both apps links the source of the copy you run.
+
+## Your designs are yours
+
+What you make with Qixi is yours, under whatever terms you choose: schematics, boards, mechanical parts and assemblies, drawings, knowledge bases (cells, knowledge, chats, notes), simulations, exports (KiCad, STEP, DXF, PDF, netlists, SPICE decks) and fab files. Qixi's licence does not cover them, in the same way KiCad's licence does not cover the boards people design with KiCad.
+
+Where Qixi itself puts content of its own into your designs, that content is under CC0-1.0 (next section), so it puts no conditions on your designs either.
+
+## Content Qixi copies into your designs: CC0-1.0
+
+The content below is what Qixi copies, or writes as text and data, into a person's knowledge base or designs. To the extent possible under law, its author has waived all copyright and related rights to it under **CC0 1.0 Universal** ([licenses/CC0-1.0.txt](licenses/CC0-1.0.txt), <https://creativecommons.org/publicdomain/zero/1.0/legalcode>). Where it is a table or text inside a program file, the waiver covers that content as it lands in your knowledge base or design; the program code around it stays AGPL-3.0-or-later.
+
+**Files copied whole**
+
+- `packages/board/src/layout/technologies/jlc-2layer-1.6mm/technology.json`, `jlc-2layer-1.6mm-2oz/`, `jlc-4layer-1.6mm/`, `jlc-6layer-1.6mm/` and `jlccnc-sheet-metal/technology.json`: the fab technology files `zhinu tech seed` copies into a knowledge base's `technologies/` (the numbers are facts from the fabs' public capability pages).
+
+**Text and data written into a knowledge base**
+
+- A new knowledge base's files (`_kb/kb.json`, `_kb/README.md`, `_kb/ownership.md`, AGENTS.md part, READMEs, `.gitignore`, `.gitattributes`, the default knowledge vocabulary): `packages/kb/src/config.ts`, `kb-files.ts`, `layout.ts`, `cell-paths.ts`, `jsonl.ts`, `knowledge.ts`.
+- The testbenches README: `packages/kb/src/testbench.ts`. README text written by knowledge base migrations: `packages/kb-host/src/kb-v*.ts`, `packages/kb-host/src/libraries-technologies-v6.ts`.
+- Technology READMEs written when seeding: `packages/kb/src/technology-layout.ts`.
+- The default parts policy (`_kb/parts-policy.json`): `packages/core/src/parts-policy.ts`.
+- The fault catalogue's modes and shares, as they go into fault and FMEA rows: `packages/core/src/fault-catalogue.ts`.
+
+**Content placed into designs, libraries and exports**
+
+- Qixi's generic library (symbols, pinouts and model entries embedded in a design when placed): `packages/core/src/generic-library.ts`, `generic-sim.ts`, `generic-logic.ts`.
+- Block templates expanded into schematic parts: `packages/core/src/block-templates.ts`.
+- Stand-in simulation models and the model templates fitted into a model library: `packages/core/src/sim-standins.ts`, `packages/core/src/model-fit.ts`.
+- What the generators write into library cells: footprints (`packages/core/src/land-pattern.ts`), symbols (`symbol-gen.ts`), 3D models and their dot font (`model-gen.ts`, `model-gen-font.ts`), n-port blocks and connectors (`generators.ts`).
+- Standard hardware geometry built into assemblies: `packages/core/src/fasteners.ts`, `packages/niulang-core/src/holes.ts`.
+- The drawing frame and title block in drawing exports: `packages/niulang-core/src/drawing.ts`.
+
+## Third-party content keeps its own licence
+
+Some content Qixi copies into designs is not Qixi's own and keeps its licence; [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md) and [licenses/](licenses/) have the details. In particular:
+
+- `packages/board/src/layout/technologies/gf180mcu/technology.json`: layer numbers and design rules from GlobalFoundries' GF180MCU PDK, Copyright 2022 GlobalFoundries PDK Authors, Apache-2.0 ([licenses/GF180MCU-Apache-2.0.txt](licenses/GF180MCU-Apache-2.0.txt)).
+- Fonts in `packages/niulang-core/fonts/`: a subset of Droid Sans Fallback (Apache-2.0) is embedded in exported PDFs; Liberation Sans 2 (SIL OFL-1.1) outlines become sketch text geometry. Both licences allow this in your documents and parts.
+- KiCad's symbols, footprints and 3D models are not shipped with Qixi: they come from your own KiCad install (CC-BY-SA 4.0 with KiCad's exception for designs).
+- The dependencies Qixi runs on (npm packages, ngspice, Open CASCADE Technology and others) are listed with their licences in THIRD-PARTY-NOTICES.md.

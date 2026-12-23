@@ -4,6 +4,10 @@
 # Sources (release/overlay/THIRD-PARTY-NOTICES.md sections 2 and 3, LGPL-2.1 section 6):
 #   ngspice-47.tar.gz                               ngspice 47 as released (checked against the pinned sha256)
 #   OCCT-7.6.1-d2abb6d-src.tar.gz                   OpenCASCADE at commit d2abb6d (7.6.1), the one occt-import-js 0.0.23 builds
+#   OCCT-8.0.1-b8f597c-src.tar.gz                   OpenCASCADE 8.0.1 (tag V8_0_1), GitHub's archive of that commit as is (checked
+#                                                   against the pinned sha256): the source of the native engine worker in the
+#                                                   Linux Setup (packages/niulang-engine/native/build-occt.sh downloads the same
+#                                                   file) and of replicad-opencascadejs 1.2.1's wasm (batch 41 o1, batch 42 r1)
 #   occt-import-js-0.0.23-src.tar.gz                occt-import-js at its 0.0.23 tag, with its OCCT submodule
 #   replicad-5e4ad9b-src.tar.gz                     replicad at 5e4ad9b, the commit replicad-opencascadejs 1.2.1 was built from
 #   opencascade.js-<ref>-src.tar.gz                 only when opencascadejs_ref is given: the opencascade.js (and its OCCT)
@@ -13,9 +17,13 @@
 # Everything goes straight to a DRAFT release (tag v<version>, nothing public until a person presses Publish on GitHub),
 # never through run artifacts (batch 40 g1): GitHub Free has 500 MB of artifact storage and four Setups are ~900 MB.
 #   1. draft     makes the draft (or takes this commit's own earlier draft of that version) before anything is built
-#   2. setup     setup.yml with release_tag: each Setup uploaded to the draft after its smoke check passed
+#   2. setup     setup.yml with release_tag: each Setup uploaded to the draft after its smoke check passed; `systems`
+#                picks which (batch 42 r1: the beta's Linux AppImage is built on the maintainer's laptop, since only that
+#                one carries the native OCCT engine, and uploaded to the same draft by hand: `gh release upload v<version>
+#                Qixi-Setup-<version>-linux-x64.AppImage`; release/README.md step 6)
 #      sources   the source archives and SOURCES.txt, uploaded to the draft
-#   3. finish    downloads the draft's files, checks all four Setups and the sources are there, adds SHA256SUMS.txt.
+#   3. finish    downloads the draft's files, checks all four Setups and the sources are there (whichever way each got
+#                there: built by this run or uploaded by hand), adds SHA256SUMS.txt.
 #                If a system or the sources failed, the draft keeps what it has, gets no SHA256SUMS.txt, and the run
 #                fails naming what is missing. Re-running the failed jobs (same run) fills it in and re-runs finish.
 # Only the jobs that write to the draft have contents: write, and in them only the upload steps see the token.
@@ -32,10 +40,14 @@ on:
         description: "Version (empty = the first heading of RELEASE-NOTES.md)"
         required: false
         default: ""
-      opencascadejs_ref:
-        description: "opencascade.js commit (full 40-digit id) used for replicad-opencascadejs 1.2.1's build (empty = left out, with a warning)"
+      systems:
+        description: "Which Setups this run builds: all, or a comma-separated list of windows, macos-arm64, macos-x64, linux (the others are uploaded to the draft by hand; finish checks all four are there)"
         required: false
-        default: ""
+        default: "all"
+      opencascadejs_ref:
+        description: "opencascade.js commit (full 40-digit id) used for replicad-opencascadejs 1.2.1's build: taucad/opencascade.js tag v3.1.0 (batch 41 o1; empty = left out, with a warning)"
+        required: false
+        default: "341fa789f49ce73db76a0209d89ae518cc64a52d"
       draft_release:
         description: "Make a draft release (tag v<version>) with these files (must stay ticked: the files go only to the draft, batch 40 g1)"
         type: boolean
@@ -52,6 +64,10 @@ env:
   OCCT_COMMIT: d2abb6d844231cb8f29be6894440874a4700e4a5
   OCCT_IMPORT_JS_TAG: "0.0.23"
   REPLICAD_COMMIT: 5e4ad9bb5a35bb9ae0571e91c25fa1897ba0570c
+  # OCCT 8.0.1 (tag V8_0_1): the commit and archive sha256 of packages/niulang-engine/native/build-occt.sh and
+  # THIRD-PARTY-NOTICES section 2 (the native engine worker)
+  OCCT8_COMMIT: b8f597c677811d1f9f4d8a97f5ae2825c0353a42
+  OCCT8_SHA256: dba62b81078dd43cec23feba89432be301582341001edad1b93342ad8bda35ea
 
 jobs:
   # Its own job (fixS2), so that write access exists only where something is written to the draft.
@@ -95,7 +111,7 @@ jobs:
               echo "Qixi $v (draft made by the Release workflow, run $GITHUB_RUN_ID)."
               echo
               echo "One download per system: Qixi-Setup-…-windows-x64.exe, -macos-arm64.zip (Apple Silicon), -macos-x64.zip (Intel), -linux-x64.AppImage."
-              echo "Unsigned: Windows asks once (More info, then Run anyway); on macOS 15 and later, System Settings → Privacy & Security → Open Anyway (earlier: right-click, then Open). ALPHA.md has the steps."
+              echo "Unsigned: Windows asks once (More info, then Run anyway); on macOS 15 and later, System Settings → Privacy & Security → Open Anyway (earlier: right-click, then Open). INSTALL.md has the steps."
               echo "The source archives are the libraries' sources the licences ask for; SHA256SUMS.txt covers every file."
             } > "$notes"
             gh release create "$tag" --draft --prerelease --target "$GITHUB_SHA" --title "Qixi $v" --notes-file "$notes"
@@ -118,6 +134,7 @@ jobs:
     with:
       ngspice_run_id: ${{ inputs.ngspice_run_id }}
       version: ${{ needs.draft.outputs.version }}
+      systems: ${{ inputs.systems }}
       release_tag: ${{ needs.draft.outputs.tag }}
 
   sources:
@@ -150,6 +167,12 @@ jobs:
           pack occt "OCCT-7.6.1-${OCCT_COMMIT::7}-src.tar.gz"
           echo "OCCT-7.6.1-${OCCT_COMMIT::7}-src.tar.gz: https://github.com/Open-Cascade-SAS/OCCT commit $OCCT_COMMIT" >> "$notes"
 
+          # OpenCASCADE 8.0.1: GitHub's archive of the V8_0_1 commit, the very file the native build is made from
+          occt8="OCCT-8.0.1-${OCCT8_COMMIT::7}-src.tar.gz"
+          curl -fsSL --retry 3 -o "../src/$occt8" "https://github.com/Open-Cascade-SAS/OCCT/archive/$OCCT8_COMMIT.tar.gz"
+          echo "$OCCT8_SHA256  ../src/$occt8" | sha256sum -c -
+          echo "$occt8: https://github.com/Open-Cascade-SAS/OCCT/archive/$OCCT8_COMMIT.tar.gz (tag V8_0_1, commit $OCCT8_COMMIT, sha256 $OCCT8_SHA256); the source of the native engine worker in the Linux Setup and of replicad-opencascadejs 1.2.1's wasm" >> "$notes"
+
           # occt-import-js 0.0.23 with its submodule (which must be that same OCCT commit)
           # Its .gitmodules names git.dev.opencascade.org, which GitHub's runners couldn't resolve (batch 40 g2); the
           # submodule commit is fetched from OpenCASCADE's own GitHub mirror instead (the same commits, as the OCCT pack above).
@@ -170,10 +193,10 @@ jobs:
           if [ -n "$OCJS_REF" ]; then
             # A commit id only (fixS2): never an option or a ref name handed to git fetch.
             [[ "$OCJS_REF" =~ ^[0-9a-f]{40}$ ]] || { echo "opencascadejs_ref must be a full commit id (40 hex digits: a fetch by commit needs the whole id)"; exit 1; }
-            git init -q ocjs && git -C ocjs fetch -q --depth 1 https://github.com/donalffons/opencascade.js.git "$OCJS_REF" && git -C ocjs checkout -q FETCH_HEAD
+            git init -q ocjs && git -C ocjs fetch -q --depth 1 https://github.com/taucad/opencascade.js.git "$OCJS_REF" && git -C ocjs checkout -q FETCH_HEAD
             git -C ocjs submodule update -q --init --recursive --depth 1 || echo "::warning::opencascade.js $OCJS_REF: submodules not fetched"
             pack ocjs "opencascade.js-${OCJS_REF::7}-src.tar.gz"
-            echo "opencascade.js-${OCJS_REF::7}-src.tar.gz: https://github.com/donalffons/opencascade.js commit $(git -C ocjs rev-parse HEAD)" >> "$notes"
+            echo "opencascade.js-${OCJS_REF::7}-src.tar.gz: https://github.com/taucad/opencascade.js commit $(git -C ocjs rev-parse HEAD)" >> "$notes"
           else
             echo "::warning::opencascade.js source left out: the commit inside the Docker image replicad-opencascadejs 1.2.1 was built with isn't named yet (THIRD-PARTY-NOTICES section 2, NEEDS A PERSON). Fill opencascadejs_ref before a public release."
             echo "opencascade.js: NOT INCLUDED YET (the commit used for replicad-opencascadejs 1.2.1 is still to be named)" >> "$notes"
@@ -205,6 +228,7 @@ jobs:
           VERSION: ${{ needs.draft.outputs.version }}
           SETUP_RESULT: ${{ needs.setup.result }}
           SOURCES_RESULT: ${{ needs.sources.result }}
+          SYSTEMS: ${{ inputs.systems }}
         run: |
           set -euo pipefail
           # The draft's own files, checked and summed as they are on the release (not as some job thought it uploaded).
@@ -213,14 +237,15 @@ jobs:
           rm -f SHA256SUMS.txt
           missing=()
           for f in "Qixi-Setup-$VERSION-windows-x64.exe" "Qixi-Setup-$VERSION-macos-arm64.zip" "Qixi-Setup-$VERSION-macos-x64.zip" \
-                   "Qixi-Setup-$VERSION-linux-x64.AppImage" SOURCES.txt ngspice-47.tar.gz; do
+                   "Qixi-Setup-$VERSION-linux-x64.AppImage" SOURCES.txt ngspice-47.tar.gz \
+                   "OCCT-7.6.1-d2abb6d-src.tar.gz" "OCCT-8.0.1-b8f597c-src.tar.gz" "occt-import-js-0.0.23-src.tar.gz" "replicad-5e4ad9b-src.tar.gz"; do
             [ -s "$f" ] || missing+=("$f")
           done
           { echo "Draft $TAG holds:"; du -h -- * 2>/dev/null || true; } | tee -a "$GITHUB_STEP_SUMMARY"
           if [ "$SETUP_RESULT" != success ] || [ "$SOURCES_RESULT" != success ] || [ "${#missing[@]}" -gt 0 ]; then
             # An earlier attempt's sums would no longer match: take them off (the draft keeps everything else).
             gh release delete-asset "$TAG" SHA256SUMS.txt --yes 2>/dev/null || true
-            echo "::error::The draft $TAG is incomplete (Setup: $SETUP_RESULT, sources: $SOURCES_RESULT; missing: ${missing[*]:-none}). It keeps what it has and has no SHA256SUMS.txt; re-run the failed jobs of this run to fill it in."
+            echo "::error::The draft $TAG is incomplete (Setup: $SETUP_RESULT, sources: $SOURCES_RESULT; missing: ${missing[*]:-none}). It keeps what it has and has no SHA256SUMS.txt; re-run the failed jobs of this run to fill it in. A Setup this run didn't build (systems: $SYSTEMS) is uploaded by hand first (gh release upload $TAG <file>), then this job is re-run."
             exit 1
           fi
           sha256sum -- * > ../SHA256SUMS.txt

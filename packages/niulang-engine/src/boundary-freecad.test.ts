@@ -11,7 +11,7 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { freecadAvailable, freecadRun } from "./freecad-oracle.ts";
-import { wasmEngine } from "./index.ts";
+import { testEngine } from "./test-engine.ts";
 import { dome2, DOME_H, saddle, SADDLE_FREECAD, TUBE_IN_BLOCK } from "./test-boundary.ts";
 
 const HEAD = `import os, json, math, FreeCAD as App, Part, Surface
@@ -38,7 +38,7 @@ describe.skipIf(!freecadAvailable())("batch 22 item K against FreeCAD 1.1.4", ()
   let e: Engine;
   let dir: string;
   beforeAll(() => {
-    e = wasmEngine({ runner, name: "engine:boundary-freecad" });
+    e = testEngine({ runner, name: "engine:boundary-freecad" });
     const base = join(homedir(), ".cache", "niulang", "freecad-oracle");
     mkdirSync(base, { recursive: true });
     dir = mkdtempSync(join(base, "k-"));

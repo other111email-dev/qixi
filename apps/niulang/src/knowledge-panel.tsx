@@ -17,9 +17,7 @@ import { showPanel } from "./panels.tsx";
 import { VIEW_IDS } from "./windows.ts";
 
 /** Ask App.tsx for the Knowledge window on a cell folder (and page). */
-export function openKnowledge(req: KnowledgeTarget) {
-  showPanel("knowledge", { ...req, v: Date.now() });
-}
+export { openKnowledge } from "./knowledge-open.ts";
 
 export function KnowledgePanel(p: IDockviewPanelProps<KnowledgeTarget>) {
   const s = useNiulang();

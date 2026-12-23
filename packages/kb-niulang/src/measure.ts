@@ -37,6 +37,8 @@ interface Ctx {
   /** "Lid top face", "Base Ø6 cylinder" (handlers.ts faceWords). */
   faceWords?(bodyTitle: string, faces: readonly FaceFit[]): string;
   items: H<"items.list">;
+  /** One listed item's row, cheaply (batch 41 n2): what `items.list` has for it, without every item's folders. */
+  row?(item: string): Promise<{ id: string; dir: string; title: string; cellKind: string } | undefined>;
   item: H<"item.get">;
   assembly: H<"assembly.get">;
   write(path: string, node: Record<string, unknown>, by: string): Promise<unknown>;
@@ -83,10 +85,18 @@ interface MeasureNode {
   [k: string]: unknown;
 }
 
+/** The kept measurements a `{ measure: id }` target may use: measured already, or the folder to measure them from. */
+type Others = Map<string, KeptMeasurement> | { dir: string };
+
 export function measureHandlers(ctx: Ctx): Pick<{ [M in keyof Methods]: H<M> }, "measure" | "measurements.get" | "measurements.clear" | "measurements.set"> {
-  async function placed(itemId: string): Promise<{ dir: string; title: string; bodies: Placed[] }> {
-    const row = (await ctx.items({})).find((r) => r.id === itemId);
+  async function rowOf(itemId: string) {
+    const row = ctx.row ? await ctx.row(itemId) : (await ctx.items({})).find((r) => r.id === itemId);
     if (!row) throw new Error(`no item "${itemId}" to measure`);
+    return row;
+  }
+
+  async function placed(itemId: string): Promise<{ dir: string; title: string; bodies: Placed[] }> {
+    const row = await rowOf(itemId);
     if (row.cellKind === "assembly") {
       const a = await ctx.assembly({ item: itemId });
       return { dir: row.dir, title: row.title, bodies: a.instances.flatMap((i) => i.view.bodies.map((body) => ({ instance: i.id, alias: i.alias, transform: i.transform, body }))) };
@@ -127,9 +137,11 @@ export function measureHandlers(ctx: Ctx): Pick<{ [M in keyof Methods]: H<M> }, 
     return found;
   }
 
-  async function target(bodies: Placed[], at: MeasureAt, others?: Map<string, KeptMeasurement>): Promise<{ t?: MeasureTarget; size?: [Vec3, Vec3]; words: string }> {
+  async function target(bodies: Placed[], at: MeasureAt, others: Others): Promise<{ t?: MeasureTarget; size?: [Vec3, Vec3]; words: string }> {
     if ("measure" in at) {
-      const src = (others ?? new Map((await live(bodies, readNodes(currentDir))).map((k) => [k.id, k]))).get(at.measure);
+      // The kept measurements of this call's own folder (batch 41 rn: not `currentDir`, which a call for another item
+      // running meanwhile may have changed while this one waited).
+      const src = (others instanceof Map ? others : new Map((await live(bodies, readNodes(others.dir))).map((k) => [k.id, k]))).get(at.measure);
       if (!src) throw new Lost(`the measurement ${at.measure} it uses was removed`);
       if (src.state !== "ok") throw new Lost(`it uses ${src.name}, which is ${src.state === "lost" ? "lost" : "not available"}`, src.state === "unavailable");
       if (src.unit !== "mm" || src.box || src.via || dist(src.from, src.to) < 1e-6) throw new Error(`${src.name} isn't a line to measure from (an angle, a size or an area): pick a distance`);
@@ -248,7 +260,7 @@ export function measureHandlers(ctx: Ctx): Pick<{ [M in keyof Methods]: H<M> }, 
     return out;
   }
 
-  async function measureUses(bodies: Placed[], uses: KeptMeasurement["uses"], others: Map<string, KeptMeasurement>) {
+  async function measureUses(bodies: Placed[], uses: KeptMeasurement["uses"], others: Others) {
     const A = await target(bodies, uses.a, others);
     const B = uses.b ? await target(bodies, uses.b, others) : undefined;
     const C = uses.c ? await target(bodies, uses.c, others) : undefined;
@@ -301,9 +313,17 @@ export function measureHandlers(ctx: Ctx): Pick<{ [M in keyof Methods]: H<M> }, 
   }
 
   async function list(item: string) {
+    // None kept: nothing to measure, so the item's bodies aren't placed (batch 41 n2: an item.get or assembly.get per
+    // call, 1–4.5 s for a 21 B answer before n1's kept knowledge base).
+    const { dir: dir0 } = await rowOf(item);
+    const nodes = readNodes(dir0);
+    if (!nodes.length) {
+      currentDir = dir0;
+      return [];
+    }
     const { dir, bodies } = await placed(item);
     currentDir = dir;
-    return live(bodies, readNodes(dir));
+    return live(bodies, dir === dir0 ? nodes : readNodes(dir));
   }
 
   return {
@@ -311,8 +331,9 @@ export function measureHandlers(ctx: Ctx): Pick<{ [M in keyof Methods]: H<M> }, 
       const { dir, bodies } = await placed(item);
       currentDir = dir;
       const uses = { a, ...(b ? { b } : {}), ...(c ? { c } : {}) };
-      const others = new Map((await live(bodies, readNodes(dir))).map((k) => [k.id, k]));
-      const { m, between } = await measureUses(bodies, uses, others);
+      // The kept measurements are measured only when this one uses one of them (batch 41 n2: `target` measures them
+      // then); before, every measure call re-measured all of them first.
+      const { m, between } = await measureUses(bodies, uses, { dir });
       if (!show) return { ...m, between };
       const path = measuresFileIn(dir);
       ctx.touch(path);

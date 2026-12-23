@@ -1,5 +1,6 @@
 {
   "name": "qixi",
+  "license": "AGPL-3.0-or-later",
   "private": true,
   "description": "七夕 (Qixi): the Zhinü schematic editor and the Niulang mechanical CAD tool, on one knowledge layer",
   "packageManager": "pnpm@12.15.0",
@@ -12,7 +13,11 @@
     "check": "pnpm typecheck && pnpm test",
     "zhinu": "node packages/cli/src/main.ts",
     "niulang": "node packages/kb-niulang/src/cli.ts",
+    "build:node": "node apps/qixi/src/build-node.ts",
     "e2e": "pnpm --filter @zhinu/test-e2e test:e2e",
+    "perf:gates": "pnpm --filter @zhinu/test-e2e test:perf-gates",
+    "bench": "node scripts/bench/run.mjs",
+    "bench:test": "node --test scripts/bench/waves.test.mjs",
     "desktop": "scripts/zhinu-app.sh",
     "desktop:check": "scripts/desktop-check.sh",
     "setup": "apps/setup/node_modules/.bin/electron apps/setup",

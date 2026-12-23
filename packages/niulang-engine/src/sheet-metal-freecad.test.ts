@@ -25,7 +25,7 @@ import { type BuildStep, type Engine, edgeFlange, flatPieces, hem, jog, parseSke
 import { JobRunner } from "@zhinu/server/jobs";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { freecadAvailable, freecadRun } from "./freecad-oracle.ts";
-import { wasmEngine } from "./index.ts";
+import { testEngine } from "./test-engine.ts";
 import { base, flange, polyline, rect } from "./test-sheet.ts";
 
 /** Does FreeCAD have the SheetMetal add-on? Asked once (one headless FreeCAD start). */
@@ -251,7 +251,7 @@ describe.skipIf(!sheetMetalAvailable())("batch 21 item G against FreeCAD 1.1.4's
   const runner = new JobRunner();
   let e: Engine;
   beforeAll(() => {
-    e = wasmEngine({ runner, name: "engine:sheet-metal-freecad" });
+    e = testEngine({ runner, name: "engine:sheet-metal-freecad" });
   });
   afterAll(() => e.close());
   for (const c of CASES) {

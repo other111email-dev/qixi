@@ -45,6 +45,8 @@ import { fileIdOfChoice } from "../open-choice.ts";
 import { designSheets } from "./plot-tree.ts";
 import { BigPlotView } from "./BigPlotView.tsx";
 import { ComputedCard } from "./ComputedCard.tsx";
+import { openedByPerson, trackOpenGestures } from "./plot-gestures.ts";
+import { type StripZoom, zoomFromView } from "./plot-zoom-merge.ts";
 import { askInChat } from "../ask-about.tsx";
 import { fileIdOf, type OpenTab, readBytes, readText } from "./tabs.ts";
 
@@ -199,32 +201,6 @@ function textSource(key: string, text: string): SourceData {
 
 /** The Plot that opened something last, with no click elsewhere since: it takes the Plot's keys (b15, D0513). */
 let armedPlot: string | undefined;
-
-// Only an open the person asked for takes the keys (batch 33 X review, finding 1): an agent plotting a run, a layout
-// restored at startup or a run switched by an event mustn't move the focus or take F / Delete from the schematic.
-// A person's open is a click or Enter / Space on something that isn't a drawing (a Files row, Plot, Open…), just
-// before the window asks for its file; the window notes that when it asks, and arms once the data is in.
-let lastOpenGesture = 0;
-const OPEN_GESTURE_MS = 1500;
-const gestureWindows = new WeakSet<Window>();
-function trackOpenGestures(win: Window | null | undefined) {
-  if (!win || gestureWindows.has(win)) return;
-  gestureWindows.add(win);
-  const note = (e: Event) => {
-    if (!e.isTrusted) return;
-    if (e instanceof KeyboardEvent && e.key !== "Enter" && e.key !== " ") return;
-    const t = e.target as Element | null;
-    if (t?.closest?.("canvas")) return;
-    lastOpenGesture = Date.now();
-  };
-  win.addEventListener("pointerdown", note, true);
-  win.addEventListener("keydown", note, true);
-}
-if (typeof window !== "undefined") trackOpenGestures(window);
-/** Whether a person's open gesture came just now (the window asking for its file is one of theirs). */
-function openedByPerson() {
-  return Date.now() - lastOpenGesture < OPEN_GESTURE_MS;
-}
 
 export function PlotPanel(p: OpenTab & { /** Switch this window to another run or capture (batch 26 d12): the empty window's Open…. */ onSwitch?(req: OpenTab): void; /** The dock's id of this window (D0505: agents address it). */ panelId?: string }) {
   const z = useZhinu();
@@ -672,8 +648,12 @@ export function PlotPanel(p: OpenTab & { /** Switch this window to another run o
       if (x) u.setScale("x", x);
     }
   }
+  // The zoom the view gave last: a strip zoomed here since keeps its zoom when the view changes (plot-zoom-merge.ts, batch 41 fx2).
+  const fromView = useRef<StripZoom>({ x: {}, y: {} });
   useEffect(() => {
-    zoom.current = { x: Object.fromEntries(strips.flatMap((s) => (s.x ? [[s.id, s.x]] : []))), y: Object.fromEntries(strips.map((s) => [s.id, s.y ?? {}])) };
+    const { view: given, zoom: next } = zoomFromView(strips, zoom.current, fromView.current);
+    fromView.current = given;
+    zoom.current = next;
     redraw();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [JSON.stringify(strips.map((s) => [s.id, s.x ?? null, s.y ?? null]))]);

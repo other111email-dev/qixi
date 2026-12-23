@@ -1,6 +1,6 @@
 # AGENTS.md: how to work on Qixi
 
-> **Helping someone try the alpha (install, run, questions, feedback)?** Read [ALPHA.md](ALPHA.md) instead. This file is for people and AI agents changing Qixi's code.
+> **Helping someone install or try Qixi (install, run, questions, feedback)?** Read [INSTALL.md](INSTALL.md) instead. This file is for people and AI agents changing Qixi's code.
 
 This repository is the 七夕 Qixi suite: **织女 Zhinü** (schematic and PCB layout, `apps/zhinu` and most of `packages/`) and **牛郎 Niulang** (mechanical CAD, `apps/niulang` and the `niulang-*` / `kb-niulang` packages), served together by the Qixi server (`apps/qixi`). This file applies to the whole repository. Working on Niulang, read [apps/niulang/AGENTS.md](apps/niulang/AGENTS.md) too. Shared code lives in Zhinü's packages (and `packages/ui`, `packages/workbench`, `packages/step`) until Niulang needs it.
 
@@ -27,7 +27,7 @@ Before proposing a change that goes against an existing decision, read that deci
 5. **Tests are the safety net.** New behaviour is tested through the command API, not only through the UI. KiCad exports must pass a check with `kicad-cli` (KiCad 9; `tests/kicad-oracle`). Niulang's geometry is checked against FreeCAD (`freecadcmd`) where a check exists.
 6. **Provenance on everything.** In product code, every command, fact, proposal, overlay and decision records who made it (a person's handle, or an agent's model id and provider), when, and why. People and models can verify items; an item can carry several verdicts, an agent never verifies its own work, and a person's verdict is final. In this repository, follow the *Provenance* section below.
 7. **KiCad behaviour comes from KiCad's source.** Before implementing anything KiCad-compatible (file formats, connectivity, ERC, netlists), read the KiCad source (gitlab.com/kicad/code/kicad, version 9.0.8), cite the file and function in a code comment, and write your own implementation. Never copy KiCad's GPL code. Anything worked out from example files rather than from the source is marked `FITTED` in a comment. The same applies to FreeCAD for Niulang.
-8. **Licence: not decided yet.** Don't add licence headers to files, and don't assume any particular licence.
+8. **Licence: AGPL-3.0-or-later** ([LICENSE](LICENSE), [NOTICE.md](NOTICE.md)); shipped content that Qixi copies into designs is CC0-1.0. Don't add licence headers to files. Keep new dependencies compatible with GPL-3.0 and Apache-2.0 too, so the licence can still change later.
 
 ## Developing
 
@@ -44,7 +44,7 @@ pnpm desktop          # the desktop app (Electron), as Setup installs it: the Qi
 scripts/build-setup.sh --release . --no-release --ngspice vendor/ngspice   # Qixi Setup for this system (apps/setup) from this checkout, as the Setup workflow does; scripts/setup-appimage-check.sh <AppImage> installs and checks it on a fake home (Linux)
 cd tests/e2e && node desktop/draw-on-page.mjs   # drives the desktop app (a visible window): draw on a web page in the browser tile
 scripts/standalone-check.sh    # runs the suites with KiCad, ngspice and FreeCAD hidden (Linux, bubblewrap)
-scripts/stage-ngspice.sh <install-root> <system-cpu> <COPYING>   # stage Qixi's own ngspice into vendor/ngspice/ (see ALPHA.md)
+scripts/stage-ngspice.sh <install-root> <system-cpu> <COPYING>   # stage Qixi's own ngspice into vendor/ngspice/ (see INSTALL.md)
 node fixtures/kicad/build.ts   # regenerate the KiCad test designs
 pnpm zhinu check <file.kicad_sch>   # compare Zhinü's nets with kicad-cli
 scripts/fetch-test-designs.sh  # open-source Altium/OrCAD designs for the import tests (into ~/.cache/zhinu/test-designs)
@@ -116,7 +116,7 @@ We record **who, when, why, whether an AI was involved, and whether a person ver
 
 ## Outside contributions
 
-Issues and pull requests are welcome. The project's decision records, plan and changelog are kept by the maintainers, so you don't edit them directly. Instead:
+Issues are welcome. **Pull requests aren't taken yet** ([CONTRIBUTING.md](CONTRIBUTING.md)): for now Qixi has one author. When that changes, this is how a change will be described. The project's decision records, plan and changelog are kept by the maintainers, so you don't edit them directly. Instead:
 
 - **Small fixes and refactors** with no change in behaviour need only a clear commit message with the trailers above.
 - **A user-visible change** (a feature, a file format, the API, a dependency) gets a short *Release notes* line in the PR description: what changed, in plain words.

@@ -4,7 +4,7 @@
  * they always were; this gives her name and her lines.
  */
 import type { Character } from "../character.ts";
-import { drawZhinu } from "../scene.ts";
+import { drawZhinu, herChangesIn } from "../scene.ts";
 
 export const ZHINU_CHARACTER: Character = {
   id: "zhinu",
@@ -31,4 +31,5 @@ export const ZHINU_CHARACTER: Character = {
   wanderTitle: "Off: she stays in her corner, and still goes to what Zhinü points at",
   settingsHint: "Nothing goes on the network. Five minutes away counts as a break. Turn her off in Settings → Add-ons; her other settings are in Settings → Companion too.",
   draw: drawZhinu,
+  changesIn: herChangesIn,
 };

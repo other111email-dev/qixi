@@ -117,6 +117,15 @@ export function stubHandlers(root: string): Handlers {
     // The stub fixture is in the layout from before projects (products/): no projects (Zhinü D0364).
     "projects.list": async () => [],
     "item.get": async ({ item }) => itemView(item),
+    // One call for the first drawing (batch 41 v1): no feature trees here (no engine), no sub-assemblies followed.
+    open: async ({ item }) => {
+      const a = [...items.values()].find((x) => x.item.id === item)?.item.cellKind === "assembly";
+      if (a) {
+        const v = await assemblyView(item);
+        return { kind: "assembly" as const, assembly: v, trees: {}, meshes: [], depth: 1, timings: { ms: 0 } };
+      }
+      return { kind: "item" as const, item: await itemView(item), trees: {}, meshes: [], timings: { ms: 0 } };
+    },
     // The stub doesn't model: padding needs the session's engine worker (Niulang D0029).
     pad: async () => {
       throw new Error("The dev stub can't pad: modelling runs in the session's engine worker (Niulang D0029).");

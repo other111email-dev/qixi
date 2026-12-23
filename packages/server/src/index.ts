@@ -266,7 +266,10 @@ export function attachSession(http: Server, roots: DesignRoots, opts: HostOption
       return a && typeof a === "object" ? `ws://localhost:${a.port}${RPC_PATH}` : undefined;
     },
   });
-  const wss = new WebSocketServer({ noServer: true });
+  // Compression per connection (F28, Q0054): none from this computer (it would only cost CPU), permessage-deflate for
+  // connections from other machines (a phone paired on the LAN, later a remote server), small messages left as they are.
+  const wssLocal = new WebSocketServer({ noServer: true, perMessageDeflate: false });
+  const wssRemote = new WebSocketServer({ noServer: true, perMessageDeflate: deflateOptions() });
   http.on("upgrade", (req: IncomingMessage, socket: Duplex, head: Buffer) => {
     if (new URL(req.url ?? "/", "http://localhost").pathname !== RPC_PATH) return; // e.g. Vite's own HMR socket
     // Local only: the session can change designs, so don't accept other machines, except phones paired on the LAN (D0145).
@@ -286,6 +289,7 @@ export function attachSession(http: Server, roots: DesignRoots, opts: HostOption
       socket.destroy();
       return;
     }
+    const wss = wsCompress(req) ? wssRemote : wssLocal;
     wss.handleUpgrade(req, socket, head, (ws) => session.connect(ws, { userAgent: String(req.headers["user-agent"] ?? "") }));
   });
   // Don't lose the last second of changes when the server stops.
@@ -340,6 +344,33 @@ export function localHost(host: string | undefined): boolean {
 export function isLocal(req: IncomingMessage): boolean {
   return ["127.0.0.1", "::1", "::ffff:127.0.0.1"].includes(req.socket.remoteAddress ?? "");
 }
+
+/**
+ * Whether a WebSocket is offered permessage-deflate (F28, Q0054). $QIXI_WS_DEFLATE: "on" (every connection), "off"
+ * (none), else "auto" (the default): only connections from another machine. On this computer the bytes cross no
+ * network, and compressing them costs the server's one thread CPU (measured in batch 41's s2 report).
+ */
+export function wsCompress(req: IncomingMessage, mode: string | undefined = process.env["QIXI_WS_DEFLATE"]): boolean {
+  if (mode === "on") return true;
+  if (mode === "off") return false;
+  return !isLocal(req);
+}
+
+/**
+ * `ws`'s permessage-deflate settings for the connections that use it: `ws`'s defaults (zlib's default level, context
+ * takeover) with `threshold` DEFLATE_THRESHOLD. Measured on the recorded replies of real opens (batch 41 s2 report):
+ * 83–94% fewer bytes (Niulang ecc83-enclosure 357 → 61 KB, parts-tps-24-360w 1,797 → 108 KB, Zhinü 135 → 22 KB) for
+ * 7–31 ms of CPU per open.
+ */
+export function deflateOptions(): { threshold: number } {
+  return { threshold: DEFLATE_THRESHOLD };
+}
+
+/**
+ * Bytes under which a message is sent as it is. Measured: half of a Niulang open's 56 messages are under 1 KB, and
+ * leaving them uncompressed cost 3 KB of the 61 KB sent (83% saved instead of 84%) for a third less compression work.
+ */
+export const DEFLATE_THRESHOLD = 1024;
 
 /** Standalone server (no UI). */
 export function serve(port: number, roots: DesignRoots, opts: HostOptions = {}): Promise<Server> {

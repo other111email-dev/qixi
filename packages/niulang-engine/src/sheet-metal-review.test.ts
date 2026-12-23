@@ -6,14 +6,14 @@
 import { type BuildStep, type Engine, edgeFlange, flatPieces, outsideSetback, type SheetModel } from "@niulang/core";
 import { JobRunner } from "@zhinu/server/jobs";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { wasmEngine } from "./index.ts";
+import { testEngine } from "./test-engine.ts";
 import { base, rect } from "./test-sheet.ts";
 
 describe("batch 22 review: sheet metal, step 2", () => {
   const runner = new JobRunner();
   let e: Engine;
   beforeAll(() => {
-    e = wasmEngine({ runner, name: "engine:sheet-metal-review" });
+    e = testEngine({ runner, name: "engine:sheet-metal-review" });
   });
   afterAll(() => e.close());
   const T = 2, R = 2, K = 0.5;

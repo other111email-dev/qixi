@@ -13,8 +13,11 @@ const DIR = join(REPO, "licenses");
 /** The notices: in the internal repo under release/overlay/, at the top of the release copy. */
 const NOTICES = [join(REPO, "release/overlay/THIRD-PARTY-NOTICES.md"), join(REPO, "THIRD-PARTY-NOTICES.md")].find((f) => existsSync(f))!;
 
-/** Every `licenses/<file>` the notices mention. */
-const named = () => [...new Set([...readFileSync(NOTICES, "utf8").matchAll(/licenses\/([A-Za-z0-9._-]+\.(?:txt|md|json))/g)].map((m) => m[1]!))];
+/** Qixi's own NOTICE.md (Q0056) names the CC0-1.0 text for its shipped content. */
+const OWN_NOTICE = join(REPO, "NOTICE.md");
+
+/** Every `licenses/<file>` the notices (THIRD-PARTY-NOTICES and Qixi's own NOTICE.md) mention. */
+const named = () => [...new Set([NOTICES, OWN_NOTICE].flatMap((f) => [...readFileSync(f, "utf8").matchAll(/licenses\/([A-Za-z0-9._-]+\.(?:txt|md|json))/g)].map((m) => m[1]!)))];
 
 /** A ServerResponse stand-in that keeps what was written. */
 function fakeRes() {
@@ -58,12 +61,16 @@ describe("licenses/ and THIRD-PARTY-NOTICES", () => {
     expect(t("Emscripten-LICENSE.txt")).toMatch(/University of Illinois\/NCSA/);
     expect(t("GF180MCU-Apache-2.0.txt")).toMatch(/^GF180MCU layer numbers and design rules: Copyright 2022 GlobalFoundries PDK Authors, Apache-2\.0\.[\s\S]*Apache License\s+Version 2\.0/);
     expect(t("ngspice-COPYING.txt")).toMatch(/ngspice license/);
+    expect(t("GPL-3.0.txt")).toMatch(/GNU GENERAL PUBLIC LICENSE\s+Version 3, 29 June 2007/);
+    expect(t("GCC-runtime-library-exception-3.1.txt")).toMatch(/GCC RUNTIME LIBRARY EXCEPTION\s+Version 3\.1/);
+    expect(t("CC0-1.0.txt")).toMatch(/^Creative Commons Legal Code\n\nCC0 1\.0 Universal\n/);
     expect(readLicenceIndex(DIR)!.occt).toMatch(/^Qixi uses Open CASCADE Technology \(OCCT\)/);
   });
 
   it("the notices mark the n3 ACTIONs done", () => {
     const s = readFileSync(NOTICES, "utf8");
-    expect(s.match(/\*\*Done\*\* \(batch 39 n3\)/g)?.length).toBeGreaterThanOrEqual(5);
+    // 4 since batch 42: the TLV733P datasheet line left with fixtures/hub (not in the release).
+    expect(s.match(/\*\*Done\*\* \(batch 39 n3\)/g)?.length).toBeGreaterThanOrEqual(4);
   });
 });
 

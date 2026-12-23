@@ -50,6 +50,9 @@ async function openBoard(page: Page, make: string, arg: unknown) {
 test("3D board: each part's own model, bottom parts under the board, a box where there's none, counted in the foot", async ({ page }) => {
   test.skip(!KICAD, "needs KiCad's 3D model library");
   test.setTimeout(150_000);
+  // The models come as meshes made on the server (batch 41 m1, Niulang 0238): the page never loads occt-import-js.
+  const occt: string[] = [];
+  page.on("request", (r) => { if (/occt-import-js|\.wasm(\?|$)/.test(r.url())) occt.push(r.url()); });
   await openBoard(
     page,
     `const by = (r) => b.footprints.find((f) => f.refdes === r);
@@ -58,6 +61,7 @@ test("3D board: each part's own model, bottom parts under the board, a box where
      return b;`,
     { soic: model(M("Package_SO", "SOIC-8_3.9x4.9mm_P1.27mm")), r: model(M("Resistor_SMD", "R_0603_1608Metric")), c: model(M("Capacitor_SMD", "C_0603_1608Metric")), gone: model(M("Connector_Nowhere", "Gone_1x02")) },
   );
+  expect(occt, "no occt-import-js (script or WebAssembly) on the page").toEqual([]);
   const p = await parts(page);
   // U1: its model, not a box: its STEP's triangles, on the top face, as tall as a SOIC-8 (1.75 mm), turned 90°:
   // the lead span (6 mm, x in the model) runs along the board's y, the body length (4.9 mm) along x.

@@ -387,28 +387,63 @@ interface LicenceIndex {
   files: { file: string; title: string; covers: string; source: string }[];
 }
 
+/** /api/about as the server sends it (packages/server/src/about.ts, Q0056). */
+interface QixiAbout {
+  licence: string;
+  version: string | null;
+  source: string;
+  licenceText: string;
+  notice: string;
+}
+
+/** Qixi's own licence line (Q0056), shown even when the server can't say more. */
+export const QIXI_LICENCE_LINE = "Qixi is free software under the GNU AGPL, version 3 or later.";
+
 /** The Open CASCADE exception's one condition: a prominent notice (THIRD-PARTY-NOTICES §2). Shown even without the list. */
 export const OCCT_NOTICE = "Qixi uses Open CASCADE Technology (OCCT).";
 
 /**
- * About (batch 39 n3): which tool this is, the Open CASCADE notice, and the licence list. The texts come from
- * this computer's Qixi server (`/api/licenses`, the app's `licenses/` folder), so they open with no network (D0009).
+ * About (batch 39 n3, Q0056): which tool this is, Qixi's own licence (AGPL-3.0-or-later), "your designs are yours",
+ * the source of this copy, the Open CASCADE notice, and the licence list. The texts come from this computer's Qixi
+ * server (`/api/about`, `/api/licenses`), so they open with no network (D0009); the source is only a link.
  */
 export function AboutSection({ o }: { o: SharedSectionsOptions }) {
   const [index, setIndex] = useState<LicenceIndex | null>();
+  const [qixi, setQixi] = useState<QixiAbout | null>();
   useEffect(() => {
     let live = true;
     fetch("/api/licenses")
       .then((r) => (r.ok ? (r.json() as Promise<LicenceIndex>) : null))
       .then((x) => live && setIndex(x), () => live && setIndex(null));
+    fetch("/api/about")
+      .then((r) => (r.ok ? (r.json() as Promise<QixiAbout>) : null))
+      .then((x) => live && setQixi(x), () => live && setQixi(null));
     return () => { live = false; };
   }, []);
   const other = o.app === "zhinu" ? "Niulang" : "Zhinü";
   return (
     <div className="about" data-app={o.app}>
       <p className="about-name">
-        <strong>{o.app === "zhinu" ? "织女 Zhinü" : "牛郎 Niulang"}</strong>, part of 七夕 Qixi with {other} (alpha).
+        <strong>{o.app === "zhinu" ? "织女 Zhinü" : "牛郎 Niulang"}</strong>, part of 七夕 Qixi with {other}
+        {qixi?.version ? <>, version {qixi.version}</> : " (beta)"}.
       </p>
+      <div className="about-licence" role="group" aria-label="Qixi's licence">
+        <p>
+          <strong>{QIXI_LICENCE_LINE}</strong>{" "}
+          <a href={qixi?.licenceText ?? "/api/about/license"} target="_blank" rel="noopener">Read the licence</a>
+          {" · "}
+          <a href={qixi?.notice ?? "/api/about/notice"} target="_blank" rel="noopener">Notice</a>
+        </p>
+        <p>
+          <strong>Your designs are yours.</strong> What you make with Qixi (schematics, boards, mechanical parts, knowledge bases, exports, fab files) isn't covered by Qixi's licence. Qixi's own content that it copies into your designs (templates, the fab technology files, its generic parts) is CC0, free to use anywhere; the Notice lists it, and third-party content keeps its own licence.
+        </p>
+        {qixi && (
+          <p className="about-source">
+            Source{qixi.version ? ` of ${qixi.version}` : ""}:{" "}
+            <a href={qixi.source} target="_blank" rel="noopener noreferrer">{qixi.source.replace(/^https:\/\//, "")}</a>
+          </p>
+        )}
+      </div>
       <p className="about-occt">
         <strong>{OCCT_NOTICE}</strong> Niulang's solid modelling and reading STEP files are based on facilities provided by the Open CASCADE Technology software, under the LGPL-2.1 with the Open CASCADE exception.
       </p>
@@ -452,7 +487,7 @@ export function sharedSections(o: SharedSectionsOptions, extra: { after: string;
     { id: "kb", title: "Knowledge base", words: ["kb", "path", "folder", "knowledge base", "who", "me", "role", "engineer", "technician", "user"], render: () => <KbSection o={o} /> },
     { id: "session-map", title: "Session map", words: ["who is connected", "models", "what leaves this computer", "cloud", "privacy", "audio", "voice", "wires", "agents", "connections"], render: () => <SessionMapSection o={o} /> },
     { id: "usage", title: "Usage", words: ["chat commands", "counts", "statistics", "slash"], render: () => <UsageSection o={o} /> },
-    { id: "about", title: "About", words: ["about", "licences", "licenses", "credits", "open source", "third-party", "notices", "open cascade", "occt"], render: () => <AboutSection o={o} /> },
+    { id: "about", title: "About", words: ["about", "licences", "licenses", "licence", "license", "agpl", "gpl", "source", "source code", "version", "credits", "open source", "third-party", "notices", "open cascade", "occt"], render: () => <AboutSection o={o} /> },
   ];
   for (const e of extra) {
     const i = base.findIndex((s) => s.id === e.after);

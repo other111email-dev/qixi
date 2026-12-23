@@ -18,6 +18,7 @@ import { fileIdOf, isDesignBom, type OpenTab, openDatasheet, readText } from "..
 import { type PlacedPart, PlacedPartViews, placedPart } from "../../PartViews.tsx";
 import { TableView, toast } from "../TableView.tsx";
 import { undoRedo } from "../../undo-note.ts";
+import { cellLoaded } from "../../live.ts";
 
 const DEFAULT_HEIGHT = 280;
 
@@ -71,7 +72,7 @@ export function DesignTableSource(p: OpenTab) {
     readText(client, fileId).then((t) => setCsv({ ...csvTable(t), title: fileId.split(/[/:]/).pop() }), (e: Error) => setError(e.message));
   }, [fileId, kind, client]);
   // A configurable cell (Qixi Q0007): the BOM of the row its cell pill shows, unfitted parts left out.
-  const cellTable = useCellRows(client, z.src.designId);
+  const cellTable = useCellRows(client, cellLoaded(z.src) ? z.src.designId : "");
   const table = useMemo<DataTable | undefined>(() => {
     if (kind === "bom") {
       if (!z.project) return undefined;

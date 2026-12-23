@@ -7,14 +7,14 @@
 import { type BuildStep, type Engine, baseFlange, bendAllowance, edgeFlange, flatDxf, flatPieces, outsideSetback, readDxf, type SheetModel } from "@niulang/core";
 import { JobRunner } from "@zhinu/server/jobs";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { wasmEngine } from "./index.ts";
+import { testEngine } from "./test-engine.ts";
 import { base, flange, type P, polyline, rect } from "./test-sheet.ts";
 
 describe("batch 21 item G: sheet metal (engine)", () => {
   const runner = new JobRunner();
   let e: Engine;
   beforeAll(() => {
-    e = wasmEngine({ runner, name: "engine:sheet-metal" });
+    e = testEngine({ runner, name: "engine:sheet-metal" });
   });
   afterAll(() => e.close());
   const build = async (steps: BuildStep[]) => {

@@ -101,6 +101,8 @@ test("Niulang chat: /fit with no model, then a scripted model answers fit and P5
   } finally {
     const c = await connectSession(RPC, ben, WebSocket as never);
     await c.call("chat.reset", {}).catch(() => undefined);
+    // Leave no model behind (batch 41 fx1: a leftover model now shows at once, see ink-to-chat.spec.ts).
+    await c.call("chat.configure", { config: { provider: "openai-compatible", model: "", baseUrl: "http://localhost:11434/v1" } }).catch(() => undefined);
     c.close();
     model.server.close();
   }
@@ -249,6 +251,7 @@ test("Niulang talk while drawing: releasing the talk key sends the words, the ch
     const t0 = await page.evaluate(() => performance.now());
     await page.mouse.move(mid.x - 60, mid.y);
     await page.mouse.down();
+    const tDown = await page.evaluate(() => performance.now());
     await page.mouse.move(mid.x + 60, mid.y, { steps: 10 });
     await page.mouse.move(mid.x + 45, mid.y - 12, { steps: 3 });
     await page.mouse.move(mid.x + 60, mid.y, { steps: 3 });
@@ -256,9 +259,11 @@ test("Niulang talk while drawing: releasing the talk key sends the words, the ch
     await page.mouse.up();
     const t1 = await page.evaluate(() => performance.now());
     await expect.poll(async () => (await c.call("kb.ink.list", {})).spaces.filter((s) => s.space.startsWith("view:ecc83-in-bad-enclosure@")).length, { timeout: 10_000 }).toBe(1);
-    // Word times (s from the start): "this way" said while the arrow was drawn.
-    const d = (t1 - t0) / 1000;
-    const words = [{ word: " hole", start: 0, end: 0.01 }, { word: " this", start: d * 0.3, end: d * 0.5 }, { word: " way", start: d * 0.5, end: d * 0.7 }, { word: " through", start: d + 1.5, end: d + 1.8 }];
+    // Word times (s from the start): "this way" said while the arrow was drawn, from the press to the release (batch 41
+    // r1: timed from the press, not as fractions of the whole gesture: once the view stopped re-rendering the page on
+    // every pointer move, the drawing got quick enough that the press's own delay was more than 30 % of it).
+    const d = (t1 - t0) / 1000, down = (tDown - t0) / 1000, half = (down + d) / 2;
+    const words = [{ word: " hole", start: 0, end: 0.01 }, { word: " this", start: down, end: half }, { word: " way", start: half, end: d }, { word: " through", start: d + 1.5, end: d + 1.8 }];
     await page.evaluate((w) => (window as unknown as { qixiTalkTest: { release(t: string, w: unknown): Promise<void> } }).qixiTalkTest.release("hole this way through", w), words);
 
     // One message, no other click: the words with the chip by "this", and the picture of the ink.
@@ -291,6 +296,9 @@ test("Niulang talk while drawing: releasing the talk key sends the words, the ch
   }
 });
 
+// The "ECC83 enclosure" cell's row, not "ECC83 enclosure (bad)"'s (a prefix match took whichever came first in the
+// tree; batch 41 fx1: the board went to the bad enclosure and kb.whiteboard.list of ecc83-enclosure stayed empty).
+const ENCLOSURE_ROW = '[role="none"]:has(> [role="treeitem"][aria-level="1"]:is([aria-label="ECC83 enclosure"], [aria-label^="ECC83 enclosure,"]))';
 // Batch 35 t8 (Qixi Q0031): a whiteboard is a view of the open cell, reached from its Workspace row (no tab at start).
 test("Niulang whiteboard: a page of the cell's whiteboard view, made, named, there after reload", async ({ page }) => {
   await light(page);
@@ -301,7 +309,7 @@ test("Niulang whiteboard: a page of the cell's whiteboard view, made, named, the
     await page.goto(`/?item=${item}`);
     await expect(page.getByRole("tab", { name: /^Whiteboard/ })).toHaveCount(0);
     const tree = await showWorkspace(page);
-    const cell = tree.locator('[role="none"]:has(> [role="treeitem"][aria-level="1"][aria-label^="ECC83 enclosure"])').first();
+    const cell = tree.locator(ENCLOSURE_ROW).first();
     const wbRow = cell.getByRole("treeitem", { name: /^Whiteboard(,|$)/ });
     if (await wbRow.count()) await wbRow.click();
     else {
@@ -318,7 +326,7 @@ test("Niulang whiteboard: a page of the cell's whiteboard view, made, named, the
     await expect.poll(async () => (await c.call("kb.whiteboard.list", { item })).whiteboards.map((w) => w.name)).toContain("Lid ideas");
     expect((await c.call("kb.whiteboard.list", {})).whiteboards).toEqual([]);
     await page.reload();
-    await (await showWorkspace(page)).locator('[role="none"]:has(> [role="treeitem"][aria-level="1"][aria-label^="ECC83 enclosure"])').first().getByRole("treeitem", { name: /^Whiteboard(,|$)/ }).click();
+    await (await showWorkspace(page)).locator(ENCLOSURE_ROW).first().getByRole("treeitem", { name: /^Whiteboard(,|$)/ }).click();
     // Its chip when another board is in front (exact: "Lid ideas: rename" is the board in front, a click would rename it).
     const chip = page.locator(".nl-whiteboard").getByRole("button", { name: "Lid ideas", exact: true });
     const front = page.locator(".nl-whiteboard").getByRole("button", { name: "Lid ideas: rename" });

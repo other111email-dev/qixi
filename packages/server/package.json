@@ -1,6 +1,7 @@
 {
   "name": "@zhinu/server",
   "version": "0.0.0",
+  "license": "AGPL-3.0-or-later",
   "private": true,
   "type": "module",
   "description": "Live session server: holds the open design; UI and agents connect over WebSocket JSON-RPC (Node host)",
@@ -21,10 +22,13 @@
     "./open-dialog-host": "./src/open-dialog-host.ts",
     "./model-records": "./src/model-records.ts",
     "./trash": "./src/trash.ts",
+    "./cell-edit": "./src/cell-edit.ts",
     "./parts": "./src/parts/host.ts",
     "./jobs": "./src/jobs.ts",
+    "./step-mesh": "./src/step-mesh.ts",
     "./layout-store": "./src/layout-store.ts",
     "./export": "./src/export.ts",
+    "./kicad-cli": "./src/kicad-cli.ts",
     "./agent-eval": "./src/agent-eval.ts"
   },
   "scripts": {

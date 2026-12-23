@@ -17,6 +17,29 @@ const RPC = `ws://localhost:${process.env["ZHINU_E2E_PORT"] ?? 5190}/rpc`;
 const ben: Actor = { kind: "human", id: "Ben" };
 const DESIGN = ecc83("part-views"); // its own copy (demos.ts)
 
+// The divider's height and Hide are remembered for the person (prefs): put back what was there, so a repeat (or the
+// next spec) starts from the same strip. Batch 41 fx2: with the taller height left behind, every second
+// `--repeat-each` run started at the tallest the strip goes and the drag up couldn't make it taller (5 in 10).
+let partViewsBefore: { hidden?: boolean; height?: number } | undefined;
+test.beforeEach(async () => {
+  const c = await connectSession(RPC, ben, WebSocket as never);
+  try {
+    partViewsBefore = (await c.call("prefs.get", {})).partViews;
+  } finally {
+    c.close();
+  }
+});
+test.afterEach(async () => {
+  const c = await connectSession(RPC, ben, WebSocket as never);
+  try {
+    // prefs.set merges partViews by key, so a height can't be unset: none before is the strip's default height
+    // (DEFAULT_HEIGHT, 280 px, in table/sources/design.tsx), which draws the same.
+    await c.call("prefs.set", { prefs: { partViews: { hidden: partViewsBefore?.hidden ?? false, height: partViewsBefore?.height ?? 280 } } });
+  } finally {
+    c.close();
+  }
+});
+
 async function card(page: Page, ref: string) {
   await page.locator("canvas.viewer").first().click({ position: { x: 5, y: 5 } });
   await page.keyboard.press("Control+f");
@@ -180,5 +203,35 @@ test("a bound part whose footprint was changed: its cell says so", async ({ page
     await expect(page.getByLabel("Part in the cell").getByRole("note").filter({ hasText: "R1 uses" })).toContainText("R1 uses Resistor_SMD:R_0805_2012Metric; this cell's package is Resistor_SMD:R_0603_1608Metric");
   } finally {
     c.close();
+  }
+});
+
+test("a row picked while an older selection is still on its way stays picked (batch 41 fx2)", async ({ page }) => {
+  test.skip(!HAS_KICAD_DEMOS, NO_KICAD_DEMOS);
+  test.setTimeout(120_000);
+  // Everything the server sends this page arrives 800 ms late (in order), as on a busy machine.
+  await page.routeWebSocket(/\/rpc$/, (ws) => {
+    const server = ws.connectToServer();
+    server.onMessage((m) => void setTimeout(() => ws.send(m), 800));
+    ws.onMessage((m) => server.send(m));
+  });
+  await page.setViewportSize({ width: 1500, height: 1000 });
+  await page.goto(`/?design=${encodeURIComponent(DESIGN)}`);
+  await expect(page.locator(`.app[data-design="${DESIGN}"]`)).toBeVisible({ timeout: 60_000 });
+  await openBomTable(page);
+  const bom = page.locator('.table-panel[data-kind="bom"]');
+  await expect(bom.locator("tbody tr").first()).toBeVisible({ timeout: 30_000 });
+  await page.locator(".dv-groupview", { has: bom }).getByRole("button", { name: "Maximise" }).click();
+  await bom.getByRole("button", { name: "Fields", exact: true }).click();
+  const parts = page.locator('.table-panel[data-kind="parts"]');
+  await expect(parts.locator("tbody tr", { hasText: "R3" }).first()).toBeVisible({ timeout: 30_000 });
+  const info = page.getByLabel("Part views", { exact: true }).getByLabel("Part in the cell");
+  // R2, then R3 at once: R2's echo comes back after R3 was picked (but before R3's answer). It must not take R3 back.
+  await parts.locator("tbody tr", { hasText: "R2" }).first().click();
+  await parts.locator("tbody tr", { hasText: "R3" }).first().click();
+  await expect(info.locator("h3")).toHaveText("R3");
+  for (let t = 0; t < 30; t++) {
+    await expect(info.locator("h3"), `${t * 100} ms after the R3 click`).toHaveText("R3", { timeout: 50 });
+    await page.waitForTimeout(100);
   }
 });

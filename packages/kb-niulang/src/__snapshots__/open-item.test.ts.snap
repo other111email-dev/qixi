@@ -1,0 +1,468 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`item.get and assembly.get answer what the page draws, unchanged > the page's fields of item.get and assembly.get 1`] = `
+{
+  "board": false,
+  "bodies": [
+    {
+      "body": "body-ecc83-enclosure-base",
+      "refUsers": {
+        "ref-ecc83-enclosure-standoff-1": [
+          {
+            "id": "if-ecc83-in-enclosure-p8",
+            "kind": "interface",
+            "title": "P8 on Standoff 1",
+          },
+        ],
+        "ref-ecc83-enclosure-standoff-2": [
+          {
+            "id": "if-ecc83-in-enclosure-p5",
+            "kind": "interface",
+            "title": "P5 on Standoff 2",
+          },
+        ],
+        "ref-ecc83-enclosure-standoff-3": [
+          {
+            "id": "if-ecc83-in-enclosure-p6",
+            "kind": "interface",
+            "title": "P6 on Standoff 3",
+          },
+        ],
+        "ref-ecc83-enclosure-standoff-4": [
+          {
+            "id": "if-ecc83-in-enclosure-p7",
+            "kind": "interface",
+            "title": "P7 on Standoff 4",
+          },
+        ],
+      },
+      "refs": [
+        {
+          "about": [
+            {
+              "subject": "body:body-ecc83-enclosure-base",
+            },
+          ],
+          "aliases": [],
+          "by": "claude-opus-5-5",
+          "faces": [
+            {
+              "area": 3924.9,
+              "centroid": [
+                28.035,
+                50.355,
+                35,
+              ],
+              "normal": [
+                0,
+                -1,
+                0,
+              ],
+              "surface": "plane",
+            },
+          ],
+          "geometry": {
+            "normal": [
+              0,
+              -1,
+              0,
+            ],
+            "origin": [
+              28.035,
+              50.355,
+              35,
+            ],
+            "type": "plane",
+          },
+          "id": "ref-ecc83-enclosure-inner-wall-back",
+          "lost": false,
+          "name": "Inner wall back",
+          "role": "clearance-face",
+        },
+        {
+          "about": [
+            {
+              "subject": "body:body-ecc83-enclosure-base",
+            },
+          ],
+          "aliases": [],
+          "by": "claude-opus-5-5",
+          "faces": [
+            {
+              "area": 3924.9,
+              "centroid": [
+                28.035,
+                0,
+                35,
+              ],
+              "normal": [
+                0,
+                1,
+                0,
+              ],
+              "surface": "plane",
+            },
+          ],
+          "geometry": {
+            "normal": [
+              0,
+              1,
+              0,
+            ],
+            "origin": [
+              28.035,
+              0,
+              35,
+            ],
+            "type": "plane",
+          },
+          "id": "ref-ecc83-enclosure-inner-wall-front",
+          "lost": false,
+          "name": "Inner wall front",
+          "role": "clearance-face",
+        },
+        {
+          "about": [
+            {
+              "subject": "body:body-ecc83-enclosure-base",
+            },
+          ],
+          "aliases": [],
+          "by": "claude-opus-5-5",
+          "faces": [
+            {
+              "area": 3804.85,
+              "centroid": [
+                0,
+                25.1775,
+                35,
+              ],
+              "normal": [
+                1,
+                0,
+                0,
+              ],
+              "surface": "plane",
+            },
+          ],
+          "geometry": {
+            "normal": [
+              1,
+              0,
+              0,
+            ],
+            "origin": [
+              0,
+              25.1775,
+              35,
+            ],
+            "type": "plane",
+          },
+          "id": "ref-ecc83-enclosure-inner-wall-left",
+          "lost": false,
+          "name": "Inner wall left",
+          "role": "clearance-face",
+        },
+        {
+          "about": [
+            {
+              "subject": "body:body-ecc83-enclosure-base",
+            },
+          ],
+          "aliases": [],
+          "by": "claude-opus-5-5",
+          "faces": [
+            {
+              "area": 3804.85,
+              "centroid": [
+                56.07,
+                25.1775,
+                35,
+              ],
+              "normal": [
+                -1,
+                0,
+                0,
+              ],
+              "surface": "plane",
+            },
+          ],
+          "geometry": {
+            "normal": [
+              -1,
+              0,
+              0,
+            ],
+            "origin": [
+              56.07,
+              25.1775,
+              35,
+            ],
+            "type": "plane",
+          },
+          "id": "ref-ecc83-enclosure-inner-wall-right",
+          "lost": false,
+          "name": "Inner wall right",
+          "role": "clearance-face",
+        },
+        {
+          "about": [
+            {
+              "subject": "body:body-ecc83-enclosure-base",
+            },
+          ],
+          "aliases": [],
+          "by": "claude-opus-5-5",
+          "faces": [
+            {
+              "area": 112.8223,
+              "axis": [
+                0,
+                0,
+                1,
+              ],
+              "centroid": [
+                5.81,
+                5.81,
+                3,
+              ],
+              "radius": 3,
+              "surface": "cylinder",
+            },
+          ],
+          "geometry": {
+            "dir": [
+              0,
+              0,
+              1,
+            ],
+            "origin": [
+              5.81,
+              5.81,
+              6,
+            ],
+            "radius": 3,
+            "type": "axis",
+          },
+          "id": "ref-ecc83-enclosure-standoff-1",
+          "lost": false,
+          "name": "Standoff 1",
+          "role": "mount",
+        },
+        {
+          "about": [
+            {
+              "subject": "body:body-ecc83-enclosure-base",
+            },
+          ],
+          "aliases": [],
+          "by": "claude-opus-5-5",
+          "faces": [
+            {
+              "area": 112.8223,
+              "axis": [
+                0,
+                0,
+                1,
+              ],
+              "centroid": [
+                5.86,
+                44.545,
+                3,
+              ],
+              "radius": 3,
+              "surface": "cylinder",
+            },
+          ],
+          "geometry": {
+            "dir": [
+              0,
+              0,
+              1,
+            ],
+            "origin": [
+              5.86,
+              44.545,
+              6,
+            ],
+            "radius": 3,
+            "type": "axis",
+          },
+          "id": "ref-ecc83-enclosure-standoff-2",
+          "lost": false,
+          "name": "Standoff 2",
+          "role": "mount",
+        },
+        {
+          "about": [
+            {
+              "subject": "body:body-ecc83-enclosure-base",
+            },
+          ],
+          "aliases": [],
+          "by": "claude-opus-5-5",
+          "faces": [
+            {
+              "area": 112.8223,
+              "axis": [
+                0,
+                0,
+                1,
+              ],
+              "centroid": [
+                50.26,
+                44.545,
+                3,
+              ],
+              "radius": 3,
+              "surface": "cylinder",
+            },
+          ],
+          "geometry": {
+            "dir": [
+              0,
+              0,
+              1,
+            ],
+            "origin": [
+              50.26,
+              44.545,
+              6,
+            ],
+            "radius": 3,
+            "type": "axis",
+          },
+          "id": "ref-ecc83-enclosure-standoff-3",
+          "lost": false,
+          "name": "Standoff 3",
+          "role": "mount",
+        },
+        {
+          "about": [
+            {
+              "subject": "body:body-ecc83-enclosure-base",
+            },
+          ],
+          "aliases": [],
+          "by": "claude-opus-5-5",
+          "faces": [
+            {
+              "area": 112.8223,
+              "axis": [
+                0,
+                0,
+                1,
+              ],
+              "centroid": [
+                50.26,
+                5.81,
+                3,
+              ],
+              "radius": 3,
+              "surface": "cylinder",
+            },
+          ],
+          "geometry": {
+            "dir": [
+              0,
+              0,
+              1,
+            ],
+            "origin": [
+              50.26,
+              5.81,
+              6,
+            ],
+            "radius": 3,
+            "type": "axis",
+          },
+          "id": "ref-ecc83-enclosure-standoff-4",
+          "lost": false,
+          "name": "Standoff 4",
+          "role": "mount",
+        },
+      ],
+      "step": "projects/ecc83-pp/ecc83-enclosure/views/3d/imported/base.step",
+    },
+    {
+      "body": "body-ecc83-enclosure-lid",
+      "refUsers": {},
+      "refs": [
+        {
+          "about": [
+            {
+              "subject": "body:body-ecc83-enclosure-lid",
+            },
+          ],
+          "aliases": [],
+          "by": "claude-opus-5-5",
+          "faces": [
+            {
+              "area": 3265.1048,
+              "centroid": [
+                28.035,
+                25.1775,
+                70,
+              ],
+              "normal": [
+                0,
+                0,
+                -1,
+              ],
+              "surface": "plane",
+            },
+          ],
+          "geometry": {
+            "normal": [
+              0,
+              0,
+              -1,
+            ],
+            "origin": [
+              28.035,
+              25.1775,
+              70,
+            ],
+            "type": "plane",
+          },
+          "id": "ref-ecc83-enclosure-lid-inner-face",
+          "lost": false,
+          "name": "Lid inner face",
+          "role": "clearance-face",
+        },
+      ],
+      "step": "projects/ecc83-pp/ecc83-enclosure/views/3d/imported/lid.step",
+    },
+  ],
+  "dir": "projects/ecc83-pp/ecc83-enclosure",
+  "item": {
+    "cellKind": "mechanical",
+    "id": "ecc83-enclosure",
+    "title": "ECC83 enclosure",
+  },
+}
+`;
+
+exports[`item.get and assembly.get answer what the page draws, unchanged > the page's fields of item.get and assembly.get 2`] = `
+[
+  {
+    "board": true,
+    "bodies": [],
+    "id": "board",
+    "item": "ecc83-pp",
+    "refs": 0,
+    "users": 0,
+  },
+  {
+    "board": false,
+    "bodies": [
+      "body-ecc83-enclosure-base",
+      "body-ecc83-enclosure-lid",
+    ],
+    "id": "enclosure",
+    "item": "ecc83-enclosure",
+    "refs": 9,
+    "users": 4,
+  },
+]
+`;

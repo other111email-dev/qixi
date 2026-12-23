@@ -17,11 +17,7 @@ import { showOnSchematic } from "./show.ts";
 import { toast } from "./table/TableView.tsx";
 import { openTab } from "./workbench/tabs.ts";
 
-/** Ask App.tsx for the Knowledge window on a cell (and page). */
-export const KNOWLEDGE_EVENT = "zhinu-knowledge";
-export function openKnowledge(req: KnowledgeTarget) {
-  window.dispatchEvent(new CustomEvent<KnowledgeTarget>(KNOWLEDGE_EVENT, { detail: { ...req, v: Date.now() } }));
-}
+export { KNOWLEDGE_EVENT, openKnowledge } from "./knowledge-open.ts";
 
 export function KnowledgePanel(p: IDockviewPanelProps<KnowledgeTarget>) {
   const z = useZhinu();

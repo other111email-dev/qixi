@@ -3,13 +3,13 @@
  * (D0002), and check it: if kicad-cli is installed, KiCad's own netlist of the
  * exported files must equal Zhinü's (D0014).
  */
-import { execFileSync } from "node:child_process";
 import { copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { adaptPages, adaptSymbolViews, boardSketches, cellPackages, checkFootprints, computeNetlist, footprintLandInput, genericLibrary, IPC_FOOTPRINT_GENERATOR, type LandInput, runGenerator, type SymbolViewChange, type SymbolViewExport, DATASHEET_LIB, type FootprintLookup, type Project, symLibTableWith } from "@zhinu/core";
 import { diffNets, exportKicadSchematic, footprintInfo, layoutRuleFiles, parseKicadNetlist, parseKicadNetlistFootprints, starterBoardFromSketch, toSimpleNets, writeFootprint, writeStarterPcb } from "@zhinu/kicad-io";
 import { generatorCache } from "./generator-cache.ts";
+import { runKicadCliSync } from "./kicad-cli.ts";
 import { fpLibTableWith } from "./datasheet-footprint.ts";
 
 /** KiCad project files kept alongside the schematic (layout, libraries, settings). */
@@ -196,7 +196,8 @@ export function exportDesign(project: Project, outDir: string, sourceDir?: strin
   // Check with KiCad itself, when it's installed.
   const tmp = mkdtempSync(join(tmpdir(), "zhinu-check-"));
   try {
-    execFileSync("kicad-cli", ["sch", "export", "netlist", "--format", "kicadsexpr", "-o", join(tmp, "ref.net"), join(outDir, project.rootFile)], { stdio: "pipe", timeout: 60_000 });
+    // A throwaway KiCad config, so the person's ~/.config/kicad isn't rewritten (batch 41 f1).
+    runKicadCliSync(["sch", "export", "netlist", "--format", "kicadsexpr", "-o", join(tmp, "ref.net"), join(outDir, project.rootFile)], { stdio: "pipe", timeout: 60_000 });
     const ref = parseKicadNetlist(readFileSync(join(tmp, "ref.net"), "utf8"));
     const d = diffNets(ref, toSimpleNets(computeNetlist(project).nets));
     // Footprints (D0176): every part KiCad lists carries the footprint Zhinü assigned.

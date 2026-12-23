@@ -3,7 +3,7 @@
  * known about a part, pin or net. Ben, 2026-12-15: "we have wiki for knowledge, so doesn't need be shown in those cards".
  * Which page: knowledge-page.ts.
  */
-import { openKnowledge } from "./KnowledgePanel.tsx";
+import { openKnowledge } from "./knowledge-open.ts";
 export { wikiPageOf, wikiPageOfInfo } from "./knowledge-page.ts";
 
 /** Open the wiki on that page of the cell (`cell`: its id; none: the open cell). */

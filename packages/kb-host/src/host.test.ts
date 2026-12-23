@@ -101,6 +101,30 @@ describe("openKb", () => {
     expect(readFileSync(nodes, "utf8")).toBe(mine);
   });
 
+  it("a fresh process's open of an unchanged knowledge base rewrites no index file; a change still does (batch 41 n1)", async () => {
+    setRacyWindowMs(0); // files written just now would be read again (racy)
+    const root = tree({ ...newKbFiles("T"), "a.md": "---\nid: a\n---\n# A\n", "b.md": "# B\n\n[a](a.md \"a\")\n" });
+    const { indexDir } = await openKb(root);
+    const stamps = () => Object.fromEntries(readdirSync(indexDir).map((f) => { const st = statSync(join(indexDir, f)); return [f, `${st.ino}-${st.mtimeMs}`]; }));
+    const before = stamps();
+    forgetBuiltIndexes(); // as a new server process: nothing remembered of what it wrote
+    expect((await openKb(root)).reread).toBe(0);
+    expect(stamps()).toEqual(before);
+    // A changed file: the index files that change are written (by rename: a new inode), cache.json among them.
+    forgetBuiltIndexes();
+    writeFileSync(join(root, "a.md"), "---\nid: a\n---\n# A changed\n");
+    await openKb(root);
+    const after = stamps();
+    expect(after["nodes.jsonl"]).not.toBe(before["nodes.jsonl"]);
+    expect(after["cache.json"]).not.toBe(before["cache.json"]);
+    expect(readFileSync(join(indexDir, "nodes.jsonl"), "utf8")).toContain("A changed");
+    // An index file someone emptied is written again on the next fresh open.
+    forgetBuiltIndexes();
+    writeFileSync(join(indexDir, "edges.jsonl"), "");
+    await openKb(root);
+    expect(readFileSync(join(indexDir, "edges.jsonl"), "utf8")).not.toBe("");
+  });
+
   it("keeps records and written text for a few index folders only (batch 36 review: the server's memory)", async () => {
     forgetBuiltIndexes();
     for (let i = 0; i < 7; i++) await openKb(tree({ ...newKbFiles(`T${i}`), "a.md": `# A${i}\n` }));

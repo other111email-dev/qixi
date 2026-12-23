@@ -12,7 +12,8 @@ import { createReadStream, existsSync, statSync } from "node:fs";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import { isAbsolute, join, normalize, resolve } from "node:path";
 import { call, type HandlerOptions, makeHandlers, NotFound } from "./handlers.ts";
-import { relKey } from "@zhinu/kb-host";
+import { fileStamp, relKey } from "@zhinu/kb-host";
+import { meshFileHeader } from "@zhinu/server/step-mesh";
 
 const MAX_BODY = 1 << 20;
 const TYPES: Record<string, string> = { step: "model/step", stp: "model/step", json: "application/json", md: "text/markdown; charset=utf-8", kicad_pcb: "text/plain; charset=utf-8" };
@@ -52,6 +53,33 @@ export function kbFile(root: string, rel: string): string | undefined {
   return existsSync(abs) && statSync(abs).isFile() ? abs : undefined;
 }
 
+/**
+ * Answer GET /kb-file/<path> with a file of the knowledge base (batch 41 m1, F27). Every file carries an ETag (its size,
+ * times and inode; one never matched again while it is racy, fx4), so asking again answers 304 Not Modified. A mesh asked for by its STEP hash (`?v=<hash>`,
+ * Niulang 0238) is cacheable for good when the file is that hash's mesh: a changed STEP has another hash, so another
+ * address, and an old shape can never be shown from the cache. Anything else (`no-cache`) is checked again each time.
+ */
+export function sendKbFile(req: IncomingMessage, res: ServerResponse, abs: string): void {
+  const st = statSync(abs);
+  const ext = abs.slice(abs.lastIndexOf(".") + 1).toLowerCase();
+  // Size, modification and change times, inode (batch 41 rn: the change time can't be set back), with git's racy rule
+  // (batch 41 fx4, kb-host's `fileStamp`): file times move in clock ticks (4 ms on the development laptop, HZ=250, ext4 and
+  // eCryptfs alike), so a same-size rewrite within one tick kept every time and answered a stale 304. A file changed
+  // in the last 2 s gets an ETag that never matches again, so it is sent whole until it has settled.
+  const etag = `W/"${fileStamp(st, Date.now())}"`;
+  const v = new URL(req.url ?? "/", "http://localhost").searchParams.get("v");
+  const forGood = !!v && ext === "mesh" && meshFileHeader(abs)?.stepHash === v;
+  const head = { etag, "cache-control": forGood ? "private, max-age=31536000, immutable" : "no-cache" };
+  const tags = String(req.headers["if-none-match"] ?? "").split(",").map((t) => t.trim());
+  if (tags.includes(etag)) {
+    res.writeHead(304, head);
+    return void res.end();
+  }
+  res.writeHead(200, { ...head, "content-type": TYPES[ext] ?? "application/octet-stream", "content-length": st.size });
+  if (req.method === "HEAD") return void res.end();
+  createReadStream(abs).pipe(res);
+}
+
 /** Handles /rpc and /kb-file/…; calls `next` (if given) for anything else. */
 export function niulangRequestHandler(rootArg: string, opts: HandlerOptions = {}) {
   const root = resolve(rootArg);
@@ -77,11 +105,7 @@ export function niulangRequestHandler(rootArg: string, opts: HandlerOptions = {}
       if (req.method !== "GET" && req.method !== "HEAD") return send(res, 405, { error: { message: "GET only" } });
       const abs = kbFile(root, url.pathname.slice("/kb-file/".length));
       if (!abs) return send(res, 404, { error: { message: "no such file in the knowledge base" } });
-      const ext = abs.slice(abs.lastIndexOf(".") + 1).toLowerCase();
-      res.writeHead(200, { "content-type": TYPES[ext] ?? "application/octet-stream", "content-length": statSync(abs).size, "cache-control": "no-cache" });
-      if (req.method === "HEAD") return res.end();
-      createReadStream(abs).pipe(res);
-      return;
+      return sendKbFile(req, res, abs);
     }
     if (next) return next();
     send(res, 404, { error: { message: "Niulang serves POST /rpc and GET /kb-file/<path>" } });

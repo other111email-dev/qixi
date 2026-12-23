@@ -131,8 +131,9 @@ test("two whiteboards, named and renamed; one holds blocks, a board, a sticky, a
   await panel.getByLabel("Whiteboard name").press("Enter");
   await expect(panel.getByRole("button", { name: "Supply ideas", exact: true })).toHaveAttribute("aria-pressed", "true");
 
-  // Room to draw: the whiteboard window maximised.
-  await page.locator(".dv-groupview", { has: panel }).getByRole("button", { name: "Maximise" }).click().catch(() => undefined);
+  // Room to draw: the whiteboard window maximised. Its Maximise hides in a window under 270 px (style.css): bounded,
+  // so a hidden one can't wait out the test (batch 41 fx8, as in b31-p-plot).
+  await page.locator(".dv-groupview", { has: panel }).getByRole("button", { name: "Maximise" }).click({ timeout: 5_000 }).catch(() => undefined);
   await page.waitForTimeout(300);
   const area = panel.locator(".scratch-area");
   const r = (await area.boundingBox())!;

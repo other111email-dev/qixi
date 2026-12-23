@@ -8,7 +8,7 @@ import { type LibraryEntry, parseSymbolLibrary } from "@zhinu/kicad-io";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { deviceLibraries, saveDeviceLibrary } from "./local.ts";
 import { blankSymbol, drawnSpec, SymbolEditor } from "./SymbolEditor.tsx";
-import { openSymbolEditor } from "./symbol-editor/SymbolEditorWindow.tsx";
+import { openSymbolEditor } from "./symbol-editor/open.ts";
 
 /** Libraries loaded from the device, parsed once per page. */
 let deviceCache: Promise<Map<string, LibraryEntry>> | undefined;

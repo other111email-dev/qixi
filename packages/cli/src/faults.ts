@@ -11,8 +11,9 @@ import { dirname, join } from "node:path";
 import { DiagnosisContext, FaultLibrary, faultLogFromNodes, faultReport, faultReportText, fmeaCsv, generateFaultLibrary, knowledgeDirFor, mergeFaultLog, parseFaultLog } from "@zhinu/core";
 import { loadDesignAt } from "@zhinu/kb-zhinu";
 import { writeCircuits } from "@zhinu/server/faults";
+import { faultsUsage } from "./usage.ts";
 
-export const faultsUsage = "  zhinu faults <kb> <cell-dir> [--csv out.csv] [--full] [--context bringup|production|field]   fault library (FMEA) of a design";
+export { faultsUsage };
 
 export async function runFaults(args: string[], flags: { csv?: string; full?: boolean; context?: string; json?: boolean }): Promise<number> {
   const [kb, designDir] = args;

@@ -15,14 +15,14 @@ import { readFileSync } from "node:fs";
 import { JobRunner } from "@zhinu/server/jobs";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { freecadAvailable, freecadRun } from "./freecad-oracle.ts";
-import { wasmEngine } from "./index.ts";
+import { testEngine } from "./test-engine.ts";
 
 const FONT = new URL("../../niulang-core/fonts/LiberationSans-Regular.ttf", import.meta.url);
 
 describe.skipIf(!freecadAvailable())("text and ellipses against FreeCAD 1.1.4", () => {
   const runner = new JobRunner();
   let e: Engine;
-  beforeAll(() => { e = wasmEngine({ runner, name: "engine:text-freecad" }); });
+  beforeAll(() => { e = testEngine({ runner, name: "engine:text-freecad" }); });
   afterAll(() => e.close());
 
   it("\"Niulang\" in Liberation Sans, 8 mm, engraved 1 mm into a 2 mm plate: as FreeCAD's ShapeString cut from a box", async () => {

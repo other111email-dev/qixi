@@ -5,12 +5,13 @@
  * view and the BOM's part strip (PartViews, batch 13 item 1).
  */
 import type { Footprint } from "@zhinu/core";
-import { lazy, Suspense } from "react";
+import { Suspense } from "react";
+import { lazyChunk } from "@qixi/workbench";
 import { useZhinu } from "./context.tsx";
 import { FootprintPreview } from "./FootprintChooser.tsx";
 
 // three.js and the STEP reader load only when someone asks for 3D.
-const Footprint3D = lazy(() => import("./Footprint3D.tsx").then((m) => ({ default: m.Footprint3D })));
+const Footprint3D = lazyChunk(() => import("./Footprint3D.tsx"), "Footprint3D");
 
 export function FootprintView({ fp, noPin }: { fp: Footprint; noPin?: ReadonlySet<string> }) {
   const z = useZhinu();

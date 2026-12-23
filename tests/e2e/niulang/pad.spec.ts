@@ -12,7 +12,8 @@ test("Niulang: pad a rectangle with a hole, see it in 3D with its refs, pad it a
   await page.addInitScript(() => localStorage.setItem("niulang.theme", "light"));
   // The view reads the engine's mesh of a built body, not its STEP (Niulang D0113).
   const files: { url: string; status: number }[] = [];
-  page.on("response", (r) => { if (r.url().includes("/kb-file/")) files.push({ url: decodeURIComponent(r.url()), status: r.status() }); });
+  // The path only: a mesh's address carries its STEP hash (`?v=`, batch 41 m1, Niulang 0238), which the check isn't about.
+  page.on("response", (r) => { if (r.url().includes("/kb-file/")) files.push({ url: decodeURIComponent(new URL(r.url()).pathname), status: r.status() }); });
   await page.goto("/");
   await expect(page.locator(".brand")).toHaveText("牛郎 Niulang");
 

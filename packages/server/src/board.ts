@@ -74,6 +74,12 @@ export function readStep(where: NonNullable<ReturnType<typeof boardFiles>>): { n
   return name ? { name, base64: readFileSync(join(where.dir, name)).toString("base64") } : null;
 }
 
+/** The board's STEP file (absolute), if it has one. */
+export function boardStepFile(where: NonNullable<ReturnType<typeof boardFiles>>): { name: string; file: string } | null {
+  const name = where.names.find(isStepFile);
+  return name ? { name, file: join(where.dir, name) } : null;
+}
+
 /** Replace the design's attached board with these files. */
 export function attachBoard(designFolder: string, files: { name: string; base64: string }[]): void {
   const dir = boardDirOf(designFolder);

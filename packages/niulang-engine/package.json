@@ -1,6 +1,7 @@
 {
   "name": "@niulang/engine",
   "version": "0.0.0",
+  "license": "AGPL-3.0-or-later",
   "private": true,
   "type": "module",
   "description": "牛郎 Niulang's modelling engine host (Node): OCCT compiled to WebAssembly (replicad-opencascadejs, LGPL-2.1, a separate library) in a worker process on the Qixi server's job runner, reached only through Niulang's engine interface (Niulang D0022, D0023)",

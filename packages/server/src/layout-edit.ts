@@ -11,7 +11,7 @@
  * While a design has its own board, `layout.file` serves `boardFromLayout` of it (`from: "layout"`), so the
  * board view, probes, the layout review and the 3D view read Zhinü's own board.
  */
-import { execFile } from "node:child_process";
+import { runKicadCli } from "./kicad-cli.ts";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import {
@@ -990,9 +990,9 @@ export class LayoutEditor {
       for (const n of tech.notCarried) warnings.push(`Technology rule not in the KiCad rules: ${n}`);
     }
     if (!drc) return { file, warnings };
-    const bin = process.env["ZHINU_KICAD_CLI"] ?? "kicad-cli";
     const report = join(out, `${name}.drc.json`);
-    const ran = await new Promise<boolean>((res) => execFile(bin, ["pcb", "drc", "--format", "json", "--severity-all", "-o", report, file], { timeout: 120_000 }, (e) => res(!e || existsSync(report))));
+    // A throwaway KiCad config (batch 41 f1); $ZHINU_KICAD_CLI as before.
+    const ran = await runKicadCli(["pcb", "drc", "--format", "json", "--severity-all", "-o", report, file], { timeout: 120_000 }).then(() => true, () => existsSync(report));
     if (!ran || !existsSync(report)) return { file, warnings, drc: { ran: false, violations: 0, unconnected: 0, byType: {}, text: "kicad-cli isn't installed or didn't run" } };
     const d = JSON.parse(readFileSync(report, "utf8")) as { violations: { type: string; severity: string }[]; unconnected_items: unknown[] };
     const byType: Record<string, number> = {};

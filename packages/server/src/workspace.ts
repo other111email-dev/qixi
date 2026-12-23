@@ -18,12 +18,12 @@
  * `.zhinu-before-kb/`.
  * Zhinü only ever writes or deletes its own files; anything else is the person's.
  */
-import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmdirSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { type Dirent, cpSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { type FileMap, isV24SchematicFile } from "@zhinu/core";
 import { cellOfDesignDir, cellPaths, combinedKnowledgeText, designFilePlace, designKeyOfCellPath, jsonlSpecFor, readKnowledgeFile, mergeJsonl, readJsonl, writeJsonl, DEFAULT_KB_NAME, KB_CONFIG_PATH, KB_LOCAL_CELLS, newKbFiles, readCellReadme, cellReadmeText, CELL_README_SCHEMA_VERSION } from "@zhinu/kb";
-import { expandHome, relKey, designMeta, findItemDir, hasDesignFile, isZhinuDesignDir, itemDirMap, itemNames, knowledgeDirTexts, libraryFolderTaken, newItemPath, writeKnowledgeDir } from "@zhinu/kb-host";
+import { expandHome, relKey, designMeta, fileStamp, findItemDir, hasDesignFile, isZhinuDesignDir, itemDirMap, itemNames, knowledgeDirTexts, libraryFolderTaken, newItemPath, writeKnowledgeDir } from "@zhinu/kb-host";
 import { boardsHome, dropTrashedBoardProv, readBoards, splitBoards, writeBoards } from "./cell-whiteboards.ts";
 import { readCellInkFiles, splitInk, writeCellInkFiles } from "./cell-ink-files.ts";
 import { projectLayoutFromHeader, projectLayoutToHeader } from "./layout-store.ts";
@@ -293,22 +293,24 @@ function designFolders(workspace: string): string[] {
   const out: string[] = [];
   const skip = new Set(["sheets", "history", "sketches", "whiteboards", "knowledge", "exports", "kicad", "board", "chat", "sim", "datasheets", "node_modules", "_kb", "derived", "imported", "production"]);
   const walk = (dir: string, depth: number) => {
-    let names: string[];
+    let entries: Dirent[];
     try {
-      names = readdirSync(dir).sort();
+      // With their types (batch 41 z1): a stat per entry only for links, not for every file and folder.
+      entries = readdirSync(dir, { withFileTypes: true }).sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
     } catch {
       return;
     }
-    if ((names.includes("schematic.jsonl") || names.includes("project.json")) && isZhinuDesignDir(dir)) {
+    if (entries.some((e) => e.name === "schematic.jsonl" || e.name === "project.json") && isZhinuDesignDir(dir)) {
       out.push(dir);
       return;
     }
     if (depth >= 6) return;
-    for (const n of names) {
+    for (const e of entries) {
+      const n = e.name;
       if (n.startsWith(".") || skip.has(n)) continue;
       const sub = join(dir, n);
       try {
-        if (statSync(sub).isDirectory()) walk(sub, depth + 1);
+        if (e.isDirectory() || (e.isSymbolicLink() && statSync(sub).isDirectory())) walk(sub, depth + 1);
       } catch {
         /* gone */
       }
@@ -330,31 +332,81 @@ export interface WorkspaceDesign {
   linked: boolean;
 }
 
+/**
+ * What scanWorkspace read for one design folder, kept while the files it was read from are unchanged (batch 41 z1).
+ * Listing the cells read every design's top file and README (YAML) again on each call, and one open made a dozen
+ * such calls (cells.list, designDir, linked, cell.items, …): 7.4 of 11.8 server CPU-s when Zhinü switched demo/ecc83
+ * → demo/video. The walk still runs on every call (a cell made, moved or removed by anyone is seen at once); only
+ * the reading of unchanged files is saved.
+ * - Bound: one entry per design folder the last scan of that knowledge base found (27 in Ben's, 2026-12-20), plus at
+ *   most the knowledge bases a server scans (one, its own; tests make more, each dropped with `forgetScan`).
+ * - Cleanup: every scan replaces its knowledge base's entries with the folders it found, so a removed design's entry
+ *   goes with the next scan.
+ * - Safe to delete: memory only; an entry is checked against its files' stats (size, change time, inode) before use,
+ *   and a file changed in the last 2 s is always read again (`fileSig`).
+ */
+const scanCache = new Map<string, Map<string, { sig: string; design: WorkspaceDesign | undefined }>>();
+/** The design entries kept for a knowledge base (tests; bound check). */
+export const scanCacheSize = (workspace: string) => scanCache.get(resolve(workspace))?.size ?? 0;
+/** Drop what is kept for a knowledge base (tests, or a server closing). */
+export const forgetScan = (workspace: string) => {
+  scanCache.delete(resolve(workspace));
+  sourceCache.delete(resolve(workspace));
+};
+/**
+ * A file's stamp for the kept reads, with git's racy rule (batch 41 fx4, kb-host's `fileStamp`): a file changed in the
+ * last 2 s never matches, so it is read again. File times here move in clock ticks (4 ms on the development laptop, HZ=250, on
+ * ext4 and eCryptfs alike, measured 2026-12-21): 97% of fast same-size rewrites kept size, both times and inode, and
+ * the scan served the old name.
+ */
+const fileSig = (f: string) => {
+  const st = statSync(f, { throwIfNoEntry: false });
+  return st ? fileStamp(st, Date.now()) : "-";
+};
+
 /** Designs in the workspace (folders with a project.json). */
 export function scanWorkspace(workspace: string | undefined): WorkspaceDesign[] {
   if (!workspace || !existsSync(workspace)) return [];
   const out: WorkspaceDesign[] = [];
+  const key = resolve(workspace);
+  const was = scanCache.get(key);
+  const now = new Map<string, { sig: string; design: WorkspaceDesign | undefined }>();
+  // This machine's paths of KiCad copies (readSourceInfo), the same file for every design of this knowledge base.
+  const local = fileSig(join(workspace, KB_LOCAL_CELLS));
   for (const dir of designFolders(workspace)) {
     // "my/<name>": the item's folder name in its project (D0364) or under products/ (before), or the folder itself (old layout).
     const item = itemDir(dir);
+    // Everything designMeta and readSourceInfo read for this folder.
+    const sig = [local, fileSig(join(dir, "schematic.jsonl")), fileSig(join(dir, "project.json")), fileSig(join(dir, "source.json")), fileSig(join(item, "README.md"))].join("|");
+    const kept = was?.get(dir);
+    if (kept && kept.sig === sig) {
+      now.set(dir, kept);
+      if (kept.design) out.push({ ...kept.design });
+      continue;
+    }
     const rel = relative(workspace, item).replace(/\\/g, "/");
     const folder = rel.startsWith("products/") ? rel.slice("products/".length) : /^(projects|libraries)\/[^/]+\/[^/]+$/.test(rel) ? basename(rel) : rel;
+    let design: WorkspaceDesign | undefined;
     try {
       const meta = designMeta(dir);
       if (!meta) throw new Error("no design");
       const info = readSourceInfo(dir, workspace);
       const source = info?.id;
-      out.push({ folder, dir, id: source ?? `my/${folder}`, own: !source, name: meta.name, rootFile: meta.rootFile, linked: !!source && info?.linked !== false });
+      design = { folder, dir, id: source ?? `my/${folder}`, own: !source, name: meta.name, rootFile: meta.rootFile, linked: !!source && info?.linked !== false };
+      out.push({ ...design });
     } catch {
       /* not a design folder */
     }
+    now.set(dir, { sig, design });
   }
+  scanCache.set(key, now);
   return out;
 }
 
+/** The person's own designs (made in Zhinü), from a scan already made. */
+export const ownDesignsOf = (ws: WorkspaceDesign[]) => ws.filter((d) => d.own).map((d) => ({ id: d.id, label: d.name, dir: d.dir, root: d.rootFile, own: true as const }));
 /** The person's own designs (made in Zhinü). */
-export const listOwnDesigns = (workspace: string | undefined) =>
-  scanWorkspace(workspace).filter((d) => d.own).map((d) => ({ id: d.id, label: d.name, dir: d.dir, root: d.rootFile, own: true as const }));
+export const listOwnDesigns = (workspace: string | undefined) => ownDesignsOf(scanWorkspace(workspace));
 
 /** The knowledge base folder above a design folder (`<kb>/projects/<p>/<cell>/views/schematic`), if it is in one. */
 function kbOfDesign(dir: string): string | undefined {
@@ -456,9 +508,10 @@ export function insideDir(root: string, p: string): boolean {
 }
 
 /** The folder a design lives in, if it has one yet. An id that would lead outside the knowledge base has none (review fix 1). */
-export function designDir(workspace: string, id: string): string | undefined {
+export function designDir(workspace: string, id: string, ws?: WorkspaceDesign[]): string | undefined {
   if (id.startsWith("my/")) return ownDesignNameOk(id.slice(3)) ? ownDesignDir(workspace, id.slice(3)) : undefined;
-  return scanWorkspace(workspace).find((d) => d.id === id)?.dir ?? findSourceFolder(workspace, id);
+  // `ws`: a scan of this workspace the caller just made (batch 41 z1).
+  return (ws ?? scanWorkspace(workspace)).find((d) => d.id === id)?.dir ?? findSourceFolder(workspace, id);
 }
 
 /**
@@ -483,9 +536,32 @@ function findSourceFolder(workspace: string, id: string): string | undefined {
       });
     })(),
   ];
-  for (const dir of candidates) if (readSourceInfo(dir, workspace)?.id === id) return dir;
-  return undefined;
+  // What each candidate's files say, kept while they are unchanged (batch 41 z1): a KiCad file not saved yet looked
+  // here on every designDir call, reading every cell's README again (0.73 server CPU-s of one switch to demo/video).
+  // Bound, cleanup, safe to drop: as scanCache's (one entry per candidate folder of the last look, replaced each look).
+  const key = resolve(workspace);
+  const was = sourceCache.get(key);
+  const now = new Map<string, { sig: string; id: string | undefined }>();
+  const local = fileSig(join(workspace, KB_LOCAL_CELLS));
+  let found: string | undefined;
+  for (const dir of candidates) {
+    const sig = [local, fileSig(join(dir, "source.json")), fileSig(join(itemDir(dir), "README.md"))].join("|");
+    const kept = was?.get(dir);
+    const e = kept && kept.sig === sig ? kept : { sig, id: readSourceInfo(dir, workspace)?.id };
+    now.set(dir, e);
+    if (e.id === id) {
+      found = dir;
+      break;
+    }
+  }
+  // Entries past the one found are kept as they were (not looked at this time).
+  if (found && was) for (const [d, e] of was) if (!now.has(d) && candidates.includes(d)) now.set(d, e);
+  sourceCache.set(key, now);
+  return found;
 }
+const sourceCache = new Map<string, Map<string, { sig: string; id: string | undefined }>>();
+/** The candidate folders kept for a knowledge base (tests; bound check). */
+export const sourceCacheSize = (workspace: string) => sourceCache.get(resolve(workspace))?.size ?? 0;
 
 /** A new folder for a design copied from KiCad, named after it (unique), with source.json. */
 export function makeSourceFolder(workspace: string, id: string, name: string, from: string): string {

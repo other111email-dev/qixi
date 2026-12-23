@@ -11,7 +11,7 @@ import { cellName, ItemsTree, type TreeMenuItem, type TreeRow } from "@qixi/work
 import { itemsRows, viewOpen, viewRows, withPageBoards } from "./items-rows.ts";
 import { openInNiulang } from "./other-app.ts";
 import { CELL_VIEW_APP, cellViewRows, KNOWLEDGE_ROW, listedViews, viewOfRowKey, type CellViewKey } from "@qixi/workbench";
-import { openKnowledge } from "./KnowledgePanel.tsx";
+import { openKnowledge } from "./knowledge-open.ts";
 import { libCellDir, parseLibCellId } from "./library-cells.ts";
 import { openLibrary } from "./library-open.ts";
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
@@ -22,6 +22,8 @@ import { ensureDesignBoard } from "./board/design-board.ts";
 import { barActions, mainLayoutWindow, openWindows } from "./cell-scope.tsx";
 import type { SearchItem } from "./cell-search.ts";
 import { useZhinu } from "./context.tsx";
+import { cellLoaded } from "./live.ts";
+import { countPageMade } from "./cell-loaded.ts";
 import { can } from "./role.ts";
 import { removeLayout, removeSchematic } from "./remove-views.ts";
 import { showLayoutChecks } from "./board/CheckPane.tsx";
@@ -29,7 +31,7 @@ import { FindACell } from "./WindowBar.tsx";
 import { revealInExplorer } from "./explorer-reveal.ts";
 import { showOnSchematic } from "./show.ts";
 import { openTab } from "./workbench/tabs.ts";
-import { openSymbolEditor } from "./symbol-editor/SymbolEditorWindow.tsx";
+import { openSymbolEditor } from "./symbol-editor/open.ts";
 import { matchSchematicPins, removeCellSymbol, symbolUsedIn } from "./symbol-editor/cell-symbol-actions.ts";
 
 // The way back from a die to its package: kept outside the panel so it survives the panel being moved or closed.
@@ -68,6 +70,8 @@ export function ItemsPanel() {
   const client = z.src.client;
   const designId = z.src.designId;
   const [live, setLive] = useState<DesignItems>();
+  /** The cell whose cell.items failed: the page makes its rows itself (as offline). */
+  const [itemsFailed, setItemsFailed] = useState<string>();
   const trail = useSyncExternalStore(crumbStore.subscribe, crumbStore.get);
 
   // An item made or removed in the workspace by anyone (an agent, Niulang, the CLI: Niulang D0052's kbChanged).
@@ -83,24 +87,41 @@ export function ItemsPanel() {
   }, []);
 
   // From the session (it knows the board, the folder and the other designs, for a die's name); again shortly after each change.
+  const loaded = cellLoaded(z.src);
   useEffect(() => {
     if (!client || !designId) return setLive(undefined);
+    // After the cell itself (batch 41 z1): asked before its state, it waited in front of it and answered for the cell left.
+    if (!loaded) return;
     let gone = false;
     const t = setTimeout(() => {
-      client.call("cell.items", {}).then((r) => !gone && r.design.id === designId && setLive(r), () => !gone && setLive(undefined));
+      client.call("cell.items", {}).then(
+        (r) => !gone && r.design.id === designId && setLive(r),
+        () => {
+          if (gone) return;
+          setLive(undefined);
+          setItemsFailed(designId);
+        },
+      );
     }, live ? 400 : 0);
     return () => {
       gone = true;
       clearTimeout(t);
     };
-  }, [client, designId, z.project, kbRev]);
+  }, [client, designId, z.project, kbRev, loaded]);
+  // A live page's first answer is on its way (batch 41 fx7): z1 asks for it after the cell's state, so the page had
+  // the project first and made the rows itself (designItems: netlist and ERC, ~1 s of the page's work on video's cold
+  // open) only to replace them a moment later. It waits for the session's rows instead; nothing was shown before
+  // either (main asked first and had them when the project came). On a switch the rows it has stay as before.
+  const firstDue = !!client && !live && itemsFailed !== designId;
 
   // Offline (or before the session answers): what the page knows by itself.
   const items = useMemo(() => {
     // The session's answer, with the Whiteboard view as the page has it now (batch 36 fixT: no row for a board just removed).
     if (live && live.design.id === designId) return withPageBoards(live, z.project);
-    return z.project ? designItems(z.project, { id: designId, label: z.project.name }) : undefined;
-  }, [live, z.project, designId]);
+    if (firstDue || !z.project) return undefined;
+    countPageMade("items");
+    return designItems(z.project, { id: designId, label: z.project.name });
+  }, [live, z.project, designId, firstDue]);
 
   // The trail ends at the open design; opening a design some other way starts it again.
   useEffect(() => {
