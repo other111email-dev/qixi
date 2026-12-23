@@ -79,6 +79,42 @@ runs:
         tar -xzf "$DL/dl-release/qixi-release.tar.gz" -C "$REL"
         tar -xzf "$DL/dl-ngspice/ngspice-$PLATFORM.tar.gz" -C "$NGSPICE"
         ls "$NGSPICE"
+    # Niulang's native engine (Linux; Ben, 2026-12-23: "if possible, let's set github to compile faster native engine").
+    # OCCT is compiled from source once, on a runner, and cached; the key is the three files that decide what is built.
+    # build.sh, not build-occt.sh: on a clean machine build-occt.sh calls build.sh, which calls it back, and OCCT would
+    # be compiled twice. The worker itself is compiled again by package.sh in every build (minutes).
+    - name: Native engine, cache key
+      if: ${{ inputs.os == 'linux' }}
+      id: occt-key
+      shell: bash
+      run: |
+        set -euo pipefail
+        cd "$REL/packages/niulang-engine/native"
+        echo "key=occt-native-linux-x64-$(cat environment.lock build.sh build-occt.sh | sha256sum | cut -c1-32)" >> "$GITHUB_OUTPUT"
+    - name: Native engine, from the cache
+      if: ${{ inputs.os == 'linux' }}
+      id: occt-cache
+      uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
+      with:
+        path: ~/.cache/zhinu/occt-native
+        key: ${{ steps.occt-key.outputs.key }}
+    - name: Native engine, compile OCCT
+      if: ${{ inputs.os == 'linux' && steps.occt-cache.outputs.cache-hit != 'true' }}
+      shell: bash
+      run: |
+        set -euo pipefail
+        QIXI_OCCT=source QIXI_OCCT_JOBS=$(nproc) QIXI_NATIVE_JOBS=$(nproc) "$REL/packages/niulang-engine/native/build.sh"
+        root="$HOME/.cache/zhinu/occt-native"
+        [ -f "$root/occt-8.0.1-noimage/QIXI-BUILD.txt" ]
+        # Only what later builds read: not the source tree, nor the downloaded packages (unpacked in env already).
+        rm -rf "$root/src" "$root/src-dl" "$root/root/pkgs"
+        du -sh "$root"
+    - name: Native engine, keep it for later builds
+      if: ${{ inputs.os == 'linux' && steps.occt-cache.outputs.cache-hit != 'true' }}
+      uses: actions/cache/save@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
+      with:
+        path: ~/.cache/zhinu/occt-native
+        key: ${{ steps.occt-key.outputs.key }}
     - name: Build Setup
       shell: bash
       env:
@@ -87,9 +123,8 @@ runs:
       run: |
         set -euo pipefail
         cd "$REL"
-        # --without-native-engine (batch 41 o5): Linux Setups carry Niulang's native engine by default, but it needs OCCT
-        # built from source (~2.5 h); the runners have no cache of that build yet, so CI's Setups stay WebAssembly-only.
-        scripts/build-setup.sh --release "$REL" --no-release --ngspice "$NGSPICE" --out "$OUT" --version "$VERSION" --platform "$PLATFORM" --without-native-engine
+        # Linux carries Niulang's native engine (build-setup.sh's default), on the OCCT compiled or restored above.
+        scripts/build-setup.sh --release "$REL" --no-release --ngspice "$NGSPICE" --out "$OUT" --version "$VERSION" --platform "$PLATFORM"
         ls -la "$OUT"
     - name: Smoke test (Linux)
       if: ${{ inputs.os == 'linux' }}

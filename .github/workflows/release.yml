@@ -18,9 +18,8 @@
 # never through run artifacts (batch 40 g1): GitHub Free has 500 MB of artifact storage and four Setups are ~900 MB.
 #   1. draft     makes the draft (or takes this commit's own earlier draft of that version) before anything is built
 #   2. setup     setup.yml with release_tag: each Setup uploaded to the draft after its smoke check passed; `systems`
-#                picks which (batch 42 r1: the beta's Linux AppImage is built on the maintainer's laptop, since only that
-#                one carries the native OCCT engine, and uploaded to the same draft by hand: `gh release upload v<version>
-#                Qixi-Setup-<version>-linux-x64.AppImage`; release/README.md step 6)
+#                picks which (all four by default; the Linux one compiles Niulang's native engine, or takes it from the
+#                cache, since 0.2.0-beta.2). One built elsewhere can be uploaded to the same draft by hand.
 #      sources   the source archives and SOURCES.txt, uploaded to the draft
 #   3. finish    downloads the draft's files, checks all four Setups and the sources are there (whichever way each got
 #                there: built by this run or uploaded by hand), adds SHA256SUMS.txt.
