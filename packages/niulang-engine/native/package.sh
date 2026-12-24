@@ -21,7 +21,7 @@
 # `env -i`.
 #
 # Used by scripts/build-setup.sh (Linux: on by default since batch 41 o5; --without-native-engine leaves it out), and by
-# `pnpm niulang native package <dest>`. Linux x86-64 only so far.
+# `pnpm niulang native package <dest>`. Linux on x86-64 and Arm so far.
 set -euo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
 dest="${1:?usage: package.sh <dest> [--no-build]}"; build=1
@@ -31,7 +31,11 @@ env="$root/env"
 mm="$root/bin/micromamba"
 export MAMBA_ROOT_PREFIX="$root/root"
 fail() { echo "package.sh: $*" >&2; exit 1; }
-[ "$(uname -s)-$(uname -m)" = Linux-x86_64 ] || fail "only linux-64 so far; this is $(uname -s)-$(uname -m)"
+case "$(uname -s)-$(uname -m)" in
+  Linux-x86_64) cpu=x86-64 ;;
+  Linux-aarch64) cpu=Arm64 ;;
+  *) fail "only Linux on x86-64 and Arm so far; this is $(uname -s)-$(uname -m)" ;;
+esac
 export QIXI_OCCT="${QIXI_OCCT:-source}"   # build.sh below builds the same one
 case "$QIXI_OCCT" in
   conda) out="$here/build"; occt_src="" ;;
@@ -56,7 +60,7 @@ rp=$(readelf -d "$w" | sed -n 's/.*(\(RUNPATH\|RPATH\)).*\[\(.*\)\]/\2/p')
 [ "$rp" = '$ORIGIN' ] || fail "the worker's RUNPATH is '$rp', not \$ORIGIN"
 
 # glibc's own libraries: every Linux system has them (the version is checked below).
-system_lib() { case "$1" in linux-vdso.so.*|libc.so.6|libm.so.6|libpthread.so.0|libdl.so.2|librt.so.1|ld-linux-x86-64.so.2|/lib64/ld-linux-x86-64.so.2) return 0 ;; *) return 1 ;; esac; }
+system_lib() { case "$1" in linux-vdso.so.*|libc.so.6|libm.so.6|libpthread.so.0|libdl.so.2|librt.so.1|ld-linux-x86-64.so.2|/lib64/ld-linux-x86-64.so.2|ld-linux-aarch64.so.1|/lib/ld-linux-aarch64.so.1) return 0 ;; *) return 1 ;; esac; }
 # ldd of the built worker (it resolves through the build's rpath, the conda environment).
 carried=0
 while read -r name arrow path _; do
@@ -93,12 +97,12 @@ occt=$(echo "$reply" | grep -o 'OCCT [0-9][0-9.]*' | head -1 | cut -d' ' -f2)
 # MANIFEST.txt: what's carried, from which conda-forge package, under which licence.
 node -e '
   const fs = require("fs"), path = require("path"), crypto = require("crypto");
-  const [dest, env, glibc, occt, srcOcct] = process.argv.slice(1);
+  const [dest, env, glibc, occt, srcOcct, cpu] = process.argv.slice(1);
   const owner = new Map();
   for (const f of fs.readdirSync(path.join(env, "conda-meta")).filter((f) => f.endsWith(".json"))) {
     const m = JSON.parse(fs.readFileSync(path.join(env, "conda-meta", f), "utf8"));
     // A runtime package wins over the compiler devel package holding a file of the same name (libstdc++, libgcc_s).
-    const devel = /-devel_|_linux-64$/.test(m.name);
+    const devel = /-devel_|_linux-(64|aarch64)$/.test(m.name);
     for (const p of m.files || []) if (!devel || !owner.has(path.basename(p))) owner.set(path.basename(p), `${m.name} ${m.version} (${m.license || "licence not stated"})`);
   }
   const rows = fs.readdirSync(dest).filter((f) => f !== "MANIFEST.txt").sort().map((f) => {
@@ -113,13 +117,13 @@ node -e '
   const total = rows.reduce((s, r) => s + Number(r.split("\t")[1]), 0);
   fs.writeFileSync(path.join(dest, "MANIFEST.txt"), [
     "# The native engine worker, packaged by packages/niulang-engine/native/package.sh (batch 41 o3, Niulang 0239).",
-    `# OCCT ${occt || "?"}; needs glibc ${glibc} or newer (x86-64 Linux); ${rows.length} files, ${total} bytes.`,
+    `# OCCT ${occt || "?"}; needs glibc ${glibc} or newer (${cpu} Linux); ${rows.length} files, ${total} bytes.`,
     srcOcct
       ? "# Shipped in Linux Qixi (batch 41 o5): OCCT LGPL-2.1 with the Open CASCADE exception, libstdc++ / libgcc_s GPL-3.0 WITH GCC-exception-3.1 (THIRD-PARTY-NOTICES, licenses/)."
       : "# NOT FOR SHIPPING: the conda-forge OCCT carries FreeImage and libraries not on the PLAN §9 allow list (QIXI_OCCT=conda; batch 41 o1 report, For Ben 1).",
     ...(srcOcct ? [`# ${fs.readFileSync(path.join(srcOcct, "QIXI-BUILD.txt"), "utf8").trim()}`] : []),
     "# file\tbytes\tsha256\tpackage (licence)",
     ...rows, ""].join("\n"));
-' "$dest" "$env" "$glibc" "$occt" "$occt_src"
+' "$dest" "$env" "$glibc" "$occt" "$occt_src" "$cpu"
 echo "package.sh: $dest: the worker + $carried libraries, $(du -sh "$dest" | cut -f1), glibc $glibc or newer, OCCT ${occt:-?}" >&2
 echo "$dest"

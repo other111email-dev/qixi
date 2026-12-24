@@ -34,8 +34,11 @@ prefix="$root/occt-8.0.1-noimage"
 bld="$root/occt-build"
 jobs="${QIXI_OCCT_JOBS:-2}"
 case "$(uname -s)-$(uname -m)" in
-  Linux-x86_64) ;;
-  *) echo "build-occt.sh: only linux-64 so far; this is $(uname -s)-$(uname -m)" >&2; exit 2 ;;
+  Linux-x86_64) cpu="-march=nocona -mtune=haswell" ;;
+  # Every 64-bit Arm has fused multiply-add and GCC uses it unless told not to: off, so the sums are the x86-64 build's
+  # and WebAssembly's (point 2 above).
+  Linux-aarch64) cpu="-ffp-contract=off" ;;
+  *) echo "build-occt.sh: only Linux on x86-64 and Arm so far; this is $(uname -s)-$(uname -m)" >&2; exit 2 ;;
 esac
 # The compilers come from build.sh's environment (it makes it when missing, then builds the default worker).
 [ -x "$env/bin/cmake" ] || "$here/build.sh" >/dev/null
@@ -52,7 +55,7 @@ fi
 
 # The toolkits the worker links (CMakeLists.txt beside this file); OCCT's CMake adds their dependencies.
 # conda-forge's occt 8.0.1 novtk_h6e372de_101 flags (OpenCASCADEConfig.cmake), less -isystem / -fdebug-prefix-map / -rpath.
-cflags="-march=nocona -mtune=haswell -ftree-vectorize -fPIC -fstack-protector-strong -fno-plt -O2 -ffunction-sections -pipe -fno-merge-constants"
+cflags="$cpu -ftree-vectorize -fPIC -fstack-protector-strong -fno-plt -O2 -ffunction-sections -pipe -fno-merge-constants"
 cxxflags="-fvisibility-inlines-hidden -fmessage-length=0 $cflags"
 ldflags="-Wl,-O2 -Wl,--sort-common -Wl,--as-needed -Wl,-z,relro -Wl,-z,now -Wl,--disable-new-dtags -Wl,--gc-sections -Wl,--allow-shlib-undefined"
 toolkits="TKernel TKMath TKG2d TKG3d TKGeomBase TKGeomAlgo TKBRep TKTopAlgo TKPrim TKBO TKBool TKFillet TKOffset TKFeat TKHLR TKShHealing TKMesh TKDESTEP TKXSBase TKDE"

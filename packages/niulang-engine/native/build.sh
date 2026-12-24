@@ -12,21 +12,22 @@ mm="$root/bin/micromamba"
 env="$root/env"
 export MAMBA_ROOT_PREFIX="$root/root"
 case "$(uname -s)-$(uname -m)" in
-  Linux-x86_64) ;;
-  *) echo "build.sh: only linux-64 so far (batch 41 o1); this is $(uname -s)-$(uname -m)" >&2; exit 2 ;;
+  Linux-x86_64) lock="$here/environment.lock" mm_name=micromamba-linux-64 mm_sha=9496f94a8b78c536573c93d946ec9bba74bd9ff79ee55aaa4b546e30db8f511b ;;
+  Linux-aarch64) lock="$here/environment-aarch64.lock" mm_name=micromamba-linux-aarch64 mm_sha=0289350c2c89f7410554041e25b444cce30df326b227e70ead3e4a1e0b316286 ;;
+  *) echo "build.sh: only Linux on x86-64 and Arm so far; this is $(uname -s)-$(uname -m)" >&2; exit 2 ;;
 esac
 if [ ! -x "$mm" ]; then
   mkdir -p "$root/bin"
   # micromamba 2.3.3, the static Linux build, as recorded in docs/batch-41-reports/o1.md (sha256 checked).
-  curl -fsSL -o "$mm.part" https://github.com/mamba-org/micromamba-releases/releases/download/2.3.3-0/micromamba-linux-64
-  echo "9496f94a8b78c536573c93d946ec9bba74bd9ff79ee55aaa4b546e30db8f511b  $mm.part" | sha256sum -c - >/dev/null
+  curl -fsSL -o "$mm.part" "https://github.com/mamba-org/micromamba-releases/releases/download/2.3.3-0/$mm_name"
+  echo "$mm_sha  $mm.part" | sha256sum -c - >/dev/null
   chmod +x "$mm.part" && mv "$mm.part" "$mm"
 fi
-if [ ! -f "$env/conda-meta/history" ] || ! cmp -s "$here/environment.lock" "$env/.qixi-environment.lock"; then
+if [ ! -f "$env/conda-meta/history" ] || ! cmp -s "$lock" "$env/.qixi-environment.lock"; then
   # The exact packages (URLs with md5) of the lock: the same environment on every machine.
   rm -rf "$env"
-  "$mm" create -y -p "$env" --file "$here/environment.lock" >&2
-  cp "$here/environment.lock" "$env/.qixi-environment.lock"
+  "$mm" create -y -p "$env" --file "$lock" >&2
+  cp "$lock" "$env/.qixi-environment.lock"
 fi
 jobs="${QIXI_NATIVE_JOBS:-2}"
 # Which OCCT (batch 41 o4; o5 made `source` the default, Ben allowed the GCC runtime exception 2026-12-22): `source`
