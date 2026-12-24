@@ -284,7 +284,17 @@ async function openWindow() {
 }
 
 async function smokeTest(w: BrowserWindow) {
-  setTimeout(() => (console.log("QIXI_SETUP_SMOKE timed out"), app.exit(1)), 60_000).unref?.();
+  const mode = process.env.QIXI_SETUP_SMOKE_FLOW ?? "";
+  // The result also goes to a file (QIXI_SETUP_SMOKE_OUT, batch 39 n5): the Windows portable .exe's wrapper doesn't pass
+  // the app's output on.
+  const say = (line: string) => {
+    console.log(line);
+    if (process.env.QIXI_SETUP_SMOKE_OUT) appendFileSync(process.env.QIXI_SETUP_SMOKE_OUT, line + "\n");
+  };
+  // Installing copies about 1 GB, minutes on a slow Windows runner (0.2.0-beta.2: the 60 s meant for a hung page ended an
+  // upgrade there, without a word in the result file). Under the check scripts' own 20 minutes.
+  const limit = ["1", "install", "uninstall"].includes(mode) ? 15 * 60_000 : 60_000;
+  setTimeout(() => (say(`QIXI_SETUP_SMOKE timed out after ${limit / 1000} s`), app.exit(1)), limit).unref?.();
   const ready = async () => {
     const until = Date.now() + 20_000;
     while (Date.now() < until) {
@@ -311,13 +321,9 @@ async function smokeTest(w: BrowserWindow) {
     }
   }
   const text = ok ? String(await w.webContents.executeJavaScript(`document.querySelector(".setup-page:not([hidden]) h2")?.textContent ?? ""`)) : "";
-  const mode = process.env.QIXI_SETUP_SMOKE_FLOW ?? "";
   const flow = ok && ["1", "install", "uninstall"].includes(mode) ? await smokeFlow(w, mode === "1" ? "all" : (mode as "install" | "uninstall")) : "";
   const line = `QIXI_SETUP_SMOKE ${ok && !flow.startsWith("failed") ? "ok" : "failed"} page="${text}"${out.length ? ` shots=${out.length}` : ""}${flow ? ` flow=${flow}` : ""}`;
-  console.log(line);
-  // QIXI_SETUP_SMOKE_OUT (batch 39 n5): the same line into a file, for the Windows portable .exe, whose wrapper
-  // doesn't pass the app's output on.
-  if (process.env.QIXI_SETUP_SMOKE_OUT) appendFileSync(process.env.QIXI_SETUP_SMOKE_OUT, line + "\n");
+  say(line);
   app.exit(ok && !flow.startsWith("failed") ? 0 : 1);
 }
 
@@ -338,11 +344,12 @@ async function smokeFlow(w: BrowserWindow, only: "all" | "install" | "uninstall"
     }
     return false;
   };
+  const COPYING = 10 * 60_000; // installing and uninstalling move about 1 GB
   const click = (sel: string) => js(`document.querySelector(${JSON.stringify(sel)})?.click(), !!document.querySelector(${JSON.stringify(sel)})`);
   const steps: string[] = [];
   if (only === "uninstall") {
     await js(`window.qixiSetupShow("uninstall", "light")`);
-    if (!(await click("#uninstall-go")) || !(await waitText("#uninstall-result", "Removed the Qixi app"))) return "failed:uninstall";
+    if (!(await click("#uninstall-go")) || !(await waitText("#uninstall-result", "Removed the Qixi app", COPYING))) return "failed:uninstall";
     return "uninstall";
   }
   await js(`window.qixiSetupShow("install", "light")`);
@@ -351,7 +358,7 @@ async function smokeFlow(w: BrowserWindow, only: "all" | "install" | "uninstall"
     if (!(await click("#newer-ask")) || !(await waitText("#newer-answer", "There is a newer Qixi: 9.0.0")) || !(await waitText("#newer-answer", "Open the release page"))) return "failed:newer";
     steps.push("newer");
   }
-  if (!(await click("#install-go")) || !(await waitText("#install-result", "is in"))) return `failed:install ${steps.join(",")}`;
+  if (!(await click("#install-go")) || !(await waitText("#install-result", "is in", COPYING))) return `failed:install ${steps.join(",")}`;
   // A refusal also lands in #install-result (and may contain "is in": "payload is incomplete"): say it (batch 40 q5).
   const refused = String(await js(`document.querySelector("#install-result .setup-warn")?.textContent ?? ""`));
   if (refused) return `failed:install ${JSON.stringify(refused.slice(0, 600))}`;
@@ -365,7 +372,7 @@ async function smokeFlow(w: BrowserWindow, only: "all" | "install" | "uninstall"
   if (!(await waitText('[data-app="claude-code"]', "Connected to Qixi Setup"))) return `failed:connect ${steps.join(",")}`;
   steps.push("connect");
   await js(`window.qixiSetupShow("uninstall", "light")`);
-  if (!(await click("#uninstall-go")) || !(await waitText("#uninstall-result", "Removed the Qixi app"))) return `failed:uninstall ${steps.join(",")}`;
+  if (!(await click("#uninstall-go")) || !(await waitText("#uninstall-result", "Removed the Qixi app", COPYING))) return `failed:uninstall ${steps.join(",")}`;
   steps.push("uninstall");
   return steps.join(",");
 }
