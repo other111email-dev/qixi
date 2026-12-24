@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Getting started with Qixi</title><meta name="description" content="Install Qixi, draw a first schematic in Zhinü, make a first part in Niulang, and connect an AI."><link rel="icon" href="art/icon.png"><link rel="stylesheet" href="style.css"></head><body><a class="skip" href="#main">Skip to the text</a>
+<header class="top"><div class="w"><nav aria-label="Site"><a class="home" href="index.html"><span lang="zh">七夕</span> Qixi</a><a href="index.html#download">Download</a><a href="parts.html">Shared parts</a><a href="guide.html" aria-current="page">Guide</a><a href="https://github.com/other111email-dev/qixi">Source</a></nav></div></header>
+<main class="page" id="main"><div class="w"><h1>Getting started</h1>
+<p>Install Qixi, draw a small circuit in Zhinü, make a small part in Niulang, and connect your AI if you want one. You need no account.</p>
+<p class="note">This is a beta. It has rough edges, and file formats still change. It is used daily on Linux; Windows and Mac have had little use on real computers yet.</p>
+<div class="toc"><a href="#install">Install</a><a href="#schematic">Your first schematic</a><a href="#part">Your first part</a><a href="#addons">Add-ons</a><a href="#ai">Connect an AI</a><a href="#files">Where your files are</a><a href="#help">When something goes wrong</a></div>
+
+<h2 id="install">Install</h2>
+<ol>
+<li>Open the <a href="https://github.com/other111email-dev/qixi/releases">releases page</a> and, under the newest version, download the one file for your computer:
+<ul><li>Windows: the file ending in <code>windows-x64.exe</code></li><li>Linux: the file ending in <code>linux-x64.AppImage</code></li></ul> The newest version has no Setup for Mac yet.</li>
+<li>Open it. Setup isn't signed yet, so your computer may warn you the first time:
+<ul><li>Windows: if it says "Windows protected your PC", click <b>More info</b>, then <b>Run anyway</b>.</li><li>Linux: first allow it to run. Right-click the file, open <b>Properties</b> and tick <b>Allow executing</b>. Then double-click it.</li></ul></li>
+<li>Setup starts on <b>Connect your AI</b>. You can skip that for now. Go to <b>Install</b>, look at where your designs will go, and click <b>Install Qixi</b>.</li>
+<li>Open <b>Qixi</b> from your Start menu or app menu.</li>
+</ol>
+<p>Qixi opens with Zhinü. To open Niulang, press <kbd>?</kbd>, type "niulang" and pick <b>Open Niulang</b>. Both work on the same designs.</p>
+
+<h2 id="schematic">Your first schematic, in Zhinü</h2>
+<p>A battery, a resistor and an LED. In Qixi, each design is called a cell.</p>
+<ol>
+<li>In the window on the left, click <b>Workspace</b>, then <b>Add a cell…</b>. Type a name, such as "First light", and click <b>Create</b>.</li>
+<li>Click <b>First light</b> in the Workspace. It opens in a window of its own. <b>Maximise</b> at the top of that window gives you more room.</li>
+<li>Click the empty sheet, so that your keys go to it.</li>
+<li>Press <kbd>A</kbd>, type "battery" and click <b>Device:Battery_Cell</b>. Click on the sheet to place it, then press <kbd>Esc</kbd>.</li>
+<li>Do the same for "resistor" (<b>Device:R</b>) and "LED" (<b>Device:LED</b>). Press <kbd>R</kbd> before you click to turn a part.</li>
+<li>Press <kbd>W</kbd>, click the end of one part, then the end of the next. Press <kbd>Esc</kbd>, and do it again until the three parts make a loop. The battery's plus side goes through the resistor to the wide end of the LED's triangle.</li>
+<li>Click the resistor, then <b>Fields</b>. Type a value, for example 1k, and press <kbd>Enter</kbd>.</li>
+<li>Click <b>Checks</b>. It should say that no problems were found.</li>
+</ol>
+<p><kbd>Ctrl</kbd> <kbd>Z</kbd> takes back a step. Qixi saves as you work.</p>
+
+<h2 id="part">Your first part, in Niulang</h2>
+<p>A flat plate with a hole and a rounded edge.</p>
+<ol>
+<li>Under <b>Workspace</b>, click <b>Add a cell…</b>. Type a name, such as "Hat bracket", keep <b>Part</b>, and click <b>Create</b>.</li>
+<li><b>Pad a sketch</b> opens. A pad gives a flat outline its thickness. Fill in a width of 40, a height of 30 and a length of 5, all in millimetres. For the hole, type <code>20,15,10</code>: 20 across, 15 up, 10 wide.</li>
+<li>Click <b>Pad</b>. The plate appears.</li>
+<li>Look around: drag to turn it, right-drag to move it, scroll to zoom.</li>
+<li>Press <kbd>B</kbd> and click one side of the plate. Type a radius of 1 and click <b>Fillet</b>. The edges around that side are now round.</li>
+<li>Click <b>Pad 1</b> in the list beside the plate. Its card has the numbers you typed, and you can change them there.</li>
+</ol>
+
+<h2 id="addons">Add-ons</h2>
+<p>A new Qixi starts small. More is there, switched off until you want it: open <b>Settings</b>, then <b>Add-ons</b>. Each one says what it is for.</p>
+<ul>
+<li>In Zhinü: the layout editor for boards, the fabrication files, and opening Altium, OrCAD and PADS schematics.</li>
+<li>In Niulang: checking that a board fits its enclosure, drawings, and sheet metal.</li>
+</ul>
+
+<h2 id="ai">Connect an AI</h2>
+<p>You don't need one: everything you do by hand works without it. If you use an AI app, it can work in Zhinü and Niulang with you.</p>
+<ol>
+<li>Open Setup again and go to <b>Connect your AI</b>. It lists the apps it knows: Claude Desktop, Claude Code, Copilot CLI and VS Code with Copilot.</li>
+<li>Click <b>Switch to Qixi's own bridge</b> next to yours. Setup shows what it will change in that app's settings and keeps a copy of the old ones. Click <b>Make this change</b>.</li>
+<li>Restart the AI app and ask it something, for example "list my Qixi cells".</li>
+</ol>
+<p>What the AI makes is kept as it goes, labelled as its work, and you can undo it. To decide on each change first, open <b>Settings</b>, then <b>Agents</b>, and set <b>Design changes</b> to <b>Propose</b>. For another app, <b>Other apps</b> shows the lines to paste.</p>
+<p class="note n">Qixi sends nothing anywhere by itself. An AI company's model receives what the AI app or the chat sends it, which includes parts of your design. A model on your own computer keeps it there.</p>
+
+<h2 id="files">Where your files are</h2>
+<p>In the folder you saw on Setup's Install page, normally <code>Documents/Qixi</code>. They are ordinary files: copy the folder to back it up. If you uninstall Qixi, your designs stay unless you tick them.</p>
+
+<h2 id="help">When something goes wrong</h2>
+<ul>
+<li>Press <kbd>?</kbd> for every key and command.</li>
+<li>To tell us about it, open <b>Settings</b>, then <b>About</b>, then <b>Report a problem</b>. Read the text before you send it: reports are public. Or write it <a href="https://github.com/other111email-dev/qixi/issues">on GitHub</a> yourself.</li>
+<li>The full instructions, with uninstalling and more fixes, are in <a href="https://github.com/other111email-dev/qixi/blob/main/INSTALL.md">INSTALL.md</a>.</li>
+</ul>
+</div></main>
+
+<footer><div class="w"><span>Free software, AGPL-3.0 or later</span><span>What you design is yours</span><a href="https://github.com/other111email-dev/qixi/issues">Report a problem</a><a href="https://github.com/other111email-dev/qixi/blob/main/SECURITY.md">Security</a></div></footer></body></html>
