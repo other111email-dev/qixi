@@ -92,7 +92,7 @@ const doubtful = [];
 
 /** The pinned commit by git into `dir`, bytes as committed (no line-end changes on Windows). Why not, or undefined. */
 function byGit(a, dir) {
-  const git = (...args) => spawnSync("git", ["-c", "core.autocrlf=false", "-c", "core.longpaths=true", ...args], { cwd: dir, encoding: "utf8", timeout: 600_000, env: { ...process.env, GIT_TERMINAL_PROMPT: "0" } });
+  const git = (...args) => spawnSync("git", ["-c", "core.autocrlf=false", "-c", "core.eol=lf", "-c", "core.longpaths=true", ...args], { cwd: dir, encoding: "utf8", timeout: 600_000, env: { ...process.env, GIT_TERMINAL_PROMPT: "0" } });
   for (const args of [["init", "-q"], ["fetch", "-q", "--depth", "1", `${a.repository}.git`, a.commit], ["checkout", "-q", "FETCH_HEAD"]]) {
     const r = git(...args);
     if (r.status !== 0) return `git ${args[0]}: ${(r.stderr || r.error?.message || "failed").trim().slice(-300)}`;

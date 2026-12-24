@@ -188,11 +188,13 @@ describe("scripts/fetch-kicad-libraries.mjs", () => {
       expect(spawnSync("tar", ["-xzf", "-", "--strip-components=1"], { cwd: dir, input: served.get(new URL(x.url).pathname) }).status).toBe(0);
       const git = (...args: string[]) => spawnSync("git", ["-c", "user.name=t", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false", "-c", "core.autocrlf=false", ...args], { cwd: dir, encoding: "utf8" }).stdout.trim();
       git("init", "-q");
+      writeFileSync(join(dir, ".gitattributes"), "* text=auto\n"); // as KiCad's: git on Windows would write CRLF
       git("add", "-f", ".");
       git("commit", "-qm", "one");
       Object.assign(x, { repository: repo, commit: git("rev-parse", "HEAD"), url: `${base}/refused/${x.name}.tar.gz` });
     }
     writeFileSync(a.file, JSON.stringify(a.p));
+    for (const [k, v] of [["GIT_CONFIG_COUNT", "1"], ["GIT_CONFIG_KEY_0", "core.eol"], ["GIT_CONFIG_VALUE_0", "crlf"]] as const) vi.stubEnv(k, v); // Windows' way
     const ok = await run("--pin", a.file, "--out", join(tmp, "out/by-git"), "--cache", join(tmp, "cache4"));
     expect(ok.text).toContain("HTTP 404; trying git");
     expect(ok.code).toBe(0);
@@ -202,6 +204,7 @@ describe("scripts/fetch-kicad-libraries.mjs", () => {
     const other = await run("--pin", a.file, "--out", join(tmp, "out/by-git-wrong"), "--cache", join(tmp, "cache4"));
     expect(other.code).toBe(1);
     expect(existsSync(join(tmp, "out/by-git-wrong"))).toBe(false);
+    vi.unstubAllEnvs();
   });
 
   it("never replaces a folder it didn't make", async () => {
