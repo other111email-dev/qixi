@@ -17,7 +17,9 @@
  * Two checks. The archive's sha256 is checked first; GitLab makes these archives on request, so the same commit could
  * one day be packed into different bytes. Then the content's hash (over every file laid out) decides: a different
  * archive with exactly the pinned files is taken, with a warning; anything else is refused and nothing is written.
- * Left out: the repositories' own build and CI files (CMake, .git*, .gitlab-ci.yml). Uses only Node and `tar`.
+ * When GitLab refuses the archive (HTTP 406 to GitHub's build machines, 2026-12-23), the pinned commit is fetched with git
+ * instead; the content's hash decides there too.
+ * Left out: the repositories' own build and CI files (CMake, .git*, .gitlab-ci.yml). Uses only Node, `tar`, and `git` for that second way.
  */
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
@@ -88,6 +90,17 @@ const nameOf = (a) => basename(new URL(a.url).pathname);
 /** Archives whose hash isn't the pinned one: dropped from the cache if the content check refuses them. */
 const doubtful = [];
 
+/** The pinned commit by git into `dir`, bytes as committed (no line-end changes on Windows). Why not, or undefined. */
+function byGit(a, dir) {
+  const git = (...args) => spawnSync("git", ["-c", "core.autocrlf=false", "-c", "core.longpaths=true", ...args], { cwd: dir, encoding: "utf8", timeout: 600_000, env: { ...process.env, GIT_TERMINAL_PROMPT: "0" } });
+  for (const args of [["init", "-q"], ["fetch", "-q", "--depth", "1", `${a.repository}.git`, a.commit], ["checkout", "-q", "FETCH_HEAD"]]) {
+    const r = git(...args);
+    if (r.status !== 0) return `git ${args[0]}: ${(r.stderr || r.error?.message || "failed").trim().slice(-300)}`;
+  }
+  return undefined;
+}
+
+/** The archive's file, or undefined when it couldn't be downloaded (said on the way). */
 async function archive(a) {
   const file = join(cache, nameOf(a));
   if (!existsSync(file)) {
@@ -103,7 +116,7 @@ async function archive(a) {
         why = e.message;
       }
     }
-    if (!body) stop(`couldn't download ${a.url}: ${why}`);
+    if (!body) return void console.error(`fetch-kicad-libraries: couldn't download ${a.url}: ${why}; trying git`);
     mkdirSync(cache, { recursive: true });
     writeFileSync(`${file}.part`, body);
     renameSync(`${file}.part`, file);
@@ -132,11 +145,16 @@ for (const a of pin.archives) {
   // archive's own top folder: Windows' path limit is near for the longest footprint names.
   const dir = join(tree, a.name);
   mkdirSync(dir, { recursive: true });
-  copyFileSync(file, join(dir, "a.tar.gz"));
-  const r = spawnSync("tar", ["-xzf", "a.tar.gz", "--strip-components=1"], { cwd: dir, stdio: ["ignore", "ignore", "inherit"] });
-  if (r.status !== 0) refuse(`tar couldn't unpack ${file}${r.error ? `: ${r.error.message}` : ""}`);
-  rmSync(join(dir, "a.tar.gz"));
-  for (const n of readdirSync(dir)) if (LEFT_OUT.test(n)) rmSync(join(dir, n), { recursive: true });
+  if (file) {
+    copyFileSync(file, join(dir, "a.tar.gz"));
+    const r = spawnSync("tar", ["-xzf", "a.tar.gz", "--strip-components=1"], { cwd: dir, stdio: ["ignore", "ignore", "inherit"] });
+    if (r.status !== 0) refuse(`tar couldn't unpack ${file}${r.error ? `: ${r.error.message}` : ""}`);
+    rmSync(join(dir, "a.tar.gz"));
+  } else {
+    const why = byGit(a, dir);
+    if (why) refuse(`couldn't get ${a.repository} at ${a.commit} either: ${why}`);
+  }
+  for (const n of readdirSync(dir)) if (LEFT_OUT.test(n)) rmSync(join(dir, n), { recursive: true, force: true });
 }
 const c = content(tree);
 if (!same(c)) refuse(`the archives don't hold KiCad ${pin.version}'s libraries as pinned (${said(c)}; pinned ${said(pin.content)}). Nothing was written.`);
@@ -153,5 +171,5 @@ rmSync(out, { recursive: true, force: true });
 renameSync(tree, out);
 // The cache's bound: only the pinned version's archives stay.
 const keep = new Set(pin.archives.map(nameOf));
-for (const n of readdirSync(cache)) if (/^kicad-(symbols|footprints)-.*\.tar\.gz(\.part)?$/.test(n) && !keep.has(n)) rmSync(join(cache, n));
+for (const n of existsSync(cache) ? readdirSync(cache) : []) if (/^kicad-(symbols|footprints)-.*\.tar\.gz(\.part)?$/.test(n) && !keep.has(n)) rmSync(join(cache, n));
 console.log(`fetch-kicad-libraries: KiCad ${pin.version}'s libraries in ${out} (${said(c)})`);

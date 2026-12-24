@@ -180,6 +180,30 @@ describe("scripts/fetch-kicad-libraries.mjs", () => {
     expect(readdirSync(join(tmp, "out")).filter((n) => n.startsWith(".kicad-"))).toEqual([]);
   });
 
+  it("an archive the host refuses is fetched with git at the pinned commit, and still checked", async () => {
+    const a = pin("4.0.0", small("one"));
+    for (const x of a.p.archives) {
+      const repo = join(tmp, `git-${x.name}`), dir = `${repo}.git`;
+      mkdirSync(dir);
+      expect(spawnSync("tar", ["-xzf", "-", "--strip-components=1"], { cwd: dir, input: served.get(new URL(x.url).pathname) }).status).toBe(0);
+      const git = (...args: string[]) => spawnSync("git", ["-c", "user.name=t", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false", "-c", "core.autocrlf=false", ...args], { cwd: dir, encoding: "utf8" }).stdout.trim();
+      git("init", "-q");
+      git("add", "-f", ".");
+      git("commit", "-qm", "one");
+      Object.assign(x, { repository: repo, commit: git("rev-parse", "HEAD"), url: `${base}/refused/${x.name}.tar.gz` });
+    }
+    writeFileSync(a.file, JSON.stringify(a.p));
+    const ok = await run("--pin", a.file, "--out", join(tmp, "out/by-git"), "--cache", join(tmp, "cache4"));
+    expect(ok.text).toContain("HTTP 404; trying git");
+    expect(ok.code).toBe(0);
+    expect(readdirSync(join(tmp, "out/by-git/symbols")).sort()).toEqual(["LICENSE.md", "Tiny.kicad_sym"]);
+    a.p.content.sha256 = "0".repeat(64);
+    writeFileSync(a.file, JSON.stringify(a.p));
+    const other = await run("--pin", a.file, "--out", join(tmp, "out/by-git-wrong"), "--cache", join(tmp, "cache4"));
+    expect(other.code).toBe(1);
+    expect(existsSync(join(tmp, "out/by-git-wrong"))).toBe(false);
+  });
+
   it("never replaces a folder it didn't make", async () => {
     const a = pin("4.0.0", small("one"));
     const mine = folder("mine");
