@@ -4,16 +4,17 @@
  * outputs evaluated in Python and checked against a spec, the run kept with its frozen setup; name, what changed
  * since, as it ran, restore, undo, stop and resume, re-evaluate. Skips without ngspice.
  */
-import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { type Actor, connectSession, type SessionClient } from "@zhinu/core";
+import { type Actor, connectSession, pinLocation, type SessionClient } from "@zhinu/core";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { serve } from "./index.ts";
 import { findNgspice } from "./sim/ngspice.ts";
 process.env.ZHINU_KB = mkdtempSync(join(tmpdir(), "zhinu-ws-"));
 process.env.ZHINU_CONFIG_DIR = mkdtempSync(join(tmpdir(), "zhinu-cfg-"));
+process.env.ZHINU_FEATURES = "layout,parasitics"; // for the run with the board's capacitance (D0535)
 
 const FIX = join(import.meta.dirname, "../../../fixtures/kicad");
 const ben: Actor = { kind: "human", id: "Ben" };
@@ -201,6 +202,59 @@ describe.skipIf(!ngspice.available)("runs of the setup with ngspice", () => {
     expect(got.summary.record.cells[1]!.path).toMatch(/divnet\/divnet$/);
     const o = got.results[0]!.outputs["tran/vout"]!;
     if (o.error === undefined) expect(o.value).toBeCloseTo(3.8367, 3);
+    c.close();
+  }, 120_000);
+});
+
+describe.skipIf(!ngspice.available)("a run with the board's capacitance (D0535)", () => {
+  it("adds it to the deck and says what isn't in it; refuses without a current result; as drawn again after", async () => {
+    const c = await connect(ben);
+    await divider(c);
+    await c.call("layout.start", { from: "blank", replace: true });
+    await c.call("sim.setup.edit", { ops: [{ op: "test.set", test: { name: "tran" } }, { op: "options.set", options: { mode: "single", copper: "board" } }] });
+    await expect(c.call("sim.setup.run", { wait: true })).rejects.toThrow(/no board capacitance to simulate with/);
+    // A kept result as a finished calculation leaves it. The blank layout has no copper: its fingerprint is "none".
+    const view = (await c.call("sim.setup.get", {})).dir!, dir = join(view, "../layout/derived/parasitics");
+    // A net only one resistor is on, which doesn't take part in the simulation.
+    const drawn = (await c.call("state.get", {}))!.project, root = drawn.rootFile, sheet = drawn.sheets[root]!, r1 = sheet.symbols.find((s) => s.annotations[0]?.reference === "R1")!;
+    await c.call("dispatch", { commands: [{ type: "symbol.place", args: { sheet: root, libSymbol: sheet.libSymbols[r1.libId]!, at: { x: 203.2, y: 101.6 }, fields: { Reference: "R9", Value: "1k", "Sim.Enable": "0" } } }] as never });
+    const p = (await c.call("state.get", {}))!.project;
+    const idle = p.sheets[root]!.symbols.find((s) => s.fields["Sim.Enable"] === "0")!.annotations[0]!.reference;
+    await c.call("dispatch", { commands: { type: "label.add", args: { sheet: root, kind: "local", text: "IDLE", at: pinLocation(p, idle, "1")!.at } } as never });
+    const kept = (copper: string) => {
+      mkdirSync(dir, { recursive: true });
+      writeFileSync(join(dir, "nets.json"), JSON.stringify({ parasiticsSchemaVersion: 1, nets: { "/VOUT": {
+        net: "/VOUT", copper, prov: { by: "Ben", origin: "human", at: "2026-12-24T00:00:00Z" }, programs: ["FasterCap 6.0.7"], assumptions: [], ms: 1, resistance: { why: "one pin" }, inductance: { why: "no plane" },
+        capacitance: { to: [{ net: "GND", farads: 2e-12 }, { net: "/IDLE", farads: 3e-13 }, { net: "OLD", farads: 9e-10 }], small: [], rest: 0, total: 2e-12, reach: 1, error: { plane: 5, between: 5 } },
+      } } }));
+    };
+    kept("other");
+    await expect(c.call("sim.setup.run", { wait: true })).rejects.toThrow(/out of date \(\/VOUT\)/);
+    kept("none");
+    const r = await c.call("sim.setup.run", { wait: true });
+    const got = await c.call("sim.runs.get", { dir: r.dir });
+    expect(got.summary.record.state).toBe("done");
+    expect(got.summary.record.warnings.join(" ")).toMatch(/With the board's capacitance: 1 capacitor.*Not in this run: the copper's resistance and inductance/);
+    expect(got.summary.record.warnings.join(" ")).toMatch(/no net of that name on the schematic: 1 capacitance \(OLD\), the largest 900 pF, \/VOUT to OLD/);
+    expect(got.summary.record.warnings.join(" ")).toMatch(/no part in this circuit is on the net: 1 capacitance \(\/IDLE\)/);
+    // Not out of date by having the board's copper; out of date once that changes. (Earlier tests left runs of their own.)
+    const mine = async () => (await c.call("sim.files", {})).runs.filter((x) => x.dir.includes(r.dir)).map((x) => x.outOfDate);
+    expect(await mine()).toEqual([false]);
+    expect((await c.call("sim.runs.changes", { dir: r.dir })).changes).toEqual([]);
+    kept("other");
+    expect(await mine()).toEqual([true]);
+    expect((await c.call("sim.runs.changes", { dir: r.dir })).changes.map((x) => x.change).join()).toMatch(/layout's copper is out of date/);
+    kept("none");
+    // A quick run of one test isn't the setup's: as drawn, and it says so. It has an operating point.
+    const quick = await c.call("sim.run", { text: ".op" });
+    expect(quick.run.error).toBeUndefined();
+    expect(quick.run.warnings.join(" ")).toMatch(/As drawn: the setup asks for the board's capacitance/);
+    const deck = () => readFileSync(join(view, r.dir, "points/1/tran/deck.cir"), "utf8");
+    expect(deck()).toMatch(/^C_board_1 \S+ \S+ 2\.0000e-12$/m);
+    expect(readFileSync(join(view, "../schematic/derived/circuit.cir"), "utf8")).not.toMatch(/C_board/);
+    await c.call("sim.setup.edit", { ops: [{ op: "options.set", options: { copper: "drawn" } }] });
+    const plain = await c.call("sim.setup.run", { wait: true });
+    expect(readFileSync(join(view, plain.dir, "points/1/tran/deck.cir"), "utf8")).not.toMatch(/C_board/);
     c.close();
   }, 120_000);
 });

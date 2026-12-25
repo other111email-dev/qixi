@@ -49,6 +49,7 @@ import type { PeopleEvents, PeopleMethods } from "./people-protocol.ts";
 import type { TrashEvents, TrashMethods } from "./trash-protocol.ts";
 import type { OpenDialogMethods } from "./open-protocol.ts";
 import type { PourMethods } from "./pour-protocol.ts";
+import type { ParasiticsEvents, ParasiticsMethods } from "./parasitics-protocol.ts";
 import type { LayoutMeasureEvents, LayoutMeasureMethods } from "./layout-measure-protocol.ts";
 import type { RouteMethods } from "./route-protocol.ts";
 import type { LibraryMethods, SharedLibraryState } from "./library-protocol.ts";
@@ -599,7 +600,7 @@ export interface KbAbout {
   pointsHere: { rel: string; via: string; text?: string; from: KbItem }[];
 }
 
-export interface Methods extends SimMethods, CodeMethods, PythonMethods, DatasheetMethods, Models3dMethods, LayoutEditMethods, TrashMethods, RouteMethods, PourMethods, LayoutMeasureMethods, LibraryMethods, MasksMethods, BindMethods, SystemMethods, UnitsMethods, LabMethods, FaultsMethods, AnswersMethods, DiagnosisMethods, KbInkMethods, KbWhiteboardMethods, KbKeepMethods, PlotBigMethods, OpenDialogMethods, WikiMethods, AccessMethods, PeopleMethods {
+export interface Methods extends SimMethods, CodeMethods, PythonMethods, DatasheetMethods, Models3dMethods, LayoutEditMethods, TrashMethods, RouteMethods, PourMethods, LayoutMeasureMethods, ParasiticsMethods, LibraryMethods, MasksMethods, BindMethods, SystemMethods, UnitsMethods, LabMethods, FaultsMethods, AnswersMethods, DiagnosisMethods, KbInkMethods, KbWhiteboardMethods, KbKeepMethods, PlotBigMethods, OpenDialogMethods, WikiMethods, AccessMethods, PeopleMethods {
   /** `role`: the role this connection acts in (D0069), from the server's local config; ask for a lower one with `actor.role`. */
   /** `client`: what kind of client this is (D0078), for the session map; otherwise the server guesses from the connection. */
   /**
@@ -668,9 +669,9 @@ export interface Methods extends SimMethods, CodeMethods, PythonMethods, Datashe
   /** `library` (Zhinü D0514): made inside that knowledge base library (`libraries/<library>/<folder>`) instead of a project, e.g. a part's bench beside it (Qixi Q0023). Additive. */
   "cell.create": { params: { name: string; project?: string; library?: string; open?: boolean }; result: { designId: string } };
   /** The examples that come with Qixi (Q0062); `cell`: already in the knowledge base, as this cell. Additive. */
-  "examples.list": { params: Record<string, never>; result: { examples: { id: string; title: string; text: string; /** The test design it is made from (listed only in a source checkout). */ from: string; cell?: string }[] } };
+  "examples.list": { params: { /** Also those only Niulang opens (Niulang 0258: an assembly that moves). */ app?: "niulang" }; result: { examples: { id: string; title: string; text: string; /** An assembly, not a schematic with a program. */ kind?: "assembly"; /** The test design it is made from (listed only in a source checkout). */ from: string; cell?: string }[] } };
   /** Add an example whole to the knowledge base (schematic, program, wiring); one already there is given back as it is. Opens nothing. Additive. */
-  "examples.add": { params: { id: string }; result: { designId: string; /** False: it was there already. */ made: boolean } };
+  "examples.add": { params: { id: string }; result: { designId: string; /** False: it was there already. */ made: boolean; /** An assembly example: Niulang's cell id (it has no schematic, so `designId` is empty). */ item?: string } };
   /** The workspace's projects (D0364), by title, each with its items' folder names. Additive (zhinu/v3). */
   "projects.list": { params: Record<string, never>; result: ProjectInfo[] };
   /** Write the open design as a KiCad project (for PCB layout) and check it with kicad-cli if installed. */
@@ -1241,7 +1242,7 @@ export interface DesignBoard {
   fillsLater?: boolean;
 }
 
-export interface Events extends DatasheetEvents, Models3dEvents, LayoutEditEvents, TrashEvents, LayoutMeasureEvents, PeopleEvents, CodeEvents {
+export interface Events extends DatasheetEvents, Models3dEvents, LayoutEditEvents, TrashEvents, LayoutMeasureEvents, ParasiticsEvents, PeopleEvents, CodeEvents {
   /** A design was opened (clients reload state). */
   opened: { designId: string };
   /** A transaction was applied; clients apply `patches` to stay in sync. */
@@ -1270,8 +1271,8 @@ export interface Events extends DatasheetEvents, Models3dEvents, LayoutEditEvent
   prefs: Prefs;
   /** An agent asks the view to show something; sent to the person it acts for (D0032). */
   view: { anchor: Anchor; sections: InfoSection[]; by: Actor; board?: BoardView; wiki?: boolean };
-  /** Play a walkthrough here (D0193); sent to one window of the person the asker acts for. */
-  play: { walkthrough: string; step: number; by: Actor };
+  /** Play a walkthrough here (D0193); sent to one window of the person the asker acts for. `item`: an assembly's, for the Niulang window that shows it (Niulang 0260). */
+  play: { walkthrough: string; step: number; by: Actor; item?: string };
   /** A step card's step was shown by an agent (e9, D0493); to the person's window, which follows it (windows, card). */
   steps: StepShown & { by: Actor };
   /** Open a workbench tab (D0088); sent to the person the asker acts for. */

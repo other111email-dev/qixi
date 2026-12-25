@@ -11,7 +11,7 @@ import { standIn, standInMoves } from "./shapes.ts";
 export type WiredHit = { kind: "part"; ref: string; input?: "turn" | "slide" } | { kind: "wire"; index: number };
 type Mover = { def: NonNullable<Connect["moving"]>[number]; pivot: THREE.Object3D };
 
-interface Placed { part: WiringPart; group: THREE.Group; movers: Mover[]; lens?: { body: THREE.Object3D; mats: THREE.MeshStandardMaterial[]; halo: THREE.Sprite; lamp?: THREE.PointLight; colour: THREE.Color }; now: number; want: number }
+interface Placed { part: WiringPart; group: THREE.Group; movers: Mover[]; lens?: { body: THREE.Object3D; mats: THREE.MeshStandardMaterial[]; halo: THREE.Sprite; lamp?: THREE.PointLight; colour: THREE.Color }; now: number; want: number; /** A servo's arm (deg), as drawn. */ angle?: number }
 
 /** How long a glow takes to follow (ms): one of the run's 20 steps a second. */
 const FOLLOW_MS = 50;
@@ -41,7 +41,7 @@ export class WiredScene {
   /** `shapes`: a part's library shape, already read; others get a stand-in. */
   show(view: WiringView, shapes: ReadonlyMap<string, THREE.Group> = new Map()) {
     // Drawn again with other shapes: a lit LED stays lit.
-    const lit = new Map([...this.parts].map(([r, p]) => [r, p.want]));
+    const lit = new Map([...this.parts].map(([r, p]) => [r, p.want])), angles = new Map([...this.parts].flatMap(([r, p]) => (p.angle === undefined ? [] : [[r, p.angle] as const])));
     this.clear();
     this.view = view;
     const lamps = view.parts.filter((p) => p.connect.light).length;
@@ -63,7 +63,7 @@ export class WiredScene {
         body.parent!.add(pivot);
         body.position.sub(pivot.position);
         pivot.add(body);
-        body.traverse((o) => (o.userData["wired"] = { kind: "part", ref: w.ref, input: def.kind }));
+        body.traverse((o) => (o.userData["wired"] = { kind: "part", ref: w.ref, ...(part.kind === "servo" ? {} : { input: def.kind }) }));
         placed.movers.push({ def, pivot });
       }
       const light = does.light, lens = light && group.getObjectByName(light.body);
@@ -87,7 +87,7 @@ export class WiredScene {
       }
       this.parts.set(w.ref, placed);
     }
-    for (const [ref, p] of this.parts) if (p.movers.length) this.setInput(ref, p.part.start ?? 0);
+    for (const [ref, p] of this.parts) if (p.movers.length) p.part.kind === "servo" ? this.setAngle(ref, angles.get(ref) ?? p.part.start ?? 0) : this.setInput(ref, p.part.start ?? 0);
     this.root.updateMatrixWorld(true);
     this.drawWires(view);
     this.setLights(Object.fromEntries([...lit].map(([r, light]) => [r, { light }])));
@@ -166,6 +166,22 @@ export class WiredScene {
       else m.pivot.position.set(...m.def.origin).addScaledVector(axis, x);
     }
     this.viewer.render();
+  }
+
+  /** A servo's arm at its angle (deg) about its shaft. */
+  setAngle(ref: string, deg: number): void {
+    const p = this.parts.get(ref);
+    if (!p || p.angle === deg) return;
+    p.angle = deg;
+    for (const m of p.movers) m.pivot.quaternion.setFromAxisAngle(new THREE.Vector3(...m.def.axis).normalize(), (deg * Math.PI) / 180);
+    this.viewer.render();
+  }
+  /** Which way each arm really points in the picture (deg about z, by its body's place), for tests. */
+  arms(): Record<string, number> {
+    return Object.fromEntries([...this.parts].filter(([, p]) => p.part.kind === "servo" && p.movers[0]).map(([r, p]) => {
+      const x = new THREE.Vector3(1, 0, 0).applyQuaternion(p.movers[0]!.pivot.getWorldQuaternion(new THREE.Quaternion()));
+      return [r, (Math.atan2(x.y, x.x) * 180) / Math.PI];
+    }));
   }
 
   /** The run's lights; the inputs are the panel's (a knob under the hand leads the run). */

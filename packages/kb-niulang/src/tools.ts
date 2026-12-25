@@ -13,7 +13,9 @@ import { MATE_TOOLS } from "./mate-tools.ts";
 import { ASSEMBLY_TOOLS } from "./assembly-tools.ts";
 import { LIBRARY_TOOLS } from "./library.ts";
 import { CLASH_TOOLS } from "./clash-tools.ts";
+import { WALKTHROUGH_TOOLS } from "./walkthrough-tools.ts";
 import { STRENGTH_TOOLS } from "./strength-tools.ts";
+import { MOTION_TOOLS } from "./motion-tools.ts";
 import { ROUTE_TOOLS } from "./route-tools.ts";
 import { DRAWING_TOOLS } from "./drawing-tools.ts";
 
@@ -676,8 +678,12 @@ export const TOOLS_AS_WRITTEN: NiulangTool[] = [
   ...ASSEMBLY_TOOLS,
   ...LIBRARY_TOOLS,
   ...CLASH_TOOLS,
+  // Walkthroughs of an assembly (Niulang 0260): walkthrough-tools.ts.
+  ...WALKTHROUGH_TOOLS,
   // Strength simulation (add-on `checks`, Niulang 0251): strength-tools.ts.
   ...STRENGTH_TOOLS,
+  // Motion of an assembly (add-on `motion`, Niulang 0258): motion-tools.ts.
+  ...MOTION_TOOLS,
   ...ROUTE_TOOLS,
   // Drawings (add-on `drawings`, Niulang D0174–D0178): drawing-tools.ts.
   ...DRAWING_TOOLS,

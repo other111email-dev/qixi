@@ -93,6 +93,8 @@ jobs:
           - { name: browser 4, e2e: playwright.config.ts, shard: 4/6 }
           - { name: browser 5, e2e: playwright.config.ts, shard: 5/6 }
           - { name: browser 6, e2e: playwright.config.ts, shard: 6/6 }
+          # Every add-on off: only the specs where that can matter (tests/e2e/core-specs.ts).
+          - { name: browser core only, e2e: playwright.config.ts, shard: 1/1, features: core }
           - { name: niulang browser 1, e2e: niulang/playwright.config.ts, shard: 1/3 }
           - { name: niulang browser 2, e2e: niulang/playwright.config.ts, shard: 2/3 }
           - { name: niulang browser 3, e2e: niulang/playwright.config.ts, shard: 3/3 }
@@ -151,6 +153,7 @@ jobs:
         env:
           CONFIG: ${{ matrix.e2e }}
           SHARD: ${{ matrix.shard }}
+          ZHINU_E2E_FEATURES: ${{ matrix.features || 'all' }}
         run: |
           cd tests/e2e
           pnpm exec playwright test -c "$CONFIG" --grep-invert @perf --workers=1 --shard="$SHARD" 2>&1 | tee "$RUNNER_TEMP/one.log"

@@ -20,6 +20,8 @@ export interface UnitsHost {
   workspace(): string | undefined;
   /** The open design (live state) and its folder, if one is open in the workspace. */
   open(): { project: Project; dir?: string } | undefined;
+  /** Makes the open cell's folder when it has none yet (a test design or a KiCad file nobody has changed); looking never does (Q0062). */
+  makeFolder?(): void;
   flush(): void;
   changed(serial: string): void;
   /** An image sent in the chat, by the page's id (D0144). */
@@ -112,6 +114,8 @@ export function unitsHandlers(host: UnitsHost): Handlers {
     },
     "units.create": async ({ serial, prefix, type, item, revision, row: rowIn, title, notes, dut }, client) => {
       const root = ws();
+      // The unit is this cell's, so the cell gets its folder: without one the unit would be filed with no cell, and nobody told.
+      if (!item) host.makeFolder?.();
       host.flush();
       const data = loadUnits(root);
       const s = serial ?? nextSerial(data.records.keys(), prefix ?? (type === "assembly" ? "A-" : type === "board" ? "B-" : type === "cable" ? "W-" : "U-"));

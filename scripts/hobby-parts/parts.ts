@@ -25,6 +25,7 @@ const SRC = {
   pot: { id: "ptv09", title: "Bourns PTV09 series 9 mm potentiometer", url: "https://www.bourns.com/docs/product-datasheets/ptv09.pdf", sha256: "411cdb6a62e61f9c5bc2df76ed64ee21d7bcfbee035c1ba36beff08c43f28558", revision: "REV.70 01/25", pages: "1", for: "PTV09A-4 style body, pins and turning angle" },
   button: { id: "b3f", title: "Omron B3F tactile switch", url: "https://omronfs.omron.com/en_US/ecb/products/pdf/en-b3f.pdf", sha256: "be9cf69e5f43fb7689448a2097c19858e5643c0e2e49cd77d018881543e27a1f", pages: "3, 4", for: "B3F-1000 body, plunger, terminals, pretravel" },
   cap: { id: "uvr", title: "Nichicon UVR aluminium electrolytic capacitors", url: "https://www.nichicon.co.jp/english/series_items/catalog_pdf/e-uvr.pdf", sha256: "77ade7b9c76bb6e81b6233502327d29e0f8500ef624494000079148ec407db76", pages: "1", for: "lead pitch and diameter" },
+  servo: { id: "servo-standard", title: "Parallax Standard Servo (#900-00005) guide", url: "https://mm.digikey.com/Volume0/opasdata/d220001/medias/docus/5728/900-00005_Guide.pdf", sha256: "ca6e18daac5ada58c7f49a173341826011895c92a19f4216ce166b3c41791866", revision: "v3.0, 2022-08-10", pages: "1, 2, 3, 4", for: "overall size, lead order, which way the angle rises" },
 } satisfies Record<string, Source>;
 
 // ---------- The Uno ----------
@@ -317,6 +318,56 @@ function capacitor(): PartSpec {
     gaps: ["One size only, for any value; a real capacitor's size follows its value and voltage."],
   };
 }
+// ---------- Servo and buzzer (batch 46, D0532, D0533) ----------
+
+/** Stands on the table, its cable's plug beside it. The server's stand-in (packages/server/src/code/wiring.ts servoConnect) has the same frame. */
+function servo(): PartSpec {
+  const sx = 37.9, cy = 9.5, top0 = 36, arm = 40;
+  const lead = (y: number, colour: string, title: string): BodySpec => ({ title, colour, steps: [{ title, pad: alongX(47.5), draw: circle("w", y, 1.3, 1.2), h: 8.6 }] });
+  return {
+    name: "Servo-standard", kind: "other", description: "Hobby servo, standard size, with an arm that turns (a body of its own) and its cable's plug", keywords: ["servo", "motor", "arm", "hobby"], pins: [{ name: "PWM" }, { name: "+" }, { name: "-" }],
+    bodies: [
+      { title: "Case", colour: "#26282c", steps: [
+        { title: "Case", pad: top(0), draw: round("c", 27.9, cy, 40, 19, 0.8), h: top0 },
+        { title: "Flange", pad: top(27), draw: round("f", 27.9, cy, 55.8, 18, 0.8), h: 2.6 },
+        { title: "Mounting holes", cut: top(29.6), draw: [3.2, 52.6].flatMap((x, i) => [-5, 5].flatMap((y, j) => circle(`h${i}${j}`, x, cy + y, 4.2))), h: 2.6 },
+        { title: "Gear cover", pad: top(top0), draw: circle("g", sx, cy, 14), h: 1.6 },
+      ] },
+      { title: "Shaft", colour: "#efebd9", steps: [{ title: "Shaft", pad: top(top0 + 1.6), draw: circle("s", sx, cy, 6), h: 3 }] },
+      { title: "Arm", colour: "#fbeecb", steps: [
+        { title: "Hub", pad: top(arm), draw: circle("o", sx, cy, 9), h: 2.8 },
+        { title: "Arm", pad: top(arm + 0.6), draw: poly("a", [[sx, cy - 3.4], [sx + 22, cy - 2.1], [sx + 23.6, cy - 1], [sx + 23.6, cy + 1], [sx + 22, cy + 2.1], [sx, cy + 3.4]]), h: 1.8 },
+        { title: "Holes", cut: top(arm + 2.4), draw: [11, 14.5, 18, 21].flatMap((x, i) => circle(`h${i}`, sx + x, cy, 1.3)), h: 1.8 },
+        { title: "Screw", colour: "#8e959c", pad: top(arm + 2.8), draw: circle("w", sx, cy, 5), h: 0.8 },
+      ] },
+      lead(cy + PITCH / 2, "#e9e6da", "Signal lead"), lead(cy, "#c8402f", "Plus lead"), lead(cy - PITCH / 2, "#1b1c1f", "Minus lead"),
+      { title: "Plug", colour: "#1b1c1f", steps: [{ title: "Plug", pad: top(0), draw: box("p", 56, cy - 3.9, 70, cy + 3.9), h: 2.6 }] },
+    ],
+    connect: (b): Connect => ({ schemaVersion: 1, points: { PWM: { at: [62, cy + PITCH, 2.6], out: UP }, "+": { at: [62, cy, 2.6], out: UP }, "-": { at: [62, cy - PITCH, 2.6], out: UP } }, moving: [{ body: b("Arm"), kind: "turn", origin: [sx, cy, arm], axis: UP, from: 0, to: 180, source: "the servo guide, v3.0 page 1: 0 to 180°, rising counterclockwise" }] }),
+    sources: [SRC.servo], sourced: ["55.8 × 19 × 40.6 mm over all without the arm (page 1)", "Leads: signal, plus, minus in that order; two holes in each flange (pages 1 to 3)", "The angle rises counterclockwise, 0 to 180° (page 1)"],
+    chosen: ["Case 40 mm long, how high the flange sits and how thick it is, where the shaft and the mounting holes are", "The arm: ours, for looks, one-sided so its angle can be seen", "Cable cut short, plug lying beside it", "Colours"],
+    gaps: ["The guide's drawing has no dimensions beyond the overall size.", "At 0° the arm points along the case, to the cable's end; on a real servo it is pressed on at any of the shaft's teeth.", "The part has no electrical figures: a schematic's servo has them in its own fields."],
+  };
+}
+
+function buzzer(): PartSpec {
+  const cx = 3.81, z = 0.3, H = 8.5, D = 12;
+  return {
+    name: "Buzzer-12mm", kind: "other", description: "Buzzer, round, 12 mm, legs 7.62 mm apart; shape for show", keywords: ["buzzer", "piezo", "sound", "hobby"], pins: [{ name: "+" }, { name: "-" }],
+    bodies: [
+      { title: "Case", colour: "#222326", steps: [
+        { title: "Case", pad: top(z), draw: circle("c", cx, 0, D), h: H },
+        { title: "Sound hole", colour: "#07080a", cut: top(z + H), draw: circle("h", cx, 0, 2.2), h: 3 },
+      ] },
+      { title: "Plus sign", colour: SILK, steps: [{ title: "Plus sign", pad: top(z + H - 0.05), draw: poly("p", [[-0.9, -0.25], [-0.25, -0.25], [-0.25, -0.9], [0.25, -0.9], [0.25, -0.25], [0.9, -0.25], [0.9, 0.25], [0.25, 0.25], [0.25, 0.9], [-0.25, 0.9], [-0.25, 0.25], [-0.9, 0.25]]), h: 0.12 }] },
+      { title: "Legs", colour: TIN, steps: [{ title: "Hidden link", pad: top(z + 0.45), draw: rect("k", cx, 0, 7.62, 0.4), h: 0.2 }, { title: "Legs", pad: top(z + 0.5), draw: [...circle("a", 0, 0, 0.6), ...circle("b", 7.62, 0, 0.6)], h: z + 0.5 + 6, down: true }] },
+    ],
+    connect: () => ({ schemaVersion: 1, points: { 1: { at: [0, 0, 0], out: DOWN }, "+": { at: [0, 0, 0], out: DOWN }, 2: { at: [7.62, 0, 0], out: DOWN }, "-": { at: [7.62, 0, 0], out: DOWN } } }),
+    sources: [], sourced: [],
+    chosen: ["Everything: no data sheet was read for it (the makers' sites refused, 2026-12-24). 12 mm across, 8.5 mm high and legs three breadboard holes apart are for show"],
+    gaps: ["Don't make a footprint or a housing from this shape: its sizes have no source."],
+  };
+}
 void textWidth;
 
-export const PARTS: Record<string, () => PartSpec> = { uno, led5: () => led(5), breadboard: () => breadboard(), resistor: () => resistor(), pot, button, led3: () => led(3), capacitor };
+export const PARTS: Record<string, () => PartSpec> = { uno, led5: () => led(5), breadboard: () => breadboard(), resistor: () => resistor(), pot, button, led3: () => led(3), capacitor, servo, buzzer };

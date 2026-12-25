@@ -75,7 +75,10 @@ describe.skipIf(!have)("copper pours (D0286, D0287)", () => {
 
     // Undo takes the fill back off, then the zone.
     await c.call("layout.undo", {});
-    expect((await c.call("layout.pour.list", {})).zones[n0]!.filled).toBe(false);
+    const undone = (await c.call("layout.pour.list", {})).zones;
+    expect(undone[n0]!.filled).toBe(false);
+    // What is there isn't what the last refill gave, so it isn't taken as fresh.
+    expect(undone.filter((z) => z.filled).every((z) => z.stale)).toBe(true);
     await c.call("layout.undo", {});
     expect((await c.call("layout.pour.list", {})).zones).toHaveLength(n0);
     await c.call("layout.redo", {});

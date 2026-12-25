@@ -18,14 +18,27 @@ import type { LayoutEditor } from "./layout-edit.ts";
 
 export const POUR_WORKER = fileURLToPath(new URL("./pour-worker.ts", import.meta.url));
 
-/** What the fills were computed from (zones' settings and outlines, copper, holes, edges; not the fills), per design. */
+/** What the fills were computed from (zones' settings and outlines, copper, holes, edges) and the fills it gave, per design: after an Undo the old fills are back. */
 const filledFrom = new Map<string, string>();
 
+const prints = new WeakMap<Layout, string>();
 function fingerprint(db: Layout): string {
+  let p = prints.get(db);
+  if (p === undefined) prints.set(db, (p = print(db)));
+  return p;
+}
+function print(db: Layout): string {
   const top = topCell(db);
   const h = createHash("sha1");
-  h.update(JSON.stringify({ shapes: top.shapes, instances: top.instances, vias: top.vias ?? [], zones: (top.zones ?? []).map((z) => ({ ...z, fills: undefined, filled: undefined })) }));
+  h.update(JSON.stringify({ shapes: top.shapes, instances: top.instances, vias: top.vias ?? [], zones: (top.zones ?? []).map((z) => ({ ...z, filled: undefined })) }));
   return h.digest("hex");
+}
+
+/** Whether the fills are older than the layout; undefined when it isn't known (none, or not filled since it was opened). */
+export function poursStale(db: Layout | undefined, designId: string | undefined): boolean | undefined {
+  const fp = designId ? filledFrom.get(designId) : undefined;
+  if (!db || fp === undefined || !(topCell(db).zones ?? []).some((z) => z.fills.length)) return undefined;
+  return fp !== fingerprint(db);
 }
 
 export function pourZones(db: Layout, designId?: string): { zones: PourZoneInfo[]; text: string; unit: "mm" | "µm" } {
