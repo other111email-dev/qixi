@@ -4,6 +4,7 @@
  * answer is yes; when it is no it stays with its words, and says why beside it.
  */
 import { type CSSProperties, useEffect, useRef, useState } from "react";
+import { boxes, type Kept } from "./boxes.ts";
 import { plainError } from "./plain-error.ts";
 import { lostWords } from "./settings/not-saved.ts";
 
@@ -70,39 +71,21 @@ export function useAnswer(): Answer {
   };
 }
 
-interface Kept { why?: string | undefined; waiting?: boolean }
 /**
- * The one box open on a drawing with several pages (a whiteboard): one per page, so turning to another page neither
- * shows it there nor loses it. `open(undefined)` closes it.
+ * The box open on a drawing with several pages (a whiteboard): one per page, so turning to another page neither shows it
+ * there nor loses it. `open(undefined)` closes it. While it waits another may open (boxes.ts): only a box that isn't
+ * `waiting` is being typed in. Its `key` is the element's, so each box takes the focus as it opens.
  */
 export function useBox<T extends object>(page: string | undefined): { box: (T & Kept) | undefined; open(b: (T & Kept) | undefined): void; send(f: () => Promise<unknown>, words: string): Promise<void> } {
-  const [all, setAll] = useState<Readonly<Record<string, T & Kept>>>({});
-  const busy = useRef(new Set<string>());
+  const [, draw] = useState(0);
   const kept = useRefusedWords();
-  const box = page === undefined ? undefined : all[page];
-  const put = (at: string, b: (T & Kept) | undefined) => setAll(({ [at]: _, ...rest }) => (b ? { ...rest, [at]: b } : rest) as Record<string, T & Kept>);
+  const all = useRef<ReturnType<typeof boxes<T>>>(undefined);
+  all.current ??= boxes<T>(kept, () => draw((n) => n + 1));
+  const b = all.current, box = page === undefined ? undefined : b.shown(page);
   return {
     box,
-    open: (b) => {
-      if (page === undefined || busy.current.has(page)) return;
-      if (!b) kept.settled(page);
-      put(page, b);
-    },
-    async send(f, words) {
-      if (page === undefined || !box || busy.current.has(page)) return;
-      busy.current.add(page);
-      put(page, { ...box, waiting: true });
-      try {
-        await f();
-        kept.settled(page);
-        put(page, undefined);
-      } catch (e) {
-        kept.refused(page, words, plainError(e));
-        put(page, { ...box, waiting: false, why: plainError(e) });
-      } finally {
-        busy.current.delete(page);
-      }
-    },
+    open: (x) => { if (page !== undefined) b.open(page, x); },
+    send: async (f, words) => { if (page !== undefined && box) await b.send(page, box, f, words); },
   };
 }
 

@@ -42,7 +42,7 @@ import {
 } from "@niulang/core";
 import { recordWrite } from "@zhinu/kb-host";
 import { readDriveLimits } from "./drive-limits.ts";
-import { type Nested, placesKept, standing } from "./nested.ts";
+import { limitKeys, type Nested, placesKept, standing } from "./nested.ts";
 import type { Writer } from "@zhinu/kb";
 import type { NiulangData } from "./kb.ts";
 import { cellFileAt } from "./cell-files.ts";
@@ -84,7 +84,7 @@ export function mateHandlers(ctx: MateContext): MateHandlers {
     const mates = [...data.mates.values()].filter((m) => m.item === owner).map((m) => m.value).sort((a, b) => a.id.localeCompare(b.id));
     const asm = data.assemblies.get(owner)!;
     const top = strip(v), nested = await ctx.nested(top);
-    return { v, top, nested, view: nested.view, mates, ...solvable(nested, mates), asmFile: asm.file, asm: asm.value, limits: { ...nested.limits, ...readDriveLimits(ctx.root, v._dir) } };
+    return { v, top, nested, view: nested.view, mates, ...solvable(nested, mates), asmFile: asm.file, asm: asm.value, limits: readDriveLimits(ctx.root, v._dir) };
   }
   type Loaded = Awaited<ReturnType<typeof load>>;
 
@@ -117,7 +117,7 @@ export function mateHandlers(ctx: MateContext): MateHandlers {
   }
 
   /** The drive limits stored on the joints (Niulang D0119), when there are any. */
-  const withLimits = (a: MatesAnswer, limits: Record<string, { min: number; max: number }>): MatesAnswer => (Object.keys(limits).length ? { ...a, limits } : a);
+  const withLimits = (a: MatesAnswer, l: Loaded): MatesAnswer => { const limits = { ...limitKeys(l.nested, a.solve), ...l.limits }; return Object.keys(limits).length ? { ...a, limits } : a; };
 
   function ensureCollection(path: string) {
     const abs = join(ctx.root, path);
@@ -129,7 +129,7 @@ export function mateHandlers(ctx: MateContext): MateHandlers {
 
   async function reloaded(assembly: string, note: string, id?: string): Promise<MateAnswer | MatesAnswer> {
     const l = await load(assembly);
-    const a = withLimits(answer(l, note), l.limits);
+    const a = withLimits(answer(l, note), l);
     if (!id) return a;
     const mate = l.mates.find((m) => m.id === id);
     if (!mate) throw new Error(`mate ${id} wasn't stored`);
@@ -185,7 +185,7 @@ export function mateHandlers(ctx: MateContext): MateHandlers {
   return {
     async "mates.get"({ assembly }) {
       const l = await load(assembly);
-      return withLimits(answer(l), l.limits);
+      return withLimits(answer(l), l);
     },
     async "mate.hit"({ assembly, at, instance }) {
       const l = await load(assembly);

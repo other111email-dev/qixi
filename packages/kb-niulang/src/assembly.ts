@@ -43,7 +43,7 @@ import { boardView } from "./board.ts";
 import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { recordWrite } from "@zhinu/kb-host";
 import { newItemDir } from "./project.ts";
-import { type Nested, placesKept, standing } from "./nested.ts";
+import { limitDriven, type Nested, placesKept, standing } from "./nested.ts";
 import { readDriveLimits, storeDriveLimits } from "./drive-limits.ts";
 import { removeNodes } from "./view-store.ts";
 
@@ -431,8 +431,8 @@ export function assemblyHandlers(ctx: AssemblyContext): AssemblyHandlers {
       const given = { ...(min !== undefined ? { min } : {}), ...(max !== undefined ? { max } : {}) };
       const probe = makeDriver(view, mates, target, given);
       const joint = infoKey(probe.info);
-      let lim: { min?: number; max?: number } = { ...(readDriveLimits(ctx.root, v._dir)[joint] ?? nested.limits[joint]), ...given };
-      if ((min !== undefined || max !== undefined) && by) lim = await storeDriveLimits(ctx, v._dir, v.item.id, joint, given, { min: probe.info.min, max: probe.info.max, ...nested.limits[joint], ...given }, by);
+      let lim: { min?: number; max?: number } = { ...(readDriveLimits(ctx.root, v._dir)[joint] ?? limitDriven(nested, probe)), ...given };
+      if ((min !== undefined || max !== undefined) && by) lim = await storeDriveLimits(ctx, v._dir, v.item.id, joint, given, { min: probe.info.min, max: probe.info.max, ...limitDriven(nested, probe), ...given }, by);
       const out = (s: ReturnType<typeof sweepDrive>, extra = ""): DriveAnswer => ({
         drive: s.info,
         frames: s.frames.map((f) => ({ value: f.value, transforms: f.transforms, holds: f.holds, misses: f.misses, ms: f.ms })),

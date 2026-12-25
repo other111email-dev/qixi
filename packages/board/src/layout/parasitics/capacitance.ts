@@ -105,7 +105,7 @@ const edgesOf = (polys: Polys, but?: (a: Pt, b: Pt) => boolean): Float64Array =>
 const wall = (ax: number, ay: number, bx: number, by: number, z0: number, z1: number): P3[] => [[ax, ay, z0], [bx, by, z0], [bx, by, z1], [ax, ay, z1]];
 
 /** A box in the board's plane; a side may lie at infinity. */
-export interface Box { x0: number; y0: number; x1: number; y1: number }
+interface Box { x0: number; y0: number; x1: number; y1: number }
 
 export interface MeshOptions {
   /** The smallest panel (nm), how far from the net to look, and the most panels. */
@@ -129,10 +129,11 @@ export interface MeshOptions {
 const GRADE = 0.8;
 /**
  * From this many times `height` away (and at least FAR_LEAST) copper is taken by its share of a cell instead of its
- * outline, in cells of FAR_CELL times the distance: from there only how much of each conductor there is matters, not
- * its corners. On ordinary boards more than nine panels in ten were such corners.
+ * outline, in cells of up to FAR_CELL times the distance: from there only how much of each conductor there is and about
+ * where matters, not its corners. On ordinary boards more than nine panels in ten were such corners. Nearer it isn't
+ * exact enough: from 0.5 mm on, a header's next pin came out 8 % high, from 1 mm on 2 % (batch 47 E).
  */
-const FAR = 0.33, FAR_LEAST = 500_000, FAR_CELL = 0.55;
+const FAR = 0.7, FAR_LEAST = 900_000, FAR_CELL = 0.55;
 
 const all4 = [[0, 0], [1, 0], [0, 1], [1, 1]] as const;
 /** The edges of a list that come within `by` of a box. */
@@ -285,27 +286,51 @@ export function meshLayers(input: readonly CapLayer[], o: MeshOptions): CapMesh 
 const REST_OF_NET = "(the rest of the net)";
 const onWindow = (a: Pt, b: Pt, w: Box) => (a.x === b.x && (a.x === w.x0 || a.x === w.x1)) || (a.y === b.y && (a.y === w.y0 || a.y === w.y1));
 
-/** A far cell: each conductor a strip as large as its copper in the cell, the way most of that copper runs, with what is free between them. */
+/**
+ * A far cell in a few panels: each conductor a rectangle where it lies, as large as its copper in the cell. Where those
+ * would overlap, or the copper runs aslant, each is a strip through the cell instead, in the order they lie in.
+ */
 function shares(x: number, y: number, s: number, parts: readonly { who: number; polys: Polys }[], flat: (who: number, c: readonly Pt[]) => void): void {
   let along = 0, across = 0;
-  const copper = parts.flatMap(({ who, polys }) => {
+  const open = parts.some((p) => p.who < 0), copper = parts.flatMap(({ who, polys }) => {
     if (who < 0) return [];
-    for (const r of polys) for (let i = 0; i < r.length; i++) (along += Math.abs(r[(i + 1) % r.length]!.x - r[i]!.x)), (across += Math.abs(r[(i + 1) % r.length]!.y - r[i]!.y));
-    return [{ who, wide: Math.min(s, Math.abs(area(polys)) / s) }];
+    let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+    for (const r of polys) for (let i = 0; i < r.length; i++) {
+      const p = r[i]!, q = r[(i + 1) % r.length]!;
+      along += Math.abs(q.x - p.x); across += Math.abs(q.y - p.y);
+      x0 = Math.min(x0, p.x); x1 = Math.max(x1, p.x); y0 = Math.min(y0, p.y); y1 = Math.max(y1, p.y);
+    }
+    const a = Math.abs(area(polys)), full = a / ((x1 - x0) * (y1 - y0) || 1);
+    // The box around it, made smaller towards the side of the cell it touches, or its middle, until the area is right.
+    const shrink = (lo: number, hi: number, from: number) => {
+      const l = (hi - lo) * Math.sqrt(full), low = lo - from < 0.01 * s, high = from + s - hi < 0.01 * s;
+      return low === high ? [(lo + hi - l) / 2, (lo + hi + l) / 2] as const : low ? [lo, lo + l] as const : [hi - l, hi] as const;
+    };
+    const [a0, a1] = shrink(x0, x1, x), [b0, b1] = shrink(y0, y1, y);
+    return a > 0 ? [{ who, a, full, x: (x0 + x1) / 2, y: (y0 + y1) / 2, box: { x0: a0, x1: a1, y0: b0, y1: b1 } }] : [];
   });
-  const free = Math.max(0, s - copper.reduce((q, c) => q + c.wide, 0)), gap = copper.length ? free / copper.length : free, open = parts.some((p) => p.who < 0);
+  const quad = (b: Box): Pt[] => [{ x: b.x0, y: b.y0 }, { x: b.x1, y: b.y0 }, { x: b.x1, y: b.y1 }, { x: b.x0, y: b.y1 }];
+  const least = 0.03 * s, cell: Box = { x0: x, y0: y, x1: x + s, y1: y + s };
+  if (copper.every((c, i) => c.full > 0.6 && copper.every((d, k) => k <= i || !boxesTouch(c.box, d.box)))) {
+    for (const { who, box: b } of copper) if (Math.min(b.x1 - b.x0, b.y1 - b.y0) > least) flat(who, quad(b));
+    if (open) for (const t of trapezoids([quad(cell), ...copper.map((c) => quad(c.box).reverse())])) {
+      const q = corners(t, least);
+      if (q.length) flat(-1, q);
+    }
+    return;
+  }
+  const lying = along > across, strips = copper.map((c) => ({ who: c.who, wide: Math.min(s, c.a / s), at: lying ? c.y : c.x })).sort((p, q) => p.at - q.at);
+  const gap = Math.max(0, s - strips.reduce((q, c) => q + c.wide, 0)) / strips.length;
   const strip = (who: number, a: number, b: number) => {
-    if (b - a < 0.03 * s) return;
-    flat(who, along > across ? [{ x, y: y + a }, { x: x + s, y: y + a }, { x: x + s, y: y + b }, { x, y: y + b }] : [{ x: x + a, y }, { x: x + b, y }, { x: x + b, y: y + s }, { x: x + a, y: y + s }]);
+    if (b - a >= least) flat(who, quad(lying ? { ...cell, y0: y + a, y1: y + b } : { ...cell, x0: x + a, x1: x + b }));
   };
   let at = 0;
-  for (const c of copper) {
+  for (const c of strips) {
     if (open) strip(-1, at, at + gap / 2);
     strip(c.who, at + gap / 2, at + gap / 2 + c.wide);
     if (open) strip(-1, at + gap / 2 + c.wide, at + gap + c.wide);
     at += gap + c.wide;
   }
-  if (!copper.length && open) strip(-1, 0, s);
 }
 
 export interface CapPart {
@@ -351,25 +376,27 @@ export function inPieces(layers: readonly CapLayer[], o: Omit<MeshOptions, "fine
   for (const [k, budget] of [[1 / 8, all / 8], [1 / 4, all], [1 / 2, all], [1, all]] as const) {
     if (skip && k < 1) { skip = false; continue; }
     const finest = Math.max(width * k, o.height / 20), done: { mesh: CapMesh; piece: boolean }[] = [];
-    const cut = (b: Box) => ({ b, mesh: meshLayers(layers, { ...o, finest, most, ...(b === everything ? {} : { piece: b }) }) });
+    const cut = (b: Box, up = most) => ({ b, mesh: meshLayers(layers, { ...o, finest, most: up, ...(b === everything ? {} : { piece: b }) }) });
     let work = 0, seen = 0, whole = SMALL;
     const todo = [cut(everything)];
     // What is worked out so far says what the rest will take: known after a tenth of the net, not at its end.
     for (let t = todo.pop(); t && work <= budget && !(seen > 0.1 * length && work / seen > (1.5 * budget) / length); t = todo.pop()) {
       if (t.mesh && !t.mesh.panels) continue; // no copper of the net in it
       // The time goes with the square of the panels, so two halves are quicker as long as what is around both isn't most of it.
-      const box = !t.mesh || t.mesh.panels > whole ? halves(layers, t.b, 2 * finest) : undefined, two = box?.map(cut);
-      if (two && (!t.mesh || cost(two[0]) + cost(two[1]) < 0.85 * cost(t.mesh))) todo.push(...two);
+      const box = !t.mesh || t.mesh.panels > whole ? halves(layers, t.b, 2 * finest) : undefined, two = box?.map((q) => cut(q));
+      if (two && (!t.mesh || cost(two[0]!.mesh) + cost(two[1]!.mesh) < 0.85 * cost(t.mesh))) todo.push(...two);
       else {
-        if (two) whole = Math.max(whole, t.mesh?.panels ?? 0);
-        work += cost(t.mesh);
+        if (two) whole = Math.max(whole, t.mesh!.panels);
+        // Too small to cut again, as at a via on eight layers: half as many panels more may do.
+        const mesh = t.mesh ?? cut(t.b, 1.5 * most).mesh;
+        work += cost(mesh);
         seen += lengthIn(layers, t.b);
-        if (t.mesh) done.push({ mesh: t.mesh, piece: t.b !== everything });
+        if (mesh) done.push({ mesh, piece: t.b !== everything });
       }
     }
     if (work <= budget && seen > 0.999 * length) return done;
     // Panels twice as large save a factor of about two, seldom three: a step that can't be enough isn't tried.
-    skip = k > 1 / 8 && seen > 0 && (work * length) / seen > 6 * budget;
+    skip = k > 1 / 8 && Number.isFinite(work) && seen > 0 && (work * length) / seen > 6 * budget;
   }
   return undefined;
 }

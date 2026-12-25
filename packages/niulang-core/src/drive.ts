@@ -101,8 +101,23 @@ export interface Driver {
   at(value: number, from?: DriveFrame): DriveFrame;
   /** The first frame (the parts where they are, value as now). */
   start: DriveFrame;
-  /** The driven value with the parts at these places. */
-  read(transforms: Record<string, Transform>): number;
+  /** The free movement driven (assembly mm, where the parts stand); undefined for a mate's value. */
+  free?: FreeMotion;
+}
+
+/**
+ * A limit a sub-assembly's own cell keeps on a movement inside it (batch 47): about or along `dir`, in the frame of what
+ * holds the part, counted from where the part stands here. By direction, not by the drive's number and sign: those are the
+ * solver's, and may differ in another assembly.
+ */
+export interface InnerLimit { part: string; kind: FreeMotion["kind"]; dir: Vec3; min: number; max: number }
+const ALONG = 0.999;
+/** The one of these limits that is on this movement of a part, the way round a drive of it counts. */
+export function innerLimitOn(limits: readonly InnerLimit[], view: AssemblyView, part: string, mo: FreeMotion): { min: number; max: number } | undefined {
+  const up = view.instances.find((i) => i.id === part)?.in, at = view.instances.find((i) => i.id === up)?.transform;
+  if (!at) return undefined;
+  const dir = applyDir(inverse(at), mo.dir), l = limits.find((x) => x.part === part && x.kind === mo.kind && Math.abs(dot(x.dir, dir)) > ALONG);
+  return l && (dot(l.dir, dir) > 0 ? { min: l.min, max: l.max } : { min: -l.max, max: -l.min });
 }
 
 const DEG = Math.PI / 180;
@@ -137,6 +152,7 @@ export function makeDriver(view: AssemblyView, matesIn: readonly MateDraftWithId
   let matesAt: (v: number) => MateDraftWithId[];
   let rowsFor: (v: number) => ((ts: Record<string, Transform>) => Row[]) | undefined;
   let measure: (ts: Record<string, Transform>) => number;
+  let moves: FreeMotion | undefined;
 
   const driven = "mate" in target ? findMate(mates, target.mate) : undefined;
   // What moves on its own inside the sub-assemblies, without the driven mate (it would hold its part still).
@@ -197,6 +213,7 @@ export function makeDriver(view: AssemblyView, matesIn: readonly MateDraftWithId
     const k = target.motion ?? Math.max(0, motions.findIndex((x) => x.kind === "turn"));
     const mo: FreeMotion | undefined = motions[k];
     if (!mo) throw new Error(`${inst.alias} has ${motions.length} free movement${motions.length > 1 ? "s" : ""} (${motions.map((x, i) => `${i}: ${x.words}`).join("; ")}); there is no ${k}`);
+    moves = mo;
     const id = inst.id;
     // A part inside a sub-assembly is measured against it (the sub-assembly may itself be carried along).
     const up = inst.in;
@@ -257,7 +274,7 @@ export function makeDriver(view: AssemblyView, matesIn: readonly MateDraftWithId
   return {
     info,
     start,
-    read: measure,
+    ...(moves ? { free: moves } : {}),
     at(value, from = last) {
       const t = now();
       const steps = Math.max(1, Math.ceil(Math.abs(value - from.value) / sub1));

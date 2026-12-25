@@ -63,7 +63,7 @@ export function motionHandlers(ctx: MotionContext): H & { [ARMS]: ArmsAddon } {
     const nested = await ctx.nested(top);
     const mates: MateDraftWithId[] = [...standing(nested.view, (await ctx.matesOf(v.item.id)).filter((m) => m.state === "kept")).mates, ...nested.mates];
     const file = cellFilePath(_dir, MOTION_FILE), id = motionId(v.item.id);
-    return { id, dir: _dir, view: nested.view, limits: { ...nested.limits, ...readDriveLimits(ctx.root, _dir) }, item: v.item, mates, file, derived: `${dirname(file)}/derived/${id.replace(/[^\w.-]/g, "_")}.json`, key: `${ctx.root}\n${v.item.id}` };
+    return { id, dir: _dir, view: nested.view, limits: { ...nested.limits.mates, ...readDriveLimits(ctx.root, _dir) }, inner: nested.limits.free, item: v.item, mates, file, derived: `${dirname(file)}/derived/${id.replace(/[^\w.-]/g, "_")}.json`, key: `${ctx.root}\n${v.item.id}` };
   }
   type At = Awaited<ReturnType<typeof at>>;
 
@@ -81,7 +81,7 @@ export function motionHandlers(ctx: MotionContext): H & { [ARMS]: ArmsAddon } {
 
   async function translate(a: At, s: MotionSetup): Promise<MotionTranslation & { massNotes: string[] }> {
     const { d, of } = await bodiesOf(a);
-    const input = (masses: MotionInput["masses"]): MotionInput => ({ view: a.view, mates: a.mates, setup: s, driveLimits: a.limits, masses });
+    const input = (masses: MotionInput["masses"]): MotionInput => ({ view: a.view, mates: a.mates, setup: s, driveLimits: a.limits, innerLimits: a.inner, masses });
     // Only what moves is weighed: a frame of a hundred parts that stands still needs no mass.
     const first = translateMotion(input({})), still = new Set(first.groups.filter((g) => g.still).flatMap((g) => g.parts));
     const weigh = weigher(ctx, d), masses: Record<string, PartMass> = {}, massNotes: string[] = [];
@@ -109,6 +109,8 @@ export function motionHandlers(ctx: MotionContext): H & { [ARMS]: ArmsAddon } {
     return { ...translateMotion(input(masses)), massNotes: [...new Set(massNotes)] };
   }
 
+  /** Counts up when the same assembly gives another answer than before (2: batch 47, what stands still inside a placed part), so an older run says it is out of date. */
+  const RULES = 2;
   /** What a run depends on besides its own setup. */
   async function designOf(a: At): Promise<string> {
     const { d, of } = await bodiesOf(a);
@@ -124,7 +126,7 @@ export function motionHandlers(ctx: MotionContext): H & { [ARMS]: ArmsAddon } {
       }
     }
     for (const m of activeMates(a.mates)) h.update(JSON.stringify([m.id, m.mate, m.a, m.b, m.a2, m.b2, m.angle, m.offset, m.flip, m.ratio, m.lead, m.phase]));
-    h.update(JSON.stringify(a.limits));
+    h.update(JSON.stringify([RULES, a.limits, a.inner.map((l) => [l.part, l.kind, l.dir.map(r), r(l.min), r(l.max)])]));
     return h.digest("hex").slice(0, 24);
   }
   const setupKey = (s: MotionSetup) => { const { provenance: _p, about: _a, ...x } = s; return createHash("sha256").update(JSON.stringify(x, (k, v) => (k === "from" ? undefined : v))).digest("hex").slice(0, 24); };

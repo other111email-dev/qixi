@@ -21,12 +21,12 @@
  */
 import type { AssemblyView } from "./api.ts";
 import type { Transform, Vec3 } from "./format.ts";
-import { add, compose, cross, dot, IDENTITY, len, norm, rotate, scale, sub } from "./geom.ts";
-import { activeMates, bodyOf, couplingMiss, couplingReady, eigSym, endWorld, flexibleParts, mateResiduals, type MateDraftWithId, resolveMate } from "./mates.ts";
+import { add, applyDir, compose, cross, dot, IDENTITY, len, norm, rotate, scale, sub } from "./geom.ts";
+import { activeMates, bodyOf, couplingMiss, couplingReady, eigSym, endWorld, flexibleParts, mateResiduals, type MateDraftWithId, type NestedMate, resolveMate } from "./mates.ts";
 import { isCoupling } from "./couplings.ts";
 import { combineMass, type MassPart } from "./outputs.ts";
 import { GRAVITY } from "./strength-fem.ts";
-import { type DriveTarget, makeDriver } from "./drive.ts";
+import { type DriveTarget, type InnerLimit, makeDriver } from "./drive.ts";
 import { courseAt, type JointKind, type MotionGroup, type MotionJoint, type MotionSetup } from "./motion.ts";
 
 /** How far a joint is moved to see that its mates still hold (rad, mm), and by how much they may miss (mm): choices. */
@@ -43,6 +43,8 @@ export interface MotionInput {
   setup: MotionSetup;
   /** Limits stored for driving a joint, by `driveKey`. */
   driveLimits?: Record<string, { min: number; max: number }>;
+  /** Those its sub-assemblies' own cells keep on what moves inside them. */
+  innerLimits?: readonly InnerLimit[];
   /** By instance; asked only for what moves. */
   masses: Record<string, PartMass>;
 }
@@ -167,7 +169,8 @@ export function translateMotion(input: MotionInput): MotionTranslation {
   const ground = groundMate?.a.instance ?? (topLevel.find((i) => i.view.item.cellKind !== "board") ?? topLevel[0])?.id;
   if (!ground) return { model: { groups: [], closings: [], couplings: [], joints: [], setup, groupOf: {}, names }, groups: [], holding: [], noMass: [], blocked: [...blocked, "the assembly has no parts"], unused: [] };
   for (const h of setup.held) if (up.has(h)) join(ground, h); else blocked.push(`the part held still (${h}) isn't there any more: take it out of the list`);
-  for (const m of mates) if (m.mate === "ground" && !inner(m)) join(ground, m.a.instance);
+  // What a sub-assembly holds still goes with that sub-assembly.
+  for (const m of mates) if (m.mate === "ground") join(inner(m) ? (m as NestedMate).in : ground, m.a.instance);
 
   const plain = mates.filter((m) => m.mate !== "ground" && m.b && !isCoupling(m.mate));
   const screws = mates.filter((m) => m.mate === "screw");
@@ -348,12 +351,14 @@ export function translateMotion(input: MotionInput): MotionTranslation {
   const unused: string[] = [];
   /** Both hold: the stops a joint has already (a slot's ends) and these. */
   const narrow = (d: Dof, r: [number, number]) => { d.range = d.range ? [Math.max(d.range[0], r[0]), Math.min(d.range[1], r[1])] : r; return show(d, d.range); };
-  const set2 = new Set(setup.limits.map((l) => l.joint));
+  const set2 = new Set(setup.limits.map((l) => l.joint)), driven = new Set<string>();
   for (const [key, l] of Object.entries(input.driveLimits ?? {})) {
     const mateId = key.startsWith("mate:") ? key.slice(5) : undefined, free = /^free:(.*):(\d+)$/.exec(key);
     const m = mateId !== undefined ? all.find((x) => x.id === mateId) : undefined;
     // A mate that holds its joint still needs no limits; what isn't in the assembly any more has none to lose.
     if (mateId !== undefined ? !m || !released.has(mateId) : !free || !names[free[1]!]) continue;
+    // A part held against what it moved on (a mate the bigger assembly put there) has no joint to limit.
+    if (free && top(free[1]!) === top(view.instances.find((i) => i.id === free[1])?.in ?? ground)) continue;
     const unit = m ? (m.mate === "angle" ? "°" : " mm") : "", what = `the drive limits of ${m?.title ?? names[free![1]!]} (${+l.min.toFixed(2)} to ${+l.max.toFixed(2)}${unit})`;
     let found: { d: Dof; range: [number, number] } | undefined, why = "which movement here they belong to can't be told";
     try {
@@ -363,6 +368,25 @@ export function translateMotion(input: MotionInput): MotionTranslation {
     if (found && set2.has(found.d.id)) continue; // the limits set here count
     if (!found) { unused.push(`${what[0]!.toUpperCase()}${what.slice(1)} aren't used here (${why}): give the joint its limits again`); continue; }
     jointOf(found.d.id)!.limits = { ...narrow(found.d, found.range), from: "the joint's drive limits" };
+    driven.add(found.d.id);
+  }
+  for (const l of input.innerLimits ?? []) {
+    const up1 = view.instances.find((i) => i.id === l.part)?.in;
+    if (!up1) continue;
+    const mine = at.get(top(l.part))!, on = at.get(top(up1))!, axis = applyDir(places[up1]!, l.dir);
+    if (mine === on) continue; // held against it: no joint there
+    // The joint between the two, whichever of them carries the other.
+    const [child, way] = groups[mine]!.parent === on ? ([mine, 1] as const) : groups[on]!.parent === mine ? ([on, -1] as const) : ([-1, 1] as const);
+    const d = groups[child]?.dofs.find((x) => x.kind === l.kind && Math.abs(dot(x.axis, axis)) > 0.999);
+    if (d && (set2.has(d.id) || driven.has(d.id))) continue; // what is set in this assembly counts
+    const k = l.kind === "slide" ? 1 : DEG, sign = d ? way * Math.sign(dot(d.axis, axis)) : 1;
+    const range = [sign * l.min * k, sign * l.max * k].sort((a, b) => a - b) as [number, number];
+    if (!d || range[0] > 1e-9 || range[1] < -1e-9) {
+      unused.push(`The limits ${names[l.part]}'s own cell keeps (${+l.min.toFixed(2)} to ${+l.max.toFixed(2)}${l.kind === "slide" ? " mm" : "°"} from where it stands) aren't used here (${d ? "the design stands outside them" : "other parts stand between it and what it moves on"}): give the joint its limits again`);
+      continue;
+    }
+    jointOf(d.id)!.limits = { ...narrow(d, range), from: "the joint's drive limits" };
+    driven.add(d.id);
   }
   function show(d: Dof, r: [number, number]) { const k = d.kind === "slide" ? 1 : 1 / DEG; return { min: r[0] * k, max: r[1] * k }; }
   /**
@@ -370,7 +394,8 @@ export function translateMotion(input: MotionInput): MotionTranslation {
    * does by hand, and the movement here that does the same is the one, the same way round or the other.
    */
   function driveLimit(target: DriveTarget, l: { min: number; max: number }): { d: Dof; range: [number, number] } | undefined {
-    const drive = makeDriver(view, all, target), angular = drive.info.unit === "°", k = angular ? DEG : 1, h = angular ? 1 : 0.1;
+    // A mate let go for the run holds nothing: what it held can be driven.
+    const drive = makeDriver(view, "mate" in target ? all : all.filter((m) => !released.has(m.id)), target), angular = drive.info.unit === "°", k = angular ? DEG : 1, h = angular ? 1 : 0.1;
     const now = drive.at(drive.info.value + h);
     if (!now.holds) return undefined;
     const back = (t: Transform): Transform => { const r: Transform["rotate"] = [-t.rotate[0], -t.rotate[1], -t.rotate[2], t.rotate[3]]; return { rotate: r, translate: scale(rotate(r, t.translate), -1) }; };
@@ -442,20 +467,23 @@ export function translateMotion(input: MotionInput): MotionTranslation {
 
   // ── Masses ──
   const noMass: MotionTranslation["noMass"] = [];
-  const givenFor = (p: string) => setup.masses.find((x) => x.part === p);
   const volumeOf = (p: string) => { const m = input.masses[p]; return m && "bodies" in m ? m.bodies.reduce((s, b) => s + b.props.volume, 0) : undefined; };
+  /** Whose given mass a part's is taken from: its own, else the nearest placed part round it that has one. */
+  const giver = (p: string) => setup.masses.filter((x) => p === x.part || p.startsWith(`${x.part}/`)).sort((a, b) => b.part.length - a.part.length)[0];
   /**
-   * What a person gave for a placed part as a whole (a bought potentiometer's 8 g) goes evenly through the solids in it
-   * that have none of their own given: g per mm³, or why it can't.
+   * A mass given for a placed part (a bought potentiometer's 8 g) goes evenly through its solids, but for those with one of
+   * their own given: these keep it, and it is taken off once, with their volume. g per mm³, or why it can't.
    */
-  const shared = (p: string): { density: number } | { why: string } | undefined => {
-    const whole = [...setup.masses].filter((x) => p.startsWith(`${x.part}/`)).sort((a, b) => b.part.length - a.part.length)[0];
-    if (!whole) return undefined;
-    const inside = view.instances.filter((i) => i.id === whole.part || i.id.startsWith(`${whole.part}/`)).map((i) => i.id), rest = inside.filter((x) => !givenFor(x) || x === whole.part);
-    const volumes = rest.map(volumeOf), left = whole.grams - inside.reduce((s, x) => s + (x === whole.part ? 0 : (givenFor(x)?.grams ?? 0)), 0);
-    if (volumes.some((v) => v === undefined)) return { why: `the mass given for ${names[whole.part] ?? whole.part} can't be spread: the shape of one of its parts isn't known` };
-    if (!(left > 0)) return { why: `its parts are given more than ${names[whole.part] ?? whole.part} as a whole` };
-    return { density: left / volumes.reduce<number>((s, v) => s + v!, 0) / 1e-3 };
+  const spread = (whole: { part: string; grams: number }): { density: number } | { why: string } => {
+    const name = names[whole.part] ?? whole.part;
+    const volumes = view.instances.filter((i) => giver(i.id) === whole).map((i) => volumeOf(i.id));
+    const apart = setup.masses.filter((x) => x.part.startsWith(`${whole.part}/`) && names[x.part] && setup.masses.filter((y) => y !== x && x.part.startsWith(`${y.part}/`)).sort((a, b) => b.part.length - a.part.length)[0] === whole);
+    const left = whole.grams - apart.reduce((s, x) => s + x.grams, 0), volume = volumes.reduce<number>((s, v) => s + (v ?? 0), 0);
+    if (volumes.some((v) => v === undefined)) return { why: `the mass given for ${name} can't be spread: the shape of one of its parts isn't known` };
+    if (!apart.length && !(volume > 0)) return { why: "it has no shape to spread its mass over" };
+    if (left < -1e-9 || (volume > 0 && !(left > 0))) return { why: `its parts are given ${left < 0 ? "more than" : "all of"} ${name} as a whole` };
+    if (!(volume > 0) && left > 1e-9) return { why: `its parts are given ${+left.toFixed(3)} g less than ${name} as a whole` };
+    return { density: volume > 0 ? left / volume / 1e-3 : 0 };
   };
   for (const g of groups) {
     if (g.still) continue;
@@ -463,13 +491,10 @@ export function translateMotion(input: MotionInput): MotionTranslation {
     let known = true;
     for (const p of g.parts) {
       const m = input.masses[p] ?? { why: "its mass wasn't worked out" };
-      const given = givenFor(p), whole = given ? undefined : shared(p);
+      const given = giver(p), share = given && spread(given);
       if ("why" in m) { known = false; noMass.push({ part: p, name: names[p]!, why: m.why }); continue; }
-      const volume = m.bodies.reduce((s, b) => s + b.props.volume, 0);
-      if (given && !(volume > 0) && view.instances.some((i) => i.in === p)) continue; // the whole of a placed part: spread over its solids
-      if (given && !(volume > 0)) { known = false; noMass.push({ part: p, name: names[p]!, why: "it has no shape to spread its mass over" }); continue; }
-      if (whole && "why" in whole) { known = false; noMass.push({ part: p, name: names[p]!, why: whole.why }); continue; }
-      const density = given ? given.grams / volume / 1e-3 : whole?.density;
+      if (share && "why" in share) { known = false; noMass.push({ part: p, name: names[p]!, why: share.why }); continue; }
+      const density = share?.density;
       if (density === undefined && m.bodies.some((b) => b.density === undefined)) { known = false; noMass.push({ part: p, name: names[p]!, why: "no material is set" }); continue; }
       for (const b of m.bodies) bodies.push({ ...b, ...(density !== undefined ? { density } : {}), transform: b.transform ? compose(places[p]!, b.transform) : places[p]! });
     }

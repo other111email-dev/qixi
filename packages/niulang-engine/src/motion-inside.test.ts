@@ -112,6 +112,56 @@ describe("a placed part with a joint inside it", () => {
     expect(translateMotion(held({ masses: bare }, { masses: [{ part: "kn", grams: 8.2 }, { part: "kn/case", grams: 9 }] })).blocked.join()).toContain("given more than kn as a whole");
   });
 
+  it("whole masses: a solid of the cell's own, and masses on two levels, are counted once", () => {
+    // The knob's cell has a cover its assembly doesn't place (360 mm³), beside its case (1000) and shaft (640): 2000 mm³ in all.
+    const kn = (masses: object[], held1: string[] = []) => {
+      const i = held({ arm: [], masses: { arm: MASS.arm, kn: boxMass([0, 0, 0], [10, 6, 6]), "kn/case": boxMass([0, 5, 0], [10, 10, 10]), "kn/shaft": boxMass([20, 12, 0], [40, 4, 4]) } }, { masses, held: held1 });
+      return { ...i, mates: i.mates.filter((m) => !m.id.startsWith("k-")) }; // on nothing, so all of it moves
+    };
+    const total = (i: MotionInput) => { const t = translateMotion(i); expect(t.noMass.filter((x) => x.part.startsWith("kn"))).toEqual([]); return t.groups.filter((g) => g.parts.some((x) => x.startsWith("kn"))).reduce((s, g) => s + g.grams!, 0); };
+    expect(total(kn([{ part: "kn", grams: 9 }]))).toBeCloseTo(9, 6);
+    expect(total(kn([{ part: "kn", grams: 9 }, { part: "kn/shaft", grams: 5 }]))).toBeCloseTo(9, 6);
+    // A box of 20 g with the knob in it, a lid of its own, and the knob's 8 g (its shaft 5 of them) given too.
+    const g = kn([]), into = (x: string) => (x.startsWith("kn") ? `box/${x}` : x);
+    const nested: MotionInput = { ...g,
+      view: { ...g.view, instances: [...view([["box", kind(part("box")), place()], ["box/lid", part("lid"), place([0, 60, 0])]]).instances.map((i) => (i.id === "box" ? i : { ...i, in: "box" })), ...g.view.instances.map((i) => ({ ...i, id: into(i.id), ...(i.in ? { in: into(i.in) } : i.id === "kn" ? { in: "box" } : {}) }))] },
+      mates: g.mates.map((m) => ({ ...m, id: into(m.id), ...("in" in m ? { in: into(m.in as string) } : {}), a: { ...m.a, instance: into(m.a.instance) }, ...(m.b ? { b: { ...m.b, instance: into(m.b.instance) } } : {}) })),
+      masses: { ...Object.fromEntries(Object.entries(g.masses).map(([k, m]) => [into(k), m])), box: { bodies: [] }, "box/lid": boxMass([0, 0, 0], [10, 10, 10]) } };
+    const box = (masses: object[]) => { const t = translateMotion({ ...nested, setup: { ...nested.setup, masses: masses as never } }); expect(t.noMass.filter((x) => x.part.startsWith("box"))).toEqual([]); return t.groups.filter((x) => x.parts.some((y) => y.startsWith("box"))).reduce((s, x) => s + x.grams!, 0); };
+    expect(box([{ part: "box", grams: 20 }])).toBeCloseTo(20, 6);
+    expect(box([{ part: "box", grams: 20 }, { part: "box/kn", grams: 8 }])).toBeCloseTo(20, 6);
+    expect(box([{ part: "box", grams: 20 }, { part: "box/kn", grams: 8 }, { part: "box/kn/shaft", grams: 5 }])).toBeCloseTo(20, 6);
+  });
+
+  it("two solids its own cell holds still both stay with it", () => {
+    // A cover grounded in the knob's cell, with nothing but a pin between it and the case.
+    const i = inBoom(), cover = part("cover", { hole: axis([0, 0, 0], Y), face: plane([0, 0, 0], Y) });
+    i.view.instances.push({ ...view([["kn/cover", cover, tip]]).instances[0]!, in: "kn" });
+    const extra: NestedMate[] = [{ ...mate("cover", "ground", "kn/cover:face"), id: "kn/cover-still", in: "kn" }, { ...mate("pin", "concentric", "kn/cover:hole", "kn/case:bore"), id: "kn/cover-pin", in: "kn" }];
+    const t = model({ ...i, mates: [...i.mates, ...extra], masses: { ...i.masses, "kn/cover": boxMass([0, -1, 0], [10, 2, 10], 1.2) } });
+    expect(t.groups.filter((g) => !g.still).map((g) => [...g.parts].sort())).toEqual([["boom", "kn", "kn/case", "kn/cover"], ["kn/shaft"]]);
+  });
+
+  it("the stops its own cell keeps are on the right side whichever way round the joint is told, also where an angle holding it was let go", () => {
+    const stop = (dir: Vec3, min: number, max: number) => ({ part: "kn/shaft", kind: "turn" as const, dir, min, max });
+    const at = (i: MotionInput) => { const t = model(i); expect(t.unused).toEqual([]); return t.model.joints.find((j) => j.id === "kn/axle")!.limits!; };
+    const i = held(), a = at({ ...i, innerLimits: [stop(Y, -20, 135)] }), b = at({ ...i, innerLimits: [stop([0, -1, 0], -135, 20)] });
+    expect([a.min, a.max].map((x) => Math.round(Math.abs(x) * 100) / 100).sort((x, y) => x - y)).toEqual([20, 135]);
+    expect([b.min, b.max]).toEqual([a.min, a.max]);
+    // A motor told past the 20° side stops there; the other side is free that far.
+    const to = (deg: number) => track(runModel(mj, model({ ...i, innerLimits: [stop(Y, -20, 135)], setup: { ...i.setup, motors: [{ id: "m", joint: "kn/axle", drive: "angle", value: [[0, 0], [0.3, deg]], limit: 20 }] as never } }).model, { seconds: 0.6 }), "kn/axle/position").at(-1)!;
+    const short = Math.abs(a.min) < Math.abs(a.max) ? -1 : 1;
+    expect(Math.abs(to(short * 60))).toBeLessThan(21);
+    expect(Math.abs(to(-short * 60))).toBeGreaterThan(59);
+    // Held at an angle by the bigger assembly: no word about limits; let go, they are there.
+    const zero = mate("hold", "angle", "kn/shaft:top", "base:end", { angle: 0 });
+    const h = held({ extra: [zero] }), limits = { innerLimits: [stop(Y, -20, 135)], driveLimits: { "free:kn/shaft:0": { min: -10, max: 60 } } };
+    expect(translateMotion({ ...h, ...limits }).unused).toEqual([]);
+    expect(at({ ...held({ extra: [zero] }, { release: ["hold"] }), innerLimits: limits.innerLimits })).toEqual(a);
+    const own1 = at({ ...held({ extra: [zero] }, { release: ["hold"] }), ...limits }); // what the bigger assembly keeps goes first
+    expect([own1.min, own1.max].map((x) => Math.round(Math.abs(x))).sort((x, y) => x - y)).toEqual([10, 60]);
+  });
+
   it("limits kept for its joint stop it here too", () => {
     const i = held();
     const t = model({ ...i, driveLimits: { "free:kn/shaft:0": { min: -20, max: 135 } } });

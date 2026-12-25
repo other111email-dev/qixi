@@ -112,6 +112,8 @@ export function WhiteboardPanel({ panelId, page: initial, onTitle }: { panelId: 
   // `from`: the drawing it turns into this shape (removed in the same edit); `inkText`: Draw text being edited (D0175).
   // Open until the server has its words (batch 47 item 7); one per whiteboard.
   const { box: editing, open: setEditing, send: saveEdit } = useBox<{ shape?: SketchShape; at: Pt; text: string; multiline?: boolean; from?: InkHit; inkText?: { hit: InkHit; px: number } }>(wb?.id);
+  /** A box is being typed in: the whiteboard's own clicks and keys wait. One that waits for its answer holds up nothing. */
+  const boxOpen = !!editing && !editing.waiting;
   const [menu, setMenu] = useState<Menu>();
   useEffect(() => {
     const el = root.current?.querySelector(".scratch-area");
@@ -211,7 +213,7 @@ export function WhiteboardPanel({ panelId, page: initial, onTitle }: { panelId: 
     return { x: e.clientX - r.left, y: e.clientY - r.top };
   };
   const onDown = (e: React.PointerEvent) => {
-    if (drawing || e.button !== 0 || !wb || editing) return;
+    if (drawing || e.button !== 0 || !wb || boxOpen) return;
     const p = local(e);
     (e.target as Element).setPointerCapture?.(e.pointerId);
     root.current?.querySelector<HTMLElement>(".scratch-area")?.focus();
@@ -271,7 +273,7 @@ export function WhiteboardPanel({ panelId, page: initial, onTitle }: { panelId: 
     setEditing({ at: toScreen(view, hit.s.points[0]!), text: hit.s.text ?? "", inkText: { hit, px: sz } });
   };
   const onDouble = (e: React.MouseEvent) => {
-    if (!wb || drawing || !project || editing) return;
+    if (!wb || drawing || !project || boxOpen) return;
     const p = local(e);
     const hit = hitWhiteboard(wb, view, p, canvas.current!.getContext("2d")!);
     // Draw text: opened again in its own font, colour and size (D0175).
@@ -323,7 +325,7 @@ export function WhiteboardPanel({ panelId, page: initial, onTitle }: { panelId: 
   // ---------- Right-click: give a drawing its meaning (D0173) ----------
   const onMenu = (e: React.MouseEvent) => {
     e.preventDefault();
-    if (!wb || !project || editing) return;
+    if (!wb || !project || boxOpen) return;
     // Right-clicked while drawing (Draw passes it on): the menu is for this whiteboard, so drawing stops.
     if (drawing) drawMode.set(false);
     const p = local(e), ctx = canvas.current!.getContext("2d")!;
@@ -543,7 +545,7 @@ export function WhiteboardPanel({ panelId, page: initial, onTitle }: { panelId: 
   };
 
   const onKey = (e: React.KeyboardEvent) => {
-    if (editing || (e.target as HTMLElement).closest("input, textarea, select")) return;
+    if (boxOpen || (e.target as HTMLElement).closest("input, textarea, select")) return;
     if ((e.key === "Delete" || e.key === "Backspace") && sel.length) (e.preventDefault(), e.stopPropagation(), deleteSelected());
     else if (e.key === "Escape") setSelected(new Set());
   };
@@ -668,6 +670,7 @@ export function WhiteboardPanel({ panelId, page: initial, onTitle }: { panelId: 
           <Refused why={editing?.why} at={editing?.at} under={editing?.multiline ? 120 : 36} />
           {editing?.inkText ? (
             <input
+              key={editing.key}
               className="ink-text whiteboard-ink-edit"
               autoFocus
               readOnly={!!editing.waiting}
@@ -688,6 +691,7 @@ export function WhiteboardPanel({ panelId, page: initial, onTitle }: { panelId: 
           ) : (
             editing && (
               <EditBox
+                key={editing.key}
                 at={editing.at}
                 multiline={!!editing.multiline}
                 value={editing.text}

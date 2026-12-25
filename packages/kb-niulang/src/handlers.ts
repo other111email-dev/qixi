@@ -21,7 +21,7 @@ import { meshLook } from "./mesh-look.ts";
 import { asPerson } from "@zhinu/server/turns";
 import { measureHandlers } from "./measure.ts";
 import { readDriveLimits } from "./drive-limits.ts";
-import { nestedAssembly } from "./nested.ts";
+import { keptLimits, nestedAssembly, standing } from "./nested.ts";
 import { openHandler } from "./open.ts";
 import { ensureStepMesh } from "@zhinu/server/step-mesh";
 import { cellFileAt, viewFileIn } from "./cell-files.ts";
@@ -476,7 +476,15 @@ export function makeHandlers(rootArg: string, opts: HandlerOptions = {}): Handle
   /** The mates an assembly's cell has (its own file's). */
   const matesOf = async (item: string) => [...(await openData()).mates.values()].filter((m) => m.item === item).map((m) => m.value);
   /** An assembly with everything inside its sub-assemblies (0243, nested.ts), named in full. */
-  const nested = (view: AssemblyView) => nestedAssembly({ sub: async (cell) => strip(await assemblyView(cell)), mates: matesOf, limits: async (cell) => readDriveLimits(root, (await openData()).items.get(cell)!.dir) }, view, { longNames: true });
+  const inside = { sub: async (cell: string) => strip(await assemblyView(cell)), mates: matesOf };
+  /** The drive limits a cell keeps, as its own Drive means them. */
+  const limitsOf = async (cell: string) => {
+    const stored = readDriveLimits(root, (await openData()).items.get(cell)!.dir);
+    if (!Object.keys(stored).some((k) => k.startsWith("free:"))) return { mates: Object.fromEntries(Object.entries(stored).map(([k, l]) => [k.slice("mate:".length), l])), free: [] };
+    const n = await nestedAssembly(inside, await inside.sub(cell));
+    return keptLimits(stored, n.view, [...standing(n.view, await matesOf(cell)).mates, ...n.mates]);
+  };
+  const nested = (view: AssemblyView) => nestedAssembly({ ...inside, limits: limitsOf }, view, { longNames: true });
 
   // Your own undo (Niulang D0107): every file a tracked command writes is kept as it was before.
   const journal = journalFor(root);

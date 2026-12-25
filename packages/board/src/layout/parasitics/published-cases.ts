@@ -109,7 +109,7 @@ export function tracksOverPlane(l: number, h: number, t: number, gaps: number[],
     { top: H + nm(t), bottom: H, over: 1, under: er, faces: "both", copper: new Map(at.map(([a, b], i): [number, Polys] => [i, rect(0, a, nm(l), b)])) },
     { top: 0, bottom: -nm(t), over: er, under: er, faces: "top", copper: new Map([[at.length, rect(-wide, -wide, nm(l) + wide, y + w + wide)]]) },
   ];
-  return meshLayers(layers, { finest: w * finest, reach: 5 * H, height: H, names: [...at.map((_, i) => `track ${i + 1}`), "plane"] });
+  return meshLayers(layers, { finest: w * finest, reach: 5 * H, height: H, names: [...at.map((_, i) => `track ${i + 1}`), "plane"] })!;
 }
 
 /**

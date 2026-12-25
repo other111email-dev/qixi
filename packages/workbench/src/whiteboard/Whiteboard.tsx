@@ -122,6 +122,8 @@ export function Whiteboard({ store, ink, by, dark, panelId, canEdit = true, draw
   const [naming, setNaming] = useState<{ id: string; text: string }>();
   // Open until the board's store has its words (batch 47 item 7); one per whiteboard.
   const { box: editing, open: setEditing, send: saveEdit } = useBox<{ shape: SketchShape; at: Pt; text: string; fromInk?: InkMark }>(wb?.id);
+  /** A box is being typed in: the whiteboard's own clicks and keys wait. One that waits for its answer holds up nothing. */
+  const boxOpen = !!editing && !editing.waiting;
   const [menu, setMenu] = useState<Menu>();
   useEffect(() => {
     const el = root.current?.querySelector(".scratch-area");
@@ -184,7 +186,7 @@ export function Whiteboard({ store, ink, by, dark, panelId, canEdit = true, draw
   };
   const ctx2d = () => canvas.current!.getContext("2d")!;
   const onDown = (e: React.PointerEvent) => {
-    if (drawing || e.button !== 0 || !wb || editing) return;
+    if (drawing || e.button !== 0 || !wb || boxOpen) return;
     const p = local(e);
     (e.target as Element).setPointerCapture?.(e.pointerId);
     root.current?.querySelector<HTMLElement>(".scratch-area")?.focus();
@@ -238,7 +240,7 @@ export function Whiteboard({ store, ink, by, dark, panelId, canEdit = true, draw
   // Its id from the start: sent again after an answer that never came, it is the same note, not a second one.
   const noteAt = (p: Pt) => setEditing({ shape: { id: globalThis.crypto?.randomUUID?.() ?? String(Date.now()), kind: "sticky", at: toSpace(view, p), text: "", w: 40, h: 30, color: "yellow", strokes: [], source: "typed", by }, at: p, text: "" });
   const onDouble = (e: React.MouseEvent) => {
-    if (!wb || drawing || !canEdit || editing) return;
+    if (!wb || drawing || !canEdit || boxOpen) return;
     const p = local(e);
     const hit = hitWhiteboard(wb, view, p, ctx2d());
     if (hit) editShape(hit);
@@ -265,7 +267,7 @@ export function Whiteboard({ store, ink, by, dark, panelId, canEdit = true, draw
   };
   const onMenu = (e: React.MouseEvent) => {
     e.preventDefault();
-    if (!wb || editing || !canEdit) return;
+    if (!wb || boxOpen || !canEdit) return;
     if (drawing) drawMode.set(false);
     const p = local(e);
     const base = { x: e.clientX, y: e.clientY, at: p };
@@ -330,7 +332,7 @@ export function Whiteboard({ store, ink, by, dark, panelId, canEdit = true, draw
           onDoubleClick={onDouble}
           onContextMenu={onMenu}
           onKeyDown={(e) => {
-            if ((e.key === "Delete" || e.key === "Backspace") && canEdit && !editing) (e.preventDefault(), removeSelected());
+            if ((e.key === "Delete" || e.key === "Backspace") && canEdit && !boxOpen) (e.preventDefault(), removeSelected());
           }}
         >
           <canvas ref={canvas} className="scratch-canvas" aria-label={`Whiteboard ${wb.name}`} style={{ width: size.w, height: size.h }} />
@@ -338,9 +340,9 @@ export function Whiteboard({ store, ink, by, dark, panelId, canEdit = true, draw
           <Refused why={editing?.why} at={editing?.at} under={editing?.shape.kind === "sticky" ? 120 : 36} />
           {editing && (
             editing.shape.kind === "sticky" ? (
-              <textarea className="whiteboard-edit sticky" autoFocus readOnly={!!editing.waiting} style={{ left: editing.at.x, top: editing.at.y }} value={editing.text} placeholder="A note" aria-label="Sticky note" onChange={(e) => setEditing({ ...editing, text: e.target.value })} onKeyDown={(e) => (e.stopPropagation(), e.key === "Escape" ? finishEdit(false) : e.key === "Enter" && (e.ctrlKey || e.metaKey) && finishEdit(true))} onBlur={() => finishEdit(true)} onPointerDown={(e) => e.stopPropagation()} />
+              <textarea key={editing.key} className="whiteboard-edit sticky" autoFocus readOnly={!!editing.waiting} style={{ left: editing.at.x, top: editing.at.y }} value={editing.text} placeholder="A note" aria-label="Sticky note" onChange={(e) => setEditing({ ...editing, text: e.target.value })} onKeyDown={(e) => (e.stopPropagation(), e.key === "Escape" ? finishEdit(false) : e.key === "Enter" && (e.ctrlKey || e.metaKey) && finishEdit(true))} onBlur={() => finishEdit(true)} onPointerDown={(e) => e.stopPropagation()} />
             ) : (
-              <input className="whiteboard-edit" autoFocus readOnly={!!editing.waiting} style={{ left: editing.at.x, top: editing.at.y }} value={editing.text} placeholder="Block name" aria-label="Block name" onChange={(e) => setEditing({ ...editing, text: e.target.value })} onKeyDown={(e) => (e.stopPropagation(), e.key === "Escape" ? finishEdit(false) : e.key === "Enter" && finishEdit(true))} onBlur={() => finishEdit(true)} onPointerDown={(e) => e.stopPropagation()} />
+              <input key={editing.key} className="whiteboard-edit" autoFocus readOnly={!!editing.waiting} style={{ left: editing.at.x, top: editing.at.y }} value={editing.text} placeholder="Block name" aria-label="Block name" onChange={(e) => setEditing({ ...editing, text: e.target.value })} onKeyDown={(e) => (e.stopPropagation(), e.key === "Escape" ? finishEdit(false) : e.key === "Enter" && finishEdit(true))} onBlur={() => finishEdit(true)} onPointerDown={(e) => e.stopPropagation()} />
             )
           )}
           {!wb.shapes.length && !wb.strokes.length && !here.length && !editing && (
