@@ -479,7 +479,7 @@ function solveLinear(A: number[][], b: number[]): number[] | undefined {
 }
 
 /** Eigenvalues and eigenvectors of a symmetric matrix (cyclic Jacobi). */
-function eigSym(S: number[][]): { values: number[]; vectors: number[][] } {
+export function eigSym(S: number[][]): { values: number[]; vectors: number[][] } {
   const n = S.length;
   const A = S.map((r) => [...r]);
   const V: number[][] = A.map((_, i) => A.map((__, j) => (i === j ? 1 : 0)));
@@ -1472,4 +1472,24 @@ export function formatSolve(r: MateSolveReport, mates: readonly Pick<Mate, "id" 
     lines.push(`  ${tag.padEnd(10)} ${m.id}: ${m.title} (${m.mate}${m.flip ? ", flipped" : ""}${m.mate !== "angle" && mateNumbers(m) ? `, ${mateNumbers(m)}` : ""})${c && c.missMm > 0.001 ? `: ${mm(c.missMm)} mm off` : ""}`);
   }
   return lines.join("\n");
+}
+
+// ── For Motion (0258): one mate's rows and a coupling's reading, at any places ───────────────────────
+
+/** How far one mate misses at any places, as the solver's own rows; `limit` rows (a slot's ends) only push back. Not for couplings. */
+export function mateResiduals(view: AssemblyView, m: MateDraftWithId): (ts: Record<string, Transform>) => (Row & { limit?: true })[] {
+  const r = resolveMate(view, m);
+  const at = (ts: Record<string, Transform>, e: ResolvedEnd) => world(ts[e.end.instance]!, e.local);
+  return (ts) => mateRows(m, at(ts, r.a), at(ts, r.b), r.a2 && at(ts, r.a2), r.b2 && at(ts, r.b2));
+}
+
+/** How far a coupling is from passing the movement on (rad, or mm), from the places it starts at; for small changes. */
+export function couplingMiss(view: AssemblyView, m: MateDraftWithId, start: Record<string, Transform>): (ts: Record<string, Transform>) => number {
+  const c = m as MateDraftWithId & CouplingDraft, r = resolveMate(view, m);
+  const at = (ts: Record<string, Transform>, e: ResolvedEnd) => couplingEnd(ts[e.end.instance]!, e.local, markIn(e.local));
+  const a = at(start, r.a), b = at(start, r.b);
+  const problem = couplingProblem(c, a, b);
+  if (problem) throw new Error(problem);
+  const f = couplingFrame(c, a, b), first = readCoupling(c, a, b, f), g = follow(first);
+  return (ts) => g.miss(readCoupling(c, at(ts, r.a), at(ts, r.b), f));
 }

@@ -54,10 +54,16 @@ const yes = async (symbol: string) => {
   await c.call("sim.verilog.approve", { symbol, hash });
   return hash;
 };
+/** What the files that are there were read at (D0534). */
+const hashes = async (x: SessionClient, ...names: string[]) => {
+  const out: Record<string, string> = {};
+  for (const n of names) await x.call("files.text", { root: "design", path: `sims/verilog/${n}` }).then((f) => (out[n] = f.hash), () => undefined);
+  return { baseHashes: out };
+};
 /** Set a part's Verilog afresh, and say yes to it. */
 const use = async (symbol: string, file: string, text: string, more: Partial<Set> = {}) => {
   await c.call("sim.verilog.set", { symbol, remove: true });
-  const r = await c.call("sim.verilog.set", { symbol, file, text, ...more });
+  const r = await c.call("sim.verilog.set", { symbol, file, text, ...more, ...(await hashes(c, file, ...(more.also ?? []).map((f) => f.name))) });
   if (r.verilog?.hash) await yes(symbol);
   return r.verilog!;
 };
@@ -144,19 +150,19 @@ describe.skipIf(!tool.available)("Verilog in the circuit", () => {
     const card = async () => (await c.call("sim.part", { symbol: u1 })).verilog!.approved;
     const src = (n: number) => body(`always @(posedge clk) io1 <= ${n % 2}; // chosen ${n}`);
     await c.call("sim.verilog.set", { symbol: u1, remove: true });
-    await c.call("sim.verilog.set", { symbol: u1, file: "chosen.v", text: src(1) });
+    await c.call("sim.verilog.set", { symbol: u1, file: "chosen.v", text: src(1), ...(await hashes(c, "chosen.v")) });
     expect(await card()).toBeUndefined();
-    await c.call("sim.verilog.set", { symbol: u1, file: "chosen.v", text: src(2), chosen: true });
+    await c.call("sim.verilog.set", { symbol: u1, file: "chosen.v", text: src(2), chosen: true, ...(await hashes(c, "chosen.v")) });
     expect(await card()).toMatchObject({ by: "Ben" });
     const bot = await connectSession(url, agent, WebSocket as never);
     await bot.call("cell.open", { id: "fixture/sim_verilog" });
-    await bot.call("sim.verilog.set", { symbol: u1, file: "chosen.v", text: src(3), chosen: true });
+    await bot.call("sim.verilog.set", { symbol: u1, file: "chosen.v", text: src(3), chosen: true, ...(await hashes(bot, "chosen.v")) });
     bot.close();
     expect(await card()).toBeUndefined();
     // "was-here.vh" came with the cell: choosing only the file that reads it isn't a yes to both.
     const reads = `\`include "was-here.vh"\n${src(4)}`;
-    await c.call("sim.verilog.set", { symbol: u1, file: "chosen.v", text: src(5), also: [{ name: "was-here.vh", text: "// here before\n" }] });
-    await c.call("sim.verilog.set", { symbol: u1, file: "chosen.v", text: reads, chosen: true });
+    await c.call("sim.verilog.set", { symbol: u1, file: "chosen.v", text: src(5), also: [{ name: "was-here.vh", text: "// here before\n" }], ...(await hashes(c, "chosen.v", "was-here.vh")) });
+    await c.call("sim.verilog.set", { symbol: u1, file: "chosen.v", text: reads, chosen: true, ...(await hashes(c, "chosen.v")) });
     expect(await card()).toBeUndefined();
     await c.call("sim.verilog.set", { symbol: u1, file: "chosen.v", text: reads, also: [{ name: "was-here.vh", text: "// here before\n" }], chosen: true });
     expect(await card()).toMatchObject({ by: "Ben" });
@@ -167,10 +173,10 @@ describe.skipIf(!tool.available)("Verilog in the circuit", () => {
     const one = await use(u1, "t.v", src, inc(3));
     expect(one.sources!.map((s) => s.name)).toEqual(["t.v", "duty.vh"]);
     expect((await run()).run.error).toBeUndefined();
-    await c.call("sim.verilog.set", { symbol: u1, ...inc(5) });
+    await c.call("sim.verilog.set", { symbol: u1, ...inc(5), ...(await hashes(c, "duty.vh")) });
     expect((await c.call("sim.part", { symbol: u1 })).verilog!.approved).toBeUndefined();
     await expect(run()).rejects.toThrow(/U1's Verilog \(t\.v, duty\.vh\) hasn't been allowed to run/);
-    await c.call("sim.verilog.set", { symbol: u1, ...inc(3) });
+    await c.call("sim.verilog.set", { symbol: u1, ...inc(3), ...(await hashes(c, "duty.vh")) });
     expect((await c.call("sim.part", { symbol: u1 })).verilog!.approved).toMatchObject({ by: "Ben" });
     await c.call("sim.verilog.approve", { symbol: u1, hash: one.hash!, remove: true });
     await expect(run()).rejects.toThrow(/hasn't been allowed/);
@@ -318,7 +324,7 @@ describe.skipIf(!tool.available)("hostile Verilog", () => {
   }, 60_000);
 
   it("shows a person the characters that hide text", async () => {
-    await c.call("sim.verilog.set", { symbol: u1, file: "t.v", text: body("// \u202e hidden \u2066\nalways @(posedge clk) io1 <= i2;") });
+    await c.call("sim.verilog.set", { symbol: u1, file: "t.v", text: body("// \u202e hidden \u2066\nalways @(posedge clk) io1 <= i2;"), ...(await hashes(c, "t.v")) });
     expect((await c.call("sim.part", { symbol: u1 })).verilog!.sources![0]!.text).toContain("// ⟨U+202E⟩ hidden ⟨U+2066⟩");
   }, 60_000);
 

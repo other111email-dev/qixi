@@ -89,6 +89,27 @@ describe("pour filling (D0286, after KiCad's ZONE_FILLER)", () => {
     expect(r.text).toMatch(/Zone 1 \(GND\) on F\.Cu: .* mm² in 1 piece, 3 thermal pads \(10 spokes, 2 dropped\)/);
   });
 
+  it("a 45° track into a copper polygon of another net, corners half a nanometre off a crossing: the pour stays clear of both", () => {
+    // Batch 46: the two clearance outlines were joined wrongly, and GND was poured over net A (10 µm grid, made up).
+    const c = { x: 128_170_000, y: 89_600_000 }, at = (x: number, y: number) => ({ x: c.x + x, y: c.y + y });
+    const box = (a: number) => [at(-a, -a), at(a, -a), at(a, a), at(-a, a)];
+    const along = (u: number, v: number) => at(Math.round((u - v) * Math.SQRT1_2), Math.round((u + v) * Math.SQRT1_2));
+    const db = board();
+    const top = topOf(db);
+    top.instances = [];
+    top.shapes = [
+      { layer: "Edge.Cuts", purpose: "outline", geom: { type: "polygon", points: box(mm(5)), width: mm(0.1), filled: false } },
+      { id: "t", layer: "F.Cu", net: "A", purpose: "track", geom: { type: "path", points: [at(0, 0), at(mm(1.7), mm(1.7))], width: mm(0.15), ends: "round" } },
+      { id: "p", layer: "F.Cu", net: "A", purpose: "drawing", geom: { type: "polygon", points: [along(-885_000, -180_500), along(885_000, -180_500), along(885_000, 180_500), along(-885_000, 180_500)], width: mm(0.05), filled: true } },
+    ] as typeof top.shapes;
+    top.zones = [{ net: "GND", layers: ["F.Cu"], fills: [], outline: box(mm(4.5)), clearance: mm(0.1), minWidth: mm(0.1) } as LayoutZone];
+    const r = fillZones(db, resolveRules(db));
+    const fill = { rings: zoneFill(topOf(r.db).zones![0]!, "F.Cu"), r: 0 };
+    const others = collectDrcItems(r.db).filter((i) => i.net === "A" && i.layer === "F.Cu");
+    expect(others).toHaveLength(2);
+    for (const it of others) expect(featureDistance(fill, it.feature).d, it.kind).toBeGreaterThanOrEqual(mm(0.1));
+  });
+
   it("solid connection has no spokes and no relief gap; none keeps the clearance", () => {
     const full = fillZones(board({ connect: "full" }), resolveRules(board()));
     expect(full.zones[0]!.spokes).toBe(0);

@@ -85,7 +85,7 @@ export function missingWords(f: Programs): string | undefined {
   const no = [...(f.gmsh ? [] : ["Gmsh"]), ...(f.ccx ? [] : ["CalculiX"])];
   if (!no.length) return undefined;
   const get = process.platform === "linux" ? "install FreeCAD (its Flatpak org.freecad.FreeCAD brings both), or your system's packages gmsh and calculix-ccx" : "install FreeCAD, which brings both (freecad.org/downloads)";
-  return `A strength simulation needs two free programs, Gmsh (the mesh) and CalculiX (the solution). ${no.join(" and ")} ${no.length > 1 ? "aren't" : "isn't"} on this computer: ${get}. Everything else in Niulang works without them.`;
+  return `A simulation of a part needs two free programs, Gmsh (the mesh) and CalculiX (the solution). ${no.join(" and ")} ${no.length > 1 ? "aren't" : "isn't"} on this computer: ${get}. Everything else in Niulang works without them.`;
 }
 
 export interface RunLimits {

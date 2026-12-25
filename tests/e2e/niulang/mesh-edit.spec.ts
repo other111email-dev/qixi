@@ -44,11 +44,17 @@ test("a pocket cut into an imported STL from the sketcher", async ({ page }) => 
   await page.getByRole("tab", { name: "3D" }).click();
   await expect(page.locator(".nl-feat", { hasText: "Pocket 1" })).toHaveAttribute("data-status", "ok", { timeout: 60_000 });
   await expect(page.locator(".nl-feat", { hasText: "Imported STL" })).toBeVisible();
-  await hook(page, "setCamera", { position: [55, -45, 60], target: [20, 10, 2], up: [0, 0, 1], fov: 35 });
   // The pocket's floor is a face of its own in the view: 2 mm down.
   const box = (await page.getByTestId("viewer").boundingBox())!;
-  const at = await hook(page, "project", [20, 10, 3]);
-  await page.waitForTimeout(500);
+  // The view may still be turning back from the sketch: the camera is set until it stays where it was put.
+  let at = { x: 0, y: 0 };
+  await expect(async () => {
+    await hook(page, "setCamera", { position: [55, -45, 60], target: [20, 10, 2], up: [0, 0, 1], fov: 35 });
+    const put = await hook(page, "project", [20, 10, 3]);
+    await page.waitForTimeout(500);
+    at = await hook(page, "project", [20, 10, 3]);
+    expect(at).toEqual(put);
+  }).toPass({ timeout: 20_000 });
   if (process.env.M1_SHOTS) await page.screenshot({ path: `${process.env.M1_SHOTS}/pocket-in-an-stl.png` });
   await page.mouse.move(box.x + at.x, box.y + at.y);
   await page.mouse.click(box.x + at.x, box.y + at.y);

@@ -12,12 +12,13 @@
  */
 import { CELL_GONE } from "./cell-loaded.ts";
 import { LOCAL_PREFIX, localDesigns, localSession, openStored } from "./local.ts";
-import { usePeopleHere, whoami } from "@qixi/workbench";
+import { connectionLost, justReloaded, usePeopleHere, watchTyping, whoami } from "@qixi/workbench";
 import { movedText } from "./people.tsx";
 import { type Actor, type CommandCall, connectSession, type Methods, type PersonHere, type Presence, type Project, type SessionClient, SessionError, unshareLibSymbols } from "@zhinu/core";
 import { importKicadSchematic } from "@zhinu/kicad-io";
 import { applyPatches, enablePatches } from "immer";
 import { useEffect, useRef, useState } from "react";
+import { stillKept } from "./code/drafts.ts";
 import { requestedRole } from "./role.ts";
 
 enablePatches();
@@ -133,6 +134,7 @@ export function useDesignSource(initialId: string, opts: SourceOptions = {}): De
   // Connect to the live session if there is one; otherwise go offline.
   useEffect(() => {
     if (!enabled) return;
+    watchTyping(window);
     let cancelled = false;
     let conn: SessionClient | undefined;
     (async () => {
@@ -188,6 +190,9 @@ export function useDesignSource(initialId: string, opts: SourceOptions = {}): De
         // The server answered and said why not (too many windows of this person's, Qixi Q0059).
         const why = conn === undefined && e instanceof SessionError && !/^(Couldn't connect|Connection closed)/.test(e.message) ? e.message : undefined;
         setRefusedWhy(why);
+        if (name) stillKept(name);
+        // There is a server, or was a moment ago: as a connection that was lost, not a page without one.
+        if (!why && (who || justReloaded())) connectionLost();
         if (scoped) return void (setMode("offline"), setStatus(why ? `Not connected: ${why}` : "Not connected"));
         setMe(actor);
         setMode("offline");
@@ -291,12 +296,18 @@ export function useDesignSource(initialId: string, opts: SourceOptions = {}): De
       client.on("movedAfterYou", (m) => window.dispatchEvent(new CustomEvent("zhinu-toast", { detail: movedText(m) }))),
     ];
     if (client.hello.designId) void reload();
+    let over = false;
     if (!local)
       void client.closed.then(() => {
-        setMode("offline");
-        setStatus("Disconnected from the session");
+        if (over) return;
+        // Tries again, and loads the page again once the server is back. The mode stays "live": an offline page is another
+        // one, without the chat and several windows, and what was half typed in them went with them (review 15b).
+        connectionLost();
       });
-    return () => offs.forEach((off) => off());
+    return () => {
+      over = true;
+      offs.forEach((off) => off());
+    };
   }, [client]);
 
   // Pick a default design once the list is known (live only: offline opens nothing by itself, D0076).

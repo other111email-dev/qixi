@@ -23,7 +23,8 @@ export const joinCell = async (me: Actor, cell: string): Promise<Z> =>
 export async function addBreadboard(call: Call, me: Actor, cell: { title: string; folders?: string[] }): Promise<void> {
   const z = await joinCell(me, await schematicOf(call, cell));
   try {
-    await z.call("wiring.write", { wiring: (await z.call("wiring.get", { fresh: true })).wiring });
+    const v = await z.call("wiring.get", { fresh: true });
+    await z.call("wiring.write", { wiring: v.wiring, ...(v.hash ? { baseHash: v.hash } : {}), why: "Add a view… › Breadboard" });
   } finally {
     z.close();
   }

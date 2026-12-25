@@ -83,7 +83,7 @@ describe("a library cell's 3D and assembly views, through the session", () => {
     serverEngine().close();
     http?.close();
     delete process.env.ZHINU_FEATURES;
-    rmSync(dir, { recursive: true, force: true });
+    rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }); // the server may still be writing its last file
   });
 
   it("models a bought part's bodies in its library cell, places them with the housing it comes with, and saves the 3D as its model", async () => {

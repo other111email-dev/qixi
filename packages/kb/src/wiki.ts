@@ -212,7 +212,7 @@ const INDEX_WORD: Record<WikiIndexKey, string> = {
 };
 /** The kinds an index lists (records), when it lists records. */
 const INDEX_KINDS: Partial<Record<WikiIndexKey, string[]>> = {
-  groups: ["group"], chains: ["chain"], equations: ["equation"], probes: ["probe", "expected"], fmea: ["failure-mode", "failure"], answers: ["answer-template", "answer-override", "walkthrough"],
+  groups: ["group"], chains: ["chain"], equations: ["equation"], probes: ["probe", "expected"], fmea: ["failure-mode", "failure"], answers: ["answer-template", "answer-override", "walkthrough", "assembly-walkthrough"],
   interfaces: ["interface"], measurements: ["measurement"], intent: ["intent"], decisions: ["decision"], experience: ["experience"],
   notes: ["note", "fact", "export-notes", "observation", "doubt", "attempt", "question", "reply", "behaviour", "fault-note", "release-rules"],
 };
@@ -803,7 +803,7 @@ function partPage(ix: WikiIndex, p: Part): WikiPage {
   const probes = recs.filter((n) => n.kind === "probe" || n.kind === "expected");
   const fmea = recs.filter((n) => n.kind === "failure-mode" || n.kind === "failure");
   const equations = (ix.byKind.get("equation") ?? []).filter((e) => arr<AboutSubject>(e.about).some((s) => group && s.subject === `group:${group.id}`) || JSON.stringify((e as { equation?: unknown }).equation ?? {}).includes(`${p.ref} (`));
-  const notes = recs.filter((n) => !["role", "group", "chain", "probe", "expected", "failure-mode", "failure", "walkthrough", "answer-template"].includes(n.kind));
+  const notes = recs.filter((n) => !["role", "group", "chain", "probe", "expected", "failure-mode", "failure", "walkthrough", "assembly-walkthrough", "answer-template"].includes(n.kind));
   const blocks: WikiBlock[] = [];
   const stageOf = (c: KnowledgeNode) => {
     const st = arr<{ name?: string; from?: number; to?: number }>((c as { stages?: unknown }).stages);
@@ -901,7 +901,7 @@ function netPage(ix: WikiIndex, name: string): WikiPage {
   const role = recs.find((n) => n.kind === "role") ?? recs.find((n) => n.kind === "behaviour");
   const chains = recs.filter((n) => n.kind === "chain");
   const probes = recs.filter((n) => n.kind === "probe" || n.kind === "expected");
-  const notes = recs.filter((n) => !["role", "chain", "probe", "expected", "failure-mode", "walkthrough", "group"].includes(n.kind) && n !== role);
+  const notes = recs.filter((n) => !["role", "chain", "probe", "expected", "failure-mode", "walkthrough", "assembly-walkthrough", "group"].includes(n.kind) && n !== role);
   const blocks: WikiBlock[] = [];
   blocks.push(role?.text ? { p: linkText(ix, role.text, name) } : { p: [`No role is written for ${name} yet.`], muted: true });
   if (probes.length) {
