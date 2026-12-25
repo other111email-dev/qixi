@@ -263,6 +263,7 @@ export const KNOWLEDGE_JSONL_SPEC: JsonlSpec = {
     decision: ["about", "title", "text", "context", "alternatives", "consequences", "status", "statusHistory", "basis", "links"],
     group: ["about", "title", "function", "text", "parent", "status", "basis", "links"],
     walkthrough: ["about", "title", "flavour", "steps"],
+    "assembly-walkthrough": ["about", "title", "schemaVersion", "assembly", "proposed", "steps"],
     observation: ["about", "title", "text", "unit", "method", "value", "instrument", "calibration", "conditions", "at", "links"],
     doubt: ["about", "title", "text", "window", "instrument", "links"],
     attempt: ["about", "title", "text", "where", "outcome", "why", "links"],

@@ -12,6 +12,7 @@ import { adviceFor, diffKnowledge, fixLinksInText, isKnowledgePath, knowledgeWri
 import { appendKnowledgeHistory, splitLegacyKnowledge } from "./knowledge-dir.ts";
 import { adoptOpen, openKb, type OpenedKb } from "./index.ts";
 import { resolveUnitPath } from "./units-home.ts";
+import { foldersStay, inTurn, sameAsSeen, see, type Seen, untilFresh, writesOf } from "./write-turn.ts";
 
 export interface WriteResult {
   written: boolean;
@@ -132,7 +133,16 @@ function writeAtomic(path: string, text: string) {
 
 export type OpenFn = typeof openKb;
 
-export async function writeNode(rootArg: string, reqIn: WriteRequest, writer: Writer, opts: { now?: () => Date; open?: OpenFn } = {}): Promise<WriteResult> {
+type WriteOpts = { now?: () => Date; open?: OpenFn };
+
+/** Writes to one knowledge base go one after another (write-turn.ts). */
+export async function writeNode(rootArg: string, req: WriteRequest, writer: Writer, opts: WriteOpts = {}): Promise<WriteResult> {
+  const stay = foldersStay(rootArg, [req.path]);
+  return inTurn(writesOf(rootArg), () => untilFresh(() => (stay(), writeOne(rootArg, req, writer, opts))));
+}
+
+/** `writeNode` within its turn. */
+async function writeOne(rootArg: string, reqIn: WriteRequest, writer: Writer, opts: WriteOpts): Promise<WriteResult> {
   // A unit's files by its serial (`production/units/<serial>/…`) go to its cell's folder (Qixi Q0008).
   const req = { ...reqIn, path: writePath(rootArg, reqIn) };
   const open = opts.open ?? openKb;
@@ -152,18 +162,19 @@ export async function writeNode(rootArg: string, reqIn: WriteRequest, writer: Wr
   }
 
   const node = prepareNode(before.index, req, writer, now.toISOString());
-  const cur = join(before.root, req.path);
-  const current = existsSync(cur) ? readFileSync(cur, "utf8") : undefined;
+  const seen: Seen = new Map();
+  const current = see(before.root, seen, req.path);
   const plan = planWrite(before.index, req, node, current);
   if (!plan.ok) {
     recordWrite(before.root, metric("refused", ["invalid-write"]));
     return { written: false, mode, problems: [], message: `Not written: ${plan.reason}.` };
   }
+  see(before.root, seen, plan.path);
 
   if (mode === "warn") {
     // One open with the new text, then written and kept as the open (batch 41 n3): no second index of everything after.
     const out: WriteResult[] = [];
-    await writeChecked(before, new Map([[plan.path, plan.text]]), [{ i: 0, path: plan.path, id: plan.id, created: plan.created }], out, writer, { now, t0, count: 1, ...(opts.open ? { open: opts.open } : {}) });
+    await writeChecked(before, new Map([[plan.path, plan.text]]), [{ i: 0, path: plan.path, id: plan.id, created: plan.created }], out, writer, { now, t0, count: 1, seen, ...(opts.open ? { open: opts.open } : {}) });
     return out[0]!;
   }
   const after = await open(before.root, { override: { path: plan.path, text: plan.text } });
@@ -175,6 +186,7 @@ export async function writeNode(rootArg: string, reqIn: WriteRequest, writer: Wr
     recordWrite(before.root, metric("refused-by-check", codes, plan.path));
     return { written: false, path: plan.path, id: plan.id, mode, problems, message: `Not written (this knowledge base is in block mode). Fix these and write again:\n${advice}` };
   }
+  sameAsSeen(before.root, seen);
   writeAtomic(join(before.root, plan.path), plan.text);
   logKnowledge(before.root, plan.path, current, plan.text, writer);
   await open(before.root); // refresh the saved index
@@ -190,20 +202,28 @@ export async function writeNode(rootArg: string, reqIn: WriteRequest, writer: Wr
  * written in order; one written later to the same file sees the earlier ones. In block mode each node is
  * written on its own (`writeNode`), so a refused one never takes the others with it.
  */
-export async function writeNodes(rootArg: string, reqsIn: readonly WriteRequest[], writer: Writer, opts: { now?: () => Date; open?: OpenFn } = {}): Promise<WriteResult[]> {
-  if (!reqsIn.length) return [];
-  const reqs = reqsIn.map((r) => ({ ...r, path: writePath(rootArg, r) }));
+export async function writeNodes(rootArg: string, reqs: readonly WriteRequest[], writer: Writer, opts: WriteOpts = {}): Promise<WriteResult[]> {
+  if (!reqs.length) return [];
   if (reqs.length === 1) return [await writeNode(rootArg, reqs[0]!, writer, opts)];
+  const stay = foldersStay(rootArg, reqs.map((r) => r.path));
+  return inTurn(writesOf(rootArg), async () => {
+    const all = await untilFresh(() => (stay(), writeSeveral(rootArg, reqs, writer, opts)));
+    if (all) return all;
+    const out: WriteResult[] = [];
+    for (const r of reqs) out.push(await untilFresh(() => (stay(), writeOne(rootArg, r, writer, opts))));
+    return out;
+  });
+}
+
+/** `writeNodes` within its turn; undefined in block mode (or no knowledge base): each is written on its own then. */
+async function writeSeveral(rootArg: string, reqsIn: readonly WriteRequest[], writer: Writer, opts: WriteOpts): Promise<WriteResult[] | undefined> {
+  const reqs = reqsIn.map((r) => ({ ...r, path: writePath(rootArg, r) }));
   const open = opts.open ?? openKb;
   const t0 = performance.now();
   const now = (opts.now ?? (() => new Date()))();
   const before = await open(rootArg);
   const mode = before.index.ownership?.mode ?? "warn";
-  if (mode === "block" || !before.kb) {
-    const out: WriteResult[] = [];
-    for (const r of reqs) out.push(await writeNode(rootArg, r, writer, opts));
-    return out;
-  }
+  if (mode === "block" || !before.kb) return undefined;
   const by = writer.id;
   const metrics = recentMetrics(before.root, now).reverse();
   const metric = (id: string | undefined, outcome: MetricLine["outcome"], codes: string[], path?: string): MetricLine => {
@@ -212,23 +232,26 @@ export async function writeNodes(rootArg: string, reqsIn: readonly WriteRequest[
     return { at: now.toISOString(), by, ...(writer.model ? { model: writer.model } : {}), ...(id ? { id } : {}), ...(path ? { path } : {}), mode, outcome, codes, ms: Math.round((performance.now() - t0) / reqs.length), retry };
   };
   const texts = new Map<string, string | undefined>();
+  const seen: Seen = new Map();
+  const refused: MetricLine[] = []; // recorded once written: a batch planned again isn't counted twice
   const planned: { i: number; path: string; id: string; created: boolean }[] = [];
   const out: WriteResult[] = new Array(reqs.length);
   reqs.forEach((req, i) => {
     const node = prepareNode(before.index, req, writer, now.toISOString());
-    const abs = join(before.root, req.path);
-    let plan = planWrite(before.index, req, node, existsSync(abs) ? readFileSync(abs, "utf8") : undefined);
+    let plan = planWrite(before.index, req, node, see(before.root, seen, req.path));
     if (plan.ok && texts.has(plan.path)) plan = planWrite(before.index, req, node, texts.get(plan.path)); // after the batch's earlier nodes in that file
     if (!plan.ok) {
-      recordWrite(before.root, metric(typeof req.node.id === "string" ? req.node.id : undefined, "refused", ["invalid-write"]));
+      refused.push(metric(typeof req.node.id === "string" ? req.node.id : undefined, "refused", ["invalid-write"]));
       out[i] = { written: false, mode, problems: [], message: `Not written: ${plan.reason}.` };
       return;
     }
+    see(before.root, seen, plan.path);
     const created = !texts.has(plan.path) && plan.created;
     texts.set(plan.path, plan.text);
     planned.push({ i, path: plan.path, id: plan.id, created });
   });
-  await writeChecked(before, texts as Map<string, string>, planned, out, writer, { now, t0, count: reqs.length, ...(opts.open ? { open: opts.open } : {}), metrics });
+  await writeChecked(before, texts as Map<string, string>, planned, out, writer, { now, t0, count: reqs.length, seen, ...(opts.open ? { open: opts.open } : {}), metrics });
+  for (const m of refused) recordWrite(before.root, m);
   return out;
 }
 
@@ -241,10 +264,11 @@ export interface PlannedWrite { i: number; path: string; id: string; created: bo
  * linking to one made in another file of the same batch was reported as a broken link), the files are written, and
  * that open becomes the kept one (`adoptOpen`) instead of indexing everything again; if the tree changed meanwhile,
  * it is opened again as before. `extra`: files written with the batch that hold no planned node (a view's build
- * results). `beforeWrite`: called for each file about to change. Each planned node's answer is put in `out`, and each
+ * results). `beforeWrite`: called for each file about to change. `seen`: the files as the texts were planned from; if one
+ * changed since, nothing is written (`FileChanged`: `untilFresh` plans again). Each planned node's answer is put in `out`, and each
  * is recorded in the write metrics.
  */
-export async function writeChecked(before: OpenedKb, texts: ReadonlyMap<string, string>, planned: readonly PlannedWrite[], out: WriteResult[], writer: Writer, o: { now: Date; t0: number; count: number; open?: OpenFn; extra?: ReadonlyMap<string, string>; beforeWrite?: (path: string) => void; metrics?: MetricLine[] }): Promise<void> {
+export async function writeChecked(before: OpenedKb, texts: ReadonlyMap<string, string>, planned: readonly PlannedWrite[], out: WriteResult[], writer: Writer, o: { now: Date; t0: number; count: number; seen?: Seen; open?: OpenFn; extra?: ReadonlyMap<string, string>; beforeWrite?: (path: string) => void; metrics?: MetricLine[] }): Promise<void> {
   const open = o.open ?? openKb;
   const mode = before.index.ownership?.mode ?? "warn";
   const all = new Map([...texts, ...(o.extra ?? [])]);
@@ -255,6 +279,7 @@ export async function writeChecked(before: OpenedKb, texts: ReadonlyMap<string, 
     const head = `${x.created ? "Created" : "Updated"} ${x.id} in ${x.path}.`;
     out[x.i] = { written: true, path: x.path, id: x.id, created: x.created, mode, problems, message: problems.length ? `${head} Written, but it brings ${problems.length} problem(s) (warn mode); please fix:\n${advice}` : head };
   }
+  if (o.seen) sameAsSeen(before.root, o.seen); // from here to the last file nothing waits
   for (const [path, text] of all) {
     const abs = join(before.root, path);
     const was = existsSync(abs) ? readFileSync(abs, "utf8") : undefined;

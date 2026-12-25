@@ -5,9 +5,10 @@
  */
 import { existsSync, readdirSync } from "node:fs";
 import { join } from "node:path";
-import { type Connect, CONNECT_FILE, type WiringKind, type WiringPart } from "@zhinu/core";
+import { type Connect, CONNECT_FILE, PLUGGED_BOARDS, type PluggedBoardId, type WiringKind, type WiringPart } from "@zhinu/core";
 import { z } from "zod";
 import { notLinked, readPlain } from "./programs.ts";
+import { boardConnect, shapePoints } from "./wiring.ts";
 
 const FILE_MAX = 1024 * 1024;
 const num = z.number().finite();
@@ -20,7 +21,10 @@ const ConnectSchema = z.object({
   light: z.object({ body: Body, colour: z.string().regex(/^#[0-9a-fA-F]{6}$/) }).optional(),
 });
 
-const FOLDER: Partial<Record<WiringKind, RegExp>> = {
+/** A kind of part, or which board it is. */
+export type ShapeKey = WiringKind | PluggedBoardId;
+const FOLDER: Partial<Record<ShapeKey, RegExp>> = {
+  ...Object.fromEntries(Object.values(PLUGGED_BOARDS).map((b) => [b.id, new RegExp(`^${b.cell}$`, "i")])),
   board: /^Uno-R3-board$/i,
   breadboard: /^Breadboard$/i,
   led: /^LED-5mm$/i,
@@ -28,6 +32,8 @@ const FOLDER: Partial<Record<WiringKind, RegExp>> = {
   button: /^Button-6mm$/i,
   resistor: /^Resistor-axial$/i,
   capacitor: /^Capacitor-radial-6mm$/i,
+  servo: /^Servo-standard$/i,
+  buzzer: /^Buzzer-12mm$/i,
 };
 
 export interface LibraryShape { connect: Connect; shape: NonNullable<WiringPart["shape"]> }
@@ -42,11 +48,11 @@ export function jsonProblem(e: unknown): string {
 const folders = (dir: string) => (existsSync(dir) ? readdirSync(dir, { withFileTypes: true }).filter((e) => e.isDirectory()).map((e) => e.name).sort() : []);
 
 /** The first library cell with a shape for each kind; one that can't be read is said in `notes` and left out. */
-export function libraryShapes(kb: string | undefined, notes: string[]): Map<WiringKind, LibraryShape> {
-  const out = new Map<WiringKind, LibraryShape>();
+export function libraryShapes(kb: string | undefined, notes: string[]): Map<ShapeKey, LibraryShape> {
+  const out = new Map<ShapeKey, LibraryShape>();
   if (!kb) return out;
   for (const lib of folders(join(kb, "libraries"))) for (const cell of folders(join(kb, "libraries", lib))) {
-    const kind = (Object.keys(FOLDER) as WiringKind[]).find((k) => FOLDER[k]!.test(cell));
+    const kind = (Object.keys(FOLDER) as ShapeKey[]).find((k) => FOLDER[k]!.test(cell));
     const rel = `libraries/${lib}/${cell}/views/3d`, at = join(kb, "libraries", lib, cell);
     if (!kind || out.has(kind) || !existsSync(join(kb, rel, CONNECT_FILE))) continue;
     try {
@@ -66,11 +72,14 @@ export function libraryShapes(kb: string | undefined, notes: string[]): Map<Wiri
   return out;
 }
 
-/** The same part with its library shape, where every wired pin has a place on it. */
-export function withShape(p: WiringPart, shapes: ReadonlyMap<WiringKind, LibraryShape>, pointFor: (c: Connect, pin: WiringPart["pins"][number]) => string | undefined): WiringPart {
-  const s = shapes.get(p.kind);
-  // The library's capacitor is an electrolytic: from 1 µF up.
-  if (p.kind === "capacitor" && !/^\s*\d+(\.\d+)?\s*[uµμm]/.test(p.value ?? "")) return p;
-  if (!s || p.pins.some((q) => q.net !== undefined && !pointFor(s.connect, q))) return p;
-  return { ...p, connect: s.connect, shape: s.shape };
+/** The same part with its library shape, when every pin has a place of its own on it; its pins' points are then the shape's. */
+export function withShape(p: WiringPart, shapes: ReadonlyMap<ShapeKey, LibraryShape>): WiringPart {
+  const key: ShapeKey = p.kind === "board" && p.board !== undefined && p.board !== "uno" ? p.board : p.kind, s = shapes.get(key);
+  // The library's capacitor is an electrolytic.
+  if (!s || (p.kind === "capacitor" && !p.polar)) return p;
+  const points = shapePoints(p, s.connect);
+  if (!points) return p;
+  // A board on pins stands where core's table (boards.ts) has them, which also says what it covers.
+  if (key !== p.kind && Object.entries(boardConnect(p.board!).points).some(([n, q]) => !s.connect.points[n] || q.at.some((v, i) => Math.abs(v - s.connect.points[n]!.at[i]!) > 0.1))) return p;
+  return { ...p, connect: s.connect, shape: s.shape, pins: p.pins.map((q, i) => ({ ...q, point: points[i]! })) };
 }

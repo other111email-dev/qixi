@@ -12,6 +12,7 @@
  * agent's niulang_drive stores them), not per browser; "Clashes?" sweeps From → To on the server (clash.sweep)
  * and says where the parts first touch ("Clash at 14.5°", click: the slider goes there).
  */
+import { useMotion } from "./motion-open.tsx";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { type AssemblyView, type DriveFrame, type DriveTarget, type Driver, makeDriver, type Mate, type MatesAnswer } from "@niulang/core";
 import type { NiulangCall } from "@niulang/kb/tools";
@@ -203,6 +204,9 @@ const fmt = (v: number) => `${+v.toFixed(v % 1 ? 1 : 0)}`;
 
 /** The row above the key strip: what to drive, the slider, Play / Pause, Loop, speed, Keep. */
 export function DriveRow() {
+  return useMotion() ? null : <DriveRowNow />; // Motion moves the same parts, and needs the room
+}
+function DriveRowNow() {
   const s = useNiulang();
   const d = s.drive;
   const km = useKeymap();

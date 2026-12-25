@@ -162,7 +162,7 @@ export interface SimPartVerilog {
   modules?: string[];
   /** What a person's yes is for: a hash of these files, all that the part's Verilog is made of. */
   hash?: string;
-  sources?: { name: string; text: string }[];
+  sources?: { name: string; text: string; /** Of the file as it is, for `baseHashes`. */ hash?: string }[];
   /** A person's yes to this content on this computer. */
   approved?: { by: string; at: string };
   /** Each bit of the module's ports and its pin. */
@@ -362,7 +362,7 @@ export interface SimMethods extends SimSetupMethods {
    * `pins`: ports put on pins by hand ("clk", "d[3]" → a pin number, "-" for none, "" for by name again); `remove` clears
    * them. Runs nothing. Additive.
    */
-  "sim.verilog.set": { params: { symbol: string; file?: string; text?: string; path?: string; also?: { name: string; text: string }[]; module?: string; pins?: Record<string, string>; remove?: boolean; why?: string; /** The person picked `text` and `also` from their own files just now: that is their yes to running them (D0527). Nothing from an agent. */ chosen?: boolean }; result: { ref: string; verilog?: SimPartVerilog } };
+  "sim.verilog.set": { params: { symbol: string; file?: string; text?: string; path?: string; also?: { name: string; text: string }[]; module?: string; pins?: Record<string, string>; /** Name → the hash a file that is there was read at (`files.text`, or `sources`): needed to write other text over it (D0534). */ baseHashes?: Record<string, string>; remove?: boolean; why?: string; /** The person picked `text` and `also` from their own files just now: that is their yes to running them (D0527). Nothing from an agent. */ chosen?: boolean }; result: { ref: string; verilog?: SimPartVerilog } };
   /** Compile a part's Verilog and check it, without running it: problems with their file and line, none when it is fine. */
   "sim.verilog.check": { params: { symbol: string }; result: { ref: string; ok: boolean; problems: VerilogProblem[] } };
   /** A person's yes to running this content (`hash`, as shown) on this computer, or taking it back. The owner only, never an agent. */

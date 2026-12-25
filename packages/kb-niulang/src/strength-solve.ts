@@ -3,7 +3,7 @@
  * mesh, a finer one, and, when the largest stress hasn't settled, one finer still where it is. Everything it takes is
  * bounded: the mesh's points, each program's memory and time, and the whole run's time.
  */
-import { closeSync, mkdirSync, openSync, readSync, rmSync, writeFileSync } from "node:fs";
+import { closeSync, existsSync, mkdirSync, openSync, readSync, rmSync, writeFileSync } from "node:fs";
 import { freemem, totalmem } from "node:os";
 import { join } from "node:path";
 import { Worker } from "node:worker_threads";
@@ -45,7 +45,7 @@ export function roomFor(free = freemem(), total = totalmem(), system: string = p
   // macOS counts what it would hand out at once as used, so what is free says nothing there.
   if (system === "darwin") return { memory: total / 4 };
   const memory = Math.min(total / 4, free - total / 4);
-  if (memory < LEAST) return { memory: 0, short: `too little memory is free: ${gb(free)} of ${gb(total)}, and a strength simulation leaves ${gb(total / 4)} for everything else. Close something large and run it again` };
+  if (memory < LEAST) return { memory: 0, short: `too little memory is free: ${gb(free)} of ${gb(total)}, and a simulation leaves ${gb(total / 4)} for everything else. Close something large and run it again` };
   return { memory, leave: total / 8 };
 }
 /**
@@ -76,6 +76,11 @@ export const FINER = 1.6;
 const CURVE = [16, 24, 32];
 /** The mesh is loosened at most this much to make it fit: 6 elements round a circle in the first mesh, 9 in the finer one (a choice). */
 const LOOSEST = 16 / 6;
+/**
+ * A mesh with fewer than this many times the points of the one before isn't a finer one (a choice), so it checks nothing: a size
+ * larger than the part's own faces and thickness allow gives the same mesh twice.
+ */
+const CLEARLY_FINER = 1.5;
 /** The finer mesh has at least this many times the points: on a sheet one element thick it is 1.6² (2.56), less what its edges change. */
 const LEAST_GROWTH = 2.2;
 
@@ -139,7 +144,27 @@ export interface SimulateInput {
 }
 export interface SimulateAnswer { passes: StrengthPass[]; verdict: StrengthVerdict; load: Vec3; reaction: Vec3; field: StrengthField; volume: number; notes: string[]; /** The person stopped it after its first answer. */ stopped: boolean }
 
-export async function simulate(o: SimulateInput): Promise<SimulateAnswer> {
+export type Mesh = { size: number; curve: number; near?: { at: Vec3; radius: number; size: number }[] };
+export interface SolverInput extends Pick<SimulateInput, "step" | "size" | "sizes" | "dir" | "programs" | "stop" | "onText" | "maxPoints"> {
+  part: Omit<StrengthPart, "maxPoints">;
+}
+/** What every study of a part shares (strength 0251, natural frequencies and heat 0261): the mesh, the programs, the bounds. */
+export interface Solver {
+  say(text: string): void;
+  ask<T>(a: StrengthAsk): Promise<T>;
+  /** The first two meshes, chosen so the finer one fits. */
+  plan(): Promise<Mesh[]>;
+  /** Makes a mesh, writes the deck with `deck`, solves it. Refuses in words what wouldn't fit. */
+  solve<D extends { points: number; folded: number }>(m: Mesh, nth: string, deck: (msh: string, deck: string) => StrengthAsk): Promise<D>;
+  /** Why a mesh after the first gave no answer, in words; anything that is a fault is thrown on. */
+  why(e: unknown): string;
+  /** The person stopped it (known once `why` was asked). */
+  stopped(): boolean;
+}
+export const MESH_NAMES = ["first", "finer", "finest"];
+
+/** Runs `work` with a solver, inside the whole run's time; the person's Stop and the time both end all its programs. */
+export async function withSolver<T>(o: SolverInput, work: (s: Solver) => Promise<T>): Promise<T> {
   const { dir, stop } = o;
   const say = o.onText ?? (() => undefined);
   const room = roomFor(), most = o.maxPoints ?? MAX_POINTS;
@@ -167,10 +192,8 @@ export async function simulate(o: SimulateInput): Promise<SimulateAnswer> {
     w.on("exit", gone);
     w.postMessage(a);
   });
-  const notes: string[] = [];
 
   const limits = (ms: number) => ({ ms, memory: room.memory, ...(room.leave ? { leave: room.leave } : {}) });
-  type Mesh = { size: number; curve: number; near?: { at: Vec3; radius: number; size: number }[] };
   /** Gmsh's mesh for this script, made once: choosing the size and solving use the same file. Its number of points, from the file's head. */
   const made = new Map<string, Promise<{ msh: string; points: number }>>();
   async function gmsh(m: Mesh, shape: "curved" | "plain" | "straight" = "curved"): Promise<{ msh: string; points: number }> {
@@ -190,14 +213,14 @@ export async function simulate(o: SimulateInput): Promise<SimulateAnswer> {
     return x;
   }
 
-  async function onMesh(m: Mesh, zone: number, nth: string) {
-    let deck: DeckAnswer | undefined;
+  async function solve<D extends { points: number; folded: number }>(m: Mesh, nth: string, askDeck: (msh: string, deck: string) => StrengthAsk): Promise<D> {
+    let deck: D | undefined;
     // A curved element can fold over itself in a tight round; then the same mesh with straight edges.
     for (const shape of ["curved", "straight"] as const) {
       say(`Making the ${nth} mesh`);
       const { msh, points } = await gmsh(m, shape);
       if (points > most) throw new CantSimulate(`the mesh has ${points.toLocaleString("en")} points, over the ${most.toLocaleString("en")} taken: take a larger mesh size`);
-      deck = await ask<DeckAnswer>({ do: "deck", msh, deck: join(dir, "run.inp") });
+      deck = await ask<D>(askDeck(msh, join(dir, "run.inp")));
       if (!deck.folded) break;
       if (shape === "straight") throw new CantSimulate("Gmsh's mesh has elements folded over themselves: take a smaller mesh size");
     }
@@ -205,17 +228,10 @@ export async function simulate(o: SimulateInput): Promise<SimulateAnswer> {
     for (const f of ["run.frd", "run.dat"]) rmSync(join(dir, f), { force: true });
     const c = await runProgram(o.programs.ccx!, ["-i", "run"], dir, limits(SOLVE_MS), out.signal);
     if (c.code !== 0 || /\*ERROR/.test(c.said)) throw new CantSimulate(/alloc|memory/i.test(c.said) || c.code === null ? "solving takes more memory than it may: take a larger mesh size" : `CalculiX couldn't solve it: ${lastError(c.said) ?? `it stopped (exit ${c.code})`}`);
+    if (!["run.frd", "run.dat"].every((f) => existsSync(join(dir, f)))) throw new CantSimulate("CalculiX ended without an answer");
     say(`Reading the ${nth} answer`);
-    const r = await ask<ReadAnswer>({ do: "read", frd: join(dir, "run.frd"), dat: join(dir, "run.dat"), size: Math.min(m.size, ...(m.near ?? []).map((b) => b.size)), zone });
-    // What the holds give back is the loads, or the answer isn't one. CalculiX's RF on a held point is the hold's push
-    // plus whatever load acts on that same point, so that part comes off first.
-    const load = deck!.load, reaction = [0, 1, 2].map((k) => r.reaction[k]! - deck!.onHeld[k]!) as unknown as Vec3;
-    if (len([0, 1, 2].map((k) => load[k]! + reaction[k]!) as unknown as Vec3) > 0.01 * Math.max(len(load), 1e-9) + 1e-6 * scaleOf(r)) throw new Error(`the holds give back (${reaction.map(n4).join(", ")}) N for a load of (${load.map(n4).join(", ")}) N, so the answer can't be right`);
-    return { ...r, reaction, deck: deck! };
+    return deck!;
   }
-  /** Something to compare a balance of nothing with (a pressure all round has no total): the stress on the part's own size, N. */
-  const diagonal = Math.max(...o.part.meshes.map((m) => dist(...boundsOf(m.attributes.position.array))));
-  const scaleOf = (r: ReadAnswer) => r.pass.peak.stress * diagonal ** 2;
 
   try {
     writeFileSync(join(dir, "part.step"), o.step);
@@ -260,32 +276,66 @@ export async function simulate(o: SimulateInput): Promise<SimulateAnswer> {
         g = Math.min(LOOSEST, g * Math.max(1.15, k));
       }
     };
-    const plan: Mesh[] = o.sizes ? o.sizes.map((size, i) => ({ size, curve: CURVE[0]! + 8 * i })) : await choose();
+    let stopped = false, solved = 0;
+    return await work({
+      say, ask,
+      plan: async () => (o.sizes ? o.sizes.map((size, i) => ({ size, curve: CURVE[0]! + 8 * i })) : choose()),
+      async solve<D extends { points: number; folded: number }>(m: Mesh, nth: string, deck: (msh: string, deck: string) => StrengthAsk): Promise<D> {
+        const { points } = await gmsh(m), no = tooMany(points);
+        if (no && !o.sizes) throw new CantSimulate(nth === MESH_NAMES[0] ? `solving this part's mesh takes more memory than it may: take a larger mesh size (at ${n4(m.size)} mm ${no})` : no);
+        // One that is finer only in places (`near`) needn't have many more.
+        if (solved && !o.sizes && !m.near && points < CLEARLY_FINER * solved) throw new CantSimulate(`it came out with ${points.toLocaleString("en")} points after ${solved.toLocaleString("en")}, nearly the same mesh, because the part itself keeps the elements smaller than the size given: take a smaller mesh size`);
+        const d = await solve<D>(m, nth, deck);
+        solved = d.points;
+        return d;
+      },
+      why(e) {
+        if (e instanceof Stopped) {
+          stopped = !over;
+          return over ? `the whole simulation may take ${RUN_MS / 60_000} min and that was over` : "it was stopped";
+        }
+        if (e instanceof CantSimulate || e instanceof TookTooLong || e instanceof ShortOfMemory) return e.message;
+        throw e;
+      },
+      stopped: () => stopped,
+    });
+  } catch (e) {
+    if (over) throw new TookTooLong(`the simulation took over ${RUN_MS / 60_000} min and was stopped: take a larger mesh size`);
+    throw e;
+  } finally {
+    clearTimeout(timer);
+    stop.removeEventListener("abort", onStop);
+    void w.terminate();
+  }
+}
+
+export function simulate(o: SimulateInput): Promise<SimulateAnswer> {
+  /** Something to compare a balance of nothing with (a pressure all round has no total): the stress on the part's own size, N. */
+  const diagonal = Math.max(...o.part.meshes.map((m) => dist(...boundsOf(m.attributes.position.array))));
+  const scaleOf = (r: ReadAnswer) => r.pass.peak.stress * diagonal ** 2;
+  return withSolver(o, async (s) => {
+    const notes: string[] = [];
+    const plan = await s.plan();
     // Kept the same for every mesh, or "away from the corner" would come nearer each time.
     const zone = 2 * (plan[1] ?? plan[0]!).size;
+    const onMesh = async (m: Mesh, nth: string) => {
+      const deck = await s.solve<DeckAnswer>(m, nth, (msh, deck) => ({ do: "deck", msh, deck }));
+      const r = await s.ask<ReadAnswer>({ do: "read", frd: join(o.dir, "run.frd"), dat: join(o.dir, "run.dat"), size: Math.min(m.size, ...(m.near ?? []).map((b) => b.size)), zone });
+      // What the holds give back is the loads, or the answer isn't one. CalculiX's RF on a held point is the hold's push
+      // plus whatever load acts on that same point, so that part comes off first.
+      const load = deck.load, reaction = [0, 1, 2].map((k) => r.reaction[k]! - deck.onHeld[k]!) as unknown as Vec3;
+      if (len([0, 1, 2].map((k) => load[k]! + reaction[k]!) as unknown as Vec3) > 0.01 * Math.max(len(load), 1e-9) + 1e-6 * scaleOf(r)) throw new Error(`the holds give back (${reaction.map(n4).join(", ")}) N for a load of (${load.map(n4).join(", ")}) N, so the answer can't be right`);
+      return { ...r, reaction, deck };
+    };
     const passes: StrengthPass[] = [];
-    let last: Awaited<ReturnType<typeof onMesh>> | undefined, stopped = false;
-    const names = ["first", "finer", "finest"];
-    /** A mesh after the first may fail, run out or be stopped: what is solved already is kept, and why there is no more is said. */
-    const why = (e: unknown): string => {
-      if (e instanceof Stopped) {
-        stopped = !over;
-        return over ? `the whole simulation may take ${RUN_MS / 60_000} min and that was over` : "it was stopped";
-      }
-      if (e instanceof CantSimulate || e instanceof TookTooLong || e instanceof ShortOfMemory) return e.message;
-      throw e;
-    };
-    const solve = async (m: Mesh, nth: string) => {
-      const no = tooMany((await gmsh(m)).points);
-      if (no && !o.sizes) throw new CantSimulate(nth === names[0] ? `solving this part's mesh takes more memory than it may: take a larger mesh size (at ${n4(m.size)} mm ${no})` : no);
-      return onMesh(m, zone, nth);
-    };
+    let last: Awaited<ReturnType<typeof onMesh>> | undefined;
+    // A mesh after the first may fail, run out or be stopped: what is solved already is kept, and why there is no more is said.
     for (const [i, m] of plan.entries()) {
       try {
-        last = await solve(m, names[i] ?? `${i + 1}th`);
+        last = await onMesh(m, MESH_NAMES[i] ?? `${i + 1}th`);
       } catch (e) {
         if (!last) throw e;
-        notes.push(`Only one mesh was solved. The finer one wasn't: ${why(e)}. So the stress and the movement above weren't checked on a finer mesh, how far off they are isn't known, and there is no safety factor.`);
+        notes.push(`Only one mesh was solved. The finer one wasn't: ${s.why(e)}. So the stress and the movement above weren't checked on a finer mesh, how far off they are isn't known, and there is no safety factor.`);
         break;
       }
       passes.push(last.pass);
@@ -297,22 +347,15 @@ export async function simulate(o: SimulateInput): Promise<SimulateAnswer> {
       const at: Vec3[] = [];
       for (const x of [p.peak.at, p.away?.at, verdict.endless?.kind === "corner" ? p.corner?.at : undefined]) if (x && at.every((y) => dist(x, y) > h)) at.push(x);
       try {
-        last = await solve({ size: h, curve: Math.round((CURVE[2]! * plan[1]!.curve) / CURVE[1]!), near: at.map((x) => ({ at: x, radius: 2 * h, size: h / (FINER * FINER) })) }, names[2]!);
+        last = await onMesh({ size: h, curve: Math.round((CURVE[2]! * plan[1]!.curve) / CURVE[1]!), near: at.map((x) => ({ at: x, radius: 2 * h, size: h / (FINER * FINER) })) }, MESH_NAMES[2]!);
         passes.push(last.pass);
         verdict = verdictOf(passes, o.yield);
       } catch (e) {
-        notes.push(`A third mesh, finer where the stress is largest, wasn't solved: ${why(e)}.`);
+        notes.push(`A third mesh, finer where the stress is largest, wasn't solved: ${s.why(e)}.`);
       }
     }
-    return { passes, verdict, load: last!.deck.load, reaction: last!.reaction, field: last!.field, volume: last!.deck.volume, notes, stopped };
-  } catch (e) {
-    if (over) throw new TookTooLong(`the simulation took over ${RUN_MS / 60_000} min and was stopped: take a larger mesh size`);
-    throw e;
-  } finally {
-    clearTimeout(timer);
-    stop.removeEventListener("abort", onStop);
-    void w.terminate();
-  }
+    return { passes, verdict, load: last!.deck.load, reaction: last!.reaction, field: last!.field, volume: last!.deck.volume, notes, stopped: s.stopped() };
+  });
 }
 
 /** How many points Gmsh's file has, from its head: the file itself is tens of megabytes. */

@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { firstShown, FOLLOW, keepInView, rangeOf, shapeOf, signalLabel, signalsOf, spiceTrace, stretchAt, swingWords, within, yRange, zoomed } from "./live-view.ts";
 
 // Made up for this test only.
-const s = { t: 1, reached: 2, pins: { A0: { mode: "input", volts: 2 }, D7: { mode: "output", volts: 0 }, D9: { mode: "output", volts: 2, duty: 0.4 }, D1: { mode: "output", volts: 5 }, A3: { mode: "input", volts: 0 } }, nets: { "/KNOB": 2, "/PWM": 2, "/FILT": 1.9, "/LED_A": 1.7, "+5V": 5, GND: 0, "Net-(R3-Pad1)": 1 } } as unknown as LiveState;
+const s = { t: 1, reached: 2, pins: { A0: { mode: "input", volts: 2 }, D7: { mode: "output", volts: 0 }, D9: { mode: "output", volts: 2, duty: 0.4 }, D1: { mode: "output", volts: 5 }, A3: { mode: "input", volts: 0 } }, nets: { "/KNOB": 2, "/PWM": 2, "/FILT": 1.9, "/LED_A": 1.7, "+5V": 5, GND: 0, "Net-(R3-Pad1)": 1 }, parts: { D1: { light: 0.4 } } } as unknown as LiveState;
 const program = { pins: [
   { pin: "D9", use: "pwm", net: "/PWM", parts: ["R1.1"], verdict: "match" }, { pin: "A0", use: "analog-in", net: "/KNOB", parts: ["RV1.2"], verdict: "match" },
   { pin: "D7", use: "output", parts: [], verdict: "check" }, { pin: "D1", use: "serial", parts: [], verdict: "match" },
@@ -14,6 +14,11 @@ describe("the live run in the Plot", () => {
     const all = signalsOf(s, program);
     expect(firstShown(all)).toEqual(["A0", "D9", "/FILT"]);
     expect(all.map(signalLabel)).toEqual(["A0 · KNOB", "D9 · PWM", "D1", "D7", "FILT", "LED_A", "+5V", "GND", "Net-(R3-Pad1)"]);
+  });
+  it("offers a servo's arm, in degrees", () => {
+    const all = signalsOf({ ...s, parts: { M1: { servo: { held: true, angle: 40 } }, M2: { servo: { held: false } } } } as unknown as LiveState, program);
+    expect(all.at(-1)).toMatchObject({ name: "angle(M1)", unit: "deg", first: true });
+    expect(signalLabel(all.at(-1)!)).toBe("M1 arm");
   });
   it("says how far a value moves for a person", () => {
     expect([3.5e-9, 9e-5, 0.00088, 0.147, 4].map(swingWords)).toEqual(["steady", "steady", "moves 0.88 mV", "moves 150 mV", ""]);
