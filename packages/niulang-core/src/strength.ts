@@ -214,7 +214,12 @@ export interface StrengthField {
   stress: number[];
 }
 
+/** What is worked out of a part: its strength (0251), its natural frequencies, or its steady heat (0261). One at a time on a computer. */
+export type Study = "strength" | "vibration" | "heat";
+export const STUDY_WORDS: Record<Study, string> = { strength: "strength simulation", vibration: "search for natural frequencies", heat: "heat simulation" };
+
 export interface StrengthJob {
+  study: Study;
   item: string;
   body: string;
   by: string;

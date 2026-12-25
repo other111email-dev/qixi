@@ -456,7 +456,7 @@ export const historyLine = (b: HistoryBatch, position = 0): Record<string, unkno
   id: batchId(b, position), at: b.from, by: b.actor, changes: b.changes, ...(b.to !== b.from ? { to: b.to } : {}), ...(b.area ? { area: b.area } : {}),
 });
 const batchOf = (l: Record<string, unknown>): HistoryBatch => ({
-  id: String(l.id), batch: 0, from: String(l.at), to: String(l.to ?? l.at), actor: l.by as Actor, changes: (l.changes as HistoryBatch["changes"]) ?? [], ...(l.area ? { area: l.area as "layout" } : {}),
+  id: String(l.id), batch: 0, from: String(l.at), to: String(l.to ?? l.at), actor: l.by as Actor, changes: (l.changes as HistoryBatch["changes"]) ?? [], ...(l.area ? { area: l.area as "layout" | "files" } : {}),
 });
 
 /** `schematic.jsonl`'s spec for the shared writer (Q0011), kept with the other formats' in `@zhinu/kb` (the merge driver reads it there). */

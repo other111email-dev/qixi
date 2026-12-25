@@ -48,8 +48,12 @@ export type WritePlan = { ok: true; path: string; id: string; text: string; crea
 
 const ID = /^[^\s/#"'<>]{1,200}$/;
 
+const FRONT_MATTER = /^---[ \t]*\r?\n([\s\S]*?)\r?\n(?:---|\.\.\.)[ \t]*(?:\r?\n|$)/;
+/** The front matter as it stands in the text, its two lines of dashes with it; "" when there is none. */
+export const rawFrontMatter = (text: string): string => FRONT_MATTER.exec(text)?.[0] ?? "";
+
 export function parseFrontMatter(text: string): { fm: Record<string, unknown>; body: string } {
-  const m = /^---[ \t]*\r?\n([\s\S]*?)\r?\n(?:---|\.\.\.)[ \t]*(?:\r?\n|$)/.exec(text);
+  const m = FRONT_MATTER.exec(text);
   if (!m) return { fm: {}, body: text };
   const v = parseYaml(m[1]!) as unknown;
   return { fm: v && typeof v === "object" && !Array.isArray(v) ? (v as Record<string, unknown>) : {}, body: text.slice(m[0].length) };

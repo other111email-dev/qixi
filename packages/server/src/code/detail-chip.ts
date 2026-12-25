@@ -2,7 +2,7 @@
  * The chip of a stretch in full SPICE (D0530): the live run's own emulator, taken to the stretch's start with the same
  * knobs and buttons at the same clock cycles (it then does exactly what it did), and from there joined to ngspice.
  */
-import { FIRMWARE_CLOCK_HZ, type FirmwareLayout, type QuickNetlist } from "@zhinu/core";
+import { FIRMWARE_CLOCK_HZ, type FirmwareLayout, type LiveInput, type QuickNetlist } from "@zhinu/core";
 import { type Circuit, FirmwareEmulator } from "../sim/firmware-emulator.ts";
 import { LiveEmulator } from "./live-emulator.ts";
 
@@ -14,7 +14,7 @@ export interface LiveWay {
   hash: string;
   quickNet: QuickNetlist;
   /** Every knob and button worked, at its clock cycle (0: before the first instruction). */
-  works: [cycle: number, ref: string, kind: "position" | "pressed", value: number][];
+  works: [cycle: number, ref: string, kind: LiveInput["kind"], value: number][];
   /** The core's delay() (LiveJob.delay): the live run skips through it, so the way there must too, or the cycles differ. */
   delay?: [number, number];
 }

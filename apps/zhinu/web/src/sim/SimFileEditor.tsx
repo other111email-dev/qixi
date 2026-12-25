@@ -7,6 +7,7 @@
  * unsaved edits here, it says so instead of overwriting either.
  */
 import { type CommandCall, type SimFile, simFileRisks, simTextHash } from "@zhinu/core";
+import { useStayWhile } from "@qixi/workbench/reconnect";
 import { useEffect, useRef, useState } from "react";
 import { useZhinu } from "../context.tsx";
 
@@ -22,6 +23,7 @@ export function SimFileEditor({ sim, line, lineKey }: { sim: SimFile; line?: num
   const area = useRef<HTMLTextAreaElement>(null);
   const dirty = text !== base;
   const theirs = sim.text !== base;
+  useStayWhile(dirty);
   // Someone else (the form, an agent, another tab) changed it: follow along when nothing is unsaved here.
   useEffect(() => {
     if (!dirty) {

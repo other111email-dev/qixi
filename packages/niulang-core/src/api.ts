@@ -20,7 +20,11 @@ import type { SnapEstimate } from "./snap.ts";
 import type { Assembly, Body, FitReport, Interface, Cell, NamedRef, Provenance, Transform, Vec3 } from "./format.ts";
 import type { ClashReport, SweepReport, SweepStep } from "./clash.ts";
 import type { StrengthField, StrengthView } from "./strength.ts";
+import type { MotionCourse, MotionFrames, MotionView } from "./motion.ts";
+import type { VibrationField, VibrationView } from "./vibration.ts";
+import type { HeatField, HeatView } from "./heat.ts";
 import type { ExplodedView, ExplodeStepDraft } from "./explode.ts";
+import type { WalkStepDraft, WalkthroughView } from "./walkthrough.ts";
 import type { CableSpec, LengthProposalRecord, Route, RouteDraft, RouteGeometry } from "./route.ts";
 import type { LengthProposal, RouteDriveReport } from "./route-plan.ts";
 import type { Mesh } from "./engine.ts";
@@ -723,6 +727,24 @@ export interface Methods {
    * places, `remove` deletes the view. Instances by id or alias.
    */
   "explode": { params: { assembly: string; view?: string; title?: string; steps?: ExplodeStepDraft[]; addStep?: ExplodeStepDraft; auto?: number; remove?: boolean; by: string }; result: { views: ExplodedView[]; view?: ExplodedView; text: string } };
+  /**
+   * An assembly's walkthroughs (Niulang 0260), each step with what changed since it was written (`issues`) and the parts
+   * no step is about. `newer`: ones a newer Qixi made, which this one leaves alone.
+   */
+  "walkthrough.get": { params: { item: string }; result: WalkthroughAnswer };
+  /**
+   * Make or change one (`walkthrough`: id or title; left out: the only one there is, or a new one for `draft`, `steps` or a
+   * title alone). `draft`: first steps from the mates and parts, proposed. `steps` replaces them all; `add` (at the end, or
+   * as step `at`), `edit` (null takes a value away), `move` and `drop` one, by its id or number (1 = the first).
+   * People only: `keep` (no longer proposed; whose words they are stays) and `recheck` (a step's id or number, or true for all: what changed since is
+   * all right). `remove` the walkthrough; an agent only one no person wrote in or kept. A change names it by its id or whole title. Nothing here moves a part.
+   */
+  "walkthrough.set": {
+    params: { item: string; walkthrough?: string; title?: string; draft?: boolean; steps?: WalkStepDraft[]; add?: WalkStepDraft & { at?: number }; edit?: WalkStepDraft & { step: string | number }; move?: { step: string | number; to: number }; drop?: string | number; keep?: boolean; recheck?: string | number | true; remove?: boolean; by: string };
+    result: WalkthroughAnswer & { walkthrough?: WalkthroughView };
+  };
+  /** Play one in a window that shows the assembly: the asker's own, one window. `delivered` 0: nobody has it open. */
+  "walkthrough.play": { params: { item: string; walkthrough?: string; step?: number; by: string }; result: { delivered: number; item: string; walkthrough: string; step: number; text: string } };
   /** The sketches of an item (Niulang D0037), each with its solve status in words. */
   "sketch.list": { params: { item: string }; result: SketchSummary[] };
   /** One sketch, solved, with what uses it. */
@@ -859,8 +881,77 @@ export interface Methods {
   };
   /** Starts a run and answers at once (its `job` says how it goes); one at a time on this computer. */
   "strength.run": { params: { item: string; body?: string; by: string }; result: StrengthView };
-  /** Stops the run, whoever started it, and waits until its programs are gone. */
+  /**
+   * Natural frequencies of one exact body (add-on `checks`, Niulang 0261), held where `strength.set` holds it, with its
+   * material values and mesh size. `vibration.get`: the setup, what stands in the way, the last answer, a run in progress.
+   */
+  "vibration.get": { params: { item: string; body?: string }; result: VibrationView };
+  /** The last answer's shapes on the part's surface; `why` when they aren't kept on this computer. */
+  "vibration.field": { params: { item: string; body?: string }; result: { field?: VibrationField; why?: string } };
+  /** `free`: held by nothing all the same. `speed`: turns per minute a person gave, to compare with; null takes it away. */
+  "vibration.set": { params: { item: string; body?: string; free?: boolean; speed?: { rpm: number; what?: string } | null; by: string }; result: VibrationView };
+  /** Starts a run and answers at once, like `strength.run`; `strength.stop` stops it. */
+  "vibration.run": { params: { item: string; body?: string; by: string }; result: VibrationView };
+  /**
+   * Steady temperatures of one exact body (add-on `checks`, Niulang 0261), with `strength.set`'s mesh size. `heat.get`: the
+   * setup, what stands in the way, the last answer, a run in progress.
+   */
+  "heat.get": { params: { item: string; body?: string }; result: HeatView };
+  /** The last answer's temperatures on the part's surface; `why` when they aren't kept on this computer. */
+  "heat.field": { params: { item: string; body?: string }; result: { field?: HeatField; why?: string } };
+  /** `source`: W into faces, or all through the body without them. `temperature`: °C faces are kept at. `air`: W/(m²·K) and °C, on faces or every other one. `conductivity`: W/(m·K); null: the material's. */
+  "heat.set": {
+    params: {
+      item: string; body?: string;
+      source?: { faces?: number[]; refs?: string[]; watts: number };
+      temperature?: { faces?: number[]; refs?: string[]; celsius: number };
+      air?: { faces?: number[]; refs?: string[]; h: number; celsius: number; from?: string };
+      change?: { id: string; watts?: number; celsius?: number; h?: number; from?: string };
+      remove?: string[];
+      conductivity?: { value: number; from?: string } | null;
+      by: string;
+    };
+    result: HeatView;
+  };
+  /** Starts a run and answers at once, like `strength.run`; `strength.stop` stops it. */
+  "heat.run": { params: { item: string; body?: string; by: string }; result: HeatView };
+  /** Stops the run (strength, natural frequencies or heat), whoever started it, and waits until its programs are gone. */
   "strength.stop": { params: { by?: string }; result: { stopped: boolean; text: string } };
+  /**
+   * Motion of an assembly (add-on `motion`, Niulang 0258). `motion.get`: what moves and how, what is set, what stands in
+   * the way or is left out, the last answer and whether it is out of date, and a run in progress.
+   */
+  "motion.get": { params: { item: string }; result: MotionView };
+  /** The last run's frames: each moving group's displacement, and every track's values. */
+  "motion.frames": { params: { item: string }; result: { frames?: MotionFrames; why?: string } };
+  /**
+   * Changes the setup. Units: ° (or mm on a sliding joint), s, N·mm (or N), g. A joint, spring or motor is named by its id.
+   * `release`/`keep`: mates let go and taken back; `hold`/`free`: parts held still and let go; null takes a value away.
+   */
+  "motion.set": {
+    params: {
+      item: string;
+      gravity?: Vec3 | null;
+      seconds?: number;
+      step?: number | null;
+      motor?: { joint: string; drive: "angle" | "speed" | "torque"; value: MotionCourse; limit?: number; /** An angle: the most it turns at. */ top?: number; from?: string };
+      spring?: { joint: string; stiffness: number; rest?: number; from?: string };
+      damper?: { joint: string; damping?: number; friction?: number; from?: string };
+      touch?: { a: string; b: string; friction?: number; from?: string };
+      /** null for both ends: no limits set here. */
+      limit?: { joint: string; min: number | null; max: number | null };
+      mass?: { part: string; grams: number | null; from?: string };
+      release?: string[]; keep?: string[]; hold?: string[]; free?: string[];
+      change?: { id: string; drive?: "angle" | "speed" | "torque"; value?: MotionCourse; limit?: number | null; top?: number | null; stiffness?: number; rest?: number; damping?: number | null; friction?: number | null; from?: string | null };
+      /** Motors, springs, dampers and touching pairs, by id. */
+      remove?: string[];
+      by: string;
+    };
+    result: MotionView;
+  };
+  /** Starts a run and answers at once (its `job` says how it goes); one at a time on this computer. */
+  "motion.run": { params: { item: string; by: string }; result: MotionView };
+  "motion.stop": { params: { by?: string }; result: { stopped: boolean; text: string } };
 }
 
 /** A flat pattern (Niulang D0186): its size, area, bends and (written) file; `svg` to show it, `text` in words. */
@@ -1330,6 +1421,9 @@ export type RpcResponse<M extends Method = Method> = { result: Methods[M]["resul
 export function provenanceFor(by: string, origin: Provenance["origin"] = "human", at = new Date().toISOString()): Provenance {
   return { by, at, origin, verified: false };
 }
+
+/** What `walkthrough.get` and `walkthrough.set` answer (Niulang 0260). */
+export interface WalkthroughAnswer { walkthroughs: WalkthroughView[]; newer?: { id: string; title: string }[]; /** Stored lines that can't be read: shown by name, a person can remove them. */ broken?: { id: string; title: string }[]; text: string }
 
 /** One change in the review lens (Niulang D0192): who, what in words ("added Fillet 1"), when. */
 export interface ReviewChange { seq: number; by: string; label: string; at: string }

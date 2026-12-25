@@ -36,13 +36,13 @@ export function runDetail(from: number, to: number, host: DetailHost): LiveDetai
   let d: LiveDetail = { id: randomUUID(), from, to, state: "running" };
   void (async () => {
     try {
-      const { nets, turned, changed, cycles, hash, quickNet, works, delay } = await host.startAt(from);
+      const { nets, turned, changed, what, cycles, hash, quickNet, works, delay } = await host.startAt(from);
       // Where the chip really stands: inside delay() the live run goes from event to event, up to 1 ms past the moment asked for.
       const start = cycles / FIRMWARE_CLOCK_HZ;
       if (to - start < 1e-5) throw new Error("this stretch is too short: take a longer one");
       d = { ...d, from: start };
-      const moved = changed.find((t) => t > start && t < to);
-      if (moved !== undefined) throw new Error(`a knob or button was worked at ${moved.toFixed(4)} s, inside this stretch, and full SPICE can't follow that yet. Take a stretch before or after it.`);
+      const moved = changed.findIndex((t) => t > start && t < to);
+      if (moved >= 0) throw new Error(`${what[moved]} at ${changed[moved]!.toFixed(4)} s, inside this stretch, and full SPICE can't follow that yet. Take a stretch before or after it.`);
       const stretch: Stretch = { from: start, starts: { [host.ref]: { cycles, hash, quickNet, works, ...(delay ? { delay } : {}) } }, nets, inputs: turned, quick: quickNet, notes: [], ...(host.check ? { check: () => host.check!() } : {}), ...(host.signal ? { signal: host.signal } : {}) };
       host.check?.();
       const length = to - start;

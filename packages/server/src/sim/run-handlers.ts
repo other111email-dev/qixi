@@ -42,12 +42,14 @@ export interface PreparedLike {
 
 /** What the runner needs from simHandlers (its closure: the netlist, safety checks, ngspice). */
 export interface RunDeps<P extends PreparedLike> {
-  prepareRun(actor: Actor, tests: TestToRun[], opts: { standIns: boolean; beforeChange?: () => void; bindings?: SetupBinding[]; config?: string; fill?: SlotFill }): Promise<P>;
+  prepareRun(actor: Actor, tests: TestToRun[], opts: { standIns: boolean; beforeChange?: () => void; bindings?: SetupBinding[]; config?: string; fill?: SlotFill; boardCopper?: boolean }): Promise<P>;
   runTest(prep: P, actor: Actor, test: { name: string; text: string }, abs: string, opts: { saveAll?: boolean; point?: PointSettings; label: string; onStart?: (jobId: string) => void }): Promise<TestResult>;
   baseRecord(prep: P, actor: Actor, at: string, o: { why?: string | undefined; name?: string; tests: string[]; points: number; mode: RunRecordV2["mode"]; kind: RunRecordV2["kind"]; jobs?: number; netlist?: RunRecordV2["netlist"] }): RunRecordV2;
   writeRunFile(view: string, runRel: string, rec: RunRecordV2): void;
   freezeInputs(view: string, runRel: string, tests: Record<string, string>, setupText?: string): void;
   netlistOf(): SpiceNetlist;
+  /** The capacitors a run with the board's copper would add now (D0535); undefined when it would be refused. */
+  boardLinesNow(): string[] | undefined;
   keepRaw(actor: Actor): number;
   /** A bench's slot filled for one run (Qixi Q0045). */
   resolveFill?(p: { fill: string; entry?: string; pins?: Record<string, string> }): SlotFill;
@@ -331,7 +333,7 @@ export function runHandlers<P extends PreparedLike>(host: RunHost, deps: RunDeps
       });
       // Also run (Qixi Q0022): another config of the cell, side by side with the setup's in Results (`group`).
       // A run saved away from the bench (fill.saveIn) adds no stand-ins to the bench (the library is never written).
-      const prep = await deps.prepareRun(client.actor, toRun, { standIns: !fill?.saveIn, bindings: setup.netlist, ...(config?.trim() ? { config: config.trim() } : {}), ...(fill ? { fill } : {}) });
+      const prep = await deps.prepareRun(client.actor, toRun, { standIns: !fill?.saveIn, bindings: setup.netlist, boardCopper: setup.options.copper === "board", ...(config?.trim() ? { config: config.trim() } : {}), ...(fill ? { fill } : {}) });
       const at = new Date().toISOString();
       if (fill?.saveIn) mkdirSync(view, { recursive: true });
       const runRel = newRunDir(view, at, "runs");
@@ -375,7 +377,7 @@ export function runHandlers<P extends PreparedLike>(host: RunHost, deps: RunDeps
       // A run of this bench with a project's cell in the slot lives in that cell, never here (fixT review: a run.json
       // saying otherwise would resume into the library bench, adding stand-ins to it).
       if (fill?.saveIn) throw new Error(`${dir} has ${rec.slot!.cell} (a project's cell) in the slot: such a run is saved in that cell (${fill.saveIn}), not on this bench, and can't be resumed here`);
-      const prep = await deps.prepareRun(client.actor, toRun, { standIns: true, bindings: setup.netlist, ...(rec.config ? { config: rec.config } : {}), ...(fill ? { fill } : {}) });
+      const prep = await deps.prepareRun(client.actor, toRun, { standIns: true, bindings: setup.netlist, boardCopper: setup.options.copper === "board", ...(rec.config ? { config: rec.config } : {}), ...(fill ? { fill } : {}) });
       const warnings = [...rec.warnings];
       if (rec.circuitHash && prep.circuit.hash !== rec.circuitHash) warnings.push(`Resumed ${new Date().toISOString().slice(0, 16)} after the circuit changed: the points run since then use the newer circuit`);
       const left = points.length - readRunResults(view, dir).length;
@@ -459,6 +461,18 @@ export function runHandlers<P extends PreparedLike>(host: RunHost, deps: RunDeps
         const f = files[t];
         if (!f) changes.push({ cell: "", role: "test", change: `test ${t} was removed` });
         else if (simTextHash(f.text) !== hash && !changes.some((c) => c.role === "test" && c.change.includes(t))) changes.push({ cell: "", role: "test", change: `${t}.cir changed` });
+      }
+      // With the board's capacitance (D0535): the layout's copper, or what was worked out from it, has changed since.
+      if (frozenOf(view, dir, rec).setup?.options.copper === "board") {
+        const first = readRunResults(view, dir)[0], t = rec.tests[0];
+        let ran: string[] = [];
+        try {
+          if (first && t) ran = readFileSync(join(runDirOf(view, dir), SIM_POINTS_DIR, first.dir, t, "deck.cir"), "utf8").match(/^C_board_\d+ .*$/gm) ?? [];
+        } catch {
+          /* its files are gone: nothing to compare */
+        }
+        const now = deps.boardLinesNow();
+        if (ran.length && ran.join("\n") !== now?.join("\n")) changes.push({ cell: "", role: "setup", change: now ? "the capacitance of the layout's copper changed" : "the capacitance of the layout's copper is out of date: work it out again" });
       }
       changes.sort((a, b) => ((a.at ?? "") < (b.at ?? "") ? -1 : 1));
       return { dir, changes, outOfDate: changes.length > 0 };

@@ -92,16 +92,18 @@ describe("a mesh body built in its own thread", () => {
   }, 180_000);
 
   it("a build that takes too long is stopped alone: refused in words, nothing of it kept, and the next one works", async () => {
-    const p = await bring(ben, "Slow", SMALL);
-    const one = await pocket(ben, p, [2, 2], 5), file = readFileSync(join(dir, one.step));
-    MESH_BUILD.ms = 0; // every stretch of its own work is too long
-    await expect(pocket(ben, p, [20, 2], 5)).rejects.toThrow(/finding the mesh's faces again took over 0 s and was stopped/);
+    // Large, so that a stretch of its work is longer than the limit on any computer (a small one was done first on a fast
+    // one: batch 46 item 1, seen on GitHub).
+    const p = await bring(ben, "Slow", stl(fineplate(130)));
+    const one = await pocket(ben, p, [20, 20], 10), file = readFileSync(join(dir, one.step));
+    MESH_BUILD.ms = 20;
+    await expect(pocket(ben, p, [40, 20], 10)).rejects.toThrow(/finding the mesh's faces again took over 0 s and was stopped/);
     Object.assign(MESH_BUILD, usual);
     const now = (await ben.call("niulang.body.get", { body: p.body })) as unknown as Built;
     expect(now.features).toHaveLength(2);
     expect(readFileSync(join(dir, one.step)).equals(file)).toBe(true);
-    expect((await pocket(ben, p, [20, 2], 5)).tree.result!.volume).toBeCloseTo(4000 - 100, 1);
-  }, 120_000);
+    expect((await pocket(ben, p, [40, 20], 10)).tree.result!.volume).toBeCloseTo(100_000 - 100, 0);
+  }, 180_000);
 
   it("many at once share the threads there may be, one after another reuses one, and idle ones end", async () => {
     MESH_BUILD.idleMs = 300;
