@@ -1,0 +1,67 @@
+{
+  "knob-arm-stand-body": {
+    "status": "ok",
+    "volume": 104300.156661177,
+    "area": 31473.874854658,
+    "faces": 20,
+    "edges": 49,
+    "vertices": 34,
+    "bbox": [
+      [
+        -40.00000015,
+        -40.00000015,
+        -1.5e-7
+      ],
+      [
+        100.00000015,
+        30.00000015,
+        100.00000015
+      ]
+    ],
+    "engine": "occt-wasm: replicad-opencascadejs 1.2.1 (single-threaded), OCCT 8.0",
+    "steps": [
+      {
+        "feature": "knob-arm-stand-pad-1",
+        "status": "ok",
+        "volume": 25717.256661177,
+        "faces": 7,
+        "delta": 25717.256661177
+      },
+      {
+        "feature": "knob-arm-stand-pad-2",
+        "status": "ok",
+        "volume": 101890.056661177,
+        "faces": 13,
+        "delta": 76172.8
+      },
+      {
+        "feature": "knob-arm-stand-pad-3",
+        "status": "ok",
+        "volume": 104300.156661177,
+        "faces": 20,
+        "delta": 2410.1
+      }
+    ],
+    "refChanges": [
+      {
+        "ref": "ref-knob-arm-stand-pad-1-side-a",
+        "change": "merged",
+        "faces": 1,
+        "with": [
+          "ref-knob-arm-stand-pad-2-start"
+        ],
+        "text": "Post side a shares a face with ref-knob-arm-stand-pad-2-start"
+      },
+      {
+        "ref": "ref-knob-arm-stand-pad-2-start",
+        "change": "merged",
+        "faces": 2,
+        "with": [
+          "ref-knob-arm-stand-pad-1-side-a"
+        ],
+        "text": "Foot start face shares a face with ref-knob-arm-stand-pad-1-side-a"
+      }
+    ],
+    "unnamed": 0
+  }
+}

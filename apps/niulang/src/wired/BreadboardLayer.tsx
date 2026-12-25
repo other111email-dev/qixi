@@ -16,6 +16,7 @@ import type { CodeProgram, LiveDo, LiveServo, LiveState, WiringPart, WiringView 
 import { isNarrow } from "../pane-state.ts";
 import { RunRow, type Timeline } from "../run-row.tsx";
 import { useNiulang } from "../state.tsx";
+import { builtForPlay } from "./play.ts";
 import { cannotPlay, type Change, newer, sameBuild, wrongWith } from "./change.ts";
 import { joinCell, schematicOf, type Z } from "./open.ts";
 import { readShapes } from "./library.ts";
@@ -60,7 +61,7 @@ export function BreadboardLayer({ host, built, width }: { host: RefObject<HTMLDi
   const [programs, setPrograms] = useState<{ list: CodeProgram[]; noBuild?: string }>({ list: [] });
   const [program, setProgram] = useState<string>();
   const [run, setRun] = useState<LiveState | null>(null);
-  const [busy, setBusy] = useState(false);
+  const [busy, setBusy] = useState<string>();
   const [card, setCard] = useState<string>();
   const [hover, setHover] = useState<{ hit: WiredHit; x: number; y: number }>();
   const [picked, setPicked] = useState<{ refs: Set<string>; nets: Set<string> }>({ refs: new Set(), nets: new Set() });
@@ -275,12 +276,14 @@ export function BreadboardLayer({ host, built, width }: { host: RefObject<HTMLDi
 
   const start = () => act(async () => {
     if (!z || !program) return;
-    setBusy(true);
+    setBusy("Starting");
     try {
+      await builtForPlay(program, { list: () => z.call("code.list", {}), build: (p) => z.call("code.build", { program: p, why: "Play" }) }, () => setBusy("Building the program"));
+      setBusy("Starting");
       const { id: run } = await z.call("live.start", { program }); // the state comes with the "live" event, as every change does
       // Knobs turned before the run began.
       for (const p of inputParts) if (inputs[p.ref] !== undefined && inputKind(p) === "turn") await z.call("live.input", { ref: p.ref, input: inputOf("turn", inputs[p.ref]!), run });
-    } finally { setBusy(false); }
+    } finally { setBusy(undefined); }
   });
   const go = (d: LiveDo) => act(async () => { if (z) await z.call("live.do", { ...d, ...(mine ? { run: mine.id } : {}) }); });
   const playing = mine?.status === "playing", over = mine?.status === "ended" || mine?.status === "error";
@@ -289,7 +292,7 @@ export function BreadboardLayer({ host, built, width }: { host: RefObject<HTMLDi
   const noRun = view?.noRun;
   const runs = !!view && (programs.list.length > 0 || !!noRun);
   const theirs = !!mine && !over && mine.may === "watch";
-  const why = noRun && !mine ? noRun : theirs ? `This is ${mine.by}'s run: you can watch it` : !runs ? "This cell has no program to run" : !mine && cannotPlay(programs, program) ? cannotPlay(programs, program) : busy ? "Starting" : undefined;
+  const why = noRun && !mine ? noRun : theirs ? `This is ${mine.by}'s run: you can watch it` : !runs ? "This cell has no program to run" : !mine && cannotPlay(programs, program) ? cannotPlay(programs, program) : busy ? busy : undefined;
 
   const select = (hit: WiredHit | undefined) => {
     const w = hit?.kind === "wire" ? view?.wiring.wires[hit.index] : undefined, p = hit?.kind === "part" ? view?.parts.find((q) => q.ref === hit.ref) : undefined;
@@ -408,7 +411,7 @@ export function BreadboardLayer({ host, built, width }: { host: RefObject<HTMLDi
   const notes = [...(view?.danger ?? []), ...(view?.notes ?? []), ...(mine?.notes ?? [])];
   const line: Timeline = {
     t: mine?.t ?? 0, reached: mine?.reached ?? 0, on: !!mine, playing, playWord: playing ? "Pause" : over ? "Play again" : "Play", why,
-    words: `${busy ? "starting…" : at}${playing && mine.speed > 0 && mine.speed < 0.9 ? `, ${Math.round(mine.speed * 100)} % of real speed` : ""}`,
+    words: `${busy ? `${busy.toLowerCase()}…` : at}${playing && mine.speed > 0 && mine.speed < 0.9 ? `, ${Math.round(mine.speed * 100)} % of real speed` : ""}`,
     play: () => void play(), stop: () => void go({ do: "stop" }), stopWord: stopWord(mine), ...(theirs ? { watch: true, noStop: mine.mayStop === false } : {}), seek: (t) => go({ do: "seek", t }),
     steps: [{ label: "Step back", run: () => void go({ do: "back" }) }, { label: "Step", run: () => void go({ do: "step" }) }, { label: "To breakpoint", run: () => void go({ do: "toBreak" }) }],
   };

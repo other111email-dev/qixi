@@ -43,9 +43,9 @@ describe("Workspace rows: a cell's views (Q0029)", () => {
     expect(itemsRows(withCode)[0]!.children!.slice(0, 2).map((c) => c.label)).toEqual(["Schematic", "Code"]);
     expect(viewOpen(withCode, "code")).toEqual({ kind: "code" });
     expect(addableViews(withCode).map((a) => a.key)).toEqual(["breadboard", "whiteboard"]);
-    // On a breadboard (Niulang 0257): its row after Layout, opening in Niulang, and not offered again.
+    // On a breadboard (Niulang 0257): under Assembly (Q0067), opening in Niulang, and not offered again.
     const onBoard = { ...withCode, views: [...withCode.views, "breadboard"] };
-    expect(itemsRows(onBoard)[0]!.children!.find((c) => c.label === "Breadboard")).toMatchObject({ note: "in Niulang" });
+    expect(itemsRows(onBoard)[0]!.children!.find((c) => c.label === "Assembly")!.children![0]).toMatchObject({ label: "Breadboard", note: "in Niulang" });
     expect(viewOpen(onBoard, "breadboard")).toEqual({ other: "niulang" });
     expect(addableViews(onBoard).map((a) => a.key)).toEqual(["whiteboard"]);
     expect(viewOpen(items, "layout")).toEqual({ kind: "board" });

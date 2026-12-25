@@ -4,11 +4,15 @@
  *
  * Ben, 2026-12-12: "workspace becomes just quick way to open up windows for each view, then in those windows, you see
  * more what you need / dont want workspace tab becoming cluttered". So under a cell: one row per folder in its
- * `views/`, in one order in both apps (Schematic, Code (D0529), Symbol, Layout, Breadboard (Niulang 0257), BOM & configs, Datasheet, Models, 3D, Assembly,
+ * `views/`, in one order in both apps (Schematic, Code (D0529), Symbol, Layout, BOM & configs, Datasheet, Models, 3D, Assembly,
  * Drawing, Whiteboard: Q0031), only the ones it has, no children (a click opens that view's window), then 📖 Knowledge (the
  * cell's wiki, Q0043: not a view, its own row), then Add a view… (what's missing that
  * this app can start). A view of the other app says "in Zhinü" / "in Niulang" and opens there. A view may carry one
- * badge (the check result, a count). Pure: both apps and their unit tests use it.
+ * badge (the check result, a count).
+ *
+ * The one exception to "no children" (Q0067; Ben, 2026-12-25: "I was thinking breadboard wouldn't that just be an
+ * assembly?"): a cell with a breadboard has it under its Assembly row, beside the assembly made by hand, if there is one.
+ * A click on that Assembly row opens the one made by hand, else the breadboard. Pure: both apps and their unit tests use it.
  */
 import type { TreeMenuItem, TreeRow } from "./ItemsTree.tsx";
 
@@ -16,7 +20,7 @@ export type CellViewKey = "schematic" | "code" | "symbol" | "layout" | "breadboa
 export type QixiApp = "zhinu" | "niulang";
 
 /** The order of the rows, the same in both apps (Q0029). The folder names are `views/<key>/` (kb cell-paths VIEW_NAMES). */
-export const CELL_VIEW_ORDER: readonly CellViewKey[] = ["schematic", "code", "symbol", "layout", "breadboard", "config", "datasheet", "models", "3d", "assembly", "drawing", "whiteboard"];
+export const CELL_VIEW_ORDER: readonly CellViewKey[] = ["schematic", "code", "symbol", "layout", "config", "datasheet", "models", "3d", "assembly", "breadboard", "drawing", "whiteboard"];
 export const CELL_VIEW_WORD: Record<CellViewKey, string> = { schematic: "Schematic", code: "Code", symbol: "Symbol", layout: "Layout", breadboard: "Breadboard", config: "BOM & configs", datasheet: "Datasheet", models: "Models", "3d": "3D", assembly: "Assembly", drawing: "Drawing", whiteboard: "Whiteboard" };
 /** Emoji only in trees (Q0003): the mockup's icons. */
 export const CELL_VIEW_ICON: Record<CellViewKey, string> = { schematic: "📄", code: "📜", symbol: "🔣", layout: "▦", breadboard: "🍞", config: "🧩", datasheet: "📑", models: "📈", "3d": "🧊", assembly: "⚙️", drawing: "📐", whiteboard: "🖍" };
@@ -72,7 +76,7 @@ export function listedViews(folders: readonly string[]): CellViewKey[] {
  */
 export function cellViewRows(app: QixiApp, cellLabel: string, views: readonly CellView[], add: readonly { key: CellViewKey; run(): void; label?: string }[] = []): TreeRow[] {
   const byKey = new Map(views.map((v) => [v.key, v]));
-  const rows: TreeRow[] = CELL_VIEW_ORDER.filter((k) => byKey.has(k)).map((k) => {
+  const row = (k: CellViewKey): TreeRow => {
     const v = byKey.get(k)!;
     const at = CELL_VIEW_APP[k];
     const other = at !== app && at !== "both" ? `in ${APP_WORD[at]}` : undefined;
@@ -87,6 +91,12 @@ export function cellViewRows(app: QixiApp, cellLabel: string, views: readonly Ce
       ...(other || v.note ? { note: [other, v.note].filter(Boolean).join(" · ") } : {}),
       hint: v.hint ?? `${word} · ${cellLabel}${other ? ` · opens ${other}` : ""}`,
     };
+  };
+  const board = byKey.has("breadboard"), made = byKey.has("assembly");
+  const rows: TreeRow[] = CELL_VIEW_ORDER.filter((k) => byKey.has(k) && !(k === "breadboard" && made)).map((k) => {
+    if (!board || (k !== "assembly" && k !== "breadboard")) return row(k);
+    const kids: TreeRow[] = [...(made ? [{ ...row("assembly"), label: cellLabel, hint: `${cellLabel}: the parts placed and joined` }] : []), { ...row("breadboard"), hint: `Breadboard · ${cellLabel}: its schematic laid out as parts and wires` }];
+    return { ...row(k), label: CELL_VIEW_WORD.assembly, icon: CELL_VIEW_ICON.assembly, hint: made ? row("assembly").hint! : `Assembly · ${cellLabel}: a breadboard, laid out from the schematic`, children: kids };
   });
   rows.push({ key: KNOWLEDGE_ROW, label: "Knowledge", icon: KNOWLEDGE_ICON, hint: `Knowledge · ${cellLabel}: its wiki (what it is for, how it works, parts, nets, groups, chains, probes, FMEA, notes)` });
   const missing = add.filter((a) => !byKey.has(a.key));
@@ -99,5 +109,5 @@ export function cellViewRows(app: QixiApp, cellLabel: string, views: readonly Ce
 
 /** The views in words, for an agent or a test: "Schematic [ERC ✓], 3D (in Niulang)". */
 export function cellViewsText(rows: readonly TreeRow[]): string {
-  return rows.filter((r) => !r.link && r.key !== KNOWLEDGE_ROW).map((r) => `${r.label}${r.badge ? ` [${r.badge}]` : ""}${r.note ? ` (${r.note})` : ""}`).join(", ");
+  return rows.filter((r) => !r.link && r.key !== KNOWLEDGE_ROW).map((r) => `${r.label}${r.badge ? ` [${r.badge}]` : ""}${r.note ? ` (${r.note})` : ""}${r.children ? `: ${r.children.map((c) => c.label).join(" and ")}` : ""}`).join(", ");
 }

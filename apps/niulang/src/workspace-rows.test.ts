@@ -62,6 +62,12 @@ describe("Niulang's workspace rows (views only, Q0029)", () => {
     expect(workspaceRows({ items, open: undefined, mine: ["floss-pick"], sheetMetal: new Set(["floss-pick"]) }).find((r) => r.key === "floss-pick")!.icon).toBe("🥫");
   });
 
+  it("a row under Assembly is a view of the same cell (Q0067)", () => {
+    expect(targetOf(["knob-arm", "view:assembly"])).toEqual({ kind: "view", cell: "knob-arm", view: "assembly" });
+    expect(targetOf(["knob-arm", "view:assembly", "view:breadboard"])).toEqual({ kind: "view", cell: "knob-arm", view: "breadboard" });
+    expect(targetOf(["dimmer", "view:breadboard", "view:breadboard"])).toEqual({ kind: "view", cell: "dimmer", view: "breadboard" });
+  });
+
   it("a schematic opens here only with a breadboard (Niulang 0257)", () => {
     const amp = { id: "amp", title: "amp", cellKind: "board" as const, dir: "projects/amp/amp", noBody: true as const, views: ["schematic", "layout"] };
     expect(opensHere(amp)).toBe(false);

@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { type Actor, type CodeJson, connectSession, FIRMWARE_FIELD, runErc } from "@zhinu/core";
 import { importKicadSchematic } from "@zhinu/kicad-io";
 import { afterAll, beforeAll, expect, it } from "vitest";
-import { putWiring } from "./examples.ts";
+import { addExample, putWiring } from "./examples.ts";
 import { serve } from "./index.ts";
 
 const tmp = [mkdtempSync(join(tmpdir(), "zhinu-ws-")), mkdtempSync(join(tmpdir(), "zhinu-cfg-")), mkdtempSync(join(tmpdir(), "zhinu-cache-"))];
@@ -119,12 +119,19 @@ it("the knob servo comes with its source and summary, unbuilt, and says so when 
   }
 });
 
-it("the knob arm brings its assembly and says which servo turns it (Q0066), and never goes over another project", { timeout: 60_000 }, async () => {
+it("the knob arm brings its assembly and the parts it is made of, says which servo turns it (Q0066), and never goes over another project or cell", { timeout: 60_000 }, async () => {
   const s = await connectSession(url, ben, WebSocket as never);
   try {
     mkdirSync(join(WS, "projects/knob-arm"), { recursive: true });
     await expect(s.call("examples.add", { id: "knob-arm" })).rejects.toThrow(/already a project folder "knob-arm"/);
     rmSync(join(WS, "projects/knob-arm"), { recursive: true });
+    // A cell of a person's with the id of one of its parts: refused by name, and nothing of the example is left.
+    const other = join(WS, "projects/other/my-own-stand");
+    mkdirSync(other, { recursive: true });
+    writeFileSync(join(other, "README.md"), "---\nid: knob-arm-stand\nkind: cell\nschemaVersion: 3\ntitle: Mine\n---\n");
+    await expect(s.call("examples.add", { id: "knob-arm" })).rejects.toThrow(/already a cell "knob-arm-stand" \(projects\/other\/my-own-stand\)/);
+    expect(existsSync(join(WS, "projects/knob-arm"))).toBe(false);
+    rmSync(join(WS, "projects/other"), { recursive: true });
     const { designId } = await s.call("examples.add", { id: "knob-arm" }), views = join(WS, "projects/knob-arm/knob-arm/views");
     expect(designId).toBe("my/knob-arm");
     await s.call("cell.open", { id: designId });
@@ -132,8 +139,27 @@ it("the knob arm brings its assembly and says which servo turns it (Q0066), and 
     const { arms } = JSON.parse(readFileSync(join(views, "code/servo-arms.json"), "utf8"));
     expect(arms).toMatchObject([{ servo: m1.uuid, ref: "M1", assembly: "knob-arm" }]);
     expect(readFileSync(join(views, "assembly/assembly.jsonl"), "utf8")).toContain(arms[0].joint);
-    expect(existsSync(join(views, "3d/3d.jsonl"))).toBe(true);
+    // What is assembled is a cell each, in the same project; the assembling cell has no solids of its own.
+    const project = join(WS, "projects/knob-arm"), PARTS = ["knob-arm-arm", "knob-arm-servo", "knob-arm-stand", "knob-arm-weight"];
+    expect(existsSync(join(views, "3d"))).toBe(false);
+    expect(readdirSync(project).sort()).toEqual(["README.md", "knob-arm", ...PARTS]);
+    for (const p of PARTS) {
+      expect(readFileSync(join(project, p, "README.md"), "utf8")).toMatch(new RegExp(`id: ${p}\n[\\s\\S]*example Knob arm`));
+      expect(existsSync(join(project, p, "views/3d/3d.jsonl"))).toBe(true);
+    }
+    const placed = readFileSync(join(views, "assembly/assembly.jsonl"), "utf8").trim().split("\n").map((l) => JSON.parse(l) as { kind: string; cell?: string; body?: string }).filter((x) => x.kind === "instance");
+    expect(placed.map((x) => x.cell).sort()).toEqual(PARTS);
+    expect(placed.every((x) => x.body === undefined)).toBe(true);
     expect((await s.call("code.list", {})).programs[0]).toMatchObject({ name: "knob-arm", buildState: "none", code: { summary: { sourceHash: expect.any(String) } } });
+
+    // Again: the same one, a changed part left as it is.
+    writeFileSync(join(project, "knob-arm-arm/README.md"), "mine");
+    expect(await s.call("examples.add", { id: "knob-arm" })).toEqual({ designId, made: false });
+    expect(readFileSync(join(project, "knob-arm-arm/README.md"), "utf8")).toBe("mine");
+    // One added before the parts were cells has none beside it: given back too, and nothing is put there.
+    for (const p of PARTS) rmSync(join(project, p), { recursive: true });
+    expect(await s.call("examples.add", { id: "knob-arm" })).toEqual({ designId, made: false });
+    expect(readdirSync(project).sort()).toEqual(["README.md", "knob-arm"]);
   } finally { s.close(); }
 });
 
@@ -162,4 +188,21 @@ it("the arm on a motor is offered in Niulang only, copied whole, once, and never
     mkdirSync(join(WS, "projects/swing-arm"), { recursive: true });
     await expect(s.call("examples.add", { id: "swing-arm" })).rejects.toThrow(/already a project folder/);
   } finally { s.close(); }
+});
+
+it("a knob arm that can't be added whole leaves nothing behind", async () => {
+  const kb = mkdtempSync(join(tmpdir(), "zhinu-ws-")), told: string[][] = [];
+  tmp.push(kb);
+  const project = join(kb, "projects/knob-arm");
+  await expect(addExample("knob-arm", {
+    kb, actor: { kind: "human", id: "Ben" }, told: (c) => told.push(c),
+    // The cell is made, but its views are a file, so nothing can be put in them.
+    make: async () => {
+      mkdirSync(join(project, "knob-arm"), { recursive: true });
+      writeFileSync(join(project, "knob-arm/views"), "");
+      return { designId: "my/knob-arm", dir: join(project, "knob-arm/views/schematic") };
+    },
+  })).rejects.toThrow();
+  expect(existsSync(project)).toBe(false);
+  expect(told).toEqual([]);
 });

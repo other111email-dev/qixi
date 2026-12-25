@@ -13,6 +13,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, type Page, test } from "@playwright/test";
 import { connectSession } from "@zhinu/core";
+import { cellRow, showWorkspace } from "./workspace.ts";
 
 const ROOT = join(import.meta.dirname, "../../.."), SHOTS = process.env.B10_SHOTS;
 const PORT = Number(process.env.NIULANG_E2E_PORT ?? 5203) + 1, URL_ = `http://localhost:${PORT}`;
@@ -51,6 +52,41 @@ const turned = async (page: Page, inst: string) => {
   const p = await page.evaluate((i) => (window as unknown as { niulangTest: { pose(i: string): Pose | undefined } }).niulangTest.pose(i), inst);
   return Math.abs((2 * Math.atan2(Math.hypot(...p!.rotate.slice(0, 3)), Math.abs(p!.rotate[3]!)) * 180) / Math.PI);
 };
+
+test("added from Find a cell…, only Knob arm joins the Workspace; its parts are cells, found from the assembly and opened by name", async ({ page }) => {
+  test.setTimeout(120_000);
+  await page.goto(`${URL_}/niulang/`);
+  await showWorkspace(page);
+  const find = page.getByRole("combobox", { name: "Find a cell" }), list = page.locator('[role="listbox"][aria-label="Find a cell: matches"]');
+  await find.click();
+  await list.getByRole("option", { name: "Knob arm" }).click();
+  await expect(page).toHaveURL(/item=knob-arm(&|$)/, { timeout: 60_000 });
+  const c = await connectSession(`${URL_.replace("http", "ws")}/rpc`, { kind: "human", id: "Ben" }, WebSocket as never, 10_000);
+  await expect.poll(async () => (await c.call("prefs.get", {})).workspace?.niulang).toEqual(["knob-arm"]);
+  c.close();
+
+  await page.goto(`${URL_}/niulang/?item=knob-arm`);
+  await expect(page.getByTestId("viewer")).not.toHaveAttribute("data-loaded", "0", { timeout: 60_000 });
+  const parts = page.getByTestId("assembly-tree").locator("[data-instance]");
+  await expect(parts.locator(".nl-g")).toHaveText(["Stand", "Arm", "Weight", "Servo"]);
+  // Each is a cell of its own, not a body of this one.
+  await expect(parts.locator(".nl-type")).toHaveText(["part", "part", "part", "part"]);
+  await parts.first().dblclick();
+  await expect(page.getByTestId("breadcrumb")).toContainText("Stand");
+  await expect(page.locator("[data-in-place]")).toHaveCount(3); // post, foot and the servo's seat
+  await page.keyboard.press("Escape");
+  await showWorkspace(page);
+  await shots(page, "opened");
+
+  await find.click();
+  await find.fill("Weight");
+  await list.getByRole("option", { name: /^Weight/ }).first().click();
+  await cellRow(page, "Weight").click();
+  await expect(page).toHaveURL(/item=knob-arm-weight/, { timeout: 30_000 });
+  await expect(page.getByTestId("item-header")).toHaveAttribute("data-cell", "Weight");
+  await expect(page.getByTestId("viewer")).not.toHaveAttribute("data-loaded", "0", { timeout: 60_000 });
+  await shots(page, "part");
+});
 
 test("the knob lifts the arm through the program; a heavier weight stalls it, and the current shows it", async ({ page, context }) => {
   test.setTimeout(240_000);

@@ -2704,6 +2704,7 @@ export class Session {
         const { designId } = await this.createDesign(name, client, build, { project, ref }, undefined, false);
         return { designId, dir: designDir(this.workspace!, designId)! };
       },
+      told: (cells) => this.broadcast("kbChanged", { paths: cells.map((c) => `${c}/README.md`), items: { created: cells, removed: [] } }),
     }),
     "cell.export": async ({ force, symbolViews, row, notes }, client) => {
       const e = this.requireEngine(), d = this.design!;

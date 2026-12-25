@@ -12,6 +12,7 @@ import { MotionPlot, num4 } from "./motion-plot.tsx";
 import { RunRow, type Timeline } from "./run-row.tsx";
 import { useNiulang } from "./state.tsx";
 import { joinCell, type Z } from "./wired/open.ts";
+import { builtForPlay } from "./wired/play.ts";
 
 type Cells = { cell: string; title: string; arms: ServoArm[] }[];
 /** How much of a run the plot shows (s), in how many points, and how often it asks (ms); the words change no oftener. */
@@ -43,7 +44,7 @@ export function ServoArms({ item, joints, onRun }: { item: string; joints: Motio
   const [cells, setCells] = useState<Cells>(), [cell, setCell] = useState<string>();
   const [z, setZ] = useState<Z>(), [servos, setServos] = useState<ServoArmView[]>([]);
   const [programs, setPrograms] = useState<CodeProgram[]>([]), [program, setProgram] = useState<string>();
-  const [run, setRun] = useState<LiveState | null>(null), [busy, setBusy] = useState(false);
+  const [run, setRun] = useState<LiveState | null>(null), [busy, setBusy] = useState<string>();
   const [editing, setEditing] = useState(false), [sure, setSure] = useState<string>();
   const act = useCallback(async (f: () => Promise<unknown>) => { s.setError(undefined); try { await f(); } catch (e) { s.setError(words(e)); } }, [s.setError]);
 
@@ -123,13 +124,13 @@ export function ServoArms({ item, joints, onRun }: { item: string; joints: Motio
 
   // ---------- Doing things ----------
   const go = (d: LiveDo) => act(async () => { if (z) await z.call("live.do", { ...d, ...(mine ? { run: mine.id } : {}) }); });
-  const begin = () => act(async () => { if (!z || !program) return; setBusy(true); try { await z.call("live.start", { program }); } finally { setBusy(false); } });
+  const begin = () => act(async () => { if (!z || !program) return; setBusy("Starting"); try { await builtForPlay(program, { list: () => z.call("code.list", {}), build: (p) => z.call("code.build", { program: p, why: "Play" }) }, () => setBusy("Building the program")); setBusy("Starting"); await z.call("live.start", { program }); } finally { setBusy(undefined); } });
   const theirs = !!mine && !over && mine.may === "watch", chosen = programs.find((p) => p.name === program);
   const lacks = here.flatMap((x) => x.missing.filter((f) => f.needed).map((f) => `${x.ref}: ${f.words}`));
-  const why = theirs ? `This is ${mine.by}'s run: you can watch it` : busy ? "Starting" : !program ? "Its cell has no program to run" : chosen?.buildState === "none" ? "Build the program first, in Zhinü's Code window" : lacks.length && !mine ? `Its figures aren't all given: ${lacks.join(", ")}` : undefined;
+  const why = theirs ? `This is ${mine.by}'s run: you can watch it` : busy ? busy : !program ? "Its cell has no program to run" : lacks.length && !mine ? `Its figures aren't all given: ${lacks.join(", ")}` : undefined;
   const line: Timeline = {
     t: mine?.t ?? 0, reached: mine?.reached ?? 0, on: !!mine, playing, playWord: playing ? "Pause" : over ? "Play again" : "Play", why,
-    words: busy ? "starting…" : !mine ? "" : mine.status === "error" ? `stopped: ${mine.error ?? "an error"}` : mine.status === "ended" ? "ended" : playing ? `playing${mine.speed > 0 && mine.speed < 0.95 ? `, ${Math.round(mine.speed * 100)} % of real speed` : ""}` : "paused",
+    words: busy ? `${busy.toLowerCase()}…` : !mine ? "" : mine.status === "error" ? `stopped: ${mine.error ?? "an error"}` : mine.status === "ended" ? "ended" : playing ? `playing${mine.speed > 0 && mine.speed < 0.95 ? `, ${Math.round(mine.speed * 100)} % of real speed` : ""}` : "paused",
     play: () => void (!mine || over ? begin() : go({ do: playing ? "pause" : "play" })), stop: () => void go({ do: "stop" }), stopWord: stopWord(mine),
     ...(theirs ? { watch: true, noStop: mine.mayStop === false } : {}), seek: (t) => go({ do: "seek", t }), steps: [{ label: "Step back", run: () => void go({ do: "back" }) }, { label: "Step", run: () => void go({ do: "step" }) }],
   };

@@ -43,11 +43,19 @@ describe("cell view rows (Q0029)", () => {
     expect(KNOWLEDGE_ICON).toBe("📖");
   });
 
-  it("the breadboard (Niulang 0257): beside the layout, opened in Niulang, offered when missing", () => {
-    expect(listedViews(["breadboard", "3d", "layout", "schematic"])).toEqual(["schematic", "layout", "breadboard", "3d"]);
+  it("the breadboard (Niulang 0257): under Assembly (Q0067), opened in Niulang, offered when missing", () => {
+    expect(listedViews(["breadboard", "3d", "layout", "schematic"])).toEqual(["schematic", "layout", "3d", "breadboard"]);
     const views = [{ key: "breadboard" as const }];
-    expect(cellViewsText(cellViewRows("zhinu", "dimmer", views))).toBe("Breadboard (in Niulang)");
-    expect(cellViewsText(cellViewRows("niulang", "dimmer", views))).toBe("Breadboard");
+    expect(cellViewsText(cellViewRows("zhinu", "dimmer", views))).toBe("Assembly (in Niulang): Breadboard");
+    expect(cellViewsText(cellViewRows("niulang", "dimmer", views))).toBe("Assembly: Breadboard");
+    // A click on Assembly opens the breadboard when there is no other assembly; with one, that one.
+    expect(viewOfRowKey(cellViewRows("niulang", "dimmer", views)[0]!.key)).toBe("breadboard");
+    const both = cellViewRows("niulang", "Knob arm", [{ key: "breadboard" }, { key: "assembly" }, { key: "3d" }]);
+    expect(both.map((r) => r.label)).toEqual(["3D", "Assembly", "Knowledge"]);
+    expect(viewOfRowKey(both[1]!.key)).toBe("assembly");
+    expect(both[1]!.children!.map((r) => [r.label, viewOfRowKey(r.key)])).toEqual([["Knob arm", "assembly"], ["Breadboard", "breadboard"]]);
+    // An assembly alone has nothing under it, as before.
+    expect(cellViewRows("niulang", "Hinge", [{ key: "assembly" }])[0]!.children).toBeUndefined();
     expect(cellViewRows("zhinu", "amp", [], [{ key: "breadboard", run: () => undefined }]).at(-1)!.choices!.map((c) => c.label)).toEqual(["Breadboard"]);
   });
 

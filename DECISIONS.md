@@ -106,7 +106,7 @@ A few records about the project's own working setup are left out, so the numberi
 
 ### Qixi (the whole suite)
 
-Cited in code as Q0001. 64 records.
+Cited in code as Q0001. 65 records.
 
 - **Q0001** Qixi decision records: decisions about the whole suite go in docs/decisions/ with Q ids — accepted
 - **Q0002** 3D views orbit without a stop (one shared rotator in @qixi/workbench); a find pill's marker shows in every view at a size you can see — proposed
@@ -172,6 +172,7 @@ Cited in code as Q0001. 64 records.
 - **Q0064** A server on Arm: ngspice 47 and Niulang's native engine built on GitHub's Arm machines, named by hash in one list that the server script reads — proposed
 - **Q0065** Backups leave the server: an owner downloads them in Settings, whole or designs only; Qixi may read them and can only ask root for a new one; another machine fetches, the server never sends — proposed
 - **Q0066** A servo of a schematic turns a joint of an assembly inside the live run: one thread, one clock, and the current goes back into the circuit — proposed
+- **Q0067** What you would buy, make or count on its own is a cell; the breadboard is listed under Assembly — proposed
 
 ### Zhinü (schematic editor)
 

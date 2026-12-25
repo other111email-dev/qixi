@@ -266,10 +266,10 @@ export function ItemsPanel() {
 
   // The view a path of keys points at (Q0029: a cell's rows are its views), its cell's items, and the cell when it is a closed one.
   const viewAt = (path: string[]): { view?: CellViewKey; src?: DesignItems; cell?: string } => {
-    if (path.length !== 2) return {};
+    if (path.length < 2) return {};
     const closed = path[0]?.startsWith("cell:") ? path[0].slice(5) : undefined;
     const src = closed ? outlines[closed] : path[0] === "design" ? items : undefined;
-    const view = viewOfRowKey(path[1]);
+    const view = viewOfRowKey(path.at(-1)); // under Assembly one level down (Q0067)
     return src && view ? { view, src, ...(closed ? { cell: closed } : {}) } : {};
   };
   // The entry behind a view row, for its menu (the Symbol entry, the layout's).

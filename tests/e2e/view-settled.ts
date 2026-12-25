@@ -6,11 +6,11 @@
  */
 import { expect, type Page } from "@playwright/test";
 
-const canvasOf = (page: Page) => page.locator("canvas.viewer").first();
+const canvasOf = (page: Page, canvas = "canvas.viewer") => page.locator(canvas).first();
 
 /** Wait until the drawing and its window stay where they are for a few frames. */
-export async function viewStill(page: Page): Promise<void> {
-  await expect.poll(() => canvasOf(page).evaluate(async (el) => {
+export async function viewStill(page: Page, canvas?: string): Promise<void> {
+  await expect.poll(() => canvasOf(page, canvas).evaluate(async (el) => {
     const now = () => { const r = el.getBoundingClientRect(); return JSON.stringify([r.x, r.y, r.width, r.height, (el as HTMLElement).dataset["view"]]); };
     const was = now();
     for (let i = 0; i < 4; i++) await new Promise((r) => requestAnimationFrame(r));

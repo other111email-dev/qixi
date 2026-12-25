@@ -6,6 +6,7 @@
 import { expect, type Page, test } from "@playwright/test";
 import { addonsOn } from "./features.ts";
 import { openBoardViewer } from "./open-window.ts";
+import { viewStill } from "./view-settled.ts";
 
 type Anchor = { pad: string } | { point: { x: number; y: number } };
 const screenOf = (page: Page, a: Anchor) =>
@@ -29,6 +30,7 @@ test("board viewer: layers, flip, 3D, pick and highlight, markers, open a board 
   // Room to work: maximise the board's group.
   await page.locator(".dv-groupview", { has: page.locator(".board-panel") }).getByRole("button", { name: "Maximise" }).click();
   await expect(page.locator("canvas.board-2d")).toHaveAttribute("data-view", /scale/);
+  await viewStill(page, "canvas.board-2d"); // fitted to the maximised window: a click aimed before that lands beside the pad
 
   // Picks reach onPick listeners.
   await page.evaluate(() => {
