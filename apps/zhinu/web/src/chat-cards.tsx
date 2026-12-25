@@ -9,6 +9,7 @@
  * `units/<serial>/diagnoses/`. Big touch targets: this is used at the bench,
  * often on a phone.
  */
+import { useGone } from "@qixi/workbench/reconnect";
 import { type BringupRunView, type BringupStep, checkPasses, type DiagnosisView, expectationText, type LabInstrument, type Observable, observableText, type ObservationInput, type OperatingState, type SessionClient } from "@zhinu/core";
 import { probeSvg } from "@zhinu/render";
 import { useCallback, useEffect, useState } from "react";
@@ -171,6 +172,7 @@ function SupplyControls({ client, serial, runId, supply, supplies }: { client: S
   const [msg, setMsg] = useState<string>();
   const [blocked, setBlocked] = useState<string>();
   const [why, setWhy] = useState("");
+  const gone = useGone(client);
   useEffect(() => {
     if (!id || !supplies.some((x) => x.id === id)) setId(supplies[0]?.id);
   }, [supplies, id]);
@@ -186,17 +188,18 @@ function SupplyControls({ client, serial, runId, supply, supplies }: { client: S
     <div className="supply-controls">
       <div className="row">
         {supplies.length > 1 && <select value={id} onChange={(e) => setId(e.target.value)} aria-label="Supply">{supplies.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}</select>}
-        <button className="primary" disabled={busy} onClick={() => go(true)}>Power {supply.rail}{supplies.length === 1 ? ` from ${supplies[0]!.name.replace(/^Simulated /, "")}` : ""}</button>
-        <button className="mini" disabled={busy} onClick={() => go(false)}>Output off</button>
+        <button className="primary" disabled={busy || gone} onClick={() => go(true)}>Power {supply.rail}{supplies.length === 1 ? ` from ${supplies[0]!.name.replace(/^Simulated /, "")}` : ""}</button>
+        <button className="mini" disabled={busy || gone} onClick={() => go(false)}>Output off</button>
       </div>
       {blocked && (
         <div className="row">
           <span className="error-text">{blocked.replace(/^Not set: /, "")}</span>
           <input value={why} onChange={(e) => setWhy(e.target.value)} placeholder="why power up anyway" aria-label="Why power up anyway" />
-          <button className="mini" disabled={busy || !why.trim()} onClick={() => go(true, why.trim())}>Power anyway</button>
+          <button className="mini" disabled={busy || gone || !why.trim()} onClick={() => go(true, why.trim())}>Power anyway</button>
         </div>
       )}
-      {msg && <p className="muted">{msg}</p>}
+      {msg && !gone && <p className="muted">{msg}</p>}
+      {gone && <p className="error-text" role="alert">No connection. The output may still be on: switch it off at the supply itself.</p>}
     </div>
   );
 }

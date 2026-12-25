@@ -49,9 +49,11 @@ test("Niulang: a sketch picks a body edge by clicking it in 3D; the 3D view draw
   // The sketch opened as a tab over the 3D view; picking moves it beside the view, so both show.
   await expect(page.getByTestId("viewer")).toBeVisible();
   await expect(sk).toBeVisible();
-  await page.waitForTimeout(300); // the view's new size settles
   await page.evaluate((cam) => (window as unknown as T).niulangTest.setCamera(cam), CAMERA);
-  const e = await at(page, [3, -9.8, 20]);
+  // The view has its new size: the edge is drawn in the same place at two looks (on GitHub it still moved after the hover,
+  // and the click met the face beside it).
+  let e = await at(page, [3, -9.8, 20]);
+  await expect.poll(async () => { const was = e; await page.waitForTimeout(300); e = await at(page, [3, -9.8, 20]); return Math.hypot(e.x - was.x, e.y - was.y); }, { timeout: 15_000 }).toBeLessThan(0.5);
   await page.mouse.move(e.x, e.y);
   await expect(page.getByTestId("hover-tip")).toContainText("Edge");
   await page.mouse.click(e.x, e.y);

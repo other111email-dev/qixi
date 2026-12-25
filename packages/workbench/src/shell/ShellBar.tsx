@@ -6,6 +6,7 @@
  * session map is a Settings section). Markup and classes are Zhinü's bar as
  * it was (App.tsx before batch 10), so Zhinü looks the same; each tool fills the slots from its manifest.
  */
+import { useConnectionLost } from "../reconnect.ts";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 
 /** As @qixi/ui's (not a dependency of this package). */
@@ -41,6 +42,21 @@ export interface ShellBarProps {
   /** After the connection (Zhinü: the technician badge, the agents' presence chips). */
   afterConn?: ReactNode;
   status?: string;
+  /** Text that isn't saved and came over a reload (D0534): its words, and a way to have it when its file is gone. */
+  kept?: { words: string; copy(): void } | undefined;
+}
+
+/** Under the bar, on a phone too: no connection, and what to do; or what was kept over a reload. */
+function ConnectionNote({ kept }: Pick<ShellBarProps, "kept">) {
+  const lost = useConnectionLost();
+  if (!lost && !kept) return null;
+  return (
+    <div className="file-note" role="status" data-testid="connection-note">
+      {lost && <span>{lost.words}</span>}{" "}
+      {lost?.button && <button type="button" className="mini" title={lost.button.title} onClick={lost.button.run}>{lost.button.label}</button>}{" "}
+      {kept && <><span>{kept.words}</span>{" "}<button type="button" className="mini" title="Copies this text, for when its file isn't there any more" onClick={kept.copy}>Copy</button></>}
+    </div>
+  );
 }
 
 /**
@@ -73,7 +89,7 @@ export function ShellBar(p: ShellBarProps) {
   // "Something leaves this computer" into one pill, and that brings you to session map"; words, not emoji: ""local" /
   // "online" i think that's way more clear").
   const where = p.leaves ? (p.leaves.out ? "online" : "local") : undefined;
-  return (
+  return (<>
     <header className="bar">
       {/* The left group scrolls sideways when it doesn't fit, so the right group stays on the first row (batch 22 bar polish);
           a › at its edge says so (batch 26 d5a). */}
@@ -124,5 +140,6 @@ export function ShellBar(p: ShellBarProps) {
       {p.status ? <span className="status">{p.status}</span> : null}
       </div>
     </header>
-  );
+    <ConnectionNote kept={p.kept} />
+  </>);
 }

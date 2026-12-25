@@ -154,6 +154,29 @@ test("sketch tools from the strip: Hole, Revolve, Groove, Sweep, Loft; edited in
   ben.close();
 });
 
+test("a form's first field doesn't take the focus from the field being typed in, on a slow page", async ({ page }) => {
+  test.setTimeout(180_000);
+  const ben = await session({ kind: "human", id: "Ben" });
+  const item = "e2e-ff-focus";
+  await ben.call("niulang.feature.add", { item, itemTitle: "Feature tools: focus", feature: { feature: "pad", title: "Plate", sketch: rect("Plate", [-30, -20], [30, 20]), length: 5 } });
+  await ben.call("niulang.feature.add", { item, feature: { feature: "pocket", title: "Bore", sketch: circ("Bore", [-20, 0], 2, 5), type: "through-all" } });
+  await open(page, item);
+  await row(page, "Bore").click();
+  await expect(strip(page)).toContainText("Feature selected");
+  // Frames that take 400 ms, as on a busy computer: the form is there well before it takes the focus.
+  await page.evaluate(() => { const raf = window.requestAnimationFrame.bind(window); window.requestAnimationFrame = (f) => window.setTimeout(() => raf(f), 400) as unknown as number; });
+  await page.keyboard.press("p");
+  const length = form(page).getByLabel("Length (mm)");
+  await length.click();
+  await page.waitForTimeout(1500);
+  await expect(length).toBeFocused();
+  await page.keyboard.press("Control+a");
+  await page.keyboard.type("40");
+  await expect(length).toHaveValue("40");
+  await expect(form(page).getByLabel("Count")).toHaveValue("3");
+  ben.close();
+});
+
 test("face tools from the strip: Shell, Split (its other side a body of its own), Draft; edited; undone", async ({ page }) => {
   test.setTimeout(300_000);
   const ben = await session({ kind: "human", id: "Ben" });

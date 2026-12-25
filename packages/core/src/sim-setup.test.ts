@@ -105,14 +105,28 @@ describe("setup values can't reach the deck as commands (batch 31 review fix 1)"
   });
 });
 
+describe("setup.json v3: with the board's copper or as drawn (D0535)", () => {
+  it("reads v1 and v2 as drawn, writes v3, and refuses a newer one", () => {
+    for (const v of [1, 2]) {
+      const old = readSetup(JSON.stringify({ setupSchemaVersion: v, tests: [{ name: "tran" }], options: { mode: "sweeps", keepWaveforms: "none" } }));
+      expect(old.options).toEqual({ mode: "sweeps", keepWaveforms: "none", saveAll: false, copper: "drawn" });
+      expect(readSetup(JSON.stringify({ setupSchemaVersion: v })).options.copper).toBe("drawn");
+      expect(JSON.parse(setupText(old)).setupSchemaVersion).toBe(3);
+    }
+    const board = applySetupOps(readSetup('{"setupSchemaVersion":2}'), [{ op: "options.set", options: { copper: "board" } }]);
+    expect(applySetupOps(readSetup(setupText(board)), [{ op: "options.set", options: { mode: "sweeps" } }]).options).toMatchObject({ copper: "board", mode: "sweeps" });
+    expect(() => readSetup('{"setupSchemaVersion":4}')).toThrow();
+  });
+});
+
 describe("setup.json v2: the config it runs (Q0021)", () => {
   it("reads a v1 setup as v2 with no config (the default); config.set names one and null clears it", () => {
     const old = readSetup(JSON.stringify({ setupSchemaVersion: 1, tests: [{ name: "tran" }], netlist: [{ path: "/", view: "schematic" }] }));
-    expect(old.setupSchemaVersion).toBe(2);
+    expect(old.setupSchemaVersion).toBe(3);
     expect(old.config).toBeUndefined();
     const named = applySetupOps(old, [{ op: "config.set", config: "post-layout" }]);
     expect(named.config).toBe("post-layout");
-    expect(JSON.parse(setupText(named))).toMatchObject({ setupSchemaVersion: 2, config: "post-layout", netlist: [{ path: "/", view: "schematic" }] });
+    expect(JSON.parse(setupText(named))).toMatchObject({ setupSchemaVersion: 3, config: "post-layout", netlist: [{ path: "/", view: "schematic" }] });
     expect(applySetupOps(named, [{ op: "config.set", config: null }]).config).toBeUndefined();
     expect(describeSetupOps([{ op: "config.set", config: "WS-A" }])).toMatch(/config WS-A/);
   });

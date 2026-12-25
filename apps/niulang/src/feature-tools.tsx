@@ -25,6 +25,7 @@ import { alongOf, badSnap, type BodyTreeView, type DirectCommand, type EdgePick,
 import { FRAME_PROFILES, sizeWords } from "@zhinu/core";
 import type { NiulangAction } from "@zhinu/core";
 import { useFeatureCall } from "./features-panel.tsx";
+import { focusFirst } from "./focus-first.ts";
 import { useNiulang } from "./state.tsx";
 import type { Hit } from "./viewer.ts";
 
@@ -282,7 +283,7 @@ export function startFeatureForm(s: S, kind: FormKind, onBody?: string): void {
   window.dispatchEvent(new CustomEvent("niulang-panel", { detail: "view" }));
   // The part's sketches, for the choices (the profile, the path, the sections).
   if (SKETCH_KINDS.includes(kind) && s.model) void s.call("sketch.list", { item: s.model.id }).then((r) => put({ sketches: r }), () => undefined);
-  requestAnimationFrame(() => requestAnimationFrame(() => { const b = document.querySelector<HTMLInputElement>("[data-testid=feature-form] input[type=number]"); b?.focus(); b?.select(); }));
+  focusFirst("[data-testid=feature-form] input[type=number]");
 }
 
 /** The one face already picked, when it suits what the form wants: it's the plane or the axis. */

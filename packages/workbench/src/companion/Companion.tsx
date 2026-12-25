@@ -17,7 +17,7 @@
  * (characters/zhinu.ts, characters/niulang.ts), and what she reacts to as props (settings, whether an
  * agent is working, the open document), so nothing here knows either tool.
  */
-import { type RefObject, useEffect, useRef, useState } from "react";
+import { type RefObject, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import type { Character } from "./character.ts";
 import { type BreakState, breakLeft, type Bubble, endBreak, input, isNight, mood as moodOf, type Mood, settingsOf, skyAt, snooze, startBreaks, takeBreak, tick } from "./logic.ts";
@@ -25,7 +25,7 @@ import { HELPER_OFF, helperCovers, type HelperState, helperStep } from "./helper
 import { at, clearLedges, covers, cutLedges, type Ctx, type Goal, type Ledge, type Place, poke, type Rect, type Roam, SIZE, start, step } from "./roam.ts";
 import { CH, CW } from "./scene.ts";
 import type { CompanionSettings } from "./settings.ts";
-import { OUTCOME_EVENT, type Outcome, POINT_EVENT, type Pointing } from "./signals.ts";
+import { lastPointings, OUTCOME_EVENT, type Outcome, POINT_EVENT, type Pointing } from "./signals.ts";
 import "./companion.css";
 
 const reducedMotion = () => typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -369,9 +369,9 @@ export function Companion(props: CompanionProps) {
   const firstSeen = useRef(new Map<string, number>());
   const sources = useRef(new Set<string>());
   const call = useRef<Goal & { until: number }>(undefined);
-  useEffect(() => {
-    const on = (e: Event) => {
-      const p = (e as CustomEvent<Pointing>).detail;
+  // Before she is on the page (a layout effect), so nothing is pointed at between her showing and her listening.
+  useLayoutEffect(() => {
+    const heard = (p: Pointing) => {
       // A view's first report once it shows a design: what's there already is old news.
       const fresh = !!p.doc && !sources.current.has(p.source);
       if (p.doc) sources.current.add(p.source);
@@ -386,6 +386,8 @@ export function Companion(props: CompanionProps) {
       setLine(character.called);
       wake.current();
     };
+    const on = (e: Event) => heard((e as CustomEvent<Pointing>).detail);
+    for (const p of lastPointings.values()) heard(p); // said before she came
     window.addEventListener(POINT_EVENT, on);
     window.addEventListener(callEvent, called);
     return () => {

@@ -22,8 +22,9 @@ import type { LabConsoleInfo, LabConsoleLine, LabDmmFunction, LabInstrumentStatu
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useZhinu } from "../context.tsx";
 import { openTab } from "../workbench/tabs.ts";
-import { DutConsoleDetails, SupplyCards } from "./SupplyConsole.tsx";
-import { DeviceBar, DeviceForm, type DeviceRow, dutId, Filters, SendBox, Terminal, type TermLine } from "./LabConsole.tsx";
+import { useGone } from "@qixi/workbench/reconnect";
+import { BenchLost, DutConsoleDetails, LAST_READ, SupplyCards } from "./SupplyConsole.tsx";
+import { DeviceBar, DeviceForm, type DeviceRow, dutId, Filters, SendBox, Terminal, type TermLine, unlinked } from "./LabConsole.tsx";
 import "./bench.css";
 
 const toast = (text: string) => window.dispatchEvent(new CustomEvent("zhinu-toast", { detail: text }));
@@ -35,7 +36,7 @@ const calDue = (d?: string) => !!d && d < new Date().toISOString().slice(0, 10);
 
 export function LabPanel() {
   const z = useZhinu();
-  const client = z.src.client;
+  const client = z.src.client, gone = useGone(client);
   const [rows, setRows] = useState<Row[]>([]);
   const [simulatable, setSimulatable] = useState<string[]>([]);
   const [pending, setPending] = useState<LabPending[]>([]);
@@ -94,6 +95,7 @@ export function LabPanel() {
   // old button disabled while busy (batch 26 G review: holding C must not fire a capture per key repeat).
   const capture = (r: Row) => {
     if (capturing.current) return;
+    if (gone) return void toast("No connection: nothing was captured");
     const channels = channelsOf(r.id);
     if (!channels.length) return void toast("Pick at least one channel (Details)");
     const c = setupOf(r.id);
@@ -107,6 +109,7 @@ export function LabPanel() {
   };
   // A scope has one live window (panelIdOf: plot:live:<id>); Live again brings it forward instead of a second poller.
   const live = (r: Row) => {
+    if (gone) return toast("No connection: no live view");
     const channels = channelsOf(r.id);
     if (!channels.length) return toast("Pick at least one channel (Details)");
     openTab({ tab: "plot", title: `Live: ${r.name}`, live: { id: r.id, name: r.name, channels } });
@@ -141,11 +144,12 @@ export function LabPanel() {
     if (!scope) return toast(noScope);
     void (k === "c" ? capture(scope) : live(scope));
   };
+  const shownRows = gone ? unlinked(rows) : rows;
   const row = rows.find((r) => r.id === sel);
   const dutSel = sel?.startsWith("dut:") ? sel : undefined;
   const dutCon = dutSel && dutSel !== "dut:new" ? consoles.find((c) => dutId(c) === dutSel) : undefined;
   const details = row ? (
-    <Instrument key={row.id} r={row} client={client} units={units} setup={setupOf(row.id)} onSetup={(s) => setSetup(row.id, s)} onCapture={() => capture(row)} onLive={() => live(row)} />
+    <Instrument key={row.id} r={row} client={client} units={units} setup={setupOf(row.id)} onSetup={(s) => setSetup(row.id, s)} onCapture={() => capture(row)} onLive={() => live(row)} gone={gone} />
   ) : dutSel ? (
     <DutConsoleDetails client={client} units={units} con={dutCon} onOpened={(c) => (opened(c), setSel(dutId(c)), setTarget(dutId(c)))} onChanged={changed} onClosed={() => (dutCon && closed(dutCon), setSel(undefined))} />
   ) : undefined;
@@ -154,8 +158,9 @@ export function LabPanel() {
     <div className="agents bench lab-console" aria-label="Lab bench" ref={panelRef} tabIndex={-1} onKeyDown={keys}>
       {/* The devices row (M3 mark 2): a pill per device, the DUT console among them; Connect ＋ on the right. */}
       <DeviceBar
-        rows={rows}
+        rows={shownRows}
         consoles={consoles.filter((c) => c.open)}
+        gone={gone}
         client={client}
         simulatable={simulatable}
         actions={{ details: (id) => setSel(sel === id ? undefined : id), detailsOpen: sel, capture, live, edit: setEditing, closeConsole: (c) => client.call("lab.console.close", { id: c.id }).then((r) => (toast(r.message), closed(c), sel === dutId(c) && setSel(undefined)), (e: Error) => toast(e.message)) }}
@@ -166,6 +171,7 @@ export function LabPanel() {
       />
       {/* The filters row (M3 mark 3): All or one device; who wrote it. */}
       <Filters lines={lines} rows={rows} consoles={consoles} device={device} writer={writer} onDevice={setDevice} onWriter={setWriter} />
+      {gone && <BenchLost supply={!rows.length || rows.some((r) => r.kind === "supply")} />}
       {pending.map((p) => (
         <div key={p.id} className="pending" role="alert">
           <p><strong>{p.by.kind === "agent" ? p.by.model : p.by.id}</strong> asks to {p.action === "supply" ? "set a supply" : p.summary}.</p>
@@ -181,8 +187,8 @@ export function LabPanel() {
             </table>
           )}
           <div className="row">
-            <button className="primary" onClick={() => decide(p.id, true)}>Allow</button>
-            <button onClick={() => decide(p.id, false)}>Refuse</button>
+            <button className="primary" disabled={gone} onClick={() => decide(p.id, true)}>Allow</button>
+            <button disabled={gone} onClick={() => decide(p.id, false)}>Refuse</button>
           </div>
         </div>
       ))}
@@ -198,16 +204,16 @@ export function LabPanel() {
         {!narrow && details && <div className="lab-right">{details}</div>}
       </div>
       {/* The send row (M3 mark 5): one send-to pill, the command, Send. */}
-      <SendBox client={client} rows={rows} consoles={consoles.filter((c) => c.open)} target={target} onTarget={setTarget} />
+      <SendBox client={client} rows={shownRows} consoles={gone ? [] : consoles.filter((c) => c.open)} target={target} onTarget={setTarget} />
       {/* The bottom toolbar (M3 mark 6). */}
       <div className="key-strip lab-foot" role="toolbar" aria-label="Lab">
         <span className="key-strip-ctx">Lab:</span>
-        <button className="chip key-strip-k" disabled={!scope || capturingNow} title={capturingNow ? "Capturing…" : scope ? `Capture ${scope.name}'s channels; Plot opens beside the Lab. Key: C` : noScope} aria-keyshortcuts="C" onClick={() => scope && void capture(scope)}>Capture <kbd>C</kbd></button>
-        <button className="chip key-strip-k" disabled={!scope} title={scope ? `A live view of ${scope.name} in Plot, beside the Lab (D0465). Key: L` : noScope} aria-keyshortcuts="L" onClick={() => scope && live(scope)}>Live <kbd>L</kbd></button>
+        <button className="chip key-strip-k" disabled={!scope || capturingNow || gone} title={capturingNow ? "Capturing…" : scope ? `Capture ${scope.name}'s channels; Plot opens beside the Lab. Key: C` : noScope} aria-keyshortcuts="C" onClick={() => scope && void capture(scope)}>Capture <kbd>C</kbd></button>
+        <button className="chip key-strip-k" disabled={!scope || gone} title={scope ? `A live view of ${scope.name} in Plot, beside the Lab (D0465). Key: L` : noScope} aria-keyshortcuts="L" onClick={() => scope && live(scope)}>Live <kbd>L</kbd></button>
         <button className="chip key-strip-k" onClick={keepScript} title="Keep what you sent to the send pill's device as a script on its card, for you and agents next time">Keep script</button>
         <button className="chip key-strip-k" onClick={() => openTab({ tab: "table", table: "readings" })} title="Every reading recorded (on units and on the bench) in the table viewer: sort, filter, copy, export">Readings</button>
         {/* Pinned to the strip's right edge: never scrolled or pushed out of sight (batch 26 G review). */}
-        {rows.some((r) => r.kind === "supply") && <button className="danger lab-alloff key-strip-pin" onClick={allOff} title="Every output of every supply off, now. Never waits for approval.">All outputs off</button>}
+        {rows.some((r) => r.kind === "supply") && <button className="danger lab-alloff key-strip-pin" disabled={gone} onClick={allOff} title={gone ? "No connection: switch the outputs off at the supply itself" : "Every output of every supply off, now. Never waits for approval."}>All outputs off</button>}
       </div>
     </div>
   );
@@ -306,7 +312,7 @@ function Divider({ onDrag, root }: { onDrag(pct: number): void; root: React.RefO
   return <div className="lab-divider" role="separator" aria-orientation="vertical" aria-label="Drag to resize" onPointerDown={down} />;
 }
 
-function Instrument({ r, client, units, setup, onSetup, onCapture, onLive }: { r: Row; client: SessionClient; units: UnitSummary[]; setup: ScopeSetup; onSetup(s: ScopeSetup): void; onCapture(): Promise<unknown> | void; onLive(): void }) {
+function Instrument({ r, client, units, setup, onSetup, onCapture, onLive, gone }: { gone: boolean; r: Row; client: SessionClient; units: UnitSummary[]; setup: ScopeSetup; onSetup(s: ScopeSetup): void; onCapture(): Promise<unknown> | void; onLive(): void }) {
   const z = useZhinu();
   const serial = setup.serial;
   const setSerial = (v: string) => onSetup({ ...setup, serial: v });
@@ -357,11 +363,11 @@ function Instrument({ r, client, units, setup, onSetup, onCapture, onLive }: { r
         <div className="row">
           <select value={fn} onChange={(e) => setFn(e.target.value as LabDmmFunction)} aria-label="Function">{FUNCTIONS.map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select>
           <input className="mid" list={`nets-${r.id}`} value={target} onChange={(e) => setTarget(e.target.value)} placeholder="on net / pin (records it)" aria-label="Measured on" />
-          <button className="primary" onClick={read} disabled={busy}>Read</button>
-          {value && <span className="value" aria-live="polite">{value}</span>}
+          <button className="primary" onClick={read} disabled={busy || gone}>Read</button>
+          {value && <span className={gone ? "muted" : "value"} aria-live="polite">{value}{gone && `, ${LAST_READ}`}</span>}
         </div>
       )}
-      {r.kind === "supply" && r.connection.transport !== "manual" && <SupplyCards id={r.id} client={client} serial={serial} />}
+      {r.kind === "supply" && r.connection.transport !== "manual" && <SupplyCards id={r.id} client={client} serial={serial} gone={gone} />}
       {r.kind === "scope" && (
         <>
           {Array.from({ length: nChannels }, (_, i) => i + 1).map((ch) => (
@@ -373,7 +379,7 @@ function Instrument({ r, client, units, setup, onSetup, onCapture, onLive }: { r
           <div className="row">
             <label><input type="checkbox" checked={single} onChange={(e) => setSingle(e.target.checked)} /> Single (arm first)</label>
             <label><input type="checkbox" checked={overlay} onChange={(e) => setOverlay(e.target.checked)} /> Overlay simulation</label>
-            <button className="primary" onClick={capture} disabled={busy}>Capture</button>
+            <button className="primary" onClick={capture} disabled={busy || gone}>Capture</button>
             <button className="mini" title="A live view: the scope's traces read again and again (5–20 a second) in a Plot window beside the console; keep any frame as a capture (D0465). A read-only scope still gives frames: reads only; may set up the data transfer" onClick={onLive}>Live</button>
           </div>
         </>

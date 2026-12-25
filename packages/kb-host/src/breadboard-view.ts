@@ -7,8 +7,8 @@ import { lstatSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { BREADBOARD_VIEW } from "@zhinu/kb";
 
-/** The program targets whose board stands on the table with its sockets known (server code/wiring.ts). */
-const WIRED_UP = new Set(["uno"]);
+/** The program targets whose board can be put on a breadboard (server code/wiring.ts). */
+const WIRED_UP = new Set(["uno", "nano"]);
 
 /** `views`: the cell's view folders; with `breadboard` added when its program gives it one. */
 export function withBreadboard(cell: string, views: string[]): string[] {
