@@ -260,6 +260,93 @@ describe.skipIf(process.platform !== "linux")("the server's setup script, rehear
     commands();
   }, 60_000);
 
+  it("ngspice and the engine: checked by their hash, downloaded only from an address in the list, kept over an update", async () => {
+    await second();
+    const arch = process.arch === "arm64" ? "linux-arm64" : "linux-x64", own = join("opt/qixi/current/vendor/ngspice", arch), before = version("current")!;
+    const list = (ngspice: string, engine = `-\t-\t-`) => file(join(source, "scripts/server-programs.tsv"), `# about\nngspice\t${arch}\t${ngspice}\nengine\t${arch}\t${engine}\n`);
+    // ngspice's own check stands in: the real one is run by the workflows and by ngspice-smoke.sh itself.
+    file(join(source, "scripts/ngspice-smoke.sh"), 'grep -q fits "$1/bin/ngspice"\n');
+    const pack = (name: string, what: string) => {
+      file(join(tmp, "ng", name, "bin/ngspice"), `#!/bin/sh\n# ${what}\necho "ngspice-47 : a stand-in"\n`, 0o755);
+      const tar = join(tmp, "ng", `${name}.tar.gz`);
+      expect(spawnSync("tar", ["-C", join(tmp, "ng"), "-czf", tar, name]).status).toBe(0);
+      return { tar, sha: spawnSync("sha256sum", [tar], { encoding: "utf8" }).stdout.slice(0, 64) };
+    };
+    const good = pack("good", "fits"), bad = pack("bad", "no"), mine = pack("mine", "fits, my own");
+    /** Every download the script asks for, and what it gets. */
+    const asked = join(tmp, "asked");
+    const serve = (from: string) => file(join(bin, "curl"), `#!/bin/sh\necho "$*" >>"${asked}"\nwhile [ "$1" != -o ]; do shift; done\nexec cp "${from}" "$2"\n`, 0o755);
+    serve(good.tar);
+
+    // Not published: said, and nothing is asked for.
+    list("-\t47\t-");
+    const none = run("update", "--from", source);
+    expect(none.out).toMatch(/no build of Qixi's own ngspice for linux-\w+ is published/);
+    expect(none.out).toMatch(/simulations: (this system's ngspice\S*; Qixi is tested with ngspice-47|none)/);
+    expect(existsSync(asked)).toBe(false);
+    const now = version("current")!;
+    expect(now).not.toBe(before);
+
+    await second();
+    expect(run("update", "--from", source, "--ngspice", bad.tar).out).toMatch(/doesn't run on this machine[^]*nothing else has changed/);
+    list(`${good.sha}\t47\t-`);
+    await second();
+    const other = run("update", "--from", source, "--ngspice", mine.tar);
+    expect(other.out).toContain(`its sha256 is ${mine.sha}, not ${good.sha}`);
+    expect(other.code).toBe(1);
+    expect(version("current")).toBe(now);
+    await second();
+    expect(run("update", "--from", source, "--ngspice", mine.tar, "--unlisted").code).toBe(0);
+    expect(readFileSync(at(own, "SHA256"), "utf8").trim()).toBe(mine.sha);
+    await second();
+    expect(run("update", "--from", source, "--ngspice", good.tar).out).toMatch(/the listed file[^]*simulations: Qixi's own ngspice-47/);
+
+    // Published: downloaded only when the running version hasn't the same one, and what comes must be the listed file.
+    list(`${good.sha}\t47\thttps://files.example/ngspice.tar.gz`);
+    await second();
+    expect(run("update", "--from", source).code).toBe(0);
+    expect(existsSync(asked)).toBe(false);
+    expect(readFileSync(at(own, "SHA256"), "utf8").trim()).toBe(good.sha);
+    list(`${mine.sha}\t47\thttps://files.example/ngspice.tar.gz`);
+    await second();
+    const wrong = run("update", "--from", source);
+    expect(wrong.out).toMatch(/isn't the file this version names/);
+    expect(wrong.code).toBe(1);
+    expect(readFileSync(asked, "utf8")).toMatch(/--proto =https .*https:\/\/files\.example\/ngspice\.tar\.gz/);
+    serve(mine.tar);
+    await second();
+    expect(run("update", "--from", source).code).toBe(0);
+    expect(readFileSync(at(own, "SHA256"), "utf8").trim()).toBe(mine.sha);
+    expect(existsSync(at("opt/qixi/current/.program.tar.gz"))).toBe(false);
+    // No network: said, and it goes on with the one it has.
+    list(`${good.sha}\t47\thttps://files.example/ngspice.tar.gz`);
+    file(join(bin, "curl"), "#!/bin/sh\nexit 6\n", 0o755);
+    await second();
+    const off = run("update", "--from", source);
+    expect(off.out).toMatch(/couldn't be downloaded; going on without a new one/);
+    expect(off.code).toBe(0);
+    expect(readFileSync(at(own, "SHA256"), "utf8").trim()).toBe(mine.sha);
+
+    // An engine's line for other sources than this version's isn't used, also not its address.
+    list("-\t47\t-", `${good.sha}\t${"0".repeat(64)}\thttps://files.example/engine.tar.gz`);
+    await second();
+    expect(run("update", "--from", source).out).toMatch(/no build of Niulang's native engine/);
+    for (const f of ["curl"]) spawnSync("rm", [join(bin, f)]);
+    commands();
+  }, 60_000);
+
+  it("the list itself is well formed, and what it calls an engine's sources is what the script counts", () => {
+    const rows = readFileSync(join(REPO, "scripts/server-programs.tsv"), "utf8").split("\n").filter((l) => l && !l.startsWith("#")).map((l) => l.split("\t"));
+    expect(rows.map((r) => `${r[0]} ${r[1]}`).sort()).toEqual(["engine linux-arm64", "engine linux-x64", "ngspice linux-arm64", "ngspice linux-x64"]);
+    for (const [program, system, sha, from, address, ...more] of rows) {
+      expect(more, system).toEqual([]);
+      expect(sha).toMatch(/^(-|[0-9a-f]{64})$/);
+      expect(from).toMatch(program === "ngspice" ? /^47$/ : /^(-|[0-9a-f]{64})$/);
+      expect(address).toMatch(sha === "-" ? /^-$/ : /^(-|https:\/\/\S+)$/);
+    }
+    expect(spawnSync("bash", [SCRIPT, "made-from"], { encoding: "utf8" }).stdout).toMatch(/^[0-9a-f]{64}\n$/);
+  });
+
   it("updates, goes back, and says when that needs the data from before", async () => {
     const one = version("current")!;
     await second();

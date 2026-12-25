@@ -1,0 +1,13 @@
+# Two programs a Qixi server can use beside Qixi itself, built by .github/workflows/arm.yml (Q0064). scripts/server-setup.sh reads this list.
+#
+# program   ngspice: simulations (without it, the system's ngspice). engine: Niulang's native engine (without it, WebAssembly, slower).
+# system    linux-arm64 or linux-x64
+# sha256    of the .tar.gz; - : no build is named, so a file given by hand is taken unchecked, and the script says so
+# made from ngspice's version; for the engine what `scripts/server-setup.sh made-from` prints: a line for other sources than this version's isn't used
+# address   https, where it is published; - : not published, so nothing is downloaded and a person gives the file (--ngspice, --engine)
+#
+# One line each, separated by tabs. Write an address only once the file can be downloaded there without signing in.
+ngspice	linux-arm64	-	47	-
+engine	linux-arm64	-	-	-
+ngspice	linux-x64	-	47	-
+engine	linux-x64	-	-	-

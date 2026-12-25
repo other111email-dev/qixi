@@ -49,7 +49,7 @@ jobs:
         run: |
           set -euo pipefail
           cd "$RUNNER_TEMP/programs"
-          ls -l; ldd --version | head -1
+          ls -l
           have=$(getconf GNU_LIBC_VERSION | cut -d' ' -f2)
           mkdir engine ngspice
           tar -xzf niulang-engine-linux-arm64.tar.gz --strip-components=1 -C engine
@@ -65,6 +65,12 @@ jobs:
           printf '%s\n' '{"type":"request","id":"1","method":"info","params":{}}' '{"type":"stop"}' | env -i engine/niulang-occt-worker | tee info.txt | cut -c1-400
           grep -q '"methods"' info.txt
           "$GITHUB_WORKSPACE/scripts/ngspice-smoke.sh" "$PWD/ngspice"
+          from=$("$GITHUB_WORKSPACE/scripts/server-setup.sh" made-from)
+          sum() { sha256sum "$1" | cut -d' ' -f1; }
+          { echo; echo 'Lines for `scripts/server-programs.tsv` (the last field becomes the address once a person has published the file):'; echo '```'
+            printf 'ngspice\tlinux-arm64\t%s\t%s\t-\n' "$(sum ngspice-linux-arm64.tar.gz)" 47
+            printf 'engine\tlinux-arm64\t%s\t%s\t-\n' "$(sum niulang-engine-linux-arm64.tar.gz)" "$from"
+            echo '```'; } | tee -a "$GITHUB_STEP_SUMMARY"
 
   test:
     name: ${{ matrix.name }}
@@ -124,3 +130,153 @@ jobs:
           done
           [ -z "$failed" ] || { echo "Failed:$failed"; exit 1; }
         shell: bash
+
+  server:
+    name: A real server, installed and updated
+    needs: [ngspice, engine]
+    runs-on: ubuntu-22.04-arm
+    timeout-minutes: 45
+    env:
+      URL: https://qixi.example.com
+    defaults:
+      run:
+        shell: bash   # with pipefail
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - uses: actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0 # v5.0.0
+        with:
+          pattern: "*-linux-arm64"
+          merge-multiple: true
+          path: ${{ runner.temp }}/programs
+      - name: What docs/server.md asks for, with Ubuntu's ngspice
+        run: |
+          corepack enable
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends bubblewrap python3-numpy ngspice
+          # Packages for scripts/server-try.mjs, in this checkout: the server has its own.
+          ELECTRON_SKIP_BINARY_DOWNLOAD=1 pnpm install --frozen-lockfile
+          cat > "$RUNNER_TEMP/measured" <<'END'
+          #!/bin/bash
+          # measured <what> <command…>: how long it took, and how much memory the whole machine used more than before, at most.
+          what=$1; shift
+          free() { awk '/^MemAvailable/ {print int($2 / 1024)}' /proc/meminfo; }
+          before=$(free); log=$(mktemp)
+          while sleep 0.5; do free; done > "$log" & watch=$!
+          t=$SECONDS; rc=0; "$@" || rc=$?
+          kill $watch
+          least=$(sort -n "$log" | head -1)
+          echo "| $what | $((SECONDS - t)) s | $((before - ${least:-$before})) MB |" | tee -a "$GITHUB_STEP_SUMMARY"
+          exit $rc
+          END
+          chmod +x "$RUNNER_TEMP/measured"
+          { echo "## scripts/server-setup.sh on Ubuntu 22.04, Arm, 4 processors"; echo; echo "| | time | memory at most |"; echo "|---|---|---|"; } >> "$GITHUB_STEP_SUMMARY"
+      - name: Rehearse
+        run: |
+          "$RUNNER_TEMP/measured" "rehearsal (packages not downloaded yet)" scripts/server-setup.sh --rehearse "$RUNNER_TEMP/look" install --url "$URL"
+          scripts/server-setup.sh --rehearse "$RUNNER_TEMP/look" status
+          cat "$RUNNER_TEMP/look/commands.log"
+          rm -rf "${RUNNER_TEMP:?}/look"
+      - name: Install, with the system's ngspice and no native engine
+        run: |
+          "$RUNNER_TEMP/measured" "install" sudo env "PATH=$PATH" scripts/server-setup.sh install --url "$URL"
+          sudo qixi-server status
+          node scripts/server-try.mjs 5173 "$(sudo env "PATH=$PATH" qixi-server invite Owner --as owner | grep -o "$URL/sign-in#[^ ]*" | head -1)"
+      - name: Update, giving it both programs
+        run: |
+          "$RUNNER_TEMP/measured" "update" sudo env "PATH=$PATH" scripts/server-setup.sh update --from "$PWD" \
+            --engine "$RUNNER_TEMP/programs/niulang-engine-linux-arm64.tar.gz" --ngspice "$RUNNER_TEMP/programs/ngspice-linux-arm64.tar.gz" | tee said.txt
+          grep -q "engine: native" said.txt
+          grep -q "Qixi's own ngspice-47" said.txt
+          node scripts/server-try.mjs 5173 "$(sudo env "PATH=$PATH" qixi-server invite Owner --as owner | grep -o "$URL/sign-in#[^ ]*" | head -1)" --want-own-programs
+          ps -u qixi -o pid,rss,args | cut -c1-200
+          ps -u qixi -o args= | grep -q niulang-occt-worker
+      - name: Update without them, back, backup, restore
+        run: |
+          sudo env "PATH=$PATH" qixi-server update --from "$PWD" | tee said.txt
+          grep -q "engine: native" said.txt
+          grep -q "Qixi's own ngspice-47" said.txt
+          sudo env "PATH=$PATH" qixi-server back
+          sudo qixi-server backup
+          sudo sh -c 'env PATH="$1" qixi-server restore "$(ls /var/backups/qixi/qixi-*.tar.gz | tail -1)"' _ "$PATH"
+          sudo env "PATH=$PATH" qixi-server people list
+          sudo qixi-server status
+      - name: The public address, through a stand-in proxy
+        # Its own certificate, made here, stands for the one a real proxy fetches.
+        run: |
+          sudo qixi-server status | grep "its name isn't known here"
+          echo "127.0.0.1 qixi.example.com" | sudo tee -a /etc/hosts
+          sudo qixi-server status | grep "nothing takes the connection"
+          openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj /CN=qixi.example.com -addext subjectAltName=DNS:qixi.example.com -keyout key.pem -out cert.pem 2>/dev/null
+          cat > proxy.mjs <<'END'
+          import { readFileSync } from "node:fs";
+          import { request } from "node:http";
+          import { createServer } from "node:https";
+          createServer({ key: readFileSync("key.pem"), cert: readFileSync("cert.pem") }, (q, a) => q.pipe(request({ host: "127.0.0.1", port: 5173, path: q.url, method: q.method, headers: { ...q.headers, "x-forwarded-proto": "https", "x-forwarded-for": "203.0.113.9" } }, (r) => { a.writeHead(r.statusCode, r.headers); r.pipe(a); }))).listen(443);
+          END
+          sudo env "PATH=$PATH" node proxy.mjs & sleep 2
+          sudo qixi-server status | grep "no certificate yet"
+          sudo env CURL_CA_BUNDLE="$PWD/cert.pem" qixi-server status | grep "the address answers"
+      - name: Qixi's log
+        if: ${{ always() }}
+        run: sudo journalctl -u qixi --no-pager | tail -150
+
+  parasitics:
+    name: fasterhenry and FasterCap build
+    # The two programs a person can install for a board's parasitics (Zhinü D0535): do they build and work on Arm? Neither
+    # is kept as an artifact: Qixi doesn't ship them.
+    runs-on: ubuntu-22.04-arm
+    timeout-minutes: 45
+    steps:
+      - name: fasterhenry 0.2.0
+        run: |
+          set -euo pipefail
+          git clone -q https://github.com/2AMLogic/fasterhenry && cd fasterhenry
+          git checkout -q 7cd903a5d4e5cf681bbe274724e10c8d814ae5c3
+          cargo build --release --locked -p fasterhenry-cli
+          cat > bar.inp <<'END'
+          * a copper bar, 100 mm x 1 mm x 1 mm: 0.1 / (5.8e7 x 1e-6) = 1.72414 mohm
+          .units mm
+          .default sigma=5.8e4
+          N0 x=0 y=0 z=0
+          N1 x=100 y=0 z=0
+          E0 N0 N1 w=1 h=1
+          .external N0 N1 p0
+          .freq fmin=1 fmax=1 ndec=1
+          .end
+          END
+          target/release/fasterhenry run bar.inp > bar.json
+          python3 -c "
+          import json; r = json.load(open('bar.json'))['impedance_ohm'][0][0][0]['re']; print(r, 'ohm'); assert abs(r / 1.724138e-3 - 1) < 1e-4"
+      - name: FasterCap 6.0.7 with a static wxBase 3.2.8
+        # Headless, by g++ on its own files, as batch 46's spike did on x64.
+        run: |
+          set -euo pipefail
+          for r in FasterCap:b42179a8fdd25ab42fe45527282b4a738d7e7f87 LinAlgebra:627132d70bfd7eadd727f930286938a5a01d9914 Geometry:de03ffebfd5013b96102bd60f71c8fe8b73870e2; do
+            git clone -q "https://github.com/ediloren/${r%:*}"; git -C "${r%:*}" checkout -q "${r#*:}"
+          done
+          curl -fsSL --retry 3 -o wx.tar.bz2 https://github.com/wxWidgets/wxWidgets/releases/download/v3.2.8/wxWidgets-3.2.8.tar.bz2
+          echo "c74784904109d7229e6894c85cfa068f1106a4a07c144afd78af41f373ee0fe6  wx.tar.bz2" | sha256sum -c -
+          tar -xjf wx.tar.bz2; mkdir wx obj
+          (cd wx && ../wxWidgets-3.2.8/configure --disable-gui --disable-shared --disable-tests --with-zlib=builtin --with-regex=builtin --with-expat=builtin --without-libcurl --without-liblzma --disable-sys-libs --disable-debug_info > configure.log && make -j"$(nproc)" > make.log)
+          flags="-O2 -fopenmp -DFCG_HEADLESS -I. -IFasterCap -IFasterCap/Solver -ILinAlgebra -IGeometry $(wx/wx-config --cxxflags base)"
+          ls FasterCap/{FasterCapConsole,FasterCapGlobal,test}.cpp FasterCap/Solver/*.cpp LinAlgebra/*.cpp Geometry/{Geometry2D,Triangulate}.cpp |
+            xargs -P "$(nproc)" -I{} sh -c 'g++ -w '"$flags"' -c "{}" -o "obj/$(basename "{}" .cpp).o"'
+          g++ -s -fopenmp -static-libstdc++ -static-libgcc -o fastercap obj/*.o $(wx/wx-config --libs base) -lm
+          cat > cube.txt <<'END'
+          0 a cube of 1 m: 0.6607 x 4 pi eps0 = 73.5 pF
+          Q cube 0 0 0 1 0 0 1 1 0 0 1 0
+          Q cube 0 0 1 1 0 1 1 1 1 0 1 1
+          Q cube 0 0 0 1 0 0 1 0 1 0 0 1
+          Q cube 0 1 0 1 1 0 1 1 1 0 1 1
+          Q cube 0 0 0 0 1 0 0 1 1 0 0 1
+          Q cube 1 0 0 1 1 0 1 1 1 1 0 1
+          END
+          timeout 120 ./fastercap cube.txt -b -a0.005 -g | tee cube.out | tail -25
+          python3 -c "
+          import re; c = float(re.findall(r'^\S*cube\s+(\S+)', open('cube.out').read(), re.M)[-1]); print(c, 'F'); assert abs(c / 73.51e-12 - 1) < 0.03"
