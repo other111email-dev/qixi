@@ -490,14 +490,30 @@ export function FindField(p: WindowBarProps) {
       if (target !== p.panelId) return;
       e.preventDefault();
       setOpen(true);
+      stop();
       // Again until it holds: another window (the library's search, a list) may take the focus back as it re-renders.
-      for (const ms of [0, 60, 200]) setTimeout(() => {
+      // Not once the person has gone elsewhere (a click outside the field, Tab, Escape): what they typed into the box
+      // they clicked went into Find instead (batch 47, knowledge.spec.ts on GitHub).
+      const doc = input.current?.ownerDocument ?? document;
+      const ts = [0, 60, 200].map((ms) => setTimeout(() => {
         const el = input.current;
         if (el && el.ownerDocument.activeElement !== el) (el.focus(), el.select());
-      }, ms);
+        if (ms === 200) stop();
+      }, ms));
+      const click = (e: PointerEvent) => e.target !== input.current && stop();
+      const key = (e: KeyboardEvent) => (e.key === "Tab" || e.key === "Escape") && stop();
+      doc.addEventListener("pointerdown", click, true);
+      doc.addEventListener("keydown", key, true);
+      undo = () => {
+        ts.forEach(clearTimeout);
+        doc.removeEventListener("pointerdown", click, true);
+        doc.removeEventListener("keydown", key, true);
+      };
     };
+    let undo: (() => void) | undefined;
+    const stop = () => (undo?.(), (undo = undefined));
     window.addEventListener("zhinu-find-bar", on);
-    return () => window.removeEventListener("zhinu-find-bar", on);
+    return () => (stop(), window.removeEventListener("zhinu-find-bar", on));
   }, [p.panelId]);
   const anchorOf = (target: string): Anchor | undefined => {
     if (!project) return undefined;

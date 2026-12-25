@@ -173,7 +173,12 @@ function FieldInput({ name, value, onSave, focusKey }: { name: string; value: st
       ref.current?.select();
     }
   }, [focusKey]);
-  const save = () => v !== value && onSave(v);
+  // Escape's own blur comes before the old value is drawn again: without this it saved what was typed.
+  const dropped = useRef(false);
+  const save = () => {
+    if (dropped.current) return void (dropped.current = false);
+    if (v !== value) onSave(v);
+  };
   return (
     <input
       ref={ref}
@@ -185,6 +190,7 @@ function FieldInput({ name, value, onSave, focusKey }: { name: string; value: st
       onKeyDown={(e) => {
         if (e.key === "Enter") (e.target as HTMLInputElement).blur();
         if (e.key === "Escape") {
+          dropped.current = true;
           setV(value);
           (e.target as HTMLInputElement).blur();
         }
