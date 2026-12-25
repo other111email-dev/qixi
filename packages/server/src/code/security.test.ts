@@ -7,6 +7,7 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpath
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { computeNetlist, FIRMWARE_DIR, type QuickNetlist } from "@zhinu/core";
+import { BREADBOARD_VIEW } from "@zhinu/kb";
 import { importKicadSchematic } from "@zhinu/kicad-io";
 import { afterAll, describe, expect, it } from "vitest";
 import { asmRefusal, type BuildOptions, buildProgram, findToolchain, readProblems, sketchToCpp, textRefusal, type Toolchain } from "./build.ts";
@@ -287,7 +288,7 @@ describe("reading what a cell brings", () => {
     writeFileSync(join(away, "wiring.json"), "SECRETWORD");
     writeFileSync(join(away, "connect.json"), "SECRETWORD");
     mkdirSync(join(root, "views", "schematic"), { recursive: true });
-    symlinkSync(away, join(root, "views", "assembly"));
+    symlinkSync(away, join(root, "views", BREADBOARD_VIEW));
     const from = join(import.meta.dirname, "../../../../fixtures/kicad/knob_dimmer");
     const project = await importKicadSchematic("knob_dimmer.kicad_sch", async (n) => readFileSync(join(from, n), "utf8"));
     const host = { project: () => project, netlist: () => computeNetlist(project), dir: () => join(root, "views", "schematic"), kb: () => root };
@@ -299,9 +300,9 @@ describe("reading what a cell brings", () => {
     expect(() => w["wiring.write"]({ wiring: null })).toThrow(/symbolic link/);
     expect(readFileSync(join(away, "wiring.json"), "utf8")).toBe("SECRETWORD");
     // The file itself a link; then a real one with something else's text, and one too big.
-    rmSync(join(root, "views", "assembly"));
-    mkdirSync(join(root, "views", "assembly"));
-    const f = join(root, "views", "assembly", "wiring.json");
+    rmSync(join(root, "views", BREADBOARD_VIEW));
+    mkdirSync(join(root, "views", BREADBOARD_VIEW));
+    const f = join(root, "views", BREADBOARD_VIEW, "wiring.json");
     symlinkSync(key, f);
     expect(JSON.stringify(w["wiring.get"]({}))).not.toMatch(/SECRET/);
     rmSync(f);
