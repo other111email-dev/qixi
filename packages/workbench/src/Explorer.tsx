@@ -7,7 +7,7 @@
  * folder. The open design is revealed in its root's tree (the product root,
  * D0156, else the workspace's); open folders have indent guides.
  */
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 
 export interface FileEntry {
@@ -588,6 +588,11 @@ function FolderPicker({ browse, open, onClose }: { browse: NonNullable<Props["br
   const [error, setError] = useState<string>();
   // Typing wins over a listing that arrives later.
   const edited = useRef(false);
+  // A folder filled in while the box has the focus is selected, so what is typed next replaces it instead of joining it.
+  const box = useRef<HTMLInputElement>(null);
+  useLayoutEffect(() => {
+    if (!edited.current && document.activeElement === box.current) box.current?.select();
+  }, [path]);
   const go = (dir?: string) => {
     edited.current = false;
     void browse(dir).then(
@@ -612,7 +617,7 @@ function FolderPicker({ browse, open, onClose }: { browse: NonNullable<Props["br
             pick();
           }}
         >
-          <input value={path} onChange={(e) => ((edited.current = true), setPath(e.target.value))} aria-label="Folder path" autoFocus />
+          <input ref={box} value={path} onChange={(e) => ((edited.current = true), setPath(e.target.value))} aria-label="Folder path" autoFocus />
           <button type="button" onClick={() => go(path)}>Go</button>
         </form>
         <div className="folder-list">

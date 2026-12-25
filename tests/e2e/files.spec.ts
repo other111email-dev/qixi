@@ -83,6 +83,17 @@ test("text files open as tabs of one viewer window; reopening focuses its tab; o
   c.close();
 });
 
+test("Add a folder…: the folder filled in is selected, so typing replaces it (batch 46)", async ({ page }) => {
+  await page.goto("/?design=fixture/rc_filter");
+  await page.locator('[data-files-tab="files"]').click();
+  await page.locator(".explorer-blank").getByRole("button", { name: "Add a folder…" }).click();
+  const box = page.getByLabel("Folder path");
+  await expect(box).not.toHaveValue(""); // the server's own folder came
+  await expect(box).toBeFocused();
+  await page.keyboard.type("/tmp/typed");
+  await expect(box).toHaveValue("/tmp/typed");
+});
+
 test("explorer: the workspace once with the open design revealed; add, reorder, remove roots; the design as its own root; indent guides (D0139)", async ({ page }) => {
   const deep = e2eTmp("deep-");
   mkdirSync(join(deep, "a/b/c/d/e/f/g"), { recursive: true });
