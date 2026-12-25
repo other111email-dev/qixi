@@ -1,0 +1,27 @@
+{
+  "id": "knob-arm-body-2",
+  "kind": "mechanical-body",
+  "schemaVersion": 1,
+  "is": {
+    "body": "knob-arm-body-2"
+  },
+  "title": "Knob arm (Arm)",
+  "units": "mm",
+  "stepHash": "3ae15fe7d4dad50e",
+  "about": [
+    {
+      "subject": "feature:knob-arm-pad-4"
+    }
+  ],
+  "provenance": {
+    "origin": "ai",
+    "by": "claude-opus-5-6",
+    "model": "claude-opus-5-6",
+    "provider": "anthropic (cloud)",
+    "on_behalf_of": "Ben",
+    "date": "2026-12-25T11:19:40.508Z",
+    "verification": {
+      "level": "unverified"
+    }
+  }
+}

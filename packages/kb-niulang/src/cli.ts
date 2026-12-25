@@ -9,7 +9,7 @@ import { type Dirent, existsSync, readdirSync, readFileSync } from "node:fs";
 import { isMeshPath } from "@zhinu/server/mesh-source";
 import { dirname, join } from "node:path";
 import { ASSEMBLY_VIEW_SCHEMA_VERSION, upgradeAssemblyText } from "@zhinu/core";
-import { directionOf, formatFit, formatSolve, type MateEndInput, type MateType, MODULES, rectangleSketch, type SketchDraft, type SketchSupport, type Vec3 } from "@niulang/core";
+import { directionOf, formatFit, formatSolve, type MateEndInput, type MateType, MODULES, rectangleSketch, type SketchDraft, type SketchSupport, type HeatView, type StrengthView, type Vec3, type VibrationView } from "@niulang/core";
 import { niulangFeaturesFor } from "./features.ts";
 
 export { formatFit };
@@ -73,6 +73,9 @@ export const usage = `usage: pnpm niulang <command> <kb> …
   clash     <kb> <assembly> [--sweep <mate> <from>..<to>[:<steps>]] [--tolerance <mm>]
                                                  where bodies overlap (touching is not a clash); over a driven mate too (Niulang D0090)
   strength  <kb> <part> [--body <id>] [--run]     its strength simulation: setup and last answer; --run solves it first (Niulang 0251)
+  motion    <kb> <assembly> [--run]               how it moves by itself: setup and last answer; --run moves it first (Niulang 0258)
+  vibration <kb> <part> [--body <id>] [--run]     its natural frequencies, the same way (Niulang 0261)
+  heat <kb> <part> [--body <id>] [--run]          its steady temperatures, the same way (Niulang 0261)
   clash tolerance <kb> <assembly> [<mm>]         read or set the assembly's clash tolerance
   flat      <kb> <item> [--out path] [--no-write]  a sheet metal part's flat pattern (add-on sheet-metal, Niulang D0186):
                                                  size, bends, and its DXF written to <cell>/views/3d/derived/exports/<cell>-flat.dxf
@@ -355,15 +358,30 @@ export async function main(argv: string[]): Promise<number> {
         out(r, r.text);
         return 0;
       }
-      case "strength": {
-        // strength <kb> <item> [--body id] [--run]: the setup and the last answer; --run solves first and waits (Niulang 0251)
+      case "strength":
+      case "vibration":
+      case "heat": {
+        // strength|vibration|heat <kb> <item> [--body id] [--run]: the setup and the last answer; --run solves first and waits (Niulang 0251, 0261)
         const at = { item: args[0] ?? "", ...(typeof flags.body === "string" ? { body: flags.body } : {}) };
-        let r = flags.run ? await h["strength.run"]({ ...at, by: needBy() }) : await h["strength.get"](at);
+        const study = cmd as "strength" | "vibration" | "heat";
+        const read = (): Promise<StrengthView | VibrationView | HeatView> => h[`${study}.get`](at);
+        let r = flags.run ? await h[`${study}.run`]({ ...at, by: needBy() }) : await read();
         while (r.job?.state === "running") {
           await new Promise((ok) => setTimeout(ok, 500));
-          const now = await h["strength.get"](at);
+          const now = await read();
           if (now.job && now.job.state === "running" && now.job.text !== r.job.text) process.stderr.write(`${now.job.text}\n`);
           r = now;
+        }
+        out(r, r.text);
+        return r.job?.state === "failed" ? 1 : 0;
+      }
+      case "motion": {
+        // motion <kb> <assembly> [--run]: what moves, what is set, the last answer; --run moves it first and waits (Niulang 0258)
+        const at = { item: args[0] ?? "" };
+        let r = flags.run ? await h["motion.run"]({ ...at, by: needBy() }) : await h["motion.get"](at);
+        while (r.job?.state === "running") {
+          await new Promise((ok) => setTimeout(ok, 300));
+          r = await h["motion.get"](at);
         }
         out(r, r.text);
         return r.job?.state === "failed" ? 1 : 0;

@@ -12,7 +12,7 @@
  */
 import { CELL_GONE } from "./cell-loaded.ts";
 import { LOCAL_PREFIX, localDesigns, localSession, openStored } from "./local.ts";
-import { usePeopleHere, whoami } from "@qixi/workbench";
+import { connectionLost, usePeopleHere, whoami } from "@qixi/workbench";
 import { movedText } from "./people.tsx";
 import { type Actor, type CommandCall, connectSession, type Methods, type PersonHere, type Presence, type Project, type SessionClient, SessionError, unshareLibSymbols } from "@zhinu/core";
 import { importKicadSchematic } from "@zhinu/kicad-io";
@@ -291,12 +291,19 @@ export function useDesignSource(initialId: string, opts: SourceOptions = {}): De
       client.on("movedAfterYou", (m) => window.dispatchEvent(new CustomEvent("zhinu-toast", { detail: movedText(m) }))),
     ];
     if (client.hello.designId) void reload();
+    let over = false;
     if (!local)
       void client.closed.then(() => {
+        if (over) return;
+        // Tries again, and loads the page again once the server is back.
+        connectionLost();
         setMode("offline");
         setStatus("Disconnected from the session");
       });
-    return () => offs.forEach((off) => off());
+    return () => {
+      over = true;
+      offs.forEach((off) => off());
+    };
   }, [client]);
 
   // Pick a default design once the list is known (live only: offline opens nothing by itself, D0076).

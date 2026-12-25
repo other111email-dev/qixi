@@ -4,7 +4,7 @@
  * the only way out are the messages of live-types.ts.
  */
 import { parentPort, workerData } from "node:worker_threads";
-import { FIRMWARE_CLOCK_HZ as HZ, type LiveState } from "@zhinu/core";
+import { type ArmsDriver, FIRMWARE_CLOCK_HZ as HZ, type LiveState } from "@zhinu/core";
 import { readElf } from "./elf.ts";
 import { LiveRun } from "./live-run.ts";
 import type { LiveAsk, LiveJob } from "./live-types.ts";
@@ -12,13 +12,23 @@ import { debugInfo } from "./pins.ts";
 
 const port = parentPort!;
 const { debug, ...job } = workerData as LiveJob;
-const run = new LiveRun(debug ? { ...job, ...debugInfo(readElf(Buffer.from(debug.elf.buffer, debug.elf.byteOffset, debug.elf.byteLength)), debug.sources) } : job);
+let run: LiveRun;
+/** Start listening. A run whose servos turn an assembly's arms has them from live-arms-worker.ts; this file loads nothing for them. */
+export function listen(arms?: ArmsDriver): void {
+  run = new LiveRun(debug ? { ...job, ...debugInfo(readElf(Buffer.from(debug.elf.buffer, debug.elf.byteOffset, debug.elf.byteLength)), debug.sources) } : job, undefined, arms);
+  port.on("message", (m: { n: number; q: LiveAsk }) => {
+    answer(m.q).then(
+      (result) => port.postMessage({ n: m.n, result }),
+      (e: unknown) => port.postMessage({ n: m.n, error: (e as Error).message }),
+    );
+  });
+}
 
 /** Real milliseconds of one slice, and between two states sent while playing. */
 const SLICE = 12;
 const EVERY = 50;
 /** Longest run at full speed towards a breakpoint or the next line. */
-const SEEK_MS = 30_000;
+const SEEK_MS = job.seekMs ?? 30_000;
 
 let status: LiveState["status"] = "paused";
 let stopped: string | undefined;
@@ -151,7 +161,14 @@ async function answer(q: LiveAsk): Promise<unknown> {
       run.setBreaks(q.breaks);
       return undefined;
     case "input":
-      if (!run.input(q.ref, q.input)) throw new Error(q.input.kind === "position" ? `${q.ref} isn't a knob in this run` : `${q.ref} isn't a button in this run`);
+      if (q.newest && run.emu.cycles < run.reached) break;
+      if (status === "playing") {
+        // An instruction on first: turned at the very cycle of a state that was shown, going back to that state would show it turned.
+        const stop = run.run(run.emu.cycles + 1, true, resume);
+        resume = false;
+        if (stop) pause(stop);
+      }
+      if (!run.input(q.ref, q.input)) throw new Error(`${q.ref} isn't a ${{ position: "knob", pressed: "button", arm: "servo", draw: "servo" }[q.input.kind]} in this run`);
       if (status !== "playing" || performance.now() - sent > EVERY) send();
       break;
     case "traces":
@@ -168,9 +185,4 @@ async function answer(q: LiveAsk): Promise<unknown> {
   return state();
 }
 
-port.on("message", (m: { n: number; q: LiveAsk }) => {
-  answer(m.q).then(
-    (result) => port.postMessage({ n: m.n, result }),
-    (e: unknown) => port.postMessage({ n: m.n, error: (e as Error).message }),
-  );
-});
+if (!job.arms) listen();

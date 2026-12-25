@@ -1,14 +1,14 @@
 /**
- * CodeMirror 6 as a read-only page of text (D0529): line numbers, folds, colours, the lines an agent points at, and
+ * CodeMirror 6 as a page of text (D0529), read-only unless `typing` is given (D0534): line numbers, folds, colours, the lines an agent points at, and
  * ink on lines. The Code window adds its breakpoints and current line through `extensions`.
  */
 import { useEffect, useRef } from "react";
 import { FILE_CHAR_PX, FILE_LINE_PX } from "@zhinu/core";
 import { type FileInk, fileTarget, useDrawTarget } from "@qixi/workbench";
-import { defaultKeymap } from "@codemirror/commands";
-import { codeFolding, foldGutter, foldKeymap, unfoldEffect, foldedRanges } from "@codemirror/language";
+import { defaultKeymap, history, historyField, historyKeymap, indentWithTab } from "@codemirror/commands";
+import { bracketMatching, codeFolding, foldGutter, indentOnInput, foldKeymap, unfoldEffect, foldedRanges } from "@codemirror/language";
 import { openSearchPanel, search } from "@codemirror/search";
-import { EditorState, type Extension, RangeSetBuilder, StateEffect, StateField } from "@codemirror/state";
+import { EditorState, type Extension, RangeSetBuilder, StateEffect, StateField, Transaction } from "@codemirror/state";
 import { Decoration, type DecorationSet, drawSelection, EditorView, keymap, lineNumbers } from "@codemirror/view";
 import { kindOf, languageOf } from "./languages.ts";
 
@@ -110,6 +110,25 @@ function inkTarget(ink: FileInk, get: () => EditorView | undefined) {
   };
 }
 
+/** Typing in the file (D0534). Without it the page is read-only. */
+export interface Typing {
+  /** The whole text after each change, with the file's own line ends. */
+  onText(text: string): void;
+  onSave(): void;
+  /** The state another editor of this text left (`onLeave`), with its undo. */
+  state?: unknown;
+  onLeave?(state: unknown): void;
+  /** The text now coming in was chosen by the person ("Take theirs"): undo goes back. */
+  chosen?(): boolean;
+}
+const FROM_OUTSIDE = "input.outside";
+
+const CRLF = "\r\n";
+/** Every line of the text ends as Windows writes it: then so do the lines of a saved one. */
+const windowsEnds = (text: string) => text.includes(CRLF) && !/\r(?!\n)|(?<!\r)\n/.test(text);
+/** Both kinds in one text, or a lone CR: only LF ends a line then, so every other character stays as it is. */
+const mixedEnds = (text: string) => text.includes("\r") && !windowsEnds(text);
+
 interface Props {
   text: string;
   /** The file's name, which says its colours and folds. */
@@ -124,25 +143,45 @@ interface Props {
   onView?(view: EditorView | undefined): void;
   /** Ctrl+F. */
   onFind?(): void;
+  typing?: Typing;
 }
 
-export function Editor({ text, name, lang, focusLine, focusKey, highlight, ink, extensions, onView, onFind }: Props) {
+export function Editor({ text, name, lang, focusLine, focusKey, highlight, ink, extensions, onView, onFind, typing }: Props) {
   const host = useRef<HTMLDivElement>(null);
   const view = useRef<EditorView | undefined>(undefined);
   const shown = useRef(text);
   const find = useRef(onFind);
   find.current = onFind;
+  const pen = useRef(typing);
+  pen.current = typing;
+  const writes = !!typing;
+  // Which line ends it has goes by the text from outside, not by what is typed: another kind of file is another page.
+  const ends = useRef<"windows" | "mixed" | "plain">(undefined);
+  if (ends.current === undefined || text !== shown.current) ends.current = windowsEnds(text) ? "windows" : mixedEnds(text) ? "mixed" : "plain";
+  const kind = ends.current;
+  /** The new text is what was just typed: nothing to bring on screen again. */
+  const own = useRef(false);
 
   useEffect(() => {
     const el = host.current!;
-    const v = new EditorView({
-      parent: el,
-      root: el.ownerDocument,
-      state: EditorState.create({
-        doc: text,
+    const windows = kind === "windows", whole = (s: EditorState) => (windows ? s.doc.toString().replace(/\n/g, CRLF) : s.doc.toString());
+    const config = {
         extensions: [
-          EditorState.readOnly.of(true),
-          EditorView.contentAttributes.of({ "aria-label": `${name || "File"}, read-only`, "aria-readonly": "true" }),
+          writes
+            ? [
+              EditorView.contentAttributes.of({ "aria-label": `${name || "File"}. Tab indents; Ctrl+M makes Tab move on instead` }),
+              kind === "mixed" ? EditorState.lineSeparator.of("\n") : [],
+              history(), indentOnInput(), bracketMatching(),
+              EditorView.updateListener.of((u) => {
+                // Text put in from outside is the parent's already.
+                if (u.docChanged && !u.transactions.some((t) => t.annotation(Transaction.userEvent) === FROM_OUTSIDE)) {
+                  own.current = true;
+                  pen.current?.onText((shown.current = whole(u.state)));
+                }
+              }),
+              keymap.of([{ key: "Mod-s", run: () => (pen.current?.onSave(), true), stopPropagation: true, preventDefault: true }, ...historyKeymap, indentWithTab]),
+            ]
+            : [EditorState.readOnly.of(true), EditorView.contentAttributes.of({ "aria-label": `${name || "File"}, read-only`, "aria-readonly": "true" })],
           keymap.of([{ key: "Mod-f", run: () => (find.current?.(), true), stopPropagation: true }, ...foldKeymap, ...defaultKeymap]),
           extensions ?? [],
           lineNumbers(),
@@ -158,8 +197,15 @@ export function Editor({ text, name, lang, focusLine, focusKey, highlight, ink, 
           languageOf(kindOf(name, lang, text)),
           theme,
         ],
-      }),
-    });
+    };
+    let state: EditorState | undefined;
+    try {
+      const left = writes && pen.current?.state ? EditorState.fromJSON(pen.current.state, config, { history: historyField }) : undefined;
+      if (left && whole(left) === text) state = left;
+    } catch {
+      // Without its undo, then.
+    }
+    const v = new EditorView({ parent: el, root: el.ownerDocument, state: state ?? EditorState.create({ ...config, doc: text }) });
     openSearchPanel(v);
     view.current = v;
     shown.current = text;
@@ -172,23 +218,31 @@ export function Editor({ text, name, lang, focusLine, focusKey, highlight, ink, 
     ro.observe(el);
     return () => {
       ro.disconnect();
+      if (writes) pen.current?.onLeave?.(v.state.toJSON({ history: historyField }));
       view.current = undefined;
       onView?.(undefined);
       v.destroy();
     };
     // The view is made again when it's another file or its kind changes; new text goes in below.
-  }, [name, lang]);
+  }, [name, lang, writes, kind]);
 
   useEffect(() => {
     const v = view.current;
     if (!v || shown.current === text) return;
     shown.current = text;
-    v.dispatch({ changes: { from: 0, to: v.state.doc.length, insert: text } });
+    // Only what differs is put in, so the place on screen and the cursor stay.
+    const was = v.state.doc.toString(), insert = v.state.toText(text), is = insert.toString(), most = Math.min(was.length, is.length);
+    let top = 0, end = 0;
+    while (top < most && was[top] === is[top]) top++;
+    while (end < most - top && was[was.length - 1 - end] === is[is.length - 1 - end]) end++;
+    // Someone else's change isn't the person's to undo; one they chose to take is.
+    v.dispatch({ changes: { from: top, to: was.length - end, insert: insert.slice(top, is.length - end) }, annotations: [Transaction.userEvent.of(FROM_OUTSIDE), Transaction.addToHistory.of(!!pen.current?.chosen?.())] });
   }, [text]);
 
   useEffect(() => {
-    const v = view.current;
-    if (!v) return;
+    const v = view.current, typed = own.current;
+    own.current = false;
+    if (!v || typed) return;
     v.dispatch({ effects: setMarks.of({ ...(focusLine !== undefined ? { hit: focusLine } : {}), ...(highlight ? { from: highlight[0], to: highlight[1] } : {}) }) });
     if (focusLine === undefined) return;
     const raf = requestAnimationFrame(() => view.current && showLine(view.current, focusLine + 1, false));

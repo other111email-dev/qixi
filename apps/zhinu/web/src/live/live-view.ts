@@ -14,6 +14,8 @@ export interface LiveSignal {
   pin: boolean;
   /** Drawn until the person picks: what the program uses, then the other nets with a name. */
   first: boolean;
+  /** Left out: V. A servo's arm is in degrees, and what turns an assembly has a torque and a current too (Q0066). */
+  unit?: Exclude<LiveTrace["unit"], "V">;
 }
 
 const plain = (net: string) => net.replace(/^\//, "");
@@ -32,10 +34,19 @@ export function signalsOf(s: LiveState, program: Pick<CodeProgram, "pins"> | und
   const taken = new Set(pins.flatMap((p) => (p.net ? [plain(p.net)] : [])));
   const nets = Object.keys(s.nets).filter((n) => !taken.has(plain(n))).map((name): LiveSignal => ({ name, net: name, pin: false, first: !unnamed(name) && !supply(name) }));
   nets.sort((a, b) => Number(b.first) - Number(a.first) || plain(a.name).localeCompare(plain(b.name), undefined, { numeric: true }));
-  return [...pins, ...nets];
+  const arms = Object.entries(s.parts).filter(([, p]) => p.servo?.angle !== undefined).map(([ref]): LiveSignal => ({ name: `angle(${ref})`, pin: false, first: true, unit: "deg" }));
+  const loaded = Object.entries(s.parts).filter(([, p]) => p.servo?.arm).map(([ref]) => ref);
+  if (!loaded.length) return [...pins, ...nets, ...arms];
+  // An arm with a load is what one looks at: where it is, what it asks for, what that draws.
+  const load = loaded.flatMap((ref): LiveSignal[] => [{ name: `torque(${ref})`, pin: false, first: true, unit: "N·mm" }, { name: `I(${ref})`, pin: false, first: true, unit: "A" }, { name: `command(${ref})`, pin: false, first: false, unit: "deg" }, { name: `supply(${ref})`, pin: false, first: false }]);
+  return [...[...pins, ...nets].map((x) => ({ ...x, first: false })), ...arms, ...load];
 }
 export const firstShown = (all: LiveSignal[]): string[] => all.filter((x) => x.first).sort((a, b) => Number(/^LED|_A$/i.test(plain(a.name))) - Number(/^LED|_A$/i.test(plain(b.name)))).slice(0, 3).map((x) => x.name);
-export const signalLabel = (x: LiveSignal): string => (x.pin ? (x.net ? `${x.name} · ${plain(x.net)}` : x.name) : plain(x.name));
+export const signalLabel = (x: LiveSignal): string => {
+  const of = /^(angle|torque|I|command|supply)\((.*)\)$/.exec(x.name);
+  return of ? `${of[2]} ${SERVO_WORDS[of[1]!]}` : x.pin ? (x.net ? `${x.name} · ${plain(x.net)}` : x.name) : plain(x.name);
+};
+const SERVO_WORDS: Record<string, string> = { angle: "arm", torque: "torque", I: "current", command: "asked for", supply: "supply" };
 
 /** The stretch "Simulate … here" takes: from the run's moment, moved back so that it ends within what has been run. */
 export function stretchAt(s: Pick<LiveState, "t" | "reached">, length = DETAIL_S): { from: number; to: number } | undefined {

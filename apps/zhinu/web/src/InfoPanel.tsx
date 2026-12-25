@@ -30,6 +30,8 @@ import { openDatasheet as openDatasheetTarget, openTab } from "./workbench/tabs.
 
 /** A part's simulation model (stand-ins, firmware, Verilog): its code loads when the section first opens. */
 const SimPartModel = lazyPanel(() => import("./sim/SimPartModel.tsx"), "SimPartModel");
+/** The resistance, inductance and capacitance of a net on the layout (D0535, add-on). */
+const ParasiticsCard = lazyPanel(() => import("./ParasiticsCard.tsx"), "ParasiticsCard", null);
 
 export interface Info {
   kind: "symbol" | "net" | "sheet" | "other";
@@ -298,6 +300,7 @@ export function InfoPanel({ info, project, cell, open, onToggle, onClose, settin
         <div key={l} className="muted info-line">{l}</div>
       ))}
       {info.kind === "net" && <PoweredNet project={project} net={info.title.replace(/^net /, "")} />}
+      {info.kind === "net" && z.has("parasitics") && <ParasiticsCard net={info.net ?? info.title.replace(/^net /, "")} />}
       {status.length > 0 && <div className="info-line info-status" role="status">{dotted(status)}</div>}
       {staleOpen && staleCount > 0 && <StaleList facts={staleFacts} project={project} />}
       {children}

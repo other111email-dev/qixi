@@ -61,6 +61,20 @@ export function kbInkHandlers(workspace: () => string | undefined, nodesOf?: Ink
     erased.set(key, s);
     while (erased.size > ACROSS_REMEMBER) erased.delete(erased.keys().next().value!);
   };
+  /**
+   * One write to a place's ink file at a time. Each reads the file, waits, and writes all of it back: two at once, and
+   * the later one put back what the earlier had changed (batch 46 item 1: ink that had followed its part was moved back
+   * by the write of the mark beside it, and a stroke drawn right after another could be lost).
+   */
+  const writing = new Map<string, Promise<unknown>>();
+  function inTurn<T>(space: string, write: () => Promise<T>): Promise<T> {
+    const k = `${workspace() ?? ""}\u0000${space}`;
+    const mine = (writing.get(k) ?? Promise.resolve()).then(write, write);
+    writing.set(k, mine);
+    const done = () => { if (writing.get(k) === mine) writing.delete(k); };
+    mine.then(done, done);
+    return mine;
+  }
   const root = () => {
     const w = workspace();
     if (!w) throw new Error("Ink and whiteboards with no cell open are kept in the knowledge base; this server has none");
@@ -565,5 +579,9 @@ export function kbInkHandlers(workspace: () => string | undefined, nodesOf?: Ink
       return { removed: true };
     },
   };
+  const { "kb.ink.put": put, "kb.ink.remove": remove, "kb.ink.through": through } = h;
+  h["kb.ink.put"] = (p, actor) => inTurn(p.space, () => put(p, actor));
+  h["kb.ink.remove"] = (p, actor) => inTurn(p.space, () => remove(p, actor));
+  h["kb.ink.through"] = (p, actor) => inTurn(p.space, () => through(p, actor));
   return h;
 }

@@ -9,6 +9,7 @@ import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import type { CommandDef } from "@qixi/workbench";
 import { deviationsOf, featureRefId, GENERAL_CLASSES, limitWords, parseTolerance, type SizeAnswer, sizeWords, toleranceProblem, type ToleranceValue, type Vec3 } from "@niulang/core";
 import { useFeatureCall } from "./features-panel.tsx";
+import { focusFirst } from "./focus-first.ts";
 import { useNiulang } from "./state.tsx";
 
 type S = ReturnType<typeof useNiulang>;
@@ -48,7 +49,7 @@ function valuesOf(z: SizeAnswer | undefined): Pick<Form, "mode" | "pm" | "upper"
   return t.upper === -t.lower ? { ...none, mode: "plusminus", pm: String(t.upper) } : { ...none, mode: "limits", upper: String(t.upper), lower: String(t.lower) };
 }
 
-const focusRow = () => requestAnimationFrame(() => requestAnimationFrame(() => { const b = document.querySelector<HTMLElement>("[data-testid=tolerance-form] input") ?? document.querySelector<HTMLElement>("[data-testid=tolerance-form] .chip.on"); b?.focus(); if (b instanceof HTMLInputElement) b.select(); }));
+const focusRow = () => focusFirst("[data-testid=tolerance-form] input", "[data-testid=tolerance-form] .chip.on");
 
 /** O, the strip, the hotkey index. Again: closes. `before`: leaves the other tools' rows. */
 export function startToleranceForm(s: S, before?: () => void): void {

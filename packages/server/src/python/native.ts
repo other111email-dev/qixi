@@ -4,9 +4,9 @@
  *
  * Containment, without asking, where the computer allows it (Ben, 2026-12-08:
  * "is it possible just make small sandbox for it to run stuff?"):
- * - Linux with bubblewrap: no network (every namespace unshared), the system
- *   read-only, the home folder, /tmp and /run/user hidden (only Python's own
- *   folders and this one are shown back, read-only).
+ * - Linux with bubblewrap: no network (every namespace unshared), and only the
+ *   system's programs and libraries, Python's own folders and this one are
+ *   there, read-only (fence.ts).
  * - Linux without bubblewrap but with user namespaces: `unshare -rn` (no
  *   network); files are guarded by the worker's audit hook only, which a script
  *   can switch off, so agents' scripts don't run here (runner.ts `strong`).
@@ -19,8 +19,9 @@
 import { spawnSync } from "node:child_process";
 import { existsSync, realpathSync, statSync } from "node:fs";
 import { homedir, platform } from "node:os";
-import { delimiter, dirname, join } from "node:path";
+import { delimiter, dirname, isAbsolute, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { fenceArgs } from "../fence.ts";
 
 export const PYTHON_DIR = dirname(fileURLToPath(import.meta.url));
 
@@ -139,19 +140,13 @@ const real = (p: string) => {
 
 /**
  * The command that runs `argv` (a program and its arguments) contained.
- * `show`: folders to show back read-only (Python's own, this folder, Node's
+ * `show`: folders to show read-only (Python's own, this folder, Node's
  * for Pyodide); `how`: the containment to use.
  */
 export function containedCommand(argv: string[], show: string[], how: Containment): { cmd: string; args: string[] } {
   const shown = [...new Set(show.map(real).filter((p): p is string => !!p))];
   if (how === "bubblewrap") {
-    // /run and /var/run too (D0503 review fix 5): docker.sock, the system D-Bus and snapd's socket live there.
-    const hide = [homedir(), "/tmp", "/var/tmp", "/run", "/var/run", "/media", "/mnt"].map(real).filter((p): p is string => !!p && p !== "/");
-    const args = ["--ro-bind", "/", "/", "--dev", "/dev", "--proc", "/proc"];
-    for (const h of [...new Set(hide)]) args.push("--tmpfs", h);
-    for (const s of shown) if (hide.some((h) => s === h || s.startsWith(`${h}/`))) args.push("--ro-bind", s, s);
-    args.push("--unshare-all", "--die-with-parent", "--new-session", "--chdir", "/", ...argv);
-    return { cmd: "bwrap", args };
+    return { cmd: "bwrap", args: [...fenceArgs({ reads: [...shown, ...show], chdir: "/" }), ...argv] };
   }
   if (how === "unshare") return { cmd: "unshare", args: ["-rn", ...argv] };
   if (how === "sandbox-exec") {
@@ -164,6 +159,8 @@ export function containedCommand(argv: string[], show: string[], how: Containmen
 
 /** The worker command for a Python: its folders shown, the memory cap given. */
 export function nativeWorkerCommand(py: NativePython, opts: { memoryMb: number; how: Containment }): { cmd: string; args: string[] } {
-  const argv = [py.path, "-I", "-B", "-u", join(PYTHON_DIR, "worker.py"), "--mem", String(opts.memoryMb), "--dir", PYTHON_DIR];
-  return containedCommand(argv, [...py.dirs, dirname(py.path), PYTHON_DIR], opts.how);
+  // "python3", as Settings may have it: found here, since the fence shows only the folder it is really in.
+  const path = isAbsolute(py.path) ? py.path : (onPath(py.path) ?? py.path);
+  const argv = [path, "-I", "-B", "-u", join(PYTHON_DIR, "worker.py"), "--mem", String(opts.memoryMb), "--dir", PYTHON_DIR];
+  return containedCommand(argv, [...py.dirs, dirname(path), PYTHON_DIR], opts.how);
 }
