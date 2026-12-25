@@ -209,7 +209,7 @@ export class WiredScene {
 
   /** What is under a point of the page: a hole, a leg, a socket or a plug's contact before the part they are on. */
   hitAt(clientX: number, clientY: number, /** What is further away than this is behind something else (mm). */ before = Infinity): WiredHit | undefined {
-    const h = this.viewer.rayAt(clientX, clientY).intersectObject(this.root, true).find((x) => x.object.userData["wired"]);
+    const h = this.viewer.rayAt(clientX, clientY).intersectObject(this.root, true).find((x) => { const w = x.object.userData["wired"] as WiredHit | undefined; return w && !(w.kind === "part" && this.away.has(w.ref)); });
     if (h && h.distance > before) return undefined;
     const hit = h?.object.userData["wired"] as WiredHit | undefined;
     if (hit?.kind !== "part" || hit.input) return hit;
@@ -258,6 +258,13 @@ export class WiredScene {
   holds(ref: string): boolean {
     return !!this.parts.get(ref)?.held;
   }
+  /** The assembly's own parts whose moving bodies the window hides: not drawn here either, nor picked. */
+  hideHeld(refs: readonly string[]): void {
+    this.away = new Set(refs.filter((r) => this.holds(r)));
+    for (const [ref, p] of this.parts) if (p.held) for (const m of p.movers) m.pivot.visible = !this.away.has(ref);
+    this.viewer.render();
+  }
+  private away = new Set<string>();
   /** The bodies of the assembly's own parts that are drawn here, by part. */
   drawsOf(): { ref: string; body: string }[] {
     return [...this.parts].flatMap(([ref, p]) => (p.held?.drawn ? p.movers.map((m) => ({ ref, body: m.def.body })) : []));

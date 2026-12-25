@@ -11,8 +11,9 @@ import { clockAmpBoard, fillZones, gf180DemoLayout, orderKeyBetween, orderKeysBe
 import { JSONL_FORMATS, jsonlSpecFor, mergeJsonl, readJsonl } from "@zhinu/kb";
 import { afterAll, describe, expect, it } from "vitest";
 import {
-  appendLayoutHistory, hasLayout, layoutProposalsPath, projectLayoutFromHeader, projectLayoutToHeader, readLayoutHistory, readLayoutPath, readLayoutProposals, readLayoutView, writeLayoutProposals, writeLayoutView,
+  appendLayoutHistory, hasLayout, layoutProposalsPath, projectLayoutFromHeader, projectLayoutToHeader, readLayoutHistory, readLayoutPath, readLayoutPathPours, readLayoutProposals, readLayoutView, writeLayoutProposals, writeLayoutView,
 } from "./layout-store.ts";
+import { poursForFab } from "./pour-state.ts";
 
 const tmps: string[] = [];
 const tmp = () => {
@@ -183,6 +184,26 @@ describe("layout.jsonl (D0483)", () => {
       writeLayoutView(view, r.db!);
     }
     expect(() => readLayoutPath(view)).toThrow(/copper would be missing.*Zone 2/s);
+  });
+
+  it("a pour filled while reading makes old the one that kept clear of what was there before (batch 47 item 4)", () => {
+    const view = join(tmp(), "views", "layout"), fills = join(view, "derived", "fills.json");
+    const db = filledBoard(), zones = topCell(db).zones!, gnd = zones[0]!;
+    const xs = gnd.outline!.map((p) => p.x), ys = gnd.outline!.map((p) => p.y);
+    const at = (v: number[], f: number) => Math.round(Math.min(...v) + f * (Math.max(...v) - Math.min(...v)));
+    const [x0, x1, y0, y1] = [at(xs, 0.3), at(xs, 0.7), at(ys, 0.3), at(ys, 0.7)];
+    // VCC, above GND and inside it, couldn't be filled when GND was: GND runs all over it, and only GND was kept.
+    zones.push({ id: "zvcc", net: "VCC", layers: [...gnd.layers], fills: [], priority: (gnd.priority ?? 0) + 1, outline: [{ x: x0, y: y0 }, { x: x1, y: y0 }, { x: x1, y: y1 }, { x: x0, y: y1 }] });
+    writeLayoutView(view, db, { pours: (d) => Object.fromEntries(topCell(d).zones!.map((z) => [z.id!, z.id === "zvcc" ? "failed" as const : "current" as const])) });
+    const f = JSON.parse(read(fills));
+    writeFileSync(fills, JSON.stringify({ ...f, fills: Object.fromEntries(Object.entries(f.fills).filter(([k]) => !k.startsWith("zvcc:"))) }));
+    // Now it fills.
+    for (let k = 0; k < 2; k++) {
+      const r = readLayoutPathPours(view), z = topCell(r.db).zones!;
+      expect(z.at(-1)!.fills.length).toBeGreaterThan(0);
+      expect(r.pours).toMatchObject({ zvcc: "read", [z[0]!.id!]: "old" });
+      expect(() => poursForFab(r.db, r.pours)).toThrow(/Zone 1 .*older than the layout/);
+    }
   });
 
   it("library footprints nobody changed live in the cache; anything else is a cell line in the file (review: lost on clone)", () => {

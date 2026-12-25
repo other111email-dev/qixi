@@ -26,8 +26,11 @@ const set = (next: ReadonlyMap<string, string>) => {
 };
 
 /** What a patch sets: a window layout per app and cell, as saving one cell's says nothing of another's. */
-const keysOf = (prefs: object) => Object.entries(prefs).flatMap(([k, v]) =>
-  QUIET.has(k) ? [] : k === "dockLayouts" && v ? Object.entries(v as object).flatMap(([app, cells]) => Object.keys((cells as object | null) ?? {}).map((c) => `${k}:${app}:${c}`)) : [k]);
+const keysOf = (prefs: object) => Object.entries(prefs).flatMap(([k, v]) => {
+  if (QUIET.has(k)) return [];
+  const layouts = k === "dockLayouts" ? Object.entries((v as object | null) ?? {}).flatMap(([app, cells]) => Object.keys((cells as object | null) ?? {}).map((c) => `${k}:${app}:${c}`)) : [];
+  return layouts.length ? layouts : [k];
+});
 
 /** Around every `prefs.set`: the answer, or undefined when it failed (then it is said). */
 export async function savingPrefs<R>(prefs: object, answer: Promise<R> | undefined): Promise<R | undefined> {
@@ -48,7 +51,8 @@ export const useNotSaved = (): string | undefined => useSyncExternalStore((f) =>
 /** Words that were refused when their box was gone (its window closed, another cell opened): said until the person closes the line. */
 let lost: readonly string[] = [];
 export const lostWords = (text: string, why: string): void => {
-  lost = [...lost, `Not saved: “${text}”. ${why}`];
+  if (!text.trim()) return;
+  lost = [...lost, `Not saved: “${text.trim()}”. ${why}`];
   listeners.forEach((f) => f());
 };
 export const closeLostWords = (line: string): void => {

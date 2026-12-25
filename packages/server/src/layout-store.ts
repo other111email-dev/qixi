@@ -28,7 +28,7 @@ import {
 import { CHAT_LAYOUT_PROPOSALS_DIR, KB_CONFIG_PATH, readHistory, type HistoryEntry } from "@zhinu/kb";
 import { relKey, appendHistoryFile, cellIdentity, findCellByRef, readJsonlFile, setLayoutFootprintSource, writeJsonlFile } from "@zhinu/kb-host";
 import { kicadFootprintReader } from "./export.ts";
-import type { PourStates } from "./pour-state.ts";
+import { poursAfterReading, type PourStates } from "./pour-state.ts";
 import { importKicadLayout, writeStarterPcb } from "@zhinu/kicad-io";
 
 /** The old (v7) files. */
@@ -267,9 +267,8 @@ export function readLayoutView(viewDir: string, opts: { source?: CellSource; ref
         // A zone that couldn't be filled isn't kept as one without copper: the next reading tries again.
         const failed = new Set(r.failed.map((f) => zoneFillKey(topZones(db)[f.index]!)));
         couldntFill.set(viewDir, failed);
-        const no = new Set(r.failed.map((f) => f.index));
         // Only the technology's rules are known here, not the knowledge's or a KiCad project's: "read", not "current".
-        pours = { ...pours, ...Object.fromEntries(idx.flatMap((i) => (no.has(i) ? [[topZones(db)[i]!.id!, "failed" as const]] : refilled.has(i) ? [[topZones(db)[i]!.id!, "read" as const]] : []))) };
+        pours = poursAfterReading(db, pours, refilled, new Set(r.failed.map((f) => f.index)));
         writeCaches(viewDir, withoutFailed(viewDir, fillsOf(db)), [...cells.values()], pours);
       } catch (e) {
         notes.push(`couldn't refill the zones: ${(e as Error).message}`);

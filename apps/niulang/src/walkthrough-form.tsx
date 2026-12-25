@@ -192,7 +192,7 @@ function Words({ value, label, placeholder, long, onSave }: { value: string; lab
   useEffect(() => { if (!typed.current && (!box.current || box.current.ownerDocument.activeElement !== box.current)) setText(value); }, [value]);
   const skip = useRef(false);
   const typed = useRef(false);
-  const answer = useAnswer();
+  const answer = useAnswer(text);
   const latest = useRef(value);
   latest.current = value;
   const save = async () => {
@@ -201,7 +201,7 @@ function Words({ value, label, placeholder, long, onSave }: { value: string; lab
     if (answer.waiting) return;
     if (esc || !typed.current || t === value) { typed.current = false; answer.clear(); return setText(value); }
     // Then what is stored: as Qixi wrote it, or somebody's newer words.
-    if (await answer.send(() => onSave(t), t)) { typed.current = false; setText(latest.current); }
+    if (await answer.send(() => onSave(t))) { typed.current = false; setText(latest.current); }
   };
   const props = {
     className: `field-input${long ? " nl-walk-text" : " nl-walk-line"}`, value: text, "aria-label": label, placeholder, readOnly: answer.waiting,

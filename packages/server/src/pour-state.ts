@@ -59,6 +59,12 @@ function geometryPrint(db: Layout): string {
   prints.set(db, (p = h.digest("hex")));
   return p;
 }
+/** Whether the filler looks at `o`'s fill when it fills `z`. */
+function looksAt(db: Layout, z: LayoutZone, index: number, o: LayoutZone, i: number): boolean {
+  if (i === index || o.keepout) return false;
+  const on = zoneLayers(db, z);
+  return zoneLayers(db, o).some((l) => on.includes(l)) && ((o.net ?? null) === (z.net ?? null) || pourHigher(o, i, z, index));
+}
 const fillPrint = (z: LayoutZone): string => (z.fills.length ? once(z.fills, (f) => f.map((x) => [x.layer, x.points.map((p) => [p.x, p.y])])) : "");
 /**
  * The layout's copper, one zone's own fill, and the fills the filler looked at for it (pour.ts): pours above it of other
@@ -66,11 +72,7 @@ const fillPrint = (z: LayoutZone): string => (z.fills.length ? once(z.fills, (f)
  * filled again and comes out different, this one is old.
  */
 function zonePrint(db: Layout, z: LayoutZone, index: number): string {
-  const on = new Set(zoneLayers(db, z));
-  const others = (topCell(db).zones ?? []).flatMap((o, i) => {
-    if (i === index || o.keepout || !zoneLayers(db, o).some((l) => on.has(l))) return [];
-    return (o.net ?? null) === (z.net ?? null) || pourHigher(o, i, z, index) ? [`${zoneKey(o, i)}=${fillPrint(o)}`] : [];
-  });
+  const others = (topCell(db).zones ?? []).flatMap((o, i) => (looksAt(db, z, index, o, i) ? [`${zoneKey(o, i)}=${fillPrint(o)}`] : []));
   return `${geometryPrint(db)}:${fillPrint(z)}${others.length ? `:${sha1(others.sort().join("\n"))}` : ""}`;
 }
 
@@ -128,6 +130,21 @@ export function poursFilled(designId: string, db: Layout, filled: Iterable<numbe
     k.failed.delete(zoneKey(zones[i], i));
   }
   for (const i of failed) if (zones[i]) k.failed.add(zoneKey(zones[i], i));
+}
+
+/**
+ * How the pours stand after some of them were filled while the layout was read: these are `read`, and one that looks at
+ * them is old, as its kept copper was made without theirs (a higher pour that couldn't be filled before, say).
+ */
+export function poursAfterReading(db: Layout, states: PourStates, filled: ReadonlySet<number>, failed: ReadonlySet<number>): PourStates {
+  const zones = topCell(db).zones ?? [], out = { ...states };
+  zones.forEach((z, i) => {
+    const key = zoneKey(z, i);
+    if (failed.has(i)) out[key] = "failed";
+    else if (filled.has(i)) out[key] = "read";
+    else if ((out[key] === "current" || out[key] === "read") && [...filled].some((f) => looksAt(db, z, i, zones[f]!, f))) out[key] = "old";
+  });
+  return out;
 }
 
 /** How the open cell's pours stand. */

@@ -9,7 +9,7 @@
  * Pictures (light and dark) with B47_SHOTS=<folder>.
  */
 import { type ChildProcess, spawn } from "node:child_process";
-import { closeSync, copyFileSync, mkdirSync, mkdtempSync, openSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { closeSync, copyFileSync, mkdirSync, mkdtempSync, openSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, type Page, test } from "@playwright/test";
@@ -17,7 +17,7 @@ import { type Anchor, connectSession } from "@zhinu/core";
 
 type XY = { x: number; y: number };
 type W = {
-  __niulangWired: { scene: { screenOf(ref: string, body?: string): XY | undefined; screenOfPoint(ref: string, point: string): XY | undefined; spotsLit(): number; drawsOf(): { ref: string }[]; arms(): Record<string, number> } };
+  __niulangWired: { viewer: { project(p: number[]): XY; depthAt(x: number, y: number): number | undefined }; scene: { screenOf(ref: string, body?: string): XY | undefined; screenOfPoint(ref: string, point: string): XY | undefined; spotsLit(): number; drawsOf(): { ref: string }[]; arms(): Record<string, number> } };
   niulangTest: { pose(i: string): { rotate: number[] } | undefined };
 };
 const ROOT = join(import.meta.dirname, "../../.."), SHOTS = process.env.B47_SHOTS;
@@ -103,7 +103,7 @@ test("one picture, one servo, one Play: the potentiometer on the breadboard move
   await expect(page.getByTestId("run-row")).toHaveCount(1);
   await c.call("live.do", { do: "stop" });
   await expect.poll(() => turned(page, arm)).toBeLessThan(0.01);
-  await page.getByTestId("motion-link").getByRole("button", { name: "Close" }).click();
+  await page.locator(".nl-strength-close").click(); // the Close of Motion's own rows; the card with the other one makes way for them
 
   // Moved as one piece, and kept.
   const was = await at("RV1");
@@ -114,6 +114,36 @@ test("one picture, one servo, one Play: the potentiometer on the breadboard move
   await expect(form).toHaveCount(0);
   await expect.poll(async () => { const now = await at("RV1"); return Math.hypot(now.x - was.x, now.y - was.y); }).toBeGreaterThan(8);
   expect(JSON.parse(readFileSync(join(dir, "kb/projects/knob-arm/knob-arm/views/breadboard/place.json"), "utf8"))).toMatchObject({ schemaVersion: 1, saved: { by: { id: "Ben" } } });
+
+  // A click on the arm is the assembly's own: what the person has selected elsewhere stays.
+  const rv1 = (await c.call("wiring.get", {})).parts.find((p) => p.ref === "RV1")!, pin2 = { type: "pin", id: rv1.symbol!.uuid, pin: "2", path: rv1.symbol!.path } as Anchor;
+  await c.call("selection.set", { origin: "schematic", anchors: [pin2], board: [] });
+  await expect.poll(() => page.evaluate(() => (window as unknown as W).__niulangWired.scene.spotsLit())).toBe(2);
+  const onArm = await page.evaluate(() => (window as unknown as W).__niulangWired.viewer.project([20, -18, 88]));
+  await page.mouse.click(box.x + onArm.x, box.y + onArm.y);
+  await page.waitForTimeout(500);
+  expect((await c.call("selection.get", {}))?.anchors).toMatchObject([{ type: "pin", pin: "2" }]);
+
+  // Without a program it can still be moved and taken out; and a place that is refused says why.
+  const servoCell = join(dir, "kb/projects/knob-arm/knob-arm-servo/views/3d/connect.json"), away = (f: string) => renameSync(f, `${f}.away`), back = (f: string) => renameSync(`${f}.away`, f);
+  away(code);
+  await page.goto(`${URL_}/niulang/?item=knob-arm`);
+  const move = page.getByRole("button", { name: "Breadboard…" });
+  await expect(move).toBeVisible({ timeout: 90_000 });
+  await expect(page.getByTestId("run-row")).toHaveCount(0);
+  await move.click();
+  await page.getByRole("button", { name: "Take it out" }).click();
+  await page.getByRole("button", { name: "Stand its breadboard here…" }).click();
+  away(servoCell);
+  await page.getByRole("combobox", { name: "Which part M1 is" }).selectOption({ label: "Servo" });
+  await page.getByTestId("breadboard-place").getByRole("button", { name: "Save" }).click();
+  await expect(page.getByTestId("breadboard-says")).toContainText("Servo doesn't say where its wires go");
+  await shots(page, "refused");
+  back(servoCell);
+  await page.getByTestId("breadboard-place").getByRole("button", { name: "Save" }).click();
+  await expect(move).toBeVisible();
+  await expect(page.getByTestId("breadboard-says")).toHaveCount(0);
+  back(code);
 
   // ---------- 1: the breadboard alone, its holes and legs ----------
   await page.goto(`${URL_}/niulang/?item=knob-arm&view=breadboard`);

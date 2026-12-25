@@ -303,16 +303,16 @@ function Talk({ res, client, where, follow, refresh }: { res: WikiResult; client
   const [text, setText] = useState("");
   const [record, setRecord] = useState("");
   const [reply, setReply] = useState<Record<string, string>>({});
-  const answer = useAnswer();
   /** The box the last answer is about: a topic's reply, or "" the new topic's. */
   const [box, setBox] = useState("");
+  const answer = useAnswer(box ? (reply[box] ?? "") : text);
   const posts = res.talk ?? [];
   // A box empties when what was in it is posted, not before (batch 47 item 7).
   const post = async (params: { text: string; topic?: string; record?: string; resolves?: boolean }) => {
     if (!client || answer.waiting) return;
     const at = params.topic ?? "";
     setBox(at);
-    if (!await answer.send(() => client.call("knowledge.talk", { ...where, page: res.page.key, ...params }), params.text)) return;
+    if (!await answer.send(() => client.call("knowledge.talk", { ...where, page: res.page.key, ...params }))) return;
     if (at) setReply((r) => ({ ...r, [at]: "" }));
     else setText("");
     refresh();

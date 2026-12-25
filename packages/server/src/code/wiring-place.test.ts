@@ -1,5 +1,5 @@
 /** Where a cell's breadboard stands in its own assembly, and which part of it the servo is (batch 47 item 3): `wiring.place` over the shipped example Knob arm. */
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { type Actor, computeNetlist } from "@zhinu/core";
@@ -68,7 +68,11 @@ test("a servo that is gone from the assembly is drawn beside the breadboard, and
   writeFileSync(file(), good.replace('"schemaVersion": 1', '"schemaVersion": 2'));
   expect(h["wiring.get"]({}, ben)).toMatchObject({ notes: expect.arrayContaining([expect.stringMatching(/written by a newer Qixi/)]) });
   expect(() => place(null)).toThrow(/newer Qixi/);
-  writeFileSync(file(), good);
+  // One that can't be read is kept beside the new one.
+  writeFileSync(file(), "not json");
+  expect(place({ at: shipped.at, turn: 0, parts: { M1: servo } }).place).toMatchObject({ parts: { M1: { instance: servo } } });
+  const beside = readdirSync(join(file(), "..")).filter((n) => n.startsWith("place.unread-"));
+  expect(beside.map((n) => readFileSync(join(file(), "..", n), "utf8"))).toEqual(["not json"]);
   expect(place(null).place).toBeUndefined();
   expect(existsSync(file())).toBe(false);
 });

@@ -10,6 +10,7 @@
  */
 import { bbox, type KbWhiteboard, whiteboardFileName, type Pt, type SketchShape, type Stroke, type StrokeAuthor, strokeOutline } from "@zhinu/core";
 import type { WhiteboardStore } from "../adapters.ts";
+import { shapeNow, withWords } from "./shape-words.ts";
 
 const newId = () => globalThis.crypto?.randomUUID?.() ?? `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
 
@@ -33,6 +34,8 @@ export interface WhiteboardEditor {
   remove(id: string): Promise<void>;
   /** Add or replace shapes (by id). */
   put(id: string, shapes: SketchShape[]): Promise<void>;
+  /** Change only a shape's words, on the shape as it is by then; `fresh`: make it if it isn't there, else it was deleted and this rejects. */
+  words(id: string, shape: SketchShape, text: string, fresh?: boolean): Promise<void>;
   /** Move shapes by (dx, dy) whiteboard units; links follow their blocks. */
   move(id: string, ids: string[], dx: number, dy: number): Promise<void>;
   removeShapes(id: string, ids: string[]): Promise<void>;
@@ -45,10 +48,25 @@ export interface WhiteboardEditor {
   eraseStrokes(id: string, ids: string[]): Promise<void>;
 }
 
+/** Per store and whiteboard, the last change asked for: a change reads the whole whiteboard and writes it whole, so each takes its turn. */
+const turns = new WeakMap<WhiteboardStore, Map<string, Promise<unknown>>>();
+function inTurn<R>(store: WhiteboardStore, id: string, f: () => Promise<R>): Promise<R> {
+  const last = turns.get(store) ?? new Map<string, Promise<unknown>>();
+  turns.set(store, last);
+  const run = (last.get(id) ?? Promise.resolve()).then(f);
+  last.set(id, run.catch(() => undefined));
+  return run;
+}
+
 export function whiteboardEditor(store: WhiteboardStore, by: StrokeAuthor): WhiteboardEditor {
   /** Change one board and save it whole. */
-  const edit = async (id: string, f: (b: KbWhiteboard) => KbWhiteboard) => store.put(f(await store.get(id)));
+  const edit = async (id: string, f: (b: KbWhiteboard) => KbWhiteboard) => inTurn(store, id, async () => store.put(f(await store.get(id))));
   const typed = { strokes: [] as string[], source: "typed" as const, by };
+  /** Shapes added, or put in the place of those with their ids. */
+  const placed = (b: KbWhiteboard, shapes: SketchShape[]): KbWhiteboard => {
+    const byId = new Map(shapes.map((s) => [s.id, { ...s, by: s.by ?? by }]));
+    return { ...b, shapes: [...b.shapes.map((s) => byId.get(s.id) ?? s), ...[...byId.values()].filter((s) => !b.shapes.some((x) => x.id === s.id))] };
+  };
   return {
     async create(name) {
       const list = await store.list();
@@ -57,13 +75,10 @@ export function whiteboardEditor(store: WhiteboardStore, by: StrokeAuthor): Whit
       await store.put({ id, name: name?.trim() || freeName(list.filter((b) => !b.group).map((b) => b.name)), strokes: [], shapes: [] });
       return id;
     },
-    rename: (id, name) => store.rename(id, name.trim()),
-    remove: (id) => store.remove(id),
-    put: (id, shapes) =>
-      edit(id, (b) => {
-        const byId = new Map(shapes.map((s) => [s.id, { ...s, by: s.by ?? by }]));
-        return { ...b, shapes: [...b.shapes.map((s) => byId.get(s.id) ?? s), ...[...byId.values()].filter((s) => !b.shapes.some((x) => x.id === s.id))] };
-      }),
+    rename: (id, name) => inTurn(store, id, () => store.rename(id, name.trim())),
+    remove: (id) => inTurn(store, id, () => store.remove(id)),
+    put: (id, shapes) => edit(id, (b) => placed(b, shapes)),
+    words: (id, shape, text, fresh) => edit(id, (b) => placed(b, [withWords(shapeNow(b.shapes, shape, fresh), text)])),
     move: (id, ids, dx, dy) =>
       edit(id, (b) => ({ ...b, shapes: b.shapes.map((s) => (ids.includes(s.id) ? moved(s, dx, dy) : s)) })),
     removeShapes: (id, ids) =>

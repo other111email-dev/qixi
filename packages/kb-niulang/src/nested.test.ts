@@ -42,8 +42,8 @@ describe("drive limits kept inside sub-assemblies", () => {
   const boxOf = (n: number, turn = 0) => asm("box", Array.from({ length: n }, (_, i) => [`kn${i}`, "knob", empty("knob"), z(0, [30 * i, 0, 0]), ...(turn ? [{ shaft: z(turn) }] : [])] as [string, string, object, Transform]));
   const machine = (place: Transform) => asm("machine", [["b", "box", empty("box"), place]]);
   /** As handlers.ts has it: what a cell stores, by its own drive's numbers. */
-  const ctxOf = (box: AssemblyView, stored: Record<string, Record<string, { min: number; max: number }>>, asked: string[] = []) => {
-    const base = { sub: async (c: string) => (c === "box" ? box : knob()), mates: async (c: string) => (c === "knob" ? own : []) };
+  const ctxOf = (box: AssemblyView, stored: Record<string, Record<string, { min: number; max: number }>>, asked: string[] = [], mates = own) => {
+    const base = { sub: async (c: string) => (c === "box" ? box : knob()), mates: async (c: string) => (c === "knob" ? mates : []) };
     return { ...base, limits: async (c: string): Promise<KeptLimits> => { asked.push(c); const n = await nestedAssembly(base, await base.sub(c)); return keptLimits(stored[c] ?? {}, n.view, [...(await base.mates(c)), ...n.mates]); } };
   };
   /** The limits a drive of the shaft gets, as places of the shaft against its case (°), so that signs can't hide. */
@@ -67,6 +67,17 @@ describe("drive limits kept inside sub-assemblies", () => {
     for (const at of places) expect(await ends(boxOf(1), both, at)).toEqual([-20, 20]);
     const n = await nestedAssembly(ctxOf(boxOf(1), both), machine(z(0)));
     expect(n.limits.free).toHaveLength(1);
+  });
+
+  it("a mate of the knob whose face is gone: its stops are left out and said, and the machine still opens", async () => {
+    const gone = { id: "lost", kind: "mate", mate: "coincident", title: "lost", state: "kept", a: end("shaft", "gone"), b: end("case", "face") } as unknown as Mate;
+    const c = ctxOf(boxOf(2), { knob: { "free:shaft:0": { min: -10, max: 100 }, "mate:sits": { min: 0, max: 2 } } }, [], [...own, gone]);
+    const n = await nestedAssembly(c, machine(z(0)));
+    expect(n.view.instances.map((i) => i.id)).toContain("b/kn1/shaft");
+    expect(n.limits.free).toEqual([]);
+    expect(n.limits.mates).toEqual({ "mate:b/kn0/sits": { min: 0, max: 2 }, "mate:b/kn1/sits": { min: 0, max: 2 } });
+    expect(n.problems.filter((x) => x.includes("drive limits aren't used"))).toEqual([expect.stringMatching(/^knob: .*gone/)]);
+    expect(makeDriver(n.view, n.mates, { instance: "b/kn0/shaft" }).start.holds).toBe(true);
   });
 
   it("many turned knobs of one cell cost that cell's one solve", async () => {

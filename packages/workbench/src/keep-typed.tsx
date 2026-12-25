@@ -36,31 +36,36 @@ export interface Answer {
   why: string | undefined;
   /** Sent, no answer yet: the box takes no typing (it would be lost when it closes). */
   waiting: boolean;
-  /** True when the answer is yes. A second call while one waits (Enter, then the box is left) does nothing and is false. `words`: what the box holds. */
-  send(f: () => Promise<unknown>, words: string): Promise<boolean>;
+  /** True when the answer is yes. A second call while one waits (Enter, then the box is left) does nothing and is false. */
+  send(f: () => Promise<unknown>): Promise<boolean>;
+  /** The person took the words back: nothing to say of them. */
   clear(): void;
 }
 
-export function useAnswer(): Answer {
+/** `words`: what the box holds now, to say if it goes with them refused. */
+export function useAnswer(words: string): Answer {
   const [why, setWhy] = useState<string>();
   const [waiting, setWaiting] = useState(false);
   const busy = useRef(false);
   const kept = useRefusedWords();
+  const now = useRef(words);
+  now.current = words;
+  useEffect(() => { if (why) kept.refused("", words, why); }, [words]);
   return {
     why,
     waiting,
     clear: () => (kept.settled(""), setWhy(undefined)),
-    async send(f, words) {
+    async send(f) {
       if (busy.current) return false;
       busy.current = true;
+      kept.settled("");
       setWaiting(true);
       try {
         await f();
-        kept.settled("");
         setWhy(undefined);
         return true;
       } catch (e) {
-        kept.refused("", words, plainError(e));
+        kept.refused("", now.current, plainError(e));
         setWhy(plainError(e));
         return false;
       } finally {
@@ -74,20 +79,24 @@ export function useAnswer(): Answer {
 /**
  * The box open on a drawing with several pages (a whiteboard): one per page, so turning to another page neither shows it
  * there nor loses it. `open(undefined)` closes it. While it waits another may open (boxes.ts): only a box that isn't
- * `waiting` is being typed in. Its `key` is the element's, so each box takes the focus as it opens.
+ * `waiting` is being typed in. `about`: what a box is for; one thing has one box. Its `key` is the element's, so each box takes the focus as it opens.
  */
-export function useBox<T extends object>(page: string | undefined): { box: (T & Kept) | undefined; open(b: (T & Kept) | undefined): void; send(f: () => Promise<unknown>, words: string): Promise<void> } {
+export function useBox<T extends { text: string }>(page: string | undefined, about: (b: T) => string | undefined): { box: (T & Kept) | undefined; open(b: (T & Kept) | undefined): void; send(f: () => Promise<unknown>): Promise<void> } {
   const [, draw] = useState(0);
   const kept = useRefusedWords();
   const all = useRef<ReturnType<typeof boxes<T>>>(undefined);
-  all.current ??= boxes<T>(kept, () => draw((n) => n + 1));
+  all.current ??= boxes<T>(about, kept, () => draw((n) => n + 1));
   const b = all.current, box = page === undefined ? undefined : b.shown(page);
   return {
     box,
     open: (x) => { if (page !== undefined) b.open(page, x); },
-    send: async (f, words) => { if (page !== undefined && box) await b.send(page, box, f, words); },
+    send: async (f) => { if (page !== undefined && box) await b.send(page, box, f); },
   };
 }
+
+/** A box opened again by a refusal doesn't take the keys from another one the person is in (the chat, say). */
+export const takesFocus = (why: string | undefined, doc: Document | undefined): boolean =>
+  !why || !doc?.activeElement?.matches("input:not(.whiteboard-edit, .whiteboard-ink-edit), textarea:not(.whiteboard-edit), select, [contenteditable]");
 
 /** Beside a box that kept its words: why. `at`: over a drawing, by the box's top-left corner; `under`: the box's height, for one too near the top. */
 export function Refused({ why, at, under = 36, fixed }: { why: string | undefined; at?: { x: number; y: number }; under?: number; fixed?: boolean }) {

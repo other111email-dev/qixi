@@ -25,6 +25,7 @@ import { cannotPlay, type Change, newer, sameBuild, wrongWith } from "./change.t
 import { joinCell, schematicOf, type Z } from "./open.ts";
 import { readShapes } from "./library.ts";
 import { poseOfRun, startOf } from "../arm-pose.ts";
+import { leaveExploded } from "../forms.tsx";
 import { motionNow, useMotion } from "../motion-open.tsx";
 import { PlaceForm } from "./PlaceForm.tsx";
 import { inputOf, type Stand, type WiredHit, WiredScene } from "./scene.ts";
@@ -38,6 +39,8 @@ const REJOIN_MS = 2000;
 const WORDS_MS = 150;
 const NOTHING: WiringView = { wiring: { schemaVersion: 2, parts: [], wires: [] }, kept: false, parts: [], notes: [] };
 
+/** The same picks, however their fields are ordered. */
+const sameAnchors = (a: readonly Anchor[], b: readonly Anchor[]) => { const k = (x: readonly Anchor[]) => JSON.stringify(x.map((y) => Object.entries(y).sort(([m], [n]) => (m < n ? -1 : 1)))); return k(a) === k(b); };
 const words = (e: unknown) => (e instanceof Error ? e.message : String(e));
 const volts = (v: number) => `${Math.abs(v) < 0.005 ? "0.00" : v.toFixed(2)} V`;
 /** What the run takes from a part: the circuit needs a position or a press, whether or not its shape moves. */
@@ -222,6 +225,11 @@ export function BreadboardLayer({ host, built, width, inside }: { host: RefObjec
     return () => { live = false; setReading(undefined); };
   }, [view, built, stand, inside]);
   useEffect(() => () => s.viewer.current?.setDrawnElsewhere([]), [built]);
+  // The servo hidden in the window: its horn goes with it.
+  useEffect(() => {
+    const w = scene.current, of = view?.place?.parts;
+    if (inside && w) w.hideHeld(w.drawsOf().flatMap(({ ref, body }) => (of?.[ref] && s.hidden.includes(`${of[ref]!.instance}/${body}`) ? [ref] : [])));
+  }, [inside, view, s.hidden, drawn]);
 
   /** This run is of this cell (two cells can both have an A1); a run that doesn't name its cell counts by its board. */
   const isMine = (r: LiveState) => (r.cell !== undefined ? r.cell === design : !!view?.parts.some((p) => p.ref === r.ref));
@@ -238,11 +246,17 @@ export function BreadboardLayer({ host, built, width, inside }: { host: RefObjec
   const setArms = (r: LiveState | null) => { for (const [ref, p] of Object.entries(r?.parts ?? {})) if (typeof p.servo?.angle === "number") scene.current?.setAngle(ref, p.servo.angle); };
   useEffect(() => { scene.current?.setLights(mine?.parts); setArms(mine); }, [mine, drawn]);
   /** The assembly's joints go where the run says; Motion's own rows do it while they are open. */
-  const moved = useRef(false), pose = useRef<(st: LiveState | null) => void>(() => undefined);
+  const moved = useRef(false), movedBy = useRef<string>(undefined), pose = useRef<(st: LiveState | null) => void>(() => undefined);
   pose.current = (st) => {
     const v = s.viewer.current;
     if (!inside || !v || motionNow()) return;
     const to = poseOfRun(st, cell, start_);
+    // A run that takes the parts, wherever it was started, ends what else had them here: a driven joint, the exploded view.
+    if (to && movedBy.current !== st!.id) {
+      movedBy.current = st!.id;
+      if (s.drive.driver) s.drive.close();
+      leaveExploded();
+    }
     if (to || moved.current) v.setPose(to);
     moved.current = !!to;
   };
@@ -332,20 +346,25 @@ export function BreadboardLayer({ host, built, width, inside }: { host: RefObjec
   const theirs = !!mine && !over && mine.may === "watch";
   const why = noRun && !mine ? noRun : theirs ? `This is ${mine.by}'s run: you can watch it` : !runs ? "This cell has no program to run" : !mine && cannotPlay(programs, program) ? cannotPlay(programs, program) : busy ? busy : undefined;
 
+  /** What this layer picked last, to take back only that. */
+  const picksHere = useRef<Anchor[]>(undefined);
   const select = (hit: WiredHit | undefined) => {
     if (hit?.kind === "part" || hit?.kind === "pin") setCard(hit.ref);
     else if (inside) setCard(undefined);
-    const anchors = view ? wiredAnchors(view, nets, hit) : [];
-    setAnchors(anchors);
+    const picks = view ? wiredAnchors(view, nets, hit) : [];
+    // Over an assembly a click beside the breadboard is the assembly's: it only takes back what was picked here.
+    if (inside && !hit && !(picksHere.current && sameAnchors(picksHere.current, anchors))) return;
+    picksHere.current = picks.length ? picks : undefined;
+    setAnchors(picks);
     // "board": a pick made in a physical view, which the schematic follows.
-    if (z) void act(() => z.call("selection.set", { origin: "board", anchors, board: [] }));
+    if (z) void act(() => z.call("selection.set", { origin: "board", anchors: picks, board: [] }));
   };
 
   // A press on a knob or a button works it; anywhere else it is the view's own orbit, or a click.
   const drag = useRef<{ ref: string; kind: "turn" | "slide"; x: number; y: number; v: number; id: number }>(undefined);
   const down = useRef<{ x: number; y: number }>(undefined);
   /** What is pointed at: in an assembly nothing of the breadboard that is behind another part. */
-  const hitAt = (x: number, y: number) => scene.current?.hitAt(x, y, inside ? (s.viewer.current?.depthAt(x, y) ?? Infinity) + 0.5 : undefined);
+  const hitAt = (x: number, y: number) => (inside && !stand ? undefined : scene.current?.hitAt(x, y, inside ? (s.viewer.current?.depthAt(x, y) ?? Infinity) + 0.5 : undefined));
   const now = useRef({ setInput, valueOf, select, hitAt });
   now.current = { setInput, valueOf, select, hitAt };
   useEffect(() => {
@@ -409,7 +428,7 @@ export function BreadboardLayer({ host, built, width, inside }: { host: RefObjec
     el.addEventListener("pointerup", onUp, true);
     el.addEventListener("pointercancel", onUp, true);
     el.addEventListener("pointerleave", leave);
-    return () => { cancelAnimationFrame(wait); el.removeEventListener("pointerdown", onDown, true); el.removeEventListener("pointermove", onMove, true); el.removeEventListener("pointerup", onUp, true); el.removeEventListener("pointercancel", onUp, true); el.removeEventListener("pointerleave", leave); el.style.cursor = ""; };
+    return () => { cancelAnimationFrame(wait); cover(undefined); el.removeEventListener("pointerdown", onDown, true); el.removeEventListener("pointermove", onMove, true); el.removeEventListener("pointerup", onUp, true); el.removeEventListener("pointercancel", onUp, true); el.removeEventListener("pointerleave", leave); el.style.cursor = ""; };
   }, [box, inside]);
 
   // ---------- Keys ----------
@@ -485,6 +504,9 @@ export function BreadboardLayer({ host, built, width, inside }: { host: RefObjec
     const right = Math.max(0, ...at.map((p) => p[0])), mid = at.length ? (Math.min(...at.map((p) => p[1])) + Math.max(...at.map((p) => p[1]))) / 2 : 0;
     return { at: [Math.round(x[0] - 15 - right), Math.round((y[0] + y[1]) / 2 - mid), 0], turn: 0, parts: {} };
   };
+  /** The run's row holds this button, when there is one. */
+  const inRow = runs && shown && !(inside && motion) && !noRun;
+  const moveIt = <button type="button" className="chip" onClick={() => setPlacing(true)} title="Move the breadboard, or say which part of the assembly the servo is">Breadboard…</button>;
   const others = inside && s.model ? s.model.instances.map((i) => ({ id: i.id, name: i.alias })) : [];
   return (
     <>
@@ -550,13 +572,14 @@ export function BreadboardLayer({ host, built, width, inside }: { host: RefObjec
           </div>
         </>, box)}
       {inside && z && view && (placing
-        ? <PlaceForm view={view} start={view.place ?? { schemaVersion: 1, ...beside() }} instances={others} save={(p) => void place(p)} {...(view.place ? { remove: () => void place(null) } : {})} done={() => setPlacing(false)} />
-        : !stand && <div className="nl-tool-row" data-testid="breadboard-place"><button type="button" className="chip" onClick={() => setPlacing(true)} title="The breadboard of this cell's schematic, standing beside the assembly">Stand its breadboard here…</button></div>)}
+        ? <PlaceForm view={view} start={view.place ?? { schemaVersion: 1, ...beside() }} instances={others} save={(p) => void place(p)} {...(view.place ? { remove: () => void place(null) } : {})} done={() => { setPlacing(false); setErr(undefined); }} />
+        : stand ? !inRow && <div className="nl-tool-row">{moveIt}</div> : <div className="nl-tool-row" data-testid="breadboard-place"><button type="button" className="chip" onClick={() => setPlacing(true)} title="The breadboard of this cell's schematic, standing beside the assembly">Stand its breadboard here…</button></div>)}
+      {inside && !stand && err && <div className="nl-tool-row" role="alert" data-testid="breadboard-says"><span className="nl-small level-fail">{err}</span></div>}
       {runs && shown && !(inside && motion) && (
         <RunRow line={line} after={!noRun && <>
           <WhoseRun state={mine} start={runs ? () => void start() : undefined} allow={(others) => void act(async () => { if (z) setRun(await z.call("live.allow", { others, ...(mine ? { run: mine.id } : {}) })); })} />
           <LiveSoundControls state={mine} listen={(f) => { sound.current = f; return () => { sound.current = undefined; }; }} />
-          {inside && !placing && <button type="button" className="chip" onClick={() => setPlacing(true)} title="Move the breadboard, or say which part of the assembly the servo is">Breadboard…</button>}
+          {inside && !placing && moveIt}
         </>}>
           {programs.list.length > 1 && <select className="field-input" value={program ?? ""} aria-label="Program" onChange={(e) => setProgram(e.target.value)}>{programs.list.map((p) => <option key={p.name} value={p.name}>{p.code.title}</option>)}</select>}
         </RunRow>

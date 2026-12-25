@@ -1,6 +1,7 @@
 /**
  * The boxes of `useBox` (keep-typed.tsx), apart from React: per page one shown. While one waits for its answer the person
- * goes on, so another may open over it; a box that is refused meanwhile comes back when the page has none open.
+ * goes on, so another may open over it; a box that is refused meanwhile comes back when the page has none open. One thing
+ * (`about`: a note, a drawing) has one box: asked for again while its words wait or were refused, that box is shown.
  */
 import { plainError } from "./plain-error.ts";
 
@@ -8,11 +9,12 @@ import { plainError } from "./plain-error.ts";
 export interface Kept { why?: string | undefined; waiting?: boolean; key?: number }
 export interface RefusedWords { refused(box: string, words: string, why: string): void; settled(box: string): void }
 
-export function boxes<T extends object>(words: RefusedWords, changed: () => void) {
+export function boxes<T extends { text: string }>(about: (b: T) => string | undefined, words: RefusedWords, changed: () => void) {
   type B = T & Kept;
-  const shown = new Map<string, B>(), back = new Map<string, B[]>(), last = new Map<string, Promise<unknown>>();
+  const shown = new Map<string, B>(), back = new Map<string, B[]>(), sent = new Map<string, B[]>();
   let n = 0;
-  const later = (page: string, b: B) => back.set(page, [...(back.get(page) ?? []), b]);
+  const add = (to: Map<string, B[]>, page: string, b: B) => to.set(page, [...(to.get(page) ?? []), b]);
+  const drop = (from: Map<string, B[]>, page: string, key: number | undefined) => from.set(page, (from.get(page) ?? []).filter((x) => x.key !== key));
   const show = (page: string, b: B | undefined) => {
     const next = b ?? back.get(page)?.shift();
     if (next) shown.set(page, next);
@@ -23,32 +25,40 @@ export function boxes<T extends object>(words: RefusedWords, changed: () => void
     shown: (page: string): B | undefined => shown.get(page),
     open(page: string, b: B | undefined) {
       const now = shown.get(page);
-      if (b) {
-        // Another box while a refused one is open: that one comes back after it.
-        if (now?.why && !now.waiting && now.key !== b.key) later(page, now);
-        return show(page, { ...b, key: b.key ?? ++n });
+      if (!b) {
+        if (!now || now.waiting) return;
+        words.settled(String(now.key));
+        return show(page, undefined);
       }
-      if (!now || now.waiting) return;
-      words.settled(String(now.key));
-      show(page, undefined);
+      const what = b.key === undefined ? about(b) : undefined;
+      const has = what === undefined ? undefined : [now, ...(sent.get(page) ?? []), ...(back.get(page) ?? [])].find((x) => x && about(x) === what);
+      if (has && has === now) return;
+      const next: B = has ?? { ...b, key: b.key ?? ++n };
+      drop(back, page, next.key);
+      // Another box while a refused one is open: that one comes back after it.
+      if (now?.why && !now.waiting && now.key !== next.key) add(back, page, now);
+      // The words to say if the window goes are the ones in the box now.
+      if (next.why) words.refused(String(next.key), next.text, next.why);
+      show(page, next);
     },
-    /** Send what is in `box`, after what this page sent before (a whole whiteboard is saved each time). */
-    async send(page: string, box: B, f: () => Promise<unknown>, text: string) {
+    async send(page: string, box: B, f: () => Promise<unknown>) {
       const now = shown.get(page);
       if (!now || now.waiting || now.key !== box.key) return;
       const mine = () => shown.get(page)?.key === box.key;
-      show(page, { ...box, waiting: true });
-      const run = (last.get(page) ?? Promise.resolve()).then(f);
-      last.set(page, run.catch(() => undefined));
+      const waits = { ...box, waiting: true };
+      words.settled(String(box.key));
+      add(sent, page, waits);
+      show(page, waits);
       try {
-        await run;
-        words.settled(String(box.key));
+        await f();
+        drop(sent, page, box.key);
         if (mine()) show(page, undefined);
       } catch (e) {
         const why = plainError(e), no = { ...box, waiting: false, why };
-        words.refused(String(box.key), text, why);
+        drop(sent, page, box.key);
+        words.refused(String(box.key), box.text, why);
         if (mine() || !shown.has(page)) show(page, no);
-        else later(page, no);
+        else add(back, page, no);
       }
     },
   };

@@ -248,7 +248,7 @@ export interface UniversalInkProps {
 
 /** The Text tool's box. `edit`: Draw text already there, opened again (D0175); `why`: refused; `cell`: the one it was for;
  * `left`: the person had gone elsewhere, so it doesn't take the focus back. */
-interface Typing { at: Pt; text: string; edit?: { did: string; color: string; px: number }; why?: string; cell?: string; left?: boolean }
+interface Typing { at: Pt; text: string; edit?: { did: string; color: string; px: number; was: string }; why?: string; cell?: string; left?: boolean }
 
 export function UniversalInk(props: UniversalInkProps) {
   const popouts = usePopoutWindows();
@@ -317,7 +317,7 @@ function InkLayerIn({ store, across, item, historyKey: designId, me, dark, keys:
     const was = cellNow.current;
     cellNow.current = cell;
     if (was === cell || !typing) return;
-    if (typing.text.trim()) {
+    if (typing.text.trim() && (typing.why || typing.text.trim() !== typing.edit?.was.trim())) {
       refused.current.unshift({ ...typing, cell: was });
       toast(`Not saved: “${typing.text.trim()}”. It opens again with the cell it is for.`);
     }
@@ -811,7 +811,7 @@ function InkLayerIn({ store, across, item, historyKey: designId, me, dark, keys:
   const editText = (d: Shown) => {
     const at = d.shown.points[0]!;
     setSelected(undefined);
-    setTyping({ at: { x: at.x, y: at.y }, text: d.src.text ?? "", edit: { did: d.did, color: d.src.color, px: d.shown.size ?? TEXT_PX } });
+    setTyping({ at: { x: at.x, y: at.y }, text: d.src.text ?? "", edit: { did: d.did, color: d.src.color, px: d.shown.size ?? TEXT_PX, was: d.src.text ?? "" } });
   };
   /** The mark a saved stroke is in. */
   const markOf = (d: Shown) => ink.find((o) => inkSpaceKey(o.space) === inkSpaceKey(d.space) && o.strokes.some((s) => s.id === d.src.id));

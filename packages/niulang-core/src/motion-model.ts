@@ -382,7 +382,7 @@ export function translateMotion(input: MotionInput): MotionTranslation {
     const k = l.kind === "slide" ? 1 : DEG, sign = d ? way * Math.sign(dot(d.axis, axis)) : 1;
     const range = [sign * l.min * k, sign * l.max * k].sort((a, b) => a - b) as [number, number];
     if (!d || range[0] > 1e-9 || range[1] < -1e-9) {
-      unused.push(`The limits ${names[l.part]}'s own cell keeps (${+l.min.toFixed(2)} to ${+l.max.toFixed(2)}${l.kind === "slide" ? " mm" : "°"} from where it stands) aren't used here (${d ? "the design stands outside them" : "other parts stand between it and what it moves on"}): give the joint its limits again`);
+      unused.push(`The limits ${names[l.part]}'s own cell keeps (${+l.min.toFixed(2)} to ${+l.max.toFixed(2)}${l.kind === "slide" ? " mm" : "°"} from where it stands) aren't used here (${d ? "the design stands outside them" : "other parts stand between it and what it moves on"}): if the joint needs some here, set them in Motion`);
       continue;
     }
     jointOf(d.id)!.limits = { ...narrow(d, range), from: "the joint's drive limits" };
@@ -481,7 +481,7 @@ export function translateMotion(input: MotionInput): MotionTranslation {
     const left = whole.grams - apart.reduce((s, x) => s + x.grams, 0), volume = volumes.reduce<number>((s, v) => s + (v ?? 0), 0);
     if (volumes.some((v) => v === undefined)) return { why: `the mass given for ${name} can't be spread: the shape of one of its parts isn't known` };
     if (!apart.length && !(volume > 0)) return { why: "it has no shape to spread its mass over" };
-    if (left < -1e-9 || (volume > 0 && !(left > 0))) return { why: `its parts are given ${left < 0 ? "more than" : "all of"} ${name} as a whole` };
+    if (left < -1e-9 || (volume > 0 && !(left > 0))) return { why: left < -1e-9 ? `its parts are given more than ${name} as a whole` : `its parts are given all of ${name}'s mass, so nothing is left for this one` };
     if (!(volume > 0) && left > 1e-9) return { why: `its parts are given ${+left.toFixed(3)} g less than ${name} as a whole` };
     return { density: volume > 0 ? left / volume / 1e-3 : 0 };
   };

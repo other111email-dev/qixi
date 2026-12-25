@@ -994,7 +994,8 @@ export class Session {
   private release() {
     for (const [id, od] of this.opened) {
       // The design opened last stays open: a connection that hasn't opened one (a reconnecting bridge) lands on it.
-      if (id === this.recent || this.on(id).length) continue;
+      // One whose whiteboard is being built stays until that is done (batch 47 item 5): what came later wasn't saved.
+      if (id === this.recent || this.on(id).length || this.expanding.has(id)) continue;
       this.flushOne(od);
       clearTimeout(od.saveTimer);
       this.opened.delete(id);
@@ -3639,9 +3640,12 @@ export class Session {
       if (now) throw new Error(`Nothing built: ${now} is having a whiteboard's blocks built in this cell at the moment. Wait until they are all there, then build what is still missing.`);
       this.expanding.set(cell, a.kind === "human" ? a.id : `${a.model}${a.onBehalfOf ? ` for ${a.onBehalfOf}` : ""}`);
       try {
-        return await this.expandSketch(p, client);
+        // In this cell to the end, also when the caller opens another one meanwhile.
+        const o = this.opened.get(cell);
+        return await (o ? this.as({ pinned: o }, () => this.expandSketch(p, client)) : this.expandSketch(p, client));
       } finally {
         this.expanding.delete(cell);
+        this.release();
       }
     },
     // Your own changes, with a note on what it undid; refused, with why, when someone's later change sits on it (D0362).

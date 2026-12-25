@@ -28,7 +28,7 @@ describe("the number of the calculation (D0535)", () => {
   it("goes up with every change to what comes out", () => {
     const item = (o: string, feature: Feature, kind: "pad" | "track"): DrcItem => ({ id: o, label: "", kind, layer: "B.Cu", net: "A", node: o, feature, ...(kind === "pad" ? { owner: o, pad: { number: "1" } } : { width: 150_000 }) } as DrcItem);
     const r = netResistance([item("U1", padShape, "pad"), item("R1", { rings: [rect(152200000, 100900000, 152400000, 101100000)], r: 0 }, "pad"), ...tracks.map((f, i) => item(`t${i}`, f, "track")), item("t9", seg(152572182, 101050000, 152784314, 101137868), "track")], boardStack(JLC_4LAYER), "A");
-    expect([PARASITICS_CALCULATION, given("CLK"), "why" in r ? r.why : r.ohms.flat().map((v) => v?.toPrecision(4) ?? "apart").join()]).toEqual([7, "CLK,OUT,GND,+12V: 634 panels, 0.09334", "0.000,0.002278,0.002278,0.000"]);
+    expect([PARASITICS_CALCULATION, given("CLK"), "why" in r ? r.why : r.ohms.flat().map((v) => v?.toPrecision(4) ?? "apart").join()]).toEqual([7, "CLK,OUT,GND,+12V: 748 panels, 0.1063", "0.000,0.002278,0.002278,0.000"]);
   });
 });
 

@@ -34,7 +34,7 @@ export interface Nested {
 }
 type Limits = Record<string, { min: number; max: number }>;
 /** The drive limits a cell keeps, as its own assembly means them: a free movement's from `at`, where the part stands on what holds it. */
-export interface KeptLimits { mates: Limits; free: (InnerLimit & { at: Transform })[] }
+export interface KeptLimits { mates: Limits; free: (InnerLimit & { at: Transform })[]; /** Why those on free movements can't be used. */ problem?: string }
 
 export interface NestedContext {
   /** A cell's assembly view, as its own (its instances only). */
@@ -53,7 +53,7 @@ export async function nestedAssembly(ctx: NestedContext, top: AssemblyView, opts
   const instances: Inst[] = [], mates: NestedMate[] = [], problems: string[] = [];
   const own: Record<string, Transform> = {}, poses: Record<string, Transform> = {};
   const kept: KeptLimits = { mates: {}, free: [] }, asked = new Map<string, Promise<KeptLimits>>();
-  const limitsOf = (cell: string) => { const was = asked.get(cell) ?? ctx.limits!(cell); asked.set(cell, was); return was; }; // forty knobs of one cell ask once
+  const limitsOf = (cell: string) => { const was = asked.get(cell) ?? ctx.limits!(cell).then((l) => { if (l.problem) problems.push(`${cell}: its drive limits aren't used: ${l.problem}`); return l; }); asked.set(cell, was); return was; }; // forty knobs of one cell ask once
   let depth = 1;
   const follow = async (list: readonly Inst[], asm: Pick<Assembly, "instances"> | undefined, into: Inst | undefined, chain: readonly string[], level: number, given: Record<string, Transform>) => {
     depth = Math.max(depth, level);
@@ -159,8 +159,11 @@ export function keptLimits(stored: Limits, view: AssemblyView, mates: readonly M
     const mate = /^mate:(.*)$/.exec(key)?.[1], [, part, k] = /^free:(.*):(\d+)$/.exec(key) ?? [];
     if (mate !== undefined) { out.mates[mate] = l; continue; }
     if (part === undefined) continue;
-    if (!free) { const s = solveMates(view, mates); free = [...s.free, ...(s.inside ?? [])]; }
-    const i = view.instances.find((x) => x.id === part), mo = free.find((f) => f.instance === part)?.motions[Number(k)];
+    if (!free) {
+      // A mate of it whose face is gone: which movement a limit is on can't be told, but the assembly round it still opens.
+      try { const s = solveMates(view, mates); free = [...s.free, ...(s.inside ?? [])]; } catch (e) { free = []; out.problem = (e as Error).message; }
+    }
+    const i = view.instances.find((x) => x.id === part), mo = free.find((f) => f.instance === part)?.motions?.[Number(k)];
     if (!i || !mo) continue; // held by now, or gone
     const up = inverse(view.instances.find((x) => x.id === i.in)?.transform ?? IDENTITY);
     out.free.push({ part, kind: mo.kind, dir: applyDir(up, mo.dir), at: compose(up, i.transform), ...l });
@@ -171,7 +174,7 @@ export function keptLimits(stored: Limits, view: AssemblyView, mates: readonly M
 /** The limits inside for the movements a solve found, by the drive's keys (the Drive row's). */
 export function limitKeys(nested: Nested, solve: ReturnType<typeof solveMates>): Limits {
   const out: Limits = { ...nested.limits.mates };
-  for (const f of nested.limits.free.length ? (solve.inside ?? []) : []) f.motions.forEach((mo, k) => { const l = innerLimitOn(nested.limits.free, nested.view, f.instance, mo); if (l) out[`free:${f.instance}:${k}`] = l; });
+  for (const f of nested.limits.free.length ? (solve.inside ?? []) : []) (f.motions ?? []).forEach((mo, k) => { const l = innerLimitOn(nested.limits.free, nested.view, f.instance, mo); if (l) out[`free:${f.instance}:${k}`] = l; });
   return out;
 }
 /** The limit inside for what a drive drives. */

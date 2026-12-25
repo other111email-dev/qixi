@@ -63,11 +63,12 @@ export function wiringHandlers(host: WiringHost): Handlers {
   const assembly = (): { id: string; name: string; cell: string }[] | undefined => {
     const c = cell(), text = c && readPlain(c, ["views", "assembly"], "assembly.jsonl", 16 * 1024 * 1024);
     if (text === undefined) return undefined;
-    return text.split("\n").flatMap((l) => {
-      let x: { kind?: unknown; id?: unknown; name?: unknown; cell?: unknown };
-      try { x = JSON.parse(l) as typeof x; } catch { return []; }
-      return x?.kind === "instance" && typeof x.id === "string" && typeof x.cell === "string" ? [{ id: x.id, name: String(x.name ?? x.cell), cell: x.cell }] : [];
+    const lines = text.split("\n").flatMap((l) => {
+      try { return [JSON.parse(l) as { kind?: unknown; id?: unknown; name?: unknown; cell?: unknown; assembly?: unknown } | null]; } catch { return []; }
     });
+    // An instance's line carries the assembly's id before its own (kb view-3d.ts); Niulang and place.json use its own.
+    const asm = lines.find((x) => x?.kind === "assembly")?.assembly, front = typeof asm === "string" ? `${asm}.` : "";
+    return lines.flatMap((x) => (x?.kind === "instance" && typeof x.id === "string" && typeof x.cell === "string" ? [{ id: x.id.startsWith(front) ? x.id.slice(front.length) : x.id, name: String(x.name ?? x.cell), cell: x.cell }] : []));
   };
   /** The shape of one of the assembly's parts, with where its wires go; why not, in words. */
   const shapeIn = (instance: string, of = assembly()) => {
@@ -186,9 +187,19 @@ export function wiringHandlers(host: WiringHost): Handlers {
       const old = placeText();
       if (old !== undefined && newer(old, 1)) throw new Error("Where this breadboard stands was said with a newer Qixi, which this one can't read. Nothing was changed: update Qixi first");
       if ((old === undefined ? undefined : fnv1a64(old)) !== baseHash) throw new Error(baseHash === undefined ? "Where this breadboard stands was said already: read it first, then write with the hash it was read at (baseHash)" : "Where this breadboard stands was changed since you read it: read it again, then write");
-      let was: BreadboardPlace | undefined;
-      try { was = place(old); } catch { /* it can't be read: nothing of it to keep */ }
-      if (to === null) rmSync(at, { force: true });
+      let was: BreadboardPlace | undefined, lost: string | undefined;
+      try { was = place(old); } catch { lost = old; }
+      // What can't be read stays beside the new one, as in wiring.write.
+      const aside = () => {
+        if (lost === undefined) return;
+        const beside = join(dirname(f), `place.unread-${fnv1a64(lost)}.json`);
+        notLinked(beside);
+        writeFileWhole(beside, lost);
+      };
+      if (to === null) {
+        aside();
+        rmSync(at, { force: true });
+      }
       else {
         const of = assembly();
         if (!of) throw new Error("This cell has no assembly to stand the breadboard in");
@@ -204,6 +215,7 @@ export function wiringHandlers(host: WiringHost): Handlers {
         }
         const next = PlaceSchema.parse({ schemaVersion: 1, at: to.at, turn: to.turn, parts: Object.fromEntries(Object.entries(to.parts).map(([r, instance]) => [r, { instance }])), saved: { by: actor, at: new Date().toISOString() } });
         mkdirSync(dirname(f), { recursive: true });
+        aside();
         writeFileWhole(at, `${JSON.stringify(next, null, 1)}\n`);
       }
       host.changed?.();

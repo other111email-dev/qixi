@@ -3,8 +3,8 @@ import { expect, it } from "vitest";
 import { boxes } from "./boxes.ts";
 
 const setUp = () => {
-  const lost: string[] = [];
-  const b = boxes<{ text: string }>({ refused: (_, w) => void lost.push(w), settled: () => undefined }, () => undefined);
+  const lost = new Map<string, string>();
+  const b = boxes<{ text: string; of?: string }>((x) => x.of, { refused: (k, w) => void lost.set(k, w), settled: (k) => void lost.delete(k) }, () => undefined);
   return { b, lost };
 };
 const answer = () => {
@@ -17,7 +17,7 @@ const settle = () => new Promise((r) => setTimeout(r, 0));
 it("another box opens while one waits, and the first one's yes doesn't close it", async () => {
   const { b } = setUp(), a = answer();
   b.open("p", { text: "one" });
-  void b.send("p", b.shown("p")!, () => a.p, "one");
+  void b.send("p", b.shown("p")!, () => a.p);
   expect(b.shown("p")).toMatchObject({ text: "one", waiting: true });
   b.open("p", undefined); // Esc: it is on its way
   expect(b.shown("p")).toMatchObject({ text: "one" });
@@ -30,31 +30,37 @@ it("another box opens while one waits, and the first one's yes doesn't close it"
 it("refused while another box is open, it comes back after that one, with why", async () => {
   const { b, lost } = setUp(), a = answer();
   b.open("p", { text: "one" });
-  void b.send("p", b.shown("p")!, () => a.p, "one");
+  void b.send("p", b.shown("p")!, () => a.p);
   b.open("p", { text: "two" });
   a.no(new Error("The disk is full"));
   await settle();
   expect(b.shown("p")).toMatchObject({ text: "two" });
   b.open("p", undefined);
   expect(b.shown("p")).toMatchObject({ text: "one", waiting: false, why: "The disk is full" });
-  expect(lost).toEqual(["one"]);
+  expect([...lost.values()]).toEqual(["one"]);
   // Typing in it keeps it the same box; a new one over it puts it back, not away.
   b.open("p", { ...b.shown("p")!, text: "one, again" });
+  expect([...lost.values()]).toEqual(["one, again"]); // what it holds now is said if its window goes
   b.open("p", { text: "three" });
   b.open("p", undefined);
   expect(b.shown("p")).toMatchObject({ text: "one, again" });
 });
 
-it("what a page sends goes one after another", async () => {
-  const { b } = setUp(), a = answer(), order: string[] = [];
-  b.open("p", { text: "one" });
-  void b.send("p", b.shown("p")!, () => (order.push("one"), a.p), "one");
-  b.open("p", { text: "two" });
-  void b.send("p", b.shown("p")!, async () => void order.push("two"), "two");
+it("one note has one box: asked for again while its words wait or were refused, that box is shown", async () => {
+  const { b, lost } = setUp(), a = answer();
+  b.open("p", { text: "new words", of: "n1" });
+  void b.send("p", b.shown("p")!, () => a.p);
+  b.open("p", { text: "old words", of: "n1" });
+  expect(b.shown("p")).toMatchObject({ text: "new words", waiting: true });
+  b.open("p", { text: "other", of: "n2" });
+  b.open("p", { text: "old words", of: "n1" }); // under the other one, still on its way
+  expect(b.shown("p")).toMatchObject({ text: "new words", waiting: true });
+  b.open("p", { text: "other", of: "n2" });
+  a.no(new Error("The disk is full"));
   await settle();
-  expect(order).toEqual(["one"]);
-  a.yes();
-  await settle();
-  expect(order).toEqual(["one", "two"]);
+  b.open("p", { text: "old words", of: "n1" });
+  expect(b.shown("p")).toMatchObject({ text: "new words", why: "The disk is full" });
+  await b.send("p", b.shown("p")!, async () => undefined);
   expect(b.shown("p")).toBeUndefined();
+  expect(lost.size).toBe(0);
 });

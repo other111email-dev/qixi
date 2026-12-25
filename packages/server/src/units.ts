@@ -161,7 +161,9 @@ export function unitsHandlers(host: UnitsHost): Handlers {
         host.changed(serial);
         return { id: r.id ?? "", message };
       };
-      if (event.kind !== "rework" || !event.reverts) return write(ws());
+      if (event.kind !== "rework") return write(ws());
+      // Rework being copied to this unit at the same moment then sees it.
+      if (!event.reverts) return oneChange(write);
       // Taking rework back: once, and only what is there.
       const reverts = event.reverts;
       return oneChange(async (root) => {

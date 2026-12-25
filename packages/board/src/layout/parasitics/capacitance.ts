@@ -382,8 +382,9 @@ export function inPieces(layers: readonly CapLayer[], o: Omit<MeshOptions, "fine
     // What is worked out so far says what the rest will take: known after a tenth of the net, not at its end.
     for (let t = todo.pop(); t && work <= budget && !(seen > 0.1 * length && work / seen > (1.5 * budget) / length); t = todo.pop()) {
       if (t.mesh && !t.mesh.panels) continue; // no copper of the net in it
-      // The time goes with the square of the panels, so two halves are quicker as long as what is around both isn't most of it.
-      const box = !t.mesh || t.mesh.panels > whole ? halves(layers, t.b, 2 * finest) : undefined, two = box?.map((q) => cut(q));
+      // A net that fits in one run stays whole. Beyond that, time goes with the square of the panels: two halves are quicker
+      // as long as what is around both isn't most of it.
+      const box = !t.mesh || (t.b !== everything && t.mesh.panels > whole) ? halves(layers, t.b, 2 * finest) : undefined, two = box?.map((q) => cut(q));
       if (two && (!t.mesh || cost(two[0]!.mesh) + cost(two[1]!.mesh) < 0.85 * cost(t.mesh))) todo.push(...two);
       else {
         if (two) whole = Math.max(whole, t.mesh!.panels);

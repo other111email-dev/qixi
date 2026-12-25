@@ -282,3 +282,40 @@ test("Draw's text that was refused opens again only in the cell it is for", asyn
     if (otherDir) await c.call("files.delete", { paths: [otherDir.split("/").slice(0, 2).join("/")], root: "kb", why: "b47-d spec cleanup", confirm: true }).catch(() => undefined);
   }
 });
+
+test("a whiteboard note moved, then deleted, while its new words are refused: it stays where it is, and isn't made again", async ({ page }) => {
+  const sketch = (await c.call("dispatch", { commands: { type: "sketch.create", args: { name: "Ideas" } } as never })).created[0]!;
+  const note = { id: "b47d-note", kind: "sticky", at: { x: 20, y: 20 }, text: "Fuse", w: 40, h: 30, color: "yellow", strokes: [], source: "typed" };
+  await c.call("dispatch", { commands: { type: "sketch.shapes.put", args: { sketch, shapes: [note] } } as never });
+  const shapes = async () => Object.values((await project()).sketches ?? {}).flatMap((k) => k.shapes.flatMap((x) => (x.kind === "sticky" ? [{ text: x.text, x: x.at.x }] : [])));
+  const line = await lineOf(page);
+  await open(page);
+  await openWhiteboards(page);
+  const panel = page.locator(".whiteboard-panel"), box = page.getByLabel("Sticky note");
+  await page.locator(".dv-groupview", { has: panel }).getByRole("button", { name: "Maximise" }).click({ timeout: 5_000 }).catch(() => undefined);
+  await page.waitForTimeout(300);
+  /** The view starts at (-10, -10) mm, 4 px/mm: inside the note whose left edge is at `x` mm. */
+  const change = async (x: number, text: string) => {
+    await panel.locator(".scratch-area").dblclick({ position: { x: (x + 10) * 4 + 20, y: 140 } });
+    line.refuse.set("dispatch", FULL);
+    await box.fill(text);
+    await box.press("Control+Enter");
+    await expect(refused(page)).toContainText(FULL);
+  };
+  await change(20, "Fuse 2 A");
+  await c.call("dispatch", { commands: { type: "sketch.shapes.move", args: { sketch, ids: [note.id], dx: 10, dy: 0 } } as never });
+  await page.waitForTimeout(500); // the page has heard of it
+  line.refuse.clear();
+  await box.press("Control+Enter");
+  await expect(box).toHaveCount(0);
+  await expect.poll(shapes).toEqual([{ text: "Fuse 2 A", x: 30 }]);
+
+  await change(30, "Fuse 3 A");
+  await c.call("dispatch", { commands: { type: "sketch.shapes.remove", args: { sketch, ids: [note.id] } } as never });
+  await page.waitForTimeout(500);
+  line.refuse.clear();
+  await box.press("Control+Enter");
+  await expect(refused(page)).toContainText("deleted meanwhile");
+  await expect(box).toHaveValue("Fuse 3 A");
+  expect(await shapes()).toEqual([]);
+});

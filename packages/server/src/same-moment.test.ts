@@ -114,6 +114,16 @@ it("rework copied to a unit twice is there once; taken back twice, once", async 
   expect(r.find((x) => !x.applied.length)!.message).toContain(`Nothing applied. Skipped ${Y} (already has it).`);
   expect((await a.call("units.get", { serial: Y })).asBuilt).toHaveLength(1);
 
+  // Written down by hand while it is being copied: the copy sees it.
+  await a.call("units.log", { serial: P, event: { kind: "rework", action: "wire", from: "U2.1", to: "J2.1", text: "by hand" } });
+  const src = (await a.call("units.get", { serial: P })).asBuilt[0]!.id;
+  const [, copied] = await together<unknown>(() => [
+    b.call("units.log", { serial: Q, event: { kind: "rework", action: "wire", from: "U2.1", to: "J2.1", text: "by hand" } }),
+    a.call("units.applyRework", { from: P, id: src, to: [Q], force: true }),
+  ]);
+  expect((copied as PromiseFulfilledResult<{ message: string }>).value.message).toContain(`Skipped ${Q} (already has it)`);
+  expect((await a.call("units.get", { serial: Q })).asBuilt).toHaveLength(1);
+
   const event = { kind: "rework" as const, action: "wire" as const, from: "U1.3", to: "J1.2", text: "taken off", reverts: id };
   const back = await both(() => a.call("units.log", { serial: X, event }), () => b.call("units.log", { serial: X, event }));
   expect(back.done).toHaveLength(1);
@@ -143,4 +153,23 @@ it.skipIf(!KICAD_SYMBOLS)("one whiteboard's blocks built twice: each block is th
   // One that fails doesn't stand in the way of the next.
   await expect(a.call("sketch.expand", { sketch: "nope" })).rejects.toThrow(/No whiteboard/);
   expect(await b.call("sketch.expand", { sketch: "sk" })).toMatchObject({ skipped: 3 });
+});
+
+it.skipIf(!KICAD_SYMBOLS)("a whiteboard's blocks go on into the cell they were started in, whatever its window opens meanwhile", async () => {
+  const other = await a.call("cell.create", { name: "elsewhere" });
+  const { designId } = await a.call("cell.create", { name: "started" });
+  const p = (await a.call("state.get", {}))!.project;
+  const block = (id: string, x: number) => ({ id, kind: "block", box: { x, y: 60, w: 40, h: 40 }, label: id });
+  await a.call("dispatch", { commands: [
+    { type: "sketch.create", args: { id: "sk", name: "idea", kind: "schematic", sheet: `/${p.sheets[p.rootFile]!.uuid}` } },
+    { type: "sketch.shapes.put", args: { sketch: "sk", shapes: [block("one", 20), block("two", 100), block("three", 180)] } },
+  ] as never });
+  const building = a.call("sketch.expand", { sketch: "sk", pace: 400 });
+  await new Promise((done) => setTimeout(done, 100));
+  await a.call("cell.open", { id: other.designId });
+  expect((await building).blocks).toHaveLength(3);
+  const blocks = async () => Object.values((await a.call("state.get", {}))!.project.sheets).flatMap((d) => d.symbols).map((s) => s.fields["Block"]).filter(Boolean).sort();
+  expect(await blocks()).toEqual([]);
+  await a.call("cell.open", { id: designId });
+  expect(await blocks()).toEqual(["one", "three", "two"]);
 });

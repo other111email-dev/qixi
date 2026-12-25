@@ -100,11 +100,12 @@ export function NoteEditor({ note, toScreen, pxPerMm, client, onClose }: { note:
   const px = Math.max(11, noteStyle(note.place).size * pxPerMm);
   const lines = text.split("\n");
   // It stays open with its words until they are kept, also when the person clicks elsewhere to copy or reload.
-  const answer = useAnswer();
+  const answer = useAnswer(text);
   const save = async () => {
     const t = text.replace(/\s+$/, "");
-    if (!t.trim()) return (onClose(), toast("A sheet note can't be empty: it keeps its words. Right-click → Remove takes it away."));
-    if (t === note.text || await answer.send(() => ask(client, "note.edit", { id: note.id, text: t }), t)) onClose();
+    if (!t.trim()) return (answer.clear(), onClose(), toast("A sheet note can't be empty: it keeps its words. Right-click → Remove takes it away."));
+    if (t === note.text) return (answer.clear(), onClose());
+    if (await answer.send(() => ask(client, "note.edit", { id: note.id, text: t }))) onClose();
   };
   return (<>
     <Refused why={answer.why} at={{ x: at.x - 4, y: at.y - 3 }} under={lines.length * px * 1.6 + 10} />

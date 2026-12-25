@@ -18,7 +18,8 @@ import { distanceToStroke, drawStroke } from "../ink/draw.ts";
 import { drawMode, useDrawing, useDrawTarget } from "../ink/draw-mode.ts";
 import type { InkMapping } from "../ink/InkLayer.tsx";
 import { usePlaybackFrame } from "../ink/playback.ts";
-import { Refused, useBox } from "../keep-typed.tsx";
+import { Refused, takesFocus, useBox } from "../keep-typed.tsx";
+import { sameWords } from "./shape-words.ts";
 import { type DrawBoardShapes, drawWhiteboard, hitWhiteboard, shapesIn } from "./draw.ts";
 import { whiteboardEditor } from "./editor.ts";
 import { colors, toScreen, toSpace, type View } from "./view.ts";
@@ -121,7 +122,7 @@ export function Whiteboard({ store, ink, by, dark, panelId, canEdit = true, draw
   // the store catches up (a slower store, Niulang's over the session, showed the input on the old board, which got the name).
   const [naming, setNaming] = useState<{ id: string; text: string }>();
   // Open until the board's store has its words (batch 47 item 7); one per whiteboard.
-  const { box: editing, open: setEditing, send: saveEdit } = useBox<{ shape: SketchShape; at: Pt; text: string; fromInk?: InkMark }>(wb?.id);
+  const { box: editing, open: setEditing, send: saveEdit } = useBox<{ shape: SketchShape; at: Pt; text: string; fromInk?: InkMark; fresh?: boolean }>(wb?.id, (b) => b.fromInk?.id ?? b.shape.id);
   /** A box is being typed in: the whiteboard's own clicks and keys wait. One that waits for its answer holds up nothing. */
   const boxOpen = !!editing && !editing.waiting;
   const [menu, setMenu] = useState<Menu>();
@@ -238,7 +239,7 @@ export function Whiteboard({ store, ink, by, dark, panelId, canEdit = true, draw
     else if (s.kind === "block") setEditing({ shape: s, at: toScreen(view, { x: s.box.x, y: s.box.y }), text: s.label });
   };
   // Its id from the start: sent again after an answer that never came, it is the same note, not a second one.
-  const noteAt = (p: Pt) => setEditing({ shape: { id: globalThis.crypto?.randomUUID?.() ?? String(Date.now()), kind: "sticky", at: toSpace(view, p), text: "", w: 40, h: 30, color: "yellow", strokes: [], source: "typed", by }, at: p, text: "" });
+  const noteAt = (p: Pt) => setEditing({ shape: { id: globalThis.crypto?.randomUUID?.() ?? String(Date.now()), kind: "sticky", at: toSpace(view, p), text: "", w: 40, h: 30, color: "yellow", strokes: [], source: "typed", by }, at: p, text: "", fresh: true });
   const onDouble = (e: React.MouseEvent) => {
     if (!wb || drawing || !canEdit || boxOpen) return;
     const p = local(e);
@@ -249,12 +250,13 @@ export function Whiteboard({ store, ink, by, dark, panelId, canEdit = true, draw
   const finishEdit = (keep: boolean) => {
     const ed = editing;
     if (!ed || !wb) return;
-    const text = ed.text.trim();
     const s = ed.shape;
-    const save = (f: () => Promise<unknown>) => void saveEdit(() => f().then(() => setVersion((n) => n + 1)), text);
-    if (keep && s.kind === "sticky" && text) save(() => editor.put(wb.id, [{ ...s, text: ed.text }]));
+    const text = s.kind === "sticky" ? ed.text : ed.text.trim();
+    if (!ed.fresh && sameWords(wb.shapes, s, text, ed.why)) return setEditing(undefined);
+    const save = (f: () => Promise<unknown>) => void saveEdit(() => f().then(() => setVersion((n) => n + 1)));
+    if (keep && s.kind === "sticky" && text.trim()) save(() => editor.words(wb.id, s, text, ed.fresh));
     // A block made from a drawing: the ink goes with the same edit.
-    else if (keep && s.kind === "block") save(() => editor.put(wb.id, [{ ...s, label: text }]).then(() => { if (ed.fromInk && ink) run(ink.erase([ed.fromInk.id])); }));
+    else if (keep && s.kind === "block") save(() => editor.words(wb.id, s, text, ed.fresh).then(() => { if (ed.fromInk && ink) run(ink.erase([ed.fromInk.id])); }));
     else setEditing(undefined);
   };
   /** Make block… from Draw's ink: a block in the drawing's box, named by the person. */
@@ -263,7 +265,7 @@ export function Whiteboard({ store, ink, by, dark, panelId, canEdit = true, draw
     const r = bbox(m.strokes.flatMap((s) => strokeOutline(s)));
     const box = { x: r.x, y: r.y, w: Math.max(r.w, 4), h: Math.max(r.h, 4) };
     const words = m.strokes.find((s) => s.shape === "text")?.text ?? "";
-    setEditing({ shape: { id: globalThis.crypto?.randomUUID?.() ?? String(Date.now()), kind: "block", box, label: "", strokes: [], source: "drawn", by }, at: toScreen(view, { x: box.x, y: box.y }), text: words, fromInk: m });
+    setEditing({ shape: { id: globalThis.crypto?.randomUUID?.() ?? String(Date.now()), kind: "block", box, label: "", strokes: [], source: "drawn", by }, at: toScreen(view, { x: box.x, y: box.y }), text: words, fromInk: m, fresh: true });
   };
   const onMenu = (e: React.MouseEvent) => {
     e.preventDefault();
@@ -340,9 +342,9 @@ export function Whiteboard({ store, ink, by, dark, panelId, canEdit = true, draw
           <Refused why={editing?.why} at={editing?.at} under={editing?.shape.kind === "sticky" ? 120 : 36} />
           {editing && (
             editing.shape.kind === "sticky" ? (
-              <textarea key={editing.key} className="whiteboard-edit sticky" autoFocus readOnly={!!editing.waiting} style={{ left: editing.at.x, top: editing.at.y }} value={editing.text} placeholder="A note" aria-label="Sticky note" onChange={(e) => setEditing({ ...editing, text: e.target.value })} onKeyDown={(e) => (e.stopPropagation(), e.key === "Escape" ? finishEdit(false) : e.key === "Enter" && (e.ctrlKey || e.metaKey) && finishEdit(true))} onBlur={() => finishEdit(true)} onPointerDown={(e) => e.stopPropagation()} />
+              <textarea key={editing.key} className="whiteboard-edit sticky" autoFocus={takesFocus(editing.why, root.current?.ownerDocument)} readOnly={!!editing.waiting} style={{ left: editing.at.x, top: editing.at.y }} value={editing.text} placeholder="A note" aria-label="Sticky note" onChange={(e) => setEditing({ ...editing, text: e.target.value })} onKeyDown={(e) => (e.stopPropagation(), e.key === "Escape" ? finishEdit(false) : e.key === "Enter" && (e.ctrlKey || e.metaKey) && finishEdit(true))} onBlur={() => finishEdit(true)} onPointerDown={(e) => e.stopPropagation()} />
             ) : (
-              <input key={editing.key} className="whiteboard-edit" autoFocus readOnly={!!editing.waiting} style={{ left: editing.at.x, top: editing.at.y }} value={editing.text} placeholder="Block name" aria-label="Block name" onChange={(e) => setEditing({ ...editing, text: e.target.value })} onKeyDown={(e) => (e.stopPropagation(), e.key === "Escape" ? finishEdit(false) : e.key === "Enter" && finishEdit(true))} onBlur={() => finishEdit(true)} onPointerDown={(e) => e.stopPropagation()} />
+              <input key={editing.key} className="whiteboard-edit" autoFocus={takesFocus(editing.why, root.current?.ownerDocument)} readOnly={!!editing.waiting} style={{ left: editing.at.x, top: editing.at.y }} value={editing.text} placeholder="Block name" aria-label="Block name" onChange={(e) => setEditing({ ...editing, text: e.target.value })} onKeyDown={(e) => (e.stopPropagation(), e.key === "Escape" ? finishEdit(false) : e.key === "Enter" && finishEdit(true))} onBlur={() => finishEdit(true)} onPointerDown={(e) => e.stopPropagation()} />
             )
           )}
           {!wb.shapes.length && !wb.strokes.length && !here.length && !editing && (
