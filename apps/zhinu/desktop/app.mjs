@@ -30,6 +30,7 @@
 // main.mjs imported it first: in a smoke run its first step comes before the modules below load (batch 40 q4).
 import { smokeFail, smokeStage, smokeStep } from "./smoke-steps.mjs";
 import { app, BrowserWindow, dialog, safeStorage, session, shell, webContents } from "electron";
+import { askBeforeLeaving } from "./unsaved.mjs";
 import { gitUserName, rememberKb, kbChoice, setInstalledDefaultFeatures } from "@zhinu/server";
 import { startQixiServer } from "../../qixi/src/qixi-server.ts";
 import { readServerFile, removeServerFile, serverFilePath, writeServerFile } from "../../qixi/src/server-file.ts";
@@ -199,7 +200,17 @@ async function signInHere() {
   signedIn = true;
 }
 
+/** The question of a window with unsaved text (unsaved.mjs); a smoke run answers for itself. */
+let smokeAnswer;
+const leaveUnsaved = (contents) => {
+  if (smoke) return smokeAnswer?.() ?? true;
+  const parent = BrowserWindow.fromWebContents(contents);
+  const box = { type: "question", title: "Qixi", noLink: true, defaultId: 0, cancelId: 0, buttons: ["Go back", "Close and lose it"], message: "Something you typed isn't saved.", detail: "Go back to save it, or close and lose it." };
+  return (parent ? dialog.showMessageBoxSync(parent, box) : dialog.showMessageBoxSync(box)) === 1;
+};
+
 app.on("browser-window-created", (_e, w) => {
+  askBeforeLeaving(w.webContents, leaveUnsaved);
   w.webContents.setWindowOpenHandler(({ url }) => {
     if (ours(url)) return { action: "allow", overrideBrowserWindowOptions: { autoHideMenuBar: true, title: "Qixi", webPreferences } }; // pop-out panels, Niulang
     void shell.openExternal(url);
@@ -342,7 +353,7 @@ app.whenReady().then(async () => {
   app.exit(1);
 });
 
-const QIXI_OK = "server-file niulang-window niulang-call second-launch-focus";
+const QIXI_OK = "server-file niulang-window unsaved-asks niulang-call second-launch-focus";
 
 /** The smoke run's Qixi checks (Q0051); each word is one that passed, or says what failed. */
 async function qixiChecks() {
@@ -362,6 +373,22 @@ async function qixiChecks() {
   }, 30_000);
   out.push(opened ? "niulang-window" : `niulang-window-failed(${nw ? nw.webContents.getURL() : "no window"})`);
   nw?.close();
+  // A window with something unsaved asks, stays on a no and goes on a yes.
+  smokeStep("qixi: unsaved text");
+  const uw = new BrowserWindow({ show: false, webPreferences });
+  await uw.loadURL(`${origin}/sign-in`);
+  // As a person's: Chromium only lets a page ask that someone has used.
+  await uw.webContents.executeJavaScript(`window.addEventListener("beforeunload", (e) => e.preventDefault()); 1`, true);
+  let asked = 0, answer = false;
+  smokeAnswer = () => (asked++, answer);
+  uw.close();
+  const stayed = (await wait(async () => asked === 1, 5_000)) && !uw.isDestroyed();
+  answer = true;
+  if (!uw.isDestroyed()) uw.close();
+  const went = await wait(async () => uw.isDestroyed(), 5_000);
+  smokeAnswer = undefined;
+  out.push(stayed && went && asked === 2 ? "unsaved-asks" : `unsaved-failed(asked ${asked}, stayed ${stayed}, went ${went})`);
+  if (!uw.isDestroyed()) uw.destroy();
   // One niulang.* call over the session, as an agent's bridge makes it.
   smokeStep("qixi: niulang call");
   try {

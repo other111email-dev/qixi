@@ -9,6 +9,7 @@
  * dragged apart, and Pop out / Maximise / Close act on both. The two tabs are drawn in the window's own bar by
  * `WindowTab` (as the chat's ☰ is, D0446); the window opens on the tab last used (remembered per app).
  */
+import { closePanel } from "./before-close.ts";
 import type { IDockviewPanelHeaderProps } from "dockview-react";
 import { type ReactNode, useCallback, useSyncExternalStore } from "react";
 
@@ -96,7 +97,7 @@ export function FilesWindowTab({ api, hideClose }: IDockviewPanelHeaderProps & {
         </button>
       ))}
       {!hideClose && (
-        <button type="button" className="dv-default-tab-action" aria-label="Close tab" onPointerDown={(e) => e.preventDefault()} onClick={(e) => { e.preventDefault(); api.close(); }}>
+        <button type="button" className="dv-default-tab-action" aria-label="Close tab" onPointerDown={(e) => e.preventDefault()} onClick={(e) => { e.preventDefault(); closePanel({ id: api.id, api }); }}>
           ×
         </button>
       )}

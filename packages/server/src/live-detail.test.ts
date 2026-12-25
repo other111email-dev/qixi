@@ -117,7 +117,7 @@ it("puts a stretch at the moment the chip really stood at, not the one asked for
   const done = await new Promise<{ from: number; to: number; state: string }>((ok) => runDetail(1, 1.01, {
     ref: "A1", reached: 2, update: ok,
     // In the middle of delay(): the next event is 0.5 ms on.
-    startAt: async () => ({ cycles: 1.0005 * 16e6, hash: "", quickNet: {} as never, works: [], nets: {}, turned: {}, changed: [1.0002] }),
+    startAt: async () => ({ cycles: 1.0005 * 16e6, hash: "", quickNet: {} as never, works: [], nets: {}, turned: {}, changed: [1.0002], what: ["RV1 was turned"] }),
     simRun: async (p) => {
       deck = p.text;
       from = (p as unknown as Record<symbol, { from: number }>)[STRETCH]!.from;
@@ -127,6 +127,15 @@ it("puts a stretch at the moment the chip really stood at, not the one asked for
   expect(from).toBeCloseTo(1.0005, 9);
   expect(done).toMatchObject({ from, to: 1.01, state: "done" });
   expect(Number(deck.split(" ")[2])).toBeCloseTo(0.0095, 8);
+});
+
+it("a change inside the stretch is refused, saying what it was and when", async () => {
+  const done = await new Promise<{ state: string; error?: string }>((ok) => runDetail(1, 1.01, {
+    ref: "A1", reached: 2, update: ok,
+    startAt: async () => ({ cycles: 16e6, hash: "", quickNet: {} as never, works: [], nets: {}, turned: {}, changed: [0.5, 1.004], what: ["RV1 was turned", "M1's current was set"] }),
+    simRun: async () => ({ run: { dir: "x" } }),
+  }));
+  expect(done).toMatchObject({ state: "failed", error: expect.stringMatching(/^M1's current was set at 1\.0040 s, inside this stretch/) });
 });
 
 it("a thinned waveform's average: a square wave's duty, and its ends", () => {

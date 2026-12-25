@@ -31,12 +31,12 @@ function constants(texts: string[]): Map<string, string> {
 
 function pinName(expr: string, known: Map<string, string>, analog: boolean, depth = 0): string | undefined {
   const e = expr.trim().replace(/^\((.*)\)$/s, "$1").trim();
-  if (/^A[0-5]$/.test(e)) return e;
+  if (/^A[0-7]$/.test(e)) return e;
   if (e === "LED_BUILTIN") return "D13";
   if (/^\d+$/.test(e)) {
     const n = Number(e);
-    if (analog && n <= 5) return `A${n}`;
-    return n <= 13 ? `D${n}` : n <= 19 ? `A${n - 14}` : undefined;
+    if (analog && n <= 7) return `A${n}`;
+    return n <= 13 ? `D${n}` : n <= 21 ? `A${n - 14}` : undefined;
   }
   const next = known.get(e);
   return next !== undefined && depth < 8 ? pinName(next, known, analog, depth + 1) : undefined;
@@ -58,6 +58,11 @@ export function pinsInSource(sources: Record<string, string>): Map<string, { use
       const pin = u && u.arg ? pinName(u.arg, known, m[1] === "analogRead") : undefined;
       if (pin) add(pin, u!.use, file, text, m.index);
     }
+    // Arduino's Servo library: `Servo arm;` … `arm.attach(9)`.
+    for (const v of text.matchAll(/\bServo\s+(\w+)/g)) for (const m of text.matchAll(new RegExp(`\\b${v[1]}\\s*(?:\\[[^\\]]*\\]\\s*)?\\.\\s*attach\\s*\\(([^;{}]*)`, "g"))) {
+      const pin = pinName(args(m[1]!)[0]!, known, false);
+      if (pin) add(pin, "output", file, text, m.index);
+    }
     const s = /\bSerial\s*\.\s*begin\s*\(/.exec(text);
     if (s) for (const p of ["D0", "D1"]) add(p, "serial", file, text, s.index);
   }
@@ -78,13 +83,15 @@ function args(text: string): string[] {
 
 /** The rows, best known first: named in the source, seen in the run, wired but not used. */
 export function pinRows(named: ReturnType<typeof pinsInSource>, net: QuickNetlist | undefined, onNet: (net: string) => string[], ran?: { pin: string; uses: string[] }[]): CodePin[] {
-  const wired = new Map((net?.pins ?? []).filter((p) => p.net).map((p) => [p.name, p.net!]));
+  const wired = new Map([...(net?.pins ?? []), ...(net?.analog ?? [])].filter((p) => p.net).map((p) => [p.name, p.net!]));
   const rows: CodePin[] = [];
   const row = (pin: string, use: Use, at: CodePin["at"], why?: string) => {
     const n = wired.get(pin);
     const parts = n ? onNet(n) : [];
     let w = why;
     const held = n === undefined ? undefined : net!.fixed[n];
+    if (!w && net && !net.analog && /^A[67]$/.test(pin)) w = `This board has no ${pin}: an Arduino Nano has.`;
+    if (!w && /^A[67]$/.test(pin) && use !== "analog-in") w = `${pin} is an analog input only: analogRead works on it, and nothing else does.`;
     if (!w && net && !n && use !== "serial") w = `Nothing is wired to ${pin} in the schematic.`;
     if (!w && held !== undefined && (use === "output" || use === "pwm")) w = `The code drives ${pin}, and the schematic ties it to ${n}: that shorts the pin when they differ.`;
     if (!w && n && use === "analog-in" && !pin.startsWith("A")) w = `${pin} can't be read with analogRead.`;

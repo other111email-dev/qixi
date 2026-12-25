@@ -5,6 +5,7 @@
  * before it is kept. A mesh that can't be made exact says why, with the areas that weren't recognised coloured on it.
  * Goes through `body.exact` (the agent's niulang_make_exact); `try` keeps nothing.
  */
+import { focusFirst } from "./focus-first.ts";
 import { useEffect, useRef, useSyncExternalStore } from "react";
 import type { CommandDef } from "@qixi/workbench";
 import type { OcctResult } from "@qixi/step";
@@ -77,7 +78,7 @@ export function startExactForm(s: S, before?: () => void, key?: string): void {
   put({ item: s.model!.id, key: b.key, body: b.id, title: b.title, within: "", busy: false });
   window.dispatchEvent(new CustomEvent("niulang-panel", { detail: "view" }));
   attempt(s);
-  requestAnimationFrame(() => requestAnimationFrame(() => document.querySelector<HTMLElement>("[data-testid=exact-form] input")?.focus()));
+  focusFirst("[data-testid=exact-form] input");
 }
 
 export function exactCommand(S: () => S, before: () => void): CommandDef {

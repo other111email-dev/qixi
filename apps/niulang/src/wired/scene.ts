@@ -6,12 +6,13 @@
 import * as THREE from "three";
 import type { Connect, LiveInput, LivePart, WiringPart, WiringView } from "@zhinu/core";
 import type { Viewer } from "../viewer.ts";
-import { standIn, standInMoves } from "./shapes.ts";
+import { railsOf } from "./rails.ts";
+import { labelSprite, standIn, standInMoves } from "./shapes.ts";
 
 export type WiredHit = { kind: "part"; ref: string; input?: "turn" | "slide" } | { kind: "wire"; index: number };
 type Mover = { def: NonNullable<Connect["moving"]>[number]; pivot: THREE.Object3D };
 
-interface Placed { part: WiringPart; group: THREE.Group; movers: Mover[]; lens?: { body: THREE.Object3D; mats: THREE.MeshStandardMaterial[]; halo: THREE.Sprite; lamp?: THREE.PointLight; colour: THREE.Color }; now: number; want: number }
+interface Placed { part: WiringPart; group: THREE.Group; movers: Mover[]; lens?: { body: THREE.Object3D; mats: THREE.MeshStandardMaterial[]; halo: THREE.Sprite; lamp?: THREE.PointLight; colour: THREE.Color }; now: number; want: number; /** A servo's arm (deg), as drawn. */ angle?: number }
 
 /** How long a glow takes to follow (ms): one of the run's 20 steps a second. */
 const FOLLOW_MS = 50;
@@ -32,6 +33,8 @@ export class WiredScene {
   /** Each wire's way, for what it hides. */
   private lines: THREE.Vector3[][] = [];
   private fitted: readonly number[] | undefined;
+  /** What each rail in use carries, written at its end. */
+  private labels: { text: string; sprite: THREE.Sprite }[] = [];
 
   constructor(viewer: Viewer) {
     this.viewer = viewer;
@@ -41,7 +44,7 @@ export class WiredScene {
   /** `shapes`: a part's library shape, already read; others get a stand-in. */
   show(view: WiringView, shapes: ReadonlyMap<string, THREE.Group> = new Map()) {
     // Drawn again with other shapes: a lit LED stays lit.
-    const lit = new Map([...this.parts].map(([r, p]) => [r, p.want]));
+    const lit = new Map([...this.parts].map(([r, p]) => [r, p.want])), angles = new Map([...this.parts].flatMap(([r, p]) => (p.angle === undefined ? [] : [[r, p.angle] as const])));
     this.clear();
     this.view = view;
     const lamps = view.parts.filter((p) => p.connect.light).length;
@@ -63,7 +66,7 @@ export class WiredScene {
         body.parent!.add(pivot);
         body.position.sub(pivot.position);
         pivot.add(body);
-        body.traverse((o) => (o.userData["wired"] = { kind: "part", ref: w.ref, input: def.kind }));
+        body.traverse((o) => (o.userData["wired"] = { kind: "part", ref: w.ref, ...(part.kind === "servo" ? {} : { input: def.kind }) }));
         placed.movers.push({ def, pivot });
       }
       const light = does.light, lens = light && group.getObjectByName(light.body);
@@ -87,9 +90,19 @@ export class WiredScene {
       }
       this.parts.set(w.ref, placed);
     }
-    for (const [ref, p] of this.parts) if (p.movers.length) this.setInput(ref, p.part.start ?? 0);
+    for (const [ref, p] of this.parts) if (p.movers.length) p.part.kind === "servo" ? this.setAngle(ref, angles.get(ref) ?? p.part.start ?? 0) : this.setInput(ref, p.part.start ?? 0);
     this.root.updateMatrixWorld(true);
     this.drawWires(view);
+    for (const l of railsOf(view)) {
+      const at = this.pointOf(l.at);
+      if (!at) continue;
+      const sprite = labelSprite(l.text, l.colour);
+      // Beyond the end of the board, the two rails of a pair a little apart.
+      sprite.position.copy(at).add(new THREE.Vector3(10 + (l.at.point.includes("+") ? 0 : 1), l.at.point.includes("+") ? 1.6 : -1.6, 1));
+      sprite.raycast = () => undefined;
+      this.root.add(sprite);
+      this.labels.push({ text: l.text, sprite });
+    }
     this.setLights(Object.fromEntries([...lit].map(([r, light]) => [r, { light }])));
     this.viewer.render();
   }
@@ -117,8 +130,8 @@ export class WiredScene {
 
   private drawWires(view: WiringView) {
     this.lines = [];
-    // What a wire goes over: each part's box, a little larger; the boards under everything aren't in the way.
-    const boxes = this.boxes().map((b) => b.box.expandByScalar(1.2));
+    // What a wire goes over: each part's box, a little larger, a board on pins too; what lies under everything isn't in the way.
+    const raw = [...this.boxes().map((b) => b.box), ...[...this.parts.values()].filter((p) => p.part.board && p.part.board !== "uno").map((p) => new THREE.Box3().setFromObject(p.group))], round = raw.map((b) => b.clone().expandByScalar(1.2));
     // Of several arcs, the one that covers least of the LEDs and knobs from where the view starts, then the shortest.
     const eye = this.cameraFor(START)?.position ?? new THREE.Vector3(0, -200, 200);
     const sights = this.targets().map((t) => new THREE.Line3(t.at, eye)), near = new THREE.Vector3();
@@ -128,6 +141,8 @@ export class WiredScene {
       // A jumper from the board has plugs; a short one on the breadboard is a bare wire pushed in.
       const plug = this.parts.get(w.from.ref)?.part.kind === "breadboard" && this.parts.get(w.to.ref)?.part.kind === "breadboard" ? 0 : 6, far = Math.hypot(a.x - b.x, a.y - b.y);
       const A = a.clone().setZ(a.z + plug), B = b.clone().setZ(b.z + plug), base = (plug ? 3 : 1.5) + far * 0.32 + (i % 3) * 1.5, top = Math.max(A.z, B.z);
+      // A wire that starts right beside a part is only kept out of the part itself.
+      const boxes = round.map((x, k) => (x.containsPoint(a) || x.containsPoint(b) ? raw[k]! : x));
       let best: { curve: THREE.CubicBezierCurve3; points: THREE.Vector3[]; cost: number } | undefined;
       for (const up of [base * 0.6, base, base * 1.5, base + 15, base + 30, base + 50]) for (const bow of [0, -0.15, 0.15, -0.35, 0.35, -0.6]) {
         const y = bow * far, curve = new THREE.CubicBezierCurve3(A, new THREE.Vector3(A.x, A.y + y, top + up), new THREE.Vector3(B.x, B.y + y, top + up), B);
@@ -166,6 +181,22 @@ export class WiredScene {
       else m.pivot.position.set(...m.def.origin).addScaledVector(axis, x);
     }
     this.viewer.render();
+  }
+
+  /** A servo's arm at its angle (deg) about its shaft. */
+  setAngle(ref: string, deg: number): void {
+    const p = this.parts.get(ref);
+    if (!p || p.angle === deg) return;
+    p.angle = deg;
+    for (const m of p.movers) m.pivot.quaternion.setFromAxisAngle(new THREE.Vector3(...m.def.axis).normalize(), (deg * Math.PI) / 180);
+    this.viewer.render();
+  }
+  /** Which way each arm really points in the picture (deg about z, by its body's place), for tests. */
+  arms(): Record<string, number> {
+    return Object.fromEntries([...this.parts].filter(([, p]) => p.part.kind === "servo" && p.movers[0]).map(([r, p]) => {
+      const x = new THREE.Vector3(1, 0, 0).applyQuaternion(p.movers[0]!.pivot.getWorldQuaternion(new THREE.Quaternion()));
+      return [r, (Math.atan2(x.y, x.x) * 180) / Math.PI];
+    }));
   }
 
   /** The run's lights; the inputs are the panel's (a knob under the hand leads the run). */
@@ -233,6 +264,7 @@ export class WiredScene {
     const box = new THREE.Box3();
     for (const p of this.parts.values()) box.expandByObject(p.group);
     for (const l of this.lines) for (const q of l) box.expandByPoint(q);
+    for (const l of this.labels) box.expandByPoint(l.sprite.position.clone().add(new THREE.Vector3(6, 0, 0)));
     if (box.isEmpty()) return undefined;
     const el = this.viewer.canvas, c = box.getCenter(new THREE.Vector3());
     const half = (this.viewer.getCamera().fov * Math.PI) / 360, aspect = (el.clientWidth || 1) / (el.clientHeight || 1);
@@ -286,6 +318,11 @@ export class WiredScene {
     return this.viewer.project([c.x, c.y, b.max.z]);
   }
 
+  /** What is written at the rails' ends (for tests). */
+  railLabels(): string[] {
+    return this.labels.map((l) => l.text);
+  }
+
   private clear() {
     if (this.frame) cancelAnimationFrame(this.frame);
     this.frame = 0;
@@ -298,6 +335,8 @@ export class WiredScene {
       if (m.isMesh) x.map?.dispose();
       x.dispose();
     });
+    for (const l of this.labels) l.sprite.material.map?.dispose();
+    this.labels = [];
     this.root.clear();
     this.parts.clear();
     this.wires = [];

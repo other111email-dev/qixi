@@ -5,15 +5,17 @@
  *
  * Prototype: additive in the session API, no knowledge base migration. Proposed, unreviewed.
  */
+import type { BoardId } from "./boards.ts";
 import type { Actor } from "./provenance.ts";
+import type { TextFile } from "./text-edit.ts";
 
 /** A cell's programs: `<cell>/views/code/<program>/code.json` beside its sources; what a build makes is in `build/`. */
 export const CODE_DIR = "code";
 export const CODE_FILE = "code.json";
 export const CODE_SCHEMA_VERSION = 1;
 
-export type CodeTarget = "uno";
-export const CODE_TARGETS: Record<CodeTarget, string> = { uno: "Arduino Uno (ATmega328P)" };
+export type CodeTarget = "uno" | "nano";
+export const CODE_TARGETS: Record<CodeTarget, string> = { uno: "Arduino Uno (ATmega328P)", nano: "Arduino Nano (ATmega328P)" };
 
 export interface CodeJson {
   schemaVersion: 1;
@@ -36,8 +38,9 @@ export interface CodeLogEntry {
   by: Actor;
   what: "write" | "build";
   why?: string;
-  /** The source files written. */
+  /** The source files written, and the hash of each as it was written (`TextFile.hash`). */
   files?: string[];
+  hashes?: Record<string, string>;
   /** The sources after it, or the ones built. */
   sourceHash: string;
   /** A build's outcome. */
@@ -94,7 +97,12 @@ export interface CodeProgram {
 // ---------- The live run ----------
 
 /** Something a person or an agent can work on a part while it runs. */
-export type LiveInput = { kind: "position"; /** 0 to 1 */ value: number } | { kind: "pressed"; value: boolean };
+export type LiveInput = { kind: "position"; /** 0 to 1 */ value: number } | { kind: "pressed"; value: boolean }
+  /** What another simulation knows of a servo (D0532, Niulang's motion): the arm's real angle (deg) and the current it draws (A). null hands it back to the run. It is also handed back when the connection that set it goes, or sends nothing more for 10 s of play. */
+  | { kind: "arm"; value: number | null }
+  | { kind: "draw"; value: number | null };
+/** An input as one number: a button 0 or 1, handed back NaN. */
+export const inputNumber = (i: LiveInput): number => (i.value === null ? NaN : Number(i.value));
 
 export interface LivePart {
   /** A pot's or slider's position, 0 to 1. */
@@ -105,14 +113,49 @@ export interface LivePart {
   light?: number;
   /** Anything the person should see at the part, e.g. "42 mA: more than this pin is rated for". */
   warning?: string;
+  servo?: LiveServo;
+  sound?: LiveSound;
 }
+
+/** A servo, from the pulses really on its pin (quick-servo.ts). What isn't known isn't there. */
+export interface LiveServo {
+  /** Width of the last pulse (s). */
+  pulse?: number;
+  /** The angle that pulse asks for (deg), by the figures of its data sheet. */
+  command?: number;
+  /** Where its arm is (deg), no faster than the data sheet's speed; or where another simulation put it. Not there before its first pulse, unless someone said where it stands. */
+  angle?: number;
+  /** Current from + to − now (A). */
+  amps?: number;
+  /** It follows its pulses. False: none come, or none it answers to. */
+  held: boolean;
+  /** Set by another simulation: the arm's angle, the current. */
+  set?: ("arm" | "draw")[];
+  /** Why it stands still or isn't where it is asked to be, in words. */
+  why?: string;
+}
+
+/** A buzzer's pitch (quick-sound.ts): now (0: silent), and each change of about the last second, by the run's time. */
+export interface LiveSound { hz: number; tones: { t: number; hz: number }[] }
 
 export interface LiveState {
   /** Changes with each start. */
   id: string;
   /** The cell it runs in (its id), since two cells can both have an A1. */
   cell?: string;
+  /** Whose run it is (D0532). Everyone on the cell sees one: their own, else the newest. */
+  by?: string;
+  /** What the one asking may do: it is theirs, its person lets others work it, or they only watch. */
+  may?: "own" | "steer" | "watch";
+  /** Its person lets the other editors on the cell work it. */
+  others?: boolean;
+  /** For its own person: who else sees this run now. */
+  watching?: string[];
+  /** The one asking may end it (its person, someone let in, an owner of this Qixi). */
+  mayStop?: boolean;
   program: string;
+  /** The sources it was built from (`CodeBuild.sourceHash`): another `CodeProgram.sourceHash` means the text is not what runs. */
+  sourceHash?: string;
   ref: string;
   status: "playing" | "paused" | "ended" | "error";
   error?: string;
@@ -145,7 +188,8 @@ export interface LiveDetail { id: string; from: number; to: number; state: "runn
 
 export interface LiveTrace {
   name: string;
-  unit: "V" | "A";
+  /** "deg": a servo's `angle(M1)` and `command(M1)`. */
+  unit: "V" | "A" | "deg";
   t: number[];
   y: number[];
   /** Only when thinned: the time average around each point, as long as `t`. */
@@ -159,25 +203,31 @@ export type LiveDo =
 
 export interface CodeMethods {
   "code.list": { params: Record<string, never>; result: { programs: CodeProgram[]; /** Why nothing can be built here, if so. */ noBuild?: string } };
-  /** Make a program, or change its source, title, part or summary. `files` are written whole. Changing a file that is there needs `baseHash`, the `sourceHash` it was read at. */
-  "code.write": { params: { program: string; title?: string; target?: CodeTarget; ref?: string; main?: string; files?: Record<string, string>; summary?: string; baseHash?: string; why?: string }; result: CodeProgram };
-  "code.read": { params: { program: string; file: string }; result: { text: string } };
+  /** Make a program, or change its source, title, part or summary. `files` are written whole. Changing a file that is there needs what it was read at: `baseHash`, the program's `sourceHash` (its notes, .md and .txt, aren't in it), or `fileHashes`, each file's own `hash`, so two people can change two files. */
+  "code.write": { params: { program: string; title?: string; target?: CodeTarget; ref?: string; main?: string; files?: Record<string, string>; summary?: string; baseHash?: string; fileHashes?: Record<string, string>; /** The cell meant: refused when another is open by now. */ cell?: string; why?: string }; result: CodeProgram & { /** Each file given, as this write left it: its hash, and who changed it last. */ wrote?: Record<string, Pick<TextFile, "hash" | "written">> } };
+  "code.read": { params: { program: string; file: string }; result: TextFile };
   /** Build with the person's own tools, put the .hex on the part (as `sim.firmware.set` does). */
   "code.build": { params: { program: string; why?: string }; result: CodeProgram };
-  /** Breakpoints of a program, all of a file at once; kept for the session. */
-  "code.breaks": { params: { program: string; file?: string; lines?: number[] }; result: { breaks: Record<string, number[]> } };
+  /**
+   * Breakpoints of a program; kept for the session. All of a file's at once (`lines`), or one line `on` or off, so two quick clicks don't undo each other.
+   * One's own, and one's own run's; with `run` (a run's id) that run's, where one may work it.
+   */
+  "code.breaks": { params: { program: string; file?: string; lines?: number[]; line?: number; on?: boolean; run?: string }; result: { breaks: Record<string, number[]>; /** They count from its next start: the text is newer than what runs now. */ later?: boolean } };
   "live.start": { params: { program: string; /** Start paused at the first line of setup(). */ paused?: boolean }; result: LiveState };
-  "live.do": { params: LiveDo; result: LiveState };
-  "live.input": { params: { ref: string; input: LiveInput }; result: LiveState };
+  /** `run`, here and below: the id of the run meant (`LiveState.id`); refused when that isn't the run one sees any more. Without it only one's own is taken. */
+  "live.do": { params: LiveDo & { run?: string }; result: LiveState };
+  /** Let the other editors on the cell work your run, or not any more. */
+  "live.allow": { params: { others: boolean; run?: string }; result: LiveState };
+  "live.input": { params: { ref: string; input: LiveInput; run?: string }; result: LiveState };
   "live.state": { params: Record<string, never>; result: { state: LiveState | null } };
-  /** Kept waveforms from `from` to `to`, thinned to about `points` (min and max kept, so a short pulse still shows). */
-  "live.traces": { params: { from: number; to: number; names: string[]; points?: number }; result: { traces: LiveTrace[] } };
+  /** `run`: refused when that one has ended; without it, of the run one sees. Kept waveforms from `from` to `to`, thinned to about `points` (min and max kept, so a short pulse still shows). */
+  "live.traces": { params: { from: number; to: number; names: string[]; points?: number; run?: string }; result: { traces: LiveTrace[] } };
   /** Run this stretch again in full SPICE (at most 200 ms), starting from the quick run's state at `from`. */
-  "live.detail": { params: { from: number; to: number }; result: LiveDetail };
+  "live.detail": { params: { from: number; to: number; run?: string }; result: LiveDetail };
   /** The open cell on a breadboard: its `wiring.json`, or one laid out by rule from the schematic (`fresh`: by rule even when one is kept). Writes nothing. */
   "wiring.get": { params: { fresh?: boolean }; result: WiringView };
-  /** Keep an arrangement as the cell's `wiring.json`; null takes the kept one away. */
-  "wiring.write": { params: { wiring: Wiring | null }; result: WiringView };
+  /** Keep an arrangement as the cell's `wiring.json`; null takes the kept one away. One that isn't the schematic's circuit is refused. Where one is kept already, `baseHash` is the `hash` it was read at. */
+  "wiring.write": { params: { wiring: Wiring | null; baseHash?: string; why?: string }; result: WiringView };
 }
 
 export interface CodeEvents {
@@ -185,6 +235,8 @@ export interface CodeEvents {
   live: LiveState | null;
   /** A program's files, build or breakpoints changed. */
   code: { program: string };
+  /** A cell's kept breadboard was written or taken away. To everyone: `cell` says whose it is. */
+  wiring: { cell: string };
 }
 
 // ---------- The wired-up view ----------
@@ -192,12 +244,31 @@ export interface CodeEvents {
 /** `<cell>/views/breadboard/wiring.json` (Niulang 0257): the parts of a schematic as they stand on a breadboard, each an instance of a library cell, and the wires between. */
 export const WIRING_FILE = "wiring.json";
 export interface Wiring {
-  schemaVersion: 1;
+  schemaVersion: 2;
   /** mm, z up; `turn` in degrees about z. `shape`: the library cell it is an instance of; without one Niulang draws a plain stand-in. */
   parts: { ref: string; shape?: string; params?: Record<string, number | string>; at: [number, number, number]; turn: number }[];
   /** Ends name a part's connection point: `{ ref: "A1", point: "D9" }`; a breadboard's are its holes, "a12", "+3". */
   wires: { net: string; colour: string; from: { ref: string; point: string }; to: { ref: string; point: string } }[];
+  /** Who kept it, when and why; the server's to write. `log.jsonl` beside it has the ones before. */
+  saved?: { by: Actor; at: string; why?: string };
 }
+/**
+ * A `wiring.json` of any version as the newest, or why it can't be read. 1 (batch 45) said nothing of who kept it; 2 has
+ * `saved`. An older file is read as it is and becomes version 2 when it is next written.
+ */
+export function upgradeWiring(raw: unknown): unknown {
+  const v = (raw as { schemaVersion?: unknown } | null)?.schemaVersion;
+  if (v === 1) {
+    const { saved: _, ...rest } = raw as Record<string, unknown>;
+    return { ...rest, schemaVersion: 2 };
+  }
+  if (typeof v === "number" && v > 2) throw new Error("it was written by a newer Qixi");
+  return raw;
+}
+/** Beside `wiring.json`. */
+export const WIRING_LOG_FILE = "log.jsonl";
+/** `<cell>/views/breadboard/log.jsonl`: each time the kept arrangement was written or taken away, and what it was before. */
+export interface WiringLogEntry { schemaVersion: 1; at: string; by: Actor; why?: string; what: "write" | "remove"; was?: Wiring }
 
 /** A shape's `views/3d/connect.json`: where wires and legs go, and what moves or lights. In the shape's own mm. */
 export const CONNECT_FILE = "connect.json";
@@ -205,13 +276,13 @@ export interface Connect {
   schemaVersion: 1;
   /** By the name the pin has in Zhinü or on the board's print: "D9", "A", "K", "1". */
   points: Record<string, { at: [number, number, number]; /** Which way a wire leaves. */ out: [number, number, number] }>;
-  /** A body that turns or slides over an input's 0 to 1 (degrees or mm along `axis`, from `origin` between its end stops). Left out when it isn't known: then nothing moves. `source`: where the numbers are from, a data sheet or "measured". */
+  /** A body that turns or slides over an input's 0 to 1 (degrees or mm along `axis`, from `origin` between its end stops). A servo's arm: modelled at 0°, turned by its angle itself, rising about `axis`; from and to say how far it goes. Left out when it isn't known: then nothing moves. `source`: where the numbers are from, a data sheet or "measured". */
   moving?: { body: string; kind: "turn" | "slide"; origin: [number, number, number]; axis: [number, number, number]; from: number; to: number; source?: string }[];
   /** A body that glows, and its colour when fully lit. */
   light?: { body: string; colour: string };
 }
 
-export type WiringKind = "board" | "breadboard" | "led" | "resistor" | "capacitor" | "diode" | "pot" | "button" | "chip" | "header";
+export type WiringKind = "board" | "breadboard" | "led" | "resistor" | "capacitor" | "diode" | "pot" | "button" | "servo" | "buzzer" | "chip" | "header";
 
 /** What the wired-up view needs besides the arrangement: what each part is, and its connection points. */
 export interface WiringPart {
@@ -220,13 +291,17 @@ export interface WiringPart {
   value?: string;
   /** An LED's own colour (#rrggbb), when the schematic says one; else the shape's. */
   colour?: string;
-  /** A knob's place before anyone turns it, 0 to 1: where the run starts it too (quick-circuit.ts `potStart`). */
+  /** A knob's place before anyone turns it, 0 to 1: where the run starts it too (quick-circuit.ts `potStart`). A servo's arm: its angle (deg, `servoStart`). */
   start?: number;
+  /** Which board it is, for a "board" (boards.ts). */
+  board?: BoardId;
   /** The schematic symbol, to select it in Zhinü; none for the breadboard. */
   symbol?: { uuid: string; path: string };
-  /** `point`: the connection point (Connect.points) this pin is at. */
+  /** `point`: the connection point (Connect.points) this pin is at: decided once, for the shape in `connect`. */
   pins: { number: string; name: string; net?: string; point: string }[];
   connect: Connect;
+  /** A capacitor drawn with a + and a − (an electrolytic). */
+  polar?: boolean;
   /** A library part's 3D view in the knowledge base; without one Niulang draws a plain stand-in. */
   shape?: { title: string; /** STEP files, from the knowledge base's top. */ files: string[]; /** The library cell's id: Niulang's `item.get` has its bodies, their colours and titles. */ cell?: string };
 }
@@ -238,6 +313,18 @@ export interface WiringView {
   parts: WiringPart[];
   /** What isn't drawn or doesn't agree with the schematic, in plain words. */
   notes: string[];
-  /** Where a kept arrangement isn't the schematic's circuit (it changed since): what an update would put right. */
+  /** Parts of the schematic that aren't drawn at all, and why: the build isn't whole without them. */
+  left?: string[];
+  /** What can burn a part: a wrong voltage, two supplies tied together, a short circuit; in plain words. */
+  danger?: string[];
+  /** Nets whose voltage is known without a run: a board's supplies, and names that say it (V). */
+  volts?: Record<string, number>;
+  /** Where the arrangement isn't the schematic's circuit: nobody should build it. */
   differs?: string[];
+  /** Laid out afresh it would be the schematic's circuit; absent: an update wouldn't put it right. */
+  mends?: boolean;
+  /** The kept file as it is now, for `wiring.write`'s `baseHash`; none is kept without it. */
+  hash?: string;
+  /** Why no program can run on the board drawn here, in words. */
+  noRun?: string;
 }

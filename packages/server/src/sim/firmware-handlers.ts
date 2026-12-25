@@ -61,7 +61,7 @@ export function firmwareHandlers(host: { engine(): Engine; kb(): string | undefi
         return { ref: c.ref, ...(f ? { firmware: f } : {}) };
       };
       if (remove) return set("", `${c.ref}: no firmware`);
-      if (!c.chip) throw new Error(`${c.ref} can't run firmware: only an Arduino Uno or an ATmega328P does, known by its symbol's name and pin names (KiCad's MCU_Module:Arduino_UNO_R3 or MCU_Microchip_ATmega:ATmega328P-…)`);
+      if (!c.chip) throw new Error(`${c.ref} can't run firmware: only an Arduino Uno or Nano or an ATmega328P does, known by its symbol's name and pin names (KiCad's MCU_Module:Arduino_UNO_R3, MCU_Module:Arduino_Nano_v3.x or MCU_Microchip_ATmega:ATmega328P-…)`);
       if (text !== undefined && path !== undefined) throw new Error("Give the .hex file's text or its path, not both");
       const name = file?.trim() || (path ? basename(path.replace(/\\/g, "/")) : `${c.ref.toLowerCase().replace(/[^a-z0-9]/g, "-")}.hex`);
       const hex = text ?? (path !== undefined ? hexFromKb(host.kb(), path) : undefined);

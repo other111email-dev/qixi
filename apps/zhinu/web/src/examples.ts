@@ -1,8 +1,15 @@
 /** The examples that come with Qixi (Q0062): what the cell search and Add a cell offer, and adding one. */
 import { useEffect, useMemo, useState } from "react";
+import type { SessionClient } from "@zhinu/core";
 import { useZhinu } from "./context.tsx";
 
 export interface ExampleRow { id: string; title: string; text: string; /** The test design it is made from. */ from: string; /** Already in the knowledge base, as this cell. */ cell?: string }
+
+/** The person's Workspace list with a cell added; undefined: it is there. Read afresh, so what was kept meanwhile (here or in another window) isn't written over. */
+export async function workspaceWith(client: Pick<SessionClient, "call">, cell: string): Promise<string[] | undefined> {
+  const mine = (await client.call("prefs.get", {})).workspace?.zhinu ?? [];
+  return mine.includes(cell) ? undefined : [...mine, cell];
+}
 
 const toast = (text: string) => window.dispatchEvent(new CustomEvent("zhinu-toast", { detail: text }));
 
@@ -17,14 +24,14 @@ export function useExamples(): { list: ExampleRow[]; /** Adds it whole and opens
     void client.call("examples.list", {}).then((r) => on && setList(r.examples), () => on && setList([]));
     return () => void (on = false);
   }, [client, z.src.designs.length]);
-  const mine = z.prefs.workspace?.zhinu;
   return useMemo(() => ({
     list,
     add: async (id: string) => {
       if (!client) return "Adding an example needs the Qixi server (it keeps the knowledge base)";
       try {
         const r = await client.call("examples.add", { id });
-        if (!(mine ?? []).includes(r.designId)) z.setPrefs({ workspace: { zhinu: [...(mine ?? []), r.designId] } });
+        const kept = await workspaceWith(client, r.designId);
+        if (kept) z.setPrefs({ workspace: { zhinu: kept } });
         await z.src.refreshDesigns();
         window.dispatchEvent(new CustomEvent("zhinu-open-cell-front", { detail: { cell: r.designId } }));
         const title = list.find((x) => x.id === id)?.title ?? id;
@@ -35,5 +42,5 @@ export function useExamples(): { list: ExampleRow[]; /** Adds it whole and opens
         return (e as Error).message;
       }
     },
-  }), [client, list, mine]);
+  }), [client, list]);
 }

@@ -5,7 +5,7 @@
  */
 import { type InkSpace, inkSpaceKey, type Stroke } from "@zhinu/core";
 import { describe, expect, it } from "vitest";
-import { applyInkChange, describeMarks, inkRemoval, memoryInk, newInk, strokeKey } from "./ink-ops.ts";
+import { applyInkChange, describeMarks, inkRemoval, memoryInk, newInk, putBack, strokeKey } from "./ink-ops.ts";
 
 const view: InkSpace = { type: "view", item: "ecc83-enclosure", title: "ECC83 enclosure", camera: { position: [100, 80, 120], target: [0, 0, 0], up: [0, 1, 0], fov: 45 }, size: [800, 600] };
 const turned: InkSpace = { ...view, camera: { ...view.camera, position: [-100, 80, 120] } } as InkSpace;
@@ -30,6 +30,16 @@ describe("ink layer with a non-design InkStore", () => {
     expect(r.add.map((x) => x.strokes.map((s) => s.id))).toEqual([["d"]]);
     await applyInkChange(store, r);
     expect(store.marks().flatMap((m) => m.strokes.map((s) => s.id))).toEqual(["a", "b", "d"]);
+  });
+
+  it("a stroke put back by an undo gets a new id, and the steps that name it follow; what is on its way stays as sent", () => {
+    const a = { space: view, stroke: stroke("a", 10) }, before = { space: view, stroke: stroke("a", 10) }, after = { space: view, stroke: stroke("b", 10) };
+    const steps = [{ kind: "multi", steps: [{ kind: "add", items: [a] }] }, { kind: "design" }, { kind: "replace", before: [before], after: [after] }];
+    const sent = putBack([before], steps, () => "a2");
+    expect([sent[0]!.stroke.id, a.stroke.id, before.stroke.id, after.stroke.id]).toEqual(["a2", "a2", "a2", "b"]);
+    expect(sent[0]!.stroke.points).toEqual(stroke("a", 10).points);
+    putBack([before], steps, () => "a3");
+    expect([sent[0]!.stroke.id, a.stroke.id, before.stroke.id]).toEqual(["a2", "a3", "a3"]);
   });
 
   it("says what the ink is on with no design to read: the 3D view of the item, where on it", () => {

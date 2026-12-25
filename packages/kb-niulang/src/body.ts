@@ -940,11 +940,11 @@ export function bodyCommands(ctx: BodyContext) {
    * and sidecar in derived/, the tree's result in derived/builds.json); the view's own file (refs, sketches, the
    * tree) is left as it is, so opening a part never changes its source.
    */
-  async function buildNow(body: string, by: string, changed: string[], derivedOnly = false): Promise<BodyAnswer> {
+  async function buildNow(body: string, by: string, changed: string[], derivedOnly = false, open: BodyContext["open"] = () => ctx.open()): Promise<BodyAnswer> {
     for (let left = 5; left; left--) {
       const turn = buildTurn(`${resolve(ctx.root)}\u0000${body}`);
       try {
-        const a = await buildOnce(turn, body, by, changed, derivedOnly);
+        const a = await buildOnce(turn, body, by, changed, derivedOnly, open);
         if (a) return a;
       } finally {
         turn.end();
@@ -954,7 +954,7 @@ export function bodyCommands(ctx: BodyContext) {
   }
 
   /** One build. Undefined: what it was built from is somewhere else now, so it has to be built again. */
-  async function buildOnce(turn: BuildTurn, body: string, by: string, changed: string[], derivedOnly: boolean): Promise<BodyAnswer | undefined> {
+  async function buildOnce(turn: BuildTurn, body: string, by: string, changed: string[], derivedOnly: boolean, open: BodyContext["open"]): Promise<BodyAnswer | undefined> {
     const t0 = performance.now();
     const stages: Record<string, number> = {};
     let mark = t0;
@@ -963,7 +963,7 @@ export function bodyCommands(ctx: BodyContext) {
       stages[stage] = Math.round((stages[stage] ?? 0) + now - mark);
       mark = now;
     };
-    const { data: d } = await ctx.open();
+    const { data: d } = await open();
     const t = treeOf(d, body);
     // The tree's file as this build read it (batch 41 n3): if nothing in this process wrote meanwhile (`generation`) and
     // the file still holds this text, the tree is still `t` after the build, and the knowledge base isn't read again
@@ -971,7 +971,7 @@ export function bodyCommands(ctx: BodyContext) {
     // the open checked again (a stat walk), so the text is the one the open read.
     const gen0 = ctx.generation?.();
     const treeText0 = gen0 === undefined ? undefined : readTextOrUndefined(join(ctx.root, t.file));
-    const sameOpen = treeText0 !== undefined && (await ctx.open()).data === d;
+    const sameOpen = treeText0 !== undefined && (await open()).data === d;
     const e = await ctx.engine();
     const pieces = await piecesFor(d, t.value, by, e);
     const { plan, steps } = stepsOf(ctx.root, d, body, t.value, pieces, await ownFaces(d, t.value, by, e));
@@ -1018,9 +1018,9 @@ export function bodyCommands(ctx: BodyContext) {
     // Another build of this body may have started later and be done sooner (people take turns, Niulang 0253): that one has
     // what this one was made for too, so it stays, and this one's older shape isn't put over it.
     const over = await turn.store(!derivedOnly);
-    if (over) return over === "again" ? undefined : { ...view((await ctx.open()).data, body), refChanges: [], changed };
+    if (over) return over === "again" ? undefined : { ...view((await open()).data, body), refChanges: [], changed };
     // The knowledge base as it is now: someone may have renamed a face, or moved or deleted the cell, while this one built.
-    const dNow = (await ctx.open()).data, moved = dNow.trees.get(body);
+    const dNow = (await open()).data, moved = dNow.trees.get(body);
     if (!moved) throw new NotFound(`${body} was deleted while it was being built`);
     if (moved.file !== t.file || builtStepOfTree(mechOf(moved.file), moved.value, dNow.bodies.get(body)?.step) !== stepPath) return undefined;
     let hash: string | undefined;
@@ -1136,21 +1136,21 @@ export function bodyCommands(ctx: BodyContext) {
     };
     // The tree as it is now: a command may have changed it (an order, a mark) while this one built (D0113).
     const unchanged = sameOpen && ctx.generation?.() === gen0 && readTextOrUndefined(join(ctx.root, t.file)) === treeText0;
-    const tNow = unchanged ? t : ((await ctx.open()).data.trees.get(body) ?? t);
+    const tNow = unchanged ? t : ((await open()).data.trees.get(body) ?? t);
     const toWrite = derivedOnly ? writes.filter((w) => /(^|\/)derived\//.test(w.path)) : [...writes, { path: tNow.file, node: { ...node(tNow.value), result } }];
     if (derivedOnly) storeBuildResult(ctx.root, tNow.file, body, result);
     if (ctx.writeMany) await ctx.writeMany(toWrite, by);
     else for (const w of toWrite) await write(w.path, w.node, by);
     turn.stored(); // before the bodies made from this one, which may wait for builds of their own
     lap("write");
-    const after = (await ctx.open()).data;
+    const after = (await open()).data;
     lap("view");
     const total = Math.round(performance.now() - t0);
     const titleOf = (id: string) => titles.get(id) ?? id;
     lastTimings.set(body, { total, stages, ...(r.timings ? { engine: r.timings } : {}), text: timingText(total, r.timings?.features ?? [], titleOf) });
     // Bodies built from this one (a boolean's other body, a split's other side, Niulang D0155) follow it when its shape changed.
     const followed = !derivedOnly && hash && hash !== (prevBody as { stepHash?: string } | undefined)?.stepHash ? await rebuildUsers(after, body, by) : false;
-    return { ...view(followed ? (await ctx.open()).data : after, body), refChanges, changed };
+    return { ...view(followed ? (await open()).data : after, body), refChanges, changed };
   }
 
   /**
@@ -2483,7 +2483,7 @@ export function bodyCommands(ctx: BodyContext) {
   // spreading the commands into the handlers leaves it out.
   Object.defineProperty(commands, "isBuilding", { enumerable: false, value: (body: string) => building.has(body) || [...builds.keys()].some((k) => k.startsWith(`${body}\u0000`)) });
   Object.defineProperty(commands, "warmItem", { enumerable: false, value: warmItem });
-  return Object.defineProperty(commands, "rebuildDerived", { enumerable: false, value: (body: string) => buildNow(body, DERIVED_REBUILDER, [], true) }) as typeof commands & { rebuildDerived(body: string): Promise<BodyAnswer>; isBuilding(body: string): boolean; warmItem(item: string): Promise<number> };
+  return Object.defineProperty(commands, "rebuildDerived", { enumerable: false, value: (body: string, open?: BodyContext["open"]) => buildNow(body, DERIVED_REBUILDER, [], true, open) }) as typeof commands & { rebuildDerived(body: string, open?: BodyContext["open"]): Promise<BodyAnswer>; isBuilding(body: string): boolean; warmItem(item: string): Promise<number> };
 }
 
 /** Who a rebuild of derived output on open is recorded as (only derived files are written by it). */

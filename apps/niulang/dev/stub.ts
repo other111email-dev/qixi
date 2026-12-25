@@ -177,6 +177,7 @@ export function stubHandlers(root: string): Handlers {
     // The review lens (Niulang D0192) reads the engine's body history: not in the stub.
     "review.last": noEngine,
     "review.before": noEngine,
+    "walkthrough.get": noMates, "walkthrough.set": noMates, "walkthrough.play": noMates, // walkthroughs (Niulang 0260)
     explode: noMates, // exploded views (Niulang D0172): the session's niulang add-on
     // Nor measurements (Niulang D0101, D0102): measured and kept by the session's niulang add-on.
     measure: noMates,
@@ -193,7 +194,7 @@ export function stubHandlers(root: string): Handlers {
     "colour.set": noMates,
     "tolerance.get": noMates,
     "tolerance.set": noMates,
-    "mass.get": noEngine, "make.get": noEngine, "make.check": noEngine, "strength.get": noEngine, "strength.field": noEngine, "strength.set": noEngine, "strength.run": noEngine, "strength.stop": noEngine,
+    "mass.get": noEngine, "make.get": noEngine, "make.check": noEngine, "motion.get": noEngine, "motion.frames": noEngine, "motion.set": noEngine, "motion.run": noEngine, "motion.stop": noEngine, "strength.get": noEngine, "strength.field": noEngine, "strength.set": noEngine, "strength.run": noEngine, "strength.stop": noEngine,
     "export.mesh": noEngine,
     "export.dxf": noEngine,
     "export.parts": noEngine,
