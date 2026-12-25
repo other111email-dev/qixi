@@ -145,6 +145,10 @@ test("Zhinü's layout window shows the breadboard, probes both ways with the sch
     await expect(board).toHaveAttribute("data-picked", ref); // still on the breadboard
   };
   await find("M1");
+  // From F to F: the view it opened with was fitted before the real shapes were in and the window had its size.
+  await page.mouse.move((await spot("screenOf", "RV1")).x - 60, (await spot("screenOf", "RV1")).y);
+  await page.keyboard.press("f");
+  await page.waitForTimeout(500);
   const near = await spot("screenOf", "RV1"), off = async () => { const p = await spot("screenOf", "RV1"); return Math.hypot(p.x - near.x, p.y - near.y); };
   await page.mouse.move(near.x - 60, near.y);
   await page.mouse.down({ button: "right" });
