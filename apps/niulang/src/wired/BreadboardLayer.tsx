@@ -252,8 +252,10 @@ export function BreadboardLayer({ host, built, width, inside }: { host: RefObjec
     if (!inside || !v || motionNow()) return;
     const to = poseOfRun(st, cell, start_);
     // A run that takes the parts, wherever it was started, ends what else had them here: a driven joint, the exploded view.
-    if (to && movedBy.current !== st!.id) {
-      movedBy.current = st!.id;
+    // Again each time it goes on: while it is paused a person may drive or explode.
+    const at = to && `${st!.id} ${st!.t}`;
+    if (at && movedBy.current !== at) {
+      movedBy.current = at;
       if (s.drive.driver) s.drive.close();
       leaveExploded();
     }

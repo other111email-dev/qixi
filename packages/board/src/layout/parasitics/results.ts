@@ -6,7 +6,8 @@ import { type DrcItem } from "../drc.ts";
 import { featureBox, featureDistance, type Pt } from "../poly.ts";
 import type { BoardStack } from "./stack.ts";
 
-export const PARASITICS_SCHEMA_VERSION = 1;
+/** 2 (2026-12-25): a capacitance whose error isn't known has no `error`. A file of version 1 reads as it is. */
+export const PARASITICS_SCHEMA_VERSION = 2;
 /**
  * How the numbers are worked out; raised whenever that changes them, so what was kept before shows as out of date.
  * 2 (2026-12-25): resistance from the copper's shapes, tracks on two layers kept apart in the inductance.
@@ -64,7 +65,7 @@ export interface NetParasitics {
    * Farads to each other net, largest first; `pour`: that net has a pour near it (a plane or a filled area); `off`: per
    * cent this one can be off, where that is more than `error` says (a small one).
    */
-  capacitance: Answer<{ to: { net: string; farads: number; pour?: true; off?: number }[]; small: { net: string; under: number }[]; rest: number; total: number; reach: number; /** Per cent it can be off, as measured for panels as fine as these. */ error: { plane: number; between: number } }>;
+  capacitance: Answer<{ to: { net: string; farads: number; pour?: true; off?: number }[]; small: { net: string; under: number }[]; rest: number; total: number; reach: number; /** Per cent it can be off, as measured for panels as fine as these; none when that wasn't measured for a net like this (in pieces, or without a plane). */ error?: { plane: number; between: number } }>;
   /** What was assumed, a sentence each. */
   assumptions: string[];
   /** The dielectric constant a person gave where the technology says none. */

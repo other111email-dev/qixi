@@ -77,6 +77,9 @@ export function viewOpen(items: DesignItems, k: CellViewKey): ItemOpen | { other
     case "datasheet":
     case "models":
       return { folder: `views/${k}` };
+    // In the layout window (batch 47 item 2); arranging it is Niulang's.
+    case "breadboard":
+      return { kind: "breadboard" };
     // The cell's whiteboard view (Qixi Q0031): the whiteboard window, on its first board.
     case "whiteboard":
       return { kind: "whiteboard" };

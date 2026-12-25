@@ -106,7 +106,7 @@ A few records about the project's own working setup are left out, so the numberi
 
 ### Qixi (the whole suite)
 
-Cited in code as Q0001. 66 records.
+Cited in code as Q0001. 67 records.
 
 - **Q0001** Qixi decision records: decisions about the whole suite go in docs/decisions/ with Q ids — accepted
 - **Q0002** 3D views orbit without a stop (one shared rotator in @qixi/workbench); a find pill's marker shows in every view at a size you can see — proposed
@@ -174,10 +174,11 @@ Cited in code as Q0001. 66 records.
 - **Q0065** Backups leave the server: an owner downloads them in Settings, whole or designs only; Qixi may read them and can only ask root for a new one; another machine fetches, the server never sends — proposed
 - **Q0066** A servo of a schematic turns a joint of an assembly inside the live run: one thread, one clock, and the current goes back into the circuit — proposed
 - **Q0067** What you would buy, make or count on its own is a cell; the breadboard is listed under Assembly — proposed
+- **Q0068** What was typed stays until the answer is in, and every window says when the connection is gone — proposed
 
 ### Zhinü (schematic editor)
 
-Cited in code as D0001 (or Zhinü D0001). 474 records.
+Cited in code as D0001 (or Zhinü D0001). 475 records.
 
 - **D0001** Record design decisions in the repo — accepted
 - **D0002** Build our own schematic editor; use KiCad for PCB layout — accepted
@@ -653,6 +654,7 @@ Cited in code as D0001 (or Zhinü D0001). 474 records.
 - **D0533** The browser sounds a buzzer's pitch, and says that only the pitch is simulated — proposed
 - **D0534** Text is changed where it is read, never over a change nobody saw — proposed
 - **D0535** The resistance, inductance and capacitance of the layout's copper, in a net's card on the schematic — proposed
+- **D0536** No fab files with a pour's old copper, or without its copper — proposed
 
 ### Niulang (mechanical CAD)
 

@@ -43,10 +43,11 @@ describe("Workspace rows: a cell's views (Q0029)", () => {
     expect(itemsRows(withCode)[0]!.children!.slice(0, 2).map((c) => c.label)).toEqual(["Schematic", "Code"]);
     expect(viewOpen(withCode, "code")).toEqual({ kind: "code" });
     expect(addableViews(withCode).map((a) => a.key)).toEqual(["breadboard", "whiteboard"]);
-    // On a breadboard (Niulang 0257): under Assembly (Q0067), opening in Niulang, and not offered again.
+    // On a breadboard (Niulang 0257): under Assembly (Q0067), opening in the layout window (batch 47 item 2), and not offered again.
     const onBoard = { ...withCode, views: [...withCode.views, "breadboard"] };
-    expect(itemsRows(onBoard)[0]!.children!.find((c) => c.label === "Assembly")!.children![0]).toMatchObject({ label: "Breadboard", note: "in Niulang" });
-    expect(viewOpen(onBoard, "breadboard")).toEqual({ other: "niulang" });
+    expect(itemsRows(onBoard)[0]!.children!.find((c) => c.label === "Assembly")!.children![0]).toMatchObject({ label: "Breadboard" });
+    expect(itemsRows(onBoard)[0]!.children!.find((c) => c.label === "Assembly")!.children![0]!.note).toBeUndefined();
+    expect(viewOpen(onBoard, "breadboard")).toEqual({ kind: "breadboard" });
     expect(addableViews(onBoard).map((a) => a.key)).toEqual(["whiteboard"]);
     expect(viewOpen(items, "layout")).toEqual({ kind: "board" });
     expect(viewOpen(items, "3d")).toEqual({ other: "niulang" });

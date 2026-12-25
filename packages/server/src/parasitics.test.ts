@@ -31,6 +31,9 @@ const crashes = program("crashes", `${MATRIX} require("node:fs").writeSync(1, ma
 const cutOff = program("cut-off", `${MATRIX} process.stdout.write(matrix);`);
 const endless = program("endless", `${MATRIX} process.stdout.write(matrix); setInterval(() => 0, 1000);`);
 
+// Ends the calculation that started it, as running out of time or memory does.
+const endsAll = program("ends-all", `process.kill(process.ppid); setInterval(() => 0, 1000);`);
+
 const badHenry = program("bad-henry", `if (a[0] === "--version") { console.log("fasterhenry 0.2.0"); process.exit(0); } console.log('{"schema_version":1,"freq'); process.exit(3);`);
 
 const ben = { actor: { kind: "human", id: "Ben" } as Actor };
@@ -153,7 +156,7 @@ describe("board parasitics (D0535)", { timeout: 60_000 }, () => {
     const off = jobs.onChange(() => { for (const j of jobs.running()) if (j.kind === "parasitics" && j.progress?.text) said.push(j.progress.text); });
     await h["parasitics.run"]({ nets: ["CLK"] }, ben);
     off();
-    expect(said[0]).toBe("Working out the resistance, then the capacitance");
+    expect(said.slice(0, 2)).toEqual(["Looking at the copper around the net", "Working out the resistance, then the capacitance"]);
     expect(said.at(-1)).toMatch(/^Capacitance/);
     expect(await h["parasitics.net"]({ net: "CLK" }, ben)).not.toHaveProperty("now");
     // Every piece's own part of the net's copper is in the answer, and what was added is said.
@@ -244,6 +247,17 @@ describe("board parasitics (D0535)", { timeout: 60_000 }, () => {
     expect(Object.keys(r.inductance)).toEqual(["why"]);
     const ctx = { call: ((m: string, p: unknown) => h[m as "parasitics.net"](p as never, ben)) as unknown as ToolContext["call"], project: async () => null as never };
     expect(await PARASITICS_TOOLS[0]!.run({ net: "CLK", run: false } as never, ctx)).toMatch(/Capacitance: none, the calculation failed/);
+  });
+
+  it("the calculation ends in the middle of the capacitance: the resistance is kept, and never in place of a whole answer", async () => {
+    const h = make("", endsAll);
+    expect((await h["parasitics.run"]({ nets: ["CLK"] }, ben)).failed).toHaveLength(1);
+    const r = await result(h);
+    expect(r.resistance).toMatchObject({ pins: ["R6.2", "J2.1"] });
+    expect(r.capacitance.why).toMatch(/ended before it was done/);
+    await make("", answers)["parasitics.run"]({ nets: ["CLK"] }, ben);
+    await make("", endsAll)["parasitics.run"]({ nets: ["CLK"] }, ben);
+    expect((await result(h)).capacitance.why).toBeUndefined();
   });
 
   it("a net that isn't on the layout is refused, and where two nets run side by side", async () => {

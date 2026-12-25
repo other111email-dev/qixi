@@ -45,5 +45,5 @@ export default defineConfig({
   // never part of such a cycle.
   build: { rolldownOptions: { output: { codeSplitting: { groups: [{ name: "react", test: /[\\/]node_modules[\\/](react|react-dom|scheduler)[\\/]/ }] } } } },
   // Loaded lazily by the board viewer (D0066); listed so the dev server doesn't discover them late and reload the page.
-  optimizeDeps: { include: ["three", "three/examples/jsm/controls/OrbitControls.js", "occt-import-js"] },
+  optimizeDeps: { include: ["three", "three/examples/jsm/controls/OrbitControls.js", "three/examples/jsm/lines/LineMaterial.js", "three/examples/jsm/lines/LineSegments2.js", "three/examples/jsm/lines/LineSegmentsGeometry.js", "occt-import-js"] },
 });

@@ -349,6 +349,10 @@ describe("panels for the capacitance (D0535)", () => {
     expect(parts).toHaveLength(1);
     expect([...parts[0]!.nets].sort()).toEqual(["A", "B", "GND"]);
     expect(parts[0]!.layers).toEqual(["F.Cu", "In1.Cu"]);
+    // The per cent was measured over a plane: without one there is none.
+    expect(parts[0]!.measured).toBe(true);
+    const bare = capacitanceSetup(items.filter((i) => i.net !== "GND"), four, "A");
+    expect("why" in bare ? bare.why : bare.map((p) => p.measured)).toEqual([false]);
     const text = writePanels(parts[0]!.mesh.problem, parts[0]!.mesh.scale);
     for (const l of text.split("\n").filter((x) => x.startsWith("Q "))) {
       const v = l.split(/\s+/).slice(2).map(Number), q = [0, 1, 2, 3].map((i) => v.slice(3 * i, 3 * i + 3)), d = (i: number, j: number) => Math.hypot(...q[i]!.map((c, k) => c - q[j]![k]!));
@@ -380,7 +384,7 @@ describe("a net's capacitance in pieces (D0535)", () => {
   }, 0) * 1e6;
   const whole = meshLayers(layers, { ...o, finest: mm(0.25 * FINEST) })!;
   it("the pieces are the whole net, once: its faces and its sides, and no side where it was cut", () => {
-    const pieces = inPieces(layers, o, mm(0.25), Infinity, 1_500)!;
+    const pieces = inPieces([{ layers, o }], mm(0.25), Infinity, 1_500)!;
     expect(pieces.length).toBeGreaterThan(2);
     const sum = (walls: boolean) => pieces.reduce((s, p) => s + areaOf(p.mesh, 0, walls), 0);
     expect(sum(false)).toBeCloseTo(2 * (12 * 0.25 + 7.75 * 0.25), 2);
@@ -405,7 +409,21 @@ describe("a net's capacitance in pieces (D0535)", () => {
     for (const who of [1, 2]) expect(Math.abs(near(shares, who) / near(exact, who) - 1), `conductor ${who}`).toBeLessThan(0.03);
   });
   it("too much for the time there is: no pieces, however it is cut", () => {
-    expect(inPieces(layers, o, mm(0.25), 1_000 ** 2)).toBeUndefined();
+    expect(inPieces([{ layers, o }], mm(0.25), 1_000 ** 2)).toBeUndefined();
+  });
+  it("the time is for the whole net: what one side of the board may take alone, two may not", () => {
+    const one = inPieces([{ layers, o }], mm(0.25), 12e6, 1_500)!, work = one.reduce((q, p) => q + p.mesh.panels ** 2, 0);
+    const two = inPieces([{ layers, o }, { layers, o }], mm(0.25), 1.2 * work, 1_500);
+    // Coarser panels, or none; never twice the time.
+    expect((two ?? []).reduce((q, p) => q + p.mesh.panels ** 2, 0)).toBeLessThanOrEqual(1.2 * work);
+    expect(inPieces([{ layers, o }, { layers, o }], mm(0.25), 24e6, 1_500)!.map((p) => p.space)).toEqual(expect.arrayContaining([0, 1]));
+  });
+  it("a neighbour whose edge lies on the cut keeps its side there", () => {
+    const beside = [{ ...layers[0]!, copper: new Map([[0, rect(0, 0, 10, 0.25)], [1, rect(4, 0.5, 5, 1.3)]]) }];
+    const wall = (piece?: { x0: number; y0: number; x1: number; y1: number }) => areaOf(meshLayers(beside, { ...o, names: ["A", "B"], finest: mm(0.125), exact: true, ...(piece ? { piece } : {}) })!, 1, true);
+    expect(wall()).toBeCloseTo(2 * 1.8 * 0.035, 4);
+    expect(wall({ x0: -Infinity, y0: -Infinity, x1: mm(5), y1: Infinity })).toBeCloseTo(2 * 1.8 * 0.035, 4);
+    expect(wall({ x0: mm(5), y0: -Infinity, x1: Infinity, y1: Infinity })).toBeCloseTo(2 * 1.8 * 0.035, 4);
   });
   it("what a piece has to the rest of its own net is no capacitance of the net; the pieces add up", () => {
     const piece = (v: number) => ({ nets: ["A", "GND"], rest: false, piece: true, c: [[9e-12, -v, -(9e-12 - v)], [], []], apart: [[0, 1e-15, 5e-13], [], []] });
@@ -464,6 +482,12 @@ describe("the board's capacitance in a simulation (D0535)", () => {
     expect(said).toMatch(/under 10 fF: 1 capacitance \(C\), the largest 2 fF, A to C/);
     expect(said).toMatch(/changed since: C\./);
     expect(said).toMatch(/Not worked out: GND\./);
+  });
+  it("a net whose error wasn't measured says so, and gets no per cent", () => {
+    const a = net("A", [["GND", 2e-12]]);
+    if (a.capacitance.why === undefined) delete a.capacitance.error;
+    expect(copperInSimulation([{ result: a, outOfDate: false }], nodes).said[0]).toMatch(/added; A it isn't measured/);
+    expect(copperInSimulation([{ result: a, outOfDate: false }, { result: net("B", [["GND", 1e-12]]), outOfDate: false }], nodes).said[0]).toMatch(/each up to 15 % off, but for A it isn't measured how far off\./);
   });
   it("the error said is the largest of the capacitors that are in", () => {
     const a = net("A", [["GND", 2e-12], ["B", 4e-14], ["C", 2e-15]]);

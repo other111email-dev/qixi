@@ -43,10 +43,10 @@ describe("cell view rows (Q0029)", () => {
     expect(KNOWLEDGE_ICON).toBe("📖");
   });
 
-  it("the breadboard (Niulang 0257): under Assembly (Q0067), opened in Niulang, offered when missing", () => {
+  it("the breadboard (Niulang 0257): under Assembly (Q0067), opened in either app, offered when missing", () => {
     expect(listedViews(["breadboard", "3d", "layout", "schematic"])).toEqual(["schematic", "layout", "3d", "breadboard"]);
     const views = [{ key: "breadboard" as const }];
-    expect(cellViewsText(cellViewRows("zhinu", "dimmer", views))).toBe("Assembly (in Niulang): Breadboard");
+    expect(cellViewsText(cellViewRows("zhinu", "dimmer", views))).toBe("Assembly: Breadboard");
     expect(cellViewsText(cellViewRows("niulang", "dimmer", views))).toBe("Assembly: Breadboard");
     // A click on Assembly opens the breadboard when there is no other assembly; with one, that one.
     expect(viewOfRowKey(cellViewRows("niulang", "dimmer", views)[0]!.key)).toBe("breadboard");

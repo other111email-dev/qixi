@@ -28,7 +28,7 @@ export const CELL_VIEW_ICON: Record<CellViewKey, string> = { schematic: "📄", 
  * Which app opens a view (Zhinü D0347 rule 1: one library, each tool shows the views it can use). The whiteboard view
  * (Qixi Q0031: a 2D sketch of the cell, each board a page) opens in whichever app the person is in: `both`.
  */
-export const CELL_VIEW_APP: Record<CellViewKey, QixiApp | "both"> = { schematic: "zhinu", code: "zhinu", symbol: "zhinu", layout: "zhinu", breadboard: "niulang", config: "zhinu", datasheet: "zhinu", models: "zhinu", "3d": "niulang", assembly: "niulang", drawing: "niulang", whiteboard: "both" };
+export const CELL_VIEW_APP: Record<CellViewKey, QixiApp | "both"> = { schematic: "zhinu", code: "zhinu", symbol: "zhinu", layout: "zhinu", breadboard: "both", config: "zhinu", datasheet: "zhinu", models: "zhinu", "3d": "niulang", assembly: "niulang", drawing: "niulang", whiteboard: "both" };
 /** Whether `app` opens view `k` itself (else it says "in …" and opens the other app). */
 export const opensIn = (k: CellViewKey, app: QixiApp) => CELL_VIEW_APP[k] === app || CELL_VIEW_APP[k] === "both";
 export const APP_WORD: Record<QixiApp, string> = { zhinu: "Zhinü", niulang: "Niulang" };

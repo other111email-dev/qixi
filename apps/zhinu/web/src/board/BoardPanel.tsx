@@ -28,6 +28,8 @@ import { drawSoftEdge } from "../proposal-view.ts";
 import { connectBoard, refreshBoardMarkers } from "../board-link.ts";
 import { viewerApi } from "./link-viewer.ts";
 import { can } from "../role.ts";
+import { openInNiulang } from "../other-app.ts";
+import { useHasBreadboard } from "./has-breadboard.ts";
 import { toast } from "../table/TableView.tsx";
 import { readBoardFiles } from "./open-files.ts";
 import { attachToDesign, ensureDesignBoard, loadDesignStep } from "./design-board.ts";
@@ -35,7 +37,7 @@ import { AskMenu, type ChatRef, type MenuItem } from "../ask-about.tsx";
 import { layoutMarkTarget, markMenu } from "../find-pills.ts";
 import { focusNetlistNet } from "../table/netlist-focus.ts";
 import { openTab } from "../workbench/tabs.ts";
-import { BoardViewerContext, MAIN_BOARD, PEOPLE_MARKS, type BoardViewer, useBoardState, viewerFor, type BoardPick } from "./api.ts";
+import { type BoardShows, BoardViewerContext, MAIN_BOARD, PEOPLE_MARKS, type BoardViewer, useBoardState, viewerFor, type BoardPick } from "./api.ts";
 import { Board2D, type ViewHandle } from "./Board2D.tsx";
 import { usePointerOut } from "../people.tsx";
 import { useLayoutPeople } from "./layout-people.ts";
@@ -89,6 +91,7 @@ function drawGrid(ctx: CanvasRenderingContext2D, v: OverlayView) {
 }
 // three.js loads with the first 3D view, not with the app.
 const Board3D = lazyChunk(() => import("./Board3D.tsx"), "Board3D");
+const Breadboard3D = lazyChunk(() => import("./Breadboard3D.tsx"), "Breadboard3D");
 // Zhinü's own layout editor (D0260, layout add-on): loads when the design has its own board.
 // The layout review in Checks (e7) and the editor's store are the layout add-on's: loaded with it, not at start.
 const LayoutReviewChecks = lazyChunk(() => import("./layout/rules-review.tsx"), "LayoutReviewChecks");
@@ -342,9 +345,24 @@ function BoardPanelBody({ viewer, main, onTitle, row, prefs }: { viewer: BoardVi
     }
     viewer.openBoard(live?.board ?? blankBoard(), { reveal: false, designId, from: "sketch", title: "Board sketch" });
   }, [main, z.project, own, sketchShown, !!board, designId, bs, z.project?.layout]);
+  // The cell's breadboard (batch 47 item 2): chosen, or shown by itself where there is no PCB to show.
+  const showsCell = main ? designId : row?.cell;
+  const hasBreadboard = useHasBreadboard(z.src.client, z.src.designId === showsCell ? showsCell : undefined);
+  const [asked, setAsked] = useState<{ cell: string | undefined; show: BoardShows }>();
+  const chosen = asked && asked.cell === showsCell ? asked.show : undefined;
+  const noPcb = boardChecked && (sketchShown ? !bs?.strokes.length && !bs?.shapes.length : !board);
+  const onBreadboard = !!showsCell && !!z.src.client && (chosen === "breadboard" || (!chosen && hasBreadboard && noPcb));
+  const choice = (hasBreadboard || onBreadboard) && (
+    <div className="seg" role="group" aria-label="PCB or breadboard">
+      <button className={onBreadboard ? "" : "on"} aria-pressed={!onBreadboard} onClick={() => setAsked({ cell: showsCell, show: "pcb" })} title="The cell's circuit board">PCB</button>
+      <button className={onBreadboard ? "on" : ""} aria-pressed={onBreadboard} onClick={() => setAsked({ cell: showsCell, show: "breadboard" })} title="The schematic built on a breadboard, to look at and probe">Breadboard</button>
+    </div>
+  );
   // Where ink lands (D0107): the design's board in 2D in board mm; the 3D view as a window (screen px), since its camera turns.
   const canvas2d = () => root.current?.querySelector<HTMLCanvasElement>("canvas.board-2d");
-  const boardTarget = main && z.project && board && mode === "2d"
+  const boardTarget = onBreadboard
+    ? areaTarget(`breadboard:${viewer.id}`, () => root.current?.querySelector(".board-main"), { type: "panel", panel: `breadboard:${viewer.id}`, view: "3d", title: "breadboard" })
+    : main && z.project && board && mode === "2d"
     ? designTarget({
         id: `board:${viewer.id}`,
         el: () => root.current?.querySelector(".board-main"),
@@ -401,6 +419,8 @@ function BoardPanelBody({ viewer, main, onTitle, row, prefs }: { viewer: BoardVi
     if (!r || r.serial <= handled.current) return;
     handled.current = r.serial;
     if (r.mode) setMode(r.mode);
+    // Asked for by name; a mode or something to frame is of the PCB, where there is one.
+    if (r.show || !noPcb) setAsked({ cell: showsCell, show: r.show ?? "pcb" });
     // Only the person's own Find (D0082) and Go to ask for these now (Q0044: showing never moves the view): after the view
     // for that mode is up and the markers are in.
     if (r.frameMarkers) setTimeout(() => view.current?.frame(viewer.markerPoints()), r.mode === "3d" ? 600 : 100);
@@ -542,6 +562,21 @@ function BoardPanelBody({ viewer, main, onTitle, row, prefs }: { viewer: BoardVi
       <FabSection client={z.src.client} {...(designId ? { designId } : {})} sample={s.title === GF180_SAMPLE_TITLE} />
     </CheckSection>
   ) : null;
+  if (onBreadboard) return (
+    <div className="board-panel" ref={root} data-mode="breadboard">
+      <div className={`toolbar${row ? " win-bar win-row layout-row" : ""}`} {...(row?.attrs ?? {})} {...(row?.onActivate ? { onPointerDownCapture: row.onActivate } : {})}>
+        {row?.lead}
+        {choice}
+        {row?.find}
+        <button type="button" className="chip" onClick={() => void openInNiulang(z.src.client, { folders: z.src.designs.find((d) => d.id === showsCell)?.folders ?? [] }, z.project?.name ?? showsCell, toast, "breadboard")} title="Move parts and wires, or update it from the schematic: Niulang's breadboard">Arrange in Niulang</button>
+      </div>
+      <div className="board-main" ref={boardMain}>
+        <Suspense fallback={<div className="panel-empty">Loading 3D…</div>}>
+          <Breadboard3D key={showsCell} client={z.src.client!} cell={showsCell} background={z.dark ? BG_2D : "#dfe2e6"} />
+        </Suspense>
+      </div>
+    </div>
+  );
   return (
     <div className="board-panel" ref={root} data-mode={mode} data-highlight={s.highlight.join(" ")} data-view-only={viewOnly ? "" : undefined}
       onDragOver={(e) => e.dataTransfer.types.includes("Files") && e.preventDefault()}
@@ -555,6 +590,7 @@ function BoardPanelBody({ viewer, main, onTitle, row, prefs }: { viewer: BoardVi
       {/* The white row (d11, M1 §1): the cell pill, 2D / 3D, Top side / Bottom side, Find, then the rest. */}
       <div className={`toolbar${row ? " win-bar win-row layout-row" : ""}`} {...(row?.attrs ?? {})} {...(row?.onActivate ? { onPointerDownCapture: row.onActivate } : {})}>
         {row?.lead}
+        {choice}
         <div className="seg" role="group" aria-label="View">
           <button className={mode === "2d" ? "on" : ""} aria-pressed={mode === "2d"} onClick={() => setMode("2d")} disabled={!board}>2D</button>
           <button className={mode === "3d" ? "on" : ""} aria-pressed={mode === "3d"} onClick={() => setMode("3d")} disabled={!board}>3D</button>

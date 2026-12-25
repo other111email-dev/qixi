@@ -285,7 +285,7 @@ export function ItemsPanel() {
     if ("other" in o) {
       const id = cell ?? src.design.id;
       const folders = z.src.designs.find((x) => x.id === id)?.folders ?? [];
-      return void openInNiulang(client, { folders }, src.design.label, toast, view === "breadboard" ? view : undefined);
+      return void openInNiulang(client, { folders }, src.design.label, toast);
     }
     if ("folder" in o) return revealInExplorer(o.folder);
     if (cell) runIn(cell, o);
@@ -303,7 +303,9 @@ export function ItemsPanel() {
       case "sheet":
         return z.openFile(`sheet:${o.path}`);
       case "board":
-        return void ensureDesignBoard(client, designId).then(() => boardViewer.reveal());
+        return void ensureDesignBoard(client, designId).then(() => boardViewer.reveal(undefined, { show: "pcb" }));
+      case "breadboard":
+        return boardViewer.reveal(undefined, { show: "breadboard" });
       // A kept layout measurement (e11, D0495): the layout, with it selected (its card shows it; Delete removes it).
       case "measurement":
         return void ensureDesignBoard(client, designId).then(() => {
@@ -368,12 +370,11 @@ export function ItemsPanel() {
       // makes the first board (one undoable command), then opens it. Never made by opening anything.
       case "whiteboard":
         return void window.dispatchEvent(new CustomEvent("zhinu-scratch", { detail: o.id }));
-      // Laid out from the schematic and kept as the cell's breadboard view, then shown in Niulang (Niulang 0257).
+      // Laid out from the schematic and kept as the cell's breadboard view (Niulang 0257), then shown in the layout window (batch 47 item 2).
       case "newBreadboard": {
         if (!client) return toast("A breadboard needs the Qixi server.");
-        const folders = z.src.designs.find((x) => x.id === designId)?.folders ?? [];
         return void client.call("wiring.get", { fresh: true }).then((v) => client.call("wiring.write", { wiring: v.wiring, ...(v.hash ? { baseHash: v.hash } : {}), why: "Add a view… › Breadboard" })).then(
-          () => openInNiulang(client, { folders }, items?.design.label ?? designId, toast, "breadboard"),
+          () => boardViewer.reveal(undefined, { show: "breadboard" }),
           (e: Error) => toast(e.message),
         );
       }

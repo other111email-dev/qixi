@@ -76,6 +76,9 @@ export interface OverlayView {
 }
 export type BoardOverlay = (ctx: CanvasRenderingContext2D, view: OverlayView) => void;
 
+/** What a layout window shows of its cell: the PCB, or the schematic built on a breadboard (batch 47 item 2). */
+export type BoardShows = "pcb" | "breadboard";
+
 interface State {
   board?: Board;
   /** Bumped on every openBoard, so views refit. */
@@ -96,7 +99,7 @@ interface State {
   /** A fab folder read back (Items → Outputs → Fab files, D0338): its files, drill sizes and README beside the drawn Gerbers. */
   fab?: Omit<FabView, "board">;
   /** What someone asked the panel to do (a mode, framing the markers); kept until a panel is there to do it (D0071). */
-  request?: { serial: number; mode?: "2d" | "3d"; frameMarkers?: boolean; frameHighlight?: boolean };
+  request?: { serial: number; mode?: "2d" | "3d"; /** The PCB or the breadboard (batch 47 item 2). */ show?: BoardShows; frameMarkers?: boolean; frameHighlight?: boolean };
 }
 
 /**
@@ -142,8 +145,8 @@ export function createBoardViewer(id: string) {
       set({ board: { ...board, zones }, fillsLoading: false });
     },
     /** Bring this board's panel forward (App opens one if needed), optionally in 2D or 3D. */
-    reveal(mode?: "2d" | "3d", opts: { frameMarkers?: boolean; frameHighlight?: boolean } = {}) {
-      if (mode || opts.frameMarkers || opts.frameHighlight) set({ request: { serial: (state.request?.serial ?? 0) + 1, ...(mode ? { mode } : {}), ...(opts.frameMarkers ? { frameMarkers: true } : {}), ...(opts.frameHighlight ? { frameHighlight: true } : {}) } });
+    reveal(mode?: "2d" | "3d", opts: { frameMarkers?: boolean; frameHighlight?: boolean; show?: BoardShows } = {}) {
+      if (mode || opts.frameMarkers || opts.frameHighlight || opts.show) set({ request: { serial: (state.request?.serial ?? 0) + 1, ...(mode ? { mode } : {}), ...(opts.show ? { show: opts.show } : {}), ...(opts.frameMarkers ? { frameMarkers: true } : {}), ...(opts.frameHighlight ? { frameHighlight: true } : {}) } });
       if (typeof window !== "undefined") window.dispatchEvent(new CustomEvent("zhinu-board-open", { detail: id }));
     },
     /** Board points of what's highlighted: a pad ("U3.7") or every pad of a part ("U3"), for framing it (D0082). */

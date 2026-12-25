@@ -30,7 +30,7 @@ export function copperInSimulation(kept: readonly { result: NetParasitics; outOf
   const pairs = new Map<string, { a: string; b: string; f: number[] }>();
   let rest = 0, off = 0;
   const small = left(), unknown = left(), idle = left(), digital = left(), unsure = left();
-  const none: string[] = [];
+  const none: string[] = [], unmeasured = new Set<string>();
   // The same pair from both nets counts once.
   const seen = new Set<string>();
   const leave = (l: Left, net: string, r: string, t: string, f: number) => {
@@ -48,7 +48,7 @@ export function copperInSimulation(kept: readonly { result: NetParasitics; outOf
       continue;
     }
     for (const t of c.small) leave(unsure, t.net, r.net, t.net, t.under);
-    if (nodes[r.net] !== undefined) (rest += c.rest), (off = Math.max(off, c.error.plane, c.error.between));
+    if (nodes[r.net] !== undefined) (rest += c.rest), (off = Math.max(off, c.error?.plane ?? 0, c.error?.between ?? 0));
     let own = 0;
     for (const t of c.to) {
       const a = nodes[r.net], b = nodes[t.net];
@@ -60,6 +60,7 @@ export function copperInSimulation(kept: readonly { result: NetParasitics; outOf
       if (i) { leave(idle, i.net, r.net, t.net, t.farads); continue; }
       if (t.farads < SMALLEST_IN_SIMULATION) { leave(small, t.net, r.net, t.net, t.farads); continue; }
       own = Math.max(own, t.off ?? 0);
+      if (!c.error) unmeasured.add(r.net);
       const [p, q] = [a, b].sort() as [string, string], key = `${p}\n${q}`;
       (pairs.get(key) ?? pairs.set(key, { a: p, b: q, f: [] }).get(key)!).f.push(t.farads);
     }
@@ -95,7 +96,7 @@ export function copperInSimulation(kept: readonly { result: NetParasitics; outOf
   return {
     lines,
     said: [
-      `With the board's capacitance: ${lines.length} capacitor${lines.length === 1 ? "" : "s"} from the layout's copper added, each up to ${off} % off.`,
+      `With the board's capacitance: ${lines.length} capacitor${lines.length === 1 ? "" : "s"} from the layout's copper added${off ? `, each up to ${off} % off` : ""}${unmeasured.size ? `${off ? ", but for" : ";"} ${names(unmeasured)} ${off ? "it isn't measured how far off" : "it isn't measured how far off they are"}` : ""}.`,
       `Not in this run: the copper's resistance${top((r) => (r.resistance.why === undefined ? most(r.resistance.ohms) : 0), "Ω")} and inductance${top((r) => (r.inductance.why === undefined ? most(r.inductance.henries) : 0), "H")}${rest > 0 ? `; ${engineering(rest, "F")} to nets farther away` : ""}.`,
       ...out,
       ...say(small, `under ${engineering(SMALLEST_IN_SIMULATION, "F")}`),

@@ -144,6 +144,16 @@ test("one picture, one servo, one Play: the potentiometer on the breadboard move
   await page.waitForTimeout(1000);
   expect(await status()).not.toBe("playing");
   await page.getByRole("button", { name: "Stop driving" }).click();
+  // Paused, a joint may be driven; the same run going on takes the parts back.
+  await page.getByTestId("run-play").click();
+  await expect.poll(status, { timeout: 60_000 }).toBe("playing");
+  await c.call("live.do", { do: "pause" });
+  await expect.poll(status).toBe("paused");
+  await drives.selectOption({ index: 1 });
+  await expect(page.getByTestId("drive-play")).toBeVisible();
+  await c.call("live.do", { do: "play" });
+  await expect(page.getByTestId("drive-play")).toHaveCount(0);
+  await c.call("live.do", { do: "stop" });
 
   // Without a program it can still be moved and taken out; and a place that is refused says why.
   const servoCell = join(dir, "kb/projects/knob-arm/knob-arm-servo/views/3d/connect.json"), away = (f: string) => renameSync(f, `${f}.away`), back = (f: string) => renameSync(`${f}.away`, f);

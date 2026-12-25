@@ -4,7 +4,7 @@
  * shows where the two nets run side by side, over the layout; its view stays where it is (Q0044).
  */
 import { useCallback, useEffect, useState } from "react";
-import { engineering, HELD_BACK, mustSee, PLATING_NM } from "@zhinu/board";
+import { engineering, ERROR_UNKNOWN, HELD_BACK, mustSee, PLATING_NM } from "@zhinu/board";
 import type { Methods } from "@zhinu/core";
 import { useZhinu } from "./context.tsx";
 
@@ -87,7 +87,7 @@ export function ParasiticsCard({ net }: { net: string }) {
           {L!.why !== undefined && <div className="muted info-line">No inductance: {L!.why}</div>}
           {C!.why !== undefined ? <div className="muted info-line">No capacitance: {C!.why}</div> : (
             <>
-              <div className="info-line">Capacitance {engineering(C!.total, "F")} in all, up to {C!.error.plane} % off{C!.error.between > C!.error.plane ? ` (${C!.error.between} % between tracks)` : ""}</div>
+              <div className="info-line">Capacitance {engineering(C!.total, "F")} in all{C!.error ? `, up to ${C!.error.plane} % off${C!.error.between > C!.error.plane ? ` (${C!.error.between} % between tracks)` : ""}` : `; ${ERROR_UNKNOWN}`}</div>
               <div className="info-sections">
                 {C!.to.slice(0, NETS).map((t) => (
                   <button key={t.net} type="button" className={`chip${beside?.other === t.net ? " on" : ""}`} aria-pressed={beside?.other === t.net} onClick={() => show(t.net)} title={`Show on the layout where ${net} and ${t.net} run side by side`}>

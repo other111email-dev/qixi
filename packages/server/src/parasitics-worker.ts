@@ -8,7 +8,7 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { availableParallelism, setPriority, totalmem } from "node:os";
 import { join } from "node:path";
 import {
-  type Answer, boardStack, capacitanceError, capacitanceOf, capacitanceSetup, collectDrcItems, copperKey, engineering, HELD_BACK, INDUCTANCE_HZ, inductanceBetween, inductanceSetup, migrateLayout, netCopper, netResistance,
+  type Answer, boardStack, capacitanceCannot, capacitanceError, capacitanceOf, capacitanceSetup, collectDrcItems, copperKey, engineering, ERROR_UNKNOWN, FAR_LEAST, HELD_BACK, INDUCTANCE_HZ, inductanceBetween, inductanceSetup, migrateLayout, netCopper, netResistance,
   type NetParasitics, panelArgs, planeAreas, readBars, readPanels, writeBars, writePanels, COPPER_SIGMA, PLATING_NM, pourNets, poursUnfit, unfilled,
 } from "@zhinu/board";
 import { GET_FASTERCAP, GET_FASTERHENRY, type SolverPrograms } from "./parasitics-programs.ts";
@@ -68,9 +68,11 @@ export async function workOut(input: WorkerInput, dir: string): Promise<WorkerRe
     "The drill in the file is taken as the finished hole. Where it is the drill bit's size, a via in a plane is 2 to 3 % higher than shown.",
   ];
   // First, as it takes seconds: whether there will be a capacitance at all, so nobody waits for a "no".
-  const parts = capacitanceSetup(items, stack, net);
-  if ("why" in parts) say(`No capacitance: ${parts.why}. Working out the resistance`);
-  else say(`Working out the resistance${programs.fastercap ? ", then the capacitance" : ""}`);
+  const never = capacitanceCannot(items, stack, net) ?? (programs.fastercap ? undefined : GET_FASTERCAP);
+  if (!never) say("Looking at the copper around the net");
+  const parts = never ? { why: never } : capacitanceSetup(items, stack, net);
+  if ("why" in parts) say(`No capacitance: ${parts.why.replace(/\.$/, "")}. Working out the resistance`);
+  else say("Working out the resistance, then the capacitance");
   const copper = netCopper(items, stack, net);
   const resistance = netResistance(items, stack, net);
   if (!("why" in resistance)) assumptions.push(`Resistance: from the outline of the net's copper on each layer, worked out twice, once always too low and once always too high; what is shown is within ${Math.max(0.1, Math.ceil(resistance.within * 10) / 10)} % of the exact value for that outline.`);
@@ -96,6 +98,9 @@ export async function workOut(input: WorkerInput, dir: string): Promise<WorkerRe
     inductance = { why: `the calculation failed, so there is no value. fasterhenry: ${words(e)}` };
   }
 
+  const answer = (capacitance: Answer<object>): WorkerResult => ({ net, copper: copperKey(items, stack, net), programs: used, resistance, inductance, capacitance: capacitance as NetParasitics["capacitance"], assumptions, ms: Math.round(performance.now() - began) });
+  // Kept should the capacitance, which can take minutes, not come to its end.
+  if (!("why" in parts)) writeFileSync(join(dir, "half.json"), JSON.stringify(answer({ why: "the calculation ended before it was done; work it out again" })));
   const capacitance: Answer<object> = await (async () => {
     if ("why" in parts) return parts;
     if (!programs.fastercap) return { why: GET_FASTERCAP };
@@ -114,18 +119,19 @@ export async function workOut(input: WorkerInput, dir: string): Promise<WorkerRe
         got.push({ nets: p.nets, rest: p.rest, piece: p.piece, c: r.c, apart: r.apart });
       }
       used.push(`FasterCap ${programs.fastercap.version}`);
-      const reach = Math.max(...parts.map((p) => p.reach)), c = capacitanceOf(got), error = capacitanceError(Math.max(...parts.map((p) => p.panel)));
+      const reach = Math.max(...parts.map((p) => p.reach)), c = capacitanceOf(got), cut = parts.some((p) => p.piece);
+      const error = parts.every((p) => p.measured) ? capacitanceError(Math.max(...parts.map((p) => p.panel))) : undefined;
       // A small one is less sure than that: FasterCap's two answers for it differ by more.
-      const off = (t: { farads: number; apart: number }) => { const own = Math.ceil((100 * t.apart) / t.farads), said = error.between; return own > Math.min(error.plane, said) ? { off: said + own } : {}; };
+      const off = (t: { farads: number; apart: number }) => { if (!error) return {}; const own = Math.ceil((100 * t.apart) / t.farads), said = error.between; return own > Math.min(error.plane, said) ? { off: said + own } : {}; };
       const pours = pourNets(items);
-      assumptions.push(`Capacitance: εr ${[...new Set(stack.dielectrics.map((d) => d.er))].join(" and ")}${input.er ? " (given by hand where the technology says none)" : ""}; copper farther than ${reach / 1e6} mm isn't looked at. Up to ${error.plane} % off to a plane and ${error.between} % between tracks, as measured on straight tracks against exact values with panels this fine.${c.to.some((t) => "off" in off(t)) ? " Small ones can be off by more, which is said with each: the solver's two answers for them differ by that much on top." : ""}`);
-      if (parts.some((p) => p.piece)) assumptions.push(`Capacitance: the net was worked out in ${parts.length} pieces, each with the copper around it and the rest of the net at the same voltage, and the pieces added.`);
-      return { ...c, to: c.to.map(({ apart, ...t }) => ({ ...t, ...off({ ...t, apart }), ...(pours.has(t.net) ? { pour: true as const } : {}) })), reach, error };
+      assumptions.push(`Capacitance: εr ${[...new Set(stack.dielectrics.map((d) => d.er))].join(" and ")}${input.er ? " (given by hand where the technology says none)" : ""}; copper farther than ${reach / 1e6} mm isn't looked at, and from ${FAR_LEAST / 1e6} mm on it is taken roughly, by how much there is of it and where. ${!error ? `${ERROR_UNKNOWN[0]!.toUpperCase()}${ERROR_UNKNOWN.slice(1)}: not for the whole, nor for a single neighbour.` : `Up to ${error.plane} % off to a plane and ${error.between} % between tracks, as measured on straight tracks against exact values with panels this fine.`}${c.to.some((t) => "off" in off(t)) ? " Small ones can be off by more, which is said with each: the solver's two answers for them differ by that much on top." : ""}`);
+      if (cut) assumptions.push(`Capacitance: the net was worked out in ${parts.length} pieces, each with the copper around it and the rest of the net at the same voltage, and the pieces added.`);
+      return { ...c, to: c.to.map(({ apart, ...t }) => ({ ...t, ...off({ ...t, apart }), ...(pours.has(t.net) ? { pour: true as const } : {}) })), reach, ...(error ? { error } : {}) };
     } catch (e) {
       return { why: `the calculation failed, so there is no value. FasterCap: ${words(e)}` };
     }
   })();
-  return { net, copper: copperKey(items, stack, net), programs: used, resistance, inductance, capacitance: capacitance as NetParasitics["capacitance"], assumptions, ms: Math.round(performance.now() - began) };
+  return answer(capacitance);
 }
 
 if (import.meta.main) {

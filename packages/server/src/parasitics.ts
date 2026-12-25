@@ -55,6 +55,15 @@ function readKept(file: string): Kept {
   return k;
 }
 
+/** What a worker that didn't end had done before the capacitance. */
+function halfDone(dir: string): WorkerResult | undefined {
+  try {
+    return JSON.parse(readFileSync(join(dir, "half.json"), "utf8")) as WorkerResult;
+  } catch {
+    return undefined; // it hadn't come that far
+  }
+}
+
 type Method = Extract<keyof Methods, `parasitics.${string}`>;
 type Handlers = { [M in Method]: (params: Methods[M]["params"], client: { actor: Actor }) => Promise<Methods[M]["result"]> | Methods[M]["result"] };
 
@@ -107,13 +116,12 @@ export function parasiticsHandlers(env: ParasiticsEnv): Handlers {
     return boardOf(db);
   };
   const cellOf = () => env.rev().split("#")[0]!;
-  const read = (): Kept => {
-    const f = env.folder();
-    return f ? readKept(parasiticsFileOf(f)) : memory.get(cellOf()) ?? { parasiticsSchemaVersion: PARASITICS_SCHEMA_VERSION, nets: {} };
-  };
+  const readOf = (folder: string | undefined, cell: string): Kept => (folder ? readKept(parasiticsFileOf(folder)) : memory.get(cell) ?? { parasiticsSchemaVersion: PARASITICS_SCHEMA_VERSION, nets: {} });
+  const read = (): Kept => readOf(env.folder(), cellOf());
   const keep = (folder: string | undefined, cell: string, r: NetParasitics) => {
-    const k = folder ? readKept(parasiticsFileOf(folder)) : memory.get(cell) ?? { parasiticsSchemaVersion: PARASITICS_SCHEMA_VERSION, nets: {} };
+    const k = readOf(folder, cell);
     delete k.damaged;
+    k.parasiticsSchemaVersion = PARASITICS_SCHEMA_VERSION;
     k.nets[r.net] = r;
     if (!folder) return void memory.set(cell, k);
     const file = parasiticsFileOf(folder);
@@ -173,6 +181,10 @@ export function parasiticsHandlers(env: ParasiticsEnv): Handlers {
           // The pours are the same for every net: once they don't fit, the rest isn't started.
           if (pours) { failed.push({ net, why: pours }); continue; }
           const dir = mkdtempSync(join(tmpdir(), "zhinu-parasitics-"));
+          const made = (result: WorkerResult) => ({
+            ...result, ...(er ? { er } : {}),
+            prov: { by, origin: actor.kind === "human" ? "human" : "ai", at: new Date().toISOString(), ...(actor.kind === "agent" ? { provider: actor.provider, ...(actor.onBehalfOf ? { for: actor.onBehalfOf } : {}) } : {}) },
+          } as NetParasitics);
           try {
             writeFileSync(join(dir, "input.json"), `{"net":${JSON.stringify(net)},"programs":${JSON.stringify(programs)},"poursKnown":${stale === false}${er ? `,"er":${er}` : ""},"db":${db}}`);
             const r = await env.jobs().run({ kind: "parasitics", label: `Copper of net ${net}`, by, command: process.execPath, args: [WORKER, dir], timeoutMs: 40 * 60_000, progress: (line) => {
@@ -188,13 +200,13 @@ export function parasiticsHandlers(env: ParasiticsEnv): Handlers {
             if (r.code) throw new Error(r.stderr.trim().split("\n").at(-1) || "it ended without an answer");
             const result = JSON.parse(readFileSync(join(dir, "result.json"), "utf8")) as WorkerResult | { pours: string };
             if ("pours" in result) throw new Error((pours = result.pours));
-            keep(folder, cell, {
-              ...result, ...(er ? { er } : {}),
-              prov: { by, origin: actor.kind === "human" ? "human" : "ai", at: new Date().toISOString(), ...(actor.kind === "agent" ? { provider: actor.provider, ...(actor.onBehalfOf ? { for: actor.onBehalfOf } : {}) } : {}) },
-            } as NetParasitics);
+            keep(folder, cell, made(result));
             done.push(net);
           } catch (e) {
             failed.push({ net, why: (e as Error).message });
+            // It ended in the capacitance: the resistance was done, and is kept unless there is a whole answer already.
+            const half = (e as { reason?: string }).reason === "cancelled" ? undefined : halfDone(dir), before = readOf(folder, cell).nets[net];
+            if (half && !(before?.capacitance.why === undefined && before?.copper === half.copper)) keep(folder, cell, made(half));
             // Stopped by a person: the rest isn't started.
             if ((e as { reason?: string }).reason === "cancelled") break;
           } finally {
