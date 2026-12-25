@@ -2,8 +2,7 @@
  * What the strength simulation refuses, notices and undoes (Niulang 0251): a loose part, faces that move or go, answers
  * out of date, Stop, one at a time, limits, a hostile file, and an agent doing all of it with its own tools.
  */
-import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, readlinkSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { STRENGTH_SCHEMA_VERSION } from "@niulang/core";
 import type { Actor } from "@zhinu/core";
@@ -256,8 +255,12 @@ describe.skipIf(!here)("strength: running it", () => {
     await set("other", { hold: { faces: [other.left] }, load: { faces: [other.right], force: [5, 0, 0] } });
     await k.b.call("niulang.strength.run", { item: "slow" });
     await expect(k.b.call("niulang.strength.run", { item: "other" })).rejects.toThrow(/already running \(slow, by Ben/);
-    // By this run's own folder, so another session's gmsh isn't counted.
-    const ours = () => { try { return execFileSync("pgrep", ["-f", k.cache], { encoding: "utf8" }).trim().split("\n").filter(Boolean); } catch { return []; } };
+    // By this run's own folder, so another session's gmsh isn't counted: named on its command line (FreeCAD's Flatpak), or where it runs (a program of the system's own).
+    const ours = () => readdirSync("/proc").filter((pid) => {
+      if (!/^\d+$/.test(pid) || pid === String(process.pid)) return false;
+      try { if (readFileSync(`/proc/${pid}/cmdline`, "utf8").includes(k.cache)) return true; } catch { return false; }
+      try { return readlinkSync(`/proc/${pid}/cwd`).startsWith(k.cache); } catch { return false; }
+    });
     for (let i = 0; i < 100 && !ours().length; i++) await new Promise((ok) => setTimeout(ok, 50));
     expect(ours().length).toBeGreaterThan(0);
     expect((await k.b.call("niulang.strength.stop", {})).stopped).toBe(true);

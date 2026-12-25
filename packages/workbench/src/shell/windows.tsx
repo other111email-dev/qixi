@@ -14,9 +14,11 @@
  * Each app keeps its own extra buttons (Zhinü's Tile sheets, Own window) through `extra`.
  * Styles: the shared `.dock-actions` in @qixi/ui style.css.
  */
+import { watchTyping } from "../reconnect.ts";
 import { type DockviewApi, DockviewDefaultTab, type IDockviewHeaderActionsProps, type IDockviewPanelHeaderProps } from "dockview-react";
 import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
 import { installWindowZoom } from "./window-zoom.ts";
+import { closePanel } from "./before-close.ts";
 import { popoutWindows } from "./popout-windows.ts";
 import { CHAT_PANEL, chatBar } from "../chat/chat-bar.ts";
 import { ChatTab } from "../chat/ChatTab.tsx";
@@ -80,7 +82,7 @@ export function windowActions(o: WindowActionsOptions): (p: IDockviewHeaderActio
         {loc === "grid" && (
           <button className="dock-max" title={max ? "Back to the tiled layout" : "Fill the whole area"} onClick={() => (group.api.isMaximized() ? group.api.exitMaximized() : group.api.maximize())} aria-label="Maximise" aria-pressed={max}>{max ? "Restore" : "Maximise"}</button>
         )}
-        <button className="dock-close" title={group.panels.length > 1 ? "Close the tab in front" : "Close this window"} onClick={() => (group.activePanel ?? group.panels[0])?.api.close()} aria-label="Close">Close</button>
+        <button className="dock-close" title={group.panels.length > 1 ? "Close the tab in front" : "Close this window"} onClick={() => closePanel(group.activePanel ?? group.panels[0])} aria-label="Close">Close</button>
       </div>
     );
   };
@@ -147,7 +149,7 @@ function OwnBar(p: IDockviewPanelHeaderProps & { hideClose: boolean }) {
     <div className="dv-default-tab own-bar-tab" title="">
       <span className="dv-default-tab-content own-bar" ref={set} />
       {!p.hideClose && (
-        <button type="button" className="dv-default-tab-action" aria-label="Close tab" onPointerDown={(e) => e.preventDefault()} onClick={(e) => { e.preventDefault(); p.api.close(); }}>
+        <button type="button" className="dv-default-tab-action" aria-label="Close tab" onPointerDown={(e) => e.preventDefault()} onClick={(e) => { e.preventDefault(); closePanel({ id: p.api.id, api: p.api }); }}>
           ×
         </button>
       )}
@@ -375,6 +377,7 @@ export function installWindowFit(api: DockviewApi, s: Pick<WindowSetup, "minWidt
 export function setUpWindow(win: Window, s: WindowSetup): void {
   installWindowZoom(win, win === window ? "main" : "popout", s.app);
   followMainWindow(win, s.rootClass);
+  watchTyping(win);
   s.each?.(win);
 }
 

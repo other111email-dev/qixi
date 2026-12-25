@@ -27,7 +27,11 @@ const len = (n: number): Buffer => (n < 0x80 ? Buffer.from([n]) : n < 0x100 ? Bu
 const tlv = (tag: number, body: Buffer): Buffer => Buffer.concat([Buffer.from([tag]), len(body.length), body]);
 const seq = (...items: Buffer[]) => tlv(0x30, Buffer.concat(items));
 const set = (...items: Buffer[]) => tlv(0x31, Buffer.concat(items));
-const int = (b: Buffer) => tlv(0x02, b[0]! & 0x80 ? Buffer.concat([Buffer.from([0]), b]) : b);
+/** Shortest form, as DER wants it: no zero byte in front but the one that keeps the number positive. */
+const int = (b: Buffer) => {
+  const from = b.findIndex((x) => x !== 0), n = from < 0 ? Buffer.from([0]) : b.subarray(from);
+  return tlv(0x02, n[0]! & 0x80 ? Buffer.concat([Buffer.from([0]), n]) : n);
+};
 const oid = (s: string): Buffer => {
   const p = s.split(".").map(Number);
   const out = [40 * p[0]! + p[1]!];
@@ -49,7 +53,7 @@ const ext = (id: string, critical: boolean, value: Buffer) => seq(oid(id), ...(c
 const ipBytes = (ip: string) => Buffer.from(ip.split(".").map(Number));
 
 /** A self-signed ECDSA P-256 certificate for these host names and IPv4 addresses (PEM). */
-export function selfSignedCert(names: string[], ips: string[], now = new Date()): { key: string; cert: string } {
+export function selfSignedCert(names: string[], ips: string[], now = new Date(), serial = randomBytes(16)): { key: string; cert: string } {
   const { privateKey, publicKey } = generateKeyPairSync("ec", { namedCurve: "P-256" });
   const ecdsaSha256 = seq(oid("1.2.840.10045.4.3.2"));
   const name = seq(set(seq(oid("2.5.4.3"), utf8(`Zhinü on ${hostname()}`.slice(0, 64)))));
@@ -57,7 +61,7 @@ export function selfSignedCert(names: string[], ips: string[], now = new Date())
   const san = seq(...names.map((n) => tlv(0x82, Buffer.from(n))), ...ips.map((ip) => tlv(0x87, ipBytes(ip))));
   const tbs = seq(
     tlv(0xa0, int(Buffer.from([2]))), // v3
-    int(randomBytes(16)),
+    int(serial),
     ecdsaSha256,
     name,
     seq(time(new Date(now.getTime() - 3600_000)), time(until)),

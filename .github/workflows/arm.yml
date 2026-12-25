@@ -207,6 +207,41 @@ jobs:
           sudo sh -c 'env PATH="$1" qixi-server restore "$(ls /var/backups/qixi/qixi-*.tar.gz | tail -1)"' _ "$PATH"
           sudo env "PATH=$PATH" qixi-server people list
           sudo qixi-server status
+      - name: Backups an owner asks for
+        # Q0065: with the real systemd, users and ssh, which a rehearsal hasn't.
+        run: |
+          refused() { if "$@"; then echo "this had to be refused: $*"; exit 1; fi; }   # set -e doesn't look at "! command"
+          pid=$(systemctl show -p MainPID --value qixi)
+          sudo -u qixi sh -c 'date > /var/lib/qixi/home/ask-backup'
+          for i in $(seq 1 90); do sudo grep -q '"kind": "asked", "ok": true' /var/backups/qixi/last.json && break; sleep 1; done
+          sudo journalctl -u qixi-backup-asked --no-pager | tail -20
+          sudo grep '"kind": "asked", "ok": true' /var/backups/qixi/last.json
+          [ "$(systemctl show -p MainPID --value qixi)" != "$pid" ]
+          systemctl is-active qixi qixi-backup-asked.path
+          sudo ls -la /var/backups/qixi
+          # Qixi's user reads them and changes none; anyone else sees nothing.
+          one=$(sudo sh -c 'ls /var/backups/qixi/asked-*.tar.gz' | tail -1)
+          sudo -u qixi sha256sum "$one" > /dev/null
+          refused sudo -u qixi rm -f "$one"
+          refused sudo -u qixi sh -c "echo x >> $one"
+          refused ls /var/backups/qixi
+      - name: Another machine fetches them, in plain Ubuntu 22.04 and 24.04
+        # An ordinary Ubuntu, without what GitHub's image changes: which of the two the guide's steps fail on, if they do.
+        if: ${{ !cancelled() }}
+        run: |
+          failed=""
+          for v in 22.04 24.04; do
+            echo "=== Ubuntu $v"
+            docker run --rm -e CI=true -e DEBIAN_FRONTEND=noninteractive -v "$PWD/scripts:/scripts:ro" "ubuntu:$v" bash -ec '
+              apt-get update -qq; apt-get install -y -qq sudo rsync python3 openssh-server openssh-client >/dev/null 2>&1
+              groupadd --system qixi; install -d -m 750 -g qixi /var/backups/qixi; cd /var/backups/qixi
+              echo one | gzip > asked-1.tar.gz; sha256sum asked-1.tar.gz > asked-1.tar.gz.sha256; chgrp qixi ./*; chmod 640 ./*
+              cd; /scripts/try-backup-fetch.sh' || failed="$failed $v"
+          done
+          [ -z "$failed" ] || { echo "Failed on Ubuntu:$failed"; exit 1; }
+      - name: Another machine fetches them, on this one
+        if: ${{ !cancelled() }}
+        run: scripts/try-backup-fetch.sh
       - name: The public address, through a stand-in proxy
         # Its own certificate, made here, stands for the one a real proxy fetches.
         run: |

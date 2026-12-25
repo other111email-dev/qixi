@@ -89,7 +89,12 @@ export const ARG_ALIASES: Readonly<Record<string, Readonly<Record<string, string
   niulang_strength: NIULANG_ITEM,
   niulang_strength_setup: NIULANG_ITEM,
   niulang_strength_run: NIULANG_ITEM,
+  niulang_motion: NIULANG_ITEM,
+  niulang_motion_setup: NIULANG_ITEM,
+  niulang_motion_run: NIULANG_ITEM,
   niulang_assembly_add: NIULANG_ITEM,
+  niulang_walkthrough: NIULANG_ITEM,
+  niulang_walkthrough_play: NIULANG_ITEM,
   // It already had `cell` (the new library cell's name): that one is `name` now.
   niulang_library_add: { item: "cell", cell: "name" },
   niulang_review: NIULANG_ITEM,

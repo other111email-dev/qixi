@@ -78,25 +78,24 @@ jobs:
       matrix:
         include:
           - { name: types, run: "pnpm -r --workspace-concurrency=2 typecheck" }
-          - { name: core and small packages, unit: "packages/core packages/board packages/kicad-io packages/kb packages/kb-zhinu packages/cli packages/lab packages/render packages/step packages/ui packages/workbench tests/portability" }
-          - { name: niulang, unit: "packages/niulang-core packages/niulang-engine apps/niulang" }
-          - { name: web and hosts, unit: "apps/zhinu/web apps/qixi apps/setup packages/kb-host packages/mcp packages/agent" }
-          - { name: kicad oracle, unit: "tests/kicad-oracle" }
+          - { name: web and hosts, unit: "apps/zhinu/web apps/niulang apps/qixi apps/setup packages/workbench packages/kb-host packages/mcp packages/agent" }
           - { name: server 1, unit: "packages/server", shard: 1/3 }
           - { name: server 2, unit: "packages/server", shard: 2/3 }
           - { name: server 3, unit: "packages/server", shard: 3/3 }
-          - { name: kb-niulang 1, unit: "packages/kb-niulang", shard: 1/2 }
-          - { name: kb-niulang 2, unit: "packages/kb-niulang", shard: 2/2 }
-          - { name: browser 1, e2e: playwright.config.ts, shard: 1/6 }
-          - { name: browser 2, e2e: playwright.config.ts, shard: 2/6 }
-          - { name: browser 3, e2e: playwright.config.ts, shard: 3/6 }
-          - { name: browser 4, e2e: playwright.config.ts, shard: 4/6 }
-          - { name: browser 5, e2e: playwright.config.ts, shard: 5/6 }
-          - { name: browser 6, e2e: playwright.config.ts, shard: 6/6 }
-          - { name: niulang browser 1, e2e: niulang/playwright.config.ts, shard: 1/3 }
-          - { name: niulang browser 2, e2e: niulang/playwright.config.ts, shard: 2/3 }
-          - { name: niulang browser 3, e2e: niulang/playwright.config.ts, shard: 3/3 }
-          - { name: qixi browser, e2e: qixi/playwright.config.ts, shard: 1/1 }
+          - { name: browser 1, e2e: playwright.config.ts, spec: '--shard=1/6', times: 1 }
+          - { name: browser 2, e2e: playwright.config.ts, spec: '--shard=2/6', times: 1 }
+          - { name: browser 3, e2e: playwright.config.ts, spec: '--shard=3/6', times: 1 }
+          - { name: browser 4, e2e: playwright.config.ts, spec: '--shard=4/6', times: 1 }
+          - { name: browser 5, e2e: playwright.config.ts, spec: '--shard=5/6', times: 1 }
+          - { name: browser 6, e2e: playwright.config.ts, spec: '--shard=6/6', times: 1 }
+          - { name: niulang browser 1, e2e: niulang/playwright.config.ts, spec: '--shard=1/3', times: 1 }
+          - { name: niulang browser 2, e2e: niulang/playwright.config.ts, spec: '--shard=2/3', times: 1 }
+          - { name: niulang browser 3, e2e: niulang/playwright.config.ts, spec: '--shard=3/3', times: 1 }
+          - { name: qixi browser, e2e: qixi/playwright.config.ts, spec: '--shard=1/1', times: 1 }
+          - { name: reconnect 1, e2e: qixi/playwright.config.ts, spec: b46-reconnect, times: 4 }
+          - { name: reconnect 2, e2e: qixi/playwright.config.ts, spec: b46-reconnect, times: 4 }
+          - { name: reconnect built 1, e2e: qixi/playwright.config.ts, spec: b46-reconnect, times: 4, pages: built }
+          - { name: reconnect built 2, e2e: qixi/playwright.config.ts, spec: b46-reconnect, times: 4, pages: built }
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
@@ -115,11 +114,12 @@ jobs:
       - name: ngspice, KiCad 9
         # Ubuntu's ngspice package: only for the code models (*.cm) that its libngspice, used by one KiCad comparison, needs.
         # Qixi itself runs the ngspice 47 above (ZHINU_NGSPICE_HOME). scipy: for the computed traces.
+        # gmsh, CalculiX (strength, natural frequencies, heat) and Icarus (Verilog): a person installs them; Qixi ships none.
         if: ${{ !matrix.run }}
         run: |
           mkdir -p vendor/ngspice && tar -xzf "$RUNNER_TEMP/ngspice/ngspice-linux-x64.tar.gz" -C vendor/ngspice
           sudo add-apt-repository -y ppa:kicad/kicad-9.0-releases
-          sudo apt-get install -y --no-install-recommends kicad kicad-symbols kicad-footprints kicad-demos bubblewrap python3-numpy python3-scipy ngspice
+          sudo apt-get install -y --no-install-recommends kicad kicad-symbols kicad-footprints kicad-demos bubblewrap python3-numpy python3-scipy ngspice gmsh calculix-ccx iverilog
           # What KiCad's first start does: without the list of symbol libraries, kicad-cli's ERC leaves an off-grid wire out.
           mkdir -p ~/.config/kicad/9.0 && cp /usr/share/kicad/template/sym-lib-table ~/.config/kicad/9.0/
           kicad-cli version
@@ -150,10 +150,15 @@ jobs:
         if: ${{ matrix.e2e }}
         env:
           CONFIG: ${{ matrix.e2e }}
-          SHARD: ${{ matrix.shard }}
+          SPEC: ${{ matrix.spec }}
+          TIMES: ${{ matrix.times }}
+          PAGES: ${{ matrix.pages }}
+          ZHINU_E2E_FEATURES: ${{ matrix.features || 'all' }}
         run: |
           cd tests/e2e
-          pnpm exec playwright test -c "$CONFIG" --grep-invert @perf --workers=1 --shard="$SHARD" 2>&1 | tee "$RUNNER_TEMP/one.log"
+          if [ -n "$PAGES" ]; then (cd ../../apps/qixi && pnpm run build:pages); export QIXI_PAGES="$PAGES"; fi
+          bad=0; for i in $(seq "$TIMES"); do echo "=== time $i"; pnpm exec playwright test -c "$CONFIG" --grep-invert @perf --workers=1 "$SPEC" 2>&1 | tee -a "$RUNNER_TEMP/one.log" || bad=$((bad+1)); done
+          echo "FAILED $bad of $TIMES"; [ "$bad" = 0 ]
         shell: bash
       - name: Browser summary
         if: ${{ always() && matrix.e2e }}

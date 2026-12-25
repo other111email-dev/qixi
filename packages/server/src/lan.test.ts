@@ -35,6 +35,14 @@ describe("phones on the LAN (D0145)", () => {
     expect(x.checkIP("192.168.1.23")).toBe("192.168.1.23");
   });
 
+  // One random serial number in 512 begins like the first two: the certificate couldn't be read, and no phone got in.
+  it.each(["007f" + "11".repeat(14), "0000" + "22".repeat(14), "0080" + "33".repeat(14), "ff".repeat(16), "01".repeat(16)])("reads one with the serial number %s", (hex) => {
+    const { key, cert } = selfSignedCert(["localhost"], [], new Date("2026-11-21T00:00:00Z"), Buffer.from(hex, "hex"));
+    const x = new X509Certificate(cert);
+    expect(x.verify(createPublicKey(key))).toBe(true);
+    expect(BigInt(`0x${x.serialNumber}`)).toBe(BigInt(`0x${hex}`));
+  });
+
   let http: Awaited<ReturnType<typeof serveApp>>, port = 0;
   beforeAll(async () => {
     // A free port first (ZHINU_LAN_PORT=0 would be taken as "unset").
