@@ -112,6 +112,7 @@ test("board viewer: layers, flip, 3D, pick and highlight, markers, open a board 
     await panel(page).locator('input[type="file"]').setInputFiles({ name: "my-board.json", mimeType: "application/json", buffer: Buffer.from(json) });
     await expect(panel(page).locator(".board-status")).toContainText("my-board.json");
     await panel(page).getByRole("button", { name: "2D", exact: true }).click();
+    await expect.poll(() => screenOf(page, { pad: "R1.1" })).toBeTruthy(); // the 2D view is there a moment after the click
     const r1 = await screenOf(page, { pad: "R1.1" });
     await page.mouse.move(r1!.x, r1!.y);
     await expect(panel(page).locator(".board-status")).toContainText("R1 (22k)");

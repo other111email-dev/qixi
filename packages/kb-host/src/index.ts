@@ -506,6 +506,7 @@ export function forgetKeptOpen(): void {
 }
 
 export { writeNode, writeNodes, writeChecked, type PlannedWrite, fixLinks, writeMetrics, recordWrite, type WriteResult, type OpenFn, type MetricLine } from "./write.ts";
+export { foldersStay, inTurn, sameAsSeen, see, type Seen, untilFresh, writesOf, WRITE_TURN } from "./write-turn.ts";
 
 export { formatShow, formatAbout, formatCheck, formatSearch } from "./format.ts";
 

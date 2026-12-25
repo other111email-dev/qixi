@@ -24,7 +24,7 @@ const plate = { title: "Rectangle 40 × 20", elements: [
   { id: "hole1", type: "circle", center: [5, 10], radius: 2 },
 ] };
 const loaded = (page: Page) => expect(page.getByTestId("viewer")).not.toHaveAttribute("data-loaded", "0", { timeout: 60_000 });
-const IDS = ["e2e-undo-a", "e2e-undo-b", "e2e-undo-hinge"];
+const IDS = ["e2e-undo-a", "e2e-undo-b", "e2e-undo-hinge", "e2e-quick-a", "e2e-quick-b", "e2e-quick-hinge"];
 
 test.afterAll(() => {
   for (const id of IDS) rmSync(join(root(), "projects", id), { recursive: true, force: true });
@@ -100,5 +100,67 @@ test("Niulang: Ctrl+Z undoes making an assembly, Keep this angle and drive limit
   // The helper's mates are still there: Ctrl+Z only ever took the app's own changes.
   const mates = (await h.call("niulang.mates.get", { assembly: "e2e-undo-hinge" })) as { mates: { title: string }[] };
   expect(mates.mates.map((m) => m.title).sort()).toEqual(["B on A", "Pin"]);
+  h.close();
+});
+
+/**
+ * Ctrl+Z before the page has read the assembly after Keep this angle (batch 46; seen once on GitHub: the row stayed at
+ * 30°). The read after the keep is dropped for the newer one after the undo, which finds the parts where the page last
+ * had them: the row and the picture must still go back to the stored positions. The order is forced here: the answers
+ * to every read sent after the keep are held until the one after the undo was asked for too.
+ */
+test("Niulang: Ctrl+Z before the kept angle was read puts the drive row back", async ({ page }) => {
+  test.setTimeout(180_000);
+  const h = await session(helper), asm = "e2e-quick-hinge";
+  await h.call("niulang.pad", { item: "e2e-quick-a", itemTitle: "Quick plate A", sketch: plate, length: 2 });
+  await h.call("niulang.pad", { item: "e2e-quick-b", itemTitle: "Quick plate B", sketch: plate, length: 2 });
+  await h.call("niulang.assembly.create", { id: asm, title: "E2E quick hinge", parts: [{ item: "e2e-quick-a" }, { item: "e2e-quick-b" }] });
+  const end = (instance: string, ref: string) => ({ instance, ref });
+  await h.call("niulang.mate.add", { assembly: asm, mate: { mate: "concentric", title: "Pin", a: end("e2e-quick-b", "Pad 1 side hole1"), b: end("e2e-quick-a", "Pad 1 side hole1") } });
+  await h.call("niulang.mate.add", { assembly: asm, mate: { mate: "coincident", title: "B on A", a: end("e2e-quick-b", "Pad 1 start face"), b: end("e2e-quick-a", "Pad 1 end face") } });
+
+  // What the page asks and hears, in order; the answers to niulang.open wait while `hold` is on.
+  const seen: string[] = [], methods = new Map<number, string>(), held: (() => void)[] = [];
+  let hold = false;
+  await page.routeWebSocket(/\/rpc$/, (ws) => {
+    const server = ws.connectToServer();
+    const read = (m: string | Buffer) => { try { return JSON.parse(String(m)) as { id?: number; method?: string }; } catch { return {}; } };
+    ws.onMessage((m) => {
+      const { id, method } = read(m);
+      if (id !== undefined && method) { methods.set(id, method); seen.push(`ask ${method}`); }
+      server.send(m);
+    });
+    server.onMessage((m) => {
+      const { id } = read(m), method = id === undefined ? undefined : methods.get(id);
+      if (hold && method === "niulang.open") { held.push(() => ws.send(m)); return; }
+      if (method) seen.push(`answer ${method}`);
+      ws.send(m);
+    });
+  });
+  /** How often the page asked for the assembly after the last answer to `method` (-1: not answered yet). */
+  const readsAfter = (method: string) => {
+    const at = seen.lastIndexOf(`answer ${method}`);
+    return at < 0 ? -1 : seen.slice(at).filter((x) => x === "ask niulang.open").length;
+  };
+
+  await page.addInitScript(() => localStorage.setItem("niulang.theme", "light"));
+  await page.goto(`/?item=${asm}`);
+  await loaded(page);
+  const row = page.getByTestId("drive-row");
+  await expect(row.getByLabel("What to drive").locator("option", { hasText: "B on A" })).toHaveCount(1, { timeout: 30_000 });
+  await row.getByLabel("What to drive").selectOption({ label: "Quick plate B: turn about Pad 1 side hole1's axis" });
+  await row.getByTestId("drive-slider").fill("30");
+  await expect(row.getByTestId("drive-value")).toHaveText("30°");
+
+  hold = true;
+  await row.getByTestId("drive-keep").click();
+  await expect.poll(() => readsAfter("niulang.drive"), { timeout: 30_000 }).toBeGreaterThan(0);
+  await page.getByTestId("viewer").click({ position: { x: 5, y: 5 } });
+  await page.keyboard.press("Control+z");
+  await expect.poll(() => readsAfter("niulang.undo"), { timeout: 30_000 }).toBeGreaterThan(0);
+  await expect(row.getByTestId("drive-value")).toHaveText("30°"); // nothing read yet
+  hold = false;
+  for (const send of held.splice(0)) send();
+  await expect(row.getByTestId("drive-value")).toHaveText("0°", { timeout: 30_000 });
   h.close();
 });

@@ -10,11 +10,13 @@
  */
 import { type CSSProperties, type RefObject, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { KeyStrip, registerCommands, setSituation } from "@qixi/workbench";
-import type { CodeProgram, LiveDo, LiveState, WiringPart, WiringView } from "@zhinu/core";
+import { KeyStrip, LiveSoundControls, registerCommands, setSituation, stopWord, WhoseRun } from "@qixi/workbench";
+import { plainNet } from "@zhinu/core";
+import type { CodeProgram, LiveDo, LiveServo, LiveState, WiringPart, WiringView } from "@zhinu/core";
 import { isNarrow } from "../pane-state.ts";
 import { RunRow, type Timeline } from "../run-row.tsx";
 import { useNiulang } from "../state.tsx";
+import { cannotPlay, type Change, newer, sameBuild, wrongWith } from "./change.ts";
 import { joinCell, schematicOf, type Z } from "./open.ts";
 import { readShapes } from "./library.ts";
 import { inputOf, type WiredHit, WiredScene } from "./scene.ts";
@@ -26,12 +28,21 @@ const SEND_MS = 40;
 /** How long after a lost connection, or a try that failed, the next try is (ms). */
 const REJOIN_MS = 2000;
 const WORDS_MS = 150;
-const NOTHING: WiringView = { wiring: { schemaVersion: 1, parts: [], wires: [] }, kept: false, parts: [], notes: [] };
+const NOTHING: WiringView = { wiring: { schemaVersion: 2, parts: [], wires: [] }, kept: false, parts: [], notes: [] };
 
 const words = (e: unknown) => (e instanceof Error ? e.message : String(e));
 const volts = (v: number) => `${Math.abs(v) < 0.005 ? "0.00" : v.toFixed(2)} V`;
 /** What the run takes from a part: the circuit needs a position or a press, whether or not its shape moves. */
 const inputKind = (p: WiringPart | undefined): "turn" | "slide" | undefined => (p?.kind === "pot" ? "turn" : p?.kind === "button" ? "slide" : undefined);
+
+/** What a servo in the run is doing, in words: the pulse it reads, the angle asked for, where the arm is, its current. */
+const servoWords = (x: LiveServo): string[] => [
+  ...(x.pulse !== undefined ? [`Pulse ${(x.pulse * 1e6).toFixed(0)} µs`] : x.why?.startsWith("no pulse") ? [] : ["No pulse on its signal pin"]),
+  ...(x.angle !== undefined ? [`Arm at ${x.angle.toFixed(0)}°${x.command !== undefined && Math.abs(x.command - x.angle) >= 1 ? x.set?.includes("arm") ? `, asked to go to ${x.command.toFixed(0)}°` : `, on its way to ${x.command.toFixed(0)}°` : ""}`] : []),
+  ...(x.amps !== undefined ? [`Takes ${(x.amps * 1000).toFixed(0)} mA`] : []),
+  ...(x.set?.length ? [`${x.set.map((k) => (k === "arm" ? "Arm" : "Current")).join(" and ")} set by another simulation`] : []),
+  ...(x.why ? [x.why[0]!.toUpperCase() + x.why.slice(1)] : []),
+];
 
 /** `built`: changes when the window's viewer is made anew (popped out). `host`: the picture's box, for what lies over it. */
 export function BreadboardLayer({ host, built, width }: { host: RefObject<HTMLDivElement | null>; built: number; width: number }) {
@@ -42,7 +53,9 @@ export function BreadboardLayer({ host, built, width }: { host: RefObject<HTMLDi
   const [view, setView] = useState<WiringView>();
   const [design, setDesign] = useState<string>();
   /** The schematic isn't what is built here any more: what differs, and the new arrangement when nobody kept this one. */
-  const [change, setChange] = useState<{ differs: string[]; next?: WiringView }>();
+  const [change, setChange] = useState<Change>();
+  /** How often the scene was drawn anew: what is lit, turned and marked in it is then put on again. */
+  const [drawn, setDrawn] = useState(0);
   const [sure, setSure] = useState(false);
   const [programs, setPrograms] = useState<{ list: CodeProgram[]; noBuild?: string }>({ list: [] });
   const [program, setProgram] = useState<string>();
@@ -68,7 +81,7 @@ export function BreadboardLayer({ host, built, width }: { host: RefObject<HTMLDi
     let live = true, conn: Z | undefined, wait: ReturnType<typeof setTimeout> | undefined;
     const offs: (() => void)[] = [];
     setErr(undefined);
-    let shown: string | undefined, back: ReturnType<typeof setTimeout> | undefined;
+    let shown: WiringView | undefined, back: ReturnType<typeof setTimeout> | undefined;
     // The server went (a restart): the picture stays, and this joins again by itself until it is there.
     const rejoin = (id: string) => { back = setTimeout(() => void join(id).then(() => { if (live) setErr(undefined); }, () => { if (live) rejoin(id); }), REJOIN_MS); };
     const join = async (id: string) => {
@@ -99,23 +112,26 @@ export function BreadboardLayer({ host, built, width }: { host: RefObject<HTMLDi
       const again = shown !== undefined;
       if (!again) {
         setView(view);
-        setChange(view.differs ? { differs: view.differs } : undefined);
-        shown = JSON.stringify(view.wiring);
+        setChange(wrongWith(view));
+        shown = view;
       }
       // The schematic changed while this is open: said, never redrawn under the person's hands.
       const look = async () => {
         try {
           const v = await c.call("wiring.get", {});
           if (!live) return;
-          if (v.kept) return setChange(v.differs ? { differs: v.differs } : undefined);
-          setChange(JSON.stringify(v.wiring) === shown ? undefined : { differs: ["The schematic has changed since this was laid out"], next: v });
+          const n = newer(shown!, v);
+          if (n.view) setView((shown = n.view));
+          setChange(n.change);
         } catch (e) {
-          if (live) setChange({ differs: [words(e)] });
+          if (live) setChange({ say: `Whether this is still the schematic's circuit isn't known: ${words(e)}`, differs: [] });
         }
       };
-      relaid.current = (v) => { shown = JSON.stringify(v.wiring); };
+      relaid.current = (v) => { shown = v; };
       if (again) void look();
       offs.push(c.on("txn", () => { clearTimeout(wait); wait = setTimeout(() => void look(), 600); }));
+      // Someone kept another arrangement, or took it away.
+      offs.push(c.on("wiring", (d) => { if (d.cell === id) void look(); }));
       const readPrograms = async () => { const p = await c.call("code.list", {}); if (live) { setPrograms({ list: p.programs, ...(p.noBuild ? { noBuild: p.noBuild } : {}) }); setProgram((x) => (p.programs.some((q) => q.name === x) ? x : p.programs[0]?.name)); } };
       offs.push(c.on("code", () => void readPrograms().catch(() => undefined)));
       await readPrograms();
@@ -132,10 +148,11 @@ export function BreadboardLayer({ host, built, width }: { host: RefObject<HTMLDi
     if (!z || !change) return;
     // An arrangement that is kept is laid out afresh only after a yes; one made by rule is simply made again.
     if (!change.next && !sure) return setSure(true);
-    const v = change.next ?? (await z.call("wiring.write", { wiring: (await z.call("wiring.get", { fresh: true })).wiring }));
+    const again = change.next ? undefined : await z.call("wiring.get", { fresh: true });
+    const v = change.next ?? (await z.call("wiring.write", { wiring: again!.wiring, ...(again!.hash ? { baseHash: again!.hash } : {}), why: "Laid out again from the schematic" }));
     relaid.current(v);
     setSure(false);
-    setChange(v.differs ? { differs: v.differs } : undefined);
+    setChange(wrongWith(v));
     setView(v);
   });
 
@@ -149,24 +166,35 @@ export function BreadboardLayer({ host, built, width }: { host: RefObject<HTMLDi
     (window as unknown as { __niulangWired?: unknown }).__niulangWired = { scene: w, viewer: v };
     return () => { w.dispose(); if (scene.current === w) scene.current = undefined; };
   }, [built]);
+  /** What the scene shows now; `real`: with the library's shapes. */
+  const last = useRef<{ w: WiredScene | undefined; view: WiringView; real: boolean }>(undefined);
   useEffect(() => {
     const v = s.viewer.current;
-    if (!view) return scene.current?.show(NOTHING);
+    const w = scene.current, old = last.current;
+    if (!view) return void ((last.current = undefined), w?.show(NOTHING));
     let live = true;
+    // The same build with newer names and values: the camera stays, and real shapes stay until they are read again.
+    const same = !!old && old.w === w && sameBuild(old.view, view), shapes = view.parts.some((p) => p.shape);
     // Plain shapes at once, the library's when they are read: the view is usable meanwhile.
-    scene.current?.show(view);
-    v?.applyTheme();
-    v?.frameAll(); // the near and far planes for this size
-    scene.current?.fit();
-    setInputs((x) => ({ ...x }));
-    if (view.parts.some((p) => p.shape)) void readShapes(view, (item) => s.call("item.get", { item }), (done, of) => { if (live) setReading({ done, of }); }).then(({ shapes, failed }) => {
+    if (!(same && old.real && shapes)) {
+      last.current = { w, view, real: false };
+      w?.show(view);
+      v?.applyTheme();
+      if (!same) {
+        v?.frameAll(); // the near and far planes for this size
+        w?.fit();
+      }
+      setDrawn((n) => n + 1);
+    }
+    if (shapes) void readShapes(view, (item) => s.call("item.get", { item }), (done, of) => { if (live) setReading({ done, of }); }).then(({ shapes: real, failed }) => {
       if (!live || !scene.current) return;
       setReading(undefined);
-      scene.current.show(view, shapes);
+      last.current = { w: scene.current, view, real: true };
+      scene.current.show(view, real);
       s.viewer.current?.applyTheme();
       scene.current.refit();
       if (failed.length) setErr(`Drawn as plain stand-ins, their library shape couldn't be read: ${failed.join(", ")}`);
-      setInputs((x) => ({ ...x }));
+      setDrawn((n) => n + 1);
     });
     return () => { live = false; setReading(undefined); };
   }, [view, built]);
@@ -181,17 +209,23 @@ export function BreadboardLayer({ host, built, width }: { host: RefObject<HTMLDi
     if (local !== undefined && (!mine || (held.current?.ref === ref && performance.now() < held.current.until))) return local;
     return p?.position ?? (p?.pressed === undefined ? local ?? view?.parts.find((x) => x.ref === ref)?.start ?? 0 : p.pressed ? 1 : 0);
   }, [mine, inputs, view]);
-  useEffect(() => { for (const p of inputParts) scene.current?.setInput(p.ref, valueOf(p.ref)); }, [inputParts, valueOf]);
-  useEffect(() => scene.current?.setLights(mine?.parts), [mine, view]);
+  useEffect(() => { for (const p of inputParts) scene.current?.setInput(p.ref, valueOf(p.ref)); }, [inputParts, valueOf, drawn]);
+  /** The arms go where the run says they are. Without an angle an arm stays where it was, and the card says why. */
+  const setArms = (r: LiveState | null) => { for (const [ref, p] of Object.entries(r?.parts ?? {})) if (typeof p.servo?.angle === "number") scene.current?.setAngle(ref, p.servo.angle); };
+  useEffect(() => { scene.current?.setLights(mine?.parts); setArms(mine); }, [mine, drawn]);
   /**
    * A state of the run: the 3D takes each at once; the words at most every WORDS_MS while it plays, since drawing the
    * window's text 20 times a second cost the camera frames (46 a second, with 50 ms ones, on 2026-12-24).
    */
   const lastWords = useRef({ at: 0, status: "" });
   const heard = useRef<(st: LiveState | null) => void>(() => undefined);
+  /** The buzzers' sound takes every state, however seldom the words are drawn. */
+  const sound = useRef<(st: LiveState | null) => void>(undefined);
   heard.current = (st) => {
+    sound.current?.(st && isMine(st) ? st : null);
     if (st && isMine(st)) {
       scene.current?.setLights(st.parts);
+      setArms(st);
       for (const p of inputParts) {
         const v = st.parts[p.ref], h = held.current;
         if (v?.position !== undefined && !(h?.ref === p.ref && performance.now() < h.until)) scene.current?.setInput(p.ref, v.position);
@@ -203,7 +237,7 @@ export function BreadboardLayer({ host, built, width }: { host: RefObject<HTMLDi
     setRun(st);
   };
   const symbols = useMemo(() => new Map((view?.parts ?? []).flatMap((p) => (p.symbol ? [[p.symbol.uuid, p.ref] as const] : []))), [view]);
-  useEffect(() => scene.current?.mark(new Set([...picked.refs].flatMap((id) => symbols.get(id) ?? [])), picked.nets, hover?.hit), [picked, symbols, hover?.hit, view]);
+  useEffect(() => scene.current?.mark(new Set([...picked.refs].flatMap((id) => symbols.get(id) ?? [])), picked.nets, hover?.hit), [picked, symbols, hover?.hit, drawn]);
 
   // ---------- Doing things ----------
   const act = useCallback(async (f: () => Promise<unknown>) => {
@@ -211,8 +245,9 @@ export function BreadboardLayer({ host, built, width }: { host: RefObject<HTMLDi
     try { await f(); } catch (e) { setErr(words(e)); }
   }, []);
   /** One send at a time, the newest value last: a slow answer never makes the knob lag. */
-  const send = useRef<{ busy: boolean; next?: { ref: string; input: ReturnType<typeof inputOf> }; answered?: () => void }>({ busy: false });
+  const send = useRef<{ busy: boolean; next?: { ref: string; input: ReturnType<typeof inputOf>; run: string }; answered?: () => void }>({ busy: false });
   const setInput = useCallback((ref: string, kind: "turn" | "slide", v: number) => {
+    if (mine?.may === "watch") return setErr(`This is ${mine.by}'s run: you can watch it, or start your own`);
     const x = Math.min(1, Math.max(0, v));
     // The hand leads until the run has answered, however long that takes, and a moment more for its next state.
     const hold = (held.current = { ref, until: z && mine ? Infinity : performance.now() + 400 });
@@ -221,8 +256,8 @@ export function BreadboardLayer({ host, built, width }: { host: RefObject<HTMLDi
     if (!z || !mine) return;
     // A press and its release both count; a knob's older positions don't.
     const input = inputOf(kind, x);
-    if (kind === "slide") return void act(() => z.call("live.input", { ref, input })).finally(answered);
-    send.current.next = { ref, input };
+    if (kind === "slide") return void act(() => z.call("live.input", { ref, input, run: mine.id })).finally(answered);
+    send.current.next = { ref, input, run: mine.id };
     send.current.answered = answered;
     if (send.current.busy) return;
     send.current.busy = true;
@@ -242,16 +277,19 @@ export function BreadboardLayer({ host, built, width }: { host: RefObject<HTMLDi
     if (!z || !program) return;
     setBusy(true);
     try {
-      await z.call("live.start", { program }); // the state comes with the "live" event, as every change does
+      const { id: run } = await z.call("live.start", { program }); // the state comes with the "live" event, as every change does
       // Knobs turned before the run began.
-      for (const p of inputParts) if (inputs[p.ref] !== undefined && inputKind(p) === "turn") await z.call("live.input", { ref: p.ref, input: inputOf("turn", inputs[p.ref]!) });
+      for (const p of inputParts) if (inputs[p.ref] !== undefined && inputKind(p) === "turn") await z.call("live.input", { ref: p.ref, input: inputOf("turn", inputs[p.ref]!), run });
     } finally { setBusy(false); }
   });
-  const go = (d: LiveDo) => act(async () => { if (z) await z.call("live.do", d); });
+  const go = (d: LiveDo) => act(async () => { if (z) await z.call("live.do", { ...d, ...(mine ? { run: mine.id } : {}) }); });
   const playing = mine?.status === "playing", over = mine?.status === "ended" || mine?.status === "error";
   const play = () => (!mine || over ? start() : go({ do: playing ? "pause" : "play" }));
-  const runs = !!view && programs.list.length > 0;
-  const why = !runs ? "This cell has no program to run" : !mine && programs.noBuild ? programs.noBuild : busy ? "Starting" : undefined;
+  /** A board Qixi can wire up but not run: the run's row says so. */
+  const noRun = view?.noRun;
+  const runs = !!view && (programs.list.length > 0 || !!noRun);
+  const theirs = !!mine && !over && mine.may === "watch";
+  const why = noRun && !mine ? noRun : theirs ? `This is ${mine.by}'s run: you can watch it` : !runs ? "This cell has no program to run" : !mine && cannotPlay(programs, program) ? cannotPlay(programs, program) : busy ? "Starting" : undefined;
 
   const select = (hit: WiredHit | undefined) => {
     const w = hit?.kind === "wire" ? view?.wiring.wires[hit.index] : undefined, p = hit?.kind === "part" ? view?.parts.find((q) => q.ref === hit.ref) : undefined;
@@ -367,15 +405,17 @@ export function BreadboardLayer({ host, built, width }: { host: RefObject<HTMLDi
   const tip = hover && (hover.hit.kind === "wire" ? view?.wiring.wires[hover.hit.index]?.net : undefined);
   const tipPart = hover?.hit.kind === "part" ? view?.parts.find((p) => p.ref === (hover.hit as { ref: string }).ref) : undefined;
   const warnings = Object.entries(mine?.parts ?? {}).flatMap(([r, p]) => (p.warning ? [`${r}: ${p.warning}`] : []));
-  const notes = [...(view?.notes ?? []), ...(mine?.notes ?? [])];
+  const notes = [...(view?.danger ?? []), ...(view?.notes ?? []), ...(mine?.notes ?? [])];
   const line: Timeline = {
     t: mine?.t ?? 0, reached: mine?.reached ?? 0, on: !!mine, playing, playWord: playing ? "Pause" : over ? "Play again" : "Play", why,
     words: `${busy ? "starting…" : at}${playing && mine.speed > 0 && mine.speed < 0.9 ? `, ${Math.round(mine.speed * 100)} % of real speed` : ""}`,
-    play: () => void play(), stop: () => void go({ do: "stop" }), seek: (t) => go({ do: "seek", t }),
+    play: () => void play(), stop: () => void go({ do: "stop" }), stopWord: stopWord(mine), ...(theirs ? { watch: true, noStop: mine.mayStop === false } : {}), seek: (t) => go({ do: "seek", t }),
     steps: [{ label: "Step back", run: () => void go({ do: "back" }) }, { label: "Step", run: () => void go({ do: "step" }) }, { label: "To breakpoint", run: () => void go({ do: "toBreak" }) }],
   };
   const open = pane ?? !isNarrow(width);
   const placed = view?.wiring.parts.flatMap((p) => view.parts.find((q) => q.ref === p.ref) ?? []) ?? [];
+  /** The run names nets without the sheet's slash. */
+  const voltsOn = (net: string) => { const v = mine?.nets[net] ?? mine?.nets[plainNet(net)]; return v !== undefined ? volts(v) : !mine && view?.volts?.[net] !== undefined ? `${+view.volts[net].toFixed(2)} V` : ""; };
   const nets = [...new Map(view?.wiring.wires.map((w) => [w.net, w.colour])).entries()];
   return (
     <>
@@ -396,7 +436,7 @@ export function BreadboardLayer({ host, built, width }: { host: RefObject<HTMLDi
             {nets.length > 0 && <div className="muted nl-small nl-named-h">Wires</div>}
             {nets.map(([net, colour]) => (
               <button key={net} type="button" className={`nl-trow nl-i1${picked.nets.has(net) ? " sel" : ""}`} onClick={() => select({ kind: "wire", index: view!.wiring.wires.findIndex((w) => w.net === net) })}>
-                <span className="nl-tw" /><span className="nl-wired-colour" style={{ background: colour }} aria-hidden="true" /><span className="nl-g">{net}</span><span className="nl-v nl-type">{mine?.nets[net] !== undefined ? volts(mine.nets[net]!) : ""}</span>
+                <span className="nl-tw" /><span className="nl-wired-colour" style={{ background: colour }} aria-hidden="true" /><span className="nl-g">{net}</span><span className="nl-v nl-type">{voltsOn(net)}</span>
               </button>
             ))}
           </>
@@ -411,13 +451,15 @@ export function BreadboardLayer({ host, built, width }: { host: RefObject<HTMLDi
               {kind === "turn" && <span className="nl-small">turned to {Math.round(valueOf(shownCard.ref) * 100)} %</span>}
               {kind === "slide" && <button type="button" className={`chip${valueOf(shownCard.ref) > 0.5 ? " on" : ""}`} aria-pressed={valueOf(shownCard.ref) > 0.5} onClick={() => setInput(shownCard.ref, "slide", valueOf(shownCard.ref) > 0.5 ? 0 : 1)}>{valueOf(shownCard.ref) > 0.5 ? "Let go" : "Hold down"}</button>}
               {kind && !reading && <span className="nl-small muted">{!shownCard.shape ? "Drawn plain, so it stays still here" : !joint ? "Its library part doesn't say how it moves, so it stays still here" : joint.source ? `Moves as in: ${joint.source}` : "How far it moves here has no source yet"}</span>}
+              {st?.servo && <span className="nl-small" data-testid="wired-servo">{servoWords(st.servo).join(" · ")}</span>}
+              {!mine && runs && !noRun && shownCard.kind === "servo" && <span className="nl-small muted">Press Play to see its arm turn</span>}
               {st?.amps !== undefined && <span className="nl-small">{(st.amps * 1000).toFixed(1)} mA on average</span>}
-              {!mine && runs && shownCard.connect.light && <span className="nl-small muted">Press Play to see it light</span>}
+              {!mine && runs && !noRun && shownCard.connect.light && <span className="nl-small muted">Press Play to see it light</span>}
             </div>
           )}
           {hover && (tip !== undefined || tipPart) && (
             <div className="nl-wired-tip" style={{ left: hover.x + 14, top: hover.y + 14 } as CSSProperties} role="tooltip">
-              {tip !== undefined ? <>{tip}{mine?.nets[tip] !== undefined && <span className="muted"> {volts(mine.nets[tip]!)}</span>}</> : <>{tipPart!.ref} <span className="muted">{tipPart!.value}</span></>}
+              {tip !== undefined ? <>{tip}{voltsOn(tip) && <span className="muted"> {voltsOn(tip)}</span>}</> : <>{tipPart!.ref} <span className="muted">{tipPart!.value}</span></>}
             </div>
           )}
           {!view && <p className="nl-wired-empty muted" data-testid="wired-empty">{err ? "" : "Laying the parts out…"}</p>}
@@ -425,19 +467,24 @@ export function BreadboardLayer({ host, built, width }: { host: RefObject<HTMLDi
             {err && <div className="nl-wired-say" role="alert"><span className="level-fail">{err}</span> {!view && <button type="button" className="mini" onClick={() => setAgain((n) => n + 1)}>Try again</button>}</div>}
             {change && (
               <div className="nl-wired-say" role="status" data-testid="wired-differs">
-                <span>{sure ? "Lay every part out again from the schematic? Where the parts stand now is lost." : change.differs.length === 1 ? change.differs[0] : `Not the schematic's circuit any more: ${change.differs.length} differences`}</span>
+                <span className={sure ? undefined : "level-warn"}>{sure ? "Lay every part out again from the schematic? Where the parts stand now goes to the cell's log." : change.differs.length === 1 ? `This isn't the schematic's circuit, don't build it: ${change.differs[0]}` : change.say}</span>
                 {!sure && change.differs.length > 1 && <details className="nl-small"><summary>What differs</summary><ul>{change.differs.map((n) => <li key={n}>{n}</li>)}</ul></details>}
-                <button type="button" className="mini" onClick={() => void update()}>{sure ? "Lay out again" : "Update"}</button>
+                {(change.next || change.mends) && <button type="button" className="mini" onClick={() => void update()}>{sure ? "Lay out again" : "Update"}</button>}
                 {sure && <button type="button" className="mini" onClick={() => setSure(false)}>Keep it</button>}
               </div>
             )}
+            {view?.danger && <div className="nl-wired-say" role="alert" data-testid="wired-danger"><span className="level-fail">{view.danger[0]}</span>{view.danger.length > 1 && <details className="nl-small" open><summary>{view.danger.length - 1} more like this</summary><ul>{view.danger.slice(1).map((n) => <li key={n}>{n}</li>)}</ul></details>}</div>}
+            {view?.left && <div className="nl-wired-say level-warn" role="status" data-testid="wired-left">Not on this breadboard: {view.left.join(" · ")}</div>}
             {warnings.length > 0 && <div className="nl-wired-say level-warn" role="status">{warnings.join(" · ")}</div>}
             {reading && <div className="nl-wired-say muted" role="status" data-testid="wired-reading">Making the real part shapes, {reading.done} of {reading.of} ready. The first time can take minutes; plain shapes until then.</div>}
             {notes.length > 0 && <details className="nl-wired-say nl-small"><summary>{notes.length} {notes.length === 1 ? "note" : "notes"}</summary><ul>{notes.map((n) => <li key={n}>{n}</li>)}</ul></details>}
           </div>
         </>, box)}
       {runs && (
-        <RunRow line={line}>
+        <RunRow line={line} after={!noRun && <>
+          <WhoseRun state={mine} start={runs ? () => void start() : undefined} allow={(others) => void act(async () => { if (z) setRun(await z.call("live.allow", { others, ...(mine ? { run: mine.id } : {}) })); })} />
+          <LiveSoundControls state={mine} listen={(f) => { sound.current = f; return () => { sound.current = undefined; }; }} />
+        </>}>
           {programs.list.length > 1 && <select className="field-input" value={program ?? ""} aria-label="Program" onChange={(e) => setProgram(e.target.value)}>{programs.list.map((p) => <option key={p.name} value={p.name}>{p.code.title}</option>)}</select>}
         </RunRow>
       )}

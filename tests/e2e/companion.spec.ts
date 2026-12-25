@@ -33,12 +33,16 @@ async function shot(page: Page, name: string) {
 }
 
 async function open(page: Page, at: Date) {
+  await page.addInitScript(() => window.addEventListener("zhinu-point", (e) => { if ((e as CustomEvent<{ doc?: Document }>).detail.doc) document.documentElement.dataset["pointed"] = "1"; }));
   await page.clock.install({ time: at });
   await page.goto(`/?design=${encodeURIComponent(DESIGN)}`);
   await expect(page.locator(".conn-live")).toBeVisible({ timeout: 15_000 });
   await expect(page.locator(`.app[data-design="${DESIGN}"]`)).toBeVisible({ timeout: 15_000 });
   await expect(page.locator("canvas.viewer").first()).toHaveAttribute("data-view", /scale/);
   await expect(page.locator(".companion-her")).toBeAttached();
+  // The schematic has told her once what it points at: whatever is in that first word is old news to her, so something
+  // pointed at before it she never visits (batch 46 item 1, seen on GitHub).
+  await expect(page.locator("html")).toHaveAttribute("data-pointed", "1", { timeout: 15_000 });
 }
 
 const her = (page: Page) => page.locator(".companion-her");
@@ -123,6 +127,27 @@ test("no scene: no window, no sky, the schematic fills its own background (D0153
   await shot(page, "light");
   await page.emulateMedia({ colorScheme: "dark" });
   await shot(page, "dark");
+});
+
+test("turned on in an open cell: she goes to the next thing pointed at, not only to the one after it", async ({ page }) => {
+  await open(page, LA("2026-09-02T13:00-07:00"));
+  const { uuid } = await r1();
+  const me = await connectSession(RPC, ben, WebSocket as never);
+  try {
+    // The schematic says what it points at in the same update that brings her in: she must have heard it, or the next
+    // word, with the highlight in it, passes for the first: old news (batch 46 item 1).
+    await me.call("features.set", { id: "companion", on: false });
+    await expect(her(page)).toHaveCount(0);
+    await me.call("features.set", { id: "companion", on: true });
+    await expect(her(page)).toBeAttached();
+    await page.clock.runFor(2000);
+    const added = await me.call("dispatch", { commands: { type: "overlay.add", args: { kind: "highlight", anchor: { type: "symbol", id: uuid } } } });
+    await arrives(page, added.created[0]!);
+    await me.call("dispatch", { commands: { type: "overlay.remove", args: { uuid: added.created[0]! } } });
+  } finally {
+    await me.call("features.set", { id: "companion", on: true }).catch(() => undefined);
+    me.close();
+  }
 });
 
 test("she goes to what Zhinü points at: a highlight, a walkthrough step, a probe; a click makes her react", async ({ page }) => {
