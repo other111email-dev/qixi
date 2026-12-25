@@ -528,7 +528,7 @@ export { migrateRootLayout, type RootLayoutMigration, type RootLayoutMove } from
 export { migrateCellFiles, upgradeCellFile, rewriteOwnershipForCells, CELL_FILES_KB_VERSION, type CellFilesMigration } from "./cell-files.ts";
 export { migrateChatLayout, CHAT_LAYOUT_PENDING, type ChatLayoutMigration, type ChatLayoutMove } from "./chat-layout.ts";
 export { migrateChatIndexV4, chatLinesWhere, type ChatIndexV4Migration } from "./chat-index-v4.ts";
-export { listProjects, readProjectMeta, writeProjectMeta, findItemDir, itemDirMap, itemNames, projectOfDir, newItemPath, newLibraryItemPath, libraryDesignDir, libraryFolderTaken, migrateToProjects, type ProjectOnDisk, type ProjectsMigration } from "./projects.ts";
+export { listProjects, readProjectMeta, writeProjectMeta, findItemDir, itemDirMap, itemNames, projectOfDir, newItemPath, newLibraryItemPath, libraryDesignDir, libraryFolderTaken, isSafeFolderName, migrateToProjects, type ProjectOnDisk, type ProjectsMigration } from "./projects.ts";
 export { migrateKbV6, V6_STEPS, runKbStep, kbStepPending, cellFolders, pickMain, rewritePaths, type V6Step, type StepContext, type KbV6Migration, type V6Move, type V6Edit } from "./cell-layout.ts";
 export { unitFolders, unitHomes, unitHome, newUnitHome, resolveUnitPath } from "./units-home.ts";
 export { agentRuleFiles, agentRulesText } from "./agent-rules.ts";

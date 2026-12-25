@@ -3,7 +3,9 @@
  * masses, and the engine's own input text (MJCF). Portable: no engine here.
  *
  *  - **Parts that move as one**: a sub-assembly's parts it carries (`bodyOf`), parts held still, and any two groups whose
- *    mates leave them no movement against each other, over and over until nothing more joins.
+ *    mates leave them no movement against each other, over and over until nothing more joins. A placed part with a joint
+ *    inside it (a potentiometer: one cell, several solids and an assembly of them) is such a sub-assembly: what its own
+ *    mates leave free is a body of its own. What stands still in it stands still *in it*, not on this assembly's ground.
  *  - **Joints** are what the mates between two groups leave free, read from the mates' own rows (`mateResiduals`), not
  *    from their type: any set of mates that leaves a turn is a turning joint. Then **checked**: the joint is moved far
  *    (`TRY`), and the mates must still hold; the solver's free movements are only true for a tiny one. What fails is
@@ -71,6 +73,8 @@ export interface MotionTranslation {
 }
 
 type Places = Record<string, Transform>;
+/** A mate a sub-assembly's own cell keeps. */
+const inner = (m: object) => "in" in m && !!m.in;
 interface Free { slides: Vec3[]; turns: { w: Vec3; d: Vec3 }[]; c: Vec3; count: number }
 
 /** What some rows leave a set of parts free to do, about a point. */
@@ -159,11 +163,11 @@ export function translateMotion(input: MotionInput): MotionTranslation {
   const join = (a: string, b: string) => { const x = top(a), y = top(b); if (x !== y) up.set(y, x); };
   for (const i of view.instances) join(bodyOf(view, flex, i.id), i.id);
   const topLevel = view.instances.filter((i) => !i.in);
-  const groundMate = mates.find((m) => m.mate === "ground" && !("in" in m && m.in));
+  const groundMate = mates.find((m) => m.mate === "ground" && !inner(m));
   const ground = groundMate?.a.instance ?? (topLevel.find((i) => i.view.item.cellKind !== "board") ?? topLevel[0])?.id;
   if (!ground) return { model: { groups: [], closings: [], couplings: [], joints: [], setup, groupOf: {}, names }, groups: [], holding: [], noMass: [], blocked: [...blocked, "the assembly has no parts"], unused: [] };
   for (const h of setup.held) if (up.has(h)) join(ground, h); else blocked.push(`the part held still (${h}) isn't there any more: take it out of the list`);
-  for (const m of mates) if (m.mate === "ground") join(ground, m.a.instance);
+  for (const m of mates) if (m.mate === "ground" && !inner(m)) join(ground, m.a.instance);
 
   const plain = mates.filter((m) => m.mate !== "ground" && m.b && !isCoupling(m.mate));
   const screws = mates.filter((m) => m.mate === "screw");
@@ -264,7 +268,9 @@ export function translateMotion(input: MotionInput): MotionTranslation {
   };
   const joints: MotionJoint[] = [];
   const first = (g: string) => names[partsOf(g).find((x) => !view.instances.some((i) => i.in === x)) ?? g]!;
-  const say = (d: Dof, child: string, on: string, p: Pair) => `${first(child)} ${d.kind === "slide" ? "slides" : d.kind === "ball" ? "turns every way" : "turns"}${d.kind === "slide" && p.free.slides.length > 1 ? ` along ${axisWords(d.axis)}` : ""}${d.kind === "turn" && p.free.turns.length > 1 ? ` about ${axisWords(d.axis)}` : ""} on ${first(on)} (${p.mates[0]!.title})`;
+  /** A joint inside a placed part is named by the two solids it joins: "Knob › Shaft turns on Knob › Case". */
+  const called = (g: string, p: Pair) => { const m = p.mates[0]!; return inner(m) ? names[[m.a, m.b!].find((e) => top(e.instance) === g)!.instance]! : first(g); };
+  const say = (d: Dof, child: string, on: string, p: Pair) => `${called(child, p)} ${d.kind === "slide" ? "slides" : d.kind === "ball" ? "turns every way" : "turns"}${d.kind === "slide" && p.free.slides.length > 1 ? ` along ${axisWords(d.axis)}` : ""}${d.kind === "turn" && p.free.turns.length > 1 ? ` about ${axisWords(d.axis)}` : ""} on ${called(on, p)} (${p.mates[0]!.title})`;
   const stands = (p: Pair) => p.mates.map((m) => m.title).join(", ");
   for (const start of order) {
     if (at.has(start)) continue;
@@ -317,7 +323,7 @@ export function translateMotion(input: MotionInput): MotionTranslation {
   const crossing = edges.flatMap((p) => p.mates);
   for (const p of rest) {
     const f = p.free, id = p.mates[0]!.id, a = at.get(p.a)!, b = at.get(p.b)!;
-    const label = `${first(p.a)} on ${first(p.b)} (${p.mates[0]!.title})`;
+    const label = `${called(p.a, p)} on ${called(p.b, p)} (${p.mates[0]!.title})`;
     if (f.turns.length === 3 && !f.slides.length) closings.push({ id, kind: "ball", a, b, at: ballOf(f), axis: [0, 0, 1] });
     else {
       const u = f.turns.length === 1 ? norm(f.turns[0]!.w) : undefined, where = u && axisOf(f, u);
@@ -436,18 +442,35 @@ export function translateMotion(input: MotionInput): MotionTranslation {
 
   // ── Masses ──
   const noMass: MotionTranslation["noMass"] = [];
+  const givenFor = (p: string) => setup.masses.find((x) => x.part === p);
+  const volumeOf = (p: string) => { const m = input.masses[p]; return m && "bodies" in m ? m.bodies.reduce((s, b) => s + b.props.volume, 0) : undefined; };
+  /**
+   * What a person gave for a placed part as a whole (a bought potentiometer's 8 g) goes evenly through the solids in it
+   * that have none of their own given: g per mm³, or why it can't.
+   */
+  const shared = (p: string): { density: number } | { why: string } | undefined => {
+    const whole = [...setup.masses].filter((x) => p.startsWith(`${x.part}/`)).sort((a, b) => b.part.length - a.part.length)[0];
+    if (!whole) return undefined;
+    const inside = view.instances.filter((i) => i.id === whole.part || i.id.startsWith(`${whole.part}/`)).map((i) => i.id), rest = inside.filter((x) => !givenFor(x) || x === whole.part);
+    const volumes = rest.map(volumeOf), left = whole.grams - inside.reduce((s, x) => s + (x === whole.part ? 0 : (givenFor(x)?.grams ?? 0)), 0);
+    if (volumes.some((v) => v === undefined)) return { why: `the mass given for ${names[whole.part] ?? whole.part} can't be spread: the shape of one of its parts isn't known` };
+    if (!(left > 0)) return { why: `its parts are given more than ${names[whole.part] ?? whole.part} as a whole` };
+    return { density: left / volumes.reduce<number>((s, v) => s + v!, 0) / 1e-3 };
+  };
   for (const g of groups) {
     if (g.still) continue;
     const bodies: MassPart[] = [];
     let known = true;
     for (const p of g.parts) {
       const m = input.masses[p] ?? { why: "its mass wasn't worked out" };
-      const given = setup.masses.find((x) => x.part === p);
+      const given = givenFor(p), whole = given ? undefined : shared(p);
       if ("why" in m) { known = false; noMass.push({ part: p, name: names[p]!, why: m.why }); continue; }
       const volume = m.bodies.reduce((s, b) => s + b.props.volume, 0);
+      if (given && !(volume > 0) && view.instances.some((i) => i.in === p)) continue; // the whole of a placed part: spread over its solids
       if (given && !(volume > 0)) { known = false; noMass.push({ part: p, name: names[p]!, why: "it has no shape to spread its mass over" }); continue; }
-      const density = given ? given.grams / volume / 1e-3 : undefined;
-      if (!given && m.bodies.some((b) => b.density === undefined)) { known = false; noMass.push({ part: p, name: names[p]!, why: "no material is set" }); continue; }
+      if (whole && "why" in whole) { known = false; noMass.push({ part: p, name: names[p]!, why: whole.why }); continue; }
+      const density = given ? given.grams / volume / 1e-3 : whole?.density;
+      if (density === undefined && m.bodies.some((b) => b.density === undefined)) { known = false; noMass.push({ part: p, name: names[p]!, why: "no material is set" }); continue; }
       for (const b of m.bodies) bodies.push({ ...b, ...(density !== undefined ? { density } : {}), transform: b.transform ? compose(places[p]!, b.transform) : places[p]! });
     }
     if (!known) continue;
@@ -459,7 +482,12 @@ export function translateMotion(input: MotionInput): MotionTranslation {
   if (noMass.length) blocked.push(`no mass for ${[...new Set(noMass.map((x) => `${x.name} (${x.why})`))].join(", ")}: set the part's material, or give its mass`);
   if (!movers.length) blocked.push("nothing can move: the mates fix every part. Let go of a mate that holds an angle or a gap");
 
-  const holding = all.filter((m) => (m.mate === "angle" || m.mate === "distance" || m.mate === "coincident") && m.b && !released.has(m.id) && groupOf[m.a.instance] === groupOf[m.b.instance] && top(m.a.instance) !== m.b.instance && !("in" in m && m.in))
+  // Inside a placed part only an angle that is all that holds a joint there (a servo's arm at 0°), not every size of a bracket.
+  const holdsInside = (m: MateDraftWithId): boolean => {
+    const between = used.filter((x) => x.id !== m.id && [x.a.instance, x.b!.instance].sort().join("\n") === [m.a.instance, m.b!.instance].sort().join("\n"));
+    return m.mate === "angle" && between.length > 0 && freedom(rowsOf(between), places, [m.a.instance], middle(between)).count > 0;
+  };
+  const holding = all.filter((m) => (m.mate === "angle" || m.mate === "distance" || m.mate === "coincident") && m.b && !released.has(m.id) && groupOf[m.a.instance] === groupOf[m.b.instance] && top(m.a.instance) !== m.b.instance && (!inner(m) || holdsInside(m)))
     .filter((m) => m.mate !== "coincident").map((m) => ({ mate: m.id, title: m.title, words: `${m.title} holds ${m.mate === "angle" ? `an angle of ${+(m.angle ?? 90).toFixed(2)}°` : `a gap of ${+(m.offset ?? 0).toFixed(2)} mm`}` }));
   return {
     model: { groups, closings, couplings, joints, setup, groupOf, names },

@@ -244,6 +244,8 @@ export interface CodeMethods {
   "wiring.get": { params: { fresh?: boolean }; result: WiringView };
   /** Keep an arrangement as the cell's `wiring.json`; null takes the kept one away. One that isn't the schematic's circuit is refused. Where one is kept already, `baseHash` is the `hash` it was read at. */
   "wiring.write": { params: { wiring: Wiring | null; baseHash?: string; why?: string }; result: WiringView };
+  /** Where the breadboard stands in the open cell's own assembly, and which part of that assembly a servo is; null: it isn't shown there. */
+  "wiring.place": { params: { place: { at: [number, number, number]; turn: number; parts: Record<string, string> } | null }; result: WiringView };
 }
 
 export interface CodeEvents {
@@ -281,6 +283,20 @@ export function upgradeWiring(raw: unknown): unknown {
   if (typeof v === "number" && v > 2) throw new Error("it was written by a newer Qixi");
   return raw;
 }
+/**
+ * `<cell>/views/breadboard/place.json` (batch 47 item 3): where the breadboard, as one piece, stands in the cell's own
+ * assembly (`views/assembly`). `parts`: a servo that is one of the assembly's parts, by that part's (instance's) id: there
+ * is one of it, held by the assembly, and the wires go to it there.
+ */
+export const PLACE_FILE = "place.json";
+export interface BreadboardPlace {
+  schemaVersion: 1;
+  /** mm, in the assembly; `turn` in degrees about its z. */
+  at: [number, number, number];
+  turn: number;
+  parts: Record<string, { instance: string }>;
+  saved?: { by: Actor; at: string };
+}
 /** Beside `wiring.json`. */
 export const WIRING_LOG_FILE = "log.jsonl";
 /** `<cell>/views/breadboard/log.jsonl`: each time the kept arrangement was written or taken away, and what it was before. */
@@ -313,6 +329,8 @@ export interface WiringPart {
   board?: BoardId;
   /** The schematic symbol, to select it in Zhinü; none for the breadboard. */
   symbol?: { uuid: string; path: string };
+  /** Each of its symbols and the pins it has, when it is several on the sheets (a chip's units). */
+  units?: { uuid: string; path: string; pins: string[] }[];
   /** `point`: the connection point (Connect.points) this pin is at: decided once, for the shape in `connect`. */
   pins: { number: string; name: string; net?: string; point: string }[];
   connect: Connect;
@@ -343,4 +361,6 @@ export interface WiringView {
   hash?: string;
   /** Why no program can run on the board drawn here, in words. */
   noRun?: string;
+  /** Where it stands in the cell's own assembly (`place.json`), when someone has put it there. */
+  place?: BreadboardPlace;
 }

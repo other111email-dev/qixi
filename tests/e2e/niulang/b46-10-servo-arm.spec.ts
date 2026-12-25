@@ -53,6 +53,7 @@ const turned = async (page: Page, inst: string) => {
   return Math.abs((2 * Math.atan2(Math.hypot(...p!.rotate.slice(0, 3)), Math.abs(p!.rotate[3]!)) * 180) / Math.PI);
 };
 
+// First: for a person who has never kept a Workspace in Niulang, opening a cell by its address fills it with the whole project.
 test("added from Find a cell…, only Knob arm joins the Workspace; its parts are cells, found from the assembly and opened by name", async ({ page }) => {
   test.setTimeout(120_000);
   await page.goto(`${URL_}/niulang/`);

@@ -27,6 +27,11 @@ export function tube(points: [number, number, number][], r: number, m: THREE.Mat
   for (let i = 1; i < v.length; i++) path.add(new THREE.LineCurve3(v[i - 1]!, v[i]!));
   return new THREE.Mesh(new THREE.TubeGeometry(path, (v.length - 1) * 6, r, 8), m);
 }
+/** A leg: a pointer on it is on the pin (scene.ts `hitAt`). */
+function leg(o: THREE.Mesh): THREE.Mesh {
+  o.userData["leg"] = true;
+  return o;
+}
 function named(o: THREE.Mesh | THREE.Group, name: string) {
   o.name = name;
   return o;
@@ -72,8 +77,16 @@ export function bandsOf(value: string | undefined): string[] | undefined {
   const third = e >= 0 ? C[e] : e === -1 ? "#c79a3a" : "#b9bdc2";
   return third ? [C[Math.floor(d / 10)]!, C[d % 10]!, third] : undefined;
 }
-/** What lights in a stand-in, whatever the library's shape for the part calls its bodies. Its knob or cap doesn't move: nothing says how far (Niulang 0257). A servo's arm does: its angle is the run's, in degrees. */
-export const standInMoves = (p: WiringPart): Pick<Connect, "moving" | "light"> => (p.kind === "servo" ? { moving: [{ body: "arm", kind: "turn", origin: [37.9, 9.5, 40], axis: [0, 0, 1], from: 0, to: 180 }] } : p.kind === "led" ? { light: { body: "lens", colour: p.connect.light?.colour ?? "#ff3b28" } } : {});
+/**
+ * What moves and lights in a stand-in, whatever the library's shape for the part calls its bodies. A knob turns as far as
+ * the library's potentiometer (Bourns PTV09, 280°); how far the cap goes down is only so that a press can be seen. A
+ * servo's arm is at the run's angle, in degrees. Knob and cap stand in the frame `drawn` has, the middle of the legs.
+ */
+export const standInMoves = (p: WiringPart): Pick<Connect, "moving" | "light"> =>
+  p.kind === "servo" ? { moving: [{ body: "arm", kind: "turn", origin: [37.9, 9.5, 40], axis: [0, 0, 1], from: 0, to: 180 }] }
+  : p.kind === "pot" ? { moving: [{ body: "knob", kind: "turn", origin: [0, 7, 8.6], axis: [0, 0, 1], from: 140, to: -140 }] }
+  : p.kind === "button" ? { moving: [{ body: "cap", kind: "slide", origin: [0, 0, 4.1], axis: [0, 0, -1], from: 0, to: 0.8 }] }
+  : p.kind === "led" ? { light: { body: "lens", colour: p.connect.light?.colour ?? "#ff3b28" } } : {};
 
 export function standIn(p: WiringPart): THREE.Group {
   if (p.kind === "board" || p.kind === "breadboard" || p.kind === "servo") return drawn(p);
@@ -89,7 +102,7 @@ function drawn(p: WiringPart): THREE.Group {
   const g = new THREE.Group();
   const pts = Object.entries(p.connect.points).map(([name, q]) => ({ name, at: q.at }));
   const xs = pts.map((q) => q.at[0]), x0 = Math.min(...xs), x1 = Math.max(...xs);
-  const legs = (up: number) => { for (const q of pts) g.add(cyl(0.3, up + 3, [q.at[0], q.at[1], -3], METAL())); };
+  const legs = (up: number) => { for (const q of pts) g.add(leg(cyl(0.3, up + 3, [q.at[0], q.at[1], -3], METAL()))); };
   /** Which way along x a leg is: the library's shapes have theirs the other way round than the stand-ins. */
   const side = (...names: string[]) => { const q = names.map((n) => p.connect.points[n]).find(Boolean); return q && q.at[0] > (x0 + x1) / 2 ? 1 : -1; };
   switch (p.kind) {
@@ -97,7 +110,7 @@ function drawn(p: WiringPart): THREE.Group {
     case "board": p.board && p.board !== "uno" ? plugged(g, p, PLUGGED_BOARDS[p.board]) : uno(g, p); break;
     case "resistor": {
       const body = 6.3, h = 2.2;
-      g.add(tube([[x0, 0, -3], [x0, 0, h], [x1, 0, h], [x1, 0, -3]], 0.3, METAL()));
+      g.add(leg(tube([[x0, 0, -3], [x0, 0, h], [x1, 0, h], [x1, 0, -3]], 0.3, METAL())));
       const at = (x: number, l: number, r: number, c: string) => { const m = new THREE.Mesh(new THREE.CylinderGeometry(r, r, l, 24), mat(c, 0.6)); m.rotation.z = Math.PI / 2; m.position.set(x, 0, h); g.add(m); };
       at(0, body, 1.1, "#d9b98a");
       at(-body / 2 + 0.7, 1.4, 1.25, "#d9b98a");
@@ -109,7 +122,7 @@ function drawn(p: WiringPart): THREE.Group {
     }
     case "diode": {
       const h = 2;
-      g.add(tube([[x0, 0, -3], [x0, 0, h], [x1, 0, h], [x1, 0, -3]], 0.3, METAL()));
+      g.add(leg(tube([[x0, 0, -3], [x0, 0, h], [x1, 0, h], [x1, 0, -3]], 0.3, METAL())));
       const m = new THREE.Mesh(new THREE.CylinderGeometry(1.2, 1.2, 4.4, 24), mat("#222226"));
       m.rotation.z = Math.PI / 2;
       m.position.set(0, 0, h);
@@ -157,10 +170,12 @@ function drawn(p: WiringPart): THREE.Group {
     }
     case "pot": {
       legs(1);
-      g.add(box(12.5, 11, 6.5, [0, 5, 0.6], mat("#2a62a8", 0.55)));
-      g.add(cyl(3.4, 1.4, [0, 5, 7.1], METAL()));
+      // The case stands behind its legs, which bend back into it, as a real one's do.
+      for (const q of pts) g.add(leg(box(0.8, 2, 0.4, [q.at[0], q.at[1] + 0.9, 0.7], METAL())));
+      g.add(box(12.5, 11, 6.5, [0, 7, 0.6], mat("#2a62a8", 0.55)));
+      g.add(cyl(3.4, 1.4, [0, 7, 7.1], METAL()));
       const k = new THREE.Group();
-      k.add(cyl(5.6, 8.5, [0, 5, 8.6], mat("#3a3b42", 0.6), 5.1), box(0.9, 4.6, 0.3, [0, 7.3, 17], mat("#ffffff", 0.5)), box(0.9, 0.3, 7, [0, 10.45, 9.6], mat("#ffffff", 0.5)));
+      k.add(cyl(5.6, 8.5, [0, 7, 8.6], mat("#3a3b42", 0.6), 5.1), box(0.9, 4.6, 0.3, [0, 9.3, 17], mat("#ffffff", 0.5)), box(0.9, 0.3, 7, [0, 12.45, 9.6], mat("#ffffff", 0.5)));
       g.add(named(k, "knob"));
       break;
     }
@@ -180,17 +195,19 @@ function drawn(p: WiringPart): THREE.Group {
       const dark = mat("#26282c", 0.6), a = new THREE.Group();
       g.add(box(40, 19, 36, [27.9, 9.5, 0], dark), box(55.8, 18, 2.6, [27.9, 9.5, 27], dark), cyl(7, 1.6, [37.9, 9.5, 36], dark), cyl(3, 3, [37.9, 9.5, 37.6], mat("#efebd9")));
       g.add(box(8.6, 3.6, 1.2, [51.8, 9.5, 0.7], mat("#c8402f")), box(14, 7.8, 2.6, [63, 9.5, 0], mat("#1b1c1f")));
+      // Its three contacts, at the open end.
+      for (const q of pts) g.add(box(0.1, 0.9, 0.9, [q.at[0], q.at[1], q.at[2] - 0.45], METAL()));
       a.add(cyl(4.5, 2.8, [37.9, 9.5, 40], mat("#f3f1e8")), box(23, 5, 1.8, [49.6, 9.5, 40.6], mat("#f3f1e8")));
       g.add(named(a, "arm"));
       break;
     }
     case "chip": {
-      for (const q of pts) g.add(box(0.5, 0.4, 5.5, [q.at[0], q.at[1], -3], METAL()));
+      for (const q of pts) g.add(leg(box(0.5, 0.4, 5.5, [q.at[0], q.at[1], -3], METAL())));
       g.add(box(x1 - x0 + 2.2, 6.4, 3.4, [0, 0, 0.8], mat("#2b2c31")), cyl(0.6, 0.1, [x0, -2, 4.2], mat("#6a6b72")));
       break;
     }
     default: {
-      for (const q of pts) g.add(box(0.64, 0.64, 11, [q.at[0], q.at[1], -3], METAL()));
+      for (const q of pts) g.add(leg(box(0.64, 0.64, 11, [q.at[0], q.at[1], -3], METAL())));
       g.add(box(x1 - x0 + 2.5, 2.5, 2.5, [(x0 + x1) / 2, 0, 0], mat("#2b2c31")));
     }
   }
@@ -257,7 +274,7 @@ function uno(g: THREE.Group, p: WiringPart) {
 function plugged(g: THREE.Group, p: WiringPart, b: PluggedBoard) {
   const [W, D] = b.size, z = 2.5, t = 1.6, top = z + t, along = W > D, pins = b.pins;
   g.add(box(W, D, t, [W / 2, D / 2, z], mat("#1f6f8b", 0.55)));
-  for (const q of pins) g.add(box(0.64, 0.64, z + t + 3.6, [q.at[0], q.at[1], -3], METAL()));
+  for (const q of pins) g.add(leg(box(0.64, 0.64, z + t + 3.6, [q.at[0], q.at[1], -3], METAL())));
   // The header's plastic, one strip a row.
   const side = along ? 1 : 0, run = along ? 0 : 1;
   for (const row of new Set(pins.map((q) => q.at[side]))) {

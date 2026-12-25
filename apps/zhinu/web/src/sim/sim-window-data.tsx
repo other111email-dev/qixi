@@ -269,7 +269,7 @@ export function useSimulationData(client: Client | undefined, cell: string | und
       {error && <div>{error}</div>}
       {approval.map((f) => (
         <div key={f.name}>
-          <b>{f.name}.cir</b>: an agent wrote lines that reach outside the simulation ({f.risks.map((r) => `line ${r.line + 1}: ${r.text.trim()}`).join("; ")}). It runs only after you approve exactly this text.{" "}
+          <b>{f.name}.cir</b>: an agent wrote, or another Qixi sent, lines that reach outside the simulation ({f.risks.map((r) => `line ${r.line + 1}: ${r.text.trim()}`).join("; ")}). It runs only after you approve exactly this text.{" "}
           {canApprove.current && <button className="mini" onClick={() => void approve(f)}>I checked it: approve</button>}
         </div>
       ))}

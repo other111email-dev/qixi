@@ -498,7 +498,9 @@ export function explain(tree: DebugTree, step: Omit<DebugStep, "explanation">): 
 
 /** File name for a tree: its test id, else its uuid. */
 export function debugTreePath(tree: DebugTree): string {
-  const key = (tree.symptom.testId ?? tree.uuid).replace(/[^A-Za-z0-9._-]+/g, "_") || tree.uuid;
+  // The uuid is the file's own word too: an id like `../../x` would write anywhere on the next save.
+  const name = (s: string) => s.replace(/[^A-Za-z0-9._-]+/g, "_").slice(0, 120);
+  const key = name(tree.symptom.testId ?? "") || name(tree.uuid) || "tree";
   return `knowledge/debug/${key}.json`;
 }
 

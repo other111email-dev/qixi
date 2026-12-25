@@ -103,6 +103,8 @@ export * from "./model-entries.ts";
 export * from "./sim-files.ts";
 export * from "./firmware.ts";
 export * from "./boards.ts";
+export * from "./breadboard.ts";
+export * from "./plug-check.ts";
 export * from "./verilog.ts";
 export * from "./live-run.ts";
 export * from "./text-edit.ts";
@@ -123,6 +125,8 @@ export { MARKING_CHARS, markingText } from "./model-gen-font.ts";
 export * from "./model-records-protocol.ts";
 export * from "./layout-edit-protocol.ts";
 export * from "./trash-protocol.ts";
+// Copying a project between two Qixis (Qixi Q0063).
+export * from "./project-copy.ts";
 export * from "./access-protocol.ts";
 export * from "./backup-protocol.ts";
 export * from "./people-protocol.ts";

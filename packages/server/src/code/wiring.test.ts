@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { computeNetlist, potStart } from "@zhinu/core";
 import { importKicadSchematic } from "@zhinu/kicad-io";
 import { expect, test } from "vitest";
-import { breadboardConnect, checkWiring, layOut, ledColour, pointFor, unoConnect, wiringParts } from "./wiring.ts";
+import { breadboardConnect, checkWiring, wrongEnds, layOut, ledColour, pointFor, unoConnect, wiringParts } from "./wiring.ts";
 import { libraryShapes, withShape } from "./wiring-shapes.ts";
 
 const read = (name: string) => {
@@ -138,4 +138,20 @@ test("an LED's colour comes from its Color field, else from a colour's name in i
   expect(ledColour({ Value: "infrared" })).toBeUndefined();
   expect(ledColour({ Value: "LED_Green", Color: "Blue" })).toBe("#3a7bff");
   expect(ledColour({ Value: "LED", Colour: "#12ab34" })).toBe("#12ab34");
+});
+
+test("1b: a wire someone wrote ends only at a real point of its net, and the answer says which there are", async () => {
+  const { parts } = await load("knob_servo"), l = layOut(parts), all = [...parts, l.breadboard];
+  expect(wrongEnds(l.wiring, all)).toEqual([]);
+  const i = l.wiring.wires.findIndex((w) => w.to.ref === "M1" && w.to.point === "PWM"), net = l.wiring.wires[i]!.net;
+  const to = (ref: string, point: string, n = net) => wrongEnds({ ...l.wiring, wires: l.wiring.wires.map((w, k) => (k === i ? { ...w, net: n, to: { ref, point } } : w)) }, all).join("; ");
+  expect(to("M1", "1")).toMatch(/ends at M1 1, which isn't there\. M1 has PWM, \+, -/);
+  expect(to("M1", "+")).toMatch(/which is on .*5V\. For .*SERVO these are free or its own: .*M1 PWM/);
+  expect(to("M9", "PWM")).toMatch(/there is no M9 here/);
+  expect(to("BB1", "z99")).toMatch(/BB1's holes are a to j/);
+  expect(to("RV1", "2")).toMatch(/a leg: a wire goes into a hole, a socket or a plug/);
+  expect(to("M1", "PWM", "NOT_A_NET")).toMatch(/the schematic has no net NOT_A_NET/);
+  // A hole nothing of the net is in.
+  expect(to("BB1", "a30")).toMatch(/a row with nothing else in it/);
+  expect(checkWiring({ ...l.wiring, wires: [...l.wiring.wires, { ...l.wiring.wires[i]!, to: { ref: "RV1", point: "2" } }] }, all).join()).toMatch(/RV1's leg 2, where nothing takes a wire/);
 });

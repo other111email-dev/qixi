@@ -260,6 +260,7 @@ export interface LegacyCellFacts {
  */
 export function legacyCellTarget(rel: string, facts: LegacyCellFacts = {}): string | undefined {
   const r = rel.replace(/\\/g, "/");
+  if (r.split("/").includes("..")) return undefined; // never out of the cell
   if (r === LEGACY_CELL_JSON || r === LEGACY_ITEM_JSON || r === `${LEGACY_HARDWARE_DIR}/source.json`) return undefined;
   if (r.startsWith(`${VIEWS_DIR}/`) || r.startsWith(`${CELL_PRODUCTION_DIR}/`) || r === CELL_README || r === CELL_TABLE) return undefined;
   const sch = (x: string) => join(VIEWS_DIR, "schematic", x);

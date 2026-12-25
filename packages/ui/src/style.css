@@ -1582,6 +1582,18 @@ kbd { font-family: "DejaVu Sans Mono", ui-monospace, monospace; font-size: 12px;
 
 /* Zhinü's Add a cell form (batch 26 d9, D0471): C's .add-cell-form as a dialog over the window, a row of chips in Settings, the path line. */
 .add-cell-dialog { width: min(460px, 100%); outline: none; }
+/* Copying a project to or from another Qixi (Q0063): the same dialog, wider, its list scrolling inside. */
+.copy-dialog { width: min(620px, 100%); }
+.copy-dialog .add-cell-form { max-height: calc(100dvh - 40px); box-sizing: border-box; }
+.copy-body { display: flex; flex-direction: column; gap: 10px; overflow-y: auto; min-height: 0; overflow-wrap: anywhere; }
+.copy-body p { margin: 0; }
+.copy-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.copy-item { display: flex; flex-direction: column; gap: 4px; padding: 8px 10px; border: 1px solid var(--border); border-radius: 10px; font-size: 12px; }
+.copy-row { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; flex-wrap: wrap; font-size: 13px; }
+.copy-lines { font-size: 12px; }
+.copy-lines summary { cursor: pointer; }
+.copy-lines ul { margin: 4px 0 0; padding-left: 18px; }
+.copy-tick { display: flex; gap: 6px; align-items: flex-start; }
 .add-cell-back .add-cell-form { margin: 0; box-shadow: var(--shadow); }
 .chip-row { display: inline-flex; flex-wrap: wrap; gap: 4px; }
 .add-cell-chips .chip:disabled { opacity: 0.5; cursor: default; }

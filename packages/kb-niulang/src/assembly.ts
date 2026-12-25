@@ -431,8 +431,8 @@ export function assemblyHandlers(ctx: AssemblyContext): AssemblyHandlers {
       const given = { ...(min !== undefined ? { min } : {}), ...(max !== undefined ? { max } : {}) };
       const probe = makeDriver(view, mates, target, given);
       const joint = infoKey(probe.info);
-      let lim: { min?: number; max?: number } = { ...readDriveLimits(ctx.root, v._dir)[joint], ...given };
-      if ((min !== undefined || max !== undefined) && by) lim = await storeDriveLimits(ctx, v._dir, v.item.id, joint, given, { min: probe.info.min, max: probe.info.max }, by);
+      let lim: { min?: number; max?: number } = { ...(readDriveLimits(ctx.root, v._dir)[joint] ?? nested.limits[joint]), ...given };
+      if ((min !== undefined || max !== undefined) && by) lim = await storeDriveLimits(ctx, v._dir, v.item.id, joint, given, { min: probe.info.min, max: probe.info.max, ...nested.limits[joint], ...given }, by);
       const out = (s: ReturnType<typeof sweepDrive>, extra = ""): DriveAnswer => ({
         drive: s.info,
         frames: s.frames.map((f) => ({ value: f.value, transforms: f.transforms, holds: f.holds, misses: f.misses, ms: f.ms })),

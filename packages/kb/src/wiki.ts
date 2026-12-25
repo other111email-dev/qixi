@@ -356,6 +356,8 @@ export interface WikiVerdict {
   level: string;
   note?: string;
   how?: string;
+  /** It came in a project file (Q0063): whose. `by` says so too. */
+  said?: string;
 }
 
 /** A record's verdicts (v1, Q0040: `prov.ver.history`), oldest first. */
@@ -363,7 +365,8 @@ export function verdictsOf(n: KnowledgeNode): WikiVerdict[] {
   const ver = ((n.prov ?? {}) as { ver?: { history?: unknown } }).ver;
   return arr<Record<string, unknown>>(ver?.history).map((h) => ({
     ...(str(h.at) ? { at: str(h.at)! } : {}),
-    by: str(h.by) ?? "unknown",
+    by: `${str(h.by) ?? "unknown"}${str(h.said) ? `, says ${str(h.said)}'s file` : ""}`,
+    ...(str(h.said) ? { said: str(h.said)! } : {}),
     // Only a model's verdict says `kind: "model"`; a person's has no kind (packages/core/src/provenance.ts), so absent is a person (b9 fix).
     who: h.kind === "model" ? ("model" as const) : ("person" as const),
     level: str(h.level) ?? "unverified",
@@ -373,7 +376,10 @@ export function verdictsOf(n: KnowledgeNode): WikiVerdict[] {
 }
 /** The record's verification now: a person's last verdict settles it, else the last verdict, else unverified. */
 export function levelOf(n: KnowledgeNode): { level: string; by?: string; who?: "person" | "model" } {
-  const v = verdictsOf(n);
+  const every = verdictsOf(n), v = every.filter((x) => !x.said);
+  // Only told by a project file: nothing here is verified by it; a doubt stands.
+  const told = every.at(-1);
+  if (!v.length && told?.said) return { level: told.level === "disputed" ? "disputed" : "unverified", by: told.by };
   const person = [...v].reverse().find((x) => x.who === "person");
   const last = person ?? v[v.length - 1];
   const flat = ((n.prov ?? {}) as { verification?: { level?: string; by?: string } }).verification;

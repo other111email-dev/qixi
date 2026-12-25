@@ -4,10 +4,10 @@
  * window and the breadboard show (core live-run.ts), so all of them go along; the arm in 3D stands where its state says.
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { type MotionFrames, motionPose, type MotionJoint, type Transform } from "@niulang/core";
+import type { MotionJoint } from "@niulang/core";
 import { type CodeProgram, type LiveDo, type LiveState, type LiveTrace, type ServoArm, type ServoArmView, understood } from "@zhinu/core";
 import { stopWord, WhoseRun } from "@qixi/workbench";
-import { viewOf } from "./drive-panel.tsx";
+import { poseOfRun, startOf } from "./arm-pose.ts";
 import { MotionPlot, num4 } from "./motion-plot.tsx";
 import { RunRow, type Timeline } from "./run-row.tsx";
 import { useNiulang } from "./state.tsx";
@@ -89,15 +89,15 @@ export function ServoArms({ item, joints, onRun }: { item: string; joints: Motio
   const mine = run && run.assemblies?.some((a) => a.assembly === item) ? run : null, over = mine?.status === "ended" || mine?.status === "error", playing = mine?.status === "playing";
 
   // ---------- The arm in 3D ----------
-  const start = useMemo((): Record<string, Transform> => (s.model ? Object.fromEntries(viewOf(s.model).instances.map((i) => [i.id, i.transform])) : {}), [s.model]);
+  const start = useMemo(() => startOf(s.model), [s.model]);
   const moved = useRef(false), quiet = useRef(onRun);
   quiet.current = onRun;
   pose.current = (st) => {
-    const a = st?.assemblies?.find((x) => x.assembly === item), v = s.viewer.current;
+    const a = poseOfRun(st, item, start), v = s.viewer.current;
     if (!v || (!a && !moved.current)) return;
     if (a) quiet.current();
     moved.current = !!a;
-    v.setPose(a ? motionPose({ count: 1, fps: 1, groups: a.groups.map((g) => ({ parts: g.parts, moves: g.move })) } as unknown as MotionFrames, start, 0) : undefined);
+    v.setPose(a);
   };
   useEffect(() => () => { if (moved.current) s.viewer.current?.setPose(undefined); }, []);
 

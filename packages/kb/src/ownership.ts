@@ -14,6 +14,7 @@
  *       owner: design engineering
  *   ---
  */
+import { FRONT_MATTER } from "./front-matter.ts";
 import { parse as parseYaml } from "yaml";
 import type { Finding, KbEdge, KbNode, Ownership, OwnershipRule } from "./types.ts";
 import { own } from "./util.ts";
@@ -22,7 +23,7 @@ export const OWNERSHIP_PATH = "_kb/ownership.md";
 
 /** Parse the table. Returns problems instead of throwing, so a bad table is reported, not fatal. */
 export function parseOwnership(text: string): { ownership?: Ownership; problems: Finding[] } {
-  const m = /^---[ \t]*\r?\n([\s\S]*?)\r?\n(?:---|\.\.\.)[ \t]*(?:\r?\n|$)/.exec(text);
+  const m = FRONT_MATTER.exec(text);
   const bad = (message: string) => ({ problems: [{ severity: "error" as const, code: "invalid-ownership" as const, path: OWNERSHIP_PATH, message }] });
   if (!m) return bad("no front matter with a rules table");
   let fm: unknown;

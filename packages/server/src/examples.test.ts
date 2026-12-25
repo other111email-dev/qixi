@@ -94,6 +94,8 @@ it("the knob dimmer is added whole, opens, and a second time gives back the same
     expect(await s.call("examples.add", { id: "knob-dimmer" })).toEqual({ designId: "my/knob-dimmer", made: false });
     expect(readFileSync(at("views/code/knob-dimmer/knob-dimmer.ino"), "utf8")).toBe("// mine\n");
     expect((await s.call("examples.list", {})).examples[0]!.cell).toBe("my/knob-dimmer");
+    // Zhinü also offers what opens in Niulang, but not where Niulang is off, as here (on: kb-niulang/src/servo-arms.test.ts).
+    expect((await s.call("examples.list", { app: "zhinu" })).examples.filter((x) => x.kind)).toEqual([]);
     await expect(s.call("examples.add", { id: "../firmware" })).rejects.toThrow(/No example/);
   } finally {
     s.close();

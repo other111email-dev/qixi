@@ -27,6 +27,10 @@ describe("examples in Niulang's cell list (Q0062)", () => {
     expect(exampleActions(list, "arduino dim", () => {})).toHaveLength(1);
     expect(exampleActions(list, "piston", () => {})).toEqual([]);
   });
+  it("say Loading… until they are read, whatever is typed; none is said only then", () => {
+    expect(exampleActions(undefined, "box", () => {})).toMatchObject([{ label: "Loading…", example: true, waiting: true }]);
+    expect(exampleActions([], "box", () => {})).toEqual([]);
+  });
 
   it("adding one keeps the rest of the person's Zhinü Workspace, and adding again changes nothing", async () => {
     let mine = ["amp"];

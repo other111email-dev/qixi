@@ -18,7 +18,7 @@ import { tmpdir } from "node:os";
 import { createHash } from "node:crypto";
 import { homedir } from "node:os";
 import { basename, dirname, isAbsolute, join, resolve } from "node:path";
-import { expandHome, datasheetCellFor, datasheetRecordsFile, datasheetViewFile, loadDatasheetView, looseRecordsFile, readingFiles, writeDatasheetView } from "@zhinu/kb-host";
+import { expandHome, isInside, datasheetCellFor, datasheetRecordsFile, datasheetViewFile, loadDatasheetView, looseRecordsFile, readingFiles, writeDatasheetView } from "@zhinu/kb-host";
 import {
   type Actor, actorLabel, DATASHEET_LIB, type DatasheetDoc, DatasheetDoc as DatasheetDocSchema, datasheetDoc, type DatasheetOp, type DatasheetSummary, datasheetSlug, DATASHEETS_DIR, editDatasheet, footprintFor, guessMpn, type PdfTextItem, planSymbol,
   type SymbolCheck, symLibTableWith, linesOf, cellsOf, type SymbolProposal, upsertLibrarySymbol, planBoxSymbol, type BoxSymbolSpec, diffReadings, cellOf, type LandDensity,
@@ -200,6 +200,8 @@ export async function datasheetText(ws: string | undefined, mpn: string, pages?:
   const d = findDatasheet(ws, mpn);
   if (!d) throw new Error(`No reading of ${mpn}: read its datasheet first (datasheet_read)`);
   if (!ws || !d.doc.source.kept) throw new Error(`${mpn}'s reading has no copy of its PDF in the knowledge base: read it again (datasheet_read) to keep one`);
+  // The reading's own word for where its PDF is.
+  if (!isInside(join(ws, d.doc.source.kept), ws)) throw new Error(`${mpn}'s reading names a PDF outside the knowledge base: read it again (datasheet_read)`);
   const { items, pages: total } = await pdfTextItems(new Uint8Array(readFileSync(join(ws, d.doc.source.kept))));
   const want = pages?.length ? new Set(pages) : undefined;
   const byPage = new Map<number, string[]>();

@@ -4,7 +4,7 @@
  * pick then opens the one that is there. An assembly that moves (Niulang 0258) opens in 3D.
  */
 import { useCallback, useContext, useEffect, useRef, useState } from "react";
-import type { FinderAction } from "@qixi/workbench";
+import { type FinderAction, LOADING_EXAMPLES } from "@qixi/workbench";
 import type { NiulangClient } from "./session.ts";
 import { NiulangSettingsCtx } from "./settings.tsx";
 import { useNiulang } from "./state.tsx";
@@ -25,17 +25,18 @@ export async function addExample(client: Pick<NiulangClient, "call">, id: string
   return { cell: r.designId, ...(item ? { item } : {}), made: r.made };
 }
 
-/** The examples as rows under Find a cell's actions: all with nothing typed, else those with every typed word. */
-export function exampleActions(list: readonly ExampleRow[], typed: string, add: (id: string) => void): FinderAction[] {
+/** The examples as rows under Find a cell's actions: all with nothing typed, else those with every typed word. `undefined`: not read yet, and it says so. */
+export function exampleActions(list: readonly ExampleRow[] | undefined, typed: string, add: (id: string) => void): FinderAction[] {
+  if (!list) return [LOADING_EXAMPLES];
   const words = typed.toLowerCase().split(/\s+/).filter(Boolean);
   return list
     .filter((x) => words.every((w) => `${x.title} ${x.text}`.toLowerCase().includes(w)))
     .map((x) => ({ id: `__example__${x.id}`, label: x.title, title: `${x.text} ${x.cell ? "Opens it" : "Adds it to your knowledge base and opens it"} ${x.kind === "assembly" ? "in 3D" : "on a breadboard"}`, example: true, run: () => add(x.id) }));
 }
 
-export function useExamples(): { list: ExampleRow[]; /** What went wrong, if anything. */ add(id: string): Promise<string | undefined> } {
+export function useExamples(): { /** undefined: not read yet. */ list: ExampleRow[] | undefined; /** What went wrong, if anything. */ add(id: string): Promise<string | undefined> } {
   const { client, items, fail, loadItems, open, slot } = useNiulang();
-  const [list, setList] = useState<ExampleRow[]>([]);
+  const [list, setList] = useState<ExampleRow[]>();
   const now = useContext(NiulangSettingsCtx), settings = useRef(now);
   settings.current = now;
   const read = useCallback(() => client.call("examples.list", { app: "niulang" }).then((r) => setList(r.examples), () => setList([])), [client]);
@@ -50,7 +51,7 @@ export function useExamples(): { list: ExampleRow[]; /** What went wrong, if any
       // Niulang's Workspace keeps it too, as a cell picked in the list.
       const mine = settings.current?.prefs.workspace?.niulang ?? [];
       if (!mine.includes(item)) settings.current?.setPrefs({ workspace: { niulang: [...mine, item] } });
-      if (list.find((x) => x.id === id)?.kind === "assembly") open(item); else open(item, "breadboard");
+      if (list?.find((x) => x.id === id)?.kind === "assembly") open(item); else open(item, "breadboard");
       showPanel(VIEW_IDS[slot.index] ?? "view");
       return undefined;
     } catch (e) {

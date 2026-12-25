@@ -21,7 +21,7 @@ import { dirname, join } from "node:path";
 import { promisify } from "node:util";
 import type { z } from "zod";
 import {
-  type Actor, actorLabel, checkCommands, checkDeck, checksPass, docHash, entrySummary, evaluateCheck, fnv1a64, isEntryId, isUsable, lintModel, modelEntryDocId, type ModelEntrySummary, modelSlug, openvafMessages, schematicEntry, uniqueEntryId, unsafeModel, SIM_MODEL_KIND, SIM_MODEL_SCHEMA_VERSION, SIM_MODELS_DIR, type SimCheckResult, type SimModelWrite, SimModelDoc, type SimModelEntry, type SimValidation,
+  type Actor, actorLabel, checkCommands, checkDeck, checksPass, docHash, entrySummary, evaluateCheck, fnv1a64, isEntryId, isUsable, lintModel, modelEntryDocId, type ModelEntrySummary, modelSlug, openvafMessages, schematicEntry, uniqueEntryId, unsafeModel, unsafeVerilogA, SIM_MODEL_KIND, SIM_MODEL_SCHEMA_VERSION, SIM_MODELS_DIR, type SimCheckResult, type SimModelWrite, SimModelDoc, type SimModelEntry, type SimValidation,
 } from "@zhinu/core";
 import { isPlainName, MODEL_ENTRY_FILE, MODELS_VIEW, prepareNode, type Writer } from "@zhinu/kb";
 import { cellByRef, cellFm, cellFolders, cellForPart, cellInfos, type ModelCellInfo, newModelCell, writeNode } from "@zhinu/kb-host";
@@ -85,6 +85,9 @@ export const osdiPath = (text: string, compiler: string, slug = "model") => join
 export async function compileVerilogA(text: string, opts: { slug?: string; file?: string } = {}): Promise<string> {
   const info = await findOpenvaf();
   if (!info.available) throw new OpenvafMissing(`OpenVAF isn't installed, so Verilog-A models can't be compiled. ${info.install ?? openvafHint()}`);
+  // Again here, whatever wrote the file: a library part may have come from anywhere (Qixi Q0063).
+  const unsafe = unsafeVerilogA(text);
+  if (unsafe) throw new Error(`This Verilog-A isn't compiled: ${unsafe}`);
   const out = osdiPath(text, `${info.version ?? ""}|${info.path ?? ""}`, opts.slug);
   if (existsSync(out)) return out;
   mkdirSync(dirname(out), { recursive: true });

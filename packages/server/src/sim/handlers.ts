@@ -8,6 +8,7 @@ import { type CopperInSimulation, copperInSimulation, type DeckNodes, type NetPa
 import { existsSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, isAbsolute, join, normalize, posix, resolve as resolvePath, sep } from "node:path";
+import { cameIn } from "../came-in.ts";
 import { itemDir, placeOf, readProjectDir } from "../workspace.ts";
 import type { ComputeAnswer, PlotData, SetupBinding } from "@zhinu/core";
 import { applyRow, type ConfigUse, defaultRow, loadProject, parseCellTable, readSetup } from "@zhinu/core";
@@ -415,11 +416,13 @@ export function simHandlers(host: SimHost): Handlers {
       const risks = simFileRisks(t.text, { pathOk });
       if (risks.length && t.author === "agent" && !t.approved) {
         if (actor.kind === "human" && !human) throw new Error(`${t.name === SCRATCH_SIM ? "This deck" : `${t.name}.cir`} has lines that reach outside the simulation (${risks.map((r) => `line ${r.line + 1}: ${r.why}`).join("; ")}). Only the owner of this Qixi can run them.`);
-        throw new Error(`${t.name === SCRATCH_SIM ? "This deck" : `${t.name}.cir`} has lines an agent wrote that reach outside the simulation (${risks.map((r) => `line ${r.line + 1}: ${r.why}`).join("; ")}). They run only after the person approves the exact text: ${t.name === SCRATCH_SIM ? "write it as a sim file (sim_file_write) and ask them to approve it in Simulate" : "ask them to approve it in Simulate"}.`);
+        throw new Error(`${t.name === SCRATCH_SIM ? "This deck" : `${t.name}.cir`} has lines that reach outside the simulation, which an agent wrote or which came from another Qixi (${risks.map((r) => `line ${r.line + 1}: ${r.why}`).join("; ")}). They run only after the person approves the exact text: ${t.name === SCRATCH_SIM ? "write it as a sim file (sim_file_write) and ask them to approve it in Simulate" : "ask them to approve it in Simulate"}.`);
       }
     }
-    const agentFiles = agentWrittenFiles(e.state, host.sourceDir(), inside, !human);
-    if (agentFiles.length) throw new Error(`${agentFiles.join("; ")}: outside the knowledge base, the cell's folders and KiCad's libraries. ${actor.kind === "human" ? "Only the owner of this Qixi can simulate with that (ngspice would show the file's lines in the log);" : "An agent can't simulate with that (ngspice would show the file's lines in the log); the person can run it themselves,"} or move the file into the knowledge base.`);
+    // In a cell from another Qixi nobody here chose the file it names (Qixi Q0063).
+    const view = host.designFolder?.(), guest = !!view && cameIn(itemDir(view));
+    const agentFiles = agentWrittenFiles(e.state, host.sourceDir(), inside, !human || guest);
+    if (agentFiles.length) throw new Error(`${agentFiles.join("; ")}: outside the knowledge base, the cell's folders and KiCad's libraries. ${human ? "This cell came from another Qixi, so files elsewhere on this computer aren't read for it. Put the model beside the cell," : actor.kind === "human" ? "Only the owner of this Qixi can simulate with that (ngspice would show the file's lines in the log);" : "An agent can't simulate with that (ngspice would show the file's lines in the log); the person can run it themselves,"} or move the file into the knowledge base.`);
     const info = await findNgspice();
     if (!info.available) throw new Error(`ngspice isn't installed. ${info.install ?? ""}`);
     opts.beforeChange?.();
@@ -668,7 +671,7 @@ export function simHandlers(host: SimHost): Handlers {
     filesChanged: () => host.filesChanged(),
     testFiles: () => Object.fromEntries(Object.values(host.engine().state.sims ?? {}).map((f) => [f.name, { text: f.text, author: f.author, ...(f.approved ? { approved: f.approved } : {}) }])),
     writeTestFile: (actor, name, text, why) => {
-      host.engine().dispatch(actor, { type: "sim.file.write", args: { name, text } }, { why });
+      host.engine().dispatch(actor, { type: "sim.file.write", args: { name, text, copied: true } }, { why });
     },
     deviceSubckt,
     ...(host.evaluate ? { evaluate: host.evaluate } : {}),

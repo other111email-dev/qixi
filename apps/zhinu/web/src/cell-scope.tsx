@@ -25,7 +25,7 @@ export interface WindowCell {
   /** Bring the window to the front in the dock. */
   activate?(): void;
   /** The title search's actions with nothing typed (New cell…, Import…; the old design menu's, D0456). */
-  actions: { id: string; label: string; title?: string; example?: boolean; hides?: string; run(): void }[];
+  actions: { id: string; label: string; title?: string; example?: boolean; hides?: string; note?: string; waiting?: boolean; run(): void }[];
 }
 export const CellOfWindow = createContext<WindowCell | undefined>(undefined);
 /** Set by the app each render: the actions the title search offers (they need the app's state). */

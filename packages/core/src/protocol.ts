@@ -49,6 +49,7 @@ import type { AccessMe, AccessMethods } from "./access-protocol.ts";
 import type { BackupMethods } from "./backup-protocol.ts";
 import type { PeopleEvents, PeopleMethods } from "./people-protocol.ts";
 import type { TrashEvents, TrashMethods } from "./trash-protocol.ts";
+import type { ProjectCopyMethods } from "./project-copy.ts";
 import type { OpenDialogMethods } from "./open-protocol.ts";
 import type { PourMethods } from "./pour-protocol.ts";
 import type { ParasiticsEvents, ParasiticsMethods } from "./parasitics-protocol.ts";
@@ -602,7 +603,7 @@ export interface KbAbout {
   pointsHere: { rel: string; via: string; text?: string; from: KbItem }[];
 }
 
-export interface Methods extends SimMethods, CodeMethods, TextEditMethods, PythonMethods, DatasheetMethods, Models3dMethods, LayoutEditMethods, TrashMethods, RouteMethods, PourMethods, LayoutMeasureMethods, ParasiticsMethods, LibraryMethods, MasksMethods, BindMethods, SystemMethods, UnitsMethods, LabMethods, FaultsMethods, AnswersMethods, DiagnosisMethods, KbInkMethods, KbWhiteboardMethods, KbKeepMethods, PlotBigMethods, OpenDialogMethods, WikiMethods, AccessMethods, BackupMethods, PeopleMethods {
+export interface Methods extends SimMethods, CodeMethods, TextEditMethods, PythonMethods, DatasheetMethods, Models3dMethods, LayoutEditMethods, TrashMethods, ProjectCopyMethods, RouteMethods, PourMethods, LayoutMeasureMethods, ParasiticsMethods, LibraryMethods, MasksMethods, BindMethods, SystemMethods, UnitsMethods, LabMethods, FaultsMethods, AnswersMethods, DiagnosisMethods, KbInkMethods, KbWhiteboardMethods, KbKeepMethods, PlotBigMethods, OpenDialogMethods, WikiMethods, AccessMethods, BackupMethods, PeopleMethods {
   /** `role`: the role this connection acts in (D0069), from the server's local config; ask for a lower one with `actor.role`. */
   /** `client`: what kind of client this is (D0078), for the session map; otherwise the server guesses from the connection. */
   /**
@@ -671,7 +672,7 @@ export interface Methods extends SimMethods, CodeMethods, TextEditMethods, Pytho
   /** `library` (Zhinü D0514): made inside that knowledge base library (`libraries/<library>/<folder>`) instead of a project, e.g. a part's bench beside it (Qixi Q0023). Additive. */
   "cell.create": { params: { name: string; project?: string; library?: string; open?: boolean }; result: { designId: string } };
   /** The examples that come with Qixi (Q0062); `cell`: already in the knowledge base, as this cell. Additive. */
-  "examples.list": { params: { /** Also those only Niulang opens (Niulang 0258: an assembly that moves). */ app?: "niulang" }; result: { examples: { id: string; title: string; text: string; /** An assembly, not a schematic with a program. */ kind?: "assembly"; /** The test design it is made from (listed only in a source checkout). */ from: string; cell?: string }[] } };
+  "examples.list": { params: { /** Also those only Niulang opens (Niulang 0258: an assembly that moves); "zhinu": where Niulang is on, since they open there. */ app?: "niulang" | "zhinu" }; result: { examples: { id: string; title: string; text: string; /** An assembly, not a schematic with a program. */ kind?: "assembly"; /** The test design it is made from (listed only in a source checkout). */ from: string; cell?: string }[] } };
   /** Add an example whole to the knowledge base (schematic, program, wiring); one already there is given back as it is. Opens nothing. Additive. */
   "examples.add": { params: { id: string }; result: { designId: string; /** False: it was there already. */ made: boolean; /** An assembly example: Niulang's cell id (it has no schematic, so `designId` is empty). */ item?: string } };
   /** The workspace's projects (D0364), by title, each with its items' folder names. Additive (zhinu/v3). */

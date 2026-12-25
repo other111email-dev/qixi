@@ -5,7 +5,7 @@
  *
  * The schematic and the source are the ones the tests use (fixtures/kicad, fixtures/firmware); what only the example
  * has is in fixtures/examples/<id>/. An assembly example (Niulang 0258) is a whole project folder there, project/, made
- * by its build.ts; it is offered in Niulang only. A schematic one's folder has: README.md (the cell's text), and, when there, program.json (its summary and
+ * by its build.ts; it is offered in Zhinü too, and opens in Niulang. A schematic one's folder has: README.md (the cell's text), and, when there, program.json (its summary and
  * build record), parts/ (cells that come with it, into the same project: what an assembly is made of), built/ (the program's build/; git ignores folders of that name) and wiring.json.
  */
 import { copyFileSync, cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -102,10 +102,10 @@ function cellOf(kb: string, id: string): string | undefined {
   return undefined;
 }
 
-/** The examples this copy of Qixi carries; `cell`: already added, as this cell. */
-export function listExamples(kb: string | undefined, app?: "niulang"): { id: string; title: string; text: string; from: string; cell?: string; kind?: "assembly" }[] {
+/** The examples this copy of Qixi carries; `cell`: already added, as this cell. `withAssemblies`: also those only Niulang opens. */
+export function listExamples(kb: string | undefined, withAssemblies = false): { id: string; title: string; text: string; from: string; cell?: string; kind?: "assembly" }[] {
   if (!kb) return [];
-  const assemblies = app === "niulang" ? ASSEMBLIES.filter((x) => existsSync(exampleFile(x.id, "project"))).map((x) => ({ ...x, kind: "assembly" as const, from: `examples/${x.id}`, ...(assemblyAt(kb, x.id) ? { cell: x.id } : {}) })) : [];
+  const assemblies = withAssemblies ? ASSEMBLIES.filter((x) => existsSync(exampleFile(x.id, "project"))).map((x) => ({ ...x, kind: "assembly" as const, from: `examples/${x.id}`, ...(assemblyAt(kb, x.id) ? { cell: x.id } : {}) })) : [];
   return EXAMPLES.filter((x) => existsSync(join(schematicDir(x), `${x.schematic}.kicad_sch`))).map((x) => {
     const cell = cellOf(kb, x.id);
     return { id: x.id, title: x.title, text: x.text, from: `fixture/${x.schematic}`, ...(cell ? { cell } : {}) };

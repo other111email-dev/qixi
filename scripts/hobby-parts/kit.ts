@@ -1,4 +1,8 @@
 /** Makes one library part through Niulang's own commands, over a running Qixi (see build.ts). */
+import { readdirSync, readFileSync } from "node:fs";
+import { join } from "node:path";
+import { wrongPoints } from "../../packages/core/src/plug-check.ts";
+import { decodeStepMesh } from "../../packages/step/src/mesh-file.ts";
 import { type Actor, connectSession } from "../../packages/core/src/index.ts";
 import type { El, P, Plane, V } from "./shapes.ts";
 
@@ -38,7 +42,7 @@ export interface PartSpec {
 }
 
 export const AGENT = { kind: "agent", id: "claude-opus-5-6", model: "claude-opus-5-6", provider: "anthropic" } as Actor;
-type Call = (m: string, p: Record<string, unknown>) => Promise<any>; // eslint-disable-line
+export type Call = (m: string, p: Record<string, unknown>) => Promise<any>; // eslint-disable-line
 
 export async function session(port: number): Promise<{ call: Call; close(): void }> {
   const s = await connectSession(`ws://127.0.0.1:${port}/rpc`, AGENT, WebSocket as never) as unknown as { call: Call; close?(): void };
@@ -55,9 +59,13 @@ function draft(s: Step, made: string[]): Record<string, unknown> {
 
 export interface Made { id: string; bodies: Record<string, string>; connect: Connect; ms: number }
 export async function make(call: Call, p: PartSpec, library = "shared"): Promise<Made> {
-  const t0 = Date.now();
   const cell = (await call("libraries.addPart", { library, name: p.name, kind: p.kind, description: p.description, pins: p.pins, keywords: p.keywords })).cell;
-  const id = cell.id as string, bodies: Record<string, string> = {};
+  return draw(call, cell.id as string, p);
+}
+
+/** Draws the bodies of a cell; `more`: what the call that makes the cell itself needs. */
+export async function draw(call: Call, id: string, p: Pick<PartSpec, "name" | "params" | "bodies" | "connect">, more: Record<string, unknown> = {}): Promise<Made> {
+  const t0 = Date.now(), bodies: Record<string, string> = {};
   let params = false;
   for (const b of p.bodies) {
     let body: string | undefined;
@@ -69,7 +77,7 @@ export async function make(call: Call, p: PartSpec, library = "shared"): Promise
       // Parameters need the part to be there: the first step is made with a number, and tied to its parameter after.
       const later = !params && p.params && "pad" in s && typeof s.h === "string" ? s.h : undefined;
       if (later) d.length = 10;
-      const r = await call("niulang.feature.add", { item: id, ...(body ? { body } : { newBody: true }), feature: d }).catch((e: Error) => { throw new Error(`${p.name} / ${b.title} / ${s.title}: ${e.message}`); });
+      const r = await call("niulang.feature.add", { item: id, ...more, ...(body ? { body } : { newBody: true }), feature: d }).catch((e: Error) => { throw new Error(`${p.name} / ${b.title} / ${s.title}: ${e.message}`); });
       body = r.tree.body as string;
       const bad = r.features.filter((f: any) => f.status.status === "failed"); // eslint-disable-line
       if (bad.length) throw new Error(`${p.name} / ${b.title} / ${s.title}: ${bad.map((f: any) => f.status.error).join("; ")}`); // eslint-disable-line
@@ -83,4 +91,14 @@ export async function make(call: Call, p: PartSpec, library = "shared"): Promise
     bodies[b.title] = body!;
   }
   return { id, bodies, connect: p.connect((t) => bodies[t] ?? (() => { throw new Error(`${p.name} has no body ${t}`); })()), ms: Date.now() - t0 };
+}
+
+/** Where a wire or a leg can't really go on the shape as built (`dir`: the cell's `views/3d/derived`); batch 47 item 1b. */
+export function wrongOn(dir: string, connect: Connect): string[] {
+  const tri: number[] = [];
+  for (const f of readdirSync(dir).filter((x) => x.endsWith(".mesh"))) for (const m of decodeStepMesh(readFileSync(join(dir, f))).result.meshes) {
+    const at = m.attributes.position.array;
+    for (const i of m.index.array) tri.push(at[3 * i]!, at[3 * i + 1]!, at[3 * i + 2]!);
+  }
+  return tri.length ? wrongPoints(connect, tri) : ["it has no shape to check"];
 }

@@ -7,6 +7,7 @@
  */
 import { applyRow, applyTransform, symbolTransform, COMPANION_DEFAULTS, resolveKnowledge, DesignDecision, contextPrompt, sessionMapText, jobLine, bomRows, refRanges, reviewQueue, runErc, ercAnchor, checkReadability, readabilityText, sheetInstances, findWalkthroughs, contentBox, findFreeSpot, inside, libSymbolBox, paperBox, ACTIONS_OF, APP_NAMES, DEFAULTS_OF, defaultsPatch, KEYMAP_APPS, keymapOf, overridesOf, rebindApp, showCombo, type Anchor, type LibSymbol, pinLocation, pinPoints, type Point, type SheetDoc, enrichedNetlist, Equation, Expected, type Fact, FactKind, type FactTarget, groupsOf, isGroupStale, isStale, type KnowledgeGroup, type Member, memberText, type Methods, OverlayKind, type Project, busMembers, isBusName, splitPinRef, GENERIC_LIBRARY, genericLibrary, isGroundRail, librariesOf, placeCell, powerSpot, dropStub, placingPoints, movingPoints, stubSpot, stubFixAll, onSegment, junctionNeeded, railPointsDown, styleFor, type SymbolStyle, KICAD_LIBRARY, KICAD_LIBRARY_TITLE, kicadLibrariesHowTo, partLeftovers, leftoversText, kbRootOf , renameNote, cellFolderName, projectOfCell, type ProjectInfo, renameOldArgs, resolveToolName, unnamedNetLabel, unnamedSignalNets, computeNetlist, netSignal, resolveSignal, settleVerification } from "@zhinu/core";
 import { BOARD_DELETE_TOOLS, DELETE_TOOLS } from "./delete-tools.ts";
+import { PROJECT_COPY_TOOLS } from "./project-copy-tools.ts";
 import { z } from "zod";
 import { clearReport, countWords } from "./overlay-report.ts";
 import { PROBE_TOOLS } from "./probe-tools.ts";
@@ -2193,6 +2194,8 @@ export const TOOLS: ToolDef[] = [
   ...AGENT_SKETCH_TOOLS,
   // Deleting (D0327, D0330): schematic objects, a whole sheet, files to the trash.
   ...DELETE_TOOLS,
+  // A project to and from another Qixi, as one file (Q0063).
+  ...PROJECT_COPY_TOOLS,
 
   ...SKETCH_TOOLS,
 

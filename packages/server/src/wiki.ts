@@ -137,7 +137,7 @@ export function madeOf(p: Provenance | undefined): WikiMade | undefined {
     by: actorLabel(p.createdBy), at: p.createdAt,
     ...(p.why ? { why: p.why } : {}),
     ...(p.modifiedBy ? { changedBy: actorLabel(p.modifiedBy), ...(p.modifiedAt ? { changedAt: p.modifiedAt } : {}) } : {}),
-    verification: settled.settledBy === "none" ? (p.origin === "imported" ? "imported, not verified" : "unverified") : settled.label,
+    verification: settled.settledBy === "none" && settled.label === "unverified" ? (p.origin === "imported" ? "imported, not verified" : "unverified") : settled.label,
   };
 }
 

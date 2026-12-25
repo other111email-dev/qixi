@@ -31,6 +31,8 @@ export const METHOD_ACCESS = {
   // Cells.
   "cells.list": "viewer", "cell.items": "viewer", "cell.pages": "viewer", "cell.outline": "viewer", "cell.views": "viewer", "cell.symbol": "viewer", "cell.table": "viewer", "cell.configUses": "viewer", "cell.open": "viewer", "projects.list": "viewer",
   "examples.list": "viewer", "examples.add": "editor",
+  // A project's file (Q0063): taking one in is the owner's, since a simulation in it may run commands on this computer. So are chats, and a folder of the server's disk.
+  "project.copy.make": "editor", "project.copy.read": "editor", "project.copy.start": "owner", "project.copy.add": "owner", "project.copy.look": "owner", "project.copy.take": "owner", "project.copy.drop": "editor",
   "cell.create": "editor", "cell.updateParts": "editor", "cell.saveSymbol": "editor", "cell.removeSymbol": "editor", "cell.setRow": "editor", "cell.removeRow": "editor", "cell.exportNetlist": "editor", "cell.export": "editor", "cell.exportPdf": "editor",
   "cell.importNetlist": "editor", // its text; a path is the owner's (GUARDS)
   "cell.importProject": "owner", "cell.importAltium": "owner", "cell.importPads": "owner", "cell.importOrcad": "owner", "cell.reimport": "owner", "cell.setLinked": "owner", "cell.move": "owner",
@@ -103,7 +105,7 @@ export const METHOD_ACCESS = {
   "sim.status": "viewer", "sim.files": "viewer", "sim.part": "viewer", "sim.firmware.serial": "viewer", "sim.setup.get": "viewer", "sim.runs.list": "viewer", "sim.runs.get": "viewer", "sim.runs.changes": "viewer", "sim.runs.asRan": "viewer", "sim.testbench.list": "viewer", "sim.model.list": "viewer", "sim.model.entries": "viewer",
   "sim.firmware.set": "editor", "sim.netlist": "editor", "sim.circuit": "editor", "sim.run": "editor", "sim.setup.write": "editor", "sim.setup.edit": "editor", "sim.setup.undo": "editor", "sim.setup.run": "editor", "sim.runs.resume": "editor", "sim.runs.stop": "editor", "sim.runs.reevaluate": "editor", "sim.runs.name": "editor", "sim.testbench.create": "editor",
   // Programs of a cell and their live run (batch 45, core live-run.ts). Building runs a compiler on this computer: the owner's.
-  "code.list": "viewer", "code.read": "viewer", "live.state": "viewer", "live.traces": "viewer", "wiring.get": "viewer", "wiring.write": "editor",
+  "code.list": "viewer", "code.read": "viewer", "live.state": "viewer", "live.traces": "viewer", "wiring.get": "viewer", "wiring.write": "editor", "wiring.place": "editor",
   "arms.get": "viewer", "arms.of": "viewer", "arms.set": "editor",
   "code.write": "editor", "code.breaks": "editor", "live.start": "editor", "live.do": "editor", "live.input": "editor", "live.allow": "editor", "live.detail": "editor",
   "code.build": "owner",
@@ -132,6 +134,7 @@ export const METHOD_ACCESS = {
 export const LONG_WORK: ReadonlySet<string> = new Set<keyof Methods>([
   "layout.route.plan", "layout.route.autoroute", "layout.route.exportDsn", "layout.fab.write", "fab.jlc", "layout.drc.run", "layout.pour.fill", "layout.review", "layout.autoplace", "layout.step", "layout.exportKicad",
   "cell.export", "cell.exportPdf", "faults.generate", "faults.fmeaReport", "parasitics.run", "knowledge.wikiExport", "kb.check",
+  "project.copy.make",
 ]);
 
 /** Who hears each event. One that isn't listed (a host add-on's own) goes to the owner only. */
@@ -191,6 +194,7 @@ export const GUARDS: Partial<Record<keyof Methods, (params: P, c: GuardContext) 
   "plot.why": (p, c) => plotFile(p["fileId"], c),
   "plot.names": (p, c) => plotFile(p["file"], c),
   "cell.importNetlist": without("path", "Reading a file from the server's disk"),
+  "project.copy.make": without("folder", "Writing into a folder of the server's disk"),
   "layout.route.importSes": without("path", "Reading a file from the server's disk"),
   "layout.fab.write": without("dir", "Choosing the folder"),
   "cell.views": (p, c) => readable({ root: "kb", path: p["dir"] }, c),

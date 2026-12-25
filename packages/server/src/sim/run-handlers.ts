@@ -61,7 +61,7 @@ export interface RunHost extends SimSetupHost {
   testFiles(): Record<string, { text: string; author: "human" | "agent"; approved?: { hash: string } }>;
   /** Run a Python expression on a plot (D0503's runner, contained); undefined when Python isn't there. */
   evaluate?(code: string, plot: PlotData, actor: Actor): Promise<ComputeAnswer>;
-  /** Write a test file through the design's commands (sim.file.write: undoable, the design's history). */
+  /** Put a run's frozen test file back through the design's commands (undoable, the design's history): not the actor's own words, so risky lines in it wait for approval. */
   writeTestFile(actor: Actor, name: string, text: string, why: string): void;
   /** Make a cell in the knowledge base (testbench cells), not opened: its design id, folder and README id. */
   /** `library` (+ `folder`, as given): made in that library instead of a project (a library part's bench beside it, D0514). */

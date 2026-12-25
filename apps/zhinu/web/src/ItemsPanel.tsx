@@ -6,7 +6,7 @@
  * (view-bar.tsx); whiteboards, knowledge, simulations and faults left the tree. The rows come from the session
  * (`cell.items`, the same data agents get in words, which still lists everything); offline they are made in the page. */
 import { openFabView, openKicadProject } from "./outputs.tsx";
-import { agoWords, type DesignItems, datasheetTarget, designItems, type ItemOpen, type ItemRow } from "@zhinu/core";
+import { agoWords, type DesignItems, datasheetTarget, designItems, type ItemOpen, type ItemRow, projectOfCell } from "@zhinu/core";
 import { cellName, ItemsTree, type TreeMenuItem, type TreeRow } from "@qixi/workbench";
 import { itemsRows, viewOpen, viewRows, withPageBoards } from "./items-rows.ts";
 import { openInNiulang } from "./other-app.ts";
@@ -15,6 +15,7 @@ import { openKnowledge } from "./knowledge-open.ts";
 import { openCode } from "./code/open.ts";
 import { libCellDir, parseLibCellId } from "./library-cells.ts";
 import { openLibrary } from "./library-open.ts";
+import { openCopyProject } from "./project-copy-open.ts";
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { askInChat } from "./ask-about.tsx";
 import { boardViewer, viewerFor } from "./board/api.ts";
@@ -254,8 +255,11 @@ export function ItemsPanel() {
   const cellMenu = (id: string): TreeMenuItem[] => [
     { label: "Open", run: () => openCellWindow(id) },
     { label: "Add a cell…", run: () => z.askNewDesign(), disabled: !mayAdd },
+    // Its whole project as one file (Q0063); a cell that is only in this browser, or a test design, has no project.
+    ...(id.startsWith("my/") ? [{ label: "Copy its project to another Qixi…", run: () => void copyProjectOf(id), disabled: !mayAdd }] : []),
     { label: "Remove from Workspace", run: () => removeCell(id), disabled: !mine.includes(id) },
   ];
+  const copyProjectOf = async (id: string) => openCopyProject(projectOfCell(id, (await client?.call("projects.list", {}).catch(() => [])) ?? []));
 
   if (!items && !rows.some((r) => !r.link)) return (
     <div className="items-panel">

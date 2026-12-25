@@ -6,7 +6,7 @@
  */
 import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { make, session } from "./kit.ts";
+import { make, session, wrongOn } from "./kit.ts";
 import { PARTS } from "./parts.ts";
 
 const args = process.argv.slice(2);
@@ -22,7 +22,9 @@ for (const k of only) {
   const m = await make(s.call, spec);
   mkdirSync(join(dir, "views", "3d"), { recursive: true });
   writeFileSync(join(dir, "views", "3d", "connect.json"), `${JSON.stringify(m.connect, null, 1).replace(/\[\s+([^\][]*?)\s+\]/g, (_, x: string) => `[${x.replace(/\s+/g, " ")}]`)}\n`);
+  const wrong = wrongOn(join(dir, "views", "3d", "derived"), m.connect);
+  if (wrong.length) { console.error(`${spec.name}: a wire or a leg can't go where its connect.json says: ${wrong.join("; ")}`); process.exitCode = 1; }
   console.log(`${spec.name}: ${m.id}, ${Object.keys(m.bodies).length} bodies, ${m.ms} ms`);
 }
 s.close();
-process.exit(0);
+process.exit();

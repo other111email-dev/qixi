@@ -7,7 +7,7 @@
  * `views/<view>/*.json` and `knowledge/*.json`. Stored models (`models/`) and Niulang's snapshots (`functions/`) are
  * the hosts' own and not read here. Symbolic links aren't followed.
  */
-import { lstatSync, mkdirSync, readdirSync, readFileSync, renameSync, rmdirSync, statSync, unlinkSync, writeFileSync } from "node:fs";
+import { lstatSync, mkdirSync, readFileSync, readdirSync, renameSync, rmdirSync, statSync, unlinkSync, writeFileSync } from "./confined-fs.ts";
 import { basename, dirname, join } from "node:path";
 import { familyFromRecords, FAMILY_CSV, familyVariantNames, frontMatterText, isAbsolutePath, KB_LOCAL_LIBRARIES, type LocalLibraryPaths, MODEL_FILE_RE, ORDERING_CSV, parseDatasheetRecords, parseFrontMatter, spliceFamilyRecords, trimReadmeFm } from "@zhinu/kb";
 

@@ -25,7 +25,7 @@
  * needs only a knowledge base at 7 or later (knowledge.jsonl, Q0012), so it also runs on one at 17 when X1's step isn't
  * there (X1's `if (version < 18)` runs before it in the server's start-up list).
  */
-import { lstatSync, mkdirSync, readdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { inFolder, lstatSync, mkdirSync, readFileSync, readdirSync, renameSync, writeFileSync } from "./confined-fs.ts";
 import { basename, dirname, extname, join } from "node:path";
 import { DERIVED_DIR, jsonEqual, JSONL_KB_VERSION, KB_BACKUPS_DIR, KB_CONFIG_PATH, KB_MIGRATIONS_DIR, KNOWLEDGE_DIR, KNOWLEDGE_FILE, LIBRARIES_DIR, ONE_KNOWLEDGE_HOME_KB_VERSION, PROJECTS_DIR, readKnowledgeFile, VIEWS_DIR, writeKnowledgeFile, type KnowledgeNode } from "@zhinu/kb";
 import { foldFaultNote } from "@zhinu/core";
@@ -363,7 +363,7 @@ export interface KbV19Migration {
  * Bring a knowledge base to kbSchemaVersion 19 (see the top of this file). `dryRun`: the plan only. Tests:
  * `_crashAfter` stops as a crash would after that many moves / writes.
  */
-export function migrateKbV19(kb: string, opts: { dryRun?: boolean; now?: string; by?: string; _crashAfter?: number } = {}): KbV19Migration {
+function migrateKbV19In(kb: string, opts: { dryRun?: boolean; now?: string; by?: string; _crashAfter?: number } = {}): KbV19Migration {
   const cfgPath = join(kb, KB_CONFIG_PATH);
   const cfg = readJson<Record<string, unknown>>(cfgPath);
   const from = Number(cfg?.kbSchemaVersion ?? 1);
@@ -416,4 +416,9 @@ export function viewKnowledgeFindings(kb: string): { severity: "warning"; code: 
     if (lstat(join(kb, cell, DERIVED_DIR))) out.push({ severity: "warning", code: "derived-under-cell", path: `${cell}/${DERIVED_DIR}`, message: `derived/ directly under a cell: it lives inside a view or inside knowledge/ (Qixi Q0037)` });
   }
   return out;
+}
+
+/** Held to its folder: a path a file made up can't lead out of it (confined-fs.ts). */
+export function migrateKbV19(...a: Parameters<typeof migrateKbV19In>): ReturnType<typeof migrateKbV19In> {
+  return inFolder(a[0], () => migrateKbV19In(...a));
 }

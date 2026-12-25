@@ -4,16 +4,36 @@
  * It draws a frame only when something changed, as the viewer does.
  */
 import * as THREE from "three";
-import type { Connect, LiveInput, LivePart, WiringPart, WiringView } from "@zhinu/core";
-import type { Viewer } from "../viewer.ts";
+import { type BreadboardPlace, type Connect, holeStrip, type LiveInput, type LivePart, placePoint, standsInHoles, WiredNets, type WiredPicked, type WiredThing, type WiringPart, type WiringView } from "@zhinu/core";
 import { railsOf } from "./rails.ts";
 import { labelSprite, standIn, standInMoves } from "./shapes.ts";
 
-export type WiredHit = { kind: "part"; ref: string; input?: "turn" | "slide" } | { kind: "wire"; index: number };
+/** What the scene needs of the window it draws in: Niulang's viewer, or another. */
+export interface Stage {
+  /** Where its objects go. */
+  readonly extra: THREE.Group;
+  readonly canvas: { readonly clientWidth: number; readonly clientHeight: number };
+  render(): void;
+  rayAt(clientX: number, clientY: number): THREE.Raycaster;
+  project(p: [number, number, number]): { x: number; y: number } | undefined;
+  getCamera(): { position: readonly number[]; fov: number };
+  setCamera(c: { position: readonly number[]; target: readonly number[] }): void;
+}
+
+/** The breadboard as one piece in an assembly: where it stands, and the parts that are the assembly's own, where those are. */
+export interface Stand { at: BreadboardPlace["at"]; turn: number; held: ReadonlyMap<string, { translate: readonly number[]; rotate: readonly number[] }> }
+export type WiredHit = WiredThing & { /** A knob or a button's cap: pressed, it works the run. */ input?: "turn" | "slide" };
 type Mover = { def: NonNullable<Connect["moving"]>[number]; pivot: THREE.Object3D };
 
-interface Placed { part: WiringPart; group: THREE.Group; movers: Mover[]; lens?: { body: THREE.Object3D; mats: THREE.MeshStandardMaterial[]; halo: THREE.Sprite; lamp?: THREE.PointLight; colour: THREE.Color }; now: number; want: number; /** A servo's arm (deg), as drawn. */ angle?: number }
+interface Placed { part: WiringPart; group: THREE.Group; movers: Mover[]; lens?: { body: THREE.Object3D; mats: THREE.MeshStandardMaterial[]; halo: THREE.Sprite; lamp?: THREE.PointLight; colour: THREE.Color }; now: number; want: number; /** A servo's arm (deg), as drawn. */ angle?: number; /** One of the assembly's own parts: only what turns is drawn here. */ held?: { drawn: boolean } }
 
+/** A jumper wire's plug (mm), as drawn: it fits 2.54 mm rows. */
+export const JUMPER = { long: 6, wide: 2.1 };
+/** How far a wire goes on level out of a plug that lies level, before it turns (mm). */
+const LEVEL_BEND = 16;
+const Z = new THREE.Vector3(0, 0, 1);
+/** How near the pointer has to be to a hole, a socket or a plug's contact (mm): half the way to the next. */
+const NEAR = 1.27;
 /** How long a glow takes to follow (ms): one of the run's 20 steps a second. */
 const FOLLOW_MS = 50;
 /** A direction to look from: degrees to the right of straight in front, degrees up from the table. */
@@ -23,12 +43,15 @@ const START = from(START_ROUND, START_UP);
 
 export class WiredScene {
   private parts = new Map<string, Placed>();
-  private wires: { mesh: THREE.Mesh; net: string; mat: THREE.MeshStandardMaterial }[] = [];
+  private wires: { index: number; mat: THREE.MeshStandardMaterial }[] = [];
   private view: WiringView | undefined;
   private frame = 0;
   private last = 0;
   private marked: THREE.MeshStandardMaterial[] = [];
-  private viewer: Viewer;
+  /** Lit holes, legs and sockets. */
+  private spots: THREE.InstancedMesh[] = [];
+  private nets: WiredNets | undefined;
+  private viewer: Stage;
   private root = new THREE.Group();
   /** Each wire's way, for what it hides. */
   private lines: THREE.Vector3[][] = [];
@@ -36,27 +59,34 @@ export class WiredScene {
   /** What each rail in use carries, written at its end. */
   private labels: { text: string; sprite: THREE.Sprite }[] = [];
 
-  constructor(viewer: Viewer) {
+  constructor(viewer: Stage) {
     this.viewer = viewer;
     viewer.extra.add(this.root);
   }
 
   /** `shapes`: a part's library shape, already read; others get a stand-in. */
-  show(view: WiringView, shapes: ReadonlyMap<string, THREE.Group> = new Map()) {
+  show(view: WiringView, shapes: ReadonlyMap<string, THREE.Group> = new Map(), stand: Stand = { at: [0, 0, 0], turn: 0, held: new Map() }) {
     // Drawn again with other shapes: a lit LED stays lit.
     const lit = new Map([...this.parts].map(([r, p]) => [r, p.want])), angles = new Map([...this.parts].flatMap(([r, p]) => (p.angle === undefined ? [] : [[r, p.angle] as const])));
     this.clear();
     this.view = view;
+    this.nets = new WiredNets(view);
     const lamps = view.parts.filter((p) => p.connect.light).length;
     for (const w of view.wiring.parts) {
       const part = view.parts.find((p) => p.ref === w.ref);
       if (!part) continue;
       const real = shapes.get(w.ref), group = real ?? standIn(part), does = real ? part.connect : standInMoves(part);
-      group.position.set(...w.at);
-      group.rotation.z = (w.turn * Math.PI) / 180;
+      const held = stand.held.get(w.ref);
+      if (held) {
+        group.position.fromArray(held.translate as number[]);
+        group.quaternion.fromArray(held.rotate as number[]);
+      } else {
+        group.position.set(...placePoint(stand.at, stand.turn, w.at));
+        group.rotation.z = ((w.turn + stand.turn) * Math.PI) / 180;
+      }
       group.traverse((o) => (o.userData["wired"] = { kind: "part", ref: w.ref }));
       this.root.add(group);
-      const placed: Placed = { part, group, movers: [], now: 0, want: 0 };
+      const placed: Placed = { part, group, movers: [], now: 0, want: 0, ...(held ? { held: { drawn: !!real } } : {}) };
       for (const def of does.moving ?? []) {
         const body = group.getObjectByName(def.body);
         if (!body) continue;
@@ -69,6 +99,9 @@ export class WiredScene {
         body.traverse((o) => (o.userData["wired"] = { kind: "part", ref: w.ref, ...(part.kind === "servo" ? {} : { input: def.kind }) }));
         placed.movers.push({ def, pivot });
       }
+      // The window draws the assembly's own part; here is only what turns on it, once its real shape is read.
+      if (held) group.traverse((o) => { if ((o as THREE.Mesh).isMesh) o.visible = false; });
+      if (held && real) for (const m of placed.movers) m.pivot.traverse((o) => { o.visible = true; });
       const light = does.light, lens = light && group.getObjectByName(light.body);
       if (light && lens) {
         const mats: THREE.MeshStandardMaterial[] = [], colour = new THREE.Color(part.colour ?? light.colour);
@@ -98,7 +131,7 @@ export class WiredScene {
       if (!at) continue;
       const sprite = labelSprite(l.text, l.colour);
       // Beyond the end of the board, the two rails of a pair a little apart.
-      sprite.position.copy(at).add(new THREE.Vector3(10 + (l.at.point.includes("+") ? 0 : 1), l.at.point.includes("+") ? 1.6 : -1.6, 1));
+      sprite.position.copy(at).add(new THREE.Vector3(...placePoint([0, 0, 0], stand.turn, [10 + (l.at.point.includes("+") ? 0 : 1), l.at.point.includes("+") ? 1.6 : -1.6, 1])));
       sprite.raycast = () => undefined;
       this.root.add(sprite);
       this.labels.push({ text: l.text, sprite });
@@ -110,6 +143,12 @@ export class WiredScene {
   private pointOf(e: { ref: string; point: string }): THREE.Vector3 | undefined {
     const p = this.parts.get(e.ref), at = p?.part.connect.points[e.point]?.at;
     return at && p.group.localToWorld(new THREE.Vector3(...at));
+  }
+
+  /** Which way a wire leaves at this point. */
+  private outOf(e: { ref: string; point: string }): THREE.Vector3 {
+    const p = this.parts.get(e.ref), out = p?.part.connect.points[e.point]?.out;
+    return out ? new THREE.Vector3(...out).transformDirection(p.group.matrixWorld) : new THREE.Vector3(0, 0, 1);
   }
 
   /** Points on what a person looks at or works: an LED's lens, a knob, a button's cap. */
@@ -138,14 +177,17 @@ export class WiredScene {
     view.wiring.wires.forEach((w, i) => {
       const a = this.pointOf(w.from), b = this.pointOf(w.to);
       if (!a || !b) return;
-      // A jumper from the board has plugs; a short one on the breadboard is a bare wire pushed in.
-      const plug = this.parts.get(w.from.ref)?.part.kind === "breadboard" && this.parts.get(w.to.ref)?.part.kind === "breadboard" ? 0 : 6, far = Math.hypot(a.x - b.x, a.y - b.y);
-      const A = a.clone().setZ(a.z + plug), B = b.clone().setZ(b.z + plug), base = (plug ? 3 : 1.5) + far * 0.32 + (i % 3) * 1.5, top = Math.max(A.z, B.z);
+      // A jumper from the board has plugs; a short one on the breadboard is a bare wire pushed in. Each goes the way its
+      // point opens: down into a hole or a socket, level into the open end of a cable's plug.
+      const plug = this.parts.get(w.from.ref)?.part.kind === "breadboard" && this.parts.get(w.to.ref)?.part.kind === "breadboard" ? 0 : JUMPER.long, far = Math.hypot(a.x - b.x, a.y - b.y);
+      const oa = this.outOf(w.from), ob = this.outOf(w.to), A = a.clone().addScaledVector(oa, plug), B = b.clone().addScaledVector(ob, plug), base = (plug ? 3 : 1.5) + far * 0.32 + (i % 3) * 1.5, top = Math.max(A.z, B.z);
+      /** Where the wire bends to: up to the arc's height, first out of the plug if that lies level. */
+      const bend = (from: THREE.Vector3, out: THREE.Vector3, up: number, y: number) => (out.z > 0.5 ? new THREE.Vector3(from.x, from.y + y, top + up) : from.clone().addScaledVector(out, LEVEL_BEND));
       // A wire that starts right beside a part is only kept out of the part itself.
       const boxes = round.map((x, k) => (x.containsPoint(a) || x.containsPoint(b) ? raw[k]! : x));
       let best: { curve: THREE.CubicBezierCurve3; points: THREE.Vector3[]; cost: number } | undefined;
       for (const up of [base * 0.6, base, base * 1.5, base + 15, base + 30, base + 50]) for (const bow of [0, -0.15, 0.15, -0.35, 0.35, -0.6]) {
-        const y = bow * far, curve = new THREE.CubicBezierCurve3(A, new THREE.Vector3(A.x, A.y + y, top + up), new THREE.Vector3(B.x, B.y + y, top + up), B);
+        const y = bow * far, curve = new THREE.CubicBezierCurve3(A, bend(A, oa, up, y), bend(B, ob, up, y), B);
         const points = curve.getPoints(40);
         const through = points.filter((q) => boxes.some((x) => x.containsPoint(q))).length;
         let covers = 0;
@@ -156,20 +198,33 @@ export class WiredScene {
       this.lines.push([a, ...best!.points, b]);
       const m = new THREE.MeshStandardMaterial({ color: w.colour, roughness: 0.55 });
       const mesh = new THREE.Mesh(new THREE.TubeGeometry(best!.curve, 40, 0.7, 10), m);
-      const plugs = !plug ? [] : [a, b].map((p) => { const c = new THREE.Mesh(new THREE.BoxGeometry(2.1, 2.1, plug + 0.6), new THREE.MeshStandardMaterial({ color: "#1d1e22", roughness: 0.6 })); c.position.set(p.x, p.y, p.z + plug / 2 + 0.3); return c; });
+      const plugs = !plug ? [] : ([[a, oa], [b, ob]] as const).map(([p, o]) => { const c = new THREE.Mesh(new THREE.BoxGeometry(JUMPER.wide, JUMPER.wide, plug + 0.6), new THREE.MeshStandardMaterial({ color: "#1d1e22", roughness: 0.6 })); c.quaternion.setFromUnitVectors(Z, o); c.position.copy(p).addScaledVector(o, plug / 2 + 0.3); return c; });
       for (const o of [mesh, ...plugs]) {
         o.userData["wired"] = { kind: "wire", index: i };
         this.root.add(o);
       }
-      this.wires.push({ mesh, net: w.net, mat: m });
+      this.wires.push({ index: i, mat: m });
     });
   }
 
-  /** What is under a point of the page. */
-  hitAt(clientX: number, clientY: number): WiredHit | undefined {
+  /** What is under a point of the page: a hole, a leg, a socket or a plug's contact before the part they are on. */
+  hitAt(clientX: number, clientY: number, /** What is further away than this is behind something else (mm). */ before = Infinity): WiredHit | undefined {
     const h = this.viewer.rayAt(clientX, clientY).intersectObject(this.root, true).find((x) => x.object.userData["wired"]);
+    if (h && h.distance > before) return undefined;
     const hit = h?.object.userData["wired"] as WiredHit | undefined;
-    return hit?.kind === "part" && this.parts.get(hit.ref)?.part.kind === "breadboard" ? undefined : hit;
+    if (hit?.kind !== "part" || hit.input) return hit;
+    const p = this.parts.get(hit.ref)!, at = p.group.worldToLocal(h!.point.clone());
+    const near = (flat: boolean) => {
+      let best: { point: string; d: number } | undefined;
+      for (const { point } of this.nets!.pointsOf(hit.ref)) {
+        const q = p.part.connect.points[point]!.at, d = Math.hypot(at.x - q[0], at.y - q[1], flat ? 0 : at.z - q[2]);
+        if (d < (best?.d ?? Infinity)) best = { point, d };
+      }
+      return best;
+    };
+    if (p.part.kind === "breadboard") { const n = near(false); return n && n.d < NEAR ? { kind: "hole", ref: hit.ref, point: n.point } : undefined; }
+    const n = standsInHoles(p.part) ? (isLeg(h!.object) ? near(true) : undefined) : ((x) => (x && x.d < NEAR ? x : undefined))(near(false));
+    return n ? { kind: "pin", ref: hit.ref, point: n.point } : hit;
   }
 
   /** Turn a knob or press a button to where the input is, 0 to 1. */
@@ -197,6 +252,15 @@ export class WiredScene {
       const x = new THREE.Vector3(1, 0, 0).applyQuaternion(p.movers[0]!.pivot.getWorldQuaternion(new THREE.Quaternion()));
       return [r, (Math.atan2(x.y, x.x) * 180) / Math.PI];
     }));
+  }
+
+  /** One of the assembly's own parts. */
+  holds(ref: string): boolean {
+    return !!this.parts.get(ref)?.held;
+  }
+  /** The bodies of the assembly's own parts that are drawn here, by part. */
+  drawsOf(): { ref: string; body: string }[] {
+    return [...this.parts].flatMap(([ref, p]) => (p.held?.drawn ? p.movers.map((m) => ({ ref, body: m.def.body })) : []));
   }
 
   /** The run's lights; the inputs are the panel's (a knob under the hand leads the run). */
@@ -236,8 +300,9 @@ export class WiredScene {
     return Object.fromEntries([...this.parts].filter(([, p]) => p.lens).map(([r, p]) => [r, p.now]));
   }
 
-  /** Mark parts and nets (picked here or in Zhinü), and what the pointer is on. */
-  mark(refs: ReadonlySet<string>, nets: ReadonlySet<string>, hover?: WiredHit) {
+  /** Mark parts, pins and nets (picked here or in Zhinü), and what the pointer is on. */
+  mark(picked: WiredPicked, hover?: WiredHit) {
+    const refs = picked.parts;
     for (const m of this.marked) (m.emissive.copy((m.userData["was"] as THREE.Color | undefined) ?? new THREE.Color(0)), (m.emissiveIntensity = 1));
     this.marked = [];
     const accent = new THREE.Color(getComputedStyle(document.documentElement).getPropertyValue("--accent").trim() || "#c98a2b");
@@ -251,12 +316,53 @@ export class WiredScene {
       const k = refs.has(ref) ? 0.55 : hover?.kind === "part" && hover.ref === ref ? 0.2 : 0;
       if (k) p.group.traverse((o) => { const m = (o as THREE.Mesh).material; if (m instanceof THREE.MeshStandardMaterial && !p.lens?.mats.includes(m) && !m.map) tint(m, p.part.kind === "board" ? k / 3 : k); });
     }
-    const over = hover?.kind === "wire" ? this.view?.wiring.wires[hover.index]?.net : undefined;
-    for (const w of this.wires) {
-      const k = nets.has(w.net) ? 0.7 : w.net === over ? 0.35 : 0;
-      if (k) tint(w.mat, k);
-    }
+    const nets = this.nets, view = this.view;
+    this.dropSpots();
+    if (!nets || !view) return this.viewer.render();
+    const under = !hover || hover.kind === "part" ? [] : hover.kind === "wire" ? [view.wiring.wires[hover.index]?.net] : hover.kind === "hole" ? nets.hole(hover.ref, hover.point).net : [nets.pinAt(hover.ref, hover.point).pin?.net];
+    // A picked pin: its leg and hole, and the wires that end in that row or at that socket.
+    const ends = new Set(picked.points.flatMap((x) => { const h = nets.holeOf(x.ref, x.point); return h ? [`${h.ref} ${holeStrip(h.point)}`] : [`${x.ref} ${x.point}`]; }));
+    const endOf = (e: { ref: string; point: string }) => (this.parts.get(e.ref)?.part.kind === "breadboard" ? `${e.ref} ${holeStrip(e.point)}` : `${e.ref} ${e.point}`);
+    view.wiring.wires.forEach((x, i) => {
+      const w = this.wires.find((y) => y.index === i), k = picked.nets.has(x.net) || ends.has(endOf(x.from)) || ends.has(endOf(x.to)) ? 0.7 : under.includes(x.net) ? 0.35 : 0;
+      if (w && k) tint(w.mat, k);
+    });
+    const lit = [...picked.points, ...[...refs].flatMap((r) => (this.parts.get(r)?.part.kind === "breadboard" ? [] : nets.pointsOf(r).filter((x) => nets.pinAt(r, x.point).pin))), ...[...picked.nets].flatMap((n) => nets.pointsOn(n))];
+    this.spot([...lit, ...lit.flatMap((x) => nets.holeOf(x.ref, x.point) ?? []), ...[...picked.nets].flatMap((n) => nets.holesOn(n))], accent, 0.95);
+    const faint = under.flatMap((n) => (n === undefined || picked.nets.has(n) ? [] : [...nets.pointsOn(n), ...nets.holesOn(n)]));
+    this.spot([...faint, ...(hover && (hover.kind === "hole" || hover.kind === "pin") ? [{ ref: hover.ref, point: hover.point }] : [])], accent, 0.45);
     this.viewer.render();
+  }
+
+  /** How many holes, legs and sockets are lit (for tests). */
+  spotsLit(): number {
+    return this.spots.filter((x) => (x.material as THREE.MeshBasicMaterial).opacity > 0.9).reduce((a, x) => a + x.count, 0);
+  }
+
+  private dropSpots() {
+    for (const m of this.spots.splice(0)) { this.root.remove(m); m.geometry.dispose(); (m.material as THREE.Material).dispose(); m.dispose(); }
+  }
+
+  /** Light these places: a square over a hole, a socket or a plug's contact, a sleeve round a leg. */
+  private spot(at: { ref: string; point: string }[], colour: THREE.Color, opacity: number) {
+    const all = [...new Map(at.map((x) => [`${x.ref} ${x.point}`, x])).values()], isLegged = (ref: string) => { const p = this.parts.get(ref)?.part; return !!p && standsInHoles(p); };
+    for (const sleeve of [false, true]) {
+      const here = all.filter((x) => this.pointOf(x) && isLegged(x.ref) === sleeve);
+      if (!here.length) continue;
+      const m = new THREE.InstancedMesh(sleeve ? new THREE.CylinderGeometry(0.62, 0.62, 2.4, 12).rotateX(Math.PI / 2).translate(0, 0, 1.2) : new THREE.PlaneGeometry(1.9, 1.9), new THREE.MeshBasicMaterial({ color: colour, transparent: true, opacity, side: THREE.DoubleSide, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4 }), here.length);
+      const one = new THREE.Object3D();
+      here.forEach((x, i) => {
+        const out = sleeve ? Z : this.outOf(x);
+        one.quaternion.setFromUnitVectors(Z, out);
+        one.position.copy(this.pointOf(x)!).addScaledVector(out, sleeve ? 0 : 0.08);
+        one.updateMatrix();
+        m.setMatrixAt(i, one.matrix);
+      });
+      m.raycast = () => undefined;
+      m.renderOrder = 2;
+      this.root.add(m);
+      this.spots.push(m);
+    }
   }
 
   /** Where the camera stands to see everything along `dir`, as near as it fits. */
@@ -310,6 +416,12 @@ export class WiredScene {
     if (this.fitted?.every((v, i) => Math.abs(v - p[i]!) < 0.01)) this.fit();
   }
 
+  /** Where a hole, a leg or a socket is on screen, for tests. */
+  screenOfPoint(ref: string, point: string): { x: number; y: number } | undefined {
+    const at = this.pointOf({ ref, point });
+    return at && this.viewer.project([at.x, at.y, at.z]);
+  }
+
   /** A part's top on screen, for tests and for its card. */
   screenOf(ref: string, body?: string): { x: number; y: number } | undefined {
     const p = this.parts.get(ref), g = p?.group, o = (body === "knob" || body === "cap" ? p?.movers[0]?.pivot : body && g?.getObjectByName(body)) || g;
@@ -327,6 +439,7 @@ export class WiredScene {
     if (this.frame) cancelAnimationFrame(this.frame);
     this.frame = 0;
     this.marked = [];
+    this.dropSpots();
     this.root.traverse((o) => {
       const m = o as THREE.Mesh;
       if (!m.isMesh && !(o instanceof THREE.Sprite)) return;
@@ -347,6 +460,12 @@ export class WiredScene {
     this.clear();
     this.viewer.extra.remove(this.root);
   }
+}
+
+/** Part of a leg: the plain shapes and the library's bodies say so (`userData.leg`). */
+function isLeg(o: THREE.Object3D | null): boolean {
+  for (; o; o = o.parent) if (o.userData["leg"]) return true;
+  return false;
 }
 
 let halo: THREE.CanvasTexture | undefined;

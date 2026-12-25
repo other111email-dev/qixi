@@ -46,7 +46,7 @@ export const simFilePath = (name: string) => `${SIMS_DIR}/${name}.cir`;
 export const runsDir = (sim: string) => `${SIMS_DIR}/${sim}/runs`;
 
 /** A run folder name from a time: "2026-11-20_03-45-33" (UTC; no ":" so it works on every file system). */
-export const runFolderName = (iso: string) => iso.slice(0, 19).replace("T", "_").replace(/:/g, "-");
+export const runFolderName = (iso: string) => iso.slice(0, 19).replace("T", "_").replace(/[^\w-]/g, "-");
 
 
 
@@ -299,10 +299,10 @@ export function simFileRisks(text: string, opts: { pathOk?: (path: string) => bo
   });
   // XSPICE (D0510): a code model that reaches outside ngspice, or one that reads a file by a path. Read on logical lines
   // (continuations joined, comments stripped, as ngspice does), reported on the line the statement starts on.
-  const lines = text.replace(/\r/g, "").split("\n");
+  const lines = text.replace(/\r/g, "").split("\n"), said = new Set(out.map((o) => `${o.line} ${o.why}`));
   for (const ll of spiceLogicalLines(text)) {
     const xs = /^(codemodel\b|\.model\s)/i.test(ll.text) ? xspiceRisk(ll.text) : undefined;
-    if (xs && !out.some((o) => o.line === ll.line && o.why === xs)) out.push({ line: ll.line, text: lines[ll.line]!, why: xs });
+    if (xs && !said.has(`${ll.line} ${xs}`)) out.push({ line: ll.line, text: lines[ll.line]!, why: xs });
   }
   return out.sort((a, b) => a.line - b.line);
 }

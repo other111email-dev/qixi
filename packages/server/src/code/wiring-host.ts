@@ -1,12 +1,13 @@
 /** The wired-up view's methods (`wiring.*`, batch 45 N): the cell's `views/breadboard/wiring.json`, else one made by rule. */
 import { closeSync, constants, mkdirSync, openSync, rmSync, writeFileSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
-import { Actor, type CodeMethods, fnv1a64, type NetlistResult, type Project, type Wiring, WIRING_FILE, WIRING_LOG_FILE, type WiringLogEntry, type WiringPart, type WiringView, upgradeWiring, wiringOnly } from "@zhinu/core";
+import { Actor, type BreadboardPlace, type CodeMethods, CONNECT_FILE, fnv1a64, type NetlistResult, PLACE_FILE, type Project, type Wiring, WIRING_FILE, WIRING_LOG_FILE, type WiringLogEntry, type WiringPart, type WiringView, upgradeWiring, wiringOnly } from "@zhinu/core";
 import { BREADBOARD_VIEW } from "@zhinu/kb";
+import { cellIndex } from "@zhinu/kb-host";
 import { z } from "zod";
 import { notLinked, readPlain, writeFileWhole } from "./programs.ts";
-import { BREADBOARD, breadboardConnect, checkWiring, layOut, renamed, wiringParts } from "./wiring.ts";
-import { jsonProblem, libraryShapes, withShape } from "./wiring-shapes.ts";
+import { BREADBOARD, breadboardConnect, checkWiring, layOut, renamed, wiringParts, wrongEnds } from "./wiring.ts";
+import { cellShape, jsonProblem, libraryShapes, withShape } from "./wiring-shapes.ts";
 
 const WIRING_MAX = 1024 * 1024;
 const num = z.number().finite();
@@ -16,13 +17,18 @@ const WiringSchema = z.object({
   parts: z.array(z.object({ ref: z.string().max(80), shape: z.string().max(200).optional(), params: z.record(z.string(), z.union([z.number(), z.string().max(200)])).optional(), at: z.tuple([num, num, num]), turn: num })).max(500),
   wires: z.array(z.object({ net: z.string().max(400), colour: z.string().regex(/^#[0-9a-fA-F]{6}$/), from: End, to: End })).max(2000),
 });
+const PlaceSchema = z.object({
+  schemaVersion: z.literal(1), at: z.tuple([num, num, num]), turn: num,
+  parts: z.record(z.string().max(80), z.object({ instance: z.string().min(1).max(300) })),
+  saved: z.object({ by: Actor, at: z.string().max(40) }).optional().catch(undefined),
+});
 const KeptSchema = WiringSchema.extend({ saved: z.object({ by: Actor, at: z.string().max(40), why: z.string().max(1000).optional() }).optional().catch(undefined) });
 
 /** Written by a newer Qixi: its version is one this one can't read, so nothing here may take its place. */
-function newer(text: string): boolean {
+function newer(text: string, known = 2): boolean {
   try {
     const v = (JSON.parse(text) as { schemaVersion?: unknown } | null)?.schemaVersion;
-    return typeof v === "number" && v > 2;
+    return typeof v === "number" && v > known;
   } catch {
     return false;
   }
@@ -40,7 +46,7 @@ export interface WiringHost {
   changed?: () => void;
 }
 
-type Handlers = { [M in "wiring.get" | "wiring.write"]: (params: CodeMethods[M]["params"], client: { actor: Actor }) => CodeMethods[M]["result"] };
+type Handlers = { [M in "wiring.get" | "wiring.write" | "wiring.place"]: (params: CodeMethods[M]["params"], client: { actor: Actor }) => CodeMethods[M]["result"] };
 
 export function wiringHandlers(host: WiringHost): Handlers {
   const file = () => {
@@ -52,9 +58,46 @@ export function wiringHandlers(host: WiringHost): Handlers {
     const f = file();
     return f && readPlain(dirname(dirname(dirname(f))), ["views", BREADBOARD_VIEW], WIRING_FILE, WIRING_MAX);
   };
+  const cell = () => { const f = file(); return f && dirname(dirname(dirname(f))); };
+  /** The parts of the cell's own assembly: their ids and names, and the cell each is one of; undefined: it has no assembly. */
+  const assembly = (): { id: string; name: string; cell: string }[] | undefined => {
+    const c = cell(), text = c && readPlain(c, ["views", "assembly"], "assembly.jsonl", 16 * 1024 * 1024);
+    if (text === undefined) return undefined;
+    return text.split("\n").flatMap((l) => {
+      let x: { kind?: unknown; id?: unknown; name?: unknown; cell?: unknown };
+      try { x = JSON.parse(l) as typeof x; } catch { return []; }
+      return x?.kind === "instance" && typeof x.id === "string" && typeof x.cell === "string" ? [{ id: x.id, name: String(x.name ?? x.cell), cell: x.cell }] : [];
+    });
+  };
+  /** The shape of one of the assembly's parts, with where its wires go; why not, in words. */
+  const shapeIn = (instance: string, of = assembly()) => {
+    const i = of?.find((x) => x.id === instance), kb = host.kb();
+    if (!i) throw new Error(`the assembly has no part "${instance.slice(0, 80)}"${of ? ` (it has ${of.map((x) => `${x.name}: ${x.id}`).join(", ") || "none"})` : ": this cell has no assembly"}`);
+    const at = kb && cellIndex(kb).find((x) => x.id === i.cell)?.dir;
+    const s = kb && at !== undefined ? cellShape(kb, at, i.name) : undefined;
+    if (!s) throw new Error(`${i.name} doesn't say where its wires go: its cell has no views/3d/${CONNECT_FILE}`);
+    return s;
+  };
+  const place = (): BreadboardPlace | undefined => {
+    const c = cell(), text = c && readPlain(c, ["views", BREADBOARD_VIEW], PLACE_FILE, WIRING_MAX);
+    if (text === undefined) return undefined;
+    if (newer(text, 1)) throw new Error("it was written by a newer Qixi");
+    return PlaceSchema.parse(JSON.parse(text)) as BreadboardPlace;
+  };
+  /** The schematic's parts with their shapes: the assembly's own where a part is one of its parts, else the library's. */
+  const shaped = (found: WiringPart[], shapes: ReturnType<typeof libraryShapes>, notes: string[]) => {
+    let at: BreadboardPlace | undefined;
+    try { at = place(); } catch (e) { notes.push(`Where the breadboard stands in the assembly can't be read (${PLACE_FILE}): ${jsonProblem(e)}`); }
+    const all = found.map((p) => {
+      const i = at?.parts[p.ref]?.instance;
+      if (i !== undefined) try { return withShape(p, new Map([[p.kind, shapeIn(i)]])); } catch (e) { notes.push(`${p.ref} is drawn beside the breadboard, not in the assembly: ${jsonProblem(e)}`); delete at!.parts[p.ref]; }
+      return withShape(p, shapes);
+    });
+    return { parts: all, ...(at ? { place: at } : {}) };
+  };
   const get = (fresh: boolean): WiringView => {
     const found = wiringParts(host.project(), host.netlist()), notes = found.notes;
-    const shapes = libraryShapes(host.kb(), notes), parts = found.parts.map((p) => withShape(p, shapes));
+    const shapes = libraryShapes(host.kb(), notes), { parts, place: stands } = shaped(found.parts, shapes, notes);
     // The library's breadboard has 30 columns; a longer one is a stand-in.
     const lib = shapes.get("breadboard"), own = (columns: number) => (columns === 30 ? lib : undefined);
     const board = (columns: number) => own(columns)?.connect ?? breadboardConnect(columns);
@@ -65,7 +108,7 @@ export function wiringHandlers(host: WiringHost): Handlers {
     } catch (e) {
       if (!fresh) notes.push(`The kept ${WIRING_FILE} isn't used, so this one is laid out by rule: ${(e as Error).message}`);
     }
-    const common = { ...(found.left.length ? { left: found.left } : {}), ...(found.danger.length ? { danger: found.danger } : {}), ...(Object.keys(found.volts).length ? { volts: found.volts } : {}), ...(text !== undefined ? { hash: fnv1a64(text) } : {}), ...(noRun ? { noRun } : {}) };
+    const common = { ...(found.left.length ? { left: found.left } : {}), ...(found.danger.length ? { danger: found.danger } : {}), ...(Object.keys(found.volts).length ? { volts: found.volts } : {}), ...(text !== undefined ? { hash: fnv1a64(text) } : {}), ...(noRun ? { noRun } : {}), ...(stands ? { place: stands } : {}) };
     const byRule = () => {
       const l = layOut(parts, board), columns = Number(l.wiring.parts.find((p) => p.ref === BREADBOARD)!.params!["columns"]);
       const all: WiringPart[] = [...parts, { ...l.breadboard, ...(own(columns) ? { shape: own(columns)!.shape } : {}) }];
@@ -109,7 +152,9 @@ export function wiringHandlers(host: WiringHost): Handlers {
       if (w) {
         const columns = Math.min(63, Math.max(5, Math.round(Number(w.parts.find((p) => p.ref === BREADBOARD)?.params?.["columns"] ?? 30)) || 30));
         const notes: string[] = [], shapes = libraryShapes(host.kb(), notes);
-        const all: WiringPart[] = [...wiringParts(host.project(), host.netlist()).parts.map((p) => withShape(p, shapes)), { ref: BREADBOARD, kind: "breadboard", pins: [], connect: (columns === 30 ? shapes.get("breadboard")?.connect : undefined) ?? breadboardConnect(columns) }];
+        const all: WiringPart[] = [...shaped(wiringParts(host.project(), host.netlist()).parts, shapes, notes).parts, { ref: BREADBOARD, kind: "breadboard", pins: [], connect: (columns === 30 ? shapes.get("breadboard")?.connect : undefined) ?? breadboardConnect(columns) }];
+        const ends = wrongEnds(w, all);
+        if (ends.length) throw new Error(`Not kept, some wires end where they can't: ${ends.slice(0, 3).join("; ")}${ends.length > 3 ? `; and ${ends.length - 3} more` : ""}`);
         const differs = checkWiring(w, all);
         if (differs.length) throw new Error(`This isn't the schematic's circuit, so it isn't kept: ${differs.slice(0, 3).join("; ")}${differs.length > 3 ? `; and ${differs.length - 3} more` : ""}`);
       }
@@ -128,6 +173,33 @@ export function wiringHandlers(host: WiringHost): Handlers {
         writeFileSync(fd, `${JSON.stringify({ schemaVersion: 1, ...by, what: w ? "write" : "remove", ...(was ? { was } : {}) } satisfies WiringLogEntry)}\n`);
       } finally {
         closeSync(fd);
+      }
+      host.changed?.();
+      return get(false);
+    },
+    "wiring.place": ({ place: to }, { actor }) => {
+      const f = file();
+      if (!f) throw new Error("This cell isn't in the knowledge base yet: save it first");
+      const at = join(dirname(f), PLACE_FILE);
+      notLinked(dirname(dirname(f)), dirname(f), at);
+      const old = readPlain(cell()!, ["views", BREADBOARD_VIEW], PLACE_FILE, WIRING_MAX);
+      if (old !== undefined && newer(old, 1)) throw new Error("Where this breadboard stands was said with a newer Qixi, which this one can't read. Nothing was changed: update Qixi first");
+      if (to === null) rmSync(at, { force: true });
+      else {
+        const of = assembly();
+        if (!of) throw new Error("This cell has no assembly to stand the breadboard in");
+        const parts = wiringParts(host.project(), host.netlist()).parts, taken = new Map<string, string>();
+        for (const [ref, instance] of Object.entries(to.parts)) {
+          const p = parts.find((x) => x.ref === ref);
+          if (p?.kind !== "servo") throw new Error(`${ref.slice(0, 80)} ${p ? "stands on the breadboard: only a servo" : "isn't in the schematic: only a servo of it"} can be one of the assembly's parts`);
+          if (taken.has(instance)) throw new Error(`${taken.get(instance)} is that part already: one servo each`);
+          taken.set(instance, ref);
+          const s = shapeIn(instance, of);
+          if (!withShape(p, new Map([[p.kind, s]])).shape) throw new Error(`${ref} can't be ${s.shape.title}: its cell doesn't say where each of ${ref}'s wires goes (${p.pins.map((q) => q.name || q.number).join(", ")})`);
+        }
+        const next = PlaceSchema.parse({ schemaVersion: 1, at: to.at, turn: to.turn, parts: Object.fromEntries(Object.entries(to.parts).map(([r, instance]) => [r, { instance }])), saved: { by: actor, at: new Date().toISOString() } });
+        mkdirSync(dirname(f), { recursive: true });
+        writeFileWhole(at, `${JSON.stringify(next, null, 1)}\n`);
       }
       host.changed?.();
       return get(false);

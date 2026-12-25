@@ -586,7 +586,8 @@ function simsFiles(files: FileMap, read: (path: string) => unknown): { sims?: un
   return {
     sims: Object.fromEntries(names.map((p) => {
       const name = p.slice("sims/".length, -".cir".length);
-      const m = meta[name] ?? {};
+      // "*": what a host says of the ones without a line of their own (a cell that came from elsewhere, Qixi Q0063).
+      const m = (Object.hasOwn(meta, name) ? meta[name] : Object.hasOwn(meta, "*") ? meta["*"] : undefined) ?? {};
       return [name, { uuid: m.uuid ?? `sim-${name}`, name, text: files[p]!, author: m.author ?? "human", ...(m.approved ? { approved: m.approved } : {}) }];
     })),
   };

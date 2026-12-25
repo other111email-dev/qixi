@@ -141,7 +141,7 @@ export function AddCell() {
   const kept = useKept();
   const examples = useExamples();
   const [example, setExample] = useState<string>();
-  const picked = examples.list.find((x) => x.id === example) ?? examples.list[0];
+  const picked = examples.list?.find((x) => x.id === example) ?? examples.list?.[0];
   // Asked before the form was mounted (the Files window opening): taken when it mounts.
   useEffect(() => {
     const take = () => {
@@ -215,7 +215,7 @@ export function AddCell() {
   const sheetOff = !sheetAddonOn();
   return (
     <AddCellForm
-      ways={[{ id: "new", label: "New" }, { id: "step", label: "Import a file" }, ...(examples.list.length ? [{ id: "example", label: "Example" }] : [])]}
+      ways={[{ id: "new", label: "New" }, { id: "step", label: "Import a file" }, ...(examples.list?.length ? [{ id: "example", label: "Example" }] : [])]}
       way={way}
       onWay={(w) => (setWay(w as Way), setError(undefined))}
       note={way === "example" ? "Copied into your knowledge base, and opened on a breadboard" : way === "new" && kind === "part" ? "Opens Pad a sketch in the 3D window: its first pad makes the part" : "Joins the Workspace: click it there to open it"}
@@ -228,7 +228,7 @@ export function AddCell() {
     >
       {way === "example" ? picked && (
         <>
-          <FormField label="Example"><ChipChoice<string> label="Example" value={picked.id} onChange={setExample} options={examples.list.map((x) => ({ id: x.id, label: x.title, title: x.text }))} /></FormField>
+          <FormField label="Example"><ChipChoice<string> label="Example" value={picked.id} onChange={setExample} options={(examples.list ?? []).map((x) => ({ id: x.id, label: x.title, title: x.text }))} /></FormField>
           <p className="muted">{picked.text}</p>
         </>
       ) : way === "new" ? (

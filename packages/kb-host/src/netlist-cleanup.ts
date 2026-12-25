@@ -10,7 +10,7 @@
  * knowledge base an older Zhinü wrote to after its migration); a second run finds nothing and changes nothing. A save
  * that finds one beside the exports moves it the same way (`backupEnrichedNetlist`, session.ts `flushOne`).
  */
-import { lstatSync, mkdirSync, readdirSync, renameSync } from "node:fs";
+import { lstatSync, mkdirSync, readdirSync, renameSync } from "./confined-fs.ts";
 import { dirname, join, relative, sep } from "node:path";
 import { DERIVED_DIR, KB_BACKUPS_DIR, VIEWS_DIR } from "@zhinu/kb";
 import { runKbStep, type V6Step } from "./cell-layout.ts";

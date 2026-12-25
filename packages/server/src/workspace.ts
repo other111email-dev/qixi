@@ -23,9 +23,10 @@ import { homedir } from "node:os";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { type FileMap, isV24SchematicFile } from "@zhinu/core";
 import { cellOfDesignDir, cellPaths, combinedKnowledgeText, designFilePlace, designKeyOfCellPath, jsonlSpecFor, readKnowledgeFile, mergeJsonl, readJsonl, writeJsonl, DEFAULT_KB_NAME, KB_CONFIG_PATH, KB_LOCAL_CELLS, newKbFiles, readCellReadme, cellReadmeText, CELL_README_SCHEMA_VERSION } from "@zhinu/kb";
-import { expandHome, relKey, designMeta, fileStamp, findItemDir, hasDesignFile, isZhinuDesignDir, itemDirMap, itemNames, knowledgeDirTexts, libraryFolderTaken, newItemPath, writeKnowledgeDir } from "@zhinu/kb-host";
+import { expandHome, isInside, relKey, designMeta, fileStamp, findItemDir, hasDesignFile, isZhinuDesignDir, itemDirMap, itemNames, knowledgeDirTexts, libraryFolderTaken, newItemPath, writeKnowledgeDir } from "@zhinu/kb-host";
 import { boardsHome, dropTrashedBoardProv, readBoards, splitBoards, writeBoards } from "./cell-whiteboards.ts";
 import { readCellInkFiles, splitInk, writeCellInkFiles } from "./cell-ink-files.ts";
+import { holdCameIn, keepYeses } from "./came-in.ts";
 import { projectLayoutFromHeader, projectLayoutToHeader } from "./layout-store.ts";
 
 /** Where the workspace was before D0040 (hidden). */
@@ -258,11 +259,11 @@ export function knowledgeDir(dir: string): string | undefined {
 /** A design file's place on disk: `knowledge/x` and `sim/x` go to the item's knowledge folder in the new layout. */
 export function placeOf(dir: string, rel: string): string {
   // Qixi Q0008: each key's view (schematic, its knowledge, spice) by the e11 table.
-  if (isViewDir(dir)) return join(itemDir(dir), designFilePlace(rel));
-  const k = knowledgeDir(dir);
-  if (k && rel.startsWith("knowledge/")) return join(k, rel.slice("knowledge/".length));
-  if (k && rel.startsWith("sim/")) return join(k, rel);
-  return join(dir, rel);
+  const k = isViewDir(dir) ? undefined : knowledgeDir(dir);
+  const [top, place] = isViewDir(dir) ? [itemDir(dir), designFilePlace(rel)] : k && rel.startsWith("knowledge/") ? [k, rel.slice("knowledge/".length)] : k && rel.startsWith("sim/") ? [k, rel] : [dir, rel];
+  // Some keys are made from what a cell's files say (a debug tree's id): whatever they say, a cell writes in its own folder.
+  if (!isInside(join(top, place), top, { orSame: true })) throw new Error(`Not allowed: ${rel.slice(0, 200)} is outside the cell's folder`);
+  return join(top, place);
 }
 
 /** The folder of one of the person's own designs ("my/<name>"). */
@@ -673,6 +674,7 @@ export function readProjectDir(dir: string | undefined, opts: { remember?: boole
       // A trashed board's `prov` line goes (batch 36 f2; idempotent: written only when a line goes).
       dropTrashedBoardProv(dir, boards, files);
     }
+    holdCameIn(cell, files);
     return files;
   }
   const walk = (base: string, rel: string, key: (r: string) => string, top: RegExp) => {
@@ -696,6 +698,7 @@ export function readProjectDir(dir: string | undefined, opts: { remember?: boole
   walk(dir, "", (r) => r, k ? (boards ? /^(sheets|history|sketches|sims|kicad|ink)$/ : /^(sheets|history|sketches|whiteboards|sims|kicad|ink)$/) : /^(sheets|knowledge|history|sketches|whiteboards|sim|sims|kicad|ink)$/);
   if (k && existsSync(k)) walk(k, "", (r) => (r.startsWith("sim/") ? r : `knowledge/${r}`), /^.*$/);
   if (boards) Object.assign(files, readBoards(dir, boards), readCellInkFiles(boards));
+  holdCameIn(itemDir(dir), files);
   return files;
 }
 
@@ -766,6 +769,8 @@ export function writeProjectDir(dir: string, all: FileMap, opts: { by?: string }
     before = beforeRest;
   }
   backupBeforeV27(dir, before, files);
+  // First: stopped after it, a text a person here just approved is asked about at worst once more, never run unasked.
+  keepYeses(itemDir(dir), files);
   for (const [rel, given] of Object.entries(files)) {
     const path = placeOf(dir, rel);
     // The cell's knowledge: merged with another writer's nodes (Q0037); read fresh, `before` may be the old place. On

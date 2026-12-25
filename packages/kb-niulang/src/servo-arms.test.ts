@@ -34,6 +34,9 @@ async function until(t: number): Promise<LiveState> {
 beforeAll(async () => {
   k = await strengthKb("all");
   const { designId } = await call("examples.add", { id: "knob-arm" });
+  // Zhinü lists what opens in Niulang too, marked by its kind (batch 47 item 10).
+  expect((await call("examples.list", { app: "zhinu" })).examples.filter((x: { kind?: string }) => x.kind === "assembly").length).toBeGreaterThan(0);
+  expect((await call("examples.list", {})).examples.filter((x: { kind?: string }) => x.kind)).toEqual([]);
   await call("cell.open", { id: designId });
   code = join(k.dir, "projects/knob-arm/knob-arm/views/code");
   // The Servo library can't be shipped: the example's program is replaced by the one that needs none, built.

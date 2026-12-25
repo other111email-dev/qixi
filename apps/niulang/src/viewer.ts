@@ -359,7 +359,7 @@ export class Viewer {
       }
       this.dragging = false;
       this.resting = e;
-      const hit = this.pick(e);
+      const hit = this.covered ? undefined : this.pick(e);
       this.setSnapDot("hover", hit?.kind === "vertex" ? hit.at : undefined);
       this.onHover?.(hit, { x: e.clientX - r.left, y: e.clientY - r.top });
     });
@@ -379,7 +379,7 @@ export class Viewer {
         // a right-click on ink opens the ink's menu (contextmenu), not a face's card
       } else if (click && e.button === 2 && this.onFaceMenu && this.pick(e)?.kind === "face") {
         // a right-click on a face opens its menu (Colour…, Niulang D0227) at contextmenu, not its card
-      } else if (click) this.onClick?.(this.pick(e), e.shiftKey, px);
+      } else if (click && !this.covered) this.onClick?.(this.pick(e), e.shiftKey, px);
       down = undefined;
     });
     canvas.addEventListener("contextmenu", (e) => {
@@ -620,9 +620,18 @@ export class Viewer {
     this.applyLook();
   }
 
+  /** Bodies a layer draws instead, since it moves them (a servo's horn in a live run). */
+  setDrawnElsewhere(keys: string[]) {
+    this.elsewhere = new Set(keys);
+    this.applyLook();
+  }
+  private elsewhere = new Set<string>();
+  /** What `extra`'s owner drew is under the pointer, before any body: hover and clicks are its own. */
+  covered = false;
+
   private applyLook() {
     for (const b of this.bodies.values()) {
-      b.group.visible = (!!this.roles || !this.hidden.has(b.spec.key)) && !this.beforeHidden.has(b.spec.key) && this.strengthOf !== b.spec.key;
+      b.group.visible = (!!this.roles || !this.hidden.has(b.spec.key)) && !this.beforeHidden.has(b.spec.key) && !this.elsewhere.has(b.spec.key) && this.strengthOf !== b.spec.key;
       for (const m of b.meshes) {
         const role = this.roles?.(b.spec.instance); // a walkthrough's step (Niulang 0260), instead of See through
         const clear = role ? role === "faint" : this.seeThrough && b.spec.kind === "mechanical";
@@ -739,6 +748,12 @@ export class Viewer {
     const r = this.renderer.domElement.getBoundingClientRect();
     this.raycaster.setFromCamera(new THREE.Vector2(((clientX - r.left) / r.width) * 2 - 1, 1 - ((clientY - r.top) / r.height) * 2), this.camera);
     return this.raycaster;
+  }
+
+  /** How far the nearest body under a point of the page is (mm), for `extra`'s owner: what it drew behind that isn't what is pointed at. */
+  depthAt(clientX: number, clientY: number): number {
+    const p = this.pickPoint(clientX, clientY);
+    return p ? this.camera.position.distanceTo(new THREE.Vector3(...p.at)) : Infinity;
   }
 
   /** What's shown: its box's centre and diagonal (visible bodies only, so hiding the base and fitting shows the lid). */

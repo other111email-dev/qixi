@@ -59,6 +59,8 @@ export const VerificationEvent = z.object({
   recordedBy: z.string().optional(),
   /** The person's own words, as evidence (required when recordedBy is set). */
   quote: z.string().optional(),
+  /** The verdict came along in a project file (Q0063): whose file says it. Nobody here saw it given. Additive. */
+  said: z.string().optional(),
 });
 export type VerificationEvent = z.infer<typeof VerificationEvent>;
 
@@ -155,6 +157,8 @@ export interface Verdict {
   note?: string;
   quote?: string;
   recordedBy?: string;
+  /** Whose project file says so (Q0063). */
+  said?: string;
 }
 
 const LEVELS = new Set<string>(["unverified", "acknowledged", "verified", "disputed"]);
@@ -175,6 +179,7 @@ function eventToVerdict(e: Record<string, unknown>): Verdict | undefined {
     ...(str(e.note) ? { note: str(e.note)! } : {}),
     ...(str(e.quote) ? { quote: str(e.quote)! } : {}),
     ...(str(e.recordedBy) ? { recordedBy: str(e.recordedBy)! } : {}),
+    ...(str(e.said) ? { said: str(e.said)! } : {}),
   };
 }
 
@@ -213,9 +218,12 @@ export interface SettledVerification {
  * (a person's `verified` stands even when a model disputes; a person's `disputed` over models' `verified`). With no
  * person: any model disputing makes it disputed (a doubt waits for a person); else models verifying make it verified,
  * by models. Each model counts once (its latest verdict).
+ *
+ * A verdict that came in a project file (`said`, Q0063) is its sender's word: it is told, but doesn't verify anything
+ * here; one that disputes does count while nobody here has said otherwise (a doubt waits for a person).
  */
 export function settleVerification(v: unknown): SettledVerification {
-  const all = verdictsOf(v);
+  const every = verdictsOf(v), all = every.filter((x) => !x.said), told = every.filter((x) => x.said).at(-1);
   const latestModel = new Map<string, VerificationLevel>();
   for (const x of all) if (x.kind === "model") latestModel.set(x.by, x.level);
   const models = [...latestModel].map(([by, level]) => ({ by, level }));
@@ -234,6 +242,10 @@ export function settleVerification(v: unknown): SettledVerification {
   }
   if (verifying.length) {
     return { level: "verified", settledBy: "models", models, label: verifying.length === 1 ? `verified by ${verifying[0]!.by} (model), no person yet` : `${verifying.length} models agree, no person yet` };
+  }
+  if (told) {
+    const by = `${told.by === "?" ? "a person" : told.by}${told.kind === "model" ? " (model)" : ""}, says ${told.said}'s file`;
+    return told.level === "disputed" ? { level: "disputed", settledBy: "none", models, label: `disputed by ${by}` } : { level: "unverified", settledBy: "none", models, label: `unverified here; ${told.level} by ${by}` };
   }
   return { level: "unverified", settledBy: "none", models, label: "unverified" };
 }

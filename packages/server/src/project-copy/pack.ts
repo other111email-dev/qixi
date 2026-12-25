@@ -1,0 +1,177 @@
+/** Making a project's file (Qixi Q0063): what goes along, what stays behind and is said. Changes nothing in the knowledge base. */
+import { existsSync, readFileSync } from "node:fs";
+import { readFile } from "node:fs/promises";
+import { basename, join } from "node:path";
+import {
+  parseCellInk, PROJECT_COPY_EXT, PROJECT_COPY_FORMAT, PROJECT_COPY_LIMITS, PROJECT_COPY_MANIFEST, PROJECT_COPY_SCHEMA_VERSION, type ProjectCopyManifest, SCHEMA_VERSION,
+} from "@zhinu/core";
+import { CHAT_DIR, type ChatCellRef, CHAT_INK_DIR, KB_CONFIG_PATH, libraryCellFolder, readKbConfig, TECHNOLOGIES_DIR } from "@zhinu/kb";
+import { type CellEntry, cellIndex, findCellByRef, listProjects } from "@zhinu/kb-host";
+import { readExchanges, readIndex } from "../chat-folder.ts";
+import { ArchiveWriter, doubled, nameProblem, sameName, sha256 } from "./archive.ts";
+import { tooMuchText, type Walked, walk } from "./files.ts";
+import { withoutPlaces } from "./places.ts";
+import { collectLinks, noLinks } from "./links.ts";
+
+/** What is never in a file, whatever is in the project's folder. */
+export const NEVER = "AI keys, sign-in data, invites, settings and other projects: never part of a project file";
+
+const some = (names: string[], n = 5) => `${names.slice(0, n).join(", ")}${names.length > n ? ` and ${names.length - n} more` : ""}`;
+const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
+
+/** The day by this computer's clock, for the file's name: in UTC an evening's file would carry tomorrow's date. */
+const localDay = (at: string) => {
+  const d = new Date(at), two = (n: number) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())}`;
+};
+
+export interface Packed {
+  name: string;
+  bytes: number;
+  files: number;
+  cells: number;
+  libraryParts: number;
+  leftOut: string[];
+}
+
+export interface PackAsk {
+  kb: string;
+  project: string;
+  chats: boolean;
+  by: string;
+  at: string;
+  /** The file to write; it must not be there. */
+  out: string;
+}
+
+/** Whether a cell a chat touched is one of `mine` (ids and folder names; a chat's line has `my/<folder>` or a cell id). */
+const isMine = (x: ChatCellRef, mine: ReadonlySet<string>) => [x.folder, x.id, x.id?.replace(/^my\//, "")].some((n) => n !== undefined && mine.has(n));
+
+export async function packProject(ask: PackAsk): Promise<Packed> {
+  const { kb } = ask;
+  const project = listProjects(kb).find((p) => p.folder === ask.project);
+  if (!project) throw new Error(`No project ${ask.project} here`);
+  const top = `projects/${project.folder}`;
+  const index = cellIndex(kb);
+  const mine = index.filter((c) => c.top === "projects" && c.home === project.folder);
+  const leftOut: string[] = [];
+
+  const roots = [top];
+  const seen: Walked[] = [await walk(kb, top)];
+  const links = noLinks();
+  await collectLinks(kb, seen[0]!.files, links);
+
+  // Library parts, and the parts those use, until nothing new is named.
+  const parts = new Map<string, CellEntry>(), others = new Map<string, CellEntry>(), technologies = new Set<string>();
+  const libraryCells = new Map(index.filter((c) => c.top === "libraries").map((c) => [sameName(c.dir), c]));
+  for (let again = true; again; ) {
+    again = false;
+    const named = [...[...links.ids, ...links.paths].map((ref) => findCellByRef(kb, ref, index)), ...[...links.bound.values()].map((b) => libraryCells.get(sameName(`libraries/${b.library}/${libraryCellFolder(b.cell)}`)))];
+    for (const c of named) {
+      if (!c || parts.has(c.dir)) continue;
+      if (c.top !== "libraries") {
+        if (c.home !== project.folder) others.set(c.dir, c);
+        continue;
+      }
+      parts.set(c.dir, c);
+      const w = await walk(kb, c.dir);
+      seen.push(w);
+      roots.push(c.dir);
+      await collectLinks(kb, w.files, links);
+      again = true;
+    }
+  }
+  for (const id of links.technologies) if (/^[^/\\.][^/\\]*$/.test(id) && existsSync(join(kb, TECHNOLOGIES_DIR, id)) && !technologies.has(id)) {
+    technologies.add(id);
+    seen.push(await walk(kb, `${TECHNOLOGIES_DIR}/${id}`));
+  }
+
+  const files = new Map<string, number>(seen.flatMap((w) => w.files.map((f) => [f.path, f.size] as const)));
+  // Each library's page, and the 3D files a part keeps in its library's own folder.
+  for (const lib of new Set([...parts.values()].map((c) => c.home))) {
+    const all = (await walk(kb, `libraries/${lib}`)).files;
+    for (const f of all) if (f.path === `libraries/${lib}/README.md` || links.stored.has(f.path.slice(`libraries/${lib}/`.length))) files.set(f.path, f.size);
+  }
+
+  // Chats and drawings: asked for, and about nothing but this project.
+  const mineIds = new Set(mine.flatMap((c) => [c.id, c.folder]));
+  const chatDir = join(kb, CHAT_DIR);
+  const chats = existsSync(join(chatDir, "index.json")) ? readIndex(chatDir).chats.filter((c) => !c.trashed) : [];
+  const about = chats.filter((c) => c.cells?.some((x) => isMine(x, mineIds)));
+  const taken = about.filter((c) => c.file === `chats/${c.id}.jsonl` && c.cells!.every((x) => isMine(x, mineIds)));
+  const ink = (await walk(kb, CHAT_INK_DIR)).files.filter((f) => {
+    if (!f.path.endsWith(".json")) return false;
+    const item = parseCellInk(readFileSync(join(kb, f.path), "utf8"))?.item;
+    return typeof item === "string" && mine.some((c) => item === `${project.folder}/${c.folder}`);
+  });
+  let chatIndex: string | undefined;
+  if (ask.chats) {
+    const all = new Map((await walk(kb, CHAT_DIR)).files.map((f) => [f.path, f.size]));
+    for (const f of ink) files.set(f.path, f.size);
+    for (const c of taken) {
+      const wanted = [c.file, ...readExchanges(join(chatDir, c.file)).flatMap((x) => (x.attachments ?? []).flatMap((a) => (a.image ? [a.image] : [])))];
+      for (const w of wanted) {
+        const size = all.get(`${CHAT_DIR}/${w}`);
+        if (size !== undefined) files.set(`${CHAT_DIR}/${w}`, size);
+      }
+    }
+    if (taken.length) chatIndex = `${JSON.stringify({ schemaVersion: readIndex(chatDir).schemaVersion, chats: taken }, null, 2)}\n`;
+    const mixed = about.length - taken.length;
+    if (mixed) leftOut.push(`${plural(mixed, "chat")} that ${mixed === 1 ? "is" : "are"} also about other cells, or from before chats had files of their own`);
+  } else if (about.length || ink.length) leftOut.push(`${[about.length ? plural(about.length, "chat") : "", ink.length ? `the drawings on ${plural(new Set(ink.map((f) => basename(f.path).split("--")[0])).size, "cell")}` : ""].filter(Boolean).join(" and ")}: tick them to send them too`);
+
+  // Names another system can't hold, and what a file may not hold at all.
+  const odd = [...files.keys()].filter((p) => nameProblem(p));
+  for (const p of odd) files.delete(p);
+  for (let twice = doubled(files.keys()); twice; twice = doubled(files.keys())) {
+    odd.push(twice);
+    const key = [...files.keys()].reverse().find((p) => sameName(p) === sameName(twice!)) ?? twice;
+    files.delete(key);
+  }
+  if (odd.length) leftOut.push(`Files whose names don't work on every computer: ${some(odd.map((p) => p.replace(`${top}/`, "")))}`);
+
+  const all = seen.reduce((a, w) => ({ derived: a.derived + w.derived, hidden: [...a.hidden, ...w.hidden], links: [...a.links, ...w.links], agentText: [...a.agentText, ...w.agentText] }), { derived: 0, hidden: [] as string[], links: [] as string[], agentText: [] as string[] });
+  if (others.size) leftOut.push(`Cells of other projects this one uses, by link only: ${some([...others.values()].map((c) => `${c.title} (${c.home})`))}`);
+  if (all.links.length) leftOut.push(`Links to other places on the disk: ${some(all.links.map((p) => p.replace(`${top}/`, "")))}`);
+  if (all.hidden.length) leftOut.push(`${plural(all.hidden.length, "hidden file or folder", "hidden files or folders")}`);
+  if (all.agentText.length) leftOut.push(`Instructions for AI agents (${some([...new Set(all.agentText.map((p) => basename(p)))])}): they belong to this knowledge base`);
+  if (all.derived) leftOut.push("What Qixi can make again: netlists, previews, exports");
+  leftOut.push("The name of this computer's folders in what simulation runs left");
+  leftOut.push(NEVER);
+
+  const L = PROJECT_COPY_LIMITS;
+  const total = [...files.values()].reduce((a, b) => a + b, 0);
+  const largest = [...files].sort((a, b) => b[1] - a[1]).slice(0, 3).map(([p, n]) => `${p} (${Math.round(n / 1024 / 1024)} MB)`).join(", ");
+  if (files.size > L.files) throw new Error(`The project has ${files.size} files; a project file can hold ${L.files}. Delete old simulation runs you don't need, then make it again`);
+  if (total > L.unpackedBytes || [...files.values()].some((n) => n > L.fileBytes)) throw new Error(`The project is too large for a project file (${Math.round(total / 1024 / 1024)} MB; at most ${L.unpackedBytes / 1024 / 1024} MB, and ${L.fileBytes / 1024 / 1024} MB for one file). The largest: ${largest}`);
+
+  const config = JSON.parse(readFileSync(join(kb, KB_CONFIG_PATH), "utf8")) as Record<string, unknown>;
+  const steps = Object.fromEntries(Object.entries(config).filter((e): e is [string, string[]] => /^kbV\d+Steps$/.test(e[0]) && Array.isArray(e[1]) && e[1].every((s) => typeof s === "string")));
+  const manifest: ProjectCopyManifest = {
+    format: PROJECT_COPY_FORMAT, schemaVersion: PROJECT_COPY_SCHEMA_VERSION, kbSchemaVersion: readKbConfig(JSON.stringify(config)).kbSchemaVersion, kbSteps: steps, designSchemaVersion: SCHEMA_VERSION,
+    project: { folder: project.folder, id: project.id, title: project.title }, sentBy: ask.by, sentAt: ask.at, leftOut, files: {},
+  };
+  const w = await ArchiveWriter.create(ask.out), spent = { parts: 0, heads: 0 };
+  try {
+    // Each file is read once, so what is hashed is what is sent, even when someone saves meanwhile.
+    for (const p of [...files.keys()].sort()) {
+      const data = withoutPlaces(p, await readFile(join(kb, p)), kb);
+      if (data.length > L.fileBytes) throw new Error(`${p} grew past ${L.fileBytes / 1024 / 1024} MB while it was read`);
+      const much = tooMuchText(p, data, spent);
+      if (much) throw new Error(`${p} can't go in a project file: ${much}, so no other Qixi would take it in. Move it out of the project, then make the file again`);
+      manifest.files[p] = { sha256: await sha256(data), size: data.length };
+      await w.add(`kb/${p}`, data);
+    }
+    if (chatIndex !== undefined) {
+      const data = Buffer.from(chatIndex), p = `${CHAT_DIR}/index.json`;
+      manifest.files[p] = { sha256: await sha256(data), size: data.length };
+      await w.add(`kb/${p}`, data);
+    }
+    await w.add(PROJECT_COPY_MANIFEST, Buffer.from(`${JSON.stringify(manifest, null, 1)}\n`));
+    await w.close();
+  } catch (e) {
+    await w.abort();
+    throw e;
+  }
+  return { name: `${project.folder.replace(/[^A-Za-z0-9._-]+/g, "-") || "project"}-${localDay(ask.at)}${PROJECT_COPY_EXT}`, bytes: w.bytes, files: Object.keys(manifest.files).length, cells: mine.length, libraryParts: parts.size, leftOut };
+}

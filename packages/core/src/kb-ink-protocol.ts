@@ -222,7 +222,7 @@ export const whiteboardHasContent = (b: { strokes?: unknown; shapes?: unknown })
  * A kept whiteboard's file name from its name (`whiteboards/<this>.json`): two boards whose names give the same file
  * name collide. One definition for the server (which refuses the second) and the clients (which pick a free name).
  */
-export const whiteboardFileName = (name: string) => name.trim().replace(/[/\\:*?"<>|#]+/g, "_").replace(/^\.+/, "").slice(0, 80) || "whiteboard";
+export const whiteboardFileName = (name: string) => name.trim().replace(/[/\\:*?"<>|#\u0000-\u001f]+/g, "_").replace(/^\.+/, "").slice(0, /[^\u0020-\u007e]/.test(name) ? 60 : 80) || "whiteboard";
 
 /**
  * One file per space: `ink/<name>.json` at the knowledge base root, or in the folder of the item the space

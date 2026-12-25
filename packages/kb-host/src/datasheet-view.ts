@@ -15,7 +15,7 @@
  * rule: a library cell by name, part number or alternate, then a project cell). A reading no cell has yet stays in
  * `common/datasheets/<slug>/` until one does (it moves when a person keeps the family made from it).
  */
-import { lstatSync, mkdirSync, readdirSync, readFileSync, renameSync, rmdirSync, unlinkSync, writeFileSync } from "node:fs";
+import { lstatSync, mkdirSync, readFileSync, readdirSync, renameSync, rmdirSync, unlinkSync, writeFileSync } from "./confined-fs.ts";
 import { basename, dirname, join } from "node:path";
 import { datasheetFindings, type DatasheetView, datasheetSlug, datasheetViewText, migrateReadingV3, parseDatasheetView, viewDataFiles } from "@zhinu/core";
 import { DATASHEET_RECORDS_FILE, DATASHEET_VIEW, DATASHEET_VIEW_FILE, isDataFile, OLD_DATASHEETS_DIR, parseDatasheetRecords, spliceFamilyRecords, VIEWS_DIR } from "@zhinu/kb";

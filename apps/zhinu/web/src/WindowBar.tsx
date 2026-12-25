@@ -48,7 +48,7 @@ export interface WindowBarProps {
   /** Bring this window to the front (a click in its row). */
   onActivate?(): void;
   /** What the person gets offered under the cells (New cell…, Import…): the old design menu's actions. */
-  actions?: { id: string; label: string; title?: string; /** Listed under "Examples" (Q0062) instead of "Actions". */ example?: boolean; /** The test design it is made from: not listed beside it. */ hides?: string; run(): void }[];
+  actions?: { id: string; label: string; title?: string; /** Listed under "Examples" (Q0062) instead of "Actions". */ example?: boolean; /** The test design it is made from: not listed beside it. */ hides?: string; /** Muted, on its right. */ note?: string; /** Still being read: "Loading…" stands there. */ waiting?: boolean; run(): void }[];
 }
 
 /** A list under a control of the row, in the row's own document (a pop-out has its own), clear of the window's clipping. */
@@ -260,7 +260,8 @@ function useCellSearch(p: SearchModelProps, q: string) {
   // Find a cell's actions (d9, D0471): Create "<typed>"… (the Add a cell form with the name filled in) before the given ones.
   const typed = q.trim();
   const canCreate = z.src.mode === "live" && can(z.src.client, "edit_design");
-  const given = (p.actions ?? []).map((a) => (a.id === "__add__" && p.opensHere ? { ...a, run: () => z.askNewDesign({ open: true }) } : a));
+  const waiting = (p.actions ?? []).find((a) => a.waiting);
+  const given = (p.actions ?? []).filter((a) => !a.waiting).map((a) => (a.id === "__add__" && p.opensHere ? { ...a, run: () => z.askNewDesign({ open: true }) } : a));
   const actions = [...(typed && canCreate ? [{ id: "__create__", label: `Create "${typed}"…`, run: () => z.askNewDesign({ name: typed, way: "new", ...(p.opensHere ? { open: true } : {}) }) }] : []), ...given];
   // The rows Enter and ↑ ↓ move over: the results, then the actions.
   const rows = groups.flatMap((g) => g.rows.filter((r) => r.item));
@@ -298,7 +299,7 @@ function useCellSearch(p: SearchModelProps, q: string) {
   const listId = useId();
   const optionId = (i: number) => `${listId}-o${i}`;
   const field = { role: "combobox", "aria-autocomplete": "list", "aria-controls": listId, "aria-expanded": p.active, ...(p.active && all.length && cur >= 0 ? { "aria-activedescendant": optionId(cur) } : {}) } as const;
-  return { groups, rows, actions, cur, setAt, pick, close: p.close, key, typed, listId, optionId, field };
+  return { groups, rows, actions, waiting, cur, setAt, pick, close: p.close, key, typed, listId, optionId, field };
 }
 
 /** The list itself: Workspace, Recent, then All, each page indented under its cell, "N more, keep typing", then Actions. */
@@ -350,12 +351,13 @@ function CellSearchList({ m, label }: { m: ReturnType<typeof useCellSearch>; lab
           {m.actions.map((a, i) => {
             if (!!a.example !== example) return null;
             const k = m.rows.length + i;
-            return <button key={a.id} title={a.title} id={m.optionId(k)} tabIndex={-1} type="button" role="option" aria-selected={k === m.cur} className={`bar-drop-row${k === m.cur ? " on" : ""}`} data-value={a.id} data-section="actions" onMouseEnter={() => m.setAt(k)} onClick={() => (a.run(), m.close())}>{a.label}</button>;
+            return <button key={a.id} title={a.title} id={m.optionId(k)} tabIndex={-1} type="button" role="option" aria-selected={k === m.cur} className={`bar-drop-row${k === m.cur ? " on" : ""}`} data-value={a.id} data-section="actions" onMouseEnter={() => m.setAt(k)} onClick={() => (a.run(), m.close())}>{a.note ? <><span className="bar-drop-label">{a.label}</span><span className="muted bar-drop-note">{a.note}</span></> : a.label}</button>;
           })}
         </div>)
       )}
+      {m.waiting && <div className="cell-search-group" role="group" aria-label="Examples"><div className="bar-drop-group" aria-hidden>Examples</div><p className="muted bar-drop-more" role="status">{m.waiting.label}</p></div>}
     </div>
-      {!m.groups.length && m.typed && <p className="muted bar-drop-none" role="status">No cell or page matches “{m.typed}”.</p>}
+      {!m.groups.length && m.typed && !m.waiting && !m.actions.some((a) => a.example && a.label.toLowerCase().includes(m.typed.toLowerCase())) && <p className="muted bar-drop-none" role="status">No cell or page matches “{m.typed}”.</p>}
     </>
   );
 }

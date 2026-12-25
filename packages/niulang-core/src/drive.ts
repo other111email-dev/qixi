@@ -101,6 +101,8 @@ export interface Driver {
   at(value: number, from?: DriveFrame): DriveFrame;
   /** The first frame (the parts where they are, value as now). */
   start: DriveFrame;
+  /** The driven value with the parts at these places. */
+  read(transforms: Record<string, Transform>): number;
 }
 
 const DEG = Math.PI / 180;
@@ -255,6 +257,7 @@ export function makeDriver(view: AssemblyView, matesIn: readonly MateDraftWithId
   return {
     info,
     start,
+    read: measure,
     at(value, from = last) {
       const t = now();
       const steps = Math.max(1, Math.ceil(Math.abs(value - from.value) / sub1));

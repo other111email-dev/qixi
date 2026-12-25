@@ -137,7 +137,8 @@ export const simCommands = {
    * that reaches outside the run needs the person's approval to run.
    */
   "sim.file.write": {
-    args: z.object({ name: z.string().min(1), text: z.string().max(200_000) }),
+    /** `copied`: the text wasn't written by whoever sends it (a run's frozen copy): risky lines in it wait for approval. */
+    args: z.object({ name: z.string().min(1), text: z.string().max(200_000), copied: z.boolean().optional() }),
     apply(d, a, ctx) {
       if (!simNameOk(a.name)) throw new CommandError(`"${a.name}" can't be a simulation name: use letters, digits, - _ . (not "sims" or "scratch")`);
       const old = simsOf(d)[a.name];
@@ -150,11 +151,13 @@ export const simCommands = {
         const theirs = new Set(simFileRisks(old.text).map((r) => r.text.trim()));
         if (simFileRisks(text).some((r) => theirs.has(r.text.trim()))) author = "agent";
       }
+      // Putting back a run's file isn't writing it: a run may have come from anywhere (Qixi Q0063).
+      if (a.copied && simFileRisks(text).length) author = "agent";
       simsOf(d)[a.name] = { uuid, name: a.name, text, author, ...(old?.approved ? { approved: old.approved } : {}) };
       if (old) ctx.touched(uuid);
       else ctx.created(uuid);
     },
-  } satisfies CommandDef<{ name: string; text: string }>,
+  } satisfies CommandDef<{ name: string; text: string; copied?: boolean | undefined }>,
 
   /** Remove a simulation file (its runs stay on disk until removed). */
   "sim.file.remove": {

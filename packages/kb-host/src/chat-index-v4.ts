@@ -9,7 +9,7 @@
  * it. Idempotent: an index already in v4 with no `item` left is not touched. A newer index is left alone (reported).
  * The record goes to `_kb/local/migrations/` and the backup to `_kb/local/backups/` (Q0005). `dryRun`: what would change, nothing written.
  */
-import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { existsSync, inFolder, mkdirSync, readFileSync, renameSync, writeFileSync } from "./confined-fs.ts";
 import { dirname, join } from "node:path";
 import { KB_BACKUPS_DIR as BACKUPS_DIR, KB_MIGRATIONS_DIR, CHAT_DIR, CHAT_INDEX_PATH, CHAT_INDEX_VERSION, KB_CONFIG_PATH, entryToV4, type CellFolderOf, type ChatCellRef, type ChatLineWhere } from "@zhinu/kb";
 
@@ -58,7 +58,7 @@ type Entry = { id: string; file: string; item?: string; cells?: ChatCellRef[] } 
  * `folderOf`: a cell id's folder name (the server's resolver: `demo/ecc83` is the copy in `ecc83-pp`), so a chat's lines
  * on its v3 cell join that cell rather than listing it twice (batch 32 review fix); default `folderOfCellId`.
  */
-export function migrateChatIndexV4(kb: string, opts: { dryRun?: boolean; now?: string; by?: string; folderOf?: CellFolderOf } = {}): ChatIndexV4Migration {
+function migrateChatIndexV4In(kb: string, opts: { dryRun?: boolean; now?: string; by?: string; folderOf?: CellFolderOf } = {}): ChatIndexV4Migration {
   const path = join(kb, CHAT_INDEX_PATH);
   const base = { to: CHAT_INDEX_VERSION, entries: 0 };
   // Only a knowledge base's (a folder of designs keeps its chats as they are; the server reads them as v4 in memory).
@@ -90,4 +90,9 @@ export function migrateChatIndexV4(kb: string, opts: { dryRun?: boolean; now?: s
   const record = `${KB_MIGRATIONS_DIR}/chat-index-v4-${at.replace(/[:.]/g, "-")}.json`;
   writeAtomic(join(kb, record), json({ kind: "migration", migration: "chat-index-v4", decisions: ["Q0019"], from, to: CHAT_INDEX_VERSION, at, by: opts.by ?? "Qixi", entries: todo.length, backup: `${BACKUPS_DIR}/chat-index-v4/${bname}` }));
   return { already: false, from, ...base, entries: todo.length, backup: `${BACKUPS_DIR}/chat-index-v4/${bname}`, record };
+}
+
+/** Held to its folder: a path a file made up can't lead out of it (confined-fs.ts). */
+export function migrateChatIndexV4(...a: Parameters<typeof migrateChatIndexV4In>): ReturnType<typeof migrateChatIndexV4In> {
+  return inFolder(a[0], () => migrateChatIndexV4In(...a));
 }

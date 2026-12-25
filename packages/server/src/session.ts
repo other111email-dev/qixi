@@ -123,6 +123,7 @@ import { appendExchange, type CellFilter, chatMatches, findChat, isChatId, LEGAC
 import { boardsHome, cellBoardOf, cellViewBoardOf, tracked } from "./cell-whiteboards.ts";
 import { type DesignRoots, type DesignSource, listDesigns, readDesignFile } from "./designs.ts";
 import { addExample, listExamples } from "./examples.ts";
+import { projectCopyHandlers } from "./project-copy/host.ts";
 import { type LibraryHit, SymbolLibraries } from "./library.ts";
 import { FootprintLibraries } from "./footprints.ts";
 // ELK lays out blocks (PLAN §5.8, §9: elkjs is EPL-2.0 OR GPL-3.0); elk.ts keeps it working after pdfjs read a PDF.
@@ -256,6 +257,8 @@ METHOD_CAPABILITIES["knowledge.verifyWithModel"] = "review_verify";
 METHOD_CAPABILITIES["explorer.roots.setShared"] = "admin";
 METHOD_CAPABILITIES["voice.configure"] = "admin";
 METHOD_CAPABILITIES["image.schematic"] = "edit_design";
+// Taking in a project from another Qixi (Q0063).
+METHOD_CAPABILITIES["project.copy.take"] = "edit_design";
 // Porting (D0509): reading files the person names anywhere on this computer is for those who may edit, like datasheet.read.
 METHOD_CAPABILITIES["port.original"] = "edit_design";
 METHOD_CAPABILITIES["port.compare"] = "edit_design";
@@ -559,6 +562,27 @@ export class Session {
       for (const c of clients) void Promise.resolve(this.handlers["cell.open"]({ id }, c as Client & { actor: Actor })).then(() => this.send(c, { event: "opened", data: { designId: id } }), () => undefined);
     }
   };
+  /**
+   * The open cells in these folders (relative to the knowledge base), saved already, put away: their files are about to
+   * be replaced (Q0063). What it gives opens them again, from disk, for everyone who had them open.
+   */
+  private putAway(dirs: string[]): () => void {
+    const again: (() => void)[] = [];
+    for (const [id, od] of [...this.opened]) {
+      const dir = this.workspace && designDir(this.workspace, id);
+      if (!dir || !dirs.some((d) => isInside(dir, join(this.workspace!, d)))) continue;
+      const clients = this.on(id);
+      this.flushOne(od); // the caller has saved; whatever came since is kept with the files that go to the trash
+      clearTimeout(od.saveTimer);
+      od.engine.markSaved();
+      this.opened.delete(id);
+      this.layoutEd.forget(id);
+      again.push(() => {
+        for (const c of clients) void Promise.resolve(this.handlers["cell.open"]({ id }, c as Client & { actor: Actor })).then(() => this.send(c, { event: "opened", data: { designId: id } }), () => undefined);
+      });
+    }
+    return () => again.forEach((f) => f());
+  }
   /** The assemblies the open cell's servos turn (Q0066). */
   private arms = armsHost({
     project: () => this.requireEngine().state,
@@ -2697,7 +2721,7 @@ export class Session {
       return this.createDesign(name, client, undefined, undefined, project, open !== false, library ? { library } : undefined);
     },
     // Examples (Q0062): cells that come with Qixi, copied whole into the knowledge base.
-    "examples.list": ({ app }) => ({ examples: listExamples(this.workspace, app) }),
+    "examples.list": ({ app }) => ({ examples: listExamples(this.workspace, app === "niulang" || (app === "zhinu" && this.features.isOn("niulang"))) }),
     "examples.add": async ({ id }, client) => addExample(id, {
       kb: this.workspace, actor: client.actor,
       make: async (name, project, ref, build) => {
@@ -2894,7 +2918,7 @@ export class Session {
       const ext = { orcadpcb2: ".net", pads: ".asc", cadstar: ".frp", cdl: ".cdl", protel: ".net", allegro: ".net", edif: ".edf" }[format];
       const dir = exportsDirOf(this.workspace ? this.folderFor(d) : join(tmpdir(), "zhinu-export", d.id.replace(/[^\w.-]+/g, "_")), format);
       mkdirSync(dir, { recursive: true });
-      const file = join(dir, `${e.state.rootFile.replace(/\.kicad_sch$/, "")}${forRow?.row ? `-${forRow.row.replace(/[^\w.-]+/g, "_")}` : ""}${ext}`);
+      const file = join(dir, `${basename(e.state.rootFile).replace(/\.kicad_sch$/, "") || "netlist"}${forRow?.row ? `-${forRow.row.replace(/[^\w.-]+/g, "_")}` : ""}${ext}`);
       writeFileSync(file, text);
       this.toDesign(d.id, "files", { designId: d.id });
       return { file, text };
@@ -3830,6 +3854,27 @@ export class Session {
         for (const id of new Set([...this.opened.keys()])) this.toDesign(id, "files", { designId: id });
       },
       proposalsChanged: (pending) => this.broadcast("deleteProposals", { pending }),
+      now: () => new Date().toISOString(),
+    }),
+    // Copying a project to and from another Qixi as one file (Q0063): packages/server/src/project-copy/.
+    ...projectCopyHandlers({
+      kb: () => (this.workspace && isKb(this.workspace) ? this.workspace : undefined),
+      person: (c) => this.standing(c as Client)?.person ?? "",
+      owner: (c) => this.standing(c as Client)?.level === "owner",
+      flush: () => this.flush(),
+      wrote: (c, bytes) => {
+        const person = this.limited(c as Client);
+        if (person !== undefined) this.limits!.wrote(person, bytes);
+      },
+      putAway: (dirs) => this.putAway(dirs),
+      changed: (paths, libraries) => {
+        this.broadcast("kbChanged", { paths, items: { created: paths, removed: [] } });
+        for (const library of libraries) {
+          this.partLibraries.forget(library);
+          this.broadcast("libraries", { library });
+        }
+        for (const id of new Set([...this.opened.keys()])) this.toDesign(id, "files", { designId: id });
+      },
       now: () => new Date().toISOString(),
     }),
     // A cell's table and moving cells (Qixi Q0007): packages/server/src/cell-table-host.ts.

@@ -615,7 +615,8 @@ function setPath(target: Record<string, unknown>, path: string[], value: unknown
   let cur = target;
   for (let i = 0; i < path.length - 1; i++) {
     const k = path[i]!;
-    if (!isPlain(cur[k])) setOwn(cur, k, {});
+    // Its own fields only: a record's path may say `__proto__`, and that would write into every object there is.
+    if (!Object.hasOwn(cur, k) || !isPlain(cur[k])) setOwn(cur, k, {});
     cur = cur[k] as Record<string, unknown>;
   }
   const last = path[path.length - 1]!;

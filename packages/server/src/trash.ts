@@ -11,7 +11,7 @@
  * Format `zhinu-trash/1` (new in batch 14; versioned, D0013). The knowledge base engine never indexes the
  * trash (`isIgnored`), so what's in it neither counts as a node nor satisfies a link.
  */
-import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync, cpSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, lstatSync, writeFileSync, cpSync } from "node:fs";
 import { dirname, join, normalize, sep } from "node:path";
 import type { Actor, DeleteProposal, DeleteReport, TrashEntry, TrashWho } from "@zhinu/core";
 import { countsText, isKbStructure } from "@zhinu/core";
@@ -60,22 +60,16 @@ export function relPath(rel: string): string | undefined {
 
 export const inside = (path: string, dir: string) => path === dir || path.startsWith(`${dir}/`);
 
-const newId = (at: string) => `${at.replace(/[:.]/g, "-")}-${Math.random().toString(36).slice(2, 8)}`;
+export const newTrashId = (at: string) => `${at.replace(/[:.]/g, "-")}-${Math.random().toString(36).slice(2, 8)}`;
 
 /** Move paths (relative to the workspace) into a new trash entry. They must all exist. */
-export function moveToTrash(ws: string, paths: string[], meta: { who: TrashWho; at: string; why?: string; report?: DeleteReport; board?: string; proposal?: string; decidedBy?: TrashEntry["decidedBy"]; copy?: boolean }): TrashEntry {
-  const id = newId(meta.at);
+export function moveToTrash(ws: string, paths: string[], meta: { who: TrashWho; at: string; why?: string; report?: DeleteReport; board?: string; proposal?: string; decidedBy?: TrashEntry["decidedBy"]; copy?: boolean; /** Made before (newTrashId), when the caller writes it down first. */ id?: string }): TrashEntry {
+  const id = meta.id ?? newTrashId(meta.at);
   const base = join(ws, TRASH_DIR, id);
-  mkdirSync(join(base, "files"), { recursive: true });
   const sizes: Record<string, number> = {};
   for (const p of paths) {
-    const from = join(ws, p);
-    if (!existsSync(from)) throw new Error(`No file or folder ${p}`);
-    sizes[p] = sizeOf(from);
-    const to = join(base, "files", p);
-    mkdirSync(dirname(to), { recursive: true });
-    if (meta.copy) cpSync(from, to, { recursive: true });
-    else renameSync(from, to);
+    if (!lstatSync(join(ws, p), { throwIfNoEntry: false })) throw new Error(`No file or folder ${p}`);
+    sizes[p] = sizeOf(join(ws, p));
   }
   const entry: TrashEntry = {
     format: TRASH_FORMAT, id, paths, at: meta.at, ...meta.who, ...(meta.why ? { why: meta.why } : {}),
@@ -83,12 +77,28 @@ export function moveToTrash(ws: string, paths: string[], meta: { who: TrashWho; 
     ...(meta.report ? { links: meta.report.links, units: meta.report.units } : {}),
     ...(meta.board ? { board: meta.board } : {}), ...(meta.proposal ? { proposal: meta.proposal } : {}), ...(meta.decidedBy ? { decidedBy: meta.decidedBy } : {}),
   };
+  // The entry first: whatever stops it halfway, what was moved is listed in the trash and can be put back.
+  mkdirSync(join(base, "files"), { recursive: true });
   writeFileSync(join(base, "entry.json"), `${JSON.stringify(entry, null, 2)}\n`);
+  const moved: string[] = [];
+  try {
+    for (const p of paths) {
+      const to = join(base, "files", p);
+      mkdirSync(dirname(to), { recursive: true });
+      if (meta.copy) cpSync(join(ws, p), to, { recursive: true, verbatimSymlinks: true });
+      else renameSync(join(ws, p), to);
+      moved.push(p);
+    }
+  } catch (e) {
+    if (!meta.copy) for (const p of moved.reverse()) renameSync(join(base, "files", p), join(ws, p));
+    rmSync(base, { recursive: true, force: true });
+    throw e;
+  }
   return entry;
 }
 
 function sizeOf(full: string): number {
-  const st = statSync(full);
+  const st = lstatSync(full); // a link is its own size: where it leads isn't deleted, and may be gone
   if (!st.isDirectory()) return st.size;
   return readdirSync(full).reduce((n, c) => n + sizeOf(join(full, c)), 0);
 }
@@ -146,7 +156,7 @@ export function restoreTrash(ws: string, id: string, meta: { who: TrashWho; at: 
 // ---- Agents' deletes as proposals (D0041) ----
 
 export function writeProposal(ws: string, p: Omit<DeleteProposal, "format" | "id" | "status">): DeleteProposal {
-  const full: DeleteProposal = { format: TRASH_FORMAT, id: newId(p.at), status: "pending", ...p };
+  const full: DeleteProposal = { format: TRASH_FORMAT, id: newTrashId(p.at), status: "pending", ...p };
   mkdirSync(join(ws, TRASH_DIR, PROPOSED), { recursive: true });
   writeFileSync(join(ws, TRASH_DIR, PROPOSED, `${full.id}.json`), `${JSON.stringify(full, null, 2)}\n`);
   return full;

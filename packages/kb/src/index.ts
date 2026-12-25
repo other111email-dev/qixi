@@ -14,6 +14,7 @@ export { KB_GUIDE } from "./guide.ts";
 export { parseOwnership, globToRegExp, matchesHome, rulesFor, ownershipFindings, OWNERSHIP_PATH } from "./ownership.ts";
 export { LIBRARY_HOMES, homesWithLibraries, withLibraryHomes, type LibraryHomesEdit } from "./ownership-homes.ts";
 export { DRAWING_KIND, DRAWING_HOMES, DRAWING_OWNER, withDrawingHome, type DrawingHomeEdit } from "./drawing-home.ts";
+export { FRONT_MATTER } from "./front-matter.ts";
 export { planWrite, prepareNode, parseFrontMatter, rawFrontMatter, newFindings, adviceFor, fixLinksInText, type WriteRequest, type Writer, type WritePlan } from "./write.ts";
 export { PROJECTS_DIR, LEGACY_ITEMS_DIR, PROJECT_FILE, projectId, projectSlug, projectOfPath, planProjects, projectNode, rewriteItemPaths, rewriteOwnershipHomes, PROJECT_OWNERSHIP_RULE, PROJECTS_README, type ProjectNode, type LegacyItem, type PlannedProject } from "./projects.ts";
 export { ROOT_LAYOUT_KB_VERSION, LIBRARIES_DIR, TECHNOLOGIES_DIR, PRODUCTION_DIR, UNITS_DIR, LEGACY_UNITS_DIR, CHAT_DIR, CHAT_CHATS_DIR, CHAT_INK_DIR, CHAT_WHITEBOARDS_DIR, CHAT_TRASH_DIR, CHAT_ATTACHMENTS_DIR, CHAT_LAYOUT_PROPOSALS_DIR, CHAT_INDEX_PATH, CHAT_INDEX_VERSION, CHAT_INDEX_V3, CHAT_LAYOUT_KB_VERSION, BACKUPS_DIR, DEFAULT_KB_NAME, rewriteUnitsPaths, addKeptKinds, PRODUCTION_README, LIBRARIES_README, CHAT_README } from "./layout.ts";

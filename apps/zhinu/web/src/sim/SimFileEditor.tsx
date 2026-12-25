@@ -73,7 +73,7 @@ export function SimFileEditor({ sim, line, lineKey }: { sim: SimFile; line?: num
           <button className="mini" onClick={() => setBase(sim.text)}>Keep mine</button>
         </div>
       )}
-      {risky && <div className="file-note" role="note">An agent wrote lines here that reach outside the simulation: they run only after you approve them in Simulate.</div>}
+      {risky && <div className="file-note" role="note">An agent wrote, or another Qixi sent, lines here that reach outside the simulation: they run only after you approve them in Simulate.</div>}
       <textarea
         ref={area}
         value={text}

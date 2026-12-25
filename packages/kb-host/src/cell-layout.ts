@@ -28,7 +28,7 @@
  */
 import { cellIndex, duplicateCellIds, findCellByRef, uniqueCellId } from "./cell-index.ts";
 import { createHash } from "node:crypto";
-import { lstatSync, mkdirSync, readdirSync, readFileSync, renameSync, rmdirSync, unlinkSync, writeFileSync } from "node:fs";
+import { checkPlanned, inFolder, lstatSync, mkdirSync, readFileSync, readdirSync, renameSync, rmdirSync, unlinkSync, writeFileSync } from "./confined-fs.ts";
 import { basename, dirname, join } from "node:path";
 import { LOCAL_EXPLORER_ROOTS_FILE, splitMachineRoots } from "@zhinu/kb";
 import {
@@ -269,11 +269,14 @@ export function runKbStep(kb: string, step: V6Step, now: string, by: string, dry
     kb, now, by,
     move: (from, to) => {
       if (from === to) return;
+      checkPlanned(kb, from);
+      checkPlanned(kb, to);
       moves.push({ from, to, ...(group ? { group } : {}) });
       targets.add(to);
     },
     write: (rel, text, before) => {
       if (before === text) return;
+      checkPlanned(kb, rel);
       const i = edits.findIndex((e) => e.rel === rel);
       const e = { rel, before: before === undefined ? "" : sha(before), text, ...(group ? { group } : {}) };
       if (i >= 0) edits[i] = { ...e, before: edits[i]!.before };
@@ -401,6 +404,11 @@ const cellsStep: V6Step = {
       const features = files.includes(`${LEGACY_MECHANICAL_DIR}/features.json`);
       // 1. Files by the e11 table.
       for (const f of files) {
+        // One name with a backslash in it (Linux, macOS) isn't the path the table would read: `hardware\\..\\..` leads out.
+        if (f.includes("\\")) {
+          ctx.note(`${d}/${f}: not moved (a backslash in its name)`);
+          continue;
+        }
         const to = legacyCellTarget(f, { design, features });
         if (to) {
           ctx.move(`${d}/${f}`, `${d}/${to}`);
@@ -779,7 +787,7 @@ export interface KbV6Migration {
  * planned against the folder as it is, so later steps' plans are approximate). Tests: `_crashAfter` stops as a
  * crash would after that many moves / writes.
  */
-export function migrateKbV6(kb: string, opts: { dryRun?: boolean; now?: string; by?: string; steps?: V6Step[]; _crashAfter?: number } = {}): KbV6Migration {
+function migrateKbV6In(kb: string, opts: { dryRun?: boolean; now?: string; by?: string; steps?: V6Step[]; _crashAfter?: number } = {}): KbV6Migration {
   const cfgPath = join(kb, KB_CONFIG_PATH);
   const cfg = readJson<Record<string, unknown>>(cfgPath);
   const from = Number(cfg?.kbSchemaVersion ?? 1);
@@ -815,4 +823,9 @@ export function migrateKbV6(kb: string, opts: { dryRun?: boolean; now?: string; 
   const steps = [...new Set([...had, ...todo.map((t) => t.id)])];
   writeAtomic(cfgPath, json({ ...cur, kbSchemaVersion: Math.max(Number(cur.kbSchemaVersion ?? 1), out.to), kbV6Steps: steps }));
   return { ...out, record };
+}
+
+/** Held to its folder: a path a file made up can't lead out of it (confined-fs.ts). */
+export function migrateKbV6(...a: Parameters<typeof migrateKbV6In>): ReturnType<typeof migrateKbV6In> {
+  return inFolder(a[0], () => migrateKbV6In(...a));
 }

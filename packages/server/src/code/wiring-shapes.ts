@@ -47,24 +47,31 @@ export function jsonProblem(e: unknown): string {
 
 const folders = (dir: string) => (existsSync(dir) ? readdirSync(dir, { withFileTypes: true }).filter((e) => e.isDirectory()).map((e) => e.name).sort() : []);
 
+/** One cell's shape, by its folder from the knowledge base's top; undefined: it has no connect.json. */
+export function cellShape(kb: string, folder: string, title: string): LibraryShape | undefined {
+  const rel = `${folder}/views/3d`, at = join(kb, folder);
+  if (!existsSync(join(kb, rel, CONNECT_FILE))) return undefined;
+  const text = readPlain(at, ["views", "3d"], CONNECT_FILE, FILE_MAX);
+  if (text === undefined) return undefined;
+  const connect = ConnectSchema.parse(JSON.parse(text)) as Connect;
+  notLinked(join(kb, rel, "derived"));
+  const steps = existsSync(join(kb, rel, "derived")) ? readdirSync(join(kb, rel, "derived"), { withFileTypes: true }).filter((f) => f.isFile() && /\.step$/i.test(f.name)).map((f) => f.name).sort() : [];
+  const id = /^id:\s*["']?([\w.-]{1,200})/m.exec(readPlain(at, [], "README.md", FILE_MAX) ?? "")?.[1];
+  // Without STEP files (a library as committed has none), Niulang builds them from the features when it reads the cell.
+  if (!id) throw new Error("its README names no id");
+  return { connect, shape: { title, files: steps.map((s) => `${rel}/derived/${s}`), cell: id } };
+}
+
 /** The first library cell with a shape for each kind; one that can't be read is said in `notes` and left out. */
 export function libraryShapes(kb: string | undefined, notes: string[]): Map<ShapeKey, LibraryShape> {
   const out = new Map<ShapeKey, LibraryShape>();
   if (!kb) return out;
   for (const lib of folders(join(kb, "libraries"))) for (const cell of folders(join(kb, "libraries", lib))) {
     const kind = (Object.keys(FOLDER) as ShapeKey[]).find((k) => FOLDER[k]!.test(cell));
-    const rel = `libraries/${lib}/${cell}/views/3d`, at = join(kb, "libraries", lib, cell);
-    if (!kind || out.has(kind) || !existsSync(join(kb, rel, CONNECT_FILE))) continue;
+    if (!kind || out.has(kind)) continue;
     try {
-      const text = readPlain(at, ["views", "3d"], CONNECT_FILE, FILE_MAX);
-      if (text === undefined) continue;
-      const connect = ConnectSchema.parse(JSON.parse(text)) as Connect;
-      notLinked(join(kb, rel, "derived"));
-      const steps = existsSync(join(kb, rel, "derived")) ? readdirSync(join(kb, rel, "derived"), { withFileTypes: true }).filter((f) => f.isFile() && /\.step$/i.test(f.name)).map((f) => f.name).sort() : [];
-      const id = /^id:\s*["']?([\w.-]{1,200})/m.exec(readPlain(at, [], "README.md", FILE_MAX) ?? "")?.[1];
-      // Without STEP files (a library as committed has none), Niulang builds them from the features when it reads the cell.
-      if (!id) throw new Error("its README names no id");
-      out.set(kind, { connect, shape: { title: cell, files: steps.map((s) => `${rel}/derived/${s}`), cell: id } });
+      const s = cellShape(kb, `libraries/${lib}/${cell}`, cell);
+      if (s) out.set(kind, s);
     } catch (e) {
       notes.push(`${cell} in the library can't be used, so a plain shape is drawn: ${jsonProblem(e)}`);
     }

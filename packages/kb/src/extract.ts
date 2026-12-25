@@ -9,6 +9,7 @@
  * with the implicit id `path:<path>`, so a folder that has never seen Zhinü
  * can be audited as it is.
  */
+import { FRONT_MATTER } from "./front-matter.ts";
 import { decodeView3d, isView3dFile } from "./view-3d.ts";
 import { KNOWLEDGE_PATH_RE } from "./knowledge-files.ts";
 import { parse as parseYaml } from "yaml";
@@ -184,8 +185,6 @@ function extras(o: Record<string, unknown>): Pick<KbNode, "claims" | "quotes" | 
 }
 
 // ---------------------------------------------------------------- markdown
-
-const FRONT_MATTER = /^---[ \t]*\r?\n([\s\S]*?)\r?\n(?:---|\.\.\.)[ \t]*(?:\r?\n|$)/;
 
 /** Text with fenced code blocks and inline code removed (links inside code aren't links). */
 function withoutCode(md: string): string {

@@ -704,6 +704,8 @@ export function readSchematic(files: Record<string, string>, maxVersion: number)
   const ids = pageIds(pages.map((p) => String(p.file)));
   for (const p of pages) {
     const file = String(p.file);
+    // As a key it would be what every object inherits from, not a page.
+    if (file === "__proto__") throw new Error("The schematic has a page that can't be read");
     const id = one ? undefined : String(p.id);
     pageOfId.set(id, file);
     const copy = copies.get(one ? ids[file]! : String(p.id));

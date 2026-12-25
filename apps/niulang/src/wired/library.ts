@@ -39,6 +39,7 @@ async function groupOf(p: WiringPart, item: ItemView): Promise<THREE.Group> {
     const step = await loadStep(b.step, b.body.stepHash), faces = stepFaces(step), info = facesInfo(step, faces), g = new THREE.Group();
     const band = bandColour(p, b.body.title), colours = band ? { refs: [], body: band } : b.colours;
     g.name = b.body.id;
+    if (/^(legs|pins)\b/i.test(b.body.title ?? "")) g.userData["leg"] = true;
     for (const m of colours ? paintFaces(step, faces, refFaces(b.refs.filter((r) => !isCornerRef(r)), info), colours) : step.meshes) g.add(meshOf(m));
     return g;
   }));

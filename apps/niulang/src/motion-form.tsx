@@ -105,7 +105,8 @@ export function MotionForm() {
   const joints = view?.joints ?? [], free = joints.filter((j) => !j.closes), balls = (w: What) => w === "motor" || w === "spring" || w === "damper" || w === "limit";
   const usable = free.filter((j) => !(balls(what) && j.kind === "ball"));
   const j = usable.find((x) => x.id === joint) ?? usable[0], u = j ? unitOf(j) : "°", n = j ? effortUnit(j) : "N·mm";
-  const parts = s.model.instances, nameOf = (id: string) => viewOf(s.model!).instances.find((i) => i.id === id)?.alias ?? id;
+  // Named in full: two knobs each have a "Shaft".
+  const parts = viewOf(s.model).instances, nameOf = (id: string) => parts.find((i) => i.id === id)?.alias ?? id;
   const word = (id: string) => joints.find((x) => x.id === id)?.label ?? "a joint that isn't there any more";
   const ju = (id: string) => { const x = joints.find((y) => y.id === id); return x ? { u: unitOf(x), n: effortUnit(x) } : { u: "°", n: "N·mm" }; };
   const box = (k: string, label: string, unit: string, enter: () => void, wide = false, placeholder = "") => (

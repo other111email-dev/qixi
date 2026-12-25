@@ -445,9 +445,9 @@ export function passesFilter(r: Pick<ResolvedFact, "origin" | "level" | "retired
 function verdictLine(p: Provenance | undefined): string {
   if (!p) return "No provenance recorded.";
   const settled = settleVerification(p.verification);
-  if (settled.settledBy === "none") return "Not verified by anyone yet.";
+  if (settled.settledBy === "none") return settled.label === "unverified" ? "Not verified by anyone yet." : `${settled.label[0]!.toUpperCase()}${settled.label.slice(1)}.`;
   // Q0040: the verdict that stands (a person's is final), then what models said.
-  const all = verdictsOf(p.verification);
+  const all = verdictsOf(p.verification).filter((v) => !v.said);
   const last = settled.settledBy === "person" ? [...all].reverse().find((v) => v.kind === "person")! : all.at(-1)!;
   const head = `${settled.label[0]!.toUpperCase()}${settled.label.slice(1)}`;
   return `${head}${last.at ? ` (latest on ${localDay(last.at)})` : ""}${last.quote ? ` ("${last.quote}"${last.recordedBy ? `, recorded from chat by ${last.recordedBy}` : ""})` : ""}${last.note ? `: ${last.note}` : ""}.`;

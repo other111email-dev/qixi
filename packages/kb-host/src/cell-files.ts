@@ -14,9 +14,9 @@
  * "cell") is not touched. Symbolic links are never followed; backups, the index and other tools' folders
  * (`node_modules`, dot-folders) are skipped. The record goes to `_kb/migrations/`. With `dryRun`, nothing is written.
  */
-import { lstatSync, mkdirSync, readdirSync, readFileSync, renameSync, unlinkSync, writeFileSync } from "node:fs";
+import { inFolder, lstatSync, mkdirSync, readFileSync, readdirSync, renameSync, unlinkSync, writeFileSync } from "./confined-fs.ts";
 import { basename, dirname, join } from "node:path";
-import { KB_CONFIG_PATH, OWNERSHIP_PATH } from "@zhinu/kb";
+import { FRONT_MATTER, KB_CONFIG_PATH, OWNERSHIP_PATH } from "@zhinu/kb";
 
 /** The knowledge base version that has cell files (D0467). */
 export const CELL_FILES_KB_VERSION = 4;
@@ -117,7 +117,7 @@ function legacyCellDirs(kb: string): string[] {
  * Only whole tokens match (`item-note`, `my-item.json` are left).
  */
 export function rewriteOwnershipForCells(text: string): string {
-  const m = /^---[ \t]*\r?\n([\s\S]*?)\r?\n(?:---|\.\.\.)[ \t]*(?:\r?\n|$)/.exec(text);
+  const m = FRONT_MATTER.exec(text);
   if (!m) return text;
   const at = m[0].indexOf("\n") + 1;
   return text.slice(0, at) + rewriteRules(m[1]!) + text.slice(at + m[1]!.length);
@@ -180,7 +180,7 @@ function rewriteRules(fm: string): string {
   return out.join("\n");
 }
 
-export function migrateCellFiles(kb: string, opts: { dryRun?: boolean; now?: string; by?: string } = {}): CellFilesMigration {
+function migrateCellFilesIn(kb: string, opts: { dryRun?: boolean; now?: string; by?: string } = {}): CellFilesMigration {
   const cfgPath = join(kb, KB_CONFIG_PATH);
   const cfg = readJson(cfgPath);
   const from = Number((isObj(cfg) ? cfg.kbSchemaVersion : undefined) ?? 1);
@@ -244,4 +244,9 @@ export function migrateCellFiles(kb: string, opts: { dryRun?: boolean; now?: str
   );
   if (from < to) writeAtomic(cfgPath, json({ ...cfg, kbSchemaVersion: to }));
   return { ...result, renamed, record };
+}
+
+/** Held to its folder: a path a file made up can't lead out of it (confined-fs.ts). */
+export function migrateCellFiles(...a: Parameters<typeof migrateCellFilesIn>): ReturnType<typeof migrateCellFilesIn> {
+  return inFolder(a[0], () => migrateCellFilesIn(...a));
 }

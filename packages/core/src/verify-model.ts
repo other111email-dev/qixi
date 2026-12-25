@@ -56,7 +56,7 @@ export function verifyCandidates(project: Project, verifier: string, opts: { tar
       skipped.push({ id: it.id, why: `${verifier} made or last changed it; another model or a person checks it` });
       continue;
     }
-    const mine = verdictsOf(p.verification).filter((v) => v.kind === "model" && v.by === verifier);
+    const mine = verdictsOf(p.verification).filter((v) => v.kind === "model" && v.by === verifier && !v.said);
     if (mine.length && !p.verification.stale) {
       if (wanted?.length) skipped.push({ id: it.id, why: `${verifier} already gave a verdict` });
       continue;

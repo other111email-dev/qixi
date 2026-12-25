@@ -3,7 +3,7 @@
  * the one-time migration of a knowledge base from `products/<item>/` (kbSchemaVersion 1) to
  * `projects/<project>/<item>/` (kbSchemaVersion 2). The names and the grouping rule are portable, in @zhinu/kb.
  */
-import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmdirSync, statSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, inFolder, lstatSync, mkdirSync, readFileSync, readdirSync, renameSync, rmdirSync, statSync, writeFileSync } from "./confined-fs.ts";
 import { dirname, isAbsolute, join, relative, resolve } from "node:path";
 import {
   BACKUPS_DIR,
@@ -250,7 +250,7 @@ function textFiles(kb: string): string[] {
       if (SKIP_KB.has(r)) continue;
       let st;
       try {
-        st = statSync(join(kb, r));
+        st = lstatSync(join(kb, r)); // a linked folder isn't followed
       } catch {
         continue;
       }
@@ -288,7 +288,7 @@ export interface ProjectsMigration {
  * Idempotent: a migrated knowledge base is left alone; items that appear in products/ later (written by older code)
  * are moved in the same way. With `dryRun`, nothing is written and the plan is returned.
  */
-export function migrateToProjects(kb: string, opts: { dryRun?: boolean; now?: string; by?: string } = {}): ProjectsMigration {
+function migrateToProjectsIn(kb: string, opts: { dryRun?: boolean; now?: string; by?: string } = {}): ProjectsMigration {
   const cfgPath = join(kb, KB_CONFIG_PATH);
   const cfg = readJson<{ kbSchemaVersion?: number } & Record<string, unknown>>(cfgPath);
   const from = Number(cfg?.kbSchemaVersion ?? 1);
@@ -387,4 +387,9 @@ export function migrateToProjects(kb: string, opts: { dryRun?: boolean; now?: st
   writeFileSync(join(kb, record), json({ kind: "migration", migration: "projects", decision: "D0364", from, to, at: now, by, projects: report.projects, moved: report.moved, rewritten: report.rewritten, backup: report.backup }));
   report.record = record;
   return report;
+}
+
+/** Held to its folder: a path a file made up can't lead out of it (confined-fs.ts). */
+export function migrateToProjects(...a: Parameters<typeof migrateToProjectsIn>): ReturnType<typeof migrateToProjectsIn> {
+  return inFolder(a[0], () => migrateToProjectsIn(...a));
 }

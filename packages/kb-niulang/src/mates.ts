@@ -84,7 +84,7 @@ export function mateHandlers(ctx: MateContext): MateHandlers {
     const mates = [...data.mates.values()].filter((m) => m.item === owner).map((m) => m.value).sort((a, b) => a.id.localeCompare(b.id));
     const asm = data.assemblies.get(owner)!;
     const top = strip(v), nested = await ctx.nested(top);
-    return { v, top, nested, view: nested.view, mates, ...solvable(nested, mates), asmFile: asm.file, asm: asm.value, limits: readDriveLimits(ctx.root, v._dir) };
+    return { v, top, nested, view: nested.view, mates, ...solvable(nested, mates), asmFile: asm.file, asm: asm.value, limits: { ...nested.limits, ...readDriveLimits(ctx.root, v._dir) } };
   }
   type Loaded = Awaited<ReturnType<typeof load>>;
 

@@ -10,16 +10,17 @@
  *
  * Prototype. The stand-ins' sizes are for show; the hole grid is 2.54 mm and the Uno's sockets are where the board has them.
  */
-import { boardFacts, type BoardId, boardOfPart, boardTitle, buzzerPins, type Connect, firmwarePins, isBuzzer, isServo, type NetlistResult, PLUGGED_BOARDS, potStart, servoData, servoPins, servoStart, type Project, sheetInstances, type Wiring, type WiringKind, type WiringPart } from "@zhinu/core";
+import { boardFacts, type BoardId, boardOfPart, boardTitle, buzzerPins, type Connect, firmwarePins, isBuzzer, isServo, type NetlistResult, placePoint, PLUGGED_BOARDS, potStart, servoData, servoPins, servoStart, type Project, sheetInstances, holeStrip, standsInHoles, type Wiring, WiredNets, type WiringKind, type WiringPart } from "@zhinu/core";
 import { aboveGround, isGround, type Level, type Voltages, voltages } from "./wiring-volts.ts";
 
+export { placePoint };
 export const PITCH = 2.54;
 export const BREADBOARD = "BB1";
 /** The breadboard's top face above the table (mm). */
 const TOP = 8.5;
 const LOWER = "abcde", UPPER = "fghij";
 type V3 = [number, number, number];
-const UP: V3 = [0, 0, 1];
+const UP: V3 = [0, 0, 1], DOWN: V3 = [0, 0, -1];
 
 // ---------- Connection points of the stand-ins ----------
 
@@ -64,16 +65,17 @@ const joinedOn = (p: WiringPart): readonly string[][] => (p.kind === "board" ? b
 
 /** `n` legs in a row along x, `span` steps apart, the origin midway. */
 const legs = (n: number, span: number): Connect["points"] =>
-  Object.fromEntries(Array.from({ length: n }, (_, i) => [String(i + 1), { at: [(i - (n - 1) / 2) * span * PITCH, 0, 0] as V3, out: UP }]));
+  Object.fromEntries(Array.from({ length: n }, (_, i) => [String(i + 1), { at: [(i - (n - 1) / 2) * span * PITCH, 0, 0] as V3, out: DOWN }]));
 
 /**
- * A servo stands beside the breadboard; wires go to the plug at the end of its cable. The frame of the library's
+ * A servo stands beside the breadboard; wires go into the open end of the plug on its cable, level, as a jumper does. The frame of the library's
  * Servo-standard (scripts/hobby-parts), so either has its shaft and plug at the same place.
  */
 export function servoConnect(): Connect {
+  const LEVEL: V3 = [1, 0, 0];
   return {
     schemaVersion: 1,
-    points: { PWM: { at: [62, 9.5 + PITCH, 2.6], out: UP }, "+": { at: [62, 9.5, 2.6], out: UP }, "-": { at: [62, 9.5 - PITCH, 2.6], out: UP } },
+    points: { PWM: { at: [70, 9.5 + PITCH, 1.3], out: LEVEL }, "+": { at: [70, 9.5, 1.3], out: LEVEL }, "-": { at: [70, 9.5 - PITCH, 1.3], out: LEVEL } },
     moving: [{ body: "arm", kind: "turn", origin: [37.9, 9.5, 40], axis: UP, from: 0, to: 180 }],
   };
 }
@@ -97,8 +99,8 @@ export function standInConnect(kind: WiringKind, pins: number): Connect {
     const n = Math.ceil(pins / 2), points: Connect["points"] = {};
     for (let i = 0; i < n; i++) {
       const x = (i - (n - 1) / 2) * PITCH;
-      points[String(i + 1)] = { at: [x, -1.5 * PITCH, 0], out: UP };
-      points[String(2 * n - i)] = { at: [x, 1.5 * PITCH, 0], out: UP };
+      points[String(i + 1)] = { at: [x, -1.5 * PITCH, 0], out: DOWN };
+      points[String(2 * n - i)] = { at: [x, 1.5 * PITCH, 0], out: DOWN };
     }
     return { schemaVersion: 1, points };
   }
@@ -139,7 +141,7 @@ export function wiringParts(project: Project, netlist: NetlistResult): { parts: 
   const netOf = new Map<string, string>();
   // A pin on a net of its own is not wired.
   for (const n of netlist.nets) if (n.nodes.length > 1) for (const p of n.nodes) netOf.set(`${p.ref}.${p.pin}`, n.name);
-  const found = new Map<string, { lib: string; value?: string; symbol: { uuid: string; path: string }; start: number; arm: number; colour?: string; pins: Map<string, string>; names: (string | undefined)[]; /** Its symbol's units that are on a sheet, and each pin's. */ units: Set<number>; unitOf: Map<string, number> }>();
+  const found = new Map<string, { lib: string; value?: string; symbol: { uuid: string; path: string }; start: number; arm: number; colour?: string; pins: Map<string, string>; names: (string | undefined)[]; /** Its symbol's units that are on a sheet, and each pin's. */ units: Set<number>; unitOf: Map<string, number>; /** Its symbols on the sheets, by unit. */ symbols: { uuid: string; path: string; unit: number }[] }>();
   /** Nets with a supply symbol on them: something not drawn here feeds them. */
   const fed = new Set<string>();
   for (const inst of sheetInstances(project)) {
@@ -148,8 +150,10 @@ export function wiringParts(project: Project, netlist: NetlistResult): { parts: 
       const ref = s.annotations.find((a) => a.path === inst.path)?.reference, lib = doc!.libSymbols[s.libId];
       if (lib && ref?.startsWith("#")) for (const p of lib.pins) fed.add(netlist.itemNets?.get(`${inst.path}|${s.uuid}|${p.number}`) ?? s.fields["Value"] ?? "");
       if (!ref || ref.startsWith("#") || !lib) continue;
-      const f = found.get(ref) ?? { lib: s.libId, ...(s.fields["Value"] ? { value: s.fields["Value"] } : {}), symbol: { uuid: s.uuid, path: inst.path }, start: potStart(s.fields), arm: servoStart(servoData(s.fields).data), ...(ledColour(s.fields) ? { colour: ledColour(s.fields)! } : {}), pins: new Map<string, string>(), names: [s.libId.split(":").pop(), s.fields["Value"], lib.fields["Value"]], units: new Set<number>(), unitOf: new Map<string, number>() };
-      f.units.add(s.annotations.find((a) => a.path === inst.path)?.unit ?? s.unit ?? 1);
+      const f = found.get(ref) ?? { lib: s.libId, ...(s.fields["Value"] ? { value: s.fields["Value"] } : {}), symbol: { uuid: s.uuid, path: inst.path }, start: potStart(s.fields), arm: servoStart(servoData(s.fields).data), ...(ledColour(s.fields) ? { colour: ledColour(s.fields)! } : {}), pins: new Map<string, string>(), names: [s.libId.split(":").pop(), s.fields["Value"], lib.fields["Value"]], units: new Set<number>(), unitOf: new Map<string, number>(), symbols: [] };
+      const unit = s.annotations.find((a) => a.path === inst.path)?.unit ?? s.unit ?? 1;
+      f.units.add(unit);
+      f.symbols.push({ uuid: s.uuid, path: inst.path, unit });
       for (const p of lib.pins) { f.pins.set(p.number, plain(p.name)); f.unitOf.set(p.number, p.unit ?? 0); }
       found.set(ref, f);
     }
@@ -167,7 +171,8 @@ export function wiringParts(project: Project, netlist: NetlistResult): { parts: 
   for (const { ref, f, board } of [...byRef.filter((x) => x.board), ...byRef.filter((x) => !x.board && !isCap(x)), ...byRef.filter(isCap)]) {
     const list = [...f.pins].map(([number, name]) => ({ number, name }));
     if (!list.length) continue;
-    const base = { ref, ...(f.value ? { value: f.value } : {}), symbol: f.symbol };
+    const units = f.symbols.length < 2 ? undefined : f.symbols.map((u) => ({ uuid: u.uuid, path: u.path, pins: [...f.unitOf].filter(([, of]) => of === u.unit || of === 0).map(([n]) => n) }));
+    const base = { ref, ...(f.value ? { value: f.value } : {}), symbol: f.symbol, ...(units ? { units } : {}) };
     const net = (number: string) => { const n = netOf.get(`${ref}.${number}`); return n === undefined ? {} : { net: n }; };
     const out = (why: string) => void left.push(`${ref}: ${why}`);
     if (board) {
@@ -315,13 +320,9 @@ const RED = "#c8402f", BLACK = "#2a2b30";
 /** 3.3 V, on a rail or not: never the red of 5 V. */
 export const PINK = "#d94f8e";
 
+/** From one servo beside the breadboard to the next (mm). */
+const BESIDE = 100;
 const isFive = (net: string) => /^\/?(\+?5V|VCC|VDD)$/i.test(net);
-
-/** Where a point of a placed part is on the table (the part's turn about z, then its place). */
-export function placePoint(at: readonly number[], turn: number, p: readonly number[]): V3 {
-  const a = (turn * Math.PI) / 180, c = Math.cos(a), s = Math.sin(a);
-  return [at[0]! + p[0]! * c - p[1]! * s, at[1]! + p[0]! * s + p[1]! * c, at[2]! + p[2]!];
-}
 
 export interface LaidOut { wiring: Wiring; breadboard: WiringPart; notes: string[] }
 
@@ -492,7 +493,8 @@ export function layOut(parts: WiringPart[], board: (columns: number) => Connect 
 
     // Behind the breadboard, turned round: the plug towards the Uno, and the arm's half circle towards the viewer.
     const behind = Math.max(...Object.values(connect.points).map((q) => q.at[1])) + 4;
-    beside.forEach((p, i) => wiring.parts.push({ ref: p.ref, at: [at[0] + 72 + i * 80, at[1] + behind + 34, 0], turn: 180 }));
+    // Room between two for the jumpers that go level into a plug's open end, and their bend.
+    beside.forEach((p, i) => wiring.parts.push({ ref: p.ref, at: [at[0] + 72 + i * BESIDE, at[1] + behind + 34, 0], turn: 180 }));
 
     // Wires. Each hole and each socket takes one.
     type End = { ref: string; point: string };
@@ -553,7 +555,7 @@ export function layOut(parts: WiringPart[], board: (columns: number) => Connect 
         const h = holeOf(k);
         wire(net, hole(h), h === undefined ? undefined : hole(railHole(sign, k[0] === "U", connect.points[h]!.at[0])));
       }
-      for (const [i, l] of leads.entries()) wire(net, l, hole(railHole(sign, true, 10 + i * 80)));
+      for (const [i, l] of leads.entries()) wire(net, l, hole(railHole(sign, true, 10 + i * BESIDE)));
     }
     for (const net of new Set([...strips.map(([, n]) => n), ...nets])) {
       if (rail(net)) continue;
@@ -583,14 +585,6 @@ export function layOut(parts: WiringPart[], board: (columns: number) => Connect 
 
 // ---------- Read back as nets ----------
 
-/** The breadboard's joined holes: a column's front five, its back five, a whole rail. */
-const stripOf = (hole: string): string => {
-  const m = /^(j?[+-]|[a-j])(\d+)$/.exec(hole);
-  if (!m) return hole;
-  if (/[+-]$/.test(m[1]!)) return m[1]!;
-  return `${m[1]! <= "e" ? "L" : "U"}${m[2]}`;
-};
-
 /** An arrangement read back: how it isn't the schematic's circuit, in plain words, and the schematic's net on each wire. */
 function readBack(w: Wiring, parts: WiringPart[]): { differs: string[]; nets: (string | undefined)[] } {
   const parent = new Map<string, string>();
@@ -601,7 +595,7 @@ function readBack(w: Wiring, parts: WiringPart[]): { differs: string[]; nets: (s
   const holes: { key: string; hole: string; at: V3 }[] = [];
   for (const p of w.parts) {
     const i = byRef.get(p.ref);
-    if (i?.kind === "breadboard") for (const [n, q] of Object.entries(i.connect.points)) holes.push({ key: `${p.ref}|${stripOf(n)}`, hole: `${p.ref} ${n}`, at: placePoint(p.at, p.turn, q.at) });
+    if (i?.kind === "breadboard") for (const [n, q] of Object.entries(i.connect.points)) holes.push({ key: `${p.ref}|${holeStrip(n)}`, hole: `${p.ref} ${n}`, at: placePoint(p.at, p.turn, q.at) });
   }
   /** A part's own copper: which of its points are one, whatever is wired to them. */
   const copperOf = (i: WiringPart, point: string) => {
@@ -610,7 +604,7 @@ function readBack(w: Wiring, parts: WiringPart[]): { differs: string[]; nets: (s
     // Two names of one place (a buzzer's "1" and "+") are one leg.
     return `${i.ref}|${(at && Object.entries(i.connect.points).find(([, q]) => q.at.every((v, k) => v === at[k]))?.[0]) ?? point}`;
   };
-  const end = (e: { ref: string; point: string }) => { const i = byRef.get(e.ref); return !i ? `${e.ref}|${e.point}` : i.kind === "breadboard" ? `${e.ref}|${stripOf(e.point)}` : copperOf(i, e.point); };
+  const end = (e: { ref: string; point: string }) => { const i = byRef.get(e.ref); return !i ? `${e.ref}|${e.point}` : i.kind === "breadboard" ? `${e.ref}|${holeStrip(e.point)}` : copperOf(i, e.point); };
   /** What is in each hole and socket: one leg or one wire's end. */
   const inside = new Map<string, string>();
   const put = (hole: string, what: string) => {
@@ -667,6 +661,8 @@ function readBack(w: Wiring, parts: WiringPart[]): { differs: string[]; nets: (s
     for (const e of [x.from, x.to]) {
       const i = byRef.get(e.ref);
       if (!i?.connect.points[e.point] || !placed.has(e.ref)) { out.push(`A wire of ${x.net} ends at ${e.ref} ${e.point}, which isn't there`); continue; }
+      // Wires go into holes, sockets and plugs. A leg is in its hole already: a wire for it goes to another hole of its row.
+      if (standsInHoles(i)) { out.push(`A wire of ${x.net} ends at ${e.ref}'s leg ${e.point}, where nothing takes a wire`); continue; }
       put(`${e.ref} ${e.point}`, `wire ${n + 1} (${x.net})`);
       if (i.kind === "breadboard") {
         const h = holes.find((k) => k.hole === `${e.ref} ${e.point}`)!;
@@ -699,4 +695,45 @@ export const checkWiring = (w: Wiring, parts: WiringPart[]): string[] => readBac
 export function renamed(w: Wiring, parts: WiringPart[]): Wiring {
   const { nets } = readBack(w, parts);
   return nets.every((n, i) => n === undefined || n === w.wires[i]!.net) ? w : { ...w, wires: w.wires.map((x, i) => ({ ...x, net: nets[i] ?? x.net })) };
+}
+
+const listed = (all: string[], most = 24) => (all.length ? `${all.slice(0, most).join(", ")}${all.length > most ? ` and ${all.length - most} more` : ""}` : "none");
+/**
+ * Wires of an arrangement someone wrote that end where no wire can go, or on another net than they say, and in each answer
+ * the points there are: a hole of a breadboard, a socket of a board, a contact of a cable's plug.
+ */
+export function wrongEnds(w: Wiring, parts: WiringPart[]): string[] {
+  const nets = new WiredNets({ wiring: { ...w, wires: [] }, parts }), out: string[] = [], byRef = new Map(parts.map((p) => [p.ref, p])), placed = new Set(w.parts.map((p) => p.ref));
+  const taken = new Set(w.wires.flatMap((x) => [x.from, x.to].map((e) => `${e.ref} ${e.point}`)));
+  /** Where a wire of this net can go: the sockets and plugs it is on, and the free holes of the rows its legs stand in. */
+  const where = (net: string) => listed([
+    ...parts.filter((p) => placed.has(p.ref) && p.kind !== "breadboard" && !standsInHoles(p)).flatMap((p) => p.pins.filter((q) => q.net === net && q.point).map((q) => `${p.ref} ${q.point}`)),
+    ...nets.holesOn(net).filter((h) => !nets.hole(h.ref, h.point).leg && !taken.has(`${h.ref} ${h.point}`)).map((h) => `${h.ref} ${h.point}`),
+  ]);
+  const { nets: joined } = readBack(w, parts);
+  const known = new Set(parts.flatMap((p) => p.pins.flatMap((q) => (q.net === undefined ? [] : [q.net]))));
+  /** What stands or ends in each row of holes: the legs, and the wires' ends. */
+  const inRow = new Map<string, number>(), row = (e: { ref: string; point: string }) => `${e.ref} ${holeStrip(e.point)}`, add = (e: { ref: string; point: string } | undefined) => { if (e) inRow.set(row(e), (inRow.get(row(e)) ?? 0) + 1); };
+  for (const p of parts) if (placed.has(p.ref) && p.kind !== "breadboard") for (const { point } of nets.pointsOf(p.ref)) add(nets.holeOf(p.ref, point));
+  for (const x of w.wires) for (const e of [x.from, x.to]) if (byRef.get(e.ref)?.kind === "breadboard") add(e);
+  w.wires.forEach((x, n) => {
+    const wire = `Wire ${n + 1} (${x.net})`;
+    if (!known.has(x.net)) { out.push(`${wire}: the schematic has no net ${x.net}; it has ${listed([...known])}`); return; }
+    let real = true;
+    for (const e of [x.from, x.to]) {
+      const p = byRef.get(e.ref), at = `${wire} ends at ${e.ref} ${e.point}`;
+      if (!p || !placed.has(e.ref)) out.push(`${at}, and there is no ${e.ref} here; there are ${listed([...placed])}`);
+      else if (standsInHoles(p)) out.push(`${at}, a leg: a wire goes into a hole, a socket or a plug. For ${x.net} these are free or its own: ${where(x.net)}`);
+      else if (!p.connect.points[e.point]) out.push(`${at}, which isn't there. ${p.kind === "breadboard" ? `${e.ref}'s holes are a to j with a column's number (a1), and the rails + and - in front, j+ and j- behind (+1, j-1)` : `${e.ref} has ${listed(Object.keys(p.connect.points), 40)}`}`);
+      else {
+        const has = p.kind === "breadboard" ? undefined : nets.pinAt(e.ref, e.point).pin;
+        if (p.kind === "breadboard" && inRow.get(row(e)) === 1) { out.push(`${at}, a row with nothing else in it. For ${x.net} these are free or its own: ${where(x.net)}`); real = false; }
+        if (p.kind === "breadboard" || has?.net === x.net) continue;
+        out.push(`${at}, which is ${has?.net === undefined ? "on no net" : `on ${has.net}`}. For ${x.net} these are free or its own: ${where(x.net)}`);
+      }
+      real = false;
+    }
+    if (real && joined[n] !== x.net) out.push(`${wire} goes from ${x.from.ref} ${x.from.point} to ${x.to.ref} ${x.to.point}, which ${joined[n] === undefined ? "joins nothing of it" : `is ${joined[n]}`}. For ${x.net} these are free or its own: ${where(x.net)}`);
+  });
+  return out;
 }

@@ -17,6 +17,7 @@ import { cellOfDesignDir } from "@zhinu/kb";
 import { migrateCellFiles, migrateChatIndexV4, migrateChatLayout, migrateKbV6, migrateKbV7, migrateKbV8, migrateKbV9, migrateKbV10, migrateKbV11, migrateKbV12, migrateKbV13, migrateKbV14, migrateKbV15, migrateKbV16, migrateKbV17, migrateKbV18, migrateKbV19, migrateKbV20, migrateKbV21, migrateRootLayout, migrateToProjects } from "@zhinu/kb-host";
 import { installLayoutFootprintSource } from "./layout-store.ts";
 import { migrateLibraryFolders, migrationLine } from "./library-migrate.ts";
+import { undoSwap } from "./project-copy/swap.ts";
 import type { SecretBox } from "./parts/keys.ts";
 import { Gate } from "./access/gate.ts";
 import { Limits } from "./access/limits.ts";
@@ -76,6 +77,13 @@ export function attachSession(http: Server, roots: DesignRoots, opts: HostOption
     return d ? { name: d.root.replace(/\.kicad_sch$/, "").split("/").pop()!, from: join(d.dir, d.root) } : undefined;
   });
   for (const m of moved) console.log(`Zhinü: moved saved design ${m}`);
+  // A project file that was being taken in when the server stopped: undone, before anything reads the folder (Qixi Q0063).
+  try {
+    const undone = undoSwap(workspace);
+    if (undone) console.log(`Zhinü: ${undone}`);
+  } catch (e) {
+    console.error(`Zhinü: a project file was being taken in when Qixi stopped, and undoing it failed: ${(e as Error).message}`);
+  }
   // The workspace becomes a knowledge base, once (D0108); originals kept in .zhinu-before-kb/.
   try {
     for (const m of migrateToKb(workspace)) console.log(`Zhinü: knowledge base layout: ${m}`);

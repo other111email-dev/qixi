@@ -368,7 +368,7 @@ export function clashHandlers(ctx: ClashContext): ClashHandlers {
         } else target = { instance: p.instance!, ...(p.motion !== undefined ? { motion: p.motion } : {}) };
         // From / to: given, else the joint's stored limits (Niulang D0119), else the drive's defaults.
         const probe = makeDriver(view, mates, target);
-        const stored = readDriveLimits(ctx.root, v._dir)[infoKey(probe.info)];
+        const stored = readDriveLimits(ctx.root, v._dir)[infoKey(probe.info)] ?? nested.limits[infoKey(probe.info)];
         const drive = jointDriver(view, mates, target, stored);
         const from = p.from ?? drive.info.min, to = p.to ?? drive.info.max;
         const n = Math.max(2, Math.min(1000, Math.round(p.count ?? 31)));

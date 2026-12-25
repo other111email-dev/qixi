@@ -12,3 +12,4 @@ export * from "./evals.ts";
 export * from "./answer-check.ts";
 export { STEP_CARD_RE, stepCardTag } from "./step-tools.ts";
 export { DRAFTING_RULES, DRAFTING_RULES_SHORT, SCHEMATIC_DRAWING_GUIDE } from "./drawing-guide.ts";
+export { planText } from "./project-copy-tools.ts";

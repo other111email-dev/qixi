@@ -19,7 +19,7 @@
  * a knowledge base has had is in `kb.json` (`kbV12Steps`); the version is bumped last; the log is
  * `_kb/local/migrations/kb-v12-<time>.json`. Idempotent: a second run finds nothing to do.
  */
-import { lstatSync, mkdirSync, readdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { inFolder, lstatSync, mkdirSync, readFileSync, readdirSync, renameSync, writeFileSync } from "./confined-fs.ts";
 import { basename, dirname, join } from "node:path";
 import { aboutOfAnchor, type ChatCell, cellInkFileName, cellInkSpace, cellInkText, chatInkFileName, commentNode, type Comment, isCellInk, isChatCellItem, type Overlay, parseCellInk } from "@zhinu/core";
 import { CHAT_INK_DIR, DATASHEET_VIEW_KB_VERSION, INK_COMMENTS_KB_VERSION, KB_BACKUPS_DIR, KB_CONFIG_PATH, KB_MIGRATIONS_DIR, PROJECTS_DIR, readKnowledgeFile, writeKnowledgeFile, type KnowledgeNode } from "@zhinu/kb";
@@ -255,7 +255,7 @@ export interface KbV12Migration {
  * Bring a knowledge base at kbSchemaVersion 11 to 12 (see the top of this file). `dryRun`: the plan only. Tests:
  * `_crashAfter` stops as a crash would after that many moves / writes.
  */
-export function migrateKbV12(kb: string, opts: { dryRun?: boolean; now?: string; by?: string; steps?: V12Step[]; _crashAfter?: number } = {}): KbV12Migration {
+function migrateKbV12In(kb: string, opts: { dryRun?: boolean; now?: string; by?: string; steps?: V12Step[]; _crashAfter?: number } = {}): KbV12Migration {
   const cfgPath = join(kb, KB_CONFIG_PATH);
   const cfg = readJson<Record<string, unknown>>(cfgPath);
   const from = Number(cfg?.kbSchemaVersion ?? 1);
@@ -289,4 +289,9 @@ export function migrateKbV12(kb: string, opts: { dryRun?: boolean; now?: string;
   const steps = [...new Set([...had, ...todo.map((t) => t.id)])];
   writeAtomic(cfgPath, json({ ...cur, kbSchemaVersion: Math.max(Number(cur.kbSchemaVersion ?? 1), out.to), kbV12Steps: steps }));
   return { ...out, record };
+}
+
+/** Held to its folder: a path a file made up can't lead out of it (confined-fs.ts). */
+export function migrateKbV12(...a: Parameters<typeof migrateKbV12In>): ReturnType<typeof migrateKbV12In> {
+  return inFolder(a[0], () => migrateKbV12In(...a));
 }

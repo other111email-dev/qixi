@@ -7,7 +7,7 @@
  */
 import { execFileSync } from "node:child_process";
 import { randomInt } from "node:crypto";
-import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, renameSync, writeFileSync } from "./confined-fs.ts";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import {
   appendHistory, diffKnowledge, historyMonthFile, isKnowledgePath, JSONL_FORMATS, readHistory, readKnowledgeFile, QIXI_MERGE_FILES, isCanonicalJsonl, jsonlConflicts, jsonlSpecFor, KB_GITATTRIBUTES_LINES, mergeGitattributes, mergeHistory, mergeJsonl, readJsonl, resolveJsonlConflict, writeJsonl,

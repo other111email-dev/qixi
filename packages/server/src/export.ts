@@ -62,7 +62,7 @@ export function kicadFootprintReader(dir = kicadFootprintDir()): ((libId: string
   if (!dir) return undefined;
   return (libId) => {
     const i = libId.indexOf(":");
-    if (i <= 0) return undefined;
+    if (i <= 0 || /[/\\]/.test(libId)) return undefined; // names, never a path
     const file = join(dir, `${libId.slice(0, i)}.pretty`, `${libId.slice(i + 1)}.kicad_mod`);
     return existsSync(file) ? readFileSync(file, "utf8") : undefined;
   };

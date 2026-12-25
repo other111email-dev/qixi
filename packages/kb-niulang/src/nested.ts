@@ -12,7 +12,7 @@
  *    their own mates leave free take theirs, and those mates are solved from there, so a sub-assembly changed since then
  *    still holds together (its own places are used when it can't).
  */
-import { type Assembly, type AssemblyView, compose, couplingNow, flexibleParts, inverse, type Mate, type MateDraftWithId, type NestedMate, resolveMate, solveMates, type Transform } from "@niulang/core";
+import { type Assembly, type AssemblyView, compose, couplingNow, flexibleParts, inverse, makeDriver, type Mate, type MateDraftWithId, type NestedMate, resolveMate, solveMates, type Transform } from "@niulang/core";
 
 type Inst = AssemblyView["instances"][number];
 
@@ -23,15 +23,23 @@ export interface Nested {
   mates: NestedMate[];
   /** Where each part inside stands in its sub-assembly by its own cell (for `poses`: only what differs is kept). */
   own: Record<string, Transform>;
+  /**
+   * The drive limits its sub-assemblies' cells keep (0119; a potentiometer's end stops), by the joint's key from here. A free
+   * movement's count from where its part stands *here*, as this assembly's own do. What is stored here itself goes first.
+   */
+  limits: Limits;
   depth: number;
   problems: string[];
 }
+type Limits = Record<string, { min: number; max: number }>;
 
 export interface NestedContext {
   /** A cell's assembly view, as its own (its instances only). */
   sub(item: string): Promise<AssemblyView>;
   /** The mates a cell's assembly keeps (its own file's). */
   mates(item: string): Promise<Mate[]>;
+  /** The drive limits a cell's assembly keeps; left out: not asked for (opening doesn't need them). */
+  limits?(item: string): Promise<Limits>;
 }
 
 const same = (a: Transform, b: Transform) => a.translate.every((x, k) => Math.abs(x - b.translate[k]!) < 1e-9) && a.rotate.every((x, k) => Math.abs(x - b.rotate[k]!) < 1e-12);
@@ -41,6 +49,7 @@ const poseMap = (asm: Pick<Assembly, "instances"> | undefined, id: string): Reco
 export async function nestedAssembly(ctx: NestedContext, top: AssemblyView, opts: { longNames?: boolean } = {}): Promise<Nested> {
   const instances: Inst[] = [], mates: NestedMate[] = [], problems: string[] = [];
   const own: Record<string, Transform> = {}, poses: Record<string, Transform> = {};
+  const kept: { key: string; l: { min: number; max: number }; free?: { id: string; motion: number; from: Transform | undefined } }[] = [];
   let depth = 1;
   const follow = async (list: readonly Inst[], asm: Pick<Assembly, "instances"> | undefined, into: Inst | undefined, chain: readonly string[], level: number, given: Record<string, Transform>) => {
     depth = Math.max(depth, level);
@@ -72,6 +81,12 @@ export async function nestedAssembly(ctx: NestedContext, top: AssemblyView, opts
       // The outer assembly's poses say more than the inner one's.
       const inner = { ...poseMap(asm, i0.id), ...Object.fromEntries(Object.entries(given).flatMap(([k, t]) => (k.startsWith(`${i0.id}/`) ? [[k.slice(i0.id.length + 1), t]] : []))) };
       await follow(sub.instances, sub.assembly, i, [...chain, cell.id], level + 1, inner);
+      for (const [key, l] of Object.entries((await ctx.limits?.(cell.id)) ?? {})) {
+        const [, mate] = /^mate:(.*)$/.exec(key) ?? [], [, part, k] = /^free:(.*):(\d+)$/.exec(key) ?? [];
+        if (mate !== undefined) kept.push({ key: `mate:${i.id}/${mate}`, l });
+        // Its 0 is where the part stands in the cell that keeps the limits.
+        else if (part !== undefined) { const [first, ...rest] = part.split("/"); kept.push({ key: `free:${i.id}/${part}:${k}`, l, free: { id: `${i.id}/${part}`, motion: Number(k), from: rest.length ? poseMap(sub.assembly, first!)[rest.join("/")] : undefined } }); }
+      }
       for (const m of await ctx.mates(cell.id)) {
         if (m.state !== "kept" || m.suppressed) continue;
         const end = (e: Mate["a"]) => ({ ...e, instance: `${i.id}/${e.instance}` });
@@ -94,8 +109,8 @@ export async function nestedAssembly(ctx: NestedContext, top: AssemblyView, opts
       return false;
     }
   });
-  const out: Nested = { view: plain, mates: usable, own, depth, problems };
-  if (!Object.keys(poses).length) return out;
+  const done = (view: AssemblyView): Nested => ({ view, mates: usable, own, limits: limitsHere(view, usable, own, kept, problems), depth, problems });
+  if (!Object.keys(poses).length) return done(plain);
   const flex = flexibleParts(plain, usable);
   const places = new Map<string, Transform>();
   const posed: AssemblyView = {
@@ -107,8 +122,27 @@ export async function nestedAssembly(ctx: NestedContext, top: AssemblyView, opts
     }),
   };
   const s = solveMates(posed, usable, { flex });
-  if (s.checks.some((c) => !c.holds)) return out;
-  return { ...out, view: { ...posed, instances: posed.instances.map((i) => (s.moved.some((m) => m.instance === i.id) || i.in ? { ...i, transform: s.transforms[i.id]! } : i)) } };
+  if (s.checks.some((c) => !c.holds)) return done(plain);
+  return done({ ...posed, instances: posed.instances.map((i) => (s.moved.some((m) => m.instance === i.id) || i.in ? { ...i, transform: s.transforms[i.id]! } : i)) });
+}
+
+/** The limits the cells inside keep, counted from where the parts stand here (a knob left half turned has less way to go). */
+function limitsHere(view: AssemblyView, mates: readonly NestedMate[], own: Record<string, Transform>, kept: readonly { key: string; l: { min: number; max: number }; free?: { id: string; motion: number; from: Transform | undefined } }[], problems: string[]): Limits {
+  const out: Limits = {}, places: Record<string, Transform> = Object.fromEntries(view.instances.map((i) => [i.id, i.transform]));
+  for (const { key, l, free } of kept) {
+    if (out[key]) continue; // the assembly nearer the top says more
+    const i = free && view.instances.find((x) => x.id === free.id);
+    if (free && !i) continue; // the part is gone from its assembly
+    const from = free && compose(places[i!.in!]!, free.from ?? own[free.id]!);
+    if (!from || same(from, places[free.id]!)) { out[key] = l; continue; }
+    try {
+      const d = makeDriver({ ...view, instances: view.instances.map((x) => (x.id === free.id ? { ...x, transform: from } : x)) }, mates, { instance: free.id, motion: free.motion });
+      const v = d.read(places), turns = d.info.unit === "°" ? [0, 360, -360] : [0];
+      const now = turns.map((t) => v + t).find((x) => x >= l.min - 1e-6 && x <= l.max + 1e-6) ?? v;
+      out[key] = { min: l.min - now, max: l.max - now };
+    } catch (e) { problems.push(`the drive limits of ${i!.alias} aren't used here: ${(e as Error).message}`); }
+  }
+  return out;
 }
 
 /** The assembly's own instances with solved places written in: `transform` at the top, `poses` for what moved inside. */

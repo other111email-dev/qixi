@@ -29,8 +29,13 @@ export interface FinderAction {
   title?: string;
   /** Listed under "Examples" (Q0062), after the actions; give them last. */
   example?: boolean;
+  /** These are still being read: "Loading…" stands in their place, and nothing says yet that no cell matches. */
+  waiting?: boolean;
   run(): void;
 }
+
+/** The row that stands for examples still being read. */
+export const LOADING_EXAMPLES: FinderAction = { id: "__examples__", label: "Loading…", example: true, waiting: true, run: () => undefined };
 
 export interface CellFinderProps {
   /** Every cell (and page) to search, each in its group: the Workspace's, or All. */
@@ -80,7 +85,8 @@ export function CellFinder(p: CellFinderProps) {
     if (whenEmpty === "workspace") return emptyGroups(p.items, per);
     return { rows: [] as FinderItem[], more: {} as Record<string, number> };
   }, [p.items, typed, per, whenEmpty]);
-  const actions = useMemo(() => (typed || whenEmpty === "workspace" ? (p.actions?.(typed) ?? []) : []), [typed, p.actions, whenEmpty]);
+  const offered = useMemo(() => (typed || whenEmpty === "workspace" ? (p.actions?.(typed) ?? []) : []), [typed, p.actions, whenEmpty]);
+  const actions = offered.filter((a) => !a.waiting), waiting = offered.find((a) => a.waiting);
   const rows: Row[] = [...hits.map((item) => ({ kind: "item" as const, item })), ...actions.map((action) => ({ kind: "action" as const, action }))];
   useEffect(() => (setAt(0), setMoved(false)), [q]);
   const on = typed || moved ? at : -1; // the row shown picked
@@ -165,11 +171,12 @@ export function CellFinder(p: CellFinderProps) {
               tail,
             ];
           })}
-          {!hits.length && typed && <p className="muted bar-drop-none">No cell matches “{typed}”.</p>}
+          {!hits.length && typed && !waiting && !actions.some((a) => a.example) && <p className="muted bar-drop-none">No cell matches “{typed}”.</p>}
           {actions.map((a, i) => [
             (i === 0 || !!actions[i - 1]!.example !== !!a.example) && <div key={`g-${a.id}`} className="bar-drop-group">{a.example ? "Examples" : "Actions"}</div>,
             <button key={a.id} type="button" title={a.title} role="option" aria-selected={hits.length + i === on} className={`bar-drop-row${hits.length + i === on ? " on" : ""}`} data-value={a.id} data-section="actions" onClick={() => choose({ kind: "action", action: a })}>{a.label}</button>,
           ])}
+          {waiting && [<div key="g-wait" className="bar-drop-group">Examples</div>, <p key="wait" className="muted bar-drop-none" role="status">{waiting.label}</p>]}
         </FinderList>
       )}
     </div>

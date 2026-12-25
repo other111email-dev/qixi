@@ -15,8 +15,9 @@ import { cellFolderName, projectOfCell, type ProjectInfo } from "@zhinu/core";
 import { type KeyboardEvent, useEffect, useMemo, useRef, useState } from "react";
 import { type NewCellAsk, useZhinu } from "./context.tsx";
 import { useExamples } from "./examples.ts";
+import { openTakeProject } from "./project-copy-open.ts";
 
-type Way = NonNullable<NewCellAsk["way"]> | "example";
+type Way = NonNullable<NewCellAsk["way"]> | "example" | "qixi";
 type Kind = "pcb" | "ic" | "package";
 const NEW_PROJECT = "__new__";
 const OWN_PROJECT = "";
@@ -44,9 +45,10 @@ export function AddCell() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
   const file = useRef<HTMLInputElement>(null);
+  const copied = useRef<HTMLInputElement>(null);
   const examples = useExamples();
   const [example, setExample] = useState<string>();
-  const picked = examples.list.find((x) => x.id === example) ?? examples.list[0];
+  const picked = examples.list?.find((x) => x.id === example) ?? examples.list?.[0];
   // A modal dialog (review 4): focus inside on every way (the first field, else the primary button), Esc and Tab kept
   // inside, the focus back where it was when the form closes.
   const box = useRef<HTMLDivElement>(null);
@@ -127,6 +129,8 @@ export function AddCell() {
       setBusy(true);
       return void examples.add(picked.id).then((failed) => (failed ? (setError(failed), setBusy(false)) : close()));
     }
+    // A project's file from another Qixi (Q0063): chosen here, looked at in a window of its own.
+    if (way === "qixi") return copied.current?.click();
     // A KiCad file without the server: one from this device, opened here (the form closes once it's chosen).
     if (way === "kicad" && !live) return file.current?.click();
     // Import, and a KiCad file with the server: the import wizard (D0054), which reads .kicad_sch too.
@@ -138,9 +142,11 @@ export function AddCell() {
     { id: "new", label: "New", title: "A new, empty cell" },
     { id: "import", label: "Import from another tool", title: "Altium, OrCAD, PADS, CADSTAR, Allegro, Virtuoso: schematics or netlists" },
     { id: "kicad", label: "Open a KiCad file", title: "A .kicad_sch, read into a cell of its own" },
-    ...(examples.list.length ? [{ id: "example", label: "Example", title: "A finished cell that comes with Qixi, copied into your knowledge base" }] : []),
+    ...(examples.list?.length ? [{ id: "example", label: "Example", title: "A finished cell that comes with Qixi, copied into your knowledge base" }] : []),
+    // Only an owner takes one in (Q0063).
+    ...(live && (z.src.client?.hello.access?.level ?? "owner") === "owner" ? [{ id: "qixi", label: "From another Qixi", title: "A whole project, from the file another Qixi made (.qixi)" }] : []),
   ];
-  const note = way === "example" ? "Copied into your knowledge base, and opened" : !live ? "Opens here, in this browser" : ask.open ? "Opens in this window and joins the Workspace" : "Joins the Workspace: click it there to open it";
+  const note = way === "qixi" ? "Shows what it brings first" : way === "example" ? "Copied into your knowledge base, and opened" : !live ? "Opens here, in this browser" : ask.open ? "Opens in this window and joins the Workspace" : "Joins the Workspace: click it there to open it";
   return (
     <>
       <div className="help-back add-cell-back" onClick={close}>
@@ -181,18 +187,20 @@ export function AddCell() {
         )}
         {way === "example" && picked && (
           <>
-            <FormField label="Example"><ChipChoice<string> label="Example" value={picked.id} onChange={setExample} options={examples.list.map((x) => ({ id: x.id, label: x.title, title: x.text }))} /></FormField>
-            <p className="muted">{picked.text}</p>
+            <FormField label="Example"><ChipChoice<string> label="Example" value={picked.id} onChange={setExample} options={(examples.list ?? []).map((x) => ({ id: x.id, label: x.title, title: x.text }))} /></FormField>
+            <p className="muted">{picked.text}{picked.kind === "assembly" ? " Opens in Niulang." : ""}</p>
           </>
         )}
         {way === "import" && (
           <p className="muted">Altium .SchDoc, OrCAD .DSN, PADS ASCII, or a netlist from any of them, CADSTAR, Allegro or Virtuoso: Choose files… opens the import, which reads them into a new cell.</p>
         )}
+        {way === "qixi" && <p className="muted">On the other Qixi, right-click a cell in the Workspace, Copy its project to another Qixi…, and bring the file it makes here. You see what is new and what is different before anything is written.</p>}
         {way === "kicad" && <p className="muted">A .kicad_sch (and its sub-sheets): read into a cell of its own. The KiCad files are never changed.</p>}
       </AddCellForm>
       </div>
       </div>
       <input ref={file} type="file" accept=".kicad_sch" multiple hidden onChange={(e) => e.target.files && (z.src.openLocal([...e.target.files]), close())} aria-label="KiCad files to open here" />
+      <input ref={copied} type="file" accept=".qixi" hidden onChange={(e) => e.target.files?.[0] && (openTakeProject(e.target.files[0]), close())} aria-label="Project file from another Qixi" />
     </>
   );
 }

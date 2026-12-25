@@ -8,7 +8,8 @@ import { useLibraryFromUrl } from "./library-cells.ts";
 import { agentInkView, inkPlayback, onOpenHotkeyIndex, pressKey, registerCommands, registerOtherAppCommand, setKeyStripHidden, settingsCommands, settingsSection } from "@qixi/workbench";
 import { schematicCommands } from "./schematic-commands.ts";
 import { AddCell } from "./AddCell.tsx";
-import { useExamples } from "./examples.ts";
+import { exampleRows, useExamples } from "./examples.ts";
+import { onProjectCopy, openCopyProject, type ProjectCopyAsk } from "./project-copy-open.ts";
 import { actionEdits, actorLabel, APP_ACTIONS, CIRCUIT_FILE, type EditAction, defaultExplorerRoots, EXPLORER_ROOTS_VERSION, type ExplorerRoot, type ExplorerRoots, moduleOfPanel, moveRoot, rootKey, showCombo } from "@zhinu/core";
 import {
   type DockviewApi,
@@ -325,6 +326,8 @@ function SchematicWindow(p: IDockviewPanelProps<CellParams>) {
 }
 
 // The layout add-on's settings form (e7): its chunk loads on the first "zhinu-layout-settings" ask, not at start (D0152).
+/** Copying a project to or from another Qixi (Q0063): loads when first asked for. */
+const ProjectCopy = lazyChunk(() => import("./ProjectCopy.tsx"), "ProjectCopy");
 const LayoutSettingsHost = lazyChunk(() => import("./board/layout/LayoutSettings.tsx"), "LayoutSettingsHost");
 const rawComponents = {
   // The Files window (batch 25 c16, D0462): one window, its tabs Workspace and Files (in its bar, @qixi/workbench WindowTab).
@@ -971,6 +974,8 @@ function Shell({ api }: { api: React.RefObject<DockviewApi | null> }) {
   const { src } = z;
   const localFiles = useRef<HTMLInputElement>(null);
   const editor0 = can(src.client, "edit_design");
+  const [copyAsk, setCopyAsk] = useState<ProjectCopyAsk>();
+  useEffect(() => onProjectCopy(setCopyAsk), []);
   // The cell search's actions, in each window's pill and the Workspace's Find a cell… (d9, D0471): Add a cell… opens the
   // form (New, Import from another tool, Open a KiCad file: the old menu's, D0456), Create "<typed>"… is added as you
   // type; Export stays here, the one way to it besides its key.
@@ -979,9 +984,11 @@ function Shell({ api }: { api: React.RefObject<DockviewApi | null> }) {
     // Whoever may make cells (D0127 roles: not a technician); offline the form still opens KiCad files and imports in the page.
     ...(editor0 || src.mode === "offline" ? [{ id: "__add__", label: "Add a cell…", run: () => z.askNewDesign() }] : []),
     ...(z.project ? [{ id: "__export__", label: "Export for another tool…", run: () => z.setInterop("export") }] : []),
-    // The examples that come with Qixi (Q0062), last: a click adds one whole to the knowledge base and opens it. One that is there already is a cell like the others above.
-    ...(editor0 ? examples.list.filter((x) => !x.cell).map((x) => ({ id: `__example__${x.id}`, label: x.title, title: `${x.text} Adds it to your knowledge base and opens it`, example: true, hides: x.from, run: () => examples.add(x.id) })) : []),
-  ], [src.mode, editor0, !!z.project, examples]);
+    // A whole project as one file for another Qixi (Q0063); bringing one in is a way of Add a cell….
+    ...(editor0 && src.client ? [{ id: "__copy__", label: "Copy a project to another Qixi…", run: () => openCopyProject() }] : []),
+    // The examples that come with Qixi (Q0062), last: a click adds one whole to the knowledge base and opens it. One that is there already is a cell like the others above; an assembly opens in Niulang.
+    ...(editor0 ? exampleRows(examples.list, (id) => void examples.add(id)) : []),
+  ], [src.mode, editor0, !!z.project, examples, src.client]);
   /** A new, empty schematic or layout window, its title's search focused (L7, D0456). */
   const newCellWindow = (kind: "schematic" | "layout") => {
     const d = api.current;
@@ -1594,6 +1601,7 @@ function Shell({ api }: { api: React.RefObject<DockviewApi | null> }) {
       <UniversalInk />
       {z.helpOpen && <HotkeyHelp {...(helpQuery ? { query: helpQuery } : {})} onAsk={(text) => runInChat(text)} runAction={(a) => ((APP_ACTIONS as readonly string[]).includes(a) ? runApp(a as EditAction) : pressKey(z.keymap[a as EditAction]?.[0]))} />}
       {z.newDesignAsk && <AddCell />}
+      {copyAsk && <Suspense fallback={null}><ProjectCopy ask={copyAsk} onClose={() => setCopyAsk(undefined)} /></Suspense>}
       {finding && z.project && <FindDialog onClose={() => setFinding(false)} />}
       {z.interop === "import" && <ImportWizard />}
       {dragging && <div className="drop-hint" aria-hidden>Drop to import: KiCad, Altium, or a netlist from OrCAD, PADS, Virtuoso…</div>}

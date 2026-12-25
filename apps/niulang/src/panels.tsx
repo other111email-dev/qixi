@@ -39,6 +39,7 @@ import { ViewInk } from "./view-ink-layer.tsx";
 import { camTick, type CamTick, useCamTick, useValue } from "./view-stores.ts";
 import { type Highlight, type MarkerSpec, Viewer, type ViewerCamera } from "./viewer.ts";
 import { makeHighlights } from "./make-open.ts";
+import { onBreadboard } from "./workspace-rows.ts";
 // The breadboard and its run on the 3D view (Niulang 0257): loads when a window first shows one.
 const BreadboardLayer = lazyPanel(() => import("./wired/BreadboardLayer.tsx"), "BreadboardLayer");
 
@@ -367,6 +368,8 @@ export function ViewPanel({ ink, searchFirst }: { ink: InkStore; searchFirst?: n
     return () => ro.disconnect();
   }, []);
   const { model, bodies, holes, viewer, breadboard: bench } = s;
+  // The cell's breadboard beside its own assembly, in one picture and one run (batch 47 item 3).
+  const benchHere = !bench && model?.kind === "assembly" && model.id === s.selected && onBreadboard(s.items.find((i) => i.id === s.selected));
   // The review lens (Niulang D0192–D0194): what the agent just did, read when the item opens or changes.
   const lens = useReviewLens();
   const exactForm = useExactForm();
@@ -579,6 +582,7 @@ export function ViewPanel({ ink, searchFirst }: { ink: InkStore; searchFirst?: n
       </div>
       {bench ? !no3d && <BreadboardLayer host={host} built={built} width={width} /> : <>
       {/* The Drive row sits just above the key strip (Niulang D0089, D0104). */}
+      {!no3d && benchHere && <BreadboardLayer key={`in ${s.selected}`} host={host} built={built} width={width} inside />}
       <DriveRow />
       {/* Cables (Qixi Q0025, batch 33 n2): routes, their length and its proposal, the drive sweep. */}
       <RoutesRow />
