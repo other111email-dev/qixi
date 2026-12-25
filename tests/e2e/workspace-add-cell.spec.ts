@@ -84,6 +84,43 @@ test("d9, e3, batch 30 e5 / e6: Find a cell… lists Workspace, Recent, All and 
   await expect(page.locator('.app[data-design="fixture/rc_filter"]')).toBeVisible();
 });
 
+test("a project picked before the list of projects arrives stays picked (batch 46)", async ({ page }) => {
+  // The list's answer is held until the person has picked.
+  let id: unknown;
+  let release = () => {};
+  let arrived = () => {};
+  const held = new Promise<void>((r) => (arrived = r));
+  await page.routeWebSocket(/\/rpc$/, (ws) => {
+    const server = ws.connectToServer();
+    ws.onMessage((m) => {
+      const q = JSON.parse(String(m)) as { id?: unknown; method?: string };
+      if (q.method === "projects.list") id = q.id;
+      server.send(m);
+    });
+    server.onMessage((m) => {
+      const a = JSON.parse(String(m)) as { id?: unknown };
+      if (id === undefined || a.id !== id) return ws.send(m);
+      release = () => ws.send(m);
+      arrived();
+    });
+  });
+  // The open cell is in a project, so the late list has one to fill in.
+  const c = await session();
+  const made = await c.call("cell.create", { name: "Late home", project: "late-home", open: false });
+  c.close();
+  await open(page, made.designId);
+  const find = await workspaceTab(page);
+  await find.click();
+  await find.pressSequentially("Late list");
+  await page.locator('[role="listbox"][aria-label="Find a cell: matches"] [data-value="__create__"]').click();
+  const form = page.getByRole("form", { name: "Add a cell" });
+  await held;
+  await form.getByLabel("Project").selectOption({ label: "(none)" });
+  release();
+  await expect(form.getByLabel("Project").locator('option[value="late-home"]')).toHaveCount(1); // the list is in
+  await expect(form.locator(".add-cell-path")).toHaveText("Saved as projects/late-list/late-list/");
+});
+
 test("d9: Create \"<typed>\"… opens the Add a cell form with the name filled in; Enter creates the cell (into the Workspace only, batch 30 e6); Add a cell… opens it too", async ({ page }) => {
   await open(page);
   const find = await workspaceTab(page);

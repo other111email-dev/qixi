@@ -37,6 +37,8 @@ export function AddCell() {
   const [kind, setKind] = useState<Kind>("pcb");
   const [projects, setProjects] = useState<ProjectInfo[]>([]);
   const [project, setProject] = useState<string>(OWN_PROJECT);
+  /** The person picked a project: the list that arrives later no longer changes it. */
+  const projectPicked = useRef(false);
   const [newProject, setNewProject] = useState("");
   const [icTech, setIcTech] = useState<string>();
   const [busy, setBusy] = useState(false);
@@ -80,7 +82,7 @@ export function AddCell() {
       if (!on) return;
       setProjects(l);
       const mine = projectOf(z.src.designId, l);
-      if (mine) setProject(mine);
+      if (mine && !projectPicked.current) setProject(mine);
     }, () => undefined);
     if (z.has("layout")) void client.call("layout.technology.list", {}).then((r) => on && setIcTech(r.technologies.find((t) => t.kind === "ic")?.id), () => undefined);
     return () => void (on = false);
@@ -158,7 +160,7 @@ export function AddCell() {
               { id: "package", label: "Package", title: "A package is a layout holding dies: for now start a PCB cell and ask the chat to make it a package", disabled: true },
             ]} /></FormField>
             <FormField label="Project">
-              <select className="field-input" value={project} onChange={(e) => setProject(e.target.value)} aria-label="Project" disabled={busy || !live}>
+              <select className="field-input" value={project} onChange={(e) => { projectPicked.current = true; setProject(e.target.value); }} aria-label="Project" disabled={busy || !live}>
                 {projects.map((p) => <option key={p.folder} value={p.folder}>{p.title}</option>)}
                 <option value={NEW_PROJECT}>New project…</option>
                 <option value={OWN_PROJECT}>(none)</option>
