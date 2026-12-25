@@ -78,11 +78,11 @@ const farads = (v: string | undefined) => {
   return m ? Number(m[1]) * ({ p: 1e-12, n: 1e-9, u: 1e-6, "µ": 1e-6, "μ": 1e-6, m: 1e-3 }[m[2]!.toLowerCase()] ?? 1) : undefined;
 };
 
-/** What lights in a stand-in, whatever the library's shape for the part calls its bodies. Its knob or cap doesn't move: nothing says how far (Niulang 0257). */
-export const standInMoves = (p: WiringPart): Pick<Connect, "moving" | "light"> => (p.kind === "led" ? { light: { body: "lens", colour: p.connect.light?.colour ?? "#ff3b28" } } : {});
+/** What lights in a stand-in, whatever the library's shape for the part calls its bodies. Its knob or cap doesn't move: nothing says how far (Niulang 0257). A servo's arm does: its angle is the run's, in degrees. */
+export const standInMoves = (p: WiringPart): Pick<Connect, "moving" | "light"> => (p.kind === "servo" ? { moving: [{ body: "arm", kind: "turn", origin: [37.9, 9.5, 40], axis: [0, 0, 1], from: 0, to: 180 }] } : p.kind === "led" ? { light: { body: "lens", colour: p.connect.light?.colour ?? "#ff3b28" } } : {});
 
 export function standIn(p: WiringPart): THREE.Group {
-  if (p.kind === "board" || p.kind === "breadboard") return drawn(p);
+  if (p.kind === "board" || p.kind === "breadboard" || p.kind === "servo") return drawn(p);
   // Drawn round the middle of its legs, wherever the library's shape has its origin.
   const pts = Object.entries(p.connect.points), mid = (i: 0 | 1) => { const v = pts.map(([, q]) => q.at[i]); return (Math.min(...v) + Math.max(...v)) / 2; };
   const cx = mid(0), cy = mid(1);
@@ -163,6 +163,20 @@ function drawn(p: WiringPart): THREE.Group {
       legs(1);
       g.add(box(6.2, 6.2, 3.4, [0, 0, 0.5], mat("#2b2c31")), box(5.6, 5.6, 0.3, [0, 0, 3.9], METAL()));
       g.add(named(cyl(1.75, 1.9, [0, 0, 4.1], mat("#c8402f", 0.5)), "cap"));
+      break;
+    }
+    case "buzzer": {
+      legs(1);
+      g.add(cyl(6, 8.5, [0, 0, 0.3], mat("#222326", 0.6)), cyl(1.1, 0.1, [0, 0, 8.8], mat("#07080a")));
+      break;
+    }
+    case "servo": {
+      // The library's Servo-standard, plainer, in the same frame (server wiring.ts servoConnect).
+      const dark = mat("#26282c", 0.6), a = new THREE.Group();
+      g.add(box(40, 19, 36, [27.9, 9.5, 0], dark), box(55.8, 18, 2.6, [27.9, 9.5, 27], dark), cyl(7, 1.6, [37.9, 9.5, 36], dark), cyl(3, 3, [37.9, 9.5, 37.6], mat("#efebd9")));
+      g.add(box(8.6, 3.6, 1.2, [51.8, 9.5, 0.7], mat("#c8402f")), box(14, 7.8, 2.6, [63, 9.5, 0], mat("#1b1c1f")));
+      a.add(cyl(4.5, 2.8, [37.9, 9.5, 40], mat("#f3f1e8")), box(23, 5, 1.8, [49.6, 9.5, 40.6], mat("#f3f1e8")));
+      g.add(named(a, "arm"));
       break;
     }
     case "chip": {

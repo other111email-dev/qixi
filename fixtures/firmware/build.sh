@@ -20,6 +20,10 @@ for f in "$avr"/cores/arduino/*.S; do "$bin/avr-gcc" -c -x assembler-with-cpp "$
 if [ $# -eq 0 ]; then set -- "$here"/*.ino; fi
 for s in "$@"; do
   n="$(basename "$s" .ino)"
+  # Arduino's Servo library isn't part of the core, and a .hex with it would carry its LGPL code: Qixi builds that one.
+  if grep -q '#include <Servo.h>' "$here/$n.ino"; then echo "$n: uses the Servo library, not built here"; continue; fi
+  # build-elf.ts makes this one, with the .elf that belongs to it.
+  if [ "$n" = servo-tone ]; then continue; fi
   { echo '#include <Arduino.h>'; cat "$here/$n.ino"; } > "$work/$n.cpp"
   "$bin/avr-g++" -c "${common[@]}" "${cxx[@]}" "$work/$n.cpp" -o "$work/$n.o"
   "$bin/avr-gcc" -Os -w -flto -fuse-linker-plugin -Wl,--gc-sections -mmcu=atmega328p -o "$work/$n.elf" "$work/$n.o" "$work/core.a" -lm

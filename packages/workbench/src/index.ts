@@ -68,6 +68,8 @@ export * from "./shell/manifest.ts";
 export * from "./shell/windows.tsx";
 // Showing never moves the view (Q0044): the edge marker and the other-sheet line.
 export * from "./edge-marker.tsx";
+// The card a walkthrough is played on (Zhinü D0193, Niulang 0260).
+export * from "./walkthrough-card.tsx";
 export * from "./shell/popout-windows.ts";
 export * from "./shell/title-slots.ts";
 export * from "./shell/files-window.tsx";
@@ -100,3 +102,7 @@ export * from "./library/model-note.tsx";
 export * from "./shell/Splitter.tsx";
 export * from "./cells/cell-search.ts";
 export * from "./cells/cell-name.ts";
+// The live run's buzzers in the browser, and whose run it is, in both apps (batch 46, Zhinü D0532, D0533).
+export * from "./live/live-sound.ts";
+export * from "./live/LiveSoundControls.tsx";
+export * from "./live/WhoseRun.tsx";

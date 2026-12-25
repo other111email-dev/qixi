@@ -7,14 +7,17 @@ import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { type Actor, boardsOf, connectSession, type LiveDetail, type LiveState, parseRaw, type Project, QuickCircuit, quickNetlist, type SessionClient } from "@zhinu/core";
-import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { serve } from "../index.ts";
 import { jobs } from "../jobs.ts";
 import { findXspice } from "../sim/ngspice.ts";
 import { stretchCircuit } from "../sim/stretch.ts";
 
+vi.setConfig({ testTimeout: 60_000, hookTimeout: 60_000 }); // a worker's start alone can take over 5 s on a busy computer
+
 const kb = (process.env.ZHINU_KB = mkdtempSync(join(tmpdir(), "zhinu-ws-")));
 process.env.ZHINU_CONFIG_DIR = mkdtempSync(join(tmpdir(), "zhinu-cfg-"));
+process.env.ZHINU_LIVE_RUNS = "3";
 const REPO = join(import.meta.dirname, "../../../..");
 const xspice = await findXspice(true);
 const ben: Actor = { kind: "human", id: "Ben" };
@@ -64,7 +67,8 @@ describe("full SPICE is of the circuit that was played", () => {
     await expect(c.call("live.detail", { from: 0.05, to: 0.06 })).rejects.toThrow(/schematic was changed/);
     await setField("R1", "Value", "1k");
     await c.call("cell.open", { id: "fixture/sim_rc" });
-    await expect(c.call("live.detail", { from: 0.05, to: 0.06 })).rejects.toThrow(/Another cell/);
+    // Runs belong to a cell (D0532): the other one has none.
+    await expect(c.call("live.detail", { from: 0.05, to: 0.06 })).rejects.toThrow(/No program is running/);
     await c.call("cell.open", { id: CELL });
   });
 
@@ -118,6 +122,18 @@ describe("full SPICE is of the circuit that was played", () => {
     expect(() => stretchCircuit({ elements: [], missing: [{ ref: "RV1", why: "no model" }] as never }, { ...quick([pot]), inputs: {} })).toThrow(/RV1 is in the live run, but not in the SPICE circuit: no model/);
     expect(() => stretchCircuit({ elements: [], firmware: [] }, { ...quick([]), inputs: {}, starts: { A1: {} as never } })).toThrow(/A1 runs no program/);
   });
+  it("a buzzer and a servo may be missing where they change no voltage", () => {
+    const servo = { kind: "servo", ref: "M1", s: "D9", p: "+5V", n: "GND", data: { rest: 0.01, moving: 0.2 } } as const;
+    const go = (parts: Parameters<typeof net>[0], works: unknown[] = []) => () => stretchCircuit({ elements: [], firmware: [{ ref: "A1", layout: { adc: { channels: [] } } }] as never }, { ...quick(parts), inputs: {}, starts: { A1: { works } as never } });
+    expect(go([{ kind: "buzzer", ref: "BZ1", a: "D9", b: "GND" }, servo])).not.toThrow();
+    // On a supply of its own its current would pull that down.
+    expect(go([{ ...servo, p: "VS" }])).toThrow(/M1 is in the live run, but not in the SPICE circuit/);
+    expect(go([{ ...servo, p: "VS", data: {} }])).not.toThrow();
+    expect(go([{ ...servo, p: "VS", data: {} }], [[1, "M1", "draw", 0.5]])).toThrow(/M1 is in the live run/);
+    // Handed back since: as if it had never been set.
+    expect(go([{ ...servo, p: "VS", data: {} }], [[1, "M1", "draw", 0.5], [2, "M1", "draw", NaN]])).not.toThrow();
+    expect(go([{ ...servo, p: "VS", data: {} }], [[1, "M1", "draw", NaN], [2, "M1", "draw", 0.1], [3, "M1", "arm", NaN]])).toThrow(/M1 is in the live run/);
+  });
   it("a push-to-open button conducts until it is pressed", () => {
     const sw = { kind: "button", ref: "SW1", a: "D9", b: "GND", pressed: false } as const;
     const at = (pressed: boolean, closed: boolean) => stretchCircuit({ elements: [el("SW1", "RSW1_sw a b 10m", "switch")] as never }, { ...quick([closed ? { ...sw, closed } : sw]), inputs: { SW1: { kind: "pressed", value: pressed } } }).alters[0]![1];
@@ -147,6 +163,41 @@ describe.skipIf(!xspice.available)("a stretch goes with the run", () => {
     await wait(() => simulating().length === 0, 5000);
     await new Promise((r) => setTimeout(r, 300));
     expect((await detail()).map((d) => d.id)).toEqual([early.id]);
+  }, 120_000);
+
+  it("two people's runs each have their own stretches, and one's Stop leaves the other's alone", async () => {
+    const mei = await connectSession(url, { kind: "human", id: "Mei" }, WebSocket as never);
+    await mei.call("cell.open", { id: CELL });
+    const own = async () => (await mei.call("live.state", {})).state!;
+    await mei.call("live.start", { program: "knob-dimmer" });
+    await ranTo(0.25);
+    await wait(async () => (await own()).reached > 0.25);
+    await mei.call("live.do", { do: "pause" });
+    const theirs = await mei.call("live.detail", { from: 0.05, to: 0.055 });
+    await wait(async () => (await own()).detail[0]?.state === "done");
+    expect(await detail()).toEqual([]);
+    states.length = 0;
+    const mine = await c.call("live.detail", { from: 0.05, to: 0.24 });
+    await wait(() => simulating().length > 0);
+    expect((await detail()).map((d) => d.id)).toEqual([mine.id]);
+    expect((await own()).detail.map((d) => d.id)).toEqual([theirs.id]);
+    // Mei goes back and turns the knob, then stops: only Mei's stretch goes.
+    await mei.call("live.do", { do: "seek", t: 0.01 });
+    expect((await mei.call("live.input", { ref: "RV1", input: { kind: "position", value: 0.8 } })).detail).toEqual([]);
+    await mei.call("live.do", { do: "stop" });
+    expect((await detail()).map((d) => d.id)).toEqual([mine.id]);
+    expect((await ended(mine)).state).toBe("done");
+    expect(states.every((s) => !s?.detail.some((d) => d.id === theirs.id))).toBe(true);
+    mei.close();
+  }, 120_000);
+
+  it("two asked for at once on one run: one is taken, the other told to wait", async () => {
+    await ranTo(0.1);
+    const two = await Promise.allSettled([0.05, 0.07].map((from) => c.call("live.detail", { from, to: from + 0.005 })));
+    expect(two.map((x) => x.status).sort()).toEqual(["fulfilled", "rejected"]);
+    expect(String((two.find((x) => x.status === "rejected") as PromiseRejectedResult).reason)).toMatch(/being run in full SPICE already/);
+    expect(await detail()).toHaveLength(1);
+    await ended((await detail())[0]!);
   }, 120_000);
 
   it("Stop ends its ngspice", async () => {

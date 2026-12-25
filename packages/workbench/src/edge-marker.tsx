@@ -160,13 +160,15 @@ export function EdgeMarker({ where, host, area, avoid, label, onGo, onClose }: P
   const avoidNow = useRef(avoid);
   avoidNow.current = avoid;
   const card = useRef<HTMLSpanElement>(null);
+  /** A press on the marker isn't over: it stays where it is, or a card opening just then would move Go to out from under it and the click be lost (batch 46 item 1). */
+  const pressed = useRef(false);
   useEffect(() => {
     if (!host) return;
     const win = host.ownerDocument.defaultView ?? window;
     let raf = 0, last = "", ran = -Infinity;
     const tick = (now: number) => {
       raf = win.requestAnimationFrame(tick);
-      if (now - ran < EVERY_MS) return;
+      if (now - ran < EVERY_MS || pressed.current) return;
       ran = now;
       const w = whereNow.current();
       const ps = w === undefined ? [] : Array.isArray(w) ? (w as readonly Pt[]) : [w as Pt];
@@ -192,14 +194,20 @@ export function EdgeMarker({ where, host, area, avoid, label, onGo, onClose }: P
       if (key !== last) (last = key), setSpot(s);
     };
     raf = win.requestAnimationFrame(tick);
-    return () => win.cancelAnimationFrame(raf);
+    const over = () => (pressed.current = false);
+    for (const e of ["pointerup", "pointercancel"]) win.addEventListener(e, over, true);
+    return () => {
+      win.cancelAnimationFrame(raf);
+      over();
+      for (const e of ["pointerup", "pointercancel"]) win.removeEventListener(e, over, true);
+    };
   }, [host]);
   if (!spot) return null;
   const deg = (spot.angle * 180) / Math.PI;
   // The words sit inside the window from the arrow: left of it on the right edge, below it on the top edge, toward the middle near a corner.
   const words = cardShift(spot.side, spot.along);
   return (
-    <div className={`edge-marker edge-${spot.side}`} style={{ left: spot.x, top: spot.y }} role="status" aria-label={`${label} is off screen`} data-testid="edge-marker">
+    <div className={`edge-marker edge-${spot.side}`} style={{ left: spot.x, top: spot.y }} onPointerDown={() => (pressed.current = true)} role="status" aria-label={`${label} is off screen`} data-testid="edge-marker">
       <span className="edge-marker-arrow" style={{ transform: `translate(-50%, -50%) rotate(${deg}deg)` }} aria-hidden />
       <span className="edge-marker-card" ref={card} style={{ transform: words }}>
         <span className="edge-marker-label">{label}</span>

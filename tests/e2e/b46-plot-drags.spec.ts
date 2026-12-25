@@ -196,6 +196,8 @@ test("the live strips: left, right and middle drags, and a click goes to that mo
     test.skip(!!noBuild, "no Arduino AVR core here");
     if (!programs.length) await c.call("code.write", { program: "knob-dimmer", target: "uno", ref: "A1", main: "knob-dimmer.ino", files: { "knob-dimmer.ino": readFileSync(new URL("../../fixtures/firmware/knob-dimmer.ino", import.meta.url), "utf8") } });
     await c.call("code.build", { program: "knob-dimmer" });
+    // A breakpoint another spec left on this server would stop the run.
+    await c.call("code.breaks", { program: "knob-dimmer", file: "knob-dimmer.ino", lines: [] });
     await c.call("live.start", { program: "knob-dimmer" });
     await expect.poll(async () => (await c.call("live.state", {})).state!.reached, { timeout: 30_000 }).toBeGreaterThan(1);
     const { reached } = await c.call("live.do", { do: "pause" });
