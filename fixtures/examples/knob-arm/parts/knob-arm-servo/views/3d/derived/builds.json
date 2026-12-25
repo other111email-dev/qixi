@@ -1,21 +1,21 @@
 {
   "knob-arm-servo-body": {
     "status": "ok",
-    "volume": 6380,
-    "area": 2150.8,
-    "faces": 6,
-    "edges": 12,
-    "vertices": 8,
+    "volume": 6830.543346058,
+    "area": 2509.244594301,
+    "faces": 26,
+    "edges": 53,
+    "vertices": 30,
     "bbox": [
       [
-        -6.2500001,
-        -1e-7,
-        71.9999999
+        -4.60000015,
+        -1.5e-7,
+        -1.5e-7
       ],
       [
-        6.2500001,
-        22.0000001,
-        95.2000001
+        27.80000015,
+        12.50000015,
+        24.00000015
       ]
     ],
     "engine": "occt-wasm: replicad-opencascadejs 1.2.1 (single-threaded), OCCT 8.0",
@@ -26,9 +26,280 @@
         "volume": 6380,
         "faces": 6,
         "delta": 6380
+      },
+      {
+        "feature": "knob-arm-servo-pad-2",
+        "status": "ok",
+        "volume": 6633,
+        "faces": 22,
+        "delta": 253
+      },
+      {
+        "feature": "knob-arm-servo-pocket-1",
+        "status": "ok",
+        "volume": 6619.176992324,
+        "faces": 24,
+        "delta": -13.823007676
+      },
+      {
+        "feature": "knob-arm-servo-pad-3",
+        "status": "ok",
+        "volume": 6830.543346058,
+        "faces": 26,
+        "delta": 211.366353734
+      }
+    ],
+    "refChanges": [
+      {
+        "ref": "ref-knob-arm-servo-pad-1-side-c1",
+        "change": "merged",
+        "faces": 3,
+        "with": [
+          "ref-knob-arm-servo-pad-2-side-e1"
+        ],
+        "text": "Case side c1 shares a face with ref-knob-arm-servo-pad-2-side-e1"
+      },
+      {
+        "ref": "ref-knob-arm-servo-pad-1-side-c3",
+        "change": "merged",
+        "faces": 3,
+        "with": [
+          "ref-knob-arm-servo-pad-2-side-e3"
+        ],
+        "text": "Case side c3 shares a face with ref-knob-arm-servo-pad-2-side-e3"
+      },
+      {
+        "ref": "ref-knob-arm-servo-pad-2-side-e1",
+        "change": "merged",
+        "faces": 3,
+        "with": [
+          "ref-knob-arm-servo-pad-1-side-c1"
+        ],
+        "text": "Ears side e1 shares a face with ref-knob-arm-servo-pad-1-side-c1"
+      },
+      {
+        "ref": "ref-knob-arm-servo-pad-2-side-e3",
+        "change": "merged",
+        "faces": 3,
+        "with": [
+          "ref-knob-arm-servo-pad-1-side-c3"
+        ],
+        "text": "Ears side e3 shares a face with ref-knob-arm-servo-pad-1-side-c3"
+      }
+    ],
+    "unnamed": 0
+  },
+  "knob-arm-servo-body-2": {
+    "status": "ok",
+    "volume": 38.223757816,
+    "area": 66.47610055,
+    "faces": 3,
+    "edges": 3,
+    "vertices": 2,
+    "bbox": [
+      [
+        13.6999999,
+        3.9499999,
+        23.9999999
+      ],
+      [
+        18.3000001,
+        8.5500001,
+        26.3000001
+      ]
+    ],
+    "engine": "occt-wasm: replicad-opencascadejs 1.2.1 (single-threaded), OCCT 8.0",
+    "steps": [
+      {
+        "feature": "knob-arm-servo-pad-4",
+        "status": "ok",
+        "volume": 38.223757816,
+        "faces": 3,
+        "delta": 38.223757816
       }
     ],
     "refChanges": [],
+    "unnamed": 0
+  },
+  "knob-arm-servo-body-3": {
+    "status": "ok",
+    "volume": 164.974469367,
+    "area": 289.398331397,
+    "faces": 13,
+    "edges": 33,
+    "vertices": 22,
+    "bbox": [
+      [
+        12.5999999,
+        3.7499999,
+        26.2999999
+      ],
+      [
+        19.4000001,
+        22.2500001,
+        28.0000001
+      ]
+    ],
+    "engine": "occt-wasm: replicad-opencascadejs 1.2.1 (single-threaded), OCCT 8.0",
+    "steps": [
+      {
+        "feature": "knob-arm-servo-pad-5",
+        "status": "ok",
+        "volume": 168.98,
+        "faces": 10,
+        "delta": 168.98
+      },
+      {
+        "feature": "knob-arm-servo-pocket-2",
+        "status": "ok",
+        "volume": 164.974469367,
+        "faces": 13,
+        "delta": -4.005530633
+      }
+    ],
+    "refChanges": [],
+    "unnamed": 0
+  },
+  "knob-arm-servo-body-4": {
+    "status": "ok",
+    "volume": 37.209023389,
+    "area": 126.292024674,
+    "faces": 3,
+    "edges": 3,
+    "vertices": 2,
+    "bbox": [
+      [
+        23.1999999,
+        6.9199999,
+        0.6999999
+      ],
+      [
+        56.1000001,
+        8.1200001,
+        1.9000001
+      ]
+    ],
+    "engine": "occt-wasm: replicad-opencascadejs 1.2.1 (single-threaded), OCCT 8.0",
+    "steps": [
+      {
+        "feature": "knob-arm-servo-pad-6",
+        "status": "ok",
+        "volume": 37.209023389,
+        "faces": 3,
+        "delta": 37.209023389
+      }
+    ],
+    "refChanges": [],
+    "unnamed": 0
+  },
+  "knob-arm-servo-body-5": {
+    "status": "ok",
+    "volume": 37.209023389,
+    "area": 126.292024674,
+    "faces": 3,
+    "edges": 3,
+    "vertices": 2,
+    "bbox": [
+      [
+        23.1999999,
+        5.6499999,
+        0.6999999
+      ],
+      [
+        56.1000001,
+        6.8500001,
+        1.9000001
+      ]
+    ],
+    "engine": "occt-wasm: replicad-opencascadejs 1.2.1 (single-threaded), OCCT 8.0",
+    "steps": [
+      {
+        "feature": "knob-arm-servo-pad-7",
+        "status": "ok",
+        "volume": 37.209023389,
+        "faces": 3,
+        "delta": 37.209023389
+      }
+    ],
+    "refChanges": [],
+    "unnamed": 0
+  },
+  "knob-arm-servo-body-6": {
+    "status": "ok",
+    "volume": 37.209023389,
+    "area": 126.292024674,
+    "faces": 3,
+    "edges": 3,
+    "vertices": 2,
+    "bbox": [
+      [
+        23.1999999,
+        4.3799999,
+        0.6999999
+      ],
+      [
+        56.1000001,
+        5.5800001,
+        1.9000001
+      ]
+    ],
+    "engine": "occt-wasm: replicad-opencascadejs 1.2.1 (single-threaded), OCCT 8.0",
+    "steps": [
+      {
+        "feature": "knob-arm-servo-pad-8",
+        "status": "ok",
+        "volume": 37.209023389,
+        "faces": 3,
+        "delta": 37.209023389
+      }
+    ],
+    "refChanges": [],
+    "unnamed": 0
+  },
+  "knob-arm-servo-body-7": {
+    "status": "ok",
+    "volume": 274.2,
+    "area": 374.96,
+    "faces": 21,
+    "edges": 48,
+    "vertices": 32,
+    "bbox": [
+      [
+        55.9999999,
+        2.3499999,
+        -1e-7
+      ],
+      [
+        70.0000001,
+        10.1500001,
+        2.6000001
+      ]
+    ],
+    "engine": "occt-wasm: replicad-opencascadejs 1.2.1 (single-threaded), OCCT 8.0",
+    "steps": [
+      {
+        "feature": "knob-arm-servo-pad-9",
+        "status": "ok",
+        "volume": 283.92,
+        "faces": 6,
+        "delta": 283.92
+      },
+      {
+        "feature": "knob-arm-servo-pocket-3",
+        "status": "ok",
+        "volume": 274.2,
+        "faces": 21,
+        "delta": -9.72
+      }
+    ],
+    "refChanges": [
+      {
+        "ref": "ref-knob-arm-servo-pocket-3-end",
+        "change": "split",
+        "faces": 3,
+        "text": "Contacts end face is now 3 faces (split by a later feature); it stands for all of them"
+      }
+    ],
     "unnamed": 0
   }
 }

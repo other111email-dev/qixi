@@ -74,7 +74,7 @@ test("added from Find a cell…, only Knob arm joins the Workspace; its parts ar
   await expect(parts.locator(".nl-type")).toHaveText(["part", "part", "part", "part"]);
   await parts.first().dblclick();
   await expect(page.getByTestId("breadcrumb")).toContainText("Stand");
-  await expect(page.locator("[data-in-place]")).toHaveCount(3); // post, foot and the servo's seat
+  await expect(page.locator("[data-in-place]")).toHaveCount(2); // post and foot
   await page.keyboard.press("Escape");
   await showWorkspace(page);
   await shots(page, "opened");

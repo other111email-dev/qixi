@@ -140,6 +140,11 @@ it("the knob arm brings its assembly and the parts it is made of, says which ser
     const m1 = Object.values((await s.call("state.get", {}))!.project.sheets).flatMap((d) => d.symbols).find((x) => x.annotations[0]?.reference === "M1")!;
     const { arms } = JSON.parse(readFileSync(join(views, "code/servo-arms.json"), "utf8"));
     expect(arms).toMatchObject([{ servo: m1.uuid, ref: "M1", assembly: "knob-arm" }]);
+    // Its breadboard stands in the assembly, and M1 is the servo that holds the arm (batch 47 item 3).
+    const board = await s.call("wiring.get", {}), servo = board.parts.find((x) => x.ref === "M1")!;
+    expect(readFileSync(join(views, "assembly/assembly.jsonl"), "utf8")).toContain(`"id":"${board.place!.parts["M1"]!.instance}"`);
+    expect(servo.shape).toMatchObject({ cell: "knob-arm-servo" });
+    expect(board.notes.join()).not.toMatch(/assembly/);
     expect(readFileSync(join(views, "assembly/assembly.jsonl"), "utf8")).toContain(arms[0].joint);
     // What is assembled is a cell each, in the same project; the assembling cell has no solids of its own.
     const project = join(WS, "projects/knob-arm"), PARTS = ["knob-arm-arm", "knob-arm-servo", "knob-arm-stand", "knob-arm-weight"];

@@ -1,6 +1,6 @@
 {
   "servo": "M1",
-  "joint": "mate-knob-arm-arm-on-the-post",
+  "joint": "mate-knob-arm-arm-on-the-servo-s-horn",
   "zero": 0,
   "way": 1
 }

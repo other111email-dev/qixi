@@ -1,0 +1,14 @@
+{
+ "schemaVersion": 1,
+ "at": [
+  -230,
+  -30,
+  0
+ ],
+ "turn": 0,
+ "parts": {
+  "M1": {
+   "instance": "knob-arm-servo"
+  }
+ }
+}

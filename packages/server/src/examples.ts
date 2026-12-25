@@ -10,7 +10,7 @@
  */
 import { copyFileSync, cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
-import { ARMS_FILE, CODE_DIR, CODE_FILE, type CodeJson, type Engine, FIRMWARE_FIELD, type HumanActor, type AgentActor, type Project, type ServoArms, WIRING_FILE } from "@zhinu/core";
+import { ARMS_FILE, CODE_DIR, CODE_FILE, type CodeJson, type Engine, FIRMWARE_FIELD, type HumanActor, type AgentActor, PLACE_FILE, type Project, type ServoArms, WIRING_FILE } from "@zhinu/core";
 import { importKicadSchematic } from "@zhinu/kicad-io";
 import { BREADBOARD_VIEW, cellReadmeText, readCellReadme } from "@zhinu/kb";
 import { cellIndex } from "@zhinu/kb-host";
@@ -82,11 +82,11 @@ function addAssembly(kb: string, id: string): { designId: string; made: boolean;
 const exampleFile = (id: string, ...rel: string[]) => join(FIXTURES, "examples", id, ...rel);
 const schematicDir = (x: Example) => join(FIXTURES, "kicad", x.schematic);
 
-/** An example's kept breadboard, where it has one, into the cell's breadboard view (Niulang 0257). */
-export function putWiring(file: string, views: string): void {
+/** An example's kept breadboard, or where it stands in the assembly, where it has one, into the cell's breadboard view (Niulang 0257). */
+export function putWiring(file: string, views: string, as = WIRING_FILE): void {
   if (!existsSync(file)) return;
   mkdirSync(join(views, BREADBOARD_VIEW), { recursive: true });
-  copyFileSync(file, join(views, BREADBOARD_VIEW, WIRING_FILE));
+  copyFileSync(file, join(views, BREADBOARD_VIEW, as));
 }
 
 function get(id: string): Example {
@@ -208,6 +208,7 @@ async function addNow(id: string, host: AddHost): Promise<{ designId: string; ma
     }
     if (hexName) writeHex(simViewDir(dir), hexName, shippedHex!);
     putWiring(exampleFile(id, WIRING_FILE), views);
+    putWiring(exampleFile(id, PLACE_FILE), views, PLACE_FILE);
 
     if (arm) {
       for (const p of parts) cpSync(exampleFile(id, "parts", p), join(dirname(cell), p), { recursive: true });

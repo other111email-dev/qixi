@@ -9,11 +9,11 @@ provenance:
   model: claude-opus-5-6
   provider: anthropic (cloud)
   on_behalf_of: Ben
-  date: 2026-12-25T19:55:42.041Z
+  date: 2026-12-25T21:27:21.617Z
   verification:
     level: unverified
 ---
 
 # Stand
 
-The post, the foot and the seat for the servo of the example Knob arm. The arm's shaft goes through the 6 mm hole.
+The post and the foot of the example Knob arm. The servo sits in the post's window, held by its two ears.

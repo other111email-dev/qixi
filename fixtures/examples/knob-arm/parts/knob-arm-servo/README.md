@@ -9,11 +9,15 @@ provenance:
   model: claude-opus-5-6
   provider: anthropic (cloud)
   on_behalf_of: Ben
-  date: 2026-12-25T19:56:39.630Z
+  date: 2026-12-25T21:27:31.132Z
   verification:
     level: unverified
 ---
 
 # Servo
 
-A box of the size of a Feetech FS90 servo (its data sheet's 23.2 x 12.5 x 22 mm), to show where it sits in the example Knob arm. It isn't a model of the servo: its shaft, horn and ears are left out.
+A small servo of the size of a Feetech FS90, for the example Knob arm: M1 of its schematic, on the breadboard and in the assembly. `views/3d/connect.json` says where its three wires go and what turns.
+
+**From its data sheet** (Feetech FS90, specification V1.0): the case, 23.2 x 12.5 x 22 mm.
+
+**Chosen for looks,** since the sheet's sizes say nothing of it: the ears and their holes, where the shaft is, the gear cover, the horn, the cable (cut short) and its plug, the colours of the three wires. Measure your own servo before you make a stand for it.
