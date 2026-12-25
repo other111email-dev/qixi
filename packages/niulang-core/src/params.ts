@@ -9,13 +9,14 @@
  * so everything that reads numbers reads the same number (features.ts v5).
  *
  * Bump PARAMS_SCHEMA_VERSION with a migration for any change (Zhinü D0013). 2 (batch 43 n4, Niulang 0246):
- * `generalTolerance`; only an addition, so v1 reads as v2 unchanged.
+ * `generalTolerance`; 3 (batch 44 n1, Niulang 0250): `making`. Only additions, so an older one reads as v3 unchanged.
  */
 import { z } from "zod";
 import { Provenance } from "./format.ts";
+import { Making } from "./making-tech.ts";
 import { asKind, evaluate, ExprError, namesIn, parseExpr, type Quantity, quantityWords, UNITS, type ValueKind } from "./expr.ts";
 
-export const PARAMS_SCHEMA_VERSION = 2;
+export const PARAMS_SCHEMA_VERSION = 3;
 
 export const Parameter = z.object({
   /** Letters, digits, `_`; starts with a letter or `_`; not a unit word ("m", "in") or a constant (pi, e). */
@@ -51,6 +52,8 @@ export const ParamTable = z.object({
   colour: z.string().optional(),
   /** v2 (Niulang 0246): the tolerance of every size without its own, printed on the part's drawings ("ISO 2768-m"); absent: none is stated. */
   generalTolerance: z.string().optional(),
+  /** v3 (Niulang 0250): how the part is made and by whose limits, for "Can it be made?"; absent: not said. */
+  making: Making.optional(),
   about: z.array(z.record(z.string(), z.unknown())).default([]),
   provenance: Provenance.optional(),
 });
@@ -60,7 +63,7 @@ export const paramTableId = (item: string) => `params-${item}`;
 
 export function parseParamTable(raw: unknown): ParamTable {
   const v = (raw as { schemaVersion?: unknown } | null)?.schemaVersion;
-  if (v === 1) return ParamTable.parse({ ...(raw as object), schemaVersion: PARAMS_SCHEMA_VERSION });
+  if (v === 1 || v === 2) return ParamTable.parse({ ...(raw as object), schemaVersion: PARAMS_SCHEMA_VERSION });
   if (v !== PARAMS_SCHEMA_VERSION) throw new Error(`parameters schemaVersion ${String(v)} isn't known here (this build reads 1 to ${PARAMS_SCHEMA_VERSION})`);
   return ParamTable.parse(raw);
 }
@@ -72,29 +75,39 @@ export function emptyTable(item: string): ParamTable {
 /**
  * Densities, g/cm³. From FreeCAD 1.1.4's material cards (share/Mod/Material/Resources/Materials/Standard/…FCMat,
  * `Density`), where FreeCAD has the material; the rest (marked) are typical datasheet values, FITTED.
+ *
+ * `elastic` (batch 44 n2, Niulang 0251), for the strength simulation: Young's modulus and yield strength in MPa and
+ * Poisson's ratio, as printed on the same FreeCAD card (and the sheet that card names), read from FreeCAD 26.3.0. They are typical values, not
+ * a maker's least. Blank where the card has none; a yield strength is also left out where the card contradicts
+ * itself by putting it above its own ultimate strength (`noYield` says so). Never filled in from memory.
+ *
+ * `snap` (batch 44 n3, Niulang 0252): the strain a snap fit's clip may see, as fractions, closing it once and opening it
+ * often. Only where a maker prints it for snap fits. Blank otherwise: a yield strength over a stiffness isn't it (plastics
+ * don't stretch in a straight line that far).
  */
-export const MATERIALS: Record<string, { density: number; words: string; source: string }> = {
-  pla: { density: 1.24, words: "PLA", source: "FreeCAD PLA-Generic.FCMat" },
-  abs: { density: 1.06, words: "ABS", source: "FreeCAD ABS-Generic.FCMat" },
-  petg: { density: 1.27, words: "PETG", source: "typical (FITTED: FreeCAD has no PETG card)" },
-  pet: { density: 1.38, words: "PET", source: "FreeCAD PET-Generic.FCMat" },
-  pa6: { density: 1.15, words: "nylon (PA6)", source: "FreeCAD PA6-Generic.FCMat" },
-  pc: { density: 1.2, words: "polycarbonate", source: "FreeCAD PC-Molded.FCMat" },
-  pmma: { density: 1.17, words: "acrylic (PMMA)", source: "FreeCAD PMMA-Generic.FCMat" },
-  pom: { density: 1.41, words: "acetal (POM)", source: "FreeCAD POM-Copolymer-Generic.FCMat" },
-  pp: { density: 0.916, words: "polypropylene", source: "FreeCAD PP-Generic.FCMat" },
-  ptfe: { density: 2.07, words: "PTFE", source: "FreeCAD PTFE-Generic.FCMat" },
-  peek: { density: 1.34, words: "PEEK", source: "FreeCAD PEEK-Generic.FCMat" },
-  tpu: { density: 1.21, words: "TPU", source: "typical (FITTED: FreeCAD has no TPU card)" },
-  aluminium: { density: 2.7, words: "aluminium (6061)", source: "FreeCAD Aluminum-6061-T6.FCMat" },
-  "aluminium-7075": { density: 2.81, words: "aluminium 7075", source: "FreeCAD Aluminum-7075-T6.FCMat" },
-  steel: { density: 7.9, words: "steel", source: "FreeCAD Steel-Generic.FCMat" },
+export interface Elastic { youngs?: number; poisson?: number; yield?: number; noYield?: string; /** The state the values are for, where the material alone doesn't say it. */ words?: string; source: string }
+export const MATERIALS: Record<string, { density: number; words: string; source: string; elastic?: Elastic; snap?: { once: number; often: number; source: string }; /** Usually 3D printed. */ printed?: true }> = {
+  pla: { density: 1.24, words: "PLA", source: "FreeCAD PLA-Generic.FCMat", elastic: { youngs: 3640, poisson: 0.36, noYield: "FreeCAD's card says 35.9 MPa, above its own ultimate strength of 26.4 MPa", source: "FreeCAD PLA-Generic.FCMat, from SD3D's PLA data sheet" }, printed: true },
+  abs: { density: 1.06, words: "ABS", source: "FreeCAD ABS-Generic.FCMat", elastic: { youngs: 2300, poisson: 0.37, noYield: "FreeCAD's card says 44.1 MPa, above its own ultimate strength of 38.8 MPa", source: "FreeCAD ABS-Generic.FCMat, from MatWeb" }, printed: true },
+  petg: { density: 1.27, words: "PETG", source: "typical (FITTED: FreeCAD has no PETG card)", printed: true },
+  pet: { density: 1.38, words: "PET", source: "FreeCAD PET-Generic.FCMat", elastic: { youngs: 3150, poisson: 0.36, noYield: "FreeCAD's card says 62.8 MPa, above its own ultimate strength of 38.8 MPa", source: "FreeCAD PET-Generic.FCMat, from MatWeb" } },
+  pa6: { density: 1.15, words: "nylon (PA6)", source: "FreeCAD PA6-Generic.FCMat", elastic: { youngs: 2930, poisson: 0.39, yield: 70.5, source: "FreeCAD PA6-Generic.FCMat, from MatWeb" }, printed: true },
+  pc: { density: 1.2, words: "polycarbonate", source: "FreeCAD PC-Molded.FCMat", elastic: { youngs: 2200, poisson: 0.37, noYield: "FreeCAD's card says 80 MPa, above its own ultimate strength of 60 MPa", source: "FreeCAD PC-Molded.FCMat" }, snap: { once: 0.04, often: 0.024, source: "Bayer MaterialScience, Snap-Fit Joints for Plastics (2005), Table 2: unreinforced Makrolon at 23 °C, 4 % for a single joining, about 60 % of that for frequent separation" }, printed: true },
+  pmma: { density: 1.17, words: "acrylic (PMMA)", source: "FreeCAD PMMA-Generic.FCMat", elastic: { youngs: 2930, yield: 60.5, source: "FreeCAD PMMA-Generic.FCMat, from MatWeb" } },
+  pom: { density: 1.41, words: "acetal (POM)", source: "FreeCAD POM-Copolymer-Generic.FCMat", elastic: { youngs: 2660, poisson: 0.363, noYield: "FreeCAD's card says 59.8 MPa, above its own ultimate strength of 56.5 MPa", source: "FreeCAD POM-Copolymer-Generic.FCMat, from MatWeb" } },
+  pp: { density: 0.916, words: "polypropylene", source: "FreeCAD PP-Generic.FCMat", elastic: { youngs: 1470, poisson: 0.44, yield: 32.8, source: "FreeCAD PP-Generic.FCMat, from MatWeb" } },
+  ptfe: { density: 2.07, words: "PTFE", source: "FreeCAD PTFE-Generic.FCMat", elastic: { youngs: 564, poisson: 0.46, yield: 20.5, source: "FreeCAD PTFE-Generic.FCMat, from MatWeb" } },
+  peek: { density: 1.34, words: "PEEK", source: "FreeCAD PEEK-Generic.FCMat", elastic: { youngs: 3880, yield: 97.1, source: "FreeCAD PEEK-Generic.FCMat, from MatWeb" } },
+  tpu: { density: 1.21, words: "TPU", source: "typical (FITTED: FreeCAD has no TPU card)", printed: true },
+  aluminium: { density: 2.7, words: "aluminium (6061)", source: "FreeCAD Aluminum-6061-T6.FCMat", elastic: { youngs: 68900, poisson: 0.33, yield: 276, words: "aluminium 6061-T6", source: "FreeCAD Aluminum-6061-T6.FCMat, from ASM's 6061-T6 sheet" } },
+  "aluminium-7075": { density: 2.81, words: "aluminium 7075", source: "FreeCAD Aluminum-7075-T6.FCMat", elastic: { youngs: 71700, poisson: 0.33, yield: 503, words: "aluminium 7075-T6", source: "FreeCAD Aluminum-7075-T6.FCMat, from ASM's 7075-T6 sheet" } },
+  steel: { density: 7.9, words: "steel", source: "FreeCAD Steel-Generic.FCMat", elastic: { youngs: 200000, poisson: 0.3, noYield: "FreeCAD's generic card has none, it depends on the grade", source: "FreeCAD Steel-Generic.FCMat" } },
   stainless: { density: 8.0, words: "stainless steel (304)", source: "typical (FITTED: FreeCAD's standard cards have no stainless)" },
   brass: { density: 8.5, words: "brass", source: "typical (FITTED: FreeCAD has no brass card)" },
-  copper: { density: 8.96, words: "copper", source: "FreeCAD Copper-Generic.FCMat" },
-  titanium: { density: 4.43, words: "titanium (Ti-6Al-4V)", source: "FreeCAD Ti-6Al-4V.FCMat" },
-  wood: { density: 0.7, words: "wood", source: "FreeCAD Wood-Generic.FCMat" },
-  glass: { density: 2.52, words: "glass", source: "FreeCAD Glass-Generic.FCMat" },
+  copper: { density: 8.96, words: "copper", source: "FreeCAD Copper-Generic.FCMat", elastic: { youngs: 119000, poisson: 0.343, yield: 33.3, source: "FreeCAD Copper-Generic.FCMat" } },
+  titanium: { density: 4.43, words: "titanium (Ti-6Al-4V)", source: "FreeCAD Ti-6Al-4V.FCMat", elastic: { youngs: 114000, poisson: 0.33, yield: 910, source: "FreeCAD Ti-6Al-4V.FCMat" } },
+  wood: { density: 0.7, words: "wood", source: "FreeCAD Wood-Generic.FCMat", elastic: { noYield: "wood is far stiffer along the grain than across it, which this simulation can't take into account", source: "none" } },
+  glass: { density: 2.52, words: "glass", source: "FreeCAD Glass-Generic.FCMat", elastic: { youngs: 72000, poisson: 0.22, noYield: "glass breaks without yielding", source: "FreeCAD Glass-Generic.FCMat" } },
   fr4: { density: 1.85, words: "FR-4", source: "typical (FITTED)" },
 };
 
@@ -198,13 +211,13 @@ export function paramsText(t: ParamTable, r: Resolved = resolveParams(t)): strin
  */
 export function fieldKind(path: string): ValueKind {
   const last = path.split(".").pop()!;
-  if (/^(angle|taper)\d?$/.test(last) || last === "twist") return "angle";
+  if (/^(angle|taper)\d?$/.test(last) || last === "twist" || last === "leadIn" || last === "turn") return "angle";
   if (last === "occurrences" || last === "factor" || last === "endScale" || last === "squareStart" || last === "squareEnd") return "number";
   return "length";
 }
 
 /** Fields a feature can bind to an expression (its own numbers); anything else is refused, in words. */
-const BINDABLE = new Set(["length", "length2", "radius", "size", "size2", "angle", "angle2", "thickness", "occurrences", "depth", "diameter", "counterbore.diameter", "counterbore.depth", "countersink.diameter", "countersink.angle", "helix.pitch", "helix.height", "helix.radius", "params.distance", "params.angle", "params.factor", "taper", "taper2", "twist", "endScale", "squareStart", "squareEnd", "extend"]);
+const BINDABLE = new Set(["along", "width", "hook", "gap", "leadIn", "length", "length2", "radius", "size", "size2", "angle", "angle2", "thickness", "occurrences", "depth", "diameter", "counterbore.diameter", "counterbore.depth", "countersink.diameter", "countersink.angle", "helix.pitch", "helix.height", "helix.radius", "params.distance", "params.angle", "params.factor", "taper", "taper2", "twist", "endScale", "squareStart", "squareEnd", "extend", "turn"]);
 /** Fields that look bindable but hold words for some kinds: a hole's `size` is "M3", not a number. */
 const WORDS: Record<string, readonly string[]> = { hole: ["size"] };
 export const isBindable = (path: string, kind?: string) => BINDABLE.has(path) && !(kind && WORDS[kind]?.includes(path));

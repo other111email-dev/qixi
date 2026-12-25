@@ -56,6 +56,8 @@ export interface LayoutEditHost {
   designId(): string | undefined;
   /** The design's folder (where layout/ goes); undefined without a workspace. */
   folder(): string | undefined;
+  /** The same, only if it is there already: reading must never make a cell's folder (Q0062). Default: `folder`. */
+  folderIfAny?(): string | undefined;
   project(): Project | undefined;
   netlist(): NetlistResult;
   /** The design's attached or KiCad board files. */
@@ -125,7 +127,8 @@ export class LayoutEditor {
     let s = this.designs.get(id);
     if (!s) {
       s = { db: null, proposals: [], history: [], undo: [], redo: [], rev: 0 };
-      const dir = this.dir();
+      const f = (this.host.folderIfAny ?? this.host.folder)();
+      const dir = f ? layoutDirOf(f) : undefined;
       if (dir) {
         s.dir = dir;
         s.history = readLayoutHistory<LayoutHistoryEntry>(dir);
@@ -163,6 +166,7 @@ export class LayoutEditor {
     s.boardText = undefined;
     const dir = this.dir();
     if (dir && s.db) {
+      s.dir ??= dir;
       s.db = writeLayoutView(dir, s.db, { source: defaultCellSource(dir, (libId) => this.host.footprint(libId)) });
       writeLayoutProposals(dir, s.proposals);
     }

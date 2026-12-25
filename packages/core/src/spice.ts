@@ -57,6 +57,8 @@ import type { StandInAssignment } from "./sim.ts";
 import { digitalNodes, floatingNodes, subcktDigitalPorts, voltageLoops } from "./spice-dc.ts";
 import { bridgeLevels, bridgeModels, type BridgeUse, DEFAULT_FAMILY, type LogicFamily, logicFamilyOf, endsControl, startsControl, xspiceRisk } from "./xspice.ts";
 import { includePathOf, simFileRisks } from "./sim-files.ts";
+import { FIRMWARE_CHIPS, FIRMWARE_FIELD, firmwareHash, firmwareKey, firmwarePins, firmwareSubckt, type FirmwareUse, firmwareNameOk, parseIntelHex } from "./firmware.ts";
+import { chooseModule, matchVerilogPins, parseVerilog, parseVerilogPins, VERILOG_ELEMENT, VERILOG_FIELD, VERILOG_MODULE_FIELD, VERILOG_PINS_FIELD, verilogKey, verilogLine, verilogMainOk, type VerilogPinMatch, type VerilogModule, type VerilogUse, verilogWires } from "./verilog.ts";
 
 // ---------- Fields ----------
 
@@ -113,7 +115,7 @@ export const STAND_IN_NOTE_FIELD = "Zhinu.Sim.Note";
 export const AUTO_STAND_IN_NOTE = "Zhinü's automatic choice when simulating (unverified): check it fits";
 /** A library model picked for this part by id (D0122), instead of the part number's default. */
 export const LIBRARY_MODEL_FIELD = "Zhinu.Sim.Model";
-export const ZHINU_SIM_FIELDS = [STAND_IN_FIELD, STAND_IN_PARAMS_FIELD, STAND_IN_PINS_FIELD, STAND_IN_NOTE_FIELD, LIBRARY_MODEL_FIELD];
+export const ZHINU_SIM_FIELDS = [STAND_IN_FIELD, STAND_IN_PARAMS_FIELD, STAND_IN_PINS_FIELD, STAND_IN_NOTE_FIELD, LIBRARY_MODEL_FIELD, FIRMWARE_FIELD, VERILOG_FIELD, VERILOG_MODULE_FIELD, VERILOG_PINS_FIELD];
 
 /** Params as a field: `volts=250 note="a b"` (KiCad's Sim.Params syntax, read back by parseSimParams). */
 export const paramsText = (p: Record<string, string>) => Object.entries(p).map(([k, v]) => (/[\s"=]/.test(v) || v === "" ? `${k}="${v.replace(/"/g, '\\"')}"` : `${k}=${v}`)).join(" ");
@@ -325,6 +327,10 @@ export interface SpiceNetlist {
   bridges: BridgeUse[];
   /** The deck or a library it includes has XSPICE `A` elements (D0510): the runner points ngspice's code-model input path at the cell's folder. */
   xspice: boolean;
+  /** Parts that run firmware with the circuit (D0526): the host starts a program for each and adds its `.model` line (`firmwareModelLine`). */
+  firmware: FirmwareUse[];
+  /** Parts whose model is a Verilog file (D0527): the host compiles them together and adds the one `.model` line of their `d_cosim`. */
+  verilog: VerilogUse[];
   /**
    * What in the finished deck would reach outside the simulation (`simFileRisks`, D0124): a `.control` line, backquotes,
    * a `*ng_script` title, an `.include` Zhinü didn't write. Never there from a design's own parts (their lines are
@@ -376,6 +382,10 @@ export interface SpiceOptions {
    * volts and the source's name. Bridges read a logic part's supply from them when the design has no source on it.
    */
   dcSources?: Record<string, { volts: number; source: string }>;
+  /** Read a `.hex` file of the open cell (`views/simulation/firmware/<name>`, D0526); absent where firmware can't run (a cell placed inside another). */
+  readFirmware?: (name: string) => string | undefined;
+  /** Read a Verilog file of the open cell (`views/simulation/verilog/<name>`, D0527) with the hash of all it reads, or why not; absent where Verilog can't run. */
+  readVerilog?: (name: string) => { text: string; hash: string } | string;
 }
 
 interface Part {
@@ -531,6 +541,11 @@ export function buildSpice(project: Project, opts: SpiceOptions = {}, netlist: N
   const partModels: PartModelUse[] = [];
   /** Parts placed with a functional (XSPICE) entry: their digital ports get nodes after every part is placed (bridges). */
   const functional: { part: Part; el: SpiceElement; subckt: string; ports: Map<string, "in" | "out"> }[] = [];
+  /** Parts running firmware (D0526), and the supplies their boards give, added once every part is placed. */
+  const firmware: FirmwareUse[] = [];
+  /** Parts running Verilog (D0527). */
+  const verilog: { use: VerilogUse; el: SpiceElement }[] = [];
+  const boards: BoardSupply[] = [];
   /** An entry by any of its ids. */
   const entryById = (id: string) => {
     const k = id.trim().toLowerCase();
@@ -600,6 +615,38 @@ export function buildSpice(project: Project, opts: SpiceOptions = {}, netlist: N
     if (f.enable && /^[nf0]/i.test(f.enable)) {
       disabled.push(ref);
       partModels.push({ ref, symbol: sym.uuid, source: "disabled", why: "Sim.Enable is off" });
+      continue;
+    }
+    // Firmware (D0526): the part runs its .hex; it was set on this part on purpose, so it wins over any other model.
+    const hexName = sym.fields[FIRMWARE_FIELD]?.trim();
+    if (hexName) {
+      // A pin with only a label counts as connected: the test's own lines may drive that net.
+      const named = (p: { number: string }) => wired(p) || !(pinNet.get(`${ref}.${p.number}`) ?? "unconnected-").startsWith("unconnected-");
+      const fw = firmwareElement(part, hexName, value, opts.readFirmware, named, node, new Set(firmware.map((x) => x.key)));
+      if (typeof fw === "string") miss(fw);
+      else if (!refused(fw.elements.flatMap((e) => e.lines), [])) {
+        models.push(fw.text);
+        elements.push(...fw.elements);
+        firmware.push(fw.use);
+        boards.push(...fw.supplies);
+        warnings.push(...fw.warnings);
+        partModels.push({ ref, symbol: sym.uuid, source: "firmware", model: `${fw.use.file} on ${FIRMWARE_CHIPS[fw.use.chip]}`, hash: fw.use.hash, why: `its ${FIRMWARE_FIELD} field` });
+      }
+      continue;
+    }
+    // Verilog (D0527): set on this part on purpose too, so it wins over any other model.
+    const vName = sym.fields[VERILOG_FIELD]?.trim();
+    if (vName) {
+      const named = (p: { number: string }) => wired(p) || !(pinNet.get(`${ref}.${p.number}`) ?? "unconnected-").startsWith("unconnected-");
+      const v = verilogElement(part, vName, value, opts.readVerilog, named, node, new Set(verilog.map((x) => x.use.key)));
+      if (typeof v === "string") miss(v);
+      else {
+        elements.push(v.el);
+        functional.push({ part, el: v.el, subckt: "", ports: v.ports });
+        verilog.push({ use: v.use, el: v.el });
+        warnings.push(...v.warnings);
+        partModels.push({ ref, symbol: sym.uuid, source: "verilog", model: `${vName}, module ${v.use.module}`, hash: v.use.hash, why: `its ${VERILOG_FIELD} field` });
+      }
       continue;
     }
     // An entry chosen for this part (Q0020: a config's rule, g9), else none.
@@ -700,9 +747,30 @@ export function buildSpice(project: Project, opts: SpiceOptions = {}, netlist: N
     }
   }
 
+  // An Uno powers its own +5V and 3V3 (from USB) unless the design or the test already puts a source there (D0526).
+  for (const b of boards) {
+    const n = b.node.toLowerCase();
+    const has = opts.dcSources?.[n] ?? elements.flatMap((e) => e.lines).find((l) => /^V\S*\s/i.test(l) && l.split(/\s+/).slice(1, 3).some((x) => x.toLowerCase() === n));
+    if (!has) elements.push({ ref: b.ref, symbolId: b.symbol, name: b.name, source: "fields", model: b.what, pins: [{ pin: b.pin, port: "+", node: b.node, net: b.net }, { pin: "", port: "-", node: b.gnd }], lines: [`${b.name} ${b.node} ${b.gnd} DC ${b.volts}`] });
+  }
   // Digital ports of functional parts (D0510, D0130 step 5): a net only digital ports use stays digital; where one
   // meets anything analog, Zhinü adds a bridge with levels from the part's logic family and its supply.
   const { lines: bridgeLines, bridges } = functional.length ? placeBridges(functional, elements, opts.dcSources ?? {}, warnings) : { lines: [], bridges: [] };
+  // Verilog parts (D0527): their pins' digital nodes are known now; one `d_cosim` line runs them all.
+  for (const { use, el } of verilog) {
+    use.bits = use.bits.map((b) => {
+      const node = b.node ? el.pins.find((p) => p.pin === b.pin && p.port === b.label)?.node : undefined;
+      return node ? { ...b, node } : b;
+    });
+    el.lines = [`* ${use.ref}: Verilog ${use.file}, module ${use.module} (${use.hash.slice(0, 16)}), in ${VERILOG_ELEMENT}`];
+  }
+  const uses = verilog.map((v) => v.use);
+  const vLine = uses.length ? verilogLine(uses) : undefined;
+  if (vLine) verilog.at(-1)!.el.lines.push("* Only Qixi runs this line: it adds the model when it has checked the Verilog (D0527)", vLine);
+  // The checks below read `A` lines by their model, which this one doesn't have here: stand-ins say that its nodes are digital.
+  const wires = verilogWires(uses);
+  const digitalStandIn = [".model zhinu_vd d_buffer", ...[...new Set([...wires.ins, ...wires.outs])].map((n, i) => `Azhinu_vd${i} ${n} zhinu_vd_${i} zhinu_vd`)];
+  const checked = (b: string[]) => (vLine ? b.flatMap((l) => (l === vLine ? digitalStandIn : [l])) : b);
   for (const c of pinChecks) warnings.push(c.text);
   const sheet = sheetDirectives(project);
   const analyses = sheet.analyses;
@@ -721,7 +789,7 @@ export function buildSpice(project: Project, opts: SpiceOptions = {}, netlist: N
     ...elements.flatMap((e) => e.lines),
     ...bridgeLines,
   ];
-  const ties = opts.noTies ? [] : dcTies(body, elements, nodes, [...libCache.values()].filter((t): t is string => !!t));
+  const ties = opts.noTies ? [] : dcTies(checked(body), elements, nodes, [...libCache.values()].filter((t): t is string => !!t));
   for (const t of ties) {
     const what = t.nets.length ? `${t.nets.join(", ")} ${t.nets.length > 1 ? "have" : "has"} no DC path to ground (only ${t.pins.join(", ")} ${t.pins.length === 1 ? "connects" : "connect"} to ${t.nets.length > 1 ? "them" : "it"})` : `${t.pins.join(", ")} ${t.pins.length === 1 ? "isn't" : "aren't"} connected, and the model has no DC path to ground there`;
     warnings.push(`${what}. Zhinü tied it to ground through ${t.ohms}Ω (${t.element}, only in the simulation, not in your design) so the operating point can be solved.`);
@@ -729,7 +797,7 @@ export function buildSpice(project: Project, opts: SpiceOptions = {}, netlist: N
   const tieLines = ties.length ? ["* Added by Zhinü: nodes with no DC path to ground, tied through a large resistor so ngspice can solve them (not in the design)", ...ties.map((t) => `${t.element} ${t.node} 0 ${t.ohms}`)] : [];
   const circuit = [`* ${CIRCUIT_HEADER}`, ...body, ...tieLines, ""].join("\n");
   const netOfNode = new Map(Object.entries(nodes).map(([net, node]) => [node.toLowerCase(), net]));
-  const loops = voltageLoops(["* deck", ...body].join("\n")).map((l) => {
+  const loops = voltageLoops(["* deck", ...checked(body)].join("\n")).map((l) => {
     const els = l.elements.map((name) => elements.find((e) => e.name.toLowerCase() === name.toLowerCase())).filter((e): e is SpiceElement => !!e);
     const parts = [...new Set(els.map((e) => e.ref))];
     const nets = l.nodes.map((n) => (n === "0" ? "GND" : (netOfNode.get(n) ?? n)));
@@ -739,7 +807,7 @@ export function buildSpice(project: Project, opts: SpiceOptions = {}, netlist: N
   for (const l of loops) warnings.push(l.text);
   // Digital nodes (D0510): the deck's own and its libraries' XSPICE parts, named by their net where they have one.
   const libTexts = [...libCache.values()].filter((t): t is string => !!t);
-  const dnodes = [...digitalNodes(["* deck", ...body].join("\n"), libTexts)].sort();
+  const dnodes = [...digitalNodes(["* deck", ...checked(body)].join("\n"), libTexts)].filter((x) => !x.startsWith("zhinu_vd_")).sort();
   const digital = dnodes.map((node) => ({ node, name: `D(${digitalNetOf(node, netOfNode, bridges)})` }));
   const nameLines = digital.length ? ["* Zhinü: digital nodes and their names (D0510)", ...digital.map((d) => `* zhinu-digital ${d.node} ${d.name.replace(/\s+/g, "_")}`)] : [];
   const title = (opts.title ?? "KiCad schematic").replace(/[\r\n`]+/g, " ");
@@ -750,9 +818,138 @@ export function buildSpice(project: Project, opts: SpiceOptions = {}, netlist: N
   const risks = simFileRisks(text, { pathOk: (p) => ownIncludes.has(p) });
   for (const b of bridges) {
     const u = partModels.find((m) => m.ref === b.ref);
-    if (u && !/bridges/.test(u.why ?? "")) u.why = `${u.why ? `${u.why}; ` : ""}functional (XSPICE), bridges: ${bridges.filter((x) => x.ref === b.ref).map((x) => `${x.pin} ${x.dir} ${x.family}`).join(", ")}`;
+    if (u && !/bridges/.test(u.why ?? "")) u.why = `${u.why ? `${u.why}; ` : ""}${u.source === "verilog" ? "" : "functional (XSPICE), "}bridges: ${bridges.filter((x) => x.ref === b.ref).map((x) => `${x.pin} ${x.dir} ${x.family}`).join(", ")}`;
   }
-  return { text, hash: fnv1a64(text), designHash: designHash(project, netlist), elements, nodes, includes, missing, disabled, sheetAnalyses: analyses, warnings, pinChecks, partModels, osdi, inert, ties, circuit: circuit.replace(/\n$/, `\n${nameLines.map((l) => `${l}\n`).join("")}`), loops, digital, bridges, xspice: [body.join("\n"), ...libTexts].some((t) => /^\s*a\S*\s/im.test(t)), risks };
+  return { text, hash: fnv1a64(text), designHash: designHash(project, netlist), elements, nodes, includes, missing, disabled, sheetAnalyses: analyses, warnings, pinChecks, partModels, osdi, inert, ties, circuit: circuit.replace(/\n$/, `\n${nameLines.map((l) => `${l}\n`).join("")}`), loops, digital, bridges, xspice: [body.join("\n"), ...libTexts].some((t) => /^\s*a\S*\s/im.test(t)), firmware, verilog: uses, risks };
+}
+
+interface BoardSupply { ref: string; symbol: string; name: string; node: string; net: string; gnd: string; pin: string; volts: number; what: string }
+
+/** A part with a firmware field (D0526) as elements and its chip's subcircuit, or why it can't run. */
+function firmwareElement(part: Part, file: string, value: string, read: SpiceOptions["readFirmware"], wired: (p: { number: string }) => boolean, node: NodeOf, taken: Set<string>): string | { elements: SpiceElement[]; text: string; use: FirmwareUse; supplies: BoardSupply[]; warnings: string[] } {
+  const { ref, sym } = part;
+  const fp = firmwarePins([sym.libId.split(":").pop(), value, part.lib?.fields["Value"]], part.pins);
+  if (!fp) return `its firmware ${file} runs only on an Arduino Uno or an ATmega328P (known by the symbol's name and pin names)`;
+  if (!firmwareNameOk(file)) return `its firmware field isn't a .hex file's name (${file.slice(0, 80)})`;
+  if (!read) return "firmware runs only for parts on the open cell's own schematic, not inside a cell it places";
+  const text = read(file);
+  if (text === undefined) return `its firmware ${file} isn't in the cell (views/simulation/firmware/)`;
+  try {
+    parseIntelHex(text);
+  } catch (e) {
+    return `its firmware ${file} can't run: ${(e as Error).message}`;
+  }
+  const hash = firmwareHash(text);
+  // Two references can give one key ("U-1" and "U_1"): each part keeps its own files and code.
+  const plain = firmwareKey(ref);
+  let key = plain;
+  for (let i = 2; taken.has(key); i++) key = `${plain}_${i}`;
+  const at = (role: string) => (fp.roles.get(role) ?? []).filter((number) => wired({ number })).map((pin) => ({ pin, ...node(pin)! }));
+  const gnd = at("gnd")[0];
+  if (!gnd) return "its GND isn't connected";
+  const vcc = at("vcc")[0];
+  if (!vcc && fp.chip !== "uno") return "its VCC isn't connected";
+  const warnings: string[] = [];
+  const io = [...fp.roles.keys()].filter((r) => /^p[bcd]\d$|^adc[67]$/.test(r) && at(r).length).sort();
+  // The crystal's pins and the reset pin aren't I/O here.
+  const usable = fp.chip === "atmega328p" ? io.filter((r) => r !== "pb6" && r !== "pb7" && r !== "pc6") : io;
+  const avcc = at("avcc")[0];
+  if (fp.chip === "atmega328p" && !avcc) warnings.push(`${ref}: AVCC isn't connected; the simulation takes it as VCC (the datasheet asks for it to be connected, also when the ADC isn't used).`);
+  if (at("vin").length) warnings.push(`${ref}: the board's regulator from VIN isn't simulated; its +5V is taken as 5 V from USB unless something else drives it.`);
+  const aref = at("aref")[0];
+  const sub = firmwareSubckt(key, usable.map((role) => ({ role, name: fp.names.get(role)! })), { avcc: !!avcc, aref: !!aref }, `${FIRMWARE_CHIPS[fp.chip]} running ${file} (${hash})`);
+  const el = itemName("X", ref);
+  const supplies: BoardSupply[] = [];
+  const own = `zhinu_${key}_5v`;
+  const supply = (role: string, volts: number, what: string) => {
+    const s = at(role)[0];
+    if (s && !isGroundNode(s.node)) supplies.push({ ref, symbol: sym.uuid, name: `V${key}_${role}`, node: s.node, net: s.net, gnd: gnd.node, pin: s.pin, volts, what });
+  };
+  const extra: SpiceElement[] = [];
+  const src = (name: string, plus: string, minus: string, volts: number, what: string) => extra.push({ ref, symbolId: sym.uuid, name, source: "fields", model: what, pins: [{ pin: "", port: "+", node: plus }, { pin: "", port: "-", node: minus }], lines: [`${name} ${plus} ${minus} DC ${volts}`] });
+  if (fp.chip === "uno") {
+    if (vcc) supply("vcc", 5, "the board's +5V, from USB");
+    else src(`V${key}_vcc`, own, gnd.node, 5, "the board's +5V, from USB");
+    supply("v3v3", 3.3, "the board's 3V3");
+    if (at("ioref")[0] && at("ioref")[0]!.node !== vcc?.node) supply("ioref", 5, "the board's IOREF (+5V)");
+  }
+  // One function on several pins (three GNDs, A4 twice): joined in the chip, so joined here when they are on different nets.
+  for (const [role, pins] of fp.roles) {
+    if (pins.length < 2 || !(role === "gnd" || role === "vcc" || usable.includes(role))) continue;
+    const on = at(role);
+    const seen = new Set([on[0]?.node]);
+    on.slice(1).forEach((o, i) => {
+      if (seen.has(o.node)) return;
+      seen.add(o.node);
+      src(`V${key}_${role}${i + 2}`, o.node, on[0]!.node, 0, `${fp.names.get(role)}'s pins, joined on the part`);
+    });
+  }
+  const pins = sub.ports.map((role) => {
+    const o = role === "vcc" ? (vcc ?? { pin: "", node: own, net: undefined }) : at(role)[0]!;
+    return { pin: o.pin, port: fp.names.get(role) ?? role, node: o.node, ...(o.net ? { net: o.net } : {}) };
+  });
+  const main: SpiceElement = { ref, symbolId: sym.uuid, name: el, source: "fields", model: `firmware ${file} on ${FIRMWARE_CHIPS[fp.chip]}`, pins, lines: [`${el} ${pins.map((p) => p.node).join(" ")} ${sub.name}`], defs: [sub.text] };
+  const use: FirmwareUse = {
+    ref, symbol: sym.uuid, chip: fp.chip, file, hash, key, layout: sub.layout, vcc: vcc?.node ?? own, gnd: gnd.node,
+    meters: sub.meters.map((m) => ({ name: fp.names.get(m.role)!, vector: `v.${el.toLowerCase()}.${m.element}`, node: at(m.role)[0]!.node, net: at(m.role)[0]!.net })),
+  };
+  return { elements: [main, ...extra], text: sub.text, use, supplies, warnings };
+}
+
+const V_GROUND = /^(gnd|vss|vee|dgnd|agnd|gndio|gndint)\d*$/i;
+
+/** What a part's Verilog field gives: its module with each port on a pin, for the card too. A string says why it can't. */
+export function verilogOnPins(file: string, text: string, value: string, fields: Record<string, string>, pins: { number: string; name: string }[]): string | { module: VerilogModule; matches: VerilogPinMatch[]; problems: string[] } {
+  const m = chooseModule(text, parseVerilog(text), fields[VERILOG_MODULE_FIELD]?.trim() || undefined, [file.replace(/\.[^.]*$/, ""), value]);
+  if (typeof m === "string") return `its Verilog ${file} ${m}`;
+  if (m.error) return `module ${m.name} of its Verilog ${file} can't be read: ${m.error}`;
+  if (!m.ports.length) return `module ${m.name} of its Verilog ${file} has no ports, so nothing to connect`;
+  return { module: m, ...matchVerilogPins(m, [...pins].sort((a, b) => pinOrder(a.number, b.number)), parseVerilogPins(fields[VERILOG_PINS_FIELD])) };
+}
+
+/** A part with a Verilog field (D0527) as an element whose ports are digital, or why it can't run. */
+function verilogElement(part: Part, file: string, value: string, read: SpiceOptions["readVerilog"], wired: (p: { number: string }) => boolean, node: NodeOf, taken: Set<string>): string | { el: SpiceElement; use: VerilogUse; ports: Map<string, "in" | "out">; warnings: string[] } {
+  const { ref, sym } = part;
+  if (!verilogMainOk(file)) return `its Verilog field isn't a .v or .sv file's name (${file.slice(0, 80)})`;
+  if (!read) return "Verilog runs only for parts on the open cell's own schematic, not inside a cell it places";
+  const src = read(file);
+  if (typeof src === "string") return `its Verilog ${file} can't run: ${src}`;
+  const got = verilogOnPins(file, src.text, value, sym.fields, part.pins);
+  if (typeof got === "string") return got;
+  const { module, matches, problems } = got;
+  if (problems.length) return problems.join("; ");
+  const both = matches.filter((m) => m.dir === "inout" && m.pin);
+  if (both.length) return `port${both.length > 1 ? "s" : ""} ${both.map((m) => m.label).join(", ")} of module ${module.name} go${both.length > 1 ? "" : "es"} both ways (inout), which isn't simulated yet: use an input and an output`;
+  // SPICE doesn't tell capitals apart, Verilog does.
+  const same = matches.find((m, i) => matches.findIndex((o) => o.label.toLowerCase() === m.label.toLowerCase()) !== i);
+  if (same) return `module ${module.name} has two ports that differ only in capitals (${same.label}): rename one`;
+  const warnings: string[] = [];
+  const bits: VerilogUse["bits"] = matches.map((m) => {
+    const at = m.pin ? node(m.pin) : undefined;
+    // An input nobody drives is left floating in the Verilog; an output is kept, so it can be seen.
+    return at && (m.dir === "output" || wired({ number: m.pin! })) ? { ...m, node: at.node, net: at.net } : m;
+  });
+  if (!bits.some((b) => b.node)) return `no port of module ${module.name} (${module.ports.map((p) => p.name).join(", ")}) is on a pin by name: put them on pins on its card`;
+  const open = bits.filter((b) => b.dir === "input" && !b.node);
+  if (open.length) warnings.push(`${ref}: ${open.map((b) => b.label).join(", ")} of its Verilog ${open.length > 1 ? "are inputs" : "is an input"} on no connected pin, so ${open.length > 1 ? "they float" : "it floats"} (z), and what depends on ${open.length > 1 ? "them" : "it"} becomes unknown (x).`);
+  const nowhere = bits.filter((b) => b.dir === "output" && !b.pin);
+  if (nowhere.length) warnings.push(`${ref}: ${nowhere.map((b) => b.label).join(", ")} of its Verilog ${nowhere.length > 1 ? "are outputs" : "is an output"} on no pin.`);
+  // Supplies: only for the pins' logic levels (placeBridges reads the DC source on VCC, less the one on GND).
+  const used = new Set(bits.map((b) => b.pin));
+  const rest = part.pins.filter((p) => !used.has(p.number) && wired(p));
+  const power = rest.filter((p) => p.type === "power_in" || SUPPLY_PORT.test(p.name) || V_GROUND.test(p.name));
+  const gnd = power.find((p) => V_GROUND.test(p.name) || isGroundNode(node(p.number)!.node));
+  const plus = power.filter((p) => !V_GROUND.test(p.name) && !isGroundNode(node(p.number)!.node)).sort((a, b) => Number(/IO/i.test(b.name)) - Number(/IO/i.test(a.name)))[0];
+  const left = rest.filter((p) => !power.includes(p) && p.type !== "passive" && p.type !== "no_connect" && p.type !== "free");
+  if (left.length) warnings.push(`${ref}: connected pin${left.length > 1 ? "s" : ""} ${left.map((p) => (p.name && p.name !== "~" ? `${p.number} (${p.name})` : p.number)).join(", ")} ${left.length > 1 ? "have" : "has"} no port in module ${module.name}, so nothing in the simulation drives or reads ${left.length > 1 ? "them" : "it"} for this part.`);
+  const pinOf = (p: { number: string }, port: string) => ({ pin: p.number, port, ...node(p.number)! });
+  const pins = [...bits.filter((b) => b.node).map((b) => ({ pin: b.pin!, port: b.label, node: b.node!, net: b.net! })), ...(plus && !bits.some((b) => SUPPLY_PORT.test(b.label)) ? [pinOf(plus, "VCC")] : []), ...(gnd && !bits.some((b) => GROUND_PORT.test(b.label)) ? [pinOf(gnd, "GND")] : [])];
+  // Two references can give one key ("U-1" and "U_1"): each part is its own instance.
+  const plain = verilogKey(ref);
+  let key = plain;
+  for (let i = 2; taken.has(key); i++) key = `${plain}_${i}`;
+  const el: SpiceElement = { ref, symbolId: sym.uuid, name: itemName("X", ref), source: "fields", model: `Verilog ${file}, module ${module.name}`, pins, lines: [] };
+  return { el, warnings, ports: new Map(bits.filter((b) => b.node).map((b) => [b.label.toLowerCase(), b.dir === "input" ? "in" : "out"])), use: { ref, symbol: sym.uuid, file, module: module.name, hash: src.hash, key, ports: module.ports, bits } };
 }
 
 /** A digital node's net, for its name: the net itself, the analog net a bridge reads, or the part pin a bridge drives from. */
@@ -827,6 +1024,8 @@ function placeBridges(functional: { part: Part; el: SpiceElement; subckt: string
   const bridges: BridgeUse[] = [];
   const modelLines = new Set<string>();
   const adcFor = new Map<string, string>();
+  /** Names given to outputs' nodes: "U-1" and "U_1" (or ports `d[1]` and `d_1_`) come out alike, and would be shorted. */
+  const dacNodes = new Set<string>();
   let fittedSaid = false;
   for (const f of functional) {
     const { part, el } = f;
@@ -880,8 +1079,11 @@ function placeBridges(functional: { part: Part; el: SpiceElement; subckt: string
       if ((digitalUse.get(node) ?? 0) > 1 && [...functional].filter((x) => x.el.pins.some((q) => q.node.toLowerCase() === node && x.ports.get(q.port.toLowerCase()) === "out")).length > 1) {
         warnings.push(`${net}: more than one digital output drives it through a bridge; each bridge is an ideal source, so ngspice may not solve it`);
       }
-      const dn = `${part.ref}_${p.port}__d`.replace(/[^\w]/g, "_");
-      const element = `AZB_DAC_${part.ref}_${p.port}_${n++}`.replace(/[^\w]/g, "_");
+      const plain = `${part.ref}_${p.port}__d`.replace(/[^\w]/g, "_");
+      let dn = plain;
+      for (let i = 2; dacNodes.has(dn.toLowerCase()); i++) dn = `${plain}${i}`;
+      dacNodes.add(dn.toLowerCase());
+      const element = `AZB_DAC_${part.ref}_${p.port}_${n++}${dn.slice(plain.length) && `_${dn.slice(plain.length)}`}`.replace(/[^\w]/g, "_");
       lines.push(`${element} [${dn}] [${p.node}] ${bm.dac}`);
       bridges.push({ element, dir: "dac", ref: part.ref, pin: p.pin || p.port, net, digitalNode: dn, family: family.label, levels, used, ...(fitted ? { fitted } : {}) });
       return { ...p, node: dn };

@@ -70,7 +70,7 @@ const useForm = () => {
 function FormRow({ store, testid, kind, label, onApply, onCancel, children }: { store: FormStore<any>; testid: string; kind: string; label: string; onApply: () => void; onCancel: () => void; children: ReactNode }) {
   return (
     <FormCtx.Provider value={store}>
-      <div className="nl-tool-row" data-testid={testid} data-kind={kind} role="group" aria-label={label}
+      <div className="nl-tool-row" data-testid={testid} data-picks data-kind={kind} role="group" aria-label={label}
         onKeyDownCapture={(e) => {
           if (e.key === "Enter") { e.preventDefault(); e.stopPropagation(); onApply(); }
           else if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); onCancel(); }

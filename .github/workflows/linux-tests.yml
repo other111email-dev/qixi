@@ -1,0 +1,164 @@
+# The test suites on GitHub's Linux machines (batch 45), many at once, so the laptop stays free. Free on a public repo.
+#
+# Starts when a branch named test/<anything> is pushed (a new workflow can't be started by hand until it is on the
+# default branch), or by hand (Actions → Linux tests → Run workflow).
+#
+# Not here: the speed tests (@perf, perf:gates: they need a quiet, known machine), tests/tmp-cleanup and the tests of
+# files the public copy leaves out (release/exclude.txt), and Verilog, which skips itself without Icarus and its link.
+name: Linux tests
+
+on:
+  workflow_dispatch:
+  push:
+    branches: ["test/**"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: linux-tests-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  # The same source, checksum and options as ngspice.yml.
+  NGSPICE_VERSION: "47"
+  NGSPICE_SHA256: 894e649651f1838a14095e5a5439e7d3aa63e87ede14d283173fda4fcdef675f
+  NGSPICE_URL: https://downloads.sourceforge.net/project/ngspice/ng-spice-rework/47/ngspice-47.tar.gz
+  ZHINU_NGSPICE_HOME: ${{ github.workspace }}/vendor/ngspice/linux-x64
+
+jobs:
+  ngspice:
+    name: ngspice
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+      - id: cache
+        uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
+        with:
+          path: vendor/ngspice/linux-x64
+          key: ngspice-tests-47-${{ hashFiles('scripts/stage-ngspice.sh', '.github/workflows/linux-tests.yml') }}
+      - name: Build
+        if: steps.cache.outputs.cache-hit != 'true'
+        run: |
+          sudo apt-get update && sudo apt-get install -y bison flex
+          curl -fsSL --retry 3 -o ngspice.tar.gz "$NGSPICE_URL"
+          echo "$NGSPICE_SHA256  ngspice.tar.gz" | sha256sum -c -
+          tar -xzf ngspice.tar.gz
+          mkdir "ngspice-$NGSPICE_VERSION/release"
+          (cd "ngspice-$NGSPICE_VERSION/release" && ../configure --prefix=/qixi-ngspice \
+            --with-x=no --enable-xspice --enable-osdi --enable-cider --with-readline=no --with-editline=no \
+            --with-fftw3=no --disable-openmp --disable-debug \
+            ac_cv_header_sndfile_h=no ac_cv_lib_sndfile_sf_command=no ac_cv_header_samplerate_h=no ac_cv_lib_samplerate_src_process=no \
+            CFLAGS=-O2 LDFLAGS=-s && make -j"$(nproc)" && make install DESTDIR="$PWD/inst")
+          scripts/stage-ngspice.sh "ngspice-$NGSPICE_VERSION/release/inst/qixi-ngspice" linux-x64 "ngspice-$NGSPICE_VERSION/COPYING"
+      - run: scripts/ngspice-smoke.sh vendor/ngspice/linux-x64
+      - if: steps.cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
+        with:
+          path: vendor/ngspice/linux-x64
+          key: ${{ steps.cache.outputs.cache-primary-key }}
+      - run: tar -czf ngspice-linux-x64.tar.gz -C vendor/ngspice linux-x64
+      - uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4 # v5.0.0
+        with:
+          name: ngspice-tests
+          path: ngspice-linux-x64.tar.gz
+          retention-days: 1
+          if-no-files-found: error
+
+  test:
+    name: ${{ matrix.name }}
+    needs: ngspice
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: types, run: "pnpm -r --workspace-concurrency=2 typecheck" }
+          - { name: core and small packages, unit: "packages/core packages/board packages/kicad-io packages/kb packages/kb-zhinu packages/cli packages/lab packages/render packages/step packages/ui packages/workbench tests/portability" }
+          - { name: niulang, unit: "packages/niulang-core packages/niulang-engine apps/niulang" }
+          - { name: web and hosts, unit: "apps/zhinu/web apps/qixi apps/setup packages/kb-host packages/mcp packages/agent" }
+          - { name: kicad oracle, unit: "tests/kicad-oracle" }
+          - { name: server 1, unit: "packages/server", shard: 1/3 }
+          - { name: server 2, unit: "packages/server", shard: 2/3 }
+          - { name: server 3, unit: "packages/server", shard: 3/3 }
+          - { name: kb-niulang 1, unit: "packages/kb-niulang", shard: 1/2 }
+          - { name: kb-niulang 2, unit: "packages/kb-niulang", shard: 2/2 }
+          - { name: browser 1, e2e: playwright.config.ts, shard: 1/6 }
+          - { name: browser 2, e2e: playwright.config.ts, shard: 2/6 }
+          - { name: browser 3, e2e: playwright.config.ts, shard: 3/6 }
+          - { name: browser 4, e2e: playwright.config.ts, shard: 4/6 }
+          - { name: browser 5, e2e: playwright.config.ts, shard: 5/6 }
+          - { name: browser 6, e2e: playwright.config.ts, shard: 6/6 }
+          - { name: niulang browser 1, e2e: niulang/playwright.config.ts, shard: 1/3 }
+          - { name: niulang browser 2, e2e: niulang/playwright.config.ts, shard: 2/3 }
+          - { name: niulang browser 3, e2e: niulang/playwright.config.ts, shard: 3/3 }
+          - { name: qixi browser, e2e: qixi/playwright.config.ts, shard: 1/1 }
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
+        with:
+          node-version: 24
+          package-manager-cache: false   # it looks for pnpm before corepack has put it on PATH
+      - run: corepack enable && pnpm install --frozen-lockfile
+      - uses: actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0 # v5.0.0
+        with:
+          name: ngspice-tests
+          path: ${{ runner.temp }}/ngspice
+      - name: ngspice, KiCad 9
+        if: ${{ !matrix.run }}
+        run: |
+          mkdir -p vendor/ngspice && tar -xzf "$RUNNER_TEMP/ngspice/ngspice-linux-x64.tar.gz" -C vendor/ngspice
+          sudo add-apt-repository -y ppa:kicad/kicad-9.0-releases
+          sudo apt-get install -y --no-install-recommends kicad kicad-symbols kicad-footprints kicad-demos bubblewrap
+          kicad-cli version
+          # Ubuntu 24.04 stops bubblewrap from making its sandbox; this machine is thrown away afterwards.
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+      - name: Chromium
+        if: ${{ matrix.e2e }}
+        run: cd tests/e2e && pnpm exec playwright install --with-deps chromium
+      - name: Check
+        if: ${{ matrix.run }}
+        run: ${{ matrix.run }}
+      - name: Unit tests
+        if: ${{ matrix.unit }}
+        env:
+          PACKAGES: ${{ matrix.unit }}
+          SHARD: ${{ matrix.shard }}
+        run: |
+          failed=""
+          for p in $PACKAGES; do
+            echo "::group::$p"
+            (cd "$p" && pnpm exec vitest run --maxWorkers=2 ${SHARD:+--shard=$SHARD}) 2>&1 | tee "$RUNNER_TEMP/one.log" || failed="$failed $p"
+            echo "::endgroup::"
+            echo "- $p: $(sed 's/\x1b\[[0-9;]*m//g' "$RUNNER_TEMP/one.log" | grep -E '^ *Tests ' | tail -1 | tr -s ' ')" >> "$GITHUB_STEP_SUMMARY"
+          done
+          [ -z "$failed" ] || { echo "Failed:$failed"; exit 1; }
+        shell: bash
+      - name: Browser tests
+        if: ${{ matrix.e2e }}
+        env:
+          CONFIG: ${{ matrix.e2e }}
+          SHARD: ${{ matrix.shard }}
+        run: |
+          cd tests/e2e
+          pnpm exec playwright test -c "$CONFIG" --grep-invert @perf --workers=1 --shard="$SHARD" 2>&1 | tee "$RUNNER_TEMP/one.log"
+        shell: bash
+      - name: Browser summary
+        if: ${{ always() && matrix.e2e }}
+        run: |
+          [ -f "$RUNNER_TEMP/one.log" ] || exit 0
+          { echo '```'; sed 's/\x1b\[[0-9;]*m//g' "$RUNNER_TEMP/one.log" | grep -E '^ +[0-9]+ (passed|failed|flaky|skipped|did not run)|^ +✘' || true; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+      - name: What failed, to look at
+        if: ${{ failure() && matrix.e2e }}
+        uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4 # v5.0.0
+        with:
+          name: browser-${{ strategy.job-index }}
+          path: tests/e2e/**/test-results/
+          retention-days: 3
+          if-no-files-found: ignore

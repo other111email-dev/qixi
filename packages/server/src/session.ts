@@ -122,6 +122,7 @@ import { FollowedChats, focusLine, placeKey, type Where, whereOf } from "./chat-
 import { appendExchange, type CellFilter, chatMatches, findChat, isChatId, LEGACY_CHAT_ID, listChats, newChatId, readAll, readChat, renameChat, summaryOf, trashChat } from "./chat-folder.ts";
 import { boardsHome, cellBoardOf, cellViewBoardOf, tracked } from "./cell-whiteboards.ts";
 import { type DesignRoots, type DesignSource, listDesigns, readDesignFile } from "./designs.ts";
+import { addExample, listExamples } from "./examples.ts";
 import { type LibraryHit, SymbolLibraries } from "./library.ts";
 import { FootprintLibraries } from "./footprints.ts";
 // ELK lays out blocks (PLAN §5.8, §9: elkjs is EPL-2.0 OR GPL-3.0); elk.ts keeps it working after pdfjs read a PDF.
@@ -166,6 +167,8 @@ import { partHandlers } from "./parts/handlers.ts";
 import { PartSearchHost, type PartSearchOptions } from "./parts/host.ts";
 import { jlcFolder, withSchematicFields, writeJlcFabPackage } from "./fab-package.ts";
 import { simHandlers } from "./sim/handlers.ts";
+import { CodeHost } from "./code/handlers.ts";
+import { wiringHandlers } from "./code/wiring-host.ts";
 import { pythonHandlers, requestFor } from "./python/handlers.ts";
 import { plotHandlers } from "./plot-host.ts";
 import { PythonRunner } from "./python/runner.ts";
@@ -550,6 +553,21 @@ export class Session {
       for (const c of clients) void Promise.resolve(this.handlers["cell.open"]({ id }, c as Client & { actor: Actor })).then(() => this.send(c, { event: "opened", data: { designId: id } }), () => undefined);
     }
   };
+  /** Programs of the open cell and the live run (D0528). */
+  private code = new CodeHost({
+    engine: () => this.requireEngine(),
+    cell: () => this.design?.id,
+    signIn: () => !!this.gate?.signIn,
+    folder: () => (this.workspace && this.design ? designDir(this.workspace, this.design.id) : undefined),
+    make: () => {
+      if (!this.design || !this.workspace) throw new Error("Programs are kept in a cell of a knowledge base: open one first");
+      return this.folderFor(this.design);
+    },
+    filesChanged: () => this.design && this.toDesign(this.design.id, "files", { designId: this.design.id }),
+    simChanged: () => this.broadcast("simModels", { at: new Date().toISOString() }),
+    simRun: async (params, actor) => this.handlers["sim.run"](params, { actor } as Client & { actor: Actor }) as never,
+    broadcast: (event, data) => this.broadcast(event, data as never),
+  });
   private maskStore = new MaskStore(() => this.workspace, () => (this.workspace && this.design ? designDir(this.workspace, this.design.id) : undefined));
   private maskDeps: MaskHostDeps = {
     store: this.maskStore,
@@ -570,6 +588,7 @@ export class Session {
   private layoutEd: LayoutEditor = new LayoutEditor({
     designId: () => this.design?.id,
     folder: () => (this.workspace && this.design ? this.folderFor(this.design) : undefined),
+    folderIfAny: () => (this.workspace && this.design ? designDir(this.workspace, this.design.id) : undefined),
     project: () => (this.design ? this.requireEngine().state : undefined),
     netlist: () => this.netlist(),
     boardFiles: () => {
@@ -1260,6 +1279,7 @@ export class Session {
       // Followers of this window may now be on another design (an agent: its person's other window).
       const before = new Map([...this.clients.values()].map((c) => [c.id, this.designIdOf(c)]));
       this.clients.delete(client.id);
+      if (!this.clients.size) this.code.alone();
       this.bigPlots.closeOwner(client.id);
       this.chat.drop(client.id, false); // the window is gone: a mode chosen in it can never be used again (batch 41 s3)
       this.chatLog.drop(client.id);
@@ -1530,6 +1550,7 @@ export class Session {
   /** Stop helper processes (the voice worker). */
   close(): void {
     this.python.stop();
+    this.code.close();
     this.offJobs();
     this.map.close();
     this.voice.stop();
@@ -1979,7 +2000,11 @@ export class Session {
     // A design is an item in a project (D0364): a project of its own, or the one asked for (design.create `project`).
     if (inLibrary) newLibraryItemPath(this.workspace, inLibrary.library, folder);
     else if (isKb(this.workspace)) newItemPath(this.workspace, folder, { ...(inProject ? { project: inProject } : {}), title: clean, by: client.actor.kind === "agent" ? client.actor.model : client.actor.id, now: host.now() });
-    writeProjectDir(ownDesignDir(this.workspace, folder), saveProject(project, history));
+    const made = ownDesignDir(this.workspace, folder);
+    writeProjectDir(made, saveProject(project, history));
+    // Said here, once it is whole: the folder watch sees a new project's folder before the cell in it, and then nothing (batch 45).
+    const cellDir = cellOfDesignDir(relative(this.workspace, made).replace(/\\/g, "/"));
+    if (cellDir) this.broadcast("kbChanged", { paths: [`${cellDir}/README.md`], items: { created: [cellDir], removed: [] } });
     // Not opened (batch 30 e6, D0500): the person's Add a cell… only adds it to the Workspace; no window moves.
     if (!open) return { designId: `my/${folder}` };
     return this.handlers["cell.open"]({ id: `my/${folder}` }, client);
@@ -2619,6 +2644,15 @@ export class Session {
       if (library && RESERVED_LIBRARY_NAMES.has(library.toLowerCase())) throw new Error(`libraries/${library}/ is reserved for testbenches: make one with make_testbench (it writes what the bench tests and its slot)`);
       return this.createDesign(name, client, undefined, undefined, project, open !== false, library ? { library } : undefined);
     },
+    // Examples (Q0062): cells that come with Qixi, copied whole into the knowledge base.
+    "examples.list": () => ({ examples: listExamples(this.workspace) }),
+    "examples.add": async ({ id }, client) => addExample(id, {
+      kb: this.workspace, actor: client.actor,
+      make: async (name, project, ref, build) => {
+        const { designId } = await this.createDesign(name, client, build, { project, ref }, undefined, false);
+        return { designId, dir: designDir(this.workspace!, designId)! };
+      },
+    }),
     "cell.export": async ({ force, symbolViews, row, notes }, client) => {
       const e = this.requireEngine(), d = this.design!;
       // A row of the cell's table (Qixi Q0007): KiCad 9.0.8 has no variants, so the row's unfitted parts are DNP
@@ -3765,6 +3799,7 @@ export class Session {
     ...technologyHandlers({ workspace: () => this.workspace, direct: (a) => this.agentEdits(a) === "direct", changed: () => {} }),
     ...datasheetHandlers({
       workspace: () => this.workspace,
+      folderIfAny: () => (this.workspace && this.design ? designDir(this.workspace, this.design.id) : undefined),
       designFolder: () => (this.workspace && this.design ? this.folderFor(this.design) : undefined),
       readFile: (fileId, actor) => {
         const folder = fileId.match(/^folder:([^:]+):(.+)$/);
@@ -4059,9 +4094,12 @@ export class Session {
       prefsOf: (a) => this.pythonPrefs(a),
     }),
     // Simulation (D0098): netlist in core, ngspice run here.
+    ...this.code.handlers(),
+    ...wiringHandlers({ project: () => this.requireEngine().state, netlist: () => this.netlist(), kb: () => this.workspace, dir: () => (this.workspace && this.design ? designDir(this.workspace, this.design.id) : undefined) }),
     ...simHandlers({
       engine: () => this.requireEngine(),
       ownersCall: () => this.ownersCall(),
+      configDir: () => this.configDir ?? process.env.ZHINU_CONFIG_DIR ?? join(homedir(), ".config", "zhinu"),
       sourceDir: () => (this.design && !this.design.own ? dirname(join(this.design.dir, this.design.root)) : undefined),
       exportDir: () => {
         // No cell open: the protocol's own words, not a TypeError (batch 40 rf; c3 fixed the agent tools only).

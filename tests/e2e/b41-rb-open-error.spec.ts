@@ -39,7 +39,7 @@ test("rb: the window in front switched to a cell that can't open says the error,
   await page.evaluate((cell) => window.dispatchEvent(new CustomEvent("zhinu-open-cell-front", { detail: { cell } })), GONE);
   // The window's bar names the new cell; its body (an empty .schematic, no data-cell without a drawing) says the error.
   await expect(page.locator(`.win-bar[data-kind="schematic"][data-cell="${GONE}"]`)).toHaveCount(1, { timeout: 30_000 });
-  await expect(page.locator(".schematic .panel-empty")).toContainText(`Error: No design ${GONE}`, { timeout: 30_000 });
+  await expect(page.locator(".schematic .panel-empty")).toContainText("This cell isn't in the knowledge base any more", { timeout: 30_000 });
   // Nothing of the cell it left is drawn under the new name.
   await expect(page.locator(`.schematic[data-cell="${CELL}"] canvas.viewer`)).toHaveCount(0);
 });
@@ -47,10 +47,20 @@ test("rb: the window in front switched to a cell that can't open says the error,
 test("rb: an address naming a cell that no longer exists says the error, and the other cells can still be picked", async ({ page }) => {
   await page.goto(`/?design=${encodeURIComponent(GONE)}`);
   await expect(page.locator(".conn-live")).toBeVisible({ timeout: 30_000 });
-  await expect(page.locator(".schematic .panel-empty")).toContainText(`Error: No design ${GONE}`, { timeout: 30_000 });
+  await expect(page.locator(".schematic .panel-empty")).toContainText("This cell isn't in the knowledge base any more", { timeout: 30_000 });
   // The list of cells came after the failed open (z1 asks for it there): the window's search finds another cell.
   await page.locator('button.icon[aria-label="Schematic"]').click();
   const search = page.getByRole("combobox", { name: "Open a cell or page in this window" });
   await search.pressSequentially("rc filt");
   await expect(page.locator('[role="listbox"][aria-label="Cells and pages"] [data-value="fixture/rc_filter"]')).toBeVisible({ timeout: 30_000 });
+});
+
+// Batch 45, found by Ben: the window remembered that it had tried, and kept the error after the cell was back.
+test("a cell that couldn't be opened opens by itself once it is in the knowledge base", async ({ page }) => {
+  const name = `b45-back-${Date.now()}`, cell = `my/${name}`;
+  await page.goto(`/?design=${encodeURIComponent(cell)}`);
+  await expect(page.locator(".schematic .panel-empty")).toContainText("This cell isn't in the knowledge base any more", { timeout: 30_000 });
+  const made = await me!.call("cell.create", { name } as never) as { designId?: string; id?: string };
+  expect(made.designId ?? made.id).toBe(cell);
+  await expect(page.locator(`.schematic[data-cell="${cell}"] canvas.viewer`).first()).toHaveAttribute("data-view", /scale/, { timeout: 30_000 });
 });

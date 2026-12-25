@@ -102,7 +102,7 @@ export function ToleranceForm() {
     <input className="field-input nl-num" type="text" inputMode={k === "fit" ? "text" : "decimal"} spellCheck={false} value={f[k]} aria-label={label} placeholder={placeholder} onChange={(e) => patch({ [k]: e.target.value })} />
   );
   const row = (name: string, apply: () => void, inside: React.ReactNode) => (
-    <div className="nl-tool-row" data-testid="tolerance-form" role="group" aria-label={name}
+    <div className="nl-tool-row" data-testid="tolerance-form" data-picks role="group" aria-label={name}
       onKeyDownCapture={(e) => {
         if (e.key === "Enter" && !(e.target as HTMLElement).dataset.own) { e.preventDefault(); e.stopPropagation(); apply(); }
         else if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); cancelToleranceForm(); }

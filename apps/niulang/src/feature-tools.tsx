@@ -21,7 +21,8 @@
  */
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { type CommandDef } from "@qixi/workbench";
-import type { BodyTreeView, DirectCommand, EdgePick, FeatureDraft, MeshLook, SketchSummary } from "@niulang/core";
+import { alongOf, badSnap, type BodyTreeView, type DirectCommand, type EdgePick, type FeatureDraft, type FrameCorner, MATERIALS, type MeshLook, type SketchSummary, snapEstimate, snapFrame, type SnapNumbers } from "@niulang/core";
+import { FRAME_PROFILES, sizeWords } from "@zhinu/core";
 import type { NiulangAction } from "@zhinu/core";
 import { useFeatureCall } from "./features-panel.tsx";
 import { useNiulang } from "./state.tsx";
@@ -30,12 +31,12 @@ import type { Hit } from "./viewer.ts";
 type S = ReturnType<typeof useNiulang>;
 type V3 = [number, number, number];
 
-export type FormKind = "revolve" | "groove" | "hole" | "sweep" | "loft" | "shell" | "draft" | "split" | "pattern" | "polar" | "mirror" | "boolean" | "body" | "mend" | "thin";
+export type FormKind = "revolve" | "groove" | "hole" | "sweep" | "loft" | "shell" | "draft" | "split" | "pattern" | "polar" | "mirror" | "boolean" | "body" | "mend" | "thin" | "snap" | "frame";
 
 /** Which key opens which form (App.tsx's key routing). */
 export const FORM_OF: Partial<Record<NiulangAction, FormKind>> = { revolve: "revolve", groove: "groove", hole: "hole", sweep: "sweep", loft: "loft", shell: "shell", draft: "draft", split: "split", pattern: "pattern", polarPattern: "polar", mirror: "mirror", booleanBodies: "boolean" };
 
-export const FORM_WORDS: Record<FormKind, string> = { revolve: "Revolve", groove: "Groove", hole: "Hole", sweep: "Sweep", loft: "Loft", shell: "Shell", draft: "Draft", split: "Split", pattern: "Pattern", polar: "Polar pattern", mirror: "Mirror", boolean: "Boolean", body: "Whole body", mend: "Mend mesh", thin: "Fewer triangles" };
+export const FORM_WORDS: Record<FormKind, string> = { frame: "Frame", snap: "Snap fit", revolve: "Revolve", groove: "Groove", hole: "Hole", sweep: "Sweep", loft: "Loft", shell: "Shell", draft: "Draft", split: "Split", pattern: "Pattern", polar: "Polar pattern", mirror: "Mirror", boolean: "Boolean", body: "Whole body", mend: "Mend mesh", thin: "Fewer triangles" };
 
 const BODY_WORDS: Record<string, string> = { move: "Move", turn: "Turn", scale: "Scale", mirror: "Mirror" };
 
@@ -83,12 +84,38 @@ export function cancelFeatureForm(): boolean {
 
 const setV = (patch: Vals) => st.form && put({ form: { ...st.form, v: { ...st.form.v, ...patch } } });
 
-const SKETCH_KINDS: FormKind[] = ["revolve", "groove", "hole", "sweep", "loft"];
+const SKETCH_KINDS: FormKind[] = ["revolve", "groove", "hole", "sweep", "loft", "frame"];
 const FACE_KINDS: FormKind[] = ["shell", "draft", "split"];
 const FEATURE_KINDS: FormKind[] = ["pattern", "polar", "mirror"];
+const refAt = (s: S, id: string | undefined) => s.refs.find((x) => x.ref.id === id)?.ref;
+/** The faces a snap fit can take: flat, there, and for the wall on another body and square to the clip's face. */
+function snapFaces(s: S, face?: string) {
+  const foot = refAt(s, face);
+  return s.refs.map((x) => x.ref).filter((r) => {
+    if (r.lost || r.geometry.type !== "plane") return false;
+    if (!foot) return !face;
+    try { return r.body !== foot.body && !!snapFrame(foot.geometry, r.geometry, 0); } catch { return false; }
+  });
+}
+/** A face for the clip or its wall, clicked or chosen by name; why not, in words. */
+function pickSnap(s: S, what: "face" | "wall", id: string, at?: V3): string | undefined {
+  const r = refAt(s, id), v = st.form!.v;
+  if (!r || r.geometry.type !== "plane") return `${r?.name ?? "That face"} isn't flat: a snap fit takes two flat faces`;
+  const [face, wall] = what === "face" ? [r, refAt(s, v.wall)] : [refAt(s, v.face)!, r];
+  let along = v.along ?? "";
+  try {
+    if (wall) along = String(Math.round(alongOf(snapFrame(face.geometry, wall.geometry, 0), what === "wall" ? at ?? wall.faces[0]!.centroid : wall.faces[0]!.centroid) * 10) / 10);
+  } catch (e) {
+    if (what === "wall") return `${r.name}: ${(e as Error).message}`;
+    return void setV({ face: id, wall: "", along: "" });
+  }
+  setV({ [what]: id, along });
+  return undefined;
+}
+
 /** What a click can give the open form: its mirror plane, its axis, or nothing. */
-const wants = (f: Form | undefined): "plane" | "axis" | undefined =>
-  !f ? undefined : f.kind === "mirror" || (f.kind === "body" && f.v.do === "mirror") ? "plane" : f.kind === "revolve" || f.kind === "groove" || f.kind === "polar" || (f.kind === "body" && f.v.do === "turn") ? "axis" : undefined;
+const wants = (f: Form | undefined): "plane" | "axis" | "snap" | undefined =>
+  !f ? undefined : f.kind === "snap" ? "snap" : f.kind === "mirror" || (f.kind === "body" && f.v.do === "mirror") ? "plane" : f.kind === "revolve" || f.kind === "groove" || f.kind === "polar" || (f.kind === "body" && f.v.do === "turn") ? "axis" : undefined;
 
 /** A click in the 3D view while a form wants an axis or a plane (tools.tsx asks before the usual click). True: taken. */
 export function takePick(s: S, hit: Hit | undefined): boolean {
@@ -103,6 +130,16 @@ export function takePick(s: S, hit: Hit | undefined): boolean {
   if (!want || !hit || (hit.kind !== "face" && hit.kind !== "edge")) return false;
   const no = (why: string) => (s.setError(why), true);
   let pick: FormPick;
+  if (want === "snap") {
+    // The clip's face first, then the other body's wall (Niulang 0252); where the wall is clicked is where the clip goes.
+    const r = hit.kind === "face" ? hit.ref : undefined;
+    if (hit.kind === "edge") return no("Click the face itself, away from its edges");
+    if (!r) return no("This face has no name yet, so the snap fit couldn't follow it; name it first, or pick another");
+    const why = pickSnap(s, !st.form!.v.face || refAt(s, st.form!.v.face)?.body === r.body ? "face" : "wall", r.id, s.viewer.current?.lastFacePoint);
+    if (why) return no(why);
+    s.setError(undefined);
+    return true;
+  }
   if (hit.kind === "edge") {
     if (want === "plane") return no("Click a flat face to mirror across (an edge can't be a plane)");
     const [a, b] = hit.refs;
@@ -146,6 +183,11 @@ function meshAt(s: S): string | undefined {
   return on ? all.find((b) => b.id === on)?.id : all[0]?.id;
 }
 
+/** A frame's corners as its chips say them (Niulang 0254). */
+export const FRAME_CORNERS: [FrameCorner, string][] = [["mitre", "Mitred"], ["butt", "Butted"], ["open", "Open"]];
+/** A profile chosen, with the size its table starts from. */
+const frameChoice = (cell: string): Vals => ({ cell, size: FRAME_PROFILES.find((p) => p.cell === cell)?.dflt ?? "" });
+
 /** Why a form can't open now, in words (the strip greys it with this), or false. */
 export function formBlocked(s: S, kind: FormKind): string | false {
   // In an assembly: the part whose face is picked, across a plane or another part's face (Niulang 0240).
@@ -159,6 +201,7 @@ export function formBlocked(s: S, kind: FormKind): string | false {
     if (kind === "split" && s.picked.faces.length !== 1) return "Pick one flat face: the body is split by its plane";
     return false;
   }
+  if (kind === "snap") return new Set(s.model.instances.flatMap((i) => i.view.bodies.map((b) => b.body.id))).size > 1 ? false : "A snap fit joins two bodies of one part, drawn closed: this part has one";
   if (kind === "body") return combinable(s).length ? false : "This part has no body yet";
   if (kind === "mend" || kind === "thin") return meshAt(s) ? false : "This is for a mesh (an STL, OBJ or 3MF brought in): this part has none";
   if (kind === "mirror" && s.picked?.faces.length) return meshPicked(s) ? "This is a mesh: mirror it with Whole body (G), in place or as a new body, then Boolean joins the two" : false; // the whole body, across the face picked
@@ -200,6 +243,9 @@ export function startFeatureForm(s: S, kind: FormKind, onBody?: string): void {
     if (kind === "shell") Object.assign(v, { thickness: "2", outward: "" });
     if (kind === "draft") Object.assign(v, { angle: "3", pull: "z", flip: "" });
     if (kind === "split") Object.assign(v, { offset: "0", keep: "back", other: "on" });
+  } else if (kind === "snap") {
+    const p = s.picked, foot = p?.faces.length === 1 ? s.viewer.current?.refOfFace(p.body, p.faces[0]!) : undefined;
+    Object.assign(v, { face: foot?.geometry.type === "plane" ? foot.id : "", wall: "", along: "", through: "", ...Object.fromEntries(SNAP_BOXES.map(([k]) => [k, ""])) }); // the person's own sizes: none is right for every part
   } else if (kind === "mend" || kind === "thin") {
     body = onBody ?? meshAt(s)!;
     Object.assign(v, kind === "mend" ? { hole: "", join: "" } : { within: "" }); // the person states the distances
@@ -227,6 +273,7 @@ export function startFeatureForm(s: S, kind: FormKind, onBody?: string): void {
     if (kind === "hole") body = ""; // the body its sketch is on, else the part's first: the server knows (Niulang 0247)
     if (kind === "hole") Object.assign(v, { size: "M3", hole: "simple", depth: "" });
     if (kind === "sweep") Object.assign(v, { path: "", cut: "", twist: "", scale: "", guide: "" });
+    if (kind === "frame") { body = ""; Object.assign(v, { ...frameChoice(FRAME_PROFILES[0]!.cell), more: "", corner: "mitre", swap: "", turn: "" }); } // a body of its own
     if (kind === "loft") Object.assign(v, { more: "", ruled: "", cut: "", guides: "", squareStart: "", squareEnd: "" });
   }
   put({ form: { kind, v, body, ...(faces ? { faces } : {}), ...(feature ? { feature } : {}) } });
@@ -241,7 +288,7 @@ export function startFeatureForm(s: S, kind: FormKind, onBody?: string): void {
 /** The one face already picked, when it suits what the form wants: it's the plane or the axis. */
 function offerPicked(s: S): void {
   const want = wants(st.form), p = s.picked, vw = s.viewer.current;
-  if (!want || st.form!.pick?.is === want || p?.faces.length !== 1 || !vw) return;
+  if (!want || want === "snap" || st.form!.pick?.is === want || p?.faces.length !== 1 || !vw) return;
   const r = vw.refOfFace(p.body, p.faces[0]!);
   if (r?.geometry.type === want) put({ form: { ...st.form!, pick: { is: want, body: p.body, ref: r.id, words: r.name }, v: { ...st.form!.v, [want]: "pick" } } });
 }
@@ -255,6 +302,10 @@ const planeOf = (f: Form): { planeRef: string } | { plane: { origin: V3; normal:
   f.v.plane !== "pick" ? { plane: { origin: [0, 0, 0], normal: AXIS[f.v.plane ?? "x"]! } } : f.pick?.is === "plane" ? { planeRef: f.pick.ref! } : CLICK_PLANE;
 const axisOf = (f: Form): { axisRef: string } | { axisEdge: EdgePick } | { axis: { origin: V3; dir: V3 } } | string =>
   f.v.axis !== "pick" ? { axis: { origin: [0, 0, 0], dir: AXIS[f.v.axis ?? "z"]! } } : f.pick?.is !== "axis" ? CLICK_AXIS : f.pick.edge ? { axisEdge: f.pick.edge } : { axisRef: f.pick.ref! };
+
+/** The snap fit's boxes, in the order they are drawn on it (Niulang 0252). */
+const SNAP_BOXES = [["length", "Length (mm)", "mm long"], ["thickness", "Thickness (mm)", "thick"], ["width", "Width (mm)", "wide"], ["hook", "Hook depth (mm)", "hook"], ["gap", "Gap (mm)", "gap"], ["leadIn", "Lead-in angle (°)", "° lead-in"], ["along", "Along the wall (mm)", "along the wall"]] as const;
+const snapNumbers = (v: Vals) => Object.fromEntries(SNAP_BOXES.map(([k]) => [k, num(v[k])])) as unknown as SnapNumbers;
 
 /** The body form's values as `niulang.direct` takes them, or why not (in words). */
 export function bodyEditOf(f: Form): Omit<DirectCommand, "by"> | string {
@@ -314,6 +365,11 @@ export function draftOf(f: Form, box?: [V3, V3]): FeatureDraft | string {
       if (v.scale?.trim() && !(scale > 0)) return "Give the size at the end above 0 (0.5: half, 2: twice; empty: the same)";
       return { feature: "sweep", profile: v.sketch!, path, ...(paths.length ? { paths } : {}), ...(twist ? { twist } : {}), ...(scale > 0 && scale !== 1 ? { endScale: scale } : {}), ...(v.guide ? { guide: v.guide } : {}), ...(v.cut ? { subtractive: true } : {}) };
     }
+    case "frame": {
+      const turn = num(v.turn);
+      if (v.turn?.trim() && !Number.isFinite(turn)) return "Give the turn in degrees (empty: none)";
+      return { feature: "frame", sketches: [v.sketch!, ...(v.more ?? "").split(",").filter(Boolean)], profile: { cell: v.cell!, size: v.size! }, corner: v.corner as "mitre", ...(turn ? { turn } : {}), ...(v.corner === "butt" && v.swap ? { swap: true } : {}) };
+    }
     case "loft": {
       const more = (v.more ?? "").split(",").filter(Boolean);
       if (!more.length) return "Choose one or more sketches to loft through, in order";
@@ -339,6 +395,14 @@ export function draftOf(f: Form, box?: [V3, V3]): FeatureDraft | string {
       const o = num(v.offset);
       if (!Number.isFinite(o)) return "Give an offset in mm (0: the face's own plane)";
       return { feature: "split", face: f.faces![0]!, offset: o, keep: v.keep === "front" ? "front" : "back", ...(v.other ? { otherSide: true } : {}) };
+    }
+    case "snap": {
+      if (!v.face) return "Choose the flat face the clip stands on";
+      if (!v.wall) return "Choose the other body's wall it hooks into";
+      const n = snapNumbers(v), blank = SNAP_BOXES.find(([k]) => !Number.isFinite(n[k]));
+      if (blank) return `Give the ${blank[1].replace(/ \(.*/, "").toLowerCase()}`;
+      const why = badSnap(n);
+      return why ? `${why[0]!.toUpperCase()}${why.slice(1)}` : { feature: "snap-clip", face: v.face, wall: v.wall, ...n, ...(v.through ? { through: true } : {}) };
     }
     case "pattern": {
       const n = num(v.count), l = num(v.length);
@@ -386,9 +450,11 @@ export function featureFormCommands(S: () => S, key: (a: NiulangAction) => strin
     cmd("hole", "hole", ["niulang.sketch"], "Holes at the selected sketch's points (size, kind, depth)", ["drill", "screw", "counterbore", "countersink", "tapped", "insert"]),
     cmd("sweep", "sweep", ["niulang.sketch"], "Sweep the selected sketch along a path sketch", ["pipe", "path", "tube"]),
     cmd("loft", "loft", ["niulang.sketch"], "Loft through the selected sketch and more", ["sections", "transition", "duct"]),
+    { ...plain("frame", "Frame: bars of one profile along the selected sketch's lines, with a cut list", ["weldment", "tube", "beam", "extrusion", "t-slot", "angle", "aluminium", "steel", "cut list", "mitre"]), strip: ["niulang.sketch"] },
     cmd("shell", "shell", ["niulang.picked"], "Shell the body, the picked faces open", ["hollow", "thickness", "wall"]),
     cmd("draft", "draft", ["niulang.picked"], "Draft the picked faces (taper for moulding)", ["taper", "mould", "angle"]),
     cmd("split", "split", ["niulang.picked"], "Split the body by the picked flat face's plane", ["cut", "slice", "knife", "halve"]),
+    { ...plain("snap", "Snap fit: a clip on one body and its catch in the other", ["clip", "catch", "latch", "hook", "lid", "cantilever", "click"]), strip: ["niulang.picked"] },
     cmd("pattern", "pattern", ["niulang.feature"], "Linear pattern of the selected feature", ["array", "copies", "row"]),
     cmd("polar", "polarPattern", ["niulang.feature"], "Polar pattern of the selected feature (round an axis)", ["circular", "array", "round"]),
     cmd("mirror", "mirror", ["niulang.feature", "niulang.picked"], "Mirror the selected feature, or the whole body, across a plane or a picked flat face", ["symmetry", "reflect", "half", "body"]),
@@ -431,6 +497,15 @@ function MeshSays({ body, hole, join }: { body: string; hole: string; join: stri
   }, [body, h, j]);
   const text = typeof look === "string" ? look : look?.text;
   return <span className="nl-small" role="status" data-testid="mesh-look" style={{ flexBasis: "100%", whiteSpace: "pre-line" }}>{text ?? "Looking at the mesh…"}</span>;
+}
+
+/** What the numbers typed would strain the clip to, before it is made (Niulang 0252): the same sum the card shows after. */
+function SnapSays({ v, item }: { v: Vals; item: string }) {
+  const s = useNiulang();
+  const [material, setMaterial] = useState<string>();
+  useEffect(() => { let live = true; void s.call("params.get", { item }).then((r) => live && setMaterial(r.table.material), () => undefined); return () => { live = false; }; }, [item]);
+  const n = snapNumbers(v), sized = [n.length, n.thickness, n.hook, n.gap].every((x) => x > 0) && n.hook > n.gap;
+  return <span className="nl-small" role="status" data-testid="snap-says" style={{ flexBasis: "100%" }}>{sized ? snapEstimate(n, material ? MATERIALS[material] : undefined).text : "Two flat faces square to each other, one of each body. Where you click the wall is where the clip goes. Its strain is estimated as you type."}</span>;
 }
 
 /** The open form, between the view and the strip (as the fillet tool's row). */
@@ -478,9 +553,10 @@ export function FeatureForm() {
     const d = draftOf(form, box as [V3, V3] | undefined);
     if (typeof d === "string") return s.setError(d);
     void go(`Adding a ${FORM_WORDS[form.kind].toLowerCase()}…`, async () => {
-      const a = await s.call("feature.add", { item, body: form.body, feature: d });
+      const a = await s.call("feature.add", { item, ...(form.kind === "snap" || form.kind === "frame" ? {} : { body: form.body }), feature: d });
       put({ form: undefined });
       if (FACE_KINDS.includes(form.kind) || wants(form)) s.setPicked(undefined);
+      if (form.kind === "snap") s.setCard(undefined); // the snap fit's own card, with its strain, over whatever was open
       s.setFeature(a.changed[0]);
       return a;
     });
@@ -518,18 +594,25 @@ export function FeatureForm() {
       </select>
     </>;
   };
+  /** A snap fit's face by name: a closed lid hides both of them in the 3D view. */
+  const snapPick = (k: "face" | "wall", label: string, empty: string, refs: { id: string; name: string; body: string }[]) => (
+    <select className="field-input" aria-label={label} value={f.v[k] ?? ""} onChange={(e) => { const why = e.target.value ? pickSnap(s, k, e.target.value) : undefined; s.setError(why); }}>
+      <option value="">{empty}…</option>
+      {refs.map((r) => <option key={r.id} value={r.id}>{combinable(s).find((b) => b.id === r.body)?.title ?? r.body}: {r.name}</option>)}
+    </select>
+  );
   const feature = Object.values(s.trees).flatMap((x) => x.features).find((x) => x.feature.id === f.feature)?.feature;
   const faceWords = f.faces?.map((r) => s.refs.find((x) => x.ref.id === r)?.ref.name ?? r).join(", ");
   const more = (f.v.more ?? "").split(",").filter(Boolean);
   return (
     // Enter applies and Esc leaves from anywhere in the row (a chip clicked keeps the focus in it); letters typed stay here.
-    <div className="nl-tool-row" data-testid="feature-form" data-kind={f.kind} role="group" aria-label={`${FORM_WORDS[f.kind]}: its values`}
+    <div className="nl-tool-row" data-testid="feature-form" data-picks data-kind={f.kind} role="group" aria-label={`${FORM_WORDS[f.kind]}: its values`}
       onKeyDownCapture={(e) => {
         if (e.key === "Enter") { e.preventDefault(); e.stopPropagation(); apply(); }
         else if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); cancelFeatureForm(); }
       }}>
       <span className="nl-small"><b>{FORM_WORDS[f.kind]}</b>{" "}
-        {instance ? bodyName : SKETCH_KINDS.includes(f.kind) ? sketchName(f.v.sketch) : FACE_KINDS.includes(f.kind) ? faceWords : FEATURE_KINDS.includes(f.kind) && f.v.of !== "body" ? feature?.title : bodyName}:</span>
+        {instance ? bodyName : SKETCH_KINDS.includes(f.kind) ? sketchName(f.v.sketch) : f.kind === "snap" ? "a clip and its catch" : FACE_KINDS.includes(f.kind) ? faceWords : FEATURE_KINDS.includes(f.kind) && f.v.of !== "body" ? feature?.title : bodyName}:</span>
       {(f.kind === "revolve" || f.kind === "groove") && <>
         <span className="nl-small">about</span><Chips k="axis" opts={[["v", "Sketch V axis"], ["h", "Sketch H axis"]]} />{picks("axis")}
         {numBox("angle", "Angle (°)", "°", { min: 0 })}
@@ -556,9 +639,24 @@ export function FeatureForm() {
         <Toggle k="squareStart" words="Square start" /><Toggle k="squareEnd" words="Square end" />
         <Toggle k="ruled" words="Ruled" /><Toggle k="cut" words="Cut" />
       </>}
+      {f.kind === "frame" && <>
+        <select className="field-input" aria-label="Profile" value={f.v.cell} onChange={(e) => setV(frameChoice(e.target.value))}>{FRAME_PROFILES.map((p) => <option key={p.cell} value={p.cell}>{p.title}</option>)}</select>
+        <select className="field-input" aria-label="Size (mm)" value={f.v.size} onChange={(e) => setV({ size: e.target.value })}>{FRAME_PROFILES.find((p) => p.cell === f.v.cell)?.sizes.map((x) => <option key={x.size} value={x.size}>{sizeWords(x.size)}</option>)}</select>
+        {addSketch("more", "Also along", "And along", [f.v.sketch])}
+        <span className="nl-small">corners</span><Chips k="corner" opts={FRAME_CORNERS} />
+        {f.v.corner === "butt" && <Toggle k="swap" words="Other bar through" />}
+        {numBox("turn", "Turn (°)", "° turned", { placeholder: "0" })}
+      </>}
       {f.kind === "shell" && <>{numBox("thickness", "Wall (mm)", "mm wall", { min: 0 })}<Toggle k="outward" words="Outward" /></>}
       {f.kind === "draft" && <>{numBox("angle", "Angle (°)", "°", { min: 0 })}<span className="nl-small">pull</span><Chips k="pull" opts={[["x", "X"], ["y", "Y"], ["z", "Z"]]} /><Toggle k="flip" words="Reverse" /></>}
       {f.kind === "split" && <>{numBox("offset", "Offset (mm)", "mm along it")}<span className="nl-small">keep</span><Chips k="keep" opts={[["back", "Behind the face"], ["front", "In front"]]} /><Toggle k="other" words="Other side as a body" /></>}
+      {f.kind === "snap" && <>
+        {snapPick("face", "Clip on", "Clip on: click a face, or choose", snapFaces(s))}
+        {f.v.face && snapPick("wall", "Hooks into", "Hooks into: click a wall, or choose", snapFaces(s, f.v.face))}
+        {SNAP_BOXES.map(([k, label, unit]) => <span key={k}>{numBox(k, label, unit, k === "along" ? {} : { min: 0 })}</span>)}
+        <Toggle k="through" words="Through the wall" />
+        <SnapSays v={f.v} item={s.model.id} />
+      </>}
       {f.kind === "pattern" && <>{numBox("count", "Count", "×", { min: 2, step: "1" })}<span className="nl-small">along</span><Chips k="dir" opts={[["x", "X"], ["y", "Y"], ["z", "Z"]]} /><Toggle k="flip" words="Reverse" />{numBox("length", "Length (mm)", "mm first to last", { min: 0 })}</>}
       {f.kind === "polar" && <>{numBox("count", "Count", "×", { min: 2, step: "1" })}<span className="nl-small">about</span><Chips k="axis" opts={[["z", "Z"], ["x", "X"], ["y", "Y"]]} />{picks("axis")}{numBox("angle", "Angle (°)", "° (360: evenly round)", { min: 0 })}</>}
       {f.kind === "mirror" && <>

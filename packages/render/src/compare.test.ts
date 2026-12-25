@@ -65,7 +65,10 @@ describe("compareToOriginal", () => {
     const a = compareToOriginal(circuit(12), original, MAP, { px: PX, page: PAGE, names });
     const b = compareToOriginal(circuit(12), original, MAP, { px: PX, page: PAGE, names });
     expect({ ...a, diff: undefined }).toEqual({ ...b, diff: undefined });
-    expect([...a.diff.data]).toEqual([...b.diff.data]);
+    // Every value of the picture, compared in place: spreading both into arrays of over a million for toEqual took over
+    // 40 % of the test's time, and a busy laptop took it past its 5 s (batch 45 K).
+    expect(b.diff.data.length).toBe(a.diff.data.length);
+    expect(a.diff.data.findIndex((v, i) => v !== b.diff.data[i])).toBe(-1);
   });
 
   it("a part moved 12 mm is off, with the move that fits it, and its old place is missing", () => {

@@ -39,6 +39,7 @@ import type { JlcListStatus, OnlineProviderId, PartProviderInfo, PartResult, Par
 import type { Actor } from "./provenance.ts";
 import type { Role } from "./roles.ts";
 import type { SimMethods } from "./sim-protocol.ts";
+import type { CodeEvents, CodeMethods } from "./live-run.ts";
 import type { PythonMethods } from "./python-protocol.ts";
 import type { DatasheetEvents, DatasheetMethods } from "./datasheet-protocol.ts";
 import type { Models3dEvents, Models3dMethods } from "./model-records-protocol.ts";
@@ -598,7 +599,7 @@ export interface KbAbout {
   pointsHere: { rel: string; via: string; text?: string; from: KbItem }[];
 }
 
-export interface Methods extends SimMethods, PythonMethods, DatasheetMethods, Models3dMethods, LayoutEditMethods, TrashMethods, RouteMethods, PourMethods, LayoutMeasureMethods, LibraryMethods, MasksMethods, BindMethods, SystemMethods, UnitsMethods, LabMethods, FaultsMethods, AnswersMethods, DiagnosisMethods, KbInkMethods, KbWhiteboardMethods, KbKeepMethods, PlotBigMethods, OpenDialogMethods, WikiMethods, AccessMethods, PeopleMethods {
+export interface Methods extends SimMethods, CodeMethods, PythonMethods, DatasheetMethods, Models3dMethods, LayoutEditMethods, TrashMethods, RouteMethods, PourMethods, LayoutMeasureMethods, LibraryMethods, MasksMethods, BindMethods, SystemMethods, UnitsMethods, LabMethods, FaultsMethods, AnswersMethods, DiagnosisMethods, KbInkMethods, KbWhiteboardMethods, KbKeepMethods, PlotBigMethods, OpenDialogMethods, WikiMethods, AccessMethods, PeopleMethods {
   /** `role`: the role this connection acts in (D0069), from the server's local config; ask for a lower one with `actor.role`. */
   /** `client`: what kind of client this is (D0078), for the session map; otherwise the server guesses from the connection. */
   /**
@@ -666,6 +667,10 @@ export interface Methods extends SimMethods, PythonMethods, DatasheetMethods, Mo
   /** `open: false` (batch 30 e6, D0500): made and saved, not opened on this connection (Add a cell… in the Workspace only adds). Additive. */
   /** `library` (Zhinü D0514): made inside that knowledge base library (`libraries/<library>/<folder>`) instead of a project, e.g. a part's bench beside it (Qixi Q0023). Additive. */
   "cell.create": { params: { name: string; project?: string; library?: string; open?: boolean }; result: { designId: string } };
+  /** The examples that come with Qixi (Q0062); `cell`: already in the knowledge base, as this cell. Additive. */
+  "examples.list": { params: Record<string, never>; result: { examples: { id: string; title: string; text: string; /** The test design it is made from (listed only in a source checkout). */ from: string; cell?: string }[] } };
+  /** Add an example whole to the knowledge base (schematic, program, wiring); one already there is given back as it is. Opens nothing. Additive. */
+  "examples.add": { params: { id: string }; result: { designId: string; /** False: it was there already. */ made: boolean } };
   /** The workspace's projects (D0364), by title, each with its items' folder names. Additive (zhinu/v3). */
   "projects.list": { params: Record<string, never>; result: ProjectInfo[] };
   /** Write the open design as a KiCad project (for PCB layout) and check it with kicad-cli if installed. */
@@ -1236,7 +1241,7 @@ export interface DesignBoard {
   fillsLater?: boolean;
 }
 
-export interface Events extends DatasheetEvents, Models3dEvents, LayoutEditEvents, TrashEvents, LayoutMeasureEvents, PeopleEvents {
+export interface Events extends DatasheetEvents, Models3dEvents, LayoutEditEvents, TrashEvents, LayoutMeasureEvents, PeopleEvents, CodeEvents {
   /** A design was opened (clients reload state). */
   opened: { designId: string };
   /** A transaction was applied; clients apply `patches` to stay in sync. */

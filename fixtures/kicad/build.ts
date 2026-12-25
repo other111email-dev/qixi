@@ -60,6 +60,8 @@ interface Part {
   rot?: Rotation;
   mirror?: "x" | "y";
   unit?: number;
+  /** Where its reference and value stand, from `at` (default 3 above and 3 below). */
+  text?: { ref: [number, number]; value: [number, number] };
   /** Extra (hidden) fields, e.g. the Sim.* simulation fields. */
   fields?: Record<string, string>;
 }
@@ -69,7 +71,7 @@ interface SheetDesc {
   file: string;
   parts: Part[];
   /** Power symbols placed directly on a point, e.g. ["power:GND", "C1.2"]. */
-  power?: [string, Where][];
+  power?: [string, Where, valueAbove?: number][];
   /** Wires between points; non-aligned endpoints get an L-shaped route (horizontal first). */
   wires?: [Where, Where][];
   labels?: { kind: "label" | "global_label" | "hierarchical_label"; text: string; at: Where }[];
@@ -129,8 +131,8 @@ function build(f: Fixture) {
           L("unit", unit),
           L("exclude_from_sim", "no"), L("in_bom", isPower ? "no" : "yes"), L("on_board", isPower ? "no" : "yes"), L("dnp", "no"),
           L("uuid", S(id)),
-          L("property", S("Reference"), S(p.ref), L("at", p.at[0], p.at[1] - 3, 0), L("effects", L("font", L("size", 1.27, 1.27)), isPower ? L("hide", "yes") : undefined)),
-          L("property", S("Value"), S(p.value), L("at", p.at[0], p.at[1] + 3, 0), L("effects", L("font", L("size", 1.27, 1.27)))),
+          L("property", S("Reference"), S(p.ref), L("at", p.at[0] + (p.text?.ref[0] ?? 0), p.at[1] + (p.text?.ref[1] ?? -3), p.text && rot % 180 ? 90 : 0), L("effects", L("font", L("size", 1.27, 1.27)), isPower ? L("hide", "yes") : undefined)),
+          L("property", S("Value"), S(p.value), L("at", p.at[0] + (p.text?.value[0] ?? 0), p.at[1] + (p.text?.value[1] ?? 3), p.text && rot % 180 ? 90 : 0), L("effects", L("font", L("size", 1.27, 1.27)))),
           L("property", S("Footprint"), S(""), L("at", p.at[0], p.at[1], 0), L("effects", L("font", L("size", 1.27, 1.27)), L("hide", "yes"))),
           L("property", S("Datasheet"), S(""), L("at", p.at[0], p.at[1], 0), L("effects", L("font", L("size", 1.27, 1.27)), L("hide", "yes"))),
           ...Object.entries(p.fields ?? {}).map(([k, v]) => L("property", S(k), S(v), L("at", p.at[0], p.at[1], 0), L("effects", L("font", L("size", 1.27, 1.27)), L("hide", "yes")))),
@@ -147,10 +149,10 @@ function build(f: Fixture) {
       if (!p) throw new Error(`${f.name}/${sheet.file}: unknown pin ${w}`);
       return p;
     };
-    for (const [lib, w] of sheet.power ?? []) {
+    for (const [lib, w, above] of sheet.power ?? []) {
       const p = pt(w);
       pwr++;
-      placeSymbol({ ref: `#PWR0${pwr}${sheet === root ? "" : "1"}`, lib, value: lib.split(":")[1]!, at: [p.x, p.y], rot: lib.endsWith("GND") ? 0 : 0 }, true);
+      placeSymbol({ ref: `#PWR0${pwr}${sheet === root ? "" : "1"}`, lib, value: lib.split(":")[1]!, at: [p.x, p.y], rot: lib.endsWith("GND") ? 0 : 0, ...(above ? { text: { ref: [0, 3], value: [0, -above] } } : {}) }, true);
     }
     const wire = (a: Point, b: Point, seed: string) =>
       L("wire", L("pts", L("xy", a.x, a.y), L("xy", b.x, b.y)), L("stroke", L("width", 0), L("type", "default")), L("uuid", S(uuid(seed))));
@@ -473,6 +475,89 @@ const fixtures: Fixture[] = [
       power: [["power:GND", "V1.2"], ["power:GND", "C1.2"]],
     }],
     expected: [["V1.1", "R1.1"], ["R1.2", "C1.1"], ["V1.2", "C1.2"]],
+  },
+  {
+    name: "sim_uno",
+    description: "Simulation with firmware (D0526): an Arduino Uno whose D9 feeds a 10k/100n filter read back on A0, a button on D2 whose contact is R2, and an LED on D8 with no resistor. Which sketch runs is up to the test (fixtures/firmware). D1's diode numbers are made up for the test: about 2 V at 20 mA.",
+    sheets: [{
+      file: "sim_uno.kicad_sch",
+      parts: [
+        { ref: "A1", lib: "MCU_Module:Arduino_UNO_R3", value: "Arduino_UNO_R3", at: [127, 101.6] },
+        { ref: "R1", lib: "Device:R", value: "10k", at: [177.8, 76.2], rot: 90 },
+        { ref: "C1", lib: "Device:C", value: "100n", at: [190.5, 88.9] },
+        { ref: "R2", lib: "Device:R", value: "100", at: [76.2, 88.9] },
+        { ref: "D1", lib: "Device:LED", value: "LED", at: [76.2, 127], rot: 90, fields: { "Sim.Device": "D", "Sim.Type": "", "Sim.Pins": "1=K 2=A", "Sim.Params": "is=1e-20 n=1.85 rs=1" } },
+      ],
+      wires: [["R1.2", "C1.1"]],
+      labels: [
+        { kind: "label", text: "PWM", at: "A1.24" }, { kind: "label", text: "PWM", at: "R1.1" },
+        { kind: "label", text: "FILT", at: "A1.9" }, { kind: "label", text: "FILT", at: "C1.1" },
+        { kind: "label", text: "BTN", at: "A1.17" }, { kind: "label", text: "BTN", at: "R2.1" },
+        { kind: "label", text: "LED", at: "A1.23" }, { kind: "label", text: "LED", at: "D1.2" },
+      ],
+      power: [["power:GND", "A1.7"], ["power:GND", "C1.2"], ["power:GND", "R2.2"], ["power:GND", "D1.1"]],
+    }],
+    expected: [["A1.24", "R1.1"], ["A1.9", "R1.2", "C1.1"], ["A1.17", "R2.1"], ["A1.23", "D1.2"], ["A1.7", "C1.2", "R2.2", "D1.1"]],
+  },
+  {
+    name: "knob_dimmer",
+    description: "The live run's example (batch 45, D0528): a knob dims an LED through an Arduino Uno. RV1's wiper goes to A0; D9 drives the LED D1 through R2 (220 Ω) and a 1k/10µ filter (R1, C1) whose output is FILT, 5 V times the duty. The sketch is fixtures/firmware/knob-dimmer.ino. RV1's pin 1 is at GND, so turning it clockwise (towards pin 3) makes the LED brighter. D1's diode numbers are made up for the example (about 1.8 V at 14 mA, like a red LED), not a real part's.",
+    sheets: [{
+      file: "knob_dimmer.kicad_sch",
+      parts: [
+        { ref: "A1", lib: "MCU_Module:Arduino_UNO_R3", value: "Arduino_UNO_R3", at: [127, 101.6], mirror: "y", text: { ref: [-12.7, 27.94], value: [17.78, 27.94] } },
+        { ref: "RV1", lib: "Device:R_Potentiometer", value: "10k", at: [86.36, 101.6], mirror: "x", text: { ref: [-5.08, -1.27], value: [-5.08, 1.27] }, fields: { "Zhinu.Sim.StandIn": "pot", "Zhinu.Sim.Params": "r=10k position=0.2" } },
+        { ref: "R1", lib: "Device:R", value: "1k", at: [165.1, 109.22], rot: 90, text: { ref: [0, -2.54], value: [0, 2.54] } },
+        { ref: "C1", lib: "Device:C", value: "10u", at: [181.61, 113.03], text: { ref: [5.08, -1.27], value: [5.08, 1.27] } },
+        { ref: "R2", lib: "Device:R", value: "220", at: [165.1, 134.62], rot: 90, text: { ref: [0, -2.54], value: [0, 2.54] } },
+        { ref: "D1", lib: "Device:LED", value: "LED", at: [181.61, 138.43], rot: 90, text: { ref: [5.08, -1.27], value: [5.08, 1.27] }, fields: { "Sim.Device": "D", "Sim.Type": "", "Sim.Pins": "1=K 2=A", "Sim.Params": "is=1e-18 n=1.9 rs=2" } },
+      ],
+      wires: [
+        ["RV1.2", "A1.9"],
+        ["A1.24", [152.4, 109.22]], [[152.4, 109.22], "R1.1"], [[152.4, 109.22], [152.4, 134.62]], [[152.4, 134.62], "R2.1"],
+        ["R1.2", "C1.1"], ["R2.2", "D1.2"],
+        // The Uno's three GND pins are one on the board; power symbols stand off their pins, so each net can be clicked.
+        ["A1.29", [129.54, 132.08]], ["A1.6", [127, 132.08]], ["A1.7", [124.46, 132.08]],
+        [[129.54, 132.08], [127, 132.08]], [[127, 132.08], [124.46, 132.08]], [[127, 132.08], [127, 134.62]],
+        ["RV1.3", [86.36, 95.25]], ["RV1.1", [86.36, 107.95]], ["A1.5", [121.92, 73.66]], ["C1.2", [181.61, 119.38]], ["D1.1", [181.61, 144.78]],
+      ],
+      junctions: [[152.4, 109.22], [127, 132.08]],
+      // Every pin the example doesn't use. D7 is one of them on purpose: the sketch sets it, and the pin check says so.
+      noConnects: [2, 3, 4, 8, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 25, 26, 27, 28, 30, 31, 32].map((n) => `A1.${n}`),
+      labels: [
+        { kind: "label", text: "KNOB", at: [96.52, 101.6] }, { kind: "label", text: "PWM", at: [143.51, 109.22] },
+        { kind: "label", text: "FILT", at: [172.72, 109.22] }, { kind: "label", text: "LED_A", at: [171.45, 134.62] },
+      ],
+      power: [["power:+5V", [86.36, 95.25], 3.81], ["power:GND", [86.36, 107.95]], ["power:+5V", [121.92, 73.66], 3.81], ["power:GND", [127, 134.62]], ["power:GND", [181.61, 119.38]], ["power:GND", [181.61, 144.78]], ["power:PWR_FLAG", [124.46, 132.08], 3.81]],
+    }],
+    expected: [["RV1.2", "A1.9"], ["A1.24", "R1.1", "R2.1"], ["R1.2", "C1.1"], ["R2.2", "D1.2"], ["RV1.3", "A1.5"], ["RV1.1", "A1.6", "A1.7", "A1.29", "C1.2", "D1.1"]],
+  },
+  {
+    name: "sim_verilog",
+    description: "Simulation with Verilog (D0527): two GAL16V8 on one 1 MHz clock and reset. U1's output feeds a 10k/10n filter (a PWM whose duty is 4 of 16, on I3 to I6), U2's a 10k load (a UART sender). Which Verilog they are is up to the test (fixtures/verilog).",
+    sheets: [{
+      file: "sim_verilog.kicad_sch",
+      parts: [
+        { ref: "V1", lib: "Simulation_SPICE:VDC", value: "5", at: [40.64, 60.96], fields: { "Sim.Device": "V", "Sim.Type": "DC", "Sim.Pins": "1=+ 2=-" } },
+        { ref: "V2", lib: "Simulation_SPICE:VPULSE", value: "VPULSE", at: [40.64, 96.52], fields: { "Sim.Device": "V", "Sim.Type": "PULSE", "Sim.Pins": "1=+ 2=-", "Sim.Params": "y1=0 y2=5 td=500n tr=5n tf=5n tw=495n per=1u" } },
+        { ref: "V3", lib: "Simulation_SPICE:VPULSE", value: "VPULSE", at: [40.64, 132.08], fields: { "Sim.Device": "V", "Sim.Type": "PULSE", "Sim.Pins": "1=+ 2=-", "Sim.Params": "y1=5 y2=0 td=2.2u tr=5n tf=5n tw=1 per=2" } },
+        { ref: "U1", lib: "Logic_Programmable:GAL16V8", value: "GAL16V8", at: [101.6, 76.2] },
+        { ref: "U2", lib: "Logic_Programmable:GAL16V8", value: "GAL16V8", at: [101.6, 137.16] },
+        { ref: "R1", lib: "Device:R", value: "10k", at: [139.7, 63.5], rot: 90 },
+        { ref: "C1", lib: "Device:C", value: "10n", at: [152.4, 76.2] },
+        { ref: "R2", lib: "Device:R", value: "10k", at: [139.7, 134.62] },
+      ],
+      labels: [
+        { kind: "label", text: "CLK", at: "V2.1" }, { kind: "label", text: "CLK", at: "U1.1" }, { kind: "label", text: "CLK", at: "U2.1" },
+        { kind: "label", text: "RST", at: "V3.1" }, { kind: "label", text: "RST", at: "U1.2" }, { kind: "label", text: "RST", at: "U2.2" },
+        { kind: "label", text: "VCC", at: "V1.1" }, { kind: "label", text: "VCC", at: "U1.20" }, { kind: "label", text: "VCC", at: "U2.20" }, { kind: "label", text: "VCC", at: "U1.5" },
+        { kind: "label", text: "PWM", at: "U1.19" }, { kind: "label", text: "PWM", at: "R1.1" },
+        { kind: "label", text: "FILT", at: "R1.2" }, { kind: "label", text: "FILT", at: "C1.1" },
+        { kind: "label", text: "TX", at: "U2.19" }, { kind: "label", text: "TX", at: "R2.1" },
+      ],
+      power: [["power:GND", "V1.2"], ["power:GND", "V2.2"], ["power:GND", "V3.2"], ["power:GND", "U1.10"], ["power:GND", "U2.10"], ["power:GND", "C1.2"], ["power:GND", "R2.2"], ["power:GND", "U1.3"], ["power:GND", "U1.4"], ["power:GND", "U1.6"]],
+    }],
+    expected: [["V1.1", "U1.20", "U2.20", "U1.5"], ["V2.1", "U1.1", "U2.1"], ["V3.1", "U1.2", "U2.2"], ["U1.19", "R1.1"], ["R1.2", "C1.1"], ["U2.19", "R2.1"], ["V1.2", "V2.2", "V3.2", "U1.10", "U2.10", "C1.2", "R2.2", "U1.3", "U1.4", "U1.6"]],
   },
   {
     name: "sim_opamp",

@@ -31,9 +31,9 @@ export const CACHED_READS = new Set([
 
 /** Calls that change nothing in the knowledge base: they don't empty the cache (their answers aren't kept either). */
 const NO_CHANGE = new Set([
-  "hello", "about.newer", "about.report", "niulang.view.set", "prefs.get", "prefs.set", "features.list", "session.map", "people.list", "libraries.shared", "voice.status", "files.list",
+  "hello", "about.newer", "about.report", "niulang.view.set", "prefs.get", "prefs.set", "features.list", "session.map", "people.list", "libraries.shared", "voice.status", "files.list", "examples.list",
   "chat.status", "chat.agent", "chat.list", "chat.history", "niulang.sketch.get", "niulang.intent.about", "niulang.why",
-  "niulang.params.get", "niulang.mass.get", "niulang.route.get", "niulang.route.cables", "niulang.library.find", "niulang.library.uses",
+  "niulang.params.get", "niulang.mass.get", "niulang.make.get", "niulang.make.check", "niulang.strength.get", "niulang.strength.field", "niulang.strength.run", "niulang.strength.stop", "niulang.engine.get", "niulang.route.get", "niulang.route.cables", "niulang.library.find", "niulang.library.uses",
   "niulang.across", "niulang.interface.propose", "niulang.review.before", "niulang.mate.hit", "kb.whiteboard.list", "kb.whiteboard.get",
 ]);
 
@@ -58,7 +58,7 @@ export function showsBoard(answer: unknown): boolean {
 export const SIDE_CALLS = new Set([
   "kb.ink.list", "kb.ink.get", "kb.ink.across.list", "chat.agent", "chat.list", "chat.history", "voice.status", "files.list",
   "session.map", "people.list", "libraries.shared", "prefs.set", "niulang.view.set", "niulang.measurements.get", "niulang.mates.get", "niulang.sketch.list",
-  "niulang.review.last", "niulang.fit.check",
+  "niulang.review.last", "niulang.fit.check", "niulang.engine.get",
 ]);
 
 /**

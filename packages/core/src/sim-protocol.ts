@@ -2,6 +2,8 @@
  * Session methods for simulation (D0098), merged into protocol.ts `Methods`.
  * The server host runs ngspice; the netlist is built in portable code.
  */
+import type { FirmwareChip, FirmwareRun } from "./firmware.ts";
+import type { VerilogPinMatch } from "./verilog.ts";
 import type { SimAnalysisInput, SimRun } from "./sim.ts";
 import type { RunRecord, SimForm } from "./sim-files.ts";
 import type { ResultLine, ResultsTable, RunRecordV2, SetupOp, SimHistoryLine, SimSetup, SimSetupInput } from "./sim-setup.ts";
@@ -115,6 +117,66 @@ export interface SimFileInfo {
   latest?: SimRunInfo;
 }
 
+/** Firmware on a part (D0526), for its card. */
+export interface SimPartFirmware {
+  chip?: FirmwareChip;
+  /** "Arduino Uno (ATmega328P, 16 MHz)". */
+  label: string;
+  file?: string;
+  hash?: string;
+  /** Bytes of flash it fills. */
+  bytes?: number;
+  /** Why the file set can't run. */
+  error?: string;
+  /** The cell's .hex files. */
+  files: string[];
+  /** What the simulation leaves out, in words. */
+  limits: string[];
+  /** Longest simulation with firmware, ms. */
+  maxMs: number;
+}
+
+/** Whether Verilog can run on this computer (D0527). */
+export interface VerilogTool {
+  available: boolean;
+  /** "Icarus Verilog 13.0". */
+  version?: string;
+  /** Why not, with what to do. */
+  why?: string;
+  /** The simulation can write only in its run's folder and has no network. */
+  contained?: boolean;
+}
+/** Something wrong in a part's Verilog; with `file` and `line` when it is about a place in it. */
+export interface VerilogProblem {
+  file?: string;
+  line?: number;
+  text: string;
+  warning?: boolean;
+}
+/** A part's Verilog (D0527), for its card and the tools. */
+export interface SimPartVerilog {
+  /** The part's file, absent when it has none. */
+  file?: string;
+  module?: string;
+  /** Every module of the file. */
+  modules?: string[];
+  /** What a person's yes is for: a hash of these files, all that the part's Verilog is made of. */
+  hash?: string;
+  sources?: { name: string; text: string }[];
+  /** A person's yes to this content on this computer. */
+  approved?: { by: string; at: string };
+  /** Each bit of the module's ports and its pin. */
+  ports?: VerilogPinMatch[];
+  /** The part's pins, to choose from. */
+  pins?: { number: string; name: string }[];
+  /** Why it can't be used as it is. */
+  error?: string;
+  /** The cell's Verilog files. */
+  files: string[];
+  tool: VerilogTool;
+  limits: string[];
+}
+
 /** A part's simulation model (D0124), for its info card. */
 export interface SimPartInfo {
   ref: string;
@@ -127,6 +189,10 @@ export interface SimPartInfo {
   lines: string[];
   defs: string[];
   standIn?: { id: string; label: string; description: string; params: { name: string; value: string; unit?: string; description: string }[]; note?: string; auto: boolean };
+  /** An Arduino Uno or ATmega328P (D0526): the .hex it runs, and what it could. */
+  firmware?: SimPartFirmware;
+  /** Its Verilog (D0527): given when the part has some, or the cell does. */
+  verilog?: SimPartVerilog;
   /** KiCad's own Sim.* fields on the part. */
   simFields: Record<string, string>;
   options: { standIns: { id: string; label: string; suggested: boolean }[]; library: { id: string; mpn: string; status: string; usable: boolean; picked: boolean }[] };
@@ -264,6 +330,8 @@ export interface SimMethods extends SimSetupMethods {
       standIns: { ref: string; standIn: string; summary: string; auto: boolean }[];
       /** Parts left out with no stand-in that fits (and an electrical role). */
       noModel: { ref: string; why: string }[];
+      /** Parts that ran firmware (D0526): their serial text with times, pin warnings, how long it took. */
+      firmware?: FirmwareRun;
       /** The full ngspice log (log.txt). */
       log: string;
       /** The sim's last run folder this run replaced: same circuit.cir and sim file (D0158). */
@@ -280,6 +348,25 @@ export interface SimMethods extends SimSetupMethods {
   "sim.runs.clean": { params: { keep: number }; result: { removed: string[]; freed: number } };
   /** A part's simulation model (D0124): what it contributes to circuit.cir and what it could use instead. */
   "sim.part": { params: { symbol: string }; result: SimPartInfo };
+  /**
+   * The firmware a part runs in simulations (D0526): keeps the `.hex` in the cell (`text`, or `path` of one in the
+   * knowledge base) and sets the part's field (`file`: its name, default the part's designator; alone: a file already in
+   * the cell); `remove` clears the field. Additive.
+   */
+  "sim.firmware.set": { params: { symbol: string; file?: string; text?: string; path?: string; remove?: boolean; why?: string }; result: { ref: string; firmware?: SimPartFirmware } };
+  /** What a run's firmware sent over serial (D0526): `dir` a run (with `point`, `test`) or a point's test folder; null when it ran none. */
+  "sim.firmware.serial": { params: { dir: string; point?: number; test?: string }; result: { firmware: FirmwareRun | null; /** Every line with its time. */ text: string; /** How slow it was. */ speed?: string } };
+  /**
+   * The Verilog a part is in simulations (D0527): keeps the files in the cell (`text` or `path` of one in the knowledge
+   * base for `file`, `also` for those it includes or reads) and sets the part's fields. `module`: which one of the file;
+   * `pins`: ports put on pins by hand ("clk", "d[3]" → a pin number, "-" for none, "" for by name again); `remove` clears
+   * them. Runs nothing. Additive.
+   */
+  "sim.verilog.set": { params: { symbol: string; file?: string; text?: string; path?: string; also?: { name: string; text: string }[]; module?: string; pins?: Record<string, string>; remove?: boolean; why?: string; /** The person picked `text` and `also` from their own files just now: that is their yes to running them (D0527). Nothing from an agent. */ chosen?: boolean }; result: { ref: string; verilog?: SimPartVerilog } };
+  /** Compile a part's Verilog and check it, without running it: problems with their file and line, none when it is fine. */
+  "sim.verilog.check": { params: { symbol: string }; result: { ref: string; ok: boolean; problems: VerilogProblem[] } };
+  /** A person's yes to running this content (`hash`, as shown) on this computer, or taking it back. The owner only, never an agent. */
+  "sim.verilog.approve": { params: { symbol: string; hash: string; remove?: boolean }; result: { ref: string; verilog?: SimPartVerilog } };
   /**
    * The model library (D0122): models per part number in the knowledge base
    * (`common/sim-models/`), with datasheet checks. `part`: only models for

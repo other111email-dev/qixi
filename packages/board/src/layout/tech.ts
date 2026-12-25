@@ -67,13 +67,18 @@ export function stackupSettings(t: Technology): { layers: number; innerCopperOz?
 
 
 import jlccncSheetMetal from "./technologies/jlccnc-sheet-metal/technology.json" with { type: "json" };
+import jlccncMilling from "./technologies/jlccnc-cnc-milling/technology.json" with { type: "json" };
+import jlc3dpFdm from "./technologies/jlc3dp-fdm/technology.json" with { type: "json" };
+import prusaFdm from "./technologies/prusa-fdm-0.4/technology.json" with { type: "json" };
+import prusaNextruder from "./technologies/prusa-nextruder-0.4/technology.json" with { type: "json" };
 
 /**
  * Shipped technologies of kinds Zhinü's layout doesn't read (Qixi Q0010): the raw files, for the tool that knows the
- * kind (Niulang's sheet metal reads `jlccnc-sheet-metal`, niulang-core sheet-metal-tech.ts) and for seeding. Their
+ * kind (Niulang's sheet metal reads `jlccnc-sheet-metal`, niulang-core sheet-metal-tech.ts; its check "Can it be made?"
+ * the additive and cnc-milling ones, making-tech.ts) and for seeding. Their
  * headers are checked here (`readTechnologyHeader`).
  */
-export const SHIPPED_OTHER_TECHNOLOGY_FILES: readonly Record<string, unknown>[] = [jlccncSheetMetal as Record<string, unknown>].map((raw) => {
+export const SHIPPED_OTHER_TECHNOLOGY_FILES: readonly Record<string, unknown>[] = ([jlccncSheetMetal, jlccncMilling, jlc3dpFdm, prusaFdm, prusaNextruder] as Record<string, unknown>[]).map((raw) => {
   const h = readTechnologyHeader(raw, `technologies/${String(raw.id)}/technology.json`);
   if (h.layout) throw new Error(`${h.id}: a ${h.kind} technology belongs in SHIPPED_TECHNOLOGY_FILES`);
   return raw;

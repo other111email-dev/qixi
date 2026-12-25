@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # server-setup.sh: Qixi on a plain Linux server with systemd (Qixi Q0059; docs/server.md says how to use it).
 #
-#   sudo scripts/server-setup.sh install --url https://<name> [--from <folder>] [--port 5173] [--backup-at 03:30]
-#   sudo qixi-server update --from <folder>     build another version, back up, switch to it; goes back by itself when it doesn't answer
+#   sudo scripts/server-setup.sh install --url https://<name> [--from <folder>] [--port 5173] [--backup-at 03:30] [--engine <file>]
+#   sudo qixi-server update --from <folder> [--engine <file>]     build another version, back up, switch to it; goes back by itself when it doesn't answer
 #   sudo qixi-server back [--with-data]         the version before; --with-data: also the data as it was before the update
 #   sudo qixi-server backup                     a backup now (nightly by itself)
 #   sudo qixi-server restore <backup file>      put a backup's data back; the present data is moved aside, never deleted
@@ -11,6 +11,8 @@
 #   sudo qixi-server status
 #
 # <folder>: Qixi's source: a git checkout (its committed files are taken) or an unpacked copy. Default: this one.
+# --engine <file>: Niulang's native engine for this machine's processor (niulang-engine-linux-….tar.gz, docs/server.md).
+# Without one Niulang uses its WebAssembly engine, which is slower. An update keeps the engine it has.
 #
 # What it makes:
 #   /opt/qixi/releases/<id>/   the versions, root's, which Qixi can read and not change; /opt/qixi/current and previous point at two
@@ -23,14 +25,21 @@
 #
 # --rehearse <dir>, the first argument: everything under <dir> instead of /, as the present user. Programs that change
 # the system (systemctl, useradd, …) are written to <dir>/commands.log and not run. For its test and for reading first.
+# Never with sudo: the build runs packages' code, and there is no build user to run it in a rehearsal.
 #
 # Every removal names its folder with ${x:?}: an empty variable stops the script instead of widening the removal.
 set -euo pipefail
+# Whatever root's own is: with 077, Qixi couldn't read its program. What is private is made so below.
+umask 022
+say() { echo "qixi-server: $*"; }
+die() { echo "qixi-server: $*" >&2; exit 1; }
 
 REHEARSE=""
 if [ "${1:-}" = --rehearse ]; then
+  [ "$(id -u)" != 0 ] || die "a rehearsal is run without sudo: it builds as whoever runs it, and packages' code must not run as root"
   mkdir -p "${2:?--rehearse needs a folder}"
   REHEARSE=$(cd "$2" && pwd)
+  [ -O "$REHEARSE" ] || die "$REHEARSE belongs to someone else, who could put links in it: give a folder of your own"
   shift 2
 fi
 R=$REHEARSE
@@ -41,14 +50,16 @@ ENV_FILE=$ETC/server.env
 # How many nightly backups stay: a choice, a week and a day.
 KEEP=8
 
-say() { echo "qixi-server: $*"; }
-die() { echo "qixi-server: $*" >&2; exit 1; }
 usage() { sed -n '4,11s/^# \{0,1\}//p' "$0"; }
 # Changes the system: only told in a rehearsal.
 sys() { if [ -n "$R" ]; then echo "$*" >>"$R/commands.log"; else "$@"; fi; }
-as() { # as <user> <command…>: with nothing of root's environment
-  local user=$1; shift
-  if [ -n "$R" ]; then env "$@"; else runuser -u "$user" -- env -i PATH="$PATH" LANG=C.UTF-8 "$@"; fi
+# as <user> <command…>: with nothing of root's environment, and in a session of its own: a program on root's terminal
+# could type commands into it (TIOCSTI). In the background and waited for, so that Ctrl-C still ends this script.
+as() {
+  local user=$1 how=(); shift
+  [ -n "$R" ] || how=(runuser -u "$user" --)
+  setsid -w ${how[@]+"${how[@]}"} env -i PATH="$PATH" LANG=C.UTF-8 "$@" <&0 &
+  wait $!
 }
 own() { [ -n "$R" ] || chown "$@"; }
 setting() { sed -n "s/^$1=//p" "$ENV_FILE" | tail -1; }
@@ -80,38 +91,113 @@ find_node() {
 
 # ---- versions ----
 
-# Builds the source folder $1 into a new version; its id is in $ID.
+# Nothing of the build user runs any more: a package's leftover process could change a version while root takes it over.
+end_build() {
+  trap - EXIT
+  if [ -n "$R" ]; then sys pkill -KILL -u qixi-build; return; fi
+  local i rc
+  for i in $(seq 1 50); do
+    rc=0; pkill -KILL -u qixi-build || rc=$?
+    [ $rc != 1 ] || return 0 # 1: there is none
+    [ $rc = 0 ] || break
+    sleep 0.2
+  done
+  die "couldn't end the processes of qixi-build; nothing else has changed"
+}
+
+# Where a version's native engine is (packages/niulang-engine/src/index.ts, NATIVE_WORKER_BUILT).
+NATIVE=packages/niulang-engine/native
+ENGINE=$NATIVE/build-source
+# git in the checkout $1, as the person it belongs to: a checkout's own settings can name programs that git runs.
+git_in() {
+  local dir=$1 owner; shift
+  owner=$(stat -c %U "$dir/.git")
+  as "$owner" git -c safe.directory="$dir" -C "$dir" "$@"
+}
+# Builds the source folder $1, with the native engine in the file $2 if given, into a new version; its id is in $ID.
 ID=""
 build() {
-  local from=$1 commit="" stage
+  local from=$1 engine=${2:-} commit="" stage taken now want d
+  if [ -n "$engine" ]; then [ -f "$engine" ] && gzip -t "$engine" 2>/dev/null || die "--engine $engine isn't a .tar.gz file"; fi
   [ -f "$from/apps/qixi/src/main.ts" ] || die "$from isn't Qixi's source"
   from=$(cd "$from" && pwd)
   if [ -e "$from/.git" ]; then
-    commit=$(git -c safe.directory="$from" -C "$from" rev-parse --short=10 HEAD) || die "$from is a git checkout that can't be read"
-    [ -z "$(git -c safe.directory="$from" -C "$from" status --porcelain)" ] || say "$from has changes that aren't committed: they are left out"
+    commit=$(git_in "$from" rev-parse --short=10 HEAD) || die "$from is a git checkout that can't be read"
+    [ -z "$(git_in "$from" status --porcelain)" ] || say "$from has changes that aren't committed: they are left out"
   fi
   ID=$(date -u +%Y%m%d-%H%M%S)${commit:+-$commit}
   stage=$BUILD/$ID
-  mkdir -p "$OPT/releases" "$BUILD"
+  # The build user owns its home and the version being built, not the folder they are in: it can't put a link in the
+  # place of either while root writes there.
+  mkdir -p "$OPT/releases" "$BUILD/home"
+  end_build
+  own root:root "$BUILD"; own -h qixi-build:qixi-build "$BUILD/home"
+  for d in "$BUILD"/2*/; do [ ! -d "$d" ] || rm -rf -- "${d:?}"; done # what an interrupted build left
+  trap end_build EXIT # interrupted from here on, nothing of the build runs on
   mkdir "$stage"
-  if [ -n "$commit" ]; then git -c safe.directory="$from" -C "$from" archive HEAD | tar -x -C "$stage"
+  if [ -n "$commit" ]; then git_in "$from" archive HEAD | tar -x -C "$stage"
   else tar -C "$from" --exclude=node_modules --exclude=dist -c . | tar -x --no-same-owner -C "$stage"; fi
-  own -R qixi-build:qixi-build "$BUILD"
+  rm -rf -- "${stage:?}/${ENGINE:?}"
+  # Kept aside before any package's code runs: root runs this file every night (the backup), so it is the source's own
+  # and never what the build left in its place.
+  if [ ! -f "$stage/scripts/server-setup.sh" ] || [ -L "$stage/scripts/server-setup.sh" ]; then
+    rm -rf -- "${BUILD:?}/${ID:?}"
+    die "$from has no scripts/server-setup.sh; nothing else has changed"
+  fi
+  cp -- "$stage/scripts/server-setup.sh" "$OPT/releases/.command"
+  own -R qixi-build:qixi-build "$stage"
+  # Unpacked and tried as the build user, before the long part: an engine for another processor doesn't start, and
+  # Niulang leaves one that speaks another protocol unused (packages/niulang-engine/src/index.ts, routedEngine).
+  want=$(sed -n 's/^constexpr int ENGINE_PROTOCOL = \([0-9]*\);.*/\1/p' "$stage/$NATIVE/src/engine.hpp" 2>/dev/null) || true
+  if [ -n "$engine" ] && ! as qixi-build bash -euc '
+    mkdir -p "$1"; tar --strip-components=1 --no-same-owner -C "$1" -xzf -
+    out=$(printf "%s\n" "{\"type\":\"request\",\"id\":\"1\",\"method\":\"info\",\"params\":{}}" "{\"type\":\"stop\"}" |
+      timeout 30 "$1/niulang-occt-worker") || true
+    printf "%s\n" "$out"
+    case "$out" in *"\"protocol\":$2,"*) ;; *) exit 1 ;; esac' engine "$stage/$ENGINE" "$want" <"$engine" >"$OPT/build.log" 2>&1; then
+    end_build
+    tail -5 "$OPT/build.log" >&2
+    rm -rf -- "${BUILD:?}/${ID:?}"
+    die "the engine in $engine doesn't run on this machine ($(uname -m)) or is for another version of Qixi; nothing else has changed"
+  fi
   say "building $ID (some minutes)…"
-  # Not as root: packages' code runs here. Electron's program (the desktop app's) isn't fetched.
+  # Not as root: packages' code runs here. Electron's program (the desktop app's) isn't fetched. The packages are copied:
+  # pnpm's own way, links to its store, would hand the running version's files to the build user at the next update.
   if ! as qixi-build HOME="$BUILD/home" CI=1 ELECTRON_SKIP_BINARY_DOWNLOAD=1 COREPACK_ENABLE_DOWNLOAD_PROMPT=0 bash -euc '
-    mkdir -p "$HOME"; cd "$1"
-    pnpm install --frozen-lockfile
+    cd "$1"
+    pnpm install --frozen-lockfile --package-import-method=copy
     pnpm --filter @qixi/server-app build:pages
     node apps/qixi/src/build-node.ts --release --quiet' build "$stage" >"$OPT/build.log" 2>&1; then
+    end_build
     tail -20 "$OPT/build.log" >&2
     rm -rf -- "${BUILD:?}/${ID:?}"
     die "the build failed ($OPT/build.log); nothing else has changed"
   fi
-  printf 'id=%s\nfrom=%s\nbuilt=%s\n' "$ID" "$from" "$(date -u +%FT%TZ)" >"$stage/RELEASE"
-  own -R root:root "$stage"
-  chmod -R u=rwX,go=rX "$stage"
-  mv -T "$stage" "$OPT/releases/$ID"
+  # Out of the build user's reach first, then root's, and only then does root write into it: a package could have left a
+  # link named RELEASE.
+  end_build
+  taken=$OPT/releases/.taking
+  rm -rf -- "${OPT:?}/releases/.taking"
+  mv -T "$stage" "$taken"
+  [ -d "$taken" ] && [ ! -L "$taken" ] || die "the build left no folder; nothing else has changed"
+  own -R root:root "$taken"
+  # Again, now that it owns nothing here: what it started meanwhile (its own cron jobs) may hold a file open or have added one.
+  end_build
+  [ -n "$R" ] || [ -z "$(find "$taken" ! -user root -print -quit)" ] || die "the build user still changed files of $ID; nothing else has changed"
+  chmod -R u=rwX,go=rX "$taken"
+  rm -rf -- "${taken:?}/RELEASE" "${taken:?}/qixi-server"
+  mv -T -- "$OPT/releases/.command" "$taken/qixi-server"
+  chmod 755 "$taken/qixi-server"
+  printf 'id=%s\nfrom=%s\nbuilt=%s\n' "$ID" "$from" "$(date -u +%FT%TZ)" >"$taken/RELEASE"
+  # The engine of the version that runs, when this one's is made from the same files.
+  now=$(at current)
+  if [ -z "$engine" ] && [ -n "$now" ] && [ -x "$OPT/releases/$now/$ENGINE/niulang-occt-worker" ]; then
+    # Only into the version's own folder: a package could have left a link on the way there.
+    if [ "$(realpath -- "$taken/$NATIVE" 2>/dev/null)" = "$(realpath -- "$taken")/$NATIVE" ] && rm -rf -- "${taken:?}/${ENGINE:?}" &&
+      diff -rq --exclude=build-source "$OPT/releases/$now/$NATIVE" "$taken/$NATIVE" >/dev/null; then cp -a "$OPT/releases/$now/$ENGINE" "$taken/$ENGINE"
+    else say "note: Niulang's native engine has changed in this version: give the new one with --engine. Until then it uses WebAssembly, which is slower"; fi
+  fi
+  mv -T "$taken" "$OPT/releases/$ID"
 }
 
 at() { # the id `current` or `previous` points at; nothing when there is none
@@ -133,8 +219,15 @@ tidy_versions() {
 # ---- running ----
 
 running() { [ -z "$R" ] && systemctl is-active --quiet qixi.service; }
-stop() { sys systemctl stop qixi.service; }
-start() { sys systemctl start qixi.service; }
+# Between the two, whatever ends the script (an error, Ctrl-C, a lost connection), Qixi runs again.
+stop() { trap start EXIT; sys systemctl stop qixi.service; }
+# reset-failed: after a version that kept crashing, systemd refuses to start the service again for minutes, the good
+# version too. A start that fails isn't the end of the script: `answers` decides.
+start() {
+  trap - EXIT
+  sys systemctl reset-failed qixi.service || true
+  sys systemctl start qixi.service || true
+}
 # Qixi answers: the public name gets the sign-in refusal, another name none of it.
 answers() {
   if [ -n "$R" ]; then # what the test says of this version
@@ -143,7 +236,7 @@ answers() {
   fi
   local port host i
   port=$(setting QIXI_PORT); host=$(setting QIXI_PUBLIC_URL); host=${host#https://}; host=${host%/}
-  code() { curl -s -o /dev/null -m 5 -w '%{http_code}' -H "Host: $1" "http://127.0.0.1:$port/api/whoami" || true; }
+  code() { curl -s --noproxy '*' -o /dev/null -m 5 -w '%{http_code}' -H "Host: $1" "http://127.0.0.1:$port/api/whoami" || true; }
   # Up to three minutes: the first start of a version may bring the knowledge base to its format.
   for i in $(seq 1 90); do
     [ "$(code "$host")" = 403 ] && [ "$(code "not-$host")" = 421 ] && return 0
@@ -156,9 +249,11 @@ answers() {
 # ---- data ----
 
 number() { sed -n "s/.*\"$1\": *\([0-9]*\).*/\1/p" | head -1; }
-# The formats of the data on disk: a version may not read what a newer one wrote.
+# The formats of the data on disk: a version may not read what a newer one wrote. Read as Qixi's user, who can put
+# anything there, a link or a pipe that never ends too.
 formats() {
-  echo "kb $(cat "$VAR/kb/_kb/kb.json" 2>/dev/null | number kbSchemaVersion) people $(cat "$VAR/config/access.json" 2>/dev/null | number schemaVersion)"
+  data() { as qixi timeout 10 head -c 1000000 "$1" 2>/dev/null || true; }
+  echo "kb $(data "$VAR/kb/_kb/kb.json" | number kbSchemaVersion) people $(data "$VAR/config/access.json" | number schemaVersion)"
 }
 formats_in() { # the same of a backup
   echo "kb $(tar -xzOf "$1" kb/_kb/kb.json 2>/dev/null | number kbSchemaVersion) people $(tar -xzOf "$1" config/access.json 2>/dev/null | number schemaVersion)"
@@ -172,8 +267,9 @@ pack() {
   free=$(df -Pk "$BACKUPS" | awk 'NR==2 {print $4}')
   [ "$free" -gt "$need" ] || { echo "qixi-server: no room for a backup: the data is $((need / 1024)) MB, $((free / 1024)) MB is free" >&2; return 1; }
   PACKED=$BACKUPS/$1.tar.gz
-  # server.json is the running server's own token: a new one at each start.
-  if (umask 077; tar -C "$VAR" --exclude=config/server.json -czf "$PACKED.part" kb config) && gzip -t "$PACKED.part"; then
+  # server.json is the running server's own token: a new one at each start. Only that one (--anchored), not a project's
+  # own config/server.json.
+  if (umask 077; tar -C "$VAR" --anchored --exclude=config/server.json -czf "$PACKED.part" kb config) && gzip -t "$PACKED.part"; then
     mv -- "$PACKED.part" "$PACKED"
   else
     rm -f -- "${PACKED:?}.part"
@@ -185,16 +281,25 @@ unpack() {
   local aside next=$VAR/.restoring; aside=$VAR/replaced-$(date -u +%Y%m%d-%H%M%S)
   rm -rf -- "${VAR:?}/.restoring"
   mkdir -m 700 "$next"; own qixi:qixi "$next"
-  # As Qixi's user: what is in a backup was written by it.
-  if ! as qixi tar -C "$next" -xzf - <"$1" || [ ! -d "$next/kb" ] || [ ! -d "$next/config" ]; then
+  # As Qixi's user: what is in a backup was written by it. The two folders and nothing else, and neither of them a link
+  # (which would put Qixi's data somewhere else on the machine). Root's before it is looked at, so what was looked at stays.
+  if ! as qixi tar -C "$next" -xzf - <"$1" || ! own root:root "$next" || [ "$(find "$next" -mindepth 1 -maxdepth 1 -type d -printf '%f\n' | sort | tr '\n' ' ')" != "config kb " ] ||
+    [ "$(find "$next" -mindepth 1 -maxdepth 1 -printf x)" != xx ]; then
     rm -rf -- "${VAR:?}/.restoring"
     echo "qixi-server: $1 isn't a whole backup of Qixi" >&2
     return 1
   fi
-  mkdir -m 700 "$aside" && mv -- "$VAR/kb" "$VAR/config" "$aside/" && mv -- "$next/kb" "$next/config" "$VAR/" && rmdir "$next" ||
+  # As at install, whatever the archive says.
+  chmod 700 "$next/kb" "$next/config"
+  while [ -e "$aside" ]; do aside=$aside-again; done # two in one second
+  mkdir -m 700 "$aside" || return 1
+  trap - EXIT # half changed over, Qixi stays stopped: it would start with an empty knowledge base
+  mv -- "$VAR/kb" "$VAR/config" "$aside/" && mv -- "$next/kb" "$next/config" "$VAR/" && rmdir "$next" ||
     die "couldn't change the data over: what was here is in $aside, the backup's data in $next. Qixi is stopped"
+  trap start EXIT
   say "the data that was here is in $aside (delete it when you no longer need it)"
 }
+people_again() { say "the people and devices are those of that time too: someone you removed since can sign in again. Look: sudo qixi-server people list"; }
 newest() { # newest <pattern> [skip]: backups of that name, newest first, without the first <skip>
   find "$BACKUPS" -maxdepth 1 -name "$1" -printf '%f\n' | sort -r | tail -n "+$((${2:-0} + 1))"
 }
@@ -304,13 +409,13 @@ Persistent=true
 [Install]
 WantedBy=timers.target
 END
-  ln -sfn /opt/qixi/current/scripts/server-setup.sh "$COMMAND"
+  ln -sfn /opt/qixi/current/qixi-server "$COMMAND"
 }
 
 # ---- commands ----
 
 cmd_install() {
-  local url="" from=$HERE port=5173 at=03:30
+  local url="" from=$HERE port=5173 at=03:30 engine=""
   while [ $# -gt 0 ]; do
     [ $# -ge 2 ] || die "$1 needs a value"
     case "$1" in
@@ -318,6 +423,7 @@ cmd_install() {
       --from) from=$2 ;;
       --port) port=$2 ;;
       --backup-at) at=$2 ;;
+      --engine) engine=$2 ;;
       *) die "install doesn't know $1" ;;
     esac
     shift 2
@@ -325,11 +431,11 @@ cmd_install() {
   need_root
   # Qixi checks the address again when it starts; what goes into the files is held to plain characters here.
   [[ $url =~ ^https://[A-Za-z0-9.-]+(:[0-9]+)?/?$ ]] || die "--url is the address people will open: https:// and the server's name"
-  [[ $port =~ ^[1-9][0-9]{3,4}$ ]] || die "--port is a number from 1024 up"
+  [[ $port =~ ^[1-9][0-9]{3,4}$ ]] && [ "$port" -ge 1024 ] && [ "$port" -le 65535 ] || die "--port is a number from 1024 to 65535"
   [[ $at =~ ^([01][0-9]|2[0-3]):[0-5][0-9]$ ]] || die "--backup-at is a time like 03:30"
   find_node
   local t u
-  for t in git tar gzip curl flock pnpm; do command -v "$t" >/dev/null || die "$t isn't installed (docs/server.md, 'Before you start')"; done
+  for t in git tar gzip curl flock setsid pkill pnpm; do command -v "$t" >/dev/null || die "$t isn't installed (docs/server.md, 'Before you start')"; done
   command -v bwrap >/dev/null || say "note: without bubblewrap, outputs of simulations that need Python don't run"
   lock
   [ ! -L "$OPT/current" ] || die "Qixi is installed already: use update --from <folder>"
@@ -338,7 +444,7 @@ cmd_install() {
       sys useradd --system --user-group --home-dir "${u#* }" --no-create-home --shell /usr/sbin/nologin "${u% *}"
     fi
   done
-  build "$from"
+  build "$from" "$engine"
   # The parent stays root's: Qixi's user can't put something else in the place of its folders.
   mkdir -p "$VAR" "$CACHE" "$VAR/kb" "$VAR/config" "$VAR/home"
   chmod 755 "$VAR"
@@ -357,9 +463,10 @@ cmd_install() {
 }
 
 cmd_update() {
-  [ "${1:-}" = --from ] && [ -n "${2:-}" ] || die "update --from <folder>: the new version's source"
+  [ "${1:-}" = --from ] && [ -n "${2:-}" ] && { [ $# = 2 ] || { [ $# = 4 ] && [ "$3" = --engine ] && [ -n "$4" ]; }; } ||
+    die "update --from <folder> [--engine <file>]: the new version's source, and its native engine"
   need_root; installed; find_node; lock
-  build "$2"
+  build "$2" "${4:-}"
   local new=$ID old before
   old=$(at current)
   stop
@@ -384,7 +491,9 @@ cmd_update() {
   stop
   point current "$old"
   if [ -n "$was" ]; then point previous "$was"; else rm -f -- "${OPT:?}/previous"; fi
-  if [ "$(formats)" != "$before" ]; then unpack "$PACKED"; fi
+  if [ "$(formats)" != "$before" ]; then
+    unpack "$PACKED" || { trap - EXIT; die "the data from before the update couldn't be put back, so Qixi is stopped. It is in $PACKED: sudo qixi-server restore $PACKED"; }
+  fi
   start
   answers || die "and $old doesn't answer either. Its log: sudo journalctl -u qixi -n 50"
   die "the update to $new didn't work; $old runs again with the data it had. The log: sudo journalctl -u qixi -n 100"
@@ -408,6 +517,7 @@ cmd_back() {
   start
   answers || die "$to doesn't answer. Its log: sudo journalctl -u qixi -n 50"
   say "Qixi $to runs again"
+  if [ $data = 1 ]; then people_again; fi
 }
 
 cmd_backup() {
@@ -415,13 +525,9 @@ cmd_backup() {
   case "${1:-}" in "") ;; --nightly) kind=nightly ;; *) die "backup takes no arguments" ;; esac
   need_root; installed; lock
   if [ -n "$R" ] || running; then was=1; fi
-  if [ $was = 1 ]; then
-    # Whatever happens, Qixi runs again afterwards.
-    trap start EXIT
-    stop
-  fi
+  if [ $was = 1 ]; then stop; fi
   pack "$kind-$(date -u +%Y%m%d-%H%M%S)" || die "the backup wasn't made"
-  if [ $was = 1 ]; then trap - EXIT; start; fi
+  if [ $was = 1 ]; then start; fi
   drop_backups 'nightly-*.tar.gz' "$KEEP"
   say "backup made: $PACKED ($(du -h "$PACKED" | cut -f1))"
 }
@@ -435,7 +541,8 @@ cmd_restore() {
   if ! unpack "$file"; then start; die "nothing has changed"; fi
   start
   answers || die "Qixi doesn't answer with that data. Its log: sudo journalctl -u qixi -n 50"
-  say "the data of $(basename "$file") is back. The people and devices are those of that time too"
+  say "the data of $(basename "$file") is back"
+  people_again
 }
 
 people() {
@@ -456,8 +563,9 @@ cmd_status() {
   before=$(at previous)
   say "version $(at current)${before:+, before it $before}"
   say "address $(setting QIXI_PUBLIC_URL), port $(setting QIXI_PORT) on this machine only"
+  if [ -x "$OPT/current/$ENGINE/niulang-occt-worker" ]; then say "Niulang's engine: native"; else say "Niulang's engine: WebAssembly (slower; docs/server.md, --engine)"; fi
   if running; then say "running"; else say "not running: sudo journalctl -u qixi -n 50"; fi
-  mkdir -p "$BACKUPS"
+  mkdir -p -m 700 "$BACKUPS"
   last=$(find "$BACKUPS" -maxdepth 1 -name '*.tar.gz' -printf '%T@ %f\n' | sort -rn | sed -n '1s/^[^ ]* //p')
   say "newest backup: ${last:-none yet}"
   df -h "$VAR" | awk 'NR==2 {print "qixi-server: disk " $5 " full, " $4 " free"}'

@@ -18,9 +18,11 @@ import type { FromWorker, ReadOpts, ToWorker } from "./read-worker.ts";
 
 /**
  * Reads that always stay on the main thread: `clash.check` / `clash.sweep` remember an agent's answer in this
- * thread's memory (review.ts), which `review.last` / `review.before` read back with the main thread's undo journal.
+ * thread's memory (review.ts), which `review.last` / `review.before` read back with the main thread's undo journal;
+ * `strength.get` / `strength.stop` are about the run this thread holds (strength.ts, Niulang 0251); `engine.get` is
+ * about this thread's engine (Niulang 0239).
  */
-export const MAIN_THREAD_READS: ReadonlySet<string> = new Set(["clash.check", "clash.sweep"]);
+export const MAIN_THREAD_READS: ReadonlySet<string> = new Set(["clash.check", "clash.sweep", "strength.get", "strength.stop", "engine.get"]);
 
 /**
  * Reads that answer from the main thread's memory once it has some (the undo journal of writers run here, the clash

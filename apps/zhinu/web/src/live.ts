@@ -10,6 +10,7 @@
  *   Offline opens nothing by itself (D0076): the person picks a design kept on
  *   this device or opens a file, so a preview is never mistaken for the session.
  */
+import { CELL_GONE } from "./cell-loaded.ts";
 import { LOCAL_PREFIX, localDesigns, localSession, openStored } from "./local.ts";
 import { usePeopleHere, whoami } from "@qixi/workbench";
 import { movedText } from "./people.tsx";
@@ -158,7 +159,7 @@ export function useDesignSource(initialId: string, opts: SourceOptions = {}): De
           const opened = c.call("cell.open", { id: first }).then(
             () => undefined,
             (e: Error) => {
-              setStatus(`Error: ${e.message}`);
+              notOpened(c, first, e);
               // The list wasn't asked for (the open's load asks for it): the person picks another cell from it.
               void c.call("cells.list", {}).then((l) => !cancelled && setDesigns(l), () => undefined);
             },
@@ -173,7 +174,12 @@ export function useDesignSource(initialId: string, opts: SourceOptions = {}): De
         setClient(conn);
         setMode("live");
         // The cell's load reads the list after its state (reload); without one the list is what the page shows first.
-        if (!first) setDesigns(await conn.call("cells.list", {}));
+        if (!first) {
+          const list = await conn.call("cells.list", {});
+          setDesigns(list);
+          // An empty knowledge base opens no cell, whose load would say it is connected (Q0062).
+          if (!list.length) setStatus("");
+        }
         // A page whose URL names no design opens the one opened last in the session (each window has its own, D0189).
         const recent = conn.hello.designId ?? conn.hello.recentDesignId;
         if (recent && !wanted.current && !scoped) setDesignId(recent);
@@ -304,16 +310,26 @@ export function useDesignSource(initialId: string, opts: SourceOptions = {}): De
   // arrive between a render and this effect), and sending the old choice again took the window back
   // (two-designs.spec in batch 5's full run: the window went to fixture/buses and straight back to rc_filter).
   const asked = useRef<{ designId?: string; client?: unknown }>({});
+  /** The cell that couldn't be opened. Before this, the window kept its error after the cell was back (batch 45). */
+  const missed = useRef<string>(undefined);
+  const notOpened = (c: SessionClient, id: string, e: Error) => {
+    if (asked.current.designId !== id || asked.current.client !== c) return;
+    missed.current = id;
+    setStatus(/^No (design|cell) /.test(e.message) ? CELL_GONE : `Error: ${e.message}`);
+  };
   useEffect(() => {
     if (!designId || mode === "connecting") return;
     if (mode === "live" && client) {
       const again = asked.current.designId === designId && asked.current.client === client;
       asked.current = { designId, client };
-      if (projectRef.current && client.hello.designId === designId) return;
-      if (again) return;
+      // One that wasn't there is tried again once the list has it (added again, or its folder came back).
+      const back = missed.current === designId && designs.some((d) => d.id === designId);
+      if (projectRef.current && client.hello.designId === designId && !back) return;
+      if (again && !back) return;
+      missed.current = undefined;
       setStatus("Opening…");
       wanted.current = designId;
-      client.call("cell.open", { id: designId }).catch((e: Error) => setStatus(`Error: ${e.message}`));
+      client.call("cell.open", { id: designId }).catch((e: Error) => notOpened(client, designId, e));
       client.hello.designId = designId;
       return;
     }

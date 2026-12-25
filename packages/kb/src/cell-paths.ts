@@ -113,7 +113,9 @@ export const IMPORTED_DIR = "imported";
 export const CELL_PRODUCTION_DIR = "production";
 
 /** The views a cell may have (D0452: named by view, not by electrical / mechanical). Open: another name is allowed. */
-export const VIEW_NAMES = ["schematic", "layout", "3d", "assembly", "drawing", "symbol", "simulation", "models", "config", "datasheet", "whiteboard", "firmware", "software"] as const;
+export const VIEW_NAMES = ["schematic", "layout", "breadboard", "3d", "assembly", "drawing", "symbol", "simulation", "models", "config", "datasheet", "whiteboard", "code", "firmware", "software"] as const;
+/** The schematic on a breadboard (Niulang 0257), a sibling of its layout. */
+export const BREADBOARD_VIEW = "breadboard";
 /** The simulation view's folder (Qixi Q0016, kbSchemaVersion 8); `spice` before (OLD_SIMULATION_VIEW), read as a fallback. */
 export const SIMULATION_VIEW = "simulation";
 export const OLD_SIMULATION_VIEW = "spice";

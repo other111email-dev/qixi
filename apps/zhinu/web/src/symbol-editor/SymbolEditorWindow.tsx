@@ -19,7 +19,8 @@ import { darkTheme, lightTheme } from "@zhinu/render";
 import { useEffect, useRef, useState } from "react";
 import { useZhinu } from "../context.tsx";
 import { openLibrary } from "../library-open.ts";
-import { blankSymbol, SymbolEditor } from "../SymbolEditor.tsx";
+import { SymbolEditor } from "../SymbolEditor.tsx";
+import { blankSymbol } from "./drawn.ts";
 import { askInChat } from "../ask-about.tsx";
 
 export { type SymbolEditorRequest, openSymbolEditor } from "./open.ts";

@@ -147,7 +147,8 @@ describe("other meshes of known parts", () => {
   }, 240_000);
   it("with noise too large to say where its rounds are, 0.005 mm: refused", async () => {
     const t = await trianglesOf(PLATE, 0.02, 0.2);
-    await expect(exact(body(noisy(t.tris, 5e-3)))).rejects.toThrow(/areas aren't flat, round/);
+    // Some of it is recognised, wrongly placed: the distance says so, and what wasn't recognised with it (0256).
+    await expect(exact(body(noisy(t.tris, 5e-3)))).rejects.toThrow(/from the mesh .*allowed is .*of the surface would stay as \d+ flat triangles/);
   }, 240_000);
   for (const sd of [1e-5, 1e-4, 3e-4, 1e-3]) it(`with noise, ${sd} mm`, async () => {
     const t = await trianglesOf(PLATE, 0.02, 0.2);

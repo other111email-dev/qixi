@@ -14,9 +14,16 @@ function bodyOf(bytes: Uint8Array, hash: string, source: MeshSource): MeshBody {
   const key = `${hash} ${meshReader(source)}`;
   if (last?.key !== key) {
     last = undefined; // before the next one takes its memory
-    last = { key, body: readMeshSource(bytes, source) };
+    last = { key, body: shared(readMeshSource(bytes, source)) };
   }
   return last.body;
+}
+
+/** Its numbers in memory the threads share, so handing them on costs the server's thread nothing, however many (Niulang 0253). */
+function shared(b: MeshBody): MeshBody {
+  const f32 = (a: ArrayLike<number>) => { const x = new Float32Array(new SharedArrayBuffer(4 * a.length)); x.set(a); return x; };
+  const u32 = (a: ArrayLike<number>) => { const x = new Uint32Array(new SharedArrayBuffer(4 * a.length)); x.set(a); return x; };
+  return { ...b, meshes: b.meshes.map((m) => ({ ...m, attributes: { position: { array: f32(m.attributes.position.array) }, normal: { array: f32(m.attributes.normal!.array) } }, index: { array: u32(m.index.array) } })) };
 }
 
 function run(m: { id: number } & MeshJob): unknown {

@@ -12,6 +12,7 @@ import { itemsRows, viewOpen, viewRows, withPageBoards } from "./items-rows.ts";
 import { openInNiulang } from "./other-app.ts";
 import { CELL_VIEW_APP, cellViewRows, KNOWLEDGE_ROW, listedViews, viewOfRowKey, type CellViewKey } from "@qixi/workbench";
 import { openKnowledge } from "./knowledge-open.ts";
+import { openCode } from "./code/open.ts";
 import { libCellDir, parseLibCellId } from "./library-cells.ts";
 import { openLibrary } from "./library-open.ts";
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
@@ -79,6 +80,8 @@ export function ItemsPanel() {
   useEffect(() => client?.on("kbChanged", (c) => { if (c.items.created.length || c.items.removed.length) setKbRev((n) => n + 1); }), [client]);
   // Kept layout measurements listed under the layout (e11, D0495): read again when one is kept or removed.
   useEffect(() => client?.on("layoutMeasure", () => setKbRev((n) => n + 1)), [client]);
+  // A program written for the cell: its Code row (D0529).
+  useEffect(() => client?.on("code", () => setKbRev((n) => n + 1)), [client]);
   // A cell's symbol made, saved or removed in the symbol window (D0507): the Symbol row's badge, Make a symbol… → Symbol.
   useEffect(() => {
     const on = () => setKbRev((n) => n + 1);
@@ -278,7 +281,7 @@ export function ItemsPanel() {
     if ("other" in o) {
       const id = cell ?? src.design.id;
       const folders = z.src.designs.find((x) => x.id === id)?.folders ?? [];
-      return void openInNiulang(client, { folders }, src.design.label, toast);
+      return void openInNiulang(client, { folders }, src.design.label, toast, view === "breadboard" ? view : undefined);
     }
     if ("folder" in o) return revealInExplorer(o.folder);
     if (cell) runIn(cell, o);
@@ -305,6 +308,8 @@ export function ItemsPanel() {
           // The layout add-on's store loads with its first use, not at start (D0152).
           void import("./board/layout/store.ts").then(({ editorFor }) => editorFor(v).set({ measureSel: [o.id], selected: [], shapes: [], texts: [], vias: [], zone: undefined, pad: undefined }));
         });
+      case "code":
+        return openCode();
       case "bom":
         return openTab({ tab: "table", table: "bom" });
       case "parts": {
@@ -359,6 +364,15 @@ export function ItemsPanel() {
       // makes the first board (one undoable command), then opens it. Never made by opening anything.
       case "whiteboard":
         return void window.dispatchEvent(new CustomEvent("zhinu-scratch", { detail: o.id }));
+      // Laid out from the schematic and kept as the cell's breadboard view, then shown in Niulang (Niulang 0257).
+      case "newBreadboard": {
+        if (!client) return toast("A breadboard needs the Qixi server.");
+        const folders = z.src.designs.find((x) => x.id === designId)?.folders ?? [];
+        return void client.call("wiring.get", { fresh: true }).then((v) => client.call("wiring.write", { wiring: v.wiring })).then(
+          () => openInNiulang(client, { folders }, items?.design.label ?? designId, toast, "breadboard"),
+          (e: Error) => toast(e.message),
+        );
+      }
       case "newWhiteboard": {
         if (!client) return toast("A whiteboard needs the Qixi server.");
         return void client.call("dispatch", { commands: [{ type: "sketch.create", args: { name: "Whiteboard 1" } }] as never, why: "Add a view… › Whiteboard" }).then(

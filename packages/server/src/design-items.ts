@@ -7,7 +7,7 @@ import { readMeasureNodes } from "./layout-measure.ts";
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { basename, join, relative } from "node:path";
 import { type DesignItemsHost, type DrcRunResult, type LayoutTechnology, type OtherDesign, parseCellTable } from "@zhinu/core";
-import { relKey, readCellTableText } from "@zhinu/kb-host";
+import { relKey, readCellTableText, withBreadboard } from "@zhinu/kb-host";
 import { BOARD_FOLDER } from "./board.ts";
 import { LAYOUT_FOLDER } from "./drc-host.ts";
 import { layoutTechnologyOf } from "./layout-store.ts";
@@ -167,7 +167,7 @@ export function designItemsHost(o: { id: string; label: string; workspace?: stri
 export function viewFoldersOf(cell: string): string[] {
   const views = join(cell, "views");
   try {
-    return readdirSync(views, { withFileTypes: true }).filter((e) => e.isDirectory() && !e.name.startsWith(".") && readdirSync(join(views, e.name)).some((n) => !n.startsWith("."))).map((e) => e.name).sort();
+    return withBreadboard(cell, readdirSync(views, { withFileTypes: true }).filter((e) => e.isDirectory() && !e.name.startsWith(".") && readdirSync(join(views, e.name)).some((n) => !n.startsWith("."))).map((e) => e.name).sort());
   } catch {
     return [];
   }

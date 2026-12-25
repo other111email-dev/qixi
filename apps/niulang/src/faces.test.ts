@@ -14,4 +14,9 @@ describe("a named reference's faces in the view", () => {
   it("on an exact body a plane still never matches a curved face", () => {
     expect(refFaces([ref(fp())], [face(0, 6, false), face(1, 6, true)]).get("top")).toEqual([1]);
   });
+  it("two frame bars that meet face to face keep an end each: the one looking the ref's way", () => {
+    const end = (id: string, n: number) => ({ id, faces: [{ ...fp(), normal: [0, 0, n] }] }) as unknown as NamedRef;
+    const m = refFaces([end("rail", 1), end("other", -1)], [face(0, 6, true), { ...face(1, 6, true), normal: [0, 0, -1] }]);
+    expect([m.get("rail"), m.get("other")]).toEqual([[0], [1]]);
+  });
 });

@@ -8,6 +8,7 @@ import { useLibraryFromUrl } from "./library-cells.ts";
 import { agentInkView, inkPlayback, onOpenHotkeyIndex, pressKey, registerCommands, registerOtherAppCommand, setKeyStripHidden, settingsCommands, settingsSection } from "@qixi/workbench";
 import { schematicCommands } from "./schematic-commands.ts";
 import { AddCell } from "./AddCell.tsx";
+import { useExamples } from "./examples.ts";
 import { actionEdits, actorLabel, APP_ACTIONS, CIRCUIT_FILE, type EditAction, defaultExplorerRoots, EXPLORER_ROOTS_VERSION, type ExplorerRoot, type ExplorerRoots, moduleOfPanel, moveRoot, rootKey, showCombo } from "@zhinu/core";
 import {
   type DockviewApi,
@@ -28,6 +29,8 @@ import { useExplorerReveal } from "./explorer-reveal.ts";
 import { CALL_EVENT, Companion } from "./companion/ZhinuCompanion.tsx";
 import { ADDON_PANELS } from "./addon-panels.tsx";
 import { type LibraryRequest, openLibrary } from "./library-open.ts";
+import { CODE_EVENT, type CodeRequest } from "./code/open.ts";
+import { besidePartner, LIVE_PLOT, rememberHands, tuckSchematic } from "./live/pair.ts";
 import type { SymbolEditorRequest } from "./symbol-editor/open.ts";
 import { isMarkdownFile, type MarkdownMode, MarkdownToggle, MarkdownView, showLink } from "./MarkdownView.tsx";
 import { folderFileOf, GROUPS, useZhinu, ZhinuProvider } from "./context.tsx";
@@ -78,6 +81,7 @@ const SettingsPanel = lazyPanel(() => import("./SettingsPanel.tsx"), "SettingsPa
 const LibraryView = lazyPanel(() => import("./LibraryView.tsx"), "LibraryView");
 const SymbolEditorWindow = lazyPanel(() => import("./symbol-editor/SymbolEditorWindow.tsx"), "SymbolEditorWindow");
 const CodeView = lazyPanel(() => import("./CodeView.tsx"), "CodeView");
+const CodeWindow = lazyPanel(() => import("./code/CodeWindow.tsx"), "CodeWindow");
 const TechnologyUpdate = lazyPanel(() => import("./TechnologyUpdate.tsx"), "TechnologyUpdate");
 const ExportWizard = lazyPanel(() => import("./Interop.tsx"), "ExportWizard", null);
 const ImportWizard = lazyPanel(() => import("./Interop.tsx"), "ImportWizard", null);
@@ -341,6 +345,8 @@ const rawComponents = {
   library: (p: IDockviewPanelProps<LibraryRequest>) => <LibraryView req={p.params ?? {}} />,
   // The Knowledge window (Qixi Q0043, batch 38 b6): a cell's wiki, from its 📖 Knowledge row.
   knowledge: (p: IDockviewPanelProps<KnowledgeTarget>) => <KnowledgePanel {...p} />,
+  // The Code window (batch 45 item 5, D0529): the open cell's programs and their run.
+  code: (p: IDockviewPanelProps<CodeRequest>) => <CodeWindow req={p.params ?? {}} panelId={p.api.id} onTitle={(t) => p.api.setTitle(t)} />,
   // The symbol editor (D0233): its own window, opened from the library view or a part's card.
   symbol: (p: IDockviewPanelProps<SymbolEditorRequest>) => <SymbolEditorWindow req={p.params ?? {}} />,
   // Add-on panels load as their own chunks, only while the add-on is on (D0152).
@@ -372,7 +378,7 @@ const rawComponents = {
 };
 
 /** What each kind of window shows, in words, for ink drawn over it (D0107). */
-const VIEW_NAMES: Record<string, string> = { knowledge: "Knowledge", explorer: "Files", items: "Workspace", schematic: "schematic", file: "file", chat: "Chat", board: "layout", session: "Session map", library: "Library", symbol: "Symbol editor", scratch: "Whiteboard", lab: "Lab bench", faults: "Faults", pdf: "PDF", browser: "Browser", table: "table", plot: "plot" };
+const VIEW_NAMES: Record<string, string> = { knowledge: "Knowledge", code: "Code", explorer: "Files", items: "Workspace", schematic: "schematic", file: "file", chat: "Chat", board: "layout", session: "Session map", library: "Library", symbol: "Symbol editor", scratch: "Whiteboard", lab: "Lab bench", faults: "Faults", pdf: "PDF", browser: "Browser", table: "table", plot: "plot" };
 
 /**
  * Every panel takes over zoom keys in the window it's in, so a popped-out window zooms on its own and follows the theme (@qixi/workbench windows.tsx, D0255),
@@ -754,6 +760,18 @@ function showKnowledge(d: DockviewApi, req: KnowledgeTarget) {
   d.addPanel({ id: "knowledge", component: "knowledge", title: "Knowledge", params: req, ...withPosition(besideMain(d, views.front())) });
 }
 
+const isSideId = (id: string) => id in SIDE_PANELS;
+/** The Code window (D0529): one window, sent to the program and line asked for. */
+function showCode(d: DockviewApi, req: CodeRequest) {
+  const p = d.getPanel("code");
+  if (p) {
+    p.api.updateParameters({ program: undefined, file: undefined, line: undefined, ...req });
+    return p.api.setActive();
+  }
+  d.addPanel({ id: "code", component: "code", title: "Code", params: req, ...withPosition((!narrow() && besidePartner(d, "code", isSideId)) || besideMain(d, views.front())) });
+  if (!narrow()) tuckSchematic(d, isSideId);
+}
+
 /** The library view (D0216): one window, brought forward and sent to what was asked for (a cell, a part to bind). */
 function showLibrary(d: DockviewApi, req: LibraryRequest) {
   const p = d.getPanel("library");
@@ -804,6 +822,16 @@ function showTab(d: DockviewApi, req: OpenTab) {
     if (req.tab !== "browser") p.api.setTitle(title);
     return p.api.setActive();
   }
+  // A Run's curves (batch 45) take the place of the last run's, or of an empty Plot window: one window, not one a run.
+  if (req.tab === "plot" && req.follows) {
+    const empty = (x: OpenTab | undefined) => !x || !(x.fileId || x.kbFile || x.run || x.live || x.follow || x.data);
+    const plots = d.panels.filter((x) => x.id.startsWith("plot:"));
+    const was = plots.find((x) => (x.params as OpenTab | undefined)?.follows === req.follows) ?? plots.find((x) => empty(x.params as OpenTab | undefined));
+    if (was) {
+      d.addPanel({ id, component: "plot", title, params: req, position: { referencePanel: was.id, direction: "within" } });
+      return was.api.close();
+    }
+  }
   // Tables share one viewer window, as tabs (D0141, like files in D0139): a new table joins the table window in front (or the first one).
   if (req.tab === "table") {
     const groups = d.groups.filter((g) => g.panels.length > 0 && g.panels.every((x) => isTablePanel(x.id)));
@@ -828,8 +856,11 @@ function showTab(d: DockviewApi, req: OpenTab) {
     }, 0);
     return;
   }
+  // The live run's Plot and the Code window: a tall pair (D0530).
+  const pair = id === LIVE_PLOT && !narrow() ? besidePartner(d, LIVE_PLOT, isSideId) : undefined;
   const ref = views.front();
-  d.addPanel({ id, component: req.tab, title, params: req, ...withPosition(besideMain(d, ref)) });
+  d.addPanel({ id, component: req.tab, title, params: req, ...withPosition(pair ?? besideMain(d, ref)) });
+  if (pair) tuckSchematic(d, isSideId);
 }
 
 /** The top bar's Plot button (batch 26 d13): brings the Plot window in front forward, or opens an empty one (Open…, recent runs and captures). */
@@ -932,11 +963,14 @@ function Shell({ api }: { api: React.RefObject<DockviewApi | null> }) {
   // The cell search's actions, in each window's pill and the Workspace's Find a cell… (d9, D0471): Add a cell… opens the
   // form (New, Import from another tool, Open a KiCad file: the old menu's, D0456), Create "<typed>"… is added as you
   // type; Export stays here, the one way to it besides its key.
+  const examples = useExamples();
   barActions.list = useMemo(() => [
     // Whoever may make cells (D0127 roles: not a technician); offline the form still opens KiCad files and imports in the page.
     ...(editor0 || src.mode === "offline" ? [{ id: "__add__", label: "Add a cell…", run: () => z.askNewDesign() }] : []),
     ...(z.project ? [{ id: "__export__", label: "Export for another tool…", run: () => z.setInterop("export") }] : []),
-  ], [src.mode, editor0, !!z.project]);
+    // The examples that come with Qixi (Q0062), last: a click adds one whole to the knowledge base and opens it. One that is there already is a cell like the others above.
+    ...(editor0 ? examples.list.filter((x) => !x.cell).map((x) => ({ id: `__example__${x.id}`, label: x.title, title: `${x.text} Adds it to your knowledge base and opens it`, example: true, hides: x.from, run: () => examples.add(x.id) })) : []),
+  ], [src.mode, editor0, !!z.project, examples]);
   /** A new, empty schematic or layout window, its title's search focused (L7, D0456). */
   const newCellWindow = (kind: "schematic" | "layout") => {
     const d = api.current;
@@ -953,7 +987,10 @@ function Shell({ api }: { api: React.RefObject<DockviewApi | null> }) {
       if (!d || !id) return;
       const on = d.panels.find((x) => x.api.component === "schematic" && (x.params as CellParams | undefined)?.cell === id);
       if (on) return on.api.setActive();
-      d.addPanel({ id: `schematic-${Date.now().toString(36)}`, component: "schematic", title: "Schematic", params: { cell: id }, ...withPosition(besideMain(d, views.front())) });
+      const fresh = `schematic-${Date.now().toString(36)}`;
+      d.addPanel({ id: fresh, component: "schematic", title: "Schematic", params: { cell: id }, ...withPosition(besideMain(d, views.front())) });
+      // In front at once, as an open one brought forward is: Ctrl+F and the page's cell are its, not the last window's.
+      openWindows.focus(fresh);
     };
     const newWin = (e: Event) => newCellWindow((e as CustomEvent<"schematic" | "layout">).detail ?? "schematic");
     // Find a cell… in the Workspace (d9, D0471): the cell (or a page of it) in the window in front, else in a new one.
@@ -989,7 +1026,15 @@ function Shell({ api }: { api: React.RefObject<DockviewApi | null> }) {
   useEffect(() => {
     const d = api.current;
     if (!d) return;
+    // The schematic in front takes the keys as soon as it is in front, not at its first click (batch 44 fx1: a schematic
+    // just opened and maximised, and A opened the part search in the hidden one). It may not have mounted yet: views
+    // keeps the id until it has.
+    const keysTo = (p: IDockviewPanel | undefined) => {
+      if (p?.api.component === "schematic") views.activate(p.id);
+    };
+    keysTo(d.activePanel);
     const sub = d.onDidActivePanelChange((e) => {
+      keysTo(e.panel);
       if (e.panel && openWindows.get().some((w) => w.id === e.panel!.id)) openWindows.focus(e.panel.id);
     });
     return () => sub.dispose();
@@ -1094,6 +1139,8 @@ function Shell({ api }: { api: React.RefObject<DockviewApi | null> }) {
     window.addEventListener(KNOWLEDGE_EVENT, knowledge);
     const symbolEditor = (e: Event) => api.current && showSymbolEditor(api.current, (e as CustomEvent<SymbolEditorRequest>).detail ?? {});
     window.addEventListener("zhinu-symbol-editor", symbolEditor);
+    const code = (e: Event) => api.current && showCode(api.current, (e as CustomEvent<CodeRequest>).detail ?? {});
+    window.addEventListener(CODE_EVENT, code);
     const tab = (e: Event) => {
       // No browser tile when Zhinü runs in a browser (D0146): a product link goes to the Parts panel, a PDF to the PDF tab, other pages to a note.
       const routed = webInstead((e as CustomEvent<OpenTab>).detail);
@@ -1117,6 +1164,7 @@ function Shell({ api }: { api: React.RefObject<DockviewApi | null> }) {
       window.removeEventListener("zhinu-tab", tab);
       window.removeEventListener("zhinu-session-map", sessionMap);
       window.removeEventListener("zhinu-library", library);
+      window.removeEventListener(CODE_EVENT, code);
       window.removeEventListener(KNOWLEDGE_EVENT, knowledge);
       window.removeEventListener("zhinu-symbol-editor", symbolEditor);
       window.removeEventListener("zhinu-scratch", scratch);
@@ -1417,6 +1465,7 @@ function Shell({ api }: { api: React.RefObject<DockviewApi | null> }) {
                 if (isTablePanel(dragged) && o.group && o.group.panels.every((p) => isTablePanel(p.id))) return;
                 if (o.kind === "tab" || o.kind === "header_space" || (o.kind === "content" && o.position === "center")) o.preventDefault();
               });
+              rememberHands(e.api);
               e.api.addPanel({ id: "schematic-1", component: "schematic", title: "Schematic", params: {} });
               const shared = takeSharedLink(); // shared to the installed app (Android, D0092)
               const routed = shared ? webInstead({ tab: "browser", url: shared }) : undefined; // the Parts panel on the web (D0146)

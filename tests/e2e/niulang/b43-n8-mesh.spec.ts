@@ -12,7 +12,7 @@ import { box, noisy, plateWithHole, stlBinary } from "../../../packages/step/src
 import { cellRow, setWorkspace, showWorkspace, keepInWorkspace } from "./workspace.ts";
 
 const PORT = Number(process.env.NIULANG_E2E_PORT ?? 5203);
-const SHOTS = fileURLToPath(new URL("../../../docs/batch-43-reports/n8-shots/", import.meta.url));
+const SHOTS = fileURLToPath(new URL("../shots/batch-43/n8-shots/", import.meta.url));
 type Call = { call(m: string, p: unknown): Promise<unknown>; close(): void };
 const session = () => connectSession(`ws://localhost:${PORT}/rpc`, { kind: "human", id: "Ben" } as never, WebSocket as never) as unknown as Promise<Call>;
 const loaded = (page: Page) => expect(page.getByTestId("viewer")).not.toHaveAttribute("data-loaded", "0", { timeout: 60_000 });

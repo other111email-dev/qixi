@@ -11,6 +11,7 @@
  * completely desolate where becomes unintuitive to use. aim for the sweet spot".
  */
 import { type Subject, KICAD_LIBRARY, datasheetTarget, factHeadline, GENERIC_LIBRARY, librariesOf, netCardTitle, type FootprintCheck, INFO_SECTIONS, type InfoSection, type Project, type ResolvedFact, shortId, systemBlocks, writeKnowledge, knowledgeFileOf, splitKnowledgeText } from "@zhinu/core";
+import { lazyPanel } from "@qixi/workbench";
 import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { askInChat, type ChatRef } from "./ask-about.tsx";
 import { inspected } from "./inspect.ts";
@@ -22,11 +23,13 @@ import { categoryOfPart, libraryActions } from "./library-actions.tsx";
 import { openLibrary } from "./library-open.ts";
 import { runInChat } from "./chat-queue.ts";
 import { useZhinu } from "./context.tsx";
-import { SimPartModel } from "./sim/SimPartModel.tsx";
 import { SystemInspector } from "./SystemInspector.tsx";
 import { PoweredNet } from "./PoweredNet.tsx";
 import type { Settings } from "./settings.ts";
 import { openDatasheet as openDatasheetTarget, openTab } from "./workbench/tabs.ts";
+
+/** A part's simulation model (stand-ins, firmware, Verilog): its code loads when the section first opens. */
+const SimPartModel = lazyPanel(() => import("./sim/SimPartModel.tsx"), "SimPartModel");
 
 export interface Info {
   kind: "symbol" | "net" | "sheet" | "other";

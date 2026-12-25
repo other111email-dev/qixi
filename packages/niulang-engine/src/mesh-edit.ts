@@ -3,6 +3,7 @@
  * triangles, time and how many run at once, so one person's huge mesh doesn't stop the others on a shared server.
  */
 import { Worker } from "node:worker_threads";
+import { Turns } from "@zhinu/server/turns";
 
 export interface Triangles {
   /** xyz per point, mm. */
@@ -23,7 +24,7 @@ export type MeshAct =
   /** Fewer triangles, no point of the surface further off than `within` mm. */
   | { do: "thin"; within: number };
 export interface MeshEditOp { id: string; cut: boolean; /** What the shape is, in words, for an error about it. */ what: string; tools: Triangles[]; act?: MeshAct }
-export interface MeshEditRequest { base: Triangles; ops: MeshEditOp[]; maxTriangles: number; /** Only say what a mend would find and do. */ look?: { hole: number; join?: number | undefined } }
+export interface MeshEditRequest { base: Triangles; ops: MeshEditOp[]; maxTriangles: number; /** A mend that comes first may leave this many. */ mendTriangles?: number; /** Only say what a mend would find and do. */ look?: { hole: number; join?: number | undefined } }
 export interface MeshEditStep { id: string; volume?: number; delta?: number; error?: string; /** What a mend did, or how many triangles went and how far off the rest lie. */ note?: string }
 /** What a mend found in a mesh, did, and could not do (Niulang 0249). */
 export interface MeshFound {
@@ -65,32 +66,34 @@ export type MeshEditAnswer =
 export const MESH_EDIT_TRIANGLES = 200_000;
 /** The most a mesh may have when making fewer of them is the first thing done to it: what the reader takes (Niulang 0242). */
 export const MESH_THIN_TRIANGLES = 500_000;
+/**
+ * The most a mesh may have when it is mended first: an open one can't be made smaller before (Niulang 0253). Measured, on a
+ * busy laptop: 349 105 triangles mended and then made fewer in one go, as the history does it, took 46 of the 60 s there are;
+ * 496 775 didn't make it.
+ */
+export const MESH_MEND_TRIANGLES = 350_000;
 /** One request's time, waiting not counted. */
 export const MESH_EDIT_MS = 60_000;
 
-/** One at a time: each may take a core and some hundred MB. */
-let last: Promise<unknown> = Promise.resolve();
+/** One at a time, people taking turns: each may take a core and some hundred MB. */
+const turns = new Turns();
 
 export function editMesh(base: Triangles, ops: MeshEditOp[], opts: { maxTriangles?: number; timeoutMs?: number } = {}): Promise<Extract<MeshEditAnswer, { ok: true }>> {
   const max = opts.maxTriangles ?? MESH_EDIT_TRIANGLES;
   for (const [t, what] of [[base, "The mesh"] as const, ...ops.flatMap((o) => o.tools.map((x) => [x, o.what] as const))]) {
-    const most = t === base && ops[0]?.act?.do === "thin" ? Math.max(max, MESH_THIN_TRIANGLES) : max;
+    const most = t === base && ops[0]?.act?.do === "thin" ? Math.max(max, MESH_THIN_TRIANGLES) : t === base && ops[0]?.act?.do === "mend" ? Math.max(max, MESH_MEND_TRIANGLES) : max;
     if (t.index.length / 3 > most) return Promise.reject(new Error(`${what} has ${t.index.length / 3} triangles; the most that can be cut or joined is ${most}. Make them fewer first (Fewer triangles), or in the program it came from.`));
   }
-  return queued({ base, ops, maxTriangles: max }, opts.timeoutMs);
+  return queued({ base, ops, maxTriangles: max, mendTriangles: Math.max(max, MESH_MEND_TRIANGLES) }, opts.timeoutMs);
 }
 
 /** What mending a mesh would find and do; nothing is changed. */
 export async function lookAtMesh(base: Triangles, look: { hole: number; join?: number | undefined }, opts: { timeoutMs?: number } = {}): Promise<MeshFound> {
-  if (base.index.length / 3 > MESH_EDIT_TRIANGLES) throw new Error(`The mesh has ${base.index.length / 3} triangles; the most that can be mended is ${MESH_EDIT_TRIANGLES}`);
+  if (base.index.length / 3 > MESH_MEND_TRIANGLES) throw new Error(`The mesh has ${base.index.length / 3} triangles; the most that can be mended is ${MESH_MEND_TRIANGLES}`);
   return (await queued({ base, ops: [], maxTriangles: MESH_EDIT_TRIANGLES, look }, opts.timeoutMs)).found!;
 }
 
-function queued(q: MeshEditRequest, ms = MESH_EDIT_MS): Promise<Extract<MeshEditAnswer, { ok: true }>> {
-  const run = last.then(() => once(q, ms));
-  last = run.catch(() => undefined);
-  return run;
-}
+const queued = (q: MeshEditRequest, ms = MESH_EDIT_MS): Promise<Extract<MeshEditAnswer, { ok: true }>> => turns.run(() => once(q, ms));
 
 function once(q: MeshEditRequest, ms: number): Promise<Extract<MeshEditAnswer, { ok: true }>> {
   return new Promise((resolve, reject) => {

@@ -36,7 +36,9 @@ export const NIULANG_WRITERS: Readonly<Record<string, true | ((p: Params) => boo
   // Drawings and draw-to-model.
   "drawing.create": true, "drawing.edit": true, "drawing.dimension": true, "drawing.view": true, "drawing.export": true, "draw.keep": true,
   // Files out (into the knowledge base's exports).
-  "export.mesh": true, "export.dxf": true, "sheet.flat": (p) => p?.write !== false,
+  "export.mesh": true, "export.dxf": true, "export.parts": (p) => p?.write !== false, "sheet.flat": (p) => p?.write !== false,
+  // Strength simulation (Niulang 0251): a run writes its answer beside the setup, after it has answered.
+  "strength.set": true, "strength.run": true,
 };
 
 /**
@@ -50,9 +52,10 @@ export const NIULANG_READS: ReadonlySet<string> = new Set([
   "sketch.list", "sketch.get", "sketch.solve",
   "measurements.get", "mates.get", "mate.hit", "mate.propose", "mate.suggest",
   "fit.check", "interface.propose", "across", "clash.check", "clash.sweep",
-  "params.get", "tolerance.get", "mass.get", "route.cables",
+  "params.get", "tolerance.get", "mass.get", "make.get", "make.check", "route.cables",
   "library.find", "library.uses",
   "drawing.get", "drawing.list", "draw.read", "draw.check", "intent.about",
+  "strength.get", "strength.field", "strength.stop", "engine.get",
 ]);
 
 /** Does this call write (so the kept knowledge base is dropped around it)? Unknown names write, to be safe. */

@@ -106,7 +106,7 @@ A few records about the project's own working setup are left out, so the numberi
 
 ### Qixi (the whole suite)
 
-Cited in code as Q0001. 58 records.
+Cited in code as Q0001. 61 records.
 
 - **Q0001** Qixi decision records: decisions about the whole suite go in docs/decisions/ with Q ids — accepted
 - **Q0002** 3D views orbit without a stop (one shared rotator in @qixi/workbench); a find pill's marker shows in every view at a size you can see — proposed
@@ -166,10 +166,13 @@ Cited in code as Q0001. 58 records.
 - **Q0057** The shared parts library is its own public CC0 repository, a Qixi library folder named shared; people add parts by pull request, which a checker without secrets tests and the maintainer approves; one rules file serves the repository and Qixi — proposed
 - **Q0058** Who may connect: people sign in with a one-time link; the server says who they are; owner, editor and viewer are checked for every method; programs use a token; off by default in a source checkout — proposed
 - **Q0059** Qixi on a server: a mode that refuses to start unless it is safe to put behind a proxy, one public name, limits per person, and a setup script that can go back — proposed
+- **Q0060** The website: plain files made by one Node script, nothing loaded from outside, and what can change is read when it is built — proposed
+- **Q0061** The connection file: views/3d/connect.json says where wires and legs go on a 3D shape, and which of its bodies turns, slides or lights — proposed
+- **Q0062** Examples come whole into the knowledge base; test designs only from a source checkout — proposed
 
 ### Zhinü (schematic editor)
 
-Cited in code as D0001 (or Zhinü D0001). 464 records.
+Cited in code as D0001 (or Zhinü D0001). 470 records.
 
 - **D0001** Record design decisions in the repo — accepted
 - **D0002** Build our own schematic editor; use KiCad for PCB layout — accepted
@@ -635,10 +638,16 @@ Cited in code as D0001 (or Zhinü D0001). 464 records.
 - **D0523** KiCad's symbol and footprint libraries ship with Qixi, unchanged and pinned; a KiCad on the computer comes first — proposed
 - **D0524** Two people on one cell each have their own selection, see each other, and the later move wins — proposed
 - **D0525** Setup's Install page settles where the designs go, so an AI app's first request works before Qixi was ever opened — proposed
+- **D0526** An Arduino's compiled sketch runs in a simulation with its circuit: avr8js beside ngspice, joined by ngspice's own d_process — proposed
+- **D0527** A part's model can be a Verilog file: the person's own Icarus runs it inside ngspice, after a person's yes to its exact content — proposed
+- **D0528** An Arduino program is written, built and run with its circuit in Qixi: the computer's own Arduino tools, avr8js, and a small circuit solver — proposed
+- **D0529** Text files and programs open in CodeMirror 6, read-only; a cell's programs have one Code window — proposed
+- **D0530** The live run in the Plot: quick strips on one timeline, and a stretch of it again in full SPICE — proposed
+- **D0531** The Plot after a run: ticked signals open by themselves, digital-looking ones are solid lines, right-drag pans and a drag zooms — proposed
 
 ### Niulang (mechanical CAD)
 
-Cited in code as Niulang 0001 or Niulang D0001; listed here as N0001. 215 records.
+Cited in code as Niulang 0001 or Niulang D0001; listed here as N0001. 223 records.
 
 - **N0001** Build Niulang the same way as Zhinü, with the same documentation and rules — proposed
 - **N0002** Niulang is a separate project and a client of Zhinü's knowledge base engine — proposed
@@ -855,3 +864,11 @@ Cited in code as Niulang 0001 or Niulang D0001; listed here as N0001. 215 record
 - **N0247** A closed mesh can be cut into and added to with the tools there are; the exact engine makes each tool's shape, Manifold joins or cuts the triangles, and the result is a mesh — proposed
 - **N0248** A mesh of flat, round, cone and ball faces is made into an exact body beside it, checked both ways against the mesh, or refused — proposed
 - **N0249** A mesh body takes the overlap, whole-body moves, plane cuts, mending and fewer triangles, through the tools and calls exact bodies have; mending shows what it found first, and distances are the person's — proposed
+- **N0250** Can it be made? The part keeps how it is made; checks run on the finished shape, by the maker's own published limits; a limit nobody published is blank and its check says so — proposed
+- **N0251** Strength simulation of one exact part, with Gmsh and CalculiX run as separate programs; every answer says how sure it is — proposed
+- **N0252** Snap fits. A clip on one body and its catch in the other are one tool and one card; the catch is worked out from the clip at every build; the strain is a beam estimate against a cited limit or none — proposed
+- **N0253** A mesh body is built in a thread of its own, and long mesh work takes turns between people — proposed
+- **N0254** Frames. Bars of one profile along sketches' lines, each its own solid; the cut list is worked out from the same layout and joins the parts list and its CSV — proposed
+- **N0255** The wired-up view. A schematic laid out on a breadboard by rule, in Niulang's own viewer, following the session's one live run — proposed
+- **N0256** Areas of a mesh that aren't recognised stay flat triangles in the exact body, counted and shown, up to half of the surface — proposed
+- **N0257** The breadboard is a view of its cell, shown in the normal 3D window; a simulation is a layer on that view — proposed

@@ -8,7 +8,7 @@ import { findProductLink, plottable, type SessionClient, type TabRequest, tabFor
 import { fromBase64 } from "../board/open-files.ts";
 
 /** A tab request as the page holds it: `fileId` is an explorer file id ("disk:design:x.pdf", "folder:…", "local:…"). */
-export type OpenTab = TabRequest & { fileId?: string; by?: string; /** Plot: a live scope view (D0465), frames from lab.frame. */ live?: { id: string; name: string; channels: { channel: number; net?: string }[] }; /** Parts panel (web, D0146): a pasted or shared product link, shown with its part bar. */ link?: string; /** Plot: more files shown with `fileId` as one family (the Simulation window's Plot all, batch 31 f12, D0504): each a source of the window. */ family?: string[]; /** Plot: bumped when the window switches to another run or capture (batch 26 d12), so it starts afresh. */ v?: number };
+export type OpenTab = TabRequest & { fileId?: string; by?: string; /** Plot: a live scope view (D0465), frames from lab.frame. */ live?: { id: string; name: string; channels: { channel: number; net?: string }[] }; /** Plot: follows the session's live run (D0530). */ follow?: true; /** Parts panel (web, D0146): a pasted or shared product link, shown with its part bar. */ link?: string; /** Plot: the signals its first view shows, a strip each, where the file has no view of its own yet (a run's ticked outputs, batch 45). */ show?: string[]; /** Plot: whose curves these are ("cell:test"): the next Run's take this window's place. */ follows?: string; /** Plot: more files shown with `fileId` as one family (the Simulation window's Plot all, batch 31 f12, D0504): each a source of the window. */ family?: string[]; /** Plot: bumped when the window switches to another run or capture (batch 26 d12), so it starts afresh. */ v?: number };
 
 /** Dropped / chosen files' contents, by "local:<n>" id (they aren't on the server). */
 const local = new Map<string, Uint8Array>();
@@ -129,6 +129,7 @@ export function panelIdOf(r: OpenTab): string {
   if (r.tab === "plot" && r.run) return `plot:run:${r.run}:${r.plot ?? 0}`;
   // A scope's live view: one window per scope, so Live again brings it forward (batch 26 G review).
   if (r.tab === "plot" && r.live) return `plot:live:${r.live.id}`;
+  if (r.tab === "plot" && r.follow) return "plot:follow";
   const id = fileIdOf(r) ?? r.url;
   return id ? `${r.tab}:${id}` : `${r.tab}:${Date.now().toString(36)}`;
 }

@@ -30,8 +30,8 @@ export const MODULES: readonly ModuleManifest[] = [
     title: "Items, bodies and named references",
     core: true,
     why: "every knowledge base with 3D or assembly cells needs them",
-    methods: ["items.list", "item.get", "assembly.get", "open", "ref.name", "ref.rename", "pad", "sketch.list", "sketch.get", "sketch.edit", "sketch.solve", "body.get", "body.faces", "mesh.look", "body.exact", "feature.add", "feature.edit", "feature.rename", "feature.suppress", "feature.delete", "feature.move", "body.rollback", "feature.decide", "body.recompute", "mates.get", "mate.hit", "mate.propose", "mate.add", "mate.edit", "mate.decide", "mate.remove", "mate.suggest", "draw.read", "draw.keep", "draw.check", "body.import", "step.import", "direct", "assembly.create", "assembly.add", "assembly.remove", "assembly.supplied", "assembly.mirror", "drive", "clash.check", "clash.sweep", "clash.settings", "review.last", "review.before", "measure", "measurements.get", "measurements.clear", "measurements.set", "intent.add", "intent.about", "params.get", "params.set", "colour.set", "tolerance.get", "tolerance.set", "library.add", "library.uses", "library.find", "mass.get", "export.mesh", "export.dxf", "explode", "route.get", "route.set", "route.remove", "route.decide", "route.length", "route.lengthDecide", "route.drive", "route.cables"],
-    cli: ["items", "show", "ref name", "ref rename", "pad", "sketch", "body", "feature add", "feature edit", "feature suppress", "feature delete", "feature move", "rollback", "feature keep", "feature drop", "recompute", "mates", "routes", "assembly upgrade", "mate propose", "mate add", "mate edit", "mate keep", "mate drop", "mate remove", "mate suggest", "draw read", "draw keep", "import", "direct", "assembly create", "assembly add", "assembly remove", "assembly supplied", "assembly mirror", "drive", "clash", "kb check", "kb search", "why", "note", "params", "mass", "export"],
+    methods: ["items.list", "item.get", "assembly.get", "open", "ref.name", "ref.rename", "pad", "sketch.list", "sketch.get", "sketch.edit", "sketch.solve", "body.get", "body.faces", "mesh.look", "body.exact", "make.get", "make.check", "feature.add", "feature.edit", "feature.rename", "feature.suppress", "feature.delete", "feature.move", "body.rollback", "feature.decide", "body.recompute", "mates.get", "mate.hit", "mate.propose", "mate.add", "mate.edit", "mate.decide", "mate.remove", "mate.suggest", "draw.read", "draw.keep", "draw.check", "body.import", "step.import", "direct", "assembly.create", "assembly.add", "assembly.remove", "assembly.supplied", "assembly.mirror", "drive", "clash.check", "clash.sweep", "clash.settings", "review.last", "review.before", "measure", "measurements.get", "measurements.clear", "measurements.set", "intent.add", "intent.about", "params.get", "params.set", "colour.set", "tolerance.get", "tolerance.set", "library.add", "library.uses", "library.find", "mass.get", "export.mesh", "export.dxf", "export.parts", "explode", "route.get", "route.set", "route.remove", "route.decide", "route.length", "route.lengthDecide", "route.drive", "route.cables", "engine.get"],
+    cli: ["items", "show", "make", "ref name", "ref rename", "pad", "sketch", "body", "feature add", "feature edit", "feature suppress", "feature delete", "feature move", "rollback", "feature keep", "feature drop", "recompute", "mates", "routes", "assembly upgrade", "mate propose", "mate add", "mate edit", "mate keep", "mate drop", "mate remove", "mate suggest", "draw read", "draw keep", "import", "direct", "assembly create", "assembly add", "assembly remove", "assembly supplied", "assembly mirror", "drive", "clash", "kb check", "kb search", "why", "note", "params", "mass", "export"],
     paths: ["views/3d/*.step", "views/3d/*.step.json", "views/3d/imported/*.stl", "views/3d/imported/*.obj", "views/3d/imported/*.3mf", "views/3d/derived/*.step", "views/3d/derived/*.step.json", "views/3d/refs.json", "views/3d/sketches.json", "views/3d/features.json", "views/assembly/assembly.json", "views/assembly/mates.json", "views/assembly/clash.json", "views/assembly/derived/routes/*.step", "views/layout/derived/*.step", "knowledge/intent.json"],
   },
   {
@@ -61,7 +61,16 @@ export const MODULES: readonly ModuleManifest[] = [
     cli: ["flat"],
     paths: ["exports/*-flat.dxf"],
   },
-  ...(["mesh", "reverse", "naming-assist", "redline", "paper", "checks", "parts", "instructions"] as const).map((id) => ({ id, title: id, core: false, why: "planned (Niulang D0006 §3); nothing built yet", methods: [] as Method[], cli: [] as string[], paths: [] as string[] })),
+  {
+    id: "checks",
+    title: "Strength simulation",
+    core: false,
+    why: "whether a part holds its load, for parts that carry one; needs Gmsh and CalculiX on the computer (Niulang 0251)",
+    methods: ["strength.get", "strength.field", "strength.set", "strength.run", "strength.stop"],
+    cli: ["strength"],
+    paths: ["views/3d/strength.json", "views/3d/derived/strength-*.json"],
+  },
+  ...(["mesh", "reverse", "naming-assist", "redline", "paper", "parts", "instructions"] as const).map((id) => ({ id, title: id, core: false, why: "planned (Niulang D0006 §3); nothing built yet", methods: [] as Method[], cli: [] as string[], paths: [] as string[] })),
 ];
 
 export const moduleOf = (method: Method): ModuleManifest | undefined => MODULES.find((m) => m.methods.includes(method));

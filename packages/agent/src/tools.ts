@@ -41,6 +41,7 @@ import { LIBRARY_CELL_TOOLS } from "./library-cell-tools.ts";
 import { MASK_TOOLS } from "./mask-tools.ts";
 import { FOOTPRINT_TOOLS } from "./footprint-tools.ts";
 import { SIM_TOOLS } from "./sim-tools.ts";
+import { CODE_TOOLS } from "./code-tools.ts";
 import { SIM_SETUP_TOOLS } from "./sim-setup-tools.ts";
 import { DATASHEET_TOOLS } from "./datasheet-tools.ts";
 import { MODEL_RECORD_TOOLS } from "./model-record-tools.ts";
@@ -2229,6 +2230,7 @@ export const TOOLS: ToolDef[] = [
   // libraries are the core chooser's; the board they read is the attached one, or the layout add-on's own when on).
   ...FOOTPRINT_TOOLS,
   ...SIM_TOOLS,
+  ...CODE_TOOLS,
   ...SIM_SETUP_TOOLS, // Qixi Q0016 (batch 31 M): the simulation view's setup, runs, testbenches
   ...DATASHEET_TOOLS,
   ...MODEL_RECORD_TOOLS,

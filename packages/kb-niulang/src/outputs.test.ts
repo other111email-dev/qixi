@@ -141,9 +141,9 @@ describe("parameters, configurations, mass and exports", () => {
     expect(m.mass).toBeCloseTo(vol * 1.24e-3, 4);
     expect(m.text).toMatch(/mass \d+\.?\d* g \(PLA, 1\.24 g\/cm³\)/);
     // Symmetric about the plate's centre (the holes are opposite corners), half the thickness up.
-    expect(m.centre[0]).toBeCloseTo(20, 6);
-    expect(m.centre[1]).toBeCloseTo(15, 6);
-    expect(m.centre[2]).toBeCloseTo(2.25, 6);
+    expect(m.centre![0]).toBeCloseTo(20, 6);
+    expect(m.centre![1]).toBeCloseTo(15, 6);
+    expect(m.centre![2]).toBeCloseTo(2.25, 6);
     const step = (await b.call("niulang.body.get", { item: "plate" })).step;
     if (freecadAvailable()) {
       const fc = freecadRun<{ volume: number; com: number[]; inertia: number[][] }>(`import os, json, Part
@@ -152,9 +152,9 @@ M = s.MatrixOfInertia
 json.dump({"volume": s.Volume, "com": [s.CenterOfMass.x, s.CenterOfMass.y, s.CenterOfMass.z], "inertia": [[M.A11, M.A12, M.A13], [M.A21, M.A22, M.A23], [M.A31, M.A32, M.A33]]}, open(os.environ["NIULANG_ORACLE_OUT"], "w"))
 `);
       expect(m.volume).toBeCloseTo(fc.volume, 6);
-      for (let i = 0; i < 3; i++) expect(m.centre[i]).toBeCloseTo(fc.com[i]!, 6);
+      for (let i = 0; i < 3; i++) expect(m.centre![i]).toBeCloseTo(fc.com[i]!, 6);
       // FreeCAD's MatrixOfInertia is per unit density (mm⁵); ours is g·mm² with the density: divide it out.
-      for (let i = 0; i < 3; i++) for (let j = 0; j < 3; j++) expect(m.inertia[i]![j]! / 1.24e-3).toBeCloseTo(fc.inertia[i]![j]!, 0);
+      for (let i = 0; i < 3; i++) for (let j = 0; j < 3; j++) expect(m.inertia![i]![j]! / 1.24e-3).toBeCloseTo(fc.inertia[i]![j]!, 0);
     }
     b.close();
   }, 240_000);

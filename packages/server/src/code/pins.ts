@@ -1,0 +1,163 @@
+/**
+ * "Pins, compared with the schematic" (D0528): the pins a program names in its source, constants followed, and the ones it
+ * really set in a short run after its last build, each against the net the schematic puts on it.
+ */
+import type { CodePin, QuickNetlist } from "@zhinu/core";
+import { bare } from "./source-text.ts";
+import type { LiveJob, LiveVar } from "./live-types.ts";
+import type { ElfInfo } from "./elf.ts";
+
+type Use = CodePin["use"];
+const STRENGTH: Use[] = ["unknown", "input", "output", "analog-in", "pwm", "serial"];
+const CALLS: Record<string, (args: string[]) => { arg: string; use: Use } | undefined> = {
+  pinMode: (a) => ({ arg: a[0]!, use: /OUTPUT/.test(a[1] ?? "") ? "output" : /INPUT/.test(a[1] ?? "") ? "input" : "unknown" }),
+  digitalWrite: (a) => ({ arg: a[0]!, use: "output" }),
+  digitalRead: (a) => ({ arg: a[0]!, use: "input" }),
+  pulseIn: (a) => ({ arg: a[0]!, use: "input" }),
+  tone: (a) => ({ arg: a[0]!, use: "output" }),
+  analogWrite: (a) => ({ arg: a[0]!, use: "pwm" }),
+  analogRead: (a) => ({ arg: a[0]!, use: "analog-in" }),
+};
+
+/** `const int LED = 9;` and `#define LED 9`, over all files. */
+function constants(texts: string[]): Map<string, string> {
+  const out = new Map<string, string>();
+  for (const t of texts) {
+    for (const m of t.matchAll(/^[ \t]*#[ \t]*define[ \t]+(\w+)[ \t]+([^\n]{1,400})$/gm)) out.set(m[1]!, m[2]!.trim());
+    for (const m of t.matchAll(/\b(?:int|byte|uint8_t|int8_t|uint16_t|int16_t|short|long|unsigned|char|auto)\s+(\w+)\s*=\s*([^;,\n]{1,200})[;,]/g)) out.set(m[1]!, m[2]!.trim());
+  }
+  return out;
+}
+
+function pinName(expr: string, known: Map<string, string>, analog: boolean, depth = 0): string | undefined {
+  const e = expr.trim().replace(/^\((.*)\)$/s, "$1").trim();
+  if (/^A[0-5]$/.test(e)) return e;
+  if (e === "LED_BUILTIN") return "D13";
+  if (/^\d+$/.test(e)) {
+    const n = Number(e);
+    if (analog && n <= 5) return `A${n}`;
+    return n <= 13 ? `D${n}` : n <= 19 ? `A${n - 14}` : undefined;
+  }
+  const next = known.get(e);
+  return next !== undefined && depth < 8 ? pinName(next, known, analog, depth + 1) : undefined;
+}
+
+export function pinsInSource(sources: Record<string, string>): Map<string, { use: Use; at: { file: string; line: number } }> {
+  // As much as a program for an Uno can be: 32 KB of code never came from more. The rest isn't looked through.
+  let left = 256 * 1024;
+  const code = Object.entries(sources).filter(([f, t]) => !/\.(md|txt)$/i.test(f) && (left -= t.length) >= 0).map(([f, t]) => [f, bare(t)] as const);
+  const known = constants(code.map(([, t]) => t));
+  const out = new Map<string, { use: Use; at: { file: string; line: number } }>();
+  const add = (pin: string, use: Use, file: string, text: string, index: number) => {
+    const old = out.get(pin);
+    if (!old || STRENGTH.indexOf(use) > STRENGTH.indexOf(old.use)) out.set(pin, { use, at: { file, line: text.slice(0, index).split("\n").length } });
+  };
+  for (const [file, text] of code) {
+    for (const m of text.matchAll(/\b(pinMode|digitalWrite|digitalRead|pulseIn|tone|analogWrite|analogRead)\s*\(([^;{}]*)/g)) {
+      const u = CALLS[m[1]!]!(args(m[2]!));
+      const pin = u && u.arg ? pinName(u.arg, known, m[1] === "analogRead") : undefined;
+      if (pin) add(pin, u!.use, file, text, m.index);
+    }
+    const s = /\bSerial\s*\.\s*begin\s*\(/.exec(text);
+    if (s) for (const p of ["D0", "D1"]) add(p, "serial", file, text, s.index);
+  }
+  return out;
+}
+/** A call's arguments up to its closing bracket. */
+function args(text: string): string[] {
+  const out = [""];
+  let depth = 0;
+  for (const c of text) {
+    if (c === "(") depth++;
+    else if (c === ")" && depth-- === 0) break;
+    if (c === "," && depth === 0) out.push("");
+    else out[out.length - 1] += c;
+  }
+  return out.map((x) => x.trim());
+}
+
+/** The rows, best known first: named in the source, seen in the run, wired but not used. */
+export function pinRows(named: ReturnType<typeof pinsInSource>, net: QuickNetlist | undefined, onNet: (net: string) => string[], ran?: { pin: string; uses: string[] }[]): CodePin[] {
+  const wired = new Map((net?.pins ?? []).filter((p) => p.net).map((p) => [p.name, p.net!]));
+  const rows: CodePin[] = [];
+  const row = (pin: string, use: Use, at: CodePin["at"], why?: string) => {
+    const n = wired.get(pin);
+    const parts = n ? onNet(n) : [];
+    let w = why;
+    const held = n === undefined ? undefined : net!.fixed[n];
+    if (!w && net && !n && use !== "serial") w = `Nothing is wired to ${pin} in the schematic.`;
+    if (!w && held !== undefined && (use === "output" || use === "pwm")) w = `The code drives ${pin}, and the schematic ties it to ${n}: that shorts the pin when they differ.`;
+    if (!w && n && use === "analog-in" && !pin.startsWith("A")) w = `${pin} can't be read with analogRead.`;
+    rows.push({ pin, use, ...(at ? { at } : {}), ...(n ? { net: n } : {}), parts, verdict: w ? "check" : "match", ...(w ? { why: w } : {}) });
+  };
+  for (const [pin, u] of named) {
+    const did = ran?.find((r) => r.pin === pin)?.uses;
+    const notDriven = ran && (u.use === "output" || u.use === "pwm") && !did?.includes("output");
+    row(pin, u.use, u.at, notDriven && wired.has(pin) ? `The code names ${pin} as an output, but didn't drive it in the first moments of a run.` : undefined);
+  }
+  for (const r of ran ?? []) {
+    if (named.has(r.pin)) continue;
+    const use: Use = r.uses.includes("switching") ? "pwm" : r.uses.includes("output") ? "output" : r.uses.includes("analog-in") ? "analog-in" : "input";
+    row(r.pin, use, undefined, wired.has(r.pin) ? undefined : `The program uses ${r.pin} when it runs, and nothing is wired to it.`);
+  }
+  for (const [pin, n] of wired) if (!rows.some((r) => r.pin === pin)) {
+    const parts = onNet(n);
+    rows.push({ pin, use: "unknown", net: n, parts, verdict: "check", why: `The schematic wires ${pin} to ${parts.join(", ") || n}, and the code doesn't use it.` });
+  }
+  const order = (p: string) => (p[0] === "A" ? 100 : 0) + Number(p.slice(1));
+  return rows.sort((a, b) => order(a.pin) - order(b.pin));
+}
+
+// ---------- What the debugger half needs from a build ----------
+
+/** Statement starts in the program's own files, and its global variables with the types its source declares. */
+export function debugInfo(elf: ElfInfo, sources: Record<string, string>): Pick<LiveJob, "lines" | "vars" | "setup" | "delay"> {
+  const fns = elf.symbols.filter((s) => s.kind === "function" && s.size > 0);
+  const inside = (a: number) => fns.find((f) => a >= f.address && a < f.address + f.size);
+  const own = (file: string) => {
+    const f = file.replace(/\\/g, "/");
+    const n = f.split("/").pop()!;
+    // The core's files have their full path; the program's are relative to the folder it was built in.
+    return n in sources && !/\/cores\/|\/variants\/|\/avr\/include\//.test(f) ? n : undefined;
+  };
+  const lines: LiveJob["lines"] = [];
+  for (const l of elf.lines) {
+    const file = own(l.file), fn = file && inside(l.address);
+    if (!file || !fn) continue;
+    lines.push({ address: l.address, file, line: l.line, fn: fn.name.replace(/^_Z(\d+)(\w+)$/, (_, n: string, r: string) => r.slice(0, Number(n))), fnAt: fn.address });
+  }
+  const setup = fns.find((f) => f.name === "setup");
+  // The core's own delay(), not one the program wrote.
+  const wait = fns.find((f) => f.name === "delay" && !lines.some((l) => l.fnAt === f.address));
+  const at = setup && lines.filter((l) => l.fnAt === setup.address).map((l) => l.address).sort((a, b) => a - b)[0];
+  const texts = Object.entries(sources).filter(([f]) => !/\.(md|txt)$/i.test(f)).map(([, t]) => bare(t)).join("\n");
+  const vars: LiveVar[] = [];
+  for (const s of elf.symbols) {
+    if (s.kind !== "object" || !s.size) continue;
+    // A static inside a function is `count.1234` in the file.
+    const name = s.name.replace(/\.\d+$/, "").replace(/^_ZL\d+/, "");
+    if (!/^[A-Za-z_]\w*$/.test(name)) continue;
+    const d = new RegExp(`(?:^|[;{}\\n])\\s*((?:(?:static|volatile|const|unsigned|signed|long|short)\\s+)*[A-Za-z_]\\w*(?:\\s*\\*)?)\\s*(?:[A-Za-z_]\\w*\\s*(?:=[^,;]*)?,\\s*)*${name}\\s*(\\[[^\\]]*\\])?\\s*(?:=|;|,)`).exec(texts);
+    if (!d) continue;
+    const { type, bytes } = typeOf(d[1]!, s.size, !!d[2]);
+    vars.push({ name, address: s.address, type, bytes, count: d[2] ? Math.max(1, Math.floor(s.size / bytes)) : 1 });
+  }
+  const order = (v: LiveVar) => texts.search(new RegExp(`\\b${v.name}\\b`));
+  return { lines, vars: vars.sort((a, b) => order(a) - order(b)).slice(0, 60), ...(at !== undefined ? { setup: at } : {}), ...(wait ? { delay: [wait.address, wait.address + wait.size] as [number, number] } : {}) };
+}
+
+/** What a declaration says, by avr-gcc's sizes. A type it doesn't know is shown as its bytes. */
+function typeOf(decl: string, size: number, array: boolean): { type: string; bytes: number } {
+  const t = decl.replace(/\b(static|volatile|const)\b/g, "").replace(/\s+/g, " ").trim();
+  if (t.endsWith("*")) return { type: "pointer", bytes: 2 };
+  if (/^(bool|boolean)$/.test(t)) return { type: "bool", bytes: 1 };
+  if (t === "char") return { type: "char", bytes: 1 };
+  if (/^(float|double|long double)$/.test(t)) return { type: "float", bytes: 4 };
+  if (t === "byte" || /^(uint8_t|unsigned char)$/.test(t)) return { type: "unsigned", bytes: 1 };
+  if (/^(int8_t|signed char)$/.test(t)) return { type: "signed", bytes: 1 };
+  if (/^(int|short|short int|signed|signed int|int16_t)$/.test(t)) return { type: "signed", bytes: 2 };
+  if (/^(unsigned|unsigned int|unsigned short|uint16_t|word|size_t)$/.test(t)) return { type: "unsigned", bytes: 2 };
+  if (/^(long|long int|signed long|int32_t)$/.test(t)) return { type: "signed", bytes: 4 };
+  if (/^(unsigned long|unsigned long int|uint32_t)$/.test(t)) return { type: "unsigned", bytes: 4 };
+  return { type: "raw", bytes: array ? 1 : size };
+}

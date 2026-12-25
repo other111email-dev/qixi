@@ -13,8 +13,9 @@ import { freeOrbit, levelUp } from "@qixi/workbench/orbit";
 import { LineMaterial } from "three/examples/jsm/lines/LineMaterial.js";
 import { LineSegments2 } from "three/examples/jsm/lines/LineSegments2.js";
 import { LineSegmentsGeometry } from "three/examples/jsm/lines/LineSegmentsGeometry.js";
-import { type BodyColours, type BodyView, colourOfFace, type Corner, type InkBody, cornersOf, isCornerRef, type FaceFit, fitFace, type MeasureTarget, type MeshEdge, meshEdges, type NamedRef, nearestSnap, placeTarget, type RouteSegment, type SnapPoint, snapPoints, type Transform, type Vec3 } from "@niulang/core";
+import { type BodyColours, type BodyView, colourOfFace, type Corner, type InkBody, cornersOf, isCornerRef, type FaceFit, fitFace, type MeasureTarget, type MeshEdge, meshEdges, type NamedRef, nearestSnap, placeTarget, type RouteSegment, type SnapPoint, snapPoints, type StrengthField, type Transform, type Vec3 } from "@niulang/core";
 import { colourVertices } from "./colour-vertices.ts";
+import { scaleColour } from "./strength-colours.ts";
 import { colourRuns, decodeStepMesh, faceOfTriangle, materialOf, readStep, STEP_MESH_SUFFIX, stepFaces, type OcctMesh, type OcctResult, type StepFace } from "@qixi/step";
 import { facesInfo, refFaces, type FaceInfo } from "./faces.ts";
 import { fetchKbFile } from "./session.ts";
@@ -148,7 +149,7 @@ const cache = new Map<string, Promise<OcctResult>>();
 /** How each body came in, for tests and the report: from a mesh, or read from its STEP here (occt-import-js). */
 export const loadCounts = { mesh: 0, step: 0 };
 
-const loadStep = (path: string, hash = "") => {
+export const loadStep = (path: string, hash = "") => {
   const known = knownMeshes.get(path);
   // The hash the server named too (batch 41 rn): a STEP changed outside (its body record's hash unchanged) gets a new
   // mesh hash from the next open, and the shape kept here for the old one isn't shown again.
@@ -196,6 +197,15 @@ async function loadMesh(path: string, v: string, want: string): Promise<OcctResu
 const f32 = (a: ArrayLike<number>) => (a instanceof Float32Array ? a : Float32Array.from(a));
 
 /** A theme variable, read in the view's own window (a pop-out follows the main window's theme, Niulang D0025). */
+/** Empty a group, its shapes and materials freed. */
+function dropGroup(g: THREE.Group) {
+  g.traverse((c) => {
+    if (!(c instanceof THREE.Mesh || c instanceof THREE.LineSegments || c instanceof THREE.Line)) return;
+    (c.geometry as THREE.BufferGeometry).dispose();
+    (c.material as THREE.Material).dispose();
+  });
+  g.clear();
+}
 const css = (win: Window, name: string) => win.getComputedStyle(win.document.documentElement).getPropertyValue(name).trim() || "#888";
 
 /** The camera as getCamera gives it (kept across a move to a pop-out). */
@@ -209,6 +219,8 @@ export class Viewer {
   private unorbit: () => void;
   private root = new THREE.Group();
   private overlay = new THREE.Group();
+  /** Drawn in the view by a layer of its own (the breadboard and its run, Niulang 0257): counted by Fit, never picked here. */
+  readonly extra = new THREE.Group();
   private bodies = new Map<string, LoadedBody>();
   private holes = new Map<string, { spec: HoleSpec; mesh: THREE.Mesh }>();
   private markers = new THREE.Group();
@@ -230,6 +242,10 @@ export class Viewer {
   private clashes = new THREE.Group();
   /** Cable routes (Qixi Q0025): each branch a tube along its rounded centreline, a ball at each breakout. */
   private routes = new THREE.Group();
+  /** The strength simulation's coloured surface and its load arrows (Niulang 0251). */
+  private strength = new THREE.Group();
+  private loadArrows = new THREE.Group();
+  private strengthOf: string | undefined;
   /** A route's free waypoints as handles to drag (Qixi Q0025, batch 33 n2). */
   private routeHandles = new THREE.Group();
   private handleDrag: { route: string; point: string; plane: THREE.Plane; at: Vec3 } | undefined;
@@ -301,7 +317,7 @@ export class Viewer {
     this.scene.add(new THREE.HemisphereLight(0xffffff, 0x8a7a66, 1.6));
     const sun = new THREE.DirectionalLight(0xffffff, 1.6);
     sun.position.set(80, -120, 200);
-    this.scene.add(sun, this.root, this.beforeLayer, this.sectionParts, this.overlay, this.markers, this.ghost, this.drawGhost, this.sketchLines, this.clashes, this.routes, this.routeHandles, this.edgeLines, this.dims, this.snapDots, this.ink3d);
+    this.scene.add(sun, this.root, this.extra, this.beforeLayer, this.sectionParts, this.overlay, this.markers, this.ghost, this.drawGhost, this.sketchLines, this.strength, this.loadArrows, this.clashes, this.routes, this.routeHandles, this.edgeLines, this.dims, this.snapDots, this.ink3d);
     this.resize = new (this.win as unknown as typeof globalThis).ResizeObserver(() => this.fitSize());
     this.resize.observe(el);
     this.fitSize();
@@ -541,6 +557,7 @@ export class Viewer {
    * as they are (an OcctResult: that shape; null: the body is new, so hidden), and these instances where they were.
    * Nothing is reloaded; undefined: back to now.
    */
+  /** A mesh of a shape with `tone` "warn" is drawn in the accent colour: what making exact didn't recognise (Niulang 0256). */
   setBefore(shapes: Map<string, OcctResult | null> | undefined, places?: Record<string, Transform>, hide: string[] = []) {
     this.beforeLayer.clear();
     this.beforeHidden.clear();
@@ -560,7 +577,11 @@ export class Viewer {
         if (m.attributes.normal) geo.setAttribute("normal", new THREE.BufferAttribute(f32(m.attributes.normal.array), 3));
         geo.setIndex(new THREE.BufferAttribute(m.index.array instanceof Uint32Array ? m.index.array : Uint32Array.from(m.index.array), 1));
         if (!m.attributes.normal) geo.computeVertexNormals();
-        g.add(new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ color: b.spec.kind === "board" ? 0x2f6b45 : 0xd8c39a, roughness: 0.75, metalness: 0.05, side: THREE.DoubleSide })));
+        // Marked: the accent the kept triangles also light in once the body is made, and never see-through (a faint mark is no label).
+        const marked = (m as { tone?: string }).tone === "warn";
+        const o = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ color: marked ? css(this.win, "--accent") : b.spec.kind === "board" ? 0x2f6b45 : 0xd8c39a, roughness: 0.75, metalness: 0.05, side: THREE.DoubleSide }));
+        o.userData = { marked };
+        g.add(o);
       }
       this.beforeLayer.add(g);
     }
@@ -591,7 +612,7 @@ export class Viewer {
 
   private applyLook() {
     for (const b of this.bodies.values()) {
-      b.group.visible = !this.hidden.has(b.spec.key) && !this.beforeHidden.has(b.spec.key);
+      b.group.visible = !this.hidden.has(b.spec.key) && !this.beforeHidden.has(b.spec.key) && this.strengthOf !== b.spec.key;
       for (const m of b.meshes) {
         const clear = this.seeThrough && b.spec.kind === "mechanical";
         for (const mat of (Array.isArray(m.material) ? m.material : [m.material]) as THREE.MeshStandardMaterial[]) {
@@ -605,10 +626,10 @@ export class Viewer {
     for (const g of this.beforeLayer.children) {
       const clear = this.seeThrough && g.userData.kind === "mechanical";
       for (const m of g.children as THREE.Mesh[]) {
-        const mat = m.material as THREE.MeshStandardMaterial;
-        mat.transparent = clear;
-        mat.opacity = clear ? 0.32 : 1;
-        mat.depthWrite = !clear;
+        const mat = m.material as THREE.MeshStandardMaterial, faint = clear && !m.userData.marked;
+        mat.transparent = faint;
+        mat.opacity = faint ? 0.32 : 1;
+        mat.depthWrite = !faint;
       }
     }
     this.render();
@@ -688,11 +709,25 @@ export class Viewer {
     this.render();
   }
 
+  /** Is this point of the page on the view cube? */
+  overCube(clientX: number, clientY: number): boolean {
+    const r = this.renderer.domElement.getBoundingClientRect();
+    return this.cube.contains({ x: clientX - r.left, y: clientY - r.top }, this.el.clientHeight);
+  }
+
+  /** The ray under a point of the page, for `extra`'s owner. */
+  rayAt(clientX: number, clientY: number): THREE.Raycaster {
+    const r = this.renderer.domElement.getBoundingClientRect();
+    this.raycaster.setFromCamera(new THREE.Vector2(((clientX - r.left) / r.width) * 2 - 1, 1 - ((clientY - r.top) / r.height) * 2), this.camera);
+    return this.raycaster;
+  }
+
   /** What's shown: its box's centre and diagonal (visible bodies only, so hiding the base and fitting shows the lid). */
   private shown(): { c: THREE.Vector3; size: number } | undefined {
     const box = new THREE.Box3();
     for (const b of this.bodies.values()) if (b.group.visible) box.expandByObject(b.group);
     for (const p of this.plates.values()) box.expandByObject(p.mesh);
+    if (this.extra.children.length) box.expandByObject(this.extra);
     if (box.isEmpty()) return undefined;
     return { c: box.getCenter(new THREE.Vector3()), size: box.getSize(new THREE.Vector3()).length() };
   }
@@ -1256,6 +1291,59 @@ export class Viewer {
       }
     }
     this.clashes.userData.count = meshes?.length ?? 0;
+    this.render();
+  }
+
+  /**
+   * A strength simulation's answer in colour (Niulang 0251), in the body's place: each point by its stress or its
+   * movement as a share of `top`, moved `larger` times its movement (0: where it was), with a ball at the largest and
+   * the part's own edges where they were. None: the body again.
+   */
+  setStrength(x: { body: string; field: StrengthField; by: "stress" | "move"; top: number; larger: number; mark: Vec3 } | undefined) {
+    if (!x && !this.strengthOf) return;
+    dropGroup(this.strength);
+    const b = x && this.bodies.get(x.body);
+    this.strengthOf = b ? x.body : undefined;
+    if (x && b) {
+      const { position, move, stress, index } = x.field, n = stress.length;
+      const at = new Float32Array(3 * n), colour = new Float32Array(3 * n), c = new THREE.Color();
+      let near = 0, best = Infinity;
+      for (let i = 0; i < n; i++) {
+        for (let k = 0; k < 3; k++) at[3 * i + k] = position[3 * i + k]! + x.larger * move[3 * i + k]!;
+        const value = x.by === "stress" ? stress[i]! : Math.hypot(move[3 * i]!, move[3 * i + 1]!, move[3 * i + 2]!);
+        c.setRGB(...scaleColour(x.top > 0 ? value / x.top : 0), THREE.SRGBColorSpace).toArray(colour, 3 * i);
+        const d = Math.hypot(position[3 * i]! - x.mark[0], position[3 * i + 1]! - x.mark[1], position[3 * i + 2]! - x.mark[2]);
+        if (d < best) { best = d; near = i; }
+      }
+      const g = new THREE.BufferGeometry();
+      g.setAttribute("position", new THREE.BufferAttribute(at, 3));
+      g.setAttribute("color", new THREE.BufferAttribute(colour, 3));
+      g.setIndex(index);
+      // Unlit, so a colour on the part is the colour on the scale; the part's own edges give it its shape.
+      this.strength.add(new THREE.Mesh(g, new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 })));
+      for (const m of b.meshes) this.strength.add(new THREE.LineSegments(new THREE.EdgesGeometry(m.geometry, 30), new THREE.LineBasicMaterial({ color: css(this.win, "--muted") })));
+      g.computeBoundingSphere();
+      const ball = new THREE.Mesh(new THREE.SphereGeometry(g.boundingSphere!.radius * 0.018, 16, 12), new THREE.MeshBasicMaterial({ color: css(this.win, "--bad"), depthTest: false }));
+      ball.position.fromArray(at, 3 * near);
+      ball.renderOrder = 14;
+      this.strength.add(ball);
+      this.strength.position.copy(b.group.position);
+      this.strength.quaternion.copy(b.group.quaternion);
+    }
+    this.el.dataset["strength"] = b ? x!.by : "";
+    this.applyLook();
+  }
+
+  /** Arrows ending at loaded faces, the way each load pushes (Niulang 0251), in the accent colour. */
+  setLoadArrows(arrows: { at: Vec3; dir: Vec3 }[]) {
+    if (!arrows.length && !this.loadArrows.children.length) return;
+    dropGroup(this.loadArrows);
+    const size = (this.shown()?.size ?? 50) * 0.16;
+    for (const a of arrows) {
+      const d = new THREE.Vector3(...a.dir).normalize();
+      this.loadArrows.add(new THREE.ArrowHelper(d, new THREE.Vector3(...a.at).addScaledVector(d, -size), size, css(this.win, "--accent"), size * 0.3, size * 0.16));
+    }
+    this.el.dataset["loadArrows"] = String(arrows.length);
     this.render();
   }
 

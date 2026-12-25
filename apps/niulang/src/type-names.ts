@@ -11,7 +11,7 @@
 import type { BodyTreeView, Feature } from "@niulang/core";
 
 /** The type words (as intent-kb's TYPE_NAME_WORDS). */
-export const TYPE_WORDS: Record<Feature["feature"], string> = { pad: "Pad", pocket: "Pocket", fillet: "Fillet", chamfer: "Chamfer", direct: "Direct edit", imported: "Imported STEP", revolve: "Revolve", groove: "Groove", shell: "Shell", loft: "Loft", pattern: "Pattern", sweep: "Sweep", draft: "Draft", boolean: "Boolean", hole: "Hole", split: "Split", "face-fillet": "Face fillet", rib: "Rib", thicken: "Thicken", "surface-extrude": "Surface extrude", "surface-revolve": "Surface revolve", fill: "Fill", ruled: "Ruled", boundary: "Boundary", trim: "Trim", knit: "Knit", "base-flange": "Base flange", "edge-flange": "Edge flange", hem: "Hem", jog: "Jog"};
+export const TYPE_WORDS: Record<Feature["feature"], string> = { frame: "Frame", pad: "Pad", pocket: "Pocket", fillet: "Fillet", chamfer: "Chamfer", direct: "Direct edit", imported: "Imported STEP", revolve: "Revolve", groove: "Groove", shell: "Shell", loft: "Loft", pattern: "Pattern", sweep: "Sweep", draft: "Draft", boolean: "Boolean", hole: "Hole", split: "Split", "face-fillet": "Face fillet", rib: "Rib", thicken: "Thicken", "surface-extrude": "Surface extrude", "surface-revolve": "Surface revolve", fill: "Fill", ruled: "Ruled", boundary: "Boundary", trim: "Trim", knit: "Knit", "base-flange": "Base flange", "edge-flange": "Edge flange", hem: "Hem", jog: "Jog", "snap-clip": "Snap clip", "snap-catch": "Snap catch"};
 
 /** Every feature's type name in a body, by feature id. */
 export function typeNames(features: readonly Feature[]): Map<string, string> {

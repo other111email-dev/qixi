@@ -6,7 +6,7 @@
  */
 import { valueStore } from "./view-stores.ts";
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
-import type { AcrossAnswer, AssemblyView, BodyTreeView, ClashReport, Corner, ExplodedView, FitReport, Interface, ItemView, Methods, Transform, Vec3 } from "@niulang/core";
+import type { AcrossAnswer, AssemblyView, BodyTreeView, ClashReport, Corner, ExplodedView, FitReport, Interface, ItemView, MakeReport, Methods, Transform, Vec3 } from "@niulang/core";
 import type { NiulangCall } from "@niulang/kb/tools";
 import type { Actor } from "@zhinu/core";
 import { applyDir, applyPoint, boardToItem } from "./frames.ts";
@@ -16,6 +16,7 @@ import { useDrawState } from "./draw-model.tsx";
 import { useDriveState } from "./drive-panel.tsx";
 import { relatedItems } from "./item-sections.ts";
 import { listMayChange } from "./list-changes.ts";
+import { onBreadboard } from "./workspace-rows.ts";
 import { SHEET_FEATURES } from "./icons.tsx";
 import type { BodySpec, Hit, HoleSpec, PlateSpec, Viewer } from "./viewer.ts";
 import { noteMeshes } from "./meshes-known.ts";
@@ -45,6 +46,9 @@ function sameShown(a: unknown, b: unknown): boolean {
 }
 
 export interface Model { kind: "item" | "assembly"; id: string; title: string; instances: Inst[]; interfaces: Interface[]; /** An assembly's exploded views (Niulang D0172). */ exploded?: ExplodedView[]; /** The row of its cell's table shown (Qixi Q0007): an option's instance holds the row's cell, or is left out. */ row?: { row: string; rows: string[] }; /** Its table didn't read or the row isn't in it (shown as drawn). */ rowError?: string; /** Its cable routes (Qixi Q0025). */ routes?: NonNullable<AssemblyView["routes"]> }
+
+/** `&view=` of the address (Niulang 0257). */
+const viewInAddress = () => (new URLSearchParams(location.search).get("view") === "breadboard" ? ("breadboard" as const) : undefined);
 
 const IDENTITY: Transform = { translate: [0, 0, 0], rotate: [0, 0, 0, 1] };
 
@@ -113,6 +117,8 @@ export interface CellSlot {
 export function useCellState(app: AppState, slot: CellSlot) {
   const { client, me, dark, items, itemsRef, itemsLoaded, loadItems, fresh, arrived, setArrived, dismissArrived, error, setError, busy, setBusy, run, fail, call } = app;
   const [selected, setSelected] = useState<string | undefined>(() => (slot.url ? new URLSearchParams(location.search).get("item") ?? undefined : undefined));
+  // The cell's breadboard shown instead of its 3D (Niulang 0257): asked for, or all there is to see of it.
+  const [asked, setAsked] = useState<"breadboard" | undefined>(() => (slot.url ? viewInAddress() : undefined));
   const [model, setModel] = useState<Model>();
 
   const [seeThrough, setSeeThrough] = useState(true);
@@ -131,6 +137,9 @@ export function useCellState(app: AppState, slot: CellSlot) {
   // The open assembly's last "Check clashes" answer (Niulang D0090), held here so the card's status and the one
   // line on the 3D view can say "clash" too (problems() in cards.tsx), not only the Clashes section.
   const [clash, setClash] = useState<ClashReport>();
+  // The open part's last "Can it be made?" answer (Niulang 0250) and the finding clicked: the 3D view lights them.
+  const [make, setMake] = useState<MakeReport>();
+  const [makeOnly, setMakeOnly] = useState<number>();
   const [finding, setFinding] = useState<number>();
   const [loaded, setLoaded] = useState(0);
   // The open part's feature trees (Niulang D0031), by body id, and the feature shown in Details.
@@ -152,6 +161,15 @@ export function useCellState(app: AppState, slot: CellSlot) {
   const [rev, setRev] = useState(0);
   // A clash check answers for one assembly as it was: another item, or a change to this one, drops it.
   useEffect(() => setClash(undefined), [model?.id, rev]);
+  // "Can it be made?" says what it was judged by: a change that left that alone (its own setting arriving late) keeps it.
+  useEffect(() => { setMake(undefined); setMakeOnly(undefined); }, [model?.id]);
+  useEffect(() => {
+    if (!make) return;
+    let on = true;
+    const drop = () => { if (on) { setMake(undefined); setMakeOnly(undefined); } };
+    call("make.get", { item: make.item }).then((g) => { if (g.stamp !== make.stamp) drop(); }, drop);
+    return () => { on = false; };
+  }, [make, rev, call]);
 
   // Only the newest read counts (batch 15 item 15): reads after each keep overlap, and an older one that finishes
   // later would put back a tree from before the newer keep.
@@ -217,10 +235,21 @@ export function useCellState(app: AppState, slot: CellSlot) {
     ).finally(() => setBusy((b) => (b === "Opening…" ? undefined : b)));
   }, [selected, selKind, itemsLoaded]);
 
+  const row = items.find((i) => i.id === selected);
+  const breadboard = onBreadboard(row) && (asked === "breadboard" || !!row?.noBody);
+  // `&view=breadboard` with it, so a link or a reload shows the same.
+  useEffect(() => {
+    if (!slot.url || viewInAddress() === asked) return;
+    const u = new URL(location.href);
+    if (asked) u.searchParams.set("view", asked);
+    else u.searchParams.delete("view");
+    history.replaceState(null, "", u);
+  }, [selected, asked]);
+
   // Back and Forward go through the items opened here (`?item=` is the open item).
   useEffect(() => {
     if (!slot.url) return;
-    const on = () => setSelected(new URLSearchParams(location.search).get("item") ?? undefined);
+    const on = () => { setSelected(new URLSearchParams(location.search).get("item") ?? undefined); setAsked(viewInAddress()); };
     window.addEventListener("popstate", on);
     return () => window.removeEventListener("popstate", on);
   }, [slot.url]);
@@ -243,9 +272,9 @@ export function useCellState(app: AppState, slot: CellSlot) {
     setRev((n) => n + 1);
     // Sketches, dimensions kept on the view (tools.tsx reads those itself, Niulang D0102) and drive limits (the Drive
     // row holds its own, D0119) don't move the 3D view.
-    if (mine.every((p) => /(^|\/)(sketches|measurements|drives)\.json$/.test(p))) return;
+    if (mine.every((p) => /(^|\/)(sketches|measurements|drives|strength)\.json$|\/derived\/strength-[^/]*\.json$/.test(p))) return;
     // The views' own files (kbSchemaVersion 7) hold sketches and drive limits too: read again, keep the model if the same.
-    const quiet = mine.every((p) => /(^|\/)(3d|assembly)\.jsonl$|(^|\/)(sketches|measurements|drives)\.json$/.test(p));
+    const quiet = mine.every((p) => /(^|\/)(3d|assembly)\.jsonl$|(^|\/)(sketches|measurements|drives|strength)\.json$|\/derived\/strength-[^/]*\.json$/.test(p));
     reload(m.id, { quiet }).catch(() => undefined);
   }), [client, reload]);
 
@@ -377,8 +406,8 @@ export function useCellState(app: AppState, slot: CellSlot) {
     void run("Looking across…", async () => setAcross(await call("across", { assembly: model.id, subject })));
   };
 
-  /** Open an item (from the list, the explorer or a chat command). */
-  const open = (id: string) => { setSelected(id); setArrived((a) => (a.includes(id) ? a.filter((x) => x !== id) : a)); };
+  /** Open an item (from the list, the explorer or a chat command), or its breadboard. */
+  const open = (id: string, view?: "breadboard") => { setSelected(id); setAsked(view); setArrived((a) => (a.includes(id) ? a.filter((x) => x !== id) : a)); };
 
   // The open item's project, until projects exist (batch 15 item 1, Niulang D0077): the items joined to it through
   // assembly `children`, both ways and transitively. The cube alone is alone; an ECC83 item brings both assemblies,
@@ -386,7 +415,7 @@ export function useCellState(app: AppState, slot: CellSlot) {
   const related = useMemo(() => relatedItems(items, selected), [items, selected]);
 
   /** Close this window's cell (its window closed): an empty window next time. */
-  const clear = () => setSelected(undefined);
+  const clear = () => { setSelected(undefined); setAsked(undefined); };
   /** Show another row of the open cell's table (Qixi Q0007). */
   const showRow = (row: string) => {
     if (!modelRef.current) return;
@@ -395,10 +424,10 @@ export function useCellState(app: AppState, slot: CellSlot) {
   };
 
   return {
-    slot, clear, showRow, sheetMetal: app.sheetMetal,
+    slot, clear, showRow, breadboard, sheetMetal: app.sheetMetal,
     client, me, call: call as NiulangCall, dark, items, loadItems, selected, open, model, reload, opening, fresh, rev, error, setError, busy, run, fail,
     seeThrough, setSeeThrough, hidden, setHidden, hover, setHover, picked, setPicked, corners, setCorners, focusRef, setFocusRef,
-    across, setAcross, proposals, setProposals, fit, setFit, clash, setClash, finding, setFinding, loaded, setLoaded, viewer, bodies, holes, plates, refs, ask, mate, draw, drive,
+    across, setAcross, proposals, setProposals, fit, setFit, clash, setClash, make, setMake, makeOnly, setMakeOnly, finding, setFinding, loaded, setLoaded, viewer, bodies, holes, plates, refs, ask, mate, draw, drive,
     trees, treeChanged, treeSeq, decide, deciding, said, feature, setFeature, openFeature, card, setCard, lit, related, arrived, dismissArrived, viewSettled,
   };
 }

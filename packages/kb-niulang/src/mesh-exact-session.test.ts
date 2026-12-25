@@ -7,7 +7,7 @@ import type { Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { type BuildStep, type NiulangSessionMethods, parseSketch, rectangleSketch, type Vec3 } from "@niulang/core";
+import { FEATURE_SCHEMA_VERSION, type BuildStep, type NiulangSessionMethods, parseSketch, rectangleSketch, type Vec3 } from "@niulang/core";
 import { serverEngine } from "@niulang/engine";
 import { box, moved, stlBinary, type Tri, turnedShape } from "@qixi/step/testing/meshes";
 import { type Actor, connectSession, type Methods } from "@zhinu/core";
@@ -156,7 +156,7 @@ describe("make exact", () => {
   }, 90_000);
 
   it("the mesh or the exact body is counted, never both or neither, and it is said which (rm2)", async () => {
-    const cut = [...plate], m = await bring("Counted", cut), mesh = (await s.call("niulang.mass.get", { item: m.item })).volume;
+    const cut = [...plate], m = await bring("Counted", cut), mesh = (await s.call("niulang.mass.get", { item: m.item })).volume!;
     const mass = () => s.call("niulang.mass.get", { item: m.item });
     const before = process.env.ZHINU_AGENT_EDITS;
     process.env.ZHINU_AGENT_EDITS = "propose";
@@ -220,7 +220,7 @@ describe("make exact", () => {
     const { id: _i, ...rect } = rectangleSketch({ id: "x", width: 10, height: 6, at: [40, 20], plane: { origin: [0, 0, 10], normal: [0, 0, 1], xDir: [1, 0, 0] } });
     await s.call("niulang.feature.add", { item: m.item, body: m.body, feature: { feature: "pocket", sketch: rect, length: 2 } as never });
     const file = (readdirSync(dir, { recursive: true }) as string[]).find((f) => /3d\.jsonl$/.test(f) && readFileSync(join(dir, f), "utf8").includes(`"${named.id}"`))!;
-    const old = readFileSync(join(dir, file), "utf8").replaceAll(/"schemaVersion":\s*19\b/g, '"schemaVersion":17');
+    const old = readFileSync(join(dir, file), "utf8").replaceAll(new RegExp(`"schemaVersion":\\s*${FEATURE_SCHEMA_VERSION}\\b`, "g"), '"schemaVersion":17');
     const says = async () => { const b = await s.call("niulang.body.get", { body: m.body }), it = await s.call("niulang.item.get", { item: m.item }); return { features: b.features.map((q) => [q.feature.id, q.feature.title, q.status.status]), refs: it.bodies.flatMap((x) => x.refs).map((q) => [q.id, q.name, !!q.lost, q.faces]), title: b.body.title, volume: b.tree.result?.volume, names: b.features[0]!.feature.feature === "imported" ? b.features[0]!.feature.names : 0 }; };
     expect(old).not.toBe(readFileSync(join(dir, file), "utf8"));
     const before = await says();

@@ -18,8 +18,8 @@
  *   did. A source's right-click: time offset, line up its first edge, remove.
  * - **Each strip its own zoom and pan** (x and y). Fit (F) fits the strip under
  *   the mouse, or every strip. The wheel zooms along the Zoom lock, Shift X,
- *   Ctrl Y (always cancelled, so the browser never zooms the page); a drag pans
- *   along the Pan lock, Shift X, Ctrl Y; right-drag box-zooms. The person's
+ *   Ctrl Y (always cancelled, so the browser never zooms the page); right-drag pans
+ *   along the Pan lock, Shift+drag X, Ctrl+drag Y; a drag draws the zoom box (D0531). The person's
  *   own bindings are in Settings → Plot.
  * - **Measure (M)**: click a point and drag to another, or click then
  *   Ctrl+click a second; kept at once (Δx, Δy on the plot), listed under
@@ -29,7 +29,7 @@
  * (view.plot, sim.run.plotView). Files too big to send whole go to BigPlotView.
  */
 import {
-  alignPlot, applyPlotOps, axisKey, computedIdOf, computedKey, isComputedKey, pickSignals, unkept, type ComputeAnswer, type ComputedTrace, checkPlotView, differenceName, differenceTrace, filterSignalTree, firstCrossing, fitRange, gestureAxes, niceTicks, panRange, parsePlot, plotColumns, plotFromRaw, plotHeader, plotJudge, plotOpenWhy, plotToCsv, plotViewPathFor, PLOT_LOCK_DEFAULTS, resolvePlotMouse, runsOf, shownSignals, siFormat, signalSource, signalsUnder, signalTree, sourceSignal, spiceNodeName, tickLabels, traceKind, unsavedCount, valueAt, viewFor, zoomRange,
+  alignPlot, applyPlotOps, looksDigital, axisKey, computedIdOf, computedKey, isComputedKey, pickSignals, unkept, type ComputeAnswer, type ComputedTrace, checkPlotView, differenceName, differenceTrace, filterSignalTree, firstCrossing, fitRange, gestureAxes, niceTicks, panRange, parsePlot, plotColumns, plotFromRaw, plotHeader, plotJudge, plotOpenWhy, plotToCsv, plotViewPathFor, PLOT_LOCK_DEFAULTS, resolvePlotMouse, runsOf, shownSignals, siFormat, signalSource, signalsUnder, signalTree, sourceSignal, spiceNodeName, tickLabels, traceKind, unsavedCount, valueAt, firstView, zoomRange,
   flatOfTrace, fromTraceName, netAnchor, netNameOf, pathOfTrace, signalHoverText, withAnchors, type SignalContext,
   badgeOf, cellDirOfPath, kbPathOf, kbRefOf, plotFileWhat, type PlotNames, type PlotWindowInfo, signalPath,
   type BigPlotInfo, type Join, type Marker, type PlotData, type PlotGesture, type PlotGestureAction, type PlotLock, type PlotMeasurement, type PlotOp, type PlotPoint, type PlotSource, type PlotSourceKind, type PlotTrace, type PlotView, type SignalNode, type SimRun, type TickNotation, type TraceKind, type TraceStyle,
@@ -44,6 +44,8 @@ import { useZhinu } from "../context.tsx";
 import { fileIdOfChoice } from "../open-choice.ts";
 import { designSheets } from "./plot-tree.ts";
 import { BigPlotView } from "./BigPlotView.tsx";
+import { SerialOutput } from "../sim/SerialOutput.tsx";
+import { LivePlot } from "../live/LivePlot.tsx";
 import { ComputedCard } from "./ComputedCard.tsx";
 import { openedByPerson, trackOpenGestures } from "./plot-gestures.ts";
 import { type StripZoom, zoomFromView } from "./plot-zoom-merge.ts";
@@ -217,7 +219,7 @@ export function PlotPanel(p: OpenTab & { /** Switch this window to another run o
     if (fileId?.startsWith("disk:design:") && z.cellInKb) {
       pinned.current = true;
       const kb = kbPathOf(kbRefOf(fileId, z.cellInKb));
-      if (kb) p.onSwitch({ tab: "plot", kbFile: kb, ...(p.plot ? { plot: p.plot } : {}), ...(p.title ? { title: p.title } : {}) });
+      if (kb) p.onSwitch({ tab: "plot", kbFile: kb, ...(p.plot ? { plot: p.plot } : {}), ...(p.title ? { title: p.title } : {}), ...(p.show ? { show: p.show } : {}), ...(p.follows ? { follows: p.follows } : {}) });
       return;
     }
     const r = p.run ? z.project?.simulation?.runs[p.run] ?? runsOf(z.project ?? {}).find((x) => x.uuid.startsWith(p.run!)) : undefined;
@@ -341,7 +343,7 @@ export function PlotPanel(p: OpenTab & { /** Switch this window to another run o
   // Only when the open cell is the file's own cell (D0505: a Plot never reads another cell's design for its own).
   const ownCellOpen = !!p.run || (!!names?.cell && names.cell.dir === z.cellInKb);
   const netNow = (anchor: string) => (ownCellOpen && z.project ? netNameOf(z.project, { name: "", anchor }, z.netlist) || undefined : undefined);
-  const [view, setView] = useState<PlotView | undefined>(() => (base ? viewFor(base, { netNow }) : undefined));
+  const [view, setView] = useState<PlotView | undefined>(() => (base ? firstView(base, p.show, { netNow }) : undefined));
   // Views we saved whose echo hasn't come back yet, oldest first. Several can be on the way (a zoom,
   // then a box zoom, on a busy server): an older one's echo is ours too, not a change from elsewhere,
   // and taking it reset the zoom just made.
@@ -356,7 +358,7 @@ export function PlotPanel(p: OpenTab & { /** Switch this window to another run o
       return;
     }
     sent.current = [];
-    setView(viewFor(base, { netNow }));
+    setView(firstView(base, p.show, { netNow }));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [base === undefined, storedJson]);
 
@@ -553,7 +555,7 @@ export function PlotPanel(p: OpenTab & { /** Switch this window to another run o
       }
       setView((v) => {
         try {
-          const next = applyPlotOps(v ?? viewFor(data), ops, against, by, by ? undefined : personName());
+          const next = applyPlotOps(v ?? firstView(data, p.show), ops, against, by, by ? undefined : personName());
           save(next);
           return next;
         } catch (e) {
@@ -982,6 +984,23 @@ export function PlotPanel(p: OpenTab & { /** Switch this window to another run o
     return (source && loadedSource(source.id)?.traces.find((x) => x.name === trace)?.kind) ?? "samples";
   };
 
+  // A narrow window a Run filled (D0531) starts with its signal list folded, so the curves get the room; Signals shows it.
+  const [narrowed, setNarrowed] = useState(false);
+  const [listed, setListed] = useState<boolean>();
+  useEffect(() => {
+    const el = root.current;
+    if (!el || !p.follows) return;
+    const see = new ResizeObserver(() => setNarrowed(el.clientWidth > 0 && el.clientWidth < 560));
+    see.observe(el);
+    return () => see.disconnect();
+  }, [p.follows, big]);
+  const list = listed ?? !(p.follows && narrowed && strips.length);
+
+  const lineOf = (signal: string) => {
+    const t = data?.traces[indexOf.get(signal) ?? -1];
+    return !!data && !!t && looksDigital(t.x ?? data.x.values, t.y);
+  };
+
   // Ctrl+wheel anywhere over the Plot window (a chip row, the gap between strips, the signals, the bars) is never the
   // page's zoom (D0501 review; batch 32 g1): over a strip's plot it zooms (Strip), elsewhere here it does nothing. The
   // root's `data-own-zoom` keeps the shell's page zoom (window-zoom.ts) out of it; this stops the browser's own.
@@ -1015,6 +1034,7 @@ export function PlotPanel(p: OpenTab & { /** Switch this window to another run o
   };
 
   // The Plot button's empty window (batch 26 d13): Import…, the recent runs and captures.
+  if (p.follow) return <LivePlot />;
   if (!p.data && !p.run && !fileId && !p.live && !loaded) return <PlotEmpty onSwitch={p.onSwitch} />;
   if (big && client) return <BigPlotView info={big} client={client} title={p.title} dark={z.dark} />;
   return (
@@ -1042,12 +1062,13 @@ export function PlotPanel(p: OpenTab & { /** Switch this window to another run o
           </span>
         )}
         <span className="plot-grow" />
+        {p.follows && data && <button className={`chip${list ? " on" : ""}`} aria-pressed={list} onClick={() => setListed(!list)} title="The list of this run's signals, to tick more or fewer">Signals</button>}
         <button className={`chip${opening ? " on" : ""}`} onClick={() => setOpening(true)} title="Open a run or a file into this window, beside what it shows: names first, a signal's data when you tick it">Open…</button>
         {opening && client && createPortal(<OpenDialog client={client} title="Open a run or file" accept={plotAccept} placeholder="Filter: tran, divider, .csv…" {...(z.cellInKb ? { near: z.cellInKb } : {})} onClose={() => setOpening(false)} onOpen={openChoice} />, document.body)}
         <button className="chip" onClick={exportCsv} disabled={!data || !shown.size} title="Save the shown traces as CSV (units in the header, where they came from in # lines)">Export…</button>
       </div>
       <div className="wb-body plot-main">
-        {data && view && (
+        {data && view && list && (
           <aside className="plot-signals" aria-label="Signals and legend">
             <input type="search" placeholder="Search signals" aria-label="Search signals" value={query} onChange={(e) => setQuery(e.target.value)} />
             {/* Re-run with save all (f5): not for a scratch run, and only on the cell open now (sim.run runs that one). */}
@@ -1128,7 +1149,7 @@ export function PlotPanel(p: OpenTab & { /** Switch this window to another run o
                           openStyle(name, { left: r.left, bottom: r.bottom });
                         }}
                       >
-                        <TraceKey kind={kind} style={st} colour={colourOf(name)} />
+                        <TraceKey kind={kind} style={st} colour={colourOf(name)} line={lineOf(name)} />
                         {(() => {
                           const b = badgeOfName(name);
                           return b && <span className={`sig-badge ${b.toLowerCase()}`} aria-label={b === "V" ? "voltage" : "current"}>{b}</span>;
@@ -1141,7 +1162,7 @@ export function PlotPanel(p: OpenTab & { /** Switch this window to another run o
                       </span>
                     );
                   })}
-                  <span className="muted plot-strip-hint" title="Each strip zooms and pans on its own; F fits the strip under the mouse">own zoom and pan · Fit F</span>
+                  {!narrowed && <span className="muted plot-strip-hint" title="Each strip zooms and pans on its own; F fits the strip under the mouse">own zoom and pan · Fit F</span>}
                   {strips.length > 1 && <button className="mini plot-x plot-strip-x" title="Remove this strip and its signals" aria-label={`Remove strip ${k + 1}`} onClick={() => apply([{ op: "removeStrip", strip: s.id }])}>×</button>}
                 </div>
                 <Strip
@@ -1172,6 +1193,7 @@ export function PlotPanel(p: OpenTab & { /** Switch this window to another run o
             ))}
           {data && strips.length > 0 && <div className="plot-newstrip" aria-hidden>Drop here for a new strip</div>}
         </div>
+        {fileId && <SerialOutput client={client} files={[{ id: fileId, label: ownLabel }, ...sources.map((s) => ({ id: s.ref, label: s.label ?? s.id }))]} stamp={ownStamp} />}
       </div>
       {/* The bottom bar (D0501): Fit F · Units · Zoom X Y XY · Pan X Y XY · Measure M; each lock button names its gesture on hover. */}
       <div className="key-strip plot-foot" role="toolbar" aria-label="Plot">
@@ -1189,7 +1211,7 @@ export function PlotPanel(p: OpenTab & { /** Switch this window to another run o
         </span>
         <span className="plot-seg" role="group" aria-label="Pan lock">
           <span className="muted">Pan</span>
-          {(["x", "y", "xy"] as PlotLock[]).map((l) => <button key={l} className={`chip${locks.pan === l ? " on" : ""}`} aria-pressed={locks.pan === l} title={`${GESTURE_HINT.pan[l]}${locks.pan === l ? "" : `. Click: a drag pans ${l === "xy" ? "freely" : `${l.toUpperCase()} only`}`}`} onClick={() => setLocks((k) => ({ ...k, pan: l }))}>{l.toUpperCase()}</button>)}
+          {(["x", "y", "xy"] as PlotLock[]).map((l) => <button key={l} className={`chip${locks.pan === l ? " on" : ""}`} aria-pressed={locks.pan === l} title={`${GESTURE_HINT.pan[l]}${locks.pan === l ? "" : `. Click: right-drag pans ${l === "xy" ? "freely" : `${l.toUpperCase()} only`}`}`} onClick={() => setLocks((k) => ({ ...k, pan: l }))}>{l.toUpperCase()}</button>)}
         </span>
         <button className={`chip key-strip-k${measuring ? " on" : ""}`} aria-pressed={measuring} aria-keyshortcuts="M" onClick={() => (setMeasuring((m) => !m), root.current?.focus())} title="Measure: click a point and drag to another, or click then Ctrl+click a second. Kept under Measurements; Delete removes the selected one. Key: M">Measure <kbd>M</kbd></button>
         {measuring && <span className="muted plot-hint" role="status">{pending ? `From ${nameOf(pending.signal)}: Ctrl+click a second point (Esc: drop it)` : "Click a point and drag, or click then Ctrl+click a second (Esc: stop)"}</span>}
@@ -1198,6 +1220,7 @@ export function PlotPanel(p: OpenTab & { /** Switch this window to another run o
         <StyleCard
           signal={styling.signal}
           title={nameOf(styling.signal)}
+          line={lineOf(styling.signal)}
           kind={kindOf(styling.signal)}
           at={styling}
           style={view.styles[styling.signal] ?? {}}
@@ -1244,12 +1267,12 @@ export function PlotPanel(p: OpenTab & { /** Switch this window to another run o
 /** What each Zoom / Pan button's gesture is (D0501; Ben: hovering names its gesture). */
 export const GESTURE_HINT: { zoom: Record<PlotLock, string>; pan: Record<PlotLock, string> } = {
   zoom: { x: "Shift+scroll", y: "Ctrl+scroll", xy: "Scroll" },
-  pan: { x: "Shift+drag", y: "Ctrl+drag", xy: "Drag" },
+  pan: { x: "Shift+drag", y: "Ctrl+drag", xy: "Right-drag" },
 };
 
 /** A trace's key in a chip: a line (with its dash) for continuous and digital, its point shape for samples. */
-function TraceKey(p: { kind: TraceKind; style: TraceStyle; colour: string }) {
-  if (p.kind === "samples") return <span className="plot-key-glyph" style={{ color: p.colour }} aria-hidden>{MARKER_GLYPH[p.style.marker ?? "dot"]}</span>;
+function TraceKey(p: { kind: TraceKind; style: TraceStyle; colour: string; /** Samples drawn as a line (looksDigital). */ line?: boolean }) {
+  if (p.kind === "samples" && !(p.line && !p.style.marker && !p.style.join)) return <span className="plot-key-glyph" style={{ color: p.colour }} aria-hidden>{MARKER_GLYPH[p.style.marker ?? "dot"]}</span>;
   return <i style={{ background: p.style.dash && p.style.dash !== "solid" ? `repeating-linear-gradient(90deg, ${p.colour} 0 4px, transparent 4px 7px)` : p.colour }} />;
 }
 
@@ -1379,6 +1402,8 @@ function Strip(s: StripProps) {
         const kind = traceKind(t);
         const common = { label: label(s.nameOf(n), t.unit), scale: keyOf(n), stroke: s.colourOf(n), width: st.width ?? 1.5, dash: DASH_PX[st.dash ?? "solid"]!, show: st.visible !== false, spanGaps: true, value: (_u: uPlot, v: number | null) => (v === null ? "—" : isDigital(t) ? (v === 1 ? "1" : v === 0 ? "0" : "X / Z") : `${siFormat(v)}${t.unit ?? ""}`) };
         if (kind === "samples") {
+          // Obviously digital: a solid line, no dots, until the person picks a point or a join.
+          if (!st.join && !st.marker && looksDigital(t.x ?? data.x.values, t.y)) return { ...common, points: { show: false } };
           const join: Join = st.join ?? "none";
           const marker: Marker = st.marker ?? "dot";
           const size = st.markerSize ?? 5;
@@ -2067,7 +2092,7 @@ function OffsetCard(p: { source: PlotSource; unit: string; onSet(v: number): voi
 
 // ---------- The style card (D0501): one at a time, from a colour square; what it offers follows the kind of trace ----------
 
-function StyleCard(p: { signal: string; title: string; kind: TraceKind; at: { x: number; y: number }; style: TraceStyle; colour: string; onStyle(s: TraceStyle): void; onClose(): void }) {
+function StyleCard(p: { /** Samples drawn as a line by default (looksDigital). */ line?: boolean; signal: string; title: string; kind: TraceKind; at: { x: number; y: number }; style: TraceStyle; colour: string; onStyle(s: TraceStyle): void; onClose(): void }) {
   const ref = useRef<HTMLDivElement>(null);
   useDismiss(ref, p.onClose);
   const s = p.style;
@@ -2090,7 +2115,7 @@ function StyleCard(p: { signal: string; title: string; kind: TraceKind; at: { x:
         <>
           <div className="plot-opts" role="group" aria-label="Point"><span className="muted">Point</span>{(Object.keys(MARKER_GLYPH) as Marker[]).map((m) => opt((s.marker ?? "dot") === m, MARKER_GLYPH[m], `Point ${m}`, () => p.onStyle({ marker: m })))}</div>
           <div className="plot-opts" role="group" aria-label="Size"><span className="muted">Size</span>{SIZES.map(([w, px]) => opt((s.markerSize ?? 5) === px, w, `Size ${w}`, () => p.onStyle({ markerSize: px })))}</div>
-          <div className="plot-opts" role="group" aria-label="Join"><span className="muted">Join</span>{(["none", "line", "steps"] as Join[]).map((j) => opt((s.join ?? "none") === j, j, `Join ${j}`, () => p.onStyle({ join: j })))}</div>
+          <div className="plot-opts" role="group" aria-label="Join"><span className="muted">Join</span>{(["none", "line", "steps"] as Join[]).map((j) => opt((s.join ?? (p.line && !s.marker ? "line" : "none")) === j, j, `Join ${j}`, () => p.onStyle({ join: j })))}</div>
         </>
       )}
       {p.kind === "steps" && <div className="plot-opts" role="group" aria-label="Width"><span className="muted">Width</span>{[1, 2, 3].map((w) => opt(Math.round(width) === w, String(w), `Width ${w}`, () => p.onStyle({ width: w })))}</div>}
@@ -2122,6 +2147,7 @@ function PlotEmpty(p: { onSwitch?: ((req: OpenTab) => void) | undefined }) {
       <div className="wb-bar plot-bar">
         <strong className="plot-title muted">Nothing plotted yet</strong>
         <span className="plot-grow" />
+        <button className="chip" onClick={() => pick({ tab: "plot", title: "Plot: live run", follow: true })} title="The program running with this cell's circuit, as it runs">Live run</button>
         <button className="chip" onClick={() => setOpen(true)} title="Open a run, a CSV or an ngspice raw file">Open…</button>
       </div>
       <div className="wb-body plot-empty-body">

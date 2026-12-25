@@ -28,6 +28,7 @@ export const METHOD_ACCESS = {
 
   // Cells.
   "cells.list": "viewer", "cell.items": "viewer", "cell.pages": "viewer", "cell.outline": "viewer", "cell.views": "viewer", "cell.symbol": "viewer", "cell.table": "viewer", "cell.configUses": "viewer", "cell.open": "viewer", "projects.list": "viewer",
+  "examples.list": "viewer", "examples.add": "editor",
   "cell.create": "editor", "cell.updateParts": "editor", "cell.saveSymbol": "editor", "cell.removeSymbol": "editor", "cell.setRow": "editor", "cell.removeRow": "editor", "cell.exportNetlist": "editor", "cell.export": "editor", "cell.exportPdf": "editor",
   "cell.importNetlist": "editor", // its text; a path is the owner's (GUARDS)
   "cell.importProject": "owner", "cell.importAltium": "owner", "cell.importPads": "owner", "cell.importOrcad": "owner", "cell.reimport": "owner", "cell.setLinked": "owner", "cell.move": "owner",
@@ -96,8 +97,14 @@ export const METHOD_ACCESS = {
   "fab.jlc": "editor",
 
   // Simulations. A deck line that reaches the shell or files is refused for non-owners (sim/handlers.ts, dispatch).
-  "sim.status": "viewer", "sim.files": "viewer", "sim.part": "viewer", "sim.setup.get": "viewer", "sim.runs.list": "viewer", "sim.runs.get": "viewer", "sim.runs.changes": "viewer", "sim.runs.asRan": "viewer", "sim.testbench.list": "viewer", "sim.model.list": "viewer", "sim.model.entries": "viewer",
-  "sim.netlist": "editor", "sim.circuit": "editor", "sim.run": "editor", "sim.setup.write": "editor", "sim.setup.edit": "editor", "sim.setup.undo": "editor", "sim.setup.run": "editor", "sim.runs.resume": "editor", "sim.runs.stop": "editor", "sim.runs.reevaluate": "editor", "sim.runs.name": "editor", "sim.testbench.create": "editor",
+  "sim.status": "viewer", "sim.files": "viewer", "sim.part": "viewer", "sim.firmware.serial": "viewer", "sim.setup.get": "viewer", "sim.runs.list": "viewer", "sim.runs.get": "viewer", "sim.runs.changes": "viewer", "sim.runs.asRan": "viewer", "sim.testbench.list": "viewer", "sim.model.list": "viewer", "sim.model.entries": "viewer",
+  "sim.firmware.set": "editor", "sim.netlist": "editor", "sim.circuit": "editor", "sim.run": "editor", "sim.setup.write": "editor", "sim.setup.edit": "editor", "sim.setup.undo": "editor", "sim.setup.run": "editor", "sim.runs.resume": "editor", "sim.runs.stop": "editor", "sim.runs.reevaluate": "editor", "sim.runs.name": "editor", "sim.testbench.create": "editor",
+  // Programs of a cell and their live run (batch 45, core live-run.ts). Building runs a compiler on this computer: the owner's.
+  "code.list": "viewer", "code.read": "viewer", "live.state": "viewer", "live.traces": "viewer", "wiring.get": "viewer", "wiring.write": "editor",
+  "code.write": "editor", "code.breaks": "editor", "live.start": "editor", "live.do": "editor", "live.input": "editor", "live.detail": "editor",
+  "code.build": "owner",
+  // A part's Verilog is a program that runs on this computer (D0527): the owner's, from its file to the yes.
+  "sim.verilog.set": "owner", "sim.verilog.check": "owner", "sim.verilog.approve": "owner",
   "sim.runs.restore": "owner", "sim.runs.remove": "owner", "sim.runs.clean": "owner",
   "sim.model.link": "owner", "sim.model.write": "owner", "sim.model.validate": "owner", "sim.model.review": "owner", "sim.model.default": "owner", "sim.model.fit": "owner",
 
@@ -126,7 +133,7 @@ export const EVENT_ACCESS = {
   opened: "viewer", txn: "viewer", presence: "viewer", selection: "viewer", people: "viewer", pointer: "viewer", movedAfterYou: "viewer", files: "viewer", kbChanged: "viewer", kbInk: "viewer", drc: "viewer", prefs: "viewer", view: "viewer", play: "viewer", steps: "viewer", tab: "viewer", local: "viewer", openFile: "viewer", explode: "viewer", plot: "viewer", board: "viewer", plotBig: "viewer",
   simModels: "viewer", libraries: "viewer", masks: "viewer", units: "viewer", diagnosis: "viewer", faults: "viewer", answers: "viewer", unit: "viewer", features: "viewer", datasheets: "viewer", partsPolicy: "viewer", models3d: "viewer", layout: "viewer", layoutMeasure: "viewer", deleted: "viewer",
   jobs: "editor",
-  labPending: "owner", lab: "owner", labConsole: "owner", labSupply: "owner", labTerminal: "owner", chat: "owner", sessionMap: "owner", sessionActivity: "owner", featuresPending: "owner", deleteProposals: "owner", sharedLibrary: "owner",
+  labPending: "owner", lab: "owner", labConsole: "owner", labSupply: "owner", labTerminal: "owner", chat: "owner", sessionMap: "owner", sessionActivity: "owner", featuresPending: "owner", deleteProposals: "owner", code: "viewer", live: "viewer", sharedLibrary: "owner",
 } as const satisfies Record<keyof Events, MethodAccess>;
 
 const refuse = (what: string): never => {
@@ -180,6 +187,10 @@ export const GUARDS: Partial<Record<keyof Methods, (params: P, c: GuardContext) 
   "layout.fab.write": without("dir", "Choosing the folder"),
   "cell.views": (p, c) => readable({ root: "kb", path: p["dir"] }, c),
   "sim.run": (p) => checkDeck(p["text"]),
+  // A .hex is copied from the knowledge base into the cell: only from where they may read (D0526).
+  "sim.firmware.set": (p, c) => {
+    if (p["path"] !== undefined) readable({ root: "kb", path: p["path"] }, c);
+  },
   "footprint.model": (p) => {
     // Only where KiCad's models and the design's own are, never a path of the server's disk.
     const path = String(p["path"]);

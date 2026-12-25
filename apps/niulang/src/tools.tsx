@@ -17,7 +17,7 @@
  * The tool's own row (its number box) sits between the view and the strip; it is the tool's input, not a panel.
  */
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
-import { type CommandDef, drawMode, KeyStrip, registerCommands, setLookOnlyStrips, setSituation, typingIn, useDrawing } from "@qixi/workbench";
+import { type CommandDef, drawMode, KeyStrip, lazyPanel, registerCommands, setLookOnlyStrips, setSituation, typingIn, useDrawing } from "@qixi/workbench";
 import { type BodyAnswer, DIRECT_TITLES, type EdgePick, type FaceOp, type KeptMeasurement, type MeasureAt, type Measurement, type MeasureTarget, measureOne, measureThree, measureTwo, mm, sizeOf, type Vec3 } from "@niulang/core";
 import { askInChat, CardShell } from "./cards.tsx";
 import { useKeymap } from "./keys.tsx";
@@ -25,11 +25,16 @@ import { useFeatureCall } from "./features-panel.tsx";
 import { cancelFeatureForm, FeatureForm, featureFormCommands, featureFormState, FORM_WORDS, meshPicked, pickWanted, startFeatureForm, takePick, useFeatureForms } from "./feature-tools.tsx";
 import { cancelMoreForm, explodeLabel, MORE_WORDS, moreCommands, MoreForm, useMoreForms, cancelSurfaceForm, pickedSurface, SURFACE_WORDS, surfaceCommands, SurfaceForm, useSurfaceForms, cancelSheetForm, SHEET_WORDS, sheetCommands, SheetForm, useSheetForms } from "./forms.tsx";
 import { useNiulang } from "./state.tsx";
+import { strengthCommand, useStrength } from "./strength-open.tsx";
 import { cancelExactForm, exactCommand, ExactForm, useExactForm } from "./exact-form.tsx";
 import { cancelToleranceForm, toleranceCommand, ToleranceForm, useToleranceForm } from "./tolerance-form.tsx";
 import { useValue } from "./view-stores.ts";
 import { reviewLabel, useLens } from "./review-lens.tsx";
 import type { DimSpec, EdgeMark, Hit } from "./viewer.ts";
+import { runMakeCheck } from "./make-open.ts";
+
+/** Its code loads when it first opens; it then stays, as what is typed in it does. */
+const StrengthForm = lazyPanel(() => import("./strength-form.tsx"), "StrengthForm", null);
 
 // ── The tool store (one per page: the main window and its pop-outs share it) ─────────────────────────
 
@@ -417,6 +422,7 @@ export function useViewCommands(): string {
       direct("rotate", "rotateFaces", k("rotateFaces"), "Rotate"),
       toleranceCommand(S, k("tolerance"), leaveForms),
       exactCommand(S, leaveForms),
+      strengthCommand(S),
       { id: "view.deleteFaces", title: "Delete the picked faces and heal the hole", short: "Delete face", where: "3D view", kind: "build", words: ["remove", "heal"], ...(k("deleteSelected") ? { key: k("deleteSelected") } : {}), strip: ["niulang.picked"], disabled: noFaces, run: () => runDeleteFaces(S()) },
       { id: "view.fillet", title: "Fillet: click edges (or a face: every edge around it), type the radius, Enter", short: "Fillet", where: "3D view", kind: "build", words: ["round", "blend", "radius"], ...(k("fillet") ? { key: k("fillet") } : {}), strip: ["niulang.picked", "niulang.edges"], disabled: noPart, active: () => st.tool?.kind === "edges" && st.tool.feature === "fillet", run: () => startEdges(S(), "fillet") },
       { id: "view.chamfer", title: "Chamfer: click edges (or a face: every edge around it), type the size, Enter", short: "Chamfer", where: "3D view", kind: "build", words: ["bevel"], ...(k("chamfer") ? { key: k("chamfer") } : {}), strip: ["niulang.picked", "niulang.edges"], disabled: noPart, active: () => st.tool?.kind === "edges" && st.tool.feature === "chamfer", run: () => startEdges(S(), "chamfer") },
@@ -424,6 +430,8 @@ export function useViewCommands(): string {
       { id: "view.play", title: "Play / pause the driven joint (the Drive row above; the first joint if none is picked)", short: "Play", where: "3D view", kind: "view", words: ["drive", "animate", "motion", "joint"], ...(k("play") ? { key: k("play") } : {}), strip: ["niulang.assembly"], disabled: () => (S().model?.kind !== "assembly" ? "Assemblies only" : S().drive.choices.length ? false : "Nothing to drive yet: mate the parts first"), active: () => S().drive.playing, run: () => void S().drive.play() },
       // Check clashes (Niulang D0090, key D0118): the answer goes on the card and the 3D view (problems() in cards.tsx) and Details' Clashes.
       { id: "view.clash", title: "Check clashes: where the parts overlap now (touching is not a clash)", short: "Clashes", where: "3D view", kind: "view", words: ["clash", "interference", "overlap", "collision"], ...(k("clash") ? { key: k("clash") } : {}), disabled: () => (S().model?.kind === "assembly" ? false : "Assemblies only"), run: () => { const s = S(), asm = s.model?.id; if (s.model?.kind === "assembly" && asm) void s.run("Checking clashes…", async () => s.setClash(await s.call("clash.check", { assembly: asm }))); } },
+      // Can it be made? (Niulang 0250): the answer is on the part's card (click its name over the features) and lit in 3D.
+      { id: "view.make", title: "Can it be made? Check the part for 3D printing or CNC milling, as its card says", short: "Can it be made", where: "3D view", kind: "view", words: ["printing", "milling", "cnc", "manufacture", "dfm", "overhang", "thin wall"], disabled: () => (S().model?.kind === "item" ? false : "Parts only"), run: () => { const s = S(); if (s.model?.kind === "item") { s.setFeature(undefined); s.setCard({ kind: "item" }); runMakeCheck(s); } } },
       // A mate proposal on an assembly (Niulang D0041; was the assembly's own strip in mates-panel.tsx).
       { id: "view.mateKeep", title: "Keep the proposed mate", short: "Keep", where: "3D view", ...(k("keepProposal") ? { key: k("keepProposal") } : {}), strip: ["niulang.mate"], run: () => void S().mate.keep() },
       { id: "view.mateDrop", title: "Drop the proposed mate", short: "Drop", where: "3D view", ...(k("dropProposal") ? { key: k("dropProposal") } : {}), strip: ["niulang.mate"], run: () => void S().mate.drop() },
@@ -484,6 +492,9 @@ export function ViewTools() {
   const situation = useViewCommands();
   useToolView();
   const go = useFeatureCall();
+  // Opened once, the strength rows stay mounted (they draw nothing while closed): what was typed is still there.
+  const strengthOpened = useRef(false);
+  if (useStrength()) strengthOpened.current = true;
   const box = useRef<HTMLInputElement>(null);
   const ffl = useFeatureForms();
   const mfl = useMoreForms();
@@ -579,7 +590,7 @@ export function ViewTools() {
   return (
     <>
       {tool && tool.kind !== "measure" && (
-        <div className="nl-tool-row" data-testid="tool-row" role="group" aria-label="The tool's numbers">
+        <div className="nl-tool-row" data-testid="tool-row" data-picks role="group" aria-label="The tool's numbers">
           {tool.kind === "edges" && (
             <>
               <span className="nl-small">{t.picks.length ? `${tool.feature === "fillet" ? "Fillet" : "Chamfer"} ${t.picks.length === 1 ? t.picks[0]!.words : `${t.picks.length} picks`}:` : "Click edges, or a face for every edge around it."}</span>
@@ -608,6 +619,7 @@ export function ViewTools() {
           )}
         </div>
       )}
+      {s.slot.front && strengthOpened.current && <StrengthForm />}
       <ToleranceForm />
       <ExactForm />
       <FeatureForm />

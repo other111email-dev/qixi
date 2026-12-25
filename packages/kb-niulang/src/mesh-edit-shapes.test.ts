@@ -7,7 +7,7 @@ import type { Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { type NiulangSessionMethods, rectangleSketch } from "@niulang/core";
+import { FEATURE_SCHEMA_VERSION, type NiulangSessionMethods, rectangleSketch } from "@niulang/core";
 import { serverEngine } from "@niulang/engine";
 import { type Actor, connectSession, type Methods } from "@zhinu/core";
 import { serve } from "@zhinu/server";
@@ -286,6 +286,16 @@ describe("a mesh cut into and added to: shapes and histories", () => {
     expect((most - before) / 1e6).toBeLessThan(1500);
   }, 240_000);
 
+  it("an open scan of 229 440 triangles: mended; what else is asked says to make it fewer first (batch 44 M, Niulang 0253)", async () => {
+    const n = 240, tris: Tri[] = [], P = (i: number, j: number): V => { const a = (Math.PI * i) / n, b = (Math.PI * (j % (2 * n))) / n; return i === 0 ? [0, 0, 30] : i === n ? [0, 0, -30] : [30 * Math.sin(a) * Math.cos(b), 30 * Math.sin(a) * Math.sin(b), 30 * Math.cos(a)]; };
+    for (let i = 0; i < n; i++) for (let j = 0; j < 2 * n; j++) { if (i) tris.push([P(i, j), P(i + 1, j), P(i, j + 1)]); if (i < n - 1) tris.push([P(i, j + 1), P(i + 1, j), P(i + 1, j + 1)]); }
+    const p = await bring("Open ball", stl(tris.slice(1))), pocket = () => add(p, { feature: "pocket", sketch: rect([-5, -5], 10, 10, at(0)), type: "through-all" });
+    const direct = (o: Record<string, unknown>) => s.call("niulang.direct", { body: p.body, ...o } as never) as Promise<Awaited<ReturnType<typeof add>>>;
+    await expect(pocket()).rejects.toThrow(/isn't closed/);
+    expect(last(await direct({ op: "mend-body", hole: 5 })).status).toBe("ok");
+    await expect(pocket()).rejects.toThrow(/229440 triangles; the most .* Make them fewer first/);
+  }, 240_000);
+
   it("two people at once: both edits are in, one after the other", async () => {
     const p = await bring("Shared", stl(plate())), eve = await connect({ kind: "human", id: "Eve" });
     try {
@@ -306,10 +316,10 @@ describe("a mesh cut into and added to: shapes and histories", () => {
     const a = await add(p, { feature: "pocket", sketch: rect([5, 5], 10, 6), length: 2 });
     const x = await s.call("niulang.pad", { item: "older", itemTitle: "Older", sketch: rect([0, 0], 10, 10, at(0)), length: 5 } as never);
     // The exact part's files as v16 wrote them: nothing but the number differs.
-    const files = readdirSync(dir, { recursive: true, encoding: "utf8" }).filter((f) => /older/.test(f) && /\.jsonl?$/.test(f) && !/derived|local/.test(f) && readFileSync(join(dir, f), "utf8").includes('"schemaVersion":19'));
+    const files = readdirSync(dir, { recursive: true, encoding: "utf8" }).filter((f) => /older/.test(f) && /\.jsonl?$/.test(f) && !/derived|local/.test(f) && readFileSync(join(dir, f), "utf8").includes(`"schemaVersion":${FEATURE_SCHEMA_VERSION}`));
     expect(files.length).toBeGreaterThan(0);
     s.close(); http.close();
-    const old = files.map((f) => { const t = readFileSync(join(dir, f), "utf8").replaceAll('"schemaVersion":19', '"schemaVersion":16'); writeFileSync(join(dir, f), t); return t; });
+    const old = files.map((f) => { const t = readFileSync(join(dir, f), "utf8").replaceAll(`"schemaVersion":${FEATURE_SCHEMA_VERSION}`, '"schemaVersion":16'); writeFileSync(join(dir, f), t); return t; });
     rmSync(join(dir, a.step));
     http = await serve(0, {}, { workspace: dir, addons: [niulangAddon()] });
     s = await connect(ben);

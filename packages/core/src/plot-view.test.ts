@@ -113,8 +113,8 @@ describe("zoom and pan bindings", () => {
     expect(gestureAxes(m.wheel, { zoom: "xy", pan: "x" })).toEqual({ kind: "zoom", axes: "xy" });
     expect(gestureAxes(m.ctrlWheel, { zoom: "x", pan: "x" })).toEqual({ kind: "zoom", axes: "y" });
     // D0501: a drag pans along the pan lock, right-drag box-zooms along the zoom lock.
-    expect(gestureAxes(m.leftDrag, { zoom: "y", pan: "x" })).toEqual({ kind: "pan", axes: "x" });
-    expect(gestureAxes(m.rightDrag, { zoom: "x", pan: "xy" })).toEqual({ kind: "box", axes: "x" });
+    expect(gestureAxes(m.rightDrag, { zoom: "y", pan: "x" })).toEqual({ kind: "pan", axes: "x" });
+    expect(gestureAxes(m.leftDrag, { zoom: "x", pan: "xy" })).toEqual({ kind: "box", axes: "x" });
     const mine = resolvePlotMouse(checkPlotMouse({ wheel: "zoomY", leftDrag: "panXY" }));
     expect(mine.wheel).toBe("zoomY");
     expect(mine.ctrlWheel).toBe("zoomY");

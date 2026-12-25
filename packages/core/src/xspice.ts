@@ -141,7 +141,7 @@ export const XSPICE_MODELS: Record<string, XModel> = {
 
 /** Built-in code models that reach outside ngspice: refused everywhere (D0510). */
 export const XSPICE_REFUSED: Record<string, string> = {
-  d_cosim: "d_cosim loads a shared library (co-simulation): not allowed (Verilog co-simulation isn't built yet)",
+  d_cosim: "d_cosim loads a shared library (co-simulation): not allowed here (to run Verilog, give a part its file: Model on the part's card, or set_verilog)",
   d_process: "d_process starts an outside program: not allowed",
 };
 

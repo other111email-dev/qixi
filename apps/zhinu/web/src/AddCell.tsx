@@ -14,8 +14,9 @@ import { AddCellForm, ChipChoice, FormField } from "@qixi/workbench";
 import { cellFolderName, projectOfCell, type ProjectInfo } from "@zhinu/core";
 import { type KeyboardEvent, useEffect, useMemo, useRef, useState } from "react";
 import { type NewCellAsk, useZhinu } from "./context.tsx";
+import { useExamples } from "./examples.ts";
 
-type Way = NonNullable<NewCellAsk["way"]>;
+type Way = NonNullable<NewCellAsk["way"]> | "example";
 type Kind = "pcb" | "ic" | "package";
 const NEW_PROJECT = "__new__";
 const OWN_PROJECT = "";
@@ -41,6 +42,9 @@ export function AddCell() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
   const file = useRef<HTMLInputElement>(null);
+  const examples = useExamples();
+  const [example, setExample] = useState<string>();
+  const picked = examples.list.find((x) => x.id === example) ?? examples.list[0];
   // A modal dialog (review 4): focus inside on every way (the first field, else the primary button), Esc and Tab kept
   // inside, the focus back where it was when the form closes.
   const box = useRef<HTMLDivElement>(null);
@@ -116,6 +120,11 @@ export function AddCell() {
 
   const submit = () => {
     if (way === "new") return void create();
+    if (way === "example") {
+      if (!picked) return;
+      setBusy(true);
+      return void examples.add(picked.id).then((failed) => (failed ? (setError(failed), setBusy(false)) : close()));
+    }
     // A KiCad file without the server: one from this device, opened here (the form closes once it's chosen).
     if (way === "kicad" && !live) return file.current?.click();
     // Import, and a KiCad file with the server: the import wizard (D0054), which reads .kicad_sch too.
@@ -127,14 +136,15 @@ export function AddCell() {
     { id: "new", label: "New", title: "A new, empty cell" },
     { id: "import", label: "Import from another tool", title: "Altium, OrCAD, PADS, CADSTAR, Allegro, Virtuoso: schematics or netlists" },
     { id: "kicad", label: "Open a KiCad file", title: "A .kicad_sch, read into a cell of its own" },
+    ...(examples.list.length ? [{ id: "example", label: "Example", title: "A finished cell that comes with Qixi, copied into your knowledge base" }] : []),
   ];
-  const note = !live ? "Opens here, in this browser" : ask.open ? "Opens in this window and joins the Workspace" : "Joins the Workspace: click it there to open it";
+  const note = way === "example" ? "Copied into your knowledge base, and opened" : !live ? "Opens here, in this browser" : ask.open ? "Opens in this window and joins the Workspace" : "Joins the Workspace: click it there to open it";
   return (
     <>
       <div className="help-back add-cell-back" onClick={close}>
       <div ref={box} role="dialog" aria-modal="true" aria-label="Add a cell" tabIndex={-1} className="add-cell-dialog" onKeyDown={keys} onClick={(e) => e.stopPropagation()}>
       <AddCellForm ways={ways} way={way} onWay={(w) => setWay(w as Way)} note={note}
-        submitLabel={way === "new" ? "Create" : way === "import" ? "Choose files…" : "Choose a file…"}
+        submitLabel={way === "new" ? "Create" : way === "example" ? (picked?.cell ? "Open" : "Add and open") : way === "import" ? "Choose files…" : "Choose a file…"}
         canSubmit={way === "new" ? canNew : true} busy={busy} error={error} onSubmit={submit} onCancel={close}>
         {way === "new" && (
           <>
@@ -165,6 +175,12 @@ export function AddCell() {
               { id: "sketch", label: "A sketch on a whiteboard…", title: "Not built yet: make it blank and ask the chat to build it from a whiteboard", disabled: true },
             ]} /></FormField>
             {name.trim() && <span className="add-cell-path">Saved as {where}</span>}
+          </>
+        )}
+        {way === "example" && picked && (
+          <>
+            <FormField label="Example"><ChipChoice<string> label="Example" value={picked.id} onChange={setExample} options={examples.list.map((x) => ({ id: x.id, label: x.title, title: x.text }))} /></FormField>
+            <p className="muted">{picked.text}</p>
           </>
         )}
         {way === "import" && (

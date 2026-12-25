@@ -1,7 +1,8 @@
 /**
  * Make exact (batch 43 m2, Niulang 0248): an exact body from a mesh, from the mesh's right-click menu or find a command.
  * One row in the tool's place: how close the exact shape is, with the shape itself drawn in the mesh's place, before
- * anything is kept. A mesh that can't be made exact says why, with the areas that weren't recognised coloured on it.
+ * anything is kept. Areas that aren't recognised stay as triangles (Niulang 0256): their share is said and they are coloured
+ * before it is kept. A mesh that can't be made exact says why, with the areas that weren't recognised coloured on it.
  * Goes through `body.exact` (the agent's niulang_make_exact); `try` keeps nothing.
  */
 import { useEffect, useRef, useSyncExternalStore } from "react";
@@ -40,9 +41,18 @@ function meshOf(s: S, key?: string): { key: string; id: string; title: string } 
 
 const mm = (x: number | undefined) => (x === undefined ? "?" : x < 0.0005 ? "under 0.001" : String(+x.toPrecision(2)));
 /** The row's few words; the whole answer is its tooltip. */
-const short = (a: ExactAnswer) => `${a.text.split(". ")[0]}. At most ${mm(a.max)} mm from the mesh, ${mm(a.usual)} mm typically.${a.careful ? ` ${a.careful}` : " Sizes stay as measured."}`;
+const share = (x: number) => (x < 0.01 ? "under 1 %" : `${Math.round(100 * x)} %`);
+/** What isn't recognised, before anything else: the person decides on it. */
+const keptShort = (a: ExactAnswer) => (a.kept ? ` ${share(a.kept.share)} of the surface isn't exact: it stays as ${a.kept.triangles} flat triangle${a.kept.triangles === 1 ? "" : "s"}, marked on the part.` : "");
+const short = (a: ExactAnswer) => `${a.text.split(". ")[0]}.${keptShort(a)} At most ${mm(a.max)} mm from the mesh, ${mm(a.usual)} mm typically.${a.careful ? ` ${a.careful}` : " Sizes stay as measured."}`;
 
-const shapeOf = (a: ExactAnswer): OcctResult => ({ success: true, root: { name: "", meshes: [0], children: [] }, meshes: [{ name: "", attributes: { position: { array: a.mesh!.position }, ...(a.mesh!.normal ? { normal: { array: a.mesh!.normal } } : {}) }, index: { array: a.mesh!.index }, brep_faces: [] }] }) as unknown as OcctResult;
+/** The shape to look at, its kept triangles in the warning colour. */
+function shapeOf(a: ExactAnswer): OcctResult {
+  const m = a.mesh!, on = new Set(a.keptFaces);
+  const part = (faces: { first: number; last: number }[], tone?: "warn") => ({ name: "", attributes: { position: { array: m.position }, ...(m.normal ? { normal: { array: m.normal } } : {}) }, index: { array: faces.length === m.faces.length ? m.index : faces.flatMap((f) => m.index.slice(3 * f.first, 3 * f.last + 3)) }, brep_faces: [], ...(tone ? { tone } : {}) });
+  const meshes = on.size ? [part(m.faces.filter((_, i) => !on.has(i))), part(m.faces.filter((_, i) => on.has(i)), "warn")] : [part(m.faces)];
+  return { success: true, root: { name: "", meshes: meshes.map((_, i) => i), children: [] }, meshes } as unknown as OcctResult;
+}
 
 function attempt(s: S): void {
   const f = st.form;
@@ -79,7 +89,7 @@ export function exactCommand(S: () => S, before: () => void): CommandDef {
 }
 
 /** The mesh's areas that weren't recognised, for the 3D view. */
-export const exactHighlights = (f: Form | undefined): Highlight[] => (f?.answer?.areas ? [{ body: f.key, faces: f.answer.areas.faces, tone: "fail" }] : []);
+export const exactHighlights = (f: Form | undefined): Highlight[] => (f?.answer?.areas ? [{ body: f.key, faces: f.answer.areas.faces, tone: f.answer.ok ? "warn" : "fail" }] : []);
 
 export function ExactForm() {
   const s = useNiulang(), f = useExactForm(), go = useFeatureCall();

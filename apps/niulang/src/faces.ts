@@ -58,7 +58,14 @@ export function refFaces(refs: NamedRef[], faces: FaceInfo[]): Map<string, numbe
   const out = new Map<string, number[]>();
   for (const r of refs) {
     if (r.lost) { out.set(r.id, []); continue; }
-    out.set(r.id, faces.filter((f) => r.faces.some((fp) => sameFace(fp, f))).map((f) => f.index));
+    const on = new Set<number>();
+    for (const fp of r.faces) {
+      const hits = faces.filter((f) => sameFace(fp, f));
+      // Two bars of a frame meet face to face (Niulang 0254): the same place and size, facing each other. The one that looks the ref's way is it.
+      const n = fp.normal, way = n && hits.length > 1 ? hits.filter((f) => dot(n, f.normal) > 0) : [];
+      for (const f of way.length ? way : hits) on.add(f.index);
+    }
+    out.set(r.id, faces.filter((f) => on.has(f.index)).map((f) => f.index));
   }
   return out;
 }

@@ -1,0 +1,83 @@
+/** Examples (Q0062) through the command API: added whole, once, and never over what a person changed. */
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import type { AddressInfo } from "node:net";
+import { homedir, tmpdir } from "node:os";
+import { join } from "node:path";
+import { type Actor, type CodeJson, connectSession, FIRMWARE_FIELD, runErc } from "@zhinu/core";
+import { importKicadSchematic } from "@zhinu/kicad-io";
+import { afterAll, beforeAll, expect, it } from "vitest";
+import { serve } from "./index.ts";
+
+const tmp = [mkdtempSync(join(tmpdir(), "zhinu-ws-")), mkdtempSync(join(tmpdir(), "zhinu-cfg-")), mkdtempSync(join(tmpdir(), "zhinu-cache-"))];
+const WS = tmp[0]!;
+process.env.ZHINU_KB = WS;
+process.env.ZHINU_CONFIG_DIR = tmp[1];
+process.env.ZHINU_CACHE_DIR = tmp[2];
+process.env.ZHINU_FEATURES = "core";
+process.env.ARDUINO_PACKAGES = join(WS, "none"); // no Arduino core here
+const FIXTURES = join(import.meta.dirname, "../../../fixtures");
+const ben: Actor = { kind: "human", id: "Ben" };
+
+let url = "";
+let close: () => void;
+beforeAll(async () => {
+  // No test designs and no demos: an installed copy.
+  const http = await serve(0, {});
+  url = `ws://127.0.0.1:${(http.address() as AddressInfo).port}/rpc`;
+  close = () => http.close();
+});
+afterAll(() => {
+  close();
+  for (const d of tmp) rmSync(d, { recursive: true, force: true });
+});
+
+it("the knob dimmer is added whole, opens, and a second time gives back the same cell with the person's changes", { timeout: 60_000 }, async () => {
+  const s = await connectSession(url, ben, WebSocket as never);
+  try {
+    expect((await s.call("examples.list", {})).examples).toMatchObject([{ id: "knob-dimmer", title: "Knob dimmer", from: "fixture/knob_dimmer" }]);
+    const r = await s.call("examples.add", { id: "knob-dimmer" });
+    expect(r).toEqual({ designId: "my/knob-dimmer", made: true });
+    const cell = join(WS, "projects/knob-dimmer/knob-dimmer");
+    const at = (p: string) => join(cell, p);
+    expect(readFileSync(at("README.md"), "utf8")).toMatch(/example: knob-dimmer[\s\S]*A knob dims an LED/);
+
+    // The program, with the part it runs on.
+    expect(readFileSync(at("views/code/knob-dimmer/knob-dimmer.ino"), "utf8")).toBe(readFileSync(join(FIXTURES, "firmware/knob-dimmer.ino"), "utf8"));
+    const code = JSON.parse(readFileSync(at("views/code/knob-dimmer/code.json"), "utf8")) as CodeJson;
+    expect(code).toMatchObject({ schemaVersion: 1, target: "uno", main: "knob-dimmer.ino" });
+    expect(existsSync(at("views/simulation/firmware/knob-dimmer.hex"))).toBe(true);
+
+    // It opens from the knowledge base alone, and the firmware is on A1.
+    await s.call("cell.open", { id: r.designId });
+    const p = (await s.call("state.get", {}))!.project;
+    const a1 = Object.values(p.sheets).flatMap((d) => d.symbols).find((x) => x.annotations[0]?.reference === "A1")!;
+    expect(a1.uuid).toBe(code.part);
+    expect(a1.fields[FIRMWARE_FIELD]).toBe("knob-dimmer.hex");
+    expect((await s.call("sim.part", { symbol: a1.uuid })).firmware).toMatchObject({ file: "knob-dimmer.hex" });
+    expect((await s.call("sim.part", { symbol: a1.uuid })).firmware!.error).toBeUndefined();
+
+    // It ships built: the build and the summary are of this source, and it runs with no compiler on the computer.
+    const prog = (await s.call("code.list", {})).programs[0]!;
+    expect(prog).toMatchObject({ name: "knob-dimmer", ref: "A1", buildState: "current" });
+    expect(prog.code.summary).toMatchObject({ sourceHash: prog.sourceHash, by: { kind: "agent" } });
+    expect(prog.pins.find((x) => x.pin === "D7")).toMatchObject({ verdict: "check" });
+    expect(readFileSync(at("views/simulation/firmware/knob-dimmer.hex"), "utf8")).toBe(readFileSync(at("views/code/knob-dimmer/build/knob-dimmer.hex"), "utf8"));
+    expect(readFileSync(at("views/code/knob-dimmer/build/knob-dimmer.elf"), "latin1")).not.toContain(homedir());
+    const live = await s.call("live.start", { program: "knob-dimmer", paused: true });
+    expect(live).toMatchObject({ status: "paused", at: { file: "knob-dimmer.ino" } });
+    await s.call("live.do", { do: "stop" });
+
+    writeFileSync(at("views/code/knob-dimmer/knob-dimmer.ino"), "// mine\n");
+    expect(await s.call("examples.add", { id: "knob-dimmer" })).toEqual({ designId: "my/knob-dimmer", made: false });
+    expect(readFileSync(at("views/code/knob-dimmer/knob-dimmer.ino"), "utf8")).toBe("// mine\n");
+    expect((await s.call("examples.list", {})).examples[0]!.cell).toBe("my/knob-dimmer");
+    await expect(s.call("examples.add", { id: "../firmware" })).rejects.toThrow(/No example/);
+  } finally {
+    s.close();
+  }
+});
+
+it("the knob dimmer's schematic is clean: ERC finds nothing in a person's first example", async () => {
+  const p = await importKicadSchematic("knob_dimmer.kicad_sch", async (f) => readFileSync(join(FIXTURES, "kicad/knob_dimmer", f), "utf8"));
+  expect(runErc(p).map((x) => x.message)).toEqual([]);
+});

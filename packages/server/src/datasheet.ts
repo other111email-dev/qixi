@@ -437,6 +437,8 @@ export interface DatasheetHost {
   workspace(): string | undefined;
   /** The open design's folder (created on demand), if a design is open. */
   designFolder(): string | undefined;
+  /** The same, only if it is there already: reading must never make a cell's folder (Q0062). */
+  folderIfAny(): string | undefined;
   /** A PDF tab's file id → bytes ("disk:design:x.pdf", "folder:<dir>:x.pdf"). */
   /** `actor`: who asks; a `folder:` file outside the knowledge base is the person's (batch 31 review of Q0017). */
   readFile(fileId: string, actor?: Actor): Uint8Array;
@@ -594,7 +596,7 @@ export function datasheetHandlers(host: DatasheetHost): DsHandlers {
       host.changed();
       return { proposal };
     },
-    "datasheet.symbol.list": () => ({ proposals: listProposals(host.designFolder()) }),
+    "datasheet.symbol.list": () => ({ proposals: listProposals(host.folderIfAny()) }),
     "datasheet.symbol.decide": ({ name, keep, note }, client) => {
       const r = decideSymbol(host.designFolder(), name, keep, client.actor, note);
       host.changed(r.proposal.mpn);
@@ -607,7 +609,7 @@ export function datasheetHandlers(host: DatasheetHost): DsHandlers {
       host.changed(mpn);
       return { proposal };
     },
-    "datasheet.footprint.list": () => ({ proposals: listFootprintProposals(host.designFolder()) }),
+    "datasheet.footprint.list": () => ({ proposals: listFootprintProposals(host.folderIfAny()) }),
     "datasheet.footprint.crossCheck": ({ name, others, tolerance }) => {
       const policy = readPartsPolicy(host.workspace()).policy;
       return { proposal: recheckFootprint(host.designFolder(), name, others ?? [], policy.footprint.crossCheck, tolerance) };
@@ -618,7 +620,7 @@ export function datasheetHandlers(host: DatasheetHost): DsHandlers {
       return r;
     },
     "datasheet.derived": ({ mpn }) => {
-      const items = derivedItems(host.designFolder(), loadDatasheets(host.workspace()), listProposals(host.designFolder()));
+      const items = derivedItems(host.folderIfAny(), loadDatasheets(host.workspace()), listProposals(host.folderIfAny()));
       return { items: mpn ? items.filter((i) => i.mpn.toLowerCase() === mpn.toLowerCase()) : items };
     },
     "partsPolicy.get": () => readPartsPolicy(host.workspace()),

@@ -10,7 +10,7 @@ import type { ExactJob, ExactReply } from "./mesh-exact.ts";
 let reply: ExactReply;
 try {
   const j = workerData as ExactJob;
-  reply = j.kind === "shape" ? { ok: true, result: exactShape(j.body) } : { ok: true, result: (await import("@niulang/core")).betweenSurfaces(j.a, j.b, j.spacing) };
+  reply = j.kind === "shape" ? { ok: true, result: exactShape(j.body, j.straight ? { straight: true } : {}) } : { ok: true, result: (await import("@niulang/core")).betweenSurfaces(j.a, j.b, j.spacing) };
 } catch (e) {
   reply = { ok: false, error: (e as Error).message, refused: e instanceof NotExact, ...(e instanceof NotExact && e.areas ? { areas: e.areas } : {}) };
 }

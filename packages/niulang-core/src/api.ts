@@ -12,11 +12,14 @@
 import type { Wheel } from "@zhinu/core";
 import type { FlatBend } from "./sheet-metal.ts";
 import type { SheetDfmFinding } from "./sheet-metal-tech.ts";
-import type { BuildTimings, ShapeProps } from "./engine.ts";
+import type { BuildTimings, EngineProblem, ShapeProps } from "./engine.ts";
 import type { BodyColours } from "./colour.ts";
-import type { BodyTree, EdgePick, Feature, PadFeature, RefChange, StepResult } from "./features.ts";
+import type { BodyTree, EdgePick, Feature, PadFeature, RefChange, SnapCatchFeature, SnapClipFeature, StepResult } from "./features.ts";
+import type { FrameCorner, FrameCut } from "./frame.ts";
+import type { SnapEstimate } from "./snap.ts";
 import type { Assembly, Body, FitReport, Interface, Cell, NamedRef, Provenance, Transform, Vec3 } from "./format.ts";
 import type { ClashReport, SweepReport, SweepStep } from "./clash.ts";
+import type { StrengthField, StrengthView } from "./strength.ts";
 import type { ExplodedView, ExplodeStepDraft } from "./explode.ts";
 import type { CableSpec, LengthProposalRecord, Route, RouteDraft, RouteGeometry } from "./route.ts";
 import type { LengthProposal, RouteDriveReport } from "./route-plan.ts";
@@ -31,9 +34,39 @@ import type { Measurement } from "./measure.ts";
 import type { IntentAbout, IntentAdded, IntentKind } from "./intent.ts";
 import type { Configuration, ParamTable } from "./params.ts";
 import type { MassProps } from "./outputs.ts";
+import type { MakeCheckRow, MakeFinding } from "./make-check.ts";
+import type { Making, Process } from "./making-tech.ts";
 import type { MeshAbout } from "./mesh-body.ts";
 import type { SizeSide } from "./tolerance.ts";
 import type { DimAnchor, DimAnswer, DrawingAnswer, DrawingDim, SheetSize, TitleBlock, ViewKind, ViewPick } from "./drawing.ts";
+
+/** "Can it be made?" (Niulang 0250): the one number of one feature that gives a finding the size asked for (`feature.edit`). */
+export interface MakeFix { feature: string; title: string; field: string; from: number; to: number; words: string }
+export interface BodyMakeReport {
+  body: string;
+  title: string;
+  /** Every check of this way of making, those without a limit too. */
+  checks: MakeCheckRow[];
+  /** `names`: the named faces among `faces`. */
+  findings: (MakeFinding & { names: string[]; fix?: MakeFix })[];
+  /** What the check doesn't see. */
+  notes: string[];
+  /** Why this body couldn't be checked. */
+  error?: string;
+}
+export interface MakeReport {
+  item: string;
+  title: string;
+  making: Making;
+  words: string;
+  technology?: { id: string; name: string };
+  bodies: BodyMakeReport[];
+  /** Bodies left out (a mesh with an exact body made from it), in words. */
+  left: string[];
+  /** What it was judged by (the part, how it is made, the limits), as `make.get` gives it: another one, and this answer no longer holds. */
+  stamp: string;
+  text: string;
+}
 
 /** What `mesh.look` answers (Niulang 0249). */
 export interface MeshLook {
@@ -65,12 +98,16 @@ export interface ExactAnswer {
   /** Where the largest distance is. */
   at?: Vec3;
   faces?: { flat: number; round: number; cone: number; ball: number };
+  /** What isn't recognised and stays the mesh's flat triangles (Niulang 0256), not among `faces`; also said in `text`. `areas` says which of the mesh's faces hold them. */
+  kept?: { triangles: number; areas: number; share: number; beside?: number; joins: number };
   volume?: number;
   meshVolume?: number;
   /** What to look at before keeping it, in words (also in `text`): rounds the mesh draws with so few flat sides that they may be meant flat. */
   careful?: string;
   /** With `try`: the shape, to look at before keeping it. */
   mesh?: Mesh;
+  /** With `try`: which of `mesh`'s faces (from 0) are the triangles in `kept`, to colour them. */
+  keptFaces?: number[];
   /** Kept: the new body, as body.get gives it. */
   made?: BodyAnswer;
 }
@@ -236,7 +273,9 @@ export interface OpenAnswer {
 }
 
 /** One line of an assembly's parts list (Niulang 0229): a cell and how many of it. */
-export interface BomLine { cell: string; title: string; qty: number; partNumber?: string }
+export interface BomLine { cell: string; title: string; qty: number; partNumber?: string; /** The pieces to saw for one of it, when it has frames (0254, additive). */ cuts?: BomCut[] }
+/** Pieces of a frame sawn alike (Niulang 0254): tip to tip in mm, each end's angle off square in degrees (0: square). `frame`: the feature's title. */
+export interface BomCut { frame: string; profile: string; length: number; angles: [number, number]; count: number; /** What those leave open, in words (frame.ts). */ note?: string }
 
 /** One cable route with its geometry (Qixi Q0025): what route.get / route.set answer. */
 export interface RouteAnswer {
@@ -767,9 +806,18 @@ export interface Methods {
    */
   "colour.set": { params: { ref?: string; feature?: string; body?: string; item?: string; colour: string | null; reason?: string; by: string }; result: ColourAnswer };
   /** Mass properties of a part (its bodies), one body, or an assembly (its placed parts) (Niulang D0166). */
+  /** How a part is made and whose limits there are to choose from (Niulang 0250); set it with `params.set` `making`. */
+  "make.get": { params: { item: string }; result: { item: string; making?: Making; technologies: { id: string; name: string; process: Process; source: string }[]; broken: string[]; stamp: string; text: string } };
+  /** Can the finished shape be made that way? `making`: another way, for this answer only. Writes nothing. */
+  "make.check": { params: { item: string; making?: Making }; result: MakeReport };
   "mass.get": { params: { item?: string; body?: string; material?: string; density?: number }; result: MassAnswer };
   /** STL or 3MF of a part or an assembly (its placed parts) for printing (Niulang D0167), written into the knowledge base. */
   "export.mesh": { params: { item: string; format: "stl" | "3mf" | "step"; out?: string; deflection?: number; by: string }; result: ExportAnswer };
+  /**
+   * The parts list as CSV (Niulang 0254), written into the knowledge base: an assembly's lines, or a part as one line, each
+   * with the pieces to saw for its frames under it. `write` false: only the answer.
+   */
+  "export.parts": { params: { item: string; out?: string; write?: boolean; by: string }; result: { item: string; title: string; lines: BomLine[]; supplied: BomLine[]; /** Relative to the knowledge base root. */ file?: string; csv: string; text: string } };
   /** DXF of one flat face (a ref, by id or name) for laser cutting (Niulang D0167), written into the knowledge base. */
   "export.dxf": { params: { ref: string; out?: string; by: string }; result: ExportAnswer };
   /**
@@ -778,6 +826,41 @@ export interface Methods {
    * unless `out`). The body: `body`, else the item's first body that starts with a base flange.
    */
   "sheet.flat": { params: { item?: string; body?: string; out?: string; write?: boolean; by: string }; result: SheetFlatAnswer };
+  /**
+   * Whether something is wrong with the engine that works out the shapes (Niulang 0239): `problem` when the native one
+   * is there but out of date, doesn't start or stopped, so the WebAssembly one is used. None: nothing to say.
+   */
+  "engine.get": { params: Record<string, never>; result: { problem?: EngineProblem } };
+  /**
+   * Strength simulation of one exact body (add-on `checks`, Niulang 0251). `strength.get`: what holds and loads it, the
+   * material's values, what stands in the way, the last answer and whether it is out of date, and a run in progress.
+   */
+  "strength.get": { params: { item: string; body?: string }; result: StrengthView };
+  /** The last answer's coloured surface; `why` when it isn't kept on this computer. */
+  "strength.field": { params: { item: string; body?: string }; result: { field?: StrengthField; why?: string } };
+  /**
+   * Changes the setup. Faces by name (`refs`) or by number on the part now (`faces`, which are named). A force is N in
+   * the part's directions over all its faces together; a pressure is MPa into the faces. `gravity` is the way down.
+   * null takes a value away.
+   */
+  "strength.set": {
+    params: {
+      item: string; body?: string;
+      hold?: { faces?: number[]; refs?: string[]; how?: "fixed" | "slide" };
+      load?: { faces?: number[]; refs?: string[]; force?: Vec3; pressure?: number };
+      change?: { id: string; how?: "fixed" | "slide"; force?: Vec3; pressure?: number };
+      remove?: string[];
+      gravity?: Vec3 | null;
+      material?: { youngs?: number | null; poisson?: number | null; yield?: number | null; from?: string | null } | null;
+      size?: number | null;
+      by: string;
+    };
+    result: StrengthView;
+  };
+  /** Starts a run and answers at once (its `job` says how it goes); one at a time on this computer. */
+  "strength.run": { params: { item: string; body?: string; by: string }; result: StrengthView };
+  /** Stops the run, whoever started it, and waits until its programs are gone. */
+  "strength.stop": { params: { by?: string }; result: { stopped: boolean; text: string } };
 }
 
 /** A flat pattern (Niulang D0186): its size, area, bends and (written) file; `svg` to show it, `text` in words. */
@@ -847,6 +930,8 @@ export interface ParamsSetParams {
   colour?: string | null;
   /** The general tolerance its drawings print: a class of ISO 2768-1 (f, m, c, v) or words; null clears it (Niulang 0246). An agent gives the person's words in `reason`. */
   generalTolerance?: string | null;
+  /** How it is made and by whose limits (Niulang 0250); replaces all of it, null clears it. */
+  making?: Making | null;
   configuration?: { name: string; values?: Record<string, string>; unset?: string[]; note?: string; remove?: boolean; rename?: string };
   /** The configuration to make active; null: none (the parameters' own values). */
   active?: string | null;
@@ -862,12 +947,15 @@ export interface ParamsAnswer extends ParamsView {
   rebuilt: { body: string; status: string; volume?: number; text: string }[];
 }
 
-export interface MassAnswer extends MassProps {
+/** A number that can't be given honestly is left out, and `notes` says why (Niulang 0254). */
+export interface MassAnswer extends Partial<MassProps> {
   item?: string;
   body?: string;
   material?: string;
   /** Bodies not counted, each with why: of a mesh and the exact body made from it only one is (Niulang 0248). */
   left?: string[];
+  /** T-slot bars (Niulang 0254): where their mass comes from, or why they aren't counted. */
+  notes?: string[];
   text: string;
 }
 
@@ -1092,6 +1180,18 @@ export type FeatureDraft =
   | { feature: "sweep"; title?: string; profile: SketchDraft | string; path?: SketchDraft | string; helix?: { pitch: number; height: number; radius: number; leftHanded?: boolean; axis?: { origin: [number, number, number]; dir: [number, number, number] }; xDir?: [number, number, number] }; subtractive?: boolean; paths?: (SketchDraft | string)[]; points?: [number, number, number][]; twist?: number; endScale?: number; guide?: SketchDraft | string }
   /** A pattern (Niulang D0146) of earlier features: linear (direction, length overall), polar (axis, angle), mirror (plane). */
   | { feature: "pattern"; title?: string; pattern: "linear" | "polar" | "mirror" | "curve" | "table"; features?: string[]; whole?: boolean; path?: SketchDraft | string; align?: boolean; positions?: [number, number, number][]; occurrences?: number; direction?: [number, number, number]; length?: number; axis?: { origin: [number, number, number]; dir: [number, number, number] }; axisRef?: string; axisEdge?: EdgePick; planeRef?: string; angle?: number; plane?: { origin: [number, number, number]; normal: [number, number, number] } }
+  /**
+   * A frame (Niulang 0254): a bar along every straight line of `sketches`. `profile`: a cell of the standard hardware
+   * (SquareTube, RectangularTube, RoundTube, AngleBar, TSlotProfile) and a size of its table; corners mitred unless said.
+   */
+  | { feature: "frame"; title?: string; sketches: (SketchDraft | string)[]; profile: { cell: string; size?: string }; corner?: FrameCorner; turn?: number; swap?: boolean }
+  /**
+   * A snap fit (Niulang 0252): a clip on `face` (its body's) hooking into `wall` (another body of the part), and its catch
+   * there, both made by this one command. `along` (mm along the wall) or a place `at`; neither: the wall's middle.
+   */
+  | { feature: "snap-clip"; title?: string; face: string; wall: string; along?: number; at?: [number, number, number]; length: number; thickness: number; width: number; hook: number; gap: number; leadIn: number; through?: boolean }
+  /** The catch of a clip that has none (snap-clip makes its own). */
+  | { feature: "snap-catch"; title?: string; clip: { body: string; feature: string }; wall: string; through?: boolean }
   /** A split (Niulang D0155): cut by a plane (or a flat face's, `offset` mm along it), `keep` one side; `otherSide` also makes a new body of the other side. */
   | { feature: "split"; title?: string; plane?: { origin: [number, number, number]; normal: [number, number, number] }; face?: string; offset?: number; keep?: "front" | "back"; otherSide?: boolean; of?: { body: string; feature: string } }
   | { feature: "loft"; title?: string; sections: (SketchDraft | string)[]; ruled?: boolean; closed?: boolean; subtractive?: boolean; guides?: (SketchDraft | string)[]; squareStart?: number; squareEnd?: number }
@@ -1126,6 +1226,10 @@ export interface FeatureView {
   usedBy: { feature: string; refs: string[] }[];
   /** Refs it made (their faces in 3D light the feature up). */
   refs: string[];
+  /** A frame's pieces (Niulang 0254): the rows of its cut list, what to look at, and the drawn section's area (cm²) beside the published one. */
+  frame?: { bars: number; cuts: FrameCut[]; total: number; notes: string[] };
+  /** A snap fit's clip or catch (Niulang 0252): both halves and the clip's estimated strain; `problem`: they don't line up, in words. */
+  snap?: { clip: SnapClipFeature; catch?: SnapCatchFeature; estimate: SnapEstimate; problem?: string };
 }
 
 export interface BodyTreeView {

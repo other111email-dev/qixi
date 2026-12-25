@@ -29,6 +29,9 @@ export function rawFileIds(run: SimRunSummary, points: readonly number[], test: 
   return run.raws.filter((r) => r.test === test && want.has(r.point)).sort((a, b) => a.point - b.point).map((r) => kbFile(`${view}/${r.path}`));
 }
 
+/** More points than this and a run's curves wait for Plot all. */
+const AUTO_PLOT_POINTS = 10;
+
 export interface SimulationData {
   setup: SimSetup;
   tests: TestRow[];
@@ -121,6 +124,20 @@ export function useSimulationData(client: Client | undefined, cell: string | und
     return () => (live = false, clearInterval(t));
   }, [client, groupKey, tick]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  // The outputs ticked Plot open by themselves when a run started here is done (batch 45): a few points as a family,
+  // a big sweep only by Plot all.
+  const autoPlot = useRef<{ dir: string; show: Record<string, string[]> }>(undefined);
+  useEffect(() => {
+    const a = autoPlot.current;
+    if (!a || !run || run.dir !== a.dir || state === "running") return;
+    autoPlot.current = undefined;
+    for (const [test, show] of Object.entries(a.show)) {
+      const points = [...new Set(run.raws.filter((r) => r.test === test).map((r) => r.point))];
+      const ids = points.length <= AUTO_PLOT_POINTS ? rawFileIds(run, points, test) : [];
+      if (ids.length) openTab({ tab: "plot", fileId: ids[0]!, title: test, show, follows: `${cell}:${test}`, ...(ids.length > 1 ? { family: ids.slice(1) } : {}) });
+    }
+  }, [run?.dir, state]); // eslint-disable-line react-hooks/exhaustive-deps
+
   const shown = got && got.cell === cell ? got : undefined;
   const setup = shown?.setup ?? emptySetup();
   const byName = new Map(files.map((f) => [f.name, f]));
@@ -209,6 +226,9 @@ export function useSimulationData(client: Client | undefined, cell: string | und
           if (r) for (const c of also) await call(client.call("sim.setup.run", { why: `Run in the Simulation window: also ${c}`, config: c, group: group! }));
           setBusy(false);
           if (!r) return signalOutcome(false, "simulation");
+          const show: Record<string, string[]> = {};
+          for (const o of latest.current.outputs) if (o.plot && o.kind === "signal") (show[o.test] ??= []).push(o.expr);
+          autoPlot.current = { dir: r.dir, show };
           setPicked(r.dir);
           refresh();
         });

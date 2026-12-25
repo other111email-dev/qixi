@@ -3,6 +3,7 @@
  * `params.*`, `mass.get` and `export.*` commands. A parameter change writes the table through `write` (provenance,
  * Zhinü D0016), then the features whose expressions now give other numbers, then rebuilds their bodies.
  */
+import { tslotBody } from "./tslot.ts";
 import { configViewPath, writeConfigurations } from "./configs.ts";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -25,6 +26,8 @@ import { exactOnly, meshMass, oneMesh,
   materialKey,
   colourOf,
   generalTolerance,
+  Making,
+  makingWords,
   colourNames,
   parseColour,
   mergeColouredSteps,
@@ -52,6 +55,8 @@ import { exactOnly, meshMass, oneMesh,
   write3mf,
   writeFaceDxf,
   writeStl,
+  bomText,
+  partsCsv,
   cellExportPath,
   cellFilePath,
 } from "@niulang/core";
@@ -70,10 +75,14 @@ export interface OutputsContext {
   write(path: string, node: Record<string, unknown>, by: string): Promise<unknown>;
   ensureCollection(path: string): void;
   engine(): Promise<Engine>;
+  /** An assembly's parts list, or a part as its one line, with what was left out in words (Niulang 0254). */
+  parts(item: string): Promise<{ bom: NonNullable<AssemblyView["bom"]>; notes: string[] }>;
   recompute(body: string, by: string): Promise<{ result?: { status: string; volume?: number }; text: string }>;
   assembly(item: string): Promise<AssemblyView>;
   touch?(rel: string): void;
   isAgent?(by: string): boolean;
+  /** Throws in words when a part can't be made that way (Niulang 0250). */
+  checkMaking?(m: Making): unknown;
   /** Sketches whose bound dimensions moved were written (Niulang D0196): bring their followers along; the bodies built on them. */
   sketchesMoved?(ids: string[], by: string): Promise<Set<string>>;
 }
@@ -126,7 +135,7 @@ export function outputsCommands(ctx: OutputsContext) {
     const hex = colourOf(t);
     const title = (id: string) => d.features.get(id)?.value.title ?? (d.sketches.get(id) ? `sketch ${d.sketches.get(id)!.value.title}` : id);
     const lines = [
-      `Parameters of ${item}${t.active ? `, configuration "${t.active}"` : ""}${t.configurations.length ? ` (configurations: ${t.configurations.map((c) => c.name).join(", ")})` : ""}${mat ? `; material ${mat.words}, ${mat.density} g/cm³` : "; no material set"}${hex ? `; exported ${hex}${t.colour ? "" : " (the material's usual colour)"}` : ""}${t.generalTolerance ? `; unless noted: ${t.generalTolerance}` : ""}:`,
+      `Parameters of ${item}${t.active ? `, configuration "${t.active}"` : ""}${t.configurations.length ? ` (configurations: ${t.configurations.map((c) => c.name).join(", ")})` : ""}${mat ? `; material ${mat.words}, ${mat.density} g/cm³` : "; no material set"}${t.making ? `; ${makingWords(t.making)}${t.making.technology ? ` by the limits of ${t.making.technology}` : ""}` : ""}${hex ? `; exported ${hex}${t.colour ? "" : " (the material's usual colour)"}` : ""}${t.generalTolerance ? `; unless noted: ${t.generalTolerance}` : ""}:`,
       ...(parameters.length ? parameters.map((p) => `  ${p.name} = ${p.using}${p.error ? ` ✗ ${p.error}` : p.using.replace(/\s/g, "") === p.text.replace(/\s/g, "") ? "" : ` → ${p.text}`}${p.using !== p.expr ? ` (own value ${p.expr})` : ""}${p.usedBy.length ? `; used by ${p.usedBy.map(title).join(", ")}` : ""}${p.note ? ` (${p.note})` : ""}`) : ["  none yet"]),
       ...feats.filter((f) => f.value.exprs && Object.keys(f.value.exprs).length).map((f) => `  ${f.value.title}: ${exprWords(f.value.exprs, node(f.value))}`),
       ...sketches.map((x) => `  sketch ${x.value.title} (${x.value.id}): ${sketchExprWords(x.value)}`),
@@ -228,6 +237,14 @@ export function outputsCommands(ctx: OutputsContext) {
       if (ctx.isAgent?.(p.by) && !p.reason?.trim()) throw new Error("say in `reason` the person's words that give the general tolerance: it is never a guess");
       if (p.generalTolerance === null) delete t.generalTolerance;
       else t.generalTolerance = generalTolerance(p.generalTolerance);
+    }
+    if (p.making !== undefined) {
+      if (p.making === null) delete t.making;
+      else {
+        const m = Making.parse(p.making);
+        ctx.checkMaking?.(m);
+        t.making = m;
+      }
     }
     if (p.density !== undefined) { if (p.density === null) delete t.density; else t.density = p.density; }
     t = ParamTable.parse({ ...t, id: paramTableId(item), kind: "parameters", item });
@@ -343,18 +360,29 @@ export function outputsCommands(ctx: OutputsContext) {
       return meshMass(oneMesh(r.meshes));
     };
     const massOfShape = async (step: string) => withShape((e ??= await ctx.engine()), step, "mass", (shape) => e!.call("mass", { shape }, { label: `mass of ${step}` }));
+    // T-slot bars are drawn simplified (Niulang 0254): their volume is the maker's cross-section, or they aren't counted.
+    const notes: string[] = [];
+    let scaled = false;
     for (const b of bodies) {
-      const props = cache.get(b.step) ?? (await massOf(b.step));
-      cache.set(b.step, props);
+      const bar = tslotBody(d, b.body);
+      if (bar) notes.push(bar.scale ? `${b.name}: volume and mass ${bar.words}` : `${b.name} isn't counted: ${bar.words}`);
+      if (bar && !bar.scale) continue;
+      const drawn = cache.get(b.step) ?? (await massOf(b.step));
+      cache.set(b.step, drawn);
+      scaled ||= !!bar;
+      const props = bar?.scale ? { ...drawn, volume: drawn.volume * bar.scale } : drawn;
       const m = override ?? densityOf(tableOf(d, b.item));
       if (m) materials.add(m.words);
       parts.push({ name: b.name, props, ...(m ? { density: m.density } : {}), ...(b.transform ? { transform: b.transform } : {}) });
     }
-    const m = combineMass(parts);
+    if (scaled) notes.push("Surface and inertia aren't given: they would come from the simplified shape");
+    if (!parts.length) return { ...(left?.length ? { left } : {}), notes, ...(item ? { item } : {}), ...(body ? { body } : {}), text: `${title}: mass not given.\n${notes.join(". ")}.` };
+    const { area, inertia, principal, ...sum } = combineMass(parts);
+    const m = scaled ? sum : { ...sum, area, inertia, principal };
     const words = materials.size ? [...materials].join(" + ") : undefined;
     const missing = parts.filter((x) => x.density === undefined).map((x) => x.name);
-    const text = massText(title, m, words) + (missing.length && missing.length < parts.length ? `\n(no material on ${missing.join(", ")}: mass not given)` : "") + (left?.length ? `\n${left.join(". ")}.` : "");
-    return { ...m, ...(left?.length ? { left } : {}), ...(item ? { item } : {}), ...(body ? { body } : {}), ...(words ? { material: words } : {}), text };
+    const text = massText(title, m, words) + (missing.length && missing.length < parts.length ? `\n(no material on ${missing.join(", ")}: mass not given)` : "") + (left?.length ? `\n${left.join(". ")}.` : "") + (notes.length ? `\n${notes.join(". ")}.` : "");
+    return { ...m, ...(left?.length ? { left } : {}), ...(notes.length ? { notes } : {}), ...(item ? { item } : {}), ...(body ? { body } : {}), ...(words ? { material: words } : {}), text };
   };
 
   // ── exports ──
@@ -460,7 +488,18 @@ export function outputsCommands(ctx: OutputsContext) {
     return { file: rel, format: "dxf", bytes: text.length, entities, text: `Wrote ${rel}: DXF of ${r.value.name} (${+o.area.toFixed(2)} mm²), outline ${wires[0]?.length ?? 0} edge${wires[0]?.length === 1 ? "" : "s"}${holes ? ` and ${holes} hole${holes === 1 ? "" : "s"} or cut-out${holes === 1 ? "" : "s"}` : ""}, ${entities} entities, millimetres, seen from outside the face.` };
   };
 
-  return { "params.get": get, "params.set": set, "mass.get": mass, "export.mesh": exportMesh, "export.dxf": exportDxf } satisfies { [M in keyof Methods]?: H<M> };
+  /** The parts list as CSV (Niulang 0254): an assembly's as assembly.get answers it, a part's as one line of its own. */
+  const exportParts: H<"export.parts"> = async ({ item, out, write = true }) => {
+    const { data: d } = await ctx.open();
+    const it = itemOf(d, item), id = it.value.id, title = it.value.title;
+    const { bom, notes } = await ctx.parts(id);
+    const csv = partsCsv(bom.lines);
+    const rel = write ? outPath(d, id, out, `${id}-parts`, "csv") : undefined;
+    if (rel) save(rel, `\uFEFF${csv}`); // with a byte order mark, so a spreadsheet reads × and ° right
+    return { item: id, title, ...bom, ...(rel ? { file: rel } : {}), csv, text: [`${title}. ${bomText(bom)}`, ...notes, ...(rel ? [`Wrote ${rel} (CSV).`] : [])].join(" ") };
+  };
+
+  return { "export.parts": exportParts, "params.get": get, "params.set": set, "mass.get": mass, "export.mesh": exportMesh, "export.dxf": exportDxf } satisfies { [M in keyof Methods]?: H<M> };
 }
 
 type ParamsSetAnswerRow = { body: string; status: string; volume?: number; text: string };

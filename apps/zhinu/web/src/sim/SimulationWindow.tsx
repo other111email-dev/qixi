@@ -20,6 +20,7 @@ import { showOnSchematic } from "../show.ts";
 import { askInChat } from "../chat-queue.ts";
 import { SimNotes } from "./SimNotes.tsx";
 import { ModelLibrary } from "./ModelLibrary.tsx";
+import { type Unallowed, unallowed, VerilogAsk } from "./VerilogAsk.tsx";
 import { SimulationView } from "./SimulationView.tsx";
 import { useCellRows } from "../cell-rows.ts";
 import { defaultRow } from "@zhinu/core";
@@ -66,6 +67,9 @@ export function SimulationWindow({ panelId }: { panelId: string }) {
     client.call("sim.model.list", {}).then((r) => live && setLibrary(r.models), () => live && setLibrary([]));
     return () => void (live = false);
   }, [client, cell, project?.sheets, libTick]);
+  /** Verilog to allow before the run that was asked for (D0527). */
+  const [ask, setAsk] = useState<Unallowed[]>();
+  useEffect(() => setAsk(undefined), [cell]);
   const [hasModel, setHasModel] = useState<boolean>();
   const modelChosen = useCallback(() => (client ? client.call("chat.status", {}).then((s) => !!s.config.model || s.config.provider !== "openai-compatible", () => false) : Promise.resolve(false)), [client]);
   useEffect(() => void modelChosen().then(setHasModel), [modelChosen]);
@@ -127,6 +131,9 @@ export function SimulationWindow({ panelId }: { panelId: string }) {
       )}
     </>
   );
+  const actions = data.actions({ canEdit, canRun: canRun && !!status?.available, openFile: z.openFile });
+  // A check that fails doesn't stop the run: the server asks for the yes itself.
+  const run = () => void unallowed(client, project).catch(() => []).then((list) => (list.length ? setAsk(list) : (setAsk(undefined), actions.run())));
   return (
     <SimulationView
       setup={data.setup}
@@ -143,9 +150,9 @@ export function SimulationWindow({ panelId }: { panelId: string }) {
       setAlsoRun={data.setAlsoRun}
       busy={data.busy}
       lead={lead}
-      notice={notice}
+      notice={ask ? <><VerilogAsk client={client} list={ask} done={(go) => { setAsk(undefined); if (go) actions.run(); }} />{notice}</> : notice}
       footer={footer}
-      actions={data.actions({ canEdit, canRun: canRun && !!status?.available, openFile: z.openFile })}
+      actions={{ ...actions, run }}
     />
   );
 }

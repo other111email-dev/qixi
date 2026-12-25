@@ -7,8 +7,12 @@ import { type BoxPinSpec, historyOf, kicadLibrariesHowTo, type LibSymbol, type P
 import { type LibraryEntry, parseSymbolLibrary } from "@zhinu/kicad-io";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { deviceLibraries, saveDeviceLibrary } from "./local.ts";
-import { blankSymbol, drawnSpec, SymbolEditor } from "./SymbolEditor.tsx";
+import { lazyPanel } from "@qixi/workbench";
+import { blankSymbol, drawnSpec } from "./symbol-editor/drawn.ts";
 import { openSymbolEditor } from "./symbol-editor/open.ts";
+
+/** Its code loads with the first "Draw it…". */
+const SymbolEditor = lazyPanel(() => import("./SymbolEditor.tsx"), "SymbolEditor");
 
 /** Libraries loaded from the device, parsed once per page. */
 let deviceCache: Promise<Map<string, LibraryEntry>> | undefined;

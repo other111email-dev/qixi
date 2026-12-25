@@ -10,6 +10,7 @@ import { useContext, useEffect, useRef, useState } from "react";
 import { rectangleSketch, meshSizeWords } from "@niulang/core";
 import { agoWords } from "@zhinu/core";
 import { AddCellForm, CellFinder, cellName, ChipChoice, type FinderAction, type FinderItem, FormField } from "@qixi/workbench";
+import { exampleActions, useExamples } from "./examples.ts";
 import { askNewPart } from "./pad-form.tsx";
 import { sheetAddonOn } from "./forms.tsx";
 import { type ItemRow, type NiulangState, SlotsCtx, useNiulang } from "./state.tsx";
@@ -101,7 +102,7 @@ export function idFor(name: string, taken: ReadonlySet<string>): string {
   return id;
 }
 
-type Way = "new" | "step";
+type Way = "new" | "step" | "example";
 type Kind = "part" | "assembly" | "sheet";
 
 /** An STL or OBJ doesn't say its unit (Niulang 0242): its size as numbers, read here, so the form can show both. */
@@ -138,6 +139,9 @@ export function AddCell() {
   const fileRef = useRef<HTMLInputElement>(null);
   const openProject = s.items.find((i) => i.id === s.selected)?.project?.folder ?? "";
   const kept = useKept();
+  const examples = useExamples();
+  const [example, setExample] = useState<string>();
+  const picked = examples.list.find((x) => x.id === example) ?? examples.list[0];
   // Asked before the form was mounted (the Files window opening): taken when it mounts.
   useEffect(() => {
     const take = () => {
@@ -161,6 +165,11 @@ export function AddCell() {
     setError(undefined);
     setBusy(true);
     try {
+      if (way === "example") {
+        const failed = picked && (await examples.add(picked.id));
+        if (failed) throw new Error(failed);
+        return void close();
+      }
       if (way === "step") {
         if (!file) throw new Error("Choose a file first");
         const data = await new Promise<string>((ok, no) => {
@@ -206,18 +215,23 @@ export function AddCell() {
   const sheetOff = !sheetAddonOn();
   return (
     <AddCellForm
-      ways={[{ id: "new", label: "New" }, { id: "step", label: "Import a file" }]}
+      ways={[{ id: "new", label: "New" }, { id: "step", label: "Import a file" }, ...(examples.list.length ? [{ id: "example", label: "Example" }] : [])]}
       way={way}
       onWay={(w) => (setWay(w as Way), setError(undefined))}
-      note={way === "new" && kind === "part" ? "Opens Pad a sketch in the 3D window: its first pad makes the part" : "Joins the Workspace: click it there to open it"}
-      submitLabel={way === "step" ? "Import" : "Create"}
-      canSubmit={way === "step" ? !!file && (!mesh.asks || !!unit) && !mesh.error : !!name.trim()}
+      note={way === "example" ? "Copied into your knowledge base, and opened on a breadboard" : way === "new" && kind === "part" ? "Opens Pad a sketch in the 3D window: its first pad makes the part" : "Joins the Workspace: click it there to open it"}
+      submitLabel={way === "example" ? (picked?.cell ? "Open" : "Add and open") : way === "step" ? "Import" : "Create"}
+      canSubmit={way === "example" ? !!picked : way === "step" ? !!file && (!mesh.asks || !!unit) && !mesh.error : !!name.trim()}
       busy={busy}
       error={error}
       onSubmit={() => void submit()}
       onCancel={close}
     >
-      {way === "new" ? (
+      {way === "example" ? picked && (
+        <>
+          <FormField label="Example"><ChipChoice<string> label="Example" value={picked.id} onChange={setExample} options={examples.list.map((x) => ({ id: x.id, label: x.title, title: x.text }))} /></FormField>
+          <p className="muted">{picked.text}</p>
+        </>
+      ) : way === "new" ? (
         <>
           <FormField label="Name"><input className="field-input" value={name} onChange={(e) => setName(e.target.value)} placeholder="Hat bracket" aria-label="Name" /></FormField>
           <FormField label="Kind" {...(kind === "sheet" && sheetOff ? { hint: "Sheet metal is an add-on that is off: turn it on in Settings → Add-ons" } : {})}>
@@ -242,12 +256,12 @@ export function AddCell() {
           <FormField label="Name" hint="Leave it as the file's name, or give it another"><input className="field-input" value={name} onChange={(e) => setName(e.target.value)} aria-label="Name" /></FormField>
         </>
       )}
-      <FormField label="Project">
+      {way !== "example" && <FormField label="Project">
         <select className="field-input" value={project} onChange={(e) => setProject(e.target.value)} aria-label="Project">
           {projects.map(([folder, title]) => <option key={folder} value={folder}>{title}</option>)}
           <option value="">(a project of its own)</option>
         </select>
-      </FormField>
+      </FormField>}
       {way === "new" && kind !== "part" && name.trim() && <div className="muted add-cell-hint">Saved as {project ? `${project}/` : ""}{idFor(name, taken)}</div>}
     </AddCellForm>
   );
@@ -263,13 +277,14 @@ export function WorkspaceFinder() {
   const s = useNiulang();
   const elsewhere = useOpenElsewhere(s);
   const kept = useKept();
+  const examples = useExamples();
   return (
     <div className="items-filter-wrap">
       <CellFinder
         items={finderItems(s.items, s.selected, elsewhere, kept.mine, kept.recent)}
         label="Find a cell"
         placeholder="Find a cell…"
-        actions={finderActions}
+        actions={(typed) => [...finderActions(typed), ...exampleActions(examples.list, typed, (id) => void examples.add(id))]}
         onPick={(it) => void kept.add(it.cell)}
       />
     </div>
@@ -287,6 +302,7 @@ export function CellRow({ searchFirst }: { searchFirst?: number | undefined }) {
   const s = useNiulang();
   const elsewhere = useOpenElsewhere(s);
   const kept = useKept();
+  const examples = useExamples();
   // Searching at first only in a new, empty window (the 3D button); the first window with nothing open shows
   // "No cell open" as its pill (its list would cover the pane's Pad a sketch / New sketch).
   const [searching, setSearching] = useState(!!searchFirst);
@@ -348,6 +364,7 @@ export function CellRow({ searchFirst }: { searchFirst?: number | undefined }) {
             // A configurable cell (Qixi Q0007; BOM & configs Q0022): its configs, to show another in this window.
             ...(s.model?.row ? s.model.row.rows.map((r) => ({ id: `row:${r}`, label: `Config ${r}${r === s.model!.row!.row ? " (shown)" : ""}`, run: () => s.showRow(r) })) : []),
             ...finderActions(typed),
+            ...exampleActions(examples.list, typed, (id) => void examples.add(id)),
           ]}
           onPick={(it) => s.open(it.cell)}
           // Closes like any menu, even in a new, empty window (batch 31 f6, Zhinü's pill too): Esc and a click elsewhere

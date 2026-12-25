@@ -7,7 +7,8 @@
   "sideEffects": false,
   "description": "\u725b\u90ce Niulang's portable core: file formats for mechanical items, named references, assemblies and interfaces (Phase 0), and the checks on them (Zhin\u00fc D0019, D0220; Niulang D0003)",
   "exports": {
-    ".": "./src/index.ts"
+    ".": "./src/index.ts",
+    "./faces": "./src/faces.ts"
   },
   "scripts": {
     "typecheck": "tsc -p tsconfig.json",

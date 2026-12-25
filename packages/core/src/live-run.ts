@@ -1,0 +1,224 @@
+/**
+ * The contract of batch 45's day run (docs/batch-45.md): programs of a cell (the Code view) and the live run that the
+ * Code view, Zhinü's Plot and Niulang's wired-up view all follow. One run a session, one clock: pausing it in one window
+ * pauses it in all. Every method here is one a person's window and an agent's tool call alike.
+ *
+ * Prototype: additive in the session API, no knowledge base migration. Proposed, unreviewed.
+ */
+import type { Actor } from "./provenance.ts";
+
+/** A cell's programs: `<cell>/views/code/<program>/code.json` beside its sources; what a build makes is in `build/`. */
+export const CODE_DIR = "code";
+export const CODE_FILE = "code.json";
+export const CODE_SCHEMA_VERSION = 1;
+
+export type CodeTarget = "uno";
+export const CODE_TARGETS: Record<CodeTarget, string> = { uno: "Arduino Uno (ATmega328P)" };
+
+export interface CodeJson {
+  schemaVersion: 1;
+  title: string;
+  target: CodeTarget;
+  /** The part it runs on, by its symbol's uuid. */
+  part?: string;
+  /** The main source, e.g. `knob-dimmer.ino`. */
+  main: string;
+  /** What the program does, in a few plain sentences. Never made up by Qixi: a person or an agent wrote it. */
+  summary?: { text: string; by: Actor; at: string; /** `CodeProgram.sourceHash` it was written about; another one means out of date. */ sourceHash: string };
+  build?: CodeBuild;
+}
+
+export interface CodeProblem { file?: string; line?: number; text: string; severity: "error" | "warning" }
+
+export interface CodeBuild {
+  ok: boolean;
+  at: string;
+  sourceHash: string;
+  /** The tool and version, e.g. "Arduino AVR core 1.8.6, avr-gcc 7.3.0". */
+  tool: string;
+  /** Under the program's folder: `build/<program>.hex`, `.elf` (kept for its line table). */
+  hex?: string;
+  elf?: string;
+  problems: CodeProblem[];
+  /** What a short run of this build did with each pin, for the pin check: "output", "pullup", "analog-in", "switching". */
+  pinsSeen?: { pin: string; uses: string[] }[];
+}
+
+/** One row of "Pins, compared with the schematic". */
+export interface CodePin {
+  /** As the board prints it: "A0", "D9". */
+  pin: string;
+  use: "input" | "output" | "pwm" | "analog-in" | "serial" | "unknown";
+  /** Where the code says so. */
+  at?: { file: string; line: number };
+  /** The schematic's net and what else is on it, e.g. ["RV1.2"]; absent when nothing is wired there. */
+  net?: string;
+  parts: string[];
+  verdict: "match" | "check";
+  /** Why to check, in plain words. */
+  why?: string;
+}
+
+export interface CodeProgram {
+  /** Its folder's name. */
+  name: string;
+  code: CodeJson;
+  /** Reference designator of `code.part`, e.g. "A1". */
+  ref?: string;
+  files: string[];
+  sourceHash: string;
+  /** "none": never built; "old": the source changed since; "failed": the last build had errors. */
+  buildState: "none" | "current" | "old" | "failed";
+  pins: CodePin[];
+}
+
+// ---------- The live run ----------
+
+/** Something a person or an agent can work on a part while it runs. */
+export type LiveInput = { kind: "position"; /** 0 to 1 */ value: number } | { kind: "pressed"; value: boolean };
+
+export interface LivePart {
+  /** A pot's or slider's position, 0 to 1. */
+  position?: number;
+  pressed?: boolean;
+  /** An LED's average current over the last frame (A) and how bright to draw it, 0 to 1. */
+  amps?: number;
+  light?: number;
+  /** Anything the person should see at the part, e.g. "42 mA: more than this pin is rated for". */
+  warning?: string;
+}
+
+export interface LiveState {
+  /** Changes with each start. */
+  id: string;
+  /** The cell it runs in (its id), since two cells can both have an A1. */
+  cell?: string;
+  program: string;
+  ref: string;
+  status: "playing" | "paused" | "ended" | "error";
+  error?: string;
+  /** Simulated time now, and how far the run has been taken (s). Seeking back never loses what was run. */
+  t: number;
+  reached: number;
+  /** Simulated seconds per real second, measured over the last second (1 is real time). */
+  speed: number;
+  /** Where the code is, while paused; it hasn't run this line yet. */
+  at?: { file: string; line: number; fn?: string };
+  /** Why it stopped: "breakpoint", "step", "you paused". */
+  stopped?: string;
+  /** Globals and what else can be read, while paused. */
+  vars: { name: string; value: string }[];
+  /** By the board's name ("D9"). `duty` 0 to 1 while it switches faster than a frame. */
+  pins: Record<string, { mode: "input" | "output" | "pullup"; volts: number; duty?: number }>;
+  /** By net name: volts, averaged over the last frame. */
+  nets: Record<string, number>;
+  /** By reference designator. */
+  parts: Record<string, LivePart>;
+  /** The newest lines only (at most 200). */
+  serial: { t: number; text: string }[];
+  /** Stretches run again in full SPICE. */
+  detail: LiveDetail[];
+  /** What the quick circuit leaves out here, in plain words: a part with no quick model, no ripple, … */
+  notes: string[];
+}
+
+export interface LiveDetail { id: string; from: number; to: number; state: "running" | "done" | "failed"; error?: string; /** The recorded run's folder, for the Plot. */ dir?: string }
+
+export interface LiveTrace {
+  name: string;
+  unit: "V" | "A";
+  t: number[];
+  y: number[];
+  /** Only when thinned: the time average around each point, as long as `t`. */
+  mean?: number[];
+}
+
+export type LiveDo =
+  | { do: "play" | "pause" | "step" | "back" | "toBreak" | "stop" }
+  /** Go to a moment already run. */
+  | { do: "seek"; t: number };
+
+export interface CodeMethods {
+  "code.list": { params: Record<string, never>; result: { programs: CodeProgram[]; /** Why nothing can be built here, if so. */ noBuild?: string } };
+  /** Make a program, or change its source, title, part or summary. `files` are written whole; hashes guard against overwriting. */
+  "code.write": { params: { program: string; title?: string; target?: CodeTarget; ref?: string; main?: string; files?: Record<string, string>; summary?: string; baseHash?: string; why?: string }; result: CodeProgram };
+  "code.read": { params: { program: string; file: string }; result: { text: string } };
+  /** Build with the person's own tools, put the .hex on the part (as `sim.firmware.set` does). */
+  "code.build": { params: { program: string }; result: CodeProgram };
+  /** Breakpoints of a program, all of a file at once; kept for the session. */
+  "code.breaks": { params: { program: string; file?: string; lines?: number[] }; result: { breaks: Record<string, number[]> } };
+  "live.start": { params: { program: string; /** Start paused at the first line of setup(). */ paused?: boolean }; result: LiveState };
+  "live.do": { params: LiveDo; result: LiveState };
+  "live.input": { params: { ref: string; input: LiveInput }; result: LiveState };
+  "live.state": { params: Record<string, never>; result: { state: LiveState | null } };
+  /** Kept waveforms from `from` to `to`, thinned to about `points` (min and max kept, so a short pulse still shows). */
+  "live.traces": { params: { from: number; to: number; names: string[]; points?: number }; result: { traces: LiveTrace[] } };
+  /** Run this stretch again in full SPICE (at most 200 ms), starting from the quick run's state at `from`. */
+  "live.detail": { params: { from: number; to: number }; result: LiveDetail };
+  /** The open cell on a breadboard: its `wiring.json`, or one laid out by rule from the schematic (`fresh`: by rule even when one is kept). Writes nothing. */
+  "wiring.get": { params: { fresh?: boolean }; result: WiringView };
+  /** Keep an arrangement as the cell's `wiring.json`; null takes the kept one away. */
+  "wiring.write": { params: { wiring: Wiring | null }; result: WiringView };
+}
+
+export interface CodeEvents {
+  /** The run moved: at most 20 a second while playing, at once on every other change; null when stopped. To everyone. */
+  live: LiveState | null;
+  /** A program's files, build or breakpoints changed. */
+  code: { program: string };
+}
+
+// ---------- The wired-up view ----------
+
+/** `<cell>/views/breadboard/wiring.json` (Niulang 0257): the parts of a schematic as they stand on a breadboard, each an instance of a library cell, and the wires between. */
+export const WIRING_FILE = "wiring.json";
+export interface Wiring {
+  schemaVersion: 1;
+  /** mm, z up; `turn` in degrees about z. `shape`: the library cell it is an instance of; without one Niulang draws a plain stand-in. */
+  parts: { ref: string; shape?: string; params?: Record<string, number | string>; at: [number, number, number]; turn: number }[];
+  /** Ends name a part's connection point: `{ ref: "A1", point: "D9" }`; a breadboard's are its holes, "a12", "+3". */
+  wires: { net: string; colour: string; from: { ref: string; point: string }; to: { ref: string; point: string } }[];
+}
+
+/** A shape's `views/3d/connect.json`: where wires and legs go, and what moves or lights. In the shape's own mm. */
+export const CONNECT_FILE = "connect.json";
+export interface Connect {
+  schemaVersion: 1;
+  /** By the name the pin has in Zhinü or on the board's print: "D9", "A", "K", "1". */
+  points: Record<string, { at: [number, number, number]; /** Which way a wire leaves. */ out: [number, number, number] }>;
+  /** A body that turns or slides over an input's 0 to 1 (degrees or mm along `axis`, from `origin` between its end stops). Left out when it isn't known: then nothing moves. `source`: where the numbers are from, a data sheet or "measured". */
+  moving?: { body: string; kind: "turn" | "slide"; origin: [number, number, number]; axis: [number, number, number]; from: number; to: number; source?: string }[];
+  /** A body that glows, and its colour when fully lit. */
+  light?: { body: string; colour: string };
+}
+
+export type WiringKind = "board" | "breadboard" | "led" | "resistor" | "capacitor" | "diode" | "pot" | "button" | "chip" | "header";
+
+/** What the wired-up view needs besides the arrangement: what each part is, and its connection points. */
+export interface WiringPart {
+  ref: string;
+  kind: WiringKind;
+  value?: string;
+  /** An LED's own colour (#rrggbb), when the schematic says one; else the shape's. */
+  colour?: string;
+  /** A knob's place before anyone turns it, 0 to 1: where the run starts it too (quick-circuit.ts `potStart`). */
+  start?: number;
+  /** The schematic symbol, to select it in Zhinü; none for the breadboard. */
+  symbol?: { uuid: string; path: string };
+  /** `point`: the connection point (Connect.points) this pin is at. */
+  pins: { number: string; name: string; net?: string; point: string }[];
+  connect: Connect;
+  /** A library part's 3D view in the knowledge base; without one Niulang draws a plain stand-in. */
+  shape?: { title: string; /** STEP files, from the knowledge base's top. */ files: string[]; /** The library cell's id: Niulang's `item.get` has its bodies, their colours and titles. */ cell?: string };
+}
+
+export interface WiringView {
+  wiring: Wiring;
+  /** Read from `wiring.json`, or laid out by rule just now. */
+  kept: boolean;
+  parts: WiringPart[];
+  /** What isn't drawn or doesn't agree with the schematic, in plain words. */
+  notes: string[];
+  /** Where a kept arrangement isn't the schematic's circuit (it changed since): what an update would put right. */
+  differs?: string[];
+}

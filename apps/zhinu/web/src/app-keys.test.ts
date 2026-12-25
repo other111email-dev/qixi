@@ -55,6 +55,24 @@ describe("app-wide hotkeys (next-batch item 16)", () => {
     expect(toasts).toEqual([]);
   });
 
+  it("a schematic brought to the front takes the keys, also before it has mounted and when it mounts again (batch 44 fx1)", () => {
+    const { k } = app();
+    const got: string[] = [];
+    const open = (id: string) => (views.mount(id), views.setKeys(id, () => (got.push(id), true)));
+    open("schematic-1");
+    views.activate("schematic-2"); // the dock puts the new window in front first, then it mounts
+    onAppKey(key("a"), k);
+    open("schematic-2");
+    onAppKey(key("a"), k);
+    views.unmount("schematic-2");
+    open("schematic-2");
+    onAppKey(key("a"), k);
+    // Closed: the keys go to the one left.
+    views.unmount("schematic-2");
+    onAppKey(key("a"), k);
+    expect(got).toEqual(["schematic-1", "schematic-2", "schematic-2", "schematic-1"]);
+  });
+
   it("leaves keys alone while typing, in a dialog, or already used", () => {
     const { k, ran, toasts } = app();
     onAppKey(key("?", { shift: true }, { tagName: "TEXTAREA" }), k);

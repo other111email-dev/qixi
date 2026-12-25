@@ -63,15 +63,16 @@ describe.skipIf(!ngspice.available)("simulations on a server", () => {
     const ann = await page("Ann", "editor");
     await ann.call("sim.run", { analysis: { kind: "op" }, record: false } as never);
     await ann.call("sim.setup.edit", { why: "sweep", ops: [{ op: "test.set", test: { name: "op" } }, { op: "parameter.set", parameter: { name: "R1", values: ["1k", "2k", "3k", "4k"] } }] } as never);
-    let most = 0;
+    const programs = async () => (await ann.call("jobs.list", {})).jobs.filter((j) => j.kind === "ngspice" && j.by === "Ann");
+    const before = new Set((await programs()).map((j) => j.id));
     const run = await ann.call("sim.setup.run", { why: "test", mode: "sweeps", jobs: 4 } as never);
     expect(run.points).toBe(4);
     expect(await why(ann.call("sim.run", { text: ".op", record: false } as never))).toMatch(/a simulation running already/);
-    await expect.poll(async () => {
-      most = Math.max(most, (await running(ann, "Ann")).length);
-      return (await ann.call("sim.runs.get", { dir: run.dir })).summary.record?.state;
-    }, { timeout: 40_000, interval: 20 }).toBe("done");
-    expect(most).toBe(1);
+    await expect.poll(async () => (await ann.call("sim.runs.get", { dir: run.dir })).summary.record?.state, { timeout: 40_000 }).toBe("done");
+    // Four programs, by their own times: each started when the one before had ended (a short one is over before a look at what runs).
+    await expect.poll(async () => (await programs()).filter((j) => !before.has(j.id) && j.endedAt).length).toBe(4);
+    const four = (await programs()).filter((j) => !before.has(j.id)).sort((a, b) => a.startedAt.localeCompare(b.startedAt));
+    for (const [i, j] of four.slice(1).entries()) expect(j.startedAt >= four[i]!.endedAt!, `${four[i]!.endedAt} then ${j.startedAt}`).toBe(true);
     await expect.poll(() => why(ann.call("sim.run", { text: ".op", record: false } as never))).toBe("");
   }, 60_000);
 

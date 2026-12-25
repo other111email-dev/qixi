@@ -93,13 +93,17 @@ export type ItemOpen =
   | { kind: "whiteboard"; id?: string }
   /** Make a new whiteboard in this cell and open it (c1, D0453). */
   | { kind: "newWhiteboard" }
+  /** Add a view… › Breadboard (Niulang 0257): laid out from the schematic and kept, then opened in Niulang. */
+  | { kind: "newBreadboard" }
   | { kind: "folder"; path: string }
   /** A kept layout measurement (D0495): the layout view opens and selects it. Version 6. */
   | { kind: "measurement"; id: string }
   /** The cell's symbol view in the symbol window (D0507). Version 7. */
   | { kind: "symbol" }
   /** No symbol yet: Make a symbol… from the schematic's pins (D0507). Version 7. */
-  | { kind: "makeSymbol" };
+  | { kind: "makeSymbol" }
+  /** The cell's programs: the Code window (D0529). */
+  | { kind: "code" };
 
 export interface ItemRow {
   label: string;

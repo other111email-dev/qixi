@@ -1,0 +1,596 @@
+/**
+ * The quick circuit of a live run (D0528): the parts around an Arduino Uno, solved fast enough to keep up with the code
+ * running at real speed. Resistors, capacitors, LEDs and diodes, pots, buttons and supplies; the board's pins with the same
+ * resistances as in the full SPICE run (firmware.ts, from the datasheet). Anything else is left open and named in `notes`.
+ *
+ * It isn't SPICE: no inductors, transistors or chips, no noise, no temperature. `live.detail` runs a stretch in ngspice.
+ *
+ * Method: nodal analysis; capacitors by the two-stage, L-stable, second-order SDIRK formula (Alexander, "Diagonally implicit
+ * Runge–Kutta methods for stiff O.D.E.'s", SIAM J. Numer. Anal. 14 (1977): γ = 1 − 1/√2), whose stages need no current from
+ * before a pin switched; diodes by Newton's method, their series resistance inside each diode's own equation. Steps grow
+ * and shrink by the difference between the two stages. Portable: no Node or browser API.
+ */
+import { computeNetlist } from "./connectivity.ts";
+import { FIRMWARE_FIELD, type FirmwarePins, firmwarePins, FW_PIN_MAX_A, FW_R_HIGH, FW_R_LOW, FW_R_PULLUP, FW_RAIN } from "./firmware.ts";
+import type { LibSymbol, Project, SymbolInstance } from "./model.ts";
+import { spiceToNumber } from "./sim.ts";
+import { suggestStandIns } from "./sim-standins.ts";
+import { buildSpice, type SpiceElement, type SpiceOptions } from "./spice.ts";
+
+export type QuickPart =
+  | { kind: "R"; ref: string; a: string; b: string; ohms: number }
+  | { kind: "C"; ref: string; a: string; b: string; farads: number }
+  | { kind: "D"; ref: string; a: string; b: string; is: number; n: number; rs: number; led: boolean }
+  | { kind: "V"; ref: string; a: string; b: string; volts: number }
+  /** `a` is pin 1, `b` pin 3, `w` the wiper; position 0 is at pin 1. */
+  | { kind: "pot"; ref: string; a: string; w: string; b: string; ohms: number; position: number }
+  | { kind: "button"; ref: string; a: string; b: string; pressed: boolean };
+
+export interface QuickPin { name: string; port: "b" | "c" | "d"; bit: number; net?: string }
+
+/** A schematic as a quick circuit: plain data, so it can go to a worker. */
+export interface QuickNetlist {
+  /** The part the program runs on. */
+  ref: string;
+  symbol: string;
+  /** Nets held at a voltage by the board: ground, 5 V, 3.3 V. */
+  fixed: Record<string, number>;
+  parts: QuickPart[];
+  pins: QuickPin[];
+  /** Every net with more than one pin on it, for traces and names. */
+  nets: string[];
+  notes: string[];
+}
+
+/** What a net is called to a person: without the root sheet's "/". */
+export const plainNet = (n: string) => n.replace(/^\/(?=[^/]+$)/, "");
+
+/** A SPICE number, or undefined. */
+const num = (s: string): number | undefined => {
+  const v = spiceToNumber(s);
+  return Number.isFinite(v) ? v : undefined;
+};
+
+const TEMP_VT = 0.025852; // kT/q at 27 °C, ngspice's default temperature
+
+interface Placed { ref: string; sym: SymbolInstance; lib?: LibSymbol }
+function placed(project: Project): Placed[] {
+  const out = new Map<string, Placed>();
+  for (const d of Object.values(project.sheets)) for (const sym of d.symbols) {
+    const lib = d.libSymbols[sym.libId];
+    if (lib && lib.power !== "none") continue;
+    for (const a of sym.annotations) if (!a.reference.startsWith("#") && !out.has(a.reference)) out.set(a.reference, { ref: a.reference, sym, ...(lib ? { lib } : {}) });
+  }
+  return [...out.values()];
+}
+
+/** The parts in a design that can run an Uno's program, with their pins by function. */
+export function boardsOf(project: Project): { ref: string; symbol: string; pins: FirmwarePins }[] {
+  return placed(project).flatMap((p) => {
+    const f = firmwarePins([p.sym.libId.split(":").pop(), p.sym.fields["Value"], p.lib?.fields["Value"]], p.lib?.pins ?? []);
+    return f && f.chip === "uno" ? [{ ref: p.ref, symbol: p.sym.uuid, pins: f }] : [];
+  });
+}
+
+const modelParams = (defs: string[] | undefined, name: string): { params: Record<string, string>; type: string } | undefined => {
+  for (const d of defs ?? []) {
+    const m = new RegExp(`\\.model\\s+${name.replace(/[^\w]/g, "\\$&")}\\s+(\\w+)\\s*\\(?([^)]*)\\)?`, "i").exec(d.replace(/\n\+/g, " "));
+    if (m) return { type: m[1]!.toUpperCase(), params: Object.fromEntries([...m[2]!.matchAll(/(\w+)\s*=\s*(\S+)/g)].map((x) => [x[1]!.toLowerCase(), x[2]!])) };
+  }
+  return undefined;
+};
+
+/** Where a pot starts, 0 to 1: `position=` in its simulation parameters, else half way. The wired-up view draws it there too. */
+export function potStart(fields: Readonly<Record<string, string | undefined>>): number {
+  const at = Number(/(?:^|\s)position=(\S+)/.exec(fields["Zhinu.Sim.Params"] ?? "")?.[1] ?? 0.5);
+  return Number.isFinite(at) ? Math.min(1, Math.max(0, at)) : 0.5;
+}
+
+/** Read the open schematic for a quick run of the program on `symbol`. */
+export function quickNetlist(project: Project, symbol: string, opts: Pick<SpiceOptions, "readLibrary" | "libraryModels"> = {}): QuickNetlist {
+  const all = placed(project);
+  const board = boardsOf(project).find((b) => b.symbol === symbol);
+  if (!board) throw new Error("The part this program runs on isn't an Arduino Uno in the open schematic");
+  const nl = computeNetlist(project);
+  const netOf = new Map<string, string>();
+  for (const n of nl.nets) if (n.nodes.length > 1) for (const x of n.nodes) netOf.set(`${x.ref}.${x.pin}`, plainNet(n.name));
+  const notes: string[] = [];
+  const parts: QuickPart[] = [];
+  const fixed: Record<string, number> = {};
+  const hold = (role: string, volts: number) => {
+    for (const num of board.pins.roles.get(role) ?? []) {
+      const net = netOf.get(`${board.ref}.${num}`);
+      if (net) fixed[net] = volts;
+    }
+  };
+  hold("gnd", 0);
+  hold("vcc", 5);
+  hold("ioref", 5);
+  hold("v3v3", 3.3);
+  const vin = (board.pins.roles.get("vin") ?? []).some((n) => netOf.has(`${board.ref}.${n}`));
+  notes.push(`${board.ref} is powered over USB: exactly 5 V and 3.3 V, with no limit on the current.`);
+  if (vin) notes.push(`${board.ref}'s VIN isn't followed: the board runs from USB here.`);
+
+  // The same values and models as a SPICE run gives the parts; a part with none gets the generic LED or diode.
+  let sp = buildSpice(project, { ...opts }, nl);
+  const assumed: NonNullable<SpiceOptions["standIns"]> = {};
+  for (const m of sp.missing) {
+    const id = suggestStandIns(m.ref, m.libId, m.value, 2).find((x) => x === "led" || x === "diode");
+    if (!id) continue;
+    assumed[m.symbolId] = { uuid: m.symbolId, symbolId: m.symbolId, standIn: id, params: {}, pins: {} };
+    notes.push(id === "led" ? `${m.ref} has no model: a generic LED (2 V at 10 mA) stands in for it.` : `${m.ref} has no model: a generic silicon diode stands in for it.`);
+  }
+  if (Object.keys(assumed).length) sp = buildSpice(project, { ...opts, standIns: assumed }, nl);
+  const byRef = new Map<string, SpiceElement[]>();
+  for (const e of sp.elements) byRef.set(e.ref, [...(byRef.get(e.ref) ?? []), e]);
+
+  for (const p of all) {
+    if (p.ref === board.ref) continue;
+    const pin = (n: string) => netOf.get(`${p.ref}.${n}`);
+    const name = `${p.sym.libId} ${p.sym.fields["Value"] ?? ""}`;
+    const nets = (p.lib?.pins ?? []).map((x) => pin(x.number)).filter((x): x is string => !!x);
+    if (new Set(nets).size < 2 && !p.sym.fields[FIRMWARE_FIELD]) continue; // no electrical role
+    // Pots and buttons first: they are worked by hand, whatever model they have for SPICE.
+    if (/pot(entiometer)?\b|_potentiometer|trimpot/i.test(name) && (p.lib?.pins.length ?? 0) === 3) {
+      const text = /(?:^|\s)r=(\S+)/.exec(p.sym.fields["Zhinu.Sim.Params"] ?? "")?.[1] ?? p.sym.fields["Value"] ?? "";
+      const ohms = num(spiceText(text));
+      if (ohms === undefined || !(ohms > 0)) {
+        notes.push(`${p.ref} is left out: its value "${text}" isn't a resistance.`);
+        continue;
+      }
+      // An unconnected end is a net of its own, which floats.
+      parts.push({ kind: "pot", ref: p.ref, a: pin("1") ?? `${p.ref}.1`, w: pin("2") ?? `${p.ref}.2`, b: pin("3") ?? `${p.ref}.3`, ohms, position: potStart(p.sym.fields) });
+      continue;
+    }
+    if (/^switch:|sw_push|sw_spst|push.?button/i.test(name) && new Set(nets).size === 2) {
+      const [a, b] = [...new Set(nets)] as [string, string];
+      parts.push({ kind: "button", ref: p.ref, a, b, pressed: false });
+      continue;
+    }
+    const els = byRef.get(p.ref) ?? [];
+    const e = els[0];
+    const l = e?.lines.length === 1 ? e.lines[0]!.trim().split(/\s+/) : [];
+    const [a, b] = [e?.pins[0]?.net, e?.pins[1]?.net].map((x) => (x === undefined ? undefined : plainNet(x)));
+    const letter = l[0]?.[0]?.toUpperCase();
+    if (els.length === 1 && e && a && b && l.length >= 4) {
+      const v = num(/^dc$/i.test(l[3]!) ? (l[4] ?? "") : l[3]!);
+      if (letter === "R" && v !== undefined && v >= 0) {
+        parts.push({ kind: "R", ref: p.ref, a, b, ohms: Math.max(v, 1e-3) });
+        continue;
+      }
+      if (letter === "C" && v !== undefined && v > 0) {
+        parts.push({ kind: "C", ref: p.ref, a, b, farads: v });
+        continue;
+      }
+      if (letter === "V" && v !== undefined && l.length <= (/^dc$/i.test(l[3]!) ? 5 : 4)) {
+        if (fixed[b] === 0 && fixed[a] === undefined) fixed[a] = v;
+        else if (!(fixed[a] === v && fixed[b] === 0)) parts.push({ kind: "V", ref: p.ref, a, b, volts: v });
+        continue;
+      }
+      if (letter === "D") {
+        const m = modelParams(e.defs ?? [sp.text], l[3]!) ?? modelParams([sp.text], l[3]!);
+        if (m?.type === "D") {
+          const par = (k: string, d: number) => num(m.params[k] ?? "") ?? d;
+          parts.push({ kind: "D", ref: p.ref, a, b, is: par("is", 1e-14), n: par("n", 1), rs: Math.max(par("rs", 0), 0.01), led: /\bled\b|led_/i.test(name) || e.standIn?.id === "led" });
+          if (m.params["bv"]) notes.push(`${p.ref}'s breakdown (Zener) voltage isn't in the quick circuit.`);
+          continue;
+        }
+      }
+    }
+    notes.push(`${p.ref} (${p.sym.fields["Value"] || p.sym.libId}) is left out: the quick circuit has no model for it. Its pins are open here.`);
+  }
+
+  const roles: QuickPin[] = [];
+  for (const port of ["d", "b", "c"] as const) for (let bit = 0; bit < 8; bit++) {
+    const role = `p${port}${bit}`;
+    const nums = board.pins.roles.get(role);
+    if (!nums) continue;
+    const net = nums.map((n) => netOf.get(`${board.ref}.${n}`)).find(Boolean);
+    roles.push({ name: board.pins.names.get(role) ?? role.toUpperCase(), port, bit, ...(net ? { net } : {}) });
+  }
+  if ((board.pins.roles.get("reset") ?? []).some((n) => netOf.has(`${board.ref}.${n}`))) notes.push(`${board.ref}'s RESET pin isn't followed.`);
+  const nets = [...new Set(netOf.values())].sort();
+  for (const n of nets) {
+    if (fixed[n] !== undefined || /^(gnd|0)$/i.test(n)) continue;
+    // A supply by its name with nothing making it: said, since every part on it would sit at 0 V.
+    if (/^[+-]\d+(\.\d+)?v/i.test(n) && !parts.some((p) => p.kind === "V" && (p.a === n || p.b === n))) notes.push(`${n} has no source in the quick circuit: it floats.`);
+  }
+  return { ref: board.ref, symbol, fixed, parts, pins: roles, nets, notes };
+}
+
+/** "10k", "4k7", "1M" as a schematic writes them → SPICE's own (M is mega on a schematic, milli in SPICE). */
+function spiceText(v: string): string {
+  const t = v.trim().replace(/\s+/g, "").replace(/(ohms?|Ω|R)$/i, "");
+  const m = /^(\d+)([kKMmR])(\d+)$/.exec(t);
+  const s = m ? `${m[1]}.${m[3]}${m[2] === "R" ? "" : m[2]}` : t;
+  return s.replace(/M$/, "Meg");
+}
+
+// ---------- The solver ----------
+
+const GAMMA = 1 - Math.SQRT1_2;
+/** Difference between the stages allowed in one step (V). The solution itself is a good deal closer. */
+const TOL = 3e-3;
+const H_FIRST = 62.5e-9;
+const H_MAX = 1e-3;
+const G_MIN = 1e-10;
+const G_CLOSED = 100; // a pressed button: 10 mΩ
+const G_SOURCE = 1e3;
+
+export interface QuickState {
+  t: number;
+  v: Float64Array;
+  high: Uint8Array;
+  low: Uint8Array;
+  pull: Uint8Array;
+  h: number;
+  positions: Float64Array;
+  int: Float64Array;
+  intD: Float64Array;
+  intPin: Float64Array;
+  settled: boolean;
+}
+
+export class QuickCircuit {
+  readonly nodes: string[];
+  readonly net: QuickNetlist;
+  /** Volts by node. */
+  v: Float64Array;
+  t = 0;
+  /** Each pin's node, −1 when nothing is wired there. */
+  readonly pinNode: Int32Array;
+  high: Uint8Array;
+  low: Uint8Array;
+  pull: Uint8Array;
+  /** Time integrals: volts by node, diode amps, pin amps (size, whichever way). */
+  int: Float64Array;
+  intD: Float64Array;
+  intPin: Float64Array;
+  readonly diodes: Extract<QuickPart, { kind: "D" }>[];
+  /** Called after each step with the time and `v`. */
+  onPoint?: (t: number, v: Float64Array) => void;
+  /** Steps taken, for tests and speed. */
+  steps = 0;
+  private readonly m: number;
+  private readonly free: Int32Array; // node → unknown, −1 for a held one
+  private readonly worked: (Extract<QuickPart, { kind: "pot" | "button" }>)[];
+  private positions: Float64Array;
+  private readonly caps: { a: number; b: number; c: number }[];
+  private readonly dn: { a: number; b: number; is: number; nvt: number; rs: number }[];
+  private readonly G: Float64Array;
+  private readonly I: Float64Array;
+  private readonly A: Float64Array;
+  private readonly x: Float64Array;
+  private readonly v1: Float64Array;
+  private readonly v2: Float64Array;
+  private readonly hist: Float64Array;
+  private h = H_FIRST;
+  private dirty = true;
+  private settled = false;
+  private readonly amps: Float64Array;
+  private readonly slope: Float64Array;
+
+  constructor(net: QuickNetlist) {
+    this.net = net;
+    const names = new Set<string>(Object.keys(net.fixed));
+    for (const p of net.parts) for (const n of p.kind === "pot" ? [p.a, p.w, p.b] : [p.a, p.b]) names.add(n);
+    for (const p of net.pins) if (p.net) names.add(p.net);
+    this.nodes = [...names];
+    const at = new Map(this.nodes.map((n, i) => [n, i]));
+    const N = this.nodes.length;
+    this.v = new Float64Array(N);
+    this.free = new Int32Array(N).fill(-1);
+    let m = 0;
+    this.nodes.forEach((n, i) => {
+      if (net.fixed[n] !== undefined) this.v[i] = net.fixed[n];
+      else this.free[i] = m++;
+    });
+    this.m = m;
+    const P = net.pins.length;
+    this.pinNode = Int32Array.from(net.pins, (p) => (p.net === undefined ? -1 : at.get(p.net)!));
+    this.high = new Uint8Array(P);
+    this.low = new Uint8Array(P);
+    this.pull = new Uint8Array(P);
+    this.int = new Float64Array(N);
+    this.intPin = new Float64Array(P);
+    this.caps = net.parts.flatMap((p) => (p.kind === "C" ? [{ a: at.get(p.a)!, b: at.get(p.b)!, c: p.farads }] : []));
+    this.diodes = net.parts.filter((p) => p.kind === "D");
+    this.dn = this.diodes.map((p) => ({ a: at.get(p.a)!, b: at.get(p.b)!, is: p.is, nvt: p.n * TEMP_VT, rs: p.rs }));
+    this.intD = new Float64Array(this.dn.length);
+    this.amps = new Float64Array(this.dn.length);
+    this.slope = new Float64Array(this.dn.length);
+    this.worked = net.parts.filter((p) => p.kind === "pot" || p.kind === "button");
+    this.positions = Float64Array.from(this.worked, (p) => (p.kind === "pot" ? p.position : p.pressed ? 1 : 0));
+    this.G = new Float64Array(m * m);
+    this.I = new Float64Array(m);
+    this.A = new Float64Array(m * (m + 1));
+    this.x = new Float64Array(m);
+    this.v1 = new Float64Array(N);
+    this.v2 = new Float64Array(N);
+    this.hist = new Float64Array(this.caps.length);
+  }
+
+  // ---- What changes from outside ----
+
+  setPin(i: number, high: boolean, low: boolean, pull: boolean): void {
+    const h = high ? 1 : 0, l = low ? 1 : 0, p = pull ? 1 : 0;
+    if (this.high[i] === h && this.low[i] === l && this.pull[i] === p) return;
+    this.high[i] = h;
+    this.low[i] = l;
+    this.pull[i] = p;
+    if (this.pinNode[i]! >= 0) this.changed();
+  }
+
+  /** Turn a pot (0 to 1) or press a button (0 or 1). False when `ref` is neither. */
+  work(ref: string, kind: "position" | "pressed", value: number): boolean {
+    const i = this.worked.findIndex((p) => p.ref === ref && (p.kind === "pot") === (kind === "position"));
+    if (i < 0) return false;
+    this.positions[i] = Math.min(1, Math.max(0, value));
+    this.changed();
+    return true;
+  }
+
+  workables(): { ref: string; kind: "pot" | "button"; value: number }[] {
+    return this.worked.map((p, i) => ({ ref: p.ref, kind: p.kind, value: this.positions[i]! }));
+  }
+
+  private changed(): void {
+    this.dirty = true;
+    this.settled = false;
+    this.h = H_FIRST;
+  }
+
+  /** Current out of a pin right now (A). */
+  pinAmps(i: number): number {
+    const n = this.pinNode[i]!;
+    if (n < 0) return 0;
+    const v = this.v[n]!;
+    return ((this.high[i] ? 1 / FW_R_HIGH : 0) + (this.pull[i] ? 1 / FW_R_PULLUP : 0)) * (5 - v) - (this.low[i] ? v / FW_R_LOW : 0);
+  }
+
+  volts(net: string): number | undefined {
+    const i = this.nodes.indexOf(net);
+    return i < 0 ? undefined : this.v[i];
+  }
+
+  /** A diode's current at `v` volts across it. */
+  diodeAmps(i: number, v: number): number {
+    return this.diode(i, v);
+  }
+
+  // ---- Time ----
+
+  advance(dt: number): void {
+    const end = this.t + dt;
+    let left = dt;
+    if (this.settled) {
+      this.sum(dt, this.v, this.v);
+      this.t = end;
+      return;
+    }
+    while (left > 1e-12) {
+      let h = Math.min(this.h, left);
+      // A sliver at the end is taken along, not left for a step of its own.
+      if (left - h < 0.1 * h) h = left;
+      const err = this.step(h);
+      if (err > TOL && h > 1e-7) {
+        this.h = h * Math.max(0.2, 0.9 * Math.sqrt(TOL / err));
+        continue;
+      }
+      this.steps++;
+      let moved = 0;
+      for (let i = 0; i < this.v.length; i++) moved = Math.max(moved, Math.abs(this.v2[i]! - this.v[i]!));
+      this.sum(h, this.v, this.v2);
+      this.v.set(this.v2);
+      left -= h;
+      this.t = left > 1e-12 ? end - left : end;
+      const grow = err > 0 ? Math.min(5, 0.9 * Math.sqrt(TOL / err)) : 5;
+      // The last, cut step says nothing against the longer one planned before it.
+      this.h = Math.min(H_MAX, Math.max(h * grow, h < this.h && grow >= 1 ? this.h : 0));
+      this.onPoint?.(this.t, this.v);
+      if (moved / h < 1e-6 && h >= 1e-6) {
+        this.settled = true;
+        if (left > 1e-12) this.sum(left, this.v, this.v);
+        this.t = end;
+        return;
+      }
+    }
+    this.t = end;
+  }
+
+  private sum(h: number, a: Float64Array, b: Float64Array): void {
+    for (let i = 0; i < a.length; i++) this.int[i]! += (h * (a[i]! + b[i]!)) / 2;
+    for (let i = 0; i < this.dn.length; i++) {
+      const d = this.dn[i]!;
+      this.intD[i]! += (h * (this.diode(i, a[d.a]! - a[d.b]!) + this.diode(i, b[d.a]! - b[d.b]!))) / 2;
+    }
+    for (let i = 0; i < this.intPin.length; i++) if (this.pinNode[i]! >= 0 && (this.high[i] || this.low[i])) this.intPin[i]! += h * Math.abs(this.pinAmps(i));
+  }
+
+  private assemble(): void {
+    const { G, I, m, free } = this;
+    G.fill(0);
+    I.fill(0);
+    const g = (a: number, b: number, s: number) => {
+      const i = free[a]!, j = free[b]!;
+      if (i >= 0) {
+        G[i * m + i]! += s;
+        if (j >= 0) G[i * m + j]! -= s;
+        else I[i]! += s * this.v[b]!;
+      }
+      if (j >= 0) {
+        G[j * m + j]! += s;
+        if (i >= 0) G[j * m + i]! -= s;
+        else I[j]! += s * this.v[a]!;
+      }
+    };
+    /** A resistance from a node to a voltage. */
+    const to = (n: number, volts: number, s: number) => {
+      const i = free[n]!;
+      if (i < 0) return;
+      G[i * m + i]! += s;
+      I[i]! += s * volts;
+    };
+    for (let i = 0; i < m; i++) G[i * m + i] = G_MIN;
+    const node = (n: string) => this.nodes.indexOf(n);
+    let w = 0;
+    for (const p of this.net.parts) {
+      if (p.kind === "R") g(node(p.a), node(p.b), 1 / p.ohms);
+      else if (p.kind === "V") {
+        const a = node(p.a), b = node(p.b);
+        g(a, b, G_SOURCE);
+        if (free[a]! >= 0) I[free[a]!]! += G_SOURCE * p.volts;
+        if (free[b]! >= 0) I[free[b]!]! -= G_SOURCE * p.volts;
+      } else if (p.kind === "pot") {
+        const x = this.positions[w++]!;
+        g(node(p.a), node(p.w), 1 / Math.max(p.ohms * x, 1));
+        g(node(p.w), node(p.b), 1 / Math.max(p.ohms * (1 - x), 1));
+      } else if (p.kind === "button" && this.positions[w++]! >= 0.5) g(node(p.a), node(p.b), G_CLOSED);
+    }
+    for (let i = 0; i < this.pinNode.length; i++) {
+      const n = this.pinNode[i]!;
+      if (n < 0) continue;
+      to(n, 0, 1 / FW_RAIN);
+      if (this.high[i]) to(n, 5, 1 / FW_R_HIGH);
+      if (this.low[i]) to(n, 0, 1 / FW_R_LOW);
+      if (this.pull[i]) to(n, 5, 1 / FW_R_PULLUP);
+    }
+    this.dirty = false;
+  }
+
+  /** Diode current at `v` across it and its series resistance; the slope goes to `slope[i]`. */
+  private diode(i: number, v: number): number {
+    const { is, nvt, rs } = this.dn[i]!;
+    if (v <= 0) {
+      const e = Math.exp(v / nvt);
+      this.slope[i] = (is * e) / nvt + 1e-12;
+      return is * (e - 1);
+    }
+    // f(j) = j + rs·is·(e^(j/nVt) − 1) − v rises and curves up: from above the root Newton goes straight down to it.
+    let j = Math.min(v, nvt * Math.log(v / (rs * is) + 1));
+    for (let k = 0; k < 40; k++) {
+      const e = is * Math.exp(j / nvt);
+      const d = (j + rs * (e - is) - v) / (1 + (rs * e) / nvt);
+      j -= d;
+      if (Math.abs(d) < 1e-10) break;
+    }
+    const e = is * Math.exp(j / nvt);
+    const gd = e / nvt;
+    this.slope[i] = gd / (1 + gd * rs) + 1e-12;
+    return e - is;
+  }
+
+  /** One stage: capacitors as C/(γh) towards `hist`. Starts from `from`, answers in `out`. */
+  private stage(h: number, from: Float64Array, out: Float64Array): void {
+    const { A, G, I, m, free, x } = this;
+    const w = m + 1;
+    out.set(from);
+    if (!m) return;
+    for (let round = 0; round < 60; round++) {
+      for (let i = 0; i < m; i++) {
+        for (let j = 0; j < m; j++) A[i * w + j] = G[i * m + j]!;
+        A[i * w + m] = I[i]!;
+      }
+      const branch = (a: number, b: number, s: number, amps: number) => {
+        // Current a → b is s·(va − vb) + amps.
+        const i = free[a]!, j = free[b]!;
+        if (i >= 0) {
+          A[i * w + i]! += s;
+          if (j >= 0) A[i * w + j]! -= s;
+          else A[i * w + m]! += s * out[b]!;
+          A[i * w + m]! -= amps;
+        }
+        if (j >= 0) {
+          A[j * w + j]! += s;
+          if (i >= 0) A[j * w + i]! -= s;
+          else A[j * w + m]! += s * out[a]!;
+          A[j * w + m]! += amps;
+        }
+      };
+      for (let k = 0; k < this.caps.length; k++) {
+        const c = this.caps[k]!, s = c.c / (GAMMA * h);
+        branch(c.a, c.b, s, -s * this.hist[k]!);
+      }
+      for (let k = 0; k < this.dn.length; k++) {
+        const d = this.dn[k]!, v = out[d.a]! - out[d.b]!;
+        const i = this.diode(k, v), s = this.slope[k]!;
+        branch(d.a, d.b, s, i - s * v);
+      }
+      // Gauss with pivoting on the diagonal's column.
+      for (let c = 0; c < m; c++) {
+        let p = c;
+        for (let r = c + 1; r < m; r++) if (Math.abs(A[r * w + c]!) > Math.abs(A[p * w + c]!)) p = r;
+        if (p !== c) for (let k = c; k <= m; k++) [A[c * w + k], A[p * w + k]] = [A[p * w + k]!, A[c * w + k]!];
+        const d = A[c * w + c]!;
+        for (let r = c + 1; r < m; r++) {
+          const f = A[r * w + c]! / d;
+          if (f !== 0) for (let k = c; k <= m; k++) A[r * w + k]! -= f * A[c * w + k]!;
+        }
+      }
+      for (let r = m - 1; r >= 0; r--) {
+        let s = A[r * w + m]!;
+        for (let k = r + 1; k < m; k++) s -= A[r * w + k]! * x[k]!;
+        x[r] = s / A[r * w + r]!;
+      }
+      let off = 0;
+      for (let n = 0; n < free.length; n++) {
+        const i = free[n]!;
+        if (i < 0) continue;
+        off = Math.max(off, Math.abs(x[i]! - out[n]!));
+        out[n] = x[i]!;
+      }
+      if (!this.dn.length || off < 1e-7) return;
+    }
+  }
+
+  /** Try a step of `h`: the result is in `v2`, the answer is how far the stages differ (V). */
+  private step(h: number): number {
+    if (this.dirty) this.assemble();
+    const { caps, hist, v, v1, v2 } = this;
+    for (let k = 0; k < caps.length; k++) hist[k] = v[caps[k]!.a]! - v[caps[k]!.b]!;
+    this.stage(h, v, v1);
+    let err = 0;
+    if (!caps.length) {
+      v2.set(v1);
+      return 0;
+    }
+    // hk = h·dv/dt of each stage.
+    const hk1: number[] = [];
+    for (let k = 0; k < caps.length; k++) {
+      const c = caps[k]!, vn = v[c.a]! - v[c.b]!;
+      hk1[k] = (v1[c.a]! - v1[c.b]! - vn) / GAMMA;
+      hist[k] = vn + (1 - GAMMA) * hk1[k]!;
+    }
+    this.stage(h, v1, v2);
+    for (let k = 0; k < caps.length; k++) {
+      const c = caps[k]!;
+      err = Math.max(err, Math.abs(v2[c.a]! - v2[c.b]! - hist[k]! - GAMMA * hk1[k]!));
+    }
+    return err;
+  }
+
+  // ---- Going back ----
+
+  save(): QuickState {
+    return { t: this.t, v: this.v.slice(), high: this.high.slice(), low: this.low.slice(), pull: this.pull.slice(), h: this.h, positions: this.positions.slice(), int: this.int.slice(), intD: this.intD.slice(), intPin: this.intPin.slice(), settled: this.settled };
+  }
+  load(s: QuickState): void {
+    this.t = s.t;
+    this.v.set(s.v);
+    this.high.set(s.high);
+    this.low.set(s.low);
+    this.pull.set(s.pull);
+    this.h = s.h;
+    this.positions.set(s.positions);
+    this.int.set(s.int);
+    this.intD.set(s.intD);
+    this.intPin.set(s.intPin);
+    this.settled = s.settled;
+    this.dirty = true;
+  }
+}
+
+/** How bright to draw an LED: full at 20 mA, and by the eye's roughly even steps below it (a drawing choice, not photometry). */
+export const ledLight = (amps: number) => (amps <= 0 ? 0 : Math.min(1, (amps / 0.02) ** (1 / 2.2)));
+/** Said at a pin's part when the pin gives more than the chip is rated for (datasheet §29.1). */
+export const PIN_LIMIT_A = FW_PIN_MAX_A;
