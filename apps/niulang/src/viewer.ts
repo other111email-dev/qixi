@@ -327,6 +327,7 @@ export class Viewer {
     let down: { x: number; y: number } | undefined;
     canvas.addEventListener("pointerdown", (e) => (down = { x: e.clientX, y: e.clientY }));
     canvas.addEventListener("pointermove", (e) => {
+      this.resting = undefined;
       const r = canvas.getBoundingClientRect();
       // The view cube (batch 18 item 12): hover lights its face, edge or corner; the model under it isn't picked.
       const px = { x: e.clientX - r.left, y: e.clientY - r.top };
@@ -354,11 +355,12 @@ export class Viewer {
         return;
       }
       this.dragging = false;
+      this.resting = e;
       const hit = this.pick(e);
       this.setSnapDot("hover", hit?.kind === "vertex" ? hit.at : undefined);
       this.onHover?.(hit, { x: e.clientX - r.left, y: e.clientY - r.top });
     });
-    canvas.addEventListener("pointerleave", () => { this.setSnapDot("hover", undefined); this.onHover?.(undefined, { x: 0, y: 0 }); if (this.cube.setHot(undefined)) { this.render(); this.onCubeHover?.(undefined); } });
+    canvas.addEventListener("pointerleave", () => { this.resting = undefined; this.setSnapDot("hover", undefined); this.onHover?.(undefined, { x: 0, y: 0 }); if (this.cube.setHot(undefined)) { this.render(); this.onCubeHover?.(undefined); } });
     canvas.addEventListener("pointerup", (e) => {
       // A click, not the end of an orbit.
       const r = canvas.getBoundingClientRect();
@@ -528,6 +530,7 @@ export class Viewer {
     if (!keepCamera || !this.framed) this.frameAll();
     this.paint(this.lastHighlights, this.lastHoleTones);
     this.paintEdges(this.lastEdgeMarks);
+    this.hoverAgain();
   }
 
   /** Faces of a ref in this reading, per body key. */
@@ -723,11 +726,15 @@ export class Viewer {
   }
 
   /** What's shown: its box's centre and diagonal (visible bodies only, so hiding the base and fitting shows the lid). */
-  private shown(): { c: THREE.Vector3; size: number } | undefined {
+  private shownBox(): THREE.Box3 {
     const box = new THREE.Box3();
     for (const b of this.bodies.values()) if (b.group.visible) box.expandByObject(b.group);
     for (const p of this.plates.values()) box.expandByObject(p.mesh);
     if (this.extra.children.length) box.expandByObject(this.extra);
+    return box;
+  }
+  private shown(): { c: THREE.Vector3; size: number } | undefined {
+    const box = this.shownBox();
     if (box.isEmpty()) return undefined;
     return { c: box.getCenter(new THREE.Vector3()), size: box.getSize(new THREE.Vector3()).length() };
   }
@@ -810,6 +817,31 @@ export class Viewer {
     this.onCamera?.();
   }
 
+  /** Moves the camera back, from where it looks now, until everything stays in sight in all these places (a motion's, Niulang 0258). */
+  keepInSight(places: Record<string, Transform>[]) {
+    const box = new THREE.Box3(), at = new THREE.Vector3();
+    for (const p of places) {
+      this.setPose(p);
+      const now = this.shownBox();
+      box.union(now);
+    }
+    this.setPose(undefined);
+    if (box.isEmpty()) return;
+    this.camera.updateMatrixWorld();
+    const seen = [box.min.x, box.max.x].every((x) => [box.min.y, box.max.y].every((y) => [box.min.z, box.max.z].every((z) => { at.set(x, y, z).project(this.camera); return Math.abs(at.x) < 1 && Math.abs(at.y) < 1; })));
+    if (seen) return;
+    const ball = box.getBoundingSphere(new THREE.Sphere()), dir = this.camera.position.clone().sub(this.controls.target).normalize();
+    const half = (this.camera.fov * Math.PI) / 360, narrow = Math.min(half, Math.atan(Math.tan(half) * this.camera.aspect));
+    this.controls.target.copy(ball.center);
+    this.camera.position.copy(ball.center).addScaledVector(dir, ball.radius / Math.sin(narrow));
+    this.camera.near = ball.radius / 100;
+    this.camera.far = ball.radius * 40;
+    this.camera.updateProjectionMatrix();
+    this.controls.update();
+    this.render();
+    this.onCamera?.();
+  }
+
   /** Draw highlights (faces) and hole colours; markers for findings. */
   paint(highlights: Highlight[], holeTones: Map<string, Highlight["tone"]>, markers: MarkerSpec[] = this.lastMarkers) {
     this.lastHighlights = highlights;
@@ -853,6 +885,20 @@ export class Viewer {
     this.render();
   }
   private lastMarkers: MarkerSpec[] = [];
+
+  /** The pointer's last move over the view, while it is there. */
+  private resting?: PointerEvent;
+  /** What a pointer resting in the view is over, once the model has been read: before, it said nothing until moved again (batch 46 item 1). */
+  private hoverAgain() {
+    const e = this.resting;
+    if (!e || this.dragging) return;
+    // Nothing has been drawn since the model came: where everything is now is worked out by a frame, or here.
+    this.scene.updateMatrixWorld();
+    this.camera.updateMatrixWorld();
+    const r = this.renderer.domElement.getBoundingClientRect(), hit = this.pick(e);
+    this.setSnapDot("hover", hit?.kind === "vertex" ? hit.at : undefined);
+    this.onHover?.(hit, { x: e.clientX - r.left, y: e.clientY - r.top });
+  }
 
   private pick(e: PointerEvent): Hit | undefined {
     const r = this.renderer.domElement.getBoundingClientRect();

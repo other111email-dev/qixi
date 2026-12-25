@@ -32,7 +32,7 @@ import { createPortal } from "react-dom";
 import { usePopoutWindows } from "../shell/popout-windows.ts";
 import type { AcrossStore, ChatHost, InkMark, InkStore, NewInk } from "../adapters.ts";
 import { distanceToStroke, drawStroke, inkColor } from "./draw.ts";
-import { applyInkChange, describeMarks, inkRemoval, newInk, strokeKey } from "./ink-ops.ts";
+import { applyInkChange, describeMarks, inkRemoval, putBack, newInk, strokeKey } from "./ink-ops.ts";
 import { inkPlayback, usePlaybackFrame, usePlaying } from "./playback.ts";
 import { registerCommands } from "../commands/registry.ts";
 import { type DrawScope, type DrawTarget, drawMode, drawTargets, useDrawing, useDrawScope, useTargetsVersion, wordsUnder } from "./draw-mode.ts";
@@ -456,8 +456,9 @@ function InkLayerIn({ store, across, item, historyKey: designId, me, dark, keys:
   const fail = (e: Error) => toast(e.message);
   const change = (c: { erase: string[]; add: NewInk[] }) => (store ? applyInkChange(store, c) : undefined);
   const removal = (keys: Set<string>) => inkRemoval(ink, keys);
-  const add = (items: Item[]) => {
-    if (!items.length) return;
+  const add = (list: Item[]) => {
+    if (!list.length) return;
+    const items = list.map((i) => ({ ...i })); // the history's own may get a new id later (putBack)
     setPending((p) => [...p, ...items]);
     const keys = new Set(items.map((i) => itemKey(i.space, i.stroke.id)));
     setHidden((h) => ([...h].some((k) => keys.has(k)) ? new Set([...h].filter((k) => !keys.has(k))) : h));
@@ -501,7 +502,8 @@ function InkLayerIn({ store, across, item, historyKey: designId, me, dark, keys:
     });
   };
   /** Swap strokes for changed copies (moved, recoloured) in one batch: one undo step. */
-  const swap = (before: Item[], after: Item[]) => {
+  const swap = (before: Item[], changed: Item[]) => {
+    const after = changed.map((i) => ({ ...i }));
     const gone = new Set(before.map((i) => itemKey(i.space, i.stroke.id)));
     setHidden((h) => new Set([...h, ...gone]));
     setPending((p) => [...p.filter((i) => !gone.has(itemKey(i.space, i.stroke.id))), ...after]);
@@ -533,13 +535,15 @@ function InkLayerIn({ store, across, item, historyKey: designId, me, dark, keys:
   const run = (s: Step, back: boolean) => {
     if (s.kind === "multi") return (back ? [...s.steps].reverse() : s.steps).forEach((x) => run(x, back));
     if (s.kind === "design") return designStep(back ? "undo" : "redo");
-    if (s.kind === "replace") return back ? swap(s.after, s.before) : swap(s.before, s.after);
+    // What comes back is sent anew: under new ids, which the steps kept follow (putBack).
+    const again = (items: Item[]) => putBack(items, [...history.undo, ...history.redo], newId);
+    if (s.kind === "replace") return back ? swap(s.after, again(s.before)) : swap(s.before, again(s.after));
     if (s.kind === "acrossAdd" || s.kind === "acrossErase") return (s.kind === "acrossAdd") === back ? acrossRemove(s.list) : acrossPut(s.list);
     if (s.kind === "acrossReplace") return acrossPut([back ? s.before : s.after]);
     if (s.kind !== "add" && s.kind !== "erase") return;
-    // Undoing an add erases; undoing an erase adds the same strokes back (same ids).
+    // Undoing an add erases; undoing an erase adds the same strokes back.
     if ((s.kind === "add") === back) erase(s.items);
-    else add(s.items);
+    else add(again(s.items));
   };
   const undoStep = () => {
     const s = history.undo.pop();

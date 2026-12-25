@@ -534,6 +534,8 @@ export const TRACKED: Method[] = [
   "tolerance.set",
   // Niulang 0251: what holds and loads a part in its strength simulation.
   "strength.set",
+  // Niulang 0258: how an assembly moves.
+  "motion.set",
 ];
 
 /** Titles of the features a command changed, from its answer. */
@@ -600,6 +602,7 @@ export function changeLabel(method: Method, p: Record<string, unknown>, r: unkno
     case "intent.add": return `noted ${p.kind === "decision" ? "a decision" : "an intent"}: ${of(p.text)}`;
     case "measure": return `kept a measurement on ${of(p.item)}${(r as { text?: string } | undefined)?.text ? ` (${(r as { text: string }).text})` : ""}`;
     case "measurements.clear": return `cleared ${p.id ? "a measurement" : "the measurements"} on ${of(p.item)}`;
+    case "motion.set": return `changed the motion of ${of(p.item)}`;
     case "strength.set": return `changed the strength simulation of ${of(p.item)}`;
     case "clash.settings": return `set the clash tolerance of ${of(p.assembly)} to ${String(p.tolerance)} mm`;
     case "explode": return p.remove ? `removed an exploded view of ${of(p.assembly)}` : `changed the exploded view of ${of(p.assembly)}`;

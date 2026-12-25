@@ -59,5 +59,8 @@ export * from "./taper.ts";
 export * from "./skin.ts";
 export * from "./strength.ts";
 export * from "./strength-fem.ts";
+export * from "./motion.ts";
+export * from "./motion-model.ts";
+export * from "./motion-sim.ts";
 export * from "./snap.ts";
 export * from "./frame.ts";

@@ -1,0 +1,74 @@
+{
+  "motion-swing-arm": {
+    "id": "motion-swing-arm",
+    "kind": "motion",
+    "schemaVersion": 1,
+    "assembly": "swing-arm",
+    "gravity": [
+      0,
+      0,
+      -1
+    ],
+    "seconds": 4,
+    "motors": [
+      {
+        "id": "motor-1",
+        "joint": "mate-swing-arm-arm-on-the-post",
+        "drive": "angle",
+        "value": [
+          [
+            0,
+            0
+          ],
+          [
+            1,
+            60
+          ],
+          [
+            2,
+            60
+          ],
+          [
+            3,
+            -20
+          ],
+          [
+            4,
+            0
+          ]
+        ],
+        "limit": 200,
+        "from": "chosen for this example, not a real motor"
+      }
+    ],
+    "springs": [],
+    "dampers": [],
+    "touch": [
+      {
+        "id": "touch-1",
+        "a": "arm",
+        "b": "post"
+      }
+    ],
+    "limits": [],
+    "release": [],
+    "held": [],
+    "masses": [],
+    "about": [
+      {
+        "subject": "cell:swing-arm"
+      }
+    ],
+    "provenance": {
+      "origin": "ai",
+      "by": "claude-opus-5-6",
+      "model": "claude-opus-5-6",
+      "provider": "anthropic (cloud)",
+      "on_behalf_of": "Ben",
+      "date": "2026-12-25T07:03:37.398Z",
+      "verification": {
+        "level": "unverified"
+      }
+    }
+  }
+}

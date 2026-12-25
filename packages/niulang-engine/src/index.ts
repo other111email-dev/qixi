@@ -452,3 +452,6 @@ export { type FreecadView, freecadAvailable, freecadRead, freecadRun } from "./f
 export { bladeB, HINGE, PIVOT } from "./test-hinge.ts";
 export { editMesh, lookAtMesh, MESH_EDIT_TRIANGLES, MESH_THIN_TRIANGLES, type MeshAct, type MeshEditAnswer, type MeshEditOp, type MeshFound, type Triangles } from "./mesh-edit.ts";
 export { sizeUp } from "./mesh-mend.ts";
+
+export { loadMujoco } from "./motion-load.ts";
+export { MotionStopped, openMotion, runMotion } from "./motion.ts";

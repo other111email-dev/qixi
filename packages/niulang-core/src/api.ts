@@ -20,6 +20,7 @@ import type { SnapEstimate } from "./snap.ts";
 import type { Assembly, Body, FitReport, Interface, Cell, NamedRef, Provenance, Transform, Vec3 } from "./format.ts";
 import type { ClashReport, SweepReport, SweepStep } from "./clash.ts";
 import type { StrengthField, StrengthView } from "./strength.ts";
+import type { MotionCourse, MotionFrames, MotionView } from "./motion.ts";
 import type { ExplodedView, ExplodeStepDraft } from "./explode.ts";
 import type { CableSpec, LengthProposalRecord, Route, RouteDraft, RouteGeometry } from "./route.ts";
 import type { LengthProposal, RouteDriveReport } from "./route-plan.ts";
@@ -861,6 +862,41 @@ export interface Methods {
   "strength.run": { params: { item: string; body?: string; by: string }; result: StrengthView };
   /** Stops the run, whoever started it, and waits until its programs are gone. */
   "strength.stop": { params: { by?: string }; result: { stopped: boolean; text: string } };
+  /**
+   * Motion of an assembly (add-on `motion`, Niulang 0258). `motion.get`: what moves and how, what is set, what stands in
+   * the way or is left out, the last answer and whether it is out of date, and a run in progress.
+   */
+  "motion.get": { params: { item: string }; result: MotionView };
+  /** The last run's frames: each moving group's displacement, and every track's values. */
+  "motion.frames": { params: { item: string }; result: { frames?: MotionFrames; why?: string } };
+  /**
+   * Changes the setup. Units: ° (or mm on a sliding joint), s, N·mm (or N), g. A joint, spring or motor is named by its id.
+   * `release`/`keep`: mates let go and taken back; `hold`/`free`: parts held still and let go; null takes a value away.
+   */
+  "motion.set": {
+    params: {
+      item: string;
+      gravity?: Vec3 | null;
+      seconds?: number;
+      step?: number | null;
+      motor?: { joint: string; drive: "angle" | "speed" | "torque"; value: MotionCourse; limit?: number; /** An angle: the most it turns at. */ top?: number; from?: string };
+      spring?: { joint: string; stiffness: number; rest?: number; from?: string };
+      damper?: { joint: string; damping?: number; friction?: number; from?: string };
+      touch?: { a: string; b: string; friction?: number; from?: string };
+      /** null for both ends: no limits set here. */
+      limit?: { joint: string; min: number | null; max: number | null };
+      mass?: { part: string; grams: number | null; from?: string };
+      release?: string[]; keep?: string[]; hold?: string[]; free?: string[];
+      change?: { id: string; drive?: "angle" | "speed" | "torque"; value?: MotionCourse; limit?: number | null; top?: number | null; stiffness?: number; rest?: number; damping?: number | null; friction?: number | null; from?: string | null };
+      /** Motors, springs, dampers and touching pairs, by id. */
+      remove?: string[];
+      by: string;
+    };
+    result: MotionView;
+  };
+  /** Starts a run and answers at once (its `job` says how it goes); one at a time on this computer. */
+  "motion.run": { params: { item: string; by: string }; result: MotionView };
+  "motion.stop": { params: { by?: string }; result: { stopped: boolean; text: string } };
 }
 
 /** A flat pattern (Niulang D0186): its size, area, bends and (written) file; `svg` to show it, `text` in words. */

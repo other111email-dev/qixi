@@ -18,7 +18,7 @@
 .live-stacked { flex-direction: column; }
 .live-stacked > .live-serial { flex: 0 0 35%; width: auto; max-width: none; border-left: none; border-top: 1px solid var(--border); }
 /* Stepping goes with the source: where it doesn't fit, Play and Stop stay. */
-@container (max-width: 900px) { .live-bar .run-controls > :nth-child(n + 2):nth-child(-n + 4) { display: none; } }
+@container (max-width: 900px) { .live-bar > .run-controls > :nth-child(n + 2):nth-child(-n + 4) { display: none; } }
 @container (max-width: 560px) { .live-bar > .plot-title, .live-long, .live-bar kbd { display: none; } }
 .live-time { flex: none; position: relative; padding: 5px 10px; border-top: 1px solid var(--border); background: var(--bar); font-size: 12px; }
 .live-time-row { display: flex; gap: 10px; align-items: center; }

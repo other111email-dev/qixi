@@ -193,7 +193,7 @@ export function stubHandlers(root: string): Handlers {
     "colour.set": noMates,
     "tolerance.get": noMates,
     "tolerance.set": noMates,
-    "mass.get": noEngine, "make.get": noEngine, "make.check": noEngine, "strength.get": noEngine, "strength.field": noEngine, "strength.set": noEngine, "strength.run": noEngine, "strength.stop": noEngine,
+    "mass.get": noEngine, "make.get": noEngine, "make.check": noEngine, "motion.get": noEngine, "motion.frames": noEngine, "motion.set": noEngine, "motion.run": noEngine, "motion.stop": noEngine, "strength.get": noEngine, "strength.field": noEngine, "strength.set": noEngine, "strength.run": noEngine, "strength.stop": noEngine,
     "export.mesh": noEngine,
     "export.dxf": noEngine,
     "export.parts": noEngine,

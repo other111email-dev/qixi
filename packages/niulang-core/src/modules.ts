@@ -70,6 +70,15 @@ export const MODULES: readonly ModuleManifest[] = [
     cli: ["strength"],
     paths: ["views/3d/strength.json", "views/3d/derived/strength-*.json"],
   },
+  {
+    id: "motion",
+    title: "Motion",
+    core: false,
+    why: "whether a mechanism moves as meant, and what its motors need, for assemblies that move (Niulang 0258)",
+    methods: ["motion.get", "motion.frames", "motion.set", "motion.run", "motion.stop"],
+    cli: ["motion"],
+    paths: ["views/assembly/motion.json", "views/assembly/derived/motion-*.json"],
+  },
   ...(["mesh", "reverse", "naming-assist", "redline", "paper", "parts", "instructions"] as const).map((id) => ({ id, title: id, core: false, why: "planned (Niulang D0006 §3); nothing built yet", methods: [] as Method[], cli: [] as string[], paths: [] as string[] })),
 ];
 

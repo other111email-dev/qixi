@@ -429,6 +429,8 @@ HOME=/var/lib/qixi/home
 # Limits for each person who isn't an owner. A line that starts with # shows Qixi's own default.
 # Simulations at once. One fills one processor core.
 #QIXI_LIMIT_SIMULATIONS=1
+# Arduino programs running live at once. Each fills up to one core while it plays.
+#QIXI_LIMIT_LIVE_RUNS=1
 # The largest thing they can send at a time, in MB.
 #QIXI_LIMIT_UPLOAD_MB=16
 # Open connections: one for a page, one more for each of its windows on another cell.

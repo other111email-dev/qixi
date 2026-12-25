@@ -28,6 +28,8 @@ const FOLDER: Partial<Record<WiringKind, RegExp>> = {
   button: /^Button-6mm$/i,
   resistor: /^Resistor-axial$/i,
   capacitor: /^Capacitor-radial-6mm$/i,
+  servo: /^Servo-standard$/i,
+  buzzer: /^Buzzer-12mm$/i,
 };
 
 export interface LibraryShape { connect: Connect; shape: NonNullable<WiringPart["shape"]> }

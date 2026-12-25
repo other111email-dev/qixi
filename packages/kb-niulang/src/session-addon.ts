@@ -182,7 +182,7 @@ export function niulangHandlers(workspace: string, features: Pick<ReadonlySet<st
       writing++;
       mainState = true;
     }
-    if (MAIN_THREAD_READS.has(m) && !m.startsWith("strength.") && m !== "engine.get") mainState = true;
+    if (MAIN_THREAD_READS.has(m) && !m.startsWith("strength.") && !m.startsWith("motion.") && m !== "engine.get") mainState = true;
     try {
       return await (forActor(a, edits)[m as Method] as (p: unknown) => Promise<unknown>)(params);
     } finally {
@@ -241,7 +241,7 @@ export function niulangHandlers(workspace: string, features: Pick<ReadonlySet<st
 /** Shared by every design, or brought in from outside: the owner's (Qixi Q0058). */
 const OWNERS = new Set(["library.add"]);
 /** Long work in the engine that writes nothing: not for someone who only looks. */
-const HEAVY = new Set(["clash.sweep", "draw.check", "mesh.look", "body.exact", "make.check", "strength.stop"]);
+const HEAVY = new Set(["clash.sweep", "draw.check", "mesh.look", "body.exact", "make.check", "strength.stop", "motion.stop"]);
 
 /**
  * What a signed-in person needs for each command (Qixi Q0058), from the list of what writes (kept.ts): reads for a
