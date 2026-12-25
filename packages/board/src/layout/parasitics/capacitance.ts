@@ -131,10 +131,13 @@ const GRADE = 0.8;
  * From this many times `height` away (and at least FAR_LEAST) copper is taken by its share of a cell instead of its
  * outline, in cells of up to FAR_CELL times the distance: from there only how much of each conductor there is and about
  * where matters, not its corners. On ordinary boards more than nine panels in ten were such corners. Nearer it isn't
- * exact enough: from 0.5 mm on, a header's next pin came out 8 % high, from 1 mm on 2 % (batch 47 E).
+ * exact enough: from 0.5 mm on, a header's next pin came out 8 % high, from 0.9 mm on 2 % (pic_programmer, P2 pad 15 to 16,
+ * whole; docs/batch-47-reports/E.md).
  */
 const FAR = 0.7, FAR_CELL = 0.55;
 const FAR_LEAST = 900_000;
+/** The widest panels a per cent was measured with, of the track's width. */
+const WIDEST = 1.001;
 const roughFrom = (height: number) => Math.max(FAR_LEAST, FAR * height);
 
 const all4 = [[0, 0], [1, 0], [0, 1], [1, 1]] as const;
@@ -344,7 +347,7 @@ export interface CapPart {
   rest: boolean;
   /** Only a piece of the net is worked out here: the last conductor of the mesh, after `nets`, is the net's other copper. */
   piece: boolean;
-  /** Whether `capacitanceError` holds: it was measured on whole tracks over a plane with every outline as it is. */
+  /** Whether `capacitanceError` holds: it was measured on whole tracks over a plane with every outline as it is, and panels up to as wide as the track. */
   measured: boolean;
   /** From how far away copper is taken by its share, nm; not at all without it. */
   rough?: number;
@@ -377,7 +380,7 @@ export function wholeNet(spaces: readonly CapSpace[], width: number): { space: n
   const done: { space: number; mesh: CapMesh; piece: boolean }[] = [];
   for (const [space, s] of spaces.entries()) {
     const least = Math.max(width / 8, s.o.height / 20), sizes = [least];
-    while (sizes.at(-1)! < width) sizes.push(sizes.at(-1)! * 1.35);
+    while (sizes.at(-1)! < width) sizes.push(Math.min(width, sizes.at(-1)! * 1.35));
     // The coarsest first: where that is too much, the finer ones are too.
     const coarse = at(s, sizes.pop()!, 1.5 * MOST_PANELS);
     if (!coarse) return undefined;
@@ -466,7 +469,7 @@ export function capacitanceSetup(items: readonly DrcItem[], stack: BoardStack, n
 }
 /**
  * From this size on (mm², our choice) a zone makes its net a pour. Smaller ones are parts of an ordinary net: KiCad keeps the teardrops where a track meets a pad as zones too, 1 to 3 mm² each, and taking those
- * for pours refused 94 of the 206 nets of two demo boards.
+ * for pours refused most nets with a track on two of KiCad's demo boards (docs/batch-47-reports/E.md).
  */
 const POUR_MM2 = 10;
 const pours = new WeakMap<readonly DrcItem[], Set<string>>();
@@ -579,14 +582,20 @@ function setup(items: readonly DrcItem[], stack: BoardStack, net: string): CapPa
     k = next;
   }
   if (!spaces.length) return { why: "it has no copper outside the planes" };
-  const exact = wholeNet(spaces, width), pieces = exact ?? inPieces(spaces, width);
+  const whole = wholeNet(spaces, width), overPlane = spaces.every((q) => q.layers.some((l) => l.faces !== "both"));
+  // Without a plane no per cent was measured, and there the size of the panels counts for more than the far copper: a pad
+  // of KiCad's pic_programmer had 11 % less with panels as wide as its copper than with a quarter of that, and 0.6 % more
+  // with far copper by its share (batch 47 E). So there the finer of the two is taken.
+  const size = (list: typeof whole) => Math.max(...(list ?? []).map((q) => q.mesh.finest)) / width;
+  const shared = whole && (size(whole) <= (overPlane ? WIDEST : 0.27)) ? undefined : inPieces(spaces, width);
+  const exact = whole && (!shared || size(whole) <= size(shared)) ? whole : undefined, pieces = exact ?? shared;
   if (!pieces) return { why: TOO_MUCH };
   for (const { space, mesh, piece } of pieces) {
     const { names, rest, ids, o, layers } = spaces[space]!;
     // Copper within the box but out of reach has no panels, and is no conductor of the problem.
     const has = mesh.problem.conductors.map((c) => c.surfaces.some((f) => f.panels.length));
     mesh.problem.conductors = mesh.problem.conductors.filter((_, i) => has[i]);
-    parts.push({ mesh, nets: names.filter((_, i) => has[i]), rest: rest && has[names.length - 1]!, piece: piece && has[names.length]!, measured: !!exact && layers.some((l) => l.faces !== "both"), ...(exact ? {} : { rough: roughFrom(o.height) }), layers: ids, reach: o.reach, panel: mesh.finest / width });
+    parts.push({ mesh, nets: names.filter((_, i) => has[i]), rest: rest && has[names.length - 1]!, piece: piece && has[names.length]!, measured: !!exact && layers.some((l) => l.faces !== "both") && mesh.finest <= WIDEST * width, ...(exact ? {} : { rough: roughFrom(o.height) }), layers: ids, reach: o.reach, panel: mesh.finest / width });
   }
   return parts;
 }

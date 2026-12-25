@@ -360,6 +360,31 @@ describe("panels for the capacitance (D0535)", () => {
     }
     expect(panelArgs(parts[0]!.mesh.problem, parts[0]!.mesh.scale)).toContain("-f0");
   });
+  // A 5 mm track with five neighbours, and round pads 2 to 7 mm away, on two layers 1.5 mm apart.
+  const round = (i: number): DrcItem => ({ ...pad(`N${i}`, `X${i}`, "1", "F.Cu", 0, 0), feature: { segs: [[P(-2 + (i % 8) * 1.3, 3 + Math.floor(i / 8) * 1.3), P(-2 + (i % 8) * 1.3, 3 + Math.floor(i / 8) * 1.3)]], r: mm(0.45) } });
+  const crowd = [track("A", "F.Cu", 0.3, [0, 0], [5, 0]), ...Array.from({ length: 5 }, (_, i) => track(`B${i}`, "F.Cu", 0.3, [0, 0.6 * (i + 1)], [5, 0.6 * (i + 1)])), ...Array.from({ length: 32 }, (_, i) => round(i))];
+  it("two layers, no plane: not coarser panels for the sake of far copper's corners, and no per cent", () => {
+    const parts = capacitanceSetup(crowd, two, "A");
+    if ("why" in parts) throw new Error(parts.why);
+    for (const q of parts) expect([q.panel <= 0.27, q.measured]).toEqual([true, false]);
+  });
+  it("a per cent only with every outline as it is and panels no wider than the track: a pour under two layers, a net in pieces", { timeout: 30_000 }, () => {
+    const over = [...crowd, zone("GND", "B.Cu", rect(-9, -9, 14, 12))], long = [track("A", "F.Cu", 0.2, ...Array.from({ length: 24 }, (_, i): [number, number] => [i % 4 < 2 ? 0 : 20, Math.floor(i / 2) * 0.8])), zone("GND", "In1.Cu", rect(-9, -9, 29, 20))];
+    for (const [items, stack, pieces] of [[over, two, false], [long, four, true]] as const) {
+      const parts = capacitanceSetup(items, stack, "A");
+      if ("why" in parts) throw new Error(parts.why);
+      expect(parts.some((q) => q.piece)).toBe(pieces);
+      for (const q of parts) expect(q.measured).toBe(!q.rough && q.panel <= 1.001);
+      if (pieces) expect(parts.map((q) => q.measured)).not.toContain(true);
+    }
+  });
+  it("a long track over a plane: a per cent, or fine panels", { timeout: 30_000 }, () => {
+    for (const [stack, plane, long] of [[four, "In1.Cu", 60], [two, "B.Cu", 30], [two, "B.Cu", 45]] as const) {
+      const parts = capacitanceSetup([track("A", "F.Cu", 0.2, [0, 0], [long, 0]), zone("GND", plane, rect(-9, -9, long + 9, 9))], stack, "A");
+      if ("why" in parts) throw new Error(parts.why);
+      for (const q of parts) expect(q.measured || q.panel <= 0.27, `${long} mm, ${plane}: ${q.panel}`).toBe(true);
+    }
+  });
   it("says why there is none: a pour, no εr", () => {
     expect(capacitanceSetup([zone("GND", "In1.Cu", rect(0, 0, 5, 5))], four, "GND")).toMatchObject({ why: expect.stringMatching(/pour/) });
     expect(capacitanceSetup([], { ...four, noEr: "the technology doesn't say" }, "A")).toEqual({ why: "the technology doesn't say" });
