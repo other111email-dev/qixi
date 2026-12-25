@@ -6,7 +6,7 @@
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import type { AddressInfo } from "node:net";
-import { join } from "node:path";
+import { join, relative, sep } from "node:path";
 import { type Actor, ADDON_IDS, connectSession } from "@zhinu/core";
 import { afterAll, beforeAll, expect, it } from "vitest";
 import { serve } from "./index.ts";
@@ -61,15 +61,20 @@ it("turning an add-on off and on again keeps its data", async () => {
   expect(on.changed).toEqual(["units"]);
   expect(on.source).toBe("kb");
   expect(JSON.parse(readFileSync(join(WS, "_kb", "features.json"), "utf8"))).toMatchObject({ schemaVersion: 3, on: ["units"], updatedBy: "Ben" });
+  // Only looked at, the cell has no folder (Q0062); a unit made of it gets one, so it is filed with its cell.
+  expect((await s.call("files.list", {})).design!.exists).toBe(false);
   await s.call("units.create", { serial: "MB-1", type: "board" });
+  const cell = relative(WS, (await s.call("files.list", {})).design!.dir).split(sep).slice(0, 3).join("/");
+  const home = `${cell}/production/units/MB-1`;
+  expect((await s.call("units.get", { serial: "MB-1" })).record.item?.startsWith(`${cell}/`)).toBe(true);
   expect((await s.call("units.list", {})).map((u) => u.serial)).toEqual(["MB-1"]);
 
   const off = await s.call("features.set", { id: "units", on: false });
   expect(off.message).toMatch(/data stays/);
   await expect(s.call("units.list", {})).rejects.toThrow(/Units and travelers add-on, which is off/);
-  expect(existsSync(join(WS, "production", "units", "MB-1"))).toBe(true);
+  expect(existsSync(join(WS, home))).toBe(true);
   // The files are listed as belonging to an add-on that is off.
-  const kb = (await s.call("files.list", {})).kb!.files.filter((x) => x.path.startsWith("production/units/MB-1/"));
+  const kb = (await s.call("files.list", {})).kb!.files.filter((x) => x.path.startsWith(`${home}/`));
   expect(kb.length).toBeGreaterThan(0);
   expect(kb.every((x) => x.addon?.id === "units" && x.addon.on === false)).toBe(true);
   expect((await s.call("features.list", {})).modules.find((m) => m.id === "units")!.files).toBeGreaterThan(0);

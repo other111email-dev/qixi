@@ -3,7 +3,9 @@
  * throwaway knowledge base: fixtures/examples/<id>/program.json (summary, build record) and built/ (.hex, .elf).
  * Needs the Arduino AVR core; the results are committed, so nobody else does.
  *
- *   node fixtures/examples/build.ts
+ *   node fixtures/examples/build.ts [knob-dimmer | knob-servo | knob-arm]
+ *
+ * The knob servo and the knob arm ship their summary only: a build of them holds parts of Arduino's Servo library (D0532).
  */
 import { cpSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import type { AddressInfo } from "node:net";
@@ -12,9 +14,13 @@ import { join } from "node:path";
 import { type CodeJson, connectSession } from "../../packages/core/src/index.ts";
 import { serve } from "../../packages/server/src/index.ts";
 
-const ID = "knob-dimmer", PROGRAM = "knob-dimmer";
+const ID = process.argv[2] ?? "knob-dimmer", PROGRAM = ID, SHIPS = ID === "knob-dimmer";
 const here = join(import.meta.dirname, ID);
-const SUMMARY = `Reads the knob on A0 (0 to 1023), scales it to 0 to 255, and sets the PWM duty of D9 to it, so the LED gets brighter as the knob is turned up. It does this about 20 times a second and sends each duty over serial at 115200 baud. D7 is set as an output for a buzzer that isn't wired yet; nothing drives it.`;
+const SUMMARIES: Record<string, string> = {
+  "knob-arm": `Reads the knob on A0 about 50 times a second and sends the servo on D9 a pulse of 900 to 2100 microseconds, which this servo takes as 0 to 120 degrees. When the pulse has changed by 30 microseconds (3 degrees) or more, the angle asked for is sent over serial at 115200 baud. The program knows only what it asks for: whether the arm gets there it can't tell.`,
+  "knob-servo": `Reads the knob on A0 about 50 times a second and sends the servo on D9 to that part of 0 to 180 degrees. When the angle asked for has changed by 3 degrees or more, the buzzer on D8 plays a note for 0.4 seconds, from 262 Hz at 0 degrees to 1047 Hz at 180, and the angle is sent over serial at 115200 baud. At the start it beeps once: a 1 kHz square wave for 60 ms, made by switching the pin by hand.`,
+  "knob-dimmer": `Reads the knob on A0 (0 to 1023), scales it to 0 to 255, and sets the PWM duty of D9 to it, so the LED gets brighter as the knob is turned up. It does this about 20 times a second and sends each duty over serial at 115200 baud. D7 is set as an output for a buzzer that isn't wired yet; nothing drives it.`,
+};
 
 const tmp = ["kb", "cfg", "cache"].map((n) => mkdtempSync(join(tmpdir(), `qixi-example-${n}-`)));
 process.env["ZHINU_KB"] = tmp[0];
@@ -28,16 +34,19 @@ const http = await serve(0, {});
 const s = await connectSession(`ws://127.0.0.1:${(http.address() as AddressInfo).port}/rpc`, { kind: "agent", id: "examples-build", model: "claude-opus-5-6", provider: "anthropic (cloud)", onBehalfOf: "Ben" }, WebSocket as never);
 const { designId } = await s.call("examples.add", { id: ID });
 await s.call("cell.open", { id: designId });
-await s.call("code.write", { program: PROGRAM, summary: SUMMARY });
-const p = await s.call("code.build", { program: PROGRAM });
-if (p.buildState !== "current") throw new Error(`Not built: ${JSON.stringify(p.code.build?.problems)}`);
+await s.call("code.write", { program: PROGRAM, summary: SUMMARIES[ID]! });
 const dir = join(tmp[0]!, "projects", ID, ID, "views/code", PROGRAM);
-const { summary, build } = JSON.parse(readFileSync(join(dir, "code.json"), "utf8")) as CodeJson;
-writeFileSync(join(here, "program.json"), `${JSON.stringify({ summary, build }, null, 2)}\n`);
-cpSync(join(dir, "build"), join(here, "built"), { recursive: true });
-// The build leaves this computer's folders out of the debug information (build.ts): said here if that ever changes.
-for (const f of readdirSync(join(here, "built"))) if (readFileSync(join(here, "built", f), "latin1").includes(homedir())) throw new Error(`${f} names this computer's home folder: don't commit it`);
-console.log(p.pins.map((x) => `${x.pin} ${x.use} ${x.verdict}${x.why ? ` (${x.why})` : ""}`).join("\n"));
+const record = () => JSON.parse(readFileSync(join(dir, "code.json"), "utf8")) as CodeJson;
+if (SHIPS) {
+  const p = await s.call("code.build", { program: PROGRAM });
+  if (p.buildState !== "current") throw new Error(`Not built: ${JSON.stringify(p.code.build?.problems)}`);
+  cpSync(join(dir, "build"), join(here, "built"), { recursive: true });
+  // The build leaves this computer's folders out of the debug information (build.ts): said here if that ever changes.
+  for (const f of readdirSync(join(here, "built"))) if (readFileSync(join(here, "built", f), "latin1").includes(homedir())) throw new Error(`${f} names this computer's home folder: don't commit it`);
+  console.log(p.pins.map((x) => `${x.pin} ${x.use} ${x.verdict}${x.why ? ` (${x.why})` : ""}`).join("\n"));
+}
+const { summary, build } = record();
+writeFileSync(join(here, "program.json"), `${JSON.stringify({ summary, ...(SHIPS ? { build } : {}) }, null, 2)}\n`);
 s.close();
 http.close();
 for (const d of tmp) rmSync(d, { recursive: true, force: true });

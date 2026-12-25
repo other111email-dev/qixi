@@ -1,14 +1,23 @@
 /** The agent tools of the strength simulation (Niulang 0251), part of NIULANG_TOOLS (tools.ts). */
 import { z } from "zod";
+import type { StrengthJob } from "@niulang/core";
 import type { NiulangTool } from "./tools.ts";
 
-const PART = z.string().describe("The part: its cell id or title. niulang_cells lists them.");
-const BODY = z.string().optional().describe("Which body, when the part has several");
+export const PART = z.string().describe("The part: its cell id or title. niulang_cells lists them.");
+export const BODY = z.string().optional().describe("Which body, when the part has several");
 const V3 = z.tuple([z.number(), z.number(), z.number()]);
 const FACES = { faces: z.array(z.number().int().nonnegative()).optional().describe("Face numbers from niulang_faces; they are named, so they are found again after an edit"), refs: z.array(z.string()).optional().describe("Or named faces") };
 
 /** How long the run tool waits before it hands back; the run goes on. */
 const WAIT_MS = 4 * 60_000;
+/** Waits for a run just started, at most that long; its text then. */
+export async function waitForRun(r: { job?: StrengthJob; text: string }, get: () => Promise<{ job?: StrengthJob; text: string }>): Promise<string> {
+  for (const t0 = Date.now(); r.job && (r.job.state === "running" || r.job.state === "stopping") && Date.now() - t0 < WAIT_MS; ) {
+    await new Promise((ok) => setTimeout(ok, 500));
+    r = await get();
+  }
+  return r.text;
+}
 
 export const STRENGTH_TOOLS: NiulangTool[] = [
   {
@@ -42,12 +51,7 @@ export const STRENGTH_TOOLS: NiulangTool[] = [
     run: async (a, call) => {
       if (a.stop) return (await call("strength.stop", {})).text;
       const at = { item: String(a.item), ...(a.body ? { body: String(a.body) } : {}) };
-      let r = await call("strength.run", at);
-      for (const t0 = Date.now(); r.job && (r.job.state === "running" || r.job.state === "stopping") && Date.now() - t0 < WAIT_MS; ) {
-        await new Promise((ok) => setTimeout(ok, 500));
-        r = await call("strength.get", at);
-      }
-      return r.text;
+      return waitForRun(await call("strength.run", at), () => call("strength.get", at));
     },
   },
 ];

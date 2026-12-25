@@ -7,6 +7,7 @@ export type { ChatEvent, ChatImage, ChatModel, PermissionAsk, PermissionReply, T
 export * from "./tools.ts";
 export { ngspiceSolver, ngspiceVersion } from "./debug-tools.ts";
 export { historyLines } from "./history-tools.ts";
+export { PARASITICS_TOOLS } from "./parasitics-tools.ts";
 export * from "./evals.ts";
 export * from "./answer-check.ts";
 export { STEP_CARD_RE, stepCardTag } from "./step-tools.ts";

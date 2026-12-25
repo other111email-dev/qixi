@@ -4,6 +4,7 @@
  * run as knowledge through the command API (`sim.run.record`), so every
  * result carries its actor and provenance (D0016).
  */
+import { type CopperInSimulation, copperInSimulation, type DeckNodes, type NetParasitics } from "@zhinu/board";
 import { existsSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, isAbsolute, join, normalize, posix, resolve as resolvePath, sep } from "node:path";
@@ -68,6 +69,8 @@ export interface SimHost {
   ownersCall?(): boolean;
   /** Qixi's settings folder: a person's yes to a part's Verilog is kept there (D0527). Absent: no Verilog runs. */
   configDir?(): string;
+  /** What is kept of the open cell's board copper (D0535); undefined when the add-on is off or there is no layout. */
+  boardCopper?(): { result: NetParasitics; outOfDate: boolean }[] | undefined;
   /** The open cell's name (run labels, Q0016). */
   cellName?(): string | undefined;
   /** Run a Python expression on a plot (D0503's runner): a point's outputs (Q0016). */
@@ -367,13 +370,33 @@ export function simHandlers(host: SimHost): Handlers {
     const env = (info.bundled ? ngspiceEnv(info) : undefined) ?? process.env;
     return { compiled, icarus, link, reads: [ws(), icarus.root, dirname(realpathSync(link.so)), env["SPICE_SCRIPTS"], env["SPICE_LIB_DIR"]].filter((x): x is string => !!x) };
   };
+  /** The nodes the circuit's parts are on, for the board's capacitance (D0535): one on any other node would leave it floating. */
+  const deckNodes = (n: ReturnType<typeof netlistOf>): DeckNodes => ({ nodes: n.nodes, used: new Set(n.elements.flatMap((x) => x.pins.map((p) => p.node.toLowerCase()))), digital: new Set(n.digital.map((d) => d.node.toLowerCase())) });
+  const addedText = (devices: string, copper: string[] | undefined) => [...(devices ? [devices] : []), ...(copper ? ["* The board's capacitance (Zhinü, D0535)", ...copper] : [])].join("\n");
+  const withAdded = (circuit: string, extra: string) => (extra ? `${circuit.replace(/\n\.end\s*$/i, "").trimEnd()}\n${extra}\n.end\n` : circuit);
+  /** The capacitors a run would add now; undefined when it would be refused. */
+  const boardLinesNow = (n: ReturnType<typeof netlistOf>): string[] | undefined => {
+    try {
+      const kept = host.boardCopper?.();
+      return kept && copperInSimulation(kept, deckNodes(n)).lines;
+    } catch {
+      return undefined;
+    }
+  };
+  const setupCopper = (file: string): "drawn" | "board" => {
+    try {
+      return readSetup(readFileSync(file, "utf8")).options.copper;
+    } catch {
+      return "drawn";
+    }
+  };
   /**
    * Everything that can refuse a run, then the design's changes, then the netlist (D0124): each test's lines an agent
    * wrote that reach outside need the person's approval of the exact text; files an agent set that are outside the
    * knowledge base refuse it; ngspice must be there. Then `beforeChange` (a sim file's write), stand-ins for parts with
    * no model (one undoable edit), Verilog-A models compiled, circuit.cir written.
    */
-  const prepareRun = async (actor: Actor, tests: TestToRun[], opts: { standIns: boolean; beforeChange?: () => void; bindings?: SetupBinding[]; config?: string; fill?: SlotFill; stretch?: Stretch }) => {
+  const prepareRun = async (actor: Actor, tests: TestToRun[], opts: { standIns: boolean; beforeChange?: () => void; bindings?: SetupBinding[]; config?: string; fill?: SlotFill; boardCopper?: boolean; stretch?: Stretch }) => {
     const e = host.engine();
     const dir = simDir();
     const human = actor.kind === "human" && (host.ownersCall?.() ?? true);
@@ -445,11 +468,19 @@ export function simHandlers(host: SimHost): Handlers {
     // now so the run simulates the device as it is; written beside circuit.cir for people (derived/devices.cir).
     const bindings = opts.bindings ?? currentBindings();
     const devices = bindings.filter((b) => b.cell).map((b) => deviceSubckt(b.cell!));
-    const extra = devices.map((d) => d.text).join("\n");
+    // The board's capacitance (D0535), when the setup asks for it: after the circuit, so circuit.cir stays the schematic's.
+    let copper: CopperInSimulation | undefined;
+    if (opts.boardCopper) {
+      const kept = host.boardCopper?.();
+      if (!kept) throw new Error("This setup runs with the board's capacitance, but the cell has no layout or the add-on Board parasitics is off. Choose Copper: as drawn, or turn it on.");
+      copper = copperInSimulation(kept, deckNodes(netlist));
+      vaWarnings.push(...copper.said);
+    }
+    const deviceText = devices.map((d) => d.text).join("\n"), extra = addedText(deviceText, copper?.lines);
     if (devices.length && !opts.fill?.saveIn) {
       const f = join(dirname(placeOf(dir, CIRCUIT_FILE)), "devices.cir");
       mkdirSync(dirname(f), { recursive: true });
-      writeFileSync(f, `* The devices this testbench places, as subcircuits (made by Zhinü from their schematics, Q0016)\n${extra}`);
+      writeFileSync(f, `* The devices this testbench places, as subcircuits (made by Zhinü from their schematics, Q0016)\n${deviceText}`);
     }
     // The deck itself, checked like a sim file an agent wrote (D0124 review, batch 33): it never runs with a line that reaches outside.
     const refusal = netlistRefusal(netlist);
@@ -463,8 +494,8 @@ export function simHandlers(host: SimHost): Handlers {
       if (!used || (used as { id?: string }).id !== opts.fill.record.model) throw new Error(`The slot's part ${r} didn't take ${opts.fill.record.cell}'s model (${used ? `it uses ${used.source}${used.why ? `: ${used.why}` : ""}` : "it isn't on the schematic"}). ${used?.source === "kicad-fields" ? "Its KiCad Sim.* fields win: remove them so the slot can take each part's model." : ""}`.trim());
     }
     const own = opts.config || opts.fill || opts.stretch ? { path: CIRCUIT_FILE, hash: fnv1a64(netlist.circuit), changed: false } : writeCircuit(dir, netlist.circuit);
-    const circuitText = devices.length ? `${netlist.circuit.replace(/\n\.end\s*$/i, "").trimEnd()}\n${extra}\n.end\n` : netlist.circuit;
-    const circuit = devices.length ? { ...own, hash: fnv1a64(circuitText) } : own;
+    const circuitText = withAdded(netlist.circuit, extra);
+    const circuit = extra ? { ...own, hash: fnv1a64(circuitText) } : own;
     const elementName = (ref: string) => netlist.elements.find((x) => x.ref.toUpperCase() === ref.toUpperCase() || x.name.toUpperCase() === ref.toUpperCase() || `${x.ref}${x.unit ?? ""}`.toUpperCase() === ref.toUpperCase())?.name;
     const standIns = netlist.elements.filter((x) => x.source === "stand-in" && (!x.unit || x.unit === "A")).map((x) => {
       const sym = symbolById(e.state, x.symbolId);
@@ -645,7 +676,7 @@ export function simHandlers(host: SimHost): Handlers {
   };
   return {
     ...setupHandlers(setupHost),
-    ...runHandlers(setupHost, { prepareRun, runTest, baseRecord, writeRunFile, freezeInputs, netlistOf: () => netlistOf(), keepRaw: (a: Actor) => host.keepRaw?.(a) ?? SIM_KEEP_RAW_DEFAULT, resolveFill: fillFor }),
+    ...runHandlers(setupHost, { prepareRun, runTest, baseRecord, writeRunFile, freezeInputs, netlistOf: () => netlistOf(), boardLinesNow: () => boardLinesNow(netlistOf()), keepRaw: (a: Actor) => host.keepRaw?.(a) ?? SIM_KEEP_RAW_DEFAULT, resolveFill: fillFor }),
     ...verilogHandlers({ engine: () => host.engine(), kb: ws, designFolder: () => host.designFolder?.() ?? undefined, makeDesignFolder: simDir, configDir: () => host.configDir?.(), ownersCall: () => host.ownersCall?.() ?? true, netlist: () => netlistOf(true), ngspice: () => findNgspice(), filesChanged: () => host.filesChanged(), changed }),
     ...firmwareHandlers({ engine: () => host.engine(), kb: ws, designFolder: () => host.designFolder?.() ?? undefined, makeDesignFolder: simDir, filesChanged: () => host.filesChanged(), changed }),
     "sim.status": async ({ fresh }) => ({ ...(await findNgspice(!!fresh)), openvaf: await findOpenvaf(!!fresh), xspice: await findXspice(!!fresh) }),
@@ -734,6 +765,12 @@ export function simHandlers(host: SimHost): Handlers {
           if (write) e.dispatch(client.actor, { type: "sim.file.write", args: { name, text: write.text } }, { why: write.why });
         },
       });
+      // Only the setup's own runs have the board's copper (D0535): said, not left to be noticed.
+      if (setupCopper(join(simViewDir(dir), SIM_SETUP_FILE)) === "board") {
+        const said = "As drawn: the setup asks for the board's capacitance, which only a run of the setup itself adds (Run in the Simulation window, sim_setup_run). It isn't in this run.";
+        prep.vaWarnings.push(said);
+        stretch?.notes?.push(said);
+      }
       const put = stretch ? stretchCircuit(prep.netlist, stretch) : undefined;
       const at = new Date().toISOString();
       // Q0016: one run shape. A sim file's run is a one-point run (runs/<time>/points/1/<sim>/); a scratch deck's is scratch/<time>/.
@@ -813,10 +850,24 @@ export function simHandlers(host: SimHost): Handlers {
       const circuitHash = fnv1a64(netlist.circuit);
       const sims = Object.values(e.state.sims ?? {}).sort((a, b) => a.name.localeCompare(b.name));
       const hashes = new Map(sims.map((f) => [f.name, simTextHash(f.text)]));
+      // A run with the board's capacitance (D0535) is compared with the circuit as it would be now with it.
+      const withBoard = new Map<string, boolean>();
+      let boardHash: string | undefined;
+      const hashFor = (r: (typeof runs)[number]) => {
+        if (!dir || r.record.circuitHash === circuitHash) return circuitHash;
+        let b = withBoard.get(r.runDir);
+        if (b === undefined) withBoard.set(r.runDir, (b = setupCopper(join(simViewDir(dir), r.runDir.slice(SIMS_DIR.length + 1), SIM_SETUP_FILE)) === "board"));
+        if (!b) return circuitHash;
+        if (boardHash === undefined) {
+          const lines = boardLinesNow(netlist);
+          boardHash = lines ? fnv1a64(withAdded(netlist.circuit, addedText(currentBindings().filter((x) => x.cell).map((x) => deviceSubckt(x.cell!).text).join("\n"), lines))) : "";
+        }
+        return boardHash;
+      };
       const info = (r: (typeof runs)[number]) => ({
         sim: r.sim, dir: r.dir, at: r.record.at, by: r.record.by, analyses: r.record.analyses,
         ...(r.record.error ? { error: r.record.error } : {}),
-        outOfDate: outOfDate(r.record, circuitHash, r.sim === SCRATCH_SIM ? undefined : hashes.get(r.sim)),
+        outOfDate: outOfDate(r.record, hashFor(r), r.sim === SCRATCH_SIM ? undefined : hashes.get(r.sim)),
         files: r.files, standIns: r.record.standIns, ties: r.record.ties,
         ...(r.record.migrated ? { migrated: true } : {}),
       });

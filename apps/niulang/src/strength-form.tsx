@@ -9,6 +9,7 @@ import { ESTIMATE, gb, resultLines, sig, type StrengthView, type Vec3 } from "@n
 import { useNiulang } from "./state.tsx";
 import { drawnLarger, SCALE_CSS } from "./strength-colours.ts";
 import { cancelStrength, type Open, patch, put, type Show, strengthNow, useStrength } from "./strength-open.tsx";
+import { num, numBox as box, StudyChips, useMeshSize, ValuesRow } from "./strength-parts.tsx";
 import type { Viewer } from "./viewer.ts";
 
 /** An arrow for each loaded face, the way it pushes: at a flat face's middle. A round face's pressure has no one way. */
@@ -26,24 +27,22 @@ function arrowsOf(o: Open, v: Viewer): { at: Vec3; dir: Vec3 }[] {
 const WAYS = { into: "into the face", out: "out of the face", "+x": "along X", "-x": "along −X", "+y": "along Y", "-y": "along −Y", "+z": "along Z", "-z": "along −Z" } as const;
 type Way = keyof typeof WAYS;
 const axis = (w: string): Vec3 => { const x = w[0] === "-" ? -1 : 1; return [w[1] === "x" ? x : 0, w[1] === "y" ? x : 0, w[1] === "z" ? x : 0]; };
-const num = (x: string) => (x.trim() && Number.isFinite(Number(x)) ? Number(x) : undefined);
 
 export function StrengthForm() {
-  const s = useNiulang(), o = useStrength();
+  const s = useNiulang(), o = useStrength("strength");
   const [force, setForce] = useState(""), [way, setWay] = useState<Way>("into"), [pressure, setPressure] = useState("");
-  const [values, setValues] = useState<{ youngs: string; poisson: string; yield: string; from: string }>();
-  const [meshSize, setMeshSize] = useState<string>(); // while it is typed
-  const saving = useRef<Promise<unknown>>(Promise.resolve()); // clicking Run saves a size just typed first
+  const [values, setValues] = useState(false);
+  const mesh = useMeshSize(s.setError);
   const item = s.model?.id, bodies = s.bodies;
   // Another part opened, or the body gone: the rows close.
-  useEffect(() => { const now = strengthNow(); if (now && (now.item !== item || (bodies.length && !bodies.some((b) => b.key === now.key)))) put(undefined); }, [item, bodies]);
+  useEffect(() => { const now = strengthNow("strength"); if (now && (now.item !== item || (bodies.length && !bodies.some((b) => b.key === now.key)))) put(undefined); }, [item, bodies]);
 
   const who = o && `${o.item}\n${o.body}`;
   const busy = o?.view?.job?.state === "running" || o?.view?.job?.state === "stopping";
-  const take = (view: StrengthView, for_: string) => { const now = strengthNow(); if (now && `${now.item}\n${now.body}` === for_) patch({ view }); };
+  const take = (view: StrengthView, for_: string) => { const now = strengthNow("strength"); if (now && `${now.item}\n${now.body}` === for_) patch({ view }); };
   // Read when opened, when the part or what is set changes (anyone's change), and each second while it runs.
   useEffect(() => {
-    const now = strengthNow();
+    const now = strengthNow("strength");
     if (!who || !now) return;
     const { item, body } = now;
     let live = true, timer: number | undefined;
@@ -60,13 +59,13 @@ export function StrengthForm() {
   const result = o?.view?.result, ran = useRef(false);
   if (busy) ran.current = true;
   useEffect(() => {
-    const now = strengthNow();
+    const now = strengthNow("strength");
     if (!who || !now || !result) return;
     const { item, body } = now, show = ran.current && !busy;
     if (show) ran.current = false;
     if (now.field?.name === result.field) return;
     void s.call("strength.field", { item, body }).then((f) => {
-      const then = strengthNow();
+      const then = strengthNow("strength");
       if (!then || `${then.item}\n${then.body}` !== who) return;
       patch({ field: { name: result.field, ...(f.field ? { data: f.field } : { why: f.why ?? "" }) }, ...(show && f.field ? { show: "stress" } : {}) });
     }, (e: Error) => s.setError(e.message));
@@ -100,7 +99,7 @@ export function StrengthForm() {
   const set = (label: string, p: object) => s.run(label, async () => { take(await s.call("strength.set", { item: o.item, body: o.body, ...p } as never), who!); patch({ show: "part" }); });
   // The face is dealt with: its card would lie over the part.
   const done = () => { s.setPicked(undefined); s.setCard(undefined); };
-  const start = () => { if (!saveSize()) return; s.setCard(undefined); void s.run("Starting the simulation…", async () => { await saving.current; take(await s.call("strength.run", { item: o.item, body: o.body } as never), who!); patch({ show: "part" }); }); };
+  const start = () => { if (!mesh.flush()) return; s.setCard(undefined); void s.run("Starting the simulation…", async () => { await mesh.saving(); take(await s.call("strength.run", { item: o.item, body: o.body } as never), who!); patch({ show: "part" }); }); };
   const picked = s.picked?.body === o.key ? s.picked.faces : [];
   const v = s.viewer.current;
   const fit = picked.length ? v?.faceFit(o.key, picked[0]!) : undefined;
@@ -123,31 +122,9 @@ export function StrengthForm() {
     if (!picked.length) return s.setError("Click the face that is held first");
     void set("Holding the face…", { hold: { faces: picked, how } }).then(done);
   };
-  const box = (value: string, on: (x: string) => void, label: string, enter?: () => void, placeholder = "") => (
-    <input className="field-input nl-num" type="text" inputMode="decimal" spellCheck={false} value={value} aria-label={label} placeholder={placeholder} onChange={(e) => on(e.target.value)}
-      onKeyDown={(e) => { e.stopPropagation(); if (e.key === "Enter") { e.preventDefault(); enter?.(); } else if (e.key === "Escape") { e.preventDefault(); cancelStrength(); } }} />
-  );
   const m = view?.material, own = view?.setup.material;
   const down = view?.setup.gravity;
   const downIs = (w: string) => !!down && axis(w).every((x, k) => Math.abs(x - down[k]!) < 1e-9);
-  const saveValues = () => {
-    const bad = (["youngs", "poisson", "yield"] as const).find((k) => values![k].trim() && num(values![k]) === undefined);
-    if (bad) return s.setError("A material value is a number");
-    void set("Setting the material's values…", { material: { youngs: num(values!.youngs) ?? null, poisson: num(values!.poisson) ?? null, yield: num(values!.yield) ?? null, from: values!.from.trim() || null } }).then(() => setValues(undefined));
-  };
-  /** False: what was typed is no size. */
-  const saveSize = (): boolean => {
-    if (meshSize === undefined) return true;
-    const x = num(meshSize);
-    if (meshSize.trim() && !(x! > 0)) {
-      s.setError("The mesh size is a number of mm, larger than 0; empty is automatic");
-      return false;
-    }
-    setMeshSize(undefined);
-    if ((x ?? null) !== (view?.setup.size ?? null)) saving.current = set("Setting the mesh size…", { size: x ?? null });
-    return true;
-  };
-  const auto = view?.autoSize;
   const lines = result ? resultLines(result, view!.stale) : [];
   // Looking at the answer: the rows that set it up make room for the part; Part brings them back.
   const setting = show === "part";
@@ -156,7 +133,7 @@ export function StrengthForm() {
   return (
     <div className="nl-strength" data-testid="strength-form" role="group" aria-label="Strength simulation">
       <div className="nl-tool-row">
-        <span className="nl-small"><b>Strength</b></span>
+        <StudyChips now="strength" />
         {view && [...view.setup.holds, ...view.setup.loads].map((x) => (
           <span key={x.id} className="badge" data-strength={x.id}>
             <span className={view.words[x.id]!.lost ? "level-fail" : undefined}>{view.words[x.id]!.lost ? `✕ ${view.words[x.id]!.lost}` : view.words[x.id]!.text}</span>{" "}
@@ -189,25 +166,14 @@ export function StrengthForm() {
           <span className="nl-small" data-testid="strength-material" title={m?.source}>
             {m?.words ?? (own ? "Given values" : "No material")}{m?.youngs !== undefined ? ` · stiffness ${sig(m.youngs)} MPa` : ""}{m?.poisson !== undefined ? ` · Poisson's ratio ${m.poisson}` : ""}{m?.yield !== undefined ? ` · yield strength ${sig(m.yield)} MPa` : " · no yield strength, so no safety factor"}
           </span>
-          <button type="button" className="mini" aria-expanded={!!values} onClick={() => setValues(values ? undefined : { youngs: own?.youngs?.toString() ?? "", poisson: own?.poisson?.toString() ?? "", yield: own?.yield?.toString() ?? "", from: own?.from ?? "" })}>Its values…</button>
-          <span className="nl-small" title="The first mesh's size; a second one, 1.6 times finer, checks it. Larger is quicker and takes less memory. Empty: automatic, made larger where the finer mesh wouldn't fit">mesh size</span>
-          <span onBlur={saveSize}>{box(meshSize ?? view.setup.size?.toString() ?? "", setMeshSize, "Mesh size (mm)", saveSize, auto !== undefined ? `auto ${sig(auto)}` : "auto")}</span><span className="nl-small">mm</span>
+          <button type="button" className="mini" aria-expanded={values} onClick={() => setValues(!values)}>Its values…</button>
+          {mesh.box(view.setup.size, view.autoSize, (size) => set("Setting the mesh size…", { size }))}
           {!view.missing && <button type="button" className="primary" disabled={!!view.blocked.length || !!view.most?.short} onMouseDown={(e) => e.preventDefault() /* leaving the box would save and move the rows under the press, and the click would be lost; start saves it */} onClick={start}>{result ? "Run again" : "Run"}</button>}
           {view.blocked.length > 0 && !view.missing && <span className="nl-small muted" data-testid="strength-blocked">Can't run yet: {view.blocked.join("; ")}.</span>}
           {!view.blocked.length && !view.missing && view.most && <span className="nl-small muted" data-testid="strength-most">{view.most.short ? `Can't run now: ${view.most.short}.` : `Takes at most ${view.most.memory ? `${gb(view.most.memory)} of memory and ` : ""}${view.most.minutes} min.`}</span>}
         </div>
       )}
-      {view && values && !running && setting && (
-        <div className="nl-tool-row" data-testid="strength-values">
-          <span className="nl-small">For this part, from its data sheet:</span>
-          <span className="nl-small">stiffness (Young's modulus)</span>{box(values.youngs, (x) => setValues({ ...values, youngs: x }), "Stiffness, Young's modulus (MPa)", saveValues, view.setup.material?.youngs ? "" : m?.youngs?.toString())}<span className="nl-small">MPa</span>
-          <span className="nl-small">Poisson's ratio</span>{box(values.poisson, (x) => setValues({ ...values, poisson: x }), "Poisson's ratio", saveValues, m?.poisson?.toString())}
-          <span className="nl-small">yield strength</span>{box(values.yield, (x) => setValues({ ...values, yield: x }), "Yield strength (MPa)", saveValues, m?.yield?.toString())}<span className="nl-small">MPa</span>
-          <input className="field-input nl-strength-from" type="text" value={values.from} aria-label="Where the values are from" placeholder="where they are from" onChange={(e) => setValues({ ...values, from: e.target.value })}
-            onKeyDown={(e) => { e.stopPropagation(); if (e.key === "Enter") { e.preventDefault(); saveValues(); } }} />
-          <button type="button" className="mini" onClick={saveValues}>Save</button>
-        </div>
-      )}
+      {view && values && !running && setting && <ValuesRow own={own} known={m} say={s.setError} save={(material) => void set("Setting the material's values…", { material }).then(() => setValues(false))} />}
       {view?.missing && <div className="nl-tool-row"><span className="nl-small" role="status" data-testid="strength-missing">{view.missing}</span></div>}
       {running && (
         <div className="nl-tool-row" data-testid="strength-running">

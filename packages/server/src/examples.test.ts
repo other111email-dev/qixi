@@ -1,11 +1,12 @@
 /** Examples (Q0062) through the command API: added whole, once, and never over what a person changed. */
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import type { AddressInfo } from "node:net";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { type Actor, type CodeJson, connectSession, FIRMWARE_FIELD, runErc } from "@zhinu/core";
 import { importKicadSchematic } from "@zhinu/kicad-io";
 import { afterAll, beforeAll, expect, it } from "vitest";
+import { putWiring } from "./examples.ts";
 import { serve } from "./index.ts";
 
 const tmp = [mkdtempSync(join(tmpdir(), "zhinu-ws-")), mkdtempSync(join(tmpdir(), "zhinu-cfg-")), mkdtempSync(join(tmpdir(), "zhinu-cache-"))];
@@ -31,10 +32,32 @@ afterAll(() => {
   for (const d of tmp) rmSync(d, { recursive: true, force: true });
 });
 
+it("two additions at once make one cell (review 14)", { timeout: 60_000 }, async () => {
+  const a = await connectSession(url, ben, WebSocket as never), b = await connectSession(url, { kind: "human", id: "Mei" }, WebSocket as never);
+  try {
+    const both = await Promise.all([a.call("examples.add", { id: "knob-servo" }), a.call("examples.add", { id: "knob-servo" }), b.call("examples.add", { id: "knob-servo" })]);
+    expect(both.map((x) => x.designId)).toEqual(Array(3).fill("my/knob-servo"));
+    expect(both.filter((x) => x.made)).toHaveLength(1);
+    expect(existsSync(join(WS, "projects/knob-servo-2"))).toBe(false);
+  } finally {
+    a.close();
+    b.close();
+  }
+});
+
+it("an example's kept breadboard goes into the breadboard view, which doesn't make the cell an assembly", () => {
+  const views = join(WS, "putting-wiring");
+  writeFileSync(join(WS, "an-example.json"), "{}");
+  putWiring(join(WS, "none.json"), views);
+  expect(existsSync(views)).toBe(false);
+  putWiring(join(WS, "an-example.json"), views);
+  expect(readdirSync(views, { recursive: true })).toEqual(["breadboard", join("breadboard", "wiring.json")]);
+});
+
 it("the knob dimmer is added whole, opens, and a second time gives back the same cell with the person's changes", { timeout: 60_000 }, async () => {
   const s = await connectSession(url, ben, WebSocket as never);
   try {
-    expect((await s.call("examples.list", {})).examples).toMatchObject([{ id: "knob-dimmer", title: "Knob dimmer", from: "fixture/knob_dimmer" }]);
+    expect((await s.call("examples.list", {})).examples).toMatchObject([{ id: "knob-dimmer", title: "Knob dimmer", from: "fixture/knob_dimmer" }, { id: "knob-servo", title: "Knob servo", from: "fixture/knob_servo" }, { id: "knob-arm", title: "Knob arm", from: "fixture/knob_arm" }]);
     const r = await s.call("examples.add", { id: "knob-dimmer" });
     expect(r).toEqual({ designId: "my/knob-dimmer", made: true });
     const cell = join(WS, "projects/knob-dimmer/knob-dimmer");
@@ -77,7 +100,66 @@ it("the knob dimmer is added whole, opens, and a second time gives back the same
   }
 });
 
-it("the knob dimmer's schematic is clean: ERC finds nothing in a person's first example", async () => {
-  const p = await importKicadSchematic("knob_dimmer.kicad_sch", async (f) => readFileSync(join(FIXTURES, "kicad/knob_dimmer", f), "utf8"));
+it("the knob servo comes with its source and summary, unbuilt, and says so when it is started", { timeout: 60_000 }, async () => {
+  const s = await connectSession(url, ben, WebSocket as never);
+  try {
+    const { designId } = await s.call("examples.add", { id: "knob-servo" });
+    await s.call("cell.open", { id: designId });
+    const p = (await s.call("code.list", {})).programs[0]!;
+    expect(p).toMatchObject({ name: "knob-servo", ref: "A1", buildState: "none", code: { summary: { sourceHash: p.sourceHash } } });
+    // Its pins are read from the source, the servo's through attach().
+    expect(p.pins.filter((x) => ["A0", "D8", "D9"].includes(x.pin)).map((x) => [x.pin, x.verdict, x.net?.replace(/^\//, "")]).sort()).toEqual([["A0", "match", "KNOB"], ["D8", "match", "TONE"], ["D9", "match", "SERVO"]]);
+    await expect(s.call("live.start", { program: "knob-servo" })).rejects.toThrow(/isn't built yet: build it first/);
+    const { parts } = await s.call("wiring.get", {});
+    expect(parts.map((x) => x.kind)).toEqual(expect.arrayContaining(["servo", "buzzer", "pot"]));
+    // Nothing of the Servo library comes with it.
+    expect(existsSync(join(WS, "projects/knob-servo/knob-servo/views/code/knob-servo/build"))).toBe(false);
+  } finally {
+    s.close();
+  }
+});
+
+it("the knob arm brings its assembly and says which servo turns it (Q0066), and never goes over another project", { timeout: 60_000 }, async () => {
+  const s = await connectSession(url, ben, WebSocket as never);
+  try {
+    mkdirSync(join(WS, "projects/knob-arm"), { recursive: true });
+    await expect(s.call("examples.add", { id: "knob-arm" })).rejects.toThrow(/already a project folder "knob-arm"/);
+    rmSync(join(WS, "projects/knob-arm"), { recursive: true });
+    const { designId } = await s.call("examples.add", { id: "knob-arm" }), views = join(WS, "projects/knob-arm/knob-arm/views");
+    expect(designId).toBe("my/knob-arm");
+    await s.call("cell.open", { id: designId });
+    const m1 = Object.values((await s.call("state.get", {}))!.project.sheets).flatMap((d) => d.symbols).find((x) => x.annotations[0]?.reference === "M1")!;
+    const { arms } = JSON.parse(readFileSync(join(views, "code/servo-arms.json"), "utf8"));
+    expect(arms).toMatchObject([{ servo: m1.uuid, ref: "M1", assembly: "knob-arm" }]);
+    expect(readFileSync(join(views, "assembly/assembly.jsonl"), "utf8")).toContain(arms[0].joint);
+    expect(existsSync(join(views, "3d/3d.jsonl"))).toBe(true);
+    expect((await s.call("code.list", {})).programs[0]).toMatchObject({ name: "knob-arm", buildState: "none", code: { summary: { sourceHash: expect.any(String) } } });
+  } finally { s.close(); }
+});
+
+it.each(["knob_dimmer", "knob_servo", "knob_arm"])("the example %s's schematic is clean: ERC finds nothing in a person's first example", async (name) => {
+  const p = await importKicadSchematic(`${name}.kicad_sch`, async (f) => readFileSync(join(FIXTURES, "kicad", name, f), "utf8"));
   expect(runErc(p).map((x) => x.message)).toEqual([]);
+});
+
+it("the arm on a motor is offered in Niulang only, copied whole, once, and never over another project (Niulang 0258)", async () => {
+  const s = await connectSession(url, ben, WebSocket as never);
+  try {
+    expect((await s.call("examples.list", {})).examples.map((x) => x.id)).not.toContain("swing-arm");
+    expect((await s.call("examples.list", { app: "niulang" })).examples).toContainEqual(expect.objectContaining({ id: "swing-arm", kind: "assembly" }));
+    // The one with a walkthrough (Niulang 0260).
+    expect(await s.call("examples.add", { id: "box-with-pins" })).toEqual({ designId: "", made: true, item: "box-with-pins" });
+    expect(readFileSync(join(WS, "projects/box-with-pins/box-with-pins/knowledge/answers.jsonl"), "utf8")).toContain('"kind":"assembly-walkthrough"');
+    expect(await s.call("examples.add", { id: "swing-arm" })).toEqual({ designId: "", made: true, item: "swing-arm" });
+    const cell = join(WS, "projects/swing-arm/swing-arm"), motion = join(cell, "views/assembly/motion.json");
+    expect(JSON.parse(readFileSync(motion, "utf8"))).toMatchObject({ "motion-swing-arm": { kind: "motion", motors: [{ limit: 200 }] } });
+    expect(readFileSync(join(cell, "README.md"), "utf8")).toContain("not a real motor");
+    writeFileSync(motion, "{}");
+    expect(await s.call("examples.add", { id: "swing-arm" })).toMatchObject({ made: false, item: "swing-arm" });
+    expect(readFileSync(motion, "utf8")).toBe("{}");
+    expect((await s.call("examples.list", { app: "niulang" })).examples.find((x) => x.id === "swing-arm")!.cell).toBe("swing-arm");
+    rmSync(join(WS, "projects/swing-arm"), { recursive: true });
+    mkdirSync(join(WS, "projects/swing-arm"), { recursive: true });
+    await expect(s.call("examples.add", { id: "swing-arm" })).rejects.toThrow(/already a project folder/);
+  } finally { s.close(); }
 });

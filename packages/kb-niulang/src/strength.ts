@@ -17,11 +17,11 @@ import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import {
   cellFilePath, exactOnly, type FaceFit, fitFaces, type ItemView, gb, loadWords, matchFaces, mechanicalOf, type MechanicalValues, type Methods, type NamedRef, parseStrength, resultLines, sig, STRENGTH_FILE, STRENGTH_SCHEMA_VERSION, type StrengthField,
-  type StrengthJob, type StrengthLoad, type StrengthResult, strengthId, StrengthSetup, type StrengthView, dirWords, cross, len, norm,
+  type StrengthJob, type StrengthLoad, type StrengthResult, strengthId, StrengthSetup, type StrengthView, STUDY_WORDS, type Study, dirWords, cross, len, norm,
 } from "@niulang/core";
 import type { NiulangData } from "./kb.ts";
 import { readStep } from "./step.ts";
-import { findPrograms, missingWords, ShortOfMemory, Stopped, TookTooLong } from "./strength-programs.ts";
+import { findPrograms, missingWords, type Programs, ShortOfMemory, Stopped, TookTooLong } from "./strength-programs.ts";
 import { CantSimulate, firstSize, roomFor, RUN_MS, simulate } from "./strength-solve.ts";
 import type { StrengthPart } from "./strength-worker.ts";
 
@@ -62,11 +62,11 @@ export function keepField(name: string, text: string, files = FIELD_FILES, bytes
     if (f.p !== fieldPath(name) && (n > files || total > bytes)) rmSync(f.p, { force: true });
   }
 }
-function readField(name: string): StrengthField | undefined {
+export function readField<T = StrengthField>(name: string): T | undefined {
   // The name is ours, but it is read from a file of the knowledge base, which may come from someone else.
   if (!/^[a-f0-9]{16,64}$/.test(name)) return undefined;
   try {
-    const f = JSON.parse(readFileSync(fieldPath(name), "utf8")) as StrengthField;
+    const f = JSON.parse(readFileSync(fieldPath(name), "utf8")) as T;
     const now = new Date();
     utimesSync(fieldPath(name), now, now);
     return f;
@@ -81,7 +81,7 @@ interface Running { job: StrengthJob & { started: number }; root: string; stop: 
 let running: Running | undefined;
 /** How the last run of each body ended when it gave no answer; the newest 32. */
 const ended = new Map<string, StrengthJob>();
-const keyOf = (root: string, body: string) => `${root}\n${body}`;
+const keyOf = (root: string, study: Study, body: string) => `${root}\n${study}\n${body}`;
 
 const alive = (pid: number) => {
   try {
@@ -116,6 +116,51 @@ const jobOf = (r: Running): StrengthJob => {
   const { started, ...j } = r.job;
   return { ...j, seconds: Math.round((Date.now() - started) / 1000) };
 };
+/** The run of this body going on now, or how its last one ended when that gave no answer. */
+export function jobFor(root: string, study: Study, body: string): StrengthJob | undefined {
+  return running && running.root === root && running.job.study === study && running.job.body === body ? jobOf(running) : ended.get(keyOf(root, study, body));
+}
+/** The programs are here, there is memory, and nothing else runs; else why not, thrown. */
+export async function readyToRun(): Promise<Programs> {
+  const programs = await findPrograms();
+  const missing = missingWords(programs);
+  if (missing) throw new Error(missing);
+  const { short } = roomFor();
+  if (short) throw new Error(`Can't run now: ${short}`);
+  return programs;
+}
+/**
+ * Starts a run and returns at once: `work` gets its own empty folder, which goes when it ends. Its answer is what it
+ * keeps; what it throws is how the run ended.
+ */
+export function startRun(root: string, of: { study: Study; item: string; body: string; by: string }, work: (r: { dir: string; stop: AbortSignal; say(text: string): void }) => Promise<void>): void {
+  if (running) throw new Error(`A ${STUDY_WORDS[running.job.study]} is already running (${running.job.item}, by ${running.job.by}, ${jobOf(running).seconds} s): one at a time. Wait for it or stop it`);
+  if (!lock()) throw new Error("A simulation is already running on this computer, in another Qixi: one at a time");
+  const stop = new AbortController();
+  const job: Running["job"] = { ...of, text: "Starting", seconds: 0, state: "running", started: Date.now() };
+  const key = keyOf(root, of.study, of.body);
+  const go = async () => {
+    let dir: string | undefined;
+    try {
+      for (const f of readdirSync(strengthDir())) if (f.startsWith("run-")) rmSync(join(strengthDir(), f), { recursive: true, force: true }); // left by a killed run: we hold the lock
+      dir = mkdtempSync(join(strengthDir(), "run-"));
+      await work({ dir, stop: stop.signal, say: (t) => { if (job.state === "running") job.text = t; } });
+      job.state = "done";
+    } catch (e) {
+      job.state = e instanceof Stopped ? "stopped" : "failed";
+      if (job.state === "failed") job.error = e instanceof CantSimulate || e instanceof TookTooLong || e instanceof ShortOfMemory ? e.message : `something went wrong (${(e as Error).message})`;
+      ended.set(key, jobOf(running!));
+      for (const k of ended.keys()) { if (ended.size <= 32) break; ended.delete(k); }
+    } finally {
+      if (dir) rmSync(dir, { recursive: true, force: true });
+      unlock();
+      running = undefined;
+    }
+  };
+  ended.delete(key);
+  running = { job, root, stop, done: Promise.resolve() };
+  running.done = go();
+}
 /** For a host that closes: ends the run and waits for its programs to be gone. */
 export async function stopStrength(): Promise<void> {
   running?.stop.abort();
@@ -125,28 +170,32 @@ export async function stopStrength(): Promise<void> {
 // ── The commands ───────────────────────────────────────────────────────────────────────────────────────────
 
 /** A STEP's own hash without its header, which carries the time it was written. */
-const stepKey = (bytes: Uint8Array) => {
+export const stepKey = (bytes: Uint8Array) => {
   const t = Buffer.from(bytes).toString("latin1"), i = t.indexOf("DATA;");
   return createHash("sha256").update(i < 0 ? t : t.slice(i)).digest("hex").slice(0, 16);
 };
 
-export function strengthHandlers(ctx: StrengthContext): H {
+/** What every study of a part starts from: the body, its strength setup (whose held faces, material values and mesh size they share), its faces as they are now. */
+export function studyBase(ctx: StrengthContext, study: Study = "strength") {
+  const what = `a ${STUDY_WORDS[study]}`;
   async function bodyOf(item: string, body?: string) {
     const { data: d } = await ctx.open();
     const it = d.items.get(item) ?? [...d.items.values()].find((x) => x.value.title.toLowerCase() === item.toLowerCase());
     if (!it) throw new Error(`no cell "${item}" (cells: ${[...d.items.keys()].join(", ") || "none"})`);
-    if (it.value.cellKind !== "mechanical") throw new Error(`${it.value.title} is ${it.value.cellKind === "assembly" ? "an assembly" : `a ${it.value.cellKind}`}: a strength simulation takes one part. Open the part it is about`);
+    if (it.value.cellKind !== "mechanical") throw new Error(`${it.value.title} is ${it.value.cellKind === "assembly" ? "an assembly" : `a ${it.value.cellKind}`}: ${what} takes one part. Open the part it is about`);
     const v = await ctx.item(it.value.id);
     const b = body ? v.bodies.find((x) => x.body.id === body || x.body.title === body) : v.bodies[0];
     if (!b) throw new Error(body ? `${it.value.title} has no body "${body}" (bodies: ${v.bodies.map((x) => x.body.id).join(", ") || "none"})` : `${it.value.title} has no body yet`);
     if (!body && v.bodies.length > 1) throw new Error(`${it.value.title} has ${v.bodies.length} bodies: say which (${v.bodies.map((x) => `${x.body.id} (${x.body.title})`).join(", ")})`);
-    exactOnly(b.body, "a strength simulation");
-    return { d, it, b, file: cellFilePath(it.dir, STRENGTH_FILE), derived: join(dirname(cellFilePath(it.dir, STRENGTH_FILE)), "derived", `${strengthId(b.body.id).replace(/[^\w.-]/g, "_")}.json`).replace(/\\/g, "/") };
+    exactOnly(b.body, what);
+    // `file`: the study's own setup; `derived`: its last answer.
+    const file = cellFilePath(it.dir, `${study}.json`);
+    return { d, it, b, file, derived: join(dirname(file), "derived", `${`${study}-${b.body.id}`.replace(/[^\w.-]/g, "_")}.json`).replace(/\\/g, "/") };
   }
   type At = Awaited<ReturnType<typeof bodyOf>>;
 
   function setupOf(a: At): StrengthSetup {
-    const id = strengthId(a.b.body.id), abs = join(ctx.root, a.file);
+    const id = strengthId(a.b.body.id), abs = join(ctx.root, cellFilePath(a.it.dir, STRENGTH_FILE));
     const raw = existsSync(abs) ? (JSON.parse(readFileSync(abs, "utf8")) as Record<string, unknown>)[id] : undefined;
     return raw ? parseStrength(raw) : StrengthSetup.parse({ id, kind: "strength", schemaVersion: STRENGTH_SCHEMA_VERSION, body: a.b.body.id, about: [{ subject: `body:${a.b.body.id}` }] });
   }
@@ -172,8 +221,37 @@ export function strengthHandlers(ctx: StrengthContext): H {
     const loads = s.loads.map((l) => ({ l, ...find(l.refs) }));
     return { step, bytes: step ? new Uint8Array(readFileSync(abs)) : undefined, holds, loads };
   }
-
+  /** Writes an answer beside the setup. */
+  function keepAnswer(a: At, answer: object): void {
+    const abs = join(ctx.root, a.derived);
+    mkdirSync(dirname(abs), { recursive: true });
+    writeFileSync(`${abs}.tmp`, `${JSON.stringify(answer, null, 1)}\n`);
+    renameSync(`${abs}.tmp`, abs);
+  }
+  /** What stands in the way whatever is worked out: no shape, a held face that is gone, a stiffness not known. */
+  function blockedPart(a: At, holds: Awaited<ReturnType<typeof look>>["holds"], step: unknown, m: MechanicalValues): { shape: string[]; holds: string[]; material: string[] } {
+    const material = m.youngs === undefined && m.poisson === undefined && !m.words ? ["no material is set: set the part's material, or give its stiffness (Young's modulus) and Poisson's ratio"] : [
+      ...(m.youngs === undefined ? [`the stiffness (Young's modulus) of ${m.words ?? "the material"} isn't known here: give it from its data sheet`] : []),
+      ...(m.poisson === undefined ? [`Poisson's ratio of ${m.words ?? "the material"} isn't known here: give it from its data sheet`] : []),
+    ];
+    return {
+      shape: [
+        ...(tslotBody(a.d, a.b.body.id) ? ["it is made of T-slot bars, whose webs and corners are drawn simplified, so the answer would be for a bar that isn't the real one: use the maker's own load tables"] : []),
+        ...(step ? [] : ["the part has no shape built yet"]),
+      ],
+      holds: holds.flatMap((x) => [...(x.lost ? [x.lost] : []), ...(x.h.how === "slide" && x.faces.some((f) => (step as { faces: FaceFit[] } | undefined)?.faces[f]?.surface !== "plane") && step ? [`${x.names} isn't flat: only a flat face can be held so it may slide`] : [])]),
+      material,
+    };
+  }
   const materialOf = (a: At, s: StrengthSetup): MechanicalValues => mechanicalOf(a.d.params.get(a.it.value.id)?.value ?? {}, s.material);
+  return { bodyOf, setupOf, look, keepAnswer, blockedPart, materialOf };
+}
+export type StudyBase = ReturnType<typeof studyBase>;
+export type StudyAt = Awaited<ReturnType<StudyBase["bodyOf"]>>;
+
+export function strengthHandlers(ctx: StrengthContext): H {
+  const { bodyOf, setupOf, look, keepAnswer, blockedPart, materialOf } = studyBase(ctx);
+  type At = StudyAt;
 
   /** What a result depends on, besides the part's shape. */
   const madeOf = (s: StrengthSetup, l: Awaited<ReturnType<typeof look>>, m: MechanicalValues) =>
@@ -181,16 +259,12 @@ export function strengthHandlers(ctx: StrengthContext): H {
 
   function blockedBy(a: At, s: StrengthSetup, l: Awaited<ReturnType<typeof look>>, m: MechanicalValues): string[] {
     const out: string[] = [];
-    if (tslotBody(a.d, a.b.body.id)) out.push("it is made of T-slot bars, whose webs and corners are drawn simplified, so the answer would be for a bar that isn't the real one: use the maker's own load tables");
-    if (!l.step) out.push("the part has no shape built yet");
-    for (const x of [...l.holds, ...l.loads]) if (x.lost) out.push(x.lost);
+    const part = blockedPart(a, l.holds, l.step, m);
+    out.push(...part.shape, ...part.holds);
+    for (const x of l.loads) if (x.lost) out.push(x.lost);
     if (!s.holds.length) out.push("nothing holds it: pick a face that is held still");
     if (!s.loads.length && !s.gravity) out.push("nothing loads it: pick a face for a force or a pressure, or turn its own weight on");
-    if (m.youngs === undefined && m.poisson === undefined && !m.words) out.push("no material is set: set the part's material, or give its stiffness (Young's modulus) and Poisson's ratio");
-    else {
-      if (m.youngs === undefined) out.push(`the stiffness (Young's modulus) of ${m.words ?? "the material"} isn't known here: give it from its data sheet`);
-      if (m.poisson === undefined) out.push(`Poisson's ratio of ${m.words ?? "the material"} isn't known here: give it from its data sheet`);
-    }
+    out.push(...part.material);
     if (s.gravity && m.density === undefined) out.push("its weight needs a density: set the part's material");
     const fixed = new Set(l.holds.filter((x) => x.h.how === "fixed").flatMap((x) => x.faces));
     // Any of them: the share of a load that falls on a held face goes straight into the hold, and the part would feel less than was given.
@@ -201,7 +275,6 @@ export function strengthHandlers(ctx: StrengthContext): H {
       const n = l.step.faces[f]!.normal;
       if (load.kind === "pressure" || (n && len(cross(load.force, n)) < 1e-6 * len(load.force))) { out.push(`${names} is held square to itself, so pushing it that way does nothing: load another face`); break; }
     }
-    for (const x of l.holds) if (x.h.how === "slide" && l.step && x.faces.some((f) => l.step!.faces[f]!.surface !== "plane")) out.push(`${x.names} isn't flat: only a flat face can be held so it may slide`);
     return out;
   }
 
@@ -227,7 +300,7 @@ export function strengthHandlers(ctx: StrengthContext): H {
       const why = [...(l.bytes && stepKey(l.bytes) === result.madeFrom.step ? [] : ["the part has changed"]), ...(madeOf(s, l, m) === result.madeFrom.setup ? [] : ["what holds or loads it, its material or the mesh size has changed"])];
       if (why.length) stale = why.join(", and ");
     }
-    const here = running && running.root === ctx.root && running.job.body === a.b.body.id ? jobOf(running) : ended.get(keyOf(ctx.root, a.b.body.id));
+    const here = jobFor(ctx.root, "strength", a.b.body.id);
     let autoSize: number | undefined;
     if (l.step) try {
       autoSize = result && !stale && s.size === undefined ? result.passes[0]!.size : firstSize(l.step.meshes);
@@ -347,67 +420,37 @@ export function strengthHandlers(ctx: StrengthContext): H {
       // The part and its setup first: nobody should install two programs to be told that this part can't be simulated.
       const blocked = blockedBy(a, s, l, m);
       if (blocked.length) throw new Error(`Can't run yet: ${blocked.join("; ")}`);
-      const programs = await findPrograms();
-      const missing = missingWords(programs);
-      if (missing) throw new Error(missing);
-      const { short } = roomFor();
-      if (short) throw new Error(`Can't run now: ${short}`);
-      if (running) throw new Error(`A strength simulation is already running (${running.job.item}, by ${running.job.by}, ${jobOf(running).seconds} s): one at a time. Wait for it or stop it`);
-      if (!lock()) throw new Error("A strength simulation is already running on this computer, in another Qixi: one at a time");
-      const stop = new AbortController();
-      const job: Running["job"] = { item: a.it.value.id, body: a.b.body.id, by, text: "Starting", seconds: 0, state: "running", started: Date.now() };
-      const key = keyOf(ctx.root, a.b.body.id);
-      const go = async () => {
-        let dir: string | undefined;
-        try {
-          for (const f of readdirSync(strengthDir())) if (f.startsWith("run-")) rmSync(join(strengthDir(), f), { recursive: true, force: true }); // left by a killed run: we hold the lock
-          dir = mkdtempSync(join(strengthDir(), "run-"));
-          const part: Omit<StrengthPart, "maxPoints"> = {
-            meshes: l.step!.meshes, holds: l.holds.map((x) => ({ faces: x.faces, how: x.h.how })),
-            loads: l.loads.map((x) => (x.l.kind === "force" ? { faces: x.faces, kind: "force" as const, force: x.l.force } : { faces: x.faces, kind: "pressure" as const, pressure: x.l.pressure })),
-            ...(s.gravity ? { gravity: s.gravity } : {}), youngs: m.youngs!, poisson: m.poisson!, ...(m.density !== undefined ? { density: m.density } : {}),
-          };
-          const r = await simulate({ step: l.bytes!, part, ...(m.yield !== undefined ? { yield: m.yield } : {}), ...(s.size ? { size: s.size } : {}), dir, programs, stop: stop.signal, onText: (t) => { if (job.state === "running") job.text = t; } });
-          // Stopped after the first mesh: that answer is worth keeping, unless the one there is of the same setup and was checked further.
-          const kept = r.stopped ? resultOf(a) : undefined;
-          if (kept && kept.madeFrom.step === stepKey(l.bytes!) && kept.madeFrom.setup === madeOf(s, l, m) && kept.passes.length >= r.passes.length) throw new Stopped();
-          const at = new Date().toISOString();
-          const field = createHash("sha256").update(`${key}\n${at}`).digest("hex").slice(0, 32);
-          keepField(field, JSON.stringify(r.field));
-          const result: StrengthResult = {
-            schemaVersion: STRENGTH_SCHEMA_VERSION, body: a.b.body.id, at, by, madeFrom: { step: stepKey(l.bytes!), setup: madeOf(s, l, m) }, passes: r.passes, verdict: r.verdict, material: m, load: r.load, reaction: r.reaction, field,
-            programs: "Gmsh and CalculiX", notes: [...r.notes, ...(m.printed ? [m.printed] : []), ...bendNotes(r.passes, l.step!.faces)],
-          };
-          const abs = join(ctx.root, a.derived);
-          mkdirSync(dirname(abs), { recursive: true });
-          writeFileSync(`${abs}.tmp`, `${JSON.stringify(result, null, 1)}\n`);
-          renameSync(`${abs}.tmp`, abs);
-          job.state = "done";
-        } catch (e) {
-          job.state = e instanceof Stopped ? "stopped" : "failed";
-          if (job.state === "failed") job.error = e instanceof CantSimulate || e instanceof TookTooLong || e instanceof ShortOfMemory ? e.message : `something went wrong (${(e as Error).message})`;
-          ended.set(key, jobOf(running!));
-          for (const k of ended.keys()) { if (ended.size <= 32) break; ended.delete(k); }
-        } finally {
-          if (dir) rmSync(dir, { recursive: true, force: true });
-          unlock();
-          running = undefined;
-        }
-      };
-      ended.delete(key);
-      running = { job, root: ctx.root, stop, done: Promise.resolve() };
-      running.done = go();
+      const programs = await readyToRun();
+      startRun(ctx.root, { study: "strength", item: a.it.value.id, body: a.b.body.id, by }, async ({ dir, stop, say }) => {
+        const part: Omit<StrengthPart, "maxPoints"> = {
+          meshes: l.step!.meshes, holds: l.holds.map((x) => ({ faces: x.faces, how: x.h.how })),
+          loads: l.loads.map((x) => (x.l.kind === "force" ? { faces: x.faces, kind: "force" as const, force: x.l.force } : { faces: x.faces, kind: "pressure" as const, pressure: x.l.pressure })),
+          ...(s.gravity ? { gravity: s.gravity } : {}), youngs: m.youngs!, poisson: m.poisson!, ...(m.density !== undefined ? { density: m.density } : {}),
+        };
+        const r = await simulate({ step: l.bytes!, part, ...(m.yield !== undefined ? { yield: m.yield } : {}), ...(s.size ? { size: s.size } : {}), dir, programs, stop, onText: say });
+        // Stopped after the first mesh: that answer is worth keeping, unless the one there is of the same setup and was checked further.
+        const kept = r.stopped ? resultOf(a) : undefined;
+        if (kept && kept.madeFrom.step === stepKey(l.bytes!) && kept.madeFrom.setup === madeOf(s, l, m) && kept.passes.length >= r.passes.length) throw new Stopped();
+        const at = new Date().toISOString();
+        const field = createHash("sha256").update(`${ctx.root}\n${a.b.body.id}\n${at}`).digest("hex").slice(0, 32);
+        keepField(field, JSON.stringify(r.field));
+        const result: StrengthResult = {
+          schemaVersion: STRENGTH_SCHEMA_VERSION, body: a.b.body.id, at, by, madeFrom: { step: stepKey(l.bytes!), setup: madeOf(s, l, m) }, passes: r.passes, verdict: r.verdict, material: m, load: r.load, reaction: r.reaction, field,
+          programs: "Gmsh and CalculiX", notes: [...r.notes, ...(m.printed ? [m.printed] : []), ...bendNotes(r.passes, l.step!.faces)],
+        };
+        keepAnswer(a, result);
+      });
       return view(a);
     },
 
     async "strength.stop"() {
       const r = running;
-      if (!r) return { stopped: false, text: "No strength simulation is running." };
+      if (!r) return { stopped: false, text: "No simulation is running." };
       r.job.state = "stopping";
       r.job.text = "Stopping";
       r.stop.abort();
       await r.done;
-      return { stopped: true, text: `Stopped the strength simulation of ${r.job.item}.${(r.job.state as StrengthJob["state"]) === "done" ? " What was solved before that is kept: niulang_strength reads it." : ""}` };
+      return { stopped: true, text: `Stopped the ${STUDY_WORDS[r.job.study]} of ${r.job.item}.${(r.job.state as StrengthJob["state"]) === "done" ? ` What was solved before that is kept: niulang_${r.job.study} reads it.` : ""}` };
     },
   };
 }

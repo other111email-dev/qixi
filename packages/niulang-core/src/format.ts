@@ -16,6 +16,9 @@
  *                                             on the cell's bodies (Niulang D0003) — one per line (Niulang 0226, Q0011)
  *   <cell>/views/3d/strength.json             what holds and loads each body in its strength simulation (Niulang 0251); the
  *                                             last answer's numbers in views/3d/derived/strength-<body>.json
+ *   <cell>/views/assembly/motion.json         how an assembly moves by itself: gravity, motors, springs, what touches (Niulang
+ *                                             0258); the last run in views/assembly/derived/motion-<cell>.json
+ *   <cell>/views/3d/vibration.json            each body's natural frequencies (Niulang 0261): the setup; answers as strength's
  *   <cell>/views/assembly/assembly.jsonl      where the cells inside sit, for an assembly (its parts list, e11), its
  *                                             mates and drive limits (Niulang 0226)
  *   <cell>/views/drawing/drawings.json        the cell's drawings, each naming the view it draws (3d or assembly;
