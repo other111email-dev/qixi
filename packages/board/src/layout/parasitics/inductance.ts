@@ -8,7 +8,7 @@
  * isn't counted. Where that isn't so the answer is a reason in words, not a number. Portable (D0019).
  */
 import type { DrcItem } from "../drc.ts";
-import { featurePolys, type Polys, unionAll } from "../poly.ts";
+import { featurePolys, type Polys, unionAll, watchJoins } from "../poly.ts";
 import { insideParts, type NetCopper } from "./copper.ts";
 import { barResistance, type PinResistance } from "./resistance.ts";
 import type { BarProblem, BarResult, P3 } from "./solver-io.ts";
@@ -29,22 +29,32 @@ export interface InductanceSetup {
   planes: { layer: string; plane: string; gap: number; nets: string[]; /** How much of the track, and of a strip beside it two heights wide, has the plane beside it (1: all). */ covered: number }[];
 }
 
+/** Pours of a layer, joined. `unjoined`: that didn't come out whole, so where they are isn't known for sure. */
+export interface PlaneArea {
+  polys: Polys;
+  nets: string[];
+  unjoined?: true;
+}
+
 /** The pours of each copper layer, joined (what a return current can run in), without a net's own. */
-export function planeAreas(items: readonly DrcItem[], not: string): Map<string, { polys: Polys; nets: string[] }> {
-  const by = new Map<string, { list: Polys[]; nets: Set<string> }>();
+export function planeAreas(items: readonly DrcItem[], not: string): Map<string, PlaneArea> {
+  const by = new Map<string, { list: DrcItem[]; nets: Set<string> }>();
   for (const i of items) if (i.kind === "zone" && i.net && i.net !== not) {
     const e = by.get(i.layer) ?? by.set(i.layer, { list: [], nets: new Set() }).get(i.layer)!;
-    e.list.push(featurePolys(i.feature, 5_000));
+    e.list.push(i);
     e.nets.add(i.net);
   }
-  return new Map([...by].map(([k, v]) => [k, { polys: unionAll(v.list), nets: [...v.nets].sort() }]));
+  return new Map([...by].map(([k, v]) => {
+    const { value, trouble } = watchJoins(() => unionAll(v.list.map((i) => featurePolys(i.feature, 5_000))));
+    return [k, { polys: value, nets: [...v.nets].sort(), ...(trouble ? { unjoined: true as const } : {}) }];
+  }));
 }
 
 /** How far the centre lines' resistance may lie from the shapes' before they are taken not to describe the copper. */
 const ALIKE = 0.25;
 
 /** What to run for the net's inductance, or why there is none to give. `shapes`: its resistance from the shapes (resistance.ts). */
-export function inductanceSetup(c: NetCopper, stack: BoardStack, planes: Map<string, { polys: Polys; nets: string[] }>, shapes: PinResistance | { why: string }): InductanceSetup | { why: string } {
+export function inductanceSetup(c: NetCopper, stack: BoardStack, planes: Map<string, PlaneArea>, shapes: PinResistance | { why: string }): InductanceSetup | { why: string } {
   if (c.pins.length < 2) return { why: "it has fewer than two pins on the layout" };
   if (c.areas) return { why: "it is a pour, not tracks" };
   const tracks = c.bars.filter((b) => b.kind === "track");
@@ -68,6 +78,7 @@ export function inductanceSetup(c: NetCopper, stack: BoardStack, planes: Map<str
     for (const dir of [1, -1]) for (let k = at.get(layer)! + dir; stack.copper[k]; k += dir) {
       const other = stack.copper[k]!, area = planes.get(other.id);
       if (!area) continue;
+      if (area.unjoined) return { why: `the pours on ${other.id}, beside its track on ${layer}, couldn't be joined into one outline` };
       const covered = mine.reduce((s, b) => s + b.length * insideParts(c.nodes[b.a]!, c.nodes[b.b]!, area.polys).reduce((t, [u, v]) => t + v - u, 0), 0) / total;
       best = Math.max(best, covered);
       if (covered >= COVERED) {

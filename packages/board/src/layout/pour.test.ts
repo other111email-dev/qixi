@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { boardOutline, collectDrcItems, fillZones, resolveRules, runDrc, smoothCorners, zoneFill } from "./index.ts";
+import { applyPlaceOps, boardOutline, collectDrcItems, fillZones, refillOps, resolveRules, runDrc, smoothCorners, zoneFill } from "./index.ts";
 import { JLC_2LAYER } from "./tech.ts";
 import { LAYOUT_SCHEMA_VERSION, type Layout, type LayoutZone } from "./model.ts";
 import { area, featureDistance, fracture, normalise, pointInPolys, rectRing, signedArea } from "./poly.ts";
@@ -174,5 +174,46 @@ describe("pour filling (D0286, after KiCad's ZONE_FILLER)", () => {
     const sq = normalise([rectRing(0, 0, mm(10), mm(10))]);
     expect(area(smoothCorners(sq, "chamfer", mm(1), 1000)) / 1e12).toBeCloseTo(100 - 2, 2);
     expect(area(smoothCorners(sq, "fillet", mm(1), 1000)) / 1e12).toBeCloseTo(100 - (4 - Math.PI), 1);
+  });
+});
+
+describe("a pour whose outlines can't be joined", () => {
+  // Edges of over 200 mm, 3 nm apart at one end: too long for the arithmetic, so joining them doesn't come out whole.
+  const a = [{ x: 19763125, y: -113744856 }, { x: 239797507, y: 41437680 }, { x: 201175494, y: 96200099 }, { x: -18858889, y: -58982438 }];
+  const b = [{ x: 19763123, y: -113744859 }, { x: 203631916, y: 15931357 }, { x: 88465871, y: -24290633 }];
+  const old = [{ layer: "F.Cu", points: rect(8, 7.1, 9, 7.3) }];
+  const db = () => board({ name: "ground" }, (d) => {
+    const more = { net: "N", layers: ["F.Cu"], priority: 1, clearance: mm(0.3), minWidth: 0 };
+    topOf(d).zones!.push({ ...more, name: "left", outline: a, fills: old, filled: true } as LayoutZone, { ...more, outline: b, fills: [] } as LayoutZone);
+  });
+
+  it("stays as it was and is named; the others are filled, clear of what it keeps", () => {
+    const from = db(), r = fillZones(from, resolveRules(from)), zones = topOf(r.db).zones!;
+    expect(r.failed).toEqual([{ index: 1, name: "left", net: "N", layers: ["F.Cu"] }, { index: 2, net: "N", layers: ["F.Cu"] }]);
+    // Untouched, so nothing is saved for them.
+    expect(zones[1]).toBe(topOf(from).zones![1]);
+    expect(zones[2]).toBe(topOf(from).zones![2]);
+    expect(r.zones.map((z) => z.index)).toEqual([0]);
+    expect(zones[0]!.fills.length).toBeGreaterThan(0);
+    expect(featureDistance({ rings: zoneFill(zones[0]!, "F.Cu"), r: 0 }, { rings: [old[0]!.points], r: 0 }).d).toBeGreaterThanOrEqual(mm(0.3));
+    expect(r.text.split("\n")[0]).toMatch(/^Zone 2 "left" \(N\) couldn't be filled and stays as it was: some outlines on F\.Cu/);
+  });
+
+  it("a route's refill proposes nothing for it and says so", () => {
+    const from = db();
+    for (const i of [0, 2]) topOf(from).zones![i]!.fills = old; // only pours that had copper are filled again
+    const r = refillOps(from, [], resolveRules(from), (d) => d);
+    expect(r.failed).toHaveLength(2);
+    expect(r.ops.map((o) => (o as { command: { index: number } }).command.index)).toEqual([0]);
+    expect(topOf(applyPlaceOps(from, r.ops, { by: "t", origin: "human", at: "" }).db).zones![1]!.fills).toEqual(old);
+  });
+
+  it("the design check says where it can't be sure; an ordinary board's check says nothing of the kind", () => {
+    const from = db();
+    topOf(from).shapes.push(...[a, b].map((points) => ({ layer: "F.SilkS", purpose: "drawing", geom: { type: "polygon", points, width: 0, filled: true } }) as (typeof from.cells)[number]["shapes"][number]));
+    const rules = resolveRules(from);
+    rules.rules.push({ ...rules.rules[0]!, id: "t", name: "silk width", constraint: "width", layers: ["F.SilkS"], min: 1000, severity: "warning" });
+    expect(runDrc(from, rules).notChecked[0]).toMatch(/^for sure: .*F\.SilkS.*couldn't be joined/);
+    expect(runDrc(board(), resolveRules(board())).notChecked.filter((n) => n.startsWith("for sure"))).toEqual([]);
   });
 });

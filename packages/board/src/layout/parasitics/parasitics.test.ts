@@ -317,6 +317,15 @@ describe("inductance setup (D0535)", () => {
     expect(s).toMatchObject({ pins: ["R1.1", "R2.1"], planes: [{ layer: "F.Cu", plane: "In1.Cu", covered: 1 }] });
     expect(writeBars((s as { problem: Parameters<typeof writeBars>[0] }).problem, 1e8)).toContain(".external");
   });
+  it("no number where the pours beside the track couldn't be joined into one outline", () => {
+    const planes = planeAreas([zone("GND", "In1.Cu", [
+      [{ x: 19763125, y: -113744856 }, { x: 239797507, y: 41437680 }, { x: 201175494, y: 96200099 }, { x: -18858889, y: -58982438 }],
+      [{ x: 19763123, y: -113744859 }, { x: 203631916, y: 15931357 }, { x: 88465871, y: -24290633 }],
+    ])], "A");
+    expect(planes.get("In1.Cu")).toMatchObject({ unjoined: true, nets: ["GND"] });
+    expect(inductanceSetup(netCopper(net, four, "A"), four, planes, netResistance(net, four, "A"))).toMatchObject({ why: expect.stringMatching(/pours on In1\.Cu.*couldn't be joined/) });
+    expect(planeAreas([zone("GND", "In1.Cu", rect(-5, -5, 15, 5))], "A").get("In1.Cu")).not.toHaveProperty("unjoined");
+  });
   it("a slot under the track or an edge beside it is noticed", () => {
     // 1 mm slot across the track.
     const slot = setup([...rect(-5, -5, 4.5, 5), ...rect(5.5, -5, 15, 5)]) as { planes: { covered: number }[] };

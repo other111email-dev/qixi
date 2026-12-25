@@ -26,7 +26,7 @@ export interface PourZoneInfo {
   spokeWidth?: number;
   islands?: string;
   fillMode?: string;
-  /** The fill was computed before the last change to the layout (from the layout revision kept with the last refill). */
+  /** The fill was computed before the last change to the layout (from the layout revision kept with the last refill), or the last refill couldn't fill it. */
   stale?: boolean;
 }
 
@@ -36,6 +36,8 @@ export interface PourFillResult {
   ms: number;
   zones: { index: number; name?: string; net: string | null; layer: string; areaMm2: number; pieces: number; islandsRemoved: number; islandsKept: number; thermalPads: number; spokes: number; spokesDropped: number }[];
   skipped: { index: number; why: string }[];
+  /** Pours whose new fill came out wrong: each keeps the fill it had. `text` says so in words. */
+  failed: { index: number; name?: string; net: string | null; layers: string[] }[];
   notes: string[];
 }
 

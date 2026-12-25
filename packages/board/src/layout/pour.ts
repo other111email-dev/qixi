@@ -37,7 +37,7 @@ import { collectDrcItems, type DrcItem, pieces } from "./drc.ts";
 import { cellByName, type Layout, type LayoutZone } from "./model.ts";
 import {
   area, bbox, boolean, boxesTouch, featureBox, featureDistance, featurePolys, fracture, normalise, offset,
-  pointInPolys, polysBox, signedArea, unionAll, type Box, type Feature, type Polys, type Pt, type Ring,
+  pointInPolys, polysBox, signedArea, tidied, unionAll, watchJoins, type Box, type Feature, type Polys, type Pt, type Ring,
 } from "./poly.ts";
 import { constraint, type ItemContext, layerMatches, type RuleSet } from "./rules.ts";
 
@@ -76,6 +76,8 @@ export interface PourReport {
   zones: ZoneFillReport[];
   /** Zone indexes skipped and why. */
   skipped: { index: number; why: string }[];
+  /** Zones whose fill didn't come out whole (poly.ts, `watchJoins`): each keeps the fill it had, on all its layers. `layers`: where it went wrong. */
+  failed: { index: number; name?: string; net: string | null; layers: string[] }[];
   notes: string[];
   ms: number;
   /** In words, one line per zone and layer (what an agent reads back). */
@@ -101,7 +103,10 @@ export function zoneOutline(z: Pick<LayoutZone, "outline" | "holes">): Polys {
 
 /** A zone's current fill on one layer, as filled polygons (non-zero; fractured rings as stored). */
 export function zoneFill(z: Pick<LayoutZone, "fills">, layer: string): Polys {
-  return normalise(z.fills.filter((f) => f.layer === layer && f.points.length >= 3).map((f) => f.points.map((p) => ({ x: p.x, y: p.y }))));
+  const rings = z.fills.filter((f) => f.layer === layer && f.points.length >= 3).map((f) => f.points.map((p) => ({ x: p.x, y: p.y })));
+  const r = watchJoins(() => normalise(rings));
+  // Stored fills lie apart, each one ring: when tidying them doesn't come out whole they do as they are.
+  return r.trouble ? rings.map((q) => (signedArea(q) < 0 ? q.reverse() : q)) : r.value;
 }
 
 /** ZONE::HigherPriority: priority, then the uuid (string order here; FITTED for ids that aren't KiCad uuids). */
@@ -196,7 +201,7 @@ export function boardOutline(items: DrcItem[], chain = mm(0.01)): Polys | undefi
     const depth = rings.filter((o) => o !== r && pointInPolys([o], r[0]!, false)).length;
     return depth % 2 ? r.slice().reverse() : r;
   });
-  const out = normalise(oriented);
+  const out = tidied(oriented);
   return out.length ? out : undefined;
 }
 
@@ -490,15 +495,20 @@ function islandPieces(c: Ctx, net: string, layer: string, zonePieces: { zi: numb
   return new Set(connected.flatMap((ok, k) => (ok ? [] : [k])));
 }
 
+/** Which zone couldn't be filled and what is there instead, in words. */
+export const pourFailedText = (f: PourReport["failed"][number]): string =>
+  `Zone ${f.index + 1}${f.name ? ` "${f.name}"` : ""} (${f.net ?? "no net"}) couldn't be filled and stays as it was: some outlines on ${f.layers.join(", ")} couldn't be joined into one. Its copper may be out of date, so run the design check; moving its outline or the shapes at it a little can help.`;
+
 /**
  * Fill the top cell's zones (all copper zones with an outline, or `opts.zones`). Returns the layout with the
- * new fills (each zone `filled: true`), a report per zone and layer, and what wasn't done.
+ * new fills (each zone `filled: true`), a report per zone and layer, and what wasn't done. A zone whose fill
+ * doesn't come out whole keeps the one it had (`failed`).
  */
 export function fillZones(db: Layout, rules: RuleSet, opts: PourOptions = {}): PourReport {
   const t0 = Date.now();
   const top = cellByName(db, db.top);
   const zones = top?.zones ?? [];
-  const items = collectDrcItems(db);
+  const { value: items, trouble: inItems } = watchJoins(() => collectDrcItems(db));
   const pcb = db.technology.kind !== "ic";
   const notes: string[] = [];
   const board = pcb ? boardOutline(items) : undefined;
@@ -523,26 +533,42 @@ export function fillZones(db: Layout, rules: RuleSet, opts: PourOptions = {}): P
   // Fill order: higher priority first, so lower zones clear the higher ones' new fills (check_fill_dependency).
   const order = wanted.slice().sort((a, b) => (higher(zones[a]!, a, zones[b]!, b) ? -1 : higher(zones[b]!, b, zones[a]!, a) ? 1 : 0));
   const reports: ZoneFillReport[] = [];
+  const failed: PourReport["failed"] = [];
+  const outlines = new Map<Polys, Map<number, Ring[]>>(); // each fill's pieces, fractured
   for (const zi of order) {
     const z = zones[zi]!;
-    const per = new Map<string, Polys>();
+    const per = new Map<string, Polys>(), wrong: string[] = [], made: ZoneFillReport[] = [];
     for (const layer of zoneLayers(db, z)) {
       const t1 = Date.now();
       const rep: ZoneFillReport = { index: zi, ...(z.name ? { name: z.name } : {}), net: z.net, layer, area: 0, pieces: 0, islandsRemoved: 0, islandsKept: 0, thermalPads: 0, spokes: 0, spokesDropped: 0, ms: 0 };
-      per.set(layer, fillLayer(c, zi, layer, rep));
+      // Fractured here already: the zones after this one keep clear of what it really gets, its new fill or its old one.
+      const { value: polys, trouble } = watchJoins(() => {
+        const p = fillLayer(c, zi, layer, rep);
+        outlines.set(p, new Map(pieces(p).map((pc, k) => [k, fracture(pc)])));
+        return p;
+      });
+      if (trouble || inItems) wrong.push(layer);
+      per.set(layer, polys);
       rep.ms = Date.now() - t1;
-      reports.push(rep);
+      made.push(rep);
     }
+    if (wrong.length) {
+      // Copper in the wrong place would be stored, shown and made: the zone stays as it was.
+      failed.push({ index: zi, ...(z.name ? { name: z.name } : {}), net: z.net, layers: wrong });
+      continue;
+    }
+    reports.push(...made);
     c.fills.set(zi, per);
   }
   if (zones.some((z, i) => wanted.includes(i) && z.fillMode === "hatch")) notes.push("Hatched zones are filled solid: hatch fill isn't built yet.");
 
   // Islands, after every zone is filled.
-  const nets = new Set(order.map((zi) => zones[zi]!.net).filter((n): n is string => !!n));
+  const done = order.filter((zi) => c.fills.has(zi));
+  const nets = new Set(done.map((zi) => zones[zi]!.net).filter((n): n is string => !!n));
   const drop = new Map<number, Map<string, Set<number>>>();
   const keepIsland = new Map<number, Map<string, Set<number>>>();
   for (const net of nets) {
-    const layers = new Set(order.filter((zi) => zones[zi]!.net === net).flatMap((zi) => [...c.fills.get(zi)!.keys()]));
+    const layers = new Set(done.filter((zi) => zones[zi]!.net === net).flatMap((zi) => [...c.fills.get(zi)!.keys()]));
     const islandsOf = new Map<number, { layer: string; k: number; area: number }[]>();
     const totalPieces = new Map<number, number>();
     for (const layer of layers) {
@@ -585,7 +611,7 @@ export function fillZones(db: Layout, rules: RuleSet, opts: PourOptions = {}): P
         if (island) rep.islandsKept++;
         rep.pieces++;
         rep.area += area(pc);
-        for (const ring of fracture(pc)) fills.push({ layer, points: ring.map((p) => ({ x: Math.round(p.x), y: Math.round(p.y) })), ...(island ? { island: true } : {}) });
+        for (const ring of outlines.get(polys)!.get(k)!) fills.push({ layer, points: ring.map((p) => ({ x: Math.round(p.x), y: Math.round(p.y) })), ...(island ? { island: true } : {}) });
       });
     }
     return { ...z, fills, filled: true };
@@ -596,7 +622,8 @@ export function fillZones(db: Layout, rules: RuleSet, opts: PourOptions = {}): P
     `Zone ${r.index + 1}${r.name ? ` "${r.name}"` : ""} (${r.net ?? "no net"}) on ${r.layer}: ${unit(r.area)} in ${r.pieces} piece${r.pieces === 1 ? "" : "s"}` +
     `${r.thermalPads ? `, ${r.thermalPads} thermal pad${r.thermalPads === 1 ? "" : "s"} (${r.spokes} spokes${r.spokesDropped ? `, ${r.spokesDropped} dropped` : ""})` : ""}` +
     `${r.islandsRemoved ? `, ${r.islandsRemoved} island${r.islandsRemoved === 1 ? "" : "s"} removed` : ""}${r.islandsKept ? `, ${r.islandsKept} island${r.islandsKept === 1 ? "" : "s"} kept` : ""}, ${r.ms} ms.`);
+  text.unshift(...failed.sort((a, b) => a.index - b.index).map(pourFailedText));
   for (const s of skipped) text.push(`Zone ${s.index + 1} not filled: ${s.why}.`);
-  if (!reports.length && !skipped.length) text.push("No zones to fill: draw one (Polygon with fill rules, Z) first.");
-  return { db: { ...db, cells }, zones: reports, skipped, notes, ms: Date.now() - t0, text: [...text, ...notes].join("\n") };
+  if (!reports.length && !skipped.length && !failed.length) text.push("No zones to fill: draw one (Polygon with fill rules, Z) first.");
+  return { db: { ...db, cells }, zones: reports, skipped, failed, notes, ms: Date.now() - t0, text: [...text, ...notes].join("\n") };
 }

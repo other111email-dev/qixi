@@ -95,4 +95,34 @@ describe.skipIf(!have)("copper pours (D0286, D0287)", () => {
     a.close?.();
     c.close?.();
   });
+
+  it("a pour that can't be filled keeps its copper, is named, and counts as out of date until it is filled", { timeout: 120_000 }, async () => {
+    const c = await connect(ben);
+    await c.call("cell.open", { id: "demo/ecc83" });
+    if (!(await c.call("layout.get", {})).layout) await c.call("layout.start", { from: "board" });
+    const n = (await c.call("layout.pour.list", {})).zones.length;
+    // Two outlines with edges of over 200 mm, 3 nm apart: too long for the arithmetic, so they don't join.
+    const near = [
+      [{ x: 19763125, y: -113744856 }, { x: 239797507, y: 41437680 }, { x: 201175494, y: 96200099 }, { x: -18858889, y: -58982438 }],
+      [{ x: 19763123, y: -113744859 }, { x: 203631916, y: 15931357 }, { x: 88465871, y: -24290633 }],
+    ];
+    const old = [{ layer: "F.Cu", points: near[1]! }];
+    await c.call("layout.edit", { ops: near.map((outline) => ({ op: "add_zone" as const, zone: { net: "N", layers: ["F.Cu"], fills: old, outline } })) });
+    const rev = (await c.call("layout.get", {})).rev;
+    const r = await c.call("layout.pour.fill", { zones: [n, n + 1] });
+    expect(r.zones).toEqual([]);
+    expect(r.failed.map((f) => f.index)).toEqual([n, n + 1]);
+    expect(r.text).toMatch(new RegExp(`Zone ${n + 1} \\(N\\) couldn't be filled and stays as it was`));
+    // Nothing saved, no undo step.
+    const now = await c.call("layout.get", {});
+    expect(now.rev).toBe(rev);
+    expect(topCell(now.layout!).zones![n]!.fills).toEqual(old);
+    expect((await c.call("layout.pour.list", {})).zones.slice(n).map((z) => z.stale)).toEqual([true, true]);
+    // Without the second outline the first one fills.
+    await c.call("layout.edit", { ops: [{ op: "remove_zone", index: n + 1 }] });
+    const again = await c.call("layout.pour.fill", { zones: [n] });
+    expect(again.failed).toEqual([]);
+    expect((await c.call("layout.pour.list", {})).zones[n]!.stale).toBeUndefined();
+    c.close?.();
+  });
 });
