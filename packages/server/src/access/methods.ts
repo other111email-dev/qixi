@@ -101,7 +101,7 @@ export const METHOD_ACCESS = {
   "sim.firmware.set": "editor", "sim.netlist": "editor", "sim.circuit": "editor", "sim.run": "editor", "sim.setup.write": "editor", "sim.setup.edit": "editor", "sim.setup.undo": "editor", "sim.setup.run": "editor", "sim.runs.resume": "editor", "sim.runs.stop": "editor", "sim.runs.reevaluate": "editor", "sim.runs.name": "editor", "sim.testbench.create": "editor",
   // Programs of a cell and their live run (batch 45, core live-run.ts). Building runs a compiler on this computer: the owner's.
   "code.list": "viewer", "code.read": "viewer", "live.state": "viewer", "live.traces": "viewer", "wiring.get": "viewer", "wiring.write": "editor",
-  "code.write": "editor", "code.breaks": "editor", "live.start": "editor", "live.do": "editor", "live.input": "editor", "live.detail": "editor",
+  "code.write": "editor", "code.breaks": "editor", "live.start": "editor", "live.do": "editor", "live.input": "editor", "live.allow": "editor", "live.detail": "editor",
   "code.build": "owner",
   // A part's Verilog is a program that runs on this computer (D0527): the owner's, from its file to the yes.
   "sim.verilog.set": "owner", "sim.verilog.check": "owner", "sim.verilog.approve": "owner",
@@ -133,7 +133,7 @@ export const EVENT_ACCESS = {
   opened: "viewer", txn: "viewer", presence: "viewer", selection: "viewer", people: "viewer", pointer: "viewer", movedAfterYou: "viewer", files: "viewer", kbChanged: "viewer", kbInk: "viewer", drc: "viewer", prefs: "viewer", view: "viewer", play: "viewer", steps: "viewer", tab: "viewer", local: "viewer", openFile: "viewer", explode: "viewer", plot: "viewer", board: "viewer", plotBig: "viewer",
   simModels: "viewer", libraries: "viewer", masks: "viewer", units: "viewer", diagnosis: "viewer", faults: "viewer", answers: "viewer", unit: "viewer", features: "viewer", datasheets: "viewer", partsPolicy: "viewer", models3d: "viewer", layout: "viewer", layoutMeasure: "viewer", deleted: "viewer",
   jobs: "editor",
-  labPending: "owner", lab: "owner", labConsole: "owner", labSupply: "owner", labTerminal: "owner", chat: "owner", sessionMap: "owner", sessionActivity: "owner", featuresPending: "owner", deleteProposals: "owner", code: "viewer", live: "viewer", sharedLibrary: "owner",
+  labPending: "owner", lab: "owner", labConsole: "owner", labSupply: "owner", labTerminal: "owner", chat: "owner", sessionMap: "owner", sessionActivity: "owner", featuresPending: "owner", deleteProposals: "owner", code: "viewer", live: "viewer", wiring: "viewer", sharedLibrary: "owner",
 } as const satisfies Record<keyof Events, MethodAccess>;
 
 const refuse = (what: string): never => {

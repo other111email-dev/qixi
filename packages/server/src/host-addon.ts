@@ -40,6 +40,12 @@ export interface AddonHost {
    * agent's change waits as a proposal (Zhinü D0380). Added by batch 33 n2; optional for older hosts.
    */
   editCell?(designDir: string, commands: CommandCall[], actor: Actor, why: string): Promise<{ open: boolean }>;
+  /**
+   * Start a walkthrough of the add-on's in one of the connections `among` (the windows that show its item; Niulang
+   * 0260), chosen as Zhinü's `view.play` does: the window the asker follows, else the asker's own, else its person's used
+   * last. Another person's window never. 0: none of them is the person's. Optional for older hosts.
+   */
+  play?(asker: string, among: readonly string[], data: { walkthrough: string; step: number; item: string }): { delivered: number };
 }
 
 export interface HostAddon {

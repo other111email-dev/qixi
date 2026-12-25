@@ -154,15 +154,33 @@ export const StepMark = z.discriminatedUnion("type", [
 ]);
 export type StepMark = z.infer<typeof StepMark>;
 
-export const WalkthroughStep = z.object({
-  /** What the step's badge points at (the view stays where the person left it, Qixi Q0044; Go to moves it). */
-  anchor: Anchor,
+/** What a step says, the same in a schematic's walkthrough and in an assembly's (Niulang 0260). */
+export const StepWords = z.object({
   title: z.string().optional(),
   text: z.string(),
-  /** Extra things to highlight during this step. */
-  highlight: z.array(Anchor).default([]),
   /** What each reading means and where to go next ("about 5 V: go to step 2"), e9 (v26). */
   bullets: z.array(z.string()).optional(),
+});
+export type StepWords = z.infer<typeof StepWords>;
+
+/** A step of a walkthrough kept in a list, by number: never before the first or after the last. */
+export const clampStep = (steps: number, at: number | undefined): number => Math.max(0, Math.min(steps - 1, Math.floor(at ?? 0)));
+
+/** The walkthrough a person or an agent means: the start of its id, its title, or a part of its title. */
+export function findWalkthroughs<T extends { title: string }>(all: readonly T[], idOf: (w: T) => string, query: string, exact = false): T[] {
+  const q = query.trim().toLowerCase();
+  if (!q) return [];
+  const ways: ((x: T) => boolean)[] = [(x) => idOf(x).toLowerCase() === q, (x) => x.title.trim().toLowerCase() === q];
+  if (!exact) ways.push((x) => x.title.toLowerCase().includes(q), (x) => idOf(x).toLowerCase().startsWith(q));
+  for (const fits of ways) { const found = all.filter(fits); if (found.length) return found; }
+  return [];
+}
+
+export const WalkthroughStep = StepWords.extend({
+  /** What the step's badge points at (the view stays where the person left it, Qixi Q0044; Go to moves it). */
+  anchor: Anchor,
+  /** Extra things to highlight during this step. */
+  highlight: z.array(Anchor).default([]),
   /** The step's marks (v26, D0493): probe pairs, arrows, circles, highlights. */
   marks: z.array(StepMark).optional(),
 });

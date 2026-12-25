@@ -306,7 +306,7 @@ export const SIM_TOOLS: ToolDef[] = [
 
   tool(
     "set_firmware",
-    `Give an Arduino Uno or an ATmega328P in the open cell the compiled sketch (.hex) it runs in simulations: simulate then runs the code with the circuit (pins, PWM, pull-ups, analogRead, serial text). Give the file's \`text\`, or \`path\` of a .hex in the knowledge base, or \`file\` alone for one already in the cell; \`remove\` clears it; only \`ref\` says what is set and what the simulation leaves out. A sketch must be compiled first (Arduino IDE: Sketch → Export Compiled Binary); Zhinü doesn't compile. Then simulate with a tran analysis (at most ${FIRMWARE_MAX_S * 1000} ms, minutes for the longest), and read the text there or with serial_output.`,
+    `Give an Arduino Uno or Nano or an ATmega328P in the open cell the compiled sketch (.hex) it runs in simulations: simulate then runs the code with the circuit (pins, PWM, pull-ups, analogRead, serial text). Give the file's \`text\`, or \`path\` of a .hex in the knowledge base, or \`file\` alone for one already in the cell; \`remove\` clears it; only \`ref\` says what is set and what the simulation leaves out. A sketch must be compiled first (Arduino IDE: Sketch → Export Compiled Binary); Zhinü doesn't compile. Then simulate with a tran analysis (at most ${FIRMWARE_MAX_S * 1000} ms, minutes for the longest), and read the text there or with serial_output.`,
     {
       ref: z.string().describe("The part, e.g. A1"),
       text: z.string().optional().describe("The .hex file's whole text (Intel HEX)"),

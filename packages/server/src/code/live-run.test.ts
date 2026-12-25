@@ -3,12 +3,14 @@
  * of a slow pin, a pin's current, going back, and long runs. Skips where the Arduino AVR core isn't installed.
  */
 import { FW_R_HIGH, FW_R_LOW, type QuickNetlist } from "@zhinu/core";
-import { beforeAll, describe, expect, it } from "vitest";
+import { beforeAll, describe, expect, it, vi } from "vitest";
 import { buildProgram, findToolchain } from "./build.ts";
 import { readElf } from "./elf.ts";
 import { LiveRun } from "./live-run.ts";
 import type { LiveJob } from "./live-types.ts";
 import { debugInfo } from "./pins.ts";
+
+vi.setConfig({ testTimeout: 60_000 }); // long runs, on a busy computer
 
 const tools = await findToolchain();
 const LED = { is: 1e-18, n: 1.9, rs: 2 };

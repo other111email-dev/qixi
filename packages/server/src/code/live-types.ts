@@ -17,6 +17,8 @@ export interface LiveJob {
   /** The core's delay(): its first address and the one after its last (bytes). */
   delay?: [number, number];
   vars: LiveVar[];
+  /** Longest run at full speed towards a breakpoint or the next line (real ms), for a test. */
+  seekMs?: number;
   /** Said in `notes` beside the circuit's own. */
   notes: string[];
 }
@@ -24,7 +26,7 @@ export type LiveAsk =
   | { ask: "play" | "pause" | "step" | "back" | "toBreak" | "begin" | "state" }
   | { ask: "seek"; t: number }
   | { ask: "breaks"; breaks: Record<string, number[]> }
-  | { ask: "input"; ref: string; input: LiveInput }
+  | { ask: "input"; ref: string; input: LiveInput; /** Only where the run is at its newest moment: in the past it would drop what came after. */ newest?: boolean }
   | { ask: "traces"; from: number; to: number; names: string[]; points: number }
   /** The circuit and the inputs at a moment already run, for a stretch in full SPICE. */
   | { ask: "at"; t: number }
@@ -39,13 +41,15 @@ export interface LiveStart {
   cycles: number;
   quickNet: QuickNetlist;
   /** What was turned or pressed since reset, up to `cycles`. */
-  works: [cycle: number, ref: string, kind: "position" | "pressed", value: number][];
+  works: [cycle: number, ref: string, kind: LiveInput["kind"], value: number][];
   /** Volts at that very moment, by net name. */
   nets: Record<string, number>;
   /** Every knob and button then. */
   turned: Record<string, LiveInput>;
   /** Times (s) of all changes in the run, later ones too. */
   changed: number[];
+  /** What each of them was, in words. */
+  what: string[];
   /** `LiveJob.delay`: a replay must skip through it as the run did. */
   delay?: [number, number];
 }

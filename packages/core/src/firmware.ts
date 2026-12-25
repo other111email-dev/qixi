@@ -1,5 +1,5 @@
 /**
- * Firmware in a simulation (D0526): an Arduino Uno or an ATmega328P runs its compiled code (`.hex`) with the circuit.
+ * Firmware in a simulation (D0526): an Arduino Uno or Nano, or an ATmega328P runs its compiled code (`.hex`) with the circuit.
  *
  * This file is the portable half: reading a `.hex` file, finding the chip's pins on a part, and the chip's electrical side
  * as a SPICE subcircuit (pin drivers, pull-ups, input thresholds, the ADC). The other half is a program of Qixi's that
@@ -103,8 +103,8 @@ export function parseIntelHex(text: string): HexFile {
 
 // ---------- The chip on a part ----------
 
-export type FirmwareChip = "uno" | "atmega328p";
-export const FIRMWARE_CHIPS: Record<FirmwareChip, string> = { uno: "Arduino Uno (ATmega328P, 16 MHz)", atmega328p: "ATmega328P (as with a 16 MHz crystal)" };
+export type FirmwareChip = "uno" | "nano" | "atmega328p";
+export const FIRMWARE_CHIPS: Record<FirmwareChip, string> = { uno: "Arduino Uno (ATmega328P, 16 MHz)", nano: "Arduino Nano (ATmega328P, 16 MHz)", atmega328p: "ATmega328P (as with a 16 MHz crystal)" };
 
 /** A pin of the chip by its port ("pd5"), an analog-only input ("adc6") or a supply. */
 type Role = string;
@@ -129,6 +129,13 @@ const unoRole = (n: string): Role | undefined => {
   const s: Record<string, Role> = { "+5V": "vcc", "5V": "vcc", GND: "gnd", "3V3": "v3v3", "+3V3": "v3v3", "3.3V": "v3v3", IOREF: "ioref", AREF: "aref", VIN: "vin", RESET: "reset" };
   return s[n];
 };
+/** Arduino Nano: the Uno's map, and A6 and A7, which reach only the ADC (Arduino's variants/eightanaloginputs; its full pinout, 30/06/2021). */
+const nanoRole = (n: string): Role | undefined => {
+  const a = /^A([67])$/.exec(n);
+  return a ? `adc${a[1]}` : unoRole(n);
+};
+/** The Nano with an ATmega328P: not the Every, 33, ESP32, RP2040 or R4 ones, whose pins have the same names on another chip, nor a 168. */
+export const isNano = (names: string): boolean => /nano/i.test(names) && /arduino|nano[ _-]?(?:board|v?3)/i.test(names) && !/nano[ _-]?(?:33|every|esp|rp|r4|matter|motor)|esp32|rp2040|connect|\bble\b|sense|iot|atmega168/i.test(names);
 const chipRole = (n: string): Role | undefined => {
   const p = /(?:^|\/)P([BCD])([0-7])(?:\/|$)/.exec(n);
   if (p) return `p${p[1]!.toLowerCase()}${p[2]}`;
@@ -139,22 +146,22 @@ const chipRole = (n: string): Role | undefined => {
 };
 
 /**
- * Which of the two known chips a part is, and its pins by function: from its name (symbol, Value) and its pins' names, as
- * KiCad's `MCU_Module:Arduino_UNO_R3` and `MCU_Microchip_ATmega:ATmega328P-…` have them. Undefined for any other part.
+ * Which of the known chips a part is, and its pins by function: from its name (symbol, Value) and its pins' names, as
+ * KiCad's `MCU_Module:Arduino_UNO_R3`, `MCU_Module:Arduino_Nano_v3.x` and `MCU_Microchip_ATmega:ATmega328P-…` have them. Undefined for any other part.
  */
 export function firmwarePins(names: (string | undefined)[], pins: { number: string; name: string }[]): FirmwarePins | undefined {
   const all = names.filter(Boolean).join(" ");
   // Not the Uno R4 or Uno Q, whose pins have the same names on another chip.
-  const chip: FirmwareChip | undefined = /uno/i.test(all) && /arduino|uno[ _-]?r[23]/i.test(all) && !/uno[ _-]?(?:r[4-9]|q\b)|minima|wifi/i.test(all) ? "uno" : /atmega328/i.test(all) && !/atmega328pb/i.test(all) ? "atmega328p" : undefined;
+  const chip: FirmwareChip | undefined = /uno/i.test(all) && /arduino|uno[ _-]?r[23]/i.test(all) && !/uno[ _-]?(?:r[4-9]|q\b)|minima|wifi/i.test(all) ? "uno" : isNano(all) ? "nano" : /atmega328/i.test(all) && !/atmega328pb/i.test(all) ? "atmega328p" : undefined;
   if (!chip) return undefined;
   const roles = new Map<Role, string[]>();
   const said = new Map<Role, string>();
   for (const p of pins) {
     const n = p.name.replace(/~\{([^}]*)\}/g, "$1").trim();
-    const r = chip === "uno" ? unoRole(n) : chipRole(n);
+    const r = chip === "uno" ? unoRole(n) : chip === "nano" ? nanoRole(n) : chipRole(n);
     if (!r) continue;
     roles.set(r, [...(roles.get(r) ?? []), p.number]);
-    if (!said.has(r)) said.set(r, chip === "uno" ? n.replace(/^D([01])\/[RT]X$/, "D$1").replace(/^S(DA|CL)\//, "") : n);
+    if (!said.has(r)) said.set(r, chip !== "atmega328p" ? n.replace(/^D([01])\/[RT]X$/, "D$1").replace(/^S(DA|CL)\//, "") : n);
   }
   // The pins every one of them has: a symbol with other names isn't known here.
   const need = [...Array.from({ length: 8 }, (_, i) => `pd${i}`), ...Array.from({ length: 6 }, (_, i) => `pb${i}`), ...Array.from({ length: 6 }, (_, i) => `pc${i}`), "vcc", "gnd"];
