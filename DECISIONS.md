@@ -648,7 +648,7 @@ Cited in code as D0001 (or Zhinü D0001). 470 records.
 
 ### Niulang (mechanical CAD)
 
-Cited in code as Niulang 0001 or Niulang D0001; listed here as N0001. 223 records.
+Cited in code as Niulang 0001 or Niulang D0001; listed here as N0001. 224 records.
 
 - **N0001** Build Niulang the same way as Zhinü, with the same documentation and rules — proposed
 - **N0002** Niulang is a separate project and a client of Zhinü's knowledge base engine — proposed
@@ -873,3 +873,4 @@ Cited in code as Niulang 0001 or Niulang D0001; listed here as N0001. 223 record
 - **N0255** The wired-up view. A schematic laid out on a breadboard by rule, in Niulang's own viewer, following the session's one live run — proposed
 - **N0256** Areas of a mesh that aren't recognised stay flat triangles in the exact body, counted and shown, up to half of the surface — proposed
 - **N0257** The breadboard is a view of its cell, shown in the normal 3D window; a simulation is a layer on that view — proposed
+- **N0258** Motion of an assembly by itself, with MuJoCo run on the server; joints are read from the mates and checked, nothing is guessed — proposed

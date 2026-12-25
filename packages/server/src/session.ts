@@ -2645,7 +2645,7 @@ export class Session {
       return this.createDesign(name, client, undefined, undefined, project, open !== false, library ? { library } : undefined);
     },
     // Examples (Q0062): cells that come with Qixi, copied whole into the knowledge base.
-    "examples.list": () => ({ examples: listExamples(this.workspace) }),
+    "examples.list": ({ app }) => ({ examples: listExamples(this.workspace, app) }),
     "examples.add": async ({ id }, client) => addExample(id, {
       kb: this.workspace, actor: client.actor,
       make: async (name, project, ref, build) => {

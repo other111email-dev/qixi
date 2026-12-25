@@ -35,6 +35,7 @@ import { typeNameOf } from "./type-names.ts";
 import { ColourRow } from "./colour-ui.tsx";
 import { pickedFinding } from "./make-open.ts";
 import { StrengthLink, useStrength } from "./strength-open.tsx";
+import { MotionLink, useMotion } from "./motion-open.tsx";
 
 /** Its code loads when a part's card first shows it. */
 const MakeSection = lazyPanel(() => import("./make-panel.tsx"), "MakeSection", null);
@@ -137,11 +138,12 @@ export function ViewCards({ host }: { host: React.RefObject<HTMLDivElement | nul
   // While a strength simulation is set up or shown, a click picks what it holds or loads (Niulang 0251). As with a form
   // waiting for a click (below), the cards step aside: the one that was open, back when it closes, and those a click in
   // the view would open. A card asked for meanwhile (the part's name, a feature in Items) shows.
-  const strength = !!useStrength();
+  const strength = !!useStrength(), motion = !!useMotion(); // Motion too: its rows and the moving parts need the room
+  const simulating = strength || motion;
   const was = useRef<{ on: boolean; card?: Card; feature?: string }>({ on: false });
-  if (strength !== was.current.on) was.current = strength ? { on: true, card, feature: s.feature } : { on: false };
+  if (simulating !== was.current.on) was.current = simulating ? { on: true, card, feature: s.feature } : { on: false };
   const picking = card?.kind === "face" || card?.kind === "edge" || card?.kind === "corner" || card?.kind === "hole";
-  const aside = strength && (card ? picking || card === was.current.card : s.feature === was.current.feature);
+  const aside = simulating && (card ? (strength && picking) || card === was.current.card : s.feature === was.current.feature);
   const asideNow = useRef(aside);
   asideNow.current = aside;
   useEffect(() => {
@@ -457,6 +459,7 @@ export function ItemCard({ host, onClose }: { host: HTMLElement | null; onClose(
       {/* Not while a strength run is set up: the card would cover the faces to click. */}
       {!strengthOpen && <MakeSection />}
       {!one && <StrengthLink />}
+      {!one && <MotionLink />}
       {model.kind === "assembly" && (
         <section data-testid="interfaces">
           <h3>Interfaces <button type="button" className="link" onClick={() => void run("Proposing…", async () => s.setProposals(await call("interface.propose", { assembly: model.id })))}>Propose</button></h3>

@@ -4,10 +4,11 @@
  * Qixi's own and are read from the source checkout instead.
  *
  * The schematic and the source are the ones the tests use (fixtures/kicad, fixtures/firmware); what only the example
- * has is in fixtures/examples/<id>/: README.md (the cell's text), and, when there, program.json (its summary and
+ * has is in fixtures/examples/<id>/. An assembly example (Niulang 0258) is a whole project folder there, project/, made
+ * by its build.ts; it is offered in Niulang only. A schematic one's folder has: README.md (the cell's text), and, when there, program.json (its summary and
  * build record), built/ (the program's build/; git ignores folders of that name) and wiring.json.
  */
-import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { copyFileSync, cpSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import { CODE_DIR, CODE_FILE, type CodeJson, type Engine, FIRMWARE_FIELD, type HumanActor, type AgentActor, type Project, WIRING_FILE } from "@zhinu/core";
 import { importKicadSchematic } from "@zhinu/kicad-io";
@@ -36,6 +37,28 @@ const EXAMPLES: Example[] = [
   },
 ];
 
+/** Assemblies: `<id>/project` is copied to `projects/<id>`, which holds the cell `<id>`. */
+const ASSEMBLIES = [{ id: "swing-arm", title: "Arm on a motor", text: "A motor lifts an arm and lays it down: an assembly that moves." }];
+
+/** Where an assembly example was added, if it is still there under its own name. */
+function assemblyAt(kb: string, id: string): { item: string } | undefined {
+  try {
+    if (readCellReadme(readFileSync(join(kb, "projects", id, id, "README.md"), "utf8"))?.meta["example"] === id) return { item: id };
+  } catch { /* not there */ }
+  return undefined;
+}
+
+function addAssembly(kb: string, id: string): { designId: string; made: boolean; item: string } {
+  if (assemblyAt(kb, id)) return { designId: "", made: false, item: id };
+  const to = join(kb, "projects", id);
+  if (existsSync(to)) throw new Error(`there is already a project folder "${id}" that isn't this example: rename it first`);
+  const readme = join(exampleFile(id, "project"), id, "README.md"), about = readFileSync(exampleFile(id, "README.md"), "utf8");
+  const meta = (existsSync(readme) ? readCellReadme(readFileSync(readme, "utf8"))?.meta : undefined) ?? { id, kind: "cell" as const, schemaVersion: 3, title: id };
+  cpSync(exampleFile(id, "project"), to, { recursive: true });
+  writeFileSync(join(to, id, "README.md"), cellReadmeText({ ...meta, example: id }, about));
+  return { designId: "", made: true, item: id };
+}
+
 const exampleFile = (id: string, ...rel: string[]) => join(FIXTURES, "examples", id, ...rel);
 const schematicDir = (x: Example) => join(FIXTURES, "kicad", x.schematic);
 
@@ -59,12 +82,13 @@ function cellOf(kb: string, id: string): string | undefined {
 }
 
 /** The examples this copy of Qixi carries; `cell`: already added, as this cell. */
-export function listExamples(kb: string | undefined): { id: string; title: string; text: string; from: string; cell?: string }[] {
+export function listExamples(kb: string | undefined, app?: "niulang"): { id: string; title: string; text: string; from: string; cell?: string; kind?: "assembly" }[] {
   if (!kb) return [];
+  const assemblies = app === "niulang" ? ASSEMBLIES.filter((x) => existsSync(exampleFile(x.id, "project"))).map((x) => ({ ...x, kind: "assembly" as const, from: `examples/${x.id}`, ...(assemblyAt(kb, x.id) ? { cell: x.id } : {}) })) : [];
   return EXAMPLES.filter((x) => existsSync(join(schematicDir(x), `${x.schematic}.kicad_sch`))).map((x) => {
     const cell = cellOf(kb, x.id);
     return { id: x.id, title: x.title, text: x.text, from: `fixture/${x.schematic}`, ...(cell ? { cell } : {}) };
-  });
+  }).concat(assemblies);
 }
 
 const partUuid = (p: Project, ref: string) => {
@@ -80,7 +104,8 @@ export interface AddHost {
 }
 
 /** Add an example whole; one that is there already is given back as it is, never written over. */
-export async function addExample(id: string, host: AddHost): Promise<{ designId: string; made: boolean }> {
+export async function addExample(id: string, host: AddHost): Promise<{ designId: string; made: boolean; item?: string }> {
+  if (host.kb && ASSEMBLIES.some((x) => x.id === id)) return addAssembly(host.kb, id);
   const x = get(id);
   if (!host.kb) throw new Error("This server doesn't keep a knowledge base, so it can't add an example");
   const have = cellOf(host.kb, id);

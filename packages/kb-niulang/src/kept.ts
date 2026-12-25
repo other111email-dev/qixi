@@ -39,6 +39,8 @@ export const NIULANG_WRITERS: Readonly<Record<string, true | ((p: Params) => boo
   "export.mesh": true, "export.dxf": true, "export.parts": (p) => p?.write !== false, "sheet.flat": (p) => p?.write !== false,
   // Strength simulation (Niulang 0251): a run writes its answer beside the setup, after it has answered.
   "strength.set": true, "strength.run": true,
+  // Motion (Niulang 0258): the same.
+  "motion.set": true, "motion.run": true,
 };
 
 /**
@@ -55,7 +57,7 @@ export const NIULANG_READS: ReadonlySet<string> = new Set([
   "params.get", "tolerance.get", "mass.get", "make.get", "make.check", "route.cables",
   "library.find", "library.uses",
   "drawing.get", "drawing.list", "draw.read", "draw.check", "intent.about",
-  "strength.get", "strength.field", "strength.stop", "engine.get",
+  "strength.get", "strength.field", "strength.stop", "motion.get", "motion.frames", "motion.stop", "engine.get",
 ]);
 
 /** Does this call write (so the kept knowledge base is dropped around it)? Unknown names write, to be safe. */

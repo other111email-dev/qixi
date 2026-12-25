@@ -35,7 +35,7 @@
     {
       "file": "Emscripten-LICENSE.txt",
       "title": "Emscripten licence (MIT / University of Illinois NCSA)",
-      "covers": "Emscripten's runtime and libc compiled into Pyodide",
+      "covers": "Emscripten's runtime and libc compiled into Pyodide; and into MuJoCo (@mujoco/mujoco)",
       "source": "https://github.com/emscripten-core/emscripten/blob/205895566305f5d5ca67bcbbf3a59c10d21bf52a/LICENSE (main, 2026-12-16)"
     },
     {
@@ -73,6 +73,12 @@
       "title": "Creative Commons CC0 1.0 Universal",
       "covers": "The content Qixi copies into your designs: technology files, knowledge base templates and the other paths NOTICE.md lists (Q0056). Third-party content among them keeps its own licence.",
       "source": "https://creativecommons.org/publicdomain/zero/1.0/legalcode.txt (byte-identical to Debian base-files' /usr/share/common-licenses/CC0-1.0)"
+    },
+    {
+      "file": "MuJoCo-third-party.txt",
+      "title": "MuJoCo (Apache-2.0) and the libraries inside it (Qhull, libccd, tinyxml2, tinyobjloader, miniz)",
+      "covers": "@mujoco/mujoco 4.1.0, the physics engine of Niulang's Motion; the npm package carries no licence file. Also inside, with no text of their own to copy: lodepng (zlib licence, Lode Vandevenne) and MarchingCubeCpp (public domain or MIT). Emscripten's runtime: see Emscripten-LICENSE.txt",
+      "source": "https://github.com/google-deepmind/mujoco/blob/4.1.0/LICENSE, and each library at the commit MuJoCo's cmake/MujocoDependencies.cmake names"
     }
   ]
 }

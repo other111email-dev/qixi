@@ -1,5 +1,5 @@
 /** Examples (Q0062) through the command API: added whole, once, and never over what a person changed. */
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import type { AddressInfo } from "node:net";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
@@ -80,4 +80,23 @@ it("the knob dimmer is added whole, opens, and a second time gives back the same
 it("the knob dimmer's schematic is clean: ERC finds nothing in a person's first example", async () => {
   const p = await importKicadSchematic("knob_dimmer.kicad_sch", async (f) => readFileSync(join(FIXTURES, "kicad/knob_dimmer", f), "utf8"));
   expect(runErc(p).map((x) => x.message)).toEqual([]);
+});
+
+it("the arm on a motor is offered in Niulang only, copied whole, once, and never over another project (Niulang 0258)", async () => {
+  const s = await connectSession(url, ben, WebSocket as never);
+  try {
+    expect((await s.call("examples.list", {})).examples.map((x) => x.id)).not.toContain("swing-arm");
+    expect((await s.call("examples.list", { app: "niulang" })).examples).toContainEqual(expect.objectContaining({ id: "swing-arm", kind: "assembly" }));
+    expect(await s.call("examples.add", { id: "swing-arm" })).toEqual({ designId: "", made: true, item: "swing-arm" });
+    const cell = join(WS, "projects/swing-arm/swing-arm"), motion = join(cell, "views/assembly/motion.json");
+    expect(JSON.parse(readFileSync(motion, "utf8"))).toMatchObject({ "motion-swing-arm": { kind: "motion", motors: [{ limit: 200 }] } });
+    expect(readFileSync(join(cell, "README.md"), "utf8")).toContain("not a real motor");
+    writeFileSync(motion, "{}");
+    expect(await s.call("examples.add", { id: "swing-arm" })).toMatchObject({ made: false, item: "swing-arm" });
+    expect(readFileSync(motion, "utf8")).toBe("{}");
+    expect((await s.call("examples.list", { app: "niulang" })).examples.find((x) => x.id === "swing-arm")!.cell).toBe("swing-arm");
+    rmSync(join(WS, "projects/swing-arm"), { recursive: true });
+    mkdirSync(join(WS, "projects/swing-arm"), { recursive: true });
+    await expect(s.call("examples.add", { id: "swing-arm" })).rejects.toThrow(/already a project folder/);
+  } finally { s.close(); }
 });

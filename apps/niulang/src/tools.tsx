@@ -26,6 +26,7 @@ import { cancelFeatureForm, FeatureForm, featureFormCommands, featureFormState, 
 import { cancelMoreForm, explodeLabel, MORE_WORDS, moreCommands, MoreForm, useMoreForms, cancelSurfaceForm, pickedSurface, SURFACE_WORDS, surfaceCommands, SurfaceForm, useSurfaceForms, cancelSheetForm, SHEET_WORDS, sheetCommands, SheetForm, useSheetForms } from "./forms.tsx";
 import { useNiulang } from "./state.tsx";
 import { strengthCommand, useStrength } from "./strength-open.tsx";
+import { motionCommand, useMotion } from "./motion-open.tsx";
 import { cancelExactForm, exactCommand, ExactForm, useExactForm } from "./exact-form.tsx";
 import { cancelToleranceForm, toleranceCommand, ToleranceForm, useToleranceForm } from "./tolerance-form.tsx";
 import { useValue } from "./view-stores.ts";
@@ -35,6 +36,7 @@ import { runMakeCheck } from "./make-open.ts";
 
 /** Its code loads when it first opens; it then stays, as what is typed in it does. */
 const StrengthForm = lazyPanel(() => import("./strength-form.tsx"), "StrengthForm", null);
+const MotionForm = lazyPanel(() => import("./motion-form.tsx"), "MotionForm", null);
 
 // ── The tool store (one per page: the main window and its pop-outs share it) ─────────────────────────
 
@@ -423,6 +425,7 @@ export function useViewCommands(): string {
       toleranceCommand(S, k("tolerance"), leaveForms),
       exactCommand(S, leaveForms),
       strengthCommand(S),
+      motionCommand(S),
       { id: "view.deleteFaces", title: "Delete the picked faces and heal the hole", short: "Delete face", where: "3D view", kind: "build", words: ["remove", "heal"], ...(k("deleteSelected") ? { key: k("deleteSelected") } : {}), strip: ["niulang.picked"], disabled: noFaces, run: () => runDeleteFaces(S()) },
       { id: "view.fillet", title: "Fillet: click edges (or a face: every edge around it), type the radius, Enter", short: "Fillet", where: "3D view", kind: "build", words: ["round", "blend", "radius"], ...(k("fillet") ? { key: k("fillet") } : {}), strip: ["niulang.picked", "niulang.edges"], disabled: noPart, active: () => st.tool?.kind === "edges" && st.tool.feature === "fillet", run: () => startEdges(S(), "fillet") },
       { id: "view.chamfer", title: "Chamfer: click edges (or a face: every edge around it), type the size, Enter", short: "Chamfer", where: "3D view", kind: "build", words: ["bevel"], ...(k("chamfer") ? { key: k("chamfer") } : {}), strip: ["niulang.picked", "niulang.edges"], disabled: noPart, active: () => st.tool?.kind === "edges" && st.tool.feature === "chamfer", run: () => startEdges(S(), "chamfer") },
@@ -495,6 +498,8 @@ export function ViewTools() {
   // Opened once, the strength rows stay mounted (they draw nothing while closed): what was typed is still there.
   const strengthOpened = useRef(false);
   if (useStrength()) strengthOpened.current = true;
+  const motionOpened = useRef(false);
+  if (useMotion()) motionOpened.current = true;
   const box = useRef<HTMLInputElement>(null);
   const ffl = useFeatureForms();
   const mfl = useMoreForms();
@@ -620,6 +625,7 @@ export function ViewTools() {
         </div>
       )}
       {s.slot.front && strengthOpened.current && <StrengthForm />}
+      {s.slot.front && motionOpened.current && <MotionForm />}
       <ToleranceForm />
       <ExactForm />
       <FeatureForm />

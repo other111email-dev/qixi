@@ -723,11 +723,15 @@ export class Viewer {
   }
 
   /** What's shown: its box's centre and diagonal (visible bodies only, so hiding the base and fitting shows the lid). */
-  private shown(): { c: THREE.Vector3; size: number } | undefined {
+  private shownBox(): THREE.Box3 {
     const box = new THREE.Box3();
     for (const b of this.bodies.values()) if (b.group.visible) box.expandByObject(b.group);
     for (const p of this.plates.values()) box.expandByObject(p.mesh);
     if (this.extra.children.length) box.expandByObject(this.extra);
+    return box;
+  }
+  private shown(): { c: THREE.Vector3; size: number } | undefined {
+    const box = this.shownBox();
     if (box.isEmpty()) return undefined;
     return { c: box.getCenter(new THREE.Vector3()), size: box.getSize(new THREE.Vector3()).length() };
   }
@@ -804,6 +808,31 @@ export class Viewer {
     levelUp(this.camera);
     this.camera.near = size / 200;
     this.camera.far = size * 20;
+    this.camera.updateProjectionMatrix();
+    this.controls.update();
+    this.render();
+    this.onCamera?.();
+  }
+
+  /** Moves the camera back, from where it looks now, until everything stays in sight in all these places (a motion's, Niulang 0258). */
+  keepInSight(places: Record<string, Transform>[]) {
+    const box = new THREE.Box3(), at = new THREE.Vector3();
+    for (const p of places) {
+      this.setPose(p);
+      const now = this.shownBox();
+      box.union(now);
+    }
+    this.setPose(undefined);
+    if (box.isEmpty()) return;
+    this.camera.updateMatrixWorld();
+    const seen = [box.min.x, box.max.x].every((x) => [box.min.y, box.max.y].every((y) => [box.min.z, box.max.z].every((z) => { at.set(x, y, z).project(this.camera); return Math.abs(at.x) < 1 && Math.abs(at.y) < 1; })));
+    if (seen) return;
+    const ball = box.getBoundingSphere(new THREE.Sphere()), dir = this.camera.position.clone().sub(this.controls.target).normalize();
+    const half = (this.camera.fov * Math.PI) / 360, narrow = Math.min(half, Math.atan(Math.tan(half) * this.camera.aspect));
+    this.controls.target.copy(ball.center);
+    this.camera.position.copy(ball.center).addScaledVector(dir, ball.radius / Math.sin(narrow));
+    this.camera.near = ball.radius / 100;
+    this.camera.far = ball.radius * 40;
     this.camera.updateProjectionMatrix();
     this.controls.update();
     this.render();
