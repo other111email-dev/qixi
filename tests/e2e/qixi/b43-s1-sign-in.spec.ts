@@ -7,6 +7,7 @@ import { type ChildProcess, spawn } from "node:child_process";
 import { cpSync } from "node:fs";
 import { join } from "node:path";
 import { type Browser, expect, type Page, test } from "@playwright/test";
+import { endServer } from "../end-server.ts";
 import { e2eTmp } from "../run-tmp.ts";
 
 const PORT = Number(process.env.QIXI_E2E_PORT ?? 5208) + 1;
@@ -32,7 +33,7 @@ test.beforeAll(async () => {
     server.on("exit", (c) => no(new Error(`the server ended (${c}): ${said}`)));
   });
 });
-test.afterAll(() => void server?.kill());
+test.afterAll(() => endServer(server));
 
 async function both(page: Page, name: string) {
   for (const colorScheme of ["light", "dark"] as const) {

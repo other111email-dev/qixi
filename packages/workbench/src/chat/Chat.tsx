@@ -6,7 +6,7 @@
  * extras: the head (model, settings), its own items and actions, more buttons by the message box.
  */
 import { type ChatAgentState, CLAUDE_CODE_MODES, claudeCodeModeInfo, type ClaudeCodeMode, type ChatAttachment, type ChatFocus, PERMISSION_ANSWERS, type PermissionRequest } from "@zhinu/core";
-import { type ReactNode, useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { type ReactNode, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import { type ChatHost, SHOW_PERMISSION_EVENT, type SlashCommand, type SlashContext } from "../adapters.ts";
 import { type ChatItem, type ChatStore, type ShownAttachment, shownOf, shownSaved } from "./chat-store.ts";
 import { commandName, isChatCommand, modelText } from "./commands.ts";
@@ -815,18 +815,30 @@ export function ChatInput({ running, hasPending, onSend, onStop, placeholder, in
   // When each printable key of this message came (from an empty box): a scanner's burst sets a unit (D0444).
   const keyTimes = useRef<number[]>([]);
   // Chips (Zhinü's "Ask about this", speech while drawing, D0165): added where the text ends, then the person types.
+  // The box has the focus before the next key can come (layout effects: the click that asked isn't over yet). It used to
+  // wait for the next drawn frame, and what was typed until then was lost, or taken as the drawing's keys (batch 46 item 1).
   const asked = useSyncExternalStore(insert.subscribe, insert.version);
-  useEffect(() => {
+  const typeNext = useRef(false);
+  useLayoutEffect(() => {
     const add = insert.take();
     if (!add) return;
+    typeNext.current = true;
     setText((t) => `${t}${t && !/\s$/.test(t) ? " " : ""}${add} `);
-    requestAnimationFrame(() => {
+  }, [asked]);
+  useLayoutEffect(() => {
+    if (!typeNext.current) return;
+    typeNext.current = false;
+    const type = () => {
       const el = box.current;
-      if (!el) return;
+      if (!el || el.ownerDocument.activeElement === el) return;
       el.focus();
       el.setSelectionRange(el.value.length, el.value.length);
-    });
-  }, [asked]);
+    };
+    const el = box.current;
+    if (el && el.ownerDocument.activeElement === el) el.setSelectionRange(el.value.length, el.value.length);
+    type();
+    requestAnimationFrame(type); // a chat behind another window's tab can take it only once it is shown
+  }, [text]);
   // The box grows with its text up to INPUT_MAX, then scrolls; the buttons stay at the bottom.
   useEffect(() => {
     const el = box.current;

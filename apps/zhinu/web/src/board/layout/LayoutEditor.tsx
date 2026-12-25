@@ -422,6 +422,7 @@ function LayoutEditorBody(p: LayoutEditorProps & { store: EditorStore }) {
         }
         g.restore();
       }
+      root.current?.setAttribute("data-rev", String(st.rev)); // the revision drawn: what a click on the board meets
       root.current?.setAttribute("data-follow-tracks", String(preview ? (liveTracks.value?.length ?? 0) : 0));
       root.current?.setAttribute("data-follow-clash", String(preview ? (liveTracks.value?.filter((t) => t.clash).length ?? 0) : 0));
       // Selection.

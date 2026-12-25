@@ -1097,6 +1097,19 @@ function Shell({ api }: { api: React.RefObject<DockviewApi | null> }) {
     const m = moduleOfPanel(id);
     return m && !has.current(m.id) ? m : undefined;
   };
+  // A window asked for (a key, a link, the chat) before the dock is there, or an add-on's before the page has heard which
+  // add-ons are on: held, and opened then. It used to be dropped, saying the add-on is off (batch 46 item 1).
+  const featuresHeard = useRef(false);
+  featuresHeard.current = !!z.features || src.mode === "offline";
+  const held = useRef<CustomEvent[]>([]);
+  const holdAsk = (e: Event, addon: unknown) => {
+    if (api.current && (!addon || featuresHeard.current)) return false;
+    held.current.push(new CustomEvent(e.type, { detail: (e as CustomEvent).detail }));
+    return true;
+  };
+  useEffect(() => {
+    if (dockReady) for (const e of held.current.splice(0)) window.dispatchEvent(e);
+  }, [dockReady, z.features, src.mode]);
   useEffect(() => {
     const d = api.current;
     if (!d || !z.features) return;
@@ -1117,6 +1130,7 @@ function Shell({ api }: { api: React.RefObject<DockviewApi | null> }) {
       // The old "PCB layout" window is the board view's layout editor now (D0260): old links and agents' views open the board.
       if ((kind as string) === "layout") return void (api.current && showBoard(api.current, "board", srcNow.current.designId));
       const m = offPanel(kind);
+      if (holdAsk(e, m)) return;
       if (m) return toast(`${m.name} is an add-on that is off: turn it on in Settings → Add-ons.`);
       if (api.current && !api.current.getPanel(kind)) addSidePanel(api.current, kind);
       else api.current?.getPanel(kind)?.api.setActive();
@@ -1154,6 +1168,7 @@ function Shell({ api }: { api: React.RefObject<DockviewApi | null> }) {
         return;
       }
       const m = req.tab === "table" && req.table ? offPanel(req.table) : undefined;
+      if (holdAsk(e, m)) return;
       if (m) return toast(`${m.name} is an add-on that is off: turn it on in Settings → Add-ons.`);
       if (api.current) showTab(api.current, req);
     };

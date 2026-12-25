@@ -108,9 +108,11 @@ it("an agent's request waits for its person; only people decide", async () => {
   await bot.call("faults.stale", {});
 
   const refused = new Promise<{ id: string }[]>((res) => s.on("featuresPending", (list) => list.length && res(list)));
-  const asked2 = bot.call("features.set", { id: "faults", on: false });
+  // Listened to before the person answers: the refusal can reach the agent before the person's own answer does, and
+  // until someone listened it counted as an error nobody caught (batch 46 item 1).
+  const refusal = expect(bot.call("features.set", { id: "faults", on: false })).rejects.toThrow(/nobody allowed/);
   await s.call("features.decide", { id: (await refused)[0]!.id, allow: false });
-  await expect(asked2).rejects.toThrow(/nobody allowed/);
+  await refusal;
   expect((await s.call("features.list", {})).on).toContain("faults");
   s.close();
   bot.close();

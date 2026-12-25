@@ -75,13 +75,17 @@ export function connectBoard(opts: { viewer: BoardViewerApi; board: Board; clien
     const project = opts.project(), l = link();
     viewer.setMarkers(project && l ? probeMarkers(project, board, l, { side: viewer.side() }) : []);
   };
+  // A pick of ours on its way to the session, else 0: what is heard before its answer is older than it, or its own echo,
+  // and mustn't take back what is shown since (batch 46 item 1; the same rule as TableView's, batch 41 fx2).
+  let picking = 0;
   const offs = [
     viewer.onPick((keys) => {
       const project = opts.project(), l = link();
       if (!project || !l) return;
-      void client.call("selection.set", { origin: "board", board: keys, anchors: refsToAnchors(project, toSchematic(l, keys)) }).catch(() => undefined);
+      const n = ++picking;
+      void client.call("selection.set", { origin: "board", board: keys, anchors: refsToAnchors(project, toSchematic(l, keys)) }).catch(() => undefined).finally(() => n === picking && (picking = 0));
     }),
-    client.on("selection", (sel) => viewer.highlight(sel?.board ?? [])),
+    client.on("selection", (sel) => void (picking || viewer.highlight(sel?.board ?? []))),
     // The page applies changes on its own schedule, so the panel also calls refreshBoardMarkers when its design changes.
     client.on("txn", () => setTimeout(markers, 0)),
     client.on("opened", () => setTimeout(markers, 0)),
