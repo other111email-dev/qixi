@@ -26,6 +26,7 @@ import { basename, delimiter, dirname, isAbsolute, join, relative, resolve } fro
 import { isInside } from "@zhinu/kb-host";
 import { blankVerilog, type BridgeUse, parseVcd, VERILOG_DIR, VERILOG_MAX_BYTES, VERILOG_MODEL, VERILOG_TOP, VERILOG_TOP_FILE, type VerilogProblem, verilogMainOk, verilogNameOk, type VerilogTool, verilogTop, type VerilogUse, withoutKbEnv } from "@zhinu/core";
 import { sharedKbPath } from "../access/methods.ts";
+import { fenceArgs, programFolder } from "../fence.ts";
 import { detectContainment } from "../python/native.ts";
 import type { NgspiceInfo } from "./ngspice.ts";
 
@@ -97,11 +98,16 @@ export function verilogFiles(view: string | undefined): string[] {
   }
 }
 
-/** Keep a file in the cell. Runs keep their own copies, so replacing one changes no past run. */
-export function writeVerilog(view: string, name: string, text: string): void {
+/** Refuses a name or text that can't be kept as Verilog in a cell. */
+export function checkVerilog(name: string, text: string): void {
   if (!verilogNameOk(name)) throw new Error(`"${name.slice(0, 80)}" can't be a Verilog file's name here: letters, digits, "-", "_", ".", ending in .v, .sv, .vh, .svh, .hex or .mem, and not starting with zhinu-, firmware-, verilog- or digital`);
   if (Buffer.byteLength(text) > VERILOG_MAX_BYTES) throw new Error(`${name} is over ${VERILOG_MAX_BYTES / 1024 / 1024} MB`);
   if (text.includes("\0")) throw new Error(`${name} isn't text`);
+}
+
+/** Keep a file in the cell. Runs keep their own copies, so replacing one changes no past run. */
+export function writeVerilog(view: string, name: string, text: string): void {
+  checkVerilog(name, text);
   const dir = join(view, VERILOG_DIR);
   mkdirSync(dir, { recursive: true });
   if (!isInside(realpathSync(dir), realpathSync(view))) throw new Error(`The cell's ${VERILOG_DIR} folder is a link to somewhere else`);
@@ -329,18 +335,15 @@ function compileBox(cmd: string, args: string[], dir: string, icarus: Icarus): [
 const WAIT_FOR_ALL = `"$@"; s=$?; i=0; while [ $i -lt 60 ]; do n=0; for p in /proc/[0-9]*; do case "\${p#/proc/}" in 1|$$) ;; *) n=1 ;; esac; done; [ $n = 0 ] && break; i=$((i+1)); sleep 0.05; done; exit $s`;
 
 /**
- * The simulation itself: everything readable (models, libraries), only its run's folder writable, no network. ngspice
- * keeps a scratch file in /tmp (C's tmpfile), so it gets an empty one of its own; `reads`: what it needs, for those that
- * lie in the real /tmp or /run.
+ * The simulation itself: only its run's folder writable, no network, and of the rest only the system, ngspice and
+ * `reads` (the knowledge base, models, Icarus) are there (fence.ts). ngspice keeps a scratch file in /tmp (C's tmpfile),
+ * so it gets an empty one of its own.
  */
 export function verilogRunBox(dir: string, reads: string[] = []): (cmd: string, args: string[]) => { command: string; args: string[] } {
   return (cmd, args) => {
     const [command, a] = limited(cmd, args, Math.ceil(VERILOG_RESULT_BYTES / 1024));
     if (detectContainment() !== "bubblewrap") return { command, args: a };
-    // /run too, as for scripts (python/native.ts): the sockets of the desktop, Docker and the like are there.
-    const hide = ["/tmp", "/run"].filter(existsSync);
-    const shown = [...new Set(reads)].filter((p) => hide.some((h) => isInside(p, h)) && existsSync(p)).flatMap((p) => ["--ro-bind", p, p]);
-    return { command: "bwrap", args: ["--ro-bind", "/", "/", "--dev", "/dev", "--proc", "/proc", ...hide.flatMap((h) => ["--tmpfs", h]), ...shown, "--bind", dir, dir, "--unshare-all", "--die-with-parent", "--new-session", "--chdir", dir, "/bin/sh", "-c", WAIT_FOR_ALL, "sh", command, ...a] };
+    return { command: "bwrap", args: [...fenceArgs({ reads: [...reads, programFolder(cmd)], writes: dir, chdir: dir }), "/bin/sh", "-c", WAIT_FOR_ALL, "sh", command, ...a] };
   };
 }
 

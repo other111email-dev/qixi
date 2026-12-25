@@ -1,0 +1,179 @@
+{
+  "box-with-pins-body": {
+    "status": "ok",
+    "volume": 52384.141622798,
+    "area": 18319.858377202,
+    "faces": 15,
+    "edges": 30,
+    "vertices": 20,
+    "bbox": [
+      [
+        -1e-7,
+        -1e-7,
+        -1e-7
+      ],
+      [
+        80.0000001,
+        40.0000001,
+        30.0000001
+      ]
+    ],
+    "engine": "occt-wasm: replicad-opencascadejs 1.2.1 (single-threaded), OCCT 8.0",
+    "steps": [
+      {
+        "feature": "box-with-pins-pad-1",
+        "status": "ok",
+        "volume": 96000,
+        "faces": 6,
+        "delta": 96000
+      },
+      {
+        "feature": "box-with-pins-pocket-1",
+        "status": "ok",
+        "volume": 52736,
+        "faces": 11,
+        "delta": -43264
+      },
+      {
+        "feature": "box-with-pins-pocket-2",
+        "status": "ok",
+        "volume": 52384.141622798,
+        "faces": 15,
+        "delta": -351.858377202
+      }
+    ],
+    "refChanges": [
+      {
+        "ref": "ref-box-with-pins-pocket-2-end",
+        "change": "split",
+        "faces": 2,
+        "text": "Pin holes end face is now 2 faces (split by a later feature); it stands for all of them"
+      }
+    ],
+    "unnamed": 0
+  },
+  "box-with-pins-body-2": {
+    "status": "ok",
+    "volume": 12699.469035085,
+    "area": 7410.265482457,
+    "faces": 8,
+    "edges": 18,
+    "vertices": 12,
+    "bbox": [
+      [
+        -1e-7,
+        -1e-7,
+        29.9999999
+      ],
+      [
+        80.0000001,
+        40.0000001,
+        34.0000001
+      ]
+    ],
+    "engine": "occt-wasm: replicad-opencascadejs 1.2.1 (single-threaded), OCCT 8.0",
+    "steps": [
+      {
+        "feature": "box-with-pins-pad-2",
+        "status": "ok",
+        "volume": 12699.469035085,
+        "faces": 8,
+        "delta": 12699.469035085
+      }
+    ],
+    "refChanges": [],
+    "unnamed": 0
+  },
+  "box-with-pins-body-3": {
+    "status": "ok",
+    "volume": 309.572540085,
+    "area": 343.061917772,
+    "faces": 5,
+    "edges": 6,
+    "vertices": 4,
+    "bbox": [
+      [
+        2.9999999,
+        15.9999999,
+        19.9999999
+      ],
+      [
+        11.0000001,
+        24.0000001,
+        37.0000001
+      ]
+    ],
+    "engine": "occt-wasm: replicad-opencascadejs 1.2.1 (single-threaded), OCCT 8.0",
+    "steps": [
+      {
+        "feature": "box-with-pins-pad-3",
+        "status": "ok",
+        "volume": 158.776092712,
+        "faces": 3,
+        "delta": 158.776092712
+      },
+      {
+        "feature": "box-with-pins-pad-4",
+        "status": "ok",
+        "volume": 309.572540085,
+        "faces": 5,
+        "delta": 150.796447372
+      }
+    ],
+    "refChanges": [
+      {
+        "ref": "ref-box-with-pins-pad-3-end",
+        "change": "lost",
+        "faces": 0,
+        "text": "Pin end face has no face now; kept and marked lost"
+      }
+    ],
+    "unnamed": 0
+  },
+  "box-with-pins-body-4": {
+    "status": "ok",
+    "volume": 309.572540085,
+    "area": 343.061917772,
+    "faces": 5,
+    "edges": 6,
+    "vertices": 4,
+    "bbox": [
+      [
+        68.9999999,
+        15.9999999,
+        19.9999999
+      ],
+      [
+        77.0000001,
+        24.0000001,
+        37.0000001
+      ]
+    ],
+    "engine": "occt-wasm: replicad-opencascadejs 1.2.1 (single-threaded), OCCT 8.0",
+    "steps": [
+      {
+        "feature": "box-with-pins-pad-5",
+        "status": "ok",
+        "volume": 158.776092712,
+        "faces": 3,
+        "delta": 158.776092712
+      },
+      {
+        "feature": "box-with-pins-pad-6",
+        "status": "ok",
+        "volume": 309.572540085,
+        "faces": 5,
+        "delta": 150.796447372
+      }
+    ],
+    "refChanges": [
+      {
+        "ref": "ref-box-with-pins-pad-5-end",
+        "change": "lost",
+        "faces": 0,
+        "text": "Pin 2 end face has no face now; kept and marked lost"
+      }
+    ],
+    "unnamed": 0
+  }
+}

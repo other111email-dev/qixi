@@ -1,0 +1,193 @@
+{
+  "description": "An Arduino Nano on a breadboard (batch 46 item 5): a knob on A6, which only the Nano's analog converter reaches, dims an LED on D9 through a 220 Ω resistor. The sketch is fixtures/firmware/nano-knob.ino.",
+  "generatedBy": "fixtures/kicad/build.ts",
+  "nets": [
+    {
+      "name": "",
+      "nodes": [
+        "RV1.2",
+        "A1.25"
+      ]
+    },
+    {
+      "name": "",
+      "nodes": [
+        "A1.12",
+        "R1.1"
+      ]
+    },
+    {
+      "name": "",
+      "nodes": [
+        "R1.2",
+        "D1.2"
+      ]
+    },
+    {
+      "name": "",
+      "nodes": [
+        "RV1.3",
+        "A1.27"
+      ]
+    },
+    {
+      "name": "",
+      "nodes": [
+        "RV1.1",
+        "A1.4",
+        "A1.29",
+        "D1.1"
+      ]
+    },
+    {
+      "name": "",
+      "nodes": [
+        "A1.2"
+      ]
+    },
+    {
+      "name": "",
+      "nodes": [
+        "A1.1"
+      ]
+    },
+    {
+      "name": "",
+      "nodes": [
+        "A1.5"
+      ]
+    },
+    {
+      "name": "",
+      "nodes": [
+        "A1.6"
+      ]
+    },
+    {
+      "name": "",
+      "nodes": [
+        "A1.7"
+      ]
+    },
+    {
+      "name": "",
+      "nodes": [
+        "A1.8"
+      ]
+    },
+    {
+      "name": "",
+      "nodes": [
+        "A1.9"
+      ]
+    },
+    {
+      "name": "",
+      "nodes": [
+        "A1.10"
+      ]
+    },
+    {
+      "name": "",
+      "nodes": [
+        "A1.11"
+      ]
+    },
+    {
+      "name": "",
+      "nodes": [
+        "A1.13"
+      ]
+    },
+    {
+      "name": "",
+      "nodes": [
+        "A1.14"
+      ]
+    },
+    {
+      "name": "",
+      "nodes": [
+        "A1.15"
+      ]
+    },
+    {
+      "name": "",
+      "nodes": [
+        "A1.16"
+      ]
+    },
+    {
+      "name": "",
+      "nodes": [
+        "A1.30"
+      ]
+    },
+    {
+      "name": "",
+      "nodes": [
+        "A1.17"
+      ]
+    },
+    {
+      "name": "",
+      "nodes": [
+        "A1.28"
+      ]
+    },
+    {
+      "name": "",
+      "nodes": [
+        "A1.3"
+      ]
+    },
+    {
+      "name": "",
+      "nodes": [
+        "A1.18"
+      ]
+    },
+    {
+      "name": "",
+      "nodes": [
+        "A1.19"
+      ]
+    },
+    {
+      "name": "",
+      "nodes": [
+        "A1.20"
+      ]
+    },
+    {
+      "name": "",
+      "nodes": [
+        "A1.21"
+      ]
+    },
+    {
+      "name": "",
+      "nodes": [
+        "A1.22"
+      ]
+    },
+    {
+      "name": "",
+      "nodes": [
+        "A1.23"
+      ]
+    },
+    {
+      "name": "",
+      "nodes": [
+        "A1.24"
+      ]
+    },
+    {
+      "name": "",
+      "nodes": [
+        "A1.26"
+      ]
+    }
+  ]
+}

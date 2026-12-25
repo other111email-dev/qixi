@@ -1,0 +1,227 @@
+{
+  "description": "A Raspberry Pi Pico on a breadboard (batch 46 item 5): a push button from GP2 to ground, an LED on GP16 through a 330 Ω resistor. Qixi wires it up but runs no program on it.",
+  "generatedBy": "fixtures/kicad/build.ts",
+  "nets": [
+    {
+      "name": "",
+      "nodes": [
+        "SW1.2",
+        "A1.4"
+      ]
+    },
+    {
+      "name": "",
+      "nodes": [
+        "A1.21",
+        "R1.1"
+      ]
+    },
+    {
+      "name": "",
+      "nodes": [
+        "R1.2",
+        "D1.2"
+      ]
+    },
+    {
+      "name": "",
+      "nodes": [
+        "SW1.1",
+        "D1.1",
+        "A1.3",
+        "A1.8",
+        "A1.13",
+        "A1.18",
+        "A1.23",
+        "A1.28",
+        "A1.38"
+      ]
+    },
+    {
+      "name": "",
+      "nodes": [
+        "A1.30"
+      ]
+    },
+    {
+      "name": "",
+      "nodes": [
+        "A1.37"
+      ]
+    },
+    {
+      "name": "",
+      "nodes": [
+        "A1.1"
+      ]
+    },
+    {
+      "name": "",
+      "nodes": [
+        "A1.2"
+      ]
+    },
+    {
+      "name": "",
+      "nodes": [
+        "A1.5"
+      ]
+    },
+    {
+      "name": "",
+      "nodes": [
+        "A1.6"
+      ]
+    },
+    {
+      "name": "",
+      "nodes": [
+        "A1.7"
+      ]
+    },
+    {
+      "name": "",
+      "nodes": [
+        "A1.9"
+      ]
+    },
+    {
+      "name": "",
+      "nodes": [
+        "A1.10"
+      ]
+    },
+    {
+      "name": "",
+      "nodes": [
+        "A1.11"
+      ]
+    },
+    {
+      "name": "",
+      "nodes": [
+        "A1.12"
+      ]
+    },
+    {
+      "name": "",
+      "nodes": [
+        "A1.14"
+      ]
+    },
+    {
+      "name": "",
+      "nodes": [
+        "A1.15"
+      ]
+    },
+    {
+      "name": "",
+      "nodes": [
+        "A1.16"
+      ]
+    },
+    {
+      "name": "",
+      "nodes": [
+        "A1.17"
+      ]
+    },
+    {
+      "name": "",
+      "nodes": [
+        "A1.19"
+      ]
+    },
+    {
+      "name": "",
+      "nodes": [
+        "A1.20"
+      ]
+    },
+    {
+      "name": "",
+      "nodes": [
+        "A1.39"
+      ]
+    },
+    {
+      "name": "",
+      "nodes": [
+        "A1.40"
+      ]
+    },
+    {
+      "name": "",
+      "nodes": [
+        "A1.36"
+      ]
+    },
+    {
+      "name": "",
+      "nodes": [
+        "A1.22"
+      ]
+    },
+    {
+      "name": "",
+      "nodes": [
+        "A1.24"
+      ]
+    },
+    {
+      "name": "",
+      "nodes": [
+        "A1.25"
+      ]
+    },
+    {
+      "name": "",
+      "nodes": [
+        "A1.26"
+      ]
+    },
+    {
+      "name": "",
+      "nodes": [
+        "A1.27"
+      ]
+    },
+    {
+      "name": "",
+      "nodes": [
+        "A1.29"
+      ]
+    },
+    {
+      "name": "",
+      "nodes": [
+        "A1.35"
+      ]
+    },
+    {
+      "name": "",
+      "nodes": [
+        "A1.31"
+      ]
+    },
+    {
+      "name": "",
+      "nodes": [
+        "A1.32"
+      ]
+    },
+    {
+      "name": "",
+      "nodes": [
+        "A1.34"
+      ]
+    },
+    {
+      "name": "",
+      "nodes": [
+        "A1.33"
+      ]
+    }
+  ]
+}

@@ -76,7 +76,7 @@ import { knowledgeWritePath, type Writer } from "@zhinu/kb";
 import { agentEditsDefault } from "@zhinu/core";
 import { holdIndexSaves, listProjects, readCellTableText, withBreadboard, writeNode, writeNodes } from "@zhinu/kb-host";
 import { parseCellTable, pickRow, rowChoices } from "@zhinu/core";
-import { BodyNotFound, bodyCommands, cutsOf, paramValues, stepsOf } from "./body.ts";
+import { bodiesUsing, BodyNotFound, bodyCommands, cutsOf, paramValues, stepsOf } from "./body.ts";
 import { outputsCommands } from "./outputs.ts";
 import { bodyColoursOf, colourCommands } from "./colours.ts";
 import { boardView } from "./board.ts";
@@ -89,8 +89,13 @@ import { clashHandlers } from "./clash.ts";
 import { drawingHandlers } from "./drawing.ts";
 import { harnessSource } from "./harness.ts";
 import { sheetCommands } from "./sheet.ts";
-import { strengthHandlers } from "./strength.ts";
+import { type StrengthContext, strengthHandlers } from "./strength.ts";
+import { vibrationHandlers } from "./vibration.ts";
+import { ARMS, motionHandlers } from "./motion.ts";
+import type { ArmsAddon } from "@zhinu/server";
+import { heatHandlers } from "./heat.ts";
 import { explodeHandlers, readExploded } from "./explode.ts";
+import { walkthroughHandlers } from "./walkthrough.ts";
 import { partTolerances, toleranceCommands } from "./tolerances.ts";
 import { madeExact } from "./mesh-exact.ts";
 import { checkMaking, makeCommands } from "./make.ts";
@@ -204,8 +209,8 @@ const RACY_MS = 2000;
 /** A mesh's temporary file while the mesh thread writes it (step-mesh-worker.ts). */
 const MESH_TMP = /\.mesh\.\d+\.\d+\.\d+\.tmp$/;
 
-/** `treeSignature`, plus the files inside the racy window (absolute paths). */
-function treeStamp(root: string): { sig: string; racy: string[] } {
+/** `treeSignature`, plus the files inside the racy window (absolute paths). `sources`: without the `derived/` folders. */
+function treeStamp(root: string, sources = false): { sig: string; racy: string[] } {
   const racy: string[] = [];
   const now = Date.now();
   const h = createHash("sha1");
@@ -224,6 +229,7 @@ function treeStamp(root: string): { sig: string; racy: string[] } {
       // read it all again).
       if (UNSIGNED_KB_FOLDERS.has(e.name) && e.isDirectory() && (dir === join(root, "_kb") || dir === join(root, "_kb", "local"))) continue;
       if (e.isDirectory()) {
+        if (sources && e.name === "derived") continue;
         h.update(`d ${p}\n`);
         walk(p);
       } else {
@@ -271,6 +277,12 @@ function racyStill(kept: ReadonlyMap<string, string>): boolean {
   }
   return true;
 }
+
+/** The assemblies of these handlers' knowledge base, for the servos of a live run (Qixi Q0066). */
+export const servoArmsOf = (h: Handlers): ArmsAddon => (h as unknown as { [ARMS]: ArmsAddon })[ARMS];
+
+/** The rebuild on open that is last in line, by knowledge base. */
+const rebuilds = new Map<string, Promise<void>>();
 
 export function makeHandlers(rootArg: string, opts: HandlerOptions = {}): Handlers {
   const root = rootArg;
@@ -523,13 +535,36 @@ export function makeHandlers(rootArg: string, opts: HandlerOptions = {}): Handle
    * only derived files. A body that can't be built (no engine, a failing feature) opens without its shape, as before.
    */
   async function rebuildMissing(items: string[]) {
-    const { data: d } = await open();
+    if (!missingOf((await open()).data, items).length) return;
+    // One at a time over a knowledge base: a breadboard asks for all its parts' shapes at once. Side by side
+    // five cells took 237 s and 1370 MB, in line about 120 s and 1280 MB (batch 46 item 5).
+    const mine = (rebuilds.get(root) ?? Promise.resolve()).then(() => rebuildNow(items));
+    const last = mine.catch(() => undefined).then(() => { if (rebuilds.get(root) === last) rebuilds.delete(root); });
+    rebuilds.set(root, last);
+    return mine;
+  }
+
+  /** The items' bodies with a feature tree and no built file. */
+  function missingOf(d: NiulangData, items: string[]): string[] {
     const want = new Set(items);
-    for (const t of d.trees.values()) {
-      if (!t.stored || !t.item || !want.has(t.item)) continue;
-      const step = builtStepOfTree(viewDirOf(dirOf(t.file)), t.value, d.bodies.get(t.value.body)?.step);
-      if (existsSync(join(root, step))) continue;
-      await bodies.rebuildDerived(t.value.body).catch(() => undefined);
+    return [...d.trees.values()].filter((t) => t.stored && t.item && want.has(t.item) && !existsSync(join(root, builtStepOfTree(viewDirOf(dirOf(t.file)), t.value, d.bodies.get(t.value.body)?.step)))).map((t) => t.value.body);
+  }
+
+  async function rebuildNow(items: string[]) {
+    const { data: d } = await open();
+    // Each body writes derived files only, and each would make the next one read the whole knowledge base again (15 reads
+    // for a Nano). What was read stays good until a file that isn't derived changes, or a body is built from one just built.
+    let kept: { sig: string; racy: Map<string, string>; at: ReturnType<typeof open> } | undefined;
+    const sources = () => {
+      const { sig, racy } = treeStamp(root, true);
+      if (kept?.sig !== sig || !racyStill(kept.racy)) kept = { sig, racy: racyHashes(racy), at: open() };
+      return kept.at;
+    };
+    const built: string[] = [];
+    for (const body of missingOf(d, items)) {
+      if (built.some((b) => bodiesUsing(d, b).includes(body))) (kept = undefined), (built.length = 0);
+      await bodies.rebuildDerived(body, sources).catch(() => undefined);
+      built.push(body);
     }
   }
 
@@ -925,9 +960,14 @@ export function makeHandlers(rootArg: string, opts: HandlerOptions = {}): Handle
     // Drawings (add-on `drawings`, Niulang D0174–D0178): kb-niulang/src/drawing.ts.
     ...drawingHandlers({ root, madeExact: async () => madeExact((await open()).data), tolerances: async (item) => partTolerances((await open()).data, item), items: () => handlers["items.list"]({}), item: (item) => handlers["item.get"]({ item }), engine: getEngine, write, ensureCollection, touch: (rel, created) => journal.touch(rel, created), faceWords, nameFaces: async (body, faces, name, by) => (await handlers["ref.name"]({ body, name, role: "other", faces, by })).id, harness: (assembly, route) => harnessSource({ root, open, routeGet: (p) => handlers["route.get"](p), assemblyTitle: async (asm) => (await assemblyView(asm)).item.title, linkOn: () => methodOn("fit.check", on) }, assembly, route) }),
     // Strength simulation (add-on `checks`, Niulang 0251): kb-niulang/src/strength.ts.
-    ...strengthHandlers({ root, open, write, ensureCollection, item: (item) => handlers["item.get"]({ item }), faceWords, nameFaces: async (body, faces, name, by) => (await handlers["ref.name"]({ body, name, role: "other", faces, by })).id }),
+    // A part's natural frequencies and steady heat are the same add-on's (Niulang 0261): vibration.ts, heat.ts.
+    ...((c: StrengthContext) => ({ ...strengthHandlers(c), ...vibrationHandlers(c), ...heatHandlers(c) }))({ root, open, write, ensureCollection, item: (item) => handlers["item.get"]({ item }), faceWords, nameFaces: async (body, faces, name, by) => (await handlers["ref.name"]({ body, name, role: "other", faces, by })).id }),
+    // Motion of an assembly (add-on `motion`, Niulang 0258): kb-niulang/src/motion.ts.
+    ...motionHandlers({ root, open, write, ensureCollection, assemblyView, nested, matesOf, engine: getEngine }),
     // Exploded views (Niulang D0172): kb-niulang/src/explode.ts.
     ...explodeHandlers({ root, assemblyView, write, touch: (rel, created) => journal.touch(rel, created) }),
+    // Walkthroughs of an assembly (Niulang 0260): kb-niulang/src/walkthrough.ts.
+    ...walkthroughHandlers({ root, assemblyView, nested, mates: matesOf, write, writer: (by) => writerFor(by, opts), touch: (rel, created) => journal.touch(rel, created) }),
     // Draw to model (Niulang D0043–D0046): kb-niulang/src/draw.ts; keeping a reading is feature.add.
     ...drawHandlers({ root, open, featureAdd: (p) => handlers["feature.add"](p), refName: (p) => handlers["ref.name"](p) }),
     ...intentHandlers({ open, write, writer: (by) => writerFor(by, opts), ensureCollection }),

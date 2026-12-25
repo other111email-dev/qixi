@@ -12,7 +12,7 @@ export const KICAD_DEMOS = process.env["KICAD_DEMOS_DIR"] ?? "/usr/share/kicad/d
 
 /** The specs with their own ecc83 copy (the link names: `ecc83-<name>`). */
 export const ECC83_SPECS = [
-  "board-text", "drc", "fab", "items", "keys", "layout-editor", "layout-panels", "layout-proposals", "measure", "multilayer", "part-views", "pour", "ratsnest", "route", "route-keep", "steps", "view-bars", "marks", "menus", "universal-draw", "drag-tracks", "delete-track", "rework", "marks-close", "drag-lines", "no-zoom",
+  "board-text", "drc", "fab", "items", "keys", "layout-editor", "layout-panels", "layout-proposals", "measure", "multilayer", "part-views", "pour", "ratsnest", "route", "route-keep", "steps", "view-bars", "marks", "menus", "universal-draw", "drag-tracks", "delete-track", "rework", "marks-close", "drag-lines", "no-zoom", "parasitics",
 ] as const;
 
 /** The id of this spec's own ecc83 copy. */

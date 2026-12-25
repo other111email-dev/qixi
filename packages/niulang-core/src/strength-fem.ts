@@ -128,6 +128,9 @@ const Q7 = (() => {
   return p.map(([u, v, w]) => ({ ...tri6(u, v), w }));
 })();
 
+/** Three points, exact to degree 2. */
+const Q3 = ([[1 / 6, 1 / 6], [2 / 3, 1 / 6], [1 / 6, 2 / 3]] as const).map(([u, v]) => ({ ...tri6(u, v), w: 1 / 6 }));
+
 /** The area vector (normal × area per unit of the triangle's own square) at a set of shape derivatives. */
 function areaVector(m: TetMesh, t: number, s: { du: number[]; dv: number[] }): Vec3 {
   let a: Vec3 = [0, 0, 0], b: Vec3 = [0, 0, 0];
@@ -297,6 +300,11 @@ export function areaOf(m: TetMesh, tris: readonly number[]): number {
   return a;
 }
 
+/** Places inside triangles to add something up at, seven each or three: which triangle, how much of each of its six points, and the area each stands for. */
+export function surfacePoints(m: TetMesh, tris: readonly number[], count: 3 | 7 = 7): { tri: number; n: readonly number[]; area: number }[] {
+  return tris.flatMap((t) => (count === 3 ? Q3 : Q7).map((q) => ({ tri: t, n: q.n, area: q.w * len(areaVector(m, t, q)) })));
+}
+
 /**
  * A total force spread evenly over triangles, as forces on their points. Worked out with the element's own shape
  * functions: on a flat six-point triangle the corners get nothing and each middle a third, not a sixth each.
@@ -454,6 +462,8 @@ export function dirWords(d: Vec3): string {
   for (let k = 0; k < 3; k++) if (Math.abs(Math.abs(d[k]!) - 1) < 1e-4) return "XYZ"[k]!;
   return `(${d.map((x) => Number(x.toFixed(3))).join(", ")})`;
 }
+/** One loose way: "sliding along X", "turning about Z". */
+export const looseWord = (x: Loose): string => (x.kind === "slide" ? `sliding along ${dirWords(x.dir)}` : `turning about ${dirWords(x.dir)}`);
 export function looseWords(l: readonly Loose[]): string {
   if (l.length >= 6) return "nothing holds it: it can slide and turn every way";
   const slides = l.filter((x) => x.kind === "slide").map((x) => dirWords(x.dir));
@@ -475,20 +485,23 @@ export interface DeckInput {
   gravity?: { dir: Vec3; density: number };
 }
 
-const num = (x: number) => x.toExponential(9);
+/** A number as CalculiX reads it. */
+export const deckNumber = (x: number) => x.toExponential(9);
+const num = deckNumber;
 
-/**
- * The input file CalculiX solves (its manual: *ELEMENT, *BOUNDARY, *EQUATION, *CLOAD, *DLOAD GRAV, *EL PRINT). Only
- * numbers of ours go in: no name a person typed, so nothing in a name can become a command.
- */
-export function writeDeck(o: DeckInput): string {
-  const { mesh: m } = o;
+/** The mesh as CalculiX reads it: *NODE and *ELEMENT, sets NALL and EALL. */
+export function meshLines(m: TetMesh): string[] {
   const out: string[] = ["*NODE, NSET=NALL"];
   for (let i = 0; i < m.nodes.length / 3; i++) out.push(`${i + 1},${num(m.nodes[3 * i]!)},${num(m.nodes[3 * i + 1]!)},${num(m.nodes[3 * i + 2]!)}`);
   out.push("*ELEMENT, TYPE=C3D10, ELSET=EALL");
   for (let t = 0; t < m.tets.length / 10; t++) out.push(`${t + 1},${Array.from(m.tets.subarray(10 * t, 10 * t + 10), (x) => x + 1).join(",")}`);
+  return out;
+}
+/** What holds it: the set HELD, *EQUATION and *BOUNDARY. */
+export function holdLines(holds: Holds): string[] {
+  const out: string[] = [];
   const eq: string[] = [], bc: string[] = [], held: number[] = [];
-  for (const [i, dirs] of o.holds) {
+  for (const [i, dirs] of holds) {
     held.push(i + 1);
     if (dirs.length >= 3) { bc.push(`${i + 1},1,3`); continue; }
     // Reduced so each equation has its own first (dependent) direction, as *EQUATION needs.
@@ -511,6 +524,15 @@ export function writeDeck(o: DeckInput): string {
   for (const h of held) out.push(`${h},`);
   out.push(...eq);
   if (bc.length) out.push("*BOUNDARY", ...bc);
+  return out;
+}
+
+/**
+ * The input file CalculiX solves (its manual: *ELEMENT, *BOUNDARY, *EQUATION, *CLOAD, *DLOAD GRAV, *EL PRINT). Only
+ * numbers of ours go in: no name a person typed, so nothing in a name can become a command.
+ */
+export function writeDeck(o: DeckInput): string {
+  const out: string[] = [...meshLines(o.mesh), ...holdLines(o.holds)];
   out.push("*MATERIAL, NAME=M", "*ELASTIC", `${num(o.youngs)},${num(o.poisson)}`);
   if (o.gravity) out.push("*DENSITY", num(o.gravity.density));
   out.push("*SOLID SECTION, ELSET=EALL, MATERIAL=M", "*STEP", "*STATIC");
@@ -537,32 +559,36 @@ export interface Solution {
   stress: Float64Array;
 }
 
+/** One block of CalculiX's result file, from its ` -4` line at `h`: `width` numbers for each of `n` points. */
+export function frdBlock(text: string, h: number, n: number, width: number): Float64Array {
+  const out = new Float64Array(width * n).fill(NaN);
+  let p = h;
+  let seen = 0;
+  for (;;) {
+    const e = text.indexOf("\n", p);
+    if (e < 0) break;
+    const tag = text.slice(p, p + 3);
+    if (tag === " -3") break;
+    if (tag === " -1") {
+      const i = Number(text.slice(p + 3, p + 13)) - 1;
+      if (i >= 0 && i < n) {
+        for (let k = 0; k < width; k++) out[width * i + k] = Number(text.slice(p + 13 + 12 * k, p + 25 + 12 * k));
+        seen++;
+      }
+    }
+    p = e + 1;
+  }
+  if (seen !== n || out.some((x) => !Number.isFinite(x))) throw new Error("CalculiX's answer isn't whole (some points have no number): the part may not be held, or the mesh is broken");
+  return out;
+}
 /** CalculiX's result file (.frd, ASCII; the format is in the CalculiX GraphiX manual): the DISP and STRESS blocks. */
 export function parseFrd(text: string, n: number): Solution {
-  const read = (name: string, width: number, comps: number): Float64Array => {
+  const read = (name: string, width: number): Float64Array => {
     const h = text.lastIndexOf(` -4  ${name}`);
     if (h < 0) throw new Error(`CalculiX gave no ${name === "DISP" ? "movement" : "stress"}`);
-    const out = new Float64Array(width * n).fill(NaN);
-    let p = h;
-    let seen = 0;
-    for (;;) {
-      const e = text.indexOf("\n", p);
-      if (e < 0) break;
-      const tag = text.slice(p, p + 3);
-      if (tag === " -3") break;
-      if (tag === " -1") {
-        const i = Number(text.slice(p + 3, p + 13)) - 1;
-        if (i >= 0 && i < n) {
-          for (let k = 0; k < comps; k++) out[width * i + k] = Number(text.slice(p + 13 + 12 * k, p + 25 + 12 * k));
-          seen++;
-        }
-      }
-      p = e + 1;
-    }
-    if (seen !== n || out.some((x) => !Number.isFinite(x))) throw new Error("CalculiX's answer isn't whole (some points have no number): the part may not be held, or the mesh is broken");
-    return out;
+    return frdBlock(text, h, n, width);
   };
-  return { move: read("DISP", 3, 3), stress: read("STRESS", 6, 6) };
+  return { move: read("DISP", 3), stress: read("STRESS", 6) };
 }
 
 /**

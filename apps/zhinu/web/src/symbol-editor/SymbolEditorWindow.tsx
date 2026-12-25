@@ -16,6 +16,7 @@
  */
 import { type CellPin, cellSymbolFromPins, historyOf, type LibSymbol, matchCellPins, PartKind, type SymbolHistory, librariesOf, GENERIC_LIBRARY, type LibraryInfo } from "@zhinu/core";
 import { darkTheme, lightTheme } from "@zhinu/render";
+import { useStayWhile } from "@qixi/workbench/reconnect";
 import { useEffect, useRef, useState } from "react";
 import { useZhinu } from "../context.tsx";
 import { openLibrary } from "../library-open.ts";
@@ -57,6 +58,7 @@ function CellSymbolWindow({ req }: { req: SymbolEditorRequest }) {
   const [state, setState] = useState<"loading" | "saved" | "saving" | "unsaved" | "error">("loading");
   const [msg, setMsg] = useState("");
   const lastSaved = useRef<LibSymbol | undefined>(undefined);
+  useStayWhile(!!hist && state !== "saved" && state !== "loading");
 
   useEffect(() => {
     if (!client) return;
@@ -157,6 +159,7 @@ function LibrarySymbolWindow({ req }: { req: SymbolEditorRequest }) {
   const [checks, setChecks] = useState<Check[]>([]);
   const [parts, setParts] = useState<{ uuid: string; reference: string }[]>([]);
   const [saved, setSaved] = useState(false);
+  useStayWhile(hist.past.length > 0 && !saved);
   const [msg, setMsg] = useState("");
 
   useEffect(() => {

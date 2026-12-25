@@ -79,6 +79,24 @@ test("the 3D view pops out, still works there, and docks back by Dock and by clo
   }
 });
 
+test("a pointer already resting in the view names what is under it once the model is there, without being moved", async ({ page }) => {
+  await light(page);
+  // The meshes are held back until the pointer rests in the empty view (batch 46 item 1: on GitHub nothing was named).
+  let go!: () => void;
+  const held = new Promise<void>((r) => (go = r));
+  let asked = 0;
+  await page.route(/\.mesh\b/, async (route) => { asked++; await held; await route.continue(); });
+  await page.goto("/?item=ecc83-enclosure");
+  await expect(page.getByTestId("viewer").locator("canvas.viewer")).toHaveCount(1, { timeout: 60_000 });
+  await expect.poll(() => asked, { timeout: 30_000 }).toBeGreaterThan(0);
+  const box = (await page.getByTestId("viewer").boundingBox())!;
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await expect(page.getByTestId("hover-tip")).toHaveCount(0);
+  go();
+  await loaded(page);
+  await expect(page.getByTestId("hover-tip")).toContainText(/Face \d+|hole|P\d/, { timeout: 10_000 });
+});
+
 test("the Chat window pops out and docks back", async ({ page }) => {
   await light(page);
   await page.goto("/?item=ecc83-enclosure");
