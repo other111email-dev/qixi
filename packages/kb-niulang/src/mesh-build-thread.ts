@@ -36,6 +36,9 @@ const turns = new Turns({ at: MESH_BUILD.threads, each: MESH_BUILD.each });
 const idle: { w: Worker; ends: ReturnType<typeof setTimeout> }[] = [];
 /** For the tests of its bounds: threads started, and those there are now. */
 export const meshBuildThreads = { started: 0, now: 0 };
+/** Resolves when a thread is gone. */
+const goneNext = () => new Promise<void>((ok) => { gones.push(ok); });
+const gones: (() => void)[] = [];
 
 function thread(): Worker {
   const free = idle.pop();
@@ -52,6 +55,7 @@ function thread(): Worker {
     meshBuildThreads.now--;
     const i = idle.findIndex((x) => x.w === w);
     if (i >= 0) clearTimeout(idle.splice(i, 1)[0]!.ends);
+    for (const f of gones.splice(0)) f();
   });
   w.on("error", () => undefined); // an idle one that fails is only gone; a working one's is heard below
   return w;
@@ -67,7 +71,11 @@ function rest(w: Worker): void {
 }
 
 export function buildMeshInThread(engine: Engine, o: Omit<MeshBuildInput, "other"> & { others: Record<string, Other> }): Promise<MeshBuildOutput> {
-  return turns.run(() => once(engine, o));
+  return turns.run(async () => {
+    // A thread told to end still has its memory until it is gone, so it counts: wait for it rather than have one more.
+    while (!idle.length && meshBuildThreads.now >= MESH_BUILD.threads) await goneNext();
+    return once(engine, o);
+  });
 }
 
 function once(engine: Engine, { onProgress, ...input }: Omit<MeshBuildInput, "other"> & { others: Record<string, Other> }): Promise<MeshBuildOutput> {

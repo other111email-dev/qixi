@@ -232,6 +232,8 @@ test("b15 + b16: F fits after opening with no click; Open… › Cells shows a c
   const strip = plot.locator(".plot-strip").first().locator(".u-over");
   const fitted = await plotRanges(plot);
   const zoomIn = async () => {
+    // The strip is drawn again when sources join the plot (Plot all): wait for it, or there is no box to point at.
+    await expect(strip).toBeVisible();
     const o = (await strip.boundingBox())!;
     await page.mouse.move(o.x + o.width / 2, o.y + o.height / 2);
     await page.keyboard.down("Shift");

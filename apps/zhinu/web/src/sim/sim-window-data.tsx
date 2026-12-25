@@ -251,8 +251,11 @@ export function useSimulationData(client: Client | undefined, cell: string | und
         if (view && folder) openFile(kbFile(`${view}/${simPaths.point(folder, Number(dir), r.record.points, test)}/${file === "log" ? LOG_FILE : DECK_FILE}`));
       },
       openTest: (t) => {
-        const id = byName.has(t.name) ? viewFile(simPaths.test(t.name)) : undefined;
-        return id ? openFile(id) : toast(`${t.name}.cir isn't there: add it again or write it in Files`);
+        const id = viewFile(simPaths.test(t.name));
+        const gone = () => toast(`${t.name}.cir isn't there: add it again or write it in Files`);
+        if (id && byName.has(t.name)) return openFile(id);
+        // The setup is read apart from the test files and often lands first: ask before saying a file isn't there (batch 46).
+        void client.call("sim.files", {}).then((r) => (id && r.sims.some((f) => f.name === t.name) ? openFile(id) : gone()), (e: Error) => toast(e.message));
       },
       exportResults: (r) => (r.path ? openFile(kbFile(`${r.path}/${RESULTS_FILE}`)) : toast("This run isn't in the knowledge base")),
     };

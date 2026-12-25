@@ -35,18 +35,23 @@ describe("strength: setting it up (no programs needed)", () => {
     await k.b.call("niulang.feature.add", { item: "bare", itemTitle: "Bare", feature: { feature: "pad", sketch: outline("Bare", box(40, 20)), length: 10 } });
     const v = await get("bare");
     expect(v.blocked.join("; ")).toMatch(/nothing holds it.*nothing loads it.*no material is set/);
-    if (here) await expect(k.b.call("niulang.strength.run", { item: "bare" })).rejects.toThrow(/Can't run yet: nothing holds it/);
+    await expect(k.b.call("niulang.strength.run", { item: "bare" })).rejects.toThrow(/Can't run yet: nothing holds it/);
   });
   it("without the programs: how to get them, and setting up still works", async () => {
     const f = await block("noprog");
     process.env.NIULANG_GMSH = "";
+    // CalculiX is there, whatever this computer has (any file: it is never started here).
+    process.env.NIULANG_CCX = process.execPath;
     try {
       const v = await set("noprog", { hold: { faces: [f.left] }, load: { faces: [f.right], force: [10, 0, 0] } });
       expect(v.missing).toMatch(/Gmsh.*isn't on this computer: install FreeCAD/);
       expect(v.setup.holds).toHaveLength(1);
       await expect(k.b.call("niulang.strength.run", { item: "noprog" })).rejects.toThrow(/Gmsh/);
+      process.env.NIULANG_CCX = "";
+      expect((await get("noprog")).missing).toMatch(/Gmsh and CalculiX aren't on this computer: install FreeCAD/);
     } finally {
       delete process.env.NIULANG_GMSH;
+      delete process.env.NIULANG_CCX;
     }
   });
   it("a load on a held face, a load of nothing, a face that isn't there, two kinds at once", async () => {

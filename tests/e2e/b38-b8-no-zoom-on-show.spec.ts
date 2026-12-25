@@ -86,10 +86,20 @@ test.describe("b8: showing never moves the view (Q0044)", () => {
       for (const w of Object.values((await ai.call("state.get", {}))!.project.walkthroughs)) if (w.title === "E2E b8 tour") walks.push(w.uuid);
 
       // A probe and a highlight: drawn, the view unchanged.
+      // The layout window opens for it: no edge marker may show there, not even while it opens (batch 46: one flashed
+      // for a pin that was in view, its place worked out from a guessed window size).
+      await page.evaluate(() => {
+        const seen: string[] = ((window as unknown as { b46Markers: string[] }).b46Markers = []);
+        new MutationObserver(() => {
+          for (const m of document.querySelectorAll('.board-panel [data-testid="edge-marker"]')) seen.push(m.textContent ?? "");
+        }).observe(document.body, { childList: true, subtree: true });
+      });
       await run("show_probe", { red: "R1.1", instrument: "dc_volts" }, ai);
       await run("highlight", { targets: ["U1"] }, ai);
       await page.waitForTimeout(600);
       expect(await viewOf(canvas)).toEqual(before);
+      if (addonsOn("layout")) await expect(page.locator(".board-panel canvas.board-2d").first()).toHaveAttribute("data-view", /scale/, { timeout: 15_000 });
+      expect(await page.evaluate(() => (window as unknown as { b46Markers: string[] }).b46Markers)).toEqual([]);
 
       // Go to (the person's click): now the view moves, to R1.
       await run("show_details", { target: "R1" }, ai);

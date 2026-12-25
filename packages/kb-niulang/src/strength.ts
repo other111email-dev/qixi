@@ -344,11 +344,12 @@ export function strengthHandlers(ctx: StrengthContext): H {
     async "strength.run"({ item, body, by }) {
       const a = await bodyOf(item, body);
       const s = setupOf(a), l = await look(a, s), m = materialOf(a, s);
+      // The part and its setup first: nobody should install two programs to be told that this part can't be simulated.
+      const blocked = blockedBy(a, s, l, m);
+      if (blocked.length) throw new Error(`Can't run yet: ${blocked.join("; ")}`);
       const programs = await findPrograms();
       const missing = missingWords(programs);
       if (missing) throw new Error(missing);
-      const blocked = blockedBy(a, s, l, m);
-      if (blocked.length) throw new Error(`Can't run yet: ${blocked.join("; ")}`);
       const { short } = roomFor();
       if (short) throw new Error(`Can't run now: ${short}`);
       if (running) throw new Error(`A strength simulation is already running (${running.job.item}, by ${running.job.by}, ${jobOf(running).seconds} s): one at a time. Wait for it or stop it`);

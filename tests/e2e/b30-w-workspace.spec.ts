@@ -119,7 +119,7 @@ test("e5: Find a cell… shows Workspace, Recent, All and Actions with nothing t
   if (SHOTS) await page.screenshot({ path: `${SHOTS}/e5-zhinu-find-a-cell-empty.png` });
   // Typing: the same groups, filtered.
   await find.pressSequentially("buses");
-  await expect(list.locator(".bar-drop-group")).toHaveText(["Recent", "Actions"]);
+  await expect(list.locator(".bar-drop-group")).toHaveText(["Recent", "Actions", "Examples"]); // the actions and examples stay whatever is typed
   await page.keyboard.press("Escape");
   // The window's pill: Recent and All too; a pick from All opens it in that window.
   await page.locator('.win-row[data-kind="schematic"][data-cell="fixture/rc_filter"] .win-cell').click();
