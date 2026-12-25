@@ -21,7 +21,7 @@ export interface KbChange {
 }
 
 /** A file items are made of (Niulang's kb.ts reads these, by content; Zhinü D0108). */
-export const MODEL_FILE = /(^|\/)(cell|item|assembly|refs|interfaces|sketches|features|mates|measurements|drawings|wiring|code|strength(-[\w.-]+)?)\.json$|(^|\/)(3d|assembly)\.jsonl$|\.(step|stp|stl|obj|3mf)(\.json)?$|^(?!.*views\/schematic\/).*knowledge\/(knowledge|roles|behaviour|notes)\.jsonl$/i; // wiring, code: a cell's breadboard, and the program that gives it one (Niulang 0257); 3d.jsonl / assembly.jsonl: the views' files since kbSchemaVersion 7 (e18, Niulang 0226); knowledge.jsonl (interfaces, intent, kept measurements, Qixi Q0012), not a schematic view's; since Q0042 their files by kind: roles (intent, interfaces), behaviour (decisions), notes (measurements)
+export const MODEL_FILE = /(^|\/)(cell|item|assembly|refs|interfaces|sketches|features|mates|measurements|drawings|wiring|code|(strength|motion|vibration)(-[\w.-]+)?)\.json$|(^|\/)(3d|assembly)\.jsonl$|\.(step|stp|stl|obj|3mf)(\.json)?$|^(?!.*views\/schematic\/).*knowledge\/(knowledge|roles|behaviour|notes|answers)\.jsonl$/i; // wiring, code: a cell's breadboard, and the program that gives it one (Niulang 0257); 3d.jsonl / assembly.jsonl: the views' files since kbSchemaVersion 7 (e18, Niulang 0226); knowledge.jsonl (interfaces, intent, kept measurements, Qixi Q0012), not a schematic view's; since Q0042 their files by kind: roles (intent, interfaces), behaviour (decisions), notes (measurements)
 const SKIP = /(^|\/)(\.|node_modules\/)/;
 
 /** A cell's README (Qixi Q0008: its identity is the README's front matter, `kind: cell`). */
