@@ -173,7 +173,7 @@ Cited in code as Q0001. 62 records.
 
 ### Zhinü (schematic editor)
 
-Cited in code as D0001 (or Zhinü D0001). 470 records.
+Cited in code as D0001 (or Zhinü D0001). 472 records.
 
 - **D0001** Record design decisions in the repo — accepted
 - **D0002** Build our own schematic editor; use KiCad for PCB layout — accepted
@@ -645,10 +645,12 @@ Cited in code as D0001 (or Zhinü D0001). 470 records.
 - **D0529** Text files and programs open in CodeMirror 6, read-only; a cell's programs have one Code window — proposed
 - **D0530** The live run in the Plot: quick strips on one timeline, and a stretch of it again in full SPICE — proposed
 - **D0531** The Plot after a run: ticked signals open by themselves, digital-looking ones are solid lines, right-drag pans and a drag zooms — proposed
+- **D0532** A servo follows the pulses really on its pin; each person has their own live run in a cell — proposed
+- **D0533** The browser sounds a buzzer's pitch, and says that only the pitch is simulated — proposed
 
 ### Niulang (mechanical CAD)
 
-Cited in code as Niulang 0001 or Niulang D0001; listed here as N0001. 223 records.
+Cited in code as Niulang 0001 or Niulang D0001; listed here as N0001. 225 records.
 
 - **N0001** Build Niulang the same way as Zhinü, with the same documentation and rules — proposed
 - **N0002** Niulang is a separate project and a client of Zhinü's knowledge base engine — proposed
@@ -873,3 +875,5 @@ Cited in code as Niulang 0001 or Niulang D0001; listed here as N0001. 223 record
 - **N0255** The wired-up view. A schematic laid out on a breadboard by rule, in Niulang's own viewer, following the session's one live run — proposed
 - **N0256** Areas of a mesh that aren't recognised stay flat triangles in the exact body, counted and shown, up to half of the surface — proposed
 - **N0257** The breadboard is a view of its cell, shown in the normal 3D window; a simulation is a layer on that view — proposed
+- **N0258** Motion of an assembly by itself, with MuJoCo run on the server; joints are read from the mates and checked, nothing is guessed — proposed
+- **N0260** A walkthrough of an assembly plays in its 3D view: steps with words, parts and an angle, only shown, never written to the assembly; the whole of it stays in view — proposed

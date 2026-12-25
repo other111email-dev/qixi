@@ -1,7 +1,7 @@
 /**
  * The Code window (batch 45 item 5, D0529; mockup docs/mockups/code-view-batch-45.html): a cell's programs. Summary
  * first (what it does, its pins against the schematic, build and run), Source beside it with breakpoints, following the
- * session's one live run (core live-run.ts). Read-only: Ben hasn't said whether people may edit here.
+ * live run this page sees (core live-run.ts). Read-only: Ben hasn't said whether people may edit here.
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { openLivePlot } from "../live/open.ts";
@@ -89,7 +89,7 @@ export function CodeWindow({ req, panelId, onTitle }: { req: CodeRequest; panelI
     await live.start(p.name);
   };
   const running = !!s && (s.status === "playing" || s.status === "paused");
-  const space = () => (running ? void live.act({ do: s.status === "playing" ? "pause" : "play" }) : void run());
+  const space = () => (running && s.may === "watch" ? undefined : running ? void live.act({ do: s.status === "playing" ? "pause" : "play" }) : void run());
   const find = () => (setMode("source"), setFinding(true));
   const keys = (e: React.KeyboardEvent) => {
     if (e.defaultPrevented || !p) return;
@@ -222,11 +222,13 @@ function Source({ client, p, state, panelId, go, finding, onFind, onFindClosed, 
     client.call("code.read", { program: p.name, file }).then((r) => gone || setText({ file, text: r.text }), (e: Error) => gone || setError(e.message));
     return () => void (gone = true);
   }, [client, p.name, file, p.sourceHash]);
+  // One's own breakpoints; those of someone else's run while that is the one on screen and one may work it (D0532).
+  const run = state?.may === "steer" && state.status !== "ended" && state.status !== "error" ? state.id : undefined;
   useEffect(() => {
-    const read = () => void client.call("code.breaks", { program: p.name }).then((r) => setBreaks(r.breaks), () => undefined);
+    const read = () => void client.call("code.breaks", { program: p.name, ...(run ? { run } : {}) }).then((r) => setBreaks(r.breaks), () => undefined);
     read();
     return client.on("code", (e) => { if (e.program === p.name) read(); });
-  }, [client, p.name]);
+  }, [client, p.name, run]);
 
   const shown = useRef({ file, breaks });
   shown.current = { file, breaks };
@@ -234,8 +236,8 @@ function Source({ client, p, state, panelId, go, finding, onFind, onFindClosed, 
     const { file: f, breaks: all } = shown.current;
     const now = all[f] ?? [];
     const lines = now.includes(line) ? now.filter((n) => n !== line) : [...now, line].sort((a, b) => a - b);
-    client.call("code.breaks", { program: p.name, file: f, lines }).then((r) => setBreaks(r.breaks), (e: Error) => toast(e.message));
-  }, [client, p.name]);
+    client.call("code.breaks", { program: p.name, file: f, lines, ...(run ? { run } : {}) }).then((r) => setBreaks(r.breaks), (e: Error) => toast(e.message));
+  }, [client, p.name, run]);
   const extensions = useMemo(() => runMarks(toggle), [toggle]);
 
   // Stopped somewhere else: that file comes up, at that line.

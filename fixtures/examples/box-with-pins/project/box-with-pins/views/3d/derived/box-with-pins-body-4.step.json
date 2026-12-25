@@ -1,0 +1,27 @@
+{
+  "id": "box-with-pins-body-4",
+  "kind": "mechanical-body",
+  "schemaVersion": 1,
+  "is": {
+    "body": "box-with-pins-body-4"
+  },
+  "title": "Box with two pins (Pin 2)",
+  "units": "mm",
+  "stepHash": "933ab5c92b0748dd",
+  "about": [
+    {
+      "subject": "feature:box-with-pins-pad-5"
+    }
+  ],
+  "provenance": {
+    "origin": "ai",
+    "by": "claude-opus-5-6",
+    "model": "claude-opus-5-6",
+    "provider": "anthropic (cloud)",
+    "on_behalf_of": "Ben",
+    "date": "2026-12-25T10:32:59.637Z",
+    "verification": {
+      "level": "unverified"
+    }
+  }
+}
