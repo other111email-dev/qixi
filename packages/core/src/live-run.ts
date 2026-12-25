@@ -94,7 +94,12 @@ export interface CodeProgram {
 // ---------- The live run ----------
 
 /** Something a person or an agent can work on a part while it runs. */
-export type LiveInput = { kind: "position"; /** 0 to 1 */ value: number } | { kind: "pressed"; value: boolean };
+export type LiveInput = { kind: "position"; /** 0 to 1 */ value: number } | { kind: "pressed"; value: boolean }
+  /** What another simulation knows of a servo (D0532, Niulang's motion): the arm's real angle (deg) and the current it draws (A). null hands it back to the run. It is also handed back when the connection that set it goes, or sends nothing more for 10 s of play. */
+  | { kind: "arm"; value: number | null }
+  | { kind: "draw"; value: number | null };
+/** An input as one number: a button 0 or 1, handed back NaN. */
+export const inputNumber = (i: LiveInput): number => (i.value === null ? NaN : Number(i.value));
 
 export interface LivePart {
   /** A pot's or slider's position, 0 to 1. */
@@ -105,13 +110,46 @@ export interface LivePart {
   light?: number;
   /** Anything the person should see at the part, e.g. "42 mA: more than this pin is rated for". */
   warning?: string;
+  servo?: LiveServo;
+  sound?: LiveSound;
 }
+
+/** A servo, from the pulses really on its pin (quick-servo.ts). What isn't known isn't there. */
+export interface LiveServo {
+  /** Width of the last pulse (s). */
+  pulse?: number;
+  /** The angle that pulse asks for (deg), by the figures of its data sheet. */
+  command?: number;
+  /** Where its arm is (deg), no faster than the data sheet's speed; or where another simulation put it. Not there before its first pulse, unless someone said where it stands. */
+  angle?: number;
+  /** Current from + to − now (A). */
+  amps?: number;
+  /** It follows its pulses. False: none come, or none it answers to. */
+  held: boolean;
+  /** Set by another simulation: the arm's angle, the current. */
+  set?: ("arm" | "draw")[];
+  /** Why it stands still or isn't where it is asked to be, in words. */
+  why?: string;
+}
+
+/** A buzzer's pitch (quick-sound.ts): now (0: silent), and each change of about the last second, by the run's time. */
+export interface LiveSound { hz: number; tones: { t: number; hz: number }[] }
 
 export interface LiveState {
   /** Changes with each start. */
   id: string;
   /** The cell it runs in (its id), since two cells can both have an A1. */
   cell?: string;
+  /** Whose run it is (D0532). Everyone on the cell sees one: their own, else the newest. */
+  by?: string;
+  /** What the one asking may do: it is theirs, its person lets others work it, or they only watch. */
+  may?: "own" | "steer" | "watch";
+  /** Its person lets the other editors on the cell work it. */
+  others?: boolean;
+  /** For its own person: who else sees this run now. */
+  watching?: string[];
+  /** The one asking may end it (its person, someone let in, an owner of this Qixi). */
+  mayStop?: boolean;
   program: string;
   ref: string;
   status: "playing" | "paused" | "ended" | "error";
@@ -145,7 +183,8 @@ export interface LiveDetail { id: string; from: number; to: number; state: "runn
 
 export interface LiveTrace {
   name: string;
-  unit: "V" | "A";
+  /** "deg": a servo's `angle(M1)` and `command(M1)`. */
+  unit: "V" | "A" | "deg";
   t: number[];
   y: number[];
   /** Only when thinned: the time average around each point, as long as `t`. */
@@ -164,16 +203,19 @@ export interface CodeMethods {
   "code.read": { params: { program: string; file: string }; result: { text: string } };
   /** Build with the person's own tools, put the .hex on the part (as `sim.firmware.set` does). */
   "code.build": { params: { program: string; why?: string }; result: CodeProgram };
-  /** Breakpoints of a program, all of a file at once; kept for the session. */
-  "code.breaks": { params: { program: string; file?: string; lines?: number[] }; result: { breaks: Record<string, number[]> } };
+  /** Breakpoints of a program, all of a file at once; kept for the session. One's own, and one's own run's; with `run` (a run's id) that run's, where one may work it. */
+  "code.breaks": { params: { program: string; file?: string; lines?: number[]; run?: string }; result: { breaks: Record<string, number[]> } };
   "live.start": { params: { program: string; /** Start paused at the first line of setup(). */ paused?: boolean }; result: LiveState };
-  "live.do": { params: LiveDo; result: LiveState };
-  "live.input": { params: { ref: string; input: LiveInput }; result: LiveState };
+  /** `run`, here and below: the id of the run meant (`LiveState.id`); refused when that isn't the run one sees any more. Without it only one's own is taken. */
+  "live.do": { params: LiveDo & { run?: string }; result: LiveState };
+  /** Let the other editors on the cell work your run, or not any more. */
+  "live.allow": { params: { others: boolean; run?: string }; result: LiveState };
+  "live.input": { params: { ref: string; input: LiveInput; run?: string }; result: LiveState };
   "live.state": { params: Record<string, never>; result: { state: LiveState | null } };
-  /** Kept waveforms from `from` to `to`, thinned to about `points` (min and max kept, so a short pulse still shows). */
-  "live.traces": { params: { from: number; to: number; names: string[]; points?: number }; result: { traces: LiveTrace[] } };
+  /** `run`: refused when that one has ended; without it, of the run one sees. Kept waveforms from `from` to `to`, thinned to about `points` (min and max kept, so a short pulse still shows). */
+  "live.traces": { params: { from: number; to: number; names: string[]; points?: number; run?: string }; result: { traces: LiveTrace[] } };
   /** Run this stretch again in full SPICE (at most 200 ms), starting from the quick run's state at `from`. */
-  "live.detail": { params: { from: number; to: number }; result: LiveDetail };
+  "live.detail": { params: { from: number; to: number; run?: string }; result: LiveDetail };
   /** The open cell on a breadboard: its `wiring.json`, or one laid out by rule from the schematic (`fresh`: by rule even when one is kept). Writes nothing. */
   "wiring.get": { params: { fresh?: boolean }; result: WiringView };
   /** Keep an arrangement as the cell's `wiring.json`; null takes the kept one away. */
@@ -205,13 +247,13 @@ export interface Connect {
   schemaVersion: 1;
   /** By the name the pin has in Zhinü or on the board's print: "D9", "A", "K", "1". */
   points: Record<string, { at: [number, number, number]; /** Which way a wire leaves. */ out: [number, number, number] }>;
-  /** A body that turns or slides over an input's 0 to 1 (degrees or mm along `axis`, from `origin` between its end stops). Left out when it isn't known: then nothing moves. `source`: where the numbers are from, a data sheet or "measured". */
+  /** A body that turns or slides over an input's 0 to 1 (degrees or mm along `axis`, from `origin` between its end stops). A servo's arm: modelled at 0°, turned by its angle itself, rising about `axis`; from and to say how far it goes. Left out when it isn't known: then nothing moves. `source`: where the numbers are from, a data sheet or "measured". */
   moving?: { body: string; kind: "turn" | "slide"; origin: [number, number, number]; axis: [number, number, number]; from: number; to: number; source?: string }[];
   /** A body that glows, and its colour when fully lit. */
   light?: { body: string; colour: string };
 }
 
-export type WiringKind = "board" | "breadboard" | "led" | "resistor" | "capacitor" | "diode" | "pot" | "button" | "chip" | "header";
+export type WiringKind = "board" | "breadboard" | "led" | "resistor" | "capacitor" | "diode" | "pot" | "button" | "servo" | "buzzer" | "chip" | "header";
 
 /** What the wired-up view needs besides the arrangement: what each part is, and its connection points. */
 export interface WiringPart {
@@ -220,7 +262,7 @@ export interface WiringPart {
   value?: string;
   /** An LED's own colour (#rrggbb), when the schematic says one; else the shape's. */
   colour?: string;
-  /** A knob's place before anyone turns it, 0 to 1: where the run starts it too (quick-circuit.ts `potStart`). */
+  /** A knob's place before anyone turns it, 0 to 1: where the run starts it too (quick-circuit.ts `potStart`). A servo's arm: its angle (deg, `servoStart`). */
   start?: number;
   /** The schematic symbol, to select it in Zhinü; none for the breadboard. */
   symbol?: { uuid: string; path: string };

@@ -3,6 +3,7 @@
  * built from the session (one command per change, Zhinü D0004) and what the tool passes in; each setting says
  * who it applies to (D0296). Zhinü's Features page (D0127) is the Add-ons and Agents ask sections now.
  */
+import { BackupsSection } from "./Backups.tsx";
 import { PeopleSection } from "./People.tsx";
 import { actorLabel, type Actor, type AlwaysRule, CLAUDE_CODE_MODE_DEFAULT, CLAUDE_CODE_MODES, type ClaudeCodeMode, type CommandUsage, type FeatureInfo, type FeaturesState, PLOT_GESTURE_ACTIONS, PLOT_GESTURES, type PlotGesture, type PlotGestureAction, type Prefs, resolvePlotMouse, type SessionClient } from "@zhinu/core";
 import { type ReactNode, useEffect, useState } from "react";
@@ -17,7 +18,7 @@ import { Setting, type SettingsSection } from "./Settings.tsx";
 import type { ShellTheme } from "../shell/ShellBar.tsx";
 
 /** What the sections need of the session (Zhinü's client, or Niulang's with its own methods too). */
-export type SettingsClient = Pick<SessionClient, "call" | "on" | "hello">;
+export type SettingsClient = Pick<SessionClient, "call" | "on" | "hello" | "closed">;
 
 /** What someone who isn't the owner finds in Settings (Qixi Q0058): their own choices; the rest is refused to them. */
 const FOR_EVERYONE = ["people", "hotkeys", "display", "companion", "about", "plot"];
@@ -500,6 +501,8 @@ export function sharedSections(o: SharedSectionsOptions, extra: { after: string;
     { id: "companion", title: "Companion", words: ["breaks", "timer", "night", "sleep", "weather", "sky", "roam", "animation", "seasons", "hemisphere", "pet"], render: () => <CompanionSection o={o} /> },
     { id: "kb", title: "Knowledge base", words: ["kb", "path", "folder", "knowledge base", "who", "me", "role", "engineer", "technician", "user"], render: () => <KbSection o={o} /> },
     { id: "people", title: "People and devices", words: ["share", "invite", "link", "sign in", "sign out", "login", "phone", "device", "owner", "editor", "viewer", "access", "who may connect", "remove"], render: () => <PeopleSection client={o.client} toast={o.toast} /> },
+    // A Qixi on a server only (Q0065).
+    ...(o.client.hello.access?.backups ? [{ id: "backups", title: "Backups", words: ["backup", "copy", "download", "restore", "disk", "save", "safe", "keys", "server"], render: () => <BackupsSection client={o.client} /> }] : []),
     { id: "session-map", title: "Session map", words: ["who is connected", "models", "what leaves this computer", "cloud", "privacy", "audio", "voice", "wires", "agents", "connections"], render: () => <SessionMapSection o={o} /> },
     { id: "usage", title: "Usage", words: ["chat commands", "counts", "statistics", "slash"], render: () => <UsageSection o={o} /> },
     { id: "about", title: "About", words: ["about", "licences", "licenses", "licence", "license", "agpl", "gpl", "source", "source code", "version", "credits", "open source", "third-party", "notices", "open cascade", "occt", "newer", "update", "upgrade", "release", "report", "problem", "bug", "error", "crash", "issue", "feedback"], render: () => <AboutSection o={o} /> },

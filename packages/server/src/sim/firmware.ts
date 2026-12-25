@@ -9,6 +9,7 @@
 import { closeSync, existsSync, openSync, readFileSync, readSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { dirname, isAbsolute, join, resolve } from "node:path";
 import { isInside } from "@zhinu/kb-host";
+import { programFolder } from "../fence.ts";
 import {
   FIRMWARE_CLOCK_HZ, FIRMWARE_DIR, FIRMWARE_MAX_S, FIRMWARE_RESULT_FILE, FIRMWARE_START, FIRMWARE_TMAX, firmwareHash, firmwareModelLine, firmwareNameOk, type FirmwareRun, type FirmwareSerial, firmwareSpeed,
   FW_PIN_MAX_A, FW_PIN_OVER_V, FW_PIN_TEST_A, FW_VCC_16MHZ, FW_VCC_ABS, FW_VCC_MAX, HEX_MAX_BYTES, parseIntelHex, type RawPlot, readFirmwareJson, type RunDeck, type SpiceNetlist, WAKE_CYCLES,
@@ -19,6 +20,8 @@ import type { FirmwareJob } from "./firmware-child.ts";
 
 /** The emulator, run from its source as Qixi's other helpers are (build-node.ts keeps import.meta naming the source). */
 const PROGRAM = join(import.meta.dirname, "firmware-child.ts");
+/** What it needs to start in a fence (fence.ts), when it is in one circuit with Verilog: Qixi's code, its libraries and Node. */
+export const firmwareReads = () => [...["packages", "node_modules"].map((d) => resolve(import.meta.dirname, "../../../..", d)), programFolder(process.execPath)];
 /** How long a run with firmware may take (Stop ends it sooner). */
 export const FIRMWARE_TIMEOUT_MS = 10 * 60_000;
 

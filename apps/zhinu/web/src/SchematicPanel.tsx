@@ -5,7 +5,7 @@
  */
 import { drawUnfitted, useCellRows } from "./cell-rows.ts";
 import { isAutoNetName, shownNotes, unfittedRefs } from "@zhinu/core";
-import { EdgeMarker, ElsewhereLine, narrowWindow, registerCommands, usePlaybackFrame } from "@qixi/workbench";
+import { EdgeMarker, ElsewhereLine, narrowWindow, registerCommands, usePlaybackFrame, WalkthroughCard } from "@qixi/workbench";
 import { bundleMarks, designHash, expandBundles, hasBundles, isRunStale, type LibSymbol, resolveTarget, runsOf, stubFixAll } from "@zhinu/core";
 import { openTab } from "./workbench/tabs.ts";
 import { openKnowledgePage, wikiPageOf } from "./knowledge-link.ts";
@@ -1927,20 +1927,9 @@ export function SchematicPanel({ panelId, initialPath, pathAsked, onTitle, viewO
           />
         )}
         {walkthrough && step && (
-          <div className="walk reading-surface" role="dialog" aria-label="Walkthrough">
-            <div className="walk-head">
-              <strong>{walkthrough.title}</strong>
-              <span className="walk-count">Step {z.playing!.step + 1} of {walkthrough.steps.length}</span>
-              <button className="close" onClick={() => z.setPlaying(undefined)} aria-label="Close walkthrough">×</button>
-            </div>
-            {step.title && <div className="walk-title">{step.title}</div>}
-            <p>{step.text}</p>
-            <div className="walk-nav">
-              <button disabled={z.playing!.step === 0} onClick={() => z.setPlaying({ id: walkthrough.uuid, step: z.playing!.step - 1 })}>← Back</button>
-              <span className="walk-by">{z.authorOf(walkthrough.uuid) ? `by ${actorLabel(z.authorOf(walkthrough.uuid)!)}` : ""}</span>
-              <button disabled={z.playing!.step === walkthrough.steps.length - 1} onClick={() => z.setPlaying({ id: walkthrough.uuid, step: z.playing!.step + 1 })}>Next →</button>
-            </div>
-          </div>
+          <WalkthroughCard title={walkthrough.title} step={z.playing!.step} steps={walkthrough.steps.length} words={step}
+            {...(z.authorOf(walkthrough.uuid) ? { by: actorLabel(z.authorOf(walkthrough.uuid)!) } : {})}
+            onStep={(k) => z.setPlaying({ id: walkthrough.uuid, step: k })} onClose={() => z.setPlaying(undefined)} />
         )}
       </main>
       {primary && <KeyStrip situation="schematic" label="Schematic" />}

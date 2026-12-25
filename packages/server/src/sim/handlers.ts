@@ -32,7 +32,7 @@ import { findDatasheet } from "../datasheet.ts";
 import { asked } from "../access/limits.ts";
 import { withJobSlot } from "./slots.ts";
 import { defaultSymbolDir } from "../library.ts";
-import { FIRMWARE_TIMEOUT_MS, finishFirmware, firmwareDeckOptions, readHex, refuseTooMany, speedLine, startFirmware } from "./firmware.ts";
+import { FIRMWARE_TIMEOUT_MS, finishFirmware, firmwareDeckOptions, firmwareReads, readHex, refuseTooMany, speedLine, startFirmware } from "./firmware.ts";
 import { shiftTime, stopWith, STRETCH, type Stretch, stretchCircuit } from "./stretch.ts";
 import { firmwareHandlers, partFirmware } from "./firmware-handlers.ts";
 import { clearVerilog, type CompiledVerilog, compileVerilog, findIcarus, findIvlng, type Icarus, problemText, readVerilogSources, startVerilog, VERILOG_RESULT_BYTES, VERILOG_TIMEOUT_MS, verilogFinished, verilogLevels, verilogProblem, verilogRunBox, type VerilogSources, VerilogYes } from "./verilog.ts";
@@ -494,7 +494,7 @@ export function simHandlers(host: SimHost): Handlers {
     const fw = netlist.firmware.length ? startFirmware(netlist, rd, abs, (name) => (view ? readHex(simViewDir(view), name) : undefined), opts.stretch?.starts) : undefined;
     const vl = prep.verilog;
     const ready = vl ? startVerilog(vl.compiled, fw?.deck ?? rd.deck, abs, vl.icarus, vl.link) : (fw?.deck ?? rd.deck);
-    const out = await runDeckIn(ready, abs, { ...(vl ? { box: verilogRunBox(realpathSync(abs), [...vl.reads, ...netlist.includes, ...netlist.osdi]), timeoutMs: VERILOG_TIMEOUT_MS, maxResultBytes: VERILOG_RESULT_BYTES } : {}), ...(fw ? { env: fw.env, timeoutMs: FIRMWARE_TIMEOUT_MS } : {}), job: { by: actor.kind === "human" ? actor.id : actor.model, label: opts.label }, ...(opts.onStart ? { onStart: opts.onStart } : {}), ...(cmPath ? { cmPath } : {}) });
+    const out = await runDeckIn(ready, abs, { ...(vl ? { box: verilogRunBox(realpathSync(abs), [...vl.reads, ...netlist.includes.filter((f) => isAbsolute(f)).flatMap((f) => [f, dirname(f)]), ...va.files, ...(fw ? firmwareReads() : [])]), timeoutMs: VERILOG_TIMEOUT_MS, maxResultBytes: VERILOG_RESULT_BYTES } : {}), ...(fw ? { env: fw.env, timeoutMs: FIRMWARE_TIMEOUT_MS } : {}), job: { by: actor.kind === "human" ? actor.id : actor.model, label: opts.label }, ...(opts.onStart ? { onStart: opts.onStart } : {}), ...(cmPath ? { cmPath } : {}) });
     if (opts.stretch) shiftTime(out.plots, opts.stretch.from, join(abs, RAW_FILE));
     writeFileSync(join(abs, LOG_FILE), out.log);
     if (vl) clearVerilog(abs);

@@ -114,6 +114,18 @@ test("text edited right after writing, before it's back from a slow server, repl
   await page.getByLabel("Edit text").fill("J1 on this edge");
   await page.keyboard.press("Enter");
   await expect.poll(() => texts(c, "sheet")).toEqual(["J1 on this edge"]);
+  // Undo and redo, each before the page has heard of the one before (batch 46 item 1: the redo named a mark that was
+  // gone, "No overlay …", and did nothing). The text can be clicked all along: it opens, not an empty box beside it.
+  await page.keyboard.press("Control+Z");
+  await expect.poll(() => texts(c, "sheet")).toEqual(["J1 here"]);
+  await page.mouse.click(x + 8, y + 6);
+  await expect(page.getByLabel("Edit text")).toHaveValue("J1 here");
+  await page.keyboard.press("Escape");
+  await page.keyboard.press("Control+Shift+Z");
+  await expect.poll(() => texts(c, "sheet")).toEqual(["J1 on this edge"]);
+  await page.mouse.click(x + 8, y + 6);
+  await expect(page.getByLabel("Edit text")).toHaveValue("J1 on this edge");
+  await page.keyboard.press("Escape");
   // And it stays so once the page has caught up.
   await page.waitForTimeout(2000);
   expect(await texts(c, "sheet")).toEqual(["J1 on this edge"]);
