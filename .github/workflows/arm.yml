@@ -188,8 +188,9 @@ jobs:
           sudo qixi-server status
           node scripts/server-try.mjs 5173 "$(sudo env "PATH=$PATH" qixi-server invite Owner --as owner | grep -o "$URL/sign-in#[^ ]*" | head -1)"
       - name: Update, giving it both programs
+        # --unlisted: these are this run's own files; the list names those of the run that was chosen.
         run: |
-          "$RUNNER_TEMP/measured" "update" sudo env "PATH=$PATH" scripts/server-setup.sh update --from "$PWD" \
+          "$RUNNER_TEMP/measured" "update" sudo env "PATH=$PATH" scripts/server-setup.sh update --from "$PWD" --unlisted \
             --engine "$RUNNER_TEMP/programs/niulang-engine-linux-arm64.tar.gz" --ngspice "$RUNNER_TEMP/programs/ngspice-linux-arm64.tar.gz" | tee said.txt
           grep -q "engine: native" said.txt
           grep -q "Qixi's own ngspice-47" said.txt
@@ -225,6 +226,57 @@ jobs:
       - name: Qixi's log
         if: ${{ always() }}
         run: sudo journalctl -u qixi --no-pager | tail -150
+
+  older:
+    name: The server before this one, updated by the new script
+    # A server installed from an older source has the older `qixi-server`, which doesn't know --ngspice: the way there is
+    # the new source's own script (docs/server.md, Update).
+    needs: [ngspice, engine]
+    runs-on: ubuntu-22.04-arm
+    timeout-minutes: 30
+    env:
+      URL: https://qixi.example.com
+      OLDER: 04ea0f59f92de12143053cd05535e893ac2cdba1   # batch 45, the first version that ran on a real server
+    defaults:
+      run:
+        shell: bash   # with pipefail
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - uses: actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0 # v5.0.0
+        with:
+          pattern: "*-linux-arm64"
+          merge-multiple: true
+          path: ${{ runner.temp }}/programs
+      - name: Install the older one
+        run: |
+          corepack enable
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends bubblewrap python3-numpy ngspice
+          ELECTRON_SKIP_BINARY_DOWNLOAD=1 pnpm install --frozen-lockfile
+          git init -q "$RUNNER_TEMP/older"; cd "$RUNNER_TEMP/older"
+          git fetch -q --depth 1 "https://github.com/$GITHUB_REPOSITORY" "$OLDER"; git checkout -q FETCH_HEAD
+          sudo env "PATH=$PATH" scripts/server-setup.sh install --url "$URL"
+          sudo env "PATH=$PATH" qixi-server invite Owner --as owner > /dev/null
+      - name: Update it, giving it both programs
+        run: |
+          sudo env "PATH=$PATH" scripts/server-setup.sh update --from "$PWD" --unlisted \
+            --engine "$RUNNER_TEMP/programs/niulang-engine-linux-arm64.tar.gz" --ngspice "$RUNNER_TEMP/programs/ngspice-linux-arm64.tar.gz"
+          sudo env "PATH=$PATH" qixi-server people list
+          node scripts/server-try.mjs 5173 "$(sudo env "PATH=$PATH" qixi-server invite Owner --as owner | grep -o "$URL/sign-in#[^ ]*" | head -1)" --want-own-programs
+      - name: Back to the older one, with its data
+        run: |
+          sudo env "PATH=$PATH" qixi-server back --with-data
+          sudo qixi-server status | tee said.txt
+          grep -q "running" said.txt && ! grep -q "not running" said.txt
+      - name: Qixi's log
+        if: ${{ always() }}
+        run: sudo journalctl -u qixi --no-pager | tail -80
 
   parasitics:
     name: fasterhenry and FasterCap build
