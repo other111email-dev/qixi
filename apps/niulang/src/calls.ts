@@ -23,6 +23,8 @@ export const CACHED_READS = new Set([
   "niulang.items.list", "niulang.projects.list", "niulang.open", "niulang.item.get", "niulang.assembly.get", "niulang.body.get", "niulang.body.faces", "niulang.mesh.look",
   "niulang.measurements.get", "niulang.mates.get", "niulang.sketch.list", "niulang.review.last", "niulang.fit.check",
   "kb.ink.list", "kb.ink.get", "kb.ink.across.list",
+  // Which examples are already in the knowledge base (Q0062): every Find a cell… and Add a cell asks (batch 46: 9 times an open).
+  "examples.list",
 ]);
 
 // `niulang.review.last` is kept like the rest though its answer also names an agent's last clash check, which the server
@@ -31,7 +33,7 @@ export const CACHED_READS = new Set([
 
 /** Calls that change nothing in the knowledge base: they don't empty the cache (their answers aren't kept either). */
 const NO_CHANGE = new Set([
-  "hello", "about.newer", "about.report", "niulang.view.set", "prefs.get", "prefs.set", "features.list", "session.map", "people.list", "libraries.shared", "voice.status", "files.list", "examples.list",
+  "hello", "about.newer", "about.report", "niulang.view.set", "prefs.get", "prefs.set", "features.list", "session.map", "people.list", "libraries.shared", "voice.status", "files.list",
   "chat.status", "chat.agent", "chat.list", "chat.history", "niulang.sketch.get", "niulang.intent.about", "niulang.why",
   "niulang.params.get", "niulang.mass.get", "niulang.make.get", "niulang.make.check", "niulang.strength.get", "niulang.strength.field", "niulang.strength.run", "niulang.strength.stop", "niulang.engine.get", "niulang.route.get", "niulang.route.cables", "niulang.library.find", "niulang.library.uses",
   "niulang.across", "niulang.interface.propose", "niulang.review.before", "niulang.mate.hit", "kb.whiteboard.list", "kb.whiteboard.get",
@@ -58,7 +60,7 @@ export function showsBoard(answer: unknown): boolean {
 export const SIDE_CALLS = new Set([
   "kb.ink.list", "kb.ink.get", "kb.ink.across.list", "chat.agent", "chat.list", "chat.history", "voice.status", "files.list",
   "session.map", "people.list", "libraries.shared", "prefs.set", "niulang.view.set", "niulang.measurements.get", "niulang.mates.get", "niulang.sketch.list",
-  "niulang.review.last", "niulang.fit.check", "niulang.engine.get",
+  "niulang.review.last", "niulang.fit.check", "niulang.engine.get", "examples.list",
 ]);
 
 /**

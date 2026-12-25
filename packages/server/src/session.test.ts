@@ -3,7 +3,7 @@ import { knowledgeTextAt } from "@zhinu/kb-host";
 import { tmpdir } from "node:os";
 import type { AddressInfo } from "node:net";
 import { join } from "node:path";
-import { type Actor, connectSession, type Events, type SessionClient } from "@zhinu/core";
+import { type Actor, connectSession, type Events, newSimText, type SessionClient, simPaths } from "@zhinu/core";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { serve } from "./index.ts";
 import { itemDir, placeOf, readSourceInfo } from "./workspace.ts";
@@ -185,6 +185,16 @@ describe("live session", () => {
     expect(list.source?.files.map((f) => f.path)).toContain("rc_filter.kicad_sch");
     expect((await human.call("files.read", { root: "design", path: "my notes.txt" })).text).toBe("bought caps from LCSC");
     await expect(human.call("files.read", { root: "design", path: "../../etc/passwd" })).rejects.toThrow(/Not allowed/);
+    human.close();
+  });
+
+  it("a test file just made can be read at once, not only after the next save (batch 46)", async () => {
+    const human = await connect(ben);
+    await human.call("cell.open", { id: "fixture/rc_filter" });
+    await human.call("dispatch", { commands: { type: "sim.file.write", args: { name: "at_once", text: newSimText("at_once") } } });
+    // As the Simulation window opens it: by its path in the knowledge base.
+    const { path } = await human.call("sim.setup.edit", { ops: [{ op: "test.set", test: { name: "at_once" } }], why: "test" }).then(() => human.call("sim.setup.get", {}));
+    expect((await human.call("files.read", { root: "workspace", path: `${path}/${simPaths.test("at_once")}` })).text).toBe(newSimText("at_once"));
     human.close();
   });
 });

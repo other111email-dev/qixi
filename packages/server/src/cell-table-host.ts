@@ -20,6 +20,8 @@ export interface CellTableHost {
   workspace(): string | undefined;
   /** The open design's folder (absolute), if one is open and in the knowledge base. */
   openDesignDir(): string | undefined;
+  /** The open design's id, in the knowledge base or not (a KiCad demo, a test design). */
+  openId(): string | undefined;
   /** The open design's live state. */
   state(): Project | undefined;
   /** Write every open design's pending changes (before its folder moves: open designs find their folder by name). */
@@ -50,12 +52,17 @@ export function configNotes(kb: string, cellId: string, cellDir: string): NonNul
   return out;
 }
 
+/** The open cell's folder, if what is open is in the knowledge base. */
+function openCellOf(h: CellTableHost, kb: string): string | undefined {
+  const open = h.openDesignDir();
+  return open ? cellOfDesignDir(relative(kb, open).replace(/\\/g, "/")) : undefined;
+}
+
 /** The cell a request names (`cell`), or the open one. */
 function cellOf(h: CellTableHost, cell: string | undefined): { kb: string; id: string; dir: string; project?: Project } {
   const kb = h.workspace();
   if (!kb) throw new Error("Cell tables need a knowledge base; this server has none");
-  const open = h.openDesignDir();
-  const openCell = open ? cellOfDesignDir(relative(kb, open).replace(/\\/g, "/")) : undefined;
+  const openCell = openCellOf(h, kb);
   const c = cell ? findCellByRef(kb, cell) : openCell ? findCellByRef(kb, openCell) : undefined;
   if (!c) throw new Error(cell ? `No cell "${cell}" in this knowledge base` : "No cell is open: name one with `cell`");
   const project = c.dir === openCell ? h.state() : loadDesignAt(kb, resolveDesignDir(kb, c.dir));
@@ -108,6 +115,10 @@ export function cellTableHandlers(h: CellTableHost): Handlers {
   };
   return {
     "cell.table": ({ cell }) => {
+      // A KiCad demo or a test design is open: it has no folder in the knowledge base, so no configs. An answer, not a
+      // failure: the page asks at every open, and "Report a problem" offered that failure as the last error (batch 46).
+      const open = h.openId();
+      if (!cell && open && h.workspace() && !openCellOf(h, h.workspace()!)) return { cell: open, dir: "", table: null, findings: [] };
       const c = cellOf(h, cell);
       try {
         return info(c.kb, c.id, c.dir, readTable(c.kb, c.dir), c.project);

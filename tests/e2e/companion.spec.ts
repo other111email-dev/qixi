@@ -17,6 +17,8 @@ import { addonsOn, offReason } from "./features.ts";
 // An add-on's spec (D0127): skipped in the core-only pass.
 test.skip(!addonsOn("companion"), offReason("companion"));
 test.use({ timezoneId: "America/Los_Angeles" });
+/** A time where the page is, its offset written out: this computer may be elsewhere (GitHub's machines are in UTC, where 9:00 made 1 at night on the page). */
+const LA = (at: string) => new Date(at);
 
 const RPC = `ws://localhost:${process.env["ZHINU_E2E_PORT"] ?? 5190}/rpc`;
 const ben: Actor = { kind: "human", id: "Ben" };
@@ -109,7 +111,7 @@ async function arrives(page: Page, key: string, el: Locator = her(page)) {
 }
 
 test("no scene: no window, no sky, the schematic fills its own background (D0153)", async ({ page }) => {
-  await open(page, new Date(2026, 8, 2, 13, 0));
+  await open(page, LA("2026-09-02T13:00-07:00"));
   // No scene window (D0147) and no sky behind the app (D0153).
   await expect(page.locator(".dv-tab", { hasText: "Zhinü" })).toHaveCount(0);
   await expect(page.locator(".companion")).toHaveCount(0);
@@ -124,7 +126,7 @@ test("no scene: no window, no sky, the schematic fills its own background (D0153
 });
 
 test("she goes to what Zhinü points at: a highlight, a walkthrough step, a probe; a click makes her react", async ({ page }) => {
-  await open(page, new Date(2026, 8, 2, 13, 0));
+  await open(page, LA("2026-09-02T13:00-07:00"));
   await page.clock.runFor(2000);
   const { uuid, at } = await r1();
   const ai = await connectSession(RPC, agent, WebSocket as never);
@@ -201,7 +203,7 @@ async function expectOutside(page: Page, card: Locator) {
 }
 
 test("she never stands inside the walkthrough card, even when the step is right above it (D0195)", async ({ page }) => {
-  await open(page, new Date(2026, 8, 2, 13, 0));
+  await open(page, LA("2026-09-02T13:00-07:00"));
   const { uuid, at } = await r1();
   const ai = await connectSession(RPC, agent, WebSocket as never);
   // A long step text, so the card is tall and R1 (the step's part) sits where she'd stand beside it.
@@ -233,7 +235,7 @@ test("she never stands inside the walkthrough card, even when the step is right 
 });
 
 test("she never stands on the chat's Send button or its text box (Ben: \"yes please\")", async ({ page }) => {
-  await open(page, new Date(2026, 8, 2, 14, 0));
+  await open(page, LA("2026-09-02T14:00-07:00"));
   const send = (await page.getByRole("button", { name: "Send" }).boundingBox())!;
   const box = (await page.getByRole("textbox", { name: "Message" }).boundingBox())!;
   const overlaps = (x: number, y: number, r: { x: number; y: number; width: number; height: number }) => x + 44 > r.x && x - 44 < r.x + r.width && y > r.y && y - 80 < r.y + r.height;
@@ -250,7 +252,7 @@ test("she never stands on the chat's Send button or its text box (Ben: \"yes ple
 });
 
 test("she follows a schematic into a popped-out window", async ({ page }) => {
-  await open(page, new Date(2026, 8, 2, 13, 0));
+  await open(page, LA("2026-09-02T13:00-07:00"));
   const popup = page.waitForEvent("popup");
   await page.locator(".dv-groupview", { has: page.locator("canvas.viewer") }).getByRole("button", { name: "Pop out", exact: true }).click();
   const pop = await popup;
@@ -270,7 +272,7 @@ test("she follows a schematic into a popped-out window", async ({ page }) => {
 });
 
 test("night: asleep, said once; a break after an hour of work: snooze, take one, welcome back", async ({ page }) => {
-  await open(page, new Date(2026, 10, 20, 9, 0));
+  await open(page, LA("2026-11-20T09:00-08:00"));
   // Settings are per person and kept (another test may have changed them): every 60 minutes, 5-minute breaks.
   await poke(page);
   await her(page).getByRole("button", { name: "Companion settings" }).click();
@@ -307,7 +309,7 @@ test("night: asleep, said once; a break after an hour of work: snooze, take one,
   await expect(bubble).toContainText("Welcome back!");
 
   // Late in the evening: asleep, and it's said once.
-  await page.clock.setSystemTime(new Date(2026, 10, 20, 23, 30));
+  await page.clock.setSystemTime(LA("2026-11-20T23:30-08:00"));
   await page.clock.runFor(2000);
   await expect(her(page)).toHaveAttribute("data-mood", "asleep");
   await expect(bubble).toContainText("It's late");

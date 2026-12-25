@@ -113,7 +113,7 @@ test("e5: Find a cell… shows Workspace, Recent, All and Actions with nothing t
   await find.click();
   const list = page.locator(LIST);
   const groups = list.locator(".bar-drop-group");
-  await expect(groups).toHaveText(["Workspace", "Recent", "All", "Actions"]);
+  await expect(groups).toHaveText(["Workspace", "Recent", "All", "Actions", "Examples"]); // Examples last (Q0062)
   await expect(list.locator('[data-section="recent"][data-value="fixture/buses"]')).toContainText(/min ago|just now/);
   await expect(list.locator('[data-section="all"]').first()).toBeVisible();
   if (SHOTS) await page.screenshot({ path: `${SHOTS}/e5-zhinu-find-a-cell-empty.png` });

@@ -3082,6 +3082,8 @@ export class Session {
     },
     "files.read": ({ root, path }) => {
       const full = this.folderPath(root, path);
+      // A file just made is written up to 0.8 s later (scheduleSave): save now rather than say it isn't there (batch 46).
+      if (!existsSync(full)) this.flush();
       if (statSync(full).size > 30 * 1024 * 1024) throw new Error("File too large to show");
       return { text: readFileSync(full, "utf8") };
     },
@@ -3778,6 +3780,7 @@ export class Session {
     ...cellTableHandlers({
       workspace: () => this.workspace,
       openDesignDir: () => (this.workspace && this.design ? designDir(this.workspace, this.design.id) : undefined),
+      openId: () => this.design?.id,
       state: () => this.engine?.state,
       flush: () => this.flush(),
       changed: (paths) => {
