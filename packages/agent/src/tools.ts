@@ -20,6 +20,7 @@ import { LAYOUT_TOOLS } from "./layout-tools.ts";
 import { DRC_TOOLS } from "./drc-tools.ts";
 import { POUR_TOOLS } from "./pour-tools.ts";
 import { LAYOUT_MEASURE_TOOLS } from "./layout-measure-tools.ts";
+import { PARASITICS_TOOLS } from "./parasitics-tools.ts";
 import { LAYOUT_FAB_TOOLS } from "./layout-fab-tools.ts";
 import { TECHNOLOGY_TOOLS } from "./technology-tools.ts";
 import { ROUTE_TOOLS } from "./route-tools.ts";
@@ -2200,6 +2201,7 @@ export const TOOLS: ToolDef[] = [
   ...inModule("layout", DRC_TOOLS),
   ...inModule("layout", POUR_TOOLS),
   ...inModule("layout", LAYOUT_MEASURE_TOOLS),
+  ...inModule("parasitics", PARASITICS_TOOLS),
   ...inModule("layout", LAYOUT_FAB_TOOLS),
   // Technology files (D0410–D0413): fab and PDK rules as data, kept current.
   ...inModule("layout", TECHNOLOGY_TOOLS),

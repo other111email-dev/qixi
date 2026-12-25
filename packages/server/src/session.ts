@@ -156,7 +156,8 @@ import { LAYOUT_EDIT_CAPABILITIES, LayoutEditor, layoutEditHandlers } from "./la
 import { DELETE_CAPABILITIES, deleteHandlers } from "./delete-host.ts";
 import { openDialogHandlers } from "./open-dialog-host.ts";
 import { moveToTrash, restoreTrash, whoOf } from "./trash.ts";
-import { POUR_CAPABILITIES, pourHandlers } from "./pour-host.ts";
+import { POUR_CAPABILITIES, pourHandlers, poursStale } from "./pour-host.ts";
+import { keptCopper, parasiticsHandlers } from "./parasitics.ts";
 import { layoutMeasureHandlers } from "./layout-measure.ts";
 import { routeHandlers } from "./route-host.ts";
 import { attachBoard, boardFiles, boardJsonOffThread, boardStepFile, readStep, withFills } from "./board.ts";
@@ -302,7 +303,7 @@ for (const m of ["kb.ink.put", "kb.ink.remove", "kb.ink.through", "kb.ink.across
 METHOD_CAPABILITIES["kb.conflicts.resolve"] = "edit_design";
 
 /** Session methods implemented by an add-on's own handler factory, built only while it is on (D0127). */
-type AddonMethod = Extract<keyof Methods, `system.${string}` | `interconnect.${string}` | `faults.${string}` | `answers.${string}` | `lab.${string}` | `units.${string}` | `bringup.${string}` | `diagnosis.${string}`>;
+type AddonMethod = Extract<keyof Methods, `system.${string}` | `interconnect.${string}` | `faults.${string}` | `parasitics.${string}` | `answers.${string}` | `lab.${string}` | `units.${string}` | `bringup.${string}` | `diagnosis.${string}`>;
 type CoreMethod = Exclude<keyof Methods, AddonMethod>;
 
 const host: Host = { now: () => new Date().toISOString(), newId: () => randomUUID() };
@@ -366,7 +367,7 @@ class RawJson {
 }
 
 /** What an editor may still call when the disk is full (Q0059): it stops something, or changes no file. */
-const STOPS = new Set(["jobs.list", "jobs.cancel", "sim.runs.stop", "selection.set"]);
+const STOPS = new Set(["jobs.list", "jobs.cancel", "sim.runs.stop", "selection.set", "live.do"]);
 /** A connection too many that never says a word is closed after this: a page says hello at once. */
 const OVER_CLOSE_MS = 5000;
 
@@ -557,6 +558,16 @@ export class Session {
   private code = new CodeHost({
     engine: () => this.requireEngine(),
     cell: () => this.design?.id,
+    cellName: () => this.design?.label ?? "a cell",
+    windows: (cell) => (cell === undefined ? [] : this.on(cell).filter((c) => c.actor!.kind === "human") as (Client & { actor: Actor })[]),
+    who: (c) => {
+      const now = this.standing(c as Client), a = c.actor;
+      const person = (c as Client).access?.via === "device" ? now?.person : a.kind === "human" ? a.id : a.onBehalfOf;
+      return { ...(person === undefined ? {} : { person }), owner: now?.level === "owner", edits: now?.level === "owner" || now?.level === "editor" };
+    },
+    here: (person) => [...this.clients.values()].some((c) => c.actor?.kind === "human" && samePerson((c.access?.via === "device" ? this.standing(c)?.person : undefined) ?? c.actor.id, person)),
+    gone: (c) => (c as Client).id !== undefined && !this.clients.has((c as Client).id),
+    send: (c, state) => this.send(c as Client, { event: "live", data: state as never }),
     signIn: () => !!this.gate?.signIn,
     folder: () => (this.workspace && this.design ? designDir(this.workspace, this.design.id) : undefined),
     make: () => {
@@ -1279,7 +1290,7 @@ export class Session {
       // Followers of this window may now be on another design (an agent: its person's other window).
       const before = new Map([...this.clients.values()].map((c) => [c.id, this.designIdOf(c)]));
       this.clients.delete(client.id);
-      if (!this.clients.size) this.code.alone();
+      this.code.look();
       this.bigPlots.closeOwner(client.id);
       this.chat.drop(client.id, false); // the window is gone: a mode chosen in it can never be used again (batch 41 s3)
       this.chatLog.drop(client.id);
@@ -4113,6 +4124,7 @@ export class Session {
       workspace: () => this.workspace,
       modelsChanged: () => this.broadcast("simModels", { at: new Date().toISOString() }),
       designFolder: () => (this.workspace && this.design ? designDir(this.workspace, this.design.id) : undefined),
+      boardCopper: () => (this.features.on().has("parasitics") && this.workspace && this.design ? keptCopper(this.layoutEd.layout(), `${this.design.id}#${this.layoutEd.rev()}`, designDir(this.workspace, this.design.id)) : undefined),
       keepRaw: (a) => {
         try {
           return this.prefs.get(personOf(a)).simKeepRaw ?? SIM_KEEP_RAW_DEFAULT;
@@ -4557,6 +4569,15 @@ export class Session {
       changed: () => this.design && this.toDesign(this.design.id, "faults", { designId: this.design.id }),
       filesChanged: () => this.design && this.toDesign(this.design.id, "files", { designId: this.design.id }),
       pads: () => this.faultPads(),
+    }),
+    // The resistance, inductance and capacitance of the layout's copper (D0535).
+    parasitics: () => parasiticsHandlers({
+      layout: () => this.layoutEd.layout(),
+      rev: () => `${this.design?.id}#${this.layoutEd.rev()}`,
+      poursStale: () => poursStale(this.layoutEd.layout(), this.design?.id),
+      folder: () => (this.workspace && this.design ? designDir(this.workspace, this.design.id) : undefined),
+      jobs: () => this.jobs,
+      changed: () => this.design && this.toDesign(this.design.id, "parasitics", { designId: this.design.id }),
     }),
     // Technician answers (Qixi Q0039, batch 37 H4): templates rendered by code, a cache in knowledge/derived/answers/,
     // the question log in production/; translation on the fly with the configured model (a power feature).

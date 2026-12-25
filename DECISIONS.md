@@ -173,7 +173,7 @@ Cited in code as Q0001. 62 records.
 
 ### Zhinü (schematic editor)
 
-Cited in code as D0001 (or Zhinü D0001). 470 records.
+Cited in code as D0001 (or Zhinü D0001). 473 records.
 
 - **D0001** Record design decisions in the repo — accepted
 - **D0002** Build our own schematic editor; use KiCad for PCB layout — accepted
@@ -645,6 +645,9 @@ Cited in code as D0001 (or Zhinü D0001). 470 records.
 - **D0529** Text files and programs open in CodeMirror 6, read-only; a cell's programs have one Code window — proposed
 - **D0530** The live run in the Plot: quick strips on one timeline, and a stretch of it again in full SPICE — proposed
 - **D0531** The Plot after a run: ticked signals open by themselves, digital-looking ones are solid lines, right-drag pans and a drag zooms — proposed
+- **D0532** A servo follows the pulses really on its pin; each person has their own live run in a cell — proposed
+- **D0533** The browser sounds a buzzer's pitch, and says that only the pitch is simulated — proposed
+- **D0535** The resistance, inductance and capacitance of the layout's copper, in a net's card on the schematic — proposed
 
 ### Niulang (mechanical CAD)
 

@@ -99,6 +99,13 @@ export const ADDON_MODULES: ModuleManifest[] = [
     knowledge: { kinds: ["fault", "fault-note", "failure-mode"], paths: ["projects/*/*/knowledge/derived/fmea/", "projects/*/*/knowledge/faults/", "projects/*/*/views/schematic/knowledge/faults/", "projects/*/*/views/schematic/derived/faults/"] },
   },
   {
+    id: "parasitics", name: "Board parasitics", description: "The resistance, inductance and capacitance of the layout's copper, seen in a net's card on the schematic.",
+    depends: ["layout"], decisions: ["0535"],
+    why: "An analysis on top of the layout, with its own files (derived/parasitics/) and namespace (parasitics.*); it runs two free programs a person installs (fasterhenry, FasterCap).",
+    methods: ["parasitics."], events: ["parasitics"], cli: [], panels: [],
+    knowledge: { kinds: [], paths: ["projects/*/*/views/layout/derived/parasitics/"] },
+  },
+  {
     id: "answers", name: "Technician answers", description: "Answer templates for technicians' questions (\"no output at {stage}\"): rendered by code from the signal chain, expected readings and FMEA rows, with Show buttons for where to probe; a question log in production/.",
     depends: ["faults"], decisions: ["Q0039"],
     why: "Layer 7 of the knowledge ladder: built on the FMEA rows (faults) and chains; for production and repair, not needed to draw or check a design.",

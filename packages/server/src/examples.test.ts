@@ -34,7 +34,7 @@ afterAll(() => {
 it("the knob dimmer is added whole, opens, and a second time gives back the same cell with the person's changes", { timeout: 60_000 }, async () => {
   const s = await connectSession(url, ben, WebSocket as never);
   try {
-    expect((await s.call("examples.list", {})).examples).toMatchObject([{ id: "knob-dimmer", title: "Knob dimmer", from: "fixture/knob_dimmer" }]);
+    expect((await s.call("examples.list", {})).examples).toMatchObject([{ id: "knob-dimmer", title: "Knob dimmer", from: "fixture/knob_dimmer" }, { id: "knob-servo", title: "Knob servo", from: "fixture/knob_servo" }]);
     const r = await s.call("examples.add", { id: "knob-dimmer" });
     expect(r).toEqual({ designId: "my/knob-dimmer", made: true });
     const cell = join(WS, "projects/knob-dimmer/knob-dimmer");
@@ -77,7 +77,26 @@ it("the knob dimmer is added whole, opens, and a second time gives back the same
   }
 });
 
-it("the knob dimmer's schematic is clean: ERC finds nothing in a person's first example", async () => {
-  const p = await importKicadSchematic("knob_dimmer.kicad_sch", async (f) => readFileSync(join(FIXTURES, "kicad/knob_dimmer", f), "utf8"));
+it("the knob servo comes with its source and summary, unbuilt, and says so when it is started", { timeout: 60_000 }, async () => {
+  const s = await connectSession(url, ben, WebSocket as never);
+  try {
+    const { designId } = await s.call("examples.add", { id: "knob-servo" });
+    await s.call("cell.open", { id: designId });
+    const p = (await s.call("code.list", {})).programs[0]!;
+    expect(p).toMatchObject({ name: "knob-servo", ref: "A1", buildState: "none", code: { summary: { sourceHash: p.sourceHash } } });
+    // Its pins are read from the source, the servo's through attach().
+    expect(p.pins.filter((x) => ["A0", "D8", "D9"].includes(x.pin)).map((x) => [x.pin, x.verdict, x.net?.replace(/^\//, "")]).sort()).toEqual([["A0", "match", "KNOB"], ["D8", "match", "TONE"], ["D9", "match", "SERVO"]]);
+    await expect(s.call("live.start", { program: "knob-servo" })).rejects.toThrow(/isn't built yet: build it first/);
+    const { parts } = await s.call("wiring.get", {});
+    expect(parts.map((x) => x.kind)).toEqual(expect.arrayContaining(["servo", "buzzer", "pot"]));
+    // Nothing of the Servo library comes with it.
+    expect(existsSync(join(WS, "projects/knob-servo/knob-servo/views/code/knob-servo/build"))).toBe(false);
+  } finally {
+    s.close();
+  }
+});
+
+it.each(["knob_dimmer", "knob_servo"])("the example %s's schematic is clean: ERC finds nothing in a person's first example", async (name) => {
+  const p = await importKicadSchematic(`${name}.kicad_sch`, async (f) => readFileSync(join(FIXTURES, "kicad", name, f), "utf8"));
   expect(runErc(p).map((x) => x.message)).toEqual([]);
 });

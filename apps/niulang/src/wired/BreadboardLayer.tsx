@@ -10,8 +10,8 @@
  */
 import { type CSSProperties, type RefObject, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { KeyStrip, registerCommands, setSituation } from "@qixi/workbench";
-import type { CodeProgram, LiveDo, LiveState, WiringPart, WiringView } from "@zhinu/core";
+import { KeyStrip, LiveSoundControls, registerCommands, setSituation, stopWord, WhoseRun } from "@qixi/workbench";
+import type { CodeProgram, LiveDo, LiveServo, LiveState, WiringPart, WiringView } from "@zhinu/core";
 import { isNarrow } from "../pane-state.ts";
 import { RunRow, type Timeline } from "../run-row.tsx";
 import { useNiulang } from "../state.tsx";
@@ -32,6 +32,15 @@ const words = (e: unknown) => (e instanceof Error ? e.message : String(e));
 const volts = (v: number) => `${Math.abs(v) < 0.005 ? "0.00" : v.toFixed(2)} V`;
 /** What the run takes from a part: the circuit needs a position or a press, whether or not its shape moves. */
 const inputKind = (p: WiringPart | undefined): "turn" | "slide" | undefined => (p?.kind === "pot" ? "turn" : p?.kind === "button" ? "slide" : undefined);
+
+/** What a servo in the run is doing, in words: the pulse it reads, the angle asked for, where the arm is, its current. */
+const servoWords = (x: LiveServo): string[] => [
+  ...(x.pulse !== undefined ? [`Pulse ${(x.pulse * 1e6).toFixed(0)} µs`] : x.why?.startsWith("no pulse") ? [] : ["No pulse on its signal pin"]),
+  ...(x.angle !== undefined ? [`Arm at ${x.angle.toFixed(0)}°${x.command !== undefined && Math.abs(x.command - x.angle) >= 1 ? x.set?.includes("arm") ? `, asked to go to ${x.command.toFixed(0)}°` : `, on its way to ${x.command.toFixed(0)}°` : ""}`] : []),
+  ...(x.amps !== undefined ? [`Takes ${(x.amps * 1000).toFixed(0)} mA`] : []),
+  ...(x.set?.length ? [`${x.set.map((k) => (k === "arm" ? "Arm" : "Current")).join(" and ")} set by another simulation`] : []),
+  ...(x.why ? [x.why[0]!.toUpperCase() + x.why.slice(1)] : []),
+];
 
 /** `built`: changes when the window's viewer is made anew (popped out). `host`: the picture's box, for what lies over it. */
 export function BreadboardLayer({ host, built, width }: { host: RefObject<HTMLDivElement | null>; built: number; width: number }) {
@@ -182,16 +191,22 @@ export function BreadboardLayer({ host, built, width }: { host: RefObject<HTMLDi
     return p?.position ?? (p?.pressed === undefined ? local ?? view?.parts.find((x) => x.ref === ref)?.start ?? 0 : p.pressed ? 1 : 0);
   }, [mine, inputs, view]);
   useEffect(() => { for (const p of inputParts) scene.current?.setInput(p.ref, valueOf(p.ref)); }, [inputParts, valueOf]);
-  useEffect(() => scene.current?.setLights(mine?.parts), [mine, view]);
+  /** The arms go where the run says they are. Without an angle an arm stays where it was, and the card says why. */
+  const setArms = (r: LiveState | null) => { for (const [ref, p] of Object.entries(r?.parts ?? {})) if (typeof p.servo?.angle === "number") scene.current?.setAngle(ref, p.servo.angle); };
+  useEffect(() => { scene.current?.setLights(mine?.parts); setArms(mine); }, [mine, view]);
   /**
    * A state of the run: the 3D takes each at once; the words at most every WORDS_MS while it plays, since drawing the
    * window's text 20 times a second cost the camera frames (46 a second, with 50 ms ones, on 2026-12-24).
    */
   const lastWords = useRef({ at: 0, status: "" });
   const heard = useRef<(st: LiveState | null) => void>(() => undefined);
+  /** The buzzers' sound takes every state, however seldom the words are drawn. */
+  const sound = useRef<(st: LiveState | null) => void>(undefined);
   heard.current = (st) => {
+    sound.current?.(st && isMine(st) ? st : null);
     if (st && isMine(st)) {
       scene.current?.setLights(st.parts);
+      setArms(st);
       for (const p of inputParts) {
         const v = st.parts[p.ref], h = held.current;
         if (v?.position !== undefined && !(h?.ref === p.ref && performance.now() < h.until)) scene.current?.setInput(p.ref, v.position);
@@ -211,8 +226,9 @@ export function BreadboardLayer({ host, built, width }: { host: RefObject<HTMLDi
     try { await f(); } catch (e) { setErr(words(e)); }
   }, []);
   /** One send at a time, the newest value last: a slow answer never makes the knob lag. */
-  const send = useRef<{ busy: boolean; next?: { ref: string; input: ReturnType<typeof inputOf> }; answered?: () => void }>({ busy: false });
+  const send = useRef<{ busy: boolean; next?: { ref: string; input: ReturnType<typeof inputOf>; run: string }; answered?: () => void }>({ busy: false });
   const setInput = useCallback((ref: string, kind: "turn" | "slide", v: number) => {
+    if (mine?.may === "watch") return setErr(`This is ${mine.by}'s run: you can watch it, or start your own`);
     const x = Math.min(1, Math.max(0, v));
     // The hand leads until the run has answered, however long that takes, and a moment more for its next state.
     const hold = (held.current = { ref, until: z && mine ? Infinity : performance.now() + 400 });
@@ -221,8 +237,8 @@ export function BreadboardLayer({ host, built, width }: { host: RefObject<HTMLDi
     if (!z || !mine) return;
     // A press and its release both count; a knob's older positions don't.
     const input = inputOf(kind, x);
-    if (kind === "slide") return void act(() => z.call("live.input", { ref, input })).finally(answered);
-    send.current.next = { ref, input };
+    if (kind === "slide") return void act(() => z.call("live.input", { ref, input, run: mine.id })).finally(answered);
+    send.current.next = { ref, input, run: mine.id };
     send.current.answered = answered;
     if (send.current.busy) return;
     send.current.busy = true;
@@ -242,16 +258,17 @@ export function BreadboardLayer({ host, built, width }: { host: RefObject<HTMLDi
     if (!z || !program) return;
     setBusy(true);
     try {
-      await z.call("live.start", { program }); // the state comes with the "live" event, as every change does
+      const { id: run } = await z.call("live.start", { program }); // the state comes with the "live" event, as every change does
       // Knobs turned before the run began.
-      for (const p of inputParts) if (inputs[p.ref] !== undefined && inputKind(p) === "turn") await z.call("live.input", { ref: p.ref, input: inputOf("turn", inputs[p.ref]!) });
+      for (const p of inputParts) if (inputs[p.ref] !== undefined && inputKind(p) === "turn") await z.call("live.input", { ref: p.ref, input: inputOf("turn", inputs[p.ref]!), run });
     } finally { setBusy(false); }
   });
-  const go = (d: LiveDo) => act(async () => { if (z) await z.call("live.do", d); });
+  const go = (d: LiveDo) => act(async () => { if (z) await z.call("live.do", { ...d, ...(mine ? { run: mine.id } : {}) }); });
   const playing = mine?.status === "playing", over = mine?.status === "ended" || mine?.status === "error";
   const play = () => (!mine || over ? start() : go({ do: playing ? "pause" : "play" }));
   const runs = !!view && programs.list.length > 0;
-  const why = !runs ? "This cell has no program to run" : !mine && programs.noBuild ? programs.noBuild : busy ? "Starting" : undefined;
+  const theirs = !!mine && !over && mine.may === "watch";
+  const why = theirs ? `This is ${mine.by}'s run: you can watch it` : !runs ? "This cell has no program to run" : !mine && programs.noBuild ? programs.noBuild : busy ? "Starting" : undefined;
 
   const select = (hit: WiredHit | undefined) => {
     const w = hit?.kind === "wire" ? view?.wiring.wires[hit.index] : undefined, p = hit?.kind === "part" ? view?.parts.find((q) => q.ref === hit.ref) : undefined;
@@ -371,7 +388,7 @@ export function BreadboardLayer({ host, built, width }: { host: RefObject<HTMLDi
   const line: Timeline = {
     t: mine?.t ?? 0, reached: mine?.reached ?? 0, on: !!mine, playing, playWord: playing ? "Pause" : over ? "Play again" : "Play", why,
     words: `${busy ? "starting…" : at}${playing && mine.speed > 0 && mine.speed < 0.9 ? `, ${Math.round(mine.speed * 100)} % of real speed` : ""}`,
-    play: () => void play(), stop: () => void go({ do: "stop" }), seek: (t) => go({ do: "seek", t }),
+    play: () => void play(), stop: () => void go({ do: "stop" }), stopWord: stopWord(mine), ...(theirs ? { watch: true, noStop: mine.mayStop === false } : {}), seek: (t) => go({ do: "seek", t }),
     steps: [{ label: "Step back", run: () => void go({ do: "back" }) }, { label: "Step", run: () => void go({ do: "step" }) }, { label: "To breakpoint", run: () => void go({ do: "toBreak" }) }],
   };
   const open = pane ?? !isNarrow(width);
@@ -411,6 +428,8 @@ export function BreadboardLayer({ host, built, width }: { host: RefObject<HTMLDi
               {kind === "turn" && <span className="nl-small">turned to {Math.round(valueOf(shownCard.ref) * 100)} %</span>}
               {kind === "slide" && <button type="button" className={`chip${valueOf(shownCard.ref) > 0.5 ? " on" : ""}`} aria-pressed={valueOf(shownCard.ref) > 0.5} onClick={() => setInput(shownCard.ref, "slide", valueOf(shownCard.ref) > 0.5 ? 0 : 1)}>{valueOf(shownCard.ref) > 0.5 ? "Let go" : "Hold down"}</button>}
               {kind && !reading && <span className="nl-small muted">{!shownCard.shape ? "Drawn plain, so it stays still here" : !joint ? "Its library part doesn't say how it moves, so it stays still here" : joint.source ? `Moves as in: ${joint.source}` : "How far it moves here has no source yet"}</span>}
+              {st?.servo && <span className="nl-small" data-testid="wired-servo">{servoWords(st.servo).join(" · ")}</span>}
+              {!mine && runs && shownCard.kind === "servo" && <span className="nl-small muted">Press Play to see its arm turn</span>}
               {st?.amps !== undefined && <span className="nl-small">{(st.amps * 1000).toFixed(1)} mA on average</span>}
               {!mine && runs && shownCard.connect.light && <span className="nl-small muted">Press Play to see it light</span>}
             </div>
@@ -437,7 +456,10 @@ export function BreadboardLayer({ host, built, width }: { host: RefObject<HTMLDi
           </div>
         </>, box)}
       {runs && (
-        <RunRow line={line}>
+        <RunRow line={line} after={<>
+          <WhoseRun state={mine} start={runs ? () => void start() : undefined} allow={(others) => void act(async () => { if (z) setRun(await z.call("live.allow", { others, ...(mine ? { run: mine.id } : {}) })); })} />
+          <LiveSoundControls state={mine} listen={(f) => { sound.current = f; return () => { sound.current = undefined; }; }} />
+        </>}>
           {programs.list.length > 1 && <select className="field-input" value={program ?? ""} aria-label="Program" onChange={(e) => setProgram(e.target.value)}>{programs.list.map((p) => <option key={p.name} value={p.name}>{p.code.title}</option>)}</select>}
         </RunRow>
       )}

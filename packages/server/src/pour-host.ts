@@ -28,6 +28,13 @@ function fingerprint(db: Layout): string {
   return h.digest("hex");
 }
 
+/** Whether the fills are older than the layout; undefined when it isn't known (none, or not filled since it was opened). */
+export function poursStale(db: Layout | undefined, designId: string | undefined): boolean | undefined {
+  const fp = designId ? filledFrom.get(designId) : undefined;
+  if (!db || fp === undefined || !(topCell(db).zones ?? []).some((z) => z.fills.length)) return undefined;
+  return fp !== fingerprint(db);
+}
+
 export function pourZones(db: Layout, designId?: string): { zones: PourZoneInfo[]; text: string; unit: "mm" | "µm" } {
   const ic = db.technology.kind === "ic";
   const unitNm = ic ? 1e3 : 1e6;
