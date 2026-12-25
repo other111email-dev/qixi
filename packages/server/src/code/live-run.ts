@@ -23,21 +23,30 @@ const BACK_MS = 4000;
 /** A change of this much (V) makes a new waveform point. */
 const SEEN = 2e-3;
 
-interface Mark { t: number; int: Float64Array; intD: Float64Array; intPin: Float64Array; up: Float64Array }
+interface Mark { t: number; int: Float64Array; intD: Float64Array; intHigh: Float64Array; intLow: Float64Array; up: Float64Array; down: Float64Array }
 interface Input { cycles: number; ref: string; input: LiveInput }
-interface Chunk { n: number; t: Float64Array; v: Float32Array }
+/** A full chunk's signal in blocks: each one's lowest and highest value with their moments, its first and last value, its integral. */
+interface Thin { lo: Float64Array; hi: Float64Array; tLo: Float64Array; tHi: Float64Array; first: Float64Array; last: Float64Array; area: Float64Array }
+interface Chunk { n: number; t: Float64Array; v: Float32Array; thin?: Map<string, Thin> }
+/** Points of a block. */
+const BLOCK = 64;
 
 export type Stop = "breakpoint" | "step";
 
-/** The time average of a waveform from `half` before each of `at` to `half` after it (less at its ends). `at` rises. */
-export function meansOf(t: Float64Array, y: Float64Array, at: number[], half: number): number[] {
+/**
+ * The time average of a waveform from `half` before each of `at` to `half` after it (less at its ends). `at` rises.
+ * `parts`: the integral up to each point from the one before it, where more happened in between than a straight line (NaN: it didn't).
+ */
+export function meansOf(t: ArrayLike<number>, y: ArrayLike<number>, at: number[], half: number, parts?: ArrayLike<number>): number[] {
   const area = new Float64Array(t.length);
-  for (let i = 1; i < t.length; i++) area[i] = area[i - 1]! + ((y[i]! + y[i - 1]!) / 2) * (t[i]! - t[i - 1]!);
+  const part = (i: number) => (parts && !Number.isNaN(parts[i]!) ? parts[i]! : undefined);
+  for (let i = 1; i < t.length; i++) area[i] = area[i - 1]! + (part(i) ?? ((y[i]! + y[i - 1]!) / 2) * (t[i]! - t[i - 1]!));
   const upTo = () => {
     let i = 0;
     return (x: number) => {
       while (i < t.length - 2 && t[i + 1]! <= x) i++;
-      const d = x - t[i]!, w = t[i + 1]! - t[i]!;
+      const d = x - t[i]!, w = t[i + 1]! - t[i]!, p = part(i + 1);
+      if (p !== undefined && w > 0) return area[i]! + (p * d) / w;
       return area[i]! + (w > 0 ? d * (y[i]! + ((y[i + 1]! - y[i]!) * d) / w / 2) : 0);
     };
   };
@@ -72,8 +81,11 @@ export class LiveRun {
   private breaks: Record<string, number[]> = {};
   private stepFrom: { file: string; line: number; pc: number } | undefined;
 
-  constructor(job: LiveJob) {
+  private readonly maxValues: number;
+
+  constructor(job: LiveJob, maxValues = MAX_VALUES) {
     this.job = job;
+    this.maxValues = maxValues;
     this.emu = new LiveEmulator(parseIntelHex(job.hex).flash, job.net);
     const q = this.emu.quick;
     this.N = q.nodes.length;
@@ -177,10 +189,19 @@ export class LiveRun {
     this.emu.work(i.ref, i.input.kind, i.input.kind === "position" ? i.input.value : i.input.value ? 1 : 0);
   }
 
+  /** What was turned or pressed at the very moment the run stands at: `run` stops before it, and it is part of the present. */
+  private applyDue(): void {
+    for (let i = this.inputs[this.next]; i && i.cycles <= this.emu.cycles; i = this.inputs[this.next]) {
+      this.apply(i);
+      this.next++;
+    }
+  }
+
   /** Turn or press something now. In the past, what was run after this moment is let go. */
   input(ref: string, input: LiveInput): boolean {
     const kind = this.emu.quick.workables().find((w) => w.ref === ref)?.kind;
     if (kind !== (input.kind === "position" ? "pot" : "button")) return false;
+    this.applyDue();
     if (this.emu.cycles < this.reached) this.forget();
     const last = this.inputs[this.inputs.length - 1];
     // A knob dragged while paused: only where it ends counts.
@@ -200,8 +221,13 @@ export class LiveRun {
     const k = this.chunks[this.chunks.length - 1];
     if (k) {
       while (k.n > 1 && k.t[k.n - 1]! > t) k.n--;
+      delete k.thin;
       this.lastT = k.t[k.n - 1]!;
       for (let i = 0; i < this.N; i++) this.lastV[i] = k.v[(k.n - 1) * this.N + i]!;
+    } else {
+      // Every waveform up to here was let go for memory: they begin again now.
+      this.keep(t, this.emu.quick.v);
+      this.lost = t;
     }
   }
 
@@ -242,6 +268,7 @@ export class LiveRun {
     this.endStep();
     this.restore(i);
     this.run(c, false, false);
+    this.applyDue();
   }
 
   /** Back to where the line before this one began. False when there is none. */
@@ -276,7 +303,7 @@ export class LiveRun {
 
   private mark(t: number): Mark {
     const q = this.emu.quick;
-    return { t, int: q.int.slice(), intD: q.intD.slice(), intPin: q.intPin.slice(), up: this.emu.side.up.slice() };
+    return { t, int: q.int.slice(), intD: q.intD.slice(), intHigh: q.intHigh.slice(), intLow: q.intLow.slice(), up: this.emu.side.up.slice(), down: this.emu.side.down.slice() };
   }
   private rise(pin: number): void {
     const t = this.emu.quick.t, last = this.edges[this.edges.length - 1];
@@ -318,10 +345,16 @@ export class LiveRun {
       const mode = emu.pinMode(i), k = emu.wired.indexOf(i);
       const duty = k >= 0 && w ? (w[1].up[k]! - w[0].up[k]!) / over : undefined;
       pins[p.name] = { mode, volts: p.net ? nets[p.net]! : emu.pinLevel(i), ...(mode === "output" && duty !== undefined && duty > 1e-4 && duty < 1 - 1e-4 ? { duty: round(duty) } : {}) };
-      const amps = k >= 0 && w ? (w[1].intPin[i]! - w[0].intPin[i]!) / over : 0;
-      const share = duty !== undefined && duty > 1e-4 && duty < 1 ? duty : 1;
-      // While it is on: a short pulse can be too much for the pin even where the average isn't.
-      if (amps / share > PIN_LIMIT_A) hot.push(`${p.name}: ${Math.round((amps / share) * 1000)} mA, more than the ${PIN_LIMIT_A * 1000} mA this pin is rated for`);
+      if (k < 0 || !w) return;
+      // While it is high, and while it is low, each over its own time: a short pulse can be too much for the pin even
+      // where the average isn't, and what flows the other way the rest of the time is no part of it.
+      const [from, to] = w;
+      const during = (amps: "intHigh" | "intLow", time: "up" | "down") => {
+        const on = to[time][k]! - from[time][k]!;
+        return (to[amps][i]! - from[amps][i]!) / (on > 1e-4 * over ? on : over);
+      };
+      const amps = Math.max(during("intHigh", "up"), during("intLow", "down"));
+      if (amps > PIN_LIMIT_A) hot.push(`${p.name}: ${Math.round(amps * 1000)} mA, more than the ${PIN_LIMIT_A * 1000} mA this pin is rated for`);
     });
     q.diodes.forEach((d, i) => {
       const amps = avg(w?.[0].intD ?? q.intD, w?.[1].intD ?? q.intD, i, 0);
@@ -358,7 +391,7 @@ export class LiveRun {
     if (!c || c.n === CHUNK) {
       c = { n: 0, t: new Float64Array(CHUNK), v: new Float32Array(CHUNK * this.N) };
       this.chunks.push(c);
-      if (this.chunks.length * CHUNK * this.N > MAX_VALUES) {
+      if (this.chunks.length * CHUNK * this.N > this.maxValues) {
         this.chunks.shift();
         this.lost = this.chunks[0]!.t[0]!;
       }
@@ -415,6 +448,29 @@ export class LiveRun {
     return { unit: "A", of: (v, at) => q.diodeAmps(d, v[at + a]! - v[at + b]!) };
   }
 
+  /** A full chunk's signal in blocks, so a wide view needn't go through every point each time. */
+  private thin(c: Chunk, name: string, of: (v: ArrayLike<number>, at: number) => number): Thin {
+    const all = (c.thin ??= new Map<string, Thin>()), old = all.get(name);
+    if (old) return old;
+    const m = Math.ceil(c.n / BLOCK), a = () => new Float64Array(m);
+    const q: Thin = { lo: a(), hi: a(), tLo: a(), tHi: a(), first: a(), last: a(), area: a() };
+    for (let b = 0; b < m; b++) {
+      let before = 0;
+      for (let i = b * BLOCK; i < Math.min(c.n, (b + 1) * BLOCK); i++) {
+        const t = c.t[i]!, y = of(c.v, i * this.N);
+        if (i === b * BLOCK) {
+          q.first[b] = q.lo[b] = q.hi[b] = y;
+          q.tLo[b] = q.tHi[b] = t;
+        } else q.area[b]! += ((y + before) / 2) * (t - c.t[i - 1]!);
+        if (y < q.lo[b]!) (q.lo[b] = y), (q.tLo[b] = t);
+        if (y > q.hi[b]!) (q.hi[b] = y), (q.tHi[b] = t);
+        q.last[b] = before = y;
+      }
+    }
+    all.set(name, q);
+    return q;
+  }
+
   traces(from: number, to: number, names: string[], points: number): LiveTrace[] {
     const end = Math.min(to, this.reached / HZ), start = Math.max(0, from, this.lost);
     const signals = names.map((n) => {
@@ -431,21 +487,21 @@ export class LiveRun {
     const first = this.voltsAt(start), last = this.voltsAt(end);
     const used = this.chunks.filter((c) => c.t[c.n - 1]! >= start && c.t[0]! <= end);
     let n = 0;
-    for (const c of used) for (let j = 0; j < c.n; j++) if (c.t[j]! > start && c.t[j]! < end) n++;
-    const buckets = Math.max(1, Math.floor(points / 2));
+    for (const c of used) {
+      if (c.t[0]! > start && c.t[c.n - 1]! < end) n += c.n;
+      else for (let j = 0; j < c.n; j++) if (c.t[j]! > start && c.t[j]! < end) n++;
+    }
+    const buckets = Math.max(1, Math.floor(points / 2)), wide = (end - start) / buckets;
     // What a switching pin is drawn as when thinned: its average over a few of its periods.
-    const half = Math.max((end - start) / buckets, Math.min(FRAME, (end - start) / 20)) / 2;
+    const half = Math.max(wide, Math.min(FRAME, (end - start) / 20)) / 2;
     signals.forEach((s, k) => {
-      const ts = n > points ? new Float64Array(n + 2) : undefined, ys = new Float64Array(ts ? n + 2 : 0);
-      if (ts) {
-        let i = 0;
-        ts[i] = start;
-        ys[i++] = s.of(first, 0);
-        for (const c of used) for (let j = 0; j < c.n; j++) if (c.t[j]! > start && c.t[j]! < end) (ts[i] = c.t[j]!), (ys[i++] = s.of(c.v, j * this.N));
-        ts[i] = end;
-        ys[i] = s.of(last, 0);
-      }
-      put(k, start, s.of(first, 0));
+      const thinned = n > points;
+      // For the averages: moments, values, and the integral from the moment before (NaN: a straight line).
+      const ts: number[] = [], ys: number[] = [], parts: number[] = [];
+      const see = (t: number, y: number, part = NaN) => void (thinned && (ts.push(t), ys.push(y), parts.push(part)));
+      const y0 = s.of(first, 0), y1 = s.of(last, 0);
+      see(start, y0);
+      put(k, start, y0);
       let bucket = -1, lo = 0, hi = 0, tLo = 0, tHi = 0;
       const flush = () => {
         if (bucket < 0) return;
@@ -453,14 +509,7 @@ export class LiveRun {
         else if (tLo < tHi) (put(k, tLo, lo), put(k, tHi, hi));
         else (put(k, tHi, hi), put(k, tLo, lo));
       };
-      for (const c of used) for (let j = 0; j < c.n; j++) {
-        const t = c.t[j]!;
-        if (t <= start || t >= end) continue;
-        const y = s.of(c.v, j * this.N);
-        if (n <= points) {
-          put(k, t, y);
-          continue;
-        }
+      const point = (t: number, y: number) => {
         const b = Math.floor(((t - start) / (end - start)) * buckets);
         if (b !== bucket) {
           flush();
@@ -471,10 +520,31 @@ export class LiveRun {
           if (y < lo) (lo = y), (tLo = t);
           if (y > hi) (hi = y), (tHi = t);
         }
+      };
+      for (const c of used) for (let j = 0; j < c.n; j += BLOCK) {
+        const e = Math.min(c.n, j + BLOCK) - 1;
+        // A block much shorter than what one drawn point stands for: its lowest, highest and integral, worked out once and kept.
+        if (thinned && c.n === CHUNK && c.t[j]! > start && c.t[e]! < end && c.t[e]! - c.t[j]! <= wide / 4) {
+          const q = this.thin(c, names[k]!, s.of), b = j / BLOCK;
+          see(c.t[j]!, q.first[b]!);
+          see(c.t[e]!, q.last[b]!, q.area[b]!);
+          if (q.tLo[b]! <= q.tHi[b]!) (point(q.tLo[b]!, q.lo[b]!), point(q.tHi[b]!, q.hi[b]!));
+          else (point(q.tHi[b]!, q.hi[b]!), point(q.tLo[b]!, q.lo[b]!));
+          continue;
+        }
+        for (let i = j; i <= e; i++) {
+          const t = c.t[i]!;
+          if (t <= start || t >= end) continue;
+          const y = s.of(c.v, i * this.N);
+          see(t, y);
+          if (thinned) point(t, y);
+          else put(k, t, y);
+        }
       }
       flush();
-      put(k, end, s.of(last, 0));
-      if (ts) out[k]!.mean = meansOf(ts, ys, out[k]!.t, half).map(round);
+      see(end, y1);
+      put(k, end, y1);
+      if (thinned) out[k]!.mean = meansOf(ts, ys, out[k]!.t, half, parts).map(round);
     });
     return out;
   }

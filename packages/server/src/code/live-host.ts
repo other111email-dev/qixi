@@ -14,6 +14,9 @@ export class LiveWorker {
   private n = 0;
   private readonly asked = new Map<number, { ok: (v: never) => void; no: (e: Error) => void }>();
   private gone: string | undefined;
+  private readonly over = new AbortController();
+  /** Aborted when the run has ended, however it did: what was started for it stops too. */
+  readonly ended: AbortSignal = this.over.signal;
   private readonly onEnd: ((why: string) => void) | undefined;
 
   private end(why: string): void {
@@ -21,6 +24,7 @@ export class LiveWorker {
     this.gone = why;
     for (const a of this.asked.values()) a.no(new Error(why));
     this.asked.clear();
+    this.over.abort();
     this.onEnd?.(why);
   }
 

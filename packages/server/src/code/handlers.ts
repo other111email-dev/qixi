@@ -6,7 +6,7 @@ import { randomUUID } from "node:crypto";
 import { existsSync, lstatSync } from "node:fs";
 import { join } from "node:path";
 import {
-  type Actor, boardsOf, type CodeEvents, type CodeJson, type CodeMethods, type CodeProgram, type Engine, FIRMWARE_FIELD, firmwareHash, type LiveDetail, type LiveState, plainNet, computeNetlist, quickNetlist, type QuickNetlist,
+  type Actor, boardsOf, type CodeEvents, type CodeJson, type CodeMethods, type CodeProgram, type Engine, FIRMWARE_FIELD, firmwareHash, type LiveDetail, type LiveState, plainNet, computeNetlist, quickNetlist, type QuickNetlist, sameCircuit,
 } from "@zhinu/core";
 import { writeHex } from "../sim/firmware.ts";
 import { simViewDir } from "../sim/view.ts";
@@ -16,7 +16,7 @@ import { LiveWorker } from "./live-host.ts";
 import type { LiveMoment, LiveStart } from "./live-types.ts";
 import { pinRows, pinsInSource } from "./pins.ts";
 import { fenced } from "./tool-run.ts";
-import { codeDir, programDir, programNames, PROGRAM_MAX, readBuilt, readCode, readSource, SOURCE_MAX, sourceFiles, sourceHashOf, sourceNameOk, sourcesOf, writeCode, writeFileWhole } from "./programs.ts";
+import { codeDir, lastLogged, logCode, programDir, programNames, PROGRAM_MAX, readBuilt, readCode, readSource, SOURCE_MAX, sourceFiles, sourceHashOf, sourceNameOk, sourcesOf, writeCode, writeFileWhole } from "./programs.ts";
 
 /** `wiring.*` is wiring-host.ts. */
 type Handlers = { [M in Exclude<keyof CodeMethods, `wiring.${string}`>]: (params: CodeMethods[M]["params"], client: { actor: Actor }) => Promise<CodeMethods[M]["result"]> | CodeMethods[M]["result"] };
@@ -149,6 +149,7 @@ export class CodeHost {
       name, code, ...(board ? { ref: board.ref } : {}), files: sourceFiles(dir), sourceHash,
       buildState: !b ? "none" : !b.ok ? (b.sourceHash === sourceHash ? "failed" : "old") : !has ? "none" : b.sourceHash === sourceHash ? "current" : "old",
       pins: pinRows(named, net, (n) => on.get(n) ?? [], b?.ok && b.sourceHash === sourceHash ? b.pinsSeen : undefined),
+      ...lastLogged(dir),
     };
   }
 
@@ -178,7 +179,7 @@ export class CodeHost {
       },
       "code.read": ({ program, file }) => ({ text: readSource(this.dirOf(program).dir, file) }),
       "code.write": (p, client) => this.write(p, client.actor),
-      "code.build": ({ program }, client) => this.build(program, client.actor),
+      "code.build": ({ program, why }, client) => this.build(program, client.actor, why),
       "code.breaks": async ({ program, file, lines }) => {
         const { dir, key } = this.dirOf(program);
         const breaks = { ...this.breaks.get(key) };
@@ -213,7 +214,11 @@ export class CodeHost {
       "live.input": async ({ ref, input }) => {
         if (input.kind === "position" && !Number.isFinite(input.value)) throw new Error("A knob's position is a number from 0 to 1");
         const s = await this.live().ask({ ask: "input", ref, input });
-        return (this.last = this.full(s));
+        // Worked in the past: what was run after that moment is gone, and so are its stretches in full SPICE.
+        const dropped = this.dropDetails(s.reached);
+        this.last = this.full(s);
+        if (dropped) this.detailsChanged();
+        return this.last;
       },
       "live.state": async () => ({ state: this.run ? this.full(await this.run.ask({ ask: "state" })) : null }),
       "live.traces": async ({ from, to, names, points }) => ({ traces: await this.live().ask({ ask: "traces", from, to, names: names.slice(0, 40), points: Math.min(20_000, Math.max(10, points ?? 2000)) }) }),
@@ -221,13 +226,34 @@ export class CodeHost {
     };
   }
 
+  /** Ends each stretch's simulation, by its id. */
+  private readonly detailStops = new Map<string, AbortController>();
+  /** Take away the stretches that end after `t` (s), one still being simulated too. */
+  private dropDetails(t: number): boolean {
+    const gone = this.details.filter((d) => d.to > t + 1e-6);
+    for (const d of gone) {
+      this.details.splice(this.details.indexOf(d), 1);
+      this.detailStops.get(d.id)?.abort();
+    }
+    return gone.length > 0;
+  }
+
   /** A stretch again in full SPICE (detail.ts, D0530). */
   private async detail(from: number, to: number, actor: Actor): Promise<LiveDetail> {
-    const run = this.live();
+    const run = this.live(), cell = this.runCell;
+    // `sim.run` simulates the open cell as it is now: that must be the circuit this run plays.
+    const check = () => {
+      if (this.env.cell() !== cell) throw new Error("Another cell is open now: open the one this program runs in, then simulate in detail");
+      if (!sameCircuit(quickNetlist(this.env.engine().state, run.job.net.symbol), run.job.net)) throw new Error("The schematic was changed since this program was started: stop it and play it again, then simulate in detail");
+    };
+    check();
     if (this.details.some((d) => d.state === "running")) throw new Error("A stretch is being run in full SPICE already: wait for it");
     const { reached } = await run.ask({ ask: "state" });
+    const stop = new AbortController(), signal = AbortSignal.any([run.ended, stop.signal]);
     const put = (d: LiveDetail) => {
-      if (this.run !== run) return; // another run by now: this stretch isn't part of it
+      if (d.state === "running") this.detailStops.set(d.id, stop);
+      else this.detailStops.delete(d.id);
+      if (this.run !== run || signal.aborted) return; // another run by now, or a future that was dropped: this stretch isn't part of it
       const i = this.details.findIndex((x) => x.id === d.id);
       if (i < 0) this.details.push(d);
       else this.details[i] = d;
@@ -238,6 +264,7 @@ export class CodeHost {
       reached,
       startAt: async (t) => ({ ...(await this.startAt(t)), hash: firmwareHash(run.job.hex) }),
       simRun: (p) => this.env.simRun(p, actor),
+      check, signal,
       update: put,
     });
     put(d);
@@ -259,6 +286,9 @@ export class CodeHost {
     const old = existsSync(dir) ? readCode(dir) : undefined;
     if (old && p.baseHash !== undefined && p.baseHash !== sourceHashOf(sourcesOf(dir))) throw new Error(`${p.program} was changed since you read it: read it again, then write`);
     if (!old && p.baseHash) throw new Error(`There is no program ${p.program} any more`);
+    // Written whole, over what may be someone else's work: only by one who read what is there.
+    const over = Object.keys(files).filter((f) => existsSync(join(dir, f)) && readSource(dir, f) !== files[f]);
+    if (over.length && p.baseHash === undefined) throw new Error(`${over.join(", ")} ${over.length === 1 ? "is" : "are"} in ${p.program} already: read it first, then write with the hash it was read at (baseHash, the program's sourceHash)`);
     const main = p.main ?? old?.main ?? Object.keys(files).find((f) => /\.ino$/i.test(f)) ?? `${p.program}.ino`;
     if (!old && !(main in files)) files[main] = NEW_SKETCH;
     if (old && !(main in files) && !sourceFiles(dir).includes(main)) throw new Error(`${main} isn't in the program`);
@@ -272,11 +302,13 @@ export class CodeHost {
       else delete code.summary;
     }
     writeCode(dir, code);
+    const sourceHash = sourceHashOf(sourcesOf(dir)), why = p.why?.trim().slice(0, 1000);
+    logCode(dir, { by: actor, what: "write", ...(why ? { why } : {}), ...(Object.keys(files).length ? { files: Object.keys(files) } : {}), sourceHash });
     this.changed(p.program);
     return this.program(p.program);
   }
 
-  private async build(name: string, actor: Actor): Promise<CodeProgram> {
+  private async build(name: string, actor: Actor, why?: string): Promise<CodeProgram> {
     const { dir } = this.dirOf(name);
     const cell = this.env.cell();
     const same = () => {
@@ -314,6 +346,8 @@ export class CodeHost {
       // Read again: the title or summary may have been written meanwhile.
       const code = readCode(dir);
       writeCode(dir, { ...code, ...(board && !code.part ? { part: board.symbol } : {}), build: built.build });
+      const reason = why?.trim().slice(0, 1000);
+      logCode(dir, { by: actor, what: "build", ...(reason ? { why: reason } : {}), sourceHash: built.build.sourceHash, ok: built.build.ok });
       if (built.hex && board) this.putOn(board, `${name}.hex`, built.hex, actor);
       this.changed(name);
       return this.program(name);

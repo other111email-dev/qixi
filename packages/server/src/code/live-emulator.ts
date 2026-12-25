@@ -32,8 +32,9 @@ const DELAY_TURN = 400;
 class QuickSide implements Circuit {
   readonly start = 0;
   readonly quick: QuickCircuit;
-  /** Seconds each pin has been driven high. */
+  /** Seconds each pin has been driven high, and low. */
   readonly up: Float64Array;
+  readonly down: Float64Array;
   private readonly wired: number[];
   readonly inputs: Uint8Array;
   onRise?: (pin: number) => void;
@@ -41,6 +42,7 @@ class QuickSide implements Circuit {
     this.quick = quick;
     this.wired = wired;
     this.up = new Float64Array(wired.length);
+    this.down = new Float64Array(wired.length);
     this.inputs = new Uint8Array(2 * wired.length);
     this.look();
   }
@@ -54,13 +56,14 @@ class QuickSide implements Circuit {
     return inputs;
   }
   advance(signals: Uint8Array, cycles: number): Uint8Array {
-    const { quick, wired, up } = this;
+    const { quick, wired, up, down } = this;
     const dt = cycles / FIRMWARE_CLOCK_HZ;
     for (let i = 0; i < wired.length; i++) {
       const p = wired[i]!, high = signals[3 * i] === 1;
       if (high && !quick.high[p]) this.onRise?.(p);
       quick.setPin(p, high, signals[3 * i + 1] === 1, signals[3 * i + 2] === 1);
       if (high) up[i]! += dt;
+      else if (signals[3 * i + 1] === 1) down[i]! += dt;
     }
     quick.advance(dt);
     return this.look();
@@ -76,6 +79,7 @@ export interface LiveSnapshot {
   cpu: { pc: number; nextInterrupt: number; maxInterrupt: number };
   emu: { inputs: Uint8Array; signals: Uint8Array; last: number; changed: boolean; tx: number; txFree: number; lines: number; open?: { t: number; bytes: number[] } | undefined; sent: number; baud?: number | undefined; statement: number; look: number; delayEnd: number; delayNext: number };
   up: Float64Array;
+  down: Float64Array;
   quick: QuickState;
 }
 
@@ -329,7 +333,7 @@ export class LiveEmulator extends FirmwareEmulator {
         open: this.open && { t: this.open.t, bytes: [...this.open.bytes] }, sent: this.sent, baud: this.baud, statement: this.statement, look: this.look, delayEnd: this.delayEnd, delayNext: this.delayNext,
         ...(this.sampling ? { sampling: this.sampling } : {}),
       } as LiveSnapshot["emu"],
-      up: this.side.up.slice(), quick: this.quick.save(),
+      up: this.side.up.slice(), down: this.side.down.slice(), quick: this.quick.save(),
     };
   }
 
@@ -366,6 +370,7 @@ export class LiveEmulator extends FirmwareEmulator {
     this.delayNext = e.delayNext;
     this.sampling = e.sampling;
     this.side.up.set(s.up);
+    this.side.down.set(s.down);
     this.quick.load(s.quick);
   }
 }

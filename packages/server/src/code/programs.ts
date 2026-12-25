@@ -2,10 +2,10 @@
  * A cell's programs on disk (D0528): `<cell>/views/code/<program>/` with code.json, the sources beside it and `build/`.
  * Names are plain (no folders, no "..") and nothing is read or written through a symbolic link, since a cell may come from someone else.
  */
-import { lstatSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { closeSync, constants, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { randomBytes } from "node:crypto";
 import { basename, dirname, join } from "node:path";
-import { CODE_DIR, CODE_FILE, CODE_TARGETS, type CodeJson, fnv1a64 } from "@zhinu/core";
+import { CODE_DIR, CODE_FILE, CODE_LOG_FILE, CODE_TARGETS, type CodeJson, type CodeLogEntry, fnv1a64 } from "@zhinu/core";
 import { simViewDir } from "../sim/view.ts";
 
 export const SOURCE_MAX = 512 * 1024;
@@ -121,4 +121,42 @@ export const writeCode = (dir: string, c: CodeJson): void => writeFileWhole(join
 export function readBuilt(dir: string, rel: string): Buffer | undefined {
   const p = join(dir, rel);
   return isReal(join(dir, "build"), "dir") && isReal(p, "file") && lstatSync(p).size < 32 << 20 ? readFileSync(p) : undefined;
+}
+
+/** Adds a line to the program's log. */
+export function logCode(dir: string, e: Omit<CodeLogEntry, "schemaVersion" | "at">): void {
+  const p = join(dir, CODE_LOG_FILE);
+  notLinked(dir, p);
+  const f = openSync(p, constants.O_WRONLY | constants.O_APPEND | constants.O_CREAT | (constants.O_NOFOLLOW ?? 0), 0o644);
+  try {
+    writeFileSync(f, `${JSON.stringify({ schemaVersion: 1, at: new Date().toISOString(), ...e } satisfies CodeLogEntry)}\n`);
+  } finally {
+    closeSync(f);
+  }
+}
+
+/** The end of the log is enough for the last write and build. */
+const LOG_TAIL = 64 * 1024;
+export function lastLogged(dir: string): { written?: CodeLogEntry; built?: CodeLogEntry } {
+  const p = join(dir, CODE_LOG_FILE);
+  if (!isReal(p, "file")) return {};
+  const { size } = lstatSync(p), text = Buffer.alloc(Math.min(size, LOG_TAIL)), f = openSync(p, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0));
+  try {
+    readSync(f, text, 0, text.length, size - text.length);
+  } finally {
+    closeSync(f);
+  }
+  const out: { written?: CodeLogEntry; built?: CodeLogEntry } = {};
+  for (const line of text.toString("utf8").split("\n").reverse()) {
+    if (out.written && out.built) break;
+    try {
+      const e = JSON.parse(line) as CodeLogEntry;
+      if (e?.schemaVersion !== 1 || typeof e.at !== "string" || typeof e.by !== "object" || !e.by) continue;
+      if (e.what === "write") out.written ??= e;
+      else if (e.what === "build") out.built ??= e;
+    } catch {
+      // The line the tail begins in, or one someone else broke.
+    }
+  }
+  return out;
 }

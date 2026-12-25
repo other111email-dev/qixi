@@ -108,6 +108,7 @@ export function LivePlot() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [names, spice, inView.map((d) => d.id).join()]);
   const unread = inView.map((d) => spice.get(d.dir!)).find((v) => typeof v === "string") as string | undefined;
+  const said = [...new Set(inView.flatMap((d) => d.notes ?? []))];
   const working = s?.detail.some((d) => d.state === "running");
   const [asking, setAsking] = useState(false);
   const look = (d: Pick<LiveDetail, "from" | "to">) => own({ min: d.from, max: d.to });
@@ -169,7 +170,7 @@ export function LivePlot() {
 
   const empty = !s;
   return (
-    <div className="wb plot-panel live-plot" ref={root} tabIndex={-1} data-own-keys onKeyDown={keys} data-live={s?.status ?? "none"}>
+    <div className="wb plot-panel live-plot" ref={root} tabIndex={-1} data-own-keys onKeyDown={keys} data-live={s?.status ?? "none"} data-x={s ? `${x.min} ${x.max}` : ""}>
       <div className="wb-bar plot-bar live-bar">
         <strong className="plot-title">{program?.code.title ?? "Live run"}{s ? <span className="muted plot-when"> live on {s.ref}</span> : null}</strong>
         {controls && <RunControls live={live} program={program?.name} disabled={program && program.buildState === "none" ? "Build the program first (Code window)" : undefined} />}
@@ -197,6 +198,7 @@ export function LivePlot() {
               })}
             </div>
             {unread && <div className="wb-message error" role="alert">Couldn't read the detailed run: {unread}</div>}
+            {said.length > 0 && <div className="wb-message" data-testid="live-spice-notes">In full SPICE here: {said.join(" ")}</div>}
             {!shown.length && <div className="wb-message">Nothing plotted. Pick a signal above.</div>}
             {shown.map((q, i) => {
               const quick = traces.get(q.name);

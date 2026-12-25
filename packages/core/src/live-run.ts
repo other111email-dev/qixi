@@ -28,6 +28,22 @@ export interface CodeJson {
   build?: CodeBuild;
 }
 
+/** Who did what to a program and why: a line each in `<program>/log.jsonl`, the newest last, never changed or taken away. */
+export const CODE_LOG_FILE = "log.jsonl";
+export interface CodeLogEntry {
+  schemaVersion: 1;
+  at: string;
+  by: Actor;
+  what: "write" | "build";
+  why?: string;
+  /** The source files written. */
+  files?: string[];
+  /** The sources after it, or the ones built. */
+  sourceHash: string;
+  /** A build's outcome. */
+  ok?: boolean;
+}
+
 export interface CodeProblem { file?: string; line?: number; text: string; severity: "error" | "warning" }
 
 export interface CodeBuild {
@@ -69,6 +85,9 @@ export interface CodeProgram {
   sourceHash: string;
   /** "none": never built; "old": the source changed since; "failed": the last build had errors. */
   buildState: "none" | "current" | "old" | "failed";
+  /** The last write of its sources and the last build (`log.jsonl`); none for a program made before there was a log. */
+  written?: CodeLogEntry;
+  built?: CodeLogEntry;
   pins: CodePin[];
 }
 
@@ -122,7 +141,7 @@ export interface LiveState {
   notes: string[];
 }
 
-export interface LiveDetail { id: string; from: number; to: number; state: "running" | "done" | "failed"; error?: string; /** The recorded run's folder, for the Plot. */ dir?: string }
+export interface LiveDetail { id: string; from: number; to: number; state: "running" | "done" | "failed"; error?: string; /** The recorded run's folder, for the Plot. */ dir?: string; /** What stood in for a part and what was left out, in plain words. */ notes?: string[] }
 
 export interface LiveTrace {
   name: string;
@@ -140,11 +159,11 @@ export type LiveDo =
 
 export interface CodeMethods {
   "code.list": { params: Record<string, never>; result: { programs: CodeProgram[]; /** Why nothing can be built here, if so. */ noBuild?: string } };
-  /** Make a program, or change its source, title, part or summary. `files` are written whole; hashes guard against overwriting. */
+  /** Make a program, or change its source, title, part or summary. `files` are written whole. Changing a file that is there needs `baseHash`, the `sourceHash` it was read at. */
   "code.write": { params: { program: string; title?: string; target?: CodeTarget; ref?: string; main?: string; files?: Record<string, string>; summary?: string; baseHash?: string; why?: string }; result: CodeProgram };
   "code.read": { params: { program: string; file: string }; result: { text: string } };
   /** Build with the person's own tools, put the .hex on the part (as `sim.firmware.set` does). */
-  "code.build": { params: { program: string }; result: CodeProgram };
+  "code.build": { params: { program: string; why?: string }; result: CodeProgram };
   /** Breakpoints of a program, all of a file at once; kept for the session. */
   "code.breaks": { params: { program: string; file?: string; lines?: number[] }; result: { breaks: Record<string, number[]> } };
   "live.start": { params: { program: string; /** Start paused at the first line of setup(). */ paused?: boolean }; result: LiveState };

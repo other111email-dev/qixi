@@ -19,7 +19,7 @@ import { projectForRow } from "../cell-table-host.ts";
 /** A sim deck's relative include, read from the sims folder (`../circuit.cir` is the design's circuit; Qixi Q0008 puts the two in different views). */
 const simInclude = (dir: string, p: string) => resolvePath(placeOf(dir, posix.normalize(`${SIMS_DIR}/${p.replace(/\\/g, "/")}`)));
 import {
-  type Actor, DIGITAL_FILE, spiceLogicalLines, startsControl, actorLabel, AUTO_STAND_IN_NOTE, dcSourcesIn, genericModelEntries, autoStandIn, genericModelFiles, buildRunDeck, buildSpice, netlistRefusal, checksPass, CIRCUIT_FILE, describeAnalysis, type Engine, fnv1a64, isUsable, LIBRARY_MODEL_FIELD, type Methods, modelForPart, modelPinChecksFor, modelPinCheckText, modelStatus, newSimText, type Project, reviewLevel, runFromDeck, SCRATCH_SIM, DECK_FILE, LOG_FILE, RAW_FILE, RESULTS_FILE, RUN_FILE, resultLineText, type RunRecordV2, simPaths, SIM_RUNS_DIR, SIM_CIRCUIT_INCLUDE, SIM_SETUP_FILE, type PointSettings, ITEM_FIELD, setFormLines, SIM_KEEP_RAW_DEFAULT,
+  type Actor, quickStandIns, type StandInAssignment, DIGITAL_FILE, spiceLogicalLines, startsControl, actorLabel, AUTO_STAND_IN_NOTE, dcSourcesIn, genericModelEntries, autoStandIn, genericModelFiles, buildRunDeck, buildSpice, netlistRefusal, checksPass, CIRCUIT_FILE, describeAnalysis, type Engine, fnv1a64, isUsable, LIBRARY_MODEL_FIELD, type Methods, modelForPart, modelPinChecksFor, modelPinCheckText, modelStatus, newSimText, type Project, reviewLevel, runFromDeck, SCRATCH_SIM, DECK_FILE, LOG_FILE, RAW_FILE, RESULTS_FILE, RUN_FILE, resultLineText, type RunRecordV2, simPaths, SIM_RUNS_DIR, SIM_CIRCUIT_INCLUDE, SIM_SETUP_FILE, type PointSettings, ITEM_FIELD, setFormLines, SIM_KEEP_RAW_DEFAULT,
   plainRelativePath, includePathOf, SIMS_DIR, SimAnalysis, simFieldsOf, simFilePath, simFileRisks, simForm, type SimModelEntry, type SimModelInfo, SimModelWrite, type SimPartInfo, type SimRun, SimStep, simTextHash, type SpiceNetlist, STAND_IN_NOTE_FIELD, standInById, standInOfFields, standInParams, standIns as STAND_INS, suggestStandIns, type SymbolInstance,
 } from "@zhinu/core";
 import { cleanRuns, listRuns, outOfDate, removeRun, writeCircuit } from "./files.ts";
@@ -33,7 +33,7 @@ import { asked } from "../access/limits.ts";
 import { withJobSlot } from "./slots.ts";
 import { defaultSymbolDir } from "../library.ts";
 import { FIRMWARE_TIMEOUT_MS, finishFirmware, firmwareDeckOptions, readHex, refuseTooMany, speedLine, startFirmware } from "./firmware.ts";
-import { shiftTime, STRETCH, type Stretch, stretchCircuit } from "./stretch.ts";
+import { shiftTime, stopWith, STRETCH, type Stretch, stretchCircuit } from "./stretch.ts";
 import { firmwareHandlers, partFirmware } from "./firmware-handlers.ts";
 import { clearVerilog, type CompiledVerilog, compileVerilog, findIcarus, findIvlng, type Icarus, problemText, readVerilogSources, startVerilog, VERILOG_RESULT_BYTES, VERILOG_TIMEOUT_MS, verilogFinished, verilogLevels, verilogProblem, verilogRunBox, type VerilogSources, VerilogYes } from "./verilog.ts";
 import { partVerilog, verilogHandlers } from "./verilog-handlers.ts";
@@ -276,12 +276,12 @@ export function simHandlers(host: SimHost): Handlers {
   };
   /** A config's model choices (Q0021) as g8's per-part `entries` (designator → entry id): they win over a part's field. */
   const entriesOf = (uses: readonly ConfigUse[] | undefined) => Object.fromEntries((uses ?? []).filter((u) => u.entry).map((u) => [u.ref, u.entry!]));
-  const netlistOf = (fresh = false, without: string[] = [], projectIn?: Project, entriesIn?: Record<string, string>, config?: string, dcSources?: Record<string, { volts: number; source: string }>, fill?: Pick<SlotFill, "entries" | "models">): SpiceNetlist => {
+  const netlistOf = (fresh = false, without: string[] = [], projectIn?: Project, entriesIn?: Record<string, string>, config?: string, dcSources?: Record<string, { volts: number; source: string }>, fill?: Pick<SlotFill, "entries" | "models">, /** Stand-ins for this netlist alone, by symbol (a stretch of a live run, D0530). */ standIns?: Record<string, StandInAssignment>): SpiceNetlist => {
     const live = host.engine().state;
     // The config (Q0021): unfitted parts out, changed values, and each part's model by the config's rule.
     const cfg = projectIn ? {} : simConfig(config);
     const key = `${cfg.name ?? ""}\n${cfg.table ?? ""}`;
-    if (!projectIn && !fresh && !without.length && !dcSources && !fill && cache?.state === live && cache.key === key) return cache.netlist;
+    if (!projectIn && !fresh && !without.length && !dcSources && !fill && !standIns && cache?.state === live && cache.key === key) return cache.netlist;
     // The generic library's logic entries (D0510) live in code, beside the knowledge base's own; a bench's slot fill's (Q0045).
     const all = [...loadModels(host.workspace?.()), ...genericModelEntries(), ...(fill?.models ?? [])].filter((m) => !without.includes(m.doc.id));
     let project = projectIn ?? live;
@@ -307,6 +307,7 @@ export function simHandlers(host: SimHost): Handlers {
       // A bench's slot (Q0045) wins over the config's choice for its designators.
       ...((e) => (Object.keys(e).length ? { entries: e } : {}))({ ...(entries ?? {}), ...(fill?.entries ?? {}) }),
       ...(dcSources ? { dcSources } : {}),
+      ...(standIns ? { standIns } : {}),
       // Firmware (D0526): the open cell's own .hex files. A placed cell's schematic (projectIn) runs without.
       ...(projectIn ? {} : { readFirmware: (name: string) => ((d) => (d ? readHex(simViewDir(d), name) : undefined))(host.designFolder?.()) }),
       // Verilog (D0527): the same, with the hash a person's yes is for.
@@ -316,7 +317,7 @@ export function simHandlers(host: SimHost): Handlers {
         return typeof s === "string" ? s : { text: s.files[0]!.text, hash: s.hash };
       } }),
     });
-    if (!without.length && !projectIn && !dcSources && !fill) cache = { state: live, key, netlist };
+    if (!without.length && !projectIn && !dcSources && !fill && !standIns) cache = { state: live, key, netlist };
     return netlist;
   };
   const ws = () => host.workspace?.();
@@ -372,7 +373,7 @@ export function simHandlers(host: SimHost): Handlers {
    * knowledge base refuse it; ngspice must be there. Then `beforeChange` (a sim file's write), stand-ins for parts with
    * no model (one undoable edit), Verilog-A models compiled, circuit.cir written.
    */
-  const prepareRun = async (actor: Actor, tests: TestToRun[], opts: { standIns: boolean; beforeChange?: () => void; bindings?: SetupBinding[]; config?: string; fill?: SlotFill }) => {
+  const prepareRun = async (actor: Actor, tests: TestToRun[], opts: { standIns: boolean; beforeChange?: () => void; bindings?: SetupBinding[]; config?: string; fill?: SlotFill; stretch?: Stretch }) => {
     const e = host.engine();
     const dir = simDir();
     const human = actor.kind === "human" && (host.ownersCall?.() ?? true);
@@ -436,6 +437,10 @@ export function simHandlers(host: SimHost): Handlers {
         }
       }
     }
+    // A stretch of a live run changes nothing on the schematic: the quick circuit's own stand-ins, for this run alone.
+    const assumed = opts.stretch?.quick ? quickStandIns(netlist.missing, opts.stretch.quick) : undefined;
+    if (assumed && Object.keys(assumed.standIns).length) netlist = netlistOf(true, va.failed.map((f) => f.id), undefined, undefined, opts.config, hasDc ? dcSources : undefined, opts.fill, assumed.standIns);
+    opts.stretch?.notes?.push(...(assumed?.notes ?? []), ...netlist.missing.map((m) => `${m.ref} is left out: ${m.why}.`));
     // A testbench's devices (Q0016): each bound cell's schematic as a subcircuit after the testbench's own circuit, made
     // now so the run simulates the device as it is; written beside circuit.cir for people (derived/devices.cir).
     const bindings = opts.bindings ?? currentBindings();
@@ -457,7 +462,7 @@ export function simHandlers(host: SimHost): Handlers {
       const used = netlist.partModels.find((u) => u.ref.toUpperCase() === r.toUpperCase());
       if (!used || (used as { id?: string }).id !== opts.fill.record.model) throw new Error(`The slot's part ${r} didn't take ${opts.fill.record.cell}'s model (${used ? `it uses ${used.source}${used.why ? `: ${used.why}` : ""}` : "it isn't on the schematic"}). ${used?.source === "kicad-fields" ? "Its KiCad Sim.* fields win: remove them so the slot can take each part's model." : ""}`.trim());
     }
-    const own = opts.config || opts.fill ? { path: CIRCUIT_FILE, hash: fnv1a64(netlist.circuit), changed: false } : writeCircuit(dir, netlist.circuit);
+    const own = opts.config || opts.fill || opts.stretch ? { path: CIRCUIT_FILE, hash: fnv1a64(netlist.circuit), changed: false } : writeCircuit(dir, netlist.circuit);
     const circuitText = devices.length ? `${netlist.circuit.replace(/\n\.end\s*$/i, "").trimEnd()}\n${extra}\n.end\n` : netlist.circuit;
     const circuit = devices.length ? { ...own, hash: fnv1a64(circuitText) } : own;
     const elementName = (ref: string) => netlist.elements.find((x) => x.ref.toUpperCase() === ref.toUpperCase() || x.name.toUpperCase() === ref.toUpperCase() || `${x.ref}${x.unit ?? ""}`.toUpperCase() === ref.toUpperCase())?.name;
@@ -724,6 +729,7 @@ export function simHandlers(host: SimHost): Handlers {
       // 2.–4. Safety, ngspice, then the design's changes (the file's lines, stand-ins) and the netlist.
       const prep = await prepareRun(client.actor, [{ name, text, author, approved }], {
         standIns: record !== false,
+        ...(stretch ? { stretch } : {}),
         beforeChange: () => {
           if (write) e.dispatch(client.actor, { type: "sim.file.write", args: { name, text: write.text } }, { why: write.why });
         },
@@ -738,7 +744,7 @@ export function simHandlers(host: SimHost): Handlers {
       mkdirSync(join(view, pointRel), { recursive: true });
       let r: Awaited<ReturnType<typeof runTest>>;
       try {
-        const run = () => runTest(prep, client.actor, { name, text: [text, ...(put?.lines ?? [])].join("\n") }, join(view, pointRel), { ...(saveAll ? { saveAll } : {}), ...(stretch && put ? { stretch, point: { params: [], alters: put.alters } } : {}), label: stretch ? "simulate a stretch of the live run in detail" : `simulate ${name}` });
+        const run = () => (stretch?.signal?.throwIfAborted(), stretch?.check?.(), runTest(prep, client.actor, { name, text: [text, ...(put?.lines ?? [])].join("\n") }, join(view, pointRel), { ...(saveAll ? { saveAll } : {}), ...(stretch && put ? { stretch, point: { params: [], alters: put.alters }, onStart: (id: string) => stopWith(stretch.signal, id) } : {}), label: stretch ? "simulate a stretch of the live run in detail" : `simulate ${name}` }));
         r = await (ended ? withJobSlot(run) : run());
       } catch (err) {
         rmSync(join(view, runRel), { recursive: true, force: true });

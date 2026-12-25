@@ -2,7 +2,7 @@
  * Agent tools for a cell's programs and the live run (D0528): the same methods the Code view, the Plot and Niulang's
  * wired-up view use. There is one run a session, so what an agent pauses or turns, the person sees pause and turn.
  */
-import { type CodeProgram, formatSi, type LiveState, type LiveTrace } from "@zhinu/core";
+import { type CodeLogEntry, type CodeProgram, formatSi, type LiveState, type LiveTrace } from "@zhinu/core";
 import { z } from "zod";
 import type { ToolContext, ToolDef } from "./tools.ts";
 
@@ -15,9 +15,13 @@ const tool = <S extends z.ZodRawShape>(name: string, description: string, shape:
 
 const BUILT = { none: "not built yet", current: "built", old: "the source changed since the last build", failed: "the last build failed" };
 
+const logged = (e: CodeLogEntry) => `by ${e.by.kind === "agent" ? e.by.model : e.by.id}, ${e.at.slice(0, 16).replace("T", " ")} UTC${e.why ? `: ${e.why}` : ""}`;
+
 export function programText(p: CodeProgram): string {
   const c = p.code, b = c.build;
   const out = [`${p.name}: "${c.title}", for ${p.ref ?? "no Arduino Uno in this schematic"}, files ${p.files.join(", ") || "none"} (main ${c.main}), ${BUILT[p.buildState]}. sourceHash ${p.sourceHash}`];
+  if (p.written) out.push(`Last written ${logged(p.written)}`);
+  if (p.built) out.push(`Last built ${logged(p.built)}`);
   if (c.summary) out.push(`Summary (${c.summary.by.kind === "agent" ? c.summary.by.model : c.summary.by.id}, ${c.summary.at.slice(0, 10)}${c.summary.sourceHash === p.sourceHash ? "" : "; the source changed since"}): ${c.summary.text}`);
   else out.push("No summary yet: write one with program_write once you have read the source.");
   if (b?.problems.length) out.push(...b.problems.slice(0, 30).map((x) => `  ${x.severity}${x.file ? ` ${x.file}:${x.line}` : ""}: ${x.text}`));
@@ -65,7 +69,7 @@ export const CODE_TOOLS: ToolDef[] = [
   ),
   tool(
     "program_write",
-    "Make a program for the cell's Arduino Uno, or change one: source files written whole, its title, the part it runs on, or its summary (what it does, in a few plain sentences for a person who won't read the code; write it from the source, not from its name). Give `base_hash` (sourceHash from program_list) when changing sources, so someone else's change isn't lost. The Arduino core is there; libraries (Wire, Servo, …) aren't yet. Build it next with program_build.",
+    "Make a program for the cell's Arduino Uno, or change one: source files written whole, its title, the part it runs on, or its summary (what it does, in a few plain sentences for a person who won't read the code; write it from the source, not from its name). Changing a file that is there needs `base_hash`, the sourceHash program_list gave when you read it, so someone else's change isn't lost; say `why`, it is kept with the program. The Arduino core is there; libraries (Wire, Servo, …) aren't yet. Build it next with program_build.",
     {
       program: z.string().describe('Its short name, e.g. "knob-dimmer" (letters, digits, "-")'),
       files: z.record(z.string(), z.string()).optional().describe('Name → whole text, e.g. {"knob-dimmer.ino": "…"}; the main .ino, and .h, .c, .cpp beside it'),
@@ -83,8 +87,8 @@ export const CODE_TOOLS: ToolDef[] = [
   tool(
     "program_build",
     "Compile a program with the Arduino core on this computer, and put the result on its part, for the live run and for simulate. Errors come with file and line.",
-    { program: z.string() },
-    async (a, ctx) => programText(await ctx.call("code.build", { program: a.program })),
+    { program: z.string(), why: z.string().optional() },
+    async (a, ctx) => programText(await ctx.call("code.build", { program: a.program, ...(a.why ? { why: a.why } : {}) })),
   ),
   tool(
     "live_run",

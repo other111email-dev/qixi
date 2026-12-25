@@ -15,7 +15,7 @@ import { FIRMWARE_FIELD, type FirmwarePins, firmwarePins, FW_PIN_MAX_A, FW_R_HIG
 import type { LibSymbol, Project, SymbolInstance } from "./model.ts";
 import { spiceToNumber } from "./sim.ts";
 import { suggestStandIns } from "./sim-standins.ts";
-import { buildSpice, type SpiceElement, type SpiceOptions } from "./spice.ts";
+import { buildSpice, type MissingModel, type SpiceElement, type SpiceOptions } from "./spice.ts";
 
 export type QuickPart =
   | { kind: "R"; ref: string; a: string; b: string; ohms: number }
@@ -24,7 +24,8 @@ export type QuickPart =
   | { kind: "V"; ref: string; a: string; b: string; volts: number }
   /** `a` is pin 1, `b` pin 3, `w` the wiper; position 0 is at pin 1. */
   | { kind: "pot"; ref: string; a: string; w: string; b: string; ohms: number; position: number }
-  | { kind: "button"; ref: string; a: string; b: string; pressed: boolean };
+  /** `closed`: a push-to-open one, which conducts until it is pressed. */
+  | { kind: "button"; ref: string; a: string; b: string; pressed: boolean; closed?: true };
 
 export interface QuickPin { name: string; port: "b" | "c" | "d"; bit: number; net?: string }
 
@@ -40,6 +41,34 @@ export interface QuickNetlist {
   /** Every net with more than one pin on it, for traces and names. */
   nets: string[];
   notes: string[];
+  /** The schematic it was read from (debug-sim.ts `designHash`): parts, values and wiring, also of what is left out here. */
+  design?: string;
+}
+
+/** Is it still the same circuit? What is said about it doesn't count. */
+export const sameCircuit = (a: QuickNetlist, b: QuickNetlist): boolean => JSON.stringify({ ...a, notes: [] }) === JSON.stringify({ ...b, notes: [] });
+
+/**
+ * A push button or reed switch that is closed until it is worked. KiCad 9's Switch library: SW_Push_Open and its Dual ones
+ * ("push-to-open", keywords "normally-closed") and SW_Reed_Opener ("default-closed"); a symbol of one's own by the same words.
+ */
+const closedAtRest = (libId: string, lib: LibSymbol | undefined): boolean =>
+  /_open(er)?(_|$)/i.test(libId) || /push-to-open|normally[- ]closed|default-closed/i.test(`${lib?.fields["Description"] ?? ""} ${lib?.fields["ki_keywords"] ?? ""}`);
+
+/** The generic LED or diode for a part with no model, here and in a stretch of the same run in full SPICE. */
+const genericDiode = (m: Pick<MissingModel, "ref" | "libId" | "value">) => suggestStandIns(m.ref, m.libId, m.value, 2).find((x) => x === "led" || x === "diode");
+
+/** For full SPICE of a quick circuit: its own stand-ins for parts with no model there, by symbol, and what to say about them. */
+export function quickStandIns(missing: readonly MissingModel[], quick: QuickNetlist): { standIns: NonNullable<SpiceOptions["standIns"]>; notes: string[] } {
+  const standIns: NonNullable<SpiceOptions["standIns"]> = {}, notes: string[] = [];
+  for (const m of missing) {
+    const p = quick.parts.find((x) => x.ref === m.ref);
+    const id = p?.kind === "pot" ? "pot" : p?.kind === "button" ? "switch" : p?.kind === "D" ? genericDiode(m) : undefined;
+    if (!p || !id) continue;
+    standIns[m.symbolId] = { uuid: m.symbolId, symbolId: m.symbolId, standIn: id, params: p.kind === "pot" ? { r: String(p.ohms) } : {}, pins: {} };
+    notes.push(`${m.ref} has no SPICE model: ${{ pot: "two plain resistors stand", switch: "a plain resistor, 10 mΩ or 1 GΩ, stands", led: "the same generic LED as in the quick run stands", diode: "the same generic diode as in the quick run stands" }[id]} in for it.`);
+  }
+  return { standIns, notes };
 }
 
 /** What a net is called to a person: without the root sheet's "/". */
@@ -115,7 +144,7 @@ export function quickNetlist(project: Project, symbol: string, opts: Pick<SpiceO
   let sp = buildSpice(project, { ...opts }, nl);
   const assumed: NonNullable<SpiceOptions["standIns"]> = {};
   for (const m of sp.missing) {
-    const id = suggestStandIns(m.ref, m.libId, m.value, 2).find((x) => x === "led" || x === "diode");
+    const id = genericDiode(m);
     if (!id) continue;
     assumed[m.symbolId] = { uuid: m.symbolId, symbolId: m.symbolId, standIn: id, params: {}, pins: {} };
     notes.push(id === "led" ? `${m.ref} has no model: a generic LED (2 V at 10 mA) stands in for it.` : `${m.ref} has no model: a generic silicon diode stands in for it.`);
@@ -144,7 +173,9 @@ export function quickNetlist(project: Project, symbol: string, opts: Pick<SpiceO
     }
     if (/^switch:|sw_push|sw_spst|push.?button/i.test(name) && new Set(nets).size === 2) {
       const [a, b] = [...new Set(nets)] as [string, string];
-      parts.push({ kind: "button", ref: p.ref, a, b, pressed: false });
+      const closed = closedAtRest(p.sym.libId, p.lib);
+      parts.push({ kind: "button", ref: p.ref, a, b, pressed: false, ...(closed ? { closed } : {}) });
+      if (closed) notes.push(`${p.ref} is a push-to-open button: it is closed until it is pressed.`);
       continue;
     }
     const els = byRef.get(p.ref) ?? [];
@@ -180,6 +211,14 @@ export function quickNetlist(project: Project, symbol: string, opts: Pick<SpiceO
     notes.push(`${p.ref} (${p.sym.fields["Value"] || p.sym.libId}) is left out: the quick circuit has no model for it. Its pins are open here.`);
   }
 
+  // A supply between two nets that are held already can't change either: said, since a real one would fight what holds them.
+  for (const p of parts) {
+    if (p.kind !== "V") continue;
+    const a = fixed[p.a], b = fixed[p.b];
+    if (a === undefined || b === undefined || Math.abs(a - b - p.volts) < 1e-9) continue;
+    notes.push(`${p.ref} (${p.volts} V) does nothing here: it is between ${p.a}, which is held at ${a} V, and ${p.b}, at ${b} V. On a real board the two would work against each other and could damage it.`);
+  }
+
   const roles: QuickPin[] = [];
   for (const port of ["d", "b", "c"] as const) for (let bit = 0; bit < 8; bit++) {
     const role = `p${port}${bit}`;
@@ -195,7 +234,7 @@ export function quickNetlist(project: Project, symbol: string, opts: Pick<SpiceO
     // A supply by its name with nothing making it: said, since every part on it would sit at 0 V.
     if (/^[+-]\d+(\.\d+)?v/i.test(n) && !parts.some((p) => p.kind === "V" && (p.a === n || p.b === n))) notes.push(`${n} has no source in the quick circuit: it floats.`);
   }
-  return { ref: board.ref, symbol, fixed, parts, pins: roles, nets, notes };
+  return { ref: board.ref, symbol, fixed, parts, pins: roles, nets, notes, design: sp.designHash };
 }
 
 /** "10k", "4k7", "1M" as a schematic writes them → SPICE's own (M is mega on a schematic, milli in SPICE). */
@@ -227,7 +266,8 @@ export interface QuickState {
   positions: Float64Array;
   int: Float64Array;
   intD: Float64Array;
-  intPin: Float64Array;
+  intHigh: Float64Array;
+  intLow: Float64Array;
   settled: boolean;
 }
 
@@ -242,12 +282,13 @@ export class QuickCircuit {
   high: Uint8Array;
   low: Uint8Array;
   pull: Uint8Array;
-  /** Time integrals: volts by node, diode amps, pin amps (size, whichever way). */
+  /** Time integrals: volts by node, diode amps, and pin amps (size, whichever way) while the pin is high and while it is low. */
   int: Float64Array;
   intD: Float64Array;
-  intPin: Float64Array;
+  intHigh: Float64Array;
+  intLow: Float64Array;
   readonly diodes: Extract<QuickPart, { kind: "D" }>[];
-  /** Called after each step with the time and `v`. */
+  /** Called after each step with the time and `v`, and when something changes after a quiet stretch (which has no steps). */
   onPoint?: (t: number, v: Float64Array) => void;
   /** Steps taken, for tests and speed. */
   steps = 0;
@@ -292,7 +333,8 @@ export class QuickCircuit {
     this.low = new Uint8Array(P);
     this.pull = new Uint8Array(P);
     this.int = new Float64Array(N);
-    this.intPin = new Float64Array(P);
+    this.intHigh = new Float64Array(P);
+    this.intLow = new Float64Array(P);
     this.caps = net.parts.flatMap((p) => (p.kind === "C" ? [{ a: at.get(p.a)!, b: at.get(p.b)!, c: p.farads }] : []));
     this.diodes = net.parts.filter((p) => p.kind === "D");
     this.dn = this.diodes.map((p) => ({ a: at.get(p.a)!, b: at.get(p.b)!, is: p.is, nvt: p.n * TEMP_VT, rs: p.rs }));
@@ -335,6 +377,8 @@ export class QuickCircuit {
   }
 
   private changed(): void {
+    // Nothing was reported while it stood still: the held voltages at this very moment, so the edge that comes is an edge.
+    if (this.settled) this.onPoint?.(this.t, this.v);
     this.dirty = true;
     this.settled = false;
     this.h = H_FIRST;
@@ -404,7 +448,7 @@ export class QuickCircuit {
       const d = this.dn[i]!;
       this.intD[i]! += (h * (this.diode(i, a[d.a]! - a[d.b]!) + this.diode(i, b[d.a]! - b[d.b]!))) / 2;
     }
-    for (let i = 0; i < this.intPin.length; i++) if (this.pinNode[i]! >= 0 && (this.high[i] || this.low[i])) this.intPin[i]! += h * Math.abs(this.pinAmps(i));
+    for (let i = 0; i < this.pinNode.length; i++) if (this.pinNode[i]! >= 0 && (this.high[i] || this.low[i])) (this.high[i] ? this.intHigh : this.intLow)[i]! += h * Math.abs(this.pinAmps(i));
   }
 
   private assemble(): void {
@@ -445,7 +489,7 @@ export class QuickCircuit {
         const x = this.positions[w++]!;
         g(node(p.a), node(p.w), 1 / Math.max(p.ohms * x, 1));
         g(node(p.w), node(p.b), 1 / Math.max(p.ohms * (1 - x), 1));
-      } else if (p.kind === "button" && this.positions[w++]! >= 0.5) g(node(p.a), node(p.b), G_CLOSED);
+      } else if (p.kind === "button" && (this.positions[w++]! >= 0.5) !== !!p.closed) g(node(p.a), node(p.b), G_CLOSED);
     }
     for (let i = 0; i < this.pinNode.length; i++) {
       const n = this.pinNode[i]!;
@@ -572,7 +616,7 @@ export class QuickCircuit {
   // ---- Going back ----
 
   save(): QuickState {
-    return { t: this.t, v: this.v.slice(), high: this.high.slice(), low: this.low.slice(), pull: this.pull.slice(), h: this.h, positions: this.positions.slice(), int: this.int.slice(), intD: this.intD.slice(), intPin: this.intPin.slice(), settled: this.settled };
+    return { t: this.t, v: this.v.slice(), high: this.high.slice(), low: this.low.slice(), pull: this.pull.slice(), h: this.h, positions: this.positions.slice(), int: this.int.slice(), intD: this.intD.slice(), intHigh: this.intHigh.slice(), intLow: this.intLow.slice(), settled: this.settled };
   }
   load(s: QuickState): void {
     this.t = s.t;
@@ -584,7 +628,8 @@ export class QuickCircuit {
     this.positions.set(s.positions);
     this.int.set(s.int);
     this.intD.set(s.intD);
-    this.intPin.set(s.intPin);
+    this.intHigh.set(s.intHigh);
+    this.intLow.set(s.intLow);
     this.settled = s.settled;
     this.dirty = true;
   }

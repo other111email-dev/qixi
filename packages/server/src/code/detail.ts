@@ -20,6 +20,10 @@ export interface DetailHost {
   startAt(from: number): Promise<DetailStart>;
   /** The session's own `sim.run`, called in this process. */
   simRun(params: { text: string; record: false; why: string }): Promise<{ run: { dir?: string; error?: string } }>;
+  /** Throws when the open schematic isn't the live run's any more. */
+  check?(): void;
+  /** Ends the simulation: the live run went, or a change made this stretch of it one that never was. */
+  signal?: AbortSignal;
   /** Tell everyone: into `LiveState.detail`, by id. */
   update(d: LiveDetail): void;
 }
@@ -39,11 +43,12 @@ export function runDetail(from: number, to: number, host: DetailHost): LiveDetai
       d = { ...d, from: start };
       const moved = changed.find((t) => t > start && t < to);
       if (moved !== undefined) throw new Error(`a knob or button was worked at ${moved.toFixed(4)} s, inside this stretch, and full SPICE can't follow that yet. Take a stretch before or after it.`);
-      const stretch: Stretch = { from: start, starts: { [host.ref]: { cycles, hash, quickNet, works, ...(delay ? { delay } : {}) } }, nets, inputs: turned };
+      const stretch: Stretch = { from: start, starts: { [host.ref]: { cycles, hash, quickNet, works, ...(delay ? { delay } : {}) } }, nets, inputs: turned, quick: quickNet, notes: [], ...(host.check ? { check: () => host.check!() } : {}), ...(host.signal ? { signal: host.signal } : {}) };
+      host.check?.();
       const length = to - start;
       const r = await host.simRun({ text: `.tran ${(length / 1000).toExponential(3)} ${length.toExponential(6)}`, record: false, why: `the live run from ${start.toFixed(4)} to ${to.toFixed(4)} s in full SPICE`, [STRETCH]: stretch } as never);
       if (r.run.error || !r.run.dir) throw new Error(r.run.error ?? "the simulation gave no results");
-      host.update({ ...d, state: "done", dir: r.run.dir });
+      host.update({ ...d, state: "done", dir: r.run.dir, ...(stretch.notes!.length ? { notes: stretch.notes! } : {}) });
     } catch (e) {
       host.update({ ...d, state: "failed", error: (e as Error).message });
     }
