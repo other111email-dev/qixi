@@ -73,6 +73,7 @@ export const usage = `usage: pnpm niulang <command> <kb> …
   clash     <kb> <assembly> [--sweep <mate> <from>..<to>[:<steps>]] [--tolerance <mm>]
                                                  where bodies overlap (touching is not a clash); over a driven mate too (Niulang D0090)
   strength  <kb> <part> [--body <id>] [--run]     its strength simulation: setup and last answer; --run solves it first (Niulang 0251)
+  motion    <kb> <assembly> [--run]               how it moves by itself: setup and last answer; --run moves it first (Niulang 0258)
   clash tolerance <kb> <assembly> [<mm>]         read or set the assembly's clash tolerance
   flat      <kb> <item> [--out path] [--no-write]  a sheet metal part's flat pattern (add-on sheet-metal, Niulang D0186):
                                                  size, bends, and its DXF written to <cell>/views/3d/derived/exports/<cell>-flat.dxf
@@ -364,6 +365,17 @@ export async function main(argv: string[]): Promise<number> {
           const now = await h["strength.get"](at);
           if (now.job && now.job.state === "running" && now.job.text !== r.job.text) process.stderr.write(`${now.job.text}\n`);
           r = now;
+        }
+        out(r, r.text);
+        return r.job?.state === "failed" ? 1 : 0;
+      }
+      case "motion": {
+        // motion <kb> <assembly> [--run]: what moves, what is set, the last answer; --run moves it first and waits (Niulang 0258)
+        const at = { item: args[0] ?? "" };
+        let r = flags.run ? await h["motion.run"]({ ...at, by: needBy() }) : await h["motion.get"](at);
+        while (r.job?.state === "running") {
+          await new Promise((ok) => setTimeout(ok, 300));
+          r = await h["motion.get"](at);
         }
         out(r, r.text);
         return r.job?.state === "failed" ? 1 : 0;

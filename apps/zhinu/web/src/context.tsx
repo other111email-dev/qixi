@@ -9,7 +9,7 @@ import { cellRows } from "./cell-rows.ts";
 import { darkTheme, lightTheme, type Theme } from "@zhinu/render";
 import { createContext, type ReactNode, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { signalOutcome } from "@qixi/workbench/companion";
-import { type FileEntry, KB_ROOT_NAME, kbRootDetail } from "@qixi/workbench";
+import { type FileEntry, KB_ROOT_NAME, kbRootDetail, useWalkthroughKeys } from "@qixi/workbench";
 import { cellLoaded, type DesignSource, useDesignSource } from "./live.ts";
 import { countPageMade } from "./cell-loaded.ts";
 import { type OverlayColors, overlayColors } from "./overlays.ts";
@@ -458,21 +458,13 @@ export function ZhinuProvider({ children, openFile }: { children: ReactNode; ope
   useEffect(() => {
     const c = src.client;
     if (!c) return;
-    return c.on("play", ({ walkthrough, step }) => {
+    return c.on("play", ({ walkthrough, step, item }) => {
+      if (item) return; // an assembly's, for a Niulang window (Niulang 0260)
       if (document.visibilityState === "visible") setPlaying({ id: walkthrough, step });
       else toast("An agent made a walkthrough for you: /play in the chat (or right-click the schematic) to watch it.");
     });
   }, [src.client]);
-  // Esc stops a walkthrough (D0193), wherever the focus is: often still in the chat box it was asked for in.
-  // Captured first: the schematic's own Esc (clear the selection) would otherwise take the key.
-  useEffect(() => {
-    if (!playing) return;
-    const key = (e: KeyboardEvent) => {
-      if (e.key === "Escape") setPlaying(undefined);
-    };
-    window.addEventListener("keydown", key, true);
-    return () => window.removeEventListener("keydown", key, true);
-  }, [!!playing]);
+  useWalkthroughKeys(!!playing, { stop: () => setPlaying(undefined) }); // Esc stops it (D0193)
   const setPrefs = useCallback(
     (patch: Prefs) => {
       // The dock layout is a patch per cell (D0520): merged here as the server merges it, so the other cells' stay.

@@ -1,0 +1,142 @@
+/**
+ * What a cell's servo turns (Q0066), as Qixi serves it: the example Knob arm added from the shipped files, said and
+ * changed through `arms.*`, run through `live.start`, and heard in an agent's words. The program is servo-tone (the
+ * Arduino core alone), so nothing needs a compiler; it takes 500 to 2500 us from the knob.
+ */
+import { existsSync, readFileSync, writeFileSync, mkdirSync, copyFileSync } from "node:fs";
+import { join } from "node:path";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import type { CodeJson, LiveState, ServoArms } from "@zhinu/core";
+import { ARM_TOOLS } from "../../agent/src/arm-tools.ts";
+import { liveText } from "../../agent/src/code-tools.ts";
+import { sourceHashOf } from "../../server/src/code/programs.ts";
+import { findServo, findToolchain, libraryPlaces } from "../../server/src/code/build.ts";
+import { strengthKb } from "./strength-harness.ts";
+
+const FIRMWARE = join(import.meta.dirname, "../../../fixtures/firmware");
+const tools = await findToolchain(), servoHere = typeof tools !== "string" && !!findServo(libraryPlaces(tools));
+let k: Awaited<ReturnType<typeof strengthKb>>, code: string, joint: string;
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+const call = (m: string, p: unknown = {}) => k.b.call(m as never, p as never) as Promise<any>;
+const tool = (a: object) => ARM_TOOLS[0]!.run(a as never, { call } as never) as Promise<string>;
+const why = (p: Promise<unknown>) => p.then(() => "", (e: Error) => e.message);
+const mean = (x: { t: number[]; y: number[] }) => { let a = 0; for (let i = 1; i < x.t.length; i++) a += ((x.y[i]! + x.y[i - 1]!) / 2) * (x.t[i]! - x.t[i - 1]!); return a / (x.t.at(-1)! - x.t[0]!); };
+const angle = (deg: number) => call("live.input", { ref: "RV1", input: { kind: "position", value: (400 + 10 * deg) / 2000 } });
+/** Plays until the run has reached `t`, then pauses there. */
+async function until(t: number): Promise<LiveState> {
+  await call("live.do", { do: "play" });
+  let s: LiveState;
+  do { await new Promise((ok) => setTimeout(ok, 50)); s = (await call("live.state")).state; } while (s.status === "playing" && s.reached < t);
+  if (s.status === "error") throw new Error(s.error);
+  await call("live.do", { do: "pause" });
+  return call("live.do", { do: "seek", t }).then(async (x) => x?.parts ? x : (await call("live.state")).state);
+}
+beforeAll(async () => {
+  k = await strengthKb("all");
+  const { designId } = await call("examples.add", { id: "knob-arm" });
+  await call("cell.open", { id: designId });
+  code = join(k.dir, "projects/knob-arm/knob-arm/views/code");
+  // The Servo library can't be shipped: the example's program is replaced by the one that needs none, built.
+  const dir = join(code, "knob-arm"), ino = readFileSync(join(FIRMWARE, "servo-tone.ino"), "utf8"), j = JSON.parse(readFileSync(join(dir, "code.json"), "utf8")) as CodeJson;
+  mkdirSync(join(dir, "build"));
+  writeFileSync(join(dir, "knob-arm.ino"), ino);
+  for (const x of ["hex", "elf"]) copyFileSync(join(FIRMWARE, `servo-tone.${x}`), join(dir, "build", `knob-arm.${x}`));
+  writeFileSync(join(dir, "code.json"), JSON.stringify({ ...j, build: { ok: true, at: "2026-12-25T00:00:00Z", sourceHash: sourceHashOf({ "knob-arm.ino": ino }), tool: "test", hex: "build/knob-arm.hex", elf: "build/knob-arm.elf", problems: [], pinsSeen: [] } }));
+}, 120_000);
+afterAll(async () => { await call("live.do", { do: "stop" }).catch(() => undefined); await k?.close(); }, 60_000);
+
+describe("a servo that turns an assembly's joint", () => {
+  it("the example says which servo turns what, with nothing missing", async () => {
+    const [s, ...more] = (await call("arms.get")).servos;
+    expect(more).toEqual([]);
+    expect(s).toMatchObject({ ref: "M1", missing: [], title: "Knob arm", arm: { assembly: "knob-arm", zero: 0, way: 1 } });
+    joint = s.arm.joint;
+    expect(s.text).toMatch(/^M1 turns Knob arm \(.*\): at the servo's 0° it stands as designed/);
+    expect(s.data.source).toContain("FS90");
+    expect((await call("arms.of", { assembly: "knob-arm" })).cells).toMatchObject([{ arms: [{ ref: "M1" }] }]);
+  });
+
+  it("runs program, circuit and arm together: it lifts, a heavier weight stalls it, and an agent hears by how much", async () => {
+    let s = await call("live.start", { program: "knob-arm", paused: true }) as LiveState;
+    expect(s.assemblies).toMatchObject([{ assembly: "knob-arm" }]);
+    await angle(40);
+    s = await until(1.2);
+    const lifted = s.parts["M1"]!.servo!;
+    expect(lifted.arm!.doing).toBe("following");
+    expect(lifted.angle!).toBeGreaterThan(37);
+    // By hand: 50 g at 60 mm and the arm's own 23.06 g at 23.50 mm. This program's pulses vary by more than the dead band
+    // now and then (its tone() interrupts them), which moves the arm: so the mean over half a second.
+    const { traces } = await call("live.traces", { from: 0.7, to: 1.2, names: ["torque(M1)", "angle(M1)"], points: 5000 }), [load, at] = traces.map(mean) as [number, number];
+    const hand = 9.80665 * (0.05 * 60 + 0.02306 * 23.5) * Math.cos((at * Math.PI) / 180);
+    expect(Math.abs(load - hand)).toBeLessThan(2.5);
+    expect(liveText(s)).toMatch(/M1 turns Knob arm/);
+    // Back and again is the same run.
+    await call("live.do", { do: "seek", t: 0.6 });
+    const again = (await until(1.2)).parts["M1"]!.servo!;
+    expect(again).toEqual(lifted);
+    await call("live.do", { do: "stop" });
+
+    const weight = (await call("niulang.motion.get", { item: "knob-arm" })).setup.masses[0];
+    expect(weight).toMatchObject({ grams: 50, from: "chosen for this example" });
+    await call("niulang.motion.set", { item: "knob-arm", mass: { part: weight.part, grams: 250 } });
+    await call("live.start", { program: "knob-arm", paused: true });
+    await angle(30);
+    s = await until(1.5);
+    const m = s.parts["M1"]!.servo!;
+    expect(m.arm!.doing).toBe("stalled");
+    expect(m.arm!.words).toMatch(/stalled at -\d+°, asked for (29|30|31)°/);
+    expect(m.amps!).toBeGreaterThan(0.7);
+    // By hand it stands where 250 g at 60 mm and the arm ask for just what the servo has.
+    expect(Math.abs(m.angle! + (Math.acos(m.arm!.most! / (9.80665 * (0.25 * 60 + 0.02306 * 23.5))) * 180) / Math.PI)).toBeLessThan(1.5);
+    expect(liveText(s)).toMatch(/What happened to them:[\s\S]*M1 stalled/);
+    await call("live.do", { do: "stop" });
+    await call("niulang.motion.set", { item: "knob-arm", mass: { part: weight.part, grams: 50, from: "chosen for this example" } });
+  }, 120_000);
+
+  it("can be played without the assembly, and then nothing moves it", async () => {
+    const s = await call("live.start", { program: "knob-arm", paused: true, arms: false }) as LiveState;
+    expect(s.assemblies ?? []).toEqual([]);
+    await call("live.do", { do: "stop" });
+  });
+
+  it("refuses in words, keeps who said it, and asks for the figures a part lacks", async () => {
+    expect(await why(call("arms.set", { ref: "R1", arm: null }))).toMatch(/isn't a servo.*M1/);
+    expect(await why(call("arms.set", { ref: "M1", arm: { assembly: "nowhere", joint, zero: 0, way: 1 } }))).toMatch(/no assembly "nowhere"/);
+    expect(await why(call("arms.set", { ref: "M1", arm: { assembly: "knob-arm", joint: "elbow", zero: 0, way: 1 } }))).toMatch(/has no joint "elbow".*It has:/);
+    expect(await why(call("arms.set", { ref: "M1", arm: { assembly: "knob-arm", joint, zero: 0, way: 2 } }))).toMatch(/way/);
+    expect(await why(call("arms.set", { ref: "M1", figures: { torque: "5:1" } }))).toMatch(/where these figures are from/);
+    expect(await tool({ ref: "M1", zero: 10 })).toMatch(/at the servo's 10°.*zero 10, way 1; set by Ben/);
+    const file = JSON.parse(readFileSync(join(code, "servo-arms.json"), "utf8")) as ServoArms;
+    expect(file).toMatchObject({ schemaVersion: 1, arms: [{ zero: 10, way: 1, by: { kind: "human", id: "Ben" } }] });
+
+    // A servo whose part says no stall torque.
+    const m1 = (await call("arms.get")).servos[0], sheet = Object.entries((await call("state.get")).project.sheets as Record<string, { symbols: { uuid: string; fields: Record<string, string> }[] }>).flatMap(([, d]) => d.symbols).find((x) => x.uuid === m1.servo)!;
+    const params = Object.entries(sheet.fields).find(([, v]) => v.includes("torque="))!, field = (value: string) => call("dispatch", { commands: { type: "symbol.setField", args: { uuid: m1.servo, name: params[0], value } } });
+    await field(params[1].replace(/torque=\S+ ?/, ""));
+    expect((await call("arms.get")).servos[0].text).toMatch(/can't run yet.*torque/);
+    expect(await why(call("live.start", { program: "knob-arm" }))).toMatch(/M1 turns an assembly, and its figures lack .*torque=.*data sheet/);
+    expect(await tool({ ref: "M1", figures: { torque: "4.8:0.1275,6:0.1471" }, source: "FS90 specification V1.0, page 2" })).not.toMatch(/can't run yet/);
+
+    expect(await tool({ ref: "M1", remove: true })).toMatch(/^M1 turns no assembly/);
+    expect(existsSync(join(code, "servo-arms.json"))).toBe(false);
+    expect(await why(tool({ ref: "M1", zero: 3 }))).toMatch(/Give the assembly and its joint/);
+    expect(await tool({ ref: "M1", assembly: "knob-arm", joint, way: -1 })).toMatch(/zero 0, way -1/);
+  });
+
+  it.skipIf(!servoHere)("the example's own program, built with the Servo library on this computer, does the same", async () => {
+    copyFileSync(join(FIRMWARE, "knob-arm.ino"), join(code, "knob-arm/knob-arm.ino"));
+    await call("arms.set", { ref: "M1", arm: { assembly: "knob-arm", joint, zero: 0, way: 1 } });
+    const built = await call("code.build", { program: "knob-arm" });
+    expect(built.code.build.problems).toEqual([]);
+    await call("live.start", { program: "knob-arm", paused: true });
+    // Its map(): 0 to 1023 on the knob is 0 to 120 deg.
+    await call("live.input", { ref: "RV1", input: { kind: "position", value: 0.5 } });
+    const t0 = performance.now(), s = await until(1.5), m = s.parts["M1"]!.servo!;
+    if (process.env["SHOW"]) console.log(`the example's own program: 1.5 s took ${((performance.now() - t0) / 1000).toFixed(2)} s`, JSON.stringify(m), JSON.stringify(s.events), s.serial);
+    expect(m.arm!.doing).toBe("following");
+    expect(Math.abs(m.angle! - 60)).toBeLessThan(1.5);
+    expect(Math.abs(m.load! - 34.74 * Math.cos((m.angle! * Math.PI) / 180))).toBeLessThan(1);
+    expect(s.events!.map((e) => e.text).join("; ")).toMatch(/reached 60°/);
+    await call("live.do", { do: "stop" });
+  }, 120_000);
+});

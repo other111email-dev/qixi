@@ -90,7 +90,10 @@ import { drawingHandlers } from "./drawing.ts";
 import { harnessSource } from "./harness.ts";
 import { sheetCommands } from "./sheet.ts";
 import { strengthHandlers } from "./strength.ts";
+import { ARMS, motionHandlers } from "./motion.ts";
+import type { ArmsAddon } from "@zhinu/server";
 import { explodeHandlers, readExploded } from "./explode.ts";
+import { walkthroughHandlers } from "./walkthrough.ts";
 import { partTolerances, toleranceCommands } from "./tolerances.ts";
 import { madeExact } from "./mesh-exact.ts";
 import { checkMaking, makeCommands } from "./make.ts";
@@ -271,6 +274,9 @@ function racyStill(kept: ReadonlyMap<string, string>): boolean {
   }
   return true;
 }
+
+/** The assemblies of these handlers' knowledge base, for the servos of a live run (Qixi Q0066). */
+export const servoArmsOf = (h: Handlers): ArmsAddon => (h as unknown as { [ARMS]: ArmsAddon })[ARMS];
 
 export function makeHandlers(rootArg: string, opts: HandlerOptions = {}): Handlers {
   const root = rootArg;
@@ -926,8 +932,12 @@ export function makeHandlers(rootArg: string, opts: HandlerOptions = {}): Handle
     ...drawingHandlers({ root, madeExact: async () => madeExact((await open()).data), tolerances: async (item) => partTolerances((await open()).data, item), items: () => handlers["items.list"]({}), item: (item) => handlers["item.get"]({ item }), engine: getEngine, write, ensureCollection, touch: (rel, created) => journal.touch(rel, created), faceWords, nameFaces: async (body, faces, name, by) => (await handlers["ref.name"]({ body, name, role: "other", faces, by })).id, harness: (assembly, route) => harnessSource({ root, open, routeGet: (p) => handlers["route.get"](p), assemblyTitle: async (asm) => (await assemblyView(asm)).item.title, linkOn: () => methodOn("fit.check", on) }, assembly, route) }),
     // Strength simulation (add-on `checks`, Niulang 0251): kb-niulang/src/strength.ts.
     ...strengthHandlers({ root, open, write, ensureCollection, item: (item) => handlers["item.get"]({ item }), faceWords, nameFaces: async (body, faces, name, by) => (await handlers["ref.name"]({ body, name, role: "other", faces, by })).id }),
+    // Motion of an assembly (add-on `motion`, Niulang 0258): kb-niulang/src/motion.ts.
+    ...motionHandlers({ root, open, write, ensureCollection, assemblyView, nested, matesOf, engine: getEngine }),
     // Exploded views (Niulang D0172): kb-niulang/src/explode.ts.
     ...explodeHandlers({ root, assemblyView, write, touch: (rel, created) => journal.touch(rel, created) }),
+    // Walkthroughs of an assembly (Niulang 0260): kb-niulang/src/walkthrough.ts.
+    ...walkthroughHandlers({ root, assemblyView, nested, mates: matesOf, write, writer: (by) => writerFor(by, opts), touch: (rel, created) => journal.touch(rel, created) }),
     // Draw to model (Niulang D0043–D0046): kb-niulang/src/draw.ts; keeping a reading is feature.add.
     ...drawHandlers({ root, open, featureAdd: (p) => handlers["feature.add"](p), refName: (p) => handlers["ref.name"](p) }),
     ...intentHandlers({ open, write, writer: (by) => writerFor(by, opts), ensureCollection }),

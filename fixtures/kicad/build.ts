@@ -533,6 +533,65 @@ const fixtures: Fixture[] = [
     expected: [["RV1.2", "A1.9"], ["A1.24", "R1.1", "R2.1"], ["R1.2", "C1.1"], ["R2.2", "D1.2"], ["RV1.3", "A1.5"], ["RV1.1", "A1.6", "A1.7", "A1.29", "C1.2", "D1.1"]],
   },
   {
+    name: "knob_servo",
+    description: "The live run's second example (batch 46, D0532, D0533): a knob turns a hobby servo's arm through an Arduino Uno, and a buzzer plays a note that goes up with the angle. RV1's wiper goes to A0, D9 drives the servo M1's signal pin, D8 the buzzer BZ1. The sketch is fixtures/firmware/knob-servo.ino. M1's figures (pulse, angle, speed, supply, current) are those of the data sheet named in its Zhinu.Sim.Source. Neither M1 nor BZ1 has a SPICE model, so a full SPICE run leaves both out (Sim.Enable 0).",
+    sheets: [{
+      file: "knob_servo.kicad_sch",
+      parts: [
+        { ref: "A1", lib: "MCU_Module:Arduino_UNO_R3", value: "Arduino_UNO_R3", at: [127, 101.6], mirror: "y", text: { ref: [-12.7, 27.94], value: [17.78, 27.94] } },
+        { ref: "RV1", lib: "Device:R_Potentiometer", value: "10k", at: [86.36, 101.6], mirror: "x", text: { ref: [-5.08, -1.27], value: [-5.08, 1.27] }, fields: { "Zhinu.Sim.StandIn": "pot", "Zhinu.Sim.Params": "r=10k position=0.5" } },
+        { ref: "M1", lib: "Motor:Motor_Servo", value: "Servo", at: [180.34, 111.76], text: { ref: [7.62, -8.89], value: [7.62, 7.62] }, fields: { "Sim.Enable": "0", "Zhinu.Sim.Params": "pulse=620u:2420u angle=0:180 accept=500u:2530u limits=-10:190 speed=4.8:0.23,6:0.19 supply=4:6 rest=20m moving=100m", "Zhinu.Sim.Source": "Parallax Standard Servo (#900-00005) guide v3.0, 8/10/2022, pages 1, 3 and 4 (currents at 6 V, without load)" } },
+        { ref: "BZ1", lib: "Device:Buzzer", value: "Buzzer", at: [180.34, 86.36], text: { ref: [6.35, -1.27], value: [6.35, 1.27] }, fields: { "Sim.Enable": "0" } },
+      ],
+      wires: [
+        ["RV1.2", "A1.9"],
+        ["A1.24", "M1.1"],
+        ["M1.2", [165.1, 111.76]], [[165.1, 111.76], [165.1, 100.33]], ["M1.3", [168.91, 114.3]], [[168.91, 114.3], [168.91, 119.38]],
+        ["A1.23", [149.86, 106.68]], [[149.86, 106.68], [149.86, 83.82]], [[149.86, 83.82], "BZ1.1"], ["BZ1.2", [172.72, 88.9]], [[172.72, 88.9], [172.72, 92.71]],
+        ["A1.29", [129.54, 132.08]], ["A1.6", [127, 132.08]], ["A1.7", [124.46, 132.08]],
+        [[129.54, 132.08], [127, 132.08]], [[127, 132.08], [124.46, 132.08]], [[127, 132.08], [127, 134.62]],
+        ["RV1.3", [86.36, 95.25]], ["RV1.1", [86.36, 107.95]], ["A1.5", [121.92, 73.66]],
+      ],
+      junctions: [[127, 132.08]],
+      noConnects: [1, 2, 3, 4, 8, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 25, 26, 27, 28, 30, 31, 32].map((n) => `A1.${n}`),
+      labels: [
+        { kind: "label", text: "KNOB", at: [96.52, 101.6] }, { kind: "label", text: "SERVO", at: [152.4, 109.22] }, { kind: "label", text: "TONE", at: [158.75, 83.82] },
+      ],
+      power: [["power:+5V", [86.36, 95.25], 3.81], ["power:GND", [86.36, 107.95]], ["power:+5V", [121.92, 73.66], 3.81], ["power:GND", [127, 134.62]], ["power:+5V", [165.1, 100.33], 3.81], ["power:GND", [168.91, 119.38]], ["power:GND", [172.72, 92.71]], ["power:PWR_FLAG", [124.46, 132.08], 3.81]],
+    }],
+    expected: [["RV1.2", "A1.9"], ["A1.24", "M1.1"], ["A1.23", "BZ1.1"], ["RV1.3", "A1.5", "M1.2"], ["RV1.1", "A1.6", "A1.7", "A1.29", "M1.3", "BZ1.2"]],
+  },
+  {
+    name: "knob_arm",
+    description: "The example with an assembly in the live run (batch 46, Q0066): a knob turns a small servo through an Arduino Uno, and the servo turns an arm made in Niulang. RV1's wiper goes to A0, D9 drives the signal pin of the servo M1. M1 has its own 6 V supply V1 behind R1 (1 ohm, chosen for the example: a small supply and its leads), its ground joined with the Uno's, so what the arm asks of the servo can be seen as a drop of SERVO_V. The sketch is fixtures/firmware/knob-arm.ino. M1's figures are those of the data sheet named in its Zhinu.Sim.Source; it has no SPICE model, so a full SPICE run leaves it out (Sim.Enable 0).",
+    sheets: [{
+      file: "knob_arm.kicad_sch",
+      parts: [
+        { ref: "A1", lib: "MCU_Module:Arduino_UNO_R3", value: "Arduino_UNO_R3", at: [127, 101.6], mirror: "y", text: { ref: [-12.7, 27.94], value: [17.78, 27.94] } },
+        { ref: "RV1", lib: "Device:R_Potentiometer", value: "10k", at: [86.36, 101.6], mirror: "x", text: { ref: [-5.08, -1.27], value: [-5.08, 1.27] }, fields: { "Zhinu.Sim.StandIn": "pot", "Zhinu.Sim.Params": "r=10k position=0.2" } },
+        { ref: "M1", lib: "Motor:Motor_Servo", value: "FS90", at: [180.34, 111.76], text: { ref: [7.62, -8.89], value: [7.62, 7.62] }, fields: { "Sim.Enable": "0", "Zhinu.Sim.Params": "pulse=900u:2100u angle=0:120 speed=4.8:0.12,6:0.10 supply=4.8:6 rest=6m moving=120m torque=4.8:0.1275,6:0.1471 stall=4.8:0.7,6:0.8 dead=10u", "Zhinu.Sim.Source": "Feetech FS90 specification V1.0 (FS90-C), pages 1 and 2: stall torque 1.3 kg.cm at 4.8 V and 1.5 kg.cm at 6 V; currents at rest and turning are those at 6 V" } },
+        { ref: "R1", lib: "Device:R", value: "1", at: [180.34, 93.98], rot: 90, text: { ref: [0, -5.08], value: [0, -2.54] } },
+        { ref: "V1", lib: "Simulation_SPICE:VDC", value: "6", at: [210.82, 101.6], fields: { "Sim.Device": "V", "Sim.Type": "DC", "Sim.Pins": "1=+ 2=-" } },
+      ],
+      wires: [
+        ["RV1.2", "A1.9"],
+        ["A1.24", "M1.1"],
+        ["M1.2", [165.1, 111.76]], [[165.1, 111.76], [165.1, 93.98]], [[165.1, 93.98], "R1.1"], ["R1.2", [210.82, 93.98]], [[210.82, 93.98], "V1.1"],
+        ["M1.3", [168.91, 114.3]], [[168.91, 114.3], [168.91, 119.38]],
+        ["A1.29", [129.54, 132.08]], ["A1.6", [127, 132.08]], ["A1.7", [124.46, 132.08]],
+        [[129.54, 132.08], [127, 132.08]], [[127, 132.08], [124.46, 132.08]], [[127, 132.08], [127, 134.62]],
+        ["RV1.3", [86.36, 95.25]], ["RV1.1", [86.36, 107.95]], ["A1.5", [121.92, 73.66]], ["V1.2", [210.82, 110.49]],
+      ],
+      junctions: [[127, 132.08]],
+      noConnects: [1, 2, 3, 4, 8, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 25, 26, 27, 28, 30, 31, 32].map((n) => `A1.${n}`),
+      labels: [
+        { kind: "label", text: "KNOB", at: [96.52, 101.6] }, { kind: "label", text: "SERVO", at: [152.4, 109.22] }, { kind: "label", text: "SERVO_V", at: [166.37, 93.98] }, { kind: "label", text: "V6", at: [195.58, 93.98] },
+      ],
+      power: [["power:+5V", [86.36, 95.25], 3.81], ["power:GND", [86.36, 107.95]], ["power:+5V", [121.92, 73.66], 3.81], ["power:GND", [127, 134.62]], ["power:GND", [168.91, 119.38]], ["power:GND", [210.82, 110.49]], ["power:PWR_FLAG", [124.46, 132.08], 3.81]],
+    }],
+    expected: [["RV1.2", "A1.9"], ["A1.24", "M1.1"], ["M1.2", "R1.1"], ["R1.2", "V1.1"], ["RV1.3", "A1.5"], ["RV1.1", "A1.6", "A1.7", "A1.29", "M1.3", "V1.2"]],
+  },
+  {
     name: "sim_verilog",
     description: "Simulation with Verilog (D0527): two GAL16V8 on one 1 MHz clock and reset. U1's output feeds a 10k/10n filter (a PWM whose duty is 4 of 16, on I3 to I6), U2's a 10k load (a UART sender). Which Verilog they are is up to the test (fixtures/verilog).",
     sheets: [{
