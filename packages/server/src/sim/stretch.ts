@@ -29,11 +29,20 @@ export interface Stretch {
 
 const why = (n: Partial<Pick<SpiceNetlist, "missing">>, ref: string) => ((m) => (m ? `: ${m.why}` : ""))(n.missing?.find((x) => x.ref === ref));
 
+/** A buzzer or servo that changes no voltage, so it may be missing: it takes no current here, or only from a rail that is held. */
+function noLoad(p: QuickNetlist["parts"][number], s: Pick<Stretch, "quick"> & Partial<Pick<Stretch, "starts">>): boolean {
+  if (p.kind === "buzzer") return true;
+  if (p.kind !== "servo") return false;
+  const held = (net: string) => s.quick!.fixed[net] !== undefined;
+  const draws = !!p.data.rest || !!p.data.moving || Object.values(s.starts ?? {}).some((x) => x.works.some(([, ref, kind]) => ref === p.ref && kind === "draw"));
+  return !draws || (held(p.p) && held(p.n));
+}
+
 /** The deck lines and element values that put the circuit where the live run was. */
 export function stretchCircuit(n: Pick<SpiceNetlist, "elements"> & Partial<Pick<SpiceNetlist, "firmware" | "missing">>, s: Pick<Stretch, "nets" | "inputs" | "quick"> & Partial<Pick<Stretch, "starts">>): { lines: string[]; alters: [string, string][] } {
   // The same circuit and program, or none: a part silently missing would make its curves look like the run's.
   for (const ref of Object.keys(s.starts ?? {})) if (!n.firmware?.some((f) => f.ref === ref)) throw new Error(`${ref} runs no program in this simulation${why(n, ref)}`);
-  for (const p of s.quick?.parts ?? []) if (!n.elements.some((e) => e.ref === p.ref)) throw new Error(`${p.ref} is in the live run, but not in the SPICE circuit${why(n, p.ref)}`);
+  for (const p of s.quick?.parts ?? []) if (!noLoad(p, s) && !n.elements.some((e) => e.ref === p.ref)) throw new Error(`${p.ref} is in the live run, but not in the SPICE circuit${why(n, p.ref)}`);
   // Only nets with a capacitor hold a voltage; every other one follows from them in the first instant.
   const ic = new Map<string, number>();
   for (const e of n.elements) if (/^c/i.test(e.name)) for (const p of e.pins) {

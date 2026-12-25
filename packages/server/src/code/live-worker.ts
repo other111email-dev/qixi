@@ -18,7 +18,7 @@ const run = new LiveRun(debug ? { ...job, ...debugInfo(readElf(Buffer.from(debug
 const SLICE = 12;
 const EVERY = 50;
 /** Longest run at full speed towards a breakpoint or the next line. */
-const SEEK_MS = 30_000;
+const SEEK_MS = job.seekMs ?? 30_000;
 
 let status: LiveState["status"] = "paused";
 let stopped: string | undefined;
@@ -151,7 +151,8 @@ async function answer(q: LiveAsk): Promise<unknown> {
       run.setBreaks(q.breaks);
       return undefined;
     case "input":
-      if (!run.input(q.ref, q.input)) throw new Error(q.input.kind === "position" ? `${q.ref} isn't a knob in this run` : `${q.ref} isn't a button in this run`);
+      if (q.newest && run.emu.cycles < run.reached) break;
+      if (!run.input(q.ref, q.input)) throw new Error(`${q.ref} isn't a ${{ position: "knob", pressed: "button", arm: "servo", draw: "servo" }[q.input.kind]} in this run`);
       if (status !== "playing" || performance.now() - sent > EVERY) send();
       break;
     case "traces":

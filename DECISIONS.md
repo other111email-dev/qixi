@@ -106,7 +106,7 @@ A few records about the project's own working setup are left out, so the numberi
 
 ### Qixi (the whole suite)
 
-Cited in code as Q0001. 61 records.
+Cited in code as Q0001. 62 records.
 
 - **Q0001** Qixi decision records: decisions about the whole suite go in docs/decisions/ with Q ids — accepted
 - **Q0002** 3D views orbit without a stop (one shared rotator in @qixi/workbench); a find pill's marker shows in every view at a size you can see — proposed
@@ -169,10 +169,11 @@ Cited in code as Q0001. 61 records.
 - **Q0060** The website: plain files made by one Node script, nothing loaded from outside, and what can change is read when it is built — proposed
 - **Q0061** The connection file: views/3d/connect.json says where wires and legs go on a 3D shape, and which of its bodies turns, slides or lights — proposed
 - **Q0062** Examples come whole into the knowledge base; test designs only from a source checkout — proposed
+- **Q0064** A server on Arm: ngspice 47 and Niulang's native engine built on GitHub's Arm machines, named by hash in one list that the server script reads — proposed
 
 ### Zhinü (schematic editor)
 
-Cited in code as D0001 (or Zhinü D0001). 470 records.
+Cited in code as D0001 (or Zhinü D0001). 472 records.
 
 - **D0001** Record design decisions in the repo — accepted
 - **D0002** Build our own schematic editor; use KiCad for PCB layout — accepted
@@ -644,6 +645,8 @@ Cited in code as D0001 (or Zhinü D0001). 470 records.
 - **D0529** Text files and programs open in CodeMirror 6, read-only; a cell's programs have one Code window — proposed
 - **D0530** The live run in the Plot: quick strips on one timeline, and a stretch of it again in full SPICE — proposed
 - **D0531** The Plot after a run: ticked signals open by themselves, digital-looking ones are solid lines, right-drag pans and a drag zooms — proposed
+- **D0532** A servo follows the pulses really on its pin; each person has their own live run in a cell — proposed
+- **D0533** The browser sounds a buzzer's pitch, and says that only the pitch is simulated — proposed
 
 ### Niulang (mechanical CAD)
 

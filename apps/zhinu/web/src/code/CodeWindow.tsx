@@ -1,7 +1,7 @@
 /**
  * The Code window (batch 45 item 5, D0529; mockup docs/mockups/code-view-batch-45.html): a cell's programs. Summary
  * first (what it does, its pins against the schematic, build and run), Source beside it with breakpoints, following the
- * session's one live run (core live-run.ts). Read-only: Ben hasn't said whether people may edit here.
+ * live run this page sees (core live-run.ts). Read-only: Ben hasn't said whether people may edit here.
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { openLivePlot } from "../live/open.ts";
@@ -89,7 +89,7 @@ export function CodeWindow({ req, panelId, onTitle }: { req: CodeRequest; panelI
     await live.start(p.name);
   };
   const running = !!s && (s.status === "playing" || s.status === "paused");
-  const space = () => (running ? void live.act({ do: s.status === "playing" ? "pause" : "play" }) : void run());
+  const space = () => (running && s.may === "watch" ? undefined : running ? void live.act({ do: s.status === "playing" ? "pause" : "play" }) : void run());
   const find = () => (setMode("source"), setFinding(true));
   const keys = (e: React.KeyboardEvent) => {
     if (e.defaultPrevented || !p) return;
@@ -226,7 +226,8 @@ function Source({ client, p, state, panelId, go, finding, onFind, onFindClosed, 
     const read = () => void client.call("code.breaks", { program: p.name }).then((r) => setBreaks(r.breaks), () => undefined);
     read();
     return client.on("code", (e) => { if (e.program === p.name) read(); });
-  }, [client, p.name]);
+    // Each person has their own; in a run one may work, they are that run's (D0532).
+  }, [client, p.name, state?.id, state?.may]);
 
   const shown = useRef({ file, breaks });
   shown.current = { file, breaks };

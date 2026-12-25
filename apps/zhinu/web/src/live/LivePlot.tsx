@@ -125,7 +125,7 @@ export function LivePlot() {
     if (!client || !r) return;
     setAsking(true);
     try {
-      waiting.current = (await client.call("live.detail", r)).id;
+      waiting.current = (await client.call("live.detail", { ...r, run: s.id })).id;
     } catch (e) {
       toast((e as Error).message);
     }
@@ -214,7 +214,7 @@ export function LivePlot() {
                     <span>{signalLabel(q)}</span>
                     <span className="muted small live-words" title={words}>{words}</span>
                   </div>
-                  <LiveStrip label={signalLabel(q)} colour={colourOf(q)} data={{ quick, spice: real }} x={x} t={s.t} details={s.detail} dark={z.dark} last={i === shown.length - 1} onSeek={(t) => (own(x), seek(t))} onZoom={(at, f) => (view.kind === "follow" && s.status === "playing" ? setView({ kind: "follow", span: followZoom(view.span, f) }) : own(zoomed(x, at, f, s.reached)))} onBox={own} onPan={(from, dt) => own({ min: from.min + dt, max: from.max + dt })} />
+                  <LiveStrip label={signalLabel(q)} colour={colourOf(q)} data={{ quick, spice: real }} unit={q.unit} x={x} t={s.t} details={s.detail} dark={z.dark} last={i === shown.length - 1} onSeek={(t) => (own(x), seek(t))} onZoom={(at, f) => (view.kind === "follow" && s.status === "playing" ? setView({ kind: "follow", span: followZoom(view.span, f) }) : own(zoomed(x, at, f, s.reached)))} onBox={own} onPan={(from, dt) => own({ min: from.min + dt, max: from.max + dt })} />
                 </div>
               );
             })}

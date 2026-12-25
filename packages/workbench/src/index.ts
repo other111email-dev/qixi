@@ -100,3 +100,7 @@ export * from "./library/model-note.tsx";
 export * from "./shell/Splitter.tsx";
 export * from "./cells/cell-search.ts";
 export * from "./cells/cell-name.ts";
+// The live run's buzzers in the browser, and whose run it is, in both apps (batch 46, Zhinü D0532, D0533).
+export * from "./live/live-sound.ts";
+export * from "./live/LiveSoundControls.tsx";
+export * from "./live/WhoseRun.tsx";

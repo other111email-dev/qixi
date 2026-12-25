@@ -10,7 +10,7 @@ name: Linux tests
 on:
   workflow_dispatch:
   push:
-    branches: ["test/**"]
+    branches: ["test/**", "!test/arm**", "!test/b46-arm**"]   # those are arm.yml's
 
 permissions:
   contents: read

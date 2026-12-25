@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # server-setup.sh: Qixi on a plain Linux server with systemd (Qixi Q0059; docs/server.md says how to use it).
 #
-#   sudo scripts/server-setup.sh install --url https://<name> [--from <folder>] [--port 5173] [--backup-at 03:30] [--engine <file>]
-#   sudo qixi-server update --from <folder> [--engine <file>]     build another version, back up, switch to it; goes back by itself when it doesn't answer
+#   sudo scripts/server-setup.sh install --url https://<name> [--from <folder>] [--port 5173] [--backup-at 03:30] [--engine <file>] [--ngspice <file>]
+#   sudo qixi-server update --from <folder> [--engine <file>] [--ngspice <file>]     build another version, back up, switch to it; goes back by itself when it doesn't answer
 #   sudo qixi-server back [--with-data]         the version before; --with-data: also the data as it was before the update
 #   sudo qixi-server backup                     a backup now (nightly by itself)
 #   sudo qixi-server restore <backup file>      put a backup's data back; the present data is moved aside, never deleted
@@ -12,7 +12,10 @@
 #
 # <folder>: Qixi's source: a git checkout (its committed files are taken) or an unpacked copy. Default: this one.
 # --engine <file>: Niulang's native engine for this machine's processor (niulang-engine-linux-….tar.gz, docs/server.md).
-# Without one Niulang uses its WebAssembly engine, which is slower. An update keeps the engine it has.
+# Without one Niulang uses its WebAssembly engine, which is slower. --ngspice <file>: Qixi's own ngspice
+# (ngspice-linux-….tar.gz); without one the system's is used. An update keeps the ones it has. scripts/server-programs.tsv of the
+# version being built says which files are meant (sha256) and, once they are published, where they are downloaded from.
+# --unlisted: take a file although that list names another one or none (one you built yourself).
 #
 # What it makes:
 #   /opt/qixi/releases/<id>/   the versions, root's, which Qixi can read and not change; /opt/qixi/current and previous point at two
@@ -105,20 +108,110 @@ end_build() {
   die "couldn't end the processes of qixi-build; nothing else has changed"
 }
 
+# The two programs beside Qixi (Q0064): Niulang's native engine and an ngspice of Qixi's own.
 # Where a version's native engine is (packages/niulang-engine/src/index.ts, NATIVE_WORKER_BUILT).
 NATIVE=packages/niulang-engine/native
 ENGINE=$NATIVE/build-source
+case "$(uname -m)" in x86_64) SYSTEM=linux-x64 ;; aarch64|arm64) SYSTEM=linux-arm64 ;; *) SYSTEM=linux-$(uname -m) ;; esac
+# Where a version's ngspice is (packages/server/src/sim/ngspice.ts, bundledNgspiceHome).
+NGSPICE=vendor/ngspice/$SYSTEM
+# What a native engine is made from: every file of its folder in the source $1, but for what was built there.
+made_from() { (cd "$1/$NATIVE" 2>/dev/null && find . -type f ! -path './build/*' ! -path './build-source/*' -print0 | LC_ALL=C sort -z | xargs -0 -r sha256sum | sha256sum | cut -c1-64) || true; }
+# listed <source> <program> <3 sha256 | 4 made from | 5 address>: from that version's list; nothing for a "-".
+listed() {
+  local v; v=$(awk -F '\t' -v p="$2" -v s="$SYSTEM" -v c="$3" '$1 == p && $2 == s {print $c; exit}' "$1/scripts/server-programs.tsv" 2>/dev/null) || true
+  [ "$v" = - ] || printf '%s' "$v"
+}
+name_of() { if [ "$1" = engine ]; then echo "Niulang's native engine"; else echo "Qixi's own ngspice"; fi; }
+where_of() { if [ "$1" = engine ]; then echo "$ENGINE"; else echo "$NGSPICE"; fi; }
+program_of() { if [ "$1" = engine ]; then echo "$ENGINE/niulang-occt-worker"; else echo "$NGSPICE/bin/ngspice"; fi; }
+# having <program> <source>: the id of the version whose program goes along into the one being built from <source>: the
+# running one's, else (after `back`) the one before it; for an engine only when it is made from the same files.
+having() {
+  local id
+  for id in $(at current) $(at previous); do
+    [ -x "$OPT/releases/$id/$(program_of "$1")" ] || continue
+    if [ "$1" = engine ] && [ "$(made_from "$OPT/releases/$id")" != "$(made_from "$2")" ]; then continue; fi
+    echo "$id"; return
+  done
+}
+# put <program> <the version being built> <file given, or nothing> <1: unlisted files too>: unpacks and tries it as the
+# build user, before the long part, and adds it to $PUT. Without a file: the one its list has an address for; else words.
+# When it can't be used: false, and why in $WHY.
+PUT="" WHY=""
+put() {
+  local p=$1 stage=$2 file=$3 unlisted=$4 want url got name down=$2/.program.tar.gz protocol has
+  name=$(name_of "$p"); want=$(listed "$stage" "$p" 3); url=$(listed "$stage" "$p" 5)
+  # A line for an engine made from other files isn't this one's.
+  if [ "$p" = engine ] && [ "$(listed "$stage" engine 4)" != "$(made_from "$stage")" ]; then want="" url=""; fi
+  if [ -n "$url" ] && ! { [[ $want =~ ^[0-9a-f]{64}$ ]] && [[ $url =~ ^https:// ]]; }; then WHY="the line for $p in scripts/server-programs.tsv needs a sha256 and an https address"; return 1; fi
+  if [ -z "$file" ]; then
+    has=$(having "$p" "$stage")
+    if [ -n "$has" ]; then
+      if [ "$p" = engine ] || [ -z "$want" ] || [ "$want" = "$(cat "$OPT/releases/$has/$NGSPICE/SHA256" 2>/dev/null)" ]; then return 0; fi
+      if [ -z "$url" ]; then say "note: this version names another build of $name than the one that goes along; it can be given with --$p (docs/server.md)"; return 0; fi
+    fi
+    if [ -z "$url" ]; then say "note: no build of $name for $SYSTEM is published for this version, so none is downloaded; a file can be given with --$p (docs/server.md)"; return 0; fi
+    say "fetching $name from $url"
+    if ! as qixi-build curl -fsSL --proto '=https' --max-time 1800 -o "$down" "$url"; then
+      rm -f -- "${stage:?}/.program.tar.gz"
+      say "note: $name couldn't be downloaded; going on without a new one"
+      return 0
+    fi
+    file=$down
+  fi
+  got=$(sha256sum <"$file" | cut -c1-64)
+  if [ "$got" = "$want" ]; then say "$name: the listed file (sha256 $got)"
+  elif [ "$unlisted" = 1 ]; then say "note: $file isn't a file this version's list names. Its sha256: $got"
+  elif [ -z "$want" ]; then WHY="this version names no build of $p for $SYSTEM, so $file can't be checked (its sha256 is $got). If you know where it is from, add --unlisted"; return 1
+  else WHY="$file isn't the file this version names for $p: its sha256 is $got, not $want. For one you built yourself add --unlisted"; return 1; fi
+  protocol=$(sed -n 's/^constexpr int ENGINE_PROTOCOL = \([0-9]*\);.*/\1/p' "$stage/$NATIVE/src/engine.hpp" 2>/dev/null) || true
+  if ! as qixi-build bash -euc 'mkdir -p "$1"; tar --strip-components=1 --no-same-owner -C "$1" -xzf -; echo "$2" >"$1/SHA256"' \
+    unpack "$stage/$(where_of "$p")" "$got" <"$file" >"$OPT/build.log" 2>&1; then
+    tail -5 "$OPT/build.log" >&2
+    WHY="$file couldn't be unpacked (the reason is above)"; return 1
+  fi
+  # An engine for another processor doesn't start, and Niulang leaves one that speaks another protocol unused
+  # (packages/niulang-engine/src/index.ts, routedEngine). ngspice: its own check, a divider with every code model loaded.
+  if ! as qixi-build bash -euc '
+    if [ "$1" = ngspice ]; then exec timeout 60 bash "$4/scripts/ngspice-smoke.sh" "$2"; fi
+    out=$(printf "%s\n" "{\"type\":\"request\",\"id\":\"1\",\"method\":\"info\",\"params\":{}}" "{\"type\":\"stop\"}" |
+      timeout 30 "$2/niulang-occt-worker") || true
+    printf "%s\n" "$out"
+    case "$out" in *"\"protocol\":$3,"*) ;; *) exit 1 ;; esac' put "$p" "$stage/$(where_of "$p")" "$protocol" "$stage" </dev/null >"$OPT/build.log" 2>&1; then
+    tail -5 "$OPT/build.log" >&2
+    WHY="the $p in $file doesn't run on this machine ($(uname -m)) or is for another version of Qixi"; return 1
+  fi
+  rm -f -- "${stage:?}/.program.tar.gz"
+  PUT="$PUT $p "
+}
+# What the version that runs uses, in words.
+uses() {
+  local v=""
+  if [ -x "$OPT/current/$ENGINE/niulang-occt-worker" ]; then say "Niulang's engine: native"
+  else say "Niulang's engine: WebAssembly (slower; docs/server.md, --engine)"; fi
+  if [ -x "$OPT/current/$NGSPICE/bin/ngspice" ]; then
+    v=$(as qixi "$OPT/current/$NGSPICE/bin/ngspice" --version 2>/dev/null </dev/null | grep -o 'ngspice-[0-9.]*' | head -1) || true
+    say "simulations: Qixi's own ${v:-ngspice, but it gives no answer}"
+  elif command -v ngspice >/dev/null; then
+    v=$(as qixi ngspice --version 2>/dev/null </dev/null | grep -o 'ngspice-[0-9.]*' | head -1) || true
+    say "simulations: this system's ${v:-ngspice}; Qixi is tested with ngspice-$(listed "$OPT/current" ngspice 4) (docs/server.md, --ngspice)"
+  else say "simulations: none, there is no ngspice on this machine (docs/server.md)"; fi
+}
+
 # git in the checkout $1, as the person it belongs to: a checkout's own settings can name programs that git runs.
 git_in() {
   local dir=$1 owner; shift
   owner=$(stat -c %U "$dir/.git")
   as "$owner" git -c safe.directory="$dir" -C "$dir" "$@"
 }
-# Builds the source folder $1, with the native engine in the file $2 if given, into a new version; its id is in $ID.
+# Builds the source folder $1, with the engine and the ngspice in the files $2 and $3 if given ($4: unlisted ones too),
+# into a new version; its id is in $ID.
 ID=""
 build() {
-  local from=$1 engine=${2:-} commit="" stage taken now want d
+  local from=$1 engine=${2:-} ngspice=${3:-} unlisted=${4:-} commit="" stage taken engine_of ngspice_of d p
   if [ -n "$engine" ]; then [ -f "$engine" ] && gzip -t "$engine" 2>/dev/null || die "--engine $engine isn't a .tar.gz file"; fi
+  if [ -n "$ngspice" ]; then [ -f "$ngspice" ] && gzip -t "$ngspice" 2>/dev/null || die "--ngspice $ngspice isn't a .tar.gz file"; fi
   [ -f "$from/apps/qixi/src/main.ts" ] || die "$from isn't Qixi's source"
   from=$(cd "$from" && pwd)
   if [ -e "$from/.git" ]; then
@@ -137,7 +230,7 @@ build() {
   mkdir "$stage"
   if [ -n "$commit" ]; then git_in "$from" archive HEAD | tar -x -C "$stage"
   else tar -C "$from" --exclude=node_modules --exclude=dist -c . | tar -x --no-same-owner -C "$stage"; fi
-  rm -rf -- "${stage:?}/${ENGINE:?}"
+  rm -rf -- "${stage:?}/${ENGINE:?}" "${stage:?}/vendor/ngspice"
   # Kept aside before any package's code runs: root runs this file every night (the backup), so it is the source's own
   # and never what the build left in its place.
   if [ ! -f "$stage/scripts/server-setup.sh" ] || [ -L "$stage/scripts/server-setup.sh" ]; then
@@ -146,20 +239,15 @@ build() {
   fi
   cp -- "$stage/scripts/server-setup.sh" "$OPT/releases/.command"
   own -R qixi-build:qixi-build "$stage"
-  # Unpacked and tried as the build user, before the long part: an engine for another processor doesn't start, and
-  # Niulang leaves one that speaks another protocol unused (packages/niulang-engine/src/index.ts, routedEngine).
-  want=$(sed -n 's/^constexpr int ENGINE_PROTOCOL = \([0-9]*\);.*/\1/p' "$stage/$NATIVE/src/engine.hpp" 2>/dev/null) || true
-  if [ -n "$engine" ] && ! as qixi-build bash -euc '
-    mkdir -p "$1"; tar --strip-components=1 --no-same-owner -C "$1" -xzf -
-    out=$(printf "%s\n" "{\"type\":\"request\",\"id\":\"1\",\"method\":\"info\",\"params\":{}}" "{\"type\":\"stop\"}" |
-      timeout 30 "$1/niulang-occt-worker") || true
-    printf "%s\n" "$out"
-    case "$out" in *"\"protocol\":$2,"*) ;; *) exit 1 ;; esac' engine "$stage/$ENGINE" "$want" <"$engine" >"$OPT/build.log" 2>&1; then
-    end_build
-    tail -5 "$OPT/build.log" >&2
-    rm -rf -- "${BUILD:?}/${ID:?}"
-    die "the engine in $engine doesn't run on this machine ($(uname -m)) or is for another version of Qixi; nothing else has changed"
-  fi
+  PUT=""
+  for p in engine ngspice; do
+    if ! put "$p" "$stage" "${!p}" "$unlisted"; then
+      end_build
+      rm -rf -- "${BUILD:?}/${ID:?}"
+      die "$WHY; nothing else has changed"
+    fi
+  done
+  engine_of=$(having engine "$stage") ngspice_of=$(having ngspice "$stage") # before any package's code runs
   say "building $ID (some minutes)…"
   # Not as root: packages' code runs here. Electron's program (the desktop app's) isn't fetched. The packages are copied:
   # pnpm's own way, links to its store, would hand the running version's files to the build user at the next update.
@@ -189,13 +277,22 @@ build() {
   mv -T -- "$OPT/releases/.command" "$taken/qixi-server"
   chmod 755 "$taken/qixi-server"
   printf 'id=%s\nfrom=%s\nbuilt=%s\n' "$ID" "$from" "$(date -u +%FT%TZ)" >"$taken/RELEASE"
-  # The engine of the version that runs, when this one's is made from the same files.
-  now=$(at current)
-  if [ -z "$engine" ] && [ -n "$now" ] && [ -x "$OPT/releases/$now/$ENGINE/niulang-occt-worker" ]; then
+  # The engine of an earlier version, when this one's is made from the same files: compared again, as packages ran since.
+  if [[ $PUT != *" engine "* ]]; then
     # Only into the version's own folder: a package could have left a link on the way there.
-    if [ "$(realpath -- "$taken/$NATIVE" 2>/dev/null)" = "$(realpath -- "$taken")/$NATIVE" ] && rm -rf -- "${taken:?}/${ENGINE:?}" &&
-      diff -rq --exclude=build-source "$OPT/releases/$now/$NATIVE" "$taken/$NATIVE" >/dev/null; then cp -a "$OPT/releases/$now/$ENGINE" "$taken/$ENGINE"
-    else say "note: Niulang's native engine has changed in this version: give the new one with --engine. Until then it uses WebAssembly, which is slower"; fi
+    if [ -n "$engine_of" ] && [ "$(realpath -- "$taken/$NATIVE" 2>/dev/null)" = "$(realpath -- "$taken")/$NATIVE" ] && rm -rf -- "${taken:?}/${ENGINE:?}" &&
+      diff -rq --exclude=build-source "$OPT/releases/$engine_of/$NATIVE" "$taken/$NATIVE" >/dev/null; then cp -a "$OPT/releases/$engine_of/$ENGINE" "$taken/$ENGINE"
+    elif [ -n "$(at current)" ] && [ -x "$OPT/current/$ENGINE/niulang-occt-worker" ]; then
+      say "note: Niulang's native engine has changed in this version: give the new one with --engine. Until then it uses WebAssembly, which is slower"
+    fi
+  fi
+  # Its ngspice too: any Qixi can use it. Nothing in vendor/ is the source's, so what a package left there goes.
+  if [[ $PUT != *" ngspice "* ]]; then
+    rm -rf -- "${taken:?}/vendor"
+    if [ -n "$ngspice_of" ]; then
+      mkdir -p "$taken/vendor/ngspice"
+      cp -a "$OPT/releases/$ngspice_of/$NGSPICE" "$taken/$NGSPICE"
+    fi
   fi
   mv -T "$taken" "$OPT/releases/$ID"
 }
@@ -218,7 +315,10 @@ tidy_versions() {
 
 # ---- running ----
 
-running() { [ -z "$R" ] && systemctl is-active --quiet qixi.service; }
+running() {
+  if [ -n "$R" ]; then [ -e "$R/running" ]; return; fi # what the test says
+  systemctl is-active --quiet qixi.service
+}
 # Between the two, whatever ends the script (an error, Ctrl-C, a lost connection), Qixi runs again.
 stop() { trap start EXIT; sys systemctl stop qixi.service; }
 # reset-failed: after a version that kept crashing, systemd refuses to start the service again for minutes, the good
@@ -329,6 +429,8 @@ HOME=/var/lib/qixi/home
 # Limits for each person who isn't an owner. A line that starts with # shows Qixi's own default.
 # Simulations at once. One fills one processor core.
 #QIXI_LIMIT_SIMULATIONS=1
+# Arduino programs running live at once. Each fills up to one core while it plays.
+#QIXI_LIMIT_LIVE_RUNS=1
 # The largest thing they can send at a time, in MB.
 #QIXI_LIMIT_UPLOAD_MB=16
 # Open connections: one for a page, one more for each of its windows on another cell.
@@ -347,6 +449,8 @@ write_units() {
 [Unit]
 Description=Qixi (Zhinü and Niulang)
 After=network.target
+# On another disk (docs/server.md): not before it is there.
+RequiresMountsFor=/opt/qixi /var/lib/qixi /var/cache/qixi
 StartLimitIntervalSec=300
 StartLimitBurst=5
 
@@ -390,6 +494,7 @@ END
   cat >"$UNITS/qixi-backup.service" <<END
 [Unit]
 Description=Backup of Qixi's data
+RequiresMountsFor=/opt/qixi /var/lib/qixi /var/backups/qixi
 
 [Service]
 Type=oneshot
@@ -415,8 +520,9 @@ END
 # ---- commands ----
 
 cmd_install() {
-  local url="" from=$HERE port=5173 at=03:30 engine=""
+  local url="" from=$HERE port=5173 at=03:30 engine="" ngspice="" unlisted=0
   while [ $# -gt 0 ]; do
+    if [ "$1" = --unlisted ]; then unlisted=1; shift; continue; fi
     [ $# -ge 2 ] || die "$1 needs a value"
     case "$1" in
       --url) url=$2 ;;
@@ -424,6 +530,7 @@ cmd_install() {
       --port) port=$2 ;;
       --backup-at) at=$2 ;;
       --engine) engine=$2 ;;
+      --ngspice) ngspice=$2 ;;
       *) die "install doesn't know $1" ;;
     esac
     shift 2
@@ -444,7 +551,7 @@ cmd_install() {
       sys useradd --system --user-group --home-dir "${u#* }" --no-create-home --shell /usr/sbin/nologin "${u% *}"
     fi
   done
-  build "$from" "$engine"
+  build "$from" "$engine" "$ngspice" "$unlisted"
   # The parent stays root's: Qixi's user can't put something else in the place of its folders.
   mkdir -p "$VAR" "$CACHE" "$VAR/kb" "$VAR/config" "$VAR/home"
   chmod 755 "$VAR"
@@ -459,14 +566,31 @@ cmd_install() {
   start
   answers || die "Qixi doesn't answer. Its log: sudo journalctl -u qixi -n 50"
   say "Qixi runs on 127.0.0.1:$(setting QIXI_PORT) and starts with the machine."
-  say "Next: the proxy that makes it $(setting QIXI_PUBLIC_URL) (docs/server.md), then: sudo qixi-server invite <your name> --as owner"
+  uses
+  case "$url" in
+    *.ts.net|*.ts.net/) say "Next: 1. sudo tailscale serve --bg $port (HTTPS Certificates has to be on in Tailscale's admin console, it is off at first)" ;;
+    *) say "Next: 1. the proxy that makes it $(setting QIXI_PUBLIC_URL) (docs/server.md)" ;;
+  esac
+  say "      2. sudo qixi-server status  opens that address once: the certificate comes at the first request, which can take a minute"
+  say "      3. sudo qixi-server invite <your name> --as owner  prints a link that signs one browser in, once"
 }
 
 cmd_update() {
-  [ "${1:-}" = --from ] && [ -n "${2:-}" ] && { [ $# = 2 ] || { [ $# = 4 ] && [ "$3" = --engine ] && [ -n "$4" ]; }; } ||
-    die "update --from <folder> [--engine <file>]: the new version's source, and its native engine"
+  local from="" engine="" ngspice="" unlisted=0
+  while [ $# -gt 0 ]; do
+    if [ "$1" = --unlisted ]; then unlisted=1; shift; continue; fi
+    [ -n "${2:-}" ] || die "$1 needs a value"
+    case "$1" in
+      --from) from=$2 ;;
+      --engine) engine=$2 ;;
+      --ngspice) ngspice=$2 ;;
+      *) die "update doesn't know $1" ;;
+    esac
+    shift 2
+  done
+  [ -n "$from" ] || die "update --from <folder> [--engine <file>] [--ngspice <file>]: the new version's source, and the programs beside it"
   need_root; installed; find_node; lock
-  build "$2" "${4:-}"
+  build "$from" "$engine" "$ngspice" "$unlisted"
   local new=$ID old before
   old=$(at current)
   stop
@@ -484,6 +608,7 @@ cmd_update() {
     tidy_versions
     # The data from before each of the two versions kept: what `back --with-data` needs.
     drop_backups 'before-*.tar.gz' 2
+    uses
     say "Qixi $new runs. If something is wrong with it: sudo qixi-server back"
     return
   fi
@@ -557,14 +682,42 @@ cmd_invite() {
   people invite "$@" --url "$(setting QIXI_PUBLIC_URL)"
 }
 
+# Asks the public address as a browser would. The first request makes the proxy fetch its certificate (38 s with
+# Tailscale on a real server, 2026-12-24), and a browser shows nothing meanwhile: better here, where it can be said.
+address() {
+  local url out code body rc=0
+  url=$(setting QIXI_PUBLIC_URL); url=${url%/}
+  say "asking $url (the first time this can take a minute, while the proxy fetches its certificate)…"
+  body=$(mktemp)
+  out=$(curl -s -o "$body" -m 120 -w '%{http_code} %{time_total}' "$url/api/whoami") || rc=$?
+  code=${out%% *}
+  # Qixi's own answer to someone who isn't signed in (packages/server/src/access/gate.ts), and the one to a proxy that
+  # says the request came over http.
+  if [ "$code" = 403 ] && grep -q '"signIn":true' "$body"; then say "the address answers, after ${out#* } s"
+  elif [ "$code" = 403 ] && grep -q 'over https' "$body"; then
+    say "Qixi gets the request, but the proxy says that it came over http, so nobody can sign in: it has to pass on X-Forwarded-Proto: https"
+  elif [ $rc = 0 ]; then say "something else answers at that address (HTTP $code): does the proxy pass it on to 127.0.0.1:$(setting QIXI_PORT)?"
+  else
+    case $rc in
+      6) out="its name isn't known here: is Tailscale connected (tailscale status), or the name's DNS set?" ;;
+      7) out="nothing takes the connection: does the proxy run (tailscale serve status)?" ;;
+      28) out="no answer in two minutes" ;;
+      35|60) out="no certificate yet: with Tailscale, are HTTPS Certificates turned on in its admin console?" ;;
+      *) out="curl's error $rc" ;;
+    esac
+    say "the address doesn't answer from this machine: $out (docs/server.md, The address)"
+  fi
+  rm -f -- "$body"
+}
+
 cmd_status() {
   need_root; installed
   local before last
   before=$(at previous)
   say "version $(at current)${before:+, before it $before}"
   say "address $(setting QIXI_PUBLIC_URL), port $(setting QIXI_PORT) on this machine only"
-  if [ -x "$OPT/current/$ENGINE/niulang-occt-worker" ]; then say "Niulang's engine: native"; else say "Niulang's engine: WebAssembly (slower; docs/server.md, --engine)"; fi
-  if running; then say "running"; else say "not running: sudo journalctl -u qixi -n 50"; fi
+  uses
+  if running; then say "running"; address; else say "not running: sudo journalctl -u qixi -n 50"; fi
   mkdir -p -m 700 "$BACKUPS"
   last=$(find "$BACKUPS" -maxdepth 1 -name '*.tar.gz' -printf '%T@ %f\n' | sort -rn | sed -n '1s/^[^ ]* //p')
   say "newest backup: ${last:-none yet}"
@@ -582,5 +735,6 @@ case "$cmd" in
   invite) cmd_invite "$@" ;;
   people) people "$@" ;;
   status) cmd_status ;;
+  made-from) made_from "$HERE" ;; # for scripts/server-programs.tsv
   *) usage; exit 2 ;;
 esac

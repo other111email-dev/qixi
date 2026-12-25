@@ -105,6 +105,8 @@ export * from "./firmware.ts";
 export * from "./verilog.ts";
 export * from "./live-run.ts";
 export * from "./quick-circuit.ts";
+export * from "./quick-servo.ts";
+export * from "./quick-sound.ts";
 export * from "./sim-setup.ts";
 export * from "./spice-dc.ts";
 export * from "./xspice.ts";

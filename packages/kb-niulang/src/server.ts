@@ -8,7 +8,7 @@
  * 5184), localhost only. `niulangRequestHandler` is the same thing as a
  * Connect-style middleware, for the app's Vite dev server.
  */
-import { createReadStream, existsSync, statSync } from "node:fs";
+import { closeSync, createReadStream, existsSync, fstatSync, openSync, statSync } from "node:fs";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import { isAbsolute, join, normalize, resolve } from "node:path";
 import { call, type HandlerOptions, makeHandlers, NotFound } from "./handlers.ts";
@@ -60,7 +60,20 @@ export function kbFile(root: string, rel: string): string | undefined {
  * address, and an old shape can never be shown from the cache. Anything else (`no-cache`) is checked again each time.
  */
 export function sendKbFile(req: IncomingMessage, res: ServerResponse, abs: string): void {
-  const st = statSync(abs);
+  // Opened first, and everything about it asked of the open file: a file that changes meanwhile is still sent with the
+  // length announced (batch 46). With the size read before the opening, one that grew broke the connection.
+  const fd = openSync(abs, "r");
+  try {
+    answer(req, res, abs, fd);
+  } catch (e) {
+    closeSync(fd);
+    throw e;
+  }
+}
+
+/** Closes `fd` once the answer is done. */
+function answer(req: IncomingMessage, res: ServerResponse, abs: string, fd: number): void {
+  const st = fstatSync(fd);
   const ext = abs.slice(abs.lastIndexOf(".") + 1).toLowerCase();
   // Size, modification and change times, inode (batch 41 rn: the change time can't be set back), with git's racy rule
   // (batch 41 fx4, kb-host's `fileStamp`): file times move in clock ticks (4 ms on the development laptop, HZ=250, ext4 and
@@ -73,11 +86,20 @@ export function sendKbFile(req: IncomingMessage, res: ServerResponse, abs: strin
   const tags = String(req.headers["if-none-match"] ?? "").split(",").map((t) => t.trim());
   if (tags.includes(etag)) {
     res.writeHead(304, head);
+    closeSync(fd);
     return void res.end();
   }
   res.writeHead(200, { ...head, "content-type": TYPES[ext] ?? "application/octet-stream", "content-length": st.size });
-  if (req.method === "HEAD") return void res.end();
-  createReadStream(abs).pipe(res);
+  if (req.method === "HEAD" || !st.size) {
+    closeSync(fd);
+    return void res.end();
+  }
+  const file = createReadStream(abs, { fd, end: st.size - 1 });
+  // Shorter than announced (cut off meanwhile), or unreadable: end the connection, the rest will never come.
+  file.on("end", () => { if (file.bytesRead < st.size) res.destroy(); });
+  file.on("error", () => res.destroy());
+  res.on("close", () => file.destroy()); // someone who left: the file is closed
+  file.pipe(res);
 }
 
 /** Handles /rpc and /kb-file/…; calls `next` (if given) for anything else. */

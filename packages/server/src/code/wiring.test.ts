@@ -7,13 +7,16 @@ import { expect, test } from "vitest";
 import { breadboardConnect, checkWiring, layOut, ledColour, pointFor, unoConnect, wiringParts } from "./wiring.ts";
 import { libraryShapes, withShape } from "./wiring-shapes.ts";
 
-const load = async (name: string) => {
+const read = (name: string) => {
   const dir = join(import.meta.dirname, "../../../../fixtures/kicad", name);
-  const p = await importKicadSchematic(`${name}.kicad_sch`, async (f) => readFileSync(join(dir, f), "utf8"));
+  return importKicadSchematic(`${name}.kicad_sch`, async (f) => readFileSync(join(dir, f), "utf8"));
+};
+const load = async (name: string) => {
+  const p = await read(name);
   return wiringParts(p, computeNetlist(p));
 };
 
-test.each(["knob_dimmer", "sim_uno"])("%s on a breadboard is the same circuit as its schematic", async (name) => {
+test.each(["knob_dimmer", "knob_servo", "sim_uno"])("%s on a breadboard is the same circuit as its schematic", async (name) => {
   const { parts, notes } = await load(name);
   const l = layOut(parts), all = [...parts, l.breadboard];
   expect(checkWiring(l.wiring, all)).toEqual([]);
@@ -92,6 +95,41 @@ test("a knob starts where the run starts it, half way when the schematic doesn't
   expect([potStart({}), potStart({ "Zhinu.Sim.Params": "r=10k" }), potStart({ "Zhinu.Sim.Params": "position=0" }), potStart({ "Zhinu.Sim.Params": "position=x" })]).toEqual([0.5, 0.5, 0, 0.5]);
   const x = (ref: string) => l.wiring.parts.find((p) => p.ref === ref)!.at[0], l = layOut(parts);
   expect(x("RV1") - x("D1")).toBeGreaterThan(12);
+});
+
+test("a servo stands beside the breadboard, its plug wired to the pin, the 5 V and the ground of the schematic", async () => {
+  const { parts } = await load("knob_servo"), l = layOut(parts);
+  const m = parts.find((p) => p.ref === "M1")!;
+  expect(m.kind).toBe("servo");
+  expect(parts.find((p) => p.ref === "BZ1")!.kind).toBe("buzzer");
+  expect(m.pins.map((p) => [p.point, p.net?.replace(/^\//, "")])).toEqual(expect.arrayContaining([["PWM", "SERVO"], ["+", "+5V"], ["-", "GND"]]));
+  // Its arm turns by degrees about the shaft; without a rest angle in its fields it is drawn at 0.
+  expect(m.connect.moving).toMatchObject([{ body: "arm", kind: "turn", from: 0, to: 180 }]);
+  const ends = l.wiring.wires.filter((w) => w.from.ref === "M1" || w.to.ref === "M1");
+  expect(ends).toHaveLength(3);
+  expect(ends.find((w) => w.net.endsWith("SERVO"))).toMatchObject({ from: { ref: "A1", point: "D9" }, to: { ref: "M1", point: "PWM" } });
+  // A wire taken off its plug is noticed.
+  expect(checkWiring({ ...l.wiring, wires: l.wiring.wires.filter((w) => w !== ends[0]) }, [...parts, l.breadboard]).length).toBeGreaterThan(0);
+});
+
+test.each([["2", "+", "3", "-"], ["2", "-", "3", "+"], ["1", "-", "2", "+"], ["7", "~", "1", "~"], ["1", "2", "2", "1"], ["+", "+", "-", "-"]])("a buzzer whose pins are %s (%s) and %s (%s) has a leg each, with no wire to spare", async (n1, name1, n2, name2) => {
+  const project = await read("knob_servo");
+  const lib = Object.values(project.sheets).flatMap((d) => Object.values(d.libSymbols)).find((l) => /buzzer/i.test(l.libId))!;
+  Object.assign(lib.pins[0]!, { number: n1, name: name1 });
+  Object.assign(lib.pins[1]!, { number: n2, name: name2 });
+  const { parts } = wiringParts(project, computeNetlist(project)), z = parts.find((p) => p.ref === "BZ1")!, l = layOut(parts);
+  expect(z.pins.map((p) => pointFor(z.connect, p)).sort()).toEqual(["+", "-"]);
+  if (/[+-]/.test(name1)) for (const q of z.pins) expect(q.point).toBe(q.name);
+  expect(checkWiring(l.wiring, [...parts, l.breadboard])).toEqual([]);
+});
+
+test("a servo and a buzzer that are wired to nothing leave no wires", async () => {
+  const { parts } = await load("knob_servo");
+  const all = parts.map((p) => (p.ref === "M1" || p.ref === "BZ1" ? { ...p, pins: p.pins.map(({ net: _, ...q }) => q) } : p)), l = layOut(all);
+  expect(l.wiring.parts.map((p) => p.ref)).not.toContain("BZ1");
+  expect(l.wiring.parts.map((p) => p.ref)).not.toContain("M1");
+  expect(l.wiring.wires.filter((w) => /SERVO|TONE/.test(w.net))).toEqual([]);
+  expect(checkWiring(l.wiring, [...all.filter((p) => p.ref !== "M1" && p.ref !== "BZ1"), l.breadboard])).toEqual([]);
 });
 
 test("an LED's colour comes from its Color field, else from a colour's name in its value", () => {
