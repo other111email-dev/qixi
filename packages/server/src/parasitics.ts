@@ -10,7 +10,7 @@ import { mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { asGiven, type BoardStack, boardStack, collectDrcItems, copperKey, type DrcItem, type Layout, type NetParasitics, PARASITICS_LIMITS, PARASITICS_SCHEMA_VERSION, poursUnfit, printSteps, inTurns, sideBySideSteps } from "@zhinu/board";
+import { asGiven, type BoardStack, boardStack, capacitanceCannot, collectDrcItems, copperKey, type DrcItem, type Layout, type NetParasitics, PARASITICS_LIMITS, PARASITICS_SCHEMA_VERSION, poursUnfit, printSteps, inTurns, sideBySideSteps } from "@zhinu/board";
 import type { Actor, Methods } from "@zhinu/core";
 import { layoutDirOf } from "./cell-views.ts";
 import type { JobRunner } from "./jobs.ts";
@@ -97,7 +97,8 @@ export function keptCopper(db: Layout | undefined, folder: string | undefined): 
 
 export function parasiticsHandlers(env: ParasiticsEnv): Handlers {
   const memory = new Map<string, Kept>(); // cells without a folder
-  const running = new Set<string>();
+  /** Nets being worked out or waiting for it, and what is said of each. */
+  const running = new Map<string, string>();
   let queue: Promise<unknown> = Promise.resolve();
   const board = () => {
     const db = env.layout();
@@ -137,8 +138,9 @@ export function parasiticsHandlers(env: ParasiticsEnv): Handlers {
         return { ...base, cannot: (e as Error).message };
       }
       const kept = read(), result = kept.nets[net], here = netsOf(b.items).includes(net), pours = env.poursStale() ? poursUnfit([], true) : undefined;
+      const now = running.get(`${cellOf()} ${net}`), no = b.stack && !result && here ? capacitanceCannot(b.items, b.stack, net) : undefined;
       if (result) await inTurns(printSteps(b.items), pause);
-      return { ...base, ...(kept.damaged ? { damaged: kept.damaged } : {}), ...(pours ? { pours } : {}), ...(result ? { result, outOfDate: isOld(b, b.db, result) } : {}), ...(running.has(`${cellOf()} ${net}`) ? { running: true } : {}), ...(here ? {} : { cannot: `${net} has no copper on the layout` }) };
+      return { ...base, ...(kept.damaged ? { damaged: kept.damaged } : {}), ...(pours ? { pours } : {}), ...(result ? { result, outOfDate: isOld(b, b.db, result) } : {}), ...(now !== undefined ? { running: true, ...(now ? { now } : {}) } : {}), ...(no ? { noCapacitance: no } : {}), ...(here ? {} : { cannot: `${net} has no copper on the layout` }) };
     },
     "parasitics.list": () => {
       const b = board();
@@ -162,7 +164,7 @@ export function parasiticsHandlers(env: ParasiticsEnv): Handlers {
       const folder = env.folder(), cell = cellOf(), db = JSON.stringify(b.db), programs = await findSolvers(), by = actor.kind === "human" ? actor.id : actor.model;
       const names = wanted.filter((n) => !running.has(`${cell} ${n}`));
       if (!names.length) throw new Error(`${wanted.join(", ")} ${wanted.length > 1 ? "are" : "is"} being worked out already`);
-      names.forEach((n) => running.add(`${cell} ${n}`));
+      names.forEach((n) => running.set(`${cell} ${n}`, ""));
       env.changed();
       let pours = "";
       const done: string[] = [], failed: { net: string; why: string }[] = [];
@@ -173,7 +175,16 @@ export function parasiticsHandlers(env: ParasiticsEnv): Handlers {
           const dir = mkdtempSync(join(tmpdir(), "zhinu-parasitics-"));
           try {
             writeFileSync(join(dir, "input.json"), `{"net":${JSON.stringify(net)},"programs":${JSON.stringify(programs)},"poursKnown":${stale === false}${er ? `,"er":${er}` : ""},"db":${db}}`);
-            const r = await env.jobs().run({ kind: "parasitics", label: `Copper of net ${net}`, by, command: process.execPath, args: [WORKER, dir], timeoutMs: 20 * 60_000 }).done;
+            const r = await env.jobs().run({ kind: "parasitics", label: `Copper of net ${net}`, by, command: process.execPath, args: [WORKER, dir], timeoutMs: 40 * 60_000, progress: (line) => {
+              try {
+                const p = JSON.parse(line) as { text: string; fraction?: number };
+                running.set(`${cell} ${net}`, p.text);
+                env.changed();
+                return p;
+              } catch {
+                return undefined;
+              }
+            } }).done;
             if (r.code) throw new Error(r.stderr.trim().split("\n").at(-1) || "it ended without an answer");
             const result = JSON.parse(readFileSync(join(dir, "result.json"), "utf8")) as WorkerResult | { pours: string };
             if ("pours" in result) throw new Error((pours = result.pours));

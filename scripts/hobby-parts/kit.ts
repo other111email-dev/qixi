@@ -98,7 +98,7 @@ export function wrongOn(dir: string, connect: Connect): string[] {
   const tri: number[] = [];
   for (const f of readdirSync(dir).filter((x) => x.endsWith(".mesh"))) for (const m of decodeStepMesh(readFileSync(join(dir, f))).result.meshes) {
     const at = m.attributes.position.array;
-    for (const i of m.index.array) tri.push(at[3 * i]!, at[3 * i + 1]!, at[3 * i + 2]!);
+    for (const i of Array.from(m.index.array)) tri.push(at[3 * i]!, at[3 * i + 1]!, at[3 * i + 2]!);
   }
   return tri.length ? wrongPoints(connect, tri) : ["it has no shape to check"];
 }

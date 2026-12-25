@@ -1,12 +1,9 @@
 /** The examples that come with Qixi (Q0062): what the cell search and Add a cell offer, and adding one. */
 import { useEffect, useMemo, useState } from "react";
 import type { SessionClient } from "@zhinu/core";
-import { LOADING_EXAMPLES } from "@qixi/workbench";
 import { useZhinu } from "./context.tsx";
+import type { ExampleRow } from "./example-rows.ts";
 import { niulangUrl } from "./other-app.ts";
-import type { WindowBarProps } from "./WindowBar.tsx";
-
-export interface ExampleRow { id: string; title: string; text: string; /** The test design it is made from. */ from: string; /** Already in the knowledge base, as this cell. */ cell?: string; /** Only Niulang opens it: it has no schematic. */ kind?: "assembly" }
 
 /** The person's Workspace list with a cell added; undefined: it is there. Read afresh, so what was kept meanwhile (here or in another window) isn't written over. */
 export async function workspaceWith(client: Pick<SessionClient, "call">, cell: string): Promise<string[] | undefined> {
@@ -15,12 +12,6 @@ export async function workspaceWith(client: Pick<SessionClient, "call">, cell: s
 }
 
 const toast = (text: string) => window.dispatchEvent(new CustomEvent("zhinu-toast", { detail: text }));
-
-/** The examples as rows under the cell search: one that is a cell here already is listed as a cell; one only Niulang opens stays, marked. `undefined`: not read yet, and it says so. */
-export function exampleRows(list: readonly ExampleRow[] | undefined, add: (id: string) => void): NonNullable<WindowBarProps["actions"]> {
-  if (!list) return [LOADING_EXAMPLES];
-  return list.filter((x) => x.kind === "assembly" || !x.cell).map((x) => ({ id: `__example__${x.id}`, label: x.title, title: `${x.text} ${x.cell ? "Opens it" : "Adds it to your knowledge base and opens it"}${x.kind === "assembly" ? " in Niulang" : ""}`, ...(x.kind === "assembly" ? { note: "opens in Niulang" } : {}), example: true, hides: x.from, run: () => add(x.id) }));
-}
 
 export function useExamples(): { /** undefined: not read yet. */ list: ExampleRow[] | undefined; /** Adds it whole and opens it in the window in front; what went wrong, if anything. */ add(id: string): Promise<string | undefined> } {
   const z = useZhinu();

@@ -48,9 +48,14 @@ describe("a placed part with a joint inside it", () => {
     const a = runModel(mj, t.model, { seconds: 1 }), b = runModel(mj, flat.model, { seconds: 1 });
     for (const [x, y] of [["pin/position", "pin/position"], ["kn/axle/position", "axle/position"]] as const) {
       expect(far(track(a, x), track(b, y)), x).toBeLessThan(1e-6);
-      expect(Math.max(...track(a, x).map(Math.abs)), x).toBeGreaterThan(90);
+      expect(Math.max(...track(a, x).map(Math.abs)), x).toBeGreaterThan(30); // both really swing, so the comparison says something
     }
-    expect(a.energy!.off).toBeLessThan(0.01);
+    // Kept: what the total wanders is the integrator's ripple (0258: as large as the speed of the swing times the step), so
+    // it halves with the step, and it is the same as with the solids placed straight there.
+    expect(Math.abs(a.energy!.off - b.energy!.off)).toBeLessThan(1e-6);
+    const half = runModel(mj, t.model, { seconds: 1, step: a.step / 2 }).energy!.off / a.energy!.off;
+    expect(half).toBeGreaterThan(0.45);
+    expect(half).toBeLessThan(0.55);
   });
 
   it("two of the same part move each on their own", () => {

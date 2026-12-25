@@ -767,6 +767,12 @@ export function solveMates(view: AssemblyView, matesIn: readonly MateDraftWithId
     const f = couplingFrame(c, a, b);
     return `${f.crossing} ${f.sense}`;
   };
+  // A sub-assembly put in its place goes there whole, as it stands: a potentiometer's shaft isn't left turned by some angle
+  // (batch 47). Only where the mates can't hold that way do its parts move against each other to reach them.
+  if (flex.size && !opts.extra && !opts.hold && !ready.some((m) => !levelOf(m)) && used.some((m) => !levelOf(m) && rowsOf(m, transforms).some((x) => Math.abs(x.v) > 1e-6))) {
+    const whole = solveMates(view, mates, { ...opts, flex: new Set(), placesOnly: true });
+    if (whole.checks.every((c) => c.holds)) transforms = { ...whole.transforms };
+  }
   // Parts not on their shafts yet (one lies on its side, or on the other) are measured the wrong way, or not at all: then
   // the other mates place them first. Where that changes nothing in how they are measured, a turn is passed on as ever.
   const frames = ready.map((m) => frameAt(m, transforms));

@@ -153,10 +153,10 @@ export function wiringHandlers(host: WiringHost): Handlers {
         const columns = Math.min(63, Math.max(5, Math.round(Number(w.parts.find((p) => p.ref === BREADBOARD)?.params?.["columns"] ?? 30)) || 30));
         const notes: string[] = [], shapes = libraryShapes(host.kb(), notes);
         const all: WiringPart[] = [...shaped(wiringParts(host.project(), host.netlist()).parts, shapes, notes).parts, { ref: BREADBOARD, kind: "breadboard", pins: [], connect: (columns === 30 ? shapes.get("breadboard")?.connect : undefined) ?? breadboardConnect(columns) }];
-        const ends = wrongEnds(w, all);
-        if (ends.length) throw new Error(`Not kept, some wires end where they can't: ${ends.slice(0, 3).join("; ")}${ends.length > 3 ? `; and ${ends.length - 3} more` : ""}`);
-        const differs = checkWiring(w, all);
-        if (differs.length) throw new Error(`This isn't the schematic's circuit, so it isn't kept: ${differs.slice(0, 3).join("; ")}${differs.length > 3 ? `; and ${differs.length - 3} more` : ""}`);
+        // Both, since either can be the cause: a wire left out leaves another's end alone in its row.
+        const differs = checkWiring(w, all), ends = wrongEnds(w, all), first = (xs: string[]) => `${xs.slice(0, 3).join("; ")}${xs.length > 3 ? `; and ${xs.length - 3} more` : ""}`;
+        const wrong = [...(differs.length ? [`This isn't the schematic's circuit, so it isn't kept: ${first(differs)}`] : []), ...(ends.length ? [`${differs.length ? "Wires" : "Not kept, some wires"} end where they can't: ${first(ends)}`] : [])];
+        if (wrong.length) throw new Error(wrong.join(". "));
       }
       // What was there and can't be read isn't in the log's `was`: its text stays beside it. The log is opened before
       // anything changes: what can't be logged isn't changed.

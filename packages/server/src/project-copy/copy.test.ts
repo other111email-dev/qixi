@@ -184,7 +184,7 @@ describe("a round trip", () => {
     expect((await take(ben, back)).written).toEqual([]);
   });
 
-  it("a change on the server comes back: kept out by default, taken over the old one, or beside it", async () => {
+  it("a change on the server comes back: kept out by default, or taken over the old one", async () => {
     const olga = await onServer("Olga", "owner");
     await olga.call("cell.open", { id: "my/card-a" });
     const p = (await olga.call("state.get", {}))!.project;
@@ -194,22 +194,11 @@ describe("a round trip", () => {
 
     let plan = await hand(ben, file);
     const item = plan.items.find((i) => i.key === "cell:card-a")!;
-    expect(item).toMatchObject({ state: "different", choices: ["mine", "theirs", "both"], otherName: "card-a-2" });
+    expect(item).toMatchObject({ state: "different", choices: ["mine", "theirs"] }); // it has a built unit: see "Keep both" below
     expect(item.names).toContain("views/schematic/schematic.jsonl");
     expect(item.note).toMatch(/goes on from yours/);
     expect((await take(ben, plan)).written).toEqual([]);
     expect(text(A, sheet)).not.toContain("Changed there");
-
-    // Both: beside it, with its own id and name, and it opens.
-    plan = await hand(ben, file);
-    const both = await take(ben, plan, { "cell:card-a": "both" });
-    expect(both.written).toMatchObject([{ path: "projects/cards/card-a-2", title: "card-a (from Olga)", design: "my/card-a-2" }]);
-    expect(text(A, sheet)).not.toContain("Changed there");
-    expect((await ben.call("cells.list", {})).filter((c) => /card-a/.test(c.label)).map((c) => c.label).sort()).toEqual(["card-a", "card-a-2"]);
-    const other = await connectSession(urlA, human("Ben"), WebSocket as never);
-    await other.call("cell.open", { id: "my/card-a-2" });
-    expect(JSON.stringify((await other.call("state.get", {}))!.project)).toContain("Changed there");
-    other.close();
 
     // Theirs: the old one is in the trash, and the open window shows the new one.
     plan = await hand(ben, file);
@@ -419,6 +408,37 @@ describe("the review's findings", () => {
     }
     expect(text(OUT, "precious.txt")).toBe("precious");
     expect(tree(B)).toEqual(before);
+  }, 60_000);
+
+  it("Keep both: beside it, with its own id and name, and it opens", async () => {
+    await take(olga, await hand(olga, await project("both1")));
+    const newer = await project("both1", { "projects/both1/both1-cell/notes.md": "from the file" }), p = await hand(olga, newer);
+    expect(p.items.find((i) => i.kind === "cell")).toMatchObject({ state: "different", choices: ["mine", "theirs", "both"], otherName: "both1-cell-2" });
+    const r = await take(olga, p, { "cell:both1-cell": "both" });
+    expect(r.written).toMatchObject([{ path: "projects/both1/both1-cell-2", title: "both1-cell (from Ben)", design: "my/both1-cell-2" }]);
+    expect(existsSync(at(B, "projects/both1/both1-cell/notes.md"))).toBe(false);
+    expect(text(B, "projects/both1/both1-cell-2/notes.md")).toBe("from the file");
+    expect((await olga.call("cells.list", {})).filter((c) => /both1/.test(c.label)).map((c) => c.id).sort()).toEqual(["my/both1-cell", "my/both1-cell-2"]);
+    await olga.call("cell.open", { id: "my/both1-cell-2" });
+  }, 60_000);
+
+  it("Keep both isn't offered, and is refused, when records inside have the ids of the ones here", async () => {
+    const fact = (t: string) => `${JSON.stringify({ id: "fact-shared", kind: "fact", text: t })}\n`, c = "both2-cell";
+    const at2 = (p: string, t: string) => ({ [`projects/both2/${c}/knowledge/facts.jsonl`]: fact(t), [`projects/both2/${c}/notes.md`]: p });
+    await take(olga, await hand(olga, await project("both2", at2("1", "one"))));
+    const p = await hand(olga, await project("both2", at2("2", "two"))), cell = p.items.find((i) => i.kind === "cell")!;
+    expect(cell).toMatchObject({ state: "different", choices: ["mine", "theirs"], note: expect.stringMatching(/Keeping both isn't possible yet.*knowledge\/facts\.jsonl/) as string });
+    expect(cell).not.toHaveProperty("otherName");
+    await expect(take(olga, p, { [cell.key]: "both" })).rejects.toThrow(/choose one of mine, theirs/);
+    // The same cell, here in another project.
+    const there = await project("both3", { [`projects/both3/${c}/knowledge/facts.jsonl`]: fact("three") }, c), q = await hand(olga, there);
+    expect(q.items.find((i) => i.kind === "cell")).toMatchObject({ state: "elsewhere", choices: ["mine"], note: expect.stringMatching(/here already.*Keeping both isn't possible yet/) as string });
+    await expect(take(olga, q, { [cell.key]: "both" })).rejects.toThrow(/choose one of mine/);
+    expect(text(B, `projects/both2/${c}/knowledge/facts.jsonl`)).toContain("one");
+    // An id that is a file's own (a datasheet's records) or only the past's is no reason.
+    const own = { "projects/both4/both4-cell/views/datasheet/datasheet.jsonl": `${JSON.stringify({ id: "ordering", kind: "ordering" })}\n` };
+    await take(olga, await hand(olga, await project("both4", own)));
+    expect((await hand(olga, await project("both4", { ...own, "projects/both4/both4-cell/notes.md": "x" }))).items.find((i) => i.kind === "cell")!.choices).toContain("both");
   }, 60_000);
 
   it("2: a run's kept test file with commands is said, and restored only to wait for approval", async () => {

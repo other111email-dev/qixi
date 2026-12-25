@@ -245,6 +245,8 @@ test("6: an arrangement that isn't the schematic's circuit says so, also a fresh
   const good = h.get();
   expect(good.differs).toBeUndefined();
   expect(() => h.write({ ...good.wiring, wires: good.wiring.wires.slice(1) })).toThrow(/isn't the schematic's circuit/);
+  // And where it shows: the other wire of the pair ends in a row it is alone in.
+  expect(() => h.write({ ...good.wiring, wires: good.wiring.wires.slice(1) })).toThrow(/Wires end where they can't: Wire 1 .*a row with nothing else in it/);
   expect(existsSync(h.file)).toBe(false);
   h.write(good.wiring);
   h.at.now = circuit(uno({ GND: "GND", D8: "S" }), R("R1", "S", "GND"));

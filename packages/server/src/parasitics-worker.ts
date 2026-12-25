@@ -53,6 +53,8 @@ function solve(cmd: string, args: string[], cwd: string): Promise<string> {
 }
 /** The most a solver may print, characters: its matrix is far smaller. */
 const MOST = 50_000_000;
+/** How far it is, a line of JSON for the session. */
+const say = (text: string, fraction?: number) => void process.stdout.write(`${JSON.stringify({ text, ...(fraction !== undefined ? { fraction } : {}) })}\n`);
 const words = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
 export async function workOut(input: WorkerInput, dir: string): Promise<WorkerResult> {
@@ -65,6 +67,10 @@ export async function workOut(input: WorkerInput, dir: string): Promise<WorkerRe
     "A pad on the outside of the board is one voltage, as solder covers it; rings and the copper on a hole's wall count as copper like the rest.",
     "The drill in the file is taken as the finished hole. Where it is the drill bit's size, a via in a plane is 2 to 3 % higher than shown.",
   ];
+  // First, as it takes seconds: whether there will be a capacitance at all, so nobody waits for a "no".
+  const parts = capacitanceSetup(items, stack, net);
+  if ("why" in parts) say(`No capacitance: ${parts.why}. Working out the resistance`);
+  else say(`Working out the resistance${programs.fastercap ? ", then the capacitance" : ""}`);
   const copper = netCopper(items, stack, net);
   const resistance = netResistance(items, stack, net);
   if (!("why" in resistance)) assumptions.push(`Resistance: from the outline of the net's copper on each layer, worked out twice, once always too low and once always too high; what is shown is within ${Math.max(0.1, Math.ceil(resistance.within * 10) / 10)} % of the exact value for that outline.`);
@@ -90,17 +96,22 @@ export async function workOut(input: WorkerInput, dir: string): Promise<WorkerRe
     inductance = { why: `the calculation failed, so there is no value. fasterhenry: ${words(e)}` };
   }
 
-  const parts = capacitanceSetup(items, stack, net);
   const capacitance: Answer<object> = await (async () => {
     if ("why" in parts) return parts;
     if (!programs.fastercap) return { why: GET_FASTERCAP };
     try {
-      const got: { nets: string[]; rest: boolean; c: number[][]; apart: number[][] }[] = [];
+      const got: { nets: string[]; rest: boolean; piece: boolean; c: number[][]; apart: number[][] }[] = [];
+      // FasterCap's time goes with the square of the panels: after the first piece it is known what the rest takes.
+      const work = parts.map((p) => p.mesh.panels ** 2), all = work.reduce((s, w) => s + w, 0), since = performance.now();
+      let did = 0;
       for (const [i, p] of parts.entries()) {
+        const left = did ? Math.ceil(((performance.now() - since) * (all - did)) / did / 60_000) : 0;
+        say(`Capacitance${parts.length > 1 ? `, piece ${i + 1} of ${parts.length}` : ""}${left ? `, about ${left} minute${left > 1 ? "s" : ""} left` : ""}`, did / all);
         const file = `panels${i}.txt`;
         writeFileSync(join(dir, file), writePanels(p.mesh.problem, p.mesh.scale));
-        const r = readPanels(await solve(programs.fastercap.cmd, [file, ...panelArgs(p.mesh.problem, p.mesh.scale)], dir), p.nets.length, p.mesh.scale);
-        got.push({ nets: p.nets, rest: p.rest, c: r.c, apart: r.apart });
+        const r = readPanels(await solve(programs.fastercap.cmd, [file, ...panelArgs(p.mesh.problem, p.mesh.scale)], dir), p.mesh.problem.conductors.length, p.mesh.scale);
+        did += work[i]!;
+        got.push({ nets: p.nets, rest: p.rest, piece: p.piece, c: r.c, apart: r.apart });
       }
       used.push(`FasterCap ${programs.fastercap.version}`);
       const reach = Math.max(...parts.map((p) => p.reach)), c = capacitanceOf(got), error = capacitanceError(Math.max(...parts.map((p) => p.panel)));
@@ -108,6 +119,7 @@ export async function workOut(input: WorkerInput, dir: string): Promise<WorkerRe
       const off = (t: { farads: number; apart: number }) => { const own = Math.ceil((100 * t.apart) / t.farads), said = error.between; return own > Math.min(error.plane, said) ? { off: said + own } : {}; };
       const pours = new Set(items.filter((i) => i.kind === "zone").map((i) => i.net));
       assumptions.push(`Capacitance: εr ${[...new Set(stack.dielectrics.map((d) => d.er))].join(" and ")}${input.er ? " (given by hand where the technology says none)" : ""}; copper farther than ${reach / 1e6} mm isn't looked at. Up to ${error.plane} % off to a plane and ${error.between} % between tracks, as measured on straight tracks against exact values with panels this fine.${c.to.some((t) => "off" in off(t)) ? " Small ones can be off by more, which is said with each: the solver's two answers for them differ by that much on top." : ""}`);
+      if (parts.some((p) => p.piece)) assumptions.push(`Capacitance: the net was worked out in ${parts.length} pieces, each with the copper around it and the rest of the net at the same voltage, and the pieces added.`);
       return { ...c, to: c.to.map(({ apart, ...t }) => ({ ...t, ...off({ ...t, apart }), ...(pours.has(t.net) ? { pour: true as const } : {}) })), reach, error };
     } catch (e) {
       return { why: `the calculation failed, so there is no value. FasterCap: ${words(e)}` };

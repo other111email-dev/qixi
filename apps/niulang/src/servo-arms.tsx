@@ -46,7 +46,10 @@ export function ServoArms({ item, joints, onRun }: { item: string; joints: Motio
   const [programs, setPrograms] = useState<CodeProgram[]>([]), [program, setProgram] = useState<string>();
   const [run, setRun] = useState<LiveState | null>(null), [busy, setBusy] = useState<string>();
   const [editing, setEditing] = useState(false), [sure, setSure] = useState<string>();
-  const act = useCallback(async (f: () => Promise<unknown>) => { s.setError(undefined); try { await f(); } catch (e) { s.setError(words(e)); } }, [s.setError]);
+  /** Connections closed on leaving a cell: what was still asked on one (a build takes up to two minutes) failing is no error of the next. */
+  const letGo = useRef(new WeakSet<Z>()), zNow = useRef<Z>(undefined);
+  zNow.current = z;
+  const act = useCallback(async (f: () => Promise<unknown>) => { const on = zNow.current; s.setError(undefined); try { await f(); } catch (e) { if (!on || !letGo.current.has(on)) s.setError(words(e)); } }, [s.setError]);
 
   const look = useCallback(() => (s.client.call("arms.of" as never, { assembly: item } as never) as Promise<{ cells: Cells }>).then((r) => { setCells(r.cells); return r.cells; }), [s.client, item]);
   useEffect(() => { void look().then((c) => setCell((x) => x ?? c.find((y) => y.arms.length)?.cell), () => setCells([])); }, [look]);
@@ -82,7 +85,7 @@ export function ServoArms({ item, joints, onRun }: { item: string; joints: Motio
       setZ(c);
       heard(now.state);
     })().catch((e) => { if (live) s.setError(words(e)); });
-    return () => { live = false; offs.forEach((f) => f()); conn?.close(); setZ(undefined); setServos([]); setPrograms([]); setRun(null); setSure(undefined); };
+    return () => { live = false; offs.forEach((f) => f()); if (conn) letGo.current.add(conn); conn?.close(); setZ(undefined); setServos([]); setPrograms([]); setRun(null); setSure(undefined); };
   }, [cell, s.me.id]);
 
   const here = servos.filter((x) => x.arm?.assembly === item);

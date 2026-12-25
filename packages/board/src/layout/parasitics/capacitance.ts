@@ -5,6 +5,9 @@
  * Zhinü cuts the panels itself, small at the net's edges and growing with the distance from it, and tells FasterCap to
  * cut no finer: its own refinement goes wild where a dielectric's boundary meets a track (the report, batch 46 item 17).
  *
+ * A net too large for one run is worked out in pieces (`inPieces`), and copper farther off is taken by its share of
+ * each cell (`shares`): on ordinary two-layer boards that was nearly all of the panels (batch 47 E).
+ *
  * A plane that covers nearly everything ends the problem: what lies behind it is not seen. A net on both sides of a
  * plane is therefore two problems, and the answers add. Copper farther than `reach` isn't looked at. Not counted:
  * the wall of a via, the solder mask, the parts. Portable (D0019).
@@ -90,16 +93,19 @@ const inside = (p: Pt, edges: Float64Array): boolean => {
   }
   return w !== 0;
 };
-const edgesOf = (polys: Polys): Float64Array => {
+const edgesOf = (polys: Polys, but?: (a: Pt, b: Pt) => boolean): Float64Array => {
   const v: number[] = [];
   for (const r of polys) for (let i = 0; i < r.length; i++) {
     const a = r[i]!, b = r[(i + 1) % r.length]!;
-    v.push(a.x, a.y, b.x - a.x, b.y - a.y);
+    if (!but?.(a, b)) v.push(a.x, a.y, b.x - a.x, b.y - a.y);
   }
   return Float64Array.from(v);
 };
 
 const wall = (ax: number, ay: number, bx: number, by: number, z0: number, z1: number): P3[] => [[ax, ay, z0], [bx, by, z0], [bx, by, z1], [ax, ay, z1]];
+
+/** A box in the board's plane; a side may lie at infinity. */
+export interface Box { x0: number; y0: number; x1: number; y1: number }
 
 export interface MeshOptions {
   /** The smallest panel (nm), how far from the net to look, and the most panels. */
@@ -108,26 +114,79 @@ export interface MeshOptions {
   /** The distance to the nearest other copper layer: sets the size the problem is written in. */
   height: number;
   names: string[];
+  /**
+   * Only the net's copper in this box is conductor 0; the rest of it is one more conductor, after `names`. No corner of
+   * the copper may lie on the box's sides: an edge there is a cut, not an edge of the copper.
+   */
+  piece?: Box;
+  /** Give up (undefined) as soon as there are more panels than this. */
+  most?: number;
+  /** Tests: every outline as it is, however far away. */
+  exact?: boolean;
 }
 
 /** A panel's size over its distance to the nearest edge of copper. */
 const GRADE = 0.8;
+/**
+ * From this many times `height` away (and at least FAR_LEAST) copper is taken by its share of a cell instead of its
+ * outline, in cells of FAR_CELL times the distance: from there only how much of each conductor there is matters, not
+ * its corners. On ordinary boards more than nine panels in ten were such corners.
+ */
+const FAR = 0.33, FAR_LEAST = 500_000, FAR_CELL = 0.55;
+
+const all4 = [[0, 0], [1, 0], [0, 1], [1, 1]] as const;
+/** The edges of a list that come within `by` of a box. */
+function edgesNear(e: Float64Array, x0: number, y0: number, x1: number, y1: number, by: number): Float64Array {
+  const keep: number[] = [];
+  for (let i = 0; i < e.length; i += 4) {
+    const ax = e[i]!, ay = e[i + 1]!, bx = ax + e[i + 2]!, cy = ay + e[i + 3]!;
+    if (Math.min(ax, bx) <= x1 + by && Math.max(ax, bx) >= x0 - by && Math.min(ay, cy) <= y1 + by && Math.max(ay, cy) >= y0 - by) keep.push(ax, ay, e[i + 2]!, e[i + 3]!);
+  }
+  return keep.length === e.length ? e : Float64Array.from(keep);
+}
 
 /** Cuts the layers into panels. */
-export function meshLayers(layers: readonly CapLayer[], o: MeshOptions): CapMesh {
+export function meshLayers(input: readonly CapLayer[], o: MeshOptions): CapMesh | undefined {
+  const cut = o.piece, REST = o.names.length;
+  /** Whether an edge is where the net was cut, not an edge of its copper. */
+  const isCut = (a: Pt, b: Pt) => !!cut && ((a.x === b.x && (a.x === cut.x0 || a.x === cut.x1)) || (a.y === b.y && (a.y === cut.y0 || a.y === cut.y1)));
+  let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+  const own = input.map((l) => {
+    const polys = l.copper.get(0) ?? [], here = cut ? clip(polys, cut.x0, cut.y0, cut.x1, cut.y1) : polys;
+    for (const r of here) for (const p of r) (x0 = Math.min(x0, p.x)), (x1 = Math.max(x1, p.x)), (y0 = Math.min(y0, p.y)), (y1 = Math.max(y1, p.y));
+    return here;
+  });
+  if (x0 > x1) return { problem: { conductors: [] }, scale: 1, panels: 0, finest: o.finest };
+  x0 -= o.reach; y0 -= o.reach; x1 += o.reach; y1 += o.reach;
+  const root = o.finest * 2 ** Math.ceil(Math.log2(Math.max(o.reach, o.finest) / o.finest));
+  // Every cell that counts lies in here.
+  const w = { x0: Math.floor(x0 - root), y0: Math.floor(y0 - root), x1: Math.ceil(x1 + root), y1: Math.ceil(y1 + root) };
+  const layers = input.map((l, i): CapLayer => {
+    const copper = new Map<number, Polys>();
+    if (own[i]!.length) copper.set(0, own[i]!);
+    for (const [who, polys] of l.copper) if (who) {
+      const c = clip(polys, w.x0, w.y0, w.x1, w.y1);
+      if (c.length) copper.set(who, c);
+    }
+    if (cut) {
+      const net = clip(l.copper.get(0) ?? [], w.x0, w.y0, w.x1, w.y1);
+      const on = [
+        ...clip(net, w.x0, w.y0, cut.x0, w.y1), ...clip(net, cut.x1, w.y0, w.x1, w.y1),
+        ...clip(net, cut.x0, w.y0, cut.x1, cut.y0), ...clip(net, cut.x0, cut.y1, cut.x1, w.y1),
+      ];
+      if (on.length) copper.set(REST, on);
+    }
+    return { ...l, copper };
+  });
   const mine = layers.flatMap((l) => {
     const polys = l.copper.get(0);
-    return polys?.length ? [{ z: (l.top + l.bottom) / 2, half: (l.top - l.bottom) / 2 + 1, edges: edgesOf(polys) }] : [];
+    return polys?.length ? [{ z: (l.top + l.bottom) / 2, half: (l.top - l.bottom) / 2 + 1, edges: edgesOf(polys), sides: edgesOf(polys, isCut) }] : [];
   });
-  const theirs = layers.map((l) => ({ z: (l.top + l.bottom) / 2, half: (l.top - l.bottom) / 2 + 1, edges: edgesOf([...l.copper].flatMap(([who, polys]) => (who ? polys : []))) }));
+  const theirs = layers.map((l) => edgesOf([...l.copper].flatMap(([who, polys]) => (who ? polys : [])), isCut));
+  /** How far a point is from the net's copper (0 on it). */
   const far = (p: Pt, z: number): number => {
     let best = Infinity;
-    for (const m of mine) {
-      const dz = Math.abs(z - m.z);
-      let d = toOutline(p, m.edges);
-      if (dz > 0 && inside(p, m.edges)) d = 0;
-      best = Math.min(best, Math.hypot(d, dz));
-    }
+    for (const m of mine) best = Math.min(best, Math.hypot(inside(p, m.edges) ? 0 : toOutline(p, m.edges), Math.abs(z - m.z)));
     return best;
   };
   /**
@@ -135,86 +194,118 @@ export function meshLayers(layers: readonly CapLayer[], o: MeshOptions): CapMesh
    * edges, on both sides of them, and (less) towards the edges of what is beside it. With panels all of one size, a
    * quarter of a track's width, a track came out 5 % low, 7 % with a second one beside it, and the two's coupling 10 % high.
    */
-  const sizeAt = (p: Pt, z: number): number => {
-    let net = Infinity;
+  const sizeAt = (p: Pt, z: number, others: Float64Array, d: number): number => {
+    let edge = Infinity;
     for (const e of mine) {
-      const dz = Math.abs(z - e.z), d = toOutline(p, e.edges);
-      net = Math.min(net, dz <= e.half ? d : inside(p, e.edges) ? dz : Math.hypot(d, dz));
+      const dz = Math.abs(z - e.z);
+      edge = Math.min(edge, dz <= e.half ? toOutline(p, e.sides) : inside(p, e.edges) ? dz : Math.hypot(toOutline(p, e.edges), dz));
     }
-    let edge = net;
-    for (const e of theirs) if (e.edges.length && Math.abs(z - e.z) <= e.half) edge = Math.min(edge, Math.max(toOutline(p, e.edges), net / 4));
+    if (others.length && edge > d / 4) edge = Math.min(edge, Math.max(toOutline(p, others), Math.min(edge, d) / 4));
     return Math.max(o.finest, GRADE * edge);
   };
-  let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
-  for (const m of mine) for (let i = 0; i < m.edges.length; i += 4) (x0 = Math.min(x0, m.edges[i]!)), (x1 = Math.max(x1, m.edges[i]!)), (y0 = Math.min(y0, m.edges[i + 1]!)), (y1 = Math.max(y1, m.edges[i + 1]!));
-  x0 -= o.reach; y0 -= o.reach; x1 += o.reach; y1 += o.reach;
-  const root = o.finest * 2 ** Math.ceil(Math.log2(Math.max(o.reach, o.finest) / o.finest));
+  const farFrom = o.exact ? Infinity : Math.max(FAR_LEAST, FAR * o.height);
 
-  const surfaces = o.names.map(() => new Map<number, Panel[]>());
+  const surfaces = [...o.names, ...(cut ? [REST_OF_NET] : [])].map(() => new Map<number, Panel[]>());
   const boundaries: NonNullable<CapProblem["boundaries"]> = [];
   let panels = 0;
-  const m = 1e-9;
+  const m = 1e-9, most = o.most ?? Infinity;
   const put = (who: number, er: number, points: P3[]) => {
     (surfaces[who]!.get(er) ?? surfaces[who]!.set(er, []).get(er)!).push({ points });
     panels++;
   };
-  /** Every cell of the grid at height z, as small as it must be there, with what of each set lies in it. */
-  const cells = (z: number, sets: { who: number; polys: Polys }[], emit: (who: number, points: P3[]) => void) => {
-    const visit = (x: number, y: number, s: number, here: { who: number; polys: Polys }[]) => {
+  const erOf = (l: CapLayer) => (l.over === 1 ? 1 : l.under === 1 ? 1 : l.over); // the sides of a track: in air on the outside
+  const FREE = -1;
+  for (const [n, l] of layers.entries()) {
+    const sets = [...l.copper].map(([who, polys]) => ({ who, polys })), mid = (l.top + l.bottom) / 2;
+    // Where there is no copper the two dielectrics meet: the box less every set. On the board's own side of the copper: its other faces are in air.
+    const meet = l.faces === "both" && l.over !== l.under, zFree = l.under === 1 ? l.top : l.bottom, found: Panel[] = [];
+    if (meet) {
+      const sign = Math.sign(sets.reduce((s, c) => s + area(c.polys), 0)) || 1;
+      const box: Pt[] = [{ x: w.x0, y: w.y0 }, { x: w.x1, y: w.y0 }, { x: w.x1, y: w.y1 }, { x: w.x0, y: w.y1 }];
+      sets.push({ who: FREE, polys: [sign > 0 ? box : box.slice().reverse(), ...sets.flatMap((c) => c.polys.map((r) => r.slice().reverse()))] });
+    }
+    const flat = (who: number, c: readonly Pt[]) => {
+      const at = (z: number) => c.map((p): P3 => [(p.x - x0) * m, (p.y - y0) * m, z * m]);
+      if (who === FREE) return void (found.push({ points: at(zFree) }), panels++);
+      if (l.faces !== "bottom") put(who, l.over, at(l.top));
+      if (l.faces !== "top") put(who, l.under, at(l.bottom));
+    };
+    /** Every cell of the grid, as small as it must be there, with what of each set lies in it. */
+    const visit = (x: number, y: number, s: number, here: typeof sets, others: Float64Array) => {
+      if (panels > most) return;
+      const c = { x: x + s / 2, y: y + s / 2 }, d = far(c, mid);
+      if (d - s * Math.SQRT1_2 > o.reach) return;
       const parts = here.flatMap(({ who, polys }) => {
-        const c = clip(polys, x, y, x + s, y + s);
-        return c.length ? [{ who, polys: c }] : [];
+        const q = clip(polys, x, y, x + s, y + s);
+        return q.length ? [{ who, polys: q }] : [];
       });
       if (!parts.length) return;
-      const d = far({ x: x + s / 2, y: y + s / 2 }, z);
-      if (d - s * Math.SQRT1_2 > o.reach) return;
-      if (s > o.finest * 1.01 && s > sizeAt({ x: x + s / 2, y: y + s / 2 }, z)) {
-        const h = s / 2;
-        for (const [i, j] of [[0, 0], [1, 0], [0, 1], [1, 1]] as const) visit(x + i * h, y + j * h, h, parts);
-        return;
+      const away = d - s * Math.SQRT1_2 > farFrom;
+      if (away ? s > FAR_CELL * d : s > o.finest * 1.01) {
+        const near = away ? others : edgesNear(others, x, y, x + s, y + s, (2 * s) / GRADE);
+        if (away || s > sizeAt(c, mid, near, d)) {
+          const h = s / 2;
+          for (const [i, j] of all4) visit(x + i * h, y + j * h, h, parts, near);
+          return;
+        }
       }
+      if (away) return shares(x, y, s, parts, flat);
       for (const { who, polys } of parts) for (const t of trapezoids(polys)) {
         // A sliver holds next to no charge, and FasterCap cuts it into thousands of pieces to make them square.
-        const c = corners(t, 0.03 * s);
-        if (c.length) emit(who, c.map((p): P3 => [(p.x - x0) * m, (p.y - y0) * m, z * m]));
+        const q = corners(t, 0.03 * s);
+        if (q.length) flat(who, q);
       }
     };
-    for (let x = x0; x < x1; x += root) for (let y = y0; y < y1; y += root) visit(x, y, root, sets);
-  };
-  const erOf = (l: CapLayer) => (l.over === 1 ? 1 : l.under === 1 ? 1 : l.over); // the sides of a track: in air on the outside
-  for (const l of layers) {
-    const sets = [...l.copper].map(([who, polys]) => ({ who, polys }));
-    if (l.faces !== "bottom") cells(l.top, sets, (who, p) => put(who, l.over, p));
-    if (l.faces !== "top") cells(l.bottom, sets, (who, p) => put(who, l.under, p));
+    for (let x = x0; x < x1; x += root) for (let y = y0; y < y1; y += root) visit(x, y, root, sets, theirs[n]!);
+    if (panels > most) return undefined;
     if (l.faces !== "both") continue;
-    for (const { who, polys } of sets) for (const r of polys) for (let i = 0; i < r.length; i++) {
+    for (const { who, polys } of sets) if (who !== FREE) for (const r of polys) for (let i = 0; i < r.length; i++) {
       const side = (a: Pt, b: Pt): void => {
-        const len = Math.hypot(b.x - a.x, b.y - a.y), mid = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
-        const d = far(mid, (l.top + l.bottom) / 2);
-        if (d - len / 2 > o.reach || len < 0.1 * (l.top - l.bottom)) return;
-        if (len > 2 * sizeAt(mid, (l.top + l.bottom) / 2)) {
-          side(a, mid);
-          side(mid, b);
+        const len = Math.hypot(b.x - a.x, b.y - a.y), c = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
+        const d = far(c, mid);
+        if (d - len / 2 > Math.min(o.reach, farFrom) || len < 0.1 * (l.top - l.bottom)) return;
+        if (len > 2 * sizeAt(c, mid, theirs[n]!, d)) {
+          side(a, c);
+          side(c, b);
           return;
         }
         put(who, erOf(l), wall((a.x - x0) * m, (a.y - y0) * m, (b.x - x0) * m, (b.y - y0) * m, l.bottom * m, l.top * m));
       };
-      side(r[i]!, r[(i + 1) % r.length]!);
+      const a = r[i]!, b = r[(i + 1) % r.length]!;
+      if (panels <= most && !isCut(a, b) && !onWindow(a, b, w)) side(a, b);
     }
-    if (l.over === l.under) continue;
-    // Where there is no copper the two dielectrics meet: the box less every set.
-    const sign = Math.sign(sets.reduce((s, c) => s + area(c.polys), 0)) || 1;
-    const box: Pt[] = [{ x: x0 - root, y: y0 - root }, { x: x1 + root, y: y0 - root }, { x: x1 + root, y: y1 + root }, { x: x0 - root, y: y1 + root }];
-    const free: Polys = [sign > 0 ? box : box.slice().reverse(), ...sets.flatMap((c) => c.polys.map((r) => r.slice().reverse()))];
-    // On the board's own side of the copper: its other faces are in air.
-    const z = l.under === 1 ? l.top : l.bottom, found: Panel[] = [];
-    cells(z, [{ who: 0, polys: free }], (_, points) => (found.push({ points }), panels++));
-    boundaries.push({ erAbove: l.over, erBelow: l.under, above: [0, 0, z * m + 1], panels: found });
+    if (meet) boundaries.push({ erAbove: l.over, erBelow: l.under, above: [0, 0, zFree * m + 1], panels: found });
   }
+  if (panels > most) return undefined;
   return {
-    problem: { conductors: o.names.map((name, i) => ({ name, surfaces: [...surfaces[i]!].map(([er, p]) => ({ er, panels: p })) })), ...(boundaries.length ? { boundaries } : {}) },
+    problem: { conductors: surfaces.map((f, i) => ({ name: o.names[i] ?? REST_OF_NET, surfaces: [...f].map(([er, p]) => ({ er, panels: p })) })), ...(boundaries.length ? { boundaries } : {}) },
     scale: 1 / (o.height * m), panels, finest: o.finest,
   };
+}
+const REST_OF_NET = "(the rest of the net)";
+const onWindow = (a: Pt, b: Pt, w: Box) => (a.x === b.x && (a.x === w.x0 || a.x === w.x1)) || (a.y === b.y && (a.y === w.y0 || a.y === w.y1));
+
+/** A far cell: each conductor a strip as large as its copper in the cell, the way most of that copper runs, with what is free between them. */
+function shares(x: number, y: number, s: number, parts: readonly { who: number; polys: Polys }[], flat: (who: number, c: readonly Pt[]) => void): void {
+  let along = 0, across = 0;
+  const copper = parts.flatMap(({ who, polys }) => {
+    if (who < 0) return [];
+    for (const r of polys) for (let i = 0; i < r.length; i++) (along += Math.abs(r[(i + 1) % r.length]!.x - r[i]!.x)), (across += Math.abs(r[(i + 1) % r.length]!.y - r[i]!.y));
+    return [{ who, wide: Math.min(s, Math.abs(area(polys)) / s) }];
+  });
+  const free = Math.max(0, s - copper.reduce((q, c) => q + c.wide, 0)), gap = copper.length ? free / copper.length : free, open = parts.some((p) => p.who < 0);
+  const strip = (who: number, a: number, b: number) => {
+    if (b - a < 0.03 * s) return;
+    flat(who, along > across ? [{ x, y: y + a }, { x: x + s, y: y + a }, { x: x + s, y: y + b }, { x, y: y + b }] : [{ x: x + a, y }, { x: x + b, y }, { x: x + b, y: y + s }, { x: x + a, y: y + s }]);
+  };
+  let at = 0;
+  for (const c of copper) {
+    if (open) strip(-1, at, at + gap / 2);
+    strip(c.who, at + gap / 2, at + gap / 2 + c.wide);
+    if (open) strip(-1, at + gap / 2 + c.wide, at + gap + c.wide);
+    at += gap + c.wide;
+  }
+  if (!copper.length && open) strip(-1, 0, s);
 }
 
 export interface CapPart {
@@ -224,16 +315,82 @@ export interface CapPart {
   /** The conductors in order: the net itself, its neighbours, and the rest taken together when `rest` is set. */
   nets: string[];
   rest: boolean;
+  /** Only a piece of the net is worked out here: the last conductor of the mesh, after `nets`, is the net's other copper. */
+  piece: boolean;
   /** The layers looked at. */
   layers: string[];
   reach: number;
 }
 
-/** FasterCap needs about 800 MB and a minute for this many (measured on a busy 4-core laptop). */
+/** The most in one run: FasterCap needs about 800 MB and a minute for this many (measured on a busy 4-core laptop). */
 const MOST_PANELS = 5_000;
+/** Not worth cutting smaller. */
+const SMALL = 1_000;
+/**
+ * The most of all of a net's pieces together, in panels squared, which FasterCap's time and memory go with (5,000 took 41
+ * to 103 s on a 4-core laptop, by how busy it was; measured 2026-12-25). About ten minutes, twice that when busy.
+ */
+const MOST_WORK = 12 * MOST_PANELS ** 2;
 const MOST_NEIGHBOURS = 8;
 /** How much of what lies over or under a net a plane must cover to end the problem there. */
 const PLANE_COVER = 0.9;
+
+const TOO_MUCH = "it has too much copper, or too much close around it, to work out in about ten minutes even in pieces";
+
+/**
+ * The net's copper in as many pieces as it takes, each with everything within reach of it, as fine as the budget allows.
+ * The charge on a net is the sum of the charge on its pieces, as long as the rest of the net is there at the net's own
+ * voltage: so nothing is lost by cutting, and what the pieces have to a neighbour adds up to what the whole has.
+ */
+export function inPieces(layers: readonly CapLayer[], o: Omit<MeshOptions, "finest" | "piece" | "most">, width: number, all = MOST_WORK, most = MOST_PANELS): { mesh: CapMesh; piece: boolean }[] | undefined {
+  const everything: Box = { x0: -Infinity, y0: -Infinity, x1: Infinity, y1: Infinity };
+  const length = lengthIn(layers, everything);
+  const cost = (m: CapMesh | undefined) => (m ? m.panels ** 2 : Infinity);
+  // The finest only when that is quick: a quarter of the width has the same stated error (see `capacitanceError`).
+  let skip = false;
+  for (const [k, budget] of [[1 / 8, all / 8], [1 / 4, all], [1 / 2, all], [1, all]] as const) {
+    if (skip && k < 1) { skip = false; continue; }
+    const finest = Math.max(width * k, o.height / 20), done: { mesh: CapMesh; piece: boolean }[] = [];
+    const cut = (b: Box) => ({ b, mesh: meshLayers(layers, { ...o, finest, most, ...(b === everything ? {} : { piece: b }) }) });
+    let work = 0, seen = 0, whole = SMALL;
+    const todo = [cut(everything)];
+    // What is worked out so far says what the rest will take: known after a tenth of the net, not at its end.
+    for (let t = todo.pop(); t && work <= budget && !(seen > 0.1 * length && work / seen > (1.5 * budget) / length); t = todo.pop()) {
+      if (t.mesh && !t.mesh.panels) continue; // no copper of the net in it
+      // The time goes with the square of the panels, so two halves are quicker as long as what is around both isn't most of it.
+      const box = !t.mesh || t.mesh.panels > whole ? halves(layers, t.b, 2 * finest) : undefined, two = box?.map(cut);
+      if (two && (!t.mesh || cost(two[0]) + cost(two[1]) < 0.85 * cost(t.mesh))) todo.push(...two);
+      else {
+        if (two) whole = Math.max(whole, t.mesh?.panels ?? 0);
+        work += cost(t.mesh);
+        seen += lengthIn(layers, t.b);
+        if (t.mesh) done.push({ mesh: t.mesh, piece: t.b !== everything });
+      }
+    }
+    if (work <= budget && seen > 0.999 * length) return done;
+    // Panels twice as large save a factor of about two, seldom three: a step that can't be enough isn't tried.
+    skip = k > 1 / 8 && seen > 0 && (work * length) / seen > 6 * budget;
+  }
+  return undefined;
+}
+
+/** How much edge the net's copper has in a box, nm. */
+const lengthIn = (layers: readonly CapLayer[], b: Box): number => layers.reduce((s, l) => s + clip(l.copper.get(0) ?? [], b.x0, b.y0, b.x1, b.y1).reduce((q, r) => q + r.reduce((v, p, i) => {
+  const n = r[(i + 1) % r.length]!;
+  return (p.x === n.x && (p.x === b.x0 || p.x === b.x1)) || (p.y === n.y && (p.y === b.y0 || p.y === b.y1)) ? v : v + Math.hypot(n.x - p.x, n.y - p.y);
+}, 0), 0), 0);
+
+/** A box cut in two across the longer side of the copper in it, where no corner lies; undefined when that would leave less than `least`. */
+function halves(layers: readonly CapLayer[], b: Box, least: number): [Box, Box] | undefined {
+  const here = layers.flatMap((l) => clip(l.copper.get(0) ?? [], b.x0, b.y0, b.x1, b.y1)).flat();
+  const span = (k: "x" | "y") => here.reduce(([lo, hi], p) => [Math.min(lo, p[k]), Math.max(hi, p[k])] as const, [Infinity, -Infinity] as const);
+  const x = span("x"), y = span("y"), k = x[1] - x[0] >= y[1] - y[0] ? "x" : "y", [lo, hi] = k === "x" ? x : y;
+  if (!(hi - lo > 2 * least)) return undefined;
+  const taken = new Set(layers.flatMap((l) => (l.copper.get(0) ?? []).flatMap((r) => r.map((p) => p[k]))));
+  let at = Math.round((lo + hi) / 2);
+  while (taken.has(at)) at++;
+  return k === "x" ? [{ ...b, x1: at }, { ...b, x0: at }] : [{ ...b, y1: at }, { ...b, y0: at }];
+}
 
 /** The net's surroundings as one problem for each space between planes, or why there is none. */
 export function capacitanceSetup(items: readonly DrcItem[], stack: BoardStack, net: string): CapPart[] | { why: string } {
@@ -244,13 +401,19 @@ export function capacitanceSetup(items: readonly DrcItem[], stack: BoardStack, n
     throw e;
   }
 }
+/** Why a net's capacitance can't be worked out, as far as that shows at a glance: said before anyone starts it. */
+export function capacitanceCannot(items: readonly DrcItem[], stack: BoardStack, net: string): string | undefined {
+  if (stack.noEr) return stack.noEr;
+  if (items.some((i) => i.net === net && i.kind === "zone")) return "it is a pour; look at the other nets to see what each has to it";
+  return undefined;
+}
 function setup(items: readonly DrcItem[], stack: BoardStack, net: string): CapPart[] | { why: string } {
-  if (stack.noEr) return { why: stack.noEr };
+  const cannot = capacitanceCannot(items, stack, net);
+  if (cannot) return { why: cannot };
   const order = stack.copper;
   const copper = items.filter((i) => i.kind === "pad" || i.kind === "track" || i.kind === "via" || i.kind === "zone" || i.kind === "shape");
   const own = copper.filter((i) => i.net === net);
   if (!own.length) return { why: "it has no copper on the layout" };
-  if (own.some((i) => i.kind === "zone")) return { why: "it is a pour; look at the other nets to see what each has to it" };
   const tol = 3_000;
   const at = (l: number) => order[l]!;
   const layerOf = new Map(order.map((l, i) => [l.id, i]));
@@ -333,13 +496,14 @@ function setup(items: readonly DrcItem[], stack: BoardStack, net: string): CapPa
         const over = er(l - 1), under = er(l);
         layers.push({ top: at(l).top, bottom: at(l).bottom, over, under, faces: planeNet[l] === undefined ? "both" : l < k ? "bottom" : "top", copper: new Map([...sets].map(([i, list]) => [i, simpler(joined(list), tol)])) });
       }
-      let finest = Math.max(width / 8, height / 20), mesh = meshLayers(layers, { finest, reach, height, names });
-      while (mesh.panels > MOST_PANELS && finest < width) mesh = meshLayers(layers, { finest: (finest *= 1.35), reach, height, names });
-      if (mesh.panels > MOST_PANELS * 1.5) return { why: `it has too much copper to work out at once (${mesh.panels} panels)` };
-      // Copper within the box but out of reach has no panels, and is no conductor of the problem.
-      const has = mesh.problem.conductors.map((c) => c.surfaces.some((f) => f.panels.length));
-      mesh.problem.conductors = mesh.problem.conductors.filter((_, i) => has[i]);
-      parts.push({ mesh, nets: names.filter((_, i) => has[i]), rest: rest && has.at(-1)!, layers: order.slice(from, to + 1).map((x) => x.id), reach, panel: mesh.finest / width });
+      const pieces = inPieces(layers, { reach, height, names }, width);
+      if (!pieces) return { why: TOO_MUCH };
+      for (const { mesh, piece } of pieces) {
+        // Copper within the box but out of reach has no panels, and is no conductor of the problem.
+        const has = mesh.problem.conductors.map((c) => c.surfaces.some((f) => f.panels.length));
+        mesh.problem.conductors = mesh.problem.conductors.filter((_, i) => has[i]);
+        parts.push({ mesh, nets: names.filter((_, i) => has[i]), rest: rest && has[names.length - 1]!, piece: piece && has[names.length]!, layers: order.slice(from, to + 1).map((x) => x.id), reach, panel: mesh.finest / width });
+      }
     }
     k = next;
   }
@@ -366,11 +530,12 @@ export interface NetCapacitance {
 const UNSURE = 0.5;
 
 /** Adds the answers for each space between planes. Throws when an answer can't be right, rather than leave a neighbour out. */
-export function capacitanceOf(parts: readonly { nets: string[]; rest: boolean; c: number[][]; apart: number[][] }[]): NetCapacitance {
+export function capacitanceOf(parts: readonly { nets: string[]; rest: boolean; piece?: boolean; c: number[][]; apart: number[][] }[]): NetCapacitance {
   const by = new Map<string, { f: number; apart: number }>();
   let rest = 0, total = 0;
   for (const p of parts) {
-    const own = p.c[0]![0]!;
+    // With the rest of the net at the same voltage: a piece alone also has what it has to the copper it was cut from.
+    const own = p.c[0]![0]! + (p.piece ? p.c[0]![p.nets.length]! : 0);
     if (!(own > 0)) throw new Error("it gave a capacitance that isn't above zero");
     p.nets.forEach((n, i) => {
       if (!i) return;

@@ -85,6 +85,7 @@ describe("a placed part with a joint inside it", () => {
     const p = v.result!.tracks.filter((t) => t.what === "position");
     expect(p).toHaveLength(2);
     expect(Math.max(Math.abs(p[0]!.min!), Math.abs(p[0]!.max!))).toBeGreaterThan(90);
-    if (v.result!.energy) expect(v.result!.energy.off).toBeLessThan(0.01);
+    expect(v.result!.energy).toBeDefined(); // nothing gives or takes any: its size is checked in the engine's test
+    expect(JSON.stringify(v)).not.toContain("don't trust this run");
   }, 60_000);
 });

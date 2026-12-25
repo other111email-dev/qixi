@@ -146,6 +146,22 @@ describe("board parasitics (D0535)", { timeout: 60_000 }, () => {
     expect(keptCopper(db, join(folder, "views/schematic"))!.map((k) => k.outOfDate)).toEqual([true]);
   });
 
+  it("says before anyone starts it that a pour gets no capacitance, and while it runs how far it is", async () => {
+    const h = make("", answers), said: string[] = [];
+    expect((await h["parasitics.net"]({ net: "GND" }, ben)).noCapacitance).toMatch(/^it is a pour/);
+    expect((await h["parasitics.net"]({ net: "CLK" }, ben)).noCapacitance).toBeUndefined();
+    const off = jobs.onChange(() => { for (const j of jobs.running()) if (j.kind === "parasitics" && j.progress?.text) said.push(j.progress.text); });
+    await h["parasitics.run"]({ nets: ["CLK"] }, ben);
+    off();
+    expect(said[0]).toBe("Working out the resistance, then the capacitance");
+    expect(said.at(-1)).toMatch(/^Capacitance/);
+    expect(await h["parasitics.net"]({ net: "CLK" }, ben)).not.toHaveProperty("now");
+    // Every piece's own part of the net's copper is in the answer, and what was added is said.
+    const r = await result(h), pieces = Number(/worked out in (\d+) pieces/.exec(r.assumptions.join(" "))?.[1] ?? 1);
+    expect(r.capacitance).toMatchObject({ to: expect.arrayContaining([expect.objectContaining({ net: "GND" })]) });
+    if (pieces > 1) expect(said.at(-1)).toMatch(new RegExp(`piece ${pieces} of ${pieces}`));
+  });
+
   it("a temporary folder with a space in its name", async () => {
     const was = process.env["TMPDIR"], spaced = join(BIN, "a user");
     mkdirSync(spaced, { recursive: true });

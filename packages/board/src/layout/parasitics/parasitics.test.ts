@@ -9,7 +9,7 @@ import { type Polys, type Pt, subtract, unionAll } from "../poly.ts";
 import { clockAmpBoard } from "../route-fixtures.ts";
 import { JLC_4LAYER } from "../tech.ts";
 import {
-  asGiven, barResistance, boardStack, capacitanceOf, PARASITICS_CALCULATION, poursUnfit, copperInSimulation, type NetParasitics, capacitanceSetup, COPPER_SIGMA, copperKey, engineering, inductanceSetup, netCopper, netResistance, panelArgs, planeAreas, PLATING_NM, readBars, readPanels, sideBySide, writeBars, writePanels,
+  asGiven, barResistance, boardStack, type CapLayer, type CapMesh, capacitanceCannot, capacitanceOf, inPieces, meshLayers, PARASITICS_CALCULATION, poursUnfit, copperInSimulation, type NetParasitics, capacitanceSetup, COPPER_SIGMA, copperKey, engineering, inductanceSetup, netCopper, netResistance, panelArgs, planeAreas, PLATING_NM, readBars, readPanels, sideBySide, writeBars, writePanels,
 } from "./index.ts";
 import { Net, UNSETTLED } from "./network.ts";
 import { simpler, trapezoids } from "./trapezoids.ts";
@@ -359,6 +359,51 @@ describe("panels for the capacitance (D0535)", () => {
   it("says why there is none: a pour, no εr", () => {
     expect(capacitanceSetup([zone("GND", "In1.Cu", rect(0, 0, 5, 5))], four, "GND")).toMatchObject({ why: expect.stringMatching(/pour/) });
     expect(capacitanceSetup([], { ...four, noEr: "the technology doesn't say" }, "A")).toEqual({ why: "the technology doesn't say" });
+  });
+});
+
+describe("a net's capacitance in pieces (D0535)", () => {
+  // An L of track on the front, a pad row and a pour beside it, a pour with a window on the back.
+  const layers: CapLayer[] = [
+    { top: 35_000, bottom: 0, over: 1, under: 4.5, faces: "both", copper: new Map([[0, unionAll([rect(0, 0, 12, 0.25), rect(11.75, 0, 12, 8)])], [1, Array.from({ length: 9 }, (_, i) => rect(i * 1.2, 0.6, i * 1.2 + 0.8, 1.6)).flat()], [2, rect(-6, -5, 11, -0.4)]]) },
+    { top: -mm(1.5), bottom: -mm(1.5) - 35_000, over: 4.5, under: 1, faces: "both", copper: new Map([[2, subtract(rect(-8, -8, 20, 14), rect(3, 3, 5, 5))]]) },
+  ];
+  const o = { reach: mm(7.5), height: mm(1.5), names: ["A", "B", "GND"] }, FINEST = 1 / 2;
+  const areaOf = (m: CapMesh, who: number, walls: boolean) => m.problem.conductors[who]!.surfaces.flatMap((s) => s.panels).filter(({ points: p }) => p.some((q) => q[2] !== p[0]![2]) === walls).reduce((s, { points: p }) => {
+    let a = [0, 0, 0];
+    p.forEach((u, i) => { const v = p[(i + 1) % p.length]!; a = [a[0]! + u[1] * v[2] - u[2] * v[1], a[1]! + u[2] * v[0] - u[0] * v[2], a[2]! + u[0] * v[1] - u[1] * v[0]]; });
+    return s + Math.hypot(...a) / 2;
+  }, 0) * 1e6;
+  const whole = meshLayers(layers, { ...o, finest: mm(0.25 * FINEST) })!;
+  it("the pieces are the whole net, once: its faces and its sides, and no side where it was cut", () => {
+    const pieces = inPieces(layers, o, mm(0.25), Infinity, 1_500)!;
+    expect(pieces.length).toBeGreaterThan(2);
+    const sum = (walls: boolean) => pieces.reduce((s, p) => s + areaOf(p.mesh, 0, walls), 0);
+    expect(sum(false)).toBeCloseTo(2 * (12 * 0.25 + 7.75 * 0.25), 2);
+    expect(sum(false) / areaOf(whole, 0, false)).toBeCloseTo(1, 2);
+    expect(sum(true)).toBeCloseTo(2 * (12 + 8) * 0.035, 3);
+    for (const p of pieces) {
+      expect(p.mesh.panels).toBeLessThanOrEqual(1_500);
+      expect(p.mesh.problem.conductors.map((c) => c.name)).toEqual(["A", "B", "GND", "(the rest of the net)"]);
+    }
+  });
+  it("far copper is taken by its share: as much of it as there is, in far fewer panels", () => {
+    const exact = meshLayers(layers, { ...o, finest: mm(0.25 * FINEST), exact: true })!;
+    expect(whole.panels).toBeLessThan(0.8 * exact.panels);
+    for (const who of [1, 2]) expect(areaOf(whole, who, false) / areaOf(exact, who, false), `conductor ${who}`).toBeGreaterThan(0.95);
+    for (const who of [1, 2]) expect(areaOf(whole, who, false) / areaOf(exact, who, false), `conductor ${who}`).toBeLessThan(1.05);
+  });
+  it("too much for the time there is: no pieces, however it is cut", () => {
+    expect(inPieces(layers, o, mm(0.25), 1_000 ** 2)).toBeUndefined();
+  });
+  it("what a piece has to the rest of its own net is no capacitance of the net; the pieces add up", () => {
+    const piece = (v: number) => ({ nets: ["A", "GND"], rest: false, piece: true, c: [[9e-12, -v, -(9e-12 - v)], [], []], apart: [[0, 1e-15, 5e-13], [], []] });
+    expect(capacitanceOf([piece(1e-12), piece(2e-12)])).toMatchObject({ to: [{ net: "GND", farads: 3e-12, apart: 2e-15 }], rest: 0, total: 3e-12 });
+  });
+  it("a pour, or no εr: known without working anything out", () => {
+    expect(capacitanceCannot([zone("GND", "In1.Cu", rect(0, 0, 5, 5))], four, "GND")).toMatch(/pour/);
+    expect(capacitanceCannot([], { ...four, noEr: "no εr" }, "A")).toBe("no εr");
+    expect(capacitanceCannot([track("A", "F.Cu", 0.2, [0, 0], [4, 1])], four, "A")).toBeUndefined();
   });
 });
 

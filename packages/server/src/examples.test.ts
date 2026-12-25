@@ -189,6 +189,12 @@ it("the arm on a motor is offered in Niulang only, copied whole, once, and never
     rmSync(join(WS, "projects/swing-arm"), { recursive: true });
     mkdirSync(join(WS, "projects/swing-arm"), { recursive: true });
     await expect(s.call("examples.add", { id: "swing-arm" })).rejects.toThrow(/already a project folder/);
+    // A person's own cell of the same name, in another project: refused, not a second cell with that id.
+    mkdirSync(join(WS, "projects/clock/pendulum"), { recursive: true });
+    writeFileSync(join(WS, "projects/clock/pendulum/README.md"), "---\nid: pendulum\nkind: cell\nschemaVersion: 3\ntitle: My pendulum\n---\n");
+    await expect(s.call("examples.add", { id: "pendulum" })).rejects.toThrow(/already a cell "pendulum" \(projects\/clock\/pendulum\)/);
+    expect(existsSync(join(WS, "projects/pendulum"))).toBe(false);
+    rmSync(join(WS, "projects/clock"), { recursive: true });
   } finally { s.close(); }
 });
 

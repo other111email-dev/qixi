@@ -65,11 +65,17 @@ function assemblyAt(kb: string, id: string): { item: string } | undefined {
 function addAssembly(kb: string, id: string): { designId: string; made: boolean; item: string } {
   if (assemblyAt(kb, id)) return { designId: "", made: false, item: id };
   const to = join(kb, "projects", id);
-  if (existsSync(to)) throw new Error(`there is already a project folder "${id}" that isn't this example: rename it first`);
+  free(kb, id, []);
   const readme = join(exampleFile(id, "project"), id, "README.md"), about = readFileSync(exampleFile(id, "README.md"), "utf8");
   const meta = (existsSync(readme) ? readCellReadme(readFileSync(readme, "utf8"))?.meta : undefined) ?? { id, kind: "cell" as const, schemaVersion: 3, title: id };
-  cpSync(exampleFile(id, "project"), to, { recursive: true });
-  writeFileSync(join(to, id, "README.md"), cellReadmeText({ ...meta, example: id }, about));
+  // Whole or not at all: half a copy would stand in the way of the next try.
+  try {
+    cpSync(exampleFile(id, "project"), to, { recursive: true });
+    writeFileSync(join(to, id, "README.md"), cellReadmeText({ ...meta, example: id }, about));
+  } catch (e) {
+    rmSync(to, { recursive: true, force: true });
+    throw e;
+  }
   return { designId: "", made: true, item: id };
 }
 

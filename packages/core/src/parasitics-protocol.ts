@@ -21,6 +21,10 @@ export interface ParasiticsNet {
   damaged?: string;
   /** Being worked out now. */
   running?: boolean;
+  /** What is being worked out now and how long that still takes, in words. */
+  now?: string;
+  /** Why there will be no capacitance, known without working anything out, in words. */
+  noCapacitance?: string;
   /** Why it can't be, in words (no layout, no copper of this net on it). */
   cannot?: string;
   programs: ParasiticsPrograms;

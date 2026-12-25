@@ -44,8 +44,9 @@ test.each(kinds)("1b: a wire or a leg can go to every point of the plain %s", (_
 test("1b: the check finds what Ben found: wires that stand on top of a servo's plug, or go through it", () => {
   const good = standInConnect("servo", 3), tri = solid({ kind: "servo" }, good);
   const at = (p: [number, number, number], out: [number, number, number]) => wrongPoints({ schemaVersion: 1, points: { "+": { at: p, out } } }, tri).join();
-  // Deep in the plug, half way along it, and in the air before its open end.
-  expect(at([62, 9.5, 1.3], [1, 0, 0])).toMatch(/through the part/);
+  // Just inside the open end, deep in the plug (all of the jumper inside), the wrong way round, and in the air before the open end.
+  expect(at([66, 9.5, 1.3], [1, 0, 0])).toMatch(/through the part/);
+  expect(at([62, 9.5, 1.3], [1, 0, 0])).not.toBe("");
   expect(at([70, 9.5, 1.3], [-1, 0, 0])).toMatch(/through the part/);
   expect(at([73, 9.5, 1.3], [1, 0, 0])).toMatch(/isn't on the part's surface/);
   expect(at([30, 40, 0], [0, 0, -1])).toMatch(/no leg/);

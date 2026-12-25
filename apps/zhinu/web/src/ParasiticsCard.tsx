@@ -59,12 +59,14 @@ export function ParasiticsCard({ net }: { net: string }) {
       <div className="info-line">
         <strong>Copper on the layout</strong>{" "}
         {!a?.cannot && (
-          <button type="button" className="mini" disabled={!!a?.running} onClick={run} title={`Resistance and capacitance${HELD_BACK.inductance ? "" : ", and inductance,"} from the layout's copper: seconds to a minute or two, in the background`}>
+          <button type="button" className="mini" disabled={!!a?.running} onClick={run} title={`Resistance and capacitance${HELD_BACK.inductance ? "" : ", and inductance,"} from the layout's copper: seconds to about ten minutes, in the background`}>
             {a?.running ? "Working it out…" : r ? "Work out again" : "Work out"}
           </button>
         )}
       </div>
       {a?.cannot && <div className="muted info-line">{a.cannot}</div>}
+      {a.running && a.now && <div className="info-line" role="status">{a.now}</div>}
+      {a.noCapacitance && !a.running && <div className="muted info-line">No capacitance for this net: {a.noCapacitance}</div>}
       {error && <div className="info-line" role="alert">{error}</div>}
       {r && a?.outOfDate && <div className="info-line" role="status">Out of date: the copper here has changed since.</div>}
       {a.pours && <div className="info-line" role="status">{a.pours}</div>}

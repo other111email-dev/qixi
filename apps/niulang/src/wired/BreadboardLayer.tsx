@@ -87,6 +87,9 @@ export function BreadboardLayer({ host, built, width, inside }: { host: RefObjec
   const [reading, setReading] = useState<{ done: number; of: number }>();
 
   // ---------- The session ----------
+  /** Connections closed on leaving a cell: what was still asked on one (a build takes up to two minutes) failing is no error of the next. */
+  const letGo = useRef(new WeakSet<Z>()), zNow = useRef<Z>(undefined);
+  zNow.current = z;
   const folders = item?.folders?.join("|");
   useEffect(() => {
     if (!item) return;
@@ -153,7 +156,7 @@ export function BreadboardLayer({ host, built, width, inside }: { host: RefObjec
       if (live) await join(id);
     })().catch((e) => { if (live) setErr(words(e)); });
     // Another cell, or an error next: nothing of this one stays (batch 45 finding 3).
-    return () => { live = false; clearTimeout(wait); clearTimeout(back); offs.forEach((f) => f()); conn?.close(); setZ(undefined); setView(undefined); setChange(undefined); setSure(false); setRun(null); setInputs({}); setCard(undefined); setHover(undefined); setAnchors([]); setPrograms({ list: [] }); };
+    return () => { live = false; clearTimeout(wait); clearTimeout(back); offs.forEach((f) => f()); if (conn) letGo.current.add(conn); conn?.close(); setZ(undefined); setView(undefined); setChange(undefined); setSure(false); setRun(null); setInputs({}); setCard(undefined); setHover(undefined); setAnchors([]); setPrograms({ list: [] }); };
   }, [cell, folders, again, s.me.id]);
   const relaid = useRef<(v: WiringView) => void>(() => undefined);
   const update = () => act(async () => {
@@ -276,7 +279,8 @@ export function BreadboardLayer({ host, built, width, inside }: { host: RefObjec
   // ---------- Doing things ----------
   const act = useCallback(async (f: () => Promise<unknown>) => {
     setErr(undefined);
-    try { await f(); } catch (e) { setErr(words(e)); }
+    const on = zNow.current;
+    try { await f(); } catch (e) { if (!on || !letGo.current.has(on)) setErr(words(e)); }
   }, []);
   /** One send at a time, the newest value last: a slow answer never makes the knob lag. */
   const send = useRef<{ busy: boolean; next?: { ref: string; input: ReturnType<typeof inputOf>; run: string }; answered?: () => void }>({ busy: false });

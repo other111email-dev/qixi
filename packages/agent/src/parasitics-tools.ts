@@ -18,7 +18,7 @@ function matrix(pins: string[], v: (number | null)[][], unit: string, none: stri
 }
 
 function describe(s: Methods["parasitics.net"]["result"]): string {
-  if (!s.result) return `${s.net}: ${s.cannot ?? "not worked out yet (run: true does it)"}${s.missing ? ` ${s.missing}` : ""}${s.pours ? ` ${s.pours}` : ""}${s.damaged ? ` ${s.damaged}` : ""}`;
+  if (!s.result) return `${s.net}: ${s.cannot ?? "not worked out yet (run: true does it)"}${s.noCapacitance ? ` It will have no capacitance: ${s.noCapacitance}.` : ""}${s.now ? ` ${s.now}.` : ""}${s.missing ? ` ${s.missing}` : ""}${s.pours ? ` ${s.pours}` : ""}${s.damaged ? ` ${s.damaged}` : ""}`;
   const r = s.result, { resistance: R, inductance: L, capacitance: C } = r;
   return [
     `${s.net}${s.outOfDate ? " (OUT OF DATE: the copper has changed since; run: true works it out again)" : ""}, worked out ${r.prov.at.slice(0, 16)} by ${r.prov.by} with ${r.programs.join(", ")}:`,
@@ -34,7 +34,7 @@ function describe(s: Methods["parasitics.net"]["result"]): string {
 export const PARASITICS_TOOLS: ToolDef[] = [
   tool(
     "board_parasitics",
-    "The resistance (pin to pin) and capacitance (to ground and to each neighbouring net) of one net's copper on the open cell's layout, as its card on the schematic shows them; inductance gives a reason instead of a number for now. Reads what is kept; run: true works it out again (seconds to a minute, a job the person can stop). beside: another net gives where the two run side by side. Never fill in a value it says it doesn't have, and always give the limits with the numbers.",
+    "The resistance (pin to pin) and capacitance (to ground and to each neighbouring net) of one net's copper on the open cell's layout, as its card on the schematic shows them; inductance gives a reason instead of a number for now. Reads what is kept; run: true works it out again (seconds to about ten minutes, a job the person can stop). beside: another net gives where the two run side by side. Never fill in a value it says it doesn't have, and always give the limits with the numbers.",
     { net: z.string(), run: z.boolean().default(false), beside: z.string().optional().describe("Another net: where the two run nearest each other"), er: z.number().optional().describe("The board's dielectric constant, only when the technology says none and the person or the fab gave it") },
     async ({ net, run, beside, er }, ctx) => {
       const lines: string[] = [];

@@ -6,7 +6,7 @@ import { execFileSync } from "node:child_process";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { boardStack, COPPER_SIGMA, type DrcItem, INDUCTANCE_HZ, inductanceBetween, inductanceSetup, netCopper, netResistance, panelArgs, planeAreas, readBars, JLC_4LAYER, readPanels, writeBars, writePanels } from "@zhinu/board";
+import { boardStack, type CapLayer, capacitanceOf, COPPER_SIGMA, type DrcItem, INDUCTANCE_HZ, inductanceBetween, inductanceSetup, netCopper, netResistance, panelArgs, planeAreas, readBars, JLC_4LAYER, meshLayers, readPanels, writeBars, writePanels } from "@zhinu/board";
 import { afterAll, describe, expect, it } from "vitest";
 import { microstripInductance, PUBLISHED_BARS, PUBLISHED_PANELS } from "../../board/src/layout/parasitics/published-cases.ts";
 import { findSolvers, GET_FASTERCAP, GET_FASTERHENRY } from "./parasitics-programs.ts";
@@ -70,5 +70,24 @@ describe.skipIf(!found.fastercap)("FasterCap against published capacitances", ()
       return readPanels(run(found.fastercap!.cmd, [f, ...panelArgs(p.problem, p.scale)]), p.problem.conductors.length, p.scale);
     });
     expect(off(c.value(got), c.expected), `${c.value(got)} ${c.unit}, published ${c.expected}`).toBeLessThan(c.within);
+  });
+});
+/** A net worked out in pieces must have what it has worked out whole (batch 47 E). */
+describe.skipIf(!found.fastercap)("a net in pieces against the same net whole", () => {
+  it("a 4 mm track over a plane, with another beside it", { timeout: 300_000 }, () => {
+    const mm = (v: number) => Math.round(v * 1e6), rect = (x0: number, y0: number, x1: number, y1: number) => [[{ x: mm(x0), y: mm(y0) }, { x: mm(x1), y: mm(y0) }, { x: mm(x1), y: mm(y1) }, { x: mm(x0), y: mm(y1) }]];
+    const layers: CapLayer[] = [
+      { top: mm(0.235), bottom: mm(0.2), over: 1, under: 4.4, faces: "both", copper: new Map([[0, rect(0, 0, 4, 0.2)], [1, rect(0, 0.4, 4, 0.6)]]) },
+      { top: 0, bottom: -35_000, over: 4.4, under: 4.4, faces: "top", copper: new Map([[2, rect(-3, -3, 7, 3.6)]]) },
+    ];
+    const o = { finest: mm(0.05), reach: mm(1), height: mm(0.2), names: ["A", "B", "GND"] };
+    const value = (piece?: { x0: number; y0: number; x1: number; y1: number }) => {
+      const m = meshLayers(layers, { ...o, ...(piece ? { piece } : {}) })!, f = join(DIR, "piece.txt");
+      writeFileSync(f, writePanels(m.problem, m.scale));
+      return { nets: o.names, rest: false, piece: !!piece, ...readPanels(run(found.fastercap!.cmd, [f, ...panelArgs(m.problem, m.scale)]), m.problem.conductors.length, m.scale) };
+    };
+    const at = mm(1.7) + 1, inf = Infinity;
+    const whole = capacitanceOf([value()]), pieces = capacitanceOf([value({ x0: -inf, y0: -inf, x1: at, y1: inf }), value({ x0: at, y0: -inf, x1: inf, y1: inf })]);
+    for (const w of whole.to) expect(off(pieces.to.find((p) => p.net === w.net)!.farads, w.farads), `${w.net}: whole ${w.farads}, pieces ${pieces.to.find((p) => p.net === w.net)?.farads}`).toBeLessThan(0.02);
   });
 });

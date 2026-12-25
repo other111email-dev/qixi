@@ -4,7 +4,7 @@ import { existsSync, lstatSync, readFileSync, realpathSync } from "node:fs";
 import { readFile, rename, writeFile } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
 import { type CopyChoice, type CopyItem, type CopyPlan, type CopyState, parseCellInk, simFileRisks } from "@zhinu/core";
-import { CHAT_DIR, CHAT_INK_DIR, MODEL_FILE_RE, TECHNOLOGIES_DIR } from "@zhinu/kb";
+import { CHAT_DIR, CHAT_INK_DIR, extractFile, isIgnored, MODEL_FILE_RE, TECHNOLOGIES_DIR } from "@zhinu/kb";
 import { type CellEntry, cellIndex, invalidateCellIndex, isInside, listProjects, rewritePaths } from "@zhinu/kb-host";
 import { checkEditorParams } from "../access/methods.ts";
 import { isChatId, readIndex } from "../chat-folder.ts";
@@ -13,7 +13,7 @@ import { refuseFile, sameName } from "./archive.ts";
 import { withoutPlaces } from "./places.ts";
 import { lookOf, thereIs } from "./swap.ts";
 import { mayHoldVerdicts, withoutMarks } from "./verdicts.ts";
-import { isLines, isPast, walk, type Walked } from "./files.ts";
+import { isLines, isPage, isPast, walk } from "./files.ts";
 import { plainWords, type Unpacked } from "./unpack.ts";
 
 export interface Staged {
@@ -96,6 +96,31 @@ function compare(theirs: Map<string, string>, mine: Map<string, string>): Compar
   const added = [...theirs.keys()].filter((k) => !mine.has(k)), changed = [...theirs].filter(([k, v]) => mine.has(k) && mine.get(k) !== v).map(([k]) => k), onlyHere = [...mine.keys()].filter((k) => !theirs.has(k));
   const digest = createHash("sha256").update(JSON.stringify([...mine].sort())).digest("hex");
   return { state: added.length || changed.length || onlyHere.length ? "different" : "same", counts: { added: added.length, changed: changed.length, onlyHere: onlyHere.length }, names: [...changed, ...added, ...onlyHere].slice(0, 12), digest };
+}
+
+/** Above this the index doesn't read a text's records (kb build.ts, maxTextBytes). */
+const MAX_INDEXED = 4 * 1024 * 1024;
+/**
+ * The records in a cell whose ids must be the only ones in the knowledge base, by id, with the file each is in: a 3D
+ * view's, an assembly's, knowledge, built units. Asked of the index's own reader, so a new kind of file is in it. Read as
+ * if the cell were in `as`, since some ids carry their file's path. Not the cell's own id (Keep both gives a new one) nor
+ * its past, which nobody writes to.
+ */
+async function recordIds(root: string, dir: string, as: string): Promise<Map<string, string>> {
+  const out = new Map<string, string>();
+  for (const f of (await walk(join(root, dir))).files) {
+    const path = `${as}/${f.path}`;
+    if (f.path === "README.md" || isPast(f.path) || isIgnored(path) || f.size > MAX_INDEXED || !(isPage(f.path) || isLines(f.path) || /\.json$/i.test(f.path))) continue;
+    for (const n of extractFile({ path, size: f.size, stamp: "" }, await readFile(join(root, dir, f.path), "utf8")).nodes) if (n.explicitId) out.set(n.id, f.path);
+  }
+  return out;
+}
+/** Why the file's cell can't stand beside the one here: both have records of the same id, and the index takes only the first, so one of the two could no longer be edited. */
+async function notBeside(theirs: string, from: string, kb: string, here: string): Promise<string | undefined> {
+  const mine = await recordIds(kb, here, "projects/a/mine"), same = [...await recordIds(theirs, from, "projects/a/theirs")].filter(([id]) => mine.has(id));
+  if (!same.length) return undefined;
+  const files = [...new Set(same.map(([, f]) => plainWords(f)))];
+  return `Keeping both isn't possible yet: records inside (in ${files.slice(0, 3).join(", ")}${files.length > 3 ? ` and ${files.length - 3} more` : ""}) have the same ids as yours, and with both here one of the two could no longer be edited`;
 }
 
 /** The lines of a cell's histories, to say which side went on from the other. */
@@ -188,6 +213,13 @@ export async function planProject(kb: string, un: Unpacked, o: { id: string; sto
       state = "elsewhere";
       choices = s.kind === "cell" ? ["mine", "both"] : [];
       note = `It is here already, as ${s.elsewhere}`;
+    }
+    if (choices.includes("both")) {
+      const why = await notBeside(un.kb, s.from, kb, (s.here ?? s.elsewhere)!);
+      if (why) {
+        choices = choices.filter((c) => c !== "both"); // take.ts refuses what isn't among the choices
+        note = [note, why].filter(Boolean).join(". ").replace(/\.\. /g, ". ");
+      }
     }
     const item: CopyItem = {
       key: s.key, kind: s.kind, title: s.title, path: s.path, state, choices,

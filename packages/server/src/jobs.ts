@@ -60,6 +60,8 @@ export interface RunSpec extends JobOwner {
   timeoutMs?: number;
   /** Bytes kept of stdout and of stderr (default 32 MB, like execFile's maxBuffer). */
   maxBuffer?: number;
+  /** How far it is, from a line it wrote on stdout; undefined for a line that doesn't say. Shown in the job list. */
+  progress?: (line: string) => { fraction?: number; text?: string } | undefined;
 }
 
 export interface RunResult {
@@ -210,7 +212,7 @@ export class JobRunner {
     });
     const max = spec.maxBuffer ?? 32 << 20;
     const done = new Promise<RunResult>((resolve, reject) => {
-      let stdout = "", stderr = "";
+      let stdout = "", stderr = "", part = "";
       try {
         child = spawn(spec.command, spec.args ?? [], { cwd: spec.cwd, env: childEnv(spec.command, spec.env ?? withoutKbEnv(process.env)), stdio: ["ignore", "pipe", "pipe"], windowsHide: true });
       } catch (e) {
@@ -223,6 +225,13 @@ export class JobRunner {
       if (cancelled) stop(child);
       child.stdout!.setEncoding("utf8").on("data", (d: string) => {
         if (stdout.length < max) stdout += d;
+        if (!spec.progress) return;
+        const lines = (part + d).split("\n");
+        part = lines.pop()!;
+        for (const l of lines) {
+          const p = spec.progress(l);
+          if (p) this.progress(info.id, p);
+        }
       });
       child.stderr!.setEncoding("utf8").on("data", (d: string) => {
         if (stderr.length < max) stderr += d;

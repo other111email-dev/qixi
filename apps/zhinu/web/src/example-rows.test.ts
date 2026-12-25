@@ -1,6 +1,6 @@
 /** The examples under Zhinü's cell search (Q0062; batch 47 item 10). */
 import { describe, expect, it } from "vitest";
-import { exampleRows } from "./examples.ts";
+import { exampleRows } from "./example-rows.ts";
 
 const list = [
   { id: "knob-dimmer", title: "Knob dimmer", text: "Dims an LED.", from: "fixture/knob_dimmer" },
