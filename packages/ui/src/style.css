@@ -873,6 +873,8 @@ kbd { font-family: "DejaVu Sans Mono", ui-monospace, monospace; font-size: 12px;
 body:has(> .popout-note) { display: flex; flex-direction: column; height: 100vh; margin: 0; }
 body > .popout-note { order: -1; flex: none; }
 body:has(> .popout-note) > .dv-popout-window { position: relative !important; flex: 1 1 0; height: auto !important; min-height: 0; }
+/* A box over a drawing that waits for its answer (batch 47 item 7) holds up nothing: the mouse goes to what is under it. */
+:is(.note-edit, .whiteboard-edit, .whiteboard-ink-edit):read-only { pointer-events: none; }
 /* Why a box kept what was typed (batch 47 item 7): beside it, or over the drawing it stands on. */
 .box-refused { margin: 4px 0; padding: 4px 8px; font-size: 12px; font-weight: 400; color: var(--fg); background: color-mix(in srgb, var(--warn) 18%, var(--bg)); border: 1px solid var(--warn); border-radius: 8px; }
 .box-refused.over { z-index: 8; margin: 0; width: max-content; max-width: 320px; pointer-events: none; }

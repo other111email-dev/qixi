@@ -38,10 +38,11 @@ export function boxes<T extends { text: string }>(about: (b: T) => string | unde
       // Another box while a refused one is open: that one comes back after it.
       if (now?.why && !now.waiting && now.key !== next.key) add(back, page, now);
       // The words to say if the window goes are the ones in the box now.
-      if (next.why) words.refused(String(next.key), next.text, next.why);
+      if (next.why && !next.waiting) words.refused(String(next.key), next.text, next.why);
       show(page, next);
     },
-    async send(page: string, box: B, f: () => Promise<unknown>) {
+    /** Why it was refused, if it was. */
+    async send(page: string, box: B, f: () => Promise<unknown>): Promise<string | undefined> {
       const now = shown.get(page);
       if (!now || now.waiting || now.key !== box.key) return;
       const mine = () => shown.get(page)?.key === box.key;
@@ -52,6 +53,7 @@ export function boxes<T extends { text: string }>(about: (b: T) => string | unde
       try {
         await f();
         drop(sent, page, box.key);
+        words.settled(String(box.key));
         if (mine()) show(page, undefined);
       } catch (e) {
         const why = plainError(e), no = { ...box, waiting: false, why };
@@ -59,6 +61,7 @@ export function boxes<T extends { text: string }>(about: (b: T) => string | unde
         words.refused(String(box.key), box.text, why);
         if (mine() || !shown.has(page)) show(page, no);
         else add(back, page, no);
+        return why;
       }
     },
   };

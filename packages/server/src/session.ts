@@ -651,7 +651,13 @@ export class Session {
   private expanding = new Map<string, string>();
   /** `sketch.expand` itself; one at a time in a cell. */
   private async expandSketch({ sketch, blocks, pace, sheet, nport }: Methods["sketch.expand"]["params"], client: { actor: Actor }): Promise<Methods["sketch.expand"]["result"]> {
-    const e = this.requireEngine();
+    const e = this.requireEngine(), od = this.od;
+    const out: { block: string; label: string; template: string; summary: string; warnings: string[] }[] = [];
+    // After each wait: the cell may have been deleted, or its files changed and read again, and this copy of it put away.
+    const stillOpen = () => {
+      if (od && this.opened.get(od.design.id) === od) return;
+      throw new Error(`Building stopped: the cell was deleted, or read again from disk, while its blocks were being built. ${out.length ? `Built before that: ${out.map((b) => b.label || b.block).join(", ")}` : "No block was built"}. If the cell is still there, look which blocks it has, then build what is missing.`);
+    };
     // Any whiteboard with blocks (D0142): the one named, or the only one with blocks.
     const withBlocks = Object.values(e.state.sketches).filter(hasBlocks);
     const k = sketch ? findWhiteboard(e.state.sketches, sketch) : withBlocks.length === 1 ? withBlocks[0] : undefined;
@@ -674,8 +680,8 @@ export class Session {
     const below = Math.max(0, ...Object.values(e.state.sheets[file]?.symbols ?? []).map((s) => s.at.y)) + 40;
     const elk = k.sheet ? undefined : ((await newElk()) as unknown as ElkLike);
     const placed = elk && (await layoutBlocks(blockView(e.state, undefined, [k.id]), elk, () => ({ w: 70, h: 60 }), 30));
-    const out: { block: string; label: string; template: string; summary: string; warnings: string[] }[] = [];
     for (const [i, b] of todo.entries()) {
+      stillOpen();
       const box = placed?.boxes.get(b.id);
       const plan = expandBlock({ project: e.state, sketch: k, file, lib, ...(nport ? { nport: true } : {}), boxFor: () => (box ? { x: 20 + box.x, y: below + box.y, w: box.w, h: box.h } : { x: 20 + i * 80, y: below, w: 70, h: 60 }) }, b);
       if (plan.commands.length) this.dispatchFrom(actor, plan.commands as never, `sketch ${k.name}: ${b.label || b.id}`, `Build "${k.name}" from the sketch`);
@@ -1709,6 +1715,8 @@ export class Session {
     clearTimeout(od.saveTimer);
     od.saveTimer = undefined;
     const e = od.engine, d = od.design;
+    // A copy put away (its cell deleted, or read again from disk) is never written: that would bring the old cell back.
+    if (this.opened.get(d.id) !== od) return;
     // Just opening a design (its import) isn't a reason to save a copy.
     if (!this.workspace || !e.unsaved.some((t) => t.kind !== "import")) return;
     const history = [...od.savedHistory, ...batchTransactions(e.unsaved, e.state, od.savedHistory.length + 1)];

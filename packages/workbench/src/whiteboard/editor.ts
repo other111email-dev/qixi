@@ -48,19 +48,20 @@ export interface WhiteboardEditor {
   eraseStrokes(id: string, ids: string[]): Promise<void>;
 }
 
-/** Per store and whiteboard, the last change asked for: a change reads the whole whiteboard and writes it whole, so each takes its turn. */
+/** Per store, home and whiteboard (copied cells share whiteboard ids), the last change asked for: a change reads the whole whiteboard and writes it whole, so each takes its turn. */
 const turns = new WeakMap<WhiteboardStore, Map<string, Promise<unknown>>>();
-function inTurn<R>(store: WhiteboardStore, id: string, f: () => Promise<R>): Promise<R> {
+function inTurn<R>(store: WhiteboardStore, id: string, f: (s: ReturnType<NonNullable<WhiteboardStore["here"]>>) => Promise<R>): Promise<R> {
+  const here = store.here?.() ?? store, key = `${store.home ?? ""}\u0001${id}`;
   const last = turns.get(store) ?? new Map<string, Promise<unknown>>();
   turns.set(store, last);
-  const run = (last.get(id) ?? Promise.resolve()).then(f);
-  last.set(id, run.catch(() => undefined));
+  const run = (last.get(key) ?? Promise.resolve()).then(() => f(here));
+  last.set(key, run.catch(() => undefined));
   return run;
 }
 
 export function whiteboardEditor(store: WhiteboardStore, by: StrokeAuthor): WhiteboardEditor {
   /** Change one board and save it whole. */
-  const edit = async (id: string, f: (b: KbWhiteboard) => KbWhiteboard) => inTurn(store, id, async () => store.put(f(await store.get(id))));
+  const edit = async (id: string, f: (b: KbWhiteboard) => KbWhiteboard) => inTurn(store, id, async (s) => s.put(f(await s.get(id))));
   const typed = { strokes: [] as string[], source: "typed" as const, by };
   /** Shapes added, or put in the place of those with their ids. */
   const placed = (b: KbWhiteboard, shapes: SketchShape[]): KbWhiteboard => {
@@ -69,14 +70,15 @@ export function whiteboardEditor(store: WhiteboardStore, by: StrokeAuthor): Whit
   };
   return {
     async create(name) {
-      const list = await store.list();
+      const here = store.here?.() ?? store;
+      const list = await here.list();
       const id = newId();
       // Named among the store's own (boards kept elsewhere, a `group`, are in another folder).
-      await store.put({ id, name: name?.trim() || freeName(list.filter((b) => !b.group).map((b) => b.name)), strokes: [], shapes: [] });
+      await here.put({ id, name: name?.trim() || freeName(list.filter((b) => !b.group).map((b) => b.name)), strokes: [], shapes: [] });
       return id;
     },
-    rename: (id, name) => inTurn(store, id, () => store.rename(id, name.trim())),
-    remove: (id) => inTurn(store, id, () => store.remove(id)),
+    rename: (id, name) => inTurn(store, id, (s) => s.rename(id, name.trim())),
+    remove: (id) => inTurn(store, id, (s) => s.remove(id)),
     put: (id, shapes) => edit(id, (b) => placed(b, shapes)),
     words: (id, shape, text, fresh) => edit(id, (b) => placed(b, [withWords(shapeNow(b.shapes, shape, fresh), text)])),
     move: (id, ids, dx, dy) =>

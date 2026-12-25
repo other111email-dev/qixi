@@ -110,8 +110,8 @@ export function WhiteboardPanel({ panelId, page: initial, onTitle }: { panelId: 
   const [redraws, setRedraws] = useState(0);
   // Typing in place (no dialogs): a new block's label, a sticky, a link, a region's part, Draw text.
   // `from`: the drawing it turns into this shape (removed in the same edit); `inkText`: Draw text being edited (D0175).
-  // Open until the server has its words (batch 47 item 7); one per whiteboard.
-  const { box: editing, open: setEditing, send: saveEdit } = useBox<{ shape?: SketchShape; at: Pt; text: string; multiline?: boolean; from?: InkHit; inkText?: { hit: InkHit; px: number }; fresh?: boolean }>(wb?.id, (b) => b.inkText?.hit.s.id ?? b.from?.s.id ?? b.shape?.id);
+  // Open until the server has its words (batch 47 item 7); one per whiteboard of a cell (copied cells share whiteboard ids).
+  const { box: editing, open: setEditing, send: saveEdit } = useBox<{ shape?: SketchShape; at: Pt; text: string; multiline?: boolean; from?: InkHit; inkText?: { hit: InkHit; px: number }; fresh?: boolean }>(wb && `${z.src.designId ?? ""}\u0001${wb.id}`, (b) => b.inkText?.hit.s.id ?? b.from?.s.id ?? b.shape?.id);
   /** A box is being typed in: the whiteboard's own clicks and keys wait. One that waits for its answer holds up nothing. */
   const boxOpen = !!editing && !editing.waiting;
   const [menu, setMenu] = useState<Menu>();

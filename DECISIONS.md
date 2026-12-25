@@ -656,7 +656,7 @@ Cited in code as D0001 (or Zhinü D0001). 474 records.
 
 ### Niulang (mechanical CAD)
 
-Cited in code as Niulang 0001 or Niulang D0001; listed here as N0001. 228 records.
+Cited in code as Niulang 0001 or Niulang D0001; listed here as N0001. 229 records.
 
 - **N0001** Build Niulang the same way as Zhinü, with the same documentation and rules — proposed
 - **N0002** Niulang is a separate project and a client of Zhinü's knowledge base engine — proposed
@@ -886,3 +886,4 @@ Cited in code as Niulang 0001 or Niulang D0001; listed here as N0001. 228 record
 - **N0260** A walkthrough of an assembly plays in its 3D view: steps with words, parts and an angle, only shown, never written to the assembly; the whole of it stays in view — proposed
 - **N0261** Natural frequencies and steady heat of a part, on the strength simulation's mesh; nothing filled in for a person — proposed
 - **N0262** A joint inside a placed part moves in the bigger assembly; what stands still in the part stands still in it only, and its own limits come along — proposed
+- **N0263** The breadboard stands in its cell's assembly as one piece, the servo is one and the same part, and holes and pins can be picked — proposed

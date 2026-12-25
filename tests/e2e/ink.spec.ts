@@ -155,6 +155,9 @@ test("ink on the board: circle a footprint, in words", async ({ page }) => {
   if (!(await hasBoard())) await example.click();
   await page.locator(".dv-groupview", { has: panel }).getByRole("button", { name: "Maximise" }).click();
   await expect(page.locator("canvas.board-2d")).toHaveAttribute("data-view", /scale/);
+  // It says so before the window has grown too: measure only once the view stands still (joint run 7 of batch 47 circled an empty spot).
+  let view = "";
+  await expect.poll(async () => { const was = view; view = `${await page.locator("canvas.board-2d").getAttribute("data-view")} ${JSON.stringify(await page.locator("canvas.board-2d").boundingBox())}`; return view === was; }, { intervals: [400] }).toBe(true);
 
   const screenOf = (key: string) => page.evaluate((k) => (window as unknown as { zhinuBoard: { screenOf(a: unknown): { x: number; y: number } } }).zhinuBoard.screenOf({ pad: k }), key);
   const p1 = await screenOf("R1.1"), p2 = await screenOf("R1.2");

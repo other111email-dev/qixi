@@ -453,7 +453,7 @@ export function BreadboardLayer({ host, built, width, inside }: { host: RefObjec
     if (e.ctrlKey || e.metaKey || e.altKey || /^(INPUT|SELECT|TEXTAREA)$/.test(t.tagName) || (t.tagName === "BUTTON" && e.key === " ")) return;
     const k = e.key.toLowerCase(), can = !!mine;
     // Over an assembly its own keys stay; Space plays, unless Motion's rows are open or a joint is being driven.
-    if (inside && (k !== " " || motionNow() || s.drive.open || !stand || !runs)) return;
+    if (inside && (k !== " " || motionNow() || s.drive.driver || !stand || !runs)) return;
     if (k === " " && !why) void play();
     else if (k === "s" && can) void go({ do: e.shiftKey ? "back" : "step" });
     else if (k === "f") scene.current?.fit();

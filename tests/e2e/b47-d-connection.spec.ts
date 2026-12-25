@@ -226,14 +226,36 @@ test("two sheet notes: one that was refused stays when another is opened, and ne
   await expect(refused(page)).toContainText(FULL);
   await edit(rows[1]!.at, 2);
   await expect(box.first()).toHaveValue("First, better");
-  // The first one's yes comes while the second is being typed in.
+  // Back to the first: the second, left as it was, closes. The first one's yes comes while the second is typed in again.
+  const first = page.locator(`[data-note-edit="${await box.first().getAttribute("data-note-edit")}"]`);
   line.refuse.clear();
   line.hold("dispatch");
-  await box.first().press("Enter");
-  await box.last().fill("Second, half typed");
+  await first.press("Enter");
+  await expect(first).not.toBeEditable();
+  await expect(box).toHaveCount(1);
+  await edit(rows[1]!.at, 2);
+  await page.locator(`[data-note-edit]:not([data-note-edit="${await first.getAttribute("data-note-edit")}"])`).fill("Second, half typed");
   line.release("dispatch");
   await expect(box).toHaveCount(1);
   await expect(box).toHaveValue("Second, half typed");
+  await box.press("Escape");
+  await expect(box).toHaveCount(0);
+
+  // A box that waits is not in the way: its note can be dragged from under it.
+  await edit(rows[0]!.at, 1);
+  await box.fill("First, slow");
+  line.hold("dispatch");
+  await box.press("Enter");
+  await expect(box).not.toBeEditable();
+  const r = (await box.boundingBox())!;
+  await page.mouse.move(r.x + 15, r.y + r.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(r.x + 60, r.y + r.height / 2 + 40, { steps: 4 });
+  await expect(page.getByRole("status", { name: "Moving sheet note" })).toBeVisible();
+  await page.keyboard.press("Escape");
+  await page.mouse.up();
+  line.release("dispatch");
+  await expect(box).toHaveCount(0);
 });
 
 test("Draw's text that was refused opens again only in the cell it is for", async ({ page }) => {

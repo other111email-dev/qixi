@@ -3,7 +3,7 @@
  * one slot emptied twice, one rework copied or taken back twice, one whiteboard's blocks built twice. Exactly one is
  * done, the other is told why, and the records say what the answers said.
  */
-import { mkdtempSync } from "node:fs";
+import { existsSync, mkdtempSync } from "node:fs";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -172,4 +172,23 @@ it.skipIf(!KICAD_SYMBOLS)("a whiteboard's blocks go on into the cell they were s
   expect(await blocks()).toEqual([]);
   await a.call("cell.open", { id: designId });
   expect(await blocks()).toEqual(["one", "three", "two"]);
+});
+
+it.skipIf(!KICAD_SYMBOLS)("a cell deleted while its blocks are being built stays deleted, and the building says so", async () => {
+  await a.call("cell.create", { name: "doomed" });
+  const p = (await a.call("state.get", {}))!.project;
+  const block = (id: string, x: number) => ({ id, kind: "block", box: { x, y: 60, w: 40, h: 40 }, label: id });
+  await a.call("dispatch", { commands: [
+    { type: "sketch.create", args: { id: "sk", name: "idea", kind: "schematic", sheet: `/${p.sheets[p.rootFile]!.uuid}` } },
+    { type: "sketch.shapes.put", args: { sketch: "sk", shapes: [block("one", 20), block("two", 100), block("three", 180)] } },
+  ] as never });
+  const building = a.call("sketch.expand", { sketch: "sk", pace: 1500 }).then(() => "all built", (e: Error) => e.message);
+  await new Promise((done) => setTimeout(done, 300));
+  const cell = "projects/doomed/doomed", at = join(process.env.ZHINU_KB!, cell);
+  expect((await a.call("files.delete", { paths: [cell], confirm: true })).status).toBe("trashed");
+  expect(existsSync(at)).toBe(false);
+  expect(await building).toMatch(/^Building stopped: the cell was deleted, or read again from disk, .* Built before that: one\./);
+  // Longer than a save waits.
+  await new Promise((done) => setTimeout(done, 1200));
+  expect(existsSync(at)).toBe(false);
 });

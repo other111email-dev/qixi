@@ -50,7 +50,7 @@ export function useAnswer(words: string): Answer {
   const kept = useRefusedWords();
   const now = useRef(words);
   now.current = words;
-  useEffect(() => { if (why) kept.refused("", words, why); }, [words]);
+  useEffect(() => { if (why && !busy.current) kept.refused("", words, why); }, [words]);
   return {
     why,
     waiting,
@@ -62,6 +62,7 @@ export function useAnswer(words: string): Answer {
       setWaiting(true);
       try {
         await f();
+        kept.settled("");
         setWhy(undefined);
         return true;
       } catch (e) {
@@ -87,10 +88,16 @@ export function useBox<T extends { text: string }>(page: string | undefined, abo
   const all = useRef<ReturnType<typeof boxes<T>>>(undefined);
   all.current ??= boxes<T>(about, kept, () => draw((n) => n + 1));
   const b = all.current, box = page === undefined ? undefined : b.shown(page);
+  const now = useRef(page);
+  now.current = page;
   return {
     box,
     open: (x) => { if (page !== undefined) b.open(page, x); },
-    send: async (f) => { if (page !== undefined && box) await b.send(page, box, f); },
+    send: async (f) => {
+      const why = page !== undefined && box ? await b.send(page, box, f) : undefined;
+      // The person is elsewhere by now, where the box isn't shown: said under the bar too.
+      if (why && box && now.current !== page) lostWords(box.text, `${why} It is still in its box on the whiteboard.`);
+    },
   };
 }
 

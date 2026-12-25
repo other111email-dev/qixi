@@ -64,3 +64,17 @@ it("one note has one box: asked for again while its words wait or were refused, 
   expect(b.shown("p")).toBeUndefined();
   expect(lost.size).toBe(0);
 });
+
+it("words that are saved at the second try aren't kept as refused, also when their box was asked for again meanwhile", async () => {
+  const { b, lost } = setUp(), a = answer();
+  b.open("p", { text: "words", of: "n1" });
+  expect(await b.send("p", b.shown("p")!, () => Promise.reject(new Error("The disk is full")))).toBe("The disk is full");
+  expect([...lost.values()]).toEqual(["words"]);
+  void b.send("p", b.shown("p")!, () => a.p);
+  b.open("p", { text: "other", of: "n2" });
+  b.open("p", { text: "old", of: "n1" });
+  expect(lost.size).toBe(0);
+  a.yes();
+  await settle();
+  expect(lost.size).toBe(0);
+});

@@ -66,6 +66,8 @@ export function Whiteboard({ store, ink, by, dark, panelId, canEdit = true, draw
   const [listed, setListed] = useState<{ store: WhiteboardStore; home: string | undefined }>();
   const [chosen, setChosen] = useState<string>();
   const [wb, setWb] = useState<KbWhiteboard>();
+  /** The home `wb` was read from: copied cells share whiteboard ids. */
+  const [wbHome, setWbHome] = useState<string>();
   const [version, setVersion] = useState(0);
   useEffect(() => store.subscribe?.(() => setVersion((n) => n + 1)), [store]);
   // A board asked for by name (Niulang D0215) is the one wanted: no first board is made beside it for this home, and
@@ -92,12 +94,13 @@ export function Whiteboard({ store, ink, by, dark, panelId, canEdit = true, draw
   useEffect(() => {
     let live = true;
     if (!id) return setWb(undefined);
-    void store.get(id).then((b) => live && setWb(b), (e: Error) => toast(e.message));
+    const home = store.home;
+    void store.get(id).then((b) => live && (setWb(b), setWbHome(home)), (e: Error) => toast(e.message));
     return () => void (live = false);
   }, [store, id, version]);
   // Still loading (batch 36 f2): a cell being opened, the list not yet read for this store and home, or the board in
   // front not yet read. Until then the panel says it is loading, not "Open a cell" or "no whiteboard yet".
-  const loading = opening || (home !== undefined && store.home !== home) || listed?.store !== store || listed.home !== store.home || (!!id && wb?.id !== id);
+  const loading = opening || (home !== undefined && store.home !== home) || listed?.store !== store || listed.home !== store.home || (!!id && (wb?.id !== id || wbHome !== store.home));
   useEffect(() => onTitle?.(wb ? `Whiteboard: ${wb.name}` : "Whiteboards"), [wb?.name]);
   /** Every edit saves, then the board is read again (another window may have changed it too). */
   const run = (p: Promise<unknown>) => void p.then(() => setVersion((n) => n + 1), (e: Error) => toast(e.message));
@@ -122,7 +125,7 @@ export function Whiteboard({ store, ink, by, dark, panelId, canEdit = true, draw
   // the store catches up (a slower store, Niulang's over the session, showed the input on the old board, which got the name).
   const [naming, setNaming] = useState<{ id: string; text: string }>();
   // Open until the board's store has its words (batch 47 item 7); one per whiteboard.
-  const { box: editing, open: setEditing, send: saveEdit } = useBox<{ shape: SketchShape; at: Pt; text: string; fromInk?: InkMark; fresh?: boolean }>(wb?.id, (b) => b.fromInk?.id ?? b.shape.id);
+  const { box: editing, open: setEditing, send: saveEdit } = useBox<{ shape: SketchShape; at: Pt; text: string; fromInk?: InkMark; fresh?: boolean }>(wb && `${wbHome ?? ""}\u0001${wb.id}`, (b) => b.fromInk?.id ?? b.shape.id);
   /** A box is being typed in: the whiteboard's own clicks and keys wait. One that waits for its answer holds up nothing. */
   const boxOpen = !!editing && !editing.waiting;
   const [menu, setMenu] = useState<Menu>();

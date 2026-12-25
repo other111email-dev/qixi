@@ -81,8 +81,7 @@ test("one picture, one servo, one Play: the potentiometer on the breadboard move
   await shots(page, "assembly");
   await page.getByTestId("run-play").click();
   await expect.poll(async () => (await c.call("live.state", {})).state?.status, { timeout: 60_000 }).toBe("playing");
-  const box = (await page.locator(".nl-canvas").first().boundingBox())!;
-  const at = async (ref: string, body?: string) => { const p = (await page.evaluate(([r, b]) => (window as unknown as W).__niulangWired.scene.screenOf(r!, b), [ref, body] as const))!; return { x: box.x + p.x, y: box.y + p.y }; };
+  const at = async (ref: string, body?: string) => { const box = (await page.locator(".nl-canvas").first().boundingBox())!, p = (await page.evaluate(([r, b]) => (window as unknown as W).__niulangWired.scene.screenOf(r!, b), [ref, body] as const))!; return { x: box.x + p.x, y: box.y + p.y }; };
   const knob = await at("RV1", "knob"), before = (await c.call("live.state", {})).state!.parts["RV1"]!.position!;
   await page.mouse.move(knob.x, knob.y + 2);
   await page.mouse.down();
@@ -120,9 +119,31 @@ test("one picture, one servo, one Play: the potentiometer on the breadboard move
   await c.call("selection.set", { origin: "schematic", anchors: [pin2], board: [] });
   await expect.poll(() => page.evaluate(() => (window as unknown as W).__niulangWired.scene.spotsLit())).toBe(2);
   const onArm = await page.evaluate(() => (window as unknown as W).__niulangWired.viewer.project([20, -18, 88]));
-  await page.mouse.click(box.x + onArm.x, box.y + onArm.y);
+  // The cell's card, open since Motion, lies over the arm (and has a Remove button for each mate): away with it first.
+  await page.getByTestId("item-card").getByRole("button", { name: "Close", exact: true }).click();
+  await expect(page.getByTestId("item-card")).toHaveCount(0);
+  const nowBox = (await page.locator(".nl-canvas").first().boundingBox())!, armXY = { x: nowBox.x + onArm.x, y: nowBox.y + onArm.y };
+  expect(await page.evaluate(({ x, y }) => document.elementFromPoint(x, y)?.tagName, armXY)).toBe("CANVAS");
+  await page.mouse.click(armXY.x, armXY.y);
   await page.waitForTimeout(500);
   expect((await c.call("selection.get", {}))?.anchors).toMatchObject([{ type: "pin", pin: "2" }]);
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const mates = async () => (await (main as any).call("niulang.mates.get", { assembly: "knob-arm" })).mates.length as number;
+  expect(await mates()).toBe(9);
+  // Space plays the run from the picture; not while a joint is driven (both would move the same parts).
+  const status = async () => (await c.call("live.state", {})).state?.status;
+  await page.keyboard.press("Space");
+  await expect.poll(status, { timeout: 60_000 }).toBe("playing");
+  await c.call("live.do", { do: "stop" });
+  await expect.poll(status).not.toBe("playing");
+  const drives = page.getByRole("combobox", { name: "What to drive" });
+  await drives.selectOption({ index: 1 });
+  await expect(page.getByTestId("drive-play")).toBeVisible();
+  await page.locator(".nl-canvas").first().focus();
+  await page.keyboard.press("Space");
+  await page.waitForTimeout(1000);
+  expect(await status()).not.toBe("playing");
+  await page.getByRole("button", { name: "Stop driving" }).click();
 
   // Without a program it can still be moved and taken out; and a place that is refused says why.
   const servoCell = join(dir, "kb/projects/knob-arm/knob-arm-servo/views/3d/connect.json"), away = (f: string) => renameSync(f, `${f}.away`), back = (f: string) => renameSync(`${f}.away`, f);
@@ -144,6 +165,7 @@ test("one picture, one servo, one Play: the potentiometer on the breadboard move
   await expect(move).toBeVisible();
   await expect(page.getByTestId("breadboard-says")).toHaveCount(0);
   back(code);
+  expect(await mates()).toBe(9);
 
   // ---------- 1: the breadboard alone, its holes and legs ----------
   await page.goto(`${URL_}/niulang/?item=knob-arm&view=breadboard`);
@@ -153,23 +175,26 @@ test("one picture, one servo, one Play: the potentiometer on the breadboard move
   await expect(page.getByTestId("wired-reading")).toHaveCount(0, { timeout: 60_000 });
   let heard: Anchor[] = [];
   c.on("selection", (s) => { heard = [...(s?.anchors ?? [])]; });
-  const v = await c.call("wiring.get", {}), wire = v.wiring.wires.find((w) => w.from.ref === "BB1" || w.to.ref === "BB1")!, end = wire.from.ref === "BB1" ? wire.from : wire.to;
-  // A free hole of a wired row.
-  const row = /^([a-j])(\d+)$/.exec(end.point), free = row ? [...(row[1]! <= "e" ? "abcde" : "fghij")].map((l) => `${l}${row[2]}`).filter((p) => !v.wiring.wires.some((w) => [w.from, w.to].some((e) => e.point === p))) : [];
+  const v = await c.call("wiring.get", {}), used = new Set(v.wiring.wires.flatMap((w) => [w.from, w.to]).filter((e) => e.ref === "BB1").map((e) => e.point));
+  // The free holes of the wired rows; a wire's end in a rail has none of its own row to try.
+  const free = v.wiring.wires.flatMap((w) => [w.from, w.to].flatMap((e) => {
+    const row = e.ref === "BB1" ? /^([a-j])(\d+)$/.exec(e.point) : null;
+    return row ? [...(row[1]! <= "e" ? "abcde" : "fghij")].map((l) => ({ net: w.net, point: `${l}${row[2]}` })).filter((h) => !used.has(h.point)) : [];
+  }));
   const view = (await page.locator(".nl-canvas").first().boundingBox())!;
   const spot = async (ref: string, point: string) => { const p = (await page.evaluate(([r, q]) => (window as unknown as W).__niulangWired.scene.screenOfPoint(r!, q!), [ref, point] as const))!; return { x: view.x + p.x, y: view.y + p.y }; };
-  let hit = false;
-  for (const p of free.length ? free : [end.point]) {
+  let hit: string | undefined;
+  for (const { net, point: p } of free) {
     const to = await spot("BB1", p);
     await page.mouse.move(to.x, to.y);
     await page.waitForTimeout(150);
     if (!((await page.getByTestId("wired-tip").textContent({ timeout: 500 }).catch(() => "")) ?? "").includes(p)) continue; // something stands before it
     await page.mouse.click(to.x, to.y);
-    hit = true;
+    hit = net;
     break;
   }
-  expect(hit).toBe(true);
-  await expect.poll(() => heard).toMatchObject([{ type: "net", name: wire.net }]);
+  expect(hit).toBeDefined();
+  await expect.poll(() => heard).toMatchObject([{ type: "net", name: hit }]);
   expect(await page.evaluate(() => (window as unknown as W).__niulangWired.scene.spotsLit())).toBeGreaterThan(3);
   await shots(page, "breadboard-hole");
   // Picked in the schematic's window: the wiper's pin lights its leg and hole here, not the whole net.

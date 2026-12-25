@@ -83,6 +83,8 @@ export interface WhiteboardStore {
   list(): Promise<{ id: string; name: string; group?: string }[]>;
   /** What the whiteboards are with (a design, an item): the shared panel makes a first one once per home (Zhinü D0348). */
   home?: string;
+  /** This store for the home it has now, whatever it moves to later: a change asked for in one cell is read and written there. None: the home never changes. */
+  here?(): Pick<WhiteboardStore, "list" | "get" | "put" | "rename" | "remove">;
   get(id: string): Promise<KbWhiteboard>;
   /** Saves the whole whiteboard; the store decides how (design command or `kb.whiteboard.put`). */
   put(board: KbWhiteboard): Promise<void>;
