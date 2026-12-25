@@ -1,0 +1,126 @@
+# Qixi on Linux on Arm (Q0064): ngspice 47 and Niulang's native engine for a server on an Arm machine, tried on Ubuntu
+# 22.04 (glibc 2.35, older than 24.04's), Qixi's own tests there, and a real install by scripts/server-setup.sh with
+# systemd on that throwaway machine.
+#
+# GitHub's Arm Linux machines (ubuntu-22.04-arm, ubuntu-24.04-arm: 4 processors, 16 GB) are standard ones: "free and
+# unlimited on public repositories" (docs.github.com/en/actions/reference/runners/github-hosted-runners, read 2026-12-24).
+#
+# Starts when a branch named test/arm… or test/b46-arm… is pushed (linux-tests.yml leaves those alone), or by hand.
+# It publishes nothing. Its artifacts niulang-engine-linux-arm64 and ngspice-linux-arm64 are what a person can give
+# to the server script, or put on a release and name in scripts/server-programs.tsv.
+name: Arm Linux
+
+on:
+  workflow_dispatch:
+  push:
+    branches: ["test/arm**", "test/b46-arm**"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: arm-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  ngspice:
+    uses: ./.github/workflows/ngspice.yml
+    with:
+      only: linux-arm64
+
+  engine:
+    uses: ./.github/workflows/native-engine.yml
+
+  programs:
+    name: Both programs on Ubuntu 22.04
+    needs: [ngspice, engine]
+    runs-on: ubuntu-22.04-arm
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0 # v5.0.0
+        with:
+          pattern: "*-linux-arm64"
+          merge-multiple: true
+          path: ${{ runner.temp }}/programs
+      - name: They start, and need no newer glibc
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/programs"
+          ls -l; ldd --version | head -1
+          have=$(getconf GNU_LIBC_VERSION | cut -d' ' -f2)
+          mkdir engine ngspice
+          tar -xzf niulang-engine-linux-arm64.tar.gz --strip-components=1 -C engine
+          tar -xzf ngspice-linux-arm64.tar.gz --strip-components=1 -C ngspice
+          needs() { find "$1" -type f -exec objdump -T {} + 2>/dev/null | grep -o 'GLIBC_[0-9][0-9.]*' | sed 's/GLIBC_//' | sort -uV | tail -1; }
+          { echo "## For Arm Linux"; echo; echo "| File | sha256 | needs glibc |"; echo "|---|---|---|"; } >> "$GITHUB_STEP_SUMMARY"
+          for p in engine ngspice; do
+            f=$(ls ./*"$p"*.tar.gz); n=$(needs "$p")
+            echo "$p needs glibc $n; this machine has $have; $(sha256sum "$f")"
+            echo "| $(basename "$f") | $(sha256sum "$f" | cut -d' ' -f1) | $n |" >> "$GITHUB_STEP_SUMMARY"
+            [ "$(printf '%s\n%s\n' "$n" "$have" | sort -V | tail -1)" = "$have" ]
+          done
+          printf '%s\n' '{"type":"request","id":"1","method":"info","params":{}}' '{"type":"stop"}' | env -i engine/niulang-occt-worker | tee info.txt | cut -c1-400
+          grep -q '"methods"' info.txt
+          "$GITHUB_WORKSPACE/scripts/ngspice-smoke.sh" "$PWD/ngspice"
+
+  test:
+    name: ${{ matrix.name }}
+    needs: [ngspice, engine]
+    runs-on: ubuntu-22.04-arm
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: core and small packages, unit: "packages/core packages/board packages/kicad-io packages/kb packages/kb-zhinu packages/cli packages/kb-host packages/mcp packages/agent apps/qixi" }
+          - { name: server 1, unit: "packages/server", shard: 1/3 }
+          - { name: server 2, unit: "packages/server", shard: 2/3 }
+          - { name: server 3, unit: "packages/server", shard: 3/3 }
+          # The two left out pack the engine again from its build folder: native-engine.yml runs them where it was built.
+          - { name: niulang engine, unit: "packages/niulang-core packages/niulang-engine", without: "--exclude src/native-package.test.ts --exclude src/native-source.test.ts" }
+          - { name: kb-niulang 1, unit: "packages/kb-niulang", shard: 1/2 }
+          - { name: kb-niulang 2, unit: "packages/kb-niulang", shard: 2/2 }
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
+        with:
+          node-version: 24
+          package-manager-cache: false   # it looks for pnpm before corepack has put it on PATH
+      # The tests expect git's user.name to be Ben, as in linux-tests.yml.
+      - run: git config --global user.name Ben
+      - run: corepack enable && ELECTRON_SKIP_BINARY_DOWNLOAD=1 pnpm install --frozen-lockfile
+      - uses: actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0 # v5.0.0
+        with:
+          pattern: "*-linux-arm64"
+          merge-multiple: true
+          path: ${{ runner.temp }}/programs
+      - name: Both programs where Qixi looks for them; Python and bubblewrap
+        # As on a server: no KiCad here, so the comparisons with it skip themselves (linux-tests.yml runs those).
+        run: |
+          set -euo pipefail
+          native=packages/niulang-engine/native/build-source
+          mkdir -p "$native" vendor/ngspice
+          tar -xzf "$RUNNER_TEMP/programs/niulang-engine-linux-arm64.tar.gz" --strip-components=1 -C "$native"
+          tar -xzf "$RUNNER_TEMP/programs/ngspice-linux-arm64.tar.gz" -C vendor/ngspice
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends bubblewrap python3-numpy python3-scipy
+      - name: Unit tests
+        env:
+          PACKAGES: ${{ matrix.unit }}
+          SHARD: ${{ matrix.shard }}
+          WITHOUT: ${{ matrix.without }}
+        run: |
+          failed=""
+          for p in $PACKAGES; do
+            echo "::group::$p"
+            (cd "$p" && pnpm exec vitest run --maxWorkers=2 ${SHARD:+--shard=$SHARD} $WITHOUT) 2>&1 | tee "$RUNNER_TEMP/one.log" || failed="$failed $p"
+            echo "::endgroup::"
+            echo "- $p: $(sed 's/\x1b\[[0-9;]*m//g' "$RUNNER_TEMP/one.log" | grep -E '^ *Tests ' | tail -1 | tr -s ' ')" >> "$GITHUB_STEP_SUMMARY"
+          done
+          [ -z "$failed" ] || { echo "Failed:$failed"; exit 1; }
+        shell: bash
