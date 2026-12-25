@@ -28,6 +28,7 @@
  * Every change is a plot op (plot-view.ts), the same ops agents send
  * (view.plot, sim.run.plotView). Files too big to send whole go to BigPlotView.
  */
+import { useGone } from "@qixi/workbench/reconnect";
 import {
   alignPlot, applyPlotOps, looksDigital, axisKey, computedIdOf, computedKey, isComputedKey, pickSignals, unkept, type ComputeAnswer, type ComputedTrace, checkPlotView, differenceName, differenceTrace, filterSignalTree, firstCrossing, fitRange, gestureAxes, niceTicks, panRange, parsePlot, plotColumns, plotFromRaw, plotHeader, plotJudge, plotOpenWhy, plotToCsv, plotViewPathFor, PLOT_LOCK_DEFAULTS, resolvePlotMouse, runsOf, shownSignals, siFormat, signalSource, signalsUnder, signalTree, sourceSignal, spiceNodeName, tickLabels, traceKind, unsavedCount, valueAt, firstView, zoomRange,
   flatOfTrace, fromTraceName, netAnchor, netNameOf, pathOfTrace, signalHoverText, withAnchors, type SignalContext,
@@ -251,9 +252,10 @@ export function PlotPanel(p: OpenTab & { /** Switch this window to another run o
   const [paused, setPaused] = useState(false);
   const [frames, setFrames] = useState(0);
   const [fps, setFps] = useState(0);
+  const gone = useGone(client);
   const liveKey = p.live ? JSON.stringify(p.live) : "";
   useEffect(() => {
-    if (!p.live || !client || paused) return;
+    if (!p.live || !client || paused || gone) return;
     const live = p.live;
     let on = true;
     const times: number[] = [];
@@ -283,7 +285,7 @@ export function PlotPanel(p: OpenTab & { /** Switch this window to another run o
       on = false;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [liveKey, client, paused]);
+  }, [liveKey, client, paused, gone]);
   const keepFrame = () => {
     if (!p.live || !client) return;
     client.call("lab.capture", { id: p.live.id, channels: p.live.channels }).then((x) => toast(x.text), (e: Error) => toast(e.message));
@@ -1056,9 +1058,9 @@ export function PlotPanel(p: OpenTab & { /** Switch this window to another run o
         <strong className="plot-title" title={whatWhen ? `${whatTitle}, ${whatWhen}` : whatTitle}>{whatTitle}{whatWhen && <span className="muted plot-when"> · {whatWhen}</span>}</strong>
         {p.live && (
           <span className="plot-seg" role="group" aria-label="Live">
-            <span className="muted" aria-live="off">{paused ? "paused" : `live, ${fps} frames/s`}</span>
+            <span className="muted" aria-live="off">{gone ? "last frame, connection lost" : paused ? "paused" : `live, ${fps} frames/s`}</span>
             <button className={`chip${paused ? "" : " on"}`} aria-pressed={!paused} onClick={() => setPaused((x) => !x)}>{paused ? "Resume" : "Pause"}</button>
-            <button className="mini primary" onClick={keepFrame} title="Keep a frame as a capture (with the scope, its settings and who)">Keep frame</button>
+            <button className="mini primary" disabled={gone} onClick={keepFrame} title="Keep a frame as a capture (with the scope, its settings and who)">Keep frame</button>
           </span>
         )}
         <span className="plot-grow" />

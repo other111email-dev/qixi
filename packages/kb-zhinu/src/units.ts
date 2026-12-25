@@ -8,7 +8,7 @@ import { existsSync, readdirSync, readFileSync, writeFileSync, mkdirSync } from 
 import { join } from "node:path";
 import { designKey, SERIAL, type SerialConfig, type UnitEvent, UnitEventInput, type UnitRecord, type UnitsData, unitSubject, type UnitType } from "@zhinu/core";
 import { parseFrontMatter, type Writer } from "@zhinu/kb";
-import { findCellByRef, hasDesignFile, newUnitHome, uniqueCellId, unitHome, unitHomes, writeNode, type WriteResult } from "@zhinu/kb-host";
+import { findCellByRef, hasDesignFile, newUnitHome, uniqueCellId, unitHome, unitHomes, writeNode, type WriteResult, inTurn } from "@zhinu/kb-host";
 import { cellOfDesignDir } from "@zhinu/kb";
 
 /**
@@ -147,7 +147,12 @@ export async function createUnit(root: string, u: NewUnit, writer: Writer): Prom
 }
 
 /** Append one event to a unit's log. `at` defaults to now. */
-export async function logUnitEvent(root: string, serial: string, input: UnitEventInput, writer: Writer, at = new Date().toISOString()): Promise<WriteResult & { event?: UnitEvent }> {
+export function logUnitEvent(root: string, serial: string, input: UnitEventInput, writer: Writer, at = new Date().toISOString()): Promise<WriteResult & { event?: UnitEvent }> {
+  // An event's id is the count of those before it, so two at once must not count the same ones (batch 46 item 1).
+  return inTurn(`unit-log:${root}:${serial}`, () => logOne(root, serial, input, writer, at));
+}
+
+async function logOne(root: string, serial: string, input: UnitEventInput, writer: Writer, at: string): Promise<WriteResult & { event?: UnitEvent }> {
   const ev = UnitEventInput.parse(input);
   const home = unitHome(root, serial);
   if (!home || !existsSync(join(root, home, "record.md"))) throw new Error(`No unit ${serial}`);

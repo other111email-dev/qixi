@@ -75,7 +75,7 @@ export interface PillActions {
   closeConsole?(c: LabConsoleInfo): void;
 }
 
-export function DeviceBar(p: { rows: DeviceRow[]; consoles: LabConsoleInfo[]; client: SessionClient; simulatable: string[]; actions: PillActions; onAdd(): void; onDut(): void; onSimulate(model: string): void; reload(): void }) {
+export function DeviceBar(p: { rows: DeviceRow[]; consoles: LabConsoleInfo[]; client: SessionClient; simulatable: string[]; actions: PillActions; onAdd(): void; onDut(): void; onSimulate(model: string): void; reload(): void; /** No connection: nothing is known to be connected. */ gone: boolean }) {
   const [open, setOpen] = useState(false);
   const [menu, setMenu] = useState<string>();
   const client = p.client;
@@ -89,7 +89,7 @@ export function DeviceBar(p: { rows: DeviceRow[]; consoles: LabConsoleInfo[]; cl
         return (
           <span key={id} className={`lab-pill-wrap${menu === id ? " open" : ""}`}>
             <button className={`chip lab-pill${p.actions.detailsOpen === id ? " on" : ""}`} aria-expanded={menu === id} aria-haspopup="menu" aria-label={`${dutName(c)}, DUT console${c.open ? "" : ", closed"}`} title={`DUT console on ${c.path} · ${c.line}${c.serial ? ` · logging to ${c.serial}` : " · not logged (no unit)"}`} onClick={() => setMenu(menu === id ? undefined : id)}>
-              <i className={`lab-dot ${c.open ? "good" : "off"}`} aria-hidden />
+              <i className={`lab-dot ${c.open && !p.gone ? "good" : "off"}`} aria-hidden />
               {dutName(c)}
             </button>
             {menu === id && (

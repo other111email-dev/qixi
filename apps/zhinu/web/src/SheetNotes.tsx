@@ -8,6 +8,7 @@
  * and this window do the same thing (D0004). A person's edit, move, Back to ink and Remove are on Undo (Ctrl+Z), and
  * nothing deletes a note: Remove and Back to ink retire its node, kept in the knowledge and restorable (Qixi Q0032).
  */
+import { lostNow } from "@qixi/workbench/reconnect";
 import { noteStyle, type Project, type ShownNote, shownNotes } from "@zhinu/core";
 import { textWidth } from "@zhinu/render";
 import { useEffect, useState } from "react";
@@ -96,6 +97,8 @@ export function NoteEditor({ note, toScreen, pxPerMm, client, onClose }: { note:
   const px = Math.max(11, noteStyle(note.place).size * pxPerMm);
   const lines = text.split("\n");
   const save = () => {
+    // It can't be kept now, so it stays open with its words, also when the person clicks elsewhere to copy or reload.
+    if (lostNow()) return;
     onClose();
     const t = text.replace(/\s+$/, "");
     if (!t.trim()) return void toast("A sheet note can't be empty: it keeps its words. Right-click → Remove takes it away.");

@@ -10,7 +10,7 @@ export const lineAsked = (q: string): number | undefined => (/^:\d+$/.test(q.tri
 /** At most this many matches are counted, so a letter typed in a big file doesn't stop the page. */
 const MOST = 1000;
 
-export function FindBar({ view, text, input, children }: { view: EditorView | undefined; text: string; input: React.Ref<HTMLInputElement>; children?: React.ReactNode }) {
+export function FindBar({ view, text, input, state, children }: { view: EditorView | undefined; text: string; input: React.Ref<HTMLInputElement>; /** Whether it is saved, or may be changed at all; read-only without it. */ state?: React.ReactNode; children?: React.ReactNode }) {
   const [q, setQ] = useState("");
   const [note, setNote] = useState("");
   useEffect(() => {
@@ -42,7 +42,8 @@ export function FindBar({ view, text, input, children }: { view: EditorView | un
       <input ref={input} type="search" placeholder="Find, or :120 for a line" value={q} onChange={(e) => setQ(e.target.value)} onKeyDown={(e) => e.key === "Enter" && go(e.shiftKey)} aria-label="Find in file" />
       <button className="mini" onClick={() => go(true)} aria-label="Previous match">Previous</button>
       <button className="mini" onClick={() => go(false)} aria-label="Next match">Next</button>
-      <span className="code-meta" role="status">{note || `${lines.toLocaleString()} line${lines === 1 ? "" : "s"} · read-only`}</span>
+      <span className="code-meta" role="status">{note || `${lines.toLocaleString()} line${lines === 1 ? "" : "s"}${state ? "" : " · read-only"}`}</span>
+      {state}
     </div>
   );
 }

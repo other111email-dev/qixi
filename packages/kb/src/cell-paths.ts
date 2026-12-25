@@ -244,7 +244,7 @@ export function viewOfPath(rel: string): { cell: string; view: string; rest: str
 const SCHEMATIC_KNOWLEDGE = /^(facts|groups|release)\.json$|^(faults|debug|sim)\//;
 /** Niulang's part files (a 3D view) and assembly files. */
 const THREE_D_FILES = new Set(["features.json", "sketches.json", "refs.json", "parameters.json", "drawings.json", "measurements.json", "library.json"]);
-const ASSEMBLY_FILES = new Set(["assembly.json", "mates.json", "drives.json", "clash.json", "explode.json"]);
+const ASSEMBLY_FILES = new Set(["assembly.json", "mates.json", "drives.json", "clash.json", "explode.json", "motion.json"]);
 
 export interface LegacyCellFacts {
   /** The cell has a Zhinü design (`hardware/project.json`). */

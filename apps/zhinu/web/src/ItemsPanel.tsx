@@ -368,7 +368,7 @@ export function ItemsPanel() {
       case "newBreadboard": {
         if (!client) return toast("A breadboard needs the Qixi server.");
         const folders = z.src.designs.find((x) => x.id === designId)?.folders ?? [];
-        return void client.call("wiring.get", { fresh: true }).then((v) => client.call("wiring.write", { wiring: v.wiring })).then(
+        return void client.call("wiring.get", { fresh: true }).then((v) => client.call("wiring.write", { wiring: v.wiring, ...(v.hash ? { baseHash: v.hash } : {}), why: "Add a view… › Breadboard" })).then(
           () => openInNiulang(client, { folders }, items?.design.label ?? designId, toast, "breadboard"),
           (e: Error) => toast(e.message),
         );

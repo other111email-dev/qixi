@@ -13,7 +13,7 @@ import { copyFileSync, existsSync, mkdirSync, readFileSync, renameSync, writeFil
 import { basename, dirname, join } from "node:path";
 import { ASSEMBLY_VIEW_FILE, ASSEMBLY_VIEW_SCHEMA_VERSION, BUILDS_FILE, decodeView3d, DERIVED_DIR, encodeView3d, isView3dFile, upgradeAssemblyText, type ViewNode } from "@zhinu/core";
 import { adviceFor, jsonEqual, newFindings, prepareNode, type Writer } from "@zhinu/kb";
-import { openKb, recordWrite, writeChecked, type OpenFn, type WriteResult } from "@zhinu/kb-host";
+import { foldersStay, inTurn, openKb, recordWrite, sameAsSeen, see, type Seen, untilFresh, writeChecked, writesOf, type OpenFn, type WriteResult } from "@zhinu/kb-host";
 
 export { isView3dFile };
 
@@ -212,6 +212,12 @@ export function removeNodes(root: string, rel: string, ids: readonly string[]): 
  * recorded in the metrics.
  */
 export async function writeViewNodes(root: string, reqs: readonly { path: string; node: Record<string, unknown> }[], writer: Writer, opts: { open?: OpenFn; now?: () => Date } = {}): Promise<WriteResult[]> {
+  // In turn with every other write to this knowledge base, and never over a file it hasn't seen (kb-host write-turn.ts).
+  const stay = foldersStay(root, reqs.map((r) => r.path));
+  return inTurn(writesOf(root), () => untilFresh(() => (stay(), writeSeen(root, reqs, writer, opts))));
+}
+
+async function writeSeen(root: string, reqs: readonly { path: string; node: Record<string, unknown> }[], writer: Writer, opts: { open?: OpenFn; now?: () => Date }): Promise<WriteResult[]> {
   const open = opts.open ?? openKb;
   const t0 = performance.now();
   const now = (opts.now ?? (() => new Date()))().toISOString();
@@ -221,6 +227,7 @@ export async function writeViewNodes(root: string, reqs: readonly { path: string
   if (!before.kb) return reqs.map(() => ({ written: false, mode, problems: [], message: `${root} isn't a Zhinü knowledge base (no _kb/kb.json), so nothing is written to it.` }));
   const maps = new Map<string, Record<string, Record<string, unknown>>>();
   const planned: { i: number; path: string; id: string; created: boolean }[] = [];
+  const seen: Seen = new Map();
   reqs.forEach((req, i) => {
     const id = typeof req.node.id === "string" ? req.node.id : undefined;
     if (!id || typeof req.node.kind !== "string") {
@@ -232,6 +239,8 @@ export async function writeViewNodes(root: string, reqs: readonly { path: string
       out[i] = { written: false, mode, problems: [], message: `Not written: id "${id}" is already used in ${other.path}; change it there, or pick another id.` };
       return;
     }
+    see(root, seen, req.path);
+    if (req.path.endsWith("3d.jsonl")) see(root, seen, buildsPathOf(req.path));
     const map = maps.get(req.path) ?? readNodeMap(root, req.path);
     maps.set(req.path, map);
     const created = !(id in map);
@@ -251,7 +260,7 @@ export async function writeViewNodes(root: string, reqs: readonly { path: string
     // writeChecked): before, one open per file and another of everything after.
     const extra = new Map<string, string>();
     for (const [path, t] of texts) if (t.builds) extra.set(buildsPathOf(path), buildsText(root, path, t.builds, t.text));
-    await writeChecked(before, new Map([...texts].map(([p, t]) => [p, t.text] as const)), planned, out, writer, { now: new Date(now), t0, count: reqs.length, ...(opts.open ? { open: opts.open } : {}), extra, beforeWrite: (path) => backupBeforeUpgrade(root, path), metrics: [] }); // retry: false, as here before
+    await writeChecked(before, new Map([...texts].map(([p, t]) => [p, t.text] as const)), planned, out, writer, { now: new Date(now), t0, count: reqs.length, seen, ...(opts.open ? { open: opts.open } : {}), extra, beforeWrite: (path) => backupBeforeUpgrade(root, path), metrics: [] }); // retry: false, as here before
     return out;
   }
   for (const [path, t] of texts) {
@@ -267,6 +276,7 @@ export async function writeViewNodes(root: string, reqs: readonly { path: string
       out[x.i] = { written: true, path, id: x.id, created: x.created, mode, problems, message: problems.length ? `${head} Written, but it brings ${problems.length} problem(s) (warn mode); please fix:\n${advice}` : head };
     }
   }
+  sameAsSeen(root, seen); // from here to the last file nothing waits
   // Block mode refuses a whole file when any node in it was refused (one file is written at once).
   for (const [path, t] of texts) {
     if (planned.some((x) => x.path === path && !out[x.i]!.written)) {
