@@ -25,6 +25,8 @@ export const METHOD_ACCESS = {
   // Who may connect.
   "access.me": "viewer", "access.signOut": "viewer",
   "access.list": "owner", "access.invite": "owner", "access.cancelInvite": "owner", "access.removeDevice": "owner", "access.setLevel": "owner", "access.phone": "owner",
+  // The server's backups (Q0065): they hold keys and sign-in data. Agents are refused in the handlers.
+  "backups.list": "owner", "backups.make": "owner", "backups.download": "owner",
 
   // Cells.
   "cells.list": "viewer", "cell.items": "viewer", "cell.pages": "viewer", "cell.outline": "viewer", "cell.views": "viewer", "cell.symbol": "viewer", "cell.table": "viewer", "cell.configUses": "viewer", "cell.open": "viewer", "projects.list": "viewer",

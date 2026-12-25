@@ -134,6 +134,7 @@ import { VoiceHost } from "./voice.ts";
 import { ConsentStore, consentNeeded } from "./consent.ts";
 import type { Access, Gate, Standing } from "./access/gate.ts";
 import type { Limits } from "./access/limits.ts";
+import { backupHandlers } from "./backups/download.ts";
 import { accessHandlers, accessMe } from "./access/handlers.ts";
 import { checkEditorParams, EVENT_ACCESS, type GuardContext, GUARDS, LONG_WORK, METHOD_ACCESS, sharedKbPath } from "./access/methods.ts";
 import { samePerson } from "./access/store.ts";
@@ -4457,6 +4458,8 @@ export class Session {
       standing: (c) => this.standing(c),
       connected: () => new Set([...this.clients.values()].flatMap((c) => (c.access?.device ? [c.access.device] : []))),
     }),
+    // The server's backups (Q0065): backups/.
+    ...backupHandlers({ gate: () => this.gate, standing: (c) => this.standing(c) }),
     // Modules (D0127): which add-ons are on in this workspace.
     "features.list": () => this.features.state(),
     "features.set": ({ id, on, why }, client) => this.features.set(client.actor, String(id), !!on, why),

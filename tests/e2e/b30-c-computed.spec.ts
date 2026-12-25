@@ -97,8 +97,7 @@ test("the agent's computed trace: under Computed, its card with the formula and 
   await expect(card).not.toContainText("AI proposal");
   // Kept beside the run's file (D0505: a Plot shows a run by its file).
   const runFile = kbPathOf((await c.call("plot.runFile", { run: run.uuid })).file)!;
-  // The window keeps its view a moment after the last change (0.4 s): until the first time there is no file (batch 46).
-  const viewOf = async () => JSON.parse((await c.call("files.read", { root: "kb", path: plotViewPathFor(runFile) }).catch((e: Error) => { if (/ENOENT/.test(e.message)) return { text: "{}" }; throw e; })).text) as Partial<PlotView>;
+  const viewOf = async () => JSON.parse((await c.call("files.read", { root: "kb", path: plotViewPathFor(runFile) })).text) as PlotView;
   await expect.poll(async () => (await viewOf()).computed?.find((x) => x.id === "c1")?.kept?.by).toBe("Ben");
 
   // Edit the Python: Enter recomputes and keeps it as Ben's.

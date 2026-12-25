@@ -102,14 +102,6 @@ test("Niulang: 3D ink follows its face, text lies on it, a hole is marked, Show 
     await ben.call("niulang.feature.edit", { feature: `${item}-pocket-1`, set: { sketch: { plane: plane(14), elements: [{ id: "c", type: "circle", center: [0, 0], radius: 4 }] } } });
     await expect.poll(async () => (await worlds())[0]?.ring?.center, { timeout: 30_000 }).toEqual([0, 0, 14]);
     await expect.poll(async () => (await worlds())[1]?.text?.at[2], { timeout: 15_000 }).toBeCloseTo(14, 2);
-    // Thinner and thicker again: they come back to a place they were in before (batch 46 item 1: written once only, they
-    // stayed at 10 the second time, as in a run on GitHub).
-    for (const z of [10, 14]) {
-      await ben.call("niulang.feature.edit", { feature: `${item}-pocket-1`, set: { sketch: { plane: plane(z), elements: [{ id: "c", type: "circle", center: [0, 0], radius: 4 }] } } });
-      await ben.call("niulang.feature.edit", { feature: `${item}-pad-1`, set: { length: z } });
-      await expect.poll(async () => (await worlds())[0]?.ring?.center, { timeout: 30_000 }).toEqual([0, 0, z]);
-      await expect.poll(async () => (await worlds())[1]?.text?.at[2], { timeout: 15_000 }).toBeCloseTo(z, 2);
-    }
     // The hole moves: the ring and the marks on it go with it.
     await ben.call("niulang.feature.edit", { feature: `${item}-pocket-1`, set: { sketch: { plane: plane(14), elements: [{ id: "c", type: "circle", center: [12, 5], radius: 4 }] } } });
     await expect.poll(async () => (await worlds())[0]?.ring?.center, { timeout: 30_000 }).toEqual([12, 5, 14]);

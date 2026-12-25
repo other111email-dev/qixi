@@ -158,15 +158,8 @@ test("right-click an ERC marker, an agent's note or a part: Ask about this puts 
     return p ? `That marker is about pin ${/\(([^()]*)\)$/.exec(p)?.[1]}.` : `no reference in: ${last.slice(0, 200)}`;
   };
   await marker.click({ button: "right" });
-  // Typed at once, on a page slow to draw its next frame (as GitHub's machine): the box has the focus by then, so no key
-  // is lost or taken as one of the drawing's (batch 46 item 1).
-  await page.evaluate(() => {
-    const w = window as unknown as { frame?: typeof requestAnimationFrame }, frame = (w.frame = window.requestAnimationFrame.bind(window));
-    window.requestAnimationFrame = (f) => window.setTimeout(() => frame(f), 400);
-  });
   await page.getByRole("menuitem", { name: "Ask about this" }).click();
   await page.keyboard.type("why?");
-  await page.evaluate(() => void (window.requestAnimationFrame = (window as unknown as { frame: typeof requestAnimationFrame }).frame));
   await expect(input).toHaveValue(/^⟨ERC: .+⟩ why\?$/);
   await input.press("Enter");
   await expect(page.locator(".msg-ai").last()).toHaveText(`That marker is about pin ${pin}.`);

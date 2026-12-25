@@ -26,6 +26,7 @@ import { basename, delimiter, dirname, isAbsolute, join, relative, resolve } fro
 import { isInside } from "@zhinu/kb-host";
 import { blankVerilog, type BridgeUse, parseVcd, VERILOG_DIR, VERILOG_MAX_BYTES, VERILOG_MODEL, VERILOG_TOP, VERILOG_TOP_FILE, type VerilogProblem, verilogMainOk, verilogNameOk, type VerilogTool, verilogTop, type VerilogUse, withoutKbEnv } from "@zhinu/core";
 import { sharedKbPath } from "../access/methods.ts";
+import { privateFolders } from "../backups/folder.ts";
 import { detectContainment } from "../python/native.ts";
 import type { NgspiceInfo } from "./ngspice.ts";
 
@@ -338,7 +339,9 @@ export function verilogRunBox(dir: string, reads: string[] = []): (cmd: string, 
     const [command, a] = limited(cmd, args, Math.ceil(VERILOG_RESULT_BYTES / 1024));
     if (detectContainment() !== "bubblewrap") return { command, args: a };
     // /run too, as for scripts (python/native.ts): the sockets of the desktop, Docker and the like are there.
+    // Qixi's settings with their keys, and a server's backups, aren't shown either (Q0065).
     const hide = ["/tmp", "/run"].filter(existsSync);
+    hide.push(...privateFolders(hide));
     const shown = [...new Set(reads)].filter((p) => hide.some((h) => isInside(p, h)) && existsSync(p)).flatMap((p) => ["--ro-bind", p, p]);
     return { command: "bwrap", args: ["--ro-bind", "/", "/", "--dev", "/dev", "--proc", "/proc", ...hide.flatMap((h) => ["--tmpfs", h]), ...shown, "--bind", dir, dir, "--unshare-all", "--die-with-parent", "--new-session", "--chdir", dir, "/bin/sh", "-c", WAIT_FOR_ALL, "sh", command, ...a] };
   };

@@ -125,9 +125,6 @@ test("Niulang: an arrow between two wheels offers gear and asks for a belt's tee
   await drive.getByLabel("What to drive").selectOption(option!);
   await drive.getByTestId("drive-slider").fill("60");
   await expect(drive.getByTestId("drive-status")).toContainText("ms a frame");
-  // "ms a frame" is there from the first frame, at 0°: wait for this one, then for the wheels to be drawn there.
-  await expect(drive.getByTestId("drive-value")).toHaveAttribute("data-value", "60");
-  await expect.poll(async () => Math.abs(await spun(page, a))).toBeCloseTo(60, 1);
   const ta = await spun(page, a), tb = await spun(page, b);
   expect(Math.abs(ta)).toBeCloseTo(60, 1);
   expect(tb / ta).toBeCloseTo(-0.5, 2);

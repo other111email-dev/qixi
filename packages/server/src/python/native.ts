@@ -21,6 +21,7 @@ import { existsSync, realpathSync, statSync } from "node:fs";
 import { homedir, platform } from "node:os";
 import { delimiter, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { privateFolders } from "../backups/folder.ts";
 
 export const PYTHON_DIR = dirname(fileURLToPath(import.meta.url));
 
@@ -147,6 +148,8 @@ export function containedCommand(argv: string[], show: string[], how: Containmen
   if (how === "bubblewrap") {
     // /run and /var/run too (D0503 review fix 5): docker.sock, the system D-Bus and snapd's socket live there.
     const hide = [homedir(), "/tmp", "/var/tmp", "/run", "/var/run", "/media", "/mnt"].map(real).filter((p): p is string => !!p && p !== "/");
+    // On a server Qixi's settings and its backups are outside the home folder (Q0065).
+    hide.push(...privateFolders(hide));
     const args = ["--ro-bind", "/", "/", "--dev", "/dev", "--proc", "/proc"];
     for (const h of [...new Set(hide)]) args.push("--tmpfs", h);
     for (const s of shown) if (hide.some((h) => s === h || s.startsWith(`${h}/`))) args.push("--ro-bind", s, s);

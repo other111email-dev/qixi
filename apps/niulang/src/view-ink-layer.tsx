@@ -112,17 +112,14 @@ export function ViewInk({ ink, host, cam }: { ink: InkStore; host: React.RefObje
   const bodies = useMemo(() => (s.loaded ? s.viewer.current?.inkBodies({ hidden: true }) ?? [] : []), [s.loaded, model.id]);
   const followed = useMemo(() => followMarks(kept, model.id, bodies), [kept, bodies, model.id]);
   const marks = followed.marks;
-  const written = useRef(new Map<string, string>());
+  const written = useRef(new Set<string>());
   useEffect(() => {
     if (!st.rewrite || !writer || !followed.writes.length) return;
-    // Once per move, from where the file has it to where it is now (a write that didn't take isn't tried again in a
-    // loop). Only the last one counts: a mark that comes back to a place it was in before is written there again
-    // (batch 46 item 1: every place ever written was skipped, and the file kept the one before).
+    // Once per mark and place (a write that didn't take isn't tried again in a loop).
     const todo = followed.writes.filter((w) => {
-      const places = (world: typeof w.world | undefined) => JSON.stringify((world ?? []).map((x) => [x.points[0], x.lost]));
-      const move = `${places(w.mark.world)} > ${places(w.world)}`;
-      if (written.current.get(w.mark.id) === move) return false;
-      written.current.set(w.mark.id, move);
+      const sig = `${w.mark.id}:${JSON.stringify(w.world.map((x) => [x.points[0], x.lost]))}`;
+      if (written.current.has(sig)) return false;
+      written.current.add(sig);
       return true;
     });
     if (todo.length) void st.rewrite(todo.map((w) => ({ id: w.mark.id, world: w.world, strokes: w.strokes })));

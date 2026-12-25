@@ -207,6 +207,37 @@ jobs:
           sudo sh -c 'env PATH="$1" qixi-server restore "$(ls /var/backups/qixi/qixi-*.tar.gz | tail -1)"' _ "$PATH"
           sudo env "PATH=$PATH" qixi-server people list
           sudo qixi-server status
+      - name: Backups an owner asks for, and another machine fetching them
+        # Q0065: with the real systemd, users and ssh, which a rehearsal hasn't.
+        run: |
+          refused() { if "$@"; then echo "this had to be refused: $*"; exit 1; fi; }   # set -e doesn't look at "! command"
+          pid=$(systemctl show -p MainPID --value qixi)
+          sudo -u qixi sh -c 'date > /var/lib/qixi/home/ask-backup'
+          for i in $(seq 1 90); do sudo grep -q '"kind": "asked", "ok": true' /var/backups/qixi/last.json && break; sleep 1; done
+          sudo journalctl -u qixi-backup-asked --no-pager | tail -20
+          sudo grep '"kind": "asked", "ok": true' /var/backups/qixi/last.json
+          [ "$(systemctl show -p MainPID --value qixi)" != "$pid" ]
+          systemctl is-active qixi qixi-backup-asked.path
+          sudo ls -la /var/backups/qixi
+          # Qixi's user reads them and changes none; anyone else sees nothing.
+          one=$(sudo sh -c 'ls /var/backups/qixi/asked-*.tar.gz' | tail -1)
+          sudo -u qixi sha256sum "$one" > /dev/null
+          refused sudo -u qixi rm -f "$one"
+          refused sudo -u qixi sh -c "echo x >> $one"
+          refused ls /var/backups/qixi
+          # docs/server.md, "Copied to another machine every day", with this machine as the other one too.
+          mkdir -p -m 700 ~/.ssh ~/qixi-backups
+          ssh-keygen -q -t ed25519 -N "" -f ~/.ssh/qixi-backups
+          sudo useradd --system --gid qixi --create-home --shell /bin/sh qixi-fetch
+          sudo mkdir -m 755 /home/qixi-fetch/.ssh
+          echo "restrict,command=\"/usr/bin/rrsync -ro /var/backups/qixi\" $(cat ~/.ssh/qixi-backups.pub)" | sudo tee /home/qixi-fetch/.ssh/authorized_keys
+          sudo systemctl start ssh
+          rsync -rt --ignore-existing --include='*.tar.gz' --include='*.tar.gz.sha256' --exclude='*' -e "ssh -i ~/.ssh/qixi-backups -o IdentitiesOnly=yes -o StrictHostKeyChecking=accept-new" qixi-fetch@localhost:/ ~/qixi-backups/
+          (cd ~/qixi-backups && sha256sum -c *.sha256)
+          refused ssh -i ~/.ssh/qixi-backups -o IdentitiesOnly=yes qixi-fetch@localhost id
+          refused sudo -u qixi-fetch ls /var/lib/qixi/kb /var/lib/qixi/config
+          sudo userdel -r qixi-fetch
+          sudo rm -rf ~/qixi-backups ~/.ssh/qixi-backups ~/.ssh/qixi-backups.pub
       - name: The public address, through a stand-in proxy
         # Its own certificate, made here, stands for the one a real proxy fetches.
         run: |

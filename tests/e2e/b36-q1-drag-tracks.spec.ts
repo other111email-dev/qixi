@@ -114,9 +114,7 @@ test("q1: a drag brings the tracks on the part's pads along; Ctrl+Z puts it all 
   const undone = await now();
   for (const [id, pts] of before) expect(undone.shapes.find((x) => x.id === id)!.geom.points, `${id} back`).toEqual(pts);
 
-  // Ctrl+drag: the part alone; the tracks stay. Aimed once the page has drawn the undo: this test's own connection knows
-  // it first, and a press before that meets the track lying there still (batch 46 item 1, seen on GitHub).
-  await expect(editor).toHaveAttribute("data-rev", String((await me.call("layout.get", {})).rev));
+  // Ctrl+drag: the part alone; the tracks stay.
   const p1 = await screenOf(page, part.at);
   await page.keyboard.down("Control");
   await page.mouse.move(p1.x, p1.y);

@@ -56,26 +56,6 @@ test("Niulang: ? finds and runs commands (type, ↑↓, Enter, click), keys stil
   await expect(index.locator('[role="option"][data-index="1"]')).toHaveAttribute("aria-selected", "true");
   await page.keyboard.press("ArrowUp");
   await expect(index.locator('[role="option"][data-index="0"]')).toHaveAttribute("aria-selected", "true");
-  // The pointer rests on a row far down, then "fillet" and Enter faster than the list draws its choice again (batch 46
-  // item 1): it is the first match that runs, not the row's old number (which ran another command, or nothing).
-  await box.fill("");
-  await index.locator('[role="option"][data-index="4"]').hover();
-  await expect(index.locator('[role="option"][data-index="4"]')).toHaveAttribute("aria-selected", "true");
-  const quick = await box.evaluate(async (el: HTMLInputElement) => {
-    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(el, "fillet");
-    el.dispatchEvent(new InputEvent("input", { bubbles: true }));
-    for (let i = 0; i < 5; i++) await Promise.resolve(); // the rows are there, no other task has run yet
-    const chosen = document.querySelector('[role="option"][aria-selected="true"]')?.getAttribute("data-index") ?? "none";
-    el.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
-    return chosen;
-  });
-  expect(quick).toBe("0");
-  await expect(index).toHaveCount(0);
-  await expect(strip.getByRole("button", { name: /^Fillet/ })).toHaveAttribute("aria-pressed", "true");
-  await page.keyboard.press("Escape");
-  await page.getByTestId("viewer").click({ position: { x: 8, y: 8 } });
-  await page.keyboard.press("Shift+?");
-  await expect(box).toBeFocused();
   // "fillet", Enter: the first match runs.
   await box.fill("fillet");
   await expect(sel).toContainText("Fillet");

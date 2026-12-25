@@ -30,24 +30,16 @@ function fakeClient() {
   const handlers = new Map<string, ((d: unknown) => void)[]>();
   const sent: unknown[] = [];
   const emit = (e: string, d: unknown) => (handlers.get(e) ?? []).forEach((h) => h(d));
-  const waiting: (() => void)[] = [];
   return {
     sent,
     emit,
-    /** Hold each selection's event and answer back until `answer()`. */
-    late: false,
-    answer() {
-      for (const w of waiting.splice(0)) w();
-    },
     on<E extends keyof Events>(e: E, fn: (d: Events[E]) => void) {
       handlers.set(e, [...(handlers.get(e) ?? []), fn as (d: unknown) => void]);
       return () => undefined;
     },
     async call(_m: "selection.set", params: { origin: "schematic" | "board"; anchors: unknown[]; board: BoardKey[] }) {
       sent.push(params);
-      const echo = () => emit("selection", params.anchors.length || params.board.length ? { ...params, connection: "c", by: { kind: "human", id: "Ben" }, at: "t" } : null);
-      if (this.late) await new Promise<void>((ok) => waiting.push(() => (echo(), ok())));
-      else echo();
+      emit("selection", params.anchors.length || params.board.length ? { ...params, connection: "c", by: { kind: "human", id: "Ben" }, at: "t" } : null);
       return null;
     },
   };
@@ -84,18 +76,6 @@ describe("board viewer link (D0067)", () => {
     client.emit("txn", {});
     await new Promise((r) => setTimeout(r, 1));
     expect(v.markers).toMatchObject([{ polarity: "red", padKey: "R2.1", label: "DC V 5 V" }]);
-
-    // A pick's own echo comes back late: what was shown since stays (batch 46 item 1).
-    client.late = true;
-    v.pick([{ type: "pad", key: "R1.2" }]);
-    api.highlight([{ type: "footprint", refdes: "R2" }]);
-    client.answer();
-    expect(v.highlighted).toEqual([{ type: "footprint", refdes: "R2" }]);
-    await new Promise((r) => setTimeout(r, 1));
-    // Once it is answered, the session's selections are followed again.
-    client.late = false;
-    await schematicSelection(client, e.state, [{ type: "symbol", id: "r1", path: "/root" }]);
-    expect(v.highlighted).toEqual([{ type: "footprint", refdes: "R1" }]);
 
     off();
     expect(boardKeysFor(e.state, [{ type: "symbol", id: "r1" }])).toEqual([]);

@@ -106,7 +106,7 @@ A few records about the project's own working setup are left out, so the numberi
 
 ### Qixi (the whole suite)
 
-Cited in code as Q0001. 62 records.
+Cited in code as Q0001. 63 records.
 
 - **Q0001** Qixi decision records: decisions about the whole suite go in docs/decisions/ with Q ids — accepted
 - **Q0002** 3D views orbit without a stop (one shared rotator in @qixi/workbench); a find pill's marker shows in every view at a size you can see — proposed
@@ -170,6 +170,7 @@ Cited in code as Q0001. 62 records.
 - **Q0061** The connection file: views/3d/connect.json says where wires and legs go on a 3D shape, and which of its bodies turns, slides or lights — proposed
 - **Q0062** Examples come whole into the knowledge base; test designs only from a source checkout — proposed
 - **Q0064** A server on Arm: ngspice 47 and Niulang's native engine built on GitHub's Arm machines, named by hash in one list that the server script reads — proposed
+- **Q0065** Backups leave the server: an owner downloads them in Settings, whole or designs only; Qixi may read them and can only ask root for a new one; another machine fetches, the server never sends — proposed
 
 ### Zhinü (schematic editor)
 

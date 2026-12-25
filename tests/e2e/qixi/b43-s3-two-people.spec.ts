@@ -10,7 +10,6 @@ import { type Browser, expect, type Page, test } from "@playwright/test";
 import { type Actor, connectSession, type Project, type SessionClient } from "@zhinu/core";
 import { openBoardViewer } from "../open-window.ts";
 import { HAS_KICAD_DEMOS, NO_KICAD_DEMOS } from "../standalone.ts";
-import { endServer } from "../end-server.ts";
 import { e2eTmp } from "../run-tmp.ts";
 
 const PORT = Number(process.env.QIXI_E2E_PORT ?? 5208) + 1;
@@ -42,7 +41,7 @@ test.afterEach(() => {
   rpc?.close();
   rpc = undefined;
 });
-test.afterAll(() => endServer(server));
+test.afterAll(() => void server?.kill());
 
 async function both(page: Page, name: string) {
   for (const colorScheme of ["light", "dark"] as const) {
