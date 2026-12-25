@@ -12,7 +12,7 @@
  */
 import type { Server } from "node:http";
 import type { IncomingMessage, ServerResponse } from "node:http";
-import { type Engine, featuresOn, legacyCellFields, type Method, MODULES as NIULANG_MODULES, NIULANG_SESSION_API_VERSION, NIULANG_SESSION_METHODS, type NiulangView } from "@niulang/core";
+import { type Engine, featuresOn, legacyCellFields, type Method, type Methods, MODULES as NIULANG_MODULES, NIULANG_SESSION_API_VERSION, NIULANG_SESSION_METHODS, type NiulangView } from "@niulang/core";
 import type { ToolDef } from "@zhinu/agent";
 import { type AccessLevel, type Actor, DEFAULT_ROLE, type ModuleManifest, refusalMessage, roleAllows } from "@zhinu/core";
 import type { AddonHost, HostAddon, HostAddonHandler, HostOptions } from "@zhinu/server";
@@ -139,7 +139,7 @@ export async function viewContext(h: Pick<Handlers, "items.list" | "assembly.get
 /** Niulang's add-ons as the session has them on now (Niulang D0048): `zhinu-link` is on when `niulang-zhinu-link` is. */
 export const liveFeatures = (host: { on(): ReadonlySet<string> }): Pick<ReadonlySet<string>, "has"> => ({ has: (id: string) => host.on().has(niulangAddonId(id)) });
 
-export function niulangHandlers(workspace: string, features: Pick<ReadonlySet<string>, "has"> = featuresOn(process.env.NIULANG_FEATURES), views: NiulangViews = new Map(), windows: NiulangWindows = new Map(), editCell?: AddonHost["editCell"], reads?: NiulangReadWorker): Record<string, HostAddonHandler> {
+export function niulangHandlers(workspace: string, features: Pick<ReadonlySet<string>, "has"> = featuresOn(process.env.NIULANG_FEATURES), views: NiulangViews = new Map(), windows: NiulangWindows = new Map(), editCell?: AddonHost["editCell"], reads?: NiulangReadWorker, play?: AddonHost["play"]): Record<string, HostAddonHandler> {
   // One handler set per kind of writer (makeHandlers takes it at construction; building one is cheap).
   const sets = new Map<string, Handlers>();
   // An agent's set also carries its person's "Agent changes" mode (Zhinü D0380), read from the session on each call.
@@ -182,7 +182,7 @@ export function niulangHandlers(workspace: string, features: Pick<ReadonlySet<st
       writing++;
       mainState = true;
     }
-    if (MAIN_THREAD_READS.has(m) && !m.startsWith("strength.") && m !== "engine.get") mainState = true;
+    if (MAIN_THREAD_READS.has(m) && !m.startsWith("strength.") && !m.startsWith("motion.") && !m.startsWith("vibration.") && !m.startsWith("heat.") && m !== "engine.get") mainState = true;
     try {
       return await (forActor(a, edits)[m as Method] as (p: unknown) => Promise<unknown>)(params);
     } finally {
@@ -218,8 +218,14 @@ export function niulangHandlers(workspace: string, features: Pick<ReadonlySet<st
     else windows.delete(ctx.connection);
     return context ? { context } : {};
   }) as HostAddonHandler;
+  // A walkthrough plays in one window that shows the assembly (Niulang 0260), as Zhinü's view.play (D0193).
+  if (play) out["niulang.walkthrough.play"] = (async (params: Record<string, unknown> | undefined, ctx) => {
+    const r = await run(ctx.actor, ctx.agentEdits, "walkthrough.play", { ...params, by: byOf(ctx.actor) }) as Methods["walkthrough.play"]["result"];
+    const { delivered } = play(ctx.connection, [...windows].filter(([, w]) => w.item?.id === r.item).map(([id]) => id), { walkthrough: r.walkthrough, step: r.step, item: r.item });
+    return { ...r, delivered, text: delivered ? `It is playing in the person's window now, from step ${r.step + 1} (Esc or Close stops it).` : r.text };
+  }) as HostAddonHandler;
   for (const name of NIULANG_SESSION_METHODS) {
-    if (name === "niulang.view.set") continue;
+    if (name === "niulang.view.set" || (name === "niulang.walkthrough.play" && play)) continue;
     const m = name.slice("niulang.".length) as Method;
     out[name] = (async (params: Record<string, unknown> | undefined, ctx) => {
       // Who wrote it is the caller (from hello), whatever `by` a client sends.
@@ -241,7 +247,7 @@ export function niulangHandlers(workspace: string, features: Pick<ReadonlySet<st
 /** Shared by every design, or brought in from outside: the owner's (Qixi Q0058). */
 const OWNERS = new Set(["library.add"]);
 /** Long work in the engine that writes nothing: not for someone who only looks. */
-const HEAVY = new Set(["clash.sweep", "draw.check", "mesh.look", "body.exact", "make.check", "strength.stop"]);
+const HEAVY = new Set(["clash.sweep", "draw.check", "mesh.look", "body.exact", "make.check", "strength.stop", "motion.stop"]);
 
 /**
  * What a signed-in person needs for each command (Qixi Q0058), from the list of what writes (kept.ts): reads for a
@@ -347,7 +353,7 @@ export function niulangAddon(): HostAddon & { warm(): void; inUse: InUse } {
       host = h;
       built = true;
       if (readWorkerOn() && !reads) reads = new NiulangReadWorker();
-      return touching(niulangHandlers(workspace, h ? liveFeatures(h) : undefined, views, windows, h?.editCell ? (d, c, a, w) => h.editCell!(d, c, a, w) : undefined, reads));
+      return touching(niulangHandlers(workspace, h ? liveFeatures(h) : undefined, views, windows, h?.editCell ? (d, c, a, w) => h.editCell!(d, c, a, w) : undefined, reads, h?.play ? (a, among, d) => h.play!(a, among, d) : undefined));
     },
     // A Niulang page is being loaded (its HTML, before its first call): start the helpers now, in the background.
     warm: () => inUse.touch(),
@@ -381,7 +387,7 @@ export function niulangAddon(): HostAddon & { warm(): void; inUse: InUse } {
     },
     access: niulangAccess,
     // Naming refs and keeping interfaces change the knowledge base's mechanical records (Zhinü D0069).
-    capabilities: { "niulang.ref.name": "edit_design", "niulang.ref.rename": "edit_design", "niulang.interface.add": "edit_design", "niulang.pad": "edit_design", "niulang.mate.add": "edit_design", "niulang.mate.edit": "edit_design", "niulang.mate.decide": "edit_design", "niulang.mate.remove": "edit_design", ...Object.fromEntries(["feature.add", "feature.edit", "feature.rename", "feature.suppress", "feature.delete", "feature.move", "body.rollback", "feature.decide", "body.recompute", "body.import", "body.exact", "step.import", "direct", "assembly.create", "assembly.add", "assembly.remove", "assembly.supplied", "assembly.mirror", "intent.add", "library.place", "library.add", "colour.set", "tolerance.set", "route.set", "route.remove", "route.decide", "route.length", "route.lengthDecide"].map((m) => [`niulang.${m}`, "edit_design"])) },
+    capabilities: { "niulang.ref.name": "edit_design", "niulang.ref.rename": "edit_design", "niulang.interface.add": "edit_design", "niulang.pad": "edit_design", "niulang.mate.add": "edit_design", "niulang.mate.edit": "edit_design", "niulang.mate.decide": "edit_design", "niulang.mate.remove": "edit_design", "niulang.walkthrough.set": "annotate", ...Object.fromEntries(["feature.add", "feature.edit", "feature.rename", "feature.suppress", "feature.delete", "feature.move", "body.rollback", "feature.decide", "body.recompute", "body.import", "body.exact", "step.import", "direct", "assembly.create", "assembly.add", "assembly.remove", "assembly.supplied", "assembly.mirror", "intent.add", "library.place", "library.add", "colour.set", "tolerance.set", "route.set", "route.remove", "route.decide", "route.length", "route.lengthDecide"].map((m) => [`niulang.${m}`, "edit_design"])) },
   };
 }
 

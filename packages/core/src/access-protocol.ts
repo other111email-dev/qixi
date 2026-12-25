@@ -38,6 +38,8 @@ export interface AccessMe {
   /** Sign-in is on for every connection, this computer's too. */
   signIn: boolean;
   device?: string;
+  /** This Qixi has backups an owner can see (Q0065). */
+  backups?: boolean;
 }
 
 /** A link to give to a person: opened once, it signs that browser in. `urls` are complete addresses. */

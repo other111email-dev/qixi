@@ -44,6 +44,8 @@ import { mateFromSelection } from "./corners.tsx";
 import { cancelTool, deleteSelectedDimensions, startEdges, leaveForms, startTool } from "./tools.tsx";
 import { cancelExactForm } from "./exact-form.tsx";
 import { cancelStrength, strengthAddon } from "./strength-open.tsx";
+import { cancelWalk, useWalkPlay } from "./walkthrough-open.tsx";
+import { cancelMotion, motionAddon, motionNow, playMotion } from "./motion-open.tsx";
 import { cancelToleranceForm, startToleranceForm } from "./tolerance-form.tsx";
 import { cancelFeatureForm, featureFormState, FORM_OF, meshPicked, startFeatureForm } from "./feature-tools.tsx";
 import { cancelOutputs, toggleParams, toggleSection } from "./outputs-ui.tsx";
@@ -137,7 +139,7 @@ function Connected({ client, me, theme }: { client: NiulangClient; me: Actor; th
   const firstFront = useRef(true);
   useEffect(() => {
     if (firstFront.current) { firstFront.current = false; return; }
-    cancelToleranceForm(); cancelExactForm(); cancelFeatureForm(); cancelMoreForm(); cancelSurfaceForm(); cancelSheetForm(); cancelTool(); cancelOutputs(); cancelReview(); cancelStrength();
+    cancelToleranceForm(); cancelExactForm(); cancelFeatureForm(); cancelMoreForm(); cancelSurfaceForm(); cancelSheetForm(); cancelTool(); cancelOutputs(); cancelReview(); cancelStrength(); cancelMotion(); cancelWalk();
   }, [front]);
   const call = useMemo<KbCall>(() => ((m, p) => client.call(m, p as never)) as KbCall, [client]);
   // Kept ink and whiteboards hear the session's kbInk (an agent's sketch from the chat shows at once, Zhinü D0349).
@@ -159,9 +161,10 @@ function Connected({ client, me, theme }: { client: NiulangClient; me: Actor; th
     return () => window.removeEventListener(NIULANG_SAY, on);
   }, []);
   const api = useRef<DockviewApi>(undefined);
+  useWalkPlay(state);
   const companion = useCompanionOn(client);
   const features = useFeatures(client);
-  useEffect(() => strengthAddon.set(features.includes("niulang-checks")), [features]);
+  useEffect(() => { strengthAddon.set(features.includes("niulang-checks")); motionAddon.set(features.includes("niulang-motion")); }, [features]);
   // Sheet metal's keys and strip entries follow its add-on (batch 21 item G, Niulang D0188).
   const sheetOn = features.includes("niulang-sheet-metal");
   useEffect(() => setSheetAddon(sheetOn), [sheetOn]);
@@ -234,7 +237,7 @@ function Connected({ client, me, theme }: { client: NiulangClient; me: Actor; th
       // Draw to model (Niulang D0043): a reading shown on a part takes Tab, Ctrl+Enter, Ctrl+⌫ and Esc first.
       const dr = state.draw;
       // Esc leaves the tool that's on (the measurement in progress first).
-      if (a === "cancel" && (cancelToleranceForm() || cancelExactForm() || cancelFeatureForm() || cancelMoreForm() || cancelSurfaceForm() || cancelSheetForm() || cancelTool() || cancelOutputs() || cancelReview() || cancelStrength())) { e.preventDefault(); return; }
+      if (a === "cancel" && (cancelToleranceForm() || cancelExactForm() || cancelFeatureForm() || cancelMoreForm() || cancelSurfaceForm() || cancelSheetForm() || cancelTool() || cancelOutputs() || cancelReview() || cancelStrength() || cancelMotion() || cancelWalk())) { e.preventDefault(); return; }
       if (dr.draft && (a === "nextReading" || a === "keepProposal" || a === "dropProposal" || a === "cancel")) {
         const ok = a === "nextReading" ? dr.next() : a === "keepProposal" ? dr.keep() : dr.drop();
         if (ok) e.preventDefault();
@@ -242,7 +245,8 @@ function Connected({ client, me, theme }: { client: NiulangClient; me: Actor; th
       }
       // Driving a joint (Niulang D0088): Y plays / pauses; Esc stops driving (after a drawn mate or a proposal).
       if (a === "play") {
-        if (state.model?.kind === "assembly" && state.drive.play()) e.preventDefault();
+        // Motion open (Niulang 0258): its run is what plays.
+        if (motionNow() ? playMotion() : state.model?.kind === "assembly" && state.drive.play()) e.preventDefault();
         return;
       }
       // Check clashes (Niulang D0118): X, in an assembly; the answer goes on the card and its Clashes section.

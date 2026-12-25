@@ -174,6 +174,9 @@ export function useCellState(app: AppState, slot: CellSlot) {
   // Only the newest read counts (batch 15 item 15): reads after each keep overlap, and an older one that finishes
   // later would put back a tree from before the newer keep.
   const reads = useRef(0);
+  // A read that isn't quiet is owed until one is shown: when a quiet one overtakes it, that one isn't quiet either
+  // (batch 46: Ctrl+Z before the read after Keep this angle found the old model again and left the row at the kept angle).
+  const owed = useRef(false);
   // The row of a configurable cell's table each cell shows here (Qixi Q0007); none picked: the table's first.
   const rowOf = useRef(new Map<string, string>());
   // `quiet` (a view file changed outside, e18): read again, but keep the model (and the Drive row's, the sketcher's
@@ -181,23 +184,26 @@ export function useCellState(app: AppState, slot: CellSlot) {
   // assembly.jsonl changes the file without changing the shapes.
   const reload = useCallback(async (id: string, opts: { quiet?: boolean } = {}) => {
     const n = ++reads.current;
+    if (!opts.quiet) owed.current = true;
     // One call (batch 41 v1, niulang.open): the cell, its bodies' feature trees (no body.get, none for an imported STEP)
     // or an assembly with its sub-assemblies followed on the server, so no level is found and asked for again.
     const picked = rowOf.current.get(id);
     const o = await call("open", { item: id, ...(picked ? { row: picked } : {}) });
     noteMeshes(o.meshes); // the 3D view fetches these meshes, not the STEPs (batch 41 m1)
     if (wanted.current !== id || n !== reads.current) return;
+    const quiet = opts.quiet && !owed.current;
+    owed.current = false;
     if (o.kind === "assembly" && o.assembly) {
       const a = o.assembly;
       const next: Model = { kind: "assembly", id, title: a.item.title, instances: a.instances, interfaces: a.interfaces, ...(a.exploded ? { exploded: a.exploded } : {}), ...(a.row ? { row: { row: a.row.row, rows: a.row.rows } } : {}), ...(a.rowError ? { rowError: a.rowError } : {}), ...(a.routes?.length ? { routes: a.routes } : {}) };
-      if (opts.quiet && sameShown(next, modelRef.current)) return;
+      if (quiet && sameShown(next, modelRef.current)) return;
       setModel(next);
       setTrees({});
     } else {
       const v = o.item!;
       const got: Record<string, BodyTreeView> = o.trees;
       const next: Model = { kind: "item", id, title: v.item.title, instances: [{ id: "self", alias: v.item.title, transform: IDENTITY, view: v }], interfaces: [] };
-      if (opts.quiet && sameShown(next, modelRef.current) && sameShown(got, treesRef.current)) return;
+      if (quiet && sameShown(next, modelRef.current) && sameShown(got, treesRef.current)) return;
       setModel(next);
       setTrees(got);
     }
@@ -271,10 +277,10 @@ export function useCellState(app: AppState, slot: CellSlot) {
     if (!mine.length) return;
     setRev((n) => n + 1);
     // Sketches, dimensions kept on the view (tools.tsx reads those itself, Niulang D0102) and drive limits (the Drive
-    // row holds its own, D0119) don't move the 3D view.
-    if (mine.every((p) => /(^|\/)(sketches|measurements|drives|strength)\.json$|\/derived\/strength-[^/]*\.json$/.test(p))) return;
+    // row holds its own, D0119) and walkthroughs (answers.jsonl, Niulang 0260) don't move the 3D view.
+    if (mine.every((p) => /(^|\/)(sketches|measurements|drives|strength|motion|vibration|heat)\.json$|(^|\/)knowledge\/answers\.jsonl$|\/derived\/(strength|motion|vibration|heat)-[^/]*\.json$/.test(p))) return;
     // The views' own files (kbSchemaVersion 7) hold sketches and drive limits too: read again, keep the model if the same.
-    const quiet = mine.every((p) => /(^|\/)(3d|assembly)\.jsonl$|(^|\/)(sketches|measurements|drives|strength)\.json$|\/derived\/strength-[^/]*\.json$/.test(p));
+    const quiet = mine.every((p) => /(^|\/)(3d|assembly)\.jsonl$|(^|\/)(sketches|measurements|drives|strength|motion|vibration|heat)\.json$|(^|\/)knowledge\/answers\.jsonl$|\/derived\/(strength|motion|vibration|heat)-[^/]*\.json$/.test(p));
     reload(m.id, { quiet }).catch(() => undefined);
   }), [client, reload]);
 

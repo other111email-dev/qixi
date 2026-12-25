@@ -5,7 +5,7 @@
  * errors. Every change goes through the session's command API and carries
  * the agent's identity (D0004, D0016, D0024).
  */
-import { applyRow, applyTransform, symbolTransform, COMPANION_DEFAULTS, resolveKnowledge, DesignDecision, contextPrompt, sessionMapText, jobLine, bomRows, refRanges, reviewQueue, runErc, ercAnchor, checkReadability, readabilityText, sheetInstances, contentBox, findFreeSpot, inside, libSymbolBox, paperBox, ACTIONS_OF, APP_NAMES, DEFAULTS_OF, defaultsPatch, KEYMAP_APPS, keymapOf, overridesOf, rebindApp, showCombo, type Anchor, type LibSymbol, pinLocation, pinPoints, type Point, type SheetDoc, enrichedNetlist, Equation, Expected, type Fact, FactKind, type FactTarget, groupsOf, isGroupStale, isStale, type KnowledgeGroup, type Member, memberText, type Methods, OverlayKind, type Project, busMembers, isBusName, splitPinRef, GENERIC_LIBRARY, genericLibrary, isGroundRail, librariesOf, placeCell, powerSpot, dropStub, placingPoints, movingPoints, stubSpot, stubFixAll, onSegment, junctionNeeded, railPointsDown, styleFor, type SymbolStyle, KICAD_LIBRARY, KICAD_LIBRARY_TITLE, kicadLibrariesHowTo, partLeftovers, leftoversText, kbRootOf , renameNote, cellFolderName, projectOfCell, type ProjectInfo, renameOldArgs, resolveToolName, unnamedNetLabel, unnamedSignalNets, computeNetlist, netSignal, resolveSignal, settleVerification } from "@zhinu/core";
+import { applyRow, applyTransform, symbolTransform, COMPANION_DEFAULTS, resolveKnowledge, DesignDecision, contextPrompt, sessionMapText, jobLine, bomRows, refRanges, reviewQueue, runErc, ercAnchor, checkReadability, readabilityText, sheetInstances, findWalkthroughs, contentBox, findFreeSpot, inside, libSymbolBox, paperBox, ACTIONS_OF, APP_NAMES, DEFAULTS_OF, defaultsPatch, KEYMAP_APPS, keymapOf, overridesOf, rebindApp, showCombo, type Anchor, type LibSymbol, pinLocation, pinPoints, type Point, type SheetDoc, enrichedNetlist, Equation, Expected, type Fact, FactKind, type FactTarget, groupsOf, isGroupStale, isStale, type KnowledgeGroup, type Member, memberText, type Methods, OverlayKind, type Project, busMembers, isBusName, splitPinRef, GENERIC_LIBRARY, genericLibrary, isGroundRail, librariesOf, placeCell, powerSpot, dropStub, placingPoints, movingPoints, stubSpot, stubFixAll, onSegment, junctionNeeded, railPointsDown, styleFor, type SymbolStyle, KICAD_LIBRARY, KICAD_LIBRARY_TITLE, kicadLibrariesHowTo, partLeftovers, leftoversText, kbRootOf , renameNote, cellFolderName, projectOfCell, type ProjectInfo, renameOldArgs, resolveToolName, unnamedNetLabel, unnamedSignalNets, computeNetlist, netSignal, resolveSignal, settleVerification } from "@zhinu/core";
 import { BOARD_DELETE_TOOLS, DELETE_TOOLS } from "./delete-tools.ts";
 import { z } from "zod";
 import { clearReport, countWords } from "./overlay-report.ts";
@@ -20,6 +20,7 @@ import { LAYOUT_TOOLS } from "./layout-tools.ts";
 import { DRC_TOOLS } from "./drc-tools.ts";
 import { POUR_TOOLS } from "./pour-tools.ts";
 import { LAYOUT_MEASURE_TOOLS } from "./layout-measure-tools.ts";
+import { PARASITICS_TOOLS } from "./parasitics-tools.ts";
 import { LAYOUT_FAB_TOOLS } from "./layout-fab-tools.ts";
 import { TECHNOLOGY_TOOLS } from "./technology-tools.ts";
 import { ROUTE_TOOLS } from "./route-tools.ts";
@@ -1115,8 +1116,8 @@ export const TOOLS: ToolDef[] = [
     async ({ walkthrough, step }, ctx) => {
       const project = await design(ctx);
       const walks = Object.values(project.walkthroughs);
-      const q = walkthrough.trim().toLowerCase();
-      const w = walks.find((x) => x.uuid.startsWith(q)) ?? walks.find((x) => x.title.toLowerCase() === q) ?? walks.find((x) => x.title.toLowerCase().includes(q));
+      const fits = findWalkthroughs(walks, (x) => x.uuid, walkthrough), w = fits[0];
+      if (fits.length > 1) return `Several walkthroughs fit "${walkthrough}": ${fits.map((x) => `"${x.title}" (${x.uuid})`).join(", ")}. Say which, by its id.`;
       if (!w) return walks.length ? `No walkthrough "${walkthrough}". There are: ${walks.map((x) => `"${x.title}"`).join(", ")}.` : "This cell has no walkthroughs yet; make one with create_walkthrough.";
       const card = await ctx.call("steps.get", { walkthrough: w.uuid }).then((g) => ` ${stepCardTag(g.cell, w.uuid)}`, () => "");
       return `"${w.title}": ${await playIn(ctx, w.uuid, Math.min(step, w.steps.length) - 1)}${card}`;
@@ -2200,6 +2201,7 @@ export const TOOLS: ToolDef[] = [
   ...inModule("layout", DRC_TOOLS),
   ...inModule("layout", POUR_TOOLS),
   ...inModule("layout", LAYOUT_MEASURE_TOOLS),
+  ...inModule("parasitics", PARASITICS_TOOLS),
   ...inModule("layout", LAYOUT_FAB_TOOLS),
   // Technology files (D0410–D0413): fab and PDK rules as data, kept current.
   ...inModule("layout", TECHNOLOGY_TOOLS),

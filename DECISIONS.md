@@ -106,7 +106,7 @@ A few records about the project's own working setup are left out, so the numberi
 
 ### Qixi (the whole suite)
 
-Cited in code as Q0001. 62 records.
+Cited in code as Q0001. 63 records.
 
 - **Q0001** Qixi decision records: decisions about the whole suite go in docs/decisions/ with Q ids — accepted
 - **Q0002** 3D views orbit without a stop (one shared rotator in @qixi/workbench); a find pill's marker shows in every view at a size you can see — proposed
@@ -170,10 +170,11 @@ Cited in code as Q0001. 62 records.
 - **Q0061** The connection file: views/3d/connect.json says where wires and legs go on a 3D shape, and which of its bodies turns, slides or lights — proposed
 - **Q0062** Examples come whole into the knowledge base; test designs only from a source checkout — proposed
 - **Q0064** A server on Arm: ngspice 47 and Niulang's native engine built on GitHub's Arm machines, named by hash in one list that the server script reads — proposed
+- **Q0065** Backups leave the server: an owner downloads them in Settings, whole or designs only; Qixi may read them and can only ask root for a new one; another machine fetches, the server never sends — proposed
 
 ### Zhinü (schematic editor)
 
-Cited in code as D0001 (or Zhinü D0001). 470 records.
+Cited in code as D0001 (or Zhinü D0001). 474 records.
 
 - **D0001** Record design decisions in the repo — accepted
 - **D0002** Build our own schematic editor; use KiCad for PCB layout — accepted
@@ -645,10 +646,14 @@ Cited in code as D0001 (or Zhinü D0001). 470 records.
 - **D0529** Text files and programs open in CodeMirror 6, read-only; a cell's programs have one Code window — proposed
 - **D0530** The live run in the Plot: quick strips on one timeline, and a stretch of it again in full SPICE — proposed
 - **D0531** The Plot after a run: ticked signals open by themselves, digital-looking ones are solid lines, right-drag pans and a drag zooms — proposed
+- **D0532** A servo follows the pulses really on its pin; each person has their own live run in a cell — proposed
+- **D0533** The browser sounds a buzzer's pitch, and says that only the pitch is simulated — proposed
+- **D0534** Text is changed where it is read, never over a change nobody saw — proposed
+- **D0535** The resistance, inductance and capacitance of the layout's copper, in a net's card on the schematic — proposed
 
 ### Niulang (mechanical CAD)
 
-Cited in code as Niulang 0001 or Niulang D0001; listed here as N0001. 223 records.
+Cited in code as Niulang 0001 or Niulang D0001; listed here as N0001. 227 records.
 
 - **N0001** Build Niulang the same way as Zhinü, with the same documentation and rules — proposed
 - **N0002** Niulang is a separate project and a client of Zhinü's knowledge base engine — proposed
@@ -873,3 +878,7 @@ Cited in code as Niulang 0001 or Niulang D0001; listed here as N0001. 223 record
 - **N0255** The wired-up view. A schematic laid out on a breadboard by rule, in Niulang's own viewer, following the session's one live run — proposed
 - **N0256** Areas of a mesh that aren't recognised stay flat triangles in the exact body, counted and shown, up to half of the surface — proposed
 - **N0257** The breadboard is a view of its cell, shown in the normal 3D window; a simulation is a layer on that view — proposed
+- **N0258** Motion of an assembly by itself, with MuJoCo run on the server; joints are read from the mates and checked, nothing is guessed — proposed
+- **N0259** Boards that stand in the breadboard; what isn't sure is left out and said, and a wrong arrangement is never kept — proposed
+- **N0260** A walkthrough of an assembly plays in its 3D view: steps with words, parts and an angle, only shown, never written to the assembly; the whole of it stays in view — proposed
+- **N0261** Natural frequencies and steady heat of a part, on the strength simulation's mesh; nothing filled in for a person — proposed

@@ -13,7 +13,7 @@ export interface StripData {
   spice: { from: number; to: number; x: number[]; y: number[] }[];
 }
 
-export function LiveStrip(p: { label: string; colour: string; data: StripData; x: Range; t: number; details: LiveDetail[]; dark: boolean; last: boolean; onSeek(t: number): void; onZoom(at: number, f: number): void; onPan(from: Range, dt: number): void; /** The zoom box (D0531): this stretch of time. */ onBox(x: Range): void }) {
+export function LiveStrip(p: { label: string; colour: string; data: StripData; /** Left out: V. */ unit?: "deg" | undefined; x: Range; t: number; details: LiveDetail[]; dark: boolean; last: boolean; onSeek(t: number): void; onZoom(at: number, f: number): void; onPan(from: Range, dt: number): void; /** The zoom box (D0531): this stretch of time. */ onBox(x: Range): void }) {
   const canvas = useRef<HTMLCanvasElement>(null);
   const box = useRef<HTMLDivElement>(null);
   const [size, setSize] = useState({ w: 400, h: 130 });
@@ -59,7 +59,7 @@ export function LiveStrip(p: { label: string; colour: string; data: StripData; x
     g.fillStyle = muted;
     g.textBaseline = "middle";
     g.textAlign = "right";
-    for (const k of niceTicks(y.min, y.max, { target: Math.max(2, Math.round(h / 36)), unit: "V" }).ticks) {
+    for (const k of niceTicks(y.min, y.max, { target: Math.max(2, Math.round(h / 36)), unit: p.unit === "deg" ? "°" : "V" }).ticks) {
       const at = Math.round(Y(k.value)) + 0.5;
       g.strokeStyle = grid;
       g.beginPath();

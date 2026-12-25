@@ -320,11 +320,11 @@ running() {
   systemctl is-active --quiet qixi.service
 }
 # Between the two, whatever ends the script (an error, Ctrl-C, a lost connection), Qixi runs again.
-stop() { trap start EXIT; sys systemctl stop qixi.service; }
+stop() { trap 'drop_unfinished; start' EXIT; sys systemctl stop qixi.service; }
 # reset-failed: after a version that kept crashing, systemd refuses to start the service again for minutes, the good
 # version too. A start that fails isn't the end of the script: `answers` decides.
 start() {
-  trap - EXIT
+  trap drop_unfinished EXIT
   sys systemctl reset-failed qixi.service || true
   sys systemctl start qixi.service || true
 }
@@ -348,31 +348,32 @@ answers() {
 
 # ---- data ----
 
+# This run's own copy, when it ends before the copy is a backup: it holds every key.
+drop_unfinished() { if [ -n "$PACKED" ]; then rm -f -- "$PACKED.part" "$PACKED.sha256.part"; fi; }
 number() { sed -n "s/.*\"$1\": *\([0-9]*\).*/\1/p" | head -1; }
 # The formats of the data on disk: a version may not read what a newer one wrote. Read as Qixi's user, who can put
 # anything there, a link or a pipe that never ends too.
-formats() {
+formats() { # [<folder>]
+  local in=${1:-$VAR}
   data() { as qixi timeout 10 head -c 1000000 "$1" 2>/dev/null || true; }
-  echo "kb $(data "$VAR/kb/_kb/kb.json" | number kbSchemaVersion) people $(data "$VAR/config/access.json" | number schemaVersion)"
+  echo "kb $(data "$in/kb/_kb/kb.json" | number kbSchemaVersion) people $(data "$in/config/access.json" | number schemaVersion)"
 }
 formats_in() { # the same of a backup
   echo "kb $(tar -xzOf "$1" kb/_kb/kb.json 2>/dev/null | number kbSchemaVersion) people $(tar -xzOf "$1" config/access.json 2>/dev/null | number schemaVersion)"
 }
-# pack <name>: the data into a backup; Qixi is stopped by the caller, so every file is whole. The path is in $PACKED.
+# pack <name>: the data into $PACKED.part; Qixi is stopped by the caller, so every file is whole. `seal` makes it a backup.
 PACKED=""
 pack() {
-  mkdir -p "$BACKUPS"; chmod 700 "$BACKUPS"
+  share_backups; drop_parts; PACK_WHY="writing it failed"
   local need free
   need=$(du -sk "$VAR/kb" "$VAR/config" | awk '{s+=$1} END {print s}')
   free=$(df -Pk "$BACKUPS" | awk 'NR==2 {print $4}')
-  [ "$free" -gt "$need" ] || { echo "qixi-server: no room for a backup: the data is $((need / 1024)) MB, $((free / 1024)) MB is free" >&2; return 1; }
+  [ "$free" -gt "$need" ] || { PACK_WHY="there was no room on the disk"; echo "qixi-server: no room for a backup: the data is $((need / 1024)) MB, $((free / 1024)) MB is free" >&2; return 1; }
   PACKED=$BACKUPS/$1.tar.gz
   # server.json is the running server's own token: a new one at each start. Only that one (--anchored), not a project's
   # own config/server.json.
-  if (umask 077; tar -C "$VAR" --anchored --exclude=config/server.json -czf "$PACKED.part" kb config) && gzip -t "$PACKED.part"; then
-    mv -- "$PACKED.part" "$PACKED"
-  else
-    rm -f -- "${PACKED:?}.part"
+  if ! (umask 077; tar -C "$VAR" --anchored --exclude=config/server.json -czf "$PACKED.part" kb config) || ! as_written "$PACKED.part"; then
+    drop_unfinished
     return 1
   fi
 }
@@ -383,12 +384,15 @@ unpack() {
   mkdir -m 700 "$next"; own qixi:qixi "$next"
   # As Qixi's user: what is in a backup was written by it. The two folders and nothing else, and neither of them a link
   # (which would put Qixi's data somewhere else on the machine). Root's before it is looked at, so what was looked at stays.
-  if ! as qixi tar -C "$next" -xzf - <"$1" || ! own root:root "$next" || [ "$(find "$next" -mindepth 1 -maxdepth 1 -type d -printf '%f\n' | sort | tr '\n' ' ')" != "config kb " ] ||
-    [ "$(find "$next" -mindepth 1 -maxdepth 1 -printf x)" != xx ]; then
+  if ! as qixi tar -C "$next" -xzf - <"$1" || ! right_folders "$next"; then
     rm -rf -- "${VAR:?}/.restoring"
     echo "qixi-server: $1 isn't a whole backup of Qixi" >&2
     return 1
   fi
+  # What was unpacked, not what the archive showed on the way: it can hold a file twice.
+  if ! fits "$1" "$(formats "$next")" || ! own root:root "$next" || ! right_folders "$next"; then rm -rf -- "${VAR:?}/.restoring"; return 1; fi
+  DESIGNS=0
+  if [ "$(folders "$next")" = "dkb " ]; then DESIGNS=1; cp -a -- "$VAR/config" "$next/config" || return 1; say "this backup holds designs only: people, sign-in data and keys stay as they are on this server. Designs can hold programs that run in simulations: put back only a file that nobody else could change"; fi
   # As at install, whatever the archive says.
   chmod 700 "$next/kb" "$next/config"
   while [ -e "$aside" ]; do aside=$aside-again; done # two in one second
@@ -396,10 +400,177 @@ unpack() {
   trap - EXIT # half changed over, Qixi stays stopped: it would start with an empty knowledge base
   mv -- "$VAR/kb" "$VAR/config" "$aside/" && mv -- "$next/kb" "$next/config" "$VAR/" && rmdir "$next" ||
     die "couldn't change the data over: what was here is in $aside, the backup's data in $next. Qixi is stopped"
-  trap start EXIT
+  trap 'drop_unfinished; start' EXIT
   say "the data that was here is in $aside (delete it when you no longer need it)"
 }
 people_again() { say "the people and devices are those of that time too: someone you removed since can sign in again. Look: sudo qixi-server people list"; }
+
+# ---- backups an owner sees and downloads (Q0065) ----
+
+# In days, and in seconds: a nightly backup missed twice; and how soon after one asked for in Settings the next is made.
+# packages/server/src/backups/folder.ts has the same two.
+OLD=2 ASKED_EVERY=300
+PACK_WHY=""
+# 1: what `unpack` put back held designs only.
+DESIGNS=0
+# Root's, and Qixi's user may look at them and change none: it has the same data already, and nobody else is in its group.
+share_backups() {
+  mkdir -p "$BACKUPS"
+  own root:qixi "$BACKUPS"; chmod 750 "$BACKUPS"
+  local f
+  for f in "$BACKUPS"/*.tar.gz "$BACKUPS"/*.tar.gz.sha256 "$BACKUPS"/*.tar.gz.damaged "$BACKUPS/last.json"; do
+    if [ -f "$f" ] && [ ! -L "$f" ]; then own root:qixi "$f"; chmod 640 "$f"; fi
+  done
+}
+# as_written <file>: it can be read to its end, and every file in it is what is on the disk. Qixi is stopped.
+as_written() {
+  PACK_WHY="what was written isn't the same as the data"
+  gzip -t "$1" && tar -C "$VAR" -dzf "$1" >&2
+}
+# seal: the copy in $PACKED.part becomes the backup $PACKED. It reads back the same from the disk, not from memory; its
+# checksum is on the disk; only then does it get its name, so nobody fetches one that wasn't checked.
+seal() {
+  local sum
+  PACK_WHY="it didn't read back from the disk as it was written"
+  sum=$(sha256sum <"$PACKED.part") || return 1
+  sync -- "$PACKED.part" && dd if="$PACKED.part" iflag=nocache count=0 status=none || true
+  [ "$(sha256sum <"$PACKED.part")" = "$sum" ] || return 1
+  PACK_WHY="its checksum couldn't be written: is the disk full?"
+  write_sum "$PACKED" "$sum" || return 1
+  PACK_WHY="it couldn't be given its name"
+  mv -- "$PACKED.part" "$PACKED"
+}
+write_sum() { # write_sum <backup> <what sha256sum said>: whole or not at all, also when the power goes
+  rm -f -- "$1.sha256.part"
+  if (umask 077; printf '%s  %s\n' "${2%% *}" "$(basename "$1")" >"$1.sha256.part") 2>/dev/null && sync -- "$1.sha256.part" && mv -f -- "$1.sha256.part" "$1.sha256"; then return; fi
+  rm -f -- "$1.sha256.part"
+  return 1
+}
+# has_sum <backup>: there is a checksum beside it, and it is one. An empty or cut one says nothing about the backup.
+has_sum() { [ -f "$1.sha256" ] && [ "$(wc -l <"$1.sha256")" = 1 ] && grep -qxE '[0-9a-f]{64}  [^/]+' "$1.sha256"; }
+sum_fits() { (cd "$(dirname "$1")" && [ "$(sha256sum <"$(basename "$1")")" = "$(cut -c1-64 "$(basename "$1").sha256")  -" ]); }
+# Copies that never became backups, left when the power went: they hold every key, and nobody misses them.
+unfinished() { find "$BACKUPS" -maxdepth 1 -type f \( -name '*.tar.gz.part' -o -name '*.sha256.part' \) "$@" 2>/dev/null || true; }
+drop_parts() { unfinished -delete; }
+damaged() { # damaged <file>: it doesn't count as a backup any more
+  mv -f -- "$1" "$1.damaged"; rm -f -- "${1:?}.sha256"
+  say "damaged: $1 (now $(basename "$1").damaged)" >&2
+}
+# The older ones again: a disk can lose what it has written. One whose checksum is broken gets a new one, if it can be
+# read to its end (gzip has a checksum of its own).
+look_again() {
+  local f b
+  for f in "$BACKUPS"/*.tar.gz.sha256; do
+    b=${f%.sha256}
+    [ -f "$f" ] && [ -f "$b" ] || continue
+    if has_sum "$b"; then sum_fits "$b" || damaged "$b"
+    elif gzip -t "$b" 2>/dev/null; then write_sum "$b" "$(sha256sum <"$b")" || say "the checksum of $b couldn't be written" >&2
+    else damaged "$b"; fi
+  done
+}
+# ended <nightly|asked|qixi|before> <why it failed, or nothing>: how the last try went, for the page and for status.
+ended() {
+  local f
+  for f in "$BACKUPS"/*.sha256; do [ ! -f "$f" ] || [ -f "${f%.sha256}" ] || rm -f -- "${f:?}"; done
+  drop_backups '*.damaged' 2
+  printf '{"schemaVersion": 1, "at": "%s", "kind": "%s", "ok": %s, "why": "%s"}\n' "$(date -u +%FT%TZ)" "$1" "$([ -n "$2" ] && echo false || echo true)" "$2" >"$BACKUPS/last.json.new"
+  mv -f -- "$BACKUPS/last.json.new" "$BACKUPS/last.json"
+  share_backups
+}
+# finished <kind>: the backup in $PACKED is made; the older ones are looked at, and how it went is written down.
+finished() { look_again; ended "$1" ""; }
+# Whether an owner asked too soon after the last time. Qixi says so on its page; this holds whatever Qixi does.
+too_soon() {
+  local at; at=$(stat -c %Y "$BACKUPS/.asked" 2>/dev/null) || at=0
+  at=$(($(date +%s) - at))
+  # A time still to come was written while the clock was wrong: it says nothing.
+  if [ $at -ge 0 ] && [ $at -lt $ASKED_EVERY ]; then return 0; fi
+  mkdir -p "$BACKUPS"; touch "$BACKUPS/.asked"
+  return 1
+}
+# Qixi asks for a backup by writing a file in its home folder. systemd sees that it changed, and starts this script with
+# no word from Qixi: root doesn't read the file.
+# At each start of the machine, what an interrupted backup left is removed.
+UNITS_CHANGED=0
+unit() { # unit <name>: written when it isn't there or says something else
+  local text; text=$(cat)
+  if [ "$(cat "$UNITS/$1" 2>/dev/null)" = "$text" ]; then return; fi
+  UNITS_CHANGED=1
+  printf '%s\n' "$text" >"$UNITS/$1"
+}
+enabled() { [ -n "$R" ] || systemctl is-enabled --quiet "$1"; }
+write_ask_units() {
+  UNITS_CHANGED=0
+  unit qixi-backup-asked.service <<END || return 1
+[Unit]
+Description=Backup of Qixi's data that an owner asked for
+RequiresMountsFor=/opt/qixi /var/lib/qixi /var/backups/qixi
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/qixi-server backup --asked
+ProtectHome=yes
+PrivateTmp=yes
+END
+  unit qixi-backup-asked.path <<END || return 1
+[Unit]
+Description=An owner of Qixi asks for a backup
+
+[Path]
+PathChanged=/var/lib/qixi/home/ask-backup
+
+[Install]
+WantedBy=multi-user.target
+END
+  unit qixi-backup-tidy.service <<END || return 1
+[Unit]
+Description=Unfinished backups of Qixi, left when the machine stopped, are removed
+RequiresMountsFor=/opt/qixi /var/backups/qixi
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/qixi-server tidy
+ProtectHome=yes
+PrivateTmp=yes
+
+[Install]
+WantedBy=multi-user.target
+END
+  if [ $UNITS_CHANGED = 0 ] && enabled qixi-backup-asked.path && enabled qixi-backup-tidy.service; then return; fi
+  sys systemctl daemon-reload && sys systemctl enable --now qixi-backup-asked.path && sys systemctl enable qixi-backup-tidy.service
+}
+# It must not stop the backup or the update it is part of.
+ask_units() { write_ask_units || say "\"Make one now\" in Settings can't be set up on this machine (the next backup tries again); backups are made all the same" >&2; }
+# The two folders of a whole backup and nothing else, or the one of a "designs only" download; none of them a link.
+right_folders() { case "$(folders "$1")" in "dconfig dkb "|"dkb ") ;; *) return 1 ;; esac; }
+folders() { find "$1" -mindepth 1 -maxdepth 1 -printf '%y%f\0' | tr '\n\0' '?\n' | sort | tr '\n' ' '; }
+# fits <a backup's name> <its formats, as `formats` says them>: this version can read its data. A newer one's designs
+# would open wrongly or not at all, and with a newer list of people nobody could sign in.
+fits() {
+  local kb people knows
+  kb=$(sed -n 's/^kb \([0-9]*\) people.*/\1/p' <<<"$2"); people=$(sed -n 's/.* people \([0-9]*\)$/\1/p' <<<"$2")
+  knows=$(sed -n 's/^export const KB_SCHEMA_VERSION = \([0-9]*\);.*/\1/p' "$OPT/current/packages/kb/src/types.ts" 2>/dev/null) || true
+  if [ -n "$knows" ] && [ "${kb:-0}" -gt "$knows" ]; then
+    echo "qixi-server: $1 was made by a newer Qixi (its designs are in format $kb, this Qixi knows up to $knows): update this one first" >&2; return 1
+  fi
+  knows=$(sed -n 's/^export const ACCESS_SCHEMA_VERSION = \([0-9]*\);.*/\1/p' "$OPT/current/packages/server/src/access/store.ts" 2>/dev/null) || true
+  if [ -n "$knows" ] && [ "${people:-0}" -gt "$knows" ]; then
+    echo "qixi-server: $1 was made by a newer Qixi (its list of people is in format $people, this Qixi knows up to $knows): update this one first" >&2; return 1
+  fi
+}
+backups_status() {
+  local good at
+  good=$(find "$BACKUPS" -maxdepth 1 -name '*.tar.gz' -printf '%T@ %f\n' | sort -rn | while read -r at f; do if has_sum "$BACKUPS/$f"; then echo "$at $f"; break; fi; done) || true
+  if [ -z "$good" ]; then say "NO GOOD BACKUP: none was checked yet. Make one: sudo qixi-server backup"
+  else
+    at=${good%%.*}
+    say "last good backup: ${good#* }, $(date -d "@$at" '+%F %H:%M')"
+    [ $(($(date +%s) - at)) -le $((OLD * 86400)) ] || say "THE LAST GOOD BACKUP IS MORE THAN $OLD DAYS OLD: sudo journalctl -u qixi-backup -n 50"
+  fi
+  unfinished -printf '%f, %k KB\n' | while read -r f; do say "UNFINISHED: $f, with every key in it. A backup is being made now, or one was interrupted: the next one removes it"; done
+  if grep -q '"ok": false' "$BACKUPS/last.json" 2>/dev/null; then say "THE LAST TRY FAILED: $(sed -n 's/.*"at": "\([^"]*\)".*"why": "\([^"]*\)".*/\1, \2/p' "$BACKUPS/last.json")"; fi
+}
+
 newest() { # newest <pattern> [skip]: backups of that name, newest first, without the first <skip>
   find "$BACKUPS" -maxdepth 1 -name "$1" -printf '%f\n' | sort -r | tail -n "+$((${2:-0} + 1))"
 }
@@ -429,6 +600,8 @@ HOME=/var/lib/qixi/home
 # Limits for each person who isn't an owner. A line that starts with # shows Qixi's own default.
 # Simulations at once. One fills one processor core.
 #QIXI_LIMIT_SIMULATIONS=1
+# Arduino programs running live at once. Each fills up to one core while it plays.
+#QIXI_LIMIT_LIVE_RUNS=1
 # The largest thing they can send at a time, in MB.
 #QIXI_LIMIT_UPLOAD_MB=16
 # Open connections: one for a page, one more for each of its windows on another cell.
@@ -561,6 +734,7 @@ cmd_install() {
   sys systemctl daemon-reload
   sys systemctl enable qixi.service qixi-backup.timer
   sys systemctl start qixi-backup.timer
+  ask_units; share_backups
   start
   answers || die "Qixi doesn't answer. Its log: sudo journalctl -u qixi -n 50"
   say "Qixi runs on 127.0.0.1:$(setting QIXI_PORT) and starts with the machine."
@@ -593,7 +767,9 @@ cmd_update() {
   old=$(at current)
   stop
   before=$(formats)
-  if ! pack "before-$new"; then
+  # Checked while Qixi is stopped: going back may need it a minute from now.
+  if ! pack "before-$new" || ! seal; then
+    drop_unfinished; ended before "$PACK_WHY" || true
     start
     rm -rf -- "${OPT:?}/releases/${new:?}"
     die "no backup, so no update: the version from before runs on"
@@ -606,6 +782,7 @@ cmd_update() {
     tidy_versions
     # The data from before each of the two versions kept: what `back --with-data` needs.
     drop_backups 'before-*.tar.gz' 2
+    ask_units; finished before || true
     uses
     say "Qixi $new runs. If something is wrong with it: sudo qixi-server back"
     return
@@ -645,13 +822,18 @@ cmd_back() {
 
 cmd_backup() {
   local kind=qixi was=0
-  case "${1:-}" in "") ;; --nightly) kind=nightly ;; *) die "backup takes no arguments" ;; esac
+  case "${1:-}" in "") ;; --nightly) kind=nightly ;; --asked) kind=asked ;; *) die "backup takes no arguments" ;; esac
   need_root; installed; lock
+  if [ $kind = asked ] && too_soon; then say "one was asked for a moment ago: not made again"; [ -n "$R" ] || sleep 5; return; fi
+  ask_units
   if [ -n "$R" ] || running; then was=1; fi
   if [ $was = 1 ]; then stop; fi
-  pack "$kind-$(date -u +%Y%m%d-%H%M%S)" || die "the backup wasn't made"
+  pack "$kind-$(date -u +%Y%m%d-%H%M%S)" || { ended $kind "$PACK_WHY" || true; die "the backup wasn't made: $PACK_WHY"; }
   if [ $was = 1 ]; then start; fi
+  seal || { drop_unfinished; ended $kind "$PACK_WHY" || true; die "the backup wasn't made: $PACK_WHY"; }
+  finished $kind
   drop_backups 'nightly-*.tar.gz' "$KEEP"
+  drop_backups 'asked-*.tar.gz' 2
   say "backup made: $PACKED ($(du -h "$PACKED" | cut -f1))"
 }
 
@@ -660,12 +842,14 @@ cmd_restore() {
   local file; file=$(readlink -f "$1")
   need_root; installed; lock
   gzip -t "$file" || die "$file is damaged"
+  if has_sum "$file"; then sum_fits "$file" || die "$file is damaged: it isn't what was written"; fi
+  fits "$file" "$(formats_in "$file")" || die "nothing has changed"
   stop
   if ! unpack "$file"; then start; die "nothing has changed"; fi
   start
   answers || die "Qixi doesn't answer with that data. Its log: sudo journalctl -u qixi -n 50"
   say "the data of $(basename "$file") is back"
-  people_again
+  if [ $DESIGNS = 0 ]; then people_again; fi
 }
 
 people() {
@@ -719,6 +903,7 @@ cmd_status() {
   mkdir -p -m 700 "$BACKUPS"
   last=$(find "$BACKUPS" -maxdepth 1 -name '*.tar.gz' -printf '%T@ %f\n' | sort -rn | sed -n '1s/^[^ ]* //p')
   say "newest backup: ${last:-none yet}"
+  backups_status
   df -h "$VAR" | awk 'NR==2 {print "qixi-server: disk " $5 " full, " $4 " free"}'
 }
 
@@ -733,6 +918,7 @@ case "$cmd" in
   invite) cmd_invite "$@" ;;
   people) people "$@" ;;
   status) cmd_status ;;
+  tidy) need_root; installed; lock; drop_parts ;; # at each start of the machine (qixi-backup-tidy.service)
   made-from) made_from "$HERE" ;; # for scripts/server-programs.tsv
   *) usage; exit 2 ;;
 esac
