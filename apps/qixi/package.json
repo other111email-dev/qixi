@@ -17,7 +17,7 @@
     "@niulang/kb": "workspace:*",
     "@zhinu/core": "workspace:*",
     "@zhinu/server": "workspace:*",
-    "vite": "^8.3.5"
+    "vite": "^8.3.8"
   },
   "devDependencies": {
     "@types/node": "^24.19.2",

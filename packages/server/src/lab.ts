@@ -15,7 +15,7 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import { randomUUID } from "node:crypto";
 import { relative } from "node:path";
-import { type Actor, designKey, firstCrossing, isQueryLine, type LabLink, type LabPending, type LabTermLine, type Methods, overlayPlot, type PlotData, type Project, traceOfNet } from "@zhinu/core";
+import { type Actor, designKey, firstCrossing, isQueryLine, type LabLink, type LabPending, type LabTermLine, type Methods, overlayPlot, type PlotData, type Project, SUPPLY_MAY_BE_ON, traceOfNet } from "@zhinu/core";
 import { captureScope, DMM_FUNCTIONS, describeCard, driverFor, DRIVERS, FAKE_MODELS, type FakeInstrument, identify, InstrumentCard, keepScript, loadInstruments, readDmm, saveInstrument, scopeSettings, serialMismatch, setInstrumentStatus, setupScope, type SignalSpec, snapshot, startFake, statusOfCard, withInstrument, writeCapture, writeReading, loadReadings } from "@zhinu/lab";
 import { instrumentFiles, onInstrumentTraffic, wavesToPlot } from "@zhinu/lab";
 import { applySupply, type ConsoleSettings, describeLine, describeSupplyConditions, DutConsole, type FakeDut, type FakeSupply, fmtA, listSerialPorts, planSupply, railLimitsFromFacts, type RailLimit, saveUnitConsoleSettings, startFakeDut, startFakeSupply, supplyAllOff, type SupplyChannelState, supplyRead, unitConsoleSettings, writeConsoleLog } from "@zhinu/lab";
@@ -383,6 +383,11 @@ export class LabHostState {
       const c = channel!;
       return { channel: c, text: `${r.summary.replace(/ \(now .*\)$/, "")}. Now: ${c.output ? `on, ${c.measuredVolts?.toFixed(3) ?? "?"} V, ${c.measuredCurrent !== undefined ? fmtA(c.measuredCurrent) : "?"} (${c.mode})` : "off"}.${rail ? ` Rail ${rail.rail}: ${rail.source}.` : ""}` };
     };
+    /** Read a supply's channels; when it can't be read, say what that means for its outputs, not only the socket's error. */
+    const readSupply = (card: InstrumentCard, channels?: number[]) =>
+      supplyRead(card, channels).catch((e: Error) => {
+        throw new Error(`${card.name} ${this.links.get(card.id)?.state === "connected" ? "could not be read: its outputs may be on" : SUPPLY_MAY_BE_ON} (${e.message})`);
+      });
     return {
       "lab.instruments": () => ({
         instruments: loadInstruments(ws()).map((c) => ({ ...c, status: statusOfCard(c), ...(c.simulated ? { running: this.fakes.has(c.id) || this.supplyFakes.has(c.id) } : {}), ...(this.links.has(c.id) ? { link: this.links.get(c.id)! } : {}) })),
@@ -660,7 +665,7 @@ export class LabHostState {
       // Power supplies (D0118).
       "lab.supply.status": async ({ id }, client) => {
         const card = await this.ready(this.card(id), writerOf(client.actor));
-        const r = await supplyRead(card);
+        const r = await readSupply(card);
         const channels = this.remember(card, r.channels, r.ratings);
         const text = channels.map((c) => `CH${c.channel}${c.limit?.rail ? ` (${c.limit.rail})` : ""}: set ${c.volts} V, limit ${fmtA(c.currentLimit)}, output ${c.output ? "ON" : "off"}${c.output ? `, measured ${c.measuredVolts?.toFixed(3) ?? "?"} V ${c.measuredCurrent !== undefined ? fmtA(c.measuredCurrent) : "?"} (${c.mode}${c.modeSource === "inferred" ? ", inferred" : ""})` : ""}${c.limit?.maxVolts !== undefined || c.limit?.maxCurrent !== undefined ? `; card limit${c.limit.maxVolts !== undefined ? ` ${c.limit.maxVolts} V` : ""}${c.limit.maxCurrent !== undefined ? ` ${fmtA(c.limit.maxCurrent)}` : ""}` : ""}`).join("\n");
         return { channels, driver: r.driver, text: `${card.name} (${r.driver}):\n${text}` };
@@ -669,7 +674,7 @@ export class LabHostState {
       "lab.supply.output": async ({ id, channel, on, serial }, client) => setSupply(id, { channel, output: on }, serial, client.actor),
       "lab.supply.measure": async ({ id, channel }, client) => {
         const card = await this.ready(this.card(id), writerOf(client.actor));
-        const r = await supplyRead(card, [channel]);
+        const r = await readSupply(card, [channel]);
         const c = r.channels[0];
         if (!c) throw new Error(`${card.name} has no channel ${channel}`);
         this.remember(card, [c], r.ratings);

@@ -52,6 +52,35 @@ describe("every read once (batch 41 v1)", () => {
     expect(f.sent.map((s) => s.method)).toEqual(["niulang.items.list", "people.list", "libraries.shared"]);
   });
 
+  it("shares the add-on list only while it is on its way, and not across a change (batch 46)", async () => {
+    const f = fake();
+    const w = wrapCalls(f.client);
+    const read = () => w.client.call("features.list", {});
+    const [a, b, c] = await Promise.all([read(), read(), read()]);
+    expect([a, b, c]).toEqual([a, a, a]);
+    expect(f.sent).toHaveLength(1);
+    // Answered: asked again, it is sent again.
+    await read();
+    expect(f.sent).toHaveLength(2);
+    // An add-on switched while one is on its way: the next ask is a new one.
+    const early = read();
+    f.fire("features", { on: [] });
+    const late = read();
+    expect(f.sent).toHaveLength(4);
+    // The first one's answer doesn't end the sharing of the second.
+    await early;
+    await late;
+    const change = read();
+    void w.client.call("features.set", { id: "companion", on: false });
+    await Promise.all([change, read()]);
+    expect(f.sent.filter((x) => x.method === "features.list")).toHaveLength(6);
+    // A failed one isn't shared afterwards.
+    f.fail.add("features.list");
+    await expect(read()).rejects.toThrow();
+    f.fail.clear();
+    await read();
+  });
+
   it("asks again after any change: a kbChanged or kbInk event, or a change this page sends", async () => {
     const f = fake();
     const w = wrapCalls(f.client);

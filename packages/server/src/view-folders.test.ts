@@ -18,4 +18,23 @@ describe("viewFoldersOf", () => {
     expect(viewFoldersOf(cell)).toEqual(["3d", "schematic", "symbol"]);
     expect(viewFoldersOf(join(cell, "nope"))).toEqual([]);
   });
+
+  it("a breadboard (Niulang 0257): with an Uno program or once added, never for another cell", () => {
+    const cell = mkdtempSync(join(tmpdir(), "breadboard-"));
+    const put = (path: string, text = "{}") => { mkdirSync(join(cell, "views", path, ".."), { recursive: true }); writeFileSync(join(cell, "views", path), text); };
+    put("schematic/schematic.jsonl");
+    expect(viewFoldersOf(cell)).toEqual(["schematic"]);
+    // A program for a chip with no board to wire up, and one that can't be read.
+    put("code/pico/code.json", JSON.stringify({ target: "rp2040" }));
+    put("code/broken/code.json", "{");
+    expect(viewFoldersOf(cell)).toEqual(["code", "schematic"]);
+    put("code/dimmer/code.json", JSON.stringify({ target: "uno" }));
+    expect(viewFoldersOf(cell)).toEqual(["breadboard", "code", "schematic"]);
+    const asked = mkdtempSync(join(tmpdir(), "breadboard-"));
+    for (const [v, f] of [["schematic", "schematic.jsonl"], ["breadboard", "wiring.json"]] as const) {
+      mkdirSync(join(asked, "views", v), { recursive: true });
+      writeFileSync(join(asked, "views", v, f), "{}");
+    }
+    expect(viewFoldersOf(asked)).toEqual(["breadboard", "schematic"]);
+  });
 });

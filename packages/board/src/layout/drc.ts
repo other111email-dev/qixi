@@ -48,7 +48,7 @@
 import { flattenArc, instanceXform, type Xform } from "./geometry.ts";
 import type { Cell, CellPad, Geom, Layout, NmPoint } from "./model.ts";
 import { cellByName, topCell } from "./model.ts";
-import { area as polysArea, boolean, type Box, boxesTouch, featureBox, featureDistance, type Feature, featurePolys, normalise, type Polys, type Pt, rectRing, segSegDist, signedArea, unionAll } from "./poly.ts";
+import { area as polysArea, boolean, type Box, boxesTouch, featureBox, featureDistance, type Feature, featurePolys, normalise, type Polys, type Pt, rectRing, segSegDist, signedArea, unionAll, unionOrAll, watchJoins } from "./poly.ts";
 import { joinFindings } from "./joins.ts";
 import { textCorners } from "./placement.ts";
 import { constraint, type ItemContext, KICAD_IGNORED_TYPES, KICAD_WARNING_TYPES, type Resolved, type RuleSet, type Severity, ZHINU_WARNING_TYPES } from "./rules.ts";
@@ -163,6 +163,7 @@ export interface DrcReport {
   warnings: number;
   waived: number;
   checks: DrcCheck[];
+  /** What wasn't checked, or not for sure: shapes that couldn't be joined into one outline come first. */
   notChecked: string[];
   /** Items looked at, by kind. */
   items: Record<string, number>;
@@ -237,7 +238,7 @@ function pathPolys(points: Pt[], w: number, extended: boolean): Polys {
     const R = Math.round;
     parts.push([[{ x: R(p0.x + nx), y: R(p0.y + ny) }, { x: R(p1.x + nx), y: R(p1.y + ny) }, { x: R(p1.x - nx), y: R(p1.y - ny) }, { x: R(p0.x - nx), y: R(p0.y - ny) }]]);
   }
-  return unionAll(parts.map(normalise));
+  return unionOrAll(parts.map(normalise));
 }
 
 /** KiCad's default rounded-rectangle corner ratio (PAD default roundrect_rratio 0.25). FITTED: the model keeps no ratio yet. */
@@ -292,7 +293,7 @@ function customPadFeature(p: CellPad, toCell: Xform, t: Xform, tol: number): Fea
     const f = geomFeature(g.type === "polygon" ? { ...g, filled: true } : g, tol);
     if (f) parts.push(featurePolys(f, tol));
   }
-  return { rings: unionAll(parts).map((r) => r.map(t)), r: 0 };
+  return { rings: unionOrAll(parts).map((r) => r.map(t)), r: 0 };
 }
 
 /** A drill as a feature: a disc, or a slot (a segment along the longer side). */
@@ -491,7 +492,15 @@ const ctx = (it: DrcItem): ItemContext => ({
 export function runDrc(db: Layout, rules: RuleSet, opts: DrcOptions = {}): DrcReport {
   const t0 = Date.now();
   const eps = opts.epsilon ?? (db.technology.kind === "pcb" ? DEFAULT_EPSILON : 0);
-  const items = collectDrcItems(db);
+  // Checks that join shapes first say so when the join didn't come out whole (poly.ts, watchJoins): their findings
+  // stay, but something may be missing or false there.
+  const unsure = new Set<string>();
+  const watch = <T>(what: string, work: () => T): T => {
+    const r = watchJoins(work);
+    if (r.trouble) unsure.add(`${what} (shapes there couldn't be joined into one outline, so a finding may be missing or false)`);
+    return r.value;
+  };
+  const items = watch("for sure: distances to a pad or line made of several shapes", () => collectDrcItems(db));
   const isPcb = db.technology.kind === "pcb";
   const checks = opts.checks ?? (isPcb ? [...PCB_CHECKS, ...GENERAL_CHECKS] : db.technology.kind === "package" ? [...JOIN_CHECKS, ...GENERAL_CHECKS] : GENERAL_CHECKS);
   const on = new Set(checks);
@@ -728,12 +737,12 @@ export function runDrc(db: Layout, rules: RuleSet, opts: DrcOptions = {}): DrcRe
   }
 
   if (isPcb && on.has("courtyards_overlap")) {
-    const regions = courtyards(items, db);
+    const regions = courtyards(items, db, watch);
     for (const s of ["top", "bottom"] as const) {
       const list = regions.filter((r) => r.side === s);
       nearPairs(list, undefined, (r) => r.box, 0, (a, b) => {
         if (a.owner === b.owner) return;
-        const overlap = boolean("intersection", a.polys, b.polys);
+        const overlap = watch(`for sure: courtyards of ${a.owner} and ${b.owner}`, () => boolean("intersection", a.polys, b.polys));
         const ar = polysArea(overlap);
         if (ar <= 0) return;
         const bb = bboxOf(overlap);
@@ -963,7 +972,7 @@ export function runDrc(db: Layout, rules: RuleSet, opts: DrcOptions = {}): DrcRe
       tol: Math.max(db.technology.arcTolerance, 1000),
     };
     const ruleFor = { acid_trap: depth ?? trap, track_pad_overlap: overlap, track_end_off_pad: overlap, copper_sliver: sliver } as const;
-    for (const f of joinFindings(copper, th, joinOn)) {
+    for (const f of watch("for sure: copper slivers and where tracks meet pads", () => joinFindings(copper, th, joinOn))) {
       if (!on.has(f.check)) continue;
       const res = ruleFor[f.check];
       add({ check: f.check, message: f.message, at: { x: Math.round(f.at.x), y: Math.round(f.at.y) }, box: f.box, layer: f.layer, items: f.items.map((i) => ({ id: i.id, label: i.label, net: i.net })), ...(f.actual !== undefined ? { actual: f.actual } : {}), ...(f.required !== undefined ? { required: f.required } : {}) }, res);
@@ -978,8 +987,7 @@ export function runDrc(db: Layout, rules: RuleSet, opts: DrcOptions = {}): DrcRe
       const hit = regionCache.get(layer);
       if (hit) return hit;
       const tol = db.technology.arcTolerance;
-      const parts = items.filter((i) => i.layer === layer && i.kind !== "hole").map((i) => featurePolys(i.feature, tol));
-      const reg = unionAll(parts);
+      const reg = watch(`for sure: ${layer} (width, spacing, enclosure, area)`, () => unionAll(items.filter((i) => i.layer === layer && i.kind !== "hole").map((i) => featurePolys(i.feature, tol))));
       regionCache.set(layer, reg);
       return reg;
     };
@@ -1019,7 +1027,7 @@ export function runDrc(db: Layout, rules: RuleSet, opts: DrcOptions = {}): DrcRe
             const b = featureBox(it.feature);
             add({ check: "width", message: `${it.label}: line ${unit(w)} wide; needs ${unit(r.min)} (${r.name})${sev ? ", prints faint or not at all" : ""}`, at: center(b), box: b, layer, items: [ref(it)], actual: w, required: r.min, ...(sev ? { severity: sev } : {}) }, res);
           }
-          const filled = unionAll(onLayer.filter((i) => strokeOf(i) === undefined && i.feature.rings?.length).map((i) => featurePolys(i.feature, tol)));
+          const filled = watch(`for sure: width on ${layer}`, () => unionAll(onLayer.filter((i) => strokeOf(i) === undefined && i.feature.rings?.length).map((i) => featurePolys(i.feature, tol))));
           if (filled.length) for (const e of edgePairs(filled, filled, "width", r.min)) add({ check: "width", message: `${layer} ${unit(e.d)} wide; needs ${unit(r.min)} (${r.name})`, at: mid(e.p, e.q), box: around(e.p, e.q, r.min), layer, items: [{ id: `${layer} @ ${Math.round(e.p.x)},${Math.round(e.p.y)}`, label: `${layer} shape` }], actual: Math.max(0, Math.round(e.d)), required: r.min, ...(sev ? { severity: sev } : {}) }, res);
         } else if (r.constraint === "width") {
           if (r.min !== undefined) for (const e of edgePairs(reg, reg, "width", r.min)) hit("width", e.d, e.p, e.q, `${layer} ${unit(e.d)} wide; needs ${unit(r.min)} (${r.name})`, r.min);
@@ -1035,7 +1043,7 @@ export function runDrc(db: Layout, rules: RuleSet, opts: DrcOptions = {}): DrcRe
         } else if (r.constraint === "enclosure" && r.other) {
           const inner = regionOf(r.other);
           if (!inner.length) continue;
-          const outside = boolean("difference", inner, reg);
+          const outside = watch(`for sure: ${r.other} inside ${layer}`, () => boolean("difference", inner, reg));
           for (const piece of pieces(outside)) {
             const bb = bboxOf(piece);
             add({ check: "enclosure", message: `${r.other} not inside ${layer} (${r.name})`, at: center(bb), box: bb, layer: r.other, items: [{ id: `${r.other} @ ${bb.x0},${bb.y0}`, label: `${r.other} shape` }], required: r.min ?? 0 }, res);
@@ -1054,7 +1062,7 @@ export function runDrc(db: Layout, rules: RuleSet, opts: DrcOptions = {}): DrcRe
   return {
     technology: db.technology.id, kind: db.technology.kind, cell: db.top, findings, counts,
     errors: findings.filter((f) => f.severity === "error").length, warnings: findings.filter((f) => f.severity === "warning").length, waived: 0,
-    checks, notChecked: NOT_CHECKED[db.technology.kind], items: kinds, ms: Date.now() - t0, ruleWarnings: rules.warnings,
+    checks, notChecked: [...unsure, ...NOT_CHECKED[db.technology.kind]], items: kinds, ms: Date.now() - t0, ruleWarnings: rules.warnings,
     ...(floating.length ? { floating } : {}),
   };
 }
@@ -1112,7 +1120,7 @@ function windingOf(r: Pt[], p: Pt): boolean {
 }
 
 /** Courtyard regions per instance and side: polygons as drawn, or line drawings chained into rings. */
-function courtyards(items: DrcItem[], db: Layout): { owner: string; side: "top" | "bottom"; polys: Polys; box: Box }[] {
+function courtyards(items: DrcItem[], db: Layout, watch: <T>(what: string, work: () => T) => T): { owner: string; side: "top" | "bottom"; polys: Polys; box: Box }[] {
   const by = new Map<string, DrcItem[]>();
   for (const i of items) if (i.kind === "courtyard" && i.owner) (by.get(`${i.owner}|${i.layer}`) ?? by.set(`${i.owner}|${i.layer}`, []).get(`${i.owner}|${i.layer}`)!).push(i);
   const out: { owner: string; side: "top" | "bottom"; polys: Polys; box: Box }[] = [];
@@ -1123,7 +1131,7 @@ function courtyards(items: DrcItem[], db: Layout): { owner: string; side: "top" 
     const segs = list.flatMap((i) => i.feature.segs ?? []);
     rings.push(...chainRings(segs));
     if (!rings.length) continue;
-    const polys = normalise(rings);
+    const polys = watch(`for sure: ${owner}'s courtyard`, () => normalise(rings));
     if (!polys.length) continue;
     out.push({ owner, side, polys, box: bboxOf(polys) });
   }

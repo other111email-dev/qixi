@@ -1,0 +1,109 @@
+{
+  "format": "zhinu-technology",
+  "schemaVersion": 3,
+  "id": "jlc3dp-fdm",
+  "name": "JLC3DP filament printing (FDM)",
+  "kind": "additive",
+  "version": 1,
+  "source": "jlc3dp.com's FDM and design pages, read 2026-12-23 by claude-opus-5-6 for Ben (batch 44 n1); every value cites its page; unverified until a person checks it against the pages or an order.",
+  "provenance": {
+    "by": "claude-opus-5-6",
+    "origin": "joint",
+    "at": "2026-12-23T00:00:00Z",
+    "why": "Batch 44 n1, Niulang 0250: limits for the check \"Can it be made?\"; Ben asked for limits from a shop's or printer maker's own page only. The values are the agent's reading of the page, unverified"
+  },
+  "sources": [
+    {
+      "id": "A",
+      "title": "What is Fused Deposition Modeling (FDM) 3D Printing? (JLC3DP Help Center)",
+      "url": "https://jlc3dp.com/help/article/what-is-fdm-3d-printing",
+      "checked": "2026-12-23",
+      "note": "Last updated on Jan 30, 2026."
+    },
+    {
+      "id": "B",
+      "title": "Design for Additive Manufacturing: A Practical DfAM Guide (JLC3DP Blog)",
+      "url": "https://jlc3dp.com/blog/design-for-additive-manufacturing",
+      "checked": "2026-12-23",
+      "note": "Updated Aug 18, 2026."
+    }
+  ],
+  "making": {
+    "unit": "mm",
+    "process": "fdm",
+    "limits": [
+      {
+        "check": "feature",
+        "value": null,
+        "why": "A wall thinner than one line of plastic isn't printed at all",
+        "note": "The pages don't say the nozzle"
+      },
+      {
+        "check": "wall",
+        "value": 1.2,
+        "level": "should",
+        "why": "A thinner wall is fragile or fails to print",
+        "cite": {
+          "source": "A",
+          "section": "Design guidelines for FDM",
+          "quote": "Recommended wall thickness"
+        }
+      },
+      {
+        "check": "pin",
+        "value": 2.5,
+        "level": "should",
+        "why": "A thin pin breaks or doesn't stand while it is printed",
+        "cite": {
+          "source": "A",
+          "section": "Design guidelines for FDM",
+          "quote": "Minimum column design"
+        }
+      },
+      {
+        "check": "hole-diameter",
+        "value": 3.0,
+        "level": "should",
+        "why": "A small hole closes up",
+        "cite": {
+          "source": "A",
+          "section": "Design guidelines for FDM",
+          "quote": "Minimum Holes design",
+          "note": "B's table says 1.0 mm; the FDM page's own, larger value is used"
+        }
+      },
+      {
+        "check": "gap",
+        "value": 1.0,
+        "level": "should",
+        "why": "A narrow gap fuses shut",
+        "cite": {
+          "source": "A",
+          "section": "Design guidelines for FDM",
+          "quote": "Minimum Embossed & Engraved Details",
+          "note": "1.0 mm wide, for a groove cut into one part. The page's 0.5 mm clearance is between two parts"
+        }
+      },
+      {
+        "check": "overhang",
+        "value": 45,
+        "unit": "deg",
+        "level": "should",
+        "why": "Each layer needs one below it to lie on; steeper than this it needs support",
+        "cite": {
+          "source": "B",
+          "section": "Orientation, Supports and the 45-Degree Rule",
+          "quote": "within ~45° of vertical",
+          "note": "The page adds that bridges under roughly 10 mm can print unsupported: not worked out here, so a short bridge is listed too"
+        }
+      }
+    ],
+    "gaps": [
+      {
+        "id": "nozzle",
+        "what": "the nozzle and so the thinnest line"
+      }
+    ]
+  },
+  "proposals": []
+}

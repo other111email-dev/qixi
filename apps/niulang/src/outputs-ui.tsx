@@ -66,6 +66,11 @@ export function toggleParams(s: ReturnType<typeof useNiulang>) {
 }
 
 /** Write a downloaded export: the file the server wrote, fetched from the knowledge base and saved. */
+/** The parts list as CSV, with the pieces to saw for its frames (Niulang 0254): written into the knowledge base and downloaded. */
+export function savePartsList(x: ReturnType<typeof useNiulang>, item: string): void {
+  void x.run("Writing the parts list…", async () => { const a = await x.call("export.parts", { item }); if (a.file) download(a.file); x.setError(undefined); return a; });
+}
+
 function download(path: string) {
   const a = document.createElement("a");
   a.href = `/kb-file/${path.split("/").map(encodeURIComponent).join("/")}`;
@@ -104,6 +109,7 @@ export function useOutputCommands() {
       { id: "view.exportStl", title: "Export STL of the part or assembly (for printing)", short: "Export STL", where: "3D view", words: ["export", "stl", "print", "3d print", "slicer", "mesh"], disabled: any, run: () => exportMesh("stl") },
       { id: "view.export3mf", title: "Export 3MF of the part or assembly (for printing; each part its own object)", short: "Export 3MF", where: "3D view", words: ["export", "3mf", "print", "3d print", "slicer"], disabled: any, run: () => exportMesh("3mf") },
       { id: "view.exportStep", title: "Export STEP of the part or assembly (each part its own named product, in its colour)", short: "Export STEP", where: "3D view", words: ["export", "step", "stp", "cad", "colour", "color", "assembly"], disabled: any, run: () => exportMesh("step") },
+      { id: "view.exportParts", title: "Export the parts list, with the cut list of its frames (CSV)", short: "Export parts list", where: "3D view", words: ["export", "bom", "parts list", "cut list", "csv", "bill of materials", "frame", "spreadsheet"], disabled: any, run: () => { const x = S(); if (x.model) savePartsList(x, x.model.id); } },
       { id: "view.exportDxf", title: "Export DXF of the picked flat face (for laser cutting)", short: "Export DXF", where: "3D view", words: ["export", "dxf", "laser", "cut", "outline", "profile", "2d"], disabled: flatFace, run: () => {
         const x = S(), p = x.picked, v = x.viewer.current;
         const r = p && v ? v.refOfFace(p.body, p.faces[0]!) : undefined;
@@ -301,7 +307,8 @@ export function MassLine() {
   const n = (x: number, d = 3) => `${+x.toPrecision(d + 1)}`;
   return (
     <div className="info-line nl-small" data-testid="card-mass" title={m.text}>
-      {n(m.volume / 1000)} cm³{m.mass !== undefined ? ` · ${n(m.mass)} g (${m.material})` : " · no material"} · centre of mass ({m.centre.map((x) => n(x)).join(", ")}) mm
+      {m.volume !== undefined && m.centre ? <>{n(m.volume / 1000)} cm³{m.mass !== undefined ? ` · ${n(m.mass)} g (${m.material})` : " · no material"} · centre of mass ({m.centre.map((x) => n(x)).join(", ")}) mm</> : "Mass not given"}
+      {m.notes && <div className="muted" data-testid="mass-notes">{m.notes.join(". ")}.</div>}
       {m.left && <div className="muted" data-testid="mass-left">{m.left.join(". ")}. The same for exports and drawings.</div>}
     </div>
   );

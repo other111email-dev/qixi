@@ -13,8 +13,9 @@ import { freeOrbit, levelUp } from "@qixi/workbench/orbit";
 import { LineMaterial } from "three/examples/jsm/lines/LineMaterial.js";
 import { LineSegments2 } from "three/examples/jsm/lines/LineSegments2.js";
 import { LineSegmentsGeometry } from "three/examples/jsm/lines/LineSegmentsGeometry.js";
-import { type BodyColours, type BodyView, colourOfFace, type Corner, type InkBody, cornersOf, isCornerRef, type FaceFit, fitFace, type MeasureTarget, type MeshEdge, meshEdges, type NamedRef, nearestSnap, placeTarget, type RouteSegment, type SnapPoint, snapPoints, type Transform, type Vec3 } from "@niulang/core";
+import { type BodyColours, type BodyView, type Box3, boxInView, fitDistance, unionBox, colourOfFace, type Corner, type InkBody, cornersOf, isCornerRef, type FaceFit, fitFace, type MeasureTarget, type MeshEdge, meshEdges, type NamedRef, nearestSnap, placeTarget, type RouteSegment, type SnapPoint, snapPoints, type StrengthField, type Transform, type Vec3 } from "@niulang/core";
 import { colourVertices } from "./colour-vertices.ts";
+import { scaleColour } from "./strength-colours.ts";
 import { colourRuns, decodeStepMesh, faceOfTriangle, materialOf, readStep, STEP_MESH_SUFFIX, stepFaces, type OcctMesh, type OcctResult, type StepFace } from "@qixi/step";
 import { facesInfo, refFaces, type FaceInfo } from "./faces.ts";
 import { fetchKbFile } from "./session.ts";
@@ -148,7 +149,7 @@ const cache = new Map<string, Promise<OcctResult>>();
 /** How each body came in, for tests and the report: from a mesh, or read from its STEP here (occt-import-js). */
 export const loadCounts = { mesh: 0, step: 0 };
 
-const loadStep = (path: string, hash = "") => {
+export const loadStep = (path: string, hash = "") => {
   const known = knownMeshes.get(path);
   // The hash the server named too (batch 41 rn): a STEP changed outside (its body record's hash unchanged) gets a new
   // mesh hash from the next open, and the shape kept here for the old one isn't shown again.
@@ -196,7 +197,19 @@ async function loadMesh(path: string, v: string, want: string): Promise<OcctResu
 const f32 = (a: ArrayLike<number>) => (a instanceof Float32Array ? a : Float32Array.from(a));
 
 /** A theme variable, read in the view's own window (a pop-out follows the main window's theme, Niulang D0025). */
+/** Empty a group, its shapes and materials freed. */
+function dropGroup(g: THREE.Group) {
+  g.traverse((c) => {
+    if (!(c instanceof THREE.Mesh || c instanceof THREE.LineSegments || c instanceof THREE.Line)) return;
+    (c.geometry as THREE.BufferGeometry).dispose();
+    (c.material as THREE.Material).dispose();
+  });
+  g.clear();
+}
 const css = (win: Window, name: string) => win.getComputedStyle(win.document.documentElement).getPropertyValue(name).trim() || "#888";
+
+/** One swing of a natural frequency's shape, there and back (a choice: slow enough to follow). */
+const SWING_MS = 2400;
 
 /** The camera as getCamera gives it (kept across a move to a pop-out). */
 export type ViewerCamera = { position: readonly number[]; target: readonly number[]; up?: readonly number[]; fov?: number };
@@ -209,6 +222,8 @@ export class Viewer {
   private unorbit: () => void;
   private root = new THREE.Group();
   private overlay = new THREE.Group();
+  /** Drawn in the view by a layer of its own (the breadboard and its run, Niulang 0257): counted by Fit, never picked here. */
+  readonly extra = new THREE.Group();
   private bodies = new Map<string, LoadedBody>();
   private holes = new Map<string, { spec: HoleSpec; mesh: THREE.Mesh }>();
   private markers = new THREE.Group();
@@ -230,6 +245,10 @@ export class Viewer {
   private clashes = new THREE.Group();
   /** Cable routes (Qixi Q0025): each branch a tube along its rounded centreline, a ball at each breakout. */
   private routes = new THREE.Group();
+  /** The strength simulation's coloured surface and its load arrows (Niulang 0251). */
+  private strength = new THREE.Group();
+  private loadArrows = new THREE.Group();
+  private strengthOf: string | undefined;
   /** A route's free waypoints as handles to drag (Qixi Q0025, batch 33 n2). */
   private routeHandles = new THREE.Group();
   private handleDrag: { route: string; point: string; plane: THREE.Plane; at: Vec3 } | undefined;
@@ -301,8 +320,8 @@ export class Viewer {
     this.scene.add(new THREE.HemisphereLight(0xffffff, 0x8a7a66, 1.6));
     const sun = new THREE.DirectionalLight(0xffffff, 1.6);
     sun.position.set(80, -120, 200);
-    this.scene.add(sun, this.root, this.beforeLayer, this.sectionParts, this.overlay, this.markers, this.ghost, this.drawGhost, this.sketchLines, this.clashes, this.routes, this.routeHandles, this.edgeLines, this.dims, this.snapDots, this.ink3d);
-    this.resize = new (this.win as unknown as typeof globalThis).ResizeObserver(() => this.fitSize());
+    this.scene.add(sun, this.root, this.extra, this.beforeLayer, this.sectionParts, this.overlay, this.markers, this.ghost, this.drawGhost, this.sketchLines, this.strength, this.loadArrows, this.clashes, this.routes, this.routeHandles, this.edgeLines, this.dims, this.snapDots, this.ink3d);
+    this.resize = new (this.win as unknown as typeof globalThis).ResizeObserver(() => { this.fitSize(); this.hoverAgain(); });
     this.resize.observe(el);
     this.fitSize();
     const canvas = this.renderer.domElement;
@@ -311,6 +330,7 @@ export class Viewer {
     let down: { x: number; y: number } | undefined;
     canvas.addEventListener("pointerdown", (e) => (down = { x: e.clientX, y: e.clientY }));
     canvas.addEventListener("pointermove", (e) => {
+      this.resting = undefined;
       const r = canvas.getBoundingClientRect();
       // The view cube (batch 18 item 12): hover lights its face, edge or corner; the model under it isn't picked.
       const px = { x: e.clientX - r.left, y: e.clientY - r.top };
@@ -338,11 +358,12 @@ export class Viewer {
         return;
       }
       this.dragging = false;
+      this.resting = e;
       const hit = this.pick(e);
       this.setSnapDot("hover", hit?.kind === "vertex" ? hit.at : undefined);
       this.onHover?.(hit, { x: e.clientX - r.left, y: e.clientY - r.top });
     });
-    canvas.addEventListener("pointerleave", () => { this.setSnapDot("hover", undefined); this.onHover?.(undefined, { x: 0, y: 0 }); if (this.cube.setHot(undefined)) { this.render(); this.onCubeHover?.(undefined); } });
+    canvas.addEventListener("pointerleave", () => { this.resting = undefined; this.setSnapDot("hover", undefined); this.onHover?.(undefined, { x: 0, y: 0 }); if (this.cube.setHot(undefined)) { this.render(); this.onCubeHover?.(undefined); } });
     canvas.addEventListener("pointerup", (e) => {
       // A click, not the end of an orbit.
       const r = canvas.getBoundingClientRect();
@@ -402,8 +423,12 @@ export class Viewer {
     const w = this.el.clientWidth || 1, h = this.el.clientHeight || 1;
     this.renderer.setSize(w, h, false);
     for (const g of [this.edgeLines, this.dims, this.ink3d]) g.traverse((o) => { const m = (o as THREE.Mesh).material as LineMaterial | undefined; if (m && "resolution" in m) m.resolution.set(w, h); });
+    const held = this.holdsAll();
     this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();
+    if (!held) { /* the person went closer: theirs */ }
+    else if (this.inSight && this.easing) this.aim(this.aimTo); // a walkthrough's (Niulang 0260): on its way still
+    else if (this.inSight) this.aim(undefined, 0);
     this.onCamera?.(); // the labels and cards over the view sit where the picture is now (a tool's row opening makes it shorter)
     this.render();
   }
@@ -512,6 +537,7 @@ export class Viewer {
     if (!keepCamera || !this.framed) this.frameAll();
     this.paint(this.lastHighlights, this.lastHoleTones);
     this.paintEdges(this.lastEdgeMarks);
+    this.hoverAgain();
   }
 
   /** Faces of a ref in this reading, per body key. */
@@ -541,6 +567,7 @@ export class Viewer {
    * as they are (an OcctResult: that shape; null: the body is new, so hidden), and these instances where they were.
    * Nothing is reloaded; undefined: back to now.
    */
+  /** A mesh of a shape with `tone` "warn" is drawn in the accent colour: what making exact didn't recognise (Niulang 0256). */
   setBefore(shapes: Map<string, OcctResult | null> | undefined, places?: Record<string, Transform>, hide: string[] = []) {
     this.beforeLayer.clear();
     this.beforeHidden.clear();
@@ -560,7 +587,11 @@ export class Viewer {
         if (m.attributes.normal) geo.setAttribute("normal", new THREE.BufferAttribute(f32(m.attributes.normal.array), 3));
         geo.setIndex(new THREE.BufferAttribute(m.index.array instanceof Uint32Array ? m.index.array : Uint32Array.from(m.index.array), 1));
         if (!m.attributes.normal) geo.computeVertexNormals();
-        g.add(new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ color: b.spec.kind === "board" ? 0x2f6b45 : 0xd8c39a, roughness: 0.75, metalness: 0.05, side: THREE.DoubleSide })));
+        // Marked: the accent the kept triangles also light in once the body is made, and never see-through (a faint mark is no label).
+        const marked = (m as { tone?: string }).tone === "warn";
+        const o = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ color: marked ? css(this.win, "--accent") : b.spec.kind === "board" ? 0x2f6b45 : 0xd8c39a, roughness: 0.75, metalness: 0.05, side: THREE.DoubleSide }));
+        o.userData = { marked };
+        g.add(o);
       }
       this.beforeLayer.add(g);
     }
@@ -591,24 +622,33 @@ export class Viewer {
 
   private applyLook() {
     for (const b of this.bodies.values()) {
-      b.group.visible = !this.hidden.has(b.spec.key) && !this.beforeHidden.has(b.spec.key);
+      b.group.visible = (!!this.roles || !this.hidden.has(b.spec.key)) && !this.beforeHidden.has(b.spec.key) && this.strengthOf !== b.spec.key;
       for (const m of b.meshes) {
-        const clear = this.seeThrough && b.spec.kind === "mechanical";
+        const role = this.roles?.(b.spec.instance); // a walkthrough's step (Niulang 0260), instead of See through
+        const clear = role ? role === "faint" : this.seeThrough && b.spec.kind === "mechanical";
         for (const mat of (Array.isArray(m.material) ? m.material : [m.material]) as THREE.MeshStandardMaterial[]) {
           mat.transparent = clear;
-          mat.opacity = clear ? 0.32 : 1;
+          mat.opacity = clear ? (role ? 0.13 : 0.32) : 1;
           mat.depthWrite = !clear;
+          mat.emissive.set(role === "about" ? css(this.win, "--accent") : "#000");
+          mat.emissiveIntensity = role === "about" ? 0.45 : 1;
         }
       }
+    }
+    for (const p of this.plates.values()) {
+      const mat = p.mesh.material as THREE.MeshStandardMaterial, role = this.roles?.(p.spec.instance);
+      mat.transparent = role === "faint";
+      mat.opacity = role === "faint" ? 0.13 : 1;
+      mat.emissive.set(role === "about" ? css(this.win, "--accent") : "#000");
     }
     // The review lens's Before shapes (D0192) see through like the bodies they stand for.
     for (const g of this.beforeLayer.children) {
       const clear = this.seeThrough && g.userData.kind === "mechanical";
       for (const m of g.children as THREE.Mesh[]) {
-        const mat = m.material as THREE.MeshStandardMaterial;
-        mat.transparent = clear;
-        mat.opacity = clear ? 0.32 : 1;
-        mat.depthWrite = !clear;
+        const mat = m.material as THREE.MeshStandardMaterial, faint = clear && !m.userData.marked;
+        mat.transparent = faint;
+        mat.opacity = faint ? 0.32 : 1;
+        mat.depthWrite = !faint;
       }
     }
     this.render();
@@ -688,11 +728,29 @@ export class Viewer {
     this.render();
   }
 
+  /** Is this point of the page on the view cube? */
+  overCube(clientX: number, clientY: number): boolean {
+    const r = this.renderer.domElement.getBoundingClientRect();
+    return this.cube.contains({ x: clientX - r.left, y: clientY - r.top }, this.el.clientHeight);
+  }
+
+  /** The ray under a point of the page, for `extra`'s owner. */
+  rayAt(clientX: number, clientY: number): THREE.Raycaster {
+    const r = this.renderer.domElement.getBoundingClientRect();
+    this.raycaster.setFromCamera(new THREE.Vector2(((clientX - r.left) / r.width) * 2 - 1, 1 - ((clientY - r.top) / r.height) * 2), this.camera);
+    return this.raycaster;
+  }
+
   /** What's shown: its box's centre and diagonal (visible bodies only, so hiding the base and fitting shows the lid). */
-  private shown(): { c: THREE.Vector3; size: number } | undefined {
+  private shownBox(): THREE.Box3 {
     const box = new THREE.Box3();
     for (const b of this.bodies.values()) if (b.group.visible) box.expandByObject(b.group);
     for (const p of this.plates.values()) box.expandByObject(p.mesh);
+    if (this.extra.children.length) box.expandByObject(this.extra);
+    return box;
+  }
+  private shown(): { c: THREE.Vector3; size: number } | undefined {
+    const box = this.shownBox();
     if (box.isEmpty()) return undefined;
     return { c: box.getCenter(new THREE.Vector3()), size: box.getSize(new THREE.Vector3()).length() };
   }
@@ -704,16 +762,17 @@ export class Viewer {
    * Look from a direction and frame what's shown (the view cube's clicks, its arrows and ⌂, batch 18 item 12): the
    * camera eases there over `ms` (320, the mockup's), the same distance Fit takes.
    */
-  lookFrom(dir: readonly number[], ms = 320) {
-    const s = this.shown();
+  lookFrom(dir: readonly number[], ms = 320, fit?: { c: THREE.Vector3; size: number; dist: number; /** From the eye to the nearest of it. */ close: number }) {
+    const s = fit ?? this.shown();
+    if (!fit) this.aimTo = undefined; // the person turned it: a walkthrough's angle is over
     const to = new THREE.Vector3(...viewDir(dir));
     const target = s?.c ?? this.controls.target.clone();
-    const dist = s ? s.size * 1.25 * new THREE.Vector3(...Viewer.HOME).length() : this.camera.position.distanceTo(this.controls.target);
+    const dist = fit ? fit.dist : s ? s.size * 1.25 * new THREE.Vector3(...Viewer.HOME).length() : this.camera.position.distanceTo(this.controls.target);
     const from = this.camera.position.clone().sub(this.controls.target);
     const d0 = from.length(), f0 = from.normalize(), t0 = this.controls.target.clone();
     // After a free orbit the camera may be upside down (Q0002): it stands up again on the way, as the cube's views are.
     const u0 = this.camera.up.clone();
-    if (s) { this.camera.near = s.size / 200; this.camera.far = s.size * 20; this.camera.updateProjectionMatrix(); }
+    if (s) { this.camera.near = Math.min(s.size / 200, fit ? Math.max(1e-3, fit.close / 2) : Infinity); this.camera.far = Math.max(s.size * 20, dist + s.size * 2); this.camera.updateProjectionMatrix(); }
     const start = this.win.performance.now();
     if (this.easing) this.win.cancelAnimationFrame(this.easing);
     const step = (now: number) => {
@@ -733,6 +792,85 @@ export class Viewer {
     };
     if (ms <= 0) step(start); else this.easing = this.win.requestAnimationFrame(step);
     this.framed = true;
+  }
+
+  /** The window it is drawn in: the page's, or a popped out one. */
+  get window(): Window { return this.win; }
+
+  /** What a walkthrough keeps in view (Niulang 0260), assembly mm. */
+  private inSight: Box3 | undefined;
+  private aimTo: Vec3 | undefined;
+  private held = true;
+  private planes: [number, number] | undefined;
+  private roles: ((instance: string) => "about" | "placed" | "faint") | undefined;
+  private onTaken: (() => void) | undefined;
+
+  /**
+   * A walkthrough's step (Niulang 0260): which parts it is about (lit), which are in place, the rest faint; the box that
+   * stays in view. `onTaken`: something else moves the parts now (a driven joint, a motion, the exploded view), so the
+   * walkthrough ends. Undefined: over; the parts go back unless something else has them.
+   */
+  setWalk(w: { roles: (instance: string) => "about" | "placed" | "faint"; box?: Box3 | undefined; onTaken(): void } | undefined) {
+    if (w && !this.roles) this.planes = [this.camera.near, this.camera.far];
+    this.held = this.holdsAll();
+    this.roles = w?.roles;
+    this.inSight = w?.box;
+    this.onTaken = w?.onTaken;
+    if (!w && this.easing) { this.win.cancelAnimationFrame(this.easing); this.easing = 0; }
+    if (!w && this.planes) { [this.camera.near, this.camera.far] = this.planes; this.planes = undefined; this.camera.updateProjectionMatrix(); }
+    this.applyLook();
+  }
+  /** Is what it keeps in view all in view (or on its way there)? False: the person went closer, and it stays so until the next step. */
+  private holdsAll(): boolean {
+    return !this.inSight || (!!this.easing && !!this.aimTo) || boxInView(this.inSight, this.getCamera(), this.camera.fov, this.camera.aspect);
+  }
+  /** The same step shown again (a change saved): follow it only when all of it was in view. */
+  aimAgain(ms = 320) {
+    if (this.held) this.aim(undefined, ms);
+  }
+
+  /** A walkthrough's own move of the parts (setPose, without ending it). */
+  walkPose(transforms: Record<string, Transform> | undefined) {
+    const f = this.onTaken;
+    this.onTaken = undefined;
+    this.setPose(transforms);
+    this.onTaken = f;
+  }
+
+  /**
+   * Turn to `dir` (undefined: the angle it has) and stand where the whole of what `setWalk` keeps in view is in it, in a
+   * narrow or low window too. Already in view and no angle asked for: the camera stays where the person put it.
+   */
+  aim(dir: Vec3 | undefined, ms = 320) {
+    const box = this.inSight;
+    if (!box) return;
+    if (!dir && boxInView(box, this.getCamera(), this.camera.fov, this.camera.aspect)) return;
+    const at = this.camera.position.clone().sub(this.controls.target).normalize();
+    const to = viewDir(dir ?? (at.toArray() as Vec3)) as Vec3;
+    const c = new THREE.Vector3((box.min[0] + box.max[0]) / 2, (box.min[1] + box.max[1]) / 2, (box.min[2] + box.max[2]) / 2);
+    this.aimTo = to;
+    const size = Math.max(1e-3, Math.hypot(box.max[0] - box.min[0], box.max[1] - box.min[1], box.max[2] - box.min[2]));
+    const dist = fitDistance(box, to, [0, 0, 1], this.camera.fov, this.camera.aspect);
+    this.lookFrom(to, ms, { c, size, dist, close: dist - to.reduce((s, x, k) => s + (Math.abs(x) * (box.max[k]! - box.min[k]!)) / 2, 0) });
+  }
+
+  /** The direction it is looked at from now, for a step's angle. */
+  lookNow(): Vec3 {
+    return this.camera.position.clone().sub(this.controls.target).normalize().toArray().map((x) => Number(x.toFixed(4))) as Vec3;
+  }
+
+  /** Each part's box where the assembly has it, whatever moves it now; a sub-assembly's holds its parts'. */
+  partBoxes(instances: readonly { id: string; in?: string }[]): Record<string, Box3> {
+    const out: Record<string, Box3> = {};
+    const put = (inst: string, o: THREE.Mesh, t: Transform) => {
+      if (!o.geometry.boundingBox) o.geometry.computeBoundingBox();
+      const b = o.geometry.boundingBox!.clone().applyMatrix4(new THREE.Matrix4().compose(new THREE.Vector3(...t.translate), new THREE.Quaternion(...t.rotate), new THREE.Vector3(1, 1, 1)));
+      if (b.isEmpty()) return;
+      for (let id: string | undefined = inst; id; id = instances.find((i) => i.id === id)?.in) out[id] = unionBox(out[id], { min: b.min.toArray() as Vec3, max: b.max.toArray() as Vec3 });
+    };
+    for (const b of this.bodies.values()) for (const m of b.meshes) put(b.spec.instance, m, b.spec.transform);
+    for (const p of this.plates.values()) put(p.spec.instance, p.mesh, p.spec.transform);
+    return out;
   }
 
   /** The cube's arrows: turn the view 90° left / right about z, tilt it 45° up / down (snapped to the 90° / 45° steps). */
@@ -769,6 +907,31 @@ export class Viewer {
     levelUp(this.camera);
     this.camera.near = size / 200;
     this.camera.far = size * 20;
+    this.camera.updateProjectionMatrix();
+    this.controls.update();
+    this.render();
+    this.onCamera?.();
+  }
+
+  /** Moves the camera back, from where it looks now, until everything stays in sight in all these places (a motion's, Niulang 0258). */
+  keepInSight(places: Record<string, Transform>[]) {
+    const box = new THREE.Box3(), at = new THREE.Vector3();
+    for (const p of places) {
+      this.setPose(p);
+      const now = this.shownBox();
+      box.union(now);
+    }
+    this.setPose(undefined);
+    if (box.isEmpty()) return;
+    this.camera.updateMatrixWorld();
+    const seen = [box.min.x, box.max.x].every((x) => [box.min.y, box.max.y].every((y) => [box.min.z, box.max.z].every((z) => { at.set(x, y, z).project(this.camera); return Math.abs(at.x) < 1 && Math.abs(at.y) < 1; })));
+    if (seen) return;
+    const ball = box.getBoundingSphere(new THREE.Sphere()), dir = this.camera.position.clone().sub(this.controls.target).normalize();
+    const half = (this.camera.fov * Math.PI) / 360, narrow = Math.min(half, Math.atan(Math.tan(half) * this.camera.aspect));
+    this.controls.target.copy(ball.center);
+    this.camera.position.copy(ball.center).addScaledVector(dir, ball.radius / Math.sin(narrow));
+    this.camera.near = ball.radius / 100;
+    this.camera.far = ball.radius * 40;
     this.camera.updateProjectionMatrix();
     this.controls.update();
     this.render();
@@ -818,6 +981,20 @@ export class Viewer {
     this.render();
   }
   private lastMarkers: MarkerSpec[] = [];
+
+  /** The pointer's last move over the view, while it is there. */
+  private resting?: PointerEvent;
+  /** What a pointer resting in the view is over, once the model has been read: before, it said nothing until moved again (batch 46 item 1). */
+  private hoverAgain() {
+    const e = this.resting;
+    if (!e || this.dragging) return;
+    // Nothing has been drawn since the model came: where everything is now is worked out by a frame, or here.
+    this.scene.updateMatrixWorld();
+    this.camera.updateMatrixWorld();
+    const r = this.renderer.domElement.getBoundingClientRect(), hit = this.pick(e);
+    this.setSnapDot("hover", hit?.kind === "vertex" ? hit.at : undefined);
+    this.onHover?.(hit, { x: e.clientX - r.left, y: e.clientY - r.top });
+  }
 
   private pick(e: PointerEvent): Hit | undefined {
     const r = this.renderer.domElement.getBoundingClientRect();
@@ -1194,6 +1371,10 @@ export class Viewer {
    * slider or Play can call this every frame; the cost is one render.
    */
   setPose(transforms: Record<string, Transform> | undefined) {
+    // Something else has nothing to show (the mates were read again): the walkthrough keeps the parts where its step has them.
+    if (!transforms && this.onTaken) return;
+    // Something else moves the parts: the walkthrough that had them ends (Niulang 0260).
+    if (transforms && this.onTaken) { const f = this.onTaken; this.onTaken = undefined; f(); }
     const at = (inst: string, own: Transform) => transforms?.[inst] ?? own;
     const place = (o: THREE.Object3D, t: Transform) => { o.position.set(...t.translate); o.quaternion.set(...t.rotate); };
     for (const b of this.bodies.values()) place(b.group, at(b.spec.instance, b.spec.transform));
@@ -1256,6 +1437,90 @@ export class Viewer {
       }
     }
     this.clashes.userData.count = meshes?.length ?? 0;
+    this.render();
+  }
+
+  /**
+   * A strength simulation's answer in colour (Niulang 0251), in the body's place: each point by its stress or its
+   * movement as a share of `top`, moved `larger` times its movement (0: where it was), with a ball at the largest and
+   * the part's own edges where they were. None: the body again.
+   */
+  setStrength(x: { body: string; field: StrengthField; by: "stress" | "move" | "heat"; top: number; larger: number; mark: Vec3 } | undefined) {
+    if (!x && !this.strengthOf) return;
+    this.win.cancelAnimationFrame(this.swinging);
+    this.swing = undefined;
+    this.el.dataset["swing"] = "";
+    dropGroup(this.strength);
+    const b = x && this.bodies.get(x.body);
+    this.strengthOf = b ? x.body : undefined;
+    if (x && b) {
+      const { position, move, stress, index } = x.field, n = stress.length;
+      const at = new Float32Array(3 * n), colour = new Float32Array(3 * n), c = new THREE.Color();
+      let near = 0, best = Infinity;
+      for (let i = 0; i < n; i++) {
+        for (let k = 0; k < 3; k++) at[3 * i + k] = position[3 * i + k]! + x.larger * move[3 * i + k]!;
+        const value = x.by !== "move" ? stress[i]! : Math.hypot(move[3 * i]!, move[3 * i + 1]!, move[3 * i + 2]!);
+        c.setRGB(...scaleColour(x.top > 0 ? value / x.top : 0), THREE.SRGBColorSpace).toArray(colour, 3 * i);
+        const d = Math.hypot(position[3 * i]! - x.mark[0], position[3 * i + 1]! - x.mark[1], position[3 * i + 2]! - x.mark[2]);
+        if (d < best) { best = d; near = i; }
+      }
+      const g = new THREE.BufferGeometry();
+      g.setAttribute("position", new THREE.BufferAttribute(at, 3));
+      g.setAttribute("color", new THREE.BufferAttribute(colour, 3));
+      g.setIndex(index);
+      // Unlit, so a colour on the part is the colour on the scale; the part's own edges give it its shape.
+      this.strength.add(new THREE.Mesh(g, new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 })));
+      for (const m of b.meshes) this.strength.add(new THREE.LineSegments(new THREE.EdgesGeometry(m.geometry, 30), new THREE.LineBasicMaterial({ color: css(this.win, "--muted") })));
+      g.computeBoundingSphere();
+      const ball = new THREE.Mesh(new THREE.SphereGeometry(g.boundingSphere!.radius * 0.018, 16, 12), new THREE.MeshBasicMaterial({ color: css(this.win, "--bad"), depthTest: false }));
+      ball.position.fromArray(at, 3 * near);
+      ball.renderOrder = 14;
+      this.strength.add(ball);
+      this.strength.position.copy(b.group.position);
+      this.strength.quaternion.copy(b.group.quaternion);
+      this.swing = { g, ball, near, position, move, larger: x.larger };
+    }
+    this.el.dataset["strength"] = b ? x!.by : "";
+    this.applyLook();
+  }
+  private swing: { g: THREE.BufferGeometry; ball: THREE.Mesh; near: number; position: number[]; move: number[]; larger: number } | undefined;
+  private swinging = 0;
+  /**
+   * The movement `setStrength` drew, swinging there and back slowly, as a part does at a natural frequency (Niulang 0261);
+   * `false`: held still at its furthest. One swing takes SWING_MS, whatever the frequency: the rows say so.
+   */
+  swingStrength(on: boolean) {
+    this.win.cancelAnimationFrame(this.swinging);
+    const w = this.swing;
+    this.el.dataset["swing"] = w && on ? "1" : "";
+    if (!w) return;
+    const at = w.g.getAttribute("position") as THREE.BufferAttribute, to = at.array as Float32Array;
+    const draw = (share: number) => {
+      const f = share * w.larger;
+      for (let i = 0; i < to.length; i++) to[i] = w.position[i]! + f * w.move[i]!;
+      at.needsUpdate = true;
+      w.ball.position.fromArray(to, 3 * w.near);
+      this.render();
+    };
+    if (!on) return draw(1);
+    const t0 = this.win.performance.now();
+    const tick = (t: number) => {
+      draw(Math.sin((2 * Math.PI * (t - t0)) / SWING_MS));
+      this.swinging = this.win.requestAnimationFrame(tick);
+    };
+    this.swinging = this.win.requestAnimationFrame(tick);
+  }
+
+  /** Arrows ending at loaded faces, the way each load pushes (Niulang 0251), in the accent colour. */
+  setLoadArrows(arrows: { at: Vec3; dir: Vec3 }[]) {
+    if (!arrows.length && !this.loadArrows.children.length) return;
+    dropGroup(this.loadArrows);
+    const size = (this.shown()?.size ?? 50) * 0.16;
+    for (const a of arrows) {
+      const d = new THREE.Vector3(...a.dir).normalize();
+      this.loadArrows.add(new THREE.ArrowHelper(d, new THREE.Vector3(...a.at).addScaledVector(d, -size), size, css(this.win, "--accent"), size * 0.3, size * 0.16));
+    }
+    this.el.dataset["loadArrows"] = String(arrows.length);
     this.render();
   }
 

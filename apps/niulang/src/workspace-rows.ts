@@ -52,8 +52,10 @@ export interface WorkspaceInput {
   sheetMetal?: ReadonlySet<string>;
 }
 
-/** Niulang can open it: not a board with no body to show (a Zhinü schematic, items.list's `noBody`). */
-export const opensHere = (i: ItemRow): boolean => !i.noBody;
+/** Niulang can open it: not a board with no body to show (a Zhinü schematic, items.list's `noBody`), unless it is on a breadboard. */
+export const opensHere = (i: ItemRow): boolean => !i.noBody || onBreadboard(i);
+/** It has a breadboard (Niulang 0257): another way to build its schematic. */
+export const onBreadboard = (i: Pick<ItemRow, "views"> | undefined): boolean => !!i?.views?.includes("breadboard");
 
 /**
  * The cells the workspace lists (Niulang 0228): the person's, in the order given, then the open cell when it isn't one

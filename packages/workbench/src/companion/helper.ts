@@ -10,6 +10,8 @@
  * Items panel, far from him (Ben, 2026-11-26: "still dont see ox").
  */
 
+import type { Rect } from "./roam.ts";
+
 export type HelperPhase = "off" | "in" | "rest" | "out";
 
 export interface HelperState {
@@ -32,6 +34,9 @@ export interface HelperInput {
   winWidth: number;
   /** The helper's drawn width (CSS px). */
   w: number;
+  /** Its drawn height, and the controls and words of his window: it lies on the side of him where it covers none (batch 45 K). */
+  h?: number;
+  blocked?: readonly Rect[] | undefined;
   /** ms since the last step. */
   dt: number;
   /** Animation on: walk; off: be there (or gone) at once. */
@@ -51,11 +56,16 @@ const EDGE = 8;
 
 export const HELPER_OFF: HelperState = { phase: "off", win: "main", x: -100, y: 0, face: 1 };
 
-/** Where it lies: behind him on the left, or on his right when there's no room on the left. */
-export function helperSpot(her: { x: number; y: number }, winWidth: number, w: number): { x: number; y: number } {
+/** Whether the helper, `w` × `h` with its feet at `at`, covers a control or words. */
+export const helperCovers = (at: { x: number; y: number }, w: number, h: number, blocked: readonly Rect[] | undefined): boolean =>
+  !!blocked?.some((a) => at.x + w / 2 > a.x && at.x - w / 2 < a.x + a.w && at.y > a.y + 1 && at.y - h < a.y + a.h);
+
+/** Where it lies: behind him on the left, or on his right when there's no room on the left, or it would cover something there and not on the right. */
+export function helperSpot(her: { x: number; y: number }, winWidth: number, w: number, h = 0, blocked?: readonly Rect[]): { x: number; y: number } {
   const left = her.x - HALF_BODY - GAP - w / 2;
   const right = her.x + HALF_BODY + GAP + w / 2;
   const min = w / 2 + EDGE, max = winWidth - w / 2 - EDGE;
+  if (left >= min && right <= max && helperCovers({ x: left, y: her.y }, w, h, blocked) && !helperCovers({ x: right, y: her.y }, w, h, blocked)) return { x: right, y: her.y };
   const x = left >= min ? left : right <= max ? right : Math.max(min, Math.min(max, left));
   return { x, y: her.y };
 }
@@ -81,7 +91,7 @@ export function helperStep(s: HelperState, i: HelperInput): HelperState {
   // He went to another window (a pop-out, back to the main one): it comes in there.
   let cur = s;
   if (cur.phase === "off" || cur.win !== i.her.win) cur = { ...cur, phase: "in", win: i.her.win, x: edge(i.her.x), y: i.her.y };
-  const spot = helperSpot(i.her, i.winWidth, i.w);
+  const spot = helperSpot(i.her, i.winWidth, i.w, i.h, i.blocked);
   // Its feet on his ledge; while he's in the air it stays on the ground it had.
   const y = i.her.airborne ? cur.y : spot.y;
   if (!i.animate) return { phase: "rest", win: i.her.win, x: spot.x, y: spot.y, face: 1 };

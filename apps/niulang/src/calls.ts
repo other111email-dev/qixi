@@ -23,18 +23,26 @@ export const CACHED_READS = new Set([
   "niulang.items.list", "niulang.projects.list", "niulang.open", "niulang.item.get", "niulang.assembly.get", "niulang.body.get", "niulang.body.faces", "niulang.mesh.look",
   "niulang.measurements.get", "niulang.mates.get", "niulang.sketch.list", "niulang.review.last", "niulang.fit.check",
   "kb.ink.list", "kb.ink.get", "kb.ink.across.list",
+  // Which examples are already in the knowledge base (Q0062): every Find a cell… and Add a cell asks (batch 46: 9 times an open).
+  "examples.list",
 ]);
 
 // `niulang.review.last` is kept like the rest though its answer also names an agent's last clash check, which the server
 // keeps in memory only (kb-niulang/src/review.ts: no kbChanged). Not keeping it asked it three times per edit (the
 // lens reads on several effects); the page being shown again forgets it (batch 41 ra, report finding 2).
 
+/**
+ * Reads shared only while they are on their way, never kept: asked again after the answer, they are sent again. The add-on
+ * list is asked by three places as the page opens (the windows, the companion, the settings; batch 46).
+ */
+const SHARED_IN_FLIGHT = new Set(["features.list"]);
+
 /** Calls that change nothing in the knowledge base: they don't empty the cache (their answers aren't kept either). */
 const NO_CHANGE = new Set([
   "hello", "about.newer", "about.report", "niulang.view.set", "prefs.get", "prefs.set", "features.list", "session.map", "people.list", "libraries.shared", "voice.status", "files.list",
   "chat.status", "chat.agent", "chat.list", "chat.history", "niulang.sketch.get", "niulang.intent.about", "niulang.why",
-  "niulang.params.get", "niulang.mass.get", "niulang.route.get", "niulang.route.cables", "niulang.library.find", "niulang.library.uses",
-  "niulang.across", "niulang.interface.propose", "niulang.review.before", "niulang.mate.hit", "kb.whiteboard.list", "kb.whiteboard.get",
+  "niulang.params.get", "niulang.mass.get", "niulang.make.get", "niulang.make.check", "niulang.strength.get", "niulang.strength.field", "niulang.strength.run", "niulang.strength.stop", "niulang.vibration.get", "niulang.vibration.field", "niulang.vibration.run", "niulang.heat.get", "niulang.heat.field", "niulang.heat.run", "niulang.motion.get", "niulang.motion.frames", "niulang.motion.run", "niulang.motion.stop", "niulang.engine.get", "niulang.route.get", "niulang.route.cables", "niulang.library.find", "niulang.library.uses",
+  "niulang.across", "niulang.interface.propose", "niulang.review.before", "niulang.walkthrough.get", "niulang.walkthrough.play", "niulang.mate.hit", "kb.whiteboard.list", "kb.whiteboard.get",
 ]);
 
 /**
@@ -58,7 +66,7 @@ export function showsBoard(answer: unknown): boolean {
 export const SIDE_CALLS = new Set([
   "kb.ink.list", "kb.ink.get", "kb.ink.across.list", "chat.agent", "chat.list", "chat.history", "voice.status", "files.list",
   "session.map", "people.list", "libraries.shared", "prefs.set", "niulang.view.set", "niulang.measurements.get", "niulang.mates.get", "niulang.sketch.list",
-  "niulang.review.last", "niulang.fit.check",
+  "niulang.review.last", "niulang.fit.check", "niulang.engine.get", "examples.list",
 ]);
 
 /**
@@ -90,7 +98,7 @@ export interface CallsWrapper<C> {
 }
 
 /** What the wrapper needs of a session client (a SessionClient, or a test's fake). */
-type AnyClient = { call(method: string, params: never): Promise<unknown>; on(event: "kbChanged" | "kbInk", fn: (data: never) => void): () => void; closed: Promise<void> };
+type AnyClient = { call(method: string, params: never): Promise<unknown>; on(event: "kbChanged" | "kbInk" | "features", fn: (data: never) => void): () => void; closed: Promise<void> };
 
 /** `client`: a session client (SessionClient), or anything with its `call`, `on` and `closed` (AnyClient). */
 export function wrapCalls<C extends object>(client0: C, opts: { max?: number; input?: (fn: () => void) => void; shown?: (fn: () => void) => void } = {}): CallsWrapper<C> {
@@ -106,13 +114,16 @@ export function wrapCalls<C extends object>(client0: C, opts: { max?: number; in
     p.then(done, done);
     return p;
   };
+  const flight = new Map<string, Promise<unknown>>();
   const clear = () => {
     cache.clear();
+    flight.clear();
     gen++;
   };
   // First listeners on the client, so every other listener's reads (run on the same event) miss the old answers.
   raw.on("kbChanged", clear);
   raw.on("kbInk", clear);
+  raw.on("features", () => flight.clear());
   void raw.closed.then(clear);
   opts.shown?.(clear);
   // Cells whose answers show a board (showsBoard): their reads are never kept. Bounded by the cells of the knowledge
@@ -130,6 +141,16 @@ export function wrapCalls<C extends object>(client0: C, opts: { max?: number; in
   };
   opts.input?.(releaseSide);
   const send = (method: string, params: unknown) => {
+    if (SHARED_IN_FLIGHT.has(method)) {
+      const key = `${method}\u0000${JSON.stringify(params ?? {})}`;
+      const going = flight.get(key);
+      if (going) return going;
+      const p = raw.call(method, params as never);
+      flight.set(key, p);
+      const landed = () => { if (flight.get(key) === p) flight.delete(key); };
+      p.then(landed, landed);
+      return p;
+    }
     if (!CACHED_READS.has(method)) {
       if (!NO_CHANGE.has(method)) {
         // A change of this page's: what was read before it may be stale, and so may anything read while it runs.

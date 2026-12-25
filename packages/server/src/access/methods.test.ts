@@ -54,6 +54,9 @@ describe("what a non-owner's parameters may reach", () => {
     expect(lets("cell.importNetlist", { text: "x" })).toBe(true);
     expect(lets("cell.importNetlist", { path: "/etc/passwd" })).toBe(false);
     expect(lets("layout.fab.write", { dir: "/tmp" })).toBe(false);
+    expect(lets("sim.firmware.set", { symbol: "x", text: ":00000001FF" })).toBe(true);
+    expect(lets("sim.firmware.set", { symbol: "x", path: "projects/p/build/a.hex" })).toBe(true);
+    for (const path of ["projects/p/chat/files/a.hex", "_kb/a.hex", "projects/.git/a.hex", "outside.hex"]) expect(lets("sim.firmware.set", { symbol: "x", path }), path).toBe(false);
     expect(lets("footprint.model", { path: "${KICAD9_3DMODEL_DIR}/R.3dshapes/R_0603.step" })).toBe(true);
     for (const path of ["/etc/passwd", "${KIPRJMOD}/../../x.step", "${HOME}/x.step", "${KIPRJMOD}/x.json"]) expect(lets("footprint.model", { path }), path).toBe(false);
     expect(lets("jobs.cancel", { id: "hers" })).toBe(true);

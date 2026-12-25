@@ -162,6 +162,29 @@ describe("layout.jsonl (D0483)", () => {
     expect(readLayoutView(view).notes.join(" ")).toMatch(/refilled 1 zone/);
   });
 
+  it("a pour that can't be filled is said, tried again at each reading, and not made without its copper", () => {
+    const view = join(tmp(), "views", "layout"), fills = join(view, "derived", "fills.json");
+    // Two outlines with edges of over 200 mm, 3 nm apart: too long for the arithmetic, so they don't join.
+    const near = [
+      [{ x: 19763125, y: -113744856 }, { x: 239797507, y: 41437680 }, { x: 201175494, y: 96200099 }, { x: -18858889, y: -58982438 }],
+      [{ x: 19763123, y: -113744859 }, { x: 203631916, y: 15931357 }, { x: 88465871, y: -24290633 }],
+    ];
+    const db = filledBoard();
+    topCell(db).zones!.push(...near.map((outline) => ({ net: "N", layers: ["F.Cu"], fills: [], outline })));
+    writeLayoutView(view, db);
+    rmSync(fills);
+    for (let k = 0; k < 2; k++) {
+      const r = readLayoutView(view);
+      expect(r.unfilled).toHaveLength(2);
+      expect(r.notes.join(" ")).toMatch(/couldn't be filled/);
+      expect(topCell(r.db!).zones!.map((z) => z.fills.length > 0)).toEqual([true, false, false]);
+      expect(Object.keys(JSON.parse(read(fills)).fills)).toHaveLength(1);
+      // Saved after some other edit: still not taken as a pour without copper.
+      writeLayoutView(view, r.db!);
+    }
+    expect(() => readLayoutPath(view)).toThrow(/copper would be missing.*Zone 2/s);
+  });
+
   it("library footprints nobody changed live in the cache; anything else is a cell line in the file (review: lost on clone)", () => {
     const view = join(tmp(), "views", "layout");
     const db = clockAmpBoard();

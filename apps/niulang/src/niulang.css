@@ -26,6 +26,8 @@
 .nl-ref .nl-small { flex-basis: 100%; }
 .nl-across p { padding: 6px 8px; border: 1px solid var(--accent-pink); border-radius: 10px; background: var(--bg); }
 .nl-error { padding: 4px 16px; background: var(--bar); border-bottom: 1px solid var(--bad); font-size: 13px; }
+/* The engine note under the bar (engine-note.tsx): in line with the windows below it. */
+.niulang > .caution-note { margin: 10px 10px 0; align-items: center; }
 .nl-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 6px 10px; border-bottom: 1px solid var(--border); background: var(--bar); font-size: 13px; flex: none; }
 /* Batch 9 (Niulang D0018, D0019): windows in the dock. */
 .niulang .nl-side { height: 100%; box-sizing: border-box; border: 0; }
@@ -301,3 +303,66 @@
 .nl-routes .field-input { width: auto; }
 .nl-routes .nl-route-len { font-variant-numeric: tabular-nums; }
 .nl-routes .nl-route-end { display: inline-flex; gap: 4px; align-items: center; }
+
+/* The strength simulation's rows under the 3D view (Niulang 0251): several tool rows, scrolling when the window is low. */
+.nl-strength { flex: none; max-height: 45%; overflow: auto; }
+.nl-strength-close { margin-left: auto; }
+.nl-tool-row .nl-strength-way { width: auto; }
+.nl-tool-row .nl-strength-from { width: 14em; }
+.nl-strength-scale { display: inline-flex; align-items: center; gap: 6px; }
+.nl-strength-bar { display: inline-block; width: 120px; height: 10px; border-radius: 999px; border: 1px solid var(--border); }
+.nl-strength-lines { flex: 1 1 100%; }
+.nl-strength-lines p { margin: 2px 0; }
+/* The wired-up view (batch 45 N, Niulang 0255): the 3D fills the window, its card and hover words over it. */
+.nl-wired-kind { flex: 1; }
+.nl-wired-colour { flex: none; width: 9px; height: 9px; border-radius: 50%; border: 1px solid var(--border); margin-right: 5px; }
+.nl-canvas:focus { outline: none; }
+.nl-wired-card, .nl-wired-tip, .nl-wired-say { background: var(--panel); color: var(--fg); border: 1px solid var(--border); border-radius: 10px; padding: 8px 12px; font-size: 12px; }
+.nl-wired-card, .nl-wired-tip { position: absolute; z-index: 3; }
+.nl-wired-card { left: 12px; top: 12px; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; max-width: 220px; }
+.nl-wired-card input[type="range"] { width: 100%; accent-color: var(--accent); }
+.nl-wired-tip { pointer-events: none; padding: 3px 8px; white-space: nowrap; }
+.nl-wired-foot { position: absolute; left: 160px; right: 12px; bottom: 12px; z-index: 3; display: flex; flex-direction: column; align-items: flex-start; gap: 6px; pointer-events: none; }
+.nl-wired-say { pointer-events: auto; max-width: min(640px, 100%); box-sizing: border-box; }
+.nl-wired-say ul { margin: 4px 0 0; padding-left: 18px; }
+.nl-wired-say .mini { margin-left: 8px; }
+.nl-wired-empty { position: absolute; inset: 0; display: grid; place-items: center; margin: 0; pointer-events: none; }
+.nl-run-row > input[type="range"] { flex: 1; min-width: 80px; accent-color: var(--accent); }
+.nl-run-clock { font-variant-numeric: tabular-nums; }
+/* An assembly's walkthrough (Niulang 0260): its editor under the view, as the strength rows; the player is the shared .walk card. */
+.nl-walk { flex: 0 1 auto; min-height: 0; max-height: 50%; display: flex; flex-direction: column; overflow: auto; }
+/* The picture comes first: it keeps its share of a small window, and the rows that move parts another way wait. */
+.nl-view:has(> .nl-walk) > .nl-canvas { flex: 1 0 45%; }
+.nl-view:has(> .nl-walk) > :is(.nl-drive, .nl-tools, [data-testid="routes-row"]) { display: none; }
+.nl-walk > p { margin: 4px 10px; }
+.nl-tool-row .nl-walk-line { width: 14em; }
+.nl-tool-row .nl-walk-text { flex: 1 1 260px; resize: vertical; }
+.nl-tool-row .nl-walk-far .nl-walk-line { width: 6.5em; }
+.nl-walk-pick { width: auto; max-width: 16em; }
+/* Motion (Niulang 0258): the run's plot under the 3D view. Line colours checked for colour-blind eyes on both themes' bars. */
+.nl-motion { --line-0: #257de0; --line-1: #e0601c; --line-2: #00a383; }
+:root[data-theme="dark"] .nl-motion { --line-0: #338ced; --line-1: #e76624; --line-2: #00a888; }
+.nl-motion .badge { white-space: normal; font-size: 12px; padding: 1px 10px; border-radius: 12px; }
+.nl-motion .badge button { font: inherit; white-space: normal; text-align: left; }
+.nl-motion .nl-drive-slider { flex: 1 1 160px; min-width: 120px; }
+.nl-motion .nl-drive-value { min-width: 4.5em; text-align: right; font-variant-numeric: tabular-nums; }
+.nl-motion .nl-tool-row select.field-input { width: auto; max-width: 22em; }
+.nl-tool-row .nl-motion-course { width: 12em; }
+.nl-motion-plot { flex: 1 1 100%; min-width: 0; }
+.nl-motion-legend { display: flex; flex-wrap: wrap; gap: 4px 16px; font-variant-numeric: tabular-nums; }
+.nl-motion-graph { display: flex; height: 110px; margin-top: 4px; }
+.nl-motion-ticks { position: relative; width: 52px; flex: none; }
+.nl-motion-ticks span { position: absolute; right: 6px; transform: translateY(-50%); }
+.nl-motion-area { position: relative; flex: 1; min-width: 0; cursor: ew-resize; touch-action: none; }
+.nl-motion-area svg { display: block; width: 100%; height: 100%; overflow: visible; }
+.nl-motion-grid { stroke: var(--border); stroke-width: 1; }
+.nl-motion-zero { stroke: var(--muted); stroke-width: 1; }
+.nl-motion-line-0 { stroke: var(--line-0); } .nl-motion-line-1 { stroke: var(--line-1); } .nl-motion-line-2 { stroke: var(--line-2); }
+.nl-motion-now, .nl-motion-at { position: absolute; top: 0; bottom: 0; width: 0; border-left: 2px solid var(--fg); pointer-events: none; }
+.nl-motion-at { border-left: 1px dashed var(--muted); }
+.nl-motion-times { position: relative; height: 18px; margin-left: 52px; }
+.nl-motion-times span { position: absolute; transform: translateX(-50%); white-space: nowrap; }
+.nl-motion-times span:first-child { transform: none; }
+.nl-motion-times span:last-child { transform: translateX(-100%); }
+.nl-motion-table { border-collapse: collapse; }
+.nl-motion-table th, .nl-motion-table td { text-align: left; padding: 2px 12px 2px 0; border-bottom: 1px solid var(--border); font-variant-numeric: tabular-nums; }

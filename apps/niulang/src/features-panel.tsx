@@ -15,11 +15,12 @@ import { type JSX, useEffect, useMemo, useRef, useState } from "react";
 import { registerCommands } from "@qixi/workbench";
 import { layoutTree, oneHop, type TreeLayout } from "./tree-layout.ts";
 import { purposeOf, typeLabel, typeNames } from "./type-names.ts";
-import { openSketch } from "./sketcher.tsx";
-import { BodyMenuItems, selectSketch, useFeatureForms, waitForEnd } from "./feature-tools.tsx";
-import { type BodyTreeView, DIRECT_TITLES, type DirectOp, describeFeature, type EdgePick, type Feature, FEATURE_WORDS, type FeatureView } from "@niulang/core";
+import { openSketch } from "./sketch-open.tsx";
+import { BodyMenuItems, FRAME_CORNERS, selectSketch, useFeatureForms, waitForEnd } from "./feature-tools.tsx";
+import { type BodyTreeView, cutAngleWords, DIRECT_TITLES, type DirectOp, describeFeature, type EdgePick, type Feature, FEATURE_WORDS, type FeatureView, type FrameFeature, SNAP_SOURCE } from "@niulang/core";
 import { useNiulang } from "./state.tsx";
-import { localMinute } from "@zhinu/core";
+import { FRAME_PROFILES, localMinute, sizeWords } from "@zhinu/core";
+import { savePartsList } from "./outputs-ui.tsx";
 import { featureIcon, ROW_ICON } from "./icons.tsx";
 
 
@@ -30,6 +31,9 @@ const STATUS_WORDS: Record<FeatureView["status"]["status"], string> = {
 function short(f: Feature): string {
   if (f.feature === "pad" || f.feature === "pocket") return `${f.type === "through-all" ? "through all" : f.type === "to-next" ? "to the next face" : f.type === "up-to-face" ? "up to a face" : `${f.length} mm`}${f.taper ? ` · ${f.taper}°` : ""}`;
   if (f.feature === "fillet") return `${f.radius2 !== undefined ? `${f.radius} → ${f.radius2}` : f.radius} mm · ${f.edges.length} pick${f.edges.length === 1 ? "" : "s"}`;
+  if (f.feature === "frame") return `${sizeWords(f.profile.size)} · ${FRAME_CORNERS.find(([k]) => k === f.corner)?.[1].toLowerCase()}`;
+  if (f.feature === "snap-clip") return `${f.length} mm · hook ${f.hook} mm`;
+  if (f.feature === "snap-catch") return f.through ? "through the wall" : "in the wall";
   if (f.feature === "chamfer") return `${f.size} mm · ${f.edges.length} pick${f.edges.length === 1 ? "" : "s"}`;
   if (f.feature === "direct") {
     const p = f.params as { distance?: number; by?: number[]; angle?: number; factor?: number };
@@ -523,7 +527,7 @@ export function FeatureDetails() {
           </>
         )}
         {x.feature === "fillet" && <><span className="k">Radius</span>{numberBox("radius", x.radius)}</>}
-        {x.feature === "imported" && x.madeFrom && <><span className="k">Made from</span><span className="nl-small">{x.madeFrom.title}, {x.madeFrom.file}</span><span className="k">From the mesh</span><span className="nl-small">at most {+x.madeFrom.max.toPrecision(2)} mm, {+x.madeFrom.usual.toPrecision(2)} mm typically ({+x.madeFrom.within.toPrecision(2)} mm allowed); sizes as measured</span></>}
+        {x.feature === "imported" && x.madeFrom && <><span className="k">Made from</span><span className="nl-small">{x.madeFrom.title}, {x.madeFrom.file}</span><span className="k">From the mesh</span><span className="nl-small">at most {+x.madeFrom.max.toPrecision(2)} mm, {+x.madeFrom.usual.toPrecision(2)} mm typically ({+x.madeFrom.within.toPrecision(2)} mm allowed); sizes as measured</span>{x.madeFrom.kept && <><span className="k">Not exact</span><span className="nl-small" data-testid="exact-kept">{x.madeFrom.kept.share < 0.01 ? "under 1" : Math.round(100 * x.madeFrom.kept.share)} % of the surface, kept as {x.madeFrom.kept.triangles} flat triangle{x.madeFrom.kept.triangles === 1 ? "" : "s"} (lit on the part)</span></>}</>}
         {x.feature === "imported" && <><span className="k">From</span><span className="nl-small">{x.step}</span><span className="k">Refs found</span><span className="nl-small">{Object.keys(x.names ?? {}).filter((k) => !k.startsWith("on:")).length} (by where their faces are: a STEP has no history)</span></>}
         {x.feature === "direct" && <DirectParams x={x} numberBox={numberBox} set={set} refName={refName} />}
         {x.feature === "chamfer" && (
@@ -535,15 +539,82 @@ export function FeatureDetails() {
             <span className="k">Flip</span><span><button type="button" className={`chip${x.flip ? " on" : ""}`} onClick={() => set({ flip: !x.flip })}>{x.flip ? "on" : "off"}</button></span>
           </>
         )}
+        {x.feature === "frame" && <FrameParams x={x} frame={f.frame} item={s.model?.id} numberBox={numberBox} chips={chips} set={set} />}
+        {f.snap && <SnapParams snap={f.snap} numberBox={numberBox} set={set} refName={refName} />}
         <NewFeatureParams x={x} numberBox={numberBox} chips={chips} set={set} refName={refName} />
         {(x.feature === "fillet" || x.feature === "chamfer") && <><span className="k">Edges</span><span className="nl-small">{x.edges.map((e, i) => <div key={i}>{pick(e)}</div>)}</span></>}
         <span className="k">Result</span><span className="muted">{st.status === "ok" ? `${[delta, st.faces !== undefined ? `${st.faces} faces` : "", st.note].filter(Boolean).join(" · ")}` : STATUS_WORDS[st.status]}</span>
       </div>
-      <div className="muted nl-small">Used by: {f.usedBy.length ? f.usedBy.map((u) => <span key={u.feature}><b>{title(u.feature)}</b> ({u.refs.length} ref{u.refs.length === 1 ? "" : "s"}) </span>) : "none"}</div>
+      {/* A snap fit's halves are in two bodies, so neither is in the other's list below (Niulang 0252). */}
+      {f.snap?.catch && <div className="muted nl-small" data-testid="snap-pair">Goes with: <b>{x.feature === "snap-clip" ? f.snap.catch.title : f.snap.clip.title}</b></div>}
+      <div className="muted nl-small" hidden={!!f.snap?.catch && !f.usedBy.length}>Used by: {f.usedBy.length ? f.usedBy.map((u) => <span key={u.feature}><b>{title(u.feature)}</b> ({u.refs.length} ref{u.refs.length === 1 ? "" : "s"}) </span>) : "none"}</div>
       {f.uses.length > 0 && <div className="muted nl-small">Uses: {f.uses.map((u) => <span key={u.feature}><b>{title(u.feature)}</b> </span>)}</div>}
       {/* Suppress, Roll back to here, Delete: right-click the row in Items (the card holds information, Zhinü D0352). */}
       <div className="nl-prov muted nl-small">{describeFeature(x).replace(/\bref-[\w-]+/g, refName)} · made by {prov?.by ?? "?"}{prov?.date || prov?.at ? `, ${localMinute(prov.date ?? prov.at)}` : ""}{x.proposal ? ` · proposed by ${x.proposal.by}, waiting for you` : ""}</div>
     </section>
+  );
+}
+
+/** A frame's profile, corners and cut list (Niulang 0254). */
+function FrameParams({ x, frame, item, numberBox, chips, set }: { x: FrameFeature; frame: FeatureView["frame"]; item: string | undefined; numberBox: NumberBox; chips: Chips; set(p: Record<string, unknown>): void }) {
+  const s = useNiulang();
+  const p = x.profile, kind = FRAME_PROFILES.find((k) => k.cell === p.cell);
+  // A size a later table no longer has still shows as what this frame is made of.
+  const sizes = [...new Set([...(kind?.sizes.map((k) => k.size) ?? []), p.size])];
+  const mm = (v: number) => (+v.toFixed(1)).toString();
+  const note = kind?.sizes.find((k) => k.size === p.size)?.note;
+  return (
+    <>
+      <span className="k">Profile</span>
+      <span>
+        <select className="field-input" aria-label="Profile" value={p.cell} onChange={(e) => set({ profile: { cell: e.target.value } })}>{FRAME_PROFILES.map((k) => <option key={k.cell} value={k.cell}>{k.title}</option>)}</select>{" "}
+        <select className="field-input" aria-label="Size (mm)" value={p.size} onChange={(e) => set({ profile: { cell: p.cell, size: e.target.value } })}>{sizes.map((k) => <option key={k} value={k}>{sizeWords(k)}</option>)}</select>
+        <span className="muted nl-small" style={{ display: "block" }}>{p.standard}{p.area ? `, ${p.area} cm² published` : ""}{p.section.kind === "t-slot" ? `. Webs and corners are drawn simplified: ${p.area ? "mass comes from the published area" : "no area is published, so mass isn't given"}.` : ""}{note ? `. ${note}.` : ""}</span>
+      </span>
+      <span className="k">Corners</span>{chips("corner", FRAME_CORNERS, x.corner)}
+      {x.corner === "butt" && <><span className="k">Through</span><span><button type="button" className={`chip${x.swap ? " on" : ""}`} aria-pressed={x.swap} title="The other bar of each corner runs through" onClick={() => set({ swap: !x.swap })}>Other bar</button></span></>}
+      <span className="k">Turn</span>{numberBox("turn", x.turn, "°")}
+      {frame && <>
+        <span className="k">Cut list</span>
+        <span>
+          <table className="nl-small" data-testid="frame-cuts" aria-label="Cut list">
+            <thead><tr><th>Pieces</th><th title="Tip to tip, the longest side">Length</th><th title="How far each end is off square">Angles</th></tr></thead>
+            <tbody>{frame.cuts.map((c) => <tr key={c.members.join()} title={c.members.join(", ")}><td>{c.count}</td><td>{mm(c.length)} mm</td><td>{cutAngleWords(c.angles)}{c.note && <span className="muted" style={{ display: "block" }}>{c.note}</span>}</td></tr>)}</tbody>
+          </table>
+          <span className="muted nl-small" style={{ display: "block" }}>{frame.bars} bar{frame.bars === 1 ? "" : "s"}, {+(frame.total / 1000).toFixed(3)} m in all, tip to tip. The saw's own width isn't in it.</span>
+          <button type="button" className="mini" disabled={!item} onClick={() => item && savePartsList(s, item)}>Save as CSV</button>
+        </span>
+        {frame.notes.length > 0 && <><span className="k">Look at</span><span className="nl-err" role="alert">{frame.notes.join("; ")}</span></>}
+      </>}
+    </>
+  );
+}
+
+/** Both halves of a snap fit on one card (Niulang 0252): the clip's numbers, the catch's depth, and the estimate. */
+function SnapParams({ snap, numberBox, set, refName }: { snap: NonNullable<FeatureView["snap"]>; numberBox: NumberBox; set(p: Record<string, unknown>): void; refName(id: string): string }) {
+  const { clip: c, estimate: e, problem } = snap, k = snap.catch;
+  const bad = e.verdict === "over";
+  return (
+    <>
+      <span className="k">Clip on</span><span className="nl-small">{refName(c.face)}</span>
+      <span className="k">Hooks into</span><span className="nl-small">{refName(c.wall)}</span>
+      <span className="k">Length</span>{numberBox("length", c.length)}
+      <span className="k">Thickness</span>{numberBox("thickness", c.thickness)}
+      <span className="k">Width</span>{numberBox("width", c.width)}
+      <span className="k">Hook depth</span>{numberBox("hook", c.hook)}
+      <span className="k">Gap</span>{numberBox("gap", c.gap)}
+      <span className="k">Lead-in</span>{numberBox("leadIn", c.leadIn, "°")}
+      <span className="k">Along the wall</span>{numberBox("along", c.along)}
+      {k && <><span className="k">Catch</span><span className="nl-chips">{([[false, "In the wall"], [true, "Through it"]] as const).map(([v, w]) => (
+        <button key={w} type="button" className={`chip${k.through === v ? " on" : ""}`} aria-pressed={k.through === v} title={v ? "Cut right through: the hook can be pushed out from outside" : "A recess: nothing shows outside"} onClick={() => k.through !== v && set({ through: v })}>{w}</button>))}</span></>}
+      <span className="k">Strain</span>
+      <span data-testid="snap-estimate" data-verdict={e.verdict}>
+        <b>about {+(100 * e.strain).toPrecision(2)} %</b>{e.allowed ? <> of {+(100 * e.allowed.once).toPrecision(2)} % allowed once</> : <> · allowed: blank</>}
+        <span className={bad ? "nl-err" : "muted nl-small"} role={bad ? "alert" : undefined} style={{ display: "block" }}>{e.text}</span>
+        <span className="muted nl-small" style={{ display: "block" }}>Formula: {SNAP_SOURCE}.{e.allowed ? ` Allowed: ${e.allowed.source}.` : ""}</span>
+      </span>
+      {problem && <><span className="k">Lined up</span><span className="nl-err" role="alert" data-testid="snap-problem">{problem}</span></>}
+    </>
   );
 }
 

@@ -23,6 +23,13 @@ const FIXTURES = join(import.meta.dirname, "../../fixtures/board");
 const BUDGET_S = Number(process.env.ZHINU_POUR_BUDGET ?? 240);
 const find = (d: string): string[] => (!existsSync(d) ? [] : readdirSync(d).flatMap((n) => (statSync(join(d, n)).isDirectory() ? find(join(d, n)) : n.endsWith(".kicad_pcb") ? [join(d, n)] : [])));
 const boards = !hasKicadCli ? [] : [...find(FIXTURES), ...find(DEMOS)].filter((f) => (process.env.ZHINU_DRC_ALL || statSync(f).size < 6e6) && /\(zone[\s(]/.test(readFileSync(f, "utf8"))).sort();
+/** The slowest first, so that each part of a split run (ZHINU_POUR_PART) gets one of them; every board is in exactly one part. */
+const SLOW = ["tinytapeout-demo.kicad_pcb", "kit-dev-coldfire-xilinx_5213.kicad_pcb", "video.kicad_pcb", "RoyalBlue54L-Feather.kicad_pcb"];
+/** Which part of the boards to run, "2/4" for the second of four (GitHub's machines); without it, all. */
+const [part, parts] = (process.env.ZHINU_POUR_PART || "1/1").split("/").map(Number) as [number, number];
+if (!(parts >= 1 && part >= 1 && part <= parts)) throw new Error(`ZHINU_POUR_PART is "${process.env.ZHINU_POUR_PART}"; write it like 2/4`);
+const slow = (f: string) => SLOW.includes(basename(f));
+const share = [...boards.filter(slow).sort((a, b) => SLOW.indexOf(basename(a)) - SLOW.indexOf(basename(b))), ...boards.filter((f) => !slow(f))].filter((_, i) => i % parts === part - 1);
 const hasPcbnew = (() => {
   try {
     execFileSync("python3", ["-c", "import pcbnew"], { stdio: "ignore", timeout: 60_000 });
@@ -63,9 +70,9 @@ function zoneViolations(pcb: string, out: string): Record<string, number> {
   return c;
 }
 
-describe.skipIf(!boards.length)("pour filling vs KiCad's ZONE_FILLER (D0286)", () => {
+describe.skipIf(!share.length)("pour filling vs KiCad's ZONE_FILLER (D0286)", () => {
   afterAll(() => note(`pour oracle table:\n${table.sort().join("\n")}`));
-  for (const file of boards) {
+  for (const file of share) {
     const name = basename(file);
     it(`${name}: our fill vs KiCad's refill; DRC of our fill`, () => {
       const dir = mkdtempSync(join(tmp, "b-"));

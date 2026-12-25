@@ -81,8 +81,8 @@ test("e5 / e6: Find a cell… lists Workspace, Recent, All, Actions with nothing
   const find = page.getByRole("combobox", { name: "Find a cell" });
   await find.click();
   const list = page.locator(LIST);
-  await expect(list.locator(".bar-drop-group")).toHaveText(["Workspace", "Recent", "All", "Actions"]);
-  await expect(list.locator('[data-section="recent"][data-value="ecc83-in-enclosure"]')).toContainText(/min ago/);
+  await expect(list.locator(".bar-drop-group")).toHaveText(["Workspace", "Recent", "All", "Actions", "Examples"]); // Examples last (Q0062)
+  await expect(list.locator('[data-section="recent"][data-value="ecc83-in-enclosure"]')).toContainText(/just now|min ago/); // "just now" when a spec before this one opened it: the newest time is kept (checkRecent)
   await expect(list.locator(`[data-value="${schematic}"]`)).toHaveCount(0);
   if (SHOTS) await page.screenshot({ path: `${SHOTS}/e5-niulang-find-a-cell-empty.png` });
   // A pick from All only joins the Workspace (e6): the 3D window keeps its cell.

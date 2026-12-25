@@ -165,7 +165,11 @@ export function HotkeyIndex(p: HotkeyIndexProps) {
   const version = useCommandsVersion();
   const [note, setNote] = useState("");
   const [q, setQ] = useState(p.query ?? "");
-  const [sel, setSel] = useState(0);
+  // The chosen row belongs to the words it was chosen for: new words, the first match, in the same render as their rows.
+  // Set back an effect later, an Enter in between took the old number: another command, or none (batch 46 item 1).
+  const [chosen, setChosen] = useState({ q, i: 0 });
+  const sel = chosen.q === q ? chosen.i : 0;
+  const setSel = (i: number) => setChosen({ q, i });
   const [listening, setListening] = useState<string>();
   const box = useRef<HTMLInputElement>(null);
   const dialog = useRef<HTMLDivElement>(null);
@@ -194,11 +198,10 @@ export function HotkeyIndex(p: HotkeyIndexProps) {
       p.onAsk!(q.trim());
     }
   };
-  const latest = useRef({ count, run, sel, listening, close });
-  latest.current = { count, run, sel, listening, close };
+  const latest = useRef({ count, run, sel, setSel, listening, close });
+  latest.current = { count, run, sel, setSel, listening, close };
 
   useEffect(() => { setTimeout(() => box.current?.focus(), 0); }, []);
-  useEffect(() => setSel(0), [q]);
   useEffect(() => { list.current?.querySelector<HTMLElement>(`[data-index="${sel}"]`)?.scrollIntoView?.({ block: "nearest" }); }, [sel]);
   // ↑↓ Enter Esc wherever the focus is while the index is open (captured first, so no view or app key takes them);
   // a button, select or checkbox of the index keeps its own Enter and arrows. Typing a letter elsewhere goes to the box.
@@ -213,7 +216,7 @@ export function HotkeyIndex(p: HotkeyIndexProps) {
       if (ownControl) return;
       if (e.key === "ArrowDown" || e.key === "ArrowUp") {
         e.preventDefault(); e.stopPropagation();
-        if (L.count) setSel((s) => (e.key === "ArrowDown" ? Math.min(L.count - 1, s + 1) : Math.max(0, s - 1)));
+        if (L.count) L.setSel(e.key === "ArrowDown" ? Math.min(L.count - 1, L.sel + 1) : Math.max(0, L.sel - 1));
       } else if (e.key === "Enter") {
         e.preventDefault(); e.stopPropagation();
         L.run(L.sel);

@@ -32,6 +32,9 @@
  * taking the sharpest left turn at a vertex so touching rings stay separate. O(n log n + k) for the
  * splitting (sweep by x), O(n·m) for the classification with m edges per y strip. Fine for boards and
  * small cells; tiled or native code is a later step for full chips (D0237 consequences).
+ *
+ * When that goes wrong (an outline that doesn't close, or edges still crossing after the last pass) the result
+ * has the wrong shape. Whoever keeps or judges by a result asks with `watchJoins`.
  */
 
 export interface Pt {
@@ -474,6 +477,37 @@ export function segmentPolys(a: Pt, b: Pt, r: number, tol: number): Polys {
 
 // -------------------------------------------------------------------------------------------- booleans
 
+/** What went wrong while shapes were joined or cut: the result may lack copper or have too much. */
+export interface JoinTrouble {
+  /** Outlines that didn't close. */
+  open: number;
+  /** Times the edges still crossed one another after the last pass of splitting. */
+  unsettled: number;
+}
+let watched: JoinTrouble | undefined;
+
+/**
+ * Do `work` and say whether every join, cut and offset in it came out whole: `trouble` is there when one didn't, and
+ * `value` is then not to be trusted. `work` must not be async. Watches may lie in one another: the inner one answers
+ * for its own work, and the outer one doesn't hear of it (`tellTrouble` passes it on).
+ */
+export function watchJoins<T>(work: () => T): { value: T; trouble?: JoinTrouble } {
+  const outer = watched, mine: JoinTrouble = { open: 0, unsettled: 0 };
+  watched = mine;
+  try {
+    const value = work();
+    return mine.open || mine.unsettled ? { value, trouble: mine } : { value };
+  } finally {
+    watched = outer;
+  }
+}
+/** Add to what whoever is watching is told. */
+function tellTrouble(t: JoinTrouble): void {
+  if (!watched) return;
+  watched.open += t.open;
+  watched.unsettled += t.unsettled;
+}
+
 export type BoolOp = "union" | "intersection" | "difference" | "xor";
 
 interface Edge {
@@ -530,13 +564,57 @@ function splitEdges(edges: Edge[]): Edge[] {
   edges.forEach((e, i) => {
     const dx = e.b.x - e.a.x, dy = e.b.y - e.a.y;
     const t = (p: Pt) => (Math.abs(dx) >= Math.abs(dy) ? (p.x - e.a.x) / dx : (p.y - e.a.y) / dy);
-    const pts = [e.a, ...cuts[i]!.filter((p) => t(p) > 0 && t(p) < 1).sort((p, q) => t(p) - t(q)), e.b];
+    // Every cut that isn't an end itself stays, also one level with an end: a crossing half a nanometre from an end
+    // rounds to the point beside it, and dropping it here while the other edge is cut there leaves the two crossing,
+    // an open chain, and copper lost (StickHub's 45° track along a rounded pad, batch 46).
+    // (A rounded crossing is always within the edge's box, whose corners are whole nm; one outside it comes from the
+    // arithmetic running out of digits on a very long edge, and would bend the edge.)
+    const same = (p: Pt, q: Pt) => p.x === q.x && p.y === q.y;
+    const pts = [e.a, ...cuts[i]!.filter((p) => onSeg(e.a, e.b, p) && !same(p, e.a) && !same(p, e.b)).sort((p, q) => t(p) - t(q)), e.b];
     for (let k = 0; k + 1 < pts.length; k++) {
       const a = pts[k]!, b = pts[k + 1]!;
       if (a.x !== b.x || a.y !== b.y) out.push({ a, b, src: e.src });
     }
   });
   return out;
+}
+
+/**
+ * `splitEdges` with every edge also pulled to each point it passes within half a nanometre of (snap rounding: J. D. Hobby,
+ * "Practical segment intersection with finite precision output", Comput. Geom. 13, 1999: a point "owns" the square of
+ * 1 nm round it, and an edge through the square goes through the point). Then no two pieces cross any more: rounding
+ * can't carry an edge past a point that is there. Undefined when edges still cross (arithmetic at its end).
+ */
+function snapEdges(edges: Edge[]): Edge[] | undefined {
+  let pieces = edges;
+  for (let pass = 0; pass < 4; pass++) {
+    const cut = splitEdges(pieces);
+    const at = new Map<string, Pt>();
+    for (const e of cut) at.set(key(e.a), e.a).set(key(e.b), e.b);
+    const points = [...at.values()].sort((p, q) => p.x - q.x);
+    const out: Edge[] = [];
+    for (const e of pieces) {
+      const dx = e.b.x - e.a.x, dy = e.b.y - e.a.y, half = (Math.abs(dx) + Math.abs(dy)) / 2;
+      const x0 = Math.min(e.a.x, e.b.x), x1 = Math.max(e.a.x, e.b.x), y0 = Math.min(e.a.y, e.b.y), y1 = Math.max(e.a.y, e.b.y);
+      let lo = 0, hi = points.length;
+      while (lo < hi) {
+        const m = (lo + hi) >> 1;
+        if (points[m]!.x < x0) lo = m + 1;
+        else hi = m;
+      }
+      const on: Pt[] = [];
+      for (let i = lo; i < points.length && points[i]!.x <= x1; i++) {
+        const p = points[i]!;
+        // Through its square: the distance across is at most the square's half width seen from the edge's direction.
+        if (p.y >= y0 && p.y <= y1 && Math.abs(dx * (p.y - e.a.y) - dy * (p.x - e.a.x)) <= half) on.push(p);
+      }
+      on.sort((p, q) => dx * (p.x - q.x) + dy * (p.y - q.y));
+      for (let k = 0; k + 1 < on.length; k++) out.push({ a: on[k]!, b: on[k + 1]!, src: e.src });
+    }
+    if (splitEdges(out).length === out.length) return out;
+    pieces = out;
+  }
+  return undefined;
 }
 
 /**
@@ -614,12 +692,29 @@ export function boolean(op: BoolOp, a: Polys, b: Polys): Polys {
   // Crossing points are rounded to the nm grid, which can make pieces cross again where they didn't
   // (snap rounding); split again until nothing changes, or a ring would be left open (D0286: found filling
   // zones, where a reinflated fill is cut by the same clearance holes again).
-  let pieces = splitEdges(edges);
-  for (let pass = 0; pass < 4; pass++) {
+  let pieces = splitEdges(edges), settled = false;
+  for (let pass = 0; pass < 32 && !settled; pass++) {
     const again = splitEdges(pieces);
-    if (again.length === pieces.length) break;
-    pieces = again;
+    settled = again.length === pieces.length;
+    if (!settled) pieces = again;
   }
+  let result = settled ? linkRings(keep(op, pieces)) : undefined;
+  if (!result || result.open) {
+    // Edges a nm or so apart can go on cutting one another a nm further each time. Once more from the start, now also
+    // pulling every edge to the points it passes within half a nm of (`snapEdges`).
+    const snapped = snapEdges(edges);
+    if (snapped) {
+      const again = linkRings(keep(op, snapped));
+      if (!again.open) return again.rings;
+    }
+    result ??= linkRings(keep(op, pieces));
+    tellTrouble({ open: result.open, unsettled: settled ? 0 : 1 });
+  }
+  return result.rings;
+}
+
+/** The pieces with the filled side of `op` on exactly one side of them, that side on their left. */
+function keep(op: BoolOp, pieces: Edge[]): { a: Pt; b: Pt }[] {
   // Group equal pieces (same two end points), whichever way they run.
   const groups = new Map<string, { lo: Pt; hi: Pt }>();
   for (const e of pieces) {
@@ -644,11 +739,11 @@ export function boolean(op: BoolOp, a: Polys, b: Polys): Polys {
     const fillLeft = beforeIsLeft ? inBefore : inAfter;
     kept.push(fillLeft ? { a: lo, b: hi } : { a: hi, b: lo });
   }
-  return linkRings(kept);
+  return kept;
 }
 
-/** Link directed pieces (filled side on the left) into rings, sharpest left turn first. */
-function linkRings(edges: { a: Pt; b: Pt }[]): Polys {
+/** Link directed pieces (filled side on the left) into rings, sharpest left turn first. `open`: how many didn't close, and were closed straight across. */
+function linkRings(edges: { a: Pt; b: Pt }[]): { rings: Polys; open: number } {
   const out = new Map<string, number[]>();
   edges.forEach((e, i) => {
     const k = key(e.a);
@@ -656,6 +751,7 @@ function linkRings(edges: { a: Pt; b: Pt }[]): Polys {
   });
   const used = new Uint8Array(edges.length);
   const rings: Polys = [];
+  let open = 0;
   for (let s = 0; s < edges.length; s++) {
     if (used[s]) continue;
     const ring: Pt[] = [];
@@ -667,7 +763,10 @@ function linkRings(edges: { a: Pt; b: Pt }[]): Polys {
       ring.push(e.a);
       if (key(e.b) === start) break;
       const cands = (out.get(key(e.b)) ?? []).filter((j) => !used[j]);
-      if (!cands.length) break; // open chain: input was not closed (should not happen)
+      if (!cands.length) {
+        open++; // the pieces kept don't make closed outlines: edges still cross somewhere
+        break;
+      }
       const dx = e.b.x - e.a.x, dy = e.b.y - e.a.y;
       let best = cands[0]!, bestTurn = -Infinity;
       for (const j of cands) {
@@ -684,7 +783,7 @@ function linkRings(edges: { a: Pt; b: Pt }[]): Polys {
     const clean = dropCollinear(ring);
     if (clean.length >= 3 && signedArea(clean) !== 0) rings.push(clean);
   }
-  return rings;
+  return { rings, open };
 }
 
 function dropCollinear(r: Ring): Ring {
@@ -702,6 +801,20 @@ function dropCollinear(r: Ring): Ring {
 
 /** A set's own union: removes overlaps and self-touches, orients outer rings positive and holes negative. */
 export const normalise = (p: Polys): Polys => boolean("union", p, []);
+
+/**
+ * A set tidied as `normalise` does, or as it was when that doesn't come out whole: filled by the non-zero rule the
+ * rings it came in are the same copper, only not tidied (holes as they run, overlaps kept).
+ */
+export function tidied(p: Polys): Polys {
+  const r = watchJoins(() => normalise(p));
+  return r.trouble ? p : r.value;
+}
+/** `unionAll`, or the sets side by side when they don't join: the same copper by the non-zero rule, given that each is tidy. */
+export function unionOrAll(list: Polys[]): Polys {
+  const r = watchJoins(() => unionAll(list));
+  return r.trouble ? list.flat() : r.value;
+}
 
 /** Union of many sets, pairwise in a balanced tree (fewer edges per step than folding one by one). */
 export function unionAll(list: Polys[]): Polys {

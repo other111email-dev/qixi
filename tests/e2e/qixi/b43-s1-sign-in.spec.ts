@@ -7,6 +7,7 @@ import { type ChildProcess, spawn } from "node:child_process";
 import { cpSync } from "node:fs";
 import { join } from "node:path";
 import { type Browser, expect, type Page, test } from "@playwright/test";
+import { endServer } from "../end-server.ts";
 import { e2eTmp } from "../run-tmp.ts";
 
 const PORT = Number(process.env.QIXI_E2E_PORT ?? 5208) + 1;
@@ -32,7 +33,7 @@ test.beforeAll(async () => {
     server.on("exit", (c) => no(new Error(`the server ended (${c}): ${said}`)));
   });
 });
-test.afterAll(() => void server?.kill());
+test.afterAll(() => endServer(server));
 
 async function both(page: Page, name: string) {
   for (const colorScheme of ["light", "dark"] as const) {
@@ -94,11 +95,10 @@ test("sign in by link, invite a viewer, what they get, sign them out", async ({ 
   await late.goto(url);
   await expect(late.getByRole("status")).toContainText("This link doesn't work any more");
 
-  // The owner signs Mei's device out: their page loses the session, and a reload is the sign-in page.
+  // The owner signs Mei's device out: their page loses the session and goes to the sign-in page by itself (D0534).
   await owner.getByRole("button", { name: "Done" }).click();
   await owner.getByRole("button", { name: /^Sign out Mei's/ }).click();
   await expect(owner.getByRole("button", { name: /^Sign out Mei's/ })).toHaveCount(0);
-  await expect(stranger.locator(".conn-live")).toHaveCount(0, { timeout: 30_000 });
-  await stranger.reload();
+  await expect(stranger).toHaveURL(/\/sign-in$/, { timeout: 30_000 });
   await expect(stranger.getByRole("heading", { name: "Sign in to Qixi" })).toBeVisible({ timeout: 30_000 });
 });

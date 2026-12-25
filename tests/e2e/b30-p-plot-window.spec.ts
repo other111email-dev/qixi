@@ -82,7 +82,7 @@ test("one legend, Import with names first, per-strip zoom, Ctrl+wheel never the 
     const foot = plot.getByRole("toolbar", { name: "Plot" });
     const titles = async (group: string) => Promise.all(["X", "Y", "XY"].map(async (n) => (await foot.getByRole("group", { name: group }).getByRole("button", { name: n, exact: true }).getAttribute("title"))!));
     expect((await titles("Zoom lock")).map((s) => s.split(".")[0])).toEqual(["Shift+scroll", "Ctrl+scroll", "Scroll"]);
-    expect((await titles("Pan lock")).map((s) => s.split(".")[0])).toEqual(["Shift+drag", "Ctrl+drag", "Drag"]);
+    expect((await titles("Pan lock")).map((s) => s.split(".")[0])).toEqual(["Shift+drag", "Ctrl+drag", "Right-drag"]);
     await expect(foot.getByRole("button", { name: /^Measure/ })).toHaveAttribute("aria-keyshortcuts", "M");
 
     // Ctrl+wheel: only that strip's y, never the page's zoom (over the plot area and over its y axis).
@@ -217,7 +217,7 @@ test("one legend, Import with names first, per-strip zoom, Ctrl+wheel never the 
     await page.locator(".settings-nav").getByRole("tab", { name: "Plot", exact: true }).click();
     const wheel = page.getByLabel("Wheel does", { exact: true });
     await expect(wheel).toHaveValue("zoom");
-    await expect(page.getByLabel("Drag does", { exact: true })).toHaveValue("pan");
+    await expect(page.getByLabel("Drag does", { exact: true })).toHaveValue("box");
     await wheel.selectOption("zoomY");
     await expect.poll(async () => (await c.call("prefs.get", {})).plotMouse).toEqual({ wheel: "zoomY" });
     await page.getByRole("button", { name: "Defaults" }).click();

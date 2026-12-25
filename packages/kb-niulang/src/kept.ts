@@ -28,6 +28,7 @@ export const NIULANG_WRITERS: Readonly<Record<string, true | ((p: Params) => boo
   "interface.add": true, "library.place": true, "library.add": true,
   "intent.add": true, "clash.settings": true,
   explode: (p) => !(p?.steps === undefined && p?.addStep === undefined && p?.auto === undefined && !p?.remove && p?.title === undefined),
+  "walkthrough.set": true,
   // Measurements: `measure` keeps one only with `show`.
   measure: (p) => !!p?.show, "measurements.clear": true, "measurements.set": true,
   // Cable routes: `route.get` with `sweep` writes the swept STEP; `route.length` with `apply` writes the length.
@@ -36,7 +37,13 @@ export const NIULANG_WRITERS: Readonly<Record<string, true | ((p: Params) => boo
   // Drawings and draw-to-model.
   "drawing.create": true, "drawing.edit": true, "drawing.dimension": true, "drawing.view": true, "drawing.export": true, "draw.keep": true,
   // Files out (into the knowledge base's exports).
-  "export.mesh": true, "export.dxf": true, "sheet.flat": (p) => p?.write !== false,
+  "export.mesh": true, "export.dxf": true, "export.parts": (p) => p?.write !== false, "sheet.flat": (p) => p?.write !== false,
+  // Strength simulation (Niulang 0251): a run writes its answer beside the setup, after it has answered.
+  "strength.set": true, "strength.run": true,
+  // Motion (Niulang 0258): the same.
+  "motion.set": true, "motion.run": true,
+  // Natural frequencies and steady heat (Niulang 0261): the same.
+  "vibration.set": true, "vibration.run": true, "heat.set": true, "heat.run": true,
 };
 
 /**
@@ -49,10 +56,11 @@ export const NIULANG_READS: ReadonlySet<string> = new Set([
   "items.list", "projects.list", "item.get", "assembly.get", "open", "body.get", "body.faces", "mesh.look", "review.last", "review.before",
   "sketch.list", "sketch.get", "sketch.solve",
   "measurements.get", "mates.get", "mate.hit", "mate.propose", "mate.suggest",
-  "fit.check", "interface.propose", "across", "clash.check", "clash.sweep",
-  "params.get", "tolerance.get", "mass.get", "route.cables",
+  "fit.check", "interface.propose", "across", "clash.check", "clash.sweep", "walkthrough.get", "walkthrough.play",
+  "params.get", "tolerance.get", "mass.get", "make.get", "make.check", "route.cables",
   "library.find", "library.uses",
   "drawing.get", "drawing.list", "draw.read", "draw.check", "intent.about",
+  "strength.get", "strength.field", "strength.stop", "vibration.get", "vibration.field", "heat.get", "heat.field", "motion.get", "motion.frames", "motion.stop", "engine.get",
 ]);
 
 /** Does this call write (so the kept knowledge base is dropped around it)? Unknown names write, to be safe. */

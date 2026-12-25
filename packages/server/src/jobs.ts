@@ -310,6 +310,8 @@ export class Worker {
   private lastError: string | undefined;
   private stderr = "";
   private closing = false;
+  /** Ended because a person stopped a request it didn't let go of: not a crash. */
+  private endedByStop = false;
 
   constructor(runner: JobRunner, spec: WorkerSpec) {
     this.runner = runner;
@@ -335,6 +337,7 @@ export class Worker {
   private start(): Promise<void> {
     if (this.ready) return this.ready;
     this.closing = false;
+    this.endedByStop = false;
     this.state = "starting";
     this.stderr = "";
     this.startedAt = new Date().toISOString();
@@ -397,8 +400,8 @@ export class Worker {
         this.child = undefined;
         this.ready = undefined;
         const why = `${this.spec.name} ${signal ? `was killed (${signal})` : `exited (code ${code})`}${lastLines(this.stderr) ? `: ${lastLines(this.stderr)}` : ""}`;
-        this.state = wasClosing ? "stopped" : "crashed";
-        if (!wasClosing) this.lastError = why;
+        this.state = wasClosing || this.endedByStop ? "stopped" : "crashed";
+        if (this.state === "crashed") this.lastError = why;
         if (!isReady) reject(new JobError("crashed", why));
         // Every request still waiting gets an error: the caller never hangs on a dead worker.
         for (const [id, p] of this.pending) {
@@ -498,7 +501,9 @@ export class Worker {
     // A worker deep in an engine call may not read stdin until it's done: restart it if it doesn't answer.
     const child = this.child;
     const t = setTimeout(() => {
-      if (this.pending.has(id) && child && this.child === child) stop(child);
+      if (!this.pending.has(id) || !child || this.child !== child) return;
+      this.endedByStop = true;
+      stop(child);
     }, this.spec.cancelGraceMs ?? 2000);
     t.unref();
   }

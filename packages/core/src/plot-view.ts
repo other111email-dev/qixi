@@ -826,6 +826,15 @@ export function viewFor(plot: Pick<PlotData, "traces"> & { view?: PlotView }, op
   return v;
 }
 
+/** `viewFor`, but a plot with no view of its own starts with `show` (net names or signals, as a setup's outputs name them), a strip each. */
+export function firstView(plot: Pick<PlotData, "traces"> & { view?: PlotView }, show: readonly string[] | undefined, opts: Parameters<typeof viewFor>[1] = {}): PlotView {
+  if (plot.view || !show?.length) return viewFor(plot, opts);
+  const bare = (n: string) => n.replace(/^V\((.*)\)$/i, "$1").replace(/^\//, "").toLowerCase();
+  const names = [...new Set(show.flatMap((s) => plot.traces.find((t) => t.name === s)?.name ?? plot.traces.find((t) => bare(t.name) === bare(s))?.name ?? []))];
+  if (!names.length) return viewFor(plot, opts);
+  return applyPlotOps({ schemaVersion: PLOT_VIEW_SCHEMA_VERSION, layout: "unit", strips: [], styles: {} }, names.map((signal) => ({ op: "add", signal, strip: "new" })), plot);
+}
+
 // ---------- Mouse bindings (preferences, D0035) ----------
 
 /**
@@ -850,14 +859,14 @@ export type PlotMouse = Partial<Record<PlotGesture, PlotGestureAction>>;
 export type PlotLock = "x" | "y" | "xy";
 
 /**
- * Defaults (D0501, amending D0464 and D0123). The wheel zooms along the lock
+ * Defaults (D0531, amending D0501, D0464 and D0123). Right-drag pans and a drag draws the zoom box, as right-drag pans in
+ * the schematic and the layout (Ben, 2026-12-24: "can we have right click be pan around and left click be drag the zoom box"). The wheel zooms along the lock
  * (both axes by default), Shift+wheel X only, Ctrl+wheel Y only (Ben: "shift
  * scroll works for limit to horizontal zoom but ctrl scroll doesn't work");
- * a drag pans along the lock, Shift+drag X only, Ctrl+drag Y only (Ben: "Pan
- * gets Shift+drag and Ctrl+drag, shown the same way"); right-drag box-zooms,
+ * right-drag pans along the lock, Shift+drag X only, Ctrl+drag Y only (Ben: "Pan
+ * gets Shift+drag and Ctrl+drag, shown the same way"); a plain drag box-zooms,
  * middle-drag pans freely; Alt+wheel pans X. With Measure on (M), a left
- * click or drag measures instead. D0464 had a drag box-zoom and right-drag
- * pan; a person's own bindings (Prefs.plotMouse, now under Settings → Plot)
+ * click or drag measures instead. A person's own bindings (Prefs.plotMouse, now under Settings → Plot)
  * still win.
  */
 export const PLOT_MOUSE_DEFAULTS: Record<PlotGesture, PlotGestureAction> = {
@@ -865,10 +874,10 @@ export const PLOT_MOUSE_DEFAULTS: Record<PlotGesture, PlotGestureAction> = {
   ctrlWheel: "zoomY",
   shiftWheel: "zoomX",
   altWheel: "panX",
-  leftDrag: "pan",
+  leftDrag: "box",
   shiftLeftDrag: "panX",
   ctrlLeftDrag: "panY",
-  rightDrag: "box",
+  rightDrag: "pan",
   middleDrag: "panXY",
 };
 /** The tab's locks when it opens (D0464): free in both axes. */

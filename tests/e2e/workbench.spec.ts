@@ -240,11 +240,11 @@ test("plot tab: an agent's traces, a measurement (M); a CSV opened as a plot", a
   await plot.focus();
   await page.keyboard.press("Escape");
   await expect(plot).toHaveAttribute("data-measuring", "0");
-  // Right-drag box-zooms (D0501: a left drag pans), then back.
+  // A drag box-zooms (D0531: right-drag pans), then back.
   await page.mouse.move(box.x + box.width * 0.2, box.y + 40);
-  await page.mouse.down({ button: "right" });
+  await page.mouse.down();
   await page.mouse.move(box.x + box.width * 0.5, box.y + 40, { steps: 5 });
-  await page.mouse.up({ button: "right" });
+  await page.mouse.up();
   const span = () => plot.evaluate((el) => {
     const u = (el.querySelector(".plot-box") as HTMLElement & { zhinuPlot: { scales: { x: { min: number; max: number } } } }).zhinuPlot;
     return u.scales.x.max - u.scales.x.min;

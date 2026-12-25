@@ -1,8 +1,8 @@
 /** What mending a mesh would find and do, said before anything is kept (Niulang 0249); the finding is the mesh thread's (@niulang/engine). */
 import { join } from "node:path";
-import { type Body, type BodyTree, type DirectParams, type MeshLook, oneMesh } from "@niulang/core";
+import { type Body, type BodyTree, type DirectParams, type MeshLook } from "@niulang/core";
 import { lookAtMesh, type MeshFound, sizeUp } from "@niulang/engine";
-import { type ReadStep, readStep } from "./step.ts";
+import { type ReadStep, readStep, trianglesOf } from "./step.ts";
 
 const many = (n: number, one: string, more = `${one}s`) => `${n} ${n === 1 ? one : more}`;
 const near = (at: readonly number[]) => `near (${at.join(", ")})`;
@@ -22,7 +22,7 @@ function wouldOf(f: MeshFound): string[] {
 
 export async function meshLook(body: string, title: string, r: ReadStep, hole: number, near_?: number): Promise<MeshLook> {
   for (const x of [hole, near_ ?? 0]) if (!(Number.isFinite(x) && x >= 0)) throw new Error("the hole and the distance to join are in mm, 0 or more");
-  const m = oneMesh(r.meshes), f = await lookAtMesh({ position: Float64Array.from(m.position), index: Uint32Array.from(m.index) }, { hole, join: near_ });
+  const f = await lookAtMesh(trianglesOf(r.meshes), { hole, join: near_ });
   const would = wouldOf(f), sound = f.closed && !would.length, small = r.about?.dropped ?? 0, more = f.left.length + f.leftMore;
   const lines = [
     `${title}: ${many(f.triangles, "triangle")}.${small ? ` ${many(small, "more")} with no area ${small === 1 ? "was" : "were"} left out when the file was read.`.replace("mores", "more") : ""}`,

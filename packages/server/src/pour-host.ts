@@ -18,14 +18,31 @@ import type { LayoutEditor } from "./layout-edit.ts";
 
 export const POUR_WORKER = fileURLToPath(new URL("./pour-worker.ts", import.meta.url));
 
-/** What the fills were computed from (zones' settings and outlines, copper, holes, edges; not the fills), per design. */
+/** What the fills were computed from (zones' settings and outlines, copper, holes, edges) and the fills it gave, per design: after an Undo the old fills are back. */
 const filledFrom = new Map<string, string>();
+/** Per design, the zones the last refill couldn't fill: they keep an older fill, however fresh the rest is. */
+const notFilled = new Map<string, Set<string>>();
+const zoneKey = (z: LayoutZone | undefined, index: number): string => z?.id ?? `#${index}`;
 
+const prints = new WeakMap<Layout, string>();
 function fingerprint(db: Layout): string {
+  let p = prints.get(db);
+  if (p === undefined) prints.set(db, (p = print(db)));
+  return p;
+}
+function print(db: Layout): string {
   const top = topCell(db);
   const h = createHash("sha1");
-  h.update(JSON.stringify({ shapes: top.shapes, instances: top.instances, vias: top.vias ?? [], zones: (top.zones ?? []).map((z) => ({ ...z, fills: undefined, filled: undefined })) }));
+  h.update(JSON.stringify({ shapes: top.shapes, instances: top.instances, vias: top.vias ?? [], zones: (top.zones ?? []).map((z) => ({ ...z, filled: undefined })) }));
   return h.digest("hex");
+}
+
+/** Whether the fills are older than the layout; undefined when it isn't known (none, or not filled since it was opened). */
+export function poursStale(db: Layout | undefined, designId: string | undefined): boolean | undefined {
+  const fp = designId ? filledFrom.get(designId) : undefined;
+  if (!db || fp === undefined || !(topCell(db).zones ?? []).some((z) => z.fills.length)) return undefined;
+  const old = notFilled.get(designId!);
+  return fp !== fingerprint(db) || (topCell(db).zones ?? []).some((z, i) => z.fills.length > 0 && !!old?.has(zoneKey(z, i)));
 }
 
 export function pourZones(db: Layout, designId?: string): { zones: PourZoneInfo[]; text: string; unit: "mm" | "µm" } {
@@ -47,7 +64,7 @@ export function pourZones(db: Layout, designId?: string): { zones: PourZoneInfo[
       ...(z.clearance !== undefined ? { clearance: u(z.clearance)! } : {}), ...(z.minWidth !== undefined ? { minWidth: u(z.minWidth)! } : {}),
       ...(z.connect ? { connect: z.connect } : {}), ...(z.thermalGap !== undefined ? { thermalGap: u(z.thermalGap)! } : {}),
       ...(z.spokeWidth !== undefined ? { spokeWidth: u(z.spokeWidth)! } : {}), ...(z.islands ? { islands: z.islands } : {}), ...(z.fillMode ? { fillMode: z.fillMode } : {}),
-      ...(fresh === false && z.fills.length ? { stale: true } : {}),
+      ...((fresh === false || (designId && notFilled.get(designId)?.has(zoneKey(z, index)))) && z.fills.length ? { stale: true } : {}),
     };
   });
   const unit = ic ? "µm" : "mm";
@@ -88,13 +105,21 @@ export function pourHandlers(ed: LayoutEditor, env: () => DrcEnv, jobs: () => Jo
       if (ed.get().rev !== rev) throw new Error("The layout changed while the pours were filling: refill again (Shift+B)");
       const before = topCell(db).zones ?? [];
       const after = topCell(r.db).zones ?? [];
-      const ops: PlaceOp[] = after.flatMap((z, index) => (z === before[index] ? [] : [{ op: "command" as const, command: { op: "set_zone" as const, cell: db.top, index, zone: z } }]));
+      const filled = new Set(r.zones.map((z) => z.index)); // the worker sends copies, so the others are told by their report
+      const ops: PlaceOp[] = after.flatMap((z, index) => (!filled.has(index) ? [] : [{ op: "command" as const, command: { op: "set_zone" as const, cell: db.top, index, zone: z } }]));
       const res = ops.length ? ed.applyDerived(ops, client.actor, `Refill ${r.zones.length ? [...new Set(r.zones.map((x) => x.index + 1))].map((n) => `zone ${n}`).join(", ") : "zones"}`) : { rev: ed.get().rev };
       const now = ed.layout();
       if (now) filledFrom.set(e.designId, fingerprint(now));
+      // Filled now: no longer among those that couldn't be.
+      const old = notFilled.get(e.designId) ?? new Set<string>(), couldnt = new Set(r.failed.map((f) => f.index));
+      before.forEach((z, i) => {
+        if (couldnt.has(i)) old.add(zoneKey(z, i));
+        else if (!zones?.length || zones.includes(i)) old.delete(zoneKey(z, i));
+      });
+      notFilled.set(e.designId, old);
       const unitNm = db.technology.kind === "ic" ? 1e3 : 1e6;
       return {
-        rev: res.rev, text: r.text, ms: r.ms, skipped: r.skipped, notes: r.notes,
+        rev: res.rev, text: r.text, ms: r.ms, skipped: r.skipped, failed: r.failed, notes: r.notes,
         zones: r.zones.map((z) => ({ index: z.index, ...(z.name ? { name: z.name } : {}), net: z.net, layer: z.layer, areaMm2: +(z.area / (unitNm * unitNm)).toFixed(3), pieces: z.pieces, islandsRemoved: z.islandsRemoved, islandsKept: z.islandsKept, thermalPads: z.thermalPads, spokes: z.spokes, spokesDropped: z.spokesDropped })),
       };
     }),

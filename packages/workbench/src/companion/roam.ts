@@ -20,6 +20,8 @@ export interface Place {
   id: string; w: number; h: number; screenX: number; screenY: number; ledges: Ledge[]; home?: P;
   /** Cards and popups people read (the walkthrough, the proposals card, toasts, menus): she never stands inside one (D0195). */
   avoid?: Rect[];
+  /** Everything she shouldn't cover: `avoid`, the controls and the words on the page (batch 45 K). Not given: nothing to keep clear of. */
+  blocked?: Rect[];
 }
 /** What Zhinü points at, in a window's px. */
 export interface Goal { win: string; rect: Rect; key: string; stand?: P }
@@ -127,13 +129,19 @@ export function at(r: Roam, now: number): P {
   return { x: r.x, y: r.y };
 }
 
-/** Where to stand next to a goal: just right of it, feet at its bottom, facing it (left of it near the window's right edge). */
+/**
+ * Where to stand next to a goal: just right of it, feet at its bottom, facing it (left of it near the window's right
+ * edge). Where that would cover a control or words (`blocked`), the first of its other sides that doesn't; if they
+ * all do, the first choice: she's there to point at it.
+ */
 export function besideOf(g: Rect, p: Place, stand?: P): { at: P; face: 1 | -1 } {
-  if (stand) return { at: clearOf({ x: clamp(stand.x, 20, p.w - 20), y: clamp(stand.y, TOP, p.h - 2) }, p), face: g.x + g.w / 2 >= stand.x ? 1 : -1 };
-  const y = clamp(g.y + g.h, TOP, p.h - 2);
-  const right = g.x + g.w + 26;
-  if (right <= p.w - 30) return { at: clearOf({ x: Math.max(30, right), y }, p), face: -1 };
-  return { at: clearOf({ x: clamp(g.x - 26, 30, p.w - 30), y }, p), face: 1 };
+  const mid = g.x + g.w / 2;
+  const spot = (x: number, y: number): { at: P; face: 1 | -1 } => ({ at: clearOf({ x: clamp(x, 30, p.w - 30), y: clamp(y, TOP, p.h - 2) }, p), face: mid >= x ? 1 : -1 });
+  const right = g.x + g.w + 26, left = g.x - 26, foot = g.y + g.h;
+  const sides = right <= p.w - 30 ? [spot(right, foot), spot(left, foot)] : [spot(left, foot)];
+  const first = stand ? { at: clearOf({ x: clamp(stand.x, 20, p.w - 20), y: clamp(stand.y, TOP, p.h - 2) }, p), face: mid >= stand.x ? 1 as const : -1 as const } : sides[0]!;
+  if (!covers(first.at, p)) return first;
+  return [...sides, spot(right + SIZE.w / 2, g.y), spot(left - SIZE.w / 2, g.y), spot(mid, g.y - 4), spot(mid, foot + SIZE.h + 4)].find((s) => !covers(s.at, p) && !overlaps(s.at, g)) ?? first;
 }
 
 /**
@@ -152,6 +160,28 @@ export function clearOf(at: P, p: Place): P {
     q = hit.y - SIZE.h >= TOP ? { x: q.x, y: hit.y } : { x: q.x, y: Math.min(p.h - 2, hit.y + hit.h + SIZE.h) };
   }
   return q;
+}
+
+/** Her square with her feet at `q`, against a rect; her feet on its top edge (to a px) don't count. */
+const overlaps = (q: P, a: Rect) => q.x + SIZE.w / 2 > a.x && q.x - SIZE.w / 2 < a.x + a.w && q.y > a.y + 1 && q.y - SIZE.h < a.y + a.h;
+
+/** Whether she covers a control or words standing there (batch 45 K). */
+export const covers = (q: P, p: Place): boolean => !!p.blocked?.some((a) => overlaps(q, a));
+
+/** The nearest spot on a ledge that covers nothing, and (`away`) isn't close to the pointer; undefined when there is none. */
+export function clearSpot(p: Place, from: P, away?: P): P | undefined {
+  let best: P | undefined, bestD = Infinity;
+  for (const l of p.ledges) {
+    const mid = (l.x0 + l.x1) / 2, a = Math.min(l.x0 + 20, mid), b = Math.max(l.x1 - 20, mid);
+    const xs = [clamp(from.x, a, b), ...(away ? [clamp(away.x - 190, a, b), clamp(away.x + 190, a, b)] : [])];
+    for (const x of xs) {
+      const q = { x, y: l.y }, d = Math.hypot(q.x - from.x, q.y - from.y);
+      if (d >= bestD || covers(q, p) || (away && Math.hypot(away.x - q.x, away.y - (q.y - SIZE.h / 2)) < DODGE + 20)) continue;
+      best = q;
+      bestD = d;
+    }
+  }
+  return best;
 }
 
 /** Leaving one window toward another: the edge she flies out of, and where she comes in. */
@@ -176,17 +206,30 @@ function rnd(r: Roam, seed = 5): number {
  */
 export function cutLedges(ledges: Ledge[], controls: Rect[]): Ledge[] {
   const half = SIZE.w / 2, MIN = 24;
-  let out = ledges;
-  for (const c of controls) {
-    out = out.flatMap((l) => {
+  return ledges.flatMap((ledge) => {
+    let out = [ledge];
+    for (const c of controls) {
       // Her body over this ledge spans [y - SIZE.h, y]; the control must overlap that band.
-      if (c.y >= l.y || c.y + c.h <= l.y - SIZE.h) return [l];
+      if (c.y >= ledge.y || c.y + c.h <= ledge.y - SIZE.h) continue;
       const a = c.x - half, b = c.x + c.w + half;
-      if (b <= l.x0 || a >= l.x1) return [l];
-      return [{ ...l, x1: Math.min(l.x1, a) }, { ...l, x0: Math.max(l.x0, b) }].filter((q) => q.x1 - q.x0 >= MIN);
-    });
+      if (b <= ledge.x0 || a >= ledge.x1) continue;
+      out = out.flatMap((l) => (b <= l.x0 || a >= l.x1 ? [l] : [{ ...l, x1: Math.min(l.x1, a) }, { ...l, x0: Math.max(l.x0, b) }].filter((q) => q.x1 - q.x0 >= MIN)));
+      if (!out.length) break;
+    }
+    return out;
+  });
+}
+
+/**
+ * Somewhere clear to stand in a window whose usual ledges are all cut (words and buttons along its bottom): the
+ * lowest height, going up in steps, where a stretch covers nothing (batch 45 K). [] when the window is full.
+ */
+export function clearLedges(box: Rect, blocked: Rect[]): Ledge[] {
+  for (let y = Math.round(box.y + box.h - 6); y - SIZE.h >= Math.max(box.y, TOP); y -= 24) {
+    const cut = cutLedges([{ x0: box.x + SIZE.w / 2, x1: box.x + box.w - SIZE.w / 2, y }], blocked);
+    if (cut.length) return cut;
   }
-  return out;
+  return [];
 }
 
 export function ledgeAt(p: Place, x: number, y: number): Ledge | undefined {
@@ -223,8 +266,8 @@ function wander(r: Roam, now: number, c: Ctx): Act {
   const on = ledgeAt(p, r.x, r.y);
   if (!on) {
     // In the air or the panels moved: down to the nearest ledge.
-    const best = [...p.ledges].sort((a, b) => Math.abs(a.y - r.y) - Math.abs(b.y - r.y))[0];
-    return best ? flyTo(r, now, { x: clamp(r.x, best.x0 + 20, best.x1 - 20), y: best.y }, c) : { k: "stand", until: now + 4000 };
+    const best = clearSpot(p, r) ?? (p.ledges.length ? homeOf(p) : undefined);
+    return best ? flyTo(r, now, best, c) : { k: "stand", until: now + 4000 };
   }
   const others = c.places.filter((q) => q.id !== r.win && q.ledges.length);
   if (others.length && u < 0.03) {
@@ -320,7 +363,10 @@ export function step(prev: Roam, now: number, dt: number, c: Ctx): Roam {
 
   // A drag, or the cursor moving, coming close: out of the way (never while she's already flying off).
   // The cursor only every DODGE_REST, so chasing her and pausing on her catches her.
-  const near = c.dodge ?? (c.cursor && now - (r.dodged ?? -Infinity) >= DODGE_REST ? c.cursor : undefined);
+  // Standing on a control or words (the page changed under her, and nowhere is clear), she always gives way to it.
+  const settled = a.k === "stand" || a.k === "walk" || a.k === "rest";
+  const covering = settled && covers(r, p);
+  const near = c.dodge ?? (c.cursor && (covering || now - (r.dodged ?? -Infinity) >= DODGE_REST) ? c.cursor : undefined);
   if (near && near.win === r.win && a.k !== "fly" && a.k !== "hop") {
     const me = at(r, now);
     if (Math.hypot(near.p.x - me.x, near.p.y - (me.y - SIZE.h / 2)) < DODGE) {
@@ -330,13 +376,15 @@ export function step(prev: Roam, now: number, dt: number, c: Ctx): Roam {
       const away = near.p.x < me.x ? 1 : -1;
       let x = me.x + away * 190;
       if (x < 30 || x > p.w - 30) x = me.x - away * 190;
-      r.act = flyTo(r, now, { x: clamp(x, 30, p.w - 30), y: me.y }, c);
+      const to = { x: clamp(x, 30, p.w - 30), y: me.y };
+      // Never aside onto a button or words: the nearest clear spot away from the pointer instead.
+      r.act = flyTo(r, now, covers(to, p) ? (clearSpot(p, me, near.p) ?? to) : to, c);
       return r;
     }
   }
 
   // The pointer on her: she holds still (unless Zhinü points at something, or she's resting anyway).
-  if (c.held && !c.goal && c.mode === "wander" && (r.act.k === "walk" || r.act.k === "stand" || (r.act.k === "hop" && done(r, now)))) {
+  if (c.held && !covering && !c.goal && c.mode === "wander" && (r.act.k === "walk" || r.act.k === "stand" || (r.act.k === "hop" && done(r, now)))) {
     r.act = { k: "stand", until: now + 1000 };
     return r;
   }
@@ -387,13 +435,22 @@ export function step(prev: Roam, now: number, dt: number, c: Ctx): Roam {
     return r;
   }
 
+  // Something came up where she stands (a panel's words, a button, a card), asleep or not: to the nearest clear spot.
+  if (covering && (r.act.k === "stand" || r.act.k === "walk" || r.act.k === "rest")) {
+    const to = clearSpot(p, r);
+    if (to) {
+      r.act = flyTo(r, now, to, c);
+      return r;
+    }
+  }
+
   // Asleep, on a break or weaving: she stays (after landing).
   if (c.mode === "rest" && (r.act.k === "stand" || r.act.k === "walk" || r.act.k === "rest" || done(r, now))) {
     if (r.act.k === "rest") return r;
     if (!ledgeAt(p, r.x, r.y)) {
-      const best = [...p.ledges].sort((x, y) => Math.abs(x.y - r.y) - Math.abs(y.y - r.y))[0];
+      const best = clearSpot(p, r);
       if (best) {
-        r.act = flyTo(r, now, { x: clamp(r.x, best.x0 + 20, best.x1 - 20), y: best.y }, c);
+        r.act = flyTo(r, now, best, c);
         return r;
       }
     }

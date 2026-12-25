@@ -10,13 +10,15 @@
  *   Offline opens nothing by itself (D0076): the person picks a design kept on
  *   this device or opens a file, so a preview is never mistaken for the session.
  */
+import { CELL_GONE } from "./cell-loaded.ts";
 import { LOCAL_PREFIX, localDesigns, localSession, openStored } from "./local.ts";
-import { usePeopleHere, whoami } from "@qixi/workbench";
+import { connectionLost, justReloaded, usePeopleHere, watchTyping, whoami } from "@qixi/workbench";
 import { movedText } from "./people.tsx";
 import { type Actor, type CommandCall, connectSession, type Methods, type PersonHere, type Presence, type Project, type SessionClient, SessionError, unshareLibSymbols } from "@zhinu/core";
 import { importKicadSchematic } from "@zhinu/kicad-io";
 import { applyPatches, enablePatches } from "immer";
 import { useEffect, useRef, useState } from "react";
+import { stillKept } from "./code/drafts.ts";
 import { requestedRole } from "./role.ts";
 
 enablePatches();
@@ -132,6 +134,7 @@ export function useDesignSource(initialId: string, opts: SourceOptions = {}): De
   // Connect to the live session if there is one; otherwise go offline.
   useEffect(() => {
     if (!enabled) return;
+    watchTyping(window);
     let cancelled = false;
     let conn: SessionClient | undefined;
     (async () => {
@@ -158,7 +161,7 @@ export function useDesignSource(initialId: string, opts: SourceOptions = {}): De
           const opened = c.call("cell.open", { id: first }).then(
             () => undefined,
             (e: Error) => {
-              setStatus(`Error: ${e.message}`);
+              notOpened(c, first, e);
               // The list wasn't asked for (the open's load asks for it): the person picks another cell from it.
               void c.call("cells.list", {}).then((l) => !cancelled && setDesigns(l), () => undefined);
             },
@@ -173,7 +176,12 @@ export function useDesignSource(initialId: string, opts: SourceOptions = {}): De
         setClient(conn);
         setMode("live");
         // The cell's load reads the list after its state (reload); without one the list is what the page shows first.
-        if (!first) setDesigns(await conn.call("cells.list", {}));
+        if (!first) {
+          const list = await conn.call("cells.list", {});
+          setDesigns(list);
+          // An empty knowledge base opens no cell, whose load would say it is connected (Q0062).
+          if (!list.length) setStatus("");
+        }
         // A page whose URL names no design opens the one opened last in the session (each window has its own, D0189).
         const recent = conn.hello.designId ?? conn.hello.recentDesignId;
         if (recent && !wanted.current && !scoped) setDesignId(recent);
@@ -182,6 +190,9 @@ export function useDesignSource(initialId: string, opts: SourceOptions = {}): De
         // The server answered and said why not (too many windows of this person's, Qixi Q0059).
         const why = conn === undefined && e instanceof SessionError && !/^(Couldn't connect|Connection closed)/.test(e.message) ? e.message : undefined;
         setRefusedWhy(why);
+        if (name) stillKept(name);
+        // There is a server, or was a moment ago: as a connection that was lost, not a page without one.
+        if (!why && (who || justReloaded())) connectionLost();
         if (scoped) return void (setMode("offline"), setStatus(why ? `Not connected: ${why}` : "Not connected"));
         setMe(actor);
         setMode("offline");
@@ -285,12 +296,18 @@ export function useDesignSource(initialId: string, opts: SourceOptions = {}): De
       client.on("movedAfterYou", (m) => window.dispatchEvent(new CustomEvent("zhinu-toast", { detail: movedText(m) }))),
     ];
     if (client.hello.designId) void reload();
+    let over = false;
     if (!local)
       void client.closed.then(() => {
-        setMode("offline");
-        setStatus("Disconnected from the session");
+        if (over) return;
+        // Tries again, and loads the page again once the server is back. The mode stays "live": an offline page is another
+        // one, without the chat and several windows, and what was half typed in them went with them (review 15b).
+        connectionLost();
       });
-    return () => offs.forEach((off) => off());
+    return () => {
+      over = true;
+      offs.forEach((off) => off());
+    };
   }, [client]);
 
   // Pick a default design once the list is known (live only: offline opens nothing by itself, D0076).
@@ -304,16 +321,26 @@ export function useDesignSource(initialId: string, opts: SourceOptions = {}): De
   // arrive between a render and this effect), and sending the old choice again took the window back
   // (two-designs.spec in batch 5's full run: the window went to fixture/buses and straight back to rc_filter).
   const asked = useRef<{ designId?: string; client?: unknown }>({});
+  /** The cell that couldn't be opened. Before this, the window kept its error after the cell was back (batch 45). */
+  const missed = useRef<string>(undefined);
+  const notOpened = (c: SessionClient, id: string, e: Error) => {
+    if (asked.current.designId !== id || asked.current.client !== c) return;
+    missed.current = id;
+    setStatus(/^No (design|cell) /.test(e.message) ? CELL_GONE : `Error: ${e.message}`);
+  };
   useEffect(() => {
     if (!designId || mode === "connecting") return;
     if (mode === "live" && client) {
       const again = asked.current.designId === designId && asked.current.client === client;
       asked.current = { designId, client };
-      if (projectRef.current && client.hello.designId === designId) return;
-      if (again) return;
+      // One that wasn't there is tried again once the list has it (added again, or its folder came back).
+      const back = missed.current === designId && designs.some((d) => d.id === designId);
+      if (projectRef.current && client.hello.designId === designId && !back) return;
+      if (again && !back) return;
+      missed.current = undefined;
       setStatus("Opening…");
       wanted.current = designId;
-      client.call("cell.open", { id: designId }).catch((e: Error) => setStatus(`Error: ${e.message}`));
+      client.call("cell.open", { id: designId }).catch((e: Error) => notOpened(client, designId, e));
       client.hello.designId = designId;
       return;
     }

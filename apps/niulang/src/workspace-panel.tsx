@@ -21,12 +21,13 @@ import { openKnowledge } from "./knowledge-open.ts";
 import { useNiulang } from "./state.tsx";
 import { openInZhinu } from "./other-app.ts";
 import { CELL_VIEW_APP, type CellViewKey } from "@qixi/workbench";
-import { byRecent, opensHere, pathTo, targetOf, workspaceCells, workspaceRows } from "./workspace-rows.ts";
+import { byRecent, onBreadboard, opensHere, pathTo, targetOf, workspaceCells, workspaceRows } from "./workspace-rows.ts";
 import { thisProject } from "./item-sections.ts";
 import { NiulangSettingsCtx } from "./settings.tsx";
 import { AddCell, askAddCell, WorkspaceFinder } from "./cell-find.tsx";
 import { NEW_VIEW_EVENT, openWhiteboard, VIEW_IDS } from "./windows.ts";
 import type { KbCall } from "./stores.ts";
+import { addBreadboard } from "./wired/open.ts";
 
 export function WorkspacePanel() {
   const s = useNiulang();
@@ -41,9 +42,11 @@ export function WorkspacePanel() {
   // Add a view…: a Drawing of a part with a 3D view; a Whiteboard on any cell without one (Qixi Q0031: made only on purpose).
   const addable = (i: (typeof s.items)[number]): CellViewKey[] => [
     ...(i.cellKind === "mechanical" && i.views?.includes("3d") && !i.views.includes("drawing") ? (["drawing"] as const) : []),
+    // Another way to build its schematic (Niulang 0257); a cell with an Uno program has it already.
+    ...(i.views?.includes("schematic") && !onBreadboard(i) ? (["breadboard"] as const) : []),
     ...(!i.views?.includes("whiteboard") ? (["whiteboard"] as const) : []),
   ];
-  const rows = workspaceRows({ items: s.items, open, mine, onRemove: (id) => setMine((kept ?? []).filter((x) => x !== id)), fresh: s.fresh, sheetMetal: s.sheetMetal, addable, onAddView: (cell, view) => (view === "drawing" ? openDrawing(cell, true) : view === "whiteboard" ? openWhiteboardView(cell, true) : undefined) });
+  const rows = workspaceRows({ items: s.items, open, mine, onRemove: (id) => setMine((kept ?? []).filter((x) => x !== id)), fresh: s.fresh, sheetMetal: s.sheetMetal, addable, onAddView: (cell, view) => (view === "drawing" ? openDrawing(cell, true) : view === "whiteboard" ? openWhiteboardView(cell, true) : view === "breadboard" ? newBreadboard(cell) : undefined) });
   // Cells that just arrived outside the Workspace (an agent's new part elsewhere): listed until opened or dismissed.
   const listed = new Set(workspaceCells(s.items, open, mine).map((i) => i.id));
   const arrived = s.arrived.filter((id) => id !== open && !listed.has(id)).map((id) => s.items.find((i) => i.id === id)).filter((i) => !!i);
@@ -60,10 +63,18 @@ export function WorkspacePanel() {
   }, [tab, s.arrived.join("|"), open]);
 
   // Into the 3D window in front (two 3D windows, batch 26 N3).
-  const openCell = (id: string) => {
-    s.open(id);
+  const openCell = (id: string, view?: "breadboard") => {
+    s.open(id, view);
     showPanel(VIEW_IDS[s.slot.index] ?? "view");
   };
+  /** Add a view… › Breadboard (Niulang 0257): laid out from the schematic and kept, then shown. */
+  const newBreadboard = (cell: string) => void s.run("Laying the parts out…", async () => {
+    const it = s.items.find((i) => i.id === cell);
+    if (!it) return;
+    await addBreadboard((m, p) => s.client.call(m as never, p as never) as Promise<unknown>, s.me, it);
+    await s.loadItems();
+    openCell(cell, "breadboard");
+  });
   /** A cell's drawing (Niulang D0174): its first, or (Add a view…) a new one; the cell opens in 3D beside it. */
   const openDrawing = (item: string, make: boolean) => void s.run(make ? "Making the drawing…" : "Opening the drawing…", async () => {
     const list = await s.client.call("niulang.drawing.list", { item });
@@ -93,7 +104,7 @@ export function WorkspacePanel() {
     if (CELL_VIEW_APP[view] === "zhinu") return void (it && openInZhinu((m, p) => s.client.call(m as never, p as never) as Promise<unknown>, it, s.setError));
     if (view === "drawing") return openDrawing(cell, false);
     if (view === "whiteboard") return openWhiteboardView(cell, false);
-    return openCell(cell);
+    return openCell(cell, view === "breadboard" ? view : undefined);
   };
   const onOpen = (path: string[]) => {
     const k = path.at(-1) ?? "";

@@ -25,7 +25,7 @@ export interface WindowCell {
   /** Bring the window to the front in the dock. */
   activate?(): void;
   /** The title search's actions with nothing typed (New cell…, Import…; the old design menu's, D0456). */
-  actions: { id: string; label: string; run(): void }[];
+  actions: { id: string; label: string; title?: string; example?: boolean; hides?: string; run(): void }[];
 }
 export const CellOfWindow = createContext<WindowCell | undefined>(undefined);
 /** Set by the app each render: the actions the title search offers (they need the app's state). */
@@ -60,7 +60,8 @@ const ping = () => {
 };
 export const openWindows = {
   get: () => wins,
-  front: () => front,
+  /** The window in front, once it is listed: one just opened is put in front before it has mounted, and may mount again. */
+  front: () => (front !== undefined && wins.some((w) => w.id === front) ? front : undefined),
   subscribe(f: () => void) {
     fns.add(f);
     return () => void fns.delete(f);
@@ -75,7 +76,6 @@ export const openWindows = {
   remove(id: string) {
     if (!wins.some((x) => x.id === id)) return;
     wins = wins.filter((x) => x.id !== id);
-    if (front === id) front = undefined;
     ping();
   },
   focus(id: string) {

@@ -38,6 +38,7 @@ const LAYOUT = [
   [/^views\/symbol\/symbol\.json$/, LIMITS.small, "symbol"],
   [/^views\/layout\/footprint\.json$/, LIMITS.small, "footprint"],
   [/^views\/3d\/model3d\.json$/, LIMITS.small, "model3d"],
+  [/^views\/3d\/connect\.json$/, LIMITS.small, "connect"],
   [/^views\/3d\/3d\.jsonl$/, LIMITS.records, "records"],
   [/^views\/3d\/imported\/[^/]+\.step$/, LIMITS.step, "step"],
   [/^views\/assembly\/assembly\.jsonl$/, LIMITS.records, "records"],
@@ -618,6 +619,7 @@ export function checkLibrary(entries, opts = {}) {
       if (generator !== undefined && !GENERATORS.has(generator?.id)) bad(f.path, "program", `generator ${generator?.id} isn't one of Qixi's`);
       if (stored !== undefined && (typeof stored?.file !== "string" || !stored.file.startsWith(`${p.name}/views/3d/imported/`) || !files.has(stored.file))) bad(f.path, "outside", "the stored 3D model is one of this part's own files");
     }
+    if (f.kind === "connect") checkConnect(p, f, get);
     if (f.kind === "records") for (const row of f.json) for (const [key, t] of texts(row)) {
       const other = key === "cell" || (key === "item" && t.startsWith(`${library}-`)) ? t : /^cell:(.+)$/.exec(t)?.[1];
       if (other !== undefined && !partIds.has(other.toLowerCase())) bad(f.path, "outside", `points at ${other}, which isn't shared here`);
@@ -626,6 +628,32 @@ export function checkLibrary(entries, opts = {}) {
     }
     if (f.kind === "datasheet") checkDatasheet(f, get);
     if (f.kind === "entry") checkEntry(p, f, get);
+  }
+
+  /** Where wires and legs go on the 3D shape, and which of its bodies moves or lights (Qixi's Q0061). */
+  function checkConnect(p, f, get) {
+    const { schemaVersion, points, moving, light, ...rest } = f.json;
+    if (Object.keys(rest).length) bad(f.path, "format", `unknown fields: ${Object.keys(rest).join(", ")}`);
+    if (schemaVersion !== 1) bad(f.path, "format", "schemaVersion is 1");
+    const place = (v) => Array.isArray(v) && v.length === 3 && v.every((n) => Number.isFinite(n) && Math.abs(n) <= 10_000);
+    const way = (v) => place(v) && v.some((n) => n !== 0);
+    const only = (o, keys) => isObj(o) && Object.keys(o).every((k) => keys.includes(k));
+    if (!isObj(points) || !Object.keys(points).length) return bad(f.path, "format", "names at least one point a wire or leg goes to (points)");
+    for (const [name, v] of Object.entries(points)) {
+      if (!/^[A-Za-z0-9_+.~/-]{1,24}$/.test(name)) bad(f.path, "format", `a point's name is a pin's name, not ${name.slice(0, 40)}`);
+      else if (!only(v, ["at", "out"]) || !place(v.at) || !way(v.out)) bad(f.path, "format", `the point ${name} has a place and the way a wire leaves (at and out, x y z in mm)`);
+    }
+    const bodies = get("views/3d/3d.jsonl")?.json?.[0]?.bodies;
+    const body = (b) => typeof b === "string" && isObj(bodies) && Object.hasOwn(bodies, b) || void bad(f.path, "outside", `names the body ${String(b).slice(0, 60)}, which isn't in this part's 3D shape`);
+    if (moving !== undefined && !Array.isArray(moving)) bad(f.path, "format", "moving is a list");
+    else for (const m of moving ?? []) {
+      if (!only(m, ["body", "kind", "origin", "axis", "from", "to"]) || !["turn", "slide"].includes(m.kind) || !place(m.origin) || !way(m.axis) || !Number.isFinite(m.from) || !Number.isFinite(m.to)) bad(f.path, "format", "what moves has body, kind (turn or slide), origin, axis, from and to");
+      else body(m.body);
+    }
+    if (light !== undefined) {
+      if (!only(light, ["body", "colour"]) || !/^#[0-9a-f]{6}$/i.test(light.colour)) bad(f.path, "format", "a light has body and colour (#rrggbb)");
+      else body(light.body);
+    }
   }
 
   function checkSymbol(f) {

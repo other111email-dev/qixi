@@ -332,6 +332,29 @@ export interface RunDeck {
   warnings: string[];
 }
 
+/** A `tran` command with firmware (D0526): refused past the longest time, its time step held to `tmax` (fourth value: start 0 when none is given). */
+function firmwareTran(t: string[], fw: { tmax: number; maxStop: number }): string[] {
+  const uic = /^uic$/i.test(t.at(-1)!) ? [t.pop()!] : [];
+  const stop = num(t[2] ?? "");
+  if (!Number.isFinite(stop)) throw new Error("A circuit with firmware needs a .tran with its times as plain numbers, e.g. .tran 10u 20m");
+  if (stop > fw.maxStop) throw new Error(`With firmware a simulation runs for at most ${fw.maxStop * 1000} ms (this one asks for ${Number((stop * 1000).toPrecision(4))} ms): each millisecond takes a while. Shorten the .tran, and the delays in the sketch.`);
+  const max = num(t[4] ?? "");
+  return [t[0]!, t[1]!, t[2]!, t[3] ?? "0", String(Number.isFinite(max) && max > 0 ? Math.min(max, fw.tmax) : fw.tmax), ...uic];
+}
+
+/** The nodes and sources a sim file's own lines add (its test sources and loads), as `.save` names. */
+function deckNodes(text: string): string[] {
+  const out: string[] = [];
+  for (const { text: l, line } of spiceLogicalLines(text)) {
+    if (line === 0 || !/^[a-z]/i.test(l)) continue;
+    const t = l.replace(/[()]/g, " ").split(/\s+/);
+    const k = l[0]!.toUpperCase();
+    const n = "RCLVIDBFHW".includes(k) ? 2 : "EGS".includes(k) ? 4 : k === "X" ? t.filter((x) => !x.includes("=")).length - 2 : k === "M" ? 4 : "QJZ".includes(k) ? 3 : 0;
+    out.push(...t.slice(1, 1 + n).filter((x) => /^[\w/+.#-]+$/.test(x) && !/^(0|gnd)$/i.test(x)).map((x) => `v(${x.toLowerCase()})`), ...(k === "V" ? [`i(${t[0]!.toLowerCase()})`] : []));
+  }
+  return out;
+}
+
 /**
  * The deck that runs: the sim file with circuit.cir put in place of its
  * include (so deck.cir stands alone), `.step` done with alter/alterparam,
@@ -342,7 +365,8 @@ export interface RunDeck {
 export function buildRunDeck(
   simText: string,
   circuit: string,
-  opts: { elementName?: (ref: string) => string | undefined; osdi?: string[]; probeCurrents?: boolean; program?: boolean; includePath?: (path: string) => string; saveAll?: { devices: string[] }; point?: PointSettings; /** Digital nodes (D0510): written with eprvcd to digital.vcd after the first transient (digital-<n>.vcd after later ones). */ digital?: string[] } = {},
+  opts: { elementName?: (ref: string) => string | undefined; osdi?: string[]; probeCurrents?: boolean; program?: boolean; includePath?: (path: string) => string; saveAll?: { devices: string[] }; point?: PointSettings; /** Digital nodes (D0510): written with eprvcd to digital.vcd after the first transient (digital-<n>.vcd after later ones). */ digital?: string[];
+    /** Parts running firmware (D0526): the longest time step a transient may take, the longest time it may run, and the results kept (each exchange adds time points, so not every inner node). */ firmware?: { tmax: number; maxStop: number; save: string[] } } = {},
 ): RunDeck {
   const lines = simText.replace(/\r/g, "").split("\n");
   const warnings: string[] = [];
@@ -443,6 +467,10 @@ export function buildRunDeck(
   if (step && own) throw new Error(".step works only in a simulation without its own .control script (write the loop in the script instead)");
   // Save all (D0123): every node (sub-circuits' insides too) and every device current; ngspice < 39 has no .probe alli, so the two-terminal devices' currents are named.
   if (opts.saveAll) out.push(opts.probeCurrents ? ".save all" : `.save all ${opts.saveAll.devices.filter((d) => /^[rcld]/i.test(d)).map((d) => `@${d.toLowerCase()}[i]`).join(" ")}`.trimEnd());
+  if (opts.firmware && !opts.saveAll && !own && !/^\s*\.(save|probe)\b/im.test(simText)) {
+    const names = [...new Set([...opts.firmware.save, ...deckNodes(simText)])];
+    for (let i = 0; i < names.length; i += 20) out.push(`.save ${names.slice(i, i + 20).join(" ")}`);
+  }
   if (opts.probeCurrents && !/^\s*\.probe\b/im.test(simText)) out.push(".probe alli");
 
   const cmdOf = (line: string) => {
@@ -452,7 +480,7 @@ export function buildRunDeck(
       if (!el) throw new Error(`${t[1]} isn't in the simulated circuit, so it can't be swept`);
       t[1] = el;
     }
-    return t.join(" ");
+    return (opts.firmware && t[0]!.toLowerCase() === "tran" ? firmwareTran(t, opts.firmware) : t).join(" ");
   };
   const stepCmd = (v: string): string[] => {
     if (!step) return [];

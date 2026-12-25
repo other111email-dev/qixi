@@ -34,7 +34,7 @@ import { collectDrcItems, copperPieces, type DrcItem } from "./drc.ts";
 import type { Layout, LayoutVia, LayoutZone, NmPoint } from "./model.ts";
 import { topCell } from "./model.ts";
 import type { PlaceOp } from "./placement.ts";
-import { fillZones } from "./pour.ts";
+import { fillZones, pourFailedText } from "./pour.ts";
 import type { RuleSet } from "./rules.ts";
 import { padAnchors } from "./joins.ts";
 import { type Feature, featureBox, featureDistance, pointInPolys, type Pt } from "./poly.ts";
@@ -224,19 +224,20 @@ export function planeFanout(db: Layout, rulesFor: (net: string) => FanoutRules, 
 /**
  * The refill a route proposal carries (D0323): after `ops`, every plane and every zone that was filled is filled
  * again round the new copper; the result is `set_zone` commands (one per zone whose fill changed) to append to
- * the proposal, so keeping it leaves the board filled, and undo takes the old fills back.
+ * the proposal, so keeping it leaves the board filled, and undo takes the old fills back. `failed`: in words, the
+ * zones that couldn't be filled and keep their old fill, which the new copper may then touch.
  */
-export function refillOps(db: Layout, ops: PlaceOp[], rules: RuleSet, apply: (db: Layout, ops: PlaceOp[]) => Layout): PlaceOp[] {
+export function refillOps(db: Layout, ops: PlaceOp[], rules: RuleSet, apply: (db: Layout, ops: PlaceOp[]) => Layout): { ops: PlaceOp[]; failed: string[] } {
   const after = apply(db, ops);
   const top = topCell(after);
   const zones = (top.zones ?? []).map((z, i) => ({ z, i })).filter(({ z }) => !z.keepout && z.net && (z.fills.length > 0 || isPlane(after, z))).map(({ i }) => i);
-  if (!zones.length) return [];
-  const filled = topCell(fillZones(after, rules, { zones }).db).zones ?? [];
+  if (!zones.length) return { ops: [], failed: [] };
+  const r = fillZones(after, rules, { zones }), filled = topCell(r.db).zones ?? [];
   const out: PlaceOp[] = [];
   for (const i of zones) {
     const z = filled[i]!;
     if (JSON.stringify(z.fills) === JSON.stringify(top.zones![i]!.fills)) continue;
     out.push({ op: "command", command: { op: "set_zone", cell: top.name, index: i, zone: z } });
   }
-  return out;
+  return { ops: out, failed: r.failed.map(pourFailedText) };
 }

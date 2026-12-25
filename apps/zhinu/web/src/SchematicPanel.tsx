@@ -5,7 +5,7 @@
  */
 import { drawUnfitted, useCellRows } from "./cell-rows.ts";
 import { isAutoNetName, shownNotes, unfittedRefs } from "@zhinu/core";
-import { EdgeMarker, ElsewhereLine, narrowWindow, registerCommands, usePlaybackFrame } from "@qixi/workbench";
+import { EdgeMarker, ElsewhereLine, narrowWindow, registerCommands, usePlaybackFrame, WalkthroughCard } from "@qixi/workbench";
 import { bundleMarks, designHash, expandBundles, hasBundles, isRunStale, type LibSymbol, resolveTarget, runsOf, stubFixAll } from "@zhinu/core";
 import { openTab } from "./workbench/tabs.ts";
 import { openKnowledgePage, wikiPageOf } from "./knowledge-link.ts";
@@ -1426,7 +1426,7 @@ export function SchematicPanel({ panelId, initialPath, pathAsked, onTitle, viewO
   };
 
   if (win?.cell === "") return <div className="schematic">{bar}<div className="panel-empty win-empty">Type in the cell search to open a cell or one of its pages here: its name, initials and a number (pb1), or “page 2”.</div></div>;
-  if (!project) return <div className="schematic">{bar}{src.mode === "offline" && !src.designId.startsWith(LOCAL_PREFIX) ? <NotConnected /> : <div className="panel-empty">{src.status || "Loading…"}</div>}</div>;
+  if (!project) return <div className="schematic">{bar}{src.mode === "offline" && !src.designId.startsWith(LOCAL_PREFIX) ? <NotConnected /> : <div className="panel-empty">{src.status || (src.mode === "live" && !src.designId ? "No cell is open. Click “No cell open” above to open one, add your own, or start from an example." : "Loading…")}</div>}</div>;
 
   // On a phone the card of what's selected covers the lower third of the sheet: away while a tool is in hand (D0050).
   const cardAway = narrowWindow() && editor.mode.kind !== "select" && editor.mode.kind !== "move";
@@ -1927,20 +1927,9 @@ export function SchematicPanel({ panelId, initialPath, pathAsked, onTitle, viewO
           />
         )}
         {walkthrough && step && (
-          <div className="walk reading-surface" role="dialog" aria-label="Walkthrough">
-            <div className="walk-head">
-              <strong>{walkthrough.title}</strong>
-              <span className="walk-count">Step {z.playing!.step + 1} of {walkthrough.steps.length}</span>
-              <button className="close" onClick={() => z.setPlaying(undefined)} aria-label="Close walkthrough">×</button>
-            </div>
-            {step.title && <div className="walk-title">{step.title}</div>}
-            <p>{step.text}</p>
-            <div className="walk-nav">
-              <button disabled={z.playing!.step === 0} onClick={() => z.setPlaying({ id: walkthrough.uuid, step: z.playing!.step - 1 })}>← Back</button>
-              <span className="walk-by">{z.authorOf(walkthrough.uuid) ? `by ${actorLabel(z.authorOf(walkthrough.uuid)!)}` : ""}</span>
-              <button disabled={z.playing!.step === walkthrough.steps.length - 1} onClick={() => z.setPlaying({ id: walkthrough.uuid, step: z.playing!.step + 1 })}>Next →</button>
-            </div>
-          </div>
+          <WalkthroughCard title={walkthrough.title} step={z.playing!.step} steps={walkthrough.steps.length} words={step}
+            {...(z.authorOf(walkthrough.uuid) ? { by: actorLabel(z.authorOf(walkthrough.uuid)!) } : {})}
+            onStep={(k) => z.setPlaying({ id: walkthrough.uuid, step: k })} onClose={() => z.setPlaying(undefined)} />
         )}
       </main>
       {primary && <KeyStrip situation="schematic" label="Schematic" />}

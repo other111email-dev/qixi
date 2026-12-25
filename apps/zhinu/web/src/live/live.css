@@ -1,0 +1,41 @@
+/* The live run in the Plot (D0530): layout only; buttons, chips and strips are the shared ones. */
+.live-plot .plot-strip { flex: 1 1 0; min-height: 66px; }
+.live-plot .live-chart { min-height: 44px; position: relative; }
+.live-chart canvas { position: absolute; inset: 0; cursor: crosshair; touch-action: none; }
+.live-key { width: 14px; height: 3px; border-radius: 2px; }
+.live-legend { font-size: 12px; }
+.live-plot { container-type: inline-size; }
+.live-bar { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
+.live-bar > * { flex: none; }
+.live-bar > .plot-title { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.live-bar > .plot-grow { flex: 1 1 0; }
+.live-bar .run-controls { flex-wrap: nowrap; }
+.live-chips { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: thin; }
+.live-chips > * { flex: none; }
+.live-legend { flex-wrap: nowrap; }
+.live-legend > :not(.live-words) { flex: none; }
+.live-words { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.live-stacked { flex-direction: column; }
+.live-stacked > .live-serial { flex: 0 0 35%; width: auto; max-width: none; border-left: none; border-top: 1px solid var(--border); }
+/* Stepping goes with the source: where it doesn't fit, Play and Stop stay. */
+@container (max-width: 900px) { .live-bar > .run-controls > :nth-child(n + 2):nth-child(-n + 4) { display: none; } }
+@container (max-width: 560px) { .live-bar > .plot-title, .live-long, .live-bar kbd { display: none; } }
+.live-time { flex: none; position: relative; padding: 5px 10px; border-top: 1px solid var(--border); background: var(--bar); font-size: 12px; }
+.live-time-row { display: flex; gap: 10px; align-items: center; }
+.live-time-row > :not(.live-scrub) { flex: none; }
+.live-clock { font-variant-numeric: tabular-nums; }
+.live-scrub { flex: 1 1 0; min-width: 60px; position: relative; }
+.live-time input[type="range"] { display: block; width: 100%; margin: 2px 0; accent-color: var(--accent); }
+.live-about { position: absolute; right: 8px; bottom: calc(100% + 4px); z-index: 5; width: min(340px, calc(100% - 16px)); padding: 8px 12px; border: 1px solid var(--border); border-radius: 12px; background: var(--bar); box-shadow: 0 4px 16px #0003; }
+.live-about p { margin: 4px 0; }
+.live-failed { display: flex; gap: 8px; align-items: center; margin: 0 0 4px; }
+.live-failed > span { flex: 1; }
+.live-failed { color: var(--bad); }
+.live-band { position: relative; height: 5px; border-radius: 3px; background: color-mix(in srgb, var(--muted) 25%, transparent); overflow: hidden; }
+.live-band button { position: absolute; top: 0; bottom: 0; min-width: 0; padding: 0; border: none; border-radius: 0; background: var(--accent); cursor: pointer; }
+.live-band button.running { opacity: 0.4; }
+.live-band button:focus-visible { outline: 2px solid var(--fg); outline-offset: -2px; }
+.live-serial { font-variant-numeric: tabular-nums; }
+.live-when { padding: 0; border: none; background: none; color: inherit; font: inherit; cursor: pointer; }
+.live-when:hover { text-decoration: underline; }
+.live-plot:focus { outline: none; }

@@ -261,7 +261,23 @@ export function readOwnership(root: string): { ownership?: Ownership; problems: 
  * `override` (or several, `overrides`) lets a caller see the tree as it would be after a write, without
  * writing (each path → its would-be text).
  */
-export async function openKb(rootArg: string, opts: { save?: boolean; override?: { path: string; text: string }; overrides?: readonly { path: string; text: string }[]; plugins?: KbPlugin[] } = {}): Promise<OpenedKb> {
+export async function openKb(rootArg: string, opts: OpenOptions = {}): Promise<OpenedKb> {
+  // Someone else may move or delete a file between the listing and the reading (a body's record moves at its first cut):
+  // listed again then, so it is found where it is now (batch 44 rME). A few times only, so a fault that stays is said.
+  for (let left = OPEN_AGAIN; ; left--) {
+    try {
+      return await openOnce(rootArg, opts);
+    } catch (e) {
+      if (!(left > 0 && e instanceof ListedFileGone)) throw e instanceof ListedFileGone ? e.cause : e;
+    }
+  }
+}
+interface OpenOptions { save?: boolean; override?: { path: string; text: string }; overrides?: readonly { path: string; text: string }[]; plugins?: KbPlugin[] }
+const OPEN_AGAIN = 5;
+/** A file that was listed isn't there when it is read; `cause` is the file system's own error. */
+class ListedFileGone extends Error {}
+
+async function openOnce(rootArg: string, opts: OpenOptions): Promise<OpenedKb> {
   const root = resolve(rootArg);
   if (!existsSync(root) || !statSync(root).isDirectory()) throw new Error(`${rootArg} is not a folder`);
   const kb = readConfig(root);
@@ -291,7 +307,13 @@ export async function openKb(rootArg: string, opts: { save?: boolean; override?:
   let reread = 0;
   const index = await buildIndex(entries, async (p) => {
     reread++;
-    const text = ovs.has(p) ? ovs.get(p)! : readFileSync(join(root, p), "utf8");
+    let text: string;
+    try {
+      text = ovs.has(p) ? ovs.get(p)! : readFileSync(join(root, p), "utf8");
+    } catch (e) {
+      if ((e as NodeJS.ErrnoException).code === "ENOENT") throw new ListedFileGone(p, { cause: e });
+      throw e;
+    }
     if (racy.has(p)) racyHashes.set(p, contentHash(text));
     return text;
   }, { ...(previous ? { previous } : {}), ...(kb ? { kb } : {}), ...(ownership ? { ownership } : {}), ...(opts.plugins?.length ? { plugins: opts.plugins } : {}) });
@@ -484,6 +506,7 @@ export function forgetKeptOpen(): void {
 }
 
 export { writeNode, writeNodes, writeChecked, type PlannedWrite, fixLinks, writeMetrics, recordWrite, type WriteResult, type OpenFn, type MetricLine } from "./write.ts";
+export { foldersStay, inTurn, sameAsSeen, see, type Seen, untilFresh, writesOf, WRITE_TURN } from "./write-turn.ts";
 
 export { formatShow, formatAbout, formatCheck, formatSearch } from "./format.ts";
 
@@ -540,3 +563,4 @@ export { migrateKbV18, datasheetRecordsStep, V18_BACKUP, type V18Step, type V18C
 export { migrateKbV21, testbenchesStep, testbenchesReadmeStep, slotOfBench, V21_BACKUP, type KbV21Migration, type BenchMove } from "./kb-v21.ts";
 export { expandHome, isInside, toKey, relKey, leavesBase, type PathModule } from "./os-path.ts";
 export { orphanMeshes, orphanMeshFindings, removeOrphanMeshes, type OrphanMeshFinding } from "./mesh-files.ts";
+export { withBreadboard } from "./breadboard-view.ts";

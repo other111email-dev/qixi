@@ -59,6 +59,40 @@ export interface PlotTrace {
 
 export const traceKind = (t: Pick<PlotTrace, "kind">): TraceKind => t.kind ?? "samples";
 
+const twoLevelOf = new WeakMap<readonly number[], { x: readonly number[]; yes: boolean }>();
+/**
+ * Whether samples are obviously a digital signal (batch 45, Ben: "for things that are obviously digital, i think it'd be
+ * better to draw as solid lines"): nearly all the time at one of two levels, and quick between them. A clock, a PWM, a
+ * reset or a serial line, simulated or captured. Drawn joined by lines unless the person chose otherwise; the data and
+ * its kind stay samples. The limits (levels 5 % of the span wide, at most 10 % of the time between them, 1 % for a
+ * single edge, so an RC's step isn't one) are chosen, not taken from a standard.
+ */
+export function looksDigital(x: readonly number[], y: readonly number[]): boolean {
+  const kept = twoLevelOf.get(y);
+  if (kept?.x === x) return kept.yes;
+  const judge = () => {
+    if (y.length < 20) return false;
+    let lo = Infinity, hi = -Infinity;
+    for (const v of y) if (Number.isFinite(v)) { if (v < lo) lo = v; if (v > hi) hi = v; }
+    const tol = (hi - lo) * 0.05;
+    if (!(tol > 0)) return false;
+    const level = (v: number) => (v <= lo + tol ? 0 : v >= hi - tol ? 1 : -1);
+    let total = 0, between = 0, edges = 0, last = level(y[0]!);
+    for (let i = 1; i < y.length; i++) {
+      const dx = Math.abs(x[i]! - x[i - 1]!);
+      if (!Number.isFinite(dx) || !Number.isFinite(y[i]!)) continue;
+      const l = level(y[i]!);
+      total += dx;
+      if (l < 0 || l !== level(y[i - 1]!)) between += dx;
+      if (l >= 0) { if (last >= 0 && l !== last) edges++; last = l; }
+    }
+    return edges > 0 && total > 0 && between <= total * (edges > 1 ? 0.1 : 0.01);
+  };
+  const yes = judge();
+  twoLevelOf.set(y, { x, yes });
+  return yes;
+}
+
 export interface PlotData {
   schemaVersion: 1;
   title?: string;

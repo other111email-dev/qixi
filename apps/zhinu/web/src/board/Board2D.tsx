@@ -6,7 +6,7 @@
 import { drawGridBackground, layoutGrid } from "../grid-background.ts";
 import type { Board, Point, Side } from "@zhinu/board";
 import { clampScale, zoomLimits } from "@zhinu/render";
-import { useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState, type Ref } from "react";
+import { useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type Ref } from "react";
 import { anchorPoint, useViewer, drawMarkers, resolveHighlight, type BoardAnchor, type BoardPick, type OverlayView } from "./api.ts";
 import { drawBoard, type View2D } from "./draw2d.ts";
 import { boardBounds, hitTest, type Hit } from "./geometry.ts";
@@ -75,7 +75,8 @@ export function Board2D({ board, side, visible, highlight, background, grid, hig
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const drawnBoard = useRef<unknown>(undefined);
   const boardImage = useRef<HTMLCanvasElement | undefined>(undefined);
-  const [size, setSize] = useState({ w: 800, h: 600 });
+  // A guess until the canvas is measured (the ResizeObserver's first answer): `measured` says which it is.
+  const [size, setSize] = useState<{ w: number; h: number; measured?: true }>({ w: 800, h: 600 });
   const [cam, setCam] = useState({ scale: 10, cx: 0, cy: 0 });
   const [hover, setHover] = useState<Hit | { net: string }>();
   const { markers, overlays } = useBoardMarkers();
@@ -130,17 +131,19 @@ export function Board2D({ board, side, visible, highlight, background, grid, hig
     const b = boardBounds(anchored.current);
     return [b.min.x, b.min.y, b.max.x, b.max.y].map((v) => v.toFixed(3)).join(",");
   }, [anchored.current]);
-  useEffect(() => {
+  // Fitted before anything can ask where things are (layout effects): with plain effects a frame could fall between a new
+  // board or size and its fit, and the edge marker flashed for a pin that was in view (batch 46).
+  useLayoutEffect(() => {
     userMoved.current = false;
   }, [anchoredKey]);
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!userMoved.current) autoFit();
   }, [autoFit]);
 
   useEffect(() => {
     const el = canvasRef.current!;
     const win = (el.ownerDocument.defaultView ?? window) as typeof window;
-    const ro = new win.ResizeObserver(([e]) => setSize({ w: e!.contentRect.width, h: e!.contentRect.height }));
+    const ro = new win.ResizeObserver(([e]) => setSize({ w: e!.contentRect.width, h: e!.contentRect.height, measured: true }));
     ro.observe(el);
     return () => ro.disconnect();
   }, []);
@@ -161,18 +164,19 @@ export function Board2D({ board, side, visible, highlight, background, grid, hig
     return { mode: "2d", side, scale: view.scale, project: (p) => toScreen(p), anchor };
   }, [board, side, view, toScreen]);
 
-  // Where anchors are on the page, for HTML over the view (probes' tooltips).
-  useEffect(
+  // Where anchors are on the page, for HTML over the view (probes' tooltips, the edge marker).
+  useLayoutEffect(
     () =>
       viewer.registerProjector({
         active: () => !!canvasRef.current?.isConnected && canvasRef.current.offsetParent !== null,
         screenOf: (a) => {
+          if (!size.measured) return undefined; // the size is a guess: nothing is anywhere yet
           const p = overlayView().anchor(a);
           const r = canvasRef.current?.getBoundingClientRect();
           return p && r ? { x: r.left + p.x, y: r.top + p.y } : undefined;
         },
       }),
-    [overlayView, viewer],
+    [overlayView, viewer, size],
   );
 
   useEffect(() => {

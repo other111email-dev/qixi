@@ -6,10 +6,11 @@
  * extras: the head (model, settings), its own items and actions, more buttons by the message box.
  */
 import { type ChatAgentState, CLAUDE_CODE_MODES, claudeCodeModeInfo, type ClaudeCodeMode, type ChatAttachment, type ChatFocus, PERMISSION_ANSWERS, type PermissionRequest } from "@zhinu/core";
-import { type ReactNode, useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { type ReactNode, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import { type ChatHost, SHOW_PERMISSION_EVENT, type SlashCommand, type SlashContext } from "../adapters.ts";
 import { type ChatItem, type ChatStore, type ShownAttachment, shownOf, shownSaved } from "./chat-store.ts";
 import { commandName, isChatCommand, modelText } from "./commands.ts";
+import { useConnectionLost, useStayWhile } from "../reconnect.ts";
 import { imageFiles, pdfFiles } from "./images.ts";
 import { Markdown } from "./Markdown.tsx";
 import { AGENT_MODES, type AgentMode, agentModeInfo } from "./agent-modes.ts";
@@ -446,13 +447,18 @@ export function Chat(p: ChatProps) {
     };
   }, [host]);
 
+  // The connection went in the middle of an answer: it won't go on here. What is queued stays, to copy.
+  const lost = !!useConnectionLost();
+  useEffect(() => {
+    if (lost && store.running) store.set([...store.items, { kind: "error", text: "The connection went before the answer was finished." }], false);
+  }, [lost, store]);
   // Messages queued while an answer runs (Ctrl+Enter, like Claude desktop; D0444): sent one at a time, in order, once
   // the answer ends. × takes one back out. "/" commands never wait: they run at once.
   const [queued, setQueued] = useState<string[]>([]);
   const sendingQueued = useRef(false);
   const [queueTick, setQueueTick] = useState(0);
   useEffect(() => {
-    if (running || !queued.length || sendingQueued.current) return;
+    if (lost || running || !queued.length || sendingQueued.current) return;
     const [first, ...rest] = queued;
     setQueued(rest);
     sendingQueued.current = true;
@@ -460,7 +466,7 @@ export function Chat(p: ChatProps) {
       sendingQueued.current = false;
       setQueueTick((n) => n + 1);
     });
-  }, [running, queued, queueTick]);
+  }, [running, queued, queueTick, lost]);
 
   /** A message plain code answers itself (the app's `claim`): shown with its answer, never sent to a model. */
   const tryClaim = async (t: string, scanned: boolean): Promise<boolean> => {
@@ -811,22 +817,35 @@ export function scannerTimed(times: readonly number[]): boolean {
  */
 export function ChatInput({ running, hasPending, onSend, onStop, placeholder, insert = noInsert, leading, children }: { leading?: ReactNode; running: boolean; hasPending: boolean; onSend: (t: string, how: { queue?: boolean; scanned?: boolean }) => boolean | Promise<boolean>; onStop: () => void; placeholder: string; insert?: ChatInsert | undefined; children?: ReactNode }) {
   const [text, setText] = useState("");
+  useStayWhile(!!text.trim());
   const box = useRef<HTMLTextAreaElement>(null);
   // When each printable key of this message came (from an empty box): a scanner's burst sets a unit (D0444).
   const keyTimes = useRef<number[]>([]);
   // Chips (Zhinü's "Ask about this", speech while drawing, D0165): added where the text ends, then the person types.
+  // The box has the focus before the next key can come (layout effects: the click that asked isn't over yet). It used to
+  // wait for the next drawn frame, and what was typed until then was lost, or taken as the drawing's keys (batch 46 item 1).
   const asked = useSyncExternalStore(insert.subscribe, insert.version);
-  useEffect(() => {
+  const typeNext = useRef(false);
+  useLayoutEffect(() => {
     const add = insert.take();
     if (!add) return;
+    typeNext.current = true;
     setText((t) => `${t}${t && !/\s$/.test(t) ? " " : ""}${add} `);
-    requestAnimationFrame(() => {
+  }, [asked]);
+  useLayoutEffect(() => {
+    if (!typeNext.current) return;
+    typeNext.current = false;
+    const type = () => {
       const el = box.current;
-      if (!el) return;
+      if (!el || el.ownerDocument.activeElement === el) return;
       el.focus();
       el.setSelectionRange(el.value.length, el.value.length);
-    });
-  }, [asked]);
+    };
+    const el = box.current;
+    if (el && el.ownerDocument.activeElement === el) el.setSelectionRange(el.value.length, el.value.length);
+    type();
+    requestAnimationFrame(type); // a chat behind another window's tab can take it only once it is shown
+  }, [text]);
   // The box grows with its text up to INPUT_MAX, then scrolls; the buttons stay at the bottom.
   useEffect(() => {
     const el = box.current;

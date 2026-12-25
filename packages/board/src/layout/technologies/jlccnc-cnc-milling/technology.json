@@ -1,0 +1,104 @@
+{
+  "format": "zhinu-technology",
+  "schemaVersion": 3,
+  "id": "jlccnc-cnc-milling",
+  "name": "JLCCNC CNC milling",
+  "kind": "cnc-milling",
+  "version": 1,
+  "source": "jlccnc.com's CNC design guideline and capabilities pages, read 2026-12-23 by claude-opus-5-6 for Ben (batch 44 n1); every value cites its page; unverified until a person checks it against the pages or an order.",
+  "provenance": {
+    "by": "claude-opus-5-6",
+    "origin": "joint",
+    "at": "2026-12-23T00:00:00Z",
+    "why": "Batch 44 n1, Niulang 0250: limits for the check \"Can it be made?\"; Ben asked for limits from a shop's or printer maker's own page only. The values are the agent's reading of the page, unverified"
+  },
+  "sources": [
+    {
+      "id": "A",
+      "title": "CNC Machining Design Guideline (JLCCNC Help Center)",
+      "url": "https://jlccnc.com/help/article/cnc-machining-design-guideline",
+      "checked": "2026-12-23",
+      "note": "Last updated on Aug 20, 2025."
+    },
+    {
+      "id": "B",
+      "title": "CNC Machining Capabilities",
+      "url": "https://jlccnc.com/capabilities/cnc-machining-service",
+      "checked": "2026-12-23",
+      "note": "No date on the page."
+    }
+  ],
+  "making": {
+    "unit": "mm",
+    "process": "milling",
+    "limits": [
+      {
+        "check": "corner",
+        "value": 0.5,
+        "perDepth": 0.1,
+        "flatTo": 3,
+        "level": "should",
+        "why": "A round cutter leaves a round inside corner, and a deeper corner needs a thicker cutter",
+        "cite": {
+          "source": "A",
+          "section": "Avoiding small internal corners",
+          "quote": "R=(H/10)+0.5 and D=H/5 (unit is in mm)",
+          "note": "H is the depth; R 0.5 up to 3 mm deep, as the page says. A sharp corner can still be had by spark erosion or wire cutting, at a higher cost"
+        }
+      },
+      {
+        "check": "pocket-depth",
+        "value": 5,
+        "unit": "x",
+        "level": "should",
+        "why": "The cutter has to fit the narrowest width, and a long thin cutter bends and breaks",
+        "cite": {
+          "source": "B",
+          "section": "CNC Machining Design Guidelines",
+          "quote": "Depths above 5× tool diameter may require special tooling or 5-axis machining.",
+          "note": "2 to 3 times is the page's aim. The widest cutter that fits is taken as the width itself"
+        }
+      },
+      {
+        "check": "wall",
+        "value": null,
+        "byMaterial": {
+          "metal": 0.8,
+          "plastic": 1.5
+        },
+        "level": "should",
+        "why": "A thin wall shakes and bends under the cutter",
+        "cite": {
+          "source": "A",
+          "section": "Thin walls",
+          "quote": "absolute minimum 0.5 mm",
+          "note": "Recommended 0.8 mm for metal and 1.5 mm for plastic; the absolute minimum is 0.5 and 1 mm. B gives the same recommended values"
+        }
+      },
+      {
+        "check": "hole-diameter",
+        "value": null,
+        "why": "A small drill breaks"
+      },
+      {
+        "check": "hole-depth",
+        "value": null,
+        "unit": "x",
+        "why": "A deep hole needs a long drill",
+        "note": "The page's 3 times is for threads"
+      }
+    ],
+    "gaps": [
+      {
+        "id": "hole",
+        "what": "the smallest hole and the deepest hole for its size"
+      },
+      {
+        "id": "cutter",
+        "what": "the smallest cutter",
+        "note": "The table starts at 2 mm, yet R 0.5 mm is offered: they don't agree, so a narrow slot is checked by its depth only"
+      }
+    ]
+  },
+  "proposals": []
+}

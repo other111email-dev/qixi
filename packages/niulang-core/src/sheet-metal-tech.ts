@@ -16,16 +16,13 @@
 import { z } from "zod";
 import { type Edge2, type FlatEdge, flatPieces, type SheetModel, type SheetPanel } from "./sheet-metal.ts";
 import { SHIPPED_OTHER_TECHNOLOGY_FILES } from "@zhinu/board";
+import { SmCite, SmSource } from "./tech-cite.ts";
 
 export const SHEET_METAL_KIND = "sheet-metal";
 /** The technology file format version this reads (Q0010: 3 = the folder layout and open kinds). */
 export const SHEET_METAL_TECH_SCHEMA_VERSION = 3;
 
-/** Where a value comes from: a source id (in the file's `sources`), the page's section, and a quote or note. */
-export const SmCite = z.object({ source: z.string(), section: z.string().optional(), quote: z.string().optional(), note: z.string().optional(), read: z.string().optional() });
-export type SmCite = z.infer<typeof SmCite>;
-
-export const SmSource = z.object({ id: z.string(), title: z.string(), url: z.string().optional(), checked: z.string().optional(), note: z.string().optional() });
+export { SmCite, SmSource };
 
 export const SmMaterial = z.object({ id: z.string(), name: z.string(), thicknesses: z.array(z.number().positive()).min(1), finishes: z.array(z.string()).default([]), cite: SmCite.optional() });
 export type SmMaterial = z.infer<typeof SmMaterial>;

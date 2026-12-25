@@ -6,6 +6,7 @@
 import { parentPort, workerData } from "node:worker_threads";
 import ManifoldModule from "manifold-3d/manifold.js";
 import type { MeshAct, MeshEditAnswer, MeshEditRequest, MeshEditStep, MeshFound, Triangles } from "./mesh-edit.ts";
+import { joinNear } from "./mesh-join.ts";
 
 // Only when one of these is asked for: it brings Niulang's core with it, about a second to load.
 const asked = workerData as MeshEditRequest;
@@ -65,11 +66,13 @@ function idle(from: Solid, tool: Solid, cut: boolean): boolean {
 
 /** A solid's triangles, points kept double for the output one point again. */
 function trianglesOf(m: Solid): { position: Float64Array; index: Uint32Array } {
-  const out = m.getMesh(), n = out.numProp, position = new Float64Array((out.vertProperties.length / n) * 3);
+  const out = m.getMesh(), n = out.numProp, position = new Float64Array(new SharedArrayBuffer((out.vertProperties.length / n) * 24)); // shared: the server's thread only hands it on (Niulang 0253)
   for (let i = 0; i * n < out.vertProperties.length; i++) for (let k = 0; k < 3; k++) position[3 * i + k] = out.vertProperties[i * n + k]!;
   const to = Uint32Array.from({ length: position.length / 3 }, (_, i) => i);
   for (let i = 0; i < out.mergeFromVert.length; i++) to[out.mergeFromVert[i]!] = out.mergeToVert[i]!;
-  return { position, index: Uint32Array.from(out.triVerts, (v) => to[v]!) };
+  const index = new Uint32Array(new SharedArrayBuffer(4 * out.triVerts.length));
+  for (let i = 0; i < index.length; i++) index[i] = to[out.triVerts[i]!]!;
+  return { position, index };
 }
 
 const many = (n: number, one: string, more = `${one}s`) => `${n} ${n === 1 ? one : more}`;
@@ -92,13 +95,35 @@ function mendWords(f: MeshFound): string {
 const insideWords = (f: MeshFound): string => (f.inside ? `; ${many(f.inside, "closed piece")} inside another ${f.inside === 1 ? "faces" : "face"} out and ${f.inside === 1 ? "counts" : "count"} as solid, not as a hollow` : "");
 const leftWords = (f: MeshFound): string => `${f.left.slice(0, 5).map((l) => `${l.what}, near (${l.at.join(", ")})`).join("; ")}${f.left.length + f.leftMore > 5 ? `; and ${f.left.length + f.leftMore - 5} more` : ""}`;
 
-/** Sides shorter than twice what the reader takes for one point (Niulang 0242): what lies between them would be lost when the result is read. */
+const farOf = (P: ArrayLike<number>): number => { let far = 0; for (let i = 0; i < P.length; i++) far = Math.max(far, Math.abs(P[i]!)); return far; };
+/** Sides no longer than what the reader takes for one point (Niulang 0242; a tenth more for the digits written): what lies between them would be lost when the result is read. */
 function tooShort(t: Triangles): number {
-  let far = 0, n = 0;
-  for (let i = 0; i < t.position.length; i++) far = Math.max(far, Math.abs(t.position[i]!));
-  const least = 2e-5 * far, P = t.position;
+  let n = 0;
+  const least = 1.1 * READ_AS_ONE * farOf(t.position), P = t.position;
   for (let i = 0; i < t.index.length; i++) { const a = t.index[i]!, b = t.index[i % 3 === 2 ? i - 2 : i + 1]!; if (Math.hypot(P[3 * a]! - P[3 * b]!, P[3 * a + 1]! - P[3 * b + 1]!, P[3 * a + 2]! - P[3 * b + 2]!) < least) n++; }
   return n;
+}
+/** Of the largest coordinate: the reader's `ROUNDING` (@zhinu/step mesh-regions.ts). */
+const READ_AS_ONE = 1e-5;
+/** Of the body's own size: how near points may be to be made one when it is placed, 5 µm on a 100 mm part. A choice (Niulang 0253). */
+const PLACE_JOINS = 5e-5;
+/**
+ * Placed further from the origin, points that would be read as one are made one here, and said, when that is next to nothing
+ * by the body's own size and leaves it closed, with the pieces, holes and volume it had. Real files have a few sides of 2 µm
+ * on a 100 mm part, and moving one by 3 mm was refused for them. Undefined: something would be lost.
+ */
+function joined(t: Triangles, was: Solid, volume: number): { next: Solid; points: number; within: number } | undefined {
+  const b = was.boundingBox(), scale = Math.cbrt(volume / was.volume()), within = 1.1 * READ_AS_ONE * farOf(t.position);
+  if (within > PLACE_JOINS * scale * Math.hypot(...b.max.map((x, k) => x - b.min[k]!))) return undefined;
+  const near = joinNear(Float64Array.from(t.position), () => true, within), index: number[] = [];
+  for (let i = 0; i < t.index.length; i += 3) {
+    const [x, y, z] = [near.of[t.index[i]!]!, near.of[t.index[i + 1]!]!, near.of[t.index[i + 2]!]!];
+    if (x !== y && y !== z && x !== z) index.push(x, y, z);
+  }
+  let next: Solid;
+  try { next = good(solid({ position: t.position, index }, "the mesh there")); } catch { return undefined; }
+  if (lumps(next).length !== lumps(was).length || next.genus() !== was.genus() || Math.abs(next.volume() - volume) > 1e-4 * volume) { next.delete(); return undefined; }
+  return { next, points: near.joined, within };
 }
 /** As far from the origin as a mesh may lie (the reader's own limit), mm. */
 const FAR = 1e6;
@@ -161,7 +186,11 @@ function doAct(cur: Solid, act: Exclude<MeshAct, { do: "mend" }>, tools: Triangl
     const index = was.index.slice();
     if (det < 0) for (let i = 0; i < index.length; i += 3) { const x = index[i + 1]!; index[i + 1] = index[i + 2]!; index[i + 2] = x; }
     if (position.some((x) => !(Math.abs(x) <= FAR))) throw new Error("it would lie over a kilometre from the origin, further than a mesh is kept");
-    if (tooShort({ position, index }) > tooShort(was)) throw new Error("there its smallest details would be finer than a mesh is kept that far from the origin (1 part in 100 000), and be lost. Keep it nearer to the origin");
+    if (tooShort({ position, index }) > tooShort(was)) {
+      const j = joined({ position, index }, cur, Math.abs(det) * before);
+      if (!j) throw new Error("there its smallest details would be finer than a mesh is kept that far from the origin (1 part in 100 000), and be lost. Keep it nearer to the origin");
+      return { next: j.next, note: `${many(j.points, "point")} less than ${up(j.within)} mm from another made one with it: finer than a mesh is kept that far from the origin` };
+    }
     const next = good(solid({ position, index }, "the mesh there"));
     if (Math.abs(next.volume() - Math.abs(det) * before) > 1e-3 * Math.abs(det) * before) { next.delete(); throw new Error("its shape would not come out right there: it is too small, or too far from the origin, for the digits a mesh keeps"); }
     return { next };
@@ -189,10 +218,12 @@ function run(q: MeshEditRequest): MeshEditAnswer {
   let cur: Solid | undefined = q.ops[0]?.act?.do === "mend" ? undefined : solid(q.base, "the mesh");
   const start = cur?.volume() ?? 0;
   const steps: MeshEditStep[] = [];
+  const few = (m: Solid) => { if (m.numTri() > q.maxTriangles) throw new Error(`the mesh has ${m.numTri()} triangles; the most that can be cut or joined is ${q.maxTriangles}. Make them fewer first (Fewer triangles)`); };
   for (const op of q.ops) {
     if (op.act) {
       try {
-        const before = cur?.volume();
+        const before = cur?.volume(), most = op.act.do === "mend" && !cur ? (q.mendTriangles ?? q.maxTriangles) : q.maxTriangles;
+        if (cur && op.act.do !== "thin") few(cur);
         let next: Solid, note: string | undefined;
         if (op.act.do === "mend") {
           const { mesh, found } = mendMesh(cur ? trianglesOf(cur) : q.base, op.act), did = mendWords(found);
@@ -202,7 +233,7 @@ function run(q: MeshEditRequest): MeshEditAnswer {
           if (!(next.volume() > 0)) { next.delete(); throw new Error("the mended mesh would have no inside"); }
           note = `${did}${insideWords(found)}`;
         } else ({ next, note } = doAct(cur!, op.act, op.tools, op.what));
-        if (next.numTri() > q.maxTriangles) { const n = next.numTri(); next.delete(); throw new Error(`the result would have ${n} triangles; the most is ${q.maxTriangles}`); }
+        if (next.numTri() > most) { const n = next.numTri(); next.delete(); throw new Error(`the result would have ${n} triangles; the most is ${most}`); }
         const volume = next.volume();
         steps.push({ id: op.id, volume, ...(before !== undefined ? { delta: volume - before } : {}), ...(note ? { note } : {}) });
         cur?.delete();
@@ -217,6 +248,7 @@ function run(q: MeshEditRequest): MeshEditAnswer {
     const before = cur.volume();
     let next: Solid | undefined, changes = false;
     try {
+      few(cur);
       for (const t of op.tools) {
         const tool = solid(t, op.what);
         const from = next ?? cur;

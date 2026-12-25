@@ -153,7 +153,7 @@ export interface PartModelUse {
   ref: string;
   /** The placed part's symbol uuid. */
   symbol?: string;
-  source: "entry" | "kicad-fields" | "stand-in" | "schematic" | "missing" | "disabled" | "inert";
+  source: "entry" | "kicad-fields" | "stand-in" | "schematic" | "missing" | "disabled" | "inert" | "firmware" | "verilog";
   cell?: string;
   entry?: string;
   /** The entry's knowledge base id. */
@@ -174,7 +174,7 @@ export interface PartModelUse {
 /** The run's model list in words, one line a part ("U1: ad8051 (entry agent of lib-ad8051, unverified)"). */
 export function partModelLines(list: PartModelUse[]): string[] {
   return list.map((u) => {
-    const what = u.source === "entry" ? `entry ${u.entry ?? "?"}${u.cell ? ` of ${u.cell}` : ""}${u.level ? `, ${u.level}` : ""}${u.verification ? `, ${u.verification}` : ""}` : u.source === "kicad-fields" ? `KiCad fields: ${u.model ?? ""}` : u.source === "stand-in" ? `stand-in ${u.model ?? ""}` : u.source;
+    const what = u.source === "entry" ? `entry ${u.entry ?? "?"}${u.cell ? ` of ${u.cell}` : ""}${u.level ? `, ${u.level}` : ""}${u.verification ? `, ${u.verification}` : ""}` : u.source === "kicad-fields" ? `KiCad fields: ${u.model ?? ""}` : u.source === "stand-in" ? `stand-in ${u.model ?? ""}` : u.source === "firmware" || u.source === "verilog" ? `${u.source === "verilog" ? "Verilog" : "firmware"} ${u.model ?? ""}` : u.source;
     return `${u.ref}: ${what}${u.fallback ? " (fallback)" : ""}${u.why ? `: ${u.why}` : ""}`;
   });
 }

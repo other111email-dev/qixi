@@ -8,6 +8,7 @@
 import { existsSync } from "node:fs";
 import { expect, type Page, test } from "@playwright/test";
 import { runCommand } from "./open-window.ts";
+import { andDrawn, viewStill } from "./view-settled.ts";
 import { type Actor, connectSession, type Prefs, type Project, type SessionClient } from "@zhinu/core";
 
 const RPC = `ws://localhost:${process.env["ZHINU_E2E_PORT"] ?? 5190}/rpc`;
@@ -85,6 +86,8 @@ test("a drawn symbol with a pin in the middle and one outside: schematic behind 
   await expect(page.getByText("Zhinu_Datasheet:Blk")).toBeVisible({ timeout: 30_000 });
   await expect(page.getByText("✓ Every pin is placed")).toBeVisible();
   await page.getByRole("button", { name: "Keep and place" }).click();
+  await expect(page.locator(".hint", { hasText: "Placing" })).toBeVisible(); // kept on the server first, then in hand
+  await viewStill(page);
   const origin = await toPage(page, { x: 101.6, y: 76.2 });
   await page.mouse.move(origin.x, origin.y);
   await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
@@ -108,12 +111,12 @@ test("a drawn symbol with a pin in the middle and one outside: schematic behind 
 
   // Wire both pins on the parent; a resistor on each label inside.
   const R = await c.call("library.get", { libId: "Device:R" });
-  await c.call("dispatch", { commands: [
+  await andDrawn(page, () => c.call("dispatch", { commands: [
     { type: "wire.add", args: { sheet: root, a: { x: 101.6, y: 76.2 }, b: { x: 101.6, y: 91.44 } } },
     { type: "symbol.place", args: { sheet: root, libSymbol: R.symbol, kicad: R.kicad, at: { x: 101.6, y: 95.25 }, reference: "R1" } },
     { type: "wire.add", args: { sheet: root, a: { x: 114.3, y: 73.66 }, b: { x: 127, y: 73.66 } } },
     { type: "symbol.place", args: { sheet: root, libSymbol: R.symbol, kicad: R.kicad, at: { x: 127, y: 77.47 }, reference: "R2" } },
-  ] as never });
+  ] as never })); // drawn and fitted again before the double click below aims at it
   const child = (await state(c)).sheets["U1.kicad_sch"]!;
   const lab = (t: string) => child.labels.find((l) => l.text === t)!.at;
   await c.call("dispatch", { commands: [
@@ -131,6 +134,7 @@ test("a drawn symbol with a pin in the middle and one outside: schematic behind 
   // Double-click it: descend into its schematic; back up with Alt+Backspace.
   const schematic = page.locator(".schematic").first();
   const rootPath = `/${p0.sheets[root]!.uuid}`, path = `${rootPath}/${x.uuid}`;
+  await viewStill(page);
   const inBody = await toPage(page, { x: 98.5, y: 79 }); // the view fits again as parts are added
   await page.mouse.dblclick(inBody.x, inBody.y);
   await expect(schematic).toHaveAttribute("data-path", path);

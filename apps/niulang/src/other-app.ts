@@ -15,6 +15,11 @@ export function zhinuIdOf(folders: readonly string[], designs: readonly { id: st
   return designs.find((d) => (d.folders ?? []).some((f) => mine.has(cellFolder(f))))?.id;
 }
 
+/** The other way: Niulang's id of the cell living in `folders`, from its items.list. */
+export function niulangIdIn(items: readonly { id: string; folders?: string[] }[], folders: readonly string[]): string | undefined {
+  return zhinuIdOf(folders, items);
+}
+
 /** The Zhinü address of a cell: a library cell's Library view, or a design. */
 export function zhinuUrl(cell: { dir: string }, design: string | undefined): string | undefined {
   const lib = /^libraries\/([^/]+)\/([^/]+)/.exec(cell.dir);

@@ -12,6 +12,14 @@
     "test": "vitest run"
   },
   "dependencies": {
+    "@codemirror/commands": "^6.11.2",
+    "@codemirror/lang-cpp": "^6.0.3",
+    "@codemirror/lang-json": "^6.0.2",
+    "@codemirror/language": "^6.13.1",
+    "@codemirror/search": "^6.7.3",
+    "@codemirror/state": "^6.7.6",
+    "@codemirror/view": "^6.44.3",
+    "@lezer/highlight": "^1.2.5",
     "@qixi/step": "workspace:*",
     "@qixi/ui": "workspace:*",
     "@qixi/workbench": "workspace:*",
@@ -42,7 +50,7 @@
     "@types/three": "0.186.0",
     "@vitejs/plugin-react": "^6.1.2",
     "@zhinu/server": "workspace:*",
-    "vite": "^8.3.5",
+    "vite": "^8.3.8",
     "vite-plugin-pwa": "2.0.0",
     "vitest": "^5.0.5"
   }

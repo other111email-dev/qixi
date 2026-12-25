@@ -21,7 +21,7 @@
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { basename, dirname, join, relative } from "node:path";
 import {
-  type Cell, checkLayoutHeader, ensureLayoutIds, footprintLibId, layoutHash, sameFootprint, fillZones, headerHasLayout, LAYOUT_JSONL, LAYOUT_TECHNOLOGY_JSON, type Layout, type LayoutHeader, layoutFromLines, layoutToLines, migrateLayout, namedCells, resolveRules, type Technology, timeIdBase, zoneFillKey, zonesWithoutFill,
+  type Cell, checkLayoutHeader, ensureLayoutIds, footprintLibId, layoutHash, sameFootprint, fillZones, pourFailedText, headerHasLayout, LAYOUT_JSONL, LAYOUT_TECHNOLOGY_JSON, type Layout, type LayoutHeader, layoutFromLines, layoutToLines, migrateLayout, namedCells, resolveRules, type Technology, timeIdBase, zoneFillKey, zonesWithoutFill,
 } from "@zhinu/board";
 import { CHAT_LAYOUT_PROPOSALS_DIR, KB_CONFIG_PATH, readHistory, type HistoryEntry } from "@zhinu/kb";
 import { relKey, appendHistoryFile, cellIdentity, findCellByRef, readJsonlFile, setLayoutFootprintSource, writeJsonlFile } from "@zhinu/kb-host";
@@ -193,6 +193,8 @@ export interface LayoutViewRead {
   file?: string;
   /** Sub-cells found nowhere (drawn as empty cells), zones refilled. */
   notes: string[];
+  /** In words, the pours without a kept fill that couldn't be filled either: they are without copper in `db`. */
+  unfilled?: string[];
 }
 
 /**
@@ -244,18 +246,25 @@ export function readLayoutView(viewDir: string, opts: { source?: CellSource; ref
     else standIns.delete(viewDir);
     let db = layoutFromLines(header, objects, { technology: technology as Technology, ...(technologies?.length ? { technologies } : {}), cells: [...cells.values()], fills });
     const stale = zonesWithoutFill(objects, fills);
+    let unfilled: string[] = [];
     if (stale.length && opts.refill !== false) {
       try {
         const top = db.cells.find((c) => c.name === db.top)!;
         const idx = (top.zones ?? []).map((z, i) => (stale.includes(z.id ?? "") ? i : -1)).filter((i) => i >= 0);
-        db = fillZones(db, resolveRules(db), { zones: idx }).db;
-        notes.push(`refilled ${stale.length} zone${stale.length === 1 ? "" : "s"} (no fill in derived/ or the zone changed)`);
-        writeCaches(viewDir, fillsOf(db), [...cells.values()]);
+        const r = fillZones(db, resolveRules(db), { zones: idx }), done = stale.length - r.failed.length;
+        db = r.db;
+        if (done) notes.push(`refilled ${done} zone${done === 1 ? "" : "s"} (no fill in derived/ or the zone changed)`);
+        notes.push(...r.failed.map(pourFailedText));
+        unfilled = r.failed.map(pourFailedText);
+        // A zone that couldn't be filled isn't kept as one without copper: the next reading tries again.
+        const failed = new Set(r.failed.map((f) => zoneFillKey(topZones(db)[f.index]!)));
+        couldntFill.set(viewDir, failed);
+        writeCaches(viewDir, withoutFailed(viewDir, fillsOf(db)), [...cells.values()]);
       } catch (e) {
         notes.push(`couldn't refill the zones: ${(e as Error).message}`);
       }
     } else if (fresh) writeCaches(viewDir, fillsOf(db), [...cells.values()]);
-    return { db, header, from: "jsonl", file: LAYOUT_JSONL, notes };
+    return { db, header, from: "jsonl", file: LAYOUT_JSONL, notes, ...(unfilled.length ? { unfilled } : {}) };
   }
   const legacy = join(viewDir, LEGACY_LAYOUT_JSON);
   // The old file: ids as the migration gives them (each object's place in its list), so its order survives the first save.
@@ -269,6 +278,8 @@ export function readLayoutPath(path: string, footprint?: (libId: string) => stri
   if (view) {
     const r = readLayoutView(view, { source: defaultCellSource(view, footprint) });
     if (!r.db) throw new Error(`${path} holds no layout yet`);
+    // What reads a file this way makes files for a fab from it: not with a pour's copper missing.
+    if (r.unfilled) throw new Error(`${path} can't be used as it is, a pour's copper would be missing. ${r.unfilled.join(" ")}`);
     return r.db;
   }
   return migrateLayout(JSON.parse(readFileSync(path, "utf8")));
@@ -277,10 +288,11 @@ export function readLayoutPath(path: string, footprint?: (libId: string) => stri
 // ---------------------------------------------------------------------------------------------------------------------
 // Write.
 
+const topZones = (db: Layout) => db.cells.find((c) => c.name === db.top)?.zones ?? [];
+
 /** Each zone's fill by its cache key (the zone's id and a hash of its definition). */
 function fillsOf(db: Layout): Record<string, NonNullable<Cell["zones"]>[number]["fills"]> {
-  const top = db.cells.find((c) => c.name === db.top);
-  return Object.fromEntries((top?.zones ?? []).filter((z) => z.id).map((z) => [zoneFillKey(z), z.fills]));
+  return Object.fromEntries(topZones(db).filter((z) => z.id).map((z) => [zoneFillKey(z), z.fills]));
 }
 
 /** The caches in `derived/`: the fills, and the sub-cells kept out of the file (a library gives them back). */
@@ -291,6 +303,13 @@ function writeCaches(viewDir: string, fills: Record<string, unknown>, subcells: 
 
 /** Per layout view, the sub-cells read as empty stand-ins (found nowhere): never written into the file as if real. */
 const standIns = new Map<string, Set<string>>();
+
+/** Per layout view, the fill keys of the zones that couldn't be filled when it was read: without copper they aren't kept as filled. */
+const couldntFill = new Map<string, Set<string>>();
+const withoutFailed = <T extends readonly unknown[]>(viewDir: string, fills: Record<string, T>): Record<string, T> => {
+  const failed = couldntFill.get(viewDir);
+  return failed?.size ? Object.fromEntries(Object.entries(fills).filter(([k, f]) => f.length || !failed.has(k))) : fills;
+};
 
 /** Library comparisons already made (a save compares each footprint once per content, not once per save). */
 const libraryVerdicts = new Map<string, boolean>();
@@ -333,7 +352,7 @@ export function writeLayoutView(viewDir: string, db: Layout, opts: { source?: Ce
   const tech = parts.technologies?.length ? { ...parts.technology, technologies: parts.technologies } : parts.technology;
   writeAtomic(join(viewDir, LAYOUT_TECHNOLOGY_JSON), stableJson(tech));
   writeJsonlFile(join(viewDir, LAYOUT_JSONL), { header: parts.header, objects: parts.objects });
-  writeCaches(viewDir, parts.fills, parts.subcells);
+  writeCaches(viewDir, withoutFailed(viewDir, parts.fills), parts.subcells);
   retireLegacy(viewDir);
   return withIds;
 }

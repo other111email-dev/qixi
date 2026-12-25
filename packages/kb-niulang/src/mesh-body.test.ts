@@ -158,7 +158,7 @@ describe("a mesh as a body, through the session", () => {
     const b = await join_(url, ben);
     const m = await b.call("niulang.mass.get", { item: "base", density: 1 });
     expect(m.volume).toBeCloseTo(PLATE_MM3, 1);
-    expect(m.centre.map((x) => +x.toFixed(3) + 0)).toEqual([0, 0, 3]);
+    expect(m.centre!.map((x) => +x.toFixed(3) + 0)).toEqual([0, 0, 3]);
     const out = await b.call("niulang.export.mesh", { item: "base", format: "stl" });
     const back = readStl(new Uint8Array(readFileSync(join(dir, out.file))));
     expect(meshVolume(back)).toBeCloseTo(PLATE_MM3, 1);

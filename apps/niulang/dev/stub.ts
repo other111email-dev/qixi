@@ -154,6 +154,7 @@ export function stubHandlers(root: string): Handlers {
     "route.length": noMates,
     "route.lengthDecide": noMates,
     "route.drive": noMates,
+    "engine.get": async () => ({}),
     "route.cables": noMates,
     "mate.hit": noMates,
     "mate.propose": noMates,
@@ -176,6 +177,7 @@ export function stubHandlers(root: string): Handlers {
     // The review lens (Niulang D0192) reads the engine's body history: not in the stub.
     "review.last": noEngine,
     "review.before": noEngine,
+    "walkthrough.get": noMates, "walkthrough.set": noMates, "walkthrough.play": noMates, // walkthroughs (Niulang 0260)
     explode: noMates, // exploded views (Niulang D0172): the session's niulang add-on
     // Nor measurements (Niulang D0101, D0102): measured and kept by the session's niulang add-on.
     measure: noMates,
@@ -192,9 +194,10 @@ export function stubHandlers(root: string): Handlers {
     "colour.set": noMates,
     "tolerance.get": noMates,
     "tolerance.set": noMates,
-    "mass.get": noEngine,
+    "mass.get": noEngine, "make.get": noEngine, "make.check": noEngine, "motion.get": noEngine, "motion.frames": noEngine, "motion.set": noEngine, "motion.run": noEngine, "motion.stop": noEngine, "strength.get": noEngine, "strength.field": noEngine, "strength.set": noEngine, "strength.run": noEngine, "strength.stop": noEngine, "vibration.get": noEngine, "vibration.field": noEngine, "vibration.set": noEngine, "vibration.run": noEngine, "heat.get": noEngine, "heat.field": noEngine, "heat.set": noEngine, "heat.run": noEngine,
     "export.mesh": noEngine,
     "export.dxf": noEngine,
+    "export.parts": noEngine,
     // Nor drawings of parts (batch 20 item E, Niulang D0174): made from the engine's hidden-line views.
     "drawing.create": noEngine,
     "drawing.get": noEngine,

@@ -6,11 +6,12 @@
 import { whiteboardItem } from "./stores.ts";
 import { useEffect, useMemo, useRef, useState, useContext } from "react";
 import { type BodyTreeView, type Interface, type NamedRef } from "@niulang/core";
-import { CameraCapture, Chat, isOwner, OwnersChat, typingIn, Explorer, type FileEntry, KB_ROOT_NAME, kbRootDetail, type InkStore, Markdown, MicButton, PanelInkTarget, type SlashCommand, touchScreen, useTalkKey, useVoice, useWebcam, Whiteboard, type WhiteboardStore, beginTalk, createTalkInsert, deliverRelease, finishTalk, talkAutoSend } from "@qixi/workbench";
+import { CameraCapture, Chat, isOwner, lazyPanel, OwnersChat, typingIn, Explorer, type FileEntry, KB_ROOT_NAME, kbRootDetail, type InkStore, Markdown, MicButton, PanelInkTarget, type SlashCommand, touchScreen, useTalkKey, useVoice, useWebcam, Whiteboard, type WhiteboardStore, beginTalk, createTalkInsert, deliverRelease, finishTalk, talkAutoSend } from "@qixi/workbench";
 import { type ChatConfig, type ChatStatus, isJsonlFile, jsonlToMarkdown, type SessionClient, showCombo, type VoiceStatus, type SpokenWord } from "@zhinu/core";
 import { useKeymap } from "./keys.tsx";
 import { chatStore, niulangChatHost, niulangCommands, niulangChatInk } from "./chat.ts";
 import { cornerClick, cornerLabel } from "./corners.tsx";
+import { strengthHighlights, useStrength } from "./strength-open.tsx";
 import { exactHighlights, useExactForm } from "./exact-form.tsx";
 import { ToleranceLabel } from "./tolerance-form.tsx";
 import { DimLabels, MeasureCard, MeasurementsGroup, selectDimension, toolClick, ViewTools } from "./tools.tsx";
@@ -26,7 +27,7 @@ import { NiulangSettingsCtx } from "./settings.tsx";
 import { newPartWaiting, PadForm } from "./pad-form.tsx";
 import { DriveRow } from "./drive-panel.tsx";
 import { refitRoutes, RoutesRow } from "./route-panel.tsx";
-import { SketchList } from "./sketcher.tsx";
+import { SketchList } from "./sketch-open.tsx";
 import { NEW_PART_EVENT } from "./item-sections.ts";
 import { itemOfPath, type ItemRow, NiulangCtx, SlotsCtx, useNiulang } from "./state.tsx";
 import { isNarrow, isOneEntry, paneOpen } from "./pane-state.ts";
@@ -37,6 +38,9 @@ import { ROW_ICON } from "./icons.tsx";
 import { ViewInk } from "./view-ink-layer.tsx";
 import { camTick, type CamTick, useCamTick, useValue } from "./view-stores.ts";
 import { type Highlight, type MarkerSpec, Viewer, type ViewerCamera } from "./viewer.ts";
+import { makeHighlights } from "./make-open.ts";
+// The breadboard and its run on the 3D view (Niulang 0257): loads when a window first shows one.
+const BreadboardLayer = lazyPanel(() => import("./wired/BreadboardLayer.tsx"), "BreadboardLayer");
 
 /** The open item's kind, as the Items panel's heading. */
 const KIND_ONE: Record<ItemRow["cellKind"], string> = { assembly: "Assembly", system: "System", board: "Board", mechanical: "Part", cable: "Cable", software: "Software" };
@@ -187,9 +191,11 @@ function KeepAll() {
 function itemStatus(s: ReturnType<typeof useNiulang>, sketches: SketchRow[]): string[] {
   const out: string[] = [];
   const v = s.viewer.current;
+  // Named as several faces from the start (the triangles making exact kept, Niulang 0256): nothing split it.
+  const several = new Set(Object.values(s.trees).flatMap((t) => t.features).flatMap(({ feature: f }) => (f.feature === "imported" ? Object.entries(f.names ?? {}).filter(([, x]) => x.length > 1).map(([id]) => id) : [])));
   for (const { ref, body } of s.refs) {
     const n = v?.facesOfRefOn(body.key, ref.id).length ?? 0;
-    if (n > 1 && (ref.about ?? []).some((a) => typeof a.subject === "string" && a.subject.startsWith("feature:"))) out.push(`${ref.name} split into ${n}`);
+    if (n > 1 && !several.has(ref.id) && (ref.about ?? []).some((a) => typeof a.subject === "string" && a.subject.startsWith("feature:"))) out.push(`${ref.name} split into ${n}`);
   }
   const lost = s.refs.filter((r) => r.ref.lost).length;
   if (lost) out.push(`${lost} name${lost === 1 ? "" : "s"} lost`);
@@ -360,10 +366,11 @@ export function ViewPanel({ ink, searchFirst }: { ink: InkStore; searchFirst?: n
     setWidth(el.clientWidth);
     return () => ro.disconnect();
   }, []);
-  const { model, bodies, holes, viewer } = s;
+  const { model, bodies, holes, viewer, breadboard: bench } = s;
   // The review lens (Niulang D0192–D0194): what the agent just did, read when the item opens or changes.
   const lens = useReviewLens();
   const exactForm = useExactForm();
+  const strength = useStrength();
   const hover = useValue(s.hover);
   const host = useRef<HTMLDivElement>(null);
   const [no3d, setNo3d] = useState(false);
@@ -418,10 +425,12 @@ export function ViewPanel({ ink, searchFirst }: { ink: InkStore; searchFirst?: n
     if (!v) return;
     // Nothing (yet) of the open item: an empty view, never the previous item's bodies (Niulang D0053).
     if (!model) { void v.show([], [], { plates: [] }); return; }
+    // The breadboard is drawn by its own layer; the cell's 3D is fitted afresh when it comes back.
+    if (bench) { firstModel.current = undefined; void v.show([], [], { keepCamera: true, plates: [] }).then(() => { firstDrawn(); }, () => firstDrawn()); return; }
     const keep = firstModel.current === model.id;
     firstModel.current = model.id;
     v.show(bodies, holes, { keepCamera: keep, plates: s.plates }).then(() => s.setLoaded((n) => n + 1), (e: unknown) => { firstDrawn(); s.fail(e); });
-  }, [bodies, holes, s.plates, model, built]);
+  }, [bodies, holes, s.plates, model, built, bench]);
   // Drawn and shown (after the render that says so): the side panels' calls held while the item opened go now (batch 41
   // v1, calls.ts). A failed drawing lets them go above.
   useEffect(() => { if (s.loaded > 0) firstDrawn(); }, [s.loaded]);
@@ -481,11 +490,13 @@ export function ViewPanel({ ink, searchFirst }: { ink: InkStore; searchFirst?: n
     // The review lens (Niulang D0192, D0193): the agent's new and changed faces; an agent's clashing parts.
     hl.push(...lensHighlights(v, s));
     hl.push(...exactHighlights(exactForm)); // make exact: what isn't recognised (Niulang 0248)
+    hl.push(...makeHighlights(s)); // Can it be made? (Niulang 0250)
+    hl.push(...strengthHighlights(strength, v)); // what holds the part (Niulang 0251)
     if (picked) hl.push({ ...picked, tone: "picked" });
     if (hover?.hit.kind === "face") hl.push({ body: hover.hit.body, faces: [hover.hit.face], tone: "hover" });
     if (hover?.hit.kind === "hole") holeTones.set(hover.hit.hole.key, "hover");
     v.paint(hl, holeTones, markers);
-  }, [hover, s.picked, s.focusRef, s.across, s.fit, s.finding, holes, model, s.loaded, s.dark, s.lit, lens, exactForm]);
+  }, [hover, s.picked, s.focusRef, s.across, s.fit, s.finding, s.make, s.makeOnly, holes, model, s.loaded, s.dark, s.lit, lens, exactForm, strength]);
 
   // One way of clicking (Niulang D0127, superseding D0104's Look / Pick faces modes; Ben, 2026-11-28: "what are look
   // and pick faces buttons L and P? seems unnecessary?"): a click selects what it hits and opens its card (D0109,
@@ -493,7 +504,7 @@ export function ViewPanel({ ink, searchFirst }: { ink: InkStore; searchFirst?: n
   // B, C) act on the selection, in a part or an assembly. A named face in an assembly also asks what's on its other
   // side (Look's one job), shown in its card. A tool that's on (Measure, Fillet, Chamfer) takes the click first.
   const onClick: NonNullable<Viewer["onClick"]> = (hit, shift, at) => {
-    if (toolClick(s, hit)) return;
+    if (bench || toolClick(s, hit)) return;
     if (!hit) {
       if (!shift) { s.setPicked(undefined); s.setCorners([]); s.setAcross(undefined); s.setFocusRef(undefined); s.setFeature(undefined); }
       s.setCard(s.card?.kind === "item" ? undefined : { kind: "item" });
@@ -514,6 +525,13 @@ export function ViewPanel({ ink, searchFirst }: { ink: InkStore; searchFirst?: n
     s.setCard({ kind: "face", body: hit.body, face: hit.face, ...at });
   };
   clickRef.current = onClick;
+  // A form that takes picks from the view (Fillet's radius, Pad's length…: `data-picks`) keeps its box while you click or
+  // turn the part: the browser took the focus on the press, so "click an edge, type 2, Enter" typed into nothing
+  // (batch 44 fx1). Typing elsewhere (the chat, Section's box, which applies when left) is still left by a click here.
+  const keepTyping = (e: React.MouseEvent<HTMLElement>) => {
+    const t = e.target as HTMLElement;
+    if (t.tagName === "CANVAS" && t.ownerDocument.activeElement?.closest("[data-picks]")) e.preventDefault();
+  };
 
   return (
     <div className="nl-view-win" ref={win3d} data-testid="view-window" data-slot={s.slot.index} data-cell={s.selected ?? ""} data-front={s.slot.front}>
@@ -521,9 +539,9 @@ export function ViewPanel({ ink, searchFirst }: { ink: InkStore; searchFirst?: n
     <CellRow searchFirst={searchFirst} />
     <section className="nl-view with-pane">
       {/* The cell's features, a slim pane on the view's left (batch 25 L9, Niulang 0218); folds by itself when narrow (d5b) or for a one-entry cell (d6). */}
-      <FeaturePane width={width} />
+      {!bench && <FeaturePane width={width} />}
       {/* See through, Fit view: in the key strip under the view (Niulang D0104); here only which bodies show. */}
-      {bodies.length > 1 && (
+      {!bench && bodies.length > 1 && (
         <div className="nl-tools" aria-label="Bodies shown">
           {bodies.map((b) => (
             <button key={b.key} type="button" className={`chip${s.hidden.includes(b.key) ? "" : " on"}`} onClick={() => s.setHidden((h) => (h.includes(b.key) ? h.filter((x) => x !== b.key) : [...h, b.key]))} title="Show or hide">
@@ -532,7 +550,7 @@ export function ViewPanel({ ink, searchFirst }: { ink: InkStore; searchFirst?: n
           ))}
         </div>
       )}
-      <div className="nl-canvas" ref={host} data-testid="viewer" data-loaded={s.loaded}>
+      <div className="nl-canvas" ref={host} data-testid="viewer" data-loaded={s.loaded} onMouseDown={keepTyping}>
         {hover && (
           <div className="lod-tip" style={{ left: hover.x + 14, top: hover.y + 10 }} data-testid="hover-tip">
             {hover.hit.kind === "hole" ? `${hover.hit.hole.ref} · hole ⌀${hover.hit.hole.diameter} mm`
@@ -544,21 +562,22 @@ export function ViewPanel({ ink, searchFirst }: { ink: InkStore; searchFirst?: n
           </div>
         )}
         {!no3d && openNote(s) && <div className="panel-empty" role="status" data-testid="view-note">{openNote(s)}</div>}
-        {!no3d && model && model.id === s.selected && !bodies.length && !s.plates.length && (
+        {!no3d && model && model.id === s.selected && !bench && !bodies.length && !s.plates.length && (
           <div className="panel-empty" role="status" data-testid="view-note">{model.title} has no body yet: pad a sketch (Pad a sketch… in the features on the left), or ask the chat.</div>
         )}
         {no3d && <div className="panel-empty">The 3D view needs WebGL, which this browser has turned off. The lists beside it still work.</div>}
         {model && <FollowCam tick={tick}>{(cam) => <ViewInk ink={ink} host={host} cam={cam} />}</FollowCam>}
-        {model?.kind === "assembly" && <MateLayer host={host} />}
-        {model?.kind === "item" && <DrawModelLayer ink={ink} host={host} />}
-        {model && <FollowCam tick={tick}>{(cam) => <><DimLabels cam={cam} /><ToleranceLabel cam={cam} /></>}</FollowCam>}
+        {!bench && model?.kind === "assembly" && <MateLayer host={host} />}
+        {!bench && model?.kind === "item" && <DrawModelLayer ink={ink} host={host} />}
+        {!bench && model && <FollowCam tick={tick}>{(cam) => <><DimLabels cam={cam} /><ToleranceLabel cam={cam} /></>}</FollowCam>}
         {!no3d && <ViewCubeControls viewer={viewer} hot={cubeHot} />}
         {/* A tool belongs to the 3D window in front (batch 26 N3): its card shows there only. */}
-        {s.slot.front && <MeasureCard host={host} />}
-        <ViewProblem />
-        <ViewCards host={host} />
+        {!bench && s.slot.front && <MeasureCard host={host} />}
+        {!bench && <ViewProblem />}
+        {!bench && <ViewCards host={host} />}
         {faceMenu && <FaceColourMenu menu={faceMenu} onClose={() => setFaceMenu(undefined)} />}
       </div>
+      {bench ? !no3d && <BreadboardLayer host={host} built={built} width={width} /> : <>
       {/* The Drive row sits just above the key strip (Niulang D0089, D0104). */}
       <DriveRow />
       {/* Cables (Qixi Q0025, batch 33 n2): routes, their length and its proposal, the drive sweep. */}
@@ -568,6 +587,7 @@ export function ViewPanel({ ink, searchFirst }: { ink: InkStore; searchFirst?: n
       {s.slot.front && <ParamsTable />}
       {s.slot.front && <SectionRow />}
       <ViewTools />
+      </>}
     </section>
     </div>
   );

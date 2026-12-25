@@ -17,7 +17,7 @@
  */
 import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import type { FitFinding, NamedRef } from "@niulang/core";
-import { typingIn } from "@qixi/workbench";
+import { lazyPanel, typingIn } from "@qixi/workbench";
 import { chatStore } from "./chat.ts";
 import { edgeWords, faceWords } from "./card-words.ts";
 import { FeatureDetails } from "./features-panel.tsx";
@@ -33,6 +33,13 @@ import { MassLine } from "./outputs-ui.tsx";
 import { type Card, useNiulang } from "./state.tsx";
 import { typeNameOf } from "./type-names.ts";
 import { ColourRow } from "./colour-ui.tsx";
+import { pickedFinding } from "./make-open.ts";
+import { StrengthLink, useStrength } from "./strength-open.tsx";
+import { useWalk, WalkthroughLink } from "./walkthrough-open.tsx";
+import { MotionLink, useMotion } from "./motion-open.tsx";
+
+/** Its code loads when a part's card first shows it. */
+const MakeSection = lazyPanel(() => import("./make-panel.tsx"), "MakeSection", null);
 
 type S = ReturnType<typeof useNiulang>;
 const LEVEL_ICON: Record<FitFinding["level"], string> = { ok: "✓", warn: "!", fail: "✕" };
@@ -129,9 +136,21 @@ export function ViewCards({ host }: { host: React.RefObject<HTMLDivElement | nul
   const { card } = s;
   const live = useRef(s);
   live.current = s;
+  // While a strength simulation is set up or shown, a click picks what it holds or loads (Niulang 0251). As with a form
+  // waiting for a click (below), the cards step aside: the one that was open, back when it closes, and those a click in
+  // the view would open. A card asked for meanwhile (the part's name, a feature in Items) shows.
+  const strength = !!useStrength(), motion = !!useMotion(), walking = !!useWalk(); // Motion and a walkthrough too: their rows and the moving parts need the room
+  const simulating = strength || motion || walking;
+  const was = useRef<{ on: boolean; card?: Card; feature?: string }>({ on: false });
+  if (simulating !== was.current.on) was.current = simulating ? { on: true, card, feature: s.feature } : { on: false };
+  const picking = card?.kind === "face" || card?.kind === "edge" || card?.kind === "corner" || card?.kind === "hole";
+  const aside = simulating && (card ? (strength && picking) || card === was.current.card : s.feature === was.current.feature);
+  const asideNow = useRef(aside);
+  asideNow.current = aside;
   useEffect(() => {
     const on = (e: KeyboardEvent) => {
-      if (e.key !== "Escape" || typingIn(e.target) || toolState().tool) return;
+      // Esc that closed the strength simulation leaves the card it brings back.
+      if (e.key !== "Escape" || e.defaultPrevented || asideNow.current || typingIn(e.target) || toolState().tool) return;
       const x = live.current;
       if (x.card) { x.setCard(undefined); return; }
       if (x.feature) x.setFeature(undefined);
@@ -144,7 +163,7 @@ export function ViewCards({ host }: { host: React.RefObject<HTMLDivElement | nul
   useEffect(() => { if (drafting && !live.current.card) live.current.setCard({ kind: "item" }); }, [drafting]);
   // A form waiting for a click in the view (its mirror plane or axis, Niulang 0240): the card steps aside, and is back after.
   const form = useFeatureForms().form;
-  if (!s.model || (form && pickWanted({ form }))) return null;
+  if (!s.model || aside || (form && pickWanted({ form }))) return null;
   const close = () => s.setCard(undefined);
   const el = host.current;
   if (card?.kind === "face") return <FaceCard key={`${card.body}/${card.face}`} c={card} host={el} onClose={close} />;
@@ -392,6 +411,7 @@ export function ItemCard({ host, onClose }: { host: HTMLElement | null; onClose(
   const s = useNiulang();
   useLens();
   const { model, fit, finding, proposals, holes, refs, call, run } = s;
+  const strengthOpen = !!useStrength();
   const nFeatures = Object.values(s.trees).reduce((n, t) => n + t.features.length, 0);
   const refName = (id: string) => refs.find((r) => r.ref.id === id)?.ref.name ?? id;
   const kindLine = useMemo(() => {
@@ -401,11 +421,14 @@ export function ItemCard({ host, onClose }: { host: HTMLElement | null; onClose(
     return `${kind === "board" ? "board" : "part"} · ${nFeatures} feature${nFeatures === 1 ? "" : "s"}`;
   }, [model, nFeatures, s.mate.mates, s.items]);
   if (!model) return null;
+  // One finding of "Can it be made?" picked: only that one stays on the card, so its face can be seen.
+  const one = !strengthOpen && !!pickedFinding(s);
   return (
     <CardShell testid="item-card" type={kindLine} host={host} onClose={onClose} title={<span data-testid="details-item">{model.title}</span>}
-      status={problems(s)}
-      knowledge={wikiOpener(s)}
-      ask={{ label: `Ask about ${model.title}`, run: () => void askInChat(s, model.title, [kindLine, ...problems(s), ...(fit ? fit.findings.map((f) => f.text) : [])]) }}>
+      status={one ? [] : problems(s)}
+      knowledge={one ? undefined : wikiOpener(s)}
+      ask={one ? undefined : { label: `Ask about ${model.title}`, run: () => void askInChat(s, model.title, [kindLine, ...problems(s), ...(fit ? fit.findings.map((f) => f.text) : [])]) }}>
+      {!one && <>
       <MassLine />
       {/* Each body's Colour row (Niulang D0227): under its features' and faces' own colours, over the part's. */}
       {model.kind === "item" && s.bodies.filter((b) => b.kind === "mechanical").map((b, _i, all) => (
@@ -433,6 +456,12 @@ export function ItemCard({ host, onClose }: { host: HTMLElement | null; onClose(
       <DrawSection />
       <MatesSection />
       <ClashSection />
+      </>}
+      {/* Not while a strength run is set up: the card would cover the faces to click. */}
+      {!strengthOpen && <MakeSection />}
+      {!one && <StrengthLink />}
+      {!one && <WalkthroughLink />}
+      {!one && <MotionLink />}
       {model.kind === "assembly" && (
         <section data-testid="interfaces">
           <h3>Interfaces <button type="button" className="link" onClick={() => void run("Proposing…", async () => s.setProposals(await call("interface.propose", { assembly: model.id })))}>Propose</button></h3>

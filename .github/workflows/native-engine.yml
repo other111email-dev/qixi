@@ -2,12 +2,13 @@
 # with the WebAssembly engine, and packed as one folder (native/package.sh). Ben, 2026-12-23: "please start linux arm occt
 # build on github" (for a Qixi server on an Arm machine). The x86-64 one is built by setup.yml with the Linux Setup.
 #
-# Started by hand (Actions → Native engine → Run workflow). Leaves the artifact niulang-engine-linux-arm64; no release is
+# Started by hand (Actions → Native engine → Run workflow) or by arm.yml, which then tries it on Ubuntu 22.04. Leaves the artifact niulang-engine-linux-arm64; no release is
 # touched. OCCT is compiled once and cached like setup.yml's; the key is the files that decide what is built.
 name: Native engine
 
 on:
   workflow_dispatch:
+  workflow_call:
 
 permissions:
   contents: read
@@ -58,7 +59,11 @@ jobs:
           d="$RUNNER_TEMP/pack/niulang-engine-linux-arm64"
           mkdir -p "$RUNNER_TEMP/pack"
           packages/niulang-engine/native/package.sh "$d" --no-build
-          cp LICENSE THIRD-PARTY-NOTICES.md "$d/"
+          # OCCT's LGPL and GCC's runtime licence ask for their texts with the files. The notices are at the top of the
+          # release repo, in release/overlay/ of the internal one.
+          notices=THIRD-PARTY-NOTICES.md; [ -f "$notices" ] || notices=release/overlay/THIRD-PARTY-NOTICES.md
+          cp LICENSE "$notices" "$d/"
+          cp -r licenses "$d/licenses"
           cat "$d/MANIFEST.txt"
           tar -C "$RUNNER_TEMP/pack" -czf "$RUNNER_TEMP/niulang-engine-linux-arm64.tar.gz" niulang-engine-linux-arm64
       # Before the comparison: a difference in it doesn't lose the build.

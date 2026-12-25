@@ -26,6 +26,9 @@ export type FinderItem = SearchItem & { note?: string };
 export interface FinderAction {
   id: string;
   label: string;
+  title?: string;
+  /** Listed under "Examples" (Q0062), after the actions; give them last. */
+  example?: boolean;
   run(): void;
 }
 
@@ -163,10 +166,10 @@ export function CellFinder(p: CellFinderProps) {
             ];
           })}
           {!hits.length && typed && <p className="muted bar-drop-none">No cell matches “{typed}”.</p>}
-          {actions.length > 0 && <div className="bar-drop-group">Actions</div>}
-          {actions.map((a, i) => (
-            <button key={a.id} type="button" role="option" aria-selected={hits.length + i === on} className={`bar-drop-row${hits.length + i === on ? " on" : ""}`} data-value={a.id} data-section="actions" onClick={() => choose({ kind: "action", action: a })}>{a.label}</button>
-          ))}
+          {actions.map((a, i) => [
+            (i === 0 || !!actions[i - 1]!.example !== !!a.example) && <div key={`g-${a.id}`} className="bar-drop-group">{a.example ? "Examples" : "Actions"}</div>,
+            <button key={a.id} type="button" title={a.title} role="option" aria-selected={hits.length + i === on} className={`bar-drop-row${hits.length + i === on ? " on" : ""}`} data-value={a.id} data-section="actions" onClick={() => choose({ kind: "action", action: a })}>{a.label}</button>,
+          ])}
         </FinderList>
       )}
     </div>

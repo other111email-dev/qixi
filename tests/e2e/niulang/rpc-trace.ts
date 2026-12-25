@@ -42,11 +42,15 @@ export function traceRpcs(page: Page) {
       } catch { /* not JSON */ }
     });
   });
-  /** Calls sent before `t` (ms epoch), with the waves they took. */
+  /**
+   * Calls sent before `t` (ms epoch), with the waves they took. One sent in the same millisecond as the drawing is not
+   * before it: the calls that wait for the drawing are let go by it, and on a quick machine go out within that
+   * millisecond (batch 46: a run on GitHub counted three of them, and so a fifth wave).
+   */
   const before = (t: number) => {
-    const sent = order.filter((r) => r.sent <= t);
+    const sent = order.filter((r) => r.sent < t);
     let waves = 0, replied = true;
-    for (const e of events.filter((x) => x.t <= t)) {
+    for (const e of events.filter((x) => x.t < t)) {
       if (e.kind === "reply") replied = true;
       else if (replied) { waves++; replied = false; }
     }
@@ -54,7 +58,7 @@ export function traceRpcs(page: Page) {
     for (const r of sent) counts[r.method] = (counts[r.method] ?? 0) + 1;
     return { rpcs: sent.length, waves, counts, errors: sent.filter((r) => r.err).map((r) => r.method) };
   };
-  return { calls: order, before, after: (t: number) => order.filter((r) => r.sent > t), events: (name: string, t = 0) => told.filter((e) => e.event === name && e.t > t).length };
+  return { calls: order, before, after: (t: number) => order.filter((r) => r.sent >= t), events: (name: string, t = 0) => told.filter((e) => e.event === name && e.t > t).length };
 }
 
 /** Counts of each method in a list of calls, sorted by method. */

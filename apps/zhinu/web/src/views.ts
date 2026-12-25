@@ -38,7 +38,8 @@ export const views = {
   unmount(id: string) {
     keys.delete(id);
     const { [id]: _, ...paths } = state.paths;
-    set({ ids: state.ids.filter((x) => x !== id), paths, ...(state.active && state.active !== id ? { active: state.active } : {}), ...(state.viewOnly ? { viewOnly: state.viewOnly.filter((x) => x !== id) } : {}) });
+    // `active` stays, even when it is this one: a window in front that mounts again is still in front (front() skips a closed one).
+    set({ ids: state.ids.filter((x) => x !== id), paths, ...(state.active ? { active: state.active } : {}), ...(state.viewOnly ? { viewOnly: state.viewOnly.filter((x) => x !== id) } : {}) });
   },
   setPath(id: string, path: string) {
     if (state.paths[id] !== path) set({ ...state, paths: { ...state.paths, [id]: path } });

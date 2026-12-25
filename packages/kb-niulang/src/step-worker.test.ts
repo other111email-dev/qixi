@@ -4,7 +4,7 @@
  * keeps turning while it reads.
  */
 import { readFileSync } from "node:fs";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { parseStep, readStep, stepReads } from "./step.ts";
 
@@ -37,4 +37,23 @@ describe("readStep in its worker (Niulang D0232)", () => {
   it("a file the reader can't read says so", async () => {
     await expect(readStep(new TextEncoder().encode("ISO-10303-21;\nnot a step\n"))).rejects.toThrow(/could not read this STEP file/);
   }, 120_000);
+
+  it("its thread loads the reader and the face fit only, not Niulang's or the server's index (batch 45 K: 4.3 s of the first Keep)", () => {
+    const seen = new Set<string>();
+    const visit = (file: string) => {
+      if (seen.has(file)) return;
+      seen.add(file);
+      // What stays after the types are stripped: imports and re-exports that aren't `type`.
+      for (const m of readFileSync(file, "utf8").matchAll(/^(?:import|export) (?!type\b)[^;]*?from "([^"]+)"/gm)) {
+        const from = m[1]!;
+        if (from.startsWith(".")) visit(join(dirname(file), from));
+        else if (from === "@niulang/core/faces") visit(join(REPO, "packages/niulang-core/src/faces.ts"));
+        else if (!from.startsWith("node:")) seen.add(from);
+      }
+    };
+    visit(join(import.meta.dirname, "step-worker.ts"));
+    expect([...seen].map((f) => f.replace(`${REPO}/packages/`, "")).sort()).toEqual([
+      "kb-niulang/src/step-parse.ts", "kb-niulang/src/step-worker.ts", "niulang-core/src/faces.ts", "niulang-core/src/geom.ts",
+    ]);
+  });
 });

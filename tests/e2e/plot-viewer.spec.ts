@@ -2,7 +2,7 @@
  * The Plot tab as a waveform viewer (D0123) in a real browser: a simulation
  * run's plot opens with its signal browser (the design hierarchy), ticked
  * signals land in strips by unit, a chip drags to another strip, Ctrl+wheel
- * zooms Y only, a right-drag box-zooms X on that strip only (D0501: each strip
+ * zooms Y only, a drag box-zooms X on that strip only (D0501: each strip
  * its own zoom), a custom mouse binding is honoured, and the view is kept
  * beside the run's file (D0505: a Plot shows a run by its file). Skipped without ngspice.
  */
@@ -104,7 +104,7 @@ test("signal browser, strips by unit, drag between strips, Y zoom, box zoom, a c
     expect(now["s1"]!.x).toEqual(before["s1"]!.x);
     expect(now["s2"]!.y).toEqual(before["s2"]!.y);
 
-    // With the X lock (the lock starts at XY since D0464), a right-drag box-zooms X (D0501), on that strip only. At night (23:00–06:00 by default) the
+    // With the X lock (the lock starts at XY since D0464), a drag box-zooms X (D0531), on that strip only. At night (23:00–06:00 by default) the
     // companion's "It's late" bubble sits over the lower strip, where the drag starts: put it away first.
     const late = page.locator(".companion-bubble").getByRole("button", { name: "Dismiss" });
     if (await late.isVisible()) await late.click();
@@ -113,9 +113,9 @@ test("signal browser, strips by unit, drag between strips, Y zoom, box zoom, a c
     await expect(xLock).toHaveAttribute("aria-pressed", "true");
     const low = await overOf(page, strips.nth(1));
     await page.mouse.move(low.x + low.width * 0.2, low.cy);
-    await page.mouse.down({ button: "right" });
+    await page.mouse.down();
     await page.mouse.move(low.x + low.width * 0.5, low.cy + 10, { steps: 5 });
-    await page.mouse.up({ button: "right" });
+    await page.mouse.up();
     await expect.poll(async () => span((await ranges(plot))["s2"]!.x)).toBeLessThan(span(before["s2"]!.x) * 0.5);
     now = await ranges(plot);
     // Each strip its own x (D0501): the top strip kept its range.
@@ -129,9 +129,9 @@ test("signal browser, strips by unit, drag between strips, Y zoom, box zoom, a c
     await expect(xy).toHaveAttribute("aria-pressed", "true");
     const yBefore = span(now["s2"]!.y["A|linear"]!);
     await page.mouse.move(low.x + low.width * 0.3, low.y + low.height * 0.3);
-    await page.mouse.down({ button: "right" });
+    await page.mouse.down();
     await page.mouse.move(low.x + low.width * 0.6, low.y + low.height * 0.6, { steps: 5 });
-    await page.mouse.up({ button: "right" });
+    await page.mouse.up();
     await expect.poll(async () => span((await ranges(plot))["s2"]!.y["A|linear"]!)).toBeLessThan(yBefore * 0.6);
     await plot.getByRole("button", { name: /^Fit/ }).click();
     const xOnly = plot.getByRole("group", { name: "Zoom lock" }).getByRole("button", { name: "X", exact: true });
@@ -189,9 +189,9 @@ test("a slow server's late echo of an earlier zoom doesn't undo the zoom made si
   await page.keyboard.up("Control");
   await page.waitForTimeout(800); // the wheel's view is sent (300 + 400 ms); its echo is 1.5 s out, so it lands after the box zoom is sent
   await page.mouse.move(o.x + o.width * 0.2, o.cy);
-  await page.mouse.down({ button: "right" });
+  await page.mouse.down();
   await page.mouse.move(o.x + o.width * 0.5, o.cy + 10, { steps: 5 });
-  await page.mouse.up({ button: "right" });
+  await page.mouse.up();
   await expect.poll(async () => span((await ranges(plot))[id]!.x)).toBeLessThan(span(full[id]!.x) * 0.5);
   // Until both echoes are back, the X zoom never jumps back to the full range.
   for (let t = 0; t < 50; t++) {

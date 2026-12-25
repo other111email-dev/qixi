@@ -12,12 +12,12 @@
  */
 import type { Server } from "node:http";
 import type { IncomingMessage, ServerResponse } from "node:http";
-import { featuresOn, legacyCellFields, type Method, MODULES as NIULANG_MODULES, NIULANG_SESSION_API_VERSION, NIULANG_SESSION_METHODS, type NiulangView } from "@niulang/core";
+import { type Engine, featuresOn, legacyCellFields, type Method, type Methods, MODULES as NIULANG_MODULES, NIULANG_SESSION_API_VERSION, NIULANG_SESSION_METHODS, type NiulangView } from "@niulang/core";
 import type { ToolDef } from "@zhinu/agent";
 import { type AccessLevel, type Actor, DEFAULT_ROLE, type ModuleManifest, refusalMessage, roleAllows } from "@zhinu/core";
-import type { AddonHost, HostAddon, HostAddonHandler, HostOptions } from "@zhinu/server";
+import type { AddonHost, ArmsAddon, HostAddon, HostAddonHandler, HostOptions } from "@zhinu/server";
 import { z } from "zod";
-import { type Handlers, makeHandlers } from "./handlers.ts";
+import { type Handlers, makeHandlers, servoArmsOf } from "./handlers.ts";
 import { NIULANG_READS, NIULANG_WRITERS, writes } from "./kept.ts";
 import { MAIN_STATE_READS, MAIN_THREAD_READS, NiulangReadWorker, offThread, readWorkerOn } from "./read-off-thread.ts";
 import type { ReadOpts } from "./read-worker.ts";
@@ -139,7 +139,7 @@ export async function viewContext(h: Pick<Handlers, "items.list" | "assembly.get
 /** Niulang's add-ons as the session has them on now (Niulang D0048): `zhinu-link` is on when `niulang-zhinu-link` is. */
 export const liveFeatures = (host: { on(): ReadonlySet<string> }): Pick<ReadonlySet<string>, "has"> => ({ has: (id: string) => host.on().has(niulangAddonId(id)) });
 
-export function niulangHandlers(workspace: string, features: Pick<ReadonlySet<string>, "has"> = featuresOn(process.env.NIULANG_FEATURES), views: NiulangViews = new Map(), windows: NiulangWindows = new Map(), editCell?: AddonHost["editCell"], reads?: NiulangReadWorker): Record<string, HostAddonHandler> {
+export function niulangHandlers(workspace: string, features: Pick<ReadonlySet<string>, "has"> = featuresOn(process.env.NIULANG_FEATURES), views: NiulangViews = new Map(), windows: NiulangWindows = new Map(), editCell?: AddonHost["editCell"], reads?: NiulangReadWorker, play?: AddonHost["play"]): Record<string, HostAddonHandler> {
   // One handler set per kind of writer (makeHandlers takes it at construction; building one is cheap).
   const sets = new Map<string, Handlers>();
   // An agent's set also carries its person's "Agent changes" mode (Zhinü D0380), read from the session on each call.
@@ -182,7 +182,7 @@ export function niulangHandlers(workspace: string, features: Pick<ReadonlySet<st
       writing++;
       mainState = true;
     }
-    if (MAIN_THREAD_READS.has(m)) mainState = true;
+    if (MAIN_THREAD_READS.has(m) && !m.startsWith("strength.") && !m.startsWith("motion.") && !m.startsWith("vibration.") && !m.startsWith("heat.") && m !== "engine.get") mainState = true;
     try {
       return await (forActor(a, edits)[m as Method] as (p: unknown) => Promise<unknown>)(params);
     } finally {
@@ -218,12 +218,19 @@ export function niulangHandlers(workspace: string, features: Pick<ReadonlySet<st
     else windows.delete(ctx.connection);
     return context ? { context } : {};
   }) as HostAddonHandler;
+  // A walkthrough plays in one window that shows the assembly (Niulang 0260), as Zhinü's view.play (D0193).
+  if (play) out["niulang.walkthrough.play"] = (async (params: Record<string, unknown> | undefined, ctx) => {
+    const r = await run(ctx.actor, ctx.agentEdits, "walkthrough.play", { ...params, by: byOf(ctx.actor) }) as Methods["walkthrough.play"]["result"];
+    const { delivered } = play(ctx.connection, [...windows].filter(([, w]) => w.item?.id === r.item).map(([id]) => id), { walkthrough: r.walkthrough, step: r.step, item: r.item });
+    return { ...r, delivered, text: delivered ? `It is playing in the person's window now, from step ${r.step + 1} (Esc or Close stops it).` : r.text };
+  }) as HostAddonHandler;
   for (const name of NIULANG_SESSION_METHODS) {
-    if (name === "niulang.view.set") continue;
+    if (name === "niulang.view.set" || (name === "niulang.walkthrough.play" && play)) continue;
     const m = name.slice("niulang.".length) as Method;
     out[name] = (async (params: Record<string, unknown> | undefined, ctx) => {
       // Who wrote it is the caller (from hello), whatever `by` a client sends.
       const { by: _ignored, ...rest } = params ?? {};
+      if (m === "engine.get") await theEngine();
       // route.get reads only, except its `sweep`: that runs the engine and writes the STEP, so it needs what writing a
       // route does (edit_design, Zhinü D0069; batch 33 review fix 2). The session checks methods; this checks the flag.
       if (m === "route.get" && rest.sweep) {
@@ -240,7 +247,7 @@ export function niulangHandlers(workspace: string, features: Pick<ReadonlySet<st
 /** Shared by every design, or brought in from outside: the owner's (Qixi Q0058). */
 const OWNERS = new Set(["library.add"]);
 /** Long work in the engine that writes nothing: not for someone who only looks. */
-const HEAVY = new Set(["clash.sweep", "draw.check", "mesh.look", "body.exact"]);
+const HEAVY = new Set(["clash.sweep", "draw.check", "mesh.look", "body.exact", "make.check", "strength.stop", "motion.stop"]);
 
 /**
  * What a signed-in person needs for each command (Qixi Q0058), from the list of what writes (kept.ts): reads for a
@@ -281,15 +288,25 @@ export const NIULANG_AGENT_TOOLS: ToolDef[] = NIULANG_TOOLS.flatMap((t) =>
 /** In tests the helpers start only when a test asks (NIULANG_ENGINE_WARM=1): each test starts the engine it needs. */
 const helpersOffInTests = () => !!process.env.VITEST && process.env.NIULANG_ENGINE_WARM !== "1";
 
+/** The session's engine once something used it, for what the agent is told (`engineLine`). */
+let engineNow: Engine | undefined;
+const theEngine = async (): Promise<Engine> => (engineNow = (await import("@niulang/engine")).serverEngine());
+
+/** A line for the chat's context while something is wrong with the engine (batch 44 E, Niulang 0239); else nothing. */
+function withEngine(context: string | undefined): string | undefined {
+  const p = context === undefined ? undefined : engineNow?.nativeProblem?.();
+  return p ? `${context}\nNiulang's engine: ${p.text} ${p.fix} Say so only if the person asks or it explains a wait.` : context;
+}
+
 function warmEngine(): void {
   if (helpersOffInTests() || process.env.NIULANG_ENGINE_WARM === "0") return;
-  void import("@niulang/engine").then((m) => m.serverEngine().call("info", {}, { label: "engine: warm start" })).catch(() => undefined);
+  void theEngine().then((e) => e.call("info", {}, { label: "engine: warm start" })).catch(() => undefined);
 }
 
 /** Stop the shared engine if it isn't building something (true when stopped, or when it wasn't running). */
 async function engineCloseIfIdle(): Promise<boolean> {
   if (helpersOffInTests()) return true; // tests start and close their own engines
-  const e = (await import("@niulang/engine")).serverEngine();
+  const e = await theEngine();
   const stopped = e.closeIfIdle ? e.closeIfIdle() : (e.close(), true);
   if (stopped) engineStops++;
   return stopped;
@@ -304,6 +321,9 @@ export function niulangAddon(): HostAddon & { warm(): void; inUse: InUse } {
   // Reads in a worker thread (Qixi Q0054), one per session; QIXI_READ_WORKER=0 keeps them on the main thread.
   let reads: NiulangReadWorker | undefined;
   let host: AddonHost | undefined;
+  let workspaceNow: string | undefined;
+  let armsMade: ArmsAddon | undefined;
+  const armsFor = (kb: string, features: Pick<ReadonlySet<string>, "has">) => (armsMade ??= servoArmsOf(makeHandlers(kb, { features })));
   let built = false;
   const niulangOn = () => {
     try {
@@ -334,12 +354,15 @@ export function niulangAddon(): HostAddon & { warm(): void; inUse: InUse } {
     // Inside the session, Niulang's add-ons are the workspace's (Niulang D0048); a host without that passes none.
     handlers: (workspace, h) => {
       host = h;
+      workspaceNow = workspace;
       built = true;
       if (readWorkerOn() && !reads) reads = new NiulangReadWorker();
-      return touching(niulangHandlers(workspace, h ? liveFeatures(h) : undefined, views, windows, h?.editCell ? (d, c, a, w) => h.editCell!(d, c, a, w) : undefined, reads));
+      return touching(niulangHandlers(workspace, h ? liveFeatures(h) : undefined, views, windows, h?.editCell ? (d, c, a, w) => h.editCell!(d, c, a, w) : undefined, reads, h?.play ? (a, among, d) => h.play!(a, among, d) : undefined));
     },
     // A Niulang page is being loaded (its HTML, before its first call): start the helpers now, in the background.
     warm: () => inUse.touch(),
+    // For a live run whose servo turns an assembly (Qixi Q0066). `workspace` is the session's.
+    arms: () => (host && workspaceNow && host.on().has(niulangAddonId("motion")) ? armsFor(workspaceNow, liveFeatures(host)) : undefined),
     inUse,
     stop: () => {
       inUse.stop();
@@ -350,10 +373,10 @@ export function niulangAddon(): HostAddon & { warm(): void; inUse: InUse } {
     // The view goes to the chat of the window that shows it (Zhinü D0290); the person's other windows (a Zhinü one)
     // see it as a line in their list instead of being told "no Zhinü design is open". With no window known: by person.
     context: (person, window) => {
-      if (!window) return views.get(person);
+      if (!window) return withEngine(views.get(person));
       const own = windows.get(window);
-      if (own) return own.context;
-      return [...windows.values()].some((w) => w.person === person) ? undefined : views.get(person);
+      if (own) return withEngine(own.context);
+      return [...windows.values()].some((w) => w.person === person) ? undefined : withEngine(views.get(person));
     },
     window: (connection) => windows.get(connection)?.what,
     // A Niulang window's chat goes with its open item (Zhinü D0316, Niulang D0058: "it'd be weird for demo cube to be
@@ -370,7 +393,7 @@ export function niulangAddon(): HostAddon & { warm(): void; inUse: InUse } {
     },
     access: niulangAccess,
     // Naming refs and keeping interfaces change the knowledge base's mechanical records (Zhinü D0069).
-    capabilities: { "niulang.ref.name": "edit_design", "niulang.ref.rename": "edit_design", "niulang.interface.add": "edit_design", "niulang.pad": "edit_design", "niulang.mate.add": "edit_design", "niulang.mate.edit": "edit_design", "niulang.mate.decide": "edit_design", "niulang.mate.remove": "edit_design", ...Object.fromEntries(["feature.add", "feature.edit", "feature.rename", "feature.suppress", "feature.delete", "feature.move", "body.rollback", "feature.decide", "body.recompute", "body.import", "body.exact", "step.import", "direct", "assembly.create", "assembly.add", "assembly.remove", "assembly.supplied", "assembly.mirror", "intent.add", "library.place", "library.add", "colour.set", "tolerance.set", "route.set", "route.remove", "route.decide", "route.length", "route.lengthDecide"].map((m) => [`niulang.${m}`, "edit_design"])) },
+    capabilities: { "niulang.ref.name": "edit_design", "niulang.ref.rename": "edit_design", "niulang.interface.add": "edit_design", "niulang.pad": "edit_design", "niulang.mate.add": "edit_design", "niulang.mate.edit": "edit_design", "niulang.mate.decide": "edit_design", "niulang.mate.remove": "edit_design", "niulang.walkthrough.set": "annotate", ...Object.fromEntries(["feature.add", "feature.edit", "feature.rename", "feature.suppress", "feature.delete", "feature.move", "body.rollback", "feature.decide", "body.recompute", "body.import", "body.exact", "step.import", "direct", "assembly.create", "assembly.add", "assembly.remove", "assembly.supplied", "assembly.mirror", "intent.add", "library.place", "library.add", "colour.set", "tolerance.set", "route.set", "route.remove", "route.decide", "route.length", "route.lengthDecide"].map((m) => [`niulang.${m}`, "edit_design"])) },
   };
 }
 

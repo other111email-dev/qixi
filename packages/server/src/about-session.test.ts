@@ -1,5 +1,5 @@
 /** About's buttons through the session (batch 43 a3, a4), with a stand-in for GitHub on this machine: no network. */
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { hostname, tmpdir, userInfo } from "node:os";
@@ -77,7 +77,10 @@ it("about.report cleans the last error of paths, cell names and the person's nam
   });
   expect(r.error).toBe("cell.export: Couldn't save [name] for [person]: EACCES: permission denied, open [path]\n  at save (session.ts:12:3)\nthe [name] by jo on [person] ([person])");
   for (const s of ["oonshot", "Tester", tmp, "2026", hostname(), home]) expect(r.error).not.toContain(s);
-  expect(r).toMatchObject({ version: "from source, no release version", repo: QIXI_REPO });
+  // The public copy has its release notes at the top, the internal repository doesn't (release/overlay/).
+  const notes = join(REPO, "RELEASE-NOTES.md");
+  const release = existsSync(notes) ? /^## ([0-9]\S*)/m.exec(readFileSync(notes, "utf8"))![1]! : undefined;
+  expect(r).toMatchObject({ version: release ?? "from source, no release version", repo: QIXI_REPO });
   expect(r.system).toMatch(/^\S+.* \(.+\), \S/);
   // A library's title counts as a name too.
   await c.call("libraries.create", { name: "house", title: "Moonbase Parts" });

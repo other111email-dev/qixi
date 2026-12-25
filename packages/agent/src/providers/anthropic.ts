@@ -10,8 +10,11 @@
  * thinking stays valid. Server-side fallbacks are on by default: if the
  * model declines a request, the API retries it on a fallback model, and we
  * tell the user when that happens.
+ *
+ * The SDK loads with the first message, not with the server: it holds about 4.5 MB, and most people use
+ * another provider.
  */
-import Anthropic from "@anthropic-ai/sdk";
+import type Anthropic from "@anthropic-ai/sdk";
 import type { BetaMessageParam } from "@anthropic-ai/sdk/resources/beta/messages/messages";
 import { toolJsonSchema } from "../tools.ts";
 import type { ChatImage, ChatModel, TurnContext } from "./types.ts";
@@ -33,7 +36,7 @@ export function anthropicCredentials(): "env" | "profile-or-none" {
 
 export class AnthropicModel implements ChatModel {
   private history: BetaMessageParam[] = [];
-  private client = new Anthropic();
+  private client: Anthropic | undefined;
   private opts: AnthropicOptions;
 
   constructor(opts: AnthropicOptions) {
@@ -45,12 +48,13 @@ export class AnthropicModel implements ChatModel {
   }
 
   async send(text: string, ctx: TurnContext, images: ChatImage[] = []): Promise<void> {
+    const client = (this.client ??= new (await import("@anthropic-ai/sdk")).default());
     // Images before the text, as Anthropic recommends (D0074).
     this.history.push({ role: "user", content: images.length ? [...images.map((i) => ({ type: "image" as const, source: { type: "base64" as const, media_type: i.mediaType, data: i.data } })), { type: "text" as const, text }] : text });
     const tools = ctx.tools.map((t) => ({ name: t.name, description: t.description, input_schema: toolJsonSchema(t) as Anthropic.Beta.BetaTool.InputSchema }));
     const fallbacks = (this.opts.fallbacks ?? true) && FALLBACK_MODELS.has(this.opts.model);
     for (let step = 0; step < ctx.maxSteps; step++) {
-      const res = await this.client.beta.messages.create(
+      const res = await client.beta.messages.create(
         {
           model: this.opts.model,
           max_tokens: 16000,

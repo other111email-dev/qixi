@@ -9,6 +9,7 @@
  * the views re-match the refs in memory (found again: new geometry; not
  * found: `lost`), and the next write to that body stores the result.
  */
+import { pinOf } from "./tslot.ts";
 import { refNamed } from "./by-name.ts";
 import { libraryPlace, libraryFindText } from "./library.ts";
 import { type CellContext, findCell, libraryAdd, libraryUses, ownCellsText, placedHash, placeOwnCell } from "./cells.ts";
@@ -17,6 +18,7 @@ import { createHash } from "node:crypto";
 import { type Dirent, existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { meshLook } from "./mesh-look.ts";
+import { asPerson } from "@zhinu/server/turns";
 import { measureHandlers } from "./measure.ts";
 import { nestedAssembly } from "./nested.ts";
 import { openHandler } from "./open.ts";
@@ -72,9 +74,9 @@ import {
 } from "@niulang/core";
 import { knowledgeWritePath, type Writer } from "@zhinu/kb";
 import { agentEditsDefault } from "@zhinu/core";
-import { holdIndexSaves, listProjects, readCellTableText, writeNode, writeNodes } from "@zhinu/kb-host";
+import { holdIndexSaves, listProjects, readCellTableText, withBreadboard, writeNode, writeNodes } from "@zhinu/kb-host";
 import { parseCellTable, pickRow, rowChoices } from "@zhinu/core";
-import { BodyNotFound, bodyCommands, paramValues, stepsOf } from "./body.ts";
+import { bodiesUsing, BodyNotFound, bodyCommands, cutsOf, paramValues, stepsOf } from "./body.ts";
 import { outputsCommands } from "./outputs.ts";
 import { bodyColoursOf, colourCommands } from "./colours.ts";
 import { boardView } from "./board.ts";
@@ -87,13 +89,20 @@ import { clashHandlers } from "./clash.ts";
 import { drawingHandlers } from "./drawing.ts";
 import { harnessSource } from "./harness.ts";
 import { sheetCommands } from "./sheet.ts";
+import { type StrengthContext, strengthHandlers } from "./strength.ts";
+import { vibrationHandlers } from "./vibration.ts";
+import { heatHandlers } from "./heat.ts";
+import { ARMS, motionHandlers } from "./motion.ts";
+import type { ArmsAddon } from "@zhinu/server";
 import { explodeHandlers, readExploded } from "./explode.ts";
+import { walkthroughHandlers } from "./walkthrough.ts";
 import { partTolerances, toleranceCommands } from "./tolerances.ts";
 import { madeExact } from "./mesh-exact.ts";
+import { checkMaking, makeCommands } from "./make.ts";
 import { hashBytes, readStep } from "./step.ts";
 import { niulangFeaturesFor } from "./features.ts";
 import { NIULANG_READS, NIULANG_WRITERS, writes } from "./kept.ts";
-import { bomOf, isBodyOp } from "@niulang/core";
+import { type BomLine, bomOf, isBodyOp } from "@niulang/core";
 import { journalFor, replyOf, trackHandlers } from "./undo.ts";
 import { reviewHandlers } from "./review.ts";
 import { readRoutes, routeAnswer, routeHandlers } from "./routes.ts";
@@ -169,7 +178,7 @@ export function cellViewFolders(root: string, dir: string): string[] {
     // no views/ (an old cell): none
   }
   if (!out.includes("drawing") && existsSync(join(root, cellFileAt(root, dir, "drawings.json")))) out.push("drawing");
-  return out.sort();
+  return withBreadboard(join(root, dir), out.sort());
 }
 
 /**
@@ -200,8 +209,8 @@ const RACY_MS = 2000;
 /** A mesh's temporary file while the mesh thread writes it (step-mesh-worker.ts). */
 const MESH_TMP = /\.mesh\.\d+\.\d+\.\d+\.tmp$/;
 
-/** `treeSignature`, plus the files inside the racy window (absolute paths). */
-function treeStamp(root: string): { sig: string; racy: string[] } {
+/** `treeSignature`, plus the files inside the racy window (absolute paths). `sources`: without the `derived/` folders. */
+function treeStamp(root: string, sources = false): { sig: string; racy: string[] } {
   const racy: string[] = [];
   const now = Date.now();
   const h = createHash("sha1");
@@ -220,6 +229,7 @@ function treeStamp(root: string): { sig: string; racy: string[] } {
       // read it all again).
       if (UNSIGNED_KB_FOLDERS.has(e.name) && e.isDirectory() && (dir === join(root, "_kb") || dir === join(root, "_kb", "local"))) continue;
       if (e.isDirectory()) {
+        if (sources && e.name === "derived") continue;
         h.update(`d ${p}\n`);
         walk(p);
       } else {
@@ -267,6 +277,11 @@ function racyStill(kept: ReadonlyMap<string, string>): boolean {
   }
   return true;
 }
+
+/** The assemblies of these handlers' knowledge base, for the servos of a live run (Qixi Q0066). */
+export const servoArmsOf = (h: Handlers): ArmsAddon => (h as unknown as { [ARMS]: ArmsAddon })[ARMS];
+/** The rebuild on open that is last in line, by knowledge base. */
+const rebuilds = new Map<string, Promise<void>>();
 
 export function makeHandlers(rootArg: string, opts: HandlerOptions = {}): Handlers {
   const root = rootArg;
@@ -398,19 +413,7 @@ export function makeHandlers(rootArg: string, opts: HandlerOptions = {}): Handle
     return { item: it.value, dir: it.dir, bodies, ...(wheel ? { wheel } : {}), ...(board ? { board: boardView(board, heightClaims(index, itemId)) } : {}) };
   }
 
-  async function readPin(d: NiulangData, item: string): Promise<LibraryPin | undefined> {
-    const dir = d.items.get(item)?.dir;
-    if (dir === undefined) return undefined;
-    // The 3D view's pin (kbSchemaVersion 6), else the old mechanical/ one (one-version fallback).
-    const f = [join(root, cellFilePath(dir, "library.json")), join(root, dir, "mechanical", "library.json")].find((x) => existsSync(x));
-    if (!f) return undefined;
-    try {
-      const raw = JSON.parse(readFileSync(f, "utf8")) as LibraryPin & { kind?: string };
-      return raw.kind === "library-pin" ? raw : undefined;
-    } catch {
-      return undefined;
-    }
-  }
+  const readPin = async (d: NiulangData, item: string): Promise<LibraryPin | undefined> => pinOf(d, item);
 
   /** What a generated part with teeth is (0244), from its pin, only while the part is as it was made: worked out once per open. */
   const wheels = new WeakMap<NiulangData, Map<string, ItemView["wheel"]>>();
@@ -450,7 +453,7 @@ export function makeHandlers(rootArg: string, opts: HandlerOptions = {}): Handle
     const ids = new Set(instances.map((i) => i.view.item.id));
     const interfaces = [...d.interfaces.values()].map((x) => x.value).filter((x) => x.sides.every((side) => ids.has(side.item))).sort((x, y) => x.id.localeCompare(y.id));
     const exploded = readExploded(root, owner.dir); // Niulang D0172 (additive)
-    const bom = bomOf(owner.value.id, a.value.instances, (c) => d.items.get(c)?.value);
+    const bom = bomOf(owner.value.id, a.value.instances, (c) => { const v = d.items.get(c)?.value; return v && { ...v, cuts: cutsOf(d, c).cuts }; });
     return { assembly: a.value, item: owner.value, instances, ...(bom.lines.length || bom.supplied.length ? { bom } : {}), interfaces, ...(exploded.length ? { exploded } : {}), _dir: owner.dir };
   }
 
@@ -531,13 +534,36 @@ export function makeHandlers(rootArg: string, opts: HandlerOptions = {}): Handle
    * only derived files. A body that can't be built (no engine, a failing feature) opens without its shape, as before.
    */
   async function rebuildMissing(items: string[]) {
-    const { data: d } = await open();
+    if (!missingOf((await open()).data, items).length) return;
+    // One at a time over a knowledge base: a breadboard asks for all its parts' shapes at once. Side by side
+    // five cells took 237 s and 1370 MB, in line about 120 s and 1280 MB (batch 46 item 5).
+    const mine = (rebuilds.get(root) ?? Promise.resolve()).then(() => rebuildNow(items));
+    const last = mine.catch(() => undefined).then(() => { if (rebuilds.get(root) === last) rebuilds.delete(root); });
+    rebuilds.set(root, last);
+    return mine;
+  }
+
+  /** The items' bodies with a feature tree and no built file. */
+  function missingOf(d: NiulangData, items: string[]): string[] {
     const want = new Set(items);
-    for (const t of d.trees.values()) {
-      if (!t.stored || !t.item || !want.has(t.item)) continue;
-      const step = builtStepOfTree(viewDirOf(dirOf(t.file)), t.value, d.bodies.get(t.value.body)?.step);
-      if (existsSync(join(root, step))) continue;
-      await bodies.rebuildDerived(t.value.body).catch(() => undefined);
+    return [...d.trees.values()].filter((t) => t.stored && t.item && want.has(t.item) && !existsSync(join(root, builtStepOfTree(viewDirOf(dirOf(t.file)), t.value, d.bodies.get(t.value.body)?.step)))).map((t) => t.value.body);
+  }
+
+  async function rebuildNow(items: string[]) {
+    const { data: d } = await open();
+    // Each body writes derived files only, and each would make the next one read the whole knowledge base again (15 reads
+    // for a Nano). What was read stays good until a file that isn't derived changes, or a body is built from one just built.
+    let kept: { sig: string; racy: Map<string, string>; at: ReturnType<typeof open> } | undefined;
+    const sources = () => {
+      const { sig, racy } = treeStamp(root, true);
+      if (kept?.sig !== sig || !racyStill(kept.racy)) kept = { sig, racy: racyHashes(racy), at: open() };
+      return kept.at;
+    };
+    const built: string[] = [];
+    for (const body of missingOf(d, items)) {
+      if (built.some((b) => bodiesUsing(d, b).includes(body))) (kept = undefined), (built.length = 0);
+      await bodies.rebuildDerived(body, sources).catch(() => undefined);
+      built.push(body);
     }
   }
 
@@ -632,7 +658,18 @@ export function makeHandlers(rootArg: string, opts: HandlerOptions = {}): Handle
   }
 
   // Parameters, configurations, mass and exports (Niulang D0164–D0167): outputs.ts.
-  const outputs = outputsCommands({ root, open, write, isAgent: (by) => writerFor(by, opts).kind === "agent", ensureCollection, engine: getEngine, recompute: (body, by) => handlers["body.recompute"]({ body, by }).then((a) => ({ ...(a.tree.result ? { result: a.tree.result } : {}), text: a.text })), assembly: (item) => handlers["assembly.get"]({ item }), touch: (rel) => journal.touch(rel),
+  const partsOf = async (item: string) => {
+    const { data: d } = await open();
+    const it = d.items.get(item)!.value;
+    const own = cutsOf(d, item);
+    const listed = d.assemblies.has(item) ? (await assemblyView(item)).bom ?? { lines: [], supplied: [] } : undefined;
+    const self: BomLine = { cell: item, title: it.title, qty: 1, ...(it.partNumber ? { partNumber: it.partNumber } : {}), ...(own.cuts.length ? { cuts: own.cuts } : {}) };
+    // A part is its one line; an assembly's own bodies are no lines (Niulang 0229), unless one is a frame that has to be sawn.
+    const lines = [...(!listed || own.cuts.length ? [self] : []), ...(listed?.lines ?? [])];
+    const nested = (listed?.lines ?? []).filter((l) => d.assemblies.has(l.cell)).map((l) => `${l.title} is an assembly: what it is made of is in its own parts list.`);
+    return { bom: { lines, supplied: listed?.supplied ?? [] }, notes: [...[item, ...(listed?.lines ?? []).map((l) => l.cell)].flatMap((c) => cutsOf(d, c).notes), ...nested] };
+  };
+  const outputs = outputsCommands({ root, parts: partsOf, checkMaking: (m) => checkMaking(root, m), open, write, isAgent: (by) => writerFor(by, opts).kind === "agent", ensureCollection, engine: getEngine, recompute: (body, by) => handlers["body.recompute"]({ body, by }).then((a) => ({ ...(a.tree.result ? { result: a.tree.result } : {}), text: a.text })), assembly: (item) => handlers["assembly.get"]({ item }), touch: (rel) => journal.touch(rel),
     // A parameter moved bound sketch dimensions (D0196): the sketches that follow them, and the bodies built on any of them.
     sketchesMoved: async (ids, by) => {
       const followed: string[] = [];
@@ -685,6 +722,8 @@ export function makeHandlers(rootArg: string, opts: HandlerOptions = {}): Handle
     ...outputs,
     ...colours,
     ...tolerances,
+    // Can it be made? (Niulang 0250): make.ts.
+    ...makeCommands({ root, open, refs: async (body) => (await bodyView((await open()).data, body)).refs }),
     // Sheet metal's flat pattern (batch 21 item G, Niulang D0186): kb-niulang/src/sheet.ts.
     ...sheetCommands({ root, open, engine: getEngine, touch: (rel) => journal.touch(rel) }),
     // Measuring (Niulang D0101, D0102): kb-niulang/src/measure.ts.
@@ -704,6 +743,10 @@ export function makeHandlers(rootArg: string, opts: HandlerOptions = {}): Handle
     ...routeHandlers({ root, open, assemblyView, write, engine: getEngine, linkOn: () => methodOn("fit.check", on), touch: (rel) => journal.touch(rel), writer: (by) => writerFor(by, opts), proposes: (by) => proposesFor(by, opts), ...(opts.editCell ? { editCell: opts.editCell } : {}) }),
     // Making assemblies and driving joints (Niulang D0086–D0089): kb-niulang/src/assembly.ts.
     ...assemblyHandlers({ root, open, assemblyView, nested, write, writer: (by) => writerFor(by, opts), proposes: (by) => proposesFor(by, opts), mateEdit: (p) => handlers["mate.edit"](p), featureAdd: (p) => handlers["feature.add"](p), touch: (rel, created) => journal.touch(rel, created) }),
+    async "engine.get"() {
+      const problem = await (await getEngine()).checkNative?.();
+      return problem ? { problem } : {};
+    },
     async "items.list"() {
       const d = await openData(); // no index and no Zhinü designs (batch 41 n2)
       // `project` (Niulang D0115): the project folder the item is in, and that project's title.
@@ -915,8 +958,15 @@ export function makeHandlers(rootArg: string, opts: HandlerOptions = {}): Handle
     ...reviewHandlers({ root, journal, open, bodyGet: (body) => handlers["body.get"]({ body }), assemblyView: async (item) => strip(await assemblyView(item)) }),
     // Drawings (add-on `drawings`, Niulang D0174–D0178): kb-niulang/src/drawing.ts.
     ...drawingHandlers({ root, madeExact: async () => madeExact((await open()).data), tolerances: async (item) => partTolerances((await open()).data, item), items: () => handlers["items.list"]({}), item: (item) => handlers["item.get"]({ item }), engine: getEngine, write, ensureCollection, touch: (rel, created) => journal.touch(rel, created), faceWords, nameFaces: async (body, faces, name, by) => (await handlers["ref.name"]({ body, name, role: "other", faces, by })).id, harness: (assembly, route) => harnessSource({ root, open, routeGet: (p) => handlers["route.get"](p), assemblyTitle: async (asm) => (await assemblyView(asm)).item.title, linkOn: () => methodOn("fit.check", on) }, assembly, route) }),
+    // Strength simulation (add-on `checks`, Niulang 0251): kb-niulang/src/strength.ts.
+    // A part's natural frequencies and steady heat are the same add-on's (Niulang 0261): vibration.ts, heat.ts.
+    ...((c: StrengthContext) => ({ ...strengthHandlers(c), ...vibrationHandlers(c), ...heatHandlers(c) }))({ root, open, write, ensureCollection, item: (item) => handlers["item.get"]({ item }), faceWords, nameFaces: async (body, faces, name, by) => (await handlers["ref.name"]({ body, name, role: "other", faces, by })).id }),
+    // Motion of an assembly (add-on `motion`, Niulang 0258): kb-niulang/src/motion.ts.
+    ...motionHandlers({ root, open, write, ensureCollection, assemblyView, nested, matesOf, engine: getEngine }),
     // Exploded views (Niulang D0172): kb-niulang/src/explode.ts.
     ...explodeHandlers({ root, assemblyView, write, touch: (rel, created) => journal.touch(rel, created) }),
+    // Walkthroughs of an assembly (Niulang 0260): kb-niulang/src/walkthrough.ts.
+    ...walkthroughHandlers({ root, assemblyView, nested, mates: matesOf, write, writer: (by) => writerFor(by, opts), touch: (rel, created) => journal.touch(rel, created) }),
     // Draw to model (Niulang D0043–D0046): kb-niulang/src/draw.ts; keeping a reading is feature.add.
     ...drawHandlers({ root, open, featureAdd: (p) => handlers["feature.add"](p), refName: (p) => handlers["ref.name"](p) }),
     ...intentHandlers({ open, write, writer: (by) => writerFor(by, opts), ensureCollection }),
@@ -1132,6 +1182,10 @@ export function makeHandlers(rootArg: string, opts: HandlerOptions = {}): Handle
         release();
       }
     };
+  }
+  // Whose call it is, for what waits its turn further down (mesh work, turns.ts, Niulang 0253): an agent's is its person's.
+  for (const [name, f] of Object.entries(handlers) as [string, (...x: unknown[]) => Promise<unknown>][]) {
+    if (typeof f === "function") (handlers as Record<string, unknown>)[name] = (...x: unknown[]) => asPerson(opts.onBehalfOf ?? String((x[0] as { by?: unknown } | undefined)?.by ?? ""), () => f(...x));
   }
   Object.defineProperty(handlers, "keptStats", { enumerable: false, value: () => ({ ...stats }) });
   // Not a method: the session warms the engine for the item a page shows (batch 41 n3, body.ts warmItem).

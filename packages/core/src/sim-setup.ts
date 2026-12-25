@@ -143,8 +143,8 @@ export const testNameOk = (n: string) => /^[A-Za-z0-9][\w.-]{0,59}$/.test(n) && 
 // ---------------------------------------------------------------------------------------------------------------------
 // setup.json
 
-/** 2 (Qixi Q0021, batch 32 g9): `config`, the config of the cell the setup runs (its Netlist bindings are overrides on it). 1: Q0016. */
-export const SETUP_SCHEMA_VERSION = 2;
+/** 3 (D0535, batch 46): `options.copper`; 1 and 2 read as "drawn". 2 (Qixi Q0021, batch 32 g9): `config`, the config of the cell the setup runs (its Netlist bindings are overrides on it). 1: Q0016. */
+export const SETUP_SCHEMA_VERSION = 3;
 
 const Str = z.union([z.string(), z.number()]).transform(String);
 
@@ -231,13 +231,15 @@ export const SetupOptions = z.object({
   keepWaveforms: z.enum(["all", "failed", "none"]).default("all"),
   /** Save every node and device current (D0123). */
   saveAll: z.boolean().default(false),
+  /** "board": the capacitance of the layout's copper is added to the circuit (D0535, add-on parasitics); "drawn": the schematic as drawn. */
+  copper: z.enum(["drawn", "board"]).default("drawn"),
 });
 /** The Data View sections' enable ticks (a section off is left out of a run, its rows kept). */
 export const SetupSections = z.object({ variables: z.boolean().default(true), parameters: z.boolean().default(true), corners: z.boolean().default(true) });
 
 export const SimSetup = z.object({
-  // v1 reads as v2 with no config named (the cell's default config, Q0021); written as v2.
-  setupSchemaVersion: z.union([z.literal(1), z.literal(SETUP_SCHEMA_VERSION)]).transform((): typeof SETUP_SCHEMA_VERSION => SETUP_SCHEMA_VERSION),
+  // v1 reads with no config named (the cell's default config, Q0021), v1 and v2 with the copper as drawn (D0535); written as v3, which an older Zhinü refuses instead of running without the copper.
+  setupSchemaVersion: z.union([z.literal(1), z.literal(2), z.literal(SETUP_SCHEMA_VERSION)]).transform((): typeof SETUP_SCHEMA_VERSION => SETUP_SCHEMA_VERSION),
   /** The cell's config this setup runs (Q0021: its view of the config view); absent: the default config. The `netlist` bindings are overrides on it. */
   config: z.string().min(1).max(80).optional(),
   tests: z.array(SetupTest).default([]),
@@ -246,7 +248,7 @@ export const SimSetup = z.object({
   corners: z.array(SetupCorner).default([]),
   netlist: z.array(SetupBinding).default([{ path: "/", view: "schematic" }]),
   outputs: z.array(SetupOutput).default([]),
-  options: SetupOptions.default({ mode: "single", keepWaveforms: "all", saveAll: false }),
+  options: SetupOptions.default({ mode: "single", keepWaveforms: "all", saveAll: false, copper: "drawn" }),
   sections: SetupSections.default({ variables: true, parameters: true, corners: true }),
 });
 export type SimSetup = z.output<typeof SimSetup>;

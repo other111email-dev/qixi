@@ -1,139 +1,70 @@
 /**
- * Read-only file viewer with line numbers, light syntax colouring and find.
- * Only the visible lines are rendered, so 20 MB KiCad files stay fast.
+ * Every text file's viewer (D0529, batch 45 item 5): CodeMirror 6, with colours by the file's kind, folding,
+ * find and go to a line. An agent's highlight and ink on lines work as before (D0142). Very big files keep the plain
+ * viewer. A cell's notes and Verilog can be changed (D0534). This file loads when the first text file opens (App.tsx `lazyPanel`), and CodeMirror with it.
  */
+import type { SessionClient } from "@zhinu/core";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { type FileInk, measureChar, useFileInk } from "@qixi/workbench";
+import type { EditorView } from "@codemirror/view";
+import { BigFileView, type CodeViewProps } from "./code/BigFileView.tsx";
+import { keepState, type TextPlace } from "./code/drafts.ts";
+import { Editor, type Typing } from "./code/Editor.tsx";
+import { EditNotes, SaveState } from "./code/EditParts.tsx";
+import { useTextEdit } from "./code/use-text-edit.ts";
+import { FindBar } from "./code/FindBar.tsx";
+import { tooBig } from "./code/size.ts";
 
-const LINE_H = 18;
-const OVERSCAN = 20;
-
-interface Props {
-  text: string;
-  /** "json" or "sexpr" colouring. */
-  lang: "json" | "sexpr" | "text";
-  /** Line to scroll to and highlight (0-based). */
-  focusLine?: number;
-  /** Changes whenever a new focus is requested, so the same line can be revisited. */
-  focusKey?: number;
-  /** Lines to highlight, first and last (0-based): an agent pointing at them (D0142). */
-  highlight?: [number, number];
-  /** Ink on the file's lines (D0142): the viewer is a draw target. */
-  ink?: FileInk;
-  /** What goes first in the bar (a Markdown file's Preview / Source chips, D0157). */
-  bar?: React.ReactNode;
+export function CodeView({ edit, ...p }: CodeViewProps & { edit?: FileEdit }) {
+  const big = useMemo(() => tooBig(p.text), [p.text]);
+  return big ? <BigFileView {...p} /> : edit && p.text.length <= EDIT_MOST ? <EditedFile {...p} edit={edit} /> : <SmallFile {...p} />;
 }
 
-function colour(line: string, lang: Props["lang"]) {
-  if (lang === "text") return [line];
-  // Tokenise strings, numbers, and (for S-expressions) list heads / (for JSON) keys.
-  const re = lang === "json" ? /("(?:[^"\\]|\\.)*")(\s*:)?|(-?\d+(?:\.\d+)?(?:e[+-]?\d+)?)|\b(true|false|null)\b/g : /("(?:[^"\\]|\\.)*")|\((\w+)|(-?\d+(?:\.\d+)?)\b|\b(yes|no)\b/g;
-  const out: (string | { cls: string; text: string })[] = [];
-  let last = 0;
-  for (let m = re.exec(line); m; m = re.exec(line)) {
-    if (m.index > last) out.push(line.slice(last, m.index));
-    if (lang === "json") {
-      if (m[1]) out.push({ cls: m[2] ? "tk-key" : "tk-str", text: m[1] }, ...(m[2] ? [m[2]] : []));
-      else if (m[3]) out.push({ cls: "tk-num", text: m[3] });
-      else out.push({ cls: "tk-kw", text: m[0] });
-    } else {
-      if (m[1]) out.push({ cls: "tk-str", text: m[1] });
-      else if (m[2]) out.push("(", { cls: "tk-key", text: m[2] });
-      else if (m[3]) out.push({ cls: "tk-num", text: m[3] });
-      else out.push({ cls: "tk-kw", text: m[0] });
-    }
-    last = m.index + m[0].length;
-  }
-  if (last < line.length) out.push(line.slice(last));
-  return out;
+/** A file longer than this isn't asked about: the server changes none over 1 MB, and it would be read twice. */
+const EDIT_MOST = 1024 * 1024;
+export interface FileEdit { client: SessionClient; place: TextPlace; root: "design" | "kb" | "workspace"; path: string; allowed: boolean; /** The window says already why this file is read-only. */ said?: boolean }
+
+/** A file someone may change, or the reason they can't (D0534). */
+function EditedFile({ edit, ...p }: CodeViewProps & { edit: FileEdit }) {
+  const { client, root, path } = edit;
+  const e = useTextEdit(edit.place, () => client.call("files.text", { root, path }), edit.allowed);
+  useEffect(() => {
+    const offs = [client.on("files", e.read), client.on("kbChanged", e.read)];
+    return () => offs.forEach((off) => off());
+  }, [client, e.read]);
+  const { key } = edit.place;
+  return (
+    <SmallFile
+      {...p}
+      text={e.text ?? p.text}
+      notes={<>
+        {e.file?.readOnly && edit.allowed && !edit.said && <div className="file-note" role="note">Read-only. {e.file.readOnly}.</div>}
+        <EditNotes e={e} />
+      </>}
+      {...(e.file ? { state: <SaveState e={e} /> } : {})}
+      {...(e.can ? { typing: { onText: e.type, onSave: () => void e.save(), chosen: e.chosen, state: e.draft?.state, onLeave: (s: unknown) => keepState(key, s) } } : {})}
+    />
+  );
 }
 
-export function CodeView({ text, lang, focusLine, focusKey, highlight, ink, bar }: Props) {
-  const lines = useMemo(() => text.split("\n"), [text]);
-  const box = useRef<HTMLDivElement>(null);
-  const [scrollTop, setScrollTop] = useState(0);
-  const [height, setHeight] = useState(600);
-  const [query, setQuery] = useState("");
-  const [hit, setHit] = useState<number>();
-  const [count, setCount] = useState<string>("");
-  useFileInk(ink, () => box.current);
-  const [ch, setCh] = useState<number>();
-  useEffect(() => setCh(measureChar(box.current!)), []);
-
-  useEffect(() => {
-    const el = box.current!;
-    const win = (el.ownerDocument.defaultView ?? window) as typeof window;
-    const ro = new win.ResizeObserver(([e]) => setHeight(e!.contentRect.height));
-    ro.observe(el);
-    return () => ro.disconnect();
-  }, []);
-
-  const scrollTo = (line: number) => {
-    const el = box.current!;
-    el.scrollTop = Math.max(0, line * LINE_H - el.clientHeight / 3);
-  };
-  useEffect(() => {
-    if (focusLine !== undefined) {
-      setHit(focusLine);
-      requestAnimationFrame(() => scrollTo(focusLine));
-    }
-  }, [focusLine, focusKey, text]);
-
-  const find = (backwards = false) => {
-    if (!query) return;
-    const q = query.toLowerCase();
-    const start = hit ?? -1;
-    const n = lines.length;
-    for (let k = 1; k <= n; k++) {
-      const i = (start + (backwards ? -k : k) + n * 2) % n;
-      if (lines[i]!.toLowerCase().includes(q)) {
-        setHit(i);
-        scrollTo(i);
-        setCount(`line ${i + 1}`);
-        return;
-      }
-    }
-    setCount("no match");
-  };
-
-  const first = Math.max(0, Math.floor(scrollTop / LINE_H) - OVERSCAN);
-  const last = Math.min(lines.length, Math.ceil((scrollTop + height) / LINE_H) + OVERSCAN);
-  const gutter = String(lines.length).length;
-
+function SmallFile({ text, lang, focusLine, focusKey, highlight, ink, bar, notes, state, typing }: CodeViewProps & { notes?: React.ReactNode; state?: React.ReactNode; typing?: Typing }) {
+  const [view, setView] = useState<EditorView>();
+  const find = useRef<HTMLInputElement>(null);
   return (
     <div className="code">
-      <div className="code-find">
-        {bar}
-        <input
-          type="search"
-          placeholder="Find in file"
-          value={query}
-          onChange={(e) => {
-            setQuery(e.target.value);
-            setCount("");
-          }}
-          onKeyDown={(e) => e.key === "Enter" && find(e.shiftKey)}
-          aria-label="Find in file"
-        />
-        <button className="mini" onClick={() => find(true)} aria-label="Previous match">Previous</button>
-        <button className="mini" onClick={() => find()} aria-label="Next match">Next</button>
-        <span className="code-meta">{count || `${lines.length.toLocaleString()} lines · read-only`}</span>
-      </div>
-      <div className="code-scroll" ref={box} onScroll={(e) => setScrollTop(e.currentTarget.scrollTop)}>
-        <div style={{ height: lines.length * LINE_H, position: "relative" }}>
-          {lines.slice(first, last).map((line, k) => {
-            const i = first + k;
-            return (
-              <div key={i} className={`code-line${i === hit ? " code-hit" : ""}${highlight && i >= highlight[0] && i <= highlight[1] ? " code-mark" : ""}`} style={{ top: i * LINE_H, height: LINE_H }}>
-                <span className="code-no" style={{ width: `${gutter + 1}ch` }}>{i + 1}</span>
-                <span className="code-text" data-ch={ch}>
-                  {colour(line, lang).map((t, j) => (typeof t === "string" ? t : <span key={j} className={t.cls}>{t.text}</span>))}
-                </span>
-              </div>
-            );
-          })}
-        </div>
-      </div>
+      <FindBar view={view} text={text} input={find} state={state}>{bar}</FindBar>
+      {notes}
+      <Editor
+        text={text}
+        name={ink?.name ?? ""}
+        lang={lang}
+        {...(focusLine !== undefined ? { focusLine } : {})}
+        {...(focusKey !== undefined ? { focusKey } : {})}
+        {...(highlight ? { highlight } : {})}
+        {...(ink ? { ink } : {})}
+        {...(typing ? { typing } : {})}
+        onView={setView}
+        onFind={() => (find.current?.focus(), find.current?.select())}
+      />
     </div>
   );
 }

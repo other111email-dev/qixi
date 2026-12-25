@@ -1,6 +1,6 @@
 /** How Zhinü roams the app (D0147), with a fake clock and made-up windows. */
 import { describe, expect, it } from "vitest";
-import { at, besideOf, clearOf, type Ctx, crossing, cutLedges, SIZE, DODGE_REST, homeOf, type Place, poke, type Roam, start, step, VISIT } from "./roam.ts";
+import { at, besideOf, clearLedges, clearOf, clearSpot, covers, type Ctx, crossing, cutLedges, DODGE, type Rect, SIZE, DODGE_REST, homeOf, type Place, poke, type Roam, start, step, VISIT } from "./roam.ts";
 
 const main: Place = { id: "main", w: 1280, h: 800, screenX: 0, screenY: 0, ledges: [{ x0: 0, x1: 1280, y: 794 }, { x0: 230, x1: 910, y: 95 }], home: { x: 850, y: 783 } };
 const pop: Place = { id: "popout-1", w: 900, h: 600, screenX: 1300, screenY: 100, ledges: [{ x0: 0, x1: 900, y: 590 }] };
@@ -211,5 +211,70 @@ describe("standing spots", () => {
     const { r } = run(start([main], T0), T0, 6000, ctx({ goal }));
     expect({ x: r.x, y: r.y }).toEqual({ x: 430, y: 420 });
     expect(besideOf(goal.rect, main, { x: 300, y: 420 }).face).toBe(1);
+  });
+});
+
+describe("keeping clear of controls and words (batch 45 K)", () => {
+  /** A place as Companion.tsx makes it: its ledges cut around what's blocked. */
+  const placeWith = (blocked: Rect[], ledges = main.ledges): Place => ({ ...main, ledges: cutLedges(ledges, blocked), blocked });
+  // Niulang's wired-up view: the run's slider and its clock along the bottom, to the window's right.
+  const slider = { x: 500, y: 765, w: 700, h: 18 }, clock = { x: 1210, y: 765, w: 60, h: 18 };
+
+  it("stands, walks and lands only where she covers nothing, for minutes, with the pointer chasing her", () => {
+    const place = placeWith([slider, clock]);
+    let r = start([place], T0);
+    for (let t = 0; t < 300_000; t += 40) {
+      const p = at(r, T0 + t);
+      const cursor = t % 5000 < 400 ? { win: "main", p: { x: p.x - 30, y: p.y - 30 } } : undefined;
+      r = step(r, T0 + t, 40, ctx({ places: [place], cursor }));
+      if (r.act.k === "stand" || r.act.k === "walk") expect(covers(r, place), `${r.act.k} at ${r.x},${r.y}`).toBe(false);
+    }
+  });
+
+  it("moves off a control or words that come up under her, asleep too", () => {
+    for (const mode of ["wander", "rest"] as const) {
+      const { r, now } = run(start([main], T0), T0, 4000, ctx({ mode, roam: false }));
+      const words = { x: r.x - 60, y: r.y - 20, w: 120, h: 16 }, place = placeWith([words]);
+      const after = run(r, now, 6000, ctx({ mode, roam: false, places: [place] })).r;
+      expect(covers(r, place)).toBe(true);
+      expect(covers(after, place), mode).toBe(false);
+      expect(place.ledges.some((l) => l.y === after.y && after.x >= l.x0 && after.x <= l.x1)).toBe(true);
+    }
+  });
+
+  it("steps aside to a clear spot away from the pointer, not onto the next button", () => {
+    // Buttons 190 px to either side of her, where she used to land.
+    const place = placeWith([{ x: 420, y: 760, w: 40, h: 24 }, { x: 800, y: 760, w: 40, h: 24 }], [{ x0: 0, x1: 1280, y: 794 }]);
+    const r0: Roam = { ...start([place], T0), x: 630, y: 794 };
+    const cursor = { win: "main", p: { x: 620, y: 750 } };
+    const r = step(r0, T0 + 40, 40, ctx({ places: [place], cursor }));
+    expect(r.act.k).toBe("fly");
+    const to = (r.act as Extract<Roam["act"], { k: "fly" }>).to;
+    expect(covers(to, place)).toBe(false);
+    expect(Math.hypot(to.x - cursor.p.x, to.y - SIZE.h / 2 - cursor.p.y)).toBeGreaterThan(DODGE);
+  });
+
+  it("gives way at once to the pointer while she covers something with nowhere to go, even just after stepping aside", () => {
+    const full: Place = { ...main, ledges: [{ x0: 0, x1: 1280, y: 798 }], blocked: [{ x: 0, y: 0, w: 1280, h: 800 }] };
+    expect(clearSpot(full, { x: 600, y: 798 })).toBeUndefined();
+    const r0: Roam = { ...start([full], T0), x: 600, y: 798, dodged: T0 };
+    const c = ctx({ places: [full], cursor: { win: "main", p: { x: 590, y: 770 } }, held: true });
+    expect(step(r0, T0 + 40, 40, c).act.k).toBe("fly");
+  });
+
+  it("points at something from a side where she covers no words; from the usual side when every side has some", () => {
+    const g = { x: 400, y: 300, w: 60, h: 30 }, right = { x: 465, y: 290, w: 200, h: 20 };
+    const b = besideOf(g, placeWith([right]));
+    expect(b.at.x).toBeLessThan(g.x);
+    expect(b.face).toBe(1);
+    expect(besideOf(g, placeWith([{ x: 0, y: 0, w: 1280, h: 800 }])).at).toEqual(besideOf(g, main).at);
+  });
+
+  it("finds the lowest clear stretch of a window whose bottom is full, or none", () => {
+    const box = { x: 0, y: 40, w: 600, h: 760 };
+    const [l] = clearLedges(box, [{ x: 0, y: 600, w: 600, h: 200 }]);
+    expect(l!.y).toBeLessThanOrEqual(600);
+    expect(l!.y).toBeGreaterThan(570);
+    expect(clearLedges(box, [box])).toEqual([]);
   });
 });

@@ -1,6 +1,6 @@
 /** Niulang's workspace (batch 25 L9, Niulang 0218; views only since batch 34 w1, Qixi Q0029), in the shared tree. */
 import { describe, expect, it } from "vitest";
-import { byRecent, cellHint, pathTo, targetOf, workspaceCells, workspaceRows } from "./workspace-rows.ts";
+import { byRecent, cellHint, opensHere, pathTo, targetOf, workspaceCells, workspaceRows } from "./workspace-rows.ts";
 
 const P = { folder: "ecc83", title: "ECC83 project" };
 const items = [
@@ -60,6 +60,12 @@ describe("Niulang's workspace rows (views only, Q0029)", () => {
     expect(removed).toEqual(["floss-pick"]);
     expect(rows.find((r) => r.key === "ecc83-enclosure")!.remove).toBeUndefined();
     expect(workspaceRows({ items, open: undefined, mine: ["floss-pick"], sheetMetal: new Set(["floss-pick"]) }).find((r) => r.key === "floss-pick")!.icon).toBe("🥫");
+  });
+
+  it("a schematic opens here only with a breadboard (Niulang 0257)", () => {
+    const amp = { id: "amp", title: "amp", cellKind: "board" as const, dir: "projects/amp/amp", noBody: true as const, views: ["schematic", "layout"] };
+    expect(opensHere(amp)).toBe(false);
+    expect(opensHere({ ...amp, views: ["breadboard", "schematic"] })).toBe(true);
   });
 
   it("recent first, never-opened after in their order", () => {

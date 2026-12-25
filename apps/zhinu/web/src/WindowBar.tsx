@@ -48,7 +48,7 @@ export interface WindowBarProps {
   /** Bring this window to the front (a click in its row). */
   onActivate?(): void;
   /** What the person gets offered under the cells (New cell…, Import…): the old design menu's actions. */
-  actions?: { id: string; label: string; run(): void }[];
+  actions?: { id: string; label: string; title?: string; /** Listed under "Examples" (Q0062) instead of "Actions". */ example?: boolean; /** The test design it is made from: not listed beside it. */ hides?: string; run(): void }[];
 }
 
 /** A list under a control of the row, in the row's own document (a pop-out has its own), clear of the window's clipping. */
@@ -209,6 +209,7 @@ function useCellSearch(p: SearchModelProps, q: string) {
   const ownSummary = useMemo(() => (own ? pageSummary(own, { limit: 200 }) : undefined), [own?.sheets]);
   const path = parseQuery(q).path;
   const typedPath = useMemo(() => (own && path ? pagesAtPath(own, path, 20).pages : []), [own?.sheets, path?.join("/")]);
+  const hides = (p.actions ?? []).flatMap((a) => (a.hides && a.hides !== p.cell ? [a.hides] : [])).join("|");
   const items = useMemo((): SearchItem[] => {
     const designs = z.src.designs;
     const inWs = new Set(wsCells);
@@ -219,7 +220,9 @@ function useCellSearch(p: SearchModelProps, q: string) {
       return d ? cellName(d).name : id;
     };
     // Workspace (the person's cells), Recent (opened lately, not in the Workspace) and All (batch 30 e5, D0500).
+    const hidden = new Set(hides.split("|"));
     for (const d of designs) {
+      if (hidden.has(d.id)) continue;
       const usedAt = used.get(d.id);
       const group = inWs.has(d.id) ? "workspace" : usedAt ? "recent" : "all";
       const nm = cellName(d);
@@ -245,7 +248,7 @@ function useCellSearch(p: SearchModelProps, q: string) {
       for (const c of wsCells) if (c !== id && (otherPages[c]?.length ?? 0) > 1) out.push(...pageItems({ id: c, label: labelOf(c), group: "workspace" }, otherPages[c]!));
     }
     return out;
-  }, [z.src.designs, ownSummary, typedPath, otherPages, wsCells.join("|"), used, p.cell, p.kind, libCells]);
+  }, [z.src.designs, ownSummary, typedPath, otherPages, wsCells.join("|"), used, p.cell, p.kind, libCells, hides]);
   // With nothing typed: this window's cell shows the page it is on and the pages above it, then the first few.
   const shown = useMemo(() => {
     if (q.trim() || !own || !p.path) return items;
@@ -342,13 +345,14 @@ function CellSearchList({ m, label }: { m: ReturnType<typeof useCellSearch>; lab
         </div>
       ))}
       {m.actions.length > 0 && (
-        <div className="cell-search-group" role="group" aria-label="Actions">
-          <div className="bar-drop-group" aria-hidden>Actions</div>
+        [false, true].map((example) => m.actions.some((a) => !!a.example === example) && <div key={String(example)} className="cell-search-group" role="group" aria-label={example ? "Examples" : "Actions"}>
+          <div className="bar-drop-group" aria-hidden>{example ? "Examples" : "Actions"}</div>
           {m.actions.map((a, i) => {
+            if (!!a.example !== example) return null;
             const k = m.rows.length + i;
-            return <button key={a.id} id={m.optionId(k)} tabIndex={-1} type="button" role="option" aria-selected={k === m.cur} className={`bar-drop-row${k === m.cur ? " on" : ""}`} data-value={a.id} data-section="actions" onMouseEnter={() => m.setAt(k)} onClick={() => (a.run(), m.close())}>{a.label}</button>;
+            return <button key={a.id} title={a.title} id={m.optionId(k)} tabIndex={-1} type="button" role="option" aria-selected={k === m.cur} className={`bar-drop-row${k === m.cur ? " on" : ""}`} data-value={a.id} data-section="actions" onMouseEnter={() => m.setAt(k)} onClick={() => (a.run(), m.close())}>{a.label}</button>;
           })}
-        </div>
+        </div>)
       )}
     </div>
       {!m.groups.length && m.typed && <p className="muted bar-drop-none" role="status">No cell or page matches “{m.typed}”.</p>}

@@ -5,6 +5,7 @@
  */
 import { createServer, type Server } from "node:http";
 import { expect, type Page, test } from "@playwright/test";
+import { RELEASE } from "./release.ts";
 
 const SHOTS = "shots/batch-43/a3-shots";
 const API_PORT = Number(process.env.QIXI_E2E_PORT ?? 5208) + 1;
@@ -59,7 +60,7 @@ for (const [app, path] of [["Zhinü", "/"], ["Niulang", "/niulang/"]] as const) 
       await expect(box.getByRole("button", { name: "Check now" })).toBeVisible();
       expect(asked).toEqual([]);
       await box.getByRole("button", { name: "Check now" }).click();
-      await expect(box.getByRole("status")).toContainText("The newest release is Qixi 9.0.0-beta.2 (2027-01-05).");
+      await expect(box.getByRole("status")).toContainText(RELEASE ? `There is a newer Qixi: 9.0.0-beta.2 (2027-01-05). This one is ${RELEASE}.` : "The newest release is Qixi 9.0.0-beta.2 (2027-01-05).");
       expect(asked).toHaveLength(1);
       await expect(box.getByRole("link", { name: "Open the release page" })).toHaveAttribute("href", /^https:\/\/github\.com\/[^/]+\/qixi\/releases\/tag\/v9\.0\.0-beta\.2$/);
       await panel.screenshot({ path: `${SHOTS}/${app === "Zhinü" ? "zhinu" : "niulang"}-newer-${scheme}.png` });
