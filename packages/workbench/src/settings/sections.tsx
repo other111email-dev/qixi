@@ -109,6 +109,7 @@ export function AddonsSection({ o }: { o: SharedSectionsOptions }) {
       </div>
       <div className="rv-title">{m.description}</div>
       <div className="muted feature-why">
+        {m.on && m.neededBy.length > 0 && <>Stays on while {m.neededBy.map(name).join(", ")} {m.neededBy.length > 1 ? "are" : "is"} on. </>}
         {m.depends.length > 0 && <>Needs {m.depends.map(name).join(", ")}. </>}
         {m.why} <span title="Decision records (DECISIONS.md lists them by id)">{m.decisions.map((d) => (/^\d/.test(d) ? `D${d}` : d)).join(" ")}</span>
       </div>

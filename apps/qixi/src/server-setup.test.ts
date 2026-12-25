@@ -105,7 +105,7 @@ describe.skipIf(process.platform !== "linux")("the server's setup script, rehear
     expect(serverMode(env, { program: at("opt/qixi/current"), uid: 1000 })).toMatchObject({ origin: "https://q.example" });
     // The limits it shows as Qixi's own are.
     const shown = readFileSync(at("etc/qixi/server.env"), "utf8").replace(/^#(QIXI_LIMIT_\w+=\d+)$/gm, "$1").match(/^QIXI_LIMIT_\w+=\d+$/gm)!;
-    expect(shown).toHaveLength(3);
+    expect(shown.map((l) => l.split("=")[0])).toEqual(["QIXI_LIMIT_SIMULATIONS", "QIXI_LIMIT_LIVE_RUNS", "QIXI_LIMIT_UPLOAD_MB", "QIXI_LIMIT_CONNECTIONS"]);
     expect(serverMode({ ...env, ...Object.fromEntries(shown.map((l) => l.split("="))) }, { uid: 1000 })!.limits).toEqual(serverMode(env, { uid: 1000 })!.limits);
   });
 

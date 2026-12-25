@@ -58,6 +58,8 @@ export interface SimulationViewProps {
   /** The cell's configs (none: the cell has no config view): the run bar's Config chip and Also run. */
   configs?: { names: string[]; default?: string | undefined } | undefined;
   alsoRun?: string[];
+  /** The add-on Board parasitics is on (D0535): the run bar's Copper choice. */
+  boardCopper?: boolean;
   setAlsoRun?(configs: string[]): void;
   actions: SimActions;
   /** The cell pill, before the run mode. */
@@ -113,6 +115,14 @@ export function SimulationView(p: SimulationViewProps) {
         </label>
         {p.run && a.canEdit && <RunName run={p.run} rename={a.renameRun} />}
         {p.configs && <ConfigChip {...p} />}
+        {(p.boardCopper || setup.options.copper === "board") && (
+          <label className="simw-lbl">Copper
+            <select aria-label="Copper" value={setup.options.copper} disabled={!a.canEdit} title="With the board's capacitance: what each net's copper has to ground and its neighbours is added to the circuit, as worked out in the nets' cards. The run says what isn't in it" onChange={(e) => void a.edit([{ op: "options.set", options: { copper: e.target.value as "drawn" | "board" } }])}>
+              <option value="drawn">as drawn</option>
+              <option value="board">with the board's capacitance</option>
+            </select>
+          </label>
+        )}
       </div>
       {p.notice}
       {p.problems.length > 0 && (
