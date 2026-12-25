@@ -78,26 +78,27 @@ export function wiringHandlers(host: WiringHost): Handlers {
     if (!s) throw new Error(`${i.name} doesn't say where its wires go: its cell has no views/3d/${CONNECT_FILE}`);
     return s;
   };
-  const place = (): BreadboardPlace | undefined => {
-    const c = cell(), text = c && readPlain(c, ["views", BREADBOARD_VIEW], PLACE_FILE, WIRING_MAX);
+  const placeText = () => { const c = cell(); return c && readPlain(c, ["views", BREADBOARD_VIEW], PLACE_FILE, WIRING_MAX); };
+  const place = (text: string | undefined): BreadboardPlace | undefined => {
     if (text === undefined) return undefined;
     if (newer(text, 1)) throw new Error("it was written by a newer Qixi");
     return PlaceSchema.parse(JSON.parse(text)) as BreadboardPlace;
   };
   /** The schematic's parts with their shapes: the assembly's own where a part is one of its parts, else the library's. */
   const shaped = (found: WiringPart[], shapes: ReturnType<typeof libraryShapes>, notes: string[]) => {
-    let at: BreadboardPlace | undefined;
-    try { at = place(); } catch (e) { notes.push(`Where the breadboard stands in the assembly can't be read (${PLACE_FILE}): ${jsonProblem(e)}`); }
+    let at: BreadboardPlace | undefined, text: string | undefined;
+    const unplaced: string[] = [];
+    try { at = place((text = placeText())); } catch (e) { notes.push(`Where the breadboard stands in the assembly can't be read (${PLACE_FILE}): ${jsonProblem(e)}`); }
     const all = found.map((p) => {
       const i = at?.parts[p.ref]?.instance;
-      if (i !== undefined) try { return withShape(p, new Map([[p.kind, shapeIn(i)]])); } catch (e) { notes.push(`${p.ref} is drawn beside the breadboard, not in the assembly: ${jsonProblem(e)}`); delete at!.parts[p.ref]; }
+      if (i !== undefined) try { return withShape(p, new Map([[p.kind, shapeIn(i)]])); } catch (e) { notes.push(`${p.ref} is drawn beside the breadboard, not in the assembly: ${jsonProblem(e)}`); unplaced.push(p.ref); }
       return withShape(p, shapes);
     });
-    return { parts: all, ...(at ? { place: at } : {}) };
+    return { parts: all, stands: { ...(at ? { place: at } : {}), ...(text !== undefined ? { placeHash: fnv1a64(text) } : {}), ...(unplaced.length ? { unplaced } : {}) } };
   };
   const get = (fresh: boolean): WiringView => {
     const found = wiringParts(host.project(), host.netlist()), notes = found.notes;
-    const shapes = libraryShapes(host.kb(), notes), { parts, place: stands } = shaped(found.parts, shapes, notes);
+    const shapes = libraryShapes(host.kb(), notes), { parts, stands } = shaped(found.parts, shapes, notes);
     // The library's breadboard has 30 columns; a longer one is a stand-in.
     const lib = shapes.get("breadboard"), own = (columns: number) => (columns === 30 ? lib : undefined);
     const board = (columns: number) => own(columns)?.connect ?? breadboardConnect(columns);
@@ -108,7 +109,7 @@ export function wiringHandlers(host: WiringHost): Handlers {
     } catch (e) {
       if (!fresh) notes.push(`The kept ${WIRING_FILE} isn't used, so this one is laid out by rule: ${(e as Error).message}`);
     }
-    const common = { ...(found.left.length ? { left: found.left } : {}), ...(found.danger.length ? { danger: found.danger } : {}), ...(Object.keys(found.volts).length ? { volts: found.volts } : {}), ...(text !== undefined ? { hash: fnv1a64(text) } : {}), ...(noRun ? { noRun } : {}), ...(stands ? { place: stands } : {}) };
+    const common = { ...(found.left.length ? { left: found.left } : {}), ...(found.danger.length ? { danger: found.danger } : {}), ...(Object.keys(found.volts).length ? { volts: found.volts } : {}), ...(text !== undefined ? { hash: fnv1a64(text) } : {}), ...(noRun ? { noRun } : {}), ...stands };
     const byRule = () => {
       const l = layOut(parts, board), columns = Number(l.wiring.parts.find((p) => p.ref === BREADBOARD)!.params!["columns"]);
       const all: WiringPart[] = [...parts, { ...l.breadboard, ...(own(columns) ? { shape: own(columns)!.shape } : {}) }];
@@ -177,13 +178,16 @@ export function wiringHandlers(host: WiringHost): Handlers {
       host.changed?.();
       return get(false);
     },
-    "wiring.place": ({ place: to }, { actor }) => {
+    "wiring.place": ({ place: to, baseHash }, { actor }) => {
       const f = file();
       if (!f) throw new Error("This cell isn't in the knowledge base yet: save it first");
       const at = join(dirname(f), PLACE_FILE);
       notLinked(dirname(dirname(f)), dirname(f), at);
-      const old = readPlain(cell()!, ["views", BREADBOARD_VIEW], PLACE_FILE, WIRING_MAX);
+      const old = placeText();
       if (old !== undefined && newer(old, 1)) throw new Error("Where this breadboard stands was said with a newer Qixi, which this one can't read. Nothing was changed: update Qixi first");
+      if ((old === undefined ? undefined : fnv1a64(old)) !== baseHash) throw new Error(baseHash === undefined ? "Where this breadboard stands was said already: read it first, then write with the hash it was read at (baseHash)" : "Where this breadboard stands was changed since you read it: read it again, then write");
+      let was: BreadboardPlace | undefined;
+      try { was = place(old); } catch { /* it can't be read: nothing of it to keep */ }
       if (to === null) rmSync(at, { force: true });
       else {
         const of = assembly();
@@ -194,6 +198,7 @@ export function wiringHandlers(host: WiringHost): Handlers {
           if (p?.kind !== "servo") throw new Error(`${ref.slice(0, 80)} ${p ? "stands on the breadboard: only a servo" : "isn't in the schematic: only a servo of it"} can be one of the assembly's parts`);
           if (taken.has(instance)) throw new Error(`${taken.get(instance)} is that part already: one servo each`);
           taken.set(instance, ref);
+          if (was?.parts[ref]?.instance === instance) continue; // said before: it stays, also while that part can't be read
           const s = shapeIn(instance, of);
           if (!withShape(p, new Map([[p.kind, s]])).shape) throw new Error(`${ref} can't be ${s.shape.title}: its cell doesn't say where each of ${ref}'s wires goes (${p.pins.map((q) => q.name || q.number).join(", ")})`);
         }

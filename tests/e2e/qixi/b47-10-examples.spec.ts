@@ -29,6 +29,7 @@ test("examples still being read say Loading…; Pendulum is marked and opens in 
   });
   await page.goto("/");
   await expect(page.locator(".conn-live")).toBeVisible({ timeout: 30_000 });
+  await page.locator('[data-files-tab="workspace"]').click(); // the search is on this tab
   const find = page.getByRole("combobox", { name: "Find a cell" });
   await find.click();
   const list = page.locator('[role="listbox"]').filter({ has: page.locator(".bar-drop-group", { hasText: "Examples" }) });

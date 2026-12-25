@@ -300,6 +300,9 @@ export function Companion(props: CompanionProps) {
   // Where the pointer is and when it last moved: she steps aside from it while it moves near her, and
   // takes clicks only once it has rested on her (a quick press there goes to what's under her).
   const cursor = useRef<{ win: string; p: { x: number; y: number }; t: number }>(undefined);
+  /** The person is at her bubble or settings (`Ctx.staying`), and since when these are there. */
+  const staying = useRef(false);
+  const saidAt = useRef(0);
   useEffect(() => {
     let lastMove = 0;
     const on = () => {
@@ -478,8 +481,14 @@ export function Companion(props: CompanionProps) {
       // The pointer on her where she is now (before this frame's step): she holds still for it.
       const was = at(roam.current, now), cw = cursor.current;
       const held = !!cw && !drag.current && cw.win === roam.current.win && Math.abs(cw.p.x - was.x) < SIZE.w / 2 && cw.p.y < was.y && cw.p.y > was.y - SIZE.h;
+      // On her bubble or settings, moved there since they came: one that comes up under a resting pointer doesn't count.
+      const onIt = (q: string) => {
+        const b = her.current?.querySelector(q)?.getBoundingClientRect();
+        return !!b && !!cw && cw.p.x >= b.left && cw.p.x <= b.right && cw.p.y >= b.top && cw.p.y <= b.bottom;
+      };
+      staying.current = !!cw && !drag.current && cw.win === roam.current.win && cw.t >= saidAt.current && (onIt(".companion-bubble") || onIt(".companion-menu"));
       const cursorMoving = !!cursor.current && now - cursor.current.t < CURSOR_MOVING;
-      const ctx: Ctx = { places, goal, goalSticky: sticky, mode: m === "asleep" || m === "resting" || m === "weaving" ? "rest" : "wander", roam: s.roam, motion: animate, dodge: drag.current, cursor: cursorMoving ? cursor.current : undefined, held };
+      const ctx: Ctx = { places, goal, goalSticky: sticky, mode: m === "asleep" || m === "resting" || m === "weaving" ? "rest" : "wander", roam: s.roam, motion: animate, dodge: drag.current, cursor: cursorMoving ? cursor.current : undefined, held, staying: staying.current };
       roam.current = step(roam.current, now, dt, ctx);
       const r = roam.current;
       const w = winsRef.current.find((x) => idOf(x) === r.win) ?? window;
@@ -605,7 +614,12 @@ export function Companion(props: CompanionProps) {
   }, [bubble]);
   useEffect(() => {
     if (!line) return;
-    const t = setTimeout(() => setLine(undefined), 5000);
+    // Not from under the pointer on its way to Settings, but not for long either: it may cover something.
+    const from = Date.now();
+    let t = setTimeout(function end() {
+      if (staying.current && Date.now() - from < 15_000) t = setTimeout(end, 500);
+      else setLine(undefined);
+    }, 5000);
     return () => clearTimeout(t);
   }, [line]);
 
@@ -631,6 +645,8 @@ export function Companion(props: CompanionProps) {
   const suggesting = breaks.current.suggesting && bubble?.kind === "break";
   const night = isNight(new Date(now), settings);
   const showBubble = !!(left || (bubble && (bubble.kind !== "break" || suggesting)) || line);
+
+  useLayoutEffect(() => { if (showBubble || menu) saidAt.current = Date.now(); }, [showBubble, menu]);
 
   const herEl = (
     <div ref={her} className="companion-her" data-act="stand" data-win="main" data-character={character.id} aria-live="polite">

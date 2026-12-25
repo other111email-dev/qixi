@@ -32,18 +32,18 @@ export function describeLayoutProposals(list: LayoutProposal[]): string {
 }
 
 /** The cell's own layout, or undefined. */
-async function own(ctx: ToolContext): Promise<{ layout: Layout; proposals: LayoutProposal[] } | undefined> {
+async function own(ctx: ToolContext): Promise<{ layout: Layout; proposals: LayoutProposal[]; pours?: string } | undefined> {
   try {
     const s = await ctx.call("layout.get", {});
-    return s.layout ? { layout: s.layout, proposals: s.proposals } : undefined;
+    return s.layout ? { layout: s.layout, proposals: s.proposals, ...(s.pours ? { pours: s.pours } : {}) } : undefined;
   } catch {
     return undefined;
   }
 }
 
-export function describeOwnBoard(l: Layout, proposals: LayoutProposal[], names?: string[]): string {
+export function describeOwnBoard(l: Layout, proposals: LayoutProposal[], names?: string[], pours?: string): string {
   // The live ratsnest, copper counted (D0324): the same value the layout window's status line shows (e6, D0492).
-  return `${describePlacementDb(l, names ? { names } : {})}\n${ratsnestSummary(l).text}\nProposals: ${describeLayoutProposals(proposals)}\nCoordinates: mm, y down, from the board's origin; angles counter-clockwise.`;
+  return `${describePlacementDb(l, names ? { names } : {})}\n${ratsnestSummary(l).text}\n${pours ? `Pours: ${pours}\n` : ""}Proposals: ${describeLayoutProposals(proposals)}\nCoordinates: mm, y down, from the board's origin; angles counter-clockwise.`;
 }
 
 const Action = z.discriminatedUnion("action", [
@@ -120,7 +120,7 @@ export const LAYOUT_EDIT_TOOLS: ToolDef[] = [
     { parts: z.array(z.string()).optional().describe("Only these parts") },
     async ({ parts: names }, ctx) => {
       const o = await own(ctx);
-      return o ? describeOwnBoard(o.layout, o.proposals, names) : "The cell has no layout of its own yet (layout_start).";
+      return o ? describeOwnBoard(o.layout, o.proposals, names, o.pours) : "The cell has no layout of its own yet (layout_start).";
     },
   ),
   tool(

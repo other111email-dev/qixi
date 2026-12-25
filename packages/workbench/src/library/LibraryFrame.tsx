@@ -18,6 +18,7 @@
  */
 import type { LibraryLayoutPrefs } from "@zhinu/core";
 import { createContext, type CSSProperties, type ReactNode, type Ref, useContext, useEffect, useRef, useState } from "react";
+import { savingPrefs } from "../settings/not-saved.ts";
 import { Splitter } from "../shell/Splitter.tsx";
 
 interface PrefsClient {
@@ -41,7 +42,7 @@ export function useLibraryLayout(client: unknown): [LibraryLayoutPrefs, (patch: 
       for (const [k, v] of Object.entries(patch)) if (v === null || v === undefined) delete next[k]; else next[k] = v;
       return next as LibraryLayoutPrefs;
     });
-    if (c) void c.call("prefs.set", { prefs: { library: patch } }).then((p) => p.library && setLay(p.library), () => undefined);
+    if (c) void savingPrefs({ library: patch }, c.call("prefs.set", { prefs: { library: patch } })).then((p) => p?.library && setLay(p.library));
   };
   return [lay, save];
 }

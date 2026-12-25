@@ -158,7 +158,8 @@ import { LAYOUT_EDIT_CAPABILITIES, LayoutEditor, layoutEditHandlers } from "./la
 import { DELETE_CAPABILITIES, deleteHandlers } from "./delete-host.ts";
 import { openDialogHandlers } from "./open-dialog-host.ts";
 import { moveToTrash, restoreTrash, whoOf } from "./trash.ts";
-import { POUR_CAPABILITIES, pourHandlers, poursStale } from "./pour-host.ts";
+import { POUR_CAPABILITIES, pourHandlers } from "./pour-host.ts";
+import { poursStale } from "./pour-state.ts";
 import { keptCopper, parasiticsHandlers } from "./parasitics.ts";
 import { layoutMeasureHandlers } from "./layout-measure.ts";
 import { routeHandlers } from "./route-host.ts";
@@ -202,6 +203,7 @@ import { accessAllows, type AccessLevel, accessRefusal, parseReading, planReadin
 import { type DrcEnv, drcRules, keepWaiver, lastDrc, runDesignDrc, unwaive, waiveFinding } from "./drc-host.ts";
 import { lastFabFiles, writeDesignFabFiles } from "./fab-host.ts";
 import { drcLayout } from "./drc-host.ts";
+import { hasLayout } from "./layout-store.ts";
 import { BLOCK_FIELD, findWhiteboard, pictureSize, type SketchShape, hasBlocks, freeWhiteboardName, blocksToExpand, blockView, drawnDiagrams, mergeVision, parseVisionGraph, sheetSketch, sketchFromDrawing, VISION_PROMPT, type ElkLike, layoutBlocks, expandBlock, featureOffMessage, sheetInstances, type ListedFile, methodAllowed, moduleById, moduleOfMethod, registerAddonModule } from "@zhinu/core";
 import { FeaturesHost } from "./features.ts";
 import { ExplorerRootsStore, productOf } from "./explorer-roots.ts";
@@ -645,6 +647,45 @@ export class Session {
   private footprints = new FootprintLibraries();
   /** Footprint 3D model files, resolved locally and cached per path (D0304). */
   private modelFiles = new ModelFiles();
+  /** Cells whose whiteboard blocks are being built right now, and for whom. */
+  private expanding = new Map<string, string>();
+  /** `sketch.expand` itself; one at a time in a cell. */
+  private async expandSketch({ sketch, blocks, pace, sheet, nport }: Methods["sketch.expand"]["params"], client: { actor: Actor }): Promise<Methods["sketch.expand"]["result"]> {
+    const e = this.requireEngine();
+    // Any whiteboard with blocks (D0142): the one named, or the only one with blocks.
+    const withBlocks = Object.values(e.state.sketches).filter(hasBlocks);
+    const k = sketch ? findWhiteboard(e.state.sketches, sketch) : withBlocks.length === 1 ? withBlocks[0] : undefined;
+    if (!k || !hasBlocks(k)) throw new Error(sketch ? `No whiteboard with blocks called ${sketch}` : "Say which whiteboard's blocks to expand");
+    // A person's request runs as Zhinü's own plain-code builder, for them; an agent's runs as that agent. Either way a proposal.
+    const actor: Actor = client.actor.kind === "agent" ? client.actor : { kind: "agent", id: `zhinu-blocks:${client.actor.id}`, model: "plain code (block templates, D0133)", provider: "zhinu (local, no AI)", onBehalfOf: client.actor.id, ...(client.actor.role ? { role: client.actor.role } : {}) };
+    const target = sheet ? sheetInstances(e.state).find((i) => i.path === sheet || i.file === sheet) : undefined;
+    if (sheet && !target) throw new Error(`No sheet ${sheet}`);
+    const file = k.sheet ? (sheetInstances(e.state).find((i) => i.path === k.sheet)?.file ?? e.state.rootFile) : (target?.file ?? e.state.rootFile);
+    const lib = (id: string) => {
+      try {
+        return this.libraries.get(id);
+      } catch {
+        return undefined;
+      }
+    };
+    if (!this.libraries.available) throw new Error(`KiCad's symbol libraries aren't here, so blocks can't be built from templates (their parts come from KiCad's libraries). The block can be drawn with generic parts. ${kicadLibrariesHowTo("symbol")}`);
+    const todo = blocksToExpand(k, blocks).filter((b) => !Object.values(e.state.sheets).some((d) => d.symbols.some((s) => s.fields[BLOCK_FIELD] === b.id)));
+    // A sketch with no sheet coordinates (made in the old sketch panel): ELK lays the blocks out (left to right, signal flow), below what's there.
+    const below = Math.max(0, ...Object.values(e.state.sheets[file]?.symbols ?? []).map((s) => s.at.y)) + 40;
+    const elk = k.sheet ? undefined : ((await newElk()) as unknown as ElkLike);
+    const placed = elk && (await layoutBlocks(blockView(e.state, undefined, [k.id]), elk, () => ({ w: 70, h: 60 }), 30));
+    const out: { block: string; label: string; template: string; summary: string; warnings: string[] }[] = [];
+    for (const [i, b] of todo.entries()) {
+      const box = placed?.boxes.get(b.id);
+      const plan = expandBlock({ project: e.state, sketch: k, file, lib, ...(nport ? { nport: true } : {}), boxFor: () => (box ? { x: 20 + box.x, y: below + box.y, w: box.w, h: box.h } : { x: 20 + i * 80, y: below, w: 70, h: 60 }) }, b);
+      if (plan.commands.length) this.dispatchFrom(actor, plan.commands as never, `sketch ${k.name}: ${b.label || b.id}`, `Build "${k.name}" from the sketch`);
+      out.push({ block: b.id, label: b.label, template: plan.template, summary: plan.summary, warnings: plan.warnings });
+      // Block by block: each lands on its own, so the schematic shows them appearing.
+      if (pace && i < todo.length - 1) await new Promise((r) => setTimeout(r, Math.min(pace, 2000)));
+    }
+    const proposal = Object.values(e.state.proposals).find((p) => p.agent === actor.id && p.changes.some((c) => c.decision.status === "pending"));
+    return { sketch: k.id, ...(proposal ? { proposal: proposal.uuid } : {}), blocks: out, skipped: blocksToExpand(k, blocks).length - todo.length };
+  }
   /** Zhinü's own board per design (D0260); its host's functions run later, once the session is built. */
   private layoutEd: LayoutEditor = new LayoutEditor({
     designId: () => this.design?.id,
@@ -2779,7 +2820,9 @@ export class Session {
       const where = this.boardWhere();
       const pcb = where?.names.find((n) => n.endsWith(".kicad_pcb"));
       // Zhinü's own writers (D0276) plot the layout the DRC checks: the design's layout database first.
-      const own = writer !== "kicad" ? await drcLayout(this.drcEnv()).catch(() => undefined) : undefined;
+      // A layout of its own that can't be read is an error, never a quiet package from an older .kicad_pcb.
+      const env = this.drcEnv(), hasOwn = !!env.folder && hasLayout(layoutDirOf(env.folder));
+      const own = writer !== "kicad" ? await drcLayout(env).catch((e: Error) => { if (hasOwn) throw e; return undefined; }) : undefined;
       // The parts' fields as the schematic has them now (MPN, LCSC, JLC rotation…): bound after the board was started,
       // they aren't on its footprints (dry run 2: the BOM had no LCSC numbers). KiCad's Update PCB copies them too.
       // A config (Qixi Q0022, BOM & configs → Export BOM… JLC): its values, and its parts not fitted are DNP.
@@ -2797,7 +2840,7 @@ export class Session {
       // One package per config, side by side (as export.kicad's kicad-<row>): Export BOM… writes every Build config in turn.
       const outDir = exportsDirOf(base, jlcFolder(applied?.row));
       const source = layout ? own!.files[0]! : join(where!.dir, pcb!);
-      const r = await writeJlcFabPackage(source, { outDir, technologies: workspaceTechnologies(this.workspace), ...(writer ? { writer } : {}), ...(layout ? { layout, name: d.id.replace(/[^\w.-]+/g, "_") } : {}), ...(excludeDnp === false ? { excludeDnp: false } : {}), ...(this.parts.jlc.status().imported ? { jlcInfo: (c: string) => this.parts.jlc.info(c) } : {}) });
+      const r = await writeJlcFabPackage(source, { outDir, technologies: workspaceTechnologies(this.workspace), ...(writer ? { writer } : {}), ...(layout ? { layout, pours: own!.pours ?? {}, name: d.id.replace(/[^\w.-]+/g, "_") } : {}), ...(excludeDnp === false ? { excludeDnp: false } : {}), ...(this.parts.jlc.status().imported ? { jlcInfo: (c: string) => this.parts.jlc.info(c) } : {}) });
       // Notes for the fab (Qixi Q0026): the ones picked for the fab package, as notes.txt beside the files; none, no file.
       const fabNotes = this.engine ? notesForExport(this.engine.state, "fab", notes).notes : [];
       const notesFile = join(outDir, "notes.txt");
@@ -3589,41 +3632,17 @@ export class Session {
       return { sketch: wb.id, id, box: where, px: { w: size.w, h: size.h } };
     },
     // Expand sketch blocks by plain code (D0133), block by block, always as a proposal: no model needed.
-    "sketch.expand": async ({ sketch, blocks, pace, sheet, nport }, client) => {
-      const e = this.requireEngine();
-      // Any whiteboard with blocks (D0142): the one named, or the only one with blocks.
-      const withBlocks = Object.values(e.state.sketches).filter(hasBlocks);
-      const k = sketch ? findWhiteboard(e.state.sketches, sketch) : withBlocks.length === 1 ? withBlocks[0] : undefined;
-      if (!k || !hasBlocks(k)) throw new Error(sketch ? `No whiteboard with blocks called ${sketch}` : "Say which whiteboard's blocks to expand");
-      // A person's request runs as Zhinü's own plain-code builder, for them; an agent's runs as that agent. Either way a proposal.
-      const actor: Actor = client.actor.kind === "agent" ? client.actor : { kind: "agent", id: `zhinu-blocks:${client.actor.id}`, model: "plain code (block templates, D0133)", provider: "zhinu (local, no AI)", onBehalfOf: client.actor.id, ...(client.actor.role ? { role: client.actor.role } : {}) };
-      const target = sheet ? sheetInstances(e.state).find((i) => i.path === sheet || i.file === sheet) : undefined;
-      if (sheet && !target) throw new Error(`No sheet ${sheet}`);
-      const file = k.sheet ? (sheetInstances(e.state).find((i) => i.path === k.sheet)?.file ?? e.state.rootFile) : (target?.file ?? e.state.rootFile);
-      const lib = (id: string) => {
-        try {
-          return this.libraries.get(id);
-        } catch {
-          return undefined;
-        }
-      };
-      if (!this.libraries.available) throw new Error(`KiCad's symbol libraries aren't here, so blocks can't be built from templates (their parts come from KiCad's libraries). The block can be drawn with generic parts. ${kicadLibrariesHowTo("symbol")}`);
-      const todo = blocksToExpand(k, blocks).filter((b) => !Object.values(e.state.sheets).some((d) => d.symbols.some((s) => s.fields[BLOCK_FIELD] === b.id)));
-      // A sketch with no sheet coordinates (made in the old sketch panel): ELK lays the blocks out (left to right, signal flow), below what's there.
-      const below = Math.max(0, ...Object.values(e.state.sheets[file]?.symbols ?? []).map((s) => s.at.y)) + 40;
-      const elk = k.sheet ? undefined : ((await newElk()) as unknown as ElkLike);
-      const placed = elk && (await layoutBlocks(blockView(e.state, undefined, [k.id]), elk, () => ({ w: 70, h: 60 }), 30));
-      const out: { block: string; label: string; template: string; summary: string; warnings: string[] }[] = [];
-      for (const [i, b] of todo.entries()) {
-        const box = placed?.boxes.get(b.id);
-        const plan = expandBlock({ project: e.state, sketch: k, file, lib, ...(nport ? { nport: true } : {}), boxFor: () => (box ? { x: 20 + box.x, y: below + box.y, w: box.w, h: box.h } : { x: 20 + i * 80, y: below, w: 70, h: 60 }) }, b);
-        if (plan.commands.length) this.dispatchFrom(actor, plan.commands as never, `sketch ${k.name}: ${b.label || b.id}`, `Build "${k.name}" from the sketch`);
-        out.push({ block: b.id, label: b.label, template: plan.template, summary: plan.summary, warnings: plan.warnings });
-        // Block by block: each lands on its own, so the schematic shows them appearing.
-        if (pace && i < todo.length - 1) await new Promise((r) => setTimeout(r, Math.min(pace, 2000)));
+    // One at a time in a cell (batch 47 item 5): it waits between blocks, so a second one would build the same ones again.
+    "sketch.expand": async (p, client) => {
+      this.requireEngine();
+      const cell = this.design?.id ?? "", a = client.actor, now = this.expanding.get(cell);
+      if (now) throw new Error(`Nothing built: ${now} is having a whiteboard's blocks built in this cell at the moment. Wait until they are all there, then build what is still missing.`);
+      this.expanding.set(cell, a.kind === "human" ? a.id : `${a.model}${a.onBehalfOf ? ` for ${a.onBehalfOf}` : ""}`);
+      try {
+        return await this.expandSketch(p, client);
+      } finally {
+        this.expanding.delete(cell);
       }
-      const proposal = Object.values(e.state.proposals).find((p) => p.agent === actor.id && p.changes.some((c) => c.decision.status === "pending"));
-      return { sketch: k.id, ...(proposal ? { proposal: proposal.uuid } : {}), blocks: out, skipped: blocksToExpand(k, blocks).length - todo.length };
     },
     // Your own changes, with a note on what it undid; refused, with why, when someone's later change sits on it (D0362).
     undo: (p, client) => this.undoRedo("undo", client.actor, p?.anyway === true),

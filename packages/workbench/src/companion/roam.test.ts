@@ -214,6 +214,33 @@ describe("standing spots", () => {
   });
 });
 
+describe("the pointer on her bubble or settings (batch 47 item 7)", () => {
+  const goal = { win: "main", key: "hl-1", rect: { x: 400, y: 300, w: 60, h: 30 } };
+
+  it("she neither steps aside from it nor leaves for what is pointed at, until it is gone", () => {
+    const r0: Roam = { ...start([main], T0), x: 600, y: 794 };
+    // Coming up from her to a button above her head: well within DODGE.
+    const cursor = { win: "main", p: { x: 620, y: 794 - SIZE.h - 5 } };
+    expect(step(r0, T0 + 40, 40, ctx({ cursor })).act.k).toBe("fly"); // without it
+    const { r, now } = run(r0, T0, 20_000, ctx({ cursor, goal, staying: true }));
+    expect([r.x, r.y, r.act.k]).toEqual([600, 794, "stand"]);
+    expect(run(r, now, 8000, ctx({ goal })).r.act).toMatchObject({ k: "point", key: "hl-1" });
+  });
+
+  it("a reaction or a flight ends first; beside what is pointed at she goes on pointing", () => {
+    const there = run(start([main], T0), T0, 6000, ctx({ goal }));
+    const poked = poke(there.r, there.now, true);
+    expect(poked.act.k).toBe("spin");
+    const after = run(poked, there.now, 6000, ctx({ goal, staying: true })).r;
+    expect(after.act).toMatchObject({ k: "point", key: "hl-1" });
+    const flying = step(start([main], T0), T0 + 40, 40, ctx({ goal }));
+    expect(flying.act.k).toBe("fly");
+    const to = (flying.act as Extract<Roam["act"], { k: "fly" }>).to;
+    const landed = run(flying, T0 + 40, 10_000, ctx({ goal, staying: true })).r;
+    expect([landed.x, landed.y, landed.act.k]).toEqual([to.x, to.y, "stand"]);
+  });
+});
+
 describe("keeping clear of controls and words (batch 45 K)", () => {
   /** A place as Companion.tsx makes it: its ledges cut around what's blocked. */
   const placeWith = (blocked: Rect[], ledges = main.ledges): Place => ({ ...main, ledges: cutLedges(ledges, blocked), blocked });

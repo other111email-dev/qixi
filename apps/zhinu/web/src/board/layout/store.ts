@@ -176,6 +176,8 @@ export function loadLayout(client: SessionClient, store: EditorStore = current):
     const active = !s.layout ? undefined : (was.active && s.layout.technology.layers.some((x) => x.id === was.active) ? was.active : layerRows(s.layout).find((x) => x.role === "conductor")?.id);
     const names = new Set(s.layout ? topCell(s.layout).instances.map((i) => i.name) : []);
     st.set({ designId: s.designId, layout: s.layout, proposals: s.proposals, rev: s.rev, undo: s.undo, redo: s.redo, active, selected: was.designId === s.designId ? was.selected.filter((n) => names.has(n)) : [], texts: was.designId === s.designId ? (was.texts ?? []).filter((t) => names.has(t.slice(0, t.lastIndexOf("#")))) : [], shapes: was.designId === s.designId ? was.shapes : [], ...keptPicks(was, s), preview: undefined });
+    // Opening it says when a pour's copper is old or missing (batch 47): fab files are refused until it is refilled.
+    if (s.pours && was.designId !== s.designId) st.set({ note: s.pours });
     if (s.layout) st.viewer.openBoard(boardOf(s.layout, st), { reveal: false, designId: s.designId, from: "layout" });
   }).finally(() => (st.loading = undefined));
   return st.loading;

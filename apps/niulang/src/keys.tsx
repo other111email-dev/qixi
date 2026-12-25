@@ -6,7 +6,7 @@
  * (get_hotkeys / set_hotkey with app "niulang").
  */
 import { createContext, useContext, useEffect, useMemo, useState } from "react";
-import { appKeyListener, HotkeyIndex, setKeyStripHidden, useKeyStripHidden } from "@qixi/workbench";
+import { appKeyListener, HotkeyIndex, savingPrefs, setKeyStripHidden, useKeyStripHidden } from "@qixi/workbench";
 import { defaultsPatch, keymapOf, keymapPatch, NIULANG_ACTIONS, type NiulangAction, type NiulangKeymap, overridesOf, type Prefs } from "@zhinu/core";
 import type { NiulangClient } from "./session.ts";
 
@@ -34,7 +34,7 @@ export function usePrefs(client: NiulangClient): [Prefs, (patch: Prefs) => void]
   const set = (patch: Prefs) => {
     // Per-app lists (keymaps, the Workspace, Recent) are merged here as the server merges them: a patch names its own app only.
     setPrefs((p) => ({ ...p, ...patch, ...(patch.keymaps ? { keymaps: { ...p.keymaps, ...patch.keymaps } } : {}), ...(patch.workspace ? { workspace: { ...p.workspace, ...patch.workspace } } : {}), ...(patch.recent ? { recent: { ...p.recent, ...patch.recent } } : {}) }));
-    void client.call("prefs.set", { prefs: patch }).then(setPrefs, () => undefined);
+    void savingPrefs(patch, client.call("prefs.set", { prefs: patch })).then((p) => p && setPrefs(p));
   };
   return [prefs, set];
 }

@@ -79,6 +79,8 @@ export interface LayoutState {
   /** What Undo / Redo would do, in words; absent when there's nothing. */
   undo?: string;
   redo?: string;
+  /** Pours whose copper is older than the layout, missing, or can't be told, in words (batch 47): fab files are refused with the first two. Absent: all are as they should be. */
+  pours?: string;
 }
 
 export interface LayoutEditResult {

@@ -6,11 +6,11 @@
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { type Actor, boardOfPart, type Connect, type NetlistResult, PLUGGED_BOARDS, type PluggedBoardId, type Project, type Wiring, type WiringPart } from "@zhinu/core";
+import { type Actor, boardOfPart, type Connect, type NetlistResult, PLUGGED_BOARDS, type PluggedBoardId, type Project, type Wiring, type WiringPart, WiredNets, wiredPicked, wiredWords } from "@zhinu/core";
 import { afterEach, expect, test } from "vitest";
 import { BOARDS } from "../../../../scripts/hobby-parts/boards.ts";
 import { PARTS } from "../../../../scripts/hobby-parts/parts.ts";
-import { boardConnect, breadboardConnect, checkWiring, layOut, placePoint, unoConnect, wiringParts } from "./wiring.ts";
+import { boardConnect, breadboardConnect, checkWiring, layOut, placePoint, unoConnect, wiringParts, wrongEnds } from "./wiring.ts";
 import { wiringHandlers } from "./wiring-host.ts";
 import { libraryShapes, withShape } from "./wiring-shapes.ts";
 
@@ -79,12 +79,44 @@ function buildable(w: Wiring, parts: WiringPart[]): string[] {
 }
 /** Laid out: the arrangement, everything on it, and what the check says. */
 function laid(parts: WiringPart[], bb?: Connect) {
-  const l = layOut(parts, bb ? (c) => (c === 30 ? bb : breadboardConnect(c)) : undefined), all = [...parts, l.breadboard];
-  return { ...l, all, differs: checkWiring(l.wiring, all), stops: buildable(l.wiring, all) };
+  const l = layOut(parts, bb ? (c) => (c === 30 ? bb : breadboardConnect(c)) : undefined), all = [...parts, l.breadboard], differs = checkWiring(l.wiring, all);
+  // What Qixi lays out itself it also takes back.
+  if (!differs.length) expect(wrongEnds(l.wiring, all)).toEqual([]);
+  return { ...l, all, differs, stops: buildable(l.wiring, all) };
 }
 const wiresOf = (w: Wiring, net: string) => w.wires.filter((x) => x.net === net).map((x) => [x.from, x.to].map((e) => `${e.ref}.${e.point}`));
 
 // ---------- The findings ----------
+
+const SERVO = (s: string): P => ({ ref: "M1", lib: "Motor:Motor_Servo", value: "Servo", pins: [["1", "PWM", s], ["2", "+", "+5V"], ["3", "-", "GND"]] });
+const FIRST = { nano: "D9", "esp32-devkitc-v4": "IO18", "nucleo-l432kc": "D9", pico: "GP2" } as const;
+test.each(Object.keys(FIRST) as PluggedBoardId[])("batch 47, 1b: a servo with a plugged %s: the layout by rule can be kept, and written back", (id) => {
+  const b = PLUGGED_BOARDS[id];
+  for (const g of b.ground) {
+    const h = host(circuit(board(id, { [g]: "GND", [b.five[0]!]: "+5V", [FIRST[id]]: "S" }), SERVO("S")));
+    const v = h.get();
+    expect(v.differs, g).toBeUndefined();
+    const kept = h.write(v.wiring);
+    expect(kept.kept).toBe(true);
+    expect(h.write(h.get().wiring, kept.hash).kept).toBe(true);
+  }
+});
+
+test.each(["6", "7", "29"])("batch 47, 1b: an Uno with only its ground pin %s wired: the socket in use is that pin", (n) => {
+  const h = host(circuit(uno({ [n]: "GND", D9: "S" }), R("R1", "S", "GND"))), v = h.write(h.get().wiring);
+  const wire = v.wiring.wires.find((w) => w.net === "GND" && w.from.ref === "A1")!, nets = new WiredNets(v);
+  expect(nets.pinAt("A1", wire.from.point).pin?.number).toBe(n);
+  expect(wiredWords(v, nets, { kind: "pin", ref: "A1", point: wire.from.point })).toMatchObject({ net: "GND" });
+  // Picked in the schematic, the wired pin marks the socket the wire is in; one that isn't wired marks its own socket.
+  const points = (pin: string) => wiredPicked(v, nets, [{ type: "pin", id: "u-A1", pin, path: "/r" }]).points.map((p) => p.point);
+  expect(points(n)).toContain(wire.from.point);
+  expect(points(n === "6" ? "7" : "6")).toHaveLength(1);
+});
+
+test("batch 47, 1b: the Nucleo's joined A4 and D4: the socket not wired says the net of the one that is", () => {
+  const { parts } = partsOf(board("nucleo-l432kc", { GND: "GND", A4: "S" }), R("R1", "S", "GND")), l = laid(parts), v = { wiring: l.wiring, parts: l.all };
+  expect(new WiredNets(v).pinAt("A1", "D4").pin?.net).toBe("S");
+});
 
 test("1: a chip whose symbol leaves pins out keeps every number at its own leg, in a package with all of them", () => {
   // The 4050: 14 pins, no 13 and 16. The 74LS20: no 3 and 11. And names that are digits.

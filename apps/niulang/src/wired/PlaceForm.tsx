@@ -17,6 +17,7 @@ export function PlaceForm({ view, start, instances, save, remove, done }: { view
         <label key={p.ref} className="nl-small">{p.ref} is{" "}
           <select className="field-input" aria-label={`Which part ${p.ref} is`} value={parts[p.ref] ?? ""} onChange={(e) => setParts(({ [p.ref]: _, ...rest }) => (e.target.value ? { ...rest, [p.ref]: e.target.value } : rest))}>
             <option value="">beside the breadboard</option>
+            {parts[p.ref] && !instances.some((i) => i.id === parts[p.ref]) && <option value={parts[p.ref]}>a part that is gone</option>}
             {instances.map((i) => <option key={i.id} value={i.id}>{i.name}</option>)}
           </select>
         </label>

@@ -13,6 +13,7 @@
  * The app says what a pill or an acting link does (`onAct`): Show highlights and never moves the view (Q0044).
  */
 import { useKatex } from "../katex-lazy.ts";
+import { Refused, useAnswer } from "../keep-typed.tsx";
 import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { SessionClient, WikiAct, WikiBlock, WikiHistoryRow, WikiInfobox, WikiInline, WikiItem, WikiResult, WikiTab } from "@zhinu/core";
 
@@ -302,12 +303,22 @@ function Talk({ res, client, where, follow, refresh }: { res: WikiResult; client
   const [text, setText] = useState("");
   const [record, setRecord] = useState("");
   const [reply, setReply] = useState<Record<string, string>>({});
-  const [err, setErr] = useState<string>();
+  const answer = useAnswer();
+  /** The box the last answer is about: a topic's reply, or "" the new topic's. */
+  const [box, setBox] = useState("");
   const posts = res.talk ?? [];
-  const post = (params: { text: string; topic?: string; record?: string; resolves?: boolean }) => {
-    if (!client) return;
-    client.call("knowledge.talk", { ...where, page: res.page.key, ...params }).then(() => { setErr(undefined); refresh(); }, (e: Error) => setErr(e.message));
+  // A box empties when what was in it is posted, not before (batch 47 item 7).
+  const post = async (params: { text: string; topic?: string; record?: string; resolves?: boolean }) => {
+    if (!client || answer.waiting) return;
+    const at = params.topic ?? "";
+    setBox(at);
+    if (!await answer.send(() => client.call("knowledge.talk", { ...where, page: res.page.key, ...params }))) return;
+    if (at) setReply((r) => ({ ...r, [at]: "" }));
+    else setText("");
+    refresh();
   };
+  const waits = (at: string) => answer.waiting && box === at;
+  const whyNot = (at: string) => box === at && <Refused why={answer.why} />;
   return (
     <div className="wiki-talk">
       <h2>Talk: {res.page.title}</h2>
@@ -325,15 +336,16 @@ function Talk({ res, client, where, follow, refresh }: { res: WikiResult; client
           ))}
           {!t.resolved && (
             <div className="wiki-reply-form">
-              <input type="text" aria-label="Reply" placeholder="Reply" value={reply[t.id] ?? ""} onChange={(e) => setReply({ ...reply, [t.id]: e.target.value })} />
-              <button type="button" className="mini" disabled={!reply[t.id]?.trim()} onClick={() => { post({ text: reply[t.id]!, topic: t.id }); setReply({ ...reply, [t.id]: "" }); }}>Reply</button>
-              <button type="button" className="mini" onClick={() => post({ text: reply[t.id]?.trim() || "Resolved.", topic: t.id, resolves: true })}>Resolve</button>
+              <input type="text" aria-label="Reply" placeholder="Reply" readOnly={waits(t.id)} value={reply[t.id] ?? ""} onChange={(e) => setReply({ ...reply, [t.id]: e.target.value })} />
+              <button type="button" className="mini" disabled={answer.waiting || !reply[t.id]?.trim()} onClick={() => void post({ text: reply[t.id]!, topic: t.id })}>Reply</button>
+              <button type="button" className="mini" disabled={answer.waiting} onClick={() => void post({ text: reply[t.id]?.trim() || "Resolved.", topic: t.id, resolves: true })}>Resolve</button>
             </div>
           )}
+          {!t.resolved && whyNot(t.id)}
         </div>
       ))}
       <h3>New topic</h3>
-      <textarea aria-label="New topic" value={text} onChange={(e) => setText(e.target.value)} placeholder="Ask or say something about this page" />
+      <textarea aria-label="New topic" readOnly={waits("")} value={text} onChange={(e) => setText(e.target.value)} placeholder="Ask or say something about this page" />
       <div className="wiki-form-row">
         {res.page.records.length > 0 && (
           <select aria-label="About the record" value={record} onChange={(e) => setRecord(e.target.value)}>
@@ -341,9 +353,9 @@ function Talk({ res, client, where, follow, refresh }: { res: WikiResult; client
             {res.page.records.map((id) => <option key={id} value={id}>{id.length > 24 ? `${id.slice(0, 22)}…` : id}</option>)}
           </select>
         )}
-        <button type="button" className="primary" disabled={!text.trim()} onClick={() => { post({ text, ...(record ? { record } : {}) }); setText(""); }}>Post</button>
+        <button type="button" className="primary" disabled={answer.waiting || !text.trim()} onClick={() => void post({ text, ...(record ? { record } : {}) })}>Post</button>
       </div>
-      {err && <p className="wiki-missing">{err}</p>}
+      {whyNot("")}
     </div>
   );
 }

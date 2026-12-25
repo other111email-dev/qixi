@@ -19,9 +19,15 @@ export interface Change {
 const built = (v: WiringView) => JSON.stringify([v.wiring.parts.map((p) => [p.ref, p.at, p.turn, p.params]), v.wiring.wires.map((w) => [w.colour, w.from.ref, w.from.point, w.to.ref, w.to.point])]);
 export const sameBuild = (a: WiringView | undefined, b: WiringView): boolean => !!a && built(a) === built(b);
 
+/** The server's words for a wire on a leg (wiring.ts `readBack`): the circuit is right, that end isn't. */
+const ON_A_LEG = /'s leg .*, where nothing takes a wire$/;
 /** What is wrong with an arrangement as it is drawn. */
-export const wrongWith = (v: WiringView): Change | undefined =>
-  v.differs?.length ? { say: `This isn't the schematic's circuit, don't build it: ${v.differs.length} ${v.differs.length === 1 ? "difference" : "differences"}`, differs: v.differs, ...(v.mends ? { mends: true } : {}) } : undefined;
+export function wrongWith(v: WiringView): Change | undefined {
+  const d = v.differs ?? [];
+  if (!d.length) return undefined;
+  const head = d.every((x) => ON_A_LEG.test(x)) ? "The circuit is right, but not where these wires end" : "This isn't the schematic's circuit, don't build it";
+  return { say: `${head}: ${d.length === 1 ? d[0] : `${d.length} differences`}`, differs: d, ...(v.mends ? { mends: true } : {}) };
+}
 
 /** `view`: draw this instead, the same build with newer names and values. `change`: what to say; none: all is right. */
 export function newer(shown: WiringView, now: WiringView): { view?: WiringView; change?: Change } {

@@ -12,7 +12,7 @@ import { DERIVED_DIR, KB_LOCAL_DIR } from "@zhinu/kb";
 import { inFolder, checkPlanned } from "@zhinu/kb-host/confined-fs";
 import { moveToTrash, newTrashId, TRASH_DIR } from "../trash.ts";
 
-const PLAN = `${KB_LOCAL_DIR}/taking-in.json`;
+const TAKING_IN = `${KB_LOCAL_DIR}/taking-in.json`;
 export const thereIs = (p: string) => !!lstatSync(p, { throwIfNoEntry: false });
 
 interface Swap {
@@ -73,7 +73,7 @@ function writeSafely(file: string, text: string): void {
 /** `puts`: from anywhere, to a place in the knowledge base. Throws with everything as it was, or saying what isn't. */
 export function swapIn(kb: string, puts: { from: string; to: string }[], replaced: string[], meta: { who: TrashWho; at: string; why: string }): TrashEntry | undefined {
   // Read at the start only: an earlier one that couldn't be undone has to be, before anything else is written over it.
-  if (thereIs(join(kb, PLAN)) && readPlan(kb)) throw new Error("an earlier one stopped halfway: start Qixi again, so it can put things back");
+  if (thereIs(join(kb, TAKING_IN)) && readPlan(kb)) throw new Error("an earlier one stopped halfway: start Qixi again, so it can put things back");
   const made = new Set<string>(), old = new Set(replaced);
   inFolder(kb, () => {
     for (const { to } of puts) {
@@ -84,11 +84,11 @@ export function swapIn(kb: string, puts: { from: string; to: string }[], replace
   });
   const plan: Swap = { kind: "taking-in", schemaVersion: 1, puts: puts.map((p) => p.to), replaced, made: [...made].sort((a, b) => b.length - a.length), ...(replaced.length ? { trash: newTrashId(meta.at) } : {}) };
   mkdirSync(join(kb, KB_LOCAL_DIR), { recursive: true });
-  writeSafely(join(kb, PLAN), `${JSON.stringify(plan, null, 2)}\n`);
+  writeSafely(join(kb, TAKING_IN), `${JSON.stringify(plan, null, 2)}\n`);
   try {
     const entry = plan.trash ? moveToTrash(kb, replaced, { ...meta, id: plan.trash }) : undefined;
     for (const p of puts) move(p.from, join(kb, p.to));
-    rmSync(join(kb, PLAN));
+    rmSync(join(kb, TAKING_IN));
     return entry;
   } catch (e) {
     const why = (e as Error).message;
@@ -104,12 +104,12 @@ export function swapIn(kb: string, puts: { from: string; to: string }[], replace
 /** What an earlier swap that didn't end had written down. */
 function readPlan(kb: string): Swap {
   try {
-    const p = JSON.parse(readFileSync(join(kb, PLAN), "utf8")) as Swap;
+    const p = JSON.parse(readFileSync(join(kb, TAKING_IN), "utf8")) as Swap;
     if ([p.puts, p.replaced, p.made].every((l) => Array.isArray(l) && l.every((x) => typeof x === "string")) && (p.trash === undefined || /^[\w-]+$/.test(p.trash))) return p;
   } catch {
     /* said below */
   }
-  throw new Error(`${join(kb, PLAN)} can't be read, so Qixi doesn't know what was half done. Look at the newest entries in the trash and at your newest cells; when they are as you want them, delete that file, and project files can be taken in again`);
+  throw new Error(`${join(kb, TAKING_IN)} can't be read, so Qixi doesn't know what was half done. Look at the newest entries in the trash and at your newest cells; when they are as you want them, delete that file, and project files can be taken in again`);
 }
 
 /**
@@ -117,7 +117,7 @@ function readPlan(kb: string): Swap {
  * same breath, so what is there is only what was just put there and needn't be kept.
  */
 export function undoSwap(kb: string, atOnce = false): string | undefined {
-  if (!thereIs(join(kb, PLAN))) return undefined;
+  if (!thereIs(join(kb, TAKING_IN))) return undefined;
   const p = readPlan(kb), { puts, made } = p, replaced = new Set(p.replaced);
   const kept = (rel: string) => join(kb, TRASH_DIR, p.trash ?? "", "files", rel);
   inFolder(kb, () => [...puts, ...made].forEach((r) => checkPlanned(kb, r)));
@@ -134,6 +134,6 @@ export function undoSwap(kb: string, atOnce = false): string | undefined {
   const gone = [...replaced].filter((r) => !thereIs(join(kb, r)));
   if (gone.length) throw new Error(`${gone.join(", ")} isn't back`);
   if (p.trash) rmSync(join(kb, TRASH_DIR, p.trash), { recursive: true, force: true });
-  rmSync(join(kb, PLAN));
+  rmSync(join(kb, TAKING_IN));
   return `a project file was being taken in when Qixi stopped: undone (${puts.length} place${puts.length === 1 ? "" : "s"}), everything is as it was before${aside ? `. What had been put there, with anything changed in it since, is in the trash (${aside})` : ""}`;
 }

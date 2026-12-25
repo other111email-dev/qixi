@@ -4,9 +4,11 @@
  * loads itself again, so that it has the server's own version of itself and of everything open, but only when nobody has
  * typed into any field since it was loaded. Else it stays as it is, says that Qixi is back, and the person reloads it.
  * Programs and notes don't stand in the way: they are kept over a reload (`keepOverReload`). Signed out: to the sign-in
- * page, by the same rule. Zhinü D0534; both apps use it.
+ * page, by the same rule. Zhinü D0534; both apps use it. Popped-out windows say it too, and hold the page back: a reload
+ * closes them, with what is in them (batch 47 item 7).
  */
 import { useEffect, useState, useSyncExternalStore } from "react";
+import { popoutWindows } from "./shell/popout-windows.ts";
 
 /** Seconds between two tries; the last one stays. */
 const PAUSES = [1, 2, 4, 8, 15, 30];
@@ -59,6 +61,8 @@ export interface Lost {
 export const LOST = "Connection lost. Trying again…";
 export const BACK = "Qixi is back. Something was typed on this page, so it stays as it is: copy what you need, then reload.";
 export const SIGNED_OUT = "Qixi is back, and this browser isn't signed in any more. Something was typed on this page: copy what you need, then sign in again.";
+export const BACK_POPPED = "Qixi is back. Loading this page again closes its popped-out windows, so it waits for you.";
+export const SIGNED_OUT_POPPED = "Qixi is back, and this browser isn't signed in any more. Signing in closes the popped-out windows, so it waits for you.";
 let says: Lost | undefined;
 const listeners = new Set<() => void>();
 const say = (s: Lost) => ((says = s), listeners.forEach((f) => f()));
@@ -102,6 +106,8 @@ export function connectionLost(): void {
   if (says !== undefined) return;
   say({ words: LOST });
   let timer: ReturnType<typeof setTimeout> | undefined, asking = false;
+  /** Only popped-out windows hold the page: once the last one is closed, it goes. */
+  let popped = false;
   const again = justReloaded() ? read()!.n + 1 : 0;
   let n = again;
   const wait = (ms: number) => {
@@ -119,7 +125,7 @@ export function connectionLost(): void {
     else location.reload();
   };
   const tryNow = async () => {
-    if (asking || says?.button) return;
+    if (asking || (says?.button && !popped)) return;
     asking = true;
     const is = await ask();
     asking = false;
@@ -127,14 +133,17 @@ export function connectionLost(): void {
     const quiet = QUIET_MS - (Date.now() - lastKey);
     if (quiet > 0) return wait(quiet);
     // A window nobody watched: someone may have typed in it.
-    if (!typed && watched.has(window) && [...keepers].map((k) => k.keep()).every(Boolean)) return go(is);
+    const free = !typed && watched.has(window) && [...keepers].map((k) => k.keep()).every(Boolean);
+    popped = free && popoutWindows.list().length > 0;
+    if (free && !popped) return go(is);
     say({
-      words: is === "back" ? BACK : SIGNED_OUT,
+      words: popped ? (is === "back" ? BACK_POPPED : SIGNED_OUT_POPPED) : is === "back" ? BACK : SIGNED_OUT,
       button: {
         label: is === "back" ? "Reload" : "Sign in", title: "Loads this page again. Programs and text files you changed are kept; anything else that isn't saved is lost",
         run: () => void ask().then((now) => {
           if (now !== "away") return go(now);
           // Away again: a reload would end on the browser's own error page.
+          popped = false;
           say({ words: LOST });
           pause();
         }),
@@ -143,6 +152,7 @@ export function connectionLost(): void {
   };
   // A laptop that wakes up, or a network that is back: now, not after the rest of a pause.
   const soon = () => says?.words === LOST && wait(0);
+  popoutWindows.subscribe(() => popped && !popoutWindows.list().length && wait(0));
   window.addEventListener("online", soon);
   document.addEventListener("visibilitychange", () => document.visibilityState === "visible" && soon());
   wait(PAUSES[Math.min(n, PAUSES.length - 1)]! * 1000);

@@ -26,6 +26,10 @@ test("7: the same build with a newer value or net name is taken quietly", () => 
 test("6: what isn't the schematic's circuit says not to build it, with an update only where one helps", () => {
   expect(wrongWith(view())).toBeUndefined();
   expect(wrongWith(view({ differs: ["x", "y"] }))).toEqual({ say: "This isn't the schematic's circuit, don't build it: 2 differences", differs: ["x", "y"] });
+  // Only an end is wrong: that is said, not that the circuit is.
+  const leg = "A wire of S ends at RV1's leg 2, where nothing takes a wire";
+  expect(wrongWith(view({ differs: [leg] }))!.say).toBe(`The circuit is right, but not where these wires end: ${leg}`);
+  expect(wrongWith(view({ differs: [leg, "x"] }))!.say).toMatch(/^This isn't the schematic's circuit/);
   expect(newer(view(), view({ differs: ["x"], mends: true })).change).toMatchObject({ mends: true });
 });
 

@@ -10,7 +10,7 @@ import { useZhinu } from "./context.tsx";
 import { mainLayoutWindow, openWindows } from "./cell-scope.tsx";
 import { pillsInWords } from "./find-pills.ts";
 import { can } from "./role.ts";
-import { beginTalk, CameraCapture, Chat, isOwner, OwnersChat, type ChatItem, deliverRelease, finishTalk, Markdown, MicButton, talkAutoSend, ModelSettingsForm, type ShownAttachment, type SlashCommand, touchScreen, useAttachmentSrc, useTalkKey, useVoice, useWebcam } from "@qixi/workbench";
+import { beginTalk, CameraCapture, Chat, isOwner, OwnersChat, type ChatItem, deliverRelease, finishTalk, Markdown, MicButton, plainError, talkAutoSend, ModelSettingsForm, type ShownAttachment, type SlashCommand, touchScreen, useAttachmentSrc, useTalkKey, useVoice, useWebcam } from "@qixi/workbench";
 import { EDIT_ACTIONS, type EditAction, type Keymap, type ReleaseCells, releaseCellsFor, showCombo, STEP_CARD_RE, subjectTitle } from "@zhinu/core";
 import { CameraScan, UnitChip } from "./unit/UnitChip.tsx";
 import { unitCodeOf } from "./unit/chat-scan.ts";
@@ -118,7 +118,9 @@ function OwnerChatPanel() {
   useEffect(() => {
     if (client) void client.call("voice.status", {}).then(setVoiceOk).catch(() => setVoiceOk(undefined));
   }, [client]);
-  const sendRef = useRef<(t: string, spoken: boolean) => Promise<void>>(undefined);
+  const sendRef = useRef<(t: string, spoken: boolean) => Promise<unknown>>(undefined);
+  /** The chips that went with the last message, for when it comes back unsent. */
+  const chips = useRef<ChatRef[]>([]);
   const commandRef = useRef<(t: string, spoken?: boolean) => Promise<void>>(undefined);
   const heard = (said: string) => {
     const t = said.trim();
@@ -226,7 +228,7 @@ function OwnerChatPanel() {
       if (!project) return { error: "Open a cell first." };
       let systemError: string | undefined;
       const systemProblems = /^\/check/i.test(t.trim()) && z.has("system") && client
-        ? await client.call("system.netlist", {}).then((r) => r.netlist.problems, (e: unknown) => ((systemError = e instanceof Error ? e.message : String(e)), []))
+        ? await client.call("system.netlist", {}).then((r) => r.netlist.problems, (e: unknown) => ((systemError = plainError(e)), []))
         : [];
       // The workspace cells of bound parts, for /check's unverified-part rule (D0215); without a server, the other rules only.
       const releaseCells: ReleaseCells | undefined = /^\/check/i.test(t.trim()) && client
@@ -246,7 +248,7 @@ function OwnerChatPanel() {
         ctx.say({ kind: "info", text: r.done ?? "Done." });
         return;
       } catch (e) {
-        return { error: (e as Error).message };
+        return { error: plainError(e) };
       }
     },
   };
@@ -313,7 +315,8 @@ function OwnerChatPanel() {
         }
         return true;
       }}
-      extraAttachments={(t) => askStore.take(t).map(refAttachment)}
+      extraAttachments={(t) => (chips.current = askStore.take(t)).map(refAttachment)}
+      onNotSent={() => askStore.add(chips.current)}
       sendFailed={(e, _t, _spoken, attachments, again) => {
         const m = /^CONSENT_NEEDED (images|voice) (\S+):/.exec(e.message);
         if (!m) return false;

@@ -15,8 +15,9 @@ export const PARASITICS_SCHEMA_VERSION = 1;
  * 5 (2026-12-25): joined outlines are checked, and copper cut at the edge of the area lies on whole nanometres; before,
  * copper could go missing from a capacitance.
  * 6 (2026-12-25): resistance back: the copper on a hole's wall is worked out with the rest, a footprint's plated holes like vias.
+ * 7 (2026-12-25): capacitance in pieces, with far copper by its share; teardrops are no pours.
  */
-export const PARASITICS_CALCULATION = 6;
+export const PARASITICS_CALCULATION = 7;
 /** Capacitances from before this one could miss copper, resistances from before that one are too low at vias and planes: not shown. */
 const CAPACITANCE_FROM = 5, RESISTANCE_FROM = 6;
 const earlier = (fault: string) => `this one is from an earlier way of working it out, which ${fault}. Work it out again`;

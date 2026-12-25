@@ -21,7 +21,8 @@ import {
 import { type Actor, type LayoutEditResult, type LayoutHistoryEntry, type LayoutProposal, type LayoutProposalPart, type LayoutState, type Methods, type NetlistResult, type Project, sketchParts, boardSketches, boardSketchMm } from "@zhinu/core";
 import { type BoardFile, druWithTechnology, importBoardFiles, importKicadLayout, layoutRuleFiles, technologyKicadRules, writeKicadPcb, writeStarterPcb, type StarterConnector } from "@zhinu/kicad-io";
 import { exportsDirOf, layoutDirOf } from "./cell-views.ts";
-import { appendLayoutHistory, defaultCellSource, readLayoutHistory, readLayoutProposals, readLayoutView, writeLayoutProposals, writeLayoutView } from "./layout-store.ts";
+import { appendLayoutHistory, defaultCellSource, readLayoutHistory, readLayoutProposals, readLayoutView, writeLayoutProposals, writeLayoutView, writePourStates } from "./layout-store.ts";
+import { poursRead, poursText, pourStates } from "./pour-state.ts";
 import { isInside } from "@zhinu/kb-host";
 
 export const LAYOUT_FOLDER = "layout";
@@ -132,7 +133,9 @@ export class LayoutEditor {
       if (dir) {
         s.dir = dir;
         s.history = readLayoutHistory<LayoutHistoryEntry>(dir);
-        s.db = readLayoutView(dir, { source: defaultCellSource(dir, (libId) => this.host.footprint(libId)) }).db;
+        const r = readLayoutView(dir, { source: defaultCellSource(dir, (libId) => this.host.footprint(libId)) });
+        s.db = r.db;
+        if (r.db) poursRead(id, r.db, r.pours, true);
         if (s.db) s.proposals = readLayoutProposals<LayoutProposal>(dir);
       }
       this.designs.set(id, s);
@@ -167,7 +170,7 @@ export class LayoutEditor {
     const dir = this.dir();
     if (dir && s.db) {
       s.dir ??= dir;
-      s.db = writeLayoutView(dir, s.db, { source: defaultCellSource(dir, (libId) => this.host.footprint(libId)) });
+      s.db = writeLayoutView(dir, s.db, { source: defaultCellSource(dir, (libId) => this.host.footprint(libId)), pours: (db) => pourStates(db, this.host.designId()!) });
       writeLayoutProposals(dir, s.proposals);
     }
     this.host.changed(this.host.designId()!, s.rev, board);
@@ -256,7 +259,8 @@ export class LayoutEditor {
   get(): LayoutState {
     const s = this.state();
     if (!s) throw new Error("Open a cell first");
-    return { designId: this.host.designId()!, layout: s.db, proposals: s.proposals, rev: s.rev, ...(s.undo.length ? { undo: s.undo.at(-1)!.label } : {}), ...(s.redo.length ? { redo: s.redo.at(-1)!.label } : {}) };
+    const id = this.host.designId()!, pours = s.db ? poursText(s.db, pourStates(s.db, id)) : undefined;
+    return { designId: id, layout: s.db, proposals: s.proposals, rev: s.rev, ...(pours ? { pours } : {}), ...(s.undo.length ? { undo: s.undo.at(-1)!.label } : {}), ...(s.redo.length ? { redo: s.redo.at(-1)!.label } : {}) };
   }
 
   /**
@@ -269,6 +273,12 @@ export class LayoutEditor {
     const r = this.apply(s, ops, prov(actor, this.host.now(), why), false, { actor, kind: "derived" });
     if (s.undo.length > n) s.undo.at(-1)!.label = why;
     return { ...r, text: why };
+  }
+
+  /** A refill changed what is known of the pours but not the layout (none could be filled): keep that on disk too. */
+  poursChanged(): void {
+    const s = this.state();
+    if (s?.db && s.dir) writePourStates(s.dir, pourStates(s.db, this.host.designId()!));
   }
 
   /** Apply ops as one undo step (no proposal check: callers decide). */
@@ -325,6 +335,8 @@ export class LayoutEditor {
     const oldParts = old ? topCell(old.db).instances.length : 0;
     const trash = old ? this.host.trashBoard?.(actor, `replaced by layout.start from ${from}`, { layoutOnly: true, copy: true }) : undefined;
     s.db = db;
+    // A board just read in: whether its pours are newer than its last change isn't known.
+    poursRead(this.host.designId()!, db);
     s.proposals = [];
     if (old) {
       s.undo.push({ label: `start the board over from ${from} (replaced one with ${oldParts} parts)`, forward: [], inverse: [], swap: { ...old, ...(trash ? { trash } : {}) } });

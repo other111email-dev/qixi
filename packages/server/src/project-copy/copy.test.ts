@@ -418,7 +418,7 @@ describe("the review's findings", () => {
     expect(r.written).toMatchObject([{ path: "projects/both1/both1-cell-2", title: "both1-cell (from Ben)", design: "my/both1-cell-2" }]);
     expect(existsSync(at(B, "projects/both1/both1-cell/notes.md"))).toBe(false);
     expect(text(B, "projects/both1/both1-cell-2/notes.md")).toBe("from the file");
-    expect((await olga.call("cells.list", {})).filter((c) => /both1/.test(c.label)).map((c) => c.id).sort()).toEqual(["my/both1-cell", "my/both1-cell-2"]);
+    expect((await olga.call("cells.list", {})).map((c) => c.id).filter((id) => /both1/.test(id)).sort()).toEqual(["my/both1-cell", "my/both1-cell-2"]);
     await olga.call("cell.open", { id: "my/both1-cell-2" });
   }, 60_000);
 

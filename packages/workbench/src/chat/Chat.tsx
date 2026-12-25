@@ -11,6 +11,7 @@ import { type ChatHost, SHOW_PERMISSION_EVENT, type SlashCommand, type SlashCont
 import { type ChatItem, type ChatStore, type ShownAttachment, shownOf, shownSaved } from "./chat-store.ts";
 import { commandName, isChatCommand, modelText } from "./commands.ts";
 import { useConnectionLost, useStayWhile } from "../reconnect.ts";
+import { MAYBE_DONE, plainError } from "../plain-error.ts";
 import { imageFiles, pdfFiles } from "./images.ts";
 import { Markdown } from "./Markdown.tsx";
 import { AGENT_MODES, type AgentMode, agentModeInfo } from "./agent-modes.ts";
@@ -146,7 +147,9 @@ export interface ChatProps {
   /** Queued commands wait until this is true (Zhinü: a design is open). */
   commandsReady?: boolean;
   /** For the app's own code that sends as the person (voice): set to the send function. */
-  sendRef?: { current: ((t: string, spoken: boolean) => Promise<void>) | undefined };
+  sendRef?: { current: ((t: string, spoken: boolean) => Promise<unknown>) | undefined };
+  /** The message is back in its box: what `extraAttachments` took for it is needed again. */
+  onNotSent?: () => void;
   /** For the app's own code that runs a command (an answer's button). */
   commandRef?: { current: ((t: string, spoken?: boolean) => Promise<void>) | undefined };
 }
@@ -379,7 +382,7 @@ export function Chat(p: ChatProps) {
       const r = await cmd.run(args, ctx);
       if (r) store.set([...store.items, "error" in r ? { kind: "error", text: r.error } : { kind: "text", text: r.text }]);
     } catch (e) {
-      store.set([...store.items, { kind: "error", text: (e as Error).message }]);
+      store.set([...store.items, { kind: "error", text: plainError(e) }]);
     }
   };
   if (p.commandRef) p.commandRef.current = runCommand;
@@ -394,14 +397,17 @@ export function Chat(p: ChatProps) {
     return onChatQueued(drain);
   }, [p.commandsReady]);
 
-  const sendText = async (raw: string, spoken: boolean): Promise<void> => {
-    if (isChatCommand(raw)) return runCommand(raw.trim(), spoken);
-    if (!host) return;
+  /** The line saying that the message still in the box wasn't sent; the next try takes it off. */
+  const notSent = useRef<ChatItem>(undefined);
+  /** False: it wasn't sent. From the box (`boxed`) it then leaves the transcript, and stays in the box (batch 47 item 7). */
+  const sendText = async (raw: string, spoken: boolean, boxed = false): Promise<boolean> => {
+    if (isChatCommand(raw)) return (await runCommand(raw.trim(), spoken), true);
+    if (!host) return false;
     const t = modelText(raw);
     p.onModelText?.(/^\s*\/\//.test(raw));
     if (store.running) {
       store.set([...store.items, { kind: "info", text: `Still answering; not sent: “${t}”` }]);
-      return;
+      return false;
     }
     p.clearError?.();
     const again = () => void sendText(t, spoken);
@@ -409,9 +415,10 @@ export function Chat(p: ChatProps) {
     // drawn just before Send was missed when only "Show the chat" gathered ink.
     const fresh = await inkToChat.collect({});
     if (fresh) store.attachInk(fresh.attachments);
-    if (p.beforeSend && !p.beforeSend(t, spoken, store.pending, again)) return;
+    if (p.beforeSend && !p.beforeSend(t, spoken, store.pending, again)) return true; // the app asks, then sends it
     fresh?.commit();
     chatClock.sent();
+    const before = store.sent, own = store.pending;
     store.sent = true;
     store.historyKey = p.historyKey;
     askedKey.current = p.historyKey;
@@ -420,15 +427,26 @@ export function Chat(p: ChatProps) {
       return g?.keep ? { ...a, text: `${a.text ? `${a.text}\n` : ""}Location where it was taken: ${g.lat}, ${g.lon}` } : a;
     }), ...(p.extraAttachments?.(t) ?? [])];
     store.pending = [];
-    store.set([...store.items, { kind: "user", text: spoken ? `🎤 ${t}` : t, ...(attachments.length ? { attachments: attachments.map(shownOf) } : {}) }], true);
+    const said: ChatItem = { kind: "user", text: spoken ? `🎤 ${t}` : t, ...(attachments.length ? { attachments: attachments.map(shownOf) } : {}) };
+    store.set([...store.items.filter((x) => x !== notSent.current), said], true);
     try {
       // Where the person is (D0447): the app's part (design or item) and the window in front; the server adds what it knows.
       const focus = { ...p.focus?.(), ...(chatBar.get().front ? { window: chatBar.get().front } : {}) };
       await host.send(t, attachments, Object.keys(focus).length ? focus : undefined);
     } catch (e) {
-      if (p.sendFailed?.(e as Error, t, spoken, attachments, again)) return;
-      store.set([...store.items, { kind: "error", text: (e as Error).message }], false);
+      if (p.sendFailed?.(e as Error, t, spoken, attachments, again)) return true;
+      const why = plainError(e);
+      const line: ChatItem = { kind: "error", text: why === MAYBE_DONE ? "The connection went before the answer came, so this message may have been sent or not." : `Not sent. ${why}` };
+      if (boxed) {
+        notSent.current = line;
+        store.sent = before;
+        store.pending = [...own, ...store.pending];
+        p.onNotSent?.();
+      }
+      store.set([...store.items.filter((x) => !boxed || x !== said), line], false);
+      return false;
     }
+    return true;
   };
   if (p.sendRef) p.sendRef.current = sendText;
   const sendLive = useRef(sendText);
@@ -472,7 +490,7 @@ export function Chat(p: ChatProps) {
   const tryClaim = async (t: string, scanned: boolean): Promise<boolean> => {
     if (!p.claim || isChatCommand(t)) return false;
     const said: ChatItem = { kind: "user", text: t };
-    const r = await p.claim(t, { scanned }).catch((e: Error): ChatItem[] => [{ kind: "error", text: e.message }]);
+    const r = await p.claim(t, { scanned }).catch((e: unknown): ChatItem[] => [{ kind: "error", text: plainError(e) }]);
     if (!r) return false;
     store.set([...store.items, said, ...r]);
     return true;
@@ -492,6 +510,7 @@ export function Chat(p: ChatProps) {
       setQueued((q) => [...q, t]);
       return true;
     }
+    if (!isChatCommand(t)) return sendText(t, false, true);
     void sendText(t, false);
     return true;
   };
@@ -853,13 +872,19 @@ export function ChatInput({ running, hasPending, onSend, onStop, placeholder, in
     el.style.height = "auto";
     el.style.height = `${Math.min(el.scrollHeight, INPUT_MAX)}px`;
   }, [text]);
+  const sending = useRef(false);
   const send = async (queue = false) => {
+    if (sending.current) return; // Enter twice: it stands here until the answer is in
     const sent = text;
     const scanned = scannerTimed(keyTimes.current) && keyTimes.current.length === sent.trim().length;
-    if (await onSend(sent, { queue, scanned })) {
+    sending.current = true;
+    try {
+      if (!await onSend(sent, { queue, scanned })) return;
       keyTimes.current = [];
       // Only what was sent: what the person typed meanwhile stays.
-      setText((t) => (t === sent ? "" : t));
+      setText((t) => (t.startsWith(sent) ? t.slice(sent.length) : t));
+    } finally {
+      sending.current = false;
     }
   };
   const canSend = !!text.trim() || hasPending;

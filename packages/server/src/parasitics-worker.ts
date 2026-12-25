@@ -9,7 +9,7 @@ import { availableParallelism, setPriority, totalmem } from "node:os";
 import { join } from "node:path";
 import {
   type Answer, boardStack, capacitanceError, capacitanceOf, capacitanceSetup, collectDrcItems, copperKey, engineering, HELD_BACK, INDUCTANCE_HZ, inductanceBetween, inductanceSetup, migrateLayout, netCopper, netResistance,
-  type NetParasitics, panelArgs, planeAreas, readBars, readPanels, writeBars, writePanels, COPPER_SIGMA, PLATING_NM, poursUnfit, unfilled,
+  type NetParasitics, panelArgs, planeAreas, readBars, readPanels, writeBars, writePanels, COPPER_SIGMA, PLATING_NM, pourNets, poursUnfit, unfilled,
 } from "@zhinu/board";
 import { GET_FASTERCAP, GET_FASTERHENRY, type SolverPrograms } from "./parasitics-programs.ts";
 
@@ -117,7 +117,7 @@ export async function workOut(input: WorkerInput, dir: string): Promise<WorkerRe
       const reach = Math.max(...parts.map((p) => p.reach)), c = capacitanceOf(got), error = capacitanceError(Math.max(...parts.map((p) => p.panel)));
       // A small one is less sure than that: FasterCap's two answers for it differ by more.
       const off = (t: { farads: number; apart: number }) => { const own = Math.ceil((100 * t.apart) / t.farads), said = error.between; return own > Math.min(error.plane, said) ? { off: said + own } : {}; };
-      const pours = new Set(items.filter((i) => i.kind === "zone").map((i) => i.net));
+      const pours = pourNets(items);
       assumptions.push(`Capacitance: εr ${[...new Set(stack.dielectrics.map((d) => d.er))].join(" and ")}${input.er ? " (given by hand where the technology says none)" : ""}; copper farther than ${reach / 1e6} mm isn't looked at. Up to ${error.plane} % off to a plane and ${error.between} % between tracks, as measured on straight tracks against exact values with panels this fine.${c.to.some((t) => "off" in off(t)) ? " Small ones can be off by more, which is said with each: the solver's two answers for them differ by that much on top." : ""}`);
       if (parts.some((p) => p.piece)) assumptions.push(`Capacitance: the net was worked out in ${parts.length} pieces, each with the copper around it and the rest of the net at the same voltage, and the pieces added.`);
       return { ...c, to: c.to.map(({ apart, ...t }) => ({ ...t, ...off({ ...t, apart }), ...(pours.has(t.net) ? { pour: true as const } : {}) })), reach, error };

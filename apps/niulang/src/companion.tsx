@@ -6,6 +6,7 @@
  * ox comes in while the agent works or a read (opening an item, a fit, "across") takes longer than a moment.
  */
 import { useEffect, useState, useSyncExternalStore, type RefObject } from "react";
+import { savingPrefs } from "@qixi/workbench";
 import { Companion, type CompanionDock, type CompanionSettings, NIULANG_CHARACTER } from "@qixi/workbench/companion";
 import type { FeaturesState, Prefs } from "@zhinu/core";
 import { chatStore } from "./chat.ts";
@@ -40,7 +41,7 @@ export function NiulangCompanion({ client, api, busy, dark }: { client: NiulangC
   const agent = useSyncExternalStore(chatStore.subscribe, chatRunning);
   const save = (companion: CompanionSettings) => {
     setPrefs((p) => ({ ...p, companion }));
-    void client.call("prefs.set", { prefs: { companion } }).catch(() => undefined);
+    void savingPrefs({ companion }, client.call("prefs.set", { prefs: { companion } }));
   };
   if (!prefs) return null;
   return (

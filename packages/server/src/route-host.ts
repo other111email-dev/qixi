@@ -12,13 +12,14 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { basename, isAbsolute, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
-  type AutorouteResult, type Layout, refillOps, netRouteRules, type NetMap, type PlaceOp, planRoute, readSes, resolveRules, type RouteItem, routeItems, type RuleInputs, type RuleSet, runDrc, unrouteOps, writeDsn, applyPlaceOps,
+  type AutorouteResult, type Layout, refillOps, netRouteRules, type NetMap, type PlaceOp, planRoute, readSes, resolveRules, type RouteItem, routeItems, type RuleInputs, type RuleSet, runDrc, unrouteOps, writeDsn, applyPlaceOps, isPlane, topCell,
 } from "@zhinu/board";
 import type { Actor, AutorouteSummary, Methods } from "@zhinu/core";
 import { type DrcEnv, drcLayout, drcRuleInputs } from "./drc-host.ts";
 import type { JobRunner } from "./jobs.ts";
 import type { LayoutEditor } from "./layout-edit.ts";
 import { exportsDirOf } from "./cell-views.ts";
+import { poursFilled } from "./pour-state.ts";
 import { relKey } from "@zhinu/kb-host";
 
 export const ROUTE_WORKER = fileURLToPath(new URL("./route-worker.ts", import.meta.url));
@@ -69,6 +70,9 @@ export function routeHandlers(d: RouteHostDeps): Handlers {
     const refill = refillOps(c.db, ops, c.rules, (db, o) => applyPlaceOps(db, o, p).db);
     ops = [...ops, ...refill.ops];
     const after = applyPlaceOps(c.db, ops, p).db;
+    // Kept as it is, the board has these fills: current, unless something else changes before.
+    const zones = topCell(after).zones ?? [], was = topCell(c.db).zones ?? [];
+    if (!refill.failed.length) poursFilled(d.env().designId, after, zones.flatMap((z, i) => (!z.keepout && z.net && (z.outline?.length ?? 0) >= 3 && (was[i]?.fills.length || isPlane(after, z)) ? [i] : [])));
     const rep = runDrc(after, c.rules);
     const errors = rep.findings.filter((f) => f.severity === "error");
     const byCheck: Record<string, number> = {};

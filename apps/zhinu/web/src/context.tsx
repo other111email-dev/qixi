@@ -9,7 +9,7 @@ import { cellRows } from "./cell-rows.ts";
 import { darkTheme, lightTheme, type Theme } from "@zhinu/render";
 import { createContext, type ReactNode, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { signalOutcome } from "@qixi/workbench/companion";
-import { type FileEntry, KB_ROOT_NAME, kbRootDetail, useWalkthroughKeys } from "@qixi/workbench";
+import { type FileEntry, KB_ROOT_NAME, kbRootDetail, savingPrefs, useWalkthroughKeys } from "@qixi/workbench";
 import { cellLoaded, type DesignSource, useDesignSource } from "./live.ts";
 import { countPageMade } from "./cell-loaded.ts";
 import { type OverlayColors, overlayColors } from "./overlays.ts";
@@ -483,7 +483,7 @@ export function ZhinuProvider({ children, openFile }: { children: ReactNode; ope
       } catch {
         /* private mode */
       }
-      void src.client?.call("prefs.set", { prefs: patch }).catch(() => undefined);
+      void savingPrefs(patch, src.client?.call("prefs.set", { prefs: patch }));
     },
     [prefs, src.client],
   );

@@ -185,7 +185,7 @@ export function BreadboardLayer({ host, built, width, inside }: { host: RefObjec
   const standKey = useMemo(() => {
     if (!inside || !view?.place) return undefined;
     const { at, turn, parts } = view.place;
-    return JSON.stringify({ at, turn, held: Object.entries(parts).flatMap(([ref, p]) => (start_[p.instance] ? [[ref, start_[p.instance]]] : [])) });
+    return JSON.stringify({ at, turn, held: Object.entries(parts).flatMap(([ref, p]) => (start_[p.instance] && !view.unplaced?.includes(ref) ? [[ref, start_[p.instance]]] : [])) });
   }, [inside, view, start_]);
   const stand = useMemo((): Stand | undefined => { if (!standKey) return undefined; const x = JSON.parse(standKey) as Omit<Stand, "held"> & { held: [string, { translate: number[]; rotate: number[] }][] }; return { ...x, held: new Map(x.held) }; }, [standKey]);
   /** What the scene shows now; `real`: with the library's shapes. */
@@ -473,7 +473,7 @@ export function BreadboardLayer({ host, built, width, inside }: { host: RefObjec
   const shown = !inside || !!stand;
   const place = (to: { at: [number, number, number]; turn: number; parts: Record<string, string> } | null) => act(async () => {
     if (!z) return;
-    const v = await z.call("wiring.place", { place: to });
+    const v = await z.call("wiring.place", { place: to, ...(view?.placeHash ? { baseHash: view.placeHash } : {}) });
     relaid.current(v);
     setView(v);
     setPlacing(false);
@@ -536,7 +536,7 @@ export function BreadboardLayer({ host, built, width, inside }: { host: RefObjec
             {err && <div className="nl-wired-say" role="alert"><span className="level-fail">{err}</span> {!view && <button type="button" className="mini" onClick={() => setAgain((n) => n + 1)}>Try again</button>}</div>}
             {change && (
               <div className="nl-wired-say" role="status" data-testid="wired-differs">
-                <span className={sure ? undefined : "level-warn"}>{sure ? "Lay every part out again from the schematic? Where the parts stand now goes to the cell's log." : change.differs.length === 1 ? `This isn't the schematic's circuit, don't build it: ${change.differs[0]}` : change.say}</span>
+                <span className={sure ? undefined : "level-warn"}>{sure ? "Lay every part out again from the schematic? Where the parts stand now goes to the cell's log." : change.say}</span>
                 {!sure && change.differs.length > 1 && <details className="nl-small"><summary>What differs</summary><ul>{change.differs.map((n) => <li key={n}>{n}</li>)}</ul></details>}
                 {(change.next || change.mends) && <button type="button" className="mini" onClick={() => void update()}>{sure ? "Lay out again" : "Update"}</button>}
                 {sure && <button type="button" className="mini" onClick={() => setSure(false)}>Keep it</button>}

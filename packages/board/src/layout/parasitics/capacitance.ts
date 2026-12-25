@@ -401,10 +401,25 @@ export function capacitanceSetup(items: readonly DrcItem[], stack: BoardStack, n
     throw e;
   }
 }
+/**
+ * From this size on (mm², our choice) a zone makes its net a pour. Smaller ones are parts of an ordinary net: KiCad keeps the teardrops where a track meets a pad as zones too, 1 to 3 mm² each, and taking those
+ * for pours refused 94 of the 206 nets of two demo boards.
+ */
+const POUR_MM2 = 10;
+const pours = new WeakMap<readonly DrcItem[], Set<string>>();
+/** The nets of a layout that are pours. */
+export function pourNets(items: readonly DrcItem[]): ReadonlySet<string> {
+  const known = pours.get(items);
+  if (known) return known;
+  const found = new Set(items.flatMap((i) => (i.kind === "zone" && i.net && Math.abs(area(i.feature.rings ?? [])) >= POUR_MM2 * 1e12 ? [i.net] : [])));
+  pours.set(items, found);
+  return found;
+}
+
 /** Why a net's capacitance can't be worked out, as far as that shows at a glance: said before anyone starts it. */
 export function capacitanceCannot(items: readonly DrcItem[], stack: BoardStack, net: string): string | undefined {
   if (stack.noEr) return stack.noEr;
-  if (items.some((i) => i.net === net && i.kind === "zone")) return "it is a pour; look at the other nets to see what each has to it";
+  if (pourNets(items).has(net)) return "it is a pour; look at the other nets to see what each has to it";
   return undefined;
 }
 function setup(items: readonly DrcItem[], stack: BoardStack, net: string): CapPart[] | { why: string } {
@@ -430,7 +445,7 @@ function setup(items: readonly DrcItem[], stack: BoardStack, net: string): CapPa
   const planeNet = order.map((l, k): string | undefined => {
     if (line.has(k)) return undefined;
     const by = new Map<string, Polys[]>();
-    for (const i of copper) if (i.layer === l.id && i.kind === "zone" && i.net) (by.get(i.net) ?? by.set(i.net, []).get(i.net)!).push(outline(i.feature, tol));
+    for (const i of copper) if (i.layer === l.id && i.kind === "zone" && i.net && i.net !== net) (by.get(i.net) ?? by.set(i.net, []).get(i.net)!).push(outline(i.feature, tol));
     const b = box(all, about);
     // Points on a grid over the net's own surroundings.
     const near = edgesOf(all), n = 60, sx = (b.x1 - b.x0) / n, sy = (b.y1 - b.y0) / n;
@@ -477,7 +492,7 @@ function setup(items: readonly DrcItem[], stack: BoardStack, net: string): CapPa
           const a = r[q]!, c = r[(q + 1) % r.length]!, len = Math.hypot(c.x - a.x, c.y - a.y), steps = Math.min(50, Math.ceil(len / (height + 50_000)));
           for (let t = 0; t < steps; t++) w += len / steps / (50_000 + toOutline({ x: a.x + ((c.x - a.x) * (t + 0.5)) / steps, y: a.y + ((c.y - a.y) * (t + 0.5)) / steps }, ownEdges)) ** 2;
         }
-        if (i.kind === "zone") w = Infinity;
+        if (i.kind === "zone" && pourNets(items).has(i.net ?? "")) w = Infinity;
         (nets.get(name) ?? nets.set(name, { weight: 0 }).get(name)!).weight += w;
       }
       const named = [...nets].filter(([n]) => n).sort((p, q) => q[1].weight - p[1].weight).map(([n]) => n);

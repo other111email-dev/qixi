@@ -44,6 +44,7 @@ import { type Actor, deriveLayoutRules, type DrcRunResult, type NetlistResult, t
 import { importKicadLayout } from "@zhinu/kicad-io";
 import type { BoardWhere } from "./board.ts";
 import { layoutDirOf } from "./cell-views.ts";
+import type { PourStates } from "./pour-state.ts";
 import { defaultCellSource, hasLayout, readLayoutView } from "./layout-store.ts";
 import { writeJsonlFile } from "@zhinu/kb-host";
 
@@ -68,13 +69,13 @@ const last = new Map<string, DrcRunResult>();
 export const lastDrc = (designId: string): DrcRunResult | undefined => last.get(designId);
 
 /** The layout to check and where it came from. */
-export async function drcLayout(env: DrcEnv, sample?: "gf180"): Promise<{ db: Layout; from: DrcRunResult["from"]; files: string[]; dir?: string }> {
+export async function drcLayout(env: DrcEnv, sample?: "gf180"): Promise<{ db: Layout; from: DrcRunResult["from"]; files: string[]; dir?: string; /** How the cell's own layout's pours stand (pour-state.ts). */ pours?: PourStates }> {
   if (sample === "gf180") return { db: gf180RuleBreakers(), from: "sample", files: ["gf180RuleBreakers()"] };
   const view = env.folder ? layoutDirOf(env.folder) : undefined;
   if (view && hasLayout(view)) {
     // The cell's own layout (layout-store.ts, D0483: layout.jsonl, or an old layout.json).
     const r = readLayoutView(view, { source: defaultCellSource(view, env.footprint) });
-    if (r.db) return { db: r.db, from: "layout", files: [join(view, r.file!)], dir: view };
+    if (r.db) return { db: r.db, from: "layout", files: [join(view, r.file!)], dir: view, pours: r.pours };
   }
   const pcb = env.where?.names.find((n) => n.endsWith(".kicad_pcb"));
   if (env.where && pcb) {

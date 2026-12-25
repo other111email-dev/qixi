@@ -46,7 +46,13 @@ test("1b: the check finds what Ben found: wires that stand on top of a servo's p
   const at = (p: [number, number, number], out: [number, number, number]) => wrongPoints({ schemaVersion: 1, points: { "+": { at: p, out } } }, tri).join();
   // Just inside the open end, deep in the plug (all of the jumper inside), the wrong way round, and in the air before the open end.
   expect(at([66, 9.5, 1.3], [1, 0, 0])).toMatch(/through the part/);
-  expect(at([62, 9.5, 1.3], [1, 0, 0])).not.toBe("");
+  expect(at([62, 9.5, 1.3], [1, 0, 0])).toMatch(/through the part/);
+  expect(at([57, 9.5, 1.3], [1, 0, 0])).toMatch(/through the part/);
+  // The points as they were when Ben found it, of the plain servo and of the library's alike.
+  const before = Object.fromEntries([["PWM", 12.04], ["+", 9.5], ["-", 6.96]].map(([n, y]) => [n, { at: [62, y, 2.6], out: [0, 0, 1] }])) as Connect["points"];
+  expect(wrongPoints({ schemaVersion: 1, points: before }, tri)).toEqual(["PWM", "+", "-"].map((n) => `${n}: a wire stands on top of the plug there, not in its open end`));
+  // And the right ones.
+  expect(wrongPoints(good, tri)).toEqual([]);
   expect(at([70, 9.5, 1.3], [-1, 0, 0])).toMatch(/through the part/);
   expect(at([73, 9.5, 1.3], [1, 0, 0])).toMatch(/isn't on the part's surface/);
   expect(at([30, 40, 0], [0, 0, -1])).toMatch(/no leg/);

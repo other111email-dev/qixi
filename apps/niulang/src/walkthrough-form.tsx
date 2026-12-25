@@ -5,7 +5,7 @@
  * assembly stays in view (the exception to Qixi Q0044: what a walkthrough is for). Closing puts parts and view back.
  */
 import { useEffect, useRef, useState } from "react";
-import { useWalkthroughKeys, WalkthroughCard } from "@qixi/workbench";
+import { plainError, Refused, useAnswer, useWalkthroughKeys, WalkthroughCard } from "@qixi/workbench";
 import { type AssemblyWalkthrough, placedAt, creditWords, proposedWords, stepPose, type Transform, type Vec3, type WalkStep, type WalkStepDraft, walkthroughBox } from "@niulang/core";
 import { refitRoutes } from "./route-panel.tsx";
 import { useNiulang } from "./state.tsx";
@@ -90,11 +90,15 @@ export function WalkthroughForm() {
   // ── Changing it ──
   // One after another; `p` as a function is made from the last answer, not from what was drawn when it was asked.
   const queue = useRef<Promise<unknown>>(Promise.resolve());
-  const set = (label: string, p: object | (() => object | undefined), then?: (id: string | undefined) => void) => {
-    const next = queue.current.then(() => s.run(label, () => send(typeof p === "function" ? p() : p, then)));
+  /** Rejects when it isn't done, for a box that keeps its words then; the error line says it either way. */
+  const tell = async (label: string, p: object | (() => object | undefined), then?: (id: string | undefined) => void): Promise<void> => {
+    let no: { e: unknown } | undefined;
+    const next = queue.current.then(() => s.run(label, () => send(typeof p === "function" ? p() : p, then).catch((e: unknown) => { no = { e }; throw e; })));
     queue.current = next;
-    return next;
+    await next;
+    if (no) throw no.e;
   };
+  const set = (...a: Parameters<typeof tell>) => tell(...a).catch(() => undefined);
   const send = async (p: object | undefined, then?: (id: string | undefined) => void) => {
     if (!p) return;
     const n = ++seq.current;
@@ -104,10 +108,11 @@ export function WalkthroughForm() {
   };
   /** The step as the last answer has it. */
   const latest = (walk: string, id: string) => walkNow()?.answer?.walkthroughs.find((x) => x.walkthrough.id === walk)?.walkthrough.steps.find((x) => x.id === id);
-  const edit = (d: WalkStepDraft | ((now: WalkStep) => WalkStepDraft)) => {
+  const edit = (d: WalkStepDraft | ((now: WalkStep) => WalkStepDraft)) => void save(d).catch(() => undefined);
+  const save = async (d: WalkStepDraft | ((now: WalkStep) => WalkStepDraft)) => {
     if (!w || !step) return;
     const walk = w.id, id = step.id;
-    void set("Changing the step…", () => { const now = latest(walk, id); return now && { walkthrough: walk, edit: { step: id, ...(typeof d === "function" ? d(now) : d) } }; });
+    await tell("Changing the step…", () => { const now = latest(walk, id); return now && { walkthrough: walk, edit: { step: id, ...(typeof d === "function" ? d(now) : d) } }; });
   };
   const toggle = (id: string) => edit((now) => (now.parts.includes(id) ? { withoutParts: [id] } : { withParts: [id] }));
   walkPart.toggle = mine && o.editing && step ? toggle : undefined;
@@ -159,7 +164,7 @@ export function WalkthroughForm() {
     );
   }
   return <Editor key={w.id} w={w} step={step} at={at} notes={notes} pick={pick} unused={view.unused.map(name)} name={name} parts={model.instances.filter((i) => !i.in)} exploded={(model.exploded ?? []).map((x) => ({ id: x.id, title: x.title }))}
-    go={go} edit={edit} toggle={toggle} set={set} lookNow={() => s.viewer.current?.lookNow()} make={make} draft={draft} say={(t) => s.setError(t)} />;
+    go={go} edit={edit} save={save} toggle={toggle} set={set} tell={tell} lookNow={() => s.viewer.current?.lookNow()} make={make} draft={draft} say={(t) => s.setError(t)} />;
 }
 
 /** Move the parts there over `ms`, from where they are shown now. */
@@ -179,35 +184,42 @@ function glide(v: Viewer, instances: readonly { id: string; transform: Transform
   frame();
 }
 
-/** A box that saves when it is left or on Enter; Esc puts back what was there. */
-function Words({ value, label, placeholder, long, onSave }: { value: string; label: string; placeholder?: string; long?: boolean; onSave(x: string): void }) {
+/** A box that saves when it is left or on Enter; Esc puts back what was there. Refused: it keeps the words, and says why. */
+function Words({ value, label, placeholder, long, onSave, say }: { value: string; label: string; placeholder?: string; long?: boolean; onSave(x: string): Promise<void>; say(t: string): void }) {
   const [text, setText] = useState(value);
   // Someone else's words come in only while nobody types here: what is being typed is never replaced.
   const box = useRef<HTMLInputElement & HTMLTextAreaElement>(null);
-  useEffect(() => { if (!box.current || box.current.ownerDocument.activeElement !== box.current) setText(value); }, [value]);
+  useEffect(() => { if (!typed.current && (!box.current || box.current.ownerDocument.activeElement !== box.current)) setText(value); }, [value]);
   const skip = useRef(false);
   const typed = useRef(false);
-  const save = () => {
-    const mine = typed.current;
-    typed.current = false;
-    if (skip.current) { skip.current = false; return; }
-    if (!mine) setText(value); else if (text.trim() !== value) onSave(text.trim());
+  const answer = useAnswer();
+  const save = async () => {
+    if (answer.waiting) return;
+    const t = text.trim(), esc = skip.current;
+    skip.current = false;
+    if (esc || !typed.current || t === value) { typed.current = false; answer.clear(); return setText(value); }
+    const kept = await answer.send(() => onSave(t).catch((e: unknown) => {
+      // Another step is shown by now, so this box is gone: the words are said instead.
+      if (!box.current) say(`Not saved: “${t}”. ${plainError(e)}`);
+      throw e;
+    }));
+    if (kept) { typed.current = false; setText(t); }
   };
   const props = {
-    className: `field-input${long ? " nl-walk-text" : " nl-walk-line"}`, value: text, "aria-label": label, placeholder,
-    onChange: (e: { target: { value: string } }) => { typed.current = true; setText(e.target.value); }, onBlur: save,
+    className: `field-input${long ? " nl-walk-text" : " nl-walk-line"}`, value: text, "aria-label": label, placeholder, readOnly: answer.waiting,
+    onChange: (e: { target: { value: string } }) => { typed.current = true; setText(e.target.value); }, onBlur: () => void save(),
     onKeyDown: (e: React.KeyboardEvent<HTMLElement>) => {
       e.stopPropagation();
       if (e.key === "Escape") { skip.current = true; setText(value); e.currentTarget.blur(); }
       else if (e.key === "Enter" && !(long && e.shiftKey)) { e.preventDefault(); e.currentTarget.blur(); }
     },
   };
-  return long ? <textarea ref={box} rows={2} {...props} /> : <input ref={box} type="text" {...props} />;
+  return <>{long ? <textarea ref={box} rows={2} {...props} /> : <input ref={box} type="text" {...props} />}<Refused why={answer.why} /></>;
 }
 
-function Editor({ w, step, at, notes, pick, unused, name, parts, exploded, go, edit, toggle, set, lookNow, make, draft, say }: {
+function Editor({ w, step, at, notes, pick, unused, name, parts, exploded, go, edit, save, toggle, set, tell, lookNow, make, draft, say }: {
   w: AssemblyWalkthrough; step: WalkStep | undefined; at: number; notes: React.ReactNode; pick: React.ReactNode; unused: string[]; name(id: string): string; parts: { id: string; alias: string }[]; exploded: { id: string; title: string }[];
-  go(k: number): void; edit(d: WalkStepDraft | ((now: WalkStep) => WalkStepDraft)): void; toggle(id: string): void; set(label: string, p: object | (() => object | undefined), then?: (id: string | undefined) => void): Promise<unknown>; lookNow(): Vec3 | undefined; make(): void; draft(): void; say(t: string): void;
+  go(k: number): void; edit(d: WalkStepDraft | ((now: WalkStep) => WalkStepDraft)): void; save(d: WalkStepDraft): Promise<void>; tell(label: string, p: object): Promise<void>; toggle(id: string): void; set(label: string, p: object | (() => object | undefined), then?: (id: string | undefined) => void): Promise<unknown>; lookNow(): Vec3 | undefined; make(): void; draft(): void; say(t: string): void;
 }) {
   const id = w.id;
   const [sure, setSure] = useState(false);
@@ -222,11 +234,10 @@ function Editor({ w, step, at, notes, pick, unused, name, parts, exploded, go, e
       )}
     </>
   );
-  const saveDistance = (x: string) => {
-    if (!x) return edit({ distance: null });
+  const saveDistance = async (x: string) => {
     const n = Number(x.replace(",", "."));
-    if (!(n > 0)) return say("How far apart is a number of mm, above 0; empty is automatic");
-    edit({ distance: n });
+    if (x && !(n > 0)) throw new Error("How far apart is a number of mm, above 0; empty is automatic");
+    await save({ distance: x ? n : null });
   };
   const other = step?.direction && !WAYS.some(([, d]) => d && sameDir(d, step.direction)) ? step.direction : undefined;
   return (
@@ -234,7 +245,7 @@ function Editor({ w, step, at, notes, pick, unused, name, parts, exploded, go, e
       <div className="nl-tool-row">
         <span className="nl-small"><b>Walkthrough</b></span>
         {pick}
-        <Words value={w.title} label="Title of the walkthrough" onSave={(title) => { if (title) void set("Renaming…", { walkthrough: id, title }); }} />
+        <Words value={w.title} label="Title of the walkthrough" say={say} onSave={async (title) => { if (!title) throw new Error("A walkthrough needs a title"); await tell("Renaming…", { walkthrough: id, title }); }} />
         <button type="button" className="mini" onClick={make}>New</button>
         <button type="button" className="mini" title="First steps from the parts and how they are mated; proposed, for you to check" onClick={draft}>Draft from the mates</button>
         {sure
@@ -256,8 +267,8 @@ function Editor({ w, step, at, notes, pick, unused, name, parts, exploded, go, e
       {step && (
         <>
           <div className="nl-tool-row">
-            <Words key={`t-${step.id}`} value={step.title ?? ""} label="Title of the step" placeholder="Title" onSave={(title) => edit({ title: title || null })} />
-            <Words key={`x-${step.id}`} long value={step.text} label="What the step says" placeholder="What to do or see in this step" onSave={(text) => edit({ text })} />
+            <Words key={`t-${step.id}`} value={step.title ?? ""} label="Title of the step" placeholder="Title" say={say} onSave={(title) => save({ title: title || null })} />
+            <Words key={`x-${step.id}`} long value={step.text} label="What the step says" placeholder="What to do or see in this step" say={say} onSave={(text) => save({ text })} />
           </div>
           <div className="nl-tool-row" data-testid="walk-parts">
             <span className="nl-small" title="Click parts in the 3D view to put them in or take them out">About</span>
@@ -281,7 +292,7 @@ function Editor({ w, step, at, notes, pick, unused, name, parts, exploded, go, e
                   {WAYS.map(([t]) => <option key={t} value={t}>{t}</option>)}
                   {other && <option value="other">({other.map((x) => +x.toFixed(2)).join(", ")})</option>}
                 </select>
-                <span className="nl-walk-far"><Words key={`d-${step.id}`} value={step.distance?.toString() ?? ""} label="How far apart (mm)" placeholder="automatic" onSave={saveDistance} /></span><span className="nl-small">mm</span>
+                <span className="nl-walk-far"><Words key={`d-${step.id}`} value={step.distance?.toString() ?? ""} label="How far apart (mm)" placeholder="automatic" say={say} onSave={saveDistance} /></span><span className="nl-small">mm</span>
               </>
             )}
             {step.state === "exploded" && exploded.length > 1 && <select className="field-input" aria-label="Which exploded view" value={step.exploded} onChange={(e) => edit({ exploded: e.target.value })}>{exploded.map((x) => <option key={x.id} value={x.id}>{x.title}</option>)}</select>}

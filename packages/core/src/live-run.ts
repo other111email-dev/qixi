@@ -245,7 +245,7 @@ export interface CodeMethods {
   /** Keep an arrangement as the cell's `wiring.json`; null takes the kept one away. One that isn't the schematic's circuit is refused. Where one is kept already, `baseHash` is the `hash` it was read at. */
   "wiring.write": { params: { wiring: Wiring | null; baseHash?: string; why?: string }; result: WiringView };
   /** Where the breadboard stands in the open cell's own assembly, and which part of that assembly a servo is; null: it isn't shown there. */
-  "wiring.place": { params: { place: { at: [number, number, number]; turn: number; parts: Record<string, string> } | null }; result: WiringView };
+  "wiring.place": { params: { place: { at: [number, number, number]; turn: number; parts: Record<string, string> } | null; /** The `placeHash` it was read at, where there is one already. */ baseHash?: string }; result: WiringView };
 }
 
 export interface CodeEvents {
@@ -363,4 +363,8 @@ export interface WiringView {
   noRun?: string;
   /** Where it stands in the cell's own assembly (`place.json`), when someone has put it there. */
   place?: BreadboardPlace;
+  /** What `place.json` is now, for `wiring.place`'s `baseHash`. */
+  placeHash?: string;
+  /** Servos `place` names a part of the assembly for that can't be drawn there now, so they are drawn beside the breadboard. */
+  unplaced?: string[];
 }

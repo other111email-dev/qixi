@@ -115,7 +115,7 @@ export async function finishTalk(stop: (words: boolean) => Promise<{ text: strin
 export interface TalkChat {
   attachInk(list: ChatAttachment[]): void;
   /** Send a message now; `refs` the chips in it stand for (Zhinü's reference chips). */
-  send(text: string, refs: unknown[]): Promise<void> | undefined;
+  send(text: string, refs: unknown[]): Promise<unknown> | undefined;
   /** Words (with chips) into the input; `refs` the chips stand for (Zhinü's reference chips). */
   review(text: string, refs: unknown[]): void;
   /** The words path for words alone. */

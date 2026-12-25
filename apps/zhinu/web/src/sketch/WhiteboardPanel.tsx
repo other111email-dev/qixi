@@ -33,7 +33,7 @@ import { designTarget } from "@qixi/workbench";
 import { distanceToStroke, drawStroke, inkColor, thin } from "@qixi/workbench";
 import { drawMode, useDrawTarget, useDrawing } from "@qixi/workbench";
 import { drawInk, type InkMapping, inkIn } from "@qixi/workbench";
-import { usePlaybackFrame } from "@qixi/workbench";
+import { Refused, usePlaybackFrame, useBox } from "@qixi/workbench";
 import { can } from "../role.ts";
 import { showOnSchematic } from "../show.ts";
 import { colors, drawSketch, toScreen, toSpace, type View } from "./board-draw.ts";
@@ -110,7 +110,8 @@ export function WhiteboardPanel({ panelId, page: initial, onTitle }: { panelId: 
   const [redraws, setRedraws] = useState(0);
   // Typing in place (no dialogs): a new block's label, a sticky, a link, a region's part, Draw text.
   // `from`: the drawing it turns into this shape (removed in the same edit); `inkText`: Draw text being edited (D0175).
-  const [editing, setEditing] = useState<{ shape?: SketchShape; at: Pt; text: string; multiline?: boolean; from?: InkHit; inkText?: { hit: InkHit; px: number } }>();
+  // Open until the server has its words (batch 47 item 7); one per whiteboard.
+  const { box: editing, open: setEditing, send: saveEdit } = useBox<{ shape?: SketchShape; at: Pt; text: string; multiline?: boolean; from?: InkHit; inkText?: { hit: InkHit; px: number } }>(wb?.id);
   const [menu, setMenu] = useState<Menu>();
   useEffect(() => {
     const el = root.current?.querySelector(".scratch-area");
@@ -170,15 +171,18 @@ export function WhiteboardPanel({ panelId, page: initial, onTitle }: { panelId: 
     if (!drawing && project && space) drawInk(ctx, inkIn(project.overlays, space), (p) => toScreen(view, p), view.k, z.dark);
   }, [project?.overlays, wb, view, size, drawing, z.dark, frame, selected, redraws]);
 
+  /** Rejects when it isn't done; `dispatch` says why in passing instead. */
+  const ask = (commands: unknown[], why: string): Promise<{ created: string[] }> =>
+    client?.call("dispatch", { commands: commands as never, why }) ?? Promise.reject(new Error("Whiteboards need the session server."));
   const dispatch = (commands: unknown[], why: string): Promise<{ created: string[] } | undefined> =>
-    client?.call("dispatch", { commands: commands as never, why }).catch((e: Error) => (toast(e.message), undefined)) ?? Promise.resolve(undefined);
+    client ? ask(commands, why).catch((e: Error) => (toast(e.message), undefined)) : Promise.resolve(undefined);
   /** The command that takes a drawing off (it became a shape, D0173): with the shape, one undoable edit. */
   const unInk = (h: InkHit | undefined) => (h ? [{ type: "ink.stroke.edit", args: { uuid: h.o.uuid, id: h.s.id, remove: true } }] : []);
-  const put = (shapes: SketchShape[], why: string, from?: InkHit) => {
+  const put = (shapes: SketchShape[], why: string, from?: InkHit, by: (commands: unknown[], why: string) => Promise<{ created: string[] } | undefined> = dispatch) => {
     if (!wb) return Promise.resolve(undefined);
     // Board shapes are in mm on a whiteboard: give it a scale the first time.
     const scale = !wb.mmPerUnit && shapes.some((s) => s.kind === "outline" || s.kind === "region") ? [{ type: "sketch.scale", args: { sketch: wb.id, mmPerUnit: 1 } }] : [];
-    return dispatch([...unInk(from), ...scale, { type: "sketch.shapes.put", args: { sketch: wb.id, shapes } }], from ? `${why} (from a drawing)` : why);
+    return by([...unInk(from), ...scale, { type: "sketch.shapes.put", args: { sketch: wb.id, shapes } }], from ? `${why} (from a drawing)` : why);
   };
 
   // ---------- Whiteboards: new, rename, delete, the board's ----------
@@ -267,7 +271,7 @@ export function WhiteboardPanel({ panelId, page: initial, onTitle }: { panelId: 
     setEditing({ at: toScreen(view, hit.s.points[0]!), text: hit.s.text ?? "", inkText: { hit, px: sz } });
   };
   const onDouble = (e: React.MouseEvent) => {
-    if (!wb || drawing || !project) return;
+    if (!wb || drawing || !project || editing) return;
     const p = local(e);
     const hit = hitWhiteboard(wb, view, p, canvas.current!.getContext("2d")!);
     // Draw text: opened again in its own font, colour and size (D0175).
@@ -296,23 +300,24 @@ export function WhiteboardPanel({ panelId, page: initial, onTitle }: { panelId: 
 
   const finishEdit = (keep: boolean) => {
     const ed = editing;
-    setEditing(undefined);
-    if (!ed || !keep || !project) return;
+    if (!ed) return;
+    if (!keep || !project) return setEditing(undefined);
     const text = ed.text.trim();
     if (ed.inkText) {
       // Draw text edited (D0175): one undoable edit by the editor; empty deletes it.
       const { o, s: st } = ed.inkText.hit;
-      if (text === (st.text ?? "")) return;
+      if (text === (st.text ?? "")) return setEditing(undefined);
       const was = st.by?.kind === "agent" ? ` (written by ${st.by.model ?? "an agent"})` : "";
-      void dispatch([{ type: "ink.stroke.edit", args: { uuid: o.uuid, id: st.id, text } }], text ? `edited Draw text "${st.text ?? ""}"${was} → "${text}"` : `deleted Draw text "${st.text ?? ""}"${was}`);
-      return;
+      return void saveEdit(() => ask([{ type: "ink.stroke.edit", args: { uuid: o.uuid, id: st.id, text } }], text ? `edited Draw text "${st.text ?? ""}"${was} → "${text}"` : `deleted Draw text "${st.text ?? ""}"${was}`));
     }
     const s = ed.shape;
-    if (!s || (!text && s.kind !== "block")) return;
-    if (s.kind === "sticky") void put([{ ...s, text: ed.text }], "a sticky note on a whiteboard", ed.from);
-    else if (s.kind === "block") void put([{ ...s, label: text }], `block "${text}" on a whiteboard`, ed.from);
-    else if (s.kind === "region") void put([{ ...s, ref: text }], `board region for ${text} on a whiteboard`, ed.from);
-    else if (s.kind === "ref") void put([{ ...s, to: refTarget(project, text) }], `a link to ${text} on a whiteboard`, ed.from);
+    if (!s || (!text && s.kind !== "block")) return setEditing(undefined);
+    const save = (x: SketchShape, why: string) => void saveEdit(() => put([x], why, ed.from, ask));
+    if (s.kind === "sticky") save({ ...s, text: ed.text }, "a sticky note on a whiteboard");
+    else if (s.kind === "block") save({ ...s, label: text }, `block "${text}" on a whiteboard`);
+    else if (s.kind === "region") save({ ...s, ref: text }, `board region for ${text} on a whiteboard`);
+    else if (s.kind === "ref") save({ ...s, to: refTarget(project, text) }, `a link to ${text} on a whiteboard`);
+    else setEditing(undefined);
   };
 
   // ---------- Right-click: give a drawing its meaning (D0173) ----------
@@ -660,10 +665,12 @@ export function WhiteboardPanel({ panelId, page: initial, onTitle }: { panelId: 
         >
           <canvas ref={canvas} className="scratch-canvas" aria-label={`Whiteboard ${wb.name}`} style={{ width: size.w, height: size.h }} />
           {rubber && <div className="whiteboard-rubber" style={{ left: Math.min(rubber.a.x, rubber.b.x), top: Math.min(rubber.a.y, rubber.b.y), width: Math.abs(rubber.b.x - rubber.a.x), height: Math.abs(rubber.b.y - rubber.a.y) }} />}
+          <Refused why={editing?.why} at={editing?.at} under={editing?.multiline ? 120 : 36} />
           {editing?.inkText ? (
             <input
               className="ink-text whiteboard-ink-edit"
               autoFocus
+              readOnly={!!editing.waiting}
               aria-label="Edit text"
               placeholder="Empty deletes it"
               value={editing.text}
@@ -687,6 +694,7 @@ export function WhiteboardPanel({ panelId, page: initial, onTitle }: { panelId: 
                 placeholder={editing.shape?.kind === "ref" ? "U3, VBUS or sims/x.cir:2" : editing.shape?.kind === "region" ? "U3 or a block's id" : editing.shape?.kind === "block" ? "What the block is" : "Write…"}
                 onChange={(text) => setEditing({ ...editing, text })}
                 onDone={finishEdit}
+                waiting={!!editing.waiting}
               />
             )
           )}
@@ -725,7 +733,7 @@ export function WhiteboardPanel({ panelId, page: initial, onTitle }: { panelId: 
   );
 }
 
-function EditBox({ at, multiline, value, placeholder, onChange, onDone }: { at: Pt; multiline: boolean; value: string; placeholder: string; onChange(v: string): void; onDone(keep: boolean): void }) {
+function EditBox({ at, multiline, value, placeholder, onChange, onDone, waiting }: { waiting: boolean; at: Pt; multiline: boolean; value: string; placeholder: string; onChange(v: string): void; onDone(keep: boolean): void }) {
   const style = { left: at.x, top: at.y };
   const keys = (e: React.KeyboardEvent) => {
     e.stopPropagation();
@@ -733,8 +741,8 @@ function EditBox({ at, multiline, value, placeholder, onChange, onDone }: { at: 
     else if (e.key === "Enter" && (!multiline || e.ctrlKey || e.metaKey)) (e.preventDefault(), onDone(true));
   };
   return multiline ? (
-    <textarea className="whiteboard-edit sticky" autoFocus style={style} value={value} placeholder={placeholder} aria-label="Sticky note" onChange={(e) => onChange(e.target.value)} onKeyDown={keys} onBlur={() => onDone(true)} onPointerDown={(e) => e.stopPropagation()} />
+    <textarea className="whiteboard-edit sticky" autoFocus readOnly={waiting} style={style} value={value} placeholder={placeholder} aria-label="Sticky note" onChange={(e) => onChange(e.target.value)} onKeyDown={keys} onBlur={() => onDone(true)} onPointerDown={(e) => e.stopPropagation()} />
   ) : (
-    <input className="whiteboard-edit" autoFocus style={style} value={value} placeholder={placeholder} aria-label={placeholder} onChange={(e) => onChange(e.target.value)} onKeyDown={keys} onBlur={() => onDone(true)} onPointerDown={(e) => e.stopPropagation()} />
+    <input className="whiteboard-edit" autoFocus readOnly={waiting} style={style} value={value} placeholder={placeholder} aria-label={placeholder} onChange={(e) => onChange(e.target.value)} onKeyDown={keys} onBlur={() => onDone(true)} onPointerDown={(e) => e.stopPropagation()} />
   );
 }

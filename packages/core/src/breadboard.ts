@@ -60,14 +60,24 @@ export class WiredNets {
     }
   }
 
-  /** The schematic's pin at a part's point; a button's second leg and a board's joined grounds are the pin they are joined to. */
+  /** The schematic's pin at a part's point; a button's second leg is the pin it is joined to, and of a board's joined copper (its grounds) a socket whose own pin is on no net is the one that is wired. */
   pinAt(ref: string, point: string): WiredPin {
     const p = this.parts.get(ref), at = p?.connect.points[point]?.at;
     if (!p || !at) return { ref, point };
-    const same = (n: string) => { const q = p.connect.points[n]?.at; return n === point || (!!q && q.every((v, i) => v === at[i])); };
     const joined = p.kind === "board" ? boardFacts(p.board ?? "uno").joined.find((s) => s.includes(point)) : undefined;
-    const pin = p.pins.find((q) => same(q.point)) ?? (p.kind === "button" ? p.pins.find((q) => `${q.point}b` === point) : undefined) ?? (joined && p.pins.find((q) => q.net !== undefined && joined.includes(q.point)));
+    const own = this.ownPin(p, point);
+    const pin = own?.net !== undefined ? own : ((joined && p.pins.find((q) => q.net !== undefined && joined.includes(q.point))) ?? own);
     return { ref, point, ...(pin ? { pin } : {}) };
+  }
+  /** The pin whose own place this is, by any of the place's names. */
+  private ownPin(p: WiringPart, point: string): WiringPart["pins"][number] | undefined {
+    const at = p.connect.points[point]?.at, same = (n: string) => { const q = p.connect.points[n]?.at; return n === point || (!!q && !!at && q.every((v, i) => v === at[i])); };
+    return p.pins.find((q) => same(q.point)) ?? (p.kind === "button" ? p.pins.find((q) => `${q.point}b` === point) : undefined);
+  }
+  /** Is this point the schematic's pin of that number: its own place, or copper joined to it? */
+  isPin(ref: string, point: string, number: string): boolean {
+    const p = this.parts.get(ref);
+    return !!p && (this.pinAt(ref, point).pin?.number === number || this.ownPin(p, point)?.number === number);
   }
   /** A hole's nets: one, unless the arrangement isn't the schematic's circuit; none: nothing is in its row. */
   hole(ref: string, point: string): WiredHole {
@@ -118,7 +128,7 @@ export function wiredPicked(view: Pick<WiringView, "parts">, nets: WiredNets, an
   for (const a of anchors) {
     if (a.type === "net") out.nets.add(a.name);
     else if (a.type === "symbol") { const p = here(a.id, a.path); if (p) out.parts.add(p.ref); }
-    else if (a.type === "pin") { const p = here(a.id, a.path); if (p) out.points.push(...nets.pointsOf(p.ref).filter((x) => nets.pinAt(p.ref, x.point).pin?.number === a.pin)); }
+    else if (a.type === "pin") { const p = here(a.id, a.path); if (p) out.points.push(...nets.pointsOf(p.ref).filter((x) => nets.isPin(p.ref, x.point, a.pin))); }
   }
   return out;
 }

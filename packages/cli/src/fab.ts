@@ -14,7 +14,8 @@ import { basename, dirname, join, resolve } from "node:path";
 import { JLC_LIBRARY_LABEL, jlcOf } from "@zhinu/core";
 import { writeJlcFabPackage } from "@zhinu/server/fab";
 import { PartSearchHost } from "@zhinu/server/parts";
-import { readLayoutPath } from "@zhinu/server/layout-store";
+import { readLayoutPathPours } from "@zhinu/server/layout-store";
+import { poursForFab } from "@zhinu/server/pour-state";
 import { kicadFootprintReader } from "@zhinu/server/export";
 import { fabUsage, partsUsage } from "./usage.ts";
 
@@ -25,13 +26,15 @@ export async function runFab(args: string[], flags: { json?: boolean; "keep-dnp"
   if (sub === "write" && pcb) {
     // A KiCad board, or Zhinü's own layout (D0483): `layout.jsonl`, its view folder, or an old `layout.json`.
     const own = !/\.kicad_pcb$/i.test(pcb);
-    const db = own ? readLayoutPath(pcb, kicadFootprintReader() ?? undefined) : importKicadLayout(readFileSync(pcb, "utf8"), basename(pcb));
+    const { db, pours } = own ? readLayoutPathPours(pcb, kicadFootprintReader() ?? undefined) : { db: importKicadLayout(readFileSync(pcb, "utf8"), basename(pcb)), pours: {} };
+    // Refused with a pour's old or missing copper, as in the app.
+    const notes = poursForFab(db, pours, { kicad: !own });
     const outDir = resolve(out ?? join(statSync(pcb).isDirectory() ? pcb : dirname(pcb), "fab"));
     const r = writeFabFiles(db, { name: statSync(pcb).isDirectory() ? basename(resolve(pcb, "..", "..")) : basename(pcb).replace(/\.(kicad_pcb|jsonl?)$/i, ""), date: new Date().toISOString() });
     mkdirSync(outDir, { recursive: true });
     for (const f of r.files) writeFileSync(join(outDir, f.name), f.bytes ?? f.text ?? "");
-    if (flags.json) console.log(JSON.stringify({ dir: outDir, technology: r.technology, files: r.files.map((f) => ({ name: f.name, kind: f.kind, what: f.what, summary: f.summary })), warnings: r.warnings }, null, 2));
-    else console.log(`${r.text}\nIn ${outDir}.`);
+    if (flags.json) console.log(JSON.stringify({ dir: outDir, technology: r.technology, files: r.files.map((f) => ({ name: f.name, kind: f.kind, what: f.what, summary: f.summary })), warnings: [...notes, ...r.warnings] }, null, 2));
+    else console.log(`${r.text}${notes.map((n) => `\n- ${n}`).join("")}\nIn ${outDir}.`);
     return 0;
   }
   if (sub !== "jlc" || !pcb) throw new Error(`usage:\n${fabUsage}`);

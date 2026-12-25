@@ -170,7 +170,17 @@ test("she goes to what Zhinü points at: a highlight, a walkthrough step, a prob
   await poke(page);
   await expect(her(page)).toHaveAttribute("data-act", "spin");
   await expect(her(page).locator(".companion-bubble")).toContainText(/\w/);
-  await her(page).getByRole("button", { name: "Companion settings" }).click();
+  // The pointer goes to the button without hurry: she stays for it, though the highlight is what she'd go back to
+  // (batch 47 item 7; she stepped aside or left, and took the button along).
+  const button = her(page).getByRole("button", { name: "Companion settings" });
+  await button.hover();
+  await page.clock.runFor(2000);
+  const stood = await her(page).getAttribute("data-x");
+  await page.mouse.move(...(await button.boundingBox().then((b) => [b!.x + b!.width / 2 + 2, b!.y + b!.height / 2] as const)));
+  await page.clock.runFor(4000);
+  expect(await her(page).getAttribute("data-x")).toBe(stood);
+  await expect(her(page)).toHaveAttribute("data-act", /stand|point/);
+  await button.click();
   const menu = page.getByRole("dialog", { name: "Companion settings" });
   await expect(menu).toBeVisible();
   await shot(page, "click-menu");

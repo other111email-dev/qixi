@@ -368,6 +368,10 @@ describe("a net's capacitance in pieces (D0535)", () => {
     { top: 35_000, bottom: 0, over: 1, under: 4.5, faces: "both", copper: new Map([[0, unionAll([rect(0, 0, 12, 0.25), rect(11.75, 0, 12, 8)])], [1, Array.from({ length: 9 }, (_, i) => rect(i * 1.2, 0.6, i * 1.2 + 0.8, 1.6)).flat()], [2, rect(-6, -5, 11, -0.4)]]) },
     { top: -mm(1.5), bottom: -mm(1.5) - 35_000, over: 4.5, under: 1, faces: "both", copper: new Map([[2, subtract(rect(-8, -8, 20, 14), rect(3, 3, 5, 5))]]) },
   ];
+  // Round pads, 2 to 7 mm from the net.
+  const round = (x: number, y: number): Polys => [Array.from({ length: 32 }, (_, i) => P(x + 0.5 * Math.cos((Math.PI * i) / 16), y + 0.5 * Math.sin((Math.PI * i) / 16)))];
+  const pads = Array.from({ length: 24 }, (_, i) => round(1 + (i % 6) * 1.5, 3 + Math.floor(i / 6) * 1.5)).flat();
+  const crowded: CapLayer[] = [{ ...layers[0]!, copper: new Map([...layers[0]!.copper, [1, [...layers[0]!.copper.get(1)!, ...pads]]]) }, layers[1]!];
   const o = { reach: mm(7.5), height: mm(1.5), names: ["A", "B", "GND"] }, FINEST = 1 / 2;
   const areaOf = (m: CapMesh, who: number, walls: boolean) => m.problem.conductors[who]!.surfaces.flatMap((s) => s.panels).filter(({ points: p }) => p.some((q) => q[2] !== p[0]![2]) === walls).reduce((s, { points: p }) => {
     let a = [0, 0, 0];
@@ -388,10 +392,17 @@ describe("a net's capacitance in pieces (D0535)", () => {
     }
   });
   it("far copper is taken by its share: as much of it as there is, in far fewer panels", () => {
-    const exact = meshLayers(layers, { ...o, finest: mm(0.25 * FINEST), exact: true })!;
-    expect(whole.panels).toBeLessThan(0.8 * exact.panels);
-    for (const who of [1, 2]) expect(areaOf(whole, who, false) / areaOf(exact, who, false), `conductor ${who}`).toBeGreaterThan(0.95);
-    for (const who of [1, 2]) expect(areaOf(whole, who, false) / areaOf(exact, who, false), `conductor ${who}`).toBeLessThan(1.05);
+    const [exact, shares] = [true, false].map((exact) => meshLayers(crowded, { ...o, finest: mm(0.25 * FINEST), exact })!) as [CapMesh, CapMesh];
+    expect(shares.panels).toBeLessThan(0.75 * exact.panels);
+    // The copper within 6 mm, counted by the panels' middles: at the edge of what is looked at, larger cells reach a little farther.
+    const near = (m: CapMesh, who: number) => {
+      const c = m.problem.conductors[who]!, x = (v: number) => v * 1e3 - 7.5, keep = (p: CapMesh["problem"]["conductors"][number]["surfaces"][number]["panels"][number]) => {
+        const at = (k: 0 | 1) => x(p.points.reduce((q, u) => q + u[k], 0) / p.points.length);
+        return at(0) > -4 && at(0) < 16 && at(1) > -4 && at(1) < 12;
+      };
+      return areaOf({ ...m, problem: { conductors: [{ name: "", surfaces: c.surfaces.map((s) => ({ er: s.er, panels: s.panels.filter(keep) })) }] } }, 0, false);
+    };
+    for (const who of [1, 2]) expect(Math.abs(near(shares, who) / near(exact, who) - 1), `conductor ${who}`).toBeLessThan(0.03);
   });
   it("too much for the time there is: no pieces, however it is cut", () => {
     expect(inPieces(layers, o, mm(0.25), 1_000 ** 2)).toBeUndefined();

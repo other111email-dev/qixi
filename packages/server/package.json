@@ -32,6 +32,7 @@
     "./mesh-source": "./src/mesh-source.ts",
     "./turns": "./src/turns.ts",
     "./layout-store": "./src/layout-store.ts",
+    "./pour-state": "./src/pour-state.ts",
     "./export": "./src/export.ts",
     "./kicad-cli": "./src/kicad-cli.ts",
     "./kicad-libraries": "./src/kicad-libraries.ts",

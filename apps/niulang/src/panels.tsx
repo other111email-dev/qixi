@@ -636,7 +636,7 @@ const welcome = (needsModel: boolean, voice = false) =>
 /** Spoken words to read before sending (auto-send off, Zhinü D0356): they go into the chat's input. */
 const talkInsert = createTalkInsert();
 
-function useChatMedia(say: (kind: "info" | "error", text: string) => void, send: { current: ((t: string, spoken: boolean) => Promise<void>) | undefined }) {
+function useChatMedia(say: (kind: "info" | "error", text: string) => void, send: { current: ((t: string, spoken: boolean) => Promise<unknown>) | undefined }) {
   const s = useNiulang();
   const keymap = useKeymap(); // Niulang's keys as the person has them (batch 11 item 9)
   const prefs = useContext(NiulangSettingsCtx)?.prefs;
@@ -711,7 +711,7 @@ function OwnerChatPanel() {
   const [status, setStatus] = useState<ChatStatus>();
   const [settings, setSettings] = useState(false);
   const [err, setErr] = useState<string>();
-  const sendRef = useRef<(t: string, spoken: boolean) => Promise<void>>(undefined);
+  const sendRef = useRef<(t: string, spoken: boolean) => Promise<unknown>>(undefined);
   const media = useChatMedia((kind, text) => chatStore.set([...chatStore.items, { kind, text }], kind === "error" ? false : undefined), sendRef);
   useEffect(() => { s.client.call("chat.status", {}).then(setStatus, () => undefined); }, [s.client]);
   const commands = useMemo<SlashCommand[]>(() => niulangCommands({

@@ -710,7 +710,7 @@ export function wrongEnds(w: Wiring, parts: WiringPart[]): string[] {
     ...parts.filter((p) => placed.has(p.ref) && p.kind !== "breadboard" && !standsInHoles(p)).flatMap((p) => p.pins.filter((q) => q.net === net && q.point).map((q) => `${p.ref} ${q.point}`)),
     ...nets.holesOn(net).filter((h) => !nets.hole(h.ref, h.point).leg && !taken.has(`${h.ref} ${h.point}`)).map((h) => `${h.ref} ${h.point}`),
   ]);
-  const { nets: joined } = readBack(w, parts);
+  const { nets: joined, differs } = readBack(w, parts);
   const known = new Set(parts.flatMap((p) => p.pins.flatMap((q) => (q.net === undefined ? [] : [q.net]))));
   /** What stands or ends in each row of holes: the legs, and the wires' ends. */
   const inRow = new Map<string, number>(), row = (e: { ref: string; point: string }) => `${e.ref} ${holeStrip(e.point)}`, add = (e: { ref: string; point: string } | undefined) => { if (e) inRow.set(row(e), (inRow.get(row(e)) ?? 0) + 1); };
@@ -727,7 +727,8 @@ export function wrongEnds(w: Wiring, parts: WiringPart[]): string[] {
       else if (!p.connect.points[e.point]) out.push(`${at}, which isn't there. ${p.kind === "breadboard" ? `${e.ref}'s holes are a to j with a column's number (a1), and the rails + and - in front, j+ and j- behind (+1, j-1)` : `${e.ref} has ${listed(Object.keys(p.connect.points), 40)}`}`);
       else {
         const has = p.kind === "breadboard" ? undefined : nets.pinAt(e.ref, e.point).pin;
-        if (p.kind === "breadboard" && inRow.get(row(e)) === 1) { out.push(`${at}, a row with nothing else in it. For ${x.net} these are free or its own: ${where(x.net)}`); real = false; }
+        // Alone in its row it does nothing, but harms nothing either: only where the circuit isn't right can it be the cause.
+        if (differs.length && p.kind === "breadboard" && inRow.get(row(e)) === 1) { out.push(`${at}, a row with nothing else in it. For ${x.net} these are free or its own: ${where(x.net)}`); real = false; }
         if (p.kind === "breadboard" || has?.net === x.net) continue;
         out.push(`${at}, which is ${has?.net === undefined ? "on no net" : `on ${has.net}`}. For ${x.net} these are free or its own: ${where(x.net)}`);
       }

@@ -73,6 +73,12 @@ export interface Ctx {
    * pointer resting on her, and never become clickable (the flaky e2e of next-batch item 5).
    */
   held?: boolean;
+  /**
+   * The person moved the pointer onto her bubble or her settings: it is on its way to a button there, not coming
+   * after her. She stays, so the button does too (batch 47 item 7; she stepped aside from it, or left for what
+   * Zhinü points at, taking the button along).
+   */
+  staying?: boolean;
 }
 
 /**
@@ -359,6 +365,17 @@ export function step(prev: Roam, now: number, dt: number, c: Ctx): Roam {
       r.act = flyTo(r, now, a.cross.then, c, a.goal ? { goal: a.goal } : {});
       return r;
     }
+  }
+
+  // What she says or her settings are being read or clicked: what she is in the middle of ends, then she stays.
+  if (c.staying && !c.dodge) {
+    if ((r.act.k === "hop" || r.act.k === "fly" || r.act.k === "spin") && !done(r, now)) return r;
+    if (r.act.k === "spin" && (r.resume?.k === "point" || r.resume?.k === "rest")) {
+      const { resume, ...rest } = r;
+      return { ...rest, act: resume };
+    }
+    if (r.act.k !== "point" && r.act.k !== "rest") r.act = { k: "stand", until: now + 1000 };
+    return r;
   }
 
   // A drag, or the cursor moving, coming close: out of the way (never while she's already flying off).

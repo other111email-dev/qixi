@@ -125,3 +125,30 @@ it("a server that takes the page and drops it again isn't asked every second", a
   }
   expect(waits).toEqual([1, 2, 4, 8]);
 });
+
+it("popped-out windows hold the page, which would close them; it goes when the last one is closed, or on Reload", async () => {
+  answer = () => json(200, {});
+  for (const how of ["closed", "typed, then closed", "Reload"] as const) {
+    reload.mockClear();
+    store.clear();
+    const m = await load(), { popoutWindows } = await import("./shell/popout-windows.ts");
+    const a = { addEventListener: () => undefined } as never, b = { addEventListener: () => undefined } as never;
+    popoutWindows.add(a);
+    popoutWindows.add(b);
+    m.connectionLost();
+    await vi.advanceTimersByTimeAsync(120_000);
+    expect(reload, how).not.toHaveBeenCalled();
+    expect(m.lostNow()!.words).toBe(m.BACK_POPPED);
+    if (how === "Reload") m.lostNow()!.button!.run();
+    else {
+      popoutWindows.remove(a);
+      await vi.advanceTimersByTimeAsync(5000);
+      expect(reload, how).not.toHaveBeenCalled();
+      if (how === "typed, then closed") on["input"]!({ target: { closest: () => null } });
+      popoutWindows.remove(b);
+    }
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(reload, how).toHaveBeenCalledTimes(how === "typed, then closed" ? 0 : 1);
+    if (how === "typed, then closed") expect(m.lostNow()!.words).toBe(m.BACK);
+  }
+});

@@ -7,7 +7,10 @@
  * it was (App.tsx before batch 10), so Zhinü looks the same; each tool fills the slots from its manifest.
  */
 import { useConnectionLost } from "../reconnect.ts";
+import { useNotSaved } from "../settings/not-saved.ts";
+import { usePopoutWindows } from "./popout-windows.ts";
 import { type ReactNode, useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 
 /** As @qixi/ui's (not a dependency of this package). */
 export type ShellTheme = "system" | "light" | "dark";
@@ -47,16 +50,23 @@ export interface ShellBarProps {
 }
 
 /** Under the bar, on a phone too: no connection, and what to do; or what was kept over a reload. */
+/** Under the bar: the connection, and settings that aren't saved. The same above each popped-out window (batch 47 item 7). */
 function ConnectionNote({ kept }: Pick<ShellBarProps, "kept">) {
-  const lost = useConnectionLost();
-  if (!lost && !kept) return null;
-  return (
-    <div className="file-note" role="status" data-testid="connection-note">
-      {lost && <span>{lost.words}</span>}{" "}
-      {lost?.button && <button type="button" className="mini" title={lost.button.title} onClick={lost.button.run}>{lost.button.label}</button>}{" "}
-      {kept && <><span>{kept.words}</span>{" "}<button type="button" className="mini" title="Copies this text, for when its file isn't there any more" onClick={kept.copy}>Copy</button></>}
-    </div>
-  );
+  const lost = useConnectionLost(), notSaved = useNotSaved(), popouts = usePopoutWindows();
+  const notes = (kept?: ShellBarProps["kept"]) => (<>
+    {(lost || kept) && (
+      <div className="file-note" role="status" data-testid="connection-note">
+        {lost && <span>{lost.words}</span>}{" "}
+        {lost?.button && <button type="button" className="mini" title={lost.button.title} onClick={lost.button.run}>{lost.button.label}</button>}{" "}
+        {kept && <><span>{kept.words}</span>{" "}<button type="button" className="mini" title="Copies this text, for when its file isn't there any more" onClick={kept.copy}>Copy</button></>}
+      </div>
+    )}
+    {notSaved && <div className="file-note" role="alert" data-testid="not-saved">{notSaved}</div>}
+  </>);
+  return (<>
+    {notes(kept)}
+    {(lost || notSaved) && popouts.map((w, i) => createPortal(<div className="popout-note">{notes()}</div>, w.document.body, `note-${i}`))}
+  </>);
 }
 
 /**

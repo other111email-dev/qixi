@@ -16,7 +16,7 @@ const tool = <S extends z.ZodRawShape>(name: string, description: string, shape:
 export const LAYOUT_FAB_TOOLS: ToolDef[] = [
   tool(
     "write_fab_files",
-    "Write the cell's fab files with Zhinü's own writers (no KiCad needed): Gerber X2 per copper, solder mask, paste, silkscreen and outline layer, and Excellon drill files (plated and non-plated, slots routed), from the cell's layout (its own layout database, else its .kicad_pcb, else its board), into <design>/exports/fab/ or `dir`. An IC cell writes GDS instead (sample \"gf180\" writes the GF180MCU sample cell). Lists each file with its flash / draw / region / hole counts. Texts (reference designators and other texts) are drawn in Zhinü's own stroke font (D0417). Writes files only.",
+    "Write the cell's fab files with Zhinü's own writers (no KiCad needed): Gerber X2 per copper, solder mask, paste, silkscreen and outline layer, and Excellon drill files (plated and non-plated, slots routed), from the cell's layout (its own layout database, else its .kicad_pcb, else its board), into <design>/exports/fab/ or `dir`. Refused when a pour's copper is older than the layout or missing: refill_pours first. An IC cell writes GDS instead (sample \"gf180\" writes the GF180MCU sample cell). Lists each file with its flash / draw / region / hole counts. Texts (reference designators and other texts) are drawn in Zhinü's own stroke font (D0417). Writes files only.",
     {
       dir: z.string().optional().describe("Folder to write into (default the cell's exports/fab/)"),
       layers: z.array(z.string()).optional().describe('Only these layers (ids or names, e.g. ["F.Cu","B.Cu","Edge.Cuts"]); default all fab layers'),
