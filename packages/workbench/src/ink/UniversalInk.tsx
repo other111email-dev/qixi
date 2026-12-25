@@ -27,10 +27,11 @@
  * drawing) comes in through props.
  */
 import { acrossIsWhole, acrossWords, type InkAcross, type InkAcrossAnchor, actionIn, comboOf, DRAW_ACTIONS, type DrawAction, inkCrossings, keymapOf, type InkDescription, type InkPlaces, inkSpaceKey, type InkSpace, isDesignSpace, placeName, showCombo, splitStroke, type Stroke, strokeOutline, type ChatAttachment } from "@zhinu/core";
-import { type ReactNode, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { type ReactNode, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { createPortal } from "react-dom";
 import { Refused } from "../keep-typed.tsx";
 import { plainError } from "../plain-error.ts";
+import { lostWords } from "../settings/not-saved.ts";
 import { usePopoutWindows } from "../shell/popout-windows.ts";
 import type { AcrossStore, ChatHost, InkMark, InkStore, NewInk } from "../adapters.ts";
 import { distanceToStroke, drawStroke, inkColor } from "./draw.ts";
@@ -245,8 +246,9 @@ export interface UniversalInkProps {
   win?: Window;
 }
 
-/** The Text tool's box. `edit`: Draw text already there, opened again (D0175); `why`: refused, with the cell it was for. */
-interface Typing { at: Pt; text: string; edit?: { did: string; color: string; px: number }; why?: string; design?: string | undefined }
+/** The Text tool's box. `edit`: Draw text already there, opened again (D0175); `why`: refused; `cell`: the one it was for;
+ * `left`: the person had gone elsewhere, so it doesn't take the focus back. */
+interface Typing { at: Pt; text: string; edit?: { did: string; color: string; px: number }; why?: string; cell?: string; left?: boolean }
 
 export function UniversalInk(props: UniversalInkProps) {
   const popouts = usePopoutWindows();
@@ -298,6 +300,29 @@ function InkLayerIn({ store, across, item, historyKey: designId, me, dark, keys:
   /** Words that were refused, waiting for their box to open again: another may be open, or Draw off (batch 47 item 7). */
   const refused = useRef<Typing[]>([]);
   const [, setRefusals] = useState(0);
+  /** The cell in front: Zhinü's by `historyKey`, Niulang's by `item` (its history is one for all). */
+  const cell = `${designId}\u0001${item ?? ""}`, cellNow = useRef(cell);
+  const typingNow = useRef(typing), gone = useRef(false);
+  typingNow.current = typing;
+  // A popped-out window closed: nothing opens here again, so its refused words are said under the bar.
+  useEffect(() => {
+    gone.current = false;
+    return () => {
+      gone.current = true;
+      for (const t of [...refused.current, typingNow.current]) if (t?.why) lostWords(t.text.trim(), t.why);
+    };
+  }, []);
+  // Words not kept yet stay with the cell they are for: their box opens again when that cell is back.
+  useLayoutEffect(() => {
+    const was = cellNow.current;
+    cellNow.current = cell;
+    if (was === cell || !typing) return;
+    if (typing.text.trim()) {
+      refused.current.unshift({ ...typing, cell: was });
+      toast(`Not saved: “${typing.text.trim()}”. It opens again with the cell it is for.`);
+    }
+    setTyping(undefined);
+  }, [cell]);
   /** Bumps when a target moves, pans, zooms or scrolls. */
   const [frame, setFrame] = useState(0);
   /** Bumps while an agent's sketch plays (D0128). */
@@ -313,11 +338,11 @@ function InkLayerIn({ store, across, item, historyKey: designId, me, dark, keys:
   if (history.design !== designId) Object.assign(history, { design: designId, undo: [], redo: [] });
   useEffect(() => {
     if (drawing) return;
-    if (typing?.why) refused.current.unshift(typing);
+    if (typing?.why) refused.current.unshift({ ...typing, cell });
     (setTyping(undefined), setSelected(undefined), setMenu(false));
   }, [drawing]);
   useEffect(() => {
-    const i = drawing && !typing ? refused.current.findIndex((t) => t.design === designId) : -1;
+    const i = drawing && !typing ? refused.current.findIndex((t) => t.cell === cell) : -1;
     if (i >= 0) setTyping(refused.current.splice(i, 1)[0]);
   });
 
@@ -791,22 +816,25 @@ function InkLayerIn({ store, across, item, historyKey: designId, me, dark, keys:
   /** The mark a saved stroke is in. */
   const markOf = (d: Shown) => ink.find((o) => inkSpaceKey(o.space) === inkSpaceKey(d.space) && o.strokes.some((s) => s.id === d.src.id));
   const nextStep = String(Math.max(0, ...shownList.filter((s) => s.src.shape === "step").map((s) => Number(s.src.text) || 0)) + 1);
-  const finishText = () => {
+  const finishText = (left = false) => {
     const t = typing;
     setTyping(undefined);
     // Shown at once, as every stroke; refused, it goes and its box opens again with the words and why.
     const no = (e: Error) => {
       if (!t) return;
       const why = plainError(e);
-      refused.current.push({ ...t, why, design: designId });
-      if (!drawMode.on) toast(`Not saved: “${t.text.trim()}”. ${why} Turn Draw on to have it back.`);
+      if (gone.current) return lostWords(t.text.trim(), why);
+      refused.current.push({ ...t, why, cell, left });
+      if (cellNow.current !== cell) toast(`Not saved: “${t.text.trim()}”. ${why} It opens again with the cell it is for.`);
+      else if (!drawMode.on) toast(`Not saved: “${t.text.trim()}”. ${why} Turn Draw on to have it back.`);
       setRefusals((n) => n + 1);
     };
     if (t?.edit) {
       // Edited Draw text (D0175): one edit with the editor's provenance, on the design's undo; empty deletes it.
       const d = byDid.get(t.edit.did);
       const text = t.text.trim();
-      if (!d || text === (d.src.text ?? "")) return;
+      if (!d) return toast(`Not saved: “${text}”. The drawing it was in isn't there any more.`);
+      if (text === (d.src.text ?? "")) return;
       const o = markOf(d);
       if (!o || !store?.editText) return text ? replaceShown(d, (s) => ({ ...s, text }), no) : onErase([d.did]);
       // The undo step is recorded now, not when the reply comes, so an Undo pressed right away takes this edit back.
@@ -1177,7 +1205,7 @@ function InkLayerIn({ store, across, item, historyKey: designId, me, dark, keys:
             onErase={onErase}
             viewKey={frame}
             onText={(at) => {
-              finishText();
+              finishText(true);
               // On Draw text already there: open it again (D0175); elsewhere, new words.
               const d = textAt(at);
               if (d) editText(d);
@@ -1185,7 +1213,7 @@ function InkLayerIn({ store, across, item, historyKey: designId, me, dark, keys:
             }}
             onDouble={(at) => {
               const d = textAt(at);
-              if (d) (finishText(), editText(d));
+              if (d) (finishText(true), editText(d));
             }}
             nextStep={nextStep}
             selected={selected}
@@ -1199,7 +1227,7 @@ function InkLayerIn({ store, across, item, historyKey: designId, me, dark, keys:
             <input
               className="ink-text"
               // Opened again by a refusal, it doesn't take the keys from a box the person is typing in now.
-              autoFocus={!typing.why || !D.activeElement?.matches("input, textarea, select, [contenteditable]")}
+              autoFocus={!typing.why || (!typing.left && !D.activeElement?.matches("input, textarea, select, [contenteditable]"))}
               aria-label={typing.edit ? "Edit text" : "Text to write"}
               placeholder={typing.edit ? "Empty deletes it" : "Type, then Enter"}
               value={typing.text}
@@ -1211,7 +1239,7 @@ function InkLayerIn({ store, across, item, historyKey: designId, me, dark, keys:
                 if (e.key === "Enter") finishText();
                 else if (e.key === "Escape") setTyping(undefined);
               }}
-              onBlur={finishText}
+              onBlur={() => finishText(true)}
               onPointerDown={(e) => e.stopPropagation()}
             />
           )}

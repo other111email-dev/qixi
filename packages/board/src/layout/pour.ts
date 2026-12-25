@@ -110,7 +110,7 @@ export function zoneFill(z: Pick<LayoutZone, "fills">, layer: string): Polys {
 }
 
 /** ZONE::HigherPriority: priority, then the uuid (string order here; FITTED for ids that aren't KiCad uuids). */
-const higher = (a: LayoutZone, ai: number, b: LayoutZone, bi: number): boolean => {
+export const pourHigher = (a: LayoutZone, ai: number, b: LayoutZone, bi: number): boolean => {
   // Teardrops are always above regular zones.
   if (!!a.teardrop !== !!b.teardrop) return !!a.teardrop;
   const pa = a.priority ?? 0, pb = b.priority ?? 0;
@@ -426,7 +426,7 @@ function fillLayer(c: Ctx, zi: number, layer: string, rep: ZoneFillReport): Poly
       if (o.keepout.pour && !z.teardrop) holes.push(zoneOutline(o));
       return;
     }
-    if (!higher(o, oi, z, zi) || (o.net ?? null) === (net ?? null)) return;
+    if (!pourHigher(o, oi, z, zi) || (o.net ?? null) === (net ?? null)) return;
     const of = c.fills.get(oi)?.get(layer) ?? zoneFill(o, layer);
     const ob = boxOf(of);
     if (!ob || !boxesTouch(ob, fillBox, worst)) return;
@@ -531,7 +531,7 @@ export function fillZones(db: Layout, rules: RuleSet, opts: PourOptions = {}): P
     return true;
   });
   // Fill order: higher priority first, so lower zones clear the higher ones' new fills (check_fill_dependency).
-  const order = wanted.slice().sort((a, b) => (higher(zones[a]!, a, zones[b]!, b) ? -1 : higher(zones[b]!, b, zones[a]!, a) ? 1 : 0));
+  const order = wanted.slice().sort((a, b) => (pourHigher(zones[a]!, a, zones[b]!, b) ? -1 : pourHigher(zones[b]!, b, zones[a]!, a) ? 1 : 0));
   const reports: ZoneFillReport[] = [];
   const failed: PourReport["failed"] = [];
   const outlines = new Map<Polys, Map<number, Ring[]>>(); // each fill's pieces, fractured

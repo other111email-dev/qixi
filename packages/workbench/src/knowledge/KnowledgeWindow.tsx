@@ -312,7 +312,7 @@ function Talk({ res, client, where, follow, refresh }: { res: WikiResult; client
     if (!client || answer.waiting) return;
     const at = params.topic ?? "";
     setBox(at);
-    if (!await answer.send(() => client.call("knowledge.talk", { ...where, page: res.page.key, ...params }))) return;
+    if (!await answer.send(() => client.call("knowledge.talk", { ...where, page: res.page.key, ...params }), params.text)) return;
     if (at) setReply((r) => ({ ...r, [at]: "" }));
     else setText("");
     refresh();

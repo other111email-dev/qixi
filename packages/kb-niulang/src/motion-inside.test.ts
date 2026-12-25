@@ -57,18 +57,20 @@ describe("a placed part with a joint inside it", () => {
   it("Run: two of the same part each follow their own motor, and Play poses their solids", async () => {
     const { one, two, arm, plate } = k.p, { shaft } = k.inKnob;
     const joints = (await get("panel")).joints, of = (i: string) => joints.find((j) => j.id.startsWith(`${i}/`))!.id;
-    await set("panel", { seconds: 0.5, motor: { joint: of(one), drive: "angle", value: [[0, 0], [0.5, 60]] } });
+    await set("panel", { seconds: 0.7, motor: { joint: of(one), drive: "angle", value: [[0, 0], [0.5, 60]] } });
     await set("panel", { motor: { joint: of(two), drive: "angle", value: [[0, 0], [0.5, -30]] } });
     const v = await k.moving("panel");
     expect(v.stale).toBeUndefined();
     const { frames } = await k.b.call("niulang.motion.frames", { item: "panel" });
     // As the 3D window has them: with everything inside the knobs.
     const open = await k.b.call("niulang.open", { item: "panel" });
-    const start = Object.fromEntries(open.assembly!.instances.map((i) => [i.id, i.transform])), at = motionPose(frames!, start, 0.5);
-    const turned = (id: string) => (at[id] ? Math.abs(spun(at[id]!, start[id]!)) : 0);
-    expect(turned(`${one}/${shaft}`)).toBeCloseTo(60, 1);
-    expect(turned(arm)).toBeCloseTo(60, 1);
-    expect(turned(`${two}/${shaft}`)).toBeCloseTo(30, 1);
+    const start = Object.fromEntries(open.assembly!.instances.map((i) => [i.id, i.transform]));
+    const turned = (id: string, t = 0.7) => { const at = motionPose(frames!, start, t); return at[id] ? Math.abs(spun(at[id]!, start[id]!)) : 0; };
+    // Where the course stops dead (at 0.5 s) a motor is one step of its speed short: 120°/s × 0.5 ms. After that it is there.
+    expect(60 - turned(`${one}/${shaft}`, 0.5)).toBeCloseTo(120 * v.result!.step, 3);
+    expect(Math.abs(turned(`${one}/${shaft}`) - 60)).toBeLessThan(0.01);
+    expect(Math.abs(turned(arm) - 60)).toBeLessThan(0.01);
+    expect(Math.abs(turned(`${two}/${shaft}`) - 30)).toBeLessThan(0.01);
     for (const still of [plate, one, two, `${one}/${k.inKnob.case}`, `${two}/${k.inKnob.case}`]) expect(turned(still)).toBeCloseTo(0, 6);
     const said = await MOTION_TOOLS.find((t) => t.name === "niulang_motion")!.run({ item: "panel" }, ((m: string, p: object) => k.b.call(`niulang.${m}` as never, p as never)) as never);
     expect(said).toMatch(/Knob 2 › /);
@@ -76,7 +78,7 @@ describe("a placed part with a joint inside it", () => {
     expect((await get("knob")).setup.motors).toEqual([]);
   }, 60_000);
 
-  it("a knob on a boom that swings: the case goes with the boom, its shaft swings on it, the energy stays", async () => {
+  it("a knob on a boom that swings: the case goes with the boom, its shaft swings on it, within its own cell's stops", async () => {
     const { boom, knob } = k.r, { case: kase, shaft } = k.inKnob;
     let v = await set("rig", { gravity: [0, -1, 0], seconds: 1 });
     expect(v.blocked).toEqual([]);
@@ -85,7 +87,10 @@ describe("a placed part with a joint inside it", () => {
     const p = v.result!.tracks.filter((t) => t.what === "position");
     expect(p).toHaveLength(2);
     expect(Math.max(Math.abs(p[0]!.min!), Math.abs(p[0]!.max!))).toBeGreaterThan(90);
-    expect(v.result!.energy).toBeDefined(); // nothing gives or takes any: its size is checked in the engine's test
+    // The stops the knob's own cell keeps came along (set above), and a stop takes energy: so no word about kept energy.
+    // That it is kept without stops is checked in the engine's test.
+    expect(round(v.joints.find((j) => j.id.startsWith(`${knob}/`))!.limits)).toEqual([-135, 135]);
+    expect(v.result!.energy).toBeUndefined();
     expect(JSON.stringify(v)).not.toContain("don't trust this run");
   }, 60_000);
 });

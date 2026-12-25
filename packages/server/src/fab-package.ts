@@ -44,6 +44,8 @@ export interface FabPackageOptions {
   layout?: Layout;
   /** How that layout's pours stand (pour-state.ts): old or missing copper is refused. */
   pours?: PourStates;
+  /** Said first among the package's notes. */
+  remark?: string;
   /** The technologies here (the workspace's files, D0410), for when the board's rules were last checked; default: the shipped ones. */
   technologies?: readonly Technology[];
   /** Today, YYYY-MM-DD (tests). */
@@ -121,7 +123,7 @@ export async function writeJlcFabPackage(pcbFile: string, options: FabPackageOpt
   const name = options.name ?? basename(pcbFile).replace(/\.(kicad_pcb|json)$/i, "");
   const db = options.layout ?? importKicadLayout(readFileSync(pcbFile, "utf8"), basename(pcbFile));
   // Before anything is written: a pour with old copper, or none, is refused.
-  const pours = poursForFab(db, options.pours, { kicad: !options.layout });
+  const pours = [...(options.remark ? [options.remark] : []), ...poursForFab(db, options.pours, { kicad: !options.layout })];
   const board = boardFromLayout(db);
   const copper = board.layers.filter((l) => l.kind === "copper").map((l) => l.id);
   const tmp = mkdtempSync(join(tmpdir(), "zhinu-fab-"));

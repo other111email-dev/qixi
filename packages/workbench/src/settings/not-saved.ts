@@ -7,6 +7,7 @@ import { useSyncExternalStore } from "react";
 import { plainError } from "../plain-error.ts";
 
 /** What a person calls them; the rest are "your settings". */
+const nameOf = (key: string) => NAMES[key.split(":")[0]!] ?? "your settings";
 const NAMES: Record<string, string> = {
   dockLayouts: "the window layout", library: "the library window's layout", keymap: "your keys", keymaps: "your keys", companion: "the companion's settings",
   workspace: "your list of cells in the Workspace", agentEdits: "how agents' changes are kept", claudeCodeMode: "Claude Code's mode",
@@ -19,14 +20,18 @@ let words: string | undefined;
 const listeners = new Set<() => void>();
 const set = (next: ReadonlyMap<string, string>) => {
   failed = next;
-  const names = [...new Set([...failed.keys()].map((k) => NAMES[k] ?? "your settings"))], why = [...failed.values()].at(-1);
+  const names = [...new Set([...failed.keys()].map(nameOf))], why = [...failed.values()].at(-1);
   words = names.length ? `Not saved: ${names.join(", ")}. ${why!.replace(/[.\s]*$/, ".")} When this page loads again, it is as it was before.` : undefined;
   listeners.forEach((f) => f());
 };
 
+/** What a patch sets: a window layout per app and cell, as saving one cell's says nothing of another's. */
+const keysOf = (prefs: object) => Object.entries(prefs).flatMap(([k, v]) =>
+  QUIET.has(k) ? [] : k === "dockLayouts" && v ? Object.entries(v as object).flatMap(([app, cells]) => Object.keys((cells as object | null) ?? {}).map((c) => `${k}:${app}:${c}`)) : [k]);
+
 /** Around every `prefs.set`: the answer, or undefined when it failed (then it is said). */
 export async function savingPrefs<R>(prefs: object, answer: Promise<R> | undefined): Promise<R | undefined> {
-  const keys = Object.keys(prefs).filter((k) => !QUIET.has(k));
+  const keys = keysOf(prefs);
   try {
     const r = await answer;
     if (keys.some((k) => failed.has(k))) set(new Map([...failed].filter(([k]) => !keys.includes(k))));
@@ -39,3 +44,16 @@ export async function savingPrefs<R>(prefs: object, answer: Promise<R> | undefin
 export const notSaved = (): string | undefined => words;
 export const hideNotSaved = (): void => set(new Map());
 export const useNotSaved = (): string | undefined => useSyncExternalStore((f) => (listeners.add(f), () => void listeners.delete(f)), notSaved);
+
+/** Words that were refused when their box was gone (its window closed, another cell opened): said until the person closes the line. */
+let lost: readonly string[] = [];
+export const lostWords = (text: string, why: string): void => {
+  lost = [...lost, `Not saved: “${text}”. ${why}`];
+  listeners.forEach((f) => f());
+};
+export const closeLostWords = (line: string): void => {
+  lost = lost.filter((x) => x !== line);
+  listeners.forEach((f) => f());
+};
+export const lostWordsNow = (): readonly string[] => lost;
+export const useLostWords = (): readonly string[] => useSyncExternalStore((f) => (listeners.add(f), () => void listeners.delete(f)), lostWordsNow);

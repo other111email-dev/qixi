@@ -15,14 +15,14 @@ import { runKicadCli } from "./kicad-cli.ts";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import {
-  type Cell, type Instance, alreadyRouted, carryLabels, applyCommands, applyPlaceOps, autoplace, newShorts, opTargets, rebaseOps, removesRoute, routedNets, unrouteOps, type AutoplaceHints, boardFromLayout, boxGeom, cellBox, DEFAULT_DECOUPLING_NM, GF180MCU, instanceBox, JLC_2LAYER, type Layout, PCB_BY_LAYERS, stackupSettings, type Technology,
-  type LayoutCommand, type LayoutProvenance, LAYOUT_JSONL, LAYOUT_SCHEMA_VERSION, layoutFromBoard, migrateLayout, outlineBox, type PlaceOp, ratsnest, ratsnestLength, TECHNOLOGIES, topCell, validateLayout,
+  type Cell, type Instance, alreadyRouted, carryLabels, applyCommands, applyPlaceOps, autoplace, newShorts, opTargets, rebaseOps, removesRoute, routedNets, unrouteOps, type AutoplaceHints, boardFromLayout, boxGeom, cellBox, DEFAULT_DECOUPLING_NM, ensureLayoutIds, GF180MCU, instanceBox, JLC_2LAYER, type Layout, PCB_BY_LAYERS, stackupSettings, type Technology,
+  type LayoutCommand, type LayoutProvenance, LAYOUT_JSONL, LAYOUT_SCHEMA_VERSION, layoutFromBoard, migrateLayout, outlineBox, type PlaceOp, ratsnest, ratsnestLength, TECHNOLOGIES, timeIdBase, topCell, validateLayout,
 } from "@zhinu/board";
 import { type Actor, type LayoutEditResult, type LayoutHistoryEntry, type LayoutProposal, type LayoutProposalPart, type LayoutState, type Methods, type NetlistResult, type Project, sketchParts, boardSketches, boardSketchMm } from "@zhinu/core";
 import { type BoardFile, druWithTechnology, importBoardFiles, importKicadLayout, layoutRuleFiles, technologyKicadRules, writeKicadPcb, writeStarterPcb, type StarterConnector } from "@zhinu/kicad-io";
 import { exportsDirOf, layoutDirOf } from "./cell-views.ts";
 import { appendLayoutHistory, defaultCellSource, readLayoutHistory, readLayoutProposals, readLayoutView, writeLayoutProposals, writeLayoutView, writePourStates } from "./layout-store.ts";
-import { poursRead, poursText, pourStates } from "./pour-state.ts";
+import { pourProblems, poursRead, poursText, pourStates } from "./pour-state.ts";
 import { isInside } from "@zhinu/kb-host";
 
 export const LAYOUT_FOLDER = "layout";
@@ -326,7 +326,8 @@ export class LayoutEditor {
       db = r.db;
       warnings.push(...r.warnings);
     }
-    db = { ...db, warnings: [...db.warnings, ...warnings] };
+    // Ids now, not at the first save: what is known of a pour is kept by its id.
+    db = ensureLayoutIds({ ...db, warnings: [...db.warnings, ...warnings] }, timeIdBase());
     const problems = validateLayout(db);
     if (problems.length) throw new Error(`The new board isn't valid: ${problems.slice(0, 3).join("; ")}`);
     const dropped = s.proposals.filter((p) => p.opsStatus === "pending" || p.parts.some((x) => x.status === "pending"));
@@ -990,6 +991,9 @@ export class LayoutEditor {
     const { text, warnings } = writeKicadPcb(s.db, { title: name });
     const file = join(out, name);
     writeFileSync(file, text);
+    // KiCad fills zones itself, but what it opens has the copper as it stands here.
+    const { bad, unsure, changed } = pourProblems(s.db, pourStates(s.db, this.host.designId()!));
+    if (bad.length || unsure.length || changed.length) warnings.push([...bad, ...unsure, ...changed, "The file has the pours as they are: fill the zones in KiCad (B there), or refill them here and export again."].join(" "));
     // The rules go with it (D0408): the design's layout rules (D0093) and the technology's fab minimums, so kicad-cli's
     // DRC checks what Zhinü's did. What KiCad can't express is said in the warnings.
     if (s.db.technology.kind === "pcb") {

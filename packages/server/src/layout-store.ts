@@ -259,7 +259,7 @@ export function readLayoutView(viewDir: string, opts: { source?: CellSource; ref
       try {
         const top = db.cells.find((c) => c.name === db.top)!;
         const idx = (top.zones ?? []).map((z, i) => (stale.includes(z.id ?? "") ? i : -1)).filter((i) => i >= 0);
-        const r = fillZones(db, resolveRules(db), { zones: idx }), done = stale.length - r.failed.length;
+        const r = fillZones(db, resolveRules(db), { zones: idx }), refilled = new Set(r.zones.map((z) => z.index)), done = refilled.size;
         db = r.db;
         if (done) notes.push(`refilled ${done} zone${done === 1 ? "" : "s"} (no fill in derived/ or the zone changed)`);
         notes.push(...r.failed.map(pourFailedText));
@@ -268,7 +268,8 @@ export function readLayoutView(viewDir: string, opts: { source?: CellSource; ref
         const failed = new Set(r.failed.map((f) => zoneFillKey(topZones(db)[f.index]!)));
         couldntFill.set(viewDir, failed);
         const no = new Set(r.failed.map((f) => f.index));
-        pours = { ...pours, ...Object.fromEntries(idx.map((i) => [topZones(db)[i]!.id!, no.has(i) ? "failed" as const : "current" as const])) };
+        // Only the technology's rules are known here, not the knowledge's or a KiCad project's: "read", not "current".
+        pours = { ...pours, ...Object.fromEntries(idx.flatMap((i) => (no.has(i) ? [[topZones(db)[i]!.id!, "failed" as const]] : refilled.has(i) ? [[topZones(db)[i]!.id!, "read" as const]] : []))) };
         writeCaches(viewDir, withoutFailed(viewDir, fillsOf(db)), [...cells.values()], pours);
       } catch (e) {
         notes.push(`couldn't refill the zones: ${(e as Error).message}`);

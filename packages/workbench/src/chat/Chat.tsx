@@ -399,6 +399,8 @@ export function Chat(p: ChatProps) {
 
   /** The line saying that the message still in the box wasn't sent; the next try takes it off. */
   const notSent = useRef<ChatItem>(undefined);
+  const here = useRef(true);
+  useEffect(() => { here.current = true; return () => void (here.current = false); }, []);
   /** False: it wasn't sent. From the box (`boxed`) it then leaves the transcript, and stays in the box (batch 47 item 7). */
   const sendText = async (raw: string, spoken: boolean, boxed = false): Promise<boolean> => {
     if (isChatCommand(raw)) return (await runCommand(raw.trim(), spoken), true);
@@ -435,6 +437,7 @@ export function Chat(p: ChatProps) {
       await host.send(t, attachments, Object.keys(focus).length ? focus : undefined);
     } catch (e) {
       if (p.sendFailed?.(e as Error, t, spoken, attachments, again)) return true;
+      if (!here.current) boxed = false; // the box went with the chat's window: the message stays in the transcript
       const why = plainError(e);
       const line: ChatItem = { kind: "error", text: why === MAYBE_DONE ? "The connection went before the answer came, so this message may have been sent or not." : `Not sent. ${why}` };
       if (boxed) {

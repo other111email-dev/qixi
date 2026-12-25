@@ -98,20 +98,23 @@ function compare(theirs: Map<string, string>, mine: Map<string, string>): Compar
   return { state: added.length || changed.length || onlyHere.length ? "different" : "same", counts: { added: added.length, changed: changed.length, onlyHere: onlyHere.length }, names: [...changed, ...added, ...onlyHere].slice(0, 12), digest };
 }
 
+/** What the index calls an entry, or a file, that gives no kind of its own (kb extract.ts). */
+const NO_KIND = new Set(["entry", "data"]);
 /** Above this the index doesn't read a text's records (kb build.ts, maxTextBytes). */
 const MAX_INDEXED = 4 * 1024 * 1024;
 /**
  * The records in a cell whose ids must be the only ones in the knowledge base, by id, with the file each is in: a 3D
  * view's, an assembly's, knowledge, built units. Asked of the index's own reader, so a new kind of file is in it. Read as
  * if the cell were in `as`, since some ids carry their file's path. Not the cell's own id (Keep both gives a new one) nor
- * its past, which nobody writes to.
+ * its past, which nobody writes to. Nor an entry without a kind (a simulation in sims.json has a uuid, and the index
+ * lists it): only a record with a kind is written by the rule of one id (kb write.ts, planWrite), so it stops no edit.
  */
 async function recordIds(root: string, dir: string, as: string): Promise<Map<string, string>> {
   const out = new Map<string, string>();
   for (const f of (await walk(join(root, dir))).files) {
     const path = `${as}/${f.path}`;
     if (f.path === "README.md" || isPast(f.path) || isIgnored(path) || f.size > MAX_INDEXED || !(isPage(f.path) || isLines(f.path) || /\.json$/i.test(f.path))) continue;
-    for (const n of extractFile({ path, size: f.size, stamp: "" }, await readFile(join(root, dir, f.path), "utf8")).nodes) if (n.explicitId) out.set(n.id, f.path);
+    for (const n of extractFile({ path, size: f.size, stamp: "" }, await readFile(join(root, dir, f.path), "utf8")).nodes) if (n.explicitId && !NO_KIND.has(n.kind)) out.set(n.id, f.path);
   }
   return out;
 }

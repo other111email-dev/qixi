@@ -89,7 +89,7 @@ const wiresOf = (w: Wiring, net: string) => w.wires.filter((x) => x.net === net)
 // ---------- The findings ----------
 
 const SERVO = (s: string): P => ({ ref: "M1", lib: "Motor:Motor_Servo", value: "Servo", pins: [["1", "PWM", s], ["2", "+", "+5V"], ["3", "-", "GND"]] });
-const FIRST = { nano: "D9", "esp32-devkitc-v4": "IO18", "nucleo-l432kc": "D9", pico: "GP2" } as const;
+const FIRST = { nano: "D9", "esp32-devkitc-v4": "IO25", "nucleo-l432kc": "D9", pico: "GP2" } as const;
 test.each(Object.keys(FIRST) as PluggedBoardId[])("batch 47, 1b: a servo with a plugged %s: the layout by rule can be kept, and written back", (id) => {
   const b = PLUGGED_BOARDS[id];
   for (const g of b.ground) {
@@ -100,6 +100,12 @@ test.each(Object.keys(FIRST) as PluggedBoardId[])("batch 47, 1b: a servo with a 
     expect(kept.kept).toBe(true);
     expect(h.write(h.get().wiring, kept.hash).kept).toBe(true);
   }
+});
+
+test("batch 47, 1b: the ESP32's 5V and IO18 are in opposite rows, so a servo on both fits no single breadboard: said, with what to do", () => {
+  const { parts } = partsOf(board("esp32-devkitc-v4", { GND: "GND", "5V": "+5V", IO18: "S" }), SERVO("S")), l = laid(parts);
+  expect(l.differs.join()).toMatch(/isn't joined to the rest of the net here/);
+  expect(l.notes.join()).toMatch(/covers every hole beside IO18.*Use pins of its other row, or two breadboards/);
 });
 
 test.each(["6", "7", "29"])("batch 47, 1b: an Uno with only its ground pin %s wired: the socket in use is that pin", (n) => {

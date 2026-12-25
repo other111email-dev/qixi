@@ -43,7 +43,7 @@ export function pourZones(db: Layout, designId?: string): { zones: PourZoneInfo[
   const text = zones.length
     ? zones.map((z) => z.keepout
       ? `Keep-out ${z.index + 1}${z.name ? ` "${z.name}"` : ""} on ${z.layers.join(", ")}.`
-      : `Zone ${z.index + 1}${z.name ? ` "${z.name}"` : ""} (${z.net ?? "no net"}) on ${z.layers.join(", ")}: ${z.filled ? Object.entries(z.area).map(([l, a]) => `${a} ${unit}² on ${l}`).join(", ") : "not filled"}${z.stale ? " (out of date: refill)" : ""}; priority ${z.priority}, clearance ${z.clearance ?? (ic ? "rules" : "0.5 (default)")}, min width ${z.minWidth ?? (ic ? "0" : "0.25 (default)")}, ${z.connect ?? "thermal"} pads${z.fillable ? "" : "; no outline kept (imported fill only): can't refill"}.`).join("\n")
+      : `Zone ${z.index + 1}${z.name ? ` "${z.name}"` : ""} (${z.net ?? "no net"}) on ${z.layers.join(", ")}: ${z.filled ? Object.entries(z.area).map(([l, a]) => `${a} ${unit}² on ${l}`).join(", ") : "not filled"}${z.stale ? " (out of date${z.fillable ? ": refill" : ""})" : ""}; priority ${z.priority}, clearance ${z.clearance ?? (ic ? "rules" : "0.5 (default)")}, min width ${z.minWidth ?? (ic ? "0" : "0.25 (default)")}, ${z.connect ?? "thermal"} pads${z.fillable ? "" : "; no outline kept (imported fill only): can't refill"}.`).join("\n")
     : "No zones. Draw one with the Polygon tool and fill rules (Z), or the add_pour tool.";
   return { zones, text, unit };
 }

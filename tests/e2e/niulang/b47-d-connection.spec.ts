@@ -109,7 +109,10 @@ test("Niulang: a walkthrough's words stay in their box when they are refused, wi
     const line = await lineOf(page);
     await page.goto(`/?item=${asm}`);
     await expect(page.getByTestId("viewer")).not.toHaveAttribute("data-loaded", "0", { timeout: 60_000 });
-    if (!(await page.getByTestId("item-card").count())) await page.getByTestId("item-header").click();
+    // An assembly of one part, no mates, opens with its features folded (one entry); the cell's card opens from their header.
+    await page.getByRole("button", { name: "Show the features" }).click();
+    await page.getByTestId("item-header").click();
+    await expect(page.getByTestId("item-card")).toBeVisible();
     await page.getByTestId("walkthrough-link").getByRole("button", { name: "Open…" }).click();
     const form = page.getByTestId("walk-form");
     await form.getByRole("button", { name: "New", exact: true }).click();
@@ -123,6 +126,7 @@ test("Niulang: a walkthrough's words stay in their box when they are refused, wi
     await words.click();
     await title.click();
     await expect(words).toHaveValue("Put the disc down");
+    await expect(words).toBeEditable(); // the second no is in: a box that waits takes no other try
     line.refuse.clear();
     await words.click();
     await title.click();

@@ -183,7 +183,9 @@ export function SchematicPanel({ panelId, initialPath, pathAsked, onTitle, viewO
 
   // Sheet notes (Qixi Q0026, m3; Q0028, batch 34 c1): the layer, the note edited in place, the note being dragged.
   const [notesOn, setNotesOn] = useNotesLayer();
-  const [editingNote, setEditingNote] = useState<string>();
+  // Usually one: a second is opened beside one whose words were refused, or wait for their answer (batch 47 item 7).
+  const [editingNotes, setEditingNotes] = useState<readonly string[]>([]);
+  const editNote = (id: string) => setEditingNotes((l) => (l.includes(id) ? l : [...l, id]));
   const [noteDrag, setNoteDrag] = useState<{ id: string; dx: number; dy: number }>();
   // Parts shown with their contacts (D0508, Show contacts): drawn in KiCad's form, a view of the stored sheet only.
   // In View only (b14, D0513), Show contacts / Expand change only this window's drawing: `localExpanded` overrides the
@@ -1194,7 +1196,7 @@ export function SchematicPanel({ panelId, initialPath, pathAsked, onTitle, viewO
     const n = noteUnder(e);
     if (!n) return;
     e.stopPropagation();
-    setEditingNote(n.id);
+    editNote(n.id);
   };
   const removeOverlay = (uuid: string) =>
     void src.client?.call("dispatch", { commands: { type: "overlay.remove", args: { uuid } } as never, why: "removed a note" }).then(() => toast(`Removed. ${keysOf("undo")} brings it back.`), (e: Error) => toast(e.message));
@@ -1630,7 +1632,7 @@ export function SchematicPanel({ panelId, initialPath, pathAsked, onTitle, viewO
               const sheetNote = notesOn && project ? noteAt(project, scene.file, at) : undefined;
               if (sheetNote && mayAnnotate && !viewOnly) {
                 items.push(
-                  { label: "Edit", run: () => setEditingNote(sheetNote.id) },
+                  { label: "Edit", run: () => editNote(sheetNote.id) },
                   { label: "Hide from the sheet", run: () => void src.client?.call("dispatch", { commands: { type: "note.place", args: { id: sheetNote.id, place: null } } as never }).then(() => toast("Hidden: it stays in the knowledge."), (e: Error) => toast(e.message)) },
                 );
                 if (sheetNote.kind === "note" && sheetNote.holder === "node") items.push({ label: "Back to ink", run: () => noteToInk(src.client, sheetNote) }, { label: "Remove", run: () => removeNote(src.client, sheetNote) });
@@ -1694,10 +1696,10 @@ export function SchematicPanel({ panelId, initialPath, pathAsked, onTitle, viewO
         {elsewhere && <ElsewhereLine label={elsewhere.label} where={`sheet ${z.sheetName(elsewhere.path)}`} onGo={() => (elsewhere.go(), setElsewhere(undefined))} onClose={() => setElsewhere(undefined)} />}
         {units && ab.serial && <AsBuiltLegend placed={new Set(placedAb.map((x) => x.mark.id))} />}
         {/* Sheet notes (Q0028): the note edited in place, the note being dragged. */}
-        {editingNote && project && view && (() => {
-          const n = shownNotes(project).find((x) => x.id === editingNote);
-          return n ? <NoteEditor key={n.id} note={n} toScreen={noteToScreen} pxPerMm={view.scale} client={src.client} onClose={() => setEditingNote(undefined)} /> : null;
-        })()}
+        {project && view && editingNotes.map((id) => {
+          const n = shownNotes(project).find((x) => x.id === id);
+          return n ? <NoteEditor key={n.id} note={n} toScreen={noteToScreen} pxPerMm={view.scale} client={src.client} onClose={() => setEditingNotes((l) => l.filter((x) => x !== id))} /> : null;
+        })}
         {noteDrag && project && view && (() => {
           const n = shownNotes(project).find((x) => x.id === noteDrag.id);
           return n ? <NoteGhost note={n} dx={noteDrag.dx} dy={noteDrag.dy} toScreen={noteToScreen} pxPerMm={view.scale} /> : null;

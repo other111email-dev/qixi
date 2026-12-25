@@ -423,10 +423,15 @@ export function layOut(parts: WiringPart[], board: (columns: number) => Connect 
         const legs = Object.entries(p.connect.points).filter(([n, q], i, all) => all.findIndex(([, o]) => o.at[0] === q.at[0] && o.at[1] === q.at[1]) === i && n);
         const g = grid(def.turn, legs.map(([, q]) => q)), depth = Math.max(...g.map((k) => k.r)), width = Math.max(...g.map((k) => k.c)), col = 1;
         /** The board's wired pins, one for each net on each piece of its copper. */
-        const wired = p.pins.flatMap((q) => {
+        const own = p.pins.flatMap((q) => {
           const a = q.net === undefined ? undefined : pointFor(p.connect, q), i = a ? legs.findIndex(([, o]) => o.at.every((v, j) => v === p.connect.points[a]!.at[j])) : -1;
-          return i < 0 ? [] : [{ q, i, copper: `${joinedOn(p).findIndex((s) => s.includes(q.point)) >= 0 ? joinedOn(p).findIndex((s) => s.includes(q.point)) : q.point} ${q.net}` }];
+          return i < 0 ? [] : [{ q, i, copper: `${joinedOn(p).findIndex((s) => s.includes(q.point)) >= 0 ? joinedOn(p).findIndex((s) => s.includes(q.point)) : q.point} ${q.net}`, other: false }];
         });
+        // Where the board covers every hole beside a pin, another leg of the same copper will do (its other grounds), if the schematic has that one on no other net.
+        const wired = [...own, ...own.flatMap((w) => (joinedOn(p).find((s) => s.includes(w.q.point)) ?? []).flatMap((n) => {
+          const a = p.connect.points[n]?.at, i = a ? legs.findIndex(([, o]) => o.at.every((v, j) => v === a[j])) : -1;
+          return i < 0 || own.some((x) => x.i === i) ? [] : [{ q: { ...w.q, point: n }, i, copper: w.copper, other: true }];
+        }))];
         let best: { holes: string[]; at: V3; used: Set<string>; pick: Map<string, { key: string; free: number; pin: string }>; cost: number } | undefined;
         for (let row = 0; row <= 4; row++) {
           const holes = g.map((k) => `${letter(row + k.r)}${col + k.c}`);
@@ -435,7 +440,7 @@ export function layOut(parts: WiringPart[], board: (columns: number) => Connect 
           const pick = new Map<string, { key: string; free: number; pin: string }>();
           for (const w of wired) {
             const h = holes[w.i]!, key = `${h[0]! <= "e" ? "L" : "U"}${h.slice(1)}`, free = freeIn(key, taken).length, old = pick.get(w.copper);
-            if (!old || free > old.free) pick.set(w.copper, { key, free, pin: w.q.point });
+            if (!old || (w.other ? !old.free && free : free > old.free)) pick.set(w.copper, { key, free, pin: w.q.point });
           }
           const frees = [...pick.values()].map((x) => x.free), cost = frees.filter((n) => !n).length * 100 - Math.min(9, ...frees);
           if (!best || cost < best.cost) best = { holes, at: place, used: taken, pick, cost };

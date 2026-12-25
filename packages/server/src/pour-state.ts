@@ -1,20 +1,21 @@
 /**
  * How each pour's copper stands to the layout (batch 47, item 4): worked out for the layout as it is (`current`), older
- * than a change to it (`old`), one the filler couldn't do (`failed`), or not known (absent: KiCad's fills just read
- * in, or a layout last saved before this was kept). Kept per zone while the session runs, and beside the fills on disk
+ * than a change to it (`old`), one the filler couldn't do (`failed`), filled while the layout was read, which knows only
+ * the technology's rules (`read`), or not known (absent: KiCad's fills just read in, or a layout last saved before this
+ * was kept). Kept per zone while the session runs, and beside the fills on disk
  * (layout-store.ts, `derived/fills.json`), so it survives a restart and the CLI reads the same thing.
  *
  * A zone's copper follows from the copper, holes, edges, zones and rules of the layout, so that is what is compared
- * (`geometryPrint`); silkscreen, texts, 3D models and part fields don't count. Undo back to a layout the pour was filled
+ * (`geometryPrint`), with the copper of the pours it keeps clear of or joins; silkscreen, texts, 3D models and part fields don't count. Undo back to a layout the pour was filled
  * for makes it current again.
  *
  * The fab files (`poursForFab`) are refused with old or missing copper, everywhere they are written: the app, the
  * agent's tools and the CLI all come through here.
  */
 import { createHash } from "node:crypto";
-import { type Layout, layerMatches, type LayoutZone, topCell, zoneLayers } from "@zhinu/board";
+import { type Layout, layerMatches, type LayoutZone, pourHigher, topCell, zoneLayers } from "@zhinu/board";
 
-export type PourState = "current" | "old" | "failed";
+export type PourState = "current" | "old" | "failed" | "read";
 /** By zone id (`#<index>` without one); a zone not in it isn't known. */
 export type PourStates = Record<string, PourState>;
 
@@ -58,13 +59,27 @@ function geometryPrint(db: Layout): string {
   prints.set(db, (p = h.digest("hex")));
   return p;
 }
-/** The layout's copper and one zone's own fill in it. */
-const zonePrint = (db: Layout, z: LayoutZone): string => `${geometryPrint(db)}:${z.fills.length ? once(z.fills, (f) => f.map((x) => [x.layer, x.points.map((p) => [p.x, p.y])])) : ""}`;
+const fillPrint = (z: LayoutZone): string => (z.fills.length ? once(z.fills, (f) => f.map((x) => [x.layer, x.points.map((p) => [p.x, p.y])])) : "");
+/**
+ * The layout's copper, one zone's own fill, and the fills the filler looked at for it (pour.ts): pours above it of other
+ * nets, which it keeps clear of, and those of its own net, through which a piece may be joined. So when one of these is
+ * filled again and comes out different, this one is old.
+ */
+function zonePrint(db: Layout, z: LayoutZone, index: number): string {
+  const on = new Set(zoneLayers(db, z));
+  const others = (topCell(db).zones ?? []).flatMap((o, i) => {
+    if (i === index || o.keepout || !zoneLayers(db, o).some((l) => on.has(l))) return [];
+    return (o.net ?? null) === (z.net ?? null) || pourHigher(o, i, z, index) ? [`${zoneKey(o, i)}=${fillPrint(o)}`] : [];
+  });
+  return `${geometryPrint(db)}:${fillPrint(z)}${others.length ? `:${sha1(others.sort().join("\n"))}` : ""}`;
+}
 
-/** The zones that get copper: with an outline or a fill, on a conductor layer, not a keep-out. */
+/** Copper that came without its outline (from Gerbers, or an old layout): it stays as it was read, nothing can fill it again. */
+const fixed = (z: LayoutZone) => (z.outline?.length ?? 0) < 3;
+/** The zones that get copper: on a conductor layer, not a keep-out. */
 const pours = (db: Layout): { z: LayoutZone; index: number; key: string; layers: string[] }[] =>
   (topCell(db).zones ?? []).flatMap((z, index) => {
-    if (z.keepout || (!z.fills.length && (z.outline?.length ?? 0) < 3)) return [];
+    if (z.keepout) return [];
     const layers = zoneLayers(db, z);
     return layers.length ? [{ z, index, key: zoneKey(z, index), layers }] : [];
   });
@@ -79,9 +94,11 @@ interface Kept {
   failed: Set<string>;
   /** Per zone, the prints it came with and nothing was known about. */
   unknown: Map<string, Set<string>>;
+  /** Per zone, the prints it was filled for while the layout was read. */
+  read: Map<string, Set<string>>;
 }
 const kept = new Map<string, Kept>();
-const keptOf = (id: string): Kept => kept.get(id) ?? kept.set(id, { made: new Map(), failed: new Set(), unknown: new Map() }).get(id)!;
+const keptOf = (id: string): Kept => kept.get(id) ?? kept.set(id, { made: new Map(), failed: new Set(), unknown: new Map(), read: new Map() }).get(id)!;
 const add = (m: Map<string, Set<string>>, key: string, print: string) => {
   const s = m.get(key) ?? m.set(key, new Set()).get(key)!;
   s.delete(print);
@@ -93,11 +110,12 @@ const add = (m: Map<string, Set<string>>, key: string, print: string) => {
 export function poursRead(designId: string, db: Layout, states: PourStates = {}, fresh = false): void {
   if (fresh) kept.delete(designId);
   const k = keptOf(designId);
-  for (const { z, key } of pours(db)) {
+  for (const { z, index, key } of pours(db)) {
     const s = states[key];
-    if (s === "current") add(k.made, key, zonePrint(db, z));
+    if (s === "current") add(k.made, key, zonePrint(db, z, index));
+    else if (s === "read") add(k.read, key, zonePrint(db, z, index));
     else if (s === "failed") k.failed.add(key);
-    else if (!s) add(k.unknown, key, zonePrint(db, z));
+    else if (!s) add(k.unknown, key, zonePrint(db, z, index));
   }
 }
 
@@ -106,7 +124,7 @@ export function poursFilled(designId: string, db: Layout, filled: Iterable<numbe
   const k = keptOf(designId), zones = topCell(db).zones ?? [];
   for (const i of filled) {
     if (!zones[i]) continue;
-    add(k.made, zoneKey(zones[i], i), zonePrint(db, zones[i]!));
+    add(k.made, zoneKey(zones[i], i), zonePrint(db, zones[i]!, i));
     k.failed.delete(zoneKey(zones[i], i));
   }
   for (const i of failed) if (zones[i]) k.failed.add(zoneKey(zones[i], i));
@@ -115,10 +133,11 @@ export function poursFilled(designId: string, db: Layout, filled: Iterable<numbe
 /** How the open cell's pours stand. */
 export function pourStates(db: Layout, designId: string): PourStates {
   const k = kept.get(designId), out: PourStates = {};
-  for (const { z, key } of k ? pours(db) : []) {
-    const p = zonePrint(db, z);
+  for (const { z, index, key } of k ? pours(db) : []) {
+    const p = zonePrint(db, z, index);
     if (k!.made.get(key)?.has(p)) out[key] = "current";
     else if (k!.failed.has(key)) out[key] = "failed";
+    else if (k!.read.get(key)?.has(p)) out[key] = "read";
     else if (!k!.unknown.get(key)?.has(p)) out[key] = "old";
   }
   return out;
@@ -140,43 +159,55 @@ export function poursStale(db: Layout | undefined, designId: string | undefined)
 export interface PourProblems {
   /** Pours whose copper is old or missing, a sentence each. */
   bad: string[];
-  /** What can't be told, or is worth knowing. */
+  /** Pours that may be wrong: it can't be told, or not all rules were known when they were filled. */
+  unsure: string[];
+  /** Copper that can't be filled again, with a change since it was read in. */
+  changed: string[];
+  /** What else is worth knowing. */
   notes: string[];
 }
 
 /** `layers`: only the pours on one of these (ids or names). */
 export function pourProblems(db: Layout, states: PourStates, layers?: readonly string[]): PourProblems {
-  const bad: string[] = [], notes: string[] = [];
+  const bad: string[] = [], unsure: string[] = [], changed: string[] = [], notes: string[] = [];
   const name = (id: string) => db.technology.layers.find((l) => l.id === id)?.name;
   for (const { z, index, key, layers: on } of pours(db)) {
     if (layers && !on.some((l) => layers.some((w) => w === l || w === name(l) || layerMatches(w, l)))) continue;
     const who = `Zone ${index + 1}${z.name ? ` "${z.name}"` : ""} (${z.net ?? "no net"}) on ${on.join(", ")}`, s = states[key], none = !z.fills.length;
-    if (s === "failed") bad.push(`${who} couldn't be filled${none ? " and has no copper" : ", so its copper is older than the layout"}; moving its outline or the shapes at it a little can help.`);
+    if (fixed(z)) {
+      if (none) bad.push(`${who} has no copper and no outline to fill: its copper came with the board that was read in, and isn't here any more. Start the layout from that board again, or draw the pour anew.`);
+      else if (s === "old") changed.push(`${who} came without its outline, so it can't be filled again, and something changed since it was read in: run the design check, or draw it anew.`);
+      else notes.push(`${who} came without its outline: its copper is written as it was read in.`);
+    } else if (s === "failed") bad.push(`${who} couldn't be filled${none ? " and has no copper" : ", so its copper is older than the layout"}; moving its outline or the shapes at it a little can help.`);
     // FITTED (from KiCad's files, not its source): `(fill yes …)` with no filled polygon was filled there, and nothing of it fits.
-    else if (none && s !== "current" && !(s === undefined && z.filled)) bad.push(`${who} has no copper: it hasn't been filled.`);
+    else if (none && s !== "current" && s !== "read" && !(s === undefined && z.filled)) bad.push(`${who} has no copper: it hasn't been filled.`);
     else if (s === "old") bad.push(`${who} is older than the layout: something changed since it was filled.`);
     else if (none) notes.push(`${who} was filled and got no copper: nothing of it fits.`);
-    else if (!s) notes.push(`${who}: it can't be told whether it was filled after the last change to the layout.`);
+    else if (s === "read") unsure.push(`${who} was filled while the layout was read, with the technology's rules only: clearances from the knowledge or a KiCad project aren't in it.`);
+    else if (!s) unsure.push(`${who}: it can't be told whether it was filled after the last change to the layout.`);
   }
-  return { bad, notes };
+  return { bad, unsure, changed, notes };
 }
 
 const REFILL = "Refill the pours (Shift+B in the layout window; refill_pours in the chat)";
 
 /** What to say when the layout opens; undefined when every pour is as it should be. */
 export function poursText(db: Layout, states: PourStates): string | undefined {
-  const { bad, notes } = pourProblems(db, states);
-  if (!bad.length && !notes.some((n) => n.includes("can't be told"))) return undefined;
-  return [...bad, ...notes, `${REFILL}${bad.length ? ": fab files aren't written until then" : " to be sure"}.`].join(" ");
+  const { bad, unsure, changed } = pourProblems(db, states);
+  if (!bad.length && !unsure.length) return changed.join(" ") || undefined;
+  const until = bad.length && db.technology.kind !== "ic" ? ": fab files aren't written until then" : bad.length ? "" : " to be sure";
+  return [...bad, ...unsure, ...changed, `${REFILL}${until}.`].join(" ");
 }
 
 /**
  * Before any fab file is written: throws when a pour's copper is old or missing, else gives the notes for the files.
+ * GDS holds no pours (gds.ts says so in its warnings), so an IC cell's aren't looked at.
  * `kicad`: the board is a `.kicad_pcb`, which KiCad fills and which doesn't say when it was filled.
  */
 export function poursForFab(db: Layout, states: PourStates = {}, opts: { layers?: readonly string[]; kicad?: boolean } = {}): string[] {
-  const { bad, notes } = pourProblems(db, states, opts.layers);
+  if (db.technology.kind === "ic") return [];
+  const { bad, unsure, changed, notes } = pourProblems(db, states, opts.layers);
   const refill = opts.kicad ? "Fill the zones in KiCad (B there) and save the board" : REFILL;
   if (bad.length) throw new Error(`No fab files written, a pour's copper would be wrong. ${bad.join(" ")} ${refill}, then write them again.`);
-  return notes.map((n) => (n.includes("can't be told") ? `${n} ${refill} to be sure.` : n));
+  return [...unsure.map((n) => `${n} ${refill} to be sure.`), ...changed, ...notes];
 }

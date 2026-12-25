@@ -308,11 +308,11 @@ export function WhiteboardPanel({ panelId, page: initial, onTitle }: { panelId: 
       const { o, s: st } = ed.inkText.hit;
       if (text === (st.text ?? "")) return setEditing(undefined);
       const was = st.by?.kind === "agent" ? ` (written by ${st.by.model ?? "an agent"})` : "";
-      return void saveEdit(() => ask([{ type: "ink.stroke.edit", args: { uuid: o.uuid, id: st.id, text } }], text ? `edited Draw text "${st.text ?? ""}"${was} → "${text}"` : `deleted Draw text "${st.text ?? ""}"${was}`));
+      return void saveEdit(() => ask([{ type: "ink.stroke.edit", args: { uuid: o.uuid, id: st.id, text } }], text ? `edited Draw text "${st.text ?? ""}"${was} → "${text}"` : `deleted Draw text "${st.text ?? ""}"${was}`), text);
     }
     const s = ed.shape;
     if (!s || (!text && s.kind !== "block")) return setEditing(undefined);
-    const save = (x: SketchShape, why: string) => void saveEdit(() => put([x], why, ed.from, ask));
+    const save = (x: SketchShape, why: string) => void saveEdit(() => put([x], why, ed.from, ask), text);
     if (s.kind === "sticky") save({ ...s, text: ed.text }, "a sticky note on a whiteboard");
     else if (s.kind === "block") save({ ...s, label: text }, `block "${text}" on a whiteboard`);
     else if (s.kind === "region") save({ ...s, ref: text }, `board region for ${text} on a whiteboard`);

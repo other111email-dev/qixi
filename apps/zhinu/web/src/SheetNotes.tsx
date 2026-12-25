@@ -104,7 +104,7 @@ export function NoteEditor({ note, toScreen, pxPerMm, client, onClose }: { note:
   const save = async () => {
     const t = text.replace(/\s+$/, "");
     if (!t.trim()) return (onClose(), toast("A sheet note can't be empty: it keeps its words. Right-click → Remove takes it away."));
-    if (t === note.text || await answer.send(() => ask(client, "note.edit", { id: note.id, text: t }))) onClose();
+    if (t === note.text || await answer.send(() => ask(client, "note.edit", { id: note.id, text: t }), t)) onClose();
   };
   return (<>
     <Refused why={answer.why} at={{ x: at.x - 4, y: at.y - 3 }} under={lines.length * px * 1.6 + 10} />
@@ -122,7 +122,7 @@ export function NoteEditor({ note, toScreen, pxPerMm, client, onClose }: { note:
       onChange={(e) => setText(e.target.value)}
       onKeyDown={(e) => {
         e.stopPropagation();
-        if (e.key === "Escape") onClose();
+        if (e.key === "Escape") (answer.clear(), onClose());
         else if (e.key === "Enter" && !e.shiftKey) (e.preventDefault(), void save());
       }}
       onBlur={() => void save()}

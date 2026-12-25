@@ -32,10 +32,11 @@ export function useExamples(): { /** undefined: not read yet. */ list: ExampleRo
         const r = await client.call("examples.add", { id });
         const name = list?.find((x) => x.id === id)?.title ?? id;
         if (r.item) {
-          // No cell of Zhinü's: into Niulang's Workspace, as Niulang does itself, and shown there.
-          const theirs = (await client.call("prefs.get", {})).workspace?.niulang ?? [];
+          // No cell of Zhinü's: into Niulang's Workspace, as Niulang does itself, and shown there. Who has none there yet gets
+          // their first list from Niulang when it opens the cell.
+          const theirs = (await client.call("prefs.get", {})).workspace?.niulang;
           // Asked of the server, not setPrefs: that would show this window Niulang's list alone until the answer.
-          if (!theirs.includes(r.item)) await client.call("prefs.set", { prefs: { workspace: { niulang: [...theirs, r.item] } } });
+          if (theirs && !theirs.includes(r.item)) await client.call("prefs.set", { prefs: { workspace: { niulang: [...theirs, r.item] } } });
           if (!window.open(niulangUrl(r.item), "qixi-niulang")) toast(`${name} is in your knowledge base: open it in Niulang (the browser kept its window from opening)`);
           else if (r.made) toast(`Added ${name} to your knowledge base, open in Niulang`);
           return undefined;

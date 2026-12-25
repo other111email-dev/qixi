@@ -136,8 +136,16 @@ test("a sheet note, Draw's text and a whiteboard's notes stay in their boxes unt
 
   // A sticky note on a whiteboard: slow, then refused, then kept.
   await openWhiteboards(page);
-  const area = page.locator(".whiteboard-panel .scratch-area");
-  await area.click({ button: "right", position: { x: 160, y: 120 } });
+  const panel = page.locator(".whiteboard-panel"), area = panel.locator(".scratch-area");
+  // Room for two notes, as in whiteboard.spec.ts: tiled under the schematic, the area can be under 300 px high.
+  await page.locator(".dv-groupview", { has: panel }).getByRole("button", { name: "Maximise" }).click({ timeout: 5_000 }).catch(() => undefined);
+  await page.waitForTimeout(300);
+  /** Right-click at fractions of the area, always inside it. */
+  const rightClick = async (fx: number, fy: number) => {
+    const r = (await area.boundingBox())!;
+    await area.click({ button: "right", position: { x: r.width * fx, y: r.height * fy } });
+  };
+  await rightClick(0.1, 0.15);
   await page.getByRole("menuitem", { name: "Text note" }).click();
   const sticky = page.getByLabel("Sticky note");
   await sticky.fill("Ask about the fuse");
@@ -147,7 +155,7 @@ test("a sheet note, Draw's text and a whiteboard's notes stay in their boxes unt
   await expect(sticky).toHaveValue("Ask about the fuse");
   line.release("dispatch");
   await expect(sticky).toHaveCount(0);
-  await area.click({ button: "right", position: { x: 160, y: 300 } });
+  await rightClick(0.6, 0.6); // clear of the first note
   await page.getByRole("menuitem", { name: "Text note" }).click();
   await sticky.fill("And the relay");
   line.refuse.set("dispatch", FULL);
@@ -197,4 +205,80 @@ test("Talk and the chat keep what was typed when it is refused, and when the con
   await message.press("Enter");
   await expect(page.locator(".chat")).toContainText("Not sent");
   await expect(message).toHaveValue("What limits the current here?");
+});
+
+test("two sheet notes: one that was refused stays when another is opened, and neither closes the other", async ({ page }) => {
+  const rows = [{ text: "First note", at: { x: 60, y: 60 } }, { text: "Second note", at: { x: 60, y: 110 } }];
+  const file = (await project()).rootFile;
+  for (const n of rows) await c.call("dispatch", { commands: { type: "note.add", args: { text: n.text, place: { page: file, at: n.at, style: { size: 2.54 } } } } as never });
+  const line = await lineOf(page);
+  await open(page);
+  const canvas = page.locator("canvas.viewer").first(), box = page.getByLabel("Edit sheet note");
+  const edit = async (at: { x: number; y: number }, count: number) => expect(async () => {
+    const b = (await canvas.boundingBox())!, v = JSON.parse((await canvas.getAttribute("data-view"))!) as { scale: number; ox: number; oy: number };
+    await page.mouse.dblclick(b.x + (at.x + 3) * v.scale + v.ox, b.y + (at.y - 0.8) * v.scale + v.oy);
+    await expect(box).toHaveCount(count, { timeout: 2_000 });
+  }).toPass({ timeout: 30_000 });
+  await edit(rows[0]!.at, 1);
+  line.refuse.set("dispatch", FULL);
+  await box.fill("First, better");
+  await box.press("Enter");
+  await expect(refused(page)).toContainText(FULL);
+  await edit(rows[1]!.at, 2);
+  await expect(box.first()).toHaveValue("First, better");
+  // The first one's yes comes while the second is being typed in.
+  line.refuse.clear();
+  line.hold("dispatch");
+  await box.first().press("Enter");
+  await box.last().fill("Second, half typed");
+  line.release("dispatch");
+  await expect(box).toHaveCount(1);
+  await expect(box).toHaveValue("Second, half typed");
+});
+
+test("Draw's text that was refused opens again only in the cell it is for", async ({ page }) => {
+  const before = (await c.call("prefs.get", {})).workspace?.zhinu ?? [], name = `b47 d other ${Date.now().toString(36)}`;
+  const other = (await c.call("cell.create", { name })).designId;
+  await c.call("prefs.set", { prefs: { workspace: { zhinu: [cell, other] } } });
+  let otherDir = "";
+  try {
+    await c.call("cell.open", { id: other });
+    otherDir = (await c.call("knowledge.wiki", {})).dir;
+    await c.call("cell.open", { id: cell });
+    const line = await lineOf(page);
+    await open(page);
+    const draw = page.locator("header.bar").getByRole("button", { name: "Draw", exact: true }), on = page.locator('.uink[data-drawing="on"]');
+    const words = page.getByLabel("Text to write"), box = (await page.locator("canvas.viewer").first().boundingBox())!;
+    const go = async (id: string, label: string) => {
+      await page.locator('[data-files-tab="workspace"]').click();
+      await page.getByRole("tree", { name: "Workspace" }).getByRole("treeitem", { name: new RegExp(`^${label}(,|$)`) }).first().click();
+      await expect(page.locator(`.app[data-design="${id}"]`)).toBeVisible({ timeout: 30_000 });
+    };
+    await draw.click();
+    await page.getByRole("toolbar", { name: "Ink" }).getByRole("button", { name: "Text", exact: true }).click();
+    line.refuse.set("dispatch", FULL);
+    await page.mouse.click(box.x + box.width * 0.4, box.y + box.height * 0.3);
+    await words.fill("Only here");
+    await words.press("Enter");
+    await expect(refused(page)).toContainText(FULL);
+    // Out of the box, then out of Draw: the words wait.
+    await words.evaluate((e) => (e as HTMLElement).blur());
+    await expect(refused(page)).toContainText(FULL);
+    await page.keyboard.press("Escape");
+    await expect(on).toHaveCount(0);
+    line.refuse.clear();
+    await go(other, name);
+    await draw.click();
+    await expect(on).not.toHaveCount(0);
+    await expect(words).toHaveCount(0);
+    await page.keyboard.press("Escape");
+    await expect(on).toHaveCount(0);
+    const first = (await c.call("cells.list", {})).find((d) => d.id === cell)!.label;
+    await go(cell, first);
+    await draw.click();
+    await expect(words).toHaveValue("Only here");
+  } finally {
+    await c.call("prefs.set", { prefs: { workspace: { zhinu: before } } }).catch(() => undefined);
+    if (otherDir) await c.call("files.delete", { paths: [otherDir.split("/").slice(0, 2).join("/")], root: "kb", why: "b47-d spec cleanup", confirm: true }).catch(() => undefined);
+  }
 });

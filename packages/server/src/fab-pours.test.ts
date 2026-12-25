@@ -14,6 +14,7 @@ import { type Actor, connectSession, type SessionClient } from "@zhinu/core";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { runFab } from "../../cli/src/fab.ts";
 import { serve } from "./index.ts";
+import { readLayoutPathPours } from "./layout-store.ts";
 process.env.ZHINU_KB = mkdtempSync(join(tmpdir(), "zhinu-ws-"));
 process.env.ZHINU_CONFIG_DIR = mkdtempSync(join(tmpdir(), "zhinu-cfg-"));
 process.env.ZHINU_FEATURES = "layout,fab";
@@ -24,7 +25,7 @@ const ben: Actor = { kind: "human", id: "Ben" };
 const agent: Actor = { kind: "agent", id: "test-agent", model: "qwen3-coder-30b", provider: "ollama (local)", onBehalfOf: "Ben" };
 
 const fixtures = mkdtempSync(join(tmpdir(), "zhinu-fx-"));
-for (const name of ["one", "two", "three", "four"]) {
+for (const name of ["one", "two", "three", "four", "five", "six", "seven"]) {
   mkdirSync(join(fixtures, name));
   copyFileSync(join(REPO, "fixtures/kicad/rc_filter/rc_filter.kicad_sch"), join(fixtures, name, `${name}.kicad_sch`));
   copyFileSync(join(REPO, "fixtures/board/tiny/tiny.kicad_pcb"), join(fixtures, name, `${name}.kicad_pcb`));
@@ -198,5 +199,78 @@ describe("fab files never carry a pour's old copper in silence", () => {
     await expect(human.call("layout.fab.write", {})).rejects.toThrow(/older than the layout/);
     human.close();
     bot.close();
+  });
+
+  it("two pours that touch, filled one after the other: the lower one is old when the higher one comes out different", { timeout: 120_000 }, async () => {
+    const { human, done } = await open("five");
+    const box = (a: number, b: number) => [{ x: mm(a), y: mm(a) }, { x: mm(b), y: mm(a) }, { x: mm(b), y: mm(b) }, { x: mm(a), y: mm(b) }];
+    const zone = (net: string, a: number, b: number, priority: number) => ({ op: "add_zone" as const, zone: { net, layers: ["B.Cu"], fills: [], outline: box(a, b), priority } });
+    // VCC inside GND, cut in two by a GND track.
+    const r = await human.call("layout.edit", { ops: [zone("GND", 101, 129, 0), zone("VCC", 108, 122, 1), { op: "add_shape", shape: { layer: "B.Cu", net: "GND", purpose: "track", geom: { type: "path", points: [{ x: mm(104), y: mm(115) }, { x: mm(126), y: mm(115) }], width: mm(0.5) } } }] as never });
+    await human.call("layout.pour.fill", {});
+    expect((await human.call("layout.get", {})).pours).toBeUndefined();
+    await human.call("layout.edit", { ops: [{ op: "remove_shape", id: r.shapeIds![0]! }] });
+    // The lower one first: it grows to the edge of the higher one's old copper.
+    await human.call("layout.pour.fill", { zones: [0, 1] });
+    expect((await human.call("layout.get", {})).pours).toMatch(/^Zone 3 \(VCC\) on B\.Cu is older/);
+    // The higher one now covers where the track was, and with it the lower one's copper there.
+    await human.call("layout.pour.fill", { zones: [2] });
+    const said = (await human.call("layout.get", {})).pours;
+    expect(said).toMatch(/Zone 2 \(GND\) on B\.Cu is older than the layout/);
+    expect(said).not.toMatch(/Zone [13] /);
+    await expect(human.call("layout.fab.write", {})).rejects.toThrow(/Zone 2 \(GND\)/);
+    await human.call("layout.pour.fill", {});
+    expect((await human.call("layout.get", {})).pours).toBeUndefined();
+    await human.call("layout.fab.write", {});
+    done();
+  });
+
+  it("the fills' cache gone (a clone): filled while reading without the knowledge's rules, and said so until a refill", { timeout: 120_000 }, async () => {
+    const { human, done } = await open("six");
+    await human.call("layout.pour.fill", {});
+    done();
+    close();
+    rmSync(join(findView(process.env.ZHINU_KB!, "six"), "derived", "fills.json"));
+    await start();
+    const c = await connect(ben);
+    await c.call("cell.open", { id: "fixture/six" });
+    const words = /Zone 1 \(GND\) on In1\.Cu was filled while the layout was read, with the technology's rules only/;
+    expect((await c.call("layout.get", {})).pours).toMatch(words);
+    expect((await c.call("layout.fab.write", {})).warnings.join(" ")).toMatch(words);
+    // As kept on disk, for the next reading.
+    expect(Object.values(readLayoutPathPours(findView(process.env.ZHINU_KB!, "six")).pours)).toEqual(["read"]);
+    await c.call("layout.pour.fill", {});
+    expect((await c.call("layout.get", {})).pours).toBeUndefined();
+    c.close();
+  });
+
+  it("a layout started from fab files: its copper has no outline to fill again, so it is written with a note, unless it is gone", { timeout: 120_000 }, async () => {
+    const from = await open("seven");
+    await from.human.call("layout.pour.fill", {});
+    const dir = mkdtempSync(join(tmpdir(), "zhinu-fab-in-"));
+    await from.human.call("layout.fab.write", { dir });
+    from.done();
+    const c = await connect(ben);
+    await c.call("cell.create", { name: "fromfab" });
+    await c.call("layout.attach", { files: readdirSync(dir).map((name) => ({ name, base64: readFileSync(join(dir, name)).toString("base64") })) });
+    rmSync(dir, { recursive: true, force: true });
+    await c.call("layout.start", { from: "board" });
+    const zones = topCell((await c.call("layout.get", {})).layout!).zones!;
+    expect(zones.length).toBeGreaterThan(0);
+    expect(zones.every((z) => z.id && z.fills.length && !z.outline)).toBe(true);
+    expect((await c.call("layout.get", {})).pours).toBeUndefined();
+    expect((await c.call("layout.fab.write", {})).warnings.join(" ")).toMatch(/came without its outline: its copper is written as it was read in/);
+    await c.call("layout.edit", { ops: [track(110) as never] });
+    expect((await c.call("layout.get", {})).pours).toMatch(/came without its outline.*something changed since/);
+    expect((await c.call("layout.fab.write", {})).warnings.join(" ")).toMatch(/something changed since it was read in: run the design check/);
+    c.close();
+    close();
+    // Its copper is only in the cache: without it, nothing may be made as if it were whole.
+    rmSync(join(findView(process.env.ZHINU_KB!, "fromfab"), "derived", "fills.json"));
+    await start();
+    const d = await connect(ben);
+    await d.call("cell.open", { id: "my/fromfab" });
+    await expect(d.call("layout.fab.write", {})).rejects.toThrow(/has no copper and no outline to fill/);
+    d.close();
   });
 });

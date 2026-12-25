@@ -411,15 +411,24 @@ describe("the review's findings", () => {
   }, 60_000);
 
   it("Keep both: beside it, with its own id and name, and it opens", async () => {
-    await take(olga, await hand(olga, await project("both1")));
-    const newer = await project("both1", { "projects/both1/both1-cell/notes.md": "from the file" }), p = await hand(olga, newer);
+    // With a simulation: its uuid is in the list of both, which stops nobody from editing either.
+    const sim = { "projects/both1/both1-cell/views/simulation/op.cir": CIR, "projects/both1/both1-cell/views/simulation/sims.json": JSON.stringify({ op: { uuid: "u-op", author: "human" } }) };
+    await take(olga, await hand(olga, await project("both1", sim)));
+    const newer = await project("both1", { ...sim, "projects/both1/both1-cell/notes.md": "from the file" }), p = await hand(olga, newer);
     expect(p.items.find((i) => i.kind === "cell")).toMatchObject({ state: "different", choices: ["mine", "theirs", "both"], otherName: "both1-cell-2" });
     const r = await take(olga, p, { "cell:both1-cell": "both" });
     expect(r.written).toMatchObject([{ path: "projects/both1/both1-cell-2", title: "both1-cell (from Ben)", design: "my/both1-cell-2" }]);
     expect(existsSync(at(B, "projects/both1/both1-cell/notes.md"))).toBe(false);
     expect(text(B, "projects/both1/both1-cell-2/notes.md")).toBe("from the file");
     expect((await olga.call("cells.list", {})).map((c) => c.id).filter((id) => /both1/.test(id)).sort()).toEqual(["my/both1-cell", "my/both1-cell-2"]);
-    await olga.call("cell.open", { id: "my/both1-cell-2" });
+    // Both open with it, and the one that was here is still edited.
+    for (const id of ["my/both1-cell-2", "my/both1-cell"]) {
+      await olga.call("cell.open", { id });
+      expect(Object.keys((await olga.call("state.get", {}))!.project.sims ?? {})).toEqual(["op"]);
+    }
+    await olga.call("dispatch", { commands: { type: "sim.file.write", args: { name: "op", text: `${CIR}* mine\n` } } });
+    await expect.poll(() => text(B, "projects/both1/both1-cell/views/simulation/op.cir")).toContain("* mine");
+    expect(text(B, "projects/both1/both1-cell-2/views/simulation/op.cir")).not.toContain("* mine");
   }, 60_000);
 
   it("Keep both isn't offered, and is refused, when records inside have the ids of the ones here", async () => {

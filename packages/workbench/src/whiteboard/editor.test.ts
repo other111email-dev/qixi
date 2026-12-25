@@ -22,6 +22,15 @@ describe("whiteboard editor over a WhiteboardStore", () => {
     expect(freeName([" Whiteboard 1 ", ".Whiteboard 2", "whiteboard 3"])).toBe("Whiteboard 4");
   });
 
+  it("the same new note sent twice (the first answer never came) is one note", async () => {
+    const store = memoryWhiteboards(), ed = whiteboardEditor(store, ben);
+    const id = await ed.create("Lid");
+    const note = { id: "n1", kind: "sticky" as const, at: { x: 1, y: 2 }, text: "Too thin", w: 40, h: 30, color: "yellow" as const, strokes: [], source: "typed" as const, by: ben };
+    await ed.put(id, [note]);
+    await ed.put(id, [note]);
+    expect((await store.get(id)).shapes).toHaveLength(1);
+  });
+
   it("puts notes, moves and removes shapes, each saved whole with who made it", async () => {
     const store = memoryWhiteboards();
     let saves = 0;

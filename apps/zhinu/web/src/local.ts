@@ -141,6 +141,8 @@ export function localSession(name: string, project: Project, sources: Map<string
       return { sketch: k.id, placed: plan.parts.length, unplaced: plan.unplaced.length, text: describePlacement(plan) };
     },
     "presence.list": () => [],
+    // Settings are the browser's own here (context.tsx has written them by now): saved, nothing to say (batch 47 item 7).
+    "prefs.set": () => ({}),
   };
 
   let closedResolve!: () => void;

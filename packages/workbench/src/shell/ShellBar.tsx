@@ -7,7 +7,7 @@
  * it was (App.tsx before batch 10), so Zhinü looks the same; each tool fills the slots from its manifest.
  */
 import { useConnectionLost } from "../reconnect.ts";
-import { useNotSaved } from "../settings/not-saved.ts";
+import { closeLostWords, useLostWords, useNotSaved } from "../settings/not-saved.ts";
 import { usePopoutWindows } from "./popout-windows.ts";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
@@ -52,7 +52,7 @@ export interface ShellBarProps {
 /** Under the bar, on a phone too: no connection, and what to do; or what was kept over a reload. */
 /** Under the bar: the connection, and settings that aren't saved. The same above each popped-out window (batch 47 item 7). */
 function ConnectionNote({ kept }: Pick<ShellBarProps, "kept">) {
-  const lost = useConnectionLost(), notSaved = useNotSaved(), popouts = usePopoutWindows();
+  const lost = useConnectionLost(), notSaved = useNotSaved(), words = useLostWords(), popouts = usePopoutWindows();
   const notes = (kept?: ShellBarProps["kept"]) => (<>
     {(lost || kept) && (
       <div className="file-note" role="status" data-testid="connection-note">
@@ -62,10 +62,11 @@ function ConnectionNote({ kept }: Pick<ShellBarProps, "kept">) {
       </div>
     )}
     {notSaved && <div className="file-note" role="alert" data-testid="not-saved">{notSaved}</div>}
+    {words.map((x, i) => <div key={i} className="file-note" role="alert" data-testid="lost-words">{x} <button type="button" className="mini" onClick={() => closeLostWords(x)}>Close</button></div>)}
   </>);
   return (<>
     {notes(kept)}
-    {(lost || notSaved) && popouts.map((w, i) => createPortal(<div className="popout-note">{notes()}</div>, w.document.body, `note-${i}`))}
+    {(lost || notSaved || words.length > 0) && popouts.map((w, i) => createPortal(<div className="popout-note">{notes()}</div>, w.document.body, `note-${i}`))}
   </>);
 }
 

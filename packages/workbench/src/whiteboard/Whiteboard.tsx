@@ -235,7 +235,8 @@ export function Whiteboard({ store, ink, by, dark, panelId, canEdit = true, draw
     if (s.kind === "sticky") setEditing({ shape: s, at: toScreen(view, s.at), text: s.text });
     else if (s.kind === "block") setEditing({ shape: s, at: toScreen(view, { x: s.box.x, y: s.box.y }), text: s.label });
   };
-  const noteAt = (p: Pt) => setEditing({ shape: { id: "", kind: "sticky", at: toSpace(view, p), text: "", w: 40, h: 30, color: "yellow", strokes: [], source: "typed", by }, at: p, text: "" });
+  // Its id from the start: sent again after an answer that never came, it is the same note, not a second one.
+  const noteAt = (p: Pt) => setEditing({ shape: { id: globalThis.crypto?.randomUUID?.() ?? String(Date.now()), kind: "sticky", at: toSpace(view, p), text: "", w: 40, h: 30, color: "yellow", strokes: [], source: "typed", by }, at: p, text: "" });
   const onDouble = (e: React.MouseEvent) => {
     if (!wb || drawing || !canEdit || editing) return;
     const p = local(e);
@@ -248,8 +249,8 @@ export function Whiteboard({ store, ink, by, dark, panelId, canEdit = true, draw
     if (!ed || !wb) return;
     const text = ed.text.trim();
     const s = ed.shape;
-    const save = (f: () => Promise<unknown>) => void saveEdit(() => f().then(() => setVersion((n) => n + 1)));
-    if (keep && s.kind === "sticky" && text) save(() => (s.id ? editor.put(wb.id, [{ ...s, text: ed.text }]) : editor.note(wb.id, s.at, ed.text)));
+    const save = (f: () => Promise<unknown>) => void saveEdit(() => f().then(() => setVersion((n) => n + 1)), text);
+    if (keep && s.kind === "sticky" && text) save(() => editor.put(wb.id, [{ ...s, text: ed.text }]));
     // A block made from a drawing: the ink goes with the same edit.
     else if (keep && s.kind === "block") save(() => editor.put(wb.id, [{ ...s, label: text }]).then(() => { if (ed.fromInk && ink) run(ink.erase([ed.fromInk.id])); }));
     else setEditing(undefined);

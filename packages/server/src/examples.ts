@@ -161,7 +161,11 @@ export async function addExample(id: string, host: AddHost): Promise<{ designId:
 }
 
 async function addNow(id: string, host: AddHost): Promise<{ designId: string; made: boolean; item?: string }> {
-  if (host.kb && ASSEMBLIES.some((x) => x.id === id)) return addAssembly(host.kb, id);
+  if (host.kb && ASSEMBLIES.some((x) => x.id === id)) {
+    const r = addAssembly(host.kb, id);
+    if (r.made) host.told([`projects/${id}/${id}`]);
+    return r;
+  }
   const x = get(id);
   if (!host.kb) throw new Error("This server doesn't keep a knowledge base, so it can't add an example");
   const have = cellOf(host.kb, id);

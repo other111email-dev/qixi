@@ -50,8 +50,9 @@ test("examples still being read say Loading…; Pendulum is marked and opens in 
   await expect(n).toHaveURL(/\/niulang\/.*item=pendulum/, { timeout: 30_000 });
   await expect(n.getByTestId("viewer")).not.toHaveAttribute("data-loaded", "0", { timeout: 60_000 });
   const c = await connectSession(`ws://localhost:${PORT}/rpc`, ben, WebSocket as never);
+  // Kept by Zhinü, or by Niulang as its first list when it opened the cell.
+  await expect.poll(async () => (await c.call("prefs.get", {})).workspace?.niulang ?? [], { timeout: 15_000 }).toContain("pendulum");
   const { workspace } = await c.call("prefs.get", {});
-  expect(workspace?.niulang).toContain("pendulum");
   expect(workspace?.zhinu ?? []).not.toContain("pendulum");
   c.close();
 });
