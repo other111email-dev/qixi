@@ -20,12 +20,18 @@ export interface Timeline {
   words: string;
   play(): void;
   stop(): void;
+  /** Someone else's run: only looked at here. */
+  watch?: boolean;
+  /** What Stop says, when it is someone else's. */
+  stopWord?: string;
+  /** And not ended from here either. */
+  noStop?: boolean;
   seek(t: number): Promise<unknown>;
   /** Steps this simulation has, in order. */
   steps?: { label: string; run(): void }[];
 }
 
-export function RunRow({ line, children }: { line: Timeline; /** Choices of this simulation's own, before Play. */ children?: ReactNode }) {
+export function RunRow({ line, children, after }: { line: Timeline; /** Choices of this simulation's own, before Play. */ children?: ReactNode; /** What belongs to this run, after its words: whose it is, its sound. */ after?: ReactNode }) {
   // The slider keeps its own place until the run has answered: put back to the old time in mid-drag, it would send that.
   const [scrub, setScrub] = useState<number>();
   const busy = useRef<{ on: boolean; next?: number }>({ on: false });
@@ -48,10 +54,11 @@ export function RunRow({ line, children }: { line: Timeline; /** Choices of this
     <div className="nl-tool-row nl-run-row" role="toolbar" aria-label="Run" data-testid="run-row">
       {children}
       <button type="button" className="primary" disabled={!!line.why} title={line.why} onClick={line.play} data-testid="run-play">{line.playWord}</button>
-      {line.steps?.map((x) => <button key={x.label} type="button" className="chip" disabled={!line.on || line.playing} onClick={x.run}>{x.label}</button>)}
-      <button type="button" className="chip" disabled={!line.on} onClick={line.stop}>Stop</button>
-      <input type="range" min={0} max={Math.max(line.reached, 0.001)} step={0.001} value={scrub ?? line.t} disabled={!line.on} aria-label="Time in the run" onChange={(e) => seek(Number(e.target.value))} />
+      {line.steps?.map((x) => <button key={x.label} type="button" className="chip" disabled={!line.on || line.playing || line.watch} onClick={x.run}>{x.label}</button>)}
+      <button type="button" className="chip" disabled={!line.on || line.noStop} onClick={(e) => { if (e.detail < 2) line.stop(); }}>{line.stopWord ?? "Stop"}</button>
+      <input type="range" min={0} max={Math.max(line.reached, 0.001)} step={0.001} value={scrub ?? line.t} disabled={!line.on || line.watch} aria-label="Time in the run" onChange={(e) => seek(Number(e.target.value))} />
       <span className="nl-small nl-run-clock" data-testid="run-clock">{line.on ? `${line.t.toFixed(3)} s of ${line.reached.toFixed(1)}` : ""} {line.words}</span>
+      {after}
       {!line.on && line.why && <span className="nl-small muted">{line.why}</span>}
     </div>
   );

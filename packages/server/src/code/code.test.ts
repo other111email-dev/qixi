@@ -103,7 +103,7 @@ describe.skipIf(!can)("building", () => {
     expect(e.build.ok).toBe(false);
     expect(e.build.problems[0]).toMatchObject({ file: "t.ino", line: 2, severity: "error", text: expect.stringMatching(/digitalWrit/) });
     expect((await build({ "t.ino": "void setup() {}\n" })).build.problems[0]!.text).toMatch(/no loop\(\)/);
-    expect((await build({ "t.ino": `#include <Servo.h>\n${ok}` })).build.problems[0]!.text).toMatch(/Libraries/);
+    expect((await build({ "t.ino": `#include <Wire.h>\n${ok}` })).build.problems[0]!.text).toMatch(/only Servo/);
   }, 60_000);
 
   it("reads no file outside the program and the core, however it is asked, and never shows its text", async () => {

@@ -1,32 +1,37 @@
 /**
- * The Code view's and the live run's methods (core live-run.ts, D0528): a cell's programs, their builds, and the one live
- * run of the session, which every window follows.
+ * The Code view's and the live run's methods (core live-run.ts, D0528): a cell's programs, their builds, and the live
+ * runs, one a person and cell (runs.ts, D0532), each followed by every window that sees it.
  */
 import { randomUUID } from "node:crypto";
-import { existsSync, lstatSync } from "node:fs";
+import { existsSync, lstatSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import {
-  type Actor, boardsOf, type CodeEvents, type CodeJson, type CodeMethods, type CodeProgram, type Engine, FIRMWARE_FIELD, firmwareHash, type LiveDetail, type LiveState, plainNet, computeNetlist, quickNetlist, type QuickNetlist, sameCircuit,
+  type Actor, boardsOf, type CodeEvents, type CodeJson, type CodeMethods, type CodeProgram, type Engine, FIRMWARE_FIELD, firmwareHash, type LiveDetail, type LiveState, plainNet, computeNetlist, quickNetlist, type QuickNetlist, quickNets, sameCircuit, lineHunks, textLines, movedLine,
 } from "@zhinu/core";
 import { writeHex } from "../sim/firmware.ts";
 import { simViewDir } from "../sim/view.ts";
 import { buildProgram, findToolchain } from "./build.ts";
 import { type DetailHost, runDetail } from "./detail.ts";
 import { LiveWorker } from "./live-host.ts";
-import type { LiveMoment, LiveStart } from "./live-types.ts";
+import { asked } from "../access/limits.ts";
+import { personKey } from "../access/store.ts";
 import { pinRows, pinsInSource } from "./pins.ts";
+import { type Run, type RunClient, Runs, type RunsEnv } from "./runs.ts";
 import { fenced } from "./tool-run.ts";
+import { checkText, textHash, textOf } from "./text-files.ts";
 import { codeDir, lastLogged, logCode, programDir, programNames, PROGRAM_MAX, readBuilt, readCode, readSource, SOURCE_MAX, sourceFiles, sourceHashOf, sourceNameOk, sourcesOf, writeCode, writeFileWhole } from "./programs.ts";
 
 /** `wiring.*` is wiring-host.ts. */
-type Handlers = { [M in Exclude<keyof CodeMethods, `wiring.${string}`>]: (params: CodeMethods[M]["params"], client: { actor: Actor }) => Promise<CodeMethods[M]["result"]> | CodeMethods[M]["result"] };
+type Handlers = { [M in Exclude<keyof CodeMethods, `wiring.${string}`>]: (params: CodeMethods[M]["params"], client: RunClient) => Promise<CodeMethods[M]["result"]> | CodeMethods[M]["result"] };
 
-export interface CodeHostEnv {
+export interface CodeHostEnv extends RunsEnv {
   engine(): Engine;
   /** Whether people sign in here (Q0058): then others can write what the owner builds. */
   signIn(): boolean;
   /** The open cell's id. */
   cell(): string | undefined;
+  /** Its name, for people. */
+  cellName(): string;
   /** The open cell's folder, if it has one; `make` creates it. */
   folder(): string | undefined;
   make(): string;
@@ -35,7 +40,7 @@ export interface CodeHostEnv {
   simChanged(): void;
   /** The session's own `sim.run`, for a stretch in full SPICE (detail.ts). */
   simRun: (params: Parameters<DetailHost["simRun"]>[0], actor: Actor) => ReturnType<DetailHost["simRun"]>;
-  broadcast<E extends keyof CodeEvents>(event: E, data: CodeEvents[E]): void;
+  broadcast<E extends Exclude<keyof CodeEvents, "live">>(event: E, data: CodeEvents[E]): void;
 }
 
 const NEW_SKETCH = "void setup() {\n}\n\nvoid loop() {\n}\n";
@@ -47,71 +52,87 @@ const STOP_MS = 500;
 /** Most nets the quick circuit takes: its work grows with their cube, and 300 already is far from real time. */
 const NETS_MAX = 300;
 export function fits(net: QuickNetlist): void {
-  const nets = new Set([...net.parts.flatMap((p) => ("w" in p ? [p.a, p.w, p.b] : [p.a, p.b])), ...net.pins.flatMap((p) => p.net ?? [])]).size;
+  const nets = new Set([...net.parts.flatMap((p) => quickNets(p)), ...net.pins.flatMap((p) => p.net ?? [])]).size;
   if (nets > NETS_MAX) throw new Error(`This circuit is too big for a live run: ${nets} nets, and it takes ${NETS_MAX}`);
 }
 
 export class CodeHost {
   private readonly env: CodeHostEnv;
-  /** Breakpoints by cell folder and program, for as long as this server runs. */
+  /** Breakpoints by person, cell folder and program, for as long as this server runs. */
   private readonly breaks = new Map<string, Record<string, number[]>>();
-  private run: LiveWorker | undefined;
-  private last: LiveState | null = null;
   private readonly building = new Set<string>();
-  /** Stretches run again in full SPICE (item P, detail.ts), added to every state. */
-  readonly details: LiveDetail[] = [];
+  readonly runs: Runs;
 
   constructor(env: CodeHostEnv) {
     this.env = env;
+    this.runs = new Runs(env);
   }
 
   close(): void {
-    void this.run?.stop();
-    this.run = undefined;
+    this.runs.close();
   }
 
-  /** Nobody is connected any more: a run nobody sees waits. */
-  alone(): void {
-    this.run?.ask({ ask: "pause" }).catch(() => undefined);
+  /** A window went, or shows another cell: a run nobody sees any more waits. */
+  look(): void {
+    this.runs.look();
   }
 
-  // ---------- The live run, for detail.ts ----------
-
-  /** The run's job and its circuit at a moment already run (voltages, knobs, and what was turned after it). */
-  async momentOf(t: number): Promise<LiveMoment & { net: QuickNetlist }> {
-    const r = this.live();
-    return { ...(await r.ask({ ask: "at", t })), net: r.job.net };
+  /** The run this one works (`id`, else their own). */
+  private worked(client: RunClient, id: string | undefined, find: "worked" | "ended" = "worked"): Run {
+    const r = this.runs[find](client, this.env.cell(), id);
+    r.used = Date.now();
+    this.followed(client, r);
+    return r;
   }
-  /** What a replay of the run up to `from` (s) needs. */
-  startAt(from: number): Promise<LiveStart> {
-    return this.live().ask({ ask: "startAt", t: from });
+  /** An agent's call shows that it follows the run; one that may only watch doesn't keep it from ending. */
+  private followed(client: RunClient, r: Run): void {
+    if (client.actor.kind === "agent" && this.runs.may(client, r) !== "watch") r.asked = Date.now();
   }
-  /** Tell everyone the details changed. */
-  detailsChanged(): void {
-    if (this.last) this.publish(this.last);
+  /** The run this one sees on a cell, as it is now; when it ends meanwhile, the one they see then. */
+  private async now(client: RunClient, cell: string | undefined): Promise<LiveState | null> {
+    for (;;) {
+      const r = this.runs.seen(client, cell);
+      if (!r) return null;
+      this.followed(client, r);
+      try {
+        return this.runs.view(client, r, await r.worker.ask({ ask: "state" }));
+      } catch (e) {
+        if (this.runs.list.includes(r)) throw e;
+      }
+    }
   }
-
-  private live(): LiveWorker {
-    if (!this.run) throw new Error("No program is running: start one first");
-    return this.run;
+  /** A new state, told to everyone who sees the run and answered to the one who asked. */
+  private publish(client: RunClient, r: Run, s: LiveState): LiveState {
+    this.runs.publish(r, s);
+    return this.runs.view(client, r, s);
   }
-  private full(s: LiveState): LiveState {
-    return { ...s, ...(this.runCell === undefined ? {} : { cell: this.runCell }), detail: [...this.details] };
+  private breaksOf(person: string, dir: string): string {
+    return `person ${personKey(person)}\n${dir}`;
   }
-  private publish(s: LiveState): LiveState {
-    this.last = this.full(s);
-    this.env.broadcast("live", this.last);
-    return this.last;
+  /** Whose breakpoints one's own are, and one's own runs': the person's, or those of an agent that works for nobody in particular. */
+  private ownBreaks(client: RunClient, dir: string): string {
+    const { person } = this.env.who(client);
+    return person === undefined ? `agent ${client.actor.id}\n${dir}` : this.breaksOf(person, dir);
+  }
+  /** Whose breakpoints a call means, and the run to tell: `id`'s, else one's own. Never those of a run one happens to see. */
+  private breaksFor(client: RunClient, program: string, dir: string, id: string | undefined): { key: string; run?: Run | undefined } {
+    if (id !== undefined) {
+      const run = this.worked(client, id);
+      if (run.dir !== dir) throw new Error(`That run is of ${run.worker.job.program}, not of ${program}`);
+      return { key: run.breaksOf!, run };
+    }
+    const key = this.ownBreaks(client, dir);
+    return { key, run: this.runs.list.find((r) => r.cell === this.env.cell() && r.breaksOf === key) };
   }
 
   // ---------- Programs ----------
 
-  private dirOf(program: string): { dir: string; key: string } {
+  private dirOf(program: string): { dir: string } {
     const f = this.env.folder();
     if (!f) throw new Error("This cell has no folder yet, so it has no programs");
     const dir = programDir(codeDir(f), program);
     if (!existsSync(dir)) throw new Error(`No program ${program} in this cell. It has: ${programNames(codeDir(f)).join(", ") || "none"}`);
-    return { dir, key: dir };
+    return { dir };
   }
 
   /** The Uno a program runs on: the one it names, else the only one there is. */
@@ -177,93 +198,114 @@ export class CodeHost {
         }
         return { programs, ...(typeof t === "string" ? { noBuild: t } : {}) };
       },
-      "code.read": ({ program, file }) => ({ text: readSource(this.dirOf(program).dir, file) }),
+      "code.read": ({ program, file }, client) => this.readFile(this.dirOf(program).dir, file, client),
       "code.write": (p, client) => this.write(p, client.actor),
       "code.build": ({ program, why }, client) => this.build(program, client.actor, why),
-      "code.breaks": async ({ program, file, lines }) => {
-        const { dir, key } = this.dirOf(program);
+      "code.breaks": async ({ program, file, lines, line, on, run: id }, client) => {
+        const { dir } = this.dirOf(program), { key, run } = this.breaksFor(client, program, dir, id);
         const breaks = { ...this.breaks.get(key) };
         if (file !== undefined) {
           if (!sourceNameOk(file)) throw new Error(`"${file.slice(0, 80)}" isn't a source file's name`);
-          const own = [...new Set((lines ?? []).filter((l) => Number.isInteger(l) && l > 0))].sort((a, b) => a - b).slice(0, 200);
+          // One line on or off keeps the file's others as they are now, not as the one asking last saw them.
+          const wanted = line === undefined ? (lines ?? []) : [...(breaks[file] ?? []).filter((l) => l !== line), ...(on === false ? [] : [line])];
+          const own = [...new Set(wanted.filter((l) => Number.isInteger(l) && l > 0))].sort((a, b) => a - b).slice(0, 200);
           if (own.length) breaks[file] = own;
           else delete breaks[file];
           this.breaks.set(key, breaks);
-          if (this.run?.job.program === program && this.runDir === dir) await this.run.ask({ ask: "breaks", breaks });
+          // A run goes on with the text it was built from: lines of a newer one are for its next start.
+          const later = run?.sourceHash !== undefined && run.sourceHash !== this.read(dir).sourceHash;
+          if (run && !later && run.last?.status !== "error") await run.worker.ask({ ask: "breaks", breaks });
           this.env.broadcast("code", { program });
+          return { breaks, ...(later ? { later } : {}) };
         }
         return { breaks };
       },
-      "live.start": ({ program, paused }) => this.start(program, paused ?? false),
-      "live.do": async (p) => {
-        const r = this.live();
+      "live.start": ({ program, paused }, client) => this.start(program, paused ?? false, client),
+      "live.do": async (p, client) => {
+        const r = this.worked(client, p.run, p.do === "stop" ? "ended" : "worked");
         if (p.do === "stop") {
           // The state it ends at, if it says so soon: a long step back doesn't hold up Stop.
-          const s = await Promise.race([r.ask({ ask: "state" }).catch(() => this.last), new Promise<LiveState | null>((ok) => setTimeout(() => ok(this.last), STOP_MS))]);
-          const end = s && { ...this.full(s), status: "ended" as const };
-          await this.stop();
+          const s = await Promise.race([r.worker.ask({ ask: "state" }).catch(() => r.last), new Promise<LiveState | null>((ok) => setTimeout(() => ok(r.last), STOP_MS))]);
+          const end = s && { ...this.runs.view(client, r, s), status: "ended" as const };
+          await this.runs.end(r);
           if (!end) throw new Error("The run had already ended");
           return end;
         }
         if (p.do === "seek") {
           if (!Number.isFinite(p.t)) throw new Error("Give the time to go to, in seconds");
-          return this.publish(await r.ask({ ask: "seek", t: p.t }));
+          return this.publish(client, r, await r.worker.ask({ ask: "seek", t: p.t }));
         }
-        return this.publish(await r.ask({ ask: p.do }));
+        return this.publish(client, r, await r.worker.ask({ ask: p.do }));
       },
-      "live.input": async ({ ref, input }) => {
+      "live.allow": async ({ others, run }, client) => {
+        const r = this.worked(client, run);
+        if (this.runs.may(client, r) !== "own") throw new Error(`Only ${r.by} says who works this run`);
+        r.others = others === true;
+        return this.publish(client, r, await r.worker.ask({ ask: "state" }));
+      },
+      "live.input": async ({ ref, input, run }, client) => {
+        if (!["position", "pressed", "arm", "draw"].includes(input.kind)) throw new Error("An input is a knob's position, a button pressed, or a servo's arm or draw");
         if (input.kind === "position" && !Number.isFinite(input.value)) throw new Error("A knob's position is a number from 0 to 1");
-        const s = await this.live().ask({ ask: "input", ref, input });
+        if ((input.kind === "arm" || input.kind === "draw") && input.value !== null && !(Number.isFinite(input.value) && Math.abs(input.value) <= (input.kind === "arm" ? 3600 : 100) && (input.kind === "arm" || input.value >= 0))) throw new Error(input.kind === "arm" ? "A servo's arm is an angle in degrees, or null to hand it back" : "A servo's draw is a current in A, from 0 to 100, or null to hand it back");
+        const r = this.worked(client, run);
+        if (input.kind === "arm" || input.kind === "draw") r.given?.set(`${ref} ${input.kind}`, { by: client, at: Date.now() });
+        const s = await r.worker.ask({ ask: "input", ref, input });
         // Worked in the past: what was run after that moment is gone, and so are its stretches in full SPICE.
-        const dropped = this.dropDetails(s.reached);
-        this.last = this.full(s);
-        if (dropped) this.detailsChanged();
-        return this.last;
+        if (this.dropDetails(r, s.reached)) return this.publish(client, r, s);
+        r.last = s;
+        return this.runs.view(client, r, s);
       },
-      "live.state": async () => ({ state: this.run ? this.full(await this.run.ask({ ask: "state" })) : null }),
-      "live.traces": async ({ from, to, names, points }) => ({ traces: await this.live().ask({ ask: "traces", from, to, names: names.slice(0, 40), points: Math.min(20_000, Math.max(10, points ?? 2000)) }) }),
-      "live.detail": ({ from, to }, client) => this.detail(from, to, client.actor),
+      "live.state": async (_p, client) => ({ state: await this.now(client, this.env.cell()) }),
+      "live.traces": async ({ from, to, names, points, run }, client) => {
+        const cell = this.env.cell(), r = run === undefined ? this.runs.seen(client, cell) : this.runs.named(client, cell, run);
+        if (!r) throw new Error("No program is running: start one first");
+        this.followed(client, r);
+        return { traces: await r.worker.ask({ ask: "traces", from, to, names: names.slice(0, 40), points: Math.min(20_000, Math.max(10, points ?? 2000)) }) };
+      },
+      "live.detail": ({ from, to, run }, client) => this.detail(from, to, client, run),
     };
   }
 
-  /** Ends each stretch's simulation, by its id. */
-  private readonly detailStops = new Map<string, AbortController>();
-  /** Take away the stretches that end after `t` (s), one still being simulated too. */
-  private dropDetails(t: number): boolean {
-    const gone = this.details.filter((d) => d.to > t + 1e-6);
+  /** Take away the run's stretches that end after `t` (s), one still being simulated too. */
+  private dropDetails(r: Run, t: number): boolean {
+    const gone = r.details.filter((d) => d.to > t + 1e-6);
     for (const d of gone) {
-      this.details.splice(this.details.indexOf(d), 1);
-      this.detailStops.get(d.id)?.abort();
+      r.details.splice(r.details.indexOf(d), 1);
+      r.detailStops.get(d.id)?.abort();
     }
     return gone.length > 0;
   }
 
   /** A stretch again in full SPICE (detail.ts, D0530). */
-  private async detail(from: number, to: number, actor: Actor): Promise<LiveDetail> {
-    const run = this.live(), cell = this.runCell;
+  private async detail(from: number, to: number, client: RunClient, id: string | undefined): Promise<LiveDetail> {
+    const run = this.worked(client, id), { worker, details, cell } = run;
     // `sim.run` simulates the open cell as it is now: that must be the circuit this run plays.
     const check = () => {
       if (this.env.cell() !== cell) throw new Error("Another cell is open now: open the one this program runs in, then simulate in detail");
-      if (!sameCircuit(quickNetlist(this.env.engine().state, run.job.net.symbol), run.job.net)) throw new Error("The schematic was changed since this program was started: stop it and play it again, then simulate in detail");
+      if (!sameCircuit(quickNetlist(this.env.engine().state, worker.job.net.symbol), worker.job.net)) throw new Error("The schematic was changed since this program was started: stop it and play it again, then simulate in detail");
     };
     check();
-    if (this.details.some((d) => d.state === "running")) throw new Error("A stretch is being run in full SPICE already: wait for it");
-    const { reached } = await run.ask({ ask: "state" });
-    const stop = new AbortController(), signal = AbortSignal.any([run.ended, stop.signal]);
+    const free = () => {
+      if (details.some((d) => d.state === "running")) throw new Error("A stretch is being run in full SPICE already: wait for it");
+    };
+    free();
+    const { reached } = await worker.ask({ ask: "state" });
+    free(); // another may have been asked for meanwhile; from here to `put` nothing is waited for
+    const stop = new AbortController(), signal = AbortSignal.any([worker.ended, stop.signal]);
     const put = (d: LiveDetail) => {
-      if (d.state === "running") this.detailStops.set(d.id, stop);
-      else this.detailStops.delete(d.id);
-      if (this.run !== run || signal.aborted) return; // another run by now, or a future that was dropped: this stretch isn't part of it
-      const i = this.details.findIndex((x) => x.id === d.id);
-      if (i < 0) this.details.push(d);
-      else this.details[i] = d;
-      this.detailsChanged();
+      if (d.state === "running") run.detailStops.set(d.id, stop);
+      else run.detailStops.delete(d.id);
+      if (!this.runs.list.includes(run) || signal.aborted) return; // ended meanwhile, or a future that was dropped
+      const i = details.findIndex((x) => x.id === d.id);
+      if (i < 0) details.push(d);
+      else details[i] = d;
+      if (run.last) this.runs.publish(run);
     };
     const d = runDetail(from, to, {
-      ref: run.job.net.ref,
+      ref: worker.job.net.ref,
       reached,
-      startAt: async (t) => ({ ...(await this.startAt(t)), hash: firmwareHash(run.job.hex) }),
-      simRun: (p) => this.env.simRun(p, actor),
+      startAt: async (t) => ({ ...(await worker.ask({ ask: "startAt", t })), hash: firmwareHash(worker.job.hex) }),
+      simRun: (p) => this.env.simRun(p, client.actor),
       check, signal,
       update: put,
     });
@@ -271,28 +313,63 @@ export class CodeHost {
     return d;
   }
 
+  /** Everyone's breakpoints stay at their lines when a source is written; one on a line that is gone goes with it. */
+  private moveBreaks(dir: string, file: string, was: string, is: string): void {
+    const mine = [...this.breaks].filter(([key, b]) => key.endsWith(`\n${dir}`) && b[file]);
+    if (!mine.length || was === is) return;
+    const hunks = lineHunks(textLines(was), textLines(is));
+    for (const [key, b] of mine) {
+      const { [file]: old, ...rest } = b, lines = [...new Set(old!.flatMap((l) => movedLine(hunks, l) ?? []))];
+      this.breaks.set(key, lines.length ? { ...rest, [file]: lines } : rest);
+    }
+  }
+
+  private readFile(dir: string, file: string, client: RunClient): CodeMethods["code.read"]["result"] {
+    readSource(dir, file); // its checks: the name, no link, the size
+    const bytes = readFileSync(join(dir, file)), { text, not } = textOf(bytes), hash = textHash(bytes);
+    const w = lastLogged(dir, file).written, readOnly = not ?? (this.env.who(client).edits ? undefined : "You can look at this Qixi's programs, not change them");
+    return { text, hash, ...(readOnly ? { readOnly } : {}), ...(w ? { written: { by: w.by, at: w.at, ...(w.why ? { why: w.why } : {}), ...(w.hashes?.[file] !== undefined && w.hashes[file] !== hash ? { since: true } : {}) } } : {}) };
+  }
+
   private write(p: CodeMethods["code.write"]["params"], actor: Actor): CodeProgram {
+    if (p.cell !== undefined && p.cell !== this.env.cell()) throw new Error("Another cell is open now: nothing was written. Open the program's cell, then save");
     const files = p.files ?? {};
     for (const [f, text] of Object.entries(files)) {
       if (!sourceNameOk(f)) throw new Error(`"${f.slice(0, 80)}" can't be a source file's name: a plain name ending in .ino, .c, .cpp, .h, .hpp, .md or .txt`);
-      if (typeof text !== "string" || text.length > SOURCE_MAX) throw new Error(`${f} is over ${SOURCE_MAX / 1024} KB`);
+      checkText(f, text, SOURCE_MAX);
     }
     if (p.target !== undefined && p.target !== "uno") throw new Error("Only an Arduino Uno can be the target so far");
     if (p.main !== undefined && !sourceNameOk(p.main)) throw new Error("`main` is the name of a source file");
-    if (Object.values(files).reduce((a, t) => a + t.length, 0) > PROGRAM_MAX) throw new Error(`A program's sources are at most ${PROGRAM_MAX / 1024} KB together`);
+    if (Object.values(files).reduce((a, t) => a + Buffer.byteLength(t), 0) > PROGRAM_MAX) throw new Error(`A program's sources are at most ${PROGRAM_MAX / 1024} KB together`);
     const board = p.ref === undefined ? undefined : boardsOf(this.env.engine().state).find((b) => b.ref === p.ref);
     if (p.ref !== undefined && !board) throw new Error(`${p.ref} isn't an Arduino Uno in the open schematic`);
     const dir = programDir(codeDir(this.env.folder() ?? this.env.make()), p.program);
     const old = existsSync(dir) ? readCode(dir) : undefined;
     if (old && p.baseHash !== undefined && p.baseHash !== sourceHashOf(sourcesOf(dir))) throw new Error(`${p.program} was changed since you read it: read it again, then write`);
     if (!old && p.baseHash) throw new Error(`There is no program ${p.program} any more`);
+    const read = p.fileHashes ?? {}, there = new Map(sourceFiles(dir).map((f) => [f, readFileSync(join(dir, f))]));
+    for (const f of Object.keys(files)) {
+      const is = there.get(f);
+      if (read[f] !== undefined && !is) throw new Error(`${f} isn't in ${p.program} any more`);
+      if (read[f] !== undefined && textHash(is!) !== read[f]) throw new Error(`${f} was changed since you read it: read it again, then write`);
+    }
     // Written whole, over what may be someone else's work: only by one who read what is there.
-    const over = Object.keys(files).filter((f) => existsSync(join(dir, f)) && readSource(dir, f) !== files[f]);
+    const over = Object.keys(files).filter((f) => read[f] === undefined && existsSync(join(dir, f)) && readSource(dir, f) !== files[f]);
+    // The program's hash says nothing of its notes: those need their own.
+    const notes = over.filter((f) => /\.(md|txt)$/i.test(f));
+    if (notes.length && p.baseHash !== undefined) throw new Error(`${notes.join(", ")} ${notes.length === 1 ? "is" : "are"} in ${p.program} already: read it first, then write with its own hash (fileHashes)`);
+    for (const f of Object.keys(files)) {
+      const not = there.has(f) && textOf(there.get(f)!).not;
+      if (not) throw new Error(`${f} wasn't changed. ${not}`);
+    }
     if (over.length && p.baseHash === undefined) throw new Error(`${over.join(", ")} ${over.length === 1 ? "is" : "are"} in ${p.program} already: read it first, then write with the hash it was read at (baseHash, the program's sourceHash)`);
     const main = p.main ?? old?.main ?? Object.keys(files).find((f) => /\.ino$/i.test(f)) ?? `${p.program}.ino`;
     if (!old && !(main in files)) files[main] = NEW_SKETCH;
     if (old && !(main in files) && !sourceFiles(dir).includes(main)) throw new Error(`${main} isn't in the program`);
-    for (const [f, text] of Object.entries(files)) writeFileWhole(join(dir, f), text);
+    for (const [f, text] of Object.entries(files)) {
+      writeFileWhole(join(dir, f), text);
+      if (there.has(f)) this.moveBreaks(dir, f, there.get(f)!.toString("utf8"), text);
+    }
     const only = boardsOf(this.env.engine().state);
     const part = board?.symbol ?? old?.part ?? (only.length === 1 ? only[0]!.symbol : undefined);
     const code: CodeJson = { ...(old ?? { schemaVersion: 1 as const }), title: p.title?.trim().slice(0, 200) || old?.title || p.program, target: "uno", main, ...(part ? { part } : {}) };
@@ -303,7 +380,7 @@ export class CodeHost {
     }
     writeCode(dir, code);
     const sourceHash = sourceHashOf(sourcesOf(dir)), why = p.why?.trim().slice(0, 1000);
-    logCode(dir, { by: actor, what: "write", ...(why ? { why } : {}), ...(Object.keys(files).length ? { files: Object.keys(files) } : {}), sourceHash });
+    logCode(dir, { by: actor, what: "write", ...(why ? { why } : {}), ...(Object.keys(files).length ? { files: Object.keys(files), hashes: Object.fromEntries(Object.entries(files).map(([f, t]) => [f, textHash(t)])) } : {}), sourceHash });
     this.changed(p.program);
     return this.program(p.program);
   }
@@ -367,11 +444,8 @@ export class CodeHost {
 
   // ---------- Starting and stopping ----------
 
-  private runDir: string | undefined;
-  private runCell: string | undefined;
-
-  private async start(name: string, paused: boolean): Promise<LiveState> {
-    const { dir, key } = this.dirOf(name);
+  private async start(name: string, paused: boolean, client: RunClient): Promise<LiveState> {
+    const { dir } = this.dirOf(name);
     const p = this.program(name);
     const b = p.code.build;
     if (!b?.ok || p.buildState === "none") throw new Error(`${name} ${b && !b.ok ? "didn't build" : "isn't built yet"}: build it first`);
@@ -380,38 +454,39 @@ export class CodeHost {
     const hex = readBuilt(dir, b.hex!)?.toString("latin1"), elf = readBuilt(dir, b.elf!);
     if (!hex || !elf) throw new Error(`${name}'s build is gone: build it again`);
     const debug = { elf: new Uint8Array(elf), sources: sourcesOf(dir) };
-    // Before anything is waited for: the person may open another cell meanwhile.
-    const net = quickNetlist(this.env.engine().state, board.symbol), cell = this.env.cell(), breaks = this.breaks.get(key) ?? {};
+    const net = quickNetlist(this.env.engine().state, board.symbol), cell = this.env.cell();
     fits(net);
-    await this.stop(false);
-    this.details.length = 0;
+    // From here to `add` nothing is waited for, so two starts at once can't both find room.
+    const { person } = this.env.who(client), only = [...new Set(this.env.windows(cell).map((c) => this.env.who(c).person))];
+    const by = person ?? (only.length === 1 ? only[0] : undefined) ?? (client.actor.kind === "agent" ? client.actor.model : client.actor.id);
+    this.runs.room(by, cell, asked()?.liveRuns);
+    const mine = this.ownBreaks(client, dir), breaksOf = person === undefined && only.includes(by) ? this.breaksOf(by, dir) : mine;
+    const breaks = { ...this.breaks.get(breaksOf), ...this.breaks.get(mine) };
+    if (breaksOf !== mine) this.breaks.set(breaksOf, breaks); // an agent for nobody in particular: the run counts as the one person's here
     const worker = new LiveWorker(
       {
         id: randomUUID(), program: name, hex, net, debug, lines: [], vars: [],
         notes: p.buildState === "old" ? ["The source has changed since this was built: the run is of the old build, and lines may not fit."] : [],
       },
-      (s) => this.run === worker && this.publish(s),
-      (why) => {
-        if (this.run !== worker) return;
-        this.run = undefined;
-        if (this.last) this.env.broadcast("live", (this.last = { ...this.last, status: "error", error: why }));
-      },
+      (s) => this.runs.list.includes(run) && this.runs.publish(run, s),
+      (why) => void this.runs.end(run, true, run.last ? { ...run.last, status: "error", error: why } : undefined),
     );
-    this.run = worker;
-    this.runDir = dir;
-    this.runCell = cell;
-    await worker.ask({ ask: "breaks", breaks });
-    const first = await worker.ask({ ask: "begin" });
-    return this.publish(paused ? first : await worker.ask({ ask: "play" }));
-  }
-
-  private async stop(tell = true): Promise<void> {
-    const r = this.run;
-    this.run = undefined;
-    this.runDir = undefined;
-    this.runCell = undefined;
-    this.last = null;
-    if (r) await r.stop();
-    if (r && tell) this.env.broadcast("live", null);
+    const run: Run = { worker, cell, cellName: this.env.cellName(), dir, sourceHash: b.sourceHash, breaksOf, by, others: person === undefined, last: null, details: [], detailStops: new Map(), asked: client.actor.kind === "agent" ? Date.now() : 0, used: Date.now(), given: new Map(), ...(person === undefined && !only.includes(by) ? { nobodys: true } : {}) };
+    this.runs.add(run);
+    try {
+      await worker.ask({ ask: "breaks", breaks });
+      const first = await worker.ask({ ask: "begin" });
+      // The last window may have closed meanwhile: then it waits, as any run nobody watches.
+      this.runs.look();
+      const s = this.publish(client, run, paused || run.alone !== undefined ? first : await worker.ask({ ask: "play" }));
+      this.runs.look();
+      return s;
+    } catch (e) {
+      // Their next Play took its place while it started: that one is their run now.
+      const next = !this.runs.list.includes(run) && this.runs.seen(client, cell);
+      if (next && this.runs.may(client, next) === "own") return (await this.now(client, cell)) ?? Promise.reject(e);
+      void this.runs.end(run);
+      throw e;
+    }
   }
 }

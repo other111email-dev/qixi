@@ -66,6 +66,7 @@ export * from "./shell/AddCellForm.tsx";
 export * from "./shell/manifest.ts";
 // Window buttons, pop-outs and zoom per window (batch 11 item 8, Zhinü D0255, Niulang D0025).
 export * from "./shell/windows.tsx";
+export * from "./shell/before-close.ts";
 // Showing never moves the view (Q0044): the edge marker and the other-sheet line.
 export * from "./edge-marker.tsx";
 export * from "./shell/popout-windows.ts";
@@ -100,3 +101,7 @@ export * from "./library/model-note.tsx";
 export * from "./shell/Splitter.tsx";
 export * from "./cells/cell-search.ts";
 export * from "./cells/cell-name.ts";
+// The live run's buzzers in the browser, and whose run it is, in both apps (batch 46, Zhinü D0532, D0533).
+export * from "./live/live-sound.ts";
+export * from "./live/LiveSoundControls.tsx";
+export * from "./live/WhoseRun.tsx";

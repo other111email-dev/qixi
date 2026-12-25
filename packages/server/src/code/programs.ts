@@ -137,26 +137,33 @@ export function logCode(dir: string, e: Omit<CodeLogEntry, "schemaVersion" | "at
 
 /** The end of the log is enough for the last write and build. */
 const LOG_TAIL = 64 * 1024;
-export function lastLogged(dir: string): { written?: CodeLogEntry; built?: CodeLogEntry } {
+/** The program's log, or its end when it is long; oldest first. */
+export function programLog(dir: string): CodeLogEntry[] {
   const p = join(dir, CODE_LOG_FILE);
-  if (!isReal(p, "file")) return {};
+  if (!isReal(p, "file")) return [];
   const { size } = lstatSync(p), text = Buffer.alloc(Math.min(size, LOG_TAIL)), f = openSync(p, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0));
   try {
     readSync(f, text, 0, text.length, size - text.length);
   } finally {
     closeSync(f);
   }
-  const out: { written?: CodeLogEntry; built?: CodeLogEntry } = {};
-  for (const line of text.toString("utf8").split("\n").reverse()) {
-    if (out.written && out.built) break;
+  const out: CodeLogEntry[] = [];
+  for (const line of text.toString("utf8").split("\n")) {
     try {
       const e = JSON.parse(line) as CodeLogEntry;
       if (e?.schemaVersion !== 1 || typeof e.at !== "string" || typeof e.by !== "object" || !e.by) continue;
-      if (e.what === "write") out.written ??= e;
-      else if (e.what === "build") out.built ??= e;
+      if (e.files !== undefined && !(Array.isArray(e.files) && e.files.every((f) => typeof f === "string"))) continue;
+      out.push(e);
     } catch {
       // The line the tail begins in, or one someone else broke.
     }
   }
   return out;
+}
+
+/** The last write (of `file`, when given) and the last build. */
+export function lastLogged(dir: string, file?: string): { written?: CodeLogEntry; built?: CodeLogEntry } {
+  const all = programLog(dir).reverse();
+  const written = all.find((e) => e.what === "write" && (file === undefined || e.files?.includes(file))), built = all.find((e) => e.what === "build");
+  return { ...(written ? { written } : {}), ...(built ? { built } : {}) };
 }
