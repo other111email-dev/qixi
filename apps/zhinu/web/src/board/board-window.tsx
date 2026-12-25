@@ -20,6 +20,7 @@ import { useZhinu } from "../context.tsx";
 import { findPills, usePills } from "../find-pills.ts";
 import { overlayColors } from "../overlays.ts";
 import { CellPill, FindField } from "../WindowBar.tsx";
+import { toast } from "../table/TableView.tsx";
 import { MAIN_BOARD, viewerFor } from "./api.ts";
 import { BoardPanel, type BoardWindowPrefs } from "./BoardPanel.tsx";
 import { padKeysFor, pillMarkers, pillPadKeys } from "./pill-markers.ts";
@@ -38,6 +39,8 @@ export function LayoutWindow({ panelId, viewerId, onTitle, prefs }: { panelId: s
   // connection on the cell (a new layout, a removal, a board attached; the agent's included): every window follows its
   // cell (batch 28 e3, D0488). Edits to the cell's own layout come to its editor as "layout" events.
   const [boardRev, setBoardRev] = useState(0);
+  /** The cell whose board was asked for and answered. */
+  const [checked, setChecked] = useState<string>();
   useEffect(() => {
     if (main || !cell || !client) return;
     return client.on("board", (e) => e.designId === cell && setBoardRev((n) => n + 1));
@@ -48,6 +51,7 @@ export function LayoutWindow({ panelId, viewerId, onTitle, prefs }: { panelId: s
     void (async () => {
       const b = await client.call("layout.file", { fills: true }).catch(() => null);
       if (gone) return;
+      setChecked(cell);
       if (!b || b.designId !== cell) return void viewer.closeBoard();
       viewer.openBoard(b.board, { reveal: false, designId: cell, from: b.from, title: z.project?.name ?? cell });
     })();
@@ -119,6 +123,8 @@ export function LayoutWindow({ panelId, viewerId, onTitle, prefs }: { panelId: s
     win?.setCell(it.cell);
   };
   const onShow = (a: Anchor) => {
+    // On the breadboard it is picked, as a click there: marked on it and on the schematic.
+    if (viewer.shows === "breadboard" && client) return void client.call("selection.set", { origin: "board", anchors: [a], board: [] }).catch((e: Error) => toast(e.message));
     const b = viewer.get().board;
     const target = anchorTarget(z.project, a);
     if (b && target) viewer.highlight(padKeysFor(b, target));
@@ -130,7 +136,7 @@ export function LayoutWindow({ panelId, viewerId, onTitle, prefs }: { panelId: s
   const bar = { panelId, kind: "layout" as const, cell, onPick, onShow, actions: win?.actions ?? [], searchFirst: win?.cell === "" };
   // Not the dock's setActive: a press inside the window already makes it active, and calling it again lost the click (D0470).
   const activate = () => void (!main && openWindows.focus(panelId));
-  const row = { lead: <CellPill {...bar} />, find: cell ? <FindField {...bar} /> : null, attrs: { "data-kind": "layout", "data-cell": cell, "data-panel": panelId }, onActivate: activate, cell };
+  const row = { lead: <CellPill {...bar} />, find: cell ? <FindField {...bar} /> : null, attrs: { "data-kind": "layout", "data-cell": cell, "data-panel": panelId }, onActivate: activate, cell, checked: main || !client || checked === cell };
   return cell === "" ? (
     <div className="board-panel">
       <div className="toolbar win-bar win-row layout-row" {...row.attrs} onPointerDownCapture={activate}>{row.lead}</div>

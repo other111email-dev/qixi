@@ -3,6 +3,7 @@
  * see parasitics on the normal schematic without extra parts drawn: nothing is added to the drawing. A neighbour's name
  * shows where the two nets run side by side, over the layout; its view stays where it is (Q0044).
  */
+import { boardViewer } from "./board/api.ts";
 import { useCallback, useEffect, useState } from "react";
 import { engineering, ERROR_UNKNOWN, HELD_BACK, mustSee, PLATING_NM } from "@zhinu/board";
 import type { Methods } from "@zhinu/core";
@@ -35,6 +36,7 @@ export function ParasiticsCard({ net }: { net: string }) {
       void import("./board/layout/beside.ts").then((m) => m.markBeside(undefined));
     };
   }, [client, net, read]);
+  if (client && !a && error) return <section className="info-parasitics" aria-label="The copper of this net"><div className="info-line" role="alert">Copper on the layout: {error}</div></section>;
   if (!client || !a || (a.cannot && !a.result)) return null; // no layout, or this net has no copper on it: no line about it
   const run = () => {
     setError("");
@@ -45,7 +47,7 @@ export function ParasiticsCard({ net }: { net: string }) {
     client.call("parasitics.beside", { net, other }).then(async (b) => {
       setBeside(b);
       (await import("./board/layout/beside.ts")).markBeside(b);
-      window.dispatchEvent(new CustomEvent("zhinu-board-open"));
+      boardViewer.reveal(undefined, { show: "pcb" });
     }, (e: Error) => setError(e.message));
   };
   const r = a?.result, R = r?.resistance, L = r?.inductance, C = r?.capacitance;
@@ -91,7 +93,7 @@ export function ParasiticsCard({ net }: { net: string }) {
               <div className="info-sections">
                 {C!.to.slice(0, NETS).map((t) => (
                   <button key={t.net} type="button" className={`chip${beside?.other === t.net ? " on" : ""}`} aria-pressed={beside?.other === t.net} onClick={() => show(t.net)} title={`Show on the layout where ${net} and ${t.net} run side by side`}>
-                    {t.net} {engineering(t.farads, "F")}{t.off ? ` ± ${t.off} %` : ""}
+                    {t.net} {engineering(t.farads, "F")}{t.off ? ` ± ${t.off} %` : ""}{t.apart ? ` (two answers ${t.apart} % apart)` : ""}
                   </button>
                 ))}
               </div>

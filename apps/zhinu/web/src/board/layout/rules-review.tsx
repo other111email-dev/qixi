@@ -50,7 +50,7 @@ function ReviewSection({ project, client }: { project: Project; client: SessionC
     if (client) void client.call("selection.set", { origin: "schematic", anchors: f.schematic ? [f.schematic] : [], board }).catch(() => undefined);
     if ("pad" in f.board) editor.viewer().highlight([f.board.pad]);
     // Marked where it is; the view stays (Q0044); off screen, the edge marker's Go to.
-    editor.viewer().reveal();
+    editor.viewer().reveal(undefined, { show: "pcb" });
   };
   const factText = (u: string) => {
     const f = project.knowledge[u], g = project.groups[u];

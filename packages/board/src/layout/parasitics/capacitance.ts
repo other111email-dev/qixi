@@ -121,7 +121,7 @@ export interface MeshOptions {
   piece?: Box;
   /** Give up (undefined) as soon as there are more panels than this. */
   most?: number;
-  /** Tests: every outline as it is, however far away. */
+  /** Every outline as it is, however far away. */
   exact?: boolean;
 }
 
@@ -134,7 +134,8 @@ const GRADE = 0.8;
  * exact enough: from 0.5 mm on, a header's next pin came out 8 % high, from 1 mm on 2 % (batch 47 E).
  */
 const FAR = 0.7, FAR_CELL = 0.55;
-export const FAR_LEAST = 900_000;
+const FAR_LEAST = 900_000;
+const roughFrom = (height: number) => Math.max(FAR_LEAST, FAR * height);
 
 const all4 = [[0, 0], [1, 0], [0, 1], [1, 1]] as const;
 /** The edges of a list that come within `by` of a box. */
@@ -205,7 +206,7 @@ export function meshLayers(input: readonly CapLayer[], o: MeshOptions): CapMesh 
     if (others.length && edge > d / 4) edge = Math.min(edge, Math.max(toOutline(p, others), Math.min(edge, d) / 4));
     return Math.max(o.finest, GRADE * edge);
   };
-  const farFrom = o.exact ? Infinity : Math.max(FAR_LEAST, FAR * o.height);
+  const farFrom = o.exact ? Infinity : roughFrom(o.height);
 
   const surfaces = [...o.names, ...(cut ? [REST_OF_NET] : [])].map(() => new Map<number, Panel[]>());
   const boundaries: NonNullable<CapProblem["boundaries"]> = [];
@@ -343,8 +344,10 @@ export interface CapPart {
   rest: boolean;
   /** Only a piece of the net is worked out here: the last conductor of the mesh, after `nets`, is the net's other copper. */
   piece: boolean;
-  /** Whether `capacitanceError` holds: it was measured on whole tracks over a plane, not on pieces nor on boards without one. */
+  /** Whether `capacitanceError` holds: it was measured on whole tracks over a plane with every outline as it is. */
   measured: boolean;
+  /** From how far away copper is taken by its share, nm; not at all without it. */
+  rough?: number;
   /** The layers looked at. */
   layers: string[];
   reach: number;
@@ -364,6 +367,26 @@ const MOST_NEIGHBOURS = 8;
 const PLANE_COVER = 0.9;
 
 const TOO_MUCH = "it has too much copper, or too much close around it, to work out in about ten minutes even in pieces; look at the other nets to see what each has to it";
+
+/**
+ * The whole net with every outline as it is, where that fits in one run for each of its spaces: what `capacitanceError`
+ * was measured with, so it comes first. Panels as fine as fit, from an eighth of the width on.
+ */
+export function wholeNet(spaces: readonly CapSpace[], width: number): { space: number; mesh: CapMesh; piece: boolean }[] | undefined {
+  const at = ({ layers, o }: CapSpace, finest: number, most: number) => meshLayers(layers, { ...o, finest, most, exact: true });
+  const done: { space: number; mesh: CapMesh; piece: boolean }[] = [];
+  for (const [space, s] of spaces.entries()) {
+    const least = Math.max(width / 8, s.o.height / 20), sizes = [least];
+    while (sizes.at(-1)! < width) sizes.push(sizes.at(-1)! * 1.35);
+    // The coarsest first: where that is too much, the finer ones are too.
+    const coarse = at(s, sizes.pop()!, 1.5 * MOST_PANELS);
+    if (!coarse) return undefined;
+    let mesh: CapMesh | undefined;
+    for (const f of sizes) if ((mesh = at(s, f, MOST_PANELS))) break;
+    if ((mesh ??= coarse).panels) done.push({ space, mesh, piece: false });
+  }
+  return done.reduce((q, d) => q + d.mesh.panels ** 2, 0) <= MOST_WORK ? done : undefined;
+}
 
 /** What is worked out apart: the net's copper between two planes, or on a board without them. */
 export interface CapSpace { layers: readonly CapLayer[]; o: Omit<MeshOptions, "finest" | "piece" | "most"> }
@@ -556,14 +579,14 @@ function setup(items: readonly DrcItem[], stack: BoardStack, net: string): CapPa
     k = next;
   }
   if (!spaces.length) return { why: "it has no copper outside the planes" };
-  const pieces = inPieces(spaces, width);
+  const exact = wholeNet(spaces, width), pieces = exact ?? inPieces(spaces, width);
   if (!pieces) return { why: TOO_MUCH };
   for (const { space, mesh, piece } of pieces) {
     const { names, rest, ids, o, layers } = spaces[space]!;
     // Copper within the box but out of reach has no panels, and is no conductor of the problem.
     const has = mesh.problem.conductors.map((c) => c.surfaces.some((f) => f.panels.length));
     mesh.problem.conductors = mesh.problem.conductors.filter((_, i) => has[i]);
-    parts.push({ mesh, nets: names.filter((_, i) => has[i]), rest: rest && has[names.length - 1]!, piece: piece && has[names.length]!, measured: !piece && layers.some((l) => l.faces !== "both"), layers: ids, reach: o.reach, panel: mesh.finest / width });
+    parts.push({ mesh, nets: names.filter((_, i) => has[i]), rest: rest && has[names.length - 1]!, piece: piece && has[names.length]!, measured: !!exact && layers.some((l) => l.faces !== "both"), ...(exact ? {} : { rough: roughFrom(o.height) }), layers: ids, reach: o.reach, panel: mesh.finest / width });
   }
   return parts;
 }

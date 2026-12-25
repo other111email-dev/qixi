@@ -260,6 +260,21 @@ describe("board parasitics (D0535)", { timeout: 60_000 }, () => {
     expect((await result(h)).capacitance.why).toBeUndefined();
   });
 
+  it("a file of results from a newer Zhinü: refused before anything starts; in the middle, every net is told and none stays busy", async () => {
+    const h = make("", answers), file = parasiticsFileOf(join(folder, "views/schematic")), newer = JSON.stringify({ parasiticsSchemaVersion: 3, nets: {} });
+    mkdirSync(join(file, ".."), { recursive: true });
+    const going = h["parasitics.run"]({ nets: ["CLK", "OUT"] }, ben);
+    await expect.poll(() => jobs.running().some((j) => j.kind === "parasitics"), { timeout: 20_000 }).toBe(true);
+    writeFileSync(file, newer);
+    const r = await going;
+    expect(r.done).toEqual([]);
+    expect(r.failed.map((f) => [f.net, /is format v3/.test(f.why)])).toEqual([["CLK", true], ["OUT", true]]);
+    await expect(h["parasitics.run"]({ nets: ["CLK"] }, ben)).rejects.toThrow(/is format v3/);
+    expect(readFileSync(file, "utf8")).toBe(newer);
+    rmSync(file);
+    expect((await h["parasitics.net"]({ net: "OUT" }, ben)).running).toBeUndefined();
+  });
+
   it("a net that isn't on the layout is refused, and where two nets run side by side", async () => {
     const h = make("", "");
     await expect(h["parasitics.run"]({ nets: ["NOPE"] }, ben)).rejects.toThrow(/NOPE has no copper on the layout/);

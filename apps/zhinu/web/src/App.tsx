@@ -42,7 +42,7 @@ import { ItemsPanel } from "./ItemsPanel.tsx";
 import { HotkeyHelp } from "./HotkeyHelp.tsx";
 import { FindDialog } from "./FindDialog.tsx";
 import { type DeleteTarget, Explorer, type FileEntry, isBoardFile, type MenuItem, type OpenAs, sheetDefault, sheetPlace } from "@qixi/workbench";
-import { boardViewer, viewerFor } from "./board/api.ts";
+import { type BoardOpen, boardViewer, viewerFor } from "./board/api.ts";
 import { fromBase64 } from "./board/open-files.ts";
 import { SchematicPanel } from "./SchematicPanel.tsx";
 import type { BoardWindowPrefs } from "./board/index.ts";
@@ -706,20 +706,22 @@ function layoutWindowOn(d: DockviewApi, cell: string | undefined): IDockviewPane
   return (front && d.getPanel(front.id)) || d.getPanel("board") || on.map((w) => d.getPanel(w.id)).find(Boolean);
 }
 
-function showBoard(d: DockviewApi, viewerId = "board", cell?: string) {
+/** The id of the window brought forward. */
+function showBoard(d: DockviewApi, viewerId = "board", cell?: string): string {
   if (viewerId !== "board") {
     // Another board view (D0072): beside the main one if it's open.
     const p = d.getPanel(viewerId);
-    if (p) return p.api.setActive();
+    if (p) return p.api.setActive(), p.id;
     const ref = d.getPanel("board") ? "board" : views.front();
     d.addPanel({ id: viewerId, component: "board", title: "Layout", params: { viewerId }, ...withPosition(besideMain(d, ref)) });
-    return;
+    return viewerId;
   }
   // The page's cell's board (an agent's change, a probe, Find): in the window already on it, if any.
   const p = layoutWindowOn(d, cell) ?? d.getPanel("board");
-  if (p) return p.api.setActive();
+  if (p) return p.api.setActive(), p.id;
   const ref = views.front();
   d.addPanel({ id: "board", component: "board", title: "Layout", ...withPosition(besideMain(d, ref)) });
+  return "board";
 }
 
 let stepWindowNo = 0;
@@ -1156,7 +1158,16 @@ function Shell({ api }: { api: React.RefObject<DockviewApi | null> }) {
     };
     window.addEventListener("zhinu-panel", on);
     // An importer or agent opened a board (boardViewer.openBoard).
-    const board = (e: Event) => api.current && showBoard(api.current, (e as CustomEvent<string | undefined>).detail ?? "board", srcNow.current.designId);
+    const board = (e: Event) => {
+      if (!api.current) return;
+      const ask = (e as CustomEvent<BoardOpen | undefined>).detail, id = ask?.id ?? "board";
+      const at = showBoard(api.current, id, srcNow.current.designId), r = ask?.request;
+      // Another window than the one asked came forward: it shows the PCB, the breadboard, 2D or 3D. Framing stays with
+      // the page's own viewer, whose marks they are.
+      if (at === id || !(r?.show || r?.mode)) return;
+      viewerFor(at).ask({ ...(r.mode ? { mode: r.mode } : {}), ...(r.show ? { show: r.show } : {}) });
+      e.preventDefault();
+    };
     window.addEventListener("zhinu-board-open", board);
     // "＋ Board": another, empty board view.
     const more = () => api.current && showBoard(api.current, `board-${Date.now().toString(36)}`);

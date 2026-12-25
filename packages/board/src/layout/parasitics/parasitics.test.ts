@@ -486,8 +486,8 @@ describe("the board's capacitance in a simulation (D0535)", () => {
   it("a net whose error wasn't measured says so, and gets no per cent", () => {
     const a = net("A", [["GND", 2e-12]]);
     if (a.capacitance.why === undefined) delete a.capacitance.error;
-    expect(copperInSimulation([{ result: a, outOfDate: false }], nodes).said[0]).toMatch(/added; A it isn't measured/);
-    expect(copperInSimulation([{ result: a, outOfDate: false }, { result: net("B", [["GND", 1e-12]]), outOfDate: false }], nodes).said[0]).toMatch(/each up to 15 % off, but for A it isn't measured how far off\./);
+    expect(copperInSimulation([{ result: a, outOfDate: false }], nodes).said.slice(0, 2).join(" ")).toMatch(/copper added\. How far off they are isn't measured for A\.$/);
+    expect(copperInSimulation([{ result: a, outOfDate: false }, { result: net("B", [["GND", 1e-12]]), outOfDate: false }], nodes).said.slice(0, 2).join(" ")).toMatch(/each up to 15 % off where that is measured\. How far off they are isn't measured for A\.$/);
   });
   it("the error said is the largest of the capacitors that are in", () => {
     const a = net("A", [["GND", 2e-12], ["B", 4e-14], ["C", 2e-15]]);

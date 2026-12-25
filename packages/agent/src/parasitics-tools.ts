@@ -25,7 +25,7 @@ function describe(s: Methods["parasitics.net"]["result"]): string {
     ...(s.pours ? [s.pours] : []),
     `Resistance (direct current${R.why === undefined ? `, within ${Math.max(0.1, Math.ceil(R.within * 10) / 10)} % for the copper as drawn, at 20 °C, with ${PLATING_NM / 1000} µm in the holes` : ""}): ${R.why !== undefined ? `none, ${R.why}` : matrix(R.pins, R.ohms, "Ω", "not joined by copper")}`,
     `Inductance (loop with the plane${L.why === undefined ? ", within 2 % for the copper as drawn" : ""}): ${L.why !== undefined ? `none, ${L.why}` : matrix(L.pins, L.henries, "H", "")}`,
-    `Capacitance: ${C.why !== undefined ? `none, ${C.why}` : `${engineering(C.total, "F")} in all, ${C.error ? `up to ${C.error.plane} % off to a plane and ${C.error.between} % between tracks` : `${ERROR_UNKNOWN}: say so, and give no per cent of your own`}; ${C.to.slice(0, 12).map((t) => `${t.net} ${engineering(t.farads, "F")}${t.off ? ` (up to ${t.off} % off)` : ""}`).join(", ")}${C.rest ? `, the rest ${engineering(C.rest, "F")}` : ""}`}`,
+    `Capacitance: ${C.why !== undefined ? `none, ${C.why}` : `${engineering(C.total, "F")} in all, ${C.error ? `up to ${C.error.plane} % off to a plane and ${C.error.between} % between tracks` : `${ERROR_UNKNOWN}: say so, and give no per cent of your own`}; ${C.to.slice(0, 12).map((t) => `${t.net} ${engineering(t.farads, "F")}${t.off ? ` (up to ${t.off} % off)` : ""}${t.apart ? ` (the solver's own two answers are ${t.apart} % apart)` : ""}`).join(", ")}${C.rest ? `, the rest ${engineering(C.rest, "F")}` : ""}`}`,
     `Assumed: ${r.assumptions.join(" ")}`,
     `Say this with any number: ${s.limits.join(" ")}`,
   ].join("\n");

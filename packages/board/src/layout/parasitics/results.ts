@@ -63,9 +63,10 @@ export interface NetParasitics {
   inductance: Answer<{ pins: string[]; henries: number[][]; hz: number; planes: { layer: string; plane: string; covered: number }[] }>;
   /**
    * Farads to each other net, largest first; `pour`: that net has a pour near it (a plane or a filled area); `off`: per
-   * cent this one can be off, where that is more than `error` says (a small one).
+   * cent this one can be off, where that is more than `error` says (a small one). `apart`: without an `error`, by how many
+   * per cent the solver's own two answers for it differ, where that is more than 5; not how far off it can be.
    */
-  capacitance: Answer<{ to: { net: string; farads: number; pour?: true; off?: number }[]; small: { net: string; under: number }[]; rest: number; total: number; reach: number; /** Per cent it can be off, as measured for panels as fine as these; none when that wasn't measured for a net like this (in pieces, or without a plane). */ error?: { plane: number; between: number } }>;
+  capacitance: Answer<{ to: { net: string; farads: number; pour?: true; off?: number; apart?: number }[]; small: { net: string; under: number }[]; rest: number; total: number; reach: number; /** Per cent it can be off, as measured for panels as fine as these; none when that wasn't measured for a net like this (in pieces, with far copper by its share, or without a plane). */ error?: { plane: number; between: number } }>;
   /** What was assumed, a sentence each. */
   assumptions: string[];
   /** The dielectric constant a person gave where the technology says none. */

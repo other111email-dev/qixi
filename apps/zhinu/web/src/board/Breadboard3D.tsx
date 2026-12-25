@@ -10,9 +10,10 @@
  */
 import { newer, readShapes, sameBuild, type Stage, WiredScene, type WiredHit, wrongWith, type Change } from "@niulang/app/breadboard";
 import { type Anchor, type LiveState, plainNet, type SessionClient, wiredAnchors, WiredNets, wiredPicked, wiredWords, type WiringView } from "@zhinu/core";
-import { type CSSProperties, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { type CSSProperties, type Ref, useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState } from "react";
 import * as THREE from "three";
 import { useLive } from "../code/use-live.ts";
+import type { ViewHandle } from "./Board2D.tsx";
 import { createScene } from "./scene3d.ts";
 
 const NOTHING: WiringView = { wiring: { schemaVersion: 2, parts: [], wires: [] }, kept: false, parts: [], notes: [] };
@@ -48,7 +49,7 @@ function stageOf(canvas: HTMLCanvasElement): { stage: Stage; t: ReturnType<typeo
   return { stage, t };
 }
 
-export function Breadboard3D({ client, cell, background }: { client: SessionClient; cell: string; background: string }) {
+export function Breadboard3D({ client, cell, background, ref }: { client: SessionClient; cell: string; background: string; ref?: Ref<ViewHandle> }) {
   const host = useRef<HTMLDivElement>(null), canvas = useRef<HTMLCanvasElement>(null);
   const scene = useRef<{ w: WiredScene; t: ReturnType<typeof createScene> }>(undefined);
   const [view, setView] = useState<WiringView>();
@@ -74,9 +75,12 @@ export function Breadboard3D({ client, cell, background }: { client: SessionClie
       sized = true;
     });
     ro.observe(el);
-    return () => { ro.disconnect(); w.dispose(); t.dispose(); scene.current = undefined; };
+    return () => { delete (window as unknown as { __zhinuBreadboard?: unknown }).__zhinuBreadboard; ro.disconnect(); w.dispose(); t.dispose(); scene.current = undefined; };
   }, []);
   useEffect(() => { scene.current?.t.renderer.setClearColor(background); scene.current?.t.render(); }, [background]);
+
+  // The window's Fit key (F, Home). Points of a board have no place here.
+  useImperativeHandle(ref, () => ({ fit: () => scene.current?.w.fit(), frame: () => undefined }), []);
 
   // ---------- What is built, and whether it still is the schematic's ----------
   const shown = useRef<WiringView>(undefined);
@@ -119,7 +123,7 @@ export function Breadboard3D({ client, cell, background }: { client: SessionClie
       void readShapes(view, get, (done, of) => { if (on) setReading({ done, of }); }).then(({ shapes, failed }) => {
         if (!on || !scene.current) return;
         setReading(undefined);
-        setPlain(failed.length ? `Drawn plain, their library shape couldn't be read: ${failed.join(", ")}${why ? ` (${why})` : ""}` : undefined);
+        setPlain(!failed.length ? undefined : /\badd-on\b/.test(why) ? `Drawn plain: ${failed.join(", ")}. The real shapes come from Niulang's add-on, which is off (Settings → Add-ons).` : `Drawn plain, their library shape couldn't be read: ${failed.join(", ")}`);
         if (!shapes.size) return;
         scene.current.w.show(view, shapes);
         if (!same) scene.current.w.refit();

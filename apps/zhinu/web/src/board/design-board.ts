@@ -96,7 +96,9 @@ export function useDesignBoard(client: SessionClient | undefined, designId: stri
         if (!v.board) return;
         // Probes arrive as a transaction just before this; they're marked where they are: the board's view stays as the
         // person left it (Q0044: showing never moves the view; off screen, the edge marker's Go to).
-        const go = () => setTimeout(() => boardViewer.reveal(v.board === "keep" ? undefined : v.board), 150);
+        // Its marks are on the PCB, so not behind the breadboard (batch 47 item 2).
+        const pcb = () => { const b = boardViewer.get(); return !!b.board && b.designId === designId && b.from !== "sketch"; };
+        const go = () => setTimeout(() => boardViewer.reveal(v.board === "keep" ? undefined : v.board, pcb() ? { show: "pcb" } : {}), 150);
         if (boardViewer.get().designId === designId) go();
         else void ensureDesignBoard(client, designId).then(go);
       }),

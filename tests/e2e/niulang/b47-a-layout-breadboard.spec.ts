@@ -137,6 +137,37 @@ test("Zhinü's layout window shows the breadboard, probes both ways with the sch
   await c.call("live.do", { do: "stop" });
   await expect(says).toContainText("No run");
 
+  // ---------- The bar's Find, and the Fit key ----------
+  const find = async (ref: string) => {
+    const box = page.locator(".layout-row").getByRole("textbox", { name: "Find a part, pin or net in this cell" });
+    await box.fill(ref);
+    await box.press("Enter");
+    await expect(board).toHaveAttribute("data-picked", ref); // still on the breadboard
+  };
+  await find("M1");
+  const near = await spot("screenOf", "RV1"), off = async () => { const p = await spot("screenOf", "RV1"); return Math.hypot(p.x - near.x, p.y - near.y); };
+  await page.mouse.move(near.x - 60, near.y);
+  await page.mouse.down({ button: "right" });
+  await page.mouse.move(near.x, near.y + 30, { steps: 4 });
+  await page.mouse.up({ button: "right" });
+  await expect.poll(off).toBeGreaterThan(20);
+  await page.keyboard.press("f");
+  await expect.poll(off).toBeLessThan(3);
+
+  // ---------- Another arrangement kept meanwhile: said, and drawn on a click ----------
+  const servoAt = await spot("screenOf", "M1");
+  const other = await c.call("wiring.get", {});
+  await c.call("wiring.write", { wiring: { ...other.wiring, parts: other.wiring.parts.map((p) => (p.ref === "M1" ? { ...p, at: [p.at[0], p.at[1] + 30, p.at[2]] as [number, number, number] } : p)) }, ...(other.hash ? { baseHash: other.hash } : {}), why: "the servo further back" });
+  const differs = page.getByTestId("breadboard-differs");
+  await expect(differs).toContainText("Ben kept another arrangement");
+  expect(await spot("screenOf", "M1")).toEqual(servoAt);
+  await differs.getByRole("button", { name: "Show the new one" }).click();
+  await expect(differs).toHaveCount(0);
+  await expect.poll(async () => { const now = await spot("screenOf", "M1"); return Math.hypot(now.x - servoAt.x, now.y - servoAt.y); }).toBeGreaterThan(5);
+  const [niulang] = await Promise.all([page.waitForEvent("popup"), page.getByRole("button", { name: "Arrange in Niulang" }).click()]);
+  await niulang.waitForURL(/\/niulang\/\?item=knob-arm&view=breadboard$/, { waitUntil: "commit" });
+  await niulang.close(); // the page itself is b47-a-breadboard.spec.ts's; both at once need more than 4 GB
+
   // ---------- The choice ----------
   const openLayout = async () => { await page.reload(); await expect(page.locator(".schematic canvas.viewer").first()).toHaveAttribute("data-view", /scale/, { timeout: 60_000 }); await page.locator('button.icon[aria-label="Layout"]').click(); const search = page.getByRole("combobox", { name: "Open a cell's layout in this window" }); await expect(search).toBeFocused(); await search.pressSequentially("Knob arm"); await expect(page.locator(`[role="listbox"] [data-value="${designId}"]`).first()).toBeVisible(); await page.keyboard.press("Enter"); };
   const choice = page.getByRole("group", { name: "PCB or breadboard" });
@@ -154,6 +185,17 @@ test("Zhinü's layout window shows the breadboard, probes both ways with the sch
   await choice.getByRole("button", { name: "Breadboard" }).click();
   await expect(says).toBeVisible();
 
+  // Its rows in the Workspace turn the window that is there, though it isn't the page's own.
+  const tree = page.getByRole("tree", { name: "Workspace" });
+  await page.getByRole("tab", { name: "Workspace" }).click();
+  await find("RV1");
+  await tree.getByRole("treeitem", { name: /^Layout(,|$)/ }).first().click();
+  await expect(page.locator(".board-panel")).toHaveCount(1);
+  await expect(page.locator(".board-panel")).toHaveAttribute("data-mode", "2d");
+  await row.click();
+  await expect(says).toBeVisible();
+  await expect(page.locator(".board-panel")).toHaveCount(1);
+
   // ---------- Niulang's add-on off ----------
   const addons = async () => (await c.call("features.list", {})).on;
   // Those that need it first: each pass turns off what nothing needs any more.
@@ -162,7 +204,7 @@ test("Zhinü's layout window shows the breadboard, probes both ways with the sch
   expect(await addons()).not.toContain("niulang");
   await openLayout(); // a window of its own, not the page's
   await choice.getByRole("button", { name: "Breadboard" }).click({ timeout: 60_000 });
-  await expect(page.getByTestId("breadboard-plain")).toContainText("Drawn plain", { timeout: 60_000 });
+  await expect(page.getByTestId("breadboard-plain")).toContainText("Niulang's add-on, which is off", { timeout: 60_000 });
   await expect(says).toContainText(`${v.wiring.parts.length} parts`);
   await shots(page, "layout-plain");
   c.close();

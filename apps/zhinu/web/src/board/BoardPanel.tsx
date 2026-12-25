@@ -111,6 +111,8 @@ export interface BoardRow {
   onActivate?(): void;
   /** The window's cell: what Mark ▸ marks belong to (D0518). */
   cell?: string;
+  /** Whether it is known if the cell has a board: not while a window of its own still reads it. */
+  checked?: boolean;
 }
 
 /**
@@ -350,8 +352,13 @@ function BoardPanelBody({ viewer, main, onTitle, row, prefs }: { viewer: BoardVi
   const hasBreadboard = useHasBreadboard(z.src.client, z.src.designId === showsCell ? showsCell : undefined);
   const [asked, setAsked] = useState<{ cell: string | undefined; show: BoardShows }>();
   const chosen = asked && asked.cell === showsCell ? asked.show : undefined;
-  const noPcb = boardChecked && (sketchShown ? !bs?.strokes.length && !bs?.shapes.length : !board);
+  const pcbKnown = main ? boardChecked : row?.checked !== false;
+  const noPcb = pcbKnown && (sketchShown ? !bs?.strokes.length && !bs?.shapes.length : !board);
   const onBreadboard = !!showsCell && !!z.src.client && (chosen === "breadboard" || (!chosen && hasBreadboard && noPcb));
+  useEffect(() => {
+    viewer.shows = onBreadboard ? "breadboard" : "pcb";
+    return () => void (viewer.shows = "pcb");
+  }, [viewer, onBreadboard]);
   const choice = (hasBreadboard || onBreadboard) && (
     <div className="seg" role="group" aria-label="PCB or breadboard">
       <button className={onBreadboard ? "" : "on"} aria-pressed={!onBreadboard} onClick={() => setAsked({ cell: showsCell, show: "pcb" })} title="The cell's circuit board">PCB</button>
@@ -413,19 +420,19 @@ function BoardPanelBody({ viewer, main, onTitle, row, prefs }: { viewer: BoardVi
   }, [main, s.title, onTitle, !!row]);
 
   // Someone asked for 2D or 3D, or to frame the probes (D0071): done once, by the panel that's here.
-  const handled = useRef(0);
   useEffect(() => {
     const r = s.request;
-    if (!r || r.serial <= handled.current) return;
-    handled.current = r.serial;
+    // Whether there is a PCB to show has to be known, unless it says which.
+    if (!r || (!r.show && !pcbKnown)) return;
+    viewer.answered(r.serial);
     if (r.mode) setMode(r.mode);
-    // Asked for by name; a mode or something to frame is of the PCB, where there is one.
-    if (r.show || !noPcb) setAsked({ cell: showsCell, show: r.show ?? "pcb" });
+    // Asked for by name; 2D and 3D are of the PCB, where there is one. Framing what's marked changes neither.
+    if (r.show || (r.mode && !noPcb)) setAsked({ cell: showsCell, show: r.show ?? "pcb" });
     // Only the person's own Find (D0082) and Go to ask for these now (Q0044: showing never moves the view): after the view
     // for that mode is up and the markers are in.
     if (r.frameMarkers) setTimeout(() => view.current?.frame(viewer.markerPoints()), r.mode === "3d" ? 600 : 100);
     if (r.frameHighlight) setTimeout(() => view.current?.frame(viewer.highlightPoints()), r.mode === "3d" ? 600 : 100);
-  }, [s.request]);
+  }, [s.request, pcbKnown]);
   // What's shown (highlighted, probes and other markers) stays where it is (Q0044): off screen, a marker at the window's
   // edge with Go to. Hidden with its × until something else is shown.
   const boardMain = useRef<HTMLDivElement>(null);
@@ -479,7 +486,7 @@ function BoardPanelBody({ viewer, main, onTitle, row, prefs }: { viewer: BoardVi
     }
   }, [shown, fixed, z.has("layout")]);
   const viewOnly = fixed || viewOnlyAsked;
-  const editing = z.has("layout") && mode === "2d" && (s.from === "layout" || !!fixedLayout);
+  const editing = !onBreadboard && z.has("layout") && mode === "2d" && (s.from === "layout" || !!fixedLayout);
   if (editing) hadEditor.current = true;
   const canStart = main && !viewOnlyAsked && z.has("layout") && !!client && can(client, "edit_design") && !!z.project && s.from !== "layout";
   const start = useCallback((from: "board" | "schematic" | "blank", technology?: string) => {
@@ -500,7 +507,7 @@ function BoardPanelBody({ viewer, main, onTitle, row, prefs }: { viewer: BoardVi
   useEffect(() => {
     const el = root.current;
     const win = el?.ownerDocument.defaultView;
-    if (!el || !win || editing || !board) return;
+    if (!el || !win || editing || !(board || onBreadboard)) return;
     let engaged = false;
     const down = (e: PointerEvent) => void (engaged = el.contains(e.target as Node));
     const key = (e: KeyboardEvent) => {
@@ -514,7 +521,7 @@ function BoardPanelBody({ viewer, main, onTitle, row, prefs }: { viewer: BoardVi
     win.addEventListener("pointerdown", down, true);
     win.addEventListener("keydown", key, true);
     return () => (win.removeEventListener("pointerdown", down, true), win.removeEventListener("keydown", key, true));
-  }, [editing, !!board, fitKeys]);
+  }, [editing, !!board, onBreadboard, fitKeys]);
   // Remove the design's board (D0327): its own layout and attached files go to the trash, the schematic stays; Undo brings it back.
   const canRemove = !viewOnly && !!client && can(client, "edit_design") && !!z.project && s.designId === designId && (s.from === "layout" || s.from === "attached");
   // Off the row since batch 28 e5 (D0489): the command list and the Workspace tree's Layout row keep it.
@@ -531,14 +538,14 @@ function BoardPanelBody({ viewer, main, onTitle, row, prefs }: { viewer: BoardVi
   // Checks (DRC, LVS, the review against the knowledge): a card on the board when asked for, not the side panel (e7, D0492).
   const [checksShown, setChecksShown] = useState(false);
   useEffect(() => {
-    if (!editing) return;
+    if (!editing && !onBreadboard) return; // asked for together with the PCB
     const on = (e: Event) => {
       const want = (e as CustomEvent<{ designId?: string } | undefined>).detail?.designId;
       if (!want || want === s.designId) setChecksShown(true);
     };
     window.addEventListener("zhinu-layout-checks", on);
     return () => window.removeEventListener("zhinu-layout-checks", on);
-  }, [editing, s.designId]);
+  }, [editing, onBreadboard, s.designId]);
   useEffect(() => {
     if (!editing) return;
     return registerCommands([{ id: "board.checks", title: "Show / hide checks (DRC, LVS, review against the knowledge)", words: ["drc", "lvs", "checks", "findings", "design rule check", "review"], where: "Layout", run: () => setChecksShown((v) => !v) }]);
@@ -572,7 +579,7 @@ function BoardPanelBody({ viewer, main, onTitle, row, prefs }: { viewer: BoardVi
       </div>
       <div className="board-main" ref={boardMain}>
         <Suspense fallback={<div className="panel-empty">Loading 3D…</div>}>
-          <Breadboard3D key={showsCell} client={z.src.client!} cell={showsCell} background={z.dark ? BG_2D : "#dfe2e6"} />
+          <Breadboard3D ref={view} key={showsCell} client={z.src.client!} cell={showsCell} background={z.dark ? BG_2D : "#dfe2e6"} />
         </Suspense>
       </div>
     </div>

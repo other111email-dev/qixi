@@ -170,6 +170,7 @@ export function parasiticsHandlers(env: ParasiticsEnv): Handlers {
       if (unfit) throw new Error(unfit);
       // The layout as it is now, for all of them; the person may go on editing, or open another cell.
       const folder = env.folder(), cell = cellOf(), db = JSON.stringify(b.db), programs = await findSolvers(), by = actor.kind === "human" ? actor.id : actor.model;
+      readOf(folder, cell); // a file from a newer Zhinü is refused before anything is worked out, not after
       const names = wanted.filter((n) => !running.has(`${cell} ${n}`));
       if (!names.length) throw new Error(`${wanted.join(", ")} ${wanted.length > 1 ? "are" : "is"} being worked out already`);
       names.forEach((n) => running.set(`${cell} ${n}`, ""));
@@ -177,46 +178,53 @@ export function parasiticsHandlers(env: ParasiticsEnv): Handlers {
       let pours = "";
       const done: string[] = [], failed: { net: string; why: string }[] = [];
       const work = async () => {
-        for (const net of names) {
-          // The pours are the same for every net: once they don't fit, the rest isn't started.
-          if (pours) { failed.push({ net, why: pours }); continue; }
-          const dir = mkdtempSync(join(tmpdir(), "zhinu-parasitics-"));
-          const made = (result: WorkerResult) => ({
-            ...result, ...(er ? { er } : {}),
-            prov: { by, origin: actor.kind === "human" ? "human" : "ai", at: new Date().toISOString(), ...(actor.kind === "agent" ? { provider: actor.provider, ...(actor.onBehalfOf ? { for: actor.onBehalfOf } : {}) } : {}) },
-          } as NetParasitics);
-          try {
-            writeFileSync(join(dir, "input.json"), `{"net":${JSON.stringify(net)},"programs":${JSON.stringify(programs)},"poursKnown":${stale === false}${er ? `,"er":${er}` : ""},"db":${db}}`);
-            const r = await env.jobs().run({ kind: "parasitics", label: `Copper of net ${net}`, by, command: process.execPath, args: [WORKER, dir], timeoutMs: 40 * 60_000, progress: (line) => {
+        try {
+          for (const net of names) {
+            // The pours are the same for every net: once they don't fit, the rest isn't started.
+            if (pours) { failed.push({ net, why: pours }); continue; }
+            const dir = mkdtempSync(join(tmpdir(), "zhinu-parasitics-"));
+            const made = (result: WorkerResult) => ({
+              ...result, ...(er ? { er } : {}),
+              prov: { by, origin: actor.kind === "human" ? "human" : "ai", at: new Date().toISOString(), ...(actor.kind === "agent" ? { provider: actor.provider, ...(actor.onBehalfOf ? { for: actor.onBehalfOf } : {}) } : {}) },
+            } as NetParasitics);
+            try {
+              writeFileSync(join(dir, "input.json"), `{"net":${JSON.stringify(net)},"programs":${JSON.stringify(programs)},"poursKnown":${stale === false}${er ? `,"er":${er}` : ""},"db":${db}}`);
+              const r = await env.jobs().run({ kind: "parasitics", label: `Copper of net ${net}`, by, command: process.execPath, args: [WORKER, dir], timeoutMs: 40 * 60_000, progress: (line) => {
+                try {
+                  const p = JSON.parse(line) as { text: string; fraction?: number };
+                  running.set(`${cell} ${net}`, p.text);
+                  env.changed();
+                  return p;
+                } catch {
+                  return undefined;
+                }
+              } }).done;
+              if (r.code) throw new Error(r.stderr.trim().split("\n").at(-1) || "it ended without an answer");
+              const result = JSON.parse(readFileSync(join(dir, "result.json"), "utf8")) as WorkerResult | { pours: string };
+              if ("pours" in result) throw new Error((pours = result.pours));
+              keep(folder, cell, made(result));
+              done.push(net);
+            } catch (e) {
+              failed.push({ net, why: (e as Error).message });
+              // It ended in the capacitance: the resistance was done, and is kept unless there is a whole answer already.
               try {
-                const p = JSON.parse(line) as { text: string; fraction?: number };
-                running.set(`${cell} ${net}`, p.text);
-                env.changed();
-                return p;
+                const half = (e as { reason?: string }).reason === "cancelled" ? undefined : halfDone(dir), before = readOf(folder, cell).nets[net];
+                if (half && !(before?.capacitance.why === undefined && before?.copper === half.copper)) keep(folder, cell, made(half));
               } catch {
-                return undefined;
+                /* the results can't be kept now: `why` says what went wrong, and the other nets go on */
               }
-            } }).done;
-            if (r.code) throw new Error(r.stderr.trim().split("\n").at(-1) || "it ended without an answer");
-            const result = JSON.parse(readFileSync(join(dir, "result.json"), "utf8")) as WorkerResult | { pours: string };
-            if ("pours" in result) throw new Error((pours = result.pours));
-            keep(folder, cell, made(result));
-            done.push(net);
-          } catch (e) {
-            failed.push({ net, why: (e as Error).message });
-            // It ended in the capacitance: the resistance was done, and is kept unless there is a whole answer already.
-            const half = (e as { reason?: string }).reason === "cancelled" ? undefined : halfDone(dir), before = readOf(folder, cell).nets[net];
-            if (half && !(before?.capacitance.why === undefined && before?.copper === half.copper)) keep(folder, cell, made(half));
-            // Stopped by a person: the rest isn't started.
-            if ((e as { reason?: string }).reason === "cancelled") break;
-          } finally {
-            rmSync(dir, { recursive: true, force: true });
-            running.delete(`${cell} ${net}`);
-            env.changed();
+              // Stopped by a person: the rest isn't started.
+              if ((e as { reason?: string }).reason === "cancelled") break;
+            } finally {
+              rmSync(dir, { recursive: true, force: true });
+              running.delete(`${cell} ${net}`);
+              env.changed();
+            }
           }
+        } finally {
+          names.forEach((n) => running.delete(`${cell} ${n}`));
+          env.changed();
         }
-        names.forEach((n) => running.delete(`${cell} ${n}`));
-        env.changed();
       };
       const mine = queue.then(work, work);
       queue = mine.catch(() => undefined);
