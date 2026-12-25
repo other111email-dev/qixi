@@ -310,6 +310,7 @@ export class Viewer {
     this.camera.up.set(0, 0, 1);
     this.controls = new OrbitControls(this.camera, this.renderer.domElement);
     this.controls.addEventListener("change", () => {
+      this.camera.updateMatrixWorld(); // as in setCamera: the labels are placed now, the picture with the next frame
       this.render();
       this.onCamera?.();
     });
@@ -801,6 +802,7 @@ export class Viewer {
       this.camera.up.copy(u0);
       levelUp(this.camera, e);
       this.controls.update();
+      this.camera.updateMatrixWorld(); // as in setCamera
       this.render();
       this.onCamera?.();
       this.easing = k < 1 ? this.win.requestAnimationFrame(step) : 0;

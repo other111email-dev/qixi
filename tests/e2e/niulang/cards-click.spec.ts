@@ -65,6 +65,26 @@ test("Niulang: in an assembly a click selects a named face and its card shows th
     return Math.hypot(now.x - then.x, now.y - then.y);
   }, [side, { position: [s2[0] + 16, s2[1] - 16, 4], target: s2, up: [0, 0, 1], fov: 50 }] as const);
   expect(early).toBeLessThan(0.5);
+  // And while the model is turned by hand: the labels are placed during the move, not a frame later.
+  await page.evaluate((p) => {
+    const w = window as unknown as { niulangTest: { project(p: unknown): { x: number; y: number } }; __during?: { x: number; y: number } };
+    window.addEventListener("pointermove", () => (w.__during = w.niulangTest.project(p)));
+  }, side);
+  const mid = (await page.getByTestId("viewer").boundingBox())!, cx = mid.x + mid.width / 2, cy = mid.y + mid.height / 2, from = await at(page, side);
+  await page.mouse.move(cx, cy);
+  await page.mouse.down();
+  await page.mouse.move(cx + 40, cy + 10, { steps: 2 });
+  const lag = await page.evaluate(async (p) => {
+    const w = window as unknown as { niulangTest: { project(p: unknown): { x: number; y: number } }; __during: { x: number; y: number } }, during = w.__during;
+    await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+    const then = w.niulangTest.project(p);
+    return Math.hypot(during.x - then.x, during.y - then.y);
+  }, side);
+  await page.mouse.up();
+  const turned = await at(page, side);
+  expect(Math.hypot(turned.x - from.x, turned.y - from.y)).toBeGreaterThan(3); // it did turn
+  expect(lag).toBeLessThan(0.5);
+  await setCamera(page, { position: [s2[0] + 16, s2[1] - 16, 4], target: s2, up: [0, 0, 1], fov: 50 });
   const q = await at(page, side);
   await page.mouse.move(q.x, q.y);
   await expect(page.getByTestId("hover-tip")).toHaveText("Standoff 2");
