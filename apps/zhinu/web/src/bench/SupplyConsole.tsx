@@ -5,8 +5,9 @@
  * lines are in the Lab's terminal (batch 26 d12); closing it keeps the log
  * with the unit. Plain code, no AI (D0009).
  */
-import type { LabConsoleInfo, LabSerialPort, LabSupplyChannel, SessionClient, UnitSummary } from "@zhinu/core";
+import { type LabConsoleInfo, type LabSerialPort, type LabSupplyChannel, type SessionClient, SUPPLY_MAY_BE_ON, supplyMayBeOn, type UnitSummary } from "@zhinu/core";
 import { useCallback, useEffect, useState } from "react";
+import type { DeviceRow } from "./LabConsole.tsx";
 
 const toast = (text: string) => window.dispatchEvent(new CustomEvent("zhinu-toast", { detail: text }));
 const amps = (a?: number) => (a === undefined || !Number.isFinite(a) ? "?" : Math.abs(a) < 1 ? `${Number((a * 1000).toFixed(1))} mA` : `${Number(a.toFixed(3))} A`);
@@ -21,6 +22,11 @@ export const BenchLost = ({ supply }: { supply: boolean }) => (
     {supply && <> <strong>Outputs may still be on, and can't be switched off from here: switch them off at the supply itself.</strong></>}
   </p>
 );
+
+/** Saved supplies without a connection, one line each: after a restart the bar is empty, and one left on isn't on it. */
+export const SuppliesNotConnected = ({ rows }: { rows: DeviceRow[] }) => rows.filter(supplyMayBeOn).map((r) => (
+  <p key={r.id} className="error-text lab-note" role="status" data-testid="supply-not-connected"><strong>{r.name}</strong> {SUPPLY_MAY_BE_ON}.</p>
+));
 
 /** Every channel of one supply: set volts and limit, output on/off, measured V and I, CV/CC. */
 export function SupplyCards({ id, client, serial, gone }: { id: string; client: SessionClient; serial: string; gone: boolean }) {

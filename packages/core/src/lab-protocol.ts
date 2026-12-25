@@ -156,6 +156,14 @@ export function isQueryLine(line: string): boolean {
   return parts.length > 0 && parts.every((p) => p.endsWith("?"));
 }
 
+/** What the Lab and agents say of a supply Zhinü has no connection to. Its state isn't known, so none is claimed. */
+export const SUPPLY_MAY_BE_ON = "not connected: its outputs may be on";
+/**
+ * A saved supply that isn't connected: after a server restart (which keeps no connections, D0463) or off the bar,
+ * one left on would otherwise go unmentioned. Not for a supply worked by hand: Zhinü never switches it.
+ */
+export const supplyMayBeOn = (i: Pick<LabInstrument, "kind" | "connection"> & { link?: LabLink }): boolean => i.kind === "supply" && i.connection.transport !== "manual" && i.link?.state !== "connected";
+
 /** The device card format (D0463): version 2 added access, the calibration date, and a kind that may be left out. */
 export const LAB_CARD_SCHEMA_VERSION = 2;
 

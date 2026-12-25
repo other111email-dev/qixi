@@ -23,7 +23,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useZhinu } from "../context.tsx";
 import { openTab } from "../workbench/tabs.ts";
 import { useGone } from "@qixi/workbench/reconnect";
-import { BenchLost, DutConsoleDetails, LAST_READ, SupplyCards } from "./SupplyConsole.tsx";
+import { BenchLost, DutConsoleDetails, LAST_READ, SuppliesNotConnected, SupplyCards } from "./SupplyConsole.tsx";
 import { DeviceBar, DeviceForm, type DeviceRow, dutId, Filters, SendBox, Terminal, type TermLine, unlinked } from "./LabConsole.tsx";
 import "./bench.css";
 
@@ -171,7 +171,7 @@ export function LabPanel() {
       />
       {/* The filters row (M3 mark 3): All or one device; who wrote it. */}
       <Filters lines={lines} rows={rows} consoles={consoles} device={device} writer={writer} onDevice={setDevice} onWriter={setWriter} />
-      {gone && <BenchLost supply={!rows.length || rows.some((r) => r.kind === "supply")} />}
+      {gone ? <BenchLost supply={!rows.length || rows.some((r) => r.kind === "supply")} /> : <SuppliesNotConnected rows={rows} />}
       {pending.map((p) => (
         <div key={p.id} className="pending" role="alert">
           <p><strong>{p.by.kind === "agent" ? p.by.model : p.by.id}</strong> asks to {p.action === "supply" ? "set a supply" : p.summary}.</p>

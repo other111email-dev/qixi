@@ -11,6 +11,7 @@
  * supplies (every write is checked against limits; an agent's write always
  * waits for the person; switching outputs off never waits).
  */
+import { SUPPLY_MAY_BE_ON, supplyMayBeOn } from "@zhinu/core";
 import { z } from "zod";
 import type { ToolContext, ToolDef } from "./tools.ts";
 
@@ -36,7 +37,7 @@ export const LAB_TOOLS: ToolDef[] = [
     async (_a, ctx) => {
       const r = await ctx.call("lab.instruments", {});
       if (!r.instruments.length) return `No instruments yet. Simulated ones can be started with lab_simulate (${r.simulatable.join(", ")}).`;
-      return r.instruments.map((i) => `${i.id}: ${i.name} (${i.kind}${i.model ? `, ${i.model}` : ""}${i.serial ? ` SN ${i.serial}` : ""}${i.asset ? `, asset ${i.asset}` : ""}) ${i.status}${i.access === "read-only" ? ", read only" : ""}, ${i.link?.state === "connected" ? "connected" : i.link?.state === "connecting" ? "still connecting" : "not connected"}${i.calibrationDue ? `, cal due ${i.calibrationDue}` : ""}${i.simulated ? `, simulated${i.running ? "" : " (stopped)"}` : ""}`).join("\n") + `\nDrivers: ${r.drivers.map((d) => `${d.id} (${d.label})`).join(", ")}`;
+      return r.instruments.map((i) => `${i.id}: ${i.name} (${i.kind}${i.model ? `, ${i.model}` : ""}${i.serial ? ` SN ${i.serial}` : ""}${i.asset ? `, asset ${i.asset}` : ""}) ${i.status}${i.access === "read-only" ? ", read only" : ""}, ${i.link?.state === "connected" ? "connected" : i.link?.state === "connecting" ? "still connecting" : supplyMayBeOn(i) ? SUPPLY_MAY_BE_ON : "not connected"}${i.calibrationDue ? `, cal due ${i.calibrationDue}` : ""}${i.simulated ? `, simulated${i.running ? "" : " (stopped)"}` : ""}`).join("\n") + `\nDrivers: ${r.drivers.map((d) => `${d.id} (${d.label})`).join(", ")}`;
     },
   ),
   tool(

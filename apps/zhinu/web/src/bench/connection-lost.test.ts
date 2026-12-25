@@ -5,7 +5,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { expect, it, vi } from "vitest";
 import { follow } from "../code/use-live.ts";
 import { type DeviceRow, SendBox, unlinked } from "./LabConsole.tsx";
-import { BenchLost, ChannelCard } from "./SupplyConsole.tsx";
+import { BenchLost, ChannelCard, SuppliesNotConnected } from "./SupplyConsole.tsx";
 
 // role.ts reads the page's address when it loads.
 vi.hoisted(() => vi.stubGlobal("location", { search: "", href: "http://localhost/" }));
@@ -27,6 +27,16 @@ it("a supply's channel: the last reading is marked as that, and its output can't
 it("says in plain sight that outputs may still be on, where there is a supply", () => {
   expect(renderToStaticMarkup(createElement(BenchLost, { supply: true }))).toMatch(/role="alert".*Outputs may still be on.*switch them off at the supply itself/);
   expect(renderToStaticMarkup(createElement(BenchLost, { supply: false }))).not.toContain("Outputs");
+});
+
+it("names each saved supply that isn't connected, and only those", () => {
+  const row = (id: string, x: object) => ({ id, name: id, kind: "supply", connection: { transport: "tcp" }, ...x });
+  const rows = [
+    row("after restart", {}), row("no answer", { link: { state: "off", note: "refused" } }), row("connected", { link: { state: "connected" } }),
+    row("by hand", { connection: { transport: "manual" } }), row("meter", { kind: "dmm" }),
+  ] as unknown as DeviceRow[];
+  const text = renderToStaticMarkup(createElement(SuppliesNotConnected, { rows })).replace(/<\/p>/g, "\n").replace(/<[^>]*>/g, "");
+  expect(text).toBe("after restart not connected: its outputs may be on.\nno answer not connected: its outputs may be on.\n");
 });
 
 it("the send pill has no green dot, and can't be sent to", () => {

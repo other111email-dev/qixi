@@ -4,14 +4,14 @@
  * entry is checked and carries its writer (D0111, D0016).
  */
 import { existsSync, mkdirSync, writeFileSync } from "node:fs";
-import { join, relative } from "node:path";
+import { join, relative, resolve } from "node:path";
 import { applyRow, pickRow, rowChoices, type Actor, asBuilt, checkInstall, computeNetlist, describeUnit, designHash, findUnits, type Methods, nextSerial, type Project, statusOf, systemBlocks, timeline, type UnitsData, unitTree, whereInstalled } from "@zhinu/core";
 import { cellOfDesignDir, UNITS_DIR, type Writer } from "@zhinu/kb";
 import { createUnit, loadUnits, logUnitEvent, resolveDesignDir } from "@zhinu/kb-zhinu";
 import { readTable } from "./cell-table-host.ts";
 import { asBuiltHandlers } from "./units-asbuilt.ts";
 import { loadItem } from "./system.ts";
-import { relKey, unitHome } from "@zhinu/kb-host";
+import { foldersStay, inTurn, relKey, unitHome } from "@zhinu/kb-host";
 
 type UnitsMethod = Extract<keyof Methods, `units.${string}`>;
 type Handlers = { [M in UnitsMethod]: (params: Methods[M]["params"], client: { actor: Actor }) => Promise<Methods[M]["result"]> | Methods[M]["result"] };
@@ -117,8 +117,6 @@ export function unitsHandlers(host: UnitsHost): Handlers {
       // The unit is this cell's, so the cell gets its folder: without one the unit would be filed with no cell, and nobody told.
       if (!item) host.makeFolder?.();
       host.flush();
-      const data = loadUnits(root);
-      const s = serial ?? nextSerial(data.records.keys(), prefix ?? (type === "assembly" ? "A-" : type === "board" ? "B-" : type === "cable" ? "W-" : "U-"));
       const it = item ?? openItem();
       const p = design(it);
       if (it && !p) throw new Error(`No cell at ${it} in the knowledge base`);
@@ -133,8 +131,14 @@ export function unitsHandlers(host: UnitsHost): Handlers {
       } catch {
         hash = undefined;
       }
-      const r = await createUnit(root, { serial: s, type, ...(it ? { item: it } : {}), ...(p ? { design: p.name } : {}), ...(revision ? { revision } : {}), ...(row ? { row } : {}), ...(hash ? { designHash: hash } : {}), ...(title ? { title } : {}), ...(notes ? { notes } : {}), ...(dut ? { dut } : {}) }, writerOf(client.actor));
-      const message = result(r);
+      // The cell is the one open when this was asked for; the serial is found in its turn, so two asked for at once don't get the same.
+      const stay = it ? foldersStay(root, [`${it}/record.md`]) : undefined;
+      const { s, message } = await inTurn(`unit-new:${resolve(root)}`, async () => {
+        stay?.();
+        const s = serial ?? nextSerial(loadUnits(root).records.keys(), prefix ?? (type === "assembly" ? "A-" : type === "board" ? "B-" : type === "cable" ? "W-" : "U-"));
+        const r = await createUnit(root, { serial: s, type, ...(it ? { item: it } : {}), ...(p ? { design: p.name } : {}), ...(revision ? { revision } : {}), ...(row ? { row } : {}), ...(hash ? { designHash: hash } : {}), ...(title ? { title } : {}), ...(notes ? { notes } : {}), ...(dut ? { dut } : {}) }, writerOf(client.actor));
+        return { s, message: result(r) };
+      });
       host.changed(s);
       return { serial: s, message };
     },
