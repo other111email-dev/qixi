@@ -80,7 +80,7 @@ test("Zhinü's layout window shows the breadboard, probes both ways with the sch
   await expect(page.getByRole("button", { name: "Arrange in Niulang" })).toBeVisible();
   await expect(page.locator(".breadboard-says")).not.toContainText("Making the real", { timeout: 60_000 });
 
-  // Its size and its view: on a machine with other letters the window's size may change after it was first fitted.
+  // Its size and its view as it opened, printed below beside those after F.
   const look0 = () => page.evaluate(() => { const g = (window as unknown as W).__zhinuBreadboard.scene, e = document.querySelector('[data-testid="layout-breadboard"]')!, p = g.screenOf("RV1")!; return `${e.clientWidth} x ${e.clientHeight}, RV1 at ${p.x.toFixed(1)}, ${p.y.toFixed(1)}`; });
   const opened = await look0();
   // ---------- Probing, both ways ----------
@@ -148,7 +148,7 @@ test("Zhinü's layout window shows the breadboard, probes both ways with the sch
     await expect(board).toHaveAttribute("data-picked", ref); // still on the breadboard
   };
   await find("M1");
-  // From F to F: when it opened, the window was fitted at another moment.
+  // From F to F: the fit takes in the servo's horn, which the run has turned since it opened.
   const drag = async () => {
     const at = await spot("screenOf", "RV1");
     await page.mouse.move(at.x - 60, at.y);

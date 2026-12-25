@@ -53,6 +53,18 @@ test("Niulang: in an assembly a click selects a named face and its card shows th
   const s2: V3 = [5.86, 44.545, 3];
   await setCamera(page, { position: [s2[0] + 16, s2[1] - 16, 4], target: s2, up: [0, 0, 1], fov: 50 });
   const side: V3 = [s2[0] + 3 * Math.SQRT1_2, s2[1] - 3 * Math.SQRT1_2, 3]; // the side facing the camera
+  // Where a point is on screen is right at once, not only after the next frame (batch 47: on a slow machine the pointer went to where it had been).
+  const early = await page.evaluate(async ([p, cam]) => {
+    const t = (window as unknown as { niulangTest: { setCamera(c: unknown): void; project(p: unknown): { x: number; y: number } } }).niulangTest;
+    t.setCamera({ ...(cam as object), position: [80, -90, 120], target: [40, 30, 0] });
+    await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+    t.setCamera(cam);
+    const now = t.project(p);
+    await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+    const then = t.project(p);
+    return Math.hypot(now.x - then.x, now.y - then.y);
+  }, [side, { position: [s2[0] + 16, s2[1] - 16, 4], target: s2, up: [0, 0, 1], fov: 50 }] as const);
+  expect(early).toBeLessThan(0.5);
   const q = await at(page, side);
   await page.mouse.move(q.x, q.y);
   await expect(page.getByTestId("hover-tip")).toHaveText("Standoff 2");

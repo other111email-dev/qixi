@@ -924,6 +924,7 @@ export class Viewer {
     this.camera.far = size * 20;
     this.camera.updateProjectionMatrix();
     this.controls.update();
+    this.camera.updateMatrixWorld(); // as in setCamera
     this.render();
     this.onCamera?.();
   }
@@ -949,6 +950,7 @@ export class Viewer {
     this.camera.far = ball.radius * 40;
     this.camera.updateProjectionMatrix();
     this.controls.update();
+    this.camera.updateMatrixWorld(); // as in setCamera
     this.render();
     this.onCamera?.();
   }
@@ -1883,6 +1885,8 @@ export class Viewer {
     if (v.fov) this.camera.fov = v.fov;
     this.camera.updateProjectionMatrix();
     this.controls.update();
+    // Now, not with the next frame: until then `project` and picks would still go by where the camera was (batch 47).
+    this.camera.updateMatrixWorld();
     this.render();
     this.onCamera?.();
   }
