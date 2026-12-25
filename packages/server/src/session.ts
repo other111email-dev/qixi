@@ -3586,7 +3586,8 @@ export class Session {
       const todo = blocksToExpand(k, blocks).filter((b) => !Object.values(e.state.sheets).some((d) => d.symbols.some((s) => s.fields[BLOCK_FIELD] === b.id)));
       // A sketch with no sheet coordinates (made in the old sketch panel): ELK lays the blocks out (left to right, signal flow), below what's there.
       const below = Math.max(0, ...Object.values(e.state.sheets[file]?.symbols ?? []).map((s) => s.at.y)) + 40;
-      const placed = k.sheet ? undefined : await layoutBlocks(blockView(e.state, undefined, [k.id]), newElk() as unknown as ElkLike, () => ({ w: 70, h: 60 }), 30);
+      const elk = k.sheet ? undefined : ((await newElk()) as unknown as ElkLike);
+      const placed = elk && (await layoutBlocks(blockView(e.state, undefined, [k.id]), elk, () => ({ w: 70, h: 60 }), 30));
       const out: { block: string; label: string; template: string; summary: string; warnings: string[] }[] = [];
       for (const [i, b] of todo.entries()) {
         const box = placed?.boxes.get(b.id);
