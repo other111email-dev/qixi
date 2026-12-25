@@ -97,11 +97,16 @@ export function verilogFiles(view: string | undefined): string[] {
   }
 }
 
-/** Keep a file in the cell. Runs keep their own copies, so replacing one changes no past run. */
-export function writeVerilog(view: string, name: string, text: string): void {
+/** Refuses a name or text that can't be kept as Verilog in a cell. */
+export function checkVerilog(name: string, text: string): void {
   if (!verilogNameOk(name)) throw new Error(`"${name.slice(0, 80)}" can't be a Verilog file's name here: letters, digits, "-", "_", ".", ending in .v, .sv, .vh, .svh, .hex or .mem, and not starting with zhinu-, firmware-, verilog- or digital`);
   if (Buffer.byteLength(text) > VERILOG_MAX_BYTES) throw new Error(`${name} is over ${VERILOG_MAX_BYTES / 1024 / 1024} MB`);
   if (text.includes("\0")) throw new Error(`${name} isn't text`);
+}
+
+/** Keep a file in the cell. Runs keep their own copies, so replacing one changes no past run. */
+export function writeVerilog(view: string, name: string, text: string): void {
+  checkVerilog(name, text);
   const dir = join(view, VERILOG_DIR);
   mkdirSync(dir, { recursive: true });
   if (!isInside(realpathSync(dir), realpathSync(view))) throw new Error(`The cell's ${VERILOG_DIR} folder is a link to somewhere else`);

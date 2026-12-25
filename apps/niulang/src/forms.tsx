@@ -291,6 +291,12 @@ export function explodeKey(s: S, a: "exploded" | "explodeBack" | "explodeOn"): v
   showExplode(s, view, cur.step, step);
 }
 
+/** The exploded view off without moving the parts back: a walkthrough moves them now (Niulang 0260). */
+export function leaveExploded(): void {
+  cancelAnimationFrame(anim);
+  if (M.st.explode?.on) M.put({ explode: { ...M.st.explode, on: false } });
+}
+
 /** The strip's words while exploded: "Exploded: step 2 of 3". */
 export function explodeLabel(s: S): string | undefined {
   const m = s.model;

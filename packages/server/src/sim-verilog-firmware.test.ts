@@ -49,7 +49,8 @@ afterAll(() => {
 });
 
 const verilog = async (text: string) => {
-  await c.call("sim.verilog.set", { symbol: u1, file: "t.v", text });
+  const was = await c.call("files.text", { root: "design", path: "sims/verilog/t.v" }).catch(() => undefined);
+  await c.call("sim.verilog.set", { symbol: u1, file: "t.v", text, ...(was ? { baseHashes: { "t.v": was.hash } } : {}) });
   await c.call("sim.verilog.approve", { symbol: u1, hash: (await c.call("sim.part", { symbol: u1 })).verilog!.hash! });
 };
 const firmware = (name: string) => c.call("sim.firmware.set", { symbol: a1, file: `${name}.hex`, text: hex(name) });

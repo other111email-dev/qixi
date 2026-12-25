@@ -829,7 +829,7 @@ interface BoardSupply { ref: string; symbol: string; name: string; node: string;
 function firmwareElement(part: Part, file: string, value: string, read: SpiceOptions["readFirmware"], wired: (p: { number: string }) => boolean, node: NodeOf, taken: Set<string>): string | { elements: SpiceElement[]; text: string; use: FirmwareUse; supplies: BoardSupply[]; warnings: string[] } {
   const { ref, sym } = part;
   const fp = firmwarePins([sym.libId.split(":").pop(), value, part.lib?.fields["Value"]], part.pins);
-  if (!fp) return `its firmware ${file} runs only on an Arduino Uno or an ATmega328P (known by the symbol's name and pin names)`;
+  if (!fp) return `its firmware ${file} runs only on an Arduino Uno or Nano, or an ATmega328P (known by the symbol's name and pin names)`;
   if (!firmwareNameOk(file)) return `its firmware field isn't a .hex file's name (${file.slice(0, 80)})`;
   if (!read) return "firmware runs only for parts on the open cell's own schematic, not inside a cell it places";
   const text = read(file);
@@ -848,7 +848,7 @@ function firmwareElement(part: Part, file: string, value: string, read: SpiceOpt
   const gnd = at("gnd")[0];
   if (!gnd) return "its GND isn't connected";
   const vcc = at("vcc")[0];
-  if (!vcc && fp.chip !== "uno") return "its VCC isn't connected";
+  if (!vcc && fp.chip === "atmega328p") return "its VCC isn't connected";
   const warnings: string[] = [];
   const io = [...fp.roles.keys()].filter((r) => /^p[bcd]\d$|^adc[67]$/.test(r) && at(r).length).sort();
   // The crystal's pins and the reset pin aren't I/O here.
@@ -867,7 +867,7 @@ function firmwareElement(part: Part, file: string, value: string, read: SpiceOpt
   };
   const extra: SpiceElement[] = [];
   const src = (name: string, plus: string, minus: string, volts: number, what: string) => extra.push({ ref, symbolId: sym.uuid, name, source: "fields", model: what, pins: [{ pin: "", port: "+", node: plus }, { pin: "", port: "-", node: minus }], lines: [`${name} ${plus} ${minus} DC ${volts}`] });
-  if (fp.chip === "uno") {
+  if (fp.chip !== "atmega328p") {
     if (vcc) supply("vcc", 5, "the board's +5V, from USB");
     else src(`V${key}_vcc`, own, gnd.node, 5, "the board's +5V, from USB");
     supply("v3v3", 3.3, "the board's 3V3");

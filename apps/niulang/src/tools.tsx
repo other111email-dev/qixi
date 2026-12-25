@@ -25,7 +25,9 @@ import { useFeatureCall } from "./features-panel.tsx";
 import { cancelFeatureForm, FeatureForm, featureFormCommands, featureFormState, FORM_WORDS, meshPicked, pickWanted, startFeatureForm, takePick, useFeatureForms } from "./feature-tools.tsx";
 import { cancelMoreForm, explodeLabel, MORE_WORDS, moreCommands, MoreForm, useMoreForms, cancelSurfaceForm, pickedSurface, SURFACE_WORDS, surfaceCommands, SurfaceForm, useSurfaceForms, cancelSheetForm, SHEET_WORDS, sheetCommands, SheetForm, useSheetForms } from "./forms.tsx";
 import { useNiulang } from "./state.tsx";
-import { strengthCommand, useStrength } from "./strength-open.tsx";
+import { heatCommand, strengthCommand, useStrength, vibrationCommand } from "./strength-open.tsx";
+import { useWalk, walkClick, walkCommand } from "./walkthrough-open.tsx";
+import { motionCommand, useMotion } from "./motion-open.tsx";
 import { cancelExactForm, exactCommand, ExactForm, useExactForm } from "./exact-form.tsx";
 import { cancelToleranceForm, toleranceCommand, ToleranceForm, useToleranceForm } from "./tolerance-form.tsx";
 import { useValue } from "./view-stores.ts";
@@ -34,7 +36,11 @@ import type { DimSpec, EdgeMark, Hit } from "./viewer.ts";
 import { runMakeCheck } from "./make-open.ts";
 
 /** Its code loads when it first opens; it then stays, as what is typed in it does. */
+const WalkthroughForm = lazyPanel(() => import("./walkthrough-form.tsx"), "WalkthroughForm", null);
 const StrengthForm = lazyPanel(() => import("./strength-form.tsx"), "StrengthForm", null);
+const MotionForm = lazyPanel(() => import("./motion-form.tsx"), "MotionForm", null);
+const VibrationForm = lazyPanel(() => import("./vibration-form.tsx"), "VibrationForm", null);
+const HeatForm = lazyPanel(() => import("./heat-form.tsx"), "HeatForm", null);
 
 // ── The tool store (one per page: the main window and its pop-outs share it) ─────────────────────────
 
@@ -309,6 +315,7 @@ export function toolClick(s: ReturnType<typeof useNiulang>, hit: Hit | undefined
   if (st.edgeFor) { sketchEdgeClick(s, hit); return true; }
   if (st.tool?.kind === "measure") { measureClick(s, hit); return true; }
   if (st.tool?.kind === "edges") { edgeClick(s, hit); return true; }
+  if (walkClick(s, hit)) return true; // a walkthrough's step takes the part (Niulang 0260)
   // A feature form waiting for its axis or plane (Niulang 0240).
   return takePick(s, hit);
 }
@@ -423,6 +430,10 @@ export function useViewCommands(): string {
       toleranceCommand(S, k("tolerance"), leaveForms),
       exactCommand(S, leaveForms),
       strengthCommand(S),
+      walkCommand(S),
+      motionCommand(S),
+      vibrationCommand(S),
+      heatCommand(S),
       { id: "view.deleteFaces", title: "Delete the picked faces and heal the hole", short: "Delete face", where: "3D view", kind: "build", words: ["remove", "heal"], ...(k("deleteSelected") ? { key: k("deleteSelected") } : {}), strip: ["niulang.picked"], disabled: noFaces, run: () => runDeleteFaces(S()) },
       { id: "view.fillet", title: "Fillet: click edges (or a face: every edge around it), type the radius, Enter", short: "Fillet", where: "3D view", kind: "build", words: ["round", "blend", "radius"], ...(k("fillet") ? { key: k("fillet") } : {}), strip: ["niulang.picked", "niulang.edges"], disabled: noPart, active: () => st.tool?.kind === "edges" && st.tool.feature === "fillet", run: () => startEdges(S(), "fillet") },
       { id: "view.chamfer", title: "Chamfer: click edges (or a face: every edge around it), type the size, Enter", short: "Chamfer", where: "3D view", kind: "build", words: ["bevel"], ...(k("chamfer") ? { key: k("chamfer") } : {}), strip: ["niulang.picked", "niulang.edges"], disabled: noPart, active: () => st.tool?.kind === "edges" && st.tool.feature === "chamfer", run: () => startEdges(S(), "chamfer") },
@@ -494,7 +505,11 @@ export function ViewTools() {
   const go = useFeatureCall();
   // Opened once, the strength rows stay mounted (they draw nothing while closed): what was typed is still there.
   const strengthOpened = useRef(false);
-  if (useStrength()) strengthOpened.current = true;
+  if (useStrength("strength")) strengthOpened.current = true;
+  const walk = useWalk();
+  const motionOpened = useRef(false);
+  if (useMotion()) motionOpened.current = true;
+  const vibration = !!useStrength("vibration"), heat = !!useStrength("heat");
   const box = useRef<HTMLInputElement>(null);
   const ffl = useFeatureForms();
   const mfl = useMoreForms();
@@ -620,6 +635,10 @@ export function ViewTools() {
         </div>
       )}
       {s.slot.front && strengthOpened.current && <StrengthForm />}
+      {s.slot.front && walk && <WalkthroughForm />}
+      {s.slot.front && motionOpened.current && <MotionForm />}
+      {s.slot.front && vibration && <VibrationForm />}
+      {s.slot.front && heat && <HeatForm />}
       <ToleranceForm />
       <ExactForm />
       <FeatureForm />

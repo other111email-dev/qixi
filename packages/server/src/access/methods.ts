@@ -38,6 +38,7 @@ export const METHOD_ACCESS = {
 
   // Files and folders: the knowledge base's designs (GUARDS), never a folder of the server's disk.
   "files.list": "viewer", "files.read": "viewer", "files.readBytes": "viewer", "files.fabView": "viewer", "files.writePlotView": "editor",
+  "files.text": "viewer", "files.write": "editor", // a cell's notes and Verilog; library cells and Verilog are the owner's (code/text-files.ts, D0534)
   "files.reveal": "owner", "files.openInKicad": "owner", "files.openPlaces": "owner", "files.browse": "owner",
   "files.delete": "owner", "files.trash": "owner", "files.restore": "owner", "files.decideDelete": "owner", "layout.remove": "owner", "schematic.remove": "owner",
   "folder.list": "owner", "folder.read": "owner", "folder.readBytes": "owner", "folder.browse": "owner",
@@ -101,13 +102,16 @@ export const METHOD_ACCESS = {
   "sim.firmware.set": "editor", "sim.netlist": "editor", "sim.circuit": "editor", "sim.run": "editor", "sim.setup.write": "editor", "sim.setup.edit": "editor", "sim.setup.undo": "editor", "sim.setup.run": "editor", "sim.runs.resume": "editor", "sim.runs.stop": "editor", "sim.runs.reevaluate": "editor", "sim.runs.name": "editor", "sim.testbench.create": "editor",
   // Programs of a cell and their live run (batch 45, core live-run.ts). Building runs a compiler on this computer: the owner's.
   "code.list": "viewer", "code.read": "viewer", "live.state": "viewer", "live.traces": "viewer", "wiring.get": "viewer", "wiring.write": "editor",
-  "code.write": "editor", "code.breaks": "editor", "live.start": "editor", "live.do": "editor", "live.input": "editor", "live.detail": "editor",
+  "arms.get": "viewer", "arms.of": "viewer", "arms.set": "editor",
+  "code.write": "editor", "code.breaks": "editor", "live.start": "editor", "live.do": "editor", "live.input": "editor", "live.allow": "editor", "live.detail": "editor",
   "code.build": "owner",
   // A part's Verilog is a program that runs on this computer (D0527): the owner's, from its file to the yes.
   "sim.verilog.set": "owner", "sim.verilog.check": "owner", "sim.verilog.approve": "owner",
   "sim.runs.restore": "owner", "sim.runs.remove": "owner", "sim.runs.clean": "owner",
   "sim.model.link": "owner", "sim.model.write": "owner", "sim.model.validate": "owner", "sim.model.review": "owner", "sim.model.default": "owner", "sim.model.fit": "owner",
 
+  // Board parasitics (D0535): reading for everyone, working out for editors.
+  "parasitics.net": "viewer", "parasitics.list": "viewer", "parasitics.beside": "viewer", "parasitics.run": "editor",
   // Systems, faults, answers.
   "system.items": "viewer", "system.netlist": "viewer", "system.otherEnd": "viewer", "system.upstream": "viewer", "system.trace": "viewer", "system.placeBlock": "editor", "system.updateBlocks": "editor",
   "interconnect.get": "viewer", "interconnect.setCable": "editor", "interconnect.csv": "editor",
@@ -125,15 +129,15 @@ export const METHOD_ACCESS = {
 /** Work that can keep a core busy: on a server, one of these at a time for each person who isn't an owner (Limits.longWork). */
 export const LONG_WORK: ReadonlySet<string> = new Set<keyof Methods>([
   "layout.route.plan", "layout.route.autoroute", "layout.route.exportDsn", "layout.fab.write", "fab.jlc", "layout.drc.run", "layout.pour.fill", "layout.review", "layout.autoplace", "layout.step", "layout.exportKicad",
-  "cell.export", "cell.exportPdf", "faults.generate", "faults.fmeaReport", "knowledge.wikiExport", "kb.check",
+  "cell.export", "cell.exportPdf", "faults.generate", "faults.fmeaReport", "parasitics.run", "knowledge.wikiExport", "kb.check",
 ]);
 
 /** Who hears each event. One that isn't listed (a host add-on's own) goes to the owner only. */
 export const EVENT_ACCESS = {
   opened: "viewer", txn: "viewer", presence: "viewer", selection: "viewer", people: "viewer", pointer: "viewer", movedAfterYou: "viewer", files: "viewer", kbChanged: "viewer", kbInk: "viewer", drc: "viewer", prefs: "viewer", view: "viewer", play: "viewer", steps: "viewer", tab: "viewer", local: "viewer", openFile: "viewer", explode: "viewer", plot: "viewer", board: "viewer", plotBig: "viewer",
-  simModels: "viewer", libraries: "viewer", masks: "viewer", units: "viewer", diagnosis: "viewer", faults: "viewer", answers: "viewer", unit: "viewer", features: "viewer", datasheets: "viewer", partsPolicy: "viewer", models3d: "viewer", layout: "viewer", layoutMeasure: "viewer", deleted: "viewer",
+  simModels: "viewer", libraries: "viewer", masks: "viewer", units: "viewer", diagnosis: "viewer", faults: "viewer", answers: "viewer", unit: "viewer", features: "viewer", datasheets: "viewer", partsPolicy: "viewer", models3d: "viewer", layout: "viewer", layoutMeasure: "viewer", parasitics: "viewer", deleted: "viewer",
   jobs: "editor",
-  labPending: "owner", lab: "owner", labConsole: "owner", labSupply: "owner", labTerminal: "owner", chat: "owner", sessionMap: "owner", sessionActivity: "owner", featuresPending: "owner", deleteProposals: "owner", code: "viewer", live: "viewer", sharedLibrary: "owner",
+  labPending: "owner", lab: "owner", labConsole: "owner", labSupply: "owner", labTerminal: "owner", chat: "owner", sessionMap: "owner", sessionActivity: "owner", featuresPending: "owner", deleteProposals: "owner", code: "viewer", live: "viewer", wiring: "viewer", sharedLibrary: "owner",
 } as const satisfies Record<keyof Events, MethodAccess>;
 
 const refuse = (what: string): never => {
@@ -178,6 +182,8 @@ export const GUARDS: Partial<Record<keyof Methods, (params: P, c: GuardContext) 
   "files.read": readable,
   "files.readBytes": readable,
   "files.writePlotView": readable,
+  "files.text": readable,
+  "files.write": readable,
   "files.fabView": (p, c) => readable({ ...p, root: "design" }, c),
   "plot.big.open": (p, c) => plotFile(p["fileId"], c),
   "plot.why": (p, c) => plotFile(p["fileId"], c),

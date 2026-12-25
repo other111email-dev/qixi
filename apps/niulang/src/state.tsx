@@ -271,10 +271,10 @@ export function useCellState(app: AppState, slot: CellSlot) {
     if (!mine.length) return;
     setRev((n) => n + 1);
     // Sketches, dimensions kept on the view (tools.tsx reads those itself, Niulang D0102) and drive limits (the Drive
-    // row holds its own, D0119) don't move the 3D view.
-    if (mine.every((p) => /(^|\/)(sketches|measurements|drives|strength)\.json$|\/derived\/strength-[^/]*\.json$/.test(p))) return;
+    // row holds its own, D0119) and walkthroughs (answers.jsonl, Niulang 0260) don't move the 3D view.
+    if (mine.every((p) => /(^|\/)(sketches|measurements|drives|strength|motion|vibration|heat)\.json$|(^|\/)knowledge\/answers\.jsonl$|\/derived\/(strength|motion|vibration|heat)-[^/]*\.json$/.test(p))) return;
     // The views' own files (kbSchemaVersion 7) hold sketches and drive limits too: read again, keep the model if the same.
-    const quiet = mine.every((p) => /(^|\/)(3d|assembly)\.jsonl$|(^|\/)(sketches|measurements|drives|strength)\.json$|\/derived\/strength-[^/]*\.json$/.test(p));
+    const quiet = mine.every((p) => /(^|\/)(3d|assembly)\.jsonl$|(^|\/)(sketches|measurements|drives|strength|motion|vibration|heat)\.json$|(^|\/)knowledge\/answers\.jsonl$|\/derived\/(strength|motion|vibration|heat)-[^/]*\.json$/.test(p));
     reload(m.id, { quiet }).catch(() => undefined);
   }), [client, reload]);
 
