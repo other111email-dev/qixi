@@ -87,6 +87,8 @@ test("a GAL's card takes a Verilog file, asks before it runs, and the plot has i
   await vl.getByRole("alert").scrollIntoViewIfNeeded();
   await shot(page, "compile-error");
 
+  // Another text over a file that is in the cell: asked first (D0534).
+  page.once("dialog", (d) => (expect(d.message()).toContain("pwm.v is in this cell already"), void d.accept()));
   await files.setInputFiles(PWM);
   await expect(vl.getByRole("table", { name: "Ports of U1" })).toContainText("i6");
   await expect(vl.getByLabel("Pin for port clk")).toHaveValue("1");

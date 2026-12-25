@@ -33,12 +33,16 @@ async function shot(page: Page, name: string) {
 }
 
 async function open(page: Page, at: Date) {
+  await page.addInitScript(() => window.addEventListener("zhinu-point", (e) => { if ((e as CustomEvent<{ doc?: Document }>).detail.doc) document.documentElement.dataset["pointed"] = "1"; }));
   await page.clock.install({ time: at });
   await page.goto(`/?design=${encodeURIComponent(DESIGN)}`);
   await expect(page.locator(".conn-live")).toBeVisible({ timeout: 15_000 });
   await expect(page.locator(`.app[data-design="${DESIGN}"]`)).toBeVisible({ timeout: 15_000 });
   await expect(page.locator("canvas.viewer").first()).toHaveAttribute("data-view", /scale/);
   await expect(page.locator(".companion-her")).toBeAttached();
+  // The schematic has told her once what it points at: whatever is in that first word is old news to her, so something
+  // pointed at before it she never visits (batch 46 item 1, seen on GitHub).
+  await expect(page.locator("html")).toHaveAttribute("data-pointed", "1", { timeout: 15_000 });
 }
 
 const her = (page: Page) => page.locator(".companion-her");

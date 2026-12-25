@@ -42,6 +42,8 @@ const hash = (secret: string) => createHash("sha256").update(secret).digest("hex
 const secret = () => randomBytes(32).toString("base64url");
 /** Names that look the same are the same person. */
 const same = (a: string, b: string) => fold(a) === fold(b);
+/** A person's name as a key: two that differ only in case or spaces are one person. */
+export const personKey = (s: string): string => fold(s);
 const fold = (s: string) => s.normalize("NFKC").trim().replace(/\s+/g, " ").toLowerCase();
 
 /** A person's name as it is kept, or why it can't be one: it ends up in every record they make. */

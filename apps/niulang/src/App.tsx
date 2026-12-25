@@ -31,7 +31,7 @@ import { frontView, isViewId, NEW_VIEW_EVENT, OPEN_WHITEBOARD_EVENT, openWindows
 import { DIRECT_OF, KeymapCtx, NIULANG_APP_ACTIONS, NiulangHotkeys, niulangKeys, PANEL_OF, useKeymap, useNiulangKeymap, usePrefs } from "./keys.tsx";
 import { kbInkStore, type KbInkEvents, kbWhiteboardStore, type KbCall, whiteboardItem } from "./stores.ts";
 import { NiulangSettingsCtx, SettingsPanel } from "./settings.tsx";
-import { lazyPanel, PeopleHere, usePeopleHere } from "@qixi/workbench";
+import { connectionLost, lazyPanel, PeopleHere, useConnectionLost, usePeopleHere } from "@qixi/workbench";
 // Windows whose code loads the first time they open (batch 41 p2, F20): the library (its own 3D previews) and the
 // Knowledge window; the sketcher and the Drawing window since batch 44.
 const LibraryPanel = lazyPanel(() => import("./library-panel.tsx"), "LibraryPanel");
@@ -44,6 +44,8 @@ import { mateFromSelection } from "./corners.tsx";
 import { cancelTool, deleteSelectedDimensions, startEdges, leaveForms, startTool } from "./tools.tsx";
 import { cancelExactForm } from "./exact-form.tsx";
 import { cancelStrength, strengthAddon } from "./strength-open.tsx";
+import { cancelWalk, useWalkPlay } from "./walkthrough-open.tsx";
+import { cancelMotion, motionAddon, motionNow, playMotion } from "./motion-open.tsx";
 import { cancelToleranceForm, startToleranceForm } from "./tolerance-form.tsx";
 import { cancelFeatureForm, featureFormState, FORM_OF, meshPicked, startFeatureForm } from "./feature-tools.tsx";
 import { cancelOutputs, toggleParams, toggleSection } from "./outputs-ui.tsx";
@@ -89,7 +91,7 @@ export function App() {
   useEffect(() => {
     let live = true;
     let c: NiulangClient | undefined;
-    connect().then((x) => { c = x.client; if (live) setConn(x); else x.client.close(); }, (e: Error) => live && setConn({ error: e.message }));
+    connect().then((x) => { c = x.client; if (!live) return x.client.close(); setConn(x); void x.client.closed.then(() => live && connectionLost()); }, (e: Error) => live && setConn({ error: e.message }));
     return () => { live = false; c?.close(); };
   }, []);
   if (!conn || "error" in conn) {
@@ -137,7 +139,7 @@ function Connected({ client, me, theme }: { client: NiulangClient; me: Actor; th
   const firstFront = useRef(true);
   useEffect(() => {
     if (firstFront.current) { firstFront.current = false; return; }
-    cancelToleranceForm(); cancelExactForm(); cancelFeatureForm(); cancelMoreForm(); cancelSurfaceForm(); cancelSheetForm(); cancelTool(); cancelOutputs(); cancelReview(); cancelStrength();
+    cancelToleranceForm(); cancelExactForm(); cancelFeatureForm(); cancelMoreForm(); cancelSurfaceForm(); cancelSheetForm(); cancelTool(); cancelOutputs(); cancelReview(); cancelStrength(); cancelMotion(); cancelWalk();
   }, [front]);
   const call = useMemo<KbCall>(() => ((m, p) => client.call(m, p as never)) as KbCall, [client]);
   // Kept ink and whiteboards hear the session's kbInk (an agent's sketch from the chat shows at once, Zhinü D0349).
@@ -159,9 +161,10 @@ function Connected({ client, me, theme }: { client: NiulangClient; me: Actor; th
     return () => window.removeEventListener(NIULANG_SAY, on);
   }, []);
   const api = useRef<DockviewApi>(undefined);
+  useWalkPlay(state);
   const companion = useCompanionOn(client);
   const features = useFeatures(client);
-  useEffect(() => strengthAddon.set(features.includes("niulang-checks")), [features]);
+  useEffect(() => { strengthAddon.set(features.includes("niulang-checks")); motionAddon.set(features.includes("niulang-motion")); }, [features]);
   // Sheet metal's keys and strip entries follow its add-on (batch 21 item G, Niulang D0188).
   const sheetOn = features.includes("niulang-sheet-metal");
   useEffect(() => setSheetAddon(sheetOn), [sheetOn]);
@@ -234,7 +237,7 @@ function Connected({ client, me, theme }: { client: NiulangClient; me: Actor; th
       // Draw to model (Niulang D0043): a reading shown on a part takes Tab, Ctrl+Enter, Ctrl+⌫ and Esc first.
       const dr = state.draw;
       // Esc leaves the tool that's on (the measurement in progress first).
-      if (a === "cancel" && (cancelToleranceForm() || cancelExactForm() || cancelFeatureForm() || cancelMoreForm() || cancelSurfaceForm() || cancelSheetForm() || cancelTool() || cancelOutputs() || cancelReview() || cancelStrength())) { e.preventDefault(); return; }
+      if (a === "cancel" && (cancelToleranceForm() || cancelExactForm() || cancelFeatureForm() || cancelMoreForm() || cancelSurfaceForm() || cancelSheetForm() || cancelTool() || cancelOutputs() || cancelReview() || cancelStrength() || cancelMotion() || cancelWalk())) { e.preventDefault(); return; }
       if (dr.draft && (a === "nextReading" || a === "keepProposal" || a === "dropProposal" || a === "cancel")) {
         const ok = a === "nextReading" ? dr.next() : a === "keepProposal" ? dr.keep() : dr.drop();
         if (ok) e.preventDefault();
@@ -242,7 +245,8 @@ function Connected({ client, me, theme }: { client: NiulangClient; me: Actor; th
       }
       // Driving a joint (Niulang D0088): Y plays / pauses; Esc stops driving (after a drawn mate or a proposal).
       if (a === "play") {
-        if (state.model?.kind === "assembly" && state.drive.play()) e.preventDefault();
+        // Motion open (Niulang 0258): its run is what plays.
+        if (motionNow() ? playMotion() : state.model?.kind === "assembly" && state.drive.play()) e.preventDefault();
         return;
       }
       // Check clashes (Niulang D0118): X, in an assembly; the answer goes on the card and its Clashes section.
@@ -641,7 +645,7 @@ function Bar({ theme, companion, api, shown, sessionMap }: { theme: Theme; compa
   const drawing = useDrawing();
   const asks = useSharedAsks(s.client as never);
   const pending = (useFeaturesState(s.client as never)?.pending.length ?? 0) + asks;
-  const people = usePeopleHere(s.client);
+  const people = usePeopleHere(s.client), lost = useConnectionLost();
   const leavesMarker = useLeavesMarker(s.client as never, true, s.me.id, sessionMap);
   // New cells not seen yet (batch 25 review: with the Files window closed or on Files, they'd show nowhere): a count on
   // Files while the workspace isn't in sight. Seeing the workspace takes them off (workspace-panel.tsx).
@@ -676,7 +680,8 @@ function Bar({ theme, companion, api, shown, sessionMap }: { theme: Theme; compa
       settings={{ on: !!shown.settings, toggle: () => toggleWindow(api.current, "settings"), pending }}
       chat={{ on: !!shown.chat, toggle: () => toggleWindow(api.current, "chat") }}
       theme={{ choice: theme.choice, set: theme.setChoice }}
-      conn={{ mode: "live", label: s.me.id, title: "Connected to the session: changes are recorded as yours, and agents can join" }}
+      {...(lost ? { status: lost } : {})}
+      conn={lost ? { mode: "offline", label: "Offline", title: lost } : { mode: "live", label: s.me.id, title: "Connected to the session: changes are recorded as yours, and agents can join" }}
       afterConn={<PeopleHere people={people} />}
     />
   );

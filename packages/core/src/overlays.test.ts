@@ -6,7 +6,7 @@ import type { Project } from "./model.ts";
 import type { Actor } from "./provenance.ts";
 import { resolveTarget } from "./resolve.ts";
 import { ercAnchor, runErc } from "./erc.ts";
-import { isOrphaned } from "./overlays.ts";
+import { findWalkthroughs, isOrphaned } from "./overlays.ts";
 import { loadProject, saveProject } from "./storage.ts";
 import { type CrossNet, instancePaths, qualify, traceAcrossBoards } from "./system.ts";
 import { tracePath } from "./trace.ts";
@@ -177,5 +177,19 @@ describe("traceAcrossBoards (D0120)", () => {
     expect(instancePaths({ instances: [{ path: "", item: "s", name: "s" }, { path: "A1", item: "b", name: "b" }, { path: "A2", item: "b", name: "b" }], nets: [], problems: [] }, "b")).toEqual(["A1", "A2"]);
     expect(traceAcrossBoards(nets, "A1:J1.2", "A2:J5.2")).toBeDefined(); // power only as end points
     expect(traceAcrossBoards([nets[0]!, nets[2]!], "A1:R1", "A2:U9")).toBeUndefined();
+  });
+});
+
+describe("finding a walkthrough by what someone calls it", () => {
+  const all = [{ id: "walk-top-1", title: "Opening the lid" }, { id: "walk-top-2", title: "Closing the lid" }, { id: "walk-top-3", title: "Walk" }];
+  const find = (q: string, exact?: boolean) => findWalkthroughs(all, (w) => w.id, q, exact).map((w) => w.id);
+  it("a whole title before the start of an id; a part of a title gives all that fit, never the first", () => {
+    expect(find("walk")).toEqual(["walk-top-3"]);
+    expect(find("closing")).toEqual(["walk-top-2"]);
+    expect(find("lid")).toEqual(["walk-top-1", "walk-top-2"]);
+    expect(find("walk-top")).toEqual(["walk-top-1", "walk-top-2", "walk-top-3"]);
+    expect(find("lid", true)).toEqual([]);
+    expect(find("closing the lid", true)).toEqual(["walk-top-2"]);
+    expect(find(" ")).toEqual([]);
   });
 });

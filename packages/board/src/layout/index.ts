@@ -27,3 +27,4 @@ export * from "./jlc-page-fixture.ts";
 export * from "./layout-jsonl.ts";
 export * from "./measure.ts";
 export * from "./drag.ts";
+export * from "./parasitics/index.ts";

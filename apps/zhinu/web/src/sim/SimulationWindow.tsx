@@ -147,6 +147,7 @@ export function SimulationWindow({ panelId }: { panelId: string }) {
       group={data.group}
       configs={configs}
       alsoRun={data.alsoRun}
+      boardCopper={z.has("parasitics")}
       setAlsoRun={data.setAlsoRun}
       busy={data.busy}
       lead={lead}

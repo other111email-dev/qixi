@@ -4,7 +4,7 @@
  * bodies ("knob", "cap", "lens") are the ones that turn, press or light.
  */
 import * as THREE from "three";
-import type { Connect, WiringPart } from "@zhinu/core";
+import { type Connect, PLUGGED_BOARDS, type PluggedBoard, type WiringPart } from "@zhinu/core";
 
 const mat = (color: string | number, roughness = 0.7, metalness = 0.05) => new THREE.MeshStandardMaterial({ color, roughness, metalness });
 const METAL = () => mat(0xc4c8cc, 0.4, 0.25);
@@ -72,17 +72,11 @@ export function bandsOf(value: string | undefined): string[] | undefined {
   const third = e >= 0 ? C[e] : e === -1 ? "#c79a3a" : "#b9bdc2";
   return third ? [C[Math.floor(d / 10)]!, C[d % 10]!, third] : undefined;
 }
-/** Farads from "10uF", "100n"; undefined when not read. */
-const farads = (v: string | undefined) => {
-  const m = /^\s*(\d+(?:\.\d+)?)\s*([pnuµμm]?)F?/i.exec(v ?? "");
-  return m ? Number(m[1]) * ({ p: 1e-12, n: 1e-9, u: 1e-6, "µ": 1e-6, "μ": 1e-6, m: 1e-3 }[m[2]!.toLowerCase()] ?? 1) : undefined;
-};
-
-/** What lights in a stand-in, whatever the library's shape for the part calls its bodies. Its knob or cap doesn't move: nothing says how far (Niulang 0257). */
-export const standInMoves = (p: WiringPart): Pick<Connect, "moving" | "light"> => (p.kind === "led" ? { light: { body: "lens", colour: p.connect.light?.colour ?? "#ff3b28" } } : {});
+/** What lights in a stand-in, whatever the library's shape for the part calls its bodies. Its knob or cap doesn't move: nothing says how far (Niulang 0257). A servo's arm does: its angle is the run's, in degrees. */
+export const standInMoves = (p: WiringPart): Pick<Connect, "moving" | "light"> => (p.kind === "servo" ? { moving: [{ body: "arm", kind: "turn", origin: [37.9, 9.5, 40], axis: [0, 0, 1], from: 0, to: 180 }] } : p.kind === "led" ? { light: { body: "lens", colour: p.connect.light?.colour ?? "#ff3b28" } } : {});
 
 export function standIn(p: WiringPart): THREE.Group {
-  if (p.kind === "board" || p.kind === "breadboard") return drawn(p);
+  if (p.kind === "board" || p.kind === "breadboard" || p.kind === "servo") return drawn(p);
   // Drawn round the middle of its legs, wherever the library's shape has its origin.
   const pts = Object.entries(p.connect.points), mid = (i: 0 | 1) => { const v = pts.map(([, q]) => q.at[i]); return (Math.min(...v) + Math.max(...v)) / 2; };
   const cx = mid(0), cy = mid(1);
@@ -96,9 +90,11 @@ function drawn(p: WiringPart): THREE.Group {
   const pts = Object.entries(p.connect.points).map(([name, q]) => ({ name, at: q.at }));
   const xs = pts.map((q) => q.at[0]), x0 = Math.min(...xs), x1 = Math.max(...xs);
   const legs = (up: number) => { for (const q of pts) g.add(cyl(0.3, up + 3, [q.at[0], q.at[1], -3], METAL())); };
+  /** Which way along x a leg is: the library's shapes have theirs the other way round than the stand-ins. */
+  const side = (...names: string[]) => { const q = names.map((n) => p.connect.points[n]).find(Boolean); return q && q.at[0] > (x0 + x1) / 2 ? 1 : -1; };
   switch (p.kind) {
     case "breadboard": breadboard(g, p); break;
-    case "board": uno(g, p); break;
+    case "board": p.board && p.board !== "uno" ? plugged(g, p, PLUGGED_BOARDS[p.board]) : uno(g, p); break;
     case "resistor": {
       const body = 6.3, h = 2.2;
       g.add(tube([[x0, 0, -3], [x0, 0, h], [x1, 0, h], [x1, 0, -3]], 0.3, METAL()));
@@ -119,14 +115,21 @@ function drawn(p: WiringPart): THREE.Group {
       m.position.set(0, 0, h);
       const k = new THREE.Mesh(new THREE.CylinderGeometry(1.23, 1.23, 0.7, 24), mat("#c9ced6"));
       k.rotation.z = Math.PI / 2;
-      k.position.set(-1.5, 0, h);
+      k.position.set(1.5 * side("K", "1"), 0, h);
       g.add(m, k);
       break;
     }
     case "led": {
       legs(5);
       const lens = new THREE.MeshStandardMaterial({ color: "#c23a34", roughness: 0.25, transparent: true, opacity: 0.88 });
-      const pr: THREE.Vector2[] = [[0, 0], [2.9, 0], [2.9, 1], [2.5, 1], [2.5, 6]].map(([a, b]) => new THREE.Vector2(a, b));
+      // Its rim is flat at the cathode, as a real one's; the dark bar there is only for the picture.
+      const k = side("K", "1"), rim = new THREE.Shape(), cut = Math.acos(2.35 / 2.95);
+      rim.absarc(0, 0, 2.95, cut, 2 * Math.PI - cut, false);
+      const flange = new THREE.Mesh(new THREE.ExtrudeGeometry(rim, { depth: 1, bevelEnabled: false, curveSegments: 32 }), lens);
+      flange.rotation.z = k > 0 ? 0 : Math.PI;
+      flange.position.z = 5;
+      g.add(flange, named(box(0.5, 3.6, 1.6, [2.6 * k, 0, 4.9], mat("#17181b")), "cathode"));
+      const pr: THREE.Vector2[] = [[0, 0], [2.5, 0], [2.5, 6]].map(([a, b]) => new THREE.Vector2(a, b));
       for (let i = 1; i <= 10; i++) pr.push(new THREE.Vector2(2.5 * Math.cos((i * Math.PI) / 20), 6 + 2.5 * Math.sin((i * Math.PI) / 20)));
       const l = new THREE.Mesh(new THREE.LatheGeometry(pr, 32), lens);
       l.rotation.x = Math.PI / 2;
@@ -135,12 +138,14 @@ function drawn(p: WiringPart): THREE.Group {
       break;
     }
     case "capacitor": {
-      const f = farads(p.value);
-      if (f !== undefined && f >= 1e-6) {
+      if (p.polar) {
         legs(1.5);
         g.add(cyl(3.1, 11, [0, 0, 1.5], mat("#2d4a86", 0.45)), cyl(2.7, 0.15, [0, 0, 12.5], METAL()));
-        // The stripe is by pin 2, the negative side of KiCad's polarised symbols; plain ones have none.
-        if (/^CP|polar/i.test(p.value ?? "")) g.add(box(0.2, 2, 10, [3.05, 0, 2], mat("#c9ced6")));
+        // The stripe is on the − side, as on a real one, with a minus in it.
+        const k = side("-", "2");
+        g.add(named(box(0.25, 2.4, 10.4, [3.02 * k, 0, 1.8], mat("#dfe3ea")), "minus"), box(0.3, 1.4, 0.5, [3.05 * k, 0, 8.6], mat("#17181b")), box(1.6, 2.4, 0.1, [2.2 * k, 0, 12.6], mat("#dfe3ea")));
+        // And a + on top at the other leg.
+        g.add(named(box(1.8, 0.45, 0.1, [-1.4 * k, 0, 12.62], mat("#17181b")), "plus"), box(0.45, 1.8, 0.1, [-1.4 * k, 0, 12.62], mat("#17181b")));
       } else {
         legs(2.5);
         const m = new THREE.Mesh(new THREE.SphereGeometry(2.6, 24, 16), mat("#d08a3c", 0.6));
@@ -163,6 +168,20 @@ function drawn(p: WiringPart): THREE.Group {
       legs(1);
       g.add(box(6.2, 6.2, 3.4, [0, 0, 0.5], mat("#2b2c31")), box(5.6, 5.6, 0.3, [0, 0, 3.9], METAL()));
       g.add(named(cyl(1.75, 1.9, [0, 0, 4.1], mat("#c8402f", 0.5)), "cap"));
+      break;
+    }
+    case "buzzer": {
+      legs(1);
+      g.add(cyl(6, 8.5, [0, 0, 0.3], mat("#222326", 0.6)), cyl(1.1, 0.1, [0, 0, 8.8], mat("#07080a")));
+      break;
+    }
+    case "servo": {
+      // The library's Servo-standard, plainer, in the same frame (server wiring.ts servoConnect).
+      const dark = mat("#26282c", 0.6), a = new THREE.Group();
+      g.add(box(40, 19, 36, [27.9, 9.5, 0], dark), box(55.8, 18, 2.6, [27.9, 9.5, 27], dark), cyl(7, 1.6, [37.9, 9.5, 36], dark), cyl(3, 3, [37.9, 9.5, 37.6], mat("#efebd9")));
+      g.add(box(8.6, 3.6, 1.2, [51.8, 9.5, 0.7], mat("#c8402f")), box(14, 7.8, 2.6, [63, 9.5, 0], mat("#1b1c1f")));
+      a.add(cyl(4.5, 2.8, [37.9, 9.5, 40], mat("#f3f1e8")), box(23, 5, 1.8, [49.6, 9.5, 40.6], mat("#f3f1e8")));
+      g.add(named(a, "arm"));
       break;
     }
     case "chip": {
@@ -232,4 +251,64 @@ function uno(g: THREE.Group, p: WiringPart) {
     }
     text(c, p.ref, 56, 30, D, 4.5);
   }));
+}
+
+/** A board on pins, plain: its outline, every pin with its name, and where the USB socket is. Not to scale in height. */
+function plugged(g: THREE.Group, p: WiringPart, b: PluggedBoard) {
+  const [W, D] = b.size, z = 2.5, t = 1.6, top = z + t, along = W > D, pins = b.pins;
+  g.add(box(W, D, t, [W / 2, D / 2, z], mat("#1f6f8b", 0.55)));
+  for (const q of pins) g.add(box(0.64, 0.64, z + t + 3.6, [q.at[0], q.at[1], -3], METAL()));
+  // The header's plastic, one strip a row.
+  const side = along ? 1 : 0, run = along ? 0 : 1;
+  for (const row of new Set(pins.map((q) => q.at[side]))) {
+    const at = pins.filter((q) => q.at[side] === row).map((q) => q.at[run]), mid = (Math.min(...at) + Math.max(...at)) / 2, long = Math.max(...at) - Math.min(...at) + 2.54;
+    g.add(along ? box(long, 2.5, z, [mid, row, 0], mat("#26272c")) : box(2.5, long, z, [row, mid, 0], mat("#26272c")));
+  }
+  // Its socket is at the end that `turn` puts to the left.
+  const usb: [number, number, number] = b.turn === 180 ? [W - 3, D / 2, top] : b.turn === 90 ? [W / 2, D - 2, top] : [W / 2, 2, top];
+  g.add(along ? box(8, 7.5, 2.8, usb, METAL()) : box(7.5, 6, 2.8, usb, METAL()));
+  g.add(face(W, D, top, 16, (c) => {
+    c.fillStyle = "#eaf6fa";
+    for (const q of pins) {
+      const s = q.point.replace(/^(GND|RESET)\d$/, "$1").replace("RESET", "RST"), first = q.at[side] < (along ? D : W) / 2;
+      // Read from the front with the socket to the left, whichever way the board lies in its own frame.
+      if (along) turnedText(c, s, q.at[0], q.at[1] + (first ? 1.6 : -1.6), D, 1.5, 90, first ? "left" : "right");
+      else turnedText(c, s, q.at[0] + (first ? 1.6 : -1.6), q.at[1], D, 1.5, 0, first ? "left" : "right");
+    }
+    turnedText(c, p.ref, W / 2, D / 2, D, 3.5, b.turn === 180 ? 180 : b.turn === 90 ? -90 : 90, "center");
+  }));
+}
+/** As `text`, at any angle: degrees anticlockwise. */
+function turnedText(g: CanvasRenderingContext2D, s: string, x: number, y: number, d: number, mm: number, deg: number, align: CanvasTextAlign) {
+  g.save();
+  g.translate(x, d - y);
+  g.rotate((-deg * Math.PI) / 180);
+  g.font = `600 ${mm}px system-ui, sans-serif`;
+  g.textAlign = align;
+  g.textBaseline = "middle";
+  g.fillText(s, 0, 0);
+  g.restore();
+}
+
+/** A word that always faces the viewer, on its own colour (mm: 4 high). */
+export function labelSprite(words: string, colour: string): THREE.Sprite {
+  const c = document.createElement("canvas"), g = c.getContext("2d")!, font = "600 44px system-ui, sans-serif";
+  g.font = font;
+  const w = Math.ceil(g.measureText(words).width) + 28;
+  c.width = w;
+  c.height = 64;
+  g.fillStyle = colour;
+  g.beginPath();
+  g.roundRect(0, 0, w, 64, 16);
+  g.fill();
+  g.font = font;
+  g.fillStyle = "#ffffff";
+  g.textAlign = "center";
+  g.textBaseline = "middle";
+  g.fillText(words, w / 2, 34);
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: t, transparent: true }));
+  s.scale.set((4 * w) / 64, 4, 1);
+  return s;
 }
