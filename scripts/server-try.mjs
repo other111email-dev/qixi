@@ -57,13 +57,18 @@ const s = await connectSession(`ws://127.0.0.1:${port}/rpc`, { kind: "human", id
 }, 30_000);
 const ngspice = await s.call("sim.status", { fresh: true });
 check("ngspice", ngspice.available && (!want || /-47/.test(ngspice.version ?? "")), `${ngspice.version} ${ngspice.path}`);
+await s.call("cell.importNetlist", { name: "server-try", text: "* divider\nV1 in 0 DC 10\nR1 in out 1k\nR2 out 0 1k\n.end\n" }).then((r) => s.call("cell.open", { id: r.designId }));
+await timed("a simulation: 10 V over two equal resistors", () => s.call("sim.run", { analysis: { kind: "op" }, record: false }), ({ run }) => [Math.abs((run.op?.voltages.out ?? 0) - 5) < 1e-6, run.error ?? `${run.simulator}, ${run.op?.voltages.out} V`]);
 await s.call("examples.add", { id: "knob-dimmer" }).then((r) => s.call("cell.open", { id: r.designId }));
-await timed("a simulation of the example", () => s.call("sim.run", { analysis: { kind: "op" }, record: false }), (r) => [!r.run.error, r.run.error ?? Object.keys(r.run)]);
+// An old ngspice, as Ubuntu 22.04's 36, can't run a part's program, and Qixi says so.
+await timed("a simulation with an Arduino's program", () => s.call("sim.run", { analysis: { kind: "op" }, record: false }).catch((e) => ({ run: { error: e.message } })), ({ run }) => [!run.error || (!want && /can't run firmware/.test(run.error)), run.error ?? run.simulator]);
 const python = await s.call("python.status", { fresh: true });
 check("Python, contained by bubblewrap", python.native.found && python.native.contained === "bubblewrap", python.native);
 const script = (text) => () => s.call("python.evaluate", { code: text, engine: "native", data: { x: [0, 1, 2], signals: [{ name: "V(a)", y: [3, 3, 3] }] } });
 await timed("a Python script", script('rms(V("a"))'), (r) => [r.ok && r.engine === "native" && Math.abs(r.value - 3) < 1e-6, r]);
 await timed("a Python script that reads Qixi's sign-in list gets nothing", script('float(len(open("/var/lib/qixi/config/access.json").read()))'), (r) => [!r.ok, r.error ?? r]);
+// Niulang is an add-on, off in a new knowledge base.
+await s.call("features.set", { id: "niulang", on: true, why: "server try" });
 const lid = readFileSync(join(root, "apps/niulang/test/fixture-kb/products/enclosure-good/views/3d/imported/lid.step"));
 await timed("a STEP file opens in Niulang", () => s.call("niulang.step.import", { file: "lid.step", title: "Server try lid", data: lid.toString("base64") }), (r) => [!!r, Object.keys(r)]);
 const engine = await s.call("niulang.engine.get", {});

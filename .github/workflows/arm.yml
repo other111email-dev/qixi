@@ -54,7 +54,7 @@ jobs:
           mkdir engine ngspice
           tar -xzf niulang-engine-linux-arm64.tar.gz --strip-components=1 -C engine
           tar -xzf ngspice-linux-arm64.tar.gz --strip-components=1 -C ngspice
-          needs() { find "$1" -type f -exec objdump -T {} + 2>/dev/null | grep -o 'GLIBC_[0-9][0-9.]*' | sed 's/GLIBC_//' | sort -uV | tail -1; }
+          needs() { { find "$1" -type f -exec objdump -T {} + 2>/dev/null || true; } | grep -o 'GLIBC_[0-9][0-9.]*' | sed 's/GLIBC_//' | sort -uV | tail -1; }
           { echo "## For Arm Linux"; echo; echo "| File | sha256 | needs glibc |"; echo "|---|---|---|"; } >> "$GITHUB_STEP_SUMMARY"
           for p in engine ngspice; do
             f=$(ls ./*"$p"*.tar.gz); n=$(needs "$p")

@@ -275,8 +275,8 @@ describe.skipIf(process.platform !== "linux")("the server's setup script, rehear
     const good = pack("good", "fits"), bad = pack("bad", "no"), mine = pack("mine", "fits, my own");
     /** Every download the script asks for, and what it gets. */
     const asked = join(tmp, "asked");
-    const serve = (from: string) => file(join(bin, "curl"), `#!/bin/sh\necho "$*" >>"${asked}"\nwhile [ "$1" != -o ]; do shift; done\nexec cp "${from}" "$2"\n`, 0o755);
-    serve(good.tar);
+    const sends = (from: string) => file(join(bin, "curl"), `#!/bin/sh\necho "$*" >>"${asked}"\nwhile [ "$1" != -o ]; do shift; done\nexec cp "${from}" "$2"\n`, 0o755);
+    sends(good.tar);
 
     // Not published: said, and nothing is asked for.
     list("-\t47\t-");
@@ -313,7 +313,7 @@ describe.skipIf(process.platform !== "linux")("the server's setup script, rehear
     expect(wrong.out).toMatch(/isn't the file this version names/);
     expect(wrong.code).toBe(1);
     expect(readFileSync(asked, "utf8")).toMatch(/--proto =https .*https:\/\/files\.example\/ngspice\.tar\.gz/);
-    serve(mine.tar);
+    sends(mine.tar);
     await second();
     expect(run("update", "--from", source).code).toBe(0);
     expect(readFileSync(at(own, "SHA256"), "utf8").trim()).toBe(mine.sha);
