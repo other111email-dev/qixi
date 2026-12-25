@@ -80,6 +80,9 @@ test("Zhinü's layout window shows the breadboard, probes both ways with the sch
   await expect(page.getByRole("button", { name: "Arrange in Niulang" })).toBeVisible();
   await expect(page.locator(".breadboard-says")).not.toContainText("Making the real", { timeout: 60_000 });
 
+  // Its size and its view: on a machine with other letters the window's size may change after it was first fitted.
+  const look0 = () => page.evaluate(() => { const g = (window as unknown as W).__zhinuBreadboard.scene, e = document.querySelector('[data-testid="layout-breadboard"]')!, p = g.screenOf("RV1")!; return `${e.clientWidth} x ${e.clientHeight}, RV1 at ${p.x.toFixed(1)}, ${p.y.toFixed(1)}`; });
+  const opened = await look0();
   // ---------- Probing, both ways ----------
   const spot = async (f: "screenOf" | "screenOfPoint", ref: string, b?: string) => { const box = (await board.boundingBox())!, p = (await page.evaluate(([g, r, q]) => (window as unknown as W).__zhinuBreadboard.scene[g as "screenOf"](r!, q), [f, ref, b] as const))!; return { x: box.x + p.x, y: box.y + p.y }; };
   const lit = () => page.evaluate(() => (window as unknown as W).__zhinuBreadboard.scene.spotsLit());
@@ -145,15 +148,20 @@ test("Zhinü's layout window shows the breadboard, probes both ways with the sch
     await expect(board).toHaveAttribute("data-picked", ref); // still on the breadboard
   };
   await find("M1");
-  // From F to F: the view it opened with was fitted before the real shapes were in and the window had its size.
-  await page.mouse.move((await spot("screenOf", "RV1")).x - 60, (await spot("screenOf", "RV1")).y);
+  // From F to F: when it opened, the window was fitted at another moment.
+  const drag = async () => {
+    const at = await spot("screenOf", "RV1");
+    await page.mouse.move(at.x - 60, at.y);
+    await page.mouse.down({ button: "right" });
+    await page.mouse.move(at.x, at.y + 30, { steps: 4 });
+    await page.mouse.up({ button: "right" });
+  };
+  await drag(); // also takes the keys away from the Find field
   await page.keyboard.press("f");
   await page.waitForTimeout(500);
+  console.log(`Layout breadboard as opened: ${opened}; after F: ${await look0()}`);
   const near = await spot("screenOf", "RV1"), off = async () => { const p = await spot("screenOf", "RV1"); return Math.hypot(p.x - near.x, p.y - near.y); };
-  await page.mouse.move(near.x - 60, near.y);
-  await page.mouse.down({ button: "right" });
-  await page.mouse.move(near.x, near.y + 30, { steps: 4 });
-  await page.mouse.up({ button: "right" });
+  await drag();
   await expect.poll(off).toBeGreaterThan(20);
   await page.keyboard.press("f");
   await expect.poll(off).toBeLessThan(3);
