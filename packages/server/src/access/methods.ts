@@ -25,6 +25,8 @@ export const METHOD_ACCESS = {
   // Who may connect.
   "access.me": "viewer", "access.signOut": "viewer",
   "access.list": "owner", "access.invite": "owner", "access.cancelInvite": "owner", "access.removeDevice": "owner", "access.setLevel": "owner", "access.phone": "owner",
+  // The server's backups (Q0065): they hold keys and sign-in data. Agents are refused in the handlers.
+  "backups.list": "owner", "backups.make": "owner", "backups.download": "owner",
 
   // Cells.
   "cells.list": "viewer", "cell.items": "viewer", "cell.pages": "viewer", "cell.outline": "viewer", "cell.views": "viewer", "cell.symbol": "viewer", "cell.table": "viewer", "cell.configUses": "viewer", "cell.open": "viewer", "projects.list": "viewer",
@@ -101,7 +103,7 @@ export const METHOD_ACCESS = {
   "sim.firmware.set": "editor", "sim.netlist": "editor", "sim.circuit": "editor", "sim.run": "editor", "sim.setup.write": "editor", "sim.setup.edit": "editor", "sim.setup.undo": "editor", "sim.setup.run": "editor", "sim.runs.resume": "editor", "sim.runs.stop": "editor", "sim.runs.reevaluate": "editor", "sim.runs.name": "editor", "sim.testbench.create": "editor",
   // Programs of a cell and their live run (batch 45, core live-run.ts). Building runs a compiler on this computer: the owner's.
   "code.list": "viewer", "code.read": "viewer", "live.state": "viewer", "live.traces": "viewer", "wiring.get": "viewer", "wiring.write": "editor",
-  "code.write": "editor", "code.breaks": "editor", "live.start": "editor", "live.do": "editor", "live.input": "editor", "live.detail": "editor",
+  "code.write": "editor", "code.breaks": "editor", "live.start": "editor", "live.do": "editor", "live.input": "editor", "live.allow": "editor", "live.detail": "editor",
   "code.build": "owner",
   // A part's Verilog is a program that runs on this computer (D0527): the owner's, from its file to the yes.
   "sim.verilog.set": "owner", "sim.verilog.check": "owner", "sim.verilog.approve": "owner",

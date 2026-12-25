@@ -3,7 +3,7 @@
  * of the system is run. The "source" is a stand-in whose build is a stand-in `pnpm`; its data files are Qixi's own.
  */
 import { spawn, spawnSync } from "node:child_process";
-import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, statSync, symlinkSync, unlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
 import { beforeAll, describe, expect, it } from "vitest";
@@ -35,7 +35,8 @@ const STOP = "systemctl stop qixi.service", START = ["systemctl reset-failed qix
 const version = (name: "current" | "previous") => (existsSync(at("opt/qixi", name)) ? readlinkSync(at("opt/qixi", name)).split("/").pop() : undefined);
 const kbFile = at("var/lib/qixi/kb/_kb/kb.json"), note = at("var/lib/qixi/kb/note.md");
 const kb = (n: number) => file(kbFile, `{\n  "kbSchemaVersion": ${n}\n}\n`);
-const backups = () => (existsSync(at("var/backups/qixi")) ? readdirSync(at("var/backups/qixi")).sort() : []);
+const files = () => (existsSync(at("var/backups/qixi")) ? readdirSync(at("var/backups/qixi")).sort() : []);
+const backups = () => files().filter((f) => f.endsWith(".tar.gz"));
 /** Versions are named by the second. */
 const second = () => new Promise((r) => setTimeout(r, 1100));
 
@@ -105,7 +106,7 @@ describe.skipIf(process.platform !== "linux")("the server's setup script, rehear
     expect(serverMode(env, { program: at("opt/qixi/current"), uid: 1000 })).toMatchObject({ origin: "https://q.example" });
     // The limits it shows as Qixi's own are.
     const shown = readFileSync(at("etc/qixi/server.env"), "utf8").replace(/^#(QIXI_LIMIT_\w+=\d+)$/gm, "$1").match(/^QIXI_LIMIT_\w+=\d+$/gm)!;
-    expect(shown).toHaveLength(3);
+    expect(shown).toHaveLength(4);
     expect(serverMode({ ...env, ...Object.fromEntries(shown.map((l) => l.split("="))) }, { uid: 1000 })!.limits).toEqual(serverMode(env, { uid: 1000 })!.limits);
   });
 
@@ -128,7 +129,8 @@ describe.skipIf(process.platform !== "linux")("the server's setup script, rehear
     expect(left).toHaveLength(8);
     expect(left).not.toContain("nightly-20260102-033000.tar.gz");
     const made = at("var/backups/qixi", left.at(-1)!);
-    expect(statSync(made).mode & 0o777).toBe(0o600);
+    // Qixi's group may read it (Q0065); nobody else.
+    expect(statSync(made).mode & 0o777).toBe(0o640);
     const list = spawnSync("tar", ["-tzf", made], { encoding: "utf8" }).stdout;
     expect(list).toContain("kb/note.md");
     expect(list).toContain("config/access.json");
@@ -142,6 +144,154 @@ describe.skipIf(process.platform !== "linux")("the server's setup script, rehear
     expect(backups()).toEqual(left);
   });
 
+  it("checks what it made, says so in a file Qixi reads, and tells when the last good one is old (Q0065)", () => {
+    const dir = at("var/backups/qixi"), last = () => JSON.parse(readFileSync(join(dir, "last.json"), "utf8"));
+    expect(last()).toMatchObject({ kind: "qixi", ok: false, why: "writing it failed" });
+    expect(run("status").out).toMatch(/last good backup: nightly-[^]*THE LAST TRY FAILED: \S+Z, writing it failed/);
+    expect(run("backup").code).toBe(0);
+    expect(last()).toMatchObject({ schemaVersion: 1, kind: "qixi", ok: true, why: "" });
+    expect(Math.abs(Date.parse(last().at) - Date.now())).toBeLessThan(60_000);
+    const made = backups().filter((f) => f.startsWith("qixi-")).at(-1)!, sum = spawnSync("sha256sum", [made], { cwd: dir, encoding: "utf8" }).stdout;
+    expect(readFileSync(join(dir, `${made}.sha256`), "utf8")).toBe(sum);
+    for (const f of [made, `${made}.sha256`, "last.json"]) expect(statSync(join(dir, f)).mode & 0o777, f).toBe(0o640);
+    expect(statSync(dir).mode & 0o777).toBe(0o750);
+    expect(run("status").out).not.toMatch(/LAST TRY FAILED|DAYS OLD/);
+    // A tar that loses a byte of a file on the way: compared with the data, it isn't kept.
+    file(join(bin, "tar"), `#!/bin/sh\nPATH=\${PATH#*:}\ncase "$*" in *-czf*) echo other >"${note}"; tar "$@"; r=$?; echo first >"${note}"; exit $r ;; esac\nexec tar "$@"\n`, 0o755);
+    const had = readFileSync(note, "utf8"), bad = run("backup");
+    spawnSync("rm", [join(bin, "tar")]);
+    file(note, had);
+    expect(bad.out).toMatch(/isn't the same as the data/);
+    expect(bad.code).toBe(1);
+    expect(files().filter((f) => f.endsWith(".part"))).toEqual([]);
+    // Every good one three days old; one that has changed since doesn't count any more, nor can it be restored.
+    const good = files().filter((f) => f.endsWith(".sha256")).map((f) => f.slice(0, -7));
+    for (const f of good) spawnSync("touch", ["-d", "3 days ago", join(dir, f)]);
+    expect(run("status").out).toMatch(/MORE THAN 2 DAYS OLD/);
+    const bytes = readFileSync(join(dir, made));
+    bytes[bytes.length >> 1]! ^= 1;
+    writeFileSync(join(dir, made), bytes);
+    expect(run("restore", join(dir, made)).out).toMatch(/damaged/);
+    expect(run("backup", "--nightly").out).toMatch(/damaged: .*qixi-/);
+    expect(files()).toContain(`${made}.damaged`);
+    expect(files()).not.toContain(`${made}.sha256`);
+    expect(run("status").out).not.toMatch(/DAYS OLD/);
+  });
+
+  /** A program of the system that does something else first, for as long as `during` runs. */
+  const instead = async (name: string, script: string, during: () => void | Promise<void>) => {
+    file(join(bin, name), `#!/bin/bash\nPATH=\${PATH#*:}\n${script}\nexec ${name} "$@"\n`, 0o755);
+    try { await during(); } finally { unlinkSync(join(bin, name)); }
+  };
+  const dir = at("var/backups/qixi"), newest = () => backups().filter((f) => f.startsWith("qixi-")).at(-1)!;
+
+  it("a good backup whose checksum file is broken stays, and gets a new one (review 14, 3)", async () => {
+    await second();
+    expect(run("backup").code).toBe(0);
+    const made = newest(), sum = readFileSync(join(dir, `${made}.sha256`), "utf8");
+    for (const broken of ["", sum.slice(0, 20), "\0".repeat(90)]) {
+      writeFileSync(join(dir, `${made}.sha256`), broken);
+      expect(run("status").out).not.toContain(`last good backup: ${made}`);
+      await second();
+      expect(run("backup", "--nightly").out).not.toMatch(/damaged/);
+      expect(readFileSync(join(dir, `${made}.sha256`), "utf8")).toBe(sum);
+    }
+    // The checksum can't be written: said as that, and nothing half made stays.
+    await second();
+    const was = files();
+    await instead("sync", 'case "$*" in *sha256.part*) exit 1 ;; esac', () => {
+      const r = run("backup");
+      expect(r.out).toMatch(/checksum couldn't be written/);
+      expect(r.out).not.toMatch(/damaged/);
+    });
+    expect(files()).toEqual(was);
+  });
+
+  it("nothing of an interrupted backup stays: removed at once, at the machine's next start, or by the next one (review 14, 4)", async () => {
+    await second();
+    const flag = join(tmp, "copying");
+    await instead("tar", `case "$*" in *-czf*) tar "$@"; touch "${flag}"; sleep 1; exit 0 ;; esac`, async () => {
+      commands();
+      const p = spawn("bash", started("backup"), { env: environment(), stdio: "ignore" }), over = new Promise((r) => p.once("exit", r));
+      while (!existsSync(flag)) await new Promise((r) => setTimeout(r, 20));
+      expect(files().some((f) => f.endsWith(".part"))).toBe(true);
+      p.kill("SIGTERM");
+      await over;
+    });
+    expect(files().filter((f) => f.endsWith(".part"))).toEqual([]);
+    expect(commands()).toEqual([STOP, ...START]);
+    // The power went: nothing could tidy up.
+    const parts = ["qixi-20260101-000000.tar.gz.part", "nightly-20260101-000000.tar.gz.sha256.part"], leave = () => { for (const f of parts) file(join(dir, f), "keys"); };
+    leave();
+    expect(run("status").out).toMatch(/UNFINISHED: qixi-20260101-000000\.tar\.gz\.part/);
+    expect(run("tidy").code).toBe(0);
+    expect(files().filter((f) => f.endsWith(".part"))).toEqual([]);
+    expect(run("status").out).not.toMatch(/UNFINISHED/);
+    expect(readFileSync(at("etc/systemd/system/qixi-backup-tidy.service"), "utf8")).toContain("ExecStart=/usr/local/sbin/qixi-server tidy");
+    leave();
+    expect(run("backup").code).toBe(0);
+    expect(files().filter((f) => f.endsWith(".part"))).toEqual([]);
+  });
+
+  it("a backup has its name only once it is checked (review 14, 7)", async () => {
+    await second();
+    const seen = join(tmp, "seen"), had = backups();
+    await instead("sha256sum", `ls "${dir}" | tr '\\n' ' ' >>"${seen}"; echo >>"${seen}"`, () => void expect(run("backup").code).toBe(0));
+    const made = newest(), then = readFileSync(seen, "utf8").split("\n").filter(Boolean).map((l) => l.trim().split(" "));
+    expect(had).not.toContain(made);
+    expect(then[0]).toContain(`${made}.part`);
+    for (const l of then) if (l.includes(made)) expect(l).toContain(`${made}.sha256`);
+  });
+
+  it("what Settings needs is mended when it is half there, and doesn't stop a backup (review 14, 9)", async () => {
+    const unit = at("etc/systemd/system/qixi-backup-asked.path"), right = readFileSync(unit, "utf8");
+    file(unit, "[Unit]\nDescription=an older one\n");
+    await second();
+    expect(run("backup", "--nightly").code).toBe(0);
+    expect(readFileSync(unit, "utf8")).toBe(right);
+    unlinkSync(unit);
+    mkdirSync(unit); // can't be written
+    await second();
+    const r = run("backup", "--nightly");
+    expect(r.out).toMatch(/can't be set up/);
+    expect(r.code).toBe(0);
+    spawnSync("rmdir", [unit]);
+    file(unit, right);
+  });
+
+  it("makes one when an owner asks in Settings, at most every five minutes, and never reads what Qixi wrote", async () => {
+    const unit = (n: string) => readFileSync(at("etc/systemd/system", n), "utf8");
+    expect(unit("qixi-backup-asked.path")).toContain("PathChanged=/var/lib/qixi/home/ask-backup");
+    expect(unit("qixi-backup-asked.service")).toContain("ExecStart=/usr/local/sbin/qixi-server backup --asked");
+    // A pipe nobody writes to would hold up whoever reads it.
+    spawnSync("mkfifo", [at("var/lib/qixi/home/ask-backup")]);
+    commands();
+    expect(run("backup", "--asked").code).toBe(0);
+    expect(commands()).toEqual([STOP, ...START]);
+    const asked = () => backups().filter((f) => f.startsWith("asked-")).length;
+    expect(asked()).toBe(1);
+    const again = run("backup", "--asked");
+    expect(again.out).toMatch(/a moment ago: not made again/);
+    expect(again.code).toBe(0);
+    expect(commands()).toEqual([]);
+    expect(asked()).toBe(1);
+    // The clock was wrong once: a mark in the future holds nobody up (review 14, 10).
+    const later = new Date(Date.now() + 86_400_000);
+    utimesSync(join(dir, ".asked"), later, later);
+    await second();
+    expect(run("backup", "--asked").out).toMatch(/backup made/);
+    expect(asked()).toBe(2);
+    spawnSync("rm", [at("var/lib/qixi/home/ask-backup")]);
+  });
+
+  it("a server set up by an earlier version gets what Settings needs from its next backup", () => {
+    for (const n of ["path", "service"]) spawnSync("rm", [at(`etc/systemd/system/qixi-backup-asked.${n}`)]);
+    commands();
+    expect(run("backup", "--nightly").code).toBe(0);
+    expect(commands()).toEqual(["systemctl daemon-reload", "systemctl enable --now qixi-backup-asked.path", "systemctl enable qixi-backup-tidy.service", STOP, ...START]);
+    expect(existsSync(at("etc/systemd/system/qixi-backup-asked.path"))).toBe(true);
+  });
+
   it("restores a backup and keeps what was there", () => {
     file(note, "second");
     const r = run("restore", at("var/backups/qixi", backups().at(-1)!));
@@ -153,6 +303,74 @@ describe.skipIf(process.platform !== "linux")("the server's setup script, rehear
     file(at("bad.tar.gz"), "no");
     expect(run("restore", at("bad.tar.gz")).out).toMatch(/damaged/);
     expect(readFileSync(note, "utf8")).toBe("first");
+  });
+
+  it.skipIf(!["/usr/bin/rrsync", "/usr/bin/rsync"].every(existsSync))("another machine fetches the backups as docs/server.md says, and its key does nothing else (Q0065)", () => {
+    // The guide's lines are also in the script that does them for real in arm.yml. The public copy has only the script.
+    const real = readFileSync(join(REPO, "scripts/try-backup-fetch.sh"), "utf8"), guide = join(REPO, "docs/server.md");
+    const fetching = /^ *(rsync -rt .*) -e "ssh [^"]*" qixi-fetch@localhost:\/ ~\/qixi-backups\/$/m.exec(real)![1]!;
+    if (existsSync(guide)) {
+      const docs = readFileSync(guide, "utf8"), lines = [...real.matchAll(/^# guide: .*\n([^]*?)^# guide end$/gm)].flatMap((m) => m[1]!.trim().split("\n"));
+      expect(lines.length).toBeGreaterThan(4);
+      for (const l of lines) expect(docs).toContain(`   ${l.replace('echo "$line"', `echo 'restrict,command="/usr/bin/rrsync -ro /var/backups/qixi" ssh-ed25519 AAAA…'`)}\n`);
+      expect(docs).toContain(`${fetching} -e "ssh -i ~/.ssh/qixi-backups -o IdentitiesOnly=yes" qixi-fetch@<server>:/ ~/qixi-backups/`);
+    }
+    const dir = at("var/backups/qixi"), copy = join(tmp, "copy"), ssh = join(bin, "stand-in-ssh");
+    // What sshd does with the line in authorized_keys: its command runs, and is told what the other side asked for.
+    const only = /command=\\"(\/usr\/bin\/rrsync -ro) \/var\/backups\/qixi\\"/.exec(real)![1]!;
+    file(ssh, `#!/bin/bash\nwhile [ "\${1#-}" != "$1" ]; do shift; done\nshift\nSSH_ORIGINAL_COMMAND="$*" exec ${only} "${dir}"\n`, 0o755);
+    const sh = (command: string) => spawnSync("bash", ["-c", command], { encoding: "utf8" });
+    mkdirSync(copy);
+    expect(sh(`${fetching} -e "${ssh}" x:/ "${copy}/"`).status).toBe(0);
+    expect(readdirSync(copy).sort()).toEqual(files().filter((f) => /\.tar\.gz(\.sha256)?$/.test(f)));
+    expect(spawnSync("sh", ["-c", "sha256sum -c *.sha256"], { cwd: copy }).status).toBe(0);
+    expect(sh(`rsync -e "${ssh}" "${note}" x:/`).stderr).toMatch(/read-only/);
+    expect(existsSync(join(dir, "note.md"))).toBe(false);
+    expect(sh(`rsync -e "${ssh}" x:/../../lib/qixi/config/access.json "${copy}/"`).status).not.toBe(0);
+    expect(existsSync(join(copy, "access.json"))).toBe(false);
+    expect(spawnSync(ssh, ["x", "id"], { encoding: "utf8" }).stdout).toBe("");
+  });
+
+  it("a designs-only file changes the designs alone, and a newer Qixi's backup is refused (Q0065)", () => {
+    const made = join(tmp, "designs"), archive = join(tmp, "designs.tar.gz"), access = at("var/lib/qixi/config/access.json"), was = readFileSync(access, "utf8"), before = readFileSync(kbFile, "utf8");
+    const pack = (n: number) => {
+      file(join(made, "kb/note.md"), "from the file");
+      file(join(made, "kb/_kb/kb.json"), `{"kbSchemaVersion": ${n}}`);
+      expect(spawnSync("tar", ["-C", made, "-czf", archive, "kb"]).status).toBe(0);
+    };
+    file(at("opt/qixi/current/packages/kb/src/types.ts"), "export const KB_SCHEMA_VERSION = 21; // 21: about\n");
+    pack(22);
+    const newer = run("restore", archive);
+    expect(newer.out).toMatch(/made by a newer Qixi .*format 22, this Qixi knows up to 21/);
+    expect(newer.code).toBe(1);
+    expect(readFileSync(note, "utf8")).toBe("first");
+    // The list of people counts as well, and what is unpacked rather than what the archive shows first (review 14, 5).
+    file(at("opt/qixi/current/packages/server/src/access/store.ts"), "export const ACCESS_SCHEMA_VERSION = 1;\n");
+    pack(21);
+    file(join(made, "config/access.json"), '{"schemaVersion": 2}');
+    const whole = join(tmp, "whole.tar.gz");
+    expect(spawnSync("tar", ["-C", made, "-czf", whole, "kb", "config"]).status).toBe(0);
+    expect(run("restore", whole).out).toMatch(/list of people is in format 2, this Qixi knows up to 1/);
+    file(join(made, "config/access.json"), '{"schemaVersion": 1}');
+    const plain = join(tmp, "twice.tar");
+    expect(spawnSync("tar", ["-C", made, "-cf", plain, "kb", "config"]).status).toBe(0);
+    file(join(made, "kb/_kb/kb.json"), '{"kbSchemaVersion": 22}');
+    expect(spawnSync("tar", ["-C", made, "-rf", plain, "kb/_kb/kb.json"]).status).toBe(0);
+    expect(spawnSync("gzip", ["-f", plain]).status).toBe(0);
+    const twice = run("restore", `${plain}.gz`);
+    expect(twice.out).toMatch(/format 22, this Qixi knows up to 21[^]*nothing has changed/);
+    expect(readFileSync(note, "utf8")).toBe("first");
+    pack(21);
+    file(access, '{"schemaVersion": 1, "people": ["now"]}');
+    const r = run("restore", archive);
+    expect(r.out).toMatch(/designs only: people, sign-in data and keys stay/);
+    expect(r.out).not.toMatch(/someone you removed/);
+    expect(r.code).toBe(0);
+    expect(readFileSync(note, "utf8")).toBe("from the file");
+    expect(readFileSync(access, "utf8")).toContain("now");
+    file(access, was);
+    file(note, "first");
+    file(kbFile, before);
   });
 
   it("refuses a backup whose folders are links or that holds more, and makes restored folders private", () => {
@@ -434,6 +652,14 @@ describe.skipIf(process.platform !== "linux")("the server's setup script, rehear
     expect([version("current"), version("previous")]).toEqual([now, before]);
     expect(readFileSync(note, "utf8")).toBe("first");
     expect(commands().at(-1)).toBe("systemctl start qixi.service");
+  });
+
+  it("an update that ends because its backup failed says so on the page too (review 14, 10)", async () => {
+    await second();
+    const was = version("current");
+    await instead("gzip", "exit 1", () => void expect(run("update", "--from", source).out).toMatch(/no backup, so no update/));
+    expect(version("current")).toBe(was);
+    expect(JSON.parse(readFileSync(join(dir, "last.json"), "utf8"))).toMatchObject({ kind: "before", ok: false, why: "writing it failed" });
   });
 
   it("takes a git checkout's committed files", async () => {

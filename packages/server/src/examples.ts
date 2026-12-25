@@ -25,7 +25,7 @@ interface Example {
   text: string;
   /** Under fixtures/kicad. */
   schematic: string;
-  program: { name: string; title: string; /** Under fixtures/firmware. */ source: string; hex: string; /** The part it runs on. */ ref: string };
+  program: { name: string; title: string; /** Under fixtures/firmware. */ source: string; /** Beside it; left out: it ships without a build, and is built on the person's computer. */ hex?: string; /** The part it runs on. */ ref: string };
 }
 
 const EXAMPLES: Example[] = [
@@ -33,6 +33,12 @@ const EXAMPLES: Example[] = [
     id: "knob-dimmer", title: "Knob dimmer", text: "Arduino Uno: a knob dims an LED. Schematic and program.",
     schematic: "knob_dimmer",
     program: { name: "knob-dimmer", title: "Knob dimmer", source: "knob-dimmer.ino", hex: "knob-dimmer.hex", ref: "A1" },
+  },
+  {
+    // No build ships: it would hold parts of Arduino's Servo library (LGPL), which Qixi doesn't carry (D0532).
+    id: "knob-servo", title: "Knob servo", text: "Arduino Uno: a knob turns a servo's arm, a buzzer sounds. Schematic and program; needs the Arduino tools and the Servo library.",
+    schematic: "knob_servo",
+    program: { name: "knob-servo", title: "Knob servo", source: "knob-servo.ino", ref: "A1" },
   },
 ];
 
@@ -91,7 +97,7 @@ export async function addExample(id: string, host: AddHost): Promise<{ designId:
   if (!part) throw new Error(`The example's schematic has no ${x.program.ref}`);
   // Everything that can fail to be read is read before the cell is made.
   const source = readFileSync(join(FIXTURES, "firmware", x.program.source), "utf8");
-  const hex = readFileSync(join(FIXTURES, "firmware", x.program.hex), "utf8");
+  const hexName = x.program.hex, hex = hexName && readFileSync(join(FIXTURES, "firmware", hexName), "utf8");
   const about = readFileSync(exampleFile(id, "README.md"), "utf8");
   const extra = existsSync(exampleFile(id, "program.json")) ? (JSON.parse(readFileSync(exampleFile(id, "program.json"), "utf8")) as Pick<CodeJson, "summary" | "build">) : {};
 
@@ -100,7 +106,7 @@ export async function addExample(id: string, host: AddHost): Promise<{ designId:
   const shippedHex = ownHex && existsSync(ownHex) ? readFileSync(ownHex, "utf8") : hex;
 
   const { designId, dir } = await host.make(x.title, project, `Qixi's example ${id}`, (e) => {
-    e.dispatch(host.actor, { type: "symbol.setField", args: { uuid: part, name: FIRMWARE_FIELD, value: x.program.hex } }, { why: `${x.program.ref} runs the example's program` });
+    if (hexName) e.dispatch(host.actor, { type: "symbol.setField", args: { uuid: part, name: FIRMWARE_FIELD, value: hexName } }, { why: `${x.program.ref} runs the example's program` });
   });
   const cell = itemDir(dir), views = dirname(dir);
 
@@ -114,7 +120,7 @@ export async function addExample(id: string, host: AddHost): Promise<{ designId:
     mkdirSync(join(program, "build"), { recursive: true });
     for (const f of readdirSync(built)) copyFileSync(join(built, f), join(program, "build", f));
   }
-  writeHex(simViewDir(dir), x.program.hex, shippedHex);
+  if (hexName) writeHex(simViewDir(dir), hexName, shippedHex!);
   if (existsSync(exampleFile(id, WIRING_FILE))) {
     mkdirSync(join(views, "assembly"), { recursive: true });
     copyFileSync(exampleFile(id, WIRING_FILE), join(views, "assembly", WIRING_FILE));

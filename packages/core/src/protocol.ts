@@ -45,6 +45,7 @@ import type { DatasheetEvents, DatasheetMethods } from "./datasheet-protocol.ts"
 import type { Models3dEvents, Models3dMethods } from "./model-records-protocol.ts";
 import type { LayoutEditEvents, LayoutEditMethods } from "./layout-edit-protocol.ts";
 import type { AccessMe, AccessMethods } from "./access-protocol.ts";
+import type { BackupMethods } from "./backup-protocol.ts";
 import type { PeopleEvents, PeopleMethods } from "./people-protocol.ts";
 import type { TrashEvents, TrashMethods } from "./trash-protocol.ts";
 import type { OpenDialogMethods } from "./open-protocol.ts";
@@ -599,7 +600,7 @@ export interface KbAbout {
   pointsHere: { rel: string; via: string; text?: string; from: KbItem }[];
 }
 
-export interface Methods extends SimMethods, CodeMethods, PythonMethods, DatasheetMethods, Models3dMethods, LayoutEditMethods, TrashMethods, RouteMethods, PourMethods, LayoutMeasureMethods, LibraryMethods, MasksMethods, BindMethods, SystemMethods, UnitsMethods, LabMethods, FaultsMethods, AnswersMethods, DiagnosisMethods, KbInkMethods, KbWhiteboardMethods, KbKeepMethods, PlotBigMethods, OpenDialogMethods, WikiMethods, AccessMethods, PeopleMethods {
+export interface Methods extends SimMethods, CodeMethods, PythonMethods, DatasheetMethods, Models3dMethods, LayoutEditMethods, TrashMethods, RouteMethods, PourMethods, LayoutMeasureMethods, LibraryMethods, MasksMethods, BindMethods, SystemMethods, UnitsMethods, LabMethods, FaultsMethods, AnswersMethods, DiagnosisMethods, KbInkMethods, KbWhiteboardMethods, KbKeepMethods, PlotBigMethods, OpenDialogMethods, WikiMethods, AccessMethods, BackupMethods, PeopleMethods {
   /** `role`: the role this connection acts in (D0069), from the server's local config; ask for a lower one with `actor.role`. */
   /** `client`: what kind of client this is (D0078), for the session map; otherwise the server guesses from the connection. */
   /**

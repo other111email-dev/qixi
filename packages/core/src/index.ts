@@ -105,6 +105,8 @@ export * from "./firmware.ts";
 export * from "./verilog.ts";
 export * from "./live-run.ts";
 export * from "./quick-circuit.ts";
+export * from "./quick-servo.ts";
+export * from "./quick-sound.ts";
 export * from "./sim-setup.ts";
 export * from "./spice-dc.ts";
 export * from "./xspice.ts";
@@ -118,6 +120,7 @@ export * from "./model-records-protocol.ts";
 export * from "./layout-edit-protocol.ts";
 export * from "./trash-protocol.ts";
 export * from "./access-protocol.ts";
+export * from "./backup-protocol.ts";
 export * from "./people-protocol.ts";
 export * from "./open-protocol.ts";
 // The Knowledge wiki (Qixi Q0043, batch 38 b6).
