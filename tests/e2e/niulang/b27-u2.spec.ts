@@ -31,7 +31,7 @@ test("e3: a click into Find a cell… lists the Workspace and Add a cell…; Esc
   await find.click();
   const list = page.locator('[role="listbox"][aria-label="Find a cell: matches"]');
   await expect(list.locator('[role="option"][data-value="e2e-u2-block"]')).toBeVisible();
-  await expect(list.locator('[data-section="actions"]')).toHaveText(["Add a cell…", "Knob dimmer"]); // the example that comes with Qixi (Q0062)
+  await expect(list.locator('[data-section="actions"]')).toHaveText(["Add a cell…", "Knob dimmer", "Knob servo", "Knob arm", "Arm on a motor", "Box with two pins"]); // the examples that come with Qixi (Q0062, Niulang 0258)
   if (SHOTS) await page.screenshot({ path: `${SHOTS}/e3-niulang-find-a-cell-on-click.png` });
   await page.keyboard.press("Escape");
   await expect(list).toHaveCount(0);

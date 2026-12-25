@@ -13,8 +13,17 @@ const amps = (a?: number) => (a === undefined || !Number.isFinite(a) ? "?" : Mat
 const volts = (v?: number) => (v === undefined || !Number.isFinite(v) ? "?" : `${v.toFixed(3)} V`);
 const modeTag = (m: LabSupplyChannel["mode"]) => (m === "CV" ? "good" : m === "CC" || m === "unregulated" ? "warn" : "");
 
+export const LAST_READ = "last read, connection lost";
+/** The bench without a connection: nothing here reaches a device, and an output that was on may still be. */
+export const BenchLost = ({ supply }: { supply: boolean }) => (
+  <p className="error-text lab-note" role="alert" data-testid="bench-lost">
+    <strong>No connection.</strong> What is shown here was last read before it went.
+    {supply && <> <strong>Outputs may still be on, and can't be switched off from here: switch them off at the supply itself.</strong></>}
+  </p>
+);
+
 /** Every channel of one supply: set volts and limit, output on/off, measured V and I, CV/CC. */
-export function SupplyCards({ id, client, serial }: { id: string; client: SessionClient; serial: string }) {
+export function SupplyCards({ id, client, serial, gone }: { id: string; client: SessionClient; serial: string; gone: boolean }) {
   const [chans, setChans] = useState<LabSupplyChannel[]>([]);
   const [error, setError] = useState<string>();
   const [busy, setBusy] = useState(false);
@@ -29,18 +38,18 @@ export function SupplyCards({ id, client, serial }: { id: string; client: Sessio
   return (
     <div aria-label="Supply channels">
       <div className="row">
-        <button onClick={refresh} disabled={busy}>Measure</button>
-        <button className="danger" onClick={() => client.call("lab.supply.allOff", { id }).then((r) => toast(r.message), (e: Error) => toast(e.message))}>All outputs off</button>
+        <button onClick={refresh} disabled={busy || gone}>Measure</button>
+        <button className="danger" disabled={gone} onClick={() => client.call("lab.supply.allOff", { id }).then((r) => toast(r.message), (e: Error) => toast(e.message))}>All outputs off</button>
       </div>
       {error && <p className="error-text">{error}</p>}
       <div className="supply-cards">
-        {chans.map((c) => <ChannelCard key={c.channel} id={id} c={c} client={client} serial={serial} />)}
+        {chans.map((c) => <ChannelCard key={c.channel} id={id} c={c} client={client} serial={serial} gone={gone} />)}
       </div>
     </div>
   );
 }
 
-function ChannelCard({ id, c, client, serial }: { id: string; c: LabSupplyChannel; client: SessionClient; serial: string }) {
+export function ChannelCard({ id, c, client, serial, gone }: { id: string; c: LabSupplyChannel; client: Pick<SessionClient, "call">; serial: string; gone: boolean }) {
   const [v, setV] = useState(String(c.volts));
   const [i, setI] = useState(String(c.currentLimit));
   const [busy, setBusy] = useState(false);
@@ -56,23 +65,24 @@ function ChannelCard({ id, c, client, serial }: { id: string; c: LabSupplyChanne
   const toggle = () => run(client.call("lab.supply.output", { id, channel: c.channel, on: !c.output, ...(serial ? { serial } : {}) }));
   const lim = [c.limit?.maxVolts !== undefined && `≤ ${c.limit.maxVolts} V`, c.limit?.maxCurrent !== undefined && `≤ ${amps(c.limit.maxCurrent)}`].filter(Boolean).join(", ");
   return (
-    <div className={`supply-card${c.output ? " on" : ""}`} aria-label={`Channel ${c.channel}`}>
+    <div className={`supply-card${gone ? " gone" : c.output ? " on" : ""}`} aria-label={`Channel ${c.channel}`}>
       <div className="supply-head">
         <strong>CH{c.channel}</strong>
         {(c.limit?.rail || c.limit?.label) && <span className="muted">{c.limit.rail ?? c.limit.label}</span>}
-        <span className={`tag ${c.output ? modeTag(c.mode) : ""}`} aria-label="Mode">{c.output ? `${c.mode}${c.modeSource === "inferred" ? "*" : ""}` : "off"}</span>
+        <span className={`tag ${c.output && !gone ? modeTag(c.mode) : ""}`} aria-label="Mode">{gone ? (c.output ? "was on" : "was off") : c.output ? `${c.mode}${c.modeSource === "inferred" ? "*" : ""}` : "off"}</span>
       </div>
       <div className="supply-meas" aria-live="polite">
         <span aria-label={`CH${c.channel} measured volts`}>{c.output ? volts(c.measuredVolts) : "—"}</span>
         <span aria-label={`CH${c.channel} measured current`}>{c.output ? amps(c.measuredCurrent) : "—"}</span>
       </div>
+      {gone && <p className="small">{LAST_READ}</p>}
       <div className="row">
         <label>V <input className="short" value={v} onChange={(e) => setV(e.target.value)} aria-label={`CH${c.channel} volts`} inputMode="decimal" /></label>
         <label>limit A <input className="short" value={i} onChange={(e) => setI(e.target.value)} aria-label={`CH${c.channel} current limit`} inputMode="decimal" /></label>
       </div>
       <div className="row">
-        <button onClick={apply} disabled={busy}>Set</button>
-        <button className={c.output ? "" : "primary"} onClick={toggle} disabled={busy} aria-pressed={c.output}>{c.output ? "Turn off" : "Turn on"}</button>
+        <button onClick={apply} disabled={busy || gone}>Set</button>
+        <button className={c.output ? "" : "primary"} onClick={toggle} disabled={busy || gone} aria-pressed={c.output}>{c.output ? "Turn off" : "Turn on"}</button>
       </div>
       <p className="muted small">{[lim && `card ${lim}`, c.rating && `range ${c.rating.maxVolts} V / ${amps(c.rating.maxCurrent)}`].filter(Boolean).join(" · ")}{c.modeSource === "inferred" && c.output ? " · *CV/CC inferred from the current" : ""}</p>
       {refused && <p className="error-text" role="alert">{refused}</p>}

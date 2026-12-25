@@ -6,7 +6,7 @@ export type Point = { at: V; out: V };
 export interface Connect {
   schemaVersion: 1;
   points: Record<string, Point>;
-  moving?: { body: string; kind: "turn" | "slide"; origin: V; axis: V; from: number; to: number }[];
+  moving?: { body: string; kind: "turn" | "slide"; origin: V; axis: V; from: number; to: number; source?: string }[];
   light?: { body: string; colour: string };
 }
 /** One step of a body: up from a plane, cut into it, or turned about the z axis (`turn`: outline in x and z). */

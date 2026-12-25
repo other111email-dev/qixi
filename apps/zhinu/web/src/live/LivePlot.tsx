@@ -8,6 +8,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { useControlsInView } from "../code/controls-in-view.ts";
 import { playPause, RunControls } from "../code/RunControls.tsx";
 import { useLive } from "../code/use-live.ts";
+import { cellLoaded } from "../cell-loaded.ts";
 import { useZhinu } from "../context.tsx";
 import { toast } from "../table/TableView.tsx";
 import { readBytes, readText } from "../workbench/tabs.ts";
@@ -23,7 +24,7 @@ const COLOURS = ["#0072B2", "#CC79A7", "#E69F00", "#009E73", "#56B4E9", "#D55E00
 export function LivePlot() {
   const z = useZhinu();
   const client = z.src.client;
-  const live = useLive(client);
+  const live = useLive(cellLoaded(z.src) ? client : undefined, z.src.designId);
   const s = live.state;
   const [programs, setPrograms] = useState<CodeProgram[]>([]);
   useEffect(() => {
@@ -68,7 +69,7 @@ export function LivePlot() {
       if (!w.names || !w.id) return;
       ask.current.busy = true;
       ask.current.again = false;
-      client.call("live.traces", { from: w.x.min, to: w.x.max, names: w.names.split("\n"), points: Math.max(200, Math.round(strips.current?.clientWidth ?? 800)) }).then(
+      client.call("live.traces", { from: w.x.min, to: w.x.max, names: w.names.split("\n"), points: Math.max(200, Math.round(strips.current?.clientWidth ?? 800)), run: w.id }).then(
         (r) => latest.current.id === w.id && setTraces(new Map(r.traces.map((t) => [t.name, t]))),
         () => undefined,
       ).finally(() => {
@@ -125,7 +126,7 @@ export function LivePlot() {
     if (!client || !r) return;
     setAsking(true);
     try {
-      waiting.current = (await client.call("live.detail", r)).id;
+      waiting.current = (await client.call("live.detail", { ...r, run: s.id })).id;
     } catch (e) {
       toast((e as Error).message);
     }
@@ -214,7 +215,7 @@ export function LivePlot() {
                     <span>{signalLabel(q)}</span>
                     <span className="muted small live-words" title={words}>{words}</span>
                   </div>
-                  <LiveStrip label={signalLabel(q)} colour={colourOf(q)} data={{ quick, spice: real }} x={x} t={s.t} details={s.detail} dark={z.dark} last={i === shown.length - 1} onSeek={(t) => (own(x), seek(t))} onZoom={(at, f) => (view.kind === "follow" && s.status === "playing" ? setView({ kind: "follow", span: followZoom(view.span, f) }) : own(zoomed(x, at, f, s.reached)))} onBox={own} onPan={(from, dt) => own({ min: from.min + dt, max: from.max + dt })} />
+                  <LiveStrip label={signalLabel(q)} colour={colourOf(q)} data={{ quick, spice: real }} unit={q.unit} x={x} t={s.t} details={s.detail} dark={z.dark} last={i === shown.length - 1} onSeek={(t) => (own(x), seek(t))} onZoom={(at, f) => (view.kind === "follow" && s.status === "playing" ? setView({ kind: "follow", span: followZoom(view.span, f) }) : own(zoomed(x, at, f, s.reached)))} onBox={own} onPan={(from, dt) => own({ min: from.min + dt, max: from.max + dt })} />
                 </div>
               );
             })}

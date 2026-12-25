@@ -4,6 +4,7 @@
  */
 import { type AccessMe, type AccessMethods, type Actor, qrSvg } from "@zhinu/core";
 import type { Access, Gate, Standing } from "./gate.ts";
+import { hasBackups } from "../backups/folder.ts";
 import { samePerson } from "./store.ts";
 
 export interface AccessCaller {
@@ -26,6 +27,7 @@ export function accessMe(c: AccessCaller, standing: Standing | undefined, gate: 
   return {
     person: c.actor.kind === "human" ? c.actor.id : (c.actor.onBehalfOf ?? c.actor.id),
     level: standing?.level ?? "viewer", via: c.access?.via ?? "open", signIn: !!gate?.signIn, ...(c.access?.device ? { device: c.access.device } : {}),
+    ...(hasBackups(!!gate?.signIn) ? { backups: true } : {}),
   };
 }
 

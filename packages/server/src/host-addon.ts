@@ -6,7 +6,7 @@
  * the workspace's features. Batch 9's S1 implements `attachSession(http, roots, { addons })`.
  */
 import type { ToolDef } from "@zhinu/agent";
-import type { AccessLevel, Actor, Capability, CommandCall, ModuleManifest } from "@zhinu/core";
+import type { AccessLevel, Actor, ArmsJob, Capability, CommandCall, ModuleManifest, ServoArm, ServoData } from "@zhinu/core";
 
 /** What a host add-on's handlers get from the session for one call. */
 export interface HostAddonContext {
@@ -40,6 +40,20 @@ export interface AddonHost {
    * agent's change waits as a proposal (Zhinü D0380). Added by batch 33 n2; optional for older hosts.
    */
   editCell?(designDir: string, commands: CommandCall[], actor: Actor, why: string): Promise<{ open: boolean }>;
+  /**
+   * Start a walkthrough of the add-on's in one of the connections `among` (the windows that show its item; Niulang
+   * 0260), chosen as Zhinü's `view.play` does: the window the asker follows, else the asker's own, else its person's used
+   * last. Another person's window never. 0: none of them is the person's. Optional for older hosts.
+   */
+  play?(asker: string, among: readonly string[], data: { walkthrough: string; step: number; item: string }): { delivered: number };
+}
+
+/** An add-on whose assemblies a servo of a live run can turn (Q0066). Both throw in words for a person. */
+export interface ArmsAddon {
+  /** What an assembly is called and which joints it has; undefined: there is no such assembly. */
+  joints(assembly: string): Promise<{ title: string; joints: { id: string; label: string }[] } | undefined>;
+  /** Everything the run's thread needs to move these arms, and what it takes on trust in `notes` (inside the plan). */
+  plan(arms: { ref: string; arm: ServoArm; data: ServoData }[]): Promise<ArmsJob>;
 }
 
 export interface HostAddon {
@@ -79,6 +93,8 @@ export interface HostAddon {
    * window whose hello `app` is the add-on's `manifest.app`; Zhinü's own windows keep their design's chat (D0057).
    */
   chatHome?: (connection: string) => { dir: string; id: string; label: string } | undefined;
+  /** Its assemblies, for the servos of a live run; undefined while the part of it that moves them is off (Q0066). */
+  arms?: () => ArmsAddon | undefined;
   /** A connection closed: forget what it showed (D0290). */
   closed?: (connection: string) => void;
   /** The session closed: stop what the add-on started (its worker threads, Qixi Q0054). */

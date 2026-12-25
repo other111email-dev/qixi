@@ -95,11 +95,10 @@ test("sign in by link, invite a viewer, what they get, sign them out", async ({ 
   await late.goto(url);
   await expect(late.getByRole("status")).toContainText("This link doesn't work any more");
 
-  // The owner signs Mei's device out: their page loses the session, and a reload is the sign-in page.
+  // The owner signs Mei's device out: their page loses the session and goes to the sign-in page by itself (D0534).
   await owner.getByRole("button", { name: "Done" }).click();
   await owner.getByRole("button", { name: /^Sign out Mei's/ }).click();
   await expect(owner.getByRole("button", { name: /^Sign out Mei's/ })).toHaveCount(0);
-  await expect(stranger.locator(".conn-live")).toHaveCount(0, { timeout: 30_000 });
-  await stranger.reload();
+  await expect(stranger).toHaveURL(/\/sign-in$/, { timeout: 30_000 });
   await expect(stranger.getByRole("heading", { name: "Sign in to Qixi" })).toBeVisible({ timeout: 30_000 });
 });

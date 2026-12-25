@@ -281,7 +281,7 @@ describe("reading what a cell brings", () => {
     const net: QuickNetlist = { ref: "A1", symbol: "x", fixed: { GND: 0 }, parts: [], pins: [], nets: [], notes: [] };
     const w = new LiveWorker({ id: "x", program: "t", hex: ":02000000FFCF30\n:00000001FF\n", net, debug: { elf: new Uint8Array(225), sources: {} }, lines: [], vars: [], notes: [] });
     await expect(w.ask({ ask: "begin" })).rejects.toThrow(/build the program again|32-bit/);
-  });
+  }, 30_000); // a worker's start alone can take over 5 s on a busy computer
 
   it("nothing is read or written through a link", async () => {
     const root = mkdtempSync(join(home, "kb-")), away = mkdtempSync(join(home, "away-"));
@@ -292,26 +292,26 @@ describe("reading what a cell brings", () => {
     const from = join(import.meta.dirname, "../../../../fixtures/kicad/knob_dimmer");
     const project = await importKicadSchematic("knob_dimmer.kicad_sch", async (n) => readFileSync(join(from, n), "utf8"));
     const host = { project: () => project, netlist: () => computeNetlist(project), dir: () => join(root, "views", "schematic"), kb: () => root };
-    const w = wiringHandlers(host);
-    const got = w["wiring.get"]({});
+    const w = wiringHandlers(host), me = { actor: { kind: "human" as const, id: "Ann" } };
+    const got = w["wiring.get"]({}, me);
     expect(got.kept).toBe(false);
     expect(got.notes.join()).toMatch(/symbolic link/);
-    expect(() => w["wiring.write"]({ wiring: got.wiring })).toThrow(/symbolic link/);
-    expect(() => w["wiring.write"]({ wiring: null })).toThrow(/symbolic link/);
+    expect(() => w["wiring.write"]({ wiring: got.wiring }, me)).toThrow(/symbolic link/);
+    expect(() => w["wiring.write"]({ wiring: null }, me)).toThrow(/symbolic link/);
     expect(readFileSync(join(away, "wiring.json"), "utf8")).toBe("SECRETWORD");
     // The file itself a link; then a real one with something else's text, and one too big.
     rmSync(join(root, "views", BREADBOARD_VIEW));
     mkdirSync(join(root, "views", BREADBOARD_VIEW));
     const f = join(root, "views", BREADBOARD_VIEW, "wiring.json");
     symlinkSync(key, f);
-    expect(JSON.stringify(w["wiring.get"]({}))).not.toMatch(/SECRET/);
+    expect(JSON.stringify(w["wiring.get"]({}, me))).not.toMatch(/SECRET/);
     rmSync(f);
     writeFileSync(f, "SECRETWORD");
-    const plain = JSON.stringify(w["wiring.get"]({}));
+    const plain = JSON.stringify(w["wiring.get"]({}, me));
     expect(plain).toMatch(/valid JSON/);
     expect(plain).not.toMatch(/SECRET/);
     writeFileSync(f, " ".repeat(1024 * 1024 + 1));
-    expect(JSON.stringify(w["wiring.get"]({}))).toMatch(/over 1024 KB/);
+    expect(JSON.stringify(w["wiring.get"]({}, me))).toMatch(/over 1024 KB/);
     // A library's shape.
     const cell = join(root, "libraries", "x", "LED-5mm");
     mkdirSync(join(cell, "views", "3d"), { recursive: true });
@@ -334,9 +334,9 @@ describe("reading what a cell brings", () => {
 
 describe("a live run", () => {
   it("Stop doesn't wait for a run that is busy", async () => {
-    const host = new CodeHost({ broadcast: () => undefined } as never);
+    const host = new CodeHost({ cell: () => "c", windows: () => [], here: () => true, who: () => ({ person: "x", owner: true, edits: true }) } as never);
     let gone = false;
-    Object.assign(host, { run: { ask: () => new Promise(() => undefined), stop: async () => void (gone = true) }, last: { t: 1, status: "playing" } });
+    host.runs.add({ worker: { ask: () => new Promise(() => undefined), stop: async () => void (gone = true) } as never, cell: "c", cellName: "c", dir: "", by: "x", others: false, last: { t: 1, status: "playing" } as never, details: [], detailStops: new Map(), asked: 0 });
     const from = performance.now();
     expect(await host.handlers()["live.do"]({ do: "stop" }, { actor: { kind: "human", id: "x" } })).toMatchObject({ t: 1, status: "ended" });
     expect(performance.now() - from).toBeLessThan(1500);
@@ -360,5 +360,5 @@ describe("a live run", () => {
     expect(performance.now() - from).toBeLessThan(2000);
     expect(why).toMatch(/didn't answer/);
     await expect(w.ask({ ask: "state" })).rejects.toThrow();
-  });
+  }, 30_000);
 });

@@ -530,7 +530,13 @@ function splitEdges(edges: Edge[]): Edge[] {
   edges.forEach((e, i) => {
     const dx = e.b.x - e.a.x, dy = e.b.y - e.a.y;
     const t = (p: Pt) => (Math.abs(dx) >= Math.abs(dy) ? (p.x - e.a.x) / dx : (p.y - e.a.y) / dy);
-    const pts = [e.a, ...cuts[i]!.filter((p) => t(p) > 0 && t(p) < 1).sort((p, q) => t(p) - t(q)), e.b];
+    // Every cut that isn't an end itself stays, also one level with an end: a crossing half a nanometre from an end
+    // rounds to the point beside it, and dropping it here while the other edge is cut there leaves the two crossing,
+    // an open chain, and copper lost (StickHub's 45° track along a rounded pad, batch 46).
+    // (A rounded crossing is always within the edge's box, whose corners are whole nm; one outside it comes from the
+    // arithmetic running out of digits on a very long edge, and would bend the edge.)
+    const same = (p: Pt, q: Pt) => p.x === q.x && p.y === q.y;
+    const pts = [e.a, ...cuts[i]!.filter((p) => onSeg(e.a, e.b, p) && !same(p, e.a) && !same(p, e.b)).sort((p, q) => t(p) - t(q)), e.b];
     for (let k = 0; k + 1 < pts.length; k++) {
       const a = pts[k]!, b = pts[k + 1]!;
       if (a.x !== b.x || a.y !== b.y) out.push({ a, b, src: e.src });
@@ -615,7 +621,7 @@ export function boolean(op: BoolOp, a: Polys, b: Polys): Polys {
   // (snap rounding); split again until nothing changes, or a ring would be left open (D0286: found filling
   // zones, where a reinflated fill is cut by the same clearance holes again).
   let pieces = splitEdges(edges);
-  for (let pass = 0; pass < 4; pass++) {
+  for (let pass = 0; pass < 32; pass++) {
     const again = splitEdges(pieces);
     if (again.length === pieces.length) break;
     pieces = again;

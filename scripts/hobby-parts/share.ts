@@ -27,9 +27,7 @@ function readme(was: string, p: PartSpec, now: string): string {
   return `---\n${fm}\n---\n\n# ${p.name}\n\n${p.description}. The shape is our own work, drawn in Qixi by a script.\n
 ## Where the sizes come from
 
-Read from a source (${p.sources.map((s) => `${s.id}: ${s.title}`).join("; ")}):
-
-${list(p.sourced)}
+${p.sources.length ? `Read from a source (${p.sources.map((s) => `${s.id}: ${s.title}`).join("; ")}):\n\n${list(p.sourced)}` : "No size of this shape was read from a source."}
 
 Chosen for looks, with no source:
 

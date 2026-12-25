@@ -15,7 +15,7 @@
  * pin) is skipped instead of executed; interrupts run as they would, and the last 75 µs run instruction by instruction.
  */
 import { avrInstruction, PinState } from "avr8js";
-import { FIRMWARE_CLOCK_HZ, type FirmwareLayout, FW_VIH, FW_VIL, FW_VINT, QuickCircuit, type QuickNetlist, type QuickState } from "@zhinu/core";
+import { FIRMWARE_CLOCK_HZ, type FirmwareLayout, FW_VIH, FW_VIL, FW_VINT, type LiveInput, QuickCircuit, type QuickNetlist, type QuickState } from "@zhinu/core";
 import { type Circuit, FirmwareEmulator, LONGEST } from "../sim/firmware-emulator.ts";
 
 /** Clock cycles between looks at the circuit while the code watches a pin (10 µs). */
@@ -152,7 +152,12 @@ export class LiveEmulator extends FirmwareEmulator {
         if (t.timerMode === 1 || t.timerMode === 4) {
           if (t.countingUp) n = Math.min(top - v, a > v ? a - v : Infinity, b > v ? b - v : Infinity);
           else n = Math.min(v, a < v ? v - a : Infinity, b < v ? v - b : Infinity);
-        } else n = Math.min((v > top ? t.MAX : top) + 1 - v, a > v ? a - v : Infinity, b > v ? b - v : Infinity);
+        } else {
+          n = Math.min((v > top ? t.MAX : top) + 1 - v, a > v ? a - v : Infinity, b > v ? b - v : Infinity);
+          // Never a whole round at once: avr8js sees the wrap, and a compare at 0, only by the count being smaller than
+          // before (timer.js timerUpdated). Arduino's Servo library waits for exactly that when it starts (D0532).
+          if (v === 0) n = Math.min(n, top);
+        }
         if (n > 1) cycles += (n - 1) * t.divider;
       }
       return add(callback, cycles);
@@ -191,7 +196,8 @@ export class LiveEmulator extends FirmwareEmulator {
     let v = 0;
     if (input.type === 0) {
       const pin = this.net.pins.findIndex((p) => p.port === "c" && p.bit === input.channel);
-      const node = pin < 0 ? -1 : this.quick.pinNode[pin]!;
+      const only = this.net.analog?.find((p) => p.channel === input.channel);
+      const node = only ? (only.net ? this.quick.nodes.indexOf(only.net) : -1) : pin < 0 ? -1 : this.quick.pinNode[pin]!;
       if (node < 0) this.note(`The code reads analog input A${input.channel}, which isn't connected: it reads 0 here, and anything on a real board.`);
       else v = this.quick.v[node]!;
     } else if (input.type === 2) v = FW_VINT;
@@ -292,9 +298,10 @@ export class LiveEmulator extends FirmwareEmulator {
     this.sync();
   }
 
-  /** Something outside changed (a knob, a button): at this very moment of the circuit. */
-  work(ref: string, kind: "position" | "pressed", value: number): boolean {
+  /** Something outside changed (a knob, a button, a servo's load): at this very moment of the circuit. */
+  work(ref: string, kind: LiveInput["kind"], value: number): boolean {
     this.sync();
+    if (kind === "arm" || kind === "draw") return this.quick.servo(ref, kind, value ?? NaN); // handed back: NaN, which JSON writes as null
     return this.quick.work(ref, kind, value);
   }
 

@@ -6,7 +6,7 @@
  */
 import { directionWords, type Making, PROCESSES, type Process, SIX_SIDES, type Vec3 } from "@niulang/core";
 import { useEffect, useRef, useState } from "react";
-import { pickedFinding, rows, runMakeCheck, saves } from "./make-open.ts";
+import { askNow, pickedFinding, rows, runMakeCheck, saves } from "./make-open.ts";
 import { useNiulang } from "./state.tsx";
 
 const PROCESS_IDS = Object.keys(PROCESSES) as Process[];
@@ -21,8 +21,8 @@ export function MakeSection() {
     shown.current = item;
     if (!item) return;
     let on = true;
-    // While choices are being saved, an answer may be older than what is shown: the last save asks again.
-    call("make.get", { item }).then((g) => { if (on && !(saves.waiting && saves.item === item)) setGot(g); }, () => { if (on) setGot(undefined); });
+    const current = askNow(item);
+    call("make.get", { item }).then((g) => { if (on && current()) setGot(g); }, () => { if (on) setGot(undefined); });
     return () => { on = false; };
   }, [item, s.rev, call]);
 
@@ -34,11 +34,13 @@ export function MakeSection() {
     setGot({ ...got, making: making ?? undefined });
     s.setMake(undefined);
     saves.waiting++;
+    saves.made++;
     saves.item = item;
     saves.last = saves.last.then(() => s.run("Keeping how it's made…", async () => { await s.call("params.set", { item, making }); s.setMake(undefined); })).then(async () => {
       if (--saves.waiting) return;
+      const current = askNow(item);
       const g = await call("make.get", { item }).catch(() => undefined); // as saved: a refused choice goes back
-      if (g && !(saves.waiting && saves.item === item) && shown.current === item) setGot(g);
+      if (g && current() && shown.current === item) setGot(g);
     });
   };
   const list = got.technologies.filter((t) => t.process === m?.process);
