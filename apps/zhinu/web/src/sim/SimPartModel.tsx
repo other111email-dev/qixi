@@ -4,7 +4,7 @@
  * the exact SPICE it contributes to circuit.cir, its parameters (editable,
  * through commands) and what else it could use. Plain code, no AI (D0009).
  */
-import { type CommandCall, HEX_MAX_BYTES, VERILOG_MAX_BYTES, LIBRARY_MODEL_FIELD, type Methods, type SimPartInfo, verilogMainOk } from "@zhinu/core";
+import { type CommandCall, HEX_MAX_BYTES, VERILOG_DIR, VERILOG_MAX_BYTES, LIBRARY_MODEL_FIELD, type Methods, type SimPartInfo, verilogMainOk } from "@zhinu/core";
 import { useEffect, useRef, useState } from "react";
 import { useZhinu } from "../context.tsx";
 import { can } from "../role.ts";
@@ -66,7 +66,22 @@ export function SimPartModel({ symbol }: { symbol: string }) {
     if (list.reduce((n, f) => n + f.size, 0) > VERILOG_MAX_BYTES) return toast("These files are over 1 MB together.");
     const files = await Promise.all(list.map(async (f) => ({ name: f.name, text: await f.text() })));
     const main = files.find((f) => verilogMainOk(f.name));
-    if (main) await setVerilog({ file: main.name, text: main.text, also: files.filter((f) => f !== main), chosen: true });
+    if (main) {
+      // One that is in the cell already with other text, perhaps changed here since: only with a yes, over what was read.
+      const baseHashes: Record<string, string> = {};
+      try {
+        for (const f of files) {
+          if (!vl?.files.includes(f.name)) continue;
+          const is = await client.call("files.text", { root: "design", path: `sims/${VERILOG_DIR}/${f.name}` });
+          if (is.text !== f.text) baseHashes[f.name] = is.hash;
+        }
+      } catch (e) {
+        return toast((e as Error).message);
+      }
+      const names = Object.keys(baseHashes);
+      if (names.length && !window.confirm(`${names.join(", ")} ${names.length === 1 ? "is" : "are"} in this cell already, with other text. Replace ${names.length === 1 ? "it" : "them"}?`)) return;
+      await setVerilog({ file: main.name, text: main.text, also: files.filter((f) => f !== main), baseHashes, chosen: true });
+    }
     else if (files.length) toast(`${files[0]!.name}: choose a .v or .sv file whose name has only letters, digits, "-", "_" and ".".`);
   };
   const pick = (v: string) => {

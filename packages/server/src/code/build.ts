@@ -14,6 +14,8 @@
  *  - it is compiled to assembly text first, and directives that read files or write others piece by piece (.incbin,
  *    .include, macros, repeats) stop it before the assembler runs.
  *
+ * One library so far: Arduino's Servo, from where Arduino keeps it on this computer (D0532), read and trusted as the core is.
+ *
  * The flags are the core's platform.txt's for an Uno (as in fixtures/firmware/build.sh), except: the sketch itself is
  * compiled without -flto and without sibling calls, and with -g. Then every global stays in memory where the live run can
  * read it, and lines follow each other as written. The .hex is a few bytes bigger than the IDE's.
@@ -78,6 +80,38 @@ export async function findToolchain(env: NodeJS.ProcessEnv = process.env): Promi
   }
   return "The Arduino AVR core isn't on this computer. Install the Arduino IDE and open it once (Boards Manager: Arduino AVR Boards); Qixi then uses its compiler";
 }
+
+/** A library that a build may use, where Arduino put it on this computer. */
+export interface Library { name: string; /** The only folder of it a build may read. */ src: string; label: string }
+
+/** The one library built so far. Its licence is LGPL-2.1-or-later: Qixi uses the computer's own copy and ships none. */
+const SERVO = "Servo";
+export const NO_SERVO = 'Servo.h is from Arduino\'s Servo library, which isn\'t on this computer. In the Arduino IDE: Tools, Manage Libraries…, Servo by Arduino. In a terminal: "arduino-cli lib install Servo". Then build again';
+
+/** Where Arduino keeps libraries: the person's own (the sketchbook) first, as the Arduino builder chooses, then those that came with it. */
+export function libraryPlaces(t: Toolchain, env: NodeJS.ProcessEnv = process.env): string[] {
+  const home = homedir(), data = resolve(t.core, "..", "..", "..", "..", "..");
+  const books = [env["ARDUINO_DIRECTORIES_USER"], join(home, "Arduino"), join(home, "Documents", "Arduino")].filter((x): x is string => !!x);
+  return [...books.map((b) => join(b, "libraries")), join(data, "libraries"), "/usr/share/arduino/libraries"];
+}
+
+export function findServo(places: string[]): Library | undefined {
+  for (const p of places) {
+    const dir = join(p, SERVO);
+    try {
+      const props = readFileSync(join(dir, "library.properties"), "utf8"), of = (k: string) => new RegExp(`^${k}=(.*)$`, "m").exec(props)?.[1]?.trim();
+      const src = realpathSync(join(dir, "src"));
+      if (of("name") !== SERVO || !existsSync(join(src, "Servo.h")) || !existsSync(join(src, "avr", "Servo.cpp"))) continue;
+      return { name: SERVO, src, label: `Servo library ${/^[\w.-]{1,30}$/.exec(of("version") ?? "")?.[0] ?? "(no version given)"}` };
+    } catch {
+      // not here
+    }
+  }
+  return undefined;
+}
+
+/** The program asks for the library and has no Servo.h of its own. */
+const wantsServo = (sources: Record<string, string>) => !Object.hasOwn(sources, "Servo.h") && Object.values(sources).some((x) => /^[ \t]*#[ \t]*include[ \t]*[<"]Servo\.h[>"]/m.test(x));
 
 // ---------- The sketch as C++ ----------
 
@@ -245,7 +279,7 @@ async function coreLibrary(t: Toolchain): Promise<string> {
 
 export interface Built { build: CodeBuild; hex?: string; elf?: Buffer }
 /** For the tests: `fence: false` leaves only the checks behind it, `stepMs` a shorter time for each program. */
-export interface BuildOptions { fence?: boolean; stepMs?: number }
+export interface BuildOptions { fence?: boolean; stepMs?: number; /** Where to look for libraries, instead of this computer's places. */ libraries?: string[] }
 
 let building: Promise<unknown> = Promise.resolve();
 let waiting = 0;
@@ -261,7 +295,8 @@ export async function buildProgram(t: Toolchain, name: string, main: string, sou
 async function buildOne(t: Toolchain, name: string, main: string, sources: Record<string, string>, sourceHash: string, o: BuildOptions): Promise<Built> {
   // realpath: the temporary folder may be a link (macOS), and the compiler's messages name files inside it.
   const work = mkdtempSync(join(realpathSync(tmpdir()), "zhinu-code-"));
-  const base = { at: new Date().toISOString(), sourceHash, tool: `${t.label}${o.fence === false || !fenced() ? ", without a fence round it (bubblewrap, on Linux)" : ""}` };
+  const servo = wantsServo(sources) ? findServo(o.libraries ?? libraryPlaces(t)) : undefined;
+  const base = { at: new Date().toISOString(), sourceHash, tool: `${t.label}${servo ? `, ${servo.label}` : ""}${o.fence === false || !fenced() ? ", without a fence round it (bubblewrap, on Linux)" : ""}` };
   const failed = (problems: CodeProblem[]): Built => ({ build: { ok: false, ...base, problems } });
   const refuse = (text: string, file?: string) => failed([{ ...(file ? { file } : {}), text, severity: "error" }]);
   try {
@@ -291,7 +326,7 @@ async function buildOne(t: Toolchain, name: string, main: string, sources: Recor
         return p; // judged by its name
       }
     };
-    const toolchain = [realpathSync(t.core), realpathSync(t.gcc)];
+    const toolchain = [realpathSync(t.core), realpathSync(t.gcc), ...(servo ? [servo.src] : [])];
     const ours = (f: string) => toolchain.some((a) => isInside(real(f), a));
     /** The program's file a path is: right in the build's folder and by its own name, not any file called the same. */
     const own = (f: string) => {
@@ -302,8 +337,9 @@ async function buildOne(t: Toolchain, name: string, main: string, sources: Recor
     const outside = (unit: string) => ((name) => refuse(`${name} ${ASKS}`, name))(own(unit.replace(/\.cpp$/, "")) ?? unit);
 
     // The .elf goes with the cell to other people: no folder of this computer in it.
-    const nameless = [`-fdebug-prefix-map=${src}=.`, `-fdebug-prefix-map=${t.core}=arduino`, `-fdebug-prefix-map=${t.gcc}=avr-gcc`, `-fdebug-prefix-map=${toolchain[1]}=avr-gcc`];
-    const box: Tools = { cwd: src, reads: [t.core, t.gcc], deadline: performance.now() + BUILD_MS, stepMs: o.stepMs ?? STEP_MS, ...(o.fence === undefined ? {} : { fence: o.fence }) };
+    const nameless = [`-fdebug-prefix-map=${src}=.`, `-fdebug-prefix-map=${t.core}=arduino`, `-fdebug-prefix-map=${t.gcc}=avr-gcc`, `-fdebug-prefix-map=${toolchain[1]}=avr-gcc`, ...(servo ? [`-fdebug-prefix-map=${servo.src}=Servo`] : [])];
+    const include = servo ? [`-I${servo.src}`] : [];
+    const box: Tools = { cwd: src, reads: [t.core, t.gcc, ...(servo ? [servo.src] : [])], deadline: performance.now() + BUILD_MS, stepMs: o.stepMs ?? STEP_MS, ...(o.fence === undefined ? {} : { fence: o.fence }) };
     const problems: CodeProblem[] = [];
     const objects: string[] = [];
     let size = 0;
@@ -314,7 +350,7 @@ async function buildOne(t: Toolchain, name: string, main: string, sources: Recor
       clear();
       const c = /\.c$/i.test(u);
       const gcc = join(t.bin, `${c ? "avr-gcc" : "avr-g++"}${EXE}`);
-      const flags = ["-g", ...nameless, "-Wall", "-fno-optimize-sibling-calls", "-fno-diagnostics-show-caret", ...common(t), ...(c ? ["-std=gnu11"] : CXX)];
+      const flags = ["-g", ...nameless, "-Wall", "-fno-optimize-sibling-calls", "-fno-diagnostics-show-caret", ...common(t), ...include, ...(c ? ["-std=gnu11"] : CXX)];
       const text = `${u}.${c ? "i" : "ii"}`, deps = `${u}.d`;
       left = [text, deps, `${u}.s`];
       const e = await runTool(gcc, ["-E", "-H", "-MD", "-MF", deps, "-Wsystem-headers", "-include", GUARD, ...flags, u, "-o", text], box);
@@ -331,7 +367,7 @@ async function buildOne(t: Toolchain, name: string, main: string, sources: Recor
         if ([...rest.matchAll(/: ([^:\n]+): (?:No such file|Permission denied|Not a directory|Is a directory)/g)].some((m) => leaves(m[1]!))) return outside(u);
         const p = readProblems(rest, own, ours).map((x) => {
           const lib = /^([\w./-]+\.h): No such file/.exec(x.text);
-          return lib ? { ...x, text: `${lib[1]} isn't in the program's folder or the Arduino core. Libraries (Wire, Servo, …) aren't built yet` } : x;
+          return lib ? { ...x, text: lib[1] === "Servo.h" ? NO_SERVO : `${lib[1]} isn't in the program's folder or the Arduino core. Of the libraries only Servo is built so far (not Wire, SPI, …)` } : x;
         });
         problems.push(...(p.length ? p : [{ text: "The compiler failed on this program", severity: "error" as const }]));
         continue;
@@ -356,6 +392,12 @@ async function buildOne(t: Toolchain, name: string, main: string, sources: Recor
       if (!a.code && (size += statSync(join(src, `${u}.o`)).size) > OBJECTS_MAX) return refuse("The program is far too big for an Uno");
     }
     if (problems.some((p) => p.severity === "error")) return failed(problems);
+    if (servo) {
+      // The computer's own copy, as the core is: compiled where it stands, its object linked with the program's.
+      const l = await runTool(join(t.bin, `avr-g++${EXE}`), ["-c", "-w", "-flto", ...common(t), ...include, ...CXX, join(servo.src, "avr", "Servo.cpp"), "-o", ".servo.o"], box);
+      if (l.code) return refuse(`Arduino's Servo library on this computer didn't build: ${l.err.slice(0, 300)}`);
+      objects.push(".servo.o");
+    }
     const core = await coreLibrary(t);
     const l = await runTool(join(t.bin, `avr-gcc${EXE}`), ["-Os", "-w", "-flto", "-fuse-linker-plugin", "-Wl,--gc-sections", MCU, "-o", "out.elf", ...objects, core, "-lm"], { ...box, reads: [...box.reads, core] });
     if (l.code) {

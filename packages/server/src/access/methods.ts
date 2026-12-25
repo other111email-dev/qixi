@@ -38,6 +38,7 @@ export const METHOD_ACCESS = {
 
   // Files and folders: the knowledge base's designs (GUARDS), never a folder of the server's disk.
   "files.list": "viewer", "files.read": "viewer", "files.readBytes": "viewer", "files.fabView": "viewer", "files.writePlotView": "editor",
+  "files.text": "viewer", "files.write": "editor", // a cell's notes and Verilog; library cells and Verilog are the owner's (code/text-files.ts, D0534)
   "files.reveal": "owner", "files.openInKicad": "owner", "files.openPlaces": "owner", "files.browse": "owner",
   "files.delete": "owner", "files.trash": "owner", "files.restore": "owner", "files.decideDelete": "owner", "layout.remove": "owner", "schematic.remove": "owner",
   "folder.list": "owner", "folder.read": "owner", "folder.readBytes": "owner", "folder.browse": "owner",
@@ -101,7 +102,7 @@ export const METHOD_ACCESS = {
   "sim.firmware.set": "editor", "sim.netlist": "editor", "sim.circuit": "editor", "sim.run": "editor", "sim.setup.write": "editor", "sim.setup.edit": "editor", "sim.setup.undo": "editor", "sim.setup.run": "editor", "sim.runs.resume": "editor", "sim.runs.stop": "editor", "sim.runs.reevaluate": "editor", "sim.runs.name": "editor", "sim.testbench.create": "editor",
   // Programs of a cell and their live run (batch 45, core live-run.ts). Building runs a compiler on this computer: the owner's.
   "code.list": "viewer", "code.read": "viewer", "live.state": "viewer", "live.traces": "viewer", "wiring.get": "viewer", "wiring.write": "editor",
-  "code.write": "editor", "code.breaks": "editor", "live.start": "editor", "live.do": "editor", "live.input": "editor", "live.detail": "editor",
+  "code.write": "editor", "code.breaks": "editor", "live.start": "editor", "live.do": "editor", "live.input": "editor", "live.allow": "editor", "live.detail": "editor",
   "code.build": "owner",
   // A part's Verilog is a program that runs on this computer (D0527): the owner's, from its file to the yes.
   "sim.verilog.set": "owner", "sim.verilog.check": "owner", "sim.verilog.approve": "owner",
@@ -178,6 +179,8 @@ export const GUARDS: Partial<Record<keyof Methods, (params: P, c: GuardContext) 
   "files.read": readable,
   "files.readBytes": readable,
   "files.writePlotView": readable,
+  "files.text": readable,
+  "files.write": readable,
   "files.fabView": (p, c) => readable({ ...p, root: "design" }, c),
   "plot.big.open": (p, c) => plotFile(p["fileId"], c),
   "plot.why": (p, c) => plotFile(p["fileId"], c),

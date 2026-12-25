@@ -287,6 +287,7 @@ export const SIM_TOOLS: ToolDef[] = [
       also: z.array(z.object({ name: z.string(), text: z.string() })).optional().describe('Files it includes or reads: .v, .vh, .hex, .mem, e.g. [{"name": "rom.hex", "text": "00 ff"}]'),
       module: z.string().optional().describe("The module the part is, when the file has several"),
       pins: z.record(z.string(), z.string()).optional().describe('Ports put on pin numbers by hand, e.g. {"clk": "5", "d[3]": "12"}; "-" for no pin, "" to match by name again'),
+      base_hashes: z.record(z.string(), z.string()).optional().describe("Name → the hash a file that is in the cell already was read at (text_file gives both); needed to write other text over it"),
       check: z.boolean().default(false).describe("Compile it and report, running nothing"),
       remove: z.boolean().default(false),
       why: z.string().optional(),
@@ -295,7 +296,7 @@ export const SIM_TOOLS: ToolDef[] = [
       const sym = symbolOf(await design(ctx), a.ref);
       const change = a.remove || [a.text, a.path, a.file, a.also, a.module, a.pins].some((x) => x !== undefined);
       const { ref, verilog } = change
-        ? await ctx.call("sim.verilog.set", { symbol: sym.uuid, ...(a.remove ? { remove: true } : {}), ...(a.text !== undefined ? { text: a.text } : {}), ...(a.path !== undefined ? { path: a.path } : {}), ...(a.file !== undefined ? { file: a.file } : {}), ...(a.also ? { also: a.also } : {}), ...(a.module !== undefined ? { module: a.module } : {}), ...(a.pins ? { pins: a.pins } : {}), ...(a.why ? { why: a.why } : {}) })
+        ? await ctx.call("sim.verilog.set", { symbol: sym.uuid, ...(a.remove ? { remove: true } : {}), ...(a.text !== undefined ? { text: a.text } : {}), ...(a.path !== undefined ? { path: a.path } : {}), ...(a.file !== undefined ? { file: a.file } : {}), ...(a.also ? { also: a.also } : {}), ...(a.module !== undefined ? { module: a.module } : {}), ...(a.pins ? { pins: a.pins } : {}), ...(a.base_hashes ? { baseHashes: a.base_hashes } : {}), ...(a.why ? { why: a.why } : {}) })
         : { ref: a.ref, verilog: (await ctx.call("sim.part", { symbol: sym.uuid })).verilog };
       const said = partVerilogText(ref, verilog);
       if (!a.check || a.remove) return said;

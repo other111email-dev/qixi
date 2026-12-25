@@ -29,7 +29,9 @@ import { useExplorerReveal } from "./explorer-reveal.ts";
 import { CALL_EVENT, Companion } from "./companion/ZhinuCompanion.tsx";
 import { ADDON_PANELS } from "./addon-panels.tsx";
 import { type LibraryRequest, openLibrary } from "./library-open.ts";
+import { askBeforeClose, closePanel } from "@qixi/workbench";
 import { CODE_EVENT, type CodeRequest } from "./code/open.ts";
+import { allDrafts, mayLose, useDraft } from "./code/drafts.ts";
 import { besidePartner, LIVE_PLOT, rememberHands, tuckSchematic } from "./live/pair.ts";
 import type { SymbolEditorRequest } from "./symbol-editor/open.ts";
 import { isMarkdownFile, type MarkdownMode, MarkdownToggle, MarkdownView, showLink } from "./MarkdownView.tsx";
@@ -448,7 +450,10 @@ function FilePanel({ fileId, line, pointKey: key, lines, panelId }: Omit<FilePar
     if (m !== (z.prefs.markdownView ?? "preview")) z.setPrefs({ markdownView: m });
   };
   const { prefix, path: inRoot } = splitFileId(fileId);
-  const fileText = z.fileText(fileId);
+  // What was typed and not saved (D0534), in Preview too; closing the tab asks.
+  const editKey = `${z.src.designId}\nfile\n${fileId}`, draft = useDraft(editKey);
+  useEffect(() => (draft ? askBeforeClose(panelId, () => mayLose([draft])) : undefined), [panelId, draft]);
+  const fileText = draft?.text ?? z.fileText(fileId);
   const jsonlMd = useMemo(() => (jsonl && mdMode === "preview" ? jsonlToMarkdown(inRoot, fileText, { subjectLink: showLink }) : undefined), [jsonl, mdMode, inRoot, fileText]);
   const client = z.src.client;
   const filesRef = useRef(z.files);
@@ -499,12 +504,21 @@ function FilePanel({ fileId, line, pointKey: key, lines, panelId }: Omit<FilePar
       </>
     : undefined;
   const toggle = md ? <MarkdownToggle mode={mdMode} onMode={chooseMd} /> : undefined;
+  const root = /^disk:(design|workspace):/.exec(fileId)?.[1] as "design" | "workspace" | undefined;
+  const edit = client && root ? {
+    client, root, path: inRoot, allowed: can(client, "edit_design"), said: !!note,
+    place: {
+      key: editKey, name: inRoot.split("/").pop()!, cell: z.src.designId, cellName: z.src.designs.find((d) => d.id === z.src.designId)?.label ?? z.src.designId,
+      write: (text: string, baseHash: string) => client.call("files.write", { root, path: inRoot, text, baseHash, cell: z.src.designId }),
+    },
+  } : undefined;
   const code = md && mdMode === "preview" ? (
     <MarkdownView key={fileId} text={jsonlMd ?? fileText} path={inRoot} bar={toggle} openPath={openPath} {...(readBytes ? { readBytes } : {})} />
   ) : (
     <CodeView
       key={fileId}
-      text={z.fileText(fileId)}
+      text={fileText}
+      {...(edit ? { edit } : {})}
       lang={z.files.find((f) => f.id === fileId)?.lang ?? "text"}
       {...(line !== undefined ? { focusLine: line, focusKey: key ?? 0 } : {})}
       {...(lines ? { highlight: lines } : {})}
@@ -1383,7 +1397,7 @@ function Shell({ api }: { api: React.RefObject<DockviewApi | null> }) {
     const d = api.current;
     if (!d) return;
     const p = d.getPanel(kind);
-    if (p) p.api.close();
+    if (p) closePanel(p);
     else addSidePanel(d, kind);
   };
 
@@ -1392,6 +1406,9 @@ function Shell({ api }: { api: React.RefObject<DockviewApi | null> }) {
     const d = api.current;
     if (!d) return;
     for (const p of [...d.panels]) if (p.id.startsWith("file:")) p.api.close();
+    // Their text is kept (code/drafts.ts); it is saved in its own cell.
+    const left = allDrafts().filter((x) => x.place.cell !== src.designId);
+    if (left.length) toast(`Not saved yet: ${left.map((x) => `${x.place.name} in ${x.place.cellName}`).join(", ")}. It is kept while this page is open: open that cell and the file again to save it.`);
   }, [src.designId]);
 
   // Roles (D0069): what this page may do; the session enforces it either way.

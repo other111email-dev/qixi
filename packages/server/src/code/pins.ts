@@ -58,6 +58,11 @@ export function pinsInSource(sources: Record<string, string>): Map<string, { use
       const pin = u && u.arg ? pinName(u.arg, known, m[1] === "analogRead") : undefined;
       if (pin) add(pin, u!.use, file, text, m.index);
     }
+    // Arduino's Servo library: `Servo arm;` … `arm.attach(9)`.
+    for (const v of text.matchAll(/\bServo\s+(\w+)/g)) for (const m of text.matchAll(new RegExp(`\\b${v[1]}\\s*(?:\\[[^\\]]*\\]\\s*)?\\.\\s*attach\\s*\\(([^;{}]*)`, "g"))) {
+      const pin = pinName(args(m[1]!)[0]!, known, false);
+      if (pin) add(pin, "output", file, text, m.index);
+    }
     const s = /\bSerial\s*\.\s*begin\s*\(/.exec(text);
     if (s) for (const p of ["D0", "D1"]) add(p, "serial", file, text, s.index);
   }

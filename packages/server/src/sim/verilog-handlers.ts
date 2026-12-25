@@ -3,11 +3,15 @@
  * it is undoable and has its history), compile them without running anything, and a person's yes to running that content
  * on this computer. What a part's card shows comes with `sim.part`.
  */
-import { basename } from "node:path";
+import { existsSync, readFileSync, rmSync } from "node:fs";
+import { basename, join, relative } from "node:path";
 import { type Actor, type Engine, type Methods, parseVerilog, parseVerilogPins, type Project, type SimPartVerilog, type SpiceNetlist, VERILOG_DIR, VERILOG_FIELD, VERILOG_LIMITS, VERILOG_MODULE_FIELD, VERILOG_PINS_FIELD, verilogMainOk, verilogOnPins, verilogPinsText } from "@zhinu/core";
 import type { NgspiceInfo } from "./ngspice.ts";
-import { compileVerilog, findIcarus, readVerilogSources, verilogFiles, verilogFromKb, verilogTool, VerilogYes, writeVerilog } from "./verilog.ts";
+import { checkVerilog, compileVerilog, findIcarus, readVerilogSources, verilogFiles, verilogFromKb, verilogTool, VerilogYes, writeVerilog } from "./verilog.ts";
 import { simViewDir } from "./view.ts";
+import { notLinked, writeFileWhole } from "../code/programs.ts";
+import { textHash, writeLogged } from "../code/text-files.ts";
+import { itemDir } from "../workspace.ts";
 
 type VerilogMethod = "sim.verilog.set" | "sim.verilog.check" | "sim.verilog.approve";
 type Handlers = { [M in VerilogMethod]: (params: Methods[M]["params"], client: { actor: Actor }) => Promise<Methods[M]["result"]> };
@@ -46,7 +50,7 @@ export async function partVerilog(p: Project, symbol: string, designDir: string 
   const yes = configDir ? new VerilogYes(configDir).get(src.hash) : undefined;
   const known = {
     ...base, file, pins: part.pins, hash: src.hash, modules: parseVerilog(text).map((m) => m.name), ...(yes ? { approved: yes } : {}),
-    sources: src.files.map((f) => ({ name: f.name, text: shown(Buffer.from(f.text, "latin1").toString("utf8")) })),
+    sources: src.files.map((f) => ({ name: f.name, hash: textHash(Buffer.from(f.text, "latin1")), text: shown(Buffer.from(f.text, "latin1").toString("utf8")) })),
   };
   const on = verilogOnPins(file, text, part.value, part.fields, part.pins);
   if (typeof on === "string") return { ...known, error: on };
@@ -80,7 +84,7 @@ export function verilogHandlers(host: VerilogHost): Handlers {
     return { ref, ...(verilog ? { verilog } : {}) };
   };
   return {
-    "sim.verilog.set": async ({ symbol, file, text, path, also, module, pins, remove, why, chosen }, client) => {
+    "sim.verilog.set": async ({ symbol, file, text, path, also, module, pins, baseHashes, remove, why, chosen }, client) => {
       owner();
       const e = host.engine();
       const c = find(symbol);
@@ -116,9 +120,17 @@ export function verilogHandlers(host: VerilogHost): Handlers {
         if (on.problems.length) throw new Error(`${c.ref}: ${on.problems.join("; ")}`);
       }
       if (src !== undefined || also?.length) {
-        const view = simViewDir(host.makeDesignFolder());
-        for (const f of also ?? []) writeVerilog(view, f.name, f.text);
-        if (src !== undefined) writeVerilog(view, name, src);
+        const design = host.makeDesignFolder(), view = simViewDir(design), cell = itemDir(design);
+        const given = [...(also ?? []), ...(src !== undefined ? [{ name, text: src }] : [])].map((f) => {
+          checkVerilog(f.name, f.text);
+          const path = join(view, VERILOG_DIR, f.name);
+          notLinked(path);
+          return { ...f, path, was: existsSync(path) ? readFileSync(path) : undefined };
+        }).filter((f) => !f.was?.equals(Buffer.from(f.text)));
+        // As every change of text (D0534): not over what nobody read. All are checked before any is written.
+        const unread = given.filter((f) => f.was && textHash(f.was) !== baseHashes?.[f.name]);
+        if (unread.length) throw new Error(`${unread.map((f) => f.name).join(", ")} ${unread.length === 1 ? "is" : "are"} in the cell already with other text: read it first, then write with the hash it was read at (baseHashes)`);
+        for (const f of given) writeLogged(cell, { file: relative(cell, f.path).split(/[\\/]/).join("/"), text: f.text, by: client.actor, why }, () => writeVerilog(view, f.name, f.text), () => (f.was ? writeFileWhole(f.path, f.was) : rmSync(f.path, { force: true })));
         host.filesChanged();
         // A person's own choice of files is their yes (D0527), when these are all it reads: a file that was in the cell
         // already may be someone else's, so then the card asks as before.

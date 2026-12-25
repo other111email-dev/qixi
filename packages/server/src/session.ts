@@ -168,6 +168,7 @@ import { PartSearchHost, type PartSearchOptions } from "./parts/host.ts";
 import { jlcFolder, withSchematicFields, writeJlcFabPackage } from "./fab-package.ts";
 import { simHandlers } from "./sim/handlers.ts";
 import { CodeHost } from "./code/handlers.ts";
+import { textHandlers, textHistory } from "./code/text-files.ts";
 import { wiringHandlers } from "./code/wiring-host.ts";
 import { pythonHandlers, requestFor } from "./python/handlers.ts";
 import { plotHandlers } from "./plot-host.ts";
@@ -189,7 +190,7 @@ import { diagnosisHandlers } from "./diagnosis.ts";
 import { deviceOf, isAgentBrowser, SessionMapHost } from "./session-map.ts";
 import { DEFAULT_CONFIG, probeOpenAICompat } from "@zhinu/agent";
 import { parseVerdict, VERIFY_SYSTEM, verifyCandidates, verifyPrompt } from "@zhinu/core";
-import { NetlistCache, cellSymbolPins, DIGITAL_FILE, type CommandCall, notesForExport, notesSummary } from "@zhinu/core";
+import { clampStep, NetlistCache, cellSymbolPins, DIGITAL_FILE, type CommandCall, notesForExport, notesSummary } from "@zhinu/core";
 import { editCellHeadless, writeDerivedFiles } from "./cell-edit.ts";
 import { type CellRowsTable, cellFolderName, type FeaturesState, kbRootOf, modelRecordLine, pageList, schematicRefs, withoutKbEnv } from "@zhinu/core";
 import { UndoRefused, undoNote, shortActor, type UndoReply, agentEditsDefault, agentEditsOf, CLAUDE_CODE_MODE_DEFAULT, isClaudeCodeMode } from "@zhinu/core";
@@ -266,6 +267,8 @@ for (const m of LAYOUT_EDIT_CAPABILITIES) METHOD_CAPABILITIES[m] = "edit_design"
 // Deleting and restoring files, removing a board (D0327).
 for (const m of DELETE_CAPABILITIES) METHOD_CAPABILITIES[m] = "edit_design";
 METHOD_CAPABILITIES["schematic.remove"] = "edit_design";
+// A cell's text: notes, programs and Verilog (D0534).
+for (const m of ["files.write", "code.write", "sim.verilog.set"]) METHOD_CAPABILITIES[m] = "edit_design";
 // Copper pours (D0287): a refill changes the stored fills.
 for (const m of POUR_CAPABILITIES) METHOD_CAPABILITIES[m] = "edit_design";
 // Routing: proposals and files in the design's folder (plan and rules only read).
@@ -366,7 +369,7 @@ class RawJson {
 }
 
 /** What an editor may still call when the disk is full (Q0059): it stops something, or changes no file. */
-const STOPS = new Set(["jobs.list", "jobs.cancel", "sim.runs.stop", "selection.set"]);
+const STOPS = new Set(["jobs.list", "jobs.cancel", "sim.runs.stop", "selection.set", "live.do"]);
 /** A connection too many that never says a word is closed after this: a page says hello at once. */
 const OVER_CLOSE_MS = 5000;
 
@@ -554,11 +557,27 @@ export class Session {
     }
   };
   /** Programs of the open cell and the live run (D0528). */
+  /** Whether this one may change text files: by their access (Q0058) and their role (D0069). */
+  private writesText(c: Client): boolean {
+    return ["owner", "editor"].includes(this.standing(c)?.level ?? "") && roleAllows(c.actor?.role ?? DEFAULT_ROLE, "edit_design");
+  }
   private code = new CodeHost({
     engine: () => this.requireEngine(),
     cell: () => this.design?.id,
+    cellName: () => this.design?.label ?? "a cell",
+    windows: (cell) => (cell === undefined ? [] : this.on(cell).filter((c) => c.actor!.kind === "human") as (Client & { actor: Actor })[]),
+    who: (c) => {
+      const now = this.standing(c as Client), a = c.actor;
+      const person = (c as Client).access?.via === "device" ? now?.person : a.kind === "human" ? a.id : a.onBehalfOf;
+      return { ...(person === undefined ? {} : { person }), owner: now?.level === "owner", edits: now?.level === "owner" || now?.level === "editor" };
+    },
+    writes: (c) => this.writesText(c as Client),
+    here: (person) => [...this.clients.values()].some((c) => c.actor?.kind === "human" && samePerson((c.access?.via === "device" ? this.standing(c)?.person : undefined) ?? c.actor.id, person)),
+    gone: (c) => (c as Client).id !== undefined && !this.clients.has((c as Client).id),
+    send: (c, state) => this.send(c as Client, { event: "live", data: state as never }),
     signIn: () => !!this.gate?.signIn,
     folder: () => (this.workspace && this.design ? designDir(this.workspace, this.design.id) : undefined),
+    kb: () => this.workspace,
     make: () => {
       if (!this.design || !this.workspace) throw new Error("Programs are kept in a cell of a knowledge base: open one first");
       return this.folderFor(this.design);
@@ -924,6 +943,21 @@ export class Session {
     return here.sort((a, b) => b.active - a.active)[0];
   }
 
+  /** `view.play` for a host add-on's windows (`AddonHost.play`, Niulang 0260): one of `among`, the asker's person's only. */
+  private playAmong(asker: string, among: readonly string[], data: { walkthrough: string; step: number; item: string }): { delivered: number } {
+    const a = this.clients.get(asker);
+    if (!a?.actor) return { delivered: 0 };
+    const person = a.actor.kind === "agent" ? a.actor.onBehalfOf : a.actor.id;
+    // Someone signed in never plays into another person's window (Q0058); an agent that says no person: any here.
+    const here = among.map((id) => this.clients.get(id)).filter((c): c is Client => c?.actor?.kind === "human" && (person ? c.actor.id === person : !this.signedIn(a)));
+    let lead: Client | undefined = a;
+    for (let k = 0; k < 5 && lead && !here.includes(lead); k++) lead = lead.follow ? this.clients.get(lead.follow) : undefined;
+    const c = lead && here.includes(lead) ? lead : here.sort((x, y) => y.active - x.active)[0];
+    if (!c) return { delivered: 0 };
+    this.send(c, { event: "play", data: { ...data, by: a.actor } });
+    return { delivered: 1 };
+  }
+
   /** Run `fn` as if handling a message on `c` (its design is `this.design`). */
   private readonly configDir: string | undefined;
   private readonly python: PythonRunner;
@@ -1046,7 +1080,7 @@ export class Session {
     // Add-ons inside this one (D0297, Niulang D0048): in the registry too, owning some of its methods and tools.
     const subs = (a.addons ?? []).map((x) => (registerAddonModule(x, { inside: m.id, ...(a.onFromSource === false ? { onFromSource: false } : {}) }), x.id));
     const own = new Set([m.id, ...subs]);
-    const built = a.handlers(this.workspace ?? "", { on: () => this.features.on(), editCell: (dir, commands, actor, why) => this.editCellFor(dir, commands, actor, why) });
+    const built = a.handlers(this.workspace ?? "", { on: () => this.features.on(), editCell: (dir, commands, actor, why) => this.editCellFor(dir, commands, actor, why), play: (asker, among, data) => this.playAmong(asker, among, data) });
     for (const name of Object.keys(built)) {
       if (name in this.handlers) throw new Error(`Add-on ${m.id}: ${name} is one of the session's own methods`);
       if (!own.has(moduleOfMethod(name)?.id ?? "")) throw new Error(`Add-on ${m.id}: its manifest doesn't list ${name}`);
@@ -1279,7 +1313,7 @@ export class Session {
       // Followers of this window may now be on another design (an agent: its person's other window).
       const before = new Map([...this.clients.values()].map((c) => [c.id, this.designIdOf(c)]));
       this.clients.delete(client.id);
-      if (!this.clients.size) this.code.alone();
+      this.code.look();
       this.bigPlots.closeOwner(client.id);
       this.chat.drop(client.id, false); // the window is gone: a mode chosen in it can never be used again (batch 41 s3)
       this.chatLog.drop(client.id);
@@ -2645,7 +2679,7 @@ export class Session {
       return this.createDesign(name, client, undefined, undefined, project, open !== false, library ? { library } : undefined);
     },
     // Examples (Q0062): cells that come with Qixi, copied whole into the knowledge base.
-    "examples.list": () => ({ examples: listExamples(this.workspace) }),
+    "examples.list": ({ app }) => ({ examples: listExamples(this.workspace, app) }),
     "examples.add": async ({ id }, client) => addExample(id, {
       kb: this.workspace, actor: client.actor,
       make: async (name, project, ref, build) => {
@@ -3585,8 +3619,10 @@ export class Session {
       const schematic = [...this.savedHistory, ...batchTransactions(e.unsaved, e.state, this.savedHistory.length + 1)];
       // Layout edits, proposals, keeps and drops (D0318): the design's layout/history.jsonl, in time order with the schematic's.
       const layout = this.layoutEd.history().map((h) => ({ batch: h.n, from: h.at, to: h.at, actor: h.actor, area: "layout" as const, changes: [{ text: h.text, ...(h.why || h.quote ? { why: [h.quote ? `"${h.quote}"` : "", h.why ?? ""].filter(Boolean).join(" — ") } : {}) }] }));
-      if (!layout.length) return schematic;
-      return [...schematic, ...layout].map((b, i) => ({ b, i })).sort((x, y) => x.b.to.localeCompare(y.b.to) || x.i - y.i).map((x) => x.b);
+      // Its text files and programs changed by hand (D0534).
+      const files = textHistory(this.workspace && this.design ? designDir(this.workspace, this.design.id) : undefined);
+      if (!layout.length && !files.length) return schematic;
+      return [...schematic, ...layout, ...files].map((b, i) => ({ b, i })).sort((x, y) => x.b.to.localeCompare(y.b.to) || x.i - y.i).map((x) => x.b);
     },
     // A person's own preferences; an agent works with those of the person it acts for.
     // The explorer's roots (D0139): the workspace's shared list and the person's own.
@@ -3859,7 +3895,7 @@ export class Session {
     "view.play": ({ walkthrough, step }, client) => {
       const w = this.requireEngine().state.walkthroughs[walkthrough];
       if (!w) throw new Error(`No walkthrough ${walkthrough} in this cell`);
-      const at = Math.max(0, Math.min(w.steps.length - 1, Math.floor(step ?? 0)));
+      const at = clampStep(w.steps.length, step);
       const c = this.windowFor(client);
       if (!c) return { delivered: 0 };
       this.send(c, { event: "play", data: { walkthrough, step: at, by: client.actor } });
@@ -4098,6 +4134,17 @@ export class Session {
     }),
     // Simulation (D0098): netlist in core, ngspice run here.
     ...this.code.handlers(),
+    ...textHandlers({
+      kb: () => this.workspace,
+      cell: () => this.design?.id,
+      folder: () => (this.workspace && this.design ? designDir(this.workspace, this.design.id) : undefined),
+      path: (root, path) => this.folderPath(root, path),
+      edits: (c) => this.writesText(c as Client),
+      owner: (c) => this.standing(c as Client)?.level === "owner",
+      flush: () => this.flush(),
+      changed: () => this.design && this.toDesign(this.design.id, "files", { designId: this.design.id }),
+      simChanged: () => this.broadcast("simModels", { at: new Date().toISOString() }),
+    }),
     ...wiringHandlers({ project: () => this.requireEngine().state, netlist: () => this.netlist(), kb: () => this.workspace, dir: () => (this.workspace && this.design ? designDir(this.workspace, this.design.id) : undefined) }),
     ...simHandlers({
       engine: () => this.requireEngine(),
