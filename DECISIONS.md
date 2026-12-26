@@ -106,7 +106,7 @@ A few records about the project's own working setup are left out, so the numberi
 
 ### Qixi (the whole suite)
 
-Cited in code as Q0001. 80 records.
+Cited in code as Q0001. 81 records.
 
 - **Q0001** Qixi decision records: decisions about the whole suite go in docs/decisions/ with Q ids — accepted
 - **Q0002** 3D views orbit without a stop (one shared rotator in @qixi/workbench); a find pill's marker shows in every view at a size you can see — proposed
@@ -188,6 +188,7 @@ Cited in code as Q0001. 80 records.
 - **Q0080** The server's AIs are single models the owner sets up, opens to people one by one and limits; everyone may bring their own key or none — proposed
 - **Q0081** A person's own Claude Code, or another MCP program, joins over HTTPS with a key they make, at their level and never above Edit — proposed
 - **Q0082** One Server page in Settings for the owners: what needs a look, people and their AI, work, the machine — proposed
+- **Q0083** A server's install brings what the installed Qixi has: KiCad's libraries with every version, Niulang on from the start — proposed
 
 ### Zhinü (schematic editor)
 

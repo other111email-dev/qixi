@@ -89,8 +89,10 @@ export function resolveFeatures(workspace: string | undefined, configDir = defau
   if (user) return { on: settingsOn(user), source: "user", stored: user };
   if (checkout) return { on: ADDON_IDS.filter((x) => !OFF_FROM_SOURCE.has(x)), source: "checkout" };
   const found = [...addonFiles(workspace).keys()];
-  if (found.length) return { on: effectiveFeatures([...new Set([...found, ...installedDefault])]), source: "detected" };
-  return { on: installedDefault.length ? effectiveFeatures(installedDefault) : [], source: "default" };
+  // With what is inside them, as a stored list has: Niulang's moving examples need Motion.
+  const installed = settingsOn({ on: installedDefault });
+  if (found.length) return { on: effectiveFeatures([...new Set([...found, ...installed])]), source: "detected" };
+  return { on: installed, source: "default" };
 }
 
 const who = (a: Actor) => (a.kind === "human" ? a.id : `${a.model} for ${a.onBehalfOf ?? "nobody"}`);

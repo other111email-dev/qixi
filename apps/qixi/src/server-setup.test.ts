@@ -110,9 +110,10 @@ describe.skipIf(process.platform !== "linux")("the server's setup script, rehear
     const env = at("etc/qixi/server.env"), before = readFileSync(env, "utf8"), libs = join(tmp, "kicad"), arduino = join(tmp, "arduino");
     writeFileSync(env, `${before}QIXI_KICAD_LIBRARIES=none\nKICAD9_SYMBOL_DIR=${join(libs, "symbols")}\nKICAD9_FOOTPRINT_DIR=${join(libs, "footprints")}\nARDUINO_PACKAGES=${arduino}\n`);
     const none = run("status").out;
-    for (const w of ["KiCad symbols: none", "KiCad footprints: none", "Arduino tools: none"]) expect(none).toContain(`${w} (docs/server.md, What a new server does not have)`);
+    for (const w of ["KiCad symbols: none", "KiCad footprints: none"]) expect(none).toContain(`${w} (docs/server.md, KiCad symbols and footprints)`);
+    expect(none).toContain("Arduino tools: none (docs/server.md, What a new server does not have)");
     const guide = join(REPO, "docs/server.md"); // not in the public copy
-    if (existsSync(guide)) expect(readFileSync(guide, "utf8")).toContain("### What a new server does not have\n");
+    if (existsSync(guide)) for (const h of ["What a new server does not have", "KiCad symbols and footprints"]) expect(readFileSync(guide, "utf8")).toContain(`### ${h}\n`);
     file(join(libs, "symbols/Device.kicad_sym"), "");
     file(join(arduino, "hardware/avr/1.8.6/cores/arduino/Arduino.h"), "");
     file(join(arduino, "tools/avr-gcc/7.3.0-x/bin/avr-gcc"), "");
@@ -597,6 +598,92 @@ describe.skipIf(process.platform !== "linux")("the server's setup script, rehear
     for (const f of ["curl"]) spawnSync("rm", [join(bin, f)]);
     commands();
   }, 60_000);
+
+  it("KiCad's libraries come with a version, once on the disk while they stay the same, and an install goes on without a network", async () => {
+    const script = join(source, "scripts/fetch-kicad-libraries.mjs"), pin = join(source, "scripts/kicad-libraries.json"), ran = join(tmp, "fetched");
+    const symbol = () => at("opt/qixi/current/vendor/kicad-libraries/symbols/Device.kicad_sym");
+    /** Stands in for the source's own script, which the desktop's Setup uses too: writes what it is told, or fails. */
+    const fetches = (text: string) => file(script, text ? `import { appendFileSync, mkdirSync, writeFileSync } from "node:fs";
+      import { readFileSync } from "node:fs";
+      const arg = (n) => process.argv[process.argv.indexOf(n) + 1], out = arg("--out");
+      if (process.argv.includes("--check")) process.exit(readFileSync(arg("--check") + "/symbols/Device.kicad_sym", "utf8") === JSON.parse(readFileSync(arg("--pin"), "utf8")).text ? 0 : 1);
+      appendFileSync(${JSON.stringify(ran)}, process.env.HOME + "\\n");
+      mkdirSync(out + "/symbols", { recursive: true });
+      writeFileSync(out + "/symbols/Device.kicad_sym", ${JSON.stringify(text)});\n` : 'console.error("no way there"); process.exit(1);\n');
+    file(pin, '{"text": "one"}');
+    fetches("");
+    await second();
+    const off = run("update", "--from", source);
+    expect(off.out).toContain("no way there"); // why, in the script's own words
+    expect(off.out).toMatch(/couldn't be fetched[^]*going on without them/);
+    expect(off.code).toBe(0);
+    expect(existsSync(symbol())).toBe(false);
+
+    fetches("one");
+    await second();
+    expect(run("update", "--from", source).code).toBe(0);
+    expect(readFileSync(symbol(), "utf8")).toBe("one");
+    expect(statSync(symbol()).mode & 0o777).toBe(0o644);
+    expect(readFileSync(ran, "utf8")).toBe(`${at("var/cache/qixi-build/home")}\n`); // the build user's own cache
+    const was = statSync(symbol()).ino;
+    // The same ones: not fetched again, no second room on the disk, and nothing a package left in their place.
+    file(join(bin, "pnpm"), '#!/bin/sh\nmkdir -p vendor/kicad-libraries/symbols\necho bad >vendor/kicad-libraries/symbols/Device.kicad_sym\n', 0o755);
+    await second();
+    expect(run("update", "--from", source).code).toBe(0);
+    file(join(bin, "pnpm"), "#!/bin/sh\n[ ! -e fail-build ]\n", 0o755);
+    expect(statSync(symbol()).ino).toBe(was);
+    expect(readFileSync(symbol(), "utf8")).toBe("one");
+    expect(readFileSync(ran, "utf8").split("\n")).toHaveLength(2);
+    // Damaged ones aren't handed on: fetched again. A build that fails leaves nothing of them.
+    file(symbol(), "damaged");
+    file(join(source, "fail-build"), "");
+    await second();
+    expect(run("update", "--from", source).code).not.toBe(0);
+    unlinkSync(join(source, "fail-build"));
+    expect(readdirSync(at("opt/qixi/releases")).filter((n) => /^\.(kicad|fetch)/.test(n))).toEqual([]);
+    await second();
+    expect(run("update", "--from", source).code).toBe(0);
+    expect(readFileSync(symbol(), "utf8")).toBe("one");
+    // A source folder whose vendor is a link: what it points at stays as it is.
+    const other = join(tmp, "other-vendor");
+    file(join(other, "kicad-libraries/symbols/Device.kicad_sym"), "theirs");
+    file(join(other, "ngspice/mine"), "theirs");
+    symlinkSync(other, join(source, "vendor"));
+    await second();
+    expect(run("update", "--from", source).code).toBe(0);
+    unlinkSync(join(source, "vendor"));
+    expect(readFileSync(symbol(), "utf8")).toBe("one");
+    expect(readFileSync(join(other, "kicad-libraries/symbols/Device.kicad_sym"), "utf8")).toBe("theirs");
+    expect(readFileSync(join(other, "ngspice/mine"), "utf8")).toBe("theirs");
+    // Files that aren't the pinned ones are refused.
+    fetches("wrong");
+    file(pin, '{"text": "three"}');
+    await second();
+    expect(run("update", "--from", source).out).toMatch(/going on without them/);
+    expect(existsSync(symbol())).toBe(false);
+    expect(run("back").code).toBe(0);
+    // Newer ones: fetched; the version before keeps its own.
+    file(pin, '{"text": "two"}');
+    fetches("two");
+    await second();
+    expect(run("update", "--from", source).code).toBe(0);
+    expect(readFileSync(symbol(), "utf8")).toBe("two");
+    expect(run("back").code).toBe(0);
+    expect(readFileSync(symbol(), "utf8")).toBe("one");
+    expect(readdirSync(at("opt/qixi/releases")).filter((n) => /^\.(kicad|fetch)/.test(n))).toEqual([]);
+    for (const f of [script, pin]) unlinkSync(f);
+    commands();
+  }, 60_000);
+
+  it("its commands run on the server's own Node, whatever is first on sudo's PATH", () => {
+    const old = join(bin, "node");
+    file(old, "#!/bin/sh\necho 22\n", 0o755);
+    const status = run("status"), install = run("install", "--url", "https://q.example", "--from", source);
+    unlinkSync(old);
+    expect(status.out).not.toMatch(/needs Node 24/);
+    expect(status.code).toBe(0);
+    expect(install.out).toMatch(/needs Node 24 or newer; \S*bin\/node is 22/);
+  });
 
   it("status asks the public address, and takes only Qixi's own answer for one", () => {
     const env = at("etc/qixi/server.env"), was = readFileSync(env, "utf8");

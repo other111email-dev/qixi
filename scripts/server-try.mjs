@@ -67,8 +67,11 @@ check("Python, contained by bubblewrap", python.native.found && python.native.co
 const script = (text) => () => s.call("python.evaluate", { code: text, engine: "native", data: { x: [0, 1, 2], signals: [{ name: "V(a)", y: [3, 3, 3] }] } });
 await timed("a Python script", script('rms(V("a"))'), (r) => [r.ok && r.engine === "native" && Math.abs(r.value - 3) < 1e-6, r]);
 await timed("a Python script that reads Qixi's sign-in list gets nothing", script('float(len(open("/var/lib/qixi/config/access.json").read()))'), (r) => [!r.ok, r.error ?? r]);
-// Niulang is an add-on, off in a new knowledge base.
-await s.call("features.set", { id: "niulang", on: true, why: "server try" });
+const found = await s.call("library.search", { query: "LM358", limit: 5 });
+check("KiCad's symbols: LM358 is found", found.available && found.hits.some((h) => /LM358/.test(h.libId)), found.hits.map((h) => h.libId));
+// As in the installed Qixi (Q0083): nobody has to turn them on.
+const { on } = await s.call("features.list", {});
+check("Niulang and Motion are on in a new knowledge base", ["niulang", "niulang-motion"].every((x) => on.includes(x)), on);
 const lid = readFileSync(join(root, "apps/niulang/test/fixture-kb/products/enclosure-good/views/3d/imported/lid.step"));
 await timed("a STEP file opens in Niulang", () => s.call("niulang.step.import", { file: "lid.step", title: "Server try lid", data: lid.toString("base64") }), (r) => [!!r, Object.keys(r)]);
 const engine = await s.call("niulang.engine.get", {});

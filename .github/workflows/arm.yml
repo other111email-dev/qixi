@@ -185,7 +185,9 @@ jobs:
       - name: Install, with the system's ngspice and no native engine
         run: |
           "$RUNNER_TEMP/measured" "install" sudo env "PATH=$PATH" scripts/server-setup.sh install --url "$URL"
-          sudo qixi-server status
+          sudo qixi-server status | tee said.txt   # without PATH: it finds the server's own Node
+          grep -q "KiCad symbols: .*/vendor/kicad-libraries/symbols" said.txt
+          grep -q "KiCad footprints: .*/vendor/kicad-libraries/footprints" said.txt
           node scripts/server-try.mjs 5173 "$(sudo env "PATH=$PATH" qixi-server invite Owner --as owner | grep -o "$URL/sign-in#[^ ]*" | head -1)"
       - name: Update, giving it both programs
         # --unlisted: these are this run's own files; the list names those of the run that was chosen.
@@ -200,6 +202,8 @@ jobs:
       - name: Update without them, back, backup, restore
         run: |
           sudo env "PATH=$PATH" qixi-server update --from "$PWD" | tee said.txt
+          ! grep -q "fetching KiCad" said.txt || exit 1
+          [ "$(sudo find -L /opt/qixi/current/vendor/kicad-libraries/symbols -name '*.kicad_sym' -links +1 | wc -l)" -gt 100 ]
           grep -q "engine: native" said.txt
           grep -q "Qixi's own ngspice-47" said.txt
           sudo env "PATH=$PATH" qixi-server back
