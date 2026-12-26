@@ -16,6 +16,28 @@ const shot = async (page: Page, name: string) => void (process.env["ZHINU_SHOTS"
 const botOf: Actor = { kind: "agent", id: "b48-agent", model: "test-model", provider: "none", onBehalfOf: "Ben" };
 const runTool = (agent: SessionClient, name: string, args: Record<string, unknown>) => TOOLS.find((t) => t.name === name)!.run(args as never, { call: agent.call.bind(agent), project: async () => (await agent.call("state.get", {}))?.project } as unknown as ToolContext);
 const card = (page: Page) => page.getByRole("dialog", { name: "Walkthrough" });
+/** The card is inside its window, and its × and Next can be pressed where they are; gives how much of its text is scrolled away (px). */
+const whole = async (page: Page) => {
+  const look = () => card(page).evaluate((el) => {
+    const inside = el.closest("main")!.getBoundingClientRect(), d = el.ownerDocument, body = el.querySelector(".walk-body")!;
+    const seen = (b: Element) => { const r = b.getBoundingClientRect(); return b.contains(d.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)); };
+    const r = el.getBoundingClientRect();
+    return { fits: r.top >= inside.top && r.bottom <= inside.bottom, close: seen(el.querySelector(".close")!), next: seen(el.querySelector(".walk-nav button:last-child")!), hidden: body.scrollHeight - body.clientHeight };
+  });
+  await expect.poll(async () => ({ ...(await look()), hidden: 0 })).toEqual({ fits: true, close: true, next: true, hidden: 0 });
+  return (await look()).hidden;
+};
+
+/** Blink under Add a cell…, Example, when it is there already. */
+const pickAgain = async (page: Page) => {
+  await page.locator('[data-files-tab="workspace"]').click();
+  await page.getByRole("button", { name: "Add a cell…" }).first().click();
+  const form = page.getByRole("dialog", { name: "Add a cell" });
+  await form.getByText("Example", { exact: true }).first().click();
+  await form.getByText("Blink", { exact: true }).click();
+  await form.getByRole("button", { name: "Open", exact: true }).click();
+  await expect(form).toHaveCount(0);
+};
 
 test("Blink: its steps come up, and go on as the program runs", async ({ page }) => {
   test.setTimeout(120_000);
@@ -40,8 +62,52 @@ test("Blink: its steps come up, and go on as the program runs", async ({ page })
   await card(page).getByRole("button", { name: "Open the assembly" }).click();
   await expect(page.getByText("See it blink: done. Next, Make it faster")).toBeVisible({ timeout: 30_000 });
   await shot(page, "guide-code");
+
+  // Picked again under Add a cell…, Example, while it is open, its card put away: the card is there again, at the step where they were (batch 49).
+  // With Layout and Code open the schematic is low: the card's text scrolls, its × can still be pressed.
+  await page.setViewportSize({ width: 1360, height: 900 });
+  await whole(page);
+  await shot(page, "guide-step4-light");
+  if (process.env["ZHINU_SHOTS"]) {
+    const was = await page.evaluate(() => document.documentElement.getAttribute("data-theme"));
+    await page.evaluate(() => document.documentElement.setAttribute("data-theme", "dark"));
+    await shot(page, "guide-step4-dark");
+    await page.evaluate((t) => (t === null ? document.documentElement.removeAttribute("data-theme") : document.documentElement.setAttribute("data-theme", t)), was);
+  }
+  await page.setViewportSize({ width: 1280, height: 800 });
+  expect(await whole(page)).toBeGreaterThan(0);
+  await card(page).getByRole("button", { name: "Close walkthrough" }).click();
+  await expect(card(page)).toHaveCount(0);
+  await pickAgain(page);
+  await expect(card(page)).toContainText("Make it faster", { timeout: 15_000 });
   await c.call("cell.open", { id: CELL });
   await c.call("live.do", { do: "stop" }).catch(() => undefined);
+  c.close();
+});
+
+test("Blink, there already: its card when it is picked, not when it is only opened; whole in a low window of its own", async ({ page }) => {
+  const c = await connectSession(RPC, ben, WebSocket as never);
+  const blink = (await c.call("examples.add", { id: "blink" })).designId;
+  // On a page that knows of no step: opened by itself no card, picked from the list the first one.
+  await page.goto(`/?design=${encodeURIComponent(blink)}`);
+  await expect(page.locator("canvas.viewer").first()).toHaveAttribute("data-view", /scale/, { timeout: 30_000 });
+  await page.waitForTimeout(1500);
+  await expect(card(page)).toHaveCount(0);
+  await pickAgain(page);
+  await expect(card(page)).toContainText("What is here", { timeout: 15_000 });
+  // Popped out, in a low window.
+  for (let k = 0; k < 3; k++) await card(page).getByRole("button", { name: /Next/ }).click();
+  await expect(card(page)).toContainText("Make it faster");
+  const popup = page.waitForEvent("popup");
+  await page.locator(".dv-groupview", { has: page.locator(".schematic") }).getByRole("button", { name: "Pop out", exact: true }).click();
+  const pop = await popup;
+  await expect(card(pop)).toContainText("Make it faster", { timeout: 15_000 });
+  await pop.setViewportSize({ width: 700, height: 360 });
+  expect(await whole(pop)).toBeGreaterThan(0);
+  await shot(pop, "guide-step4-popped-out");
+  await card(pop).getByRole("button", { name: "Close walkthrough" }).click();
+  await expect(card(pop)).toHaveCount(0);
+  await c.call("cell.open", { id: CELL });
   c.close();
 });
 

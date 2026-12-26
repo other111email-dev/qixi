@@ -24,7 +24,8 @@ export async function addExample(z: Z, id: string, name: string, another = false
       else if (r.made) toast(`Added ${name} to your knowledge base, open in Niulang`);
       return undefined;
     }
-    if (r.made) guideNext(r.designId); // its steps come up as it opens (D0540)
+    // Its steps come up as it opens (D0540): picked from the list, also when it is there already.
+    if (r.made || !another) guideNext(r.designId);
     const kept = await workspaceWith(client, r.designId);
     if (kept) z.setPrefs({ workspace: { zhinu: kept } });
     await z.src.refreshDesigns();

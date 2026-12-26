@@ -15,17 +15,27 @@ import { toast } from "./table/TableView.tsx";
 /** How long "Done" stands before the next step comes up (ms): long enough to be read. */
 const NEXT_MS = 1500;
 
-/** The cell whose guide starts as soon as it is open: an example just added. */
+/** The cell whose guide starts as soon as it is open, or now when it is: an example picked from the list. */
 let starting: string | undefined;
-export const guideNext = (cell: string) => void (starting = cell);
+const PICKED = "zhinu-guide-next";
+export const guideNext = (cell: string) => { starting = cell; window.dispatchEvent(new CustomEvent(PICKED)); };
+/** The step each cell's guide was at, as long as this page is open; closing the card keeps it. */
+const reached = new Map<string, number>();
 
 export interface CellGuide { guide: Guide; walkthrough: Walkthrough; shipped: string | undefined }
 
 /** The open cell's example, when it came from one, and that example's guide, when it has one. */
 export function useCellGuide(client: SessionClient | undefined, cell: string | undefined, project: Project | undefined): { example: boolean; guide: CellGuide | undefined } {
   const [of, setOf] = useState<{ cell: string; guide: Guide | undefined; shipped: string | undefined; at: GuidePlace }>();
-  const { setPlaying } = useZhinu();
+  const { setPlaying, playing } = useZhinu();
   const ready = !!project;
+  const [again, setAgain] = useState(0);
+  useEffect(() => {
+    const picked = () => { if (starting === cell) setAgain((n) => n + 1); };
+    window.addEventListener(PICKED, picked);
+    return () => window.removeEventListener(PICKED, picked);
+  }, [cell]);
+  useEffect(() => { if (cell && playing?.id === GUIDE_ID) reached.set(cell, playing.step); }, [cell, playing]);
   useEffect(() => {
     if (!client || !cell || !ready) return;
     let on = true;
@@ -37,12 +47,14 @@ export function useCellGuide(client: SessionClient | undefined, cell: string | u
       setOf(r.example === undefined ? undefined : { cell, guide, shipped: r.shipped, at });
       if (starting !== cell) return;
       starting = undefined;
-      if (guide) setPlaying({ id: GUIDE_ID, step: 0 });
+      // Where they were; from the start again once they had come to the end.
+      const was = reached.get(cell) ?? 0;
+      if (guide) setPlaying({ id: GUIDE_ID, step: was < guide.steps.length - 1 ? was : 0 });
     }, () => undefined);
-    // One just added plays its steps as it opens; for any other this can wait.
+    // One just picked plays its steps as it opens; for any other this can wait.
     const off = starting === cell ? ask() : afterDrawing(ask);
     return () => (off?.(), void (on = false));
-  }, [client, cell, ready]);
+  }, [client, cell, ready, again]);
   return useMemo(() => {
     const here = of?.cell === cell ? of : undefined, g = here?.guide;
     const walkthrough = here && g && project && guideWalkthrough(g, project, here.at);
