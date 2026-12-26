@@ -1,4 +1,5 @@
 /** Examples (Q0062) through the command API: added whole, once, and never over what a person changed. */
+import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import type { AddressInfo } from "node:net";
 import { homedir, tmpdir } from "node:os";
@@ -6,7 +7,9 @@ import { join } from "node:path";
 import { type Actor, type CodeJson, connectSession, FIRMWARE_FIELD, runErc } from "@zhinu/core";
 import { importKicadSchematic } from "@zhinu/kicad-io";
 import { afterAll, beforeAll, expect, it } from "vitest";
-import { addExample, putWiring } from "./examples.ts";
+import { readCellReadme } from "@zhinu/kb";
+import { addExample, exampleContents, putWiring, shippedHash } from "./examples.ts";
+import { says } from "./example-versions.ts";
 import { serve } from "./index.ts";
 
 const tmp = [mkdtempSync(join(tmpdir(), "zhinu-ws-")), mkdtempSync(join(tmpdir(), "zhinu-cfg-")), mkdtempSync(join(tmpdir(), "zhinu-cache-"))];
@@ -57,7 +60,7 @@ it("two additions at once make one cell (review 14)", { timeout: 60_000 }, async
 it("the knob dimmer is added whole, opens, and a second time gives back the same cell with the person's changes", { timeout: 60_000 }, async () => {
   const s = await connectSession(url, ben, WebSocket as never);
   try {
-    expect((await s.call("examples.list", {})).examples).toMatchObject([{ id: "blink", title: "Blink", from: "fixture/blink" }, { id: "knob-dimmer", title: "Knob dimmer", from: "fixture/knob_dimmer" }, { id: "knob-servo", title: "Knob servo", from: "fixture/knob_servo" }, { id: "knob-arm", title: "Knob arm", from: "fixture/knob_arm" }, { id: "thermometer", from: "fixture/uno_tmp36" }, { id: "distance-meter", from: "fixture/uno_hcsr04" }, { id: "room-climate", from: "fixture/uno_dht22" }, { id: "display", title: "Display", from: "fixture/uno_lcd" }]);
+    expect((await s.call("examples.list", {})).examples).toMatchObject([{ id: "blink", title: "Blink", from: "fixture/blink" }, { id: "knob-dimmer", title: "Knob dimmer", from: "fixture/knob_dimmer" }, { id: "knob-servo", title: "Knob servo", from: "fixture/knob_servo" }, { id: "knob-arm", title: "Knob arm", from: "fixture/knob_arm" }, { id: "thermometer", from: "fixture/uno_tmp36" }, { id: "distance-meter", from: "fixture/uno_hcsr04" }, { id: "room-climate", from: "fixture/uno_dht22" }, { id: "display", title: "Display", from: "fixture/uno_lcd" }, { id: "oled", title: "OLED", from: "fixture/uno_oled" }, { id: "pico-button", title: "Pico button", from: "fixture/pico_button" }]);
     const r = await s.call("examples.add", { id: "knob-dimmer" });
     expect(r).toEqual({ designId: "my/knob-dimmer", made: true });
     const cell = join(WS, "projects/knob-dimmer/knob-dimmer");
@@ -119,6 +122,163 @@ it("the display comes built, and its text is on the glass while it runs", { time
   } finally {
     s.close();
   }
+});
+
+it("the OLED comes built, and shows its picture (batch 49 item 3)", { timeout: 60_000 }, async () => {
+  const s = await connectSession(url, ben, WebSocket as never);
+  try {
+    const { designId } = await s.call("examples.add", { id: "oled" });
+    await s.call("cell.open", { id: designId });
+    const p = (await s.call("code.list", {})).programs[0]!;
+    expect(p).toMatchObject({ name: "oled", ref: "A1", buildState: "current", code: { summary: { sourceHash: p.sourceHash } } });
+    expect(p.pins.filter((x) => /^A[45]$/.test(x.pin)).map((x) => [x.pin, x.verdict]).sort()).toEqual([["A4", "match"], ["A5", "match"]]);
+    await s.call("live.start", { program: "oled" });
+    // Its frame: the first row is all dots.
+    await expect.poll(async () => (await s.call("live.state", {})).state?.parts["DS1"]?.device?.display?.dots.slice(0, 32), { timeout: 30_000 }).toBe("f".repeat(32));
+    await s.call("live.do", { do: "stop" });
+  } finally { s.close(); }
+});
+
+it("the Pico's button example comes built for a Pico, and plays with no Arduino tools: held down, the LED is on (batch 49 item 3)", { timeout: 60_000 }, async () => {
+  const s = await connectSession(url, ben, WebSocket as never);
+  try {
+    const { designId } = await s.call("examples.add", { id: "pico-button" });
+    await s.call("cell.open", { id: designId });
+    const p = (await s.call("code.list", {})).programs[0]!, views = join(WS, "projects/pico-button/pico-button/views");
+    expect(p).toMatchObject({ name: "pico-button", ref: "A1", buildState: "current", code: { target: "pico", summary: { sourceHash: p.sourceHash } } });
+    expect(p.pins.filter((x) => ["GP2", "GP16"].includes(x.pin)).map((x) => [x.pin, x.verdict]).sort()).toEqual([["GP16", "match"], ["GP2", "match"]]);
+    expect(readFileSync(join(views, "code/pico-button/build/pico-button.elf"), "latin1")).not.toContain(homedir());
+    expect(existsSync(join(views, "simulation/firmware"))).toBe(false); // an Uno's in full SPICE
+    await s.call("live.start", { program: "pico-button" });
+    await expect.poll(async () => (await s.call("live.state", {})).state?.status, { timeout: 30_000 }).toBe("playing");
+    const amps = async () => (await s.call("live.state", {})).state?.parts["D1"]?.amps ?? 0;
+    expect(await amps()).toBeLessThan(1e-5);
+    await s.call("live.input", { ref: "SW1", input: { kind: "pressed", value: true } });
+    await expect.poll(amps, { timeout: 20_000 }).toBeGreaterThan(0.002);
+    await s.call("live.input", { ref: "SW1", input: { kind: "pressed", value: false } });
+    await expect.poll(amps, { timeout: 20_000 }).toBeLessThan(1e-5);
+    await s.call("live.do", { do: "stop" });
+  } finally { s.close(); }
+});
+
+it("each example's number belongs to what it is now (batch 49 item 4)", () => {
+  const noted = JSON.parse(readFileSync(join(FIXTURES, "examples/versions.json"), "utf8")) as Record<string, { version: number; content: string }>;
+  // An example changed: node fixtures/examples/versions.ts gives it its next number, so older copies can say so.
+  expect(Object.fromEntries(Object.entries(noted).map(([id, x]) => [id, x.content]))).toEqual(exampleContents());
+});
+
+it("what an example ships built is what its record is about: the bytes, and the source they were made from", () => {
+  let seen = 0;
+  for (const id of readdirSync(join(FIXTURES, "examples"))) {
+    const dir = join(FIXTURES, "examples", id), file = join(dir, "program.json");
+    if (!existsSync(file)) continue;
+    const { build, built, summary } = JSON.parse(readFileSync(file, "utf8")) as { build?: { sourceHash: string }; built?: Record<string, string>; summary: { sourceHash: string } };
+    // Another build's file, or one built by hand: node fixtures/examples/build.ts <id> writes both.
+    const here = existsSync(join(dir, "built")) ? Object.fromEntries(readdirSync(join(dir, "built")).sort().map((f) => [f, createHash("sha256").update(readFileSync(join(dir, "built", f))).digest("hex")])) : undefined;
+    expect(built, id).toEqual(here);
+    if (here) expect(build!.sourceHash, id).toBe(shippedHash(id));
+    expect(summary.sourceHash, id).toBe(shippedHash(id));
+    if (here) seen++;
+  }
+  expect(seen).toBeGreaterThan(6);
+});
+
+it("a copy without a number that a migration wrote again is as it was: not \"you changed it\"", { timeout: 60_000 }, async () => {
+  const s = await connectSession(url, ben, WebSocket as never);
+  try {
+    const { item } = await s.call("examples.add", { id: "swing-arm" }), project = join(WS, "projects/swing-arm"), readme = join(project, "swing-arm/README.md");
+    writeFileSync(readme, readFileSync(readme, "utf8").replace(/^exampleVersion: .*\n/m, ""));
+    // As a format's next step leaves files: another schemaVersion, keys and lines in another order, other spaces.
+    const turned = (v: unknown): unknown => Array.isArray(v) ? v.map(turned) : v && typeof v === "object" ? Object.fromEntries(Object.entries(v).reverse().map(([k, x]) => [k, k === "schemaVersion" ? 99 : turned(x)])) : v;
+    const files = readdirSync(project, { recursive: true, withFileTypes: true }).filter((e) => e.isFile() && /\.jsonl?$/.test(e.name)).map((e) => join(e.parentPath, e.name));
+    expect(files.length).toBeGreaterThan(2);
+    for (const f of files) {
+      const text = readFileSync(f, "utf8");
+      writeFileSync(f, f.endsWith("l") ? `${text.trim().split("\n").reverse().map((l) => JSON.stringify(turned(JSON.parse(l)))).join("\n")}\n` : JSON.stringify(turned(JSON.parse(text))));
+    }
+    expect(await s.call("examples.newer", { cell: item! })).toEqual({});
+    // One number changed is a change.
+    const motion = join(project, "swing-arm/views/assembly/motion.json");
+    writeFileSync(motion, readFileSync(motion, "utf8").replace('"limit":200', '"limit":201'));
+    expect((await s.call("examples.newer", { cell: item! })).newer).toMatchObject({ text: expect.stringContaining("you changed it, or Qixi's is newer") as string });
+    rmSync(project, { recursive: true });
+  } finally { s.close(); }
+});
+
+it("a breadboard or a pin moved in the assembly is a change; the day a file was written is none", { timeout: 60_000 }, async () => {
+  const place = JSON.parse(readFileSync(join(FIXTURES, "examples/knob-arm/place.json"), "utf8")) as { at: number[] };
+  expect(place.at).toHaveLength(3);
+  expect(says("place.json", JSON.stringify(place))).not.toBe(says("place.json", JSON.stringify({ ...place, at: [place.at[0]! + 1, ...place.at.slice(1)] })));
+  for (const f of ["a.json", "a.jsonl"]) {
+    const of = (o: object) => says(f, JSON.stringify({ x: 1, prov: o }));
+    expect(of({ at: "2026-12-25T11:19:41.173Z" })).toBe(of({ at: "2027-01-02T00:00:00Z" }));
+    expect(of({ at: "left" })).not.toBe(of({ at: "right" }));
+  }
+  const s = await connectSession(url, ben, WebSocket as never);
+  try {
+    for (const p of readdirSync(join(WS, "projects")).filter((x) => x.startsWith("knob-arm"))) rmSync(join(WS, "projects", p), { recursive: true });
+    const { designId } = await s.call("examples.add", { id: "knob-arm" }), project = join(WS, "projects/knob-arm"), readme = join(project, "knob-arm/README.md");
+    writeFileSync(readme, readFileSync(readme, "utf8").replace(/^exampleVersion: .*\n/m, ""));
+    await s.call("cell.open", { id: designId });
+    expect(await s.call("examples.newer", {})).toEqual({});
+    for (const f of ["knob-arm/views/breadboard/place.json", "knob-arm-servo/views/3d/connect.json"]) {
+      const was = readFileSync(join(project, f), "utf8"), moved = was.replace(/("at":\s*\[\s*)(-?[\d.]+)/, (_, a: string, n: string) => `${a}${Number(n) + 1}`);
+      expect(moved, f).not.toBe(was);
+      writeFileSync(join(project, f), moved);
+      expect((await s.call("examples.newer", {})).newer, f).toMatchObject({ id: "knob-arm" });
+      writeFileSync(join(project, f), was);
+    }
+    expect(await s.call("examples.newer", {})).toEqual({});
+  } finally {
+    s.close();
+    rmSync(join(WS, "projects/knob-arm"), { recursive: true, force: true });
+  }
+});
+
+it("an older copy of an example says so, the new one comes beside it, and the old one keeps every byte (batch 49 item 4)", { timeout: 60_000 }, async () => {
+  const s = await connectSession(url, ben, WebSocket as never), mei = await connectSession(url, { kind: "human", id: "Mei" }, WebSocket as never);
+  const bytes = (dir: string) => Object.fromEntries(readdirSync(dir, { recursive: true, withFileTypes: true }).filter((e) => e.isFile()).map((e) => [join(e.parentPath, e.name), readFileSync(join(e.parentPath, e.name), "base64")]).sort());
+  try {
+    const { designId: old } = await s.call("examples.add", { id: "distance-meter" });
+    await s.call("cell.open", { id: old });
+    const cell = join(WS, "projects/distance-meter/distance-meter"), readme = join(cell, "README.md"), fresh = readFileSync(readme, "utf8");
+    expect(fresh).toMatch(/^exampleVersion: \d+$/m);
+    expect(await s.call("examples.newer", {})).toEqual({});
+    // Added before a copy had a number, and as today's: nothing to say.
+    writeFileSync(readme, fresh.replace(/^exampleVersion: .*\n/m, ""));
+    expect(await s.call("examples.newer", {})).toEqual({});
+    // Changed, by the person or in Qixi: which can't be known, so it isn't said.
+    const ino = join(cell, "views/code/distance-meter/hc-sr04.ino");
+    writeFileSync(ino, `${readFileSync(ino, "utf8")}// mine\n`);
+    expect((await s.call("examples.newer", {})).newer).toMatchObject({ id: "distance-meter", key: expect.stringMatching(/^[0-9a-f]+\/distance-meter$/) as string, text: "This isn't the Distance meter that Qixi has now: you changed it, or Qixi's is newer." });
+    // With a number below today's it is certain. (0.5: today's may be the first.)
+    writeFileSync(readme, fresh.replace(/^exampleVersion: .*$/m, "exampleVersion: 0.5").replace("title: Distance meter", "title: Garage"));
+    const { newer } = await s.call("examples.newer", {});
+    expect(newer).toMatchObject({ text: "Qixi has a newer Distance meter than this one." });
+    expect(newer!.have).toBeUndefined();
+
+    const before = bytes(join(WS, "projects/distance-meter"));
+    expect(await s.call("examples.add", { id: "distance-meter" })).toEqual({ designId: old, made: false }); // the menu opens what is there
+    // A double click makes one.
+    const two = await Promise.all([s.call("examples.add", { id: "distance-meter", another: true }), s.call("examples.add", { id: "distance-meter", another: true })]);
+    expect(two.map((x) => x.designId)).toEqual(["my/distance-meter-2", "my/distance-meter-2"]);
+    expect(two.filter((x) => x.made)).toHaveLength(1);
+    expect(bytes(join(WS, "projects/distance-meter"))).toEqual(before);
+    expect(readCellReadme(readFileSync(join(WS, "projects/distance-meter-2/distance-meter-2/README.md"), "utf8"))!.meta).toMatchObject({ id: "distance-meter-2", title: "Distance meter 2", example: "distance-meter", exampleVersion: expect.anything() as string });
+    // The menu now opens the new one, and the old one's line leads there too.
+    expect((await s.call("examples.add", { id: "distance-meter" })).designId).toBe("my/distance-meter-2");
+    expect((await s.call("examples.add", { id: "distance-meter", another: true }))).toEqual({ designId: "my/distance-meter-2", made: false });
+    expect((await s.call("examples.newer", {})).newer).toMatchObject({ have: true });
+    await s.call("cell.open", { id: "my/distance-meter-2" });
+    expect(await s.call("examples.newer", {})).toEqual({});
+
+    // Put away: gone for this person, for this version.
+    await s.call("cell.open", { id: old });
+    await s.call("prefs.set", { prefs: { exampleNews: { [newer!.key]: newer!.version } } });
+    expect(await s.call("examples.newer", {})).toEqual({});
+    expect((await mei.call("examples.newer", { cell: "distance-meter" })).newer).toMatchObject({ id: "distance-meter" });
+    expect(await mei.call("examples.newer", { cell: "no-such-cell" })).toEqual({});
+  } finally { s.close(); mei.close(); }
 });
 
 it("the knob servo comes with its source and summary, unbuilt, and says so when it is started", { timeout: 60_000 }, async () => {
@@ -189,7 +349,7 @@ it("the knob arm brings its assembly and the parts it is made of, says which ser
   } finally { s.close(); }
 });
 
-it.each(["knob_dimmer", "knob_servo", "knob_arm"])("the example %s's schematic is clean: ERC finds nothing in a person's first example", async (name) => {
+it.each(["knob_dimmer", "knob_servo", "knob_arm", "uno_lcd", "uno_oled", "pico_button"])("the example %s's schematic is clean: ERC finds nothing in a person's first example", async (name) => {
   const p = await importKicadSchematic(`${name}.kicad_sch`, async (f) => readFileSync(join(FIXTURES, "kicad", name, f), "utf8"));
   expect(runErc(p).map((x) => x.message)).toEqual([]);
 });

@@ -19,17 +19,32 @@ describe("viewFoldersOf", () => {
     expect(viewFoldersOf(join(cell, "nope"))).toEqual([]);
   });
 
+  it("a KiCad copy has a schematic with its folder empty, not there, or no views/ at all (git keeps no empty folder)", () => {
+    const cell = mkdtempSync(join(tmpdir(), "kicad-views-")), readme = (from: string) => writeFileSync(join(cell, "README.md"), `---\nid: x\nkind: cell\nschemaVersion: 3\ntitle: X\n${from}---\n`);
+    readme("importedFrom:\n  id: fixture/x\n");
+    expect(viewFoldersOf(cell)).toEqual(["schematic"]);
+    mkdirSync(join(cell, "views/3d"), { recursive: true });
+    expect(viewFoldersOf(cell)).toEqual(["schematic"]);
+    mkdirSync(join(cell, "views/schematic"));
+    expect(viewFoldersOf(cell)).toEqual(["schematic"]);
+    readme("");
+    expect(viewFoldersOf(cell)).toEqual([]);
+  });
+
   it("a breadboard (Niulang 0257): with an Uno program or once added, never for another cell", () => {
     const cell = mkdtempSync(join(tmpdir(), "breadboard-"));
     const put = (path: string, text = "{}") => { mkdirSync(join(cell, "views", path, ".."), { recursive: true }); writeFileSync(join(cell, "views", path), text); };
     put("schematic/schematic.jsonl");
     expect(viewFoldersOf(cell)).toEqual(["schematic"]);
     // A program for a chip with no board to wire up, and one that can't be read.
-    put("code/pico/code.json", JSON.stringify({ target: "rp2040" }));
+    put("code/other/code.json", JSON.stringify({ target: "esp32" }));
     put("code/broken/code.json", "{");
     expect(viewFoldersOf(cell)).toEqual(["code", "schematic"]);
     put("code/dimmer/code.json", JSON.stringify({ target: "uno" }));
     expect(viewFoldersOf(cell)).toEqual(["breadboard", "code", "schematic"]);
+    const pico = mkdtempSync(join(tmpdir(), "breadboard-"));
+    for (const [f, t] of [["schematic/schematic.jsonl", "{}"], ["code/blink/code.json", '{"target":"pico"}']] as const) { mkdirSync(join(pico, "views", f, ".."), { recursive: true }); writeFileSync(join(pico, "views", f), t); }
+    expect(viewFoldersOf(pico)).toEqual(["breadboard", "code", "schematic"]);
     const asked = mkdtempSync(join(tmpdir(), "breadboard-"));
     for (const [v, f] of [["schematic", "schematic.jsonl"], ["breadboard", "wiring.json"]] as const) {
       mkdirSync(join(asked, "views", v), { recursive: true });

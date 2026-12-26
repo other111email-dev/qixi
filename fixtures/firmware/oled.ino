@@ -28,8 +28,8 @@ const byte START[] = {
 };
 
 void setup() {
-  digitalWrite(A4, HIGH);
-  digitalWrite(A5, HIGH);
+  pinMode(A4, INPUT_PULLUP);  // both wires rest high
+  pinMode(A5, INPUT_PULLUP);
   TWBR = 12;  // 400 kHz
   delay(10);
   begin(0x00);

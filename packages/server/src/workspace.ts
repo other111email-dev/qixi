@@ -522,9 +522,13 @@ export function designDir(workspace: string, id: string, ws?: WorkspaceDesign[])
  * moved only folders with a project.json), and reusing it saved the copy at
  * the workspace's top level (D0167).
  */
-function findSourceFolder(workspace: string, id: string): string | undefined {
-  if (!existsSync(workspace)) return undefined;
-  const candidates = [
+const findSourceFolder = (workspace: string, id: string): string | undefined => sourceFolders(workspace, id).get(id);
+
+/** Every such copy's folder by its cell's id, in one look (`until`: stop at this one; `cells`: only these cells' folders, from a caller that has just listed them). */
+export function sourceFolders(workspace: string, until?: string, cells?: readonly string[]): Map<string, string> {
+  const out = new Map<string, string>();
+  if (!existsSync(workspace)) return out;
+  const candidates = cells ? cells.flatMap((d) => [join(d, DESIGN_VIEW_DIR), join(d, "hardware")]) : [
     ...(isKb(workspace) ? [] : readdirSync(workspace).map((f) => join(workspace, f))),
     ...(existsSync(join(workspace, "products")) ? readdirSync(join(workspace, "products")).map((f) => join(workspace, "products", f, "hardware")) : []),
     // Each item's folder from one pass (itemDirMap), in itemNames' order as before: findItemDir per name scanned every
@@ -544,21 +548,20 @@ function findSourceFolder(workspace: string, id: string): string | undefined {
   const was = sourceCache.get(key);
   const now = new Map<string, { sig: string; id: string | undefined }>();
   const local = fileSig(join(workspace, KB_LOCAL_CELLS));
-  let found: string | undefined;
   for (const dir of candidates) {
     const sig = [local, fileSig(join(dir, "source.json")), fileSig(join(itemDir(dir), "README.md"))].join("|");
     const kept = was?.get(dir);
     const e = kept && kept.sig === sig ? kept : { sig, id: readSourceInfo(dir, workspace)?.id };
     now.set(dir, e);
-    if (e.id === id) {
-      found = dir;
-      break;
-    }
+    if (e.id !== undefined && !out.has(e.id)) out.set(e.id, dir);
+    if (until !== undefined && e.id === until) break;
   }
   // Entries past the one found are kept as they were (not looked at this time).
-  if (found && was) for (const [d, e] of was) if (!now.has(d) && candidates.includes(d)) now.set(d, e);
+  if (until !== undefined && out.has(until) && was) for (const [d, e] of was) if (!now.has(d) && candidates.includes(d)) now.set(d, e);
+  // Not looked at: kept as they were, until the next look at all of them.
+  if (cells && was) for (const [d, e] of was) if (!now.has(d)) now.set(d, e);
   sourceCache.set(key, now);
-  return found;
+  return out;
 }
 const sourceCache = new Map<string, Map<string, { sig: string; id: string | undefined }>>();
 /** The candidate folders kept for a knowledge base (tests; bound check). */

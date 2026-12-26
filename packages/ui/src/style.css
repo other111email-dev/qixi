@@ -1821,6 +1821,9 @@ button.danger:disabled { opacity: 0.45; cursor: default; }
 .edge-marker-label { max-width: 180px; overflow: hidden; text-overflow: ellipsis; }
 .elsewhere-line { position: absolute; z-index: 0; left: 50%; bottom: 12px; transform: translateX(-50%); display: inline-flex; align-items: center; gap: 6px; max-width: calc(100% - 24px); padding: 3px 6px 3px 10px; border: 1px solid var(--border); border-radius: 999px; background: var(--panel); color: var(--fg); font-size: 12px; white-space: nowrap; box-shadow: var(--shadow); }
 .elsewhere-line > span { overflow: hidden; text-overflow: ellipsis; }
+.example-news { width: max-content; border-radius: 12px; } /* its words wrap where the window is narrow: none are cut */
+.example-news > span { white-space: normal; }
+.example-news > button { flex: none; }
 
 /*
  * The Knowledge window (Qixi Q0043, batch 38 b6; mockup apps/zhinu/docs/mockups/knowledge-wiki-batch-38.html, revision 5):

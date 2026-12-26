@@ -1,5 +1,5 @@
 {
-  "about": "Licence texts Qixi ships for third-party material that does not carry its own (THIRD-PARTY-NOTICES.md says why each is needed), and CC0-1.0 for the content Qixi copies into your designs (NOTICE.md lists it). Each text is copied unchanged from the upstream source named here; KaTeX and GF180MCU have their copyright lines added above the licence. Every npm package also keeps its own licence files in node_modules.",
+  "about": "Licence texts Qixi ships for third-party material that does not carry its own (THIRD-PARTY-NOTICES.md says why each is needed), and CC0-1.0 for the content Qixi copies into your designs (NOTICE.md lists it). Each text is copied unchanged from the upstream source named here; KaTeX, GF180MCU, the Pico SDK and Mbed OS have their copyright lines added above the licence. Every npm package also keeps its own licence files in node_modules.",
   "occt": "Qixi uses Open CASCADE Technology (OCCT): Niulang's solid modelling (replicad-opencascadejs) and reading STEP files (occt-import-js) are based on facilities provided by the Open CASCADE Technology software.",
   "files": [
     {
@@ -79,6 +79,24 @@
       "title": "MuJoCo (Apache-2.0) and the libraries inside it (Qhull, libccd, tinyxml2, lodepng, tinyobjloader, miniz, MarchingCubeCpp)",
       "covers": "@mujoco/mujoco 4.1.0, the physics engine of Niulang's Motion; the npm package carries no licence file. Qhull has its own licence, tinyxml2 and lodepng the zlib licence, libccd BSD-3-Clause, tinyobjloader and miniz MIT, MarchingCubeCpp public domain or MIT. Emscripten's runtime: see Emscripten-LICENSE.txt",
       "source": "https://github.com/google-deepmind/mujoco/blob/4.1.0/LICENSE, and each library at the commit MuJoCo's cmake/MujocoDependencies.cmake names"
+    },
+    {
+      "file": "Pico-SDK-BSD-3-Clause.txt",
+      "title": "Raspberry Pi Pico SDK, BSD-3-Clause",
+      "covers": "The parts of the Pico SDK in the built program of the example Pico button (fixtures/examples/pico-button/built), through Arduino's Mbed OS RP2040 core 4.1.5",
+      "source": "The SPDX text of BSD-3-Clause; the copyright lines are from the SDK's files in https://github.com/arduino/ArduinoCore-mbed (4.1.5)"
+    },
+    {
+      "file": "Mbed-OS-Apache-2.0.txt",
+      "title": "Mbed OS, CMSIS and Arm's RTX5, Apache License 2.0",
+      "covers": "The parts of Mbed OS, CMSIS and the RTX5 kernel in the built program of the example Pico button (fixtures/examples/pico-button/built), through Arduino's Mbed OS RP2040 core 4.1.5; a few of Mbed OS's files are MIT",
+      "source": "The Apache-2.0 text of Debian base-files' /usr/share/common-licenses/Apache-2.0; the copyright lines are from the files' headers in https://github.com/arduino/ArduinoCore-mbed (4.1.5)"
+    },
+    {
+      "file": "newlib-COPYING.txt",
+      "title": "newlib and libgloss licences (BSD-style, several)",
+      "covers": "The parts of newlib and libgloss, the C library, in the built program of the example Pico button (fixtures/examples/pico-button/built)",
+      "source": "The NEWLIB and LIBGLOSS part of license.txt in Arm's GNU Embedded Toolchain 7-2017-q4 (share/doc/gcc-arm-none-eabi), unchanged"
     }
   ]
 }

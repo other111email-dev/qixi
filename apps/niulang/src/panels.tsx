@@ -18,6 +18,7 @@ import { DimLabels, MeasureCard, MeasurementsGroup, selectDimension, toolClick, 
 import { ParamsTable, SectionRow } from "./outputs-ui.tsx";
 import { ViewCards, ViewProblem } from "./cards.tsx";
 import { FaceColourMenu } from "./colour-ui.tsx";
+import { CellExampleNews } from "./cell-example-news.tsx";
 import { BodyTrees, type SketchRow } from "./features-panel.tsx";
 import { purposeOf, typeLabel, typeNames } from "./type-names.ts";
 import { MateLayer } from "./mates-panel.tsx";
@@ -568,6 +569,7 @@ export function ViewPanel({ ink, searchFirst }: { ink: InkStore; searchFirst?: n
         {!no3d && model && model.id === s.selected && !bench && !bodies.length && !s.plates.length && (
           <div className="panel-empty" role="status" data-testid="view-note">{model.title} has no body yet: pad a sketch (Pad a sketch… in the features on the left), or ask the chat.</div>
         )}
+        {!bench && model && model.id === s.selected && <CellExampleNews key={model.id} cell={model.id} />}
         {no3d && <div className="panel-empty">The 3D view needs WebGL, which this browser has turned off. The lists beside it still work.</div>}
         {model && <FollowCam tick={tick}>{(cam) => <ViewInk ink={ink} host={host} cam={cam} />}</FollowCam>}
         {!bench && model?.kind === "assembly" && <MateLayer host={host} />}

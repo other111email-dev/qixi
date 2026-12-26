@@ -28,5 +28,9 @@
         ]
       }
     ]
+  },
+  "built": {
+    "room-climate.elf": "28e3f751709d9bb9a105fb8e2315a3ef64049f10bd91bf067416f2d94785c92b",
+    "room-climate.hex": "d9151ed8852fd3e4da1cff2a2788cf628dac31792c84c7d3bd4181bd1aed0d94"
   }
 }

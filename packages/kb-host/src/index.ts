@@ -563,4 +563,4 @@ export { migrateKbV18, datasheetRecordsStep, V18_BACKUP, type V18Step, type V18C
 export { migrateKbV21, testbenchesStep, testbenchesReadmeStep, slotOfBench, V21_BACKUP, type KbV21Migration, type BenchMove } from "./kb-v21.ts";
 export { expandHome, isInside, toKey, relKey, leavesBase, type PathModule } from "./os-path.ts";
 export { orphanMeshes, orphanMeshFindings, removeOrphanMeshes, type OrphanMeshFinding } from "./mesh-files.ts";
-export { withBreadboard } from "./breadboard-view.ts";
+export { kicadStub, viewFolders, withBreadboard } from "./breadboard-view.ts";

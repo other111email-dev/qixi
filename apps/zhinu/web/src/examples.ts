@@ -6,6 +6,36 @@ import type { ExampleRow } from "./example-rows.ts";
 import { guideNext } from "./guide.tsx";
 import { niulangUrl } from "./other-app.ts";
 
+type Z = ReturnType<typeof useZhinu>;
+/** Adds an example whole, or finds it there, and opens it in the window in front; what went wrong, if anything. `another`: today's, beside an older one. */
+export async function addExample(z: Z, id: string, name: string, another = false): Promise<string | undefined> {
+  const client = z.src.client;
+  if (!client) return "Adding an example needs the Qixi server (it keeps the knowledge base)";
+  try {
+    const r = await client.call("examples.add", { id, ...(another ? { another } : {}) });
+    if (r.item) {
+      // No cell of Zhinü's: into Niulang's Workspace, as Niulang does itself, and shown there. Who has none there yet gets
+      // their first list from Niulang when it opens the cell.
+      const theirs = (await client.call("prefs.get", {})).workspace?.niulang;
+      // Asked of the server, not setPrefs: that would show this window Niulang's list alone until the answer.
+      if (theirs && !theirs.includes(r.item)) await client.call("prefs.set", { prefs: { workspace: { niulang: [...theirs, r.item] } } });
+      if (!window.open(niulangUrl(r.item), "qixi-niulang")) toast(`${name} is in your knowledge base: open it in Niulang (the browser kept its window from opening)`);
+      else if (r.made) toast(`Added ${name} to your knowledge base, open in Niulang`);
+      return undefined;
+    }
+    if (r.made) guideNext(r.designId); // its steps come up as it opens (D0540)
+    const kept = await workspaceWith(client, r.designId);
+    if (kept) z.setPrefs({ workspace: { zhinu: kept } });
+    await z.src.refreshDesigns();
+    window.dispatchEvent(new CustomEvent("zhinu-open-cell-front", { detail: { cell: r.designId } }));
+    toast(r.made ? `Added ${name} to your knowledge base: change it as you like` : `${name} was already in your knowledge base`);
+    return undefined;
+  } catch (e) {
+    toast(`Couldn't add the example: ${(e as Error).message}`);
+    return (e as Error).message;
+  }
+}
+
 /** The person's Workspace list with a cell added; undefined: it is there. Read afresh, so what was kept meanwhile (here or in another window) isn't written over. */
 export async function workspaceWith(client: Pick<SessionClient, "call">, cell: string): Promise<string[] | undefined> {
   const mine = (await client.call("prefs.get", {})).workspace?.zhinu ?? [];
@@ -27,32 +57,6 @@ export function useExamples(): { /** undefined: not read yet. */ list: ExampleRo
   }, [client, offline, z.src.designs.length]);
   return useMemo(() => ({
     list,
-    add: async (id: string) => {
-      if (!client) return "Adding an example needs the Qixi server (it keeps the knowledge base)";
-      try {
-        const r = await client.call("examples.add", { id });
-        const name = list?.find((x) => x.id === id)?.title ?? id;
-        if (r.item) {
-          // No cell of Zhinü's: into Niulang's Workspace, as Niulang does itself, and shown there. Who has none there yet gets
-          // their first list from Niulang when it opens the cell.
-          const theirs = (await client.call("prefs.get", {})).workspace?.niulang;
-          // Asked of the server, not setPrefs: that would show this window Niulang's list alone until the answer.
-          if (theirs && !theirs.includes(r.item)) await client.call("prefs.set", { prefs: { workspace: { niulang: [...theirs, r.item] } } });
-          if (!window.open(niulangUrl(r.item), "qixi-niulang")) toast(`${name} is in your knowledge base: open it in Niulang (the browser kept its window from opening)`);
-          else if (r.made) toast(`Added ${name} to your knowledge base, open in Niulang`);
-          return undefined;
-        }
-        if (r.made) guideNext(r.designId); // its steps come up as it opens (D0540)
-        const kept = await workspaceWith(client, r.designId);
-        if (kept) z.setPrefs({ workspace: { zhinu: kept } });
-        await z.src.refreshDesigns();
-        window.dispatchEvent(new CustomEvent("zhinu-open-cell-front", { detail: { cell: r.designId } }));
-        toast(r.made ? `Added ${name} to your knowledge base: change it as you like` : `${name} was already in your knowledge base`);
-        return undefined;
-      } catch (e) {
-        toast(`Couldn't add the example: ${(e as Error).message}`);
-        return (e as Error).message;
-      }
-    },
+    add: (id: string) => addExample(z, id, list?.find((x) => x.id === id)?.title ?? id),
   }), [client, list]);
 }

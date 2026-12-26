@@ -74,7 +74,8 @@ interface SheetDesc {
   power?: [string, Where, valueAbove?: number][];
   /** Wires between points; non-aligned endpoints get an L-shaped route (horizontal first). */
   wires?: [Where, Where][];
-  labels?: { kind: "label" | "global_label" | "hierarchical_label"; text: string; at: Where }[];
+  /** `stub`: a wire this long (x) from the point first, the label on its left end: a label on a bare pin joins, but its net can't be clicked. */
+  labels?: { kind: "label" | "global_label" | "hierarchical_label"; text: string; at: Where; stub?: number }[];
   junctions?: Where[];
   noConnects?: Where[];
   /** Bus wire segments (straight). */
@@ -183,7 +184,8 @@ function build(f: Fixture) {
       items.push(L("bus_entry", L("at", a.x, a.y), L("size", e.size[0], e.size[1]), L("stroke", L("width", 0), L("type", "default")), L("uuid", S(uuid(`${f.name}/${sheet.file}/bus_entry/${i}`)))));
     });
     for (const [i, l] of (sheet.labels ?? []).entries()) {
-      const p = pt(l.at);
+      const at = pt(l.at), p = l.stub ? { x: Math.min(at.x, at.x + l.stub), y: at.y } : at;
+      if (l.stub) items.push(wire(at, { x: at.x + l.stub, y: at.y }, `${f.name}/${sheet.file}/stub/${i}`));
       items.push(L(l.kind, S(l.text),
         l.kind !== "label" ? L("shape", "bidirectional") : undefined,
         L("at", p.x, p.y, 0), L("effects", L("font", L("size", 1.27, 1.27)), L("justify", "left", "bottom")),
@@ -728,9 +730,10 @@ const fixtures: Fixture[] = [
         { ref: "R1", lib: "Device:R", value: "220", at: [198.12, 78.74], text: { ref: [-4, -1.27], value: [-4, 1.27] } },
       ],
       wires: [
+        ["DS1.2", [170.18, 76.2]], ["DS1.1", [170.18, 127]],
         ["R1.2", [198.12, 93.98]], [[198.12, 93.98], "DS1.15"], ["R1.1", [198.12, 71.12]],
         ["DS1.16", [185.42, 96.52]], [[185.42, 96.52], [185.42, 127]],
-        ["DS1.5", [152.4, 88.9]], [[152.4, 88.9], [152.4, 127]],
+        ["DS1.5", [147.32, 88.9]], [[147.32, 88.9], [147.32, 127]],
         ["RV1.1", [215.9, 71.12]], ["RV1.3", [215.9, 127]],
         ["DS1.3", "RV1.2"],
         ["A1.29", [91.44, 132.08]], ["A1.6", [88.9, 132.08]], ["A1.7", [86.36, 132.08]],
@@ -739,8 +742,8 @@ const fixtures: Fixture[] = [
       ],
       junctions: [[88.9, 132.08]],
       noConnects: [...[1, 2, 3, 4, 8, 9, 10, 11, 12, 13, 14, 15, 16, 21, 22, 23, 24, 25, 28, 30, 31, 32].map((n) => `A1.${n}`), ...[7, 8, 9, 10].map((n) => `DS1.${n}`)],
-      labels: ([["RS", "A1.27", "DS1.4"], ["E", "A1.26", "DS1.6"], ["D4", "A1.20", "DS1.11"], ["D5", "A1.19", "DS1.12"], ["D6", "A1.18", "DS1.13"], ["D7", "A1.17", "DS1.14"]] as const).flatMap(([text, a, b]) => [{ kind: "label" as const, text: `LCD_${text}`, at: a }, { kind: "label" as const, text: `LCD_${text}`, at: b }]),
-      power: [["power:+5V", "DS1.2", 3.81], ["power:GND", "DS1.1"], ["power:+5V", [198.12, 71.12], 3.81], ["power:+5V", [215.9, 71.12], 3.81], ["power:GND", [215.9, 127]], ["power:GND", [185.42, 127]], ["power:GND", [152.4, 127]], ["power:+5V", [83.82, 73.66], 3.81], ["power:GND", [88.9, 134.62]], ["power:PWR_FLAG", [86.36, 132.08], 3.81]],
+      labels: ([["RS", "A1.27", "DS1.4"], ["E", "A1.26", "DS1.6"], ["D4", "A1.20", "DS1.11"], ["D5", "A1.19", "DS1.12"], ["D6", "A1.18", "DS1.13"], ["D7", "A1.17", "DS1.14"]] as const).flatMap(([text, a, b]) => [{ kind: "label" as const, text: `LCD_${text}`, at: a, stub: 10.16 }, { kind: "label" as const, text: `LCD_${text}`, at: b, stub: -10.16 }]),
+      power: [["power:+5V", [170.18, 76.2], 3.81], ["power:GND", [170.18, 127]], ["power:+5V", [198.12, 71.12], 3.81], ["power:+5V", [215.9, 71.12], 3.81], ["power:GND", [215.9, 127]], ["power:GND", [185.42, 127]], ["power:GND", [147.32, 127]], ["power:+5V", [83.82, 73.66], 3.81], ["power:GND", [88.9, 134.62]], ["power:PWR_FLAG", [86.36, 132.08], 3.81], ["power:PWR_FLAG", [198.12, 93.98], 3.81]],
     }],
     expected: [["A1.27", "DS1.4"], ["A1.26", "DS1.6"], ["A1.20", "DS1.11"], ["A1.19", "DS1.12"], ["A1.18", "DS1.13"], ["A1.17", "DS1.14"], ["DS1.3", "RV1.2"], ["DS1.15", "R1.2"], ["DS1.2", "R1.1", "RV1.1", "A1.5"], ["DS1.1", "DS1.5", "DS1.16", "RV1.3", "A1.6", "A1.7", "A1.29"]],
   },
@@ -777,6 +780,8 @@ const fixtures: Fixture[] = [
         { ref: "DS1", lib: "Connector_Generic:Conn_01x04", value: "OLED SSD1306", at: [152.4, 101.6], mirror: "x", text: { ref: [5, -1.27], value: [9, 1.27] }, fields: { "Sim.Enable": "0" } },
       ],
       wires: [
+        ["A1.13", [111.76, 111.76]], [[111.76, 111.76], [111.76, 96.52]], [[111.76, 96.52], "DS1.4"],
+        ["A1.14", [116.84, 114.3]], [[116.84, 114.3], [116.84, 99.06]], [[116.84, 99.06], "DS1.3"],
         ["DS1.2", [129.54, 101.6]], [[129.54, 101.6], [129.54, 91.44]],
         ["DS1.1", [144.78, 104.14]], [[144.78, 104.14], [144.78, 109.22]],
         ["A1.29", [86.36, 132.08]], ["A1.6", [88.9, 132.08]], ["A1.7", [91.44, 132.08]],
@@ -785,7 +790,7 @@ const fixtures: Fixture[] = [
       ],
       junctions: [[88.9, 132.08]],
       noConnects: [1, 2, 3, 4, 8, 9, 10, 11, 12, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 30, 31, 32].map((n) => `A1.${n}`),
-      labels: ([["SDA", "A1.13", "DS1.4"], ["SCL", "A1.14", "DS1.3"]] as const).flatMap(([text, a, b]) => [{ kind: "label" as const, text, at: a }, { kind: "label" as const, text, at: b }]),
+      labels: [{ kind: "label", text: "SDA", at: [119.38, 96.52] }, { kind: "label", text: "SCL", at: [119.38, 99.06] }],
       power: [["power:+5V", [129.54, 91.44], 3.81], ["power:GND", [144.78, 109.22]], ["power:+5V", [93.98, 73.66], 3.81], ["power:GND", [88.9, 134.62]], ["power:PWR_FLAG", [91.44, 132.08], 3.81]],
     }],
     expected: [["A1.13", "DS1.4"], ["A1.14", "DS1.3"], ["DS1.2", "A1.5"], ["DS1.1", "A1.6", "A1.7", "A1.29"]],

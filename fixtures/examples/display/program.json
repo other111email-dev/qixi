@@ -20,5 +20,9 @@
     "hex": "build/display.hex",
     "elf": "build/display.elf",
     "problems": []
+  },
+  "built": {
+    "display.elf": "f79f4898aa9005fdd4b3a91391e80bc1f0e73d10ead0c409b2d2675f6f1a62d6",
+    "display.hex": "8940475b8bd3c414792e0ef2fd5344ea1f740567d1ec9afe8014b586f5199cf6"
   }
 }

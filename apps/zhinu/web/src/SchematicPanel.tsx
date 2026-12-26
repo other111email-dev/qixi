@@ -31,6 +31,7 @@ import { isPinPick, schematicSelection } from "./board-link.ts";
 import { AsBuiltLegend, ReworkMenu, reworkTargetAt, useAsBuilt } from "./AsBuiltLayer.tsx";
 import { drawAsBuilt, placeMarks } from "./asbuilt-draw.ts";
 import { asBuiltStore } from "./unit/asbuilt.ts";
+import { CellExampleNews } from "./cell-example-news.tsx";
 import { useZhinu } from "./context.tsx";
 import { makeInkKnowledge, moveNote, NoteEditor, NoteGhost, noteAt, NotesLayerChip, noteToInk, removeNote, type ToScreen, useNotesLayer } from "./SheetNotes.tsx";
 import { LOCAL_PREFIX } from "./local.ts";
@@ -1698,6 +1699,7 @@ export function SchematicPanel({ panelId, initialPath, pathAsked, onTitle, viewO
             onClose={() => setShowing(undefined)}
           />
         )}
+        {!elsewhere && <CellExampleNews />}
         {elsewhere && <ElsewhereLine label={elsewhere.label} where={`sheet ${z.sheetName(elsewhere.path)}`} onGo={() => (elsewhere.go(), setElsewhere(undefined))} onClose={() => setElsewhere(undefined)} />}
         {units && ab.serial && <AsBuiltLegend placed={new Set(placedAb.map((x) => x.mark.id))} />}
         {/* Sheet notes (Q0028): the note edited in place, the note being dragged. */}

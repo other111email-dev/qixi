@@ -156,6 +156,19 @@ export interface CellInfo {
   project?: { folder: string; title: string };
 }
 
+/** One line on a cell that came from an example (batch 49 item 4). */
+export interface ExampleNewer {
+  /** The example. */
+  id: string;
+  /** For putting the line away: `Prefs.exampleNews[key] = version`. */
+  key: string;
+  version: number;
+  title: string;
+  text: string;
+  /** The new one is in the knowledge base already: it is opened, not added. */
+  have?: true;
+}
+
 /** A project of the workspace (D0364): what someone works on together; its items are Zhinü designs and Niulang items, by folder name. */
 export interface ProjectInfo {
   folder: string;
@@ -677,10 +690,12 @@ export interface Methods extends SimMethods, CodeMethods, ArduinoMethods, TextEd
   "examples.list": { params: { /** Also those only Niulang opens (Niulang 0258: an assembly that moves); "zhinu": where Niulang is on, since they open there. */ app?: "niulang" | "zhinu" }; result: { examples: { id: string; title: string; text: string; /** An assembly, not a schematic with a program. */ kind?: "assembly"; /** The test design it is made from (listed only in a source checkout). */ from: string; cell?: string }[] } };
   /** The example the open cell came from, if it did: which guide goes with it (core guides.ts), and `shipped`, the `sourceHash` of the program it came with. Additive. */
   "examples.of": { params: Record<string, never>; result: { example?: string; shipped?: string } };
+  /** What to say on a cell that came from an example Qixi has a newer one of (batch 49 item 4): the open cell, or `cell`, a cell's id. Nothing once the person has put it away (Prefs.exampleNews). Additive. */
+  "examples.newer": { params: { cell?: string }; result: { newer?: ExampleNewer } };
   /** From a breadboard to a board in a case (D0540, core make-real.ts): what is done and what is next for the open cell, read from its files now; `text`: in words. Changes nothing. Additive. */
   "real.get": { params: Record<string, never>; result: { steps: RealStep[]; text: string } };
   /** Add an example whole to the knowledge base (schematic, program, wiring); one already there is given back as it is. Opens nothing. Additive. */
-  "examples.add": { params: { id: string }; result: { designId: string; /** False: it was there already. */ made: boolean; /** An assembly example: Niulang's cell id (it has no schematic, so `designId` is empty). */ item?: string } };
+  "examples.add": { params: { id: string; /** When the one there is older than Qixi's, add today's beside it, under a name of its own; the old one stays as it is. */ another?: boolean }; result: { designId: string; /** False: it was there already. */ made: boolean; /** An assembly example: Niulang's cell id (it has no schematic, so `designId` is empty). */ item?: string } };
   /** The workspace's projects (D0364), by title, each with its items' folder names. Additive (zhinu/v3). */
   "projects.list": { params: Record<string, never>; result: ProjectInfo[] };
   /** Write the open design as a KiCad project (for PCB layout) and check it with kicad-cli if installed. */

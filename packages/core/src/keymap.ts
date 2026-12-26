@@ -273,6 +273,8 @@ export interface Prefs {
   recent?: Partial<Record<string, { id: string; at: string }[]>>;
   /** The cells in the person's workspace, per app, in order (batch 25 L7, D0456); checked by `checkWorkspaceCells` (recent.ts); a new optional field. */
   workspace?: Partial<Record<string, string[]>>;
+  /** Examples whose "Qixi has a newer one" the person has put away (batch 49 item 4): the knowledge base and the cell (`ExampleNewer.key`), and the example's version then. Merged; an additive field. */
+  exampleNews?: Record<string, number>;
   /** The library window's sizes and inputs mode, both apps (batch 18 items 2–3, Zhinü D0382); checked by `checkLibraryPrefs`. */
   library?: LibraryLayoutPrefs;
   /**

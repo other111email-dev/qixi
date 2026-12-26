@@ -75,7 +75,7 @@ import {
 } from "@niulang/core";
 import { knowledgeWritePath, type Writer } from "@zhinu/kb";
 import { agentEditsDefault } from "@zhinu/core";
-import { holdIndexSaves, listProjects, readCellTableText, withBreadboard, writeNode, writeNodes } from "@zhinu/kb-host";
+import { holdIndexSaves, listProjects, readCellTableText, viewFolders, withBreadboard, writeNode, writeNodes } from "@zhinu/kb-host";
 import { parseCellTable, pickRow, rowChoices } from "@zhinu/core";
 import { bodiesUsing, BodyNotFound, bodyCommands, cutsOf, paramValues, stepsOf } from "./body.ts";
 import { outputsCommands } from "./outputs.ts";
@@ -171,13 +171,7 @@ export function itemFolders(root: string, dir: string, board: { design?: string;
  * Reads names only.
  */
 export function cellViewFolders(root: string, dir: string): string[] {
-  const views = join(root, dir, "views");
-  let out: string[] = [];
-  try {
-    out = readdirSync(views, { withFileTypes: true }).filter((e) => e.isDirectory() && !e.name.startsWith(".") && readdirSync(join(views, e.name)).some((n) => !n.startsWith("."))).map((e) => e.name);
-  } catch {
-    // no views/ (an old cell): none
-  }
+  const out = viewFolders(join(root, dir));
   if (!out.includes("drawing") && existsSync(join(root, cellFileAt(root, dir, "drawings.json")))) out.push("drawing");
   return withBreadboard(join(root, dir), out.sort());
 }

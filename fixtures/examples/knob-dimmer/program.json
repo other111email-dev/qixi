@@ -41,5 +41,9 @@
         ]
       }
     ]
+  },
+  "built": {
+    "knob-dimmer.elf": "5ebf5081df66317b468887859600d09fa2717f839be94c44d4210c007ddc2212",
+    "knob-dimmer.hex": "7f696cbdce9eca27a21e7a3dcf2d4bab01c59ef4d5a09aa2328d8233e565fe3b"
   }
 }

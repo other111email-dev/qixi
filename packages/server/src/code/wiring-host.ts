@@ -40,6 +40,8 @@ export interface WiringHost {
   netlist: () => NetlistResult;
   /** The open cell's schematic folder in the knowledge base, when it has one. */
   dir: () => string | undefined;
+  /** Gives the open cell its folder first, one that was only opened from a KiCad file: keeping a breadboard makes it, as writing a program does. */
+  make?: () => void;
   /** The knowledge base's folder, for its libraries' shapes. */
   kb: () => string | undefined;
   /** The open cell's kept breadboard is another one now. */
@@ -137,10 +139,13 @@ export function wiringHandlers(host: WiringHost): Handlers {
   return {
     "wiring.get": ({ fresh }) => get(fresh === true),
     "wiring.write": ({ wiring, baseHash, why }, { actor }) => {
-      const f = file();
-      if (!f) throw new Error("This cell isn't in the knowledge base yet: save it first");
-      const folder = dirname(f), log = join(folder, WIRING_LOG_FILE);
-      notLinked(dirname(folder), folder, f, log);
+      if (!file() && !host.make) throw new Error("This cell isn't in the knowledge base yet: save it first");
+      const paths = (f: string) => {
+        const folder = dirname(f), log = join(folder, WIRING_LOG_FILE);
+        notLinked(dirname(folder), folder, f, log);
+        return { f, folder, log };
+      };
+      if (file()) paths(file()!);
       const old = kept(), hash = old === undefined ? undefined : fnv1a64(old);
       // Over what may be someone else's work: only by one who read what is there.
       if (old === undefined && baseHash !== undefined) throw new Error("This cell's kept breadboard was taken away since you read it: read it again, then write");
@@ -160,6 +165,11 @@ export function wiringHandlers(host: WiringHost): Handlers {
         const wrong = [...(differs.length ? [`This isn't the schematic's circuit, so it isn't kept: ${first(differs)}`] : []), ...(ends.length ? [`${differs.length ? "Wires" : "Not kept, some wires"} end where they can't: ${first(ends)}`] : [])];
         if (wrong.length) throw new Error(wrong.join(". "));
       }
+      // Only what is kept makes the cell its folder: a refused one leaves nothing behind.
+      if (!file()) host.make?.();
+      const made = file();
+      if (!made) throw new Error("This cell isn't in the knowledge base yet: save it first");
+      const { f, folder, log } = paths(made);
       // What was there and can't be read isn't in the log's `was`: its text stays beside it. The log is opened before
       // anything changes: what can't be logged isn't changed.
       if (lost !== undefined) {

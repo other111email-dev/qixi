@@ -8,14 +8,15 @@
  * by its build.ts; it is offered in Zhinü too, and opens in Niulang. A schematic one's folder has: README.md (the cell's text), and, when there, program.json (its summary and
  * build record), parts/ (cells that come with it, into the same project: what an assembly is made of), built/ (the program's build/; git ignores folders of that name) and wiring.json.
  */
-import { copyFileSync, cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, cpSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
-import { ARMS_FILE, CODE_DIR, CODE_FILE, type CodeJson, type Engine, FIRMWARE_FIELD, type HumanActor, type AgentActor, PLACE_FILE, type Project, type ServoArms, WIRING_FILE } from "@zhinu/core";
+import { ARMS_FILE, CODE_DIR, CODE_FILE, type CodeJson, type Engine, FIRMWARE_FIELD, type ExampleNewer, type HumanActor, type AgentActor, loadProject, PLACE_FILE, type Project, type ServoArms, WIRING_FILE } from "@zhinu/core";
 import { importKicadSchematic } from "@zhinu/kicad-io";
 import { BREADBOARD_VIEW, cellReadmeText, readCellReadme } from "@zhinu/kb";
 import { cellIndex } from "@zhinu/kb-host";
 import { sourceHashOf } from "./code/programs.ts";
-import { itemDir, nameTaken, scanWorkspace } from "./workspace.ts";
+import { contentHash, drawn, exampleFiles, exampleVersion, sameFiles } from "./example-versions.ts";
+import { itemDir, nameTaken, readProjectDir, scanWorkspace } from "./workspace.ts";
 import { writeHex } from "./sim/firmware.ts";
 import { simViewDir } from "./sim/view.ts";
 
@@ -28,7 +29,7 @@ interface Example {
   text: string;
   /** Under fixtures/kicad. */
   schematic: string;
-  program: { name: string; title: string; /** Under fixtures/firmware. */ source: string; /** Beside it; left out: it ships without a build, and is built on the person's computer. */ hex?: string; /** The part it runs on. */ ref: string };
+  program: { name: string; title: string; /** Under fixtures/firmware. */ source: string; /** Beside it; left out: it ships without a build, and is built on the person's computer. */ hex?: string; /** The part it runs on. */ ref: string; /** Left out: an Uno. */ target?: "pico" };
   /** Its cell holds an assembly too (`<id>/views/assembly`) of the cells in `<id>/parts`, and a servo turns one of its joints (`<id>/arm.json`, Q0066). */
   arm?: true;
 }
@@ -75,34 +76,88 @@ const EXAMPLES: Example[] = [
     schematic: "uno_lcd",
     program: { name: "display", title: "Display", source: "lcd.ino", hex: "lcd.hex", ref: "A1" },
   },
+  {
+    id: "oled", title: "OLED", text: "Arduino Uno: a small OLED display on two wires (I2C) shows a frame, a diagonal and a moving square. Schematic and program.",
+    schematic: "uno_oled",
+    program: { name: "oled", title: "OLED", source: "oled.ino", hex: "oled.hex", ref: "A1" },
+  },
+  {
+    // No hex: the firmware field is an Uno's in full SPICE.
+    id: "pico-button", title: "Pico button", text: "Raspberry Pi Pico: an LED is on while you hold a button. Schematic and program.",
+    schematic: "pico_button",
+    program: { name: "pico-button", title: "Pico button", source: "pico-button.ino", ref: "A1", target: "pico" },
+  },
 ];
 
 /** Assemblies: `<id>/project` is copied to `projects/<id>`, which holds the cell `<id>`. */
 const ASSEMBLIES = [{ id: "pendulum", title: "Pendulum", text: "Swings by gravity alone: the simplest look at the physics." }, { id: "swing-arm", title: "Arm on a motor", text: "A motor lifts an arm and lays it down: an assembly that moves." }, { id: "box-with-pins", title: "Box with two pins", text: "How a box, its lid and two pins go together, step by step in 3D." }];
 
-/** Where an assembly example was added, if it is still there under its own name. */
-function assemblyAt(kb: string, id: string): { item: string } | undefined {
+type Copy = { /** The cell's id. */ id: string; dir: string; version: number };
+/** The version a cell's README says its example had; 0: added before that was noted. */
+const noted = (meta: Record<string, unknown> | undefined) => Number(meta?.["exampleVersion"]) || 0; // front matter reads a number as text
+const metaOf = (cell: string): Record<string, unknown> | undefined => {
   try {
-    if (readCellReadme(readFileSync(join(kb, "projects", id, id, "README.md"), "utf8"))?.meta["example"] === id) return { item: id };
-  } catch { /* not there */ }
-  return undefined;
+    return readCellReadme(readFileSync(join(cell, "README.md"), "utf8"))?.meta;
+  } catch {
+    return undefined;
+  }
+};
+/** The newest copy of an example here: two stand beside each other when a newer one was added. */
+const newest = <T extends { version: number }>(copies: T[]): T | undefined => copies.sort((a, b) => b.version - a.version)[0];
+const copiesOf = (kb: string, id: string): Copy[] => cellIndex(kb).flatMap((c) => {
+  const meta = c.top === "projects" ? metaOf(join(kb, c.dir)) : undefined;
+  return meta?.["example"] === id ? [{ id: c.id, dir: join(kb, c.dir), version: noted(meta) }] : [];
+});
+/** Where an assembly example was added, if it is still there. */
+const assemblyAt = (kb: string, id: string): { item: string; version: number } | undefined => {
+  const c = newest(copiesOf(kb, id));
+  return c && { item: c.id, version: c.version };
+};
+
+const TEXT = /\.(json|jsonl|md)$/;
+/** The example's name in a file: its cells', records' and bodies' ids all begin with it. */
+const inWords = (id: string) => new RegExp(`(?<![A-Za-z0-9])${id}(?![A-Za-z0-9])`, "g");
+/** A copied folder under another name, so that two copies share no id: file names, and the texts in them. */
+function renameIn(dir: string, id: string, as: string): void {
+  if (as === id) return;
+  const re = inWords(id);
+  for (const e of readdirSync(dir, { withFileTypes: true })) {
+    const to = join(dir, e.name.replace(re, as));
+    if (to !== join(dir, e.name)) renameSync(join(dir, e.name), to);
+    if (e.isDirectory()) renameIn(to, id, as);
+    else if (TEXT.test(e.name)) writeFileSync(to, readFileSync(to, "utf8").replace(re, as));
+  }
+}
+/** The name for one beside those there: `knob-arm-2`. Its parts are called after it, so they are free with it. */
+function beside(kb: string, id: string, parts: string[]): { as: string; n: number } {
+  for (let n = 2; ; n++) {
+    const as = `${id}-${n}`;
+    try {
+      free(kb, as, parts.map((p) => p.replace(inWords(id), as)));
+      return { as, n };
+    } catch { /* taken */ }
+  }
 }
 
-function addAssembly(kb: string, id: string): { designId: string; made: boolean; item: string } {
-  if (assemblyAt(kb, id)) return { designId: "", made: false, item: id };
-  const to = join(kb, "projects", id);
-  free(kb, id, []);
+function addAssembly(kb: string, id: string, another: boolean): { designId: string; made: boolean; item: string } {
+  const have = assemblyAt(kb, id);
+  if (have && !(another && have.version < (exampleVersion(id) ?? 1))) return { designId: "", made: false, item: have.item };
+  const { as, n } = have ? beside(kb, id, []) : { as: id, n: 1 };
+  const to = join(kb, "projects", as);
+  if (!have) free(kb, id, []);
   const readme = join(exampleFile(id, "project"), id, "README.md"), about = readFileSync(exampleFile(id, "README.md"), "utf8");
   const meta = (existsSync(readme) ? readCellReadme(readFileSync(readme, "utf8"))?.meta : undefined) ?? { id, kind: "cell" as const, schemaVersion: 3, title: id };
   // Whole or not at all: half a copy would stand in the way of the next try.
   try {
     cpSync(exampleFile(id, "project"), to, { recursive: true });
-    writeFileSync(join(to, id, "README.md"), cellReadmeText({ ...meta, example: id }, about));
+    renameIn(to, id, as);
+    if (n > 1) writeFileSync(join(to, "README.md"), readFileSync(join(to, "README.md"), "utf8").replace(/^title: (.*)$/m, `title: $1 ${n}`));
+    writeFileSync(join(to, as, "README.md"), cellReadmeText({ ...meta, id: as, ...(n > 1 ? { title: `${meta.title ?? id} ${n}` } : {}), example: id, exampleVersion: exampleVersion(id) }, about));
   } catch (e) {
     rmSync(to, { recursive: true, force: true });
     throw e;
   }
-  return { designId: "", made: true, item: id };
+  return { designId: "", made: true, item: as };
 }
 
 const exampleFile = (id: string, ...rel: string[]) => join(FIXTURES, "examples", id, ...rel);
@@ -121,17 +176,57 @@ function get(id: string): Example {
   return x;
 }
 
-/** The cell an example was added as (its README says which example), if it is still there. */
-function cellOf(kb: string, id: string): string | undefined {
-  for (const w of scanWorkspace(kb)) {
-    if (!w.own) continue;
-    try {
-      if (readCellReadme(readFileSync(join(itemDir(w.dir), "README.md"), "utf8"))?.meta["example"] === id) return w.id;
-    } catch {
-      /* no README: not an example */
+/** The cell an example was added as (its README says which example), if it is still there: the newest, where there are two. */
+function cellOf(kb: string, id: string): { cell: string; version: number } | undefined {
+  return newest(scanWorkspace(kb).flatMap((w) => {
+    const meta = w.own ? metaOf(itemDir(w.dir)) : undefined;
+    return meta?.["example"] === id ? [{ cell: w.id, version: noted(meta) }] : [];
+  }));
+}
+
+/** What an example's own folder leaves out: its schematic and its source. */
+function outside(x: Example): Record<string, string> {
+  const sheets = readdirSync(schematicDir(x)).filter((f) => f.endsWith(".kicad_sch"));
+  return Object.fromEntries([...sheets.map((f) => [f, readFileSync(join(schematicDir(x), f), "utf8")] as const), [x.program.source, readFileSync(join(FIXTURES, "firmware", x.program.source), "utf8")] as const]);
+}
+/** What each example is now, for versions.json and the test that holds it to this. */
+export const exampleContents = (): Record<string, string> => Object.fromEntries([...EXAMPLES.map((x) => [x.id, contentHash(exampleFile(x.id), outside(x))] as const), ...ASSEMBLIES.map((x) => [x.id, contentHash(exampleFile(x.id), {})] as const)]);
+
+const importExample = (x: Example) => importKicadSchematic(`${x.schematic}.kicad_sch`, (f) => Promise.resolve(readFileSync(join(schematicDir(x), basename(f)), "utf8")));
+
+/** Is a copy without a number as the example is today? What the person can have of it is compared; a thing that can't be read counts as different. */
+async function asToday(id: string, cell: string): Promise<boolean> {
+  const read = (...rel: string[]) => (existsSync(join(cell, ...rel)) ? readFileSync(join(cell, ...rel), "utf8") : undefined);
+  const about = new Map([["README.md", readFileSync(exampleFile(id, "README.md"), "utf8")]]);
+  const x = EXAMPLES.find((e) => e.id === id);
+  try {
+    if (!sameFiles(about, (p) => read(p))) return false;
+    if (!x) {
+      const own = [...exampleFiles(exampleFile(id, "project", id))].filter(([p]) => p !== "README.md");
+      return sameFiles(new Map(own), (p) => read(p));
     }
+    if (!sameFiles(new Map([[x.program.source, readFileSync(join(FIXTURES, "firmware", x.program.source), "utf8").replace(/\r\n/g, "\n")]]), (p) => read("views", CODE_DIR, x.program.name, p))) return false;
+    for (const f of [WIRING_FILE, PLACE_FILE]) if (existsSync(exampleFile(id, f)) && !sameFiles(new Map([[f, exampleFiles(exampleFile(id)).get(f)!]]), (p) => read("views", BREADBOARD_VIEW, p))) return false;
+    if (x.arm && !(sameFiles(exampleFiles(exampleFile(id, "views/assembly")), (p) => read("views/assembly", p)) && sameFiles(exampleFiles(exampleFile(id, "parts")), (p) => read("..", p)))) return false;
+    const files = readProjectDir(join(cell, "views", "schematic"), { remember: false });
+    return !!files && drawn(loadProject(files).project) === drawn(await importExample(x));
+  } catch {
+    return false;
   }
-  return undefined;
+}
+
+/** What there is to say on a cell that came from an example (batch 49 item 4): Qixi has a newer one, or, for a copy added before copies had a number, only that the two differ. */
+export async function exampleNews(kb: string, cell: string): Promise<ExampleNewer | undefined> {
+  const meta = metaOf(cell), id = meta?.["example"], now = typeof id === "string" ? exampleVersion(id) : undefined, x = [...EXAMPLES, ...ASSEMBLIES].find((e) => e.id === id);
+  if (!meta || !x || !now) return undefined;
+  const mine = noted(meta);
+  if (mine >= now || (!mine && (await asToday(x.id, cell)))) return undefined;
+  const have = "schematic" in x ? cellOf(kb, x.id) : assemblyAt(kb, x.id);
+  return {
+    id: x.id, key: String(meta["id"]), version: now, title: x.title,
+    text: mine ? `Qixi has a newer ${x.title} than this one.` : `This isn't the ${x.title} that Qixi has now: you changed it, or Qixi's is newer.`,
+    ...(have && have.version >= now ? { have: true as const } : {}),
+  };
 }
 
 /** The example a cell came from, by its schematic's folder, if it did. */
@@ -153,9 +248,9 @@ export function shippedHash(id: string): string | undefined {
 /** The examples this copy of Qixi carries; `cell`: already added, as this cell. `withAssemblies`: also those only Niulang opens. */
 export function listExamples(kb: string | undefined, withAssemblies = false): { id: string; title: string; text: string; from: string; cell?: string; kind?: "assembly" }[] {
   if (!kb) return [];
-  const assemblies = withAssemblies ? ASSEMBLIES.filter((x) => existsSync(exampleFile(x.id, "project"))).map((x) => ({ ...x, kind: "assembly" as const, from: `examples/${x.id}`, ...(assemblyAt(kb, x.id) ? { cell: x.id } : {}) })) : [];
+  const assemblies = withAssemblies ? ASSEMBLIES.filter((x) => existsSync(exampleFile(x.id, "project"))).map((x) => ({ ...x, kind: "assembly" as const, from: `examples/${x.id}`, ...((a) => (a ? { cell: a.item } : {}))(assemblyAt(kb, x.id)) })) : [];
   return EXAMPLES.filter((x) => existsSync(join(schematicDir(x), `${x.schematic}.kicad_sch`))).map((x) => {
-    const cell = cellOf(kb, x.id);
+    const cell = cellOf(kb, x.id)?.cell;
     return { id: x.id, title: x.title, text: x.text, from: `fixture/${x.schematic}`, ...(cell ? { cell } : {}) };
   }).concat(assemblies);
 }
@@ -186,14 +281,14 @@ function free(kb: string, id: string, parts: string[]): void {
 /** Being added now, by knowledge base and example. */
 const adding = new Map<string, Promise<{ designId: string; made: boolean; item?: string }>>();
 
-/** Add an example whole; one that is there already is given back as it is, never written over. One addition of an example at a time: a double click, or two people, make one cell. */
-export async function addExample(id: string, host: AddHost): Promise<{ designId: string; made: boolean; item?: string }> {
+/** Add an example whole; one that is there already is given back as it is, never written over. `another`: when that one is older than Qixi's, today's is added beside it, under a name of its own. One addition of an example at a time: a double click, or two people, make one cell. */
+export async function addExample(id: string, host: AddHost, another = false): Promise<{ designId: string; made: boolean; item?: string }> {
   const key = `${host.kb}\n${id}`;
   for (let now; (now = adding.get(key)); ) {
     const made = await now.catch(() => undefined);
     if (made) return { ...made, made: false };
   }
-  const one = addNow(id, host);
+  const one = addNow(id, host, another);
   adding.set(key, one);
   try {
     return await one;
@@ -202,38 +297,40 @@ export async function addExample(id: string, host: AddHost): Promise<{ designId:
   }
 }
 
-async function addNow(id: string, host: AddHost): Promise<{ designId: string; made: boolean; item?: string }> {
+async function addNow(id: string, host: AddHost, another: boolean): Promise<{ designId: string; made: boolean; item?: string }> {
   if (host.kb && ASSEMBLIES.some((x) => x.id === id)) {
-    const r = addAssembly(host.kb, id);
-    if (r.made) host.told([`projects/${id}/${id}`]);
+    const r = addAssembly(host.kb, id, another);
+    if (r.made) host.told([`projects/${r.item}/${r.item}`]);
     return r;
   }
   const x = get(id);
   if (!host.kb) throw new Error("This server doesn't keep a knowledge base, so it can't add an example");
   const have = cellOf(host.kb, id);
-  if (have) return { designId: have, made: false };
-  const root = `${x.schematic}.kicad_sch`;
-  const project = await importKicadSchematic(root, (f) => Promise.resolve(readFileSync(join(schematicDir(x), basename(f)), "utf8")));
+  if (have && !(another && have.version < (exampleVersion(id) ?? 1))) return { designId: have.cell, made: false };
+  const project = await importExample(x);
   const part = partUuid(project, x.program.ref);
   if (!part) throw new Error(`The example's schematic has no ${x.program.ref}`);
   // Everything that can fail to be read is read before the cell is made.
   const source = readFileSync(join(FIXTURES, "firmware", x.program.source), "utf8");
   const hexName = x.program.hex, hex = hexName && readFileSync(join(FIXTURES, "firmware", hexName), "utf8");
   const about = readFileSync(exampleFile(id, "README.md"), "utf8");
-  const extra = existsSync(exampleFile(id, "program.json")) ? (JSON.parse(readFileSync(exampleFile(id, "program.json"), "utf8")) as Pick<CodeJson, "summary" | "build">) : {};
+  const program = existsSync(exampleFile(id, "program.json")) ? (JSON.parse(readFileSync(exampleFile(id, "program.json"), "utf8")) as Pick<CodeJson, "summary" | "build">) : {};
+  // Its `built`, the built files' hashes, is for the test only.
+  const extra: Pick<CodeJson, "summary" | "build"> = { ...(program.summary ? { summary: program.summary } : {}), ...(program.build ? { build: program.build } : {}) };
 
   // The assembly names its cell and its folder, so this one is only added under its own name.
   const arm = x.arm && (JSON.parse(readFileSync(exampleFile(id, "arm.json"), "utf8")) as { servo: string; joint: string; zero: number; way: 1 | -1 }), servo = arm && partUuid(project, arm.servo);
   if (arm && !servo) throw new Error(`The example's schematic has no ${arm.servo}`);
   const parts = arm ? readdirSync(exampleFile(id, "parts")).sort() : [];
-  if (arm) free(host.kb, id, parts);
+  const { as, n } = have ? beside(host.kb, id, parts) : { as: id, n: 1 }, named = (s: string) => s.replace(inWords(id), as), title = n > 1 ? `${x.title} ${n}` : x.title;
+  if (arm && !have) free(host.kb, id, parts);
 
   // A full SPICE run runs what the live run runs: the example's own build when it ships one.
   const ownHex = extra.build?.hex && exampleFile(id, "built", basename(extra.build.hex));
   const shippedHex = ownHex && existsSync(ownHex) ? readFileSync(ownHex, "utf8") : hex;
 
   try {
-    const { designId, dir } = await host.make(x.title, project, `Qixi's example ${id}`, (e) => {
+    const { designId, dir } = await host.make(title, project, `Qixi's example ${id}`, (e) => {
       if (hexName) e.dispatch(host.actor, { type: "symbol.setField", args: { uuid: part, name: FIRMWARE_FIELD, value: hexName } }, { why: `${x.program.ref} runs the example's program` });
     });
     const cell = itemDir(dir), views = dirname(dir);
@@ -241,7 +338,7 @@ async function addNow(id: string, host: AddHost): Promise<{ designId: string; ma
     const program = join(views, CODE_DIR, x.program.name);
     mkdirSync(program, { recursive: true });
     writeFileSync(join(program, x.program.source), source);
-    const code: CodeJson = { schemaVersion: 2, title: x.program.title, target: "uno", part, main: x.program.source, ...extra };
+    const code: CodeJson = { schemaVersion: 2, title: x.program.title, target: x.program.target ?? "uno", part, main: x.program.source, ...extra };
     writeFileSync(join(program, CODE_FILE), `${JSON.stringify(code, null, 2)}\n`);
     const built = exampleFile(id, "built");
     if (extra.build && existsSync(built)) {
@@ -253,20 +350,25 @@ async function addNow(id: string, host: AddHost): Promise<{ designId: string; ma
     putWiring(exampleFile(id, PLACE_FILE), views, PLACE_FILE);
 
     if (arm) {
-      for (const p of parts) cpSync(exampleFile(id, "parts", p), join(dirname(cell), p), { recursive: true });
+      for (const p of parts) {
+        cpSync(exampleFile(id, "parts", p), join(dirname(cell), named(p)), { recursive: true });
+        renameIn(join(dirname(cell), named(p)), id, as);
+      }
       cpSync(exampleFile(id, "views/assembly"), join(views, "assembly"), { recursive: true });
-      const file: ServoArms = { schemaVersion: 1, arms: [{ servo: servo!, ref: arm.servo, assembly: id, joint: arm.joint, zero: arm.zero, way: arm.way, by: host.actor, at: new Date().toISOString() }] };
+      renameIn(join(views, "assembly"), id, as);
+      if (existsSync(join(views, BREADBOARD_VIEW))) renameIn(join(views, BREADBOARD_VIEW), id, as);
+      const file: ServoArms = { schemaVersion: 1, arms: [{ servo: servo!, ref: arm.servo, assembly: as, joint: named(arm.joint), zero: arm.zero, way: arm.way, by: host.actor, at: new Date().toISOString() }] };
       writeFileSync(join(views, CODE_DIR, ARMS_FILE), `${JSON.stringify(file, null, 2)}\n`);
     }
 
     const readme = join(cell, "README.md");
-    const meta = (existsSync(readme) ? readCellReadme(readFileSync(readme, "utf8"))?.meta : undefined) ?? { id: basename(cell), kind: "cell" as const, schemaVersion: 3, title: x.title };
-    writeFileSync(readme, cellReadmeText({ ...meta, example: id }, about));
-    if (parts.length) host.told([id, ...parts].map((p) => `projects/${id}/${p}`));
+    const meta = (existsSync(readme) ? readCellReadme(readFileSync(readme, "utf8"))?.meta : undefined) ?? { id: basename(cell), kind: "cell" as const, schemaVersion: 3, title };
+    writeFileSync(readme, cellReadmeText({ ...meta, example: id, exampleVersion: exampleVersion(id) }, about));
+    if (parts.length) host.told([id, ...parts].map((p) => `projects/${as}/${named(p)}`));
     return { designId, made: true };
   } catch (e) {
     // All of it or nothing: the project's folder wasn't there before (free).
-    if (arm) rmSync(join(host.kb, "projects", id), { recursive: true, force: true });
+    if (arm) rmSync(join(host.kb, "projects", as), { recursive: true, force: true });
     throw e;
   }
 }

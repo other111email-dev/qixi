@@ -28,5 +28,9 @@
         ]
       }
     ]
+  },
+  "built": {
+    "distance-meter.elf": "16665e1c08e97e4e99532ff7b99916fa45e398e42e67d62b8790bee5e18bb241",
+    "distance-meter.hex": "7f63b65cd5137fc62dfa6c1bef736a6381eb29168f2febb11f720906b03603bd"
   }
 }

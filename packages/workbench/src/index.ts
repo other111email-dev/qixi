@@ -74,6 +74,7 @@ export * from "./shell/windows.tsx";
 export * from "./shell/before-close.ts";
 // Showing never moves the view (Q0044): the edge marker and the other-sheet line.
 export * from "./edge-marker.tsx";
+export * from "./example-news.tsx";
 // The card a walkthrough is played on (Zhinü D0193, Niulang 0260).
 export * from "./walkthrough-card.tsx";
 export * from "./shell/popout-windows.ts";

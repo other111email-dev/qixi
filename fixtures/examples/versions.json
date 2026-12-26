@@ -1,0 +1,54 @@
+{
+  "blink": {
+    "version": 1,
+    "content": "79165def34bafa13"
+  },
+  "knob-dimmer": {
+    "version": 1,
+    "content": "49b547257236910a"
+  },
+  "knob-servo": {
+    "version": 1,
+    "content": "5b8ba754ab7db582"
+  },
+  "knob-arm": {
+    "version": 1,
+    "content": "1626fa25c78be4b7"
+  },
+  "thermometer": {
+    "version": 1,
+    "content": "e0c1e59fbc174edf"
+  },
+  "distance-meter": {
+    "version": 1,
+    "content": "905f3725b1c0f6c1"
+  },
+  "room-climate": {
+    "version": 1,
+    "content": "ef195fa196423849"
+  },
+  "display": {
+    "version": 1,
+    "content": "9211d01e00b2a4cc"
+  },
+  "oled": {
+    "version": 1,
+    "content": "426cb3e5adcd114e"
+  },
+  "pico-button": {
+    "version": 1,
+    "content": "94e22f2c887b81ff"
+  },
+  "pendulum": {
+    "version": 1,
+    "content": "04e6b7d3f765b7db"
+  },
+  "swing-arm": {
+    "version": 1,
+    "content": "0c241e854378dda3"
+  },
+  "box-with-pins": {
+    "version": 1,
+    "content": "eaf8d458bd18323d"
+  }
+}

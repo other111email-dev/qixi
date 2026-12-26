@@ -28,5 +28,9 @@
         ]
       }
     ]
+  },
+  "built": {
+    "blink.elf": "bd83b51b263c91989950dc6c33fbab30b97d0fe0017e9422e3442aa4cf6fdb7f",
+    "blink.hex": "07f0238800eeee6fe76eb9d85819de046a5127d62550ac3997a89c3c8ea62a25"
   }
 }

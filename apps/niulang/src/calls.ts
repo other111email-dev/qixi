@@ -66,7 +66,7 @@ export function showsBoard(answer: unknown): boolean {
 export const SIDE_CALLS = new Set([
   "kb.ink.list", "kb.ink.get", "kb.ink.across.list", "chat.agent", "chat.list", "chat.history", "voice.status", "files.list",
   "session.map", "people.list", "libraries.shared", "prefs.set", "niulang.view.set", "niulang.measurements.get", "niulang.mates.get", "niulang.sketch.list",
-  "niulang.review.last", "niulang.fit.check", "niulang.engine.get", "examples.list",
+  "niulang.review.last", "niulang.fit.check", "niulang.engine.get", "examples.list", "examples.newer",
 ]);
 
 /**

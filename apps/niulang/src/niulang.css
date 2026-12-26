@@ -251,6 +251,8 @@
 
 /* The view cube's arrows, ⌂ and name (batch 18 item 12): placed round the cube the viewer draws in the bottom-left
    square (view-cube.ts: 104 px, 26 px from the left and bottom). The buttons are the shared .mini; only placed here. */
+/* Over the 3D picture, and at its top: the cube and Play have the bottom. */
+.nl-canvas .example-news { z-index: 4; top: 10px; bottom: auto; }
 .nl-cube { position: absolute; left: 0; bottom: 0; width: 0; height: 0; z-index: 3; }
 .nl-cube .mini { position: absolute; padding: 0 4px; min-width: 0; line-height: 18px; font-size: 11px; opacity: 0.75; }
 .nl-cube .mini:hover { opacity: 1; }

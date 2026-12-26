@@ -27,7 +27,7 @@ import { configurationsOf } from "./configs.ts";
 import { Assembly, Body, type BodyTree, type Feature, fillTypeNames, Interface, IntentFact, type Cell, CELL_FILE, CELL_README_FILE, CellFile, cellOf, LEGACY_CELL_FILE, Mate, NamedRef, type ParamTable, parseParamTable, type RefUser, parseBodyTree, parseFeature, Sketch, treeFromV1 } from "@niulang/core";
 import type { Board } from "@zhinu/board";
 import { incoming, KB_LOCAL_CELLS, view3dFileFor, type KbIndex, type KbNode, type KbPlugin, legacyViews, type PluginContribution, readCellReadme, VIEWS_DIR } from "@zhinu/kb";
-import { listFiles, type OpenedKb, openKb, readConfig } from "@zhinu/kb-host";
+import { kicadStub, listFiles, type OpenedKb, openKb, readConfig } from "@zhinu/kb-host";
 import { zhinuPlugins } from "@zhinu/kb-zhinu";
 import { importKicadPcb } from "@zhinu/kicad-io";
 
@@ -155,7 +155,7 @@ export function loadNiulang(root: string): NiulangData {
 
   // Cells: a README with cell front matter (kbSchemaVersion 6); else, for one version, `cell.json` (D0467) or
   // `item.json` (read through `upgradeCell`). A folder uses the first it has of those three.
-  const cellFiles: { file: string; dir: string; value: CellFile; legacy: boolean; library?: string }[] = [];
+  const cellFiles: { file: string; dir: string; value: CellFile; legacy: boolean; library?: string; kicad?: boolean }[] = [];
   const seenDir = new Set<string>();
   for (const p of pick(CELL_README_FILE)) {
     let r: ReturnType<typeof readCellReadme> | null;
@@ -177,7 +177,7 @@ export function loadNiulang(root: string): NiulangData {
     try {
       if (!r) continue;
       const lib = libraryCellMeta(r.meta);
-      cellFiles.push({ file: p, dir: dirOf(p), value: CellFile.parse(lib?.meta ?? r.meta), legacy: false, ...(lib ? { library: lib.library } : {}) });
+      cellFiles.push({ file: p, dir: dirOf(p), value: CellFile.parse(lib?.meta ?? r.meta), legacy: false, ...(lib ? { library: lib.library } : {}), ...(r.meta.importedFrom ? { kicad: true } : {}) });
       seenDir.add(dirOf(p));
     } catch (e) {
       note(p, e);
@@ -336,6 +336,8 @@ export function loadNiulang(root: string): NiulangData {
     // layout view even when nothing of it is in the folder (the STEP made from it is derived, not committed).
     const outside = c.value.board?.kicadPcb || c.value.board?.design || typeof pcb === "string" ? ["layout"] : [];
     const vs = [...(views.get(c.value.id) ?? []), ...legacyViews(false, legacyMech.get(c.value.id) ?? []), ...outside];
+    // A KiCad copy whose schematic is still drawn from the KiCad file: it has no file of its own to find it by.
+    if (c.kicad && !vs.includes("schematic") && kicadStub(join(root, c.dir))) vs.push("schematic");
     const asm = d.assemblies.get(c.value.id)?.value;
     // An old cell.json listed its children beside its assembly.json: the assembly is the structure.
     const file0 = c.legacy && asm ? { ...c.value, children: undefined } : c.value;

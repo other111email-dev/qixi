@@ -34,5 +34,9 @@
         ]
       }
     ]
+  },
+  "built": {
+    "thermometer.elf": "a35c4b246b1d4d8885f7ee0fe67af0523a5c2bf95944a9d1ca681d635b146a3d",
+    "thermometer.hex": "0e57514df99ec5e2e6ce8775fd8fad35a46110797fdf4c696335464becff8025"
   }
 }

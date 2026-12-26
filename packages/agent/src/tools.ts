@@ -1132,12 +1132,13 @@ export const TOOLS: ToolDef[] = [
   tool(
     "first_project",
     "Start a beginner's first project with an Arduino, when they ask for one (\"help me make my first project\") or don't know where to begin: adds an example that came with Qixi and shows its guided steps in their window. blink: a light that blinks, the place to start; knob-servo: a knob turns a servo; knob-arm: a knob moves an arm. The person does the steps, not you; answer their questions as they go. Nothing is bought or downloaded.",
-    { example: z.enum(["blink", "knob-servo", "knob-arm"]).default("blink") },
-    async ({ example }, ctx) => {
-      const { designId, made } = await ctx.call("examples.add", { id: example });
+    { example: z.enum(["blink", "knob-servo", "knob-arm"]).default("blink"), another: z.boolean().default(false).describe("The person has an older copy and wants today's beside it. The old one stays as it is.") },
+    async ({ example, another }, ctx) => {
+      const { designId, made } = await ctx.call("examples.add", { id: example, ...(another ? { another } : {}) });
       await ctx.call("cell.open", { id: designId });
       await ctx.reload?.();
-      return `${made ? "Added" : "It was there already:"} ${designId}. "${GUIDES[example]?.title ?? example}": ${await playIn(ctx, GUIDE_ID, 0)} Its steps go on by themselves as the person does them.`;
+      const old = made ? undefined : (await ctx.call("examples.newer", {}).catch(() => ({ newer: undefined }))).newer;
+      return `${made ? "Added" : "It was there already:"} ${designId}. "${GUIDES[example]?.title ?? example}": ${await playIn(ctx, GUIDE_ID, 0)} Its steps go on by themselves as the person does them.${old ? ` ${old.text} Tell the person; if they want today's, call this again with another: true.` : ""}`;
     },
   ),
 

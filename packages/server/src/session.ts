@@ -122,7 +122,7 @@ import { FollowedChats, focusLine, placeKey, type Where, whereOf } from "./chat-
 import { appendExchange, type CellFilter, chatMatches, findChat, isChatId, LEGACY_CHAT_ID, listChats, newChatId, readAll, readChat, renameChat, summaryOf, trashChat } from "./chat-folder.ts";
 import { boardsHome, cellBoardOf, cellViewBoardOf, tracked } from "./cell-whiteboards.ts";
 import { type DesignRoots, type DesignSource, listDesigns, readDesignFile } from "./designs.ts";
-import { addExample, exampleOf, listExamples, shippedHash } from "./examples.ts";
+import { addExample, exampleNews, exampleOf, listExamples, shippedHash } from "./examples.ts";
 import { projectCopyHandlers } from "./project-copy/host.ts";
 import { type LibraryHit, SymbolLibraries } from "./library.ts";
 import { FootprintLibraries } from "./footprints.ts";
@@ -147,7 +147,7 @@ import { fetchedKicadDirs, modelRecordHandlers, recordForFile } from "./model-re
 import { openWhyOfFile, PlotSources } from "./plot-sources.ts";
 import { aboutHandlers } from "./about-session.ts";
 import { gitUserNameNow } from "./git-user.ts";
-import { designDir, insideDir as isInsideDir, isKb, itemDir, listFiles, makeSourceFolder, nameTaken, ownDesignDir, ownDesignsOf, placeOf, readProjectDir, scanWorkspace, setLinked, type WorkspaceDesign, writeProjectDir } from "./workspace.ts";
+import { designDir, insideDir as isInsideDir, isKb, itemDir, listFiles, makeSourceFolder, nameTaken, ownDesignDir, ownDesignsOf, placeOf, readProjectDir, scanWorkspace, setLinked, sourceFolders, type WorkspaceDesign, writeProjectDir } from "./workspace.ts";
 import { kbAbout, kbPointsHere } from "./kb.ts";
 import { openZhinuKb, resolveDesignDir } from "@zhinu/kb-zhinu";
 import { isInside, relKey, toKey, agentRulesText, cellIdFindings, testbenchFindings, modelNotReportedFindings, drawingsLeftBehindFindings, knowledgeKindFindings, cellIndex, findItemDir, formatCheck, jsonlFindings, listConflicts, listProjects, newItemPath, newLibraryItemPath, projectOfDir, recordWrite, resolveConflictInFile, writeNode } from "@zhinu/kb-host";
@@ -200,7 +200,7 @@ import { diagnosisHandlers } from "./diagnosis.ts";
 import { deviceOf, isAgentBrowser, SessionMapHost } from "./session-map.ts";
 import { DEFAULT_CONFIG, probeOpenAICompat } from "@zhinu/agent";
 import { boardsOf, parseVerdict, quickNetlist, VERIFY_SYSTEM, verifyCandidates, verifyPrompt } from "@zhinu/core";
-import { clampStep, GUIDE_ID, GUIDES, makeReal, REAL_ID, realText, NetlistCache, cellSymbolPins, DIGITAL_FILE, type CommandCall, notesForExport, notesSummary } from "@zhinu/core";
+import { clampStep, fnv1a64, GUIDE_ID, GUIDES, makeReal, REAL_ID, realText, NetlistCache, cellSymbolPins, DIGITAL_FILE, type CommandCall, notesForExport, notesSummary } from "@zhinu/core";
 import { editCellHeadless, writeDerivedFiles } from "./cell-edit.ts";
 import { type CellRowsTable, cellFolderName, type FeaturesState, kbRootOf, modelRecordLine, pageList, schematicRefs, withoutKbEnv } from "@zhinu/core";
 import { UndoRefused, undoNote, shortActor, type UndoReply, agentEditsDefault, agentEditsOf, CLAUDE_CODE_MODE_DEFAULT, isClaudeCodeMode } from "@zhinu/core";
@@ -2722,9 +2722,14 @@ export class Session {
     // `project` (D0364): the project each workspace design is in, by folder and title.
     "cells.list": () => {
       const ws = scanWorkspace(this.workspace);
-      const titles = new Map(this.workspace ? listProjects(this.workspace).map((p) => [p.folder, p.title]) : []);
-      return this.allDesigns(ws).map(({ id, label, dir }) => {
-        const copy = ws.find((w) => w.id === id)?.dir;
+      const projects = this.workspace ? listProjects(this.workspace) : [], titles = new Map(projects.map((p) => [p.folder, p.title]));
+      // A KiCad copy whose schematic wasn't changed yet has a folder too (its breadboard, its programs): Niulang finds it by that.
+      // Only the cells the scan has no schematic of are looked at, by the projects' own lists: no second walk (batch 49 item 2, review).
+      const has = new Set(ws.map((w) => w.id)), drawn = new Set(ws.map((w) => itemDir(w.dir))), all = this.allDesigns(ws);
+      const rest = all.some((d) => !has.has(d.id)) ? projects.flatMap((p) => p.items.map((i) => join(p.dir, i))).filter((d) => !drawn.has(d)) : [];
+      const made = this.workspace && rest.length ? sourceFolders(this.workspace, undefined, rest) : undefined;
+      return all.map(({ id, label, dir }) => {
+        const copy = ws.find((w) => w.id === id)?.dir ?? made?.get(id);
         const folders = [...new Set([dir, itemDir(dir), ...(copy ? [copy, itemDir(copy)] : [])].map((f) => normalize(f)))];
         const folder = this.workspace ? projectOfDir(this.workspace, copy ?? dir) : undefined;
         return { id, label, folders, ...(folder ? { project: { folder, title: titles.get(folder) ?? folder } } : {}) };
@@ -2859,6 +2864,15 @@ export class Session {
       const shipped = example && shippedHash(example);
       return example ? { example, ...(shipped ? { shipped } : {}) } : {};
     },
+    "examples.newer": async ({ cell }, client) => {
+      const kb = this.workspace;
+      const dir = !kb ? undefined : cell !== undefined ? ((c) => c && join(kb, c.dir))(cellIndex(kb).find((c) => c.id === cell)) : this.design && ((d) => d && itemDir(d))(designDir(kb, this.design.id));
+      const newer = kb && dir ? await exampleNews(kb, dir) : undefined;
+      // One person's settings serve every knowledge base they open: two may hold a cell of the same id.
+      if (newer) newer.key = `${fnv1a64(resolve(kb!))}/${newer.key}`;
+      if (!newer || (this.prefs.get(personOf(client.actor)).exampleNews?.[newer.key] ?? 0) >= newer.version) return {};
+      return { newer };
+    },
     // Make it real (D0540): what is done and what is next, judged from the cell's files each time.
     "real.get": async (_p, client) => {
       const d = this.design;
@@ -2869,14 +2883,14 @@ export class Session {
       const steps = makeReal(await realFacts({ env: this.drcEnv(), ...(this.workspace ? { kb: this.workspace } : {}), ...(wiring ? { wiring } : {}), ...(drc ? { drc } : {}) }));
       return { steps, text: realText(steps) };
     },
-    "examples.add": async ({ id }, client) => addExample(id, {
+    "examples.add": async ({ id, another }, client) => addExample(id, {
       kb: this.workspace, actor: client.actor,
       make: async (name, project, ref, build) => {
         const { designId } = await this.createDesign(name, client, build, { project, ref }, undefined, false);
         return { designId, dir: designDir(this.workspace!, designId)! };
       },
       told: (cells) => this.broadcast("kbChanged", { paths: cells.map((c) => `${c}/README.md`), items: { created: cells, removed: [] } }),
-    }),
+    }, another === true),
     "cell.export": async ({ force, symbolViews, row, notes }, client) => {
       const e = this.requireEngine(), d = this.design!;
       // A row of the cell's table (Qixi Q0007): KiCad 9.0.8 has no variants, so the row's unfitted parts are DNP
@@ -4363,7 +4377,7 @@ export class Session {
     }),
     ...this.arms.handlers,
     ...this.senseSources.handlers,
-    ...wiringHandlers({ changed: () => this.design && this.broadcast("wiring", { cell: this.design.id }), project: () => this.requireEngine().state, netlist: () => this.netlist(), kb: () => this.workspace, dir: () => (this.workspace && this.design ? designDir(this.workspace, this.design.id) : undefined) }),
+    ...wiringHandlers({ changed: () => this.design && this.broadcast("wiring", { cell: this.design.id }), project: () => this.requireEngine().state, netlist: () => this.netlist(), kb: () => this.workspace, dir: () => (this.workspace && this.design ? designDir(this.workspace, this.design.id) : undefined), make: () => void (this.workspace && this.design && this.folderFor(this.design)) }),
     ...simHandlers({
       engine: () => this.requireEngine(),
       ownersCall: () => this.ownersCall(),

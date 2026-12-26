@@ -15,8 +15,8 @@ import { VIEW_IDS } from "./windows.ts";
 export interface ExampleRow { id: string; title: string; text: string; cell?: string; kind?: "assembly" }
 
 /** Copies an example into the knowledge base (or finds it there), puts it in the person's Workspace in Zhinü. `cell`: Zhinü's id, `item`: Niulang's. */
-export async function addExample(client: Pick<NiulangClient, "call">, id: string): Promise<{ cell: string; item?: string; made: boolean }> {
-  const r = await client.call("examples.add", { id });
+export async function addExample(client: Pick<NiulangClient, "call">, id: string, another = false): Promise<{ cell: string; item?: string; made: boolean }> {
+  const r = await client.call("examples.add", { id, ...(another ? { another } : {}) });
   if (r.item) return { cell: "", item: r.item, made: r.made };
   // Read afresh: a list kept in Zhinü meanwhile isn't written over.
   const kept = (await client.call("prefs.get", {})).workspace, mine = kept?.zhinu ?? [];
@@ -34,7 +34,7 @@ export function exampleActions(list: readonly ExampleRow[] | undefined, typed: s
     .map((x) => ({ id: `__example__${x.id}`, label: x.title, title: `${x.text} ${x.cell ? "Opens it" : "Adds it to your knowledge base and opens it"} ${x.kind === "assembly" ? "in 3D" : "on a breadboard"}`, example: true, run: () => add(x.id) }));
 }
 
-export function useExamples(): { /** undefined: not read yet. */ list: ExampleRow[] | undefined; /** What went wrong, if anything. */ add(id: string): Promise<string | undefined> } {
+export function useExamples(): { /** undefined: not read yet. */ list: ExampleRow[] | undefined; /** What went wrong, if anything. `another`: today's, beside an older one. */ add(id: string, another?: boolean): Promise<string | undefined> } {
   const { client, items, fail, loadItems, open, slot } = useNiulang();
   const [list, setList] = useState<ExampleRow[]>();
   const now = useContext(NiulangSettingsCtx), settings = useRef(now);
@@ -42,9 +42,9 @@ export function useExamples(): { /** undefined: not read yet. */ list: ExampleRo
   const read = useCallback(() => client.call("examples.list", { app: "niulang" }).then((r) => setList(r.examples), () => setList([])), [client]);
   // Read again with the list of cells: one may have been added or deleted.
   useEffect(() => { void read(); }, [read, items]);
-  const add = useCallback(async (id: string) => {
+  const add = useCallback(async (id: string, another = false) => {
     try {
-      const { item } = await addExample(client, id);
+      const { item } = await addExample(client, id, another);
       void read();
       await loadItems();
       if (!item) throw new Error("it was added, but isn't in the list of cells yet");

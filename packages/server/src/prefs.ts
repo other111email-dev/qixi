@@ -129,6 +129,11 @@ export class PrefsStore {
     if (patch.companion !== undefined) clean.companion = checkCompanion(patch.companion, cur.companion);
     // Recently opened, per app (batch 16 item 12, D0361): each app in the patch replaces its list, others kept.
     if (patch.recent !== undefined) clean.recent = checkRecent(patch.recent, cur.recent);
+    if (patch.exampleNews !== undefined) {
+      const n = patch.exampleNews;
+      if (typeof n !== "object" || n === null || Object.entries(n).some(([k, v]) => !k || k.length > 300 || !Number.isInteger(v) || v < 1)) throw new Error("exampleNews is { <key>: <version> }");
+      clean.exampleNews = { ...cur.exampleNews, ...n };
+    }
     if (patch.workspace !== undefined) clean.workspace = checkWorkspaceCells(patch.workspace, cur.workspace);
     // The library window's sizes and inputs mode (batch 18, Zhinü D0382): a patch over what the person has.
     if (patch.library !== undefined) clean.library = checkLibraryPrefs(patch.library, cur.library);
