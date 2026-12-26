@@ -15,8 +15,11 @@ import { fromBase64, readFiles, toBase64 } from "./open-files.ts";
 
 /** The design whose board was asked for, and that load (so asking twice loads once). */
 let asked: { designId: string; done: Promise<void> } | undefined;
+/** The loads under way: a cell that gets a new id meanwhile (Qixi Q0084) is waited for by that one. */
+const loads = new Set<{ designId: string }>();
 onCellRenamed(({ from, to }) => {
   if (asked?.designId === from) asked = { ...asked, designId: to };
+  for (const l of loads) if (l.designId === from) l.designId = to;
   boardViewer.renamed(from, to);
 });
 
@@ -40,27 +43,38 @@ function reload(client: SessionClient, designId: string, reveal: boolean, force:
 }
 
 async function load(client: SessionClient, designId: string, reveal: boolean): Promise<void> {
+  const of = { designId };
+  loads.add(of);
+  try {
+    await loadFor(client, of, reveal);
+  } finally {
+    loads.delete(of);
+  }
+}
+
+/** `of.designId` is read again after each answer: it follows the cell's new id. */
+async function loadFor(client: SessionClient, of: { designId: string }, reveal: boolean): Promise<void> {
   // Without its zone fills first (batch-6 B: most of a big board), then the fills.
   let b = await client.call("layout.file", { fills: false }).catch(() => null);
   // Another design's board: the session is still switching to this one (a window opened on it while the
   // connection was on the last design). Ask again for a few seconds rather than say "No board yet" for good
   // (batch 17 item 7: seen when one e2e spec opened a design right after another spec's).
-  for (let i = 0; b && b.designId !== designId && i < 20 && asked?.designId === designId; i++) {
+  for (let i = 0; b && b.designId !== of.designId && i < 20 && asked?.designId === of.designId; i++) {
     await new Promise((r) => setTimeout(r, 250));
     b = await client.call("layout.file", { fills: false }).catch(() => null);
   }
-  if (!b || b.designId !== designId) {
-    if (asked?.designId === designId) asked = undefined; // e.g. the session was still switching: ask again next time
+  if (!b || b.designId !== of.designId) {
+    if (asked?.designId === of.designId) asked = undefined; // e.g. the session was still switching: ask again next time
     // The previous design's board must not stay up as if it were this one's.
-    if (boardViewer.get().designId && boardViewer.get().designId !== designId) boardViewer.closeBoard();
+    if (boardViewer.get().designId && boardViewer.get().designId !== of.designId) boardViewer.closeBoard();
     return;
   }
-  boardViewer.openBoard(b.board, { reveal, designId, from: b.from, ...(b.fillsLater ? { fillsLater: true } : {}) });
+  boardViewer.openBoard(b.board, { reveal, designId: of.designId, from: b.from, ...(b.fillsLater ? { fillsLater: true } : {}) });
   if (!b.fillsLater) return;
   const shown = boardViewer.get().board!;
   const f = await client.call("layout.fills", {}).catch(() => null);
   // Without them (the call failed) the board stays as it is, its pours not drawn.
-  if (designId === boardViewer.get().designId) boardViewer.addFills(shown, f && f.designId === designId ? f.zones : []);
+  if (of.designId === boardViewer.get().designId) boardViewer.addFills(shown, f && f.designId === of.designId ? f.zones : []);
 }
 
 /** STEP bytes for the 3D view, fetched only when 3D is shown. */

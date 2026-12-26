@@ -237,8 +237,8 @@ export function useCellState(app: AppState, slot: CellSlot) {
       const ref = selected;
       // A name from before (an old link's `my/<folder>`, a former folder): the session knows the cell it means (Qixi Q0084).
       const missing = () => { if (wanted.current === ref) { setOpening({ id: ref, state: "missing" }); if (slot.url) firstDrawn(); } };
-      void client.call("cell.find", { ref }).then(({ cell }) => {
-        if (!cell || cell.id === ref) return missing();
+      void client.call("cell.find", { ref }).then(({ cell, guess }) => {
+        if (!cell || cell.id === ref || guess) return missing(); // only by its folder's name: it may be another cell
         if (wanted.current !== ref) return;
         // In place of the old name in the address, so Back doesn't land on it again.
         if (slot.url) { const u = new URL(location.href); u.searchParams.set("item", cell.id); history.replaceState(null, "", u); }

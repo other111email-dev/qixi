@@ -853,14 +853,14 @@ export interface Methods extends SimMethods, CodeMethods, ArduinoMethods, TextEd
   "files.openInKicad": { params: { path: string }; result: { opened: string; with: "kicad" | "folder" } };
   /** Open a design for everyone in the session. */
   /** Open a design on this connection (D0189); on one that follows a window, in that window (it and its followers switch). */
-  "cell.open": { params: { id: string }; result: { designId: string; /** `id` was an old link, found by its folder's name only. */ guess?: true } };
+  "cell.open": { params: { id: string }; result: { designId: string; /** `id` was an old link, found by its folder's name only. */ guess?: true; /** As the event `saveProblem`: what to know about saving it. */ saveProblem?: string } };
   /** zhinu/v3: `project` is lean (no `SheetDoc.kicad`, D0204); `lean` says so. */
   /**
    * `shareLibSymbols`: the sheets' library symbols come once, in `libSymbols` (batch-6 B), and the project's sheets
    * have only those that differ from it: `unshareLibSymbols(project, libSymbols)` makes it whole. Patches in `txn`
    * are for the whole project, as always.
    */
-  "state.get": { params: { shareLibSymbols?: boolean }; result: { designId: string; project: Project; seq: number; lean?: boolean; libSymbols?: SharedLibSymbols } | null };
+  "state.get": { params: { shareLibSymbols?: boolean }; result: { designId: string; /** As the event `saveProblem`. */ saveProblem?: string; project: Project; seq: number; lean?: boolean; libSymbols?: SharedLibSymbols } | null };
   /** KiCad source text of a sheet file, for the under-the-hood explorer. */
   "source.get": { params: { file: string }; result: { text: string } };
   dispatch: { params: { commands: CommandCall | CommandCall[]; why?: string }; result: Pick<DispatchResult, "created"> & { seq: number } };

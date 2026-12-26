@@ -9,7 +9,7 @@
  * Screenshots go to $W_SHOTS when set.
  * Run: cd tests/e2e && ZHINU_E2E_PORT=5620 npx playwright test b30-w-workspace.spec.ts --workers=1
  */
-import { byCell } from "./cell-id.ts";
+import { byCell, cellIdRe } from "./cell-id.ts";
 import { expect, type Page, test } from "@playwright/test";
 import { type Actor, connectSession } from "@zhinu/core";
 
@@ -77,7 +77,7 @@ test("e4: a closed cell expands from the knowledge base: Schematic with its page
   // Views only since batch 34 w1 (Q0029): no Whiteboards row.
   await expect(under(page, "reused_sheet").getByRole("treeitem", { name: /^Whiteboards/ })).toHaveCount(0);
   // The window's cell didn't change, and nothing was opened.
-  await expect(page.locator(".app")).toHaveAttribute("data-design", "fixture/rc_filter");
+  await expect(page.locator(".app")).toHaveAttribute("data-design", cellIdRe("fixture/rc_filter"));
   await expect(page.locator('.schematic:is([data-cell="fixture/reused_sheet"], [data-cell="reused_sheet"])')).toHaveCount(0);
   expect(sent.opens).toBe(before);
   // No marker says which window shows which cell.
@@ -104,7 +104,7 @@ test("e4: unfolding twenty cells loads no design", async ({ page }) => {
   await expect(tree(page).getByRole("treeitem", { name: /^Loading/ })).toHaveCount(0, { timeout: 30_000 });
   await page.waitForTimeout(500);
   expect(sent.opens).toBe(before);
-  await expect(page.locator(".app")).toHaveAttribute("data-design", "fixture/rc_filter");
+  await expect(page.locator(".app")).toHaveAttribute("data-design", cellIdRe("fixture/rc_filter"));
 });
 
 test("e5: Find a cell… shows Workspace, Recent, All and Actions with nothing typed; the window pill's All opens there", async ({ page }) => {
@@ -140,11 +140,11 @@ test("e6: adding a cell from Find a cell… only adds it; its Schematic row open
   await find.click();
   await find.pressSequentially("buses");
   await page.locator(`${LIST} :is([data-value="fixture/buses"], [data-value="buses"])`).click();
-  await expect.poll(workspace).toContain("fixture/buses");
+  await expect.poll(async () => (await workspace()).some((x) => cellIdRe("fixture/buses").test(x))).toBe(true);
   const added = cellItem(page, "buses");
   await expect(added).toBeVisible();
   await page.waitForTimeout(500);
-  await expect(page.locator(".app")).toHaveAttribute("data-design", "fixture/rc_filter");
+  await expect(page.locator(".app")).toHaveAttribute("data-design", cellIdRe("fixture/rc_filter"));
   await expect(page.locator('.schematic:is([data-cell="fixture/buses"], [data-cell="buses"])')).toHaveCount(0);
   if (SHOTS) await page.screenshot({ path: `${SHOTS}/e6-zhinu-added-not-opened.png` });
   // Its Schematic row opens it.
@@ -165,6 +165,6 @@ test("e6: adding a cell from Find a cell… only adds it; its Schematic row open
   made.push(`projects/w-new-${tag}`);
   await expect(cellItem(page, `W new ${tag}`)).toBeVisible({ timeout: 15_000 });
   await page.waitForTimeout(500);
-  await expect(page.locator(".app")).toHaveAttribute("data-design", "fixture/rc_filter");
+  await expect(page.locator(".app")).toHaveAttribute("data-design", cellIdRe("fixture/rc_filter"));
   await expect(page.locator(`.schematic[data-cell="w-new-${tag}"]`)).toHaveCount(0);
 });

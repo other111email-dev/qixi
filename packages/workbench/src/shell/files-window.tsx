@@ -7,7 +7,9 @@
  * Before, Workspace (then "Items") and Files were two dock panels in one window: closing the window and pressing Files
  * brought back only Files. Now they are one dock panel (`FILES_PANEL`), so the button always opens both, they can't be
  * dragged apart, and Pop out / Maximise / Close act on both. The two tabs are drawn in the window's own bar by
- * `WindowTab` (as the chat's ☰ is, D0446); the window opens on the tab last used (remembered per app).
+ * `WindowTab` (as the chat's ☰ is, D0446); a page starts on the Workspace, and
+ * keeps the tab last used while it is open (batch 50, Ben: "Can you have files sidetab default to display workspace
+ * instead of files?").
  */
 import { closePanel } from "./before-close.ts";
 import type { IDockviewPanelHeaderProps } from "dockview-react";
@@ -20,9 +22,7 @@ export type FilesTab = "workspace" | "files";
 const NAMES: Record<FilesTab, string> = { workspace: "Workspace", files: "Files" };
 
 let app = "qixi";
-let tab: FilesTab = "files";
-/** Shown for now and not remembered: `tab` is what the person chose. */
-let shown: FilesTab | undefined;
+let tab: FilesTab = "workspace";
 let readFor: string | undefined;
 const fns = new Set<() => void>();
 const keyOf = () => `${app}.filesTab`;
@@ -31,52 +31,38 @@ function read(): void {
   if (readFor === app) return;
   readFor = app;
   try {
-    const t = localStorage.getItem(keyOf());
+    const t = sessionStorage.getItem(keyOf());
     if (t === "workspace" || t === "files") tab = t;
   } catch {
-    /* no storage (a private window): Files */
+    /* no storage: the Workspace */
   }
 }
 
 /** Which tab the Files window shows; set by its tabs, by "Show in Files" (files) and by asking for the workspace. */
 export const filesWindow = {
-  /** The app whose last-used tab is remembered (setUpWindows calls it). */
+  /** The app whose tab is kept, also when the page loads itself again (setUpWindows calls it). */
   app(name: string): void {
     if (name === app) return;
     app = name;
     readFor = undefined;
+    tab = "workspace";
     read();
     for (const f of fns) f();
   },
   get(): FilesTab {
     read();
-    return shown ?? tab;
+    return tab;
   },
   set(t: FilesTab): void {
     read();
-    if (t === tab && !shown) return;
-    shown = undefined;
+    if (t === tab) return;
     tab = t;
     try {
-      localStorage.setItem(keyOf(), t);
+      sessionStorage.setItem(keyOf(), t);
     } catch {
       /* not remembered */
     }
     for (const f of fns) f();
-  },
-  /** Show a tab without remembering it; undefined: back to the person's own. A tab they pick ends it. */
-  show(t: FilesTab | undefined): void {
-    if (t === shown) return;
-    shown = t;
-    for (const f of fns) f();
-  },
-  /** This browser has a last-used tab for the app; without one an app may choose what it starts on. */
-  remembered(): boolean {
-    try {
-      return localStorage.getItem(keyOf()) !== null;
-    } catch {
-      return false;
-    }
   },
   subscribe(f: () => void): () => void {
     fns.add(f);

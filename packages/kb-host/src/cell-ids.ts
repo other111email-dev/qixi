@@ -9,7 +9,7 @@
  *    through it. `cellOfOldLink` also tries the folder's name, for opening an old link, and nothing else.
  */
 import { basename } from "node:path";
-import { cellIndex, type CellEntry, findCellByRef } from "./cell-index.ts";
+import { cellIndex, type CellEntry } from "./cell-index.ts";
 
 /** Every cell's id by its folder, worked out once per index (`cellIndex` gives the same one while nothing changed). */
 const idsOf = new WeakMap<readonly CellEntry[], Map<string, string>>();
@@ -70,19 +70,17 @@ export function resolveCell(kb: string, ref: string, index = cellIndex(kb)): Cel
 }
 
 /**
- * The cell an old link opens: as `resolveCell`, else by the folder's name in an old name or path (`my/<folder>`,
- * `projects/<old project>/<folder>`), when exactly one cell fits. A guess (`guess: true`), so only for opening
+ * The cell an old link opens: as `resolveCell`, else by the folder's name in `my/<folder>`, when exactly one
+ * cell fits. A path isn't guessed: `projects/<project>/<cell>` is today's id of a cell whose id two carry. A guess (`guess: true`), so only for opening
  * something from outside, or reading what an old name says: never for where a thing is written, for an open window's
  * cell or for a stored list. A bare word is an id, and an id is never guessed.
  */
 export function cellOfOldLink(kb: string, ref: string, index = cellIndex(kb)): (CellEntry & { guess?: true }) | undefined {
   const known = resolveCell(kb, ref, index);
   if (known) return known;
-  let c: CellEntry | undefined;
-  if (ref.startsWith("my/")) {
-    const folder = ref.slice(3).replace(/\/+$/, "");
-    c = only(index.filter((e) => e.folder === folder)) ?? (index.some((e) => e.folder === folder) ? undefined : only(index.filter((e) => (e.formerPaths ?? []).some((f) => basename(f) === folder))));
-  } else if (/^(projects|products)\//.test(ref)) c = findCellByRef(kb, ref, index);
+  if (!ref.startsWith("my/")) return undefined;
+  const folder = ref.slice(3).replace(/\/+$/, "");
+  const c = only(index.filter((e) => e.folder === folder)) ?? (index.some((e) => e.folder === folder) ? undefined : only(index.filter((e) => (e.formerPaths ?? []).some((f) => basename(f) === folder))));
   return c && { ...c, guess: true };
 }
 

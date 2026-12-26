@@ -144,7 +144,7 @@ test("new design: place a part (A), paste a copy, put a no-connect flag (Q), exp
   await pickDesign(page, "__add__"); // the Add a cell form, New (d9, D0471)
   await page.getByLabel("Cell name").fill("E2E board");
   await page.getByLabel("Cell name").press("Enter");
-  await expect(page).toHaveURL(/design=my%2Fe2e-board/);
+  await expect(page).toHaveURL(/[?&]design=e2e-board(?:&|$)/);
   const c = await session();
   const canvas = page.locator("canvas.viewer").first();
   await canvas.click({ position: { x: 20, y: 20 } });

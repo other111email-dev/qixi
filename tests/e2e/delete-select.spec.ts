@@ -175,6 +175,7 @@ test("the explorer deletes a design's exports to the trash, and the Trash dialog
   const r1 = await part(c, "R1");
   await c.call("dispatch", { commands: { type: "symbol.setField", args: { uuid: r1.uuid, name: "Value", value: "4k7" } } as never });
   await c.call("kb.check", {});
+  await page.locator('[data-files-tab="files"]').click();
   // rc_filter's own exports: with the knowledge base the only root (D0448), other designs' folders (and their exports) show too.
   const design = page.locator(".explorer div:has(> .tree-dir.tree-revealed)").first();
   const dir = design.locator(".tree-dir", { hasText: /^▸ exports$|^▾ exports$/ }).first();

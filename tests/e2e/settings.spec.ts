@@ -110,6 +110,7 @@ test("core only: an add-on's files show as kept while it is off", async ({ page 
     await open(page);
     const files = page.getByRole("button", { name: "Show files" });
     if ((await files.getAttribute("aria-pressed")) !== "true") await files.click();
+    await page.locator('[data-files-tab="files"]').click();
     const product = page.locator('.tree-group[data-root="product"]');
     for (const name of ["production", "units", "E2E-OFF-1"]) {
       const folder = product.locator(".tree-dir", { hasText: new RegExp(`^. ${name}$`) }).first();

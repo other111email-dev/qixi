@@ -29,6 +29,7 @@ async function openDesign(page: Page, id: string) {
   await page.goto(`/?design=${id}`);
   await expect(page.locator(".conn-live")).toBeVisible();
   await expect(page.locator(`.app${byCell("data-design", id)}`)).toBeVisible({ timeout: 15_000 });
+  await page.locator('[data-files-tab="files"]').click(); // a page starts on the Workspace
   return c;
 }
 /** An edit saved, so the design has its folder in the workspace (an untouched import has none yet). */

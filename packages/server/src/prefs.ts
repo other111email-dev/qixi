@@ -38,7 +38,10 @@ export class PrefsStore {
     const now: Record<string, Prefs> = {};
     let changed = false, idNow: ((id: string) => string) | undefined;
     for (const [person, p] of Object.entries(this.all)) {
-      if (!p || typeof p !== "object") return; // not a settings file we know: left alone
+      if (!p || typeof p !== "object") {
+        now[person] = p; // damaged by hand: that one stays as it is, the others go on
+        continue;
+      }
       try {
         now[person] = migratePrefs(p, (id) => (idNow ??= this.names())(id));
       } catch {
@@ -123,7 +126,7 @@ export class PrefsStore {
     const next = { ...this.all };
     let changed = false;
     for (const [person, p] of Object.entries(this.all)) {
-      if (!who(person) || (!p.recent && !p.workspace)) continue;
+      if (!who(person) || !p || (!p.recent && !p.workspace)) continue;
       const { recent: _r, workspace: _w, ...rest } = p;
       next[person] = rest;
       changed = true;

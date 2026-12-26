@@ -111,10 +111,14 @@ export function useDesignSource(initialId: string, opts: SourceOptions = {}): De
   const [designs, setDesigns] = useState<DesignEntry[]>([]);
   /** The design this page wants shown (from its URL, its own choice, or the session switching). */
   const wanted = useRef<string | undefined>(initialId || undefined);
+  /** An old link opened this cell only by its folder's name: said, since it may not be the one that was meant. */
+  const guessed = useRef<{ id: string; text: string }>(undefined);
   /** The cell this page is on has another id (Qixi Q0084): the same cell goes on, nothing is opened again. */
   const renamed = (c: SessionClient, from: string, to: string, guess?: boolean) => {
     if (from === to) return;
     cellRenamed(from, to, guess);
+    guessed.current = guess ? { id: to, text: `"${from}" is an old name: opened ${to}, whose folder is called that` } : undefined;
+    if (guessed.current && projectRef.current) setStatus(guessed.current.text);
     if (wanted.current === from) wanted.current = to;
     if (c.hello.designId === from) c.hello.designId = to;
     if (asked.current.designId === from) asked.current = { ...asked.current, designId: to };
@@ -286,8 +290,8 @@ export function useDesignSource(initialId: string, opts: SourceOptions = {}): De
       if (stale()) return;
       setDesigns(list);
       // No "Live: <design>" text any more (D0438): the design picker on the left says which design is open. The status
-      // slot is for what needs saying (errors, offline, on this device).
-      setStatus("");
+      // slot is for what needs saying (errors, offline, on this device, changes that aren't saved).
+      setStatus(st.saveProblem ?? (guessed.current?.id === st.designId ? guessed.current.text : ""));
     };
     const offs = [
       // A cell made or removed without opening it (Add a cell… only adds it to the Workspace, batch 30 e6; an agent, the

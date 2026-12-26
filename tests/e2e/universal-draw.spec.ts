@@ -4,7 +4,7 @@
  * is kept once with both places as anchors (Qixi Q0030, batch 35 t9; it was one piece per place),
  * and Show the chat attaches it as one mark with both places in order. Also a PDF-free window (the chat) takes ink.
  */
-import { byCell, cellIdRe } from "./cell-id.ts";
+import { cellIdNow, expectCell } from "./cell-id.ts";
 import { join } from "node:path";
 import { expect, type Page, test } from "@playwright/test";
 import { connectSession, findSymbols, type Overlay, type Project, type SessionClient, symbolBox } from "@zhinu/core";
@@ -46,7 +46,7 @@ test.afterEach(async () => {
 async function open(page: Page, design: string) {
   await page.goto(`/?design=${encodeURIComponent(design)}`);
   await expect(page.locator(".conn-live")).toBeVisible();
-  await expect(page.locator(`.app${byCell("data-design", design)}`)).toBeVisible({ timeout: 15_000 });
+  await expectCell(page, design);
   await expect(page.locator("canvas.viewer").first()).toHaveAttribute("data-view", /scale/);
 }
 
@@ -70,7 +70,7 @@ test("the top bar's Draw and its hotkey turn draw mode on and off from any windo
   await expect(bar).toHaveCount(0);
 
   // The hotkey (Ctrl+Alt+P by default), with the focus in another window (the files list); Esc leaves.
-  await page.locator(".explorer, [aria-label='Show files']").first().click();
+  await page.locator('[data-files-tab="files"]').click();
   await page.keyboard.press("Control+Alt+p");
   await expect(bar).toBeVisible();
   await page.keyboard.press("Escape");
@@ -101,7 +101,7 @@ test("one stroke across the schematic and the board: kept once with both places,
   const c = await session();
   acrossBefore = (await acrossOf(c)).map((a) => a.id);
   await open(page, BOARD_CELL);
-  await expect.poll(async () => (await c.call("state.get", {}))?.designId, { timeout: 15_000 }).toMatch(cellIdRe(BOARD_CELL));
+  await expect.poll(async () => (await c.call("state.get", {}))?.designId, { timeout: 15_000 }).toBe(await cellIdNow(BOARD_CELL));
   await c.call("dispatch", { commands: { type: "overlay.clear", args: { kind: "ink" } } as never });
   await clearAcross(c);
   await page.evaluate(() => Object.keys(localStorage).filter((k) => k.startsWith("zhinu.ink.shown.")).forEach((k) => localStorage.removeItem(k)));
@@ -207,6 +207,7 @@ test("ink on a datasheet page stays on its words and is described by them", asyn
   await page.addInitScript((dir) => localStorage.setItem("zhinu-folders", JSON.stringify([dir])), join(import.meta.dirname, "../../fixtures/workbench"));
   await open(page, "fixture/rc_filter");
   await c.call("dispatch", { commands: { type: "overlay.clear", args: { kind: "ink" } } as never });
+  await page.locator('[data-files-tab="files"]').click();
   await page.locator(".explorer .tree-file", { hasText: "sample-datasheet.pdf" }).click();
   const pdf = page.locator(".pdf-panel");
   await expect(pdf).toHaveAttribute("data-pages", "2", { timeout: 20_000 });

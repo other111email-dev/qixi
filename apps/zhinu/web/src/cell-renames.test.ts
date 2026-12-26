@@ -18,6 +18,9 @@ it("the first save of a KiCad file is no change of cell: Draw's text, its Undo a
   expect(sameCell("demo/ecc83", "ecc83")).toBe(true);
   expect(sameCell("ecc83", "amp")).toBe(false);
   expect(sameCell("ecc83", "demo/ecc83")).toBe(false);
+  // Opened only by its folder's name: maybe another cell, so nothing typed for the first goes to it.
+  cellRenamed("my/leg", "other-leg", true);
+  expect(sameCell("my/leg", "other-leg")).toBe(false);
 });
 it("a cell's marks, and the trail that led to it, go on under its new id", async () => {
   const { findPills } = await import("./find-pills.ts"), { nav } = await import("./system-nav.ts");

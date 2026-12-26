@@ -4,7 +4,7 @@
  * toolbar (d16), and the Workspace's cells sorted by last used with × (d4). N4's page rows in the Workspace left with
  * Q0029 (batch 34): pages are in the cell pill's list.
  */
-import { byCell } from "./cell-id.ts";
+import { byCell, cellIdNow, cellIdRe, expectCell } from "./cell-id.ts";
 import { existsSync } from "node:fs";
 import { expect, type Page, test } from "@playwright/test";
 import { type Actor, connectSession } from "@zhinu/core";
@@ -15,8 +15,8 @@ import { restoreWorkspaceAfter } from "./zhinu-workspace.ts";
 async function open(page: Page, design: string) {
   await page.goto(`/?design=${encodeURIComponent(design)}`);
   await expect(page.locator(".conn-live")).toBeVisible({ timeout: 30_000 });
-  await expect(page.locator(`.app${byCell("data-design", design)}`)).toBeVisible({ timeout: 30_000 });
-  await expect(page.locator(`.schematic${byCell("data-cell", design)} canvas.viewer`).first()).toHaveAttribute("data-view", /scale/, { timeout: 30_000 });
+  await expectCell(page, design, 30_000);
+  await expect(page.locator(`.schematic${byCell("data-cell", await cellIdNow(design))} canvas.viewer`).first()).toHaveAttribute("data-view", /scale/, { timeout: 30_000 });
 }
 const rowOf = (page: Page, cell: string) => page.locator(`.win-row[data-kind="schematic"]${byCell("data-cell", cell)}`);
 const list = (page: Page) => page.locator('[role="listbox"][aria-label="Cells and pages"]');
@@ -186,7 +186,7 @@ test("review 5, 12: closing the pill's search gives the focus back to the pill; 
   await cellPill.click();
   await expect(field).toBeFocused();
   await page.keyboard.type("rc filt");
-  await expect(list(page).locator('[role="option"][aria-selected="true"]')).toHaveAttribute("data-value", "fixture/rc_filter");
+  await expect(list(page).locator('[role="option"][aria-selected="true"]')).toHaveAttribute("data-value", cellIdRe("fixture/rc_filter"));
   await page.keyboard.press("Enter");
   await expect(list(page)).toHaveCount(0);
   await expect(row.locator(".win-cell")).toBeFocused();
@@ -229,7 +229,7 @@ test("review 6, 2 (batch 27 e3): Find a cell lists on a click and ignores ↓ En
   await page.keyboard.press("ArrowDown");
   await page.keyboard.press("Enter");
   await page.waitForTimeout(800);
-  await expect(page.locator(".app")).toHaveAttribute("data-design", "fixture/label_on_wire");
+  await expect(page.locator(".app")).toHaveAttribute("data-design", cellIdRe("fixture/label_on_wire"));
   await expect(page.locator('.schematic:is([data-cell="fixture/rc_filter"], [data-cell="rc_filter"])')).toHaveCount(rcWindows);
   // The ×, reached by keyboard: Enter takes rc_filter off the Workspace and doesn't open it.
   const other = page.locator(".items .items-row.top", { hasText: "rc_filter" });
@@ -241,6 +241,6 @@ test("review 6, 2 (batch 27 e3): Find a cell lists on a click and ignores ↓ En
   await page.keyboard.press("Enter");
   await expect(page.locator(".items .items-row.top", { hasText: "rc_filter" })).toHaveCount(0);
   await page.waitForTimeout(800);
-  await expect(page.locator(".app")).toHaveAttribute("data-design", "fixture/label_on_wire");
+  await expect(page.locator(".app")).toHaveAttribute("data-design", cellIdRe("fixture/label_on_wire"));
   await expect(page.locator('.schematic:is([data-cell="fixture/rc_filter"], [data-cell="rc_filter"])')).toHaveCount(rcWindows);
 });

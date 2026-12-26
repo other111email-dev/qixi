@@ -24,8 +24,8 @@ export function cellRenamed(from: string, to: string, guess?: boolean): void {
   last = { from, to, ...(guess ? { guess } : {}) };
   for (const f of told) f(last);
 }
-/** Whether going from `was` to `now` is the same cell under its new id, not another cell opened. */
-export const sameCell = (was: string | undefined, now: string | undefined): boolean => was === now || (last !== undefined && last.from === was && last.to === now);
+/** Whether going from `was` to `now` is the same cell under its new id, not another cell opened. A guess isn't sure to be: nothing is carried over. */
+export const sameCell = (was: string | undefined, now: string | undefined): boolean => was === now || (last !== undefined && !last.guess && last.from === was && last.to === now);
 
 /**
  * A number that changes when another cell is opened and stays when the same cell goes on under its new id: what a window

@@ -72,6 +72,88 @@ it("a folder taken away outside Qixi: the other cell of its name stays as it is,
   expect(text("projects/q/arm")).toBe(other);
 });
 
+const cellWith = (dir: string, id: string) => {
+  mkdirSync(at(dir), { recursive: true });
+  writeFileSync(at(`${dir}/README.md`), cellReadmeText({ id, kind: "cell", schemaVersion: 3, title: id }, `# ${id}\n`));
+};
+
+it("a deleted cell's path opens no other cell of that folder's name", async () => {
+  const c = await twins("shin");
+  await c.call("cell.create", { name: "elsewhere-1" });
+  rmSync(at("projects/p/shin"), { recursive: true });
+  await expect(c.call("cell.open", { id: "projects/p/shin" })).rejects.toThrow(/No (design|cell)/);
+  expect(await c.call("cell.find", { ref: "projects/p/shin" })).toEqual({});
+  expect((await c.call("cell.open", { id: "shin" })).designId).toBe("shin");
+});
+
+it("an open cell follows its folder by the id its README says: moved by hand, its project renamed", async () => {
+  const c = await connect(), said: unknown[] = [];
+  c.on("saveProblem", (e) => said.push(e.text));
+  const { designId } = await c.call("cell.create", { name: "boom", project: "p" } as never);
+  expect(designId).toBe("boom");
+  renameSync(at("projects/p/boom"), at("projects/q/boom-2"));
+  await label(c, "MOVED");
+  await until(() => has("projects/q/boom-2", "MOVED"));
+  const second = await connect();
+  await second.call("cell.open", { id: "boom" });
+  await label(second, "SECOND");
+  await until(() => has("projects/q/boom-2", "SECOND"));
+  await c.call("cell.create", { name: "hoist", project: "yard" } as never);
+  renameSync(at("projects/yard"), at("projects/yard-2"));
+  await label(c, "YARD");
+  await until(() => has("projects/yard-2/hoist", "YARD"));
+  expect(existsSync(at("projects/yard"))).toBe(false);
+  expect(existsSync(at("projects/p/boom"))).toBe(false);
+  expect(said).toEqual([]);
+});
+
+it("two cells whose folders were swapped each go on in their own", async () => {
+  const a = await connect(), b = await connect();
+  await a.call("cell.create", { name: "one", project: "s1" } as never);
+  await b.call("cell.create", { name: "two", project: "s1" } as never);
+  renameSync(at("projects/s1/one"), at("aside-2"));
+  renameSync(at("projects/s1/two"), at("projects/s1/one"));
+  renameSync(at("aside-2"), at("projects/s1/two"));
+  await label(a, "OF_ONE");
+  await label(b, "OF_TWO");
+  await until(() => has("projects/s1/two", "OF_ONE") && has("projects/s1/one", "OF_TWO"));
+  expect(text("projects/s1/two")).not.toContain("OF_TWO");
+});
+
+it("an id that a second cell carried isn't followed into that cell", async () => {
+  const c = await connect();
+  await c.call("cell.create", { name: "jib", project: "p" } as never);
+  cpSync(at("projects/p/jib"), at("projects/q/jib"), { recursive: true });
+  await c.call("cell.open", { id: "projects/p/jib" }); // seen: two carry the id
+  const other = text("projects/q/jib");
+  rmSync(at("projects/p/jib"), { recursive: true });
+  await label(c, "NOT_THERE");
+  await until(() => existsSync(at("_kb/local/unsaved/projects/p")) && readdirSync(at("_kb/local/unsaved/projects/p")).some((f) => f.startsWith("jib-")));
+  // Another window that opens the id gets that cell, not the copy whose folder is gone.
+  const d = await connect();
+  expect((await d.call("cell.open", { id: "jib" })).designId).toBe("jib");
+  await label(d, "THERE");
+  await until(() => has("projects/q/jib", "THERE"));
+  expect(text("projects/q/jib")).not.toContain("NOT_THERE");
+  expect(other).not.toContain("NOT_THERE");
+});
+
+it("changes kept while a folder was gone are said when the cell is opened again", async () => {
+  const c = await connect();
+  await c.call("cell.create", { name: "winch", project: "p" } as never);
+  renameSync(at("projects/p/winch"), at("aside-3"));
+  await label(c, "KEPT_APART");
+  await until(() => existsSync(at("_kb/local/unsaved/projects/p")) && readdirSync(at("_kb/local/unsaved/projects/p")).some((f) => f.startsWith("winch-")));
+  expect((await c.call("state.get", {}))!.saveProblem).toMatch(/is gone.*while this cell is open/);
+  await c.call("cell.create", { name: "elsewhere-3" });
+  renameSync(at("aside-3"), at("projects/p/winch"));
+  const r = await c.call("cell.open", { id: "winch" });
+  expect(r.saveProblem).toMatch(/aren't in this cell.*_kb\/local\/unsaved\/projects\/p\/winch-/);
+  expect((await c.call("state.get", {}))!.saveProblem).toBe(r.saveProblem);
+  for (const f of readdirSync(at("_kb/local/unsaved/projects/p")).filter((x) => x.startsWith("winch-"))) rmSync(at(`_kb/local/unsaved/projects/p/${f}`), { recursive: true });
+  expect((await c.call("state.get", {}))!.saveProblem).toBeUndefined();
+});
+
 it("Qixi's own move takes the open cell along, and a cell without a README gets its id written down", async () => {
   const c = await twins("leg"), other = text("projects/q/leg");
   await c.call("cell.move", { cell: "projects/p/leg", project: "r" });
@@ -122,10 +204,7 @@ it("a step's mark on a KiCad file's part is found by the file's old name once th
 });
 
 it("a table row, a move and a kept thing aren't written by a folder's name", async () => {
-  for (const [name, id] of [["mount", "crane-mount"]] as const) {
-    mkdirSync(at(`projects/crane/${name}`), { recursive: true });
-    writeFileSync(at(`projects/crane/${name}/README.md`), cellReadmeText({ id, kind: "cell", schemaVersion: 3, title: name }, `# ${name}\n`));
-  }
+  cellWith("projects/crane/mount", "crane-mount");
   const c = await connect(), before = readdirSync(at("projects/crane/mount"));
   for (const ref of ["mount", "my/mount"]) {
     await expect(c.call("cell.setRow", { cell: ref, row: { row: "a" } } as never)).rejects.toThrow(/"crane-mount"/);

@@ -8,7 +8,7 @@
  * edge marker appears and its Go to is what moves the view. Find still goes. Another sheet: the window stays, a line
  * says where, Go to opens it.
  */
-import { byCell } from "./cell-id.ts";
+import { expectCell } from "./cell-id.ts";
 import { existsSync } from "node:fs";
 import { expect, type Locator, type Page, test } from "@playwright/test";
 import { TOOLS, type ToolContext } from "@zhinu/agent";
@@ -34,7 +34,7 @@ const viewOf = async (el: Locator) => JSON.parse((await el.getAttribute("data-vi
 async function open(page: Page, design: string) {
   await page.goto(`/?design=${encodeURIComponent(design)}`);
   await expect(page.locator(".conn-live")).toBeVisible({ timeout: 60_000 });
-  await expect(page.locator(`.app${byCell("data-design", design)}`)).toBeVisible({ timeout: 30_000 });
+  await expectCell(page, design, 30_000);
   const canvas = page.locator(".schematic canvas.viewer").first();
   await expect(canvas).toHaveAttribute("data-view", /scale/);
   await canvas.click({ position: { x: 5, y: 5 } }); // the schematic is in front, used last

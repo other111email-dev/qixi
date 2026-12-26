@@ -87,4 +87,34 @@ describe("withFills (batch-6 B)", () => {
     const none = liteBoardJson({ board, from: "kicad", files: ["a.kicad_pcb"] });
     expect(withFills(none, "[]")).toBe(none);
   });
+
+  it("a KiCad file that becomes a cell at its first save keeps its board, by its new id and by its old one (Qixi Q0084)", async () => {
+    // The board asked for before the save, only after it, and still being imported at the save.
+    for (const [name, when] of [["kept", "before"], ["later", "after"], ["under-way", "during"]] as const) {
+      mkdirSync(join(fixtures, name));
+      copyFileSync(join(REPO, "fixtures/kicad/rc_filter/rc_filter.kicad_sch"), join(fixtures, `${name}/${name}.kicad_sch`));
+      // Bytes of its own: not in the cache yet.
+      writeFileSync(join(fixtures, `${name}/${name}.kicad_pcb`), `${readFileSync(join(REPO, "fixtures/board/tiny/tiny.kicad_pcb"), "utf8")}${"\n".repeat(name.length)}`);
+      const { c, close } = await session();
+      try {
+        await c.call("cell.open", { id: `fixture/${name}` });
+        if (when === "before") expect(await c.call("layout.file", { fills: false })).toMatchObject({ designId: `fixture/${name}` });
+        const { project } = (await c.call("state.get", {}))!, symbol = project.sheets[project.rootFile]!.symbols[0]!;
+        await c.call("dispatch", { commands: { type: "symbol.move", args: { uuid: symbol.uuid, at: { x: symbol.at.x + 2.54, y: symbol.at.y } } } as never });
+        const asked = when === "during" ? c.call("layout.file", { fills: false }) : undefined;
+        await expect.poll(async () => (await c.call("state.get", {}))?.designId, { timeout: 10_000 }).toBe(name);
+        expect((await asked)?.board.footprints.length ?? 1).toBeGreaterThan(0);
+        for (const id of [name, `fixture/${name}`]) {
+          await c.call("cell.open", { id });
+          const lite = (await c.call("layout.file", { fills: false }))!;
+          expect({ when, id, designId: lite.designId, from: lite.from }).toEqual({ when, id, designId: name, from: "kicad" });
+          expect(lite.board.footprints.map((f) => f.refdes)).toContain("TP1");
+          expect((await c.call("layout.file", {}))!.designId).toBe(name);
+          expect((await c.call("layout.fills", {}))!.designId).toBe(name);
+        }
+      } finally {
+        close();
+      }
+    }
+  });
 });

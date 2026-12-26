@@ -158,7 +158,7 @@ import { gitUserNameNow } from "./git-user.ts";
 import { cellViewDir, writeCellMeta, designDir, insideDir as isInsideDir, isKb, itemDir, listFiles, makeSourceFolder, nameTaken, ownDesignDir, ownDesignsOf, placeOf, readProjectDir, scanWorkspace, setLinked, sourceFolders, type WorkspaceDesign, writeProjectDir } from "./workspace.ts";
 import { kbAbout, kbPointsHere } from "./kb.ts";
 import { openZhinuKb, resolveDesignDir } from "@zhinu/kb-zhinu";
-import { type CellEntry, cellIdOfEntry, cellIdAt, cellIdNow, cellNames, cellNamesNow, cellOfOldLink, cellToWrite, resolveCell, isInside, relKey, toKey, agentRulesText, cellIdFindings, testbenchFindings, modelNotReportedFindings, drawingsLeftBehindFindings, knowledgeKindFindings, cellIndex, formatCheck, jsonlFindings, listConflicts, listProjects, newItemPath, newLibraryItemPath, projectOfDir, recordWrite, resolveConflictInFile, writeNode } from "@zhinu/kb-host";
+import { type CellEntry, cellIdOfEntry, cellIdAt, cellIdNow, cellNames, cellNamesNow, cellFrontMatter, cellOfOldLink, cellToWrite, resolveCell, isInside, relKey, toKey, agentRulesText, cellIdFindings, testbenchFindings, modelNotReportedFindings, drawingsLeftBehindFindings, knowledgeKindFindings, cellIndex, formatCheck, jsonlFindings, listConflicts, listProjects, newItemPath, newLibraryItemPath, projectOfDir, recordWrite, resolveConflictInFile, writeNode } from "@zhinu/kb-host";
 import { adviceFor, cellOfDesignDir, isKnowledgeFileName, knowledgeFileOf, readCellReadme, CHAT_LAYOUT_KB_VERSION, KB_CONFIG_PATH, KB_LOCAL_DIR, PROJECTS_DIR, resolve as kbResolve, shortNodeId, touches, RESERVED_LIBRARY_NAMES } from "@zhinu/kb";
 import { KICAD_STOCK_SYMBOL_LIBRARIES } from "./kicad-library-names.ts";
 import { exportDesign, footprintText, kicadFootprintLookup, kicadFootprintReader } from "./export.ts";
@@ -195,7 +195,7 @@ import { prepareRuns } from "./sim/files.ts";
 import { systemHandlers } from "./system.ts";
 import { cellTableHandlers, projectForRow, readTable } from "./cell-table-host.ts";
 import { unitsHandlers, writerOf } from "./units.ts";
-import { faultsHandlers } from "./faults.ts";
+import { FaultsKept, faultsHandlers } from "./faults.ts";
 import { answersHandlers, parseTranslation, TRANSLATE_SYSTEM, translatePrompt } from "./answers.ts";
 import { wikiHandlers } from "./wiki.ts";
 import { ngspiceSolver, ngspiceVersion, TOOLS, toolJsonSchema, type ToolContext, type ToolDef } from "@zhinu/agent";
@@ -381,6 +381,11 @@ export async function fetchPdf(url: string): Promise<{ base64: string; url: stri
   return { base64: bytes.toString("base64"), url: res.url || u.href };
 }
 
+/** How a KiCad board's JSON text starts: the cell's id goes in front of the cached text (D0205). */
+const designIdHead = (id: string): string => `{"designId":${JSON.stringify(id)},`;
+/** The same text for the cell under its new id (Qixi Q0084). */
+const withDesignId = (text: string, from: string, to: string): string => (text.startsWith(designIdHead(from)) ? designIdHead(to) + text.slice(designIdHead(from).length) : text);
+
 /** A result that is JSON text already: sent as it is, not encoded again (D0205, the board). */
 class RawJson {
   readonly text: string;
@@ -443,6 +448,8 @@ interface Client {
 }
 
 /** Said when an open cell's folder isn't there any more. */
+/** What was changed while a cell's folder was gone, under `_kb/local/unsaved/`: whose it is, next to it. */
+const UNSAVED_JSON = "unsaved.json";
 const folderGone = (od: { cellDir?: string; design: { label: string } }) => `The folder of ${od.design.label} (${od.cellDir}) is gone: it was deleted, moved or renamed outside Qixi`;
 
 /** A cell as `kb.cells` and `cell.find` say it (Qixi Q0084). */
@@ -453,6 +460,8 @@ interface OpenDesign {
   design: DesignSource;
   /** Its cell's folder in the knowledge base, once it has one: what its id is read from (Qixi Q0084, `keepIds`). */
   cellDir?: string;
+  /** The id its README says, while no other cell says the same: its folder is followed by it when it is moved or renamed outside Qixi. */
+  writtenId?: string;
   /** Its folder was taken away outside Qixi: where its changes are kept meanwhile (absolute). */
   unsavedIn?: string;
   engine: Engine;
@@ -1743,9 +1752,11 @@ export class Session {
   private keepIds(): void {
     const ws = this.workspace;
     if (!ws || !this.opened.size || !isKb(ws)) return;
-    const index = cellIndex(ws);
-    for (const od of [...this.opened.values()]) {
-      // Only by the folder it is in: a folder that is gone is said when its changes are saved (`flushOne`), never looked for.
+    const index = cellIndex(ws), all = [...this.opened.values()];
+    for (const od of all) this.follow(od, index);
+    // Its folder is gone and its id is another cell's now: called by the folder it had, so that opening the id opens that cell.
+    for (const od of all) if (od.cellDir && !existsSync(join(ws, od.cellDir)) && index.some((c) => cellIdOfEntry(c, index) === od.design.id) && !this.opened.has(od.cellDir)) this.renameOpen(od, od.cellDir);
+    for (const od of all) {
       const now = od.cellDir && cellIdAt(ws, od.cellDir, index);
       if (!now) continue;
       if (now !== od.design.id && !this.opened.has(now)) this.renameOpen(od, now);
@@ -1753,14 +1764,56 @@ export class Session {
     }
   }
 
+  /**
+   * An open cell whose folder was moved or renamed outside Qixi goes on in the folder whose README says its id, when
+   * exactly one does (Qixi Q0084). Only an id that is written down and was this cell's alone: a folder's name, or an id
+   * that a second cell carried, says nothing about where this one went.
+   */
+  private follow(od: OpenDesign, index = cellIndex(this.workspace!)): void {
+    const ws = this.workspace!, dir = od.cellDir;
+    if (!dir || !isKb(ws)) return;
+    const written = (d: string) => { const id = cellFrontMatter(ws, d)?.id; return typeof id === "string" && id ? id : undefined; };
+    const saying = (id: string) => index.filter((c) => c.id === id);
+    const here = existsSync(join(ws, dir)), says = here ? written(dir) : undefined;
+    if (od.writtenId && says !== od.writtenId) {
+      const at = saying(od.writtenId);
+      if (at.length === 1 && at[0]!.dir !== dir && written(at[0]!.dir) === od.writtenId) return this.place(od, at[0]!.dir);
+    }
+    if (here) od.writtenId = says && saying(says).length === 1 ? says : undefined;
+  }
+
+  private place(od: OpenDesign, to: string): void {
+    const from = od.cellDir!;
+    od.cellDir = to;
+    if (od.design.own || od.design.copyOnly) od.design.dir = join(this.workspace!, to, relative(join(this.workspace!, from), od.design.dir)); // the same object: a call under way holds it
+  }
+
   /** Qixi moved a cell (`cell.move`): its open copy goes on in the new place (Qixi Q0084). */
   private cellMoved(from: string, to: string): void {
-    for (const od of this.opened.values()) {
-      if (od.cellDir !== from) continue;
-      od.cellDir = to;
-      if (od.design.own || od.design.copyOnly) od.design.dir = join(this.workspace!, to, relative(join(this.workspace!, from), od.design.dir)); // the same object: a call under way holds it
-    }
+    for (const od of this.opened.values()) if (od.cellDir === from) this.place(od, to);
     this.keepIds();
+  }
+
+  /** What a person should know about saving this cell: its folder is gone, or changes from when it was are still kept apart. */
+  private saveNote(od: OpenDesign | undefined): string | undefined {
+    const ws = this.workspace;
+    if (!ws || !od?.cellDir || !isKb(ws)) return undefined;
+    if (od.unsavedIn) return `${folderGone(od)}. Your changes are kept in ${relKey(ws, od.unsavedIn)}. Put the folder back while this cell is open and they are saved in it`;
+    const kept = this.keptFor(od);
+    return kept.length ? `Changes to ${od.design.label} from when its folder was gone aren't in this cell. They are in ${kept.join(" and ")}; delete that folder once you don't need them` : undefined;
+  }
+
+  private keptFor(od: OpenDesign): string[] {
+    const top = join(this.workspace!, KB_LOCAL_DIR, "unsaved");
+    if (!existsSync(top)) return [];
+    return readdirSync(top, { recursive: true, encoding: "utf8" }).filter((f) => basename(f) === UNSAVED_JSON).flatMap((f) => {
+      try {
+        const of = JSON.parse(readFileSync(join(top, f), "utf8")) as { cell?: string; id?: string };
+        return of.cell === od.cellDir || (of.id !== undefined && of.id === od.writtenId) ? [relKey(this.workspace!, dirname(join(top, f)))] : [];
+      } catch {
+        return []; // not one of ours
+      }
+    }).sort();
   }
 
   private renameOpen(od: OpenDesign, to: string): void {
@@ -1769,11 +1822,14 @@ export class Session {
     od.design.id = to;
     this.opened.delete(from);
     this.opened.set(to, od);
-    od.boardCache = undefined; // its text says the old id, and the page takes a board only by the cell's id
+    const board = od.boardCache;
+    // The id is inside the text sent to windows too: with the old one there, no window takes the board for this cell's.
+    if (board?.designId === from) od.boardCache = { ...(board.from ? { from: board.from } : {}), ...(board.fills !== undefined ? { fills: board.fills } : {}), designId: to, text: board.text && withDesignId(board.text, from, to) };
     this.layoutEd.rename(from, to);
     renameDrc(from, to);
     renameFabFiles(from, to);
     renamePours(from, to);
+    this.faultsKept.rename(from, to);
     for (const c of this.clients.values()) {
       if (c.designId === from) c.designId = to;
       if (c.here === from) c.here = to;
@@ -2188,11 +2244,13 @@ export class Session {
     if (!this.workspace || !e.unsaved.some((t) => t.kind !== "import")) return;
     const history = [...od.savedHistory, ...batchTransactions(e.unsaved, e.state, od.savedHistory.length + 1)];
     // Its folder is gone (deleted, renamed or moved outside Qixi): what was changed is kept, and said (Qixi Q0084).
+    if (od.cellDir && isKb(this.workspace)) this.follow(od);
     const gone = !!od.cellDir && !existsSync(join(this.workspace, od.cellDir));
     if (gone) {
       const dir = (od.unsavedIn ??= join(this.workspace, KB_LOCAL_DIR, "unsaved", `${od.cellDir!}-${host.now().replace(/\W/g, "-")}`)); // its own: an earlier one stays
       writeProjectDir(join(dir, "views/schematic"), saveProject(e.state, history));
-      this.toDesign(d.id, "saveProblem", { designId: d.id, text: `${folderGone(od)}. Your changes are kept in ${relKey(this.workspace, dir)}; put the folder back and they are saved in it` });
+      writeFileSync(join(dir, UNSAVED_JSON), `${JSON.stringify({ schemaVersion: 1, cell: od.cellDir, ...(od.writtenId ? { id: od.writtenId } : {}) }, null, 2)}\n`);
+      this.toDesign(d.id, "saveProblem", { designId: d.id, text: this.saveNote(od)! });
       return;
     }
     const dir = this.folderFor(d);
@@ -2217,7 +2275,8 @@ export class Session {
     if (od.unsavedIn) {
       rmSync(od.unsavedIn, { recursive: true, force: true }); // only this copy of what is saved now
       od.unsavedIn = undefined;
-      this.toDesign(d.id, "saveProblem", { designId: d.id });
+      const text = this.saveNote(od);
+      this.toDesign(d.id, "saveProblem", { designId: d.id, ...(text ? { text } : {}) });
     }
     this.toDesign(d.id, "files", { designId: d.id });
   }
@@ -2671,6 +2730,7 @@ export class Session {
     const ws = this.workspace!, od = this.opened.get(d.id);
     // An open cell is saved in its own folder or not at all, never in one that has its name (Qixi Q0084).
     if (od?.cellDir) {
+      if (isKb(ws)) this.follow(od);
       if (!existsSync(join(ws, od.cellDir))) throw new Error(folderGone(od));
       return cellViewDir(join(ws, od.cellDir));
     }
@@ -2767,7 +2827,7 @@ export class Session {
     if (od.boardLoading) return od.boardLoading;
     const where = this.boardWhere();
     // The cached text has no designId (a copy of the same files hits the same entry): it goes in front.
-    const p: Promise<string | null> = (where ? boardJsonOffThread(where, this.boardCacheDir).then((text) => `{"designId":${JSON.stringify(d.id)},${text.slice(1)}`) : Promise.resolve(null)).then(
+    const p: Promise<string | null> = (where ? boardJsonOffThread(where, this.boardCacheDir).then((text) => `${designIdHead(d.id)}${text.slice(1)}`) : Promise.resolve(null)).then(
       (text) => {
         // Kept only if nothing changed the board meanwhile (attached, linked or unlinked).
         if (od.boardLoading === p) {
@@ -3937,7 +3997,10 @@ export class Session {
       // An old link's folder name, when one cell has it: only opening may go by that (Qixi Q0084).
       const link = id === called && !this.opened.has(id) && this.workspace && isKb(this.workspace) ? cellOfOldLink(this.workspace, called) : undefined;
       if (link) id = cellIdOfEntry(link, cellIndex(this.workspace!));
-      const opened = { designId: id, ...(link?.guess ? { guess: true as const } : {}) };
+      const opened = () => {
+        const saveProblem = this.saveNote(this.opened.get(id));
+        return { designId: id, ...(link?.guess ? { guess: true as const } : {}), ...(saveProblem ? { saveProblem } : {}) };
+      };
       // On a connection that follows a window, the window opens it (and everyone following it, D0189).
       const target = this.openerOf(client);
       const before = new Map([...this.clients.values()].map((c) => [c.id, this.designIdOf(c)]));
@@ -3969,7 +4032,7 @@ export class Session {
       const have = this.opened.get(id);
       if (have) {
         switchTo(have);
-        return opened;
+        return opened();
       }
       // One scan of the knowledge base for the whole open (batch 41 z1; it was one per lookup).
       const ws = scanWorkspace(this.workspace);
@@ -4001,7 +4064,7 @@ export class Session {
       const raced = this.opened.get(id);
       if (raced) {
         switchTo(raced);
-        return opened;
+        return opened();
       }
       let engine: Engine, savedHistory: HistoryBatch[];
       if (saved) {
@@ -4032,6 +4095,7 @@ export class Session {
         this.scheduleSave(od);
       });
       this.opened.set(id, od);
+      if (home) this.follow(od);
       designLoads.count++;
       switchTo(od);
       // The board is imported (or found in the cache) in the background now, so the first Board view doesn't wait for it (D0205).
@@ -4051,7 +4115,7 @@ export class Session {
           /* written again on the next save or run */
         }
       });
-      return opened;
+      return opened();
     },
     // zhinu/v3 connections get the project without its sheets' KiCad text (D0204); v1/v2 the full one.
     "state.get": ({ shareLibSymbols: share }, client) => {
@@ -4059,7 +4123,8 @@ export class Session {
       // Library symbols once instead of per sheet, for a page that asks (batch-6 B; cached per state).
       const s = share ? shareLibSymbols(this.engine.state) : undefined;
       const project = s?.project ?? this.engine.state;
-      return { designId: this.design.id, project: client.lean ? leanProject(project) : project, seq: this.engine.log.length, ...(client.lean ? { lean: true } : {}), ...(s ? { libSymbols: s.libSymbols } : {}) };
+      const saveProblem = this.saveNote(this.od);
+      return { designId: this.design.id, ...(saveProblem ? { saveProblem } : {}), project: client.lean ? leanProject(project) : project, seq: this.engine.log.length, ...(client.lean ? { lean: true } : {}), ...(s ? { libSymbols: s.libSymbols } : {}) };
     },
     "source.get": ({ file }) => {
       const text = this.sources.get(file);
@@ -5365,6 +5430,8 @@ export class Session {
    * while its add-on is on, so an add-on that is off has no handlers (and the
    * lab bench no state, connections or simulated instruments).
    */
+  /** The fault libraries of cells without a folder (D0117). */
+  private readonly faultsKept = new FaultsKept();
   private addonFactories: Record<string, () => Record<string, unknown>> = {
     // The system level (D0114): blocks for boards and the netlist one layer up.
     system: () => systemHandlers({
@@ -5376,6 +5443,7 @@ export class Session {
     }),
     // The fault library (D0117): generated from the open design, kept next to it as knowledge.
     faults: () => faultsHandlers({
+      kept: this.faultsKept,
       engine: () => this.requireEngine(),
       workspace: () => this.workspace,
       dir: () => (this.workspace && this.design ? designDir(this.workspace, this.design.id) : undefined),

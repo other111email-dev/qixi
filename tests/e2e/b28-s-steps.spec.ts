@@ -10,7 +10,7 @@
  * Screenshots go to $S_SHOTS when set (tests/e2e/shots/batch-28/S-shots/).
  * Run: cd tests/e2e && ZHINU_E2E_PORT=5570 ZHINU_E2E_SKIP_PREVIEW=1 npx playwright test b28-s-steps.spec.ts
  */
-import { cellIdRe } from "./cell-id.ts";
+import { cellIdNow, cellIds } from "./cell-id.ts";
 import { existsSync, mkdirSync } from "node:fs";
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
@@ -94,7 +94,7 @@ test("e9: the step card, one step's probes at a time, windows that follow the st
   await page.goto(`/?design=${encodeURIComponent(CELL)}`);
   await expect(page.locator(".conn-live")).toBeVisible();
   await expect(page.locator(".schematic canvas.viewer").first()).toHaveAttribute("data-view", /scale/, { timeout: 20_000 });
-  await expect.poll(async () => (await person.call("state.get", {}))?.designId, { timeout: 15_000 }).toMatch(cellIdRe(CELL));
+  await expect.poll(async () => (await person.call("state.get", {}))?.designId, { timeout: 15_000 }).toBe(await cellIdNow(CELL));
   await person.call("cell.open", { id: CELL }); // this connection stays on the demo when another cell opens
   // The other cell is open in the session (as a system's other board would be): marks can go there.
   const other = await connectSession(RPC, ben, WebSocket as never);
@@ -113,7 +113,7 @@ test("e9: the step card, one step's probes at a time, windows that follow the st
   await expect(card.getByRole("button", { name: "Where to probe" })).toHaveCount(3);
   await expect(card.locator(".step-item").first()).toContainText("Red: R2 pin 1");
   await expect(card.locator(".step-item").first()).toContainText("Black: R2 pin 2");
-  await expect(card.locator(".step-item").nth(1)).toContainText(`Black: ${OTHER}: R1 pin 1`);
+  await expect(card.locator(".step-item").nth(1)).toContainText(new RegExp(`Black: (?:${cellIds(OTHER).join("|")}): R1 pin 1`));
   // The agent showed step 1: only its pair is up (R4's are gone), and the card marks it.
   await expect.poll(() => stepProbes(person)).toEqual([1, 1]);
   expect(Object.values((await state(person)).overlays).filter((o) => r4.includes(o.uuid))).toEqual([]);

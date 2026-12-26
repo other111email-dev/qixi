@@ -51,7 +51,7 @@ test("B draws a bus, L labels it D[0..1], C breaks D0 out to a wire; the bus sho
   await pickDesign(page, "__add__"); // the Add a cell form, New (d9, D0471)
   await page.getByLabel("Cell name").fill("E2E buses");
   await page.getByLabel("Cell name").press("Enter");
-  await expect(page).toHaveURL(/design=my%2Fe2e-buses/);
+  await expect(page).toHaveURL(/[?&]design=e2e-buses(?:&|$)/);
   const c = await session();
   await page.locator("canvas.viewer").first().click({ position: { x: 5, y: 5 } });
   // Everything is drawn around the middle of the view, on the 1.27 mm grid.

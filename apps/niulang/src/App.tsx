@@ -391,10 +391,9 @@ function Connected({ client, me, theme }: { client: NiulangClient; me: Actor; th
                 // The Files window open at first, as in Zhinü (batch 34 d1/t5, amending Niulang 0218's "starts without
                 // it"; Ben, 2026-12-12: "can you have the side workspace tab open by default just like in zhinu"). Zhinü
                 // opens it on every start wider than 900 px and remembers no closed state (no saved layout), so neither
-                // does Niulang. Its tab is the last used one; the first time, the Workspace (Ben asked for that tab).
+                // does Niulang. It starts on the Workspace.
                 const filesOpen = window.innerWidth > 900;
                 if (filesOpen) {
-                  if (!filesWindow.remembered()) filesWindow.set("workspace");
                   e.api.addPanel({ id: "explorer", component: "explorer", title: "Files", position: { referencePanel: "view", direction: "left" }, inactive: true });
                 }
                 // On a phone the picture alone (batch 49; as Zhinü, D0050): beside it the chat was a strip of one word a line.

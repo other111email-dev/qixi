@@ -3,7 +3,7 @@
  * D0156's old default (d8); Find a cell… at the Workspace's top and the Add a cell form (d9); the grid background,
  * off by default, per view in Settings › Display (d15). Mockup M1 §1 mark 4 and §2.
  */
-import { byCell } from "./cell-id.ts";
+import { byCell, cellIdRe } from "./cell-id.ts";
 import { expect, type Page, test } from "@playwright/test";
 import { type Actor, connectSession } from "@zhinu/core";
 import { restoreWorkspaceAfter } from "./zhinu-workspace.ts";
@@ -77,8 +77,8 @@ test("d9, e3, batch 30 e5 / e6: Find a cell… lists Workspace, Recent, All and 
     const c = await session();
     const p = await c.call("prefs.get", {});
     c.close();
-    return p.workspace?.cells ?? [];
-  }).toContain("fixture/reused_sheet");
+    return (p.workspace?.cells ?? []).some((x) => cellIdRe("fixture/reused_sheet").test(x));
+  }).toBe(true);
   await expect(page.getByRole("tree", { name: "Workspace" }).getByRole("treeitem", { name: /^reused_sheet/ })).toBeVisible();
   await page.waitForTimeout(500);
   await expect(page.locator('.schematic:is([data-cell="fixture/reused_sheet"], [data-cell="reused_sheet"])')).toHaveCount(0);
@@ -239,7 +239,7 @@ test("d9: a page picked in Find a cell opens on that page in a window on another
   // In the Workspace, so its pages are listed (other cells' pages come from the session).
   const c = await session();
   const ws = (await c.call("prefs.get", {})).workspace?.cells ?? [];
-  if (!ws.includes("fixture/reused_sheet")) await c.call("prefs.set", { prefs: { workspace: { cells: [...ws, "fixture/reused_sheet"] } } });
+  if (!ws.some((x) => cellIdRe("fixture/reused_sheet").test(x))) await c.call("prefs.set", { prefs: { workspace: { cells: [...ws, "fixture/reused_sheet"] } } });
   c.close();
   await open(page, "fixture/rc_filter");
   await expect(page.locator('.schematic:is([data-cell="fixture/rc_filter"], [data-cell="rc_filter"]) canvas.viewer').first()).toHaveAttribute("data-view", /scale/, { timeout: 30_000 });

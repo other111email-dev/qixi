@@ -112,14 +112,16 @@ export function FeaturePane({ width }: { width: number }) {
   const nFeatures = Object.values(s.trees).reduce((n, t) => n + t.features.length, 0);
   // d6: one entry once the cell is read (an assembly's mates once they are).
   const allF = Object.values(s.trees).flatMap((t) => t.features);
-  const oneEntry = here ? isOneEntry({
+  // A schematic's cell with no 3D yet (Zhinü's 3D window opens on it, Qixi Q0089): the pane is where one begins.
+  const begin = here && !!item.noBody && !s.bodies.length;
+  const oneEntry = here ? !begin && isOneEntry({
     kind: item.cellKind, features: nFeatures, imports: allF.filter((x) => x.feature.feature === "imported").length, bodies: s.bodies.length,
     named: s.refs.filter((r) => refNamed(r.ref)).length, parts: s.model?.instances.length ?? 0, mates: s.mate.mates?.mates.length ?? 0,
   }) : undefined;
   const open = paneOpen({ pref, force, width, oneEntry, waiting });
   const kind = item ? (item.cellKind === "assembly" ? `assembly · ${s.model?.instances.length ?? 0} parts · ${s.mate.mates?.mates.length ?? 0} mates` : item.cellKind === "mechanical" ? `part · ${nFeatures} feature${nFeatures === 1 ? "" : "s"}` : KIND_ONE[item.cellKind].toLowerCase()) : "";
   const status = here ? itemStatus(s, sketches) : [];
-  const foot = (!item || part) && (
+  const foot = (!item || part || !!item.noBody) && (
     <div className={`${item ? "nl-in-item " : ""}nl-items-foot`}>
       <SketchList filter={f} rows={false} onRows={setSketches} />
       <PadForm />

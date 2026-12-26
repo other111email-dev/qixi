@@ -1176,12 +1176,6 @@ function Shell({ api }: { api: React.RefObject<DockviewApi | null> }) {
       if (words) toast(words);
     }, () => undefined);
   }, [src.mode === "live" ? src.client : undefined]);
-  // With nothing open the Files tab has nothing to show: a browser that hasn't used it yet shows the Workspace until a cell opens; it isn't remembered.
-  const start = src.mode === "live" && !src.designId && !src.status;
-  useEffect(() => {
-    if (start && !filesWindow.remembered()) filesWindow.show("workspace");
-    else if (src.designId) filesWindow.show(undefined);
-  }, [start, src.designId]);
   // Hotkeys can ask for a panel (e.g. Chat).
   useEffect(() => {
     const on = (e: Event) => {

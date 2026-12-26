@@ -4,7 +4,7 @@
  * 3D view has no data-view to read: checked by hand, see docs/batch-27-reports/U2.md).
  * Screenshots go to $U2_SHOTS when set.
  */
-import { byCell } from "./cell-id.ts";
+import { byCell, cellIdNow, cellIdRe, expectCell } from "./cell-id.ts";
 import { existsSync } from "node:fs";
 import { expect, type Page, test } from "@playwright/test";
 import { addonsOn } from "./features.ts";
@@ -18,8 +18,8 @@ const shot = async (page: Page, name: string, el?: ReturnType<Page["locator"]>) 
 async function open(page: Page, design: string) {
   await page.goto(`/?design=${encodeURIComponent(design)}`);
   await expect(page.locator(".conn-live")).toBeVisible({ timeout: 30_000 });
-  await expect(page.locator(`.app${byCell("data-design", design)}`)).toBeVisible({ timeout: 30_000 });
-  await expect(page.locator(`.schematic${byCell("data-cell", design)} canvas.viewer`).first()).toHaveAttribute("data-view", /scale/, { timeout: 30_000 });
+  await expectCell(page, design, 30_000);
+  await expect(page.locator(`.schematic${byCell("data-cell", await cellIdNow(design))} canvas.viewer`).first()).toHaveAttribute("data-view", /scale/, { timeout: 30_000 });
 }
 const DEMO = "/usr/share/kicad/demos/vme-wren";
 
@@ -40,7 +40,7 @@ test("e3: a click into Find a cell… or a window's cell pill lists the Workspac
   await expect(list.locator('[aria-selected="true"]')).toHaveCount(0);
   await page.keyboard.press("Enter");
   await page.waitForTimeout(500);
-  await expect(page.locator(".app")).toHaveAttribute("data-design", "fixture/rc_filter");
+  await expect(page.locator(".app")).toHaveAttribute("data-design", cellIdRe("fixture/rc_filter"));
   await expect(list).toHaveCount(1);
   // ↓ picks the first row.
   await page.keyboard.press("ArrowDown");
