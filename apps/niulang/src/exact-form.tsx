@@ -22,6 +22,7 @@ const subs = new Set<() => void>();
 const put = (form: Form | undefined) => { st = form ? { form } : {}; for (const f of subs) f(); };
 export const useExactForm = () => useSyncExternalStore((f) => (subs.add(f), () => void subs.delete(f)), () => st).form;
 
+export const exactNow = () => st.form;
 export function cancelExactForm(): boolean {
   if (!st.form) return false;
   put(undefined);

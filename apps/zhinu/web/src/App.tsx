@@ -33,7 +33,7 @@ import { CALL_EVENT, Companion } from "./companion/ZhinuCompanion.tsx";
 import { isThreeD, openThreeD } from "./three-d-open.ts";
 import { ADDON_PANELS } from "./addon-panels.tsx";
 import { type LibraryRequest, openLibrary } from "./library-open.ts";
-import { askBeforeClose, closePanel, looksOnly, setDrawLooksOnly, useConnectionLost } from "@qixi/workbench";
+import { askBeforeClose, closePanel, applyViewCube, looksOnly, setDrawLooksOnly, useConnectionLost } from "@qixi/workbench";
 import { CODE_EVENT, type CodeRequest } from "./code/open.ts";
 import { allDrafts, bringBack, filePlace, keptText, mayLose, useDraft, useKeptWords } from "./code/drafts.ts";
 import { besidePartner, LIVE_PLOT, rememberHands, tuckSchematic } from "./live/pair.ts";
@@ -63,7 +63,7 @@ import { inDesktopApp, nameOf, type OpenTab, openLocalFile, openTab, panelIdOf, 
 import { webInstead } from "./workbench/web-links.tsx";
 import { KNOWLEDGE_EVENT } from "./knowledge-open.ts";
 import { isNiulangWindow, planThreeD, THREE_D_ADDON, THREE_D_EVENT, type ThreeDParams, type ThreeDRequest } from "./three-d-open.ts";
-import { threeDWindows } from "./three-d-windows.ts";
+import { threeDKeys, threeDWindows } from "./three-d-windows.ts";
 import type { KnowledgeTarget } from "@qixi/workbench";
 import { CHAT_PANEL, drawMode, FilesWindow, filesWindow, keptChatWidth, narrowWindow, rememberedChatWidth, useLeavesMarker, setUpWindow, setUpWindows, ShellBar, useDrawing, windowActions, WindowTab, type WindowSetup } from "@qixi/workbench";
 import { type DeletePlace, OpenDialog, PanelInkTarget, useExplorerDelete } from "@qixi/workbench";
@@ -803,7 +803,7 @@ function showCode(d: DockviewApi, req: CodeRequest) {
 
 /** A 3D window (Qixi Q0089): the one asked for brought forward, else opened beside the main views. */
 function showThreeD(d: DockviewApi, req: ThreeDRequest, openCell: string | undefined) {
-  const plan = planThreeD(d, req, openCell);
+  const plan = planThreeD(d, req, openCell, Date.now(), threeDKeys.busy);
   if ("full" in plan) return toast("Four 3D windows are open: close one first, or pick another cell in a window's title.");
   if ("show" in plan) {
     const p = d.getPanel(plan.show)!;
@@ -1316,11 +1316,11 @@ function Shell({ api }: { api: React.RefObject<DockviewApi | null> }) {
   useEffect(() => {
     const c = src.client;
     if (!c) return;
-    return c.on("local", ({ by, theme, keyStrip }) => {
+    return c.on("local", ({ by, theme, keyStrip, viewCube }) => {
       if (theme) setThemeChoice.current(theme);
       if (keyStrip !== undefined) setKeyStripHidden(!keyStrip);
       const who = by.kind === "agent" ? by.model : by.id;
-      const what = [theme ? `the theme to ${theme === "system" ? "follow the system" : theme}` : "", keyStrip !== undefined ? `the key strip to ${keyStrip ? "shown" : "hidden"}` : ""].filter(Boolean).join(" and ");
+      const what = [theme ? `the theme to ${theme === "system" ? "follow the system" : theme}` : "", keyStrip !== undefined ? `the key strip to ${keyStrip ? "shown" : "hidden"}` : "", applyViewCube(viewCube)].filter(Boolean).join(" and ");
       toast(`${who} set ${what}.`);
     });
   }, [src.client]);

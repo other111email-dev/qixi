@@ -6,7 +6,7 @@
 import { whiteboardItem } from "./stores.ts";
 import { useEffect, useMemo, useRef, useState, useContext } from "react";
 import { type BodyTreeView, type Interface, type NamedRef } from "@niulang/core";
-import { aiName, noAiWords, AiPicker, ModelSettingsForm, CameraCapture, Chat, isOwner, lazyPanel, useChatAi, typingIn, Explorer, type FileEntry, KB_ROOT_NAME, kbRootDetail, type InkStore, Markdown, MicButton, PanelInkTarget, type SlashCommand, touchScreen, useTalkKey, useVoice, useWebcam, Whiteboard, type WhiteboardStore, beginTalk, createTalkInsert, deliverRelease, finishTalk, talkAutoSend } from "@qixi/workbench";
+import { useViewCubeShown, aiName, askBeforeClose, noAiWords, AiPicker, ModelSettingsForm, CameraCapture, Chat, isOwner, lazyPanel, useChatAi, typingIn, Explorer, type FileEntry, KB_ROOT_NAME, kbRootDetail, type InkStore, Markdown, MicButton, PanelInkTarget, type SlashCommand, touchScreen, useTalkKey, useVoice, useWebcam, Whiteboard, type WhiteboardStore, beginTalk, createTalkInsert, deliverRelease, finishTalk, talkAutoSend } from "@qixi/workbench";
 import { isJsonlFile, jsonlToMarkdown, type SessionClient, showCombo, type VoiceStatus, type SpokenWord } from "@zhinu/core";
 import { useKeymap } from "./keys.tsx";
 import { chatStore, niulangChatHost, niulangCommands, niulangChatInk } from "./chat.ts";
@@ -34,6 +34,7 @@ import { NEW_PART_EVENT } from "./item-sections.ts";
 import { itemOfPath, type ItemRow, NiulangCtx, SlotsCtx, useNiulang } from "./state.tsx";
 import { isNarrow, isOneEntry, paneOpen } from "./pane-state.ts";
 import { askAddCell, CellRow } from "./cell-find.tsx";
+import { mayLoseIt, unfinished } from "./unfinished.ts";
 import { VIEW_IDS } from "./windows.ts";
 import { firstDrawn } from "./session.ts";
 import { ROW_ICON } from "./icons.tsx";
@@ -390,6 +391,7 @@ export function ViewPanel({ ink, searchFirst }: { ink: InkStore; searchFirst?: n
   const tick = (cams.current ??= camTick());
   // The view cube's target under the pointer, named under it (batch 18 item 12).
   const [cubeHot, setCubeHot] = useState<string>();
+  const cubeShown = useViewCubeShown();
   const firstModel = useRef<string>(undefined);
   // The newest click handler (set below), for the viewer's clicks.
   const clickRef = useRef<NonNullable<Viewer["onClick"]>>(() => undefined);
@@ -399,6 +401,10 @@ export function ViewPanel({ ink, searchFirst }: { ink: InkStore; searchFirst?: n
   // The window the view is in: popped out (Pop out, Niulang D0025) it is another window, and the view is
   // built again there (its WebGL canvas, size watch and frames belong to one window), with the same camera.
   const win = useHostWindow(host);
+  // Closing it with something half done asks first.
+  const sNow = useRef(s);
+  sNow.current = s;
+  useEffect(() => askBeforeClose(VIEW_IDS[s.slot.index]!, () => mayLoseIt(unfinished(sNow.current), win ?? window)), [s.slot.index, win]);
   const kept = useRef<{ model: string; camera: ViewerCamera }>(undefined);
   const testHooks = useRef<unknown>(undefined);
   const [built, setBuilt] = useState(0);
@@ -427,6 +433,7 @@ export function ViewPanel({ ink, searchFirst }: { ink: InkStore; searchFirst?: n
     };
   }, [win]);
 
+  useEffect(() => viewer.current?.showCube(cubeShown), [built, cubeShown]);
   useEffect(() => {
     if (import.meta.env.DEV && s.slot.front && testHooks.current) (window as unknown as { niulangTest?: unknown }).niulangTest = testHooks.current;
   }, [built, s.slot.front]);
@@ -583,7 +590,7 @@ export function ViewPanel({ ink, searchFirst }: { ink: InkStore; searchFirst?: n
         {!bench && model?.kind === "assembly" && <MateLayer host={host} />}
         {!bench && model?.kind === "item" && <DrawModelLayer ink={ink} host={host} />}
         {!bench && model && <FollowCam tick={tick}>{(cam) => <><DimLabels cam={cam} /><ToleranceLabel cam={cam} /></>}</FollowCam>}
-        {!no3d && <ViewCubeControls viewer={viewer} hot={cubeHot} />}
+        {!no3d && cubeShown && <ViewCubeControls viewer={viewer} hot={cubeHot} />}
         {/* A tool belongs to the 3D window in front (batch 26 N3): its card shows there only. */}
         {!bench && s.slot.front && <MeasureCard host={host} />}
         {!bench && <ViewProblem />}

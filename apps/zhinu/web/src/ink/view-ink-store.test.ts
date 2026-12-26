@@ -28,6 +28,12 @@ describe("ink with a 3D window open", () => {
     expect(z.marks().map((m) => m.id)).toEqual(["z-2", "z-3"]);
     expect(z.add.mock.calls.every(([i]) => (i.space as { type: string }).type === "sheet")).toBe(true);
   });
+  it("a stroke kept flat over the 3D is known as flat, so moving it or undoing doesn't put it in 3D; a sheet's is never asked", () => {
+    const flat = vi.fn(() => true), both = withViewInk(fake("z"), { ...fake("v"), flat });
+    expect(both.flat!({ space: v3d } as never, "s")).toBe(true);
+    expect(both.flat!({ space: sheet } as never, "s")).toBe(false);
+    expect(flat).toHaveBeenCalledTimes(1);
+  });
   it("the same array until marks change, words over the 3D are replaced, and with no 3D window nothing changes", async () => {
     const z = fake("z"), v = fake("v"), both = withViewInk(z, v);
     await both.add({ space: v3d, strokes: st }, { keep: true });

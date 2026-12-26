@@ -178,6 +178,9 @@ test("two windows on two parts: Delete and a tool are the front one's; a sketch 
   await start(page, PAGE);
   await open3d(page, { cell: A });
   await expect(win(page).first().getByTestId("viewer")).not.toHaveAttribute("data-loaded", "0", { timeout: 60_000 });
+  // One more window, then B: a link takes the empty one, not A's.
+  await open3d(page, { another: true });
+  await expect(win(page)).toHaveCount(2);
   await open3d(page, { cell: B });
   await expect(win(page)).toHaveCount(2);
   const of = (id: string) => win(page).filter({ has: page.getByTestId("cell-pill").getByText(id) });
@@ -200,6 +203,19 @@ test("two windows on two parts: Delete and a tool are the front one's; a sketch 
   await expect(of(A).getByTestId("tool-row")).toBeVisible();
   await page.getByTestId("tool-row").getByLabel("Distance (mm)").press("Escape");
   await expect(page.getByTestId("tool-row")).toHaveCount(0);
+
+  // Closing A's window with a form open asks; answered no, the window and the form stay.
+  await page.keyboard.press("Shift+M"); // Mirror
+  const form = of(A).locator(".nl-tool-row");
+  await expect(form).toBeVisible();
+  const close = page.locator(".dv-groupview", { has: of(A) }).getByRole("button", { name: "Close", exact: true });
+  const asked: string[] = [];
+  page.once("dialog", (d) => { asked.push(d.message()); void d.dismiss(); });
+  await close.click();
+  expect(asked).toEqual(["The form Mirror is open and not applied. Close the window and lose it?"]);
+  await expect(form).toBeVisible();
+  await form.locator("button, select, input").first().press("Escape");
+  await expect(form).toHaveCount(0);
 
   await page.keyboard.press("Delete");
   const deletes = () => sent.filter((x) => x.method === "niulang.direct");
@@ -233,6 +249,18 @@ test("two windows on two parts: Delete and a tool are the front one's; a sketch 
   const id = String(sent.findLast((x) => x.method === "niulang.sketch.get")!.params["sketch"]);
   await c.call("niulang.sketch.edit", { sketch: id, ops: [{ op: "add", infer: false, element: { id: "later", type: "circle", center: [0, 0], radius: 2 } }] });
   await expect(sk.locator(".nl-sketch-side")).toContainText("1 circle", { timeout: 30_000 });
+  // Added while a point is held, and let go without moving: it is shown then, and Pad again keeps it.
+  const pt = (await sk.locator('.nl-sk-pt:not([data-ref="origin"])').first().boundingBox())!;
+  await page.mouse.move(pt.x + pt.width / 2, pt.y + pt.height / 2);
+  await page.mouse.down();
+  await c.call("niulang.sketch.edit", { sketch: id, ops: [{ op: "add", infer: false, element: { id: "held", type: "circle", center: [6, 0], radius: 1 } }] });
+  await page.waitForTimeout(1000); // the change reaches the window, which doesn't read it now
+  await expect(sk.locator(".nl-sketch-side")).toContainText("1 circle");
+  await page.mouse.up();
+  await expect(sk.locator(".nl-sketch-side")).toContainText("2 circles", { timeout: 30_000 });
+  await again.click();
+  await expect(again).toBeEnabled({ timeout: 60_000 });
+  expect((await c.call("niulang.sketch.get", { sketch: id })).sketch.elements.filter((e: { type: string }) => e.type === "circle")).toHaveLength(2);
   c.close();
 });
 
@@ -307,6 +335,8 @@ test("a stroke over the 3D window is kept with the cell it shows, not with the o
   const before = await strokes();
   await front(page, "3D");
   await page.keyboard.press("d");
+  // The drawing surface comes a moment after the key: a press before it is there turns the 3D view and draws nothing.
+  await expect(page.locator("canvas.ink-surface")).toBeVisible();
   const box = (await page.getByTestId("viewer").first().boundingBox())!;
   await page.mouse.move(box.x + box.width * 0.4, box.y + box.height * 0.4);
   await page.mouse.down();

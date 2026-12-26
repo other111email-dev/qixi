@@ -23,6 +23,7 @@ const put = (form: Form | undefined) => { st = form ? { form } : {}; for (const 
 export const useToleranceForm = () => useSyncExternalStore((f) => (subs.add(f), () => void subs.delete(f)), () => st).form;
 const patch = (p: Partial<Form>) => { if (st.form) put({ ...st.form, error: undefined, ...p }); };
 
+export const toleranceNow = () => st.form;
 export function cancelToleranceForm(): boolean {
   if (!st.form) return false;
   put(undefined);

@@ -118,6 +118,8 @@ const SH = formStore<SheetState>({ sketches: [] });
 export const useMoreForms = M.use;
 export const useSurfaceForms = SF.use;
 export const useSheetForms = SH.use;
+/** The open form of these three families, in words, if there is one. */
+export const openFormWords = (): string | undefined => (M.st.form ? MORE_WORDS[M.st.form.kind] : SF.st.form ? SURFACE_WORDS[SF.st.form.kind] : SH.st.form ? SHEET_WORDS[SH.st.form.kind] : undefined);
 
 // ══ More: batch 20 item D (Niulang D0169–D0173): rib, thicken, face fillet, curve and table patterns, the exploded view ══
 

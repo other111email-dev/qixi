@@ -76,6 +76,8 @@ export class ViewCube {
   /** The square's side and its distance from the view's left and bottom edges (css px). */
   static readonly SIZE = 104;
   static readonly MARGIN = 26;
+  /** Off (a phone's default, batch 50 item 16): nothing is drawn, and its corner is the model's. */
+  shown = true;
   private scene = new THREE.Scene();
   private camera = new THREE.OrthographicCamera(-2.05, 2.05, 2.05, -2.05, 0.1, 20);
   private pieces: THREE.Mesh[] = [];
@@ -190,6 +192,7 @@ export class ViewCube {
 
   /** Draw the cube in its corner, after the model (keeps the depth of nothing else). */
   draw(r: THREE.WebGLRenderer, main: THREE.Camera, target: THREE.Vector3, w: number, h: number) {
+    if (!this.shown) return;
     this.follow(main, target);
     const { x, size } = this.rect(h);
     const auto = r.autoClear;
@@ -215,6 +218,7 @@ export class ViewCube {
 
   /** Is this point (css px in the view) on the cube's square? */
   contains(px: { x: number; y: number }, h: number): boolean {
+    if (!this.shown) return false;
     const { x, y, size } = this.rect(h);
     return px.x >= x && px.x <= x + size && px.y >= y && px.y <= y + size;
   }

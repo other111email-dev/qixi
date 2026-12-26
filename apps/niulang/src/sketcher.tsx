@@ -15,7 +15,7 @@ import { constraintLabel, DIMENSIONAL, ellipsePoint, splineControl, splinePoint,
 import { fitView, freedomOf, okView, type SketchView, sketchLines3d } from "./sketch-view.ts";
 import { partBlocked } from "./sketch-part.tsx";
 import { useNiulang } from "./state.tsx";
-import { type CommandDef, currentSituation, openHotkeyIndex, registerCommands, setSituation } from "@qixi/workbench";
+import { askBeforeClose, type CommandDef, currentSituation, openHotkeyIndex, registerCommands, setSituation } from "@qixi/workbench";
 import { BESIDE_VIEW_EVENT } from "./sketch-open.tsx";
 import { pickEdgesFor, toolState, useTools } from "./tools.tsx";
 
@@ -97,10 +97,11 @@ export function SketchPanel({ sketch: id, item, support, title, onTitle, onClose
     if (d === undefined || d === "" || c.paths.some((p) => p === d || p.startsWith(`${d}/`))) setRev((n) => n + 1);
   }), [s.client]);
   const seenRev = useRef(rev);
+  const missed = useRef(false);
   useEffect(() => {
     if (rev === seenRev.current) return;
     seenRev.current = rev;
-    if (drag.current) return;
+    if (drag.current) { missed.current = true; return; } // read when the mouse is let go
     let live = true;
     // The re-read keeps what this window's own pad said ("volume …"): the pad's kbChanged can arrive after its answer,
     // and the server's usedBy has no result, so the line went back to "pads this sketch" (batch 15, seen in sketch-free).
@@ -467,7 +468,9 @@ export function SketchPanel({ sketch: id, item, support, title, onTitle, onClose
     pan.current = undefined;
     const d = drag.current;
     drag.current = undefined;
-    if (d?.moved) { const [px, py] = local(e); void edit([{ op: "drag", point: d.point, to: toSk(px, py) }], "Moving…"); }
+    const moved = d?.moved ? (() => { const [px, py] = local(e); return edit([{ op: "drag", point: d.point, to: toSk(px, py) }], "Moving…"); })() : undefined;
+    // Changed elsewhere while the point was held: read now, or the window keeps showing the sketch from before.
+    if (missed.current) { missed.current = false; void Promise.resolve(moved).then(() => setRev((n) => n + 1)); }
   }
 
   function onWheel(e: React.WheelEvent) {
@@ -493,7 +496,7 @@ export function SketchPanel({ sketch: id, item, support, title, onTitle, onClose
     const r = await s.run("Cutting…", () => pocketOf ? s.call("feature.edit", { feature: pocketOf.id, set: { type: "length", length: len } }) : s.call("feature.add", { item, feature: { feature: "pocket", sketch: answer.sketch.id, length: len } }));
     if (!r) return;
     const row = r.features.find((f) => f.feature.id === r.changed[0]);
-    if (row) setAnswer({ ...answer, usedBy: [...answer.usedBy.filter((u) => u.feature !== row.feature.id), { feature: row.feature.id, title: row.feature.title, ...(row.status.error ? { error: row.status.error } : { result: `volume ${r.tree.result?.volume?.toFixed(3) ?? "?"} mm³` }) }] });
+    if (row) setAnswer((a) => ({ ...(a ?? answer), usedBy: [...(a ?? answer).usedBy.filter((u) => u.feature !== row.feature.id), { feature: row.feature.id, title: row.feature.title, ...(row.status.error ? { error: row.status.error } : { result: `volume ${r.tree.result?.volume?.toFixed(3) ?? "?"} mm³` }) }] }));
     await s.loadItems();
     await s.reload(item);
   }
@@ -502,12 +505,20 @@ export function SketchPanel({ sketch: id, item, support, title, onTitle, onClose
     const len = Number(padLen);
     if (!answer || !(len > 0)) return setError("Pad: give a length in mm");
     const user = padOf;
-    const r = await s.run("Padding…", () => s.call("pad", user ? { item, feature: user.id, sketch: answer.sketch, length: len } : { item, sketch: answer.sketch, length: len }));
+    // By its id: everything drawn here is saved already, and the copy in this window can be older than what is saved.
+    const r = await s.run("Padding…", () => s.call("pad", { item, ...(user ? { feature: user.id } : {}), sketch: answer.sketch.id, length: len }));
     if (!r) return;
-    setAnswer({ ...answer, usedBy: [{ feature: r.feature.id, title: r.feature.title, result: `volume ${r.props.volume.toFixed(3)} mm³, ${r.props.faces} faces` }] });
+    setAnswer((a) => ({ ...(a ?? answer), usedBy: [{ feature: r.feature.id, title: r.feature.title, result: `volume ${r.props.volume.toFixed(3)} mm³, ${r.props.faces} faces` }] }));
     await s.loadItems();
     await s.reload(item);
+    // No 3D window shows the part: Niulang's page opens it there, Zhinü's stays on its cell (sketch-part.tsx).
+    if (s.slot.index < 0) s.open(item);
   }
+
+  // What is typed or half drawn here isn't in the sketch yet: closing the window asks.
+  const half = useRef<string>(undefined);
+  half.current = ask || askText ? "What you typed in the sketch" : clicks.length ? "A shape half drawn in the sketch" : undefined;
+  useEffect(() => askBeforeClose(`sketch:${id}`, () => !half.current || (box.current?.ownerDocument.defaultView ?? window).confirm(`${half.current} isn't in it yet. Close the window and lose it?`)), [id]);
 
   const status = report?.status;
   const badge = !report ? "" : status === "fully" ? "Fully constrained" : status === "under" ? `${report.dof} free` : status === "over" ? "Over-constrained" : "Doesn't solve";

@@ -14,7 +14,9 @@ export function OnItsPart({ item, children }: { item: string; children: ReactNod
   const page = useNiulang();
   const there = showing(useContext(SlotsCtx), item);
   // Not one of the 3D windows (-1): no view of its own, never in front, and it says nothing to the chat.
-  const slot: CellSlot = { index: -1, front: false, url: false, keys: false, given: { cell: there ? undefined : item, open: page.open } };
+  // Asked to open its part (after a pad), Niulang's own page shows it in the 3D window; Zhinü's stays on its cell.
+  const open = page.slot.given ? () => undefined : page.open;
+  const slot: CellSlot = { index: -1, front: false, url: false, keys: false, given: { cell: there ? undefined : item, open } };
   const own = useCellState(page.app, slot);
   return <NiulangCtx.Provider value={there ?? own}>{children}</NiulangCtx.Provider>;
 }

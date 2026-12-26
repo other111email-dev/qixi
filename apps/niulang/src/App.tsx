@@ -32,7 +32,7 @@ import { frontView, isViewId, NEW_VIEW_EVENT, OPEN_WHITEBOARD_EVENT, openWindows
 import { KeymapCtx, NIULANG_APP_ACTIONS, NiulangHotkeys, niulangKeys, useKeymap, useNiulangKeymap, usePrefs } from "./keys.tsx";
 import { kbInkStore, type KbInkEvents, kbWhiteboardStore, type KbCall, whiteboardItem } from "./stores.ts";
 import { NiulangSettingsCtx, SettingsPanel } from "./settings.tsx";
-import { connectionLost, looksOnly, setDrawLooksOnly, justReloaded, lazyPanel, narrowWindow, PeopleHere, useConnectionLost, usePeopleHere, watchTyping } from "@qixi/workbench";
+import { applyViewCube, connectionLost, looksOnly, setDrawLooksOnly, justReloaded, lazyPanel, narrowWindow, PeopleHere, useConnectionLost, usePeopleHere, watchTyping } from "@qixi/workbench";
 // Windows whose code loads the first time they open (batch 41 p2, F20): the library (its own 3D previews) and the
 // Knowledge window; the sketcher and the Drawing window since batch 44.
 const LibraryPanel = lazyPanel(() => import("./library-panel.tsx"), "LibraryPanel");
@@ -175,11 +175,11 @@ function Connected({ client, me, theme }: { client: NiulangClient; me: Actor; th
   // if picked on the Settings page, with a note saying who changed it. Niulang keeps its own theme choice; the agent's goes to both.
   const setTheme = useRef(theme.setChoice);
   setTheme.current = theme.setChoice;
-  useEffect(() => client.on("local", ({ by, theme: t, keyStrip }) => {
+  useEffect(() => client.on("local", ({ by, theme: t, keyStrip, viewCube }) => {
     if (t) setTheme.current(t);
     if (keyStrip !== undefined) setKeyStripHidden(!keyStrip);
     const who = by.kind === "agent" ? by.model : by.id;
-    say(`${who} set ${[t ? `the theme to ${t === "system" ? "follow the system" : t}` : "", keyStrip !== undefined ? `the key strip to ${keyStrip ? "shown" : "hidden"}` : ""].filter(Boolean).join(" and ")}.`);
+    say(`${who} set ${[t ? `the theme to ${t === "system" ? "follow the system" : t}` : "", keyStrip !== undefined ? `the key strip to ${keyStrip ? "shown" : "hidden"}` : "", applyViewCube(viewCube)].filter(Boolean).join(" and ")}.`);
   }), [client]);
   // Settings from an agent (open_tab "settings", or "features", its old name) and from find a command (Niulang D0047).
   useEffect(() => client.on("tab", (t) => {

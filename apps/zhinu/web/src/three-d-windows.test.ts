@@ -11,7 +11,7 @@ afterEach(() => { for (const id of ["view", "view:1", "sketch:a"]) threeDWindows
 describe("keys go to the window in front", () => {
   it("a 3D window in front takes its keys; a schematic's key does nothing behind it; the chat leaves them there", () => {
     const take = vi.fn((e: KeyboardEvent) => e.key === "f");
-    threeDKeys.set({ take });
+    threeDKeys.set({ busy: () => false, take });
     threeDWindows.putView("view", {});
     const k = keys();
     onAppKey(key("w"), k); // not in front yet

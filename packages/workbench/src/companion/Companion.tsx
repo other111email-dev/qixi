@@ -22,7 +22,7 @@ import { createPortal } from "react-dom";
 import type { Character } from "./character.ts";
 import { breakLeft, type Bubble, endBreak, input, isNight, mood as moodOf, type Mood, settingsOf, skyAt, snooze, takeBreak, tick } from "./logic.ts";
 import { HELPER_OFF, helperCovers, type HelperState, helperStep } from "./helper.ts";
-import { at, besideOf, clearLedges, covers, cutLedges, type Ctx, type Goal, type Ledge, type Place, poke, type Rect, type Roam, SIZE, start, step } from "./roam.ts";
+import { at, besideOf, clearLedges, covers, cutLedges, type Ctx, type Goal, type Ledge, type Place, poke, type Rect, type Roam, type Settling, settling, SIZE, start, step } from "./roam.ts";
 import { HANDOFF_EVENT, meet, type Meeting, type Side } from "./handoffs.ts";
 import { hears, newPair, type Pair } from "./pair.ts";
 import { CH, CW } from "./scene.ts";
@@ -504,6 +504,7 @@ export function Companion(props: CompanionProps) {
 
   // Her, and the clock: one timer, set to when she next needs a frame (batch 41 p1).
   const roam = useRef<Roam>(undefined);
+  const settle = useRef<Settling>(undefined);
   const her = useRef<HTMLDivElement>(null);
   const sprite = useRef<HTMLCanvasElement>(null);
   const animate = settings.animate && !still;
@@ -523,7 +524,11 @@ export function Companion(props: CompanionProps) {
       const open = winsRef.current.filter((w) => !w.closed).map((w) => placeOf(w, homeSelector, side));
       if (!open.length) return Infinity;
       const own = open.filter((p) => p.mine), places = own.length ? own : [...open];
-      if (!roam.current) roam.current = start(places, now);
+      if (!roam.current) {
+        const s = (settle.current = settling(settle.current, places, now));
+        if (!s.settled) return 100;
+        roam.current = start(places, now);
+      }
       const pointed = goalNow(now), { sticky } = pointed;
       // A handoff comes after what is pointed at, and never while asleep, on a break, standing still (reduced motion) or kept in the corner.
       const meeting = !!side && !!met.current && now < met.current.until && animate && s.roam && m !== "asleep" && m !== "resting";

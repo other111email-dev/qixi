@@ -9,7 +9,7 @@
  * which resolve through the connection the message came on (AsyncLocalStorage).
  */
 import { AsyncLocalStorage } from "node:async_hooks";
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { homedir, tmpdir } from "node:os";
 import { spawn } from "node:child_process";
 import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
@@ -450,7 +450,21 @@ interface Client {
 /** Said when an open cell's folder isn't there any more. */
 /** What was changed while a cell's folder was gone, under `_kb/local/unsaved/`: whose it is, next to it. */
 const UNSAVED_JSON = "unsaved.json";
-const folderGone = (od: { cellDir?: string; design: { label: string } }) => `The folder of ${od.design.label} (${od.cellDir}) is gone: it was deleted, moved or renamed outside Qixi`;
+/** Why an open cell isn't saved into its folder now (`apart`). */
+type Apart = "gone" | "other" | "waiting" | "taken" | "changed";
+const APART: Record<Apart, (label: string, dir: string) => string> = {
+  gone: (l, d) => `The folder of ${l} (${d}) is gone: it was deleted, moved or renamed outside Qixi`,
+  other: (l, d) => `The folder of ${l} (${d}) holds another cell now: it was changed outside Qixi`,
+  waiting: (l, d) => `The folder of ${l} (${d}) is back, but without its README`,
+  taken: (l, d) => `The folder of ${l} (${d}) is open in another window, as it is there now`,
+  changed: (l, d) => `The folder of ${l} (${d}) is back, and its schematic was changed meanwhile`,
+};
+const whyApart = (od: { apart?: Apart; cellDir?: string; design: { label: string } }) => APART[od.apart ?? "gone"](od.design.label, od.cellDir!);
+/** The schematic a cell's folder has, to see whether it is still the one last read or saved. */
+const schematicOnDisk = (cell: string): string => {
+  for (const f of ["views/schematic/schematic.jsonl", "views/schematic/project.json", "hardware/schematic.jsonl", "hardware/project.json"]) if (existsSync(join(cell, f))) return createHash("sha1").update(readFileSync(join(cell, f))).digest("hex");
+  return "";
+};
 
 /** A cell as `kb.cells` and `cell.find` say it (Qixi Q0084). */
 const kbCellInfo = (c: CellEntry, index: CellEntry[]): KbCellInfo => ({ id: cellIdOfEntry(c, index), title: c.title, dir: c.dir, ...(c.name ? { name: c.name } : {}) });
@@ -462,6 +476,10 @@ interface OpenDesign {
   cellDir?: string;
   /** The id its README says, while no other cell says the same: its folder is followed by it when it is moved or renamed outside Qixi. */
   writtenId?: string;
+  /** Its folder's schematic as last read or saved (`schematicOnDisk`). */
+  onDisk?: string;
+  /** Why it isn't saved into its folder now; it stays until the folder is this cell's again, with the schematic it had. */
+  apart?: Apart;
   /** Its folder was taken away outside Qixi: where its changes are kept meanwhile (absolute). */
   unsavedIn?: string;
   engine: Engine;
@@ -1753,10 +1771,20 @@ export class Session {
     const ws = this.workspace;
     if (!ws || !this.opened.size || !isKb(ws)) return;
     const index = cellIndex(ws), all = [...this.opened.values()];
-    for (const od of all) this.follow(od, index);
-    // Its folder is gone and its id is another cell's now: called by the folder it had, so that opening the id opens that cell.
-    for (const od of all) if (od.cellDir && !existsSync(join(ws, od.cellDir)) && index.some((c) => cellIdOfEntry(c, index) === od.design.id) && !this.opened.has(od.cellDir)) this.renameOpen(od, od.cellDir);
     for (const od of all) {
+      const was = od.apart, now = this.look(od, index);
+      if (now && now !== was && od.unsavedIn) this.toDesign(od.design.id, "saveProblem", { designId: od.design.id, text: this.saveNote(od)! });
+    }
+    // Not saved into its folder, and its id opens what is in the knowledge base: it gives the id up, to a name that is no cell's.
+    for (const od of all) {
+      if (!od.apart || !index.some((c) => cellIdOfEntry(c, index) === od.design.id)) continue;
+      const name = `${od.cellDir} (kept apart)`;
+      let to = name;
+      for (let n = 2; this.opened.has(to); n++) to = `${name} ${n}`;
+      this.renameOpen(od, to);
+    }
+    for (const od of all) {
+      if (od.apart) continue;
       const now = od.cellDir && cellIdAt(ws, od.cellDir, index);
       if (!now) continue;
       if (now !== od.design.id && !this.opened.has(now)) this.renameOpen(od, now);
@@ -1765,21 +1793,37 @@ export class Session {
   }
 
   /**
-   * An open cell whose folder was moved or renamed outside Qixi goes on in the folder whose README says its id, when
-   * exactly one does (Qixi Q0084). Only an id that is written down and was this cell's alone: a folder's name, or an id
-   * that a second cell carried, says nothing about where this one went.
+   * May an open cell be saved into its folder (Qixi Q0084)? Undefined: yes. In any doubt it isn't, and its changes are kept apart.
+   * A folder moved or renamed outside Qixi is followed: when its own is gone, exactly one README says its id, that id was
+   * this cell's alone, the schematic there is the one last read or saved, and no other open cell is in that folder.
    */
-  private follow(od: OpenDesign, index = cellIndex(this.workspace!)): void {
-    const ws = this.workspace!, dir = od.cellDir;
-    if (!dir || !isKb(ws)) return;
+  private look(od: OpenDesign, index?: CellEntry[]): Apart | undefined {
+    const ws = this.workspace;
+    if (!ws || !od.cellDir) return (od.apart = undefined);
+    if (!isKb(ws)) return (od.apart = existsSync(join(ws, od.cellDir)) ? undefined : "gone"); // the whole knowledge base is gone
+    return (od.apart = this.lookAt(od, od.cellDir, index ?? cellIndex(ws)));
+  }
+  private lookAt(od: OpenDesign, dir: string, index: CellEntry[]): Apart | undefined {
+    const ws = this.workspace!, others = [...this.opened.values()].filter((o) => o !== od);
     const written = (d: string) => { const id = cellFrontMatter(ws, d)?.id; return typeof id === "string" && id ? id : undefined; };
     const saying = (id: string) => index.filter((c) => c.id === id);
-    const here = existsSync(join(ws, dir)), says = here ? written(dir) : undefined;
-    if (od.writtenId && says !== od.writtenId) {
-      const at = saying(od.writtenId);
-      if (at.length === 1 && at[0]!.dir !== dir && written(at[0]!.dir) === od.writtenId) return this.place(od, at[0]!.dir);
+    if (!existsSync(join(ws, dir))) {
+      const [to, ...more] = od.writtenId ? saying(od.writtenId) : [];
+      if (!to || more.length || written(to.dir) !== od.writtenId || others.some((o) => o.cellDir === to.dir) || schematicOnDisk(join(ws, to.dir)) !== od.onDisk) return "gone";
+      this.place(od, to.dir);
+      return undefined;
     }
-    if (here) od.writtenId = says && saying(says).length === 1 ? says : undefined;
+    const says = written(dir);
+    if (od.writtenId && says !== od.writtenId) {
+      // Another id in its own folder: the same cell renamed in place, unless the old id is elsewhere, the folder was away, or
+      // the schematic isn't the one last read or saved: another cell was put there in one go (a script, a git pull).
+      if (says ? od.apart || schematicOnDisk(join(ws, dir)) !== od.onDisk || saying(od.writtenId).some((c) => c.dir !== dir) : saying(od.writtenId).some((c) => c.dir !== dir)) return "other";
+      if (!says && od.apart) return "waiting";
+    }
+    if (others.some((o) => o.cellDir === dir && !o.apart)) return "taken";
+    if (od.apart && schematicOnDisk(join(ws, dir)) !== od.onDisk) return "changed";
+    if (says || !od.writtenId) od.writtenId = says && saying(says).length === 1 ? says : undefined;
+    return undefined;
   }
 
   private place(od: OpenDesign, to: string): void {
@@ -1790,17 +1834,22 @@ export class Session {
 
   /** Qixi moved a cell (`cell.move`): its open copy goes on in the new place (Qixi Q0084). */
   private cellMoved(from: string, to: string): void {
-    for (const od of this.opened.values()) if (od.cellDir === from) this.place(od, to);
+    for (const od of this.opened.values()) {
+      if (od.cellDir !== from || od.apart) continue;
+      this.place(od, to);
+      od.onDisk = schematicOnDisk(join(this.workspace!, to));
+    }
     this.keepIds();
   }
 
-  /** What a person should know about saving this cell: its folder is gone, or changes from when it was are still kept apart. */
+  /** What a person should know about saving this cell: why it isn't saved into its folder, or changes from when it was are still kept apart. */
   private saveNote(od: OpenDesign | undefined): string | undefined {
     const ws = this.workspace;
-    if (!ws || !od?.cellDir || !isKb(ws)) return undefined;
-    if (od.unsavedIn) return `${folderGone(od)}. Your changes are kept in ${relKey(ws, od.unsavedIn)}. Put the folder back while this cell is open and they are saved in it`;
+    if (!ws || !od?.cellDir) return undefined;
+    if (od.apart && od.unsavedIn) return `${whyApart(od)}. Your changes are kept in ${relKey(ws, od.unsavedIn)}${od.apart === "gone" || od.apart === "waiting" ? ". Put the folder back as it was while this cell is open and they are saved in it" : " and aren't in that folder. Open the cell again to see what is there"}`;
+    if (od.apart) return `${whyApart(od)}. Changes to the schematic are kept apart, not saved in it; the rest can't be saved`;
     const kept = this.keptFor(od);
-    return kept.length ? `Changes to ${od.design.label} from when its folder was gone aren't in this cell. They are in ${kept.join(" and ")}; delete that folder once you don't need them` : undefined;
+    return kept.length ? `Changes to ${od.design.label} that couldn't be saved in its folder aren't in this cell. They are in ${kept.join(" and ")}; delete that folder once you don't need them` : undefined;
   }
 
   private keptFor(od: OpenDesign): string[] {
@@ -2243,10 +2292,8 @@ export class Session {
     // Just opening a design (its import) isn't a reason to save a copy.
     if (!this.workspace || !e.unsaved.some((t) => t.kind !== "import")) return;
     const history = [...od.savedHistory, ...batchTransactions(e.unsaved, e.state, od.savedHistory.length + 1)];
-    // Its folder is gone (deleted, renamed or moved outside Qixi): what was changed is kept, and said (Qixi Q0084).
-    if (od.cellDir && isKb(this.workspace)) this.follow(od);
-    const gone = !!od.cellDir && !existsSync(join(this.workspace, od.cellDir));
-    if (gone) {
+    // Its folder is gone or isn't surely its own (changed outside Qixi): what was changed is kept, and said (Qixi Q0084).
+    if (this.look(od)) {
       const dir = (od.unsavedIn ??= join(this.workspace, KB_LOCAL_DIR, "unsaved", `${od.cellDir!}-${host.now().replace(/\W/g, "-")}`)); // its own: an earlier one stays
       writeProjectDir(join(dir, "views/schematic"), saveProject(e.state, history));
       writeFileSync(join(dir, UNSAVED_JSON), `${JSON.stringify({ schemaVersion: 1, cell: od.cellDir, ...(od.writtenId ? { id: od.writtenId } : {}) }, null, 2)}\n`);
@@ -2269,9 +2316,10 @@ export class Session {
       /* written again on the next run */
     }
     // A cell from before Q0084 has no README: its id (its folder's name until now) is written down, so it stays when the folder is renamed.
-    if (od.cellDir && isKb(this.workspace) && !existsSync(join(this.workspace, od.cellDir, "README.md"))) writeCellMeta(join(this.workspace, od.cellDir), { id: cellIndex(this.workspace).find((c) => c.dir === od.cellDir)?.id ?? basename(od.cellDir), title: e.state.name || basename(od.cellDir) });
+    if (od.cellDir && isKb(this.workspace) && !existsSync(join(this.workspace, od.cellDir, "README.md"))) writeCellMeta(join(this.workspace, od.cellDir), { id: cellIndex(this.workspace).find((c) => c.dir === od.cellDir)?.id ?? basename(od.cellDir), ...(od.writtenId ? { id: od.writtenId } : {}), title: e.state.name || basename(od.cellDir) });
     od.savedHistory = history;
     e.markSaved();
+    if (od.cellDir) od.onDisk = schematicOnDisk(join(this.workspace, od.cellDir));
     if (od.unsavedIn) {
       rmSync(od.unsavedIn, { recursive: true, force: true }); // only this copy of what is saved now
       od.unsavedIn = undefined;
@@ -2730,8 +2778,7 @@ export class Session {
     const ws = this.workspace!, od = this.opened.get(d.id);
     // An open cell is saved in its own folder or not at all, never in one that has its name (Qixi Q0084).
     if (od?.cellDir) {
-      if (isKb(ws)) this.follow(od);
-      if (!existsSync(join(ws, od.cellDir))) throw new Error(folderGone(od));
+      if (this.look(od) || !existsSync(join(ws, od.cellDir))) throw new Error(whyApart(od));
       return cellViewDir(join(ws, od.cellDir));
     }
     // A KiCad file open here and not a cell yet gets a cell of its own: one made from the same file meanwhile isn't this one.
@@ -2741,7 +2788,10 @@ export class Session {
     // Whose project it is (Q0074): whoever asks; for a save, whoever changed the cell last.
     const asks = this.context.getStore(), actor = asks && "actor" in asks ? asks.actor : (this.opened.get(d.id)?.engine.log.findLast((t) => t.kind !== "import")?.actor as Actor | undefined);
     const made = makeSourceFolder(ws, d.source ?? d.id, d.root.replace(/\.kicad_sch$/, "").split("/").pop()!, join(d.dir, d.root), actor && madeBy(actor));
-    if (od && isKb(ws)) od.cellDir = relKey(ws, itemDir(made));
+    if (od && isKb(ws)) {
+      od.cellDir = relKey(ws, itemDir(made));
+      od.onDisk = schematicOnDisk(itemDir(made));
+    }
     this.keepIds(); // the KiCad file is a cell now, with an id of its own
     return made;
   }
@@ -4042,6 +4092,8 @@ export class Session {
       // Saved before? Continue from there (knowledge, walkthroughs, edits): the KiCad files aren't needed,
       // so a deleted or broken original can't stop it opening (D0058). Otherwise start from the KiCad files.
       // Its whiteboards as read now are the ones this design has seen (Q0031: a save never removes one Niulang added).
+      const from = this.workspace && isKb(this.workspace) ? resolveCell(this.workspace, id)?.dir : undefined;
+      const onDisk = from ? schematicOnDisk(join(this.workspace!, from)) : undefined; // before it is read: changed between the two, it counts as changed
       const saved = this.workspace ? tracked(() => readProjectDir(designDir(this.workspace!, id, ws))) : undefined;
       const project = d.own || d.copyOnly || saved
         ? undefined
@@ -4095,7 +4147,8 @@ export class Session {
         this.scheduleSave(od);
       });
       this.opened.set(id, od);
-      if (home) this.follow(od);
+      if (home) od.onDisk = onDisk;
+      this.look(od);
       designLoads.count++;
       switchTo(od);
       // The board is imported (or found in the cache) in the background now, so the first Board view doesn't wait for it (D0205).

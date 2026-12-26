@@ -45,8 +45,12 @@ const cellOf = (p: IDockviewPanel) => (p.params as ThreeDParams | undefined)?.ce
 
 export type ThreeDPlan = { show: string; params?: ThreeDParams } | { add: string; params: ThreeDParams } | { full: true };
 
-/** Which window answers a request: one that shows the cell already, else a new one. Pure, so it is tested without a dock. */
-export function planThreeD(d: Dock, req: ThreeDRequest, openCell: string | undefined, now = Date.now()): ThreeDPlan {
+/**
+ * Which window answers a request: one that shows the cell already; else, for another cell, one that is on a cell of its
+ * own with nothing half done (`busy`), so links don't pile up windows (an empty one
+ * first); else a new one. Pure, so it is tested without a dock.
+ */
+export function planThreeD(d: Dock, req: ThreeDRequest, openCell: string | undefined, now = Date.now(), busy: (id: string) => boolean = () => false): ThreeDPlan {
   const there = panelsOf(d);
   const free = THREE_D_IDS.find((id) => !d.getPanel(id));
   const asked = req.view ? { view: req.view, viewOf: req.cell ?? openCell, asked: now } : {};
@@ -56,6 +60,8 @@ export function planThreeD(d: Dock, req: ThreeDRequest, openCell: string | undef
   if (want) {
     const on = there.find((p) => cellOf(p) === want);
     if (on) return { show: on.id, ...(req.view ? { params: { cell: want, ...asked } } : {}) };
+    const own = there.filter((p) => cellOf(p) !== undefined && !busy(p.id)), idle = own.find((p) => cellOf(p) === "") ?? own[0];
+    if (idle) return { show: idle.id, params: { cell: want, view: undefined, viewOf: undefined, searchFirst: undefined, asked: now, ...asked } };
     return free ? { add: free, params: { cell: want, ...asked } } : { full: true };
   }
   const on = follows ?? there.find((p) => !!openCell && cellOf(p) === openCell);

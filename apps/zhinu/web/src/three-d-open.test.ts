@@ -21,8 +21,15 @@ describe("which 3D window answers", () => {
     expect(planThreeD(dock({}), { another: true }, "a", 7)).toEqual({ add: "view", params: { cell: "", searchFirst: 7 } });
     const four = dock({ view: {}, "view:1": { cell: "b" }, "view:2": { cell: "c" }, "view:3": { cell: "d" } });
     expect(planThreeD(four, { another: true }, "a", 1)).toEqual({ full: true });
-    expect(planThreeD(four, { cell: "e" }, "a", 1)).toEqual({ full: true });
+    expect(planThreeD(four, { cell: "e" }, "a", 1, () => true)).toEqual({ full: true });
     expect(planThreeD(four, {}, "a", 1)).toEqual({ show: "view" });
+  });
+  it("a link takes the window that is on a cell of its own, unless something is half done there", () => {
+    const two = dock({ view: {}, "view:1": { cell: "b", view: "breadboard", viewOf: "b" } });
+    expect(planThreeD(two, { cell: "c" }, "a", 5)).toEqual({ show: "view:1", params: { cell: "c", view: undefined, viewOf: undefined, searchFirst: undefined, asked: 5 } });
+    expect(planThreeD(two, { cell: "c" }, "a", 5, (id) => id === "view:1")).toEqual({ add: "view:2", params: { cell: "c" } });
+    expect(planThreeD(dock({ view: { cell: "b" }, "view:1": { cell: "", searchFirst: 2 } }), { cell: "c" }, "a", 5)).toMatchObject({ show: "view:1", params: { cell: "c" } });
+    expect(planThreeD(two, { another: true }, "a", 5)).toEqual({ add: "view:2", params: { cell: "", searchFirst: 5 } });
   });
   it("which windows go with the add-on", () => {
     expect(["view", "view:2", "sketch:x", "schematic-1", "board"].map((x) => isNiulangWindow(x))).toEqual([true, true, true, false, false]);

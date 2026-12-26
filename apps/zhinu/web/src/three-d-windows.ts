@@ -50,12 +50,14 @@ export const threeDWindows = {
 };
 
 /** The keys of those windows, while their host is there: true when a key is theirs. */
-export interface ThreeDKeys { take(e: KeyboardEvent): boolean }
+export interface ThreeDKeys { take(e: KeyboardEvent): boolean; busy(panelId: string): boolean }
 let keys: ThreeDKeys | undefined;
 export const threeDKeys = {
   set(k: ThreeDKeys | undefined) { keys = k; },
   /** Whether a 3D window or a sketch has the page's keys now. */
   here: () => state.keys && !!keys,
+  /** Whether a 3D window has something half done. */
+  busy: (id: string): boolean => !!keys?.busy(id),
   take: (e: KeyboardEvent): boolean => state.keys && !!keys && keys.take(e),
 };
 

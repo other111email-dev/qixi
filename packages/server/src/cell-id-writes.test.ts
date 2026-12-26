@@ -107,18 +107,122 @@ it("an open cell follows its folder by the id its README says: moved by hand, it
   expect(said).toEqual([]);
 });
 
-it("two cells whose folders were swapped each go on in their own", async () => {
-  const a = await connect(), b = await connect();
-  await a.call("cell.create", { name: "one", project: "s1" } as never);
-  await b.call("cell.create", { name: "two", project: "s1" } as never);
+/** The copies kept apart of the cell that was in `dir`, and what is in them. */
+const apart = (dir: string): string[] => {
+  const [, project, name] = dir.split("/"), top = at(`_kb/local/unsaved/projects/${project}`);
+  return existsSync(top) ? readdirSync(top).filter((f) => f.startsWith(`${name}-2`)).map((f) => text(`_kb/local/unsaved/projects/${project}/${f}`)) : [];
+};
+const setId = (dir: string, id: string) => writeFileSync(at(`${dir}/README.md`), readFileSync(at(`${dir}/README.md`), "utf8").replace(/^id: .*$/m, `id: ${id}`));
+const swapText = (dir: string, was: string, now: string) => writeFileSync(at(`${dir}/views/schematic/schematic.jsonl`), text(dir).replaceAll(was, now));
+/** A cell open in a window of its own, with FIRST saved in it. */
+const made = async (name: string, project: string) => {
+  const c = await connect();
+  await c.call("cell.create", { name, project } as never);
+  await label(c, "FIRST");
+  await until(() => has(`projects/${project}/${name}`, "FIRST"));
+  return c;
+};
+
+it("two cells whose folders were swapped: neither is written into the other's, each one's changes are kept apart", async () => {
+  const a = await made("one", "s1"), b = await made("two", "s1");
   renameSync(at("projects/s1/one"), at("aside-2"));
   renameSync(at("projects/s1/two"), at("projects/s1/one"));
   renameSync(at("aside-2"), at("projects/s1/two"));
+  const was = [text("projects/s1/one"), text("projects/s1/two")];
   await label(a, "OF_ONE");
   await label(b, "OF_TWO");
-  await until(() => has("projects/s1/two", "OF_ONE") && has("projects/s1/one", "OF_TWO"));
-  expect(text("projects/s1/two")).not.toContain("OF_TWO");
+  await until(() => apart("projects/s1/one").length === 1 && apart("projects/s1/two").length === 1);
+  expect([text("projects/s1/one"), text("projects/s1/two")]).toEqual(was);
+  expect([apart("projects/s1/one")[0]!.includes("OF_ONE"), apart("projects/s1/two")[0]!.includes("OF_TWO")]).toEqual([true, true]);
+  // Each id opens what its folder has now.
+  const c = await connect();
+  expect((await c.call("cell.open", { id: "one" })).designId).toBe("one");
+  await label(c, "NOW_ONE");
+  await until(() => has("projects/s1/two", "NOW_ONE"));
+  expect(text("projects/s1/two")).not.toContain("OF_");
 });
+
+it("copied, and the original given another id, in one go: the window's changes go into neither", async () => {
+  const c = await made("boom-a", "p"), said: (string | undefined)[] = [];
+  c.on("saveProblem", (e) => said.push(e.text));
+  cpSync(at("projects/p/boom-a"), at("projects/q/boom-a"), { recursive: true });
+  swapText("projects/q/boom-a", "FIRST", "COPYS_OWN");
+  setId("projects/p/boom-a", "boom-old");
+  const was = [text("projects/p/boom-a"), text("projects/q/boom-a")];
+  await label(c, "FOR_ORIGINAL");
+  await until(() => apart("projects/p/boom-a").some((t) => t.includes("FOR_ORIGINAL")));
+  expect([text("projects/p/boom-a"), text("projects/q/boom-a")]).toEqual(was);
+  expect(said.at(-1)).toMatch(/holds another cell now.*_kb\/local\/unsaved\/projects\/p\/boom-a-/);
+  // Both ids open what their folder has.
+  const d = await connect();
+  for (const [id, word] of [["boom-a", "COPYS_OWN"], ["boom-old", "FIRST"]] as const) {
+    expect((await d.call("cell.open", { id })).designId).toBe(id);
+    expect(JSON.stringify((await d.call("state.get", {}))!.project)).toContain(word);
+    expect(JSON.stringify((await d.call("state.get", {}))!.project)).not.toContain("FOR_ORIGINAL");
+  }
+});
+
+it("a folder that another window has open isn't followed into", async () => {
+  const a = await made("cam", "p"), b = await connect();
+  renameSync(at("projects/p/cam"), at("projects/q/cam"));
+  mkdirSync(at("projects/r"), { recursive: true });
+  cpSync(at("projects/q/cam"), at("projects/r/cam"), { recursive: true });
+  expect((await b.call("cell.open", { id: "projects/q/cam" })).designId).toBe("projects/q/cam");
+  rmSync(at("projects/r/cam"), { recursive: true });
+  await label(a, "AS_EDIT"); // before b changed anything: only b's window being there says no
+  await until(() => apart("projects/p/cam").some((t) => t.includes("AS_EDIT")));
+  await label(b, "BS_EDIT");
+  await until(() => has("projects/q/cam", "BS_EDIT"));
+  await label(a, "AS_SECOND");
+  await until(() => apart("projects/p/cam").some((t) => t.includes("AS_SECOND")));
+  expect(text("projects/q/cam")).toContain("BS_EDIT");
+  expect(text("projects/q/cam")).not.toContain("AS_");
+});
+
+it("a moved folder whose schematic was changed too isn't followed", async () => {
+  const c = await made("gib", "p");
+  renameSync(at("projects/p/gib"), at("projects/q/gib"));
+  swapText("projects/q/gib", "FIRST", "PULLED");
+  await label(c, "MINE");
+  await until(() => apart("projects/p/gib").some((t) => t.includes("MINE")));
+  expect(text("projects/q/gib")).toContain("PULLED");
+  expect(text("projects/q/gib")).not.toContain("MINE");
+});
+
+it("a folder that comes back with other content is left as it came; one that comes in pieces waits for its README", async () => {
+  const c = await made("hub", "p"), settle = () => new Promise((r) => setTimeout(r, 2000)), said: (string | undefined)[] = [];
+  c.on("saveProblem", (e) => said.push(e.text));
+  renameSync(at("projects/p/hub"), at("aside-4"));
+  await label(c, "MINE_AWAY");
+  await until(() => apart("projects/p/hub").length === 1);
+  writeFileSync(at("aside-4/views/schematic/schematic.jsonl"), readFileSync(at("aside-4/views/schematic/schematic.jsonl"), "utf8").replaceAll("FIRST", "PULLED"));
+  renameSync(at("aside-4"), at("projects/p/hub"));
+  await settle();
+  expect(text("projects/p/hub")).toContain("PULLED");
+  expect(text("projects/p/hub")).not.toContain("MINE_AWAY");
+  expect(apart("projects/p/hub")[0]).toContain("MINE_AWAY");
+  expect(said.at(-1)).toMatch(/was changed meanwhile.*aren't in that folder/);
+  const d = await connect();
+  expect((await d.call("cell.open", { id: "hub" })).saveProblem).toMatch(/aren't in this cell/);
+  expect(JSON.stringify((await d.call("state.get", {}))!.project)).toContain("PULLED");
+
+  const f = await made("fan", "p");
+  setId("projects/p/fan", "fan-x");
+  await until(() => f.hello !== undefined && existsSync(at("projects/p/fan/README.md")));
+  await expect.poll(async () => (await f.call("state.get", {}))!.designId, { timeout: 8000 }).toBe("fan-x");
+  renameSync(at("projects/p/fan"), at("aside-5"));
+  await label(f, "WHILE_AWAY");
+  await until(() => apart("projects/p/fan").length === 1);
+  cpSync(at("aside-5"), at("projects/p/fan"), { recursive: true, filter: (from) => !from.endsWith("README.md") });
+  await settle();
+  expect(existsSync(at("projects/p/fan/README.md"))).toBe(false);
+  expect(text("projects/p/fan")).not.toContain("WHILE_AWAY");
+  cpSync(at("aside-5/README.md"), at("projects/p/fan/README.md"));
+  await until(() => has("projects/p/fan", "WHILE_AWAY"));
+  expect(readFileSync(at("projects/p/fan/README.md"), "utf8")).toMatch(/^id: fan-x$/m);
+  await until(() => apart("projects/p/fan").length === 0);
+  expect((await f.call("state.get", {}))!.designId).toBe("fan-x");
+}, 30_000);
 
 it("an id that a second cell carried isn't followed into that cell", async () => {
   const c = await connect();
@@ -212,4 +316,30 @@ it("a table row, a move and a kept thing aren't written by a folder's name", asy
     await expect(c.call("kb.keep", { caption: "x", source: { kind: "chat", id: "c", quote: "q" }, item: ref } as never)).rejects.toThrow(/"crane-mount"/);
   }
   expect(readdirSync(at("projects/crane/mount"))).toEqual(before);
+});
+
+it("another cell put into the open cell's folder in one go is not written over", async () => {
+  const c = await made("shin", "p"), said: (string | undefined)[] = [];
+  await c.call("cell.create", { name: "thigh", project: "p" } as never); // the only one open now
+  await label(c, "OTHER");
+  await until(() => has("projects/p/thigh", "OTHER"));
+  c.on("saveProblem", (e) => said.push(e.text));
+  const other = text("projects/p/shin");
+  rmSync(at("projects/p/thigh"), { recursive: true });
+  renameSync(at("projects/p/shin"), at("projects/p/thigh"));
+  await label(c, "THIGH_EDIT");
+  await until(() => apart("projects/p/thigh").some((t) => t.includes("THIGH_EDIT")));
+  expect(text("projects/p/thigh")).toBe(other);
+  await expect.poll(() => said.at(-1)).toMatch(/Your changes are kept in _kb\/local\/unsaved/);
+});
+
+// Last: it takes the knowledge base away.
+it("the whole knowledge base taken away while a cell is open: the changes are kept, and the server goes on", async () => {
+  const c = await made("last", "p"), said: (string | undefined)[] = [];
+  c.on("saveProblem", (e) => said.push(e.text));
+  rmSync(at("."), { recursive: true, force: true });
+  await label(c, "NO_KB");
+  await until(() => apart("projects/p/last").some((t) => t.includes("NO_KB")));
+  await expect.poll(() => said.at(-1)).toMatch(/is gone.*Your changes are kept in _kb\/local\/unsaved/);
+  expect((await c.call("state.get", {}))!.saveProblem).toBe(said.at(-1));
 });

@@ -1,6 +1,6 @@
 /** How Zhinü roams the app (D0147), with a fake clock and made-up windows. */
 import { describe, expect, it } from "vitest";
-import { at, besideOf, clearLedges, clearOf, clearSpot, covers, type Ctx, crossing, cutLedges, DODGE, type Rect, SIZE, DODGE_REST, homeOf, type Place, poke, type Roam, start, step, VISIT } from "./roam.ts";
+import { at, besideOf, clearLedges, clearOf, clearSpot, covers, type Ctx, crossing, cutLedges, DODGE, type Rect, SIZE, DODGE_REST, homeOf, SETTLE, SETTLE_MOST, settling, type Place, poke, type Roam, start, step, VISIT } from "./roam.ts";
 
 const main: Place = { id: "main", w: 1280, h: 800, screenX: 0, screenY: 0, ledges: [{ x0: 0, x1: 1280, y: 794 }, { x0: 230, x1: 910, y: 95 }], home: { x: 850, y: 783 } };
 const pop: Place = { id: "popout-1", w: 900, h: 600, screenX: 1300, screenY: 100, ledges: [{ x0: 0, x1: 900, y: 590 }] };
@@ -303,5 +303,24 @@ describe("keeping clear of controls and words (batch 45 K)", () => {
     expect(l!.y).toBeLessThanOrEqual(600);
     expect(l!.y).toBeGreaterThan(570);
     expect(clearLedges(box, [box])).toEqual([]);
+  });
+});
+
+describe("she comes once the page holds still (batch 50)", () => {
+  const page = (y: number, home?: { x: number; y: number }): Place[] => [{ id: "main", w: 1280, h: 800, screenX: 0, screenY: 0, ledges: [{ x0: 940, x1: 1260, y }], ...(home ? { home } : {}) }];
+  it("not while windows come and the message box grows; each change starts the wait again", () => {
+    let s = settling(undefined, page(704), 0);
+    expect(s.settled).toBe(false);
+    s = settling(s, page(704), 500);
+    expect(s.settled).toBe(false);
+    s = settling(s, page(684), 600); // the box is two lines now
+    s = settling(s, page(684, { x: 845, y: 784 }), 900); // the schematic is there
+    expect(settling(s, page(684, { x: 845, y: 784 }), 900 + SETTLE - 1).settled).toBe(false);
+    expect(settling(s, page(684, { x: 845, y: 784 }), 900 + SETTLE).settled).toBe(true);
+  });
+  it("on a page that never holds still she comes anyway", () => {
+    let s = settling(undefined, page(100), 0);
+    for (let t = 100; t < SETTLE_MOST; t += 100) expect((s = settling(s, page(100 + t), t)).settled).toBe(false);
+    expect(settling(s, page(9000), SETTLE_MOST).settled).toBe(true);
   });
 });

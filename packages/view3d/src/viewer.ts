@@ -756,6 +756,14 @@ export class Viewer {
     this.render();
   }
 
+  /** Show the view cube or not; without it a click in its corner is the model's. */
+  showCube(on: boolean) {
+    if (this.cube.shown === on) return;
+    this.cube.shown = on;
+    if (this.cube.setHot(undefined)) this.onCubeHover?.(undefined);
+    this.render();
+  }
+
   /** Is this point of the page on the view cube? */
   overCube(clientX: number, clientY: number): boolean {
     const r = this.renderer.domElement.getBoundingClientRect();

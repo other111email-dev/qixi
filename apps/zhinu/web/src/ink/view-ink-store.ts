@@ -42,6 +42,8 @@ export function withViewInk(zhinu: InkStore, view: InkStore | undefined): InkSto
       return out;
     },
     shown: (m) => (is3d(m.space) ? m.strokes : zhinu.shown ? zhinu.shown(m) : m.strokes),
+    // Kept flat or in the model (Qixi Q0088): only ink over the 3D can be either, so an undo puts it back as it was.
+    flat: (m, stroke) => is3d(m.space) && !!view.flat?.(m, stroke),
     // Words over the 3D are changed as in Niulang's page: the stroke is replaced, an ink step of its own.
     editsText: (m) => !is3d(m.space),
     describe: (space, list, t) => ((is3d(space) ? view : zhinu).describe ?? zhinu.describe!)(space, list, t),

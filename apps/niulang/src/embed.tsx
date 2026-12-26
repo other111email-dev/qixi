@@ -29,6 +29,7 @@ import { type CellSlot, NiulangCtx, type NiulangState, SlotsCtx, useAppState, us
 import { type KbCall, type KbInkEvents, kbInkStore, type NiulangInkStore } from "./stores.ts";
 import { useWalkPlay } from "./walkthrough-open.tsx";
 import { putAllAway, undoOwn, useWindowAddons, windowKeys } from "./windows-core.tsx";
+import { unfinished } from "./unfinished.ts";
 import { frontView, VIEW_IDS } from "./windows.ts";
 
 const SketchPanel = lazyPanel(() => import("./sketcher.tsx"), "SketchPanel");
@@ -92,7 +93,11 @@ function callsOf(client: NiulangClient): NiulangClient {
 }
 
 /** What a key does with one of these windows in front: true when the key is theirs (done, or left to the window or the browser). */
-export interface HostKeys { take(e: KeyboardEvent): boolean }
+export interface HostKeys {
+  take(e: KeyboardEvent): boolean;
+  /** Whether this 3D window has something half done, so it isn't given to another cell. */
+  busy(panelId: string): boolean;
+}
 
 const NONE: HostWindow = { cell: "", open: () => undefined };
 
@@ -114,8 +119,8 @@ export function NiulangHost({ page, onKeys, onInk }: { page: HostPage; onKeys(k:
   const slots = [s0, s1, s2, s3];
   const state = slots[front]!;
   frontView.set(front);
-  const now = useRef({ page, state });
-  now.current = { page, state };
+  const now = useRef({ page, state, slots });
+  now.current = { page, state, slots };
 
   // The tools and forms are one page's, on the window in front. Another window in front, or another cell in it, and they
   // are put away before anything of the new cell shows: nothing half-typed goes on to a cell it wasn't meant for.
@@ -160,6 +165,7 @@ export function NiulangHost({ page, onKeys, onInk }: { page: HostPage; onKeys(k:
       void undoOwn(client, kind, p.say, c);
     };
     onKeys({
+      busy: (id) => { const s = now.current.slots[(VIEW_IDS as readonly string[]).indexOf(id)]; return !!s && !!unfinished(s); },
       take(e) {
         const { page: p, state: s } = now.current;
         let theirs = false;

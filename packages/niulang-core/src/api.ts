@@ -1395,8 +1395,11 @@ export interface PadCommand {
   feature?: string;
   /** The feature's readable name (default "Pad N"). */
   title?: string;
-  /** Sketch format v1 (sketch.ts); its `id` names it in sketches.json. */
-  sketch: SketchDraft;
+  /**
+   * A saved sketch by its id, padded as it is saved (session API 69), or a new one inline. An inline copy that names a
+   * saved sketch and differs from it is refused: it may be older, and would undo somebody's change.
+   */
+  sketch: SketchDraft | string;
   /** Needed for `type` "length" (the default). */
   length?: number;
   length2?: number;

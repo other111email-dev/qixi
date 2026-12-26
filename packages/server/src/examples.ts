@@ -13,7 +13,7 @@ import { basename, dirname, join } from "node:path";
 import { ARMS_FILE, CODE_DIR, CODE_FILE, type CodeJson, type Engine, FIRMWARE_FIELD, type ExampleNewer, type HumanActor, type AgentActor, loadProject, PLACE_FILE, type Project, type ServoArms, WIRING_FILE } from "@zhinu/core";
 import { importKicadSchematic } from "@zhinu/kicad-io";
 import { BREADBOARD_VIEW, cellReadmeText, readCellReadme } from "@zhinu/kb";
-import { cellIndex } from "@zhinu/kb-host";
+import { cellIdOfEntry, cellIndex } from "@zhinu/kb-host";
 import { sourceHashOf } from "./code/programs.ts";
 import { contentHash, drawn, exampleFiles, exampleVersion, sameFiles } from "./example-versions.ts";
 import { itemDir, nameTaken, readProjectDir, scanWorkspace } from "./workspace.ts";
@@ -110,16 +110,17 @@ const place = (id: string, cell: string): number => (cell === id ? 1 : cell.star
  */
 const theOne = <T extends { cell: string; version: number }>(id: string, copies: T[]): T | undefined =>
   copies.sort((a, b) => b.version - a.version || (place(id, a.cell) === place(id, b.cell) ? 0 : place(id, a.cell) - place(id, b.cell)) || (a.cell < b.cell ? -1 : 1))[0];
-const copiesOf = (kb: string, id: string): Copy[] => cellIndex(kb).flatMap((c) => {
+const copiesOf = (kb: string, id: string): Copy[] => cellIndex(kb).flatMap((c, _i, index) => {
   const meta = c.top === "projects" ? metaOf(join(kb, c.dir)) : undefined;
-  return meta?.["example"] === id ? [{ cell: c.id, version: noted(meta) }] : [];
+  return meta?.["example"] === id ? [{ cell: cellIdOfEntry(c, index), version: noted(meta) }] : [];
 });
 /** The ids of the cells that came from each example, whoever added them. */
 export function exampleCells(kb: string): Map<string, string[]> {
   const out = new Map<string, string[]>();
-  for (const c of cellIndex(kb)) {
+  const index = cellIndex(kb);
+  for (const c of index) {
     const id = c.top === "projects" ? metaOf(join(kb, c.dir))?.["example"] : undefined;
-    if (typeof id === "string") out.set(id, [...(out.get(id) ?? []), c.id]);
+    if (typeof id === "string") out.set(id, [...(out.get(id) ?? []), cellIdOfEntry(c, index)]);
   }
   return out;
 }
