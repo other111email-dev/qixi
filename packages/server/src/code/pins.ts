@@ -29,8 +29,13 @@ function constants(texts: string[]): Map<string, string> {
   return out;
 }
 
-function pinName(expr: string, known: Map<string, string>, analog: boolean, depth = 0): string | undefined {
+function pinName(expr: string, known: Map<string, string>, analog: boolean, pico: boolean, depth = 0): string | undefined {
   const e = expr.trim().replace(/^\((.*)\)$/s, "$1").trim();
+  if (pico && !known.has(e)) {
+    // The Pico's pins go by their GPIO; A0 to A2 are GP26 to GP28, and its LED is GP25.
+    const n = e === "LED_BUILTIN" ? 25 : /^A[0-2]$/.test(e) ? 26 + Number(e[1]) : /^(p|D|GP)?\d+$/.test(e) ? Number(e.replace(/^\D+/, "")) : -1;
+    return n >= 0 && n <= 28 ? `GP${n}` : undefined;
+  }
   if (/^A[0-7]$/.test(e)) return e;
   if (e === "LED_BUILTIN") return "D13";
   if (/^\d+$/.test(e)) {
@@ -39,10 +44,10 @@ function pinName(expr: string, known: Map<string, string>, analog: boolean, dept
     return n <= 13 ? `D${n}` : n <= 21 ? `A${n - 14}` : undefined;
   }
   const next = known.get(e);
-  return next !== undefined && depth < 8 ? pinName(next, known, analog, depth + 1) : undefined;
+  return next !== undefined && depth < 8 ? pinName(next, known, analog, pico, depth + 1) : undefined;
 }
 
-export function pinsInSource(sources: Record<string, string>): Map<string, { use: Use; at: { file: string; line: number } }> {
+export function pinsInSource(sources: Record<string, string>, pico = false): Map<string, { use: Use; at: { file: string; line: number } }> {
   // As much as a program for an Uno can be: 32 KB of code never came from more. The rest isn't looked through.
   let left = 256 * 1024;
   const code = Object.entries(sources).filter(([f, t]) => !/\.(md|txt)$/i.test(f) && (left -= t.length) >= 0).map(([f, t]) => [f, bare(t)] as const);
@@ -55,16 +60,17 @@ export function pinsInSource(sources: Record<string, string>): Map<string, { use
   for (const [file, text] of code) {
     for (const m of text.matchAll(/\b(pinMode|digitalWrite|digitalRead|pulseIn|tone|analogWrite|analogRead)\s*\(([^;{}]*)/g)) {
       const u = CALLS[m[1]!]!(args(m[2]!));
-      const pin = u && u.arg ? pinName(u.arg, known, m[1] === "analogRead") : undefined;
+      const pin = u && u.arg ? pinName(u.arg, known, m[1] === "analogRead", pico) : undefined;
       if (pin) add(pin, u!.use, file, text, m.index);
     }
     // Arduino's Servo library: `Servo arm;` … `arm.attach(9)`.
     for (const v of text.matchAll(/\bServo\s+(\w+)/g)) for (const m of text.matchAll(new RegExp(`\\b${v[1]}\\s*(?:\\[[^\\]]*\\]\\s*)?\\.\\s*attach\\s*\\(([^;{}]*)`, "g"))) {
-      const pin = pinName(args(m[1]!)[0]!, known, false);
+      const pin = pinName(args(m[1]!)[0]!, known, false, pico);
       if (pin) add(pin, "output", file, text, m.index);
     }
-    const s = /\bSerial\s*\.\s*begin\s*\(/.exec(text);
-    if (s) for (const p of ["D0", "D1"]) add(p, "serial", file, text, s.index);
+    // A Pico's Serial is its USB plug; Serial1 has pins.
+    const s = (pico ? /\bSerial1\s*\.\s*begin\s*\(/ : /\bSerial\s*\.\s*begin\s*\(/).exec(text);
+    if (s) for (const p of pico ? ["GP0", "GP1"] : ["D0", "D1"]) add(p, "serial", file, text, s.index);
   }
   return out;
 }
@@ -92,9 +98,9 @@ export function pinRows(named: ReturnType<typeof pinsInSource>, net: QuickNetlis
     const held = n === undefined ? undefined : net!.fixed[n];
     if (!w && net && !net.analog && /^A[67]$/.test(pin)) w = `This board has no ${pin}: an Arduino Nano has.`;
     if (!w && /^A[67]$/.test(pin) && use !== "analog-in") w = `${pin} is an analog input only: analogRead works on it, and nothing else does.`;
-    if (!w && net && !n && use !== "serial") w = `Nothing is wired to ${pin} in the schematic.`;
+    if (!w && net && !n && use !== "serial" && pin !== "GP25") w = `Nothing is wired to ${pin} in the schematic.`;
     if (!w && held !== undefined && (use === "output" || use === "pwm")) w = `The code drives ${pin}, and the schematic ties it to ${n}: that shorts the pin when they differ.`;
-    if (!w && n && use === "analog-in" && !pin.startsWith("A")) w = `${pin} can't be read with analogRead.`;
+    if (!w && n && use === "analog-in" && !/^(A|GP2[678]$)/.test(pin)) w = `${pin} can't be read with analogRead.`;
     rows.push({ pin, use, ...(at ? { at } : {}), ...(n ? { net: n } : {}), parts, verdict: w ? "check" : "match", ...(w ? { why: w } : {}) });
   };
   for (const [pin, u] of named) {
@@ -105,13 +111,13 @@ export function pinRows(named: ReturnType<typeof pinsInSource>, net: QuickNetlis
   for (const r of ran ?? []) {
     if (named.has(r.pin)) continue;
     const use: Use = r.uses.includes("switching") ? "pwm" : r.uses.includes("output") ? "output" : r.uses.includes("analog-in") ? "analog-in" : "input";
-    row(r.pin, use, undefined, wired.has(r.pin) ? undefined : `The program uses ${r.pin} when it runs, and nothing is wired to it.`);
+    row(r.pin, use, undefined, wired.has(r.pin) || r.pin === "GP25" ? undefined : `The program uses ${r.pin} when it runs, and nothing is wired to it.`);
   }
   for (const [pin, n] of wired) if (!rows.some((r) => r.pin === pin)) {
     const parts = onNet(n);
     rows.push({ pin, use: "unknown", net: n, parts, verdict: "check", why: `The schematic wires ${pin} to ${parts.join(", ") || n}, and the code doesn't use it.` });
   }
-  const order = (p: string) => (p[0] === "A" ? 100 : 0) + Number(p.slice(1));
+  const order = (p: string) => (p[0] === "A" ? 100 : 0) + Number(p.replace(/^\D+/, ""));
   return rows.sort((a, b) => order(a.pin) - order(b.pin));
 }
 

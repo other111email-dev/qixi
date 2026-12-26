@@ -1,0 +1,32 @@
+{
+  "summary": {
+    "text": "Every 2.1 seconds it asks the DHT22 on D2 for a reading: it pulls the line low for 1.2 ms, lets go, and times the 40 bits of the answer without a library. It sends temperature and humidity over serial at 9600 baud, or \"no answer\" when a bit didn't come or the checksum is wrong.",
+    "by": {
+      "kind": "agent",
+      "id": "examples-build",
+      "model": "claude-opus-5-6",
+      "provider": "anthropic (cloud)",
+      "onBehalfOf": "Ben",
+      "role": "engineer"
+    },
+    "at": "2026-12-26T00:17:16.764Z",
+    "sourceHash": "83c86af4d220ec56"
+  },
+  "build": {
+    "ok": true,
+    "at": "2026-12-26T00:17:16.896Z",
+    "sourceHash": "83c86af4d220ec56",
+    "tool": "Arduino AVR core 1.8.6, avr-gcc 7.3.0",
+    "hex": "build/room-climate.hex",
+    "elf": "build/room-climate.elf",
+    "problems": [],
+    "pinsSeen": [
+      {
+        "pin": "D2",
+        "uses": [
+          "pullup"
+        ]
+      }
+    ]
+  }
+}

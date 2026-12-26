@@ -19,6 +19,7 @@
  * (`SheetDoc.kicad`, see lean.ts); exports and re-imports still have it, in the
  * engine. v1 and v2 connections get the full project as before.
  */
+import type { RealStep } from "./make-real.ts";
 import type { Board, BoardKey, DrcReport, DrcWaiver, LvsReport } from "@zhinu/board";
 import type { LayoutReview } from "./layout-review.ts";
 import type { Patch } from "immer";
@@ -40,6 +41,7 @@ import type { Actor } from "./provenance.ts";
 import type { Role } from "./roles.ts";
 import type { SimMethods } from "./sim-protocol.ts";
 import type { CodeEvents, CodeMethods } from "./live-run.ts";
+import type { ArduinoMethods } from "./arduino-libraries.ts";
 import type { TextEditMethods } from "./text-edit.ts";
 import type { PythonMethods } from "./python-protocol.ts";
 import type { DatasheetEvents, DatasheetMethods } from "./datasheet-protocol.ts";
@@ -603,7 +605,7 @@ export interface KbAbout {
   pointsHere: { rel: string; via: string; text?: string; from: KbItem }[];
 }
 
-export interface Methods extends SimMethods, CodeMethods, TextEditMethods, PythonMethods, DatasheetMethods, Models3dMethods, LayoutEditMethods, TrashMethods, ProjectCopyMethods, RouteMethods, PourMethods, LayoutMeasureMethods, ParasiticsMethods, LibraryMethods, MasksMethods, BindMethods, SystemMethods, UnitsMethods, LabMethods, FaultsMethods, AnswersMethods, DiagnosisMethods, KbInkMethods, KbWhiteboardMethods, KbKeepMethods, PlotBigMethods, OpenDialogMethods, WikiMethods, AccessMethods, BackupMethods, PeopleMethods {
+export interface Methods extends SimMethods, CodeMethods, ArduinoMethods, TextEditMethods, PythonMethods, DatasheetMethods, Models3dMethods, LayoutEditMethods, TrashMethods, ProjectCopyMethods, RouteMethods, PourMethods, LayoutMeasureMethods, ParasiticsMethods, LibraryMethods, MasksMethods, BindMethods, SystemMethods, UnitsMethods, LabMethods, FaultsMethods, AnswersMethods, DiagnosisMethods, KbInkMethods, KbWhiteboardMethods, KbKeepMethods, PlotBigMethods, OpenDialogMethods, WikiMethods, AccessMethods, BackupMethods, PeopleMethods {
   /** `role`: the role this connection acts in (D0069), from the server's local config; ask for a lower one with `actor.role`. */
   /** `client`: what kind of client this is (D0078), for the session map; otherwise the server guesses from the connection. */
   /**
@@ -673,6 +675,10 @@ export interface Methods extends SimMethods, CodeMethods, TextEditMethods, Pytho
   "cell.create": { params: { name: string; project?: string; library?: string; open?: boolean }; result: { designId: string } };
   /** The examples that come with Qixi (Q0062); `cell`: already in the knowledge base, as this cell. Additive. */
   "examples.list": { params: { /** Also those only Niulang opens (Niulang 0258: an assembly that moves); "zhinu": where Niulang is on, since they open there. */ app?: "niulang" | "zhinu" }; result: { examples: { id: string; title: string; text: string; /** An assembly, not a schematic with a program. */ kind?: "assembly"; /** The test design it is made from (listed only in a source checkout). */ from: string; cell?: string }[] } };
+  /** The example the open cell came from, if it did: which guide goes with it (core guides.ts), and `shipped`, the `sourceHash` of the program it came with. Additive. */
+  "examples.of": { params: Record<string, never>; result: { example?: string; shipped?: string } };
+  /** From a breadboard to a board in a case (D0540, core make-real.ts): what is done and what is next for the open cell, read from its files now; `text`: in words. Changes nothing. Additive. */
+  "real.get": { params: Record<string, never>; result: { steps: RealStep[]; text: string } };
   /** Add an example whole to the knowledge base (schematic, program, wiring); one already there is given back as it is. Opens nothing. Additive. */
   "examples.add": { params: { id: string }; result: { designId: string; /** False: it was there already. */ made: boolean; /** An assembly example: Niulang's cell id (it has no schematic, so `designId` is empty). */ item?: string } };
   /** The workspace's projects (D0364), by title, each with its items' folder names. Additive (zhinu/v3). */

@@ -8,6 +8,8 @@ export interface LiveJob {
   /** The .hex text. */
   hex: string;
   net: QuickNetlist;
+  /** A Pico's program (.uf2, .elf or .bin), instead of `hex`. */
+  image?: { name: string; bytes: Uint8Array };
   /** Its .elf and sources: the worker reads the next four from them, since a build may come from someone else. */
   debug?: { elf: Uint8Array; sources: Record<string, string> };
   /** Statement starts in the program's own files: address (bytes), file, line. `end` of the function it is in. */

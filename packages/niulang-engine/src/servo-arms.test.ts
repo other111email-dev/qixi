@@ -190,7 +190,7 @@ describe("a program, its circuit and an arm in one run", () => {
       while (r.emu.cycles < end) r.run(Math.min(end, r.emu.cycles + next()), true, false);
       // Not the means a paused state shows of a pulsing pin: those are over a window that begins at a slice.
       const { sims, s } = (r as unknown as { arms: ServoArmsSim }).arms.save();
-      return { cycles: r.emu.cycles, volts: [...r.emu.quick.v], memory: [...r.emu.cpu.data], servo: servo(r), events: r.state("paused", 1).events, s, arm: sims.map(({ q, v, warm, time }) => ({ q, v, warm, time })) };
+      return { cycles: r.emu.cycles, volts: [...r.emu.quick.v], memory: [...r.emu.memory], servo: servo(r), events: r.state("paused", 1).events, s, arm: sims.map(({ q, v, warm, time }) => ({ q, v, warm, time })) };
     };
     const whole = sliced(() => end);
     let seed = 1;

@@ -8,7 +8,8 @@ import { join } from "node:path";
 import { FIRMWARE_CLOCK_HZ as HZ, type LiveServo, type LiveSound, type Project, type QuickNetlist, boardsOf, quickNetlist } from "@zhinu/core";
 import { importKicadSchematic } from "@zhinu/kicad-io";
 import { beforeAll, describe, expect, it } from "vitest";
-import { buildProgram, findServo, findToolchain, libraryPlaces } from "./build.ts";
+import { buildProgram, findToolchain } from "./build.ts";
+import { librariesIn, libraryPlaces, libraryWith } from "./libraries.ts";
 import { LiveWorker } from "./live-host.ts";
 import { LiveRun } from "./live-run.ts";
 import { pinsInSource } from "./pins.ts";
@@ -16,7 +17,7 @@ import { pinsInSource } from "./pins.ts";
 const REPO = join(import.meta.dirname, "../../../..");
 const firmware = (f: string) => readFileSync(join(REPO, "fixtures/firmware", f), "utf8");
 const tools = await findToolchain();
-const servoHere = typeof tools !== "string" && !!findServo(libraryPlaces(tools));
+const servoHere = typeof tools !== "string" && libraryWith(librariesIn(libraryPlaces(tools)), "Servo.h").library?.name === "Servo";
 let project: Project, net: QuickNetlist;
 beforeAll(async () => {
   const dir = join(REPO, "fixtures/kicad/knob_servo");
@@ -146,17 +147,10 @@ describe.skipIf(typeof tools === "string")("Arduino's Servo library", () => {
     }
   }, 60_000);
 
-  it("says how to get it where it isn't, and that the others aren't built", async () => {
+  it("says how to get it where it isn't", async () => {
     const none = mkdtempSync(join(tmpdir(), "zhinu-nolib-"));
     const e = await build({ "t.ino": "#include <Servo.h>\nServo s;\nvoid setup() { s.attach(9); }\nvoid loop() {}\n" }, { libraries: [none] });
-    expect(e.build.problems.map((p) => p.text).join()).toMatch(/Servo library, which isn't on this computer.*Manage Libraries/);
-    const w = await build({ "t.ino": "#include <Wire.h>\nvoid setup() {}\nvoid loop() {}\n" });
-    expect(w.build.problems[0]!.text).toMatch(/only Servo/);
-    // A folder that only calls itself so isn't taken.
-    mkdirSync(join(none, "Servo/src/avr"), { recursive: true });
-    writeFileSync(join(none, "Servo/library.properties"), "name=Other\n");
-    for (const f of ["Servo.h", "avr/Servo.cpp"]) writeFileSync(join(none, "Servo/src", f), "");
-    expect(findServo([none])).toBeUndefined();
+    expect(e.build.problems.map((p) => p.text).join()).toMatch(/^Servo\.h isn't on this computer.*Manage Libraries/);
     rmSync(none, { recursive: true, force: true });
   }, 60_000);
 

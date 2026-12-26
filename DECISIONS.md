@@ -106,7 +106,7 @@ A few records about the project's own working setup are left out, so the numberi
 
 ### Qixi (the whole suite)
 
-Cited in code as Q0001. 68 records.
+Cited in code as Q0001. 69 records.
 
 - **Q0001** Qixi decision records: decisions about the whole suite go in docs/decisions/ with Q ids — accepted
 - **Q0002** 3D views orbit without a stop (one shared rotator in @qixi/workbench); a find pill's marker shows in every view at a size you can see — proposed
@@ -176,10 +176,11 @@ Cited in code as Q0001. 68 records.
 - **Q0067** What you would buy, make or count on its own is a cell; the breadboard is listed under Assembly — proposed
 - **Q0068** What was typed stays until the answer is in, and every window says when the connection is gone — proposed
 - **Q0069** Zhinü's layout window shows the breadboard for looking and probing; arranging it stays in Niulang — proposed
+- **Q0071** What a sensor senses has a source of its own: every kind of source becomes one value over time before a run starts — proposed
 
 ### Zhinü (schematic editor)
 
-Cited in code as D0001 (or Zhinü D0001). 476 records.
+Cited in code as D0001 (or Zhinü D0001). 479 records.
 
 - **D0001** Record design decisions in the repo — accepted
 - **D0002** Build our own schematic editor; use KiCad for PCB layout — accepted
@@ -657,10 +658,13 @@ Cited in code as D0001 (or Zhinü D0001). 476 records.
 - **D0535** The resistance, inductance and capacitance of the layout's copper, in a net's card on the schematic — proposed
 - **D0536** No fab files with a pour's old copper, or without its copper — proposed
 - **D0537** A net's capacitance is worked out in pieces, with far copper by its share — proposed
+- **D0538** A Raspberry Pi Pico runs with its circuit: one interface for every chip, and no Raspberry Pi boot ROM — proposed
+- **D0539** Sensors in the live run are small machines on their pins, each from its data sheet — proposed
+- **D0540** Arduino libraries from the person's folders, guided first projects, and Make it real — proposed
 
 ### Niulang (mechanical CAD)
 
-Cited in code as Niulang 0001 or Niulang D0001; listed here as N0001. 229 records.
+Cited in code as Niulang 0001 or Niulang D0001; listed here as N0001. 230 records.
 
 - **N0001** Build Niulang the same way as Zhinü, with the same documentation and rules — proposed
 - **N0002** Niulang is a separate project and a client of Zhinü's knowledge base engine — proposed
@@ -891,3 +895,4 @@ Cited in code as Niulang 0001 or Niulang D0001; listed here as N0001. 229 record
 - **N0261** Natural frequencies and steady heat of a part, on the strength simulation's mesh; nothing filled in for a person — proposed
 - **N0262** A joint inside a placed part moves in the bigger assembly; what stands still in the part stands still in it only, and its own limits come along — proposed
 - **N0263** The breadboard stands in its cell's assembly as one piece, the servo is one and the same part, and holes and pins can be picked — proposed
+- **N0264** A sensor on the breadboard is worked in its card: what it senses, and where that comes from — proposed

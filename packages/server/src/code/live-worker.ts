@@ -4,7 +4,7 @@
  * the only way out are the messages of live-types.ts.
  */
 import { parentPort, workerData } from "node:worker_threads";
-import { type ArmsDriver, FIRMWARE_CLOCK_HZ as HZ, type LiveState } from "@zhinu/core";
+import { type ArmsDriver, type LiveState } from "@zhinu/core";
 import { readElf } from "./elf.ts";
 import { LiveRun } from "./live-run.ts";
 import type { LiveAsk, LiveJob } from "./live-types.ts";
@@ -90,7 +90,7 @@ function slice(): void {
       }
     }
     while (now - begin < SLICE && run.t < target) {
-      const stop = run.run(Math.min(target * HZ, run.emu.cycles + 0.001 * HZ), true, resume);
+      const stop = run.run(Math.min(target * run.hz, run.emu.cycles + 0.001 * run.hz), true, resume);
       resume = false;
       if (stop) return void pause(stop);
       now = performance.now();
@@ -113,6 +113,9 @@ function fail(e: unknown): void {
   send();
 }
 
+const lined = () => {
+  if (!run.hasLines()) throw new Error("This program's source lines aren't known, so it can't go line by line: play, pause, and go to a time instead");
+};
 /** A step is nearly always over at once; a line that waits a second (delay) answers while it still runs. */
 const settle = () => new Promise<void>((done) => {
   if (status !== "playing") return done();
@@ -136,6 +139,7 @@ async function answer(q: LiveAsk): Promise<unknown> {
       await settle();
       break;
     case "step":
+      lined();
       if (status === "playing") pause("you paused");
       run.beginStep();
       go("step");
@@ -145,6 +149,7 @@ async function answer(q: LiveAsk): Promise<unknown> {
       if (status === "playing") pause("you paused");
       break;
     case "back":
+      lined();
       if (status === "playing") pause("you paused");
       stopped = run.back() ? "step" : "the start of the run";
       resume = true;
@@ -152,7 +157,7 @@ async function answer(q: LiveAsk): Promise<unknown> {
       break;
     case "seek":
       if (status === "playing") pause("you paused");
-      run.goTo(Math.round(q.t * HZ));
+      run.goTo(Math.round(q.t * run.hz));
       stopped = undefined;
       resume = true;
       send();
@@ -168,7 +173,7 @@ async function answer(q: LiveAsk): Promise<unknown> {
         resume = false;
         if (stop) pause(stop);
       }
-      if (!run.input(q.ref, q.input)) throw new Error(`${q.ref} isn't a ${{ position: "knob", pressed: "button", arm: "servo", draw: "servo" }[q.input.kind]} in this run`);
+      if (!run.input(q.ref, q.input)) throw new Error(`${q.ref} isn't a ${{ position: "knob", pressed: "button", arm: "servo", draw: "servo", temperature: "temperature sensor", humidity: "humidity sensor", distance: "distance sensor" }[q.input.kind]} in this run`);
       if (status !== "playing" || performance.now() - sent > EVERY) send();
       break;
     case "traces":

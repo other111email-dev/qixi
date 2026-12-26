@@ -3,16 +3,17 @@
  * runs, one a person and cell (runs.ts, D0532), each followed by every window that sees it.
  */
 import { randomUUID } from "node:crypto";
-import { existsSync, lstatSync, readFileSync } from "node:fs";
-import { join, relative } from "node:path";
+import { existsSync, lstatSync, readFileSync, statSync } from "node:fs";
+import { basename, isAbsolute, join, relative } from "node:path";
 import {
-  type Actor, type ArmsJob, boardsOf, boardThatOnlyWires, type CodeTarget, CODE_TARGETS, type CodeEvents, type CodeJson, type CodeMethods, type CodeProgram, type Engine, FIRMWARE_FIELD, firmwareHash, type LiveDetail, type LiveState, plainNet, computeNetlist, quickNetlist, type QuickNetlist, quickNets, sameCircuit, lineHunks, textLines, movedLine,
+  type Actor, type ArmsJob, boardsOf, boardThatOnlyWires, type CodeTarget, CODE_TARGETS, type CodeEvents, type CodeJson, type CodeMethods, CODE_SCHEMA_VERSION, type CodeProgram, type Engine, FIRMWARE_FIELD, firmwareHash, IMAGE_MAX, imageNameOk, isQuantity, type LiveDetail, type LiveState, plainNet, computeNetlist, quickNetlist, type QuickNetlist, quickNets, sameCircuit, lineHunks, textLines, movedLine,
 } from "@zhinu/core";
 import { writeHex } from "../sim/firmware.ts";
 import { simViewDir } from "../sim/view.ts";
 import { buildProgram, findToolchain } from "./build.ts";
 import { type DetailHost, runDetail } from "./detail.ts";
 import { LiveWorker } from "./live-host.ts";
+import { picoFlash } from "./live-pico-image.ts";
 import { asked } from "../access/limits.ts";
 import { personKey } from "../access/store.ts";
 import { pinRows, pinsInSource } from "./pins.ts";
@@ -21,8 +22,8 @@ import { fenced } from "./tool-run.ts";
 import { checkFront, checkText, textHash, textOf } from "./text-files.ts";
 import { codeDir, lastLogged, logCode, programDir, programNames, PROGRAM_MAX, readBuilt, readCode, readSource, SOURCE_MAX, sourceFiles, sourceHashOf, sourceNameOk, sourcesOf, writeCode, writeFileWhole } from "./programs.ts";
 
-/** `wiring.*` is wiring-host.ts, `arms.*` is arms-host.ts. */
-type Handlers = { [M in Exclude<keyof CodeMethods, `${"wiring" | "arms"}.${string}`>]: (params: CodeMethods[M]["params"], client: RunClient) => Promise<CodeMethods[M]["result"]> | CodeMethods[M]["result"] };
+/** `wiring.*` is wiring-host.ts, `arms.*` is arms-host.ts, `sources.*` sources-host.ts. */
+type Handlers = { [M in Exclude<keyof CodeMethods, `${"wiring" | "arms" | "sources"}.${string}`>]: (params: CodeMethods[M]["params"], client: RunClient) => Promise<CodeMethods[M]["result"]> | CodeMethods[M]["result"] };
 
 export interface CodeHostEnv extends RunsEnv {
   engine(): Engine;
@@ -46,6 +47,8 @@ export interface CodeHostEnv extends RunsEnv {
   simRun: (params: Parameters<DetailHost["simRun"]>[0], actor: Actor) => ReturnType<DetailHost["simRun"]>;
   /** The assemblies its servos turn (arms-host.ts, Q0066): what moves them, and `net` with what is said of those servos. */
   arms(net: QuickNetlist): Promise<{ net: QuickNetlist; arms?: ArmsJob; notes: string[] }>;
+  /** `net` with what its sensors sense (sources-host.ts, Q0071). */
+  sources(net: QuickNetlist): Promise<QuickNetlist>;
   broadcast<E extends Exclude<keyof CodeEvents, "live">>(event: E, data: CodeEvents[E]): void;
 }
 
@@ -63,7 +66,9 @@ export function fits(net: QuickNetlist): void {
 }
 
 /** What a program for this board is built for. */
-const targetOf = (b: ReturnType<typeof boardsOf>[number] | undefined): CodeTarget | undefined => (b?.pins.chip === "nano" ? "nano" : b && "uno");
+const targetOf = (b: ReturnType<typeof boardsOf>[number] | undefined): CodeTarget | undefined => b?.pins.chip;
+const BOARDS = "Arduino Uno or Nano or Raspberry Pi Pico";
+const NO_PICO_BUILD = "Qixi can't build a program for a Raspberry Pi Pico yet. Build it with the Arduino IDE, the Pico SDK or another tool, and load the .uf2, .elf or .bin it makes";
 
 export class CodeHost {
   private readonly env: CodeHostEnv;
@@ -144,7 +149,7 @@ export class CodeHost {
     return { dir };
   }
 
-  /** The Uno or Nano a program runs on: the one it names, else the only one there is. */
+  /** The board a program runs on: the one it names, else the only one there is. */
   private boardOf(code: CodeJson): ReturnType<typeof boardsOf>[number] | undefined {
     const all = boardsOf(this.env.engine().state);
     return all.find((b) => b.symbol === code.part) ?? (code.part === undefined && all.length === 1 ? all[0] : undefined);
@@ -159,12 +164,12 @@ export class CodeHost {
   /** A program's hash and the pins its source names, kept until a file is another one, or has another size or time.
    * Not kept while a file is new: two changes within a few milliseconds can have the same times (third look, R2). */
   private readonly known = new Map<string, { files: string; sourceHash: string; named: ReturnType<typeof pinsInSource> }>();
-  private read(dir: string): { sourceHash: string; named: ReturnType<typeof pinsInSource> } {
+  private read(dir: string, pico = readCode(dir).target === "pico"): { sourceHash: string; named: ReturnType<typeof pinsInSource> } {
     const stats = sourceFiles(dir).map((f) => [f, lstatSync(join(dir, f), { bigint: true })] as const);
-    const files = JSON.stringify(stats.map(([f, s]) => [f, `${s.ino}`, `${s.size}`, `${s.mtimeNs}`, `${s.ctimeNs}`]));
+    const files = JSON.stringify([pico, ...stats.map(([f, s]) => [f, `${s.ino}`, `${s.size}`, `${s.mtimeNs}`, `${s.ctimeNs}`])]);
     const old = this.known.get(dir);
     if (old?.files === files) return old;
-    const sources = sourcesOf(dir), now = { files, sourceHash: sourceHashOf(sources), named: pinsInSource(sources) };
+    const sources = sourcesOf(dir), now = { files, sourceHash: sourceHashOf(sources), named: pinsInSource(sources, pico) };
     if (this.known.size > 500) this.known.clear();
     if (stats.every(([, s]) => Date.now() - Number(s.ctimeMs) > 1000)) this.known.set(dir, now);
     else this.known.delete(dir);
@@ -177,7 +182,7 @@ export class CodeHost {
     const { sourceHash, named } = this.read(dir);
     const board = this.boardOf(code);
     const b = code.build;
-    const has = b?.ok && b.hex && b.elf && existsSync(join(dir, b.hex)) && existsSync(join(dir, b.elf));
+    const has = b?.ok && (code.target === "pico" ? b.image && existsSync(join(dir, b.image)) : b.hex && b.elf && existsSync(join(dir, b.hex)) && existsSync(join(dir, b.elf)));
     const project = this.env.engine().state;
     const net = board && quickNetlist(project, board.symbol);
     const on = new Map(computeNetlist(project).nets.map((n) => [plainNet(n.name), n.nodes.filter((x) => x.ref !== board?.ref && !x.ref.startsWith("#")).map((x) => `${x.ref}.${x.pin}`)]));
@@ -211,11 +216,13 @@ export class CodeHost {
             // A folder that isn't a program (no code.json, or one that can't be read) isn't listed.
           }
         }
-        return { programs, ...(typeof t === "string" ? { noBuild: t } : {}) };
+        const picos = boardsOf(this.env.engine().state).filter((b) => b.pins.chip === "pico").map((b) => b.ref);
+        return { programs, ...(typeof t === "string" ? { noBuild: t } : {}), ...(picos.length ? { picos } : {}) };
       },
       "code.read": ({ program, file }, client) => this.readFile(this.dirOf(program).dir, file, client),
       "code.write": (p, client) => this.write(p, client),
       "code.build": ({ program, why }, client) => this.build(program, client.actor, why),
+      "code.load": (p, client) => this.load(p, client),
       "code.breaks": async ({ program, file, lines, line, on, run: id }, client) => {
         const { dir } = this.dirOf(program), { key, run } = this.breaksFor(client, program, dir, id);
         const breaks = { ...this.breaks.get(key) };
@@ -259,7 +266,9 @@ export class CodeHost {
         return this.publish(client, r, await r.worker.ask({ ask: "state" }));
       },
       "live.input": async ({ ref, input, run }, client) => {
-        if (!["position", "pressed", "arm", "draw"].includes(input.kind)) throw new Error("An input is a knob's position, a button pressed, or a servo's arm or draw");
+        const sensed = isQuantity(input.kind);
+        if (!sensed && !["position", "pressed", "arm", "draw"].includes(input.kind)) throw new Error("An input is a knob's position, a button pressed, a servo's arm or draw, or what a sensor senses: its temperature, humidity or distance");
+        if (sensed && input.value !== null && !(Number.isFinite(input.value) && Math.abs(input.value as number) <= 1e6)) throw new Error("What a sensor senses is a number (°C, %RH or mm), or null to hand it back to its source");
         if (input.kind === "position" && !Number.isFinite(input.value)) throw new Error("A knob's position is a number from 0 to 1");
         if ((input.kind === "arm" || input.kind === "draw") && input.value !== null && !(Number.isFinite(input.value) && Math.abs(input.value) <= (input.kind === "arm" ? 3600 : 100) && (input.kind === "arm" || input.value >= 0))) throw new Error(input.kind === "arm" ? "A servo's arm is an angle in degrees, or null to hand it back" : "A servo's draw is a current in A, from 0 to 100, or null to hand it back");
         const r = this.worked(client, run);
@@ -294,6 +303,7 @@ export class CodeHost {
   /** A stretch again in full SPICE (detail.ts, D0530). */
   private async detail(from: number, to: number, client: RunClient, id: string | undefined): Promise<LiveDetail> {
     const run = this.worked(client, id), { worker, details, cell } = run;
+    if (worker.job.net.chip === "rp2040") throw new Error("A stretch in full SPICE is for an Arduino Uno or Nano so far: a Pico's run has the quick circuit only");
     // `sim.run` simulates the open cell as it is now: that must be the circuit this run plays.
     const check = () => {
       if (this.env.cell() !== cell) throw new Error("Another cell is open now: open the one this program runs in, then simulate in detail");
@@ -354,11 +364,11 @@ export class CodeHost {
       if (!sourceNameOk(f)) throw new Error(`"${f.slice(0, 80)}" can't be a source file's name: a plain name ending in .ino, .c, .cpp, .h, .hpp, .md or .txt`);
       checkText(f, text, SOURCE_MAX);
     }
-    if (p.target !== undefined && !Object.hasOwn(CODE_TARGETS, p.target)) throw new Error(`Only an Arduino Uno or Nano can be the target so far`);
+    if (p.target !== undefined && !Object.hasOwn(CODE_TARGETS, p.target)) throw new Error(`Only an ${BOARDS} can be the target so far`);
     if (p.main !== undefined && !sourceNameOk(p.main)) throw new Error("`main` is the name of a source file");
     if (Object.values(files).reduce((a, t) => a + Buffer.byteLength(t), 0) > PROGRAM_MAX) throw new Error(`A program's sources are at most ${PROGRAM_MAX / 1024} KB together`);
     const board = p.ref === undefined ? undefined : boardsOf(this.env.engine().state).find((b) => b.ref === p.ref);
-    if (p.ref !== undefined && !board) throw new Error(this.onlyWires(p.ref) ?? `${p.ref} isn't an Arduino Uno or Nano in the open schematic`);
+    if (p.ref !== undefined && !board) throw new Error(this.onlyWires(p.ref) ?? `${p.ref} isn't an ${BOARDS} in the open schematic`);
     const dir = programDir(codeDir(this.env.folder() ?? this.env.make()), p.program);
     const kb = this.env.kb();
     if (kb && !/^projects[\\/]/.test(relative(kb, dir)) && !this.env.who(client).owner) throw new Error("Only the owner of this Qixi changes library cells");
@@ -393,9 +403,9 @@ export class CodeHost {
     }
     const only = boardsOf(this.env.engine().state);
     // The board says what it is built for; without one, what was asked.
-    const runsOn = board ?? this.boardOf(old ?? { schemaVersion: 1, title: "", target: "uno", main }), target = targetOf(runsOn) ?? p.target ?? old?.target ?? "uno";
+    const runsOn = board ?? this.boardOf(old ?? { schemaVersion: CODE_SCHEMA_VERSION, title: "", target: "uno", main }), target = targetOf(runsOn) ?? p.target ?? old?.target ?? "uno";
     const part = board?.symbol ?? old?.part ?? (only.length === 1 ? only[0]!.symbol : undefined);
-    const code: CodeJson = { ...(old ?? { schemaVersion: 1 as const }), title: p.title?.trim().slice(0, 200) || old?.title || p.program, target, main, ...(part ? { part } : {}) };
+    const code: CodeJson = { ...(old ?? { schemaVersion: CODE_SCHEMA_VERSION }), title: p.title?.trim().slice(0, 200) || old?.title || p.program, target, main, ...(part ? { part } : {}) };
     if (p.summary !== undefined) {
       const text = p.summary.trim().slice(0, 4000);
       if (text) code.summary = { text, by: actor, at: new Date().toISOString(), sourceHash: sourceHashOf(sourcesOf(dir)) };
@@ -419,6 +429,8 @@ export class CodeHost {
     const same = () => {
       if (this.env.cell() !== cell) throw new Error(`Another cell was opened while ${name} was being built: open its cell and build it again`);
     };
+    const target = targetOf(this.boardOf(readCode(dir))) ?? readCode(dir).target;
+    if (target === "pico") throw new Error(NO_PICO_BUILD);
     if (this.building.has(dir)) throw new Error(`${name} is being built already`);
     if (this.env.signIn() && !fenced()) throw new Error("Programs aren't built on this server: people sign in here, and the compiler can't be fenced off from the server's files. The fence is bubblewrap, on Linux: install it, or allow it for the service Qixi runs as");
     const t = await findToolchain();
@@ -426,7 +438,7 @@ export class CodeHost {
     this.building.add(dir);
     try {
       const sources = sourcesOf(dir);
-      const built = await buildProgram(t, name, readCode(dir).main, sources, sourceHashOf(sources), { target: targetOf(this.boardOf(readCode(dir))) ?? readCode(dir).target });
+      const built = await buildProgram(t, name, readCode(dir).main, sources, sourceHashOf(sources), { target });
       same();
       const board = this.boardOf(readCode(dir));
       if (built.hex && built.elf) {
@@ -434,14 +446,7 @@ export class CodeHost {
         writeFileWhole(join(dir, built.build.elf!), built.elf);
         if (board) {
           try {
-            const net = quickNetlist(this.env.engine().state, board.symbol);
-            fits(net);
-            const w = new LiveWorker({ id: "probe", program: name, hex: built.hex, net, lines: [], vars: [], notes: [] });
-            try {
-              built.build.pinsSeen = await w.ask({ ask: "probe", seconds: PROBE_S });
-            } finally {
-              await w.stop();
-            }
+            built.build.pinsSeen = await this.probe(name, board.symbol, { hex: built.hex });
           } catch {
             // The pin check then goes by the source alone.
           }
@@ -461,6 +466,62 @@ export class CodeHost {
     }
   }
 
+  /** What a short run does with each pin. */
+  private async probe(name: string, symbol: string, code: { hex: string; image?: { name: string; bytes: Uint8Array } }): Promise<{ pin: string; uses: string[] }[]> {
+    const net = quickNetlist(this.env.engine().state, symbol);
+    fits(net);
+    const w = new LiveWorker({ id: "probe", program: name, ...code, net, lines: [], vars: [], notes: [] });
+    try {
+      return await w.ask({ ask: "probe", seconds: PROBE_S });
+    } finally {
+      await w.stop();
+    }
+  }
+
+  /** A program for a Pico that was built elsewhere (D0538): checked, kept as the program's build, ready to play. */
+  private async load(p: CodeMethods["code.load"]["params"], client: RunClient): Promise<CodeProgram> {
+    const { actor } = client;
+    const file = p.path === undefined ? (p.file ?? "") : basename(p.path), big = `${file.slice(0, 80)} is over ${IMAGE_MAX / 1024 / 1024} MB`;
+    if (!imageNameOk(file)) throw new Error(`"${file.slice(0, 80)}" isn't a Pico's program: a .uf2, .elf or .bin is, with a plain name`);
+    let bytes: Uint8Array;
+    if (p.path !== undefined) {
+      const s = isAbsolute(p.path) ? statSync(p.path, { throwIfNoEntry: false }) : undefined;
+      if (!s?.isFile()) throw new Error(`There is no file ${p.path.slice(0, 300)}${isAbsolute(p.path) ? "" : ": give its whole path"}`);
+      if (s.size > IMAGE_MAX) throw new Error(big);
+      bytes = new Uint8Array(readFileSync(p.path));
+    } else {
+      if (typeof p.data !== "string") throw new Error("Give the program: `file` and `data`, or `path`");
+      if (p.data.length > Math.ceil(IMAGE_MAX / 3) * 4) throw new Error(big);
+      if (p.data.length % 4 || !/^[A-Za-z0-9+/]*={0,2}$/.test(p.data)) throw new Error("`data` is the file's bytes as base64");
+      bytes = new Uint8Array(Buffer.from(p.data, "base64"));
+    }
+    picoFlash(file, bytes); // its checks
+    const dir = programDir(codeDir(this.env.folder() ?? this.env.make()), p.program), old = existsSync(dir) ? readCode(dir) : undefined;
+    const picos = boardsOf(this.env.engine().state).filter((b) => b.pins.chip === "pico");
+    const board = p.ref !== undefined ? picos.find((b) => b.ref === p.ref) : (picos.find((b) => b.symbol === old?.part) ?? (picos.length === 1 ? picos[0] : undefined));
+    if (!board) throw new Error(p.ref !== undefined ? `${p.ref} isn't a Raspberry Pi Pico in the open schematic` : picos.length ? `Which one is it for? There are ${picos.map((b) => b.ref).join(", ")}` : "There is no Raspberry Pi Pico in the open schematic for it to run on");
+    if (old && (old.target !== "pico" || sourceFiles(dir).some((f) => !/\.(md|txt)$/i.test(f)))) throw new Error(`${p.program} has its own source here, which this file wasn't built from as far as Qixi knows: load it under another name`);
+    const why = p.why?.trim().slice(0, 1000), at = new Date().toISOString(), main = old?.main ?? "about.md";
+    const image = `build/${p.program}.${file.split(".").pop()!.toLowerCase()}`, cell = this.env.cell();
+    let pinsSeen: { pin: string; uses: string[] }[] | undefined;
+    try {
+      pinsSeen = await this.probe(p.program, board.symbol, { hex: "", image: { name: image, bytes } });
+    } catch {
+      // The pin check then has nothing to say.
+    }
+    if (this.env.cell() !== cell) throw new Error("Another cell was opened while the program was being loaded: nothing was kept");
+    if (!existsSync(join(dir, main))) writeFileWhole(join(dir, main), `# ${p.title?.trim().slice(0, 200) || p.program}\n\nThis program was built somewhere else and loaded here: Qixi has what runs on the Pico, not its source. Notes about it, such as where the source is, can go here.\n`);
+    writeFileWhole(join(dir, image), bytes);
+    const sourceHash = sourceHashOf(sourcesOf(dir));
+    writeCode(dir, {
+      ...(old ?? { schemaVersion: CODE_SCHEMA_VERSION }), title: p.title?.trim().slice(0, 200) || old?.title || p.program, target: "pico", main, part: board.symbol,
+      build: { ok: true, at, sourceHash, tool: `${file}, built elsewhere`, image, problems: [], ...(pinsSeen ? { pinsSeen } : {}) },
+    });
+    logCode(dir, { by: actor, what: "build", why: `Loaded ${file}${why ? `: ${why}` : ""}`, files: [file], hashes: { [file]: textHash(Buffer.from(bytes)) }, sourceHash, ok: true });
+    this.changed(p.program);
+    return this.program(p.program);
+  }
+
   /** The .hex on the part, as `sim.firmware.set` does: a full SPICE run then runs the same program. */
   private putOn(board: { ref: string; symbol: string }, file: string, hex: string, actor: Actor): void {
     writeHex(simViewDir(this.env.make()), file, hex);
@@ -476,14 +537,17 @@ export class CodeHost {
     const { dir } = this.dirOf(name);
     const p = this.program(name);
     const b = p.code.build;
-    if (!b?.ok || p.buildState === "none") throw new Error(`${name} ${b && !b.ok ? "didn't build" : "isn't built yet"}: build it first`);
+    if (!b?.ok || p.buildState === "none") throw new Error(p.code.target === "pico" ? `${name} has nothing to run yet. ${NO_PICO_BUILD}` : `${name} ${b && !b.ok ? "didn't build" : "isn't built yet"}: build it first`);
     const board = this.boardOf(p.code);
-    if (!board) throw new Error(this.onlyWires() ?? `${name} has no Arduino Uno or Nano to run on in the open schematic${p.code.part ? " (its part is gone: choose another)" : ""}`);
-    const hex = readBuilt(dir, b.hex!)?.toString("latin1"), elf = readBuilt(dir, b.elf!);
-    if (!hex || !elf) throw new Error(`${name}'s build is gone: build it again`);
-    const debug = { elf: new Uint8Array(elf), sources: sourcesOf(dir) };
-    const plain = quickNetlist(this.env.engine().state, board.symbol), cell = this.env.cell();
-    fits(plain);
+    if (!board) throw new Error(this.onlyWires() ?? `${name} has no ${BOARDS} to run on in the open schematic${p.code.part ? " (its part is gone: choose another)" : ""}`);
+    const pico = board.pins.chip === "pico";
+    if (pico !== (p.code.target === "pico")) throw new Error(`${name} was made for ${CODE_TARGETS[p.code.target]}, and ${board.ref} is ${pico ? "a Raspberry Pi Pico" : "an Arduino"}`);
+    const hex = pico ? "" : readBuilt(dir, b.hex!)?.toString("latin1"), elf = pico ? undefined : readBuilt(dir, b.elf!), bytes = pico ? readBuilt(dir, b.image!) : undefined;
+    if (pico ? !bytes : !hex || !elf) throw new Error(`${name}'s build is gone: ${pico ? "load" : "build"} it again`);
+    const debug = elf && { elf: new Uint8Array(elf), sources: sourcesOf(dir) };
+    const circuit = quickNetlist(this.env.engine().state, board.symbol), cell = this.env.cell();
+    fits(circuit);
+    const plain = await this.env.sources(circuit);
     const { net, arms, notes } = withArms ? await this.env.arms(plain) : { net: plain, notes: [] as string[] };
     if (this.env.cell() !== cell) throw new Error("Another cell was opened while this program was being started");
     // From here to `add` nothing is waited for, so two starts at once can't both find room.
@@ -495,7 +559,7 @@ export class CodeHost {
     if (breaksOf !== mine) this.breaks.set(breaksOf, breaks); // an agent for nobody in particular: the run counts as the one person's here
     const worker = new LiveWorker(
       {
-        id: randomUUID(), program: name, hex, net, debug, lines: [], vars: [], ...(arms ? { arms } : {}),
+        id: randomUUID(), program: name, hex: hex!, net, ...(debug ? { debug } : {}), ...(bytes ? { image: { name: b.image!, bytes: new Uint8Array(bytes) } } : {}), lines: [], vars: [], ...(arms ? { arms } : {}),
         notes: [...(p.buildState === "old" ? ["The source has changed since this was built: the run is of the old build, and lines may not fit."] : []), ...notes],
       },
       (s) => this.runs.list.includes(run) && this.runs.publish(run, s),

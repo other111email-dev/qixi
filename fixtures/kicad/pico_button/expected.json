@@ -1,5 +1,5 @@
 {
-  "description": "A Raspberry Pi Pico on a breadboard (batch 46 item 5): a push button from GP2 to ground, an LED on GP16 through a 330 Ω resistor. Qixi wires it up but runs no program on it.",
+  "description": "A Raspberry Pi Pico on a breadboard (batch 46 item 5): a push button from GP2 to ground, an LED on GP16 through a 330 Ω resistor. The live run plays programs built elsewhere on it (D0538): fixtures/firmware/pico/blink.uf2 and knob.uf2.",
   "generatedBy": "fixtures/kicad/build.ts",
   "nets": [
     {

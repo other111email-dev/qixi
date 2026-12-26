@@ -5,7 +5,7 @@
 import { closeSync, constants, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { randomBytes } from "node:crypto";
 import { basename, dirname, join } from "node:path";
-import { CODE_DIR, CODE_FILE, CODE_LOG_FILE, CODE_TARGETS, type CodeJson, type CodeLogEntry, fnv1a64 } from "@zhinu/core";
+import { CODE_DIR, CODE_FILE, CODE_LOG_FILE, CODE_TARGETS, type CodeJson, type CodeLogEntry, CODE_SCHEMA_VERSION, fnv1a64, upgradeCode } from "@zhinu/core";
 import { simViewDir } from "../sim/view.ts";
 
 export const SOURCE_MAX = 512 * 1024;
@@ -104,15 +104,15 @@ export function readCode(dir: string): CodeJson {
   if (!isReal(p, "file") || lstatSync(p).size > SOURCE_MAX) throw new Error(`${basename(dir)} has no ${CODE_FILE}`);
   let j: Partial<CodeJson>;
   try {
-    j = JSON.parse(readFileSync(p, "utf8")) as Partial<CodeJson>;
+    j = upgradeCode(JSON.parse(readFileSync(p, "utf8"))) as Partial<CodeJson>;
   } catch {
     throw new Error(`${basename(dir)}/${CODE_FILE} can't be read: it isn't valid JSON`);
   }
-  if (j?.schemaVersion !== 1) throw new Error(`${basename(dir)}/${CODE_FILE} is of a version this Qixi doesn't know (${String(j?.schemaVersion)})`);
+  if (j?.schemaVersion !== CODE_SCHEMA_VERSION) throw new Error(`${basename(dir)}/${CODE_FILE} is of a version this Qixi doesn't know (${String(j?.schemaVersion)})`);
   if (typeof j.title !== "string" || typeof j.main !== "string" || !sourceNameOk(j.main) || !j.target || !(j.target in CODE_TARGETS)) throw new Error(`${basename(dir)}/${CODE_FILE} has no usable title, main or target`);
   const b = j.build;
   // What a build left is used by name only, inside build/.
-  if (b && (!Array.isArray(b.problems) || [b.hex, b.elf].some((f) => f !== undefined && !/^build\/[\w-]+\.(hex|elf)$/.test(f)))) delete j.build;
+  if (b && (!Array.isArray(b.problems) || [b.hex, b.elf].some((f) => f !== undefined && !/^build\/[\w-]+\.(hex|elf)$/.test(f)) || (b.image !== undefined && !/^build\/[\w-]+\.(uf2|elf|bin)$/.test(b.image)))) delete j.build;
   return j as CodeJson;
 }
 

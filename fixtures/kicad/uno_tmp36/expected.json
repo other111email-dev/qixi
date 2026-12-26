@@ -1,0 +1,191 @@
+{
+  "description": "A temperature sensor in the live run (batch 48, D0539): a TMP36 in its TO-92 package, drawn with KiCad's LM35-LP symbol, which has the same three pins, on an Arduino Uno's A0. The sketch is fixtures/firmware/tmp36.ino. It has no SPICE model (Sim.Enable 0).",
+  "generatedBy": "fixtures/kicad/build.ts",
+  "nets": [
+    {
+      "name": "",
+      "nodes": [
+        "U1.2",
+        "A1.9"
+      ]
+    },
+    {
+      "name": "",
+      "nodes": [
+        "U1.1",
+        "A1.5"
+      ]
+    },
+    {
+      "name": "",
+      "nodes": [
+        "U1.3",
+        "A1.6",
+        "A1.7",
+        "A1.29"
+      ]
+    },
+    {
+      "name": "",
+      "nodes": [
+        "A1.15"
+      ]
+    },
+    {
+      "name": "",
+      "nodes": [
+        "A1.16"
+      ]
+    },
+    {
+      "name": "",
+      "nodes": [
+        "A1.17"
+      ]
+    },
+    {
+      "name": "",
+      "nodes": [
+        "A1.18"
+      ]
+    },
+    {
+      "name": "",
+      "nodes": [
+        "A1.19"
+      ]
+    },
+    {
+      "name": "",
+      "nodes": [
+        "A1.20"
+      ]
+    },
+    {
+      "name": "",
+      "nodes": [
+        "A1.21"
+      ]
+    },
+    {
+      "name": "",
+      "nodes": [
+        "A1.22"
+      ]
+    },
+    {
+      "name": "",
+      "nodes": [
+        "A1.23"
+      ]
+    },
+    {
+      "name": "",
+      "nodes": [
+        "A1.24"
+      ]
+    },
+    {
+      "name": "",
+      "nodes": [
+        "A1.25"
+      ]
+    },
+    {
+      "name": "",
+      "nodes": [
+        "A1.26"
+      ]
+    },
+    {
+      "name": "",
+      "nodes": [
+        "A1.27"
+      ]
+    },
+    {
+      "name": "",
+      "nodes": [
+        "A1.28"
+      ]
+    },
+    {
+      "name": "",
+      "nodes": [
+        "A1.1"
+      ]
+    },
+    {
+      "name": "",
+      "nodes": [
+        "A1.8"
+      ]
+    },
+    {
+      "name": "",
+      "nodes": [
+        "A1.4"
+      ]
+    },
+    {
+      "name": "",
+      "nodes": [
+        "A1.3"
+      ]
+    },
+    {
+      "name": "",
+      "nodes": [
+        "A1.2"
+      ]
+    },
+    {
+      "name": "",
+      "nodes": [
+        "A1.30"
+      ]
+    },
+    {
+      "name": "",
+      "nodes": [
+        "A1.10"
+      ]
+    },
+    {
+      "name": "",
+      "nodes": [
+        "A1.11"
+      ]
+    },
+    {
+      "name": "",
+      "nodes": [
+        "A1.12"
+      ]
+    },
+    {
+      "name": "",
+      "nodes": [
+        "A1.13"
+      ]
+    },
+    {
+      "name": "",
+      "nodes": [
+        "A1.14"
+      ]
+    },
+    {
+      "name": "",
+      "nodes": [
+        "A1.31"
+      ]
+    },
+    {
+      "name": "",
+      "nodes": [
+        "A1.32"
+      ]
+    }
+  ]
+}

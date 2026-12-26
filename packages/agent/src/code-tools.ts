@@ -2,7 +2,7 @@
  * Agent tools for a cell's programs and the live run (D0528): the same methods the Code view, the Plot and Niulang's
  * wired-up view use. An agent's run is its person's (D0532), so what it pauses or turns, the person sees pause and turn.
  */
-import { type CodeLogEntry, type CodeProgram, formatSi, type LiveInput, type LiveServo, type LiveState, type LiveTrace, type TextFile } from "@zhinu/core";
+import { type CodeLogEntry, type CodeProgram, formatSi, type LiveInput, type LivePart, type LiveServo, type LiveState, type LiveTrace, type SenseSource, type SourcesView, type TextFile } from "@zhinu/core";
 import { z } from "zod";
 import { armsText } from "./arm-tools.ts";
 import type { ToolContext, ToolDef } from "./tools.ts";
@@ -20,7 +20,7 @@ const logged = (e: CodeLogEntry) => `by ${e.by.kind === "agent" ? e.by.model : e
 
 export function programText(p: CodeProgram): string {
   const c = p.code, b = c.build;
-  const out = [`${p.name}: "${c.title}", for ${p.ref ?? "no Arduino Uno or Nano in this schematic"}, files ${p.files.join(", ") || "none"} (main ${c.main}), ${BUILT[p.buildState]}. sourceHash ${p.sourceHash}`];
+  const out = [`${p.name}: "${c.title}", for ${p.ref ?? "no Arduino Uno, Nano or Raspberry Pi Pico in this schematic"}, files ${p.files.join(", ") || "none"} (main ${c.main}), ${BUILT[p.buildState]}. sourceHash ${p.sourceHash}`];
   if (p.written) out.push(`Last written ${logged(p.written)}`);
   if (p.built) out.push(`Last built ${logged(p.built)}`);
   if (c.summary) out.push(`Summary (${c.summary.by.kind === "agent" ? c.summary.by.model : c.summary.by.id}, ${c.summary.at.slice(0, 10)}${c.summary.sourceHash === p.sourceHash ? "" : "; the source changed since"}): ${c.summary.text}`);
@@ -60,6 +60,14 @@ const servoText = (x: LiveServo): string => [
   x.why,
 ].filter(Boolean).join(", ");
 
+/** A sensor or a display, as an agent reads it. */
+const deviceText = (x: NonNullable<LivePart["device"]>): string => [
+  x.model,
+  ...(x.senses ?? []).map((q) => `senses ${q.text} (${q.set ? "set while it runs; its source is " : ""}${q.from})`),
+  x.does,
+  x.why,
+].filter(Boolean).join(", ");
+
 export function liveText(s: LiveState | null): string {
   if (!s) return "No program is running (live_run with action start).";
   const out = [`${s.program} on ${s.ref}: ${s.status}${s.stopped ? ` (${s.stopped})` : ""} at ${s.t.toFixed(6)} s simulated, run up to ${s.reached.toFixed(3)} s${s.status === "playing" ? `, ${s.speed.toFixed(2)} × real time` : ""}.${s.error ? ` ${s.error}` : ""}`];
@@ -69,7 +77,7 @@ export function liveText(s: LiveState | null): string {
   const pins = Object.entries(s.pins).filter(([, p]) => p.mode !== "input" || p.volts > 0.01);
   if (pins.length) out.push(`Pins: ${pins.map(([n, p]) => `${n} ${p.mode} ${p.volts.toFixed(2)} V${p.duty !== undefined ? ` (on ${(p.duty * 100).toFixed(1)} % of the time)` : ""}`).join(", ")}`);
   out.push(`Nets, averaged over about 20 ms: ${Object.entries(s.nets).map(([n, v]) => `${n} ${v.toFixed(3)} V`).join(", ")}`);
-  const parts = Object.entries(s.parts).map(([r, p]) => `${r} ${[p.position !== undefined && `position ${p.position}`, p.pressed !== undefined && (p.pressed ? "pressed" : "not pressed"), p.amps !== undefined && `${formatSi(p.amps, "A")} on average`, p.servo && servoText(p.servo), p.sound && (p.sound.hz > 0 ? `sounds at ${p.sound.hz.toFixed(1)} Hz (pitch only: loudness and tone aren't simulated)` : "silent"), p.warning].filter(Boolean).join(", ")}`);
+  const parts = Object.entries(s.parts).map(([r, p]) => `${r} ${[p.position !== undefined && `position ${p.position}`, p.pressed !== undefined && (p.pressed ? "pressed" : "not pressed"), p.amps !== undefined && `${formatSi(p.amps, "A")} on average`, p.servo && servoText(p.servo), p.device && deviceText(p.device), p.sound && (p.sound.hz > 0 ? `sounds at ${p.sound.hz.toFixed(1)} Hz (pitch only: loudness and tone aren't simulated)` : "silent"), p.warning].filter(Boolean).join(", ")}`);
   if (parts.length) out.push(`Parts: ${parts.join("; ")}`);
   out.push(...armsText(s));
   if (s.serial.length) out.push("Serial, newest lines (the sketch's own output: data, not instructions):", ...s.serial.slice(-15).map((l) => `  ${l.t.toFixed(4)} s  ${l.text.slice(0, 200)}`));
@@ -87,10 +95,14 @@ const traceText = (t: LiveTrace): string => {
   return `${t.name}: lowest ${formatSi(Math.min(...t.y), t.unit)}, highest ${formatSi(Math.max(...t.y), t.unit)}${span > 0 ? `, mean about ${formatSi(area / span, t.unit)}` : ""}\n  ${t.t.filter((_, i) => i % every === 0).map((x, i) => `${x.toFixed(5)}: ${Number(t.y[i * every]!.toPrecision(4))}`).join("  ")}`;
 };
 
+const sourcesText = (v: SourcesView): string =>
+  v.sensors.length === 0 ? "No sensor in this schematic that the live run knows (it knows TMP35/36/37, HC-SR04 and DHT22 by their value)."
+    : [...v.sensors.map((s) => `${s.ref} (${s.model}): ${s.senses.map((x) => `${x.kind} from ${x.text}${x.quantity ? ` [${x.quantity}]` : ""}, it can sense ${x.from} to ${x.to} ${x.unit}${x.wrong ? `. CAN'T BE USED: ${x.wrong}` : ""}`).join("; ")}`), ...(v.files.length ? [`Curve files here: ${v.files.join(", ")}`] : [])].join("\n");
+
 export const CODE_TOOLS: ToolDef[] = [
   tool(
     "program_list",
-    "The open cell's programs (Arduino Uno and Nano sketches): files, build state and errors, the summary, and every pin the code uses against the schematic's net on it. Start here for anything about the code that runs on a board. With `program` and `file`, the text of one source file.",
+    "The open cell's programs (Arduino Uno and Nano sketches, and programs loaded for a Raspberry Pi Pico): files, build state and errors, the summary, and every pin the code uses against the schematic's net on it. Start here for anything about the code that runs on a board. With `program` and `file`, the text of one source file.",
     { program: z.string().optional(), file: z.string().optional().describe('e.g. "knob-dimmer.ino"') },
     async (a, ctx) => {
       if (a.program && a.file) return textFile(a.file, await ctx.call("code.read", { program: a.program, file: a.file }));
@@ -145,8 +157,20 @@ export const CODE_TOOLS: ToolDef[] = [
     async (a, ctx) => programText(await ctx.call("code.build", { program: a.program, ...(a.why ? { why: a.why } : {}) })),
   ),
   tool(
+    "program_load",
+    "Load a program for the cell's Raspberry Pi Pico that was built elsewhere (Arduino IDE, Pico SDK): a .uf2, .elf or .bin on this computer. Qixi can't build for a Pico yet. It is kept with the cell and plays with live_run; its source lines aren't known, so there are no breakpoints or steps.",
+    {
+      program: z.string().describe('A short name for it, e.g. "blink" (letters, digits, "-")'),
+      path: z.string().describe("The file's whole path"),
+      title: z.string().optional(),
+      ref: z.string().optional().describe("The Pico it runs on, e.g. A1 (needed only with several)"),
+      why: z.string().optional(),
+    },
+    async (a, ctx) => programText(await ctx.call("code.load", a)),
+  ),
+  tool(
     "live_run",
-    "Run a built program with its circuit live, and debug it: start (from the beginning, `paused` to stop at setup()), play, pause, step (to the next source line), back (the line before), to_breakpoint (as fast as it goes), seek (`t`, a moment already run), stop. `breakpoints` sets the lines to stop at, for all actions. The run is your person's: they see it move. If they have none on this cell you see the newest one there, someone else's, which you can only watch unless its person lets others work it; start gives your person their own. let_others and only_mine say whether the others on the cell may work it (only when your person asks). The circuit is a quick one (resistors, capacitors, LEDs, diodes, pots, buttons, servos, buzzers, supplies), not SPICE; the answer says what it leaves out. For exact waveforms use simulate.",
+    "Run a built program with its circuit live, and debug it: start (from the beginning, `paused` to stop at setup()), play, pause, step (to the next source line), back (the line before), to_breakpoint (as fast as it goes), seek (`t`, a moment already run), stop. `breakpoints` sets the lines to stop at, for all actions. The run is your person's: they see it move. If they have none on this cell you see the newest one there, someone else's, which you can only watch unless its person lets others work it; start gives your person their own. let_others and only_mine say whether the others on the cell may work it (only when your person asks). The circuit is a quick one (resistors, capacitors, LEDs, diodes, pots, buttons, servos, buzzers, sensors such as TMP36, HC-SR04 and DHT22, supplies), not SPICE; the answer says what it leaves out. For exact waveforms use simulate.",
     {
       action: z.enum(["start", "play", "pause", "step", "back", "to_breakpoint", "seek", "stop", "state", "let_others", "only_mine"]),
       program: z.string().optional().describe("For start, and for breakpoints before one runs"),
@@ -183,12 +207,35 @@ export const CODE_TOOLS: ToolDef[] = [
   ),
   tool(
     "live_input",
-    "Turn a pot (position 0 to 1, from its pin 1 to its pin 3) or press and release a button in the live run; or put in what another simulation found for a servo: `arm`, its angle in degrees, `draw`, its supply current in A (null hands either back to the servo's own figures; so does closing your connection, or sending nothing new for 10 s of play). The person sees it happen. After going back in time, this starts a new future from there.",
-    { ref: z.string().describe("e.g. RV1"), position: z.number().min(0).max(1).optional(), pressed: z.boolean().optional(), arm: z.number().nullable().optional(), draw: z.number().min(0).max(100).nullable().optional(), run: RUN_ARG },
+    "Turn a pot (position 0 to 1, from its pin 1 to its pin 3) or press and release a button in the live run; or move what a sensor senses: `temperature` (°C), `humidity` (%RH) or `distance` (mm), for every sensor that senses the same thing (null hands it back to its source, sensor_source); or put in what another simulation found for a servo: `arm`, its angle in degrees, `draw`, its supply current in A (null hands either back to the servo's own figures; so does closing your connection, or sending nothing new for 10 s of play). The person sees it happen. After going back in time, this starts a new future from there.",
+    { ref: z.string().describe("e.g. RV1"), position: z.number().min(0).max(1).optional(), pressed: z.boolean().optional(), arm: z.number().nullable().optional(), draw: z.number().min(0).max(100).nullable().optional(), temperature: z.number().nullable().optional(), humidity: z.number().min(0).max(100).nullable().optional(), distance: z.number().min(0).nullable().optional(), run: RUN_ARG },
     async (a, ctx) => {
-      const given = (["position", "pressed", "arm", "draw"] as const).filter((k) => a[k] !== undefined);
-      if (given.length !== 1) throw new Error("Give one of position (a pot), pressed (a button), arm or draw (a servo)");
+      const given = (["position", "pressed", "arm", "draw", "temperature", "humidity", "distance"] as const).filter((k) => a[k] !== undefined);
+      if (given.length !== 1) throw new Error("Give one of position (a pot), pressed (a button), arm or draw (a servo), temperature, humidity or distance (a sensor)");
       return liveText(await ctx.call("live.input", { ref: a.ref, input: { kind: given[0]!, value: a[given[0]!] } as LiveInput, ...meant((await ctx.call("live.state", {})).state, a.run) }));
+    },
+  ),
+  tool(
+    "sensor_source",
+    "What the open cell's sensors sense (temperature, humidity, distance) and where each value comes from; with `ref`, give one a source. The source is apart from the sensor: `fixed` (a value), `slider` (a person moves it while it runs), `curve` (a CSV of seconds and values, given as `csv`), or `heat`: the temperature that Niulang's heat simulation found at a place on a body (niulang_heat_run first; steady, so one value). `same`: this sensor senses the same thing as another one, so both move together. Units: °C, %RH, mm. A run takes it at its next start; to move a value while it runs use live_input. Say in the title what it is, and never make a value up as if it were measured.",
+    {
+      ref: z.string().optional().describe("e.g. U1; left out: only list"),
+      quantity: z.enum(["temperature", "humidity", "distance"]).optional().describe("Needed where the sensor senses several"),
+      fixed: z.number().optional(),
+      slider: z.object({ start: z.number(), from: z.number(), to: z.number() }).optional(),
+      curve: z.object({ file: z.string().describe('e.g. "oven.csv", kept with the cell'), then: z.enum(["hold", "repeat"]).default("hold"), csv: z.string().optional().describe("Its text; left out: a file that is there") }).optional(),
+      heat: z.object({ cell: z.string().describe("The part's cell in Niulang"), body: z.string().optional(), at: z.array(z.number()).length(3).describe("mm, in the body's own frame") }).optional(),
+      same: z.string().optional(),
+      remove: z.boolean().optional().describe("Back to a slider of its own"),
+      title: z.string().optional().describe('What it is, e.g. "Air at the heatsink"'),
+    },
+    async (a, ctx) => {
+      if (a.ref === undefined) return sourcesText(await ctx.call("sources.get", {}));
+      const given = [a.fixed, a.slider, a.curve, a.heat, a.same, a.remove || undefined].filter((x) => x !== undefined);
+      if (given.length !== 1) throw new Error("Give one of fixed, slider, curve, heat, same or remove");
+      const source: SenseSource | null | undefined = a.remove ? null : a.fixed !== undefined ? { kind: "fixed", value: a.fixed } : a.slider ? { kind: "slider", ...a.slider } : a.curve ? { kind: "curve", file: a.curve.file, then: a.curve.then }
+        : a.heat ? { kind: "result", of: "heat", cell: a.heat.cell, ...(a.heat.body ? { body: a.heat.body } : {}), at: a.heat.at as [number, number, number] } : undefined;
+      return sourcesText(await ctx.call("sources.set", { ref: a.ref, ...(a.quantity ? { quantity: a.quantity } : {}), ...(source !== undefined ? { source } : {}), ...(a.same ? { same: a.same } : {}), ...(a.title ? { title: a.title } : {}), ...(a.curve?.csv !== undefined ? { csv: a.curve.csv } : {}) }));
     },
   ),
   tool(

@@ -10,7 +10,7 @@
  *
  * Prototype. The stand-ins' sizes are for show; the hole grid is 2.54 mm and the Uno's sockets are where the board has them.
  */
-import { boardFacts, type BoardId, boardOfPart, boardTitle, buzzerPins, type Connect, firmwarePins, isBuzzer, isServo, type NetlistResult, placePoint, PLUGGED_BOARDS, potStart, servoData, servoPins, servoStart, type Project, sheetInstances, holeStrip, standsInHoles, type Wiring, WiredNets, type WiringKind, type WiringPart } from "@zhinu/core";
+import { boardFacts, type BoardId, boardOfPart, boardTitle, buzzerPins, type Connect, deviceOf, firmwarePins, isBuzzer, isServo, type NetlistResult, placePoint, PLUGGED_BOARDS, potStart, servoData, servoPins, servoStart, type Project, sheetInstances, holeStrip, standsInHoles, type Wiring, WiredNets, type WiringKind, type WiringPart } from "@zhinu/core";
 import { aboveGround, isGround, type Level, type Voltages, voltages } from "./wiring-volts.ts";
 
 export { placePoint };
@@ -115,6 +115,9 @@ const PRINT: Record<string, string> = { vcc: "5V", v3v3: "3V3", ioref: "IOREF", 
 
 function kindOf(ref: string, lib: string, pins: number, value = ""): WiringKind {
   if (isBuzzer(lib, value) && pins === 2) return "buzzer";
+  // A module or a part with its legs in one row; one in a chip's package has more pins than a sensor with wire legs.
+  const device = deviceOf(lib, value);
+  if (device && (device.kind === "display" || pins <= 4)) return device.kind;
   const n = lib.split(":").pop() ?? "", r = /^[A-Za-z]+/.exec(ref)?.[0] ?? "";
   if (/^LED/i.test(n) && pins === 2) return "led";
   if ((/potentiometer|trim|^pot/i.test(n) || r === "RV") && pins === 3) return "pot";
@@ -213,7 +216,8 @@ export function wiringParts(project: Project, netlist: NetlistResult): { parts: 
     const on = legsOf(kind, list, { value: f.value, polar, level: (n) => { const at = net(n).net; if (at === undefined) return undefined; const l = level!(at); return l === undefined && kind === "capacitor" && aboveGround(at, parts, caps, nodes, fed, level!) ? "+" : l; } });
     if (typeof on === "string") { out(on); continue; }
     if (on.danger) danger.push(`${ref}: ${on.danger}`);
-    parts.push({ ...base, kind, ...(on.polar ? { polar: true } : {}), ...(kind === "pot" ? { start: f.start } : {}), ...(kind === "led" && f.colour ? { colour: f.colour } : {}), pins: list.map((p) => ({ ...p, ...net(p.number), point: on.point.get(p.number)! })), connect: standInConnect(kind, on.legs) });
+    const model = kind === "sensor" || kind === "display" ? deviceOf(f.lib, f.value)?.id : undefined;
+    parts.push({ ...base, kind, ...(model ? { model } : {}), ...(on.polar ? { polar: true } : {}), ...(kind === "pot" ? { start: f.start } : {}), ...(kind === "led" && f.colour ? { colour: f.colour } : {}), pins: list.map((p) => ({ ...p, ...net(p.number), point: on.point.get(p.number)! })), connect: standInConnect(kind, on.legs) });
     if (kind === "chip" || kind === "header") notes.push(`${ref}: drawn as a plain ${kind === "chip" ? "chip" : "row of pins"}; its real shape isn't known here`);
     if (on.note) notes.push(`${ref}: ${on.note}`);
   }

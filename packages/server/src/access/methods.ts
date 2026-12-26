@@ -30,7 +30,7 @@ export const METHOD_ACCESS = {
 
   // Cells.
   "cells.list": "viewer", "cell.items": "viewer", "cell.pages": "viewer", "cell.outline": "viewer", "cell.views": "viewer", "cell.symbol": "viewer", "cell.table": "viewer", "cell.configUses": "viewer", "cell.open": "viewer", "projects.list": "viewer",
-  "examples.list": "viewer", "examples.add": "editor",
+  "examples.list": "viewer", "examples.of": "viewer", "real.get": "viewer", "examples.add": "editor",
   // A project's file (Q0063): taking one in is the owner's, since a simulation in it may run commands on this computer. So are chats, and a folder of the server's disk.
   "project.copy.make": "editor", "project.copy.read": "editor", "project.copy.start": "owner", "project.copy.add": "owner", "project.copy.look": "owner", "project.copy.take": "owner", "project.copy.drop": "editor",
   "cell.create": "editor", "cell.updateParts": "editor", "cell.saveSymbol": "editor", "cell.removeSymbol": "editor", "cell.setRow": "editor", "cell.removeRow": "editor", "cell.exportNetlist": "editor", "cell.export": "editor", "cell.exportPdf": "editor",
@@ -106,9 +106,11 @@ export const METHOD_ACCESS = {
   "sim.firmware.set": "editor", "sim.netlist": "editor", "sim.circuit": "editor", "sim.run": "editor", "sim.setup.write": "editor", "sim.setup.edit": "editor", "sim.setup.undo": "editor", "sim.setup.run": "editor", "sim.runs.resume": "editor", "sim.runs.stop": "editor", "sim.runs.reevaluate": "editor", "sim.runs.name": "editor", "sim.testbench.create": "editor",
   // Programs of a cell and their live run (batch 45, core live-run.ts). Building runs a compiler on this computer: the owner's.
   "code.list": "viewer", "code.read": "viewer", "live.state": "viewer", "live.traces": "viewer", "wiring.get": "viewer", "wiring.write": "editor", "wiring.place": "editor",
-  "arms.get": "viewer", "arms.of": "viewer", "arms.set": "editor",
+  "arms.get": "viewer", "arms.of": "viewer", "arms.set": "editor", "sources.get": "viewer", "sources.set": "editor",
   "code.write": "editor", "code.breaks": "editor", "live.start": "editor", "live.do": "editor", "live.input": "editor", "live.allow": "editor", "live.detail": "editor",
-  "code.build": "owner",
+  "code.build": "owner", "code.load": "owner", // code.load: a program from elsewhere, run by an emulator (D0538)
+  // Arduino libraries: from the network into the owner's own folder. Agents are refused in the handlers (D0540).
+  "arduino.find": "owner", "arduino.getList": "owner", "arduino.add": "owner",
   // A part's Verilog is a program that runs on this computer (D0527): the owner's, from its file to the yes.
   "sim.verilog.set": "owner", "sim.verilog.check": "owner", "sim.verilog.approve": "owner",
   "sim.runs.restore": "owner", "sim.runs.remove": "owner", "sim.runs.clean": "owner",
@@ -142,7 +144,7 @@ export const EVENT_ACCESS = {
   opened: "viewer", txn: "viewer", presence: "viewer", selection: "viewer", people: "viewer", pointer: "viewer", movedAfterYou: "viewer", files: "viewer", kbChanged: "viewer", kbInk: "viewer", drc: "viewer", prefs: "viewer", view: "viewer", play: "viewer", steps: "viewer", tab: "viewer", local: "viewer", openFile: "viewer", explode: "viewer", plot: "viewer", board: "viewer", plotBig: "viewer",
   simModels: "viewer", libraries: "viewer", masks: "viewer", units: "viewer", diagnosis: "viewer", faults: "viewer", answers: "viewer", unit: "viewer", features: "viewer", datasheets: "viewer", partsPolicy: "viewer", models3d: "viewer", layout: "viewer", layoutMeasure: "viewer", parasitics: "viewer", deleted: "viewer",
   jobs: "editor",
-  labPending: "owner", lab: "owner", labConsole: "owner", labSupply: "owner", labTerminal: "owner", chat: "owner", sessionMap: "owner", sessionActivity: "owner", featuresPending: "owner", deleteProposals: "owner", code: "viewer", live: "viewer", wiring: "viewer", sharedLibrary: "owner",
+  labPending: "owner", lab: "owner", labConsole: "owner", labSupply: "owner", labTerminal: "owner", chat: "owner", sessionMap: "owner", sessionActivity: "owner", featuresPending: "owner", deleteProposals: "owner", code: "viewer", live: "viewer", wiring: "viewer", sources: "viewer", sharedLibrary: "owner",
 } as const satisfies Record<keyof Events, MethodAccess>;
 
 const refuse = (what: string): never => {

@@ -5,7 +5,7 @@
  * errors. Every change goes through the session's command API and carries
  * the agent's identity (D0004, D0016, D0024).
  */
-import { applyRow, applyTransform, symbolTransform, COMPANION_DEFAULTS, resolveKnowledge, DesignDecision, contextPrompt, sessionMapText, jobLine, bomRows, refRanges, reviewQueue, runErc, ercAnchor, checkReadability, readabilityText, sheetInstances, findWalkthroughs, contentBox, findFreeSpot, inside, libSymbolBox, paperBox, ACTIONS_OF, APP_NAMES, DEFAULTS_OF, defaultsPatch, KEYMAP_APPS, keymapOf, overridesOf, rebindApp, showCombo, type Anchor, type LibSymbol, pinLocation, pinPoints, type Point, type SheetDoc, enrichedNetlist, Equation, Expected, type Fact, FactKind, type FactTarget, groupsOf, isGroupStale, isStale, type KnowledgeGroup, type Member, memberText, type Methods, OverlayKind, type Project, busMembers, isBusName, splitPinRef, GENERIC_LIBRARY, genericLibrary, isGroundRail, librariesOf, placeCell, powerSpot, dropStub, placingPoints, movingPoints, stubSpot, stubFixAll, onSegment, junctionNeeded, railPointsDown, styleFor, type SymbolStyle, KICAD_LIBRARY, KICAD_LIBRARY_TITLE, kicadLibrariesHowTo, partLeftovers, leftoversText, kbRootOf , renameNote, cellFolderName, projectOfCell, type ProjectInfo, renameOldArgs, resolveToolName, unnamedNetLabel, unnamedSignalNets, computeNetlist, netSignal, resolveSignal, settleVerification } from "@zhinu/core";
+import { applyRow, applyTransform, symbolTransform, COMPANION_DEFAULTS, resolveKnowledge, DesignDecision, contextPrompt, sessionMapText, jobLine, bomRows, refRanges, reviewQueue, runErc, ercAnchor, checkReadability, readabilityText, sheetInstances, GUIDE_ID, REAL_ID, GUIDES, findWalkthroughs, contentBox, findFreeSpot, inside, libSymbolBox, paperBox, ACTIONS_OF, APP_NAMES, DEFAULTS_OF, defaultsPatch, KEYMAP_APPS, keymapOf, overridesOf, rebindApp, showCombo, type Anchor, type LibSymbol, pinLocation, pinPoints, type Point, type SheetDoc, enrichedNetlist, Equation, Expected, type Fact, FactKind, type FactTarget, groupsOf, isGroupStale, isStale, type KnowledgeGroup, type Member, memberText, type Methods, OverlayKind, type Project, busMembers, isBusName, splitPinRef, GENERIC_LIBRARY, genericLibrary, isGroundRail, librariesOf, placeCell, powerSpot, dropStub, placingPoints, movingPoints, stubSpot, stubFixAll, onSegment, junctionNeeded, railPointsDown, styleFor, type SymbolStyle, KICAD_LIBRARY, KICAD_LIBRARY_TITLE, kicadLibrariesHowTo, partLeftovers, leftoversText, kbRootOf , renameNote, cellFolderName, projectOfCell, type ProjectInfo, renameOldArgs, resolveToolName, unnamedNetLabel, unnamedSignalNets, computeNetlist, netSignal, resolveSignal, settleVerification } from "@zhinu/core";
 import { BOARD_DELETE_TOOLS, DELETE_TOOLS } from "./delete-tools.ts";
 import { PROJECT_COPY_TOOLS } from "./project-copy-tools.ts";
 import { z } from "zod";
@@ -1110,7 +1110,7 @@ export const TOOLS: ToolDef[] = [
 
   tool(
     "play_walkthrough",
-    "Start one of the cell's walkthroughs in the person's window (the one they asked in), e.g. when they ask to see a tour again. Only their window shows it; Esc or × stops it.",
+    "Start one of the cell's walkthroughs in the person's window (the one they asked in), e.g. when they ask to see a tour again. An example that came with Qixi (Blink, Knob servo, Knob arm) also has a guided first project for beginners: walkthrough \"guide\". Only their window shows it; Esc or × stops it.",
     {
       walkthrough: z.string().describe("Its title, or the id create_walkthrough gave"),
       step: z.number().int().min(1).default(1).describe("Step to start at (1 = the first)"),
@@ -1119,10 +1119,25 @@ export const TOOLS: ToolDef[] = [
       const project = await design(ctx);
       const walks = Object.values(project.walkthroughs);
       const fits = findWalkthroughs(walks, (x) => x.uuid, walkthrough), w = fits[0];
+      // An example's own guide (D0540): not kept in the cell, so by its title, or "guide", when nothing of the cell's fits.
+      const guide = w ? undefined : GUIDES[(await ctx.call("examples.of", {}).catch(() => ({ example: undefined }))).example ?? ""];
+      if (guide && (/\b(guide|guided|first project|steps)\b/i.test(walkthrough) || findWalkthroughs([guide], () => GUIDE_ID, walkthrough).length)) return `"${guide.title}": ${await playIn(ctx, GUIDE_ID, Math.min(step, guide.steps.length) - 1)} Its steps go on by themselves as the person does them; the person does them, not you.`;
       if (fits.length > 1) return `Several walkthroughs fit "${walkthrough}": ${fits.map((x) => `"${x.title}" (${x.uuid})`).join(", ")}. Say which, by its id.`;
       if (!w) return walks.length ? `No walkthrough "${walkthrough}". There are: ${walks.map((x) => `"${x.title}"`).join(", ")}.` : "This cell has no walkthroughs yet; make one with create_walkthrough.";
       const card = await ctx.call("steps.get", { walkthrough: w.uuid }).then((g) => ` ${stepCardTag(g.cell, w.uuid)}`, () => "");
       return `"${w.title}": ${await playIn(ctx, w.uuid, Math.min(step, w.steps.length) - 1)}${card}`;
+    },
+  ),
+
+  tool(
+    "make_it_real",
+    "The way from a breadboard to a real thing for the open cell: breadboard, footprints, board, tracks, check, files for the maker, case. Says which steps are done and which is next, judged from the cell's files now, and shows it as a card in the person's window. Use it when they ask what to do to build this for real, or how far along it is. It changes nothing; do a step with the tool for that step, or let the person do it in the window its button opens.",
+    { show: z.boolean().default(true).describe("Show the card in the person's window (default). false: only tell you") },
+    async ({ show }, ctx) => {
+      await design(ctx);
+      const { steps, text } = await ctx.call("real.get", {});
+      const next = steps.findIndex((s) => s.state === "next");
+      return `${text}${show ? `\n${await playIn(ctx, REAL_ID, next < 0 ? steps.length - 1 : next)}` : ""}`;
     },
   ),
 

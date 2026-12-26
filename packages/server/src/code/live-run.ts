@@ -9,13 +9,17 @@
  * The arms its servos turn (Q0066) go along: `arms` is stepped each millisecond of the run, at the same clock cycles
  * every time, and its state is in every snapshot.
  */
-import { type ArmsDriver, FIRMWARE_CLOCK_HZ as HZ, inputNumber, ledLight, type LiveInput, type LivePart, type LiveState, type LiveTrace, parseIntelHex, PIN_LIMIT_A, type ServoMoved, type ServoNow } from "@zhinu/core";
-import { BREAK, LiveEmulator, type LiveSnapshot, STATEMENT } from "./live-emulator.ts";
+import { type ArmsDriver, inputNumber, isQuantity, ledLight, type LiveInput, type LivePart, type LiveState, type LiveTrace, parseIntelHex, type ServoMoved, type ServoNow } from "@zhinu/core";
+import { BREAK, type ChipSnapshot, type LiveChip, STATEMENT } from "./live-chip.ts";
+import { LiveEmulator } from "./live-emulator.ts";
+import { LivePico } from "./live-pico.ts";
+import { picoFlash } from "./live-pico-image.ts";
 import type { LiveJob, LiveMoment, LiveStart, LiveVar } from "./live-types.ts";
 
-const SNAP = 0.05 * HZ;
+/** Between two snapshots (s). */
+const SNAP_S = 0.05;
 /** Before the moment asked for, so what is averaged over the last frame is there too. */
-const LEAD = 0.045 * HZ;
+const LEAD_S = 0.045;
 /** Shortest stretch the shown averages are taken over (s): ten periods of the Uno's usual 490 Hz PWM. */
 const FRAME = 0.02;
 const CHUNK = 4096;
@@ -31,7 +35,7 @@ const SEEN_SERVO = [0.5, 0, 0, 0], SEEN_ARMS = [0.5, 0, 1e-3, 0.5];
 interface Mark { t: number; int: Float64Array; intD: Float64Array; intHigh: Float64Array; intLow: Float64Array; up: Float64Array; down: Float64Array }
 /** Columns a servo has in a kept moment: its arm, command (deg), current (A) and load (N·mm). */
 const COLS = 4;
-type Snap = LiveSnapshot & { arms?: { at: unknown; next: number } };
+type Snap = ChipSnapshot & { arms?: { at: unknown; next: number } };
 interface Input { cycles: number; ref: string; input: LiveInput }
 /** A full chunk's signal in blocks: each one's lowest and highest value with their moments, its first and last value, its integral. */
 interface Thin { lo: Float64Array; hi: Float64Array; tLo: Float64Array; tHi: Float64Array; first: Float64Array; last: Float64Array; area: Float64Array }
@@ -65,8 +69,19 @@ export function meansOf(t: ArrayLike<number>, y: ArrayLike<number>, at: number[]
   });
 }
 
+/** The emulator of the chip a program is for. */
+function chipFor(job: LiveJob): LiveChip {
+  if (job.net.chip === "rp2040") {
+    if (!job.image) throw new Error("There is no program for a Pico here");
+    return new LivePico(picoFlash(job.image.name, job.image.bytes), job.net);
+  }
+  return new LiveEmulator(parseIntelHex(job.hex).flash, job.net);
+}
+
 export class LiveRun {
-  readonly emu: LiveEmulator;
+  readonly emu: LiveChip;
+  /** The chip's `cycles` a second. */
+  readonly hz: number;
   readonly job: LiveJob;
   /** Furthest clock cycle run. */
   reached = 0;
@@ -101,14 +116,15 @@ export class LiveRun {
     this.job = job;
     this.arms = arms;
     this.maxValues = maxValues;
-    this.emu = new LiveEmulator(parseIntelHex(job.hex).flash, job.net);
+    this.emu = chipFor(job);
+    this.hz = this.emu.hz;
     const q = this.emu.quick;
     this.N = q.nodes.length;
     this.W = this.N + COLS * q.servos.length;
     this.row = new Float64Array(this.W);
     this.lastV = new Float64Array(this.W);
     if (arms) {
-      this.armsNext = arms.every * HZ;
+      this.armsNext = arms.every * this.hz;
       this.moved(arms.start());
     }
     this.beforeV = this.rowOf(0, q.v).slice();
@@ -119,7 +135,8 @@ export class LiveRun {
       if (!old || l.address < old.address) lowest.set(k, l);
     }
     for (const l of lowest.values()) {
-      const w = l.address >> 1;
+      const w = this.emu.slot(l.address);
+      if (w < 0) continue;
       this.byAddress.set(w, l);
       this.emu.marks[w]! |= STATEMENT;
     }
@@ -154,8 +171,8 @@ export class LiveRun {
         const volts = q.v[x.p]! - q.v[x.n]!, { target, fell } = x.run;
         now.set(x.ref, { volts, powered: x.run.powered(volts), ...(fell === undefined ? {} : { fell }), ...(target ? { target } : {}) });
       }
-      this.moved(a.step(this.armsNext / HZ - a.every, now));
-      this.armsNext += a.every * HZ;
+      this.moved(a.step(this.armsNext / this.hz - a.every, now));
+      this.armsNext += a.every * this.hz;
     }
   }
   private moved(all: ServoMoved[]): void {
@@ -163,7 +180,7 @@ export class LiveRun {
   }
 
   get t(): number {
-    return this.emu.cycles / HZ;
+    return this.emu.cycles / this.hz;
   }
 
   setBreaks(breaks: Record<string, number[]>): void {
@@ -172,6 +189,10 @@ export class LiveRun {
       const on = breaks[l.file]?.includes(l.line);
       this.emu.marks[w] = on ? this.emu.marks[w]! | BREAK : this.emu.marks[w]! & ~BREAK;
     }
+  }
+  /** Whether it knows any line of the program's source: not of one built elsewhere. */
+  hasLines(): boolean {
+    return this.byAddress.size > 0;
   }
   hasBreaks(): boolean {
     return [...this.byAddress.values()].some((l) => this.breaks[l.file]?.includes(l.line));
@@ -184,7 +205,7 @@ export class LiveRun {
    * begins. `resume`: the stop the run stands on is not hit again.
    */
   run(until: number, breaks: boolean, resume: boolean): Stop | undefined {
-    const { emu } = this;
+    const { emu } = this, SNAP = SNAP_S * this.hz;
     let skip = resume;
     while (emu.cycles < until) {
       const snap = this.snaps[this.snaps.length - 1]!.cycles + SNAP;
@@ -195,7 +216,7 @@ export class LiveRun {
         continue;
       }
       if (emu.cycles >= snap) this.snap();
-      const to = Math.min(until, input?.cycles ?? Infinity, this.armsNext, emu.cycles >= snap ? emu.cycles + SNAP : snap, emu.cycles + 0.02 * HZ);
+      const to = Math.min(until, input?.cycles ?? Infinity, this.armsNext, emu.cycles >= snap ? emu.cycles + SNAP : snap, emu.cycles + 0.02 * this.hz);
       const stops = (breaks ? BREAK : 0) | (this.stepFrom ? STATEMENT : 0);
       const hit = emu.runTo(to, stops, skip);
       skip = false;
@@ -204,10 +225,10 @@ export class LiveRun {
       if (emu.cycles > this.reached) this.reached = emu.cycles;
       if (emu.quick.t - this.ticks[this.ticks.length - 1]!.t >= 0.01) this.tick();
       if (hit) {
-        const l = this.byAddress.get(emu.cpu.pc)!, f = this.stepFrom;
-        const brk = breaks && (emu.marks[emu.cpu.pc]! & BREAK) !== 0;
-        if (brk || !f || l.line !== f.line || l.file !== f.file || emu.cpu.pc === f.pc) {
-          emu.statement = emu.cpu.pc;
+        const l = this.byAddress.get(emu.at)!, f = this.stepFrom;
+        const brk = breaks && (emu.marks[emu.at]! & BREAK) !== 0;
+        if (brk || !f || l.line !== f.line || l.file !== f.file || emu.at === f.pc) {
+          emu.statement = emu.at;
           this.stepFrom = undefined;
           return brk ? "breakpoint" : "step";
         }
@@ -228,12 +249,11 @@ export class LiveRun {
 
   /** Run to the start of setup(). */
   toSetup(): void {
-    const w = this.job.setup === undefined ? undefined : this.job.setup >> 1;
-    if (w === undefined) return;
+    const w = this.job.setup === undefined ? -1 : this.emu.slot(this.job.setup);
+    if (w < 0) return;
     const old = this.emu.marks[w]!;
     this.emu.marks[w] = old | BREAK;
-    // The core's own start takes microseconds.
-    this.emu.runTo(HZ / 10, BREAK, false);
+    this.emu.runTo(this.emu.startWithin, BREAK, false);
     this.emu.marks[w] = old;
     this.emu.statement = this.byAddress.has(w) ? w : -1;
     this.reached = Math.max(this.reached, this.emu.cycles);
@@ -262,6 +282,8 @@ export class LiveRun {
     if (input.kind === "arm" || input.kind === "draw") {
       if (this.arms?.refs.includes(ref)) throw new Error(`${ref} turns an assembly in this run, which says where its arm is and what it draws: start the run without it to set them`);
       if (!this.emu.quick.servos.some((s) => s.ref === ref)) return false;
+    } else if (isQuantity(input.kind)) {
+      if (!this.emu.quick.senses(ref, input.kind)) return false;
     } else if (this.emu.quick.workables().find((w) => w.ref === ref)?.kind !== (input.kind === "position" ? "pot" : "button")) return false;
     this.applyDue();
     if (this.emu.cycles < this.reached) this.forget();
@@ -299,10 +321,10 @@ export class LiveRun {
     this.snaps.push(this.save());
     // The last 30 s densely, older ones a second apart.
     if (this.snaps.length % 200 === 0) {
-      const old = this.emu.cycles - 30 * HZ;
+      const old = this.emu.cycles - 30 * this.hz;
       let kept = -Infinity;
       this.snaps = this.snaps.filter((s) => {
-        if (s.cycles < old && s.cycles - kept < HZ && kept !== -Infinity) return false;
+        if (s.cycles < old && s.cycles - kept < this.hz && kept !== -Infinity) return false;
         kept = s.cycles;
         return true;
       });
@@ -327,7 +349,7 @@ export class LiveRun {
   goTo(cycles: number): void {
     const c = Math.max(0, Math.min(cycles, this.reached));
     let i = this.snaps.length - 1;
-    while (i > 0 && this.snaps[i]!.cycles > c - LEAD) i--;
+    while (i > 0 && this.snaps[i]!.cycles > c - LEAD_S * this.hz) i--;
     this.endStep();
     this.restore(i);
     this.run(c, false, false);
@@ -355,7 +377,7 @@ export class LiveRun {
       this.endStep();
       if (found < 0) continue;
       this.goTo(found);
-      emu.statement = emu.cpu.pc;
+      emu.statement = emu.at;
       return true;
     }
     this.goTo(now);
@@ -417,8 +439,9 @@ export class LiveRun {
         return (to[amps][i]! - from[amps][i]!) / (on > 1e-4 * over ? on : over);
       };
       const amps = Math.max(during("intHigh", "up"), during("intLow", "down"));
-      if (amps > PIN_LIMIT_A) hot.push(`${p.name}: ${Math.round(amps * 1000)} mA, more than the ${PIN_LIMIT_A * 1000} mA this pin is rated for`);
+      if (emu.pinLimit !== undefined && amps > emu.pinLimit) hot.push(`${p.name}: ${Math.round(amps * 1000)} mA, more than the ${emu.pinLimit * 1000} mA this pin is rated for`);
     });
+    if (w && emu.strain) hot.push(...emu.strain(emu.wired.map((i) => (w[1].intHigh[i]! - w[0].intHigh[i]! - w[1].intLow[i]! + w[0].intLow[i]!) / over)));
     for (const p of job.net.analog ?? []) if (p.net) pins[p.name] = { mode: "input", volts: nets[p.net]! };
     q.diodes.forEach((d, i) => {
       const amps = avg(w?.[0].intD ?? q.intD, w?.[1].intD ?? q.intD, i, 0);
@@ -434,21 +457,22 @@ export class LiveRun {
       } };
     });
     for (const x of q.sounds) parts[x.ref] = { sound: { hz: round(x.run.s.hz), tones: x.run.s.tones.map(({ t, hz }) => ({ t, hz: round(hz) })) } };
+    for (const x of q.deviceLooks()) parts[x.ref] = { device: x.look };
     if (hot.length) parts[job.net.ref] = { warning: hot.join("; ") };
     const at = this.byAddress.get(emu.statement);
     const paused = status !== "playing";
     return {
-      id: job.id, program: job.program, ref: job.net.ref, status, t: this.t, reached: this.reached / HZ, speed: round(speed),
+      id: job.id, program: job.program, ref: job.net.ref, status, t: this.t, reached: this.reached / this.hz, speed: round(speed),
       ...(paused && at ? { at: { file: at.file, line: at.line, ...(at.fn ? { fn: at.fn } : {}) } } : {}),
       ...(paused && stopped ? { stopped } : {}),
-      vars: paused ? job.vars.map((v) => ({ name: v.name, value: readVar(emu.cpu.data, v) })) : [],
+      vars: paused ? job.vars.map((v) => ({ name: v.name, value: readVar(emu.memory, { ...v, address: v.address - emu.memoryFrom }) })) : [],
       pins, nets, parts, ...(arms ? { assemblies: arms.assemblies, events: arms.events } : {}), serial: emu.serialSince(200), detail: [],
       notes: [...job.notes, ...(this.arms?.notes ?? []), ...job.net.notes, ...emu.noteList, ...(this.lost ? [`Waveforms before ${(this.lost).toFixed(1)} s were let go to save memory.`] : [])],
     };
   }
 
   probe(seconds: number): { pin: string; uses: string[] }[] {
-    this.run(seconds * HZ, false, false);
+    this.run(seconds * this.hz, false, false);
     return [...this.emu.seen].map(([pin, uses]) => {
       const i = this.job.net.pins.findIndex((p) => p.name === pin);
       const w = this.emu.wired.indexOf(i);
@@ -568,7 +592,7 @@ export class LiveRun {
   }
 
   traces(from: number, to: number, names: string[], points: number): LiveTrace[] {
-    const end = Math.min(to, this.reached / HZ), start = Math.max(0, from, this.lost);
+    const end = Math.min(to, this.reached / this.hz), start = Math.max(0, from, this.lost);
     const signals = names.map((n) => {
       const s = this.signal(n);
       if (!s) throw new Error(`No signal ${n} in this run. There are: ${[...this.emu.quick.nodes, ...this.emu.quick.diodes.map((d) => `I(${d.ref})`), ...this.emu.quick.servos.flatMap((s) => [`angle(${s.ref})`, `command(${s.ref})`, `I(${s.ref})`, ...(this.arms?.refs.includes(s.ref) ? [`torque(${s.ref})`, `supply(${s.ref})`] : [])])].join(", ")}`);
@@ -649,14 +673,14 @@ export class LiveRun {
 
   /** What a replay of this run up to `t` needs, and the circuit it must find there. The run itself stays where it is. */
   startAt(t: number): LiveStart {
-    if (!(t >= 0) || t > this.reached / HZ) throw new Error(`${t} s hasn't been run yet (the run reached ${(this.reached / HZ).toFixed(3)} s)`);
+    if (!(t >= 0) || t > this.reached / this.hz) throw new Error(`${t} s hasn't been run yet (the run reached ${(this.reached / this.hz).toFixed(3)} s)`);
     const loaded = this.arms?.refs.find((ref) => this.moves({ cycles: 0, ref, input: { kind: "draw", value: 1 } }));
     if (loaded) throw new Error(`${loaded}'s current follows its arm's load all the time here, and full SPICE knows nothing of the arm: this stretch can't be simulated in detail`);
     const { emu } = this, q = emu.quick, arms = this.save().arms;
     const { next, stepFrom, edges, ticks, beat, beforeT } = this, beforeV = this.beforeV.slice();
     try {
       return emu.aside(() => {
-        this.goTo(Math.round(t * HZ));
+        this.goTo(Math.round(t * this.hz));
         emu.catchUp();
         const moved = this.inputs.filter((i) => this.moves(i));
         return {
@@ -664,7 +688,7 @@ export class LiveRun {
           works: this.inputs.slice(0, this.next).map((i) => [i.cycles, i.ref, i.input.kind, inputNumber(i.input)]),
           nets: Object.fromEntries(q.nodes.map((n, i) => [n, q.v[i]!])),
           turned: Object.fromEntries(q.workables().map((w) => [w.ref, w.kind === "pot" ? { kind: "position", value: w.value } : { kind: "pressed", value: w.value >= 0.5 }])),
-          changed: moved.map((i) => i.cycles / HZ), what: moved.map(({ ref, input }) => (input.kind === "draw" ? `${ref}'s current was ${input.value === null ? "handed back" : "set"}` : `${ref} was ${input.kind === "position" ? "turned" : "worked"}`)), ...(this.job.delay ? { delay: this.job.delay } : {}),
+          changed: moved.map((i) => i.cycles / this.hz), what: moved.map(({ ref, input }) => (input.kind === "draw" ? `${ref}'s current was ${input.value === null ? "handed back" : "set"}` : `${ref} was ${input.kind === "position" ? "turned" : "worked"}`)), ...(this.job.delay ? { delay: this.job.delay } : {}),
         };
       });
     } finally {
@@ -676,13 +700,13 @@ export class LiveRun {
 
   /** The circuit at a moment already run, and what was turned or pressed after it. */
   at(t: number): LiveMoment {
-    if (t < 0 || t > this.reached / HZ) throw new Error(`${t} s hasn't been run yet (the run reached ${(this.reached / HZ).toFixed(3)} s)`);
+    if (t < 0 || t > this.reached / this.hz) throw new Error(`${t} s hasn't been run yet (the run reached ${(this.reached / this.hz).toFixed(3)} s)`);
     const v = this.voltsAt(t), parts: LiveMoment["parts"] = {};
     for (const p of this.job.net.parts) if (p.kind === "pot") parts[p.ref] = { position: p.position };
     else if (p.kind === "button") parts[p.ref] = { pressed: p.pressed };
-    for (const i of this.inputs) if (i.cycles / HZ <= t) if (i.input.kind === "position") parts[i.ref] = { position: i.input.value };
+    for (const i of this.inputs) if (i.cycles / this.hz <= t) if (i.input.kind === "position") parts[i.ref] = { position: i.input.value };
     else if (i.input.kind === "pressed") parts[i.ref] = { pressed: i.input.value };
-    return { t, nets: Object.fromEntries(this.emu.quick.nodes.map((n, i) => [n, v[i]!])), parts, inputs: this.inputs.filter((i) => i.cycles / HZ > t).map((i) => ({ t: i.cycles / HZ, ref: i.ref, input: i.input })) };
+    return { t, nets: Object.fromEntries(this.emu.quick.nodes.map((n, i) => [n, v[i]!])), parts, inputs: this.inputs.filter((i) => i.cycles / this.hz > t).map((i) => ({ t: i.cycles / this.hz, ref: i.ref, input: i.input })) };
   }
 }
 

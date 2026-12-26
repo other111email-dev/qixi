@@ -5,6 +5,9 @@
  */
 import { drawUnfitted, useCellRows } from "./cell-rows.ts";
 import { isAutoNetName, shownNotes, unfittedRefs } from "@zhinu/core";
+import { GuideLine, useCellGuide } from "./guide.tsx";
+import { GUIDE_ID, REAL_ID, REAL_TITLE } from "@zhinu/core";
+import { playReal, RealLine, useReal } from "./make-real.tsx";
 import { EdgeMarker, ElsewhereLine, narrowWindow, registerCommands, usePlaybackFrame, WalkthroughCard } from "@qixi/workbench";
 import { bundleMarks, designHash, expandBundles, hasBundles, isRunStale, type LibSymbol, resolveTarget, runsOf, stubFixAll } from "@zhinu/core";
 import { openTab } from "./workbench/tabs.ts";
@@ -295,7 +298,9 @@ export function SchematicPanel({ panelId, initialPath, pathAsked, onTitle, viewO
     views.setViewOnly(panelId, viewOnly);
   }, [viewOnly, panelId]);
 
-  const walkthrough = primary && z.playing && project ? project.walkthroughs[z.playing.id] : undefined;
+  const guide = useCellGuide(primary ? src.client : undefined, src.designId, project);
+  const real = useReal(primary ? src.client : undefined, src.designId, project, z.playing?.id === REAL_ID);
+  const walkthrough = primary && z.playing && project ? (z.playing.id === GUIDE_ID ? guide?.walkthrough : z.playing.id === REAL_ID ? real?.walkthrough : project.walkthroughs[z.playing.id]) : undefined;
   const step = walkthrough?.steps[z.playing!.step];
 
   // The system level (D0120): blocks whose board changed, the way back from a board, nets lit across layers.
@@ -1205,8 +1210,9 @@ export function SchematicPanel({ panelId, initialPath, pathAsked, onTitle, viewO
   const sheetMenuItems = (): MenuItem[] => {
     if (!project) return [];
     const out: MenuItem[] = [];
-    const walks = Object.values(project.walkthroughs);
+    const walks = [...(guide ? [guide.walkthrough] : []), ...Object.values(project.walkthroughs)];
     for (const w of walks.slice(0, 6)) out.push({ label: `Play walkthrough ▸ ${w.title}`, run: () => z.setPlaying({ id: w.uuid, step: 0 }) });
+    if (src.client && Object.values(project.sheets).some((s) => s.symbols.length)) out.push({ label: REAL_TITLE, run: () => playReal(src.client, z.setPlaying) });
     if (walks.length > 6) out.push({ label: `${walks.length - 6} more walkthroughs: /play in the chat`, run: () => runInChat("/play") });
     const ovs = Object.values(project.overlays) as Overlay[];
     if (ovs.some((o) => o.text)) {
@@ -1931,6 +1937,8 @@ export function SchematicPanel({ panelId, initialPath, pathAsked, onTitle, viewO
         {walkthrough && step && (
           <WalkthroughCard title={walkthrough.title} step={z.playing!.step} steps={walkthrough.steps.length} words={step}
             {...(z.authorOf(walkthrough.uuid) ? { by: actorLabel(z.authorOf(walkthrough.uuid)!) } : {})}
+            {...(guide && walkthrough === guide.walkthrough ? { credit: "comes with Qixi", note: <GuideLine of={guide} step={z.playing!.step} onStep={(k) => z.setPlaying({ id: GUIDE_ID, step: k })} /> } : {})}
+            {...(real && walkthrough === real.walkthrough ? { credit: "read from this cell's files", note: <RealLine of={real} step={z.playing!.step} onStep={(k) => z.setPlaying({ id: REAL_ID, step: k })} /> } : {})}
             onStep={(k) => z.setPlaying({ id: walkthrough.uuid, step: k })} onClose={() => z.setPlaying(undefined)} />
         )}
       </main>

@@ -1,0 +1,78 @@
+/** What "Make it real" (D0540, core make-real.ts) is judged by, read from the open cell's files. Writes nothing. */
+import { readdirSync, readFileSync, statSync } from "node:fs";
+import { join } from "node:path";
+import { routeItems, topCell, unroutedNets } from "@zhinu/board";
+import { type DrcRunResult, fabKinds, type RealFacts, sketchParts, type WiringView } from "@zhinu/core";
+import { cellIndex } from "@zhinu/kb-host";
+import { exportsDirOf } from "./cell-views.ts";
+import { type DrcEnv, drcLayout } from "./drc-host.ts";
+import { itemDir } from "./workspace.ts";
+
+const time = (path: string): number => {
+  try {
+    return statSync(path).mtimeMs;
+  } catch {
+    return 0;
+  }
+};
+const names = (dir: string): string[] => {
+  try {
+    return readdirSync(dir).filter((x) => !x.startsWith("."));
+  } catch {
+    return [];
+  }
+};
+const MAX = 16 * 1024 * 1024;
+
+/** Assemblies of the knowledge base that hold the cell `id` beside another part. */
+export function assembliesWith(kb: string, id: string): RealFacts["inCase"] {
+  return cellIndex(kb).flatMap((c) => {
+    const file = join(kb, c.dir, "views", "assembly", "assembly.jsonl");
+    let text: string;
+    try {
+      if (statSync(file).size > MAX) return [];
+      text = readFileSync(file, "utf8");
+    } catch {
+      return [];
+    }
+    const held = text.split("\n").flatMap((line) => {
+      try {
+        const x = JSON.parse(line) as { kind?: unknown; cell?: unknown } | null;
+        return x?.kind === "instance" && typeof x.cell === "string" ? [x.cell] : [];
+      } catch {
+        return [];
+      }
+    });
+    const others = held.filter((x) => x !== id).length;
+    return held.includes(id) && others ? [{ id: c.id, name: c.title ?? c.id, others }] : [];
+  });
+}
+
+export async function realFacts(o: { env: DrcEnv; kb?: string; wiring?: WiringView; drc?: DrcRunResult }): Promise<RealFacts> {
+  const { env, wiring: w, drc } = o, parts = env.project ? sketchParts(env.project) : [];
+  const facts: RealFacts = {
+    ...(w?.kept ? { breadboard: { danger: w.danger ?? [], differs: w.differs ?? [], left: w.left ?? [] } } : {}),
+    parts: { count: parts.length, none: parts.filter((p) => !p.footprint).map((p) => p.ref), lost: env.footprint ? parts.filter((p) => p.footprint && !env.footprint!(p.footprint)).map((p) => p.ref) : [] },
+    inCase: [],
+  };
+  const at = await drcLayout(env).catch(() => undefined);
+  if (at) {
+    const on = new Set(topCell(at.db).instances.map((i) => i.name));
+    facts.layout = at.from === "board" ? { foreign: true, missing: [], unrouted: [] } : { missing: parts.filter((p) => !on.has(p.ref)).map((p) => p.ref), unrouted: [...unroutedNets(routeItems(at.db)).keys()] };
+    const changed = Math.max(0, ...at.files.map(time));
+    if (drc) facts.check = { errors: drc.report.errors, old: Date.parse(drc.ranAt) < Math.max(changed, env.folder ? time(join(env.folder, "schematic.jsonl")) : 0) };
+    if (env.folder) {
+      const written = ["jlc", "fab"].flatMap((d) => {
+        const dir = exportsDirOf(env.folder!, d), files = names(dir);
+        const made = fabKinds(files).filter((k) => k.label === "Gerbers" || k.label === "Archive").flatMap((k) => k.files);
+        return made.length ? [Math.max(...made.map((f) => time(join(dir, f))))] : [];
+      });
+      if (written.length) facts.fab = { old: Math.max(...written) < changed };
+    }
+  }
+  if (o.kb && env.folder) {
+    const dir = itemDir(env.folder), me = cellIndex(o.kb).find((c) => join(o.kb!, c.dir) === dir);
+    if (me) facts.inCase = assembliesWith(o.kb, me.id);
+  }
+  return facts;
+}

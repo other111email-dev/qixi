@@ -14,6 +14,7 @@ import { ARMS_FILE, CODE_DIR, CODE_FILE, type CodeJson, type Engine, FIRMWARE_FI
 import { importKicadSchematic } from "@zhinu/kicad-io";
 import { BREADBOARD_VIEW, cellReadmeText, readCellReadme } from "@zhinu/kb";
 import { cellIndex } from "@zhinu/kb-host";
+import { sourceHashOf } from "./code/programs.ts";
 import { itemDir, nameTaken, scanWorkspace } from "./workspace.ts";
 import { writeHex } from "./sim/firmware.ts";
 import { simViewDir } from "./sim/view.ts";
@@ -34,6 +35,11 @@ interface Example {
 
 const EXAMPLES: Example[] = [
   {
+    id: "blink", title: "Blink", text: "Arduino Uno: a light goes on and off. Schematic and program, with steps to follow: a good first one.",
+    schematic: "blink",
+    program: { name: "blink", title: "Blink", source: "blink.ino", hex: "blink.hex", ref: "A1" },
+  },
+  {
     id: "knob-dimmer", title: "Knob dimmer", text: "Arduino Uno: a knob dims an LED. Schematic and program.",
     schematic: "knob_dimmer",
     program: { name: "knob-dimmer", title: "Knob dimmer", source: "knob-dimmer.ino", hex: "knob-dimmer.hex", ref: "A1" },
@@ -48,6 +54,21 @@ const EXAMPLES: Example[] = [
     id: "knob-arm", title: "Knob arm", text: "Arduino Uno: a knob turns an arm with a weight, and the weight slows or stalls the servo. Schematic, program and assembly, with its parts as cells of their own; needs the Arduino tools and the Servo library.",
     schematic: "knob_arm",
     program: { name: "knob-arm", title: "Knob arm", source: "knob-arm.ino", ref: "A1" }, arm: true,
+  },
+  {
+    id: "thermometer", title: "Thermometer", text: "Arduino Uno: a TMP36 measures a temperature you set while it runs. Schematic and program.",
+    schematic: "uno_tmp36",
+    program: { name: "thermometer", title: "Thermometer", source: "tmp36.ino", hex: "tmp36.hex", ref: "A1" },
+  },
+  {
+    id: "distance-meter", title: "Distance meter", text: "Arduino Uno: an HC-SR04 measures a distance you set while it runs. Schematic and program.",
+    schematic: "uno_hcsr04",
+    program: { name: "distance-meter", title: "Distance meter", source: "hc-sr04.ino", hex: "hc-sr04.hex", ref: "A1" },
+  },
+  {
+    id: "room-climate", title: "Room climate", text: "Arduino Uno: a DHT22 measures temperature and humidity. Schematic and program.",
+    schematic: "uno_dht22",
+    program: { name: "room-climate", title: "Room climate", source: "dht22.ino", hex: "dht22.hex", ref: "A1" },
   },
 ];
 
@@ -106,6 +127,22 @@ function cellOf(kb: string, id: string): string | undefined {
     }
   }
   return undefined;
+}
+
+/** The example a cell came from, by its schematic's folder, if it did. */
+export function exampleOf(designDir: string): string | undefined {
+  try {
+    const id = readCellReadme(readFileSync(join(itemDir(designDir), "README.md"), "utf8"))?.meta["example"];
+    return typeof id === "string" ? id : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/** The hash of the source an example comes with, as a program's own is counted (`CodeProgram.sourceHash`). */
+export function shippedHash(id: string): string | undefined {
+  const x = EXAMPLES.find((e) => e.id === id);
+  return x && sourceHashOf({ [x.program.source]: readFileSync(join(FIXTURES, "firmware", x.program.source), "utf8") });
 }
 
 /** The examples this copy of Qixi carries; `cell`: already added, as this cell. `withAssemblies`: also those only Niulang opens. */
@@ -199,7 +236,7 @@ async function addNow(id: string, host: AddHost): Promise<{ designId: string; ma
     const program = join(views, CODE_DIR, x.program.name);
     mkdirSync(program, { recursive: true });
     writeFileSync(join(program, x.program.source), source);
-    const code: CodeJson = { schemaVersion: 1, title: x.program.title, target: "uno", part, main: x.program.source, ...extra };
+    const code: CodeJson = { schemaVersion: 2, title: x.program.title, target: "uno", part, main: x.program.source, ...extra };
     writeFileSync(join(program, CODE_FILE), `${JSON.stringify(code, null, 2)}\n`);
     const built = exampleFile(id, "built");
     if (extra.build && existsSync(built)) {

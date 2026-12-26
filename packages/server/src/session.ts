@@ -122,7 +122,7 @@ import { FollowedChats, focusLine, placeKey, type Where, whereOf } from "./chat-
 import { appendExchange, type CellFilter, chatMatches, findChat, isChatId, LEGACY_CHAT_ID, listChats, newChatId, readAll, readChat, renameChat, summaryOf, trashChat } from "./chat-folder.ts";
 import { boardsHome, cellBoardOf, cellViewBoardOf, tracked } from "./cell-whiteboards.ts";
 import { type DesignRoots, type DesignSource, listDesigns, readDesignFile } from "./designs.ts";
-import { addExample, listExamples } from "./examples.ts";
+import { addExample, exampleOf, listExamples, shippedHash } from "./examples.ts";
 import { projectCopyHandlers } from "./project-copy/host.ts";
 import { type LibraryHit, SymbolLibraries } from "./library.ts";
 import { FootprintLibraries } from "./footprints.ts";
@@ -171,10 +171,13 @@ import { partHandlers } from "./parts/handlers.ts";
 import { PartSearchHost, type PartSearchOptions } from "./parts/host.ts";
 import { jlcFolder, withSchematicFields, writeJlcFabPackage } from "./fab-package.ts";
 import { simHandlers } from "./sim/handlers.ts";
+import { ArduinoLibraries } from "./code/library-add.ts";
 import { CodeHost } from "./code/handlers.ts";
 import { textHandlers, textHistory } from "./code/text-files.ts";
 import { wiringHandlers } from "./code/wiring-host.ts";
+import { realFacts } from "./make-real.ts";
 import { armsHost } from "./code/arms-host.ts";
+import { sourcesHost } from "./code/sources-host.ts";
 import { pythonHandlers, requestFor } from "./python/handlers.ts";
 import { plotHandlers } from "./plot-host.ts";
 import { PythonRunner } from "./python/runner.ts";
@@ -195,7 +198,7 @@ import { diagnosisHandlers } from "./diagnosis.ts";
 import { deviceOf, isAgentBrowser, SessionMapHost } from "./session-map.ts";
 import { DEFAULT_CONFIG, probeOpenAICompat } from "@zhinu/agent";
 import { parseVerdict, VERIFY_SYSTEM, verifyCandidates, verifyPrompt } from "@zhinu/core";
-import { clampStep, NetlistCache, cellSymbolPins, DIGITAL_FILE, type CommandCall, notesForExport, notesSummary } from "@zhinu/core";
+import { clampStep, GUIDE_ID, GUIDES, makeReal, REAL_ID, realText, NetlistCache, cellSymbolPins, DIGITAL_FILE, type CommandCall, notesForExport, notesSummary } from "@zhinu/core";
 import { editCellHeadless, writeDerivedFiles } from "./cell-edit.ts";
 import { type CellRowsTable, cellFolderName, type FeaturesState, kbRootOf, modelRecordLine, pageList, schematicRefs, withoutKbEnv } from "@zhinu/core";
 import { UndoRefused, undoNote, shortActor, type UndoReply, agentEditsDefault, agentEditsOf, CLAUDE_CODE_MODE_DEFAULT, isClaudeCodeMode } from "@zhinu/core";
@@ -599,11 +602,27 @@ export class Session {
     simChanged: () => this.broadcast("simModels", { at: new Date().toISOString() }),
     filesChanged: () => this.design && this.toDesign(this.design.id, "files", { designId: this.design.id }),
   });
+  /** What the open cell's sensors sense (Q0071). */
+  private senseSources = sourcesHost({
+    project: () => this.requireEngine().state,
+    dir: () => (this.workspace && this.design ? designDir(this.workspace, this.design.id) : undefined),
+    make: () => {
+      if (!this.design || !this.workspace) throw new Error("What a sensor senses is kept in a cell of a knowledge base: open one first");
+      return this.folderFor(this.design);
+    },
+    resultAt: () => this.hostAddons.map((a) => a.resultAt?.()).find((r) => r),
+    changed: () => {
+      if (!this.design) return;
+      this.toDesign(this.design.id, "files", { designId: this.design.id });
+      this.broadcast("sources", { cell: this.design.id });
+    },
+  });
   /** Programs of the open cell and the live run (D0528). */
   /** Whether this one may change text files: by their access (Q0058) and their role (D0069). */
   private writesText(c: Client): boolean {
     return ["owner", "editor"].includes(this.standing(c)?.level ?? "") && roleAllows(c.actor?.role ?? DEFAULT_ROLE, "edit_design");
   }
+  private arduino = new ArduinoLibraries();
   private code = new CodeHost({
     engine: () => this.requireEngine(),
     cell: () => this.design?.id,
@@ -628,6 +647,7 @@ export class Session {
     filesChanged: () => this.design && this.toDesign(this.design.id, "files", { designId: this.design.id }),
     simChanged: () => this.broadcast("simModels", { at: new Date().toISOString() }),
     arms: (net) => this.arms.forRun(net),
+    sources: (net) => this.senseSources.forRun(net),
     simRun: async (params, actor) => this.handlers["sim.run"](params, { actor } as Client & { actor: Actor }) as never,
     broadcast: (event, data) => this.broadcast(event, data as never),
   });
@@ -2772,6 +2792,21 @@ export class Session {
     },
     // Examples (Q0062): cells that come with Qixi, copied whole into the knowledge base.
     "examples.list": ({ app }) => ({ examples: listExamples(this.workspace, app === "niulang" || (app === "zhinu" && this.features.isOn("niulang"))) }),
+    "examples.of": () => {
+      const from = this.workspace && this.design ? designDir(this.workspace, this.design.id) : undefined, example = from && exampleOf(from);
+      const shipped = example && shippedHash(example);
+      return example ? { example, ...(shipped ? { shipped } : {}) } : {};
+    },
+    // Make it real (D0540): what is done and what is next, judged from the cell's files each time.
+    "real.get": async (_p, client) => {
+      const d = this.design;
+      if (!d) throw new Error("No cell is open");
+      this.flush();
+      const wiring = await (async () => this.handlers["wiring.get"]({}, client))().catch(() => undefined);
+      const drc = lastDrc(d.id);
+      const steps = makeReal(await realFacts({ env: this.drcEnv(), ...(this.workspace ? { kb: this.workspace } : {}), ...(wiring ? { wiring } : {}), ...(drc ? { drc } : {}) }));
+      return { steps, text: realText(steps) };
+    },
     "examples.add": async ({ id }, client) => addExample(id, {
       kb: this.workspace, actor: client.actor,
       make: async (name, project, ref, build) => {
@@ -3989,7 +4024,8 @@ export class Session {
       return { delivered };
     },
     "view.play": ({ walkthrough, step }, client) => {
-      const w = this.requireEngine().state.walkthroughs[walkthrough];
+      const from = walkthrough === GUIDE_ID && this.workspace && this.design ? designDir(this.workspace, this.design.id) : undefined;
+      const w = from ? GUIDES[exampleOf(from) ?? ""] : walkthrough === REAL_ID ? { steps: makeReal({ parts: { count: 0, none: [], lost: [] }, inCase: [] }) } : this.requireEngine().state.walkthroughs[walkthrough];
       if (!w) throw new Error(`No walkthrough ${walkthrough} in this cell`);
       const at = clampStep(w.steps.length, step);
       const c = this.windowFor(client);
@@ -4230,6 +4266,7 @@ export class Session {
     }),
     // Simulation (D0098): netlist in core, ngspice run here.
     ...this.code.handlers(),
+    ...this.arduino.handlers(),
     ...textHandlers({
       kb: () => this.workspace,
       cell: () => this.design?.id,
@@ -4242,6 +4279,7 @@ export class Session {
       simChanged: () => this.broadcast("simModels", { at: new Date().toISOString() }),
     }),
     ...this.arms.handlers,
+    ...this.senseSources.handlers,
     ...wiringHandlers({ changed: () => this.design && this.broadcast("wiring", { cell: this.design.id }), project: () => this.requireEngine().state, netlist: () => this.netlist(), kb: () => this.workspace, dir: () => (this.workspace && this.design ? designDir(this.workspace, this.design.id) : undefined) }),
     ...simHandlers({
       engine: () => this.requireEngine(),

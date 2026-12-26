@@ -35,7 +35,7 @@ The content below is what Qixi copies, or writes as text and data, into a person
 
 - `packages/board/src/layout/technologies/jlc-2layer-1.6mm/technology.json`, `jlc-2layer-1.6mm-2oz/`, `jlc-4layer-1.6mm/`, `jlc-6layer-1.6mm/`, `jlccnc-sheet-metal/`, `jlccnc-cnc-milling/`, `jlc3dp-fdm/`, `prusa-fdm-0.4/` and `prusa-nextruder-0.4/technology.json`: the fab technology files `zhinu tech seed` copies into a knowledge base's `technologies/` (the numbers are facts from the fabs' and the printer maker's public pages).
 
-- The examples' schematics, program sources and text: `fixtures/kicad/knob_dimmer/`, `fixtures/kicad/knob_servo/`, `fixtures/kicad/knob_arm/`, `fixtures/firmware/knob-dimmer.ino`, `fixtures/firmware/knob-servo.ino`, `fixtures/firmware/knob-arm.ino`, `fixtures/examples/`. A built program (`.hex`, `.elf`) also holds parts of the Arduino AVR core (LGPL-2.1-or-later) and avr-libc, which keep their own licences.
+- The examples' schematics, program sources and text: `fixtures/kicad/blink/`, `fixtures/kicad/knob_dimmer/`, `fixtures/kicad/knob_servo/`, `fixtures/kicad/knob_arm/`, `fixtures/firmware/blink.ino`, `fixtures/firmware/knob-dimmer.ino`, `fixtures/firmware/knob-servo.ino`, `fixtures/firmware/knob-arm.ino`, `fixtures/examples/`. A built program (`.hex`, `.elf`) also holds parts of the Arduino AVR core (LGPL-2.1-or-later) and avr-libc, which keep their own licences.
 
 - The shared parts library's rules, planted bad samples and one part, copied from `qixi-library`: `packages/server/src/shared-library/rules.mjs`, `fixtures/shared-library/`.
 

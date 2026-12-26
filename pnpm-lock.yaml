@@ -754,6 +754,9 @@ importers:
       pyodide:
         specifier: 314.0.8
         version: 314.0.8
+      rp2040js:
+        specifier: 1.4.3
+        version: 1.4.3
       ws:
         specifier: ^8.23.0
         version: 8.23.2
@@ -4010,6 +4013,10 @@ packages:
   router@2.2.0:
     resolution: {integrity: sha512-nLTrUKm2UyiL7rlhapu/Zl45FwNgkZGaCpZbIHajDYgwlJCOzLSk+cIPAnsEqV955GjILJnKbdQC1nVPz+gAYQ==}
     engines: {node: '>= 18'}
+
+  rp2040js@1.4.3:
+    resolution: {integrity: sha512-XCRBHPuwO45o+iJHsGToxqMucDgKVXKIJSjB4dGpeZHgz3oG5H5m+EFsWyq1AHyFjRSq/aREgQROZoM12dH9yA==}
+    engines: {node: '>=18.0.0'}
 
   safe-array-concat@1.1.4:
     resolution: {integrity: sha512-wtZlHyOje6OZTGqAoaDKxFkgRtkF9CnHAVnCHKfuj200wAgL+bSJhdsCD2l0Qx/2ekEXjPWcyKkfGb5CPboslg==}
@@ -8333,6 +8340,8 @@ snapshots:
       path-to-regexp: 8.4.2
     transitivePeerDependencies:
       - supports-color
+
+  rp2040js@1.4.3: {}
 
   safe-array-concat@1.1.4:
     dependencies:

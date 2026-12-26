@@ -18,6 +18,7 @@ import { type AccessLevel, type Actor, DEFAULT_ROLE, type ModuleManifest, refusa
 import type { AddonHost, ArmsAddon, HostAddon, HostAddonHandler, HostOptions } from "@zhinu/server";
 import { z } from "zod";
 import { type Handlers, makeHandlers, servoArmsOf } from "./handlers.ts";
+import { heatAt } from "./heat-at.ts";
 import { NIULANG_READS, NIULANG_WRITERS, writes } from "./kept.ts";
 import { MAIN_STATE_READS, MAIN_THREAD_READS, NiulangReadWorker, offThread, readWorkerOn } from "./read-off-thread.ts";
 import type { ReadOpts } from "./read-worker.ts";
@@ -323,6 +324,7 @@ export function niulangAddon(): HostAddon & { warm(): void; inUse: InUse } {
   let host: AddonHost | undefined;
   let workspaceNow: string | undefined;
   let armsMade: ArmsAddon | undefined;
+  let heatMade: Handlers | undefined;
   const armsFor = (kb: string, features: Pick<ReadonlySet<string>, "has">) => (armsMade ??= servoArmsOf(makeHandlers(kb, { features })));
   let built = false;
   const niulangOn = () => {
@@ -363,6 +365,12 @@ export function niulangAddon(): HostAddon & { warm(): void; inUse: InUse } {
     warm: () => inUse.touch(),
     // For a live run whose servo turns an assembly (Qixi Q0066). `workspace` is the session's.
     arms: () => (host && workspaceNow && host.on().has(niulangAddonId("motion")) ? armsFor(workspaceNow, liveFeatures(host)) : undefined),
+    // A heat result as what a temperature sensor senses (Qixi Q0071).
+    resultAt: () => {
+      if (!host || !workspaceNow || !host.on().has(niulangAddonId("checks"))) return undefined;
+      const h = (heatMade ??= makeHandlers(workspaceNow, { features: liveFeatures(host) }));
+      return heatAt((method, p) => h[method](p as never) as Promise<unknown>);
+    },
     inUse,
     stop: () => {
       inUse.stop();

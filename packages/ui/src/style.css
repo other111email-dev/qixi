@@ -150,6 +150,9 @@ html, body, #root { margin: 0; height: 100%; background: var(--bg); color: var(-
 .code-summary dd { margin: 0; }
 .code-why { display: block; font-size: 12px; }
 .code-problems { margin: 4px 0 0; padding-left: 18px; }
+.code-missing { margin: 6px 0 0; }
+.code-missing p { margin: 6px 0 0; }
+.code-missing li { margin-bottom: 6px; }
 .code-mono, .code-vars b { font-family: "DejaVu Sans Mono", ui-monospace, monospace; font-variant-numeric: tabular-nums; }
 .code-win .good { color: var(--good); }
 .code-win .warn { color: var(--warn); }
@@ -211,6 +214,8 @@ html, body, #root { margin: 0; height: 100%; background: var(--bg); color: var(-
 .walk-head { display: flex; align-items: baseline; gap: 10px; padding-right: 20px; }
 .walk-count { color: var(--muted); font-size: 12px; }
 .walk-title { font-weight: 600; margin-top: 6px; }
+.walk-guide { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; margin: 0 0 10px; }
+.walk-guide .good { color: var(--good); }
 .walk ul { margin: 0 0 10px; padding-left: 20px; line-height: 1.45; }
 /* Under the view instead of over it (an assembly's, Niulang 0260): the whole picture stays free; long words scroll. */
 .walk.in-row { position: relative; left: auto; bottom: auto; transform: none; box-sizing: border-box; width: 100%; flex: 0 1 auto; display: flex; flex-direction: column; min-height: 0; border-width: 1px 0 0; border-radius: 0; padding: 8px 14px; box-shadow: none; backdrop-filter: none; }

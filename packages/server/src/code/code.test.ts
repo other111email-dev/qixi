@@ -6,6 +6,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, symlinkSync, writeFil
 import type { AddressInfo } from "node:net";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { type Actor, boardsOf, connectSession, type LiveState, parseIntelHex, quickNetlist, type SessionClient } from "@zhinu/core";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { METHOD_ACCESS } from "../access/methods.ts";
@@ -103,7 +104,7 @@ describe.skipIf(!can)("building", () => {
     expect(e.build.ok).toBe(false);
     expect(e.build.problems[0]).toMatchObject({ file: "t.ino", line: 2, severity: "error", text: expect.stringMatching(/digitalWrit/) });
     expect((await build({ "t.ino": "void setup() {}\n" })).build.problems[0]!.text).toMatch(/no loop\(\)/);
-    expect((await build({ "t.ino": `#include <Wire.h>\n${ok}` })).build.problems[0]!.text).toMatch(/only Servo/);
+    expect((await build({ "t.ino": `#include <Nothing_Here.h>\n${ok}` })).build.problems[0]!.text).toMatch(/^Nothing_Here\.h isn't on this computer/);
   }, 60_000);
 
   it("reads no file outside the program and the core, however it is asked, and never shows its text", async () => {
@@ -155,7 +156,19 @@ describe("what the code can reach", () => {
     walk(join(import.meta.dirname, "live-worker.ts"));
     expect(seen.size).toBeGreaterThan(3);
     // @zhinu/core is portable: it has no Node at all (D0019).
-    expect([...outside].sort()).toEqual(["@zhinu/core", "avr8js", "node:worker_threads"]);
+    expect([...outside].sort()).toEqual(["@zhinu/core", "avr8js", "node:worker_threads", "rp2040js"]);
+    // rp2040js has a debugger's TCP server beside it (`rp2040js/gdb-tcp-server`): what is loaded here has no Node either.
+    const theirs = new Set<string>();
+    const inside = (file: string): void => {
+      if (theirs.has(file)) return;
+      theirs.add(file);
+      for (const m of readFileSync(file, "utf8").matchAll(/\bfrom '([^']+)'/g)) {
+        expect(m[1], file).toMatch(/^\./);
+        inside(join(file, "..", m[1]!));
+      }
+    };
+    inside(fileURLToPath(import.meta.resolve("rp2040js")));
+    expect(theirs.size).toBeGreaterThan(20);
   });
 });
 

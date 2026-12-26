@@ -23,6 +23,7 @@ import { useNiulang } from "../state.tsx";
 import { builtForPlay } from "./play.ts";
 import { cannotPlay, type Change, newer, sameBuild, wrongWith } from "./change.ts";
 import { joinCell, schematicOf, type Z } from "./open.ts";
+import { DeviceCard } from "./DeviceCard.tsx";
 import { readShapes } from "./library.ts";
 import { poseOfRun, startOf } from "../arm-pose.ts";
 import { leaveExploded } from "../forms.tsx";
@@ -545,6 +546,7 @@ export function BreadboardLayer({ host, built, width, inside }: { host: RefObjec
               {kind === "slide" && <button type="button" className={`chip${valueOf(shownCard.ref) > 0.5 ? " on" : ""}`} aria-pressed={valueOf(shownCard.ref) > 0.5} onClick={() => setInput(shownCard.ref, "slide", valueOf(shownCard.ref) > 0.5 ? 0 : 1)}>{valueOf(shownCard.ref) > 0.5 ? "Let go" : "Hold down"}</button>}
               {kind && !reading && <span className="nl-small muted">{!shownCard.shape ? "Drawn plain: how far it moves here is only for show" : !joint ? "Its library part doesn't say how it moves, so it stays still here" : joint.source ? `Moves as in: ${joint.source}` : "How far it moves here has no source yet"}</span>}
               {st?.servo && <span className="nl-small" data-testid="wired-servo">{servoWords(st.servo).join(" · ")}</span>}
+              {(shownCard.kind === "sensor" || shownCard.kind === "display") && z && <DeviceCard key={shownCard.ref} z={z} part={shownCard} {...(st?.device ? { look: st.device } : {})} {...(mine && !over ? { run: mine.id } : {})} watch={theirs} act={act} />}
               {!mine && runs && !noRun && shownCard.kind === "servo" && <span className="nl-small muted">Press Play to see its arm turn</span>}
               {st?.amps !== undefined && <span className="nl-small">{(st.amps * 1000).toFixed(1)} mA on average</span>}
               {!mine && runs && !noRun && shownCard.connect.light && <span className="nl-small muted">Press Play to see it light</span>}

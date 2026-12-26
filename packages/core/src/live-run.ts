@@ -7,19 +7,29 @@
  */
 import type { BoardId } from "./boards.ts";
 import type { Actor } from "./provenance.ts";
+import type { QuantityKind, SenseSource, SourcesView } from "./sources.ts";
 import type { TextFile } from "./text-edit.ts";
 import type { ArmEvent, LiveArm, LiveAssembly, ServoArm, ServoArmView } from "./servo-load.ts";
 
 /** A cell's programs: `<cell>/views/code/<program>/code.json` beside its sources; what a build makes is in `build/`. */
 export const CODE_DIR = "code";
 export const CODE_FILE = "code.json";
-export const CODE_SCHEMA_VERSION = 1;
+/** 2 (batch 48, D0538): the target "pico", and `build.image`. A file of version 1 is one of version 2 (`upgradeCode`). */
+export const CODE_SCHEMA_VERSION = 2;
 
-export type CodeTarget = "uno" | "nano";
-export const CODE_TARGETS: Record<CodeTarget, string> = { uno: "Arduino Uno (ATmega328P)", nano: "Arduino Nano (ATmega328P)" };
+export type CodeTarget = "uno" | "nano" | "pico";
+export const CODE_TARGETS: Record<CodeTarget, string> = { uno: "Arduino Uno (ATmega328P)", nano: "Arduino Nano (ATmega328P)", pico: "Raspberry Pi Pico (RP2040)" };
+/** A program built elsewhere that a Pico runs: a `.uf2`, `.elf` or `.bin`. Biggest file taken. */
+export const IMAGE_MAX = 16 * 1024 * 1024;
+export const imageNameOk = (n: string): boolean => /^[A-Za-z0-9][\w.+-]{0,80}\.(uf2|elf|bin)$/i.test(n) && !n.includes("..");
+
+/** A `code.json` of any version as the newest. An older file is read as it is and becomes version 2 when it is next written. */
+export function upgradeCode(raw: unknown): unknown {
+  return (raw as { schemaVersion?: unknown } | null)?.schemaVersion === 1 ? { ...(raw as object), schemaVersion: CODE_SCHEMA_VERSION } : raw;
+}
 
 export interface CodeJson {
-  schemaVersion: 1;
+  schemaVersion: 2;
   title: string;
   target: CodeTarget;
   /** The part it runs on, by its symbol's uuid. */
@@ -59,6 +69,8 @@ export interface CodeBuild {
   /** Under the program's folder: `build/<program>.hex`, `.elf` (kept for its line table). */
   hex?: string;
   elf?: string;
+  /** A Pico's: `build/<program>.uf2`, `.elf` or `.bin`. */
+  image?: string;
   problems: CodeProblem[];
   /** What a short run of this build did with each pin, for the pin check: "output", "pullup", "analog-in", "switching". */
   pinsSeen?: { pin: string; uses: string[] }[];
@@ -101,7 +113,9 @@ export interface CodeProgram {
 export type LiveInput = { kind: "position"; /** 0 to 1 */ value: number } | { kind: "pressed"; value: boolean }
   /** What another simulation knows of a servo (D0532, Niulang's motion): the arm's real angle (deg) and the current it draws (A). null hands it back to the run. It is also handed back when the connection that set it goes, or sends nothing more for 10 s of play. */
   | { kind: "arm"; value: number | null }
-  | { kind: "draw"; value: number | null };
+  | { kind: "draw"; value: number | null }
+  /** What a sensor senses, in its quantity's unit (sources.ts: °C, %RH, mm): its slider moved, or a value from another simulation. Every sensor of the same quantity senses it. null hands it back to its source. */
+  | { kind: QuantityKind; value: number | null };
 /** An input as one number: a button 0 or 1, handed back NaN. */
 export const inputNumber = (i: LiveInput): number => (i.value === null ? NaN : Number(i.value));
 
@@ -116,6 +130,32 @@ export interface LivePart {
   warning?: string;
   servo?: LiveServo;
   sound?: LiveSound;
+  /** A sensor or a display (quick-devices.ts). */
+  device?: DeviceLook & { model: string };
+}
+
+/** One quantity a sensor senses now, and where that comes from (sources.ts). */
+export interface LiveSense {
+  kind: QuantityKind;
+  unit: string;
+  value: number;
+  /** "23.5 °C", "42 cm". */
+  text: string;
+  /** Its source, in words. */
+  from: string;
+  /** The quantity's id: sensors with the same one sense the same. */
+  quantity: string;
+  title: string;
+  slider?: { from: number; to: number };
+  /** Set by a person or another simulation, not by its source. */
+  set?: true;
+}
+export interface DeviceLook {
+  senses?: LiveSense[];
+  /** What it gives on its pins, in a few words. */
+  does?: string;
+  /** Why it doesn't work, or what its data sheet says against how it is used. */
+  why?: string;
 }
 
 /** A servo, from the pulses really on its pin (quick-servo.ts). What isn't known isn't there. */
@@ -211,12 +251,17 @@ export type LiveDo =
   | { do: "seek"; t: number };
 
 export interface CodeMethods {
-  "code.list": { params: Record<string, never>; result: { programs: CodeProgram[]; /** Why nothing can be built here, if so. */ noBuild?: string } };
+  "code.list": { params: Record<string, never>; result: { programs: CodeProgram[]; /** Why nothing can be built here, if so. */ noBuild?: string; /** The schematic's Raspberry Pi Picos, which take a program built elsewhere (`code.load`). */ picos?: string[] } };
   /** Make a program, or change its source, title, part or summary. `files` are written whole. Changing a file that is there needs what it was read at: `baseHash`, the program's `sourceHash` (its notes, .md and .txt, aren't in it), or `fileHashes`, each file's own `hash`, so two people can change two files. */
   "code.write": { params: { program: string; title?: string; target?: CodeTarget; ref?: string; main?: string; files?: Record<string, string>; summary?: string; baseHash?: string; fileHashes?: Record<string, string>; /** The cell meant: refused when another is open by now. */ cell?: string; why?: string }; result: CodeProgram & { /** Each file given, as this write left it: its hash, and who changed it last. */ wrote?: Record<string, Pick<TextFile, "hash" | "written">> } };
   "code.read": { params: { program: string; file: string }; result: TextFile };
   /** Build with the person's own tools, put the .hex on the part (as `sim.firmware.set` does). */
   "code.build": { params: { program: string; why?: string }; result: CodeProgram };
+  /**
+   * A program for a Pico that was built elsewhere (.uf2, .elf, .bin): its bytes as base64 (`file`, `data`), or a file on
+   * the server's computer (`path`). Kept as the program's build, ready to play. Makes the program when there is none. For the owner, as building is.
+   */
+  "code.load": { params: { program: string; file?: string; data?: string; path?: string; title?: string; ref?: string; why?: string }; result: CodeProgram };
   /**
    * Breakpoints of a program; kept for the session. All of a file's at once (`lines`), or one line `on` or off, so two quick clicks don't undo each other.
    * One's own, and one's own run's; with `run` (a run's id) that run's, where one may work it.
@@ -236,6 +281,10 @@ export interface CodeMethods {
   /** The cells with a program, and which of their servos turn a joint of this assembly. */
   "arms.of": { params: { assembly: string }; result: { cells: { cell: string; title: string; arms: ServoArm[] }[] } };
   "live.state": { params: Record<string, never>; result: { state: LiveState | null } };
+  /** What the open cell's sensors sense, and where each value comes from (Q0071). */
+  "sources.get": { params: Record<string, never>; result: SourcesView };
+  /** Give a sensor (`ref`; `quantity` where it senses several) a source, or with `same` the quantity another sensor has; null takes it away again: a slider of its own. `csv`: a curve's text, kept beside it under `source.file`. A run takes it at its next start. */
+  "sources.set": { params: { ref: string; quantity?: QuantityKind; source?: SenseSource | null; title?: string; /** Another sensor's ref: both sense one thing. */ same?: string; csv?: string }; result: SourcesView };
   /** `run`: refused when that one has ended; without it, of the run one sees. Kept waveforms from `from` to `to`, thinned to about `points` (min and max kept, so a short pulse still shows). */
   "live.traces": { params: { from: number; to: number; names: string[]; points?: number; run?: string }; result: { traces: LiveTrace[] } };
   /** Run this stretch again in full SPICE (at most 200 ms), starting from the quick run's state at `from`. */
@@ -255,6 +304,8 @@ export interface CodeEvents {
   code: { program: string };
   /** A cell's kept breadboard was written or taken away. To everyone: `cell` says whose it is. */
   wiring: { cell: string };
+  /** What a cell's sensors sense was changed. */
+  sources: { cell: string };
 }
 
 // ---------- The wired-up view ----------
@@ -314,13 +365,15 @@ export interface Connect {
   light?: { body: string; colour: string };
 }
 
-export type WiringKind = "board" | "breadboard" | "led" | "resistor" | "capacitor" | "diode" | "pot" | "button" | "servo" | "buzzer" | "chip" | "header";
+export type WiringKind = "board" | "breadboard" | "led" | "resistor" | "capacitor" | "diode" | "pot" | "button" | "servo" | "buzzer" | "chip" | "header" | "sensor" | "display";
 
 /** What the wired-up view needs besides the arrangement: what each part is, and its connection points. */
 export interface WiringPart {
   ref: string;
   kind: WiringKind;
   value?: string;
+  /** Which sensor or display it is (quick-devices.ts), for a "sensor" or a "display". */
+  model?: string;
   /** An LED's own colour (#rrggbb), when the schematic says one; else the shape's. */
   colour?: string;
   /** A knob's place before anyone turns it, 0 to 1: where the run starts it too (quick-circuit.ts `potStart`). A servo's arm: its angle (deg, `servoStart`). */

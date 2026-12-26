@@ -1,6 +1,6 @@
 /**
- * Boards that plug into the breadboard (batch 46 item 5): a Nano whose program runs live, its knob on A6; a Pico, which is
- * for wiring only and says so where Play is. And what an open breadboard does when something changes elsewhere: a new
+ * Boards that plug into the breadboard (batch 46 item 5): a Nano whose program runs live, its knob on A6; a Pico, whose
+ * program was built elsewhere (D0538). And what an open breadboard does when something changes elsewhere: a new
  * value comes in quietly, another person's kept arrangement is offered, a wrong one is never passed off as right.
  * Run: cd tests/e2e && ZHINU_SAFE_MEM=4G NIULANG_E2E_PORT=6245 ../../scripts/safe-run.sh npx playwright test -c niulang/playwright.config.ts --workers=1 b46-boards.spec.ts
  * B46_SHOTS=<folder>: also takes the report's pictures. B46_PARTS=<a libraries/shared folder with scripts/hobby-parts built
@@ -38,7 +38,7 @@ test.afterAll(async () => {
 
 const join_ = (id: string, cell?: string) => connectSession(`${URL_.replace("http", "ws")}/rpc`, { kind: "human", id }, WebSocket as never, 10_000, undefined, cell ? { cell } : undefined);
 /** A test design's breadboard, kept, open in Niulang. */
-async function open(page: Page, fixture: string, fill?: (c: Awaited<ReturnType<typeof join_>>) => Promise<void>) {
+async function open(page: Page, fixture: string, fill?: (c: Awaited<ReturnType<typeof join_>>) => Promise<void>, built?: string) {
   const main = await join_("Ben");
   if (fill) await main.call("cell.create", { name: fixture });
   const id = (await main.call("cells.list", {})).find((d) => d.id.endsWith(fixture))!.id, c = await join_("Ben", id);
@@ -51,6 +51,7 @@ async function open(page: Page, fixture: string, fill?: (c: Awaited<ReturnType<t
   await expect.poll(async () => (await row())?.views, { timeout: 30_000 }).toContain("schematic");
   await c.call("wiring.write", { wiring: (await c.call("wiring.get", { fresh: true })).wiring });
   await expect.poll(async () => (await row())?.views, { timeout: 30_000 }).toContain("breadboard");
+  if (built) await c.call("code.load", { program: "loaded", path: built });
   await page.goto(`${URL_}/niulang/?item=${encodeURIComponent((await row())!.id)}&view=breadboard`);
   await page.waitForFunction(() => "D1" in ((window as unknown as W).__niulangWired?.scene.lights() ?? {}), null, { timeout: 30_000 });
   if (PARTS) await expect(page.getByTestId("breadboard-pane").getByRole("button", { name: /^A1/ })).not.toContainText("plain", { timeout: 120_000 });
@@ -119,12 +120,17 @@ test("a Nano on the breadboard runs its program; changes made elsewhere are take
   c.close();
 });
 
-test("a Pico is wired up, and where Play is it says that no program runs on it", async ({ page }) => {
+test("a Pico is wired up, and a program loaded for it plays: its button lights the LED", async ({ page }) => {
   test.setTimeout(PARTS ? 500_000 : 120_000);
-  const c = await open(page, "pico_button");
+  const c = await open(page, "pico_button", undefined, join(ROOT, "fixtures/firmware/pico/knob.uf2"));
   await expect(page.getByTestId("wired-differs")).toHaveCount(0);
-  await expect(page.getByTestId("run-play")).toBeDisabled();
-  await expect(page.getByTestId("run-row")).toContainText("Qixi can't run a program on Raspberry Pi Pico yet: it is here for wiring only");
+  const led = () => page.evaluate(() => (window as unknown as W).__niulangWired.scene.lights()["D1"] ?? 0);
+  await page.getByTestId("run-play").click();
+  await expect.poll(async () => (await c.call("live.state", {})).state?.status, { timeout: 30_000 }).toBe("playing");
+  expect(await led()).toBeLessThan(0.05);
+  await c.call("live.input", { ref: "SW1", input: { kind: "pressed", value: true } });
+  await expect.poll(led, { timeout: 15_000 }).toBeGreaterThan(0.1);
+  await c.call("live.do", { do: "stop" });
   await page.getByText(/^\d+ notes?$/).click();
   await expect(page.locator(".nl-wired-foot")).toContainText("the board's thickness (1 mm) is what shops say");
   await shots(page, "pico");

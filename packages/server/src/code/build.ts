@@ -14,7 +14,8 @@
  *  - it is compiled to assembly text first, and directives that read files or write others piece by piece (.incbin,
  *    .include, macros, repeats) stop it before the assembler runs.
  *
- * One library so far: Arduino's Servo, from where Arduino keeps it on this computer (D0532), read and trusted as the core is.
+ * Libraries (D0540): a header the program doesn't have is looked for in the person's Arduino folders (libraries.ts). That
+ * library's source is copied beside the program's and goes the same way, checks and all: it is somebody else's code too.
  *
  * The flags are the core's platform.txt's for an Uno (as in fixtures/firmware/build.sh), except: the sketch itself is
  * compiled without -flto and without sibling calls, and with -g. Then every global stays in memory where the live run can
@@ -26,6 +27,7 @@ import { homedir, tmpdir } from "node:os";
 import { basename, delimiter, dirname, join, resolve } from "node:path";
 import type { CodeBuild, CodeProblem, CodeTarget } from "@zhinu/core";
 import { isInside } from "@zhinu/kb-host";
+import { copyLibrary, librariesIn, type Library, libraryLabel, libraryPlaces, libraryWith } from "./libraries.ts";
 import { functionHeads } from "./source-text.ts";
 import { fenced, runTool, type Tools } from "./tool-run.ts";
 
@@ -81,38 +83,6 @@ export async function findToolchain(env: NodeJS.ProcessEnv = process.env): Promi
   return "The Arduino AVR core isn't on this computer. Install the Arduino IDE and open it once (Boards Manager: Arduino AVR Boards); Qixi then uses its compiler";
 }
 
-/** A library that a build may use, where Arduino put it on this computer. */
-export interface Library { name: string; /** The only folder of it a build may read. */ src: string; label: string }
-
-/** The one library built so far. Its licence is LGPL-2.1-or-later: Qixi uses the computer's own copy and ships none. */
-const SERVO = "Servo";
-export const NO_SERVO = 'Servo.h is from Arduino\'s Servo library, which isn\'t on this computer. In the Arduino IDE: Tools, Manage Libraries…, Servo by Arduino. In a terminal: "arduino-cli lib install Servo". Then build again';
-
-/** Where Arduino keeps libraries: the person's own (the sketchbook) first, as the Arduino builder chooses, then those that came with it. */
-export function libraryPlaces(t: Toolchain, env: NodeJS.ProcessEnv = process.env): string[] {
-  const home = homedir(), data = resolve(t.core, "..", "..", "..", "..", "..");
-  const books = [env["ARDUINO_DIRECTORIES_USER"], join(home, "Arduino"), join(home, "Documents", "Arduino")].filter((x): x is string => !!x);
-  return [...books.map((b) => join(b, "libraries")), join(data, "libraries"), "/usr/share/arduino/libraries"];
-}
-
-export function findServo(places: string[]): Library | undefined {
-  for (const p of places) {
-    const dir = join(p, SERVO);
-    try {
-      const props = readFileSync(join(dir, "library.properties"), "utf8"), of = (k: string) => new RegExp(`^${k}=(.*)$`, "m").exec(props)?.[1]?.trim();
-      const src = realpathSync(join(dir, "src"));
-      if (of("name") !== SERVO || !existsSync(join(src, "Servo.h")) || !existsSync(join(src, "avr", "Servo.cpp"))) continue;
-      return { name: SERVO, src, label: `Servo library ${/^[\w.-]{1,30}$/.exec(of("version") ?? "")?.[0] ?? "(no version given)"}` };
-    } catch {
-      // not here
-    }
-  }
-  return undefined;
-}
-
-/** The program asks for the library and has no Servo.h of its own. */
-const wantsServo = (sources: Record<string, string>) => !Object.hasOwn(sources, "Servo.h") && Object.values(sources).some((x) => /^[ \t]*#[ \t]*include[ \t]*[<"]Servo\.h[>"]/m.test(x));
-
 // ---------- The sketch as C++ ----------
 
 /**
@@ -159,7 +129,7 @@ export function asmRefusal(asm: string): string | undefined {
 const GUARD = ".guard.h";
 const GUARD_TEXT = "#pragma GCC poison __has_include __has_include__ __has_include_next __has_include_next__ pch_preprocess\n";
 /** One sentence whether the file is there or not, so it tells nothing about files outside. */
-const ASKS = "reads or asks about a file in a way a build here doesn't: only the program's own files and the Arduino core can be included, and not looked for with __has_include, #pragma GCC dependency or pch_preprocess";
+const ASKS = "reads or asks about a file in a way a build here doesn't: only the program's own files, the Arduino core and libraries can be included, and not looked for with __has_include, #pragma GCC dependency or pch_preprocess";
 /**
  * Whether the preprocessor was asked about a file. `#pragma GCC dependency` leaves no trace in the text, only this
  * warning when the file is newer than the source: the sources are given a date in 1970, so it always is.
@@ -240,14 +210,16 @@ export function readProblems(err: string, own: (path: string) => string | undefi
 
 const MCU = "-mmcu=atmega328p";
 /** What platform.txt and boards.txt give each board: its name for the core, and its pins' variant (the Nano's has A6 and A7). */
-const BOARD: Record<CodeTarget, { define: string; variant: string }> = { uno: { define: "AVR_UNO", variant: "standard" }, nano: { define: "AVR_NANO", variant: "eightanaloginputs" } };
-const common = (t: Toolchain, target: CodeTarget) => ["-Os", "-ffunction-sections", "-fdata-sections", MCU, "-DF_CPU=16000000L", "-DARDUINO=10819", `-DARDUINO_${BOARD[target].define}`, "-DARDUINO_ARCH_AVR", `-I${join(t.core, "cores", "arduino")}`, `-I${join(t.core, "variants", BOARD[target].variant)}`];
+/** A Pico's compiler is another one, and not here yet (D0538). */
+type ArduinoTarget = Exclude<CodeTarget, "pico">;
+const BOARD: Record<ArduinoTarget, { define: string; variant: string }> = { uno: { define: "AVR_UNO", variant: "standard" }, nano: { define: "AVR_NANO", variant: "eightanaloginputs" } };
+const common = (t: Toolchain, target: ArduinoTarget) => ["-Os", "-ffunction-sections", "-fdata-sections", MCU, "-DF_CPU=16000000L", "-DARDUINO=10819", `-DARDUINO_${BOARD[target].define}`, "-DARDUINO_ARCH_AVR", `-I${join(t.core, "cores", "arduino")}`, `-I${join(t.core, "variants", BOARD[target].variant)}`];
 const CXX = ["-std=gnu++11", "-fpermissive", "-fno-exceptions", "-fno-threadsafe-statics", "-Wno-error=narrowing"];
 
 /** The core as a library, built once for as long as this server runs. */
 const cores = new Map<string, Promise<string>>();
 let coreHome: string | undefined;
-async function coreLibrary(t: Toolchain, target: CodeTarget): Promise<string> {
+async function coreLibrary(t: Toolchain, target: ArduinoTarget): Promise<string> {
   const key = `${target} ${t.core}`;
   let p = cores.get(key);
   if (p) {
@@ -282,7 +254,7 @@ async function coreLibrary(t: Toolchain, target: CodeTarget): Promise<string> {
 
 export interface Built { build: CodeBuild; hex?: string; elf?: Buffer }
 /** For the tests: `fence: false` leaves only the checks behind it, `stepMs` a shorter time for each program. */
-export interface BuildOptions { fence?: boolean; stepMs?: number; /** The board it is for; an Uno when nothing is said. */ target?: CodeTarget; /** Where to look for libraries, instead of this computer's places. */ libraries?: string[] }
+export interface BuildOptions { fence?: boolean; stepMs?: number; /** The board it is for; an Uno when nothing is said. */ target?: ArduinoTarget; /** Where to look for libraries, instead of this computer's places. */ libraries?: string[] }
 
 let building: Promise<unknown> = Promise.resolve();
 let waiting = 0;
@@ -295,27 +267,36 @@ export async function buildProgram(t: Toolchain, name: string, main: string, sou
   return mine;
 }
 
+/** The most libraries one program brings in, directly and through each other. */
+const LIBRARIES_MAX = 40;
+/** The header a program or a library asks for that isn't there. */
+const MISSING = /^(.*?):\d+:\d+: fatal error: ([^:\n]{1,200}): No such file or directory$/m;
+
 async function buildOne(t: Toolchain, name: string, main: string, sources: Record<string, string>, sourceHash: string, o: BuildOptions): Promise<Built> {
   // realpath: the temporary folder may be a link (macOS), and the compiler's messages name files inside it.
   const target = o.target ?? "uno";
   const work = mkdtempSync(join(realpathSync(tmpdir()), "zhinu-code-"));
-  const servo = wantsServo(sources) ? findServo(o.libraries ?? libraryPlaces(t)) : undefined;
-  const base = { at: new Date().toISOString(), sourceHash, tool: `${t.label}${servo ? `, ${servo.label}` : ""}${o.fence === false || !fenced() ? ", without a fence round it (bubblewrap, on Linux)" : ""}` };
-  const failed = (problems: CodeProblem[]): Built => ({ build: { ok: false, ...base, problems } });
+  /** The libraries it uses, each copied to `libs/<n>-<folder's name>`. */
+  const used: { library: Library; at: string; assembly: boolean }[] = [];
+  const at = new Date().toISOString(), unfenced = o.fence === false || !fenced() ? ", without a fence round it (bubblewrap, on Linux)" : "";
+  const base = () => ({ at, sourceHash, tool: `${[t.label, ...used.map((x) => libraryLabel(x.library))].join(", ")}${unfenced}` });
+  const failed = (problems: CodeProblem[]): Built => ({ build: { ok: false, ...base(), problems } });
   const refuse = (text: string, file?: string) => failed([{ ...(file ? { file } : {}), text, severity: "error" }]);
   try {
-    const src = join(work, "src");
+    const src = join(work, "src"), libs = join(work, "libs");
     mkdirSync(src);
-    const units: string[] = [];
+    mkdirSync(libs);
+    /** What is compiled: the program's files, then those of each library as it turns out to be needed. `path` is from `src`. */
+    const units: { path: string; library?: Library }[] = [];
     for (const [f, text] of Object.entries(sources)) {
       if (/\.(md|txt)$/i.test(f)) continue;
       if (/\.ino$/i.test(f)) {
         if (f !== main) return refuse(`Only one .ino is built, the main one (${main}): put the rest in .cpp and .h files`, f);
         writeFileSync(join(src, `${f}.cpp`), sketchToCpp(f, text));
-        units.push(`${f}.cpp`);
+        units.push({ path: `${f}.cpp` });
       } else {
         writeFileSync(join(src, f), text);
-        if (/\.(c|cc|cpp)$/i.test(f)) units.push(f);
+        if (/\.(c|cc|cpp)$/i.test(f)) units.push({ path: f });
       }
     }
     if (!units.length) return refuse("There is nothing to compile");
@@ -330,7 +311,7 @@ async function buildOne(t: Toolchain, name: string, main: string, sources: Recor
         return p; // judged by its name
       }
     };
-    const toolchain = [realpathSync(t.core), realpathSync(t.gcc), ...(servo ? [servo.src] : [])];
+    const toolchain = [realpathSync(t.core), realpathSync(t.gcc), libs];
     const ours = (f: string) => toolchain.some((a) => isInside(real(f), a));
     /** The program's file a path is: right in the build's folder and by its own name, not any file called the same. */
     const own = (f: string) => {
@@ -338,79 +319,113 @@ async function buildOne(t: Toolchain, name: string, main: string, sources: Recor
       return dirname(p) === src && Object.hasOwn(sources, basename(p)) ? basename(p) : undefined;
     };
     const known = (f: string) => ours(f) || isInside(real(f), src);
-    const outside = (unit: string) => ((name) => refuse(`${name} ${ASKS}`, name))(own(unit.replace(/\.cpp$/, "")) ?? unit);
+
+    let installed: Library[] | undefined;
+    /** Brings in the library that has a header; else says why there is none. `by`: the library that asks for it. */
+    const bring = (header: string, by: Library | undefined): string | undefined => {
+      const { library, other } = libraryWith((installed ??= librariesIn(o.libraries ?? libraryPlaces(t))), header);
+      if (library && !used.some((x) => x.library.dir === library.dir)) {
+        if (used.length >= LIBRARIES_MAX) return `The program needs more than ${LIBRARIES_MAX} libraries: it isn't built`;
+        const to = `${used.length}-${basename(library.dir).replace(/[^\w.-]/g, "_")}`;
+        let got: ReturnType<typeof copyLibrary>;
+        try {
+          got = copyLibrary(library, join(libs, to));
+        } catch (e) {
+          // The system's own words name folders.
+          return e instanceof Error && !("code" in e) ? e.message : `${library.name} couldn't be read from the Arduino folder`;
+        }
+        used.push({ library, at: `../libs/${to}`, assembly: got.assembly });
+        units.push(...got.units.map((u) => ({ path: `../libs/${to}/${u}`, library })));
+        return undefined;
+      }
+      if (other) return `${header} is from the library ${other.name}, which says it is for ${other.architectures.join(", ")}: not for this board`;
+      const wants = by && ` ${by.name} asks for it${by.depends.length ? ` (it says it needs ${by.depends.join(", ")})` : ""}.`;
+      return `${header} isn't on this computer: not in the program's folder, the Arduino core or a library in the Arduino folders.${wants || ""} The Code window can look it up and add it, as can the Arduino IDE (Tools, Manage Libraries…). Then build again`;
+    };
 
     // The .elf goes with the cell to other people: no folder of this computer in it.
-    const nameless = [`-fdebug-prefix-map=${src}=.`, `-fdebug-prefix-map=${t.core}=arduino`, `-fdebug-prefix-map=${t.gcc}=avr-gcc`, `-fdebug-prefix-map=${toolchain[1]}=avr-gcc`, ...(servo ? [`-fdebug-prefix-map=${servo.src}=Servo`] : [])];
-    const include = servo ? [`-I${servo.src}`] : [];
-    const box: Tools = { cwd: src, reads: [t.core, t.gcc, ...(servo ? [servo.src] : [])], deadline: performance.now() + BUILD_MS, stepMs: o.stepMs ?? STEP_MS, ...(o.fence === undefined ? {} : { fence: o.fence }) };
+    const nameless = [`-fdebug-prefix-map=${src}=.`, `-fdebug-prefix-map=${t.core}=arduino`, `-fdebug-prefix-map=${t.gcc}=avr-gcc`, `-fdebug-prefix-map=${toolchain[1]}=avr-gcc`];
+    const box: Tools = { cwd: src, reads: [t.core, t.gcc, libs], deadline: performance.now() + BUILD_MS, stepMs: o.stepMs ?? STEP_MS, ...(o.fence === undefined ? {} : { fence: o.fence }) };
     const problems: CodeProblem[] = [];
     const objects: string[] = [];
     let size = 0;
     /** What one source leaves on the way to its object: gone before the next, also when it didn't compile, so a program of many files doesn't fill the disk (N5). */
     let left: string[] = [];
     const clear = () => { for (const f of left.splice(0)) rmSync(join(src, f), { force: true }); };
-    for (const u of units) {
+    for (let i = 0; i < units.length; i++) {
       clear();
+      const { path: u, library } = units[i]!;
+      // A program that doesn't compile isn't kept waiting for its libraries.
+      if (library && problems.some((p) => p.severity === "error")) break;
       const c = /\.c$/i.test(u);
       const gcc = join(t.bin, `${c ? "avr-gcc" : "avr-g++"}${EXE}`);
-      const flags = ["-g", ...nameless, "-Wall", "-fno-optimize-sibling-calls", "-fno-diagnostics-show-caret", ...common(t, target), ...include, ...(c ? ["-std=gnu11"] : CXX)];
-      const text = `${u}.${c ? "i" : "ii"}`, deps = `${u}.d`;
-      left = [text, deps, `${u}.s`];
-      const e = await runTool(gcc, ["-E", "-H", "-MD", "-MF", deps, "-Wsystem-headers", "-include", GUARD, ...flags, u, "-o", text], box);
-      const { files, rest } = openedIn(e.err);
-      // First of all: which files did it open? If one isn't allowed, nothing the compiler said is shown.
-      const all = new Set([...files, ...(existsSync(join(src, deps)) ? depsOf(readFileSync(join(src, deps), "utf8")) : [])]);
-      const name = own(u.replace(/\.cpp$/, "")) ?? u;
-      if (![...all].every(known)) return outside(u);
-      if (asksIn(rest)) return outside(u);
-      if (rest.length > SAID_MAX) return refuse(`The compiler has too much to say about ${name}: it isn't built`, name);
-      if (e.stopped) return failed([{ text: rest.trim().split("\n").pop()!, severity: "error" }]);
-      if (e.code) {
+      const flags = () => [...(library ? [] : ["-g", ...nameless]), "-Wall", "-fno-optimize-sibling-calls", "-fno-diagnostics-show-caret", ...common(t, target), ...used.map((x) => `-I${x.at}`), ...(c ? ["-std=gnu11"] : CXX)];
+      // A library's are called by number: two may have a file of the same name.
+      const out = library ? `.lib${i}` : u, text = `${out}.${c ? "i" : "ii"}`, deps = `${out}.d`;
+      left = [text, deps, `${out}.s`];
+      const name = library ? `${library.name}'s ${basename(u)}` : (own(u.replace(/\.cpp$/, "")) ?? u), file = library ? undefined : name;
+      const outside = () => refuse(`${name} ${ASKS}`, file);
+      /** A problem in a library, said of it: its files aren't the person's to open here. */
+      const said = (all: CodeProblem[]) => (library ? all.filter((p) => p.severity === "error").map((p) => ({ text: `The library ${library.name} doesn't build for this board: ${p.text}`, severity: p.severity })) : all);
+      let ready = false;
+      while (!ready) {
+        const e = await runTool(gcc, ["-E", "-H", "-MD", "-MF", deps, "-Wsystem-headers", "-include", GUARD, ...flags(), u, "-o", text], box);
+        const { files, rest } = openedIn(e.err);
+        // First of all: which files did it open? If one isn't allowed, nothing the compiler said is shown.
+        const all = new Set([...files, ...(existsSync(join(src, deps)) ? depsOf(readFileSync(join(src, deps), "utf8")) : [])]);
+        if (![...all].every(known)) return outside();
+        if (asksIn(rest)) return outside();
+        if (rest.length > SAID_MAX) return refuse(`The compiler has too much to say about ${name}: it isn't built`, file);
+        if (e.stopped) return failed([{ text: rest.trim().split("\n").pop()!, severity: "error" }]);
+        if (!e.code) {
+          problems.push(...said(readProblems(rest, own, ours)));
+          ready = true;
+          break;
+        }
         // Whether a file outside exists isn't said either.
-        if ([...rest.matchAll(/: ([^:\n]+): (?:No such file|Permission denied|Not a directory|Is a directory)/g)].some((m) => leaves(m[1]!))) return outside(u);
-        const p = readProblems(rest, own, ours).map((x) => {
-          const lib = /^([\w./-]+\.h): No such file/.exec(x.text);
-          return lib ? { ...x, text: lib[1] === "Servo.h" ? NO_SERVO : `${lib[1]} isn't in the program's folder or the Arduino core. Of the libraries only Servo is built so far (not Wire, SPI, …)` } : x;
-        });
-        problems.push(...(p.length ? p : [{ text: "The compiler failed on this program", severity: "error" as const }]));
-        continue;
+        if ([...rest.matchAll(/: ([^:\n]+): (?:No such file|Permission denied|Not a directory|Is a directory)/g)].some((m) => leaves(m[1]!))) return outside();
+        const missing = MISSING.exec(rest);
+        const why = missing && bring(missing[2]!, library ?? used.find((x) => missing[1]!.startsWith(`${x.at}/`))?.library);
+        if (missing && !why) continue; // with that library, once more
+        const p = readProblems(rest, own, ours);
+        if (why) {
+          const where = p.find((x) => x.file && x.text.includes("No such file"));
+          problems.push(...p.filter((x) => !x.text.includes("No such file")), { ...(where?.file ? { file: where.file, line: where.line! } : {}), text: why, severity: "error" });
+        } else problems.push(...said(p.length ? p : [{ text: "The compiler failed on this program", severity: "error" }]));
+        break;
       }
+      if (!ready) continue;
       // From here on only this text counts: what the next program obeys is checked in what it reads.
-      if (statSync(join(src, text)).size > TEXT_MAX) return refuse(`${name} is too much code for a build here`, name);
-      if (textRefusal(readFileSync(join(src, text), "latin1"))) return outside(u);
-      const s = await runTool(gcc, ["-S", "-x", c ? "cpp-output" : "c++-cpp-output", "-fpreprocessed", ...flags, text, "-o", `${u}.s`], box);
-      problems.push(...readProblems(`${rest}\n${s.err}`, own, ours));
+      if (statSync(join(src, text)).size > TEXT_MAX) return refuse(`${name} is too much code for a build here`, file);
+      if (textRefusal(readFileSync(join(src, text), "latin1"))) return outside();
+      const s = await runTool(gcc, ["-S", "-x", c ? "cpp-output" : "c++-cpp-output", "-fpreprocessed", ...flags(), ...(library ? ["-w"] : []), text, "-o", `${out}.s`], box);
+      problems.push(...said(readProblems(s.err, own, ours)));
       if (s.code) {
-        if (!problems.some((p) => p.severity === "error")) problems.push({ text: s.stopped ? s.err.trim().split("\n").pop()! : "The compiler failed on this program (it may need more memory or time than a build here has)", severity: "error" });
+        if (!problems.some((p) => p.severity === "error")) problems.push({ text: s.stopped ? s.err.trim().split("\n").pop()! : `The compiler failed on ${library ? name : "this program"} (it may need more memory or time than a build here has)`, severity: "error" });
         if (s.stopped) return failed(problems);
         continue;
       }
-      if (statSync(join(src, `${u}.s`)).size > ASM_MAX) return refuse(`${name} is too much code for a build here`, name);
-      const no = await refusedIn(readFileSync(join(src, `${u}.s`), "latin1"));
-      if (no) return refuse(no, name);
-      const a = await runTool(join(t.bin, `avr-gcc${EXE}`), ["-c", MCU, "-x", "assembler", `${u}.s`, "-o", `${u}.o`], box);
-      if (a.code) problems.push({ text: a.stopped ? a.err.trim().split("\n").pop()! : `The assembler refused the code: ${/Error: (.{0,200})/.exec(a.err)?.[1] ?? "it gave no reason"}`, severity: "error" });
-      objects.push(`${u}.o`);
+      if (statSync(join(src, `${out}.s`)).size > ASM_MAX) return refuse(`${name} is too much code for a build here`, file);
+      const no = await refusedIn(readFileSync(join(src, `${out}.s`), "latin1"));
+      if (no) return refuse(library ? `${name}: ${no}` : no, file);
+      const a = await runTool(join(t.bin, `avr-gcc${EXE}`), ["-c", MCU, "-x", "assembler", `${out}.s`, "-o", `${out}.o`], box);
+      if (a.code) problems.push({ text: a.stopped ? a.err.trim().split("\n").pop()! : `The assembler refused ${library ? name : "the code"}: ${/Error: (.{0,200})/.exec(a.err)?.[1] ?? "it gave no reason"}`, severity: "error" });
+      objects.push(`${out}.o`);
       clear(); // only the object is needed further
-      if (!a.code && (size += statSync(join(src, `${u}.o`)).size) > OBJECTS_MAX) return refuse("The program is far too big for this board");
+      if (!a.code && (size += statSync(join(src, `${out}.o`)).size) > OBJECTS_MAX) return refuse("The program is far too big for this board");
     }
     if (problems.some((p) => p.severity === "error")) return failed(problems);
-    if (servo) {
-      // The computer's own copy, as the core is: compiled where it stands, its object linked with the program's.
-      const l = await runTool(join(t.bin, `avr-g++${EXE}`), ["-c", "-w", "-flto", ...common(t, target), ...include, ...CXX, join(servo.src, "avr", "Servo.cpp"), "-o", ".servo.o"], box);
-      if (l.code) return refuse(`Arduino's Servo library on this computer didn't build: ${l.err.slice(0, 300)}`);
-      objects.push(".servo.o");
-    }
     const core = await coreLibrary(t, target);
     const l = await runTool(join(t.bin, `avr-gcc${EXE}`), ["-Os", "-w", "-flto", "-fuse-linker-plugin", "-Wl,--gc-sections", MCU, "-o", "out.elf", ...objects, core, "-lm"], { ...box, reads: [...box.reads, core] });
     if (l.code) {
       const p = readProblems(l.err, own, ours).map(({ text, severity }) => ({ text, severity }));
+      const asm = used.filter((x) => x.assembly).map((x) => x.library.name);
+      if (asm.length) p.push({ text: `${asm.join(", ")} has assembly files (.S), which aren't built here: that may be what is missing`, severity: "error" });
       return failed([...problems, ...(p.length ? p : [{ text: l.stopped ? l.err.trim().split("\n").pop()! : "The program doesn't link", severity: "error" as const }])]);
     }
     const h = await runTool(join(t.bin, `avr-objcopy${EXE}`), ["-O", "ihex", "-R", ".eeprom", "out.elf", "out.hex"], box);
     if (h.code) return failed([...problems, { text: "No .hex could be made from the program", severity: "error" }]);
-    return { build: { ok: true, ...base, hex: `build/${name}.hex`, elf: `build/${name}.elf`, problems }, hex: readFileSync(join(src, "out.hex"), "latin1"), elf: readFileSync(join(src, "out.elf")) };
+    return { build: { ok: true, ...base(), hex: `build/${name}.hex`, elf: `build/${name}.elf`, problems }, hex: readFileSync(join(src, "out.hex"), "latin1"), elf: readFileSync(join(src, "out.elf")) };
   } finally {
     rmSync(work, { recursive: true, force: true });
   }

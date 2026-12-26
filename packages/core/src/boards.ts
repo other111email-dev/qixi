@@ -117,8 +117,8 @@ const pico: PluggedBoard = {
   ],
   ground: ["GND", "GND2", "GND3", "GND4", "GND5", "GND6", "GND7"], five: ["VBUS"], three: ["3V3"],
   joined: [["GND", "GND2", "GND3", "GND4", "GND5", "GND6", "GND7"]],
-  // The chip runs on the 3V3 pin's 3.3 V (the pinout). RP2040's own limits for its pins were not read in Raspberry Pi's
-  // data sheet, only as others quote them (IOVDD + 0.5 V). VSYS 2 to 5 V: Raspberry Pi's Pico page. Read 2026-12-25.
+  // The chip runs on the 3V3 pin's 3.3 V (the pinout); its pins take IOVDD + 0.5 V at most (RP2040 datasheet, build of
+  // 17/12/2026, Table 643). VSYS 2 to 5 V: Raspberry Pi's Pico page. Read 2026-12-25.
   io: 3.3, notIo: ["3V3_EN"], also: { AGND: 0 }, inputs: { VSYS: { with: "VBUS" } }, takes: { VSYS: 5 },
   notes: ["the board's thickness (1 mm) is what shops say: Raspberry Pi's product brief doesn't give it. It is sold without pins; they have to be soldered on"],
 };
@@ -135,11 +135,11 @@ export function netVolts(name: string): number | undefined {
   return !m || (m[3] && m[4]) ? undefined : (m[1] === "-" ? -1 : 1) * Number(`${m[2]}.${m[3] ?? m[4] ?? 0}`);
 }
 export const boardTitle = (id: BoardId): string => (id === "uno" ? "Arduino Uno" : PLUGGED_BOARDS[id].title);
-/** The boards a live run plays (D0528): both have the ATmega328P. */
-export const RUNS_LIVE: readonly BoardId[] = ["uno", "nano"];
+/** The boards a live run plays (D0528): two with the ATmega328P, and the Pico with its RP2040 (D0538). */
+export const RUNS_LIVE: readonly BoardId[] = ["uno", "nano", "pico"];
 /** Why Play can't run a program on this board, in words. */
 export const wiringOnly = (id: BoardId): string | undefined =>
-  RUNS_LIVE.includes(id) ? undefined : `Qixi can't run a program on ${boardTitle(id)} yet: it is here for wiring only. Programs run on an Arduino Uno or Nano.`;
+  RUNS_LIVE.includes(id) ? undefined : `Qixi can't run a program on ${boardTitle(id)} yet: it is here for wiring only. Programs run on an Arduino Uno or Nano, or a Raspberry Pi Pico.`;
 
 /** The outer edges of the usual names, and of others that look like them but are other boards. */
 function pluggedId(all: string): PluggedBoardId | undefined {

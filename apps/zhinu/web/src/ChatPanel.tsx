@@ -15,6 +15,8 @@ import { EDIT_ACTIONS, type EditAction, type Keymap, type ReleaseCells, releaseC
 import { CameraScan, UnitChip } from "./unit/UnitChip.tsx";
 import { unitCodeOf } from "./unit/chat-scan.ts";
 import { voiceCommand } from "./voice.ts";
+import { GUIDES, guideWalkthrough, REAL_ID } from "@zhinu/core";
+import { playReal } from "./make-real.tsx";
 import { commandName, runChatCommand } from "./chat-commands.ts";
 import { type ChatAction, type ChatCard, runUnitCommand, UNIT_COMMANDS, UNIT_HELP } from "./chat-unit-commands.ts";
 import { ChatCardView } from "./chat-cards.tsx";
@@ -237,9 +239,12 @@ function OwnerChatPanel() {
       // Placed parts on masked points, for /check (D0389).
       const masked = /^\/check/i.test(t.trim()) && client ? await client.call("masks.check", {}).then((r) => r.parts, () => []) : [];
       const extraHelp = z.has("units") ? UNIT_HELP.filter((l) => z.has("bringup") || !l.includes("/bringup")) : ["- `/usage` how often you used each command (counted on this machine only)"];
-      const r = runChatCommand(t, { project, netlist: z.netlist, selection, systemProblems, ...(systemError ? { systemError } : {}), ...(releaseCells ? { releaseCells } : {}), ...(masked.length ? { masked } : {}), extraHelp, refs });
+      const example = /^\/(play|walkthrough)/i.test(t.trim()) && client ? await client.call("examples.of", {}).then((x) => GUIDES[x.example ?? ""], () => undefined) : undefined;
+      const guide = example && guideWalkthrough(example, project);
+      const r = runChatCommand(t, { project, ...(guide ? { guide } : {}), netlist: z.netlist, selection, systemProblems, ...(systemError ? { systemError } : {}), ...(releaseCells ? { releaseCells } : {}), ...(masked.length ? { masked } : {}), extraHelp, refs });
       if (r.reply) ctx.say({ kind: r.error ? "error" : "text", text: r.reply });
-      if (r.play) z.setPlaying({ id: r.play, step: 0 });
+      if (r.play === REAL_ID) playReal(client, z.setPlaying);
+      else if (r.play) z.setPlaying({ id: r.play, step: 0 });
       if (!r.commands?.length) return;
       if (!client) return { error: "That changes the cell, which needs the session server." };
       try {

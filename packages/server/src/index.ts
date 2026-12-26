@@ -50,7 +50,7 @@ export interface HostOptions {
 
 export { defaultRoots, listDesigns, type DesignRoots, type DesignSource } from "./designs.ts";
 export { Session } from "./session.ts";
-export type { AddonHost, ArmsAddon, HostAddon, HostAddonContext, HostAddonHandler } from "./host-addon.ts";
+export type { AddonHost, ArmsAddon, HostAddon, HostAddonContext, HostAddonHandler, ResultAt } from "./host-addon.ts";
 export { diagnosisHandlers, planText, stepText, type DiagnosisHost } from "./diagnosis.ts";
 export { LabHostState } from "./lab.ts";
 export { handleApi, serveApp } from "./http.ts";

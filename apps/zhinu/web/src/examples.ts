@@ -3,6 +3,7 @@ import { useEffect, useMemo, useState } from "react";
 import type { SessionClient } from "@zhinu/core";
 import { useZhinu } from "./context.tsx";
 import type { ExampleRow } from "./example-rows.ts";
+import { guideNext } from "./guide.tsx";
 import { niulangUrl } from "./other-app.ts";
 
 /** The person's Workspace list with a cell added; undefined: it is there. Read afresh, so what was kept meanwhile (here or in another window) isn't written over. */
@@ -41,6 +42,7 @@ export function useExamples(): { /** undefined: not read yet. */ list: ExampleRo
           else if (r.made) toast(`Added ${name} to your knowledge base, open in Niulang`);
           return undefined;
         }
+        if (r.made) guideNext(r.designId); // its steps come up as it opens (D0540)
         const kept = await workspaceWith(client, r.designId);
         if (kept) z.setPrefs({ workspace: { zhinu: kept } });
         await z.src.refreshDesigns();

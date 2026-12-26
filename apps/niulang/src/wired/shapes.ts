@@ -206,12 +206,41 @@ function drawn(p: WiringPart): THREE.Group {
       g.add(box(x1 - x0 + 2.2, 6.4, 3.4, [0, 0, 0.8], mat("#2b2c31")), cyl(0.6, 0.1, [x0, -2, 4.2], mat("#6a6b72")));
       break;
     }
+    case "sensor": sensor(g, p, pts, legs, (x0 + x1) / 2); break;
     default: {
       for (const q of pts) g.add(leg(box(0.64, 0.64, 11, [q.at[0], q.at[1], -3], METAL())));
       g.add(box(x1 - x0 + 2.5, 2.5, 2.5, [(x0 + x1) / 2, 0, 0], mat("#2b2c31")));
     }
   }
   return g;
+}
+
+/** A sensor as it is known by sight: the HC-SR04's two eyes (its sheet's 45 × 20 mm), the DHT22's white grille, else a TO-92. */
+function sensor(g: THREE.Group, p: WiringPart, pts: { name: string; at: readonly number[] }[], legs: (up: number) => void, mid: number) {
+  if (p.model === "HC-SR04") {
+    // The board stands on its pins and looks to the front, where the obstacle is.
+    for (const q of pts) g.add(leg(box(0.64, 0.64, 8, [q.at[0]!, q.at[1]!, -3], METAL())));
+    g.add(box(45, 1.6, 20, [mid, 0, 4], mat("#1f5f9e", 0.55)));
+    for (const x of [-13, 13]) {
+      const eye = new THREE.Mesh(new THREE.CylinderGeometry(8, 8, 12, 40), METAL()), mesh = new THREE.Mesh(new THREE.CylinderGeometry(6.6, 6.6, 0.2, 40), mat("#3a3c42", 0.9));
+      eye.position.set(mid + x, -6.8, 14);
+      mesh.position.set(mid + x, -12.9, 14);
+      g.add(eye, mesh);
+    }
+    return;
+  }
+  legs(3);
+  if (p.model === "DHT22") {
+    g.add(box(15.1, 7.7, 20, [mid, 0, 3], mat("#f2f2ee", 0.7)));
+    for (let r = 0; r < 6; r++) for (const x of [-3.6, 0, 3.6]) g.add(box(2.4, 0.1, 1.2, [mid + x, -3.86, 7 + r * 2.4], mat("#8b8d92", 0.9)));
+    return;
+  }
+  // A TO-92: round with a flat front.
+  const s = new THREE.Shape(), a = Math.asin(1.4 / 2.4);
+  s.absarc(0, 0, 2.4, -a, Math.PI + a, false);
+  const body = new THREE.Mesh(new THREE.ExtrudeGeometry(s, { depth: 4.6, bevelEnabled: false, curveSegments: 32 }), mat("#222326"));
+  body.position.set(mid, 0, 3);
+  g.add(body);
 }
 
 function breadboard(g: THREE.Group, p: WiringPart) {

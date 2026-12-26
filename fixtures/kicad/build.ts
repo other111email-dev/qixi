@@ -500,6 +500,29 @@ const fixtures: Fixture[] = [
     expected: [["A1.24", "R1.1"], ["A1.9", "R1.2", "C1.1"], ["A1.17", "R2.1"], ["A1.23", "D1.2"], ["A1.7", "C1.2", "R2.2", "D1.1"]],
   },
   {
+    name: "blink",
+    description: "The first guided project (batch 48, D0540): an Arduino Uno blinks an LED. D9 drives D1 through R1 (220 Ω). The sketch is fixtures/firmware/blink.ino. D1's diode numbers are made up for the example (about 1.8 V at 14 mA, like a red LED), not a real part's.",
+    sheets: [{
+      file: "blink.kicad_sch",
+      parts: [
+        { ref: "A1", lib: "MCU_Module:Arduino_UNO_R3", value: "Arduino_UNO_R3", at: [127, 101.6], mirror: "y", text: { ref: [-12.7, 27.94], value: [17.78, 27.94] } },
+        { ref: "R1", lib: "Device:R", value: "220", at: [165.1, 109.22], rot: 90, text: { ref: [0, -2.54], value: [0, 2.54] } },
+        { ref: "D1", lib: "Device:LED", value: "LED", at: [181.61, 113.03], rot: 90, text: { ref: [5.08, -1.27], value: [5.08, 1.27] }, fields: { "Sim.Device": "D", "Sim.Type": "", "Sim.Pins": "1=K 2=A", "Sim.Params": "is=1e-18 n=1.9 rs=2" } },
+      ],
+      wires: [
+        ["A1.24", "R1.1"], ["R1.2", "D1.2"],
+        ["A1.29", [129.54, 132.08]], ["A1.6", [127, 132.08]], ["A1.7", [124.46, 132.08]],
+        [[129.54, 132.08], [127, 132.08]], [[127, 132.08], [124.46, 132.08]], [[127, 132.08], [127, 134.62]],
+        ["D1.1", [181.61, 119.38]],
+      ],
+      junctions: [[127, 132.08]],
+      noConnects: [2, 3, 4, 5, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 25, 26, 27, 28, 30, 31, 32].map((n) => `A1.${n}`),
+      labels: [{ kind: "label", text: "BLINK", at: [147.32, 109.22] }, { kind: "label", text: "LED_A", at: [171.45, 109.22] }],
+      power: [["power:GND", [127, 134.62]], ["power:GND", [181.61, 119.38]], ["power:PWR_FLAG", [124.46, 132.08], 3.81]],
+    }],
+    expected: [["A1.24", "R1.1"], ["R1.2", "D1.2"], ["A1.6", "A1.7", "A1.29", "D1.1"]],
+  },
+  {
     name: "knob_dimmer",
     description: "The live run's example (batch 45, D0528): a knob dims an LED through an Arduino Uno. RV1's wiper goes to A0; D9 drives the LED D1 through R2 (220 Ω) and a 1k/10µ filter (R1, C1) whose output is FILT, 5 V times the duty. The sketch is fixtures/firmware/knob-dimmer.ino. RV1's pin 1 is at GND, so turning it clockwise (towards pin 3) makes the LED brighter. D1's diode numbers are made up for the example (about 1.8 V at 14 mA, like a red LED), not a real part's.",
     sheets: [{
@@ -557,7 +580,7 @@ const fixtures: Fixture[] = [
   },
   {
     name: "pico_button",
-    description: "A Raspberry Pi Pico on a breadboard (batch 46 item 5): a push button from GP2 to ground, an LED on GP16 through a 330 Ω resistor. Qixi wires it up but runs no program on it.",
+    description: "A Raspberry Pi Pico on a breadboard (batch 46 item 5): a push button from GP2 to ground, an LED on GP16 through a 330 Ω resistor. The live run plays programs built elsewhere on it (D0538): fixtures/firmware/pico/blink.uf2 and knob.uf2.",
     sheets: [{
       file: "pico_button.kicad_sch",
       parts: [
@@ -601,6 +624,73 @@ const fixtures: Fixture[] = [
       power: [["power:+5V", [86.36, 95.25], 3.81], ["power:GND", [86.36, 107.95]], ["power:+5V", [121.92, 73.66], 3.81], ["power:GND", [127, 134.62]], ["power:+5V", [165.1, 100.33], 3.81], ["power:GND", [168.91, 119.38]], ["power:GND", [172.72, 92.71]], ["power:PWR_FLAG", [124.46, 132.08], 3.81]],
     }],
     expected: [["RV1.2", "A1.9"], ["A1.24", "M1.1"], ["A1.23", "BZ1.1"], ["RV1.3", "A1.5", "M1.2"], ["RV1.1", "A1.6", "A1.7", "A1.29", "M1.3", "BZ1.2"]],
+  },
+  {
+    name: "uno_tmp36",
+    description: "A temperature sensor in the live run (batch 48, D0539): a TMP36 in its TO-92 package, drawn with KiCad's LM35-LP symbol, which has the same three pins, on an Arduino Uno's A0. The sketch is fixtures/firmware/tmp36.ino. It has no SPICE model (Sim.Enable 0).",
+    sheets: [{
+      file: "uno_tmp36.kicad_sch",
+      parts: [
+        { ref: "A1", lib: "MCU_Module:Arduino_UNO_R3", value: "Arduino_UNO_R3", at: [127, 101.6], mirror: "y", text: { ref: [-12.7, 27.94], value: [17.78, 27.94] } },
+        { ref: "U1", lib: "Sensor_Temperature:LM35-LP", value: "TMP36", at: [78.74, 101.6], text: { ref: [-7.62, -6.35], value: [-7.62, 6.35] }, fields: { "Sim.Enable": "0" } },
+      ],
+      wires: [
+        ["U1.2", "A1.9"], ["U1.1", [78.74, 90.17]], ["U1.3", [78.74, 113.03]],
+        ["A1.29", [129.54, 132.08]], ["A1.6", [127, 132.08]], ["A1.7", [124.46, 132.08]],
+        [[129.54, 132.08], [127, 132.08]], [[127, 132.08], [124.46, 132.08]], [[127, 132.08], [127, 134.62]],
+        ["A1.5", [121.92, 73.66]],
+      ],
+      junctions: [[127, 132.08]],
+      noConnects: [1, 2, 3, 4, 8, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 30, 31, 32].map((n) => `A1.${n}`),
+      labels: [{ kind: "label", text: "TEMP", at: [96.52, 101.6] }],
+      power: [["power:+5V", [78.74, 90.17], 3.81], ["power:GND", [78.74, 113.03]], ["power:+5V", [121.92, 73.66], 3.81], ["power:GND", [127, 134.62]], ["power:PWR_FLAG", [124.46, 132.08], 3.81]],
+    }],
+    expected: [["U1.2", "A1.9"], ["U1.1", "A1.5"], ["U1.3", "A1.6", "A1.7", "A1.29"]],
+  },
+  {
+    name: "uno_hcsr04",
+    description: "A distance sensor in the live run (batch 48, D0539): an HC-SR04 on an Arduino Uno, trigger on D9 and echo on D10. KiCad has no symbol for it, so it is a plain 4-pin connector with that value, its pins in the order printed on the module: Vcc, Trig, Echo, Gnd. The sketch is fixtures/firmware/hc-sr04.ino. It has no SPICE model (Sim.Enable 0).",
+    sheets: [{
+      file: "uno_hcsr04.kicad_sch",
+      parts: [
+        { ref: "A1", lib: "MCU_Module:Arduino_UNO_R3", value: "Arduino_UNO_R3", at: [127, 101.6], mirror: "y", text: { ref: [-12.7, 27.94], value: [17.78, 27.94] } },
+        { ref: "U1", lib: "Connector_Generic:Conn_01x04", value: "HC-SR04", at: [170.18, 109.22], text: { ref: [0, -5.08], value: [0, 8.89] }, fields: { "Sim.Enable": "0" } },
+      ],
+      wires: [
+        ["A1.24", "U1.2"], ["A1.25", "U1.3"], ["U1.1", [165.1, 99.06]], ["U1.4", [165.1, 121.92]],
+        ["A1.29", [129.54, 132.08]], ["A1.6", [127, 132.08]], ["A1.7", [124.46, 132.08]],
+        [[129.54, 132.08], [127, 132.08]], [[127, 132.08], [124.46, 132.08]], [[127, 132.08], [127, 134.62]],
+        ["A1.5", [121.92, 73.66]],
+      ],
+      junctions: [[127, 132.08]],
+      noConnects: [1, 2, 3, 4, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 26, 27, 28, 30, 31, 32].map((n) => `A1.${n}`),
+      labels: [{ kind: "label", text: "TRIG", at: [147.32, 109.22] }, { kind: "label", text: "ECHO", at: [147.32, 111.76] }],
+      power: [["power:+5V", [165.1, 99.06], 3.81], ["power:GND", [165.1, 121.92]], ["power:+5V", [121.92, 73.66], 3.81], ["power:GND", [127, 134.62]], ["power:PWR_FLAG", [124.46, 132.08], 3.81]],
+    }],
+    expected: [["A1.24", "U1.2"], ["A1.25", "U1.3"], ["U1.1", "A1.5"], ["U1.4", "A1.6", "A1.7", "A1.29"]],
+  },
+  {
+    name: "uno_dht22",
+    description: "A temperature and humidity sensor in the live run (batch 48, D0539): a DHT22, KiCad's AM2302, on an Arduino Uno's D2 with a 10 k pull-up R1 (chosen for the example). The sketch is fixtures/firmware/dht22.ino. The sensor has no SPICE model (Sim.Enable 0).",
+    sheets: [{
+      file: "uno_dht22.kicad_sch",
+      parts: [
+        { ref: "A1", lib: "MCU_Module:Arduino_UNO_R3", value: "Arduino_UNO_R3", at: [127, 101.6], mirror: "y", text: { ref: [-12.7, 27.94], value: [17.78, 27.94] } },
+        { ref: "U1", lib: "Sensor:AM2302", value: "DHT22", at: [180.34, 91.44], mirror: "y", text: { ref: [7.62, -6.35], value: [8.89, 6.35] }, fields: { "Sim.Enable": "0" } },
+        { ref: "R1", lib: "Device:R", value: "10k", at: [160.02, 83.82], text: { ref: [3.81, -1.27], value: [3.81, 1.27] } },
+      ],
+      wires: [
+        ["A1.17", [160.02, 91.44]], [[160.02, 91.44], "U1.2"], ["U1.1", [180.34, 78.74]], ["U1.3", [180.34, 104.14]], ["R1.1", [160.02, 76.2]], ["R1.2", [160.02, 91.44]],
+        ["A1.29", [129.54, 132.08]], ["A1.6", [127, 132.08]], ["A1.7", [124.46, 132.08]],
+        [[129.54, 132.08], [127, 132.08]], [[127, 132.08], [124.46, 132.08]], [[127, 132.08], [127, 134.62]],
+        ["A1.5", [121.92, 73.66]],
+      ],
+      junctions: [[127, 132.08], [160.02, 91.44]],
+      noConnects: [1, 2, 3, 4, 8, 9, 10, 11, 12, 13, 14, 15, 16, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 30, 31, 32].map((n) => `A1.${n}`),
+      labels: [{ kind: "label", text: "DATA", at: [147.32, 91.44] }],
+      power: [["power:+5V", [180.34, 78.74], 3.81], ["power:+5V", [160.02, 76.2], 3.81], ["power:GND", [180.34, 104.14]], ["power:+5V", [121.92, 73.66], 3.81], ["power:GND", [127, 134.62]], ["power:PWR_FLAG", [124.46, 132.08], 3.81]],
+    }],
+    expected: [["A1.17", "U1.2", "R1.2"], ["U1.1", "R1.1", "A1.5"], ["U1.3", "U1.4", "A1.6", "A1.7", "A1.29"]],
   },
   {
     name: "knob_arm",

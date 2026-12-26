@@ -57,7 +57,7 @@ it("two additions at once make one cell (review 14)", { timeout: 60_000 }, async
 it("the knob dimmer is added whole, opens, and a second time gives back the same cell with the person's changes", { timeout: 60_000 }, async () => {
   const s = await connectSession(url, ben, WebSocket as never);
   try {
-    expect((await s.call("examples.list", {})).examples).toMatchObject([{ id: "knob-dimmer", title: "Knob dimmer", from: "fixture/knob_dimmer" }, { id: "knob-servo", title: "Knob servo", from: "fixture/knob_servo" }, { id: "knob-arm", title: "Knob arm", from: "fixture/knob_arm" }]);
+    expect((await s.call("examples.list", {})).examples).toMatchObject([{ id: "blink", title: "Blink", from: "fixture/blink" }, { id: "knob-dimmer", title: "Knob dimmer", from: "fixture/knob_dimmer" }, { id: "knob-servo", title: "Knob servo", from: "fixture/knob_servo" }, { id: "knob-arm", title: "Knob arm", from: "fixture/knob_arm" }, { id: "thermometer", from: "fixture/uno_tmp36" }, { id: "distance-meter", from: "fixture/uno_hcsr04" }, { id: "room-climate", from: "fixture/uno_dht22" }]);
     const r = await s.call("examples.add", { id: "knob-dimmer" });
     expect(r).toEqual({ designId: "my/knob-dimmer", made: true });
     const cell = join(WS, "projects/knob-dimmer/knob-dimmer");
@@ -93,7 +93,7 @@ it("the knob dimmer is added whole, opens, and a second time gives back the same
     writeFileSync(at("views/code/knob-dimmer/knob-dimmer.ino"), "// mine\n");
     expect(await s.call("examples.add", { id: "knob-dimmer" })).toEqual({ designId: "my/knob-dimmer", made: false });
     expect(readFileSync(at("views/code/knob-dimmer/knob-dimmer.ino"), "utf8")).toBe("// mine\n");
-    expect((await s.call("examples.list", {})).examples[0]!.cell).toBe("my/knob-dimmer");
+    expect((await s.call("examples.list", {})).examples.find((x) => x.id === "knob-dimmer")!.cell).toBe("my/knob-dimmer");
     // Zhinü also offers what opens in Niulang, but not where Niulang is off, as here (on: kb-niulang/src/servo-arms.test.ts).
     expect((await s.call("examples.list", { app: "zhinu" })).examples.filter((x) => x.kind)).toEqual([]);
     await expect(s.call("examples.add", { id: "../firmware" })).rejects.toThrow(/No example/);
@@ -218,4 +218,23 @@ it("a knob arm that can't be added whole leaves nothing behind", async () => {
   })).rejects.toThrow();
   expect(existsSync(project)).toBe(false);
   expect(told).toEqual([]);
+});
+
+it("Blink ships built with its guide: the cell says which example it is, and the program's source is judged as shipped or changed", { timeout: 60_000 }, async () => {
+  const s = await connectSession(url, ben, WebSocket as never);
+  try {
+    const { designId } = await s.call("examples.add", { id: "blink" });
+    await s.call("cell.open", { id: designId });
+    const p = (await s.call("code.list", {})).programs[0]!;
+    expect(p).toMatchObject({ name: "blink", ref: "A1", buildState: "current" });
+    const of = await s.call("examples.of", {});
+    expect(of).toMatchObject({ example: "blink" });
+    expect(of.shipped).toBe(p.sourceHash);
+    const v = await s.call("view.play", { walkthrough: "guide", step: 0 });
+    expect(v).toBeTruthy();
+    writeFileSync(join(WS, "projects/blink/blink/views/code/blink/blink.ino"), "// mine\n");
+    expect((await s.call("examples.of", {})).shipped).not.toBe((await s.call("code.list", {})).programs[0]!.sourceHash);
+  } finally {
+    s.close();
+  }
 });

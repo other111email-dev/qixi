@@ -1,5 +1,5 @@
 /**
- * The emulator of a live run (D0528): the firmware emulator of a SPICE run (sim/firmware-emulator.ts) against the quick
+ * An Uno's or Nano's emulator in a live run (D0528), behind live-chip.ts: the firmware emulator of a SPICE run (sim/firmware-emulator.ts) against the quick
  * circuit (core quick-circuit.ts), able to stop at an address and to go back.
  *
  * Going back: `save()` keeps everything the chip and the circuit are at that moment; `load()` puts it back into the same
@@ -15,14 +15,14 @@
  * pin) is skipped instead of executed; interrupts run as they would, and the last 75 µs run instruction by instruction.
  */
 import { avrInstruction, PinState } from "avr8js";
-import { FIRMWARE_CLOCK_HZ, type FirmwareLayout, FW_VIH, FW_VIL, FW_VINT, type LiveInput, QuickCircuit, type QuickNetlist, type QuickState } from "@zhinu/core";
+import { FIRMWARE_CLOCK_HZ, type FirmwareLayout, FW_VIH, FW_VIL, FW_VINT, type LiveInput, PIN_LIMIT_A, QuickCircuit, type QuickNetlist, type QuickState } from "@zhinu/core";
 import { type Circuit, FirmwareEmulator, LONGEST } from "../sim/firmware-emulator.ts";
+import { BREAK, type LiveChip, STATEMENT } from "./live-chip.ts";
 
 /** Clock cycles between looks at the circuit while the code watches a pin (10 µs). */
 const WATCH = 160;
 const R = { PCICR: 0x68, EIMSK: 0x3d, TCCR0B: 0x45, TCCR1B: 0x81, ADCSRA: 0x7a, ADMUX: 0x7c, MCUCR: 0x55 };
-export const BREAK = 1;
-export const STATEMENT = 2;
+export { BREAK, STATEMENT };
 const DELAY = 4;
 /** Clock cycles before a delay's end from which it runs as written. */
 const DELAY_TAIL = 1200;
@@ -37,7 +37,7 @@ class QuickSide implements Circuit {
   readonly down: Float64Array;
   private readonly wired: number[];
   readonly inputs: Uint8Array;
-  onRise?: (pin: number) => void;
+  onRise?: ((pin: number) => void) | undefined;
   constructor(quick: QuickCircuit, wired: number[]) {
     this.quick = quick;
     this.wired = wired;
@@ -85,12 +85,17 @@ export interface LiveSnapshot {
 
 const layoutOf = (net: QuickNetlist, wired: number[]): FirmwareLayout => ({
   wake: 0,
-  pins: wired.map((p, i) => ({ port: net.pins[p]!.port, bit: net.pins[p]!.bit, name: net.pins[p]!.name, high: 3 * i, low: 3 * i + 1, pull: 3 * i + 2, isLow: 2 * i, isHigh: 2 * i + 1 })),
+  pins: wired.map((p, i) => ({ port: net.pins[p]!.port as "b" | "c" | "d", bit: net.pins[p]!.bit, name: net.pins[p]!.name, high: 3 * i, low: 3 * i + 1, pull: 3 * i + 2, isLow: 2 * i, isHigh: 2 * i + 1 })),
   adc: { channels: [], bandgap: -1, refAref: -1, refAvcc: -1, refInt: -1, bits: -1, compare: -1 },
   signals: 3 * wired.length, inputs: 2 * wired.length,
 });
 
-export class LiveEmulator extends FirmwareEmulator {
+export class LiveEmulator extends FirmwareEmulator implements LiveChip {
+  readonly hz = FIRMWARE_CLOCK_HZ;
+  /** The core's own start takes microseconds. */
+  readonly startWithin = FIRMWARE_CLOCK_HZ / 10;
+  readonly memoryFrom = 0;
+  readonly pinLimit = PIN_LIMIT_A;
   readonly quick: QuickCircuit;
   readonly side: QuickSide;
   readonly net: QuickNetlist;
@@ -130,6 +135,15 @@ export class LiveEmulator extends FirmwareEmulator {
 
   get cycles(): number {
     return this.cpu.cycles;
+  }
+  get at(): number {
+    return this.cpu.pc;
+  }
+  slot(address: number): number {
+    return address >> 1;
+  }
+  get memory(): Uint8Array {
+    return this.cpu.data;
   }
   get noteList(): string[] {
     return [...this.notes];
@@ -224,12 +238,12 @@ export class LiveEmulator extends FirmwareEmulator {
   }
 
   pinMode(i: number): "input" | "output" | "pullup" {
-    const p = this.net.pins[i]!, s = this.stateOf(this.ports[p.port], p.port, p.bit);
+    const p = this.net.pins[i]!, port = p.port as "b" | "c" | "d", s = this.stateOf(this.ports[port], port, p.bit);
     return s === PinState.High || s === PinState.Low ? "output" : s === PinState.InputPullUp && !(this.cpu.data[R.MCUCR]! & 0x10) ? "pullup" : "input";
   }
   /** An unwired pin's own level. */
   pinLevel(i: number): number {
-    const p = this.net.pins[i]!, s = this.stateOf(this.ports[p.port], p.port, p.bit);
+    const p = this.net.pins[i]!, port = p.port as "b" | "c" | "d", s = this.stateOf(this.ports[port], port, p.bit);
     return s === PinState.High || s === PinState.InputPullUp ? 5 : 0;
   }
 
@@ -302,6 +316,7 @@ export class LiveEmulator extends FirmwareEmulator {
   work(ref: string, kind: LiveInput["kind"], value: number): boolean {
     this.sync();
     if (kind === "arm" || kind === "draw") return this.quick.servo(ref, kind, value ?? NaN); // handed back: NaN, which JSON writes as null
+    if (kind !== "position" && kind !== "pressed") return this.quick.sense(ref, kind, value ?? NaN);
     return this.quick.work(ref, kind, value);
   }
 

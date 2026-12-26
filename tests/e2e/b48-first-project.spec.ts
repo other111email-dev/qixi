@@ -1,0 +1,111 @@
+/**
+ * Batch 48, D0540: an example's guided first project (its steps come up as it is added and go on when they are done),
+ * adding a missing Arduino library from the build's message (Arduino's server is never asked: the page's three arduino.*
+ * calls are answered here; the server's side is library-add.test.ts), and Make it real.
+ */
+import { expect, type Page, test } from "@playwright/test";
+import { type Actor, connectSession } from "@zhinu/core";
+
+const RPC = `ws://localhost:${process.env["ZHINU_E2E_PORT"] ?? 5190}/rpc`;
+const ben: Actor = { kind: "human", id: "Ben" };
+const CELL = "my/blink", P = "blink", INO = "blink.ino";
+
+/** Pictures to look at: ZHINU_SHOTS=<folder>. */
+const shot = async (page: Page, name: string) => void (process.env["ZHINU_SHOTS"] && (await page.screenshot({ path: `${process.env["ZHINU_SHOTS"]}/${name}.png` })));
+const card = (page: Page) => page.getByRole("dialog", { name: "Walkthrough" });
+
+test("Blink: its steps come up, and go on as the program runs", async ({ page }) => {
+  test.setTimeout(120_000);
+  const c = await connectSession(RPC, ben, WebSocket as never);
+  await page.goto("/?design=fixture/knob_dimmer");
+  await expect(page.locator(".conn-live")).toBeVisible();
+  await page.locator('[data-files-tab="workspace"]').click(); // the search is on this tab
+  await page.getByRole("combobox", { name: "Find a cell" }).click();
+  await page.locator('[data-value="__example__blink"]').click();
+  await expect(card(page)).toContainText("First project: Blink", { timeout: 30_000 });
+  await shot(page, "guide-1");
+  await card(page).getByRole("button", { name: /Next/ }).click();
+  await expect(card(page)).toContainText("Run it");
+  await expect(page.getByTestId("guide-line")).toContainText("Waiting for the program to run");
+  await card(page).getByRole("button", { name: "Open the Code window" }).click();
+  const code = page.getByTestId("code-window");
+  await expect(code).toBeVisible();
+  await code.getByRole("button", { name: /^Run/ }).click();
+  // Said where the person is, in the Code window's tab too; then the step after it is there.
+  await expect(page.getByText("Run it: done. Next, See it blink")).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByTestId("guide-line")).toContainText("Waiting for the breadboard to be open");
+  await card(page).getByRole("button", { name: "Open the breadboard" }).click();
+  await expect(page.getByText("See it blink: done. Next, Make it faster")).toBeVisible({ timeout: 30_000 });
+  await shot(page, "guide-code");
+  await c.call("cell.open", { id: CELL });
+  await c.call("live.do", { do: "stop" }).catch(() => undefined);
+  c.close();
+});
+
+test("a missing library is looked up and added from the build's message, only when it is pressed", async ({ page }) => {
+  test.setTimeout(120_000);
+  const c = await connectSession(RPC, ben, WebSocket as never);
+  await c.call("examples.add", { id: "blink" });
+  await c.call("cell.open", { id: CELL });
+  const f = await c.call("code.read", { program: P, file: INO });
+  await c.call("code.write", { program: P, files: { [INO]: `#include <Qixi_Nowhere.h>\n${f.text}` }, fileHashes: { [INO]: f.hash }, why: "e2e" });
+  const built = await c.call("code.build", { program: P }).then((r) => JSON.stringify(r), (e: Error) => e.message);
+  test.skip(/AVR core isn't on this computer/.test(built), "needs the Arduino tools");
+
+  const asked: string[] = [];
+  const row = { name: "Qixi Nowhere", version: "1.2.0", author: "Ann", license: "MIT", bytes: 12_000, text: "Finds nothing.", needs: [{ name: "Base", version: "2.0.0", author: "Bob", bytes: 900 }], unknown: [] };
+  const answers: Record<string, unknown> = {
+    "arduino.find": { into: "/home/ann/Arduino/libraries", from: "downloads.arduino.cc", list: { at: "2026-12-01T00:00:00Z", count: 1 }, rows: [row] },
+    "arduino.add": { added: [{ name: "Qixi Nowhere", version: "1.2.0" }, { name: "Base", version: "2.0.0" }], into: "/home/ann/Arduino/libraries" },
+  };
+  await page.routeWebSocket(/\/rpc/, (ws) => {
+    const server = ws.connectToServer();
+    ws.onMessage((m) => {
+      let mine: { id: unknown; method: string } | undefined;
+      try { const x = JSON.parse(String(m)) as { id: unknown; method?: string }; if (x.method?.startsWith("arduino.")) mine = x as never; } catch { /* not JSON */ }
+      if (!mine) return server.send(m);
+      asked.push(mine.method);
+      ws.send(JSON.stringify({ id: mine.id, result: answers[mine.method] }));
+    });
+    server.onMessage((m) => ws.send(m));
+  });
+  await page.goto(`/?design=${CELL}`);
+  await expect(page.locator(".conn-live")).toBeVisible();
+  await expect(page.locator(`.app[data-design="${CELL}"]`)).toBeVisible({ timeout: 15_000 });
+  await page.evaluate(() => window.dispatchEvent(new CustomEvent("zhinu-code", { detail: { line: 1, v: Date.now() } })));
+  await page.getByTestId("code-window").getByRole("button", { name: "Summary", exact: true }).click();
+  const missing = page.getByTestId("missing-library");
+  await expect(missing).toBeVisible();
+  expect(asked).toEqual([]);
+  await missing.getByRole("button", { name: "Look up Qixi_Nowhere.h" }).click();
+  await expect(missing).toContainText("Qixi Nowhere 1.2.0, by Ann, licence MIT, 12 KB");
+  await expect(missing).toContainText("Base 2.0.0, by Bob, licence not said in the list");
+  await shot(page, "library");
+  expect(asked).toEqual(["arduino.find"]);
+  await missing.getByRole("button", { name: "Add Qixi Nowhere" }).click();
+  await expect(missing).toContainText("Added Qixi Nowhere 1.2.0, Base 2.0.0");
+  c.close();
+});
+
+test("Make it real says what is done and what is next, and follows the cell", async ({ page }) => {
+  test.setTimeout(120_000);
+  const c = await connectSession(RPC, ben, WebSocket as never);
+  await c.call("examples.add", { id: "blink" });
+  await c.call("cell.open", { id: CELL });
+  await c.call("wiring.write", { wiring: null }).catch(() => undefined);
+  await page.goto(`/?design=${CELL}`);
+  await expect(page.locator(".conn-live")).toBeVisible();
+  await expect(page.locator(`.app[data-design="${CELL}"]`)).toBeVisible({ timeout: 15_000 });
+  const sheet = page.locator("main.canvas-wrap, main").first(), box = (await sheet.boundingBox())!;
+  await page.mouse.click(box.x + box.width - 60, box.y + 60, { button: "right" });
+  await page.getByText("Make it real", { exact: true }).click();
+  await expect(card(page)).toContainText("Step 1 of 7");
+  await expect(page.getByTestId("real-line")).toContainText("Not laid out yet");
+  await card(page).getByRole("button", { name: "Open the breadboard" }).click();
+  // The breadboard is kept now: the step is done without asking again, and the next one is marked.
+  await expect(card(page).locator('[data-state="done"]', { hasText: "Breadboard" })).toBeVisible({ timeout: 15_000 });
+  await card(page).getByRole("button", { name: "Footprints: next" }).click();
+  await expect(page.getByTestId("real-line")).toContainText("No footprint: A1, D1, R1");
+  await shot(page, "real");
+  c.close();
+});

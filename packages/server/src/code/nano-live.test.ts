@@ -1,6 +1,7 @@
 /**
  * An Arduino Nano in the live run (batch 46 item 5), on fixtures/kicad/nano_knob: a knob on A6, which only the Nano's
- * analog converter reaches, dims the LED on D9. And a board that is for wiring only (fixtures/kicad/pico_button) says so.
+ * analog converter reaches, dims the LED on D9. A Pico's
+ * is pico-live.test.ts.
  * What needs the Arduino AVR core is skipped where it isn't installed.
  */
 import { mkdtempSync, readFileSync } from "node:fs";
@@ -87,18 +88,5 @@ describe("through the session", () => {
     await c.call("live.start", { program: "nano-knob" });
     await expect.poll(async () => (await c.call("live.state", {})).state?.parts["D1"]?.amps ?? 0, { timeout: 20_000 }).toBeGreaterThan(0.0005);
     await c.call("live.do", { do: "stop" });
-  });
-
-  it("a Pico is for wiring only: every way to run says so in words", async () => {
-    await c.call("cell.open", { id: "fixture/pico_button" });
-    const says = /can't run a program on Raspberry Pi Pico yet: it is here for wiring only/;
-    const v = await c.call("wiring.get", {});
-    expect(v.noRun).toMatch(says);
-    expect(v).not.toHaveProperty("differs");
-    await expect(c.call("code.write", { program: "p", ref: "A1", files: { "p.ino": "" } })).rejects.toThrow(says);
-    if (!can) return;
-    await c.call("code.write", { program: "p", files: { "p.ino": "void setup() {}\nvoid loop() {}\n" } });
-    await c.call("code.build", { program: "p" });
-    await expect(c.call("live.start", { program: "p" })).rejects.toThrow(says);
   });
 });

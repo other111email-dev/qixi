@@ -23,7 +23,7 @@ export function buildWords(p: CodeProgram): { text: string; tone: "good" | "warn
     case "none": return { text: "Not built yet", tone: "muted" };
     case "old": return { text: "Out of date: the source has changed since", tone: "warn" };
     case "failed": return { text: `Failed${errors ? ` with ${errors} error${errors === 1 ? "" : "s"}` : ""}`, tone: "bad" };
-    case "current": return { text: "Up to date with the source", tone: "good" };
+    case "current": return b?.image ? { text: "Ready to play", tone: "good" } : { text: "Up to date with the source", tone: "good" };
   }
 }
 
