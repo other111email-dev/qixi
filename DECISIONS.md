@@ -180,7 +180,7 @@ Cited in code as Q0001. 69 records.
 
 ### Zhinü (schematic editor)
 
-Cited in code as D0001 (or Zhinü D0001). 479 records.
+Cited in code as D0001 (or Zhinü D0001). 480 records.
 
 - **D0001** Record design decisions in the repo — accepted
 - **D0002** Build our own schematic editor; use KiCad for PCB layout — accepted
@@ -661,10 +661,11 @@ Cited in code as D0001 (or Zhinü D0001). 479 records.
 - **D0538** A Raspberry Pi Pico runs with its circuit: one interface for every chip, and no Raspberry Pi boot ROM — proposed
 - **D0539** Sensors in the live run are small machines on their pins, each from its data sheet — proposed
 - **D0540** Arduino libraries from the person's folders, guided first projects, and Make it real — proposed
+- **D0542** Displays in the live run are simulated at their pins, and what they show is in the run's state — proposed
 
 ### Niulang (mechanical CAD)
 
-Cited in code as Niulang 0001 or Niulang D0001; listed here as N0001. 230 records.
+Cited in code as Niulang 0001 or Niulang D0001; listed here as N0001. 231 records.
 
 - **N0001** Build Niulang the same way as Zhinü, with the same documentation and rules — proposed
 - **N0002** Niulang is a separate project and a client of Zhinü's knowledge base engine — proposed
@@ -896,3 +897,4 @@ Cited in code as Niulang 0001 or Niulang D0001; listed here as N0001. 230 record
 - **N0262** A joint inside a placed part moves in the bigger assembly; what stands still in the part stands still in it only, and its own limits come along — proposed
 - **N0263** The breadboard stands in its cell's assembly as one piece, the servo is one and the same part, and holes and pins can be picked — proposed
 - **N0264** A sensor on the breadboard is worked in its card: what it senses, and where that comes from — proposed
+- **N0265** A display on the breadboard shows its real contents on its glass — proposed

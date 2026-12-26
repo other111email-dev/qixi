@@ -16,6 +16,8 @@ import { ROM, romFunction, type RomChip } from "./live-pico-rom.ts";
 
 /** Longest the circuit is left behind the chip (ns), and while the chip waits for a pin. The Uno's are the same: 256 and 10 µs. */
 const LONGEST = 256_000, WATCH = 10_000;
+/** Instructions in which a pass of an idle loop is looked for. */
+const IDLE_PASS = 400;
 /** A program reading a pin over and over sees the circuit at most this old (ns); right after a pin changed, as it is. */
 const READ = 1000;
 const RAM = 0x20000000, RAM_BYTES = 264 * 1024, PAGE = 4096;
@@ -25,8 +27,12 @@ const START_HZ = 6.5e6;
 const PAD_RESET = 0x56;
 /** Temperature sensor (4.9.5): 0.706 V at 27 °C, which is what it is here. */
 const TEMP_V = 0.706;
+/** Things of the chip that may happen at one and the same moment: more than a DMA channel moves in filling the RAM byte by byte. */
+const AT_ONCE = 1_000_000;
 /** Lines of serial text kept, and a line's length, as on the Uno (firmware-emulator.ts). */
 const LINES = 2000, LINE_BYTES = 1000;
+
+const SECOND = "The program starts the chip's second core, which isn't simulated: it stands still here";
 
 interface Alarm { nanos: number; next: Alarm | null; callback: () => void }
 type Clock = { nanosCounter: number; nextAlarm: Alarm | null };
@@ -34,6 +40,7 @@ type Machine = { enabled: boolean; waiting: boolean; cycles: number; clockDivInt
 type Pio = Omit<RPPIO, "machines"> & { machines: Machine[]; run(): void; stopped: boolean; checkChangedPins(): void };
 /** What rp2040js' pins keep to themselves. */
 type Pad = { rawInputValue: boolean; lastValue: GPIOPinState };
+type Mover = { ctrl: number; dataSize: number } & Record<"transferFn" | "transfer8" | "transfer16" | "transfer32" | "transferSwap16" | "transferSwap32", () => void>;
 type Saved = Map<object, unknown[]>;
 interface Line { t: number; bytes: number[] }
 
@@ -45,6 +52,8 @@ interface Own {
   look: number;
   statement: number;
   halted: string;
+  /** Not only the program: its timers and DMA too, which would never let time go on. */
+  stuck: boolean;
   open: (Line | null)[];
   lines: number;
 }
@@ -64,13 +73,18 @@ export class LivePico implements LiveChip {
   private readonly net: QuickNetlist;
   private readonly cdc: USBCDC;
   private readonly clock: Clock;
-  private readonly own: Own = { last: 0, touched: 0, look: 0, statement: -1, halted: "", open: [null, null, null], lines: 0 };
+  private readonly own: Own = { last: 0, touched: 0, look: 0, statement: -1, halted: "", stuck: false, open: [null, null, null], lines: 0 };
   private readonly notes = new Set<string>();
   private readonly lines: Line[] = [];
   private dropped = 0;
   /** The netlist's pin of each GPIO, or −1, and the circuit's node. */
   private readonly pinOf = new Int16Array(30).fill(-1);
   private readonly rom: RomChip;
+  /** Whether passes of a loop that does nothing are skipped (`idle`); the tests turn it off to compare. */
+  skipIdle = true;
+  /** Instructions until `idle` looks again, and how many it waits after finding nothing: twice as many each time. */
+  private idleWait = 0;
+  private idleMiss = 0;
   private syncing = false;
   private again = false;
   private before: PicoSnapshot | undefined;
@@ -146,15 +160,47 @@ export class LivePico implements LiveChip {
       return read(offset);
     };
     sio.writeUint32 = (offset, value) => {
-      if (offset === 0x54) return this.note("The program uses the chip's second core, which isn't simulated: what it does there doesn't happen.");
+      if (offset === 0x54) return this.halt(SECOND);
       if (offset === 0x50) return;
       write(offset, value);
+    };
+    // An interrupt on a pin may be wanted from now on: the circuit is looked at more often (`watching`).
+    const io = (chip.peripherals as unknown as Record<number, { writeUint32(offset: number, value: number): void }>)[0x40014]!, set = io.writeUint32.bind(io);
+    io.writeUint32 = (offset, value) => {
+      set(offset, value);
+      if (offset >= 0xf0) this.own.look = 0;
+      // Given to the program itself (function 5, SIO): what it reads there can't be seen, that it may can.
+      else if (offset & 4 && (value & 31) === 5) this.use(offset >> 3, "input");
+    };
+    // The second core is started by a reset and six words through the mailbox, each of which it must say back (2.8.2).
+    const psm = (chip.peripherals as unknown as Record<number, { writeUint32(offset: number, value: number): void }>)[0x40010]!, power = psm.writeUint32.bind(psm);
+    psm.writeUint32 = (offset, value) => {
+      power(offset, value);
+      if (offset === 4 && value & (1 << 16)) this.halt(SECOND);
+    };
+    const { ppb } = chip, inner = ppb.writeUint32.bind(ppb);
+    ppb.writeUint32 = (offset, value) => {
+      if (offset === 0xd0c) { // AIRCR: SYSRESETREQ with its key (ARMv6-M, B3.2.6)
+        if (value >>> 16 === 0x05fa && value & 4) this.halt("The program restarted the chip: starting again isn't simulated, so it stands still here");
+        return;
+      }
+      inner(offset, value);
+    };
+    // Its memories that can't be written take writes in rp2040js, and going back wouldn't undo them.
+    const store = chip.writeUint32.bind(chip);
+    chip.writeUint32 = (address, value) => {
+      const a = address >>> 0;
+      if (a < 0x4000 || (a >= FLASH && a < FLASH + 0x4000000)) return this.note("The program writes to an address of its flash or boot memory: that changes nothing here.");
+      store(a, value);
     };
     chip.uart.forEach((u, i) => (u.onByte = (b) => this.text(i, [b])));
     this.cdc.onSerialData = (b) => this.text(2, b);
     chip.onBreak = () => this.halt("The program stopped itself (a breakpoint instruction, as after a panic or a failed check): it stands still from here, as on a real Pico");
-    const dog = (chip.peripherals as Record<number, unknown>)[0x40058] as { onWatchdogTrigger: () => void };
-    dog.onWatchdogTrigger = () => this.halt("The program's watchdog ran out, or it restarted itself through it: starting again isn't simulated, so it stands still here");
+    const dog = (chip.peripherals as Record<number, unknown>)[0x40058] as { onWatchdogTrigger: () => void; alarm: { enable: boolean } };
+    dog.onWatchdogTrigger = () => {
+      dog.alarm.enable = false; // else it runs out again in the same moment, for ever
+      this.halt("The program's watchdog ran out, or it restarted itself through it: starting again isn't simulated, so it stands still here");
+    };
   }
 
   // ---- What it says ----
@@ -168,6 +214,8 @@ export class LivePico implements LiveChip {
   /** What rp2040js has to say: a wrong address stops a real chip; the rest is about registers it doesn't have. */
   private said(part: string, text: string): void {
     const at = `0x${(this.chip.core.PC & ~1).toString(16)}`;
+    // 0x14000000: the flash cache's own registers (2.6.3), which a real Pico has.
+    if (/memory address: 1[45][0-9a-f]{6}$/.test(text) || /undefined address: 1[45][0-9a-f]{6}$/.test(text)) return this.note("The program works the flash cache's settings, which aren't simulated.");
     if (/invalid memory address|undefined address|not 32 bit aligned/.test(text)) this.halt(`The program used a memory address that doesn't exist, near ${at}: a real Pico stops there too (a hard fault)`);
     else if (/is not implemented yet/.test(text)) this.halt(`The program came to something that isn't an instruction, near ${at}: a real Pico stops there too (a hard fault)`);
     else if (part === "TIMER_BASE") this.note("The program pauses the chip's timer, which isn't simulated: it goes on.");
@@ -335,7 +383,7 @@ export class LivePico implements LiveChip {
   get at(): number {
     return this.slot(this.chip.core.PC);
   }
-  /** Nothing to skip through: a Pico's delay sleeps, and a sleeping chip costs nothing here. */
+  /** Not needed: a Pico's delay sleeps or goes round a loop, and both are skipped by themselves (`idle`). */
   setDelay(): void {}
 
   runTo(until: number, stops: number, skipFirst: boolean): boolean {
@@ -345,11 +393,15 @@ export class LivePico implements LiveChip {
       const pios = !pio[0]!.stopped || !pio[1]!.stopped;
       if (own.halted || core.waiting) {
         // Asleep: on to whatever comes next. By the chip's own state only, never where this call ends, so the same stretch run again is the same.
-        const next = Math.min(clock.nextAlarm?.nanos ?? Infinity, this.watching() ? own.look : Math.max(own.look, own.last + LONGEST), pios ? this.pioNext(pio) : Infinity);
+        const next = Math.min(own.stuck ? Infinity : (clock.nextAlarm?.nanos ?? Infinity), this.watching() ? own.look : Math.max(own.look, own.last + LONGEST), pios ? this.pioNext(pio) : Infinity);
         this.time(Math.max(next, clock.nanosCounter));
         skip = false;
+      } else if (!skip && !pios && this.skipIdle && this.idleWait <= 0 && clock.nanosCounter < own.look && this.idle(until, stops)) {
+        // Done by it; what is due is seen to below.
       } else {
         // Instruction after instruction, as long as nothing else is due: `own.look` is put back to 0 by what can't wait.
+        let left = this.idleWait > 0 ? this.idleWait : IDLE_PASS;
+        this.idleWait = 0;
         do {
           const pc = reg[15]! & ~1;
           if (pc < 0x4000) {
@@ -368,23 +420,83 @@ export class LivePico implements LiveChip {
           const cycles = core.executeInstruction();
           if (chip.clkSys !== hz) (hz = chip.clkSys), (cycle = 1e9 / hz);
           const now = clock.nanosCounter + cycles * cycle, alarm = clock.nextAlarm;
-          if (alarm !== null && alarm.nanos <= now) this.time(now);
-          else clock.nanosCounter = now;
-        } while (!pios && !core.waiting && clock.nanosCounter < own.look && clock.nanosCounter < until);
+          if (alarm !== null && alarm.nanos <= now) {
+            this.time(now);
+            this.idleWait = this.idleMiss = 0;
+            break;
+          }
+          clock.nanosCounter = now;
+        } while (--left > 0 && !pios && !core.waiting && clock.nanosCounter < own.look && clock.nanosCounter < until);
       }
       if (pios) this.pios(pio);
       if (clock.nanosCounter < own.look) continue;
-      own.look = clock.nanosCounter + WATCH;
+      own.look = this.watching() ? clock.nanosCounter + WATCH : Math.max(own.last + LONGEST, clock.nanosCounter + WATCH);
       // The same sum as a sleep goes by, so it is never a rounding short of it.
       if (clock.nanosCounter >= own.last + LONGEST || this.watching()) this.sync();
     }
     return false;
   }
 
+  /**
+   * A program with nothing to do often goes round a loop (Arduino's core for the Pico does, in delay()). A pass that
+   * ends with the registers and the memory it began with, and has touched nothing else of the chip, will be the same
+   * again until something comes from outside: whole passes are then skipped, up to just before that. This never changes
+   * the run, so when it looks for one needn't be kept. Only at clocks of whole nanoseconds a cycle (125 MHz is), where
+   * many passes at once and one by one add up to the very same time.
+   */
+  private idle(until: number, stops: number): boolean {
+    const { chip, clock, own, marks } = this, { core } = chip, reg = core.registers, hz = chip.clkSys, cycle = 1e9 / hz;
+    if (!Number.isInteger(cycle)) return false;
+    const anchor = reg[15]! & ~1, was = reg.slice(), state = (): unknown[] => Object.entries(core).flatMap(([k, v]) => (typeof v === "object" || k === "cycles" ? [] : [v]));
+    const before = state(), from = clock.nanosCounter, count = core.cycles;
+    let end = 0;
+    /** What each byte written held before. */
+    const old = new Map<number, number>();
+    for (let n = 0; n < IDLE_PASS && !end; n++) {
+      const pc = reg[15]! & ~1, m = marks[(pc - FLASH) >>> 1] ?? 0;
+      if (pc < 0x4000 || m & stops || core.waiting || clock.nanosCounter >= own.look || clock.nanosCounter >= until) break;
+      const to = touches(chip.readUint16(pc), reg);
+      if (to) {
+        const { at, bytes, store } = to, ram = at >= RAM && at + bytes <= RAM + RAM_BYTES;
+        if (!ram && (store || !(at < 0x4000 || (at >= FLASH && at < FLASH + 0x1000000)))) break;
+        if (store) for (let i = at - RAM; i < at - RAM + bytes; i++) if (!old.has(i)) old.set(i, chip.sram[i]!);
+      }
+      if (m & STATEMENT) own.statement = (pc - FLASH) >>> 1;
+      const within = core.IPSR, now = clock.nanosCounter + core.executeInstruction() * cycle, alarm = clock.nextAlarm;
+      if (alarm !== null && alarm.nanos <= now) {
+        this.time(now);
+        break;
+      }
+      clock.nanosCounter = now;
+      if (core.IPSR !== within) break; // an interrupt's beginning or end works the stack
+      if ((reg[15]! & ~1) === anchor && reg.every((x, i) => x === was[i]) && [...old].every(([a, x]) => chip.sram[a] === x) && state().every((x, i) => x === before[i])) end = now;
+    }
+    if (!end) {
+      this.idleMiss = Math.min(40 * IDLE_PASS, this.idleMiss * 2 || IDLE_PASS / 4);
+      this.idleWait = this.idleMiss;
+      return true;
+    }
+    this.idleMiss = 0;
+    const pass = end - from, next = Math.min(own.look, until, clock.nextAlarm?.nanos ?? Infinity);
+    const k = Math.max(0, Math.ceil((next - end) / pass) - 1);
+    clock.nanosCounter = end + k * pass;
+    core.cycles += k * (core.cycles - count);
+    // What is left of the last pass is done one by one.
+    this.idleWait = IDLE_PASS;
+    return true;
+  }
+
   /** SimulationClock.tick, to a moment instead of over a stretch, so an alarm slept towards is met exactly. */
   private time(to: number): void {
-    const { clock } = this;
-    for (let a = clock.nextAlarm; a && a.nanos <= to; a = clock.nextAlarm) {
+    const { clock, own } = this;
+    let once = 0;
+    for (let a = clock.nextAlarm; a && a.nanos <= to && !own.stuck; a = clock.nextAlarm) {
+      if (a.nanos > clock.nanosCounter) once = 0;
+      else if (++once > AT_ONCE) {
+        own.stuck = true;
+        this.halt("The program set the chip up so that something starts itself again at once, for ever (DMA channels that start each other, or a timer of no length): time can't go on, so it stands still here");
+        break;
+      }
       clock.nextAlarm = a.next;
       if (a.nanos > clock.nanosCounter) clock.nanosCounter = a.nanos;
       a.callback();
@@ -498,12 +610,42 @@ export class LivePico implements LiveChip {
         for (let i = 0; i < keys.length; i++) if (typeof was[i + 1] !== "function") o[keys[i]!] = was[i + 1];
       }
     }
+    // Functions aren't in a snapshot, and a DMA channel's way of moving is one: by its width and byte order (2.5.7).
+    for (const c of this.chip.dma.channels as unknown as Mover[]) c.transferFn = c.dataSize === 1 ? c.transfer8 : c.dataSize === 2 ? (c.ctrl & (1 << 22) ? c.transferSwap16 : c.transfer16) : c.ctrl & (1 << 22) ? c.transferSwap32 : c.transfer32;
     s.sram.forEach((p, k) => this.chip.sram.set(p, k * PAGE));
     this.lines.length = Math.max(0, Math.min(this.lines.length, this.own.lines - this.dropped));
     this.side.up.set(s.up);
     this.side.down.set(s.down);
     this.quick.load(s.quick);
     this.before = s;
+  }
+}
+
+/** The memory a Thumb instruction works on (ARMv6-M Architecture Reference Manual, A5.2 and A6.7), if any. Loads of a literal are from flash or RAM beside the code. */
+function touches(op: number, r: Uint32Array): { at: number; bytes: number; store: boolean } | undefined {
+  const n = r[(op >> 3) & 7]!, imm = (op >> 6) & 31, load = (op & 0x800) !== 0;
+  switch (op >> 12) {
+    case 5: { // register offset: STR STRH STRB LDRSB LDR LDRH LDRB LDRSH
+      const k = (op >> 9) & 7;
+      return { at: (n + r[(op >> 6) & 7]!) >>> 0, bytes: [4, 2, 1, 1, 4, 2, 1, 2][k]!, store: k < 3 };
+    }
+    case 6: return { at: (n + imm * 4) >>> 0, bytes: 4, store: !load };
+    case 7: return { at: (n + imm) >>> 0, bytes: 1, store: !load };
+    case 8: return { at: (n + imm * 2) >>> 0, bytes: 2, store: !load };
+    case 9: return { at: (r[13]! + (op & 255) * 4) >>> 0, bytes: 4, store: !load };
+    case 11: {
+      let list = op & 0x1ff, bytes = 0;
+      for (; list; list &= list - 1) bytes += 4;
+      if ((op & 0xfe00) === 0xb400) return { at: (r[13]! - bytes) >>> 0, bytes, store: true };
+      if ((op & 0xfe00) === 0xbc00) return { at: r[13]!, bytes, store: false };
+      return undefined;
+    }
+    case 12: {
+      let list = op & 255, bytes = 0;
+      for (; list; list &= list - 1) bytes += 4;
+      return { at: r[(op >> 8) & 7]!, bytes, store: !load };
+    }
+    default: return undefined;
   }
 }
 

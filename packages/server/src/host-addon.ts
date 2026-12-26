@@ -6,7 +6,7 @@
  * the workspace's features. Batch 9's S1 implements `attachSession(http, roots, { addons })`.
  */
 import type { ToolDef } from "@zhinu/agent";
-import type { AccessLevel, Actor, ArmsJob, Capability, CommandCall, ModuleManifest, ServoArm, ServoData, SenseSource } from "@zhinu/core";
+import type { AccessLevel, Actor, ArmsJob, Capability, CommandCall, ModuleManifest, ServoArm, ServoData, ResultPlace, SenseSource } from "@zhinu/core";
 
 /** What a host add-on's handlers get from the session for one call. */
 export interface HostAddonContext {
@@ -62,6 +62,9 @@ export interface ArmsAddon {
  */
 export type ResultAt = (source: Extract<SenseSource, { kind: "result" }>) => Promise<{ t: number[]; y: number[]; words: string }>;
 
+/** Where its simulations have a result now, for a person to choose from. */
+export type ResultPlaces = () => Promise<ResultPlace[]>;
+
 export interface HostAddon {
   /** Same shape as Zhinü's built-in manifests; `methods` must all be listed (exact names or "prefix."). */
   manifest: ModuleManifest;
@@ -103,6 +106,7 @@ export interface HostAddon {
   arms?: () => ArmsAddon | undefined;
   /** Its simulations' results as sources for sensors; undefined while the part of it that makes them is off (Q0071). */
   resultAt?: () => ResultAt | undefined;
+  resultPlaces?: () => ResultPlaces | undefined;
   /** A connection closed: forget what it showed (D0290). */
   closed?: (connection: string) => void;
   /** The session closed: stop what the add-on started (its worker threads, Qixi Q0054). */

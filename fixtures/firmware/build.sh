@@ -24,8 +24,8 @@ for s in "$@"; do
   if grep -q '#include <Servo.h>' "$here/$n.ino"; then echo "$n: uses the Servo library, not built here"; continue; fi
   # For an Arduino Nano: Qixi builds this one, with the Nano's flags.
   if [ "$n" = nano-knob ]; then continue; fi
-  # build-elf.ts makes this one, with the .elf that belongs to it.
-  if [ "$n" = servo-tone ]; then continue; fi
+  # build-elf.ts makes these, with the .elf that belongs to each.
+  case "$n" in servo-tone|lcd|lcd-i2c|oled) continue ;; esac
   { echo '#include <Arduino.h>'; cat "$here/$n.ino"; } > "$work/$n.cpp"
   "$bin/avr-g++" -c "${common[@]}" "${cxx[@]}" "$work/$n.cpp" -o "$work/$n.o"
   "$bin/avr-gcc" -Os -w -flto -fuse-linker-plugin -Wl,--gc-sections -mmcu=atmega328p -o "$work/$n.elf" "$work/$n.o" "$work/core.a" -lm

@@ -50,7 +50,10 @@ function fromElf(d: DataView, flash: Uint8Array): void {
   if (d.byteLength < 52 || d.getUint8(4) !== 1 || d.getUint8(5) !== 1 || d.getUint16(18, true) !== 40) throw new Error("This .elf isn't for an Arm chip such as the Pico's");
   const off = d.getUint32(28, true), size = d.getUint16(42, true), n = d.getUint16(44, true);
   if (size < 32 || off + n * size > d.byteLength) throw new Error("This .elf is cut short");
+  // Each part is a place of its own: 64 are more than any linker makes, and none may lie over another, or a small file could hold a lot of work.
+  if (n > 64) throw new Error(`This .elf has ${n} parts, more than a program for a Pico has`);
   let any = false, ram = false;
+  const taken: [number, number][] = [];
   for (let i = 0; i < n; i++) {
     const p = off + i * size, u = (k: number) => d.getUint32(p + k, true);
     const from = u(4), at = u(12), length = u(16);
@@ -59,6 +62,8 @@ function fromElf(d: DataView, flash: Uint8Array): void {
     if (at >= RAM && at < RAM + 0x42000) ram = true;
     else if (at < FLASH || at + length > FLASH + PICO_FLASH_BYTES) throw new Error("This program has a part outside a Pico's 2 MB of flash: is it for another chip?");
     else {
+      if (taken.some(([a, b]) => at < b && at + length > a)) throw new Error("Two parts of this .elf lie over each other in the flash");
+      taken.push([at, at + length]);
       flash.set(new Uint8Array(d.buffer, d.byteOffset + from, length), at - FLASH);
       any = true;
     }

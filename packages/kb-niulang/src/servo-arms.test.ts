@@ -10,11 +10,12 @@ import { type CodeJson, type LiveState, type ServoArms, WITHOUT_ARM } from "@zhi
 import { ARM_TOOLS } from "../../agent/src/arm-tools.ts";
 import { liveText } from "../../agent/src/code-tools.ts";
 import { sourceHashOf } from "../../server/src/code/programs.ts";
-import { findServo, findToolchain, libraryPlaces } from "../../server/src/code/build.ts";
+import { findToolchain } from "../../server/src/code/build.ts";
+import { librariesIn, libraryPlaces, libraryWith } from "../../server/src/code/libraries.ts";
 import { strengthKb } from "./strength-harness.ts";
 
 const FIRMWARE = join(import.meta.dirname, "../../../fixtures/firmware");
-const tools = await findToolchain(), servoHere = typeof tools !== "string" && !!findServo(libraryPlaces(tools));
+const tools = await findToolchain(), servoHere = typeof tools !== "string" && !!libraryWith(librariesIn(libraryPlaces(tools)), "Servo.h").library;
 let k: Awaited<ReturnType<typeof strengthKb>>, code: string, joint: string;
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 const call = (m: string, p: unknown = {}) => k.b.call(m as never, p as never) as Promise<any>;

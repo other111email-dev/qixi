@@ -10,7 +10,7 @@
  *
  * Prototype. The stand-ins' sizes are for show; the hole grid is 2.54 mm and the Uno's sockets are where the board has them.
  */
-import { boardFacts, type BoardId, boardOfPart, boardTitle, buzzerPins, type Connect, deviceOf, firmwarePins, isBuzzer, isServo, type NetlistResult, placePoint, PLUGGED_BOARDS, potStart, servoData, servoPins, servoStart, type Project, sheetInstances, holeStrip, standsInHoles, type Wiring, WiredNets, type WiringKind, type WiringPart } from "@zhinu/core";
+import { besideIt, boardFacts, type BoardId, boardOfPart, boardTitle, buzzerPins, type Connect, deviceOf, DISPLAY_BOARDS, firmwarePins, isBuzzer, isServo, type NetlistResult, placePoint, PLUGGED_BOARDS, potStart, servoData, servoPins, servoStart, type Project, sheetInstances, holeStrip, standsInHoles, type Wiring, WiredNets, type WiringKind, type WiringPart } from "@zhinu/core";
 import { aboveGround, isGround, type Level, type Voltages, voltages } from "./wiring-volts.ts";
 
 export { placePoint };
@@ -61,6 +61,8 @@ export function boardConnect(id: BoardId): Connect {
 const UNO = boardFacts("uno");
 /** A board that stands in the breadboard, unlike the Uno beside it. */
 const pluggedIn = (p: WiringPart) => (p.kind === "board" && p.board !== undefined && p.board !== "uno" ? PLUGGED_BOARDS[p.board] : undefined);
+/** What a board covers of the breadboard it stands on, in its own frame: a board on pins, or a display on its header. */
+const outlineOf = (p: WiringPart) => pluggedIn(p)?.outline ?? (p.kind === "display" && p.model !== undefined ? DISPLAY_BOARDS[p.model]?.outline : undefined);
 const joinedOn = (p: WiringPart): readonly string[][] => (p.kind === "board" ? boardFacts(p.board ?? "uno").joined : []);
 
 /** `n` legs in a row along x, `span` steps apart, the origin midway. */
@@ -80,7 +82,13 @@ export function servoConnect(): Connect {
   };
 }
 
-export function standInConnect(kind: WiringKind, pins: number): Connect {
+/** A display's pins that point sideways, the first at the back; a jumper goes onto each, level. */
+const leadsConnect = (l: { count: number; up: number }): Connect =>
+  ({ schemaVersion: 1, points: Object.fromEntries(Array.from({ length: l.count }, (_, i) => [String(i + 1), { at: [0, ((l.count - 1) / 2 - i) * PITCH, l.up] as V3, out: [-1, 0, 0] as V3 }])) });
+
+export function standInConnect(kind: WiringKind, pins: number, model?: string): Connect {
+  const leads = kind === "display" && model !== undefined ? DISPLAY_BOARDS[model]?.leads : undefined;
+  if (leads) return leadsConnect(leads);
   if (kind === "board") return unoConnect();
   if (kind === "led") return { schemaVersion: 1, points: legs(2, 1), light: { body: "lens", colour: "#ff3b28" } };
   if (kind === "resistor") return { schemaVersion: 1, points: legs(2, 4) };
@@ -217,7 +225,7 @@ export function wiringParts(project: Project, netlist: NetlistResult): { parts: 
     if (typeof on === "string") { out(on); continue; }
     if (on.danger) danger.push(`${ref}: ${on.danger}`);
     const model = kind === "sensor" || kind === "display" ? deviceOf(f.lib, f.value)?.id : undefined;
-    parts.push({ ...base, kind, ...(model ? { model } : {}), ...(on.polar ? { polar: true } : {}), ...(kind === "pot" ? { start: f.start } : {}), ...(kind === "led" && f.colour ? { colour: f.colour } : {}), pins: list.map((p) => ({ ...p, ...net(p.number), point: on.point.get(p.number)! })), connect: standInConnect(kind, on.legs) });
+    parts.push({ ...base, kind, ...(model ? { model } : {}), ...(on.polar ? { polar: true } : {}), ...(kind === "pot" ? { start: f.start } : {}), ...(kind === "led" && f.colour ? { colour: f.colour } : {}), pins: list.map((p) => ({ ...p, ...net(p.number), point: on.point.get(p.number)! })), connect: standInConnect(kind, on.legs, model) });
     if (kind === "chip" || kind === "header") notes.push(`${ref}: drawn as a plain ${kind === "chip" ? "chip" : "row of pins"}; its real shape isn't known here`);
     if (on.note) notes.push(`${ref}: ${on.note}`);
   }
@@ -334,18 +342,18 @@ export interface LaidOut { wiring: Wiring; breadboard: WiringPart; notes: string
 const turned = (turn: number, x: number, y: number): [number, number] => (turn === 90 ? [-y, x] : turn === 180 ? [-x, -y] : turn === 270 ? [y, -x] : [x, y]);
 /** Is a spot of the breadboard under this board? Its edge and a wire's thickness count. */
 function coveredBy(p: WiringPart, at: readonly number[], turn: number, spot: readonly number[]): boolean {
-  const b = pluggedIn(p);
-  if (!b) return false;
-  const [x0, y0, x1, y1] = b.outline, a = placePoint(at, turn, [x0, y0, 0]), c = placePoint(at, turn, [x1, y1, 0]), m = 0.4;
+  const outline = outlineOf(p);
+  if (!outline) return false;
+  const [x0, y0, x1, y1] = outline, a = placePoint(at, turn, [x0, y0, 0]), c = placePoint(at, turn, [x1, y1, 0]), m = 0.4;
   return spot[0]! > Math.min(a[0], c[0]) - m && spot[0]! < Math.max(a[0], c[0]) + m && spot[1]! > Math.min(a[1], c[1]) - m && spot[1]! < Math.max(a[1], c[1]) + m;
 }
 
 /** Lay the parts out by rule. `board`: the breadboard's own connection points for a number of columns (a library shape's), else the stand-in's. */
 export function layOut(parts: WiringPart[], board: (columns: number) => Connect = breadboardConnect): LaidOut {
   const main = parts.find((p) => p.kind === "board"), plugged = main && pluggedIn(main) ? main : undefined, uno = plugged ? undefined : main;
-  let rest = parts.filter((p) => p.kind !== "board" && p.kind !== "servo" && p.pins.some((q) => q.net !== undefined));
+  let rest = parts.filter((p) => p.kind !== "board" && !besideIt(p) && p.pins.some((q) => q.net !== undefined));
   /** Parts on a cable of their own: beside the breadboard, a wire to each pin. */
-  const beside = parts.filter((p) => p.kind === "servo" && p.pins.some((q) => q.net !== undefined));
+  const beside = parts.filter((p) => besideIt(p) && p.pins.some((q) => q.net !== undefined));
   const said = parts.filter((p) => p.kind !== "board" && !p.pins.some((q) => q.net !== undefined)).map((p) => `${p.ref}: connected to nothing; left out`);
   const nets = [...new Set(parts.flatMap((p) => p.pins.flatMap((q) => (q.net ? [q.net] : []))))];
   const usedBy = (net: string) => [...rest, ...beside].some((p) => p.pins.some((q) => q.net === net));
@@ -365,13 +373,13 @@ export function layOut(parts: WiringPart[], board: (columns: number) => Connect 
 
   // In the order the nets lead: from the board's pins outwards, always on with a part that shares the last one's net,
   // first one that no board pin joins (it can stand in the same column, with no wire). Knobs are tall: they come last,
-  // right of the LEDs, where the starting view from the front left sees past them.
+  // right of the LEDs, where the starting view from the front left sees past them. A display covers the front of the board: last of all.
   const order: WiringPart[] = plugged ? [plugged] : [];
   const signals = (p: WiringPart) => p.pins.flatMap((q) => (q.net && !rail(q.net) ? [q.net] : []));
   const boardNets = new Set(main ? signals(main) : []);
   while (rest.length) {
     const last = order.at(-1), near = last ? signals(last) : [];
-    const score = (p: WiringPart) => { const s = signals(p); return (near.some((n) => s.includes(n)) ? 4 : 0) + (near.some((n) => s.includes(n) && !boardNets.has(n)) ? 2 : 0) + (s.some((n) => boardNets.has(n)) ? 1 : 0) - (p.kind === "pot" ? 3 : 0); };
+    const score = (p: WiringPart) => { const s = signals(p); return (near.some((n) => s.includes(n)) ? 4 : 0) + (near.some((n) => s.includes(n) && !boardNets.has(n)) ? 2 : 0) + (s.some((n) => boardNets.has(n)) ? 1 : 0) - (p.kind === "pot" ? 3 : 0) - (p.kind === "display" ? 20 : 0); };
     const next = rest.reduce((a, b) => (score(b) > score(a) ? b : a));
     order.push(next);
     rest = rest.filter((p) => p !== next);
@@ -463,6 +471,21 @@ export function layOut(parts: WiringPart[], board: (columns: number) => Connect 
         continue;
       }
 
+      const lies = p.kind === "display" ? outlineOf(p) : undefined;
+      if (lies) {
+        // Its header in the last row at the front, so the rest of it hangs over the front edge and the holes behind take its wires.
+        const g = grid(0), width = Math.max(...g.map((k) => k.c)), pin1 = Math.min(...pts.map((k) => k.at[0]));
+        const col = next.L + Math.max(0, Math.ceil((pin1 - lies[0]) / PITCH) - 1), holes = g.map((k) => `a${col + k.c}`);
+        if (holes.some((h) => !connect.points[h])) return undefined;
+        const place = settle(g, holes);
+        holes.forEach((h, i) => { used.add(h); const n = pts[i]!.q.net; if (n !== undefined) strip.set(`L${h.slice(1)}`, n); });
+        for (const [n, q] of Object.entries(connect.points)) if (coveredBy(p, place, 0, placePoint(at, 0, q.at))) used.add(n);
+        wiring.parts.push({ ref: p.ref, at: place, turn: 0 });
+        next.L = col + width + 1 + Math.ceil((lies[2] + pin1) / PITCH);
+        lastEnd = undefined;
+        continue;
+      }
+
       const reach = (turn: number) => Math.max(...grid(turn).map((k) => k.r));
       const deep = reach(0) > 0;
       // Turned round when that puts the net it shares with the part before it on the left.
@@ -503,7 +526,7 @@ export function layOut(parts: WiringPart[], board: (columns: number) => Connect 
     // Behind the breadboard, turned round: the plug towards the Uno, and the arm's half circle towards the viewer.
     const behind = Math.max(...Object.values(connect.points).map((q) => q.at[1])) + 4;
     // Room between two for the jumpers that go level into a plug's open end, and their bend.
-    beside.forEach((p, i) => wiring.parts.push({ ref: p.ref, at: [at[0] + 72 + i * BESIDE, at[1] + behind + 34, 0], turn: 180 }));
+    beside.forEach((p, i) => wiring.parts.push({ ref: p.ref, ...(p.kind === "servo" ? { at: [at[0] + 72 + i * BESIDE, at[1] + behind + 34, 0] as V3, turn: 180 } : { at: [at[0] + 20 + i * BESIDE, at[1] + behind + 40, 0] as V3, turn: 0 }) }));
 
     // Wires. Each hole and each socket takes one.
     type End = { ref: string; point: string };
@@ -642,7 +665,7 @@ function readBack(w: Wiring, parts: WiringPart[]): { differs: string[]; nets: (s
         if (same) same.pins.push(`${p.ref}.${q.number}`);
         else of.push({ net: q.net, pins: [`${p.ref}.${q.number}`] });
       }
-      if (i.kind === "servo" || (i.kind === "board" && !pluggedIn(i))) continue;
+      if (besideIt(i) || (i.kind === "board" && !pluggedIn(i))) continue;
       for (const leg of [point, twinOf(i, point)]) {
         const c = leg === undefined ? undefined : i.connect.points[leg];
         if (!c) continue;
@@ -653,7 +676,7 @@ function readBack(w: Wiring, parts: WiringPart[]): { differs: string[]; nets: (s
       }
     }
     // Its legs that the symbol doesn't have stand in holes too, and nothing may join them.
-    if (i.kind !== "servo" && (i.kind !== "board" || pluggedIn(i))) for (const leg of otherLegs(i)) {
+    if (!besideIt(i) && (i.kind !== "board" || pluggedIn(i))) for (const leg of otherLegs(i)) {
       const a = placePoint(p.at, p.turn, i.connect.points[leg]!.at), h = holes.find((k) => Math.hypot(k.at[0] - a[0], k.at[1] - a[1]) < 1), copper = copperOf(i, leg);
       if (!h) { out.push(`${p.ref}'s leg ${leg} isn't in a hole`); continue; }
       put(h.hole, `${p.ref}'s leg ${leg}`);
@@ -665,7 +688,7 @@ function readBack(w: Wiring, parts: WiringPart[]): { differs: string[]; nets: (s
       nets.set(copper, of.length ? of : [{ net: `\0${copper}`, pins: [pin ? `${p.ref}.${pin.number}` : `${p.ref}'s unused leg ${copper.split("|")[1]}`] }]);
     }
   }
-  const cover = w.parts.flatMap((p) => { const i = byRef.get(p.ref); return i && pluggedIn(i) ? [{ p, i }] : []; });
+  const cover = w.parts.flatMap((p) => { const i = byRef.get(p.ref); return i && outlineOf(i) ? [{ p, i }] : []; });
   w.wires.forEach((x, n) => {
     for (const e of [x.from, x.to]) {
       const i = byRef.get(e.ref);

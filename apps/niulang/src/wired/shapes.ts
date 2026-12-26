@@ -4,6 +4,7 @@
  * bodies ("knob", "cap", "lens") are the ones that turn, press or light.
  */
 import * as THREE from "three";
+import { displayShape } from "./display.ts";
 import { type Connect, PLUGGED_BOARDS, type PluggedBoard, type WiringPart } from "@zhinu/core";
 
 const mat = (color: string | number, roughness = 0.7, metalness = 0.05) => new THREE.MeshStandardMaterial({ color, roughness, metalness });
@@ -105,6 +106,10 @@ function drawn(p: WiringPart): THREE.Group {
   const legs = (up: number) => { for (const q of pts) g.add(leg(cyl(0.3, up + 3, [q.at[0], q.at[1], -3], METAL()))); };
   /** Which way along x a leg is: the library's shapes have theirs the other way round than the stand-ins. */
   const side = (...names: string[]) => { const q = names.map((n) => p.connect.points[n]).find(Boolean); return q && q.at[0] > (x0 + x1) / 2 ? 1 : -1; };
+  const header = () => {
+    for (const q of pts) g.add(leg(box(0.64, 0.64, 11, [q.at[0], q.at[1], -3], METAL())));
+    g.add(box(x1 - x0 + 2.5, 2.5, 2.5, [(x0 + x1) / 2, 0, 0], mat("#2b2c31")));
+  };
   switch (p.kind) {
     case "breadboard": breadboard(g, p); break;
     case "board": p.board && p.board !== "uno" ? plugged(g, p, PLUGGED_BOARDS[p.board]) : uno(g, p); break;
@@ -207,10 +212,13 @@ function drawn(p: WiringPart): THREE.Group {
       break;
     }
     case "sensor": sensor(g, p, pts, legs, (x0 + x1) / 2); break;
-    default: {
-      for (const q of pts) g.add(leg(box(0.64, 0.64, 11, [q.at[0], q.at[1], -3], METAL())));
-      g.add(box(x1 - x0 + 2.5, 2.5, 2.5, [(x0 + x1) / 2, 0, 0], mat("#2b2c31")));
+    case "display": {
+      const d = displayShape(p, pts, { box, mat, pin: (x, y) => leg(box(0.64, 0.64, 8, [x, y, -3], METAL())) });
+      if (d) g.add(d);
+      else header();
+      break;
     }
+    default: header();
   }
   return g;
 }

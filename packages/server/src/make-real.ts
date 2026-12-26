@@ -1,7 +1,7 @@
 /** What "Make it real" (D0540, core make-real.ts) is judged by, read from the open cell's files. Writes nothing. */
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
-import { routeItems, topCell, unroutedNets } from "@zhinu/board";
+import { instanceBox, outlineBox, routeItems, topCell, unroutedNets } from "@zhinu/board";
 import { type DrcRunResult, fabKinds, type RealFacts, sketchParts, type WiringView } from "@zhinu/core";
 import { cellIndex } from "@zhinu/kb-host";
 import { exportsDirOf } from "./cell-views.ts";
@@ -57,10 +57,16 @@ export async function realFacts(o: { env: DrcEnv; kb?: string; wiring?: WiringVi
   };
   const at = await drcLayout(env).catch(() => undefined);
   if (at) {
-    const on = new Set(topCell(at.db).instances.map((i) => i.name));
-    facts.layout = at.from === "board" ? { foreign: true, missing: [], unrouted: [] } : { missing: parts.filter((p) => !on.has(p.ref)).map((p) => p.ref), unrouted: [...unroutedNets(routeItems(at.db)).keys()] };
+    // A part whose footprint wasn't there when the board was started stands on it as a placeholder without pads (kicad-io pcb-writer.ts).
+    const own = topCell(at.db).instances.filter((i) => !i.cell.startsWith("Zhinu_Starter:")), on = new Set(own.map((i) => i.name)), box = outlineBox(at.db);
+    // A connector may hang over the edge: only what doesn't touch the outline's box is still beside it.
+    const beside = own.filter((i) => {
+      const b = instanceBox(at.db, i);
+      return !!box && !!b && (b.x1 < box.x0 || b.x0 > box.x1 || b.y1 < box.y0 || b.y0 > box.y1);
+    }).map((i) => i.name);
+    facts.layout = at.from === "board" ? { foreign: true, missing: [], beside: [], unrouted: [] } : { missing: parts.filter((p) => !on.has(p.ref)).map((p) => p.ref), beside, unrouted: [...unroutedNets(routeItems(at.db)).keys()] };
     const changed = Math.max(0, ...at.files.map(time));
-    if (drc) facts.check = { errors: drc.report.errors, old: Date.parse(drc.ranAt) < Math.max(changed, env.folder ? time(join(env.folder, "schematic.jsonl")) : 0) };
+    if (drc) facts.check = { errors: drc.report.errors, warnings: drc.report.warnings, old: Date.parse(drc.ranAt) < Math.max(changed, env.folder ? time(join(env.folder, "schematic.jsonl")) : 0) };
     if (env.folder) {
       const written = ["jlc", "fab"].flatMap((d) => {
         const dir = exportsDirOf(env.folder!, d), files = names(dir);

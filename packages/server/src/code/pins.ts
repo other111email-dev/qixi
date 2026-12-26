@@ -87,8 +87,12 @@ function args(text: string): string[] {
   return out.map((x) => x.trim());
 }
 
+/** How long a program is run after a build to see which pins it uses (s). */
+export const PROBE_S = 0.3;
+
 /** The rows, best known first: named in the source, seen in the run, wired but not used. */
-export function pinRows(named: ReturnType<typeof pinsInSource>, net: QuickNetlist | undefined, onNet: (net: string) => string[], ran?: { pin: string; uses: string[] }[]): CodePin[] {
+/** `loaded`: there is no source, only what the first PROBE_S of a run showed. */
+export function pinRows(named: ReturnType<typeof pinsInSource>, net: QuickNetlist | undefined, onNet: (net: string) => string[], ran?: { pin: string; uses: string[] }[], loaded = false): CodePin[] {
   const wired = new Map([...(net?.pins ?? []), ...(net?.analog ?? [])].filter((p) => p.net).map((p) => [p.name, p.net!]));
   const rows: CodePin[] = [];
   const row = (pin: string, use: Use, at: CodePin["at"], why?: string) => {
@@ -115,7 +119,7 @@ export function pinRows(named: ReturnType<typeof pinsInSource>, net: QuickNetlis
   }
   for (const [pin, n] of wired) if (!rows.some((r) => r.pin === pin)) {
     const parts = onNet(n);
-    rows.push({ pin, use: "unknown", net: n, parts, verdict: "check", why: `The schematic wires ${pin} to ${parts.join(", ") || n}, and the code doesn't use it.` });
+    rows.push({ pin, use: "unknown", net: n, parts, verdict: "check", why: `The schematic wires ${pin} to ${parts.join(", ") || n}, and ${loaded ? `the program wasn't seen to use it in its first ${PROBE_S} s` : "the code doesn't use it"}.` });
   }
   const order = (p: string) => (p[0] === "A" ? 100 : 0) + Number(p.replace(/^\D+/, ""));
   return rows.sort((a, b) => order(a.pin) - order(b.pin));
@@ -152,17 +156,22 @@ export function debugInfo(elf: ElfInfo, sources: Record<string, string>): Pick<L
     if (!/^[A-Za-z_]\w*$/.test(name)) continue;
     const d = new RegExp(`(?:^|[;{}\\n])\\s*((?:(?:static|volatile|const|unsigned|signed|long|short)\\s+)*[A-Za-z_]\\w*(?:\\s*\\*)?)\\s*(?:[A-Za-z_]\\w*\\s*(?:=[^,;]*)?,\\s*)*${name}\\s*(\\[[^\\]]*\\])?\\s*(?:=|;|,)`).exec(texts);
     if (!d) continue;
-    const { type, bytes } = typeOf(d[1]!, s.size, !!d[2]);
+    const { type, bytes } = typeOf(d[1]!, s.size, !!d[2], elf.arm);
     vars.push({ name, address: s.address, type, bytes, count: d[2] ? Math.max(1, Math.floor(s.size / bytes)) : 1 });
   }
   const order = (v: LiveVar) => texts.search(new RegExp(`\\b${v.name}\\b`));
   return { lines, vars: vars.sort((a, b) => order(a) - order(b)).slice(0, 60), ...(at !== undefined ? { setup: at } : {}), ...(wait ? { delay: [wait.address, wait.address + wait.size] as [number, number] } : {}) };
 }
 
-/** What a declaration says, by avr-gcc's sizes. A type it doesn't know is shown as its bytes. */
-function typeOf(decl: string, size: number, array: boolean): { type: string; bytes: number } {
+/** What a declaration says, by avr-gcc's sizes, or with `arm` by those of a 32-bit ARM (its double isn't shown: 8 bytes). A type it doesn't know is shown as its bytes. */
+function typeOf(decl: string, size: number, array: boolean, arm: boolean): { type: string; bytes: number } {
   const t = decl.replace(/\b(static|volatile|const)\b/g, "").replace(/\s+/g, " ").trim();
-  if (t.endsWith("*")) return { type: "pointer", bytes: 2 };
+  if (t.endsWith("*")) return { type: "pointer", bytes: arm ? 4 : 2 };
+  if (arm) {
+    if (/^(double|long double)$/.test(t)) return { type: "raw", bytes: array ? 1 : size };
+    if (/^(int|signed|signed int)$/.test(t)) return { type: "signed", bytes: 4 };
+    if (/^(unsigned|unsigned int|size_t)$/.test(t)) return { type: "unsigned", bytes: 4 };
+  }
   if (/^(bool|boolean)$/.test(t)) return { type: "bool", bytes: 1 };
   if (t === "char") return { type: "char", bytes: 1 };
   if (/^(float|double|long double)$/.test(t)) return { type: "float", bytes: 4 };

@@ -6,7 +6,7 @@ import { buildWords, fileOfRun, pinValues, summaryWords, valuesBeside, wiredWord
 /** Made up: no program or run of anyone's. */
 const program = (over: Partial<CodeProgram> = {}): CodeProgram => ({
   name: "knob", files: ["knob.ino"], sourceHash: "a", buildState: "none",
-  code: { schemaVersion: 1, title: "Knob", target: "uno", main: "knob.ino" },
+  code: { schemaVersion: 2, title: "Knob", target: "uno", main: "knob.ino" },
   pins: [{ pin: "A0", use: "analog-in", net: "WIPER", parts: ["RV1.2"], verdict: "match" }, { pin: "D9", use: "pwm", parts: [], verdict: "check" }],
   ...over,
 });

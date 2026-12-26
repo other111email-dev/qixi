@@ -67,7 +67,7 @@ it("the knob dimmer is added whole, opens, and a second time gives back the same
     // The program, with the part it runs on.
     expect(readFileSync(at("views/code/knob-dimmer/knob-dimmer.ino"), "utf8")).toBe(readFileSync(join(FIXTURES, "firmware/knob-dimmer.ino"), "utf8"));
     const code = JSON.parse(readFileSync(at("views/code/knob-dimmer/code.json"), "utf8")) as CodeJson;
-    expect(code).toMatchObject({ schemaVersion: 1, target: "uno", main: "knob-dimmer.ino" });
+    expect(code).toMatchObject({ schemaVersion: 2, target: "uno", main: "knob-dimmer.ino" });
     expect(existsSync(at("views/simulation/firmware/knob-dimmer.hex"))).toBe(true);
 
     // It opens from the knowledge base alone, and the firmware is on A1.

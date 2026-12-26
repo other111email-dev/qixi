@@ -149,6 +149,20 @@ export const defaultSignal = (ref: string, spec: SenseSpec): Signal => ({
 
 /** A sensor in a schematic (quick-circuit.ts `sensorsOf`). */
 export interface SensorPart { ref: string; /** Its symbol's uuid. */ part: string; model: string; senses: SenseSpec[] }
+/** A body whose simulation has a result that can be a sensor's source, and the place on it to offer first: its hottest (mm, in the body's own frame). */
+export interface ResultPlace {
+  of: "heat";
+  cell: string;
+  body: string;
+  /** "Heatsink", with its body where the cell has several. */
+  title: string;
+  at: [number, number, number];
+  /** What it found there. */
+  value: number;
+  /** Why it can't be used as it is: the part has changed since. */
+  stale?: string;
+}
+
 /** A sensor of the open schematic for `sources.get`. */
 export interface SensorView {
   ref: string;

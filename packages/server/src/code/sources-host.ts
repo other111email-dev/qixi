@@ -9,7 +9,7 @@ import {
   type Actor, type CodeMethods, defaultSignal, isQuantity, type Project, SENSED, type Quantity, type QuantityKind, quantityText, type QuickNetlist, readCurve, type SensorPart, sensorsOf, type SensorView, type Signal, type SenseSource, SOURCES_DIR, SOURCES_FILE, SOURCES_SCHEMA_VERSION, type SourcesFile, type SourcesView,
 } from "@zhinu/core";
 import { z } from "zod";
-import type { ResultAt } from "../host-addon.ts";
+import type { ResultAt, ResultPlaces } from "../host-addon.ts";
 import { simViewDir } from "../sim/view.ts";
 import { notLinked, readPlain, writeFileWhole } from "./programs.ts";
 
@@ -27,6 +27,8 @@ const File = z.object({
   quantities: z.array(z.object({ id, title: z.string().max(200), kind: Kind, source: SourceSchema, by: z.custom<Actor>((x) => typeof x === "object" && x !== null), at: z.string().max(40) })).max(200),
   uses: z.array(z.object({ part: id, ref: z.string().max(80), kind: Kind, quantity: id })).max(500),
 });
+/** Said when no add-on here has results. */
+const NO_RESULTS = "Niulang's Heat is off in this knowledge base: turn it on in Features";
 const MAX = 256 * 1024, CURVE_MAX = 4 * 1024 * 1024;
 
 export interface SourcesHostEnv {
@@ -36,9 +38,11 @@ export interface SourcesHostEnv {
   make(): string;
   /** Reads a simulation's result at a point; none: no add-on here has one. */
   resultAt(): ResultAt | undefined;
+  /** Which results there are. */
+  resultPlaces(): ResultPlaces | undefined;
   changed(): void;
 }
-type M = "sources.get" | "sources.set";
+type M = "sources.get" | "sources.results" | "sources.set";
 type Handlers = { [K in M]: (p: CodeMethods[K]["params"], client: { actor: Actor }) => Promise<CodeMethods[K]["result"]> };
 
 const NONE: SourcesFile = { schemaVersion: SOURCES_SCHEMA_VERSION, quantities: [], uses: [] };
@@ -77,7 +81,7 @@ export function sourcesHost(env: SourcesHostEnv) {
       }
     }
     const at = env.resultAt();
-    if (!at) throw new Error("it comes from a heat simulation, and Niulang's Heat is off in this knowledge base: turn it on in Features");
+    if (!at) throw new Error(`it comes from a heat simulation, and ${NO_RESULTS}`);
     if (q.kind !== "temperature") throw new Error("a heat simulation gives a temperature");
     const r = await at(s);
     return { ...base, t: r.t, y: r.y, from: r.words };
@@ -120,6 +124,10 @@ export function sourcesHost(env: SourcesHostEnv) {
 
   const handlers: Handlers = {
     "sources.get": () => view(),
+    "sources.results": async () => {
+      const places = env.resultPlaces();
+      return places ? { places: await places() } : { places: [], why: NO_RESULTS };
+    },
     "sources.set": async (p, { actor }) => {
       const s = sensor(p.ref);
       if (p.quantity !== undefined && !isQuantity(p.quantity)) throw new Error(`There is no quantity "${String(p.quantity).slice(0, 40)}"`);

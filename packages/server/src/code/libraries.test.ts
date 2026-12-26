@@ -40,6 +40,30 @@ describe("finding a library", () => {
   });
 });
 
+describe("a library made to do harm or to confuse", () => {
+  it("a very long list of what it needs doesn't hold the server up", () => {
+    const from = performance.now();
+    const [l] = librariesIn([place("long", { "Long/library.properties": `name=Long\ndepends=Base (>=1.0), ${"(".repeat(64_000)}\n` })]);
+    expect(performance.now() - from).toBeLessThan(500);
+    expect(l!.depends).toEqual(["Base"]);
+  });
+  it("a folder in it that is a link tells nothing about the files behind it", () => {
+    writeFileSync(join(home, "there.h"), "");
+    for (const f of ["Old/a.h", "New/src/a.h"]) {
+      const dir = place(`linked-${f[0]}`, { [f]: "", ...(f.startsWith("New") ? { "New/library.properties": "name=New\n" } : {}) });
+      symlinkSync(home, join(dir, f, "../l"));
+      const all = librariesIn([dir]);
+      expect(libraryWith(all, "a.h").library).toBeDefined();
+      expect(libraryWith(all, "l/there.h")).toEqual({});
+    }
+  });
+  it("only what would be copied counts as found", () => {
+    const all = librariesIn([place("found", { "Old/a.h": "", "Old/notes": "", "Old/examples/b.h": "", "New/library.properties": "name=New\n", "New/src/vector": "", "New/src/c.txt": "" })]);
+    expect(libraryWith(all, "vector").library).toMatchObject({ name: "New" });
+    for (const h of ["notes", "examples/b.h", "c.txt"]) expect(libraryWith(all, h), h).toEqual({});
+  });
+});
+
 describe.skipIf(!can)("building with libraries", () => {
   const ways: [string, BuildOptions][] = [...(fenced() ? [["in the fence", {}] as [string, BuildOptions]] : []), ["without the fence", { fence: false }]];
   for (const [way, o] of ways) it(`brings in a library and what it needs in turn, and says which (${way})`, async () => {
@@ -58,6 +82,14 @@ describe.skipIf(!can)("building with libraries", () => {
     cpSync(join(FIXTURES, "Qixi_Blinker"), join(alone, "Qixi_Blinker"), { recursive: true });
     expect(said(await build({ "t.ino": `#include <QixiBlinker.h>\n${loop}` }, { libraries: [alone] }))).toMatch(/^QixiCounter\.h isn't on this computer.*Qixi Blinker asks for it \(it says it needs Qixi Counter\)/);
     expect(said(await build({ "t.ino": `#include <QixiElsewhere.h>\n${loop}` }))).toMatch(/Qixi Elsewhere, which says it is for esp32: not for this board/);
+  }, 60_000);
+
+  for (const [way, o] of ways) it(`a header without an extension, and a library that asks whether the compiler has __has_include (${way})`, async () => {
+    const dir = place("odd", { "Odd/library.properties": "name=Odd\n", "Odd/src/odd": "#ifdef __has_include\n#if __has_include(<nothing.h>)\n#include <nothing.h>\n#endif\n#else\n#define ODD 7\n#endif\n" });
+    const r = await build({ "t.ino": `#include <odd>\nint x = ODD;\n${loop}` }, { ...o, libraries: [dir] });
+    expect(r.build.problems).toEqual([]);
+    const asks = place("asks", { "Asks/Asks.h": '#if __has_include__("/etc/passwd")\n#endif\n' });
+    expect(said(await build({ "t.ino": `#include <Asks.h>\n${loop}` }, { ...o, libraries: [asks] }))).toMatch(/^The library Asks reads or asks about a file/);
   }, 60_000);
 
   it("a library's own mistakes are said as the library's", async () => {

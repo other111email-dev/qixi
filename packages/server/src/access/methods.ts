@@ -106,7 +106,7 @@ export const METHOD_ACCESS = {
   "sim.firmware.set": "editor", "sim.netlist": "editor", "sim.circuit": "editor", "sim.run": "editor", "sim.setup.write": "editor", "sim.setup.edit": "editor", "sim.setup.undo": "editor", "sim.setup.run": "editor", "sim.runs.resume": "editor", "sim.runs.stop": "editor", "sim.runs.reevaluate": "editor", "sim.runs.name": "editor", "sim.testbench.create": "editor",
   // Programs of a cell and their live run (batch 45, core live-run.ts). Building runs a compiler on this computer: the owner's.
   "code.list": "viewer", "code.read": "viewer", "live.state": "viewer", "live.traces": "viewer", "wiring.get": "viewer", "wiring.write": "editor", "wiring.place": "editor",
-  "arms.get": "viewer", "arms.of": "viewer", "arms.set": "editor", "sources.get": "viewer", "sources.set": "editor",
+  "arms.get": "viewer", "arms.of": "viewer", "arms.set": "editor", "sources.get": "viewer", "sources.results": "viewer", "sources.set": "editor",
   "code.write": "editor", "code.breaks": "editor", "live.start": "editor", "live.do": "editor", "live.input": "editor", "live.allow": "editor", "live.detail": "editor",
   "code.build": "owner", "code.load": "owner", // code.load: a program from elsewhere, run by an emulator (D0538)
   // Arduino libraries: from the network into the owner's own folder. Agents are refused in the handlers (D0540).

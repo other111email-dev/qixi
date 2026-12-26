@@ -11,12 +11,13 @@ import {
 import { writeHex } from "../sim/firmware.ts";
 import { simViewDir } from "../sim/view.ts";
 import { buildProgram, findToolchain } from "./build.ts";
+import { findPicoToolchain } from "./build-pico.ts";
 import { type DetailHost, runDetail } from "./detail.ts";
 import { LiveWorker } from "./live-host.ts";
 import { picoFlash } from "./live-pico-image.ts";
 import { asked } from "../access/limits.ts";
 import { personKey } from "../access/store.ts";
-import { pinRows, pinsInSource } from "./pins.ts";
+import { pinRows, pinsInSource, PROBE_S } from "./pins.ts";
 import { type Run, type RunClient, Runs, type RunsEnv } from "./runs.ts";
 import { fenced } from "./tool-run.ts";
 import { checkFront, checkText, textHash, textOf } from "./text-files.ts";
@@ -53,8 +54,6 @@ export interface CodeHostEnv extends RunsEnv {
 }
 
 const NEW_SKETCH = "void setup() {\n}\n\nvoid loop() {\n}\n";
-/** How long the pin check's own run is (simulated s). */
-const PROBE_S = 0.3;
 
 /** How long Stop waits for the run's last state. */
 const STOP_MS = 500;
@@ -66,9 +65,10 @@ export function fits(net: QuickNetlist): void {
 }
 
 /** What a program for this board is built for. */
+/** A program that came built (`code.load`): only its image is here, no source it was made from. */
+const isLoaded = (c: CodeJson) => c.build?.image !== undefined && c.build.elf === undefined;
 const targetOf = (b: ReturnType<typeof boardsOf>[number] | undefined): CodeTarget | undefined => b?.pins.chip;
 const BOARDS = "Arduino Uno or Nano or Raspberry Pi Pico";
-const NO_PICO_BUILD = "Qixi can't build a program for a Raspberry Pi Pico yet. Build it with the Arduino IDE, the Pico SDK or another tool, and load the .uf2, .elf or .bin it makes";
 
 export class CodeHost {
   private readonly env: CodeHostEnv;
@@ -164,7 +164,7 @@ export class CodeHost {
   /** A program's hash and the pins its source names, kept until a file is another one, or has another size or time.
    * Not kept while a file is new: two changes within a few milliseconds can have the same times (third look, R2). */
   private readonly known = new Map<string, { files: string; sourceHash: string; named: ReturnType<typeof pinsInSource> }>();
-  private read(dir: string, pico = readCode(dir).target === "pico"): { sourceHash: string; named: ReturnType<typeof pinsInSource> } {
+  private read(dir: string, pico = false): { sourceHash: string; named: ReturnType<typeof pinsInSource> } {
     const stats = sourceFiles(dir).map((f) => [f, lstatSync(join(dir, f), { bigint: true })] as const);
     const files = JSON.stringify([pico, ...stats.map(([f, s]) => [f, `${s.ino}`, `${s.size}`, `${s.mtimeNs}`, `${s.ctimeNs}`])]);
     const old = this.known.get(dir);
@@ -179,7 +179,7 @@ export class CodeHost {
   private program(name: string): CodeProgram {
     const { dir } = this.dirOf(name);
     const code = readCode(dir);
-    const { sourceHash, named } = this.read(dir);
+    const { sourceHash, named } = this.read(dir, code.target === "pico");
     const board = this.boardOf(code);
     const b = code.build;
     const has = b?.ok && (code.target === "pico" ? b.image && existsSync(join(dir, b.image)) : b.hex && b.elf && existsSync(join(dir, b.hex)) && existsSync(join(dir, b.elf)));
@@ -189,7 +189,7 @@ export class CodeHost {
     return {
       name, code, ...(board ? { ref: board.ref } : {}), files: sourceFiles(dir), sourceHash,
       buildState: !b ? "none" : !b.ok ? (b.sourceHash === sourceHash ? "failed" : "old") : !has ? "none" : b.sourceHash === sourceHash ? "current" : "old",
-      pins: pinRows(named, net, (n) => on.get(n) ?? [], b?.ok && b.sourceHash === sourceHash ? b.pinsSeen : undefined),
+      pins: pinRows(named, net, (n) => on.get(n) ?? [], b?.ok && b.sourceHash === sourceHash ? b.pinsSeen : undefined, isLoaded(code)),
       ...lastLogged(dir),
     };
   }
@@ -204,7 +204,9 @@ export class CodeHost {
   handlers(): Handlers {
     return {
       "code.list": async () => {
-        const t = await findToolchain();
+        const picos = boardsOf(this.env.engine().state).filter((b) => b.pins.chip === "pico").map((b) => b.ref);
+        // Of the chip that is here; with both kinds, a build for the other says itself what is missing.
+        const t = picos.length && boardsOf(this.env.engine().state).length === picos.length ? findPicoToolchain() : await findToolchain();
         const f = this.env.folder();
         const programs: CodeProgram[] = [];
         for (const n of f ? programNames(codeDir(f)) : []) {
@@ -216,7 +218,6 @@ export class CodeHost {
             // A folder that isn't a program (no code.json, or one that can't be read) isn't listed.
           }
         }
-        const picos = boardsOf(this.env.engine().state).filter((b) => b.pins.chip === "pico").map((b) => b.ref);
         return { programs, ...(typeof t === "string" ? { noBuild: t } : {}), ...(picos.length ? { picos } : {}) };
       },
       "code.read": ({ program, file }, client) => this.readFile(this.dirOf(program).dir, file, client),
@@ -429,11 +430,11 @@ export class CodeHost {
     const same = () => {
       if (this.env.cell() !== cell) throw new Error(`Another cell was opened while ${name} was being built: open its cell and build it again`);
     };
-    const target = targetOf(this.boardOf(readCode(dir))) ?? readCode(dir).target;
-    if (target === "pico") throw new Error(NO_PICO_BUILD);
     if (this.building.has(dir)) throw new Error(`${name} is being built already`);
     if (this.env.signIn() && !fenced()) throw new Error("Programs aren't built on this server: people sign in here, and the compiler can't be fenced off from the server's files. The fence is bubblewrap, on Linux: install it, or allow it for the service Qixi runs as");
-    const t = await findToolchain();
+    const target = targetOf(this.boardOf(readCode(dir))) ?? readCode(dir).target;
+    if (isLoaded(readCode(dir))) throw new Error(`${name} was built elsewhere, and its source isn't here: load it again when it has changed`);
+    const t = target === "pico" ? findPicoToolchain() : await findToolchain();
     if (typeof t === "string") throw new Error(t);
     this.building.add(dir);
     try {
@@ -441,12 +442,12 @@ export class CodeHost {
       const built = await buildProgram(t, name, readCode(dir).main, sources, sourceHashOf(sources), { target });
       same();
       const board = this.boardOf(readCode(dir));
-      if (built.hex && built.elf) {
-        writeFileWhole(join(dir, built.build.hex!), built.hex);
+      if (built.elf) {
+        if (built.hex) writeFileWhole(join(dir, built.build.hex!), built.hex);
         writeFileWhole(join(dir, built.build.elf!), built.elf);
         if (board) {
           try {
-            built.build.pinsSeen = await this.probe(name, board.symbol, { hex: built.hex });
+            built.build.pinsSeen = await this.probe(name, board.symbol, { hex: built.hex ?? "", ...(built.build.image ? { image: { name: built.build.image, bytes: new Uint8Array(built.elf) } } : {}) });
           } catch {
             // The pin check then goes by the source alone.
           }
@@ -537,13 +538,13 @@ export class CodeHost {
     const { dir } = this.dirOf(name);
     const p = this.program(name);
     const b = p.code.build;
-    if (!b?.ok || p.buildState === "none") throw new Error(p.code.target === "pico" ? `${name} has nothing to run yet. ${NO_PICO_BUILD}` : `${name} ${b && !b.ok ? "didn't build" : "isn't built yet"}: build it first`);
+    if (!b?.ok || p.buildState === "none") throw new Error(`${name} ${b && !b.ok ? "didn't build" : "isn't built yet"}: build it first`);
     const board = this.boardOf(p.code);
     if (!board) throw new Error(this.onlyWires() ?? `${name} has no ${BOARDS} to run on in the open schematic${p.code.part ? " (its part is gone: choose another)" : ""}`);
     const pico = board.pins.chip === "pico";
     if (pico !== (p.code.target === "pico")) throw new Error(`${name} was made for ${CODE_TARGETS[p.code.target]}, and ${board.ref} is ${pico ? "a Raspberry Pi Pico" : "an Arduino"}`);
-    const hex = pico ? "" : readBuilt(dir, b.hex!)?.toString("latin1"), elf = pico ? undefined : readBuilt(dir, b.elf!), bytes = pico ? readBuilt(dir, b.image!) : undefined;
-    if (pico ? !bytes : !hex || !elf) throw new Error(`${name}'s build is gone: ${pico ? "load" : "build"} it again`);
+    const hex = pico ? "" : readBuilt(dir, b.hex!)?.toString("latin1"), elf = b.elf ? readBuilt(dir, b.elf) : undefined, bytes = pico ? readBuilt(dir, b.image!) : undefined;
+    if (pico ? !bytes : !hex || !elf) throw new Error(`${name}'s build is gone: ${isLoaded(p.code) ? "load" : "build"} it again`);
     const debug = elf && { elf: new Uint8Array(elf), sources: sourcesOf(dir) };
     const circuit = quickNetlist(this.env.engine().state, board.symbol), cell = this.env.cell();
     fits(circuit);

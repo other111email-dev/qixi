@@ -4,6 +4,7 @@
  * of an arrangement (packages/server/src/code/wiring.ts). Portable: no 3D here.
  */
 import { boardFacts } from "./boards.ts";
+import { DISPLAY_BOARDS } from "./quick-lcd.ts";
 import type { WiringPart, WiringView } from "./live-run.ts";
 import type { Anchor } from "./overlays.ts";
 
@@ -24,7 +25,9 @@ export function placePoint(at: readonly number[], turn: number, p: readonly numb
 }
 
 /** Its legs stand in holes: not a servo's plug or an Uno's sockets, which wires go to. */
-export const standsInHoles = (p: WiringPart): boolean => p.kind !== "breadboard" && p.kind !== "servo" && !(p.kind === "board" && (p.board === undefined || p.board === "uno"));
+/** It stands beside the breadboard, a jumper to each of its pins: a servo, a display whose pins point sideways. */
+export const besideIt = (p: WiringPart): boolean => p.kind === "servo" || (p.kind === "display" && p.model !== undefined && DISPLAY_BOARDS[p.model]?.leads !== undefined);
+export const standsInHoles = (p: WiringPart): boolean => p.kind !== "breadboard" && !besideIt(p) && !(p.kind === "board" && (p.board === undefined || p.board === "uno"));
 
 /** A place on a part (`ref`, a connection point) and what the schematic has there. */
 export interface WiredPin { ref: string; point: string; pin?: WiringPart["pins"][number] }

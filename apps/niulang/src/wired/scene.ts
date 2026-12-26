@@ -6,6 +6,7 @@
 import * as THREE from "three";
 import { type BreadboardPlace, type Connect, holeStrip, type LiveInput, type LivePart, placePoint, standsInHoles, WiredNets, type WiredPicked, type WiredThing, type WiringPart, type WiringView } from "@zhinu/core";
 import { railsOf } from "./rails.ts";
+import { type Screen, screenOf } from "./display.ts";
 import { labelSprite, standIn, standInMoves } from "./shapes.ts";
 
 /** What the scene needs of the window it draws in: Niulang's viewer, or another. */
@@ -25,7 +26,7 @@ export interface Stand { at: BreadboardPlace["at"]; turn: number; held: Readonly
 export type WiredHit = WiredThing & { /** A knob or a button's cap: pressed, it works the run. */ input?: "turn" | "slide" };
 type Mover = { def: NonNullable<Connect["moving"]>[number]; pivot: THREE.Object3D };
 
-interface Placed { part: WiringPart; group: THREE.Group; movers: Mover[]; lens?: { body: THREE.Object3D; mats: THREE.MeshStandardMaterial[]; halo: THREE.Sprite; lamp?: THREE.PointLight; colour: THREE.Color }; now: number; want: number; /** A servo's arm (deg), as drawn. */ angle?: number; /** One of the assembly's own parts: only what turns is drawn here. */ held?: { drawn: boolean } }
+interface Placed { part: WiringPart; group: THREE.Group; movers: Mover[]; lens?: { body: THREE.Object3D; mats: THREE.MeshStandardMaterial[]; halo: THREE.Sprite; lamp?: THREE.PointLight; colour: THREE.Color }; now: number; want: number; /** A display's glass. */ screen?: Screen; /** A servo's arm (deg), as drawn. */ angle?: number; /** One of the assembly's own parts: only what turns is drawn here. */ held?: { drawn: boolean } }
 
 /** A jumper wire's plug (mm), as drawn: it fits 2.54 mm rows. */
 export const JUMPER = { long: 6, wide: 2.1 };
@@ -86,7 +87,8 @@ export class WiredScene {
       }
       group.traverse((o) => (o.userData["wired"] = { kind: "part", ref: w.ref }));
       this.root.add(group);
-      const placed: Placed = { part, group, movers: [], now: 0, want: 0, ...(held ? { held: { drawn: !!real } } : {}) };
+      const screen = part.kind === "display" ? screenOf(group) : undefined;
+      const placed: Placed = { part, group, movers: [], now: 0, want: 0, ...(screen ? { screen } : {}), ...(held ? { held: { drawn: !!real } } : {}) };
       for (const def of does.moving ?? []) {
         const body = group.getObjectByName(def.body);
         if (!body) continue;
@@ -151,10 +153,10 @@ export class WiredScene {
     return out ? new THREE.Vector3(...out).transformDirection(p.group.matrixWorld) : new THREE.Vector3(0, 0, 1);
   }
 
-  /** Points on what a person looks at or works: an LED's lens, a knob, a button's cap. */
+  /** Points on what a person looks at or works: an LED's lens, a knob, a button's cap, a display's glass. */
   private targets(): { ref: string; at: THREE.Vector3 }[] {
     return [...this.parts].flatMap(([ref, p]) => {
-      const bodies = [...(p.movers.length ? p.movers.map((m) => m.pivot) : p.part.kind === "pot" || p.part.kind === "button" ? [p.group] : []), ...(p.lens ? [p.lens.body] : [])];
+      const bodies = [...(p.movers.length ? p.movers.map((m) => m.pivot) : p.part.kind === "pot" || p.part.kind === "button" ? [p.group] : []), ...(p.lens ? [p.lens.body] : []), ...(p.screen ? [p.group.getObjectByName("glass")!] : [])];
       return bodies.flatMap((o) => {
         const b = new THREE.Box3().setFromObject(o), at = (k: number, l: number, a: number) => a + (l - a) * k;
         return [0.2, 0.5, 0.8].flatMap((x) => [0.2, 0.5, 0.85].map((z) => ({ ref, at: new THREE.Vector3(at(x, b.max.x, b.min.x), (b.min.y + b.max.y) / 2, at(z, b.max.z, b.min.z)) })));
@@ -270,13 +272,15 @@ export class WiredScene {
     return [...this.parts].flatMap(([ref, p]) => (p.held?.drawn ? p.movers.map((m) => ({ ref, body: m.def.body })) : []));
   }
 
-  /** The run's lights; the inputs are the panel's (a knob under the hand leads the run). */
+  /** The run's lights and what its displays show; the inputs are the panel's (a knob under the hand leads the run). */
   setLights(parts: Record<string, LivePart> | undefined) {
-    let moved = false;
+    let moved = false, drawn = false;
     for (const [ref, p] of this.parts) {
+      if (p.screen?.show(parts?.[ref]?.device?.display)) drawn = true;
       const want = p.lens ? Math.min(1, Math.max(0, parts?.[ref]?.light ?? 0)) : 0;
       if (want !== p.want) (p.want = want), (moved = true);
     }
+    if (drawn && !moved) this.viewer.render();
     if (moved && !this.frame) {
       this.last = performance.now();
       this.frame = requestAnimationFrame(this.glow);
@@ -301,6 +305,11 @@ export class WiredScene {
     this.frame = on ? requestAnimationFrame(this.glow) : 0;
     this.viewer.render();
   };
+
+  /** How much of each display's glass is drawn in dots (for tests). */
+  glasses(): Record<string, number> {
+    return Object.fromEntries([...this.parts].flatMap(([r, p]) => (p.screen ? [[r, p.screen.ink()]] : [])));
+  }
 
   /** How bright each LED is drawn now (for tests). */
   lights(): Record<string, number> {

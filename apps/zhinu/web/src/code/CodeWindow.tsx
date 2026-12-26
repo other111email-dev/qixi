@@ -35,6 +35,9 @@ const inField = (t: EventTarget | null) => !!(t as Element | null)?.closest?.("i
 /** Keys belong to a field, the text or a button in focus: Space on Step steps. */
 const typing = (t: EventTarget | null) => !!(t as HTMLElement | null)?.closest?.('input, textarea, select, button, a, [contenteditable="true"]:not([aria-readonly="true"])');
 
+/** Built elsewhere and loaded: nothing here to build it from. */
+const isLoaded = (p: CodeProgram) => p.code.build?.image !== undefined && p.code.build.elf === undefined;
+
 export function CodeWindow({ req, panelId, onTitle }: { req: CodeRequest; panelId: string; onTitle?(t: string): void }) {
   const z = useZhinu();
   // Only once the session has the cell this window is on: before, it would answer for the one before.
@@ -118,9 +121,9 @@ export function CodeWindow({ req, panelId, onTitle }: { req: CodeRequest; panelI
   };
   const run = async () => {
     if (!p) return;
-    const pico = p.code.target === "pico";
-    if (!pico && (p.buildState !== "current" || mine.length) && !list?.noBuild && !(await build())) return;
-    if (!pico) setMode("source");
+    const loaded = isLoaded(p);
+    if (!loaded && (p.buildState !== "current" || mine.length) && !list?.noBuild && !(await build())) return;
+    if (!loaded) setMode("source");
     await live.start(p.name);
   };
   /** A Pico's program, built elsewhere: the open one's new version, or a new program by the file's name. */
@@ -131,7 +134,7 @@ export function CodeWindow({ req, panelId, onTitle }: { req: CodeRequest; panelI
       const bytes = new Uint8Array(await f.arrayBuffer());
       let text = "";
       for (let i = 0; i < bytes.length; i += 0x8000) text += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
-      const program = p?.code.build?.image ? p.name : f.name.replace(/\.\w+$/, "").replace(/[^\w-]+/g, "-").replace(/^[^A-Za-z0-9]+/, "").slice(0, 60) || "program";
+      const program = p && isLoaded(p) ? p.name : f.name.replace(/\.\w+$/, "").replace(/[^\w-]+/g, "-").replace(/^[^A-Za-z0-9]+/, "").slice(0, 60) || "program";
       const r = await client.call("code.load", { program, file: f.name.replace(/[^\w.+-]+/g, "-"), data: btoa(text) });
       setName(r.name);
       setMode("summary");
@@ -162,7 +165,7 @@ export function CodeWindow({ req, panelId, onTitle }: { req: CodeRequest; panelI
       if (act) return e.preventDefault(), e.stopPropagation(), act();
     }
     if (mod || e.altKey || e.shiftKey || e.repeat || typing(e.target)) return;
-    const act = { " ": space, b: () => (p.code.target === "pico" ? loader.current?.click() : void build()), r: () => void run() }[e.key.toLowerCase()];
+    const act = { " ": space, b: () => (isLoaded(p) ? loader.current?.click() : void build()), r: () => void run() }[e.key.toLowerCase()];
     if (act) (e.preventDefault(), act());
   };
   const ask = () => {
@@ -185,20 +188,16 @@ export function CodeWindow({ req, panelId, onTitle }: { req: CodeRequest; panelI
       <div className="code-empty">
         {failed ? <p role="alert">Couldn't read this cell's programs: {failed}</p> : !list ? <p className="muted">Loading…</p> : <>
           <p>This cell has no program yet.</p>
-          {picos ? <>
-            <p className="muted">Qixi can't build for a Raspberry Pi Pico yet. Load a program you built with another tool: a .uf2, .elf or .bin.</p>
-            {loadButton("mini")}
-          </> : <>
-            <p className="muted">Ask in the chat for what it should do, or start with an empty Arduino sketch.</p>
-            <button className="mini" onClick={add} disabled={!!busy}>New sketch</button>
-          </>}
-          {list.noBuild && !picos && <p className="muted">{list.noBuild}</p>}
+          <p className="muted">Ask in the chat for what it should do, or start with an empty Arduino sketch.{picos ? " For the Raspberry Pi Pico you can also load one built with another tool: a .uf2, .elf or .bin." : ""}</p>
+          <button className="mini" onClick={add} disabled={!!busy}>New sketch</button>
+          {picos && <> {loadButton("mini")}</>}
+          {list.noBuild && <p className="muted">{list.noBuild}</p>}
         </>}
       </div>
     </div>
   );
 
-  const target = CODE_TARGETS[p.code.target] ?? p.code.target, forPico = p.code.target === "pico";
+  const target = CODE_TARGETS[p.code.target] ?? p.code.target, given = isLoaded(p);
   return (
     <div className="code-win" ref={root} tabIndex={-1} data-own-keys onKeyDown={keys} data-testid="code-window">
       <div className="code-find">
@@ -218,15 +217,15 @@ export function CodeWindow({ req, panelId, onTitle }: { req: CodeRequest; panelI
         </div>
       )}
       {mode === "summary"
-        ? <Summary p={p} state={s} noBuild={forPico ? undefined : list?.noBuild} onAsk={ask} client={client} onBuild={() => void build()} onLine={(file, line) => (setMode("source"), setGo({ file, line, key: Date.now() }))} />
-        : <Source key={`${cell}/${p.name}`} client={client} cell={cell} cellName={place} allowed={allowed} drafts={mine} pen={pen} onRun={list?.noBuild || forPico ? undefined : () => void run()} p={p} state={s} panelId={panelId} go={go} finding={finding} onFindClosed={() => setFinding(false)} onFind={find}>
+        ? <Summary p={p} state={s} noBuild={given ? undefined : list?.noBuild} onAsk={ask} client={client} onBuild={() => void build()} onLine={(file, line) => (setMode("source"), setGo({ file, line, key: Date.now() }))} />
+        : <Source key={`${cell}/${p.name}`} client={client} cell={cell} cellName={place} allowed={allowed} drafts={mine} pen={pen} onRun={list?.noBuild || given ? undefined : () => void run()} p={p} state={s} panelId={panelId} go={go} finding={finding} onFindClosed={() => setFinding(false)} onFind={find}>
             <RunControls live={{ ...live, state: s, start: async (n, paused) => (paused ? live.start(n, true) : run()) }} program={p.name} disabled={busy} main />
           </Source>}
       <ArmLine client={client} state={s} refused={live.refused?.program === p.name ? live.refused : undefined} without={(paused) => { setMode("source"); void live.start(p.name, paused, false); }} />
       <div className="key-strip" role="toolbar" aria-label="Code">
         <span className="key-strip-ctx">{busy ?? "Code:"}</span>
-        {forPico ? loadButton("chip key-strip-k") : <button className="chip key-strip-k" onClick={() => void build()} disabled={!!busy || !!list?.noBuild} title={list?.noBuild ?? `${mine.length ? "Save, then build" : "Build"} with your own Arduino tools and put the result on the part`} aria-keyshortcuts="B">{mine.length ? "Save and build" : "Build"} <kbd>B</kbd></button>}
-        <button className="chip key-strip-k" onClick={() => void run()} disabled={!!busy} title={forPico ? "Run it from the start with its circuit" : "Run it from the start with its circuit, saving and building first if the source changed"} aria-keyshortcuts="R">Run <kbd>R</kbd></button>
+        {given ? loadButton("chip key-strip-k") : <button className="chip key-strip-k" onClick={() => void build()} disabled={!!busy || !!list?.noBuild} title={list?.noBuild ?? `${mine.length ? "Save, then build" : "Build"} with your own Arduino tools and put the result on the part`} aria-keyshortcuts="B">{mine.length ? "Save and build" : "Build"} <kbd>B</kbd></button>}
+        <button className="chip key-strip-k" onClick={() => void run()} disabled={!!busy} title={given ? "Run it from the start with its circuit" : "Run it from the start with its circuit, saving and building first if the source changed"} aria-keyshortcuts="R">Run <kbd>R</kbd></button>
         <button className="chip key-strip-k" onClick={find} aria-keyshortcuts="Control+F">Find <kbd>Ctrl+F</kbd></button>
         <button className="chip key-strip-k" onClick={openLivePlot} title="The run's waveforms and timeline">Plot</button>
       </div>

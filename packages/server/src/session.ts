@@ -611,6 +611,7 @@ export class Session {
       return this.folderFor(this.design);
     },
     resultAt: () => this.hostAddons.map((a) => a.resultAt?.()).find((r) => r),
+    resultPlaces: () => this.hostAddons.map((a) => a.resultPlaces?.()).find((r) => r),
     changed: () => {
       if (!this.design) return;
       this.toDesign(this.design.id, "files", { designId: this.design.id });

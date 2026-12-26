@@ -6,12 +6,15 @@ import { mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { GPIOPinState } from "rp2040js";
 import { boardsOf, connectSession, type QuickNetlist, quickNetlist, type SessionClient } from "@zhinu/core";
 import { importKicadSchematic } from "@zhinu/kicad-io";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { blink, image, knob, uf2 } from "../../../../fixtures/firmware/pico/programs.ts";
 import { serve } from "../index.ts";
 import { picoFlash } from "./live-pico-image.ts";
+import { LivePico } from "./live-pico.ts";
+import { pinRows, PROBE_S } from "./pins.ts";
 import { ROM, romFunction } from "./live-pico-rom.ts";
 import { LiveRun } from "./live-run.ts";
 
@@ -49,6 +52,16 @@ describe("the program file", () => {
     expect(Buffer.compare(picoFlash("a.elf", elf), bin)).toBe(0);
     d.setUint32(68, 0xffffff, true);
     expect(() => picoFlash("a.elf", elf)).toThrow(/cut short/);
+    // Many parts over the same place would be a lot of work from a small file.
+    const many = (n: number) => {
+      const e = new Uint8Array(52 + 32 * n + 512), v = new DataView(e.buffer);
+      e.set(elf.subarray(0, 52));
+      v.setUint16(44, n, true);
+      for (let k = 0; k < n; k++) [1, 52 + 32 * n, 0x10000000, 0x10000000, 512, 512].forEach((x, i) => v.setUint32(52 + 32 * k + 4 * i, x, true));
+      return () => picoFlash("a.elf", e);
+    };
+    expect(many(2)).toThrow(/lie over each other/);
+    expect(many(65_000)).toThrow(/65000 parts/);
   });
   it("what a real Pico wouldn't start is refused, with the reason", () => {
     const of = (change: (d: DataView) => void) => {
@@ -154,6 +167,35 @@ describe("the chip and its circuit", () => {
     expect(run.emu.quick.v).toEqual(v);
   });
 
+  it("skipping the passes of an idle loop changes nothing: memory, circuit, clock", () => {
+    // PWM on GP16 beside a loop that writes to memory and puts it back, at 125 MHz (8 ns a cycle).
+    const flash = image((t) => {
+      const put = (a: number, v: number) => t.ldc(0, a).ldc(1, v >>> 0).str(1, 0);
+      t.label("start");
+      put(0x4000c000 + 0x3000, (1 << 14) | (1 << 5) | (1 << 8)); // PWM, IO and pads out of reset
+      put(0x40014000 + 8 * 16 + 4, 4); // GP16: PWM 0 A
+      put(0x40050000 + 0x10, 999); // TOP: 6.5 kHz, by the clock it starts on
+      put(0x40050000 + 0x0c, 345); // compare
+      put(0x40050000, 1);
+      t.ldc(4, 0x20000100).ldc(5, 77);
+      t.label("on").movs(0, 1).str(0, 4).ldr(6, 4).movs(0, 0).str(0, 4).b("on");
+    });
+    const go = (skipIdle: boolean, step: number) => {
+      const run = start(flash), chip = run.emu as LivePico, edges: [number, boolean][] = [];
+      chip.chip.gpio[16]!.addListener((s) => edges.push([chip.cycles, s === GPIOPinState.High]));
+      chip.skipIdle = skipIdle;
+      chip.chip.clkSys = 125e6;
+      for (let t = step; t < 0.02 * S; t += step) chip.runTo(t, 0, false);
+      chip.runTo(0.02 * S, 0, false);
+      return { t: chip.cycles, pc: chip.chip.core.PC, cycles: chip.chip.core.cycles, ram: Buffer.from(chip.memory).toString("base64"), v: [...run.emu.quick.v], duty: [...chip.side.up], edges };
+    };
+    const slow = go(false, 1e6);
+    expect(slow.duty.some((x) => x > 0.001)).toBe(true);
+    expect(slow.edges.length).toBeGreaterThan(200); // up and down for 20 ms
+    expect(go(true, 1e6)).toEqual(slow);
+    expect(go(true, 3.7e6 + 1)).toEqual(slow);
+  });
+
   it("a program that stops itself stands still, and the run says so", () => {
     const run = start(image((t) => t.label("start").movs(0, 1).bkpt(0)));
     run.run(0.01 * S, false, false);
@@ -162,6 +204,66 @@ describe("the chip and its circuit", () => {
     const lost = start(image((t) => t.label("start").ldc(0, 0x30000000).ldr(1, 0).label("on").b("on")));
     lost.run(0.001 * S, false, false);
     expect(lost.state("paused", 1).notes.join()).toMatch(/memory address that doesn't exist/);
+  });
+
+  describe("what isn't simulated ends with a message, never a run that hangs (review of b46ff4a35)", () => {
+    const DMA = 0x50000000, MS = 0x100;
+    /** The notes after 10 ms, which must be reached. */
+    const after = (write: (t: Parameters<Parameters<typeof image>[0]>[0], put: (a: number, v: number) => void) => void) => {
+      const run = start(image((t) => {
+        t.label("start");
+        write(t, (a, v) => t.ldc(0, a).ldc(1, v >>> 0).str(1, 0));
+        t.label("on").b("on");
+      }));
+      run.run(0.01 * S, false, false);
+      expect(run.t).toBeGreaterThanOrEqual(0.01);
+      return run.state("paused", 1).notes.join("\n");
+    };
+    it("a watchdog that runs out, and a restart", () => {
+      expect(after((_, put) => { put(0x40058004, 200); put(0x40058000, 1 << 30); })).toMatch(/watchdog ran out/);
+      expect(after((_, put) => put(0xe000ed0c, 0x05fa0004))).toMatch(/restarted the chip/);
+    });
+    it("DMA channels that start each other for ever, and a timer of no length", () => {
+      const chained = after((_, put) => {
+        put(0x4000c000 + 0x3000, 1 << 2);
+        for (const [n, to] of [[0, 1], [1, 0]] as const) {
+          put(DMA + 0x40 * n, 0x20000000);
+          put(DMA + 0x40 * n + 4, 0x20000100);
+          put(DMA + 0x40 * n + 8, 1);
+          put(DMA + 0x40 * n + 0x10, (0x3f << 15) | (to << 11) | (2 << 2) | 1); // no pacing, chained, words
+        }
+        put(DMA + 0x430, 1);
+      });
+      expect(chained).toMatch(/starts itself again at once, for ever/);
+      after((_, put) => {
+        put(0x4000c000 + 0x3000, (1 << 14) | (1 << 5));
+        put(0x40050000 + 0x10, 0);
+        put(0x40050000, 3); // phase-correct, on
+      });
+    });
+    it("the second core, by its reset or by its mailbox", () => {
+      expect(after((_, put) => put(0x40010004 + 0x2000, 1 << 16))).toMatch(/second core.*stands still/);
+      expect(after((_, put) => put(0xd0000054, 0))).toMatch(/second core.*stands still/);
+    });
+    it("a fill longer than the memory; writes to the flash change nothing; the flash cache's settings are there", () => {
+      const said: string[] = [], r = new Uint32Array(16), bytes = new DataView(ROM.buffer);
+      r.set([0x20000000, 0, 0xffffffff]);
+      for (let a = MS; a < MS + 0x40; a += 4) romFunction(a)?.({ r, read8: () => 0, read16: (x) => bytes.getUint16(x & 0x3ffe, true), read32: () => 0, write8: () => undefined, write32: () => undefined, halt: (w) => said.push(w) });
+      expect(said.join()).toMatch(/4294967295 bytes at once/);
+      const flash = after((_, put) => put(0x10000200, 0));
+      expect(flash).toMatch(/flash or boot memory/);
+      const cache = after((t) => t.ldc(0, 0x14000000).ldr(1, 0));
+      expect(cache).toMatch(/flash cache's settings/);
+      expect(cache).not.toMatch(/hard fault/);
+    });
+  });
+
+  it("the pin check knows inputs, and claims no more of a loaded program than its first moments showed", () => {
+    const run = start(knob(), withKnob(0.5)), seen = run.probe(PROBE_S);
+    expect(seen.find((x) => x.pin === "GP2")!.uses).toContain("input");
+    const net = withKnob(0.5), rows = pinRows(new Map(), { ...net, pins: net.pins.map((p) => (p.name === "GP5" ? { ...p, net: "V33" } : p)) }, () => ["R1.1"], seen, true);
+    expect(rows.find((r) => r.pin === "GP2")).toMatchObject({ use: "input", verdict: "match" });
+    expect(rows.find((r) => r.pin === "GP5")!.why).toBe("The schematic wires GP5 to R1.1, and the program wasn't seen to use it in its first 0.3 s.");
   });
 
   it("5 V on a pin is said: a Pico's takes 3.8 V at most", () => {
@@ -272,12 +374,12 @@ describe("through the session", () => {
     await expect(c.call("code.load", { program: "x", path: "blink.uf2" })).rejects.toThrow(/give its whole path/);
     await expect(c.call("code.load", { program: "x", file: "../x.uf2", data: "" })).rejects.toThrow(/plain name/);
     await expect(c.call("code.load", { program: "x", file: "x.uf2", data: data(new Uint8Array(512)) })).rejects.toThrow(/isn't a UF2 file/);
-    await expect(c.call("code.build", { program: "blink" })).rejects.toThrow(/can't build a program for a Raspberry Pi Pico yet/);
+    await expect(c.call("code.build", { program: "blink" })).rejects.toThrow(/built elsewhere, and its source isn't here/);
     await c.call("code.write", { program: "own", files: { "own.ino": "void setup() { pinMode(16, OUTPUT); }\nvoid loop() { int on = digitalRead(2); digitalWrite(LED_BUILTIN, on); }\n" } });
     const own = (await c.call("code.list", {})).programs.find((p) => p.name === "own")!;
     expect(own).toMatchObject({ buildState: "none", code: { target: "pico" } });
     expect(own.pins.map((x) => [x.pin, x.verdict])).toEqual([["GP2", "match"], ["GP16", "match"], ["GP25", "match"]]);
-    await expect(c.call("live.start", { program: "own" })).rejects.toThrow(/nothing to run yet/);
+    await expect(c.call("live.start", { program: "own" })).rejects.toThrow(/isn't built yet: build it first/);
     await expect(c.call("code.load", { program: "own", path })).rejects.toThrow(/has its own source/);
     await c.call("cell.open", { id: "fixture/knob_dimmer" });
     await expect(c.call("code.load", { program: "x", path })).rejects.toThrow(/no Raspberry Pi Pico in the open schematic/);

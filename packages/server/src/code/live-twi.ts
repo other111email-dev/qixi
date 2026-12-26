@@ -1,0 +1,164 @@
+/**
+ * The ATmega328P's I2C hardware (Arduino's Wire) in a live run (D0542): it moves SDA and SCL in the quick circuit and
+ * reads them back, so whatever is on those two pins there answers by its own data sheet, and nothing answers when a wire is
+ * missing. The registers are avr8js' AVRTWI; what goes over the wires, bit by bit, is here. As the bus's one master: the chip
+ * as a slave, and losing the bus to another master, aren't simulated.
+ *
+ * Datasheet DS40002061B, §22 "2-wire Serial Interface": the bit rate (§22.5.2), what each step puts on the wires (§22.3), and
+ * that TWEN takes both pins from the port and leaves it only their pull-ups (§22.5.1, §14.3.2 table 14-7).
+ *
+ * What it keeps is plain numbers and `busy` in avr8js, and its clock events are `step` itself, so a run can go back.
+ */
+import { AVRTWI, type CPU, PinState, twiConfig } from "avr8js";
+import { i2cAddress } from "@zhinu/core";
+
+const TWEN = 0x04, TWCR = twiConfig.TWCR, TWSR = twiConfig.TWSR, PINC = 0x26, SDA = 1 << 4, SCL = 1 << 5;
+/** What it is doing. */
+const NONE = 0, START = 1, STOP = 2, SEND = 3, READ = 4;
+/** Calls nobody answered before it is said: a program that looks for addresses asks each once. Choice. */
+const SAID = 8;
+
+export class LiveTwi {
+  /** Each line is held low, or let go. */
+  private sda = 0;
+  private scl = 0;
+  private doing = NONE;
+  private at = 0;
+  private byte = 0;
+  private ack = 0;
+  /** The byte being sent is an address. */
+  private calls = 0;
+  private stuck = 0;
+  private readonly unanswered = new Uint8Array(128);
+  private readonly cpu: CPU;
+  readonly registers: AVRTWI;
+  private readonly bus: { /** The pins changed. */ moved(): void; /** Bring the circuit to now. */ sync(): void; note(text: string): void };
+
+  constructor(cpu: CPU, hz: number, bus: LiveTwi["bus"]) {
+    this.cpu = cpu;
+    this.bus = bus;
+    const twi = (this.registers = new AVRTWI(cpu, twiConfig, hz)), write = cpu.writeHooks[TWCR]!;
+    // avr8js begins with the interrupt flag up; the chip with an empty register (§22.9.2).
+    cpu.data[TWCR] = 0;
+    twi.eventHandler = {
+      start: () => this.go(START),
+      stop: () => this.go(STOP),
+      connectToSlave: (address, w) => this.send((address << 1) | (w ? 0 : 1), 1),
+      writeByte: (b) => this.send(b, 0),
+      readByte: (ack) => {
+        this.byte = 0;
+        this.ack = ack ? 1 : 0;
+        this.go(READ);
+      },
+    };
+    cpu.writeHooks[TWCR] = (value, old, addr, mask) => {
+      const on = cpu.data[TWCR]! & TWEN, done = write(value, old, addr, mask);
+      cpu.data[TWCR] = done ? cpu.data[TWCR]! : value;
+      if (on !== (value & TWEN)) {
+        // Switched off: whatever was going on ends, and the port has its pins again.
+        if (!(value & TWEN)) this.stopNow();
+        this.bus.moved();
+      }
+      return done;
+    };
+  }
+
+  private stopNow(): void {
+    this.cpu.clearClockEvent(this.step);
+    this.sda = this.scl = this.doing = this.at = 0;
+    (this.registers as unknown as { busy: boolean }).busy = false;
+    this.cpu.data[TWSR] = (this.cpu.data[TWSR]! & 3) | 0xf8;
+  }
+
+  /** What a pin of port C is while the hardware has it: held low, or let go with the port's pull-up; undefined: it isn't its. */
+  pin(bit: number): PinState | undefined {
+    if ((bit !== 4 && bit !== 5) || !(this.cpu.data[TWCR]! & TWEN)) return undefined;
+    if (bit === 4 ? this.sda : this.scl) return PinState.Low;
+    return this.cpu.data[0x28]! & (1 << bit) ? PinState.InputPullUp : PinState.Input;
+  }
+
+  private send(byte: number, calls: number): void {
+    this.byte = byte;
+    this.calls = calls;
+    this.go(SEND);
+  }
+  private go(what: number): void {
+    this.doing = what;
+    this.at = 0;
+    this.stuck = 0;
+    this.step();
+  }
+  /** Half a clock of the bus (cycles). */
+  private get half(): number {
+    const { data } = this.cpu;
+    return 8 + data[twiConfig.TWBR]! * 4 ** (data[TWSR]! & 3);
+  }
+  private after(cycles = this.half): void {
+    this.cpu.addClockEvent(this.step, cycles);
+  }
+  private lines(sda: number, scl: number): void {
+    if (sda === this.sda && scl === this.scl) return;
+    this.sda = sda;
+    this.scl = scl;
+    this.bus.moved();
+  }
+  private high(line: number): boolean {
+    this.bus.sync();
+    return (this.cpu.data[PINC]! & line) !== 0;
+  }
+  /** It let go of a line and waits until it is high, as the hardware does. */
+  private waits(line: number): boolean {
+    if (this.high(line)) return false;
+    if (++this.stuck === 20) this.bus.note(`The I2C bus stands still: ${line === SCL ? "SCL (A5)" : "SDA (A4)"} stays low, so the program waits. Something holds it low, or it has no pull-up to 5 V.`);
+    // As often as it matters: a stuck bus must not slow the run.
+    this.after(this.stuck < 20 ? this.half : 1600);
+    return true;
+  }
+
+  private readonly step = (): void => {
+    const { registers: twi } = this;
+    if (this.doing === START || this.doing === STOP) {
+      // SDA goes down (start) or up (stop) while SCL is high; a start in a transfer lets SDA go first.
+      const start = this.doing === START;
+      if (this.at === 0) this.lines(start ? 0 : 1, this.scl);
+      else if (this.at === 1) this.lines(this.sda, 0);
+      else if (this.at === 2) {
+        if (this.waits(SCL) || (start && this.waits(SDA))) return;
+        this.lines(start ? 1 : 0, 0);
+      } else {
+        if (start) this.lines(1, 1);
+        this.doing = NONE;
+        return start ? twi.completeStart() : twi.completeStop();
+      }
+      this.at++;
+      return this.after();
+    }
+    // Nine clocks: eight bits, the highest first, and the acknowledge. SDA changes while SCL is low.
+    const bit = this.at >> 2, phase = this.at & 3, sends = this.doing === SEND;
+    if (phase === 0) this.lines(bit < 8 ? (sends && !((this.byte >> (7 - bit)) & 1) ? 1 : 0) : sends ? 0 : this.ack, 1);
+    else if (phase === 1) this.lines(this.sda, 0);
+    else {
+      if (this.waits(SCL)) return;
+      const one = (this.cpu.data[PINC]! & SDA) !== 0;
+      if (!sends && bit < 8) this.byte = (this.byte << 1) | (one ? 1 : 0);
+      this.lines(this.sda, 1);
+      if (bit === 8) {
+        this.doing = NONE;
+        if (!sends) return twi.completeRead(this.byte);
+        if (!this.calls) return twi.completeWrite(!one);
+        this.answered(!one);
+        return twi.completeConnect(!one);
+      }
+      this.at = (bit + 1) << 2;
+      return this.step();
+    }
+    this.at++;
+    this.after();
+  };
+
+  private answered(yes: boolean): void {
+    const a = this.byte >> 1;
+    if (yes) this.unanswered[a] = 255;
+    else if (this.unanswered[a]! < SAID && ++this.unanswered[a]! === SAID) this.bus.note(`The program calls I2C address ${i2cAddress(a)} and nothing answers there: check the address in the program, the wires to SDA (A4) and SCL (A5), and the part's supply.`);
+  }
+}

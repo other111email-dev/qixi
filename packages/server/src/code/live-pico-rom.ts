@@ -106,13 +106,17 @@ function table(dbl: boolean): [number, Fn][] {
 }
 
 /** The datasheet gives no cycles for these: the least a Cortex-M0+ needs, two a word copied and one a word set. */
+/** More than all of its RAM can't be meant, and would hold everything up. */
+const tooLong = (c: RomChip, n: number) => n > 264 * 1024 && (c.halt(`The program fills or copies ${n} bytes at once, more than the chip has memory: it stands still here`), true);
 const set: Fn = (c) => {
   const [to, v, n] = c.r as unknown as [number, number, number];
+  if (tooLong(c, n)) return 0;
   for (let i = 0; i < n; i++) c.write8((to + i) >>> 0, v & 255);
   return n >> 2;
 };
 const copy: Fn = (c) => {
   const [to, from, n] = c.r as unknown as [number, number, number];
+  if (tooLong(c, n)) return 0;
   for (let i = 0; i < n; i++) c.write8((to + i) >>> 0, c.read8((from + i) >>> 0));
   return n >> 1;
 };

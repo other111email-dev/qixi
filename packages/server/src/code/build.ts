@@ -29,12 +29,15 @@ import type { CodeBuild, CodeProblem, CodeTarget } from "@zhinu/core";
 import { isInside } from "@zhinu/kb-host";
 import { copyLibrary, librariesIn, type Library, libraryLabel, libraryPlaces, libraryWith } from "./libraries.ts";
 import { functionHeads } from "./source-text.ts";
+import { picoKit } from "./build-pico.ts";
 import { fenced, runTool, type Tools } from "./tool-run.ts";
 
 const EXE = process.platform === "win32" ? ".exe" : "";
 /** One program, and the whole build with the core the first time (3 s on the laptop this was written on). */
 const STEP_MS = 60_000;
 const BUILD_MS = 120_000;
+/** The core alone, the first time: a Pico's has over 200 files. */
+const CORE_MS = 300_000;
 /** Most of what is read of the compiler's messages, of a source preprocessed (the example: 0.1 MB) and as assembly, and of all objects. */
 const SAID_MAX = 256 * 1024;
 const TEXT_MAX = 8 << 20;
@@ -43,7 +46,34 @@ const OBJECTS_MAX = 64 << 20;
 
 export interface Toolchain { core: string; coreVersion: string; bin: string; gcc: string; label: string }
 
-const newest = (dir: string): string | undefined => {
+/** What differs from one chip's compiler to another's; the steps and their checks are the same for all (D0538). */
+export interface Kit {
+  /** The compiler's name before `-gcc`, and what its folder is called in what is built. */
+  prefix: string;
+  /** For every source: the chip, the board and the folders to look in. Then what C and C++ add. */
+  common: string[];
+  c: string[];
+  cxx: string[];
+  /** For assembly, and what the core's own sources add. */
+  machine: string[];
+  own: string[];
+  ownC: string[];
+  /** The core's sources by their names in the library that is made of them. */
+  sources(): { from: string; name: string }[];
+  /** Other files the link needs, made once beside the core: arguments of the C++ compiler, in that folder. */
+  also: string[][];
+  /** The link's arguments. `core`: the core's folder, with its core.a. */
+  link(objects: string[], core: string): string[];
+  /** Read before those names are taken away, as the first thing of every unit: headers of the core that ask themselves. Nothing of the program's comes before it. */
+  before: string;
+  /** Whether a .hex is made of the .elf; a Pico runs the .elf. */
+  hex: boolean;
+  /** What a library says it is for when it is for this board. */
+  architecture: string;
+  chip: string;
+}
+
+export const newest = (dir: string): string | undefined => {
   try {
     return readdirSync(dir).filter((n) => /^\d/.test(n)).sort((a, b) => a.localeCompare(b, "en", { numeric: true })).pop();
   } catch {
@@ -124,10 +154,12 @@ export function asmRefusal(asm: string): string | undefined {
 
 /**
  * First into every unit: names that ask about files or load a precompiled header can't be used, however a macro puts them
- * together. gcc says so with an error, which `asksIn` finds.
+ * together. gcc says so with an error, which `asksIn` finds. __has_include itself is undefined, so that a library that
+ * asks whether the compiler has it (`#ifdef __has_include`) goes the way it has for one that hasn't; used, it is an error
+ * like any unknown name, whether the file is there or not. Should a compiler keep it all the same, it is poisoned too.
  */
 const GUARD = ".guard.h";
-const GUARD_TEXT = "#pragma GCC poison __has_include __has_include__ __has_include_next __has_include_next__ pch_preprocess\n";
+const GUARD_TEXT = `${["__has_include", "__has_include_next"].map((n) => `#undef ${n}\n#ifdef ${n}\n#pragma GCC poison ${n}\n#endif\n`).join("")}#pragma GCC poison __has_include__ __has_include_next__ pch_preprocess\n`;
 /** One sentence whether the file is there or not, so it tells nothing about files outside. */
 const ASKS = "reads or asks about a file in a way a build here doesn't: only the program's own files, the Arduino core and libraries can be included, and not looked for with __has_include, #pragma GCC dependency or pch_preprocess";
 /**
@@ -183,7 +215,7 @@ export function depsOf(rule: string): string[] {
  * gcc's messages as problems with file and line. `own`: the program's file a path is, `ours`: one of the toolchain's. Of a
  * message about any other file only that there was one is said.
  */
-export function readProblems(err: string, own: (path: string) => string | undefined, ours: (path: string) => boolean = () => false): CodeProblem[] {
+export function readProblems(err: string, own: (path: string) => string | undefined, ours: (path: string) => boolean = () => false, chip = "ATmega328P"): CodeProblem[] {
   const out: CodeProblem[] = [];
   // A program can have gcc say anything, at any length (#pragma GCC error): long lines and very long answers aren't read.
   for (const l of err.slice(0, SAID_MAX).split("\n")) {
@@ -197,7 +229,7 @@ export function readProblems(err: string, own: (path: string) => string | undefi
     }
     const u = /undefined reference to [`']([^`']{1,500})'/.exec(l);
     if (u) out.push({ text: u[1] === "setup" || u[1] === "loop" ? `The sketch has no ${u[1]}() function` : `${u[1]} is used but written nowhere`, severity: "error" });
-    else if (/region .* overflowed|will not fit in region/.test(l)) out.push({ text: "The program is too big for the ATmega328P's memory", severity: "error" });
+    else if (/region .* overflowed|will not fit in region/.test(l)) out.push({ text: `The program is too big for the ${chip}'s memory`, severity: "error" });
   }
   const seen = new Set<string>();
   return out.filter((p) => {
@@ -210,21 +242,31 @@ export function readProblems(err: string, own: (path: string) => string | undefi
 
 const MCU = "-mmcu=atmega328p";
 /** What platform.txt and boards.txt give each board: its name for the core, and its pins' variant (the Nano's has A6 and A7). */
-/** A Pico's compiler is another one, and not here yet (D0538). */
-type ArduinoTarget = Exclude<CodeTarget, "pico">;
+export type ArduinoTarget = Exclude<CodeTarget, "pico">;
 const BOARD: Record<ArduinoTarget, { define: string; variant: string }> = { uno: { define: "AVR_UNO", variant: "standard" }, nano: { define: "AVR_NANO", variant: "eightanaloginputs" } };
-const common = (t: Toolchain, target: ArduinoTarget) => ["-Os", "-ffunction-sections", "-fdata-sections", MCU, "-DF_CPU=16000000L", "-DARDUINO=10819", `-DARDUINO_${BOARD[target].define}`, "-DARDUINO_ARCH_AVR", `-I${join(t.core, "cores", "arduino")}`, `-I${join(t.core, "variants", BOARD[target].variant)}`];
 const CXX = ["-std=gnu++11", "-fpermissive", "-fno-exceptions", "-fno-threadsafe-statics", "-Wno-error=narrowing"];
+const avrKit = (t: Toolchain, target: ArduinoTarget): Kit => {
+  const src = join(t.core, "cores", "arduino");
+  return {
+    prefix: "avr",
+    common: ["-Os", "-ffunction-sections", "-fdata-sections", MCU, "-DF_CPU=16000000L", "-DARDUINO=10819", `-DARDUINO_${BOARD[target].define}`, "-DARDUINO_ARCH_AVR", `-I${src}`, `-I${join(t.core, "variants", BOARD[target].variant)}`],
+    c: ["-std=gnu11"], cxx: CXX, machine: [MCU], own: ["-flto"], ownC: ["-fno-fat-lto-objects"],
+    sources: () => readdirSync(src).filter((n) => /\.(c|cpp|S)$/.test(n)).map((n) => ({ from: join(src, n), name: n })),
+    also: [],
+    link: (objects, core) => ["-Os", "-w", "-flto", "-fuse-linker-plugin", "-Wl,--gc-sections", MCU, "-o", "out.elf", ...objects, join(core, "core.a"), "-lm"],
+    before: "", hex: true, architecture: "avr", chip: "ATmega328P",
+  };
+};
 
-/** The core as a library, built once for as long as this server runs. */
+/** The core as a library, built once for as long as this server runs: its folder. */
 const cores = new Map<string, Promise<string>>();
 let coreHome: string | undefined;
-async function coreLibrary(t: Toolchain, target: ArduinoTarget): Promise<string> {
+async function coreLibrary(t: Toolchain, target: CodeTarget, kit: Kit): Promise<string> {
   const key = `${target} ${t.core}`;
   let p = cores.get(key);
   if (p) {
     const f = await p.catch(() => undefined);
-    if (f && existsSync(f)) return f;
+    if (f && existsSync(join(f, "core.a"))) return f;
   }
   p = (async () => {
     if (!coreHome) {
@@ -232,21 +274,25 @@ async function coreLibrary(t: Toolchain, target: ArduinoTarget): Promise<string>
       process.on("exit", () => rmSync(made, { recursive: true, force: true }));
     }
     const dir = mkdtempSync(join(coreHome, "c-"));
-    const box: Tools = { cwd: dir, reads: [t.core, t.gcc], deadline: performance.now() + BUILD_MS, stepMs: STEP_MS };
-    const src = join(t.core, "cores", "arduino");
-    const jobs = readdirSync(src).filter((n) => /\.(c|cpp|S)$/.test(n));
-    const objects = jobs.map((n) => `${n}.o`);
+    const box: Tools = { cwd: dir, reads: [t.core, t.gcc], deadline: performance.now() + CORE_MS, stepMs: STEP_MS };
+    const jobs = kit.sources();
+    const objects = jobs.map((j) => `${j.name}.o`);
     const next = async (): Promise<void> => {
-      for (let n = jobs.pop(); n; n = jobs.pop()) {
-        const c = /\.c$/.test(n), s = /\.S$/.test(n);
-        const r = await runTool(join(t.bin, `${c || s ? "avr-gcc" : "avr-g++"}${EXE}`), ["-c", ...(s ? ["-x", "assembler-with-cpp"] : ["-w", "-flto"]), ...common(t, target), ...(c ? ["-std=gnu11", "-fno-fat-lto-objects"] : s ? [] : CXX), join(src, n), "-o", join(dir, `${n}.o`)], box);
-        if (r.code) throw new Error(`The Arduino core didn't build (${n}): ${r.err.slice(0, 300)}`);
+      for (let j = jobs.pop(); j; j = jobs.pop()) {
+        const c = /\.c$/.test(j.name), s = /\.S$/.test(j.name);
+        const r = await runTool(join(t.bin, `${kit.prefix}-${c || s ? "gcc" : "g++"}${EXE}`), ["-c", ...(s ? ["-x", "assembler-with-cpp"] : ["-w", ...kit.own]), ...kit.common, ...(c ? [...kit.c, ...kit.ownC] : s ? [] : kit.cxx), j.from, "-o", join(dir, `${j.name}.o`)], box);
+        if (r.code) throw new Error(`The Arduino core didn't build (${j.name}): ${r.err.slice(0, 300)}`);
       }
     };
     await Promise.all([next(), next()]);
-    const r = await runTool(join(t.bin, `avr-gcc-ar${EXE}`), ["rcs", "core.a", ...objects.sort()], box);
+    const r = await runTool(join(t.bin, `${kit.prefix}-gcc-ar${EXE}`), ["rcs", "core.a", ...objects.sort()], box);
     if (r.code) throw new Error(`The Arduino core didn't build: ${r.err.slice(0, 300)}`);
-    return join(dir, "core.a");
+    for (const o of objects) rmSync(join(dir, o), { force: true });
+    for (const args of kit.also) {
+      const m = await runTool(join(t.bin, `${kit.prefix}-g++${EXE}`), args, box);
+      if (m.code) throw new Error(`The Arduino core didn't build: ${m.err.slice(0, 300)}`);
+    }
+    return dir;
   })();
   cores.set(key, p);
   return p;
@@ -254,7 +300,7 @@ async function coreLibrary(t: Toolchain, target: ArduinoTarget): Promise<string>
 
 export interface Built { build: CodeBuild; hex?: string; elf?: Buffer }
 /** For the tests: `fence: false` leaves only the checks behind it, `stepMs` a shorter time for each program. */
-export interface BuildOptions { fence?: boolean; stepMs?: number; /** The board it is for; an Uno when nothing is said. */ target?: ArduinoTarget; /** Where to look for libraries, instead of this computer's places. */ libraries?: string[] }
+export interface BuildOptions { fence?: boolean; stepMs?: number; /** The board it is for; an Uno when nothing is said. */ target?: CodeTarget; /** Where to look for libraries, instead of this computer's places. */ libraries?: string[] }
 
 let building: Promise<unknown> = Promise.resolve();
 let waiting = 0;
@@ -274,7 +320,7 @@ const MISSING = /^(.*?):\d+:\d+: fatal error: ([^:\n]{1,200}): No such file or d
 
 async function buildOne(t: Toolchain, name: string, main: string, sources: Record<string, string>, sourceHash: string, o: BuildOptions): Promise<Built> {
   // realpath: the temporary folder may be a link (macOS), and the compiler's messages name files inside it.
-  const target = o.target ?? "uno";
+  const target = o.target ?? "uno", kit = target === "pico" ? picoKit(t) : avrKit(t, target);
   const work = mkdtempSync(join(realpathSync(tmpdir()), "zhinu-code-"));
   /** The libraries it uses, each copied to `libs/<n>-<folder's name>`. */
   const used: { library: Library; at: string; assembly: boolean }[] = [];
@@ -300,7 +346,7 @@ async function buildOne(t: Toolchain, name: string, main: string, sources: Recor
       }
     }
     if (!units.length) return refuse("There is nothing to compile");
-    writeFileSync(join(src, GUARD), GUARD_TEXT);
+    writeFileSync(join(src, GUARD), `${kit.before}${GUARD_TEXT}`);
     for (const f of readdirSync(src)) utimesSync(join(src, f), 1, 1);
 
     const real = (f: string) => {
@@ -323,7 +369,7 @@ async function buildOne(t: Toolchain, name: string, main: string, sources: Recor
     let installed: Library[] | undefined;
     /** Brings in the library that has a header; else says why there is none. `by`: the library that asks for it. */
     const bring = (header: string, by: Library | undefined): string | undefined => {
-      const { library, other } = libraryWith((installed ??= librariesIn(o.libraries ?? libraryPlaces(t))), header);
+      const { library, other } = libraryWith((installed ??= librariesIn(o.libraries ?? libraryPlaces(t))), header, kit.architecture);
       if (library && !used.some((x) => x.library.dir === library.dir)) {
         if (used.length >= LIBRARIES_MAX) return `The program needs more than ${LIBRARIES_MAX} libraries: it isn't built`;
         const to = `${used.length}-${basename(library.dir).replace(/[^\w.-]/g, "_")}`;
@@ -344,7 +390,7 @@ async function buildOne(t: Toolchain, name: string, main: string, sources: Recor
     };
 
     // The .elf goes with the cell to other people: no folder of this computer in it.
-    const nameless = [`-fdebug-prefix-map=${src}=.`, `-fdebug-prefix-map=${t.core}=arduino`, `-fdebug-prefix-map=${t.gcc}=avr-gcc`, `-fdebug-prefix-map=${toolchain[1]}=avr-gcc`];
+    const nameless = [`-fdebug-prefix-map=${src}=.`, `-fdebug-prefix-map=${t.core}=arduino`, `-fdebug-prefix-map=${t.gcc}=${kit.prefix}-gcc`, `-fdebug-prefix-map=${toolchain[1]}=${kit.prefix}-gcc`];
     const box: Tools = { cwd: src, reads: [t.core, t.gcc, libs], deadline: performance.now() + BUILD_MS, stepMs: o.stepMs ?? STEP_MS, ...(o.fence === undefined ? {} : { fence: o.fence }) };
     const problems: CodeProblem[] = [];
     const objects: string[] = [];
@@ -358,8 +404,8 @@ async function buildOne(t: Toolchain, name: string, main: string, sources: Recor
       // A program that doesn't compile isn't kept waiting for its libraries.
       if (library && problems.some((p) => p.severity === "error")) break;
       const c = /\.c$/i.test(u);
-      const gcc = join(t.bin, `${c ? "avr-gcc" : "avr-g++"}${EXE}`);
-      const flags = () => [...(library ? [] : ["-g", ...nameless]), "-Wall", "-fno-optimize-sibling-calls", "-fno-diagnostics-show-caret", ...common(t, target), ...used.map((x) => `-I${x.at}`), ...(c ? ["-std=gnu11"] : CXX)];
+      const gcc = join(t.bin, `${kit.prefix}-${c ? "gcc" : "g++"}${EXE}`);
+      const flags = () => [...(library ? [] : ["-g", ...nameless]), "-Wall", "-fno-optimize-sibling-calls", "-fno-diagnostics-show-caret", ...kit.common, ...used.map((x) => `-I${x.at}`), ...(c ? kit.c : kit.cxx)];
       // A library's are called by number: two may have a file of the same name.
       const out = library ? `.lib${i}` : u, text = `${out}.${c ? "i" : "ii"}`, deps = `${out}.d`;
       left = [text, deps, `${out}.s`];
@@ -374,7 +420,11 @@ async function buildOne(t: Toolchain, name: string, main: string, sources: Recor
         // First of all: which files did it open? If one isn't allowed, nothing the compiler said is shown.
         const all = new Set([...files, ...(existsSync(join(src, deps)) ? depsOf(readFileSync(join(src, deps), "utf8")) : [])]);
         if (![...all].every(known)) return outside();
-        if (asksIn(rest)) return outside();
+        if (asksIn(rest)) {
+          // Asked in a library's header that a program includes: that isn't the program's doing.
+          const by = library ?? used.find((x) => rest.split("\n").some((l) => l.startsWith(`${x.at}/`) && asksIn(l)))?.library;
+          return by ? refuse(`The library ${by.name} ${ASKS}`) : outside();
+        }
         if (rest.length > SAID_MAX) return refuse(`The compiler has too much to say about ${name}: it isn't built`, file);
         if (e.stopped) return failed([{ text: rest.trim().split("\n").pop()!, severity: "error" }]);
         if (!e.code) {
@@ -408,24 +458,26 @@ async function buildOne(t: Toolchain, name: string, main: string, sources: Recor
       if (statSync(join(src, `${out}.s`)).size > ASM_MAX) return refuse(`${name} is too much code for a build here`, file);
       const no = await refusedIn(readFileSync(join(src, `${out}.s`), "latin1"));
       if (no) return refuse(library ? `${name}: ${no}` : no, file);
-      const a = await runTool(join(t.bin, `avr-gcc${EXE}`), ["-c", MCU, "-x", "assembler", `${out}.s`, "-o", `${out}.o`], box);
+      const a = await runTool(join(t.bin, `${kit.prefix}-gcc${EXE}`), ["-c", ...kit.machine, "-x", "assembler", `${out}.s`, "-o", `${out}.o`], box);
       if (a.code) problems.push({ text: a.stopped ? a.err.trim().split("\n").pop()! : `The assembler refused ${library ? name : "the code"}: ${/Error: (.{0,200})/.exec(a.err)?.[1] ?? "it gave no reason"}`, severity: "error" });
       objects.push(`${out}.o`);
       clear(); // only the object is needed further
       if (!a.code && (size += statSync(join(src, `${out}.o`)).size) > OBJECTS_MAX) return refuse("The program is far too big for this board");
     }
     if (problems.some((p) => p.severity === "error")) return failed(problems);
-    const core = await coreLibrary(t, target);
-    const l = await runTool(join(t.bin, `avr-gcc${EXE}`), ["-Os", "-w", "-flto", "-fuse-linker-plugin", "-Wl,--gc-sections", MCU, "-o", "out.elf", ...objects, core, "-lm"], { ...box, reads: [...box.reads, core] });
+    const core = await coreLibrary(t, target, kit);
+    const l = await runTool(join(t.bin, `${kit.prefix}-${kit.hex ? "gcc" : "g++"}${EXE}`), kit.link(objects, core), { ...box, reads: [...box.reads, core], deadline: performance.now() + BUILD_MS });
     if (l.code) {
-      const p = readProblems(l.err, own, ours).map(({ text, severity }) => ({ text, severity }));
+      const p = readProblems(l.err, own, ours, kit.chip).map(({ text, severity }) => ({ text, severity }));
       const asm = used.filter((x) => x.assembly).map((x) => x.library.name);
       if (asm.length) p.push({ text: `${asm.join(", ")} has assembly files (.S), which aren't built here: that may be what is missing`, severity: "error" });
       return failed([...problems, ...(p.length ? p : [{ text: l.stopped ? l.err.trim().split("\n").pop()! : "The program doesn't link", severity: "error" as const }])]);
     }
+    const elf = `build/${name}.elf`;
+    if (!kit.hex) return { build: { ok: true, ...base(), elf, image: elf, problems }, elf: readFileSync(join(src, "out.elf")) };
     const h = await runTool(join(t.bin, `avr-objcopy${EXE}`), ["-O", "ihex", "-R", ".eeprom", "out.elf", "out.hex"], box);
     if (h.code) return failed([...problems, { text: "No .hex could be made from the program", severity: "error" }]);
-    return { build: { ok: true, ...base(), hex: `build/${name}.hex`, elf: `build/${name}.elf`, problems }, hex: readFileSync(join(src, "out.hex"), "latin1"), elf: readFileSync(join(src, "out.elf")) };
+    return { build: { ok: true, ...base(), hex: `build/${name}.hex`, elf, problems }, hex: readFileSync(join(src, "out.hex"), "latin1"), elf: readFileSync(join(src, "out.elf")) };
   } finally {
     rmSync(work, { recursive: true, force: true });
   }

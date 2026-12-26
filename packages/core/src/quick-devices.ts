@@ -10,6 +10,9 @@
  */
 import { defaultSignal, SENSED, type QuantityKind, quantityText, type SenseSpec, type Signal, signalAt, signalMoves } from "./sources.ts";
 import type { DeviceLook, LiveSense } from "./live-run.ts";
+import { LCD_1602 } from "./quick-lcd.ts";
+import { OLED_SSD1306 } from "./quick-oled.ts";
+import { LCD_1602_I2C, LCD_1602_I2C_3F } from "./quick-lcd-i2c.ts";
 
 /** A pin held at a voltage above another of its pins, by index in the model's `roles`. As good as without resistance: no sheet here gives one. */
 export interface Drive { pin: number; to: number; volts: number }
@@ -326,7 +329,7 @@ const DHT22: DeviceModel = {
 
 // ---------- Which part is which ----------
 
-export const DEVICES: readonly DeviceModel[] = [tmp(35), tmp(36), tmp(37), HC_SR04, DHT22];
+export const DEVICES: readonly DeviceModel[] = [tmp(35), tmp(36), tmp(37), HC_SR04, DHT22, LCD_1602_I2C_3F, LCD_1602_I2C, LCD_1602, OLED_SSD1306];
 export const deviceModel = (id: string): DeviceModel => DEVICES.find((x) => x.id === id)!;
 
 /** The model for a part, by its symbol's or value's name; the wired-up view goes by the same. */
@@ -335,7 +338,7 @@ export const deviceOf = (libId: string, value = ""): DeviceModel | undefined => 
 /** Its symbol's pin numbers by role; undefined when they can't be told. A role can be on several pins. */
 export function devicePins(m: DeviceModel, pins: readonly DevicePin[]): Record<string, string[]> | undefined {
   const plain = (s: string) => s.toUpperCase().replace(/[^A-Z0-9]/g, "");
-  const named = Object.fromEntries(m.roles.map((r) => [r.role, pins.filter((p) => r.names.test(plain(p.name))).map((p) => p.number)]));
+  const named = Object.fromEntries(m.roles.map((r) => [r.role, pins.filter((p) => r.names.test(plain(p.name)) || r.names.test(p.name)).map((p) => p.number)]));
   if (m.roles.every((r) => r.optional || named[r.role]!.length)) return named;
   const byNumber = m.byNumber?.[pins.length];
   // Only where the symbol says nothing about its pins; names that don't fit mean it is something else.

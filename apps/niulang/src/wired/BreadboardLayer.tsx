@@ -15,7 +15,7 @@
 import { type CSSProperties, type RefObject, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { KeyStrip, LiveSoundControls, registerCommands, setSituation, stopWord, WhoseRun } from "@qixi/workbench";
-import { type Anchor, placePoint, plainNet, wiredAnchors, WiredNets, wiredPicked, wiredWords } from "@zhinu/core";
+import { type Anchor, besideIt, placePoint, plainNet, wiredAnchors, WiredNets, wiredPicked, wiredWords } from "@zhinu/core";
 import type { CodeProgram, LiveDo, LiveServo, LiveState, WiringPart, WiringView } from "@zhinu/core";
 import { isNarrow } from "../pane-state.ts";
 import { RunRow, type Timeline } from "../run-row.tsx";
@@ -503,7 +503,7 @@ export function BreadboardLayer({ host, built, width, inside }: { host: RefObjec
   /** To the left of the assembly, 15 mm clear of it, its middle at the assembly's middle. */
   const beside = (): { at: [number, number, number]; turn: number; parts: Record<string, never> } => {
     const x = s.viewer.current?.sectionRange([1, 0, 0]) ?? [0, 0], y = s.viewer.current?.sectionRange([0, 1, 0]) ?? [0, 0];
-    const at = (view?.wiring.parts ?? []).flatMap((w) => { const p = view!.parts.find((q) => q.ref === w.ref); return p && p.kind !== "servo" ? Object.values(p.connect.points).map((q) => placePoint(w.at, w.turn, q.at)) : []; });
+    const at = (view?.wiring.parts ?? []).flatMap((w) => { const p = view!.parts.find((q) => q.ref === w.ref); return p && !besideIt(p) ? Object.values(p.connect.points).map((q) => placePoint(w.at, w.turn, q.at)) : []; });
     const right = Math.max(0, ...at.map((p) => p[0])), mid = at.length ? (Math.min(...at.map((p) => p[1])) + Math.max(...at.map((p) => p[1]))) / 2 : 0;
     return { at: [Math.round(x[0] - 15 - right), Math.round((y[0] + y[1]) / 2 - mid), 0], turn: 0, parts: {} };
   };

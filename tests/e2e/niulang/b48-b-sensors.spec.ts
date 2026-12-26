@@ -1,7 +1,8 @@
 /**
  * Sensors on the breadboard (batch 48 item 2, D0539, Niulang 0264, Qixi Q0071): the example Thermometer plays with its own
  * build; the TMP36 is clicked and its temperature moved, which the program reads and sends over serial; then its source is
- * a fixed value and a curve from a file, chosen in the same card, with the sensor and the program as they were.
+ * a fixed value and a curve from a file, chosen in the same card, with the sensor and the program as they were. Last, a heat simulation of a
+ * Niulang part (needs Gmsh and CalculiX; skipped without): the sensor reads what was found at a place on it.
  *
  * Run: cd tests/e2e && ZHINU_SAFE_MEM=4G ZHINU_E2E_SKIP_PREVIEW=1 NIULANG_E2E_PORT=6520 ../../scripts/safe-run.sh npx playwright test -c niulang/playwright.config.ts --workers=1 b48-b-sensors.spec.ts
  * Pictures with B48_SHOTS=<folder>.
@@ -94,7 +95,7 @@ test("a temperature is moved while the program runs, then fixed, then a curve; t
   await shot(page, "thermometer-curve");
   // A file that can't be read says why, and the one before stays.
   await page.getByLabel("Curve of the temperature at U1").setInputFiles({ name: "bad.csv", mimeType: "text/csv", buffer: Buffer.from("time (s),T (°F)\n0,70\n") });
-  await expect(page.getByRole("alert")).toContainText("°F");
+  await expect(page.getByTestId("viewer").getByRole("alert")).toContainText("°F");
   await expect(sense).toContainText("oven-run.csv");
   await stop();
   s.close();
@@ -110,5 +111,51 @@ test("a distance is moved in centimetres and the echo follows", async ({ page })
   await expect(page.getByTestId("sense-distance")).toContainText("123.4 cm");
   await expect.poll(async () => Math.abs(Number.parseFloat((await s.lines()).at(-1) ?? "") - 123.4 * (20_000 / 340 / 58)), { timeout: 30_000 }).toBeLessThan(1);
   await shot(page, "distance");
+  s.close();
+});
+
+test("a heat simulation's result at a place on a part is what the sensor reads", async ({ page }) => {
+  test.setTimeout(300_000);
+  const s = await open(page, "thermometer"), n = s.c as unknown as { call(m: string, p: unknown): Promise<any> };
+  const line = (id: string, from: number[], to: number[]) => ({ id, type: "line", from, to });
+  await n.call("niulang.feature.add", { item: "sink", itemTitle: "Heatsink", feature: { feature: "pad", length: 4, sketch: { title: "Bar", plane: { origin: [0, 0, 0], normal: [0, 0, 1], xDir: [1, 0, 0] }, elements: [line("a", [0, 0], [60, 0]), line("b", [60, 0], [60, 15]), line("c", [60, 15], [0, 15]), line("d", [0, 15], [0, 0])] } } });
+  await n.call("niulang.params.set", { item: "sink", material: "aluminium" });
+  await n.call("niulang.heat.set", { item: "sink", source: { faces: [0], watts: 3 } });
+  const set = await n.call("niulang.heat.set", { item: "sink", air: { h: 30, celsius: 25 } });
+  test.skip(!!set.missing, set.missing);
+  await page.getByTestId("breadboard-pane").getByRole("button", { name: /U1/ }).click();
+  const from = page.getByLabel("Where the temperature at U1 comes from"), sense = page.getByTestId("sense-temperature");
+  // Nothing was run yet: it says what to do.
+  await from.selectOption("result");
+  await expect(sense).toContainText("No part here has a heat simulation that was run");
+  await from.selectOption("slider");
+  await n.call("niulang.heat.run", { item: "sink" });
+  let heat: any;
+  await expect.poll(async () => { heat = await n.call("niulang.heat.get", { item: "sink" }); return heat.job?.state === "running" ? "running" : heat.result ? "done" : heat.job?.error; }, { timeout: 200_000, intervals: [1000] }).toBe("done");
+  const { hottest, coldest } = heat.result.passes.at(-1);
+
+  await from.selectOption("result");
+  await expect(page.getByLabel("Part whose heat U1 senses")).toContainText("Heatsink, hottest");
+  await expect(sense).toContainText("Its hottest place");
+  await page.getByRole("button", { name: "Use it" }).click();
+  await expect(sense).toContainText("the heat simulation of");
+  const play = async () => { await page.getByTestId("run-play").click(); await expect.poll(async () => (await s.state())?.status, { timeout: 60_000 }).toBe("playing"); };
+  const reads = (celsius: number) => expect.poll(async () => Math.abs(Number.parseFloat((await s.lines()).at(-1) ?? "") - celsius), { timeout: 30_000 }).toBeLessThan(0.6);
+  await play();
+  await reads(hottest.celsius);
+  await shot(page, "heat-source");
+  await page.getByRole("button", { name: "Stop" }).click();
+  await expect.poll(() => s.state()).toBeNull();
+  // Another place on the same part.
+  await page.getByLabel("Place on the part that U1 senses").fill(coldest.at.join(", "));
+  await page.getByRole("button", { name: "Use it" }).click();
+  await expect.poll(async () => (await s.c.call("sources.get", {})).quantities[0]?.source).toMatchObject({ kind: "result", cell: "sink", at: coldest.at });
+  await play();
+  await reads(coldest.celsius);
+  await page.getByRole("button", { name: "Stop" }).click();
+  await expect.poll(() => s.state()).toBeNull();
+  // The part gets more heat: the old answer isn't used for it.
+  await n.call("niulang.heat.set", { item: "sink", change: { id: heat.setup.sources[0].id, watts: 6 } });
+  await expect(s.c.call("live.start", { program: "thermometer" })).rejects.toThrow(/temperature at U1 has no value: the heat simulation of .* is out of date .* run it again/);
   s.close();
 });

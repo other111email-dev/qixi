@@ -14,10 +14,11 @@
  * the code is inside it with interrupts on, the time up to the chip's next event (a timer, serial, a look at a watched
  * pin) is skipped instead of executed; interrupts run as they would, and the last 75 µs run instruction by instruction.
  */
-import { avrInstruction, PinState } from "avr8js";
+import { avrInstruction, type AVRIOPort, PinState } from "avr8js";
 import { FIRMWARE_CLOCK_HZ, type FirmwareLayout, FW_VIH, FW_VIL, FW_VINT, type LiveInput, PIN_LIMIT_A, QuickCircuit, type QuickNetlist, type QuickState } from "@zhinu/core";
 import { type Circuit, FirmwareEmulator, LONGEST } from "../sim/firmware-emulator.ts";
 import { BREAK, type LiveChip, STATEMENT } from "./live-chip.ts";
+import { LiveTwi } from "./live-twi.ts";
 
 /** Clock cycles between looks at the circuit while the code watches a pin (10 µs). */
 const WATCH = 160;
@@ -115,6 +116,8 @@ export class LiveEmulator extends FirmwareEmulator implements LiveChip {
   /** What the code has done with each pin so far: "output", "pullup", "input" (read), "analog-in". */
   readonly seen = new Map<string, Set<string>>();
 
+  private readonly twi: LiveTwi | undefined;
+
   constructor(flash: Uint8Array, net: QuickNetlist) {
     const quick = new QuickCircuit(net);
     const wired = net.pins.flatMap((p, i) => (p.net === undefined ? [] : [i]));
@@ -131,6 +134,8 @@ export class LiveEmulator extends FirmwareEmulator implements LiveChip {
     this.wired = wired;
     this.keepNewest = true;
     this.lazyTimers();
+    this.twi = new LiveTwi(this.cpu, FIRMWARE_CLOCK_HZ, { moved: () => this.pinsOf("c"), sync: () => this.sync(), note: (t) => this.note(t) });
+    this.peripherals.push(this.twi, this.twi.registers);
   }
 
   get cycles(): number {
@@ -235,6 +240,11 @@ export class LiveEmulator extends FirmwareEmulator implements LiveChip {
       if (s === PinState.High || s === PinState.Low) this.mark(p.name, "output");
       else if (s === PinState.InputPullUp) this.mark(p.name, "pullup");
     }
+  }
+
+  /** While the I2C hardware is on, A4 and A5 are its. */
+  protected override stateOf(port: AVRIOPort, k: string, bit: number): PinState {
+    return (k === "c" ? this.twi?.pin(bit) : undefined) ?? super.stateOf(port, k, bit);
   }
 
   pinMode(i: number): "input" | "output" | "pullup" {

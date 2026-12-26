@@ -48,7 +48,8 @@ it("follows the cell from its breadboard to the case", { timeout: 120_000 }, asy
     await s.call("layout.start", { from: "schematic" });
     r = await now();
     expect(r).toMatchObject({ footprints: { state: "next" }, board: { state: "later" }, check: { says: "Not run since Qixi started" } });
-    expect(r["board"]!.says).toMatch(/^Not on the board: .*D1/);
+    expect(r["board"]!.says).toMatch(/^Not on the board: .*D1/); // placeholders without pads aren't the parts
+    expect(r["tracks"]!.state).toBe("later");
     await s.call("layout.drc.run", {});
     expect((await now())["check"]!.says).not.toMatch(/Not run|changed since/);
 

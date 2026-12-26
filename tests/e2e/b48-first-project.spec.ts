@@ -92,7 +92,10 @@ test("Make it real says what is done and what is next, and follows the cell", as
   const c = await connectSession(RPC, ben, WebSocket as never);
   await c.call("examples.add", { id: "blink" });
   await c.call("cell.open", { id: CELL });
-  await c.call("wiring.write", { wiring: null }).catch(() => undefined);
+  // The guide's test above kept a breadboard in this same cell: taken away, which needs the hash it was read at.
+  const { hash } = await c.call("wiring.get", {});
+  await c.call("wiring.write", { wiring: null, ...(hash ? { baseHash: hash } : {}) });
+  expect((await c.call("wiring.get", {})).kept).toBeFalsy();
   await page.goto(`/?design=${CELL}`);
   await expect(page.locator(".conn-live")).toBeVisible();
   await expect(page.locator(`.app[data-design="${CELL}"]`)).toBeVisible({ timeout: 15_000 });

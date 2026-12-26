@@ -16,7 +16,6 @@ test("load a built program for a Pico, and run it: the button lights the LED (D0
   await expect(page.locator(".conn-live")).toBeVisible();
   await page.evaluate(() => window.dispatchEvent(new CustomEvent("zhinu-code", { detail: { v: 1 } })));
   const w = page.locator(".code-win");
-  await expect(w.getByText("Qixi can't build for a Raspberry Pi Pico yet.")).toBeVisible();
   const [chooser] = await Promise.all([page.waitForEvent("filechooser"), w.getByRole("button", { name: "Load a built program" }).click()]);
   await chooser.setFiles(UF2);
   await expect(w.getByRole("heading", { name: "knob" })).toBeVisible({ timeout: 30_000 });

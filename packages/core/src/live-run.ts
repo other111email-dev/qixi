@@ -7,7 +7,8 @@
  */
 import type { BoardId } from "./boards.ts";
 import type { Actor } from "./provenance.ts";
-import type { QuantityKind, SenseSource, SourcesView } from "./sources.ts";
+import type { LiveDisplay } from "./quick-lcd.ts";
+import type { QuantityKind, ResultPlace, SenseSource, SourcesView } from "./sources.ts";
 import type { TextFile } from "./text-edit.ts";
 import type { ArmEvent, LiveArm, LiveAssembly, ServoArm, ServoArmView } from "./servo-load.ts";
 
@@ -151,6 +152,8 @@ export interface LiveSense {
   set?: true;
 }
 export interface DeviceLook {
+  /** What a display shows (quick-lcd.ts). */
+  display?: LiveDisplay;
   senses?: LiveSense[];
   /** What it gives on its pins, in a few words. */
   does?: string;
@@ -283,6 +286,8 @@ export interface CodeMethods {
   "live.state": { params: Record<string, never>; result: { state: LiveState | null } };
   /** What the open cell's sensors sense, and where each value comes from (Q0071). */
   "sources.get": { params: Record<string, never>; result: SourcesView };
+  /** Simulations of this knowledge base that have a result a sensor can take (`source: {kind: "result"}`). */
+  "sources.results": { params: Record<string, never>; result: { places: ResultPlace[]; /** Why there can be none. */ why?: string } };
   /** Give a sensor (`ref`; `quantity` where it senses several) a source, or with `same` the quantity another sensor has; null takes it away again: a slider of its own. `csv`: a curve's text, kept beside it under `source.file`. A run takes it at its next start. */
   "sources.set": { params: { ref: string; quantity?: QuantityKind; source?: SenseSource | null; title?: string; /** Another sensor's ref: both sense one thing. */ same?: string; csv?: string }; result: SourcesView };
   /** `run`: refused when that one has ended; without it, of the run one sees. Kept waveforms from `from` to `to`, thinned to about `points` (min and max kept, so a short pulse still shows). */

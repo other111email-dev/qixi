@@ -3,8 +3,11 @@
  * surface nearest to the place, from the last run of `heat.*` (Niulang 0261). That simulation is of the steady end, so it
  * is one value; a run over time would give more points and nothing else would change.
  */
-import { celsiusWords, type HeatField, type HeatView } from "@niulang/core";
-import type { ResultAt } from "@zhinu/server";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { celsiusWords, cellFilePath, HEAT_FILE, type HeatField, type HeatView } from "@niulang/core";
+import type { ResultPlace } from "@zhinu/core";
+import type { ResultAt, ResultPlaces } from "@zhinu/server";
 
 type P = [number, number, number];
 /** The nearest point of a triangle to `p` (Ericson, Real-Time Collision Detection, 5.1.5), as its three weights. */
@@ -56,4 +59,29 @@ export const heatAt = (call: (method: "heat.get" | "heat.field", p: { item: stri
   if (!Number.isFinite(celsius)) throw new Error(`the heat simulation of ${v.bodyTitle} has no surface`);
   const near = off > 0.05 ? `, ${off.toFixed(1)} mm from the place given` : "";
   return { t: [0], y: [celsius], words: `the heat simulation of ${v.bodyTitle}, ${celsiusWords(celsius)} on its surface at (${at.map((x) => Number(x.toFixed(1))).join(", ")}) mm${near}; steady, so it doesn't change while this runs` };
+};
+
+/** The bodies a cell's folder has a heat setup for. */
+export const heatSetups = (root: string) => (dir: string): string[] => {
+  try {
+    return Object.values(JSON.parse(readFileSync(join(root, cellFilePath(dir, HEAT_FILE)), "utf8")) as Record<string, { body?: string }>).flatMap((x) => (typeof x?.body === "string" ? [x.body] : []));
+  } catch {
+    return []; // none, or not readable
+  }
+};
+
+type Call = (method: "items.list" | "heat.get", p: object) => Promise<unknown>;
+/** Every body of the knowledge base whose heat has been run, with its hottest place. `setups`: the bodies a cell has a heat setup for, read from its folder, so that only those are looked at. */
+export const heatPlaces = (call: Call, setups: (dir: string) => string[]): ResultPlaces => async () => {
+  const out: ResultPlace[] = [];
+  for (const it of (await call("items.list", {})) as { id: string; title: string; dir: string }[]) {
+    const bodies = setups(it.dir);
+    for (const body of bodies) {
+      // A body that is gone, or whose cell can't be read: not a place to offer.
+      const v = (await call("heat.get", { item: it.id, body }).catch(() => undefined)) as HeatView | undefined;
+      const hot = v?.result?.passes.at(-1)?.hottest;
+      if (v && hot) out.push({ of: "heat", cell: it.id, body: v.body, title: bodies.length > 1 ? `${it.title}: ${v.bodyTitle}` : it.title, at: [...hot.at], value: hot.celsius, ...(v.stale ? { stale: v.stale } : {}) });
+    }
+  }
+  return out;
 };
