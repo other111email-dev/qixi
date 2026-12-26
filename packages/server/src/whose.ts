@@ -1,5 +1,5 @@
 /**
- * Whose a project or an example's copy is, on a Qixi where people sign in (Q-a2): so that new things start as a person's
+ * Whose a project or an example's copy is, on a Qixi where people sign in (Q0074): so that new things start as a person's
  * own there. It decides defaults and what is said beside a name; nothing is hidden or locked by it. It goes by names, so it must
  * never decide what someone may do: that is access/ (a new person under a removed one's name counts as the same here).
  */

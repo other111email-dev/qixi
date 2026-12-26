@@ -29,7 +29,7 @@ export function AddCell() {
   const ask = z.newDesignAsk || {};
   const client = z.src.client;
   const live = !!client;
-  /** Where people sign in (Q-a2): the window in front may show another's work, so what one makes opens. */
+  /** Where people sign in (Q0074): the window in front may show another's work, so what one makes opens. */
   const shared = amongOthers(client?.hello.access);
   const [way, setWay] = useState<Way>(ask.way ?? (live ? "new" : "kicad"));
   const [name, setName] = useState(ask.name ?? "");

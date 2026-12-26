@@ -226,7 +226,7 @@ function useCellSearch(p: SearchModelProps, q: string) {
       const usedAt = used.get(d.id);
       const group = inWs.has(d.id) ? "workspace" : usedAt ? "recent" : "all";
       const nm = cellName(d);
-      // Another person's copy of an example says whose it is (Q-a2).
+      // Another person's copy of an example says whose it is (Q0074).
       const whose = d.by && d.by !== me ? `${d.by}'s` : undefined;
       out.push({ key: `cell:${d.id}`, kind: "cell", cell: d.id, label: nm.name, hint: `${whose ? `${whose} · ` : ""}${nm.title ?? "Cell"} · ${d.root ?? d.id}`, words: [d.id.split("/").pop() ?? d.id, d.id, ...(nm.title ? [nm.title] : [])], group, ...(d.id === p.cell ? { note: "this window" } : whose ? { note: whose } : group === "all" ? { note: d.id } : usedAt ? { note: agoWords(new Date(usedAt).toISOString()) } : {}), ...(usedAt ? { at: usedAt } : {}) });
     }

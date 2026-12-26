@@ -1,4 +1,4 @@
-/** A Qixi server's agents with no window (Claude Code through the bridge), viewers, people removed (Q-a2); and one's own computer, as before. */
+/** A Qixi server's agents with no window (Claude Code through the bridge), viewers, people removed (Q0074); and one's own computer, as before. */
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import type { Server } from "node:http";
 import type { AddressInfo } from "node:net";

@@ -29,7 +29,7 @@ export interface DesignEntry {
   root?: string;
   /** Where it lives (cells.list, absolute): matched with Niulang's cells to open a view there (Q0029). */
   folders?: string[];
-  /** An example's copy, where people sign in: who added it (cells.list, Q-a2). */
+  /** An example's copy, where people sign in: who added it (cells.list, Q0074). */
   by?: string;
 }
 
@@ -187,7 +187,7 @@ export function useDesignSource(initialId: string, opts: SourceOptions = {}): De
         }
         // A page whose URL names no design opens the one opened last in the session (each window has its own, D0189).
         let recent = conn.hello.designId ?? conn.hello.recentDesignId;
-        // Where people sign in (Q-a2): the one this person opened last themselves, else the start, never another's work.
+        // Where people sign in (Q0074): the one this person opened last themselves, else the start, never another's work.
         if (!first && !scoped && amongOthers(conn.hello.access)) {
           if (!recent) {
             const mine = await conn.call("prefs.get", {}).then((p) => p.recent?.zhinu ?? [], () => []);

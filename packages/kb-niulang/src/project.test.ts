@@ -1,4 +1,4 @@
-/** A new part's project names the person an agent made it for (Q-a2). */
+/** A new part's project names the person an agent made it for (Q0074). */
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";

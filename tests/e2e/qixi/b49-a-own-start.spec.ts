@@ -1,5 +1,5 @@
 /**
- * The first visit to somebody's Qixi (batch 49, Q-a2): a server of its own with sign-in, an empty knowledge base and no
+ * The first visit to somebody's Qixi (batch 49, Q0074): a server of its own with sign-in, an empty knowledge base and no
  * KiCad libraries. Mei adds an example; Ann starts on nobody's cell, finds the example, gets a copy of her own, makes a
  * cell that opens and isn't in Mei's project, and places a resistor with A. Pictures with M49_SHOTS=<folder>.
  */

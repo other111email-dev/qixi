@@ -7,7 +7,7 @@
  *
  * The program is fixtures/firmware/servo-tone, committed built, so this runs without the Arduino tools and Servo library.
  * Run: cd tests/e2e && ZHINU_SAFE_MEM=4G NIULANG_E2E_PORT=6320 ../../scripts/safe-run.sh npx playwright test -c niulang/playwright.config.ts --workers=1 b47-a-layout-breadboard.spec.ts
- * Pictures (light and dark) with B47_SHOTS=<folder>.
+ * Pictures (light and dark) with B47_SHOTS=<folder>. B47_SLOW=6 runs the first test with the page's CPU six times slower.
  */
 import { type ChildProcess, spawn } from "node:child_process";
 import { closeSync, copyFileSync, mkdirSync, mkdtempSync, openSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
@@ -69,6 +69,7 @@ test("Zhinü's layout window shows the breadboard, probes both ways with the sch
 
   // ---------- Opened in the layout window ----------
   const openLayout = async () => { await page.reload(); await expect(page.locator(".schematic canvas.viewer").first()).toHaveAttribute("data-view", /scale/, { timeout: 60_000 }); await page.locator('button.icon[aria-label="Layout"]').click(); const search = page.getByRole("combobox", { name: "Open a cell's layout in this window" }); await expect(search).toBeFocused(); await search.pressSequentially("Knob arm"); await expect(page.locator(`[role="listbox"] [data-value="${designId}"]`).first()).toBeVisible(); await page.keyboard.press("Enter"); };
+  if (process.env.B47_SLOW) await (await page.context().newCDPSession(page)).send("Emulation.setCPUThrottlingRate", { rate: Number(process.env.B47_SLOW) });
   await page.goto(`${URL_}/?design=${encodeURIComponent(designId)}`);
   await expect(page.locator(".conn-live")).toBeVisible({ timeout: 60_000 });
   await expect(page.locator(".schematic canvas.viewer").first()).toHaveAttribute("data-view", /scale/, { timeout: 30_000 });
@@ -92,6 +93,9 @@ test("Zhinü's layout window shows the breadboard, probes both ways with the sch
   await expect(says).toContainText(`${placed.instances.length} mechanical`, { timeout: 60_000 });
   expect(placed.instances.map((i) => i.alias).join(" ")).toMatch(/Stand|Arm|Servo/);
   const asDesigned = async () => { const now = await poses(placed.instances.map((i) => i.id)); for (const i of placed.instances) for (const k of ["translate", "rotate"] as const) i.transform[k].forEach((x, n) => expect(now[i.id]![k][n]).toBeCloseTo(x, 4)); };
+  // The mechanical parts stand before the breadboard is laid out ("Laying the parts out…"), and only then are the real
+  // shapes read: without the first line, a busy computer was looked at in between (batch 49).
+  await expect.poll(() => page.evaluate(() => !!(window as unknown as W).__zhinuBreadboard.scene.screenOf("RV1")), { timeout: 60_000 }).toBe(true);
   await expect(page.locator(".breadboard-says")).not.toContainText("Making the real", { timeout: 60_000 });
   await asDesigned();
   await shots(page, "layout-assembly");

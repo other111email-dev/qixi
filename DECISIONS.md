@@ -106,7 +106,7 @@ A few records about the project's own working setup are left out, so the numberi
 
 ### Qixi (the whole suite)
 
-Cited in code as Q0001. 70 records.
+Cited in code as Q0001. 76 records.
 
 - **Q0001** Qixi decision records: decisions about the whole suite go in docs/decisions/ with Q ids — accepted
 - **Q0002** 3D views orbit without a stop (one shared rotator in @qixi/workbench); a find pill's marker shows in every view at a size you can see — proposed
@@ -178,10 +178,16 @@ Cited in code as Q0001. 70 records.
 - **Q0069** Zhinü's layout window shows the breadboard for looking and probing; arranging it stays in Niulang — proposed
 - **Q0071** What a sensor senses has a source of its own: every kind of source becomes one value over time before a run starts — proposed
 - **Q0072** Assembly is the view; a breadboard is part of it and no view of its own — proposed
+- **Q0073** The 3D view of an assembly is one package both apps draw with; Zhinü shows the whole assembly and changes nothing in it — proposed
+- **Q0074** Where people sign in, new things start as a person's own: first page, examples, a new cell's project; nothing is hidden or locked — proposed
+- **Q0075** The circuit warms its own sensor: the simulation gives a small thermal network, and the live run steps it — proposed
+- **Q0076** A cell drawn from a KiCad file counts as having its schematic — proposed
+- **Q0077** An example has a number, and an older copy says so once — proposed
+- **Q0078** A knowledge base is the unit of trust, and a server can hold many — proposed
 
 ### Zhinü (schematic editor)
 
-Cited in code as D0001 (or Zhinü D0001). 481 records.
+Cited in code as D0001 (or Zhinü D0001). 482 records.
 
 - **D0001** Record design decisions in the repo — accepted
 - **D0002** Build our own schematic editor; use KiCad for PCB layout — accepted
@@ -664,10 +670,11 @@ Cited in code as D0001 (or Zhinü D0001). 481 records.
 - **D0540** Arduino libraries from the person's folders, guided first projects, and Make it real — proposed
 - **D0541** A cell's layout is placed in the layout above as one block, a copy that whatever reads copper takes apart — proposed
 - **D0542** Displays in the live run are simulated at their pins, and what they show is in the run's state — proposed
+- **D0543** Cells' layouts to any depth and on the other side of the board, taken apart from the inside out — proposed
 
 ### Niulang (mechanical CAD)
 
-Cited in code as Niulang 0001 or Niulang D0001; listed here as N0001. 231 records.
+Cited in code as Niulang 0001 or Niulang D0001; listed here as N0001. 233 records.
 
 - **N0001** Build Niulang the same way as Zhinü, with the same documentation and rules — proposed
 - **N0002** Niulang is a separate project and a client of Zhinü's knowledge base engine — proposed
@@ -900,3 +907,5 @@ Cited in code as Niulang 0001 or Niulang D0001; listed here as N0001. 231 record
 - **N0263** The breadboard stands in its cell's assembly as one piece, the servo is one and the same part, and holes and pins can be picked — proposed
 - **N0264** A sensor on the breadboard is worked in its card: what it senses, and where that comes from — proposed
 - **N0265** A display on the breadboard shows its real contents on its glass — proposed
+- **N0266** A walkthrough builds the assembly up: parts lie beside it until their step, then go in; an order that can't be built is named, and an agent's is refused — proposed
+- **N0267** How a part warms up: CalculiX over time with 1 W from each source, and a small network fitted to it — proposed

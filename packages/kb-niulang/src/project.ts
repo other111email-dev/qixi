@@ -18,6 +18,6 @@ export function newItemDir(root: string, d: NiulangData, id: string, opts: { pro
     const of = new Set(opts.parts.map((p) => { const it = d.items.get(p); return it ? projectOfItemDir(it.dir) : undefined; }));
     if (of.size === 1) project = [...of][0];
   }
-  const person = whose(); // an agent's call is its person's: the project is theirs (Q-a2)
+  const person = whose(); // an agent's call is its person's: the project is theirs (Q0074)
   return newItemPath(root, id, { ...(project ? { project } : {}), ...(opts.title ? { title: opts.title } : {}), ...(opts.by ? { by: opts.by } : {}), ...(person && person !== opts.by ? { onBehalfOf: person } : {}) });
 }

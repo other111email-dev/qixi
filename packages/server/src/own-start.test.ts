@@ -1,4 +1,4 @@
-/** On a Qixi where people sign in, new things start as a person's own (Q-a2); on one's own computer nothing differs. */
+/** On a Qixi where people sign in, new things start as a person's own (Q0074); on one's own computer nothing differs. */
 import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import type { Server } from "node:http";
 import type { AddressInfo } from "node:net";

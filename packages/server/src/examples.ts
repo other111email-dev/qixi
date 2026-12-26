@@ -276,7 +276,7 @@ const partUuid = (p: Project, ref: string) => {
 export interface AddHost {
   kb: string | undefined;
   actor: HumanActor | AgentActor;
-  /** Where people sign in (Q-a2): each has a copy of their own, beside the others'. */
+  /** Where people sign in (Q0074): each has a copy of their own, beside the others'. */
   asker?: Asker;
   /** Make a cell from a schematic (session.ts createDesign, not opened); its id and views/schematic folder. */
   make(name: string, project: Project, ref: string, build: (e: Engine) => void): Promise<{ designId: string; dir: string }>;

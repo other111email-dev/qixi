@@ -66,7 +66,7 @@ export function AddCellBody() {
       setName(asked.name);
       setWay(asked.way);
       setKind("part"); setError(undefined); setFile(undefined); setUnit(undefined);
-      // Where people sign in (Q-a2), not into another person's project unasked.
+      // Where people sign in (Q0074), not into another person's project unasked.
       if (amongOthers(s.client.hello.access)) {
         setProject("");
         void s.client.call("projects.list", {}).then((l) => l.some((p) => p.folder === openProject && !p.others) && setProject((now) => now || openProject), () => undefined);

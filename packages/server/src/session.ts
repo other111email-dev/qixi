@@ -898,7 +898,7 @@ export class Session {
    * The design a connection is on: its own, or its window's (D0189), else the design opened last in the
    * session. A connection that hasn't opened one never sees nothing while a design is open (an agent's
    * bridge reconnecting, a viewer joining an agent that opened one with no window around). Where people sign in, a
-   * person's window that has opened none is on none: not in the work of whoever opened one last (Q-a2).
+   * person's window that has opened none is on none: not in the work of whoever opened one last (Q0074).
    */
   private designIdOf(c: Client): string | undefined {
     if (c.designId) return c.designId;
@@ -914,11 +914,11 @@ export class Session {
   /** Who opened the last cell (`recent`), when they signed in with a device of theirs. */
   private recentOf?: string | undefined;
 
-  /** The cell each person had last, where people sign in (Q-a2): their agent works there when they have no window open. */
+  /** The cell each person had last, where people sign in (Q0074): their agent works there when they have no window open. */
   private lastOf = new Map<string, string>();
 
   /**
-   * The person this connection is or works for, where people sign in (Q-a2); undefined on one's own computer. An agent is
+   * The person this connection is or works for, where people sign in (Q0074); undefined on one's own computer. An agent is
    * as the window it follows; with none (Claude Code through the bridge), a Qixi server is always among others, and any
    * other Qixi with sign-in is once somebody else, signed in with a device of theirs, opened the last cell.
    */
@@ -2290,7 +2290,7 @@ export class Session {
     const ws = this.workspace!;
     const there = designDir(ws, d.id);
     if (there) return there;
-    // Whose project it is (Q-a2): whoever asks; for a save, whoever changed the cell last.
+    // Whose project it is (Q0074): whoever asks; for a save, whoever changed the cell last.
     const asks = this.context.getStore(), actor = asks && "actor" in asks ? asks.actor : (this.opened.get(d.id)?.engine.log.findLast((t) => t.kind !== "import")?.actor as Actor | undefined);
     return makeSourceFolder(ws, d.id, d.root.replace(/\.kicad_sch$/, "").split("/").pop()!, join(d.dir, d.root), actor && madeBy(actor));
   }
