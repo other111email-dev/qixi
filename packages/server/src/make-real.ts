@@ -1,4 +1,5 @@
 /** What "Make it real" (D0540, core make-real.ts) is judged by, read from the open cell's files. Writes nothing. */
+import { createHash } from "node:crypto";
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { instanceBox, type Layout, lvsPcb, outlineBox, routeItems, topCell, unroutedNets } from "@zhinu/board";
@@ -52,8 +53,9 @@ type Nets = Parameters<typeof lvsPcb>[1];
 /** The last comparisons: seconds on a big board, and asked after every edit. */
 const kept = new Map<string, { of: string; found: ReturnType<typeof lvsPcb>["findings"] }>();
 function compared(id: string, db: Layout, files: string[], nets: Nets) {
-  // The files' times, and what was read besides them (a footprint that came from a library since).
-  const of = JSON.stringify([files.map((f) => [f, time(f)]), db.cells.map((c) => [c.name, c.shapes.length, c.pads]), nets]);
+  // The files' times, and what was read besides them: a footprint that came from a library since, and the pours' fills
+  // (derived/fills.json), which a refill changes while layout.jsonl stays as it is.
+  const of = createHash("sha1").update(JSON.stringify([files.map((f) => [f, time(f)]), db.cells.map((c) => [c.name, c.shapes.length, c.pads, c.zones?.map((z) => z.fills)]), nets])).digest("hex");
   const had = kept.get(id);
   if (had?.of === of && files.length && files.every((f) => time(f))) return had.found;
   const found = lvsPcb(db, nets).findings;
@@ -89,7 +91,7 @@ export async function realFacts(o: { env: DrcEnv; kb?: string; wiring?: WiringVi
       } catch {
         waived = new Set(); // a file this Qixi can't read: Check says so
       }
-      const found = compared(env.designId, at.db, at.files, env.netlist.nets).filter((f) => !waived.has(f.id)), names = (check: string) => found.filter((f) => f.check === check).map((f) => f.id.slice(f.id.indexOf(":") + 1));
+      const found = compared(env.designId, at.db, at.files, env.netlist.nets).filter((f) => !waived.has(f.id)), names = (check: string) => [...new Set(found.filter((f) => f.check === check).map((f) => f.id.slice(f.id.indexOf(":") + 1)))]; // nets joined in two places are said once
       facts.layout.unrouted = names("lvs_open");
       facts.layout.shorts = names("lvs_short").map((x) => x.replaceAll("|", " and "));
     }

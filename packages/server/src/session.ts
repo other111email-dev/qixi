@@ -759,7 +759,7 @@ export class Session {
     cells: () => this.otherCells(),
   });
   /** Schematics of cells that aren't open, for the parts that are cells (D0541), by what their folder held. */
-  private cellProjects = new Map<string, { stamp: string; project?: Project }>();
+  private cellProjects = new Map<string, { stamp: string; project?: Project; why?: string }>();
   /** The knowledge base's cells as the layout editor asks for them (layout-blocks.ts). */
   private otherCells(): OtherCells {
     const kb = this.workspace;
@@ -788,9 +788,16 @@ export class Session {
           const stamp = folderStamp(w.dir);
           let k = this.cellProjects.get(w.id);
           if (k?.stamp !== stamp) {
-            const saved = readProjectDir(w.dir);
-            this.cellProjects.set(w.id, (k = { stamp, ...(saved ? { project: loadProject(saved).project } : {}) }));
+            // A damaged schematic is that cell's trouble: said for its part, and nothing else here stops.
+            try {
+              const saved = readProjectDir(w.dir);
+              k = { stamp, ...(saved ? { project: loadProject(saved).project } : {}) };
+            } catch (e) {
+              k = { stamp, why: `${w.name}'s schematic can't be read (${(e as Error).message})` };
+            }
+            this.cellProjects.set(w.id, k);
           }
+          if (k!.why) return k!.why;
           project = k!.project;
         }
         return { id: w.id, name: w.name, dir: w.dir, ...(project ? { project } : {}) };

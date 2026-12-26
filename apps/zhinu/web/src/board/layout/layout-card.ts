@@ -33,6 +33,8 @@ export interface CardModel {
   net?: string;
   /** The part (one picked part, or a pad's). */
   part?: string;
+  /** That part is a cell's layout placed as a block (D0541). */
+  block?: boolean;
   zone?: number;
   /** A kept measurement's id (e11, D0495). */
   measurement?: string;
@@ -181,6 +183,7 @@ export function layoutCard(db: Layout, pick: LayoutPick, u: Units = { name: "mm"
         [cell?.pads ? plural(cell.pads.length, "pad") : "", b ? `${num(b.x1 - b.x0, u)} × ${num(b.y1 - b.y0, u)} ${u.name}` : "", i.locked ? "locked" : ""].filter(Boolean).join(" · "),
       ].filter(Boolean),
       part: i.name,
+      ...(i.block ? { block: true } : {}),
     };
   }
 

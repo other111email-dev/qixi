@@ -277,11 +277,12 @@ export class LayoutEditor {
     return cellLayoutsText(this.cellParts());
   }
 
-  /** Copies of cells' layouts nothing places any more (after an update, or a deleted block), and the footprints only they used. */
+  /** Copies of cells' layouts nothing places any more (after an update, or a deleted block), and the footprints only they used; not one a pending proposal places. */
   private unusedCopies(after: Layout): PlaceOp[] {
     const out: PlaceOp[] = [];
+    const asked = (this.state()?.proposals ?? []).filter((q) => q.opsStatus === "pending").flatMap((q) => q.ops ?? []).flatMap((o) => (o.op === "command" && "instance" in o.command ? [(o.command.instance as Instance).cell] : []));
     for (let cells = after.cells; ; ) {
-      const used = new Set(cells.flatMap((c) => c.instances.map((i) => i.cell)));
+      const used = new Set([...asked, ...cells.flatMap((c) => c.instances.map((i) => i.cell))]);
       const gone = cells.filter((c) => c.name !== after.top && BLOCK_CELL.test(c.name) && !used.has(c.name));
       if (!gone.length) return out;
       out.push(...gone.map((c): PlaceOp => ({ op: "command", command: { op: "remove_cell", name: c.name } })));
@@ -508,7 +509,7 @@ export class LayoutEditor {
     const schParts = project ? sketchParts(project) : [];
     const byRef = new Map(schParts.map((p) => [p.ref, p]));
     const other = this.host.cells?.(), cellRefs = new Map(project && other ? cellParts(project, other).map((c) => [c.part, c]) : []);
-    const refs = new Set([...pinNet.keys()].map((k) => k.slice(0, k.lastIndexOf("."))));
+    const refs = new Set(this.host.netlist().nets.flatMap((n) => n.nodes.map((x) => x.ref)));
     const db = s.db;
     const top = topCell(db);
     const ops: PlaceOp[] = [];
@@ -640,8 +641,17 @@ export class LayoutEditor {
         }
         continue;
       }
-      if (!ref.cell) continue;
-      const n = blockNets(ref, new Set(cellNets(cellOf(b.cell)!)), this.host.netlist());
+      if (!ref.cell) {
+        warn.push(`${b.name} (${b.block!.name}'s layout) kept as it is: ${ref.why}.`);
+        continue;
+      }
+      let n: ReturnType<typeof blockNets>;
+      try {
+        n = blockNets(ref, new Set(cellNets(cellOf(b.cell)!)), this.host.netlist());
+      } catch (e) {
+        warn.push(`${b.name} (${b.block!.name}'s layout) kept as it is: ${(e as Error).message}.`);
+        continue;
+      }
       if (sameNets(n, b.block!)) continue;
       ops.push({ op: "command", command: { op: "set_instance", cell: top.name, name: b.name, instance: { ...b, block: { ...b.block!, pins: n.pins, nets: n.nets } } } });
       for (const k of new Set([...Object.keys(n.nets), ...Object.keys(b.block!.nets)])) if (n.nets[k] !== b.block!.nets[k]) netLines.push(`${b.name} (${b.block!.name}) ${k}: ${b.block!.nets[k] ?? "its own net"} → ${n.nets[k] ?? "its own net"}`);

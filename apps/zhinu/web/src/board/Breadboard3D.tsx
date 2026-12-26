@@ -14,7 +14,7 @@ import { type CSSProperties, type Ref, useCallback, useEffect, useImperativeHand
 import * as THREE from "three";
 import { useLive } from "../code/use-live.ts";
 import type { ViewHandle } from "./Board2D.tsx";
-import { createScene } from "./scene3d.ts";
+import { createScene, webglAvailable } from "./scene3d.ts";
 
 const NOTHING: WiringView = { wiring: { schemaVersion: 2, parts: [], wires: [] }, kept: false, parts: [], notes: [] };
 const volts = (v: number) => `${Math.abs(v) < 0.005 ? "0.00" : v.toFixed(2)} V`;
@@ -49,7 +49,15 @@ function stageOf(canvas: HTMLCanvasElement): { stage: Stage; t: ReturnType<typeo
   return { stage, t };
 }
 
-export function Breadboard3D({ client, cell, background, ref }: { client: SessionClient; cell: string; background: string; ref?: Ref<ViewHandle> }) {
+type Props = { client: SessionClient; cell: string; background: string; ref?: Ref<ViewHandle> };
+
+/** Without WebGL it says so: a scene that can't start would take the whole page with it. */
+export function Breadboard3D(p: Props) {
+  const [gl] = useState(webglAvailable);
+  return gl ? <Drawn {...p} /> : <div className="muted libview-empty" data-state="nogl">The breadboard is drawn in 3D, which needs WebGL, and that is off in this browser. The schematic still shows the circuit.</div>;
+}
+
+function Drawn({ client, cell, background, ref }: Props) {
   const host = useRef<HTMLDivElement>(null), canvas = useRef<HTMLCanvasElement>(null);
   const scene = useRef<{ w: WiredScene; t: ReturnType<typeof createScene> }>(undefined);
   const [view, setView] = useState<WiringView>();

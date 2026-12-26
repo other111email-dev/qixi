@@ -103,6 +103,17 @@ it("the checks, the schematic comparison and the fab files have what is inside",
   expect(gerber).toContain("+5V");
 });
 
+it("a cell whose schematic can't be read stops nothing but itself", { timeout: 60_000 }, async () => {
+  const dir = join(ws, "projects/usb-led/usb-led"), f = join(dir, readdirSync(dir, { recursive: true, encoding: "utf8" }).find((x) => x.endsWith("schematic.jsonl"))!);
+  const text = readFileSync(f, "utf8");
+  writeFileSync(f, text.slice(0, Math.floor(text.length * 0.6)));
+  expect((await state()).cells![0]).toMatchObject({ part: "A1", state: "unknown", why: expect.stringMatching(/usb-led's schematic can't be read \(.*schematic\.jsonl/) });
+  expect((await s.call("layout.syncNets", {})).text).toMatch(/A1 .*kept as it is: usb-led's schematic can't be read/);
+  await expect(s.call("layout.updateCells", {})).rejects.toThrow(/No layout updated. A1: .*can't be read/);
+  writeFileSync(f, text);
+  expect((await state()).cells![0]!.state).toBe("current");
+});
+
 it("says when the original has changed, and Update takes its new state in place", { timeout: 60_000 }, async () => {
   const was = (await a1())!;
   await s.call("cell.open", { id: led });
@@ -143,6 +154,22 @@ it("a changed net on its pins is out of date until the board is updated from the
   const r = await s.call("layout.syncNets", {});
   expect(r.text).toMatch(/A1 \(usb-led\) \/VBUS: \+5V → VUSB/);
   expect((await flat()).instances.some((i) => i.pcb!.nets.includes("VUSB"))).toBe(true);
+  expect((await state()).cells![0]!.state).toBe("current");
+});
+
+it("pins on two nets that are one inside: said, and the rest of the update goes on", { timeout: 60_000 }, async () => {
+  const p = (await s.call("state.get", {}))!.project as Project, l = p.sheets[p.rootFile]!.labels.find((x) => x.text === "VUSB")!;
+  const swap = async (from: string, to: string) => {
+    const q = (await s.call("state.get", {}))!.project as Project;
+    const at = q.sheets[q.rootFile]!.labels.find((x) => x.text === from && x.at.x === l.at.x && x.at.y === l.at.y)!;
+    await s.call("dispatch", { commands: [{ type: "object.delete", args: { uuid: at.uuid } }, { type: "label.add", args: { sheet: q.rootFile, kind: "global", text: to, at: l.at, angle: 0, shape: "passive" } }] as never });
+  };
+  await swap("VUSB", "+3V3");
+  const r = await s.call("layout.syncNets", {});
+  expect(r.text).toMatch(/A1 .*kept as it is: A1's pins on \/VBUS are on two nets here/);
+  // A pin's own dot ("J1.A9") isn't the part's.
+  expect(r.text).not.toMatch(/A1\.J1/);
+  await swap("+3V3", "VUSB");
   expect((await state()).cells![0]!.state).toBe("current");
 });
 

@@ -22,7 +22,7 @@ import * as THREE from "three";
 import { anchorPoint, useViewer, drawMarkers, drawPadRings, resolveHighlight, type BoardAnchor, type BoardPick, type OverlayView } from "./api.ts";
 import { frameBox, useBoardMarkers, type ViewHandle } from "./Board2D.tsx";
 import { boardBounds, hitTest, type Hit } from "./geometry.ts";
-import { boardObjects, createScene, disposeGroup, fitCamera, stepMeshes, type Scene3D } from "./scene3d.ts";
+import { boardObjects, createScene, disposeGroup, fitCamera, stepMeshes, type Scene3D, webglAvailable } from "./scene3d.ts";
 import { chosenModels, loadModel, type ModelsState } from "./models3d.ts";
 import { matchStep, readStepOrMesh, stepParts, type StepMatch } from "./step.ts";
 
@@ -45,7 +45,13 @@ interface Props {
   ref?: Ref<ViewHandle>;
 }
 
-export function Board3D({ board, side, highlight, background, highlightColor, useStep, onHover, onPick, onStep, client, onModels, ref }: Props) {
+/** Without WebGL it says so: a scene that can't start would take the whole page with it. */
+export function Board3D(p: Props) {
+  const [gl] = useState(webglAvailable);
+  return gl ? <Drawn {...p} /> : <div className="muted libview-empty" data-state="nogl">3D needs WebGL, which is off in this browser. The 2D view still works.</div>;
+}
+
+function Drawn({ board, side, highlight, background, highlightColor, useStep, onHover, onPick, onStep, client, onModels, ref }: Props) {
   const viewer = useViewer();
   const host = useRef<HTMLDivElement>(null);
   const glCanvas = useRef<HTMLCanvasElement>(null);

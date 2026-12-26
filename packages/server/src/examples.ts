@@ -70,6 +70,11 @@ const EXAMPLES: Example[] = [
     schematic: "uno_dht22",
     program: { name: "room-climate", title: "Room climate", source: "dht22.ino", hex: "dht22.hex", ref: "A1" },
   },
+  {
+    id: "display", title: "Display", text: "Arduino Uno: a 16x2 character display shows a greeting and counts the seconds, with a knob for its contrast. Schematic and program.",
+    schematic: "uno_lcd",
+    program: { name: "display", title: "Display", source: "lcd.ino", hex: "lcd.hex", ref: "A1" },
+  },
 ];
 
 /** Assemblies: `<id>/project` is copied to `projects/<id>`, which holds the cell `<id>`. */

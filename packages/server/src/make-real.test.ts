@@ -1,12 +1,15 @@
 /** Make it real (D0540) through the command API: the steps follow the cell's files, and nothing is written by asking. */
-import { mkdirSync, mkdtempSync, rmSync, utimesSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { fillZones, resolveRules, topCell } from "@zhinu/board";
 import { type Actor, connectSession, REAL_ID } from "@zhinu/core";
+import { importKicadLayout } from "@zhinu/kicad-io";
 import { afterAll, beforeAll, expect, it } from "vitest";
 import { layoutDirOf } from "./cell-views.ts";
 import { serve } from "./index.ts";
+import { hasLayout, writeLayoutView } from "./layout-store.ts";
 import { realFacts } from "./make-real.ts";
 
 const tmp = [mkdtempSync(join(tmpdir(), "zhinu-ws-")), mkdtempSync(join(tmpdir(), "zhinu-cfg-")), mkdtempSync(join(tmpdir(), "zhinu-cache-"))];
@@ -111,6 +114,23 @@ it("tracks are judged by the copper against the schematic as it is now, and half
   expect((await waive("proposed")).shorts).toEqual(["A and B"]);
   expect(await waive("kept")).toMatchObject({ shorts: [], unrouted: ["A", "B"] });
   expect((await facts(same)).layout).toMatchObject({ unrouted: [], shorts: [] }); // not the last answer for another schematic
+
+  // A net joined only by a pour: a refill changes the fills alone, and is seen at the next look, both ways.
+  const poured = join(WS, "poured"), view = layoutDirOf(poured), db = importKicadLayout(readFileSync(join(dir, "w.kicad_pcb"), "utf8").replace(track(5, 1), ""), "w.kicad_pcb");
+  const mm = (x: number, y: number) => ({ x: x * 1e6, y: y * 1e6 });
+  topCell(db).zones = [{ net: "A", layers: ["F.Cu"], fills: [], outline: [mm(3, 3), mm(7, 3), mm(7, 12), mm(3, 12)] }];
+  writeLayoutView(view, fillZones(db, resolveRules(db)).db);
+  expect(hasLayout(view)).toBe(true);
+  const open = async () => (await realFacts({ env: { designId: "p", folder: poured, netlist: same } })).layout!.unrouted;
+  const fills = join(view, "derived/fills.json"), full = readFileSync(fills, "utf8"), was = statSync(join(view, "layout.jsonl")).mtimeMs;
+  const none = JSON.stringify(JSON.parse(full), (k, v: unknown) => (k === "points" && Array.isArray(v) ? v.slice(0, 3) : v));
+  expect(none.length).toBeLessThan(full.length);
+  expect(await open()).toEqual([]);
+  writeFileSync(fills, none);
+  expect(await open()).toEqual(["A"]);
+  writeFileSync(fills, full);
+  expect(await open()).toEqual([]);
+  expect(statSync(join(view, "layout.jsonl")).mtimeMs).toBe(was);
 
   const drc = { report: { errors: 0, warnings: 0 }, ranAt: "2999-01-01T00:00:00Z", lvs: {} };
   expect((await facts(same, drc as never)).check).toEqual({ errors: 0, warnings: 0, old: false });

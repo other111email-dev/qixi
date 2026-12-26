@@ -57,7 +57,7 @@ it("two additions at once make one cell (review 14)", { timeout: 60_000 }, async
 it("the knob dimmer is added whole, opens, and a second time gives back the same cell with the person's changes", { timeout: 60_000 }, async () => {
   const s = await connectSession(url, ben, WebSocket as never);
   try {
-    expect((await s.call("examples.list", {})).examples).toMatchObject([{ id: "blink", title: "Blink", from: "fixture/blink" }, { id: "knob-dimmer", title: "Knob dimmer", from: "fixture/knob_dimmer" }, { id: "knob-servo", title: "Knob servo", from: "fixture/knob_servo" }, { id: "knob-arm", title: "Knob arm", from: "fixture/knob_arm" }, { id: "thermometer", from: "fixture/uno_tmp36" }, { id: "distance-meter", from: "fixture/uno_hcsr04" }, { id: "room-climate", from: "fixture/uno_dht22" }]);
+    expect((await s.call("examples.list", {})).examples).toMatchObject([{ id: "blink", title: "Blink", from: "fixture/blink" }, { id: "knob-dimmer", title: "Knob dimmer", from: "fixture/knob_dimmer" }, { id: "knob-servo", title: "Knob servo", from: "fixture/knob_servo" }, { id: "knob-arm", title: "Knob arm", from: "fixture/knob_arm" }, { id: "thermometer", from: "fixture/uno_tmp36" }, { id: "distance-meter", from: "fixture/uno_hcsr04" }, { id: "room-climate", from: "fixture/uno_dht22" }, { id: "display", title: "Display", from: "fixture/uno_lcd" }]);
     const r = await s.call("examples.add", { id: "knob-dimmer" });
     expect(r).toEqual({ designId: "my/knob-dimmer", made: true });
     const cell = join(WS, "projects/knob-dimmer/knob-dimmer");
@@ -97,6 +97,25 @@ it("the knob dimmer is added whole, opens, and a second time gives back the same
     // Zhinü also offers what opens in Niulang, but not where Niulang is off, as here (on: kb-niulang/src/servo-arms.test.ts).
     expect((await s.call("examples.list", { app: "zhinu" })).examples.filter((x) => x.kind)).toEqual([]);
     await expect(s.call("examples.add", { id: "../firmware" })).rejects.toThrow(/No example/);
+  } finally {
+    s.close();
+  }
+});
+
+it("the display comes built, and its text is on the glass while it runs", { timeout: 60_000 }, async () => {
+  const s = await connectSession(url, ben, WebSocket as never);
+  try {
+    const { designId } = await s.call("examples.add", { id: "display" });
+    await s.call("cell.open", { id: designId });
+    const p = (await s.call("code.list", {})).programs[0]!;
+    expect(p).toMatchObject({ name: "display", ref: "A1", buildState: "current", code: { summary: { sourceHash: p.sourceHash } } });
+    // The source names each pin plainly, so the pin table finds all six.
+    expect(p.pins.filter((x) => /^D\d/.test(x.pin)).map((x) => [x.pin, x.verdict]).sort()).toEqual(["D11", "D12", "D2", "D3", "D4", "D5"].map((x) => [x, "match"]));
+    await s.call("live.start", { program: "display" });
+    const lines = async () => (await s.call("live.state", {})).state?.parts["DS1"]?.device?.display?.lines ?? [];
+    await expect.poll(async () => (await lines())[0], { timeout: 30_000 }).toMatch(/^Hello, Qixi/);
+    await expect.poll(async () => (await lines())[1], { timeout: 30_000 }).toMatch(/^up 0[1-9] s$/);
+    await s.call("live.do", { do: "stop" });
   } finally {
     s.close();
   }

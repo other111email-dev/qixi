@@ -45,6 +45,8 @@ export interface Info {
   ids: string[];
   /** A net's card: the net as KiCad names it ("/IN"), so the title can be its short name (D0502). */
   net?: string;
+  /** A cell's layout placed as a block on the open layout (D0541): it needs no footprint. */
+  block?: boolean;
   /** Its page in the Knowledge wiki when it isn't the part's or the net's (e.g. a pour's net on the layout). */
   wikiPage?: string;
 }
@@ -261,7 +263,7 @@ export function InfoPanel({ info, project, cell, open, onToggle, onClose, settin
 
   // One status line, only when something needs doing; each item does it.
   const status: ReactNode[] = [];
-  if (fpPart && client && fpRow && !fpRow.footprint) status.push(<button key="fp" className="link" onClick={() => setFpOpen(true)} title="Choose a footprint: KiCad's libraries, filtered by this symbol">No footprint</button>);
+  if (fpPart && client && fpRow && !fpRow.footprint && !info.block) status.push(<button key="fp" className="link" onClick={() => setFpOpen(true)} title="Choose a footprint: KiCad's libraries, filtered by this symbol">No footprint</button>);
   // A generic part (D0206 rule 7): bind it to a real one in the library view (batch 7 A).
   const binding = partId ? librariesOf(project).bindings[partId] : undefined;
   // A part never placed from a library gets its way to bind from the library link (no status: imported designs would show it on every part).
