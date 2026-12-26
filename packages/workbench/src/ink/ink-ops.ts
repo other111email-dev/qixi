@@ -24,6 +24,15 @@ export function inkRemoval(marks: InkMark[], keys: Set<string>, flat?: InkStore[
   return out;
 }
 
+/** A changed copy put back is flat or in 3D as the stroke it takes the place of is now, not as it was at the change (Qixi Q0088). */
+export function sameFlat<I extends { flat?: boolean }>(now: readonly I[], back: readonly I[], isFlat: (i: I) => boolean | undefined): void {
+  back.forEach((b, n) => {
+    const flat = now[n] && isFlat(now[n]);
+    if (flat) b.flat = true;
+    else if (flat === false) delete b.flat;
+  });
+}
+
 /**
  * Strokes put back by an undo or a redo, each under a new id; every step kept in `steps` that names one follows it (in
  * place). Under its old id a stroke put back couldn't be told from the copy of it already removed, as long as the page

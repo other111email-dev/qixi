@@ -140,9 +140,9 @@ describe("a person's chat windows (D0290, D0291)", () => {
   });
 
   it("words: a few lines, working windows say so", () => {
-    const now = Date.parse("2026-11-26T22:00:00Z");
-    const text = windowsContext([{ window: "3f2a1c9e", app: "niulang", open: "assembly ECC83 in enclosure (`ecc83-in-enclosure`)", working: true, exchanges: 2, lastQuestion: "does the board fit?", lastAt: "2026-11-26T21:58:00Z", model: "fake-7b" }], now)!;
-    expect(text).toContain("Niulang window `3f2a1c9e`; open: assembly ECC83 in enclosure (`ecc83-in-enclosure`); its chat agent (fake-7b) is answering now; asked \"does the board fit?\" 2 min ago");
+    const text = windowsContext([{ window: "3f2a1c9e", app: "niulang", open: "assembly ECC83 in enclosure (`ecc83-in-enclosure`)", working: true, exchanges: 2, lastQuestion: "does the board fit?", lastAt: "2026-11-26T21:58:00Z", model: "fake-7b" }])!;
+    expect(text).toContain("Niulang window `3f2a1c9e`; open: assembly ECC83 in enclosure (`ecc83-in-enclosure`); its chat agent (fake-7b) is answering now; asked \"does the board fit?\"\n");
+    expect(text).not.toMatch(/ ago|just now/); // told again whenever this changes (Q0091)
     expect(text.split("\n").length).toBe(3);
     expect(windowsContext([])).toBeUndefined();
   });

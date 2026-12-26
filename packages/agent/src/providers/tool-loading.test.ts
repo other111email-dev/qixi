@@ -9,7 +9,7 @@ import { ALWAYS, CALL_TOOL, FIND_TOOLS } from "../tool-search.ts";
 import type { ToolContext } from "../tools.ts";
 import { AnthropicModel } from "./anthropic.ts";
 import { OpenAICompatModel } from "./openai.ts";
-import type { ChatModel } from "./types.ts";
+import type { ChatModel, ContextPart } from "./types.ts";
 
 type Kind = "anthropic" | "compat";
 type Call = { name: string; args: unknown };
@@ -21,7 +21,7 @@ interface Body {
 }
 const HOST = { name: "robot_wave", module: "robot", description: "Waves the robot's arm at people.", inputSchema: { type: "object", properties: { times: { type: "number", description: "How often" } } } };
 
-function chat(kind: Kind, o: { on?: string[]; context?: () => string } = {}) {
+function chat(kind: Kind, o: { on?: string[]; context?: () => string | ContextPart[] } = {}) {
   const bodies: Body[] = [], script: (string | Call[])[] = [], reached: string[] = [], state = { on: o.on ?? [...ADDON_IDS], host: true, prompts: [] as { module: string; text: string }[] };
   let n = 0;
   const fetch = (async (_u: unknown, init?: RequestInit) => {
@@ -117,7 +117,7 @@ describe.each(["anthropic", "compat"] as const)("%s", (kind) => {
     const off = chat(kind, { on: [] });
     const r = await off.say("scope", [{ name: FIND_TOOLS, args: { query: "capture the oscilloscope screen" } }], find("lab_capture"), use(kind, "lab_capture", {}), "off");
     expect(r.results[0]!.text).not.toMatch(/lab_/);
-    expect(r.results[1]!.text).toBe("lab_capture belongs to an add-on that is off (see list_features).");
+    expect(r.results[1]!.text).toMatch(/^lab_capture belongs to an add-on that is off \(see list_features\)\. If it was turned on just now/);
     expect(r.results[2]).toMatchObject({ isError: true });
     const c = chat(kind);
     await c.say("load", find("robot_wave"), "ok");
@@ -153,8 +153,54 @@ describe.each(["anthropic", "compat"] as const)("%s", (kind) => {
     const said = c.bodies.map((b) => JSON.stringify(b.messages.at(-1)!.content));
     expect(said[0]).toContain("Unit 1");
     expect(said[1]).not.toContain("Unit");
-    expect(said[2]).toMatch(/instructions no longer apply.*Unit 2.*three/s);
+    expect(said[2]).toMatch(/Off now: the add-on robot\. Its instructions no longer apply.*Unit 2.*three/s);
     expect(JSON.stringify(c.bodies[2]!.system ?? c.bodies[2]!.messages[0])).toMatch(/ROBOT RULES/);
+  });
+
+  it("only the part of the surroundings that changed is said again, and one that is gone is said to be", async () => {
+    const rules = `RULES ${"of this knowledge base ".repeat(90)}`;
+    let asked = "first question", unit: string | undefined = "Unit 1";
+    const c = chat(kind, { context: () => [{ about: "the rules", text: rules }, ...(unit ? [{ about: "the unit on the bench", text: unit }] : []), { about: "the other windows", text: `B last asked "${asked}"` }] });
+    const sizes: number[] = [];
+    for (let i = 0; i < 6; i++) {
+      asked = `question ${i}`; // the other window is busy: this changes with every message
+      if (i === 4) unit = undefined;
+      await c.say("hi");
+      sizes.push(JSON.stringify(c.bodies.at(-1)!.messages).length);
+    }
+    const said = c.bodies.map((b) => JSON.stringify(b.messages.at(-1)!.content));
+    expect(said.map((s) => s.includes("RULES"))).toEqual([true, false, false, false, false, false]);
+    expect(said.map((s) => s.includes("Unit 1"))).toEqual([true, false, false, false, false, false]);
+    for (const [i, s] of said.entries()) expect(s).toContain(`question ${i}`);
+    expect(said[4]).toContain("About the unit on the bench: what was said earlier no longer applies.");
+    expect(said[5]).not.toContain("no longer applies");
+    for (let i = 1; i < 6; i++) expect(sizes[i]! - sizes[i - 1]!).toBeLessThan(600);
+  });
+
+  it("an add-on turned on during a chat: its tools are named with the next message, once, and can be loaded", async () => {
+    const c = chat(kind, { on: ADDON_IDS.filter((x) => x !== "lab") });
+    const first = await c.say("one", find("lab_capture"));
+    expect(first.results[0]!.text).toMatch(/its tools come with the person's next message/);
+    c.state.on = [...ADDON_IDS];
+    const second = await c.say("two", find("lab_capture"));
+    expect(second.results[0]!.text).toBe("Loaded: lab_capture.");
+    await c.say("three");
+    const mine = c.bodies.map((b) => JSON.stringify(b.messages.filter((m) => m.role === "user" && /one|two|three/.test(JSON.stringify(m.content))).at(-1)));
+    expect(mine[0]).not.toContain("there now too");
+    expect(mine[2]).toMatch(/Tools that are there now too.*Add-on lab: .*lab_capture/);
+    expect(mine.at(-1)).not.toContain("there now too");
+    for (let i = 1; i < c.bodies.length; i++) expect(read(c.bodies[i]!).startsWith(read(c.bodies[i - 1]!))).toBe(true);
+  });
+
+  it("a made-up, an old and a prefixed name are said to be that, not an add-on's", async () => {
+    const c = chat(kind);
+    const call = (name: string) => use(kind, name, {});
+    const r = await c.say("x", call("get_schematic"), call("list_designs"), call("mcp__zhinu__get_bom"), "ok");
+    expect(r.results.map((x) => x.isError)).toEqual([true, true, true]);
+    expect(r.results[0]!.text).toMatch(/There is no tool named get_schematic\..*find_tools/);
+    expect(r.results[1]!.text).toMatch(/there is no tool named list_designs; it is called list_cells\./);
+    expect(r.results[2]!.text).toMatch(/it is called get_bom\./);
+    expect(c.reached).toEqual([]);
   });
 
   it("looking for tools takes nothing from the steps a message may use, up to four times", async () => {

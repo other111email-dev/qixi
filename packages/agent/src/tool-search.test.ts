@@ -21,10 +21,19 @@ describe("the small set", () => {
   });
 
   it("names every other tool, once, with its add-on", () => {
+    for (const byCall of [true, false]) {
+      const t = new ChatTools({ byCall });
+      t.begin(all);
+      const list = byCall ? t.inWords : t.small.find((x) => x.name === FIND_TOOLS)!.description;
+      const said = list.split("\n").slice(1).flatMap((l) => l.replace(/^[^:]+: /, "").split(", "));
+      expect([...said, ...ALWAYS].sort()).toEqual(all.map((x) => x.name).sort());
+    }
+  });
+
+  it("for a service like OpenAI's own, no description is over the 1,024 characters it is reported to take", () => {
     const t = new ChatTools({ byCall: true });
     t.begin(all);
-    const said = t.small.find((x) => x.name === FIND_TOOLS)!.description.split("\n").slice(1).flatMap((l) => l.replace(/^[^:]+: /, "").split(", "));
-    expect([...said, ...ALWAYS].sort()).toEqual(all.map((x) => x.name).sort());
+    for (const x of t.small) expect(x.description.length, x.name).toBeLessThanOrEqual(1024);
   });
 
   it("with only a few tools there is nothing to find: all are given", () => {
@@ -57,6 +66,8 @@ describe("ordinary requests find their tool", () => {
     ["route the tracks automatically", "autoroute"],
     ["run the design rule check on the layout", "run_drc"],
     ["search a distributor for stock and price", "search_distributors"],
+    ["find a cheaper regulator", "search_distributors"],
+    ["buying: real parts with stock and prices", "search_distributors"], // the system prompt's words
     ["add a note to the knowledge base about this net", "add_knowledge"],
     ["read the datasheet's pin table", "datasheet_read"],
     ["measure with the oscilloscope", "lab_scope_setup"],

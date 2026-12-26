@@ -147,13 +147,14 @@ export function ViewInk({ ink, host, cam }: { ink: InkStore; host: React.RefObje
   useEffect(() => {
     const v = s.viewer.current;
     if (!v) return;
-    // While drawing, ghosts step aside as the 2D ones do; ink on the part stays where it is.
-    v.setInk3d(lines.filter((l) => !drawing || l.alpha >= 1).map((l) => ({
+    // All of it while drawing too, also what hangs in space (Qixi Q0088: a circle beside the part went away as soon as
+    // one turned the part with Draw on). Only other cameras' flat ink steps aside then.
+    v.setInk3d(lines.map((l) => ({
       mark: l.mark, stroke: l.stroke, points: l.points, ...(l.copies ? { copies: l.copies } : {}), color: inkColor(l.color, s.dark), width: l.width, alpha: l.alpha,
       through: l.through, lost: l.lost, ...(l.hot ? { hot: true } : {}), ...(l.selected ? { selected: true } : {}),
       ...(l.text ? { text: textPicture(l as WorldLine & { text: NonNullable<WorldLine["text"]> }, s.dark) } : {}),
     })));
-  }, [lines, drawing, s.dark, s.loaded]);
+  }, [lines, s.dark, s.loaded]);
   useEffect(() => () => s.viewer.current?.setInk3d([]), []);
   const reading = cur ? lastReading(marks, cur) : undefined;
   // Flat ink drawn from here stays flat until asked (Qixi Q0088).

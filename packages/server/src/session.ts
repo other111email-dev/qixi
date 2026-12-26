@@ -1346,7 +1346,15 @@ export class Session {
       if (c) this.send(c, { event: "chat", data: e });
     };
     this.chat.onWaiting = () => this.map.changed();
-    this.chat.contextFor = (who, win) => [this.agentRules(!this.isOwner(win)), this.unit.prompt(who), ...this.hostOn().map((a) => a.context?.(who, win)), windowsContext(this.chatWindows(who, win))].filter((x) => !!x).join("\n\n") || undefined;
+    this.chat.contextFor = (who, win) => {
+      const parts: [string, string | undefined][] = [
+        ["this knowledge base's rules", this.agentRules(!this.isOwner(win))],
+        ["the unit on the bench", this.unit.prompt(who)],
+        ...this.hostOn().map((a): [string, string | undefined] => [`what is open in ${a.manifest.name}`, a.context?.(who, win)]),
+        ["the person's other windows", windowsContext(this.chatWindows(who, win))],
+      ];
+      return parts.flatMap(([about, text]) => (text ? [{ about, text }] : []));
+    };
     this.loadAddons([]);
   }
 

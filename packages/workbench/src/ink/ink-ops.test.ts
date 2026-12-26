@@ -5,7 +5,7 @@
  */
 import { type InkSpace, inkSpaceKey, type Stroke } from "@zhinu/core";
 import { describe, expect, it } from "vitest";
-import { applyInkChange, describeMarks, inkRemoval, memoryInk, newInk, putBack, strokeKey } from "./ink-ops.ts";
+import { applyInkChange, describeMarks, inkRemoval, memoryInk, newInk, putBack, sameFlat, strokeKey } from "./ink-ops.ts";
 
 const view: InkSpace = { type: "view", item: "ecc83-enclosure", title: "ECC83 enclosure", camera: { position: [100, 80, 120], target: [0, 0, 0], up: [0, 1, 0], fov: 45 }, size: [800, 600] };
 const turned: InkSpace = { ...view, camera: { ...view.camera, position: [-100, 80, 120] } } as InkSpace;
@@ -43,6 +43,16 @@ describe("ink layer with a non-design InkStore", () => {
     expect(sent[0]!.stroke.points).toEqual(stroke("a", 10).points);
     putBack([before], steps, () => "a3");
     expect([sent[0]!.stroke.id, a.stroke.id, before.stroke.id]).toEqual(["a2", "a3", "a3"]);
+  });
+
+  it("undoing a colour or a move leaves a stroke flat, or in 3D, as it is now (Qixi Q0088)", () => {
+    const item = (id: string, flat?: boolean) => ({ space: view, stroke: stroke(id, 10), ...(flat ? { flat } : {}) });
+    // Flat, recoloured, then Put it in 3D: the old colour comes back in 3D. The other way round it comes back flat.
+    const wasFlat = item("a", true), wasIn3d = item("a"), notHere = item("a", true);
+    sameFlat([item("b", true)], [wasFlat], () => false);
+    sameFlat([item("b")], [wasIn3d], () => true);
+    sameFlat([item("b")], [notHere], () => undefined);
+    expect(newInk([wasFlat, wasIn3d, notHere]).map((x) => x.flat)).toEqual([undefined, true, true]);
   });
 
   it("says what the ink is on with no design to read: the 3D view of the item, where on it", () => {

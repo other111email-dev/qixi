@@ -63,8 +63,8 @@ export class OpenAICompatModel implements ChatModel {
     if (images.length && this.noVision) ctx.emit({ type: "info", text: "This model can't see images; it got the description in words only." });
     ctx.signal.throwIfAborted(); // stopped before it began: not kept
     const before = this.history.length, putBack = this.standing.mark();
-    this.tools.begin(ctx.tools);
-    const note = this.standing.before(ctx);
+    const toolsBack = this.tools.mark();
+    const note = this.standing.before(ctx, this.tools.begin(ctx.tools));
     if (note) text = `${note}\n\n${text}`;
     const withImages = images.length > 0 && !this.noVision;
     // A model that can't see is told so, so it doesn't answer as if it had looked (D0144).
@@ -76,13 +76,13 @@ export class OpenAICompatModel implements ChatModel {
       const res = await (this.opts.fetch ?? fetch)(`${this.opts.baseUrl.replace(/\/$/, "")}/chat/completions`, {
         method: "POST",
         headers: { "content-type": "application/json", ...(this.opts.apiKey ? { authorization: `Bearer ${this.opts.apiKey}` } : {}) },
-        body: JSON.stringify({ model: this.opts.model, messages: [{ role: "system", content: this.standing.system }, ...this.history], ...(tools.length ? { tools } : {}), stream: false }),
+        body: JSON.stringify({ model: this.opts.model, messages: [{ role: "system", content: this.noTools ? this.standing.system : [this.standing.system, this.tools.inWords].filter(Boolean).join("\n\n") }, ...this.history], ...(tools.length ? { tools } : {}), stream: false }),
         signal: ctx.signal,
       }).catch((e: unknown) => {
         if (step === 0 && takenBack(e)) {
           this.history.length = before;
           putBack();
-          if (!before) this.tools.reset();
+          toolsBack();
         }
         throw e;
       });

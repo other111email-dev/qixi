@@ -315,8 +315,13 @@ export function InkSurface(props: InkSurfaceProps) {
     el.addEventListener("pointermove", move);
     el.addEventListener("pointerup", up);
     el.addEventListener("pointercancel", up);
-    // The wheel always zooms/pans the view underneath.
-    const wheel = (e: WheelEvent) => forward(e);
+    // The wheel zooms/pans the view underneath, but not in the middle of a stroke: its points are read with the view as it
+    // is at the end, so the first ones would land elsewhere (Qixi Q0088).
+    const wheel = (e: WheelEvent) => {
+      if (!current.current) return forward(e);
+      e.preventDefault();
+      e.stopPropagation();
+    };
     el.addEventListener("wheel", wheel, { passive: false });
     return () => {
       el.removeEventListener("dblclick", dbl);

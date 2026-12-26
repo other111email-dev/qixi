@@ -35,7 +35,7 @@ import { lostWords } from "../settings/not-saved.ts";
 import { usePopoutWindows } from "../shell/popout-windows.ts";
 import type { AcrossStore, ChatHost, InkMark, InkStore, NewInk } from "../adapters.ts";
 import { distanceToStroke, drawStroke, inkColor } from "./draw.ts";
-import { applyInkChange, describeMarks, inkRemoval, putBack, newInk, strokeKey } from "./ink-ops.ts";
+import { applyInkChange, describeMarks, inkRemoval, putBack, newInk, sameFlat, strokeKey } from "./ink-ops.ts";
 import { inkPlayback, usePlaybackFrame, usePlaying } from "./playback.ts";
 import { registerCommands } from "../commands/registry.ts";
 import { type DrawScope, type DrawTarget, drawMode, drawTargets, useDrawing, useDrawScope, useTargetsVersion, wordsUnder } from "./draw-mode.ts";
@@ -596,7 +596,11 @@ function InkLayerIn({ store, across, item, historyKey: designId, me, dark, keys:
     if (s.kind === "design") return designStep(back ? "undo" : "redo");
     // What comes back is sent anew: under new ids, which the steps kept follow (putBack).
     const again = (items: Item[]) => putBack(items, [...history.undo, ...history.redo], newId);
-    if (s.kind === "replace") return back ? swap(s.after, again(s.before)) : swap(s.before, again(s.after));
+    if (s.kind === "replace") {
+      // "Put it in 3D" or "Keep it flat" since: this step changed only the look or the place, so that stays (Q0088).
+      sameFlat(back ? s.after : s.before, back ? s.before : s.after, (i) => isFlat(i.space, i.stroke.id));
+      return back ? swap(s.after, again(s.before)) : swap(s.before, again(s.after));
+    }
     if (s.kind === "acrossAdd" || s.kind === "acrossErase") return (s.kind === "acrossAdd") === back ? acrossRemove(s.list) : acrossPut(s.list);
     if (s.kind === "acrossReplace") return acrossPut([back ? s.before : s.after]);
     if (s.kind !== "add" && s.kind !== "erase") return;

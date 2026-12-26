@@ -100,7 +100,7 @@ describe.skipIf(!existsSync(ECC83_PCB))("Niulang's chat and the open item", () =
     expect(requests[0]!.messages[0]!.role).toBe("system");
     expect(system).toContain(NIULANG_PROMPT);
     expect(system).toContain(set.context!);
-    expect(requests[0]!.tools.find((t) => t.function.name === "find_tools")!.function.description).toContain("niulang_show");
+    expect(system).toMatch(/to load with find_tools:[^]*niulang_show/);
 
     // niulang_show's first line is the answer, read from the board through Zhinü's importer.
     const result = events.findLast((e): e is Extract<ChatEvent, { type: "tool_result" }> => e.type === "tool_result");

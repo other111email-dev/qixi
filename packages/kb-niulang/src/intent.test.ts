@@ -111,7 +111,7 @@ describe("design intent in the knowledge base, reasons as history (Niulang D0098
     expect(ev.find((e) => e.type === "error")).toBeUndefined();
     expect(String(requests[0]!.messages[0]!.content)).toContain(NIULANG_PROMPT);
     expect(NIULANG_PROMPT).toContain(NIULANG_INTENT_RULE);
-    expect(requests[0]!.tools.find((t) => t.function.name === "find_tools")!.function.description).toMatch(/niulang_note.*niulang_why/);
+    expect(String(requests[0]!.messages[0]!.content)).toMatch(/to load with find_tools:[^]*niulang_note.*niulang_why/);
     expect(results(ev)[1]).toMatchObject({ isError: false, text: expect.stringContaining("Noted in the knowledge base (intent, unverified): Pocket 1, Pocket 2, Pocket 3: lightening holes, to save material") });
 
     // 2. "Line them up on a midline": the model moves them (its edits carry the reason) and notes the intent too.

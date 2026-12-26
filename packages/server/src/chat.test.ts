@@ -97,7 +97,7 @@ describe("built-in chat", () => {
     // A small set; the others are named, to be loaded (Q0091).
     expect(requests[0]!.tools.map((t) => t.function.name)).toEqual(expect.arrayContaining(["get_part", "highlight", "find_tools", "call_tool"]));
     expect(requests[0]!.tools.length).toBeLessThan(25);
-    expect(JSON.stringify(requests[0]!.tools)).toContain("trace_signal_path");
+    expect(String(requests[0]!.messages[0]!.content)).toMatch(/to load with find_tools:[^]*trace_signal_path/);
     // The tool result went back to the model.
     expect(requests[1]!.messages.at(-1)).toMatchObject({ role: "tool", content: part.text });
 
@@ -145,15 +145,19 @@ describe("built-in chat", () => {
     const before = requests.length;
     await ask(c2, "And C1 again?");
     const first = requests[before]!.messages.find((m) => m.role === "user")!.content!;
-    expect(first).toContain("[Earlier conversation about this cell");
-    expect(first).toContain("C1 is 100 nF.");
+    for (const once of ["[From Qixi, not written", "[Where the person is now: ", "[Earlier conversation about this cell", "C1 is 100 nF.", "And C1 again?"]) expect(first.split(once), once).toHaveLength(2);
+    expect(first.endsWith("And C1 again?")).toBe(true);
     // "New chat" starts fresh: no recap.
     await c2.call("chat.reset", {});
     script = [{ content: "Hello." }];
     const before2 = requests.length;
     await ask(c2, "Hi");
-    // No recap; only where the person is (a new conversation is told, D0447), then the question.
-    expect(requests[before2]!.messages.find((m) => m.role === "user")!.content).toBe('[Where the person is now: Zhinü; design "Test design: rc_filter" (`fixture/rc_filter`).]\n\nHi');
+    // No recap; only how things stand (Q0091) and where the person is (a new conversation is told, D0447), then the question.
+    const fresh = String(requests[before2]!.messages.find((m) => m.role === "user")!.content), note = "[End of Qixi's note]\n\n";
+    expect(fresh.startsWith("[From Qixi, not written by the person: ")).toBe(true);
+    expect(fresh.split(note)).toHaveLength(2);
+    expect(fresh.split(note)[1]).toBe('[Where the person is now: Zhinü; design "Test design: rc_filter" (`fixture/rc_filter`).]\n\nHi');
+    expect(fresh).not.toContain("Earlier conversation");
     c2.close();
   });
 

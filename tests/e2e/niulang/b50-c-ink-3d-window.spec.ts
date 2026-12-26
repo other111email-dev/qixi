@@ -16,7 +16,7 @@ type Call = { call(m: string, p: unknown): Promise<unknown>; close(): void };
 const session = () => connectSession(`ws://localhost:${PORT}/rpc`, { kind: "human", id: "Ben" } as never, WebSocket as never) as unknown as Promise<Call>;
 type V3 = [number, number, number];
 type Pt = { x: number; y: number };
-type T = { project(p: V3): Pt; setCamera(c: unknown): void };
+type T = { project(p: V3): Pt; setCamera(c: unknown): void; camera(): { position: V3 }; ink3d(): { ghosts: number } };
 type World = { kind: string; words: string; points: number[][]; marker?: { at: number[] }; ring?: { center: number[] } };
 type Mark = { id: string; at: string; strokes: { id: string; color: string; points: Pt[] }[]; space: { size: [number, number] }; world?: World[] };
 type Across = { id: string; anchors: { space: { type: string } }[] };
@@ -119,6 +119,11 @@ test("circles drawn with D, started beside the part, round a corner, round a hol
   const box = (await page.getByTestId("viewer").boundingBox())!;
   await stroke(page, circle({ x: box.x + 110, y: box.y + box.height - 110 }, 35));
   await expect.poll(kinds, { timeout: 15_000 }).toEqual(["surface", "marker", "ring", "hung"]);
+  // Turned with Draw still on: what hangs in space stays in sight too.
+  const ghosts = () => page.evaluate(() => (window as unknown as { niulangTest: T }).niulangTest.ink3d().ghosts);
+  await camera(page, LEFT);
+  await expect.poll(ghosts).toBe(1);
+  await camera(page, FRONT);
   await draw(page, false);
   await shot(page, "2-drawn-with-d");
 
@@ -139,6 +144,25 @@ test("circles drawn with D, started beside the part, round a corner, round a hol
   await expect.poll(kinds, { timeout: 15_000 }).toEqual(["surface", "marker", "ring"]);
   await page.keyboard.press("r");
   await expect.poll(kinds, { timeout: 15_000 }).toEqual(["surface", "marker", "ring", "hung"]);
+  await draw(page, false);
+});
+
+test("the wheel doesn't zoom in the middle of a stroke, and does after it", async ({ page }) => {
+  const eye = () => page.evaluate(() => (window as unknown as { niulangTest: T }).niulangTest.camera().position);
+  await draw(page, true);
+  const c = circle(await at(page, [30, -20, 10]), 30), before = await eye();
+  await page.mouse.move(c[0]!.x, c[0]!.y);
+  await page.mouse.down();
+  for (const [i, p] of c.slice(1).entries()) {
+    await page.mouse.move(p.x, p.y);
+    if (i === 15) await page.mouse.wheel(0, -300);
+  }
+  await page.waitForTimeout(300);
+  expect(await eye()).toEqual(before);
+  await page.mouse.up();
+  await expect.poll(kinds, { timeout: 15_000 }).toEqual(["marker"]);
+  await page.mouse.wheel(0, -300);
+  await expect.poll(eye).not.toEqual(before);
   await draw(page, false);
 });
 
@@ -202,6 +226,12 @@ test("flat ink stays flat through a new colour, Clear and Undo, until Put it in 
   await expect.poll(kinds, { timeout: 15_000 }).toEqual(["flat"]);
   await page.getByTestId("ink-put-3d").click();
   await expect.poll(kinds, { timeout: 15_000 }).toEqual(["ring"]);
+  // Undo of the colour, made while it was flat: red again, and still in 3D.
+  await draw(page, true);
+  await page.keyboard.press("u");
+  await expect.poll(async () => (await marks()).map((m) => m.strokes[0]!.color), { timeout: 15_000 }).toEqual(["red"]);
+  expect(await kinds()).toEqual(["ring"]);
+  await draw(page, false);
   await camera(page, LEFT);
   await expect(page.getByTestId("faded-ink")).toHaveAttribute("data-in-model", "1");
   await expect(page.getByTestId("faded-ink")).toHaveAttribute("data-count", "0");

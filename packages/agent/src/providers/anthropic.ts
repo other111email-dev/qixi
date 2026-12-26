@@ -67,8 +67,8 @@ export class AnthropicModel implements ChatModel {
     const client = (this.client ??= new (await import("@anthropic-ai/sdk")).default(via ? { apiKey: "added-by-qixi", authToken: null, baseURL: "http://server-ai.invalid", fetch: via.fetch, maxRetries: 0 } : {}));
     ctx.signal.throwIfAborted(); // stopped before it began: not kept
     const before = this.history.length, putBack = this.standing.mark();
-    this.tools.begin(ctx.tools);
-    const note = this.standing.before(ctx);
+    const toolsBack = this.tools.mark();
+    const note = this.standing.before(ctx, this.tools.begin(ctx.tools));
     // Images before the text, as Anthropic recommends (D0074).
     const said = [...(note ? [{ type: "text" as const, text: note }] : []), { type: "text" as const, text }];
     this.history.push({ role: "user", content: images.length || note ? [...images.map((i) => ({ type: "image" as const, source: { type: "base64" as const, media_type: i.mediaType, data: i.data } })), ...said] : text });
@@ -97,7 +97,7 @@ export class AnthropicModel implements ChatModel {
         if (step === 0 && takenBack(err)) {
           this.history.length = before;
           putBack();
-          if (!before) this.tools.reset();
+          toolsBack();
         }
         throw err;
       });

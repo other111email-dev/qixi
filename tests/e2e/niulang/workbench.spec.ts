@@ -30,8 +30,8 @@ function scriptedModel(): Promise<{ url: string; server: Server; offered: string
     let body = "";
     req.on("data", (c) => (body += c));
     req.on("end", () => {
-      const { messages, tools } = JSON.parse(body) as { messages: { role: string; content: string | null }[]; tools?: unknown };
-      offered.push(JSON.stringify(tools ?? []));
+      const { messages } = JSON.parse(body) as { messages: { role: string; content: string | null }[] };
+      offered.push(messages[0]!.content ?? ""); // the instructions name the tools it can load
       const last = messages.at(-1)!;
       const user = [...messages].reverse().find((m) => m.role === "user")?.content ?? "";
       const asm = "ecc83-in-bad-enclosure";

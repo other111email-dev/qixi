@@ -8,6 +8,11 @@ import { scrub } from "../parts/keys.ts";
 import { ANSWER_MAX } from "./address.ts";
 import { NONE, type Tokens } from "./use.ts";
 
+/**
+ * A service saying that the conversation doesn't fit. Not any "too long": OpenAI's says "string too long" of one field
+ * of a request, such as a tool's description, and a new chat wouldn't help that.
+ */
+export const TOO_LONG = /\b(prompt|input|conversation|chat|request|messages?)\b[\w ]{0,20}\btoo long\b|too many tokens|context (length|window|size)|maximum context/i;
 /** A long answer of a slow model at home; after this the call is given up, and counted by its question. */
 const CALL_MS = 10 * 60_000;
 const LIST_MS = 15_000;
@@ -262,7 +267,7 @@ async function call(c: AiCaller, url: URL, body: string, beta: string | null): P
     if (res.status === 404) return failed({ key: false, why: `the service doesn't have this model${why ? `: ${why}` : ""}` });
     if (res.status >= 400 && res.status < 500 && ![408, 429].includes(res.status)) {
       if (t.where !== "anthropic" && RETRIED_WITHOUT.test(why)) return new Response(JSON.stringify({ error: { message: why } }), { status: 400, headers: { "content-type": "application/json" } });
-      if (/too long|too many tokens|context (length|window)|maximum context/i.test(why)) throw new AiRefusal("This chat has become too long for this AI: start a new chat");
+      if (TOO_LONG.test(why)) throw new AiRefusal("This chat has become too long for this AI: start a new chat");
       throw new AiRefusal(c.reasons && why ? `This AI couldn't take the message: ${why}` : "This AI couldn't take the message");
     }
     return failed({ key: false, why: why ? `${why} (${res.status})` : `it answered with an error (${res.status})` });

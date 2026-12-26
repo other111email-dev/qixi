@@ -167,11 +167,9 @@ test.describe("on a phone", () => {
     await expect(cam).toBeHidden();
     await expect(page.getByLabel("Attached to your next message")).toContainText("Camera photo");
 
-    let system = "";
-    answer = (last, sys) => {
-      system = sys;
-      return markThen("That's the MCU, U1 (circled). Probe pin 1 for VBAT.", [{ shape: "circle", x: 0.4, y: 0.5, r: 0.1, label: "U1" }, { shape: "arrow", x: 0.45, y: 0.55, fromX: 0.8, fromY: 0.85, label: "probe here" }])(last);
-    };
+    // Made once: it remembers the photo's id while mark_photo is loaded.
+    const marks = markThen("That's the MCU, U1 (circled). Probe pin 1 for VBAT.", [{ shape: "circle", x: 0.4, y: 0.5, r: 0.1, label: "U1" }, { shape: "arrow", x: 0.45, y: 0.55, fromX: 0.8, fromY: 0.85, label: "probe here" }]);
+    answer = marks;
     await page.getByRole("textbox", { name: "Message" }).fill("what's this?");
     await page.getByRole("button", { name: "Send" }).click();
     const marked = page.getByLabel(/^Marks on img-/);
@@ -179,10 +177,10 @@ test.describe("on a phone", () => {
     await expect(marked.locator("svg.photo-marks circle")).toHaveCount(1);
     await expect(marked.locator("svg.photo-marks line")).toHaveCount(1);
     // The photo went with the unit on the bench (the agent's context) and said it came from the camera.
-    expect(system).toContain("CAM-1");
     const content = seen.at(-2)!.messages.filter((m) => m.role === "user").at(-1)!.content as { type: string; text?: string }[];
     expect(content.map((p) => p.type)).toEqual(["text", "image_url"]); // the chat model is the image model here
     expect(content[0]!.text).toContain("a photo just taken with the camera");
+    expect(content[0]!.text).toMatch(/^\[From Qixi, not written by the person: [\s\S]*CAM-1[\s\S]*\n\[End of Qixi's note\]/); // goes with the message (Q0091)
     if (SHOTS) await page.screenshot({ path: `${SHOTS}/camera-marked-phone.png`, fullPage: false });
     // One tap files the marked photo in the unit's record.
     page.once("dialog", (d) => void d.accept("CAM-1"));

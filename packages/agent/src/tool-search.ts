@@ -55,6 +55,19 @@ const wire = (t: ToolDef): WireTool => ({ name: t.name, description: t.descripti
 
 // ---- the search ----------------------------------------------------------------------------------------------------
 
+/**
+ * Why a call to a tool that isn't offered wasn't run. Models work from names: a made-up one, an old one or one with
+ * another program's prefix isn't an add-on's. `before`: what was there earlier in the conversation.
+ */
+export function notOffered(asked: string, offered: readonly { name: string }[] = [], before: ReadonlySet<string> = new Set()): string {
+  const name = meantName(asked);
+  if (name !== asked && (offered.some((t) => t.name === name) || TOOLS.some((t) => t.name === name))) return `there is no tool named ${asked}; it is called ${name}.`;
+  if (before.has(name) || TOOLS.some((t) => t.name === name)) return `${name} belongs to an add-on that is off (see list_features). If it was turned on just now, its tools come with the person's next message.`;
+  return `There is no tool named ${name}.`;
+}
+/** Today's name for an old one, or for one written with the MCP bridge's prefix. */
+const meantName = (asked: string) => resolveToolName(asked.trim().replace(/^mcp__zhinu__/, "")).name;
+
 /** People's words (and other tools') for what the tools call otherwise, beside the words of the system prompt (D0452). */
 const SAME: Record<string, string[]> = {
   component: ["part"], device: ["part"], module: ["part"], resistor: ["part"], capacitor: ["part"],
@@ -62,7 +75,8 @@ const SAME: Record<string, string[]> = {
   wire: ["connect", "wire"], join: ["connect"], port: ["pin"], terminal: ["pin"],
   dark: ["theme"], colour: ["color"], color: ["colour"], shortcut: ["hotkey"], key: ["hotkey"], setting: ["preference"], option: ["preference"],
   sim: ["simulate"], simulation: ["simulate"], spice: ["simulate"], waveform: ["plot", "simulate"], graph: ["plot"], chart: ["plot"],
-  bill: ["bom"], gerber: ["fab"], manufacture: ["fab"], buy: ["distributor"], price: ["distributor"], stock: ["distributor"],
+  bill: ["bom"], gerber: ["fab"], manufacture: ["fab"], buy: ["distributor"], buying: ["distributor"], price: ["distributor"], stock: ["distributor"],
+  cheap: ["distributor"], cheaper: ["distributor"], cheapest: ["distributor"], cost: ["distributor"], supplier: ["distributor"], digikey: ["distributor"], mouser: ["distributor"],
   erase: ["delete"], remove: ["delete", "remove"], undo: ["undo"], revert: ["undo"],
   cad: ["niulang"], mechanical: ["niulang"], solid: ["niulang"], extrude: ["pad", "feature"], hole: ["feature"], chamfer: ["feature"], fillet: ["feature"],
   stl: ["niulang", "export"], photo: ["image", "photo"], picture: ["image"], oscilloscope: ["scope"], multimeter: ["lab"], strong: ["strength"], stress: ["strength"], heavy: ["mass"], weigh: ["mass"], weight: ["mass"], reason: ["why"],
@@ -183,6 +197,12 @@ export class ChatTools {
   private readonly more = new Map<string, WireTool>();
   /** Loaded in the step that is running: the model hasn't read them yet, so they can't be called before the next. */
   private fresh: WireTool[] = [];
+  /** The names the model knows of: those in the list, then those told of since. */
+  private known: ReadonlySet<string> = new Set();
+  /** Every name there has been in this conversation: one that is gone belongs to an add-on turned off. */
+  private readonly ever = new Set<string>();
+  /** Where a tool's description may not be long: the list of names, for the instructions. */
+  private list = "";
   /** `call_tool` runs what was loaded (a service without tool references). */
   private readonly byCall: boolean;
 
@@ -194,22 +214,39 @@ export class ChatTools {
     this.fixed = undefined;
     this.more.clear();
     this.fresh = [];
+    this.known = new Set();
+    this.ever.clear();
+    this.list = "";
   }
 
-  /** Before each message: the first one of a conversation says which tools are always there and what else there is. */
-  begin(tools: readonly ToolDef[]) {
+  /** For putting it back when a message is taken out of the conversation again (before anything was loaded in it). */
+  mark(): () => void {
+    const { fixed, known, list } = this;
+    return () => Object.assign(this, { fixed, known, list });
+  }
+
+  /**
+   * Before each message. The first one of a conversation says which tools are always there and what else there is; the
+   * list stays as it was sent, so for a later one this gives the words that name what an add-on turned on since brings.
+   */
+  begin(tools: readonly ToolDef[]): string {
     this.settle(); // a step that was stopped
-    if (this.fixed) return;
+    const added = tools.filter((t) => !this.known.has(t.name));
+    this.known = new Set(tools.map((t) => t.name));
+    for (const n of this.known) this.ever.add(n);
+    if (this.fixed) return added.length && this.searches ? `Tools that are there now too, to load with ${FIND_TOOLS} like those in its list:\n${listed(added)}` : "";
     const always = new Set(ALWAYS), rest = tools.filter((t) => !always.has(t.name));
     if (rest.length <= FEW) {
       this.fixed = tools.map(wire);
-      return;
+      return "";
     }
+    // OpenAI's own service is reported to refuse a tool's description over 1,024 characters: the list goes elsewhere there.
+    if (this.byCall) this.list = `Your other tools, to load with ${FIND_TOOLS}:\n${listed(rest)}`;
     const find: WireTool = {
       name: FIND_TOOLS,
       description:
-        `Loads more of your tools. You have many; only the ones defined here are loaded, the others are named below. Before a step that needs one, load it: \`names\` for all the ones the job will need, in one call, or \`query\` when no name fits. ${this.byCall ? `The answer gives their descriptions and arguments; run them with ${CALL_TOOL}.` : "Then call them as usual."} They stay loaded for this conversation. ` +
-        `Never say that something can't be done before looking here. Answer directly when no tool is needed.\n${listed(rest)}`,
+        `Loads more of your tools. You have many; only the ones defined here are loaded, the others are named ${this.byCall ? "in your instructions" : "below"}. Before a step that needs one, load it: \`names\` for all the ones the job will need, in one call, or \`query\` when no name fits. ${this.byCall ? `The answer gives their descriptions and arguments; run them with ${CALL_TOOL}.` : "Then call them as usual."} They stay loaded for this conversation. ` +
+        `Never say that something can't be done before looking here. Answer directly when no tool is needed.${this.byCall ? "" : `\n${listed(rest)}`}`,
       schema: z.toJSONSchema(z.object(FindArgs), { io: "input" }) as Record<string, unknown>,
     };
     const call: WireTool = {
@@ -218,6 +255,16 @@ export class ChatTools {
       schema: { type: "object", properties: { name: { type: "string", description: "The tool's name" }, arguments: { type: "object", description: "Its arguments, as its own schema says" } }, required: ["name", "arguments"] },
     };
     this.fixed = [...tools.filter((t) => always.has(t.name)).map(wire), find, ...(this.byCall ? [call] : [])];
+    return "";
+  }
+
+  private get searches(): boolean {
+    return !!this.fixed?.some((t) => t.name === FIND_TOOLS);
+  }
+
+  /** The names of the tools that can be loaded, for the instructions; "" where they are in `find_tools`' description. */
+  get inWords(): string {
+    return this.list;
   }
 
   /** What every request of this conversation carries. */
@@ -254,11 +301,12 @@ export class ChatTools {
 
   /** Runs one call: `find_tools` here, a loaded tool through the turn's own checks, one that isn't loaded not at all. */
   async run(name: string, args: unknown, ctx: TurnContext): Promise<ToolAnswer> {
-    if (this.fixed?.some((t) => t.name === FIND_TOOLS)) {
+    if (this.searches) {
       if (name === FIND_TOOLS) return this.find(args, ctx);
       if (name === CALL_TOOL && this.byCall) return { text: `Error: ${CALL_TOOL} needs a tool's name and its arguments`, isError: true };
-      const t = !this.fixed.some((x) => x.name === name) && !this.more.has(name) && ctx.tools.find((x) => x.name === name);
-      if (t) return { text: `Error: ${name} isn't loaded, so it wasn't run. Load it with ${FIND_TOOLS} (names: ["${name}"]), read its description, then call it.`, isError: true };
+      const has = this.small.some((x) => x.name === name) || this.more.has(name), t = ctx.tools.some((x) => x.name === name);
+      if (!t) return { text: `Error: ${notOffered(name, ctx.tools, this.ever)} It wasn't run. ${FIND_TOOLS} finds the ones there are.`, isError: true };
+      if (!has) return { text: `Error: ${name} isn't loaded, so it wasn't run. Load it with ${FIND_TOOLS} (names: ["${name}"]), read its description, then call it.`, isError: true };
     }
     return ctx.runTool(name, args);
   }
@@ -272,10 +320,10 @@ export class ChatTools {
         if (!names.length && !query.trim()) throw new Error("say which: `names` from the list, or a `query` in plain words");
         const found = new Map<string, ToolDef>(), notes: string[] = [];
         for (const asked of names) {
-          const { name } = resolveToolName(asked.trim().replace(/^mcp__zhinu__/, ""));
+          const name = meantName(asked);
           const t = ctx.tools.find((x) => x.name === name);
           if (t) found.set(name, t);
-          else notes.push(TOOLS.some((x) => x.name === name) ? `${name} belongs to an add-on that is off (see list_features).` : `There is no tool named ${name}.`);
+          else notes.push(notOffered(name, ctx.tools, this.ever));
         }
         const hits = query.trim() ? searchTools(query, ctx.tools) : [];
         for (const t of hits) found.set(t.name, t);
