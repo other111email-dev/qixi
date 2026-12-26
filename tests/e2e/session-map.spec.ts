@@ -37,7 +37,7 @@ test("session map: nodes, paths, what leaves, activity, SVG export", async ({ pa
   await c.call("cell.open", { id: "fixture/rc_filter" });
   await page.goto("/?design=fixture/rc_filter");
   await expect(page.locator(".conn-live")).toBeVisible();
-  await expect(page.locator('.app[data-design="fixture/rc_filter"]')).toBeVisible({ timeout: 15_000 });
+  await expect(page.locator('.app:is([data-design="fixture/rc_filter"], [data-design="rc_filter"])')).toBeVisible({ timeout: 15_000 });
   await openMap(page);
 
   const map = page.locator(".session-map");
@@ -96,7 +96,7 @@ test("session map layout (D0150, D0160): curved wires go round boxes, hover name
   await c.call("chat.configure", { config: { provider: "anthropic", model: "claude-opus-5-5" } });
   await c.call("cell.open", { id: "fixture/rc_filter" });
   await page.goto("/?design=fixture/rc_filter");
-  await expect(page.locator('.app[data-design="fixture/rc_filter"]')).toBeVisible({ timeout: 15_000 });
+  await expect(page.locator('.app:is([data-design="fixture/rc_filter"], [data-design="rc_filter"])')).toBeVisible({ timeout: 15_000 });
   await openMap(page);
   const map = page.locator(".session-map");
   const picture = map.locator('[data-edge="in:ink.picture->model:chat.image"]');
@@ -186,7 +186,7 @@ test("session map layout (D0150, D0160): curved wires go round boxes, hover name
 
   // Kept after a reload (this browser, this design).
   await page.reload();
-  await expect(page.locator('.app[data-design="fixture/rc_filter"]')).toBeVisible({ timeout: 15_000 });
+  await expect(page.locator('.app:is([data-design="fixture/rc_filter"], [data-design="rc_filter"])')).toBeVisible({ timeout: 15_000 });
   if (!(await map.isVisible())) await openMap(page);
   await expect(ink).toHaveAttribute("transform", after!);
 

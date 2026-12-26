@@ -754,8 +754,8 @@ kbd { font-family: "DejaVu Sans Mono", ui-monospace, monospace; font-size: 12px;
 
 /* Friendlier look (D0079): rounder, softer buttons in the purple / blue / pink palette. */
 .bar { background: var(--bar); box-shadow: var(--shadow); border-bottom: none; position: relative; z-index: 2; }
-/* The thin line under the top bar, in the shared colours (Q0086). */
-[data-palette="shared"] > header.bar { border-bottom: 2px solid; border-image: var(--line) 1; }
+/* The thin line under the top bar, in the shared colours (Q0086): part of the bar's background, so the windows below keep their height and it stays put when a phone's bar scrolls sideways. */
+[data-palette="shared"] > header.bar { background: var(--line) bottom / 100% 2px no-repeat, var(--bar); }
 .bar button, .bar select { border-radius: 999px; }
 .bar button:hover, .toolbar button:hover:not(:disabled), .mini:hover, .chip:hover { border-color: var(--accent); }
 .icon.on { background: var(--on) border-box !important; color: var(--on-ink) !important; border-color: transparent !important; }

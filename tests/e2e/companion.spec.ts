@@ -8,6 +8,7 @@
  *
  * COMPANION_SHOTS=<dir> also saves screenshots there (for review).
  */
+import { byCell } from "./cell-id.ts";
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { type Actor, connectSession } from "@zhinu/core";
@@ -37,7 +38,7 @@ async function open(page: Page, at: Date) {
   await page.clock.install({ time: at });
   await page.goto(`/?design=${encodeURIComponent(DESIGN)}`);
   await expect(page.locator(".conn-live")).toBeVisible({ timeout: 15_000 });
-  await expect(page.locator(`.app[data-design="${DESIGN}"]`)).toBeVisible({ timeout: 15_000 });
+  await expect(page.locator(`.app${byCell("data-design", DESIGN)}`)).toBeVisible({ timeout: 15_000 });
   await expect(page.locator("canvas.viewer").first()).toHaveAttribute("data-view", /scale/);
   await expect(page.locator(".companion-her")).toBeAttached();
   // The schematic has told her once what it points at: whatever is in that first word is old news to her, so something

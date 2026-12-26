@@ -108,6 +108,13 @@ export interface CellSlot {
   front: boolean;
   /** The first window keeps the cell in the address (`?item=`), so Back and Forward go through its cells. */
   url: boolean;
+  /**
+   * In Zhinü's page (embed.tsx, Qixi Q0089) the page says which cell the window shows, and is asked to open another;
+   * the window never moves off it by itself. `view`: its breadboard, asked for at `at`.
+   */
+  given?: { cell: string | undefined; open(id: string, view?: "breadboard"): void; view?: "breadboard" | undefined; at?: number | undefined; /** The window stays on a cell of its own while the page's is another: back to the page's. */ follow?: (() => void) | undefined };
+  /** False: another window of the page (a schematic) has the keys and the key strip now. */
+  keys?: boolean;
 }
 
 /**
@@ -116,10 +123,16 @@ export interface CellSlot {
  */
 export function useCellState(app: AppState, slot: CellSlot) {
   const { client, me, dark, items, itemsRef, itemsLoaded, loadItems, fresh, arrived, setArrived, dismissArrived, error, setError, busy, setBusy, run, fail, call } = app;
-  const [selected, setSelected] = useState<string | undefined>(() => (slot.url ? new URLSearchParams(location.search).get("item") ?? undefined : undefined));
+  const given = slot.given;
+  const [selected, setSelected] = useState<string | undefined>(() => (given ? given.cell : slot.url ? new URLSearchParams(location.search).get("item") ?? undefined : undefined));
   // The cell's breadboard shown instead of its 3D (Niulang 0257): asked for, or all there is to see of it.
   const [asked, setAsked] = useState<"breadboard" | undefined>(() => (slot.url ? viewInAddress() : undefined));
   const [model, setModel] = useState<Model>();
+  useEffect(() => {
+    if (!given) return;
+    setSelected(given.cell);
+    setAsked(given.view);
+  }, [!!given, given?.cell, given?.view, given?.at]);
 
   const [seeThrough, setSeeThrough] = useState(true);
   const [hidden, setHidden] = useState<string[]>([]);
@@ -183,6 +196,9 @@ export function useCellState(app: AppState, slot: CellSlot) {
   // state that hangs on it) when what the 3D view shows is the same; a sketch or a drive limit in 3d.jsonl /
   // assembly.jsonl changes the file without changing the shapes.
   const reload = useCallback(async (id: string, opts: { quiet?: boolean } = {}) => {
+    // Another cell is in the window by now (a sketch or a slow edit of the one before): a read of the old one would only
+    // overtake the new one's, and it would never show.
+    if (wanted.current !== undefined && wanted.current !== id) return;
     const n = ++reads.current;
     if (!opts.quiet) owed.current = true;
     // One call (batch 41 v1, niulang.open): the cell, its bodies' feature trees (no body.get, none for an imported STEP)
@@ -322,6 +338,8 @@ export function useCellState(app: AppState, slot: CellSlot) {
   const treeChanged = async (a: BodyTreeView, seq: number = treeSeq()) => {
     if (seq < (shown.current[a.body.id] ?? 0)) return;
     shown.current[a.body.id] = seq;
+    // The answer of an edit sent before another cell came into the window: its features aren't this cell's.
+    if (modelRef.current?.id !== a.item) return;
     setTrees((t) => ({ ...t, [a.body.id]: a }));
     if (modelRef.current) await reload(modelRef.current.id);
   };
@@ -403,8 +421,10 @@ export function useCellState(app: AppState, slot: CellSlot) {
   // Only the window in front speaks for the person (two 3D windows, batch 26 N3): it says again when it comes to the front.
   useEffect(() => {
     if (!slot.front) return;
-    viewSettled.current = client.call("niulang.view.set", { ...(openId ? { item: openId } : {}), selection }).catch(() => undefined);
+    viewSettled.current = client.call("niulang.view.set", { ...(openId ? { item: openId } : {}), selection, ...(given ? { beside: true } : {}) }).catch(() => undefined);
   }, [client, openId, selection, slot.front]);
+  // The page's last 3D window closed: the chat isn't told of it any more.
+  useEffect(() => (given && slot.front ? () => void client.call("niulang.view.set", { beside: true }).catch(() => undefined) : undefined), [client, !!given, slot.front]);
 
   // An assembly's fit is checked when it opens (and again after a kept mate moved parts), so its card and the one
   // line on the 3D view say "doesn't fit" without a click (batch 16 item 16). Fit check in the card runs it again.
@@ -420,7 +440,9 @@ export function useCellState(app: AppState, slot: CellSlot) {
   };
 
   /** Open an item (from the list, the explorer or a chat command), or its breadboard. */
-  const open = (id: string, view?: "breadboard") => { setSelected(id); setAsked(view); setArrived((a) => (a.includes(id) ? a.filter((x) => x !== id) : a)); };
+  const open = (id: string, view?: "breadboard") => {
+    if (given) return given.open(id, view);
+    setSelected(id); setAsked(view); setArrived((a) => (a.includes(id) ? a.filter((x) => x !== id) : a)); };
 
   // The open item's project, until projects exist (batch 15 item 1, Niulang D0077): the items joined to it through
   // assembly `children`, both ways and transitively. The cube alone is alone; an ECC83 item brings both assemblies,

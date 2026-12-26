@@ -1,0 +1,69 @@
+/**
+ * Niulang's windows open in this page and which of them is in front (batch 50 item 3, Qixi Q0089). Small and without any
+ * of Niulang's code, since the first screen has it: the keys (app-keys.ts), the ink (ink/UniversalInk.tsx) and the page's
+ * host of those windows (three-d/ThreeDHost.tsx, loaded with the first one) meet here.
+ */
+import type { InkStore } from "@qixi/workbench";
+import { isThreeD, type ThreeDParams } from "./three-d-open.ts";
+
+/** What a sketch window is on: its own part, whatever cell is open. */
+export interface SketchWin { sketch: string; item: string }
+
+export interface ThreeDWindows {
+  /** The open 3D windows, by panel id. */
+  views: Readonly<Record<string, ThreeDParams>>;
+  sketches: Readonly<Record<string, SketchWin>>;
+  /** The 3D window last in front. */
+  view?: string | undefined;
+  /** The sketch in front of the page, while it is. */
+  sketch?: string | undefined;
+  /** One of these windows is the last main window in front: the page's keys are its. */
+  keys: boolean;
+}
+
+let state: ThreeDWindows = { views: {}, sketches: {}, keys: false };
+const fns = new Set<() => void>();
+const set = (next: ThreeDWindows) => { state = next; for (const f of fns) f(); };
+const without = <T,>(o: Readonly<Record<string, T>>, id: string): Record<string, T> => Object.fromEntries(Object.entries(o).filter(([k]) => k !== id));
+
+export const threeDWindows = {
+  get: () => state,
+  subscribe(f: () => void) { fns.add(f); return () => void fns.delete(f); },
+  /** Whether any is open: the host is mounted while one is. */
+  any: () => Object.keys(state.views).length + Object.keys(state.sketches).length > 0,
+  putView(id: string, params: ThreeDParams) { set({ ...state, views: { ...state.views, [id]: params }, ...(state.view ? {} : { view: id }) }); },
+  putSketch(id: string, s: SketchWin) { set({ ...state, sketches: { ...state.sketches, [id]: s } }); },
+  drop(id: string) {
+    const views = without(state.views, id), sketches = without(state.sketches, id);
+    const left = Object.keys(views)[0];
+    const next = { ...state, views, sketches, ...(state.view === id ? { view: left } : {}), ...(state.sketch === id ? { sketch: undefined } : {}) };
+    // The window with the keys closed: they go back to the page's until another of these comes to the front.
+    set({ ...next, keys: state.keys && (state.sketch === id || (!state.sketch && state.view === id) ? false : left !== undefined || Object.keys(sketches).length > 0) });
+  },
+  /** A window came to the front. `side`: the chat or the Workspace, which leave the keys where they were. */
+  active(id: string | undefined, side: boolean) {
+    if (!id || side) return;
+    if (isThreeD(id)) { if (state.view !== id || state.sketch || !state.keys) set({ ...state, view: id, sketch: undefined, keys: true }); }
+    else if (id.startsWith("sketch:")) { if (state.sketch !== id || !state.keys) set({ ...state, sketch: id, keys: true }); }
+    else if (state.keys) set({ ...state, sketch: undefined, keys: false });
+  },
+};
+
+/** The keys of those windows, while their host is there: true when a key is theirs. */
+export interface ThreeDKeys { take(e: KeyboardEvent): boolean }
+let keys: ThreeDKeys | undefined;
+export const threeDKeys = {
+  set(k: ThreeDKeys | undefined) { keys = k; },
+  /** Whether a 3D window or a sketch has the page's keys now. */
+  here: () => state.keys && !!keys,
+  take: (e: KeyboardEvent): boolean => state.keys && !!keys && keys.take(e),
+};
+
+/** Where ink drawn over a 3D window is kept: with the cell it shows (Niulang's store), while the host is there. */
+let ink: InkStore | undefined;
+const inkFns = new Set<() => void>();
+export const threeDInk = {
+  get: () => ink,
+  subscribe(f: () => void) { inkFns.add(f); return () => void inkFns.delete(f); },
+  set(s: InkStore | undefined) { ink = s; for (const f of inkFns) f(); },
+};

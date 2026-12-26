@@ -133,6 +133,10 @@ export function createBoardViewer(id: string) {
       return () => void subs.delete(f);
     },
     /** Show a board. Throws (zod) if it isn't a valid board model. Opens its board panel (App listens). */
+    /** The cell of the board shown has a new id (Qixi Q0084): the board and its view stay. */
+    renamed(from: string, to: string) {
+      if (state.designId === from) set({ designId: to });
+    },
     openBoard(board: Board, opts: { reveal?: boolean; designId?: string; from?: string; title?: string; fillsLater?: boolean; fab?: Omit<FabView, "board"> } = {}) {
       const parsed = Board.parse(board);
       set({ board: parsed, serial: state.serial + 1, highlight: [], designId: opts.designId, from: opts.from, title: opts.title, fillsLoading: !!opts.fillsLater, fab: opts.fab, ...(state.step && parsed.step !== state.step.name ? { step: undefined } : {}) });

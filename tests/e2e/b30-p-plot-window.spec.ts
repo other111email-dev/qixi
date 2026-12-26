@@ -59,7 +59,7 @@ test("one legend, Import with names first, per-strip zoom, Ctrl+wheel never the 
 
     await page.goto("/?design=fixture/sim_rc");
     await expect(page.locator(".conn-live")).toBeVisible();
-    await expect(page.locator('.app[data-design="fixture/sim_rc"]')).toBeVisible({ timeout: 15_000 });
+    await expect(page.locator('.app:is([data-design="fixture/sim_rc"], [data-design="sim_rc"])')).toBeVisible({ timeout: 15_000 });
     const open = async () => {
       await page.evaluate((fileId) => window.dispatchEvent(new CustomEvent("zhinu-tab", { detail: { tab: "plot", fileId, title: "scope-a.csv" } })), fileId);
       await expect(page.locator(".plot-panel")).toHaveAttribute("data-traces", "2", { timeout: 15_000 });
@@ -203,7 +203,7 @@ test("one legend, Import with names first, per-strip zoom, Ctrl+wheel never the 
     // Reopened: the source, its ticked column, the style and the measurement come back.
     await page.reload();
     await expect(page.locator(".conn-live")).toBeVisible();
-    await expect(page.locator('.app[data-design="fixture/sim_rc"]')).toBeVisible({ timeout: 15_000 });
+    await expect(page.locator('.app:is([data-design="fixture/sim_rc"], [data-design="sim_rc"])')).toBeVisible({ timeout: 15_000 });
     // The window comes back with the layout, or is opened again; either way with the imported column.
     const back = page.locator(".plot-panel");
     await expect(back).toHaveAttribute("data-traces", "3", { timeout: 10_000 }).catch(async () => {

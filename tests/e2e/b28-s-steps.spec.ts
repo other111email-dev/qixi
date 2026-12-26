@@ -10,6 +10,7 @@
  * Screenshots go to $S_SHOTS when set (tests/e2e/shots/batch-28/S-shots/).
  * Run: cd tests/e2e && ZHINU_E2E_PORT=5570 ZHINU_E2E_SKIP_PREVIEW=1 npx playwright test b28-s-steps.spec.ts
  */
+import { cellIdRe } from "./cell-id.ts";
 import { existsSync, mkdirSync } from "node:fs";
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
@@ -93,7 +94,7 @@ test("e9: the step card, one step's probes at a time, windows that follow the st
   await page.goto(`/?design=${encodeURIComponent(CELL)}`);
   await expect(page.locator(".conn-live")).toBeVisible();
   await expect(page.locator(".schematic canvas.viewer").first()).toHaveAttribute("data-view", /scale/, { timeout: 20_000 });
-  await expect.poll(async () => (await person.call("state.get", {}))?.designId, { timeout: 15_000 }).toBe(CELL);
+  await expect.poll(async () => (await person.call("state.get", {}))?.designId, { timeout: 15_000 }).toMatch(cellIdRe(CELL));
   await person.call("cell.open", { id: CELL }); // this connection stays on the demo when another cell opens
   // The other cell is open in the session (as a system's other board would be): marks can go there.
   const other = await connectSession(RPC, ben, WebSocket as never);

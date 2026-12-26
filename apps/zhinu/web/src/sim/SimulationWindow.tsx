@@ -8,6 +8,7 @@
  * the person set up the same thing. The circuit's notes (stand-ins, parts left out) and the model library sit under the
  * Data View; knowledge isn't shown here (f7: agents read and write it, people read it with the file viewer's Preview).
  */
+import { useCellVisit } from "../cell-renames.ts";
 import { chatHasAi } from "@qixi/workbench";
 import { type SimModelInfo, type SimNetlistInfo, type SimStatus } from "@zhinu/core";
 import { useCallback, useEffect, useMemo, useState } from "react";
@@ -70,7 +71,8 @@ export function SimulationWindow({ panelId }: { panelId: string }) {
   }, [client, cell, project?.sheets, libTick]);
   /** Verilog to allow before the run that was asked for (D0527). */
   const [ask, setAsk] = useState<Unallowed[]>();
-  useEffect(() => setAsk(undefined), [cell]);
+  const visit = useCellVisit(cell);
+  useEffect(() => setAsk(undefined), [visit]);
   const [hasModel, setHasModel] = useState<boolean>();
   const modelChosen = useCallback(() => (client ? chatHasAi(client) : Promise.resolve(false)), [client]);
   useEffect(() => void modelChosen().then(setHasModel), [modelChosen]);

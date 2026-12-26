@@ -24,7 +24,7 @@ async function settings(page: Page, section?: string): Promise<Locator> {
 async function open(page: Page) {
   await page.goto("/?design=fixture/rc_filter");
   await expect(page.locator(".conn-live")).toBeVisible();
-  await expect(page.locator('.app[data-design="fixture/rc_filter"]')).toBeVisible({ timeout: 15_000 });
+  await expect(page.locator('.app:is([data-design="fixture/rc_filter"], [data-design="rc_filter"])')).toBeVisible({ timeout: 15_000 });
 }
 
 test("header buttons follow the add-ons; Settings turns one on and off; agents ask first", async ({ page }) => {

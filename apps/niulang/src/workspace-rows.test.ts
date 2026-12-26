@@ -53,7 +53,7 @@ describe("Niulang's workspace rows (views only, Q0029)", () => {
     expect(cells(["floss-pick", "test-led", "ecc83-in-enclosure"])).toEqual(["floss-pick", "test-led", "ecc83-in-enclosure"]);
     expect(cells(["floss-pick", "ecc83-in-enclosure"], "floss-pick")).toEqual(cells(["floss-pick", "ecc83-in-enclosure"]));
     expect(cells([], "floss-pick")).toEqual(["floss-pick"]);
-    expect(workspaceCells(items, "test-led", [])).toEqual([]);
+    expect(workspaceCells(items, "test-led", []).map((i) => i.id)).toEqual(["test-led"]); // the open cell, as in Zhinü (Q0084)
     const removed: string[] = [];
     const rows = workspaceRows({ items, open: "ecc83-enclosure", mine: ["floss-pick"], onRemove: (id) => removed.push(id) });
     rows.find((r) => r.key === "floss-pick")!.remove!.run();

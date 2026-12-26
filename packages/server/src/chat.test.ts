@@ -152,11 +152,11 @@ describe("built-in chat", () => {
     script = [{ content: "Hello." }];
     const before2 = requests.length;
     await ask(c2, "Hi");
-    // No recap; only how things stand (Q0091) and where the person is (a new conversation is told, D0447), then the question.
+    // No recap; only how things stand (Q0091) and where the person is (a new conversation is told, D0447), then the question. The KiCad file is a cell since an earlier test changed it (Qixi Q0084).
     const fresh = String(requests[before2]!.messages.find((m) => m.role === "user")!.content), note = "[End of Qixi's note]\n\n";
     expect(fresh.startsWith("[From Qixi, not written by the person: ")).toBe(true);
     expect(fresh.split(note)).toHaveLength(2);
-    expect(fresh.split(note)[1]).toBe('[Where the person is now: Zhinü; design "Test design: rc_filter" (`fixture/rc_filter`).]\n\nHi');
+    expect(fresh.split(note)[1]).toBe('[Where the person is now: Zhinü; design "Test design: rc_filter" (`rc_filter`).]\n\nHi');
     expect(fresh).not.toContain("Earlier conversation");
     c2.close();
   });

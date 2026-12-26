@@ -7,7 +7,8 @@
  * one. Typing, dialogs, `data-own-keys` windows and keys already used are left alone (the shell's rules).
  */
 import { APP_ACTIONS, type EditAction, type Keymap } from "@zhinu/core";
-import { appKeyListener, handleAppKey, releaseSelects, type ShellKeys, typingIn } from "@qixi/workbench";
+import { handleAppKey, releaseSelects, type ShellKeys, typingIn } from "@qixi/workbench";
+import { threeDKeys } from "./three-d-windows.ts";
 import { views } from "./views.ts";
 
 export { releaseSelects, typingIn };
@@ -31,6 +32,8 @@ const shell = (k: AppKeys): ShellKeys<EditAction> => ({
   app: APP,
   run: k.run,
   other(e, action) {
+    // A 3D window or a sketch is in front (Qixi Q0089): a schematic's key does nothing to a schematic behind it.
+    if (threeDKeys.here()) return;
     const front = views.front();
     const keys = front ? views.keysOf(front) : undefined;
     if (keys) {
@@ -41,18 +44,24 @@ const shell = (k: AppKeys): ShellKeys<EditAction> => ({
   },
 });
 
-const listener = appKeyListener<EditAction>();
+let current: ShellKeys<EditAction> | undefined;
 /** The app sets what its keys do (from App's render, so it is always the newest). */
 export function setAppKeys(k: AppKeys): void {
-  listener.set(shell(k));
+  current = shell(k);
 }
 
 /** What a key does, for the window it was pressed in. Exported for tests. */
 export function onAppKey(e: KeyboardEvent, k?: AppKeys): void {
-  handleAppKey(e, k ? shell(k) : listener.current());
+  // Niulang's own keys first while one of its windows is in front; the page's (find, new cell…) still work there.
+  if (threeDKeys.take(e)) return;
+  handleAppKey(e, k ? shell(k) : current);
 }
 
+const installed = new WeakSet<Window>();
 /** Listen in this window (main or pop-out). Safe to call again. */
 export function installAppKeys(win: Window): void {
-  listener.install(win);
+  if (installed.has(win)) return;
+  installed.add(win);
+  win.addEventListener("keydown", (e) => onAppKey(e));
+  releaseSelects(win);
 }

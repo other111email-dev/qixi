@@ -5,6 +5,7 @@
  * points and opens one in the Plot; the window keeps its own cell when another window opens another. Run needs ngspice.
  * Each test works on its own copy of the divider in the (throwaway) knowledge base and puts Recent and the Workspace back (afterEach).
  */
+import { byCell } from "./cell-id.ts";
 import { expect, type Locator, type Page, test } from "@playwright/test";
 import { type Actor, connectSession, newSimText, type Prefs, type SessionClient } from "@zhinu/core";
 import { pickDesign } from "./design-picker.ts";
@@ -33,7 +34,7 @@ async function open(page: Page): Promise<{ w: Locator; cell: string }> {
   await c.call("cell.open", { id: cell });
   await page.goto(`/?design=${encodeURIComponent(cell)}`);
   await expect(page.locator(".conn-live")).toBeVisible();
-  await expect(page.locator(`.app[data-design="${cell}"]`)).toBeVisible({ timeout: 15_000 });
+  await expect(page.locator(`.app${byCell("data-design", cell)}`)).toBeVisible({ timeout: 15_000 });
   await page.getByRole("button", { name: "Simulate", exact: true }).click();
   const w = page.locator(".simw");
   await expect(w.getByLabel("Data View")).toBeVisible();
@@ -136,7 +137,7 @@ test("the window keeps its cell when another window opens another cell (D0456)",
   await expect(w.locator(".win-cell")).toContainText("divider_tb_");
   // The schematic window picks sim_rc: the page follows it; the Simulation window stays on the divider's copy.
   await pickDesign(page, "fixture/sim_rc");
-  await expect(page.locator('.app[data-design="fixture/sim_rc"]')).toBeVisible({ timeout: 15_000 });
+  await expect(page.locator('.app:is([data-design="fixture/sim_rc"], [data-design="sim_rc"])')).toBeVisible({ timeout: 15_000 });
   await expect(w.locator(".win-cell")).toContainText("divider_tb_");
   await expect(w.getByLabel("Data View")).toBeVisible();
   // A test's name opens the window's own cell's file, not the front cell's (review fix 1).

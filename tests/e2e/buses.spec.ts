@@ -3,6 +3,7 @@
  * a bus label on it, C unfolds a member (entry, label, wire), clicking the
  * bus shows the nets it carries, and Ctrl+C / Ctrl+V / Ctrl+D copy buses and entries. Checked through the live session.
  */
+import { byCell, cellIdRe } from "./cell-id.ts";
 import { expect, type Page, test } from "@playwright/test";
 import { type Actor, computeNetlist, connectSession, type SessionClient } from "@zhinu/core";
 import { pickDesign } from "./design-picker.ts";
@@ -32,9 +33,9 @@ async function open(page: Page, design: string) {
   await page.goto(`/?design=${encodeURIComponent(design)}`);
   await expect(page.locator(".conn-live")).toBeVisible();
   const watcher = await session();
-  await expect.poll(async () => (await watcher.call("state.get", {}))?.designId, { timeout: 15_000 }).toBe(design);
+  await expect.poll(async () => (await watcher.call("state.get", {}))?.designId, { timeout: 15_000 }).toMatch(cellIdRe(design));
   watcher.close();
-  await expect(page.locator(`.app[data-design="${design}"]`)).toBeVisible({ timeout: 15_000 });
+  await expect(page.locator(`.app${byCell("data-design", design)}`)).toBeVisible({ timeout: 15_000 });
   await expect(page.locator("canvas.viewer").first()).toHaveAttribute("data-view", /scale/);
   const c = page.locator("canvas.viewer").first();
   const b = (await c.boundingBox())!;

@@ -1758,7 +1758,7 @@ export class Session {
     for (const od of this.opened.values()) {
       if (od.cellDir !== from) continue;
       od.cellDir = to;
-      if (od.design.own || od.design.copyOnly) od.design = { ...od.design, dir: join(this.workspace!, to, relative(join(this.workspace!, from), od.design.dir)) };
+      if (od.design.own || od.design.copyOnly) od.design.dir = join(this.workspace!, to, relative(join(this.workspace!, from), od.design.dir)); // the same object: a call under way holds it
     }
     this.keepIds();
   }
@@ -2693,7 +2693,7 @@ export class Session {
     if (!d) throw new Error("No cell is open");
     const e = this.engine;
     return {
-      designId: d.id,
+      get designId() { return d.id; }, // the first waiver makes the cell's folder, and with it its id (Qixi Q0084)
       ...(this.workspace && designDir(this.workspace, d.id) ? { folder: designDir(this.workspace, d.id)! } : {}),
       ...(this.workspace ? { ensureFolder: () => this.folderFor(d) } : {}),
       ...((where) => (where ? { where } : {}))(this.boardWhere()),
@@ -4652,7 +4652,7 @@ export class Session {
         try {
           const m = /^(.+)\/([^/]+)$/.exec(target.trim());
           const named = m && !this.opened.has(target.trim()) ? m[1]! : undefined;
-          const id = named ? [...this.opened.keys()].find((k) => k === named || k.endsWith(`/${named}`) || this.opened.get(k)!.design.label === named) : here;
+          const id = named ? [this.idNow(named), named].find((k) => this.opened.has(k)) ?? [...this.opened.keys()].find((k) => k.endsWith(`/${named}`) || this.opened.get(k)!.design.label === named) : here;
           if (!id) throw new Error(named ? `${named} isn't open in Zhinü (open a window on it, or name a pin of ${here ?? "the open cell"})` : "No cell is open");
           const od = this.opened.get(id)!;
           const t = named ? m![2]! : target.trim();
@@ -4698,7 +4698,7 @@ export class Session {
       const w = od.engine.state.walkthroughs[walkthrough];
       if (!w) throw new Error(`No steps ${walkthrough} in ${home}`);
       const i = Math.max(0, Math.min(w.steps.length - 1, Math.floor(step) - 1));
-      const marks = stepMarks(w, i);
+      const marks = stepMarks(w, i, (id) => this.idNow(id));
       const byCell = marksByCell(marks, home);
       let shown = 0;
       const closed: string[] = [];

@@ -3,13 +3,14 @@
  * clicked: A opens the part search in it, not in the first one hidden behind it; back in the first, A opens it there.
  * Run: cd tests/e2e && ZHINU_E2E_PORT=6155 npx playwright test b44-fx1-keys.spec.ts
  */
+import { byCell } from "./cell-id.ts";
 import { expect, type Page, test } from "@playwright/test";
 import { connectSession } from "@zhinu/core";
 import { restoreWorkspaceAfter } from "./zhinu-workspace.ts";
 
 restoreWorkspaceAfter();
 
-const schematicOf = (page: Page, cell: string) => page.locator(`.schematic[data-cell="${cell}"]`);
+const schematicOf = (page: Page, cell: string) => page.locator(`.schematic${byCell("data-cell", cell)}`);
 const windowOf = (page: Page, cell: string) => page.locator(".dv-groupview", { has: schematicOf(page, cell) });
 const chooser = (page: Page, cell: string) => schematicOf(page, cell).locator(".chooser");
 

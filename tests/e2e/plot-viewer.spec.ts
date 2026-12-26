@@ -48,7 +48,7 @@ test("signal browser, strips by unit, drag between strips, Y zoom, box zoom, a c
   await page.clock.resume();
   await page.goto("/?design=fixture/sim_rc");
   await expect(page.locator(".conn-live")).toBeVisible();
-  await expect(page.locator('.app[data-design="fixture/sim_rc"]')).toBeVisible({ timeout: 15_000 });
+  await expect(page.locator('.app:is([data-design="fixture/sim_rc"], [data-design="sim_rc"])')).toBeVisible({ timeout: 15_000 });
 
   // The gestures below are the defaults (D0501): start from them whatever an earlier spec left, and leave them so.
   await c.call("prefs.set", { prefs: { plotMouse: {} } });
@@ -168,7 +168,7 @@ test("a slow server's late echo of an earlier zoom doesn't undo the zoom made si
     ws.onMessage((m) => server.send(m));
   });
   await page.goto("/?design=fixture/sim_rc");
-  await expect(page.locator('.app[data-design="fixture/sim_rc"]')).toBeVisible({ timeout: 15_000 });
+  await expect(page.locator('.app:is([data-design="fixture/sim_rc"], [data-design="sim_rc"])')).toBeVisible({ timeout: 15_000 });
   const { run } = await c.call("sim.run", { analysis: { kind: "tran", stop: "5m" }, saveAll: true });
   const file = await runFileOf(c, run.uuid);
   await c.call("files.writePlotView", { root: "kb", path: file, ops: [{ op: "clear" }, { op: "add", signal: "V(/OUT)" }] });

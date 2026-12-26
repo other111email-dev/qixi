@@ -115,6 +115,17 @@ describe.skipIf(!existsSync(ECC83_PCB))("Niulang's chat and the open item", () =
     c.close();
   });
 
+  it("a 3D window beside Zhinü's own (Qixi Q0089): what it shows and what is picked, without claiming no Zhinü cell is open", async () => {
+    const c: Client = await connectSession<Methods & NiulangSessionMethods>(url, ben, WebSocket as never, 30_000, { app: "zhinu" });
+    const { context } = await c.call("niulang.view.set", { item: "ecc83-in-enclosure", selection: ["P5"], beside: true });
+    expect(context).toContain("also has a 3D window open beside their other windows; it shows: ECC83 board in its enclosure (`ecc83-in-enclosure`, an assembly of board `ecc83-pp`");
+    expect(context).toContain("Selected: P5.");
+    expect(context).not.toMatch(/No Zhinü cell is open|don't ask them to open anything/);
+    // The window closed: gone from the next message.
+    expect(await c.call("niulang.view.set", { beside: true })).toEqual({});
+    c.close();
+  });
+
   it("with a non-board item open, \"the pcb\" is the knowledge base's board, named; list_cells says why it's empty (Niulang D0084)", async () => {
     const c: Client = await connectSession<Methods & NiulangSessionMethods>(url, ben, WebSocket as never, 30_000, { app: "niulang" });
     // A mechanical part open (Ben's Cube pyramid; the fixture's enclosure here): no board in it.

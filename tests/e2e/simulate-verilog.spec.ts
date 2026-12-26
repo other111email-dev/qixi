@@ -3,6 +3,7 @@
  * for the person's yes, and a transient in the Simulation window runs it with the circuit; in light and dark.
  * ZHINU_E2E_SHOTS=<folder> keeps screenshots. Skipped where Icarus or ngspice's link to it isn't there.
  */
+import { byCell } from "./cell-id.ts";
 import { join } from "node:path";
 import { expect, type Page, test } from "@playwright/test";
 import { type Actor, AUTO_STAND_IN_NOTE, connectSession, newSimText, type Prefs, type SessionClient, simForm, VERILOG_FIELD } from "@zhinu/core";
@@ -59,7 +60,7 @@ test("a GAL's card takes a Verilog file, asks before it runs, and the plot has i
   await c.call("dispatch", { commands: { type: "sim.model.set", args: { symbol: u1, standIn: "oscillator", why: AUTO_STAND_IN_NOTE } } as never });
 
   await page.goto(`/?design=${encodeURIComponent(cell)}`);
-  await expect(page.locator(`.app[data-design="${cell}"]`)).toBeVisible({ timeout: 15_000 });
+  await expect(page.locator(`.app${byCell("data-design", cell)}`)).toBeVisible({ timeout: 15_000 });
   const card = await selectPart(page, "U1");
   await card.getByRole("button", { name: "Model", exact: true }).click();
   await expect(page.getByLabel("Model for U1").locator("option", { hasText: "A Verilog file…" })).toHaveCount(1);

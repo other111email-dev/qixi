@@ -33,7 +33,7 @@ import { anchorOn, anchorPoints, cylinderOn, faceAt, fitsOf, holeWords } from ".
 export type { InkWorld };
 
 /** A body as embedding needs it: its meshes in the view's frame (faces may be empty). */
-export type InkBody = Pick<DrawBody, "id" | "meshes"> & Partial<Pick<DrawBody, "faces" | "refOfFace">>;
+export type InkBody = Pick<DrawBody, "id" | "meshes"> & Partial<Pick<DrawBody, "faces" | "refOfFace">> & { /** What a person calls it (else its id is said). */ name?: string };
 
 export interface EmbedInput {
   /** The strokes as drawn: px of the view (y down), with their ids. A drawn shape comes as its outline. */
@@ -441,8 +441,13 @@ function asMarker(pts: Px[], c: { center: Px; radius: number }, cam: DrawCamera,
   if (c.radius > 80) return undefined; // a circle round a whole body is not a mark on one point (FITTED)
   if (wholeInside(pts, cam, size, bodies).length) return undefined; // nor is a small one (Qixi Q0088)
   const { eye, f } = forwardOf(cam);
+  // A circle mostly about one face marks a point of that face: a corner below it, seen past its edge, would take the
+  // circle behind the part (seen in a look at a plate, Qixi Q0088).
+  const on = pts.map((p) => hitWithNormal(bodies, cameraRay(cam, size, p))).filter((h): h is InkHit => !!h);
+  const laid = layLoop(pts, on, cam, size, bodies);
   let best: { at: Vec3; what: "corner" | "middle" | "centre"; score: number } | undefined;
   for (const b of bodies) for (const s of snapPointsOf(asDraw(b))) {
+    if (laid && Math.abs(dot(sub(s.at, laid.at), laid.normal)) > 0.01) continue;
     const q = projectPoint(cam, size, s.at);
     if (!q) continue;
     const gap = d2(q, c.center);
@@ -454,9 +459,7 @@ function asMarker(pts: Px[], c: { center: Px; radius: number }, cam: DrawCamera,
   }
   if (!best) return undefined;
   // On the plane of the face the point is on, when the circle is mostly about that face; else facing the drawing camera.
-  const on = pts.map((p) => hitWithNormal(bodies, cameraRay(cam, size, p))).filter((h): h is InkHit => !!h);
-  const laid = layLoop(pts, on, cam, size, bodies);
-  const points = laid && Math.abs(dot(sub(best.at, laid.at), laid.normal)) < 0.01 ? laid.points : onPlane(cam, size, pts, best.at, f);
+  const points = laid ? laid.points : onPlane(cam, size, pts, best.at, f);
   const name = best.what === "centre" ? "hole centre" : best.what === "middle" ? "edge middle" : "corner";
   const at = faceAt(bodies, best.at);
   return { kind: "marker", points, words: `a mark on the ${name} ${at3(best.at)}`, marker: { at: best.at, what: best.what }, ...(at ? { anchors: [anchorOn(at.body, at.face)] } : {}) };
@@ -786,7 +789,7 @@ function asLoop(all: Px[], cam: DrawCamera, size: readonly [number, number], bod
   if (whole.length) {
     // Round whole bodies: on the plane it is mostly about when it goes round them there too (a part standing on a plate),
     // else hung at their middle (a part in front of a plate). It follows what it goes round.
-    const names = whole.length > 3 ? `${whole.length} whole bodies` : `the whole ${whole.length > 1 ? "bodies" : "body"} ${whole.map((b) => b.id).join(", ")}`;
+    const names = whole.length > 3 ? `${whole.length} whole bodies` : `the whole ${whole.length > 1 ? "bodies" : "body"} ${whole.map((b) => b.name ?? b.id).join(", ")}`;
     const box = boxOf(whole);
     const big = whole.reduce((a, b) => (len(sub(trisOf(b).box[1], trisOf(b).box[0])) > len(sub(trisOf(a).box[1], trisOf(a).box[0])) ? b : a));
     if (laid && roundThere(laid, pts, box, cam, size)) {

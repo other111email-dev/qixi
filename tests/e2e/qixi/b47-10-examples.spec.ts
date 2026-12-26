@@ -41,7 +41,7 @@ test("examples still being read say Loading…; Pendulum is marked and opens in 
   const row = list.locator('[data-value="__example__pendulum"]');
   await expect(row).toContainText("opens in 3D");
   await expect(list).not.toContainText("Loading…");
-  await expect(list.locator('[data-value="__example__knob-dimmer"]')).not.toContainText("Niulang");
+  await expect(list.locator('[data-value="__example__knob-dimmer"]')).not.toContainText("in 3D");
   if (SHOTS) await page.screenshot({ path: join(SHOTS, "examples-in-zhinu.png") });
 
   const opened = context.waitForEvent("page");

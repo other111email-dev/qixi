@@ -1,0 +1,49 @@
+/**
+ * Ink of the page with a 3D window open (Qixi Q0089, Q0088): what is drawn over the 3D goes to the cell the 3D window shows,
+ * by Niulang's store; everything else stays in the open cell's overlays, by Zhinü's. Nothing of one is ever written to
+ * the other: a stroke over a mechanical part must not land in the schematic that happens to be open.
+ */
+import type { InkMark, InkStore, NewInk } from "@qixi/workbench";
+
+type Space = { type: string };
+const is3d = (s: unknown) => (s as Space).type === "view" && typeof (s as { item?: unknown }).item === "string";
+
+export function withViewInk(zhinu: InkStore, view: InkStore | undefined): InkStore {
+  if (!view) return zhinu;
+  // The same array until one of them changes (the ink layer reads it on every render).
+  let a: InkMark[] | undefined, b: InkMark[] | undefined, both: InkMark[] = [];
+  const marks = () => {
+    const x = zhinu.marks(), y = view.marks();
+    if (x !== a || y !== b) (a = x, b = y, both = y.length ? [...x, ...y] : x);
+    return both;
+  };
+  const ofView = (id: string) => view.marks().some((m) => m.id === id);
+  const erase = async (ids: string[]) => {
+    const v = ids.filter(ofView), z = ids.filter((i) => !v.includes(i));
+    await Promise.all([v.length ? view.erase(v) : undefined, z.length ? zhinu.erase(z) : undefined]);
+  };
+  return {
+    ...zhinu,
+    marks,
+    subscribe(fn) {
+      const offs = [zhinu.subscribe(fn), view.subscribe(fn)];
+      return () => offs.forEach((off) => off());
+    },
+    add: (ink, o) => (is3d(ink.space) ? view : zhinu).add(ink, o),
+    erase,
+    async change(c: { erase: string[]; add: NewInk[] }) {
+      const v = c.erase.filter(ofView), z = c.erase.filter((i) => !v.includes(i));
+      const own = c.add.filter((i) => !is3d(i.space));
+      const ids = z.length || own.length ? (zhinu.change ? await zhinu.change({ erase: z, add: own }) : (await zhinu.erase(z), await Promise.all(own.map((i) => zhinu.add(i, { keep: true }))))) : [];
+      if (v.length) await view.erase(v);
+      const out: string[] = [];
+      // One after the other: each is written to the same file.
+      for (const i of c.add) out.push(is3d(i.space) ? await view.add(i, { keep: true }) : ids.shift()!);
+      return out;
+    },
+    shown: (m) => (is3d(m.space) ? m.strokes : zhinu.shown ? zhinu.shown(m) : m.strokes),
+    // Words over the 3D are changed as in Niulang's page: the stroke is replaced, an ink step of its own.
+    editsText: (m) => !is3d(m.space),
+    describe: (space, list, t) => ((is3d(space) ? view : zhinu).describe ?? zhinu.describe!)(space, list, t),
+  };
+}

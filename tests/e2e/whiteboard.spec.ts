@@ -8,6 +8,7 @@
  *   in blocks.spec.ts, D0174); its selected region places the board; The board's whiteboard is on the tab's menu.
  * Screenshots go to ZHINU_E2E_SHOTS when set (the overnight report's pictures).
  */
+import { byCell, cellIdRe } from "./cell-id.ts";
 import { createServer, type Server } from "node:http";
 import { expect, type Page, test } from "@playwright/test";
 import { openWhiteboards } from "./open-window.ts";
@@ -30,9 +31,9 @@ async function open(page: Page, design: string) {
   await page.goto(`/?design=${encodeURIComponent(design)}`);
   await expect(page.locator(".conn-live")).toBeVisible();
   const watcher = await connectSession(RPC, ben, WebSocket as never);
-  await expect.poll(async () => (await watcher.call("state.get", {}))?.designId, { timeout: 15_000 }).toBe(design);
+  await expect.poll(async () => (await watcher.call("state.get", {}))?.designId, { timeout: 15_000 }).toMatch(cellIdRe(design));
   watcher.close();
-  await expect(page.locator(`.app[data-design="${design}"]`)).toBeVisible({ timeout: 15_000 });
+  await expect(page.locator(`.app${byCell("data-design", design)}`)).toBeVisible({ timeout: 15_000 });
 }
 
 /** A fresh copy of a fixture, so what earlier specs did to the shared fixture (they run in one server) can't change this one (as in proposals.spec.ts). */

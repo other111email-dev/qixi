@@ -3,6 +3,7 @@
  * yet, someone else's change meanwhile, breakpoints that keep their lines, a run that goes on with what was built, and a
  * second cell whose program has the same name. The program ships built, so only the build at the end needs the Arduino tools.
  */
+import { byCell } from "./cell-id.ts";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, type Page, test } from "@playwright/test";
@@ -39,7 +40,7 @@ test("text is typed, saved and undone; another's change is shown, not lost; a ru
 
   await page.goto(`/?design=${CELL}`);
   await expect(page.locator(".conn-live")).toBeVisible();
-  await expect(page.locator(`.app[data-design="${CELL}"]`)).toBeVisible({ timeout: 15_000 });
+  await expect(page.locator(`.app${byCell("data-design", CELL)}`)).toBeVisible({ timeout: 15_000 });
   const openCode = () => page.evaluate(() => window.dispatchEvent(new CustomEvent("zhinu-code", { detail: { line: 1, v: Date.now() } })));
   await openCode();
   const w = page.getByTestId("code-window"), text = w.locator(".cm-content"), state = w.getByTestId("save-state"), save = w.getByRole("button", { name: "Save", exact: true });
@@ -143,14 +144,14 @@ test("text is typed, saved and undone; another's change is shown, not lost; a ru
   await c.call("cell.open", { id: OTHER });
   await c.call("code.write", { program: P, main: INO, files: { [INO]: first } });
   await page.evaluate((cell) => window.dispatchEvent(new CustomEvent("zhinu-open-cell-front", { detail: { cell } })), OTHER);
-  await expect(page.locator(`.app[data-design="${OTHER}"]`)).toBeVisible({ timeout: 15_000 });
+  await expect(page.locator(`.app${byCell("data-design", OTHER)}`)).toBeVisible({ timeout: 15_000 });
   await expect(w.getByText(/Not saved yet:.*knob-dimmer\.ino in .*Open that cell to save it/)).toBeVisible();
   await w.getByRole("button", { name: "Source", exact: true }).click();
   await expect(state).toHaveText("Saved");
   await expect(w.getByTestId("code-clock")).toHaveCount(0);
   await expect(w.locator(".code-now")).toHaveCount(0);
   await page.evaluate((cell) => window.dispatchEvent(new CustomEvent("zhinu-open-cell-front", { detail: { cell } })), CELL);
-  await expect(page.locator(`.app[data-design="${CELL}"]`)).toBeVisible({ timeout: 15_000 });
+  await expect(page.locator(`.app${byCell("data-design", CELL)}`)).toBeVisible({ timeout: 15_000 });
   await w.getByRole("button", { name: "Source", exact: true }).click();
   await expect(state).toHaveText("Not saved");
   await expect(w.getByTestId("code-clock")).toBeVisible();

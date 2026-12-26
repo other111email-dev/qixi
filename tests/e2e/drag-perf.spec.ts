@@ -8,6 +8,7 @@
  *     ZHINU_SAFE_MEM=6G ../../scripts/safe-run.sh npx playwright test 'drag-perf\.spec' --workers=1
  * Prints one line per design and zoom; ZHINU_E2E_DRAGPERF_OUT=<file> also writes them as JSON.
  */
+import { byCell, cellIdRe } from "./cell-id.ts";
 import { appendFileSync, existsSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, type Page, test } from "@playwright/test";
@@ -153,8 +154,8 @@ for (const [design, ref] of [["demo/ecc83", undefined], ["demo/vme-wren", undefi
     await page.goto(`/?design=${encodeURIComponent(design)}`);
     await expect(page.locator(".conn-live")).toBeVisible({ timeout: 120_000 });
     const c = await connectSession(RPC, ben, WebSocket as never);
-    await expect.poll(async () => (await c.call("state.get", {}))?.designId, { timeout: 120_000 }).toBe(design);
-    await expect(page.locator(`.app[data-design="${design}"]`)).toBeVisible({ timeout: 120_000 });
+    await expect.poll(async () => (await c.call("state.get", {}))?.designId, { timeout: 120_000 }).toMatch(cellIdRe(design));
+    await expect(page.locator(`.app${byCell("data-design", design)}`)).toBeVisible({ timeout: 120_000 });
     const project = (await c.call("state.get", {}))!.project;
     const { part, wires, doc } = pickPart(project, ref);
     console.log(`${design}: ${doc.symbols.length} parts, ${doc.wires.length} wires on the page; dragging ${part.annotations[0]?.reference} (${wires} wire ends on its pins)`);
@@ -199,7 +200,7 @@ for (const [design, name] of [["demo/ecc83", "U1"], ["demo/vme-wren", "IC60"]] a
     if (!(await c.call("layout.get", {})).layout) await c.call("layout.start", { from: "board" });
     await page.goto(`/?design=${encodeURIComponent(design)}`);
     await expect(page.locator(".conn-live")).toBeVisible({ timeout: 120_000 });
-    await expect(page.locator(`.app[data-design="${design}"]`)).toBeVisible({ timeout: 120_000 });
+    await expect(page.locator(`.app${byCell("data-design", design)}`)).toBeVisible({ timeout: 120_000 });
     await openBoardViewer(page);
     const editor = page.locator(".layout-editor");
     // vme-wren's 1,508-part layout didn't finish loading in the editor on 2026-12-05 (a load problem, not the drag's): say so, measure the rest.

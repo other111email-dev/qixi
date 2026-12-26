@@ -5,6 +5,7 @@
  * (there with Draw off too); an agent's text too (it becomes the person's); overlapping texts are moved
  * apart with Select.
  */
+import { byCell } from "./cell-id.ts";
 import { expect, type Page, test } from "@playwright/test";
 import { type Actor, agentStrokes, connectSession, inkAnchor, type InkSpace, type Project, type SessionClient } from "@zhinu/core";
 import { openBoardViewer, openWhiteboards } from "./open-window.ts";
@@ -21,7 +22,7 @@ const texts = async (c: SessionClient, place: string) =>
 async function open(page: Page, design: string) {
   await page.goto(`/?design=${encodeURIComponent(design)}`);
   await expect(page.locator(".conn-live")).toBeVisible();
-  await expect(page.locator(`.app[data-design="${design}"]`)).toBeVisible({ timeout: 15_000 });
+  await expect(page.locator(`.app${byCell("data-design", design)}`)).toBeVisible({ timeout: 15_000 });
 }
 const ink = (page: Page) => page.getByRole("toolbar", { name: "Ink" });
 

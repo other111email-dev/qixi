@@ -724,6 +724,11 @@ export function makeHandlers(rootArg: string, opts: HandlerOptions = {}): Handle
   });
 
   const clash = clashTools({ root, open, assemblyView, nested, engine: getEngine, write, touch: (rel) => journal.touch(rel), isAgent: (by) => writerFor(by, opts).kind === "agent" });
+  /** The folders of these cells, for an undo that stays in what a window shows (Qixi Q0089). */
+  const foldersOf = async (cells: readonly string[]): Promise<string[]> => {
+    const d = await openData();
+    return cells.map((c) => d.items.get(c)?.dir).filter((x): x is string => !!x);
+  };
   const handlers: Handlers = {
     ...outputs,
     ...colours,
@@ -735,13 +740,15 @@ export function makeHandlers(rootArg: string, opts: HandlerOptions = {}): Handle
     // Measuring (Niulang D0101, D0102): kb-niulang/src/measure.ts.
     ...measureHandlers({ root, items: (p) => handlers["items.list"](p), row: itemRow, item: (p) => handlers["item.get"](p), assembly: (p) => handlers["assembly.get"](p), write, writer: (by) => writerFor(by, opts), faceWords, rolledBack: async (body) => !!(await handlers["body.get"]({ body })).tree.tip, nameFaces: async (body, faces, name, by) => (await handlers["ref.name"]({ body, name, role: "other", faces, by })).id, touch: (rel) => journal.touch(rel) }),
     // Your own changes, with what it undid (Niulang D0107): undo.ts.
-    async undo({ by, anyway }) {
+    async undo({ by, anyway, cells }) {
       await journal.settled(by); // your change still on its way is the one to undo (undo.ts settled)
-      return replyOf(() => journal.undo(by, anyway === true));
+      const within = cells && await foldersOf(cells);
+      return replyOf(() => journal.undo(by, anyway === true, within));
     },
-    async redo({ by, anyway }) {
+    async redo({ by, anyway, cells }) {
       await journal.settled(by);
-      return replyOf(() => journal.redo(by, anyway === true));
+      const within = cells && await foldersOf(cells);
+      return replyOf(() => journal.redo(by, anyway === true, within));
     },
     // Mates (Niulang D0039–D0042): kb-niulang/src/mates.ts.
     ...mateHandlers({ root, open, assemblyView, nested, write, writer: (by) => writerFor(by, opts), proposes: (by) => proposesFor(by, opts), fitOn: () => methodOn("fit.check", on), touch: (rel) => journal.touch(rel) }),

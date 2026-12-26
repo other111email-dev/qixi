@@ -231,6 +231,7 @@ export function CellRow({ searchFirst }: { searchFirst?: number | undefined }) {
           {name}{s.model?.row && s.model.id === s.selected ? <span className="win-cell-row" data-row={s.model.row.row}> · {s.model.row.row}</span> : null}{s.model?.rowError && s.model.id === s.selected ? <span className="win-cell-row" data-row-error title={`Its table: ${s.model.rowError}`}> · table not read</span> : null}<span className="caret" aria-hidden="true">▾</span>
         </button>
       )}
+      {!searching && s.slot.given?.follow && <button type="button" className="mini" data-testid="cell-follow" onClick={s.slot.given.follow} title="This window stays on its own cell: show the open cell again, and follow it">Follow the open cell</button>}
     </div>
   );
 }

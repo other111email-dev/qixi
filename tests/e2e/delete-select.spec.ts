@@ -5,6 +5,7 @@
  * touches; Ctrl+Shift takes away; Esc clears; middle-drag pans; the explorer deletes exports to the trash and
  * the Trash dialog restores them. Written in daytime (no Playwright then); the coordinator runs it.
  */
+import { byCell, cellIdRe } from "./cell-id.ts";
 import { expect, type Page, test } from "@playwright/test";
 import { type Actor, connectSession, type SessionClient } from "@zhinu/core";
 
@@ -16,9 +17,9 @@ async function open(page: Page, design: string) {
   await page.goto(`/?design=${encodeURIComponent(design)}`);
   await expect(page.locator(".conn-live")).toBeVisible();
   const watcher = await session();
-  await expect.poll(async () => (await watcher.call("state.get", {}))?.designId, { timeout: 15_000 }).toBe(design);
+  await expect.poll(async () => (await watcher.call("state.get", {}))?.designId, { timeout: 15_000 }).toMatch(cellIdRe(design));
   watcher.close();
-  await expect(page.locator(`.app[data-design="${design}"]`)).toBeVisible({ timeout: 15_000 });
+  await expect(page.locator(`.app${byCell("data-design", design)}`)).toBeVisible({ timeout: 15_000 });
   await expect(page.locator("canvas.viewer").first()).toHaveAttribute("data-view", /scale/);
 }
 async function toPage(page: Page, p: { x: number; y: number }) {

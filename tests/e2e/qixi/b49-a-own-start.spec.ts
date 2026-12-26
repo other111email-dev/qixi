@@ -3,6 +3,7 @@
  * KiCad libraries. Mei adds an example; Ann starts on nobody's cell, finds the example, gets a copy of her own, makes a
  * cell that opens and isn't in Mei's project, and places a resistor with A. Pictures with M49_SHOTS=<folder>.
  */
+import { byCell } from "../cell-id.ts";
 import { type ChildProcess, spawn } from "node:child_process";
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
@@ -61,7 +62,7 @@ async function rpc(page: Page): Promise<SessionClient> {
   const Socket = class extends WebSocket { constructor(url: string) { super(url, { headers: { cookie, origin: BASE } } as never); } };
   return connectSession(`ws://localhost:${PORT}/rpc`, { kind: "human", id: "x" }, Socket as never, 20_000);
 }
-const on = (page: Page, cell: string) => expect(page.locator(`.app[data-design="${cell}"]`)).toBeVisible({ timeout: 30_000 });
+const on = (page: Page, cell: string) => expect(page.locator(`.app${byCell("data-design", cell)}`)).toBeVisible({ timeout: 30_000 });
 const find = async (page: Page, typed: string) => {
   await page.locator('[data-files-tab="workspace"]').click();
   const field = page.getByRole("combobox", { name: "Find a cell" });

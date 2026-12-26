@@ -3,6 +3,8 @@
  * session (a simulation run, an export, the electrical check). Any part of the
  * app may send one; the companion listens only while it is on. Nothing is kept.
  */
+import type { Side } from "./handoffs.ts";
+
 export interface Outcome {
   ok: boolean;
   /** e.g. "simulation", "export", "erc" */
@@ -23,6 +25,8 @@ export function signalOutcome(ok: boolean, what: string): void {
  */
 export interface Pointing {
   source: string;
+  /** Whose window it is in, which decides who goes there when both companions are on the page (Qixi Q0090); not given: Zhinü's. */
+  side?: Side;
   doc?: Document;
   /** `stand`: a spot beside it where she covers nothing drawn (her feet), if the view found one. */
   items: { key: string; rect: { x: number; y: number; w: number; h: number }; stand?: { x: number; y: number }; sticky?: boolean }[];

@@ -3,6 +3,7 @@
  * panels can be tiled or popped out into other windows and still
  * show the same live design.
  */
+import { onCellRenamed } from "./cell-renames.ts";
 import { effectiveRoots, type ExplorerRoot, type ExplorerRoots, type ExplorerRootsState, rootKey, RELEASE_BLOCKED, bomCsvOf, type ErcViolation, runErc, type FolderListing, type ListedFile, type Keymap, migratePrefs, type Prefs, pushRecent, resolveKeymap, type Actor, computeNetlist, plainNetlistText, NETLIST_FILE, NetlistCache, type FileMap, type NetlistResult, type Project, saveProject, sheetPaths, sheetInstances, tooManyPagesToWalk, childSheets, whiteboardPaths, type FeaturesState, UNITS_DIR, designPathOfCellPath, cellOfDesignDir } from "@zhinu/core";
 import { mergeDockLayouts } from "./dock-memory.ts";
 import { cellRows } from "./cell-rows.ts";
@@ -214,6 +215,8 @@ export function ZhinuProvider({ children, openFile }: { children: ReactNode; ope
   const [played, setPlayed] = useState<{ id: string; step: number; cell?: string }>();
   const cellNow = src.designId;
   const setPlaying = useCallback((p: { id: string; step: number; cell?: string } | undefined) => setPlayed(p && { ...p, cell: p.cell ?? cellNow }), [cellNow]);
+  // The same cell under its new id (Qixi Q0084): its walkthrough plays on.
+  useEffect(() => onCellRenamed((r) => setPlayed((p) => (p?.cell === r.from ? { ...p, cell: r.to } : p))), []);
   const playing = played?.cell === cellNow ? played : undefined;
   const [bulk, setBulk] = useState<{ minimise: boolean; key: number }>();
   const [helpOpen, setHelpOpen] = useState(false);

@@ -5,6 +5,7 @@
  * proposal kept with a key. Results are checked through the live session,
  * the same way agents see the design.
  */
+import { byCell, cellIdRe } from "./cell-id.ts";
 import { existsSync } from "node:fs";
 import { expect, type Page, test } from "@playwright/test";
 import { type Actor, connectSession, type SessionClient } from "@zhinu/core";
@@ -37,10 +38,10 @@ async function open(page: Page, design: string) {
   await expect(page.locator(".conn-live")).toBeVisible();
   // The session is shared: wait until it has switched to this design.
   const watcher = await session();
-  await expect.poll(async () => (await watcher.call("state.get", {}))?.designId, { timeout: 15_000 }).toBe(design);
+  await expect.poll(async () => (await watcher.call("state.get", {}))?.designId, { timeout: 15_000 }).toMatch(cellIdRe(design));
   watcher.close();
   // …and the page shows it.
-  await expect(page.locator(`.app[data-design="${design}"]`)).toBeVisible({ timeout: 15_000 });
+  await expect(page.locator(`.app${byCell("data-design", design)}`)).toBeVisible({ timeout: 15_000 });
   await expect(page.locator("canvas.viewer").first()).toHaveAttribute("data-view", /scale/);
   // A cell that opens is fitted twice, up to half a second apart: go on once the view stands still.
   let view: string | null = "";

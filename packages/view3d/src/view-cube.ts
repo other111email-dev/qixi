@@ -70,7 +70,7 @@ export function viewDir(d: readonly number[]): Vec3 {
   return [v.x, v.y, v.z];
 }
 
-const css = (win: Window, name: string, fallback: string) => win.getComputedStyle(win.document.documentElement).getPropertyValue(name).trim() || fallback;
+const css = (win: Window, el: Element, name: string, fallback: string) => win.getComputedStyle(el).getPropertyValue(name).trim() || fallback;
 
 export class ViewCube {
   /** The square's side and its distance from the view's left and bottom edges (css px). */
@@ -83,8 +83,12 @@ export class ViewCube {
   private hot: string | undefined;
   private win: Window;
 
-  constructor(win: Window) {
+  private el: Element;
+
+  /** `el`: the view the cube is drawn in; its colours are those of the window around it (`data-palette`, Qixi Q0086). */
+  constructor(win: Window, el: Element = win.document.documentElement) {
     this.win = win;
+    this.el = el;
     this.build();
   }
 
@@ -99,7 +103,7 @@ export class ViewCube {
     this.pieces = [];
     const win = this.win;
     const font = win.getComputedStyle(win.document.body).fontFamily || "sans-serif";
-    const ink = css(win, "--fg", "#2a2420");
+    const ink = css(win, this.el, "--fg", "#2a2420");
     const outline: number[] = [];
     for (const t of cubeTargets()) {
       const g = new THREE.BufferGeometry();
@@ -117,14 +121,14 @@ export class ViewCube {
       p.forEach((q, i) => outline.push(...q.map((x) => x * 1.001), ...p[(i + 1) % p.length]!.map((x) => x * 1.001)));
     }
     // One draw for every piece's outline (batch 41 r1: 26 loops were 26 draw calls a frame).
-    const lines = new THREE.LineSegments(new THREE.BufferGeometry().setAttribute("position", new THREE.Float32BufferAttribute(outline, 3)), new THREE.LineBasicMaterial({ color: css(win, "--border", "#ead8b6") }));
+    const lines = new THREE.LineSegments(new THREE.BufferGeometry().setAttribute("position", new THREE.Float32BufferAttribute(outline, 3)), new THREE.LineBasicMaterial({ color: css(win, this.el, "--border", "#ead8b6") }));
     lines.raycast = () => undefined;
     this.scene.add(lines);
     // X / Y / Z from the block's front-left-bottom corner (red / green / blue), z up as Niulang's frame.
     const o = new THREE.Vector3(-1.08, -1.08, -1.08);
     const axes: [string, Vec3, string, string][] = [["X", [1, 0, 0], "--axis-x", "#c8402f"], ["Y", [0, 1, 0], "--axis-y", "#5f8f35"], ["Z", [0, 0, 1], "--axis-z", "#3d6fb5"]];
     for (const [name, d, v, fb] of axes) {
-      const color = css(win, v, fb);
+      const color = css(win, this.el, v, fb);
       const dir = new THREE.Vector3(...d);
       const shaft = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.055, 2.9, 8), new THREE.MeshBasicMaterial({ color }));
       shaft.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir);
@@ -145,7 +149,7 @@ export class ViewCube {
   /** The block's colours from the palette (light / dark), hovered target deeper. */
   private paint() {
     const win = this.win;
-    const col = (name: string, fb: string) => new THREE.Color(css(win, name, fb));
+    const col = (name: string, fb: string) => new THREE.Color(css(win, this.el, name, fb));
     for (const m of this.pieces) {
       const t = m.userData.target as CubeTarget;
       const hot = this.hot === t.key;
@@ -155,7 +159,7 @@ export class ViewCube {
         const tint = FACES.find((x) => x.n.join(",") === t.key)!.tint;
         const mat = m.material as THREE.MeshBasicMaterial;
         mat.map?.dispose();
-        mat.map = labelTexture(win.document, m.userData.label as string, this.font, this.ink, css(win, `--${hot ? "hot" : "block"}-${tint}`, "#efe3c8"));
+        mat.map = labelTexture(win.document, m.userData.label as string, this.font, this.ink, css(win, this.el, `--${hot ? "hot" : "block"}-${tint}`, "#efe3c8"));
         mat.color.set(0xffffff);
         mat.needsUpdate = true;
         continue;

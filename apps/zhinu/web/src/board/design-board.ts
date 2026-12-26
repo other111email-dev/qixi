@@ -7,6 +7,7 @@
  * nothing used. Attached to the design when the person opens board files while
  * a design is open.
  */
+import { onCellRenamed } from "../cell-renames.ts";
 import type { SessionClient } from "@zhinu/core";
 import { useEffect } from "react";
 import { boardViewer } from "./api.ts";
@@ -14,6 +15,10 @@ import { fromBase64, readFiles, toBase64 } from "./open-files.ts";
 
 /** The design whose board was asked for, and that load (so asking twice loads once). */
 let asked: { designId: string; done: Promise<void> } | undefined;
+onCellRenamed(({ from, to }) => {
+  if (asked?.designId === from) asked = { ...asked, designId: to };
+  boardViewer.renamed(from, to);
+});
 
 /** Load the design's board into the main viewer if it isn't there yet (D0197); resolves when it's there (or there is none). */
 export function ensureDesignBoard(client: SessionClient | undefined, designId: string | undefined): Promise<void> {

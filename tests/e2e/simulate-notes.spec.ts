@@ -4,6 +4,7 @@
  * scripted OpenAI-compatible stand-in plays the model: no real AI) or, with
  * no model chosen, shows the details in place. The run notes need ngspice.
  */
+import { byCell } from "./cell-id.ts";
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { expect, type Page, test } from "@playwright/test";
@@ -59,7 +60,7 @@ async function openDesign(page: Page, id: string) {
   await c.call("cell.open", { id });
   await page.goto(`/?design=${id}`);
   await expect(page.locator(".conn-live")).toBeVisible();
-  await expect(page.locator(`.app[data-design="${id}"]`)).toBeVisible({ timeout: 15_000 });
+  await expect(page.locator(`.app${byCell("data-design", id)}`)).toBeVisible({ timeout: 15_000 });
   return c;
 }
 

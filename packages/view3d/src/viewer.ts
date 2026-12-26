@@ -207,7 +207,8 @@ function dropGroup(g: THREE.Group) {
   });
   g.clear();
 }
-const css = (win: Window, name: string) => win.getComputedStyle(win.document.documentElement).getPropertyValue(name).trim() || "#888";
+/** A theme colour as the view's own element has it: the window it sits in may wear another palette than the page (`data-palette`, Qixi Q0086). */
+const css = (el: Element, name: string) => (el.ownerDocument.defaultView ?? window).getComputedStyle(el).getPropertyValue(name).trim() || "#888";
 
 /** One swing of a natural frequency's shape, there and back (a choice: slow enough to follow). */
 const SWING_MS = 2400;
@@ -306,7 +307,7 @@ export class Viewer {
     this.renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true, stencil: true });
     this.renderer.setPixelRatio(Math.min(this.win.devicePixelRatio, 2));
     this.renderer.domElement.className = "viewer";
-    this.cube = new ViewCube(this.win);
+    this.cube = new ViewCube(this.win, this.el);
     el.appendChild(this.renderer.domElement);
     this.camera.up.set(0, 0, 1);
     this.controls = new OrbitControls(this.camera, this.renderer.domElement);
@@ -409,12 +410,15 @@ export class Viewer {
     this.unorbit();
     this.controls.dispose();
     this.renderer.dispose();
+    // The graphics memory goes now, not when the browser collects the canvas: a page keeps only some 16 contexts, and
+    // Zhinü's windows open and close many times (Qixi Q0089).
+    this.renderer.forceContextLoss();
     this.renderer.domElement.remove();
   }
 
   /** Re-read the theme variables (after light/dark changes). */
   applyTheme() {
-    this.scene.background = new THREE.Color(css(this.win, "--bg"));
+    this.scene.background = new THREE.Color(css(this.el, "--bg"));
     this.cube.applyTheme();
     this.paint(this.lastHighlights, this.lastHoleTones);
     this.paintEdges(this.lastEdgeMarks);
@@ -599,7 +603,7 @@ export class Viewer {
         if (!m.attributes.normal) geo.computeVertexNormals();
         // Marked: the accent the kept triangles also light in once the body is made, and never see-through (a faint mark is no label).
         const marked = (m as { tone?: string }).tone === "warn";
-        const o = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ color: marked ? css(this.win, "--accent") : b.spec.kind === "board" ? 0x2f6b45 : 0xd8c39a, roughness: 0.75, metalness: 0.05, side: THREE.DoubleSide }));
+        const o = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ color: marked ? css(this.el, "--accent") : b.spec.kind === "board" ? 0x2f6b45 : 0xd8c39a, roughness: 0.75, metalness: 0.05, side: THREE.DoubleSide }));
         o.userData = { marked };
         g.add(o);
       }
@@ -649,7 +653,7 @@ export class Viewer {
           mat.transparent = clear;
           mat.opacity = clear ? (role ? 0.13 : 0.32) : 1;
           mat.depthWrite = !clear;
-          mat.emissive.set(role === "about" ? css(this.win, "--accent") : "#000");
+          mat.emissive.set(role === "about" ? css(this.el, "--accent") : "#000");
           mat.emissiveIntensity = role === "about" ? 0.45 : 1;
         }
       }
@@ -658,7 +662,7 @@ export class Viewer {
       const mat = p.mesh.material as THREE.MeshStandardMaterial, role = this.roles?.(p.spec.instance);
       mat.transparent = role === "faint";
       mat.opacity = role === "faint" ? 0.13 : 1;
-      mat.emissive.set(role === "about" ? css(this.win, "--accent") : "#000");
+      mat.emissive.set(role === "about" ? css(this.el, "--accent") : "#000");
     }
     // The review lens's Before shapes (D0192) see through like the bodies they stand for.
     for (const g of this.beforeLayer.children) {
@@ -720,7 +724,7 @@ export class Viewer {
     if (plane && n && sec) {
       const range = this.sectionRange(sec.normal);
       const size = range ? Math.max(10, (this.shown()?.size ?? 100) * 2) : 100;
-      const capColor = new THREE.Color(css(this.win, "--accent"));
+      const capColor = new THREE.Color(css(this.el, "--accent"));
       let order = 1;
       for (const b of this.bodies.values()) {
         if (!b.group.visible) continue;
@@ -979,7 +983,7 @@ export class Viewer {
     // The old highlights' geometry and material go with them (batch 41 r1: every hover made new ones and kept the old
     // ones' GPU buffers until the page closed).
     for (const [, b] of this.bodies) for (const c of [...b.group.children]) if (c.userData.highlight) { b.group.remove(c); disposeMesh(c); }
-    const tone: Record<Highlight["tone"], string> = { hover: css(this.win, "--accent-blue"), picked: css(this.win, "--accent"), other: css(this.win, "--accent-pink"), fail: css(this.win, "--bad"), warn: css(this.win, "--warn"), review: css(this.win, "--agent-ink"), clash: css(this.win, "--bad") };
+    const tone: Record<Highlight["tone"], string> = { hover: css(this.el, "--accent-blue"), picked: css(this.el, "--accent"), other: css(this.el, "--accent-pink"), fail: css(this.el, "--bad"), warn: css(this.el, "--warn"), review: css(this.el, "--agent-ink"), clash: css(this.el, "--bad") };
     for (const h of highlights) {
       const b = this.bodies.get(h.body);
       if (!b || !h.faces.length) continue;
@@ -1000,13 +1004,13 @@ export class Viewer {
     }
     for (const [key, { mesh }] of this.holes) {
       const t = holeTones.get(key);
-      (mesh.material as THREE.MeshBasicMaterial).color.set(t ? tone[t] : css(this.win, "--accent-blue"));
+      (mesh.material as THREE.MeshBasicMaterial).color.set(t ? tone[t] : css(this.el, "--accent-blue"));
       mesh.scale.setScalar(t ? 1.25 : 1);
     }
     for (const c of this.markers.children) disposeMesh(c);
     this.markers.clear();
     for (const m of markers) {
-      const s = new THREE.Mesh(new THREE.SphereGeometry(1.6, 20, 12), new THREE.MeshBasicMaterial({ color: m.level === "fail" ? tone.fail : m.level === "warn" ? tone.warn : css(this.win, "--good"), depthTest: false, transparent: true, opacity: 0.9 }));
+      const s = new THREE.Mesh(new THREE.SphereGeometry(1.6, 20, 12), new THREE.MeshBasicMaterial({ color: m.level === "fail" ? tone.fail : m.level === "warn" ? tone.warn : css(this.el, "--good"), depthTest: false, transparent: true, opacity: 0.9 }));
       s.renderOrder = 3;
       s.position.set(...m.at);
       this.markers.add(s);
@@ -1142,7 +1146,7 @@ export class Viewer {
     if (at) {
       const g = new THREE.BufferGeometry();
       g.setAttribute("position", new THREE.Float32BufferAttribute(at, 3));
-      const dot = new THREE.Points(g, new THREE.PointsMaterial({ color: css(this.win, tone === "hover" ? "--accent-blue" : "--accent"), size: tone === "hover" ? 11 : 9, sizeAttenuation: false, depthTest: false, transparent: true }));
+      const dot = new THREE.Points(g, new THREE.PointsMaterial({ color: css(this.el, tone === "hover" ? "--accent-blue" : "--accent"), size: tone === "hover" ? 11 : 9, sizeAttenuation: false, depthTest: false, transparent: true }));
       dot.renderOrder = 5;
       dot.userData = { tone };
       this.snapDots.add(dot);
@@ -1155,7 +1159,7 @@ export class Viewer {
     if (points.length) {
       const g = new THREE.BufferGeometry();
       g.setAttribute("position", new THREE.Float32BufferAttribute(points.flat(), 3));
-      const dots = new THREE.Points(g, new THREE.PointsMaterial({ color: css(this.win, "--accent"), size: 10, sizeAttenuation: false, depthTest: false, transparent: true }));
+      const dots = new THREE.Points(g, new THREE.PointsMaterial({ color: css(this.el, "--accent"), size: 10, sizeAttenuation: false, depthTest: false, transparent: true }));
       dots.renderOrder = 5;
       dots.userData = { tone: "selected", count: points.length };
       this.snapDots.add(dots);
@@ -1274,7 +1278,7 @@ export class Viewer {
       const pos: number[] = [];
       for (const c of e.chains) for (let i = 1; i < c.length; i++) pos.push(...c[i - 1]!, ...c[i]!);
       const g = new LineSegmentsGeometry().setPositions(pos);
-      const mat = new LineMaterial({ color: new THREE.Color(css(this.win, m.tone === "hover" ? "--accent-blue" : "--accent")).getHex(), linewidth: m.tone === "hover" ? 4 : 5, depthTest: false, transparent: true });
+      const mat = new LineMaterial({ color: new THREE.Color(css(this.el, m.tone === "hover" ? "--accent-blue" : "--accent")).getHex(), linewidth: m.tone === "hover" ? 4 : 5, depthTest: false, transparent: true });
       mat.resolution.set(w, h);
       const line = new LineSegments2(g, mat);
       line.position.copy(b.group.position);
@@ -1301,7 +1305,7 @@ export class Viewer {
         seg(lo, [lo[0], lo[1], hi[2]]);
       } else if (d.via) { seg(d.from, d.via); seg(d.via, d.to); } else seg(d.from, d.to);
       const g = new LineSegmentsGeometry().setPositions(pos);
-      const mat = new LineMaterial({ color: new THREE.Color(css(this.win, d.agent ? "--agent-ink" : "--accent")).getHex(), linewidth: 2, dashed: !!d.pending, dashSize: 1.5, gapSize: 1, depthTest: false, transparent: true });
+      const mat = new LineMaterial({ color: new THREE.Color(css(this.el, d.agent ? "--agent-ink" : "--accent")).getHex(), linewidth: 2, dashed: !!d.pending, dashSize: 1.5, gapSize: 1, depthTest: false, transparent: true });
       mat.resolution.set(w, h);
       const line = new LineSegments2(g, mat);
       if (d.pending) line.computeLineDistances();
@@ -1374,7 +1378,7 @@ export class Viewer {
   setGhost(transforms: Record<string, Transform> | undefined) {
     this.ghost.clear();
     if (transforms) {
-      const color = css(this.win, "--agent-ink");
+      const color = css(this.el, "--agent-ink");
       const mat = new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.38, depthWrite: false, side: THREE.DoubleSide });
       const edge = new THREE.LineBasicMaterial({ color });
       const place = (o: THREE.Object3D, t: Transform) => { o.position.set(...t.translate); o.quaternion.set(...t.rotate); };
@@ -1454,7 +1458,7 @@ export class Viewer {
     }
     this.clashes.clear();
     if (meshes?.length) {
-      const bad = css(this.win, "--bad");
+      const bad = css(this.el, "--bad");
       const fill = new THREE.MeshStandardMaterial({ color: bad, emissive: bad, emissiveIntensity: 0.55, transparent: true, opacity: 0.8, depthTest: false, side: THREE.DoubleSide });
       const edge = new THREE.LineBasicMaterial({ color: bad, depthTest: false });
       for (const m of meshes) {
@@ -1503,9 +1507,9 @@ export class Viewer {
       g.setIndex(index);
       // Unlit, so a colour on the part is the colour on the scale; the part's own edges give it its shape.
       this.strength.add(new THREE.Mesh(g, new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 })));
-      for (const m of b.meshes) this.strength.add(new THREE.LineSegments(new THREE.EdgesGeometry(m.geometry, 30), new THREE.LineBasicMaterial({ color: css(this.win, "--muted") })));
+      for (const m of b.meshes) this.strength.add(new THREE.LineSegments(new THREE.EdgesGeometry(m.geometry, 30), new THREE.LineBasicMaterial({ color: css(this.el, "--muted") })));
       g.computeBoundingSphere();
-      const ball = new THREE.Mesh(new THREE.SphereGeometry(g.boundingSphere!.radius * 0.018, 16, 12), new THREE.MeshBasicMaterial({ color: css(this.win, "--bad"), depthTest: false }));
+      const ball = new THREE.Mesh(new THREE.SphereGeometry(g.boundingSphere!.radius * 0.018, 16, 12), new THREE.MeshBasicMaterial({ color: css(this.el, "--bad"), depthTest: false }));
       ball.position.fromArray(at, 3 * near);
       ball.renderOrder = 14;
       this.strength.add(ball);
@@ -1551,7 +1555,7 @@ export class Viewer {
     const size = (this.shown()?.size ?? 50) * 0.16;
     for (const a of arrows) {
       const d = new THREE.Vector3(...a.dir).normalize();
-      this.loadArrows.add(new THREE.ArrowHelper(d, new THREE.Vector3(...a.at).addScaledVector(d, -size), size, css(this.win, "--accent"), size * 0.3, size * 0.16));
+      this.loadArrows.add(new THREE.ArrowHelper(d, new THREE.Vector3(...a.at).addScaledVector(d, -size), size, css(this.el, "--accent"), size * 0.3, size * 0.16));
     }
     this.el.dataset["loadArrows"] = String(arrows.length);
     this.render();
@@ -1568,7 +1572,7 @@ export class Viewer {
     this.routes.clear();
     let tubes = 0;
     if (routes?.length) {
-      const mat = new THREE.MeshStandardMaterial({ color: css(this.win, "--muted"), roughness: 0.6, metalness: 0.05 });
+      const mat = new THREE.MeshStandardMaterial({ color: css(this.el, "--muted"), roughness: 0.6, metalness: 0.05 });
       const v = (p: Vec3) => new THREE.Vector3(p[0], p[1], p[2]);
       for (const r of routes) {
         for (const b of r.branches) {
@@ -1619,7 +1623,7 @@ export class Viewer {
     this.routeHandles.clear();
     this.onHandleMove = onMove;
     if (handles?.length) {
-      const mat = new THREE.MeshBasicMaterial({ color: css(this.win, "--accent"), depthTest: false, transparent: true, opacity: 0.9 });
+      const mat = new THREE.MeshBasicMaterial({ color: css(this.el, "--accent"), depthTest: false, transparent: true, opacity: 0.9 });
       for (const h of handles) {
         const ball = new THREE.Mesh(new THREE.SphereGeometry(Math.max(1, h.size), 16, 12), mat);
         ball.position.set(h.at[0], h.at[1], h.at[2]);
@@ -1709,7 +1713,7 @@ export class Viewer {
   setDrawGhost(lines: Vec3[][] | undefined) {
     this.drawGhost.clear();
     if (lines?.length) {
-      const mat = new THREE.LineDashedMaterial({ color: css(this.win, "--agent-ink"), dashSize: 1.5, gapSize: 1, depthTest: false, transparent: true });
+      const mat = new THREE.LineDashedMaterial({ color: css(this.el, "--agent-ink"), dashSize: 1.5, gapSize: 1, depthTest: false, transparent: true });
       for (const l of lines) {
         const line = new THREE.Line(new THREE.BufferGeometry().setFromPoints(l.map((p) => new THREE.Vector3(...p))), mat);
         line.computeLineDistances();
@@ -1731,13 +1735,13 @@ export class Viewer {
     if (lines?.length) {
       const g = new THREE.Group();
       g.name = id;
-      const good = css(this.win, "--good"), fg = css(this.win, "--fg");
+      const good = css(this.el, "--good"), fg = css(this.el, "--fg");
       // External geometry (Niulang D0125): long dashes in --accent-pink as the sketcher draws it (FreeCAD draws it
       // purple), --bad when its source is gone. Dash length in mm, so it reads the same at any zoom on a part.
       const ext = new Set<string>();
       for (const l of lines) {
         const external = l.freedom === "external" || l.freedom === "missing";
-        const color = l.freedom === "free" ? fg : l.freedom === "external" ? css(this.win, "--accent-pink") : l.freedom === "missing" ? css(this.win, "--bad") : good;
+        const color = l.freedom === "free" ? fg : l.freedom === "external" ? css(this.el, "--accent-pink") : l.freedom === "missing" ? css(this.el, "--bad") : good;
         const mat = external
           ? new THREE.LineDashedMaterial({ color, dashSize: 1.6, gapSize: 0.8, depthTest: false, transparent: true })
           : new THREE.LineBasicMaterial({ color, depthTest: false, transparent: true });
@@ -1797,7 +1801,8 @@ export class Viewer {
           if (r.lost || isCornerRef(r)) continue;
           for (const f of b.refFaces.get(r.id) ?? []) if (!refOfFace.has(f)) refOfFace.set(f, { id: r.id, name: r.name });
         }
-        ib = { id: key, meshes: meshes as InkBody["meshes"], refOfFace };
+        const title = b.spec.view.body.title;
+        ib = { id: key, name: b.spec.instance === "self" ? title : `${title} (${b.spec.instance})`, meshes: meshes as InkBody["meshes"], refOfFace };
         this.inkBodyCache.set(b, { m: m.clone(), ib });
       }
       out.push(ib);
@@ -1820,7 +1825,7 @@ export class Viewer {
     }
     this.ink3d.clear();
     const w = this.el.clientWidth || 1, h = this.el.clientHeight || 1;
-    const accent = css(this.win, "--accent");
+    const accent = css(this.el, "--accent");
     // Show through (Niulang 0222): a see-through copy at the hung notes' strength, so it reads as behind the part.
     const THROUGH_ALPHA = 0.35;
     const addLine = (pts0: readonly (readonly number[])[], color: string, width: number, alpha: number, seeThrough: boolean, tag: Record<string, unknown>) => {

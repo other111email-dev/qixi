@@ -2,6 +2,7 @@
  * After a Run, the outputs ticked Plot open by themselves (batch 45, Ben: "didn't seem to work"): a strip each, digital-looking
  * ones as a solid line, and the next Run's take the same window. ZHINU_E2E_SHOTS=<folder> keeps screenshots.
  */
+import { byCell } from "./cell-id.ts";
 import { join } from "node:path";
 import { expect, test } from "@playwright/test";
 import { connectSession, newSimText, type SessionClient } from "@zhinu/core";
@@ -24,7 +25,7 @@ test("a run's ticked signals open in one Plot window, digital ones as lines", as
   await c.call("sim.setup.edit", { ops: [{ op: "test.set", test: { name: "tran" } }, out("CLK", true), out("RST", true), out("VCC", false)], why: "e2e" });
 
   await page.goto(`/?design=${encodeURIComponent(cell)}`);
-  await expect(page.locator(`.app[data-design="${cell}"]`)).toBeVisible({ timeout: 15_000 });
+  await expect(page.locator(`.app${byCell("data-design", cell)}`)).toBeVisible({ timeout: 15_000 });
   await page.getByRole("button", { name: "Simulate", exact: true }).click();
   const run = page.locator(".simw").getByRole("toolbar", { name: "Run" }).getByRole("button", { name: "Run", exact: true });
   await run.click();
@@ -63,7 +64,7 @@ test("Plot all beside the other windows of a first visit: the curves get the roo
   await c.call("dispatch", { commands: { type: "sim.file.write", args: { name: "tran", text: newSimText("tran", { analysis: { kind: "tran", step: "10n", stop: "20u" } }) } } as never });
   await c.call("sim.setup.edit", { ops: [{ op: "test.set", test: { name: "tran" } }] as never, why: "e2e" });
   await page.goto(`/?design=${encodeURIComponent(cell)}`);
-  await expect(page.locator(`.app[data-design="${cell}"]`)).toBeVisible({ timeout: 15_000 });
+  await expect(page.locator(`.app${byCell("data-design", cell)}`)).toBeVisible({ timeout: 15_000 });
   await page.getByRole("button", { name: "Simulate", exact: true }).click();
   await page.locator(".simw").getByRole("toolbar", { name: "Run" }).getByRole("button", { name: "Run", exact: true }).click();
   await page.locator(".simw").getByRole("button", { name: "Plot all", exact: true }).click({ timeout: 45_000 });

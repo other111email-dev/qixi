@@ -332,6 +332,12 @@ describe("ink in 3D: a circle that starts beside the part (Q0088)", () => {
       expect(w).toEqual(embedStroke("c1", pts, CAM, SIZE, [housing]));
     }
   });
+  it("over the edge of a plate, near a lower corner seen past it: on the plate's top, not at that corner behind it", () => {
+    const plate2 = boxBody("plate", [-30, -25, 0], [30, 25, 8]), cam: DrawCamera = { position: [55, -115, 130], target: [0, 0, 10], up: [0, 0, 1], fov: 40 }, size: [number, number] = [860, 700];
+    const w = embedStroke("m1", drawn(projectPoint(cam, size, [30, 8, 8])!, 60), cam, size, [plate2]);
+    for (const p of w.points) expect(p[2]).toBeCloseTo(8, 2);
+    expect(w.words).toMatch(/^a mark on the edge middle \(30, 0, 8\)|^a loop on the plane of Top face/);
+  });
   it("its words say where it is after the part changed", () => {
     const w = embedStroke("e1", drawn(px([15, 20, 10]), 40), CAM, SIZE, [box]);
     expect(w.words).toMatch(/, 10\)$/);

@@ -7,6 +7,7 @@
  * Screenshots go to $R_SHOTS when set (tests/e2e/shots/batch-28/R-shots/).
  * Run: cd tests/e2e && ZHINU_E2E_PORT=5540 ZHINU_E2E_SKIP_PREVIEW=1 npx playwright test probe-pills.spec.ts
  */
+import { cellIdRe } from "./cell-id.ts";
 import { existsSync, mkdirSync } from "node:fs";
 import { expect, type Page, test } from "@playwright/test";
 import { type Actor, connectSession, type SessionClient } from "@zhinu/core";
@@ -33,7 +34,7 @@ test("e8 + e10: the agent's probe pair on R2 doesn't cross in either view; its p
   const canvas = page.locator(".schematic canvas.viewer").first();
   await expect(canvas).toHaveAttribute("data-view", /scale/, { timeout: 20_000 });
   const person = await connectSession(RPC, ben, WebSocket as never);
-  await expect.poll(async () => (await person.call("state.get", {}))?.designId, { timeout: 15_000 }).toBe("demo/ecc83");
+  await expect.poll(async () => (await person.call("state.get", {}))?.designId, { timeout: 15_000 }).toMatch(cellIdRe("demo/ecc83"));
   const bot = await connectSession(RPC, agent, WebSocket as never);
   const anchor = async (t: string) => (await bot.call("query.resolve", { target: t })).anchors[0]!;
   await bot.call("dispatch", { commands: [{ type: "probe.show", args: { red: { anchor: await anchor("R2.1") }, black: { anchor: await anchor("R2.2") }, instrument: "dc_volts" } }] as never, why: "where to probe R2" });

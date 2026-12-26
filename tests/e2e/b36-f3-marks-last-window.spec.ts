@@ -7,6 +7,7 @@
  * overlays are as they were.
  * Run: cd tests/e2e && ZHINU_E2E_PORT=5820 ZHINU_E2E_SKIP_PREVIEW=1 npx playwright test b36-f3-marks-last-window.spec.ts
  */
+import { cellIdRe } from "./cell-id.ts";
 import { existsSync } from "node:fs";
 import { expect, type Locator, type Page, test } from "@playwright/test";
 import { type Actor, connectSession } from "@zhinu/core";
@@ -51,7 +52,7 @@ test.afterEach(async () => {
   const c = await connectSession(RPC, ben, WebSocket as never);
   try {
     const st = await c.call("state.get", {});
-    if (overlaysBefore >= 0 && st?.designId === DESIGN) expect(Object.keys(st.project.overlays).length).toBe(overlaysBefore);
+    if (overlaysBefore >= 0 && st && cellIdRe(DESIGN).test(st.designId)) expect(Object.keys(st.project.overlays).length).toBe(overlaysBefore);
   } finally {
     c.close();
     overlaysBefore = -1;
@@ -65,7 +66,7 @@ test("f3: marks stay while a window on the cell is open, and go when the last on
   await expect(page.locator(".conn-live")).toBeVisible();
   await expect(canvas(page)).toHaveAttribute("data-view", /scale/, { timeout: 20_000 });
   const c = await connectSession(RPC, ben, WebSocket as never);
-  await expect.poll(async () => (await c.call("state.get", {}))?.designId, { timeout: 15_000 }).toBe(DESIGN);
+  await expect.poll(async () => (await c.call("state.get", {}))?.designId, { timeout: 15_000 }).toMatch(cellIdRe(DESIGN));
   const st = (await c.call("state.get", {}))!;
   overlaysBefore = Object.keys(st.project.overlays).length;
   const doc = Object.values(st.project.sheets).find((d) => d.symbols.some((s) => s.annotations[0]?.reference === "R2"))!;

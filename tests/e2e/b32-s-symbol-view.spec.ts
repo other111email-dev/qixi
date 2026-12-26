@@ -11,6 +11,7 @@
  * Screenshots go to ZHINU_SHOTS when set (the report's g3-shots). What each test changes is put back in afterEach:
  * the Workspace, Recent and Pin ends prefs, and the cells and libraries it made. Parts and cells are TEST DATA.
  */
+import { byCell } from "./cell-id.ts";
 import { expect, type Page, test } from "@playwright/test";
 import { type Actor, connectSession, type LibSymbol, pinLocation, type Prefs, type Project, type SessionClient } from "@zhinu/core";
 
@@ -41,7 +42,7 @@ async function connect(): Promise<SessionClient> {
 async function openCell(page: Page, id: string) {
   await page.goto(`/?design=${encodeURIComponent(id)}`);
   await expect(page.locator(".conn-live")).toBeVisible({ timeout: 30_000 });
-  await expect(page.locator(`.app[data-design="${id}"]`)).toBeVisible({ timeout: 15_000 });
+  await expect(page.locator(`.app${byCell("data-design", id)}`)).toBeVisible({ timeout: 15_000 });
   await expect(page.locator("canvas.viewer").first()).toHaveAttribute("data-view", /scale/);
   await page.evaluate(() => new Promise((res) => requestAnimationFrame(() => requestAnimationFrame(res))));
 }

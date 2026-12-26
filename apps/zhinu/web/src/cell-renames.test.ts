@@ -19,3 +19,11 @@ it("the first save of a KiCad file is no change of cell: Draw's text, its Undo a
   expect(sameCell("ecc83", "amp")).toBe(false);
   expect(sameCell("ecc83", "demo/ecc83")).toBe(false);
 });
+it("a cell's marks, and the trail that led to it, go on under its new id", async () => {
+  const { findPills } = await import("./find-pills.ts"), { nav } = await import("./system-nav.ts");
+  findPills.add("demo/ecc83", { target: "R1", kind: "part", text: "R1" });
+  nav.set({ stack: [{ fromId: "system", fromName: "System", toId: "demo/ecc83", toName: "Amp", ref: "A1", path: "", uuid: "u" }], focus: { designId: "demo/ecc83", nets: ["OUT"], blockRefs: [] } });
+  cellRenamed("demo/ecc83", "ecc83");
+  expect([findPills.get("demo/ecc83").length, findPills.get("ecc83").map((p) => p.target)]).toEqual([0, ["R1"]]);
+  expect([nav.get().stack[0]!.toId, nav.get().focus?.designId]).toEqual(["ecc83", "ecc83"]);
+});

@@ -33,8 +33,10 @@ const row = async (id: string) => ((await c.call("niulang.items.list", {})) as {
 /** Zhinü's cell and Niulang's, each found from the other's row, as Open in Zhinü / Open in Niulang do. */
 const bothWays = async (zhinu: string, niulang: string) => {
   const cells = (await c.call("cells.list", {})) as { id: string; folders: string[] }[], items = await c.call("niulang.items.list", {});
-  expect(niulangIdOf({ folders: cells.find((x) => x.id === zhinu)!.folders }, items)).toBe(niulang);
-  expect(zhinuIdOf((await row(niulang))!.folders!, cells)).toBe(zhinu);
+  // Kept, it has one id in both apps, and its KiCad file's name still finds it (Qixi Q0084).
+  expect(((await c.call("cell.find", { ref: zhinu })) as { cell?: { id: string } }).cell?.id).toBe(niulang);
+  expect(niulangIdOf({ folders: cells.find((x) => x.id === niulang)!.folders }, items)).toBe(niulang);
+  expect(zhinuIdOf((await row(niulang))!.folders!, cells)).toBe(niulang);
 };
 const write = async () => { const v = await c.call("wiring.get", { fresh: true }); await c.call("wiring.write", { wiring: v.wiring, ...(v.hash ? { baseHash: v.hash } : {}), why: "Add a view… › Assembly" }); };
 

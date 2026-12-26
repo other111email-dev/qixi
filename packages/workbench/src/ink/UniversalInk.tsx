@@ -880,7 +880,7 @@ function InkLayerIn({ store, across, item, historyKey: designId, sameItem, me, d
       if (!d) return toast(`Not saved: “${text}”. The drawing it was in isn't there any more.`);
       if (text === (d.src.text ?? "")) return;
       const o = markOf(d);
-      if (!o || !store?.editText) return text ? replaceShown(d, (s) => ({ ...s, text }), no) : onErase([d.did]);
+      if (!o || !store?.editText || store.editsText?.(o) === false) return text ? replaceShown(d, (s) => ({ ...s, text }), no) : onErase([d.did]);
       // The undo step is recorded now, not when the reply comes, so an Undo pressed right away takes this edit back.
       const step: Step = { kind: "design" };
       record(step);

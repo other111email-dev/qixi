@@ -20,10 +20,11 @@
 import { type RefObject, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import type { Character } from "./character.ts";
-import { type BreakState, breakLeft, type Bubble, endBreak, input, isNight, mood as moodOf, type Mood, settingsOf, skyAt, snooze, startBreaks, takeBreak, tick } from "./logic.ts";
+import { breakLeft, type Bubble, endBreak, input, isNight, mood as moodOf, type Mood, settingsOf, skyAt, snooze, takeBreak, tick } from "./logic.ts";
 import { HELPER_OFF, helperCovers, type HelperState, helperStep } from "./helper.ts";
 import { at, besideOf, clearLedges, covers, cutLedges, type Ctx, type Goal, type Ledge, type Place, poke, type Rect, type Roam, SIZE, start, step } from "./roam.ts";
-import { HANDOFF_EVENT, meet, type Meeting, type Met, type Side } from "./handoffs.ts";
+import { HANDOFF_EVENT, meet, type Meeting, type Side } from "./handoffs.ts";
+import { hears, newPair, type Pair } from "./pair.ts";
 import { CH, CW } from "./scene.ts";
 import type { CompanionSettings } from "./settings.ts";
 import { lastPointings, OUTCOME_EVENT, type Outcome, POINT_EVENT, type Pointing } from "./signals.ts";
@@ -70,6 +71,8 @@ export interface CompanionProps {
   side?: Side;
   /** The second one on the page: the break reminders, "It's late" and what a check found are the first one's to say. */
   quiet?: boolean;
+  /** What both know (pair.ts); one companion alone has its own. Kept the same for as long as this one is there. */
+  pair?: Pair;
 }
 
 /** Work shorter than this doesn't bring the helper in ("longer than a moment", docs/batch-10.md item 3). */
@@ -275,7 +278,8 @@ export function Companion(props: CompanionProps) {
   const [, rerender] = useState(0);
 
   // What the mood is made of. Refs: the clock reads them; nothing here re-renders per frame.
-  const breaks = useRef<BreakState>(startBreaks(Date.now()));
+  const own = useRef<Pair>(undefined);
+  const { breaks, met } = props.pair ?? (own.current ??= newPair(Date.now()));
   const lastEdit = useRef<number>(undefined);
   const woven = useRef(0);
   const outcome = useRef<{ ok: boolean; at: number }>(undefined);
@@ -383,7 +387,6 @@ export function Companion(props: CompanionProps) {
   }, [quiet]);
 
   // A handoff between the two companions (handoffs.ts): one walks over, the other waits. No words: what happened is in the chat.
-  const met = useRef<Met>(undefined);
   useEffect(() => {
     if (!side) return;
     const on = (e: Event) => {
@@ -417,6 +420,7 @@ export function Companion(props: CompanionProps) {
   // Before she is on the page (a layout effect), so nothing is pointed at between her showing and her listening.
   useLayoutEffect(() => {
     const heard = (p: Pointing) => {
+      if (!hears(p, side)) return;
       // A view's first report once it shows a design: what's there already is old news.
       const fresh = !!p.doc && !sources.current.has(p.source);
       if (p.doc) sources.current.add(p.source);
@@ -439,7 +443,7 @@ export function Companion(props: CompanionProps) {
       window.removeEventListener(POINT_EVENT, on);
       window.removeEventListener(callEvent, called);
     };
-  }, [callEvent, callSelector, character, quiet]);
+  }, [callEvent, callSelector, character, quiet, side]);
 
   /** The goal now: a walkthrough step, else the newest thing pointed at (for a while), else being called. */
   const goalNow = (now: number): { goal?: Goal; sticky: boolean } => {
@@ -689,7 +693,7 @@ export function Companion(props: CompanionProps) {
   };
 
   const now = Date.now();
-  const left = breakLeft(breaks.current, now);
+  const left = quiet ? undefined : breakLeft(breaks.current, now); // the first one says it
   const suggesting = breaks.current.suggesting && bubble?.kind === "break";
   const night = isNight(new Date(now), settings);
   const showBubble = !!(left || (bubble && (bubble.kind !== "break" || suggesting)) || line);

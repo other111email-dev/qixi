@@ -3,6 +3,7 @@
  * its own sheet, camera and selection. The view in front (views.ts) plays
  * walkthroughs and answers agents.
  */
+import { useCellVisit } from "./cell-renames.ts";
 import { drawUnfitted, useCellRows } from "./cell-rows.ts";
 import { isAutoNetName, shownNotes, unfittedRefs } from "@zhinu/core";
 import { GuideLine, useCellGuide } from "./guide.tsx";
@@ -168,9 +169,9 @@ export function SchematicPanel({ panelId, initialPath, pathAsked, onTitle, viewO
   useEffect(() => setInnerNet(undefined), [path, explode]);
 
   // A different design: back to its root sheet, nothing selected (not on first show: keep the sheet asked for).
-  const shownDesign = useRef<string | undefined>(undefined);
+  const shownDesign = useRef<string | undefined>(undefined), visit = useCellVisit(src.designId);
   useEffect(() => {
-    const key = `${src.designId}|${project?.name ?? ""}`;
+    const key = `${visit}|${project?.name ?? ""}`; // its new id alone (Qixi Q0084) isn't another design
     if (shownDesign.current !== undefined && shownDesign.current !== key) {
       setPath(undefined);
       setSelection([]);

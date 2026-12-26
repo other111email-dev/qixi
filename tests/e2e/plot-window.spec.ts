@@ -33,7 +33,7 @@ async function open(page: Page) {
   await expect(page.locator(".conn-live")).toBeVisible();
   // The windows are up: an agent's view.openTab goes to the dock, and one sent before it exists has nowhere to open
   // (live alone isn't enough: batch 38 fixE2E, the standalone run's slower start lost the Plot tab).
-  await expect(page.locator('.app[data-design="fixture/rc_filter"]')).toBeVisible({ timeout: 15_000 });
+  await expect(page.locator('.app:is([data-design="fixture/rc_filter"], [data-design="rc_filter"])')).toBeVisible({ timeout: 15_000 });
   await expect(page.locator(".dv-groupview").first()).toBeVisible();
 }
 const maximise = (page: Page, panel: string) => page.locator(".dv-groupview", { has: page.locator(panel) }).getByRole("button", { name: "Maximise" }).click();

@@ -40,7 +40,7 @@ test("the agent's computed trace: under Computed, its card with the formula and 
   await page.clock.resume();
   await page.goto("/?design=fixture/sim_rc");
   await expect(page.locator(".conn-live")).toBeVisible();
-  await expect(page.locator('.app[data-design="fixture/sim_rc"]')).toBeVisible({ timeout: 15_000 });
+  await expect(page.locator('.app:is([data-design="fixture/sim_rc"], [data-design="sim_rc"])')).toBeVisible({ timeout: 15_000 });
 
   const { run } = await c.call("sim.run", { analysis: { kind: "tran", stop: "4m" } });
   await c.call("view.openTab", { tab: "plot", run: run.uuid, plot: 0, title: "RC transient" });
@@ -117,7 +117,7 @@ test("the agent's computed trace: under Computed, its card with the formula and 
 
   // Reopening the plot keeps it (the view stores the script; the window runs it again).
   await page.reload();
-  await expect(page.locator('.app[data-design="fixture/sim_rc"]')).toBeVisible({ timeout: 15_000 });
+  await expect(page.locator('.app:is([data-design="fixture/sim_rc"], [data-design="sim_rc"])')).toBeVisible({ timeout: 15_000 });
   await c.call("view.openTab", { tab: "plot", run: run.uuid, plot: 0, title: "RC transient" });
   await expect(page.locator(".plot-panel").getByRole("tree", { name: "Signals" }).locator('.plot-computed-row[data-computed="c1"] .tree-size')).toHaveText("V", { timeout: 120_000 });
   await expect(page.locator('.plot-panel .plot-chip[data-signal="computed:c1"]')).toContainText("IN − (OUT shifted 90°)");

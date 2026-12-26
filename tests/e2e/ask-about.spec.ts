@@ -10,6 +10,7 @@
  * message goes at once with the picture (D0356); with auto-send off, into the
  * input to read first.
  */
+import { byCell } from "./cell-id.ts";
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { expect, type Page, test } from "@playwright/test";
@@ -107,7 +108,7 @@ async function setup(page: Page, before?: (c: SessionClient) => Promise<void>) {
   await page.goto(`/?design=${encodeURIComponent(designId)}`);
   await expect(page.locator(".conn-live")).toBeVisible({ timeout: 30_000 });
   await expect.poll(async () => (await c.call("state.get", {}))?.designId, { timeout: 15_000 }).toBe(designId);
-  await expect(page.locator(`.app[data-design="${designId}"]`)).toBeVisible({ timeout: 15_000 });
+  await expect(page.locator(`.app${byCell("data-design", designId)}`)).toBeVisible({ timeout: 15_000 });
   await expect(page.locator("canvas.viewer").first()).toHaveAttribute("data-view", /scale/);
   return { c, designId };
 }

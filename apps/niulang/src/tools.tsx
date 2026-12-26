@@ -410,7 +410,8 @@ export function useViewCommands(): string {
   const situation = t.tool?.kind === "measure" ? "niulang.measure" : t.tool?.kind === "edges" ? "niulang.edges" : ff.form || mf.form || sf.form || shf.form || tf || xf ? "niulang.form" : lens.on ? "niulang.review" : asm && s.mate.draft ? "niulang.mate" : onSurface ? "niulang.surface" : picked ? "niulang.picked" : asm ? "niulang.assembly" : s.feature ? "niulang.feature" : ff.sketch ? "niulang.sketch" : "niulang.idle";
   // Two 3D windows (batch 26 N3): the one in front owns the strip's situation and the commands (the keys act on it).
   const front = s.slot.front;
-  useEffect(() => { if (s.model && front) setSituation(situation); }, [situation, !!s.model, front]);
+  const keysHere = front && s.slot.keys !== false;
+  useEffect(() => { if (s.model && keysHere) setSituation(situation); }, [situation, !!s.model, keysHere]);
   const defs = useMemo<CommandDef[]>(() => {
     const S = () => sNow.current;
     const noFaces = () => (S().picked?.faces.length ? meshPicked(S()) : "Click a face first (Shift+click for more)");
@@ -571,7 +572,7 @@ export function ViewTools() {
   const sRef = useRef(s);
   sRef.current = s;
   useEffect(() => {
-    const on = (e: KeyboardEvent) => { if (e.key === "Enter" && !typingIn(e.target) && measureEnter(sRef.current)) e.preventDefault(); };
+    const on = (e: KeyboardEvent) => { if (e.key === "Enter" && !typingIn(e.target) && sRef.current.slot.keys !== false && measureEnter(sRef.current)) e.preventDefault(); };
     window.addEventListener("keydown", on);
     return () => window.removeEventListener("keydown", on);
   }, []);

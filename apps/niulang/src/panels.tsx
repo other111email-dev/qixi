@@ -55,10 +55,12 @@ export const showPanel = (id: string, params?: Record<string, unknown>) => windo
  * What a window says when it has nothing of the open item to show (Niulang D0053): opening, not in the knowledge
  * base, couldn't be read, or nothing open. Never the previous item's contents.
  */
-export function openNote(s: Pick<ReturnType<typeof useNiulang>, "selected" | "opening" | "items" | "model">): string | undefined {
+export function openNote(s: Pick<ReturnType<typeof useNiulang>, "selected" | "opening" | "items" | "model"> & { slot?: { given?: unknown } }): string | undefined {
   const title = (id: string) => s.items.find((i) => i.id === id)?.title ?? id;
   if (s.model && s.model.id === s.selected) return undefined;
   const o = s.opening;
+  // The page's open cell isn't in the knowledge base (KiCad's demos, a folder opened on its own): there is nowhere for a 3D.
+  if (o?.state === "missing" && s.slot?.given) return `${o.id} is not a cell of the knowledge base, so it has no 3D view. Open another cell and this window follows it, or pick one in its title.`;
   if (o?.state === "missing") return `There is no cell "${o.id}" in the knowledge base (it may have been removed or renamed). Pick one in the Workspace.`;
   if (o?.state === "failed") return `Couldn't open ${title(o.id)}: ${o.text ?? "unknown error"}`;
   if (s.selected) return `Opening ${title(s.selected)}…`;
@@ -160,7 +162,7 @@ export function FeaturePane({ width }: { width: number }) {
           <p className="muted" role="status">{s.opening?.state === "missing" ? openNote(s) : s.items.length ? "Nothing open: pick a cell above, or in the Workspace." : s.error ? "" : "No cells yet."}{s.opening?.state !== "missing" && !s.error && s.client.hello.access?.level !== "viewer" && <> <button type="button" className="link in-text" onClick={() => askAddCell()}>Add your own</button> or <button type="button" className="link in-text" onClick={() => askAddCell("", "example")}>start from an example</button>.</>}</p>
         ))}
         {/* New sketch… and Pad a sketch… (the pane's tools since L9; also find-a-command and the chat): their forms open here, in a quiet footer. */}
-        {foot}
+        {!(s.slot.given && s.opening?.state === "missing") && foot}
       </section>
     </aside>
   );
@@ -546,7 +548,8 @@ export function ViewPanel({ ink, searchFirst }: { ink: InkStore; searchFirst?: n
     <CellRow searchFirst={searchFirst} />
     <section className="nl-view with-pane">
       {/* The cell's features, a slim pane on the view's left (batch 25 L9, Niulang 0218); folds by itself when narrow (d5b) or for a one-entry cell (d6). */}
-      {!bench && <FeaturePane width={width} />}
+      {/* In Zhinü's page another cell comes by itself: what was typed in the pane was for the one before (Qixi Q0089). */}
+      {!bench && <FeaturePane key={s.slot.given ? s.selected ?? "" : ""} width={width} />}
       {/* See through, Fit view: in the key strip under the view (Niulang D0104); here only which bodies show. */}
       {!bench && bodies.length > 1 && (
         <div className="nl-tools" aria-label="Bodies shown">

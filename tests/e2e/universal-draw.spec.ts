@@ -4,6 +4,7 @@
  * is kept once with both places as anchors (Qixi Q0030, batch 35 t9; it was one piece per place),
  * and Show the chat attaches it as one mark with both places in order. Also a PDF-free window (the chat) takes ink.
  */
+import { byCell, cellIdRe } from "./cell-id.ts";
 import { join } from "node:path";
 import { expect, type Page, test } from "@playwright/test";
 import { connectSession, findSymbols, type Overlay, type Project, type SessionClient, symbolBox } from "@zhinu/core";
@@ -45,7 +46,7 @@ test.afterEach(async () => {
 async function open(page: Page, design: string) {
   await page.goto(`/?design=${encodeURIComponent(design)}`);
   await expect(page.locator(".conn-live")).toBeVisible();
-  await expect(page.locator(`.app[data-design="${design}"]`)).toBeVisible({ timeout: 15_000 });
+  await expect(page.locator(`.app${byCell("data-design", design)}`)).toBeVisible({ timeout: 15_000 });
   await expect(page.locator("canvas.viewer").first()).toHaveAttribute("data-view", /scale/);
 }
 
@@ -100,7 +101,7 @@ test("one stroke across the schematic and the board: kept once with both places,
   const c = await session();
   acrossBefore = (await acrossOf(c)).map((a) => a.id);
   await open(page, BOARD_CELL);
-  await expect.poll(async () => (await c.call("state.get", {}))?.designId, { timeout: 15_000 }).toBe(BOARD_CELL);
+  await expect.poll(async () => (await c.call("state.get", {}))?.designId, { timeout: 15_000 }).toMatch(cellIdRe(BOARD_CELL));
   await c.call("dispatch", { commands: { type: "overlay.clear", args: { kind: "ink" } } as never });
   await clearAcross(c);
   await page.evaluate(() => Object.keys(localStorage).filter((k) => k.startsWith("zhinu.ink.shown.")).forEach((k) => localStorage.removeItem(k)));

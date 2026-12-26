@@ -3,6 +3,7 @@
  * window runs it with the circuit, and the Plot shows the serial text beside the waveforms, in light and dark.
  * ZHINU_E2E_SHOTS=<folder> keeps screenshots. Skipped when ngspice (with XSPICE) isn't installed.
  */
+import { byCell } from "./cell-id.ts";
 import { join } from "node:path";
 import { expect, type Page, test } from "@playwright/test";
 import { type Actor, AUTO_STAND_IN_NOTE, connectSession, FIRMWARE_FIELD, newSimText, type Prefs, type SessionClient, simForm } from "@zhinu/core";
@@ -59,7 +60,7 @@ test("an Uno's card takes a .hex; its serial text shows beside the waveforms", a
   await c.call("dispatch", { commands: { type: "sim.model.set", args: { symbol: a1, standIn: "regulator", why: AUTO_STAND_IN_NOTE } } as never });
 
   await page.goto(`/?design=${encodeURIComponent(cell)}`);
-  await expect(page.locator(`.app[data-design="${cell}"]`)).toBeVisible({ timeout: 15_000 });
+  await expect(page.locator(`.app${byCell("data-design", cell)}`)).toBeVisible({ timeout: 15_000 });
   const card = await selectPart(page, "A1");
   await card.getByRole("button", { name: "Model", exact: true }).click();
   const fw = page.getByRole("group", { name: "Firmware of A1" });

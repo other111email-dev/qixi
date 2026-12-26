@@ -107,4 +107,21 @@ describe("undo your own changes in Niulang (D0107)", () => {
     expect(await lidTop()).toBeCloseTo(78, 5);
     expect(Object.values(readNodeMap(dir, `${MECH}/3d.jsonl`)).some((f) => (f as { title?: string }).title === "Boss")).toBe(true);
   }, 240_000);
+
+  it("a window's undo stays in the cells it shows: another cell's newer change is left alone (Qixi Q0089)", async () => {
+    const b = await join_(url, ben);
+    await b.call("niulang.pad", { item: "spacer", itemTitle: "Spacer", sketch: plate as never, length: 3 });
+    await b.call("niulang.pad", { item: "washer", itemTitle: "Washer", sketch: plate as never, length: 1 });
+    const washer = read("projects/washer/washer/views/3d/3d.jsonl");
+    // The newest is the washer's; the window shows the spacer.
+    expect(await b.call("niulang.undo", { cells: ["spacer"] })).toMatchObject({ text: expect.stringMatching(/^Undid: padded /), undone: [{ by: "Ben" }] });
+    expect(existsSync(join(dir, "projects/spacer/spacer/views/3d/3d.jsonl"))).toBe(false);
+    expect(read("projects/washer/washer/views/3d/3d.jsonl")).toBe(washer);
+    // Nothing more of Ben's there, nor in a cell nobody knows; the redo is the spacer's too.
+    expect(await b.call("niulang.undo", { cells: ["no-such-cell"] })).toBeNull();
+    expect(await b.call("niulang.redo", { cells: ["washer"] })).toBeNull();
+    // Without cells, as before: the newest.
+    expect(await b.call("niulang.undo", {})).toMatchObject({ text: expect.stringMatching(/^Undid: padded /) });
+    expect(existsSync(join(dir, "projects/washer/washer/views/3d/3d.jsonl"))).toBe(false);
+  });
 });

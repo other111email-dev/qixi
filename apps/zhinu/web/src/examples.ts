@@ -15,10 +15,9 @@ export async function addExample(z: Z, id: string, name: string, another = false
   try {
     const r = await client.call("examples.add", { id, ...(another ? { another } : {}) });
     if (r.item) {
-      // Mechanical parts only: into the Workspace, and shown in 3D. Who has no list yet gets their first when it opens.
-      const theirs = (await client.call("prefs.get", {})).workspace?.cells;
-      // Asked of the server, not setPrefs: that would show this window Niulang's list alone until the answer.
-      if (theirs && !theirs.includes(r.item)) await client.call("prefs.set", { prefs: { workspace: { cells: [...theirs, r.item] } } });
+      // Mechanical parts only: into the Workspace, and shown in 3D, as any other example; a person's first starts their list.
+      const kept = await workspaceWith(client, r.item);
+      if (kept) await client.call("prefs.set", { prefs: { workspace: { cells: kept } } });
       openThreeD({ cell: r.item });
       if (r.made) toast(`Added ${name} to your knowledge base`);
       return undefined;

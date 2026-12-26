@@ -343,6 +343,9 @@ importers:
       '@lezer/highlight':
         specifier: ^1.2.5
         version: 1.2.5
+      '@niulang/app':
+        specifier: workspace:*
+        version: link:../../niulang
       '@niulang/core':
         specifier: workspace:*
         version: link:../../../packages/niulang-core

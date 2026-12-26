@@ -29,7 +29,7 @@ test("a seeded technology whose shipped file changed: Review lists the change, T
 
   await page.goto("/?design=fixture/rc_filter");
   await expect(page.locator(".conn-live")).toBeVisible();
-  await expect(page.locator('.app[data-design="fixture/rc_filter"]')).toBeVisible({ timeout: 15_000 });
+  await expect(page.locator('.app:is([data-design="fixture/rc_filter"], [data-design="rc_filter"])')).toBeVisible({ timeout: 15_000 });
   // From Files: the technologies folder, then the copy.
   await page.locator('.tree-group[data-root="kb"] .tree-dir', { hasText: /^. technologies$/ }).click();
   // Qixi Q0010: a technology is a folder; its technology.json is the file.

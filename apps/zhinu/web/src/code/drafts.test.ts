@@ -108,7 +108,8 @@ describe("text that isn't saved", () => {
     expect(after.allDrafts().map((d) => [d.place.key, d.text, d.base, d.hash])).toEqual([["my/a\ncode\nmain\na.ino", "mine", "one", "h1"], ["my/a\nfile\nx", "note!", "note", "h9"]]);
     expect(after.keptWords(after.allDrafts())).toBe("Kept over the reload, not saved yet: a.ino in A, README.md in A");
     for (const d of [...after.allDrafts()]) await after.save(d.place.key);
-    expect(calls).toEqual([
+    // (It asks once whether the cell has another id by now, Qixi Q0084.)
+    expect(calls.filter((c) => (c as [string])[0] !== "cell.find")).toEqual([
       ["code.write", { program: "main", files: { "a.ino": "mine" }, fileHashes: { "a.ino": "h1" }, cell: "my/a" }],
       ["files.write", { root: "design", path: "README.md", text: "note!", baseHash: "h9", cell: "my/a" }],
     ]);

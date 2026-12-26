@@ -3,6 +3,7 @@
  * adding a missing Arduino library from the build's message (Arduino's server is never asked: the page's three arduino.*
  * calls are answered here; the server's side is library-add.test.ts), and Make it real.
  */
+import { byCell } from "./cell-id.ts";
 import { expect, type Page, test } from "@playwright/test";
 import { type Actor, connectSession, type SessionClient } from "@zhinu/core";
 import { TOOLS, type ToolContext } from "../../packages/agent/src/tools.ts";
@@ -140,7 +141,7 @@ test("a missing library is looked up and added from the build's message, only wh
   });
   await page.goto(`/?design=${CELL}`);
   await expect(page.locator(".conn-live")).toBeVisible();
-  await expect(page.locator(`.app[data-design="${CELL}"]`)).toBeVisible({ timeout: 15_000 });
+  await expect(page.locator(`.app${byCell("data-design", CELL)}`)).toBeVisible({ timeout: 15_000 });
   await page.evaluate(() => window.dispatchEvent(new CustomEvent("zhinu-code", { detail: { line: 1, v: Date.now() } })));
   await page.getByTestId("code-window").getByRole("button", { name: "Summary", exact: true }).click();
   const missing = page.getByTestId("missing-library");
@@ -167,7 +168,7 @@ test("Make it real says what is done and what is next, and follows the cell", as
   expect((await c.call("wiring.get", {})).kept).toBeFalsy();
   await page.goto(`/?design=${CELL}`);
   await expect(page.locator(".conn-live")).toBeVisible();
-  await expect(page.locator(`.app[data-design="${CELL}"]`)).toBeVisible({ timeout: 15_000 });
+  await expect(page.locator(`.app${byCell("data-design", CELL)}`)).toBeVisible({ timeout: 15_000 });
   // From the chat only (Ben: "unneeded, since user can just ask in chat"): the card, as the agent's make_it_real shows it.
   const agent = await connectSession(RPC, botOf, WebSocket as never);
   await agent.call("cell.open", { id: CELL });
@@ -192,17 +193,17 @@ test("asked in the chat: an agent starts the first project, and asks on a card b
     if (m) id ??= m[1];
   }));
   await page.goto("/?design=fixture/knob_dimmer");
-  await expect(page.locator('.app[data-design="fixture/knob_dimmer"]')).toBeVisible({ timeout: 15_000 });
+  await expect(page.locator('.app:is([data-design="fixture/knob_dimmer"], [data-design="knob_dimmer"])')).toBeVisible({ timeout: 15_000 });
   await expect.poll(() => id).toBeTruthy();
   const agent = await connectSession(RPC, botOf, WebSocket as never, 5000, undefined, { follow: id! });
 
   expect(await runTool(agent, "first_project", { example: "blink" })).toContain("First project: Blink");
-  await expect(page.locator(`.app[data-design="${CELL}"]`)).toBeVisible({ timeout: 15_000 });
+  await expect(page.locator(`.app${byCell("data-design", CELL)}`)).toBeVisible({ timeout: 15_000 });
   await expect(card(page)).toContainText("First project: Blink");
 
   // The card is the cell's: it doesn't come along to another.
   await agent.call("cell.open", { id: "fixture/knob_dimmer" });
-  await expect(page.locator('.app[data-design="fixture/knob_dimmer"]')).toBeVisible({ timeout: 15_000 });
+  await expect(page.locator('.app:is([data-design="fixture/knob_dimmer"], [data-design="knob_dimmer"])')).toBeVisible({ timeout: 15_000 });
   await expect(card(page)).toBeHidden();
 
   // Refused here, so nothing is fetched; allowed is library-ask.test.ts's, against a stand-in.

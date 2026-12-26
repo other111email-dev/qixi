@@ -110,3 +110,13 @@ it("a deleted cell's place in the lists is not handed to the cell that has its f
   expect(await c.call("cell.find", { ref: "my/gone" })).toMatchObject({ cell: { id: "gone-2" }, guess: true });
   await expect(c.call("cell.saveSymbol", { id: "my/gone", symbol: {} } as never)).rejects.toThrow(/No cell my\/gone/);
 });
+
+it("a step's mark on a KiCad file's part is found by the file's old name once the file is a cell", async () => {
+  const other = await connect(), c = await connect();
+  await other.call("cell.open", { id: "fixture/rc_filter" });
+  await label(other, "KEPT_NOW");
+  await until(() => existsSync(at("projects/rc_filter/rc_filter/README.md")));
+  await c.call("cell.create", { name: "elsewhere", project: "p" } as never);
+  const { ends } = await c.call("steps.resolve", { targets: ["fixture/rc_filter/R1.1", "rc_filter/R1.1"] });
+  expect(ends.map((e) => (e.ok ? e.end.cell : e.error))).toEqual(["rc_filter", "rc_filter"]);
+});
