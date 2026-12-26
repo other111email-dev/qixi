@@ -463,7 +463,7 @@ export function useCellState(app: AppState, slot: CellSlot) {
   };
 
   return {
-    slot, clear, showRow, breadboard, sheetMetal: app.sheetMetal,
+    app, slot, clear, showRow, breadboard, sheetMetal: app.sheetMetal,
     client, me, call: call as NiulangCall, dark, items, loadItems, selected, open, model, reload, opening, fresh, rev, error, setError, busy, run, fail,
     seeThrough, setSeeThrough, hidden, setHidden, hover, setHover, picked, setPicked, corners, setCorners, focusRef, setFocusRef,
     across, setAcross, proposals, setProposals, fit, setFit, clash, setClash, make, setMake, makeOnly, setMakeOnly, finding, setFinding, loaded, setLoaded, viewer, bodies, holes, plates, refs, ask, mate, draw, drive,

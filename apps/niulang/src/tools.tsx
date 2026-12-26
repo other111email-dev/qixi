@@ -333,8 +333,11 @@ export function useToolView() {
   const hover = useValue(s.hover);
   const v = s.viewer.current;
   const item = s.model?.id;
+  // The measurements and tools held here are of the window in front.
+  const front = s.slot.front;
   // The dimensions kept with the item: read on open and when its measurements.json changes.
   useEffect(() => {
+    if (!front) return;
     set({ kept: [], mine: [], first: undefined, second: undefined, open: undefined, picks: [], tool: undefined });
     if (!item) return;
     let live = true;
@@ -342,10 +345,10 @@ export function useToolView() {
     void load();
     const off = s.client.on("kbChanged", (c) => { if (c.paths.some((p) => p.endsWith("/measurements.json") || p.endsWith("/knowledge.jsonl") || p.endsWith("/knowledge/notes.jsonl"))) void load(); /* kept measurements are knowledge lines (Qixi Q0012), in notes.jsonl since Q0042 */ });
     return () => { live = false; off(); };
-  }, [item]);
+  }, [item, front]);
   // Kept ones are re-measured on the server after every change to the part (D0123): read them again when a tree changes.
   useEffect(() => {
-    if (!item) return;
+    if (!item || !front) return;
     let live = true;
     void s.call("measurements.get", { item }).then((k) => live && set({ kept: k }), () => undefined);
     return () => { live = false; };
@@ -374,12 +377,12 @@ export function useToolView() {
   useEffect(() => { v?.setSnapDot("picked", t.first?.hit.kind === "vertex" ? t.first.hit.at : undefined); }, [t.first, v, s.loaded]);
   useEffect(() => {
     if (!v) return;
-    const dims: DimSpec[] = [
+    const dims: DimSpec[] = !front ? [] : [
       ...t.kept.filter((k) => !k.hidden).map((k) => ({ id: k.id, from: k.from, to: k.to, ...(k.box ? { box: k.box } : {}), ...(k.via ? { via: k.via } : {}), agent: k.writer === "agent", pickable: k.state === "ok" && k.unit === "mm", pending: k.state !== "ok" })),
       ...t.mine.map((x) => ({ id: x.id, from: x.m.from, to: x.m.to, ...(x.m.box ? { box: x.m.box } : {}), ...(x.m.via ? { via: x.m.via } : {}) })),
     ];
     v.setDimensions(dims);
-  }, [t.kept, t.mine, v, s.loaded]);
+  }, [t.kept, t.mine, v, s.loaded, front]);
 }
 
 /** Strips that show `kind: "view"` commands only (Niulang D0189, narrowing D0103 / D0104; Ben, 2026-12-01: AI drafts, people review). */
@@ -486,10 +489,11 @@ export function startEdges(s: ReturnType<typeof useNiulang>, feature: "fillet" |
   }
 }
 
-function runDeleteFaces(s: ReturnType<typeof useNiulang>) {
+/** Delete and heal the picked faces of this window (its number goes with it: every 3D window of the page hears it). */
+export function runDeleteFaces(s: ReturnType<typeof useNiulang>) {
   const p = s.picked;
   if (!p?.faces.length) return s.setError("Click a face in 3D first (Shift+click for more)");
-  window.dispatchEvent(new CustomEvent("niulang-direct-run", { detail: { op: "delete-faces" } }));
+  window.dispatchEvent(new CustomEvent("niulang-direct-run", { detail: { op: "delete-faces", window: s.slot.index } }));
 }
 
 /** Leave whatever row or tool is open (before another takes its place). */
@@ -500,6 +504,9 @@ export function leaveForms(): void {
 /** The tool's own row (its number), and the strip, under the view. */
 export function ViewTools() {
   const s = useNiulang();
+  // The tool and the forms are one page's, on the part of the window in front: another window neither shows them (its
+  // Apply would act on its own part) nor closes them when its cell changes.
+  const front = s.slot.front;
   const t = useTools();
   const situation = useViewCommands();
   useToolView();
@@ -563,21 +570,23 @@ export function ViewTools() {
   };
   const runRef = useRef(runDirect);
   runRef.current = runDirect;
+  // Another 3D window's Delete isn't this one's: it has its own part and its own picked faces.
+  const index = s.slot.index;
   useEffect(() => {
-    const on = (e: Event) => runRef.current((e as CustomEvent<{ op: FaceOp }>).detail.op);
+    const on = (e: Event) => { const d = (e as CustomEvent<{ op: FaceOp; window: number }>).detail; if (d.window === index) runRef.current(d.op); };
     window.addEventListener("niulang-direct-run", on);
     return () => window.removeEventListener("niulang-direct-run", on);
-  }, []);
+  }, [index]);
   // Enter with one thing measured: its own number ("Just this").
   const sRef = useRef(s);
   sRef.current = s;
   useEffect(() => {
-    const on = (e: KeyboardEvent) => { if (e.key === "Enter" && !typingIn(e.target) && sRef.current.slot.keys !== false && measureEnter(sRef.current)) e.preventDefault(); };
+    const on = (e: KeyboardEvent) => { if (e.key === "Enter" && !typingIn(e.target) && sRef.current.slot.front && sRef.current.slot.keys !== false && measureEnter(sRef.current)) e.preventDefault(); };
     window.addEventListener("keydown", on);
     return () => window.removeEventListener("keydown", on);
   }, []);
   // Faces unpicked: the direct tool has nothing to work on.
-  useEffect(() => { if (t.tool?.kind === "direct" && !s.picked?.faces.length) set({ tool: undefined }); }, [s.picked, t.tool]);
+  useEffect(() => { if (front && t.tool?.kind === "direct" && !s.picked?.faces.length) set({ tool: undefined }); }, [s.picked, t.tool, front]);
 
   const applyEdges = () => {
     if (t.tool?.kind !== "edges") return;
@@ -605,7 +614,7 @@ export function ViewTools() {
   const tool = t.tool;
   return (
     <>
-      {tool && tool.kind !== "measure" && (
+      {front && tool && tool.kind !== "measure" && (
         <div className="nl-tool-row" data-testid="tool-row" data-picks role="group" aria-label="The tool's numbers">
           {tool.kind === "edges" && (
             <>
@@ -640,12 +649,7 @@ export function ViewTools() {
       {s.slot.front && motionOpened.current && <MotionForm />}
       {s.slot.front && vibration && <VibrationForm />}
       {s.slot.front && heat && <HeatForm />}
-      <ToleranceForm />
-      <ExactForm />
-      <FeatureForm />
-      <MoreForm />
-      <SurfaceForm />
-      <SheetForm />
+      {front && <><ToleranceForm /><ExactForm /><FeatureForm /><MoreForm /><SurfaceForm /><SheetForm /></>}
       {s.model && <div data-testid="key-strip" className="nl-key-strip"><KeyStrip situation={situation} {...(label ? { label } : {})} /></div>}
     </>
   );

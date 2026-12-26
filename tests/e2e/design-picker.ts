@@ -62,7 +62,8 @@ export async function pickDesign(page: Page, value: string, label = "Cell") {
   }
   if (!(await hasPill(page, label))) {
     const box = await openTitleSearch(page);
-    if (!value.startsWith("__")) await box.fill(value);
+    // By the name a person types: a KiCad file's old address isn't found once the file is a cell (Qixi Q0084).
+    if (!value.startsWith("__")) await box.fill(/^(?:my|demo|fixture)\//.test(value) ? value.split("/").pop()! : value);
     await page.locator(`${TITLE_LIST} [role="option"]${byCell("data-value", value)}`).first().click();
     return;
   }

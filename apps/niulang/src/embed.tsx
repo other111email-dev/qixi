@@ -24,6 +24,7 @@ import { ViewWindow } from "./panels.tsx";
 import type { NiulangClient } from "./session.ts";
 import { NiulangSettingsCtx, type NiulangSettingsValue } from "./settings.tsx";
 import { BESIDE_VIEW_EVENT } from "./sketch-open.tsx";
+import { OnItsPart } from "./sketch-part.tsx";
 import { type CellSlot, NiulangCtx, type NiulangState, SlotsCtx, useAppState, useCellState } from "./state.tsx";
 import { type KbCall, type KbInkEvents, kbInkStore, type NiulangInkStore } from "./stores.ts";
 import { useWalkPlay } from "./walkthrough-open.tsx";
@@ -244,10 +245,15 @@ export function NiulangView({ panelId, searchFirst }: { panelId: string; searchF
   );
 }
 
-/** A sketch's window: the state it draws into is the 3D window's that shows its part, else the one in front. */
+/** A sketch's window, on the sketch's own part, whatever the 3D windows show (sketch-part.tsx). */
 export function NiulangSketch({ onTitle, onClose, ...p }: SketchParams & { onTitle(t: string): void; onClose(): void }) {
   const l = useLive();
   if (!l) return <Waiting />;
-  const s = l.slots.find((x) => x.selected === p.item) ?? l.state;
-  return <Around l={l} state={s}><SketchPanel {...p} onTitle={onTitle} onClose={onClose} /></Around>;
+  return (
+    <Around l={l} state={l.state}>
+      {/* With no 3D window on a cell, what went wrong is said here. */}
+      {!l.slots.some((x) => x.selected) && <Said s={l.state} />}
+      <OnItsPart item={p.item}><SketchPanel {...p} onTitle={onTitle} onClose={onClose} /></OnItsPart>
+    </Around>
+  );
 }

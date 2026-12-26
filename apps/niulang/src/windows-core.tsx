@@ -10,7 +10,7 @@ import type { NiulangState } from "./state.tsx";
 import { DIRECT_OF, PANEL_OF } from "./keys.tsx";
 import { openDrawingOfOpenPart } from "./drawing-open.ts";
 import { mateFromSelection } from "./corners.tsx";
-import { cancelTool, deleteSelectedDimensions, startEdges, leaveForms, startTool } from "./tools.tsx";
+import { cancelTool, deleteSelectedDimensions, runDeleteFaces, startEdges, leaveForms, startTool } from "./tools.tsx";
 import { cancelExactForm } from "./exact-form.tsx";
 import { cancelStrength, strengthAddon } from "./strength-open.tsx";
 import { cancelWalk } from "./walkthrough-open.tsx";
@@ -105,7 +105,7 @@ export function windowKeys(state: NiulangState, to: KeysTo): Required<Pick<Shell
       // Delete selected (batch 18 item 6, Niulang D0138): the selected measurements, else the picked faces (delete and heal).
       else if (a === "deleteSelected") {
         if (deleteSelectedDimensions(state)) return;
-        if (state.picked?.faces.length) window.dispatchEvent(new CustomEvent("niulang-direct-run", { detail: { op: "delete-faces" } }));
+        if (state.picked?.faces.length) runDeleteFaces(state);
         else state.setError("Select a measurement (click its words) or click a face in 3D first, then Delete");
       }
       else if (DIRECT_OF[a]) {

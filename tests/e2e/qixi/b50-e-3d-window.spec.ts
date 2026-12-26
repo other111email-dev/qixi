@@ -166,6 +166,76 @@ test("a sketch is edited beside the 3D and undone with Ctrl+Z; only that part ch
   c.close();
 });
 
+test("two windows on two parts: Delete and a tool are the front one's; a sketch whose part no window shows still works on that part", async ({ page }) => {
+  test.setTimeout(240_000);
+  const c = await ben();
+  await pageCell(c);
+  const [A, B] = [`e2e-e-a-${RUN}`, `e2e-e-b-${RUN}`];
+  for (const [id, length] of [[A, 5], [B, 9]] as const) await block(c, id, id, length);
+  // What the page sends: a delete meant for one part, and nothing for the other.
+  const sent: { method: string; params: Record<string, unknown> }[] = [];
+  page.on("websocket", (ws) => ws.on("framesent", (f) => { try { const x = JSON.parse(String(f.payload)); sent.push(...(Array.isArray(x) ? x : [x])); } catch { /* not JSON */ } }));
+  await start(page, PAGE);
+  await open3d(page, { cell: A });
+  await expect(win(page).first().getByTestId("viewer")).not.toHaveAttribute("data-loaded", "0", { timeout: 60_000 });
+  await open3d(page, { cell: B });
+  await expect(win(page)).toHaveCount(2);
+  const of = (id: string) => win(page).filter({ has: page.getByTestId("cell-pill").getByText(id) });
+  const pick = async (id: string) => {
+    const v = of(id).getByTestId("viewer");
+    await expect(v).toBeVisible();
+    await expect(v).not.toHaveAttribute("data-loaded", "0", { timeout: 60_000 });
+    const box = (await v.boundingBox())!;
+    await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+    await expect(of(id).getByTestId("face-card")).toBeVisible();
+  };
+  await pick(B);
+  await page.locator(".dv-tab", { hasText: "3D" }).first().click();
+  await pick(A);
+  const [a0, b0] = [await features(c, A), await features(c, B)];
+
+  // E's row is in the front window only.
+  await page.keyboard.press("e");
+  await expect(page.getByTestId("tool-row")).toHaveCount(1);
+  await expect(of(A).getByTestId("tool-row")).toBeVisible();
+  await page.getByTestId("tool-row").getByLabel("Distance (mm)").press("Escape");
+  await expect(page.getByTestId("tool-row")).toHaveCount(0);
+
+  await page.keyboard.press("Delete");
+  const deletes = () => sent.filter((x) => x.method === "niulang.direct");
+  await expect.poll(() => deletes().length).toBe(1);
+  expect(String(deletes()[0]!.params["body"])).toContain(A);
+  await page.waitForTimeout(1500); // a second one would have gone by now
+  expect(deletes()).toHaveLength(1);
+  expect(await features(c, B)).toBe(b0);
+
+  // A's sketch, then no window on A any more.
+  await expect.poll(() => features(c, A), { timeout: 30_000 }).not.toBe(a0); // the delete is kept as a feature, healed or not
+  await c.call("niulang.undo", { cells: [A] });
+  await of(A).getByRole("button", { name: "Unfold Block" }).click();
+  await of(A).locator(".nl-feat-sketch, .nl-sk-item").first().click();
+  const sk = page.getByTestId("sketcher"), again = sk.getByRole("button", { name: "Pad again" });
+  await expect(again).toBeEnabled({ timeout: 30_000 });
+  await page.locator(".dv-groupview", { has: sk }).locator(".dv-tab", { hasText: "3D" }).click();
+  await of(A).getByTestId("cell-follow").click();
+  await expect(of(A)).toHaveCount(0);
+  await page.locator(".dv-tab", { hasText: /^Sketch · / }).first().click();
+  // It is known to be padded already, though B or the page's cell is in front.
+  await expect(again).toBeEnabled({ timeout: 30_000 });
+  const pads = async () => (await features(c, A)).split('"feature":"pad"').length;
+  const n = await pads(), page0 = await features(c, PAGE);
+  await sk.getByLabel("Pad length (mm)").fill("6");
+  await again.click();
+  await expect(sk.getByTestId("sketch-pad")).toContainText("volume 2400", { timeout: 60_000 });
+  expect(await pads()).toBe(n);
+  expect([await features(c, B), await features(c, PAGE)]).toEqual([b0, page0]);
+  // Changed elsewhere, it is read again: what is padded next is what is there.
+  const id = String(sent.findLast((x) => x.method === "niulang.sketch.get")!.params["sketch"]);
+  await c.call("niulang.sketch.edit", { sketch: id, ops: [{ op: "add", infer: false, element: { id: "later", type: "circle", center: [0, 0], radius: 2 } }] });
+  await expect(sk.locator(".nl-sketch-side")).toContainText("1 circle", { timeout: 30_000 });
+  c.close();
+});
+
 test("keys go to the window in front, and nothing typed in a field is a key", async ({ page }) => {
   test.setTimeout(180_000);
   const c = await ben();

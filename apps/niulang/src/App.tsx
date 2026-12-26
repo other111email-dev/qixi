@@ -26,6 +26,7 @@ import { ChatPanel, ExplorerPanel, FilePanel, ViewWindow, WhiteboardPanel } from
 import { WorkspacePanel } from "./workspace-panel.tsx";
 import { connect, type NiulangClient } from "./session.ts";
 import { EngineNote } from "./engine-note.tsx";
+import { OnItsPart } from "./sketch-part.tsx";
 import { NiulangCtx, SlotsCtx, useAppState, useCellState, useNiulang } from "./state.tsx";
 import { frontView, isViewId, NEW_VIEW_EVENT, OPEN_WHITEBOARD_EVENT, openWindows, TOGGLE_WINDOW_EVENT, VIEW_IDS } from "./windows.ts";
 import { KeymapCtx, NIULANG_APP_ACTIONS, NiulangHotkeys, niulangKeys, useKeymap, useNiulangKeymap, usePrefs } from "./keys.tsx";
@@ -329,7 +330,7 @@ function Connected({ client, me, theme }: { client: NiulangClient; me: Actor; th
     sketch: (p: IDockviewPanelProps<{ sketch: string; item: string; support?: SketchSupport; title?: string }>) => (
       <>
         <PanelInkTarget panel={p.api.id} view="sketch" title="Sketch" />
-        <SketchPanel {...p.params} onTitle={(t) => p.api.setTitle(t)} onClose={() => p.api.close()} />
+        <OnItsPart item={p.params.item}><SketchPanel {...p.params} onTitle={(t) => p.api.setTitle(t)} onClose={() => p.api.close()} /></OnItsPart>
       </>
     ),
   }), [ink, boards]);

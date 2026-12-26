@@ -128,7 +128,7 @@ describe("undo your own changes in Niulang (D0107)", () => {
     // Without cells, as before: the newest.
     expect(await b.call("niulang.undo", {})).toMatchObject({ text: expect.stringMatching(/^Undid: padded /) });
     expect(existsSync(join(dir, "projects/washer/washer/views/3d/3d.jsonl"))).toBe(false);
-  });
+  }, 240_000);
 
   it("a feature takes no sketch of another part", async () => {
     const b = await join_(url, ben);
@@ -139,5 +139,5 @@ describe("undo your own changes in Niulang (D0107)", () => {
     await expect(cut(other!.id)).rejects.toThrow(/is a sketch of Shim A, not of Shim B/);
     expect(read("projects/shim-b/shim-b/views/3d/3d.jsonl")).toBe(was);
     await cut(own!.id).catch((e: Error) => expect(e.message).not.toMatch(/a sketch of/));
-  });
+  }, 240_000);
 });

@@ -34,6 +34,8 @@ test("a KiCad file edited for the first time: its new id everywhere, its board s
   test.skip(!HAS_KICAD_DEMOS, NO_KICAD_DEMOS);
   test.skip(!addonsOn("layout"), offReason("layout"));
   test.setTimeout(150_000);
+  // The windows come back after a reload, as for a person (dock-memory.ts: off under a test driver unless asked).
+  await page.addInitScript(() => localStorage.setItem("zhinu.e2e.dockMemory", "on"));
   // Nobody has edited it: the server still knows it by its address.
   expect(await cellIdNow(FILE)).toBe(FILE);
   const c = await connectSession(RPC, ben, WebSocket as never);
@@ -75,7 +77,8 @@ test("a KiCad file edited for the first time: its new id everywhere, its board s
     await expect.poll(() => said(page), { timeout: 15_000 }).toEqual(all(id));
     await expect.poll(() => board(page)).toBe(true);
 
-    // And after a reload, from the new address.
+    // And after a reload, from the new address; the windows are kept under the new id (saved a moment after the change).
+    await expect.poll(async () => Object.keys(((await c.call("prefs.get", {})).dockLayouts?.zhinu?.[id]?.layout as { panels?: object } | undefined)?.panels ?? {}).length, { timeout: 15_000 }).toBeGreaterThan(1);
     await page.reload();
     await expect(page.locator(".conn-live")).toBeVisible({ timeout: 30_000 });
     await expect.poll(() => said(page), { timeout: 30_000 }).toEqual(all(id));
