@@ -88,7 +88,7 @@ find_node() {
   local first; first=$(readlink -f "$(command -v node)") || first=""
   if [ "${1:-}" = installed ]; then
     NODE=$(sed -n 's/^ExecStart=\([^ ]*\) .*/\1/p' "$UNITS/qixi.service" 2>/dev/null) || true
-    if [ -n "$NODE" ] && [ ! -x "$NODE" ]; then
+    if [ -n "$NODE" ] && [ ! -x "$NODE" ] && ! running; then # one that runs has another, from a drop-in
       # Whatever is built, the service couldn't start again once it is stopped.
       [ "${2:-}" != update ] || die "ExecStart in $UNITS/qixi.service names $NODE, which isn't there: install Node 24 there again, or name the one there is and run systemctl daemon-reload"
       say "NOT GOOD: $UNITS/qixi.service names $NODE, which isn't there: Qixi can't start again"
@@ -304,10 +304,12 @@ build() {
     die "$from has no scripts/server-setup.sh; nothing else has changed"
   fi
   cp -- "$stage/scripts/server-setup.sh" "$OPT/releases/.command"
-  if [ -f "$stage/scripts/fetch-kicad-libraries.mjs" ] && [ -f "$stage/scripts/kicad-libraries.json" ]; then
+  if [ -f "$stage/scripts/fetch-kicad-libraries.mjs" ] && [ ! -L "$stage/scripts/fetch-kicad-libraries.mjs" ] &&
+    [ -f "$stage/scripts/kicad-libraries.json" ] && [ ! -L "$stage/scripts/kicad-libraries.json" ]; then
     mkdir "$OPT/releases/.fetch"
-    cp -- "$stage/scripts/fetch-kicad-libraries.mjs" "$OPT/releases/.fetch/fetch.mjs"
-    cp -- "$stage/scripts/kicad-libraries.json" "$OPT/releases/.fetch/pin.json"
+    # Readable to the build user, whatever the source's own modes are.
+    install -m 644 -- "$stage/scripts/fetch-kicad-libraries.mjs" "$OPT/releases/.fetch/fetch.mjs"
+    install -m 644 -- "$stage/scripts/kicad-libraries.json" "$OPT/releases/.fetch/pin.json"
   fi
   own -R qixi-build:qixi-build "$stage"
   PUT=""
