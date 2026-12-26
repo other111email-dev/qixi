@@ -1,4 +1,6 @@
 /** What steady heat refuses, notices and says (Niulang 0261): nothing filled in, nowhere for the heat to go, out of date, an agent with its own tools, Stop. */
+import { nextSteps } from "./heat-solve.ts";
+import { networkAt } from "@niulang/core";
 import type { Actor } from "@zhinu/core";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { HEAT_TOOLS } from "./heat-tools.ts";
@@ -41,6 +43,16 @@ describe("steady heat: what is refused, and why", () => {
     expect(v.blocked.join()).toMatch(/^nothing heats it/);
     await expect(k.b.call("niulang.heat.set", { item: "plate", remove: ["heat-9"] })).rejects.toThrow(/no entry "heat-9"/);
     await expect(k.b.call("niulang.heat.set", { item: "plate", source: { watts: -1 } })).rejects.toThrow();
+    // How fast it warms up needs more: each missing thing is said, none filled in.
+    await expect(k.b.call("niulang.heat.time", { item: "plate" })).rejects.toThrow(/hasn't been run yet/);
+    await block("print", "petg");
+    v = await k.b.call("niulang.heat.set", { item: "print", source: { watts: 1 }, air: { h: 10, celsius: 20 }, conductivity: { value: 0.2, from: "made up for this test" }, time: {} });
+    expect(v.blocked.join()).toMatch(/what it takes to warm PETG isn't known here/);
+    v = await k.b.call("niulang.heat.set", { item: "print", capacity: { value: 1200, from: "made up for this test" }, temperature: { faces: [await k.face("print-body", [20, 10, 0])], celsius: 30 } });
+    expect(v.blocked).toEqual(["it is cooled by things of different temperatures, so say the temperature the part starts at"]);
+    v = await k.b.call("niulang.heat.set", { item: "print", time: { start: 20 } });
+    expect(v.blocked).toEqual([]);
+    expect(v.text).toMatch(/how it warms up: from 20 °C, .*specific heat 1200 J\/\(kg·K\) \(given for this part \(made up for this test\)\), density 1.27 g\/cm³/);
     // Where an old coefficient was from says nothing about a new one.
     await k.b.call("niulang.heat.set", { item: "plate", air: { h: 10, celsius: 20, from: "a table" } });
     await expect(k.b.call("niulang.heat.set", { item: "plate", change: { id: "air-1", watts: 3 } })).rejects.toThrow(/air-1 has no watts: nothing was changed/);
@@ -64,7 +76,7 @@ describe.skipIf(!here)("steady heat: runs", () => {
     await k.b.call("niulang.heat.set", { item: "sink", change: { id: "heat-1", watts: 4 } });
     expect((await get("sink")).text).toContain("OUT OF DATE");
     // Someone who only looks may read it, not set or run it.
-    expect((["get", "field", "set", "run"] as const).map((x) => niulangAccess(`niulang.heat.${x}`, {}))).toEqual(["viewer", "viewer", "editor", "editor"]);
+    expect((["get", "field", "time", "set", "run"] as const).map((x) => niulangAccess(`niulang.heat.${x}`, {}))).toEqual(["viewer", "viewer", "viewer", "editor", "editor"]);
     a.close();
   }, 300_000);
 
@@ -82,6 +94,25 @@ describe.skipIf(!here)("steady heat: runs", () => {
     const w = await runHeat(k, "other"), gone = -w.result!.flows.find((f) => f.id === "air-1")!.watts;
     expect(gone / (20 * 2000e-6 * 50)).toBeGreaterThan(0.98);
     expect(gone / (20 * 2000e-6 * 50)).toBeLessThan(1.001);
+  }, 300_000);
+
+  it("over time: a part going from its own start to what cools it, with no heat of its own; without it nothing gets old", async () => {
+    await block("warm", "aluminium");
+    await k.b.call("niulang.heat.set", { item: "warm", source: { watts: 2 }, air: { h: 50, celsius: 20, from: "made up for this test" } });
+    await runHeat(k, "warm");
+    await expect(k.b.call("niulang.heat.time", { item: "warm" })).rejects.toThrow(/only of the settled end: ask for how it warms up too/);
+    await k.b.call("niulang.heat.set", { item: "warm", time: { start: 80 } });
+    expect((await get("warm")).stale).toMatch(/what heats or cools it/);
+    const v = await runHeat(k, "warm"), p = await k.b.call("niulang.heat.time", { item: "warm" });
+    expect(p.start).toBe(80);
+    expect(p.drives.map((d) => d.id)).toEqual(["heat-1", "rest"]);
+    // One lump: from 80 to 20 on its own, and 2 W / hA more. 2800 mm², 8000 mm³.
+    const hA = 50 * 2800e-6, tau = (2700 * 896 * 8e-6) / hA, at = (t: number) => p.start + p.drives.reduce((s, d) => s + d.watts * networkAt(d, t), 0);
+    for (const f of [0.3, 1, 3]) expect(Math.abs(at(f * tau) - (20 + 60 * Math.exp(-f) + (2 / hA) * (1 - Math.exp(-f))))).toBeLessThan(0.3);
+    expect(Math.abs(p.settled - v.result!.passes.at(-1)!.hottest.celsius)).toBeLessThan(0.1);
+    const a = await k.as(agent), text = String(await HEAT_TOOLS[0]!.run({ item: "warm", at: [20, 10, 10] }, ((m: string, q: object) => a.call(`niulang.${m}` as never, q as never)) as never));
+    expect(text).toMatch(/heat-1 \(all through the body\): K for each watt: [\d.e-]+ after/);
+    a.close();
   }, 300_000);
 
   it("a mesh size larger than the part allows: the finer mesh is the same one, and that is said first", async () => {
@@ -105,4 +136,13 @@ describe.skipIf(!here)("steady heat: runs", () => {
     expect((await k.b.call("niulang.strength.stop", {})).text).toMatch(/^Stopped the heat simulation of edge/);
     expect((await get("edge")).job).toMatchObject({ state: "stopped" });
   }, 300_000);
+});
+
+it("how it warms up is worked out again with steps that suit it (batch 49 item 5)", () => {
+  const at = { last: 1000, first: 1e-5 }, good = { short: 0.001, settled: 500, early: 0.01 };
+  expect(nextSteps(at, good)).toBeUndefined();
+  expect(nextSteps(at, { ...good, short: 0.2 })).toEqual({ last: 5000, first: 1e-5 });
+  expect(nextSteps(at, { ...good, settled: 2 })).toEqual({ last: 4, first: 1e-5 });
+  expect(nextSteps(at, { ...good, early: 0.3 })).toEqual({ last: 1000, first: expect.closeTo(1e-6, 12) });
+  expect(nextSteps({ last: 1000, first: 1e-8 }, { ...good, early: 0.3 })).toBeUndefined();
 });

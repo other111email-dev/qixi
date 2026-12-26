@@ -29,6 +29,8 @@ export interface LiveJob {
 export type LiveAsk =
   | { ask: "play" | "pause" | "step" | "back" | "toBreak" | "begin" | "state" }
   | { ask: "seek"; t: number }
+  /** On to a moment not run yet, flat out. */
+  | { ask: "ahead"; t: number }
   | { ask: "breaks"; breaks: Record<string, number[]> }
   | { ask: "input"; ref: string; input: LiveInput; /** Only where the run is at its newest moment: in the past it would drop what came after. */ newest?: boolean }
   | { ask: "traces"; from: number; to: number; names: string[]; points: number }

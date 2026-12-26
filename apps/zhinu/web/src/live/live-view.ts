@@ -35,18 +35,22 @@ export function signalsOf(s: LiveState, program: Pick<CodeProgram, "pins"> | und
   const nets = Object.keys(s.nets).filter((n) => !taken.has(plain(n))).map((name): LiveSignal => ({ name, net: name, pin: false, first: !unnamed(name) && !supply(name) }));
   nets.sort((a, b) => Number(b.first) - Number(a.first) || plain(a.name).localeCompare(plain(b.name), undefined, { numeric: true }));
   const arms = Object.entries(s.parts).filter(([, p]) => p.servo?.angle !== undefined).map(([ref]): LiveSignal => ({ name: `angle(${ref})`, pin: false, first: true, unit: "deg" }));
+  // A circuit that warms its own sensor: what it feels and what each part gives off come first (batch 49 item 5).
+  const felt = Object.entries(s.parts).flatMap(([ref, p]) => (p.device?.senses ?? []).filter((x) => x.kind === "temperature").map((x) => ({ ref, by: (x.warmed ?? []).map((h) => h.ref) })));
+  const warm = [...felt.map(({ ref, by }): LiveSignal => ({ name: `temperature(${ref})`, pin: false, first: by.length > 0, unit: "°C" })), ...[...new Set(felt.flatMap((x) => x.by))].map((ref): LiveSignal => ({ name: `power(${ref})`, pin: false, first: true, unit: "W" }))];
+  const heated = warm.some((x) => x.first) ? warm : [], other = heated.length ? [] : warm;
   const loaded = Object.entries(s.parts).filter(([, p]) => p.servo?.arm).map(([ref]) => ref);
-  if (!loaded.length) return [...pins, ...nets, ...arms];
+  if (!loaded.length) return [...heated, ...pins, ...nets, ...arms, ...other];
   // An arm with a load is what one looks at: where it is, what it asks for, what that draws.
   const load = loaded.flatMap((ref): LiveSignal[] => [{ name: `torque(${ref})`, pin: false, first: true, unit: "N·mm" }, { name: `I(${ref})`, pin: false, first: true, unit: "A" }, { name: `command(${ref})`, pin: false, first: false, unit: "deg" }, { name: `supply(${ref})`, pin: false, first: false }]);
-  return [...[...pins, ...nets].map((x) => ({ ...x, first: false })), ...arms, ...load];
+  return [...[...pins, ...nets].map((x) => ({ ...x, first: false })), ...arms, ...load, ...warm];
 }
 export const firstShown = (all: LiveSignal[]): string[] => all.filter((x) => x.first).sort((a, b) => Number(/^LED|_A$/i.test(plain(a.name))) - Number(/^LED|_A$/i.test(plain(b.name)))).slice(0, 3).map((x) => x.name);
 export const signalLabel = (x: LiveSignal): string => {
-  const of = /^(angle|torque|I|command|supply)\((.*)\)$/.exec(x.name);
-  return of ? `${of[2]} ${SERVO_WORDS[of[1]!]}` : x.pin ? (x.net ? `${x.name} · ${plain(x.net)}` : x.name) : plain(x.name);
+  const of = /^(angle|torque|I|command|supply|temperature|power)\((.*)\)$/.exec(x.name);
+  return of ? `${of[2]} ${OF_WORDS[of[1]!]}` : x.pin ? (x.net ? `${x.name} · ${plain(x.net)}` : x.name) : plain(x.name);
 };
-const SERVO_WORDS: Record<string, string> = { angle: "arm", torque: "torque", I: "current", command: "asked for", supply: "supply" };
+const OF_WORDS: Record<string, string> = { temperature: "senses", power: "gives off", angle: "arm", torque: "torque", I: "current", command: "asked for", supply: "supply" };
 
 /** The stretch "Simulate … here" takes: from the run's moment, moved back so that it ends within what has been run. */
 export function stretchAt(s: Pick<LiveState, "t" | "reached">, length = DETAIL_S): { from: number; to: number } | undefined {
@@ -88,11 +92,11 @@ export function swingWords(v: number): string {
 }
 
 /** Where y goes for what is drawn: 0 to the top for whole swings, close round a ripple; never so close that nothing looks like something. */
-export function yRange(values: Iterable<number>): Range {
+export function yRange(values: Iterable<number>, zero = true): Range {
   let lo = Infinity, hi = -Infinity;
   for (const v of values) if (Number.isFinite(v)) (lo = Math.min(lo, v)), (hi = Math.max(hi, v));
   if (lo > hi) return { min: 0, max: 5 };
-  if (hi - lo > 1 || hi < 0.2) return { min: Math.min(0, lo), max: Math.max(hi * 1.06, 0.2) };
+  if (zero && (hi - lo > 1 || hi < 0.2)) return { min: Math.min(0, lo), max: Math.max(hi * 1.06, 0.2) };
   const mid = (lo + hi) / 2, half = Math.max(0.05, (hi - lo) * 0.7);
   return { min: mid - half, max: mid + half };
 }

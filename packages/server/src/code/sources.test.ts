@@ -41,7 +41,7 @@ describe("the source of a sensor", () => {
     expect(v.sensors[0]!.senses[0]).toMatchObject({ quantity: "temperature-1", text: "The heatsink: fixed at 37 °C" });
     const f = await file();
     expect(f).toMatch(/views\/simulation\/sources\/sources\.json$/);
-    expect(JSON.parse(readFileSync(f, "utf8"))).toMatchObject({ schemaVersion: 1, quantities: [{ id: "temperature-1", title: "The heatsink", kind: "temperature", source: { kind: "fixed", value: 37 }, by: { id: "Ben" } }], uses: [{ path: expect.stringMatching(/^\//), ref: "U1", kind: "temperature", quantity: "temperature-1" }] });
+    expect(JSON.parse(readFileSync(f, "utf8"))).toMatchObject({ schemaVersion: 2, quantities: [{ id: "temperature-1", title: "The heatsink", kind: "temperature", source: { kind: "fixed", value: 37 }, by: { id: "Ben" } }], uses: [{ path: expect.stringMatching(/^\//), ref: "U1", kind: "temperature", quantity: "temperature-1" }] });
     await expect.poll(() => told).toBeGreaterThan(0);
   });
 
@@ -62,8 +62,8 @@ describe("the source of a sensor", () => {
 
   it("a file of another version isn't read as if it were this one", async () => {
     const f = await file(), was = readFileSync(f, "utf8");
-    writeFileSync(f, was.replace('"schemaVersion": 1', '"schemaVersion": 2'));
-    await expect(c.call("sources.get", {})).rejects.toThrow(/a version this Qixi doesn't know \(2\)/);
+    writeFileSync(f, was.replace('"schemaVersion": 2', '"schemaVersion": 3'));
+    await expect(c.call("sources.get", {})).rejects.toThrow(/a version this Qixi doesn't know \(3\)/);
     writeFileSync(f, was);
   });
 

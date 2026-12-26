@@ -9,7 +9,7 @@
  * The arms its servos turn (Q0066) go along: `arms` is stepped each millisecond of the run, at the same clock cycles
  * every time, and its state is in every snapshot.
  */
-import { type ArmsDriver, inputNumber, isQuantity, ledLight, type LiveInput, type LivePart, type LiveState, type LiveTrace, parseIntelHex, type ServoMoved, type ServoNow } from "@zhinu/core";
+import { type ArmsDriver, deviceModel, inputNumber, isQuantity, ledLight, type LiveInput, type LivePart, type LiveState, type LiveTrace, parseIntelHex, type ServoMoved, type ServoNow } from "@zhinu/core";
 import { BREAK, type ChipSnapshot, type LiveChip, STATEMENT } from "./live-chip.ts";
 import { LiveEmulator } from "./live-emulator.ts";
 import { LivePico } from "./live-pico.ts";
@@ -31,6 +31,8 @@ const BACK_MS = 4000;
 const SEEN = 2e-3;
 /** And of a servo's columns. */
 const SEEN_SERVO = [0.5, 0, 0, 0], SEEN_ARMS = [0.5, 0, 1e-3, 0.5];
+/** And of a temperature (°C) and of what a part gives off (W). */
+const SEEN_WARM = 0.02, SEEN_WATTS = 1e-3;
 
 interface Mark { t: number; int: Float64Array; intD: Float64Array; intHigh: Float64Array; intLow: Float64Array; up: Float64Array; down: Float64Array }
 /** Columns a servo has in a kept moment: its arm, command (deg), current (A) and load (N·mm). */
@@ -95,7 +97,10 @@ export class LiveRun {
   private edges: Mark[] = [];
   private ticks: Mark[] = [];
   private beat = -1;
-  /** Nodes, and what a kept moment has: their volts, then each servo's (COLS). */
+  /** Temperature sensors and the parts that warm them, by ref: a column each, after the servos'. */
+  private readonly warm: { ref: string; feels: (t: number) => number }[];
+  private readonly watts: string[];
+  /** Nodes, and what a kept moment has: their volts, then each servo's (COLS), then `warm` and `watts`. */
   private readonly N: number;
   private readonly W: number;
   private readonly row: Float64Array;
@@ -120,7 +125,9 @@ export class LiveRun {
     this.hz = this.emu.hz;
     const q = this.emu.quick;
     this.N = q.nodes.length;
-    this.W = this.N + COLS * q.servos.length;
+    this.warm = q.devices.flatMap((x) => { const i = deviceModel(x.model).senses.findIndex((s) => s.kind === "temperature"); return i >= 0 && x.run.feels ? [{ ref: x.ref, feels: (t: number) => x.run.feels!(i, t) }] : []; });
+    this.watts = q.heat?.refs ?? [];
+    this.W = this.N + COLS * q.servos.length + this.warm.length + this.watts.length;
     this.row = new Float64Array(this.W);
     this.lastV = new Float64Array(this.W);
     if (arms) {
@@ -485,8 +492,11 @@ export class LiveRun {
 
   private rowOf(t: number, v: Float64Array): Float64Array {
     const { row, N, emu } = this, { servos } = emu.quick;
-    if (!servos.length) return v;
+    if (this.W === N) return v;
     row.set(v);
+    const w = N + COLS * servos.length;
+    this.warm.forEach((x, i) => { row[w + i] = x.feels(t); });
+    this.watts.forEach((ref, i) => { row[w + this.warm.length + i] = emu.quick.heat!.watts(ref)!; });
     servos.forEach((x, i) => {
       row[N + COLS * i] = x.run.known ? x.run.angle(t) : NaN;
       row[N + COLS * i + 1] = x.run.command ?? NaN;
@@ -519,7 +529,9 @@ export class LiveRun {
       // A servo's: any change of its command or current, or an arm turned half a degree. Under load its current changes all
       // the time: then 1 mA, and 0.5 N·mm. NaN and a number differ too.
       const least = this.arms ? SEEN_ARMS : SEEN_SERVO;
-      for (let i = this.N; i < this.W && !moved; i++) moved = !Object.is(v[i], this.lastV[i]) && !(Math.abs(v[i]! - this.lastV[i]!) < least[(i - this.N) % COLS]!);
+      const servos = this.N + COLS * this.emu.quick.servos.length;
+      for (let i = servos; i < this.W && !moved; i++) moved = Math.abs(v[i]! - this.lastV[i]!) > (i < servos + this.warm.length ? SEEN_WARM : SEEN_WATTS);
+      for (let i = this.N; i < servos && !moved; i++) moved = !Object.is(v[i], this.lastV[i]) && !(Math.abs(v[i]! - this.lastV[i]!) < least[(i - this.N) % COLS]!);
       if (moved) {
         if (this.beforeT > this.lastT) this.keep(this.beforeT, this.beforeV);
         this.keep(t, v);
@@ -559,6 +571,9 @@ export class LiveRun {
       const what = x![1]!.toLowerCase() as "angle" | "command" | "i" | "torque", col = this.N + COLS * k + { angle: 0, command: 1, i: 2, torque: 3 }[what];
       return { unit: what === "i" ? "A" : what === "torque" ? "N·mm" : "deg", gaps: true, of: (v, at) => v[at + col]! };
     }
+    const own = this.N + COLS * q.servos.length, h = /^(temperature|power)\((.+)\)$/i.exec(name), warm = h?.[1]!.toLowerCase() === "temperature";
+    const w = h ? (warm ? this.warm.findIndex((x) => x.ref === h[2]) : this.watts.indexOf(h[2]!)) : -1;
+    if (w >= 0) return { unit: warm ? "°C" : "W", gaps: true, of: (v, at) => v[at + own + (warm ? 0 : this.warm.length) + w]! };
     const sup = /^supply\((.+)\)$/i.exec(name), sv = sup && q.servos.find((s) => s.ref === sup[1]);
     if (sv) return { unit: "V", of: (v, at) => v[at + sv.p]! - v[at + sv.n]! };
     const m = /^I\((.+)\)$/i.exec(name);
@@ -595,7 +610,7 @@ export class LiveRun {
     const end = Math.min(to, this.reached / this.hz), start = Math.max(0, from, this.lost);
     const signals = names.map((n) => {
       const s = this.signal(n);
-      if (!s) throw new Error(`No signal ${n} in this run. There are: ${[...this.emu.quick.nodes, ...this.emu.quick.diodes.map((d) => `I(${d.ref})`), ...this.emu.quick.servos.flatMap((s) => [`angle(${s.ref})`, `command(${s.ref})`, `I(${s.ref})`, ...(this.arms?.refs.includes(s.ref) ? [`torque(${s.ref})`, `supply(${s.ref})`] : [])])].join(", ")}`);
+      if (!s) throw new Error(`No signal ${n} in this run. There are: ${[...this.emu.quick.nodes, ...this.emu.quick.diodes.map((d) => `I(${d.ref})`), ...this.emu.quick.servos.flatMap((s) => [`angle(${s.ref})`, `command(${s.ref})`, `I(${s.ref})`, ...(this.arms?.refs.includes(s.ref) ? [`torque(${s.ref})`, `supply(${s.ref})`] : [])]), ...this.warm.map((x) => `temperature(${x.ref})`), ...this.watts.map((ref) => `power(${ref})`)].join(", ")}`);
       return s;
     });
     const out: LiveTrace[] = names.map((name, i) => ({ name, unit: signals[i]!.unit, t: [], y: [] }));

@@ -31,8 +31,14 @@ export type SenseSource =
   | { kind: "slider"; start: number; from: number; to: number }
   /** A CSV file beside `sources.json`: seconds, value. Straight lines between its points, the first value before it. */
   | { kind: "curve"; file: string; /** After its last point: it stays there, or the curve begins again. */ then: "hold" | "repeat" }
-  /** What a simulation of a body found at a point on it (mm, in the body's own frame): Niulang's steady heat today. */
-  | { kind: "result"; of: "heat"; cell: string; body?: string; at: [number, number, number] };
+  /**
+   * What a simulation of a body found at a point on it (mm, in the body's own frame): Niulang's heat. Where it settles, one
+   * value; with `time`, how it warms up from the run's start on, where `from` says which part of the circuit makes a
+   * source's heat (its id there) while it runs. Sources that aren't in `from` give the watts the simulation was given.
+   */
+  | { kind: "result"; of: "heat"; cell: string; body?: string; at: [number, number, number]; time?: { from: HeatFrom[] } };
+/** A part of the circuit by its symbol's uuid and its sheet's path (`ref` is for people to read), as the maker of a source's heat. */
+export interface HeatFrom { heat: string; part: string; path: string; ref: string }
 
 /** One quantity somewhere in the world of a cell. Two sensors in one room name the same one. */
 export interface Quantity {
@@ -46,9 +52,10 @@ export interface Quantity {
 /** `<cell>/views/simulation/sources/sources.json`, with its curves beside it: for the live run and SPICE alike. */
 export const SOURCES_DIR = "sources";
 export const SOURCES_FILE = "sources.json";
-export const SOURCES_SCHEMA_VERSION = 1;
+/** 2 (batch 49 item 5): a result's `time`. A file of version 1 is one of version 2; it becomes that when it is next written. */
+export const SOURCES_SCHEMA_VERSION = 2;
 export interface SourcesFile {
-  schemaVersion: 1;
+  schemaVersion: 2;
   quantities: Quantity[];
   /**
    * Which quantity each sensor senses, by its symbol's uuid and the path of its sheet: a sheet used twice has two sensors
@@ -71,6 +78,10 @@ export interface Signal {
   slider?: { from: number; to: number };
   /** Where it is from, in words. */
   from: string;
+  /** Warmer than that by what parts of the circuit give off: by their ref, a network for each (quick-heat.ts). */
+  heat?: { ref: string; tau: number[]; k: number[] }[];
+  /** By how much now (K): the running circuit's own, in its own copy. */
+  warmer?: number;
 }
 
 const span = (s: Signal) => s.t[s.t.length - 1]! - s.t[0]!;
@@ -92,6 +103,9 @@ function after(t: readonly number[], x: number): number {
   return lo < t.length ? lo : -1;
 }
 export function signalAt(s: Signal, t: number): number {
+  return curveAt(s, t) + (s.warmer ?? 0);
+}
+function curveAt(s: Signal, t: number): number {
   const { x } = within(s, t), i = after(s.t, x);
   if (i === 0 || s.t.length === 1) return s.y[0]!;
   if (i < 0) return s.y[s.y.length - 1]!;
@@ -184,7 +198,11 @@ export interface ResultPlace {
   value: number;
   /** Why it can't be used as it is: the part has changed since. */
   stale?: string;
+  /** What heats it there, when how it warms up was worked out too: for a source with `time`. */
+  heats?: { id: string; words: string; watts: number }[];
 }
+/** A part whose heat the live run knows (quick-heat.ts `heatersOf`). */
+export interface HeaterPart { ref: string; part: string; path: string }
 
 /** A sensor of the open schematic for `sources.get`. */
 export interface SensorView {

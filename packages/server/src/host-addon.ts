@@ -6,7 +6,7 @@
  * the workspace's features. Batch 9's S1 implements `attachSession(http, roots, { addons })`.
  */
 import type { ToolDef } from "@zhinu/agent";
-import type { AccessLevel, Actor, ArmsJob, Capability, CommandCall, ModuleManifest, ServoArm, ServoData, ResultPlace, SenseSource } from "@zhinu/core";
+import type { AccessLevel, Actor, ArmsJob, Capability, CommandCall, ModuleManifest, ServoArm, ServoData, ResultHeat, ResultPlace, SenseSource } from "@zhinu/core";
 
 /** What a host add-on's handlers get from the session for one call. */
 export interface HostAddonContext {
@@ -60,7 +60,7 @@ export interface ArmsAddon {
  * What a simulation of a body found at a point on it, as a sensor's source (Q0071): a value over the run's time, one point
  * where it is steady, and where it is from in words. Throws in words when there is no such result, or an outdated one.
  */
-export type ResultAt = (source: Extract<SenseSource, { kind: "result" }>) => Promise<{ t: number[]; y: number[]; words: string }>;
+export type ResultAt = (source: Extract<SenseSource, { kind: "result" }>) => Promise<{ t: number[]; y: number[]; words: string; /** With the source's `time`: the °C it starts at and what heats it there, instead of the curve (quick-heat.ts `heatSignal` makes one of it). */ time?: { start: number; heats: ResultHeat[] } }>;
 
 /** Where its simulations have a result now, for a person to choose from. */
 export type ResultPlaces = () => Promise<ResultPlace[]>;

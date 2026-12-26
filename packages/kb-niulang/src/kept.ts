@@ -60,7 +60,7 @@ export const NIULANG_READS: ReadonlySet<string> = new Set([
   "params.get", "tolerance.get", "mass.get", "make.get", "make.check", "route.cables",
   "library.find", "library.uses",
   "drawing.get", "drawing.list", "draw.read", "draw.check", "intent.about",
-  "strength.get", "strength.field", "strength.stop", "vibration.get", "vibration.field", "heat.get", "heat.field", "motion.get", "motion.frames", "motion.stop", "engine.get",
+  "strength.get", "strength.field", "strength.stop", "vibration.get", "vibration.field", "heat.get", "heat.field", "heat.time", "motion.get", "motion.frames", "motion.stop", "engine.get",
 ]);
 
 /** Does this call write (so the kept knowledge base is dropped around it)? Unknown names write, to be safe. */

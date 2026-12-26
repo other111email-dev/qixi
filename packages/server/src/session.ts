@@ -199,7 +199,7 @@ import { BigPlots } from "./plot-big.ts";
 import { diagnosisHandlers } from "./diagnosis.ts";
 import { deviceOf, isAgentBrowser, SessionMapHost } from "./session-map.ts";
 import { DEFAULT_CONFIG, probeOpenAICompat } from "@zhinu/agent";
-import { parseVerdict, VERIFY_SYSTEM, verifyCandidates, verifyPrompt } from "@zhinu/core";
+import { boardsOf, parseVerdict, quickNetlist, VERIFY_SYSTEM, verifyCandidates, verifyPrompt } from "@zhinu/core";
 import { clampStep, GUIDE_ID, GUIDES, makeReal, REAL_ID, realText, NetlistCache, cellSymbolPins, DIGITAL_FILE, type CommandCall, notesForExport, notesSummary } from "@zhinu/core";
 import { editCellHeadless, writeDerivedFiles } from "./cell-edit.ts";
 import { type CellRowsTable, cellFolderName, type FeaturesState, kbRootOf, modelRecordLine, pageList, schematicRefs, withoutKbEnv } from "@zhinu/core";
@@ -614,6 +614,10 @@ export class Session {
     },
     resultAt: () => this.hostAddons.map((a) => a.resultAt?.()).find((r) => r),
     resultPlaces: () => this.hostAddons.map((a) => a.resultPlaces?.()).find((r) => r),
+    circuit: () => {
+      const s = this.requireEngine().state, board = boardsOf(s)[0];
+      return board && quickNetlist(s, board.symbol);
+    },
     changed: () => {
       if (!this.design) return;
       this.toDesign(this.design.id, "files", { designId: this.design.id });

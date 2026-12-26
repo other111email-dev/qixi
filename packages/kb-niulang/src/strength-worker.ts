@@ -3,12 +3,13 @@
  * takes seconds to read and check, and the server answers everyone else meanwhile. One per run, started by
  * strength-solve.ts and ended with it.
  */
+import { SHORT } from "./heat-steps.ts";
 import { readFileSync, writeFileSync } from "node:fs";
 import { parentPort, workerData } from "node:worker_threads";
 import {
   add, areaOf, checkElements, densityTonne, endlessPoints, fitFaces, GRAVITY, holdNodes, type Holds, hzOf, len, type Loose, looseWays, looseWord, looseWords, matchSurfaces, nodeAt, norm, orientOutward, parseFrd, parseModes, parseMsh,
   parseShapes, pieces, scale, shapeOf, SPARE_MODES, splitModes, spreadForce, spreadPressure, spreadWeight, stepFaces, type StepMesh, type StrengthField, type StrengthPass, sub, type TetMesh, totalOf, trianglesOn, unaveraged,
-  type Vec3, type VibrationField, type VibrationPass, type VibrationShape, boundsOf, vonMises, within, writeDeck, writeModesDeck, writeHeatDeck, conductivityMm, coolingMm, type HeatDeckInput, type HeatField, type HeatPass, parseTemperatures, spreadWatts, spreadWattsInside, wattsHeld, wattsToAir,
+  type Vec3, type VibrationField, type VibrationPass, type VibrationShape, boundsOf, vonMises, within, writeDeck, writeModesDeck, writeHeatDeck, heatTimes, parseTimes, settlesIn, writeHeatTimeDeck, conductivityMm, coolingMm, type HeatDeckInput, type HeatField, type HeatPass, parseTemperatures, spreadWatts, spreadWattsInside, wattsHeld, wattsToAir,
 } from "@niulang/core";
 
 /** What a run is of: the part as its STEP is read here, with the faces by number. */
@@ -33,6 +34,8 @@ export interface HeatPart {
   sources: { watts: number; faces?: number[] }[];
   fixed: { faces: number[]; celsius: number }[];
   air: { h: number; celsius: number; faces?: number[] }[];
+  /** For how it warms up: J/(kg·K), g/cm³ and the °C it starts at. */
+  time?: { capacity: number; density: number; start: number };
 }
 export type StrengthAsk = { do: "deck"; msh: string; deck: string } | { do: "read"; frd: string; dat: string; size: number; zone: number } | ModesAsk | HeatAsk;
 export interface DeckAnswer { points: number; elements: number; folded: number; load: Vec3; /** The part of the load that acts on held points: CalculiX's RF there is the hold's push plus this. */ onHeld: Vec3; volume: number }
@@ -151,10 +154,22 @@ function modesRead(a: Extract<ModesAsk, { do: "modes-read" }>): ModesReadAnswer 
 
 // ── Steady heat (Niulang 0261) ─────────────────────────────────────────────────────────────────────────────
 
-export type HeatAsk = { do: "heat-deck"; msh: string; deck: string } | { do: "heat-read"; frd: string; dat: string; size: number };
+export type HeatAsk = { do: "heat-deck"; msh: string; deck: string } | { do: "heat-read"; frd: string; dat: string; size: number }
+  /** How it warms up, on the mesh of the last heat-deck: 1 W of one source, or (`rest`) no source and the real temperatures around it. `stretch`: that many times longer than first thought. */
+  /** `last`: how far, s; without, a guess. `first`: its first step, as a share of that. */
+  | { do: "heat-time-deck"; deck: string; drive: number | "rest"; last?: number; first: number }
+  | { do: "heat-time-read"; dat: string }
+  | { do: "heat-surface" };
+/** `seconds`: how far it goes. */
+export interface HeatTimeDeckAnswer { steps: number; seconds: number }
+/** `rows` as HeatCurves has them; `short`: how much of its way was left at the last step, as a share. */
+export interface HeatTimeReadAnswer { times: number[]; rows: string; /** What is still to go at the last step, as a share of the largest. */ short: number; /** What has gone already in the first step, the same way. */ early: number; /** The first step, s, after which nowhere more than `SHORT` is still to go. */ settled: number }
 export interface HeatDeckAnswer { points: number; elements: number; folded: number }
 export interface HeatReadAnswer { pass: HeatPass; /** W into the part: sources, fixed, air, in the order given. */ flows: number[]; field: HeatField }
 let heat: Omit<HeatDeckInput, "mesh" | "conductivity"> | undefined;
+/** Each source's watts for 1 W of it. */
+let each: Float64Array[] = [];
+let timed: { times: number[]; shown: Int32Array } | undefined;
 
 function heatDeck(a: Extract<HeatAsk, { do: "heat-deck" }>): HeatDeckAnswer {
   const h = part.heat!, { m, check, map } = meshOf(a.msh, new Set([...h.sources, ...h.fixed, ...h.air].flatMap((x) => x.faces ?? [])));
@@ -167,7 +182,12 @@ function heatDeck(a: Extract<HeatAsk, { do: "heat-deck" }>): HeatDeckAnswer {
   };
   const watts = new Float64Array(m.nodes.length / 3), taken = new Set<number>(), kept = new Map<number, number>();
   // "Every other face" leaves out the heated ones as well: something sits there.
-  for (const s of h.sources) if (s.faces) { const t = on(s.faces); for (const x of t) taken.add(x); spreadWatts(m, t, s.watts, watts); } else spreadWattsInside(m, s.watts, watts);
+  each = h.sources.map((s) => {
+    const one = new Float64Array(watts.length);
+    if (s.faces) { const t = on(s.faces); for (const x of t) taken.add(x); spreadWatts(m, t, 1, one); } else spreadWattsInside(m, 1, one);
+    one.forEach((w, i) => { watts[i]! += w * s.watts; });
+    return one;
+  });
   const fixed = h.fixed.map((f) => {
     const points: number[] = [];
     for (const t of on(f.faces)) {
@@ -204,6 +224,36 @@ function heatRead(a: Extract<HeatAsk, { do: "heat-read" }>): HeatReadAnswer {
     flows,
     field: { position: order.flatMap((i) => nodeAt(m, i).map(six)), index, celsius: order.map((i) => six(t[i]! + h.zero)) },
   };
+}
+
+function heatTimeDeck(a: Extract<HeatAsk, { do: "heat-time-deck" }>): HeatTimeDeckAnswer {
+  const m = mesh!, h = part.heat!, t = h.time!, rest = a.drive === "rest", [lo, hi] = boundsOf(m.nodes);
+  const seconds = a.last ?? settlesIn({ held: heat!.fixed.length > 0, conductivity: h.conductivity, capacity: t.capacity, density: t.density, volume: checkElements(m).volume, length: len(sub(hi, lo)), cooling: heat!.air.reduce((s, x) => s + x.h * areaOf(m, x.tris), 0) });
+  const times = heatTimes(seconds, a.first), shown = surfaceOf(m).order;
+  // Counted from the start: 0 everywhere, and around it the difference to that, or 0 for a source alone.
+  const at = (x: { at: number }) => (rest ? x.at + h.zero - t.start : 0);
+  writeFileSync(a.deck, writeHeatTimeDeck({
+    mesh: m, conductivity: conductivityMm(h.conductivity), capacity: t.capacity, density: t.density, times, shown,
+    watts: a.drive === "rest" ? new Float64Array(m.nodes.length / 3) : each[a.drive]!,
+    fixed: heat!.fixed.map((x) => ({ ...x, at: at(x) })), air: heat!.air.map((x) => ({ ...x, at: at(x) })),
+  }));
+  timed = { times, shown: Int32Array.from(shown) };
+  return { steps: times.length, seconds: times.at(-1)! };
+}
+function heatSurface(): Pick<HeatField, "position" | "index"> {
+  const { order, index } = surfaceOf(mesh!);
+  return { position: order.flatMap((i) => nodeAt(mesh!, i).map(six)), index };
+}
+function heatTimeRead(a: Extract<HeatAsk, { do: "heat-time-read" }>): HeatTimeReadAnswer {
+  const { times, shown } = timed!, n = shown.length, rows = parseTimes(readFileSync(a.dat, "utf8"), shown, times.length + 1);
+  let most = 0;
+  for (let i = 0; i < n; i++) most = Math.max(most, Math.abs(rows[times.length * n + i]!));
+  // At the first step it may also have gone past its end, where a place is heated before the cold gets there.
+  const far = (row: number, from: (i: number) => number) => { let x = 0; for (let i = 0; i < n; i++) x = Math.max(x, Math.abs(from(i) - rows[row * n + i]!)); return most > 0 ? x / most : 0; };
+  const left = (row: number) => far(row, (i) => rows[times.length * n + i]!);
+  let at = times.length - 1;
+  while (at > 0 && left(at - 1) <= SHORT) at--;
+  return { times, rows: Buffer.from(rows.buffer).toString("base64"), short: left(times.length - 1), early: far(0, () => 0), settled: times[at]! };
 }
 
 /** The reaction forces' sum: CalculiX's own (*NODE PRINT, TOTALS=ONLY). */
@@ -254,7 +304,7 @@ function read(a: Extract<StrengthAsk, { do: "read" }>): ReadAnswer {
 
 parentPort!.on("message", (a: StrengthAsk) => {
   try {
-    parentPort!.postMessage({ ok: true, result: a.do === "deck" ? deck(a) : a.do === "read" ? read(a) : a.do === "modes-deck" ? modesDeck(a) : a.do === "modes-read" ? modesRead(a) : a.do === "heat-deck" ? heatDeck(a) : heatRead(a) });
+    parentPort!.postMessage({ ok: true, result: a.do === "deck" ? deck(a) : a.do === "read" ? read(a) : a.do === "modes-deck" ? modesDeck(a) : a.do === "modes-read" ? modesRead(a) : a.do === "heat-deck" ? heatDeck(a) : a.do === "heat-read" ? heatRead(a) : a.do === "heat-time-deck" ? heatTimeDeck(a) : a.do === "heat-time-read" ? heatTimeRead(a) : heatSurface() });
   } catch (e) {
     parentPort!.postMessage({ ok: false, error: (e as Error).message, refused: e instanceof Refused || (e as Error).constructor.name === "TooBig" });
   }

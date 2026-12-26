@@ -50,10 +50,17 @@ describe("what is stored and said", () => {
     expect(heatMaterialOf({}).conductivity).toBeUndefined();
     expect(heatMaterialOf({ material: "steel" }, { value: 45, from: "its data sheet" })).toMatchObject({ conductivity: 45, source: "given for this part (its data sheet)" });
   });
+  it("nor a specific heat, and each says where it is from", () => {
+    expect(heatMaterialOf({ material: "aluminium" })).toMatchObject({ capacity: 896, density: 2.7 });
+    expect(heatMaterialOf({ material: "aluminium" }).capacitySource).toMatch(/FreeCAD Aluminum-6061-T6/);
+    expect(heatMaterialOf({ material: "petg" }).capacity).toBeUndefined();
+    expect(heatMaterialOf({ material: "petg" }, undefined, { value: 1200, from: "its data sheet" })).toMatchObject({ capacity: 1200, capacitySource: "given for this part (its data sheet)" });
+  });
   it("the file's version", () => {
-    const s = HeatSetup.parse({ id: "heat-b", kind: "heat", schemaVersion: 1, body: "b" });
+    const s = HeatSetup.parse({ id: "heat-b", kind: "heat", schemaVersion: 2, body: "b" });
     expect(parseHeat(s)).toEqual(s);
-    expect(() => parseHeat({ ...s, schemaVersion: 2 })).toThrow(/isn't known here/);
+    expect(parseHeat({ ...s, schemaVersion: 1 })).toEqual(s); // one from before, without the time
+    expect(() => parseHeat({ ...s, schemaVersion: 3 })).toThrow(/isn't known here/);
     expect(() => HeatSetup.parse({ ...s, sources: [{ id: "x", watts: 0 }] })).toThrow();
   });
   it("the answer: hottest, coldest, thermal resistance, the balance", () => {

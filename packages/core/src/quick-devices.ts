@@ -28,6 +28,10 @@ export interface QuickDevice {
   drives(): readonly Drive[];
   /** Set by hand or by another simulation; NaN gives it back to its source. True when its drives may have changed. */
   set?(kind: QuantityKind, value: number, t: number): boolean;
+  /** Its source has moved by itself, not along its curve (quick-heat.ts). True when its drives changed. */
+  sourced?(t: number): boolean;
+  /** What it senses now, by index in the model's `senses`. */
+  feels?(i: number, t: number): number;
   look(t: number, v: Float64Array): DeviceLook;
 }
 
@@ -67,6 +71,7 @@ abstract class Sensor {
   protected sensed(i: number, t: number): number {
     return Number.isNaN(this.s[i]!) ? signalAt(this.signals[i]!, t) : this.s[i]!;
   }
+  feels(i: number, t: number): number { return this.sensed(i, t); }
   set(kind: QuantityKind, value: number, _t: number): boolean {
     const i = this.specs.findIndex((x) => x.kind === kind);
     if (i >= 0) this.s[i] = value;
@@ -113,6 +118,8 @@ class Tmp extends Sensor implements QuickDevice {
   }
   next() { return this.s[3]!; }
   happen(t: number) { return this.out(t); }
+  /** Its output again once that moves by a tenth of a millivolt, so a slow warming doesn't have the circuit solved anew all the time. */
+  sourced(t: number) { return this.s[1] === 1 && Number.isNaN(this.s[0]!) && Math.abs(this.f.at25 + this.f.per * (this.sensed(0, t) - 25) - this.s[2]!) > 1e-4 && this.out(t); }
   override set(kind: QuantityKind, value: number, t: number) { return super.set(kind, value, t) && this.out(t); }
   point(_t0: number, _a: Float64Array, t1: number, b: Float64Array): boolean {
     const was = this.s[1]!, off = this.wrong(b) !== undefined;

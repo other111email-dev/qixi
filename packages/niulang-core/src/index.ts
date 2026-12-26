@@ -68,6 +68,7 @@ export * from "./vibration.ts";
 export * from "./vibration-fem.ts";
 export * from "./heat.ts";
 export * from "./heat-fem.ts";
+export * from "./heat-network.ts";
 export * from "./servo-arms.ts";
 export * from "./snap.ts";
 export * from "./frame.ts";

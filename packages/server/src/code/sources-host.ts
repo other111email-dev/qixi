@@ -1,12 +1,12 @@
 /**
  * What the sensors of a cell sense and where that comes from (`sources.*`, Q0071): `views/simulation/sources/sources.json`
  * with its curves beside it, who may change it, and what a run needs of it: every source turned into a `Signal`, plain data,
- * before the run starts. A simulation's result is read by an add-on (host-addon.ts `resultAt`): Zhinü never names it.
+ * before the run starts, also what parts of the circuit warm it (quick-heat.ts). A simulation's result is read by an add-on (host-addon.ts `resultAt`): Zhinü never names it.
  */
 import { existsSync, readdirSync, rmSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import {
-  type Actor, type CodeMethods, defaultSignal, isQuantity, type Project, SENSED, type Quantity, type QuantityKind, quantityText, type QuickNetlist, readCurve, type SensorPart, sensorsOf, type SensorView, type Signal, type SenseSource, SOURCES_DIR, SOURCES_FILE, SOURCES_SCHEMA_VERSION, type SourcesFile, type SourcesView,
+  type Actor, type CodeMethods, defaultSignal, heatersOf, heatSignal, partsOf, isQuantity, type Project, SENSED, type Quantity, type QuantityKind, quantityText, type QuickNetlist, readCurve, type SensorPart, sensorsOf, type SensorView, type Signal, type SenseSource, SOURCES_DIR, SOURCES_FILE, SOURCES_SCHEMA_VERSION, type SourcesFile, type SourcesView,
 } from "@zhinu/core";
 import { inTurn } from "@zhinu/kb-host";
 import { z } from "zod";
@@ -20,7 +20,7 @@ const SourceSchema = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("fixed"), value: num }),
   z.object({ kind: z.literal("slider"), start: num, from: num, to: num }),
   z.object({ kind: z.literal("curve"), file: Curve, then: z.enum(["hold", "repeat"]) }),
-  z.object({ kind: z.literal("result"), of: z.literal("heat"), cell: id, body: id.optional(), at: z.tuple([num, num, num]) }),
+  z.object({ kind: z.literal("result"), of: z.literal("heat"), cell: id, body: id.optional(), at: z.tuple([num, num, num]), time: z.object({ from: z.array(z.object({ heat: id, part: id, path: z.string().max(4000), ref: z.string().max(80) })).max(50) }).optional() }),
 ]);
 const Kind = z.enum(Object.keys(SENSED) as [QuantityKind, ...QuantityKind[]]);
 const File = z.object({
@@ -28,6 +28,8 @@ const File = z.object({
   quantities: z.array(z.object({ id, title: z.string().max(200), kind: Kind, source: SourceSchema, by: z.custom<Actor>((x) => typeof x === "object" && x !== null), at: z.string().max(40) })).max(200),
   uses: z.array(z.object({ part: id, path: z.string().max(4000).optional(), ref: z.string().max(80), kind: Kind, quantity: id })).max(500),
 });
+/** A heat that is no source: the part going from its start to what cools it (Niulang's REST). */
+const REST = "rest";
 /** Said when no add-on here has results. */
 const NO_RESULTS = "Niulang's Heat is off in this knowledge base: turn it on in Features";
 const MAX = 256 * 1024, CURVE_MAX = 4 * 1024 * 1024;
@@ -41,6 +43,8 @@ export interface SourcesHostEnv {
   resultAt(): ResultAt | undefined;
   /** Which results there are. */
   resultPlaces(): ResultPlaces | undefined;
+  /** The quick circuit of the open schematic, whatever program runs on it; none without a board. */
+  circuit(): QuickNetlist | undefined;
   changed(): void;
 }
 type M = "sources.get" | "sources.results" | "sources.set";
@@ -61,6 +65,8 @@ export function sourcesHost(env: SourcesHostEnv) {
     if (raw === undefined) return NONE;
     let v: { schemaVersion?: unknown };
     try { v = JSON.parse(raw) as typeof v; } catch { throw new Error(`${SOURCES_FILE} can't be read: it isn't valid JSON`); }
+    // Version 1 had no `time` in a result: it is one of version 2 as it is.
+    if (v?.schemaVersion === 1) v = { ...v, schemaVersion: SOURCES_SCHEMA_VERSION };
     if (v?.schemaVersion !== SOURCES_SCHEMA_VERSION) throw new Error(`${SOURCES_FILE} is of a version this Qixi doesn't know (${String(v?.schemaVersion)})`);
     const f = File.safeParse(v);
     if (!f.success) throw new Error(`${SOURCES_FILE} can't be read: ${f.error.issues[0]?.path.join(".")}: ${f.error.issues[0]?.message}`);
@@ -92,7 +98,25 @@ export function sourcesHost(env: SourcesHostEnv) {
     if (!at) throw new Error(`it comes from a heat simulation, and ${NO_RESULTS}`);
     if (q.kind !== "temperature") throw new Error("a heat simulation gives a temperature");
     const r = await at(s);
-    return { ...base, t: r.t, y: r.y, from: r.words };
+    if (!s.time) return { ...base, t: r.t, y: r.y, from: r.words };
+    if (!r.time) throw new Error("that simulation doesn't say how it warms up");
+    const by = new Map<string, string>(), words: string[] = [], parts = partsOf(env.project());
+    for (const x of s.time.from) {
+      const h = r.time.heats.find((y) => y.id === x.heat && y.id !== REST), ref = parts.find((y) => y.part === x.part && y.path === x.path)?.ref;
+      if (!h) throw new Error(`the heat that ${x.ref} was said to make there isn't in that simulation any more (${r.time.heats.filter((y) => y.id !== REST).map((y) => `${y.id} ${y.words}`).join(", ") || "it has none"}): choose again`);
+      if (!ref) throw new Error(`${x.ref}, which was said to heat it, isn't in the schematic any more: choose again`);
+      if (by.has(x.heat)) throw new Error(`the heat ${h.words} is said to come from ${by.get(x.heat)} and ${ref}: choose one`);
+      knownHeat(ref);
+      by.set(x.heat, ref);
+      words.push(`${ref} gives off its heat ${h.words}`);
+    }
+    const given = r.time.heats.filter((h) => h.id !== REST && !by.has(h.id)).map((h) => `${Number(h.watts.toPrecision(3))} W ${h.words}`);
+    return { ...base, ...heatSignal(r.time.start, r.time.heats, by), from: `${r.words}: ${[...words, ...(given.length ? [`${given.join(", ")} all the time, as given there`] : [])].join("; ") || "nothing heats it"}` };
+  }
+  /** Refused in words: a part whose heat the quick circuit doesn't know. */
+  function knownHeat(ref: string): void {
+    const net = env.circuit();
+    if (net && !heatersOf(net).includes(ref)) throw new Error(`what ${ref} gives off as heat isn't known in the live run: only resistors, LEDs, diodes and pots are`);
   }
 
   /** What a sensor's quantity comes from; none: a slider of its own. */
@@ -145,7 +169,9 @@ export function sourcesHost(env: SourcesHostEnv) {
     "sources.get": () => view(),
     "sources.results": async () => {
       const places = env.resultPlaces();
-      return places ? { places: await places() } : { places: [], why: NO_RESULTS };
+      if (!places) return { places: [], why: NO_RESULTS };
+      const net = env.circuit(), known = net ? heatersOf(net) : [];
+      return { places: await places(), heaters: partsOf(env.project()).filter((x) => known.includes(x.ref)) };
     },
     // One after another: each reads the file, and writes it after what it waits for.
     "sources.set": (p, { actor }) => inTurn("sources", async () => {
@@ -212,7 +238,8 @@ export function sourcesHost(env: SourcesHostEnv) {
       }
       (signals[s.ref] ??= {})[x.kind] = made.get(q.id)!;
     }
-    return Object.keys(signals).length ? { ...net, signals } : net;
+    const warmed = Object.entries(signals).flatMap(([ref, s]) => (s.temperature?.heat ? [`${ref} is warmed by ${[...new Set(s.temperature.heat.map((h) => h.ref))].join(" and ")} (${s.temperature.from}). Taken: all the electrical power of a part becomes heat, and all of that goes in where the simulation puts it. What the joint between them, the sensor's own body and radiation change isn't counted, and the air, or what else cools it, stays at its temperature all the time.`] : []));
+    return Object.keys(signals).length ? { ...net, signals, ...(warmed.length ? { notes: [...net.notes, ...warmed] } : {}) } : net;
   }
   return { handlers, forRun };
 }

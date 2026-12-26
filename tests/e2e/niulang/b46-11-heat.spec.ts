@@ -34,7 +34,7 @@ for (const theme of ["light", "dark"]) test(`heat a face, cool the rest by air, 
   await expect(form.getByTestId("heat-material")).toContainText("conductivity not known here", { timeout: 30_000 });
   await expect(form.getByTestId("heat-air-ranges")).toContainText("Incropera");
   await expect(form.getByRole("textbox", { name: "Cooling by air (W/(m²·K))" })).toHaveValue("");
-  await form.getByRole("button", { name: "Its value…" }).click();
+  await form.getByRole("button", { name: "Its values…" }).click();
   await form.getByRole("textbox", { name: "Thermal conductivity (W/(m·K))" }).fill("45");
   await form.getByRole("textbox", { name: "Where the value is from" }).fill("made up for this test");
   await form.getByTestId("heat-value").getByRole("button", { name: "Save" }).click();
@@ -68,6 +68,22 @@ for (const theme of ["light", "dark"]) test(`heat a face, cool the rest by air, 
   await expect(said).toHaveAttribute("data-stale", "1", { timeout: 15_000 });
   await said.getByRole("button", { name: "Part", exact: true }).click();
   await expect(page.locator("[data-strength=heat]")).toHaveCount(0);
+  // How it warms up: from what cools it, or from a temperature typed here, which stays when the tick goes off and on.
+  const tick = form.getByTestId("heat-time"), from = form.getByRole("textbox", { name: "Temperature it starts at (°C)" }), time = async () => ((await c.call("niulang.heat.get", { item })) as { setup: { time?: object } }).setup.time;
+  await expect(from).toHaveCount(0);
+  await tick.click();
+  await expect(from).toHaveAttribute("placeholder", "25");
+  await from.fill("31.5");
+  await from.press("Enter");
+  await expect.poll(time).toEqual({ start: 31.5 });
+  await shot(page, `heat-time-${theme}`);
+  await tick.click();
+  await expect.poll(time).toBeUndefined();
+  await tick.click();
+  await expect.poll(time).toEqual({ start: 31.5 });
+  await from.fill("");
+  await from.press("Enter");
+  await expect.poll(time).toEqual({});
   await form.getByRole("button", { name: "Strength", exact: true }).click();
   await expect(page.getByTestId("strength-form")).toBeVisible();
   expect(errors).toEqual([]);

@@ -29,6 +29,15 @@ describe("a heat result as a source", () => {
     await expect(at({}, { why: "the colours aren't kept" })).rejects.toThrow(/temperatures aren't on this computer any more: run it again/);
   });
 
+  it("over time: how each heat warms the place, without the watts being taken as the circuit's", async () => {
+    const asked: unknown[] = [], drives = [{ id: "heat-1", words: "at its top", watts: 2, tau: [3], k: [10], off: 0, curve: [1] }];
+    const at = heatAt(async (m, p) => (m === "heat.get" ? view({}) : (asked.push(m, p), { on: [5, 3, 0], off: 1, start: 21, settled: 41, times: [1], drives })));
+    const r = await at({ kind: "result", of: "heat", cell: "sink", at: [5, 3, 1], time: { from: [] } });
+    expect(asked).toEqual(["heat.time", { item: "sink", at: [5, 3, 1] }]);
+    expect(r.time).toEqual({ start: 21, heats: [{ id: "heat-1", words: "at its top", watts: 2, tau: [3], k: [10] }] });
+    expect(r.words).toBe("the heat simulation of Heatsink over time, on its surface at (5, 3, 0) mm, the nearest to (5, 3, 1), from 21 °C when the run starts");
+  });
+
   it("reads which bodies have a setup, each once, through no link and from no huge file", () => {
     const root = mkdtempSync(join(tmpdir(), "zhinu-heat-")), text = JSON.stringify({ x: { body: "a" }, y: { body: "a" }, z: { body: "b" } });
     const put = (dir: string, t: string) => { const f = join(root, cellFilePath(dir, HEAT_FILE)); mkdirSync(dirname(f), { recursive: true }); writeFileSync(f, t); };

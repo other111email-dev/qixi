@@ -22,7 +22,7 @@ import type { ClashReport, SweepReport, SweepStep } from "./clash.ts";
 import type { StrengthField, StrengthView } from "./strength.ts";
 import type { MotionCourse, MotionFrames, MotionView } from "./motion.ts";
 import type { VibrationField, VibrationView } from "./vibration.ts";
-import type { HeatField, HeatView } from "./heat.ts";
+import type { HeatField, HeatPlaceTime, HeatView } from "./heat.ts";
 import type { ExplodedView, ExplodeStepDraft } from "./explode.ts";
 import type { WalkStepDraft, WalkthroughView } from "./walkthrough.ts";
 import type { CableSpec, LengthProposalRecord, Route, RouteDraft, RouteGeometry } from "./route.ts";
@@ -902,7 +902,9 @@ export interface Methods {
   "heat.get": { params: { item: string; body?: string }; result: HeatView };
   /** The last answer's temperatures on the part's surface; `why` when they aren't kept on this computer. */
   "heat.field": { params: { item: string; body?: string }; result: { field?: HeatField; why?: string } };
-  /** `source`: W into faces, or all through the body without them. `temperature`: °C faces are kept at. `air`: W/(m²·K) and °C, on faces, or every one without heat, a temperature or air of its own. `conductivity`: W/(m·K); null: the material's. */
+  /** How the place of the surface nearest to `at` (mm; without, the hottest) warms up: each source's K per watt over time, as a small network and as CalculiX gave it. Says why not in words. */
+  "heat.time": { params: { item: string; body?: string; at?: number[] }; result: HeatPlaceTime };
+  /** `source`: W into faces, or all through the body without them. `temperature`: °C faces are kept at. `air`: W/(m²·K) and °C, on faces, or every one without heat, a temperature or air of its own. `conductivity`: W/(m·K); null: the material's. `capacity`: J/(kg·K), the same way. `time`: work out how it warms up as well, all of it from `start` °C (without: what cools it); null: only the settled end. */
   "heat.set": {
     params: {
       item: string; body?: string;
@@ -912,6 +914,8 @@ export interface Methods {
       change?: { id: string; watts?: number; celsius?: number; h?: number; from?: string };
       remove?: string[];
       conductivity?: { value: number; from?: string } | null;
+      capacity?: { value: number; from?: string } | null;
+      time?: { start?: number } | null;
       by: string;
     };
     result: HeatView;

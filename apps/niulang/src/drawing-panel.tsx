@@ -26,6 +26,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { type CommandDef, KeyStrip, registerCommands, setSituation } from "@qixi/workbench";
 import { type DrawingAnswer, isStandardView, outlineOf, SCALES, scaleWords, type ViewPick } from "@niulang/core";
+import { inView } from "@zhinu/core";
 import { useNiulang } from "./state.tsx";
 
 /** The window's own keys (not rebindable yet: listed in the hotkey index through the commands below). */
@@ -61,7 +62,7 @@ export function DrawingPanel({ drawing: id, onTitle }: { drawing: string; onTitl
   const load = () => call("niulang.drawing.get", { drawing: id }).then((r) => { setA(r); setErr(undefined); onTitle(`Drawing · ${r.drawing.title}`); }, (e: Error) => setErr(e.message));
   useEffect(() => { void load(); }, [id]);
   // The part or the drawing changed (the agent, another window, a feature edit): read it again.
-  useEffect(() => s.client.on("kbChanged", (c) => { if (c.paths.some((p) => p.includes("/views/3d/") || p.includes("/views/drawing/") || p.includes("/views/assembly/") || p.includes("/views/schematic/") || p.endsWith("drawings.json") || p.includes("/mechanical/") || p.endsWith(".step"))) void load(); }), [id]);
+  useEffect(() => s.client.on("kbChanged", (c) => { if (c.paths.some((p) => ["3d", "drawing", "assembly", "schematic"].some((v) => inView(p, v)) || p.endsWith("drawings.json") || p.includes("/mechanical/") || p.endsWith(".step"))) void load(); }), [id]);
 
   const situation = tool === "dimension" ? "niulang.drawing.dim" : tool === "section" ? "niulang.drawing.section" : tool === "cutaway" ? "niulang.drawing.cutaway" : tool ? "niulang.drawing.detail" : view ? "niulang.drawing.view" : "niulang.drawing";
   const viewOf = (v = view) => a?.views.find((x) => x.id === v);

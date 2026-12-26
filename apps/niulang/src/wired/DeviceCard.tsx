@@ -1,10 +1,11 @@
 /**
  * A sensor in the breadboard's card (Niulang 0264): what it senses and where that comes from (Qixi Q0071), a slider while
  * the program runs, and what the sensor answers. The source is chosen here: a slider, a fixed value or a curve from a file;
- * or the temperature a heat simulation found at a place on a part.
+ * or the temperature a heat simulation found at a place on a part, where it settles or as it warms up; then each of its
+ * heats can be what a part of this circuit gives off (batch 49 item 5).
  */
 import { useEffect, useRef, useState } from "react";
-import { curveName, type LivePart, type LiveSense, type QuantityKind, quantityText, type ResultPlace, type SenseSource, type SensorView, type SourcesView, type WiringPart } from "@zhinu/core";
+import { curveName, type HeaterPart, type LivePart, type LiveSense, type QuantityKind, quantityText, type ResultPlace, type SenseSource, type SensorView, type SourcesView, type WiringPart } from "@zhinu/core";
 import type { Z } from "./open.ts";
 
 /** People read these sensors in cm; everything else is kept in its own unit. */
@@ -68,6 +69,7 @@ function Sense({ z, from, spec, view, now, run, watch, act }: { z: Z; from: stri
   return (
     <div className="nl-wired-sense" data-testid={`sense-${kind}`}>
       <span>{TITLE[kind]}{at !== undefined && <> <b>{quantityText(kind, at)}</b></>}</span>
+      {now?.warmed && <span className="nl-small" data-testid="sense-warmed">Warmed by {now.warmed.map((h) => `${h.ref}, which gives off ${Math.round(h.watts * 1000)} mW`).join(", and by ")}</span>}
       {run && range && <input type="range" min={range.from} max={range.to} step={kind === "distance" ? 1 : 0.1} value={at} disabled={watch} aria-label={`${TITLE[kind]} at ${from}`} onChange={(e) => move(Number(e.target.value))} />}
       <label className="nl-small">From{" "}
         <select value={how} disabled={watch} aria-label={`Where the ${kind} at ${from} comes from`} onChange={(e) => {
@@ -107,10 +109,14 @@ function Value({ value, unit, label, set }: { value: number; unit: string; label
   return <label className="nl-small"><input type="text" inputMode="decimal" size={6} value={text} aria-label={label} onChange={(e) => setText(e.target.value)} onBlur={done} onKeyDown={(e) => e.key === "Enter" && done()} /> {unit}</label>;
 }
 
+const who = (x: { part: string; path: string }) => `${x.path} ${x.part}`;
 /** Which part's heat result, and where on it: its hottest place until another is typed. */
-function Heat({ z, from, now, act, use }: { z: Z; from: string; now: Extract<SenseSource, { kind: "result" }> | undefined; act: (f: () => Promise<unknown>) => Promise<void>; use: (s: SenseSource) => Promise<void> }) {
-  const [there, setThere] = useState<{ places: ResultPlace[]; why?: string }>();
+function Heat({ z, from: sensor, now, act, use }: { z: Z; from: string; now: Extract<SenseSource, { kind: "result" }> | undefined; act: (f: () => Promise<unknown>) => Promise<void>; use: (s: SenseSource) => Promise<void> }) {
+  const [there, setThere] = useState<{ places: ResultPlace[]; why?: string; heaters?: HeaterPart[] }>();
   const [pick, setPick] = useState(-1), [text, setText] = useState("");
+  /** As it warms up, and which part makes which of its heats (heat id → the part's `who`, which another name doesn't change); none: where it settles. */
+  const [time, setTime] = useState<Record<string, string> | undefined>(() => (now?.time ? Object.fromEntries(now.time.from.map((x) => [x.heat, who(x)])) : undefined));
+  const pairs = (x: Record<string, string> | undefined) => x && JSON.stringify(Object.entries(x).sort());
   const words = (at: readonly number[]) => at.map((x) => Number(x.toFixed(2))).join(", ");
   useEffect(() => {
     let on = true;
@@ -126,18 +132,38 @@ function Heat({ z, from, now, act, use }: { z: Z; from: string; now: Extract<Sen
   if (!there) return <span className="nl-small muted">Looking for heat simulations…</span>;
   if (!there.places.length) return <span className="nl-small" role="status">{there.why ?? "No part here has a heat simulation that was run. Open a part in Niulang, press Temperatures… in its card, and run it."}</span>;
   const p = there.places[pick], at = text.split(/[,;\s]+/).filter(Boolean).map(Number), ok = at.length === 3 && at.every(Number.isFinite);
-  const same = now && p && now.cell === p.cell && (now.body === undefined || now.body === p.body) && ok && words(now.at) === words(at);
+  const same = now && p && now.cell === p.cell && (now.body === undefined || now.body === p.body) && ok && words(now.at) === words(at) && pairs(now.time && Object.fromEntries(now.time.from.map((x) => [x.heat, who(x)]))) === pairs(time);
+  // One that was chosen and isn't in the circuit any more stays until another is chosen, so nothing is dropped unseen.
+  const gone = (now?.time?.from ?? []).filter((x) => !there.heaters?.some((y) => who(y) === who(x))).map(({ part, path, ref }) => ({ part, path, ref, gone: true as const }));
+  const makers: (HeaterPart & { gone?: true })[] = [...(there.heaters ?? []), ...gone];
+  const from = (p?.heats ?? []).flatMap((h) => { const by = makers.find((x) => who(x) === time?.[h.id]); return by ? [{ heat: h.id, part: by.part, path: by.path, ref: by.ref }] : []; });
   return (
     <>
       <label className="nl-small">Part{" "}
-        <select value={pick} aria-label={`Part whose heat ${from} senses`} onChange={(e) => { const i = Number(e.target.value); setPick(i); setText(words(there.places[i]!.at)); }}>
+        <select value={pick} aria-label={`Part whose heat ${sensor} senses`} onChange={(e) => { const i = Number(e.target.value); setPick(i); setText(words(there.places[i]!.at)); }}>
           {pick < 0 && <option value={-1}>choose…</option>}
           {there.places.map((x, i) => <option key={`${x.cell} ${x.body}`} value={i}>{x.title}, hottest {quantityText("temperature", x.value)}{x.stale ? " (run it again)" : ""}</option>)}
         </select>
       </label>
-      <label className="nl-small">at x, y, z <input type="text" size={14} value={text} aria-label={`Place on the part that ${from} senses`} onChange={(e) => setText(e.target.value)} /> mm</label>
+      <label className="nl-small">at x, y, z <input type="text" size={14} value={text} aria-label={`Place on the part that ${sensor} senses`} onChange={(e) => setText(e.target.value)} /> mm</label>
       {p && ok && words(at) === words(p.at) && <span className="nl-small muted">Its hottest place</span>}
-      {!same && <button type="button" className="mini" disabled={!p || !ok} onClick={() => void act(() => use({ kind: "result", of: "heat", cell: p!.cell, body: p!.body, at: at as [number, number, number] }))}>Use it</button>}
+      {p?.heats ? (
+        <label className="nl-small">How warm{" "}
+          <select value={time ? "time" : "settled"} aria-label={`How warm ${sensor} finds it`} onChange={(e) => setTime(e.target.value === "time" ? {} : undefined)}>
+            <option value="settled">once it has settled</option>
+            <option value="time">as it warms up in the run</option>
+          </select>
+        </label>
+      ) : p && <span className="nl-small muted">For the heat this circuit itself makes: open {p.title} in Niulang, press Temperatures…, tick “how it warms up too” and run it again</span>}
+      {time && p?.heats?.map((h) => (
+        <label key={h.id} className="nl-small">The heat {h.words} is{" "}
+          <select value={time[h.id] ?? ""} aria-label={`What makes the heat ${h.words}`} onChange={(e) => setTime(Object.fromEntries(p.heats!.flatMap((x) => { const ref = x.id === h.id ? e.target.value : time[x.id]; return ref ? [[x.id, ref]] : []; })))}>
+            <option value="">{Number(h.watts.toPrecision(3))} W all the time</option>
+            {makers.map((x) => <option key={who(x)} value={who(x)}>what {x.ref} gives off{x.gone ? " (not in the circuit any more)" : ""}</option>)}
+          </select>
+        </label>
+      ))}
+      {!same && <button type="button" className="mini" disabled={!p || !ok} onClick={() => void act(() => use({ kind: "result", of: "heat", cell: p!.cell, body: p!.body, at: at as [number, number, number], ...(time ? { time: { from } } : {}) }))}>Use it</button>}
     </>
   );
 }

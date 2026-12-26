@@ -8,7 +8,7 @@
 import type { BoardId } from "./boards.ts";
 import type { Actor } from "./provenance.ts";
 import type { LiveDisplay } from "./quick-lcd.ts";
-import type { QuantityKind, ResultPlace, SenseSource, SourcesView } from "./sources.ts";
+import type { HeaterPart, QuantityKind, ResultPlace, SenseSource, SourcesView } from "./sources.ts";
 import type { TextFile } from "./text-edit.ts";
 import type { ArmEvent, LiveArm, LiveAssembly, ServoArm, ServoArmView } from "./servo-load.ts";
 
@@ -154,6 +154,8 @@ export interface LiveSense {
   slider?: { from: number; to: number };
   /** Set by a person or another simulation, not by its source. */
   set?: true;
+  /** The parts of the circuit that warm it, and what each gives off now (W, over the last hundredth of a second). */
+  warmed?: { ref: string; watts: number }[];
 }
 export interface DeviceLook {
   /** What a display shows (quick-lcd.ts). */
@@ -244,8 +246,8 @@ export interface LiveDetail { id: string; from: number; to: number; state: "runn
 
 export interface LiveTrace {
   name: string;
-  /** "deg": a servo's `angle(M1)` and `command(M1)`; "N·mm": its `torque(M1)`. */
-  unit: "V" | "A" | "deg" | "N·mm";
+  /** "deg": a servo's `angle(M1)` and `command(M1)`; "N·mm": its `torque(M1)`. "°C": what a sensor senses, `temperature(U1)`; "W": what a part gives off that warms one, `power(R1)`. */
+  unit: "V" | "A" | "deg" | "N·mm" | "°C" | "W";
   t: number[];
   y: number[];
   /** Only when thinned: the time average around each point, as long as `t`. */
@@ -255,7 +257,9 @@ export interface LiveTrace {
 export type LiveDo =
   | { do: "play" | "pause" | "step" | "back" | "toBreak" | "stop" }
   /** Go to a moment already run. */
-  | { do: "seek"; t: number };
+  | { do: "seek"; t: number }
+  /** Run on to a moment not run yet, as fast as it goes, and pause there: heat takes minutes. */
+  | { do: "ahead"; t: number };
 
 export interface CodeMethods {
   "code.list": { params: Record<string, never>; result: { programs: CodeProgram[]; /** Why nothing can be built here, if so. */ noBuild?: string; /** The schematic's Raspberry Pi Picos, which take a program built elsewhere (`code.load`). */ picos?: string[] } };
@@ -291,7 +295,7 @@ export interface CodeMethods {
   /** What the open cell's sensors sense, and where each value comes from (Q0071). */
   "sources.get": { params: Record<string, never>; result: SourcesView };
   /** Simulations of this knowledge base that have a result a sensor can take (`source: {kind: "result"}`). */
-  "sources.results": { params: Record<string, never>; result: { places: ResultPlace[]; /** Why there can be none. */ why?: string } };
+  "sources.results": { params: Record<string, never>; result: { places: ResultPlace[]; /** Why there can be none. */ why?: string; /** The open cell's parts that can be what heats one. */ heaters?: HeaterPart[] } };
   /** Give a sensor (`ref`; `quantity` where it senses several) a source, or with `same` the quantity another sensor has; null takes it away again: a slider of its own. `csv`: a curve's text, kept beside it under `source.file`. A run takes it at its next start. */
   "sources.set": { params: { ref: string; quantity?: QuantityKind; source?: SenseSource | null; title?: string; /** Another sensor's ref: both sense one thing. */ same?: string; csv?: string }; result: SourcesView };
   /** `run`: refused when that one has ended; without it, of the run one sees. Kept waveforms from `from` to `to`, thinned to about `points` (min and max kept, so a short pulse still shows). */

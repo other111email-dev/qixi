@@ -4,7 +4,8 @@
  * resistances as in the full SPICE run (firmware.ts, from the datasheet); a servo (quick-servo.ts) and a buzzer's pitch
  * (quick-sound.ts) follow what the circuit does on their pins. Anything else is left open and named in `notes`.
  *
- * It isn't SPICE: no inductors, transistors or chips, no noise, no temperature. `live.detail` runs a stretch in ngspice.
+ * It isn't SPICE: no inductors, transistors or chips, no noise, no temperature in the parts themselves (what they give off can
+ * warm a sensor: quick-heat.ts). `live.detail` runs a stretch in ngspice.
  *
  * Method: nodal analysis; capacitors by the two-stage, L-stable, second-order SDIRK formula (Alexander, "Diagonally implicit
  * Runge–Kutta methods for stiff O.D.E.'s", SIAM J. Numer. Anal. 14 (1977): γ = 1 − 1/√2), whose stages need no current from
@@ -19,6 +20,7 @@ import { QuickServo, type ServoData, servoData, servoNotes } from "./quick-servo
 import { deviceModel, deviceOf, devicePins, type QuickDevice, signalsFor } from "./quick-devices.ts";
 import type { DeviceLook } from "./live-run.ts";
 import type { QuantityKind, SensorPart, Signal } from "./sources.ts";
+import { QuickHeat } from "./quick-heat.ts";
 import { QuickSound, type SoundState } from "./quick-sound.ts";
 import type { LibSymbol, Project, SymbolInstance } from "./model.ts";
 import { spiceToNumber } from "./sim.ts";
@@ -131,6 +133,9 @@ function placed(project: Project): Placed[] {
   }
   return [...out.values()];
 }
+
+/** Every part, by its symbol's uuid and its sheet's path. */
+export const partsOf = (project: Project): { ref: string; part: string; path: string }[] => placed(project).map((p) => ({ ref: p.ref, part: p.sym.uuid, path: p.path }));
 
 /** A board that runs a program, and its pins by function (`FirmwarePins`). */
 export type BoardPins = Omit<FirmwarePins, "chip"> & { chip: "uno" | "nano" | "pico" };
@@ -384,6 +389,8 @@ const H_MAX = 1e-3;
 const G_MIN = 1e-10;
 const G_CLOSED = 100; // a pressed button: 10 mΩ
 const G_SOURCE = 1e3;
+/** A pot's stretch of track, no less than 1 Ω. */
+const potSiemens = (ohms: number, share: number) => 1 / Math.max(ohms * share, 1);
 /** Any voltage a servo's current doesn't depend on, to see whether it changed. */
 const LOAD_V = 5;
 
@@ -405,6 +412,7 @@ export interface QuickState {
   servos: Float64Array[];
   sounds: SoundState[];
   devices: Float64Array[];
+  heat?: Float64Array;
 }
 
 export class QuickCircuit {
@@ -453,6 +461,9 @@ export class QuickCircuit {
   readonly sounds: { ref: string; a: number; b: number; run: QuickSound }[];
   /** Sensors and displays: the node of each role (−1: not wired) and of its ground. */
   readonly devices: { ref: string; model: string; at: Int32Array; gnd: number; run: QuickDevice; signals: Signal[]; a: Float64Array; b: Float64Array }[];
+  /** What its parts give off that warms a sensor (quick-heat.ts), and how each of those takes it. */
+  readonly heat: QuickHeat | undefined;
+  private readonly heaters: ({ kind: "D"; i: number } | { kind: "R" | "pot"; a: number; w: number; b: number; ohms: number; /** Its place among `positions`. */ at: number })[];
   /** Servos whose current the circuit feels: not those straight across the board's own supply. */
   private readonly loads: QuickCircuit["servos"];
   private readonly amps: Float64Array;
@@ -496,11 +507,21 @@ export class QuickCircuit {
     this.positions = Float64Array.from(this.worked, (p) => (p.kind === "pot" ? p.position : p.pressed ? 1 : 0));
     this.servos = net.parts.flatMap((p) => (p.kind === "servo" ? [{ ref: p.ref, s: at.get(p.s)!, p: at.get(p.p)!, n: at.get(p.n)!, run: new QuickServo(p.data) }] : []));
     this.sounds = net.parts.flatMap((p) => (p.kind === "buzzer" ? [{ ref: p.ref, a: at.get(p.a)!, b: at.get(p.b)!, run: new QuickSound() }] : []));
+    // Those the circuit warms are copies of its own, one for all the sensors of a quantity.
+    const own = new Map<string, Signal>();
+    const mine = (g: Signal): Signal => { if (!g.heat?.length) return g; const had = own.get(g.id) ?? { ...g, warmer: 0 }; own.set(g.id, had); return had; };
     this.devices = net.parts.flatMap((p) => {
       if (p.kind !== "device") return [];
-      const m = deviceModel(p.model), signals = signalsFor(p.ref, m, net.signals?.[p.ref]);
+      const m = deviceModel(p.model), signals = signalsFor(p.ref, m, net.signals?.[p.ref]).map(mine);
       const nodes = Int32Array.from(m.roles, (r) => (p.pins[r.role] === undefined ? -1 : at.get(p.pins[r.role]!)!));
       return [{ ref: p.ref, model: p.model, at: nodes, gnd: nodes[m.roles.findIndex((r) => r.role === "gnd")]!, run: m.make(signals, new Set(Object.keys(p.pins))), signals, a: new Float64Array(nodes.length), b: new Float64Array(nodes.length) }];
+    });
+    this.heat = own.size ? new QuickHeat([...own.values()]) : undefined;
+    this.heaters = (this.heat?.refs ?? []).map((ref) => {
+      const p = net.parts.find((x) => x.ref === ref);
+      if (p?.kind === "D") return { kind: "D", i: this.diodes.indexOf(p) };
+      if (p?.kind !== "R" && p?.kind !== "pot") throw new Error(`What ${ref} gives off as heat isn't known in the quick circuit`);
+      return { kind: p.kind, a: at.get(p.a)!, b: at.get(p.b)!, w: p.kind === "pot" ? at.get(p.w)! : -1, ohms: p.ohms, at: p.kind === "pot" ? this.worked.indexOf(p) : -1 };
     });
     this.loads = this.servos.filter((x) => this.free[x.p]! >= 0 || this.free[x.n]! >= 0);
     this.G = new Float64Array(m * m);
@@ -560,7 +581,11 @@ export class QuickCircuit {
     return !!x && deviceModel(x.model).senses.some((s) => s.kind === kind);
   }
   deviceLooks(): { ref: string; look: DeviceLook & { model: string } }[] {
-    return this.devices.map((x) => ({ ref: x.ref, look: { model: x.model, ...x.run.look(this.t, this.against(x, this.v, x.b)) } }));
+    return this.devices.map((x) => {
+      const look = x.run.look(this.t, this.against(x, this.v, x.b));
+      look.senses?.forEach((s, i) => { if (x.signals[i]?.heat && !s.set) s.warmed = x.signals[i]!.heat!.map((h) => ({ ref: h.ref, watts: this.heat!.watts(h.ref)! })); });
+      return { ref: x.ref, look: { model: x.model, ...look } };
+    });
   }
 
   /** Another simulation sets a servo's current (A) or its arm's real angle (deg); NaN gives it back. False when `ref` is no servo. */
@@ -625,6 +650,7 @@ export class QuickCircuit {
       for (const x of this.servos) at = Math.min(at, x.run.next());
       for (const x of this.sounds) at = Math.min(at, x.run.next());
       for (const x of this.devices) at = Math.min(at, x.run.next());
+      if (this.heat) at = Math.min(at, this.heat.next());
       const to = Math.min(at, end);
       if (to > this.t) {
         this.solve(to - this.t, to);
@@ -636,6 +662,10 @@ export class QuickCircuit {
       for (const x of this.servos) if (x.run.next() <= at) x.run.happen(at);
       for (const x of this.sounds) if (x.run.next() <= at) x.run.happen();
       for (const x of this.devices) if (x.run.next() <= at && x.run.happen(at)) drives = true;
+      if (this.heat && this.heat.next() <= at) {
+        this.heat.happen();
+        for (const x of this.devices) if (x.run.sourced?.(at)) drives = true;
+      }
       if (drives) this.changed();
       this.onPoint?.(this.t, this.v);
     }
@@ -709,7 +739,16 @@ export class QuickCircuit {
       const d = this.dn[i]!;
       this.intD[i]! += (h * (this.diode(i, a[d.a]! - a[d.b]!) + this.diode(i, b[d.a]! - b[d.b]!))) / 2;
     }
+    this.heaters.forEach((x, i) => this.heat!.took(i, (h * (this.takes(x, a) + this.takes(x, b))) / 2));
     for (let i = 0; i < this.pinNode.length; i++) if (this.pinNode[i]! >= 0 && (this.high[i] || this.low[i])) (this.high[i] ? this.intHigh : this.intLow)[i]! += h * Math.abs(this.pinAmps(i));
+  }
+
+  /** What a heater takes at these voltages (W). */
+  private takes(x: QuickCircuit["heaters"][number], v: Float64Array): number {
+    if (x.kind === "D") { const d = this.dn[x.i]!, u = v[d.a]! - v[d.b]!; return u * this.diode(x.i, u); }
+    if (x.kind === "R") return (v[x.a]! - v[x.b]!) ** 2 / x.ohms;
+    const p = this.positions[x.at]!, u = v[x.a]! - v[x.w]!, w = v[x.w]! - v[x.b]!;
+    return u ** 2 * potSiemens(x.ohms, p) + w ** 2 * potSiemens(x.ohms, 1 - p);
   }
 
   private assemble(): void {
@@ -748,8 +787,8 @@ export class QuickCircuit {
         if (free[b]! >= 0) I[free[b]!]! -= G_SOURCE * p.volts;
       } else if (p.kind === "pot") {
         const x = this.positions[w++]!;
-        g(node(p.a), node(p.w), 1 / Math.max(p.ohms * x, 1));
-        g(node(p.w), node(p.b), 1 / Math.max(p.ohms * (1 - x), 1));
+        g(node(p.a), node(p.w), potSiemens(p.ohms, x));
+        g(node(p.w), node(p.b), potSiemens(p.ohms, 1 - x));
       } else if (p.kind === "button" && (this.positions[w++]! >= 0.5) !== !!p.closed) g(node(p.a), node(p.b), G_CLOSED);
     }
     for (let i = 0; i < this.pinNode.length; i++) {
@@ -891,7 +930,7 @@ export class QuickCircuit {
   // ---- Going back ----
 
   save(): QuickState {
-    return { t: this.t, v: this.v.slice(), high: this.high.slice(), low: this.low.slice(), pull: this.pull.slice(), pullDown: this.pullDown.slice(), drive: this.drive.slice(), h: this.h, positions: this.positions.slice(), int: this.int.slice(), intD: this.intD.slice(), intHigh: this.intHigh.slice(), intLow: this.intLow.slice(), settled: this.settled, servos: this.servos.map((x) => x.run.s.slice()), sounds: this.sounds.map((x) => x.run.save()), devices: this.devices.map((x) => x.run.s.slice()) };
+    return { t: this.t, v: this.v.slice(), high: this.high.slice(), low: this.low.slice(), pull: this.pull.slice(), pullDown: this.pullDown.slice(), drive: this.drive.slice(), h: this.h, positions: this.positions.slice(), int: this.int.slice(), intD: this.intD.slice(), intHigh: this.intHigh.slice(), intLow: this.intLow.slice(), settled: this.settled, servos: this.servos.map((x) => x.run.s.slice()), sounds: this.sounds.map((x) => x.run.save()), devices: this.devices.map((x) => x.run.s.slice()), ...(this.heat ? { heat: this.heat.s.slice() } : {}) };
   }
   load(s: QuickState): void {
     this.t = s.t;
@@ -911,6 +950,7 @@ export class QuickCircuit {
     this.servos.forEach((x, i) => x.run.s.set(s.servos[i]!));
     this.sounds.forEach((x, i) => x.run.load(s.sounds[i]!));
     this.devices.forEach((x, i) => x.run.s.set(s.devices[i]!));
+    if (s.heat) this.heat?.load(s.heat);
     this.dirty = true;
   }
 }

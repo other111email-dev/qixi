@@ -194,7 +194,7 @@ export function stubHandlers(root: string): Handlers {
     "colour.set": noMates,
     "tolerance.get": noMates,
     "tolerance.set": noMates,
-    "mass.get": noEngine, "make.get": noEngine, "make.check": noEngine, "motion.get": noEngine, "motion.frames": noEngine, "motion.set": noEngine, "motion.run": noEngine, "motion.stop": noEngine, "strength.get": noEngine, "strength.field": noEngine, "strength.set": noEngine, "strength.run": noEngine, "strength.stop": noEngine, "vibration.get": noEngine, "vibration.field": noEngine, "vibration.set": noEngine, "vibration.run": noEngine, "heat.get": noEngine, "heat.field": noEngine, "heat.set": noEngine, "heat.run": noEngine,
+    "mass.get": noEngine, "make.get": noEngine, "make.check": noEngine, "motion.get": noEngine, "motion.frames": noEngine, "motion.set": noEngine, "motion.run": noEngine, "motion.stop": noEngine, "strength.get": noEngine, "strength.field": noEngine, "strength.set": noEngine, "strength.run": noEngine, "strength.stop": noEngine, "vibration.get": noEngine, "vibration.field": noEngine, "vibration.set": noEngine, "vibration.run": noEngine, "heat.get": noEngine, "heat.field": noEngine, "heat.time": noEngine, "heat.set": noEngine, "heat.run": noEngine,
     "export.mesh": noEngine,
     "export.dxf": noEngine,
     "export.parts": noEngine,

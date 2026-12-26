@@ -51,7 +51,7 @@ export function LiveStrip(p: { label: string; colour: string; data: StripData; /
     for (const s of data.spice) see(s.x, s.y);
     // Zoomed into a stretch, its curves set the scale; the quick line is there to compare.
     if (q && !data.spice.some((s) => s.from <= x.min && s.to >= x.max)) see(q.t, q.y);
-    const y = yRange(inView);
+    const y = yRange(inView, p.unit !== "°C"); // 0 °C is no zero to show
     const X = (t: number) => L + ((t - x.min) / (x.max - x.min)) * w;
     const Y = (v: number) => TOP + ((y.max - v) / (y.max - y.min)) * h;
     g.font = "11px system-ui, sans-serif";

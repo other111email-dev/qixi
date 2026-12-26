@@ -66,7 +66,7 @@ export const MODULES: readonly ModuleManifest[] = [
     title: "Strength simulation",
     core: false,
     why: "whether a part holds its load, for parts that carry one; needs Gmsh and CalculiX on the computer (Niulang 0251)",
-    methods: ["strength.get", "strength.field", "strength.set", "strength.run", "strength.stop", "vibration.get", "vibration.field", "vibration.set", "vibration.run", "heat.get", "heat.field", "heat.set", "heat.run"],
+    methods: ["strength.get", "strength.field", "strength.set", "strength.run", "strength.stop", "vibration.get", "vibration.field", "vibration.set", "vibration.run", "heat.get", "heat.field", "heat.time", "heat.set", "heat.run"],
     cli: ["strength", "vibration", "heat"],
     paths: ["views/3d/strength.json", "views/3d/derived/strength-*.json", "views/3d/vibration.json", "views/3d/derived/vibration-*.json", "views/3d/heat.json", "views/3d/derived/heat-*.json"],
   },

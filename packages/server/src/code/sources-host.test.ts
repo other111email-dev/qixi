@@ -6,16 +6,17 @@ import { type Actor, boardsOf, computeNetlist, type Project, quickNetlist, type 
 import { importKicadSchematic } from "@zhinu/kicad-io";
 import { describe, expect, it } from "vitest";
 import { simViewDir } from "../sim/view.ts";
+import type { ResultAt } from "../host-addon.ts";
 import { sourcesHost } from "./sources-host.ts";
 import { wiringParts } from "./wiring.ts";
 
 const REPO = join(import.meta.dirname, "../../../.."), actor: Actor = { kind: "human", id: "Ben" };
 const read = (name: string) => importKicadSchematic(`${name}.kicad_sch`, async (f) => readFileSync(join(REPO, "fixtures/kicad", name, f), "utf8"));
 const symbol = (p: Project, ref: string) => Object.values(p.sheets).flatMap((d) => d.symbols).find((s) => s.annotations.some((a) => a.reference === ref))!;
-function host(project: Project) {
+function host(project: Project, resultAt?: ResultAt) {
   const dir = join(mkdtempSync(join(tmpdir(), "zhinu-sources-")), "cell", "views", "schematic");
   mkdirSync(dir, { recursive: true });
-  const h = sourcesHost({ project: () => project, dir: () => dir, make: () => dir, resultAt: () => undefined, resultPlaces: () => undefined, changed: () => undefined });
+  const h = sourcesHost({ project: () => project, dir: () => dir, make: () => dir, resultAt: () => resultAt, resultPlaces: () => (resultAt ? async () => [] : undefined), circuit: () => quickNetlist(project, boardsOf(project)[0]!.symbol), changed: () => undefined });
   const file = join(simViewDir(dir), "sources", "sources.json");
   return { ...h, file, set: (ref: string, p: object) => h.handlers["sources.set"]({ ref, ...p } as never, { actor }), kept: () => JSON.parse(readFileSync(file, "utf8")) as SourcesFile };
 }
@@ -77,5 +78,50 @@ describe("a plain part named after a sensor", () => {
     const it = await named(value);
     expect(it).toEqual(await named("XYZ"));
     expect(it.board.map((x) => x[1])).toEqual(expect.arrayContaining(["led", "resistor"]));
+  });
+});
+
+describe("a simulation over time, heated by the circuit itself (batch 49 item 5)", () => {
+  const heats = [{ id: "heat-1", words: "at its top", watts: 2, tau: [20], k: [30] }, { id: "heat-2", words: "at its end", watts: 1, tau: [20], k: [5] }, { id: "rest", words: "", watts: 1, tau: [20], k: [-4] }];
+  const at: ResultAt = async (s) => ({ t: [0], y: [25], words: "the plate", ...(s.time ? { time: { start: 25, heats } } : {}) });
+  const over = (from: object[]) => ({ source: { kind: "result", of: "heat", cell: "plate", at: [0, 0, 0], time: { from } } });
+
+  it("knows which parts' heat it can tell, and gives a run the part's own; the rest as given, and it says both", async () => {
+    const p = await read("uno_thermostat"), h = host(p, at), net = quickNetlist(p, boardsOf(p)[0]!.symbol);
+    const { heaters } = await h.handlers["sources.results"]({}, { actor });
+    expect(heaters!.map((x) => x.ref)).toEqual(["R1"]);
+    const r1 = { heat: "heat-1", ...heaters![0]! };
+    await h.set("U1", over([r1]));
+    expect(h.kept()).toMatchObject({ schemaVersion: 2, quantities: [{ source: { time: { from: [r1] } } }] });
+    const run = await h.forRun(net), g = run.signals!["U1"]!.temperature!;
+    expect(g.heat).toEqual([{ ref: "R1", tau: [20], k: [30] }]);
+    // 1 W at its end all the time, and the part going from its start to what cools it: 5 − 4 K, once settled.
+    expect(g.y.at(-1)).toBeCloseTo(26, 1);
+    expect(g.from).toMatch(/R1 gives off its heat at its top; 1 W at its end all the time, as given there/);
+    expect(run.notes.join("\n")).toMatch(/U1 is warmed by R1 .*radiation change isn't counted, and the air, .* stays at its temperature/);
+    // Another name for the same part is still that part.
+    symbol(p, "R1").annotations[0]!.reference = "R7";
+    expect((await h.forRun(quickNetlist(p, boardsOf(p)[0]!.symbol))).signals!["U1"]!.temperature!.heat![0]!.ref).toBe("R7");
+  });
+
+  it("says what is wrong: a part that is gone, one whose heat isn't known, a heat that isn't there any more, one heat twice", async () => {
+    const p = await read("uno_thermostat"), h = host(p, at);
+    const [r1] = (await h.handlers["sources.results"]({}, { actor })).heaters!, u1 = symbol(p, "U1");
+    const refused = async (from: object[], why: RegExp) => { await expect(h.set("U1", over(from))).rejects.toThrow(why); };
+    await refused([{ heat: "heat-1", ...r1!, part: "gone" }], /R1, which was said to heat it, isn't in the schematic any more/);
+    await refused([{ heat: "heat-1", part: u1.uuid, path: u1.annotations[0]!.path, ref: "U1" }], /what U1 gives off as heat isn't known/);
+    await refused([{ heat: "heat-9", ...r1! }], /isn't in that simulation any more \(heat-1 at its top, heat-2 at its end\)/);
+    // The part cooling down by itself is no heat a resistor could make.
+    await refused([{ heat: "rest", ...r1! }], /isn't in that simulation any more/);
+    await refused([{ heat: "heat-1", ...r1! }, { heat: "heat-1", ...r1! }], /said to come from R1 and R1: choose one/);
+  });
+
+  it("reads a file of version 1 as it is", async () => {
+    const p = await read("uno_tmp36"), h = host(p);
+    await h.set("U1", { source: fixed(30) });
+    writeFileSync(h.file, JSON.stringify({ ...h.kept(), schemaVersion: 1 }));
+    expect((await h.handlers["sources.get"]({}, { actor })).quantities).toMatchObject([{ source: fixed(30) }]);
+    await h.set("U1", { source: fixed(31) });
+    expect(h.kept().schemaVersion).toBe(2);
   });
 });

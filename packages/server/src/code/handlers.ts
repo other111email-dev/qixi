@@ -57,6 +57,8 @@ const NEW_SKETCH = "void setup() {\n}\n\nvoid loop() {\n}\n";
 
 /** How long Stop waits for the run's last state. */
 const STOP_MS = 500;
+/** Furthest a run is taken at once by `ahead` (s). */
+const AHEAD_MAX = 24 * 3600;
 /** Most nets the quick circuit takes: its work grows with their cube, and 300 already is far from real time. */
 const NETS_MAX = 300;
 export function fits(net: QuickNetlist): void {
@@ -256,6 +258,10 @@ export class CodeHost {
         if (p.do === "seek") {
           if (!Number.isFinite(p.t)) throw new Error("Give the time to go to, in seconds");
           return this.publish(client, r, await r.worker.ask({ ask: "seek", t: p.t }));
+        }
+        if (p.do === "ahead") {
+          if (!Number.isFinite(p.t) || p.t > AHEAD_MAX) throw new Error(`Give the time to run on to, in seconds, at most ${AHEAD_MAX}`);
+          return this.publish(client, r, await r.worker.ask({ ask: "ahead", t: p.t }));
         }
         return this.publish(client, r, await r.worker.ask({ ask: p.do }));
       },

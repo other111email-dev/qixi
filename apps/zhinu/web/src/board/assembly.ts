@@ -2,7 +2,7 @@
 import type { AssemblyView, OpenAnswer } from "@niulang/core";
 import { noteMeshes } from "@qixi/view3d/meshes-known";
 import { shownOf } from "@qixi/view3d/open-view";
-import type { SessionClient } from "@zhinu/core";
+import { inView, type SessionClient } from "@zhinu/core";
 import { useEffect, useState } from "react";
 import { niulangCell } from "../other-app.ts";
 
@@ -54,7 +54,7 @@ export function useAssembly(client: SessionClient, folders: readonly string[] | 
     };
     void read();
     const off = client.on("kbChanged", (c) => {
-      const own = (p: string) => /(^|\/)views\/assembly\//.test(p) || dirs.some((d) => p === d || p.startsWith(`${d}/`));
+      const own = (p: string) => inView(p, "assembly") || dirs.some((d) => p === d || p.startsWith(`${d}/`) || d.startsWith(`${p}/`));
       if (!c.paths.some(own)) return;
       clearTimeout(wait);
       wait = setTimeout(() => void read(), SETTLE_MS);

@@ -63,7 +63,7 @@ const servoText = (x: LiveServo): string => [
 /** A sensor or a display, as an agent reads it. */
 const deviceText = (x: NonNullable<LivePart["device"]>): string => [
   x.model,
-  ...(x.senses ?? []).map((q) => `senses ${q.text} (${q.set ? "set while it runs; its source is " : ""}${q.from})`),
+  ...(x.senses ?? []).map((q) => `senses ${q.text} (${q.set ? "set while it runs; its source is " : ""}${q.from})${q.warmed ? `, warmed by ${q.warmed.map((h) => `${h.ref} (gives off ${formatSi(h.watts, "W", 3)})`).join(" and ")}` : ""}`),
   x.display?.lines && `shows ${x.display.lines.map((l) => JSON.stringify(l)).join(" and ")}${x.display.lines.some((l) => l.includes("▯")) ? " (▯: a character of the program's own)" : ""}`,
   x.does,
   x.why,
@@ -207,13 +207,13 @@ export const CODE_TOOLS: ToolDef[] = [
   ),
   tool(
     "live_run",
-    "Run a built program with its circuit live, and debug it: start (from the beginning, `paused` to stop at setup()), play, pause, step (to the next source line), back (the line before), to_breakpoint (as fast as it goes), seek (`t`, a moment already run), stop. `breakpoints` sets the lines to stop at, for all actions. The run is your person's: they see it move. If they have none on this cell you see the newest one there, someone else's, which you can only watch unless its person lets others work it; start gives your person their own. let_others and only_mine say whether the others on the cell may work it (only when your person asks). The circuit is a quick one (resistors, capacitors, LEDs, diodes, pots, buttons, servos, buzzers, sensors such as TMP36, HC-SR04 and DHT22, a 16x2 character display, by its pins or over I2C, a 128x64 SSD1306 OLED, supplies), not SPICE; the answer says what it leaves out. For exact waveforms use simulate.",
+    "Run a built program with its circuit live, and debug it: start (from the beginning, `paused` to stop at setup()), play, pause, step (to the next source line), back (the line before), to_breakpoint (as fast as it goes), seek (`t`, a moment already run), ahead (run on to `t`, a moment not run yet, as fast as it goes, and pause there: a part warming up takes minutes), stop. `breakpoints` sets the lines to stop at, for all actions. The run is your person's: they see it move. If they have none on this cell you see the newest one there, someone else's, which you can only watch unless its person lets others work it; start gives your person their own. let_others and only_mine say whether the others on the cell may work it (only when your person asks). The circuit is a quick one (resistors, capacitors, LEDs, diodes, pots, buttons, servos, buzzers, sensors such as TMP36, HC-SR04 and DHT22, a 16x2 character display, by its pins or over I2C, a 128x64 SSD1306 OLED, supplies), not SPICE; the answer says what it leaves out. For exact waveforms use simulate.",
     {
-      action: z.enum(["start", "play", "pause", "step", "back", "to_breakpoint", "seek", "stop", "state", "let_others", "only_mine"]),
+      action: z.enum(["start", "play", "pause", "step", "back", "to_breakpoint", "seek", "ahead", "stop", "state", "let_others", "only_mine"]),
       program: z.string().optional().describe("For start, and for breakpoints before one runs"),
       paused: z.boolean().optional(),
       arms: z.boolean().optional().describe("For start; false: without the assemblies its servos turn (servo_arm)"),
-      t: z.number().optional().describe("Seconds, for seek"),
+      t: z.number().optional().describe("Seconds, for seek and ahead"),
       run: RUN_ARG,
       breakpoints: z.object({ file: z.string(), lines: z.array(z.number().int().min(1)).max(100) }).optional().describe("All breakpoints of one file ([] clears them)"),
     },
@@ -235,9 +235,9 @@ export const CODE_TOOLS: ToolDef[] = [
         if (!program) throw new Error("Say which program to start (program_list has them)");
         return liveText(await ctx.call("live.start", { program, ...(a.paused !== undefined ? { paused: a.paused } : {}), ...(a.arms !== undefined ? { arms: a.arms } : {}) }));
       }
-      if (a.action === "seek") {
+      if (a.action === "seek" || a.action === "ahead") {
         if (a.t === undefined) throw new Error("Give t, in seconds");
-        return liveText(await ctx.call("live.do", { do: "seek", t: a.t, ...which }));
+        return liveText(await ctx.call("live.do", { do: a.action, t: a.t, ...which }));
       }
       return liveText(await ctx.call("live.do", { do: a.action === "to_breakpoint" ? "toBreak" : a.action, ...which }));
     },
@@ -254,33 +254,40 @@ export const CODE_TOOLS: ToolDef[] = [
   ),
   tool(
     "sensor_source",
-    "What the open cell's sensors sense (temperature, humidity, distance) and where each value comes from; with `ref`, give one a source. The source is apart from the sensor: `fixed` (a value), `slider` (a person moves it while it runs), `curve` (a CSV of seconds and values, given as `csv`), or `heat`: the temperature that Niulang's heat simulation found at a place on a body (niulang_heat_run first; steady, so one value). `same`: this sensor senses the same thing as another one, so both move together. Units: °C, %RH, mm. A run takes it at its next start; to move a value while it runs use live_input. Say in the title what it is, and never make a value up as if it were measured.",
+    "What the open cell's sensors sense (temperature, humidity, distance) and where each value comes from; with `ref`, give one a source. The source is apart from the sensor: `fixed` (a value), `slider` (a person moves it while it runs), `curve` (a CSV of seconds and values, given as `csv`), or `heat`: the temperature that Niulang's heat simulation found at a place on a body (niulang_heat_run first). Where it settles, one value; with `time`, how it warms up from the run's start, for which its simulation was run with niulang_heat_setup's time; there `by` says which part of this circuit makes which of its heats, so that the circuit warms its own sensor (R1's own watts, as the program switches it). Ask the person which part sits on which face; never guess it. `same`: this sensor senses the same thing as another one, so both move together. Units: °C, %RH, mm. A run takes it at its next start; to move a value while it runs use live_input. Say in the title what it is, and never make a value up as if it were measured.",
     {
       ref: z.string().optional().describe("e.g. U1; left out: only list"),
       quantity: z.enum(["temperature", "humidity", "distance"]).optional().describe("Needed where the sensor senses several"),
       fixed: z.number().optional(),
       slider: z.object({ start: z.number(), from: z.number(), to: z.number() }).optional(),
       curve: z.object({ file: z.string().describe('e.g. "oven.csv", kept with the cell'), then: z.enum(["hold", "repeat"]).default("hold"), csv: z.string().optional().describe("Its text; left out: a file that is there") }).optional(),
-      heat: z.object({ cell: z.string().describe("The part's cell in Niulang"), body: z.string().optional(), at: z.array(z.number()).length(3).describe("mm, in the body's own frame") }).optional(),
+      heat: z.object({ cell: z.string().describe("The part's cell in Niulang"), body: z.string().optional(), at: z.array(z.number()).length(3).describe("mm, in the body's own frame"), time: z.boolean().optional(), by: z.record(z.string(), z.string()).optional().describe('With time: heat id in that simulation → the part that makes it, e.g. {"heat-1": "R1"}; the others give the watts set there') }).optional(),
       same: z.string().optional(),
       remove: z.boolean().optional().describe("Back to a slider of its own"),
       title: z.string().optional().describe('What it is, e.g. "Air at the heatsink"'),
     },
     async (a, ctx) => {
       if (a.ref === undefined) {
-        const v = await ctx.call("sources.get", {}), r = await ctx.call("sources.results", {}).catch((e: Error) => ({ places: [], why: e.message }));
-        return [sourcesText(v), ...(r.places.length ? ["Heat simulations that can be a temperature's source (cell, body, hottest place in mm):", ...r.places.map((x) => `  ${x.title}: cell "${x.cell}", body "${x.body}", ${x.value.toFixed(1)} °C at (${x.at.map((y) => Number(y.toFixed(2))).join(", ")})${x.stale ? `, OUT OF DATE: ${x.stale}` : ""}`)] : [`No heat simulation can be a source now: ${r.why ?? "none was run in this knowledge base (niulang_heat_run)"}.`])].join("\n");
+        const v = await ctx.call("sources.get", {}), r = await ctx.call("sources.results", {}).catch((e: Error) => ({ places: [], why: e.message, heaters: undefined }));
+        return [sourcesText(v), ...(r.places.length ? ["Heat simulations that can be a temperature's source (cell, body, hottest place in mm):", ...r.places.map((x) => `  ${x.title}: cell "${x.cell}", body "${x.body}", ${x.value.toFixed(1)} °C at (${x.at.map((y) => Number(y.toFixed(2))).join(", ")})${x.stale ? `, OUT OF DATE: ${x.stale}` : ""}${x.heats ? `; heats there, for time and by: ${x.heats.map((h) => `${h.id} (${Number(h.watts.toPrecision(3))} W ${h.words})`).join(", ") || "none"}` : "; only where it settles (niulang_heat_setup with time, then run it again, for how it warms up)"}`), ...(r.heaters?.length ? [`Parts of this circuit whose heat is known while it runs: ${r.heaters.map((h) => h.ref).join(", ")}`] : [])] : [`No heat simulation can be a source now: ${r.why ?? "none was run in this knowledge base (niulang_heat_run)"}.`])].join("\n");
       }
       const given = [a.fixed, a.slider, a.curve, a.heat, a.same, a.remove || undefined].filter((x) => x !== undefined);
       if (given.length !== 1) throw new Error("Give one of fixed, slider, curve, heat, same or remove");
+      const by = Object.entries(a.heat?.by ?? {}), heaters = by.length ? ((await ctx.call("sources.results", {})).heaters ?? []) : [];
+      if (by.length && !a.heat?.time) throw new Error("`by` goes with time: true");
+      const from = by.map(([heat, ref]) => {
+        const h = heaters.find((x) => x.ref === ref);
+        if (!h) throw new Error(`What ${ref} gives off as heat isn't known in the live run. Known: ${heaters.map((x) => x.ref).join(", ") || "none"}`);
+        return { heat, ...h };
+      });
       const source: SenseSource | null | undefined = a.remove ? null : a.fixed !== undefined ? { kind: "fixed", value: a.fixed } : a.slider ? { kind: "slider", ...a.slider } : a.curve ? { kind: "curve", file: a.curve.file, then: a.curve.then }
-        : a.heat ? { kind: "result", of: "heat", cell: a.heat.cell, ...(a.heat.body ? { body: a.heat.body } : {}), at: a.heat.at as [number, number, number] } : undefined;
+        : a.heat ? { kind: "result", of: "heat", cell: a.heat.cell, ...(a.heat.body ? { body: a.heat.body } : {}), at: a.heat.at as [number, number, number], ...(a.heat.time ? { time: { from } } : {}) } : undefined;
       return sourcesText(await ctx.call("sources.set", { ref: a.ref, ...(a.quantity ? { quantity: a.quantity } : {}), ...(source !== undefined ? { source } : {}), ...(a.same ? { same: a.same } : {}), ...(a.title ? { title: a.title } : {}), ...(a.curve?.csv !== undefined ? { csv: a.curve.csv } : {}) }));
     },
   ),
   tool(
     "live_waveforms",
-    'Waveforms of the live run between two moments: nets ("FILT"), board pins ("D9"), an LED\'s or diode\'s current ("I(D1)"), a servo\'s "angle(M1)", "command(M1)", "I(M1)" and, when it turns an assembly, "torque(M1)" (N·mm) and "supply(M1)" (V). Lowest, highest, mean and some points of each. From the quick circuit, not SPICE.',
+    'Waveforms of the live run between two moments: nets ("FILT"), board pins ("D9"), an LED\'s or diode\'s current ("I(D1)"), a servo\'s "angle(M1)", "command(M1)", "I(M1)" and, when it turns an assembly, "torque(M1)" (N·mm) and "supply(M1)" (V), what a sensor senses, "temperature(U1)" (°C), and what a part that warms one gives off, "power(R1)" (W). Lowest, highest, mean and some points of each. From the quick circuit, not SPICE.',
     { names: z.array(z.string()).min(1).max(12), from: z.number().default(0).describe("s"), to: z.number().optional().describe("s; default: as far as it ran") },
     async (a, ctx) => {
       const s = (await ctx.call("live.state", {})).state;

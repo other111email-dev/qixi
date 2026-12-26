@@ -156,6 +156,8 @@ export interface Solver {
   plan(): Promise<Mesh[]>;
   /** Makes a mesh, writes the deck with `deck`, solves it. Refuses in words what wouldn't fit. */
   solve<D extends { points: number; folded: number }>(m: Mesh, nth: string, deck: (msh: string, deck: string) => StrengthAsk): Promise<D>;
+  /** Solves another deck on the mesh solved last (`deck` writes it). */
+  again<D>(text: string, deck: (deck: string) => StrengthAsk): Promise<D>;
   /** Why a mesh after the first gave no answer, in words; anything that is a fault is thrown on. */
   why(e: unknown): string;
   /** The person stopped it (known once `why` was asked). */
@@ -225,12 +227,15 @@ export async function withSolver<T>(o: SolverInput, work: (s: Solver) => Promise
       if (shape === "straight") throw new CantSimulate("Gmsh's mesh has elements folded over themselves: take a smaller mesh size");
     }
     say(`Solving the ${nth} mesh, ${deck!.points.toLocaleString("en")} points, about ${gb(memoryFor(deck!.points, solidOf(o.part.meshes)))} of memory`);
+    await ccx();
+    say(`Reading the ${nth} answer`);
+    return deck!;
+  }
+  async function ccx(): Promise<void> {
     for (const f of ["run.frd", "run.dat"]) rmSync(join(dir, f), { force: true });
     const c = await runProgram(o.programs.ccx!, ["-i", "run"], dir, limits(SOLVE_MS), out.signal);
     if (c.code !== 0 || /\*ERROR/.test(c.said)) throw new CantSimulate(/alloc|memory/i.test(c.said) || c.code === null ? "solving takes more memory than it may: take a larger mesh size" : `CalculiX couldn't solve it: ${lastError(c.said) ?? `it stopped (exit ${c.code})`}`);
     if (!["run.frd", "run.dat"].every((f) => existsSync(join(dir, f)))) throw new CantSimulate("CalculiX ended without an answer");
-    say(`Reading the ${nth} answer`);
-    return deck!;
   }
 
   try {
@@ -287,6 +292,12 @@ export async function withSolver<T>(o: SolverInput, work: (s: Solver) => Promise
         if (solved && !o.sizes && !m.near && points < CLEARLY_FINER * solved) throw new CantSimulate(`it came out with ${points.toLocaleString("en")} points after ${solved.toLocaleString("en")}, nearly the same mesh, because the part itself keeps the elements smaller than the size given: take a smaller mesh size`);
         const d = await solve<D>(m, nth, deck);
         solved = d.points;
+        return d;
+      },
+      async again<D>(text: string, deck: (deck: string) => StrengthAsk): Promise<D> {
+        const d = await ask<D>(deck(join(dir, "run.inp")));
+        say(text);
+        await ccx();
         return d;
       },
       why(e) {

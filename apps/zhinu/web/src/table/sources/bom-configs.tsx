@@ -15,7 +15,7 @@
  */
 import {
   applyRow, AS_DRAWN, baseOf, bomCsvOf, type CellRow, type CellRowChange, type CellRowsTable, type CellTableInfo, changeCount, changesFrom, compareCell, type ConfigBomLine, type ConfigPart,
-  configBomRows, configParts, configTree, type ConfigUse, type DataTable, datasheetTarget, isAsDrawn, isSimulationOnly, lineRefs, pickRow, releaseCheck, type ReleaseReport, tableEditCommands, valueWords,
+  configBomRows, configParts, configTree, type ConfigUse, inView, type DataTable, datasheetTarget, isAsDrawn, isSimulationOnly, lineRefs, pickRow, releaseCheck, type ReleaseReport, tableEditCommands, valueWords,
 } from "@zhinu/core";
 import { type ReactNode, useCallback, useEffect, useMemo, useState } from "react";
 import { askInChat } from "../../ask-about.tsx";
@@ -52,7 +52,7 @@ export function BomConfigsSource() {
     let live = true;
     client.call("cell.table", {}).then((r) => live && setInfo(r), () => live && setInfo(undefined));
     const off = client.on("kbChanged", (k) => {
-      if (k.paths.some((x) => x.includes("views/config/"))) setStamp((s) => s + 1);
+      if (k.paths.some((x) => inView(x, "config"))) setStamp((s) => s + 1);
     });
     return () => {
       live = false;

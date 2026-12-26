@@ -1,5 +1,5 @@
 /**
- * The arithmetic of a part's steady heat (Niulang 0261), on the strength simulation's mesh (strength-fem.ts, 0251): the
+ * The arithmetic of a part's heat, steady (Niulang 0261) and over time (batch 49 item 5), on the strength simulation's mesh (strength-fem.ts, 0251): the
  * CalculiX deck, reading the temperatures back, and how much heat leaves where. Portable (Zhinü D0019).
  *
  * **Units**: mm, W, K. A conductivity in W/(m·K) is a thousandth of that in W/(mm·K); a cooling coefficient in
@@ -79,6 +79,86 @@ export function writeHeatDeck(o: HeatDeckInput): string {
   o.fixed.forEach((_, i) => out.push(`*NODE PRINT, NSET=HELD${i + 1}, TOTALS=ONLY`, "RFL"));
   out.push("*END STEP", "");
   return out.join("\n");
+}
+
+/** g/cm³ as the kg/mm³ that goes with W, mm and J/(kg·K). */
+export const densityMm = (gPerCm3: number) => gPerCm3 * 1e-6;
+
+/** The first step, as a share of the whole stretch, unless more has already happened by then (heat-solve.ts). */
+export const FIRST_STEP = 1e-5;
+/**
+ * The ends of the steps in time, s: from `first` of `last` on, each a fifth longer than the one before, because everything
+ * here slows down as it goes: some 55 steps for five powers of ten.
+ */
+export function heatTimes(last: number, first = FIRST_STEP): number[] {
+  const out: number[] = [], GROW = 1.2;
+  let t = last * first, d = t;
+  while (t < last * 0.999) { out.push(Number(t.toPrecision(6))); d *= GROW; t += d; }
+  return [...out, Number(t.toPrecision(6))];
+}
+/**
+ * About how long until it has settled, s: ten times the slowest of heat finding its way along the part's length L, 4L²ρc/π²k,
+ * and of the part cooled by air as one lump, ρcV/ΣhA (Incropera, 5.1 and 5.5). With air alone the heat goes along the part
+ * and then into the air, one after the other, so the two add up. A face kept at a temperature is a way out of its own,
+ * beside the air: then the quicker one counts most, as with two resistors side by side.
+ * Only a first guess: what comes of it is looked at, and it is worked out again with a longer or shorter time (heat-solve.ts).
+ */
+export function settlesIn(o: { conductivity: number; capacity: number; density: number; volume: number; length: number; cooling: number; held: boolean }): number {
+  const c = densityMm(o.density) * o.capacity, along = (4 * o.length ** 2 * c) / (Math.PI ** 2 * conductivityMm(o.conductivity));
+  const lump = o.cooling > 0 ? (c * o.volume) / o.cooling : undefined;
+  return 10 * (lump === undefined ? along : o.held ? 1 / (1 / along + 1 / lump) : along + lump);
+}
+
+export interface HeatTimeDeckInput extends HeatDeckInput {
+  /** J/(kg·K), g/cm³. */
+  capacity: number;
+  density: number;
+  /** The ends of the steps, s. */
+  times: readonly number[];
+  /** The points whose temperature is wanted. */
+  shown: ArrayLike<number>;
+}
+/**
+ * From 0 everywhere, with everything put on at once and kept on (AMPLITUDE=STEP), one step of CalculiX's per time, each a
+ * single increment (DIRECT); the last step is the steady state, so that the end is known exactly. CalculiX's manual: *HEAT
+ * TRANSFER, *DENSITY, *SPECIFIC HEAT, *NODE PRINT. A load stays on in the steps after the one that gives it.
+ */
+export function writeHeatTimeDeck(o: HeatTimeDeckInput): string {
+  const out = meshLines(o.mesh);
+  o.fixed.forEach((f, i) => { out.push(`*NSET, NSET=HELD${i + 1}`); for (const p of f.points) out.push(`${p + 1},`); });
+  out.push("*NSET, NSET=SHOWN");
+  for (let i = 0; i < o.shown.length; i++) out.push(`${o.shown[i]! + 1},`);
+  out.push("*MATERIAL, NAME=M", "*CONDUCTIVITY", deckNumber(o.conductivity), "*DENSITY", deckNumber(densityMm(o.density)), "*SPECIFIC HEAT", deckNumber(o.capacity), "*SOLID SECTION, ELSET=EALL, MATERIAL=M", "*INITIAL CONDITIONS, TYPE=TEMPERATURE", "NALL,0.");
+  const loads: string[] = [], q: string[] = [];
+  o.fixed.forEach((f, i) => loads.push("*BOUNDARY", `HELD${i + 1},11,11,${deckNumber(f.at)}`));
+  o.watts.forEach((w, i) => { if (w !== 0) q.push(`${i + 1},11,${deckNumber(w)}`); });
+  if (q.length) loads.push("*CFLUX", ...q);
+  for (const a of o.air) loads.push("*FILM", ...elementFaces(o.mesh, a.tris).map((f) => `${f.element + 1},F${f.face},${deckNumber(a.at)},${deckNumber(a.h)}`));
+  let before = 0;
+  [...o.times, undefined].forEach((t, i) => {
+    out.push("*STEP, AMPLITUDE=STEP", t === undefined ? "*HEAT TRANSFER, STEADY STATE" : "*HEAT TRANSFER, DIRECT", t === undefined ? "1.,1." : `${deckNumber(t - before)},${deckNumber(t - before)}`);
+    if (i === 0) out.push(...loads);
+    out.push("*NODE PRINT, NSET=SHOWN", "NT", "*END STEP");
+    before = t ?? before;
+  });
+  return [...out, ""].join("\n");
+}
+/** The shown points' temperatures after each step (.dat), a row for each: `points` in the order they were asked. */
+export function parseTimes(dat: string, points: ArrayLike<number>, rows: number): Float32Array {
+  const n = points.length, out = new Float32Array(n * rows).fill(NaN), place = new Map(Array.from(points, (p, i) => [p + 1, i]));
+  let row = -1;
+  for (let i = 0; i < dat.length; ) {
+    let e = dat.indexOf("\n", i);
+    if (e < 0) e = dat.length;
+    const l = dat.slice(i, e).trim();
+    i = e + 1;
+    if (!l) continue;
+    if (l.startsWith("temperatures")) { row++; continue; }
+    const cut = l.search(/\s/), at = place.get(Number(l.slice(0, cut)));
+    if (row >= 0 && row < rows && at !== undefined) out[row * n + at] = Number(l.slice(cut));
+  }
+  if (row !== rows - 1 || out.some((x) => !Number.isFinite(x))) throw new Error("CalculiX didn't give a temperature for every point and step");
+  return out;
 }
 
 /** The temperature at each point, above `zero`: the .frd file's last NDTEMP block. */

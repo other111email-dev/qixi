@@ -33,8 +33,10 @@ const SEEK_MS = job.seekMs ?? 30_000;
 let status: LiveState["status"] = "paused";
 let stopped: string | undefined;
 let error: string | undefined;
-/** "play" keeps to real time; "toBreak" and "step" go as fast as they can. */
-let mode: "play" | "toBreak" | "step" = "play";
+/** "play" keeps to real time; "toBreak", "step" and "ahead" go as fast as they can. */
+let mode: "play" | "toBreak" | "step" | "ahead" = "play";
+/** Where "ahead" goes (clock cycle). */
+let aim = Infinity;
 let resume = false;
 let sent = 0;
 /** Wall clock and simulated time that belong together while playing at real time. */
@@ -79,7 +81,7 @@ function slice(): void {
   if (status !== "playing") return;
   try {
     const begin = performance.now();
-    let now = begin, target = Infinity;
+    let now = begin, target = mode === "ahead" ? aim / run.hz : Infinity;
     if (mode === "play") {
       target = sim0 + (begin - wall0) / 1000;
       // Behind by more than a frame: this laptop can't keep up, so the lost time isn't chased.
@@ -90,17 +92,18 @@ function slice(): void {
       }
     }
     while (now - begin < SLICE && run.t < target) {
-      const stop = run.run(Math.min(target * run.hz, run.emu.cycles + 0.001 * run.hz), true, resume);
+      const stop = run.run(Math.min(mode === "ahead" ? aim : target * run.hz, run.emu.cycles + 0.001 * run.hz), true, resume);
       resume = false;
       if (stop) return void pause(stop);
       now = performance.now();
     }
     speeds.push({ wall: now, sim: run.t });
+    if (mode === "ahead" && run.emu.cycles >= aim) return void pause("the time asked for");
     // Flat out for a stop that never comes: it isn't left at that.
-    if (mode !== "play" && now - wall0 > SEEK_MS) return void pause(`no ${mode === "step" ? "next line" : "breakpoint"} reached in ${SEEK_MS / 1000} s`);
+    if (mode !== "play" && now - wall0 > SEEK_MS * (mode === "ahead" ? 4 : 1)) return void pause(mode === "ahead" ? `it got this far in ${(4 * SEEK_MS) / 1000} s: ask again to go on` : `no ${mode === "step" ? "next line" : "breakpoint"} reached in ${SEEK_MS / 1000} s`);
     while (speeds.length > 2 && now - speeds[0]!.wall > 1000) speeds.shift();
     if (now - sent >= EVERY) send();
-    timer = run.t >= target ? setTimeout(slice, Math.max(1, (run.t - sim0) * 1000 - (now - wall0) + 4)) : setImmediate(slice);
+    timer = mode === "play" && run.t >= target ? setTimeout(slice, Math.max(1, (run.t - sim0) * 1000 - (now - wall0) + 4)) : setImmediate(slice);
   } catch (e) {
     fail(e);
   }
@@ -161,6 +164,12 @@ async function answer(q: LiveAsk): Promise<unknown> {
       stopped = undefined;
       resume = true;
       send();
+      break;
+    case "ahead":
+      if (q.t <= run.t) throw new Error(`The run is at ${run.t.toFixed(3)} s already: go back with a seek`);
+      aim = Math.round(q.t * run.hz);
+      go("ahead");
+      await settle();
       break;
     case "breaks":
       run.setBreaks(q.breaks);

@@ -115,3 +115,59 @@ it("another source is still the same circuit, for a stretch in full SPICE", asyn
   const net = await circuit("uno_tmp36");
   expect(sameCircuit(net, { ...net, signals: { U1: { temperature: signal({ y: [1] }) } } })).toBe(true);
 });
+
+describe("a circuit that warms its own sensor (batch 49 item 5)", () => {
+  // One lump of aluminium, 8 × 5 × 0.1 mm so that it warms in seconds, in air at 25 °C with 10 W/(m²·K): 1/hA and ρcV/hA.
+  const hA = 10 * 82.6e-6, K = 1 / hA, TAU = (2700 * 896 * 4e-9) / hA;
+  const plate = () => signal({ y: [25], heat: [{ ref: "R1", tau: [TAU], k: [K] }] });
+
+  it("the program turns its heater off and on by what it feels, and the temperature is the heat balance's", async () => {
+    const r = await start("uno_thermostat", "thermostat", { temperature: plate() });
+    r.to(8);
+    const said = r.lines(), off = said.findIndex((x) => x.endsWith("off")), again = said.findIndex((x, i) => i > off && x.endsWith("heating"));
+    expect(off).toBeGreaterThan(0);
+    expect(again).toBeGreaterThan(off);
+    expect(Number.parseFloat(said[off]!)).toBeGreaterThan(40);
+    expect(Number.parseFloat(said[again]!)).toBeLessThan(37);
+    const [temp, power] = r.run.traces(0, 8, ["temperature(U1)", "power(R1)"], 20_000);
+    expect(temp).toMatchObject({ unit: "°C" });
+    expect(power).toMatchObject({ unit: "W" });
+    // (5 V over 270 Ω and the pin's own resistance)² × 270 Ω.
+    const watts = Math.max(...power!.y);
+    expect(watts).toBeGreaterThan(0.07);
+    expect(watts).toBeLessThan(0.0926);
+    // By hand: from 25 °C with the heater on, until the program's first look past 40 °C; then only cooling, until under 37.
+    const at = (t: number) => { const i = temp!.t.findIndex((x) => x >= t); return temp!.y[i]!; };
+    const up = (t: number) => 25 + watts * K * (1 - Math.exp(-t / TAU));
+    expect(Math.abs(at(1) - up(1))).toBeLessThan(0.1);
+    const stop = power!.t[power!.y.findIndex((y, i) => i > 200 && y < 1e-3)]!;
+    // The waveform of a power is a step or two (10 ms each) late, and it warms by 8 °C a second at most here.
+    expect(Math.abs(at(stop) - up(stop))).toBeLessThan((0.02 * watts * K) / TAU);
+    // Then it only cools, by the balance alone.
+    expect(Math.abs(at(stop + 1.5) - (25 + (at(stop + 0.02) - 25) * Math.exp(-1.48 / TAU)))).toBeLessThan(0.05);
+    // It looks twice a second, and the plate goes on warming until it does.
+    expect(Math.max(...temp!.y)).toBeLessThan(40 + 0.6 * watts * K / TAU);
+  }, 120_000);
+
+  it("going back gives the same numbers, and what is changed there starts another future", async () => {
+    const r = await start("uno_thermostat", "thermostat", { temperature: plate() });
+    r.to(2);
+    const then = r.device().senses![0]!.value, lines = r.lines();
+    r.to(6);
+    const late = r.device().senses![0]!.value, all = r.lines();
+    r.run.goTo(2 * HZ);
+    expect(r.device().senses![0]!.value).toBe(then);
+    expect(r.lines()).toEqual(lines);
+    r.to(6);
+    expect(r.device().senses![0]!.value).toBe(late);
+    expect(r.lines()).toEqual(all);
+    // A hand on the sensor holds it at 20 °C: the program heats on, and the plate under it gets warmer than it lets it.
+    r.run.goTo(2 * HZ);
+    r.run.input("U1", { kind: "temperature", value: 20 });
+    r.to(6);
+    expect(r.lines().at(-1)).toMatch(/heating/);
+    r.run.input("U1", { kind: "temperature", value: null });
+    r.to(6.02);
+    expect(r.device().senses![0]!.value).toBeGreaterThan(41);
+  }, 120_000);
+});

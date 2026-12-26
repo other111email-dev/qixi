@@ -1,7 +1,8 @@
 /**
  * Steady heat by hand (batch 46 item 11, Niulang 0261), from the part's card or find a command: rows under the 3D view,
  * beside the strength simulation's. Pick a face and give it watts, a temperature, or cooling by air; Run; the hottest
- * and coldest places, the heat in beside the heat out, and the temperatures in colour on the part. Goes through
+ * and coldest places, the heat in beside the heat out, and the temperatures in colour on the part. One box asks for how it
+ * warms up as well (batch 49 item 5: a live run needs that for a circuit's own heat). Goes through
  * `heat.*` (the agent's niulang_heat tools), the mesh size through `strength.set`.
  */
 import { useEffect, useRef, useState } from "react";
@@ -14,13 +15,15 @@ import { num, numBox, StudyChips, useMeshSize } from "./strength-parts.tsx";
 export function HeatForm() {
   const s = useNiulang(), o = useStrength("heat");
   const [watts, setWatts] = useState(""), [kept, setKept] = useState(""), [h, setH] = useState(""), [air, setAir] = useState("");
-  const [conducts, setConducts] = useState<{ value: string; from: string }>(); // while its row is open
+  const [conducts, setConducts] = useState<{ value: string; from: string; heats: string; heatsFrom: string }>(); // while its row is open
   const mesh = useMeshSize(s.setError);
   const item = s.model?.id, bodies = s.bodies;
   useEffect(() => { const now = strengthNow("heat"); if (now && (now.item !== item || (bodies.length && !bodies.some((b) => b.key === now.key)))) put(undefined); }, [item, bodies]);
 
   const who = o && `${o.item}\n${o.body}`, view = o?.heat;
   const busy = view?.job?.state === "running" || view?.job?.state === "stopping";
+  /** The start temperature as it is typed, and the last one kept, for when the time is ticked again. */
+  const [begin, setBegin] = useState<string>(), lastStart = useRef<number>(undefined);
   const take = (v: HeatView, for_: string) => { const now = strengthNow("heat"); if (now && `${now.item}\n${now.body}` === for_) patch({ heat: v }); };
   useEffect(() => {
     const now = strengthNow("heat");
@@ -66,7 +69,21 @@ export function HeatForm() {
   if (!o || !s.model) return null;
   const set = (label: string, p: object) => s.run(label, async () => { take(await s.call("heat.set", { item: o.item, body: o.body, ...p } as never), who!); patch({ show: "part" }); });
   const again = async () => take(await s.call("heat.get", { item: o.item, body: o.body }), who!);
-  const start = () => { if (!mesh.flush()) return; s.setCard(undefined); void s.run("Starting…", async () => { await mesh.saving(); take(await s.call("heat.run", { item: o.item, body: o.body } as never), who!); patch({ show: "part" }); }); };
+  /** What `time` becomes with what is typed as the start; none: nothing new is typed; null: it isn't a temperature. */
+  const typedStart = () => {
+    if (begin === undefined) return undefined;
+    if (!begin.trim()) return {};
+    const v = num(begin);
+    return v === undefined ? null : { start: v };
+  };
+  const saveBegin = async () => {
+    const time = typedStart();
+    if (time === undefined) return;
+    if (time === null) return s.setError("The temperature it starts at is a number of °C");
+    setBegin(undefined);
+    if (time.start !== view?.setup.time?.start) await set("Setting…", { time });
+  };
+  const start = () => { if (!mesh.flush()) return; s.setCard(undefined); void s.run("Starting…", async () => { await mesh.saving(); const time = typedStart(); if (time === null) throw new Error("The temperature it starts at is a number of °C"); if (time) { await s.call("heat.set", { item: o.item, body: o.body, time } as never); setBegin(undefined); } take(await s.call("heat.run", { item: o.item, body: o.body } as never), who!); patch({ show: "part" }); }); };
   const picked = s.picked?.body === o.key ? s.picked.faces : [];
   const done = () => { s.setPicked(undefined); s.setCard(undefined); };
   const w = num(watts), t = num(kept), hh = num(h), ta = num(air), coolable = hh !== undefined && hh > 0 && ta !== undefined;
@@ -87,9 +104,12 @@ export function HeatForm() {
   const saveConducts = () => {
     const value = num(conducts!.value);
     if (conducts!.value.trim() && !(value! > 0)) return s.setError("The conductivity is a number of W/(m·K), larger than 0");
-    void set("Setting the conductivity…", { conductivity: value ? { value, from: conducts!.from } : null }).then(() => setConducts(undefined));
+    const heats = num(conducts!.heats);
+    if (conducts!.heats.trim() && !(heats! > 0)) return s.setError("The specific heat is a number of J/(kg·K), larger than 0");
+    void set("Setting the values…", { conductivity: value ? { value, from: conducts!.from } : null, capacity: heats ? { value: heats, from: conducts!.heatsFrom } : null }).then(() => setConducts(undefined));
   };
-  const m = view?.material, own = view?.setup.conductivity;
+  const m = view?.material, own = view?.setup.conductivity, ownHeats = view?.setup.capacity, timed = !!view?.setup.time;
+  const coolants = [...new Set([...(view?.setup.fixed ?? []), ...(view?.setup.air ?? [])].map((x) => x.celsius))];
   const entries = view ? [...view.setup.sources, ...view.setup.fixed, ...view.setup.air] : [];
   const lines = result ? heatLines(result, view!.stale) : [];
   const running = busy ? view?.job : undefined, ended = !busy && view?.job && view.job.state !== "done" ? view.job : undefined;
@@ -127,8 +147,14 @@ export function HeatForm() {
       )}
       {view && !running && setting && (
         <div className="nl-tool-row">
-          <span className="nl-small" data-testid="heat-material" title={m?.source}>{m?.words ?? (own ? "Given value" : "No material")}{m?.conductivity !== undefined ? ` · conducts ${sig(m.conductivity)} W/(m·K)` : " · conductivity not known here"}</span>
-          <button type="button" className="mini" aria-expanded={!!conducts} onClick={() => setConducts(conducts ? undefined : { value: own?.value.toString() ?? "", from: own?.from ?? "" })}>Its value…</button>
+          <span className="nl-small" data-testid="heat-material" title={m?.source}>{m?.words ?? (own ? "Given value" : "No material")}{m?.conductivity !== undefined ? ` · conducts ${sig(m.conductivity)} W/(m·K)` : " · conductivity not known here"}{timed ? (m?.capacity !== undefined ? ` · takes ${sig(m.capacity, 4)} J/(kg·K) to warm` : " · specific heat not known here") : ""}</span>
+          <button type="button" className="mini" aria-expanded={!!conducts} onClick={() => setConducts(conducts ? undefined : { value: own?.value.toString() ?? "", from: own?.from ?? "", heats: ownHeats?.value.toString() ?? "", heatsFrom: ownHeats?.from ?? "" })}>Its values…</button>
+          <label className="nl-small" title="From the moment the heat goes on until it has settled. A live run of a circuit needs it to warm this part with its own heat. Takes a few minutes more."><input type="checkbox" checked={timed} data-testid="heat-time" onChange={(e) => {
+            if (!e.target.checked) lastStart.current = view.setup.time?.start;
+            setBegin(undefined);
+            void set("Setting…", { time: !e.target.checked ? null : lastStart.current !== undefined ? { start: lastStart.current } : {} });
+          }} /> how it warms up too</label>
+          {timed && <label className="nl-small" title="The whole part is at this temperature when the heat goes on. Empty: that of what cools it">from <input className="field-input nl-num" type="text" inputMode="decimal" spellCheck={false} value={begin ?? view.setup.time?.start?.toString() ?? ""} placeholder={coolants.length === 1 ? String(coolants[0]) : ""} aria-label="Temperature it starts at (°C)" onChange={(e) => setBegin(e.target.value)} onBlur={() => void saveBegin()} onKeyDown={(e) => { e.stopPropagation(); if (e.key === "Enter") { e.preventDefault(); void saveBegin(); } }} /> °C</label>}
           {mesh.box(view.size, view.autoSize, (size) => s.run("Setting the mesh size…", async () => { await s.call("strength.set", { item: o.item, body: o.body, size } as never); await again(); }))}
           {!view.missing && <button type="button" className="primary" disabled={!!view.blocked.length || !!view.most?.short} onMouseDown={(e) => e.preventDefault() /* as strength-form.tsx: leaving the box would move the rows under the press */} onClick={start}>{result ? "Run again" : "Run"}</button>}
           {view.blocked.length > 0 && !view.missing && <span className="nl-small muted" data-testid="heat-blocked">Can't run yet: {view.blocked.join("; ")}.</span>}
@@ -139,6 +165,9 @@ export function HeatForm() {
         <div className="nl-tool-row" data-testid="heat-value">
           <span className="nl-small">For this part, from its data sheet: thermal conductivity</span>{numBox(conducts.value, (value) => setConducts({ ...conducts, value }), "Thermal conductivity (W/(m·K))", saveConducts, own ? "" : m?.conductivity?.toString())}<span className="nl-small">W/(m·K)</span>
           <input className="field-input nl-strength-from" type="text" value={conducts.from} aria-label="Where the value is from" placeholder="where it is from" onChange={(e) => setConducts({ ...conducts, from: e.target.value })}
+            onKeyDown={(e) => { e.stopPropagation(); if (e.key === "Enter") { e.preventDefault(); saveConducts(); } }} />
+          <span className="nl-small">specific heat</span>{numBox(conducts.heats, (heats) => setConducts({ ...conducts, heats }), "Specific heat (J/(kg·K))", saveConducts, ownHeats ? "" : m?.capacity?.toString())}<span className="nl-small">J/(kg·K)</span>
+          <input className="field-input nl-strength-from" type="text" value={conducts.heatsFrom} aria-label="Where the specific heat is from" placeholder="where it is from" onChange={(e) => setConducts({ ...conducts, heatsFrom: e.target.value })}
             onKeyDown={(e) => { e.stopPropagation(); if (e.key === "Enter") { e.preventDefault(); saveConducts(); } }} />
           <button type="button" className="mini" onClick={saveConducts}>Save</button>
         </div>

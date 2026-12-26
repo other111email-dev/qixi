@@ -648,6 +648,30 @@ const fixtures: Fixture[] = [
     expected: [["U1.2", "A1.9"], ["U1.1", "A1.5"], ["U1.3", "A1.6", "A1.7", "A1.29"]],
   },
   {
+    name: "uno_thermostat",
+    description: "A circuit that warms its own sensor in the live run (batch 49 item 5): the resistor R1 on an Arduino Uno's D9 is the heater, the TMP36 on A0 the sensor. What carries the heat from one to the other is a part in Niulang, whose heat simulation the sensor's source names; nothing of it is in the schematic. The sketch is fixtures/firmware/thermostat.ino. The TMP36 has no SPICE model (Sim.Enable 0).",
+    sheets: [{
+      file: "uno_thermostat.kicad_sch",
+      parts: [
+        { ref: "A1", lib: "MCU_Module:Arduino_UNO_R3", value: "Arduino_UNO_R3", at: [127, 101.6], mirror: "y", text: { ref: [-12.7, 27.94], value: [17.78, 27.94] } },
+        { ref: "U1", lib: "Sensor_Temperature:LM35-LP", value: "TMP36", at: [78.74, 101.6], text: { ref: [-7.62, -6.35], value: [-7.62, 6.35] }, fields: { "Sim.Enable": "0" } },
+        { ref: "R1", lib: "Device:R", value: "270", at: [165.1, 113.03], text: { ref: [3.81, -1.27], value: [3.81, 1.27] } },
+      ],
+      wires: [
+        ["A1.24", "R1.1"], ["R1.2", [165.1, 121.92]],
+        ["U1.2", "A1.9"], ["U1.1", [78.74, 90.17]], ["U1.3", [78.74, 113.03]],
+        ["A1.29", [129.54, 132.08]], ["A1.6", [127, 132.08]], ["A1.7", [124.46, 132.08]],
+        [[129.54, 132.08], [127, 132.08]], [[127, 132.08], [124.46, 132.08]], [[127, 132.08], [127, 134.62]],
+        ["A1.5", [121.92, 73.66]],
+      ],
+      junctions: [[127, 132.08]],
+      noConnects: [1, 2, 3, 4, 8, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 25, 26, 27, 28, 30, 31, 32].map((n) => `A1.${n}`),
+      labels: [{ kind: "label", text: "TEMP", at: [96.52, 101.6] }, { kind: "label", text: "HEATER", at: [152.4, 109.22] }],
+      power: [["power:+5V", [78.74, 90.17], 3.81], ["power:GND", [78.74, 113.03]], ["power:GND", [165.1, 121.92]], ["power:+5V", [121.92, 73.66], 3.81], ["power:GND", [127, 134.62]], ["power:PWR_FLAG", [124.46, 132.08], 3.81]],
+    }],
+    expected: [["U1.2", "A1.9"], ["U1.1", "A1.5"], ["A1.24", "R1.1"], ["U1.3", "A1.6", "A1.7", "A1.29", "R1.2"]],
+  },
+  {
     name: "uno_hcsr04",
     description: "A distance sensor in the live run (batch 48, D0539): an HC-SR04 on an Arduino Uno, trigger on D9 and echo on D10. KiCad has no symbol for it, so it is a plain 4-pin connector with that value, its pins in the order printed on the module: Vcc, Trig, Echo, Gnd. The sketch is fixtures/firmware/hc-sr04.ino. It has no SPICE model (Sim.Enable 0).",
     sheets: [{

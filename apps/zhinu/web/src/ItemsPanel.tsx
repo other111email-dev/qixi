@@ -6,7 +6,7 @@
  * (view-bar.tsx); whiteboards, knowledge, simulations and faults left the tree. The rows come from the session
  * (`cell.items`, the same data agents get in words, which still lists everything); offline they are made in the page. */
 import { openFabView, openKicadProject } from "./outputs.tsx";
-import { agoWords, type DesignItems, datasheetTarget, designItems, type ItemOpen, type ItemRow, projectOfCell } from "@zhinu/core";
+import { agoWords, type DesignItems, datasheetTarget, designItems, isViewFolder, type ItemOpen, type ItemRow, projectOfCell } from "@zhinu/core";
 import { cellName, ItemsTree, type TreeMenuItem, type TreeRow } from "@qixi/workbench";
 import { itemsRows, viewOpen, viewRows, withPageBoards } from "./items-rows.ts";
 import { openInNiulang } from "./other-app.ts";
@@ -76,9 +76,9 @@ export function ItemsPanel() {
   const [itemsFailed, setItemsFailed] = useState<string>();
   const trail = useSyncExternalStore(crumbStore.subscribe, crumbStore.get);
 
-  // An item made or removed in the workspace by anyone (an agent, Niulang, the CLI: Niulang D0052's kbChanged).
+  // An item, or a view of one, made or removed in the workspace by anyone (an agent, Niulang, the CLI: Niulang D0052's kbChanged).
   const [kbRev, setKbRev] = useState(0);
-  useEffect(() => client?.on("kbChanged", (c) => { if (c.items.created.length || c.items.removed.length) setKbRev((n) => n + 1); }), [client]);
+  useEffect(() => client?.on("kbChanged", (c) => { if (c.items.created.length || c.items.removed.length || c.paths.some(isViewFolder)) setKbRev((n) => n + 1); }), [client]);
   // Kept layout measurements listed under the layout (e11, D0495): read again when one is kept or removed.
   useEffect(() => client?.on("layoutMeasure", () => setKbRev((n) => n + 1)), [client]);
   // A program written for the cell: its Code row (D0529).

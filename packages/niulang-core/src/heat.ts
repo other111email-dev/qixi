@@ -1,19 +1,21 @@
 /**
- * Steady heat in one part (Niulang 0261, batch 46 item 11): what is stored, what a run answers, in words. The
- * arithmetic is heat-fem.ts. The mesh size is the strength simulation's (strength.ts, 0251).
+ * Heat in one part (Niulang 0261, batch 46 item 11): what is stored, what a run answers, in words: the temperatures once
+ * it has settled and, when asked, how it gets there (batch 49 item 5). The arithmetic is heat-fem.ts and heat-network.ts. The mesh size is the strength simulation's (strength.ts, 0251).
  *
  * **Stored** per body in `<cell>/views/3d/heat.json`, a map of nodes of kind "heat": where heat goes in (W), faces kept
  * at a temperature, faces cooled by air with a coefficient a person gives, all by named faces (D0003). The last answer
- * is beside it in `views/3d/derived/heat-<body>.json`; the temperatures' colours in this computer's cache.
+ * is beside it in `views/3d/derived/heat-<body>.json`; the temperatures' colours, and the curves over time, in this computer's cache.
+ *
+ * Version 2: `time` and `capacity`. A version 1 setup is a version 2 one without them.
  *
  * Bump HEAT_SCHEMA_VERSION with a migration for any change (Zhinü D0013).
  */
 import { z } from "zod";
 import { Provenance, type Vec3 } from "./format.ts";
-import { type ParamTable, MATERIALS } from "./params.ts";
+import { densityOf, type ParamTable, MATERIALS } from "./params.ts";
 import { percent, sig, type StrengthJob } from "./strength.ts";
 
-export const HEAT_SCHEMA_VERSION = 1;
+export const HEAT_SCHEMA_VERSION = 2;
 export const HEAT_FILE = "heat.json";
 
 const Refs = z.array(z.string()).min(1);
@@ -38,6 +40,10 @@ export const HeatSetup = z.object({
   air: z.array(HeatAir).default([]),
   /** W/(m·K), given for this part in place of the material's, and where it is from. */
   conductivity: z.object({ value: z.number().positive().finite(), from: z.string().optional() }).optional(),
+  /** J/(kg·K), given for this part in place of the material's, and where it is from. */
+  capacity: z.object({ value: z.number().positive().finite(), from: z.string().optional() }).optional(),
+  /** Work out how it warms up as well. `start`: °C all of it has when the heat goes on; without it, what cools it. */
+  time: z.object({ start: Celsius.optional() }).optional(),
   about: z.array(z.record(z.string(), z.unknown())).default([]),
   provenance: Provenance.optional(),
 });
@@ -45,22 +51,37 @@ export type HeatSetup = z.infer<typeof HeatSetup>;
 export const heatId = (body: string) => `heat-${body}`;
 export function parseHeat(raw: unknown): HeatSetup {
   const v = (raw as { schemaVersion?: unknown } | null)?.schemaVersion;
-  if (v !== HEAT_SCHEMA_VERSION) throw new Error(`heat schemaVersion ${String(v)} isn't known here (this build reads ${HEAT_SCHEMA_VERSION})`);
-  return HeatSetup.parse(raw);
+  if (v !== 1 && v !== HEAT_SCHEMA_VERSION) throw new Error(`heat schemaVersion ${String(v)} isn't known here (this build reads 1 to ${HEAT_SCHEMA_VERSION})`);
+  return HeatSetup.parse({ ...(raw as object), schemaVersion: HEAT_SCHEMA_VERSION });
 }
 
-export interface HeatMaterial { words?: string; /** W/(m·K). */ conductivity?: number; source: string; printed?: true }
-/** How well the part's material conducts heat: the value given for the part, else the known material's; nothing is filled in. */
-export function heatMaterialOf(t: Pick<ParamTable, "material">, own?: HeatSetup["conductivity"]): HeatMaterial {
-  const m = t.material ? MATERIALS[t.material] : undefined, words = m?.words ?? t.material;
+export interface HeatMaterial { words?: string; /** W/(m·K). */ conductivity?: number; source: string; printed?: true; /** What it takes to warm it: J/(kg·K) and g/cm³, each with where it is from. */ capacity?: number; capacitySource?: string; density?: number; densitySource?: string }
+/** How well the part's material conducts and holds heat: the values given for the part, else the known material's; nothing is filled in. */
+export function heatMaterialOf(t: Pick<ParamTable, "material" | "density">, own?: HeatSetup["conductivity"], capacity?: HeatSetup["capacity"]): HeatMaterial {
+  const m = t.material ? MATERIALS[t.material] : undefined, words = m?.words ?? t.material, d = densityOf(t);
   return {
     ...(words ? { words } : {}), ...(m?.printed ? { printed: true as const } : {}),
     ...(own ? { conductivity: own.value, source: `given for this part${own.from ? ` (${own.from})` : ""}` } : m?.conducts ? { conductivity: m.conducts.value, source: m.conducts.source } : { source: "" }),
+    ...(capacity ? { capacity: capacity.value, capacitySource: `given for this part${capacity.from ? ` (${capacity.from})` : ""}` } : m?.heats ? { capacity: m.heats.value, capacitySource: m.heats.source } : {}),
+    ...(d ? { density: d.density, densitySource: d.source } : {}),
   };
 }
 
 /** One mesh's hottest and coldest, °C, and the heat going in, W. */
 export interface HeatPass { size: number; points: number; elements: number; into: number; hottest: { celsius: number; at: Vec3 }; coldest: { celsius: number; at: Vec3 } }
+/** How it warms up, worked out on the first mesh (batch 49 item 5). */
+export interface HeatTime {
+  /** °C all of it starts at. */
+  start: number;
+  /** s: how far it was worked out, and in how many steps. */
+  until: number;
+  steps: number;
+  /** The hottest place of the surface with everything given on from the start: s until half and nine tenths of its way. */
+  half?: number;
+  ninety?: number;
+  /** Where the curves are kept (this computer's cache). */
+  curves: string;
+}
 export interface HeatResult {
   schemaVersion: number;
   body: string;
@@ -78,9 +99,41 @@ export interface HeatResult {
   watts: number;
   material: HeatMaterial;
   field: string;
+  time?: HeatTime;
   programs: string;
   notes: string[];
 }
+/**
+ * The first mesh's surface over time. The physics here is linear (neither the conductivity nor the cooling changes with the
+ * temperature), so each source is worked out alone, 1 W from a start with everything at 0, and any watts over time are sums of
+ * those. `rest` is what happens without any source: the part going from its start to what cools it.
+ */
+export interface HeatCurves {
+  position: number[];
+  index: number[];
+  /** °C. */
+  start: number;
+  /** s, the end of each step; then one more row for ever after. */
+  times: number[];
+  /** `rows`: base64 of Float32, little-endian: for each step and then the end, the K above the start at every point. */
+  drives: { id: string; watts: number; rows: string }[];
+}
+/** What `heat.time` answers for one place. */
+export interface HeatPlaceTime {
+  /** The nearest place of the surface, mm, and how far that is. */
+  on: Vec3;
+  off: number;
+  /** °C at the start, and once settled with the watts given. */
+  start: number;
+  settled: number;
+  /**
+   * One per source of the setup (and `rest`, "1 W" of which is always on, when the start isn't what cools it): the K a watt
+   * gives here is Σ kᵢ (1 − e^(−t/τᵢ)). `off`: the most that differs from CalculiX's own curve, as a share of its largest.
+   */
+  drives: { id: string; words: string; watts: number; tau: number[]; k: number[]; off: number; /** CalculiX's own: K per watt at `times`, then at the end. */ curve: number[] }[];
+  times: number[];
+}
+export const REST = "rest";
 /** The part's surface with a temperature (°C) at each point. */
 export interface HeatField { position: number[]; index: number[]; celsius: number[] }
 
@@ -111,9 +164,18 @@ export const HEAT_SETTLED = 0.02;
 /** What a cooling coefficient usually is, with the source: said where one is typed, never filled in. */
 export const AIR_RANGES = "How many watts a square metre gives to the air for each degree it is warmer. Usual for air: 2 to 25 W/(m²·K) where it rises by itself, 25 to 250 with a fan (Incropera and DeWitt, Fundamentals of Heat and Mass Transfer, Table 1.1). It depends on the size, the way up and the wind, so it isn't filled in.";
 /** 4σT³ at 25 °C is 6.0 W/(m²·K) for a black surface (Stefan–Boltzmann). */
-export const HEAT_TAKEN = "Taken: everything has had time to settle; heat leaves only where you said, every other face passes none. This is the part alone: contact between parts isn't counted, so a chip on it is hotter than the hottest place shown, by its own resistance from the chip inside to its case and by that of the joint (paste, pad), and a face kept at a temperature is taken as joined perfectly to what keeps it there. Radiation isn't counted (a dull surface near room temperature gives off up to about 6 W/(m²·K) that way: add it to the coefficient if you want it in).";
+export const HEAT_TAKEN = "Taken: everything has had time to settle (only the lines that give a time don't take that); heat leaves only where you said, every other face passes none. This is the part alone: contact between parts isn't counted, so a chip on it is hotter than the hottest place shown, by its own resistance from the chip inside to its case and by that of the joint (paste, pad), and a face kept at a temperature is taken as joined perfectly to what keeps it there. Radiation isn't counted (a dull surface near room temperature gives off up to about 6 W/(m²·K) that way: add it to the coefficient if you want it in).";
 export const HEAT_ESTIMATE = "An estimate: it is as good as the watts and the cooling you gave.";
 export const HEAT_PRINTED = "If it is 3D printed and not solid inside, it conducts less and gets hotter than this. By how much isn't known here.";
+/** Beside it, when the time was worked out: with the solid material's density. */
+export const HEAT_PRINTED_TIME = "There is also less of it to warm then, so it warms up faster than shown.";
+
+export const TIME_TAKEN = "Taken for the time it takes: the part is all at one temperature when the heat goes on, and what it takes to warm the material doesn't change with the temperature.";
+/** A time in words. */
+export function timeWords(s: number): string {
+  if (s < 120) return `${sig(s, 2)} s`;
+  return s < 7200 ? `${sig(s / 60, 2)} min` : `${sig(s / 3600, 2)} h`;
+}
 
 /** The balance: what goes in, what goes out, how far apart, as a share. */
 export function balanceOf(flows: HeatResult["flows"]): { into: number; out: number; off: number } {
@@ -136,6 +198,12 @@ export function heatLines(r: HeatResult, stale?: string): string[] {
     if (heat > HEAT_SETTLED || r.sink === undefined) out.push(`It moved the heat going through by ${percent(heat)}${heat > HEAT_SETTLED ? ": not settled, take a smaller mesh size" : ""}.`);
   }
   if (r.sink !== undefined && r.watts > 0) out.push(`For each watt the hottest place gets ${sig((last.hottest.celsius - r.sink) / r.watts)} °C warmer than the ${celsiusWords(r.sink)} it is cooled by: its thermal resistance, in K/W.`);
+  if (r.time) {
+    const x = r.time;
+    out.push(x.half !== undefined && x.ninety !== undefined
+      ? `From ${celsiusWords(x.start)} with all of it on from the start, the hottest place of the surface is half way there after ${timeWords(x.half)} and nine tenths after ${timeWords(x.ninety)}.`
+      : `How it warms up from ${celsiusWords(x.start)} was worked out too, up to ${timeWords(x.until)}.`, TIME_TAKEN);
+  }
   const b = balanceOf(r.flows), side = (s: 1 | -1) => r.flows.filter((f) => s * f.watts > 0).map((f) => `${sig(Math.abs(f.watts))} W ${f.words}`).join(", ") || "none";
   out.push(`Heat in: ${sig(b.into)} W (${side(1)}). Heat out: ${sig(b.out)} W (${side(-1)}). As they must, they agree (${percent(b.off)} apart).`);
   out.push(...r.notes.slice(one.length), HEAT_TAKEN, HEAT_ESTIMATE);
