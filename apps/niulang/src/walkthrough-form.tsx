@@ -7,7 +7,7 @@
  */
 import { useEffect, useRef, useState } from "react";
 import { Refused, useAnswer, useWalkthroughKeys, WalkthroughCard } from "@qixi/workbench";
-import { type AssemblyWalkthrough, walkAt, walkPlan, walkPoses, type WalkPlan, goesInAt, placedAt, creditWords, proposedWords, standsFirst, stepPose, unionBox, type Transform, type Vec3, type WalkStep, type WalkStepDraft, walkthroughBox } from "@niulang/core";
+import { type AssemblyWalkthrough, walkAt, walkPlan, walkPoses, type WalkPlan, goesInAt, NO_SOLID, placedAt, creditWords, proposedWords, standsFirst, stepPose, unionBox, type Transform, type Vec3, type WalkStep, type WalkStepDraft, walkthroughBox } from "@niulang/core";
 import { refitRoutes } from "./route-panel.tsx";
 import { useNiulang } from "./state.tsx";
 import { cancelWalk, patchWalk, useWalk, walkNow, walkOut, walkPart } from "./walkthrough-open.tsx";
@@ -217,7 +217,7 @@ export function WalkthroughForm() {
       {proposed && <p className="nl-small level-warn" data-testid="walk-proposed">{proposed} <button type="button" className="mini" title="You looked at it: it is no longer proposed" onClick={() => void set("Keeping it…", { walkthrough: w.id, keep: true })}>Keep</button></p>}
       {order.length > 0 && <p className="nl-small level-warn" data-testid="walk-order">{order.map((i) => i.text).join(" ")}</p>}
       {!issues.length && w.order === "build" && step?.way?.unchecked && (
-        <p className="nl-small muted" data-testid="walk-unchecked">Whether it can go in isn't checked: {step.way.unchecked}. <button type="button" className="mini" title="Looks once more whether its parts can go in" onClick={() => void set("Looking at the way in…", { walkthrough: w.id, recheck: step.id })}>Look again</button></p>
+        <p className="nl-small muted" data-testid="walk-unchecked">{step.way.blocked ? "The way in isn't checked to the end" : "Whether it can go in isn't checked"}: {step.way.unchecked}. {!step.way.unchecked.endsWith(NO_SOLID) && <button type="button" className="mini" title="Looks once more whether its parts can go in" onClick={() => void set("Looking at the way in…", { walkthrough: w.id, recheck: step.id })}>Look again</button>}</p>
       )}
       {issues.length > 0 && step && (
         <p className="nl-small level-fail" data-testid="walk-issues">Changed since this step was written: {issues.map((i) => i.text).join(" ")} <button type="button" className="mini" title="The step is right for the parts as they are now; parts that are gone leave it" onClick={() => void set("Noting it…", { walkthrough: w.id, recheck: step.id })}>Still right</button></p>

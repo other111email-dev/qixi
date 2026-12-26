@@ -84,6 +84,15 @@ async function allInView(page: Page, ids: Record<string, string>) {
   expect(out).toEqual([]);
 }
 
+/** Standing still for ten frames on end: right after a step's words change, its move hasn't begun yet (a slow machine saw that moment, 2026-12-25). */
+const stillFor = (page: Page) => page.waitForFunction(() => {
+  const w = window as unknown as { stillFrames?: number }, f = document.querySelector("[data-testid=walk-form]");
+  w.stillFrames = f?.getAttribute("data-moving") === "0" ? (w.stillFrames ?? 0) + 1 : 0;
+  if (w.stillFrames < 10) return false;
+  w.stillFrames = 0;
+  return true;
+}, undefined, { polling: "raf", timeout: 15_000 });
+
 test.use({ actionTimeout: 15_000 });
 test("Niulang: a walkthrough drafted, played, changed, played by an agent, and the design stays", async ({ page }) => {
   test.setTimeout(240_000);
@@ -104,7 +113,7 @@ test("Niulang: a walkthrough drafted, played, changed, played by an agent, and t
   await expect(form.getByTestId("walk-proposed")).toContainText("Proposed from the mates, not checked");
   await expect(page.getByTestId("item-card")).toHaveCount(0);
   const x = async (a: string) => (await hook(page, (t, i: string) => t.pose(i), ids[a]))!.translate[0];
-  const still = () => expect(form).toHaveAttribute("data-moving", "0");
+  const still = () => stillFor(page);
   // It builds up (batch 49 item 9): the parts to come lie on the floor beside the base.
   expect(await z("Lid")).toBeCloseTo(0, 3);
   expect(Math.abs(await x("Lid")) + Math.abs(await z("Lid") - zOf("Lid"))).toBeGreaterThan(5);

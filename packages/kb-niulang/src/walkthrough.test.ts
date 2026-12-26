@@ -287,15 +287,21 @@ describe("walkthroughs of an assembly (Niulang 0260)", () => {
     a.close();
     // The engine failed once: what is stored then.
     const at = join(dir, (await b.call("niulang.items.list", {})).find((r) => r.id === item)!.dir, "knowledge/answers.jsonl"), id = made.walkthrough.id;
-    writeFileSync(at, readFileSync(at, "utf8").split("\n").map((l) => {
+    const store = (why: string, more: object = {}) => writeFileSync(at, readFileSync(at, "utf8").split("\n").map((l) => {
       if (!l.includes(`"${id}"`)) return l;
       const n = JSON.parse(l) as { steps: { way?: { key: string } }[] };
-      n.steps[1]!.way = { key: n.steps[1]!.way!.key, unchecked: "the engine stopped" } as never;
+      n.steps[1]!.way = { key: n.steps[1]!.way!.key, unchecked: why, ...more } as never;
       return JSON.stringify(n);
     }).join("\n"));
+    store("the engine stopped");
     const way = async (p: object) => (await set(b, { walkthrough: id, ...p })).walkthrough!.walkthrough.steps[1]!.way;
     expect(await way({ edit: { step: 2, text: "On it goes." } })).toMatchObject({ unchecked: "the engine stopped" });
     expect(await way({ recheck: 2 })).toMatchObject({ found: [0, 0, 1] });
+    // The time ran out while a shut step was looked at again without the loose parts.
+    store("looking at all of them takes too long", { blocked: ["box"] });
+    const again = await way({ recheck: 2 });
+    expect(again).toMatchObject({ found: [0, 0, 1] });
+    expect(again).not.toHaveProperty("blocked");
   }, 240_000);
 
   it("a press fit goes in along its hole, not through the wall, though it overlaps in its place already", async () => {

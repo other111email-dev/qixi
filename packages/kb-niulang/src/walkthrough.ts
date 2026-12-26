@@ -7,7 +7,7 @@
 import { statSync } from "node:fs";
 import { join } from "node:path";
 import {
-  type AssemblyView, AssemblyWalkthrough, draftGroups, draftSteps, joined, orderIssues, putIn, readWalkthrough, groundedIn, looseBefore, sidesToTry, standsFirst, wayKey, type Mate, type MateDraftWithId, type Methods, type PartMark, shapeMark, stepIssues, type Vec3, WALKTHROUGH_KIND, WALKTHROUGH_SCHEMA_VERSION, WalkStep, type WalkStepDraft,
+  type AssemblyView, AssemblyWalkthrough, draftGroups, draftSteps, joined, orderIssues, putIn, readWalkthrough, groundedIn, looseBefore, NO_SOLID, sidesToTry, standsFirst, wayKey, type Mate, type MateDraftWithId, type Methods, type PartMark, shapeMark, stepIssues, type Vec3, WALKTHROUGH_KIND, WALKTHROUGH_SCHEMA_VERSION, WalkStep, type WalkStepDraft,
   type WalkthroughAnswer, walkthroughText, type WalkthroughView, applyPoint, compose, inverse, topOf, type Who,
 } from "@niulang/core";
 import { clampStep, findWalkthroughs } from "@zhinu/core";
@@ -141,6 +141,7 @@ export function walkthroughHandlers(ctx: WalkthroughContext): H {
     return { view, mates, joins: joined(view, mates) };
   }
 
+  const LATE = "looking at all of them takes too long";
   /** How long the way in is looked at when one is written; past it the rest is said not to be checked. */
   const WAY_MS = 20_000;
 
@@ -157,12 +158,11 @@ export function walkthroughHandlers(ctx: WalkthroughContext): H {
       return s.way?.key === key ? [] : [{ s, parts, still, loose, key }];
     });
     if (!todo.length) return;
-    const LATE = "looking at all of them takes too long";
     try {
       await ctx.ways(v.item.id, async (check, skipped) => {
         for (const { s, parts, still, loose, key } of todo) {
           const bare = parts.filter((x) => skipped.includes(x));
-          if (bare.length) { s.way = { key, unchecked: `${bare.map((x) => v.instances.find((i) => i.id === x)?.alias ?? x).join(", ")} has no solid to check` }; continue; }
+          if (bare.length) { s.way = { key, unchecked: `${bare.map((x) => v.instances.find((i) => i.id === x)?.alias ?? x).join(", ")} ${NO_SOLID}` }; continue; }
           s.way = await wayOf(check, s, parts, still, loose, key, stands, m, until) ?? { key, unchecked: LATE };
         }
       });
@@ -193,9 +193,9 @@ export function walkthroughHandlers(ctx: WalkthroughContext): H {
     if (!free && !before && loose.length) {
       const own = s.direction, bare = still.filter((x) => !loose.includes(x));
       for (const d of [...(own ? [own] : []), ...sides]) {
-        if ((await check(parts, bare, d, until))?.length !== 0) continue;
-        const shut = await check(parts, still, d, until);
-        if (shut?.length) return { key, blocked: shut, before: true, ...(d === own ? {} : { side: d }) };
+        const alone = await check(parts, bare, d, until), shut = alone?.length === 0 ? await check(parts, still, d, until) : [];
+        if (!alone || !shut) return { key, blocked, unchecked: LATE };
+        if (shut.length) return { key, blocked: shut, before: true, ...(d === own ? {} : { side: d }) };
       }
     }
     return { key, blocked, ...(free ? { free } : {}), ...(before ? { before } : {}) };

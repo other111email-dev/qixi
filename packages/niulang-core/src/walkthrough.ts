@@ -61,7 +61,7 @@ export const WalkStep = StepWords.extend({
   /**
    * build: what the clash check said of the way in when the step was written. `found`: the side it can come from, used
    * where no `direction` is given; `blocked`: the parts in the way, then `free` (another side) or `before` (free had
-   * these not been there yet, from `side` when that isn't the step's own); `unchecked`: why nothing is said. `key`: what was checked (`wayKey`).
+   * these not been there yet, from `side` when that isn't the step's own); `unchecked`: why nothing is said, or with `blocked` why not whether parts put in too early shut it. `key`: what was checked (`wayKey`).
    */
   way: z.looseObject({ key: z.string(), found: V3.optional(), blocked: z.array(z.string()).optional(), free: V3.optional(), before: z.boolean().optional(), side: V3.optional(), unchecked: z.string().optional() }).optional(),
   /** Where it is looked at from: a direction from the assembly to the eye. Blank: the angle stays as it is. */
@@ -407,7 +407,7 @@ export function walkthroughText(v: WalkthroughView, alias: (id: string) => strin
     const from = cameFrom(s);
     const how = w.order === "build" && s.state !== "exploded" ? (!s.parts.length ? (k === 0 ? "laid out beside each other" : "as it is by then") : !fresh.length ? "in place already, lit" : `${from ? `in from ${sideWords(from)}${s.direction ? "" : " (found free)"}` : k === w.steps.findIndex((x) => x.parts.length) ? "stands there first" : "no side given or found"}${s.distance ? `, from ${s.distance} mm off` : ""}`) : s.state === "apart" ? `apart${s.direction ? ` along ${sideWords(s.direction)}` : ""}${s.distance ? ` ${s.distance} mm` : ""}` : s.state === "exploded" ? `exploded view ${s.exploded ?? "(none named)"}` : "together";
     return [`${k + 1}. [${s.id}] ${s.title ? `${s.title}: ` : ""}${s.text || "(no text)"}`, `   ${s.parts.length ? `${w.order === "build" && fresh.length ? "Goes in" : "About"}: ${names(s, s.parts)}` : "About: the whole assembly"}; ${how}${s.look ? `; looked at from ${sideWords(s.look)}` : ""}.`,
-      ...(s.bullets ?? []).map((b) => `   - ${b}`), ...(v.issues[k] ?? []).map((i) => `   CHANGED SINCE: ${i.text}`), ...(v.order[k] ?? []).map((i) => `   DOESN'T FIT: ${i.text}`), ...(w.order === "build" && s.way?.unchecked ? [`   Way in not checked: ${s.way.unchecked}`] : [])].join("\n");
+      ...(s.bullets ?? []).map((b) => `   - ${b}`), ...(v.issues[k] ?? []).map((i) => `   CHANGED SINCE: ${i.text}`), ...(v.order[k] ?? []).map((i) => `   DOESN'T FIT: ${i.text}`), ...(w.order === "build" && s.way?.unchecked ? [`   Way in not checked${s.way.blocked ? " to the end" : ""}: ${s.way.unchecked}`] : [])].join("\n");
   });
   return [`${w.title} (${w.id}), ${w.steps.length} step${w.steps.length === 1 ? "" : "s"}, ${w.order === "build" ? "building it up" : "explaining it finished"}.${p ? ` ${p}` : ""}${!p && creditWords(w) ? ` ${creditWords(w)}.` : ""}`, ...lines, ...(v.unused.length ? [`In no step: ${v.unused.map(alias).join(", ")}.${w.order === "build" ? " They stay beside it to the end." : ""}`] : [])].join("\n");
 }

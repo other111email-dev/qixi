@@ -35,7 +35,14 @@ const shifts = (page: Page) => page.evaluate((list) => {
   return Object.fromEntries(list.map((i) => [i.alias, t.pose(i.id)!.translate.map((x, k) => Math.round((x - i.transform.translate[k]!) * 1000) / 1000 + 0)])) as Record<string, [number, number, number]>;
 }, home);
 const form = (page: Page) => page.getByTestId("walk-form");
-const settled = (page: Page) => expect(form(page)).toHaveAttribute("data-moving", "0");
+/** Standing still for ten frames on end: right after a step's words change, its move hasn't begun yet (a slow machine saw that moment, 2026-12-25). */
+const settled = (page: Page) => page.waitForFunction(() => {
+  const w = window as unknown as { stillFrames?: number }, f = document.querySelector("[data-testid=walk-form]");
+  w.stillFrames = f?.getAttribute("data-moving") === "0" ? (w.stillFrames ?? 0) + 1 : 0;
+  if (w.stillFrames < 10) return false;
+  w.stillFrames = 0;
+  return true;
+}, undefined, { polling: "raf", timeout: 15_000 });
 const atStep = (page: Page, n: number) => expect(form(page).getByText(`Step ${n} of 5`)).toBeVisible();
 async function open(page: Page) {
   await page.goto(`/?item=${ASM}`);
@@ -155,6 +162,7 @@ test("Niulang: a way in that couldn't be checked says so, and Look again checks 
     if (!l.includes("assembly-walkthrough")) return l;
     const n = JSON.parse(l) as { steps: { way?: { key: string; unchecked?: string } }[] };
     n.steps[2]!.way = { key: n.steps[2]!.way!.key, unchecked: "the engine stopped" };
+    n.steps[3]!.way = { key: n.steps[3]!.way!.key, unchecked: "Pin has no solid to check" };
     return JSON.stringify(n);
   }).join("\n"));
   await open(page);
@@ -165,6 +173,10 @@ test("Niulang: a way in that couldn't be checked says so, and Look again checks 
   await shots(page, "box-unchecked");
   await note.getByRole("button", { name: "Look again" }).click();
   await expect(note).toHaveCount(0, { timeout: 25_000 });
+  // Without a solid, looking again never helps: only the reason.
+  await page.keyboard.press("ArrowRight");
+  await expect(note).toContainText("Pin has no solid to check.");
+  await expect(note.getByRole("button")).toHaveCount(0);
 });
 
 test("Niulang: a servo wired to a breadboard is laid out whole, and its wires are there once it is in", async ({ page }) => {

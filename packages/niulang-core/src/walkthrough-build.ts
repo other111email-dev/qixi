@@ -77,6 +77,9 @@ export function layBeside(list: readonly { id: string; box: Box3 }[], by: Box3, 
   return (size(front.box) < size(right.box) * 0.9 ? front : right).shifts;
 }
 
+/** How a way's `unchecked` ends when a part has no solid: looking again never helps. */
+export const NO_SOLID = "has no solid to check";
+
 /** How far `b` has to go along `d` until it is past every one of `still` that is in its way there. */
 function clearOf(b: Box3, still: readonly Box3[], d: Vec3): number {
   const k = d.findIndex((x) => Math.abs(Math.abs(x) - 1) < 1e-6);
