@@ -33,7 +33,7 @@ import { CALL_EVENT, Companion } from "./companion/ZhinuCompanion.tsx";
 import { isThreeD, openThreeD } from "./three-d-open.ts";
 import { ADDON_PANELS } from "./addon-panels.tsx";
 import { type LibraryRequest, openLibrary } from "./library-open.ts";
-import { askBeforeClose, closePanel, useConnectionLost } from "@qixi/workbench";
+import { askBeforeClose, closePanel, looksOnly, setDrawLooksOnly, useConnectionLost } from "@qixi/workbench";
 import { CODE_EVENT, type CodeRequest } from "./code/open.ts";
 import { allDrafts, bringBack, filePlace, keptText, mayLose, useDraft, useKeptWords } from "./code/drafts.ts";
 import { besidePartner, LIVE_PLOT, rememberHands, tuckSchematic } from "./live/pair.ts";
@@ -998,6 +998,7 @@ function Shell({ api }: { api: React.RefObject<DockviewApi | null> }) {
     return () => window.removeEventListener("zhinu-layout-settings", on);
   }, [!!layoutSettingsAsked]);
   const drawing = useDrawing();
+  useEffect(() => setDrawLooksOnly(looksOnly(z.src.client))); // the level can change while connected
   const { src } = z;
   const localFiles = useRef<HTMLInputElement>(null);
   const editor0 = can(src.client, "edit_design");

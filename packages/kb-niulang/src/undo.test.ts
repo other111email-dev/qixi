@@ -120,8 +120,24 @@ describe("undo your own changes in Niulang (D0107)", () => {
     // Nothing more of Ben's there, nor in a cell nobody knows; the redo is the spacer's too.
     expect(await b.call("niulang.undo", { cells: ["no-such-cell"] })).toBeNull();
     expect(await b.call("niulang.redo", { cells: ["washer"] })).toBeNull();
+    // The spacer is gone with its making, and comes back where the window still names it.
+    expect(await b.call("niulang.redo", { cells: ["spacer"] })).toMatchObject({ text: expect.stringMatching(/^Redid: padded /) });
+    expect(existsSync(join(dir, "projects/spacer/spacer/views/3d/3d.jsonl"))).toBe(true);
+    expect((await b.call("niulang.items.list", {})).map((i) => i.id)).toContain("spacer");
+    expect(await b.call("niulang.undo", { cells: ["spacer"] })).toMatchObject({ text: expect.stringMatching(/^Undid: padded /) });
     // Without cells, as before: the newest.
     expect(await b.call("niulang.undo", {})).toMatchObject({ text: expect.stringMatching(/^Undid: padded /) });
     expect(existsSync(join(dir, "projects/washer/washer/views/3d/3d.jsonl"))).toBe(false);
+  });
+
+  it("a feature takes no sketch of another part", async () => {
+    const b = await join_(url, ben);
+    await b.call("niulang.pad", { item: "shim-a", itemTitle: "Shim A", sketch: plate as never, length: 3 });
+    await b.call("niulang.pad", { item: "shim-b", itemTitle: "Shim B", sketch: plate as never, length: 3 });
+    const [own] = await b.call("niulang.sketch.list", { item: "shim-b" }), [other] = await b.call("niulang.sketch.list", { item: "shim-a" });
+    const was = read("projects/shim-b/shim-b/views/3d/3d.jsonl"), cut = (sketch: string) => b.call("niulang.feature.add", { item: "shim-b", feature: { feature: "revolve", sketch, axis: { sketchAxis: "v" }, angle: 90 } as never });
+    await expect(cut(other!.id)).rejects.toThrow(/is a sketch of Shim A, not of Shim B/);
+    expect(read("projects/shim-b/shim-b/views/3d/3d.jsonl")).toBe(was);
+    await cut(own!.id).catch((e: Error) => expect(e.message).not.toMatch(/a sketch of/));
   });
 });

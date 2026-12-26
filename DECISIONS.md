@@ -106,7 +106,7 @@ A few records about the project's own working setup are left out, so the numberi
 
 ### Qixi (the whole suite)
 
-Cited in code as Q0001. 88 records.
+Cited in code as Q0001. 89 records.
 
 - **Q0001** Qixi decision records: decisions about the whole suite go in docs/decisions/ with Q ids — accepted
 - **Q0002** 3D views orbit without a stop (one shared rotator in @qixi/workbench); a find pill's marker shows in every view at a size you can see — proposed
@@ -196,6 +196,7 @@ Cited in code as Q0001. 88 records.
 - **Q0089** Niulang's 3D window opens in Zhinü's window frame, from the same components, on the open cell — proposed
 - **Q0090** One top bar with 3D in it, a cell's 3D opens in the same page, and both companions are there and meet at a real handoff — proposed
 - **Q0091** A chat message carries a small set of tools, and the model loads the rest when it needs them — proposed
+- **Q0092** An example that is there is the one everybody opens; no copy of one's own — proposed
 
 ### Zhinü (schematic editor)
 

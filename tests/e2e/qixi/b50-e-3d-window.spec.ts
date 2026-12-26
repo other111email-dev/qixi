@@ -71,7 +71,7 @@ test("the 3D window loads when first opened, shows the open cell and follows it;
   const schematic = page.locator('.win-bar[data-kind="schematic"]').first();
   await schematic.locator(".win-now").click();
   await page.getByPlaceholder(/^Open a cell or page/).fill(EMPTY);
-  await page.locator('[role="option"][data-value=EMPTY]').first().click();
+  await page.locator(`[role="option"][data-value="${EMPTY}"]`).first().click();
   await expect(page.locator(".app")).toHaveAttribute("data-design", EMPTY, { timeout: 30_000 });
   await expect(pill).toContainText(EMPTY, { timeout: 30_000 });
   await expect(win(page).getByTestId("view-note")).toContainText("has no body yet");
@@ -81,6 +81,17 @@ test("the 3D window loads when first opened, shows the open cell and follows it;
   await pickDesign(page, PAGE);
   await expect(page.locator(".app")).toHaveAttribute("data-design", PAGE, { timeout: 30_000 });
   await expect(pill).toContainText(PAGE, { timeout: 30_000 });
+
+  // A cell outside the knowledge base: nothing of the one before stays to be edited under its name.
+  await expect(win(page).getByTestId("viewer")).not.toHaveAttribute("data-loaded", "0", { timeout: 30_000 });
+  await schematic.locator(".win-now").click();
+  await page.getByPlaceholder(/^Open a cell or page/).fill("fixture/buses");
+  await page.locator('[role="option"][data-value="fixture/buses"]').first().click();
+  await expect(win(page).getByTestId("view-note")).toContainText("is not a cell of the knowledge base", { timeout: 30_000 });
+  await expect(win(page).getByTestId("feature-tree")).toHaveCount(0);
+  await expect(win(page).getByRole("button", { name: "Pad a sketch…" })).toHaveCount(0);
+  await pickDesign(page, PAGE);
+  await expect(page.locator(".app")).toHaveAttribute("data-design", PAGE, { timeout: 30_000 });
 
   // A second window, on its own cell, stays there while the page moves on, until told to follow.
   await open3d(page, { cell: "ecc83-enclosure" });
@@ -213,4 +224,27 @@ test("popped out it draws again, docked or closed it leaves nothing; with Niulan
     await c.call("features.set", { id: "niulang", on: true }).catch(() => undefined);
     c.close();
   }
+});
+
+test("a stroke over the 3D window is kept with the cell it shows, not with the open schematic", async ({ page }) => {
+  test.setTimeout(180_000);
+  const c = await ben();
+  await pageCell(c);
+  const strokes = async () => ((await c.call("kb.ink.list", { marks: true })).spaces as { space: string }[]).filter((x) => x.space.includes("ecc83-enclosure")).length;
+  await start(page, PAGE);
+  await open3d(page, { cell: "ecc83-enclosure" });
+  await loaded(page);
+  const before = await strokes();
+  await front(page, "3D");
+  await page.keyboard.press("d");
+  const box = (await page.getByTestId("viewer").first().boundingBox())!;
+  await page.mouse.move(box.x + box.width * 0.4, box.y + box.height * 0.4);
+  await page.mouse.down();
+  await page.mouse.move(box.x + box.width * 0.5, box.y + box.height * 0.5, { steps: 8 });
+  await page.mouse.up();
+  await expect.poll(strokes, { timeout: 15_000 }).toBe(before + 1);
+  // Ctrl+Z while drawing is the ink's.
+  await page.keyboard.press("Control+z");
+  await expect.poll(strokes, { timeout: 15_000 }).toBe(before);
+  c.close();
 });

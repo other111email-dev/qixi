@@ -122,7 +122,6 @@ export function useDesignSource(initialId: string, opts: SourceOptions = {}): De
     if (wanted.current === from) wanted.current = to;
     if (c.hello.designId === from) c.hello.designId = to;
     if (asked.current.designId === from) asked.current = { ...asked.current, designId: to };
-    if (expectOpened.current === from) expectOpened.current = to;
     if (missed.current === from) missed.current = to;
     if (early.current?.id === from) early.current = { ...early.current, id: to };
     setDesignId((d) => (d === from ? to : d));
@@ -146,7 +145,9 @@ export function useDesignSource(initialId: string, opts: SourceOptions = {}): De
    * theirs. Those are sent from their own effects, which React runs before this hook's, and the server answers in
    * the order it receives: cell.open came 8th of 15 and its state waited ~1 s behind them on a cold open.
    * `early`: that open and state, for the first load to use. `expectOpened`: the "opened" event this open causes, which
-   * that load already covers (the session sends it before cell.open's reply; any later one loads again as always).
+   * that load already covers (the session sends it before cell.open's reply; any later one loads again as always). It
+   * keeps the name the open was asked by: renamed with the cell, it outlived the open and took the next "opened" for
+   * that cell, so the page stayed on the cell before (batch 50).
    */
   const early = useRef<{ id: string; opened: Promise<unknown>; state: Promise<Methods["state.get"]["result"]> }>(undefined);
   const expectOpened = useRef<string | undefined>(undefined);
@@ -380,7 +381,11 @@ export function useDesignSource(initialId: string, opts: SourceOptions = {}): De
       missed.current = undefined;
       setStatus("Opening…");
       wanted.current = designId;
-      client.call("cell.open", { id: designId }).then((r) => renamed(client, designId, r.designId, r.guess), (e: Error) => notOpened(client, designId, e));
+      client.call("cell.open", { id: designId }).then((r) => {
+        renamed(client, designId, r.designId, r.guess);
+        // An old name for the cell shown already: the session has nothing to say, so no load ends the "Opening…".
+        if (r.designId === projectId && asked.current.designId === r.designId) setStatus("");
+      }, (e: Error) => notOpened(client, designId, e));
       client.hello.designId = designId;
       return;
     }

@@ -4,7 +4,7 @@
  * show the same live design.
  */
 import { onCellRenamed } from "./cell-renames.ts";
-import { effectiveRoots, type ExplorerRoot, type ExplorerRoots, type ExplorerRootsState, rootKey, RELEASE_BLOCKED, bomCsvOf, type ErcViolation, runErc, type FolderListing, type ListedFile, type Keymap, migratePrefs, type Prefs, pushRecent, resolveKeymap, type Actor, computeNetlist, plainNetlistText, NETLIST_FILE, NetlistCache, type FileMap, type NetlistResult, type Project, saveProject, sheetPaths, sheetInstances, tooManyPagesToWalk, childSheets, whiteboardPaths, type FeaturesState, UNITS_DIR, designPathOfCellPath, cellOfDesignDir } from "@zhinu/core";
+import { effectiveRoots, type ExplorerRoot, type ExplorerRoots, type ExplorerRootsState, rootKey, RELEASE_BLOCKED, bomCsvOf, type ErcViolation, runErc, type FolderListing, type ListedFile, type Keymap, migratePrefs, type Prefs, prefsNow, pushRecent, resolveKeymap, type Actor, computeNetlist, plainNetlistText, NETLIST_FILE, NetlistCache, type FileMap, type NetlistResult, type Project, saveProject, sheetPaths, sheetInstances, tooManyPagesToWalk, childSheets, whiteboardPaths, type FeaturesState, UNITS_DIR, designPathOfCellPath, cellOfDesignDir } from "@zhinu/core";
 import { mergeDockLayouts } from "./dock-memory.ts";
 import { cellRows } from "./cell-rows.ts";
 import { darkTheme, lightTheme, type Theme } from "@zhinu/render";
@@ -466,7 +466,12 @@ export function ZhinuProvider({ children, openFile }: { children: ReactNode; ope
     if (!c) return;
     setPrefsLive(false);
     void c.call("prefs.get", {}).then((p) => (setPrefsState(p), setPrefsLive(true))).catch(() => undefined);
-    return c.on("prefs", setPrefsState);
+    const offs = [
+      c.on("prefs", setPrefsState),
+      // A cell got another id (Qixi Q0084): the Workspace and Recent shown here go on with it (the session gives them so).
+      c.on("cellId", (e) => setPrefsState((p) => prefsNow(p, (id) => (id === e.from ? e.to : id)))),
+    ];
+    return () => offs.forEach((off) => off());
   }, [src.client]);
   // An agent starts a walkthrough here (D0193): the server sends it to this one window only. A window the
   // person isn't looking at doesn't start it; it says how to watch it instead.

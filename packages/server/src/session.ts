@@ -3391,8 +3391,8 @@ export class Session {
       return this.createDesign(name, client, undefined, undefined, project, open !== false, library ? { library } : undefined);
     },
     // Examples (Q0062): cells that come with Qixi, copied whole into the knowledge base.
-    "examples.list": ({ app }, client) => {
-      const examples = listExamples(this.workspace, app === "niulang" || (app === "zhinu" && this.features.isOn("niulang")), this.asker(client));
+    "examples.list": ({ app }) => {
+      const examples = listExamples(this.workspace, app === "niulang" || (app === "zhinu" && this.features.isOn("niulang")));
       const from = app === "niulang" && this.workspace ? exampleCells(this.workspace) : undefined;
       return { examples: from ? examples.map((x) => ({ ...x, ...(from.has(x.id) ? { cells: from.get(x.id)! } : {}) })) : examples };
     },
@@ -3404,7 +3404,7 @@ export class Session {
     "examples.newer": async ({ cell }, client) => {
       const kb = this.workspace;
       const dir = !kb ? undefined : cell !== undefined ? ((c) => c && join(kb, c.dir))(resolveCell(kb, cell)) : this.design && ((d) => d && itemDir(d))(designDir(kb, this.design.id));
-      const newer = kb && dir ? await exampleNews(kb, dir, this.asker(client)) : undefined;
+      const newer = kb && dir ? await exampleNews(kb, dir) : undefined;
       // One person's settings serve every knowledge base they open: two may hold a cell of the same id.
       if (newer) newer.key = `${fnv1a64(resolve(kb!))}/${newer.key}`;
       if (!newer || (this.prefs.get(personOf(client.actor)).exampleNews?.[newer.key] ?? 0) >= newer.version) return {};
@@ -3421,7 +3421,7 @@ export class Session {
       return { steps, text: realText(steps) };
     },
     "examples.add": async ({ id, another }, client) => addExample(id, {
-      kb: this.workspace, actor: client.actor, ...((asker) => (asker ? { asker } : {}))(this.asker(client)),
+      kb: this.workspace, actor: client.actor,
       make: async (name, project, ref, build) => {
         const { designId } = await this.createDesign(name, client, build, { project, ref }, undefined, false);
         return { designId, dir: designDir(this.workspace!, designId)! };
@@ -5072,7 +5072,9 @@ export class Session {
       // Where the person is (D0447): told to the model when it changed since the last message (a new conversation
       // always), and kept with the exchange. A client with no page (MCP) sends no focus; the server's part still counts.
       const where = whereOf(this.whereKnown(client), focus && typeof focus === "object" ? focus : undefined);
-      const last = history.at(-1);
+      const lastSaved = history.at(-1);
+      // The name its cell has now: a KiCad file saved for the first time is the same cell, not another one (Qixi Q0084).
+      const last = lastSaved && { ...lastSaved, ...(lastSaved.design ? { design: this.idNow(lastSaved.design) } : {}), ...(lastSaved.item ? { item: this.idNow(lastSaved.item) } : {}) };
       // Compared and kept without the "they switched" sentence (review fix 2); a window with no live conversation (new,
       // dropped by New chat, another chat or a model change) is always told (review fix 1).
       const base = focusLine(where);

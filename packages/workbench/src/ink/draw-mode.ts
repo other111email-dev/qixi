@@ -108,6 +108,30 @@ export const useDrawScope = () => useSyncExternalStore(drawMode.subscribe, () =>
 /** Is draw mode on (re-renders when it changes). */
 export const useDrawing = () => useSyncExternalStore(drawMode.subscribe, () => on, () => false);
 
+// ---------- Draw first on a narrow phone (batch 50 item 14) ----------
+
+/** A window this narrow scrolls its top bar and key strip sideways (style.css has the same width). */
+const NARROW = "(max-width: 700px)";
+let looksOnly = false;
+/** Someone who may only look here (Q0058): their bars stay in the usual order. Said by each app's page. */
+export function setDrawLooksOnly(v: boolean): void {
+  if (v === looksOnly) return;
+  looksOnly = v;
+  emit();
+}
+const onNarrow = (f: () => void) => {
+  const mq = window.matchMedia(NARROW), off = drawMode.subscribe(f);
+  mq.addEventListener("change", f);
+  return () => (off(), mq.removeEventListener("change", f));
+};
+export const drawFirst = (): boolean => !looksOnly && window.matchMedia(NARROW).matches;
+/**
+ * Draw comes first, before anything that can scroll away (Ben, 2026-12-26: "put draw hotkey on leftmost of toolbar so
+ * users don't have to scroll to right on narrow phone"). The bars change their real order, so the keyboard and a
+ * screen reader follow it.
+ */
+export const useDrawFirst = (): boolean => useSyncExternalStore(onNarrow, drawFirst, () => false);
+
 // ---------- Targets ----------
 
 const targets = new Map<string, DrawTarget>();

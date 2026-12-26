@@ -74,6 +74,7 @@ describe("Niulang's workspace rows (views only, Q0029)", () => {
 
   it("a schematic opens here only with a breadboard (Niulang 0257)", () => {
     const amp = { id: "amp", title: "amp", cellKind: "board" as const, dir: "projects/amp/amp", noBody: true as const, views: ["schematic", "layout"] };
+    expect(opensHere({ ...amp, views: ["3d", "schematic"] })).toBe(true); // a solid padded in a schematic's cell
     expect(opensHere(amp)).toBe(false);
     expect(opensHere({ ...amp, views: ["breadboard", "schematic"] })).toBe(true);
   });

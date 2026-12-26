@@ -115,6 +115,17 @@ describe("withFills (batch-6 B)", () => {
       } finally {
         close();
       }
+      // Opened first under its new id, or by its old name, on a server that never saw the change.
+      for (const id of [name, `fixture/${name}`]) {
+        const later = await session();
+        try {
+          await later.c.call("cell.open", { id });
+          const b = await later.c.call("layout.file", { fills: false });
+          expect({ when, id, designId: b?.designId, from: b?.from }).toEqual({ when, id, designId: name, from: "kicad" });
+        } finally {
+          later.close();
+        }
+      }
     }
   });
 });

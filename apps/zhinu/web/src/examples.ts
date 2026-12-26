@@ -28,7 +28,9 @@ export async function addExample(z: Z, id: string, name: string, another = false
     if (kept) z.setPrefs({ workspace: { cells: kept } });
     await z.src.refreshDesigns();
     window.dispatchEvent(new CustomEvent("zhinu-open-cell-front", { detail: { cell: r.designId } }));
-    toast(r.made ? `Added ${name} to your knowledge base: change it as you like` : `${name} was already in your knowledge base`);
+    // Where people sign in, the one that is there is everybody's (Q0092): whose it is, and that a change is for all.
+    const by = r.made ? undefined : (await client.call("cells.list", {}).catch(() => [])).find((c) => c.id === r.designId)?.by;
+    toast(r.made ? `Added ${name} to your knowledge base: change it as you like` : by ? `${name} was already here (${by} added it). Everybody works on this one` : `${name} was already in your knowledge base`);
     return undefined;
   } catch (e) {
     toast(`Couldn't add the example: ${(e as Error).message}`);

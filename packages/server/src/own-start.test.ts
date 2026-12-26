@@ -1,5 +1,5 @@
 /** On a Qixi where people sign in, new things start as a person's own (Q0074); on one's own computer nothing differs. */
-import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import type { Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
@@ -40,14 +40,14 @@ afterAll(() => {
   http.close();
 });
 
-it("each adds their own copy of an example, a new window opens nobody's cell, and a project is known to be another's", { timeout: 120_000 }, async () => {
+it("an example that is there is the one everybody opens; a new window opens nobody's cell, and a project is known to be another's", { timeout: 120_000 }, async () => {
   const mh = headers("Mei"), ah = headers("Ann");
   const mei = await connect(mh, human("Mei"));
   const row = async (c: SessionClient, id = "blink") => (await c.call("examples.list", { app: "niulang" })).examples.find((x) => x.id === id)!;
   expect(await mei.call("examples.add", { id: "blink" })).toEqual({ designId: "blink", made: true });
   await mei.call("cell.open", { id: "my/blink" });
 
-  // Ann arrives: no cell of Mei's, nothing of it read, and the example is still offered.
+  // Ann arrives: on no cell of Mei's, and nothing of it read.
   const ann = await connect(ah, human("Ann"));
   expect(ann.hello.designId ?? ann.hello.recentDesignId).toBeUndefined();
   expect(await ann.call("state.get", {})).toBeNull();
@@ -56,8 +56,6 @@ it("each adds their own copy of an example, a new window opens nobody's cell, an
   // Her agent is on no cell either.
   const hers = await connect(ah, agent("ann-agent"), ann.hello.connection);
   expect(hers.hello.designId).toBeUndefined();
-  expect((await row(mei)).cell).toBe("blink");
-  expect((await row(ann)).cell).toBeUndefined();
   expect((await ann.call("cells.list", {})).find((c) => c.id === "blink")).toMatchObject({ by: "Mei" });
 
   // A new cell's project isn't Mei's by default.
@@ -66,37 +64,57 @@ it("each adds their own copy of an example, a new window opens nobody's cell, an
   expect(projectForNew("my/blink", projects)).toBeUndefined();
   expect(projectForNew("my/blink", await mei.call("projects.list", {}))).toBe("blink");
 
-  // A copy of her own, whatever is clicked twice; Mei's keeps every byte.
+  // The example is that one for her too, by hand and by her agent: no second copy, and Mei's keeps every byte.
   const readme = join(KB, "projects/blink/blink/README.md"), before = readFileSync(readme, "utf8");
   expect(before).toMatch(/^exampleBy: "?Mei"?$/m);
-  const two = await Promise.all([ann.call("examples.add", { id: "blink" }), ann.call("examples.add", { id: "blink" })]);
-  expect(two.map((x) => x.designId)).toEqual(["blink-2", "blink-2"]);
-  expect(two.filter((x) => x.made)).toHaveLength(1);
+  expect([(await row(mei)).cell, (await row(ann)).cell]).toEqual(["blink", "blink"]);
+  for (const c of [mei, ann, hers]) expect(await c.call("examples.add", { id: "blink" })).toEqual({ designId: "blink", made: false });
+  expect(existsSync(join(KB, "projects/blink-2"))).toBe(false);
   expect(readFileSync(readme, "utf8")).toBe(before);
-  expect(await mei.call("examples.add", { id: "blink" })).toEqual({ designId: "blink", made: false });
-  expect(await ann.call("examples.add", { id: "blink" })).toEqual({ designId: "blink-2", made: false });
-  expect((await row(ann)).cell).toBe("blink-2");
 
-  // Nothing is locked: Ann opens Mei's when she wants to, and a new window of hers is offered what she has open.
-  await ann.call("cell.open", { id: "my/blink" });
+  // What one changes, the other has.
+  await ann.call("cell.open", { id: "blink" });
   expect((await ann.call("state.get", {}))!.designId).toBe("blink");
+  const sheet = (await ann.call("state.get", {}))!.project.rootFile;
+  const heard = new Promise<string>((r) => mei.on("txn", (t) => r(t.actor.id)));
+  await ann.call("dispatch", { commands: { type: "label.add", args: { sheet, kind: "local", text: "FROM_ANN", at: { x: 50.8, y: 50.8 } } } as never, why: "test" });
+  expect(await heard).toBe("Ann");
+  expect(JSON.stringify((await mei.call("state.get", {}))!.project)).toContain("FROM_ANN");
   expect((await connect(ah, human("Ann"))).hello.recentDesignId).toBe("blink");
   expect(opened).toEqual(["blink"]);
 
-  // An assembly, and a copy from before copies said whose they are: by who made its project.
+  // An assembly is one for everybody too.
   expect(await mei.call("examples.add", { id: "pendulum" })).toMatchObject({ item: "pendulum", made: true });
-  expect((await row(ann, "pendulum")).cell).toBeUndefined();
-  expect(await ann.call("examples.add", { id: "pendulum" })).toMatchObject({ item: "pendulum-2", made: true });
-  writeFileSync(readme, before.replace(/^exampleBy: .*\n/m, ""));
-  expect((await row(mei)).cell).toBe("blink");
-  expect((await ann.call("cells.list", {})).find((c) => c.id === "blink")!.by).toBe("Mei");
+  expect((await row(ann, "pendulum")).cell).toBe("pendulum");
+  expect(await ann.call("examples.add", { id: "pendulum" })).toMatchObject({ item: "pendulum", made: false });
 });
 
-it("two people adding one example at the same moment each get theirs", { timeout: 60_000 }, async () => {
+it("two people adding one example at the same moment have one", { timeout: 60_000 }, async () => {
   const [a, b] = await Promise.all(["Mei", "Ann"].map((n) => connect(headers(n), human(n))));
   const both = await Promise.all([a!.call("examples.add", { id: "oled" }), b!.call("examples.add", { id: "oled" })]);
-  expect(both.map((x) => x.designId).sort()).toEqual(["oled", "oled-2"]);
-  expect(both.every((x) => x.made)).toBe(true);
+  expect(both.map((x) => x.designId)).toEqual(["oled", "oled"]);
+  expect(both.filter((x) => x.made)).toHaveLength(1);
+});
+
+it("copies from before stay; everybody opens the same one, whoever made which and wherever its folder is", { timeout: 60_000 }, async () => {
+  const mei = await connect(headers("Mei"), human("Mei")), ann = await connect(headers("Ann"), human("Ann"));
+  expect((await mei.call("examples.add", { id: "display" })).designId).toBe("display");
+  const copy = (n: number, by: string, folder: string) => {
+    const to = join(KB, "projects", folder, folder);
+    cpSync(join(KB, "projects/display/display"), to, { recursive: true });
+    writeFileSync(join(to, "README.md"), readFileSync(join(to, "README.md"), "utf8").replace(/^id: .*$/m, `id: display-${n}`).replace(/^exampleBy: .*$/m, `exampleBy: ${by}`));
+  };
+  copy(10, "Ann", "a-first-in-the-folder"); // as Q0074 made them, one a person
+  copy(2, "Ann", "b-second");
+  const cell = async (c: SessionClient) => (await c.call("examples.add", { id: "display" })).designId;
+  expect([await cell(mei), await cell(ann)]).toEqual(["display", "display"]);
+  rmSync(join(KB, "projects/display"), { recursive: true });
+  expect([await cell(mei), await cell(ann)]).toEqual(["display-2", "display-2"]);
+  expect(existsSync(join(KB, "projects/a-first-in-the-folder/a-first-in-the-folder/README.md"))).toBe(true);
+  // The newer version of the example goes before the name (Q0077).
+  const old = join(KB, "projects/b-second/b-second/README.md");
+  writeFileSync(old, readFileSync(old, "utf8").replace(/^exampleVersion: .*\n/m, ""));
+  expect([await cell(mei), await cell(ann)]).toEqual(["display-10", "display-10"]);
 });
 
 it("a cell a person's agent made is that person's", { timeout: 60_000 }, async () => {

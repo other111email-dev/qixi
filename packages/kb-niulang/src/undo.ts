@@ -103,8 +103,18 @@ export class UndoJournal {
    */
   private touchers = new Map<string, Set<Entry>>();
 
+  /** Where each cell was at the last undo or redo: one whose making was undone is redone by its name (Qixi Q0089). */
+  private dirs = new Map<string, string>();
+
   constructor(root: string) {
     this.root = root;
+  }
+
+  /** The folders of `cells`; `now`: every cell there is, with its folder. */
+  foldersOf(cells: readonly string[] | undefined, now: Iterable<readonly [string, string]>): string[] | undefined {
+    const today = new Map(now);
+    for (const [cell, dir] of today) this.dirs.set(cell, dir);
+    return cells?.map((c) => today.get(c) ?? this.dirs.get(c)).filter((x): x is string => !!x);
   }
 
   private stack(m: Map<string, number[]>, by: string): number[] {

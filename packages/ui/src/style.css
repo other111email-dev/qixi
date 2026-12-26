@@ -1330,6 +1330,7 @@ body:has(> .popout-note) > .dv-popout-window { position: relative !important; fl
   background: var(--panel); color: var(--fg); border: 1px solid var(--border);
   box-shadow: var(--shadow); backdrop-filter: blur(6px); font-size: 12px; touch-action: manipulation;
 }
+.ink-tools.at-left { justify-content: flex-start; } /* a narrow phone: the tools start at the left (batch 50 item 14) */
 .ink-tools :is(.chip, .mini, button.primary) { min-height: 30px; padding: 3px 12px; font-size: 12px; white-space: nowrap; display: inline-flex; align-items: center; gap: 2px; }
 .ink-tools .mini:disabled, .ink-tools .chip:disabled { opacity: 0.5; cursor: default; }
 .ink-tools kbd { font-size: 10.5px; padding: 0 4px; color: var(--muted); }

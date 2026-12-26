@@ -725,10 +725,8 @@ export function makeHandlers(rootArg: string, opts: HandlerOptions = {}): Handle
 
   const clash = clashTools({ root, open, assemblyView, nested, engine: getEngine, write, touch: (rel) => journal.touch(rel), isAgent: (by) => writerFor(by, opts).kind === "agent" });
   /** The folders of these cells, for an undo that stays in what a window shows (Qixi Q0089). */
-  const foldersOf = async (cells: readonly string[]): Promise<string[]> => {
-    const d = await openData();
-    return cells.map((c) => d.items.get(c)?.dir).filter((x): x is string => !!x);
-  };
+  const foldersOf = async (cells: readonly string[] | undefined): Promise<string[] | undefined> =>
+    journal.foldersOf(cells, [...(await openData()).items].map(([id, i]) => [id, i.dir] as const));
   const handlers: Handlers = {
     ...outputs,
     ...colours,
@@ -742,12 +740,12 @@ export function makeHandlers(rootArg: string, opts: HandlerOptions = {}): Handle
     // Your own changes, with what it undid (Niulang D0107): undo.ts.
     async undo({ by, anyway, cells }) {
       await journal.settled(by); // your change still on its way is the one to undo (undo.ts settled)
-      const within = cells && await foldersOf(cells);
+      const within = await foldersOf(cells);
       return replyOf(() => journal.undo(by, anyway === true, within));
     },
     async redo({ by, anyway, cells }) {
       await journal.settled(by);
-      const within = cells && await foldersOf(cells);
+      const within = await foldersOf(cells);
       return replyOf(() => journal.redo(by, anyway === true, within));
     },
     // Mates (Niulang D0039–D0042): kb-niulang/src/mates.ts.

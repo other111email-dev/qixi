@@ -57,17 +57,26 @@ interface Form {
 export interface FormPick { words: string; body: string; /** In an assembly: the instance the face is on. */ instance?: string; ref?: string; edge?: EdgePick; index?: number; is: "plane" | "axis" }
 /** A feature's card waiting for the face it should end at, or be laid on (its "Up to face" and "Onto a curved face" chips): the next face clicked. */
 interface EndPick { feature: string; onto?: boolean; take(ref: string): void }
-interface FState { form?: Form; end?: EndPick; sketch?: string; sketches: SketchSummary[] }
+interface FState { form?: Form; end?: EndPick; sketch?: string; /** The part it was selected in: a page may show several (Qixi Q0089). */ sketchItem?: string; sketches: SketchSummary[] }
 
 let st: FState = { sketches: [] };
 const subs = new Set<() => void>();
 const put = (p: Partial<FState>) => { st = { ...st, ...p }; for (const f of subs) f(); };
 const subscribe = (f: () => void) => (subs.add(f), () => void subs.delete(f));
-export const useFeatureForms = () => useSyncExternalStore(subscribe, () => st);
+/** As this window sees it: a sketch selected in another part isn't its own. */
+export function useFeatureForms(): FState {
+  const s = useNiulang(), x = useSyncExternalStore(subscribe, () => st);
+  return x.sketch && x.sketchItem !== s.model?.id ? { ...x, sketch: undefined } : x;
+}
 export const featureFormState = () => st;
 
-/** A sketch row clicked in Items (it also opens in the sketcher): the sketch tools apply to it. */
-export function selectSketch(id: string | undefined): void { if (st.sketch !== id) put({ sketch: id }); }
+/** A sketch row clicked in Items (it also opens in the sketcher): the sketch tools apply to it, in the part it is in. */
+export function selectSketch(id: string | undefined, item: string | undefined): void {
+  if (!id && st.sketchItem !== item) return; // another part's selection stays
+  if (st.sketch !== id || st.sketchItem !== item) put({ sketch: id, sketchItem: id && item });
+}
+/** The selected sketch, when it is one of the part this window shows: a form never works on another part's. */
+export const sketchOf = (s: Pick<S, "model">): string | undefined => (st.sketch && st.sketchItem === s.model?.id ? st.sketch : undefined);
 
 /** "Up to face" in a feature's card waits for a click, or stops waiting (undefined, only its own). */
 export function waitForEnd(end: EndPick | undefined, feature?: string): void { if (end || (st.end && (!feature || st.end.feature === feature))) put({ end }); }
@@ -194,7 +203,7 @@ export function formBlocked(s: S, kind: FormKind): string | false {
   // In an assembly: the part whose face is picked, across a plane or another part's face (Niulang 0240).
   if (s.model?.kind === "assembly" && kind === "mirror") return s.picked?.faces.length ? false : "Click the part to mirror first";
   if (s.model?.kind !== "item") return s.model ? "Open the part (features are added in the part)" : "Open a part first";
-  if (SKETCH_KINDS.includes(kind)) return !st.sketch && kind !== "hole" ? "Click a sketch in the Workspace first" : !st.sketch ? "Click a sketch (its points or circles) in the Workspace first" : false;
+  if (SKETCH_KINDS.includes(kind)) return !sketchOf(s) && kind !== "hole" ? "Click a sketch in the Workspace first" : !sketchOf(s) ? "Click a sketch (its points or circles) in the Workspace first" : false;
   if (FACE_KINDS.includes(kind)) {
     if (!s.picked?.faces.length) return "Click a face first (Shift+click for more)";
     const mesh = kind !== "split" && meshPicked(s);
@@ -269,7 +278,7 @@ export function startFeatureForm(s: S, kind: FormKind, onBody?: string): void {
     body = all.find((b) => b.id === on)?.id ?? treeOfFeature(s, feature)?.body.id ?? all.find((b) => b.mesh)?.id ?? body;
     Object.assign(v, { op: "subtract", other: all.find((b) => b.id !== body)?.id ?? "" });
   } else {
-    Object.assign(v, { sketch: st.sketch ?? "" });
+    Object.assign(v, { sketch: sketchOf(s) ?? "" });
     if (kind === "revolve" || kind === "groove") Object.assign(v, { axis: "v", angle: "360" });
     if (kind === "hole") body = ""; // the body its sketch is on, else the part's first: the server knows (Niulang 0247)
     if (kind === "hole") Object.assign(v, { size: "M3", hole: "simple", depth: "" });

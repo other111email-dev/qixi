@@ -38,7 +38,7 @@ import { distanceToStroke, drawStroke, inkColor } from "./draw.ts";
 import { applyInkChange, describeMarks, inkRemoval, putBack, newInk, sameFlat, strokeKey } from "./ink-ops.ts";
 import { inkPlayback, usePlaybackFrame, usePlaying } from "./playback.ts";
 import { registerCommands } from "../commands/registry.ts";
-import { type DrawScope, type DrawTarget, drawMode, drawTargets, useDrawing, useDrawScope, useTargetsVersion, wordsUnder } from "./draw-mode.ts";
+import { type DrawScope, type DrawTarget, drawMode, drawTargets, useDrawFirst, useDrawing, useDrawScope, useTargetsVersion, wordsUnder } from "./draw-mode.ts";
 import { INK_COLORS } from "./InkLayer.tsx";
 import { type InkForChat, inkToChat, PAGE_START, viewStrokesText } from "../media/talk-send.ts";
 import { chatClock, inkForMessage, sameDrawing } from "./chat-ink.ts";
@@ -289,7 +289,7 @@ function InkLayerIn({ store, across, item, historyKey: designId, sameItem, me, d
   const D = W.document;
   const nested = W !== window;
   const appTarget = useMemo(() => (nested ? popoutTarget(W) : mainTarget), [W, nested]);
-  const drawing = useDrawing();
+  const drawing = useDrawing(), drawFirst = useDrawFirst();
   const scopeNow = useDrawScope();
   const targetsVersion = useTargetsVersion();
   const root = useRef<HTMLDivElement>(null);
@@ -1218,6 +1218,8 @@ function InkLayerIn({ store, across, item, historyKey: designId, sameItem, me, d
   /** Undo / Redo's tooltip: the draw tool's own keys first (U; R, Shift+U), then the app's (Ctrl+Z; Ctrl+Y, Ctrl+Shift+Z). */
   const both = (d: DrawAction, a: "undo" | "redo") => [...(dk[d] ?? []), ...(keymap[a] ?? [])].map(showCombo).join(" / ");
   const toggles = shownTargets.filter((t) => t.shapes?.label);
+  const undo = <button className="mini" onClick={undoStep} title={`Undo (${both("drawUndo", "undo")})`} aria-label="Undo ink">Undo {kb("drawUndo")}</button>;
+  const done = <button className="mini" onClick={() => drawMode.set(false)} title={`Stop drawing (Esc${keys("ink") ? ` or ${keys("ink")}` : ""})`}>Done</button>;
   const clipOf = (id: string) => {
     const c = byDid.get(id)?.clip;
     return c && { x: c.left, y: c.top, w: c.right - c.left, h: c.bottom - c.top };
@@ -1287,7 +1289,7 @@ function InkLayerIn({ store, across, item, historyKey: designId, sameItem, me, d
               onPointerDown={(e) => e.stopPropagation()}
             />
           )}
-          <div className="ink-tools" role="toolbar" aria-label="Ink" onPointerDown={(e) => e.stopPropagation()}>
+          <div className={`ink-tools${drawFirst ? " at-left" : ""}`} role="toolbar" aria-label="Ink" onPointerDown={(e) => e.stopPropagation()}>
             {/* The tool chips are shared with Zhinü's symbol window (DrawTools, D0507). */}
             <DrawTools<InkTool>
               tool={prefs.tool}
@@ -1307,7 +1309,9 @@ function InkLayerIn({ store, across, item, historyKey: designId, sameItem, me, d
               </button>
             ))}
             <span className="sep" />
-            <button className="mini" onClick={undoStep} title={`Undo (${both("drawUndo", "undo")})`} aria-label="Undo ink">Undo {kb("drawUndo")}</button>
+            {undo}
+            {/* On a narrow phone Done is by Undo, not after everything else. */}
+            {drawFirst && done}
             <button className="mini" onClick={redoStep} title={`Redo (${both("drawRedo", "redo")})`} aria-label="Redo ink">Redo {kb("drawRedo")}</button>
             {selected && <button className="mini" onClick={deleteSelected} title="Delete the picked drawing (Delete)">Delete</button>}
             {/* Clear asks nothing, also with others' ink on the page: U (or Undo) brings all of it back (Zhinü D0384). */}
@@ -1331,7 +1335,7 @@ function InkLayerIn({ store, across, item, historyKey: designId, sameItem, me, d
             <span className="sep" />
             {whiteboards && <button className="mini" onClick={() => whiteboards.open()} disabled={!!whiteboards.disabled} title="Whiteboards: named pages for ideas, anything mixed (blocks, a board, notes, pictures); you and agents draw on them (D0142)" aria-label="Whiteboards">Whiteboards</button>}
             <button className="primary ink-send" onClick={() => void showChat()} disabled={!inkShown.length && !ink.length && !toggles.some((t) => t.shapes?.on && t.shapes.strokes.length)} title="Attach the places you drew on (a picture of each, cropped round the ink, and what it marks in words) to your next chat message">Show the chat {kb("drawShowChat")}</button>
-            <button className="mini" onClick={() => drawMode.set(false)} title={`Stop drawing (Esc${keys("ink") ? ` or ${keys("ink")}` : ""})`}>Done</button>
+            {!drawFirst && done}
           </div>
         </>
       )}

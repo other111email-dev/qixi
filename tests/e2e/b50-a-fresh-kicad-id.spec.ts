@@ -5,7 +5,7 @@
  * Run: cd tests/e2e && npx playwright test b50-a-fresh-kicad-id.spec.ts --workers=1
  */
 import { expect, type Page, test } from "@playwright/test";
-import { type Actor, connectSession } from "@zhinu/core";
+import { type Actor, connectSession, placedPinsOf } from "@zhinu/core";
 import { cellIdNow } from "./cell-id.ts";
 import { ecc83 } from "./demos.ts";
 import { addonsOn, offReason } from "./features.ts";
@@ -50,11 +50,21 @@ test("a KiCad file edited for the first time: its new id everywhere, its board s
 
     // The person turns R1 by hand: the first edit.
     await expect.poll(async () => (await c.call("state.get", {}))?.designId, { timeout: 15_000 }).toBe(FILE);
-    const r1 = async () => Object.values((await c.call("state.get", {}))!.project.sheets).flatMap((d) => d.symbols).find((s) => s.annotations[0]?.reference === "R1")!;
+    const sheet = async () => Object.values((await c.call("state.get", {}))!.project.sheets).find((d) => d.symbols.some((s) => s.annotations[0]?.reference === "R1"))!;
+    const r1 = async () => (await sheet()).symbols.find((s) => s.annotations[0]?.reference === "R1")!;
     const was = await r1();
+    // Its middle, between the two pins: at a pin the click picks the pin.
+    const [a, b] = placedPinsOf(await sheet(), was).map((p) => p.at), mid = { x: (a!.x + b!.x) / 2, y: (a!.y + b!.y) / 2 };
     await canvas.click({ position: { x: 5, y: 5 } });
     const view = JSON.parse((await canvas.getAttribute("data-view"))!) as { scale: number; ox: number; oy: number };
-    await canvas.click({ position: { x: was.at.x * view.scale + view.ox, y: was.at.y * view.scale + view.oy } });
+    // Beside the layout the sheet is small, a pin always near: zoom in on R1 first; the point under the pointer stays.
+    const box = (await canvas.boundingBox())!;
+    await page.mouse.move(box.x + mid.x * view.scale + view.ox, box.y + mid.y * view.scale + view.oy);
+    for (let i = 0; i < 6; i++) await page.mouse.wheel(0, -200);
+    await expect.poll(async () => (JSON.parse((await canvas.getAttribute("data-view"))!) as { scale: number }).scale).toBeGreaterThan(view.scale * 2);
+    await page.mouse.down();
+    await page.mouse.up();
+    await expect(page.locator('.schematic').getByRole("complementary", { name: /^Pin / })).toHaveCount(0);
     await page.keyboard.press("r");
     await expect.poll(async () => (await r1()).rotation).not.toBe(was.rotation);
 

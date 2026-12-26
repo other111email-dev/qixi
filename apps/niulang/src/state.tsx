@@ -230,10 +230,14 @@ export function useCellState(app: AppState, slot: CellSlot) {
   const selKind = items.find((i) => i.id === selected)?.cellKind;
   const started = useRef<string>(undefined);
   useEffect(() => {
+    const clear = () => { setModel(undefined); setTrees({}); setFeature(undefined); setCard(undefined); setPicked(undefined); setCorners([]); setFocusRef(undefined); setAcross(undefined); setProposals(undefined); setFit(undefined); setClash(undefined); setFinding(undefined); setHidden([]); };
     wanted.current = selected;
-    if (!selected) { started.current = undefined; setModel(undefined); setOpening(undefined); if (slot.url) firstDrawn(); return; }
+    if (!selected) { started.current = undefined; clear(); setOpening(undefined); if (slot.url) firstDrawn(); return; }
     if (itemsLoaded && !selKind) {
       started.current = undefined;
+      // Nothing of the cell before stays under this one's name, where it could be edited (Zhinü's page goes to cells
+      // outside the knowledge base, Qixi Q0089).
+      clear();
       const ref = selected;
       // A name from before (an old link's `my/<folder>`, a former folder): the session knows the cell it means (Qixi Q0084).
       const missing = () => { if (wanted.current === ref) { setOpening({ id: ref, state: "missing" }); if (slot.url) firstDrawn(); } };
@@ -249,7 +253,7 @@ export function useCellState(app: AppState, slot: CellSlot) {
     // The open sent before the list came (the same cell): nothing more to do.
     if (started.current === selected) return;
     started.current = selected;
-    setModel(undefined); setTrees({}); setFeature(undefined); setCard(undefined); setPicked(undefined); setCorners([]); setFocusRef(undefined); setAcross(undefined); setProposals(undefined); setFit(undefined); setClash(undefined); setFinding(undefined); setHidden([]);
+    clear();
     if (slot.url) {
       const u = new URL(location.href);
       if (u.searchParams.get("item") !== selected) {

@@ -1346,10 +1346,17 @@ export function bodyCommands(ctx: BodyContext) {
   }
 
 
+  /** A feature takes its own part's sketches: one of another part would change it whenever that part is changed. */
+  function ownSketch(d: NiulangData, item: string, id: string): void {
+    const of = d.sketches.get(id)?.item;
+    if (item && of && of !== item) throw new Error(`"${d.sketches.get(id)!.value.title ?? id}" is a sketch of ${d.items.get(of)?.value.title ?? of}, not of ${d.items.get(item)?.value.title ?? item}: a feature takes a sketch of its own part`);
+  }
+
   /** A sketch for a feature: an existing id, or a draft written to sketches.json (keeping `keepId` when redoing). */
   async function sketchFor(d: NiulangData, item: string, mech: string, raw: unknown, by: string, keepId?: string, open: boolean | "section" = false): Promise<string> {
     if (typeof raw === "string") {
       if (!d.sketches.has(raw)) throw new NotFound(`no sketch "${raw}" (sketches: ${[...d.sketches.keys()].join(", ") || "none"})`);
+      ownSketch(d, item, raw);
       return raw;
     }
     const sk = solvedSketch(d, parseSketch({ id: keepId ?? `sketch-${slug(item)}-${d.sketches.size + 1}`, ...(raw as object) }), "the sketch");
@@ -1369,6 +1376,7 @@ export function bodyCommands(ctx: BodyContext) {
       if (typeof x !== "string") return solvedSketch(d, parseSketch({ id: ids[i]!, ...(x as object) }), "the sketch");
       const s = d.sketches.get(x)?.value;
       if (!s) throw new NotFound(`no sketch "${x}" (sketches: ${[...d.sketches.keys()].join(", ") || "none"})`);
+      ownSketch(d, item, x);
       return solvedSketch(d, s, x);
     });
     const now = withExprs(d, f, item) as FrameFeature;

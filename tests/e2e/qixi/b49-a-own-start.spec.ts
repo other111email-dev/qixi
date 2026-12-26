@@ -1,6 +1,6 @@
 /**
  * The first visit to somebody's Qixi (batch 49, Q0074): a server of its own with sign-in, an empty knowledge base and no
- * KiCad libraries. Mei adds an example; Ann starts on nobody's cell, finds the example, gets a copy of her own, makes a
+ * KiCad libraries. Mei adds an example; Ann starts on nobody's cell, finds the example and opens the one that is there (Q0092), makes a
  * cell that opens and isn't in Mei's project, and places a resistor with A. Pictures with M49_SHOTS=<folder>.
  */
 import { byCell } from "../cell-id.ts";
@@ -109,10 +109,11 @@ test("a new person starts with their own things, and A finds the generic parts w
   await cad.close();
   await find(ann, "blink");
   await expect(ann.locator('[data-value="blink"]')).toContainText("Mei's");
-  await expect(ann.locator('[data-value="__example__blink"]')).toBeVisible();
+  // The one that is there is hers too: no second one is offered.
+  await expect(ann.locator('[data-value="__example__blink"]')).toHaveCount(0);
   await shot(ann, "ann-finds-the-example");
-  await ann.locator('[data-value="__example__blink"]').click();
-  await on(ann, "blink-2");
+  await ann.locator('[data-value="blink"]').click();
+  await on(ann, "blink");
 
   // On Mei's cell, a new one: not in Mei's project, and it opens.
   const hers = await rpc(ann);

@@ -54,8 +54,8 @@ export interface WorkspaceInput {
   sheetMetal?: ReadonlySet<string>;
 }
 
-/** Niulang can open it: not a board with no body to show (a Zhinü schematic, items.list's `noBody`), unless it is on a breadboard. */
-export const opensHere = (i: ItemRow): boolean => !i.noBody || onBreadboard(i);
+/** Niulang can open it: not a board with no body to show (a Zhinü schematic, items.list's `noBody`), unless it is on a breadboard or was given a 3D of its own (Qixi Q0089). */
+export const opensHere = (i: ItemRow): boolean => !i.noBody || onBreadboard(i) || !!i.views?.includes("3d");
 /** Its assembly has a breadboard (Niulang 0257): its schematic, built. */
 export const onBreadboard = (i: Pick<ItemRow, "views"> | undefined): boolean => !!i?.views?.includes("breadboard");
 /** …and nothing placed by hand: opening its Assembly shows the breadboard. */

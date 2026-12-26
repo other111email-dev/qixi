@@ -106,6 +106,9 @@ describe("built-in chat", () => {
     expect(actor.kind === "agent" && actor.provider).toContain("local, OpenAI-compatible");
     const st = await c.call("state.get", {});
     expect(Object.values(st!.project.overlays).map((o) => o.text)).toContain("series resistor");
+    // The edit is saved within a second, and the KiCad file is a cell from then on (Qixi Q0084): waited for, so that the
+    // tests after this one don't depend on how fast they run.
+    await expect.poll(async () => (await c.call("window.target", {})) as object, { timeout: 5000 }).toMatchObject({ designId: "rc_filter" });
     c.close();
   });
 
@@ -121,7 +124,7 @@ describe("built-in chat", () => {
     const events = await ask(c, "Which unit is this?");
     expect(requests[before]!.messages.at(-1)!.content).toContain("Unit U-7 rev C [barcode]");
     expect(requests[before]!.messages.at(-1)!.content).toContain("Production step: ICT");
-    expect((events.findLast((e) => e.type === "tool_result") as { text: string }).text).toContain("Board B-7 (board 1): rc_filter rev C → design fixture/rc_filter");
+    expect((events.findLast((e) => e.type === "tool_result") as { text: string }).text).toContain("Board B-7 (board 1): rc_filter rev C → design rc_filter");
     await c.call("unit.clear", {});
     expect(await c.call("unit.get", {})).toBeNull();
     c.close();
@@ -159,6 +162,22 @@ describe("built-in chat", () => {
     expect(fresh.split(note)[1]).toBe('[Where the person is now: Zhinü; design "Test design: rc_filter" (`rc_filter`).]\n\nHi');
     expect(fresh).not.toContain("Earlier conversation");
     c2.close();
+  });
+
+  it("a KiCad file that becomes a cell in the middle of a chat: the model hears its new id, and of no switch (Qixi Q0084)", async () => {
+    const c = await connectSession(url, ben, WebSocket as never);
+    await c.call("cell.open", { id: "fixture/sim_rc" });
+    const own = async (text: string, ...answers: object[]) => {
+      script = answers;
+      const n = requests.length;
+      await ask(c, text);
+      return String(requests[n]!.messages.filter((m) => m.role === "user").at(-1)!.content).split("[End of Qixi's note]\n\n").at(-1);
+    };
+    expect(await own("one", { content: null, tool_calls: [{ id: "h1", type: "function", function: { name: "highlight", arguments: '{"targets":["R1"],"text":"this one"}' } }] }, { content: "Highlighted." })).toContain("(`fixture/sim_rc`)");
+    await expect.poll(async () => (await c.call("window.target", {})) as object, { timeout: 5000 }).toMatchObject({ designId: "sim_rc" });
+    expect(await own("two", { content: "ok" })).toBe('[Where the person is now: Zhinü; design "Test design: sim_rc" (`sim_rc`).]\n\ntwo');
+    expect(await own("three", { content: "ok" })).toBe("three");
+    c.close();
   });
 
   it("gives tool errors back to the model and reports model errors to the person", async () => {

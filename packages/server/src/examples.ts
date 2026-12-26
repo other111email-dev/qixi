@@ -16,7 +16,6 @@ import { BREADBOARD_VIEW, cellReadmeText, readCellReadme } from "@zhinu/kb";
 import { cellIndex } from "@zhinu/kb-host";
 import { sourceHashOf } from "./code/programs.ts";
 import { contentHash, drawn, exampleFiles, exampleVersion, sameFiles } from "./example-versions.ts";
-import { type Asker, exampleBy, isMine } from "./whose.ts";
 import { itemDir, nameTaken, readProjectDir, scanWorkspace } from "./workspace.ts";
 import { writeHex } from "./sim/firmware.ts";
 import { simViewDir } from "./sim/view.ts";
@@ -93,7 +92,7 @@ const EXAMPLES: Example[] = [
 /** Assemblies: `<id>/project` is copied to `projects/<id>`, which holds the cell `<id>`. */
 const ASSEMBLIES = [{ id: "pendulum", title: "Pendulum", text: "Swings by gravity alone: the simplest look at the physics." }, { id: "swing-arm", title: "Arm on a motor", text: "A motor lifts an arm and lays it down: an assembly that moves." }, { id: "box-with-pins", title: "Box with two pins", text: "How a box, its lid and two pins go together, step by step in 3D." }];
 
-type Copy = { /** The cell's id. */ id: string; dir: string; version: number };
+type Copy = { /** The cell's id. */ cell: string; version: number };
 /** The version a cell's README says its example had; 0: added before that was noted. */
 const noted = (meta: Record<string, unknown> | undefined) => Number(meta?.["exampleVersion"]) || 0; // front matter reads a number as text
 const metaOf = (cell: string): Record<string, unknown> | undefined => {
@@ -103,11 +102,17 @@ const metaOf = (cell: string): Record<string, unknown> | undefined => {
     return undefined;
   }
 };
-/** The newest copy of an example here: two stand beside each other when a newer one was added. */
-const newest = <T extends { version: number }>(copies: T[]): T | undefined => copies.sort((a, b) => b.version - a.version)[0];
-const copiesOf = (kb: string, id: string, asker?: Asker): Copy[] => cellIndex(kb).flatMap((c) => {
-  const dir = join(kb, c.dir), meta = c.top === "projects" ? metaOf(dir) : undefined;
-  return meta?.["example"] === id && (!asker || isMine(exampleBy(dir, meta, asker, false), asker)) ? [{ id: c.id, dir: join(kb, c.dir), version: noted(meta) }] : [];
+/** Which copy of an example stands first by its name: the example's own, then `blink-2`, `blink-3`, then those with a name of their own. */
+const place = (id: string, cell: string): number => (cell === id ? 1 : cell.startsWith(`${id}-`) && /^\d+$/.test(cell.slice(id.length + 1)) ? Number(cell.slice(id.length + 1)) : Infinity);
+/**
+ * The copy that everybody opens (Q0092), the same whoever asks and wherever its folder is: the newest version of the
+ * example (Q0077), and of those the one that came first by its name.
+ */
+const theOne = <T extends { cell: string; version: number }>(id: string, copies: T[]): T | undefined =>
+  copies.sort((a, b) => b.version - a.version || (place(id, a.cell) === place(id, b.cell) ? 0 : place(id, a.cell) - place(id, b.cell)) || (a.cell < b.cell ? -1 : 1))[0];
+const copiesOf = (kb: string, id: string): Copy[] => cellIndex(kb).flatMap((c) => {
+  const meta = c.top === "projects" ? metaOf(join(kb, c.dir)) : undefined;
+  return meta?.["example"] === id ? [{ cell: c.id, version: noted(meta) }] : [];
 });
 /** The ids of the cells that came from each example, whoever added them. */
 export function exampleCells(kb: string): Map<string, string[]> {
@@ -118,10 +123,10 @@ export function exampleCells(kb: string): Map<string, string[]> {
   }
   return out;
 }
-/** Where an assembly example was added, if it is still there. `asker`: by them. */
-const assemblyAt = (kb: string, id: string, asker?: Asker): { item: string; version: number } | undefined => {
-  const c = newest(copiesOf(kb, id, asker));
-  return c && { item: c.id, version: c.version };
+/** Where an assembly example was added, if it is still there. */
+const assemblyAt = (kb: string, id: string): { item: string; version: number } | undefined => {
+  const c = theOne(id, copiesOf(kb, id));
+  return c && { item: c.cell, version: c.version };
 };
 
 const TEXT = /\.(json|jsonl|md)$/;
@@ -149,12 +154,12 @@ function beside(kb: string, id: string, parts: string[]): { as: string; n: numbe
   }
 }
 
-function addAssembly({ kb, asker, actor }: AddHost & { kb: string }, id: string, another: boolean): { designId: string; made: boolean; item: string } {
-  const have = assemblyAt(kb, id, asker), there = have ?? assemblyAt(kb, id);
+function addAssembly({ kb, actor }: AddHost & { kb: string }, id: string, another: boolean): { designId: string; made: boolean; item: string } {
+  const have = assemblyAt(kb, id);
   if (have && !(another && have.version < (exampleVersion(id) ?? 1))) return { designId: "", made: false, item: have.item };
-  const { as, n } = there ? beside(kb, id, []) : { as: id, n: 1 };
+  const { as, n } = have ? beside(kb, id, []) : { as: id, n: 1 };
   const to = join(kb, "projects", as);
-  if (!there) free(kb, id, []);
+  if (!have) free(kb, id, []);
   const readme = join(exampleFile(id, "project"), id, "README.md"), about = readFileSync(exampleFile(id, "README.md"), "utf8");
   const meta = (existsSync(readme) ? readCellReadme(readFileSync(readme, "utf8"))?.meta : undefined) ?? { id, kind: "cell" as const, schemaVersion: 3, title: id };
   // Whole or not at all: half a copy would stand in the way of the next try.
@@ -189,11 +194,11 @@ function get(id: string): Example {
   return x;
 }
 
-/** The cell an example was added as (its README says which example), if it is still there: the newest, where there are two. `asker`: by them. */
-function cellOf(kb: string, id: string, asker?: Asker): { cell: string; version: number } | undefined {
-  return newest(scanWorkspace(kb).flatMap((w) => {
+/** The cell an example was added as (its README says which example), if it is still there; where there are several, the one everybody opens (`theOne`). */
+function cellOf(kb: string, id: string): { cell: string; version: number } | undefined {
+  return theOne(id, scanWorkspace(kb).flatMap((w) => {
     const meta = w.own ? metaOf(itemDir(w.dir)) : undefined;
-    return meta?.["example"] === id && (!asker || isMine(exampleBy(itemDir(w.dir), meta, asker), asker)) ? [{ cell: w.id, version: noted(meta) }] : [];
+    return meta?.["example"] === id ? [{ cell: w.id, version: noted(meta) }] : [];
   }));
 }
 
@@ -229,12 +234,12 @@ async function asToday(id: string, cell: string): Promise<boolean> {
 }
 
 /** What there is to say on a cell that came from an example (batch 49 item 4): Qixi has a newer one, or, for a copy added before copies had a number, only that the two differ. */
-export async function exampleNews(kb: string, cell: string, asker?: Asker): Promise<ExampleNewer | undefined> {
+export async function exampleNews(kb: string, cell: string): Promise<ExampleNewer | undefined> {
   const meta = metaOf(cell), id = meta?.["example"], now = typeof id === "string" ? exampleVersion(id) : undefined, x = [...EXAMPLES, ...ASSEMBLIES].find((e) => e.id === id);
   if (!meta || !x || !now) return undefined;
   const mine = noted(meta);
   if (mine >= now || (!mine && (await asToday(x.id, cell)))) return undefined;
-  const have = "schematic" in x ? cellOf(kb, x.id, asker) : assemblyAt(kb, x.id, asker);
+  const have = "schematic" in x ? cellOf(kb, x.id) : assemblyAt(kb, x.id);
   return {
     id: x.id, key: String(meta["id"]), version: now, title: x.title,
     text: mine ? `Qixi has a newer ${x.title} than this one.` : `This isn't the ${x.title} that Qixi has now: you changed it, or Qixi's is newer.`,
@@ -258,12 +263,12 @@ export function shippedHash(id: string): string | undefined {
   return x && sourceHashOf({ [x.program.source]: readFileSync(join(FIXTURES, "firmware", x.program.source), "utf8") });
 }
 
-/** The examples this copy of Qixi carries; `cell`: already added, as this cell (`asker`: by them; another person's copy doesn't count). `withAssemblies`: also those only Niulang opens. */
-export function listExamples(kb: string | undefined, withAssemblies = false, asker?: Asker): { id: string; title: string; text: string; from: string; cell?: string; kind?: "assembly" }[] {
+/** The examples this copy of Qixi carries; `cell`: already added, as this cell, whoever added it. `withAssemblies`: also those only Niulang opens. */
+export function listExamples(kb: string | undefined, withAssemblies = false): { id: string; title: string; text: string; from: string; cell?: string; kind?: "assembly" }[] {
   if (!kb) return [];
-  const assemblies = withAssemblies ? ASSEMBLIES.filter((x) => existsSync(exampleFile(x.id, "project"))).map((x) => ({ ...x, kind: "assembly" as const, from: `examples/${x.id}`, ...((a) => (a ? { cell: a.item } : {}))(assemblyAt(kb, x.id, asker)) })) : [];
+  const assemblies = withAssemblies ? ASSEMBLIES.filter((x) => existsSync(exampleFile(x.id, "project"))).map((x) => ({ ...x, kind: "assembly" as const, from: `examples/${x.id}`, ...((a) => (a ? { cell: a.item } : {}))(assemblyAt(kb, x.id)) })) : [];
   return EXAMPLES.filter((x) => existsSync(join(schematicDir(x), `${x.schematic}.kicad_sch`))).map((x) => {
-    const cell = cellOf(kb, x.id, asker)?.cell;
+    const cell = cellOf(kb, x.id)?.cell;
     return { id: x.id, title: x.title, text: x.text, from: `fixture/${x.schematic}`, ...(cell ? { cell } : {}) };
   }).concat(assemblies);
 }
@@ -276,8 +281,6 @@ const partUuid = (p: Project, ref: string) => {
 export interface AddHost {
   kb: string | undefined;
   actor: HumanActor | AgentActor;
-  /** Where people sign in (Q0074): each has a copy of their own, beside the others'. */
-  asker?: Asker;
   /** Make a cell from a schematic (session.ts createDesign, not opened); its id and views/schematic folder. */
   make(name: string, project: Project, ref: string, build: (e: Engine) => void): Promise<{ designId: string; dir: string }>;
   /** Tell every window of cells made beside it (their folders, relative to the knowledge base). */
@@ -294,17 +297,17 @@ function free(kb: string, id: string, parts: string[]): void {
 }
 
 /** Being added now, by knowledge base and example. */
-const adding = new Map<string, { who: string | undefined; done: Promise<{ designId: string; made: boolean; item?: string }> }>();
+const adding = new Map<string, Promise<{ designId: string; made: boolean; item?: string }>>();
 
 /** Add an example whole; one that is there already is given back as it is, never written over. `another`: when that one is older than Qixi's, today's is added beside it, under a name of its own. One addition of an example at a time: a double click, or two people, make one cell. */
 export async function addExample(id: string, host: AddHost, another = false): Promise<{ designId: string; made: boolean; item?: string }> {
   const key = `${host.kb}\n${id}`;
   for (let now; (now = adding.get(key)); ) {
-    const made = await now.done.catch(() => undefined);
-    if (made && now.who === host.asker?.person) return { ...made, made: false };
+    const r = await now.catch(() => undefined);
+    if (r?.made) return { ...r, made: false }; // two people at the same moment have the one that was made
   }
   const one = addNow(id, host, another);
-  adding.set(key, { who: host.asker?.person, done: one });
+  adding.set(key, one);
   try {
     return await one;
   } finally {
@@ -320,7 +323,7 @@ async function addNow(id: string, host: AddHost, another: boolean): Promise<{ de
   }
   const x = get(id);
   if (!host.kb) throw new Error("This server doesn't keep a knowledge base, so it can't add an example");
-  const have = cellOf(host.kb, id, host.asker), there = have ?? cellOf(host.kb, id);
+  const have = cellOf(host.kb, id);
   if (have && !(another && have.version < (exampleVersion(id) ?? 1))) return { designId: have.cell, made: false };
   const project = await importExample(x);
   const part = partUuid(project, x.program.ref);
@@ -337,8 +340,8 @@ async function addNow(id: string, host: AddHost, another: boolean): Promise<{ de
   const arm = x.arm && (JSON.parse(readFileSync(exampleFile(id, "arm.json"), "utf8")) as { servo: string; joint: string; zero: number; way: 1 | -1 }), servo = arm && partUuid(project, arm.servo);
   if (arm && !servo) throw new Error(`The example's schematic has no ${arm.servo}`);
   const parts = arm ? readdirSync(exampleFile(id, "parts")).sort() : [];
-  const { as, n } = there ? beside(host.kb, id, parts) : { as: id, n: 1 }, named = (s: string) => s.replace(inWords(id), as), title = n > 1 ? `${x.title} ${n}` : x.title;
-  if (arm && !there) free(host.kb, id, parts);
+  const { as, n } = have ? beside(host.kb, id, parts) : { as: id, n: 1 }, named = (s: string) => s.replace(inWords(id), as), title = n > 1 ? `${x.title} ${n}` : x.title;
+  if (arm && !have) free(host.kb, id, parts);
 
   // A full SPICE run runs what the live run runs: the example's own build when it ships one.
   const ownHex = extra.build?.hex && exampleFile(id, "built", basename(extra.build.hex));
