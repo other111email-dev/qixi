@@ -67,3 +67,6 @@ export interface ChatModel {
   /** Continue the conversation with this id on the next message. */
   resume?(id: string): void;
 }
+
+/** Refused before it was sent, as too long to keep (the server's AIs): the message leaves the conversation again, or refused ones would fill the memory. */
+export const takenBack = (e: unknown): boolean => (e as { unsent?: unknown } | undefined)?.unsent === true;

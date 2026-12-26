@@ -23,9 +23,10 @@ import { homedir } from "node:os";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { type FileMap, isV24SchematicFile } from "@zhinu/core";
 import { cellOfDesignDir, cellPaths, combinedKnowledgeText, designFilePlace, designKeyOfCellPath, jsonlSpecFor, readKnowledgeFile, mergeJsonl, readJsonl, writeJsonl, DEFAULT_KB_NAME, KB_CONFIG_PATH, KB_LOCAL_CELLS, newKbFiles, readCellReadme, cellReadmeText, CELL_README_SCHEMA_VERSION } from "@zhinu/kb";
-import { expandHome, relKey, designMeta, fileStamp, findItemDir, hasDesignFile, isZhinuDesignDir, itemDirMap, itemNames, knowledgeDirTexts, libraryFolderTaken, newItemPath, writeKnowledgeDir } from "@zhinu/kb-host";
+import { expandHome, isInside, relKey, designMeta, fileStamp, findItemDir, hasDesignFile, isZhinuDesignDir, itemDirMap, itemNames, knowledgeDirTexts, libraryFolderTaken, newItemPath, writeKnowledgeDir } from "@zhinu/kb-host";
 import { boardsHome, dropTrashedBoardProv, readBoards, splitBoards, writeBoards } from "./cell-whiteboards.ts";
 import { readCellInkFiles, splitInk, writeCellInkFiles } from "./cell-ink-files.ts";
+import { holdCameIn, keepYeses } from "./came-in.ts";
 import { projectLayoutFromHeader, projectLayoutToHeader } from "./layout-store.ts";
 
 /** Where the workspace was before D0040 (hidden). */
@@ -258,11 +259,11 @@ export function knowledgeDir(dir: string): string | undefined {
 /** A design file's place on disk: `knowledge/x` and `sim/x` go to the item's knowledge folder in the new layout. */
 export function placeOf(dir: string, rel: string): string {
   // Qixi Q0008: each key's view (schematic, its knowledge, spice) by the e11 table.
-  if (isViewDir(dir)) return join(itemDir(dir), designFilePlace(rel));
-  const k = knowledgeDir(dir);
-  if (k && rel.startsWith("knowledge/")) return join(k, rel.slice("knowledge/".length));
-  if (k && rel.startsWith("sim/")) return join(k, rel);
-  return join(dir, rel);
+  const k = isViewDir(dir) ? undefined : knowledgeDir(dir);
+  const [top, place] = isViewDir(dir) ? [itemDir(dir), designFilePlace(rel)] : k && rel.startsWith("knowledge/") ? [k, rel.slice("knowledge/".length)] : k && rel.startsWith("sim/") ? [k, rel] : [dir, rel];
+  // Some keys are made from what a cell's files say (a debug tree's id): whatever they say, a cell writes in its own folder.
+  if (!isInside(join(top, place), top, { orSame: true })) throw new Error(`Not allowed: ${rel.slice(0, 200)} is outside the cell's folder`);
+  return join(top, place);
 }
 
 /** The folder of one of the person's own designs ("my/<name>"). */
@@ -521,9 +522,13 @@ export function designDir(workspace: string, id: string, ws?: WorkspaceDesign[])
  * moved only folders with a project.json), and reusing it saved the copy at
  * the workspace's top level (D0167).
  */
-function findSourceFolder(workspace: string, id: string): string | undefined {
-  if (!existsSync(workspace)) return undefined;
-  const candidates = [
+const findSourceFolder = (workspace: string, id: string): string | undefined => sourceFolders(workspace, id).get(id);
+
+/** Every such copy's folder by its cell's id, in one look (`until`: stop at this one; `cells`: only these cells' folders, from a caller that has just listed them). */
+export function sourceFolders(workspace: string, until?: string, cells?: readonly string[]): Map<string, string> {
+  const out = new Map<string, string>();
+  if (!existsSync(workspace)) return out;
+  const candidates = cells ? cells.flatMap((d) => [join(d, DESIGN_VIEW_DIR), join(d, "hardware")]) : [
     ...(isKb(workspace) ? [] : readdirSync(workspace).map((f) => join(workspace, f))),
     ...(existsSync(join(workspace, "products")) ? readdirSync(join(workspace, "products")).map((f) => join(workspace, "products", f, "hardware")) : []),
     // Each item's folder from one pass (itemDirMap), in itemNames' order as before: findItemDir per name scanned every
@@ -543,28 +548,27 @@ function findSourceFolder(workspace: string, id: string): string | undefined {
   const was = sourceCache.get(key);
   const now = new Map<string, { sig: string; id: string | undefined }>();
   const local = fileSig(join(workspace, KB_LOCAL_CELLS));
-  let found: string | undefined;
   for (const dir of candidates) {
     const sig = [local, fileSig(join(dir, "source.json")), fileSig(join(itemDir(dir), "README.md"))].join("|");
     const kept = was?.get(dir);
     const e = kept && kept.sig === sig ? kept : { sig, id: readSourceInfo(dir, workspace)?.id };
     now.set(dir, e);
-    if (e.id === id) {
-      found = dir;
-      break;
-    }
+    if (e.id !== undefined && !out.has(e.id)) out.set(e.id, dir);
+    if (until !== undefined && e.id === until) break;
   }
   // Entries past the one found are kept as they were (not looked at this time).
-  if (found && was) for (const [d, e] of was) if (!now.has(d) && candidates.includes(d)) now.set(d, e);
+  if (until !== undefined && out.has(until) && was) for (const [d, e] of was) if (!now.has(d) && candidates.includes(d)) now.set(d, e);
+  // Not looked at: kept as they were, until the next look at all of them.
+  if (cells && was) for (const [d, e] of was) if (!now.has(d)) now.set(d, e);
   sourceCache.set(key, now);
-  return found;
+  return out;
 }
 const sourceCache = new Map<string, Map<string, { sig: string; id: string | undefined }>>();
 /** The candidate folders kept for a knowledge base (tests; bound check). */
 export const sourceCacheSize = (workspace: string) => sourceCache.get(resolve(workspace))?.size ?? 0;
 
 /** A new folder for a design copied from KiCad, named after it (unique), with source.json. */
-export function makeSourceFolder(workspace: string, id: string, name: string, from: string): string {
+export function makeSourceFolder(workspace: string, id: string, name: string, from: string, made: { by?: string; onBehalfOf?: string } = {}): string {
   const base = name.replace(/[/\\:*?"<>|]+/g, "_").trim() || "design";
   let folder = base;
   for (let i = 2; nameTaken(workspace, folder); i++) folder = `${base} (${i})`;
@@ -575,7 +579,7 @@ export function makeSourceFolder(workspace: string, id: string, name: string, fr
     return dir;
   }
   // Qixi Q0005, Q0008: the cell's README says what it was imported from (an id); this machine's path is local.
-  const cell = join(workspace, newItemPath(workspace, folder, { title: name }));
+  const cell = join(workspace, newItemPath(workspace, folder, { title: name, ...made }));
   const dir = join(cell, DESIGN_VIEW_DIR);
   mkdirSync(dir, { recursive: true });
   writeCellMeta(cell, { id: basename(cell), title: name, importedFrom: { id } });
@@ -673,6 +677,7 @@ export function readProjectDir(dir: string | undefined, opts: { remember?: boole
       // A trashed board's `prov` line goes (batch 36 f2; idempotent: written only when a line goes).
       dropTrashedBoardProv(dir, boards, files);
     }
+    holdCameIn(cell, files);
     return files;
   }
   const walk = (base: string, rel: string, key: (r: string) => string, top: RegExp) => {
@@ -696,6 +701,7 @@ export function readProjectDir(dir: string | undefined, opts: { remember?: boole
   walk(dir, "", (r) => r, k ? (boards ? /^(sheets|history|sketches|sims|kicad|ink)$/ : /^(sheets|history|sketches|whiteboards|sims|kicad|ink)$/) : /^(sheets|knowledge|history|sketches|whiteboards|sim|sims|kicad|ink)$/);
   if (k && existsSync(k)) walk(k, "", (r) => (r.startsWith("sim/") ? r : `knowledge/${r}`), /^.*$/);
   if (boards) Object.assign(files, readBoards(dir, boards), readCellInkFiles(boards));
+  holdCameIn(itemDir(dir), files);
   return files;
 }
 
@@ -766,6 +772,8 @@ export function writeProjectDir(dir: string, all: FileMap, opts: { by?: string }
     before = beforeRest;
   }
   backupBeforeV27(dir, before, files);
+  // First: stopped after it, a text a person here just approved is asked about at worst once more, never run unasked.
+  keepYeses(itemDir(dir), files);
   for (const [rel, given] of Object.entries(files)) {
     const path = placeOf(dir, rel);
     // The cell's knowledge: merged with another writer's nodes (Q0037); read fresh, `before` may be the old place. On

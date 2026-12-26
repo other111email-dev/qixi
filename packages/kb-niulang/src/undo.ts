@@ -528,10 +528,18 @@ export const TRACKED: Method[] = [
   "pad", "feature.add", "feature.edit", "feature.rename", "feature.suppress", "feature.delete", "feature.move", "body.rollback", "feature.decide", "draw.keep", "sketch.edit", "body.import", "body.exact", "direct", "ref.name", "ref.rename",
   // Niulang D0117: assemblies, mates, Keep this angle, intent notes, kept measurements, clash settings.
   "assembly.create", "assembly.add", "assembly.remove", "assembly.supplied", "assembly.mirror", "drive", "mate.add", "mate.edit", "mate.decide", "mate.remove", "route.set", "route.remove", "route.decide", "interface.add", "intent.add", "measure", "measurements.clear", "clash.settings", "explode",
+  // Niulang 0260: an assembly's walkthroughs.
+  "walkthrough.set",
   // Niulang D0227: colours.
   "colour.set",
   // Niulang 0246: tolerances.
   "tolerance.set",
+  // Niulang 0251: what holds and loads a part in its strength simulation.
+  "strength.set",
+  // Niulang 0258: how an assembly moves.
+  "motion.set",
+  // Niulang 0261: how its natural frequencies are worked out, and what heats and cools it.
+  "vibration.set", "heat.set",
 ];
 
 /** Titles of the features a command changed, from its answer. */
@@ -598,8 +606,13 @@ export function changeLabel(method: Method, p: Record<string, unknown>, r: unkno
     case "intent.add": return `noted ${p.kind === "decision" ? "a decision" : "an intent"}: ${of(p.text)}`;
     case "measure": return `kept a measurement on ${of(p.item)}${(r as { text?: string } | undefined)?.text ? ` (${(r as { text: string }).text})` : ""}`;
     case "measurements.clear": return `cleared ${p.id ? "a measurement" : "the measurements"} on ${of(p.item)}`;
+    case "motion.set": return `changed the motion of ${of(p.item)}`;
+    case "vibration.set": return `changed the natural frequencies' setup of ${of(p.item)}`;
+    case "heat.set": return `changed what heats and cools ${of(p.item)}`;
+    case "strength.set": return `changed the strength simulation of ${of(p.item)}`;
     case "clash.settings": return `set the clash tolerance of ${of(p.assembly)} to ${String(p.tolerance)} mm`;
     case "explode": return p.remove ? `removed an exploded view of ${of(p.assembly)}` : `changed the exploded view of ${of(p.assembly)}`;
+    case "walkthrough.set": return `${p.remove ? "removed" : "changed"} ${of((r as { walkthrough?: { walkthrough?: { title?: string } } } | undefined)?.walkthrough?.walkthrough?.title) || "a walkthrough"} of ${of(p.item)}`;
     default: return method;
   }
 }

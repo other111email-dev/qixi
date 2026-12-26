@@ -9,7 +9,7 @@ import { cellRows } from "./cell-rows.ts";
 import { darkTheme, lightTheme, type Theme } from "@zhinu/render";
 import { createContext, type ReactNode, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { signalOutcome } from "@qixi/workbench/companion";
-import { type FileEntry, KB_ROOT_NAME, kbRootDetail } from "@qixi/workbench";
+import { type FileEntry, KB_ROOT_NAME, kbRootDetail, savingPrefs, useWalkthroughKeys } from "@qixi/workbench";
 import { cellLoaded, type DesignSource, useDesignSource } from "./live.ts";
 import { countPageMade } from "./cell-loaded.ts";
 import { type OverlayColors, overlayColors } from "./overlays.ts";
@@ -43,7 +43,7 @@ export const GROUPS = [
 /** How the Add a cell form opens (batch 26 d9, D0471): Find a cell's Create "<typed>"… fills the name. */
 export interface NewCellAsk {
   name?: string;
-  way?: "new" | "import" | "kicad";
+  way?: "new" | "import" | "kicad" | "example";
   /**
    * Open the new cell in the window in front: asked from a window's own cell pill, which switches that window (D0488).
    * From the Workspace (its Find a cell…, its Add a cell… link) the cell only joins the Workspace (batch 30 e6, D0500).
@@ -210,7 +210,11 @@ export function ZhinuProvider({ children, openFile }: { children: ReactNode; ope
   const { choice, setChoice, dark } = useTheme();
   const src = useDesignSource(new URLSearchParams(location.search).get("design") ?? "");
   const { project, sources } = src;
-  const [playing, setPlaying] = useState<{ id: string; step: number }>();
+  // With the cell it is of: a guide and Make it real have the same id in every cell, and another cell's card isn't this one's.
+  const [played, setPlayed] = useState<{ id: string; step: number; cell?: string }>();
+  const cellNow = src.designId;
+  const setPlaying = useCallback((p: { id: string; step: number; cell?: string } | undefined) => setPlayed(p && { ...p, cell: p.cell ?? cellNow }), [cellNow]);
+  const playing = played?.cell === cellNow ? played : undefined;
   const [bulk, setBulk] = useState<{ minimise: boolean; key: number }>();
   const [helpOpen, setHelpOpen] = useState(false);
   // Live: the open design's real folders (D0040), re-listed when Zhinü saves or exports.
@@ -273,6 +277,8 @@ export function ZhinuProvider({ children, openFile }: { children: ReactNode; ope
   // The explorer's roots (D0139): the person's own list, else the workspace's shared one, else the default.
   // Folders opened before D0139 were kept in this browser ("zhinu-folders"): they stay as folder roots until the person edits the list.
   const [rootsState, setRootsState] = useState<ExplorerRootsState>();
+  // An answer read before a change was saved must not come after it and take the change off the screen (batch 46).
+  const rootsRead = useRef(0);
   const [legacyFolders, setLegacyFolders] = useState<string[]>(() => {
     try {
       return JSON.parse(localStorage.getItem("zhinu-folders") ?? "[]") as string[];
@@ -284,7 +290,10 @@ export function ZhinuProvider({ children, openFile }: { children: ReactNode; ope
     const c = src.client;
     if (!c) return setRootsState(undefined);
     let live = true;
-    const load = () => void c.call("explorer.roots.get", {}).then((r) => live && setRootsState(r), () => live && setRootsState(undefined));
+    const load = () => {
+      const n = ++rootsRead.current, newest = () => live && n === rootsRead.current;
+      void c.call("explorer.roots.get", {}).then((r) => newest() && setRootsState(r), () => newest() && setRootsState(undefined));
+    };
     load();
     const off = c.on("files", load);
     return () => {
@@ -302,6 +311,7 @@ export function ZhinuProvider({ children, openFile }: { children: ReactNode; ope
     const c = src.client;
     if (!c) return;
     void c.call("explorer.roots.set", { roots: next }).then((r) => {
+      rootsRead.current++;
       setRootsState(r);
       // The browser's old list is in the person's own list now.
       setLegacyFolders([]);
@@ -316,6 +326,7 @@ export function ZhinuProvider({ children, openFile }: { children: ReactNode; ope
     const c = src.client;
     if (!c) return;
     void c.call("explorer.roots.setShared", { roots: eff.roots }).then(() => c.call("explorer.roots.set", { roots: null })).then((r) => {
+      rootsRead.current++;
       setRootsState(r);
       setLegacyFolders([]);
       toast("These roots are now the knowledge base's: everyone without their own list sees them (_kb/explorer.json).");
@@ -325,6 +336,7 @@ export function ZhinuProvider({ children, openFile }: { children: ReactNode; ope
     const c = src.client;
     if (!c) return;
     void c.call("explorer.roots.set", { roots: null }).then((r) => {
+      rootsRead.current++;
       setRootsState(r);
       setLegacyFolders([]);
       try {
@@ -458,21 +470,13 @@ export function ZhinuProvider({ children, openFile }: { children: ReactNode; ope
   useEffect(() => {
     const c = src.client;
     if (!c) return;
-    return c.on("play", ({ walkthrough, step }) => {
-      if (document.visibilityState === "visible") setPlaying({ id: walkthrough, step });
+    return c.on("play", ({ walkthrough, step, item, cell }) => {
+      if (item) return; // an assembly's, for a Niulang window (Niulang 0260)
+      if (document.visibilityState === "visible") setPlaying({ id: walkthrough, step, ...(cell ? { cell } : {}) });
       else toast("An agent made a walkthrough for you: /play in the chat (or right-click the schematic) to watch it.");
     });
-  }, [src.client]);
-  // Esc stops a walkthrough (D0193), wherever the focus is: often still in the chat box it was asked for in.
-  // Captured first: the schematic's own Esc (clear the selection) would otherwise take the key.
-  useEffect(() => {
-    if (!playing) return;
-    const key = (e: KeyboardEvent) => {
-      if (e.key === "Escape") setPlaying(undefined);
-    };
-    window.addEventListener("keydown", key, true);
-    return () => window.removeEventListener("keydown", key, true);
-  }, [!!playing]);
+  }, [src.client, setPlaying]);
+  useWalkthroughKeys(!!playing, { stop: () => setPlaying(undefined) }); // Esc stops it (D0193)
   const setPrefs = useCallback(
     (patch: Prefs) => {
       // The dock layout is a patch per cell (D0520): merged here as the server merges it, so the other cells' stay.
@@ -483,7 +487,7 @@ export function ZhinuProvider({ children, openFile }: { children: ReactNode; ope
       } catch {
         /* private mode */
       }
-      void src.client?.call("prefs.set", { prefs: patch }).catch(() => undefined);
+      void savingPrefs(patch, src.client?.call("prefs.set", { prefs: patch }));
     },
     [prefs, src.client],
   );

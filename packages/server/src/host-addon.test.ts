@@ -170,6 +170,33 @@ describe("the knowledge base with no design open (D0226)", () => {
     expect(kb.index.findings.filter((f) => f.severity === "error")).toEqual([]);
   });
 
+  it("ink written to one place at the same time is all kept: strokes, a mark rewritten, one removed (batch 46 item 1)", async () => {
+    // On a cell, as a 3D view's ink is: the cell is looked up between reading the file and writing it.
+    mkdirSync(join(ws, "projects", "box", "box"), { recursive: true });
+    writeFileSync(join(ws, "projects", "box", "box", "item.json"), JSON.stringify({ id: "box-item", kind: "item", title: "Box" }));
+    const space = { type: "view", item: "box-item", camera: { position: [0, 0, 100], target: [0, 0, 0], up: [0, 1, 0], fov: 50 }, size: [800, 600] };
+    const key = inkSpaceKey(space as unknown as InkSpace);
+    const st = (id: string, x = 0) => ({ id, points: [{ x, y: 0 }, { x: x + 10, y: 0 }], width: 3, color: "red", tool: "pen" as const });
+    const b = await join_(session(), ben);
+    const put = (id: string) => b.call("kb.ink.put", { space: key, ink: { space, strokes: [st(id)] } });
+    const first = await put("s0");
+    await Promise.all(["s1", "s2", "s3", "s4"].map(put));
+    const ids = async () => (await b.call("kb.ink.get", { space: key })).ink.flatMap((m) => m.strokes.map((x) => x.id)).sort();
+    expect(await ids()).toEqual(["s0", "s1", "s2", "s3", "s4"]);
+    const [, , r] = await Promise.all([
+      b.call("kb.ink.put", { space: key, ink: { space, strokes: [st("s0", 50)] }, replaces: first.id }),
+      put("s5"),
+      b.call("kb.ink.get", { space: key }).then((g) => b.call("kb.ink.remove", { space: key, ids: [g.ink.find((m) => m.strokes[0]!.id === "s1")!.id] })),
+    ]);
+    expect(r).toEqual({ removed: 1 });
+    expect(await ids()).toEqual(["s0", "s2", "s3", "s4", "s5"]);
+    expect((await b.call("kb.ink.get", { space: key })).ink.find((m) => m.id === first.id)!.strokes[0]!.points[0]!.x).toBe(50);
+    // One refused write doesn't hold up the next.
+    await expect(b.call("kb.ink.put", { space: key, ink: { space, strokes: [st("x")] }, replaces: "gone" })).rejects.toThrow(/No ink gone/);
+    await put("s6");
+    expect(await ids()).toContain("s6");
+  });
+
   it("files a space's ink with the item it's about", async () => {
     mkdirSync(join(ws, "projects", "box", "box"), { recursive: true });
     writeFileSync(join(ws, "projects", "box", "box", "item.json"), JSON.stringify({ id: "box-item", kind: "item", title: "Box" }));

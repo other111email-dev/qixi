@@ -5,8 +5,9 @@
  * errors. Every change goes through the session's command API and carries
  * the agent's identity (D0004, D0016, D0024).
  */
-import { applyRow, applyTransform, symbolTransform, COMPANION_DEFAULTS, resolveKnowledge, DesignDecision, contextPrompt, sessionMapText, jobLine, bomRows, refRanges, reviewQueue, runErc, ercAnchor, checkReadability, readabilityText, sheetInstances, contentBox, findFreeSpot, inside, libSymbolBox, paperBox, ACTIONS_OF, APP_NAMES, DEFAULTS_OF, defaultsPatch, KEYMAP_APPS, keymapOf, overridesOf, rebindApp, showCombo, type Anchor, type LibSymbol, pinLocation, pinPoints, type Point, type SheetDoc, enrichedNetlist, Equation, Expected, type Fact, FactKind, type FactTarget, groupsOf, isGroupStale, isStale, type KnowledgeGroup, type Member, memberText, type Methods, OverlayKind, type Project, busMembers, isBusName, splitPinRef, GENERIC_LIBRARY, genericLibrary, isGroundRail, librariesOf, placeCell, powerSpot, dropStub, placingPoints, movingPoints, stubSpot, stubFixAll, onSegment, junctionNeeded, railPointsDown, styleFor, type SymbolStyle, KICAD_LIBRARY, KICAD_LIBRARY_TITLE, kicadLibrariesHowTo, partLeftovers, leftoversText, kbRootOf , renameNote, cellFolderName, projectOfCell, type ProjectInfo, renameOldArgs, resolveToolName, unnamedNetLabel, unnamedSignalNets, computeNetlist, netSignal, resolveSignal, settleVerification } from "@zhinu/core";
+import { applyRow, applyTransform, symbolTransform, COMPANION_DEFAULTS, resolveKnowledge, DesignDecision, contextPrompt, sessionMapText, jobLine, bomRows, refRanges, reviewQueue, runErc, ercAnchor, checkReadability, readabilityText, sheetInstances, GUIDE_ID, REAL_ID, GUIDES, findWalkthroughs, contentBox, findFreeSpot, inside, libSymbolBox, paperBox, ACTIONS_OF, APP_NAMES, DEFAULTS_OF, defaultsPatch, KEYMAP_APPS, keymapOf, overridesOf, rebindApp, showCombo, type Anchor, type LibSymbol, pinLocation, pinPoints, type Point, type SheetDoc, enrichedNetlist, Equation, Expected, type Fact, FactKind, type FactTarget, groupsOf, isGroupStale, isStale, type KnowledgeGroup, type Member, memberText, type Methods, OverlayKind, type Project, busMembers, isBusName, splitPinRef, GENERIC_LIBRARY, genericLibrary, isGroundRail, librariesOf, placeCell, powerSpot, dropStub, placingPoints, movingPoints, stubSpot, stubFixAll, onSegment, junctionNeeded, railPointsDown, styleFor, type SymbolStyle, KICAD_LIBRARY, KICAD_LIBRARY_TITLE, kicadLibrariesHowTo, partLeftovers, leftoversText, kbRootOf , renameNote, cellFolderName, projectForNew, projectOfCell, type ProjectInfo, renameOldArgs, resolveToolName, unnamedNetLabel, unnamedSignalNets, computeNetlist, netSignal, resolveSignal, settleVerification } from "@zhinu/core";
 import { BOARD_DELETE_TOOLS, DELETE_TOOLS } from "./delete-tools.ts";
+import { PROJECT_COPY_TOOLS } from "./project-copy-tools.ts";
 import { z } from "zod";
 import { clearReport, countWords } from "./overlay-report.ts";
 import { PROBE_TOOLS } from "./probe-tools.ts";
@@ -20,6 +21,7 @@ import { LAYOUT_TOOLS } from "./layout-tools.ts";
 import { DRC_TOOLS } from "./drc-tools.ts";
 import { POUR_TOOLS } from "./pour-tools.ts";
 import { LAYOUT_MEASURE_TOOLS } from "./layout-measure-tools.ts";
+import { PARASITICS_TOOLS } from "./parasitics-tools.ts";
 import { LAYOUT_FAB_TOOLS } from "./layout-fab-tools.ts";
 import { TECHNOLOGY_TOOLS } from "./technology-tools.ts";
 import { ROUTE_TOOLS } from "./route-tools.ts";
@@ -41,6 +43,8 @@ import { LIBRARY_CELL_TOOLS } from "./library-cell-tools.ts";
 import { MASK_TOOLS } from "./mask-tools.ts";
 import { FOOTPRINT_TOOLS } from "./footprint-tools.ts";
 import { SIM_TOOLS } from "./sim-tools.ts";
+import { ARM_TOOLS } from "./arm-tools.ts";
+import { CODE_TOOLS } from "./code-tools.ts";
 import { SIM_SETUP_TOOLS } from "./sim-setup-tools.ts";
 import { DATASHEET_TOOLS } from "./datasheet-tools.ts";
 import { MODEL_RECORD_TOOLS } from "./model-record-tools.ts";
@@ -49,6 +53,7 @@ import { ANSWER_TOOLS } from "./answer-tools.ts";
 import { PLOT_TOOLS } from "./plot-tools.ts";
 import { COMPUTE_TOOLS } from "./compute-tools.ts";
 import { FEATURE_TOOLS } from "./feature-tools.ts";
+import { SERVER_TOOLS } from "./server-tools.ts";
 import { SETTINGS_TOOLS } from "./settings-tools.ts";
 import { HISTORY_TOOLS } from "./history-tools.ts";
 import { IMAGE_TOOLS } from "./image-tools.ts";
@@ -69,6 +74,11 @@ export interface ToolContext {
   project(): Promise<Project | undefined>;
   /** Re-read state after opening a cell. */
   reload?(): Promise<void>;
+  /**
+   * False: a tool starts no program of the computer it runs on by itself (the chat of somebody a server let in, whose
+   * agent runs inside the server). What the session runs for them goes through `call`, with its checks and limits.
+   */
+  programs?: boolean;
 }
 
 /** A picture a tool shows the model (D0308): models that can see get it; the text always says it in words too. */
@@ -644,7 +654,7 @@ export const TOOLS: ToolDef[] = [
       // the answer says so plainly, so an agent that meant a new project notices (batch 32 review, Y finding 1).
       const bySlug = asked && !exact ? before.find((p) => p.folder === cellFolderName(asked))?.folder : undefined;
       const existing = exact ?? bySlug;
-      const openProject = asked ? undefined : projectOfCell(st?.designId, before);
+      const openProject = asked ? undefined : projectForNew(st?.designId, before);
       const target = existing ?? asked ?? openProject;
       const r = await ctx.call("cell.create", { name, ...(target ? { project: target } : {}) });
       await ctx.reload?.();
@@ -657,7 +667,7 @@ export const TOOLS: ToolDef[] = [
           ? ` in project ${inProject}${title && title !== inProject ? ` (${title})` : ""}${openProject ? ", the open cell's project" : ""}${bySlug ? `. "${asked}" names the existing project ${bySlug}, so the cell joined it; for a separate project, give a name that differs` : ""}`
           : asked
             ? ` in a new project ${inProject}; give project "${inProject}" to the next cells of this task`
-            : ` in a new project ${inProject} of its own (no cell was open in a project). For more cells of this task, give project "${inProject}"`;
+            : ` in a new project ${inProject} of its own (no cell of theirs was open in a project). For more cells of this task, give project "${inProject}"`;
       return `Created and opened "${name}" (${r.designId})${where}. It's empty: place parts with place_part / place_array.`;
     },
   ),
@@ -1106,7 +1116,7 @@ export const TOOLS: ToolDef[] = [
 
   tool(
     "play_walkthrough",
-    "Start one of the cell's walkthroughs in the person's window (the one they asked in), e.g. when they ask to see a tour again. Only their window shows it; Esc or × stops it.",
+    "Start one of the cell's walkthroughs in the person's window (the one they asked in), e.g. when they ask to see a tour again. An example that came with Qixi (Blink, Knob servo, Knob arm) also has a guided first project for beginners: walkthrough \"guide\". Only their window shows it; Esc or × stops it.",
     {
       walkthrough: z.string().describe("Its title, or the id create_walkthrough gave"),
       step: z.number().int().min(1).default(1).describe("Step to start at (1 = the first)"),
@@ -1114,11 +1124,39 @@ export const TOOLS: ToolDef[] = [
     async ({ walkthrough, step }, ctx) => {
       const project = await design(ctx);
       const walks = Object.values(project.walkthroughs);
-      const q = walkthrough.trim().toLowerCase();
-      const w = walks.find((x) => x.uuid.startsWith(q)) ?? walks.find((x) => x.title.toLowerCase() === q) ?? walks.find((x) => x.title.toLowerCase().includes(q));
+      const fits = findWalkthroughs(walks, (x) => x.uuid, walkthrough), w = fits[0];
+      // An example's own guide (D0540): not kept in the cell, so by its title, or "guide", when nothing of the cell's fits.
+      const guide = w ? undefined : GUIDES[(await ctx.call("examples.of", {}).catch(() => ({ example: undefined }))).example ?? ""];
+      if (guide && (/\b(guide|guided|first project|steps)\b/i.test(walkthrough) || findWalkthroughs([guide], () => GUIDE_ID, walkthrough).length)) return `"${guide.title}": ${await playIn(ctx, GUIDE_ID, Math.min(step, guide.steps.length) - 1)} Its steps go on by themselves as the person does them; the person does them, not you.`;
+      if (fits.length > 1) return `Several walkthroughs fit "${walkthrough}": ${fits.map((x) => `"${x.title}" (${x.uuid})`).join(", ")}. Say which, by its id.`;
       if (!w) return walks.length ? `No walkthrough "${walkthrough}". There are: ${walks.map((x) => `"${x.title}"`).join(", ")}.` : "This cell has no walkthroughs yet; make one with create_walkthrough.";
       const card = await ctx.call("steps.get", { walkthrough: w.uuid }).then((g) => ` ${stepCardTag(g.cell, w.uuid)}`, () => "");
       return `"${w.title}": ${await playIn(ctx, w.uuid, Math.min(step, w.steps.length) - 1)}${card}`;
+    },
+  ),
+
+  tool(
+    "first_project",
+    "Start a beginner's first project with an Arduino, when they ask for one (\"help me make my first project\") or don't know where to begin: adds an example that came with Qixi and shows its guided steps in their window. blink: a light that blinks, the place to start; knob-servo: a knob turns a servo; knob-arm: a knob moves an arm. The person does the steps, not you; answer their questions as they go. Nothing is bought or downloaded.",
+    { example: z.enum(["blink", "knob-servo", "knob-arm"]).default("blink"), another: z.boolean().default(false).describe("The person has an older copy and wants today's beside it. The old one stays as it is.") },
+    async ({ example, another }, ctx) => {
+      const { designId, made } = await ctx.call("examples.add", { id: example, ...(another ? { another } : {}) });
+      await ctx.call("cell.open", { id: designId });
+      await ctx.reload?.();
+      const old = made ? undefined : (await ctx.call("examples.newer", {}).catch(() => ({ newer: undefined }))).newer;
+      return `${made ? "Added" : "It was there already:"} ${designId}. "${GUIDES[example]?.title ?? example}": ${await playIn(ctx, GUIDE_ID, 0)} Its steps go on by themselves as the person does them.${old ? ` ${old.text} Tell the person; if they want today's, call this again with another: true.` : ""}`;
+    },
+  ),
+
+  tool(
+    "make_it_real",
+    "The way from a breadboard to a real thing for the open cell: breadboard, footprints, board, tracks, check, files for the maker, case. Says which steps are done and which is next, judged from the cell's files now, and shows it as a card in the person's window. Use it when they ask what to do to build this for real, or how far along it is. It changes nothing; do a step with the tool for that step, or let the person do it in the window its button opens.",
+    { show: z.boolean().default(true).describe("Show the card in the person's window (default). false: only tell you") },
+    async ({ show }, ctx) => {
+      await design(ctx);
+      const { steps, text } = await ctx.call("real.get", {});
+      const next = steps.findIndex((s) => s.state === "next");
+      return `${text}${show ? `\n${await playIn(ctx, REAL_ID, next < 0 ? steps.length - 1 : next)}` : ""}`;
     },
   ),
 
@@ -2190,6 +2228,8 @@ export const TOOLS: ToolDef[] = [
   ...AGENT_SKETCH_TOOLS,
   // Deleting (D0327, D0330): schematic objects, a whole sheet, files to the trash.
   ...DELETE_TOOLS,
+  // A project to and from another Qixi, as one file (Q0063).
+  ...PROJECT_COPY_TOOLS,
 
   ...SKETCH_TOOLS,
 
@@ -2199,6 +2239,7 @@ export const TOOLS: ToolDef[] = [
   ...inModule("layout", DRC_TOOLS),
   ...inModule("layout", POUR_TOOLS),
   ...inModule("layout", LAYOUT_MEASURE_TOOLS),
+  ...inModule("parasitics", PARASITICS_TOOLS),
   ...inModule("layout", LAYOUT_FAB_TOOLS),
   // Technology files (D0410–D0413): fab and PDK rules as data, kept current.
   ...inModule("layout", TECHNOLOGY_TOOLS),
@@ -2229,6 +2270,8 @@ export const TOOLS: ToolDef[] = [
   // libraries are the core chooser's; the board they read is the attached one, or the layout add-on's own when on).
   ...FOOTPRINT_TOOLS,
   ...SIM_TOOLS,
+  ...CODE_TOOLS,
+  ...ARM_TOOLS,
   ...SIM_SETUP_TOOLS, // Qixi Q0016 (batch 31 M): the simulation view's setup, runs, testbenches
   ...DATASHEET_TOOLS,
   ...MODEL_RECORD_TOOLS,
@@ -2238,6 +2281,7 @@ export const TOOLS: ToolDef[] = [
   // Computed traces in Python (D0503): maths on saved results, plotted with its formula.
   ...COMPUTE_TOOLS,
   ...FEATURE_TOOLS,
+  ...SERVER_TOOLS,
   ...HISTORY_TOOLS,
 ].map((t) => {
   // Single tools of add-ons whose list is otherwise core (D0127).

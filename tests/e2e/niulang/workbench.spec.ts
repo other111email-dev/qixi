@@ -83,7 +83,7 @@ test("Niulang chat: /fit with no model, then a scripted model answers fit and P5
   try {
     await chat.locator(".chat-model").click();
     const form = page.getByRole("form", { name: "Model settings" });
-    await form.getByPlaceholder("e.g. qwen3-coder:30b").fill("scripted");
+    await form.getByPlaceholder("e.g. qwen3:8b").fill("scripted");
     await form.getByPlaceholder("http://localhost:11434/v1").fill(model.url);
     await form.getByRole("button", { name: "Save" }).click();
     await expect(chat.locator(".chat-model")).toHaveText("scripted"); // the model sits under the box (D0444)
@@ -237,7 +237,7 @@ test("Niulang talk while drawing: releasing the talk key sends the words, the ch
     const chat = page.locator(".nl-chat");
     await chat.locator(".chat-model").click();
     const form = page.getByRole("form", { name: "Model settings" });
-    await form.getByPlaceholder("e.g. qwen3-coder:30b").fill("scripted");
+    await form.getByPlaceholder("e.g. qwen3:8b").fill("scripted");
     await form.getByPlaceholder("http://localhost:11434/v1").fill(url);
     await form.getByRole("button", { name: "Save" }).click();
     await expect(chat.locator(".chat-model")).toHaveText("scripted"); // the model sits under the box (D0444)

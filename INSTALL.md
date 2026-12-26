@@ -106,7 +106,57 @@ With KiCad 9 installed, Qixi uses that KiCad's libraries instead of its own copy
 
 KiCad's libraries are under CC-BY-SA 4.0 with an exception for designs: your designs that use them stay yours, under any terms. Only passing on the libraries themselves, as a collection, has to keep their licence.
 
-### 2.10 Troubleshooting
+### 2.10 Verilog in a simulation (optional)
+
+A part's model can be a Verilog file, run together with the circuit. That needs two things Qixi doesn't carry, because of their licence (GPL): **Icarus Verilog** 12 or newer with its `libvvp` library, and ngspice's small **link** to it (`ivlng`). Most packaged versions of Icarus leave `libvvp` out, so build it as below. Everything else in Qixi works without them.
+
+**The easy way:** ask your AI agent: *"Set up Verilog for Qixi, following section 2.10 of INSTALL.md."*
+
+**Linux.** Tried on 64-bit Ubuntu 22.04 with Icarus 13.0 and the ngspice 47 that Qixi carries; the build took 4 minutes on a laptop.
+
+1. Install the build tools. Debian and Ubuntu:
+
+   ```bash
+   sudo apt install build-essential autoconf gperf flex bison curl
+   ```
+
+   Fedora: `sudo dnf install gcc-c++ make autoconf gperf flex bison curl`
+
+2. Build both in a temporary folder. Nothing here needs `sudo`; it all goes into `~/.local/opt/iverilog`, where Qixi looks.
+
+   ```bash
+   (
+   set -eu
+   P="$HOME/.local/opt/iverilog"
+   cd "$(mktemp -d)"
+   mkdir icarus ngspice
+   curl -fL https://github.com/steveicarus/iverilog/archive/refs/tags/v13_0.tar.gz | tar xz -C icarus --strip-components=1
+   curl -fL https://sourceforge.net/projects/ngspice/files/ng-spice-rework/47/ngspice-47.tar.gz/download | tar xz -C ngspice --strip-components=1
+   (cd icarus && sh autoconf.sh && ./configure --enable-libvvp --prefix="$P" && make -j2 && make install)
+   # ngspice's link: two small files, no need to build all of ngspice
+   mkdir -p include/ngspice "$P/lib/ngspice"
+   : > include/ngspice/config.h
+   for f in "ivlng.so icarus_shim.c" "ivlng.vpi vpi.c"; do
+     set -- $f
+     cc -O2 -fPIC -shared -Iinclude -Ingspice/src/include -o "$P/lib/ngspice/$1" "ngspice/src/xspice/verilog/$2" -ldl -lpthread
+   done
+   echo "Done: $P"
+   )
+   ```
+
+3. Wait a minute, or restart Qixi. Select a digital part, open **Model** on its card and choose a Verilog file. If something is missing, the card says what.
+
+**Windows and macOS:** not tried yet. The same two pieces are needed; tell us how it goes (§7).
+
+**For AI agents setting this up:**
+- Tell the person what will be installed and where before you start. Step 1 needs their password, so let them run it. Step 2 downloads two source archives, from the projects' own pages.
+- The link must come from the same ngspice version Qixi uses. The simulation status shows it (47 for Qixi's own copy); for another version, change `47` in the address.
+- To check, call the MCP tool `set_verilog` with a part's `ref`, a Verilog `text` and `check: true`. It compiles without running anything, and says why if Icarus or the link isn't found.
+- **Running it needs the person.** They read the file and press **Allow it to run** on the part's card; an agent can't do that. Then call `simulate` with one `.tran` analysis.
+- Icarus in another folder: set `ZHINU_IVERILOG` to its install folder, and `ZHINU_IVLNG` to the folder with the two link files, before Qixi starts.
+- To remove it all, delete `~/.local/opt/iverilog`.
+
+### 2.11 Troubleshooting
 
 | Problem | What to do |
 |---|---|
@@ -115,6 +165,7 @@ KiCad's libraries are under CC-BY-SA 4.0 with an exception for designs: your des
 | Upgrade or uninstall fails | Quit Qixi (close all its windows), then try again. Setup puts the old Qixi back if a step fails |
 | Parts search shows no KiCad parts | `KICAD9_SYMBOL_DIR` or `KICAD_SYMBOL_DIR` is set on this computer but names a folder that isn't there: correct or remove it (§8.4). In a source checkout: §8.4. Qixi's own parts still work |
 | A button says an add-on is off | Settings → Add-ons (§2.7) |
+| A part's card says Icarus Verilog, `libvvp` or the link is missing | Optional, only for Verilog models: §2.10 |
 | The AI app doesn't see Qixi | Restart the AI app after connecting it (§5) |
 | Anything else: a blank window, an error, a crash | Screenshot it, note what you did just before, and report it (§7) |
 

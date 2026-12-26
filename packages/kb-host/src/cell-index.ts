@@ -398,7 +398,7 @@ function textFiles(kb: string, rel: string, out: string[] = []): string[] {
  * `main` is cleared when it was this cell (logged). Refuses a library cell, a taken folder or a project of the same
  * cell.
  */
-export function moveCell(kb: string, ref: string, project: string, opts: { by?: string; now?: string; dryRun?: boolean; library?: string; folder?: string; testbench?: boolean } = {}): CellMove {
+export function moveCell(kb: string, ref: string, project: string, opts: { by?: string; onBehalfOf?: string; now?: string; dryRun?: boolean; library?: string; folder?: string; testbench?: boolean } = {}): CellMove {
   const index = cellIndex(kb);
   const cell = findCellByRef(kb, ref, index);
   if (!cell) throw new Error(`No cell "${ref}" in this knowledge base`);
@@ -465,7 +465,7 @@ function addFormerPath(kb: string, dir: string, former: string): void {
   writeNoFollow(p, frontMatterText({ ...fm, [FORMER_PATHS]: next }, r.body));
 }
 
-function moveCellTo(kb: string, cell: CellEntry, to: string, opts: { by?: string; now?: string; dryRun?: boolean; title?: string }): CellMove {
+function moveCellTo(kb: string, cell: CellEntry, to: string, opts: { by?: string; onBehalfOf?: string; now?: string; dryRun?: boolean; title?: string }): CellMove {
   const [, folder] = to.split("/") as [string, string, string];
   const asked = opts.title ?? folder;
   const notes: string[] = [];
@@ -488,7 +488,7 @@ function moveCellTo(kb: string, cell: CellEntry, to: string, opts: { by?: string
   const newProject = join(kb, PROJECTS_DIR, folder);
   if (to.startsWith(`${PROJECTS_DIR}/`) && !isDir(newProject)) {
     mkdirSync(newProject, { recursive: true });
-    const node = projectNode(folder, asked, undefined, opts.by ?? "zhinu", opts.now ?? new Date().toISOString(), `made when ${cell.id} moved here`);
+    const node = projectNode(folder, asked, undefined, opts.by ?? "zhinu", opts.now ?? new Date().toISOString(), `made when ${cell.id} moved here`, opts.onBehalfOf);
     writeFileSync(join(newProject, "README.md"), frontMatterText({ ...node, schemaVersion: 2 }, `# ${node.title}\n`));
     notes.push(`${PROJECTS_DIR}/${folder}: a new project`);
   }

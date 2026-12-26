@@ -189,6 +189,46 @@ describe("cut by a plane, and the overlap: small pieces of large bodies (review)
   }, 60_000);
 });
 
+describe("an open mesh over what can be cut (batch 44 M, Niulang 0253)", () => {
+  it("229 440 triangles, one gone: mended first, then made fewer; anything else says to make it fewer", async () => {
+    const m = mesh(ball(240, 30).slice(1)), mend = { id: "m", cut: false, what: "it", tools: [], act: { do: "mend", hole: 5 } as MeshAct };
+    const next = (a: MeshAct) => editMesh(m, [mend, { id: "n", cut: false, what: "it", tools: [], act: a }]);
+    expect(await lookAtMesh(m, { hole: 5 })).toMatchObject({ closed: true, filled: 1 });
+    const r = await next({ do: "thin", within: 0.05 });
+    expect(r.steps.map((x) => x.error)).toEqual([undefined, undefined]);
+    expect(r.index.length / 3).toBeLessThan(200_000);
+    const no = await next({ do: "half", normal: [0, 0, 1], offset: 0 });
+    expect(no.steps[0]!.error).toBeUndefined();
+    expect(no.steps[1]!.error).toMatch(/229440 triangles; the most that can be cut or joined is 200000\. Make them fewer first/);
+    await expect(act(m, { do: "half", normal: [0, 0, 1], offset: 0 })).rejects.toThrow(/229439 triangles; the most/);
+  }, 120_000);
+});
+
+describe("placed whole: details finer than a mesh is kept there (batch 44 M, Niulang 0253)", () => {
+  const move = (x: number): MeshAct => ({ do: "place", matrix: [1, 0, 0, 0, 1, 0, 0, 0, 1, x, 0, 0] });
+  // A plate 100 x 20 x 5 with a side 0.0015 mm long at one corner, as real files have.
+  const o: [number, number][] = [[0, 0], [100, 0], [100, 20], [99.9985, 20], [0, 20]], n = o.length;
+  const plate = [...[1, 2, 3].flatMap((i): Tri[] => [[[...o[0]!, 0], [...o[i + 1]!, 0], [...o[i]!, 0]], [[...o[0]!, 5], [...o[i]!, 5], [...o[i + 1]!, 5]]]),
+    ...o.flatMap((p, i): Tri[] => { const q = o[(i + 1) % n]!; return [[[...p, 0], [...q, 0], [...q, 5]], [[...p, 0], [...q, 5], [...p, 5]]]; })];
+  it("a few points very near each other don't stop an ordinary move; made one, that is said", async () => {
+    const near = (await act(mesh(plate), move(3))).steps[0]!;
+    expect(near.error).toBeUndefined();
+    expect(near.note).toBeUndefined();
+    const r = await act(mesh(plate), move(60)), s = r.steps[0]!;
+    expect(s.error).toBeUndefined();
+    expect(s.note).toMatch(/^2 points less than 0\.0018 mm from another made one with it/);
+    expect(s.volume).toBeCloseTo(10000, 1);
+    expect(r.index.length / 3).toBe(12);
+  });
+  it("is refused when it is much by the body's size, or a gap would close", async () => {
+    expect((await act(mesh(plate), move(10_000))).steps[0]!.error).toMatch(/finer than a mesh is kept that far/);
+    const two = [...box([0, 0, 0], [50, 20, 5]), ...box([50.0015, 0, 0], [100, 20, 5])];
+    expect((await act(mesh(two), move(3))).steps[0]!.error).toBeUndefined();
+    const r = (await act(mesh([...two, ...plate.map((t) => t.map(([x, y, z]): V => [x, y + 30, z]) as Tri)]), move(60))).steps[0]!;
+    expect(r.error).toMatch(/finer than a mesh is kept that far/);
+  });
+});
+
 describe("fewer triangles", () => {
   it("a bump of the new surface between any points one might ask at is found; many small flats under one large are nothing off", () => {
     const N = 40, grid = (up: number): Tri[] => Array.from({ length: N * N }, (_, m): Tri[] => { const at = (a: number, b: number): V => [(40 * a) / N, (20 * b) / N, a === 17 && b === 23 ? 5 + up : 5], i = m % N, j = Math.floor(m / N); return [[at(i, j), at(i + 1, j), at(i + 1, j + 1)], [at(i, j), at(i + 1, j + 1), at(i, j + 1)]]; }).flat();

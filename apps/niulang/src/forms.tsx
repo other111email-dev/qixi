@@ -24,6 +24,7 @@
  *  A new family: `formStore<State>({ sketches: [] })`, `useXForms = X.use`, a `<FormRow store={X} …>` component, and its
  *  `cancelXForm` into tools.tsx's "Done" entry, its command list into the view's commands, its component beside the others.
  */
+import { focusFirst } from "./focus-first.ts";
 import { createContext, useContext, useEffect, useRef, useSyncExternalStore, type ReactNode } from "react";
 import { type CommandDef } from "@qixi/workbench";
 import { explodedTransforms, type BodyAnswer, type CurveDraft, type ExplodedView, type FeatureDraft, type SheetFlatAnswer, type SketchSummary } from "@niulang/core";
@@ -70,7 +71,7 @@ const useForm = () => {
 function FormRow({ store, testid, kind, label, onApply, onCancel, children }: { store: FormStore<any>; testid: string; kind: string; label: string; onApply: () => void; onCancel: () => void; children: ReactNode }) {
   return (
     <FormCtx.Provider value={store}>
-      <div className="nl-tool-row" data-testid={testid} data-kind={kind} role="group" aria-label={label}
+      <div className="nl-tool-row" data-testid={testid} data-picks data-kind={kind} role="group" aria-label={label}
         onKeyDownCapture={(e) => {
           if (e.key === "Enter") { e.preventDefault(); e.stopPropagation(); onApply(); }
           else if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); onCancel(); }
@@ -109,11 +110,6 @@ function NumBox({ k, label, unit, placeholder, min = 0 }: { k: string; label: st
 const numBox = (k: string, label: string, unit: string, placeholder?: string) => <NumBox k={k} label={label} unit={unit} placeholder={placeholder} />;
 const num = (x: string | undefined) => (x === undefined || x.trim() === "" ? Number.NaN : Number(x));
 const list = (x: string | undefined) => (x ?? "").split(",").filter(Boolean);
-
-/** The first input of a form focused and selected, once it has rendered. */
-function focusFirst(selector: string) {
-  requestAnimationFrame(() => requestAnimationFrame(() => { const b = document.querySelector<HTMLInputElement>(selector); b?.focus(); b?.select(); }));
-}
 
 // The three families' stores.
 const M = formStore<MState>({ sketches: [] });
@@ -289,6 +285,12 @@ export function explodeKey(s: S, a: "exploded" | "explodeBack" | "explodeOn"): v
   const step = Math.max(0, Math.min(view.steps.length, cur.step + (a === "explodeOn" ? 1 : -1)));
   M.put({ explode: { ...cur, step } });
   showExplode(s, view, cur.step, step);
+}
+
+/** The exploded view off without moving the parts back: a walkthrough moves them now (Niulang 0260). */
+export function leaveExploded(): void {
+  cancelAnimationFrame(anim);
+  if (M.st.explode?.on) M.put({ explode: { ...M.st.explode, on: false } });
 }
 
 /** The strip's words while exploded: "Exploded: step 2 of 3". */

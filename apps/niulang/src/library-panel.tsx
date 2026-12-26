@@ -9,7 +9,7 @@
  * The preview is drawn from the generator's recipe (pads and pockets of circles and hexagons) with three.js, at
  * once and with no engine; Place builds the real solid with OCCT, the same recipe as a feature tree.
  */
-import { LibraryBrowser, type LibraryViewDef, maskedPlaceNote } from "@qixi/workbench";
+import { LibraryBrowser, type LibraryViewDef, maskedPlaceNote, savingPrefs } from "@qixi/workbench";
 import { BLACK_OXIDE_TINT, type CellOutput, keyDims, type LibraryCell, MACHINE_PART_GENERATOR_ID, matesText, MATERIAL_TINT, pathPoints, type Profile, type RecipeHelix, type SolidRecipe } from "@zhinu/core";
 import { useEffect, useRef, useState } from "react";
 import * as THREE from "three";
@@ -17,7 +17,7 @@ import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { nearestSnap, type SnapPoint } from "@niulang/core";
 import { decodeStepMesh, meshMagic, readStep } from "@qixi/step";
 import { useNiulang } from "./state.tsx";
-import { ViewCube, viewDir } from "./view-cube.ts";
+import { ViewCube, viewDir } from "@qixi/view3d/view-cube";
 
 /** A profile's corner points (a hexagon's, a rectangle's), on its `at`; where an outline's pieces meet (teeth); none for a circle. */
 function cornersOf(p: Profile): [number, number][] {
@@ -153,7 +153,7 @@ function RecipePreview({ recipe }: { recipe: SolidRecipe }) {
   const toggleDims = () => {
     const next = !dimsRef.current;
     setDims(next);
-    client.call("prefs.set", { prefs: { libraryDims: next } }).catch(() => undefined);
+    void savingPrefs({ libraryDims: next }, client.call("prefs.set", { prefs: { libraryDims: next } }));
   };
   useEffect(() => api.current?.dims(dims), [dims]);
   useEffect(() => {

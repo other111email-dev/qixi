@@ -104,6 +104,7 @@ test("an agent's sketch on a whiteboard opens it; the person can make and name w
   await expect(page.getByRole("button", { name: "Power options: rename" })).toBeVisible();
   const painted = () => page.evaluate(() => {
     const c = document.querySelector<HTMLCanvasElement>("canvas.scratch-canvas")!;
+    if (!c.width || !c.height) return 0; // there, but not laid out yet
     const d = c.getContext("2d")!.getImageData(0, 0, c.width, c.height).data;
     let n = 0;
     for (let i = 3; i < d.length; i += 4) if (d[i]! > 200) n++;

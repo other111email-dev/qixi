@@ -45,7 +45,9 @@ export interface AnswerFinding {
  * Does this finished answer name probe places without a step card? `tools`: the tools the turn called (names, with
  * or without the mcp__zhinu__ prefix) that came back without an error.
  */
-export function checkAnswer(text: string, tools: Iterable<string>): AnswerFinding {
+export function checkAnswer(answer: string, tools: Iterable<string>): AnswerFinding {
+  // One space for many: the patterns below allow spaces in several places, and would try every way to share a long run of them.
+  const text = answer.replace(/\s+/g, (s) => (s.includes("\n") ? "\n" : " "));
   const used = [...tools].map((t) => t.replace(/^mcp__zhinu__/, ""));
   const card = used.find((t) => STEP_CARD_TOOLS.has(t));
   const places = [...new Set(PROBE_PLACE.flatMap((re) => [...text.matchAll(new RegExp(re.source, "gi"))].map((m) => m[0].trim())))];

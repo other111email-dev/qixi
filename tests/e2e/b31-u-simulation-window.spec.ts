@@ -145,3 +145,39 @@ test("the window keeps its cell when another window opens another cell (D0456)",
   await tests.getByRole("button", { name: "check", exact: true }).click();
   await expect(page.locator(".code, .file-edit").filter({ hasText: "* divider copy's own test" }).first()).toBeVisible({ timeout: 10_000 });
 });
+
+test("a test clicked before the list of test files has come still opens (batch 46)", async ({ page }) => {
+  // The setup's tests and the test files are two answers: hold the second, as a slow moment does.
+  const held = { on: false, queue: [] as (() => void)[] };
+  const filesIds = new Set<number>();
+  const read = (m: string | Buffer) => {
+    try {
+      return JSON.parse(String(m)) as { id?: number; method?: string };
+    } catch {
+      return {}; // not JSON: passed on as it is
+    }
+  };
+  await page.routeWebSocket(/\/rpc$/, (ws) => {
+    const server = ws.connectToServer();
+    ws.onMessage((m) => {
+      const r = read(m);
+      if (r.method === "sim.files" && r.id !== undefined) filesIds.add(r.id);
+      server.send(m);
+    });
+    server.onMessage((m) => {
+      const { id } = read(m);
+      if (held.on && id !== undefined && filesIds.has(id)) held.queue.push(() => ws.send(m));
+      else ws.send(m);
+    });
+  });
+  const { w } = await open(page);
+  held.on = true;
+  const text = newSimText("early").replace(/\n\.op\n/, "\n* clicked early\n.op\n");
+  await c!.call("dispatch", { commands: { type: "sim.file.write", args: { name: "early", text } } as never });
+  await c!.call("sim.setup.edit", { ops: [{ op: "test.set", test: { name: "early" } }], why: "e2e" });
+  await w.getByLabel("Data View").getByRole("region", { name: "Tests" }).getByRole("button", { name: "early", exact: true }).click();
+  await expect(page.getByText("early.cir isn't there")).toHaveCount(0);
+  held.on = false;
+  for (const send of held.queue.splice(0)) send();
+  await expect(page.locator(".code, .file-edit").filter({ hasText: "* clicked early" }).first()).toBeVisible({ timeout: 10_000 });
+});

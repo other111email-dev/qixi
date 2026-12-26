@@ -83,6 +83,17 @@ test("text files open as tabs of one viewer window; reopening focuses its tab; o
   c.close();
 });
 
+test("Add a folder…: the folder filled in is selected, so typing replaces it (batch 46)", async ({ page }) => {
+  await page.goto("/?design=fixture/rc_filter");
+  await page.locator('[data-files-tab="files"]').click();
+  await page.locator(".explorer-blank").getByRole("button", { name: "Add a folder…" }).click();
+  const box = page.getByLabel("Folder path");
+  await expect(box).not.toHaveValue(""); // the server's own folder came
+  await expect(box).toBeFocused();
+  await page.keyboard.type("/tmp/typed");
+  await expect(box).toHaveValue("/tmp/typed");
+});
+
 test("explorer: the workspace once with the open design revealed; add, reorder, remove roots; the design as its own root; indent guides (D0139)", async ({ page }) => {
   const deep = e2eTmp("deep-");
   mkdirSync(join(deep, "a/b/c/d/e/f/g"), { recursive: true });
@@ -182,8 +193,8 @@ test("a Markdown file opens rendered in the text viewer: Preview / Source rememb
   // Source and back; the choice is remembered for the person.
   await view.getByRole("button", { name: "Source", exact: true }).click();
   const code = page.locator(".code:not(.md-view)");
-  await expect(code.locator(".code-line").first()).toContainText("# Filter notes");
-  await expect(code.locator(".code-no").first()).toHaveText("1");
+  await expect(code.locator(".cm-line").first()).toContainText("# Filter notes");
+  await expect(code.locator(".cm-lineNumbers .cm-gutterElement", { hasText: /^1$/ }).first()).toHaveText("1");
   await expect.poll(async () => (await c.call("prefs.get", {})).markdownView).toBe("source");
   await code.getByRole("button", { name: "Preview", exact: true }).click();
   await expect(view.locator("h1")).toHaveText("Filter notes");

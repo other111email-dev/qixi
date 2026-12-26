@@ -6,10 +6,12 @@
  * extras: the head (model, settings), its own items and actions, more buttons by the message box.
  */
 import { type ChatAgentState, CLAUDE_CODE_MODES, claudeCodeModeInfo, type ClaudeCodeMode, type ChatAttachment, type ChatFocus, PERMISSION_ANSWERS, type PermissionRequest } from "@zhinu/core";
-import { type ReactNode, useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { type ReactNode, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import { type ChatHost, SHOW_PERMISSION_EVENT, type SlashCommand, type SlashContext } from "../adapters.ts";
 import { type ChatItem, type ChatStore, type ShownAttachment, shownOf, shownSaved } from "./chat-store.ts";
 import { commandName, isChatCommand, modelText } from "./commands.ts";
+import { useConnectionLost, useStayWhile } from "../reconnect.ts";
+import { MAYBE_DONE, plainError } from "../plain-error.ts";
 import { imageFiles, pdfFiles } from "./images.ts";
 import { Markdown } from "./Markdown.tsx";
 import { AGENT_MODES, type AgentMode, agentModeInfo } from "./agent-modes.ts";
@@ -145,7 +147,9 @@ export interface ChatProps {
   /** Queued commands wait until this is true (Zhinü: a design is open). */
   commandsReady?: boolean;
   /** For the app's own code that sends as the person (voice): set to the send function. */
-  sendRef?: { current: ((t: string, spoken: boolean) => Promise<void>) | undefined };
+  sendRef?: { current: ((t: string, spoken: boolean) => Promise<unknown>) | undefined };
+  /** The message is back in its box: what `extraAttachments` took for it is needed again. */
+  onNotSent?: () => void;
   /** For the app's own code that runs a command (an answer's button). */
   commandRef?: { current: ((t: string, spoken?: boolean) => Promise<void>) | undefined };
 }
@@ -378,7 +382,7 @@ export function Chat(p: ChatProps) {
       const r = await cmd.run(args, ctx);
       if (r) store.set([...store.items, "error" in r ? { kind: "error", text: r.error } : { kind: "text", text: r.text }]);
     } catch (e) {
-      store.set([...store.items, { kind: "error", text: (e as Error).message }]);
+      store.set([...store.items, { kind: "error", text: plainError(e) }]);
     }
   };
   if (p.commandRef) p.commandRef.current = runCommand;
@@ -393,14 +397,19 @@ export function Chat(p: ChatProps) {
     return onChatQueued(drain);
   }, [p.commandsReady]);
 
-  const sendText = async (raw: string, spoken: boolean): Promise<void> => {
-    if (isChatCommand(raw)) return runCommand(raw.trim(), spoken);
-    if (!host) return;
+  /** The line saying that the message still in the box wasn't sent; the next try takes it off. */
+  const notSent = useRef<ChatItem>(undefined);
+  const here = useRef(true);
+  useEffect(() => { here.current = true; return () => void (here.current = false); }, []);
+  /** False: it wasn't sent. From the box (`boxed`) it then leaves the transcript, and stays in the box (batch 47 item 7). */
+  const sendText = async (raw: string, spoken: boolean, boxed = false): Promise<boolean> => {
+    if (isChatCommand(raw)) return (await runCommand(raw.trim(), spoken), true);
+    if (!host) return false;
     const t = modelText(raw);
     p.onModelText?.(/^\s*\/\//.test(raw));
     if (store.running) {
       store.set([...store.items, { kind: "info", text: `Still answering; not sent: “${t}”` }]);
-      return;
+      return false;
     }
     p.clearError?.();
     const again = () => void sendText(t, spoken);
@@ -408,9 +417,10 @@ export function Chat(p: ChatProps) {
     // drawn just before Send was missed when only "Show the chat" gathered ink.
     const fresh = await inkToChat.collect({});
     if (fresh) store.attachInk(fresh.attachments);
-    if (p.beforeSend && !p.beforeSend(t, spoken, store.pending, again)) return;
+    if (p.beforeSend && !p.beforeSend(t, spoken, store.pending, again)) return true; // the app asks, then sends it
     fresh?.commit();
     chatClock.sent();
+    const before = store.sent, own = store.pending;
     store.sent = true;
     store.historyKey = p.historyKey;
     askedKey.current = p.historyKey;
@@ -419,15 +429,27 @@ export function Chat(p: ChatProps) {
       return g?.keep ? { ...a, text: `${a.text ? `${a.text}\n` : ""}Location where it was taken: ${g.lat}, ${g.lon}` } : a;
     }), ...(p.extraAttachments?.(t) ?? [])];
     store.pending = [];
-    store.set([...store.items, { kind: "user", text: spoken ? `🎤 ${t}` : t, ...(attachments.length ? { attachments: attachments.map(shownOf) } : {}) }], true);
+    const said: ChatItem = { kind: "user", text: spoken ? `🎤 ${t}` : t, ...(attachments.length ? { attachments: attachments.map(shownOf) } : {}) };
+    store.set([...store.items.filter((x) => x !== notSent.current), said], true);
     try {
       // Where the person is (D0447): the app's part (design or item) and the window in front; the server adds what it knows.
       const focus = { ...p.focus?.(), ...(chatBar.get().front ? { window: chatBar.get().front } : {}) };
       await host.send(t, attachments, Object.keys(focus).length ? focus : undefined);
     } catch (e) {
-      if (p.sendFailed?.(e as Error, t, spoken, attachments, again)) return;
-      store.set([...store.items, { kind: "error", text: (e as Error).message }], false);
+      if (p.sendFailed?.(e as Error, t, spoken, attachments, again)) return true;
+      if (!here.current) boxed = false; // the box went with the chat's window: the message stays in the transcript
+      const why = plainError(e);
+      const line: ChatItem = { kind: "error", text: why === MAYBE_DONE ? "The connection went before the answer came, so this message may have been sent or not." : `Not sent. ${why}` };
+      if (boxed) {
+        notSent.current = line;
+        store.sent = before;
+        store.pending = [...own, ...store.pending];
+        p.onNotSent?.();
+      }
+      store.set([...store.items.filter((x) => !boxed || x !== said), line], false);
+      return false;
     }
+    return true;
   };
   if (p.sendRef) p.sendRef.current = sendText;
   const sendLive = useRef(sendText);
@@ -446,13 +468,18 @@ export function Chat(p: ChatProps) {
     };
   }, [host]);
 
+  // The connection went in the middle of an answer: it won't go on here. What is queued stays, to copy.
+  const lost = !!useConnectionLost();
+  useEffect(() => {
+    if (lost && store.running) store.set([...store.items, { kind: "error", text: "The connection went before the answer was finished." }], false);
+  }, [lost, store]);
   // Messages queued while an answer runs (Ctrl+Enter, like Claude desktop; D0444): sent one at a time, in order, once
   // the answer ends. × takes one back out. "/" commands never wait: they run at once.
   const [queued, setQueued] = useState<string[]>([]);
   const sendingQueued = useRef(false);
   const [queueTick, setQueueTick] = useState(0);
   useEffect(() => {
-    if (running || !queued.length || sendingQueued.current) return;
+    if (lost || running || !queued.length || sendingQueued.current) return;
     const [first, ...rest] = queued;
     setQueued(rest);
     sendingQueued.current = true;
@@ -460,13 +487,13 @@ export function Chat(p: ChatProps) {
       sendingQueued.current = false;
       setQueueTick((n) => n + 1);
     });
-  }, [running, queued, queueTick]);
+  }, [running, queued, queueTick, lost]);
 
   /** A message plain code answers itself (the app's `claim`): shown with its answer, never sent to a model. */
   const tryClaim = async (t: string, scanned: boolean): Promise<boolean> => {
     if (!p.claim || isChatCommand(t)) return false;
     const said: ChatItem = { kind: "user", text: t };
-    const r = await p.claim(t, { scanned }).catch((e: Error): ChatItem[] => [{ kind: "error", text: e.message }]);
+    const r = await p.claim(t, { scanned }).catch((e: unknown): ChatItem[] => [{ kind: "error", text: plainError(e) }]);
     if (!r) return false;
     store.set([...store.items, said, ...r]);
     return true;
@@ -486,6 +513,7 @@ export function Chat(p: ChatProps) {
       setQueued((q) => [...q, t]);
       return true;
     }
+    if (!isChatCommand(t)) return sendText(t, false, true);
     void sendText(t, false);
     return true;
   };
@@ -665,15 +693,16 @@ function ClaudeCodeMenu({ mode, set }: { mode: ClaudeCodeMode; set(mode: ClaudeC
 export function PermissionCard({ request: r, answered, by, onAnswer }: { request: PermissionRequest; answered?: string | undefined; by?: string | undefined; onAnswer?: (answer: (typeof PERMISSION_ANSWERS)[number]["value"]) => Promise<void> }) {
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string>();
-  const said = answered === "cancelled" ? "Taken back by Claude Code" : answered ? `${PERMISSION_ANSWERS.find((a) => a.value === answered)?.label ?? answered}${by ? ` (${by})` : ""}` : undefined;
+  const who = r.from ?? "Claude Code";
+  const said = answered === "cancelled" ? (r.from ? "Not answered" : "Taken back by Claude Code") : answered ? `${PERMISSION_ANSWERS.find((a) => a.value === answered)?.label ?? answered}${by ? ` (${by})` : ""}` : undefined;
   return (
-    <div className={`chat-permission${answered ? " done" : ""}`} data-permission={r.id} role="group" aria-label={`Claude Code asks: ${r.title}`}>
+    <div className={`chat-permission${answered ? " done" : ""}`} data-permission={r.id} role="group" aria-label={`${who} asks: ${r.title}`}>
       <div className="chat-permission-head">
-        <strong>Claude Code asks</strong>
+        <strong>{who} asks</strong>
         <span className="muted">{said ?? "waiting for you"}</span>
       </div>
       <div className="chat-permission-title">{r.title}</div>
-      {r.reason && <div className="muted">{r.reason}</div>}
+      {r.reason && <div className="muted">{r.from ? `The agent says: “${r.reason}”` : r.reason}</div>}
       {r.warning && <div className="chat-permission-warning">{r.warning}</div>}
       {r.detail && <pre>{r.detail}</pre>}
       {!answered && (
@@ -811,22 +840,35 @@ export function scannerTimed(times: readonly number[]): boolean {
  */
 export function ChatInput({ running, hasPending, onSend, onStop, placeholder, insert = noInsert, leading, children }: { leading?: ReactNode; running: boolean; hasPending: boolean; onSend: (t: string, how: { queue?: boolean; scanned?: boolean }) => boolean | Promise<boolean>; onStop: () => void; placeholder: string; insert?: ChatInsert | undefined; children?: ReactNode }) {
   const [text, setText] = useState("");
+  useStayWhile(!!text.trim());
   const box = useRef<HTMLTextAreaElement>(null);
   // When each printable key of this message came (from an empty box): a scanner's burst sets a unit (D0444).
   const keyTimes = useRef<number[]>([]);
   // Chips (Zhinü's "Ask about this", speech while drawing, D0165): added where the text ends, then the person types.
+  // The box has the focus before the next key can come (layout effects: the click that asked isn't over yet). It used to
+  // wait for the next drawn frame, and what was typed until then was lost, or taken as the drawing's keys (batch 46 item 1).
   const asked = useSyncExternalStore(insert.subscribe, insert.version);
-  useEffect(() => {
+  const typeNext = useRef(false);
+  useLayoutEffect(() => {
     const add = insert.take();
     if (!add) return;
+    typeNext.current = true;
     setText((t) => `${t}${t && !/\s$/.test(t) ? " " : ""}${add} `);
-    requestAnimationFrame(() => {
+  }, [asked]);
+  useLayoutEffect(() => {
+    if (!typeNext.current) return;
+    typeNext.current = false;
+    const type = () => {
       const el = box.current;
-      if (!el) return;
+      if (!el || el.ownerDocument.activeElement === el) return;
       el.focus();
       el.setSelectionRange(el.value.length, el.value.length);
-    });
-  }, [asked]);
+    };
+    const el = box.current;
+    if (el && el.ownerDocument.activeElement === el) el.setSelectionRange(el.value.length, el.value.length);
+    type();
+    requestAnimationFrame(type); // a chat behind another window's tab can take it only once it is shown
+  }, [text]);
   // The box grows with its text up to INPUT_MAX, then scrolls; the buttons stay at the bottom.
   useEffect(() => {
     const el = box.current;
@@ -834,13 +876,19 @@ export function ChatInput({ running, hasPending, onSend, onStop, placeholder, in
     el.style.height = "auto";
     el.style.height = `${Math.min(el.scrollHeight, INPUT_MAX)}px`;
   }, [text]);
+  const sending = useRef(false);
   const send = async (queue = false) => {
+    if (sending.current) return; // Enter twice: it stands here until the answer is in
     const sent = text;
     const scanned = scannerTimed(keyTimes.current) && keyTimes.current.length === sent.trim().length;
-    if (await onSend(sent, { queue, scanned })) {
+    sending.current = true;
+    try {
+      if (!await onSend(sent, { queue, scanned })) return;
       keyTimes.current = [];
       // Only what was sent: what the person typed meanwhile stays.
-      setText((t) => (t === sent ? "" : t));
+      setText((t) => (t.startsWith(sent) ? t.slice(sent.length) : t));
+    } finally {
+      sending.current = false;
     }
   };
   const canSend = !!text.trim() || hasPending;

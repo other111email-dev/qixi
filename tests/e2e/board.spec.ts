@@ -6,6 +6,7 @@
 import { expect, type Page, test } from "@playwright/test";
 import { addonsOn } from "./features.ts";
 import { openBoardViewer } from "./open-window.ts";
+import { viewStill } from "./view-settled.ts";
 
 type Anchor = { pad: string } | { point: { x: number; y: number } };
 const screenOf = (page: Page, a: Anchor) =>
@@ -29,6 +30,7 @@ test("board viewer: layers, flip, 3D, pick and highlight, markers, open a board 
   // Room to work: maximise the board's group.
   await page.locator(".dv-groupview", { has: page.locator(".board-panel") }).getByRole("button", { name: "Maximise" }).click();
   await expect(page.locator("canvas.board-2d")).toHaveAttribute("data-view", /scale/);
+  await viewStill(page, "canvas.board-2d"); // fitted to the maximised window: a click aimed before that lands beside the pad
 
   // Picks reach onPick listeners.
   await page.evaluate(() => {
@@ -112,6 +114,7 @@ test("board viewer: layers, flip, 3D, pick and highlight, markers, open a board 
     await panel(page).locator('input[type="file"]').setInputFiles({ name: "my-board.json", mimeType: "application/json", buffer: Buffer.from(json) });
     await expect(panel(page).locator(".board-status")).toContainText("my-board.json");
     await panel(page).getByRole("button", { name: "2D", exact: true }).click();
+    await expect.poll(() => screenOf(page, { pad: "R1.1" })).toBeTruthy(); // the 2D view is there a moment after the click
     const r1 = await screenOf(page, { pad: "R1.1" });
     await page.mouse.move(r1!.x, r1!.y);
     await expect(panel(page).locator(".board-status")).toContainText("R1 (22k)");

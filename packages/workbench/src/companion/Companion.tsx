@@ -17,15 +17,15 @@
  * (characters/zhinu.ts, characters/niulang.ts), and what she reacts to as props (settings, whether an
  * agent is working, the open document), so nothing here knows either tool.
  */
-import { type RefObject, useEffect, useRef, useState } from "react";
+import { type RefObject, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import type { Character } from "./character.ts";
 import { type BreakState, breakLeft, type Bubble, endBreak, input, isNight, mood as moodOf, type Mood, settingsOf, skyAt, snooze, startBreaks, takeBreak, tick } from "./logic.ts";
-import { HELPER_OFF, type HelperState, helperStep } from "./helper.ts";
-import { at, cutLedges, type Ctx, type Goal, type Ledge, type Place, poke, type Rect, type Roam, SIZE, start, step } from "./roam.ts";
+import { HELPER_OFF, helperCovers, type HelperState, helperStep } from "./helper.ts";
+import { at, clearLedges, covers, cutLedges, type Ctx, type Goal, type Ledge, type Place, poke, type Rect, type Roam, SIZE, start, step } from "./roam.ts";
 import { CH, CW } from "./scene.ts";
 import type { CompanionSettings } from "./settings.ts";
-import { OUTCOME_EVENT, type Outcome, POINT_EVENT, type Pointing } from "./signals.ts";
+import { lastPointings, OUTCOME_EVENT, type Outcome, POINT_EVENT, type Pointing } from "./signals.ts";
 import "./companion.css";
 
 const reducedMotion = () => typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -114,14 +114,52 @@ function windowsOf(api: CompanionDock | null | undefined): Window[] {
  * window; looked up at most twice a second (placeOf runs every frame).
  */
 const controlsSeen = new WeakMap<Window, { t: number; rects: Rect[]; surfaces: Rect[] }>();
-const CONTROLS = "input:not([type=hidden]), textarea, select, button, [contenteditable=''], [contenteditable=true], [role=button], [role=textbox]";
+const CONTROLS = "input:not([type=hidden]), textarea, select, button, [contenteditable=''], [contenteditable=true], [role=button], [role=textbox], [role=slider], [role=tab]";
 /**
  * Reading surfaces (D0195; Ben, 2026-11-23: "she's in the way of walkthrough text"): anything marked
  * with the shared `reading-surface` class, plus every dialog, menu, tooltip and toast, so a new card or
  * popup is covered without a list to keep. She may stand on such a card's top edge, never inside it.
  */
 export const READING = ".reading-surface, [role=dialog], [role=alertdialog], [role=menu], [role=tooltip], .toast";
-const OWN = ".companion-her, .companion-menu, .companion-bubble";
+const OWN = ".companion-her, .companion-menu, .companion-bubble, .companion-helper";
+/**
+ * The words on the page, as she sees them (batch 45 K; batch 44 found her covering text): each run of
+ * text's own box, clipped to its dock window, so a list scrolled out of sight blocks nothing. Text drawn on a canvas
+ * isn't seen. Read again after TEXT_KEEP, and never more than ~0.5 % of the time on a page where reading is slow.
+ */
+const textSeen = new WeakMap<Window, { until: number; rects: Rect[] }>();
+const TEXT_KEEP = 2000;
+function textOf(w: Window): Rect[] {
+  const t0 = performance.now(), seen = textSeen.get(w);
+  if (seen && t0 < seen.until) return seen.rects;
+  const doc = w.document, rects: Rect[] = [], range = doc.createRange();
+  // Numbers, not NodeFilter's names: those are the main window's, and this may be a pop-out's document.
+  const TEXT = 3, SHOW = 1 | 4, ACCEPT = 1, REJECT = 2, SKIP = 3;
+  const read = (root: Element, clip: { left: number; top: number; right: number; bottom: number }, notGroups: boolean) => {
+    const out = (r: DOMRect) => r.right <= clip.left || r.left >= clip.right || r.bottom <= clip.top || r.top >= clip.bottom;
+    const walk = doc.createTreeWalker(root, SHOW, (n) => {
+      if (n.nodeType === TEXT) return n.nodeValue?.trim() ? ACCEPT : SKIP;
+      const el = n as Element;
+      if (/^(script|style|noscript|canvas|template)$/i.test(el.tagName) || el.matches(OWN) || (notGroups && el.classList.contains("dv-groupview"))) return REJECT;
+      const r = el.getBoundingClientRect();
+      // No box: hidden with all its children, unless it only passes them through (display: contents).
+      if (!r.width && !r.height) return w.getComputedStyle(el).display === "none" ? REJECT : SKIP;
+      return out(r) ? REJECT : SKIP;
+    });
+    while (walk.nextNode()) {
+      range.selectNodeContents(walk.currentNode);
+      const r = range.getBoundingClientRect();
+      if (!r.width || !r.height || out(r)) continue;
+      const x = Math.max(r.left, clip.left), y = Math.max(r.top, clip.top);
+      rects.push({ x, y, w: Math.min(r.right, clip.right) - x, h: Math.min(r.bottom, clip.bottom) - y });
+    }
+  };
+  for (const g of doc.querySelectorAll(".dv-groupview")) read(g, g.getBoundingClientRect(), false);
+  read(doc.body, { left: 0, top: 0, right: w.innerWidth, bottom: w.innerHeight }, true);
+  const t1 = performance.now();
+  textSeen.set(w, { until: t1 + Math.max(TEXT_KEEP, 200 * (t1 - t0)), rects });
+  return rects;
+}
 function controlsOf(w: Window): { rects: Rect[]; surfaces: Rect[] } {
   const now = performance.now(), seen = controlsSeen.get(w);
   if (seen && now - seen.t < 500) return seen;
@@ -145,7 +183,12 @@ function controlsOf(w: Window): { rects: Rect[]; surfaces: Rect[] } {
  */
 const placeSeen = new WeakMap<Window, { t: number; home: string; place: Place }>();
 const PLACE_KEEP = 500;
-const forgetPlaces = (ws: readonly Window[]) => ws.forEach((w) => placeSeen.delete(w));
+const forgetPlaces = (ws: readonly Window[]) => ws.forEach((w) => {
+  placeSeen.delete(w);
+  // The words again soon, not at once: a window being resized by dragging says so many times a second.
+  const t = textSeen.get(w);
+  if (t) t.until = Math.min(t.until, performance.now() + 300);
+});
 function placeOf(w: Window, homeSelector: string): Place {
   const now = performance.now(), seen = placeSeen.get(w);
   if (seen && seen.home === homeSelector && now - seen.t < PLACE_KEEP && seen.place.w === w.innerWidth && seen.place.h === w.innerHeight) return seen.place;
@@ -163,10 +206,13 @@ function workOutPlace(w: Window, homeSelector: string): Place {
   };
   let home: { x: number; y: number } | undefined, homeArea = 0;
   const { rects, surfaces } = controlsOf(w);
+  const blocked = [...rects, ...surfaces, ...textOf(w)];
+  const groups: Rect[] = [];
   for (const el of w.document.querySelectorAll(".dv-groupview")) {
     const r = el.getBoundingClientRect();
     if (r.width < 140 || r.height < 80) continue;
     // Along the bottom of each window (inside it), and on top of the ones below others.
+    groups.push({ x: r.left, y: r.top, w: r.width, h: r.height });
     const bottom = Math.round(r.bottom - 6);
     add(r.left + 8, r.right - 8, bottom);
     if (r.top >= 90 && r.top <= H - 40) add(r.left, r.right, Math.round(r.top));
@@ -174,20 +220,22 @@ function workOutPlace(w: Window, homeSelector: string): Place {
     // ledge away (cutLedges), and with the one-row top bar (D0437) no window top is low enough to stand on, so
     // with nothing left she fell back to the window's bottom edge, on the chat's message box (batch 22 e2e fixes).
     const row = rects.filter((c) => c.x < r.right && c.x + c.w > r.left && c.y < bottom && c.y + c.h > bottom - SIZE.h && c.y > r.top + SIZE.h);
-    if (row.length) add(r.left + 8, r.right - 8, Math.round(Math.min(...row.map((c) => c.y))));
+    if (row.length) add(r.left + 8, r.right - 8, Math.floor(Math.min(...row.map((c) => c.y))));
     // Home: the bottom-right corner of the biggest schematic's empty space.
     const area = r.width * r.height;
     if (el.querySelector(homeSelector) && area > homeArea) (homeArea = area), (home = { x: r.right - 60, y: Math.round(r.bottom - 6) });
   }
   // A card's top edge is somewhere to stand (D0195), when there's room above it.
-  for (const c of surfaces) if (c.w >= 120 && c.y >= 90 && c.y <= H - 40) add(c.x, c.x + c.w, Math.round(c.y));
-  // Not on top of text boxes and buttons (the chat's Send, input bars), nor inside cards people read: those stretches are cut.
-  const cut = cutLedges(ledges, [...rects, ...surfaces]);
+  for (const c of surfaces) if (c.w >= 120 && c.y >= 90 && c.y <= H - 40) add(c.x, c.x + c.w, Math.floor(c.y));
+  // Not on top of text boxes and buttons (the chat's Send, input bars), words, nor inside cards people read: those stretches are cut.
+  const cut = cutLedges(ledges, blocked);
   ledges.splice(0, ledges.length, ...cut);
+  // Nothing left: the lowest clear stretch inside any window, before the window's bottom edge whatever is there.
+  if (!ledges.length) ledges.push(...groups.flatMap((g) => clearLedges(g, blocked)));
   if (!ledges.length) ledges.push({ x0: 0, x1: W, y: H - 2 });
   // The content's place on the screen (the frame's size is a guess; close enough for flying across).
   const sx = w.screenX + Math.max(0, (w.outerWidth - W) / 2), sy = w.screenY + Math.max(0, w.outerHeight - H);
-  return { id: idOf(w), w: W, h: H, screenX: sx, screenY: sy, ledges, avoid: surfaces, ...(home ? { home } : {}) };
+  return { id: idOf(w), w: W, h: H, screenX: sx, screenY: sy, ledges, avoid: surfaces, blocked, ...(home ? { home } : {}) };
 }
 
 export function Companion(props: CompanionProps) {
@@ -252,6 +300,9 @@ export function Companion(props: CompanionProps) {
   // Where the pointer is and when it last moved: she steps aside from it while it moves near her, and
   // takes clicks only once it has rested on her (a quick press there goes to what's under her).
   const cursor = useRef<{ win: string; p: { x: number; y: number }; t: number }>(undefined);
+  /** The person is at her bubble or settings (`Ctx.staying`), and since when these are there. */
+  const staying = useRef(false);
+  const saidAt = useRef(0);
   useEffect(() => {
     let lastMove = 0;
     const on = () => {
@@ -321,9 +372,9 @@ export function Companion(props: CompanionProps) {
   const firstSeen = useRef(new Map<string, number>());
   const sources = useRef(new Set<string>());
   const call = useRef<Goal & { until: number }>(undefined);
-  useEffect(() => {
-    const on = (e: Event) => {
-      const p = (e as CustomEvent<Pointing>).detail;
+  // Before she is on the page (a layout effect), so nothing is pointed at between her showing and her listening.
+  useLayoutEffect(() => {
+    const heard = (p: Pointing) => {
       // A view's first report once it shows a design: what's there already is old news.
       const fresh = !!p.doc && !sources.current.has(p.source);
       if (p.doc) sources.current.add(p.source);
@@ -338,6 +389,8 @@ export function Companion(props: CompanionProps) {
       setLine(character.called);
       wake.current();
     };
+    const on = (e: Event) => heard((e as CustomEvent<Pointing>).detail);
+    for (const p of lastPointings.values()) heard(p); // said before she came
     window.addEventListener(POINT_EVENT, on);
     window.addEventListener(callEvent, called);
     return () => {
@@ -380,8 +433,9 @@ export function Companion(props: CompanionProps) {
     const hw = (def.w + 2) * 2, hh = (def.h + 2) * 2;
     const since = workingSince.current;
     const wanted = !night && since !== undefined && now - since >= HELPER_AFTER;
-    const h = (helper.current = helperStep(helper.current, { wanted, her: { win: place.id, x: herAt.x, y: herAt.y, airborne }, winWidth: place.w, w: hw, dt, animate }));
+    const h = (helper.current = helperStep(helper.current, { wanted, her: { win: place.id, x: herAt.x, y: herAt.y, airborne }, winWidth: place.w, w: hw, h: hh, blocked: place.blocked, dt, animate }));
     if (el.hidden !== (h.phase === "off")) el.hidden = h.phase === "off";
+    el.classList.toggle("over", h.phase === "rest" && helperCovers(h, hw, hh, place.blocked));
     setData(el, "phase", h.phase);
     setData(el, "win", h.win);
     setData(el, "x", String(Math.round(h.x)));
@@ -427,13 +481,20 @@ export function Companion(props: CompanionProps) {
       // The pointer on her where she is now (before this frame's step): she holds still for it.
       const was = at(roam.current, now), cw = cursor.current;
       const held = !!cw && !drag.current && cw.win === roam.current.win && Math.abs(cw.p.x - was.x) < SIZE.w / 2 && cw.p.y < was.y && cw.p.y > was.y - SIZE.h;
+      // On her bubble or settings, moved there since they came: one that comes up under a resting pointer doesn't count.
+      const onIt = (q: string) => {
+        const b = her.current?.querySelector(q)?.getBoundingClientRect();
+        return !!b && !!cw && cw.p.x >= b.left && cw.p.x <= b.right && cw.p.y >= b.top && cw.p.y <= b.bottom;
+      };
+      staying.current = !!cw && !drag.current && cw.win === roam.current.win && cw.t >= saidAt.current && (onIt(".companion-bubble") || onIt(".companion-menu"));
       const cursorMoving = !!cursor.current && now - cursor.current.t < CURSOR_MOVING;
-      const ctx: Ctx = { places, goal, goalSticky: sticky, mode: m === "asleep" || m === "resting" || m === "weaving" ? "rest" : "wander", roam: s.roam, motion: animate, dodge: drag.current, cursor: cursorMoving ? cursor.current : undefined, held };
+      const ctx: Ctx = { places, goal, goalSticky: sticky, mode: m === "asleep" || m === "resting" || m === "weaving" ? "rest" : "wander", roam: s.roam, motion: animate, dodge: drag.current, cursor: cursorMoving ? cursor.current : undefined, held, staying: staying.current };
       roam.current = step(roam.current, now, dt, ctx);
       const r = roam.current;
       const w = winsRef.current.find((x) => idOf(x) === r.win) ?? window;
       if (w !== herWinRef.current) setHerWin(w);
       const p = at(r, now);
+      const on = places.find((x) => x.id === r.win);
       const el = her.current;
       let clickableAt = Infinity;
       if (el) {
@@ -447,13 +508,16 @@ export function Companion(props: CompanionProps) {
         setData(el, "x", String(Math.round(p.x)));
         setData(el, "y", String(Math.round(p.y)));
         el.classList.toggle("dragging", !!drag.current);
+        // Nowhere clear to go: see-through, and clicks go to what's under her.
+        const over = (r.act.k === "stand" || r.act.k === "walk" || r.act.k === "rest") && !!on && covers(p, on);
+        el.classList.toggle("over", over);
         // Clickable once the pointer has rested on her (CURSOR_REST); before that, presses go through her.
         const cu = cursor.current;
         const onHer = !!cu && cu.win === r.win && Math.abs(cu.p.x - p.x) < SIZE.w / 2 && cu.p.y < p.y && cu.p.y > p.y - SIZE.h;
         // Never mid-flight or mid-hop: just after stepping aside she is still under the resting pointer for a
         // moment, and a click then lands where she was, on whatever is under her (next-batch item 5).
         const rested = onHer && now - cu!.t >= CURSOR_REST;
-        el.classList.toggle("clickable", rested && !drag.current && r.act.k !== "fly" && r.act.k !== "hop");
+        el.classList.toggle("clickable", rested && !over && !drag.current && r.act.k !== "fly" && r.act.k !== "hop");
         if (onHer && !rested) clickableAt = cu!.t + CURSOR_REST - now;
         // Her bubble and menu stay inside the window: shifted in from the sides, below her near the top.
         const half = 135, W = w.innerWidth;
@@ -550,7 +614,12 @@ export function Companion(props: CompanionProps) {
   }, [bubble]);
   useEffect(() => {
     if (!line) return;
-    const t = setTimeout(() => setLine(undefined), 5000);
+    // Not from under the pointer on its way to Settings, but not for long either: it may cover something.
+    const from = Date.now();
+    let t = setTimeout(function end() {
+      if (staying.current && Date.now() - from < 15_000) t = setTimeout(end, 500);
+      else setLine(undefined);
+    }, 5000);
     return () => clearTimeout(t);
   }, [line]);
 
@@ -576,6 +645,8 @@ export function Companion(props: CompanionProps) {
   const suggesting = breaks.current.suggesting && bubble?.kind === "break";
   const night = isNight(new Date(now), settings);
   const showBubble = !!(left || (bubble && (bubble.kind !== "break" || suggesting)) || line);
+
+  useLayoutEffect(() => { if (showBubble || menu) saidAt.current = Date.now(); }, [showBubble, menu]);
 
   const herEl = (
     <div ref={her} className="companion-her" data-act="stand" data-win="main" data-character={character.id} aria-live="polite">

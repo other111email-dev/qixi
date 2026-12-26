@@ -52,8 +52,12 @@ export interface WorkspaceInput {
   sheetMetal?: ReadonlySet<string>;
 }
 
-/** Niulang can open it: not a board with no body to show (a Zhinü schematic, items.list's `noBody`). */
-export const opensHere = (i: ItemRow): boolean => !i.noBody;
+/** Niulang can open it: not a board with no body to show (a Zhinü schematic, items.list's `noBody`), unless it is on a breadboard. */
+export const opensHere = (i: ItemRow): boolean => !i.noBody || onBreadboard(i);
+/** Its assembly has a breadboard (Niulang 0257): its schematic, built. */
+export const onBreadboard = (i: Pick<ItemRow, "views"> | undefined): boolean => !!i?.views?.includes("breadboard");
+/** …and nothing placed by hand: opening its Assembly shows the breadboard. */
+export const onlyBreadboard = (i: Pick<ItemRow, "views"> | undefined): boolean => onBreadboard(i) && !i!.views!.includes("assembly");
 
 /**
  * The cells the workspace lists (Niulang 0228): the person's, in the order given, then the open cell when it isn't one
@@ -136,6 +140,7 @@ export function targetOf(path: string[]): WorkspaceTarget | undefined {
   if (id === ADD_CELL) return { kind: "add-cell" };
   if (id === KNOWLEDGE_ROW && path.length >= 2) return { kind: "knowledge", cell: path.at(-2)! };
   const view = viewOfRowKey(id);
-  if (view && path.length >= 2) return { kind: "view", cell: path.at(-2)!, view };
+  const cell = path.at(-2);
+  if (view && cell && path.length >= 2) return { kind: "view", cell, view };
   return id && !id.startsWith("view:") && id !== "add-view" && id !== KNOWLEDGE_ROW ? { kind: "cell", id } : undefined;
 }

@@ -65,7 +65,7 @@ const styleText = (s: SymbolStyle | undefined) =>
 const DESCRIPTION =
   "Settings (the Settings page, Zhinü and Niulang): the one tool for any setting the person asks to change. Never say a setting can't be changed before calling this with no arguments: it lists every setting, its value and the tool that changes it. " +
   "It changes: grid background / grid / dots behind the schematic or the 2D layout (gridBackground); drag selects with a lasso or a box (selectShape); page infinite or bounded to the paper (page); pin ends show squares (pinMarks); Markdown files open as preview or source (markdownView); the Knowledge wiki's indexes as a list or tiles (wikiIndexes); simulation runs that keep their raw results (simKeepRaw); the edit toolbar (toolbar); agent changes Auto / Manual (agentEdits); agents' drawings: rough, live or instant, hidden (agentInk); talking while drawing: send at once or review first (talkSend); the Plot window's mouse: what the wheel, Shift/Ctrl/Alt+wheel and each drag do (plotMouse, Settings › Plot); symbol style ANSI / IEC / JIS / GB, supply rails drawn as arrow or bar, per-kind exceptions (symbolStyle, the person's); this cell's style (cellSymbolStyle: one undoable change to the open cell, its parts redrawn); theme / dark mode / light mode (theme) and the key strip / key hints (keyStrip), kept in each browser and sent to every window of the person in both apps. " +
-  "Elsewhere: keys → set_hotkey / reset_hotkeys; breaks, night, scene (the companion) → companion_settings; an add-on on or off → request_feature (the person allows it); chat model, images and voice → only the person, open_tab settings section \"chat\"; which Python runs computed traces, how agents' scripts are contained, downloads for it → only the person, open_tab settings section \"python\" (D0503). " +
+  "Elsewhere: keys → set_hotkey / reset_hotkeys; breaks, night, scene (the companion) → companion_settings; an add-on on or off → request_feature (the person allows it); chat model, images and voice → only the person, open_tab settings section \"chat\"; which Python runs computed traces, how agents' scripts are contained, downloads for it → only the person, open_tab settings section \"python\" (D0503); whether agents ask before adding an Arduino library → only the person, open_tab settings section \"agents\". " +
   "Only change what the person asked for.";
 
 export const SETTINGS_TOOLS: ToolDef[] = [
@@ -84,7 +84,7 @@ export const SETTINGS_TOOLS: ToolDef[] = [
       gridBackground: z.object({ schematic: z.boolean().optional(), layout: z.boolean().optional() }).optional().describe("A grid behind the schematic and/or the 2D layout (D0471); both off by default. The layout's mm grid while a board outline is drawn is always shown."),
       simKeepRaw: z.number().int().min(0).optional().describe("Simulation (D0158): each sim's newest N runs keep their raw results (out.raw, the big file); older runs keep deck.cir, log.txt and run.json. Default 5; 0 = keep all. A rerun with nothing changed replaces the last run anyway."),
       talkSend: z.enum(["auto", "review"]).optional().describe('Talking while drawing (D0356): "auto" (default): letting go of the talk key sends the words and the drawing at once; "review": the words go into the input to read first'),
-      plotMouse: z.record(z.enum(Object.keys(PLOT_GESTURES) as [PlotGesture, ...PlotGesture[]]), z.enum(PLOT_GESTURE_ACTIONS as [PlotGestureAction, ...PlotGestureAction[]])).optional().describe(`The Plot window's mouse (D0501, Settings › Plot): gesture → action, merged over the person's own; {} resets to the defaults (wheel zoom, Shift+wheel zoomX, Ctrl+wheel zoomY, drag pan, Shift+drag panX, Ctrl+drag panY, right-drag box). "zoom", "pan" and "box" follow the window's Zoom / Pan buttons.`),
+      plotMouse: z.record(z.enum(Object.keys(PLOT_GESTURES) as [PlotGesture, ...PlotGesture[]]), z.enum(PLOT_GESTURE_ACTIONS as [PlotGestureAction, ...PlotGestureAction[]])).optional().describe(`The Plot window's mouse (D0501, Settings › Plot): gesture → action, merged over the person's own; {} resets to the defaults (wheel zoom, Shift+wheel zoomX, Ctrl+wheel zoomY, drag box, Shift+drag panX, Ctrl+drag panY, right-drag pan). "zoom", "pan" and "box" follow the window's Zoom / Pan buttons.`),
       symbolStyle: StyleArg.optional().describe("The person's symbol style for parts placed from the generic library (D0331), changed over what they have. A cell's own style wins over it."),
       cellSymbolStyle: StyleArg.extend({ clear: z.boolean().optional().describe("true: the cell has no style of its own (each person's own)") }).optional().describe("This cell's symbol style (the open cell): set, and its parts redrawn in it, in one undo step, as Settings' \"Switch this cell\". Wires stay on their pins. Only when the person asks to change the cell."),
       theme: z.enum(["light", "dark", "system"]).optional().describe('Theme: "dark" (dark mode), "light", or "system" (follow the computer). Kept in each browser; every window of the person changes, in Zhinü and Niulang.'),
@@ -143,7 +143,7 @@ async function settingsList(ctx: ToolContext): Promise<string> {
   };
   const project = await tryCall(() => ctx.project());
   const features = await tryCall(() => ctx.call("features.list", {}));
-  const chat = await tryCall(() => ctx.call("chat.status", {}));
+  const chat = await tryCall(() => ctx.call("chat.status", { computer: true }));
   const c = { ...COMPANION_DEFAULTS, ...p.companion };
   const g = p.gridBackground ?? {};
   const ink = p.agentInk ?? {};
@@ -161,6 +161,7 @@ async function settingsList(ctx: ToolContext): Promise<string> {
     `- Symbol style, supply rails drawn as, exceptions per part kind: ${styleText(p.symbolStyle)} (symbolStyle)`,
     `- This cell's style (kept in the cell${project ? `, ${project.name}` : ", no cell open"}): ${project ? (librariesOf(project).style ? styleText(librariesOf(project).style) : "each person's own") : "–"} (cellSymbolStyle, one undo step)`,
     `- Agent changes: ${p.agentEdits === "propose" ? "Manual" : "Auto"} (agentEdits; only when the person asks)`,
+    `- Adding Arduino libraries: ${p.agentLibraries === "go" ? "go ahead" : "ask the person first"} (only the person changes it: Settings → Agents, open_tab)`,
     `- Agents' drawings: ${ink.hidden ? "hidden" : "shown"}, ${ink.rough === false ? "smooth" : "rough"}, ${ink.playback ?? "live"} (agentInk)`,
     `- Talking while drawing: ${p.talkSend === "review" ? "review first" : "send at once"} (talkSend)`,
     `- Plot window mouse: ${p.plotMouse && Object.keys(p.plotMouse).length ? Object.entries(p.plotMouse).map(([g, a]) => `${g} ${a}`).join(", ") : "the defaults"} (plotMouse)`,

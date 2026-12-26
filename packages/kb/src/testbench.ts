@@ -204,7 +204,7 @@ export function benchTakes(bench: Meta, c: SlotCandidate): "tests" | "fits" | un
 
 /** A bench folder's name from what it tests (no `-tb-`): the part's kind word (its first keyword) and the test. */
 export function benchFolderName(part: { keywords?: unknown; name?: unknown; folder?: string }, test: string): string {
-  const slug = (s: string) => s.trim().toLowerCase().replace(/[^a-z0-9.]+/g, "-").replace(/^[-.]+|-+$/g, "");
+  const slug = (s: string) => s.trim().toLowerCase().replace(/[^a-z0-9.]+/g, "-").replace(/^[-.]+|-+$/g, "").slice(0, 80);
   const kw = Array.isArray(part.keywords) ? part.keywords.map((k) => (typeof k === "string" ? slug(k) : "")).find((k) => k && k.length <= 24) : undefined;
   const kind = kw || slug(typeof part.name === "string" ? part.name : part.folder ?? "part") || "part";
   const t = slug(test);

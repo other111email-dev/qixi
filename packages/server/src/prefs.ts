@@ -37,6 +37,18 @@ export class PrefsStore {
     return this.all[person] ?? {};
   }
 
+  /** Somebody was removed: their last cells go, so the next one of that name doesn't start on them. Other settings stay. */
+  forget(who: (person: string) => boolean): void {
+    let changed = false;
+    for (const [person, p] of Object.entries(this.all)) {
+      if (!who(person) || (!p.recent && !p.workspace)) continue;
+      const { recent: _r, workspace: _w, ...rest } = p;
+      this.all[person] = rest;
+      changed = true;
+    }
+    if (changed) writeFileSync(this.file, `${JSON.stringify(this.all, null, 2)}\n`);
+  }
+
   set(person: string, patch: Prefs): Prefs {
     const clean: Prefs = {};
     if (patch.keymap) {
@@ -54,6 +66,10 @@ export class PrefsStore {
     if (patch.agentEdits !== undefined) {
       if (!["propose", "direct"].includes(patch.agentEdits)) throw new Error('agentEdits is "propose" or "direct"');
       clean.agentEdits = patch.agentEdits;
+    }
+    if (patch.agentLibraries !== undefined) {
+      if (!["ask", "go"].includes(patch.agentLibraries)) throw new Error('agentLibraries is "ask" or "go"');
+      clean.agentLibraries = patch.agentLibraries;
     }
     if (patch.claudeCodeMode !== undefined) {
       if (!["manual", "acceptEdits", "auto", "plan"].includes(patch.claudeCodeMode)) throw new Error('claudeCodeMode is "manual", "acceptEdits", "auto" or "plan"');
@@ -125,6 +141,11 @@ export class PrefsStore {
     if (patch.companion !== undefined) clean.companion = checkCompanion(patch.companion, cur.companion);
     // Recently opened, per app (batch 16 item 12, D0361): each app in the patch replaces its list, others kept.
     if (patch.recent !== undefined) clean.recent = checkRecent(patch.recent, cur.recent);
+    if (patch.exampleNews !== undefined) {
+      const n = patch.exampleNews;
+      if (typeof n !== "object" || n === null || Object.entries(n).some(([k, v]) => !k || k.length > 300 || !Number.isInteger(v) || v < 1)) throw new Error("exampleNews is { <key>: <version> }");
+      clean.exampleNews = { ...cur.exampleNews, ...n };
+    }
     if (patch.workspace !== undefined) clean.workspace = checkWorkspaceCells(patch.workspace, cur.workspace);
     // The library window's sizes and inputs mode (batch 18, Zhinü D0382): a patch over what the person has.
     if (patch.library !== undefined) clean.library = checkLibraryPrefs(patch.library, cur.library);

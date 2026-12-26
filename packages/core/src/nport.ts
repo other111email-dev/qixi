@@ -219,7 +219,7 @@ export const nportGenerated = (parameters: Record<string, string> | undefined, p
 
 /** The name of the first `.subckt` in a text and its port count. */
 export function subcktHead(text: string): { name: string; ports: number } | undefined {
-  const m = /^\s*\.subckt\s+(\S+)((?:[ \t]+[^\s=]+(?=[ \t]|$))*)/im.exec(text);
+  const m = /^[^\S\r\n\u2028\u2029]*\.subckt\s+(\S+)((?:[ \t]+[^\s=]+(?=[ \t]|$))*)/im.exec(text);
   if (!m) return undefined;
   const words = m[2]!.trim().split(/\s+/).filter((w) => w && !/^params:/i.test(w));
   return { name: m[1]!, ports: words.length };

@@ -5,6 +5,7 @@
  */
 import type { AccessLevel } from "@zhinu/core";
 import { AccessStore } from "@zhinu/server/access";
+import { forgetPerson } from "@zhinu/server/forget";
 import { peopleUsage } from "./usage.ts";
 
 const LEVELS: AccessLevel[] = ["owner", "editor", "viewer"];
@@ -13,13 +14,13 @@ const level = (v: string | undefined): AccessLevel => {
   return v as AccessLevel;
 };
 
-export async function runPeople(args: string[], values: { as?: string; url?: string; json?: boolean }, who: () => string): Promise<number> {
+export async function runPeople(args: string[], values: { as?: string; url?: string; json?: boolean; yes?: boolean }, who: () => string): Promise<number> {
   const store = new AccessStore();
   const [sub, ...rest] = args;
   if (!sub || sub === "list") {
     const l = store.list();
     if (values.json) return console.log(JSON.stringify(l, null, 2)), 0;
-    if (!l.people.length) console.log("Nobody has a link or a signed-in device yet. Make a link: zhinu people invite <name>");
+    if (!l.people.length) console.log("Nobody is here yet. Make a link: zhinu people invite <name>");
     for (const p of l.people) {
       console.log(`${p.name}  ${p.level}`);
       for (const d of l.devices.filter((x) => x.person === p.name)) console.log(`  device ${d.id}  ${d.label}, since ${d.at.slice(0, 10)}, until ${d.expires.slice(0, 10)}`);
@@ -37,6 +38,17 @@ export async function runPeople(args: string[], values: { as?: string; url?: str
   if (sub === "remove" && rest[0]) {
     if (!store.removeDevice(rest[0])) throw new Error("No device with that id is signed in");
     return console.log("Signed out. An open connection closes within half a minute."), 0;
+  }
+  if (sub === "remove-person" && rest.length) {
+    const name = rest.join(" ");
+    if (store.lastOwner(name) && !values.yes) throw new Error(`${name} is the only owner here. Without one nobody can invite people, change what they may do or open them an AI, until you make a new owner's link in this terminal. Nothing was changed. To remove them all the same, add --yes`);
+    if (!store.removePerson(name)) throw new Error(`Nobody called ${name} is here`);
+    forgetPerson(name); // a running server drops them from its memory too, when it sees that they are gone
+    return console.log("Removed, with their devices, links, server AI, last cells and folders in Files. Their designs and chats stay."), 0;
+  }
+  if (sub === "take-over" && rest.length) {
+    console.log(`Every chat under the name ${store.takeOver(rest.join(" "))} opens for them now, whoever of that name wrote it.`);
+    return 0;
   }
   if (sub === "cancel" && rest[0]) {
     if (!store.cancelInvite(rest[0])) throw new Error("No unused link with that id");

@@ -26,7 +26,7 @@ export interface ModelSettingsProps {
   canChange?: boolean;
 }
 
-/** The whole form: provider and model, Images, Voice, Save. Loads its own status. */
+/** The whole form, always of this computer's own setup (chat.json), whatever AI the person picked for their chat: provider and model, Images, Voice, Save. Loads its own status. */
 export function ModelSettingsForm({ client, onSaved, onCancel, canChange = true }: ModelSettingsProps) {
   const [status, setStatus] = useState<ChatStatus>();
   const [draft, setDraft] = useState<ChatConfig>();
@@ -37,7 +37,7 @@ export function ModelSettingsForm({ client, onSaved, onCancel, canChange = true 
   const [saved, setSaved] = useState("");
   useEffect(() => {
     let live = true;
-    client.call("chat.status", {}).then((s) => live && (setStatus(s), setDraft(s.config)), (e: Error) => live && setError(e.message));
+    client.call("chat.status", { computer: true }).then((s) => live && (setStatus(s), setDraft(s.config)), (e: Error) => live && setError(e.message));
     client.call("voice.status", {}).then((v) => live && (setVoiceOk(v), setVoiceDraft(voiceDraftOf(v))), () => undefined);
     return () => { live = false; };
   }, [client]);
@@ -46,7 +46,7 @@ export function ModelSettingsForm({ client, onSaved, onCancel, canChange = true 
   useEffect(() => {
     if (!checking) return;
     let live = true;
-    const t = setTimeout(() => client.call("chat.status", {}).then((s) => live && setStatus((old) => (old ? { ...old, claudeCode: s.claudeCode } : s)), () => undefined), 1000);
+    const t = setTimeout(() => client.call("chat.status", { computer: true }).then((s) => live && setStatus((old) => (old ? { ...old, claudeCode: s.claudeCode } : s)), () => undefined), 1000);
     return () => { live = false; clearTimeout(t); };
   }, [client, checking, status]);
   if (!draft || !status) return error ? <p className="muted" role="alert">{error}</p> : <p className="muted">Loading…</p>;

@@ -16,6 +16,23 @@ import { hostTool, runTool, type ToolContext, type ToolDef, TOOLS, toolsFor } fr
 
 export const DEFAULT_CONFIG: ChatConfig = { provider: "openai-compatible", model: "", baseUrl: "http://localhost:11434/v1" };
 
+/**
+ * A model reached by way of the server's own code (Q0080), which holds the key, checks who may use it and
+ * counts it: the providers here get neither key nor address.
+ */
+export interface ModelAccess {
+  /** Sends one request to the model's API: `url`'s path and the body are used, never its host. */
+  fetch: typeof fetch;
+  /** As its people read it, e.g. "Server AI: Sonnet 5.6". */
+  name: string;
+  /** For provenance, without the address. */
+  label: string;
+  /** Where what they write goes, when it leaves the server's own network. */
+  host?: string;
+  /** The model takes an effort setting (Anthropic models differ). Undefined: send none. */
+  effort?: boolean;
+}
+
 /** How the agent is named in provenance. */
 export function providerLabel(c: ChatConfig): string {
   if (c.provider === "anthropic") return "anthropic (cloud) via Zhinü chat";
@@ -74,6 +91,8 @@ export interface ClaudeCodeHost {
    */
   mode?: () => ClaudeCodeMode;
   kb?: string;
+  /** Qixi's settings folder on this computer, and where it really is if it is a link: Claude Code may not write there (D0540). */
+  settings?: string[];
 }
 
 /** What Claude Code is told about working in Zhinü's chat with all its tools (Qixi Q0015). */
@@ -102,12 +121,18 @@ export function whereOf(c: ChatConfig): { where: "local" | "cloud"; host: string
 }
 
 /** A model that only looks and answers (no tools, nothing kept): an image model (D0144), or the chat model asked to read a picture (D0134). */
-export function createViewer(c: ChatConfig, cwd: string): ChatModel {
-  if (c.provider === "claude-code") return new ClaudeCodeModel({ model: c.model || "claude-opus-5-5", cwd, access: "read", appendSystemPrompt: "You are describing an image for Zhinü, a schematic editor. Answer with text only; you have no tools." });
-  return createModel(c);
+export function createViewer(c: ChatConfig, cwd: string, access?: ModelAccess): ChatModel {
+  if (c.provider === "claude-code" && !access) return new ClaudeCodeModel({ model: c.model || "claude-opus-5-5", cwd, access: "read", appendSystemPrompt: "You are describing an image for Zhinü, a schematic editor. Answer with text only; you have no tools." });
+  return createModel(c, undefined, access);
 }
 
-export function createModel(c: ChatConfig, host?: ClaudeCodeHost): ChatModel {
+export function createModel(c: ChatConfig, host?: ClaudeCodeHost, access?: ModelAccess): ChatModel {
+  if (access) {
+    if (!c.model) throw new Error("Choose a model first.");
+    if (c.provider === "anthropic") return new AnthropicModel({ model: c.model, fallbacks: false, access });
+    if (c.provider === "openai-compatible") return new OpenAICompatModel({ baseUrl: "http://server-ai.invalid/v1", model: c.model, name: access.name, fetch: access.fetch });
+    throw new Error("Claude Code isn't available here");
+  }
   if (c.provider === "claude-code") {
     if (!host) throw new Error("Claude Code isn't available here");
     const model = c.model || "claude-opus-5-5";
@@ -116,7 +141,7 @@ export function createModel(c: ChatConfig, host?: ClaudeCodeHost): ChatModel {
       cwd: host.cwd,
       mcp: { command: host.mcp.command, args: [...host.mcp.args, "--model", model, "--provider", providerLabel(c), "--on-behalf-of", host.human], ...(host.mcp.env ? { env: host.mcp.env } : {}) },
       access: c.claudeCodeAccess ?? "read",
-      ...(host.mode ? { full: { mode: host.mode, settings: () => claudeCodeSettings(host.kb) } } : {}),
+      ...(host.mode ? { full: { mode: host.mode, settings: () => claudeCodeSettings(host.kb, host.settings) } } : {}),
       appendSystemPrompt: `${SYSTEM_PROMPT}\n\n${host.mode ? CLAUDE_CODE_FULL_PROMPT : "You are running inside Zhinü's chat panel, started by Zhinü's server. The person is chatting in the app, not a terminal: they can't answer permission prompts, and anything that would need one is refused."} Zhinü's MCP tools (mcp__zhinu__*) act in the live session they're looking at. Zhinü keeps this Claude Code running for the chat; when it restarts it (settings changed, idle for a while, or the server restarted) the conversation continues with a fresh connection to Zhinü, so earlier connection troubles don't carry over. If those tools aren't in your list, they may be deferred or the zhinu server may still be starting: load them with ToolSearch (query \"+zhinu\" or select:mcp__zhinu__<name>), which waits for a server that is connecting, and call one. Only say the connection to Zhinü is down after a zhinu tool call has failed, and quote its error. Add-ons that are on (their sections follow, if any) bring their own tools through the same zhinu server (e.g. mcp__zhinu__niulang_show); when a question is about an add-on's things, load and use its tools, not the schematic ones.`,
     });
   }

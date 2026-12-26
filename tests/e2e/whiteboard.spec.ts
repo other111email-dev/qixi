@@ -90,7 +90,7 @@ test('in the chat, "circle line 2 of sims/tran-5ms.cir" opens the file there and
     await box.fill("circle line 2 of sims/tran-5ms.cir");
     await box.press("Enter");
     // The file opens at that line, highlighted, with the agent's ellipse round it.
-    const mark = page.locator(".code-line.code-mark");
+    const mark = page.locator(".cm-line.code-mark");
     await expect(mark).toHaveCount(1, { timeout: 20_000 });
     await expect(mark).toContainText(".include ../circuit.cir");
     await expect.poll(async () => Object.values((await state(c)).overlays).filter((o) => o.ink?.space.type === "file").map((o) => o.anchor), { timeout: 10_000 }).toEqual([expect.objectContaining({ type: "file", line: 2 })]);

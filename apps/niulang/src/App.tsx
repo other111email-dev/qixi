@@ -20,26 +20,32 @@ import { useTheme } from "@qixi/ui";
 import { type Actor, keymapOf, showCombo } from "@zhinu/core";
 import { niulangChatInk } from "./chat.ts";
 import { NIULANG_CALL_EVENT, NiulangCompanion, useCompanionOn } from "./companion.tsx";
-import { BESIDE_VIEW_EVENT, SketchPanel } from "./sketcher.tsx";
+import { BESIDE_VIEW_EVENT } from "./sketch-open.tsx";
 import type { SketchSupport } from "@niulang/core";
 import { ChatPanel, ExplorerPanel, FilePanel, ViewWindow, WhiteboardPanel } from "./panels.tsx";
 import { WorkspacePanel } from "./workspace-panel.tsx";
 import { connect, type NiulangClient } from "./session.ts";
+import { EngineNote } from "./engine-note.tsx";
 import { NiulangCtx, SlotsCtx, useAppState, useCellState, useNiulang } from "./state.tsx";
 import { frontView, isViewId, NEW_VIEW_EVENT, OPEN_WHITEBOARD_EVENT, openWindows, TOGGLE_WINDOW_EVENT, VIEW_IDS } from "./windows.ts";
 import { DIRECT_OF, KeymapCtx, NIULANG_APP_ACTIONS, NiulangHotkeys, niulangKeys, PANEL_OF, useKeymap, useNiulangKeymap, usePrefs } from "./keys.tsx";
 import { kbInkStore, type KbInkEvents, kbWhiteboardStore, type KbCall, whiteboardItem } from "./stores.ts";
 import { NiulangSettingsCtx, SettingsPanel } from "./settings.tsx";
-import { lazyPanel, PeopleHere, usePeopleHere } from "@qixi/workbench";
+import { connectionLost, justReloaded, lazyPanel, narrowWindow, PeopleHere, useConnectionLost, usePeopleHere, watchTyping } from "@qixi/workbench";
 // Windows whose code loads the first time they open (batch 41 p2, F20): the library (its own 3D previews) and the
-// Knowledge window.
+// Knowledge window; the sketcher and the Drawing window since batch 44.
 const LibraryPanel = lazyPanel(() => import("./library-panel.tsx"), "LibraryPanel");
 const KnowledgePanel = lazyPanel(() => import("./knowledge-panel.tsx"), "KnowledgePanel");
+const SketchPanel = lazyPanel(() => import("./sketcher.tsx"), "SketchPanel");
+const DrawingPanel = lazyPanel(() => import("./drawing-panel.tsx"), "DrawingPanel");
 import type { KnowledgeTarget } from "@qixi/workbench";
-import { DrawingPanel, drawingCommands, openDrawingOfOpenPart } from "./drawing-panel.tsx";
+import { drawingCommands, openDrawingOfOpenPart } from "./drawing-open.ts";
 import { mateFromSelection } from "./corners.tsx";
 import { cancelTool, deleteSelectedDimensions, startEdges, leaveForms, startTool } from "./tools.tsx";
 import { cancelExactForm } from "./exact-form.tsx";
+import { cancelStrength, strengthAddon } from "./strength-open.tsx";
+import { cancelWalk, useWalkPlay } from "./walkthrough-open.tsx";
+import { cancelMotion, motionAddon, motionNow, playMotion } from "./motion-open.tsx";
 import { cancelToleranceForm, startToleranceForm } from "./tolerance-form.tsx";
 import { cancelFeatureForm, featureFormState, FORM_OF, meshPicked, startFeatureForm } from "./feature-tools.tsx";
 import { cancelOutputs, toggleParams, toggleSection } from "./outputs-ui.tsx";
@@ -85,7 +91,13 @@ export function App() {
   useEffect(() => {
     let live = true;
     let c: NiulangClient | undefined;
-    connect().then((x) => { c = x.client; if (live) setConn(x); else x.client.close(); }, (e: Error) => live && setConn({ error: e.message }));
+    watchTyping(window);
+    connect().then((x) => { c = x.client; if (!live) return x.client.close(); setConn(x); void x.client.closed.then(() => live && connectionLost()); }, (e: Error & { served?: boolean }) => {
+      if (!live) return;
+      setConn({ error: e.message });
+      // There is a server, or was a moment ago: it is asked again.
+      if (e.served || justReloaded()) connectionLost();
+    });
     return () => { live = false; c?.close(); };
   }, []);
   if (!conn || "error" in conn) {
@@ -133,7 +145,7 @@ function Connected({ client, me, theme }: { client: NiulangClient; me: Actor; th
   const firstFront = useRef(true);
   useEffect(() => {
     if (firstFront.current) { firstFront.current = false; return; }
-    cancelToleranceForm(); cancelExactForm(); cancelFeatureForm(); cancelMoreForm(); cancelSurfaceForm(); cancelSheetForm(); cancelTool(); cancelOutputs(); cancelReview();
+    cancelToleranceForm(); cancelExactForm(); cancelFeatureForm(); cancelMoreForm(); cancelSurfaceForm(); cancelSheetForm(); cancelTool(); cancelOutputs(); cancelReview(); cancelStrength(); cancelMotion(); cancelWalk();
   }, [front]);
   const call = useMemo<KbCall>(() => ((m, p) => client.call(m, p as never)) as KbCall, [client]);
   // Kept ink and whiteboards hear the session's kbInk (an agent's sketch from the chat shows at once, Zhinü D0349).
@@ -155,8 +167,10 @@ function Connected({ client, me, theme }: { client: NiulangClient; me: Actor; th
     return () => window.removeEventListener(NIULANG_SAY, on);
   }, []);
   const api = useRef<DockviewApi>(undefined);
+  useWalkPlay(state);
   const companion = useCompanionOn(client);
   const features = useFeatures(client);
+  useEffect(() => { strengthAddon.set(features.includes("niulang-checks")); motionAddon.set(features.includes("niulang-motion")); }, [features]);
   // Sheet metal's keys and strip entries follow its add-on (batch 21 item G, Niulang D0188).
   const sheetOn = features.includes("niulang-sheet-metal");
   useEffect(() => setSheetAddon(sheetOn), [sheetOn]);
@@ -229,7 +243,7 @@ function Connected({ client, me, theme }: { client: NiulangClient; me: Actor; th
       // Draw to model (Niulang D0043): a reading shown on a part takes Tab, Ctrl+Enter, Ctrl+⌫ and Esc first.
       const dr = state.draw;
       // Esc leaves the tool that's on (the measurement in progress first).
-      if (a === "cancel" && (cancelToleranceForm() || cancelExactForm() || cancelFeatureForm() || cancelMoreForm() || cancelSurfaceForm() || cancelSheetForm() || cancelTool() || cancelOutputs() || cancelReview())) { e.preventDefault(); return; }
+      if (a === "cancel" && (cancelToleranceForm() || cancelExactForm() || cancelFeatureForm() || cancelMoreForm() || cancelSurfaceForm() || cancelSheetForm() || cancelTool() || cancelOutputs() || cancelReview() || cancelStrength() || cancelMotion() || cancelWalk())) { e.preventDefault(); return; }
       if (dr.draft && (a === "nextReading" || a === "keepProposal" || a === "dropProposal" || a === "cancel")) {
         const ok = a === "nextReading" ? dr.next() : a === "keepProposal" ? dr.keep() : dr.drop();
         if (ok) e.preventDefault();
@@ -237,7 +251,8 @@ function Connected({ client, me, theme }: { client: NiulangClient; me: Actor; th
       }
       // Driving a joint (Niulang D0088): Y plays / pauses; Esc stops driving (after a drawn mate or a proposal).
       if (a === "play") {
-        if (state.model?.kind === "assembly" && state.drive.play()) e.preventDefault();
+        // Motion open (Niulang 0258): its run is what plays.
+        if (motionNow() ? playMotion() : state.model?.kind === "assembly" && state.drive.play()) e.preventDefault();
         return;
       }
       // Check clashes (Niulang D0118): X, in an assembly; the answer goes on the card and its Clashes section.
@@ -317,7 +332,7 @@ function Connected({ client, me, theme }: { client: NiulangClient; me: Actor; th
         }
         // Beside the 3D window, not a tab in its group: Show in 3D brings the 3D window forward and the wiki stays in view.
         const view = a.getPanel(frontView.id());
-        a.addPanel({ id: "knowledge", component: "knowledge", title: "Knowledge", params: d.params, position: view ? { referencePanel: view.id, direction: "right" } : { direction: "right" } });
+        a.addPanel({ id: "knowledge", component: "knowledge", title: "Knowledge", params: d.params, position: view ? { referencePanel: view.id, direction: narrowWindow() ? "within" : "right" } : { direction: "right" } });
         return;
       }
       const p = a.getPanel(id);
@@ -379,7 +394,7 @@ function Connected({ client, me, theme }: { client: NiulangClient; me: Actor; th
       if (cell) slot.open(cell);
       else slot.clear();
       const near = viewRef(a);
-      a.addPanel({ id: VIEW_IDS[i]!, component: "view", title: "3D", params: cell ? {} : { searchFirst: Date.now() }, ...(near ? { position: { referencePanel: near, direction: "right" } } : a.getPanel("chat") ? { position: { referencePanel: "chat", direction: "left" } } : {}) });
+      a.addPanel({ id: VIEW_IDS[i]!, component: "view", title: "3D", params: cell ? {} : { searchFirst: Date.now() }, ...(near ? { position: { referencePanel: near, direction: narrowWindow() ? "within" : "right" } } : a.getPanel("chat") ? { position: { referencePanel: "chat", direction: "left" } } : {}) });
       fitWindows(a);
     };
     window.addEventListener(NEW_VIEW_EVENT, newView);
@@ -444,6 +459,8 @@ function Connected({ client, me, theme }: { client: NiulangClient; me: Actor; th
       <div className="app niulang">
         <Bar theme={theme} companion={companion} api={api} shown={shown} sessionMap={features.includes("session-map")} />
         {state.error && <div className="nl-error" role="alert"><span className="level-fail">✕</span> {state.error} <button type="button" className="mini" onClick={() => state.setError(undefined)}>×</button></div>}
+        <EngineNote client={client} />
+        <PhoneNote />
         <div className="body">
           <div className="dock">
             <DockviewReact
@@ -494,9 +511,11 @@ function Connected({ client, me, theme }: { client: NiulangClient; me: Actor; th
                 // does Niulang. Its tab is the last used one; the first time, the Workspace (Ben asked for that tab).
                 const filesOpen = window.innerWidth > 900;
                 if (filesOpen) {
-                  if (!filesTabRemembered()) filesWindow.set("workspace");
+                  if (!filesWindow.remembered()) filesWindow.set("workspace");
                   e.api.addPanel({ id: "explorer", component: "explorer", title: "Files", position: { referencePanel: "view", direction: "left" }, inactive: true });
                 }
+                // On a phone the picture alone (batch 49; as Zhinü, D0050): beside it the chat was a strip of one word a line.
+                if (narrowWindow()) return;
                 e.api.addPanel({ id: "chat", component: "chat", title: "Chat", position: { referencePanel: "view", direction: "right" } });
                 // Side windows at their widths; the 3D view takes the rest.
                 const sides: Record<string, number> = { ...(filesOpen ? { explorer: 240 } : {}), chat: 320 };
@@ -540,6 +559,7 @@ function Connected({ client, me, theme }: { client: NiulangClient; me: Actor; th
  * the dock otherwise split the room, and a 3D window got too narrow for its pane, d5b). Now and once laid out.
  */
 function fitWindows(a: DockviewApi) {
+  if (narrowWindow()) return; // one window with tabs there
   const fit = () => {
     const views = VIEW_IDS.map((x) => a.getPanel(x)).filter((x) => !!x);
     const sides = (a.getPanel("explorer") ? 240 : 0) + (a.getPanel("chat") ? 320 : 0);
@@ -565,14 +585,7 @@ function viewGroupRef(a: DockviewApi) {
   return g ? { referenceGroup: g } : undefined;
 }
 
-/** Whether this browser has a last-used Files window tab for Niulang (`niulang.filesTab`, Zhinü D0462). */
-function filesTabRemembered(): boolean {
-  try {
-    return localStorage.getItem("niulang.filesTab") !== null;
-  } catch {
-    return false;
-  }
-}
+const NARROW_TABS: Record<string, string> = { chat: "Chat", whiteboard: "Whiteboard", explorer: "Files", library: "Library", settings: "Settings" };
 
 /** Where each window opens when asked for (the bar, the chat's "Show the chat", the explorer). */
 function addWindow(a: DockviewApi, asked: string) {
@@ -580,6 +593,12 @@ function addWindow(a: DockviewApi, asked: string) {
   if (asked === "items") filesWindow.set("workspace");
   const id = asked === "items" ? "explorer" : asked;
   if (a.getPanel(id)) return a.getPanel(id)!.api.setActive();
+  // On a phone every window is a tab of the one there is (D0050): side by side none could be read.
+  if (narrowWindow() && a.panels.length) {
+    const title = isViewId(id) ? "3D" : NARROW_TABS[id];
+    if (title) a.addPanel({ id, component: isViewId(id) ? "view" : id, title, position: { referenceGroup: a.activeGroup ?? a.groups[0]! } });
+    return;
+  }
   if (id === "chat") a.addPanel({ id: "chat", component: "chat", title: "Chat", position: { direction: "right" } });
   // Beside the 3D view, or on its own when the view is closed (Items closes it now, Niulang D0215).
   if (id === "whiteboard") a.addPanel({ id: "whiteboard", component: "whiteboard", title: "Whiteboard", ...(viewRef(a) ? { position: { referencePanel: viewRef(a)! } } : {}) });
@@ -617,6 +636,23 @@ function toggleWindow(a: DockviewApi | undefined, asked: string) {
   addWindow(a, id);
 }
 
+/** Said once in a browser, on a phone: what Niulang is good for there. OK takes it away, and it doesn't come back. */
+function PhoneNote() {
+  const [shown, setShown] = useState(() => {
+    try {
+      return narrowWindow() && localStorage.getItem("niulang.phoneNote") === null;
+    } catch {
+      return false; // nothing is remembered here: it would come back every time
+    }
+  });
+  if (!shown) return null;
+  const close = () => {
+    setShown(false);
+    try { localStorage.setItem("niulang.phoneNote", "seen"); } catch { /* it was shown */ }
+  };
+  return <div className="file-note" role="note" data-testid="phone-note">On a phone, Niulang is mainly for looking: turn the picture, play a run, read. To build, use a larger screen. <button type="button" className="mini" onClick={close}>OK</button></div>;
+}
+
 /** The add-ons on in the session (features.list), live. */
 function useFeatures(client: NiulangClient): string[] {
   const [on, setOn] = useState<string[]>([]);
@@ -635,7 +671,7 @@ function Bar({ theme, companion, api, shown, sessionMap }: { theme: Theme; compa
   const drawing = useDrawing();
   const asks = useSharedAsks(s.client as never);
   const pending = (useFeaturesState(s.client as never)?.pending.length ?? 0) + asks;
-  const people = usePeopleHere(s.client);
+  const people = usePeopleHere(s.client), lost = useConnectionLost();
   const leavesMarker = useLeavesMarker(s.client as never, true, s.me.id, sessionMap);
   // New cells not seen yet (batch 25 review: with the Files window closed or on Files, they'd show nowhere): a count on
   // Files while the workspace isn't in sight. Seeing the workspace takes them off (workspace-panel.tsx).
@@ -670,7 +706,7 @@ function Bar({ theme, companion, api, shown, sessionMap }: { theme: Theme; compa
       settings={{ on: !!shown.settings, toggle: () => toggleWindow(api.current, "settings"), pending }}
       chat={{ on: !!shown.chat, toggle: () => toggleWindow(api.current, "chat") }}
       theme={{ choice: theme.choice, set: theme.setChoice }}
-      conn={{ mode: "live", label: s.me.id, title: "Connected to the session: changes are recorded as yours, and agents can join" }}
+      conn={lost ? { mode: "offline", label: "Offline", title: lost.words } : { mode: "live", label: s.me.id, title: "Connected to the session: changes are recorded as yours, and agents can join" }}
       afterConn={<PeopleHere people={people} />}
     />
   );

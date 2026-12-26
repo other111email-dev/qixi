@@ -230,7 +230,22 @@ export function kbWhiteboardStore(call: KbCall, item?: string, events?: KbInkEve
   };
   // A board changed by anyone (an agent's sketch from the chat, another window): the panel reads again.
   const off = events?.((e) => (e.whiteboard || e.space?.startsWith("scratch:")) && changed());
-  const at = () => (item ? { item } : {});
+  /** Of one item: what is asked for there stays there, also when the window moves on before it is done. */
+  const of = (it: string | undefined) => {
+    const at = it ? { item: it } : {};
+    return {
+      list: async () => (it ? (await call("kb.whiteboard.list", { item: it })).whiteboards.map(({ id, name }) => ({ id, name })) : []),
+      // The open cell's board (copied cells share board ids, D0468; batch 35 fix W 1).
+      get: async (id: string) => (await call("kb.whiteboard.get", { id, ...at })).whiteboard,
+      // A new board is the item's; one that exists stays where it is (the session keeps its folder).
+      put: async (board: KbWhiteboard) => void (await call("kb.whiteboard.put", { whiteboard: board, ...at })),
+      rename: async (id: string, name: string) => void (await call("kb.whiteboard.rename", { id, name, ...at })),
+      async remove(id: string) {
+        await call("kb.whiteboard.remove", { id, ...at });
+        changed();
+      },
+    };
+  };
   return {
     // The cell whose whiteboard view this is (none: nothing to list or add to).
     get home() {
@@ -242,24 +257,12 @@ export function kbWhiteboardStore(call: KbCall, item?: string, events?: KbInkEve
       item = next;
       changed();
     },
-    async list() {
-      const it = item;
-      if (!it) return [];
-      return (await call("kb.whiteboard.list", { item: it })).whiteboards.map(({ id, name }) => ({ id, name }));
-    },
-    // The open cell's board (copied cells share board ids, D0468; batch 35 fix W 1).
-    get: async (id) => (await call("kb.whiteboard.get", { id, ...at() })).whiteboard,
-    async put(board: KbWhiteboard) {
-      // A new board is the item's; one that exists stays where it is (the session keeps its folder).
-      await call("kb.whiteboard.put", { whiteboard: board, ...at() });
-    },
-    async rename(id, name) {
-      await call("kb.whiteboard.rename", { id, name, ...at() });
-    },
-    async remove(id) {
-      await call("kb.whiteboard.remove", { id, ...at() });
-      changed();
-    },
+    here: () => of(item),
+    list: () => of(item).list(),
+    get: (id) => of(item).get(id),
+    put: (board) => of(item).put(board),
+    rename: (id, name) => of(item).rename(id, name),
+    remove: (id) => of(item).remove(id),
     subscribe(fn) {
       fns.add(fn);
       return () => void fns.delete(fn);

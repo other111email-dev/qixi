@@ -24,6 +24,30 @@ export function inkRemoval(marks: InkMark[], keys: Set<string>): { erase: string
   return out;
 }
 
+/**
+ * Strokes put back by an undo or a redo, each under a new id; every step kept in `steps` that names one follows it (in
+ * place). Under its old id a stroke put back couldn't be told from the copy of it already removed, as long as the page
+ * hadn't heard of the removal: it was hidden with that copy, and the next change removed a mark that was gone, which the
+ * session refused (batch 46 item 1: a redo right after an undo did nothing). Returns copies: what is shown while they are
+ * on their way isn't changed by a later undo.
+ */
+export function putBack<I extends { space: InkSpace; stroke: Stroke }>(items: readonly I[], steps: readonly object[], newId: () => string): I[] {
+  const ids = new Map(items.map((i) => [strokeKey(i.space, i.stroke.id), newId()]));
+  const rename = (i: I) => {
+    const id = ids.get(strokeKey(i.space, i.stroke.id));
+    if (id) i.stroke = { ...i.stroke, id };
+  };
+  const seen = new Set<I>();
+  const visit = (s: object) => {
+    const x = s as { items?: I[]; before?: I[]; after?: I[]; steps?: object[] };
+    for (const l of [x.items, x.before, x.after]) if (Array.isArray(l)) for (const i of l) if (i.stroke && !seen.has(i)) (seen.add(i), rename(i));
+    x.steps?.forEach(visit);
+  };
+  steps.forEach(visit);
+  for (const i of items) if (!seen.has(i)) (seen.add(i), rename(i));
+  return items.map((i) => ({ ...i }));
+}
+
 /** One change to the store (Zhinü: one dispatch, so one entry in the design's history); the ids of the marks added. */
 export function applyInkChange(store: InkStore, c: { erase: string[]; add: NewInk[] }): Promise<string[]> {
   if (store.change) return store.change(c);

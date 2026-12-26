@@ -16,6 +16,9 @@ import { type CellView, type CellViewKey, cellViewRows, listedViews, type TreeRo
 const checkOf = (items: DesignItems, label: string): ItemRow | undefined => items.entries.find((e) => e.key === "checks")?.children?.find((c) => c.label === label);
 const entry = (items: DesignItems, key: ItemEntry["key"]): ItemEntry | undefined => items.entries.find((e) => e.key === key);
 
+/** Its assembly has a breadboard: Zhinü opens it, in the layout window, to look at and probe (Q0072). */
+const probed = (items: DesignItems): boolean => !!items.views?.includes("breadboard");
+
 /** The views the tree lists for a cell (its folders; BOM & configs whenever it places parts: the BOM is read from its schematic). */
 export function zhinuViews(items: DesignItems): CellView[] {
   const folders = new Set(items.views ?? []);
@@ -40,7 +43,9 @@ export function zhinuViews(items: DesignItems): CellView[] {
     else if (k === "models") {
       const n = entry(items, "models")?.badge;
       out.push({ key: k, ...(n ? { note: `${n} ${n === "1" ? "entry" : "entries"}` } : {}) });
-    } else out.push({ key: k });
+    }
+    else if (k === "assembly") out.push({ key: k, ...(probed(items) ? { here: true } : {}) });
+    else out.push({ key: k });
   }
   return out;
 }
@@ -68,6 +73,8 @@ export function viewOpen(items: DesignItems, k: CellViewKey): ItemOpen | { other
       return entry(items, "schematic")?.open;
     case "symbol":
       return { kind: "symbol" };
+    case "code":
+      return { kind: "code" };
     case "layout":
       return { kind: "board" };
     case "config":
@@ -75,6 +82,9 @@ export function viewOpen(items: DesignItems, k: CellViewKey): ItemOpen | { other
     case "datasheet":
     case "models":
       return { folder: `views/${k}` };
+    // For cross-probing, in the layout window; one of mechanical parts only has nothing of the schematic to probe: Niulang's.
+    case "assembly":
+      return probed(items) ? { kind: "breadboard" } : { other: "niulang" };
     // The cell's whiteboard view (Qixi Q0031): the whiteboard window, on its first board.
     case "whiteboard":
       return { kind: "whiteboard" };
@@ -91,6 +101,9 @@ export function addableViews(items: DesignItems): { key: CellViewKey; open: Item
   if (symbol?.open?.kind === "makeSymbol") out.push({ key: "symbol", open: symbol.open, ...(symbol.badge ? { label: `Symbol (${symbol.badge})` } : {}) });
   const layout = entry(items, "layout");
   if (layout?.open?.kind === "startBoard") out.push({ key: "layout", open: layout.open });
+  // Another way to build the schematic (Niulang 0257); a cell with an Uno program has it already.
+  if ((items.views ?? []).includes("schematic") && !items.views!.includes("breadboard") && !items.views!.includes("assembly")) out.push({ key: "assembly", open: { kind: "newBreadboard" } });
+  if (!(items.views ?? []).includes("code")) out.push({ key: "code", open: { kind: "code" } });
   // Q0031: a whiteboard is made only on purpose, from here (or by the agent's sketch tools on this cell).
   if (!(items.views ?? []).includes("whiteboard")) out.push({ key: "whiteboard", open: { kind: "newWhiteboard" } });
   return out;

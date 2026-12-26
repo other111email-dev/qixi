@@ -4,10 +4,14 @@
  * tabs, or popped out into separate windows
  * (other monitors). dockview (MIT) handles the layout.
  */
+import { endedWords, lostRun } from "./code/lost-run.ts";
 import { useLibraryFromUrl } from "./library-cells.ts";
 import { agentInkView, inkPlayback, onOpenHotkeyIndex, pressKey, registerCommands, registerOtherAppCommand, setKeyStripHidden, settingsCommands, settingsSection } from "@qixi/workbench";
 import { schematicCommands } from "./schematic-commands.ts";
 import { AddCell } from "./AddCell.tsx";
+import { exampleRows } from "./example-rows.ts";
+import { useExamples } from "./examples.ts";
+import { onProjectCopy, openCopyProject, type ProjectCopyAsk } from "./project-copy-open.ts";
 import { actionEdits, actorLabel, APP_ACTIONS, CIRCUIT_FILE, type EditAction, defaultExplorerRoots, EXPLORER_ROOTS_VERSION, type ExplorerRoot, type ExplorerRoots, moduleOfPanel, moveRoot, rootKey, showCombo } from "@zhinu/core";
 import {
   type DockviewApi,
@@ -21,13 +25,17 @@ import {
   type AddPanelPositionOptions,
 } from "dockview-react";
 import "dockview-react/dist/styles/dockview.css";
-import { Suspense, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { createPortal } from "react-dom";
 import { TrashDialog } from "./TrashDialog.tsx";
 import { useExplorerReveal } from "./explorer-reveal.ts";
 import { CALL_EVENT, Companion } from "./companion/ZhinuCompanion.tsx";
 import { ADDON_PANELS } from "./addon-panels.tsx";
 import { type LibraryRequest, openLibrary } from "./library-open.ts";
+import { askBeforeClose, closePanel, useConnectionLost } from "@qixi/workbench";
+import { CODE_EVENT, type CodeRequest } from "./code/open.ts";
+import { allDrafts, bringBack, filePlace, keptText, mayLose, useDraft, useKeptWords } from "./code/drafts.ts";
+import { besidePartner, LIVE_PLOT, rememberHands, tuckSchematic } from "./live/pair.ts";
 import type { SymbolEditorRequest } from "./symbol-editor/open.ts";
 import { isMarkdownFile, type MarkdownMode, MarkdownToggle, MarkdownView, showLink } from "./MarkdownView.tsx";
 import { folderFileOf, GROUPS, useZhinu, ZhinuProvider } from "./context.tsx";
@@ -35,7 +43,7 @@ import { ItemsPanel } from "./ItemsPanel.tsx";
 import { HotkeyHelp } from "./HotkeyHelp.tsx";
 import { FindDialog } from "./FindDialog.tsx";
 import { type DeleteTarget, Explorer, type FileEntry, isBoardFile, type MenuItem, type OpenAs, sheetDefault, sheetPlace } from "@qixi/workbench";
-import { boardViewer, viewerFor } from "./board/api.ts";
+import { type BoardOpen, boardViewer, viewerFor } from "./board/api.ts";
 import { fromBase64 } from "./board/open-files.ts";
 import { SchematicPanel } from "./SchematicPanel.tsx";
 import type { BoardWindowPrefs } from "./board/index.ts";
@@ -78,6 +86,7 @@ const SettingsPanel = lazyPanel(() => import("./SettingsPanel.tsx"), "SettingsPa
 const LibraryView = lazyPanel(() => import("./LibraryView.tsx"), "LibraryView");
 const SymbolEditorWindow = lazyPanel(() => import("./symbol-editor/SymbolEditorWindow.tsx"), "SymbolEditorWindow");
 const CodeView = lazyPanel(() => import("./CodeView.tsx"), "CodeView");
+const CodeWindow = lazyPanel(() => import("./code/CodeWindow.tsx"), "CodeWindow");
 const TechnologyUpdate = lazyPanel(() => import("./TechnologyUpdate.tsx"), "TechnologyUpdate");
 const ExportWizard = lazyPanel(() => import("./Interop.tsx"), "ExportWizard", null);
 const ImportWizard = lazyPanel(() => import("./Interop.tsx"), "ImportWizard", null);
@@ -131,7 +140,7 @@ function ExplorerPanel({ containerApi }: IDockviewPanelProps) {
         ? client.call("folder.readBytes", { dir, path }).then((r) => fromBase64(r.base64))
         : client.call("files.read", { root: root as "design" | "source" | "workspace", path: rest.join(":") }).then((r) => new TextEncoder().encode(r.text));
       return void ready
-        .then(() => (!f.folder && designs() ? boardViewer.reveal() : bytes().then(async (data) => {
+        .then(() => (!f.folder && designs() ? boardViewer.reveal(undefined, { show: "pcb" }) : bytes().then(async (data) => {
           const name = path.split("/").pop()!;
           // The KiCad board reader loads with the first board file opened (batch 41 p2).
           const { board } = (await import("@zhinu/kicad-io")).importBoardFiles([{ name, data }]);
@@ -319,6 +328,8 @@ function SchematicWindow(p: IDockviewPanelProps<CellParams>) {
 }
 
 // The layout add-on's settings form (e7): its chunk loads on the first "zhinu-layout-settings" ask, not at start (D0152).
+/** Copying a project to or from another Qixi (Q0063): loads when first asked for. */
+const ProjectCopy = lazyChunk(() => import("./ProjectCopy.tsx"), "ProjectCopy");
 const LayoutSettingsHost = lazyChunk(() => import("./board/layout/LayoutSettings.tsx"), "LayoutSettingsHost");
 const rawComponents = {
   // The Files window (batch 25 c16, D0462): one window, its tabs Workspace and Files (in its bar, @qixi/workbench WindowTab).
@@ -341,6 +352,8 @@ const rawComponents = {
   library: (p: IDockviewPanelProps<LibraryRequest>) => <LibraryView req={p.params ?? {}} />,
   // The Knowledge window (Qixi Q0043, batch 38 b6): a cell's wiki, from its 📖 Knowledge row.
   knowledge: (p: IDockviewPanelProps<KnowledgeTarget>) => <KnowledgePanel {...p} />,
+  // The Code window (batch 45 item 5, D0529): the open cell's programs and their run.
+  code: (p: IDockviewPanelProps<CodeRequest>) => <CodeWindow req={p.params ?? {}} panelId={p.api.id} onTitle={(t) => p.api.setTitle(t)} />,
   // The symbol editor (D0233): its own window, opened from the library view or a part's card.
   symbol: (p: IDockviewPanelProps<SymbolEditorRequest>) => <SymbolEditorWindow req={p.params ?? {}} />,
   // Add-on panels load as their own chunks, only while the add-on is on (D0152).
@@ -372,7 +385,7 @@ const rawComponents = {
 };
 
 /** What each kind of window shows, in words, for ink drawn over it (D0107). */
-const VIEW_NAMES: Record<string, string> = { knowledge: "Knowledge", explorer: "Files", items: "Workspace", schematic: "schematic", file: "file", chat: "Chat", board: "layout", session: "Session map", library: "Library", symbol: "Symbol editor", scratch: "Whiteboard", lab: "Lab bench", faults: "Faults", pdf: "PDF", browser: "Browser", table: "table", plot: "plot" };
+const VIEW_NAMES: Record<string, string> = { knowledge: "Knowledge", code: "Code", explorer: "Files", items: "Workspace", schematic: "schematic", file: "file", chat: "Chat", board: "layout", session: "Session map", library: "Library", symbol: "Symbol editor", scratch: "Whiteboard", lab: "Lab bench", faults: "Faults", pdf: "PDF", browser: "Browser", table: "table", plot: "plot" };
 
 /**
  * Every panel takes over zoom keys in the window it's in, so a popped-out window zooms on its own and follows the theme (@qixi/workbench windows.tsx, D0255),
@@ -442,7 +455,10 @@ function FilePanel({ fileId, line, pointKey: key, lines, panelId }: Omit<FilePar
     if (m !== (z.prefs.markdownView ?? "preview")) z.setPrefs({ markdownView: m });
   };
   const { prefix, path: inRoot } = splitFileId(fileId);
-  const fileText = z.fileText(fileId);
+  // What was typed and not saved (D0534), in Preview too; closing the tab asks.
+  const editKey = `${z.src.designId}\nfile\n${fileId}`, draft = useDraft(editKey);
+  useEffect(() => (draft ? askBeforeClose(panelId, () => mayLose([draft])) : undefined), [panelId, draft]);
+  const fileText = draft?.text ?? z.fileText(fileId);
   const jsonlMd = useMemo(() => (jsonl && mdMode === "preview" ? jsonlToMarkdown(inRoot, fileText, { subjectLink: showLink }) : undefined), [jsonl, mdMode, inRoot, fileText]);
   const client = z.src.client;
   const filesRef = useRef(z.files);
@@ -493,12 +509,18 @@ function FilePanel({ fileId, line, pointKey: key, lines, panelId }: Omit<FilePar
       </>
     : undefined;
   const toggle = md ? <MarkdownToggle mode={mdMode} onMode={chooseMd} /> : undefined;
+  const root = /^disk:(design|workspace):/.exec(fileId)?.[1] as "design" | "workspace" | undefined;
+  const edit = client && root ? {
+    client, root, path: inRoot, allowed: can(client, "edit_design"), said: !!note,
+    place: filePlace(client, { key: editKey, name: inRoot.split("/").pop()!, cell: z.src.designId, cellName: z.src.designs.find((d) => d.id === z.src.designId)?.label ?? z.src.designId, at: { root, path: inRoot } }),
+  } : undefined;
   const code = md && mdMode === "preview" ? (
     <MarkdownView key={fileId} text={jsonlMd ?? fileText} path={inRoot} bar={toggle} openPath={openPath} {...(readBytes ? { readBytes } : {})} />
   ) : (
     <CodeView
       key={fileId}
-      text={z.fileText(fileId)}
+      text={fileText}
+      {...(edit ? { edit } : {})}
       lang={z.files.find((f) => f.id === fileId)?.lang ?? "text"}
       {...(line !== undefined ? { focusLine: line, focusKey: key ?? 0 } : {})}
       {...(lines ? { highlight: lines } : {})}
@@ -685,20 +707,22 @@ function layoutWindowOn(d: DockviewApi, cell: string | undefined): IDockviewPane
   return (front && d.getPanel(front.id)) || d.getPanel("board") || on.map((w) => d.getPanel(w.id)).find(Boolean);
 }
 
-function showBoard(d: DockviewApi, viewerId = "board", cell?: string) {
+/** The id of the window brought forward. */
+function showBoard(d: DockviewApi, viewerId = "board", cell?: string): string {
   if (viewerId !== "board") {
     // Another board view (D0072): beside the main one if it's open.
     const p = d.getPanel(viewerId);
-    if (p) return p.api.setActive();
+    if (p) return p.api.setActive(), p.id;
     const ref = d.getPanel("board") ? "board" : views.front();
     d.addPanel({ id: viewerId, component: "board", title: "Layout", params: { viewerId }, ...withPosition(besideMain(d, ref)) });
-    return;
+    return viewerId;
   }
   // The page's cell's board (an agent's change, a probe, Find): in the window already on it, if any.
   const p = layoutWindowOn(d, cell) ?? d.getPanel("board");
-  if (p) return p.api.setActive();
+  if (p) return p.api.setActive(), p.id;
   const ref = views.front();
   d.addPanel({ id: "board", component: "board", title: "Layout", ...withPosition(besideMain(d, ref)) });
+  return "board";
 }
 
 let stepWindowNo = 0;
@@ -754,6 +778,18 @@ function showKnowledge(d: DockviewApi, req: KnowledgeTarget) {
   d.addPanel({ id: "knowledge", component: "knowledge", title: "Knowledge", params: req, ...withPosition(besideMain(d, views.front())) });
 }
 
+const isSideId = (id: string) => id in SIDE_PANELS;
+/** The Code window (D0529): one window, sent to the program and line asked for. */
+function showCode(d: DockviewApi, req: CodeRequest) {
+  const p = d.getPanel("code");
+  if (p) {
+    p.api.updateParameters({ program: undefined, file: undefined, line: undefined, ...req });
+    return p.api.setActive();
+  }
+  d.addPanel({ id: "code", component: "code", title: "Code", params: req, ...withPosition((!narrow() && besidePartner(d, "code", isSideId)) || besideMain(d, views.front())) });
+  if (!narrow()) tuckSchematic(d, isSideId);
+}
+
 /** The library view (D0216): one window, brought forward and sent to what was asked for (a cell, a part to bind). */
 function showLibrary(d: DockviewApi, req: LibraryRequest) {
   const p = d.getPanel("library");
@@ -804,6 +840,16 @@ function showTab(d: DockviewApi, req: OpenTab) {
     if (req.tab !== "browser") p.api.setTitle(title);
     return p.api.setActive();
   }
+  // A Run's curves (batch 45) take the place of the last run's, or of an empty Plot window: one window, not one a run.
+  if (req.tab === "plot" && req.follows) {
+    const empty = (x: OpenTab | undefined) => !x || !(x.fileId || x.kbFile || x.run || x.live || x.follow || x.data);
+    const plots = d.panels.filter((x) => x.id.startsWith("plot:"));
+    const was = plots.find((x) => (x.params as OpenTab | undefined)?.follows === req.follows) ?? plots.find((x) => empty(x.params as OpenTab | undefined));
+    if (was) {
+      d.addPanel({ id, component: "plot", title, params: req, position: { referencePanel: was.id, direction: "within" } });
+      return was.api.close();
+    }
+  }
   // Tables share one viewer window, as tabs (D0141, like files in D0139): a new table joins the table window in front (or the first one).
   if (req.tab === "table") {
     const groups = d.groups.filter((g) => g.panels.length > 0 && g.panels.every((x) => isTablePanel(x.id)));
@@ -828,8 +874,11 @@ function showTab(d: DockviewApi, req: OpenTab) {
     }, 0);
     return;
   }
+  // The live run's Plot and the Code window: a tall pair (D0530).
+  const pair = id === LIVE_PLOT && !narrow() ? besidePartner(d, LIVE_PLOT, isSideId) : undefined;
   const ref = views.front();
-  d.addPanel({ id, component: req.tab, title, params: req, ...withPosition(besideMain(d, ref)) });
+  d.addPanel({ id, component: req.tab, title, params: req, ...withPosition(pair ?? besideMain(d, ref)) });
+  if (pair) tuckSchematic(d, isSideId);
 }
 
 /** The top bar's Plot button (batch 26 d13): brings the Plot window in front forward, or opens an empty one (Open…, recent runs and captures). */
@@ -929,14 +978,23 @@ function Shell({ api }: { api: React.RefObject<DockviewApi | null> }) {
   const { src } = z;
   const localFiles = useRef<HTMLInputElement>(null);
   const editor0 = can(src.client, "edit_design");
+  const [copyAsk, setCopyAsk] = useState<ProjectCopyAsk>();
+  useEffect(() => onProjectCopy(setCopyAsk), []);
   // The cell search's actions, in each window's pill and the Workspace's Find a cell… (d9, D0471): Add a cell… opens the
   // form (New, Import from another tool, Open a KiCad file: the old menu's, D0456), Create "<typed>"… is added as you
   // type; Export stays here, the one way to it besides its key.
-  barActions.list = useMemo(() => [
+  const examples = useExamples(true);
+  const offered = useMemo(() => [
     // Whoever may make cells (D0127 roles: not a technician); offline the form still opens KiCad files and imports in the page.
     ...(editor0 || src.mode === "offline" ? [{ id: "__add__", label: "Add a cell…", run: () => z.askNewDesign() }] : []),
     ...(z.project ? [{ id: "__export__", label: "Export for another tool…", run: () => z.setInterop("export") }] : []),
-  ], [src.mode, editor0, !!z.project]);
+    // A whole project as one file for another Qixi (Q0063); bringing one in is a way of Add a cell….
+    ...(editor0 && src.client ? [{ id: "__copy__", label: "Copy a project to another Qixi…", run: () => openCopyProject() }] : []),
+    // The examples that come with Qixi (Q0062), last: a click adds one whole to the knowledge base and opens it. One that is there already is a cell like the others above; an assembly opens in Niulang.
+    ...(editor0 ? exampleRows(examples.list, (id) => void examples.add(id)) : []),
+  ], [src.mode, editor0, !!z.project, examples, src.client]);
+  // Before the page is painted.
+  useLayoutEffect(() => barActions.set(offered), [offered]);
   /** A new, empty schematic or layout window, its title's search focused (L7, D0456). */
   const newCellWindow = (kind: "schematic" | "layout") => {
     const d = api.current;
@@ -953,7 +1011,10 @@ function Shell({ api }: { api: React.RefObject<DockviewApi | null> }) {
       if (!d || !id) return;
       const on = d.panels.find((x) => x.api.component === "schematic" && (x.params as CellParams | undefined)?.cell === id);
       if (on) return on.api.setActive();
-      d.addPanel({ id: `schematic-${Date.now().toString(36)}`, component: "schematic", title: "Schematic", params: { cell: id }, ...withPosition(besideMain(d, views.front())) });
+      const fresh = `schematic-${Date.now().toString(36)}`;
+      d.addPanel({ id: fresh, component: "schematic", title: "Schematic", params: { cell: id }, ...withPosition(besideMain(d, views.front())) });
+      // In front at once, as an open one brought forward is: Ctrl+F and the page's cell are its, not the last window's.
+      openWindows.focus(fresh);
     };
     const newWin = (e: Event) => newCellWindow((e as CustomEvent<"schematic" | "layout">).detail ?? "schematic");
     // Find a cell… in the Workspace (d9, D0471): the cell (or a page of it) in the window in front, else in a new one.
@@ -989,7 +1050,15 @@ function Shell({ api }: { api: React.RefObject<DockviewApi | null> }) {
   useEffect(() => {
     const d = api.current;
     if (!d) return;
+    // The schematic in front takes the keys as soon as it is in front, not at its first click (batch 44 fx1: a schematic
+    // just opened and maximised, and A opened the part search in the hidden one). It may not have mounted yet: views
+    // keeps the id until it has.
+    const keysTo = (p: IDockviewPanel | undefined) => {
+      if (p?.api.component === "schematic") views.activate(p.id);
+    };
+    keysTo(d.activePanel);
     const sub = d.onDidActivePanelChange((e) => {
+      keysTo(e.panel);
       if (e.panel && openWindows.get().some((w) => w.id === e.panel!.id)) openWindows.focus(e.panel.id);
     });
     return () => sub.dispose();
@@ -1052,6 +1121,19 @@ function Shell({ api }: { api: React.RefObject<DockviewApi | null> }) {
     const m = moduleOfPanel(id);
     return m && !has.current(m.id) ? m : undefined;
   };
+  // A window asked for (a key, a link, the chat) before the dock is there, or an add-on's before the page has heard which
+  // add-ons are on: held, and opened then. It used to be dropped, saying the add-on is off (batch 46 item 1).
+  const featuresHeard = useRef(false);
+  featuresHeard.current = !!z.features || src.mode === "offline";
+  const held = useRef<CustomEvent[]>([]);
+  const holdAsk = (e: Event, addon: unknown) => {
+    if (api.current && (!addon || featuresHeard.current)) return false;
+    held.current.push(new CustomEvent(e.type, { detail: (e as CustomEvent).detail }));
+    return true;
+  };
+  useEffect(() => {
+    if (dockReady) for (const e of held.current.splice(0)) window.dispatchEvent(e);
+  }, [dockReady, z.features, src.mode]);
   useEffect(() => {
     const d = api.current;
     if (!d || !z.features) return;
@@ -1060,6 +1142,20 @@ function Shell({ api }: { api: React.RefObject<DockviewApi | null> }) {
       if (offPanel(p.id) || (p.id.startsWith("table") && params?.table && offPanel(params.table))) p.api.close();
     }
   }, [z.features]);
+  // The page loaded itself again after a restart: a program that was running isn't any more, and its window may be closed now.
+  useEffect(() => {
+    const was = lostRun(), client = src.mode === "live" ? src.client : undefined;
+    if (was && client) client.call("live.state", {}).then((r) => {
+      const words = endedWords(was, r.state, was.cell);
+      if (words) toast(words);
+    }, () => undefined);
+  }, [src.mode === "live" ? src.client : undefined]);
+  // With nothing open the Files tab has nothing to show: a browser that hasn't used it yet shows the Workspace until a cell opens; it isn't remembered.
+  const start = src.mode === "live" && !src.designId && !src.status;
+  useEffect(() => {
+    if (start && !filesWindow.remembered()) filesWindow.show("workspace");
+    else if (src.designId) filesWindow.show(undefined);
+  }, [start, src.designId]);
   // Hotkeys can ask for a panel (e.g. Chat).
   useEffect(() => {
     const on = (e: Event) => {
@@ -1072,13 +1168,23 @@ function Shell({ api }: { api: React.RefObject<DockviewApi | null> }) {
       // The old "PCB layout" window is the board view's layout editor now (D0260): old links and agents' views open the board.
       if ((kind as string) === "layout") return void (api.current && showBoard(api.current, "board", srcNow.current.designId));
       const m = offPanel(kind);
+      if (holdAsk(e, m)) return;
       if (m) return toast(`${m.name} is an add-on that is off: turn it on in Settings → Add-ons.`);
       if (api.current && !api.current.getPanel(kind)) addSidePanel(api.current, kind);
       else api.current?.getPanel(kind)?.api.setActive();
     };
     window.addEventListener("zhinu-panel", on);
     // An importer or agent opened a board (boardViewer.openBoard).
-    const board = (e: Event) => api.current && showBoard(api.current, (e as CustomEvent<string | undefined>).detail ?? "board", srcNow.current.designId);
+    const board = (e: Event) => {
+      if (!api.current) return;
+      const ask = (e as CustomEvent<BoardOpen | undefined>).detail, id = ask?.id ?? "board";
+      const at = showBoard(api.current, id, srcNow.current.designId), r = ask?.request;
+      // Another window than the one asked came forward: it shows the PCB, the breadboard, 2D or 3D. Framing
+      // asked for alone stays with the page's own viewer, whose marks they are; asked for together with these, it isn't done.
+      if (at === id || !(r?.show || r?.mode)) return;
+      viewerFor(at).ask({ ...(r.mode ? { mode: r.mode } : {}), ...(r.show ? { show: r.show } : {}) });
+      e.preventDefault();
+    };
     window.addEventListener("zhinu-board-open", board);
     // "＋ Board": another, empty board view.
     const more = () => api.current && showBoard(api.current, `board-${Date.now().toString(36)}`);
@@ -1094,6 +1200,8 @@ function Shell({ api }: { api: React.RefObject<DockviewApi | null> }) {
     window.addEventListener(KNOWLEDGE_EVENT, knowledge);
     const symbolEditor = (e: Event) => api.current && showSymbolEditor(api.current, (e as CustomEvent<SymbolEditorRequest>).detail ?? {});
     window.addEventListener("zhinu-symbol-editor", symbolEditor);
+    const code = (e: Event) => api.current && showCode(api.current, (e as CustomEvent<CodeRequest>).detail ?? {});
+    window.addEventListener(CODE_EVENT, code);
     const tab = (e: Event) => {
       // No browser tile when Zhinü runs in a browser (D0146): a product link goes to the Parts panel, a PDF to the PDF tab, other pages to a note.
       const routed = webInstead((e as CustomEvent<OpenTab>).detail);
@@ -1107,6 +1215,7 @@ function Shell({ api }: { api: React.RefObject<DockviewApi | null> }) {
         return;
       }
       const m = req.tab === "table" && req.table ? offPanel(req.table) : undefined;
+      if (holdAsk(e, m)) return;
       if (m) return toast(`${m.name} is an add-on that is off: turn it on in Settings → Add-ons.`);
       if (api.current) showTab(api.current, req);
     };
@@ -1117,6 +1226,7 @@ function Shell({ api }: { api: React.RefObject<DockviewApi | null> }) {
       window.removeEventListener("zhinu-tab", tab);
       window.removeEventListener("zhinu-session-map", sessionMap);
       window.removeEventListener("zhinu-library", library);
+      window.removeEventListener(CODE_EVENT, code);
       window.removeEventListener(KNOWLEDGE_EVENT, knowledge);
       window.removeEventListener("zhinu-symbol-editor", symbolEditor);
       window.removeEventListener("zhinu-scratch", scratch);
@@ -1320,7 +1430,7 @@ function Shell({ api }: { api: React.RefObject<DockviewApi | null> }) {
     const d = api.current;
     if (!d) return;
     const p = d.getPanel(kind);
-    if (p) p.api.close();
+    if (p) closePanel(p);
     else addSidePanel(d, kind);
   };
 
@@ -1329,14 +1439,20 @@ function Shell({ api }: { api: React.RefObject<DockviewApi | null> }) {
     const d = api.current;
     if (!d) return;
     for (const p of [...d.panels]) if (p.id.startsWith("file:")) p.api.close();
+    // Their text is kept (code/drafts.ts); it is saved in its own cell.
+    const left = allDrafts().filter((x) => x.place.cell !== src.designId);
+    if (left.length) toast(`Not saved yet: ${left.map((x) => `${x.place.name} in ${x.place.cellName}`).join(", ")}. It is kept while this page is open: open that cell and the file again to save it.`);
   }, [src.designId]);
 
   // Roles (D0069): what this page may do; the session enforces it either way.
   const role = roleOf(src.client);
   const editor = can(src.client, "edit_design");
+  // The server was away and the page loaded itself again: what was typed is here still (D0534).
+  const kept = useKeptWords(), lost = useConnectionLost();
+  useEffect(() => { if (src.mode === "live" && src.client && src.me) bringBack(src.client, src.me.id); }, [src.mode, src.client, src.me?.id]);
   // "What leaves this computer" beside the connection (D0437), with the session-map add-on.
   const sharedAsks = useSharedAsks(src.client);
-  const leavesMarker = useLeavesMarker(src.client, src.mode === "live", src.me?.id, z.has("session-map"));
+  const leavesMarker = useLeavesMarker(src.client, src.mode === "live" && !lost, src.me?.id, z.has("session-map"));
 
   return (
     <div className="app" data-role={role} data-design={z.project ? src.designId : ""}>
@@ -1370,7 +1486,7 @@ function Shell({ api }: { api: React.RefObject<DockviewApi | null> }) {
         {...(src.mode === "live" ? { settings: { on: open.settings, toggle: () => togglePanel("settings"), pending: (z.features?.pending.length ?? 0) + sharedAsks } } : {})}
         chat={{ on: open.chat, toggle: () => togglePanel("chat") }}
         theme={{ choice: z.themeChoice, set: (c) => z.setThemeChoice(c) }}
-        conn={{
+        conn={lost ? { mode: "offline", label: "Offline", title: lost.words } : {
           mode: src.mode,
           title: src.mode === "live" ? "Connected to the live session: agents can join" : src.mode === "offline" ? (src.refusedWhy ? `${src.refusedWhy}.` : src.refused ? "This browser isn't signed in to that Qixi: not the live session, no agents" : "No session server: only cells kept on this device, no agents") : "",
           label: src.mode === "live" ? `${src.me?.id}` : src.mode === "offline" ? (src.refusedWhy || src.refused ? "Not connected" : "Offline") : "…",
@@ -1387,6 +1503,7 @@ function Shell({ api }: { api: React.RefObject<DockviewApi | null> }) {
           </>
         }
         status={src.status}
+        kept={kept ? { words: kept, copy: () => void navigator.clipboard.writeText(keptText()).then(() => toast("Copied."), () => toast("The browser didn't allow copying.")) } : undefined}
       />
       <div className="body">
         <div className="dock">
@@ -1417,6 +1534,7 @@ function Shell({ api }: { api: React.RefObject<DockviewApi | null> }) {
                 if (isTablePanel(dragged) && o.group && o.group.panels.every((p) => isTablePanel(p.id))) return;
                 if (o.kind === "tab" || o.kind === "header_space" || (o.kind === "content" && o.position === "center")) o.preventDefault();
               });
+              rememberHands(e.api);
               e.api.addPanel({ id: "schematic-1", component: "schematic", title: "Schematic", params: {} });
               const shared = takeSharedLink(); // shared to the installed app (Android, D0092)
               const routed = shared ? webInstead({ tab: "browser", url: shared }) : undefined; // the Parts panel on the web (D0146)
@@ -1512,6 +1630,7 @@ function Shell({ api }: { api: React.RefObject<DockviewApi | null> }) {
       <UniversalInk />
       {z.helpOpen && <HotkeyHelp {...(helpQuery ? { query: helpQuery } : {})} onAsk={(text) => runInChat(text)} runAction={(a) => ((APP_ACTIONS as readonly string[]).includes(a) ? runApp(a as EditAction) : pressKey(z.keymap[a as EditAction]?.[0]))} />}
       {z.newDesignAsk && <AddCell />}
+      {copyAsk && <Suspense fallback={null}><ProjectCopy ask={copyAsk} onClose={() => setCopyAsk(undefined)} /></Suspense>}
       {finding && z.project && <FindDialog onClose={() => setFinding(false)} />}
       {z.interop === "import" && <ImportWizard />}
       {dragging && <div className="drop-hint" aria-hidden>Drop to import: KiCad, Altium, or a netlist from OrCAD, PADS, Virtuoso…</div>}

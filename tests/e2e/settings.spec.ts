@@ -52,6 +52,15 @@ test("header buttons follow the add-ons; Settings turns one on and off; agents a
 
     // The layout add-on has no window of its own any more: it is the board view's editor (D0260).
     const toggle = panel.getByRole("button", { name: /^Layout editor: (on|off)$/ });
+    const parasitics = panel.getByRole("button", { name: /^Board parasitics: (on|off)$/ });
+    if (addonsOn("parasitics")) {
+      // Board parasitics (D0535) needs it: disabled, and the page says why, until that is off.
+      await expect(toggle).toBeDisabled();
+      await expect(panel.locator('[data-feature="layout"]')).toContainText("Stays on while Board parasitics is on.");
+      await parasitics.click();
+      await expect(parasitics).toHaveAttribute("aria-pressed", "false");
+      await expect(panel.locator('[data-feature="layout"]')).not.toContainText("Stays on while");
+    }
     if (addonsOn("layout")) {
       await toggle.click();
       await expect(page.locator(".toast")).toContainText("Layout editor off");
@@ -148,7 +157,9 @@ test("All off and All on (D0138): every add-on at once, the core stays; leaves t
     expect(on.all).toBe(true);
     expect([...on.on].sort()).toEqual([...ADDON_IDS].sort());
 
-    // Turning one off afterwards leaves "all" (the rest stay on).
+    // Turning one off afterwards leaves "all" (the rest stay on). Layout editor only once Board parasitics, which needs it, is off.
+    await panel.getByRole("button", { name: /^Board parasitics: on$/ }).click();
+    await expect(panel.getByRole("button", { name: /^Board parasitics: off$/ })).toBeVisible();
     await panel.getByRole("button", { name: /^Layout editor: on$/ }).click();
     await expect(panel.getByRole("button", { name: /^Layout editor: off$/ })).toBeVisible();
     await expect(allOn).toBeEnabled();

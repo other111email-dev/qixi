@@ -161,3 +161,32 @@ test("minimum heights: a window stacked below folds when the app window is low, 
   expect(under).toBe(0);
   await page.screenshot({ path: `${SHOTS}/zhinu-tall-unfolded.png` });
 });
+
+test("a window asked for before the page has heard which add-ons are on opens once it has, and isn't said to be off", async ({ page }) => {
+  // The answer to features.list held back, as by a busy server (batch 46 item 1: on GitHub's machine Faults never came).
+  const ids = new Set<number>(), answers: (() => void)[] = [];
+  let hold = true;
+  const read = (m: string | Buffer) => { try { return JSON.parse(String(m)) as { id?: number; method?: string }; } catch { return {}; } };
+  await page.routeWebSocket(/\/rpc$/, (ws) => {
+    const server = ws.connectToServer();
+    ws.onMessage((m) => {
+      const r = read(m);
+      if (r.method === "features.list" && r.id !== undefined) ids.add(r.id);
+      server.send(m);
+    });
+    server.onMessage((m) => {
+      const { id } = read(m);
+      if (hold && id !== undefined && ids.has(id)) answers.push(() => ws.send(m));
+      else ws.send(m);
+    });
+  });
+  await open(page, 1920);
+  await panel(page, "faults");
+  await expect.poll(() => answers.length).toBeGreaterThan(0);
+  await expect(page.getByText("is an add-on that is off")).toHaveCount(0);
+  await expect(page.locator(".dv-tab", { hasText: "Faults" })).toHaveCount(0);
+  hold = false;
+  for (const send of answers.splice(0)) send();
+  await expect(page.locator(".dv-tab", { hasText: "Faults" })).toHaveCount(1);
+  await expect(page.getByText("is an add-on that is off")).toHaveCount(0);
+});

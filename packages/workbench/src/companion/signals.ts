@@ -30,6 +30,14 @@ export interface Pointing {
 
 export const POINT_EVENT = "zhinu-point";
 
+/**
+ * What each view said last, for a companion that arrives after it: both start in the same update, and a view that
+ * reported before she listened wasn't heard, so the next thing pointed at passed for its first word, old news (batch 46 item 1).
+ */
+export const lastPointings = new Map<string, Pointing>();
+
 export function signalPointing(p: Pointing): void {
+  if (p.doc) lastPointings.set(p.source, p);
+  else lastPointings.delete(p.source);
   window.dispatchEvent(new CustomEvent<Pointing>(POINT_EVENT, { detail: p }));
 }

@@ -9,6 +9,7 @@
  * dragged apart, and Pop out / Maximise / Close act on both. The two tabs are drawn in the window's own bar by
  * `WindowTab` (as the chat's ☰ is, D0446); the window opens on the tab last used (remembered per app).
  */
+import { closePanel } from "./before-close.ts";
 import type { IDockviewPanelHeaderProps } from "dockview-react";
 import { type ReactNode, useCallback, useSyncExternalStore } from "react";
 
@@ -20,6 +21,8 @@ const NAMES: Record<FilesTab, string> = { workspace: "Workspace", files: "Files"
 
 let app = "qixi";
 let tab: FilesTab = "files";
+/** Shown for now and not remembered: `tab` is what the person chose. */
+let shown: FilesTab | undefined;
 let readFor: string | undefined;
 const fns = new Set<() => void>();
 const keyOf = () => `${app}.filesTab`;
@@ -47,11 +50,12 @@ export const filesWindow = {
   },
   get(): FilesTab {
     read();
-    return tab;
+    return shown ?? tab;
   },
   set(t: FilesTab): void {
     read();
-    if (t === tab) return;
+    if (t === tab && !shown) return;
+    shown = undefined;
     tab = t;
     try {
       localStorage.setItem(keyOf(), t);
@@ -59,6 +63,20 @@ export const filesWindow = {
       /* not remembered */
     }
     for (const f of fns) f();
+  },
+  /** Show a tab without remembering it; undefined: back to the person's own. A tab they pick ends it. */
+  show(t: FilesTab | undefined): void {
+    if (t === shown) return;
+    shown = t;
+    for (const f of fns) f();
+  },
+  /** This browser has a last-used tab for the app; without one an app may choose what it starts on. */
+  remembered(): boolean {
+    try {
+      return localStorage.getItem(keyOf()) !== null;
+    } catch {
+      return false;
+    }
   },
   subscribe(f: () => void): () => void {
     fns.add(f);
@@ -96,7 +114,7 @@ export function FilesWindowTab({ api, hideClose }: IDockviewPanelHeaderProps & {
         </button>
       ))}
       {!hideClose && (
-        <button type="button" className="dv-default-tab-action" aria-label="Close tab" onPointerDown={(e) => e.preventDefault()} onClick={(e) => { e.preventDefault(); api.close(); }}>
+        <button type="button" className="dv-default-tab-action" aria-label="Close tab" onPointerDown={(e) => e.preventDefault()} onClick={(e) => { e.preventDefault(); closePanel({ id: api.id, api }); }}>
           ×
         </button>
       )}

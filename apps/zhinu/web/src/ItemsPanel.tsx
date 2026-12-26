@@ -6,20 +6,22 @@
  * (view-bar.tsx); whiteboards, knowledge, simulations and faults left the tree. The rows come from the session
  * (`cell.items`, the same data agents get in words, which still lists everything); offline they are made in the page. */
 import { openFabView, openKicadProject } from "./outputs.tsx";
-import { agoWords, type DesignItems, datasheetTarget, designItems, type ItemOpen, type ItemRow } from "@zhinu/core";
+import { agoWords, type DesignItems, datasheetTarget, designItems, isViewFolder, type ItemOpen, type ItemRow, projectOfCell } from "@zhinu/core";
 import { cellName, ItemsTree, type TreeMenuItem, type TreeRow } from "@qixi/workbench";
 import { itemsRows, viewOpen, viewRows, withPageBoards } from "./items-rows.ts";
 import { openInNiulang } from "./other-app.ts";
 import { CELL_VIEW_APP, cellViewRows, KNOWLEDGE_ROW, listedViews, viewOfRowKey, type CellViewKey } from "@qixi/workbench";
 import { openKnowledge } from "./knowledge-open.ts";
+import { openCode } from "./code/open.ts";
 import { libCellDir, parseLibCellId } from "./library-cells.ts";
 import { openLibrary } from "./library-open.ts";
+import { openCopyProject } from "./project-copy-open.ts";
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { askInChat } from "./ask-about.tsx";
 import { boardViewer, viewerFor } from "./board/api.ts";
 import { toast } from "./table/TableView.tsx";
 import { ensureDesignBoard } from "./board/design-board.ts";
-import { barActions, mainLayoutWindow, openWindows } from "./cell-scope.tsx";
+import { mainLayoutWindow, openWindows, useBarActions } from "./cell-scope.tsx";
 import type { SearchItem } from "./cell-search.ts";
 import { useZhinu } from "./context.tsx";
 import { cellLoaded } from "./live.ts";
@@ -74,11 +76,13 @@ export function ItemsPanel() {
   const [itemsFailed, setItemsFailed] = useState<string>();
   const trail = useSyncExternalStore(crumbStore.subscribe, crumbStore.get);
 
-  // An item made or removed in the workspace by anyone (an agent, Niulang, the CLI: Niulang D0052's kbChanged).
+  // An item, or a view of one, made or removed in the workspace by anyone (an agent, Niulang, the CLI: Niulang D0052's kbChanged).
   const [kbRev, setKbRev] = useState(0);
-  useEffect(() => client?.on("kbChanged", (c) => { if (c.items.created.length || c.items.removed.length) setKbRev((n) => n + 1); }), [client]);
+  useEffect(() => client?.on("kbChanged", (c) => { if (c.items.created.length || c.items.removed.length || c.paths.some(isViewFolder)) setKbRev((n) => n + 1); }), [client]);
   // Kept layout measurements listed under the layout (e11, D0495): read again when one is kept or removed.
   useEffect(() => client?.on("layoutMeasure", () => setKbRev((n) => n + 1)), [client]);
+  // A program written for the cell: its Code row (D0529).
+  useEffect(() => client?.on("code", () => setKbRev((n) => n + 1)), [client]);
   // A cell's symbol made, saved or removed in the symbol window (D0507): the Symbol row's badge, Make a symbol… → Symbol.
   useEffect(() => {
     const on = () => setKbRev((n) => n + 1);
@@ -186,7 +190,8 @@ export function ItemsPanel() {
     if (it.path) return void window.dispatchEvent(new CustomEvent("zhinu-open-cell-front", { detail: { cell: it.cell, path: it.path } }));
     if (has) toast(`${nameOf(it.cell).name} is already in the Workspace.`);
   };
-  const finder = <div className="items-filter-wrap"><FindACell actions={barActions.list} onPick={pick} /></div>;
+  const actions = useBarActions();
+  const finder = <div className="items-filter-wrap"><FindACell actions={actions} onPick={pick} /></div>;
   // Add a cell… (d9, D0471): a purple link under the cells, like Files' "Add a folder…", for whoever may make cells.
   const mayAdd = z.src.mode === "offline" || can(client, "edit_design");
 
@@ -251,8 +256,11 @@ export function ItemsPanel() {
   const cellMenu = (id: string): TreeMenuItem[] => [
     { label: "Open", run: () => openCellWindow(id) },
     { label: "Add a cell…", run: () => z.askNewDesign(), disabled: !mayAdd },
+    // Its whole project as one file (Q0063); a cell that is only in this browser, or a test design, has no project.
+    ...(id.startsWith("my/") ? [{ label: "Copy its project to another Qixi…", run: () => void copyProjectOf(id), disabled: !mayAdd }] : []),
     { label: "Remove from Workspace", run: () => removeCell(id), disabled: !mine.includes(id) },
   ];
+  const copyProjectOf = async (id: string) => openCopyProject(projectOfCell(id, (await client?.call("projects.list", {}).catch(() => [])) ?? []));
 
   if (!items && !rows.some((r) => !r.link)) return (
     <div className="items-panel">
@@ -263,10 +271,10 @@ export function ItemsPanel() {
 
   // The view a path of keys points at (Q0029: a cell's rows are its views), its cell's items, and the cell when it is a closed one.
   const viewAt = (path: string[]): { view?: CellViewKey; src?: DesignItems; cell?: string } => {
-    if (path.length !== 2) return {};
+    if (path.length < 2) return {};
     const closed = path[0]?.startsWith("cell:") ? path[0].slice(5) : undefined;
     const src = closed ? outlines[closed] : path[0] === "design" ? items : undefined;
-    const view = viewOfRowKey(path[1]);
+    const view = viewOfRowKey(path.at(-1));
     return src && view ? { view, src, ...(closed ? { cell: closed } : {}) } : {};
   };
   // The entry behind a view row, for its menu (the Symbol entry, the layout's).
@@ -296,7 +304,9 @@ export function ItemsPanel() {
       case "sheet":
         return z.openFile(`sheet:${o.path}`);
       case "board":
-        return void ensureDesignBoard(client, designId).then(() => boardViewer.reveal());
+        return void ensureDesignBoard(client, designId).then(() => boardViewer.reveal(undefined, { show: "pcb" }));
+      case "breadboard":
+        return boardViewer.reveal(undefined, { show: "breadboard" });
       // A kept layout measurement (e11, D0495): the layout, with it selected (its card shows it; Delete removes it).
       case "measurement":
         return void ensureDesignBoard(client, designId).then(() => {
@@ -305,6 +315,8 @@ export function ItemsPanel() {
           // The layout add-on's store loads with its first use, not at start (D0152).
           void import("./board/layout/store.ts").then(({ editorFor }) => editorFor(v).set({ measureSel: [o.id], selected: [], shapes: [], texts: [], vias: [], zone: undefined, pad: undefined }));
         });
+      case "code":
+        return openCode();
       case "bom":
         return openTab({ tab: "table", table: "bom" });
       case "parts": {
@@ -359,6 +371,14 @@ export function ItemsPanel() {
       // makes the first board (one undoable command), then opens it. Never made by opening anything.
       case "whiteboard":
         return void window.dispatchEvent(new CustomEvent("zhinu-scratch", { detail: o.id }));
+      // Laid out from the schematic and kept as the cell's assembly (Niulang 0257), then shown in the layout window (batch 47 item 2).
+      case "newBreadboard": {
+        if (!client) return toast("A breadboard needs the Qixi server.");
+        return void client.call("wiring.get", { fresh: true }).then((v) => client.call("wiring.write", { wiring: v.wiring, ...(v.hash ? { baseHash: v.hash } : {}), why: "Add a view… › Assembly" })).then(
+          () => boardViewer.reveal(undefined, { show: "breadboard" }),
+          (e: Error) => toast(e.message),
+        );
+      }
       case "newWhiteboard": {
         if (!client) return toast("A whiteboard needs the Qixi server.");
         return void client.call("dispatch", { commands: [{ type: "sketch.create", args: { name: "Whiteboard 1" } }] as never, why: "Add a view… › Whiteboard" }).then(

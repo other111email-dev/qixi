@@ -3,6 +3,7 @@
  * the ownership homes for the v6 layout. Zhinü owns only the part between its markers; the rest is the person's.
  * Portable (D0019).
  */
+import { FRONT_MATTER } from "./front-matter.ts";
 
 /** Zhinü's part of a file it wrote is between these markers; the rest is the person's (e8). */
 export const ZHINU_PART_START = "<!-- zhinu: start (written by Zhinü; edit outside these lines) -->";
@@ -87,7 +88,7 @@ dashes); the title is in the project's \`README.md\`. Each project holds:
 /** `_kb/ownership.md`'s homes for the v6 layout (front matter text; comments kept). Niulang's homes get their library
  * twins here too (Qixi Q0027); the other library homes come from kbSchemaVersion 14 (`withLibraryHomes`). */
 export function rewriteOwnershipV6(text: string): string {
-  const m = /^---[ \t]*\r?\n([\s\S]*?)\r?\n(?:---|\.\.\.)[ \t]*(?:\r?\n|$)/.exec(text);
+  const m = FRONT_MATTER.exec(text);
   if (!m) return text;
   let fm = m[1]!;
   fm = fm
