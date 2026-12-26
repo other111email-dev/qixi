@@ -159,7 +159,7 @@ function RecipePreview({ recipe }: { recipe: SolidRecipe }) {
   useEffect(() => {
     const el = host.current;
     if (!el) return;
-    const css = getComputedStyle(el);
+    const css = getComputedStyle(el); // Niulang's colours, whatever the window around it wears (`data-palette`, Q0086)
     const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, preserveDrawingBuffer: true });
     renderer.setPixelRatio(window.devicePixelRatio);
     renderer.localClippingEnabled = true; // a spring's ground ends
@@ -371,7 +371,7 @@ function RecipePreview({ recipe }: { recipe: SolidRecipe }) {
     return () => window.removeEventListener("keydown", onKey, true);
   }, []);
   return (
-    <div className="libview-3d" ref={host} role="img" aria-label={`3D preview of ${recipe.title}`} data-recipe={recipe.id} data-material={recipe.material ?? "not set"} onPointerEnter={() => ((inside.current = true), api.current?.redraw())} onPointerLeave={() => ((inside.current = false), api.current?.redraw())} onDoubleClick={() => api.current?.home()}>
+    <div className="libview-3d" ref={host} data-palette="niulang" role="img" aria-label={`3D preview of ${recipe.title}`} data-recipe={recipe.id} data-material={recipe.material ?? "not set"} onPointerEnter={() => ((inside.current = true), api.current?.redraw())} onPointerLeave={() => ((inside.current = false), api.current?.redraw())} onDoubleClick={() => api.current?.home()}>
       <div className="libview-3d-bar" role="toolbar" aria-label="Preview">
         <button type="button" className="mini" onClick={() => api.current?.home()} title="Fit the view (F)">F fit</button>
         <button type="button" className={`chip${measuring ? " on" : ""}`} aria-pressed={measuring} onClick={() => setMeasuring((m) => !m)} title="Measure between two points: corners, rims, centres (M); not kept">M measure</button>
@@ -483,7 +483,7 @@ function StepPreview({ file }: { file: string }) {
     return () => ((live = false), stop());
   }, [client, file]);
   return (
-    <div ref={host} className="libview-3d" data-step={file} data-state={state === "loading" || state === "ready" ? state : "error"}>
+    <div ref={host} className="libview-3d" data-palette="niulang" data-step={file} data-state={state === "loading" || state === "ready" ? state : "error"}>
       {state !== "loading" && state !== "ready" && <div className="fp-warn libview-empty">{state}</div>}
     </div>
   );

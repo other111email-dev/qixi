@@ -69,6 +69,11 @@ export interface DrcEnv {
 
 const last = new Map<string, DrcRunResult>();
 export const lastDrc = (designId: string): DrcRunResult | undefined => last.get(designId);
+/** The cell got its id (Qixi Q0084): what was kept under its old name goes on under the new one. */
+export function renameDrc(from: string, to: string): void {
+  const had = last.get(from);
+  if (had && last.delete(from)) last.set(to, had);
+}
 
 /** The layout to check and where it came from. */
 export async function drcLayout(env: DrcEnv, sample?: "gf180"): Promise<{ db: Layout; from: DrcRunResult["from"]; files: string[]; dir?: string; /** How the cell's own layout's pours stand (pour-state.ts). */ pours?: PourStates; /** In words, its parts an older version flipped with wrong pads (layout-store.ts). */ flips?: string }> {

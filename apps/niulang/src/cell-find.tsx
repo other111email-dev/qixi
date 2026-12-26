@@ -29,7 +29,7 @@ function whereOf(i: ItemRow): string {
  * knowledge base). Only cells Niulang opens: never a Zhinü schematic. Pure, so it is unit-tested.
  */
 export function finderItems(items: ItemRow[], open: string | undefined, openElsewhere: readonly string[] = [], mine: readonly string[] = [], recent: readonly { id: string; at: string }[] = [], now = Date.now()): FinderItem[] {
-  const ws = new Set([...workspaceCells(items, open, mine).map((i) => i.id), ...openElsewhere]);
+  const ws = new Set([...workspaceCells(items, open, mine).filter(opensHere).map((i) => i.id), ...openElsewhere]);
   const used = new Map(recent.map((r) => [r.id, r.at]));
   return items.filter(opensHere).map((i) => {
     const at = used.get(i.id);
@@ -53,13 +53,13 @@ export function finderItems(items: ItemRow[], open: string | undefined, openElse
 /** The person's Workspace cells and recently opened cells, from their prefs. */
 export function useKept(): { mine: string[]; recent: { id: string; at: string }[]; add(id: string): boolean } {
   const v = useContext(NiulangSettingsCtx);
-  const mine = v?.prefs.workspace?.niulang ?? [];
+  const mine = v?.prefs.workspace?.cells ?? [];
   return {
     mine,
     recent: v?.prefs.recent?.niulang ?? [],
     add: (id) => {
       if (!v || mine.includes(id)) return false;
-      v.setPrefs({ workspace: { niulang: [...mine, id] } }); // Niulang's list only: the server keeps the other apps' (review fix 6)
+      v.setPrefs({ workspace: { cells: [...mine, id] } });
       return true;
     },
   };

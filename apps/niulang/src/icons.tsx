@@ -75,7 +75,7 @@ export const FEATURE_ICON: Record<Feature["feature"], Icon> = {
   pad: "🧱",
   pocket: "⛏️",
   hole: "🕳️",
-  frame: "🖼️",
+  frame: "🔳",
   "snap-clip": "🪝",
   "snap-catch": "⛏️", // a recess
   fillet: { drawn: "fillet" },

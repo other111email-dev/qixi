@@ -15,6 +15,8 @@ export interface DesignSource extends DesignInfo {
   own?: boolean;
   /** Zhinü's copy whose KiCad original is gone: `dir` is the copy's folder (D0058). */
   copyOnly?: boolean;
+  /** The KiCad file it is a copy of, by its address (`demo/ecc83`): its `id` is the copy's own (Qixi Q0084). */
+  source?: string;
 }
 
 export interface DesignRoots {

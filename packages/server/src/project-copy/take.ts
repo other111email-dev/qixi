@@ -8,7 +8,7 @@ import {
   type Actor, cellInkText, chatInkFileName, type CopyChoice, type CopyDone, parseCellInk, SIM_META_FILE, simFileRisks,
 } from "@zhinu/core";
 import { CELL_README, CHAT_DIR, CHAT_INK_DIR, cellReadmeText, readCellReadme } from "@zhinu/kb";
-import { appendHistoryFile, cellIdentity, cellIndex, invalidateCellIndex } from "@zhinu/kb-host";
+import { appendHistoryFile, cellIdAt, cellIdentity, cellIndex, invalidateCellIndex } from "@zhinu/kb-host";
 import { markCameIn } from "../came-in.ts";
 import { type ChatMeta, readExchanges, readIndex, writeIndex } from "../chat-folder.ts";
 import { whoOf } from "../trash.ts";
@@ -174,7 +174,7 @@ export async function takeProject(host: TakeHost, un: Unpacked, p: Planned, aske
   const chats = known.get("chats");
   const done = jobs.map((j) => ({
     key: j.s.item.key, title: j.s.item.kind === "cell" ? cellIdentity(kb, j.to).title : j.s.item.title, path: j.to, choice: j.choice,
-    ...(j.s.item.kind === "cell" && existsSync(join(kb, j.to, "views/schematic")) ? { design: `my/${j.to.split("/").pop()!}` } : {}),
+    ...(j.s.item.kind === "cell" && existsSync(join(kb, j.to, "views/schematic")) ? { design: cellIdAt(kb, j.to) ?? j.to } : {}),
   }));
   for (const x of p.staged) if (x.item.kind === "library" && !x.cell && writes(choiceOf(x))) done.push({ key: x.item.key, title: x.item.title, path: x.item.path, choice: "add" });
   if (project && loose.length) done.unshift({ key: "project", title: project.item.title, path: project.item.path, choice: projectChoice! });

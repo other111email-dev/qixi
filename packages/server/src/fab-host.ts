@@ -14,6 +14,11 @@ import { poursForFab } from "./pour-state.ts";
 
 const last = new Map<string, FabFilesResult>();
 export const lastFabFiles = (designId: string): FabFilesResult | undefined => last.get(designId);
+/** The cell got its id (Qixi Q0084): what was kept under its old name goes on under the new one. */
+export function renameFabFiles(from: string, to: string): void {
+  const had = last.get(from);
+  if (had && last.delete(from)) last.set(to, had);
+}
 
 export async function writeDesignFabFiles(
   env: DrcEnv,

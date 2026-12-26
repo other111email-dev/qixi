@@ -1,0 +1,32 @@
+/**
+ * A cell this page has open got another id (Qixi Q0084): an old link opened (`?design=my/knob-arm` is `knob-arm`), or a
+ * KiCad file became a cell at its first save. The session says so, and what holds the id in the page at that moment (its
+ * windows, unsaved texts, an open Draw text) goes on with the new one. Told once and not kept: the old name may be
+ * used again later, for another cell.
+ */
+export interface CellRename {
+  from: string;
+  to: string;
+  /** Only by its folder's name (an old link): what was typed for `from` isn't handed to it. */
+  guess?: boolean;
+}
+const told = new Set<(r: CellRename) => void>();
+export const onCellRenamed = (f: (r: CellRename) => void): (() => void) => {
+  told.add(f);
+  return () => void told.delete(f);
+};
+
+let last: CellRename | undefined;
+export function cellRenamed(from: string, to: string, guess?: boolean): void {
+  if (from === to) return;
+  last = { from, to, ...(guess ? { guess } : {}) };
+  for (const f of told) f(last);
+}
+/** Whether going from `was` to `now` is the same cell under its new id, not another cell opened. */
+export const sameCell = (was: string | undefined, now: string | undefined): boolean => was === now || (last !== undefined && last.from === was && last.to === now);
+
+/** A window's parameters with the new id where they had the old one; undefined: it isn't about that cell. */
+export function renamedParams(params: Record<string, unknown> | undefined, r: CellRename): Record<string, unknown> | undefined {
+  const keys = ["cell", "cellId"].filter((k) => params?.[k] === r.from);
+  return keys.length ? { ...params, ...Object.fromEntries(keys.map((k) => [k, r.to])) } : undefined;
+}

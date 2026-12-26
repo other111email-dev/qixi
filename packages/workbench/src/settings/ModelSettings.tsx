@@ -6,6 +6,7 @@
  */
 import type { ChatConfig, ChatStatus, ImageModelConfig, SessionClient, VoiceSettings, VoiceStatus } from "@zhinu/core";
 import { useEffect, useState } from "react";
+import { ClaudeCodeModeField } from "../chat/claude-code-mode.tsx";
 
 const PROVIDERS: { id: ChatConfig["provider"]; label: string }[] = [
   { id: "claude-code", label: "Claude Code (your Claude login)" },
@@ -69,6 +70,9 @@ export function ModelSettingsForm({ client, onSaved, onCancel, canChange = true 
     }
   };
   return (
+    <>
+    {/* A chat's own mode is its person's to choose, also where the form itself is not theirs to change. */}
+    {!canChange && draft.provider === "claude-code" && <ClaudeCodeModeField />}
     <fieldset className="settings-form" disabled={!canChange} aria-label="Chat and models">
       <label>
         Provider
@@ -116,6 +120,7 @@ export function ModelSettingsForm({ client, onSaved, onCancel, canChange = true 
               <option value="edit">Also edit files in the repo</option>
             </select>
           </label>
+          {canChange && <ClaudeCodeModeField />}
           <p className="muted">
             {status.claudeCode.checking && !status.claudeCode.installed
               ? "Checking Claude Code…"
@@ -124,7 +129,7 @@ export function ModelSettingsForm({ client, onSaved, onCancel, canChange = true 
               : status.claudeCode.loggedIn
                 ? `Claude Code ${status.claudeCode.version ?? ""} · signed in.`
                 : "Claude Code is installed but not signed in. In a terminal, run `claude auth login`, then save again."}{" "}
-            Runs Claude Code in the Zhinü repo, connected to this session. It reads AGENTS.md like a terminal session. Shell commands and anything else that would ask for permission are refused, since nobody can answer prompts from here.
+            Runs Claude Code in the Zhinü repo, connected to this session. It reads AGENTS.md like a terminal session. When it needs your permission it asks on a card in the chat.
           </p>
         </>
       ) : (
@@ -158,6 +163,7 @@ export function ModelSettingsForm({ client, onSaved, onCancel, canChange = true 
         {saved && !error && <span className="muted" role="status">{saved}</span>}
       </div>
     </fieldset>
+    </>
   );
 }
 

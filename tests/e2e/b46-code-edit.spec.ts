@@ -11,7 +11,7 @@ import { type Actor, connectSession } from "@zhinu/core";
 const RPC = `ws://localhost:${process.env["ZHINU_E2E_PORT"] ?? 5190}/rpc`;
 const ben: Actor = { kind: "human", id: "Ben" };
 const bot: Actor = { kind: "agent", id: "code-e2e", model: "test-model", provider: "playwright (not an AI)", onBehalfOf: "Ben" };
-const CELL = "my/knob-dimmer", OTHER = "fixture/knob_dimmer", P = "knob-dimmer", INO = "knob-dimmer.ino";
+const CELL = "knob-dimmer", OTHER = "fixture/knob_dimmer", P = "knob-dimmer", INO = "knob-dimmer.ino";
 
 /** Pictures to look at, in light and dark: ZHINU_SHOTS=<folder>. */
 const shot = async (page: Page, name: string) => {

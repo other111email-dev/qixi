@@ -67,6 +67,7 @@ import { type DeletePlace, OpenDialog, PanelInkTarget, useExplorerDelete } from 
 import { fileEntryOfChoice } from "./open-choice.ts";
 import { UniversalInk } from "./ink/UniversalInk.tsx";
 import type { StepPlace, StepShown } from "@zhinu/core";
+import { onCellRenamed, renamedParams, sameCell } from "./cell-renames.ts";
 import { needsOf, noteOf, planStepWindows, stepWindows, windowsNow } from "./step-windows.ts";
 import { useSimDecor } from "./sim/explorer.ts";
 import type { ToastAction } from "./undo-note.ts";
@@ -273,7 +274,7 @@ function useWindowPrefs(p: IDockviewPanelProps<CellParams>): BoardWindowPrefs {
 /** A window on a cell of its own (L7, D0456): its cell lives in the dock's parameters, so a saved layout keeps it. */
 function useWindowCellParams(p: IDockviewPanelProps<CellParams>, pin = true) {
   const z = useZhinu();
-  const cell = p.params.cell;
+  const cell = p.params.cell; // its cell's new id is put in the parameters (Shell, `onCellRenamed`)
   // A window from before L7 (or the first one, made before the page knew its cell) takes the page's cell, once.
   useEffect(() => {
     if (pin && cell === undefined && z.src.designId) p.api.updateParameters({ ...p.params, cell: z.src.designId });
@@ -291,7 +292,7 @@ function useWindowCellParams(p: IDockviewPanelProps<CellParams>, pin = true) {
 function BoardWindow(p: IDockviewPanelProps<CellParams>) {
   const z = useZhinu();
   const own = p.params.cell !== undefined && !!p.params.viewerId;
-  const { setCell, activate } = useWindowCellParams(p, own);
+  const { cell, setCell, activate } = useWindowCellParams(p, own);
   const onTitle = useCallback((t: string) => p.api.setTitle(t), [p.api]);
   const prefs = useWindowPrefs(p);
   if (!p.params.viewerId) return (
@@ -301,7 +302,7 @@ function BoardWindow(p: IDockviewPanelProps<CellParams>) {
   );
   if (!own) return <BoardPanel viewerId={p.params.viewerId} onTitle={onTitle} prefs={prefs} />;
   return (
-    <CellScope cell={p.params.cell} panelId={p.api.id} setCell={setCell} activate={activate}>
+    <CellScope cell={cell} panelId={p.api.id} setCell={setCell} activate={activate}>
       <LayoutWindow panelId={p.api.id} viewerId={p.params.viewerId} onTitle={onTitle} prefs={prefs} />
     </CellScope>
   );
@@ -1434,10 +1435,20 @@ function Shell({ api }: { api: React.RefObject<DockviewApi | null> }) {
     else addSidePanel(d, kind);
   };
 
+  // A cell's id changed: every window on it goes on with the new one, those not drawn now too, and a saved layout has it.
+  useEffect(() => onCellRenamed((r) => {
+    for (const p of api.current?.panels ?? []) {
+      const params = renamedParams(p.params, r);
+      if (params) p.api.updateParameters(params);
+    }
+  }), []);
+
   // Close file tabs when another design is opened.
+  const filesOf = useRef(src.designId);
   useEffect(() => {
-    const d = api.current;
-    if (!d) return;
+    const d = api.current, same = filesOf.current !== src.designId && sameCell(filesOf.current, src.designId);
+    filesOf.current = src.designId;
+    if (!d || same) return; // the same cell under its new id: its files stay open
     for (const p of [...d.panels]) if (p.id.startsWith("file:")) p.api.close();
     // Their text is kept (code/drafts.ts); it is saved in its own cell.
     const left = allDrafts().filter((x) => x.place.cell !== src.designId);
@@ -1455,7 +1466,7 @@ function Shell({ api }: { api: React.RefObject<DockviewApi | null> }) {
   const leavesMarker = useLeavesMarker(src.client, src.mode === "live" && !lost, src.me?.id, z.has("session-map"));
 
   return (
-    <div className="app" data-role={role} data-design={z.project ? src.designId : ""}>
+    <div className="app" data-palette="shared" data-role={role} data-design={z.project ? src.designId : ""}>
       <ShellBar
         brand="织女 Zhinü"
         files={{ on: open.explorer, toggle: () => togglePanel("explorer"), title: "Your workspace and the cell's files (one window, two tabs: Workspace and Files)" }}

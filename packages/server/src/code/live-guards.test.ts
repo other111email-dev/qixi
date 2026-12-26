@@ -22,7 +22,7 @@ const REPO = join(import.meta.dirname, "../../../..");
 const xspice = await findXspice(true);
 const ben: Actor = { kind: "human", id: "Ben" };
 const bot: Actor = { kind: "agent", id: "bot", model: "test-model", provider: "none", onBehalfOf: "Ben" };
-const CELL = "my/knob-dimmer";
+const CELL = "knob-dimmer";
 
 let c: SessionClient, url: string, close: () => void;
 const states: (LiveState | null)[] = [];
@@ -33,7 +33,7 @@ beforeAll(async () => {
   c = await connectSession(url, ben, WebSocket as never);
   c.on("live", (s) => void states.push(s));
   expect((await c.call("examples.add", { id: "knob-dimmer" })).designId).toBe(CELL);
-  await c.call("cell.open", { id: CELL });
+  expect((await c.call("cell.open", { id: "my/knob-dimmer" })).designId).toBe(CELL); // its old name (Q0084)
 });
 afterAll(() => (c?.close(), close()));
 afterEach(async () => {

@@ -61,6 +61,6 @@ test("a cell that couldn't be opened opens by itself once it is in the knowledge
   await page.goto(`/?design=${encodeURIComponent(cell)}`);
   await expect(page.locator(".schematic .panel-empty")).toContainText("This cell isn't in the knowledge base any more", { timeout: 30_000 });
   const made = await me!.call("cell.create", { name } as never) as { designId?: string; id?: string };
-  expect(made.designId ?? made.id).toBe(cell);
-  await expect(page.locator(`.schematic[data-cell="${cell}"] canvas.viewer`).first()).toHaveAttribute("data-view", /scale/, { timeout: 30_000 });
+  expect(made.designId ?? made.id).toBe(name); // the link's name is from before Qixi Q0084
+  await expect(page.locator(`.schematic[data-cell="${name}"] canvas.viewer`).first()).toHaveAttribute("data-view", /scale/, { timeout: 30_000 });
 });

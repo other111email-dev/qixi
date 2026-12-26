@@ -19,6 +19,7 @@ import { type KeyboardEvent, type ReactNode, useEffect, useLayoutEffect, useMemo
 import { createPortal } from "react-dom";
 import { capGroups, emptyGroups, searchCells, type SearchItem } from "./cell-search.ts";
 import { placePop } from "./DesignPicker.tsx";
+import { paletteAt } from "./window-palette.ts";
 
 /** A row of the list: the engine's item, with short muted words on its right (its folder, "×4 in ecc83-pp"). */
 export type FinderItem = SearchItem & { note?: string };
@@ -200,7 +201,7 @@ function FinderList({ anchor, children, label }: { anchor: HTMLElement | null; c
   const win = doc.defaultView;
   const pos = placePop({ left: rect.left, right: rect.right, top: rect.top, bottom: rect.bottom, width: Math.max(300, rect.width) }, { width: win?.innerWidth ?? 1000, height: win?.innerHeight ?? 800 });
   return createPortal(
-    <div className="bar-drop" role="listbox" aria-label={label} style={{ left: pos.left, width: pos.width, maxHeight: pos.maxHeight, ...(pos.top !== undefined ? { top: pos.top } : { bottom: pos.bottom }) }} onPointerDown={(e) => e.preventDefault()}>
+    <div className="bar-drop" data-palette={paletteAt(anchor)} role="listbox" aria-label={label} style={{ left: pos.left, width: pos.width, maxHeight: pos.maxHeight, ...(pos.top !== undefined ? { top: pos.top } : { bottom: pos.bottom }) }} onPointerDown={(e) => e.preventDefault()}>
       {children}
     </div>,
     doc.body,

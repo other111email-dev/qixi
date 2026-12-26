@@ -65,7 +65,7 @@ export async function strengthKb(features = "niulang,niulang-checks") {
     for (const [k, v] of [["ZHINU_FEATURES", was.f], ["ZHINU_CONFIG_DIR", was.c], ["NIULANG_STRENGTH_DIR", was.d]] as const) if (v === undefined) delete process.env[k]; else process.env[k] = v;
     for (const d of [dir, cfg, cache]) rmSync(d, { recursive: true, force: true });
   };
-  return { b, as, dir, cache, run, face, close };
+  return { b, as, url, dir, cache, run, face, close };
 }
 export type StrengthKb = Awaited<ReturnType<typeof strengthKb>>;
 

@@ -17,7 +17,7 @@ it("removes somebody, but the only owner only when told so twice", async () => {
   const run = (args: string[], yes?: boolean) => runPeople(["remove-person", ...args], yes ? { yes } : {}, () => "me");
   expect(await run(["mei", "lin"])).toBe(0);
   // As when an owner removes them on the page: their last cells and folders go, nobody else's.
-  expect(JSON.parse(readFileSync(join(dir, "prefs.json"), "utf8"))).toEqual({ "Mei Lin": { talkSend: "auto" }, Ben: { recent } });
+  expect(JSON.parse(readFileSync(join(dir, "prefs.json"), "utf8"))).toEqual({ "Mei Lin": { talkSend: "auto", schemaVersion: 2 }, Ben: { recent, schemaVersion: 2 } });
   expect(JSON.parse(readFileSync(join(dir, "explorer.json"), "utf8"))).toEqual({ "/kb": { Ben: roots } });
   expect(await run(["Olaf"])).toBe(0);
   await expect(run(["ben"])).rejects.toThrow(/only owner here.*Nothing was changed.*--yes/);

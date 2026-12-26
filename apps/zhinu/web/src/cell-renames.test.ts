@@ -1,0 +1,21 @@
+/** A cell's new id in the page (Qixi Q0084; the review of batch 50's item 1, findings 8 and 9). */
+import { expect, it } from "vitest";
+import { type CellRename, cellRenamed, onCellRenamed, renamedParams, sameCell } from "./cell-renames.ts";
+
+it("what holds the old id is told once; the old name used again later is another cell", () => {
+  const windows: Record<string, unknown>[] = [{ cell: "demo/ecc83", path: "a" }, { cell: "amp" }, { cellId: "demo/ecc83" }, {}];
+  const off = onCellRenamed((r: CellRename) => windows.forEach((p, i) => (windows[i] = renamedParams(p, r) ?? p)));
+  cellRenamed("demo/ecc83", "ecc83");
+  expect(windows).toEqual([{ cell: "ecc83", path: "a" }, { cell: "amp" }, { cellId: "ecc83" }, {}]);
+  // That cell is deleted and the KiCad file opened again: a window on it stays on it.
+  windows.push({ cell: "demo/ecc83" });
+  cellRenamed("amp", "amp-2");
+  expect(windows.at(-1)).toEqual({ cell: "demo/ecc83" });
+  off();
+});
+it("the first save of a KiCad file is no change of cell: Draw's text, its Undo and the open files go on", () => {
+  cellRenamed("demo/ecc83", "ecc83");
+  expect(sameCell("demo/ecc83", "ecc83")).toBe(true);
+  expect(sameCell("ecc83", "amp")).toBe(false);
+  expect(sameCell("ecc83", "demo/ecc83")).toBe(false);
+});

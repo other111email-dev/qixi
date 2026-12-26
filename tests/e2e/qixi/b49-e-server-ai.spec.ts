@@ -110,7 +110,7 @@ test("the owner opens an AI to Mei with a limit; she reaches it, gets more, and 
   await form.getByLabel("The key", { exact: true }).fill(STUB_KEY);
   await form.getByRole("button", { name: "Check and save" }).click();
   await form.getByLabel("Model", { exact: true }).selectOption({ label: "Sonnet 5.6" });
-  await expect(form.getByLabel("Server AI:")).toHaveValue("Sonnet 5.6");
+  await expect(form.getByLabel("Name:")).toHaveValue("Sonnet 5.6");
   await form.getByLabel("Price in").fill("10");
   await form.getByLabel("Price out").fill("100");
   await both(ben, "1-add-a-model");

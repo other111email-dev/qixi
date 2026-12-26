@@ -1,6 +1,6 @@
 /** Niulang's workspace (batch 25 L9, Niulang 0218; views only since batch 34 w1, Qixi Q0029), in the shared tree. */
 import { describe, expect, it } from "vitest";
-import { byRecent, cellHint, onlyBreadboard, opensHere, pathTo, targetOf, workspaceCells, workspaceRows } from "./workspace-rows.ts";
+import { cellHint, onlyBreadboard, opensHere, pathTo, targetOf, workspaceCells, workspaceRows } from "./workspace-rows.ts";
 
 const P = { folder: "ecc83", title: "ECC83 project" };
 const items = [
@@ -23,7 +23,7 @@ describe("Niulang's workspace rows (views only, Q0029)", () => {
     expect(targetOf([rows.at(-1)!.key])).toEqual({ kind: "add-cell" });
     expect(rows.some((r) => r.header || /whiteboard/i.test(r.label))).toBe(false);
     const view = (id: string) => rows.find((r) => r.key === id)!.children!.map((c) => `${c.icon} ${c.label}${c.note ? ` (${c.note})` : ""}`);
-    expect(view("ecc83-pp")).toEqual(["📄 Schematic (in Zhinü)", "▦ Layout (in Zhinü)", "🧊 3D", "📖 Knowledge"]);
+    expect(view("ecc83-pp")).toEqual(["📄 Schematic (in Zhinü)", "🖼️ Layout (in Zhinü)", "🧊 3D", "📖 Knowledge"]);
     expect(view("zho-0420")).toEqual(["🔣 Symbol (in Zhinü)", "📑 Datasheet (in Zhinü)", "📈 Models (in Zhinü)", "🧊 3D", "⚙️ Assembly", "📖 Knowledge"]);
     expect(view("ecc83-enclosure")).toEqual(["🧊 3D", "📐 Drawing", "📖 Knowledge"]);
     for (const r of rows) for (const c of r.children ?? []) expect(c.children).toBeUndefined();
@@ -47,10 +47,10 @@ describe("Niulang's workspace rows (views only, Q0029)", () => {
     expect(workspaceRows({ items, open: "floss-pick" }).find((r) => r.key === "floss-pick")!.children!.map((c) => c.label)).toEqual(["3D", "Knowledge"]);
   });
 
-  it("nothing open (batch 30 e3, Niulang 0228): the person's cells in their order, never every cell, never a Zhinü schematic", () => {
+  it("nothing open (batch 30 e3, Niulang 0228): the person's cells in their order, never every cell; one with only a schematic is in the list too (one list, Q0084)", () => {
     const cells = (mine?: string[], open?: string) => workspaceRows({ items, open, mine }).filter((r) => !r.header && !r.link).map((r) => r.key);
     expect(cells()).toEqual([]);
-    expect(cells(["floss-pick", "test-led", "ecc83-in-enclosure"])).toEqual(["floss-pick", "ecc83-in-enclosure"]);
+    expect(cells(["floss-pick", "test-led", "ecc83-in-enclosure"])).toEqual(["floss-pick", "test-led", "ecc83-in-enclosure"]);
     expect(cells(["floss-pick", "ecc83-in-enclosure"], "floss-pick")).toEqual(cells(["floss-pick", "ecc83-in-enclosure"]));
     expect(cells([], "floss-pick")).toEqual(["floss-pick"]);
     expect(workspaceCells(items, "test-led", [])).toEqual([]);
@@ -76,10 +76,6 @@ describe("Niulang's workspace rows (views only, Q0029)", () => {
     const amp = { id: "amp", title: "amp", cellKind: "board" as const, dir: "projects/amp/amp", noBody: true as const, views: ["schematic", "layout"] };
     expect(opensHere(amp)).toBe(false);
     expect(opensHere({ ...amp, views: ["breadboard", "schematic"] })).toBe(true);
-  });
-
-  it("recent first, never-opened after in their order", () => {
-    expect(byRecent(["a", "b", "c"], [{ id: "c", at: "2026-12-08T10:00:00Z" }, { id: "b", at: "2026-12-08T09:00:00Z" }])).toEqual(["c", "b", "a"]);
   });
 
   it("the filter keeps cells whose name or a view matches", () => {

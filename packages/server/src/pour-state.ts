@@ -102,6 +102,11 @@ interface Kept {
 }
 const kept = new Map<string, Kept>();
 const keptOf = (id: string): Kept => kept.get(id) ?? kept.set(id, { made: new Map(), failed: new Set(), unknown: new Map(), read: new Map() }).get(id)!;
+/** The cell got its id (Qixi Q0084): what was kept under its old name goes on under the new one. */
+export function renamePours(from: string, to: string): void {
+  const had = kept.get(from);
+  if (had && kept.delete(from)) kept.set(to, had);
+}
 const add = (m: Map<string, Set<string>>, key: string, print: string) => {
   const s = m.get(key) ?? m.set(key, new Set()).get(key)!;
   s.delete(print);

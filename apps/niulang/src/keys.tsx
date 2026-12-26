@@ -32,7 +32,7 @@ export function usePrefs(client: NiulangClient): [Prefs, (patch: Prefs) => void]
     return () => { live = false; off(); };
   }, [client]);
   const set = (patch: Prefs) => {
-    // Per-app lists (keymaps, the Workspace, Recent) are merged here as the server merges them: a patch names its own app only.
+    // Per-app lists (keymaps, Recent) are merged here as the server merges them: a patch names its own app only.
     setPrefs((p) => ({ ...p, ...patch, ...(patch.keymaps ? { keymaps: { ...p.keymaps, ...patch.keymaps } } : {}), ...(patch.workspace ? { workspace: { ...p.workspace, ...patch.workspace } } : {}), ...(patch.recent ? { recent: { ...p.recent, ...patch.recent } } : {}) }));
     void savingPrefs(patch, client.call("prefs.set", { prefs: patch })).then((p) => p && setPrefs(p));
   };

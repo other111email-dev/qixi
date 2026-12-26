@@ -428,7 +428,7 @@ function ModelForm({ client, ai, model, close, reload }: { client: SettingsClien
             </label>
           </div>
           {list && <p className="muted">{!list.length ? "There is no list here: type the model's name." : local ? "The models found at this address." : "The models this key can use. One key works for all of them."}</p>}
-          <div className="chat-actions"><label htmlFor="server-ai-name"><strong>Server AI:</strong></label><input id="server-ai-name" className="field-input" value={name} onChange={(e) => (setName(e.target.value), setNamed(true))} /><span className="muted">what people see in their list</span></div>
+          <div className="chat-actions"><label htmlFor="server-ai-name">Name:</label><input id="server-ai-name" className="field-input" value={name} onChange={(e) => (setName(e.target.value), setNamed(true))} /><span className="muted">What people see in their list. The model above is the one they get.</span></div>
           {!local && (
             <>
               <div className="chat-actions"><span>Price in $ for a million tokens:</span>

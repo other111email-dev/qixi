@@ -27,6 +27,8 @@ export interface CellTableHost {
   state(): Project | undefined;
   /** Write every open design's pending changes (before its folder moves: open designs find their folder by name). */
   flush(): void;
+  /** A cell's folder moved: its open copy goes with it (Qixi Q0084). */
+  moved(from: string, to: string): void;
   /** Files changed on disk (the explorer, the cell list). */
   changed(paths: string[]): void;
 }
@@ -182,13 +184,14 @@ export function cellTableHandlers(h: CellTableHost): Handlers {
       if (!dryRun) h.flush();
       // A renamed cell keeps its id: one without a README id has its folder name as id, so write that down first, or
       // links, bindings and testbench_for naming it would break (batch 34 review, chain B #2).
-      if (!dryRun && folder !== undefined && folder !== c.folder) writeCellMeta(join(kb, c.dir), { id: c.id });
+      if (!dryRun && ((folder !== undefined && folder !== c.folder) || !existsSync(join(kb, c.dir, "README.md")))) writeCellMeta(join(kb, c.dir), { id: c.id });
       const r = moveCell(kb, c.dir, project ?? "", { ...madeBy(client.actor), ...(dryRun ? { dryRun } : {}), ...(library ? { library } : {}), ...(folder !== undefined ? { folder } : {}), ...(part ? { testbench: true } : {}) });
       if (part) {
         const had = testbenchTests(cellFrontMatter(kb, dryRun ? c.dir : r.to));
         if (!dryRun) writeCellMeta(join(kb, r.to), { testbench_for: undefined, tests: [...new Set([part.id, ...had])] });
         r.notes.push(`${dryRun ? "would say" : "says"} tests: ${part.id} (a bench of ${part.dir}; never placed as a part)`);
       }
+      if (!dryRun) h.moved(r.from, r.to);
       if (!dryRun) h.changed([r.from, r.to, ...r.rewritten]);
       return r;
     },

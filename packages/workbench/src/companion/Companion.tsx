@@ -649,7 +649,7 @@ export function Companion(props: CompanionProps) {
   useLayoutEffect(() => { if (showBubble || menu) saidAt.current = Date.now(); }, [showBubble, menu]);
 
   const herEl = (
-    <div ref={her} className="companion-her" data-act="stand" data-win="main" data-character={character.id} aria-live="polite">
+    <div ref={her} className="companion-her" data-act="stand" data-win="main" data-character={character.id} data-palette={character.id} aria-live="polite">
       <canvas ref={sprite} width={CW} height={CH} style={{ width: SIZE.w, height: SIZE.h }} aria-hidden />
       <div className="companion-hit" role="button" tabIndex={0} aria-label={character.label(moodNow.current)} title={character.title} onClick={onPoke} onKeyDown={(e) => (e.key === "Enter" || e.key === " ") && (e.preventDefault(), onPoke())} />
       {showBubble && (

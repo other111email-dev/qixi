@@ -23,7 +23,8 @@ export interface Who {
 
 export interface Run {
   readonly worker: LiveWorker;
-  readonly cell: string | undefined;
+  /** Its cell's id; follows a cell that gets another one (`rename`). */
+  cell: string | undefined;
   readonly cellName: string;
   readonly dir: string;
   /** The sources its build was made from. */
@@ -95,6 +96,15 @@ export class Runs {
   constructor(env: RunsEnv, limits: RunLimits = RUN_LIMITS()) {
     this.env = env;
     this.limits = limits;
+  }
+
+  /** The cell got its id (Qixi Q0084): its programs go on, and its windows hear under which name. */
+  rename(from: string, to: string): void {
+    for (const r of this.all) {
+      if (r.cell !== from) continue;
+      r.cell = to;
+      if (r.last) this.publish(r);
+    }
   }
 
   get list(): readonly Run[] {

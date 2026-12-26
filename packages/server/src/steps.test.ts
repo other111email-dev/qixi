@@ -26,7 +26,7 @@ delete process.env.ZHINU_AGENT_EDITS;
 
 const ben: Actor = { kind: "human", id: "Ben" };
 const agent: Actor = { kind: "agent", id: "steps-agent", model: "test-model", provider: "vitest (not an AI)", onBehalfOf: "Ben" };
-const CELL = "my/usb-led";
+const CELL = "usb-led";
 
 let url = "";
 let close: () => void;
@@ -63,7 +63,7 @@ const LED_STEPS = {
 describe("step cards (e9, D0493)", () => {
   it("a wrong pin is refused with the reason, and nothing is kept or shown", async () => {
     const w = await connect(ben);
-    await w.call("cell.open", { id: CELL });
+    expect((await w.call("cell.open", { id: "my/usb-led" })).designId).toBe(CELL); // its old name (Q0084)
     const bot = await connect(agent, { follow: w.hello.connection });
     const before = Object.keys((await w.call("state.get", {}))!.project.walkthroughs).length;
     const r = await runTool("make_steps", { ...LED_STEPS, steps: [{ ...LED_STEPS.steps[0]!, marks: [{ type: "probe", red: "J1.A99", black: "GND", instrument: "dc_volts" }] }, LED_STEPS.steps[1]!] }, ctxOf(bot));

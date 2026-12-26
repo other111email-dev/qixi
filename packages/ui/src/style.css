@@ -1,10 +1,12 @@
 /*
  * The Qixi look (Zhinü D0079, D0222): shared by Zhinü and Niulang. Colours come only from the theme
- * variables, which each tool sets in its palette (src/palettes/<tool>.css, loaded beside this file).
+ * variables, set by the palettes (src/palettes/, loaded beside this file): one per tool, and one for what they share.
+ * `data-palette` on an element says which one holds inside it (Qixi Q0086); the page itself wears its tool's.
  */
 :root { color-scheme: light; font-family: system-ui, -apple-system, "Segoe UI", "Noto Sans", sans-serif; }
 :root[data-theme="dark"] { color-scheme: dark; }
 * { box-sizing: border-box; }
+[data-palette] { color: var(--fg); }
 html, body, #root { margin: 0; height: 100%; background: var(--bg); color: var(--fg); }
 .app { display: flex; flex-direction: column; height: 100dvh; }
 .bar {
@@ -88,7 +90,6 @@ html, body, #root { margin: 0; height: 100%; background: var(--bg); color: var(-
 .work { position: relative; display: flex; flex-direction: column; flex: 1; min-width: 0; }
 .main[hidden] { display: none; }
 .icon { min-width: 32px; }
-.icon.on { background: var(--accent) !important; color: var(--bar) !important; border-color: var(--accent) !important; }
 
 /* Explorer */
 .explorer { width: 100%; height: 100%; box-sizing: border-box; overflow: auto; background: var(--bar); font-size: 13px; padding-bottom: 16px; }
@@ -256,7 +257,7 @@ html, body, #root { margin: 0; height: 100%; background: var(--bg); color: var(-
 .zh-dock { position: absolute; inset: 0; }
 /* Windows (D0079): each view is a rounded card with a title bar; the bar's buttons are words. */
 /* On whichever element carries dockview's theme class (main window, floating and popped-out windows). */
-[class*="dockview-theme-"][class*="dockview-theme-"] {
+[class*="dockview-theme-"][class*="dockview-theme-"], .dv-groupview[data-palette] {
   --dv-background-color: var(--bg);
   --dv-group-view-background-color: var(--bar);
   --dv-tabs-and-actions-container-background-color: var(--soft);
@@ -274,13 +275,14 @@ html, body, #root { margin: 0; height: 100%; background: var(--bg); color: var(-
   --dv-drag-over-border-color: var(--accent-blue);
   --dv-active-sash-color: color-mix(in srgb, var(--accent) 50%, transparent);
   --dv-floating-box-shadow: 0 12px 40px #2a1a6a40;
-  background: var(--bg);
 }
+[class*="dockview-theme-"][class*="dockview-theme-"] { background: var(--bg); }
 .dv-shell .dv-dockview, .dv-shell { background: var(--bg) !important; }
 .dv-groupview { border-radius: 16px; overflow: hidden; border: 1px solid var(--border); box-shadow: var(--shadow); background: var(--bar); }
-.dv-groupview.dv-active-group { border-color: color-mix(in srgb, var(--accent) 55%, var(--border)); }
+.dv-groupview.dv-active-group { border-color: var(--front); }
 .dv-tabs-and-actions-container { border-bottom: 1px solid var(--border); }
-.dv-groupview.dv-active-group > .dv-tabs-and-actions-container { background: linear-gradient(90deg, color-mix(in srgb, var(--accent) 16%, var(--bar)), color-mix(in srgb, var(--accent-blue) 12%, var(--bar)) 60%, color-mix(in srgb, var(--accent-pink) 12%, var(--bar))); }
+.dv-groupview > .dv-tabs-and-actions-container { background: var(--title); }
+.dv-groupview.dv-active-group > .dv-tabs-and-actions-container { background: var(--title-front); }
 .dv-tab { font-weight: 600; padding: 0 6px 0 14px; min-width: 5em; flex: 1 1 auto; overflow: hidden; }
 .dv-tab .dv-default-tab-content { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .dv-single-tab .dv-tabs-overflow-dropdown-root { display: none !important; }
@@ -297,7 +299,7 @@ html, body, #root { margin: 0; height: 100%; background: var(--bg); color: var(-
 .dock-actions { display: flex; align-items: center; height: 100%; padding: 0 8px; gap: 6px; }
 .dock-actions button { font: inherit; font-size: 13px; font-weight: 500; border: 1px solid var(--border); background: var(--bar); color: var(--fg); cursor: pointer; padding: 5px 12px; border-radius: 999px; white-space: nowrap; }
 .dock-actions button:hover { background: color-mix(in srgb, var(--accent) 14%, var(--bar)); border-color: var(--accent); }
-.dock-actions button[aria-pressed="true"] { background: var(--accent); color: var(--bar); border-color: var(--accent); }
+.dock-actions button[aria-pressed="true"] { background: var(--on) border-box; color: var(--on-ink); border-color: transparent; }
 .dock-actions .dock-close:hover { background: color-mix(in srgb, var(--accent-pink) 18%, var(--bar)); border-color: var(--accent-pink); }
 .schematic { position: absolute; inset: 0; display: flex; flex-direction: column; isolation: isolate; overflow: hidden; }
 .toolbar { display: flex; align-items: center; gap: 8px; padding: 4px 10px; border-bottom: 1px solid var(--border); background: var(--bar); font-size: 13px; flex: none; }
@@ -745,9 +747,12 @@ kbd { font-family: "DejaVu Sans Mono", ui-monospace, monospace; font-size: 12px;
 
 /* Friendlier look (D0079): rounder, softer buttons in the purple / blue / pink palette. */
 .bar { background: var(--bar); box-shadow: var(--shadow); border-bottom: none; position: relative; z-index: 2; }
+/* The thin line under the top bar, in the shared colours (Q0086). */
+[data-palette="shared"] > header.bar { border-bottom: 2px solid; border-image: var(--line) 1; }
 .bar button, .bar select { border-radius: 999px; }
 .bar button:hover, .toolbar button:hover:not(:disabled), .mini:hover, .chip:hover { border-color: var(--accent); }
-.icon.on { background: var(--accent) !important; color: #fff !important; }
+.icon.on { background: var(--on) border-box !important; color: var(--on-ink) !important; border-color: transparent !important; }
+.icon.on .badge { color: inherit; } /* the count on Files and Settings: the pressed button's own ink, never pink on pink */
 .toolbar { background: var(--bar); gap: 6px; padding: 6px 10px; }
 .toolbar button:not(.link), .edit-tools button { border-radius: 999px; }
 .edit-tools button.on, .chip.on { background: color-mix(in srgb, var(--accent) 18%, transparent); border-color: var(--accent); }
@@ -789,9 +794,10 @@ kbd { font-family: "DejaVu Sans Mono", ui-monospace, monospace; font-size: 12px;
 .find-hit.on { background: color-mix(in srgb, var(--accent) 14%, transparent); }
 .find-hit .muted { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
 .find-kind { font-size: 11px; padding: 1px 8px; border-radius: 999px; flex: none; }
-.find-part { background: color-mix(in srgb, var(--accent) 16%, transparent); color: var(--accent); }
-.find-pin { background: color-mix(in srgb, var(--accent-pink) 16%, transparent); color: var(--accent-pink); }
-.find-net { background: color-mix(in srgb, var(--accent-blue) 16%, transparent); color: var(--accent-blue); }
+/* Tinted over --bar, not see-through, so a picked row under them takes nothing from their contrast (contrast.test.ts). */
+.find-part { background: color-mix(in srgb, var(--accent) 16%, var(--bar)); color: var(--accent); }
+.find-pin { background: color-mix(in srgb, var(--accent-pink) 16%, var(--bar)); color: var(--accent-pink); }
+.find-net { background: color-mix(in srgb, var(--accent-blue) 16%, var(--bar)); color: var(--accent-blue); }
 .find-none, .find-foot { margin: 0; font-size: 12px; }
 .find-error { margin: 0; color: #d0352b; font-size: 13px; }
 

@@ -61,7 +61,7 @@ export const LAYOUT_WORD: Record<LayoutTechnology, string> = { pcb: "Layout", ic
 /** `parts` is the BOM entry (its key kept from before it was renamed, D0440). */
 export type ItemKey = "schematic" | "symbol" | "layout" | "parts" | "interconnect" | "datasheets" | "models" | "simulations" | "checks" | "faults" | "notes" | "whiteboards" | "outputs";
 export const ITEM_ORDER: ItemKey[] = ["schematic", "symbol", "layout", "parts", "interconnect", "datasheets", "models", "simulations", "checks", "faults", "notes", "whiteboards", "outputs"];
-export const ITEM_ICON: Record<ItemKey, string> = { schematic: "📄", symbol: "🔣", layout: "▦", parts: "🧩", interconnect: "🔌", datasheets: "📑", models: "🧪", simulations: "〰", checks: "✓", faults: "⚠", notes: "📝", whiteboards: "🖍", outputs: "📦" };
+export const ITEM_ICON: Record<ItemKey, string> = { schematic: "📄", symbol: "🔣", layout: "🖼️", parts: "🧩", interconnect: "🔌", datasheets: "📑", models: "🧪", simulations: "〰", checks: "✓", faults: "⚠", notes: "📝", whiteboards: "🖍", outputs: "📦" };
 export const DESIGN_ICON: Record<LayoutTechnology, string> = { pcb: "⚡", ic: "◈", package: "⬚" };
 
 /** What clicking a row opens. `path`s of files are in the design's folder ("exports/bom.csv"). */

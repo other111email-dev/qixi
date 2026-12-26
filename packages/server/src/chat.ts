@@ -23,7 +23,7 @@ import { type AlwaysFile, type AlwaysRule, type ChatAgentState, CLAUDE_CODE_MODE
 import type { PermissionAsk, PermissionReply } from "@zhinu/agent";
 import { type Actor, Anchor, type ChatAttachment, type ChatConfig, type ChatEvent, type ChatStatus, connectSession, type DataRoute, type ImageModelConfig, type SavedAttachment, type SocketCtor } from "@zhinu/core";
 import { z } from "zod";
-import { relKey, isInside } from "@zhinu/kb-host";
+import { cellIdNow, relKey, isInside } from "@zhinu/kb-host";
 
 const ConfigSchema = z.object({
   provider: z.enum(["openai-compatible", "anthropic", "claude-code"]),
@@ -522,6 +522,19 @@ export class ChatHost {
     }
   }
 
+  /** The conversation kept under this key, or under the name its cell had before (Qixi Q0084), the newest. */
+  private savedFor(key: string, cell: string): { id: string; model: string; at: string } | undefined {
+    const all = this.resumable(), kb = this.kb();
+    if (all[key] || !kb || cell.startsWith("chat:")) return all[key];
+    const before = key.slice(0, key.length - cell.length);
+    return Object.entries(all)
+      .filter(([k]) => {
+        const old = k.startsWith(before) ? k.slice(before.length) : "";
+        return old !== "" && !old.includes("\u0000") && !old.startsWith("chat:") && cellIdNow(kb, old) === cell;
+      })
+      .sort((a, b) => b[1].at.localeCompare(a[1].at))[0]?.[1];
+  }
+
   private remember(conv: Conversation) {
     const id = conv.model.conversationId?.();
     if (!id || !conv.resumeKey) return;
@@ -584,7 +597,7 @@ export class ChatHost {
       const key = resumeKey && claude ? [human.id, this.idOf(human.id), resumeKey].filter((x) => x !== undefined).join("\u0000") : undefined;
       conv = { route, agent: new ChatAgent(model, link, () => this.contextFor(human.id, clientId)), model, link, actor, person: human.id, ...(key ? { resumeKey: key } : {}), get mode() { return state.mode; }, set mode(m: ClaudeCodeMode) { state.mode = m; }, waiting: new Map(), allowed: new Set(), since: Date.now() };
       // Pick up this person's last Claude Code conversation about the design (not one another tab is using): it has the whole chat, a recap only the gist.
-      const saved = key && recap ? this.resumable()[key] : undefined;
+      const saved = key && recap ? this.savedFor(key, resumeKey!) : undefined;
       const inUse = (id: string) => [...this.conversations.values()].some((c) => c.model.conversationId?.() === id);
       const resumed = !!saved && saved.model === this.modelFor(conv) && !inUse(saved.id) && !!model.resume;
       if (resumed) model.resume!(saved!.id);

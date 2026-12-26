@@ -80,7 +80,7 @@ test("a new person starts with their own things, and A finds the generic parts w
   const mei = await signIn(browser, await invite("Mei"));
   await find(mei, "blink");
   await mei.locator('[data-value="__example__blink"]').click();
-  await on(mei, "my/blink");
+  await on(mei, "blink");
 
   // Ann: the start, though Mei has a cell open.
   const ann = await signIn(browser, await invite("Ann"));
@@ -107,16 +107,16 @@ test("a new person starts with their own things, and A finds the generic parts w
   await expect(cad.getByRole("radio", { name: "Pendulum" })).toBeVisible();
   await cad.close();
   await find(ann, "blink");
-  await expect(ann.locator('[data-value="my/blink"]')).toContainText("Mei's");
+  await expect(ann.locator('[data-value="blink"]')).toContainText("Mei's");
   await expect(ann.locator('[data-value="__example__blink"]')).toBeVisible();
   await shot(ann, "ann-finds-the-example");
   await ann.locator('[data-value="__example__blink"]').click();
-  await on(ann, "my/blink-2");
+  await on(ann, "blink-2");
 
   // On Mei's cell, a new one: not in Mei's project, and it opens.
   const hers = await rpc(ann);
   await ann.goto(`${BASE}/?design=${encodeURIComponent("my/blink")}`);
-  await on(ann, "my/blink");
+  await on(ann, "blink");
   await ann.locator('[data-files-tab="workspace"]').click();
   await ann.getByRole("button", { name: "Add a cell…" }).first().click();
   await form.getByLabel("Cell name").fill("RC filter");
@@ -124,7 +124,7 @@ test("a new person starts with their own things, and A finds the generic parts w
   await expect(form.getByLabel("Project")).toHaveValue("");
   await shot(ann, "ann-new-cell");
   await form.getByRole("button", { name: "Create" }).click();
-  await on(ann, "my/rc-filter");
+  await on(ann, "rc-filter");
 
   // A, with no KiCad libraries on the server.
   const sheet = ann.locator("canvas.viewer").first();
@@ -147,7 +147,7 @@ test("a new person starts with their own things, and A finds the generic parts w
   await chooser.getByLabel("Search parts").press("Enter");
   await ann.mouse.move(box.x + box.width / 2 + 5, box.y + box.height / 2 + 5);
   await ann.mouse.click(box.x + box.width / 2 + 5, box.y + box.height / 2 + 5);
-  await hers.call("cell.open", { id: "my/rc-filter" });
+  await hers.call("cell.open", { id: "rc-filter" });
   const placed = async () => Object.values((await hers.call("state.get", {}))!.project.sheets).flatMap((d) => d.symbols);
   await expect.poll(async () => (await placed()).length).toBe(1);
   expect(Object.values((await hers.call("libraries.stack", {})).bindings)).toMatchObject([{ library: "generic", cell: "R" }]);
@@ -155,6 +155,6 @@ test("a new person starts with their own things, and A finds the generic parts w
   // Again: what she had last, herself.
   hers.close();
   await ann.goto(BASE);
-  await on(ann, "my/rc-filter");
+  await on(ann, "rc-filter");
   owner.close();
 });

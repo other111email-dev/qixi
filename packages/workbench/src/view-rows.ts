@@ -23,7 +23,7 @@ export type QixiApp = "zhinu" | "niulang";
 export const CELL_VIEW_ORDER: readonly CellViewKey[] = ["schematic", "code", "symbol", "layout", "config", "datasheet", "models", "3d", "assembly", "drawing", "whiteboard"];
 export const CELL_VIEW_WORD: Record<CellViewKey, string> = { schematic: "Schematic", code: "Code", symbol: "Symbol", layout: "Layout", config: "BOM & configs", datasheet: "Datasheet", models: "Models", "3d": "3D", assembly: "Assembly", drawing: "Drawing", whiteboard: "Whiteboard" };
 /** Emoji only in trees (Q0003): the mockup's icons. */
-export const CELL_VIEW_ICON: Record<CellViewKey, string> = { schematic: "📄", code: "📜", symbol: "🔣", layout: "▦", config: "🧩", datasheet: "📑", models: "📈", "3d": "🧊", assembly: "⚙️", drawing: "📐", whiteboard: "🖍" };
+export const CELL_VIEW_ICON: Record<CellViewKey, string> = { schematic: "📄", code: "📜", symbol: "🔣", layout: "🖼️", config: "🧩", datasheet: "📑", models: "📈", "3d": "🧊", assembly: "⚙️", drawing: "📐", whiteboard: "🖍" };
 /**
  * Which app opens a view (Zhinü D0347 rule 1: one library, each tool shows the views it can use). The whiteboard view
  * (Qixi Q0031: a 2D sketch of the cell, each board a page) opens in whichever app the person is in: `both`.

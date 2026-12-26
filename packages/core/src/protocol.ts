@@ -180,6 +180,8 @@ export interface ProjectInfo {
   /** The item it is about (its board or top assembly), by folder name. */
   main?: string;
   items: string[];
+  /** Its cells' ids, in the order of `items` (Qixi Q0084; optional and additive). */
+  cells?: string[];
   /** Where people sign in (Q0074; optional and additive): who made it, if known. */
   by?: string;
   /** There, too: not known to be the asking person's own, so a new cell doesn't go in it unasked. */
@@ -530,6 +532,8 @@ export type ChatEvent =
   | { type: "permission"; request: PermissionRequest }
   /** A card was answered (or Claude Code took the question back: "cancelled"); every window drops its buttons. */
   | { type: "permission_done"; id: string; answer: PermissionAnswer | "cancelled"; by?: string }
+  /** Claude Code's mode for this window's chat was set from somewhere else, the session map (Qixi Q0087; additive): the chat reads `chat.agent` again. */
+  | { type: "mode"; mode: ClaudeCodeMode }
   | { type: "done" };
 
 /**
@@ -658,6 +662,14 @@ export interface Methods extends SimMethods, CodeMethods, ArduinoMethods, TextEd
    * library). Optional method (additive).
    */
   "cell.views": { params: { dir: string }; result: { views: string[] } };
+  /**
+   * Every cell of the knowledge base, whatever views it has and whichever app opens it (Qixi Q0084): what the one
+   * Workspace list may name. `cells.list` has only the ones with a schematic, and the KiCad files not kept yet.
+   * Optional method (additive).
+   */
+  "kb.cells": { params: Record<string, never>; result: { cells: KbCellInfo[] } };
+  /** The cell a name means (Qixi Q0084): its id, its folder, or a name from before (`my/<folder>`, `demo/<name>`, `lib:<library>/<cell>`). No `cell`: no such one. Optional method (additive). */
+  "cell.find": { params: { ref: string }; result: { cell?: KbCellInfo; /** Only by its folder's name (an old link): for opening it, nothing else. */ guess?: true } };
   /**
    * A cell's symbol view (batch 32 g3, D0507): `<cell>/views/symbol/symbol.json` (`id`, default the open cell), the
    * pins its schematic exposes (what Make a symbol… starts from and the symbol window compares against) and the parts
@@ -841,7 +853,7 @@ export interface Methods extends SimMethods, CodeMethods, ArduinoMethods, TextEd
   "files.openInKicad": { params: { path: string }; result: { opened: string; with: "kicad" | "folder" } };
   /** Open a design for everyone in the session. */
   /** Open a design on this connection (D0189); on one that follows a window, in that window (it and its followers switch). */
-  "cell.open": { params: { id: string }; result: { designId: string } };
+  "cell.open": { params: { id: string }; result: { designId: string; /** `id` was an old link, found by its folder's name only. */ guess?: true } };
   /** zhinu/v3: `project` is lean (no `SheetDoc.kicad`, D0204); `lean` says so. */
   /**
    * `shareLibSymbols`: the sheets' library symbols come once, in `libSymbols` (batch-6 B), and the project's sheets
@@ -1279,9 +1291,23 @@ export interface DesignBoard {
   fillsLater?: boolean;
 }
 
+/** A cell of the knowledge base by its one id (Qixi Q0084). */
+export interface KbCellInfo {
+  id: string;
+  title: string;
+  /** Its folder, relative to the knowledge base: `projects/<project>/<cell>` or `libraries/<library>/<cell>`. */
+  dir: string;
+  /** A library cell's own name (the Library view's). */
+  name?: string;
+}
+
 export interface Events extends DatasheetEvents, Models3dEvents, LayoutEditEvents, TrashEvents, LayoutMeasureEvents, ParasiticsEvents, PeopleEvents, CodeEvents {
   /** A design was opened (clients reload state). */
   opened: { designId: string };
+  /** An open cell's id changed (Qixi Q0084; additive in zhinu/v6): a KiCad file kept as a cell for the first time, or its README's id changed. The same cell stays open. */
+  cellId: { from: string; to: string };
+  /** An open cell's changes can't be saved in its folder (Qixi Q0084; additive in zhinu/v6): `text` says why and where they are kept; none: they are saved again. */
+  saveProblem: { designId: string; text?: string };
   /** A transaction was applied; clients apply `patches` to stay in sync. */
   txn: { seq: number; actor: Actor; kind: string; patches: Patch[]; summary: string[] };
   presence: Presence[];

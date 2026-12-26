@@ -25,7 +25,7 @@ const made: string[] = [];
 test.afterEach(async () => {
   if (c && made.length) await c.call("files.delete", { paths: [...made], root: "kb", why: "b38-b9 spec cleanup", confirm: true }).catch((e: unknown) => console.warn(`b38-b9 cleanup: couldn't remove ${made.join(", ")}: ${(e as Error).message}`));
   made.length = 0;
-  if (c && prefsBefore) await c.call("prefs.set", { prefs: { workspace: prefsBefore.workspace ?? { zhinu: [] }, recent: prefsBefore.recent ?? { zhinu: [] } } as Prefs }).catch(() => undefined);
+  if (c && prefsBefore) await c.call("prefs.set", { prefs: { workspace: prefsBefore.workspace ?? { cells: [] }, recent: prefsBefore.recent ?? { zhinu: [] } } as Prefs }).catch(() => undefined);
   c?.close();
   bot?.close();
   c = bot = undefined;
@@ -62,7 +62,7 @@ test("a part's and a pin's card show only the basics; the Knowledge link and sho
   await bot.call("dispatch", { commands: [{ type: "knowledge.group.create", args: { name: "TEST DATA group", kind: "test", members: [{ type: "symbol", id: r1.uuid }] } }] as never, why: "b9 spec" });
   const folder = (await c.call("knowledge.wiki", {})).dir;
   made.push(folder.split("/").slice(0, 2).join("/"));
-  await c.call("prefs.set", { prefs: { workspace: { zhinu: [designId] } } as Prefs });
+  await c.call("prefs.set", { prefs: { workspace: { cells: [designId] } } as Prefs });
 
   await page.goto(`/?design=${encodeURIComponent(designId)}`);
   await expect(page.locator(".conn-live")).toBeVisible({ timeout: 30_000 });

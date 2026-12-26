@@ -32,10 +32,10 @@ test.afterEach(async () => {
   if (c) {
     for (const r of rowsBefore) await c.call("cell.setRow", { cell: r.cell, row: r.row }).catch(() => undefined);
     if (setupBefore !== undefined) {
-      await c.call("cell.open", { id: "my/board-1" }).catch(() => undefined);
+      await c.call("cell.open", { id: "board-1" }).catch(() => undefined);
       await c.call("sim.setup.edit", { ops: [{ op: "config.set", config: setupBefore }] }).catch(() => undefined);
     }
-    if (prefsBefore) await c.call("prefs.set", { prefs: { workspace: prefsBefore.workspace ?? { zhinu: [] }, recent: prefsBefore.recent ?? { zhinu: [] } } as Prefs }).catch(() => undefined);
+    if (prefsBefore) await c.call("prefs.set", { prefs: { workspace: prefsBefore.workspace ?? { cells: [] }, recent: prefsBefore.recent ?? { zhinu: [] } } as Prefs }).catch(() => undefined);
   }
   c?.close();
   c = undefined;
@@ -44,13 +44,13 @@ test.afterEach(async () => {
   setupBefore = undefined;
 });
 
-async function setUp(page: Page, cell = "my/workstation") {
+async function setUp(page: Page, cell = "workstation") {
   c = await connectSession(RPC, ben, WebSocket as never);
   prefsBefore = await c.call("prefs.get", {});
   const call = <M extends keyof Methods>(m: M, p: Methods[M]["params"]) => c!.call(m, p);
   const cells = (await c.call("cells.list", {}).catch(() => [])) as { id: string }[];
-  if (!cells.some((d) => d.id === "my/workstation")) await buildCardsKb(call);
-  if (!cells.some((d) => d.id === "my/screw-m3x8")) await buildConfigsDemo(call);
+  if (!cells.some((d) => d.id === "workstation")) await buildCardsKb(call);
+  if (!cells.some((d) => d.id === "screw-m3x8")) await buildConfigsDemo(call);
   await c.call("cell.open", { id: cell });
   await page.goto(`/?design=${encodeURIComponent(cell)}`);
   await expect(page.locator(".conn-live")).toBeVisible();
@@ -145,7 +145,7 @@ test("the window: the tree, Changes from WS-A, Compare, the screws' card, Export
 
 test("board-1's pill switches to low-cost: R7 is crossed on the schematic", async ({ page }) => {
   test.setTimeout(120_000);
-  await setUp(page, "my/board-1");
+  await setUp(page, "board-1");
   const pill = page.locator("button.win-cell").first();
   await pill.click();
   await page.getByRole("option", { name: /^Config low-cost/ }).click();
@@ -159,7 +159,7 @@ test("board-1's pill switches to low-cost: R7 is crossed on the schematic", asyn
 
 test("Simulation: the Config chip switches the setup's config; Also run gives a column per config in Results", async ({ page }) => {
   test.setTimeout(180_000);
-  await setUp(page, "my/board-1");
+  await setUp(page, "board-1");
   await c!.call("dispatch", { commands: { type: "sim.file.write", args: { name: "op", text: "Board 1\n.include ../schematic/derived/circuit.cir\n.op\n.end\n" } } });
   const before = await c!.call("sim.setup.get", {});
   setupBefore = before.setup.config ?? null;

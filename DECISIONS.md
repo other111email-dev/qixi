@@ -106,7 +106,7 @@ A few records about the project's own working setup are left out, so the numberi
 
 ### Qixi (the whole suite)
 
-Cited in code as Q0001. 81 records.
+Cited in code as Q0001. 84 records.
 
 - **Q0001** Qixi decision records: decisions about the whole suite go in docs/decisions/ with Q ids — accepted
 - **Q0002** 3D views orbit without a stop (one shared rotator in @qixi/workbench); a find pill's marker shows in every view at a size you can see — proposed
@@ -189,6 +189,9 @@ Cited in code as Q0001. 81 records.
 - **Q0081** A person's own Claude Code, or another MCP program, joins over HTTPS with a key they make, at their level and never above Edit — proposed
 - **Q0082** One Server page in Settings for the owners: what needs a look, people and their AI, work, the machine — proposed
 - **Q0083** A server's install brings what the installed Qixi has: KiCad's libraries with every version, Niulang on from the start — proposed
+- **Q0084** A cell has one id, its README's, and a person one Workspace list, in both apps — proposed
+- **Q0086** Each window wears its own colours: Zhinü's purple, Niulang's orange, and one shared purple, blue and pink — proposed
+- **Q0087** Claude Code's mode is in the panel that opens from the model's name; under the message box only when it lets more through than usual — proposed
 
 ### Zhinü (schematic editor)
 

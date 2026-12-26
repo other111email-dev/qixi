@@ -8,6 +8,7 @@ import { keymapOf, placeName } from "@zhinu/core";
 import { useEffect, useMemo } from "react";
 import { type ChatRef, chipOf } from "../ask-about.tsx";
 import { zhinuChatInk } from "../chat-host.ts";
+import { sameCell } from "../cell-renames.ts";
 import { useZhinu } from "../context.tsx";
 import { marksOf, zhinuInkStore } from "./ink-store.ts";
 
@@ -30,6 +31,7 @@ export function UniversalInk() {
       across={across}
       item={z.src.designId}
       historyKey={z.src.designId}
+      sameItem={sameCell}
       me={z.src.me?.id}
       dark={z.dark}
       keys={z.keymap}
