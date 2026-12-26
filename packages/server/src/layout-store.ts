@@ -23,7 +23,7 @@ import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { basename, dirname, join, relative } from "node:path";
 import {
-  type Cell, checkLayoutHeader, ensureLayoutIds, footprintLibId, layoutHash, sameFootprint, fillZones, pourFailedText, headerHasLayout, LAYOUT_JSONL, LAYOUT_TECHNOLOGY_JSON, type Layout, type LayoutHeader, layoutFromLines, layoutToLines, migrateLayout, namedCells, resolveRules, type Technology, timeIdBase, zoneFillKey, zonesWithoutFill,
+  BLOCK_CELL, type Cell, checkLayoutHeader, ensureLayoutIds, footprintLibId, layoutHash, sameFootprint, fillZones, pourFailedText, headerHasLayout, LAYOUT_JSONL, LAYOUT_TECHNOLOGY_JSON, type Layout, type LayoutHeader, layoutFromLines, layoutToLines, migrateLayout, namedCells, resolveRules, type Technology, timeIdBase, zoneFillKey, zonesWithoutFill,
 } from "@zhinu/board";
 import { CHAT_LAYOUT_PROPOSALS_DIR, KB_CONFIG_PATH, readHistory, type HistoryEntry } from "@zhinu/kb";
 import { relKey, appendHistoryFile, cellIdentity, findCellByRef, readJsonlFile, setLayoutFootprintSource, writeJsonlFile } from "@zhinu/kb-host";
@@ -196,6 +196,8 @@ export interface LayoutViewRead {
   file?: string;
   /** Sub-cells found nowhere (drawn as empty cells), zones refilled. */
   notes: string[];
+  /** Sub-cells found nowhere: they are empty in `db`. */
+  missing: string[];
   /** In words, the pours without a kept fill that couldn't be filled either: they are without copper in `db`. */
   unfilled?: string[];
   /** How each pour's copper stands to the layout, by zone id (pour-state.ts); a zone not in it isn't known. */
@@ -215,8 +217,8 @@ export function readLayoutView(viewDir: string, opts: { source?: CellSource; ref
     checkLayoutHeader(header);
     if (!headerHasLayout(header)) {
       // Only the schematic's settings so far: an old layout.json beside it is still the layout (review of F2).
-      if (existsSync(join(viewDir, LEGACY_LAYOUT_JSON))) return { db: ensureLayoutIds(migrateLayout(JSON.parse(readFileSync(join(viewDir, LEGACY_LAYOUT_JSON), "utf8")))), header, from: "json", file: LEGACY_LAYOUT_JSON, notes, pours: {} };
-      return { db: null, header, from: "jsonl", file: LAYOUT_JSONL, notes, pours: {} };
+      if (existsSync(join(viewDir, LEGACY_LAYOUT_JSON))) return { db: ensureLayoutIds(migrateLayout(JSON.parse(readFileSync(join(viewDir, LEGACY_LAYOUT_JSON), "utf8")))), header, from: "json", file: LEGACY_LAYOUT_JSON, notes, missing: [], pours: {} };
+      return { db: null, header, from: "jsonl", file: LAYOUT_JSONL, notes, missing: [], pours: {} };
     }
     const techFile = readJson<{ technologies?: Technology[] } & Technology>(join(viewDir, LAYOUT_TECHNOLOGY_JSON));
     if (!techFile) throw new Error(`${relKey(process.cwd(), join(viewDir, LAYOUT_TECHNOLOGY_JSON))} is missing or unreadable: the layout's technology (D0449)`);
@@ -275,12 +277,12 @@ export function readLayoutView(viewDir: string, opts: { source?: CellSource; ref
         pours = { ...pours, ...Object.fromEntries(stale.map((id) => [id, "failed" as const])) };
       }
     } else if (fresh) writeCaches(viewDir, fillsOf(db), [...cells.values()], pours);
-    return { db, header, from: "jsonl", file: LAYOUT_JSONL, notes, ...(unfilled.length ? { unfilled } : {}), pours };
+    return { db, header, from: "jsonl", file: LAYOUT_JSONL, notes, missing: [...missing], ...(unfilled.length ? { unfilled } : {}), pours };
   }
   const legacy = join(viewDir, LEGACY_LAYOUT_JSON);
   // The old file: ids as the migration gives them (each object's place in its list), so its order survives the first save.
-  if (existsSync(legacy)) return { db: ensureLayoutIds(migrateLayout(JSON.parse(readFileSync(legacy, "utf8")))), from: "json", file: LEGACY_LAYOUT_JSON, notes, pours: {} };
-  return { db: null, header: layoutHeaderOf(viewDir), from: "none", notes, pours: {} };
+  if (existsSync(legacy)) return { db: ensureLayoutIds(migrateLayout(JSON.parse(readFileSync(legacy, "utf8")))), from: "json", file: LEGACY_LAYOUT_JSON, notes, missing: [], pours: {} };
+  return { db: null, header: layoutHeaderOf(viewDir), from: "none", notes, missing: [], pours: {} };
 }
 
 /** Read a layout from a file the person names (`zhinu fab write`): `layout.jsonl`, its view folder, or an old `layout.json`. */
@@ -356,6 +358,8 @@ const libraryVerdicts = new Map<string, boolean>();
  * is written into `layout.jsonl` as a `cell` line, so a clone has it (review of F2).
  */
 function fromLibrary(c: Cell, db: Layout, source: CellSource | undefined): boolean {
+  // Part of another cell's layout placed here (D0541): a copy, kept as it was then.
+  if (BLOCK_CELL.test(c.name)) return false;
   const libId = footprintLibId(c);
   if (!libId || !source || c.instances.length) return false;
   const tech = (c.technology && db.technologies?.find((t) => t.id === c.technology)) || db.technology;

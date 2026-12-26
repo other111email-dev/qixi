@@ -33,6 +33,7 @@
 import { collectDrcItems, copperPieces, type DrcItem } from "./drc.ts";
 import type { Layout, LayoutVia, LayoutZone, NmPoint } from "./model.ts";
 import { topCell } from "./model.ts";
+import { expandBlocks } from "./blocks.ts";
 import type { PlaceOp } from "./placement.ts";
 import { fillZones, pourFailedText } from "./pour.ts";
 import type { RuleSet } from "./rules.ts";
@@ -145,7 +146,7 @@ export function planeFanout(db: Layout, rulesFor: (net: string) => FanoutRules, 
     return true;
   });
   const centreOf = new Map<string, Pt>();
-  for (const inst of topCell(db).instances) centreOf.set(inst.name, inst.at);
+  for (const inst of topCell(expandBlocks(db)).instances) centreOf.set(inst.name, inst.at);
   const added: DrcItem[] = [];
   for (const pad of pads.sort((a, b) => a.label.localeCompare(b.label, undefined, { numeric: true }))) {
     const net = pad.net!;

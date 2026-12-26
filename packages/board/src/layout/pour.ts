@@ -35,6 +35,7 @@
  */
 import { collectDrcItems, type DrcItem, pieces } from "./drc.ts";
 import { cellByName, type Layout, type LayoutZone } from "./model.ts";
+import { expandBlocks } from "./blocks.ts";
 import {
   area, bbox, boolean, boxesTouch, featureBox, featureDistance, featurePolys, fracture, normalise, offset,
   pointInPolys, polysBox, signedArea, tidied, unionAll, watchJoins, type Box, type Feature, type Polys, type Pt, type Ring,
@@ -212,6 +213,8 @@ interface Ctx {
   rules: RuleSet;
   items: DrcItem[];
   zones: LayoutZone[];
+  /** How many of `zones` are the board's own; the rest are blocks' (D0541), kept as they were filled. */
+  own: number;
   pcb: boolean;
   tol: number;
   board?: Polys;
@@ -464,7 +467,7 @@ function fillLayer(c: Ctx, zi: number, layer: string, rep: ZoneFillReport): Poly
   const thermalHoles = thermal.flatMap((p) => c.items.filter((h) => h.kind === "hole" && h.node === p.node).map((h) => grown(h.feature, 0, tol)));
   fill = boolean("intersection", fill, maxExtents);
   fill = boolean("difference", fill, thermalHoles.length ? unionAll([clearanceHoles, ...thermalHoles]) : clearanceHoles);
-  const sameHigher = c.zones.flatMap((o, oi) => (oi !== zi && !o.keepout && !o.teardrop && onLayer(o) && same(o.net) && (o.priority ?? 0) > (z.priority ?? 0) ? [zoneOutline(o)] : []));
+  const sameHigher = c.zones.flatMap((o, oi) => (oi !== zi && oi < c.own && !o.keepout && !o.teardrop && onLayer(o) && same(o.net) && (o.priority ?? 0) > (z.priority ?? 0) ? [zoneOutline(o)] : []));
   if (sameHigher.length) fill = boolean("difference", fill, unionAll(sameHigher));
   return fill;
 }
@@ -508,13 +511,16 @@ export function fillZones(db: Layout, rules: RuleSet, opts: PourOptions = {}): P
   const t0 = Date.now();
   const top = cellByName(db, db.top);
   const zones = top?.zones ?? [];
+  // Blocks' copper is kept clear of or joined like the board's; their pours stay as they are. A pour of the board on the
+  // same net runs over a block's pour, so the two join whatever gap the block's has at its old board edge.
+  const flat = expandBlocks(db), all = cellByName(flat, flat.top)?.zones ?? [];
   const { value: items, trouble: inItems } = watchJoins(() => collectDrcItems(db));
   const pcb = db.technology.kind !== "ic";
   const notes: string[] = [];
   const board = pcb ? boardOutline(items) : undefined;
   if (pcb && !board && items.some((i) => i.kind === "edge")) notes.push("The board edge (Edge.Cuts) doesn't close: zones are filled without clipping to it (as KiCad does).");
   const c: Ctx = {
-    db, rules, items, zones, pcb,
+    db: flat, rules, items, zones: all, own: zones.length, pcb,
     tol: Math.max(1, rules.maxError || db.technology.arcTolerance || mm(0.005)),
     ...(board ? { board } : {}),
     boardMin: rules.rules.find((r) => r.id === "setup:min_clearance")?.min ?? 0,
@@ -573,7 +579,7 @@ export function fillZones(db: Layout, rules: RuleSet, opts: PourOptions = {}): P
     const totalPieces = new Map<number, number>();
     for (const layer of layers) {
       const zp: { zi: number; piece: Polys; k: number }[] = [];
-      zones.forEach((z, zi) => {
+      all.forEach((z, zi) => {
         if (z.keepout || z.net !== net || !zoneLayers(db, z).includes(layer)) return;
         const f = c.fills.get(zi)?.get(layer) ?? zoneFill(z, layer);
         pieces(f).forEach((piece, k) => zp.push({ zi, piece, k }));

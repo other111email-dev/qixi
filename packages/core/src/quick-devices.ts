@@ -51,7 +51,7 @@ export interface DeviceModel {
 /** When a straight line from `a` to `b` is at `level`. */
 export const crossing = (t0: number, a: number, t1: number, b: number, level: number) => (a === b ? t1 : t0 + ((level - a) / (b - a)) * (t1 - t0));
 
-const GND = { role: "gnd", names: /^(GND|VSS|V|MINUS)$/ } as const;
+const GND = { role: "gnd", names: /^(GND|VSS|VNEG|NEG|MINUS)$/ } as const;
 
 /** What a sensor senses now: set by someone, else by its source. The set ones are the first numbers of `s`. */
 abstract class Sensor {
@@ -140,7 +140,7 @@ const tmp = (n: keyof typeof TMP): DeviceModel => {
   const f = TMP[n], senses: SenseSpec[] = [{ kind: "temperature", from: f.from, to: f.to, start: 25 }];
   return {
     id: `TMP${n}`, title: `TMP${n} temperature sensor`, kind: "sensor", is: new RegExp(`(^|[^A-Z0-9])TMP${n}(?!\\d)`, "i"),
-    roles: [{ role: "out", names: /^V?OUT$/ }, { role: "supply", names: /^(VS|VCC|VDD|V\+|S)$/ }, { ...GND }, { role: "shutdown", names: /^(SHUTDOWN|SHDN|SD)$/, optional: true }],
+    roles: [{ role: "out", names: /^V?OUT$/ }, { role: "supply", names: /^(VS|VCC|VDD|VPOS|POS|S)$/ }, { ...GND }, { role: "shutdown", names: /^(SHUTDOWN|SHDN|SD)$/, optional: true }],
     // The TO-92 package from below, p. 1: 1 is +Vs, 2 the output, 3 ground.
     byNumber: { 3: ["2", "1", "3"] },
     senses,
@@ -225,7 +225,7 @@ class Sr04 extends Sensor implements QuickDevice {
 const srSenses: SenseSpec[] = [{ kind: "distance", from: SR.from, to: SR.to, start: 200 }];
 const HC_SR04: DeviceModel = {
   id: "HC-SR04", title: "HC-SR04 distance sensor", kind: "sensor", is: /(^|[^A-Z0-9])HC-?SR04(?!\d)/i,
-  roles: [{ role: "supply", names: /^(VCC|VDD|5V)$/ }, { role: "trig", names: /^TRIG(GER)?$/ }, { role: "echo", names: /^ECHO$/ }, { ...GND }],
+  roles: [{ role: "supply", names: /^(VCC|VDD|5V|VPOS|POS)$/ }, { role: "trig", names: /^TRIG(GER)?$/ }, { role: "echo", names: /^ECHO$/ }, { ...GND }],
   byNumber: { 4: ["1", "2", "3", "4"] },
   senses: srSenses,
   notes: ["It hears one flat obstacle straight ahead, at 340 m/s as its data sheet counts. Its 15° beam, soft or slanted things and the air's temperature aren't simulated."],
@@ -320,7 +320,7 @@ class Dht22 extends Sensor implements QuickDevice {
 const dhtSenses: SenseSpec[] = [{ kind: "temperature", from: -40, to: 80, start: 25 }, { kind: "humidity", from: 0, to: 100, start: 50 }];
 const DHT22: DeviceModel = {
   id: "DHT22", title: "DHT22 temperature and humidity sensor", kind: "sensor", is: /(^|[^A-Z0-9])(DHT22|AM2302)(?!\d)/i,
-  roles: [{ role: "supply", names: /^(VDD|VCC|V)$/ }, { role: "data", names: /^(SDA|DATA|OUT|DQ|IO)$/ }, { ...GND }],
+  roles: [{ role: "supply", names: /^(VDD|VCC|V|VPOS|POS)$/ }, { role: "data", names: /^(SDA|DATA|OUT|DQ|IO)$/ }, { ...GND }],
   byNumber: { 4: ["1", "2", "4"] },
   senses: dhtSenses,
   notes: ["It answers exactly here, in steps of 0.1: a real one may be 0.5 °C and 2 to 5 % off (data sheet). It follows at once, where a real one takes seconds."],
@@ -332,12 +332,15 @@ const DHT22: DeviceModel = {
 export const DEVICES: readonly DeviceModel[] = [tmp(35), tmp(36), tmp(37), HC_SR04, DHT22, LCD_1602_I2C_3F, LCD_1602_I2C, LCD_1602, OLED_SSD1306];
 export const deviceModel = (id: string): DeviceModel => DEVICES.find((x) => x.id === id)!;
 
-/** The model for a part, by its symbol's or value's name; the wired-up view goes by the same. */
-export const deviceOf = (libId: string, value = ""): DeviceModel | undefined => DEVICES.find((x) => x.is.test(value)) ?? DEVICES.find((x) => x.is.test(libId));
+/** KiCad's own names of the plain parts: a resistor valued "DHT22 pull-up" stays a resistor. */
+const PLAIN = /^(R|C|CP|L|D|LED)(_|$)/i;
+/** The model for a part, by its symbol's or value's name; the wired-up view goes by the same. Its pins have to fit too (`devicePins`). */
+export const deviceOf = (libId: string, value = ""): DeviceModel | undefined => PLAIN.test(libId.split(":").pop() ?? "") ? undefined : DEVICES.find((x) => x.is.test(value)) ?? DEVICES.find((x) => x.is.test(libId));
 
 /** Its symbol's pin numbers by role; undefined when they can't be told. A role can be on several pins. */
 export function devicePins(m: DeviceModel, pins: readonly DevicePin[]): Record<string, string[]> | undefined {
-  const plain = (s: string) => s.toUpperCase().replace(/[^A-Z0-9]/g, "");
+  // "V+" and "V-" are two pins: their signs are letters here.
+  const plain = (s: string) => s.toUpperCase().replace(/\+$/, "POS").replace(/[-−]$/, "NEG").replace(/[^A-Z0-9]/g, "");
   const named = Object.fromEntries(m.roles.map((r) => [r.role, pins.filter((p) => r.names.test(plain(p.name)) || r.names.test(p.name)).map((p) => p.number)]));
   if (m.roles.every((r) => r.optional || named[r.role]!.length)) return named;
   const byNumber = m.byNumber?.[pins.length];

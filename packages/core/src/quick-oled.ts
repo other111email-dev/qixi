@@ -81,10 +81,11 @@ class Oled implements QuickDevice {
     const follow = FOLLOW[b];
     if (follow) (s[S.command] = b), (s[S.need] = follow), (s[S.got] = 0);
     else if (b < 0x20) {
-      // Only for page addressing.
-      if (s[S.mode] === 2) s[S.col] = b < 0x10 ? (s[S.col]! & 0x70) | b : (s[S.col]! & 0x0f) | ((b & 7) << 4);
+      // Table 9-1 has these two and B0 to B7 "only for page addressing mode". Real modules obey them in the others too: U8g2 sets
+      // horizontal addressing (20, 00) and then places every tile with them (csrc/u8x8_d_ssd1306_128x64_noname.c).
+      s[S.col] = b < 0x10 ? (s[S.col]! & 0x70) | b : (s[S.col]! & 0x0f) | ((b & 7) << 4);
     } else if (b >= 0x40 && b < 0x80) s[S.start] = b & 63;
-    else if (b >= 0xb0 && b < 0xb8) { if (s[S.mode] === 2) s[S.page] = b & 7; }
+    else if (b >= 0xb0 && b < 0xb8) s[S.page] = b & 7;
     else if (b === 0x2e || b === 0x2f) s[S.scrolls] = b & 1;
     else if (b === 0xa0 || b === 0xa1) s[S.remap] = b & 1;
     else if (b === 0xa4 || b === 0xa5) s[S.all] = b & 1;
@@ -131,7 +132,7 @@ class Oled implements QuickDevice {
   }
   look(_t: number, v: Float64Array): DeviceLook {
     const { s } = this, supply = v[P.supply]!;
-    const why = !s[S.on] ? (supply < 0.1 ? "It has no supply." : `It has ${supply.toFixed(1)} V, too little for it to work.`)
+    const why = !s[S.on] ? (supply < 0.1 ? "It has no supply, or its ground isn't connected." : `It has ${supply.toFixed(1)} V, too little for it to work.`)
       : !s[S.called] ? `Nothing has called it yet. It listens at I2C address ${i2cAddress(ADDRESS)}: the program must use that one.`
       : !s[S.show] ? "The program hasn't switched it on, or has switched it off."
       : !s[S.pump] ? "Its charge pump is off, so its dots have no voltage to light: the program must send 8D, 14 before AF (data sheet's application note)."

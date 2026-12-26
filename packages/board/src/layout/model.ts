@@ -44,8 +44,10 @@ import { withLength } from "../pcb-extras.ts";
  * place in its list), so the knowledge
  * base's `layout.jsonl` (batch 27 e17, D0483) can write one object per line; `layout-jsonl.ts` gives ids to objects
  * without one. v7 reads as v8 unchanged (the field is optional).
+ * v9 (2026-12-25): an instance may be a `block`, the layout of another cell placed in this one (D0541). v8 reads as v9
+ * unchanged (the field is optional); an older Zhinü refuses a v9 file rather than leave a block's copper out.
  */
-export const LAYOUT_SCHEMA_VERSION = 8;
+export const LAYOUT_SCHEMA_VERSION = 9;
 
 /** Integer nanometres. */
 export const Nm = z.number().int();
@@ -333,6 +335,23 @@ export const Instance = z.object({
   sourceId: z.string().optional(),
   /** Locked in place (KiCad's footprint lock, IC instances too): moves, rotations and flips refuse it until unlocked (D0260). */
   locked: z.boolean().optional(),
+  /**
+   * The layout of another cell, placed as one block (v9, D0541): `cell` holds a copy of its board cell. blocks.ts takes it
+   * apart for everything that reads copper.
+   */
+  block: z
+    .object({
+      /** The original: its id and its name when it was copied. */
+      from: z.string(),
+      name: z.string(),
+      /** What the original held when it was copied; another hash now means it has changed since. */
+      hash: z.string(),
+      /** The part's pins in the schematic above → its own net on each (a pin with none isn't here). */
+      pins: z.record(z.string(), z.string()).default({}),
+      /** Its nets that reach its pins → the parent's net there. Its other nets are its own ("A1/SENSE"). */
+      nets: z.record(z.string(), z.string()).default({}),
+    })
+    .optional(),
   /** PCB-only data of a placed footprint. */
   pcb: z
     .object({
@@ -464,7 +483,7 @@ export type Layout = z.infer<typeof Layout>;
 interface ZoneV1 { layer: string; net: string | null; polygons: NmPoint[][] }
 
 /**
- * Read a stored layout of any known version (D0013): v1 to v8. A v1 zone (one layer, fill only) becomes
+ * Read a stored layout of any known version (D0013): v1 to v9. A v1 zone (one layer, fill only) becomes
  * a v2 zone on that layer with the same fill and no outline or settings (it was imported without them).
  * A newer file is refused with a message rather than misread.
  */
@@ -490,7 +509,9 @@ export function migrateLayout(raw: unknown): Layout {
   // v6 → v7: an optional text field, `unlocked` (D0418); nothing to change.
   if (v === 6) (raw = { ...(raw as object), layoutSchemaVersion: 7 }), (v = 7);
   // v7 → v8: optional ids on every object (D0483); nothing to change.
-  if (v === 7) raw = { ...(raw as object), layoutSchemaVersion: 8 };
+  if (v === 7) (raw = { ...(raw as object), layoutSchemaVersion: 8 }), (v = 8);
+  // v8 → v9: an optional instance field, `block` (D0541); nothing to change.
+  if (v === 8) raw = { ...(raw as object), layoutSchemaVersion: 9 };
   else if (v !== LAYOUT_SCHEMA_VERSION) throw new Error(`Layout schema version ${String(v)} is not one this Zhinü reads (it reads 1 to ${LAYOUT_SCHEMA_VERSION})`);
   return Layout.parse(raw);
 }

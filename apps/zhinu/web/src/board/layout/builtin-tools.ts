@@ -583,6 +583,17 @@ registerLayoutTool({
   id: "placeBySchematic", title: "Place by schematic", words: ["unplaced", "bring in parts", "update from schematic", "row"],
   run: (ctx) => void call(ctx.client, "layout.placeBySchematic", {}),
 });
+// The layouts of parts that are cells, each as one block (D0541): in the command list only.
+registerLayoutTool({
+  id: "placeCells", title: "Place the layouts of cells", words: ["block", "cell", "subcell", "sub-layout", "hierarchy", "instance", "reuse layout", "module"],
+  pcbOnly: true,
+  run: (ctx) => void call(ctx.client, "layout.placeCells", {}),
+});
+registerLayoutTool({
+  id: "updateCells", title: "Update the layouts of cells", words: ["block", "cell", "out of date", "refresh", "sub-layout"],
+  pcbOnly: true,
+  run: (ctx) => void call(ctx.client, "layout.updateCells", {}),
+});
 registerLayoutTool({
   id: "placeLabels", title: "Place reference texts by their parts", short: "Place texts", key: "placeLabels", words: ["silkscreen", "reference", "designator", "value", "labels", "refdes", "tidy text"],
   pcbOnly: true,

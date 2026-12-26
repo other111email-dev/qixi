@@ -36,7 +36,7 @@ const inField = (t: EventTarget | null) => !!(t as Element | null)?.closest?.("i
 const typing = (t: EventTarget | null) => !!(t as HTMLElement | null)?.closest?.('input, textarea, select, button, a, [contenteditable="true"]:not([aria-readonly="true"])');
 
 /** Built elsewhere and loaded: nothing here to build it from. */
-const isLoaded = (p: CodeProgram) => p.code.build?.image !== undefined && p.code.build.elf === undefined;
+const isLoaded = (p: CodeProgram) => p.code.build?.image !== undefined && p.code.build.elf === undefined && !p.files.length;
 
 export function CodeWindow({ req, panelId, onTitle }: { req: CodeRequest; panelId: string; onTitle?(t: string): void }) {
   const z = useZhinu();

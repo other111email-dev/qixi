@@ -20,6 +20,7 @@
  *
  * Portable (D0019).
  */
+import { blocksOf, expandBlocks } from "./blocks.ts";
 import { copperPieces } from "./drc.ts";
 import { instanceXform, kiround } from "./geometry.ts";
 import { type Cell, type Instance, type Layout, type NmPoint, topCell } from "./model.ts";
@@ -53,6 +54,17 @@ export function padPositions(db: Layout, opts: { cell?: Cell; override?: Readonl
     if (!cell?.pads) continue;
     const t = instanceXform(i);
     cell.pads.forEach((p, k) => out.push({ key: `${i.name}.${p.number}`, inst: i.name, pad: p.number, net: i.pcb?.nets[k] ?? null, at: t(p.at) }));
+  }
+  // Blocks (D0541): the pads of the parts inside, as `inst` the block, which is what moves.
+  const blocks = opts.cell ? [] : blocksOf(db);
+  if (blocks.length) {
+    const moved = blocks.some((b) => opts.override?.has(b.name)) ? { ...db, cells: db.cells.map((c) => (c === top ? { ...c, instances: c.instances.map((i) => (i.block && opts.override!.get(i.name)) || i) } : c)) } : db;
+    const flat = expandBlocks(moved);
+    for (const b of blocks) for (const i of topCell(flat).instances) {
+      if (!i.pcb || !i.name.startsWith(`${b.name}/`)) continue;
+      const t = instanceXform(i);
+      (flat.cells.find((c) => c.name === i.cell)?.pads ?? []).forEach((p, k) => out.push({ key: `${i.name}.${p.number}`, inst: b.name, pad: p.number, net: i.pcb!.nets[k] ?? null, at: t(p.at) }));
+    }
   }
   return out;
 }

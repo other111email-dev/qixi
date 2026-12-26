@@ -42,7 +42,7 @@ const TOOLS = "This step builds the program, so it needs the Arduino IDE's tools
 const STOP: GuideStep = { title: "Stop", text: "Press Stop in the Code window. The run ends; the circuit and the program stay as you left them.", at: "A1", open: "code", done: { when: "stopped" }, waits: "Waiting for the run to stop" };
 const BUILD: GuideStep = {
   title: "Build the program", text: "This program uses Arduino's Servo library, so it is built on your computer first.",
-  bullets: ["Open the Code window and press Build", "If a library is missing, Status names it, and Look up finds it"], at: "A1", open: "code", done: { when: "built" }, waits: "Waiting for a build without errors",
+  bullets: ["Open the Code window and press Build", "If a library is missing, Status names it, and Look up finds it", TOOLS], at: "A1", open: "code", done: { when: "built" }, waits: "Waiting for a build without errors",
 };
 
 /** By the example's id (its README's `example`). */

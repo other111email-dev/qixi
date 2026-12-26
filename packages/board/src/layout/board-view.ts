@@ -18,6 +18,7 @@
 import type { Board, Footprint, Layer, LayerShape, Pad, Shape as BoardShape, Track, Via as BoardVia, Zone as BoardZone } from "../model.ts";
 import { BOARD_SCHEMA_VERSION } from "../model.ts";
 import { scaleLengths } from "../pcb-extras.ts";
+import { expandBlocks } from "./blocks.ts";
 import { instanceXform, inverseXform, mmToNm, nmToMm, transformGeom, type Xform } from "./geometry.ts";
 import {
   type Cell,
@@ -294,7 +295,9 @@ function flatten(db: Layout, cell: Cell, t: Xform, rot: number, mirror: boolean,
 }
 
 /** The layout database → the board model that the board view, probes and fab outputs read. */
-export function boardFromLayout(db: Layout): Board {
+export function boardFromLayout(dbIn: Layout): Board {
+  // Blocks as plain footprints, tracks, vias and zones (D0541): the views, 3D and fab files read this.
+  const db = expandBlocks(dbIn);
   const top = topCell(db);
   const tech = db.technology;
   const layers: Layer[] = tech.layers.map((l) => ({

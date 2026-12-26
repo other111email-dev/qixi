@@ -17,9 +17,9 @@ import { dirname, join, resolve } from "node:path";
 import { promisify } from "node:util";
 import { Worker } from "node:worker_threads";
 import { gunzip } from "node:zlib";
-import type { Actor, ArduinoLibraryRow, ArduinoMethods, ArduinoRelease } from "@zhinu/core";
+import { type Actor, type ArduinoLibraryRow, type ArduinoMethods, type ArduinoRelease, arduinoFacts } from "@zhinu/core";
 import { readZip } from "../zip.ts";
-import { ARDUINO, type Entry } from "./library-list.ts";
+import { ARDUINO, type Entry, NOT_SEEN } from "./library-list.ts";
 import { librariesIn, sketchbooks } from "./libraries.ts";
 
 /** Limits, chosen: the list was 6 MB packed and 41 MB unpacked in 2026, nearly all libraries are under 10 MB. */
@@ -41,6 +41,20 @@ const readApart = (file: string) => new Promise<Map<string, Entry>>((ok, fail) =
 });
 
 const bare = (s: string) => s.toLowerCase().replace(/[^a-z0-9]/g, "");
+/** Exactly what a yes was for. */
+const exactly = (all: Entry[]) => all.map((x) => `${x.name} ${x.version} ${x.sha256}`).join("\n");
+
+/** What the person is asked when an agent wants a download (D0540). */
+export interface DownloadCard {
+  title: string;
+  detail: string;
+  reason: string;
+}
+export interface ArduinoHost {
+  /** Shows the card to the agent's person and waits; throws when they say no or nobody answers. At once when they chose "Go ahead". */
+  ask(client: { actor: Actor }, card: DownloadCard): Promise<void>;
+}
+
 const release = (e: Entry): ArduinoRelease => ({ name: e.name, version: e.version, bytes: e.bytes, ...(e.author ? { author: e.author } : {}), ...(e.license ? { license: e.license } : {}) });
 
 /** Best first; the list says nothing of how much each is used, so between equals Arduino's own go first, then short names. */
@@ -72,6 +86,7 @@ export function unpackLibrary(zip: Uint8Array): { path: string; data: Uint8Array
   for (const e of readZip(zip, { entries: FILES_MAX, bytes: UNPACKED_MAX })) {
     const dir = e.name.endsWith("/"), parts = (dir ? e.name.slice(0, -1) : e.name).split("/");
     if (e.link) throw new Error("it has a link in it");
+    if (parts.some((x) => /^(con|prn|aux|nul|com\d|lpt\d)(\.|$)/i.test(x))) throw new Error("it has a file with a name Windows keeps for a device");
     // Windows takes "\\", ":" and names ending in a dot or space in its own way.
     if (parts.some((x) => !x || x === "." || x === ".." || /[\u0000-\u001f\\:*?"<>|]|[. ]$/.test(x)) || e.name.length > 400) throw new Error("it has a file with a name that could go somewhere else");
     if ((top ??= parts[0]) !== parts[0]) throw new Error("it has more than one folder at its top");
@@ -170,14 +185,15 @@ export class ArduinoLibraries {
     return { ...base, list: { at: list.at, count: list.all.size }, rows };
   }
 
-  private async download(path: string, max: number): Promise<Buffer> {
+  /** `unpacked`: the most it may be when the server says it packed it for the way (Content-Encoding), which fetch undoes. */
+  private async download(path: string, max: number, unpacked = max): Promise<Buffer> {
     const base = this.base(), host = new URL(base).host, chunks: Uint8Array[] = [];
     const tooBig = new Error(`What ${host} sent is bigger than it should be. Nothing was kept`);
     let r: Response, size = 0;
     try {
       r = await fetch(`${base}${path}`, { redirect: "error", signal: AbortSignal.timeout(WAIT_MS), headers: { "user-agent": "Qixi" } });
       if (r.ok && r.body) for await (const c of r.body as unknown as AsyncIterable<Uint8Array>) {
-        if ((size += c.length) > max) throw tooBig;
+        if ((size += c.length) > (r.headers.get("content-encoding") ? unpacked : max)) throw tooBig;
         chunks.push(c);
       }
     } catch (e) {
@@ -200,7 +216,10 @@ export class ArduinoLibraries {
 
   getList(): Promise<ArduinoMethods["arduino.getList"]["result"]> {
     return this.one("Arduino's list", async () => {
-      const text = await promisify(gunzip)(await this.download("/libraries/library_index.json.gz", LIST_PACKED), { maxOutputLength: LIST_MAX }).catch((e: NodeJS.ErrnoException) => {
+      const text = await this.download("/libraries/library_index.json.gz", LIST_PACKED, LIST_MAX).then(
+        // Unpacked already where the server says it is gzip as it sends it (Content-Encoding): fetch undoes that.
+        (b) => (b[0] === 0x1f && b[1] === 0x8b ? promisify(gunzip)(b, { maxOutputLength: LIST_MAX }) : b),
+      ).catch((e: NodeJS.ErrnoException) => {
         throw e.code?.startsWith("Z_") || e.code === "ERR_BUFFER_TOO_LARGE" ? new Error("What came isn't Arduino's list of libraries. Nothing was changed") : e;
       });
       const file = this.lists()[0]!, tmp = `${file}.${randomBytes(6).toString("hex")}`;
@@ -218,21 +237,31 @@ export class ArduinoLibraries {
     });
   }
 
-  add(p: ArduinoMethods["arduino.add"]["params"]): Promise<ArduinoMethods["arduino.add"]["result"]> {
+  /** All that adding one library would download, itself first; every reason not to that is known beforehand is said here. */
+  private async plan(p: { name: string; version: string }): Promise<{ all: Entry[]; unknown: string[]; into: string }> {
+    const list = await this.list(), e = list?.all.get(p.name);
+    if (!list || !e) throw new Error(`Arduino's list on this computer has no library "${String(p.name).slice(0, 100)}"`);
+    // What the person saw is what they get.
+    if (e.version !== p.version) throw new Error(`The list now has ${e.name} ${e.version}, not ${String(p.version).slice(0, 40)}: look it up again`);
+    const have = this.installed(), into = join(this.book(), "libraries");
+    if (have.has(e.name)) throw new Error(`${e.name} is in the Arduino folder already (${have.get(e.name) || "no version given"}). It is left as it is; the Arduino IDE can update it`);
+    const w = this.with(list.all, e, have), all = [e, ...w.needs];
+    if (all.length > TOGETHER_MAX) throw new Error(`${e.name} needs ${all.length - 1} other libraries, more than are added at once: use the Arduino IDE`);
+    const folders = all.map((x) => folderOf(x.name).toLowerCase()), twice = folders.findIndex((f, i) => folders.indexOf(f) !== i);
+    if (twice >= 0) throw new Error(`${all[twice]!.name} would go into the same folder as another library it comes with. Nothing was downloaded`);
+    for (const x of all) {
+      if (x.bytes > LIBRARY_MAX) throw new Error(`${x.name} is ${Math.round(x.bytes / 1e6)} MB, more than is added here: use the Arduino IDE`);
+      const to = join(into, folderOf(x.name));
+      if (lstatSync(to, { throwIfNoEntry: false })) throw new Error(`There is something else at ${to}, where ${x.name} would go. It is left as it is, and nothing was downloaded`);
+    }
+    return { all, unknown: w.unknown, into };
+  }
+
+  /** `seen`: what the person said yes to, as `exactly` puts it. */
+  add(p: ArduinoMethods["arduino.add"]["params"], seen?: string): Promise<ArduinoMethods["arduino.add"]["result"]> {
     return this.one(String(p.name).slice(0, 100), async () => {
-      const list = await this.list(), e = list?.all.get(p.name);
-      if (!list || !e) throw new Error(`Arduino's list on this computer has no library "${String(p.name).slice(0, 100)}"`);
-      // What the person saw is what they get.
-      if (e.version !== p.version) throw new Error(`The list now has ${e.name} ${e.version}, not ${String(p.version).slice(0, 40)}: look it up again`);
-      const have = this.installed(), into = join(this.book(), "libraries");
-      if (have.has(e.name)) throw new Error(`${e.name} is in your Arduino folder already (${have.get(e.name) || "no version given"}). It is left as it is; the Arduino IDE can update it`);
-      const all = [e, ...this.with(list.all, e, have).needs];
-      if (all.length > TOGETHER_MAX) throw new Error(`${e.name} needs ${all.length - 1} other libraries, more than are added at once: use the Arduino IDE`);
-      for (const x of all) {
-        if (x.bytes > LIBRARY_MAX) throw new Error(`${x.name} is ${Math.round(x.bytes / 1e6)} MB, more than is added here: use the Arduino IDE`);
-        const to = join(into, folderOf(x.name));
-        if (lstatSync(to, { throwIfNoEntry: false })) throw new Error(`There is something else at ${to}, where ${x.name} would go. It is left as it is, and nothing was downloaded`);
-      }
+      const { all, into } = await this.plan(p);
+      if (seen !== undefined && exactly(all) !== seen) throw new Error(`${all[0]!.name}, or what it brings with it, changed since the person was asked. Nothing was downloaded; look it up again`);
       const got: { x: Entry; files: ReturnType<typeof unpackLibrary> }[] = [];
       for (const x of all) {
         const zip = await this.download(x.url.slice(ARDUINO.length), x.bytes);
@@ -265,14 +294,29 @@ export class ArduinoLibraries {
     });
   }
 
-  handlers(): { [M in keyof ArduinoMethods]: (p: ArduinoMethods[M]["params"], client: { actor: Actor }) => ArduinoMethods[M]["result"] | Promise<ArduinoMethods[M]["result"]> } {
-    const person = (c: { actor: Actor }) => {
-      if (c.actor.kind !== "human") throw new Error('Only a person downloads libraries: tell yours which one is missing and why. The Code window has "Look it up" beside the build\'s message');
+  handlers(host: ArduinoHost): { [M in keyof ArduinoMethods]: (p: ArduinoMethods[M]["params"], client: { actor: Actor }) => ArduinoMethods[M]["result"] | Promise<ArduinoMethods[M]["result"]> } {
+    const reasonOf = (why: string | undefined) => {
+      const reason = why?.replace(NOT_SEEN, " ").trim().slice(0, 500);
+      if (!reason) throw new Error("Say why: your person reads it on the card that asks them");
+      return reason;
     };
+    const from = () => new URL(this.base()).host;
     return {
       "arduino.find": (p) => this.find(p),
-      "arduino.getList": (_, c) => (person(c), this.getList()),
-      "arduino.add": (p, c) => (person(c), this.add(p)),
+      "arduino.getList": async (p, c) => {
+        if (c.actor.kind !== "human") await host.ask(c, { title: "Get Arduino's list of libraries", detail: `From ${from()}, about 6 MB. It says which libraries there are; none is added by it.`, reason: reasonOf(p.why) });
+        return this.getList();
+      },
+      "arduino.add": async (p, c) => {
+        if (c.actor.kind === "human") return this.add(p);
+        const reason = reasonOf(p.why), { all, unknown, into } = await this.plan(p), x = all[0]!;
+        await host.ask(c, {
+          title: `Add the Arduino library ${x.name} ${x.version}`,
+          detail: [...arduinoFacts(x), ...all.slice(1).flatMap((n) => ["", `Brings with it, because it needs it: ${n.name} ${n.version}`, ...arduinoFacts(n)]), "", ...(unknown.length ? [`It also names ${unknown.join(", ")}, which isn't in the list`] : []), `From: ${from()}, checked against Arduino's list`, `Into: ${into}`].join("\n"),
+          reason,
+        });
+        return this.add(p, exactly(all));
+      },
     };
   }
 }

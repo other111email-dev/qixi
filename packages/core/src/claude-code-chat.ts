@@ -62,6 +62,8 @@ export interface PermissionRequest {
   folder?: string;
   offers: PermissionAnswer[];
   at: string;
+  /** Who asks, when it isn't Claude Code itself: an agent whose request Qixi's server holds (D0540). */
+  from?: string;
 }
 
 /**
@@ -135,9 +137,17 @@ const NO_REMEMBER = new Set([
   "find", "awk", "gawk", "sed", "tee", "dd", "cp", "mv", "rm", "ln", "install", "rsync", "tar", "unzip", "chmod", "chown", "truncate", "make", "cmake", "ninja", "crontab", "at", "systemctl", "kill", "pkill", "killall",
 ]);
 /** Tools whose first word says little: the subcommand is part of the kind (`Bash(git status)`, `Bash(npm test)`). */
-const SUBCOMMAND = new Set(["git", "npm", "pnpm", "yarn", "pip", "pip3", "uv", "poetry", "cargo", "go", "docker", "podman", "kubectl", "gh", "apt", "apt-get", "brew", "dnf", "conda", "zhinu", "niulang", "corepack", "nvm", "rustup"]);
+const SUBCOMMAND = new Set(["git", "npm", "pnpm", "yarn", "pip", "pip3", "uv", "poetry", "cargo", "go", "docker", "podman", "kubectl", "gh", "apt", "apt-get", "brew", "dnf", "conda", "zhinu", "niulang", "corepack", "nvm", "rustup", "arduino-cli"]);
 /** What leaves the computer or installs (D0380: asks every time, never remembered). Matched on the command's words. */
 const ASK_ALWAYS = /(^|[\s;&|(`])(curl|wget|ssh|scp|sftp|rsync|nc|ncat|netcat|telnet|ftp|git\s+(push|fetch|pull|clone|remote|submodule)|(npm|pnpm|yarn|bun)\s+(install|i|add|publish|update|up|upgrade)|pip3?\s+install|uv\s+(pip|add|sync)|cargo\s+(install|add|publish)|go\s+(get|install)|apt(-get)?\s+install|brew\s+install|gh\s)/i;
+/**
+ * Arduino's own ways to download libraries and boards (D0540): asked about like any install, however the program is
+ * called (by its path, behind env, with options before the command). Qixi's own way is arduino_library_add.
+ */
+const ARDUINO_ADDS = /(^|[\s;&|(`/\\"'=])arduino-cli(\.exe)?["']?\s+([^;&|]*\s)?["']?(lib|core)\b|--install-(library|boards)\b/i;
+/** Qixi's own settings folder: what a person chose there (Ask me first, Claude Code's mode, Python) is theirs. */
+const NAMES_SETTINGS = /\.config[/\\]+zhinu\b|ZHINU_CONFIG_DIR|\bprefs\.json\b|\bcloud-consent\.json\b/i;
+const slashes = (p: string) => p.replace(/\\/g, "/").replace(/\/+$/, "");
 /** The session's own socket (review fix 3): a process could connect as the person and answer its own card. */
 const REACHES_SESSION = /localhost|127\.0\.0\.1|\[::1\]|0\.0\.0\.0|\bws:\/\/|\/rpc\b|:51[0-9]{2}\b|zhinu-?session/i;
 /** Design files a shell command names (review fix 4): best effort; the guard for the file tools is exact. */
@@ -145,11 +155,12 @@ const NAMES_DESIGN = /(^|[\s"'=/])(_kb\b|views\/|[\w.-]*\.jsonl\b|\.claude\b|cla
 /** Shell syntax that chains, pipes, substitutes or redirects: never remembered. */
 const COMPOUND = /[;&|`<>\n\r]|\$\(|\$\{/;
 
-/** What a Bash command is, for its card (review fix 1). */
-export function bashKind(cmd: string): { scope?: string; warning?: string } {
+/** What a Bash command is, for its card (review fix 1). `settings`: Qixi's settings folder, when it isn't the usual one. */
+export function bashKind(cmd: string, settings?: string): { scope?: string; warning?: string } {
   const c = cmd.trim();
-  if (ASK_ALWAYS.test(c)) return { warning: "It reaches outside this computer or installs something, so it asks every time (D0380)." };
+  if (ASK_ALWAYS.test(c) || ARDUINO_ADDS.test(c)) return { warning: "It reaches outside this computer or installs something, so it asks every time (D0380)." };
   if (REACHES_SESSION.test(c)) return { warning: "It reaches a local server, perhaps Zhinü's own session, so it asks every time." };
+  if (NAMES_SETTINGS.test(c) || (settings && slashes(c).toLowerCase().includes(slashes(settings).toLowerCase()))) return { warning: "It names Qixi's own settings, which are yours to change (Settings); check it before allowing." };
   if (NAMES_DESIGN.test(c)) return { warning: "It names design or settings files, which change only through Zhinü's commands; check it before allowing." };
   if (COMPOUND.test(c)) return { warning: "It chains, pipes or redirects commands, so it can only be allowed once." };
   const words = c.split(/\s+/);
@@ -167,7 +178,7 @@ export function bashKind(cmd: string): { scope?: string; warning?: string } {
  * What a request is about: its card's words and the kind of request an answer covers. `rel` turns a path from the
  * input into one relative to the knowledge base (undefined: outside it).
  */
-export function describePermission(tool: string, input: unknown, rel: (path: string) => string | undefined): Pick<PermissionRequest, "title" | "detail" | "scope" | "folder" | "warning"> & { path?: string } {
+export function describePermission(tool: string, input: unknown, rel: (path: string) => string | undefined, settings?: string): Pick<PermissionRequest, "title" | "detail" | "scope" | "folder" | "warning"> & { path?: string } {
   const a = (input && typeof input === "object" ? input : {}) as Record<string, unknown>;
   const field = FILE_TOOLS[tool];
   if (field) {
@@ -184,7 +195,7 @@ export function describePermission(tool: string, input: unknown, rel: (path: str
     const cmd = typeof a.command === "string" ? a.command : "";
     const desc = typeof a.description === "string" ? a.description : undefined;
     // No folder: a command isn't in a folder, so "Always for this folder" is never offered for Bash (review fix 1).
-    return { title: `Run ${clip(cmd.split("\n")[0] ?? "", 120)}`, detail: clip(cmd, 1200) + (desc ? `\n\n${desc}` : ""), ...bashKind(cmd) };
+    return { title: `Run ${clip(cmd.split("\n")[0] ?? "", 120)}`, detail: clip(cmd, 1200) + (desc ? `\n\n${desc}` : ""), ...bashKind(cmd, settings) };
   }
   if (tool === "WebFetch" || tool === "WebSearch") {
     const url = typeof a.url === "string" ? a.url : undefined;
@@ -224,14 +235,18 @@ export function guardedPath(rel: string): string | undefined {
 /**
  * The settings Zhinü hands Claude Code (`--settings`): deny rules that hold whatever the mode (Claude Code's own
  * permission rules), and ask rules for what leaves the computer (D0380: asks even in auto unless the person allowed it)
- * or reaches the session. `kb`: the knowledge base's absolute path (also written as absolute rules).
+ * or reaches the session. `kb`: the knowledge base's absolute path (also written as absolute rules). `settings`: Qixi's
+ * settings folder, where what only the person may choose is kept (D0540).
  */
-export function claudeCodeSettings(kb?: string): { permissions: { deny: string[]; ask: string[] } } {
+export function claudeCodeSettings(kb?: string, settings?: string): { permissions: { deny: string[]; ask: string[] } } {
   const rel = ["**/views/**", "_kb/**", "**/*.jsonl", "**/.claude/**", ".claude/**", "technologies/**", "**/cell.json", "**/item.json", "**/library.json", "**/provenance.json", "**/proposals.json", "**/*.datasheet.json"];
   const root = kb ? `/${kb.replace(/\\/g, "/").replace(/\/$/, "")}` : undefined;
   const abs = root ? [`${root}/**/views/**`, `${root}/_kb/**`, `${root}/**/*.jsonl`, `${root}/.claude/**`] : [];
-  const deny = ["Edit", "Write", "NotebookEdit"].flatMap((t) => [...rel, ...abs].map((p) => `${t}(${p})`));
-  const ask = ["WebFetch", "WebSearch", "Bash(curl:*)", "Bash(wget:*)", "Bash(npm install:*)", "Bash(pnpm add:*)", "Bash(pnpm install:*)", "Bash(yarn add:*)", "Bash(pip install:*)", "Bash(pip3 install:*)", "Bash(git push:*)", "Bash(git fetch:*)", "Bash(git pull:*)", "Bash(git clone:*)", "Bash(ssh:*)", "Bash(scp:*)", "Bash(rsync:*)", "Bash(nc:*)", "Bash(websocat:*)", "Bash(wscat:*)"];
+  const own = ["~/.config/zhinu/**", ...(settings ? [`/${slashes(settings)}/**`] : [])];
+  const deny = ["Edit", "Write", "NotebookEdit"].flatMap((t) => [...rel, ...abs, ...own].map((p) => `${t}(${p})`));
+  const ask = ["WebFetch", "WebSearch", "Bash(curl:*)", "Bash(wget:*)", "Bash(npm install:*)", "Bash(pnpm add:*)", "Bash(pnpm install:*)", "Bash(yarn add:*)", "Bash(pip install:*)", "Bash(pip3 install:*)", "Bash(git push:*)", "Bash(git fetch:*)", "Bash(git pull:*)", "Bash(git clone:*)", "Bash(ssh:*)", "Bash(scp:*)", "Bash(rsync:*)", "Bash(nc:*)", "Bash(websocat:*)", "Bash(wscat:*)",
+    "Bash(arduino-cli lib:*)", "Bash(arduino-cli core:*)", "Bash(*arduino-cli* lib *)", "Bash(*arduino-cli* core *)", "Bash(*--install-library*)", "Bash(*--install-boards*)",
+    "Bash(*.config/zhinu*)", "Bash(*ZHINU_CONFIG_DIR*)", ...(settings ? [`Bash(*${slashes(settings)}*)`] : [])];
   return { permissions: { deny, ask } };
 }
 

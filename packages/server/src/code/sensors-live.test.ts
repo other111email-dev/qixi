@@ -97,15 +97,17 @@ describe("HC-SR04", () => {
 });
 
 describe("DHT22", () => {
-  it("answers in its own 40 bits, below zero too, no sooner than a second after power", async () => {
+  it("answers in its own 40 bits, no sooner than a second after power", async () => {
     const r = await start("uno_dht22", "dht22", { temperature: signal({ y: [35.1] }), humidity: signal({ id: "rh", y: [65.2] }) });
     r.to(2.2);
     expect(r.lines()).toEqual(["35.1 C 65.2 %"]);
     expect(r.device()).toMatchObject({ model: "DHT22", does: "last answered 35.1 °C, 65.2 %" });
-    r.run.input("U1", { kind: "temperature", value: -10.1 });
-    r.to(4.4);
-    expect(r.lines().at(-1)).toBe("-10.1 C 65.2 %");
     expect(r.device().why).toBeUndefined();
+  });
+  it("answers below zero by its sign bit", async () => {
+    const r = await start("uno_dht22", "dht22", { temperature: signal({ y: [-10.1] }), humidity: signal({ id: "rh", y: [65.2] }) });
+    r.to(2.2);
+    expect(r.lines()).toEqual(["-10.1 C 65.2 %"]);
   });
 });
 

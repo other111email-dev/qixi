@@ -41,7 +41,7 @@ describe("the source of a sensor", () => {
     expect(v.sensors[0]!.senses[0]).toMatchObject({ quantity: "temperature-1", text: "The heatsink: fixed at 37 °C" });
     const f = await file();
     expect(f).toMatch(/views\/simulation\/sources\/sources\.json$/);
-    expect(JSON.parse(readFileSync(f, "utf8"))).toMatchObject({ schemaVersion: 1, quantities: [{ id: "temperature-1", title: "The heatsink", kind: "temperature", source: { kind: "fixed", value: 37 }, by: { id: "Ben" } }], uses: [{ ref: "U1", kind: "temperature", quantity: "temperature-1" }] });
+    expect(JSON.parse(readFileSync(f, "utf8"))).toMatchObject({ schemaVersion: 1, quantities: [{ id: "temperature-1", title: "The heatsink", kind: "temperature", source: { kind: "fixed", value: 37 }, by: { id: "Ben" } }], uses: [{ path: expect.stringMatching(/^\//), ref: "U1", kind: "temperature", quantity: "temperature-1" }] });
     await expect.poll(() => told).toBeGreaterThan(0);
   });
 

@@ -6,6 +6,7 @@ import { join } from "node:path";
 import { type Actor, connectSession, REAL_ID } from "@zhinu/core";
 import { afterAll, beforeAll, expect, it } from "vitest";
 import { serve } from "./index.ts";
+import { realFacts } from "./make-real.ts";
 
 const tmp = [mkdtempSync(join(tmpdir(), "zhinu-ws-")), mkdtempSync(join(tmpdir(), "zhinu-cfg-")), mkdtempSync(join(tmpdir(), "zhinu-cache-"))];
 const WS = tmp[0]!;
@@ -79,4 +80,28 @@ it("follows the cell from its breadboard to the case", { timeout: 120_000 }, asy
   } finally {
     s.close();
   }
+});
+
+it("tracks are judged by the copper against the schematic as it is now, and half a check isn't one", async () => {
+  const dir = join(WS, "wired");
+  mkdirSync(dir, { recursive: true });
+  const r = (ref: string, y: number) => `(footprint "x:R" (layer "F.Cu") (at 5 ${y}) (property "Reference" "${ref}" (at 0 0) (layer "F.SilkS"))
+    (pad "1" smd rect (at 0 0) (size 1 1) (layers "F.Cu") (net 1 "A")) (pad "2" smd rect (at 5 0) (size 1 1) (layers "F.Cu") (net 2 "B")))`;
+  const track = (x: number, net: number) => `(segment (start ${x} 5) (end ${x} 10) (width 0.3) (layer "F.Cu") (net ${net}))`;
+  writeFileSync(join(dir, "w.kicad_pcb"), `(kicad_pcb (version 20241229) (generator "test") (general (thickness 1.6)) (layers (0 "F.Cu" signal) (2 "B.Cu" signal) (25 "Edge.Cuts" user))
+    (net 0 "") (net 1 "A") (net 2 "B") ${r("R1", 5)} ${r("R2", 10)} ${track(5, 1)} ${track(10, 2)}
+    (gr_rect (start 0 0) (end 20 20) (stroke (width 0.1) (type solid)) (fill none) (layer "Edge.Cuts")))`);
+  const nets = (...of: [string, string[]][]) => ({ nets: of.map(([name, pins]) => ({ name, nodes: pins.map((x) => ({ ref: x.split(".")[0]!, pin: x.split(".")[1]! })) })) }) as never;
+  const facts = (netlist: never, drc?: never) => realFacts({ env: { designId: "w", where: { dir, names: ["w.kicad_pcb"] } as never, netlist }, ...(drc ? { drc } : {}) });
+  const same = nets(["A", ["R1.1", "R2.1"]], ["B", ["R1.2", "R2.2"]]);
+  expect((await facts(same)).layout).toMatchObject({ unrouted: [], shorts: [] });
+  // Rewired in the schematic: the board's own names say it is whole, the copper joins the wrong pads.
+  const l = (await facts(nets(["A", ["R1.1", "R2.2"]], ["B", ["R1.2", "R2.1"]]))).layout!;
+  expect(l.unrouted).toEqual(["A", "B"]);
+  expect(l.shorts!.length).toBeGreaterThan(0);
+
+  const drc = { report: { errors: 0, warnings: 0 }, ranAt: "2999-01-01T00:00:00Z", lvs: {} };
+  expect((await facts(same, drc as never)).check).toEqual({ errors: 0, warnings: 0, old: false });
+  expect((await facts(same, { ...drc, partial: true } as never)).check).toMatchObject({ partial: true });
+  expect((await facts(same, { ...drc, lvs: undefined } as never)).check).toMatchObject({ partial: true });
 });

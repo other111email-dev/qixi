@@ -7,25 +7,32 @@
  */
 import { existsSync, readdirSync, realpathSync } from "node:fs";
 import { homedir } from "node:os";
-import { join } from "node:path";
-import { type Kit, newest, type Toolchain } from "./build.ts";
+import { delimiter, join } from "node:path";
+import { askCli, type Kit, newest, type Toolchain } from "./build.ts";
 
 const EXE = process.platform === "win32" ? ".exe" : "";
 const CPU = ["-mcpu=cortex-m0plus", "-mthumb"];
 
-/** The Arduino data folder that has the Pico's core and compiler, else what to do. */
-export function findPicoToolchain(env: NodeJS.ProcessEnv = process.env): Toolchain | string {
+/** The Arduino data folder that has the Pico's core and compiler, looked for as the Uno's (findToolchain), else what to do. */
+export async function findPicoToolchain(env: NodeJS.ProcessEnv = process.env): Promise<Toolchain | string> {
   const home = homedir();
   const places = env["ARDUINO_PACKAGES"]
     ? [env["ARDUINO_PACKAGES"]]
     : [env["ARDUINO_DIRECTORIES_DATA"], join(home, ".arduino15"), join(home, "Library", "Arduino15"), env["LOCALAPPDATA"] && join(env["LOCALAPPDATA"], "Arduino15"), join(home, "snap", "arduino", "current", ".arduino15")].filter((x): x is string => !!x).map((d) => join(d, "packages", "arduino"));
-  for (const pk of places) {
+  const at = (pk: string): Toolchain | undefined => {
     const v = newest(join(pk, "hardware", "mbed_rp2040")), g = newest(join(pk, "tools", "arm-none-eabi-gcc"));
-    if (!v || !g) continue;
+    if (!v || !g) return undefined;
     const core = join(pk, "hardware", "mbed_rp2040", v), gcc = join(pk, "tools", "arm-none-eabi-gcc", g);
-    if (!existsSync(join(core, "variants", "RASPBERRY_PI_PICO", "libs", "libmbed.a")) || !existsSync(join(gcc, "bin", `arm-none-eabi-gcc${EXE}`))) continue;
+    if (!existsSync(join(core, "variants", "RASPBERRY_PI_PICO", "libs", "libmbed.a")) || !existsSync(join(gcc, "bin", `arm-none-eabi-gcc${EXE}`))) return undefined;
     return { core, coreVersion: v, bin: join(gcc, "bin"), gcc, label: `Arduino Mbed OS RP2040 core ${v}, arm-none-eabi-gcc ${g}` };
+  };
+  for (const p of places) {
+    const t = at(p);
+    if (t) return t;
   }
+  const cli = env["ARDUINO_PACKAGES"] ? undefined : (env["PATH"] ?? "").split(delimiter).filter(Boolean).map((d) => join(d, `arduino-cli${EXE}`)).find((f) => existsSync(f));
+  const dir = cli && (await askCli(cli)).trim(), t = dir && !dir.includes("\n") ? at(join(dir, "packages", "arduino")) : undefined;
+  if (t) return t;
   return "The Pico's compiler isn't on this computer. Install it with the Arduino IDE (Boards Manager: Arduino Mbed OS RP2040 Boards), or load a program built elsewhere";
 }
 
@@ -56,8 +63,8 @@ export function picoKit(t: Toolchain): Kit {
       "-Wl,--gc-sections", "-w", "-Wl,--as-needed", `@${join(variant, "ldflags.txt")}`, `-T${join(core, "link.ld")}`, "--specs=nosys.specs", "-o", "out.elf", ...objects,
       "-Wl,--whole-archive", join(core, "core.a"), join(variant, "libs", "libmbed.a"), "-Wl,--no-whole-archive", "-Wl,--start-group", "-lstdc++", "-lsupc++", "-lm", "-lc", "-lgcc", "-lnosys", "-Wl,--end-group",
     ],
-    // Arduino.h asks whether there is an RPC.h, and mbed_retarget.h, which it includes, for <sys/stat.h>.
-    before: "#include <Arduino.h>\n",
+    // mbed_retarget.h asks for this file with __has_include, which the guard takes away; without it `struct stat` would be another one than the core's.
+    after: "#define HAVE_SYS_STAT_H\n#include <sys/stat.h>\n",
     hex: false, architecture: "mbed_rp2040", chip: "Pico",
   };
 }

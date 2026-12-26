@@ -121,7 +121,8 @@ export function provisionalPieces(prev: { db: Layout; pieces: ReadonlyMap<string
     if (!w || w.at.x !== i.at.x || w.at.y !== i.at.y || (w.rotation ?? 0) !== (i.rotation ?? 0) || !!w.mirror !== !!i.mirror || w.cell !== i.cell || w.pcb?.side !== i.pcb?.side) changed.add(i.name);
   }
   const out = new Map<string, string>();
-  for (const [k, v] of prev.pieces) if (!changed.has(k.slice(0, k.lastIndexOf(".")))) out.set(k, v);
+  // A pad inside a cell's layout ("A1/R1.1", D0541) moves with its block.
+  for (const [k, v] of prev.pieces) if (!changed.has(k.slice(0, k.lastIndexOf("."))) && !(k.includes("/") && changed.has(k.slice(0, k.indexOf("/"))))) out.set(k, v);
   return out;
 }
 

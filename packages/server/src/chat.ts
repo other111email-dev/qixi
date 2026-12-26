@@ -77,6 +77,8 @@ interface Conversation {
   waiting: Map<string, { request: PermissionRequest; answer(a: PermissionAnswer, by: string): void; cancel(): void }>;
   /** "Allow for this chat" answers: the kinds of request (`scope`, in a folder) that no longer ask in this chat. */
   allowed: Set<string>;
+  /** Sends to the window it was last asked from, and keeps the cards with that exchange. */
+  tell?: (e: ChatEvent) => void;
   /** When the conversation began (ms): connections opened later can't answer its cards (review fix 3). */
   since: number;
 }
@@ -275,14 +277,22 @@ export class ChatHost {
    * session sends them on. Default: the asking window only.
    */
   fanOut: (clientId: string, e: ChatEvent, emit: (e: ChatEvent) => void) => void = (_c, e, emit) => emit(e);
+  /** Sends to one window outside an answer (askPerson). */
+  toWindow: (window: string, e: ChatEvent) => void = () => undefined;
+  /** The windows showing the same chat as `window`, itself among them. */
+  windowsOf: (window: string) => string[] = (w) => [w];
+  /** Requests of agents that the server holds until their person answers (D0540), by id. */
+  private readonly held = new Map<string, { window: string; person: string; since: number; asker?: string; request: PermissionRequest; answer(a: PermissionAnswer | "cancelled", by?: string): void }>();
   /** A card came or went (the session map's "1 waiting"). */
   onWaiting: () => void = () => undefined;
   readonly always: AlwaysRules;
 
   /** `rpcUrl`: where external processes (Claude Code's MCP bridge) reach this session. */
+  private readonly configDir: string;
   constructor(socket: SocketCtor, rpcUrl: () => string | undefined, configDir = process.env.ZHINU_CONFIG_DIR ?? join(homedir(), ".config", "zhinu")) {
     this.socket = socket;
     this.rpcUrl = rpcUrl;
+    this.configDir = resolve(configDir);
     this.file = join(configDir, "chat.json");
     this.resumeFile = join(configDir, "claude-code-chats.json");
     this.always = new AlwaysRules(join(configDir, "claude-code-always.json"), () => {
@@ -500,7 +510,7 @@ export class ChatHost {
       if (kb && this.config.provider === "claude-code") ensureScratch(kb);
       const state = { mode: this.pendingModes.get(clientId) ?? this.defaultMode(human.id) };
       this.pendingModes.delete(clientId);
-      const model = createModel(this.config, url ? { cwd: kb ?? repoRoot(), mcp: { command: process.execPath, args: [MCP_MAIN, "--url", url, "--follow", clientId], ...bridgeEnv() }, human: human.id, mode: () => state.mode, ...(kb ? { kb } : {}) } : undefined); // throws if not configured
+      const model = createModel(this.config, url ? { cwd: kb ?? repoRoot(), mcp: { command: process.execPath, args: [MCP_MAIN, "--url", url, "--follow", clientId], ...bridgeEnv() }, human: human.id, mode: () => state.mode, ...(kb ? { kb } : {}), settings: this.configDir } : undefined); // throws if not configured
       const actor = this.actorFor(human);
       const link = new SessionLink(() => connectSession("memory://session", actor, this.socket, 5000, undefined, { follow: clientId }));
       const key = resumeKey && this.config.provider === "claude-code" ? `${human.id}\u0000${resumeKey}` : undefined;
@@ -519,6 +529,7 @@ export class ChatHost {
       if (e.type === "done") this.remember(cv);
       toClient(e);
     };
+    cv.tell = toClient;
     const askPermission = (req: PermissionAsk, signal: AbortSignal) => this.ask(clientId, cv, req, signal, toClient);
     keepSent(attachments, human.id, { files: this.recentFiles, images: this.recent });
     const route = imageModelConfig(this.config);
@@ -608,8 +619,11 @@ export class ChatHost {
    * person in the chat and waits; the first answer from a window that was open before Claude Code started wins.
    */
   private ask(clientId: string, conv: Conversation, req: PermissionAsk, signal: AbortSignal, emit: (e: ChatEvent) => void): Promise<PermissionReply> {
-    const d = describePermission(req.tool, req.input, (p) => this.rel(p));
+    const d = describePermission(req.tool, req.input, (p) => this.rel(p), this.configDir);
     if (WRITE_TOOLS.has(req.tool) && d.path) {
+      // Qixi's own settings are the person's (D0540): "Ask me first" would be worth little if an agent could write them.
+      const own = realPath(this.configDir, this.configDir), to = relKey(own, realPath(d.path, this.kb() ?? process.cwd()));
+      if (!to.startsWith("..") && !isAbsolute(to)) return Promise.resolve({ behavior: "deny", message: "Refused by Zhinü: these are Qixi's own settings, which only the person changes (Settings)." });
       const r = this.rel(d.path);
       const why = r !== undefined ? guardedPath(r) : undefined;
       if (why) return Promise.resolve({ behavior: "deny", message: `Refused by Zhinü: ${why}.` });
@@ -649,12 +663,57 @@ export class ChatHost {
   }
 
   /**
+   * An agent wants something only its person can allow (D0540, Arduino libraries): the same card, in the person's
+   * window `window`, whichever model the agent is and whether or not it is the chat's own. True: allowed.
+   */
+  askPerson(window: string, person: string, card: Pick<PermissionRequest, "tool" | "title" | "detail" | "reason" | "from">, o: { /** The agent's connection: gone, nobody waits for the answer. */ asker?: string; waitMs?: number } = {}): Promise<{ answer: PermissionAnswer | "cancelled"; by?: string }> {
+    if ([...this.held.values()].filter((h) => h.person === person).length >= 3) return Promise.reject(new Error("Three of these wait for your person already: let them answer first"));
+    const conv = this.conversations.get(window), request: PermissionRequest = { id: `perm-${randomUUID().slice(0, 8)}`, ...card, offers: ["allow", "deny"], at: new Date().toISOString() };
+    // Kept from now: when the window itself is gone, the others that showed the card are still told.
+    const shown = new Set(this.windowsOf(window));
+    const tell = (e: ChatEvent) => {
+      if (conv?.agent.running && conv.tell) conv.tell(e);
+      else this.toWindow(window, e);
+      for (const w of new Set([...shown, ...this.windowsOf(window)])) if (w !== window) this.toWindow(w, e);
+    };
+    return new Promise((done) => {
+      const answer = (a: PermissionAnswer | "cancelled", by?: string) => {
+        if (!this.held.delete(request.id)) return;
+        clearTimeout(timer);
+        tell({ type: "permission_done", id: request.id, answer: a, ...(by ? { by } : {}) });
+        this.onWaiting();
+        done({ answer: a, ...(by ? { by } : {}) });
+      };
+      const timer = setTimeout(() => answer("cancelled"), o.waitMs ?? 10 * 60_000);
+      timer.unref?.();
+      this.held.set(request.id, { window, person, since: conv?.since ?? Date.now(), request, answer, ...(o.asker ? { asker: o.asker } : {}) });
+      tell({ type: "permission", request });
+      this.onWaiting();
+    });
+  }
+
+  /** Takes back the cards of a chat that ended, or of an agent that is gone: a later yes would be for nobody. */
+  takeBack(of: { window: string } | { asker: string }): void {
+    for (const h of [...this.held.values()]) if ("window" in of ? h.window === of.window : h.asker === of.asker) h.answer("cancelled");
+  }
+
+  private heldIn = (window: string) => [...this.held.values()].filter((h) => h.window === window).map((h) => h.request);
+
+  /**
    * The person answers a card from one of their windows (Qixi Q0015); the first answer wins. `from`: the answering
    * connection and when it connected. Review fix 3: a connection opened after this conversation began (which a command
    * Claude Code ran could have opened, as the person, since `hello` names itself) can't answer; the chat's own window
    * always can. (Not the process start: a new window changes the chat's context, which restarts Claude Code.)
    */
   answer(person: string, id: string, answer: PermissionAnswer, from?: { id: string; since: number }) {
+    const h = this.held.get(id);
+    if (h) {
+      if (h.person !== person) throw new Error("That card is another person's");
+      if (!h.request.offers.includes(answer)) throw new Error(`"${answer}" isn't offered for this request`);
+      // As below: a connection the agent could have opened for itself after it began doesn't answer.
+      if (from && from.id !== h.window && from.since >= h.since) throw new Error("This window opened after the agent asked, so it can't answer; answer in the chat window that shows the card");
+      return h.answer(answer, person);
+    }
     for (const [window, c] of this.conversations) {
       const w = c.waiting.get(id);
       if (!w) continue;
@@ -674,7 +733,7 @@ export class ChatHost {
     if (mode && c) c.mode = mode; // the next message restarts Claude Code in it (the conversation resumes)
     const m = c?.mode ?? this.pendingModes.get(clientId) ?? this.defaultMode(person);
     if (mode && !c) this.pendingModes.set(clientId, mode);
-    return { window: clientId, person, provider: this.config.provider, ...(this.config.provider === "claude-code" ? { mode: mode ?? m } : {}), waiting: c ? [...c.waiting.values()].map((w) => w.request) : [] };
+    return { window: clientId, person, provider: this.config.provider, ...(this.config.provider === "claude-code" ? { mode: mode ?? m } : {}), waiting: [...(c ? [...c.waiting.values()].map((w) => w.request) : []), ...this.heldIn(clientId)] };
   }
 
   /** Modes chosen in a window before its first message. */
@@ -682,15 +741,17 @@ export class ChatHost {
 
   /** Every chat's agent state (the session map). */
   agentStates(): ChatAgentState[] {
-    return [...this.conversations.entries()].map(([id, c]) => ({ window: id, person: c.person, provider: this.config.provider, ...(this.config.provider === "claude-code" ? { mode: c.mode } : {}), waiting: [...c.waiting.values()].map((w) => w.request) }));
+    return [...this.conversations.entries()].map(([id, c]) => ({ window: id, person: c.person, provider: this.config.provider, ...(this.config.provider === "claude-code" ? { mode: c.mode } : {}), waiting: [...[...c.waiting.values()].map((w) => w.request), ...this.heldIn(id)] }));
   }
 
   stop(clientId: string) {
+    this.takeBack({ window: clientId });
     this.conversations.get(clientId)?.agent.stop();
   }
 
   /** Forget a conversation (reset, or the human disconnected). */
   drop(clientId: string, keepMode = true) {
+    this.takeBack({ window: clientId });
     const conv = this.conversations.get(clientId);
     if (!keepMode) this.pendingModes.delete(clientId);
     if (!conv) return;

@@ -177,7 +177,8 @@ export function loadLayout(client: SessionClient, store: EditorStore = current):
     const names = new Set(s.layout ? topCell(s.layout).instances.map((i) => i.name) : []);
     st.set({ designId: s.designId, layout: s.layout, proposals: s.proposals, rev: s.rev, undo: s.undo, redo: s.redo, active, selected: was.designId === s.designId ? was.selected.filter((n) => names.has(n)) : [], texts: was.designId === s.designId ? (was.texts ?? []).filter((t) => names.has(t.slice(0, t.lastIndexOf("#")))) : [], shapes: was.designId === s.designId ? was.shapes : [], ...keptPicks(was, s), preview: undefined });
     // Opening it says when a pour's copper is old or missing (batch 47): fab files are refused until it is refilled.
-    if (s.pours && was.designId !== s.designId) st.set({ note: s.pours });
+    // So does a cell's layout placed here that has changed since (D0541); the fab files carry the same words.
+    if ((s.pours || s.cellsOld) && was.designId !== s.designId) st.set({ note: [s.pours, s.cellsOld].filter(Boolean).join(" ") });
     if (s.layout) st.viewer.openBoard(boardOf(s.layout, st), { reveal: false, designId: s.designId, from: "layout" });
   }).finally(() => (st.loading = undefined));
   return st.loading;
@@ -213,7 +214,7 @@ export async function edit(client: SessionClient | undefined, ops: PlaceOp[], wh
 }
 
 /** Any other layout call with the same error handling. */
-export async function call<M extends "layout.undo" | "layout.redo" | "layout.autoplace" | "layout.decide" | "layout.placeBySchematic" | "layout.start" | "layout.exportKicad" | "layout.setTechnology">(client: SessionClient | undefined, method: M, params: Parameters<SessionClient["call"]>[1] & object): Promise<string | undefined> {
+export async function call<M extends "layout.undo" | "layout.redo" | "layout.autoplace" | "layout.decide" | "layout.placeBySchematic" | "layout.placeCells" | "layout.updateCells" | "layout.start" | "layout.exportKicad" | "layout.setTechnology">(client: SessionClient | undefined, method: M, params: Parameters<SessionClient["call"]>[1] & object): Promise<string | undefined> {
   if (!client) return undefined;
   const editor = current;
   editor.set({ busy: true });

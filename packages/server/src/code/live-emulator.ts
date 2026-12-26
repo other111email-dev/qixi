@@ -134,8 +134,8 @@ export class LiveEmulator extends FirmwareEmulator implements LiveChip {
     this.wired = wired;
     this.keepNewest = true;
     this.lazyTimers();
-    this.twi = new LiveTwi(this.cpu, FIRMWARE_CLOCK_HZ, { moved: () => this.pinsOf("c"), sync: () => this.sync(), note: (t) => this.note(t) });
-    this.peripherals.push(this.twi, this.twi.registers);
+    this.twi = new LiveTwi(this.cpu, { moved: () => this.pinsOf("c"), level: (bit) => this.busLevel(bit), note: (t) => this.note(t) });
+    this.peripherals.push(this.twi);
   }
 
   get cycles(): number {
@@ -242,6 +242,13 @@ export class LiveEmulator extends FirmwareEmulator implements LiveChip {
     }
   }
 
+  /** A pin of port C as the circuit has it now, whatever its direction; one with no wire has its pull-up or nothing. */
+  private busLevel(bit: number): boolean | undefined {
+    this.sync();
+    const p = this.layout.pins.find((x) => x.port === "c" && x.bit === bit);
+    if (!p) return this.stateOf(this.ports.c, "c", bit) === PinState.InputPullUp;
+    return this.inputs[p.isHigh] ? true : this.inputs[p.isLow] ? false : undefined;
+  }
   /** While the I2C hardware is on, A4 and A5 are its. */
   protected override stateOf(port: AVRIOPort, k: string, bit: number): PinState {
     return (k === "c" ? this.twi?.pin(bit) : undefined) ?? super.stateOf(port, k, bit);

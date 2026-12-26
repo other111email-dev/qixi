@@ -19,6 +19,10 @@ export interface ElfInfo {
 }
 
 const DATA = 0x800000;
+/** Most sections read. A Pico's program has one for every function of Arduino's core, over a thousand. */
+const SECTIONS_MAX = 1000, ARM_SECTIONS_MAX = 5000;
+/** e_machine. */
+const ARM = 40;
 const LINES_MAX = 500_000;
 const SYMBOLS_MAX = 50_000;
 const broken = (): never => {
@@ -41,7 +45,7 @@ function read(b: Buffer): ElfInfo {
     const part = b.subarray(from, from + 400), z = part.indexOf(0);
     return part.toString("utf8", 0, z < 0 ? part.length : z);
   };
-  if (size < 40 || count > 1000) broken();
+  if (size < 40 || count > (b.readUInt16LE(18) === ARM ? ARM_SECTIONS_MAX : SECTIONS_MAX)) broken();
   const head = (i: number) => {
     const h = at + i * size;
     return { name: b.readUInt32LE(h), type: b.readUInt32LE(h + 4), offset: b.readUInt32LE(h + 16), size: b.readUInt32LE(h + 20), link: b.readUInt32LE(h + 24) };
@@ -50,7 +54,7 @@ function read(b: Buffer): ElfInfo {
   const strings = sections[names] ?? broken();
   const byName = new Map(sections.map((s) => [text(strings.offset + s.name), s]));
 
-  const symbols: ElfSymbol[] = [], arm = b.readUInt16LE(18) === 40, data = arm ? 0x20000000 : DATA;
+  const symbols: ElfSymbol[] = [], arm = b.readUInt16LE(18) === ARM, data = arm ? 0x20000000 : DATA;
   const tab = byName.get(".symtab");
   if (tab) {
     const str = (sections[tab.link] ?? broken()).offset;

@@ -63,6 +63,8 @@ export interface DrcEnv {
   netlist?: NetlistResult;
   /** `.kicad_mod` text of a KiCad library footprint, for sub-cells the layout's cache doesn't have (D0483). */
   footprint?: (libId: string) => string | undefined;
+  /** In words, the cells' layouts placed in this one that are out of date (D0541), said with the fab files. */
+  cellsOld?: () => string | undefined;
 }
 
 const last = new Map<string, DrcRunResult>();
@@ -161,7 +163,7 @@ export async function runDesignDrc(env: DrcEnv, params: { checks?: string[]; lvs
   const { findings: _f, ...lvsRest } = lvs ?? { findings: [] };
   const result: DrcRunResult = {
     designId: env.designId, from, files: files.map((f) => basename(f)), report, ...(lvs ? { lvs: lvsRest as Omit<LvsReport, "findings"> } : {}),
-    text: `${describeDrc(report)}${lvs ? `\n${lvs.summary}` : ""}`, rules: describeRules(rules), ranAt: new Date().toISOString(), by: who(actor), unit: db.technology.kind === "pcb" ? "mm" : "µm",
+    text: `${describeDrc(report)}${lvs ? `\n${lvs.summary}` : ""}`, rules: describeRules(rules), ranAt: new Date().toISOString(), ...(params.checks || params.lvs === false ? { partial: true as const } : {}), by: who(actor), unit: db.technology.kind === "pcb" ? "mm" : "µm",
   };
   if (!params.sample) last.set(env.designId, result);
   // The cell's own layout: the LVS cross-reference by ids (pins, layout object ids; D0483, ready for PEX) into its derived/.

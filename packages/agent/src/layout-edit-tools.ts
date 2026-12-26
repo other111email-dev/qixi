@@ -5,7 +5,7 @@
  * proposals the person keeps or drops (D0041) unless they let it edit directly.
  */
 import { boxGeom, describePlacementDb, type Geom, type Layout, type PlaceOp, ratsnestSummary } from "@zhinu/board";
-import type { LayoutProposal } from "@zhinu/core";
+import type { CellLayoutPart, LayoutProposal } from "@zhinu/core";
 import { z } from "zod";
 import type { ToolContext, ToolDef } from "./tools.ts";
 
@@ -32,10 +32,10 @@ export function describeLayoutProposals(list: LayoutProposal[]): string {
 }
 
 /** The cell's own layout, or undefined. */
-async function own(ctx: ToolContext): Promise<{ layout: Layout; proposals: LayoutProposal[]; pours?: string } | undefined> {
+async function own(ctx: ToolContext): Promise<{ layout: Layout; proposals: LayoutProposal[]; pours?: string; cells?: CellLayoutPart[] } | undefined> {
   try {
     const s = await ctx.call("layout.get", {});
-    return s.layout ? { layout: s.layout, proposals: s.proposals, ...(s.pours ? { pours: s.pours } : {}) } : undefined;
+    return s.layout ? { layout: s.layout, proposals: s.proposals, ...(s.pours ? { pours: s.pours } : {}), ...(s.cells ? { cells: s.cells } : {}) } : undefined;
   } catch {
     return undefined;
   }
@@ -120,7 +120,8 @@ export const LAYOUT_EDIT_TOOLS: ToolDef[] = [
     { parts: z.array(z.string()).optional().describe("Only these parts") },
     async ({ parts: names }, ctx) => {
       const o = await own(ctx);
-      return o ? describeOwnBoard(o.layout, o.proposals, names, o.pours) : "The cell has no layout of its own yet (layout_start).";
+      const cells = o?.cells?.length ? `\nParts that are cells (place_cell_layout): ${o.cells.map((c) => `${c.part} is ${c.cell}, ${c.state === "cannot" ? "its layout can't be placed" : c.state === "not placed" ? "its layout is not placed" : c.state === "current" ? "its layout placed, up to date" : c.state === "old" ? "its layout placed, OUT OF DATE" : "its layout placed, can't be compared"}${c.why ? `: ${c.why}` : ""}`).join("; ")}.` : "";
+      return o ? describeOwnBoard(o.layout, o.proposals, names, o.pours) + cells : "The cell has no layout of its own yet (layout_start).";
     },
   ),
   tool(
@@ -185,6 +186,13 @@ export const LAYOUT_EDIT_TOOLS: ToolDef[] = [
     "Lay the parts that aren't on the board yet (outside its outline) in rows beside it, grouped by schematic sheet: the start of a placement. Or name parts to lay out.",
     { parts: z.array(z.string()).optional() },
     async ({ parts: names }, ctx) => (await ctx.call("layout.placeBySchematic", names ? { names } : {})).text,
+  ),
+  tool(
+    "place_cell_layout",
+    "Place the layout of a cell that is a part of this cell's schematic (a system block, or a part whose Design field names a cell) in this cell's layout, as one block: its tracks, vias, pours and parts, as Virtuoso places a layout instance. Its pins' nets become this board's; its inner nets and parts get names of their own (A1/SENSE, A1/R1). It moves and turns as one with place_parts, by the part's name. update: true brings placed ones up to date with their originals and the schematic, in place (get_layout_parts says which are out of date). Without parts: every one not placed yet (or out of date). mm. PCB only, the same technology and layer count, one level, not flipped; a refusal says why. Its edge isn't copied. Refill the pours and run_drc after.",
+    { parts: z.array(z.string()).optional().describe("The parts, e.g. A1"), at: Pt.optional().describe("Where its middle goes (one part); default: beside the outline"), rotation: z.number().optional().describe("Degrees counter-clockwise"), update: z.boolean().optional(), why: z.string() },
+    async ({ parts: names, at, rotation, update, why }, ctx) =>
+      (update ? await ctx.call("layout.updateCells", { ...(names ? { parts: names } : {}), why }) : await ctx.call("layout.placeCells", { ...(names ? { parts: names } : {}), ...(at ? { at } : {}), ...(rotation !== undefined ? { rotation } : {}), why })).text,
   ),
   tool(
     "export_layout_kicad",

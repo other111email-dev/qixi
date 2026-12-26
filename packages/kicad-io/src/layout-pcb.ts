@@ -60,6 +60,7 @@ import {
 import { importKicadPcb } from "./pcb.ts";
 import { A, atom, child, children, isList, L, parseSExpr, printSExpr, S, type SAtom, type SExpr, type SList } from "./sexpr.ts";
 import type { Stackup } from "@zhinu/board";
+import { expandBlocks } from "@zhinu/board";
 
 /** `.kicad_pcb` text → the layout database (through today's importer, pcb.ts). */
 export function importKicadLayout(text: string, fileName: string, opts: { fills?: boolean; technology?: Technology } = {}): Layout {
@@ -216,7 +217,9 @@ function padLayers(p: CellPad, side: "top" | "bottom"): SExpr[] {
   return p.kind === "connector" ? [...cu.map(S), S(`${face}.Mask`)] : [...cu.map(S), S(`${face}.Mask`), S(`${face}.Paste`)];
 }
 
-export function writeKicadPcb(db: Layout, opts: { title?: string } = {}): { text: string; warnings: string[] } {
+export function writeKicadPcb(dbIn: Layout, opts: { title?: string } = {}): { text: string; warnings: string[] } {
+  // KiCad has no cells in a board: a block is written as its footprints, tracks, vias and zones (D0541).
+  const db = expandBlocks(dbIn);
   const warnings: string[] = [];
   const warn = (m: string) => { if (!warnings.includes(m)) warnings.push(m); };
   const tech = db.technology;

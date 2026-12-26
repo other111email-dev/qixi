@@ -9,6 +9,13 @@ export interface ArduinoRelease {
   /** Of the download. */
   bytes: number;
 }
+const size = (n: number) => (n < 1e6 ? `${Math.max(1, Math.round(n / 1e3))} KB` : `${(n / 1e6).toFixed(1)} MB`);
+/**
+ * What a person reads before they say yes, a line for each fact: all but the size is its author's free text, and on one
+ * line an author called "Arduino, licence MIT, 12 KB" would pass for all three.
+ */
+export const arduinoFacts = (r: ArduinoRelease): string[] => [`Author: ${r.author ?? "not said"}`, `Licence: ${r.license ?? "not said in the list"}`, `Size: ${size(r.bytes)}`];
+
 export interface ArduinoLibraryRow extends ArduinoRelease {
   text?: string;
   website?: string;
@@ -32,10 +39,10 @@ export interface ArduinoFound {
 export interface ArduinoMethods {
   /** Looks in the list on this computer; uses no network. `header`: libraries that may have it; `name`: by its exact name. */
   "arduino.find": { params: { query?: string; header?: string; name?: string }; result: ArduinoFound };
-  /** Downloads Arduino's list. */
-  "arduino.getList": { params: Record<string, never>; result: { at: string; count: number } };
-  /** Downloads one library and what it needs, checks each against the list, and puts them in the person's Arduino folder. Nothing that is there is written over. */
-  "arduino.add": { params: { name: string; version: string }; result: { added: { name: string; version: string }[]; into: string } };
+  /** Downloads Arduino's list. An agent's request waits for its person's answer (`why`, on the card), unless they chose "Go ahead". */
+  "arduino.getList": { params: { why?: string }; result: { at: string; count: number } };
+  /** Downloads one library and what it needs, checks each against the list, and puts them in the person's Arduino folder. Nothing that is there is written over. An agent's request waits as for the list, and must say `why`. */
+  "arduino.add": { params: { name: string; version: string; why?: string }; result: { added: { name: string; version: string }[]; into: string } };
 }
 
 /** What a build's message says is missing (server code/build.ts writes it): the header, and the names of the libraries that would have it. */

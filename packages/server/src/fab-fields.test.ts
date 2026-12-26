@@ -1,5 +1,5 @@
 /** Dry run 2 (D0409): the JLC BOM takes each part's LCSC number from the schematic, bound after the board was made. */
-import { JLC_2LAYER, LAYOUT_SCHEMA_VERSION, type Layout, boardFromLayout, jlcAssembly } from "@zhinu/board";
+import { boardWithFilter, JLC_2LAYER, LAYOUT_SCHEMA_VERSION, type Layout, boardFromLayout, jlcAssembly } from "@zhinu/board";
 import { expect, it } from "vitest";
 import { jlcFolder, withSchematicFields } from "./fab-package.ts";
 
@@ -41,4 +41,11 @@ it("a config's dropped parts (\"none\") are DNP on the JLC board, only for a con
 it("each config's JLC package has its own folder, so Export BOM… for every Build config keeps them all (review of g10)", () => {
   expect(jlcFolder()).toBe("jlc");
   expect(new Set(["WS-A", "WS-B", "low cost/2"].map(jlcFolder))).toEqual(new Set(["jlc-WS-A", "jlc-WS-B", "jlc-low_cost_2"]));
+});
+
+it("a cell's layout placed as a block that a config doesn't fit: none of its parts are (D0541)", () => {
+  const db = boardWithFilter({ pour: false }), project = { sheets: {} };
+  const off = (x: Layout) => jlcAssembly(boardFromLayout(x)).bom.flatMap((l) => l.designators);
+  expect(off(withSchematicFields(db, project, { dnp: true })).sort()).toEqual(["A1/R1", "A1/R2", "J1", "R1"]);
+  expect(off(withSchematicFields(db, project, { dnp: true, dropped: new Set(["A1"]) })).sort()).toEqual(["J1", "R1"]);
 });

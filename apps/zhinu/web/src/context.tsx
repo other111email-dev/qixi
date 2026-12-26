@@ -210,7 +210,11 @@ export function ZhinuProvider({ children, openFile }: { children: ReactNode; ope
   const { choice, setChoice, dark } = useTheme();
   const src = useDesignSource(new URLSearchParams(location.search).get("design") ?? "");
   const { project, sources } = src;
-  const [playing, setPlaying] = useState<{ id: string; step: number }>();
+  // With the cell it is of: a guide and Make it real have the same id in every cell, and another cell's card isn't this one's.
+  const [played, setPlayed] = useState<{ id: string; step: number; cell?: string }>();
+  const cellNow = src.designId;
+  const setPlaying = useCallback((p: { id: string; step: number; cell?: string } | undefined) => setPlayed(p && { ...p, cell: p.cell ?? cellNow }), [cellNow]);
+  const playing = played?.cell === cellNow ? played : undefined;
   const [bulk, setBulk] = useState<{ minimise: boolean; key: number }>();
   const [helpOpen, setHelpOpen] = useState(false);
   // Live: the open design's real folders (D0040), re-listed when Zhinü saves or exports.
@@ -466,12 +470,12 @@ export function ZhinuProvider({ children, openFile }: { children: ReactNode; ope
   useEffect(() => {
     const c = src.client;
     if (!c) return;
-    return c.on("play", ({ walkthrough, step, item }) => {
+    return c.on("play", ({ walkthrough, step, item, cell }) => {
       if (item) return; // an assembly's, for a Niulang window (Niulang 0260)
-      if (document.visibilityState === "visible") setPlaying({ id: walkthrough, step });
+      if (document.visibilityState === "visible") setPlaying({ id: walkthrough, step, ...(cell ? { cell } : {}) });
       else toast("An agent made a walkthrough for you: /play in the chat (or right-click the schematic) to watch it.");
     });
-  }, [src.client]);
+  }, [src.client, setPlaying]);
   useWalkthroughKeys(!!playing, { stop: () => setPlaying(undefined) }); // Esc stops it (D0193)
   const setPrefs = useCallback(
     (patch: Prefs) => {

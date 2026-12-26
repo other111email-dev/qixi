@@ -176,7 +176,7 @@ export function layoutCard(db: Layout, pick: LayoutPick, u: Units = { name: "mm"
       kind: "part",
       title: i.name,
       lines: [
-        [i.pcb?.value, cell?.libId ?? i.cell].filter(Boolean).join(" · "),
+        i.block ? `the layout of ${i.block.name}, one block of ${plural(cell?.instances.length ?? 0, "part")}` : [i.pcb?.value, cell?.libId ?? i.cell].filter(Boolean).join(" · "),
         [i.pcb ? `${i.pcb.side === "bottom" ? "bottom" : "top"} side` : i.mirror ? "mirrored" : "", `at ${num(i.at.x, u)}, ${num(i.at.y, u)} ${u.name}`, `${i.rotation ?? 0}°`].filter(Boolean).join(" · "),
         [cell?.pads ? plural(cell.pads.length, "pad") : "", b ? `${num(b.x1 - b.x0, u)} × ${num(b.y1 - b.y0, u)} ${u.name}` : "", i.locked ? "locked" : ""].filter(Boolean).join(" · "),
       ].filter(Boolean),

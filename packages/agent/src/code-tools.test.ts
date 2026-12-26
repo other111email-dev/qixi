@@ -25,3 +25,10 @@ it("works its person's run by its id, and another's only when it says so", async
   }
   expect((await go("live_run", { action: "stop" }, null)).calls).toEqual([["live.do", { do: "stop" }]]);
 });
+
+it("lists the sensors also when the heat results can't be, and says why there are none", async () => {
+  const list = async (results: () => Promise<unknown>) => CODE_TOOLS.find((t) => t.name === "sensor_source")!.run({} as never, { call: async (m: string) => (m === "sources.get" ? { sensors: [{ ref: "U1", part: "x", model: "TMP36", senses: [{ kind: "temperature", unit: "°C", from: -40, to: 125, start: 25, text: "a slider" }] }], quantities: [], files: [] } : results()) } as never);
+  expect(await list(async () => { throw new Error("the engine stopped"); })).toMatch(/U1[^]*No heat simulation can be a source now: the engine stopped/);
+  expect(await list(async () => ({ places: [], why: "Heat is off" }))).toMatch(/U1[^]*: Heat is off\./);
+  expect(await list(async () => ({ places: [] }))).toMatch(/none was run in this knowledge base/);
+});

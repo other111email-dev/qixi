@@ -74,6 +74,8 @@ export interface ClaudeCodeHost {
    */
   mode?: () => ClaudeCodeMode;
   kb?: string;
+  /** Qixi's settings folder on this computer: Claude Code may not write there (D0540). */
+  settings?: string;
 }
 
 /** What Claude Code is told about working in Zhinü's chat with all its tools (Qixi Q0015). */
@@ -116,7 +118,7 @@ export function createModel(c: ChatConfig, host?: ClaudeCodeHost): ChatModel {
       cwd: host.cwd,
       mcp: { command: host.mcp.command, args: [...host.mcp.args, "--model", model, "--provider", providerLabel(c), "--on-behalf-of", host.human], ...(host.mcp.env ? { env: host.mcp.env } : {}) },
       access: c.claudeCodeAccess ?? "read",
-      ...(host.mode ? { full: { mode: host.mode, settings: () => claudeCodeSettings(host.kb) } } : {}),
+      ...(host.mode ? { full: { mode: host.mode, settings: () => claudeCodeSettings(host.kb, host.settings) } } : {}),
       appendSystemPrompt: `${SYSTEM_PROMPT}\n\n${host.mode ? CLAUDE_CODE_FULL_PROMPT : "You are running inside Zhinü's chat panel, started by Zhinü's server. The person is chatting in the app, not a terminal: they can't answer permission prompts, and anything that would need one is refused."} Zhinü's MCP tools (mcp__zhinu__*) act in the live session they're looking at. Zhinü keeps this Claude Code running for the chat; when it restarts it (settings changed, idle for a while, or the server restarted) the conversation continues with a fresh connection to Zhinü, so earlier connection troubles don't carry over. If those tools aren't in your list, they may be deferred or the zhinu server may still be starting: load them with ToolSearch (query \"+zhinu\" or select:mcp__zhinu__<name>), which waits for a server that is connecting, and call one. Only say the connection to Zhinü is down after a zhinu tool call has failed, and quote its error. Add-ons that are on (their sections follow, if any) bring their own tools through the same zhinu server (e.g. mcp__zhinu__niulang_show); when a question is about an add-on's things, load and use its tools, not the schematic ones.`,
     });
   }

@@ -5,8 +5,16 @@ export const ARDUINO = "https://downloads.arduino.cc";
 export interface Entry extends ArduinoRelease { text?: string; website?: string; url: string; sha256: string; needs: string[]; headers: string[]; kind: number }
 
 
-const words = (x: unknown, max: number): string | undefined => (typeof x === "string" ? x.replace(/[\u0000-\u001f\u007f]+/g, " ").replace(/\s*<[^<>\s]*@[^<>\s]*>/g, "").trim().slice(0, max) || undefined : undefined);
-const newer = (a: string, b: string) => a.localeCompare(b, "en", { numeric: true }) > 0;
+/** Control characters, and those that hide text or turn its direction (U+202E and the like). */
+export const NOT_SEEN = /[\u0000-\u001f\u007f-\u009f\u00ad\u061c\u200b-\u200f\u2028-\u202e\u2060-\u206f\ufeff]+/g;
+const words = (x: unknown, max: number): string | undefined => (typeof x === "string" ? x.replace(NOT_SEEN, " ").replace(/\s*<[^<>\s]*@[^<>\s]*>/g, "").trim().slice(0, max) || undefined : undefined);
+const release = (v: string) => v.split("+", 1)[0]!.split("-", 1)[0]!;
+const early = (v: string) => v.split("+", 1)[0]!.slice(release(v).length + 1);
+/** By semver's order (semver.org, 11): by the numbers; a pre-release (`2.0.0-beta.1`) comes before its release. */
+export function newer(a: string, b: string): boolean {
+  const order = (x: string, y: string) => x.localeCompare(y, "en", { numeric: true }), of = order(release(a), release(b)), x = early(a), y = early(b);
+  return of ? of > 0 : x && y ? order(x, y) > 0 : !x && !!y;
+}
 const NAME = /^[\w][\w .,'+()&-]{0,99}$/;
 
 /** The list as Qixi uses it: the newest release of each library that an AVR board can take. */
@@ -23,7 +31,8 @@ export function readList(text: string): Map<string, Entry> {
     const types = list("types"), forChips = list("architectures");
     if (!sha256 || types.includes("Retired") || (forChips.length && !forChips.includes("*") && !forChips.includes("avr"))) continue;
     const had = out.get(name);
-    if (had && !newer(version, had.version)) continue;
+    // A pre-release is offered only where there is no release at all.
+    if (had && (early(version) && !early(had.version) || (!!early(version) === !!early(had.version) && !newer(version, had.version)))) continue;
     const author = words(x["author"], 120), license = words(x["license"], 60), about = words(x["sentence"], 240), site = words(x["website"], 300);
     out.set(name, {
       name, version, bytes: bytes as number, url, sha256, ...(author ? { author } : {}), ...(license ? { license } : {}), ...(about ? { text: about } : {}), ...(site && /^https?:\/\//.test(site) ? { website: site } : {}),

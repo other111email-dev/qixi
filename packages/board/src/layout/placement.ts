@@ -35,6 +35,7 @@ import { applyLayoutCommand, type LayoutCommand, type LayoutProvenance } from ".
 import { followCommands, followingTracks, followSummary } from "./drag.ts";
 import type { RuleSet } from "./rules.ts";
 import { instanceXform, kiround, rotateExact } from "./geometry.ts";
+import { blockOf, expandBlocks } from "./blocks.ts";
 import { type Cell, type CellPad, type Geom, Instance, type Layout, LayoutShape, LayoutVia, LayoutZone, NmPoint, type TechLayer, type Technology, topCell } from "./model.ts";
 
 /**
@@ -168,6 +169,11 @@ export function cellBox(db: Layout, cell: Cell, opts: { courtyard?: boolean } = 
   for (const s of cell.shapes) for (const c of corners(geomBox(s.geom))) b = grow(b, c);
   for (const p of cell.pads ?? []) for (const c of corners(padBox(p))) b = grow(b, c);
   for (const i of cell.instances) for (const c of corners(instanceBox(db, i, opts, depth + 1))) b = grow(b, c);
+  // A block's cell (D0541) has vias and pours too; a footprint's box stays as it was.
+  if (cell.vias) {
+    for (const v of cell.vias) for (const c of corners({ x0: v.at.x - v.diameter / 2, y0: v.at.y - v.diameter / 2, x1: v.at.x + v.diameter / 2, y1: v.at.y + v.diameter / 2 })) b = grow(b, c);
+    for (const z of cell.zones ?? []) for (const p of z.outline ?? []) b = grow(b, p);
+  }
   return b;
 }
 
@@ -328,6 +334,7 @@ function labelRoles(i: Instance): { ref?: number; value?: number } {
 /** The pads' boxes (board nm) of every footprint, and every visible footprint text's box, except those `skip` names. */
 function obstacles(db: Layout, skip: (name: string, index: number) => boolean): { pads: Box[]; texts: Box[] } {
   const pads: Box[] = [], texts: Box[] = [];
+  db = expandBlocks(db);
   for (const i of topCell(db).instances) {
     const cell = db.cells.find((c) => c.name === i.cell);
     const t = instanceXform(i);
@@ -458,6 +465,8 @@ export function applyPlaceOps(db0: Layout, ops: PlaceOp[], prov: LayoutProvenanc
   const inst = (cell: Cell, name: string, moving = true): Instance => {
     const found = cell.instances.filter((i) => i.name === name);
     if (!found.length) {
+      const b = blockOf(db, name);
+      if (b) throw new Error(`${name} is inside ${b.name}, the layout of ${b.block!.name}: change it there, then update it here`);
       const near = cell.instances.filter((i) => i.name.toLowerCase() === name.toLowerCase()).map((i) => i.name);
       throw new Error(`No part "${name}" on ${cell.name === db.top ? "the board" : `cell "${cell.name}"`}${near.length ? ` (did you mean ${near.join(", ")}?)` : ""}`);
     }
@@ -543,6 +552,7 @@ export function applyPlaceOps(db0: Layout, ops: PlaceOp[], prov: LayoutProvenanc
       case "flip": {
         if (db.technology.kind !== "pcb") throw new Error(`Flip to the other side is PCB only (${db.technology.name} is an IC process): use mirror on a chip`);
         const list = op.names.map((n) => inst(cell, n));
+        for (const i of list) if (i.block) throw new Error(`${i.name} is the layout of ${i.block.name}: it can be moved and turned here, not flipped to the other side yet`);
         const about = list.length === 1 ? list[0]!.at : centre(unionBox(list.map((i) => instanceBox(db, i)))!);
         for (const i of list) {
           const src = cellOf(i.cell);
@@ -785,7 +795,7 @@ export function boxGeom(a: NmPoint, b: NmPoint): Extract<Geom, { type: "polygon"
 /** Where an instance is, in words: for agents and the info pane. */
 export function describeInstance(db: Layout, inst: Instance): string {
   const b = instanceBox(db, inst);
-  const parts = [`${inst.name} (${inst.cell}${inst.pcb?.value ? `, ${inst.pcb.value}` : ""})`, `at ${at(inst.at)}`, `${normalize180(inst.rotation ?? 0)}°`];
+  const parts = [inst.block ? `${inst.name} (the layout of ${inst.block.name}, one block)` : `${inst.name} (${inst.cell}${inst.pcb?.value ? `, ${inst.pcb.value}` : ""})`, `at ${at(inst.at)}`, `${normalize180(inst.rotation ?? 0)}°`];
   if (inst.pcb) parts.push(`${inst.pcb.side} side`);
   else if (inst.mirror) parts.push("mirrored");
   if (inst.locked) parts.push("locked");

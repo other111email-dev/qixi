@@ -1,6 +1,6 @@
 /** A sensor's source worked out to a value over time (Q0071). */
 import { describe, expect, it } from "vitest";
-import { quantityText, readCurve, type Signal, signalAt, signalMoves } from "./sources.ts";
+import { curveName, quantityText, readCurve, type Signal, signalAt, signalMoves } from "./sources.ts";
 
 const s = (o: Partial<Signal>): Signal => ({ id: "q", title: "q", t: [0], y: [1], from: "", ...o });
 
@@ -39,4 +39,24 @@ describe("a curve's file", () => {
     no("-1,1").toThrow(/before the start/);
   });
   it("distances are said in cm", () => expect([quantityText("distance", 423), quantityText("temperature", -3.25), quantityText("humidity", 40)]).toEqual(["42.3 cm", "-3.3 °C", "40 %"]));
+});
+
+describe("a file that isn't what it should be", () => {
+  it("has its titles read at once, however long they are", () => {
+    const t0 = Date.now();
+    for (const title of ["(".repeat(20_000), `(${" ".repeat(20_000)}`, "[ (".repeat(20_000)]) expect(readCurve(`time,${title}\n0,1`, "temperature").y).toEqual([1]);
+    expect(Date.now() - t0).toBeLessThan(500);
+    expect(() => readCurve(`time (s),T (${"x".repeat(150)})\n0,1`, "temperature")).toThrow(/says x{20}, and/);
+    expect(() => readCurve("time (s),T (constructor)\n0,1", "temperature")).toThrow(/says constructor/);
+  });
+  it("is kept by a name that a folder can hold", () => {
+    expect(["été.csv", "LOG.CSV", "my oven run.txt", "日本.csv", ".csv", "../../x.csv"].map(curveName)).toEqual(["ete.csv", "LOG.csv", "my-oven-run.txt", "curve.csv", "curve.csv", "x.csv"]);
+  });
+  it("is found in quickly at its end, with as many points as there can be", () => {
+    const n = 100_000, long: Signal = { id: "q", title: "q", from: "", t: Array.from({ length: n }, (_, i) => i), y: Array.from({ length: n }, (_, i) => i) };
+    const t0 = Date.now();
+    for (let i = 0; i < 20_000; i++) signalAt(long, n - 1.5);
+    expect(signalAt(long, n - 1.5)).toBe(n - 1.5);
+    expect(Date.now() - t0).toBeLessThan(500);
+  });
 });

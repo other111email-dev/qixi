@@ -220,6 +220,8 @@ export interface Prefs {
    * (`agentEditsDefault`).
    */
   agentEdits?: "propose" | "direct";
+  /** An agent wants to add an Arduino library (D0540): "ask" (the default) or "go" (it goes ahead). Only the person changes it. */
+  agentLibraries?: "ask" | "go";
   /**
    * Claude Code's mode for new chats (Qixi Q0015): "manual" (Ask), "acceptEdits", "auto" (the default when unset,
    * Ben 2026-12-08: "Default to auto") or "plan". A chat can change its own in the chat's Claude Code menu.

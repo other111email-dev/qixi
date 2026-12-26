@@ -29,6 +29,7 @@
 import { collectDrcItems, type DrcItem } from "./drc.ts";
 import type { Layout, LayoutVia, NmPoint } from "./model.ts";
 import { topCell } from "./model.ts";
+import { blocksOf } from "./blocks.ts";
 import type { PlaceOp } from "./placement.ts";
 import { featureBox } from "./poly.ts";
 import type { RuleSet } from "./rules.ts";
@@ -96,6 +97,9 @@ const viaId = (v: { diameter: number; drill: number }, last: number) => `Via[0-$
 
 /** The layout as a Specctra DSN design (KiCad's `ExportBoardToSpecctraFile` layout, see the file comment). */
 export function writeDsn(db: Layout, rs: RuleSet, opts: DsnOptions = {}): { text: string; warnings: string[] } {
+  // Its answer would bring a block's own tracks back as this board's (D0541).
+  const blocks = blocksOf(db).map((b) => b.name);
+  if (blocks.length) throw new Error(`This layout holds other cells' layouts (${blocks.join(", ")}), and Freerouting or a Specctra file can't keep them as they are yet. Autoroute here instead.`);
   if (db.technology.kind === "ic") throw new Error("Specctra DSN is for boards and package substrates; an IC cell isn't one");
   const warnings: string[] = [];
   const tech = db.technology;

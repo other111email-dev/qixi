@@ -64,8 +64,8 @@ export interface Kit {
   also: string[][];
   /** The link's arguments. `core`: the core's folder, with its core.a. */
   link(objects: string[], core: string): string[];
-  /** Read before those names are taken away, as the first thing of every unit: headers of the core that ask themselves. Nothing of the program's comes before it. */
-  before: string;
+  /** More for the start of every unit, after the guard: nothing at all may be read before that. */
+  after: string;
   /** Whether a .hex is made of the .elf; a Pico runs the .elf. */
   hex: boolean;
   /** What a library says it is for when it is for this board. */
@@ -82,7 +82,7 @@ export const newest = (dir: string): string | undefined => {
 };
 
 /** arduino-cli is the person's own program and gets their environment; it is only asked where its folder is. */
-const askCli = (cli: string) => new Promise<string>((done) => void execFile(cli, ["config", "get", "directories.data"], { timeout: 10_000, windowsHide: true }, (_, out) => done(out)));
+export const askCli = (cli: string) => new Promise<string>((done) => void execFile(cli, ["config", "get", "directories.data"], { timeout: 10_000, windowsHide: true }, (_, out) => done(out)));
 
 /** The Arduino data folder that has the AVR core: $ARDUINO_PACKAGES, the IDE's usual places, else where arduino-cli says. */
 export async function findToolchain(env: NodeJS.ProcessEnv = process.env): Promise<Toolchain | string> {
@@ -229,7 +229,7 @@ export function readProblems(err: string, own: (path: string) => string | undefi
     }
     const u = /undefined reference to [`']([^`']{1,500})'/.exec(l);
     if (u) out.push({ text: u[1] === "setup" || u[1] === "loop" ? `The sketch has no ${u[1]}() function` : `${u[1]} is used but written nowhere`, severity: "error" });
-    else if (/region .* overflowed|will not fit in region/.test(l)) out.push({ text: `The program is too big for the ${chip}'s memory`, severity: "error" });
+    else if (/region .* overflowed|will not fit in region|cannot move location counter backwards/.test(l)) out.push({ text: `The program is too big for the ${chip}'s memory`, severity: "error" });
   }
   const seen = new Set<string>();
   return out.filter((p) => {
@@ -254,7 +254,7 @@ const avrKit = (t: Toolchain, target: ArduinoTarget): Kit => {
     sources: () => readdirSync(src).filter((n) => /\.(c|cpp|S)$/.test(n)).map((n) => ({ from: join(src, n), name: n })),
     also: [],
     link: (objects, core) => ["-Os", "-w", "-flto", "-fuse-linker-plugin", "-Wl,--gc-sections", MCU, "-o", "out.elf", ...objects, join(core, "core.a"), "-lm"],
-    before: "", hex: true, architecture: "avr", chip: "ATmega328P",
+    after: "", hex: true, architecture: "avr", chip: "ATmega328P",
   };
 };
 
@@ -296,6 +296,19 @@ async function coreLibrary(t: Toolchain, target: CodeTarget, kit: Kit): Promise<
   })();
   cores.set(key, p);
   return p;
+}
+
+/**
+ * A build goes with its cell to other people, and shouldn't name this person's folders. The debug information doesn't
+ * (-fdebug-prefix-map), but `__FILE__` in a header of the core and the linker's own files are text in the program itself:
+ * there the folder is written over with one of the same length, "arduino////…", which is as good a path.
+ */
+export function unnamed(elf: Buffer, folder: string): Buffer {
+  for (const f of new Set([folder, folder.replaceAll("\\", "/")])) {
+    const was = Buffer.from(f), now = Buffer.from("arduino".slice(0, was.length).padEnd(was.length, "/"));
+    for (let i = elf.indexOf(was); i >= 0; i = elf.indexOf(was, i + was.length)) now.copy(elf, i);
+  }
+  return elf;
 }
 
 export interface Built { build: CodeBuild; hex?: string; elf?: Buffer }
@@ -346,7 +359,7 @@ async function buildOne(t: Toolchain, name: string, main: string, sources: Recor
       }
     }
     if (!units.length) return refuse("There is nothing to compile");
-    writeFileSync(join(src, GUARD), `${kit.before}${GUARD_TEXT}`);
+    writeFileSync(join(src, GUARD), `${GUARD_TEXT}${kit.after}`);
     for (const f of readdirSync(src)) utimesSync(join(src, f), 1, 1);
 
     const real = (f: string) => {
@@ -474,7 +487,7 @@ async function buildOne(t: Toolchain, name: string, main: string, sources: Recor
       return failed([...problems, ...(p.length ? p : [{ text: l.stopped ? l.err.trim().split("\n").pop()! : "The program doesn't link", severity: "error" as const }])]);
     }
     const elf = `build/${name}.elf`;
-    if (!kit.hex) return { build: { ok: true, ...base(), elf, image: elf, problems }, elf: readFileSync(join(src, "out.elf")) };
+    if (!kit.hex) return { build: { ok: true, ...base(), elf, image: elf, problems }, elf: unnamed(readFileSync(join(src, "out.elf")), dirname(dirname(dirname(t.core)))) };
     const h = await runTool(join(t.bin, `avr-objcopy${EXE}`), ["-O", "ihex", "-R", ".eeprom", "out.elf", "out.hex"], box);
     if (h.code) return failed([...problems, { text: "No .hex could be made from the program", severity: "error" }]);
     return { build: { ok: true, ...base(), hex: `build/${name}.hex`, elf, problems }, hex: readFileSync(join(src, "out.hex"), "latin1"), elf: readFileSync(join(src, "out.elf")) };

@@ -30,6 +30,8 @@ describe("make it real", () => {
     expect(state({ ...all, layout: { missing: [], beside: [], unrouted: ["GND"] } })).toMatchObject({ tracks: "next" });
     expect(state({ ...all, check: { errors: 0, warnings: 0, old: true } })).toMatchObject({ check: "next" });
     expect(state({ ...all, check: { errors: 2, warnings: 0, old: false } })).toMatchObject({ check: "next" });
+    expect(state({ ...all, layout: { missing: [], beside: [], unrouted: [], shorts: ["VIN and VOUT"] } })).toMatchObject({ tracks: "next" });
+    expect(makeReal({ ...all, check: { errors: 0, warnings: 0, old: false, partial: true } }).find((x) => x.key === "check")).toMatchObject({ state: "next", says: "Only a part of it was run: run all of it" });
     expect(state({ ...all, fab: { old: true } })).toMatchObject({ files: "next" });
   });
 

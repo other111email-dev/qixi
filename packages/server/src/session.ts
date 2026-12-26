@@ -149,11 +149,12 @@ import { aboutHandlers } from "./about-session.ts";
 import { gitUserNameNow } from "./git-user.ts";
 import { designDir, insideDir as isInsideDir, isKb, itemDir, listFiles, makeSourceFolder, nameTaken, ownDesignDir, ownDesignsOf, placeOf, readProjectDir, scanWorkspace, setLinked, type WorkspaceDesign, writeProjectDir } from "./workspace.ts";
 import { kbAbout, kbPointsHere } from "./kb.ts";
-import { openZhinuKb } from "@zhinu/kb-zhinu";
+import { openZhinuKb, resolveDesignDir } from "@zhinu/kb-zhinu";
 import { isInside, relKey, toKey, agentRulesText, cellIdFindings, testbenchFindings, modelNotReportedFindings, drawingsLeftBehindFindings, knowledgeKindFindings, cellIndex, findItemDir, formatCheck, jsonlFindings, listConflicts, listProjects, newItemPath, newLibraryItemPath, projectOfDir, recordWrite, resolveConflictInFile, writeNode } from "@zhinu/kb-host";
 import { adviceFor, cellOfDesignDir, isKnowledgeFileName, knowledgeFileOf, readCellReadme, CHAT_LAYOUT_KB_VERSION, KB_CONFIG_PATH, PROJECTS_DIR, resolve as kbResolve, shortNodeId, touches, RESERVED_LIBRARY_NAMES } from "@zhinu/kb";
 import { KICAD_STOCK_SYMBOL_LIBRARIES } from "./kicad-library-names.ts";
 import { exportDesign, footprintText, kicadFootprintLookup, kicadFootprintReader } from "./export.ts";
+import type { OtherCells } from "./layout-blocks.ts";
 import { LAYOUT_EDIT_CAPABILITIES, LayoutEditor, layoutEditHandlers } from "./layout-edit.ts";
 import { DELETE_CAPABILITIES, deleteHandlers } from "./delete-host.ts";
 import { openDialogHandlers } from "./open-dialog-host.ts";
@@ -755,7 +756,47 @@ export class Session {
     },
     // The workspace's technology files in place of the shipped ones with their id (D0410).
     technologies: () => workspaceTechnologies(this.workspace),
+    cells: () => this.otherCells(),
   });
+  /** Schematics of cells that aren't open, for the parts that are cells (D0541), by what their folder held. */
+  private cellProjects = new Map<string, { stamp: string; project?: Project }>();
+  /** The knowledge base's cells as the layout editor asks for them (layout-blocks.ts). */
+  private otherCells(): OtherCells {
+    const kb = this.workspace;
+    let scan: WorkspaceDesign[] | undefined;
+    return {
+      footprint: (id) => footprintText(id),
+      find: ({ item, design }) => {
+        if (!kb) return undefined;
+        scan ??= scanWorkspace(kb);
+        let w: WorkspaceDesign | undefined;
+        if (item) {
+          const dir = join(kb, resolveDesignDir(kb, item));
+          w = scan.find((x) => x.dir === dir);
+        } else {
+          w = scan.find((x) => x.id === design);
+          if (!w) {
+            const named = scan.filter((x) => x.name === design);
+            if (named.length > 1) return `${named.length} cells are named ${design}: put its id in the part's Design field`;
+            w = named[0];
+          }
+        }
+        if (!w) return undefined;
+        if (w.id === this.design?.id) return "it is this cell itself";
+        let project = this.opened.get(w.id)?.engine.state;
+        if (!project) {
+          const stamp = folderStamp(w.dir);
+          let k = this.cellProjects.get(w.id);
+          if (k?.stamp !== stamp) {
+            const saved = readProjectDir(w.dir);
+            this.cellProjects.set(w.id, (k = { stamp, ...(saved ? { project: loadProject(saved).project } : {}) }));
+          }
+          project = k!.project;
+        }
+        return { id: w.id, name: w.name, dir: w.dir, ...(project ? { project } : {}) };
+      },
+    };
+  }
   private prefs: PrefsStore;
   private explorerRoots: ExplorerRootsStore;
   private commandUsage: CommandUsageStore;
@@ -1147,6 +1188,11 @@ export class Session {
       emit(e);
       for (const c of this.sameChat(from)) if (c.id !== from) this.send(c, { event: "chat", data: e });
     };
+    this.chat.windowsOf = (id) => this.sameChat(id).map((c) => c.id);
+    this.chat.toWindow = (id, e) => {
+      const c = this.clients.get(id);
+      if (c) this.send(c, { event: "chat", data: e });
+    };
     this.chat.onWaiting = () => this.map.changed();
     this.chat.contextFor = (who, win) => [this.agentRules(), this.unit.prompt(who), ...this.hostOn().map((a) => a.context?.(who, win)), windowsContext(this.chatWindows(who, win))].filter((x) => !!x).join("\n\n") || undefined;
     this.loadAddons([]);
@@ -1426,6 +1472,7 @@ export class Session {
       this.clients.delete(client.id);
       this.code.look();
       this.bigPlots.closeOwner(client.id);
+      this.chat.takeBack({ asker: client.id });
       this.chat.drop(client.id, false); // the window is gone: a mode chosen in it can never be used again (batch 41 s3)
       this.chatLog.drop(client.id);
       this.chatCurrent.delete(client.id);
@@ -2196,6 +2243,7 @@ export class Session {
       board: async () => (await this.designBoard())?.board,
       ...(e ? { project: e.state, netlist: this.netlist() } : {}),
       footprint: (id) => footprintText(id),
+      cellsOld: () => this.layoutEd.cellsOld(),
     };
   }
 
@@ -2885,7 +2933,7 @@ export class Session {
       // One package per config, side by side (as export.kicad's kicad-<row>): Export BOM… writes every Build config in turn.
       const outDir = exportsDirOf(base, jlcFolder(applied?.row));
       const source = layout ? own!.files[0]! : join(where!.dir, pcb!);
-      const r = await writeJlcFabPackage(source, { outDir, technologies: workspaceTechnologies(this.workspace), ...(writer ? { writer } : {}), ...(hasOwn && !layout ? { remark: `This package is of the KiCad file ${pcb}, not of the cell's own layout, which may differ from it.` } : {}), ...(layout ? { layout, pours: own!.pours ?? {}, name: d.id.replace(/[^\w.-]+/g, "_") } : {}), ...(excludeDnp === false ? { excludeDnp: false } : {}), ...(this.parts.jlc.status().imported ? { jlcInfo: (c: string) => this.parts.jlc.info(c) } : {}) });
+      const r = await writeJlcFabPackage(source, { outDir, technologies: workspaceTechnologies(this.workspace), ...(writer ? { writer } : {}), ...(hasOwn && !layout ? { remark: `This package is of the KiCad file ${pcb}, not of the cell's own layout, which may differ from it.` } : layout && this.layoutEd.cellsOld() ? { remark: this.layoutEd.cellsOld()! } : {}), ...(layout ? { layout, pours: own!.pours ?? {}, name: d.id.replace(/[^\w.-]+/g, "_") } : {}), ...(excludeDnp === false ? { excludeDnp: false } : {}), ...(this.parts.jlc.status().imported ? { jlcInfo: (c: string) => this.parts.jlc.info(c) } : {}) });
       // Notes for the fab (Qixi Q0026): the ones picked for the fab package, as notes.txt beside the files; none, no file.
       const fabNotes = this.engine ? notesForExport(this.engine.state, "fab", notes).notes : [];
       const notesFile = join(outDir, "notes.txt");
@@ -3753,6 +3801,7 @@ export class Session {
       if (prefs?.claudeCodeMode !== undefined && client.actor.kind !== "human") throw new Error("Only the person changes Claude Code's mode (Settings → Agents)");
       // Which Python runs computed traces and how agents' scripts are contained is the person's to choose (D0503 review fix 3).
       if (prefs?.python !== undefined && client.actor.kind !== "human") throw new Error("Only the person changes Settings → Python (which Python runs computed traces and how agents' scripts are contained)");
+      if (prefs?.agentLibraries !== undefined && client.actor.kind !== "human") throw new Error("Only the person changes whether agents ask before they add an Arduino library (Settings → Agents)");
       const who = personOf(client.actor);
       const next = this.prefs.set(who, prefs);
       for (const c of this.clients.values()) if (c.actor?.kind === "human" && c.actor.id === who) this.send(c, { event: "prefs", data: next });
@@ -4031,7 +4080,7 @@ export class Session {
       const at = clampStep(w.steps.length, step);
       const c = this.windowFor(client);
       if (!c) return { delivered: 0 };
-      this.send(c, { event: "play", data: { walkthrough, step: at, by: client.actor } });
+      this.send(c, { event: "play", data: { walkthrough, step: at, by: client.actor, ...(this.design ? { cell: this.design.id } : {}) } });
       return { delivered: 1 };
     },
     // Step cards (e9, D0493): steps-host.ts says where each mark goes; each open cell draws its own (step.show).
@@ -4267,7 +4316,19 @@ export class Session {
     }),
     // Simulation (D0098): netlist in core, ngspice run here.
     ...this.code.handlers(),
-    ...this.arduino.handlers(),
+    ...this.arduino.handlers({
+      // D0540: an agent's download waits for its person, in their chat; which of the two it is, only they choose (prefs.set).
+      ask: async (c, card) => {
+        const who = personOf(c.actor);
+        if (this.prefs.get(who).agentLibraries === "go") return;
+        const mine = [...this.clients.values()].filter((x) => x.actor?.kind === "human" && personOf(x.actor) === who);
+        const own = this.ownWindow(c as Client), window = mine.find((x) => x.id === own) ?? mine.sort((x, y) => y.active - x.active)[0];
+        if (!window) throw new Error("Not done: this needs your person's yes in Qixi's chat, and they have no Qixi window open. Ask them to open one");
+        const r = await this.chat.askPerson(window.id, who, { tool: "arduino", from: "The agent", ...card }, { asker: (c as Client).id });
+        if (r.answer === "cancelled") throw new Error("Not done: nobody answered the card in the chat. Tell your person what you need and why");
+        if (r.answer !== "allow") throw new Error(`Not done: ${r.by ?? "your person"} said no in the chat. Don't try another way to get it; ask what they'd like instead`);
+      },
+    }),
     ...textHandlers({
       kb: () => this.workspace,
       cell: () => this.design?.id,
@@ -4460,6 +4521,7 @@ export class Session {
       const id = p.id;
       const dir = this.chatDirOf(c, id);
       if (this.chat.windowState(c.id)?.running) throw new Error("Still answering: stop it or wait before opening another chat");
+      if (this.chatCurrent.get(c.id)?.id !== id) this.chat.takeBack({ window: c.id }); // its cards were in the chat it leaves
       this.chatCurrent.set(c.id, { dir, id });
       return readChat(dir, id);
     },
@@ -4496,6 +4558,7 @@ export class Session {
       if (cur?.dir === dir && cur.id === id && this.chat.windowState(c.id)?.running) throw new Error("Still answering in that chat: stop it first");
       trashChat(dir, id, client.actor.id, host.now());
       // Deleting the chat you are in: a new chat, as after New chat. Other windows in it start a new one too.
+      for (const [k, v] of [...this.chatCurrent]) if (v.dir === dir && v.id === id) this.chat.takeBack({ window: k });
       if (cur?.dir === dir && cur.id === id) this.chatCurrent.set(c.id, { id: newChatId(host.now()), fresh: true });
       for (const [k, v] of this.chatCurrent) if (v.dir === dir && v.id === id) this.chatCurrent.set(k, { id: newChatId(host.now()), fresh: true });
       return null;

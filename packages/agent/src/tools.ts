@@ -1130,6 +1130,18 @@ export const TOOLS: ToolDef[] = [
   ),
 
   tool(
+    "first_project",
+    "Start a beginner's first project with an Arduino, when they ask for one (\"help me make my first project\") or don't know where to begin: adds an example that came with Qixi and shows its guided steps in their window. blink: a light that blinks, the place to start; knob-servo: a knob turns a servo; knob-arm: a knob moves an arm. The person does the steps, not you; answer their questions as they go. Nothing is bought or downloaded.",
+    { example: z.enum(["blink", "knob-servo", "knob-arm"]).default("blink") },
+    async ({ example }, ctx) => {
+      const { designId, made } = await ctx.call("examples.add", { id: example });
+      await ctx.call("cell.open", { id: designId });
+      await ctx.reload?.();
+      return `${made ? "Added" : "It was there already:"} ${designId}. "${GUIDES[example]?.title ?? example}": ${await playIn(ctx, GUIDE_ID, 0)} Its steps go on by themselves as the person does them.`;
+    },
+  ),
+
+  tool(
     "make_it_real",
     "The way from a breadboard to a real thing for the open cell: breadboard, footprints, board, tracks, check, files for the maker, case. Says which steps are done and which is next, judged from the cell's files now, and shows it as a card in the person's window. Use it when they ask what to do to build this for real, or how far along it is. It changes nothing; do a step with the tool for that step, or let the person do it in the window its button opens.",
     { show: z.boolean().default(true).describe("Show the card in the person's window (default). false: only tell you") },

@@ -132,7 +132,16 @@ test("a heat simulation's result at a place on a part is what the sensor reads",
   await n.call("niulang.heat.run", { item: "sink" });
   let heat: any;
   await expect.poll(async () => { heat = await n.call("niulang.heat.get", { item: "sink" }); return heat.job?.state === "running" ? "running" : heat.result ? "done" : heat.job?.error; }, { timeout: 200_000, intervals: [1000] }).toBe("done");
-  const { hottest, coldest } = heat.result.passes.at(-1);
+  const { coldest } = heat.result.passes.at(-1), { field } = await n.call("niulang.heat.field", { item: "sink" });
+  /** What a sensor on it can feel at most: the surface's hottest, not the body's. */
+  const hottest = Math.max(...field.celsius);
+  // Choosing it and then what there was again keeps the person's own source.
+  await s.c.call("sources.set", { ref: "U1", source: { kind: "fixed", value: 30 } });
+  await expect(from).toHaveValue("fixed");
+  await from.selectOption("result");
+  await from.selectOption("fixed");
+  await expect(page.getByLabel("Fixed temperature at U1")).toHaveValue("30");
+  expect((await s.c.call("sources.get", {})).quantities[0]?.source).toEqual({ kind: "fixed", value: 30 });
 
   await from.selectOption("result");
   await expect(page.getByLabel("Part whose heat U1 senses")).toContainText("Heatsink, hottest");
@@ -142,7 +151,7 @@ test("a heat simulation's result at a place on a part is what the sensor reads",
   const play = async () => { await page.getByTestId("run-play").click(); await expect.poll(async () => (await s.state())?.status, { timeout: 60_000 }).toBe("playing"); };
   const reads = (celsius: number) => expect.poll(async () => Math.abs(Number.parseFloat((await s.lines()).at(-1) ?? "") - celsius), { timeout: 30_000 }).toBeLessThan(0.6);
   await play();
-  await reads(hottest.celsius);
+  await reads(hottest);
   await shot(page, "heat-source");
   await page.getByRole("button", { name: "Stop" }).click();
   await expect.poll(() => s.state()).toBeNull();

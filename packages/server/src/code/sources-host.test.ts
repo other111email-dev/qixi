@@ -1,0 +1,81 @@
+/** `sources.*` over schematics no test design has: a sheet used twice, a file changed by hand, and plain parts named after a sensor. */
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { type Actor, boardsOf, computeNetlist, type Project, quickNetlist, type SourcesFile } from "@zhinu/core";
+import { importKicadSchematic } from "@zhinu/kicad-io";
+import { describe, expect, it } from "vitest";
+import { simViewDir } from "../sim/view.ts";
+import { sourcesHost } from "./sources-host.ts";
+import { wiringParts } from "./wiring.ts";
+
+const REPO = join(import.meta.dirname, "../../../.."), actor: Actor = { kind: "human", id: "Ben" };
+const read = (name: string) => importKicadSchematic(`${name}.kicad_sch`, async (f) => readFileSync(join(REPO, "fixtures/kicad", name, f), "utf8"));
+const symbol = (p: Project, ref: string) => Object.values(p.sheets).flatMap((d) => d.symbols).find((s) => s.annotations.some((a) => a.reference === ref))!;
+function host(project: Project) {
+  const dir = join(mkdtempSync(join(tmpdir(), "zhinu-sources-")), "cell", "views", "schematic");
+  mkdirSync(dir, { recursive: true });
+  const h = sourcesHost({ project: () => project, dir: () => dir, make: () => dir, resultAt: () => undefined, resultPlaces: () => undefined, changed: () => undefined });
+  const file = join(simViewDir(dir), "sources", "sources.json");
+  return { ...h, file, set: (ref: string, p: object) => h.handlers["sources.set"]({ ref, ...p } as never, { actor }), kept: () => JSON.parse(readFileSync(file, "utf8")) as SourcesFile };
+}
+const fixed = (value: number) => ({ kind: "fixed", value });
+
+describe("the sources of a cell's sensors", () => {
+  it("are apart for the two sensors of a sheet that is used twice", async () => {
+    const p = await read("uno_tmp36"), u1 = symbol(p, "U1");
+    u1.annotations.push({ ...u1.annotations[0]!, path: "/second", reference: "U2" });
+    const h = host(p);
+    await h.set("U1", { source: fixed(30) });
+    const v = await h.set("U2", { source: fixed(80) });
+    expect(v.sensors.map((s) => [s.ref, s.senses[0]!.text])).toEqual([["U1", "Temperature at U1: fixed at 30 °C"], ["U2", "Temperature at U2: fixed at 80 °C"]]);
+    expect(h.kept().uses.map((u) => [u.part, u.path])).toEqual([[u1.uuid, u1.annotations[0]!.path], [u1.uuid, "/second"]]);
+    // One can sense the same as the other.
+    expect((await h.set("U2", { same: "U1" })).sensors.map((s) => s.senses[0]!.quantity)).toEqual(["temperature-1", "temperature-1"]);
+    expect(h.kept().quantities).toHaveLength(1);
+  });
+
+  it("are all kept when several are set at once", async () => {
+    const h = host(await read("uno_dht22"));
+    await Promise.all([h.set("U1", { quantity: "temperature", source: fixed(30) }), h.set("U1", { quantity: "humidity", source: fixed(55) })]);
+    expect(h.kept().quantities.map((q) => [q.kind, q.source])).toEqual([["temperature", fixed(30)], ["humidity", fixed(55)]]);
+  });
+
+  it("aren't used for another kind of quantity, and a source set then is a new one", async () => {
+    const p = await read("uno_tmp36"), h = host(p);
+    await h.set("U1", { source: fixed(30) });
+    const f = h.kept();
+    writeFileSync(h.file, JSON.stringify({ ...f, quantities: [{ ...f.quantities[0]!, kind: "distance", source: fixed(300) }] }));
+    expect((await h.handlers["sources.get"]({}, { actor })).sensors[0]!.senses[0]!.wrong).toMatch(/is a distance, not a temperature/);
+    await expect(h.forRun(quickNetlist(p, boardsOf(p)[0]!.symbol))).rejects.toThrow(/is a distance, not a temperature/);
+    expect((await h.set("U1", { source: fixed(31) })).quantities).toMatchObject([{ kind: "temperature", source: fixed(31) }]);
+  });
+});
+
+describe("a sources.json that names no sheet", () => {
+  it("is read where the symbol has one place, and says what to do where it has two", async () => {
+    const p = await read("uno_tmp36"), h = host(p), u1 = symbol(p, "U1");
+    await h.set("U1", { source: fixed(30) });
+    const { path: _, ...use } = h.kept().uses[0]!;
+    writeFileSync(h.file, JSON.stringify({ ...h.kept(), uses: [use] }));
+    expect((await h.handlers["sources.get"]({}, { actor })).sensors[0]!.senses[0]!.text).toMatch(/fixed at 30/);
+    u1.annotations.push({ ...u1.annotations[0]!, path: "/second", reference: "U2" });
+    await expect(h.handlers["sources.get"]({}, { actor })).rejects.toThrow(/which of U1 and U2 .* choose the sources again/);
+  });
+});
+
+describe("a plain part named after a sensor", () => {
+  it.each(["DHT22 pull-up 10k", "TMP36 warning", "HC-SR04"])("a resistor or LED valued %s stays what it is, in the run and on the breadboard", async (value) => {
+    // The same circuit twice: its R and D named after the sensor, and after nothing.
+    const named = async (text: string) => {
+      const p = await read("knob_dimmer"), plain = Object.values(p.sheets).flatMap((d) => d.symbols).filter((x) => /:(R|LED)$/.test(x.libId));
+      expect(new Set(plain.map((x) => x.libId.split(":")[1]))).toEqual(new Set(["R", "LED"]));
+      for (const x of plain) x.fields["Value"] = x.libId.endsWith("R") ? `10k ${text}` : text;
+      const of = (parts: readonly { ref: string; kind: string }[]) => parts.map((x) => [x.ref, x.kind]);
+      return { run: of(quickNetlist(p, boardsOf(p)[0]!.symbol).parts), board: of(wiringParts(p, computeNetlist(p)).parts) };
+    };
+    const it = await named(value);
+    expect(it).toEqual(await named("XYZ"));
+    expect(it.board.map((x) => x[1])).toEqual(expect.arrayContaining(["led", "resistor"]));
+  });
+});

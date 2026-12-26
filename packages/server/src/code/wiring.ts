@@ -10,7 +10,7 @@
  *
  * Prototype. The stand-ins' sizes are for show; the hole grid is 2.54 mm and the Uno's sockets are where the board has them.
  */
-import { besideIt, boardFacts, type BoardId, boardOfPart, boardTitle, buzzerPins, type Connect, deviceOf, DISPLAY_BOARDS, firmwarePins, isBuzzer, isServo, type NetlistResult, placePoint, PLUGGED_BOARDS, potStart, servoData, servoPins, servoStart, type Project, sheetInstances, holeStrip, standsInHoles, type Wiring, WiredNets, type WiringKind, type WiringPart } from "@zhinu/core";
+import { besideIt, boardFacts, type BoardId, boardOfPart, boardTitle, buzzerPins, type Connect, deviceOf, devicePins, DISPLAY_BOARDS, firmwarePins, isBuzzer, isServo, type NetlistResult, placePoint, PLUGGED_BOARDS, potStart, servoData, servoPins, servoStart, type Project, sheetInstances, holeStrip, standsInHoles, type Wiring, WiredNets, type WiringKind, type WiringPart } from "@zhinu/core";
 import { aboveGround, isGround, type Level, type Voltages, voltages } from "./wiring-volts.ts";
 
 export { placePoint };
@@ -121,11 +121,12 @@ const plain = (n: string) => n.replace(/~\{([^}]*)\}/g, "$1").trim();
 /** A pin name on the board as its print has it. */
 const PRINT: Record<string, string> = { vcc: "5V", v3v3: "3V3", ioref: "IOREF", aref: "AREF", vin: "VIN", reset: "RESET" };
 
-function kindOf(ref: string, lib: string, pins: number, value = ""): WiringKind {
+function kindOf(ref: string, lib: string, list: readonly { number: string; name: string }[], value = ""): WiringKind {
+  const pins = list.length;
   if (isBuzzer(lib, value) && pins === 2) return "buzzer";
   // A module or a part with its legs in one row; one in a chip's package has more pins than a sensor with wire legs.
   const device = deviceOf(lib, value);
-  if (device && (device.kind === "display" || pins <= 4)) return device.kind;
+  if (device && (device.kind === "display" || pins <= 4) && devicePins(device, list)) return device.kind;
   const n = lib.split(":").pop() ?? "", r = /^[A-Za-z]+/.exec(ref)?.[0] ?? "";
   if (/^LED/i.test(n) && pins === 2) return "led";
   if ((/potentiometer|trim|^pot/i.test(n) || r === "RV") && pins === 3) return "pot";
@@ -176,7 +177,7 @@ export function wiringParts(project: Project, netlist: NetlistResult): { parts: 
   let level: Voltages["level"] | undefined;
   const danger: string[] = [];
   // Capacitors last: which way round one goes can hang on everything else on its nets.
-  const isCap = (x: (typeof byRef)[number]) => !x.board && kindOf(x.ref, x.f.lib, x.f.pins.size, x.f.value) === "capacitor";
+  const isCap = (x: (typeof byRef)[number]) => !x.board && kindOf(x.ref, x.f.lib, [...x.f.pins].map(([number, name]) => ({ number, name })), x.f.value) === "capacitor";
   const caps = new Map(byRef.filter(isCap).map((x) => [x.ref, [...x.f.pins.keys()].map((n) => netOf.get(`${x.ref}.${n}`))]));
   const nodes = new Map(netlist.nets.map((n) => [n.name, n.nodes.map((q) => q.ref)]));
   for (const { ref, f, board } of [...byRef.filter((x) => x.board), ...byRef.filter((x) => !x.board && !isCap(x)), ...byRef.filter(isCap)]) {
@@ -214,7 +215,7 @@ export function wiringParts(project: Project, netlist: NetlistResult): { parts: 
       if (gone.some((p) => /^(V(CC|DD|SS|EE|S|[+-])?|VCC[+-]|VS[+-]|GND)$/i.test(p.name))) out(`${words}. It needs its supply: place that part in the schematic`);
       else notes.push(`${ref}: ${words}`);
     }
-    const kind = kindOf(ref, f.lib, list.length, f.value), pad = kind === "chip" ? exposedPad(list) : undefined;
+    const kind = kindOf(ref, f.lib, list, f.value), pad = kind === "chip" ? exposedPad(list) : undefined;
     if (pad) {
       out(`its exposed pad (pin ${pad.number}) has no hole on a breadboard${net(pad.number).net === undefined ? "" : `; the schematic has it on ${net(pad.number).net}`}. Only its legs are drawn`);
       list.splice(list.indexOf(pad), 1);

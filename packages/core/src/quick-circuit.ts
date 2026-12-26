@@ -121,13 +121,13 @@ const num = (s: string): number | undefined => {
 
 const TEMP_VT = 0.025852; // kT/q at 27 °C, ngspice's default temperature
 
-interface Placed { ref: string; sym: SymbolInstance; lib?: LibSymbol }
+interface Placed { ref: string; /** Its sheet's path. */ path: string; sym: SymbolInstance; lib?: LibSymbol }
 function placed(project: Project): Placed[] {
   const out = new Map<string, Placed>();
   for (const d of Object.values(project.sheets)) for (const sym of d.symbols) {
     const lib = d.libSymbols[sym.libId];
     if (lib && lib.power !== "none") continue;
-    for (const a of sym.annotations) if (!a.reference.startsWith("#") && !out.has(a.reference)) out.set(a.reference, { ref: a.reference, sym, ...(lib ? { lib } : {}) });
+    for (const a of sym.annotations) if (!a.reference.startsWith("#") && !out.has(a.reference)) out.set(a.reference, { ref: a.reference, path: a.path, sym, ...(lib ? { lib } : {}) });
   }
   return [...out.values()];
 }
@@ -162,7 +162,7 @@ export const servosOf = (project: Project): { ref: string; symbol: string; data:
 export const sensorsOf = (project: Project): SensorPart[] =>
   placed(project).flatMap((p) => {
     const m = deviceOf(p.sym.libId, p.sym.fields["Value"]);
-    return m?.senses.length && devicePins(m, p.lib?.pins ?? []) ? [{ ref: p.ref, part: p.sym.uuid, model: m.id, senses: m.senses }] : [];
+    return m?.senses.length && devicePins(m, p.lib?.pins ?? []) ? [{ ref: p.ref, part: p.sym.uuid, path: p.path, model: m.id, senses: m.senses }] : [];
   });
 /** A board in the schematic that Qixi can wire up but not run a program on, and that in words. */
 export function boardThatOnlyWires(project: Project): { ref: string; why: string } | undefined {
@@ -235,12 +235,8 @@ export function quickNetlist(project: Project, symbol: string, opts: Pick<SpiceO
     const nets = (p.lib?.pins ?? []).map((x) => pin(x.number)).filter((x): x is string => !!x);
     if (new Set(nets).size < 2 && !p.sym.fields[FIRMWARE_FIELD]) continue; // no electrical role
     const model = deviceOf(p.sym.libId, p.sym.fields["Value"]);
-    if (model) {
-      const on = devicePins(model, p.lib?.pins ?? []);
-      if (!on) {
-        notes.push(`${p.ref} (${model.id}) is left out: which of its pins is which can't be told from their names.`);
-        continue;
-      }
+    const on = model && devicePins(model, p.lib?.pins ?? []);
+    if (model && on) {
       const wired = Object.entries(on).flatMap(([role, ns]) => ns.map(pin).filter((x) => x !== undefined).slice(0, 1).map((n) => [role, n] as const));
       parts.push({ kind: "device", ref: p.ref, model: model.id, pins: Object.fromEntries(wired) });
       notes.push(...model.notes.map((n) => `${p.ref} (${model.id}): ${n[0]!.toLowerCase()}${n.slice(1)}`), `The current ${p.ref} takes from its supply isn't in the quick circuit.`);
@@ -314,7 +310,9 @@ export function quickNetlist(project: Project, symbol: string, opts: Pick<SpiceO
         }
       }
     }
-    notes.push(`${p.ref} (${p.sym.fields["Value"] || p.sym.libId}) is left out: the quick circuit has no model for it. Its pins are open here.`);
+    // Named like a sensor, but its pins aren't one's, and nothing above knew it either.
+    if (model) notes.push(`${p.ref} (${model.id}) is left out: which of its pins is which can't be told from their names.`);
+    else notes.push(`${p.ref} (${p.sym.fields["Value"] || p.sym.libId}) is left out: the quick circuit has no model for it. Its pins are open here.`);
   }
 
   // A supply between two nets that are held already can't change either: said, since a real one would fight what holds them.

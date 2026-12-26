@@ -4,7 +4,7 @@
  * or the temperature a heat simulation found at a place on a part.
  */
 import { useEffect, useRef, useState } from "react";
-import { type LivePart, type LiveSense, type QuantityKind, quantityText, type ResultPlace, type SenseSource, type SensorView, type SourcesView, type WiringPart } from "@zhinu/core";
+import { curveName, type LivePart, type LiveSense, type QuantityKind, quantityText, type ResultPlace, type SenseSource, type SensorView, type SourcesView, type WiringPart } from "@zhinu/core";
 import type { Z } from "./open.ts";
 
 /** People read these sensors in cm; everything else is kept in its own unit. */
@@ -14,10 +14,10 @@ const TITLE: Record<QuantityKind, string> = { temperature: "Temperature", humidi
 const SEND_MS = 60;
 
 export function DeviceCard({ z, part, look, run, watch, act }: { z: Z; part: WiringPart; look?: NonNullable<LivePart["device"]>; run?: string; watch: boolean; act: (f: () => Promise<unknown>) => Promise<void> }) {
-  const [view, setView] = useState<SourcesView>();
+  const [view, setView] = useState<SourcesView>(), [wrong, setWrong] = useState<string>();
   useEffect(() => {
     let on = true;
-    const read = () => void z.call("sources.get", {}).then((v) => on && setView(v), () => undefined);
+    const read = () => void z.call("sources.get", {}).then((v) => { if (on) { setView(v); setWrong(undefined); } }, (e: Error) => on && setWrong(e.message));
     read();
     const off = z.on("sources", read);
     return () => { on = false; off(); };
@@ -25,6 +25,7 @@ export function DeviceCard({ z, part, look, run, watch, act }: { z: Z; part: Wir
   const sensor = view?.sensors.find((s) => s.ref === part.ref);
   return (
     <>
+      {wrong && <span className="nl-small level-fail" role="status">{wrong}</span>}
       {(sensor?.senses ?? []).map((x) => (
         <Sense key={x.kind} z={z} from={part.ref} spec={x} view={view!} now={look?.senses?.find((s) => s.kind === x.kind)} run={run} watch={watch} act={act} />
       ))}
@@ -37,6 +38,7 @@ export function DeviceCard({ z, part, look, run, watch, act }: { z: Z; part: Wir
 
 function Sense({ z, from, spec, view, now, run, watch, act }: { z: Z; from: string; spec: SensorView["senses"][number]; view: SourcesView; now: LiveSense | undefined; run: string | undefined; watch: boolean; act: (f: () => Promise<unknown>) => Promise<void> }) {
   const { kind } = spec, { k, unit } = shown(kind);
+  const others = spec.quantity === undefined ? [] : view.sensors.filter((s) => s.ref !== from && s.senses.some((x) => x.quantity === spec.quantity)).map((s) => s.ref);
   const source = view.quantities.find((q) => q.id === spec.quantity)?.source;
   /** The slider under the hand leads the run. */
   const [held, setHeld] = useState<number>();
@@ -71,7 +73,8 @@ function Sense({ z, from, spec, view, now, run, watch, act }: { z: Z; from: stri
         <select value={how} disabled={watch} aria-label={`Where the ${kind} at ${from} comes from`} onChange={(e) => {
           const to = e.target.value;
           setHeat(to === "result");
-          if (to === "result") return;
+          // Back to what it has: only the choosing ends, and nothing of the person's is written over.
+          if (to === "result" || to === (source?.kind ?? "slider")) return;
           if (to === "curve") file.current?.click();
           else set(to === "fixed" ? { kind: "fixed", value: start } : null);
         }}>
@@ -84,11 +87,13 @@ function Sense({ z, from, spec, view, now, run, watch, act }: { z: Z; from: stri
       <input ref={file} type="file" accept=".csv,.txt" hidden aria-label={`Curve of the ${kind} at ${from}`} onChange={(e) => {
         const f = e.target.files?.[0];
         e.target.value = "";
-        if (f) void act(async () => { await z.call("sources.set", { ref: from, quantity: kind, source: { kind: "curve", file: f.name.replace(/[^\w.-]+/g, "-"), then: "hold" }, csv: await f.text() }); });
+        if (f) void act(async () => { await z.call("sources.set", { ref: from, quantity: kind, source: { kind: "curve", file: curveName(f.name), then: "hold" }, csv: await f.text() }); });
       }} />
       {(heat || source?.kind === "result") && !watch && <Heat z={z} from={from} now={source?.kind === "result" ? source : undefined} act={act} use={async (x) => { await z.call("sources.set", { ref: from, quantity: kind, source: x }); setHeat(false); }} />}
       {source?.kind === "fixed" && !heat && <Value key={source.value} value={source.value * k} unit={unit} label={`Fixed ${kind} at ${from}`} set={(v) => set({ kind: "fixed", value: v / k })} />}
       {(source?.kind === "curve" || source?.kind === "result") && !spec.wrong && <span className="nl-small muted">{spec.text}</span>}
+      {others.length > 0 && <span className="nl-small muted">{others.join(", ")} {others.length > 1 ? "sense" : "senses"} the same: a change here is theirs too</span>}
+      {source?.kind === "curve" && !watch && <button type="button" className="mini" onClick={() => file.current?.click()}>Another file…</button>}
       {source?.kind === "curve" && <span className="nl-small muted">Its lines are seconds and {unit === "cm" ? "mm (or cm, when its title says so)" : unit}</span>}
       {spec.wrong && <span className="nl-small level-fail">{spec.wrong}</span>}
       {run && now && !spec.wrong && spec.text !== (source ? `${now.title}: ${now.from}` : now.from) && <span className="nl-small muted">Counts from the next start</span>}
@@ -121,13 +126,13 @@ function Heat({ z, from, now, act, use }: { z: Z; from: string; now: Extract<Sen
   if (!there) return <span className="nl-small muted">Looking for heat simulations…</span>;
   if (!there.places.length) return <span className="nl-small" role="status">{there.why ?? "No part here has a heat simulation that was run. Open a part in Niulang, press Temperatures… in its card, and run it."}</span>;
   const p = there.places[pick], at = text.split(/[,;\s]+/).filter(Boolean).map(Number), ok = at.length === 3 && at.every(Number.isFinite);
-  const same = now && p && now.cell === p.cell && ok && words(now.at) === words(at);
+  const same = now && p && now.cell === p.cell && (now.body === undefined || now.body === p.body) && ok && words(now.at) === words(at);
   return (
     <>
       <label className="nl-small">Part{" "}
         <select value={pick} aria-label={`Part whose heat ${from} senses`} onChange={(e) => { const i = Number(e.target.value); setPick(i); setText(words(there.places[i]!.at)); }}>
           {pick < 0 && <option value={-1}>choose…</option>}
-          {there.places.map((x, i) => <option key={`${x.cell} ${x.body}`} value={i}>{x.title}, hottest {quantityText("temperature", x.value)}{x.stale ? " (out of date)" : ""}</option>)}
+          {there.places.map((x, i) => <option key={`${x.cell} ${x.body}`} value={i}>{x.title}, hottest {quantityText("temperature", x.value)}{x.stale ? " (run it again)" : ""}</option>)}
         </select>
       </label>
       <label className="nl-small">at x, y, z <input type="text" size={14} value={text} aria-label={`Place on the part that ${from} senses`} onChange={(e) => setText(e.target.value)} /> mm</label>

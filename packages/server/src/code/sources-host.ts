@@ -8,6 +8,7 @@ import { basename, dirname, join } from "node:path";
 import {
   type Actor, type CodeMethods, defaultSignal, isQuantity, type Project, SENSED, type Quantity, type QuantityKind, quantityText, type QuickNetlist, readCurve, type SensorPart, sensorsOf, type SensorView, type Signal, type SenseSource, SOURCES_DIR, SOURCES_FILE, SOURCES_SCHEMA_VERSION, type SourcesFile, type SourcesView,
 } from "@zhinu/core";
+import { inTurn } from "@zhinu/kb-host";
 import { z } from "zod";
 import type { ResultAt, ResultPlaces } from "../host-addon.ts";
 import { simViewDir } from "../sim/view.ts";
@@ -25,7 +26,7 @@ const Kind = z.enum(Object.keys(SENSED) as [QuantityKind, ...QuantityKind[]]);
 const File = z.object({
   schemaVersion: z.literal(SOURCES_SCHEMA_VERSION),
   quantities: z.array(z.object({ id, title: z.string().max(200), kind: Kind, source: SourceSchema, by: z.custom<Actor>((x) => typeof x === "object" && x !== null), at: z.string().max(40) })).max(200),
-  uses: z.array(z.object({ part: id, ref: z.string().max(80), kind: Kind, quantity: id })).max(500),
+  uses: z.array(z.object({ part: id, path: z.string().max(4000).optional(), ref: z.string().max(80), kind: Kind, quantity: id })).max(500),
 });
 /** Said when no add-on here has results. */
 const NO_RESULTS = "Niulang's Heat is off in this knowledge base: turn it on in Features";
@@ -63,7 +64,14 @@ export function sourcesHost(env: SourcesHostEnv) {
     if (v?.schemaVersion !== SOURCES_SCHEMA_VERSION) throw new Error(`${SOURCES_FILE} is of a version this Qixi doesn't know (${String(v?.schemaVersion)})`);
     const f = File.safeParse(v);
     if (!f.success) throw new Error(`${SOURCES_FILE} can't be read: ${f.error.issues[0]?.path.join(".")}: ${f.error.issues[0]?.message}`);
-    return f.data as SourcesFile;
+    return { ...f.data, uses: f.data.uses.flatMap((u) => withPath(u)) } as SourcesFile;
+  }
+  /** A use from the format's first days says no sheet: the symbol's own where it has one, and never a guess between several. */
+  function withPath<U extends { part: string; path?: string | undefined; ref: string }>(u: U): (U & { path: string })[] {
+    if (u.path !== undefined) return [{ ...u, path: u.path }];
+    const at = sensorsOf(env.project()).filter((s) => s.part === u.part);
+    if (at.length > 1) throw new Error(`${SOURCES_FILE} doesn't say which of ${at.map((s) => s.ref).join(" and ")} the source of ${u.ref} is for, since their sheet is used several times. Move views/simulation/sources/${SOURCES_FILE} out of the cell's folder and choose the sources again`);
+    return at.map((s) => ({ ...u, path: s.path }));
   }
 
   /** The one place where a kind of source becomes a value over time. A new kind is a new case here. */
@@ -87,16 +95,27 @@ export function sourcesHost(env: SourcesHostEnv) {
     return { ...base, t: r.t, y: r.y, from: r.words };
   }
 
+  /** What a sensor's quantity comes from; none: a slider of its own. */
+  const given = (f: SourcesFile, s: SensorPart, kind: QuantityKind): Quantity | undefined => {
+    const u = f.uses.find((x) => x.part === s.part && x.path === s.path && x.kind === kind);
+    return u && f.quantities.find((q) => q.id === u.quantity);
+  };
+  /** The signal of `q` for a sensor of `kind`: 300 mm are never read as 300 °C. */
+  const signalOf = async (q: Quantity, kind: QuantityKind): Promise<Signal> => {
+    if (q.kind !== kind) throw new Error(`${q.title} is a ${q.kind}, not a ${kind}`);
+    return signal(q);
+  };
+
   async function view(): Promise<SourcesView> {
     const f = read(), d = env.dir(), sensors: SensorView[] = [];
     for (const s of sensorsOf(env.project())) {
       const senses: SensorView["senses"] = [];
       for (const x of s.senses) {
-        const q = f.quantities.find((y) => y.id === f.uses.find((u) => u.part === s.part && u.kind === x.kind)?.quantity);
+        const q = given(f, s, x.kind);
         const base = { ...x, unit: SENSED[x.kind].unit };
         if (!q) { senses.push({ ...base, text: defaultSignal(s.ref, x).from }); continue; }
         try {
-          senses.push({ ...base, quantity: q.id, text: `${q.title}: ${(await signal(q)).from}` });
+          senses.push({ ...base, quantity: q.id, text: `${q.title}: ${(await signalOf(q, x.kind)).from}` });
         } catch (e) {
           senses.push({ ...base, quantity: q.id, text: q.title, wrong: (e as Error).message });
         }
@@ -128,20 +147,22 @@ export function sourcesHost(env: SourcesHostEnv) {
       const places = env.resultPlaces();
       return places ? { places: await places() } : { places: [], why: NO_RESULTS };
     },
-    "sources.set": async (p, { actor }) => {
+    // One after another: each reads the file, and writes it after what it waits for.
+    "sources.set": (p, { actor }) => inTurn("sources", async () => {
       const s = sensor(p.ref);
       if (p.quantity !== undefined && !isQuantity(p.quantity)) throw new Error(`There is no quantity "${String(p.quantity).slice(0, 40)}"`);
       const kind = p.quantity ?? (s.senses.length === 1 ? s.senses[0]!.kind : undefined);
       if (!kind || !s.senses.some((x) => x.kind === kind)) throw new Error(`Say which quantity: ${p.ref} senses ${s.senses.map((x) => x.kind).join(" and ")}`);
       if (p.source === undefined && p.same === undefined) throw new Error("Give a source, or the sensor (`same`) that senses the same");
-      const f = read(), parts = new Set(sensorsOf(env.project()).map((x) => x.part));
-      const quantities = [...f.quantities], mine = (u: SourcesFile["uses"][number]) => u.part === s.part && u.kind === kind;
-      const was = f.uses.find(mine)?.quantity, dir = env.dir() ?? env.make();
+      const f = read(), where = (x: { part: string; path: string }) => `${x.path} ${x.part}`, parts = new Set(sensorsOf(env.project()).map(where));
+      const quantities = [...f.quantities], mine = (u: SourcesFile["uses"][number]) => where(u) === where(s) && u.kind === kind;
+      const had = given(f, s, kind), was = had?.kind === kind ? had.id : undefined, dir = env.dir() ?? env.make();
       let now: string | undefined;
       let csv: { file: string; text: string } | undefined;
       if (p.same !== undefined) {
         const other = sensor(p.same);
-        now = f.uses.find((u) => u.part === other.part && u.kind === kind)?.quantity;
+        const q = given(f, other, kind);
+        now = q?.kind === kind ? q.id : undefined;
         if (!now) throw new Error(`${p.same} has no ${kind} source yet: give it one first`);
       } else if (p.source) {
         const source = check(kind, p.source);
@@ -161,7 +182,7 @@ export function sourcesHost(env: SourcesHostEnv) {
         else quantities[i] = q;
       }
       // Those of sensors that are gone go with the next change, and quantities nobody senses.
-      const uses = [...f.uses.filter((u) => !mine(u) && parts.has(u.part)), ...(now ? [{ part: s.part, ref: s.ref, kind, quantity: now }] : [])];
+      const uses = [...f.uses.filter((u) => !mine(u) && parts.has(where(u))), ...(now ? [{ part: s.part, path: s.path, ref: s.ref, kind, quantity: now }] : [])];
       const next: SourcesFile = { schemaVersion: SOURCES_SCHEMA_VERSION, quantities: quantities.filter((q) => uses.some((u) => u.quantity === q.id)), uses };
       const at = folder(dir), file = join(at, SOURCES_FILE);
       notLinked(dirname(dirname(at)), dirname(at), at, file);
@@ -173,7 +194,7 @@ export function sourcesHost(env: SourcesHostEnv) {
       else rmSync(file, { force: true });
       env.changed();
       return view();
-    },
+    }),
   };
 
   /** For a run of `net`: what its sensors sense, as signals. Refused in words when a source can't be used. */
@@ -182,10 +203,10 @@ export function sourcesHost(env: SourcesHostEnv) {
     if (!here.length) return net;
     const f = read(), signals: NonNullable<QuickNetlist["signals"]> = {}, made = new Map<string, Signal>();
     for (const s of here) for (const x of s.senses) {
-      const q = f.quantities.find((y) => y.id === f.uses.find((u) => u.part === s.part && u.kind === x.kind)?.quantity);
+      const q = given(f, s, x.kind);
       if (!q) continue;
       try {
-        made.set(q.id, made.get(q.id) ?? (await signal(q)));
+        made.set(q.id, made.get(q.id) ?? (await signalOf(q, x.kind)));
       } catch (e) {
         throw new Error(`The ${x.kind} at ${s.ref} has no value: ${(e as Error).message}. Give it another source, then play`);
       }

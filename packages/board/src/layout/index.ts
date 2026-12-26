@@ -25,6 +25,8 @@ export * from "./route-fixtures.ts";
 export * from "./proposal-ops.ts";
 export * from "./jlc-page-fixture.ts";
 export * from "./layout-jsonl.ts";
+export * from "./blocks.ts";
+export * from "./block-fixtures.ts";
 export * from "./measure.ts";
 export * from "./drag.ts";
 export * from "./parasitics/index.ts";

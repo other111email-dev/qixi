@@ -81,6 +81,20 @@ export interface LayoutState {
   redo?: string;
   /** Pours whose copper is older than the layout, missing, or can't be told, in words (batch 47): fab files are refused with the first two. Absent: all are as they should be. */
   pours?: string;
+  /** The parts that are cells of their own, and how the layout of each stands on this board (D0541). Absent: none. */
+  cells?: CellLayoutPart[];
+  /** In words, the placed ones that aren't what their originals hold any more. Absent: all are. */
+  cellsOld?: string;
+}
+
+/** A part of the schematic that is a cell, whose layout can be placed in this one as a block (D0541). */
+export interface CellLayoutPart {
+  part: string;
+  /** The cell's name. */
+  cell: string;
+  /** `cannot`: not placed, and `why` it can't be. `old`: placed, and `why` it is out of date. `unknown`: placed, its original can't be read. */
+  state: "not placed" | "cannot" | "current" | "old" | "unknown";
+  why?: string;
 }
 
 export interface LayoutEditResult {
@@ -238,6 +252,14 @@ export interface LayoutEditMethods {
    * follows its person's Agent changes setting. Tracks keep their nets (the DRC then shows what no longer fits).
    */
   "layout.syncNets": { params: { why?: string; keepRemoved?: boolean }; result: LayoutEditResult };
+  /**
+   * Place the layouts of cells that are parts of the schematic, each as one block beside the outline or at `at` (mm, its
+   * middle; one part only), turned by `rotation` (D0541). `parts`: default every one that isn't placed yet. One undo
+   * step; an agent's follows its person's Agent changes setting. Refused, with the reason, when one can't be placed.
+   */
+  "layout.placeCells": { params: { parts?: string[]; at?: { x: number; y: number }; rotation?: number; why?: string }; result: LayoutEditResult };
+  /** Bring placed layouts of cells up to date with their originals and the schematic, in place (D0541). `parts`: default every one that is out of date. */
+  "layout.updateCells": { params: { parts?: string[]; why?: string }; result: LayoutEditResult };
   "layout.undo": { params: Record<string, never>; result: LayoutEditResult };
   "layout.redo": { params: Record<string, never>; result: LayoutEditResult };
   /** The placement rule set (D0261) as a proposal: connectors to the edge, decoupling caps by their IC's pin, short ratsnest. */

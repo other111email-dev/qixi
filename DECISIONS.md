@@ -180,7 +180,7 @@ Cited in code as Q0001. 69 records.
 
 ### Zhinü (schematic editor)
 
-Cited in code as D0001 (or Zhinü D0001). 480 records.
+Cited in code as D0001 (or Zhinü D0001). 481 records.
 
 - **D0001** Record design decisions in the repo — accepted
 - **D0002** Build our own schematic editor; use KiCad for PCB layout — accepted
@@ -661,6 +661,7 @@ Cited in code as D0001 (or Zhinü D0001). 480 records.
 - **D0538** A Raspberry Pi Pico runs with its circuit: one interface for every chip, and no Raspberry Pi boot ROM — proposed
 - **D0539** Sensors in the live run are small machines on their pins, each from its data sheet — proposed
 - **D0540** Arduino libraries from the person's folders, guided first projects, and Make it real — proposed
+- **D0541** A cell's layout is placed in the layout above as one block, a copy that whatever reads copper takes apart — proposed
 - **D0542** Displays in the live run are simulated at their pins, and what they show is in the run's state — proposed
 
 ### Niulang (mechanical CAD)

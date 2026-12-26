@@ -23,6 +23,7 @@ export function useWalkthroughKeys(on: boolean, o: { stop(): void; steps?: { bac
     const key = (e: KeyboardEvent) => {
       const s = now.current.steps;
       if (e.key === "Escape") {
+        if (!s && (e.target as Element | null)?.closest?.(".cm-editor")) return; // the text editor's own: it closes its Find
         if (s) e.preventDefault(); // the view's own Esc would close the card it brings back
         return now.current.stop();
       }

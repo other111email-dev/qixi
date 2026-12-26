@@ -1219,6 +1219,8 @@ export interface DrcRunResult {
   report: DrcReport;
   lvs?: Omit<LvsReport, "findings">;
   text: string;
+  /** Only some checks were asked for, so a clean result says little (additive, D0540). */
+  partial?: true;
   rules: string;
   ranAt: string;
   by: string;
@@ -1281,7 +1283,8 @@ export interface Events extends DatasheetEvents, Models3dEvents, LayoutEditEvent
   /** An agent asks the view to show something; sent to the person it acts for (D0032). */
   view: { anchor: Anchor; sections: InfoSection[]; by: Actor; board?: BoardView; wiki?: boolean };
   /** Play a walkthrough here (D0193); sent to one window of the person the asker acts for. `item`: an assembly's, for the Niulang window that shows it (Niulang 0260). */
-  play: { walkthrough: string; step: number; by: Actor; item?: string };
+  /** `cell`: the cell it is of (additive, D0540): the window may still be on its way there. */
+  play: { walkthrough: string; step: number; by: Actor; item?: string; cell?: string };
   /** A step card's step was shown by an agent (e9, D0493); to the person's window, which follows it (windows, card). */
   steps: StepShown & { by: Actor };
   /** Open a workbench tab (D0088); sent to the person the asker acts for. */

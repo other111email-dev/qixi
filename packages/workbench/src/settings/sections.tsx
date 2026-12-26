@@ -216,6 +216,12 @@ export function AgentsSection({ o }: { o: SharedSectionsOptions }) {
           {AGENT_MODES.map((m) => <option key={m.value} value={m.value}>{m.label}: {m.line}</option>)}
         </select>
       </Setting>
+      <Setting id="agent-libraries" label="Arduino libraries" scope="person" hint="When a program an agent works on needs a library that isn't on this computer. Ask me first: the chat shows what it is, who made it, its licence and size and why it is needed, and waits for your answer. Go ahead: the agent downloads it. Either way it comes from Arduino's own list, is checked against it and goes into your Arduino folder. No agent tool can change this (Zhinü D0540).">
+        <select value={o.prefs.agentLibraries ?? "ask"} onChange={(e) => o.setPrefs({ agentLibraries: e.target.value as "ask" | "go" })} aria-label="Arduino libraries">
+          <option value="ask">Ask me first</option>
+          <option value="go">Go ahead</option>
+        </select>
+      </Setting>
       <Setting id="claude-code-mode" label="Claude Code" scope="person" hint="When the chat model is Claude Code: its own mode for new chats (each chat can change its own in the menu under the message box). Whatever the mode, design files change only through Zhinü's commands, and anything leaving the computer asks (Qixi Q0015).">
         <select value={mode} onChange={(e) => o.setPrefs({ claudeCodeMode: e.target.value as ClaudeCodeMode })} aria-label="Claude Code mode for new chats">
           {CLAUDE_CODE_MODES.map((m) => <option key={m.value} value={m.value}>{m.label}: {m.line}</option>)}

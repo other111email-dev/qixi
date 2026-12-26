@@ -3,10 +3,8 @@
  * the person's own Arduino folder. Nothing is fetched until a button is pressed. Shown only then: there is no library window.
  */
 import { useEffect, useState } from "react";
-import { type ArduinoFound, type ArduinoLibraryRow, type ArduinoRelease, type CodeProblem, missingLibrary, type SessionClient } from "@zhinu/core";
-
-const size = (n: number) => (n < 1e6 ? `${Math.max(1, Math.round(n / 1e3))} KB` : `${(n / 1e6).toFixed(1)} MB`);
-const about = (r: ArduinoRelease) => `${r.name} ${r.version}, ${r.author ? `by ${r.author}` : "author not said"}, ${r.license ? `licence ${r.license}` : "licence not said in the list"}, ${size(r.bytes)}`;
+import { type ArduinoFound, type ArduinoLibraryRow, type CodeProblem, missingLibrary, arduinoFacts, type SessionClient } from "@zhinu/core";
+import { isOwner } from "@qixi/workbench";
 
 export function MissingLibrary({ client, problems, onBuild }: { client: SessionClient; problems: readonly CodeProblem[]; onBuild(): void }) {
   const text = problems.map((p) => p.text).find((t) => missingLibrary(t));
@@ -15,7 +13,8 @@ export function MissingLibrary({ client, problems, onBuild }: { client: SessionC
   const [busy, setBusy] = useState<string>();
   const [said, setSaid] = useState<{ text: string; bad?: boolean }>();
   useEffect(() => (setFound(undefined), setSaid(undefined)), [text]);
-  if (!missing) return null;
+  // What is added runs on, and is kept on, the owner's computer: anyone else is refused, so they aren't offered it.
+  if (!missing || !isOwner(client)) return null;
 
   const act = async (what: string, f: () => Promise<void>) => {
     setBusy(what);
@@ -57,10 +56,10 @@ export function MissingLibrary({ client, problems, onBuild }: { client: SessionC
         {found.rows.length > 0 && <ul className="code-problems">
           {found.rows.slice(0, 6).map((r) => (
             <li key={r.name}>
-              <b>{r.name}</b> {r.have === undefined ? <button className="mini" disabled={!!busy} onClick={() => void add(r)} aria-label={`Add ${r.name}`}>Add</button> : <span className="muted">in your Arduino folder already ({r.have})</span>}
+              <b>{r.name} {r.version}</b> {r.have === undefined ? <button className="mini" disabled={!!busy} onClick={() => void add(r)} aria-label={`Add ${r.name}`}>Add</button> : <span className="muted">in the Arduino folder already ({r.have})</span>}
               <div>{r.text}</div>
-              <div className="muted">{about(r)}</div>
-              {r.needs.length > 0 && <div className="muted">Comes with what it needs: {r.needs.map(about).join("; ")}</div>}
+              {arduinoFacts(r).map((f) => <div key={f} className="muted">{f}</div>)}
+              {r.needs.map((x) => <div key={x.name} className="muted">Brings with it: {x.name} {x.version}{arduinoFacts(x).map((f) => <div key={f}>{f}</div>)}</div>)}
               {r.unknown.length > 0 && <div className="warn">Needs {r.unknown.join(", ")}, not in the list</div>}
             </li>
           ))}

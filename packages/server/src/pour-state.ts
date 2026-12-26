@@ -13,7 +13,7 @@
  * agent's tools and the CLI all come through here.
  */
 import { createHash } from "node:crypto";
-import { type Layout, layerMatches, type LayoutZone, pourHigher, topCell, zoneLayers } from "@zhinu/board";
+import { expandBlocks, type Layout, layerMatches, type LayoutZone, pourHigher, topCell, zoneLayers } from "@zhinu/board";
 
 export type PourState = "current" | "old" | "failed" | "read";
 /** By zone id (`#<index>` without one); a zone not in it isn't known. */
@@ -42,7 +42,8 @@ function geometryPrint(db: Layout): string {
   let p = prints.get(db);
   if (p !== undefined) return p;
   const off = new Set([db.technology, ...(db.technologies ?? [])].flatMap((t) => t.layers.filter((l) => NOT_COPPER.has(l.role)).map((l) => l.id)));
-  const top = topCell(db);
+  // The copper of cells' layouts placed here (D0541) counts where it lies; a pour there is copper already filled.
+  const all = expandBlocks(db), top = topCell(all), own = topCell(db).zones?.length ?? 0;
   const shapes = (l: Layout["cells"][number]["shapes"] | undefined) => (l ?? []).filter((s) => !off.has(s.layer)).map((s) => once(s, ({ id: _i, ord: _o, ...x }) => x));
   const zone = (z: LayoutZone) => once(z, ({ fills: _f, filled: _d, ord: _o, name: _n, ...x }) => sorted(x));
   const used = new Set(top.instances.map((i) => i.cell));
@@ -52,9 +53,9 @@ function geometryPrint(db: Layout): string {
     shapes(top.shapes),
     top.instances.map((i) => [once(i, ({ name, cell, at, rotation, mirror, mag, array, pcb }) => [name, cell, at, rotation, mirror, mag, array, pcb?.side, pcb?.nets]), shapes(i.pcb?.labels)]),
     (top.vias ?? []).map((v) => once(v, ({ id: _i, ord: _o, tented: _t, ...x }) => x)),
-    (top.zones ?? []).map(zone),
+    (top.zones ?? []).map((z, i) => (i < own ? zone(z) : [zone(z), fillPrint(z)])),
     top.pads?.map((x) => once(x, ({ id: _i, ord: _o, ...q }) => q)),
-    db.cells.filter((c) => c !== top && (used.has(c.name) || db.technology.kind === "ic")).map((c) => [c.name, once(c, ({ id: _i, shapes: _s, zones: _z, ...x }: typeof c & { id?: string }) => x), shapes(c.shapes), (c.zones ?? []).map(zone)]),
+    all.cells.filter((c) => c !== top && (used.has(c.name) || db.technology.kind === "ic")).map((c) => [c.name, once(c, ({ id: _i, shapes: _s, zones: _z, ...x }: typeof c & { id?: string }) => x), shapes(c.shapes), (c.zones ?? []).map(zone)]),
   ]));
   prints.set(db, (p = h.digest("hex")));
   return p;

@@ -66,7 +66,7 @@ export function fits(net: QuickNetlist): void {
 
 /** What a program for this board is built for. */
 /** A program that came built (`code.load`): only its image is here, no source it was made from. */
-const isLoaded = (c: CodeJson) => c.build?.image !== undefined && c.build.elf === undefined;
+const isLoaded = (c: CodeJson, dir: string) => c.build?.image !== undefined && c.build.elf === undefined && !sourceFiles(dir).length;
 const targetOf = (b: ReturnType<typeof boardsOf>[number] | undefined): CodeTarget | undefined => b?.pins.chip;
 const BOARDS = "Arduino Uno or Nano or Raspberry Pi Pico";
 
@@ -189,7 +189,7 @@ export class CodeHost {
     return {
       name, code, ...(board ? { ref: board.ref } : {}), files: sourceFiles(dir), sourceHash,
       buildState: !b ? "none" : !b.ok ? (b.sourceHash === sourceHash ? "failed" : "old") : !has ? "none" : b.sourceHash === sourceHash ? "current" : "old",
-      pins: pinRows(named, net, (n) => on.get(n) ?? [], b?.ok && b.sourceHash === sourceHash ? b.pinsSeen : undefined, isLoaded(code)),
+      pins: pinRows(named, net, (n) => on.get(n) ?? [], b?.ok && b.sourceHash === sourceHash ? b.pinsSeen : undefined, isLoaded(code, dir)),
       ...lastLogged(dir),
     };
   }
@@ -206,7 +206,7 @@ export class CodeHost {
       "code.list": async () => {
         const picos = boardsOf(this.env.engine().state).filter((b) => b.pins.chip === "pico").map((b) => b.ref);
         // Of the chip that is here; with both kinds, a build for the other says itself what is missing.
-        const t = picos.length && boardsOf(this.env.engine().state).length === picos.length ? findPicoToolchain() : await findToolchain();
+        const t = picos.length && boardsOf(this.env.engine().state).length === picos.length ? await findPicoToolchain() : await findToolchain();
         const f = this.env.folder();
         const programs: CodeProgram[] = [];
         for (const n of f ? programNames(codeDir(f)) : []) {
@@ -433,8 +433,8 @@ export class CodeHost {
     if (this.building.has(dir)) throw new Error(`${name} is being built already`);
     if (this.env.signIn() && !fenced()) throw new Error("Programs aren't built on this server: people sign in here, and the compiler can't be fenced off from the server's files. The fence is bubblewrap, on Linux: install it, or allow it for the service Qixi runs as");
     const target = targetOf(this.boardOf(readCode(dir))) ?? readCode(dir).target;
-    if (isLoaded(readCode(dir))) throw new Error(`${name} was built elsewhere, and its source isn't here: load it again when it has changed`);
-    const t = target === "pico" ? findPicoToolchain() : await findToolchain();
+    if (isLoaded(readCode(dir), dir)) throw new Error(`${name} was built elsewhere, and its source isn't here: load it again when it has changed`);
+    const t = target === "pico" ? await findPicoToolchain() : await findToolchain();
     if (typeof t === "string") throw new Error(t);
     this.building.add(dir);
     try {
@@ -544,7 +544,7 @@ export class CodeHost {
     const pico = board.pins.chip === "pico";
     if (pico !== (p.code.target === "pico")) throw new Error(`${name} was made for ${CODE_TARGETS[p.code.target]}, and ${board.ref} is ${pico ? "a Raspberry Pi Pico" : "an Arduino"}`);
     const hex = pico ? "" : readBuilt(dir, b.hex!)?.toString("latin1"), elf = b.elf ? readBuilt(dir, b.elf) : undefined, bytes = pico ? readBuilt(dir, b.image!) : undefined;
-    if (pico ? !bytes : !hex || !elf) throw new Error(`${name}'s build is gone: ${isLoaded(p.code) ? "load" : "build"} it again`);
+    if (pico ? !bytes : !hex || !elf) throw new Error(`${name}'s build is gone: ${isLoaded(p.code, dir) ? "load" : "build"} it again`);
     const debug = elf && { elf: new Uint8Array(elf), sources: sourcesOf(dir) };
     const circuit = quickNetlist(this.env.engine().state, board.symbol), cell = this.env.cell();
     fits(circuit);

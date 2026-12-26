@@ -64,7 +64,7 @@ describe("a 16x2 display on an Uno", () => {
     expect(at(wired(net, { contrast: undefined })).look().why).toMatch(/VO isn't connected/);
     expect(at(wired(net, { rw: undefined })).look()).toMatchObject({ why: expect.stringMatching(/R\/W pin isn't connected/), display: { lines: ["", ""] } });
     expect(at(wired(net, { rw: "+5V" })).look().why).toMatch(/R\/W pin is high/);
-    expect(at(wired(net, { supply: undefined })).look()).toMatchObject({ why: "It has no supply.", display: { lines: ["", ""] } });
+    expect(at(wired(net, { supply: undefined })).look()).toMatchObject({ why: "It has no supply, or its ground isn't connected.", display: { lines: ["", ""] } });
   }, 60_000);
 
   it("shows what comes over I2C, forward and back, and says when nothing answers", async () => {
@@ -101,11 +101,43 @@ describe("a 16x2 display on an Uno", () => {
     expect([[20, 43], [69, 30], [86, 30], [75, 23], [75, 40], [100, 10]].map(([x, y]) => on(x!, y!))).toEqual(Array(6).fill(false));
     const text = displayAsText(display!);
     expect(text).toHaveLength(32);
-    expect(text[0]).toMatch(/^█▀+█$/);
+    expect(text[0]).toMatch(/^██▀+█$/);
     r.to(0.25);
     expect(r.look().display!.dots).not.toBe(display!.dots);
     r.run.goTo(0.1 * HZ);
     expect(r.look().display!.dots).toBe(display!.dots);
+  }, 60_000);
+
+  it("does what the chip does with a program that doesn't look at its status, doesn't wait, or sets the pins as outputs", async () => {
+    const r = start(await circuit("uno_oled"), "i2c-edges");
+    r.to(0.05);
+    const s = r.run.state("paused", 1), ok = (n: number) => Array(n).fill("28").join(" ");
+    // Table 22-2: 8 START, 10 again, 18 / 20 address taken or not, 28 / 30 byte taken or not.
+    expect(s.serial.map((x) => x.text.trim())).toEqual([`8 18 ${ok(11)}`, `8 18 ${ok(2)}`, "8 20 30 30", "8 10 done"]);
+    expect(s.notes.join("\n")).toMatch(/calls I2C address 0x50 and nothing answers/);
+    // Column 37, page 5, set by 05, 12 and B5 in horizontal addressing, as U8g2 does.
+    const rows = r.look().display!.dots.match(/.{32}/g)!;
+    expect(rows.map((x, y) => (/^0*$/.test(x) ? undefined : y)).filter((y) => y !== undefined)).toEqual([40, 41, 42, 43, 44, 45, 46, 47]);
+    expect(rows[40]).toBe("0000000004".padEnd(32, "0"));
+  }, 60_000);
+
+  it("doesn't stop a program whose display isn't there, has no ground, or listens elsewhere, and says so", async () => {
+    const net = await circuit("uno_oled");
+    const missing: [string, QuickNetlist][] = [["taken away", { ...net, parts: net.parts.filter((p) => p.kind !== "device") }], ["no ground", wired(net, { gnd: undefined })], ["no supply", wired(net, { supply: undefined })]];
+    for (const [what, n] of missing) {
+      const { run, to } = start(n, "oled");
+      to(0.001);
+      // `left`, the sketch's one number in memory with a first value: 70, and 5 more after each picture.
+      const at = run.emu.memory.indexOf(70, 0x100);
+      expect(at, what).toBeGreaterThan(0);
+      to(0.3);
+      expect(run.emu.memory[at], what).toBeGreaterThan(70);
+      expect(run.state("paused", 1).notes.join("\n"), what).toMatch(/calls I2C address 0x3C and nothing answers/);
+    }
+    const other = start(await circuit("uno_lcd_i2c"), "oled");
+    other.to(0.05);
+    expect(other.look().why).toMatch(/listens at I2C address 0x27/);
+    expect(other.run.state("paused", 1).notes.join("\n")).toMatch(/calls I2C address 0x3C/);
   }, 60_000);
 
   it("says that a write came too soon, until the program sets the display up again", () => {

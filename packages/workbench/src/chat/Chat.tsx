@@ -693,15 +693,16 @@ function ClaudeCodeMenu({ mode, set }: { mode: ClaudeCodeMode; set(mode: ClaudeC
 export function PermissionCard({ request: r, answered, by, onAnswer }: { request: PermissionRequest; answered?: string | undefined; by?: string | undefined; onAnswer?: (answer: (typeof PERMISSION_ANSWERS)[number]["value"]) => Promise<void> }) {
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string>();
-  const said = answered === "cancelled" ? "Taken back by Claude Code" : answered ? `${PERMISSION_ANSWERS.find((a) => a.value === answered)?.label ?? answered}${by ? ` (${by})` : ""}` : undefined;
+  const who = r.from ?? "Claude Code";
+  const said = answered === "cancelled" ? (r.from ? "Not answered" : "Taken back by Claude Code") : answered ? `${PERMISSION_ANSWERS.find((a) => a.value === answered)?.label ?? answered}${by ? ` (${by})` : ""}` : undefined;
   return (
-    <div className={`chat-permission${answered ? " done" : ""}`} data-permission={r.id} role="group" aria-label={`Claude Code asks: ${r.title}`}>
+    <div className={`chat-permission${answered ? " done" : ""}`} data-permission={r.id} role="group" aria-label={`${who} asks: ${r.title}`}>
       <div className="chat-permission-head">
-        <strong>Claude Code asks</strong>
+        <strong>{who} asks</strong>
         <span className="muted">{said ?? "waiting for you"}</span>
       </div>
       <div className="chat-permission-title">{r.title}</div>
-      {r.reason && <div className="muted">{r.reason}</div>}
+      {r.reason && <div className="muted">{r.from ? `The agent says: “${r.reason}”` : r.reason}</div>}
       {r.warning && <div className="chat-permission-warning">{r.warning}</div>}
       {r.detail && <pre>{r.detail}</pre>}
       {!answered && (

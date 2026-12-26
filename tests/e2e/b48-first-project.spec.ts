@@ -5,6 +5,7 @@
  */
 import { expect, type Page, test } from "@playwright/test";
 import { type Actor, connectSession } from "@zhinu/core";
+import { TOOLS, type ToolContext } from "../../packages/agent/src/tools.ts";
 
 const RPC = `ws://localhost:${process.env["ZHINU_E2E_PORT"] ?? 5190}/rpc`;
 const ben: Actor = { kind: "human", id: "Ben" };
@@ -78,8 +79,8 @@ test("a missing library is looked up and added from the build's message, only wh
   await expect(missing).toBeVisible();
   expect(asked).toEqual([]);
   await missing.getByRole("button", { name: "Look up Qixi_Nowhere.h" }).click();
-  await expect(missing).toContainText("Qixi Nowhere 1.2.0, by Ann, licence MIT, 12 KB");
-  await expect(missing).toContainText("Base 2.0.0, by Bob, licence not said in the list");
+  await expect(missing).toContainText(/Qixi Nowhere 1\.2\.0.*Author: Ann.*Licence: MIT.*Size: 12 KB/);
+  await expect(missing).toContainText(/Base 2\.0\.0.*Author: Bob.*Licence: not said in the list/);
   await shot(page, "library");
   expect(asked).toEqual(["arduino.find"]);
   await missing.getByRole("button", { name: "Add Qixi Nowhere" }).click();
@@ -111,4 +112,39 @@ test("Make it real says what is done and what is next, and follows the cell", as
   await expect(page.getByTestId("real-line")).toContainText("No footprint: A1, D1, R1");
   await shot(page, "real");
   c.close();
+});
+
+test("asked in the chat: an agent starts the first project, and asks on a card before it downloads anything", async ({ page }) => {
+  test.setTimeout(120_000);
+  let id: string | undefined;
+  page.on("websocket", (ws) => ws.on("framereceived", (f) => {
+    const m = /"connection":"([\w-]+)"/.exec(String(f.payload));
+    if (m) id ??= m[1];
+  }));
+  await page.goto("/?design=fixture/knob_dimmer");
+  await expect(page.locator('.app[data-design="fixture/knob_dimmer"]')).toBeVisible({ timeout: 15_000 });
+  await expect.poll(() => id).toBeTruthy();
+  const agent = await connectSession(RPC, { kind: "agent", id: "b48-agent", model: "test-model", provider: "none", onBehalfOf: "Ben" }, WebSocket as never, 5000, undefined, { follow: id! });
+  const run = (name: string, args: Record<string, unknown>) => TOOLS.find((t) => t.name === name)!.run(args as never, { call: agent.call.bind(agent) } as unknown as ToolContext);
+
+  expect(await run("first_project", { example: "blink" })).toContain("First project: Blink");
+  await expect(page.locator(`.app[data-design="${CELL}"]`)).toBeVisible({ timeout: 15_000 });
+  await expect(card(page)).toContainText("First project: Blink");
+
+  // The card is the cell's: it doesn't come along to another.
+  await agent.call("cell.open", { id: "fixture/knob_dimmer" });
+  await expect(page.locator('.app[data-design="fixture/knob_dimmer"]')).toBeVisible({ timeout: 15_000 });
+  await expect(card(page)).toBeHidden();
+
+  // Refused here, so nothing is fetched; allowed is library-ask.test.ts's, against a stand-in.
+  const said = agent.call("arduino.getList", { why: "Your program needs a sensor library" }).then(() => "fetched", (e: Error) => e.message);
+  const ask = page.getByRole("group", { name: "The agent asks: Get Arduino's list of libraries" });
+  await expect(ask).toContainText("The agent says: “Your program needs a sensor library”");
+  await expect(ask.getByRole("button")).toHaveText(["Allow", "Deny"]);
+  await ask.scrollIntoViewIfNeeded();
+  await shot(page, "ask");
+  await ask.getByRole("button", { name: "Deny" }).click();
+  expect(await said).toContain("Ben said no in the chat");
+  await expect(ask).toContainText("Deny (Ben)");
+  agent.close();
 });

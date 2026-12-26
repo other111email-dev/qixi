@@ -36,6 +36,25 @@ describe("bashKind (review fix 1)", () => {
   });
 });
 
+describe("what only the person may allow or change (D0540)", () => {
+  it("arduino-cli's own downloads ask every time, however it is called; the rest is remembered by its subcommand", () => {
+    for (const c of ["arduino-cli lib install DHT", "arduino-cli core install arduino:avr", "/usr/local/bin/arduino-cli lib install x", "~/bin/arduino-cli.exe lib upgrade", "env X=1 arduino-cli lib install x", "echo y | arduino-cli lib install x", "arduino-cli --config-file c.yaml lib install x", "'/a b/arduino-cli' lib install x", "arduino-cli \"lib\" install x", "arduino-cli \\\n lib install x", "arduino --install-library DHT", "arduino-ide --install-boards x"]) {
+      expect(bashKind(c), c).toEqual({ warning: expect.stringMatching(/installs something/) });
+    }
+    expect(bashKind("arduino-cli version")).toEqual({ scope: "Bash(arduino-cli version)" });
+    expect(bashKind("arduino-cli --verbose board list").scope).toBeUndefined();
+    expect(claudeCodeSettings().permissions.ask).toEqual(expect.arrayContaining(["Bash(arduino-cli lib:*)", "Bash(arduino-cli core:*)", "Bash(*arduino-cli* lib *)", "Bash(*arduino-cli* core *)"]));
+  });
+  it("Qixi's settings folder isn't written, and a command that names it warns", () => {
+    for (const c of ["cat ~/.config/zhinu/prefs.json", "ls /home/ann/.config/zhinu", "touch prefs.json", "ls $ZHINU_CONFIG_DIR"]) expect(bashKind(c).warning, c).toMatch(/Qixi's own settings/);
+    expect(bashKind("ls /srv/qixi-settings/x", "/srv/qixi-settings/").warning).toMatch(/Qixi's own settings/);
+    expect(bashKind("ls /srv/other", "/srv/qixi-settings").warning).toBeUndefined();
+    const s = claudeCodeSettings("/kb", "/srv/qixi-settings").permissions;
+    for (const t of ["Edit", "Write", "NotebookEdit"]) expect(s.deny).toEqual(expect.arrayContaining([`${t}(~/.config/zhinu/**)`, `${t}(//srv/qixi-settings/**)`]));
+    expect(s.ask).toEqual(expect.arrayContaining(["Bash(*.config/zhinu*)", "Bash(*/srv/qixi-settings*)"]));
+  });
+});
+
 describe("describePermission", () => {
   it("says what a request is and the kind an answer covers", () => {
     const r = rel("/kb");

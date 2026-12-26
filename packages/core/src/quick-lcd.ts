@@ -34,7 +34,7 @@ const RUN = 37e-6, HOME = 1.52e-3;
 const RESET = 10e-3;
 /** DC characteristics, pp. 48 and 51: the supply it works from, and the input levels from 4.5 V up; under it 0.7 VCC and 0.55 V. */
 const SUPPLY_MIN = 2.7, SUPPLY = 4.5, SUPPLY_MAX = 5.5;
-const VIH = 2.2, VIL = 0.6;
+const VIH = 2.2;
 /** AC characteristics, p. 52: the shortest E pulse (s). */
 const E_MIN = 230e-9;
 /** p. 26: the blink's half period at 270 kHz. */
@@ -212,7 +212,7 @@ export class LcdChip {
   /** Why it shows nothing, or not what was meant; undefined: all is well. `vo`: volts at its contrast pin (undefined: not wired). */
   why(supply: number, vo: number | undefined, /** Its R/W is high, or open, which is the same. */ reads: string | undefined): string | undefined {
     const { s } = this;
-    if (supply < SUPPLY_MIN) return supply < 0.1 ? "It has no supply." : `It has ${supply.toFixed(1)} V and needs 4.5 to 5.5 V (data sheet).`;
+    if (supply < SUPPLY_MIN) return supply < 0.1 ? "It has no supply, or its ground isn't connected." : `It has ${supply.toFixed(1)} V and needs 4.5 to 5.5 V (data sheet).`;
     if (reads) return reads;
     if (!s[S.taken]) return "The program hasn't written to it yet.";
     if (!s[S.show]) return "The program hasn't switched it on, or has switched it off.";

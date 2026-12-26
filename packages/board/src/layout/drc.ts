@@ -46,6 +46,7 @@
  * Portable (D0019).
  */
 import { flattenArc, instanceXform, type Xform } from "./geometry.ts";
+import { expandBlocks } from "./blocks.ts";
 import type { Cell, CellPad, Geom, Layout, NmPoint } from "./model.ts";
 import { cellByName, topCell } from "./model.ts";
 import { area as polysArea, boolean, type Box, boxesTouch, featureBox, featureDistance, type Feature, featurePolys, normalise, type Polys, type Pt, rectRing, segSegDist, signedArea, unionAll, unionOrAll, watchJoins } from "./poly.ts";
@@ -316,7 +317,9 @@ const mapFeature = (f: Feature, t: Xform): Feature => ({
 const segLength = (f: Feature) => (f.segs ?? []).reduce((s, [a, b]) => s + Math.hypot(b.x - a.x, b.y - a.y), 0);
 
 /** The flattened items of a layout's top cell (hierarchy and arrays expanded), for the checks and for other tools. */
-export function collectDrcItems(db: Layout): DrcItem[] {
+export function collectDrcItems(dbIn: Layout): DrcItem[] {
+  // A block's tracks, vias, pours and parts are the board's here (D0541).
+  const db = expandBlocks(dbIn);
   const tech = db.technology;
   const tol = tech.arcTolerance;
   const role = new Map(tech.layers.map((l) => [l.id, l.role]));
@@ -489,7 +492,8 @@ const ctx = (it: DrcItem): ItemContext => ({
 });
 
 /** Run the checks. Findings sorted by check, then position. */
-export function runDrc(db: Layout, rules: RuleSet, opts: DrcOptions = {}): DrcReport {
+export function runDrc(dbIn: Layout, rules: RuleSet, opts: DrcOptions = {}): DrcReport {
+  const db = expandBlocks(dbIn);
   const t0 = Date.now();
   const eps = opts.epsilon ?? (db.technology.kind === "pcb" ? DEFAULT_EPSILON : 0);
   // Checks that join shapes first say so when the join didn't come out whole (poly.ts, watchJoins): their findings

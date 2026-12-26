@@ -50,8 +50,11 @@ export const SOURCES_SCHEMA_VERSION = 1;
 export interface SourcesFile {
   schemaVersion: 1;
   quantities: Quantity[];
-  /** Which quantity each sensor senses, by its symbol's uuid (`ref` is for people to read). */
-  uses: { part: string; ref: string; kind: QuantityKind; quantity: string }[];
+  /**
+   * Which quantity each sensor senses, by its symbol's uuid and the path of its sheet: a sheet used twice has two sensors
+   * (`ref` is for people to read).
+   */
+  uses: { part: string; path: string; ref: string; kind: QuantityKind; quantity: string }[];
 }
 
 /** A source worked out: the value over the run's time, in the quantity's unit. Plain data, so it goes to a worker. */
@@ -78,8 +81,18 @@ function within(s: Signal, t: number): { x: number; begun: number } {
   const begun = Math.floor((t - t0) / w) * w;
   return { x: t - begun, begun };
 }
+/** The first of the rising times that is after `x`, or -1: by halves, since a curve can have 100,000. */
+function after(t: readonly number[], x: number): number {
+  let lo = 0, hi = t.length;
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1;
+    if (t[mid]! > x) hi = mid;
+    else lo = mid + 1;
+  }
+  return lo < t.length ? lo : -1;
+}
 export function signalAt(s: Signal, t: number): number {
-  const { x } = within(s, t), i = s.t.findIndex((p) => p > x);
+  const { x } = within(s, t), i = after(s.t, x);
   if (i === 0 || s.t.length === 1) return s.y[0]!;
   if (i < 0) return s.y[s.y.length - 1]!;
   const a = s.t[i - 1]!;
@@ -88,7 +101,7 @@ export function signalAt(s: Signal, t: number): number {
 /** The next moment after `t` at which it may have moved by `by`, for what follows it all the time; no sooner than 1 ms on. */
 export function signalMoves(s: Signal, t: number, by: number): number {
   if (s.t.length === 1) return Infinity;
-  const { x, begun } = within(s, t), i = s.t.findIndex((p) => p > x + 1e-9);
+  const { x, begun } = within(s, t), i = after(s.t, x + 1e-9);
   if (i < 0) return s.repeat ? t + 1e-3 : Infinity;
   if (i === 0) return s.t[0]!;
   const slope = Math.abs(s.y[i]! - s.y[i - 1]!) / (s.t[i]! - s.t[i - 1]!);
@@ -111,11 +124,11 @@ export function readCurve(text: string, kind: QuantityKind): { t: number[]; y: n
     if (!t.length && !titled && Number.isNaN(a) && Number.isNaN(b)) {
       titled = true;
       const time = unitOf(cells[0]), value = unitOf(cells[1]);
-      if (time !== undefined && !/^(s|sec|seconds?)$/i.test(time)) throw new Error(`${where}: the first column is the time in seconds, and this one says ${time}`);
+      if (time !== undefined && !/^(s|sec|seconds?)$/i.test(time)) throw new Error(`${where}: the first column is the time in seconds, and this one says ${time.slice(0, 20)}`);
       if (value !== undefined) {
         const known: Record<string, number> = kind === "distance" ? { mm: 1, cm: 10, m: 1000 } : kind === "temperature" ? { "°c": 1, c: 1, degc: 1 } : { "%rh": 1, "%": 1 };
-        const k = known[value.toLowerCase()];
-        if (k === undefined) throw new Error(`${where}: the second column says ${value}, and a ${kind} is read in ${kind === "distance" ? "mm, cm or m" : SENSED[kind].unit}`);
+        const name = value.toLowerCase(), k = Object.hasOwn(known, name) ? known[name] : undefined;
+        if (k === undefined) throw new Error(`${where}: the second column says ${value.slice(0, 20)}, and a ${kind} is read in ${kind === "distance" ? "mm, cm or m" : SENSED[kind].unit}`);
         scale = k;
       }
       return;
@@ -130,8 +143,18 @@ export function readCurve(text: string, kind: QuantityKind): { t: number[]; y: n
   if (!t.length) throw new Error("it has no points");
   return { t, y };
 }
-/** "temperature (°C)" → "°C". */
-const unitOf = (title: string | undefined): string | undefined => /[([]\s*([^)\]]+?)\s*[)\]]/.exec(title ?? "")?.[1];
+/** "temperature (°C)" → "°C". Without one regular expression for it all, and in the title's first 200 characters: a file can hold anything. */
+function unitOf(title = ""): string | undefined {
+  const s = title.slice(0, 200), open = s.search(/[([]/);
+  if (open < 0) return undefined;
+  const rest = s.slice(open + 1), close = rest.search(/[)\]]/);
+  return close < 0 ? undefined : rest.slice(0, close).trim() || undefined;
+}
+/** A curve's name as it is kept, from the name of a person's file: "Été.CSV" → "Ete.csv". */
+export function curveName(file: string): string {
+  const [, stem = "", end = ".csv"] = /^(.*?)(\.(?:csv|txt))?$/is.exec(file.slice(-200)) ?? [];
+  return `${stem.normalize("NFD").replace(/\p{M}/gu, "").replace(/[^\w.-]+/g, "-").replace(/^[^A-Za-z0-9_]+|-+$/g, "").slice(0, 60) || "curve"}${end.toLowerCase()}`;
+}
 
 /** What one sensor takes, and what it can take by its data sheet. */
 export interface SenseSpec {
@@ -148,7 +171,7 @@ export const defaultSignal = (ref: string, spec: SenseSpec): Signal => ({
 });
 
 /** A sensor in a schematic (quick-circuit.ts `sensorsOf`). */
-export interface SensorPart { ref: string; /** Its symbol's uuid. */ part: string; model: string; senses: SenseSpec[] }
+export interface SensorPart { ref: string; /** Its symbol's uuid. */ part: string; /** Its sheet's path, as in the symbol's annotations. */ path: string; model: string; senses: SenseSpec[] }
 /** A body whose simulation has a result that can be a sensor's source, and the place on it to offer first: its hottest (mm, in the body's own frame). */
 export interface ResultPlace {
   of: "heat";

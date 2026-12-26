@@ -15,13 +15,14 @@ import { runKicadCli } from "./kicad-cli.ts";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import {
-  type Cell, type Instance, alreadyRouted, carryLabels, applyCommands, applyPlaceOps, autoplace, newShorts, opTargets, rebaseOps, removesRoute, routedNets, unrouteOps, type AutoplaceHints, boardFromLayout, boxGeom, cellBox, DEFAULT_DECOUPLING_NM, ensureLayoutIds, GF180MCU, instanceBox, JLC_2LAYER, type Layout, PCB_BY_LAYERS, stackupSettings, type Technology,
+  BLOCK_CELL, blocksOf, type Cell, cellNets, type Instance, alreadyRouted, carryLabels, applyCommands, applyPlaceOps, autoplace, newShorts, opTargets, rebaseOps, removesRoute, routedNets, unrouteOps, type AutoplaceHints, boardFromLayout, boxGeom, cellBox, DEFAULT_DECOUPLING_NM, ensureLayoutIds, GF180MCU, instanceBox, JLC_2LAYER, type Layout, PCB_BY_LAYERS, stackupSettings, type Technology,
   type LayoutCommand, type LayoutProvenance, LAYOUT_JSONL, LAYOUT_SCHEMA_VERSION, layoutFromBoard, migrateLayout, outlineBox, type PlaceOp, ratsnest, ratsnestLength, TECHNOLOGIES, timeIdBase, topCell, validateLayout,
 } from "@zhinu/board";
-import { type Actor, type LayoutEditResult, type LayoutHistoryEntry, type LayoutProposal, type LayoutProposalPart, type LayoutState, type Methods, type NetlistResult, type Project, sketchParts, boardSketches, boardSketchMm } from "@zhinu/core";
+import { type Actor, type CellLayoutPart, type LayoutEditResult, type LayoutHistoryEntry, type LayoutProposal, type LayoutProposalPart, type LayoutState, type Methods, type NetlistResult, type Project, sketchParts, boardSketches, boardSketchMm } from "@zhinu/core";
 import { type BoardFile, druWithTechnology, importBoardFiles, importKicadLayout, layoutRuleFiles, technologyKicadRules, writeKicadPcb, writeStarterPcb, type StarterConnector } from "@zhinu/kicad-io";
 import { exportsDirOf, layoutDirOf } from "./cell-views.ts";
 import { appendLayoutHistory, defaultCellSource, readLayoutHistory, readLayoutProposals, readLayoutView, writeLayoutProposals, writeLayoutView, writePourStates } from "./layout-store.ts";
+import { blockNets, blockOps, cellLayoutParts, cellLayoutsText, cellParts, type OtherCells, sameNets } from "./layout-blocks.ts";
 import { pourProblems, poursRead, poursText, pourStates } from "./pour-state.ts";
 import { isInside } from "@zhinu/kb-host";
 
@@ -85,6 +86,8 @@ export interface LayoutEditHost {
   stackup?(set: Record<string, number>, actor: Actor, why: string): void;
   /** The technologies here (D0410): the workspace's files in place of shipped ones with their id. Default: the shipped ones. */
   technologies?(): readonly Technology[];
+  /** The knowledge base's other cells, for parts that are cells (D0541). Without it no part is one. */
+  cells?(): OtherCells;
 }
 
 const who = (a: Actor) => (a.kind === "human" ? a.id : a.model);
@@ -260,7 +263,95 @@ export class LayoutEditor {
     const s = this.state();
     if (!s) throw new Error("Open a cell first");
     const id = this.host.designId()!, pours = s.db ? poursText(s.db, pourStates(s.db, id)) : undefined;
-    return { designId: id, layout: s.db, proposals: s.proposals, rev: s.rev, ...(pours ? { pours } : {}), ...(s.undo.length ? { undo: s.undo.at(-1)!.label } : {}), ...(s.redo.length ? { redo: s.redo.at(-1)!.label } : {}) };
+    const cells = this.cellParts(), cellsOld = cellLayoutsText(cells);
+    return { designId: id, layout: s.db, proposals: s.proposals, rev: s.rev, ...(pours ? { pours } : {}), ...(cells.length ? { cells } : {}), ...(cellsOld ? { cellsOld } : {}), ...(s.undo.length ? { undo: s.undo.at(-1)!.label } : {}), ...(s.redo.length ? { redo: s.redo.at(-1)!.label } : {}) };
+  }
+
+  /** The parts that are cells, and how the layout of each stands on the board (D0541). */
+  private cellParts(): CellLayoutPart[] {
+    const s = this.state(), cells = this.host.cells?.();
+    return s && cells ? cellLayoutParts(s.db, this.host.project(), () => this.host.netlist(), cells) : [];
+  }
+  /** In words, the cells' layouts on the board that are out of date (said with the fab files); undefined when none is. */
+  cellsOld(): string | undefined {
+    return cellLayoutsText(this.cellParts());
+  }
+
+  /** Copies of cells' layouts nothing places any more (after an update, or a deleted block), and the footprints only they used. */
+  private dropCopies(db: Layout, ops: PlaceOp[]): PlaceOp[] {
+    const after = applyPlaceOps(db, ops, prov({ kind: "human", id: "-" }, this.host.now())).db;
+    const out: PlaceOp[] = [];
+    for (let cells = after.cells; ; ) {
+      const used = new Set(cells.flatMap((c) => c.instances.map((i) => i.cell)));
+      const gone = cells.filter((c) => c.name !== after.top && BLOCK_CELL.test(c.name) && !used.has(c.name));
+      if (!gone.length) return out;
+      out.push(...gone.map((c): PlaceOp => ({ op: "command", command: { op: "remove_cell", name: c.name } })));
+      cells = cells.filter((c) => !gone.includes(c));
+    }
+  }
+
+  /** Place the layouts of parts that are cells, each as one block (D0541). */
+  placeCells(actor: Actor, opts: { parts?: string[]; at?: { x: number; y: number }; rotation?: number; why?: string }): LayoutEditResult {
+    const s = this.need(), project = this.host.project(), cells = this.host.cells?.();
+    if (!project || !cells) throw new Error("A cell's layout is placed from the knowledge base, and there is none here");
+    const all = this.cellParts(), refs = cellParts(project, cells);
+    if (opts.parts) for (const n of opts.parts) {
+      if (all.find((p) => p.part === n && p.state !== "not placed" && p.state !== "cannot")) throw new Error(`${n}'s layout is on the board already: move it as any part, or update it`);
+      if (!all.some((p) => p.part === n)) throw new Error(topCell(s.db).instances.some((i) => i.name === n) ? `${n} is on the board as a footprint` : `${n} isn't a part that is a cell${all.length ? `: ${all.map((p) => p.part).join(", ")} ${all.length === 1 ? "is" : "are"}` : " (a system block, or a part whose Design field names a cell)"}`);
+    }
+    const want = opts.parts ?? all.filter((p) => p.state === "not placed").map((p) => p.part);
+    const cannot = all.filter((p) => p.state === "cannot").map((p) => `${p.part}: ${p.why}`);
+    if (!want.length) {
+      if (cannot.length) throw new Error(`No layout placed. ${cannot.join("; ")}`);
+      return { rev: s.rev, text: all.length ? "The layout of every part that is a cell is on the board already." : "No part of the schematic is a cell (a system block, or a part whose Design field names a cell)." };
+    }
+    if (opts.at && want.length > 1) throw new Error("A place is for one part: name it in parts");
+    const nl = this.host.netlist(), ob = outlineBox(s.db);
+    const ops: PlaceOp[] = [], lines: string[] = [], added: Cell[] = [];
+    const x = (ob ? ob.x1 : 0) + 5_000_000;
+    let y = ob ? ob.y0 : 0;
+    for (const n of want) {
+      const r = blockOps(s.db, refs.find((q) => q.part === n)!, nl, cells, undefined, added);
+      added.push(...r.cells);
+      const db = { ...s.db, cells: [...s.db.cells, ...added] };
+      const b = instanceBox(db, { ...r.instance, rotation: opts.rotation ?? 0 }) ?? { x0: 0, y0: 0, x1: 0, y1: 0 };
+      const at = opts.at ? { x: mmToNm(opts.at.x), y: mmToNm(opts.at.y) } : { x: Math.round(x - b.x0), y: Math.round(y - b.y0) };
+      y += b.y1 - b.y0 + 2_000_000;
+      const i: Instance = { ...r.instance, at, rotation: opts.rotation ?? 0 };
+      ops.push(...r.ops.map((o): PlaceOp => (o.op === "command" && o.command.op === "place_instance" ? { op: "command", command: { ...o.command, instance: i } } : o)));
+      const parts = db.cells.find((c) => c.name === i.cell)!.instances.length;
+      lines.push(`${n}: ${r.instance.block!.name}'s layout, one block of ${parts} part${parts === 1 ? "" : "s"} at (${at.x / 1e6}, ${at.y / 1e6}) mm${opts.at ? "" : ", beside the outline"}.${r.notes.length ? ` ${r.notes.join(" ")}` : ""}`);
+    }
+    if (!opts.parts && cannot.length) lines.push(`Not placed: ${cannot.join("; ")}.`);
+    const r = this.edit(ops, actor, opts.why ?? `the layout${want.length === 1 ? "" : "s"} of ${want.join(", ")} placed as ${want.length === 1 ? "a block" : "blocks"}`);
+    return { ...r, text: `${r.proposal ? "Proposed" : "Placed"} the layout${want.length === 1 ? "" : "s"} of ${want.join(", ")}: ${lines.join("\n")}${r.proposal ? `\n${r.text.split("\n")[0]}` : ""}` };
+  }
+
+  /** Bring placed layouts of cells up to date, in place (D0541). */
+  updateCells(actor: Actor, opts: { parts?: string[]; why?: string }): LayoutEditResult {
+    const s = this.need(), project = this.host.project(), cells = this.host.cells?.();
+    if (!project || !cells) throw new Error("A cell's layout is updated from the knowledge base, and there is none here");
+    const all = this.cellParts(), refs = cellParts(project, cells);
+    for (const n of opts.parts ?? []) if (!blocksOf(s.db).some((b) => b.name === n)) throw new Error(`No cell's layout ${n} on the board`);
+    const want = all.filter((p) => (opts.parts ? opts.parts.includes(p.part) && p.state !== "current" : p.state === "old" || p.state === "unknown"));
+    if (!want.length) return { rev: s.rev, text: "The cells' layouts on this board are as their originals." };
+    const nl = this.host.netlist();
+    const ops: PlaceOp[] = [], lines: string[] = [], added: Cell[] = [];
+    for (const p of want) {
+      const ref = refs.find((q) => q.part === p.part);
+      if (!ref) {
+        lines.push(`${p.part}: not updated, ${p.why}. Update the board from the schematic, or delete it.`);
+        continue;
+      }
+      const r = blockOps(s.db, ref, nl, cells, blocksOf(s.db).find((b) => b.name === p.part)!, added);
+      added.push(...r.cells);
+      ops.push(...r.ops);
+      lines.push(`${p.part}: ${r.instance.block!.name}'s layout as it is now, same place and turn (${p.why}).${r.notes.length ? ` ${r.notes.join(" ")}` : ""}`);
+    }
+    if (!ops.length) return { rev: s.rev, text: lines.join("\n") };
+    ops.push(...this.dropCopies(s.db, ops));
+    const r = this.edit(ops, actor, opts.why ?? `the layout${want.length === 1 ? "" : "s"} of ${want.map((p) => p.part).join(", ")} brought up to date`);
+    return { ...r, text: `${r.proposal ? "Proposed: update" : "Updated"} ${lines.join("\n")}\nTracks that ended on ${want.length === 1 ? "it" : "them"} stay where they were, and pours may need a refill: run the design check.${r.proposal ? `\n${r.text.split("\n")[0]}` : ""}` };
   }
 
   /**
@@ -408,6 +499,7 @@ export class LayoutEditor {
     for (const n of this.host.netlist().nets) for (const node of n.nodes) pinNet.set(`${node.ref}.${node.pin}`, n.name);
     const schParts = project ? sketchParts(project) : [];
     const byRef = new Map(schParts.map((p) => [p.ref, p]));
+    const other = this.host.cells?.(), cellRefs = new Map(project && other ? cellParts(project, other).map((c) => [c.part, c]) : []);
     const refs = new Set([...pinNet.keys()].map((k) => k.slice(0, k.lastIndexOf("."))));
     const db = s.db;
     const top = topCell(db);
@@ -430,6 +522,11 @@ export class LayoutEditor {
     const built = new Map<string, { cells: Cell[]; inst: Instance }>();
     if (want.size) {
       const list = [...want.values()].filter((p) => {
+        // A part that is a cell has a layout instead of a footprint (D0541).
+        if (!p.footprint && cellRefs.has(p.ref)) {
+          if (!blocksOf(db).some((b) => b.name === p.ref)) warn.push(`${p.ref} is the cell ${cellRefs.get(p.ref)!.cell?.name ?? "it names"}: place its layout as a block (Place the layouts of cells).`);
+          return false;
+        }
         if (!p.footprint) {
           warn.push(`Cannot add ${p.ref} (no footprint assigned in the schematic).`);
           return false;
@@ -516,6 +613,25 @@ export class LayoutEditor {
         }
       }
       if (next !== i) ops.push({ op: "command", command: { op: "set_instance", cell: top.name, name: i.name, instance: next } });
+    }
+
+    // Cells' layouts placed as blocks (D0541): the nets on their pins follow; what is inside waits for its own update.
+    for (const b of blocksOf(db)) {
+      const ref = cellRefs.get(b.name);
+      if (!ref) {
+        if (!schParts.length || refs.has(b.name)) continue;
+        if (keepRemoved || b.locked) warn.push(`${b.name} (${b.block!.name}'s layout) isn't in the schematic any more, kept${b.locked ? " (locked)" : ""}.`);
+        else {
+          ops.push({ op: "command", command: { op: "remove_instance", cell: top.name, name: b.name } });
+          lines.push(`${b.name}: ${b.block!.name}'s layout removed (no longer in the schematic).`);
+        }
+        continue;
+      }
+      if (!ref.cell) continue;
+      const n = blockNets(ref, new Set(cellNets(cellOf(b.cell)!)), this.host.netlist());
+      if (sameNets(n, b.block!)) continue;
+      ops.push({ op: "command", command: { op: "set_instance", cell: top.name, name: b.name, instance: { ...b, block: { ...b.block!, pins: n.pins, nets: n.nets } } } });
+      for (const k of new Set([...Object.keys(n.nets), ...Object.keys(b.block!.nets)])) if (n.nets[k] !== b.block!.nets[k]) netLines.push(`${b.name} (${b.block!.name}) ${k}: ${b.block!.nets[k] ?? "its own net"} → ${n.nets[k] ?? "its own net"}`);
     }
 
     // Removed parts (only when the schematic has parts at all, so a board with no schematic isn't emptied).
@@ -1021,7 +1137,7 @@ export class LayoutEditor {
   }
 }
 
-type LayoutMethod = Extract<keyof Methods, `layout.${"get" | "start" | "edit" | "placeBySchematic" | "syncNets" | "undo" | "redo" | "autoplace" | "propose" | "decide" | "exportKicad" | "history" | "setTechnology" | "technologies"}`>;
+type LayoutMethod = Extract<keyof Methods, `layout.${"get" | "start" | "edit" | "placeBySchematic" | "syncNets" | "placeCells" | "updateCells" | "undo" | "redo" | "autoplace" | "propose" | "decide" | "exportKicad" | "history" | "setTechnology" | "technologies"}`>;
 type Handlers = { [M in LayoutMethod]: (params: Methods[M]["params"], client: { actor: Actor }) => Promise<Methods[M]["result"]> | Methods[M]["result"] };
 
 export function layoutEditHandlers(ed: LayoutEditor): Handlers {
@@ -1033,6 +1149,8 @@ export function layoutEditHandlers(ed: LayoutEditor): Handlers {
     "layout.technologies": () => ed.technologies(),
     "layout.placeBySchematic": ({ names }, c) => ed.placeBySchematic(c.actor, names),
     "layout.syncNets": ({ why, keepRemoved }, c) => ed.syncNets(c.actor, why, keepRemoved),
+    "layout.placeCells": (p, c) => ed.placeCells(c.actor, p),
+    "layout.updateCells": (p, c) => ed.updateCells(c.actor, p),
     "layout.undo": (_p, c) => ed.undo(c.actor),
     "layout.redo": (_p, c) => ed.undo(c.actor, true),
     "layout.autoplace": ({ names, why }, c) => ed.autoplace(c.actor, names, why),
@@ -1044,4 +1162,4 @@ export function layoutEditHandlers(ed: LayoutEditor): Handlers {
 }
 
 /** Session methods that change the design (D0069). */
-export const LAYOUT_EDIT_CAPABILITIES = ["layout.start", "layout.setTechnology", "layout.edit", "layout.placeBySchematic", "layout.syncNets", "layout.undo", "layout.redo", "layout.autoplace", "layout.propose", "layout.decide", "layout.exportKicad"];
+export const LAYOUT_EDIT_CAPABILITIES = ["layout.start", "layout.setTechnology", "layout.edit", "layout.placeBySchematic", "layout.syncNets", "layout.placeCells", "layout.updateCells", "layout.undo", "layout.redo", "layout.autoplace", "layout.propose", "layout.decide", "layout.exportKicad"];

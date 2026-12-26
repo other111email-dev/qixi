@@ -11,9 +11,9 @@ export interface RealFacts {
   /** Parts that go on the board; `none`: without a footprint; `lost`: with one that isn't in KiCad's libraries here. */
   parts: { count: number; none: string[]; lost: string[] };
   /** `foreign`: a board from another tool's file, which this can't look into. `missing`: not on it, or there without the pads of a footprint. */
-  layout?: { foreign?: true; missing: string[]; /** On it, but still beside its outline. */ beside: string[]; unrouted: string[] };
-  /** `old`: the layout or the schematic changed after it ran. */
-  check?: { errors: number; warnings: number; old: boolean };
+  layout?: { foreign?: true; missing: string[]; /** On it, but still beside its outline. */ beside: string[]; /** The schematic's nets whose pads the copper doesn't join; `shorts`: copper that joins several. */ unrouted: string[]; shorts?: string[] };
+  /** `old`: the layout or the schematic changed after it ran; `partial`: not every check, or not against the schematic. */
+  check?: { errors: number; warnings: number; old: boolean; partial?: boolean };
   /** Gerbers (or their zip); `old`: the layout changed after they were written. */
   fab?: { old: boolean };
   /** Assemblies that hold this cell beside at least one other part. */
@@ -69,13 +69,13 @@ export function makeReal(f: RealFacts): RealStep[] {
     },
     {
       key: "tracks", title: "Tracks", text: "Join the pads the way the schematic says.", open: l ? "board" : "startBoard",
-      done: placed && !l?.foreign && !l?.unrouted.length,
-      says: !l ? "Needs the board first" : l.foreign ? "The check says whether they are complete" : l.unrouted.length ? `${n(l.unrouted.length, "net")} still open: ${some(l.unrouted)}` : l.missing.length ? "Needs all the parts on the board first" : "Every net is joined",
+      done: placed && !l?.foreign && !l?.unrouted.length && !l?.shorts?.length,
+      says: !l ? "Needs the board first" : l.foreign ? "The check says whether they are complete" : l.unrouted.length ? `${n(l.unrouted.length, "net")} still open: ${some(l.unrouted)}`  : l.shorts?.length ? `Joined, but not in the schematic: ${l.shorts.join("; ")}` : l.missing.length ? "Needs all the parts on the board first" : "Every net is joined",
     },
     {
       key: "check", title: "Check", text: "Looks for copper too close together, and for anything that differs from the schematic.", open: l ? "check" : "startBoard",
-      done: placed && !!c && !c.old && c.errors === 0,
-      says: !l ? "Needs the board first" : !c ? "Not run since Qixi started" : c.old ? "The board or the schematic changed since it ran" : c.errors ? `${n(c.errors, "error")} to look at` : c.warnings ? `No errors, ${n(c.warnings, "warning")}` : "No errors",
+      done: placed && !!c && !c.old && !c.partial && c.errors === 0,
+      says: !l ? "Needs the board first" : !c ? "Not run since Qixi started" : c.old ? "The board or the schematic changed since it ran" : c.errors ? `${n(c.errors, "error")} to look at`  : c.partial ? "Only a part of it was run: run all of it" : c.warnings ? `No errors, ${n(c.warnings, "warning")}` : "No errors",
     },
     {
       key: "files", title: "Files for the maker", text: "What a board maker asks for: Gerbers and drill files, and the parts list.", open: "export",

@@ -55,6 +55,10 @@ export class PrefsStore {
       if (!["propose", "direct"].includes(patch.agentEdits)) throw new Error('agentEdits is "propose" or "direct"');
       clean.agentEdits = patch.agentEdits;
     }
+    if (patch.agentLibraries !== undefined) {
+      if (!["ask", "go"].includes(patch.agentLibraries)) throw new Error('agentLibraries is "ask" or "go"');
+      clean.agentLibraries = patch.agentLibraries;
+    }
     if (patch.claudeCodeMode !== undefined) {
       if (!["manual", "acceptEdits", "auto", "plan"].includes(patch.claudeCodeMode)) throw new Error('claudeCodeMode is "manual", "acceptEdits", "auto" or "plan"');
       clean.claudeCodeMode = patch.claudeCodeMode;
