@@ -279,6 +279,11 @@ describe("ink in 3D: a circle that starts beside the part (Q0088)", () => {
     const small = embedStroke("b2", drawn(px([0, 0, 5], far), 60), far, SIZE, [box]);
     expect(small.kind).toBe("surface");
     expect(small.words).toContain("round the whole body box");
+    // Seen from low down a flat box's faces take no more of it: hung at its middle.
+    const under: DrawCamera = { position: [120, -120, 20], target: [0, 0, 5], up: [0, 0, 1], fov: 40 };
+    const uw = embedStroke("b4", drawn(px([0, 0, 5], under), 215), under, SIZE, [box]);
+    expect(uw).toMatchObject({ kind: "hung" });
+    expect(uw.words).toMatch(/^a loop round the whole body box, hung at the middle of it/);
     // Seen from a cube's edge no face has most of it: hung at the body's middle.
     const low: DrawCamera = { position: [120, -120, 25], target: [0, 0, 15], up: [0, 0, 1], fov: 40 };
     const cube = boxBody("cube", [-15, -15, 0], [15, 15, 30]);
@@ -322,6 +327,26 @@ describe("ink in 3D: a circle that starts beside the part (Q0088)", () => {
       expect(up.world.points[0]![2]! - w.points[0]![2]!).toBeCloseTo(20, 2);
       if (w.plane) expect(up.world.plane!.origin[2]! - w.plane.origin[2]!).toBeCloseTo(20, 2);
     }
+  });
+  it("round a part standing on a plate: stays on the plate when the part gets taller, and goes with the part when it moves", () => {
+    const base = boxBody("plate", [-100, -100, -5], [100, 100, 0]), cam: DrawCamera = { position: [0, -120, 260], target: [0, 0, 0], up: [0, 0, 1], fov: 40 };
+    const w = embedStroke("p2", drawn(px([0, 0, 4], cam), 45), cam, SIZE, [base, boxBody("part", [-4, -4, 0], [4, 4, 8])]);
+    expect(w.words).toMatch(/round the whole body part, on the plane of Top face/);
+    const taller = followWorld(w, [base, boxBody("part", [-4, -4, 0], [4, 4, 12])]).world;
+    for (const p of taller.points) expect(p[2]).toBeCloseTo(0, 2);
+    const moved = followWorld(w, [base, boxBody("part", [16, -4, 0], [24, 4, 8])]).world;
+    for (const [i, p] of moved.points.entries()) expect(p[0]! - w.points[i]![0]!).toBeCloseTo(20, 2);
+  });
+  it("round many parts, most of them hidden: the rays cast don't grow with the parts", () => {
+    // 600 blocks, 200 across the top of two layers under them. Each ray asks each body for its meshes: counted on one.
+    const all = Array.from({ length: 600 }, (_, i) => { const x = (i % 20) * 3 - 30, y = (Math.floor(i / 20) % 10) * 3 - 15, z = -3 * Math.floor(i / 200); return boxBody(`b${i}`, [x, y, z], [x + 2.9, y + 2.9, z + 2.9]); });
+    let asked = 0;
+    const { meshes, ...rest } = all[0]!;
+    all[0] = Object.defineProperty({ ...rest } as (typeof all)[0], "meshes", { enumerable: true, get: () => (asked++, meshes) });
+    const w = embedStroke("m1", drawn(px([0, 0, 0]), 225), CAM, SIZE, all);
+    expect(w.words).toMatch(/^a loop round \d+ whole bodies/);
+    expect(asked).toBeGreaterThan(200);
+    expect(asked).toBeLessThan(600);
   });
   it("a body the camera can't see decides nothing: a corner with a screw behind it is a mark on the corner", () => {
     const housing = boxBody("housing", [-30, -20, -30], [30, 20, 10]), screw = boxBody("screw", [16.5, -8.5, -3.5], [19.5, -5.5, -0.5]);

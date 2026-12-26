@@ -120,3 +120,17 @@ it("a step's mark on a KiCad file's part is found by the file's old name once th
   const { ends } = await c.call("steps.resolve", { targets: ["fixture/rc_filter/R1.1", "rc_filter/R1.1"] });
   expect(ends.map((e) => (e.ok ? e.end.cell : e.error))).toEqual(["rc_filter", "rc_filter"]);
 });
+
+it("a table row, a move and a kept thing aren't written by a folder's name", async () => {
+  for (const [name, id] of [["mount", "crane-mount"]] as const) {
+    mkdirSync(at(`projects/crane/${name}`), { recursive: true });
+    writeFileSync(at(`projects/crane/${name}/README.md`), cellReadmeText({ id, kind: "cell", schemaVersion: 3, title: name }, `# ${name}\n`));
+  }
+  const c = await connect(), before = readdirSync(at("projects/crane/mount"));
+  for (const ref of ["mount", "my/mount"]) {
+    await expect(c.call("cell.setRow", { cell: ref, row: { row: "a" } } as never)).rejects.toThrow(/"crane-mount"/);
+    await expect(c.call("cell.move", { cell: ref, project: "elsewhere" })).rejects.toThrow(/"crane-mount"/);
+    await expect(c.call("kb.keep", { caption: "x", source: { kind: "chat", id: "c", quote: "q" }, item: ref } as never)).rejects.toThrow(/"crane-mount"/);
+  }
+  expect(readdirSync(at("projects/crane/mount"))).toEqual(before);
+});

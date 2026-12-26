@@ -2,7 +2,7 @@
  * Batch 50 item 3 (Qixi Q0089): Niulang's 3D window in Zhinü's window frame. It opens on the open cell and follows it, a
  * form open on the cell before is put away, a sketch is edited and undone from the window in front, keys go to that
  * window, it pops out and closes clean, and with Niulang's add-on off there is none.
- * Run: cd tests/e2e && QIXI_E2E_PORT=5407 npx playwright test -c qixi/playwright.config.ts --workers=1 b50-e-3d-window.spec.ts
+ * Run: cd tests/e2e && QIXI_E2E_PORT=5407 npx playwright test -c qixi/playwright.config.ts --workers=1 b50-e-3d-window.spec
  */
 import { expect, type Page, test } from "@playwright/test";
 import { connectSession } from "@zhinu/core";
@@ -20,12 +20,21 @@ const block = (c: Client, item: string, title: string, length: number) => c.call
 /** Every feature of a part, as text: the same before and after is "nothing changed". */
 const features = async (c: Client, item: string) => JSON.stringify(Object.values((await c.call("niulang.open", { item })).trees as Record<string, { features?: unknown }>).map((t) => t.features ?? t));
 
+/** The strip under the 3D window while its Measure tool is on. */
+const measuring = (page: Page) => page.getByRole("toolbar", { name: "Keys for Measure" });
 const win = (page: Page) => page.getByTestId("view-window");
 const open3d = async (page: Page, detail: object = {}) => {
   await page.evaluate((d) => void window.dispatchEvent(new CustomEvent("zhinu-3d", { detail: d })), detail);
   await expect(win(page).first()).toBeVisible({ timeout: 60_000 });
 };
 const loaded = (page: Page) => expect(page.getByTestId("viewer").first()).not.toHaveAttribute("data-loaded", "0", { timeout: 60_000 });
+/** The page's cell: a schematic of its own and a block in 3D (the fixture's cells have no schematic to open in Zhinü). */
+const PAGE = "e2e-e-page";
+const pageCell = async (c: Client) => {
+  if ((await c.call("cells.list", {})).some((d: { id: string }) => d.id === PAGE)) return;
+  await c.call("cell.create", { name: PAGE, project: "ecc83-pp", open: false });
+  await block(c, PAGE, PAGE, 4);
+};
 const start = async (page: Page, cell: string) => {
   await page.goto(`/?design=${cell}`);
   await expect(page.locator(".conn-live")).toBeVisible({ timeout: 60_000 });
@@ -37,52 +46,66 @@ test("the 3D window loads when first opened, shows the open cell and follows it;
   test.setTimeout(180_000);
   const niulang: string[] = [];
   page.on("request", (r) => { if (/\/apps\/niulang\/src\/|\/three(\.|\/|_)/.test(r.url())) niulang.push(r.url()); });
-  await start(page, "ecc83-enclosure");
-  await expect(page.locator(".app")).toHaveAttribute("data-design", "ecc83-enclosure");
+  const c = await ben();
+  await pageCell(c);
+  await c.call("cell.create", { name: "e2e-e-no-3d", project: "ecc83-pp", open: false });
+  await start(page, PAGE);
+  await expect(page.locator(".app")).toHaveAttribute("data-design", PAGE);
   // Nothing of Niulang's on the first screen.
   expect(niulang).toEqual([]);
 
   await open3d(page);
-  await loaded(page);
   expect(niulang.length).toBeGreaterThan(0);
-  await expect(win(page).getByTestId("cell-pill")).toContainText("ECC83 enclosure");
+  const pill = win(page).first().getByTestId("cell-pill");
+  await expect(pill).toContainText(PAGE);
   await expect(win(page).getByTestId("feature-pane")).toBeVisible();
   // Its own colours, not the page's.
   const accent = (sel: string) => page.locator(sel).first().evaluate((e) => getComputedStyle(e).getPropertyValue("--accent").trim());
   expect(await accent('[data-testid="viewer"]')).not.toBe(await accent(".app"));
 
-  // Another cell in the page: the window follows.
-  await pickDesign(page, "ecc83-in-enclosure");
-  await expect(win(page).getByTestId("cell-pill")).toContainText("ECC83 board in its enclosure", { timeout: 30_000 });
-  await loaded(page);
-  await expect(win(page).getByText("Couldn't open")).toHaveCount(0);
+  // Another cell in the schematic's title: the 3D follows. It has no 3D yet, and says so with a way to begin.
+  const schematic = page.locator('.win-bar[data-kind="schematic"]').first();
+  await schematic.locator(".win-now").click();
+  await schematic.getByRole("combobox").first().fill("e2e-e-no-3d");
+  await page.locator('[role="option"][data-value="e2e-e-no-3d"]').first().click();
+  await expect(page.locator(".app")).toHaveAttribute("data-design", "e2e-e-no-3d", { timeout: 30_000 });
+  await expect(pill).toContainText("e2e-e-no-3d", { timeout: 30_000 });
+  await expect(win(page).getByTestId("view-note")).toContainText("has no body yet");
+  await expect(win(page).getByRole("button", { name: "Pad a sketch…" })).toBeVisible();
+
+  // One picked in the 3D window's own title takes the page along.
+  await pickDesign(page, PAGE);
+  await expect(page.locator(".app")).toHaveAttribute("data-design", PAGE, { timeout: 30_000 });
+  await expect(pill).toContainText(PAGE, { timeout: 30_000 });
 
   // A second window, on its own cell, stays there while the page moves on, until told to follow.
   await open3d(page, { cell: "ecc83-enclosure" });
   await expect(win(page)).toHaveCount(2);
   const own = win(page).filter({ has: page.getByTestId("cell-follow") });
   await expect(own.getByTestId("cell-pill")).toContainText("ECC83 enclosure");
+  await expect(own.getByTestId("viewer")).not.toHaveAttribute("data-loaded", "0", { timeout: 60_000 });
   await own.getByTestId("cell-follow").click();
   await expect(win(page).getByTestId("cell-follow")).toHaveCount(0);
-  await expect(win(page).nth(0).getByTestId("cell-pill")).toContainText("ECC83 board in its enclosure");
-  await expect(win(page).nth(1).getByTestId("cell-pill")).toContainText("ECC83 board in its enclosure");
+  for (const n of [0, 1]) await expect(win(page).nth(n).getByTestId("cell-pill")).toContainText(PAGE);
 
   for (let n = 2; n; n--) {
     await page.locator(".dv-groupview", { has: win(page) }).last().getByRole("button", { name: "Close", exact: true }).click();
     await expect(win(page)).toHaveCount(n - 1);
   }
+  c.close();
 });
 
 test("a sketch is edited beside the 3D and undone with Ctrl+Z; only that part changes, and a form doesn't follow to another cell", async ({ page }) => {
   test.setTimeout(240_000);
   const c = await ben();
+  await pageCell(c);
   await block(c, "e2e-e-plate", "E2E plate", 5);
   await block(c, "e2e-e-other", "E2E other", 8);
   await c.call("niulang.sketch.edit", { sketch: "e2e-e-plate-hole", item: "e2e-e-plate", title: "Hole", ops: [{ op: "add", infer: false, element: { id: "h", type: "circle", center: [2, 2], radius: 1.5 } }] });
   const other = await features(c, "e2e-e-other");
   const elements = async () => ((await c.call("niulang.sketch.get", { sketch: "e2e-e-plate-hole" })).sketch.elements as unknown[]).length;
 
-  await start(page, "ecc83-enclosure");
+  await start(page, PAGE);
   await open3d(page, { cell: "e2e-e-plate" });
   await loaded(page);
   await page.locator(".nl-sk-item", { hasText: "Hole" }).click();
@@ -94,11 +117,16 @@ test("a sketch is edited beside the 3D and undone with Ctrl+Z; only that part ch
   const canvas = sk.locator(".nl-sketch-canvas");
   await canvas.focus();
   await page.keyboard.press("l");
-  const b = (await canvas.boundingBox())!;
-  await page.mouse.click(b.x + b.width * 0.3, b.y + b.height * 0.7);
-  await page.mouse.click(b.x + b.width * 0.7, b.y + b.height * 0.75);
+  // The window's size has settled: the place of a point (mm) is read from the canvas' view.
+  const scale = () => sk.locator("svg").evaluate((el) => el.dataset.scale);
+  await expect.poll(async () => { const a = await scale(); await page.waitForTimeout(300); return a === (await scale()); }, { timeout: 10_000 }).toBe(true);
+  for (const [x, y] of [[-6, -3], [-3, -6]] as const) {
+    const box = (await sk.locator("svg").boundingBox())!;
+    const v = await sk.locator("svg").evaluate((el) => ({ s: Number(el.dataset.scale), cx: Number(el.dataset.cx), cy: Number(el.dataset.cy) }));
+    await page.mouse.click(box.x + box.width / 2 + (x - v.cx) * v.s, box.y + box.height / 2 - (y - v.cy) * v.s);
+  }
   await page.keyboard.press("Escape");
-  await expect.poll(elements).toBeGreaterThan(1);
+  await expect.poll(elements, { timeout: 30_000 }).toBeGreaterThan(1);
   const drawn = await elements();
 
   // Another person's newer change elsewhere isn't what this window's undo takes.
@@ -115,27 +143,29 @@ test("a sketch is edited beside the 3D and undone with Ctrl+Z; only that part ch
   await front(page, "3D");
   await page.locator('.nl-embed [data-testid="viewer"]').first().click({ position: { x: 10, y: 10 } });
   await page.keyboard.press("m");
-  await expect(page.locator(".nl-embed .nl-tool-row").first()).toBeVisible();
-  await page.evaluate(() => void 0);
+  await expect(measuring(page)).toBeVisible();
   await win(page).first().getByTestId("cell-follow").click();
   await expect(page.getByText(/The 3D window left E2E plate/)).toBeVisible();
-  await expect(page.locator(".nl-embed .nl-tool-row")).toHaveCount(0);
+  await expect(page.getByRole("toolbar", { name: "Keys for Measure" })).toHaveCount(0);
   expect(await features(c, "e2e-e-plate")).toBe(plate);
   c.close();
 });
 
 test("keys go to the window in front, and nothing typed in a field is a key", async ({ page }) => {
   test.setTimeout(180_000);
-  await start(page, "ecc83-pp");
+  const c = await ben();
+  await pageCell(c);
+  c.close();
+  await start(page, PAGE);
   await open3d(page, { cell: "ecc83-enclosure" });
   await loaded(page);
-  const tool = page.locator(".nl-embed .nl-tool-row");
+  const tool = measuring(page);
   // In front: M measures in 3D, W starts no wire in the schematic behind it.
   await front(page, "3D");
   await page.keyboard.press("w");
   await expect(page.locator(".app")).not.toContainText("Click where the wire starts");
   await page.keyboard.press("m");
-  await expect(tool.first()).toBeVisible();
+  await expect(tool).toBeVisible();
   await page.keyboard.press("Escape");
   await expect(tool).toHaveCount(0);
   // Typed in the pane's filter: letters, not keys.
@@ -154,18 +184,19 @@ test("popped out it draws again, docked or closed it leaves nothing; with Niulan
   test.setTimeout(180_000);
   const c = await ben();
   try {
-    await start(page, "ecc83-enclosure");
-    await open3d(page);
+    await pageCell(c);
+    await start(page, PAGE);
+    await open3d(page, { cell: "ecc83-enclosure" });
     await loaded(page);
     const [out] = await Promise.all([context.waitForEvent("page"), page.locator(".dv-groupview", { has: win(page) }).getByRole("button", { name: "Pop out" }).click()]);
     await expect(out.getByTestId("view-window")).toBeVisible({ timeout: 30_000 });
     await expect(out.getByTestId("viewer")).not.toHaveAttribute("data-loaded", "0", { timeout: 60_000 });
     await expect(out.locator('[data-testid="viewer"] canvas').first()).toBeVisible();
     await out.keyboard.press("m");
-    await expect(out.locator(".nl-tool-row").first()).toBeVisible();
+    await expect(measuring(out)).toBeVisible();
     await out.close();
-    // Back in the page, or closed: either way at most one, and it still draws.
-    await open3d(page);
+    // Back in the page, or closed: either way one after asking again, and it draws.
+    await open3d(page, { cell: "ecc83-enclosure" });
     await expect(win(page)).toHaveCount(1);
     await loaded(page);
 

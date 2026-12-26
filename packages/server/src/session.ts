@@ -158,7 +158,7 @@ import { gitUserNameNow } from "./git-user.ts";
 import { cellViewDir, writeCellMeta, designDir, insideDir as isInsideDir, isKb, itemDir, listFiles, makeSourceFolder, nameTaken, ownDesignDir, ownDesignsOf, placeOf, readProjectDir, scanWorkspace, setLinked, sourceFolders, type WorkspaceDesign, writeProjectDir } from "./workspace.ts";
 import { kbAbout, kbPointsHere } from "./kb.ts";
 import { openZhinuKb, resolveDesignDir } from "@zhinu/kb-zhinu";
-import { type CellEntry, cellIdOfEntry, cellIdAt, cellIdNow, cellNames, cellNamesNow, cellOfOldLink, resolveCell, isInside, relKey, toKey, agentRulesText, cellIdFindings, testbenchFindings, modelNotReportedFindings, drawingsLeftBehindFindings, knowledgeKindFindings, cellIndex, formatCheck, jsonlFindings, listConflicts, listProjects, newItemPath, newLibraryItemPath, projectOfDir, recordWrite, resolveConflictInFile, writeNode } from "@zhinu/kb-host";
+import { type CellEntry, cellIdOfEntry, cellIdAt, cellIdNow, cellNames, cellNamesNow, cellOfOldLink, cellToWrite, resolveCell, isInside, relKey, toKey, agentRulesText, cellIdFindings, testbenchFindings, modelNotReportedFindings, drawingsLeftBehindFindings, knowledgeKindFindings, cellIndex, formatCheck, jsonlFindings, listConflicts, listProjects, newItemPath, newLibraryItemPath, projectOfDir, recordWrite, resolveConflictInFile, writeNode } from "@zhinu/kb-host";
 import { adviceFor, cellOfDesignDir, isKnowledgeFileName, knowledgeFileOf, readCellReadme, CHAT_LAYOUT_KB_VERSION, KB_CONFIG_PATH, KB_LOCAL_DIR, PROJECTS_DIR, resolve as kbResolve, shortNodeId, touches, RESERVED_LIBRARY_NAMES } from "@zhinu/kb";
 import { KICAD_STOCK_SYMBOL_LIBRARIES } from "./kicad-library-names.ts";
 import { exportDesign, footprintText, kicadFootprintLookup, kicadFootprintReader } from "./export.ts";
@@ -1769,7 +1769,7 @@ export class Session {
     od.design.id = to;
     this.opened.delete(from);
     this.opened.set(to, od);
-    if (od.boardCache?.designId === from) od.boardCache.designId = to;
+    od.boardCache = undefined; // its text says the old id, and the page takes a board only by the cell's id
     this.layoutEd.rename(from, to);
     renameDrc(from, to);
     renameFabFiles(from, to);
@@ -5314,8 +5314,8 @@ export class Session {
       this.flush();
       const d = this.design;
       const own = d ? designDir(ws, d.id) : undefined;
-      const dir = p.item ? ((c) => c && join(ws, c.dir))(resolveCell(ws, p.item)) : own ? itemDir(own) : undefined;
-      if (!dir) throw new Error(p.item ? `No cell "${p.item}" in this knowledge base` : "No design is open: say which cell to keep it with (item)");
+      const dir = p.item ? join(ws, cellToWrite(ws, p.item).dir) : own ? itemDir(own) : undefined;
+      if (!dir) throw new Error("No design is open: say which cell to keep it with (item)");
       return keepThis(ws, dir, p, c.actor);
     },
     "kb.whiteboard.list": (p, c) => this.kbInk["kb.whiteboard.list"](p, c.actor),

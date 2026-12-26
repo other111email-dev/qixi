@@ -68,10 +68,32 @@ export function kbInkStore(call: KbCall, events?: KbInkEvents): NiulangInkStore 
     for (const f of fns) f();
   };
   const keyOf = (id: string) => [...byKey].find(([, l]) => l.some((m) => m.id === id))?.[0];
-  const reread = async (key: string) => {
-    const { ink } = await call("kb.ink.get", { space: key });
-    if (ink.length) byKey.set(key, ink.map(markOf));
-    else byKey.delete(key);
+  /** The newest reading of each place asked for: an older answer that comes in after it is dropped, and waits for it. */
+  const newest = new Map<string, Promise<void>>();
+  const reread = (key: string): Promise<void> => {
+    const mine: Promise<void> = call("kb.ink.get", { space: key }).then(({ ink }) => {
+      const last = newest.get(key);
+      if (last && last !== mine) return last;
+      if (ink.length) byKey.set(key, ink.map(markOf));
+      else byKey.delete(key);
+      return undefined;
+    });
+    newest.set(key, mine);
+    return mine;
+  };
+  /**
+   * "Put it in 3D" and "Keep it flat" on their way: what each stroke is to be, by its id, from the click until this page
+   * has read it back. An Undo pressed in between asks `flat`, and would otherwise put the stroke back as it was before
+   * the click (Qixi Q0088).
+   */
+  const onItsWay = new Map<string, boolean>();
+  const settling = async (strokes: string[], flat: boolean, run: () => Promise<void>) => {
+    for (const id of strokes) onItsWay.set(id, flat);
+    try {
+      await run();
+    } finally {
+      for (const id of strokes) if (onItsWay.get(id) === flat) onItsWay.delete(id);
+    }
   };
   let n = 0;
   // Someone else's change (an agent sketching from the chat, another window): that place is read again.
@@ -117,33 +139,41 @@ export function kbInkStore(call: KbCall, events?: KbInkEvents): NiulangInkStore 
       if (!key || !m) return;
       const world = m.strokes.map((st) => ({ stroke: st.id, kind: "flat" as const, points: [], words: "" }));
       // Rewritten in place: still Ben's, drawn when it was (not restamped by whoever pressed the chip).
-      await call("kb.ink.put", { space: key, ink: { space: m.space as unknown as Record<string, unknown>, strokes: m.strokes, world }, replaces: id });
-      await reread(key);
-      changed();
+      await settling(m.strokes.map((st) => st.id), true, async () => {
+        await call("kb.ink.put", { space: key, ink: { space: m.space as unknown as Record<string, unknown>, strokes: m.strokes, world }, replaces: id });
+        await reread(key);
+        changed();
+      });
     },
     async putIn3d(ids) {
-      const keys = new Set<string>();
       let unread = 0;
-      try {
-        for (const id of ids) {
-          const key = keyOf(id);
-          const m = (key ? byKey.get(key)?.find((x) => x.id === id) : undefined) as ViewInkMark | undefined;
-          if (!key || !m) continue;
-          const flat = m.strokes.filter((st) => flatStroke(m, st.id));
-          const read = flat.length ? worldFor({ space: m.space, strokes: flat }) : undefined;
-          if (!read) {
-            unread += flat.length;
-            continue;
-          }
-          const world = m.strokes.flatMap((st) => read.find((w) => w.stroke === st.id) ?? m.world?.find((w) => w.stroke === st.id) ?? []);
-          // Rewritten in place, as Keep it flat: still who drew it, when.
-          await call("kb.ink.put", { space: key, ink: { space: m.space as unknown as Record<string, unknown>, strokes: m.strokes, world }, replaces: id });
-          keys.add(key);
+      const puts: { key: string; id: string; m: ViewInkMark; world: InkWorld[]; read: string[] }[] = [];
+      for (const id of ids) {
+        const key = keyOf(id);
+        const m = (key ? byKey.get(key)?.find((x) => x.id === id) : undefined) as ViewInkMark | undefined;
+        if (!key || !m) continue;
+        const flat = m.strokes.filter((st) => flatStroke(m, st.id));
+        const read = flat.length ? worldFor({ space: m.space, strokes: flat }) : undefined;
+        if (!read) {
+          unread += flat.length;
+          continue;
         }
-      } finally {
-        for (const k of keys) await reread(k);
-        if (keys.size) changed();
+        const world = m.strokes.flatMap((st) => read.find((w) => w.stroke === st.id) ?? m.world?.find((w) => w.stroke === st.id) ?? []);
+        puts.push({ key, id, m, world, read: read.filter((w) => w.kind !== "flat").map((w) => w.stroke) });
       }
+      await settling(puts.flatMap((x) => x.read), false, async () => {
+        const keys = new Set<string>();
+        try {
+          for (const { key, id, m, world } of puts) {
+            // Rewritten in place, as Keep it flat: still who drew it, when.
+            await call("kb.ink.put", { space: key, ink: { space: m.space as unknown as Record<string, unknown>, strokes: m.strokes, world }, replaces: id });
+            keys.add(key);
+          }
+        } finally {
+          for (const k of keys) await reread(k);
+          if (keys.size) changed();
+        }
+      });
       if (unread) throw new Error(`${unread === 1 ? "A stroke" : `${unread} strokes`} couldn't be read into the model, and stay${unread === 1 ? "s" : ""} flat`);
     },
     async through(list, on) {
@@ -178,7 +208,7 @@ export function kbInkStore(call: KbCall, events?: KbInkEvents): NiulangInkStore 
       for (const k of keys) await reread(k);
       if (keys.size) changed();
     },
-    flat: (m, stroke) => isView(m.space as InkSpace) && flatStroke(m, stroke),
+    flat: (m, stroke) => isView(m.space as InkSpace) && (onItsWay.get(stroke) ?? flatStroke(m, stroke)),
     describe(space, marks, target) {
       const s = space as InkSpace;
       return describeWithWorld(s, marks, target?.info?.(s) ?? { name: target?.name(s) ?? placeName(s) });

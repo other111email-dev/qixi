@@ -86,6 +86,18 @@ export function cellOfOldLink(kb: string, ref: string, index = cellIndex(kb)): (
   return c && { ...c, guess: true };
 }
 
+/**
+ * The cell a write names, or an error. A folder's name isn't enough to write by (Qixi Q0084): when a cell's folder has
+ * the name, the error says that cell's id, so whoever asked can say which one they mean.
+ */
+export function cellToWrite(kb: string, ref: string, index = cellIndex(kb)): CellEntry {
+  const c = resolveCell(kb, ref, index);
+  if (c) return c;
+  const folder = ref.replace(/\/+$/, "").split("/").pop();
+  const like = index.filter((e) => e.folder === folder).map((e) => `"${cellIdOfEntry(e, index)}" (${e.dir})`);
+  throw new Error(`No cell "${ref}" in this knowledge base${like.length ? `. By its folder's name it could be ${like.join(" or ")}: name it by its id` : ""}`);
+}
+
 /** Today's id of the cell `ref` means, or `ref` itself when it means none (a KiCad file not kept yet, a cell deleted since). Never a guess. */
 export function cellIdNow(kb: string, ref: string, index = cellIndex(kb)): string {
   const c = resolveCell(kb, ref, index);

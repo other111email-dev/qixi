@@ -44,6 +44,20 @@ async function enter(person: string, level: AccessLevel, d = device(person, leve
 }
 const why = (p: Promise<unknown>) => p.then(() => "", (e: Error) => e.message);
 
+/** A Claude Code that says "Hi." to everything and uses no tool (packages/mcp has the one that does more). */
+const FAKE_CLAUDE = `#!/usr/bin/env node
+import { createInterface } from "node:readline";
+const [first] = process.argv.slice(2), out = (o) => console.log(JSON.stringify(o));
+if (first === "auth") { out({ loggedIn: true, authMethod: "test" }); process.exit(0); }
+if (first === "--version") { console.log("0.0.0 (fake Claude Code)"); process.exit(0); }
+createInterface({ input: process.stdin }).on("line", (l) => {
+  if (JSON.parse(l).type !== "user") return;
+  out({ type: "system", subtype: "init", session_id: "s1" });
+  out({ type: "assistant", message: { content: [{ type: "text", text: "Hi." }] } });
+  out({ type: "result", subtype: "success", is_error: false, result: "Hi.", session_id: "s1" });
+}).on("close", () => process.exit(0));
+`;
+
 /** One question, answered to the end. */
 async function ask(c: SessionClient, text: string): Promise<{ text: string; error: string; results: string[]; events: ChatEvent[] }> {
   const events: ChatEvent[] = [];
@@ -523,8 +537,8 @@ describe("found in the review of daily use (batch 49)", () => {
 
   // The stand-in Claude Code is a #! script, which Windows can't start as a program.
   it.skipIf(process.platform === "win32")("the line under the box is about the AI picked now, and while one answers, about that one", async () => {
-    process.env.ZHINU_CLAUDE_BIN = join(REPO, "packages/mcp/test/fake-claude.mjs");
-    process.env.FAKE_CLAUDE_LOG = join(CFG, "claude-args.jsonl");
+    const bin = (process.env.ZHINU_CLAUDE_BIN = join(CFG, "fake-claude.mjs"));
+    writeFileSync(bin, FAKE_CLAUDE, { mode: 0o755 });
     const me = await enter("Ben", "owner"), state = () => me.call("chat.agent", {});
     try {
       await me.call("chat.configure", { config: { provider: "claude-code", model: "claude-opus-5-5" } });
@@ -561,7 +575,6 @@ describe("found in the review of daily use (batch 49)", () => {
       await me.call("ai.choose", { choice: "computer" });
       me.close();
       delete process.env.ZHINU_CLAUDE_BIN;
-      delete process.env.FAKE_CLAUDE_LOG;
     }
   }, 60_000);
 

@@ -5,12 +5,10 @@
  */
 import { type Actor, connectSession } from "@zhinu/core";
 import { expect, type Page, test } from "@playwright/test";
-import { addonsOn, offReason } from "./features.ts";
 
-test.skip(!addonsOn("companion", "niulang"), offReason("companion", "niulang"));
 test.use({ timezoneId: "America/Los_Angeles" });
 
-const RPC = `ws://localhost:${process.env["ZHINU_E2E_PORT"] ?? 5190}/rpc`;
+const RPC = `ws://localhost:${process.env.QIXI_E2E_PORT ?? "5208"}/rpc`;
 const ben: Actor = { kind: "human", id: "Ben" };
 const DESIGN = "fixture/rc_filter";
 const one = (page: Page, who: "zhinu" | "niulang") => page.locator(`.companion-her[data-character="${who}"]`);
