@@ -1,6 +1,6 @@
 /**
  * A cell from a KiCad file, in Niulang (batch 49 item 2), by hand from start to end: opened in Zhinü and never changed, Add a
- * view… › Assembly, Open in Niulang, Play, and its button held down with the mouse lights the LED. Then one with parts put
+ * view… › Assembly, Open in 3D, Play, and its button held down with the mouse lights the LED. Then one with parts put
  * together by hand: Build its schematic on a breadboard, in its row's menu. And the examples OLED and Pico button (item 3),
  * added from the menu: they play at once. And an older copy of an example, which says that Qixi has a newer one (item 4).
  *
@@ -50,7 +50,7 @@ type XY = { x: number; y: number };
 type W = { __niulangWired: { scene: { screenOf(ref: string, body?: string): XY | undefined; lights(): Record<string, number>; glasses(): Record<string, number> } } };
 const session = async (cell?: string) => (await connectSession(`${URL_.replace("http", "ws")}/rpc`, { kind: "human", id: "Ben" }, WebSocket as never, 10_000, undefined, cell ? { cell } : undefined)) as unknown as { call(m: string, p: unknown): Promise<any>; close(): void }; // eslint-disable-line @typescript-eslint/no-explicit-any
 
-test("opened from a KiCad file and never changed: its assembly from Zhinü, open in Niulang, its button held by hand", async ({ page, context }) => {
+test("opened from a KiCad file and never changed: its assembly from Zhinü, open in 3D, its button held by hand", async ({ page, context }) => {
   test.setTimeout(240_000);
   await page.goto(`${URL_}/?design=fixture/pico_button`);
   await page.locator('[data-files-tab="workspace"]').click({ timeout: 90_000 }); // the first page of a server just started
@@ -61,16 +61,17 @@ test("opened from a KiCad file and never changed: its assembly from Zhinü, open
   await expect(row).toBeVisible({ timeout: 20_000 });
   const c = await session("fixture/pico_button");
   await c.call("code.load", { program: "loaded", path: join(ROOT, "fixtures/firmware/pico/knob.uf2") });
-  const [n] = await Promise.all([context.waitForEvent("page"), page.getByRole("button", { name: "Open in 3D" }).click()]);
+  await page.getByRole("button", { name: "Open in 3D" }).click();
+  // In this page's 3D window (Qixi Q0089).
+  const n = page, view = page.getByTestId("view-window");
   await n.waitForFunction(() => "D1" in ((window as unknown as W).__niulangWired?.scene.lights() ?? {}), null, { timeout: 60_000 });
-  // It is in the Workspace there, under its name.
-  await showWorkspace(n);
-  await expect(cellRow(n, "pico_button")).toBeVisible();
+  await expect(view.getByTestId("cell-pill")).toContainText("pico_button");
+  expect(context.pages()).toHaveLength(1);
   const led = () => n.evaluate(() => (window as unknown as W).__niulangWired.scene.lights()["D1"] ?? 0);
-  await n.getByTestId("run-play").click();
+  await view.getByTestId("run-play").click();
   await expect.poll(async () => (await c.call("live.state", {})).state?.status, { timeout: 30_000 }).toBe("playing");
   expect(await led()).toBeLessThan(0.05);
-  const box = (await n.locator(".nl-canvas").first().boundingBox())!, cap = (await n.evaluate(() => (window as unknown as W).__niulangWired.scene.screenOf("SW1", "cap")))!;
+  const box = (await view.locator(".nl-canvas").first().boundingBox())!, cap = (await n.evaluate(() => (window as unknown as W).__niulangWired.scene.screenOf("SW1", "cap")))!;
   await n.mouse.move(box.x + cap.x, box.y + cap.y + 2);
   await n.mouse.down();
   await expect.poll(led, { timeout: 20_000 }).toBeGreaterThan(0.1);

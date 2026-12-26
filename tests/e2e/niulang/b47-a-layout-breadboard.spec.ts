@@ -181,7 +181,9 @@ test("Zhinü's layout window shows the breadboard, probes both ways with the sch
   const { id: run } = await c.call("live.start", { program: "knob-arm" });
   await expect(says).toContainText("Run playing", { timeout: 60_000 });
   await c.call("live.input", { ref: "RV1", input: { kind: "position", value: 0.95 }, run });
-  await expect.poll(async () => Math.abs((await c.call("live.state", {})).state!.parts["M1"]!.servo!.angle ?? 0), { timeout: 60_000 }).toBeGreaterThan(20);
+  // The run starts at the servo's 0°, below where the horn stands at rest (the middle of its range), and passes that angle
+  // on its way up: paused there, the horn looks as if it never turned. So it is paused only once well past it.
+  await expect.poll(async () => (await c.call("live.state", {})).state!.parts["M1"]!.servo!.angle ?? 0, { timeout: 60_000 }).toBeGreaterThan(hornsAtRest["M1"]! + 20);
   await c.call("live.do", { do: "pause" });
   await expect(says).toContainText("Run paused");
   // The arm is where the run has it, and what isn't on the servo stays.
@@ -233,9 +235,12 @@ test("Zhinü's layout window shows the breadboard, probes both ways with the sch
   await differs.getByRole("button", { name: "Show the new one" }).click();
   await expect(differs).toHaveCount(0);
   await expect.poll(async () => { const now = await spot("screenOf", "A1"); return Math.hypot(now.x - boardAt.x, now.y - boardAt.y); }).toBeGreaterThan(3);
-  const [niulang] = await Promise.all([page.waitForEvent("popup"), page.getByRole("button", { name: "Open in 3D" }).click()]);
-  await niulang.waitForURL(/\/niulang\/\?item=knob-arm$/, { waitUntil: "commit" });
-  await niulang.close(); // the page itself is b47-a-breadboard.spec.ts's; both at once need more than 4 GB
+  // In this page's own 3D window (Qixi Q0089), closed again: the breadboard there is b47-a-breadboard.spec.ts's.
+  await page.getByRole("button", { name: "Open in 3D" }).click();
+  const view = page.getByTestId("view-window");
+  await expect(view.getByTestId("cell-pill")).toContainText(/knob.arm/i, { timeout: 60_000 });
+  await page.locator(".dv-groupview", { has: view }).getByRole("button", { name: "Close", exact: true }).click();
+  await expect(view).toHaveCount(0);
 
   // ---------- The choice ----------
   const choice = page.getByRole("group", { name: "PCB or assembly" });

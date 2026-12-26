@@ -203,6 +203,10 @@ export function niulangHandlers(workspace: string, features: Pick<ReadonlySet<st
   /** The two reads the view context needs, through `run` (so in the worker too). */
   const reader = (a: Actor) => ({ "items.list": (p: object) => run(a, undefined, "items.list", p), "assembly.get": (p: object) => run(a, undefined, "assembly.get", p) }) as unknown as Pick<Handlers, "items.list" | "assembly.get">;
   const out: Record<string, HostAddonHandler> = {};
+  // Reading a cell takes its time, so an earlier answer can be ready after a later one (a quick switch from an assembly
+  // to a part, or a window closed right after it opened): only what was said last is kept, per person and per window.
+  let said = 0;
+  const lastSaid = new Map<unknown, number>();
   // The app says what is open (D0027); kept per person, for their chat agent's context.
   out["niulang.view.set"] = (async (params: NiulangView | undefined, ctx) => {
     if (ctx.actor.kind !== "human") throw new Error("niulang.view.set is for Niulang's app: it says what the person has open");
@@ -216,12 +220,16 @@ export function niulangHandlers(workspace: string, features: Pick<ReadonlySet<st
       const item = params.item;
       setTimeout(() => void h.warmItem?.(item).catch(() => undefined), 0).unref?.();
     }
+    const n = ++said, who = `person:${ctx.actor.id}`;
+    lastSaid.set(who, n).set(ctx.connection, n);
     const context = await viewContext(reader(ctx.actor), params ?? {});
-    if (context) views.set(ctx.actor.id, context);
+    if (lastSaid.get(who) !== n) { /* said again since */ }
+    else if (context) views.set(ctx.actor.id, context);
     else views.delete(ctx.actor.id);
     const what = context ? await viewWhat(reader(ctx.actor), params ?? {}) : undefined;
     // The item's folder too: the window's chat is kept with it (Zhinü D0316, Niulang D0058).
     const row = context && params?.item ? (await reader(ctx.actor)["items.list"]({})).find((r) => r.id === params.item) : undefined;
+    if (lastSaid.get(ctx.connection) !== n) return context ? { context } : {};
     if (context && what) windows.set(ctx.connection, { person: ctx.actor.id, context, what, ...(row && !params?.beside ? { item: { id: row.id, title: row.title, dir: row.dir } } : {}), ...(row && params?.beside ? { shows: row.id } : {}) });
     else windows.delete(ctx.connection);
     return context ? { context } : {};

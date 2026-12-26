@@ -112,7 +112,9 @@ test("a new person starts with their own things, and A finds the generic parts w
   // The one that is there is hers too: no second one is offered.
   await expect(ann.locator('[data-value="__example__blink"]')).toHaveCount(0);
   await shot(ann, "ann-finds-the-example");
+  // Picked in the Workspace's search it only joins her Workspace (D0500); her click on its row opens it.
   await ann.locator('[data-value="blink"]').click();
+  await ann.getByRole("tree", { name: "Workspace" }).getByRole("treeitem", { name: /^Blink(,|$)/ }).first().click();
   await on(ann, "blink");
 
   // On Mei's cell, a new one: not in Mei's project, and it opens.

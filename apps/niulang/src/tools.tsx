@@ -75,7 +75,12 @@ interface ToolState {
 }
 
 /** Who takes the edges clicked in the view: a sketch's "Pick edges in 3D" (D0125). */
-export interface EdgeFor { sketch: string; take(pick: EdgePick, words: string): void }
+export interface EdgeFor { /** The part the sketch is in: only its own edges are taken (a page may show several, Qixi Q0089). */ item: string; sketch: string; take(pick: EdgePick, words: string): void }
+/** Is it this sketch of this part that waits? Two parts may each have a "sketch-1". */
+export const edgeForIs = (f: Pick<EdgeFor, "item" | "sketch"> | undefined, item: string, sketch: string): boolean => f?.item === item && f.sketch === sketch;
+/** Why an edge clicked in a window that shows `shown` isn't taken; undefined: it is the sketch's own part. */
+export const notItsPart = (f: Pick<EdgeFor, "item">, shown: { kind?: string; id?: string } | undefined): string | undefined =>
+  shown?.kind === "item" && shown.id === f.item ? undefined : `The sketch is in ${f.item}: click an edge in the 3D window that shows that part; Esc stops picking`;
 
 let st: ToolState = { mine: [], kept: [], picks: [], amount: "1", axis: "x" };
 const subs = new Set<() => void>();
@@ -104,8 +109,8 @@ export function startTool(t: Tool | undefined) {
 }
 
 /** A sketch picks body edges in the view (D0125); undefined stops (only that sketch's own picking, when named). */
-export function pickEdgesFor(x: EdgeFor | undefined, sketch?: string) {
-  if (!x && sketch && st.edgeFor?.sketch !== sketch) return;
+export function pickEdgesFor(x: EdgeFor | undefined, own?: { item: string; sketch: string }) {
+  if (!x && own && !edgeForIs(st.edgeFor, own.item, own.sketch)) return;
   set({ edgeFor: x, ...(x ? { tool: undefined, first: undefined, picks: [] } : {}) });
 }
 
@@ -298,6 +303,8 @@ function edgeClick(s: ReturnType<typeof useNiulang>, hit: Hit | undefined) {
 function sketchEdgeClick(s: ReturnType<typeof useNiulang>, hit: Hit | undefined) {
   const f = st.edgeFor;
   if (!f || !hit) return;
+  const other = notItsPart(f, s.model);
+  if (other) return s.setError(other);
   if (hit.kind !== "edge") return s.setError("Click an edge of the part (it lights up under the pointer), not a face; Esc stops picking");
   const [a, b] = hit.refs;
   if (!a || !b) return s.setError("This edge's faces have no names yet, so the sketch couldn't follow it; pick another edge");

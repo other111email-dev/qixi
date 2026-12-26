@@ -319,17 +319,17 @@ it("a table row, a move and a kept thing aren't written by a folder's name", asy
 });
 
 it("another cell put into the open cell's folder in one go is not written over", async () => {
-  const c = await made("shin", "p"), said: (string | undefined)[] = [];
-  await c.call("cell.create", { name: "thigh", project: "p" } as never); // the only one open now
+  const c = await made("strut", "p"), said: (string | undefined)[] = [];
+  await c.call("cell.create", { name: "brace", project: "p" } as never); // the only one open now
   await label(c, "OTHER");
-  await until(() => has("projects/p/thigh", "OTHER"));
+  await until(() => has("projects/p/brace", "OTHER"));
   c.on("saveProblem", (e) => said.push(e.text));
-  const other = text("projects/p/shin");
-  rmSync(at("projects/p/thigh"), { recursive: true });
-  renameSync(at("projects/p/shin"), at("projects/p/thigh"));
-  await label(c, "THIGH_EDIT");
-  await until(() => apart("projects/p/thigh").some((t) => t.includes("THIGH_EDIT")));
-  expect(text("projects/p/thigh")).toBe(other);
+  const other = text("projects/p/strut");
+  rmSync(at("projects/p/brace"), { recursive: true });
+  renameSync(at("projects/p/strut"), at("projects/p/brace"));
+  await label(c, "BRACE_EDIT");
+  await until(() => apart("projects/p/brace").some((t) => t.includes("BRACE_EDIT")));
+  expect(text("projects/p/brace")).toBe(other);
   await expect.poll(() => said.at(-1)).toMatch(/Your changes are kept in _kb\/local\/unsaved/);
 });
 

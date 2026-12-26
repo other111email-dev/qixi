@@ -17,7 +17,7 @@ import { partBlocked } from "./sketch-part.tsx";
 import { useNiulang } from "./state.tsx";
 import { askBeforeClose, type CommandDef, currentSituation, openHotkeyIndex, registerCommands, setSituation } from "@qixi/workbench";
 import { BESIDE_VIEW_EVENT } from "./sketch-open.tsx";
-import { pickEdgesFor, toolState, useTools } from "./tools.tsx";
+import { edgeForIs, pickEdgesFor, toolState, useTools } from "./tools.tsx";
 
 type Tool = "select" | "line" | "box" | "circle" | "arc" | "point" | "dimension" | "ellipse" | "text" | "slot" | "polygon" | "trim" | "extend" | "fillet" | "chamfer";
 // Batch 20 item B (Niulang D0161): E ellipse, W words (text), T trim, X extend, R round (fillet), H chamfer; with a
@@ -373,7 +373,7 @@ export function SketchPanel({ sketch: id, item, support, title, onTitle, onClose
     if ((e.ctrlKey || e.metaKey) && e.key === "Enter") { e.preventDefault(); if (proposed.length) void edit([{ op: "accept", constraints: proposed.map((c) => c.id) }]); return; }
     if ((e.ctrlKey || e.metaKey) && e.key === "Backspace") { e.preventDefault(); if (proposed.length) void edit([{ op: "remove", ids: proposed.map((c) => c.id) }]); return; }
     if (e.ctrlKey || e.metaKey || e.altKey) return;
-    if (e.key === "Escape") { e.preventDefault(); if (toolState().edgeFor?.sketch === id) pickEdgesFor(undefined, id); else if (ask) setAsk(undefined); else if (clicks.length) setClicks([]); else if (tool !== "select") setTool("select"); else if (sel.length) setSel([]); else onClose(); return; }
+    if (e.key === "Escape") { e.preventDefault(); if (edgeForIs(toolState().edgeFor, item, id)) pickEdgesFor(undefined, { item, sketch: id }); else if (ask) setAsk(undefined); else if (clicks.length) setClicks([]); else if (tool !== "select") setTool("select"); else if (sel.length) setSel([]); else onClose(); return; }
     if (e.key === "Enter") { e.preventDefault(); if (tool !== "select" || clicks.length) { setClicks([]); setTool("select"); } else onClose(); return; }
     // `?`: the hotkey index, the sketcher's tools and constraints first (the canvas keeps plain keys, data-own-keys).
     if (e.key === "?") { e.preventDefault(); openHotkeyIndex(); return; }
@@ -593,7 +593,7 @@ export function SketchPanel({ sketch: id, item, support, title, onTitle, onClose
               <button key={k} type="button" className="chip" data-tool={w.toLowerCase()} onClick={() => selectionTool(k, sel.filter((x) => sk?.elements.some((el) => el.id === x)))}>{w} <kbd>{k.toUpperCase()}</kbd></button>
             ))}
             {s.model?.kind === "item" && s.model.id === item && s.slot.index >= 0 && (
-              <button type="button" className={`chip${t3.edgeFor?.sketch === id ? " on" : ""}`} data-tool="edge" onClick={() => sideRef.current?.()} title="Click edges of the part in the 3D view: each is projected into this sketch (a circle at an angle as an ellipse) and follows the body">Edge from 3D <kbd>G</kbd></button>
+              <button type="button" className={`chip${edgeForIs(t3.edgeFor, item, id) ? " on" : ""}`} data-tool="edge" onClick={() => sideRef.current?.()} title="Click edges of the part in the 3D view: each is projected into this sketch (a circle at an angle as an ellipse) and follows the body">Edge from 3D <kbd>G</kbd></button>
             )}
             <button type="button" className="chip" onClick={() => openHotkeyIndex()} title="Every key and constraint, by its words: the selection gets the one you pick">Constrain… <kbd>?</kbd></button>
             <button type="button" className="chip" onClick={onClose}>Finish <kbd>Enter</kbd></button>
@@ -774,17 +774,17 @@ function ExternalSection({ sk, item, sketchId, lit, onUse, onRemove, onSelect, p
   // edges in its 3D view: it stays on, each click adds one, Esc ends (FITTED: FreeCAD's behaviour as used, its source,
   // Sketcher's `CmdSketcherExternal`, not read in this session). Only when this sketch's part is open in the view.
   const t = useTools();
-  const picking = t.edgeFor?.sketch === sketchId;
+  const picking = edgeForIs(t.edgeFor, item, sketchId);
   const partOpen = s.model?.kind === "item" && s.model.id === item && s.slot.index >= 0;
   const [took, setTook] = useState<string>();
   const use = useRef(onUse);
   use.current = onUse;
-  useEffect(() => () => pickEdgesFor(undefined, sketchId), [sketchId]);
-  useEffect(() => { if (!partOpen) pickEdgesFor(undefined, sketchId); }, [partOpen, sketchId]);
+  useEffect(() => () => pickEdgesFor(undefined, { item, sketch: sketchId }), [item, sketchId]);
+  useEffect(() => { if (!partOpen) pickEdgesFor(undefined, { item, sketch: sketchId }); }, [partOpen, item, sketchId]);
   const togglePick = () => {
     setTook(undefined);
     if (!picking) window.dispatchEvent(new CustomEvent(BESIDE_VIEW_EVENT, { detail: `sketch:${sketchId}` }));
-    pickEdgesFor(picking ? undefined : { sketch: sketchId, take: (edge, words) => { setTook(words); use.current({ kind: "edge", edge }); } }, sketchId);
+    pickEdgesFor(picking ? undefined : { item, sketch: sketchId, take: (edge, words) => { setTook(words); use.current({ kind: "edge", edge }); } }, { item, sketch: sketchId });
   };
   // G in the sketch toggles the same picking (Niulang D0161: the key strip's "Edge from 3D").
   if (pickRef) pickRef.current = partOpen ? togglePick : undefined;
