@@ -49,6 +49,8 @@ if (SHIPS) {
   const p = await s.call("code.build", { program: PROGRAM });
   if (p.buildState !== "current") throw new Error(`Not built: ${JSON.stringify(p.code.build?.problems)}`);
   cpSync(join(dir, "build"), join(here, "built"), { recursive: true });
+  // The compiler ends a .hex's lines with CRLF; git checks text out with LF (.gitattributes), and the hash below is of that.
+  for (const f of readdirSync(join(here, "built")).filter((x) => x.endsWith(".hex"))) writeFileSync(join(here, "built", f), readFileSync(join(here, "built", f), "utf8").replace(/\r\n/g, "\n"));
   // The build leaves this computer's folders out of the debug information (build.ts): said here if that ever changes.
   for (const f of readdirSync(join(here, "built"))) if (readFileSync(join(here, "built", f), "latin1").includes(homedir())) throw new Error(`${f} names this computer's home folder: don't commit it`);
   console.log(p.pins.map((x) => `${x.pin} ${x.use} ${x.verdict}${x.why ? ` (${x.why})` : ""}`).join("\n"));

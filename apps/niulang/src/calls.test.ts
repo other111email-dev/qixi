@@ -52,6 +52,16 @@ describe("every read once (batch 41 v1)", () => {
     expect(f.sent.map((s) => s.method)).toEqual(["niulang.items.list", "people.list", "libraries.shared"]);
   });
 
+  it("keeps the answers when the page asks whether an example is an older copy, and asks that itself each time (batch 49)", async () => {
+    const f = fake();
+    const w = wrapCalls(f.client);
+    await w.client.call("niulang.measurements.get", { item: "x" });
+    await w.client.call("examples.newer", { cell: "x" });
+    await w.client.call("niulang.measurements.get", { item: "x" });
+    await w.client.call("examples.newer", { cell: "x" });
+    expect(f.sent.map((s) => s.method)).toEqual(["niulang.measurements.get", "examples.newer", "examples.newer"]);
+  });
+
   it("shares the add-on list only while it is on its way, and not across a change (batch 46)", async () => {
     const f = fake();
     const w = wrapCalls(f.client);
