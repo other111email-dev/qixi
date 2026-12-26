@@ -467,11 +467,11 @@ export function buildRunDeck(
   if (step && own) throw new Error(".step works only in a simulation without its own .control script (write the loop in the script instead)");
   // Save all (D0123): every node (sub-circuits' insides too) and every device current; ngspice < 39 has no .probe alli, so the two-terminal devices' currents are named.
   if (opts.saveAll) out.push(opts.probeCurrents ? ".save all" : `.save all ${opts.saveAll.devices.filter((d) => /^[rcld]/i.test(d)).map((d) => `@${d.toLowerCase()}[i]`).join(" ")}`.trimEnd());
-  if (opts.firmware && !opts.saveAll && !own && !/^\s*\.(save|probe)\b/im.test(simText)) {
+  if (opts.firmware && !opts.saveAll && !own && !/^[^\S\r\n\u2028\u2029]*\.(save|probe)\b/im.test(simText)) {
     const names = [...new Set([...opts.firmware.save, ...deckNodes(simText)])];
     for (let i = 0; i < names.length; i += 20) out.push(`.save ${names.slice(i, i + 20).join(" ")}`);
   }
-  if (opts.probeCurrents && !/^\s*\.probe\b/im.test(simText)) out.push(".probe alli");
+  if (opts.probeCurrents && !/^[^\S\r\n\u2028\u2029]*\.probe\b/im.test(simText)) out.push(".probe alli");
 
   const cmdOf = (line: string) => {
     const t = analysisWords(line).split(/\s+/);

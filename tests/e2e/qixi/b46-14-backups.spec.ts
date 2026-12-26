@@ -131,10 +131,11 @@ test("an owner makes a backup in Settings and downloads it, whole or designs onl
   expect(list(join(tmp, "designs.tar.gz"))).not.toMatch(/^config/m);
 
   // An editor's Settings has no Backups.
-  await owner.getByRole("tab", { name: "People and devices" }).click();
-  await owner.getByLabel("Name of the person").fill("Mei");
+  await owner.getByRole("tab", { name: "Server", exact: true }).click();
+  await owner.getByRole("button", { name: "Invite someone…" }).click();
+  await owner.getByLabel("Their name").fill("Mei");
   await owner.getByRole("button", { name: "Make a link" }).click();
-  const mei = await signedIn(browser, await owner.getByLabel("Sign-in link").inputValue());
+  const mei = await signedIn(browser, await owner.getByLabel("Their link").inputValue());
   await mei.getByRole("button", { name: "Settings", exact: true }).click();
   await expect(mei.getByRole("tab", { name: "People and devices" })).toBeVisible();
   await expect(mei.getByRole("tab", { name: "Backups" })).toHaveCount(0);
@@ -157,9 +158,22 @@ test("the downloaded file sets up a new machine", async ({ browser }) => {
   expect(link, `the invitation said: ${invited.stdout}${invited.stderr}`).toBeTruthy();
   const page = await signedIn(browser, link!);
   await page.getByRole("button", { name: "Settings", exact: true }).click();
-  await page.getByRole("tab", { name: "People and devices" }).click();
+  await page.getByRole("tab", { name: "Server", exact: true }).click();
   // The device of the old machine is on the list too: whoever has it could sign in at this address.
-  await expect(page.getByRole("list", { name: "People" }).getByRole("button", { name: /^Sign out/ })).toHaveCount(2);
+  // Counted over everyone: a person's row shows their devices, one row open at a time.
+  const rows = page.getByRole("list", { name: "People" }).getByRole("button", { name: /^What .* can use$/ });
+  await expect(rows.first()).toBeVisible();
+  let devices = 0;
+  for (const row of await rows.all()) {
+    await row.click();
+    const list = page.getByRole("list", { name: /^Where .* is signed in$/ });
+    await expect(list).toHaveCount(1);
+    // Each can be signed out: its own button, except on the device this is.
+    await expect(list.getByRole("listitem").filter({ hasNotText: "(this one)" }).filter({ hasNot: page.getByRole("button", { name: /^Sign out/ }) }).filter({ hasText: "last seen" })).toHaveCount(0);
+    devices += await list.getByRole("listitem").filter({ hasText: "last seen" }).count();
+    await row.click();
+  }
+  expect(devices).toBe(2);
   await both(page, "2-new-machine");
   rmSync(file);
 });

@@ -77,6 +77,8 @@ export interface AlwaysRule {
   scope: string;
   by: string;
   at: string;
+  /** Which person of that name, for somebody invited later (the access list's id). */
+  person?: string;
 }
 
 /** `<config>/claude-code-always.json` (schemaVersion 1): the knowledge base's real path → its rules. */
@@ -97,7 +99,7 @@ export function parseAlwaysFile(text: string | undefined): AlwaysFile {
     const kbs: Record<string, AlwaysRule[]> = {};
     for (const [k, list] of Object.entries(j.kbs)) {
       if (!Array.isArray(list)) continue;
-      kbs[k] = list.filter((r): r is AlwaysRule => !!r && typeof r.folder === "string" && typeof r.scope === "string" && typeof r.by === "string" && !!r.by).map((r) => ({ folder: normFolder(r.folder), scope: r.scope, by: r.by, at: String(r.at ?? "") }));
+      kbs[k] = list.filter((r): r is AlwaysRule => !!r && typeof r.folder === "string" && typeof r.scope === "string" && typeof r.by === "string" && !!r.by).map((r) => ({ folder: normFolder(r.folder), scope: r.scope, by: r.by, at: String(r.at ?? ""), ...(typeof r.person === "string" ? { person: r.person } : {}) }));
     }
     return { schemaVersion: 1, kbs };
   } catch {

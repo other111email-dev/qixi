@@ -5,38 +5,61 @@
  *
  *  - An invite is for a named person, works once and ends after INVITE_HOURS.
  *  - A device is a browser that opened one; its cookie ends after DEVICE_DAYS, or when the device is removed.
- *  - A person has one access level (owner, editor, viewer) on every device of theirs; it is read at every call.
+ *  - A person has one access level (owner, editor, viewer) on every device of theirs; it is read at every call. They stay
+ *    on the list, with what an owner opened to them, until an owner removes them: signed out isn't removed.
  *
  * The file is read again when it changed (`zhinu people …` writes it too), and written whole under a lock, so a used
  * link can't come back. This is not a cache; its size is bounded all the same: ended links and devices are dropped at
- * every write, and MAX_INVITES / MAX_DEVICES refuse more.
+ * every write, and MAX_PEOPLE / MAX_INVITES / MAX_DEVICES refuse more.
  */
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { closeSync, mkdirSync, openSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
-import type { AccessDevice, AccessInvite, AccessLevel, AccessPerson } from "@zhinu/core";
+import { type AccessDevice, type AccessInvite, type AccessLevel, type AccessPerson, PERMISSION } from "@zhinu/core";
 import { z } from "zod";
 
 export const ACCESS_SCHEMA_VERSION = 1;
 /** Choices, not measurements (Q0058): a link is for now, a device is asked again a few times a year. */
 export const INVITE_HOURS = 24;
 export const DEVICE_DAYS = 90;
+export const MAX_PEOPLE = 200;
 export const MAX_INVITES = 50;
 export const MAX_DEVICES = 200;
+/** Programs of one person: nobody fills the list of devices for the others. */
+export const MAX_PROGRAMS = 10;
 /** The link the installed app opens its own window with: used at once. */
 const APP_LINK_MS = 2 * 60_000;
-/** `lastSeen` is for the list of devices: written at most this often per device. */
-const SEEN_EVERY_MS = 24 * 3600_000;
+/** `lastSeen` is for the list of devices, which says the day: written once a day per device. */
+const sameDay = (a: number, b: number) => new Date(a).toDateString() === new Date(b).toDateString();
 
 const Level = z.enum(["owner", "editor", "viewer"]);
 const File = z.object({
   schemaVersion: z.literal(ACCESS_SCHEMA_VERSION),
-  people: z.array(z.object({ name: z.string(), level: Level })),
+  /** `id`: which Mei. One who is removed and invited again is another, and gets nothing of the first one's. Files from before have none until the next write. */
+  people: z.array(z.object({ name: z.string(), level: Level, id: z.string().optional(), /** Here before ids came (or this computer's own person): what is kept under the name without an id is theirs. Nobody invited later. */ before: z.boolean().optional(), /** Whoever runs the machine said that the chats under this name are theirs, whatever id they carry. */ all: z.boolean().optional() })),
+  /** There has been an owner: a first one later isn't who set this Qixi up. */
+  begun: z.boolean().optional(),
   invites: z.array(z.object({ id: z.string(), hash: z.string(), person: z.string(), by: z.string(), at: z.string(), expires: z.string(), phone: z.boolean().optional() })),
-  devices: z.array(z.object({ id: z.string(), hash: z.string(), person: z.string(), label: z.string(), at: z.string(), expires: z.string(), lastSeen: z.string() })),
+  devices: z.array(z.object({ id: z.string(), hash: z.string(), person: z.string(), label: z.string(), at: z.string(), expires: z.string(), lastSeen: z.string(), program: z.boolean().optional() })),
 });
 type File = z.infer<typeof File>;
+
+/**
+ * `<config>/access-ids.json`: which id each person has, with their devices and unused links, so an older Qixi (`back`),
+ * which knows no ids and drops them from access.json, doesn't make strangers of everybody. An id goes back to a name
+ * only where one of the same devices or links is still there: nobody invited or signed in anew has one of those.
+ */
+const Ids = z.object({
+  schemaVersion: z.literal(1),
+  people: z.array(z.object({ id: z.string(), name: z.string(), before: z.boolean().optional(), all: z.boolean().optional(), has: z.array(z.string()) })),
+  /** Whom an owner removed: the only thing that says that something kept under a name is another person's for sure. */
+  gone: z.array(z.object({ id: z.string(), name: z.string(), before: z.boolean().optional() })).default([]),
+  /** The file was missing or damaged once, or grew too long: somebody may have been removed who isn't in `gone`. */
+  lost: z.boolean().optional(),
+});
+const MAX_GONE = 1000;
+type Ids = z.infer<typeof Ids>;
 
 const hash = (secret: string) => createHash("sha256").update(secret).digest("hex");
 const secret = () => randomBytes(32).toString("base64url");
@@ -51,7 +74,7 @@ export function personName(raw: unknown): string {
   const name = typeof raw === "string" ? raw.normalize("NFKC").trim().replace(/\s+/g, " ") : "";
   if (!name) throw new Error("Say who the link is for: their name");
   // No control or invisible characters (two names that look the same), and no name JavaScript objects have already.
-  if (name.length > 60 || !/^[\p{L}\p{M}\p{N}\p{P}\p{S} ]+$/u.test(name) || !/[\p{L}\p{N}]/u.test(name) || name in {}) throw new Error("A name is letters, digits and signs, at most 60 characters");
+  if (name.length > 60 || !/^[\p{L}\p{M}\p{N}\p{P}\p{S} ]+$/u.test(name) || !/[\p{L}\p{N}]/u.test(name) || name in {} || fold(name) in {}) throw new Error("A name is letters, digits and signs, at most 60 characters");
   return name;
 }
 
@@ -67,7 +90,31 @@ export interface SignedIn {
   device: string;
   person: string;
   level: AccessLevel;
+  /** A program's key, not a browser's cookie: neither is taken for the other. */
+  program?: boolean;
 }
+
+/** Who something is kept for: the name, and which person of that name. No `id`: this computer's own person, by name. */
+export interface Named {
+  name: string;
+  id?: string;
+  before?: boolean;
+  /** `people take-over`: all chats under the name are theirs. */
+  all?: boolean;
+  /** An owner: what carries an id nobody here knows (another machine's, a list that was lost) is theirs too; not what a removed person left. */
+  owner?: { removed(id: string | undefined): boolean };
+}
+/** Whether what `by` made, with the id it was kept with (none: from before ids), is this person's. */
+export function isOf(x: { by: string; person?: string | undefined }, who: Named): boolean {
+  if (!samePerson(x.by, who.name)) return false;
+  if (who.id === undefined || who.all || (x.person === undefined ? who.before : x.person === who.id)) return true;
+  return !!who.owner && !who.owner.removed(x.person);
+}
+/**
+ * For what gives a right (an "always allow", a yes to send something out): kept with this, and used only where it is
+ * the same. None: this computer's own person, or here before ids. What doesn't fit is left where it is, unused.
+ */
+export const rightsOf = (who: Named): string | undefined => (who.before ? undefined : who.id);
 
 export class AccessStore {
   private readonly dir: string;
@@ -85,6 +132,28 @@ export class AccessStore {
     this.dir = configDir;
     this.file = join(configDir, "access.json");
     this.now = now;
+  }
+
+  /** Undefined: there have been no ids yet. A file that can't be read gives nobody theirs back. */
+  private ids(): Ids | undefined {
+    let text: string;
+    try {
+      text = readFileSync(join(this.dir, "access-ids.json"), "utf8");
+    } catch (e) {
+      if ((e as NodeJS.ErrnoException).code === "ENOENT") return undefined;
+      text = "";
+    }
+    try {
+      return Ids.parse(JSON.parse(text));
+    } catch {
+      return { schemaVersion: 1, people: [], gone: [], lost: true };
+    }
+  }
+  private replace(file: string, data: unknown): void {
+    const tmp = `${file}.${process.pid}.tmp`;
+    rmSync(tmp, { force: true });
+    writeFileSync(tmp, `${JSON.stringify(data, null, 2)}\n`, { mode: 0o600, flag: "wx" });
+    renameSync(tmp, file);
   }
 
   /** The file as it is now. One that can't be read lets nobody in (never "no file, so nobody is refused"). */
@@ -128,16 +197,28 @@ export class AccessStore {
       }
     }
     try {
-      const f = structuredClone(this.read());
+      const f = structuredClone(this.read()), ids = this.ids();
+      const hasOf = (name: string) => [...f.devices, ...f.invites].filter((x) => same(x.person, name)).map((x) => x.id);
+      // No file though there were ids: what it said about removals is gone too.
+      const lost = ids ? ids.lost : f.begun || f.people.some((p) => p.id) || undefined;
+      // Before the change: a device that is signed out by it still says who they are.
+      for (const p of f.people) {
+        if (p.id) continue;
+        const has = hasOf(p.name), was = ids?.people.find((x) => same(x.name, p.name) && x.has.some((h) => has.includes(h)));
+        // Without an id and no ids ever: from before there were any. Later than that it may be somebody new.
+        const before = ids || f.begun ? was?.before : true;
+        Object.assign(p, { id: was?.id ?? randomUUID(), ...(before ? { before } : {}), ...(was?.all ? { all: true } : {}) });
+      }
+      if (ids?.people.length || ids?.gone.length) f.begun = true;
+      const were = f.people;
       const out = change(f);
+      const left = were.filter((p) => !f.people.some((x) => x.id === p.id)).map((p) => ({ id: p.id!, name: p.name, ...(p.before ? { before: true } : {}) }));
       f.invites = f.invites.filter(this.alive);
       f.devices = f.devices.filter(this.alive);
-      // A person with nothing left has no level to keep: inviting them again says it again.
-      f.people = f.people.filter((p) => f.invites.some((i) => same(i.person, p.name)) || f.devices.some((d) => same(d.person, p.name)));
-      const tmp = `${this.file}.${process.pid}.tmp`;
-      rmSync(tmp, { force: true });
-      writeFileSync(tmp, `${JSON.stringify(f, null, 2)}\n`, { mode: 0o600, flag: "wx" });
-      renameSync(tmp, this.file);
+      if (f.people.some((p) => p.level === "owner")) f.begun = true;
+      const now: Ids = { schemaVersion: 1, people: f.people.map((p) => ({ id: p.id!, name: p.name, ...(p.before ? { before: true } : {}), ...(p.all ? { all: true } : {}), has: hasOf(p.name) })), gone: [...(ids?.gone ?? []), ...left].slice(-MAX_GONE), ...(lost || (ids?.gone.length ?? 0) + left.length > MAX_GONE ? { lost: true } : {}) };
+      if (JSON.stringify(now) !== JSON.stringify(ids)) this.replace(join(this.dir, "access-ids.json"), now);
+      this.replace(this.file, f);
       this.stamp = "";
       return out;
     } finally {
@@ -157,8 +238,11 @@ export class AccessStore {
     const made = this.write((f) => {
       const known = f.people.find((p) => same(p.name, name));
       // The name is the person: a second "Ben" with other rights would speak as the first.
-      if (known && known.level !== level) throw new Error(`${known.name} is already here as ${known.level}: change what they may do instead, or use another name`);
-      if (!known) f.people.push({ name, level });
+      if (known && known.level !== level) throw new Error(`${known.name} is already here with the permission ${PERMISSION[known.level]}: change what they may do instead, or use another name`);
+      if (!known && f.people.length >= MAX_PEOPLE) throw new Error(`There are ${MAX_PEOPLE} people already: remove some first`);
+      // This computer's own person puts themselves on the list: a server's first owner, or from the app or without sign-in.
+      const own = this.signInOff || (!!this.appPerson && same(name, this.appPerson)) || (!f.begun && level === "owner" && !f.people.some((p) => p.level === "owner"));
+      if (!known) f.people.push({ name, level, id: randomUUID(), ...(own ? { before: true } : {}) });
       const person = known?.name ?? name;
       f.invites = f.invites.filter((i) => this.alive(i) && !(same(i.person, person) && !!i.phone === !!o.phone));
       if (f.invites.length >= MAX_INVITES) throw new Error(`There are ${MAX_INVITES} unused links already: cancel some first`);
@@ -219,7 +303,34 @@ export class AccessStore {
     const f = this.read();
     const d = f.devices.find((x) => x.hash === h && this.alive(x));
     const level = d && this.levelOf(f, d.person);
-    return d && level ? { device: d.id, person: d.person, level } : undefined;
+    return d && level ? { device: d.id, person: d.person, level, ...(d.program ? { program: true } : {}) } : undefined;
+  }
+
+  /**
+   * A key for a program of a person who is here (Q0081): one of their devices, with its end and its place in
+   * the list, that only programs may use. The key is said once; the file keeps its hash.
+   */
+  addProgram(person: string, name: string): { id: string; key: string; at: string } {
+    const label = personName(name), key = secret();
+    return this.write((f) => {
+      const p = f.people.find((x) => same(x.name, person));
+      if (!p) throw new Error("You're signed out of this Qixi. Ask its owner for a new link");
+      const live = f.devices.filter(this.alive);
+      if (live.length >= MAX_DEVICES) throw new Error(`${MAX_DEVICES} devices are signed in already: the owner has to remove some first`);
+      if (live.filter((d) => d.program && same(d.person, person)).length >= MAX_PROGRAMS) throw new Error(`You have ${MAX_PROGRAMS} programs connected already: end one first`);
+      const at = new Date(this.now()).toISOString(), id = randomUUID();
+      f.devices.push({ id, hash: hash(key), person: p.name, label, at, lastSeen: at, expires: new Date(this.now() + DEVICE_DAYS * 86400_000).toISOString(), program: true });
+      return { id, key, at };
+    });
+  }
+
+  /** Whose Qixi the installed app is, on no list: said when it starts, since its window may come much later or never. */
+  private appIs: string | undefined;
+  get appPerson(): string | undefined {
+    return this.appDevice?.person ?? this.appIs;
+  }
+  setAppPerson(person: string): void {
+    this.appIs = person;
   }
 
   /** The same by its id: whether a connection that is already open still may be. */
@@ -234,7 +345,7 @@ export class AccessStore {
   /** A device connected (for the list); written at most once a day per device. */
   seen(id: string): void {
     const d = this.read().devices.find((x) => x.id === id);
-    if (!d || this.now() - Date.parse(d.lastSeen) < SEEN_EVERY_MS) return;
+    if (!d || sameDay(this.now(), Date.parse(d.lastSeen))) return;
     this.write((f) => {
       const x = f.devices.find((y) => y.id === id);
       if (x) x.lastSeen = new Date(this.now()).toISOString();
@@ -246,8 +357,77 @@ export class AccessStore {
     return {
       people: f.people.map((p) => ({ name: p.name, level: p.level })),
       invites: f.invites.filter(this.alive).map(({ id, person, by, at, expires }) => ({ id, person, by, at, expires })),
-      devices: f.devices.filter(this.alive).map(({ id, person, label, at, expires, lastSeen }) => ({ id, person, label, at, expires, lastSeen })),
+      devices: f.devices.filter(this.alive).map(({ id, person, label, at, expires, lastSeen, program }) => ({ id, person, label, at, expires, lastSeen, ...(program ? { program } : {}) })),
     };
+  }
+
+  /** The people, each with their id. */
+  people(): { name: string; level: AccessLevel; id: string; before?: true; all?: true }[] {
+    if (this.read().people.some((p) => !p.id)) this.write(() => undefined);
+    return this.read().people.map((p) => ({ name: p.name, level: p.level, id: p.id!, ...(p.before ? { before: true as const } : {}), ...(p.all ? { all: true as const } : {}) }));
+  }
+  /** Nobody signs in at this computer (the gate says so): who is invited then is its own person, for a phone. */
+  signInOff = false;
+
+  /** By name: who was removed, as of the last look at the list. */
+  private goneNow: { stamp: string; ids: Ids | undefined } | undefined;
+  private idsNow(): Ids | undefined {
+    this.read();
+    if (this.goneNow?.stamp !== this.stamp || !this.stamp) this.goneNow = { stamp: this.stamp, ids: this.ids() };
+    return this.goneNow.ids;
+  }
+  /** Nobody can say any more who was removed: an owner isn't shown what may be somebody else's (`takeOver` is there for that). */
+  private unsure = (): boolean => this.idsNow()?.lost ?? !this.idsNow();
+  /** Everybody who was removed, by whichever program. */
+  removed(): readonly { id: string; name: string }[] {
+    return this.idsNow()?.gone ?? [];
+  }
+  /** Whether what was kept with this id (none: from before ids) was somebody's an owner removed. */
+  wasRemoved(name: string, id: string | undefined): boolean {
+    return !!this.idsNow()?.gone.some((g) => (id ? g.id === id : !!g.before && same(g.name, name)));
+  }
+  /** The chats under a person's name are theirs, whatever id they carry: said by whoever runs the machine. */
+  takeOver(person: string): string {
+    const name = this.write((f) => {
+      const p = f.people.find((x) => same(x.name, person));
+      if (!p) throw new Error(`Nobody called ${person} is here`);
+      p.all = true;
+      return p.name;
+    });
+    this.onChange();
+    return name;
+  }
+
+  /** A person as the owner of what is kept under their name; `id` "": on no list, so nothing is theirs. */
+  named(person: string): Named {
+    const p = this.people().find((x) => same(x.name, person));
+    if (p) return { name: p.name, id: p.id, ...(p.before ? { before: true } : {}), ...(p.all ? { all: true } : {}), ...(p.level === "owner" ? { owner: { removed: (id) => this.unsure() || this.wasRemoved(p.name, id) } } : {}) };
+    return this.appPerson && same(person, this.appPerson) ? { name: person } : { name: person, id: "" };
+  }
+  /** Whether anything of theirs is signed in: a browser, a program, the app's own window. */
+  signedIn(person: string): boolean {
+    return (!!this.appDevice && same(this.appDevice.person, person)) || this.read().devices.some((d) => this.alive(d) && same(d.person, person));
+  }
+  /** The only owner on the list. */
+  lastOwner(person: string): boolean {
+    const owners = this.read().people.filter((p) => p.level === "owner");
+    return owners.length === 1 && same(owners[0]!.name, person);
+  }
+  personId(person: string): string | undefined {
+    return this.people().find((p) => same(p.name, person))?.id;
+  }
+
+  /** Off the list, with every device and link. Someone invited later under this name is another person. */
+  removePerson(person: string): boolean {
+    const gone = this.write((f) => {
+      const n = f.people.length;
+      f.people = f.people.filter((p) => !same(p.name, person));
+      f.invites = f.invites.filter((i) => !same(i.person, person));
+      f.devices = f.devices.filter((d) => !same(d.person, person));
+      return f.people.length < n;
+    });
+    if (gone) this.onChange();
+    return gone;
   }
 
   cancelInvite(id: string): boolean {
@@ -286,7 +466,7 @@ export class AccessStore {
   /** Whether some owner can sign in from a device they have (else the server prints a first link). */
   hasOwnerDevice(): boolean {
     const f = this.read();
-    return f.devices.some((d) => this.alive(d) && this.levelOf(f, d.person) === "owner");
+    return f.devices.some((d) => !d.program && this.alive(d) && this.levelOf(f, d.person) === "owner");
   }
 }
 

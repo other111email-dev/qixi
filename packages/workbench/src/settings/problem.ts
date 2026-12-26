@@ -43,7 +43,12 @@ export function lastError(): LastError | undefined {
   }
 }
 
-/** Keep the last error of this page: its own (thrown, or a promise nobody caught) and the session's refusals. */
+/** A call that failed. What this person may not do (`refused`) is no fault of Qixi's, and a page may ask it without them (is there a microphone?). */
+export function noteCallError(method: string, message: string, refused: boolean): void {
+  if (!refused && !method.startsWith("about.")) noteError(message, method);
+}
+
+/** Keep the last error of this page: its own (thrown, or a promise nobody caught) and the calls that failed. */
 export function watchErrors(): void {
   window.addEventListener("error", (e) => {
     // The browser's note that a layout took two passes; nothing failed.
@@ -54,9 +59,7 @@ export function watchErrors(): void {
     // A failed call is noted below, with its method.
     if (!(e.reason instanceof SessionError)) noteError(e.reason);
   });
-  onCallError((method, message) => {
-    if (!method.startsWith("about.")) noteError(message, method);
-  });
+  onCallError(noteCallError);
 }
 
 /** "Report a problem" asked for from find a command: About opens the report when it shows. */

@@ -7,7 +7,7 @@
 #   sudo qixi-server backup                     a backup now (nightly by itself)
 #   sudo qixi-server restore <backup file>      put a backup's data back; the present data is moved aside, never deleted
 #   sudo qixi-server invite <name> [--as owner|editor|viewer]     a one-time sign-in link (default: editor)
-#   sudo qixi-server people …                   list, remove, cancel, set (as `zhinu people`)
+#   sudo qixi-server people …                   list, remove, cancel, set, remove-person, take-over (as `zhinu people`)
 #   sudo qixi-server status
 #
 # <folder>: Qixi's source: a git checkout (its committed files are taken) or an unpacked copy. Default: this one.
@@ -197,6 +197,25 @@ uses() {
     v=$(as qixi ngspice --version 2>/dev/null </dev/null | grep -o 'ngspice-[0-9.]*' | head -1) || true
     say "simulations: this system's ${v:-ngspice}; Qixi is tested with ngspice-$(listed "$OPT/current" ngspice 4) (docs/server.md, --ngspice)"
   else say "simulations: none, there is no ngspice on this machine (docs/server.md)"; fi
+}
+
+# What Qixi finds of KiCad's libraries and the Arduino tools on this machine, asked of Qixi's own code with its settings.
+found_here() {
+  local out
+  out=$(cd "$OPT/current" && as qixi HOME="$VAR/home" ENV_FILE="$ENV_FILE" "$NODE" --input-type=module -e '
+    import { existsSync, readFileSync } from "node:fs";
+    if (!existsSync("packages/server/src/kicad-libraries.ts")) process.exit(0);
+    const said = Object.fromEntries(readFileSync(process.env.ENV_FILE, "utf8").split("\n").filter((l) => /^[A-Z]\w*=/.test(l)).map((l) => l.split(/=(.*)/s).slice(0, 2)));
+    const env = { HOME: process.env.HOME, PATH: process.env.PATH, ...said };
+    const { kicadLibraryFolder } = await import(process.cwd() + "/packages/server/src/kicad-libraries.ts");
+    for (const kind of ["symbols", "footprints"]) {
+      const f = kicadLibraryFolder(kind, env);
+      console.log(`KiCad ${kind}: ${f ? f.dir : "none (docs/server.md, What a new server does not have)"}`);
+    }
+    const { findToolchain } = await import(process.cwd() + "/packages/server/src/code/build.ts");
+    const t = await findToolchain(env);
+    console.log(`Arduino tools: ${typeof t === "string" ? "none (docs/server.md, What a new server does not have)" : t.label}`);' 2>/dev/null </dev/null) || out="KiCad's libraries and the Arduino tools: Qixi's code couldn't be asked"
+  [ -z "$out" ] || while IFS= read -r l; do say "$l"; done <<<"$out"
 }
 
 # git in the checkout $1, as the person it belongs to: a checkout's own settings can name programs that git runs.
@@ -737,8 +756,10 @@ cmd_install() {
   ask_units; share_backups
   start
   answers || die "Qixi doesn't answer. Its log: sudo journalctl -u qixi -n 50"
-  say "Qixi runs on 127.0.0.1:$(setting QIXI_PORT) and starts with the machine."
+  if [ -n "$R" ]; then say "rehearsed: everything is under $R and nothing was started (what a real install would run is in $R/commands.log). A real one goes on like this:"
+  else say "Qixi runs on 127.0.0.1:$(setting QIXI_PORT) and starts with the machine."; fi
   uses
+  found_here
   case "$url" in
     *.ts.net|*.ts.net/) say "Next: 1. sudo tailscale serve --bg $port (HTTPS Certificates has to be on in Tailscale's admin console, it is off at first)" ;;
     *) say "Next: 1. the proxy that makes it $(setting QIXI_PUBLIC_URL) (docs/server.md)" ;;
@@ -893,12 +914,13 @@ address() {
 }
 
 cmd_status() {
-  need_root; installed
+  need_root; installed; find_node
   local before last
   before=$(at previous)
   say "version $(at current)${before:+, before it $before}"
   say "address $(setting QIXI_PUBLIC_URL), port $(setting QIXI_PORT) on this machine only"
   uses
+  found_here
   if running; then say "running"; address; else say "not running: sudo journalctl -u qixi -n 50"; fi
   mkdir -p -m 700 "$BACKUPS"
   last=$(find "$BACKUPS" -maxdepth 1 -name '*.tar.gz' -printf '%T@ %f\n' | sort -rn | sed -n '1s/^[^ ]* //p')

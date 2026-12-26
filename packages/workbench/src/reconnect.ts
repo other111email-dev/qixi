@@ -60,9 +60,9 @@ export interface Lost {
 }
 export const LOST = "Connection lost. Trying again…";
 export const BACK = "Qixi is back. Something was typed on this page, so it stays as it is: copy what you need, then reload.";
-export const SIGNED_OUT = "Qixi is back, and this browser isn't signed in any more. Something was typed on this page: copy what you need, then sign in again.";
+export const SIGNED_OUT = "This browser isn't signed in to this Qixi any more. Something was typed on this page: copy what you need first. To come in again you need a new link: from an owner, or, if you are the owner, from the terminal of the computer Qixi runs on.";
 export const BACK_POPPED = "Qixi is back. Loading this page again closes its popped-out windows, so it waits for you.";
-export const SIGNED_OUT_POPPED = "Qixi is back, and this browser isn't signed in any more. Signing in closes the popped-out windows, so it waits for you.";
+export const SIGNED_OUT_POPPED = "This browser isn't signed in to this Qixi any more. The sign-in page closes the popped-out windows, so it waits for you. To come in again you need a new link: from an owner, or, if you are the owner, from the terminal of the computer Qixi runs on.";
 let says: Lost | undefined;
 const listeners = new Set<() => void>();
 const say = (s: Lost) => ((says = s), listeners.forEach((f) => f()));
@@ -139,7 +139,7 @@ export function connectionLost(): void {
     say({
       words: popped ? (is === "back" ? BACK_POPPED : SIGNED_OUT_POPPED) : is === "back" ? BACK : SIGNED_OUT,
       button: {
-        label: is === "back" ? "Reload" : "Sign in", title: "Loads this page again. Programs and text files you changed are kept; anything else that isn't saved is lost",
+        label: is === "back" ? "Reload" : "To the sign-in page", title: "Leaves this page as it is now. Programs and text files you changed are kept; anything else that isn't saved is lost",
         run: () => void ask().then((now) => {
           if (now !== "away") return go(now);
           // Away again: a reload would end on the browser's own error page.

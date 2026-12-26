@@ -22,7 +22,7 @@ import { extname, join, normalize, relative, resolve, sep } from "node:path";
 import { kbFile, sendKbFile } from "@niulang/kb";
 import { niulangAddon } from "@niulang/kb/session-addon";
 import { pruneCacheFolders } from "./cache-folders.ts";
-import { attachSession, mayReadKbFile, isInside, defaultRoots, defaultKb, handleApi, type HostOptions, type Session } from "@zhinu/server";
+import { APP_POLICY, attachSession, mayReadKbFile, isInside, defaultRoots, defaultKb, handleApi, type HostOptions, type Session } from "@zhinu/server";
 import { serverMode, type ServerMode } from "@zhinu/server/server-mode";
 import { type EarlyServer, listenEarly, PORT_FALLBACK_CODES } from "./qixi-listen.ts";
 
@@ -205,6 +205,7 @@ export async function startQixiServer(opts: QixiOptions = {}): Promise<QixiServe
     // So scripts/qixi-server.sh can tell this from an older Zhinü-only server on the same port.
     res.setHeader("x-qixi-server", "1");
     res.setHeader("x-qixi-pages", mode);
+    res.setHeader("content-security-policy", APP_POLICY);
     // Who may connect (Q0058). The gate has answered for the others already, except for requests that waited for the
     // server to be ready (qixi-listen.ts hands those over directly).
     if (session!.gate!.answers(req, res)) return;
@@ -223,6 +224,10 @@ export async function startQixiServer(opts: QixiOptions = {}): Promise<QixiServe
       res.writeHead(200, { "content-type": "text/plain" });
       return res.end("Qixi server. Connect a WebSocket to /rpc.\n");
     }
+    // Answered here in dev mode too, not by Vite's own middleware: its config loads @zhinu/server from source, and while
+    // this program runs its pre-built JavaScript (Q0053) that is a second copy, which knows neither who asks nor a
+    // backup's one-time address.
+    if (path.startsWith("/api/") && handleApi(roots, req, res)) return;
     if (mode === "dev" && path === "/sw.js") {
       res.writeHead(200, { "content-type": "text/javascript", "cache-control": "no-store" });
       return res.end(SW_UNREGISTER);

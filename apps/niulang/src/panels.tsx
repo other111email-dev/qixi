@@ -6,8 +6,8 @@
 import { whiteboardItem } from "./stores.ts";
 import { useEffect, useMemo, useRef, useState, useContext } from "react";
 import { type BodyTreeView, type Interface, type NamedRef } from "@niulang/core";
-import { CameraCapture, Chat, isOwner, lazyPanel, OwnersChat, typingIn, Explorer, type FileEntry, KB_ROOT_NAME, kbRootDetail, type InkStore, Markdown, MicButton, PanelInkTarget, type SlashCommand, touchScreen, useTalkKey, useVoice, useWebcam, Whiteboard, type WhiteboardStore, beginTalk, createTalkInsert, deliverRelease, finishTalk, talkAutoSend } from "@qixi/workbench";
-import { type ChatConfig, type ChatStatus, isJsonlFile, jsonlToMarkdown, type SessionClient, showCombo, type VoiceStatus, type SpokenWord } from "@zhinu/core";
+import { aiName, noAiWords, AiPicker, ModelSettingsForm, CameraCapture, Chat, isOwner, lazyPanel, useChatAi, typingIn, Explorer, type FileEntry, KB_ROOT_NAME, kbRootDetail, type InkStore, Markdown, MicButton, PanelInkTarget, type SlashCommand, touchScreen, useTalkKey, useVoice, useWebcam, Whiteboard, type WhiteboardStore, beginTalk, createTalkInsert, deliverRelease, finishTalk, talkAutoSend } from "@qixi/workbench";
+import { isJsonlFile, jsonlToMarkdown, type SessionClient, showCombo, type VoiceStatus, type SpokenWord } from "@zhinu/core";
 import { useKeymap } from "./keys.tsx";
 import { chatStore, niulangChatHost, niulangCommands, niulangChatInk } from "./chat.ts";
 import { cornerClick, cornerLabel } from "./corners.tsx";
@@ -621,12 +621,12 @@ const WELCOME_TAIL = [
   "",
   "These are plain code: no model needed. To ask the model something starting with “/”, start with **//**.",
 ];
-const welcome = (needsModel: boolean, voice = false) =>
+const welcome = (needsModel: boolean, voice = false, noAi?: string) =>
   [
     "Ask about the cells here: does the board fit, what's on the other side of a mounting hole, what a part is. Or type a command:",
     ...WELCOME_TAIL,
     ...(voice ? ["", "🎤 Hold **Space** and talk (outside text fields), or click 🎤."] : []),
-    ...(needsModel ? ["", "**To chat with me, first choose a model:** click the model under the message box (a local model, Claude Code, or Anthropic). The commands work without one."] : []),
+    ...(needsModel ? ["", "**To chat with me, first choose a model:** click the model under the message box (a local model, Claude Code, or Anthropic). The commands work without one."] : noAi ? ["", noAi] : []),
   ].join("\n");
 
 /**
@@ -706,19 +706,16 @@ function useChatMedia(say: (kind: "info" | "error", text: string) => void, send:
 }
 
 export function ChatPanel() {
-  const { client } = useNiulang();
-  const me = client as unknown as Pick<SessionClient, "hello">;
-  return isOwner(me) ? <OwnerChatPanel /> : <OwnersChat client={me} />;
-}
-
-function OwnerChatPanel() {
   const s = useNiulang();
-  const [status, setStatus] = useState<ChatStatus>();
+  // Whose AI answers (Q0080), as in Zhinü's chat.
+  const me = s.client as unknown as Pick<SessionClient, "hello" | "call" | "on">;
+  const { status, setStatus, mine, setMine } = useChatAi(me);
+  const owner = isOwner(me);
+  const picked = mine && mine.choice !== "computer" ? mine : undefined;
   const [settings, setSettings] = useState(false);
   const [err, setErr] = useState<string>();
   const sendRef = useRef<(t: string, spoken: boolean) => Promise<unknown>>(undefined);
   const media = useChatMedia((kind, text) => chatStore.set([...chatStore.items, { kind, text }], kind === "error" ? false : undefined), sendRef);
-  useEffect(() => { s.client.call("chat.status", {}).then(setStatus, () => undefined); }, [s.client]);
   const commands = useMemo<SlashCommand[]>(() => niulangCommands({
     call: s.call,
     kbCheck: async () => (await s.client.call("kb.check", {})).text,
@@ -728,8 +725,8 @@ function OwnerChatPanel() {
   const live = useRef({ commands, status, settled: () => s.viewSettled.current });
   live.current = { commands, status, settled: () => s.viewSettled.current };
   const host = useMemo(() => niulangChatHost(s.client, live), [s.client]);
-  const cfg = status?.config;
-  const ready = !!cfg && (!!cfg.model || cfg.provider !== "openai-compatible");
+  const cfg = owner && !picked ? status?.config : undefined;
+  const ready = picked ? picked.ready : !!cfg && (!!cfg.model || cfg.provider !== "openai-compatible");
   const settingsCtx = useContext(NiulangSettingsCtx);
   return (
     <div className="nl-chat">
@@ -741,17 +738,20 @@ function OwnerChatPanel() {
         historyKey={s.model?.id ?? ""}
         historyNote="Above: this chat so far (saved in the knowledge base's chat/ folder). ☰ has your other chats and New chat."
         person={s.me.id}
-        welcome={welcome(!ready, media.voice)}
+        welcome={welcome(owner && !picked && !ready, media.voice, noAiWords(mine))}
         hideWelcome={settings}
         {...(settingsCtx ? { agentChanges: { mode: settingsCtx.prefs.agentEdits ?? "direct", set: (mode: "propose" | "direct") => settingsCtx.setPrefs({ agentEdits: mode }) } } : {})}
         // ☰ and "Chat" (or the chat's own name) are in the window's bar (Zhinü D0446), with no cell after it (batch 25 L9,
         // Niulang 0218; Ben: "niulang chat also no longer show what cell it tied to"). The agent still gets the open cell (focus).
         // Where the person is, with each message (Zhinü D0447): Ben's Niulang chat first answered about Zhinü's library.
         focus={() => ({ app: "niulang", ...(s.model ? { item: s.model.id, place: s.items.find((i) => i.id === s.model!.id)?.title ?? s.model.id } : {}) })}
-        model={{ label: ready ? `${cfg?.model || cfg?.provider}` : "no model chosen", open: settings, onClick: () => setSettings((x) => !x), title: "The model; click for its settings" }}
+        {...(owner ? { model: { label: picked ? aiName(picked) : ready ? `${cfg?.model || cfg?.provider}` : "no model chosen", open: settings, onClick: () => setSettings((x) => !x), title: "The model; click for its settings" } } : {})}
         effort={cfg && cfg.provider !== "openai-compatible" ? cfg.effort : undefined}
-        aboveList={settings ? <ModelSettings status={status} onSaved={(st) => { setStatus(st); setSettings(false); }} onError={setErr} /> : undefined}
-        placeholder={ready ? "Ask about the cells, or /help…  (Enter to send, Shift+Enter for a new line)" : "Choose a model first (click the model under this box), or type /fit, /across P5, /help"}
+        aboveList={!owner ? mine && <AiPicker client={me} mine={mine} set={setMine} /> : settings ? <>
+          {mine && (mine.server.length > 0 || mine.choice !== "computer") && <AiPicker client={me} mine={mine} set={setMine} />}
+          {!picked && <div className="chat-settings" role="form" aria-label="Model settings"><ModelSettingsForm client={s.client} onSaved={(st) => { setStatus(st); setSettings(false); }} onCancel={() => setSettings(false)} /></div>}
+        </> : undefined}
+        placeholder={!owner && !ready ? "Pick an AI above, or type /fit, /across P5, /help" : ready ? "Ask about the cells, or /help…  (Enter to send, Shift+Enter for a new line)" : "Choose a model first (click the model under this box), or type /fit, /across P5, /help"}
         onStop={() => void s.client.call("chat.stop", {}).catch(() => undefined)}
         error={err}
         clearError={() => setErr(undefined)}
@@ -767,37 +767,6 @@ function OwnerChatPanel() {
         }}
       />
     </div>
-  );
-}
-
-const PROVIDERS: { id: ChatConfig["provider"]; label: string }[] = [
-  { id: "openai-compatible", label: "Local or OpenAI-compatible (Ollama, llama.cpp, LM Studio…)" },
-  { id: "claude-code", label: "Claude Code (on this computer)" },
-  { id: "anthropic", label: "Anthropic API" },
-];
-
-/** The chat model, as in Zhinü's Model settings (the session keeps it; local models fully supported, hard rule 1). */
-function ModelSettings({ status, onSaved, onError }: { status: ChatStatus | undefined; onSaved(s: ChatStatus): void; onError(e: string): void }) {
-  const s = useNiulang();
-  const [draft, setDraft] = useState<ChatConfig>(() => status?.config ?? { provider: "openai-compatible", model: "", baseUrl: "http://localhost:11434/v1" });
-  return (
-    <form className="nl-form nl-settings" aria-label="Model settings" onSubmit={(e) => {
-      e.preventDefault();
-      s.client.call("chat.configure", { config: { ...draft, ...(draft.provider === "openai-compatible" ? {} : { baseUrl: undefined }) } as ChatConfig }).then(onSaved, (x: Error) => onError(x.message));
-    }}>
-      <label className="muted">Provider
-        <select value={draft.provider} onChange={(e) => setDraft({ ...draft, provider: e.target.value as ChatConfig["provider"] })}>
-          {PROVIDERS.map((p) => <option key={p.id} value={p.id}>{p.label}</option>)}
-        </select>
-      </label>
-      <label className="muted">Model <input className="field-input" value={draft.model} onChange={(e) => setDraft({ ...draft, model: e.target.value })} placeholder="e.g. qwen3-coder:30b" list="nl-models" /></label>
-      <datalist id="nl-models">{(status?.local.models ?? []).map((m) => <option key={m} value={m} />)}</datalist>
-      {draft.provider === "openai-compatible" && (
-        <label className="muted">Server <input className="field-input" value={draft.baseUrl ?? ""} onChange={(e) => setDraft({ ...draft, baseUrl: e.target.value })} placeholder="http://localhost:11434/v1" /></label>
-      )}
-      {draft.provider === "openai-compatible" && status && <p className="muted nl-small">{status.local.ok ? `Reachable: ${status.local.models.length} model(s).` : `Not reachable${status.local.error ? `: ${status.local.error}` : ""}.`}</p>}
-      <div className="nl-actions"><button type="submit" className="primary">Save</button></div>
-    </form>
   );
 }
 

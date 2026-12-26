@@ -11,6 +11,7 @@ import { dirname, join } from "node:path";
 import { adviceFor, diffKnowledge, fixLinksInText, isKnowledgePath, knowledgeWritePath, newFindings, planWrite, prepareNode, readKnowledgeFile, type Finding, type KnowledgeNode, type WriteRequest, type Writer } from "@zhinu/kb";
 import { appendKnowledgeHistory, splitLegacyKnowledge } from "./knowledge-dir.ts";
 import { adoptOpen, openKb, type OpenedKb } from "./index.ts";
+import { mayWriteRules } from "./rule-files.ts";
 import { resolveUnitPath } from "./units-home.ts";
 import { foldersStay, inTurn, sameAsSeen, see, type Seen, untilFresh, writesOf } from "./write-turn.ts";
 
@@ -137,6 +138,7 @@ type WriteOpts = { now?: () => Date; open?: OpenFn };
 
 /** Writes to one knowledge base go one after another (write-turn.ts). */
 export async function writeNode(rootArg: string, req: WriteRequest, writer: Writer, opts: WriteOpts = {}): Promise<WriteResult> {
+  mayWriteRules(req.path);
   const stay = foldersStay(rootArg, [req.path]);
   return inTurn(writesOf(rootArg), () => untilFresh(() => writeOne(rootArg, req, writer, opts, stay)));
 }
@@ -207,6 +209,7 @@ async function writeOne(rootArg: string, reqIn: WriteRequest, writer: Writer, op
 export async function writeNodes(rootArg: string, reqs: readonly WriteRequest[], writer: Writer, opts: WriteOpts = {}): Promise<WriteResult[]> {
   if (!reqs.length) return [];
   if (reqs.length === 1) return [await writeNode(rootArg, reqs[0]!, writer, opts)];
+  for (const r of reqs) mayWriteRules(r.path);
   const stay = foldersStay(rootArg, reqs.map((r) => r.path));
   return inTurn(writesOf(rootArg), async () => {
     const all = await untilFresh(() => writeSeveral(rootArg, reqs, writer, opts, stay));
@@ -276,6 +279,7 @@ export async function writeChecked(before: OpenedKb, texts: ReadonlyMap<string, 
   const open = o.open ?? openKb;
   const mode = before.index.ownership?.mode ?? "warn";
   const all = new Map([...texts, ...(o.extra ?? [])]);
+  for (const path of all.keys()) mayWriteRules(path); // before the first is written
   const after = all.size ? await open(before.root, { overrides: [...all].map(([path, text]) => ({ path, text })) }) : before;
   for (const x of planned) {
     const problems = newFindings(before.index.findings, after.index.findings, x.id, x.path);

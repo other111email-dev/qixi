@@ -143,7 +143,7 @@ async function settingsList(ctx: ToolContext): Promise<string> {
   };
   const project = await tryCall(() => ctx.project());
   const features = await tryCall(() => ctx.call("features.list", {}));
-  const chat = await tryCall(() => ctx.call("chat.status", {}));
+  const chat = await tryCall(() => ctx.call("chat.status", { computer: true }));
   const c = { ...COMPANION_DEFAULTS, ...p.companion };
   const g = p.gridBackground ?? {};
   const ink = p.agentInk ?? {};

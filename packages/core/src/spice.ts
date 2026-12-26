@@ -220,7 +220,7 @@ export function sheetDirectives(project: Project): { directives: string[]; analy
   const analyses: string[] = [];
   for (const doc of Object.values(project.sheets)) {
     for (const note of doc.notes) {
-      if (note.kind !== "text" || !/^\s*\./m.test(note.text)) continue;
+      if (note.kind !== "text" || !/^[^\S\r\n\u2028\u2029]*\./m.test(note.text)) continue;
       let inControl = false;
       for (const raw of note.text.split(/\r?\n/)) {
         const line = raw.trim();
@@ -820,7 +820,7 @@ export function buildSpice(project: Project, opts: SpiceOptions = {}, netlist: N
     const u = partModels.find((m) => m.ref === b.ref);
     if (u && !/bridges/.test(u.why ?? "")) u.why = `${u.why ? `${u.why}; ` : ""}${u.source === "verilog" ? "" : "functional (XSPICE), "}bridges: ${bridges.filter((x) => x.ref === b.ref).map((x) => `${x.pin} ${x.dir} ${x.family}`).join(", ")}`;
   }
-  return { text, hash: fnv1a64(text), designHash: designHash(project, netlist), elements, nodes, includes, missing, disabled, sheetAnalyses: analyses, warnings, pinChecks, partModels, osdi, inert, ties, circuit: circuit.replace(/\n$/, `\n${nameLines.map((l) => `${l}\n`).join("")}`), loops, digital, bridges, xspice: [body.join("\n"), ...libTexts].some((t) => /^\s*a\S*\s/im.test(t)), firmware, verilog: uses, risks };
+  return { text, hash: fnv1a64(text), designHash: designHash(project, netlist), elements, nodes, includes, missing, disabled, sheetAnalyses: analyses, warnings, pinChecks, partModels, osdi, inert, ties, circuit: circuit.replace(/\n$/, `\n${nameLines.map((l) => `${l}\n`).join("")}`), loops, digital, bridges, xspice: [body.join("\n"), ...libTexts].some((t) => /^[^\S\r\n\u2028\u2029]*a\S*\s/im.test(t)), firmware, verilog: uses, risks };
 }
 
 interface BoardSupply { ref: string; symbol: string; name: string; node: string; net: string; gnd: string; pin: string; volts: number; what: string }

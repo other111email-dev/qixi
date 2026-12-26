@@ -4,6 +4,7 @@
  * tabs, or popped out into separate windows
  * (other monitors). dockview (MIT) handles the layout.
  */
+import { endedWords, lostRun } from "./code/lost-run.ts";
 import { useLibraryFromUrl } from "./library-cells.ts";
 import { agentInkView, inkPlayback, onOpenHotkeyIndex, pressKey, registerCommands, registerOtherAppCommand, setKeyStripHidden, settingsCommands, settingsSection } from "@qixi/workbench";
 import { schematicCommands } from "./schematic-commands.ts";
@@ -1141,6 +1142,14 @@ function Shell({ api }: { api: React.RefObject<DockviewApi | null> }) {
       if (offPanel(p.id) || (p.id.startsWith("table") && params?.table && offPanel(params.table))) p.api.close();
     }
   }, [z.features]);
+  // The page loaded itself again after a restart: a program that was running isn't any more, and its window may be closed now.
+  useEffect(() => {
+    const was = lostRun(), client = src.mode === "live" ? src.client : undefined;
+    if (was && client) client.call("live.state", {}).then((r) => {
+      const words = endedWords(was, r.state, was.cell);
+      if (words) toast(words);
+    }, () => undefined);
+  }, [src.mode === "live" ? src.client : undefined]);
   // With nothing open the Files tab has nothing to show: a browser that hasn't used it yet shows the Workspace until a cell opens; it isn't remembered.
   const start = src.mode === "live" && !src.designId && !src.status;
   useEffect(() => {

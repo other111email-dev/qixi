@@ -40,7 +40,7 @@ test("a message from item B carries only B's line, drawn just before Send, folde
     const chat = page.locator(".nl-chat");
     await chat.locator(".chat-model").click();
     const form = page.getByRole("form", { name: "Model settings" });
-    await form.getByPlaceholder("e.g. qwen3-coder:30b").fill("scripted");
+    await form.getByPlaceholder("e.g. qwen3:8b").fill("scripted");
     await form.getByPlaceholder("http://localhost:11434/v1").fill(url);
     await form.getByRole("button", { name: "Save" }).click();
     await expect(chat.locator(".chat-model")).toHaveText("scripted"); // the model sits under the box (D0444)

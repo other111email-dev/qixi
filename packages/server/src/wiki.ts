@@ -7,6 +7,7 @@
  * The index is cached per cell by the stamps of the files it read (size and mtime), so a page after the first is a
  * lookup: Q0043 measures that lookup (`ms`), Ben's "if slow then not worth it" (target well under 50 ms per page).
  */
+import { isAgentRules } from "@zhinu/kb-host";
 import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { type Actor, actorLabel, cellFolder, type Engine, loadProject, plainNetlist, type Probe, type Provenance, readPlainNetlist, settleVerification } from "@zhinu/core";
@@ -442,7 +443,7 @@ export function wikiHandlers(host: WikiHost): Handlers {
       for (const [path, text] of Object.entries(pages)) {
         // Only plain names under derived/wiki/ (fixK6: no `..`, absolute or backslash path from a record's title).
         const file = resolve(out, path);
-        if (!plainSegments(path) || !isInside(file, out)) continue;
+        if (!plainSegments(path) || !isInside(file, out) || isAgentRules(file)) continue; // a record's title makes no rules for agents
         mkdirSync(dirname(file), { recursive: true });
         writeFileSync(file, text);
       }

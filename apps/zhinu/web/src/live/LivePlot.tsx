@@ -187,6 +187,7 @@ export function LivePlot() {
       </div>
       {empty ? (
         <div className="wb-body plot-empty-body">
+          {live.ended && <p role="status">{live.ended}</p>}
           <p className="muted">{program ? "Nothing is running. Play starts the program with its circuit; its pins and nets are drawn here as it runs." : "This cell has no program to run yet. Write one in the Code window."}</p>
         </div>
       ) : (

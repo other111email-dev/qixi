@@ -122,3 +122,10 @@ describe("a local model that can't call tools (D0494)", () => {
     }
   });
 });
+
+it("a long answer made to hold the check up is checked at once", () => {
+  const start = performance.now();
+  expect(checkAnswer(`red${" ".repeat(1_000_000)}x`, []).fire).toBe(false);
+  expect(checkAnswer(`the red probe   on\tR1.1 ${"red ".repeat(250_000)}`, []).fire).toBe(true);
+  expect(performance.now() - start).toBeLessThan(5000); // it never ended
+});

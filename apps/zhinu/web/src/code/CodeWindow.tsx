@@ -224,6 +224,7 @@ export function CodeWindow({ req, panelId, onTitle }: { req: CodeRequest; panelI
       {mode === "source" && !isBuilt && list?.noBuild && (mine.length > 0 || p.buildState !== "current") && (
         <div className="file-note" role="note" data-testid="cant-build">{list.noBuild}.{p.code.build?.ok ? " Run plays the program as it was last built, without the change." : ""}</div>
       )}
+      {live.ended && <div className="file-note" role="status" data-testid="live-ended">{live.ended}</div>}
       <ArmLine client={client} state={s} refused={live.refused?.program === p.name ? live.refused : undefined} without={(paused) => { setMode("source"); void live.start(p.name, paused, false); }} />
       <div className="key-strip" role="toolbar" aria-label="Code">
         <span className="key-strip-ctx">{busy ?? "Code:"}</span>

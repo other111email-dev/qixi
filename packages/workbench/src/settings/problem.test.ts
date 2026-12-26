@@ -3,7 +3,7 @@ import { ERROR_TEXT_MAX } from "@zhinu/core";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { settingsCommands } from "./commands.ts";
 import { settingsSection } from "./model.ts";
-import { agoWords, lastError, noteError, reportAsk, windowWords } from "./problem.ts";
+import { agoWords, lastError, noteCallError, noteError, reportAsk, windowWords } from "./problem.ts";
 
 const store = new Map<string, string>();
 beforeEach(() => {
@@ -29,6 +29,14 @@ it("keeps one error, the last, within its bound, also over a reload", async () =
   expect(fresh.lastError()).toBeUndefined();
   store.clear();
   expect(fresh.lastError()).toBeUndefined();
+});
+
+it("what the person may not do isn't a fault to report", () => {
+  noteError("before");
+  noteCallError("voice.status", "Only the owner of this Qixi can do that.", true);
+  expect(lastError()!.text).toBe("before");
+  noteCallError("cell.open", "No cell z", false);
+  expect(lastError()).toMatchObject({ text: "No cell z", during: "cell.open" });
 });
 
 it("an error without its message in the stack (Firefox) keeps both", () => {

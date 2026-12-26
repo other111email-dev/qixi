@@ -106,7 +106,7 @@ A few records about the project's own working setup are left out, so the numberi
 
 ### Qixi (the whole suite)
 
-Cited in code as Q0001. 76 records.
+Cited in code as Q0001. 80 records.
 
 - **Q0001** Qixi decision records: decisions about the whole suite go in docs/decisions/ with Q ids — accepted
 - **Q0002** 3D views orbit without a stop (one shared rotator in @qixi/workbench); a find pill's marker shows in every view at a size you can see — proposed
@@ -184,6 +184,10 @@ Cited in code as Q0001. 76 records.
 - **Q0076** A cell drawn from a KiCad file counts as having its schematic — proposed
 - **Q0077** An example has a number, and an older copy says so once — proposed
 - **Q0078** A knowledge base is the unit of trust, and a server can hold many — proposed
+- **Q0079** A chat works at its person's level: nobody sees another's chats, and no chat but the owner's reaches the server's own programs — proposed
+- **Q0080** The server's AIs are single models the owner sets up, opens to people one by one and limits; everyone may bring their own key or none — proposed
+- **Q0081** A person's own Claude Code, or another MCP program, joins over HTTPS with a key they make, at their level and never above Edit — proposed
+- **Q0082** One Server page in Settings for the owners: what needs a look, people and their AI, work, the machine — proposed
 
 ### Zhinü (schematic editor)
 

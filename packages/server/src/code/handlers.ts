@@ -3,6 +3,7 @@
  * runs, one a person and cell (runs.ts, D0532), each followed by every window that sees it.
  */
 import { randomUUID } from "node:crypto";
+import { mayWriteRules } from "@zhinu/kb-host";
 import { existsSync, lstatSync, readFileSync, statSync } from "node:fs";
 import { basename, isAbsolute, join, relative } from "node:path";
 import {
@@ -16,7 +17,7 @@ import { type DetailHost, runDetail } from "./detail.ts";
 import { LiveWorker } from "./live-host.ts";
 import { picoFlash } from "./live-pico-image.ts";
 import { asked } from "../access/limits.ts";
-import { personKey } from "../access/store.ts";
+import { personKey, samePerson } from "../access/store.ts";
 import { pinRows, pinsInSource, PROBE_S } from "./pins.ts";
 import { type Run, type RunClient, Runs, type RunsEnv } from "./runs.ts";
 import { fenced } from "./tool-run.ts";
@@ -95,6 +96,11 @@ export class CodeHost {
   private readonly breaks = new Map<string, Record<string, number[]>>();
   private readonly building = new Set<string>();
   readonly runs: Runs;
+
+  /** Somebody may no longer be here: their programs end. */
+  left(person: string): void {
+    for (const r of [...this.runs.list]) if (samePerson(r.by, person)) void this.runs.end(r).catch((e: Error) => console.error(`Qixi: a program couldn't be ended: ${e.message}`));
+  }
 
   constructor(env: CodeHostEnv) {
     this.env = env;
@@ -219,6 +225,15 @@ export class CodeHost {
   }
 
   // ---------- Methods ----------
+
+  /** Every live run here, for the owner's Server page, and an end to one of them. */
+  working(): { id: string; by: string; what: string; since?: string }[] {
+    return this.runs.list.map((r) => ({ id: r.worker.job.id, by: r.by, what: `${r.cellName}, ${r.worker.job.program}`, ...(r.since ? { since: r.since } : {}) }));
+  }
+  async stopRun(id: string): Promise<void> {
+    const r = this.runs.list.find((x) => x.worker.job.id === id);
+    if (r) await this.runs.end(r);
+  }
 
   handlers(): Handlers {
     return {
@@ -421,6 +436,7 @@ export class CodeHost {
     if (old && !(main in files) && !sourceFiles(dir).includes(main)) throw new Error(`${main} isn't in the program`);
     // What is sent as it was is nobody's change.
     const wrote = Object.entries(files).filter(([f, text]) => !there.has(f) || textHash(there.get(f)!) !== textHash(text));
+    for (const [f] of wrote) mayWriteRules(f); // before the first is written
     for (const [f, text] of wrote) {
       writeFileWhole(join(dir, f), text);
       if (there.has(f)) this.moveBreaks(dir, f, there.get(f)!.toString("utf8"), text);
@@ -612,7 +628,7 @@ export class CodeHost {
       (s) => this.runs.list.includes(run) && this.runs.publish(run, s),
       (why) => void this.runs.end(run, true, run.last ? { ...run.last, status: "error", error: why } : undefined),
     );
-    const run: Run = { worker, cell, cellName: this.env.cellName(), dir, sourceHash: b.sourceHash, breaksOf, by, others: person === undefined, last: null, details: [], detailStops: new Map(), asked: client.actor.kind === "agent" ? Date.now() : 0, used: Date.now(), given: new Map(), ...(person === undefined && !only.includes(by) ? { nobodys: true } : {}) };
+    const run: Run = { worker, cell, cellName: this.env.cellName(), dir, sourceHash: b.sourceHash, breaksOf, by, others: person === undefined, last: null, details: [], detailStops: new Map(), asked: client.actor.kind === "agent" ? Date.now() : 0, used: Date.now(), since: new Date().toISOString(), given: new Map(), ...(person === undefined && !only.includes(by) ? { nobodys: true } : {}) };
     this.runs.add(run);
     try {
       // An old build's lines aren't the new text's, which the breakpoints are of.

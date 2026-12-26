@@ -139,8 +139,10 @@ it("a viewer starts on nobody's cell and can look at everybody's; a removed pers
   expect((await vi.call("cells.list", {})).find((c) => c.id === "my/oled")!.by).toBe("Zoe");
   await vi.call("cell.open", { id: "my/oled" });
   expect((await vi.call("state.get", {}))!.designId).toBe("my/oled");
-  // Removed: every device of theirs gone.
+  // Signed out everywhere, she is still one of the people here; removed, as an owner does it, she isn't.
   for (const d of store.list().devices.filter((x) => x.person === "Zoe")) store.removeDevice(d.id);
+  expect((await vi.call("cells.list", {})).find((c) => c.id === "my/oled")!.by).toBe("Zoe");
+  expect(store.removePerson("Zoe")).toBe(true);
   expect((await vi.call("cells.list", {})).find((c) => c.id === "my/oled")!.by).toBeUndefined();
   const ann = await page("Ann");
   expect((await row(ann, "oled")).cell).toBeUndefined();

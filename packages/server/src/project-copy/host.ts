@@ -10,6 +10,7 @@ import { isAbsolute, join } from "node:path";
 import { pipeline } from "node:stream/promises";
 import { type Actor, type CopyMade, PROJECT_COPY_EXT, PROJECT_COPY_LIMITS, PROJECT_COPY_PIECE, type ProjectCopyMethods } from "@zhinu/core";
 import { KB_LOCAL_DIR } from "@zhinu/kb";
+import type { Named } from "../access/store.ts";
 import { refuseFile } from "./archive.ts";
 import { packProject } from "./pack.ts";
 import { planProject } from "./plan.ts";
@@ -23,6 +24,10 @@ export interface ProjectCopyHost {
   /** Whose files these are: the signed-in person, or the one name an owner's own computer has. */
   person(c: CopyClient): string;
   owner(c: CopyClient): boolean;
+  /** Whose chats go along. */
+  named(c: CopyClient): Named;
+  /** People sign in here, so each has chats of their own. */
+  signIn(): boolean;
   /** Save what is open, so the disk has it. */
   flush(): void;
   /** Bytes this person put on the server's disk beyond the message itself (Q0059). */
@@ -119,7 +124,7 @@ export function projectCopyHandlers(host: ProjectCopyHost): Handlers {
       host.flush();
       const { id, h } = await fresh(host.person(c), "made", 0);
       try {
-        const r = await working(h, () => packProject({ kb: root, project: String(project), chats: !!chats, by: nameOf(c.actor), at: host.now(), out: h.file }));
+        const r = await working(h, () => packProject({ kb: root, project: String(project), chats: !!chats, ...(host.signIn() ? { chatsOf: host.named(c) } : {}), by: nameOf(c.actor), at: host.now(), out: h.file }));
         h.bytes = h.have = r.bytes;
         host.wrote(c, r.bytes);
         const made: CopyMade = { id, ...r };

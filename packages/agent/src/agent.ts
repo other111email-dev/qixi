@@ -16,6 +16,23 @@ import { hostTool, runTool, type ToolContext, type ToolDef, TOOLS, toolsFor } fr
 
 export const DEFAULT_CONFIG: ChatConfig = { provider: "openai-compatible", model: "", baseUrl: "http://localhost:11434/v1" };
 
+/**
+ * A model reached by way of the server's own code (Q0080), which holds the key, checks who may use it and
+ * counts it: the providers here get neither key nor address.
+ */
+export interface ModelAccess {
+  /** Sends one request to the model's API: `url`'s path and the body are used, never its host. */
+  fetch: typeof fetch;
+  /** As its people read it, e.g. "Server AI: Sonnet 5.6". */
+  name: string;
+  /** For provenance, without the address. */
+  label: string;
+  /** Where what they write goes, when it leaves the server's own network. */
+  host?: string;
+  /** The model takes an effort setting (Anthropic models differ). Undefined: send none. */
+  effort?: boolean;
+}
+
 /** How the agent is named in provenance. */
 export function providerLabel(c: ChatConfig): string {
   if (c.provider === "anthropic") return "anthropic (cloud) via Zhinü chat";
@@ -104,12 +121,18 @@ export function whereOf(c: ChatConfig): { where: "local" | "cloud"; host: string
 }
 
 /** A model that only looks and answers (no tools, nothing kept): an image model (D0144), or the chat model asked to read a picture (D0134). */
-export function createViewer(c: ChatConfig, cwd: string): ChatModel {
-  if (c.provider === "claude-code") return new ClaudeCodeModel({ model: c.model || "claude-opus-5-5", cwd, access: "read", appendSystemPrompt: "You are describing an image for Zhinü, a schematic editor. Answer with text only; you have no tools." });
-  return createModel(c);
+export function createViewer(c: ChatConfig, cwd: string, access?: ModelAccess): ChatModel {
+  if (c.provider === "claude-code" && !access) return new ClaudeCodeModel({ model: c.model || "claude-opus-5-5", cwd, access: "read", appendSystemPrompt: "You are describing an image for Zhinü, a schematic editor. Answer with text only; you have no tools." });
+  return createModel(c, undefined, access);
 }
 
-export function createModel(c: ChatConfig, host?: ClaudeCodeHost): ChatModel {
+export function createModel(c: ChatConfig, host?: ClaudeCodeHost, access?: ModelAccess): ChatModel {
+  if (access) {
+    if (!c.model) throw new Error("Choose a model first.");
+    if (c.provider === "anthropic") return new AnthropicModel({ model: c.model, fallbacks: false, access });
+    if (c.provider === "openai-compatible") return new OpenAICompatModel({ baseUrl: "http://server-ai.invalid/v1", model: c.model, name: access.name, fetch: access.fetch });
+    throw new Error("Claude Code isn't available here");
+  }
   if (c.provider === "claude-code") {
     if (!host) throw new Error("Claude Code isn't available here");
     const model = c.model || "claude-opus-5-5";

@@ -9,6 +9,7 @@ import { basename, dirname, join, relative } from "node:path";
 import { type Actor, type HistoryBatch, type TextEditMethods, type TextFile, VERILOG_DIR, VERILOG_MAX_BYTES, verilogNameOk, type Written } from "@zhinu/core";
 import { appendHistoryFile, isInside } from "@zhinu/kb-host";
 import { rawFrontMatter, readHistory } from "@zhinu/kb";
+import { isAgentRules, RULES_ARE_OWNERS } from "@zhinu/kb-host";
 import { itemDir } from "../workspace.ts";
 import { simViewDir } from "../sim/view.ts";
 import { codeDir, notLinked, programLog, programNames, sourceNameOk, writeFileWhole } from "./programs.ts";
@@ -130,6 +131,7 @@ export function textHandlers(host: TextHost): TextHandlers {
     const readOnly = rule.readOnly ?? not
       ?? (bytes.length > rule.max ? `This file is over ${rule.max / 1024} KB, too big to change here` : undefined)
       ?? (!host.edits(client) ? "You can look at this Qixi's files, not change them" : undefined)
+      ?? (isAgentRules(full) && !host.owner(client) ? RULES_ARE_OWNERS : undefined)
       ?? ((library || rule.verilog) && !host.owner(client) ? (rule.verilog ? "Verilog is a program on the computer Qixi runs on: only the owner of this Qixi changes it" : "Only the owner of this Qixi changes library cells") : undefined);
     const last = inCell ? fileHistory(cell).reverse().find((e) => e.file === rel) : undefined;
     const written: Written | undefined = last && { by: last.by, at: last.at, ...(last.why ? { why: last.why } : {}), ...(last.hash === hash ? {} : { since: true }) };

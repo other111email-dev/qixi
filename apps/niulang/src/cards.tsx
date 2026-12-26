@@ -17,7 +17,7 @@
  */
 import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import type { FitFinding, NamedRef } from "@niulang/core";
-import { lazyPanel, typingIn } from "@qixi/workbench";
+import { chatHasAi, lazyPanel, typingIn } from "@qixi/workbench";
 import { chatStore } from "./chat.ts";
 import { edgeWords, faceWords } from "./card-words.ts";
 import { FeatureDetails } from "./features-panel.tsx";
@@ -55,10 +55,7 @@ const dotted = (xs: ReactNode[]) => xs.filter(Boolean).flatMap((x, i) => (i ? [<
  */
 export async function askInChat(s: S, subject: string, known: string[]) {
   window.dispatchEvent(new CustomEvent("niulang-panel", { detail: "chat" }));
-  const st = await s.client.call("chat.status", {}).catch(() => undefined);
-  const cfg = st?.config;
-  const ready = !!cfg && (!!cfg.model || cfg.provider !== "openai-compatible");
-  if (!ready) {
+  if (!(await chatHasAi(s.client))) {
     chatStore.set([...chatStore.items, { kind: "info", text: [`**${subject}** (no model chosen, so this is what Niulang knows without one):`, ...known.map((k) => `- ${k}`)].join("\n") }]);
     return;
   }

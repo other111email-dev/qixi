@@ -116,9 +116,15 @@ import {
   checkFootprints, compareFootprintPads, footprintPadNumbers, partNumbersOf, partSymbol, type PythonPrefs } from "@zhinu/core";
 import { compareConnectivity, toSimpleNets, exportNetlist, importAltium, importKicadSchematic, importOrcad, importPadsLogic, isStepFile, NETLIST_KINDS, netlistCommands, parseNetlist, parseSymbolLibrary } from "@zhinu/kicad-io";
 import { isAbsolute, join } from "node:path";
-import { ChatHost, checkAttachments, readAttachment, saveAttachments, sentTo } from "./chat.ts";
+import { AiHost } from "./ai/host.ts";
+import { programHandlers } from "./ai/programs.ts";
+import { ServerPage } from "./server-page.ts";
+import { backupFolder, backupsState } from "./backups/folder.ts";
+import { ChatHost, type ChatRoute, checkAttachments, readAttachment, saveAttachments, sentTo } from "./chat.ts";
 import { ChatWindowLog, forReading, oneLine, windowHandle, windowsContext } from "./chat-windows.ts";
 import { FollowedChats, focusLine, placeKey, type Where, whereOf } from "./chat-focus.ts";
+import { callOf } from "@zhinu/kb-host";
+import { chatFilesOf, NOT_YOUR_CHAT, withoutChats } from "./chat-privacy.ts";
 import { appendExchange, type CellFilter, chatMatches, findChat, isChatId, LEGACY_CHAT_ID, listChats, newChatId, readAll, readChat, renameChat, summaryOf, trashChat } from "./chat-folder.ts";
 import { boardsHome, cellBoardOf, cellViewBoardOf, tracked } from "./cell-whiteboards.ts";
 import { type DesignRoots, type DesignSource, listDesigns, readDesignFile } from "./designs.ts";
@@ -136,9 +142,10 @@ import { ConsentStore, consentNeeded } from "./consent.ts";
 import type { Access, Gate, Standing } from "./access/gate.ts";
 import type { Limits } from "./access/limits.ts";
 import { backupHandlers } from "./backups/download.ts";
+import { forgetPerson } from "./access/forget.ts";
 import { accessHandlers, accessMe } from "./access/handlers.ts";
-import { checkEditorParams, EVENT_ACCESS, type GuardContext, GUARDS, LONG_WORK, METHOD_ACCESS, sharedKbPath } from "./access/methods.ts";
-import { samePerson } from "./access/store.ts";
+import { CHAT_WRITES, checkEditorParams, EVENT_ACCESS, type GuardContext, GUARDS, LONG_WORK, METHOD_ACCESS, sharedKbPath } from "./access/methods.ts";
+import { type Named, personKey, rightsOf, samePerson } from "./access/store.ts";
 import { type Asker, examplesBy, isMine, madeBy, projectBy } from "./whose.ts";
 import { topCell } from "@zhinu/board";
 import { LastMoves, MAX_TEXT, movedInstances, movedSymbols, personBehind, PersonColours, POINTER_MS, pointerAt, Selections, smallEnough } from "./people.ts";
@@ -205,7 +212,7 @@ import { clampStep, fnv1a64, GUIDE_ID, GUIDES, makeReal, REAL_ID, realText, Netl
 import { editCellHeadless, writeDerivedFiles } from "./cell-edit.ts";
 import { type CellRowsTable, cellFolderName, type FeaturesState, kbRootOf, modelRecordLine, pageList, schematicRefs, withoutKbEnv } from "@zhinu/core";
 import { UndoRefused, undoNote, shortActor, type UndoReply, agentEditsDefault, agentEditsOf, CLAUDE_CODE_MODE_DEFAULT, isClaudeCodeMode } from "@zhinu/core";
-import { accessAllows, amongOthers, type AccessLevel, accessRefusal, parseReading, planReading, READING_PROMPT, runErc, type BlockShape, type Sketch, buildReading, type LibSymbol as CoreLibSymbol, type SymbolPlan } from "@zhinu/core";
+import { type AiMethods, accessAllows, amongOthers, type AccessLevel, AccessRefusal, accessRefusal, parseReading, planReading, READING_PROMPT, runErc, type BlockShape, type Sketch, buildReading, type LibSymbol as CoreLibSymbol, type SymbolPlan } from "@zhinu/core";
 import { type DrcEnv, drcRules, keepWaiver, lastDrc, runDesignDrc, unwaive, waiveFinding } from "./drc-host.ts";
 import { lastFabFiles, writeDesignFabFiles } from "./fab-host.ts";
 import { drcLayout } from "./drc-host.ts";
@@ -225,7 +232,7 @@ import { DATASHEET_LIB, designItems, itemsText, GENERIC_KICAD_LIB, KICAD_LIBRARY
 import { designItemsHost, viewFoldersOf } from "./design-items.ts";
 import { cellPartUpdates, cellPartUses, cellSymbolPath, readCellSymbol, saveCellSymbol } from "./cell-symbol.ts";
 import { fabView } from "./fab-view.ts";
-import { type JobRunner, jobs as defaultJobs } from "./jobs.ts";
+import { type JobRunner, jobs as defaultJobs, PersonWork, workFor } from "./jobs.ts";
 import { watchKb } from "./kb-watch.ts";
 import { filterForPart, kindOf, type PartTarget, partTarget } from "@zhinu/core";
 import { footprintShape, shapeSummary } from "@zhinu/core";
@@ -395,6 +402,10 @@ interface Client {
   actor?: Actor;
   /** How it connected (session map, D0078). */
   info: { userAgent?: string; inProcess?: boolean };
+  /** The person's work its calls belong to (jobs.ts). */
+  work?: PersonWork;
+  /** Its person was an owner when last looked at (endSignedOut). */
+  owned?: boolean;
   /** One connection too many of its person's (Q0059): why it is refused. */
   over?: string;
   /** Who the gate says it is (Q0058). None: in process (the built-in chat, tests), which is the owner's. */
@@ -537,6 +548,7 @@ export class Session {
   private context = new AsyncLocalStorage<Client | { pinned: OpenDesign }>();
   private roots: DesignRoots;
   private chat: ChatHost;
+  private ai: AiHost;
   private libraries = new SymbolLibraries();
   /** Zhinü's part libraries: the generic one and the workspace's libraries/ folders (D0206, D0207). */
   private partLibraries = new PartLibraries(() => this.workspace);
@@ -638,11 +650,11 @@ export class Session {
     windows: (cell) => (cell === undefined ? [] : this.on(cell).filter((c) => c.actor!.kind === "human") as (Client & { actor: Actor })[]),
     who: (c) => {
       const now = this.standing(c as Client), a = c.actor;
-      const person = (c as Client).access?.via === "device" ? now?.person : a.kind === "human" ? a.id : a.onBehalfOf;
+      const person = (c as Client).access?.device ? now?.person : a.kind === "human" ? a.id : a.onBehalfOf;
       return { ...(person === undefined ? {} : { person }), owner: now?.level === "owner", edits: now?.level === "owner" || now?.level === "editor" };
     },
     writes: (c) => this.writesText(c as Client),
-    here: (person) => [...this.clients.values()].some((c) => c.actor?.kind === "human" && samePerson((c.access?.via === "device" ? this.standing(c)?.person : undefined) ?? c.actor.id, person)),
+    here: (person) => [...this.clients.values()].some((c) => c.actor?.kind === "human" && samePerson((c.access?.device ? this.standing(c)?.person : undefined) ?? c.actor.id, person)),
     gone: (c) => (c as Client).id !== undefined && !this.clients.has((c as Client).id),
     send: (c, state) => this.send(c as Client, { event: "live", data: state as never }),
     signIn: () => !!this.gate?.signIn,
@@ -1177,8 +1189,44 @@ export class Session {
   private readonly python: PythonRunner;
 
   private as<T>(c: Client | { pinned: OpenDesign }, fn: () => T): T {
-    return this.context.run(c, fn);
+    return "pinned" in c ? this.context.run(c, fn) : callOf(() => this.standing(c)?.level === "owner", () => this.context.run(c, () => workFor(this.workOf(c), fn)));
   }
+
+  /** By person key: the work going on for each signed-in person (jobs.ts), ended with their sign-in. */
+  private readonly work = new Map<string, PersonWork>();
+  private workOf(c: Client): PersonWork | undefined {
+    if (!c.access?.device) return undefined;
+    if (!c.work) {
+      const person = this.standing(c)?.person;
+      if (person === undefined) return undefined;
+      const key = personKey(person);
+      const id = this.gate?.store.personId(person);
+      let work = this.work.get(key);
+      // From no id to one (the app's own person, at their first phone link) is no other person.
+      if (work) work.id ??= id;
+      if (work && work.id !== id) this.endWork(key, work); // removed and invited again since
+      if (!work || work.ended) this.work.set(key, (work = new PersonWork(person, id)));
+      c.work = work;
+    }
+    return c.work;
+  }
+  private endWork(key: string, w: PersonWork): void {
+    this.work.delete(key);
+    this.jobs.endWork(w);
+    this.code.left(w.person);
+  }
+
+  /** Whose what is kept under a connection's person is (Q0079): which person of the name, where people sign in. */
+  private named(c: Client, person = c.actor ? personOf(c.actor) : ""): Named {
+    if (!this.gate?.signIn) return { name: person };
+    try {
+      const n = this.gate.store.named(person);
+      return n.id === "" && !c.access?.device ? { name: n.name } : n; // a program at this computer, for its own person
+    } catch {
+      return { name: person, id: "" }; // the list can't be read: nobody's
+    }
+  }
+
 
   /** `rpcUrl`: this session's WebSocket address, once known (for agents started as separate processes). */
   /** `parts`: part search options (the desktop app's OS keychain, D0101; tests: mock endpoints). */
@@ -1187,6 +1235,7 @@ export class Session {
     this.gate = opts.gate;
     this.limits = opts.limits;
     if (opts.gate) opts.gate.onChange = () => this.endSignedOut();
+    this.forgetRemoved(); // from now on
     this.kbFileListeners.push((path) => this.layoutEd.fileChanged(path)); // F2 (e17): layout.jsonl reloads after a conflict is decided
     this.roots = roots;
     this.kbFileListeners.push(this.reloadSchematic);
@@ -1217,6 +1266,47 @@ export class Session {
     this.parts = new PartSearchHost({ ...(opts.configDir ? { configDir: opts.configDir } : {}), ...opts.parts });
     // The chat agent joins in process, like any other client.
     this.chat = new ChatHost(memorySocket((ws) => this.connect(ws, { inProcess: true })), opts.rpcUrl ?? (() => undefined), opts.configDir);
+    this.chat.idOf = (person) => (this.gate?.signIn ? rightsOf(this.gate.store.named(person)) : undefined);
+    // …with the rights of the person whose window it answers (Q0079), never the server's own: its connection carries
+    // the window's sign-in, so each call is held to that person's level and limits, and ends when they are signed out.
+    this.chat.socketFor = (win) => memorySocket((ws) => {
+      const c = this.clients.get(win);
+      if (!c) return this.refuse(ws);
+      this.connect(ws, { inProcess: true, ...(c.access ? { access: c.access } : {}) });
+    });
+    this.chat.dropped = (win) => this.ai.forget(win);
+    this.ai = new AiHost({
+      configDir: opts.configDir ?? process.env.ZHINU_CONFIG_DIR ?? join(homedir(), ".config", "zhinu"),
+      box: opts.parts?.secretBox,
+      window: (id) => {
+        const c = this.clients.get(id), now = c && this.standing(c);
+        const person = now?.person ?? (c?.actor?.kind === "human" ? c.actor.id : undefined);
+        return c && now && person !== undefined && !c.info.inProcess ? { id, person, level: now.level, device: c.access?.device, who: this.gate?.signIn ? this.named(c, person) : undefined } : undefined;
+      },
+      people: () => {
+        // Without sign-in the list says nothing about who is here; the app's own window isn't on it (store.ts).
+        if (!this.gate?.signIn) return undefined;
+        try {
+          const list = this.gate.store.people(), app = this.gate.store.appPerson;
+          return app && !list.some((p) => samePerson(p.name, app)) ? [...list, { name: app, level: "owner" as const }] : list;
+        } catch {
+          return undefined; // a list that can't be read: nobody is taken off it
+        }
+      },
+      removed: (person, id) => !!this.gate?.store.wasRemoved(person, id),
+      computer: () => this.chat.computer(),
+      changed: (person) => {
+        for (const c of this.clients.values()) if (!c.info.inProcess && c.actor?.kind === "human" && (person === undefined || samePerson(c.actor.id, person) || this.standing(c)?.level === "owner")) this.send(c, { event: "ai", data: null });
+      },
+      host: this.gate?.server && new URL(this.gate.server.origin).hostname,
+    });
+    this.ai.placeOf = (device) => {
+      const d = this.gate?.store.byDevice(device);
+      return d && personKey(d.person);
+    };
+    this.chat.routeOf = (win) => this.ai.route(win);
+    this.chat.whyNone = (win) => this.ai.whyNone(win);
+    this.chat.programsFor = (win) => this.isOwner(win);
     this.rpcUrl = opts.rpcUrl ?? (() => undefined);
     this.map = new SessionMapHost(() => this.mapFacts(), (id, event, data) => {
       const c = this.clients.get(id);
@@ -1256,16 +1346,16 @@ export class Session {
       if (c) this.send(c, { event: "chat", data: e });
     };
     this.chat.onWaiting = () => this.map.changed();
-    this.chat.contextFor = (who, win) => [this.agentRules(), this.unit.prompt(who), ...this.hostOn().map((a) => a.context?.(who, win)), windowsContext(this.chatWindows(who, win))].filter((x) => !!x).join("\n\n") || undefined;
+    this.chat.contextFor = (who, win) => [this.agentRules(!this.isOwner(win)), this.unit.prompt(who), ...this.hostOn().map((a) => a.context?.(who, win)), windowsContext(this.chatWindows(who, win))].filter((x) => !!x).join("\n\n") || undefined;
     this.loadAddons([]);
   }
 
   /** The knowledge base's rules for agents (Qixi Q0005): AGENTS.md, the open cell's project's AGENTS.md, AGENTS.local.md. */
-  private agentRules(): string | undefined {
+  private agentRules(shared: boolean): string | undefined {
     if (!this.workspace) return undefined;
     try {
       const dir = this.design ? designDir(this.workspace, this.design.id) : undefined;
-      return agentRulesText(this.workspace, dir ? projectOfDir(this.workspace, dir) : undefined);
+      return agentRulesText(this.workspace, dir ? projectOfDir(this.workspace, dir) : undefined, { shared });
     } catch {
       return undefined;
     }
@@ -1343,7 +1433,58 @@ export class Session {
 
   /** What a connection may do now; undefined: nothing any more (its device was removed or its time is over). */
   private standing(c: { access?: Access }): Standing | undefined {
-    return c.access && this.gate ? this.gate.standing(c.access) : c.access && c.access.via === "device" ? undefined : { level: "owner" };
+    return c.access && this.gate ? this.gate.standing(c.access) : c.access?.device ? undefined : { level: "owner" };
+  }
+
+  /** Whether a window is an owner's now (this computer's own is; one that is gone isn't). */
+  private isOwner(window: string): boolean {
+    const c = this.clients.get(window);
+    return !!c && this.standing(c)?.level === "owner";
+  }
+
+  /** The `ai.*` methods, by the host that is there when they are called (the handlers are made before it). */
+  private aiMethods(): { [M in keyof AiMethods]: Handler<M> } {
+    const names: (keyof AiMethods)[] = ["ai.state", "ai.offered", "ai.key.save", "ai.key.remove", "ai.model.save", "ai.model.remove", "ai.model.limits", "ai.person", "ai.more", "ai.off", "ai.mine", "ai.choose", "ai.own.set", "ai.own.remove", "ai.ask"];
+    return Object.fromEntries(names.map((m) => [m, (p: unknown, c: Client & { actor: Actor }) => (this.aiHandlers ??= this.ai.handlers())[m](p as never, c)])) as never;
+  }
+  private aiHandlers: ReturnType<AiHost["handlers"]> | undefined;
+
+  /** What the Server page shows (server-page.ts). */
+  private serverPage(): ServerPage {
+    return (this.page ??= new ServerPage({
+      kb: this.workspace,
+      people: () => {
+        const l = this.gate?.store.list();
+        return (l?.people ?? []).map((p) => {
+          const seen = l!.devices.filter((d) => samePerson(d.person, p.name)).map((d) => d.lastSeen).sort().at(-1);
+          return { name: p.name, level: p.level, ...(seen ? { lastSeen: seen } : {}) };
+        });
+      },
+      here: (person) => [...this.clients.values()].some((c) => !c.info.inProcess && c.actor?.kind === "human" && samePerson(c.actor.id, person)),
+      ai: () => this.ai.state(),
+      jobs: () => this.jobs.list(),
+      stopJob: (id, by) => void this.jobs.cancel(id, by),
+      live: () => this.code.working(),
+      stopLive: (id) => this.code.stopRun(id),
+      backups: () => {
+        const dir = this.gate?.signIn ? backupFolder() : undefined;
+        return dir ? backupsState(dir) : undefined;
+      },
+      floor: () => this.limits?.floor,
+      niulangOff: () => this.hostAddons.some((a) => a.manifest.id === "niulang") && !this.features.isOn("niulang"),
+    }));
+  }
+  private page: ServerPage | undefined;
+
+  /** The person the call being answered is for. */
+  private askingPerson(): string | undefined {
+    const c = this.context.getStore();
+    return c && "actor" in c ? personBehind(c.actor) : undefined;
+  }
+
+  /** A connection that may not be: closed before it says anything. */
+  private refuse(ws: ServerSocket): void {
+    queueMicrotask(() => ws.close?.());
   }
 
   /** The call being answered is an owner's own (or nobody signed in, or Qixi's own work); an editor's or viewer's isn't. */
@@ -1378,13 +1519,73 @@ export class Session {
 
   /** The person the limits hold for (Q0059): anyone signed in who isn't an owner, and the agents working for them. */
   private limited(c: Client): string | undefined {
-    const now = this.limits && c.access?.via === "device" ? this.standing(c) : undefined;
+    const now = this.limits && c.access?.device ? this.standing(c) : undefined;
     return now && now.level !== "owner" ? now.person : undefined;
+  }
+
+  /** When a device was last here is also when its connection ended (the list says the day). */
+  private seenNow(c: Client): void {
+    try {
+      if (c.access?.device && !c.info.inProcess) this.gate?.store.seen(c.access.device);
+    } catch {
+      /* a list that can't be written: said where it is read */
+    }
+  }
+
+  /** An owner no more: what runs with an owner's rights (Claude Code here, this computer's own model) ends now, and the chat the window shows may be one only owners see. */
+  private lowered(c: Client): void {
+    c.owned = false;
+    this.chat.drop(c.id, false);
+    this.chatConv.delete(c.id);
+    this.chatCurrent.delete(c.id);
+    this.chatFocusSent.delete(c.id);
+  }
+
+  /** Ids of removed people whose last cells and folders are gone already; undefined until the list could be read. */
+  private forgotten: Set<string> | undefined;
+  /** Whoever was removed since the last look, on the page or in the terminal: their settings are in this server's memory too. */
+  private forgetRemoved(): void {
+    if (!this.gate) return;
+    try {
+      const gone = this.gate.store.removed();
+      // Those from before this server started: the program that removed them did it.
+      for (const p of this.forgotten ? gone.filter((x) => !this.forgotten!.has(x.id)) : []) {
+        for (const k of [...this.lastOf.keys()]) if (samePerson(k, p.name)) this.lastOf.delete(k);
+        forgetPerson(p.name, { prefs: this.prefs, explorerRoots: this.explorerRoots });
+      }
+      this.forgotten = new Set(gone.map((x) => x.id));
+    } catch (e) {
+      console.error(`Qixi: couldn't drop the last cells of people who were removed: ${(e as Error).message}`);
+    }
   }
 
   /** Close the connections of devices that may not be here any more (Q0058). */
   private endSignedOut(): void {
-    for (const c of [...this.clients.values()]) if (c.access?.via === "device" && !this.standing(c)) c.ws.close?.();
+    for (const c of [...this.clients.values()]) {
+      if (!c.access?.device) continue;
+      const now = this.standing(c);
+      if (!now) c.ws.close?.();
+      else if (now.level === "owner") c.owned = true;
+      else if (c.owned) {
+        this.lowered(c);
+      }
+    }
+    try {
+      for (const [key, w] of [...this.work]) {
+        const id = this.gate?.store.personId(w.person);
+        w.id ??= id;
+        if (this.gate?.store.signedIn(w.person) && (id === undefined || id === w.id)) continue;
+        this.endWork(key, w);
+      }
+    } catch (e) {
+      console.error(`Qixi: couldn't end what people who left had going on: ${(e as Error).message}`);
+    }
+    this.forgetRemoved();
+    try {
+      this.ai.prune((id) => !!this.gate?.store.byDevice(id));
+    } catch (e) {
+      console.error(`Qixi: couldn't take the AIs of people who left away: ${(e as Error).message}`);
+    }
   }
 
   /** The level a method needs, by the session's table or its host add-on's; a method listed in neither: the owner. */
@@ -1402,18 +1603,49 @@ export class Session {
       setImmediate(() => client.ws.close?.());
       throw new Error("You're signed out of this Qixi. Ask its owner for a new link");
     }
+    if (this.gate?.signIn) this.notOthersChats(client, now.person ?? "", method, (params ?? {}) as Record<string, unknown>);
     if (now.level === "owner") return;
     const needs = this.accessFor(method, params);
-    if (!accessAllows(now.level, needs)) throw new Error(accessRefusal(now.level, needs, method));
+    if (!accessAllows(now.level, needs)) throw new AccessRefusal(accessRefusal(now.level, needs));
     const p = (params ?? {}) as Record<string, unknown>;
     if (needs === "editor") {
-      checkEditorParams(p);
+      checkEditorParams(p, method);
       // Nothing more is written on a full disk; what ends a job still goes.
       const full = STOPS.has(method) ? undefined : this.limits?.full(now.person ?? "");
       if (full) throw new Error(`Not done: ${full}`);
     }
+    if (CHAT_WRITES.has(method)) {
+      const full = this.limits?.full(now.person ?? "");
+      if (full) throw new Error(`Not sent: ${full}`);
+    }
     const guard = GUARDS[method as keyof Methods];
     if (guard) this.as(client, () => guard(p, this.guardContext(now.person ?? "")));
+  }
+
+  /** Refuses a file with someone else's chat, whichever method would read it, an owner's call too (Q0079). */
+  private notOthersChats(client: Client, person: string, method: string, p: Record<string, unknown>): void {
+    if (!this.workspace) return;
+    const ask = (root: string, path: string) => {
+      const rel = this.as(client, () => this.guardContext(person).kbPath(root, path));
+      if (rel !== undefined && chatFilesOf(this.workspace!, this.named(client, person))(rel)) throw new Error(NOT_YOUR_CHAT);
+    };
+    const onDisk = (dir: unknown, path: unknown) => {
+      let rel: string;
+      try {
+        rel = relative(realpathSync(this.workspace!), realpathSync(insideDir(openableDir(String(dir)), String(path ?? ""))));
+      } catch {
+        return; // the method itself says what is wrong with it
+      }
+      if (!rel.startsWith("..") && !isAbsolute(rel)) ask("kb", rel.split(sep).join("/"));
+    };
+    if (/^files\.(read|readBytes|text|write|writePlotView)$/.test(method)) ask(String(p["root"]), String(p["path"] ?? ""));
+    else if (/^folder\.(read|readBytes)$/.test(method)) onDisk(p["dir"], p["path"]);
+    else if (method.startsWith("plot.") && (p["fileId"] ?? p["file"]) !== undefined) {
+      const id = String(p["fileId"] ?? p["file"]), m = /^(disk|folder):([^:]+):(.+)$/.exec(id);
+      if (!m) ask("kb", id);
+      else if (m[1] === "disk") ask(m[2]!, m[3]!);
+      else onDisk(decodeURIComponent(m[2]!), m[3]!);
+    }
   }
 
   private guardContext(person: string): GuardContext {
@@ -1466,6 +1698,9 @@ export class Session {
   /** Call a method as a connection, from inside the session (a host add-on's tool, D0225): the same checks as a message. */
   private invoke(client: Client & { actor: Actor }, method: string, params: unknown): Promise<unknown> {
     const h = this.handlerFor(client, method, params);
+    // The tool that asks is open to viewers; what it writes counts as the person's all the same (Q0059).
+    const person = this.limited(client);
+    if (person !== undefined && this.accessFor(method, params) === "editor") this.limits!.wrote(person, Buffer.byteLength(JSON.stringify(params ?? {})));
     return this.as(client, async () => h(params as never, client));
   }
 
@@ -1516,9 +1751,10 @@ export class Session {
     const { access, ...info } = how;
     const client: Client = { id: randomUUID(), since: Date.now(), ws, info, active: 0, ...(access ? { access } : {}) };
     this.clients.set(client.id, client);
-    const who = this.limited(client);
+    // The chat's own agent isn't a window: it doesn't count as one, and is never one too many.
+    const who = info.inProcess ? undefined : this.limited(client);
     if (who !== undefined) {
-      const theirs = [...this.clients.values()].filter((c) => c.access?.via === "device" && this.standing(c)?.person === who);
+      const theirs = [...this.clients.values()].filter((c) => !c.info.inProcess && c.access?.device && this.standing(c)?.person === who);
       const max = this.limits!.settings.connections;
       if (theirs.length > max) {
         // Told why on their first call, then closed; more of them than are allowed at all are closed at once.
@@ -1527,11 +1763,13 @@ export class Session {
         setTimeout(() => ws.close?.(), OVER_CLOSE_MS).unref();
       }
     }
-    ws.on("message", (raw) => void this.onMessage(client, String(raw)));
+    // A promise nobody waits for ends Node when it fails: whatever a message is, it may not.
+    ws.on("message", (raw) => void this.onMessage(client, String(raw)).catch((e: Error) => console.error(`Qixi: a message couldn't be answered: ${e.message}`)));
     ws.on("close", () => {
       // Followers of this window may now be on another design (an agent: its person's other window).
       const before = new Map([...this.clients.values()].map((c) => [c.id, this.designIdOf(c)]));
       this.clients.delete(client.id);
+      this.seenNow(client);
       this.code.look();
       this.bigPlots.closeOwner(client.id);
       this.chat.takeBack({ asker: client.id });
@@ -1698,7 +1936,7 @@ export class Session {
    */
   private windowTarget(c: Client & { actor: Actor }, handle?: string): Methods["window.target"]["result"] {
     const person = personOf(c.actor);
-    const mine = [...this.clients.values()].filter((x) => x.actor?.kind === "human" && x.actor.id === person && !x.info.inProcess);
+    const mine = [...this.clients.values()].filter((x) => this.windowOf(x, person));
     let w: Client | undefined;
     if (handle) {
       w = mine.find((x) => windowHandle(x.id) === handle || x.id === handle);
@@ -1748,6 +1986,9 @@ export class Session {
     } catch {
       return;
     }
+    if (typeof msg !== "object" || msg === null) return;
+    // The id goes back with the answer: a deeply nested one could be read and not written.
+    if (typeof msg.id !== "number" && !(typeof msg.id === "string" && (msg.id as string).length <= 100)) return;
     try {
       // Old method names (design.*, board.*) are deprecated aliases of the new ones (D0472), from any client.
       if (typeof msg.method === "string") msg.method = canonicalMethod(msg.method);
@@ -1766,7 +2007,7 @@ export class Session {
       const token = this.stalls.begin(msg.method);
       try {
         const call = () => this.as(client, () => this.stalls.slice(msg.method, () => h(msg.params as never, client as Client & { actor: Actor })));
-        if (person !== undefined && this.accessFor(msg.method, msg.params) === "editor") this.limits!.wrote(person, bytes);
+        if (person !== undefined && (this.accessFor(msg.method, msg.params) === "editor" || CHAT_WRITES.has(msg.method))) this.limits!.wrote(person, bytes);
         // Niulang's commands that write rebuild in its engine; the ones here are long by their nature.
         const long = person !== undefined && (LONG_WORK.has(msg.method) || (msg.method.startsWith("niulang.") && this.accessFor(msg.method, msg.params) === "editor"));
         const theirs = () => (person === undefined ? call() : this.limits!.during(person, call));
@@ -1791,7 +2032,7 @@ export class Session {
       // Newcomers learn who is already here.
       if (msg.method === "hello") this.send(client, { event: "presence", data: await this.as(client, () => this.handlers["presence.list"]({}, client as Client & { actor: Actor })) });
     } catch (e) {
-      this.send(client, { id: msg.id, error: { message: (e as Error).message } });
+      this.send(client, { id: msg.id, error: { message: (e as Error).message, ...(e instanceof AccessRefusal ? { refused: true as const } : {}) } });
     }
   }
 
@@ -1803,6 +2044,7 @@ export class Session {
 
   /** Stop helper processes (the voice worker). */
   close(): void {
+    this.forgetRemoved(); // removed in the terminal a moment ago: what is in the files now may be from this server's memory
     this.python.stop();
     this.code.close();
     this.offJobs();
@@ -1891,6 +2133,9 @@ export class Session {
     return {};
   }
 
+  /** A window of this person's own that may still be here: not one of a removed person of the same name, about to close. */
+  private windowOf = (c: Client, person: string): boolean => !c.info.inProcess && c.actor?.kind === "human" && c.actor.id === person && !!this.standing(c);
+
   /**
    * `person`'s chat windows (D0290): their own connections (not agents, not in-process), except `except` (the caller's
    * own window). Never another person's: this is the only list chat.recent reads windows from.
@@ -1898,7 +2143,7 @@ export class Session {
   private chatWindows(person: string, except?: string): ChatWindowInfo[] {
     const out: ChatWindowInfo[] = [];
     for (const c of this.clients.values()) {
-      if (c.id === except || c.info.inProcess || c.actor?.kind !== "human" || c.actor.id !== person) continue;
+      if (c.id === except || !this.windowOf(c, person)) continue;
       const st = this.chat.windowState(c.id), log = this.chatLog.get(c.id);
       const last = log?.pending ?? (log?.exchanges.length ? { question: log.exchanges.at(-1)!.question, at: log.exchanges.at(-1)!.at } : undefined);
       out.push({
@@ -1924,7 +2169,7 @@ export class Session {
       const h = p.window.trim().toLowerCase();
       // Only among the person's own windows (the caller's included: reading your own chat is harmless): another
       // person's window gets the same answer as one that doesn't exist.
-      const mine = [...this.clients.values()].filter((c) => !c.info.inProcess && c.actor?.kind === "human" && c.actor.id === person && h.length >= 4 && c.id.startsWith(h));
+      const mine = [...this.clients.values()].filter((c) => this.windowOf(c, person) && h.length >= 4 && c.id.startsWith(h));
       if (mine.length !== 1) throw new Error(mine.length ? `More than one of your windows starts with ${h}: give more of its handle` : `No window ${p.window} of yours is open (chat.windows lists them; a closed window's chat is in its saved transcript: give design or kb)`);
       const c = mine[0]!, log = this.chatLog.get(c.id)?.exchanges ?? [];
       const app = c.app ?? (c.designId ? "zhinu" : "window"), handle = windowHandle(c.id);
@@ -1961,7 +2206,7 @@ export class Session {
       ({ dir, cell } = b ? { dir: join(b.kb, "chat"), cell: b.cell } : { dir: join(d, "chat"), cell: undefined });
     }
     // Every chat in that folder (D0315) that is this place's (D0468), the person's own exchanges only (D0290 §2).
-    const all = readAll(dir, cell).filter((x) => x.by === person);
+    const all = readAll(dir, this.named(client, person), cell);
     return {
       source: { ...(p.item !== undefined ? { item: p.item } : p.kb ? { kb: true } : { designId: p.design! }), transcript: relKey(this.workspace, dir) },
       exchanges: all.slice(-n).map((x) => forReading(x, dir, this.workspace)),
@@ -2086,6 +2331,11 @@ export class Session {
     return existsSync(dir) ? { dir, cell: undefined } : undefined;
   }
 
+  /** Only the chats a person wrote: for everyone but an owner (chat-folder.ts, listChats). */
+  private strictly(c: Client): boolean {
+    return this.standing(c)?.level !== "owner";
+  }
+
   /** The person's connections showing the chat window `from` is in (Qixi Q0015: its permission cards go to all of them). */
   private sameChat(from: string): Client[] {
     const srcActor = this.clients.get(from)?.actor;
@@ -2097,6 +2347,15 @@ export class Session {
       const w = this.chatWindowOf(c);
       return c.id === from || w.id === from || (!!chat && this.chatCurrent.get(w.id)?.id === chat);
     });
+  }
+
+  /** Whose AI works for a call: the one its person's chat uses, and none when that has none. Nobody's window: this computer's own. */
+  private aiOf(c: Client): ChatRoute {
+    const w = this.chatWindowOf(c);
+    if (w.actor?.kind !== "human") return this.chat.computer();
+    const route = this.chat.routeOf(w.id);
+    if (!route) throw new Error(this.chat.whyNone(w.id));
+    return route;
   }
 
   /** The window that chats: a person's own connection, or (an agent) the window it follows. */
@@ -2126,7 +2385,7 @@ export class Session {
   private currentChat(c: Client): { dir?: string; id: string; fresh?: boolean; title?: string } | undefined {
     const homes = this.chatHomes(c);
     const cur = this.chatCurrent.get(c.id);
-    const person = c.actor ? personOf(c.actor) : undefined;
+    const person = c.actor ? personOf(c.actor) : undefined, who = person === undefined ? undefined : this.named(c, person);
     const home = homes[0];
     const w = this.whereKnown(c);
     const key = person ? placeKey(w) : undefined;
@@ -2140,9 +2399,10 @@ export class Session {
     const own = inKb ? this.ownHome(c) : undefined;
     const here = w.design ?? w.item;
     const touched: CellFilter = !inKb ? home?.cell : here ? [here, ...(typeof own?.cell === "string" ? [own.cell] : [])] : undefined;
-    const latest = home?.dir && existsSync(home.dir) ? listChats(home.dir, person, touched)[0] : undefined;
+    const latest = home?.dir && existsSync(home.dir) ? listChats(home.dir, who, touched, this.strictly(c))[0] : undefined;
     const f = key && person ? this.chatFollowed.get(person, key) : undefined;
-    const followed = f ? findChat(f.dir, f.id) : undefined;
+    // Only a chat they may see: they may not be an owner any more, or another person than who had the name.
+    const followed = f && listChats(f.dir, who, undefined, this.strictly(c)).find((m) => m.id === f.id);
     if (f && followed && (!latest || followed.last >= latest.last)) return { dir: f.dir, id: f.id };
     return latest && home?.dir ? { dir: home.dir, id: latest.id } : undefined;
   }
@@ -2190,13 +2450,13 @@ export class Session {
    */
   private chatList(client: Client & { actor: Actor }, query?: string): ChatList {
     const c = this.chatWindowOf(client), ws = this.workspace;
-    const person = personOf(client.actor);
+    const person = this.named(client);
     const listed = ws ? this.listedHomes(c) : [];
     const seen = new Set<string>();
     const chats = listed.flatMap((h) => {
       if (!h.dir || !existsSync(h.dir)) return [];
       const dir = h.dir;
-      return listChats(dir, person, h.cell).filter((m) => (seen.has(`${dir}\u0000${m.id}`) ? false : (seen.add(`${dir}\u0000${m.id}`), !query || chatMatches(dir, m, query))));
+      return listChats(dir, person, h.cell, this.strictly(client)).filter((m) => (seen.has(`${dir}\u0000${m.id}`) ? false : (seen.add(`${dir}\u0000${m.id}`), !query || chatMatches(dir, m, query))));
     }).sort((a, b) => (a.last < b.last ? 1 : a.last > b.last ? -1 : 0)).map(summaryOf);
     const cur = this.currentChat(c);
     const meta = cur?.dir && !cur.fresh ? findChat(cur.dir, cur.id) : undefined;
@@ -2219,8 +2479,8 @@ export class Session {
   private chatDirOf(c: Client, id: string): string {
     if (!this.workspace) throw new Error("This server keeps no knowledge base, so there are no saved chats");
     if (typeof id !== "string" || !isChatId(id)) throw new Error(`Not a chat id: ${String(id)}`);
-    const person = c.actor ? personOf(c.actor) : undefined;
-    for (const h of this.listedHomes(c)) if (h.dir && existsSync(h.dir) && listChats(h.dir, person, h.cell).some((m) => m.id === id)) return h.dir;
+    const person = c.actor ? this.named(c) : undefined;
+    for (const h of this.listedHomes(c)) if (h.dir && existsSync(h.dir) && listChats(h.dir, person, h.cell, this.strictly(c)).some((m) => m.id === id)) return h.dir;
     throw new Error(`No chat ${id} (chat.list lists them)`);
   }
 
@@ -2688,12 +2948,15 @@ export class Session {
     const window = follow ? this.clients.get(follow) : undefined;
     const theirs = window?.actor && (window.actor.kind === "human" ? window.actor.id : window.actor.onBehalfOf);
     let person = standing?.person;
+    // A person's key for their program too (Q0081): as a person it could loosen or answer their Claude Code.
+    if (client.access!.via !== "device" && said.kind !== "agent") throw new Error("Programs sign in as an agent (hello: actor.kind \"agent\"), not as a person");
     if (client.access!.via === "program") {
-      if (said.kind !== "agent") throw new Error("Programs sign in as an agent (hello: actor.kind \"agent\"), not as a person (Q0058)");
       person = window && this.standing(window)?.level === "owner" && theirs ? theirs : (this.defaultHuman() ?? "Guest");
     }
     if (!person) throw new Error("You're signed out of this Qixi. Ask its owner for a new link");
-    if (window && (!theirs || !samePerson(theirs, person))) throw new Error("That window is someone else's: only their own agents work in it (Q0058)");
+    // Somebody comes in: whoever was removed in the terminal since the last look, perhaps of the same name, goes now.
+    if (client.access!.via === "device") this.endSignedOut();
+    if (window && (!theirs || !samePerson(theirs, person))) throw new Error("That window is someone else's: only their own agents work in it");
     if (said.kind === "human") return { ...said, id: person };
     // An agent's id carries its undo, its overlays and its chat: not another person's agent's.
     const taken = [...this.clients.values()].some((c) => c !== client && c.actor?.kind === "agent" && c.actor.id === said.id && !samePerson(c.actor.onBehalfOf ?? "", person));
@@ -2740,6 +3003,9 @@ export class Session {
       const asked = who.role ? lowerRole(who.role, configured) : configured;
       const role = standing?.level === "viewer" ? lowerRole("technician", asked) : asked;
       client.actor = { ...who, role };
+      // Said again on an open connection, before the server noticed a level changed from outside (`zhinu people`).
+      if (client.owned && standing?.level !== "owner") this.lowered(client);
+      client.owned = standing?.level === "owner";
       client.lean = LEAN_PROTOCOLS.includes(p.protocol);
       client.oldKbWords = !KB_WORD_PROTOCOLS.includes(p.protocol);
       client.oldInfoSections = !BASIC_CARD_PROTOCOLS.includes(p.protocol);
@@ -2747,7 +3013,7 @@ export class Session {
       client.device = deviceOf(client.actor, client.info, said);
       if (typeof said?.app === "string") client.app = said.app.slice(0, 60);
       // Whose computer this is: not for a device of someone else.
-      const hum = client.access?.via === "device" ? undefined : this.defaultHuman();
+      const hum = client.access?.device ? undefined : this.defaultHuman();
       // Which design it is on (D0189): a window it follows, a design of its own, or (an agent) its person's latest window.
       if (typeof p.follow === "string" && p.follow) client.follow = p.follow;
       if (client.actor.kind === "agent" && client.follow) this.agentWindows.set(client.actor.id, client.follow);
@@ -3205,7 +3471,12 @@ export class Session {
       return { linked };
     },
     "files.list": (_p, client) => {
-      const all = this.listAllFiles();
+      const everything = this.listAllFiles(), signedIn = this.gate?.signIn && this.workspace ? this.standing(client)?.person : undefined;
+      let all = everything;
+      if (signedIn !== undefined) {
+        const theirs = chatFilesOf(this.workspace!, this.named(client, signedIn)), at = everything.design ? relKey(this.workspace!, everything.design.dir) : "";
+        all = withoutChats(everything, (root, path) => theirs(root === "kb" ? path : `${at}/${path}`));
+      }
       if (this.standing(client)?.level === "owner" || !all.kb) return this.standing(client)?.level === "owner" ? all : {};
       // Someone signed in who isn't the owner (Q0058): the projects and libraries, not the chats, records or the KiCad source on this computer's disk.
       const { source: _owners, ...rest } = all;
@@ -3274,7 +3545,7 @@ export class Session {
       const engine = this.engine;
       if (!engine) throw new Error("Open a cell first");
       const person = personOf(client.actor);
-      const { cfg, actor } = this.chat.verifier(person, model);
+      const { cfg, access, actor } = this.chat.verifier(person, model, this.aiOf(client));
       if (client.actor.kind === "agent" && client.actor.model === actor.model) throw new Error(`${actor.model} is the asking agent's own model: choose another (model) so the second look is another model's (Q0040)`);
       const verifier: Actor = { ...actor, ...(client.actor.role ? { role: client.actor.role } : {}) };
       const { items, skipped } = verifyCandidates(engine.state, actor.model, { ...(targets ? { targets } : {}), ...(kind ? { kind } : {}) });
@@ -3282,7 +3553,7 @@ export class Session {
       const failed: { id: string; why: string }[] = [];
       for (const it of items) {
         try {
-          const answer = await this.chat.secondLook(cfg, verifyPrompt(engine.state, it.id), VERIFY_SYSTEM);
+          const answer = await this.chat.secondLook(cfg, verifyPrompt(engine.state, it.id), VERIFY_SYSTEM, access);
           const v = parseVerdict(answer);
           if ("error" in v) {
             failed.push({ id: it.id, why: v.error });
@@ -3454,7 +3725,16 @@ export class Session {
     "folder.list": ({ dir }, client) => {
       const full = openableDir(dir);
       this.folderAllowed(client.actor, full);
-      const files = listFiles(full, 3000);
+      let files = listFiles(full, 3000);
+      const who = this.gate?.signIn && this.workspace ? this.standing(client)?.person : undefined;
+      if (who !== undefined) {
+        // The knowledge base, or a folder it is in, opened as a folder of the disk.
+        const theirs = chatFilesOf(this.workspace!, this.named(client, who)), kb = realpathSync(this.workspace!), from = realpathSync(full);
+        files = files.filter((f) => {
+          const at = join(from, f.path);
+          return !isInside(at, kb) || !theirs(relKey(kb, at));
+        });
+      }
       return { dir: full, files, truncated: files.length >= 3000 };
     },
     "folder.read": ({ dir, path }, client) => {
@@ -3649,7 +3929,7 @@ export class Session {
       let why = "";
       if (image && crop) {
         try {
-          const seen = await this.chat.see(VISION_PROMPT, image, person);
+          const seen = await this.chat.see(VISION_PROMPT, image, person, undefined, undefined, this.aiOf(client));
           const graph = parseVisionGraph(seen.text);
           if (!graph) throw new Error("its answer wasn't a block graph");
           const drawn = drawnDiagrams(e.state).find((d) => d.path === path);
@@ -3674,11 +3954,11 @@ export class Session {
     "image.schematic": async ({ id, image }, client) => {
       const e = this.requireEngine();
       const person = personOf(client.actor);
-      const img = image ?? (id ? this.chat.image(id)?.image : undefined);
+      const img = image ?? (id ? sentTo(this.chat.image(id), person)?.image : undefined);
       if (!img) throw new Error(id ? `No recent image ${id} (images sent in the chat are kept until the server restarts)` : "Give an image, or the id of one sent in the chat");
-      const route = this.chat.imagesRoute();
+      const ai = this.aiOf(client), route = this.chat.imagesRoute(ai);
       if (route.via === "none") throw new Error("Reading a schematic from an image needs an image model (Model settings → Images); plain code can't read drawings");
-      if (route.host && !this.consent.allowed(person, "images", route.host)) throw consentNeeded("images", route.host, route.label);
+      if (route.host && !this.consent.allowed(this.named(client, person), "images", route.host)) throw consentNeeded("images", route.host, route.label);
       if (!this.libraries.available) throw new Error(`KiCad's symbol libraries aren't here, so parts can't be placed from them. Zhinü's generic parts and your own libraries work without them. ${kicadLibrariesHowTo("symbol")}`);
       const lib = (libId: string) => {
         try {
@@ -3687,7 +3967,7 @@ export class Session {
           return undefined;
         }
       };
-      const seen = await this.chat.see(READING_PROMPT, img, person, 180_000, "You read electronic schematics and answer with JSON only.");
+      const seen = await this.chat.see(READING_PROMPT, img, person, 180_000, "You read electronic schematics and answer with JSON only.", ai);
       const reading = parseReading(seen.text);
       if (!reading) throw new Error(`The image model's answer wasn't a schematic reading: ${seen.text.slice(0, 200)}`);
       const taken = new Set(Object.values(e.state.sheets).flatMap((d) => d.symbols.flatMap((x) => x.annotations.map((a) => a.reference))));
@@ -3804,7 +4084,7 @@ export class Session {
       if (!image === !file) throw new Error("Give image (the id of one sent in the chat, e.g. img-3k2f) or file (a picture in the cell's folder), not both");
       let bytes: Buffer, name: string;
       if (image) {
-        const sent = this.chat.image(image);
+        const sent = sentTo(this.chat.image(image), personOf(client.actor));
         if (!sent) throw new Error(`No recent image ${image} (images sent in the chat are kept until the server restarts)`);
         bytes = Buffer.from(sent.image.data, "base64");
         name = sent.title ?? image;
@@ -3915,22 +4195,24 @@ export class Session {
     },
     "voice.status": (_p, client) => {
       this.voice.warm(); // someone may talk soon: load the model now
-      return this.voice.status((host) => this.consent.allowed(personOf(client.actor), "voice", host));
+      return this.voice.status((host) => this.consent.allowed(this.named(client), "voice", host));
     },
     "voice.configure": ({ settings, key }, client) => {
       this.voice.configure(settings, key, host.now());
-      return this.voice.status((h) => this.consent.allowed(personOf(client.actor), "voice", h));
+      return this.voice.status((h) => this.consent.allowed(this.named(client), "voice", h));
     },
     // Audio leaves the computer only after the person said yes for that host (D0145).
     "voice.transcribe": ({ audio, mime, words }, client) => {
       const r = this.voice.route();
-      if (r.host && !this.consent.allowed(personOf(client.actor), "voice", r.host)) throw consentNeeded("voice", r.host, r.label);
+      if (r.host && !this.consent.allowed(this.named(client), "voice", r.host)) throw consentNeeded("voice", r.host, r.label);
       return this.voice.transcribe(audio, mime, words === true);
     },
     "cloud.consent": ({ what, host: to }, client) => {
       if (client.actor.kind !== "human") throw new Error("Only the person can agree to send their own images or voice off this computer");
       if (what !== "images" && what !== "voice") throw new Error(`Nothing to agree to for "${String(what)}"`);
-      this.consent.allow(client.actor.id, what, String(to).slice(0, 200), host.now());
+      const ai = this.isOwner(client.id) ? undefined : this.chat.routeOf(client.id);
+      if (!this.isOwner(client.id) && (what !== "images" || !ai || this.chat.imagesRoute(ai).host !== to)) throw new Error("There is nothing to agree to: the AI you use now doesn't send pictures there");
+      this.consent.allow(this.named(client), what, String(to).slice(0, 200), host.now());
       this.map.changed();
       return null;
     },
@@ -4087,7 +4369,12 @@ export class Session {
     // Copying a project to and from another Qixi as one file (Q0063): packages/server/src/project-copy/.
     ...projectCopyHandlers({
       kb: () => (this.workspace && isKb(this.workspace) ? this.workspace : undefined),
-      person: (c) => this.standing(c as Client)?.person ?? "",
+      person: (c) => {
+        const person = this.standing(c as Client)?.person;
+        return person === undefined ? "" : (this.named(c as Client, person).id ?? person);
+      },
+      named: (c) => this.named(c as Client, this.standing(c as Client)?.person ?? ""),
+      signIn: () => !!this.gate?.signIn,
       owner: (c) => this.standing(c as Client)?.level === "owner",
       flush: () => this.flush(),
       wrote: (c, bytes) => {
@@ -4510,20 +4797,32 @@ export class Session {
       this.jobs.cancel(id, client.actor.kind === "human" ? client.actor.id : client.actor.model);
       return { cancelled: true, job: this.jobs.get(id) ?? j };
     },
-    "chat.status": (_p, client) => this.chat.status((h) => this.consent.allowed(personOf(client.actor), "images", h)),
+    "chat.status": async (p, client) => {
+      const allowed = (h: string) => this.consent.allowed(this.named(client), "images", h);
+      if (p?.computer === true && this.standing(client)?.level === "owner") return this.chat.status(allowed);
+      // Before the wait: `mine` is of the same moment as the route.
+      const mine = client.actor.kind === "human" ? this.ai.mineOf(client) : undefined;
+      const s = await this.chat.status(allowed, { route: this.chat.routeOf(this.chatWindowOf(client).id) });
+      return mine ? { ...s, mine } : s;
+    },
     "chat.configure": ({ config }, client) => {
       // Every conversation starts again with the new model: each is told where the person is again (review fix 1).
       this.chatFocusSent.clear();
-      return this.chat.configure(config, (h) => this.consent.allowed(personOf(client.actor), "images", h));
+      return this.chat.configure(config, (h) => this.consent.allowed(this.named(client), "images", h));
     },
     "chat.send": ({ text, attachments: raw, focus }, client) => {
+      if (client.actor.kind !== "human") throw new Error("The built-in chat is for people; agents can use the session directly.");
+      if (typeof text !== "string") throw new Error("A message is text");
       const attachments = checkAttachments(raw);
+      const ai = this.chat.routeOf(client.id);
+      if (!ai) throw new Error(this.chat.whyNone(client.id));
+      this.ai.settle(client.id);
+      this.chat.refresh(client.id); // another AI than the last answer's: told where the person is and what was said
       // The person's own images leave the computer only after they said yes for that host (D0144).
-      const route = this.chat.imagesRoute();
-      if (route.host && attachments.some((a) => a.kind === "image" && a.image) && !this.consent.allowed(personOf(client.actor), "images", route.host)) throw consentNeeded("images", route.host, route.label);
+      const route = this.chat.imagesRoute(ai);
+      if (route.host && attachments.some((a) => a.kind === "image" && a.image) && !this.consent.allowed(this.named(client), "images", route.host)) throw consentNeeded("images", route.host, route.label);
       // The exchange is saved where it was asked (D0057, D0316): in the window's current chat (D0315), or a new one in its
       // home (the design's, the Niulang item's, else the knowledge base's). A conversation gets a recap of that chat.
-      if (client.actor.kind !== "human") throw new Error("The built-in chat is for people; agents can use the session directly.");
       const d = this.design;
       const answer: string[] = [], tools: string[] = [];
       const cards: { cell: string; walkthrough: string }[] = [];
@@ -4565,9 +4864,10 @@ export class Session {
       const whereSaved = { ...(where.design ? { design: where.design } : {}), ...(where.item ? { item: where.item } : {}), ...(where.place ? { place: where.place } : {}), ...(where.window ? { window: where.window } : {}) };
       const recap = history.slice(-8).map((x) => `${x.by}: ${x.question}${(x.attachments ?? []).map((t) => (t.text ? ` [showed: ${t.text}]` : "")).join("")}\nAssistant: ${x.answer.slice(0, 600)}`).join("\n\n").slice(-4000);
       // Stats and wires for the session map (D0078): no content, only that something passed.
-      const cfg = this.chat.snapshot().config;
+      const cfg = ai.config;
       const statKey = SessionMapHost.chatKey(cfg.provider, cfg.model);
       const started = Date.now();
+      const owned = client.owned, asker = this.named(client).id; // who asked, though they may be removed before the answer comes
       let failed: string | undefined;
       let chatDir: string | undefined;
       this.chat.send(client.id, client.actor, modelText, (data) => {
@@ -4588,7 +4888,8 @@ export class Session {
           if (m && !cards.some((c) => c.walkthrough === m[2])) cards.push({ cell: m[1]!, walkthrough: m[2]! });
         }
         let saved: ChatExchange | undefined;
-        if (data.type === "done" && this.workspace && (target.dir || home)) {
+        // Nothing here may throw: the answer is over, and nobody is left to catch it.
+        if (data.type === "done" && this.workspace && (target.dir || home)) try {
           const dir = target.dir ?? home!.ensure();
           // A new chat is filed under no cell (Q0019); the cell it was asked on joins its cells. Before D0468's layout a
           // design's folder held its chats (no cell to name).
@@ -4596,17 +4897,23 @@ export class Session {
           mkdirSync(dir, { recursive: true });
           const at = host.now();
           saved = { at, by: client.actor.id, model: this.chat.modelOf(client.id), question: text, answer: answer.join("\n\n"), tools, ...(cards.length ? { cards } : {}), ...(permissions.length ? { permissions } : {}), ...(attachments.length ? { attachments: saveAttachments(dir, at, attachments) } : {}), ...(app ? { app } : {}), ...whereSaved };
-          appendExchange(dir, target.id, saved, cell);
+          appendExchange(dir, target.id, saved, cell, asker);
+          // What was asked counted when it was sent; the answer is as long as whoever they ask makes it.
+          const counted = this.limited(client);
+          if (counted !== undefined) this.limits!.wrote(counted, Buffer.byteLength(JSON.stringify(saved)) - Buffer.byteLength(JSON.stringify(text)));
           const pk = placeKey(where);
           if (pk) this.chatFollowed.set(personOf(client.actor), pk, { dir, id: target.id });
           // A name the agent gave while the first answer was coming (name_chat).
           if (target.title) renameChat(dir, target.id, target.title, "agent");
           // The window stays in this chat (unless it opened another meanwhile).
           const now = this.chatCurrent.get(client.id);
-          if (!now || now.id === target.id) this.chatCurrent.set(client.id, { dir, id: target.id });
+          if ((!now || now.id === target.id) && client.owned === owned) this.chatCurrent.set(client.id, { dir, id: target.id });
           target = { dir, id: target.id };
           if (home?.kind === "design" && home.id && dir === home.ensure()) this.toDesign(home.id, "files", { designId: home.id });
           chatDir = dir;
+        } catch (e) {
+          console.error(`Qixi: a chat couldn't be saved: ${(e as Error).message}`);
+          this.send(client, { event: "chat", data: { type: "error", text: `This answer isn't saved: ${(e as Error).message}` } });
         }
         // The window's own log, for the person's other chats (D0291): saved or not (a test design, no workspace).
         if (data.type === "done") {
@@ -4667,7 +4974,8 @@ export class Session {
       const c = this.chatWindowOf(client);
       const dir = this.chatDirOf(c, id);
       const cur = this.currentChat(c);
-      if (cur?.dir === dir && cur.id === id && this.chat.windowState(c.id)?.running) throw new Error("Still answering in that chat: stop it first");
+      // In any window: the answer couldn't be saved any more.
+      for (const [k, v] of [...this.chatCurrent, ...(cur ? [[c.id, cur] as const] : [])]) if (v.dir === dir && v.id === id && this.chat.windowState(k)?.running) throw new Error("Still answering in that chat: stop it first");
       trashChat(dir, id, client.actor.id, host.now());
       // Deleting the chat you are in: a new chat, as after New chat. Other windows in it start a new one too.
       for (const [k, v] of [...this.chatCurrent]) if (v.dir === dir && v.id === id) this.chat.takeBack({ window: k });
@@ -4681,6 +4989,11 @@ export class Session {
     "chat.attachment": ({ path }, client) => {
       // From the chat the window shows (D0315), else its homes (an older message's picture).
       const c = this.chatWindowOf(client);
+      // Every chat's pictures are in one folder: where people sign in, each sees those of their own chats only.
+      if (this.strictly(client) || this.gate?.signIn) {
+        const mine = this.listedHomes(c).some((h) => h.dir && existsSync(h.dir) && listChats(h.dir, this.named(client), h.cell, this.strictly(client)).some((m) => readChat(h.dir!, m.id).some((x) => x.attachments?.some((a) => a.image === path))));
+        if (!mine) throw new Error(`No such chat attachment: ${path}`);
+      }
       const dirs = [this.currentChat(c)?.dir, ...this.chatHomes(c).map((h) => h.dir)].filter((x): x is string => !!x);
       if (!dirs.length) throw new Error("No cell open");
       let err: unknown;
@@ -4816,6 +5129,11 @@ export class Session {
       standing: (c) => this.standing(c),
       connected: () => new Set([...this.clients.values()].flatMap((c) => (c.access?.device ? [c.access.device] : []))),
     }),
+    // Whose AI people use (Q0080): ai/.
+    ...this.aiMethods(),
+    ...programHandlers({ gate: () => this.gate, standing: (c) => this.standing(c as Client) }),
+    "server.state": () => this.serverPage().state(),
+    "server.stop": (p, client) => this.serverPage().handlers(() => (client.actor.kind === "human" ? client.actor.id : client.actor.model))["server.stop"](p, client),
     // The server's backups (Q0065): backups/.
     ...backupHandlers({ gate: () => this.gate, standing: (c) => this.standing(c) }),
     // Modules (D0127): which add-ons are on in this workspace.
@@ -4963,7 +5281,7 @@ export class Session {
       makeFolder: () => void (this.workspace && this.design && this.folderFor(this.design)),
       flush: () => this.flush(),
       changed: (serial) => this.broadcast("units", { serial }),
-      image: (id) => this.chat.image(id)?.image,
+      image: (id) => sentTo(this.chat.image(id), this.askingPerson())?.image,
     }),
     // Bring-up runs and differential diagnosis on units (D0121). The instrument steps reach the lab bench only while it is on
     // (the registry's `needs` refuses them otherwise), so the lab's handlers are looked up at call time.

@@ -25,7 +25,12 @@ interface Mark {
 }
 
 /** A cell's texts are saved with a line end; the same text without one is the same text. */
-const hashOf = (text: string) => simTextHash(`${text.replace(/\r/g, "").replace(/\n+$/, "")}\n`);
+const hashOf = (text: string) => {
+  const t = text.replace(/\r/g, "");
+  let end = t.length;
+  while (end && t[end - 1] === "\n") end--;
+  return simTextHash(`${t.slice(0, end)}\n`);
+};
 const nameIn = (key: string) => /^sims\/([^/]+)\.cir$/.exec(key)?.[1];
 
 /** The mark of a cell that came in; undefined: it is from here. One that can't be read counts, with nothing approved. */

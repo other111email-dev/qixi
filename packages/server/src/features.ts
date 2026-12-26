@@ -116,6 +116,11 @@ export function storeFeature(target: { workspace?: string; configDir?: string; s
     all = on;
   } else {
     r = toggleFeature(cur.on, id, on);
+    // What is inside it comes with it now, as it would from the stored list at the next start (settingsOn), but for what was turned off.
+    if (on) {
+      const inner = [...INNER_ADDONS].filter(([x, outer]) => r.changed.includes(outer) && !r.on.includes(x) && !cur.stored?.off?.includes(x)).map(([x]) => x);
+      if (inner.length) r = { on: ADDON_IDS.filter((x) => r.on.includes(x) || inner.includes(x)), changed: [...r.changed, ...inner] };
+    }
     all = wasAll && on;
   }
   // Nothing to write: same add-ons on and the same `all` (a no-op shouldn't turn a default into a stored setting).
@@ -237,11 +242,12 @@ export class FeaturesHost {
     const turnedOn = r.on.filter((x) => !before.has(x)), turnedOff = [...before].filter((x) => !r.on.includes(x));
     const state = this.state();
     this.opts.changed(state, turnedOn, turnedOff);
+    const needed = turnedOn.filter((x) => x !== id && !INNER_ADDONS.has(x));
     const names = (ids: string[]) => ids.map((x) => moduleById(x)!.name).join(", ");
     const message = id === ALL
       ? (enable ? `Every add-on on, including ones added later${turnedOn.length ? ` (turned on: ${names(turnedOn)})` : ""}.` : `Every add-on off${turnedOff.length ? ` (${names(turnedOff)})` : ""}. Their data stays in the workspace.`)
       : enable
-      ? `${names(turnedOn)} on.${turnedOn.length > 1 ? ` (${names(turnedOn.filter((x) => x !== id))} ${turnedOn.length > 2 ? "are" : "is"} needed by ${moduleById(id)!.name}.)` : ""}`
+      ? `${names(turnedOn)} on.${needed.length ? ` (${names(needed)} ${needed.length > 1 ? "are" : "is"} needed by ${moduleById(id)!.name}.)` : ""}`
       : `${names(turnedOff)} off. Its data stays in the workspace and comes back when it is on again.`;
     return { ...state, changed: r.changed, message };
   }

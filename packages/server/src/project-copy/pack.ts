@@ -8,6 +8,7 @@ import {
 import { CHAT_DIR, type ChatCellRef, CHAT_INK_DIR, KB_CONFIG_PATH, libraryCellFolder, readKbConfig, TECHNOLOGIES_DIR } from "@zhinu/kb";
 import { type CellEntry, cellIndex, findCellByRef, listProjects } from "@zhinu/kb-host";
 import { readExchanges, readIndex } from "../chat-folder.ts";
+import { isOf, type Named } from "../access/store.ts";
 import { ArchiveWriter, doubled, nameProblem, sameName, sha256 } from "./archive.ts";
 import { tooMuchText, type Walked, walk } from "./files.ts";
 import { withoutPlaces } from "./places.ts";
@@ -38,6 +39,8 @@ export interface PackAsk {
   kb: string;
   project: string;
   chats: boolean;
+  /** Only this person's chats are theirs to send (undefined: a Qixi without sign-in). */
+  chatsOf?: Named | undefined;
   by: string;
   at: string;
   /** The file to write; it must not be there. */
@@ -98,7 +101,7 @@ export async function packProject(ask: PackAsk): Promise<Packed> {
   const chatDir = join(kb, CHAT_DIR);
   const chats = existsSync(join(chatDir, "index.json")) ? readIndex(chatDir).chats.filter((c) => !c.trashed) : [];
   const about = chats.filter((c) => c.cells?.some((x) => isMine(x, mineIds)));
-  const taken = about.filter((c) => c.file === `chats/${c.id}.jsonl` && c.cells!.every((x) => isMine(x, mineIds)));
+  const taken = about.filter((c) => (ask.chatsOf === undefined || isOf(c, ask.chatsOf)) && c.file === `chats/${c.id}.jsonl` && c.cells!.every((x) => isMine(x, mineIds)));
   const ink = (await walk(kb, CHAT_INK_DIR)).files.filter((f) => {
     if (!f.path.endsWith(".json")) return false;
     const item = parseCellInk(readFileSync(join(kb, f.path), "utf8"))?.item;
@@ -115,8 +118,10 @@ export async function packProject(ask: PackAsk): Promise<Packed> {
         if (size !== undefined) files.set(`${CHAT_DIR}/${w}`, size);
       }
     }
-    if (taken.length) chatIndex = `${JSON.stringify({ schemaVersion: readIndex(chatDir).schemaVersion, chats: taken }, null, 2)}\n`;
-    const mixed = about.length - taken.length;
+    if (taken.length) chatIndex = `${JSON.stringify({ schemaVersion: readIndex(chatDir).schemaVersion, chats: taken.map(({ person: _here, ...c }) => c) }, null, 2)}\n`;
+    const others = ask.chatsOf === undefined ? 0 : about.filter((c) => !isOf(c, ask.chatsOf!)).length;
+    if (others) leftOut.push(`${plural(others, "chat")} of other people`);
+    const mixed = about.length - taken.length - others;
     if (mixed) leftOut.push(`${plural(mixed, "chat")} that ${mixed === 1 ? "is" : "are"} also about other cells, or from before chats had files of their own`);
   } else if (about.length || ink.length) leftOut.push(`${[about.length ? plural(about.length, "chat") : "", ink.length ? `the drawings on ${plural(new Set(ink.map((f) => basename(f.path).split("--")[0])).size, "cell")}` : ""].filter(Boolean).join(" and ")}: tick them to send them too`);
 

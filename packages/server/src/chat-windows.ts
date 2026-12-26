@@ -9,7 +9,6 @@
  * chat" (D0293) can go on top: the handle a window is listed by is the one D0293's `ask_chat` will take, and the
  * window log is where its agent-to-agent turns will be kept and labelled (D0292).
  */
-import { existsSync, readFileSync } from "node:fs";
 import { join, relative } from "node:path";
 import type { ChatExchange, ChatReadExchange, ChatWindowInfo, SavedAttachment } from "@zhinu/core";
 import { relKey } from "@zhinu/kb-host";
@@ -58,19 +57,6 @@ export class ChatWindowLog {
   drop(connection: string) {
     this.logs.delete(connection);
   }
-}
-
-/** A saved transcript (chat/transcript.jsonl, D0057), only the exchanges `person` asked (D0290 §2). */
-export function readTranscript(file: string, person: string): ChatExchange[] {
-  if (!existsSync(file)) return [];
-  return readFileSync(file, "utf8").split("\n").filter(Boolean).flatMap((l) => {
-    try {
-      const x = JSON.parse(l) as ChatExchange;
-      return x.by === person ? [x] : [];
-    } catch {
-      return [];
-    }
-  });
 }
 
 /**

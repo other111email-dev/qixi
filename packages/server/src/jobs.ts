@@ -15,6 +15,7 @@
  * Messages are plain JSON both ways, so a worker could run on another machine
  * later without its callers changing (Niulang D0022 §2).
  */
+import { AsyncLocalStorage } from "node:async_hooks";
 import { type ChildProcess, spawn } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { randomUUID } from "node:crypto";
@@ -122,7 +123,24 @@ function rss(pid: number | undefined): number | undefined {
 const duration = (ms: number) => (ms < 1000 ? `${ms} ms` : `${Math.round(ms / 1000)} s`);
 const lastLines = (s: string, n = 6) => s.split("\n").map((l) => l.trim()).filter(Boolean).slice(-n).join(" · ");
 
+/** One signed-in person's work, whoever does it for them. Ended when they may no longer be here: nothing more starts for it. */
+export class PersonWork {
+  readonly person: string;
+  /** Which person of that name (the list's id). */
+  id: string | undefined;
+  ended = false;
+  constructor(person: string, id?: string) {
+    this.person = person;
+    this.id = id;
+  }
+}
+const working = new AsyncLocalStorage<PersonWork>();
+/** Run a call for a person: every job in it, and in what it starts, is theirs. */
+export const workFor = <T>(w: PersonWork | undefined, fn: () => T): T => (w ? working.run(w, fn) : fn());
+const LEFT = "their sign-in ending";
+
 interface Live {
+  work?: PersonWork | undefined;
   info: JobInfo;
   cancel: (by?: string) => void;
 }
@@ -172,10 +190,23 @@ export class JobRunner {
     return true;
   }
 
+  /** Stop everything of a person's, and let nothing more of it start (the next points of a run). */
+  endWork(w: PersonWork): void {
+    w.ended = true;
+    for (const l of [...this.live.values()]) if (l.work === w) l.cancel(LEFT);
+  }
+  /** @internal A job for somebody who may no longer be here: listed as stopped, never started. */
+  refused<T>(info: Omit<JobInfo, "id" | "startedAt" | "state">): Job<T> | undefined {
+    if (!working.getStore()?.ended) return undefined;
+    const { id } = this.begin(info, () => undefined);
+    this.end(id, "cancelled", { cancelledBy: LEFT });
+    return { id, done: Promise.reject(new JobError("cancelled", `${info.label} was stopped by ${LEFT}`)) };
+  }
+
   /** @internal Track a job; `end` moves it to the finished list. */
   begin(info: Omit<JobInfo, "id" | "startedAt" | "state">, cancel: (by?: string) => void): JobInfo {
     const full: JobInfo = { ...info, id: randomUUID(), startedAt: new Date().toISOString(), state: "running" };
-    this.live.set(full.id, { info: full, cancel });
+    this.live.set(full.id, { info: full, cancel, work: working.getStore() });
     this.changed();
     return full;
   }
@@ -205,7 +236,9 @@ export class JobRunner {
     let cancelledBy: string | undefined;
     let cancelled = false;
     let timedOut = false;
-    const info = this.begin({ kind: spec.kind, label: spec.label ?? spec.kind, ...(spec.by ? { by: spec.by } : {}) }, (by) => {
+    const what = { kind: spec.kind, label: spec.label ?? spec.kind, ...(spec.by ? { by: spec.by } : {}) }, no = this.refused<RunResult>(what);
+    if (no) return no;
+    const info = this.begin(what, (by) => {
       cancelled = true;
       cancelledBy = by;
       if (child) stop(child);
@@ -465,7 +498,9 @@ export class Worker {
   request<T = unknown>(method: string, params?: unknown, opts: RequestOptions = {}): Job<T> {
     const id = randomUUID();
     const label = opts.label ?? `${this.spec.name}: ${method}`;
-    const info = this.runner.begin({ kind: this.spec.kind, label, worker: this.spec.name, ...(opts.by ? { by: opts.by } : {}) }, (by) => this.cancelRequest(id, by));
+    const what = { kind: this.spec.kind, label, worker: this.spec.name, ...(opts.by ? { by: opts.by } : {}) }, no = this.runner.refused<T>(what);
+    if (no) return no;
+    const info = this.runner.begin(what, (by) => this.cancelRequest(id, by));
     const done = new Promise<T>((resolve, reject) => {
       const p: Pending = { jobId: info.id, resolve: resolve as (v: unknown) => void, reject, label, ...(opts.onProgress ? { onProgress: opts.onProgress } : {}) };
       this.pending.set(id, p);

@@ -35,7 +35,7 @@ export function notInstalled(libId: string, what = "placed"): string {
 }
 
 /** What mends Qixi's own copy of KiCad's libraries. */
-const MEND = "Run Qixi Setup again to put it back (in a source checkout: node scripts/fetch-kicad-libraries.mjs), then restart Qixi.";
+const MEND = "Run Qixi Setup again to put it back, then restart Qixi. On a server, whoever runs it does that (the guide to setting up a server says how).";
 
 export class SymbolLibraries {
   private dir: string;

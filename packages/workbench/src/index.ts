@@ -37,7 +37,8 @@ export * from "./keep-typed.tsx";
 export { notSaved, savingPrefs } from "./settings/not-saved.ts";
 export * from "./chat/agent-modes.ts";
 export * from "./chat/Chat.tsx";
-export * from "./chat/OwnersChat.tsx";
+export * from "./chat/is-owner.ts";
+export * from "./chat/AiPicker.tsx";
 export * from "./chat/ChatChats.tsx";
 export * from "./chat/chat-bar.ts";
 // The whiteboard's drawing core and a whiteboard over a WhiteboardStore (Zhinü D0142, D0173; shared in batch 9, D0228).

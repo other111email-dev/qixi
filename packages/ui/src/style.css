@@ -905,6 +905,43 @@ body:has(> .popout-note) > .dv-popout-window { position: relative !important; fl
 .chat-settings-group legend { padding: 0 4px; font-weight: 600; }
 .chat-consent { margin: 4px 8px; padding: 8px; border: 1px solid var(--accent); border-radius: 10px; background: var(--bg); }
 .chat-consent p { margin: 0 0 6px; }
+.chat-settings .chat-consent { margin: 0; display: flex; flex-direction: column; gap: 6px; font-size: 13px; }
+.chat-settings .chat-consent p { margin: 0; }
+.chat-settings .chat-consent form { display: flex; flex-direction: column; gap: 6px; }
+.chat-settings .chat-consent input { min-width: 0; }
+/* The Server page: tables, what needs a look, and what opens under a row. */
+.server-page { display: flex; flex-direction: column; gap: 6px; }
+.server-page h4 { margin: 12px 0 2px; }
+.server-page p { margin: 2px 0; }
+.server-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.server-list { list-style: none; margin: 0; padding: 0; }
+.server-list > li { border-bottom: 1px solid var(--border); padding: 7px 0; }
+.server-line { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; }
+.server-name { min-width: 80px; overflow-wrap: anywhere; }
+.server-end { margin-left: auto; }
+/* A model's or a person's limits: a box with its name over it, as many beside each other as fit. */
+.server-limits { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 6px 12px; margin-top: 5px; width: 100%; }
+.server-box { display: flex; flex-direction: column; gap: 2px; font-size: 12px; color: var(--muted); }
+.server-page select { font: inherit; border: 1px solid var(--border); border-radius: 999px; padding: 2px 8px; background: var(--bg); color: var(--fg); }
+.server-look { border: 1px solid var(--warn); border-radius: 12px; padding: 7px 12px; display: flex; flex-wrap: wrap; gap: 6px 12px; align-items: center; }
+.server-look strong { color: var(--warn); }
+.server-open { box-sizing: border-box; width: 100%; margin-top: 6px; background: color-mix(in srgb, var(--accent) 5%, transparent); border: 1px solid var(--border); border-radius: 12px; padding: 8px 12px; display: flex; flex-direction: column; gap: 6px; align-items: flex-start; }
+.server-open form { display: flex; flex-direction: column; gap: 6px; }
+.server-limit { width: 58px; }
+.server-fields { display: flex; flex-wrap: wrap; gap: 6px 12px; }
+.server-fields label { display: flex; flex-direction: column; gap: 3px; color: var(--muted); font-size: 12px; }
+.server-dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; border: 1.5px solid var(--muted); margin-right: 6px; }
+.server-dot.in { background: var(--good); border-color: var(--good); }
+.server-facts { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 8px 18px; margin: 0; }
+.server-facts div { border-bottom: 1px solid var(--border); padding: 4px 0; }
+.server-facts dt { color: var(--muted); font-size: 12px; }
+.server-facts dd { margin: 0; font-weight: 600; }
+/* How much of a limit is used: a bar and the number. */
+.use-bar { display: inline-flex; align-items: center; gap: 7px; font-size: 12px; white-space: nowrap; }
+.use-bar-track { width: 64px; height: 6px; border-radius: 999px; background: var(--border); overflow: hidden; flex: none; }
+.use-bar-track i { display: block; height: 100%; background: var(--accent); }
+.use-bar.full .use-bar-track i { background: var(--warn); }
+.use-bar.full { color: var(--warn); font-weight: 600; }
 .chat-camera { margin: 6px 8px 0; padding: 12px; font-size: 1.15em; border-radius: 14px; }
 .mic[data-off] { opacity: 0.5; }
 .photo-answer { display: flex; flex-direction: column; gap: 4px; }
@@ -1462,6 +1499,13 @@ body:has(> .popout-note) > .dv-popout-window { position: relative !important; fl
 .settings-tab.on { background: color-mix(in srgb, var(--accent) 22%, transparent); }
 .settings-tab:focus-visible { outline: 2px solid var(--accent); }
 .settings-tab .badge { margin-left: 4px; }
+/* A narrow window: the sections above, so what they show has the whole width. */
+@container (max-width: 560px) {
+  .settings { flex-direction: column; }
+  .settings-nav { width: auto; max-height: 30%; border-right: none; border-bottom: 1px solid var(--border); }
+  .settings-nav ul { flex-direction: row; flex-wrap: wrap; }
+  .settings-tab { width: auto; }
+}
 .settings-body { flex: 1; min-width: 0; overflow: auto; padding: 10px 16px 24px; }
 .settings-body h3 { margin: 4px 0 10px; font-size: 11px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); }
 .settings-body h4 { margin: 12px 0 4px; font-size: 12.5px; }

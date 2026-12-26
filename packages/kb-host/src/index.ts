@@ -532,6 +532,7 @@ export { listProjects, readProjectMeta, writeProjectMeta, findItemDir, itemDirMa
 export { migrateKbV6, V6_STEPS, runKbStep, kbStepPending, cellFolders, pickMain, rewritePaths, type V6Step, type StepContext, type KbV6Migration, type V6Move, type V6Edit } from "./cell-layout.ts";
 export { unitFolders, unitHomes, unitHome, newUnitHome, resolveUnitPath } from "./units-home.ts";
 export { agentRuleFiles, agentRulesText } from "./agent-rules.ts";
+export { callOf, isAgentRules, mayWriteRules, RULES_ARE_OWNERS } from "./rule-files.ts";
 export { cellIndex, cellIdentity, cellIdFindings, testbenchNameFindings, testbenchFindings, writeTestbenchesReadmes, testbenchesReadmeTexts, isLibraryPartId, cellFrontMatter, modelNotReportedFindings, duplicateCellIds, findCellByRef, invalidateCellIndex, uniqueCellId, assertCellIdFree, readCellTableText, writeCellTableText, moveCell, type CellEntry, type CellMove } from "./cell-index.ts";
 export { isLibraryFolder, readLibraryFolderFiles, libraryFolderStamp, writeLibraryFolderFiles, removeLibraryCellFiles, writeLibraryCells, keepMachinePathsLocal, localLibraryPaths } from "./library-folder.ts";
 export { librariesStep, technologiesStep, technologyReadmeFor, LIBRARIES_README_V6, TECHNOLOGIES_README_V6, OLD_LIBRARIES_READMES, OLD_TECHNOLOGIES_READMES } from "./libraries-technologies-v6.ts";

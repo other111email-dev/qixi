@@ -53,6 +53,7 @@ import { ANSWER_TOOLS } from "./answer-tools.ts";
 import { PLOT_TOOLS } from "./plot-tools.ts";
 import { COMPUTE_TOOLS } from "./compute-tools.ts";
 import { FEATURE_TOOLS } from "./feature-tools.ts";
+import { SERVER_TOOLS } from "./server-tools.ts";
 import { SETTINGS_TOOLS } from "./settings-tools.ts";
 import { HISTORY_TOOLS } from "./history-tools.ts";
 import { IMAGE_TOOLS } from "./image-tools.ts";
@@ -73,6 +74,11 @@ export interface ToolContext {
   project(): Promise<Project | undefined>;
   /** Re-read state after opening a cell. */
   reload?(): Promise<void>;
+  /**
+   * False: a tool starts no program of the computer it runs on by itself (the chat of somebody a server let in, whose
+   * agent runs inside the server). What the session runs for them goes through `call`, with its checks and limits.
+   */
+  programs?: boolean;
 }
 
 /** A picture a tool shows the model (D0308): models that can see get it; the text always says it in words too. */
@@ -2275,6 +2281,7 @@ export const TOOLS: ToolDef[] = [
   // Computed traces in Python (D0503): maths on saved results, plotted with its formula.
   ...COMPUTE_TOOLS,
   ...FEATURE_TOOLS,
+  ...SERVER_TOOLS,
   ...HISTORY_TOOLS,
 ].map((t) => {
   // Single tools of add-ons whose list is otherwise core (D0127).

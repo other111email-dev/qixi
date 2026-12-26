@@ -3,9 +3,8 @@
  * built from the session (one command per change, Zhinü D0004) and what the tool passes in; each setting says
  * who it applies to (D0296). Zhinü's Features page (D0127) is the Add-ons and Agents ask sections now.
  */
-import { BackupsSection } from "./Backups.tsx";
-import { PeopleSection } from "./People.tsx";
-import { actorLabel, type Actor, type AlwaysRule, CLAUDE_CODE_MODE_DEFAULT, CLAUDE_CODE_MODES, type ClaudeCodeMode, type CommandUsage, type FeatureInfo, type FeaturesState, PLOT_GESTURE_ACTIONS, PLOT_GESTURES, type PlotGesture, type PlotGestureAction, type Prefs, resolvePlotMouse, type SessionClient } from "@zhinu/core";
+import { lazyPanel } from "../lazy-panel.tsx";
+import { actorLabel, type Actor, type AlwaysRule, CLAUDE_CODE_MODE_DEFAULT, CLAUDE_CODE_MODES, type ClaudeCodeMode, type CommandUsage, type FeatureInfo, type FeaturesState, PLOT_GESTURE_ACTIONS, PLOT_GESTURES, type PlotGesture, type PlotGestureAction, type Prefs, resolvePlotMouse, type SessionClient, type AccessMe } from "@zhinu/core";
 import { type ReactNode, useEffect, useState } from "react";
 import { COMPANION_DEFAULTS, type CompanionSettings } from "../companion/settings.ts";
 import { setKeyStripHidden, useKeyStripHidden } from "../commands/registry.ts";
@@ -16,6 +15,13 @@ import { NewerQixi } from "./NewerQixi.tsx";
 import { ReportProblem } from "./ReportProblem.tsx";
 import { Setting, type SettingsSection } from "./Settings.tsx";
 import type { ShellTheme } from "../shell/ShellBar.tsx";
+
+// Not on the first screen: loaded when the section is first shown.
+const BackupsSection = lazyPanel(() => import("./Backups.tsx"), "BackupsSection");
+const PeopleSection = lazyPanel(() => import("./People.tsx"), "PeopleSection");
+const ServerSection = lazyPanel(() => import("./Server.tsx"), "ServerSection");
+/** Owners of a Qixi where people sign in have this page; it holds People and devices too. */
+const hasServerPage = (me: AccessMe | undefined): boolean => me?.level === "owner" && me.signIn;
 
 /** What the sections need of the session (Zhinü's client, or Niulang's with its own methods too). */
 export type SettingsClient = Pick<SessionClient, "call" | "on" | "hello" | "closed">;
@@ -507,7 +513,10 @@ export function sharedSections(o: SharedSectionsOptions, extra: { after: string;
     { id: "display", title: "Display", words: ["theme", "dark", "light", "colours", "colors", "look", "ink", "drawings", "agents", "page", "selection", "lasso", "box", "info panel", "fields", "grid", "background", "dots"], render: () => <DisplaySection o={o} /> },
     { id: "companion", title: "Companion", words: ["breaks", "timer", "night", "sleep", "weather", "sky", "roam", "animation", "seasons", "hemisphere", "pet"], render: () => <CompanionSection o={o} /> },
     { id: "kb", title: "Knowledge base", words: ["kb", "path", "folder", "knowledge base", "who", "me", "role", "engineer", "technician", "user"], render: () => <KbSection o={o} /> },
-    { id: "people", title: "People and devices", words: ["share", "invite", "link", "sign in", "sign out", "login", "phone", "device", "owner", "editor", "viewer", "access", "who may connect", "remove"], render: () => <PeopleSection client={o.client} toast={o.toast} /> },
+    // Where people sign in, an owner has them on the Server page, with the AI each may use.
+    hasServerPage(o.client.hello.access)
+      ? { id: "people", title: "Server", words: ["server", "people", "devices", "share", "invite", "link", "sign in", "sign out", "login", "phone", "device", "owner", "edit", "view", "access", "who may connect", "remove", "ai", "key", "model", "limit", "credits", "running", "jobs", "stop", "disk", "memory", "backup", "status"], render: () => <ServerSection client={o.client} me={o.client.hello.access!} toast={o.toast} /> }
+      : { id: "people", title: "People and devices", words: ["share", "invite", "link", "sign in", "sign out", "login", "phone", "device", "owner", "editor", "viewer", "access", "who may connect", "remove"], render: () => <PeopleSection client={o.client} toast={o.toast} /> },
     // A Qixi on a server only (Q0065).
     ...(o.client.hello.access?.backups ? [{ id: "backups", title: "Backups", words: ["backup", "copy", "download", "restore", "disk", "save", "safe", "keys", "server"], render: () => <BackupsSection client={o.client} /> }] : []),
     { id: "session-map", title: "Session map", words: ["who is connected", "models", "what leaves this computer", "cloud", "privacy", "audio", "voice", "wires", "agents", "connections"], render: () => <SessionMapSection o={o} /> },

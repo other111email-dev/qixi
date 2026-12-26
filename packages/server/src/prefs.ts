@@ -37,6 +37,18 @@ export class PrefsStore {
     return this.all[person] ?? {};
   }
 
+  /** Somebody was removed: their last cells go, so the next one of that name doesn't start on them. Other settings stay. */
+  forget(who: (person: string) => boolean): void {
+    let changed = false;
+    for (const [person, p] of Object.entries(this.all)) {
+      if (!who(person) || (!p.recent && !p.workspace)) continue;
+      const { recent: _r, workspace: _w, ...rest } = p;
+      this.all[person] = rest;
+      changed = true;
+    }
+    if (changed) writeFileSync(this.file, `${JSON.stringify(this.all, null, 2)}\n`);
+  }
+
   set(person: string, patch: Prefs): Prefs {
     const clean: Prefs = {};
     if (patch.keymap) {

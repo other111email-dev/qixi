@@ -8,13 +8,13 @@
  *
  *   viewer  looks: changes nothing and starts nothing heavy
  *   editor  edits designs and runs simulations
- *   owner   everything: AI, terminals, Python, the lab, settings, folders and files of the server's disk, the network,
+ *   owner   everything: whose AI people use, terminals, Python, the lab, settings, folders and files of the server's disk, the network,
  *           shared libraries and rules, deleting
  *
  * GUARDS: a method that non-owners may call, but not with every parameter (a path on the server's disk).
  * checkEditorParams: what an editor may not write into a design, whichever method carries it.
  */
-import { type AccessLevel, type Events, includePathOf, type Methods, plainRelativePath, simFileRisks } from "@zhinu/core";
+import { type AccessLevel, AccessRefusal, type Events, includePathOf, type Methods, plainRelativePath, SIM_CIRCUIT_INCLUDE, simFileRisks } from "@zhinu/core";
 
 export type MethodAccess = AccessLevel;
 
@@ -24,7 +24,7 @@ export const METHOD_ACCESS = {
   "about.newer": "owner", "about.report": "viewer",
   // Who may connect.
   "access.me": "viewer", "access.signOut": "viewer",
-  "access.list": "owner", "access.invite": "owner", "access.cancelInvite": "owner", "access.removeDevice": "owner", "access.setLevel": "owner", "access.phone": "owner",
+  "access.list": "owner", "access.invite": "owner", "access.cancelInvite": "owner", "access.removeDevice": "owner", "access.setLevel": "owner", "access.removePerson": "owner", "access.phone": "owner",
   // The server's backups (Q0065): they hold keys and sign-in data. Agents are refused in the handlers.
   "backups.list": "owner", "backups.make": "owner", "backups.download": "owner",
 
@@ -66,11 +66,22 @@ export const METHOD_ACCESS = {
   "plot.windows": "viewer", "plot.names": "viewer", "plot.runFile": "viewer", "plot.why": "viewer",
   "plot.big.open": "viewer", "plot.big.info": "viewer", "plot.big.view": "viewer", "plot.big.close": "viewer",
 
+  // Whose AI people use (ai/host.ts): the owner's list, keys and limits; everyone's own choice and keys. People only, by the handlers.
+  "ai.state": "owner", "ai.offered": "owner", "ai.key.save": "owner", "ai.key.remove": "owner", "ai.model.save": "owner", "ai.model.remove": "owner", "ai.model.limits": "owner", "ai.person": "owner", "ai.more": "owner", "ai.off": "owner",
+  // The Server page: everyone's use, work and the machine.
+  "server.state": "owner", "server.stop": "owner",
+  "ai.mine": "viewer", "ai.choose": "viewer", "ai.own.set": "viewer", "ai.own.remove": "viewer", "ai.ask": "viewer",
+  // A key for a program of one's own, which has that person's level at most (Q0081).
+  "ai.programs": "viewer", "ai.program.add": "viewer", "ai.program.end": "viewer",
+
   // The computer it runs on, AI, voice.
   "session.map": "owner", "jobs.list": "editor", "jobs.cancel": "editor", // a job of their own (GUARDS)
-  "voice.status": "owner", "voice.configure": "owner", "voice.transcribe": "owner", "cloud.consent": "owner",
-  "chat.status": "owner", "chat.configure": "owner", "chat.send": "owner", "chat.attachment": "owner", "chat.history": "owner", "chat.list": "owner", "chat.open": "owner", "chat.rename": "owner", "chat.delete": "owner", "chat.stop": "owner", "chat.permission": "owner", "chat.agent": "owner", "chat.reset": "owner", "chat.windows": "owner", "chat.recent": "owner", "chat.commandUsage": "owner", "agents.always": "owner",
-  "addons.tools": "owner", "addons.tool.run": "owner",
+  "voice.status": "owner", "voice.configure": "owner", "voice.transcribe": "owner",
+  "cloud.consent": "viewer", // for the AI they use themselves (the handler checks which)
+  // A chat is its person's own, and its agent may do what they may (Q0079). A viewer's chat reads and explains.
+  "chat.status": "viewer", "chat.send": "viewer", "chat.attachment": "viewer", "chat.history": "viewer", "chat.list": "viewer", "chat.open": "viewer", "chat.rename": "viewer", "chat.delete": "viewer", "chat.stop": "viewer", "chat.permission": "viewer", "chat.agent": "viewer", "chat.reset": "viewer", "chat.windows": "viewer", "chat.recent": "viewer",
+  "chat.configure": "owner", "chat.commandUsage": "owner", "agents.always": "owner",
+  "addons.tools": "viewer", "addons.tool.run": "viewer", // every call a tool makes is checked again (session.ts, invoke)
   "image.schematic": "owner", "port.original": "owner", "port.compare": "owner", "port.netlist": "viewer",
   "sketch.expand": "editor", "sketch.recognize": "owner", "sketch.image": "owner",
   "python.status": "owner", "python.evaluate": "owner", "python.warm": "owner", "python.fetchPyodide": "owner", "python.install": "owner",
@@ -136,19 +147,22 @@ export const METHOD_ACCESS = {
 export const LONG_WORK: ReadonlySet<string> = new Set<keyof Methods>([
   "layout.route.plan", "layout.route.autoroute", "layout.route.exportDsn", "layout.fab.write", "fab.jlc", "layout.drc.run", "layout.pour.fill", "layout.review", "layout.autoplace", "layout.step", "layout.exportKicad",
   "cell.export", "cell.exportPdf", "faults.generate", "faults.fmeaReport", "parasitics.run", "knowledge.wikiExport", "kb.check",
-  "project.copy.make",
+  "project.copy.make", "addons.tool.run",
 ]);
+
+/** Kept in the chats, whatever the person's level: counted as written, and refused on a full disk. */
+export const CHAT_WRITES: ReadonlySet<string> = new Set<keyof Methods>(["chat.send"]);
 
 /** Who hears each event. One that isn't listed (a host add-on's own) goes to the owner only. */
 export const EVENT_ACCESS = {
   opened: "viewer", txn: "viewer", presence: "viewer", selection: "viewer", people: "viewer", pointer: "viewer", movedAfterYou: "viewer", files: "viewer", kbChanged: "viewer", kbInk: "viewer", drc: "viewer", prefs: "viewer", view: "viewer", play: "viewer", steps: "viewer", tab: "viewer", local: "viewer", openFile: "viewer", explode: "viewer", plot: "viewer", board: "viewer", plotBig: "viewer",
   simModels: "viewer", libraries: "viewer", masks: "viewer", units: "viewer", diagnosis: "viewer", faults: "viewer", answers: "viewer", unit: "viewer", features: "viewer", datasheets: "viewer", partsPolicy: "viewer", models3d: "viewer", layout: "viewer", layoutMeasure: "viewer", parasitics: "viewer", deleted: "viewer",
   jobs: "editor",
-  labPending: "owner", lab: "owner", labConsole: "owner", labSupply: "owner", labTerminal: "owner", chat: "owner", sessionMap: "owner", sessionActivity: "owner", featuresPending: "owner", deleteProposals: "owner", code: "viewer", live: "viewer", wiring: "viewer", sources: "viewer", sharedLibrary: "owner",
+  labPending: "owner", lab: "owner", labConsole: "owner", labSupply: "owner", labTerminal: "owner", chat: "viewer", ai: "viewer", sessionMap: "owner", sessionActivity: "owner", featuresPending: "owner", deleteProposals: "owner", code: "viewer", live: "viewer", wiring: "viewer", sources: "viewer", sharedLibrary: "owner",
 } as const satisfies Record<keyof Events, MethodAccess>;
 
 const refuse = (what: string): never => {
-  throw new Error(`${what} is for the owner of this Qixi only (Q0058)`);
+  throw new AccessRefusal(`${what} is for the owner of this Qixi only`);
 };
 
 /**
@@ -230,7 +244,7 @@ export const GUARDS: Partial<Record<keyof Methods, (params: P, c: GuardContext) 
  *  - a model or include path outside the design's folder.
  * An agent's lines like these wait for a person's approval; an editor's wait for the owner to write them.
  */
-export function checkEditorParams(params: unknown): void {
+export function checkEditorParams(params: unknown, method?: string): void {
   // Zhinü's generic models and KiCad's own libraries by their variable, else a path below the design's folder.
   const outside = (path: string) => !plainRelativePath(path.replace(/^\$\{(ZHINU_GENERIC|KICAD\d*_SYMBOL_DIR)\}\//, ""));
   const library = (v: unknown) => {
@@ -239,9 +253,10 @@ export function checkEditorParams(params: unknown): void {
   const walk = (x: unknown, depth: number): void => {
     if (depth > 60) refuse("Something nested this deep");
     if (typeof x === "string") {
+      // (Blank space of one line only: over line ends the pattern would start again at every one of them.)
       // ngspice takes these by their first letters and drops carriage returns (includePathOf).
       const text = x.replace(/\r/g, "");
-      if (/^\s*\.(inc|lib)/im.test(text))
+      if (/^[^\S\r\n\u2028\u2029]*\.(inc|lib)/im.test(text))
         for (const line of text.split("\n")) {
           const path = includePathOf(line);
           if (path !== undefined) library(path);
@@ -253,13 +268,40 @@ export function checkEditorParams(params: unknown): void {
     const o = x as P;
     if (o["type"] === "sim.file.approve") refuse("Approving a simulation's script");
     if (o["type"] === "kicad.reimport") refuse("Importing again from KiCad");
-    if (o["type"] === "sim.file.write") checkDeck((o["args"] as P | undefined)?.["text"]);
+    if (o["type"] === "sim.file.write") {
+      const args = o["args"] as P | undefined, text = args?.["text"];
+      checkDeck(text);
+      if (typeof text === "string") return walk({ ...o, type: undefined, args: { ...args, text: besideCircuitLine(text) } }, depth);
+    }
     library(o["Sim.Library"]);
     // A field as { name, value } or [name, value]-like arguments (symbol.setField, a symbol's properties).
     if (["name", "field", "key"].some((k) => o[k] === "Sim.Library")) library(o["value"]);
     for (const v of Object.values(o)) walk(v, depth + 1);
   };
-  walk(params, 0);
+  const own = params as P | undefined;
+  walk(method === "sim.run" && typeof own?.["text"] === "string" ? { ...own, text: besideCircuitLine(own["text"]) } : params, 0);
+}
+
+/** The line every simulation starts from (newSimText): the cell's own circuit, the one file outside the simulation view an editor's deck names. */
+const CIRCUIT_LINE = `.include ${SIM_CIRCUIT_INCLUDE}`;
+/** Lines that stay in the deck as they are (buildRunDeck): elements, and these. The others become comments or go. */
+const STAYS = /^([a-z0-9]|\.(model|subckt|ends|param|func|options?|ic|nodeset|save|meas|measure|print|global)\b)/i;
+
+/**
+ * A simulation file's text without that line, for the check above. Only a simulation file or `sim.run`'s text comes
+ * here: there the line isn't read from the disk at all, buildRunDeck puts the circuit Qixi made in its place. Written in
+ * any other way it stays, and is refused. A `+` line that would go on from the circuit's last line is refused: it would
+ * add to a line that was checked without it.
+ */
+function besideCircuitLine(text: string): string {
+  let after = false;
+  return text.replace(/\r/g, "").split("\n").map((raw) => {
+    const l = raw.trim();
+    if (l === CIRCUIT_LINE) return ((after = true), "*");
+    if (after && l.startsWith("+")) refuse("A line that goes on from the circuit's own last line (it starts with +)");
+    if (STAYS.test(l)) after = false;
+    return raw;
+  }).join("\n");
 }
 
 /** A deck an editor writes or runs: no line that needs approval (sim-files.ts). */

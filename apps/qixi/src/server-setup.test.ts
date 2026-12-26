@@ -72,6 +72,9 @@ describe.skipIf(process.platform !== "linux")("the server's setup script, rehear
   it("installs: a built version, settings, units that systemd accepts, start on boot and a nightly backup", () => {
     const r = run("install", "--url", "https://q.example/", "--from", source, "--port", "6032");
     expect(r.out).toContain("sudo qixi-server invite <your name> --as owner");
+    // A rehearsal says that nothing was started.
+    expect(r.out).toMatch(/rehearsed: .*nothing was started/);
+    expect(r.out).not.toContain("Qixi runs on");
     expect(r.code).toBe(0);
     const v = at("opt/qixi/current/");
     expect(existsSync(join(v, "node_modules/left"))).toBe(false);
@@ -97,6 +100,27 @@ describe.skipIf(process.platform !== "linux")("the server's setup script, rehear
     const st = run("status");
     expect(st.out).toMatch(/newest backup: none yet/);
     expect(st.code).toBe(0);
+  });
+
+  it("status says whether KiCad's libraries and the Arduino tools are there, as Qixi itself finds them", () => {
+    expect(run("status").out).not.toMatch(/KiCad|Arduino/); // a version without that code
+    // Qixi's own two files; what they import from a package comes from this checkout.
+    const v = at("opt/qixi/current/packages/server/src");
+    for (const f of ["kicad-libraries.ts", "code/build.ts"]) file(join(v, f), `export * from ${JSON.stringify(join(REPO, "packages/server/src", f))};\n`);
+    const env = at("etc/qixi/server.env"), before = readFileSync(env, "utf8"), libs = join(tmp, "kicad"), arduino = join(tmp, "arduino");
+    writeFileSync(env, `${before}QIXI_KICAD_LIBRARIES=none\nKICAD9_SYMBOL_DIR=${join(libs, "symbols")}\nKICAD9_FOOTPRINT_DIR=${join(libs, "footprints")}\nARDUINO_PACKAGES=${arduino}\n`);
+    const none = run("status").out;
+    for (const w of ["KiCad symbols: none", "KiCad footprints: none", "Arduino tools: none"]) expect(none).toContain(`${w} (docs/server.md, What a new server does not have)`);
+    expect(readFileSync(join(REPO, "docs/server.md"), "utf8")).toContain("### What a new server does not have\n");
+    file(join(libs, "symbols/Device.kicad_sym"), "");
+    file(join(arduino, "hardware/avr/1.8.6/cores/arduino/Arduino.h"), "");
+    file(join(arduino, "tools/avr-gcc/7.3.0-x/bin/avr-gcc"), "");
+    const some = run("status").out;
+    expect(some).toContain(`KiCad symbols: ${join(libs, "symbols")}`);
+    expect(some).toContain("KiCad footprints: none");
+    expect(some).toContain("Arduino tools: Arduino AVR core 1.8.6, avr-gcc 7.3.0");
+    writeFileSync(env, before);
+    spawnSync("rm", ["-r", at("opt/qixi/current/packages/server")]);
   });
 
   it("the settings it writes are ones the server starts with", async () => {

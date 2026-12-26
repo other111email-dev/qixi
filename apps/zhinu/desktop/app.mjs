@@ -230,6 +230,8 @@ app.whenReady().then(async () => {
   const want = Number(process.env.QIXI_PORT ?? 5173);
   smokeStep(`server starting (port ${want} first, knowledge base ${process.env.ZHINU_KB || process.env.ZHINU_WORKSPACE || "default"})`);
   server = await startQixiServer({ pages: "built", port: Number.isInteger(want) && want >= 0 ? want : 5173, portFallback: true, signIn: true, ...(box ? { host: { secretBox: box } } : {}) });
+  // Before any window (there may be none, started in the background): their AI and key stay when others' are tidied away.
+  server.session.gate.store.setAppPerson((await gitUserName()) || "Guest");
   origin = `http://127.0.0.1:${server.port}`;
   smokeStep(`server listening on ${origin}`);
   writeServerFile({ port: server.port, pid: process.pid, workspace: server.workspace, token: server.session.gate.programToken });

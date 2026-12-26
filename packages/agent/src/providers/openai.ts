@@ -4,7 +4,7 @@
  * Plain fetch: no SDK, works fully offline against a local server.
  */
 import { toolJsonSchema } from "../tools.ts";
-import type { ChatImage, ChatModel, TurnContext } from "./types.ts";
+import { type ChatImage, type ChatModel, takenBack, type TurnContext } from "./types.ts";
 
 export interface OpenAICompatOptions {
   /** e.g. http://localhost:11434/v1 (Ollama), http://localhost:8080/v1 (llama.cpp) */
@@ -12,6 +12,10 @@ export interface OpenAICompatOptions {
   model: string;
   /** Only for hosted endpoints; local servers don't need one. Never sent to the browser. */
   apiKey?: string;
+  /** What messages call the server instead of its address (a server AI's people never see that). */
+  name?: string;
+  /** Instead of the global fetch (agent.ts, ModelAccess). */
+  fetch?: typeof fetch;
 }
 
 /** OpenAI's multimodal user content: text and image_url parts (images as data: URLs, D0074). */
@@ -52,14 +56,19 @@ export class OpenAICompatModel implements ChatModel {
     const withImages = images.length > 0 && !this.noVision;
     // A model that can't see is told so, so it doesn't answer as if it had looked (D0144).
     const blind = `${text}\n\n(${images.length > 1 ? `${images.length} images were` : "An image was"} attached that you can't see: you have only the words above.)`;
+    ctx.signal.throwIfAborted(); // stopped before it began: not kept
+    const before = this.history.length;
     this.history.push({ role: "user", content: withImages ? [{ type: "text", text }, ...images.map((i): Part => ({ type: "image_url", image_url: { url: `data:${i.mediaType};base64,${i.data}` } }))] : images.length ? blind : text });
     let tools = this.noTools ? [] : ctx.tools.map((t) => ({ type: "function", function: { name: t.name, description: t.description, parameters: toolJsonSchema(t) } }));
     for (let step = 0; step < ctx.maxSteps; step++) {
-      const res = await fetch(`${this.opts.baseUrl.replace(/\/$/, "")}/chat/completions`, {
+      const res = await (this.opts.fetch ?? fetch)(`${this.opts.baseUrl.replace(/\/$/, "")}/chat/completions`, {
         method: "POST",
         headers: { "content-type": "application/json", ...(this.opts.apiKey ? { authorization: `Bearer ${this.opts.apiKey}` } : {}) },
         body: JSON.stringify({ model: this.opts.model, messages: [{ role: "system", content: ctx.system }, ...this.history], ...(tools.length ? { tools } : {}), stream: false }),
         signal: ctx.signal,
+      }).catch((e: unknown) => {
+        if (step === 0 && takenBack(e)) this.history.length = before;
+        throw e;
       });
       if (!res.ok) {
         const err = (await res.text()).slice(0, 300);
@@ -80,7 +89,7 @@ export class OpenAICompatModel implements ChatModel {
           step--;
           continue;
         }
-        throw new Error(`${this.opts.baseUrl} answered ${res.status}: ${err}`);
+        throw new Error(`${this.opts.name ?? this.opts.baseUrl} answered ${res.status}: ${err}`);
       }
       const body = (await res.json()) as { choices?: { message: { content?: string | null; tool_calls?: ToolCall[] }; finish_reason?: string }[]; usage?: { prompt_tokens?: number; completion_tokens?: number } };
       if (body.usage) ctx.usage?.({ input: body.usage.prompt_tokens ?? 0, output: body.usage.completion_tokens ?? 0 });

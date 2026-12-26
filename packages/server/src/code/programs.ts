@@ -6,6 +6,7 @@ import { closeSync, constants, lstatSync, mkdirSync, openSync, readdirSync, read
 import { randomBytes } from "node:crypto";
 import { basename, dirname, join } from "node:path";
 import { CODE_DIR, CODE_FILE, CODE_LOG_FILE, CODE_TARGETS, type CodeJson, type CodeLogEntry, CODE_SCHEMA_VERSION, fnv1a64, upgradeCode } from "@zhinu/core";
+import { mayWriteRules } from "@zhinu/kb-host";
 import { simViewDir } from "../sim/view.ts";
 
 export const SOURCE_MAX = 512 * 1024;
@@ -29,6 +30,7 @@ const isReal = (p: string, kind: "file" | "dir") => {
 };
 
 export function writeFileWhole(path: string, data: string | Uint8Array): void {
+  mayWriteRules(path);
   notLinked(dirname(path));
   mkdirSync(dirname(path), { recursive: true });
   // A name nobody can have put a link under, and "wx": never through one.

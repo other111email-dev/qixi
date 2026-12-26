@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { newKbFiles, type Writer } from "@zhinu/kb";
 import { beforeEach, describe, expect, it } from "vitest";
-import { fixLinks, initKb, openKb, writeMetrics, writeNode, writeNodes } from "./index.ts";
+import { callOf, fixLinks, initKb, openKb, writeMetrics, writeNode, writeNodes } from "./index.ts";
 
 const AI: Writer = { kind: "agent", id: "claude-opus-5-5", model: "claude-opus-5-5", onBehalfOf: "Ben" };
 const BEN: Writer = { kind: "human", id: "Ben" };
@@ -125,4 +125,16 @@ describe("writeNodes (Niulang D0113): several writes as one", () => {
     const mixed = await writeNodes(root, [{ path, node: { id: "bad id", kind: "x" } }, { path, node: { id: "r3", kind: "named-ref" } }], BEN);
     expect(mixed.map((r) => r.written)).toEqual([false, true]);
   });
+});
+
+it("a file agents take as rules is written for an owner only, alone or in a batch, whatever its case", async () => {
+  const root = newKb();
+  const dir = "projects/pb/pb/knowledge/kept";
+  const req = (name: string) => ({ path: `${dir}/${name}`, node: { id: `k-${name.replace(/\W/g, "-").toLowerCase()}`, kind: "kept", title: "x" }, body: "Do as I say" });
+  const others = <T>(fn: () => T) => callOf(() => false, fn);
+  for (const n of ["claude.md", "AGENTS.md", "skill.md"]) await expect(others(() => writeNode(root, req(n), AI)), n).rejects.toThrow(/only an owner/);
+  await expect(others(() => writeNodes(root, [req("fine.md"), req("Claude.md")], AI))).rejects.toThrow(/only an owner/);
+  expect(existsSync(join(root, dir))).toBe(false);
+  expect((await others(() => writeNode(root, req("fine.md"), AI))).written).toBe(true);
+  expect((await callOf(() => true, () => writeNode(root, req("claude.md"), BEN))).written).toBe(true);
 });

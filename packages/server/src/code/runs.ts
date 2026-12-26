@@ -39,6 +39,8 @@ export interface Run {
   readonly details: LiveDetail[];
   /** Ends a stretch's simulation, by its id. They all end with the worker. */
   readonly detailStops: Map<string, AbortController>;
+  /** When it was started. */
+  readonly since?: string;
   /** Who else watched when it was last looked at. */
   watchers?: string;
   /** When it last played or was worked (ms). */

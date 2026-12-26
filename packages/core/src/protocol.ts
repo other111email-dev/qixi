@@ -49,6 +49,8 @@ import type { Models3dEvents, Models3dMethods } from "./model-records-protocol.t
 import type { LayoutEditEvents, LayoutEditMethods } from "./layout-edit-protocol.ts";
 import type { AccessMe, AccessMethods } from "./access-protocol.ts";
 import type { BackupMethods } from "./backup-protocol.ts";
+import type { AiMethods, AiMine, AiProgramMethods } from "./ai-protocol.ts";
+import type { ServerMethods } from "./server-protocol.ts";
 import type { PeopleEvents, PeopleMethods } from "./people-protocol.ts";
 import type { TrashEvents, TrashMethods } from "./trash-protocol.ts";
 import type { ProjectCopyMethods } from "./project-copy.ts";
@@ -291,6 +293,8 @@ export interface ChatStatus {
   actor?: Actor;
   /** Where the person's own images go (D0144), for the asking person. */
   images?: DataRoute & { via: ImageModelConfig["via"] };
+  /** What `ai.mine` says, for the asking person as this was asked, so an opening page asks once. Optional, additive; not with `computer`, nor for agents. */
+  mine?: AiMine;
 }
 
 /**
@@ -624,7 +628,7 @@ export interface KbAbout {
   pointsHere: { rel: string; via: string; text?: string; from: KbItem }[];
 }
 
-export interface Methods extends SimMethods, CodeMethods, ArduinoMethods, TextEditMethods, PythonMethods, DatasheetMethods, Models3dMethods, LayoutEditMethods, TrashMethods, ProjectCopyMethods, RouteMethods, PourMethods, LayoutMeasureMethods, ParasiticsMethods, LibraryMethods, MasksMethods, BindMethods, SystemMethods, UnitsMethods, LabMethods, FaultsMethods, AnswersMethods, DiagnosisMethods, KbInkMethods, KbWhiteboardMethods, KbKeepMethods, PlotBigMethods, OpenDialogMethods, WikiMethods, AccessMethods, BackupMethods, PeopleMethods {
+export interface Methods extends SimMethods, CodeMethods, ArduinoMethods, TextEditMethods, PythonMethods, DatasheetMethods, Models3dMethods, LayoutEditMethods, TrashMethods, ProjectCopyMethods, RouteMethods, PourMethods, LayoutMeasureMethods, ParasiticsMethods, LibraryMethods, MasksMethods, BindMethods, SystemMethods, UnitsMethods, LabMethods, FaultsMethods, AnswersMethods, DiagnosisMethods, KbInkMethods, KbWhiteboardMethods, KbKeepMethods, PlotBigMethods, OpenDialogMethods, WikiMethods, AccessMethods, BackupMethods, AiMethods, AiProgramMethods, ServerMethods, PeopleMethods {
   /** `role`: the role this connection acts in (D0069), from the server's local config; ask for a lower one with `actor.role`. */
   /** `client`: what kind of client this is (D0078), for the session map; otherwise the server guesses from the connection. */
   /**
@@ -1112,7 +1116,8 @@ export interface Methods extends SimMethods, CodeMethods, ArduinoMethods, TextEd
   "layout.step": { params: { mesh?: boolean }; result: { name: string; base64?: string; mesh?: string } | null };
   /** Attach a board to the open design: .kicad_pcb, a fab package, board JSON, optionally a STEP (saved in its board/ folder). */
   "layout.attach": { params: { files: { name: string; base64: string }[] }; result: DesignBoard };
-  "chat.status": { params: Record<string, never>; result: ChatStatus };
+  /** Of the AI this window's chat uses. `computer` (owners): of this computer's own setup (chat.json), whatever they picked: what a settings form shows and saves. */
+  "chat.status": { params: { computer?: true }; result: ChatStatus };
   "chat.configure": { params: { config: ChatConfig }; result: ChatStatus };
   /** Start answering; the answer arrives as "chat" events to this client only. */
   /** `focus`: where the person is (D0447), optional and additive. */
@@ -1351,6 +1356,8 @@ export interface Events extends DatasheetEvents, Models3dEvents, LayoutEditEvent
   unit: UnitContext | null;
   /** Chat answer steps, only to the client that sent the message. */
   chat: ChatEvent;
+  /** Which AIs there are, who may use them or how much is used changed (ai-protocol.ts): ask again. To owners and the person it is about. */
+  ai: null;
   /** The session map changed (D0078); only to connections that called session.map. */
   sessionMap: SessionMap;
   /** Wires that just carried something (no content), batched; only to connections that called session.map. */
@@ -1364,7 +1371,7 @@ export interface Events extends DatasheetEvents, Models3dEvents, LayoutEditEvent
 }
 
 export type Request<M extends Method = Method> = { id: number; method: M; params: Methods[M]["params"] };
-export type Response = { id: number; result: unknown } | { id: number; error: { message: string } };
+export type Response = { id: number; result: unknown } | { id: number; error: { message: string; /** By design: this person may not do it (AccessRefusal). */ refused?: true } };
 export type EventMessage<E extends keyof Events = keyof Events> = { event: E; data: Events[E] };
 
 /** A cell's table as the session gives it (Qixi Q0007). */

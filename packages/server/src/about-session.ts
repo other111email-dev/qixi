@@ -12,7 +12,7 @@ import { readFileSync } from "node:fs";
 import { arch, homedir, hostname, platform, release, userInfo, version as osVersion } from "node:os";
 import { basename } from "node:path";
 import { type Actor, askNewerRelease, cleanErrorText, type FetchLike, type KnownNames, type Methods } from "@zhinu/core";
-import { qixiAbout, SOURCE_REPO } from "./about.ts";
+import { qixiAbout, SOURCE_REPO, versionWords } from "./about.ts";
 
 /** How long the button waits for GitHub before it says it couldn't reach it (Setup's button waits as long). */
 const NEWER_WAIT_MS = 15_000;
@@ -71,7 +71,7 @@ export function aboutHandlers<C extends { actor: Actor }>(o: { names: (client: C
         // The method that failed, when it looks like one of Qixi's.
         if (typeof error.during === "string" && /^[a-z][a-zA-Z0-9]*(\.[a-zA-Z0-9]+)+$/.test(error.during)) text = `${error.during}: ${text}`;
       }
-      return { version: v ?? "from source, no release version", system: systemWords(), error: text, repo: QIXI_REPO };
+      return { version: versionWords(v), system: systemWords(), error: text, repo: QIXI_REPO };
     },
   };
 }

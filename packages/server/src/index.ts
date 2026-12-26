@@ -19,7 +19,10 @@ import { installLayoutFootprintSource } from "./layout-store.ts";
 import { migrateLibraryFolders, migrationLine } from "./library-migrate.ts";
 import { undoSwap } from "./project-copy/swap.ts";
 import type { SecretBox } from "./parts/keys.ts";
-import { Gate } from "./access/gate.ts";
+import { type Access, Gate } from "./access/gate.ts";
+import { memorySocket } from "./memory.ts";
+import { connectSession } from "@zhinu/core";
+import type { McpCaller } from "@zhinu/mcp/http";
 import { Limits } from "./access/limits.ts";
 import { isLocal } from "./access/local.ts";
 import type { ServerMode } from "./access/server-mode.ts";
@@ -57,6 +60,7 @@ export { handleApi, serveApp } from "./http.ts";
 export { startLan } from "./lan.ts";
 export { fromLoopback, isLocal, localHost, localOrigin } from "./access/local.ts";
 export { Gate, mayReadKbFile, requestAccess } from "./access/gate.ts";
+export { APP_POLICY } from "./access/page.ts";
 export { AccessStore } from "./access/store.ts";
 export { gitUserName } from "./git-user.ts";
 export { addonFiles, FeaturesHost, resolveFeatures, setInstalledDefaultFeatures, storeFeature, userFeaturesFile, workspaceFeaturesFile } from "./features.ts";
@@ -300,6 +304,25 @@ export function attachSession(http: Server, roots: DesignRoots, opts: HostOption
       return a && typeof a === "object" ? `ws://localhost:${a.port}${RPC_PATH}` : undefined;
     },
   });
+  // Programs of people's own (Q0081): MCP at /mcp, with the key the gate checked. Loaded with the first one.
+  if (gate.signIn) {
+    const load = () => import("@zhinu/mcp/http").then(({ mcpHttp }) => mcpHttp<McpCaller & { access: Access }>({
+      connect: (caller, actor, join) => connectSession("", actor, memorySocket((ws) => session.connect(ws, { userAgent: caller.userAgent, access: caller.access })), 15_000, { kind: "mcp" }, join),
+    }));
+    let mcp: ReturnType<typeof load> | undefined;
+    gate.programs = (req, res, access) => {
+      const person = gate.standing(access)?.person ?? "";
+      (mcp ??= load()).then((m) => {
+        m.end((key) => !gate.standing({ via: "key", device: key }));
+        return m.handle(req, res, { key: access.device!, person, userAgent: String(req.headers["user-agent"] ?? ""), access });
+      }).catch((e: Error) => {
+        console.error(`Qixi: /mcp: ${e.message}`);
+        if (!res.headersSent) res.writeHead(500);
+        res.end();
+      });
+    };
+    http.on("close", () => void mcp?.then((m) => m.close()));
+  }
   // Compression per connection (F28, Q0054): none from this computer (it would only cost CPU), permessage-deflate for
   // connections from other machines (a phone paired on the LAN, later a remote server), small messages left as they are.
   const wssLocal = new WebSocketServer({ noServer: true, perMessageDeflate: false });

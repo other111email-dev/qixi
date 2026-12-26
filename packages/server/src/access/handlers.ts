@@ -33,7 +33,7 @@ export function accessMe(c: AccessCaller, standing: Standing | undefined, gate: 
 
 export function accessHandlers(host: AccessHandlerHost): Handlers {
   const gate = (c: AccessCaller): Gate => {
-    if (c.actor.kind !== "human") throw new Error("Who may connect is for a person to decide, in Settings, under People and devices (Q0058)");
+    if (c.actor.kind !== "human") throw new Error("Who may connect is for a person to decide, in Settings, under Server or People and devices");
     const g = host.gate();
     if (!g) throw new Error("This session has no sign-in of its own");
     return g;
@@ -80,6 +80,12 @@ export function accessHandlers(host: AccessHandlerHost): Handlers {
       // Signed in themselves: the last owner can't lock everyone out by a slip.
       if (c.access?.device && level !== "owner" && samePerson(host.standing(c)?.person ?? "", String(person))) throw new Error("You can't take your own rights away: another owner can");
       g.store.setLevel(String(person), level);
+      return null;
+    },
+    "access.removePerson": ({ person }, c) => {
+      const g = gate(c);
+      if (samePerson(host.standing(c)?.person ?? c.actor.id, String(person))) throw new Error("You can't remove yourself: another owner can");
+      if (!g.store.removePerson(String(person))) throw new Error(`Nobody called ${person} is here`);
       return null;
     },
     "access.phone": (_p, c) => {

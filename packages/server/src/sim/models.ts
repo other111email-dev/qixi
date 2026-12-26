@@ -324,7 +324,7 @@ export async function writeModel(ws: string | undefined, input: WriteModelInput,
     cell: cell.id,
     level: input.level ?? old?.doc.level ?? "electrical",
     // D0510: a model built on ngspice's XSPICE code models (A lines) is an xspice entry; its digital ports get bridges.
-    language: input.form === "verilog-a" ? "verilog-a" : /^\s*a\S*\s/im.test(input.text) ? "xspice" : "spice",
+    language: input.form === "verilog-a" ? "verilog-a" : /^[^\S\r\n\u2028\u2029]*a\S*\s/im.test(input.text) ? "xspice" : "spice",
     source: { ...(old?.doc.source ?? {}), ...(input.source ?? {}), kind: sourceKind, ...(input.datasheet.source ? { datasheet: input.datasheet.source } : {}), ...(input.datasheet.revision ? { revision: input.datasheet.revision } : {}) },
     ...(input.corners ? { corners: input.corners } : {}),
     ...(input.sims ? { sims: input.sims } : {}),

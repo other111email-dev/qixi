@@ -38,9 +38,9 @@ export class SessionError extends Error {
   notSent?: boolean;
 }
 
-let callError: ((method: string, message: string) => void) | undefined;
+let callError: ((method: string, message: string, refused: boolean) => void) | undefined;
 /** Hear of every call the server refuses or fails, on any connection of this page (batch 43 a4: "Report a problem" offers the last one). One listener. */
-export function onCallError(fn: (method: string, message: string) => void): void {
+export function onCallError(fn: (method: string, message: string, refused: boolean) => void): void {
   callError = fn;
 }
 
@@ -79,7 +79,7 @@ export function connectSession(url: string, actor: Actor, Socket: SocketCtor, ti
       });
 
     ws.addEventListener("message", (e) => {
-      const msg = JSON.parse(String(e.data)) as { id?: number; result?: unknown; error?: { message: string }; event?: string; data?: unknown };
+      const msg = JSON.parse(String(e.data)) as { id?: number; result?: unknown; error?: { message: string; refused?: true }; event?: string; data?: unknown };
       if (msg.event) {
         for (const fn of listeners.get(msg.event) ?? []) fn(msg.data);
         return;
@@ -88,7 +88,7 @@ export function connectSession(url: string, actor: Actor, Socket: SocketCtor, ti
       if (!p) return;
       pending.delete(msg.id!);
       if (msg.error) {
-        callError?.(p.method, msg.error.message);
+        callError?.(p.method, msg.error.message, msg.error.refused === true);
         p.reject(new SessionError(msg.error.message));
       } else p.resolve(msg.result);
     });
