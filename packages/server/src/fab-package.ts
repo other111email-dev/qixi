@@ -20,7 +20,7 @@ import { runKicadCli } from "./kicad-cli.ts";
 import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync, mkdirSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
-import { boardFromLayout, importFabPackage, jlcAssembly, jlcReportText, type JlcAssembly, type Layout, padlessNote, type Technology, TECHNOLOGIES, techChecked, widenSilk, writeFabFiles } from "@zhinu/board";
+import { boardFromLayout, importFabPackage, jlcAssembly, jlcReportText, type JlcAssembly, type JlcFitting, type Layout, padlessNote, type Technology, TECHNOLOGIES, techChecked, widenSilk, writeFabFiles } from "@zhinu/board";
 import { JLC_LIBRARY_LABEL, type JlcInfo } from "@zhinu/core";
 import { importKicadLayout } from "@zhinu/kicad-io";
 import { poursForFab, type PourStates } from "./pour-state.ts";
@@ -32,8 +32,10 @@ export interface FabPackageOptions {
   outDir: string;
   /** Base name of the files (default: the board file's name). */
   name?: string;
-  /** Leave DNP parts out of BOM and CPL (default true). */
+  /** Leave the parts marked "do not populate" out of BOM and CPL (default: jlc.ts `JLC_ORDERS_UNFITTED`'s rule). */
   excludeDnp?: boolean;
+  /** What the schematics say of each part (fab-fitting.ts); a part not in it goes by the board's own mark. */
+  fittings?: ReadonlyMap<string, JlcFitting>;
   /** kicad-cli to run (default "kicad-cli" on PATH). */
   kicadCli?: string;
   /** JLC library type of an LCSC number (the imported JLC parts list, D0179), for the report. */
@@ -146,7 +148,7 @@ export async function writeJlcFabPackage(pcbFile: string, options: FabPackageOpt
       // FITTED: kicad-cli's --subtract-soldermask clips the silk by the mask openings; ours doesn't yet.
     }
     const files = readdirSync(plot).sort().map((f) => ({ name: f, data: readFileSync(join(plot, f)) }));
-    const assembly = jlcAssembly(board, { excludeDnp: options.excludeDnp ?? true });
+    const assembly = jlcAssembly(board, { ...(options.excludeDnp !== undefined ? { excludeDnp: options.excludeDnp } : {}), ...(options.fittings ? { fittings: options.fittings } : {}) });
 
     // Check: read the zip back as a fab package and compare with the board it came from.
     const zip = writeZip(files);
@@ -216,44 +218,43 @@ export async function writeJlcFabPackage(pcbFile: string, options: FabPackageOpt
 /** Fields the board keeps its own (placement, its footprint) or that come from elsewhere. */
 const BOARD_OWN = new Set(["Reference", "Value", "Footprint", "Datasheet", "Description", "ki_keywords", "ki_fp_filters"]);
 
-/**
- * The layout with each part's schematic fields on its footprint (dry run 2, D0409): MPN, LCSC, JLC rotation and
- * the like, by reference, the schematic's value winning; as KiCad's Update PCB from Schematic copies symbol
- * fields to footprints (pcbnew board_netlist_updater.cpp). The layout itself isn't changed.
- */
-/** `dnp`: a config's parts not fitted (Qixi Q0022, Export BOM… JLC for a config) are DNP on the board too. */
 /** A JLC package's folder in exports/: one per config (`jlc-<config>`), side by side, as `kicad-<config>` (review of g10). */
 export const jlcFolder = (row?: string) => (row ? `jlc-${row.replace(/[^\w.-]+/g, "_")}` : "jlc");
 
 type FieldsProject = { sheets: Record<string, { symbols: { fields: Record<string, string>; annotations: { reference: string }[]; dnp?: boolean }[] }> };
 
+/** The designators a schematic marks "do not populate" (any unit of a part marks the part). */
+export const unfittedIn = (project: FieldsProject): Set<string> =>
+  new Set(Object.values(project.sheets).flatMap((d) => d.symbols.filter((s) => s.dnp).flatMap((s) => [s.fields["Reference"] ?? "", ...s.annotations.map((a) => a.reference)])).filter(Boolean));
+
 /**
+ * The layout with each part's schematic fields and its "do not populate" mark on its footprint (dry run 2, D0409): MPN, LCSC, JLC rotation and
+ * the like, by reference, the schematic's value winning; as KiCad's Update PCB from Schematic copies symbol
+ * fields to footprints and sets or clears FP_DNP from the symbol's (pcbnew board_netlist_updater.cpp, 9.0.8, lines 730 to
+ * 758). The layout itself isn't changed.
+ *
  * `dropped`: designators a config takes off the schematic altogether (a "none" replacement, an option choosing none):
- * they're gone from its schematic, so they're DNP like its unfitted parts (only with `dnp`).
+ * not fitted either.
  */
-export function withSchematicFields(db: Layout, project: FieldsProject | undefined, opts: { dnp?: boolean; dropped?: ReadonlySet<string> } = {}): Layout {
+export function withSchematicFields(db: Layout, project: FieldsProject | undefined, opts: { dropped?: ReadonlySet<string> } = {}): Layout {
   if (!project) return db;
   const byRef = new Map<string, Record<string, string>>();
-  const off = new Set<string>(opts.dnp ? (opts.dropped ?? []) : []);
-  for (const sheet of Object.values(project.sheets)) for (const s of sheet.symbols) for (const r of new Set([s.fields["Reference"], ...s.annotations.map((a) => a.reference)])) if (r) (byRef.set(r, s.fields), s.dnp && off.add(r));
-  // A cell's layout placed as a block (D0541) that isn't fitted: none of the parts in it are.
-  const cells: Layout["cells"] = [];
-  const unfitted = (name: string, cell: string): string => {
-    const c = db.cells.find((x) => x.name === cell);
-    if (!c) return cell;
-    cells.push({ ...c, name: `${cell}~${name}`, instances: c.instances.map((i) => (i.pcb ? { ...i, pcb: { ...i.pcb, dnp: true } } : i)) });
-    return `${cell}~${name}`;
-  };
+  const off = new Set<string>([...(opts.dropped ?? []), ...unfittedIn(project)]);
+  for (const sheet of Object.values(project.sheets)) for (const s of sheet.symbols) for (const r of new Set([s.fields["Reference"], ...s.annotations.map((a) => a.reference)])) if (r) byRef.set(r, s.fields);
   const top = db.cells.find((c) => c.name === db.top);
   if (!top) return db;
   const instances = top.instances.map((i) => {
-    if (i.block) return opts.dnp && off.has(i.name) ? { ...i, cell: unfitted(i.name, i.cell) } : i;
+    // A cell's layout placed as a block (D0541) that isn't fitted: none of the parts in it are.
+    if (i.block) {
+      const { dnp: _d, ...block } = i.block;
+      return { ...i, block: off.has(i.name) ? { ...block, dnp: true } : block };
+    }
     const f = byRef.get(i.name);
-    if (i.pcb && !f && opts.dnp && off.has(i.name) && !i.pcb.dnp) return { ...i, pcb: { ...i.pcb, dnp: true } };
+    if (i.pcb && !f && off.has(i.name)) return { ...i, pcb: { ...i.pcb, dnp: true } };
     if (!i.pcb || !f) return i;
     const extra = Object.fromEntries(Object.entries(f).filter(([k, v]) => !BOARD_OWN.has(k) && !k.startsWith("Sim.") && v.trim() && v !== "~"));
-    const dnp = opts.dnp && off.has(i.name) && !i.pcb.dnp;
-    return Object.keys(extra).length || dnp ? { ...i, pcb: { ...i.pcb, ...(dnp ? { dnp: true } : {}), fields: { ...(i.pcb.fields ?? {}), ...extra } } } : i;
+    const dnp = off.has(i.name);
+    return Object.keys(extra).length || dnp !== i.pcb.dnp ? { ...i, pcb: { ...i.pcb, dnp, fields: { ...(i.pcb.fields ?? {}), ...extra } } } : i;
   });
-  return { ...db, cells: [...db.cells.map((c) => (c === top ? { ...c, instances } : c)), ...cells] };
+  return { ...db, cells: db.cells.map((c) => (c === top ? { ...c, instances } : c)) };
 }

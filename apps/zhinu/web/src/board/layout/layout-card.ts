@@ -5,7 +5,7 @@
  * it would open a separate card that looks like the schematic card when a schematic object is selected".
  */
 import type { Project, Subject } from "@zhinu/core";
-import { geomBox, instanceBox, instanceXform, type Geom, type Instance, type Layout, type LayoutShape, poly, topCell, zoneOutline } from "@zhinu/board";
+import { flatCell, geomBox, instanceBox, instanceXform, type Geom, type Instance, type Layout, type LayoutShape, poly, topCell, zoneOutline } from "@zhinu/board";
 
 /** What is picked on the layout (the editor store's selection fields). */
 export interface LayoutPick {
@@ -178,8 +178,8 @@ export function layoutCard(db: Layout, pick: LayoutPick, u: Units = { name: "mm"
       kind: "part",
       title: i.name,
       lines: [
-        i.block ? `the layout of ${i.block.name}, one block of ${plural(cell?.instances.length ?? 0, "part")}` : [i.pcb?.value, cell?.libId ?? i.cell].filter(Boolean).join(" · "),
-        [i.pcb ? `${i.pcb.side === "bottom" ? "bottom" : "top"} side` : i.mirror ? "mirrored" : "", `at ${num(i.at.x, u)}, ${num(i.at.y, u)} ${u.name}`, `${i.rotation ?? 0}°`].filter(Boolean).join(" · "),
+        i.block ? `the layout of ${i.block.name}, one block of ${plural(cell ? flatCell(db, cell.name).instances.length : 0, "part")}` : [i.pcb?.value, cell?.libId ?? i.cell].filter(Boolean).join(" · "),
+        [i.pcb || i.block ? `${i.pcb?.side === "bottom" || (i.block && i.mirror) ? "bottom" : "top"} side` : i.mirror ? "mirrored" : "", `at ${num(i.at.x, u)}, ${num(i.at.y, u)} ${u.name}`, `${i.rotation ?? 0}°`].filter(Boolean).join(" · "),
         [cell?.pads ? plural(cell.pads.length, "pad") : "", b ? `${num(b.x1 - b.x0, u)} × ${num(b.y1 - b.y0, u)} ${u.name}` : "", i.locked ? "locked" : ""].filter(Boolean).join(" · "),
       ].filter(Boolean),
       part: i.name,

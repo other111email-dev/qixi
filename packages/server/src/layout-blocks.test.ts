@@ -86,7 +86,13 @@ it("places, moves, turns and undoes a cell's layout as one block, its pins' nets
   };
   await s.call("layout.edit", { ops: [{ op: "move_to", name: "A1", at: { x: mm(30), y: mm(30) }, rotation: 90 }] });
   expect(Math.abs(d(await flat()) - d(top))).toBeLessThan(3);
-  await expect(s.call("layout.edit", { ops: [{ op: "flip", names: ["A1"] }] })).rejects.toThrow(/other side|flip/i);
+  // To the other side and back, each one step.
+  const before = await flat();
+  await s.call("layout.edit", { ops: [{ op: "flip", names: ["A1"] }] });
+  expect((await flat()).instances.map((i) => i.pcb!.side)).toEqual(["bottom", "bottom", "bottom"]);
+  expect((await state()).cells).toEqual([{ part: "A1", cell: "usb-led", state: "current" }]);
+  await s.call("layout.edit", { ops: [{ op: "flip", names: ["A1"] }] });
+  expect(await flat()).toEqual(before);
   await expect(s.call("layout.setTechnology", { layers: 4 })).rejects.toThrow(/A1/);
 });
 
@@ -144,6 +150,13 @@ it("says when the original has changed, and Update takes its new state in place"
   expect(r1.name).toBe("R1");
   expect(j && r).toBeTruthy();
   expect((await s.call("layout.updateCells", {})).text).toMatch(/as their originals/);
+  // Placed before its parts' symbols were kept, and otherwise as it is: Update keeps them.
+  const top = (await lay()).top, { block, ...i } = (await a1())!, { parts, ...bare } = block!;
+  expect(Object.keys(parts!).sort()).toEqual(["D1", "J1", "R1"]);
+  await s.call("layout.edit", { ops: [{ op: "command", command: { op: "set_instance", cell: top, name: "A1", instance: { ...i, block: bare } } }] as never });
+  expect((await s.call("layout.updateCells", {})).text).toMatch(/Updated A1: .*it now says which part of the schematic each one is/);
+  expect((await a1())!.block!.parts).toEqual(parts);
+  expect((await s.call("layout.updateCells", {})).text).toMatch(/as their originals/);
 });
 
 it("a changed net on its pins is out of date until the board is updated from the schematic", { timeout: 60_000 }, async () => {
@@ -176,7 +189,7 @@ it("pins on two nets that are one inside: said, and the rest of the update goes 
 it("is kept on disk whole, for a clone too", async () => {
   const dir = readdirSync(join(ws, "projects"), { recursive: true, encoding: "utf8" }).find((f) => f.includes("holder") && f.endsWith("layout.jsonl"))!;
   const text = readFileSync(join(ws, "projects", dir), "utf8");
-  expect(JSON.parse(text.split("\n")[0]!).layoutSchemaVersion ?? JSON.parse(text.split("\n")[0]!).schemaVersion).toBe(9);
+  expect(JSON.parse(text.split("\n")[0]!).layoutSchemaVersion ?? JSON.parse(text.split("\n")[0]!).schemaVersion).toBe(10);
   const cell = (await a1())!.cell;
   expect(text.split("\n").filter(Boolean).map((l) => JSON.parse(l) as { kind?: string; name?: string }).some((o) => o.kind === "cell" && o.name === cell)).toBe(true);
 });

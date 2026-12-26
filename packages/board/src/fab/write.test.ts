@@ -129,6 +129,15 @@ describe("writeFabFiles (D0275)", () => {
     expect(strokeFontCovers("\u03bc") && strokeFontCovers("\u2126")).toBe(true);
   });
 
+  it("says when a pad or a via has a size per layer: the files have the top layer's everywhere", () => {
+    const b = JSON.parse(JSON.stringify(board)) as typeof board, layers = [{ layer: "B.Cu", size: { w: 1, h: 1 } }];
+    b.footprints[2]!.pads[0]!.details = { stack: { mode: "front_inner_back", layers } } as never;
+    b.vias[0]!.details = { stack: { mode: "front_inner_back", layers: [{ layer: "B.Cu", size: 0.9 }] } };
+    const said = writeFabFiles(layoutFromBoard(b), { name: "t" }).warnings.filter((w) => /per layer/.test(w));
+    expect(said).toEqual([expect.stringMatching(/^pads .*top layer/), expect.stringMatching(/^vias .*top layer/)]);
+    expect(out.warnings.filter((w) => /per layer/.test(w))).toEqual([]);
+  });
+
   it("reads back with Zhinü's own reader: no warnings, pads with their functions, nets and pins", () => {
     for (const f of out.files.filter((x) => x.kind === "gerber")) expect(parseGerber(f.text!, f.name).warnings, f.name).toEqual([]);
     const top = parseGerber(file("t-F_Cu.gtl").text!);

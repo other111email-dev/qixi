@@ -41,9 +41,11 @@ export async function runFab(args: string[], flags: { json?: boolean; "keep-dnp"
   if (flags.writer && flags.writer !== "zhinu" && flags.writer !== "kicad") throw new Error(`--writer is zhinu or kicad, not "${flags.writer}"`);
   const parts = new PartSearchHost();
   const outDir = resolve(out ?? join(dirname(pcb), "jlc"));
-  const r = await writeJlcFabPackage(resolve(pcb), { outDir, ...(flags.writer ? { writer: flags.writer as "zhinu" | "kicad" } : {}), ...(flags["keep-dnp"] ? { excludeDnp: false } : {}), ...(parts.jlc.status().imported ? { jlcInfo: (c: string) => parts.jlc.info(c) } : {}) });
+  // Only the board file is read here: said, as its marks may be older than the schematic's.
+  const remark = "Only the board file was read: parts marked \"do not populate\" in the schematic alone are in this order. Update the PCB from the schematic first, or make the order from the cell in Zhinü.";
+  const r = await writeJlcFabPackage(resolve(pcb), { outDir, remark, ...(flags.writer ? { writer: flags.writer as "zhinu" | "kicad" } : {}), ...(flags["keep-dnp"] ? { excludeDnp: false } : {}), ...(parts.jlc.status().imported ? { jlcInfo: (c: string) => parts.jlc.info(c) } : {}) });
   if (flags.json) {
-    console.log(JSON.stringify({ dir: outDir, files: [r.gerberZip, r.bom, r.cpl, r.report].map((f) => basename(f)), ok: r.check.ok, problems: r.check.problems, noLcsc: r.assembly.noLcsc, warnings: r.assembly.warnings, library: r.library }, null, 2));
+    console.log(JSON.stringify({ dir: outDir, files: [r.gerberZip, r.bom, r.cpl, r.report].map((f) => basename(f)), ok: r.check.ok, problems: r.check.problems, noLcsc: r.assembly.noLcsc, unfitted: r.assembly.unfitted, notes: [remark], warnings: r.assembly.warnings, library: r.library }, null, 2));
   } else {
     console.log(`${outDir}: ${basename(r.gerberZip)}, ${basename(r.bom)}, ${basename(r.cpl)}, ${basename(r.report)}`);
     console.log("");

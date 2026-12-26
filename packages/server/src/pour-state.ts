@@ -13,7 +13,7 @@
  * agent's tools and the CLI all come through here.
  */
 import { createHash } from "node:crypto";
-import { expandBlocks, type Layout, layerMatches, type LayoutZone, pourHigher, topCell, zoneLayers } from "@zhinu/board";
+import { blocksIn, expandBlocks, type Layout, layerMatches, type LayoutZone, pourHigher, topCell, zoneLayers } from "@zhinu/board";
 
 export type PourState = "current" | "old" | "failed" | "read";
 /** By zone id (`#<index>` without one); a zone not in it isn't known. */
@@ -181,16 +181,32 @@ export interface PourProblems {
   unsure: string[];
   /** Copper that can't be filled again, with a change since it was read in. */
   changed: string[];
+  /** Cells' layouts placed here (D0541) whose pours are older than a correction of the parts in them, and what to do. */
+  placed: string[];
   /** What else is worth knowing. */
   notes: string[];
+}
+
+/** Placed cells marked so (`Cell.poursOld`): their copper can't be filled here, only taken again from the original. */
+function placedOld(db: Layout, wanted: (z: LayoutZone) => boolean): string[] {
+  const top = topCell(db), byName = new Map(db.cells.map((c) => [c.name, c]));
+  return blocksIn(db.cells, top).flatMap(({ at, block, cell }) => {
+    const c = byName.get(cell);
+    if (!c?.poursOld || !c.zones?.some((z) => !z.keepout && wanted(z))) return [];
+    const above = at.includes("/") ? `, then update it in the cell it is placed in, and so on up to ${at.split("/")[0]} here` : `, then update ${at} here`;
+    const path = at.split("/"), inner = path.pop()!, holder = blocksIn(db.cells, top).find((b) => b.at === path.join("/"))?.block.name;
+    const gone = holder ? `open ${holder}, take ${inner} off its board, then update ${path.join("/")}${path.length > 1 ? " in the cell it is placed in, and so on up," : ""} here` : `take ${at} off the board`;
+    return [`The pours inside ${at} (${block.name}) are older than its parts: pads in it were corrected, so its copper may touch them. They can't be refilled here. Open ${block.name}, refill its pours there and check its pads${above} (Update the layouts of cells in the layout window's commands; place_cell_layout with update in the chat). If ${block.name} isn't there any more, ${gone}.`];
+  });
 }
 
 /** `layers`: only the pours on one of these (ids or names). */
 export function pourProblems(db: Layout, states: PourStates, layers?: readonly string[]): PourProblems {
   const bad: string[] = [], unsure: string[] = [], changed: string[] = [], notes: string[] = [];
+  const wanted = (on: readonly string[]) => !layers || on.some((l) => layers.some((w) => w === l || w === name(l) || layerMatches(w, l)));
   const name = (id: string) => db.technology.layers.find((l) => l.id === id)?.name;
   for (const { z, index, key, layers: on } of pours(db)) {
-    if (layers && !on.some((l) => layers.some((w) => w === l || w === name(l) || layerMatches(w, l)))) continue;
+    if (!wanted(on)) continue;
     const who = `Zone ${index + 1}${z.name ? ` "${z.name}"` : ""} (${z.net ?? "no net"}) on ${on.join(", ")}`, s = states[key], none = !z.fills.length;
     if (fixed(z)) {
       if (none) bad.push(`${who} has no copper and no outline to fill: its copper came with the board that was read in, and isn't here any more. Start the layout from that board again, or draw the pour anew.`);
@@ -204,17 +220,18 @@ export function pourProblems(db: Layout, states: PourStates, layers?: readonly s
     else if (s === "read") unsure.push(`${who} was filled while the layout was read, with the technology's rules only: clearances from the knowledge or a KiCad project aren't in it.`);
     else if (!s) unsure.push(`${who}: it can't be told whether it was filled after the last change to the layout.`);
   }
-  return { bad, unsure, changed, notes };
+  return { bad, unsure, changed, placed: placedOld(db, (z) => wanted(zoneLayers(db, z))), notes };
 }
 
 const REFILL = "Refill the pours (Shift+B in the layout window; refill_pours in the chat)";
 
 /** What to say when the layout opens; undefined when every pour is as it should be. */
 export function poursText(db: Layout, states: PourStates): string | undefined {
-  const { bad, unsure, changed } = pourProblems(db, states);
-  if (!bad.length && !unsure.length) return changed.join(" ") || undefined;
+  const { bad, unsure, changed, placed } = pourProblems(db, states);
+  const inside = placed.length ? [...placed, "Fab files aren't written until then."] : [];
+  if (!bad.length && !unsure.length) return [...changed, ...inside].join(" ") || undefined;
   const until = bad.length && db.technology.kind !== "ic" ? ": fab files aren't written until then" : bad.length ? "" : " to be sure";
-  return [...bad, ...unsure, ...changed, `${REFILL}${until}.`].join(" ");
+  return [...bad, ...unsure, ...changed, `${REFILL}${until}.`, ...inside].join(" ");
 }
 
 /**
@@ -224,8 +241,8 @@ export function poursText(db: Layout, states: PourStates): string | undefined {
  */
 export function poursForFab(db: Layout, states: PourStates = {}, opts: { layers?: readonly string[]; kicad?: boolean } = {}): string[] {
   if (db.technology.kind === "ic") return [];
-  const { bad, unsure, changed, notes } = pourProblems(db, states, opts.layers);
+  const { bad, unsure, changed, placed, notes } = pourProblems(db, states, opts.layers);
   const refill = opts.kicad ? "Fill the zones in KiCad (B there) and save the board" : REFILL;
-  if (bad.length) throw new Error(`No fab files written, a pour's copper would be wrong. ${bad.join(" ")} ${refill}, then write them again.`);
+  if (bad.length || placed.length) throw new Error(`No fab files written, a pour's copper would be wrong. ${[...bad, ...(bad.length ? [`${refill}, then write them again.`] : []), ...placed].join(" ")}`);
   return [...unsure.map((n) => `${n} ${refill} to be sure.`), ...changed, ...notes];
 }

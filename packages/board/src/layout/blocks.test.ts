@@ -1,16 +1,18 @@
 /** Another cell's layout placed as one block (D0541): everything that reads copper sees what is in it. */
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { writeFabFiles } from "../fab/write.ts";
 import { ratsnest } from "./autoplace.ts";
-import { BOARD_NETS, boardWithFilter, filterLayout } from "./block-fixtures.ts";
-import { blockCells, blockCopy, blockFits, blockProblems, expandBlocks } from "./blocks.ts";
+import { AMP_NETS, BOARD_NETS, boardWithAmp, boardWithFilter, filterLayout } from "./block-fixtures.ts";
+import { blockCells, blockCopy, blockFits, blockProblems, blocksIn, expandBlocks } from "./blocks.ts";
 import { boardFromLayout } from "./board-view.ts";
 import { validateLayout } from "./commands.ts";
 import { collectDrcItems, runDrc } from "./drc.ts";
+import { flipOriginals, flippedCell, oldFlippedCell } from "./flip.ts";
 import { instanceXform } from "./geometry.ts";
 import { ensureLayoutIds, layoutFromLines, layoutToLines } from "./layout-jsonl.ts";
 import { lvsPcb } from "./lvs.ts";
-import { type Layout, migrateLayout } from "./model.ts";
+import { type Cell, type Layout, migrateLayout } from "./model.ts";
+import { readOldLayout } from "./old-layout.ts";
 import { applyPlaceOps, type PlaceOp } from "./placement.ts";
 import { fillZones } from "./pour.ts";
 import { pointInPolys } from "./poly.ts";
@@ -18,6 +20,9 @@ import { autoroute } from "./route.ts";
 import { resolveRules } from "./rules.ts";
 import { writeDsn } from "./specctra.ts";
 import { JLC_4LAYER } from "./tech.ts";
+
+// Pours are filled and routes found in these: seconds each on a busy computer.
+vi.setConfig({ testTimeout: 60_000 });
 
 const mm = (v: number) => Math.round(v * 1e6);
 const P = (x: number, y: number) => ({ x: mm(x), y: mm(y) });
@@ -163,27 +168,147 @@ describe("moving", () => {
     expect(topOf(expandBlocks(db)).instances.find((i) => i.name === "A1/R1")!.at).toEqual(P(28, 16));
     expect(() => op(db, { op: "move", names: ["A1/R1"], by: P(1, 0) })).toThrow(/A1/);
   });
-  it("can't be flipped yet, and says so", () => {
-    expect(() => op(boardWithFilter(), { op: "flip", names: ["A1"] })).toThrow(/other side|flip/i);
+  it("flips to the other side as one, and back to where it was", () => {
+    const db = boardWithFilter(), there = op(db, { op: "flip", names: ["A1"] });
+    const a1 = topOf(there).instances.find((i) => i.name === "A1")!;
+    expect([a1.mirror, a1.at, a1.rotation]).toEqual([true, P(30, 20), 0]);
+    const top = topOf(expandBlocks(there)), r1 = top.instances.find((i) => i.name === "A1/R1")!;
+    expect([r1.pcb!.side, r1.at, r1.cell]).toEqual(["bottom", P(25, 20), "R0603~flip"]);
+    expect(top.shapes.find((s) => s.id!.endsWith("/in"))!.layer).toBe("B.Cu");
+    expect(top.zones!.find((z) => z.id!.endsWith("/gnd"))!.layers).toEqual(["F.Cu"]);
+    // A through via stays one.
+    expect(top.vias!.map((v) => [v.from, v.to])).toEqual([["F.Cu", "B.Cu"], ["F.Cu", "B.Cu"], ["F.Cu", "B.Cu"]]);
+    expect(errors(fillZones(there, resolveRules(there)).db)).toEqual([]);
+    expect(expandBlocks(op(there, { op: "flip", names: ["A1"] })).cells).toEqual(expandBlocks(db).cells);
+    // Turned and flipped with another part, about their middle.
+    const both = op(boardWithFilter({ rotation: 30 }), { op: "flip", names: ["A1", "R1"] });
+    expect(topOf(both).instances.find((i) => i.name === "A1")).toMatchObject({ rotation: -30, mirror: true });
+    expect(() => op(db, { op: "mirror", names: ["A1"] })).toThrow(/flip/);
   });
 });
 
 describe("what isn't possible yet is refused in words", () => {
-  it("one level, a board's layout, the same technology, not empty", () => {
-    expect(() => blockCopy(boardWithFilter(), "amp")).toThrow(/one level only/);
+  it("a board's layout, the same technology, not empty", () => {
     const empty = filterLayout();
     empty.cells = empty.cells.map((c) => (c.name === "board" ? { ...c, shapes: c.shapes.slice(0, 1), instances: [], vias: [], zones: [] } : c));
     expect(() => blockCopy(empty, "filter")).toThrow(/empty/);
     expect(blockFits(JLC_4LAYER, filterLayout().technology, "filter")).toMatch(/2 copper layers and this board has 4/);
-    const twice = boardWithFilter(), outer = topOf(twice).instances.find((i) => i.name === "A1")!;
-    topOf(twice).instances = topOf(twice).instances.map((i) => (i === outer ? { ...i, mirror: true } : i));
-    expect(blockProblems(twice)[0]).toMatch(/not flipped/);
-    expect(() => boardFromLayout({ ...twice })).toThrow(/not flipped/);
+    // A cell inside itself, a scaled one.
+    const loop = clone(boardWithAmp()), amp = loop.cells.find((c) => c.name.startsWith("amp@"))!, a1 = amp.instances.find((i) => i.block)!;
+    a1.cell = amp.name;
+    expect(blockProblems(loop).join()).toMatch(/inside itself/);
+    expect(() => boardFromLayout(loop)).toThrow(/inside itself/);
+    const big = clone(boardWithFilter());
+    topOf(big).instances.at(-1)!.mag = 2;
+    expect(blockProblems(big)[0]).toMatch(/not scaled/);
   });
   it("another layer count under a block, and Specctra", () => {
     const db = boardWithFilter();
     expect(() => op(db, { op: "command", command: { op: "set_technology", technology: JLC_4LAYER } })).toThrow(/A1/);
     expect(() => writeDsn(db, resolveRules(db))).toThrow(/A1/);
+  });
+});
+
+describe("a cell's layout inside one that is inside another", () => {
+  const wrong = (db: Layout) => lvsPcb(db, AMP_NETS, { schematicParts: ["J1", "U1"] }).findings.filter((f) => !/open|unconnected|not connected|pieces/i.test(`${f.check} ${f.message}`)).map((f) => f.message);
+  for (const [what, opts] of Object.entries({
+    "both on top": {}, "the inner one on the bottom": { inner: { mirror: true } }, "the outer one on the bottom, turned": { mirror: true, rotation: 180 }, "both flipped: the inner one is on top again": { mirror: true, rotation: 180, inner: { mirror: true, rotation: 90 } },
+  } as Record<string, Parameters<typeof boardWithAmp>[0]>)) it(what, () => {
+    const db = boardWithAmp(opts), top = topOf(expandBlocks(db));
+    expect(validateLayout(db)).toEqual([]);
+    expect(top.instances.map((i) => i.name)).toEqual(["J1", "U1/J1", "U1/R1", "U1/A1/R1", "U1/A1/R2"]);
+    expect(top.instances.find((i) => i.name === "U1/A1/R1")!.pcb!.nets).toEqual(["V5", "U1/A1/SENSE"]);
+    expect(top.instances.find((i) => i.name === "U1/A1/R1")!.pcb!.side).toBe(!!opts!.mirror !== !!opts!.inner?.mirror ? "bottom" : "top");
+    expect(errors(db)).toEqual([]);
+    expect(wrong(db)).toEqual([]);
+    // Everything is where the layout's own places take it.
+    const outer = topOf(db).instances.at(-1)!, amp = db.cells.find((c) => c.name === outer.cell)!, a1 = amp.instances.at(-1)!, r1 = db.cells.find((c) => c.name === a1.cell)!.instances[0]!;
+    const want = instanceXform(outer)(instanceXform(a1)(r1.at)), got = top.instances.find((i) => i.name === "U1/A1/R1")!.at;
+    expect(Math.hypot(want.x - got.x, want.y - got.y)).toBeLessThan(3);
+    // A track across the innermost net is a short.
+    const v = top.vias!.find((x) => x.net === "U1/A1/SENSE")!.at;
+    expect(errors(op(db, { op: "add_shape", shape: { layer: "F.Cu", net: "V5", purpose: "track", geom: { type: "path", points: [{ x: v.x, y: v.y - mm(1) }, { x: v.x, y: v.y + mm(1) }], width: mm(0.25), ends: "round" } } })).join("\n")).toMatch(/U1\/A1\/SENSE/);
+    expect(boardFromLayout(db).footprints).toHaveLength(5);
+  });
+
+  it("is hashed with what is inside, copied whole, and not twice", () => {
+    const amp = boardWithFilter(), a = blockCopy(amp, "amp"), child = filterLayout();
+    topOf(child).instances[0]!.at.x += 1000;
+    expect(blockCopy(boardWithFilter({ child }), "amp").hash).not.toBe(a.hash);
+    expect([a.parts, a.nets]).toEqual([4, ["A1/SENSE", "GND", "VIN"]]);
+    expect(blocksIn(a.cells, a.cell).map((b) => [b.at, b.block.name])).toEqual([["A1", "filter"]]);
+    expect(blockCells(boardWithAmp(), a).add).toEqual([]);
+    // The filter is on the board already: one copy for both.
+    expect(blockCells(boardWithFilter(), a).add.map((c) => c.name.replace(/@.*/, ""))).toEqual(["amp"]);
+  });
+
+  it("is flipped with what is inside, as often as one likes: the copies stay as they are", () => {
+    const db = boardWithAmp({ pour: false }), once = op(db, { op: "flip", names: ["U1"] }), twice = op(once, { op: "flip", names: ["U1"] });
+    const sides = (d: Layout) => topOf(expandBlocks(d)).instances.map((i) => [i.name, i.pcb!.side]);
+    expect(sides(once)).toEqual(sides(db).map(([n, side]) => [n, n === "J1" ? side : side === "top" ? "bottom" : "top"]));
+    expect(once.cells.filter((c) => c.name !== once.top)).toEqual(db.cells.filter((c) => c.name !== db.top));
+    expect(topOf(expandBlocks(twice))).toEqual(topOf(expandBlocks(db)));
+    // Copied from the other side into a third board, both levels come along and lie as they did.
+    const copy = blockCopy(once, "rack");
+    expect([copy.parts, copy.cells.map((c) => c.name.replace(/@.*/, "")).filter((n) => /filter|amp/.test(n))]).toEqual([5, ["filter", "amp"]]);
+    expect(copy.cell.instances.find((i) => i.name === "U1")!.mirror).toBe(true);
+  });
+
+  it("a part inside that was flipped wrong before layout schema 10 is corrected and named by its place", () => {
+    const child = filterLayout(), x = child.cells.find((c) => c.name === "R0603")!;
+    x.pads![0]!.details = { offset: { x: 0, y: mm(0.2) } };
+    const flipped = op(child, { op: "flip", names: ["R2"] }), right = clone(flipped.cells.find((c) => c.name === "R0603~flip")!);
+    const stale = clone(boardWithFilter({ child: flipped, pour: false })), at = stale.cells.findIndex((c) => /~flip/.test(c.name));
+    const from = stale.cells.find((c) => c.name !== "R0603" && /^R0603@/.test(c.name))!;
+    // The board has another R0603, so the filter's came along under a name of its own, as did its flip.
+    expect(from.pads![0]!.details).toEqual(x.pads![0]!.details);
+    stale.cells[at] = oldFlippedCell(stale.technology, from, stale.cells[at]!.name);
+    const r = readOldLayout({ ...stale, layoutSchemaVersion: 9 });
+    expect(r.said).toEqual([expect.stringMatching(/^Corrected A1\/R2: /)]);
+    expect([r.copper, r.db.cells[at]!.pads]).toEqual([true, right.pads]);
+    expect(topOf(expandBlocks(r.db)).instances.find((i) => i.name === "A1/R2")!.pcb!.side).toBe("bottom");
+    // A layout of now is taken at its word.
+    expect(readOldLayout(stale).said).toEqual([]);
+  });
+
+  it("a flipped footprint that has a cell's name of its own is compared with its library's", () => {
+    const db = clone(op(filterLayout(), { op: "flip", names: ["R2"] })), at = db.cells.findIndex((c) => c.name === "R0603~flip");
+    const library = { ...clone(db.cells.find((c) => c.name === "R0603")!), name: "R:0603" };
+    library.pads![0]!.details = { offset: { x: 0, y: mm(0.2) } };
+    db.cells.flatMap((c) => c.instances).find((i) => i.name === "R2")!.cell = "filter-0603";
+    const read = (cell: Cell, originals: Cell[]) => {
+      const old = clone(db);
+      old.cells[at] = { ...clone(cell), name: "filter-0603", libId: "R:0603" };
+      expect(flipOriginals(old)).toEqual(["R:0603"]);
+      const r = readOldLayout({ ...old, layoutSchemaVersion: 9 }, originals);
+      return { ...r, cell: r.db.cells[at]! };
+    };
+    const right = flippedCell(db.technology, library, ""), wrong = oldFlippedCell(db.technology, library, "");
+    const fixed = read(wrong, [library]);
+    expect([fixed.said, fixed.copper]).toEqual([[expect.stringMatching(/^Corrected R2: /)], true]);
+    expect(fixed.cell).toMatchObject({ name: "filter-0603", libId: "R:0603", pads: right.pads });
+    // Right already, as a board read from KiCad has it.
+    expect(read(right, [library]).said).toEqual([]);
+    // A right one a person changed since: what it may be, never that it is wrong.
+    expect(read({ ...right, pads: right.pads!.map((p) => ({ ...p, size: { w: 1, h: 2 } })) }, [library]).said).toEqual([expect.stringMatching(/^Compare the pads of R2 with the datasheet: .*nothing was changed/)]);
+    // No library here, or changed since: only said.
+    for (const r of [read(wrong, []), read({ ...wrong, pads: wrong.pads!.map((p) => ({ ...p, size: { w: 1, h: 2 } })) }, [library])]) {
+      expect(r.said[0]).not.toMatch(/delete|place it again/);
+      expect([r.said, r.copper]).toEqual([[expect.stringMatching(/^Compare the pads of R2 with the datasheet: this part may have been flipped /)], false]);
+    }
+  });
+
+  it("not fitted at any level leaves out what is inside", () => {
+    const db = clone(boardWithAmp({ pour: false })), amp = db.cells.find((c) => c.name.startsWith("amp@"))!;
+    amp.instances.at(-1)!.block!.dnp = true;
+    expect(Object.fromEntries(topOf(expandBlocks(db)).instances.map((i) => [i.name, i.pcb!.dnp]))).toEqual({ J1: false, "U1/J1": false, "U1/R1": false, "U1/A1/R1": true, "U1/A1/R2": true });
+  });
+
+  it("is kept in layout.jsonl and reads back the same", () => {
+    const db = ensureLayoutIds(boardWithAmp({ mirror: true, inner: { mirror: true } }));
+    const l = JSON.parse(JSON.stringify(layoutToLines(db, { keepInFile: (c) => /@/.test(c.name) }))) as ReturnType<typeof layoutToLines>;
+    const back = layoutFromLines(l.header as never, l.objects, { technology: l.technology, cells: l.subcells, fills: l.fills });
+    expect(topOf(expandBlocks(back))).toEqual(topOf(expandBlocks(db)));
   });
 });
 
@@ -195,9 +320,10 @@ describe("kept", () => {
     const back = layoutFromLines(text.header as never, text.objects, { technology: text.technology, cells: text.subcells, fills: text.fills });
     expect(topOf(expandBlocks(back))).toEqual(topOf(expandBlocks(db)));
   });
-  it("a version 8 layout reads unchanged but for its version; the copy says what it was made of", () => {
+  it("a version 8 or 9 layout reads unchanged but for its version; the copy says what it was made of", () => {
     const v9 = filterLayout();
     expect(migrateLayout({ ...clone(v9), layoutSchemaVersion: 8 })).toEqual(migrateLayout(clone(v9)));
+    expect(migrateLayout({ ...clone(boardWithFilter()), layoutSchemaVersion: 9 })).toEqual(migrateLayout(clone(boardWithFilter())));
     expect(migrateLayout(clone(boardWithFilter())).cells.find((c) => c.name === "board")!.instances.at(-1)!.block!.name).toBe("filter");
     const a = blockCopy(v9, "filter"), moved = clone(v9);
     expect(blockCopy(clone(v9), "filter").hash).toBe(a.hash);

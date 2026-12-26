@@ -596,7 +596,7 @@ function Footer(p: { t: CellRowsTable | null; sel: string; simOnly: boolean }) {
         if (!z.has("fab")) return toast("The JLC package comes from the Fab add-on, which is off here (Settings → Add-ons).");
         for (const c of which) {
           const r = await client.call("fab.jlc", isAsDrawn(c) ? {} : { row: c });
-          toast(`JLC package for ${c}: ${r.bomLines} BOM lines, ${r.placements} placements in ${r.dir}${r.problems.length ? `; ${r.problems.length} problem${r.problems.length > 1 ? "s" : ""}` : ""}.`);
+          toast(`JLC package for ${c}: ${r.bomLines} BOM lines, ${r.placements} placements in ${r.dir}${r.unfitted.length ? `; not ordered (do not populate): ${r.unfitted.slice(0, 6).join(", ")}${r.unfitted.length > 6 ? ` and ${r.unfitted.length - 6} more` : ""}` : ""}${r.notInConfig.length ? `; left out by the config: ${r.notInConfig.slice(0, 6).join(", ")}${r.notInConfig.length > 6 ? ` and ${r.notInConfig.length - 6} more` : ""}` : ""}${r.markedOnBoardOnly.length ? `; marked "do not populate" on the board, not in the schematic: ordered: ${r.markedOnBoardOnly.slice(0, 6).join(", ")}${r.markedOnBoardOnly.length > 6 ? ` and ${r.markedOnBoardOnly.length - 6} more` : ""}` : ""}${r.problems.length ? `; ${r.problems.length} problem${r.problems.length > 1 ? "s" : ""}` : ""}.${r.cellsOld ? ` ${r.cellsOld}` : ""}${r.marksUnsure ? ` ${r.marksUnsure}` : ""}`);
         }
       }
       setOpen(false);

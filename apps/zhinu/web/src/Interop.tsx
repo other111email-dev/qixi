@@ -279,7 +279,7 @@ export function ExportForm({ section, view, onClose }: { section: ExportSection;
       }
       case "fab.jlc": {
         const r = await client!.call("fab.jlc", {});
-        return `${r.notes ? `Notes: ${r.notes}. ` : ""}${r.ok ? "JLC files written" : `JLC files written, but the check found problems (${r.problems.join("; ")})`} in exports/jlc: ${r.files.join(", ")}.${r.noLcsc.length ? ` No LCSC number: ${some(r.noLcsc)}.` : ""}${r.corrected.length ? ` Check rotation of ${some(r.corrected)} in JLC's preview.` : ""}`;
+        return `${r.notes ? `Notes: ${r.notes}. ` : ""}${r.ok ? "JLC files written" : `JLC files written, but the check found problems (${r.problems.join("; ")})`} in exports/jlc: ${r.files.join(", ")}.${r.unfitted.length ? ` Not ordered (do not populate): ${some(r.unfitted)}.` : ""}${r.markedOnBoardOnly.length ? ` Marked "do not populate" on the board, not in the schematic: ordered: ${some(r.markedOnBoardOnly)}.` : ""}${r.notInConfig.length ? ` Left out by the config: ${some(r.notInConfig)}.` : ""}${r.cellsOld ? ` ${r.cellsOld}` : ""}${r.marksUnsure ? ` ${r.marksUnsure}` : ""}${r.noLcsc.length ? ` No LCSC number: ${some(r.noLcsc)}.` : ""}${r.corrected.length ? ` Check rotation of ${some(r.corrected)} in JLC's preview.` : ""}`;
       }
       case "layout.fab.write": {
         const r = await client!.call("layout.fab.write", {});

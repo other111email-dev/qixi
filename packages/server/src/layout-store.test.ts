@@ -63,7 +63,7 @@ describe("layout.jsonl (D0483)", () => {
       for (const o of [...top.shapes, ...top.instances, ...(top.vias ?? []), ...(top.zones ?? []), ...(top.pins ?? []), ...(top.pads ?? [])]) expect(o.id).toBeTruthy();
       const text = read(join(view, "layout.jsonl"));
       const doc = readJsonl(text);
-      expect(doc.header).toMatchObject({ kind: "layout", schemaVersion: 9, unit: "nm", technology: { id: db.technology.id } });
+      expect(doc.header).toMatchObject({ kind: "layout", schemaVersion: 10, unit: "nm", technology: { id: db.technology.id } });
       expect(doc.objects.every((o) => !("fills" in o))).toBe(true);
       expect(doc.objects.map((o) => o.kind).filter((k) => ["track", "footprint"].includes(String(k)))).toEqual([]);
       const back = readLayoutView(view, { refill: false }).db!;
@@ -261,10 +261,10 @@ describe("layout.jsonl (D0483)", () => {
     const text = read(f);
     writeFileSync(f, text.replace('"unit":"nm"', '"unit":"pm"'));
     expect(() => readLayoutView(view)).toThrow(/unit "pm".*refused rather than misread/);
-    writeFileSync(f, text.replace('"schemaVersion":9', '"schemaVersion":10'));
-    expect(() => readLayoutView(view)).toThrow(/schema version 10/);
+    writeFileSync(f, text.replace('"schemaVersion":10', '"schemaVersion":11'));
+    expect(() => readLayoutView(view)).toThrow(/schema version 11/);
     // Version 8 (before blocks, D0541) reads as it is.
-    writeFileSync(f, text.replace('"schemaVersion":9', '"schemaVersion":8'));
+    writeFileSync(f, text.replace('"schemaVersion":10', '"schemaVersion":8'));
     expect(() => readLayoutView(view)).not.toThrow();
     writeFileSync(f, `${text}{"id":"zz-1","kind":"bondwire","at":{"x":0,"y":0}}\n`);
     expect(() => readLayoutView(view)).toThrow(/kind "bondwire"/);

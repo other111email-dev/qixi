@@ -8,9 +8,14 @@
  * the layout keeps working on `db`, where the block is one thing. The blocks' objects come after the board's own in each
  * list, so an index into the board's own shapes, vias or zones means the same in both.
  *
+ * A block's cell may hold blocks of its own, to any depth: each is taken apart in the cell it is placed in, from the inside
+ * out, so its names there ("B1/SENSE") are the ones the next one up sees ("A1/B1/SENSE"). A block with `mirror` is on the
+ * other side of the board: its cell, already taken apart, is flipped whole (flip.ts, as KiCad's PCB_GROUP::Flip).
+ *
  * Portable (D0019).
  */
 import { instanceXform, kiround, transformGeom, type Xform } from "./geometry.ts";
+import { cannotFlip, flippedBoardCell, flippedFootprint } from "./flip.ts";
 import { layoutHash, sameCell } from "./layout-jsonl.ts";
 import type { Cell, Instance, Layout, LayoutShape, LayoutZone, NmPoint, Technology } from "./model.ts";
 
@@ -24,7 +29,7 @@ export const blocksOf = (db: Layout): Instance[] => topOf(db)?.instances.filter(
 /** The block a part belongs to ("A1/R1" → "A1"), if it is one's. */
 export const blockOf = (db: Layout, part: string): Instance | undefined => (part.includes("/") ? blocksOf(db).find((b) => part.startsWith(`${b.name}/`)) : undefined);
 
-/** Every net in a board cell: its copper's and its footprints' pads'. */
+/** Every net in a board cell with no blocks (`flatCell`): its copper's and its footprints' pads'. */
 export function cellNets(c: Cell): string[] {
   const out = new Set<string>();
   const add = (n: string | null | undefined) => void (n && out.add(n));
@@ -38,10 +43,11 @@ export function cellNets(c: Cell): string[] {
 /**
  * The parent's name of each of a block's nets: what its pins give (`block.nets`), else a name of its own ("A1/SENSE").
  * An own name never equals another net's, inside or out: two nets that only share a name must not read as one.
+ * `parent`: the cell it is placed in (default the board).
  */
-export function blockNetNames(db: Layout, b: Instance): Map<string, string> {
-  const cell = db.cells.find((c) => c.name === b.cell), given = b.block?.nets ?? {};
-  const taken = new Set([...cellNets(topOf(db)!), ...blocksOf(db).flatMap((x) => Object.values(x.block!.nets))]);
+export function blockNetNames(db: Layout, b: Instance, parent: Cell = topOf(db)!): Map<string, string> {
+  const cell = db.cells.some((c) => c.name === b.cell) ? flatCell(db, b.cell) : undefined, given = b.block?.nets ?? {};
+  const taken = new Set([...cellNets(parent), ...parent.instances.flatMap((x) => (x.block ? Object.values(x.block.nets) : []))]);
   const out = new Map<string, string>();
   for (const n of cell ? cellNets(cell) : []) {
     if (Object.hasOwn(given, n)) {
@@ -74,18 +80,92 @@ const placeZone = (z: LayoutZone, t: Xform, rot: number): LayoutZone => ({
   fills: z.fills.map((f) => ({ ...f, points: f.points.map(t) })),
 });
 
+/** Why a block's cell, or one inside it, can't go on the other side of the board; undefined when it can. */
+export function blockCannotFlip(db: Layout, b: Instance): string | undefined {
+  const seen = new Set<string>();
+  const walk = (name: string): string | undefined => {
+    const c = db.cells.find((x) => x.name === name);
+    if (!c || seen.has(name)) return undefined;
+    seen.add(name);
+    return cannotFlip(c) ?? c.instances.filter((i) => i.block).map((i) => walk(i.cell)).find(Boolean);
+  };
+  return walk(b.cell);
+}
+
 /** Why this layout's blocks can't be taken apart, in words (none: they can). `validateLayout` refuses such a layout. */
 export function blockProblems(db: Layout): string[] {
   const out: string[] = [];
+  if (!db.cells.some((c) => c.instances.some((i) => i.block))) return out;
+  const cells = new Map(db.cells.map((c) => [c.name, c]));
+  const held = new Set([db.top, ...db.cells.flatMap((c) => c.instances.filter((i) => i.block).map((i) => i.cell))]);
   for (const c of db.cells) for (const b of c.instances) {
     if (!b.block) continue;
     const what = `${b.name} (the layout of ${b.block.name})`;
-    const cell = db.cells.find((x) => x.name === b.cell);
-    if (!cell) out.push(`${what}: its copy isn't in this layout`);
-    if (c.name !== db.top || cell?.instances.some((i) => i.block)) out.push(`${what}: a cell's layout inside one that is itself inside another isn't possible yet (one level only)`);
-    if (b.mirror || (b.mag ?? 1) !== 1 || b.array) out.push(`${what} can be moved and turned, not flipped to the other side, mirrored, scaled or repeated yet`);
+    if (!cells.has(b.cell)) out.push(`${what}: its copy isn't in this layout`);
+    if (!held.has(c.name)) out.push(`${what} is inside ${c.name}, which is a footprint: a cell's layout goes on a board, or in another cell's layout`);
+    if ((b.mag ?? 1) !== 1 || b.array) out.push(`${what} can be moved, turned and flipped to the other side, not scaled or repeated`);
+    if (b.mirror) {
+      const why = blockCannotFlip(db, b);
+      if (why) out.push(`${what} can't be on the other side: ${why}`);
+    }
     if (db.technology.kind !== "pcb") out.push(`${what}: only on a board`);
   }
+  // A cell inside itself would never end.
+  const done = new Set<string>(), open = new Set<string>();
+  const walk = (name: string): boolean => {
+    if (open.has(name)) return true;
+    if (done.has(name)) return false;
+    open.add(name);
+    const loop = (cells.get(name)?.instances ?? []).some((i) => i.block && walk(i.cell));
+    open.delete(name);
+    done.add(name);
+    return loop;
+  };
+  for (const c of db.cells) if (walk(c.name)) {
+    out.push(`${c.name} holds its own layout: a cell can't be inside itself`);
+    break;
+  }
+  return out;
+}
+
+/** What `db` holds taken apart, kept as long as `db` is: each cell once, and the mirrored footprints it needed. */
+interface Taken { flat: Map<string, Cell>; flipped: Map<string, Cell>; extra: Cell[]; mirrored: Map<string, string> }
+const taken = new WeakMap<Layout, Taken>();
+const takenOf = (db: Layout): Taken => {
+  let t = taken.get(db);
+  if (!t) {
+    const bad = blockProblems(db);
+    if (bad.length) throw new Error(bad.join("; "));
+    taken.set(db, (t = { flat: new Map(), flipped: new Map(), extra: [], mirrored: new Map() }));
+  }
+  return t;
+};
+
+/** One cell of the layout with the blocks in it taken apart; the cell itself when it has none. Its nets are in its own names. */
+export function flatCell(db: Layout, name: string): Cell {
+  const cell = db.cells.find((c) => c.name === name);
+  if (!cell) throw new Error(`No cell "${name}" in the layout`);
+  if (!cell.instances.some((i) => i.block)) return cell;
+  const t = takenOf(db);
+  let out = t.flat.get(name);
+  if (!out) t.flat.set(name, (out = takeApart(db, cell)));
+  return out;
+}
+/** `flatCell` as it is on the other side of the board. */
+function flippedFlat(db: Layout, name: string): Cell {
+  const t = takenOf(db);
+  let out = t.flipped.get(name);
+  if (!out) t.flipped.set(name, (out = flippedBoardCell(db.technology, flatCell(db, name), (n) => {
+    let m = t.mirrored.get(n);
+    if (m === undefined) {
+      const cells = [...db.cells, ...t.extra], src = cells.find((c) => c.name === n);
+      if (!src) return n;
+      const r = flippedFootprint(db.technology, cells, src);
+      if (r.add) t.extra.push(r.cell);
+      t.mirrored.set(n, (m = r.cell.name));
+    }
+    return m;
+  })));
   return out;
 }
 
@@ -99,17 +179,23 @@ export function expandBlocks(db: Layout): Layout {
   if (!top?.instances.some((i) => i.block)) return db;
   const have = expanded.get(db);
   if (have) return have;
-  const bad = blockProblems(db);
-  if (bad.length) throw new Error(bad.join("; "));
-  const cells = new Map(db.cells.map((c) => [c.name, c]));
-  const out: Cell = { ...top, shapes: [...top.shapes], instances: top.instances.filter((i) => !i.block), vias: [...(top.vias ?? [])], zones: [...(top.zones ?? [])] };
+  const out = flatCell(db, db.top);
+  const r: Layout = { ...db, cells: [...db.cells.map((c) => (c === top ? out : c)), ...takenOf(db).extra] };
+  expanded.set(db, r);
+  return r;
+}
+
+function takeApart(db: Layout, parent: Cell): Cell {
+  const out: Cell = { ...parent, shapes: [...parent.shapes], instances: parent.instances.filter((i) => !i.block), vias: [...(parent.vias ?? [])], zones: [...(parent.zones ?? [])] };
   // A block's pours are copied as they were filled, so the board's own keep clear of them: they rank above, here and in the KiCad file.
-  const above = Math.max(-1, ...(top.zones ?? []).filter((z) => !z.keepout).map((z) => z.priority ?? 0)) + 1;
-  for (const b of top.instances) {
+  const above = Math.max(-1, ...(parent.zones ?? []).filter((z) => !z.keepout).map((z) => z.priority ?? 0)) + 1;
+  for (const b of parent.instances) {
     if (!b.block) continue;
-    const c = cells.get(b.cell)!, t = instanceXform(b), rot = b.rotation ?? 0;
+    // Flipped first (y → −y in its own frame), then turned and moved: `instanceXform`'s order.
+    const c = b.mirror ? flippedFlat(db, b.cell) : flatCell(db, b.cell);
+    const t = instanceXform({ ...b, mirror: false }), rot = b.rotation ?? 0;
     const zero = t({ x: 0, y: 0 }), turned = (v: NmPoint): NmPoint => ({ x: t(v).x - zero.x, y: t(v).y - zero.y });
-    const names = blockNetNames(db, b);
+    const names = blockNetNames(db, b, parent);
     const net = (n: string) => names.get(n) ?? inBlock(b.name, n);
     const netOf = (n: string | null | undefined) => (n ? net(n) : n);
     const id = (kind: string, o: { id?: string | undefined }, k: number) => `${b.id ?? b.name}/${o.id ?? `${kind}${k}`}`;
@@ -124,6 +210,8 @@ export function expandBlocks(db: Layout): Layout {
       if (i.array) next.array = { ...i.array, col: turned(i.array.col), row: turned(i.array.row) };
       if (i.pcb) next.pcb = {
         ...i.pcb,
+        // Not fitted: none of what is in it.
+        ...(b.block!.dnp ? { dnp: true } : {}),
         nets: i.pcb.nets.map((n) => netOf(n) ?? null),
         // Its reference reads as the part is called here ("A1/R1"): the board may have an R1 of its own.
         labels: i.pcb.labels.map((s) => {
@@ -134,9 +222,7 @@ export function expandBlocks(db: Layout): Layout {
       out.instances.push(next);
     });
   }
-  const r: Layout = { ...db, cells: db.cells.map((c) => (c === top ? out : c)) };
-  expanded.set(db, r);
-  return r;
+  return out;
 }
 
 /** pcb_text.cpp PCB_TEXT::KeepUpright as commands.ts has it (not imported: commands.ts reads this file). */
@@ -158,12 +244,15 @@ function upright(g: Extract<LayoutShape["geom"], { type: "text" }>): typeof g {
 export function schematicWithBlocks<N extends { name: string; nodes: { ref: string; pin: string }[] }>(db: Layout, schematic: N[], opts: { schematicParts?: string[] } = {}): { schematic: N[]; opts: { schematicParts?: string[] } } {
   const blocks = blocksOf(db);
   if (!blocks.length) return { schematic, opts };
+  // The expanded layout's cells: a footprint of a cell on the other side is only there.
+  const cells = new Map(expandBlocks(db).cells.map((c) => [c.name, c]));
   const of = new Map(blocks.map((b) => {
     const pads = new Map<string, { ref: string; pin: string }[]>(), parts: string[] = [];
-    for (const i of db.cells.find((c) => c.name === b.cell)?.instances ?? []) {
+    // The parts of the cells inside it too, by their names in it ("B1/R1").
+    for (const i of db.cells.some((c) => c.name === b.cell) ? flatCell(db, b.cell).instances : []) {
       if (!i.pcb) continue;
       parts.push(inBlock(b.name, i.name));
-      (db.cells.find((c) => c.name === i.cell)?.pads ?? []).forEach((p, k) => {
+      (cells.get(i.cell)?.pads ?? []).forEach((p, k) => {
         const n = i.pcb!.nets[k];
         if (n && p.number) (pads.get(n) ?? pads.set(n, []).get(n)!).push({ ref: inBlock(b.name, i.name), pin: p.number });
       });
@@ -207,8 +296,11 @@ const conductors = (t: Technology): string[] => t.layers.filter((l) => l.role ==
 export interface BlockCopy {
   /** The original's board cell, its origin at the middle of its outline (else of its copper), without its board edge. */
   cell: Cell;
-  /** The footprint cells it places, by the original's names. */
+  /** The cells it places, by the original's names, each after those it places itself: footprints, and the copies of the cells' layouts in it. */
   cells: Cell[];
+  /** Every net in it, those of the cells' layouts inside too, and how many parts. */
+  nets: string[];
+  parts: number;
   /** What the original held: another hash means it has changed since. */
   hash: string;
   notes: string[];
@@ -226,13 +318,21 @@ export function blockCopy(db: Layout, name: string): BlockCopy {
   const top = topOf(db);
   if (!top) throw new Error(`${name}'s layout has no board cell`);
   if (db.technology.kind !== "pcb") throw new Error(`${name}'s layout is a chip's (${db.technology.name}): only a board's layout can be placed in a board's`);
-  if (top.instances.some((i) => i.block)) throw new Error(`${name}'s layout holds another cell's layout itself: one level only for now`);
   const outlineLayers = new Set(db.technology.layers.filter((l) => l.role === "outline").map((l) => l.id));
   const edge = top.shapes.filter((s) => s.purpose === "outline" || outlineLayers.has(s.layer));
   const rest = top.shapes.filter((s) => !edge.includes(s));
   if (!rest.length && !top.instances.length && !top.vias?.length && !top.zones?.length) throw new Error(`${name}'s layout is empty: lay it out first`);
-  const used = new Set(top.instances.map((i) => i.cell));
-  const cells = db.cells.filter((c) => c !== top && used.has(c.name));
+  const used = new Set<string>();
+  const use = (c: Cell): Cell[] => c.instances.flatMap((i) => {
+    const x = used.has(i.cell) ? undefined : db.cells.find((y) => y.name === i.cell);
+    if (!x) return [];
+    used.add(i.cell);
+    return [...use(x), x];
+  });
+  const inside = use(top);
+  // In the layout's own order while nothing in it is nested: what was hashed before blocks could be.
+  const cells = inside.some((c) => c.instances.length) ? inside : db.cells.filter((c) => inside.includes(c));
+  const flat = flatCell(db, top.name);
   // The origin in its middle: it turns about itself, and where the original was drawn doesn't matter.
   let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
   const see = (p: NmPoint) => { x0 = Math.min(x0, p.x); y0 = Math.min(y0, p.y); x1 = Math.max(x1, p.x); y1 = Math.max(y1, p.y); };
@@ -260,7 +360,7 @@ export function blockCopy(db: Layout, name: string): BlockCopy {
     zones: (top.zones ?? []).map((z) => placeZone(z, t, 0)),
   };
   const notes = edge.length ? [`${name}'s board edge isn't copied${edge.length > 1 && edge.some((s) => s.geom.type !== "path" && s.geom.type !== "arc") ? ", nor any cut-out in it: draw those on this board" : ""}.`] : [];
-  return { cell, cells, hash: hashOf([cell, cells]), notes };
+  return { cell, cells, nets: cellNets(flat), parts: flat.instances.length, hash: hashOf([cell, cells]), notes };
 }
 
 /** Whether a block of this technology fits the board: the same one, with the same copper layers. In words when it doesn't. */
@@ -277,14 +377,26 @@ export function blockFits(board: Technology, block: Technology, name: string): s
  */
 export function blockCells(db: Layout, copy: BlockCopy): { add: Cell[]; cell: string } {
   const add: Cell[] = [], names = new Map<string, string>();
+  const placed = (c: Cell): Cell => (c.instances.some((i) => (names.get(i.cell) ?? i.cell) !== i.cell) ? { ...c, instances: c.instances.map((i) => ({ ...i, cell: names.get(i.cell) ?? i.cell })) } : c);
+  const layouts = new Set([copy.cell, ...copy.cells].flatMap((c) => c.instances.filter((i) => i.block).map((i) => i.cell)));
   for (const c of copy.cells) {
     const mine = db.cells.find((x) => x.name === c.name);
     let name = c.name;
-    if (mine && !sameCell(mine, c)) name = `${c.name}@${hashOf(c)}`;
+    // A cell's layout is named by what it holds: the same name is the same layout.
+    if (mine && !layouts.has(c.name) && !sameCell(mine, c)) name = `${c.name}@${hashOf(c)}`;
     names.set(c.name, name);
-    if (!db.cells.some((x) => x.name === name)) add.push(name === c.name ? c : { ...c, name });
+    if (!db.cells.some((x) => x.name === name)) add.push({ ...placed(c), name });
   }
   const cell = `${copy.cell.name}@${copy.hash}`;
-  if (!db.cells.some((x) => x.name === cell)) add.push({ ...copy.cell, name: cell, instances: copy.cell.instances.map((i) => ({ ...i, cell: names.get(i.cell) ?? i.cell })) });
+  if (!db.cells.some((x) => x.name === cell)) add.push({ ...placed(copy.cell), name: cell });
   return { add, cell };
+}
+
+/** The cells whose layouts are inside this copy, at any depth: what each block says of its original, and where it is ("B1", "B1/C2"). */
+export function blocksIn(cells: readonly Cell[], cell: Cell, path = ""): { at: string; block: NonNullable<Instance["block"]>; cell: string }[] {
+  return cell.instances.flatMap((i) => {
+    if (!i.block) return [];
+    const at = `${path}${i.name}`, c = cells.find((x) => x.name === i.cell);
+    return [{ at, block: i.block, cell: i.cell }, ...(c ? blocksIn(cells, c, `${at}/`) : [])];
+  });
 }

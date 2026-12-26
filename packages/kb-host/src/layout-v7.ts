@@ -25,7 +25,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import {
-  type Cell, ensureLayoutIds, footprintLibId, sameFootprint, type Layout, layoutHash, layoutToLines, LAYOUT_JSONL, LAYOUT_SCHEMA_VERSION, LAYOUT_TECHNOLOGY_JSON, migrateLayout, type Technology,
+  type Cell, ensureLayoutIds, footprintLibId, sameFootprint, type Layout, layoutHash, layoutToLines, LAYOUT_JSONL, LAYOUT_SCHEMA_VERSION, LAYOUT_TECHNOLOGY_JSON, readOldLayout, type Technology,
 } from "@zhinu/board";
 import { CHAT_LAYOUT_PROPOSALS_DIR, canonicalLine, readJsonl, cellReadmeText, CELL_README_SCHEMA_VERSION, folderSlug, historySecond, HISTORY_SPEC, jsonlSpecFor, writeJsonl } from "@zhinu/kb";
 import { cellFolders, type V6Step } from "./cell-layout.ts";
@@ -129,7 +129,9 @@ export function planCellLayout(kb: string, cellRel: string, existing: (rel: stri
   }
   let db: Layout;
   try {
-    db = ensureLayoutIds(migrateLayout(JSON.parse(oldDb)));
+    const r = readOldLayout(JSON.parse(oldDb));
+    db = ensureLayoutIds(r.said.length ? { ...r.db, warnings: [...r.db.warnings, ...r.said] } : r.db);
+    out.notes.push(...r.said.map((x) => `${view}: ${x}`));
   } catch (e) {
     out.notes.push(`${view}/layout.json couldn't be read (${(e as Error).message}); left as it is`);
     out.backups.length = 0;

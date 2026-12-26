@@ -85,7 +85,7 @@ function info(kb: string, id: string, dir: string, table: CellRowsTable | undefi
  * The open design as a config of its cell builds it (none asked and no configs: as it is). `models`: the model
  * entries, so each part's model is picked by the config's rule (the simulation, Q0021).
  */
-export function projectForRow(kb: string | undefined, designDir: string | undefined, state: Project, row: string | undefined, opts: { dropUnfitted?: boolean; models?: Pick<SimModelEntry, "doc" | "text">[] } = {}): { project: Project; row?: string; simulation?: true; applied: string[]; uses?: ConfigUse[]; warnings?: string[] } {
+export function projectForRow(kb: string | undefined, designDir: string | undefined, state: Project, row: string | undefined, opts: { dropUnfitted?: boolean; models?: Pick<SimModelEntry, "doc" | "text">[] } = {}): { project: Project; row?: string; /** The parts the row leaves unfitted. */ notFitted?: string[]; simulation?: true; applied: string[]; uses?: ConfigUse[]; warnings?: string[] } {
   if (!kb || !designDir) {
     if (row) throw new Error("Rows come from the cell's table, in a knowledge base; this design has none");
     return { project: state, applied: [] };
@@ -101,7 +101,7 @@ export function projectForRow(kb: string | undefined, designDir: string | undefi
   }
   if (row && !table) throw new Error(`This cell has no configs (${cell}/views/config/), so no config "${row}"`);
   const r = applyRow(state, table, row, opts);
-  return { project: r.project, ...(r.row ? { row: r.row.row } : {}), ...(r.row?.kind === "simulation" ? { simulation: true as const } : {}), applied: r.applied, ...(r.uses.length ? { uses: r.uses } : {}), ...(r.warnings.length ? { warnings: r.warnings } : {}) };
+  return { project: r.project, ...(r.row ? { row: r.row.row } : {}), ...(r.row?.notFitted?.length ? { notFitted: r.row.notFitted } : {}), ...(r.row?.kind === "simulation" ? { simulation: true as const } : {}), applied: r.applied, ...(r.uses.length ? { uses: r.uses } : {}), ...(r.warnings.length ? { warnings: r.warnings } : {}) };
 }
 
 export function cellTableHandlers(h: CellTableHost): Handlers {

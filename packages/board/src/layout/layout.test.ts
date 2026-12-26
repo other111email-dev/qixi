@@ -21,14 +21,14 @@ describe("layout database model (D0247)", () => {
     expect(GF180MCU.layers.find((l) => l.id === "Metal1")!.gds).toEqual({ layer: 34, datatype: 0 });
   });
 
-  it("is versioned: v9 reads, v1 to v8 are migrated, anything else is refused (D0013)", () => {
+  it("is versioned: v10 reads, v1 to v9 are migrated, anything else is refused (D0013)", () => {
     const db = gf180DemoLayout();
-    expect(db.layoutSchemaVersion).toBe(9);
+    expect(db.layoutSchemaVersion).toBe(10);
     expect(migrateLayout(JSON.parse(JSON.stringify(db)))).toEqual(db);
     expect(migrateLayout({ ...JSON.parse(JSON.stringify(db)), layoutSchemaVersion: 2 })).toEqual(db);
     expect(migrateLayout({ ...JSON.parse(JSON.stringify(db)), layoutSchemaVersion: 3 })).toEqual(db);
     expect(migrateLayout({ ...JSON.parse(JSON.stringify(db)), layoutSchemaVersion: 4 })).toEqual(db);
-    expect(() => migrateLayout({ ...db, layoutSchemaVersion: 10 })).toThrow(/version 10/);
+    expect(() => migrateLayout({ ...db, layoutSchemaVersion: 11 })).toThrow(/reads 1 to 10/);
     expect(migrateLayout({ ...JSON.parse(JSON.stringify(db)), layoutSchemaVersion: 7 })).toEqual(db);
     expect(migrateLayout({ ...JSON.parse(JSON.stringify(db)), layoutSchemaVersion: 8 })).toEqual(db);
     expect(migrateLayout({ ...JSON.parse(JSON.stringify(db)), layoutSchemaVersion: 5 })).toEqual(db);
@@ -47,7 +47,7 @@ describe("layout database model (D0247)", () => {
       warnings: [],
     };
     const db = migrateLayout(v1);
-    expect(db.layoutSchemaVersion).toBe(9);
+    expect(db.layoutSchemaVersion).toBe(10);
     expect(db.cells[0]!.zones).toEqual([{ net: "GND", layers: ["F.Cu"], fills: [{ layer: "F.Cu", points: sq }, { layer: "F.Cu", points: sq }] }]);
   });
 

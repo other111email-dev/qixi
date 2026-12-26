@@ -26,6 +26,8 @@ export * from "./proposal-ops.ts";
 export * from "./jlc-page-fixture.ts";
 export * from "./layout-jsonl.ts";
 export * from "./blocks.ts";
+export * from "./flip.ts";
+export * from "./old-layout.ts";
 export * from "./block-fixtures.ts";
 export * from "./measure.ts";
 export * from "./drag.ts";

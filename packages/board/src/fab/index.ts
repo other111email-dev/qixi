@@ -4,7 +4,7 @@ export { parseExcellon, isExcellon, type DrillFile, type DrillHit } from "./exce
 export { parseIpcD356, isIpcD356, type TestNetlist, type TestRecord } from "./ipc356.ts";
 export { parsePlacements, type Placement, type PlacementFile } from "./pnp.ts";
 export { compareBoards, boardsAgree, type BoardComparison, type CompareOptions } from "./compare.ts";
-export { jlcAssembly, jlcReportText, lcscOf, padCentre, rotationRule, compareRefdes, JLC_ROTATIONS, JLC_FORMAT_VERSION, LCSC_FIELDS, ROTATION_FIELDS, POSITION_FIELDS, MAX_DESIGNATORS_PER_LINE, type JlcAssembly, type JlcOptions, type CplRow, type BomLine, type RotationRule } from "./jlc.ts";
+export { jlcAssembly, fittingOf, type JlcFitting, JLC_ORDERS_UNFITTED, jlcReportText, lcscOf, padCentre, rotationRule, compareRefdes, JLC_ROTATIONS, JLC_FORMAT_VERSION, LCSC_FIELDS, ROTATION_FIELDS, POSITION_FIELDS, MAX_DESIGNATORS_PER_LINE, type JlcAssembly, type JlcOptions, type CplRow, type BomLine, type RotationRule } from "./jlc.ts";
 export { writeGerbers, gerberLayerPlan, type GerberFile, type GerberWriteOptions } from "./write-gerber.ts";
 export { writeExcellon, boardHoles, type DrillFileOut, type ExcellonWriteOptions } from "./write-excellon.ts";
 export { padlessNote, writeFabFiles, type FabFileOut, type FabWriteResult } from "./write.ts";

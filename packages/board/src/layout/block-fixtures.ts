@@ -21,7 +21,14 @@ const track = (id: string, layer: string, net: string, ...points: { x: number; y
 const via = (id: string, net: string, x: number, y: number) => ({ id, at: P(x, y), net, diameter: mm(0.7), drill: mm(0.3), from: "F.Cu", to: "B.Cu", tented: [] });
 const pour = (id: string, net: string, layer: string, r: [number, number, number, number]): LayoutZone => ({ id, net, layers: [layer], fills: [], outline: rect(...r), clearance: mm(0.3), minWidth: mm(0.25) }) as LayoutZone;
 const layoutOf = (cells: Cell[]): Layout => ({ layoutSchemaVersion: LAYOUT_SCHEMA_VERSION, technology: JLC_2LAYER, top: "board", cells, source: { format: "zhinu", files: [] }, warnings: [] });
-const filled = (db: Layout): Layout => fillZones(db, resolveRules(db)).db;
+/** Filling is most of the work here, and the tests make the same few boards again and again: each is filled once. */
+const seen = new Map<string, string>();
+const filled = (db: Layout): Layout => {
+  const key = JSON.stringify(db);
+  let out = seen.get(key);
+  if (!out) seen.set(key, (out = JSON.stringify(fillZones(db, resolveRules(db)).db)));
+  return JSON.parse(out) as Layout;
+};
 
 /** 20 × 10 mm: R1 (/IN, /SENSE), R2 (/SENSE, GND), SENSE through a via to the bottom and back, a GND pour on the bottom. */
 export function filterLayout(): Layout {
@@ -45,7 +52,7 @@ export function filterLayout(): Layout {
 }
 
 /** 60 × 40 mm: a header J1 (VIN, GND), an R1 of its own, a GND pour on the bottom, and the filter as A1. */
-export function boardWithFilter(opts: { at?: { x: number; y: number }; rotation?: number; pour?: boolean; nets?: Record<string, string>; child?: Layout } = {}): Layout {
+export function boardWithFilter(opts: { at?: { x: number; y: number }; rotation?: number; pour?: boolean; nets?: Record<string, string>; child?: Layout; /** On the other side. */ mirror?: boolean } = {}): Layout {
   const db = layoutOf([
     R0603, HDR,
     {
@@ -61,7 +68,7 @@ export function boardWithFilter(opts: { at?: { x: number; y: number }; rotation?
   db.cells.push(...add);
   const at = opts.at ?? { x: 30, y: 20 };
   db.cells.find((c) => c.name === "board")!.instances.push({
-    name: "A1", cell, at: P(at.x, at.y), rotation: opts.rotation ?? 0, mirror: false, mag: 1,
+    name: "A1", cell, at: P(at.x, at.y), rotation: opts.rotation ?? 0, mirror: opts.mirror ?? false, mag: 1,
     block: { from: "my/filter", name: "filter", hash: copy.hash, pins: { "1": "/IN", "2": "GND" }, nets: opts.nets ?? { "/IN": "VIN", GND: "GND" } },
   });
   return filled(db);
@@ -70,4 +77,34 @@ export function boardWithFilter(opts: { at?: { x: number; y: number }; rotation?
 export const BOARD_NETS = [
   { name: "VIN", nodes: [{ ref: "J1", pin: "1" }, { ref: "R1", pin: "1" }, { ref: "A1", pin: "1" }] },
   { name: "GND", nodes: [{ ref: "J1", pin: "2" }, { ref: "R1", pin: "2" }, { ref: "A1", pin: "2" }] },
+];
+
+/**
+ * Two levels: 70 × 50 mm with a header J1 (V5, GND), a ground pour on the bottom, and as U1 the board above ("amp"),
+ * which holds the filter as A1. `inner`: how the filter lies in the amp; the rest: how the amp lies here.
+ */
+export function boardWithAmp(opts: { at?: { x: number; y: number }; rotation?: number; mirror?: boolean; pour?: boolean; inner?: Parameters<typeof boardWithFilter>[0] } = {}): Layout {
+  const db = layoutOf([
+    HDR,
+    {
+      name: "board",
+      shapes: [edge(70, 50)],
+      instances: [part("J1", "HDR2", 3, 45, ["V5", "GND"])],
+      vias: [],
+      zones: opts.pour === false ? [] : [pour("top", "GND", "B.Cu", [0.5, 0.5, 69.5, 49.5])],
+    },
+  ]);
+  const copy = blockCopy(boardWithFilter(opts.inner), "amp");
+  const { add, cell } = blockCells(db, copy);
+  db.cells.push(...add);
+  const at = opts.at ?? { x: 37, y: 24 };
+  db.cells.find((c) => c.name === "board")!.instances.push({
+    name: "U1", cell, at: P(at.x, at.y), rotation: opts.rotation ?? 0, mirror: opts.mirror ?? false, mag: 1,
+    block: { from: "my/amp", name: "amp", hash: copy.hash, pins: { "1": "VIN", "2": "GND" }, nets: { VIN: "V5", GND: "GND" } },
+  });
+  return filled(db);
+}
+export const AMP_NETS = [
+  { name: "V5", nodes: [{ ref: "J1", pin: "1" }, { ref: "U1", pin: "1" }] },
+  { name: "GND", nodes: [{ ref: "J1", pin: "2" }, { ref: "U1", pin: "2" }] },
 ];

@@ -19,12 +19,13 @@ export async function writeDesignFabFiles(
   env: DrcEnv,
   opts: { dir?: string; defaultDir: string; layers?: string[]; sample?: "gf180"; by: string },
 ): Promise<FabFilesResult> {
-  const { db, from, files: sources, pours } = await drcLayout(env, opts.sample);
+  const { db, from, files: sources, pours, flips } = await drcLayout(env, opts.sample);
   // Old or missing pour copper: refused before anything is written. A sample or a board read from fab files has none to doubt.
   const notes = from === "layout" || from === "kicad_pcb" ? poursForFab(db, pours, { kicad: from === "kicad_pcb", ...(opts.layers ? { layers: opts.layers } : {}) }) : [];
   // A cell's layout placed here that has changed since (D0541): written as placed, and said.
   const old = from === "layout" ? env.cellsOld?.() : undefined;
   if (old) notes.push(old);
+  if (flips) notes.push(flips);
   const dir = resolve(opts.dir ?? opts.defaultDir);
   const name = ((sources[0] ? basename(sources[0]) : undefined) ?? db.top).replace(/\.(kicad_pcb|json)$/, "").replace(/[^\w.-]+/g, "_") || "board";
   const out = writeFabFiles(db, { name, date: new Date().toISOString(), ...(opts.layers ? { layers: opts.layers } : {}) });

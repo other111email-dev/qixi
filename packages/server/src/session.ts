@@ -170,6 +170,7 @@ import { UnitContextHost } from "./context/index.ts";
 import { unitHandlers } from "./context/handlers.ts";
 import { partHandlers } from "./parts/handlers.ts";
 import { PartSearchHost, type PartSearchOptions } from "./parts/host.ts";
+import { fittingsOf, fittingsText, schematicFittings } from "./fab-fitting.ts";
 import { jlcFolder, withSchematicFields, writeJlcFabPackage } from "./fab-package.ts";
 import { simHandlers } from "./sim/handlers.ts";
 import { ArduinoLibraries } from "./code/library-add.ts";
@@ -766,6 +767,7 @@ export class Session {
     let scan: WorkspaceDesign[] | undefined;
     return {
       footprint: (id) => footprintText(id),
+      ...(this.design ? { self: this.design.id } : {}),
       find: ({ item, design }) => {
         if (!kb) return undefined;
         scan ??= scanWorkspace(kb);
@@ -2932,7 +2934,7 @@ export class Session {
       // Parts the config takes out ("none") aren't on its schematic at all: DNP too, or they'd be placed (review of g10).
       const kept = applied ? schematicRefs(applied.project) : undefined;
       const dropped = kept && this.engine ? new Set([...schematicRefs(this.engine.state)].filter((r) => !kept.has(r))) : undefined;
-      const layout = own?.from === "layout" ? withSchematicFields(own.db, state, { dnp: !!row, ...(dropped?.size ? { dropped } : {}) }) : undefined;
+      const layout = own?.from === "layout" ? withSchematicFields(own.db, state, dropped?.size ? { dropped } : {}) : undefined;
       if (row && !layout) throw new Error("A config's JLC package is written from the layout database (Zhinü's own writers); this cell's board is only a KiCad file");
       if ((!where || !pcb) && !layout) throw new Error("The cell has no routed .kicad_pcb or layout: attach it (Layout window → Open…), or link the KiCad project that has one");
       this.flush();
@@ -2940,7 +2942,15 @@ export class Session {
       // One package per config, side by side (as export.kicad's kicad-<row>): Export BOM… writes every Build config in turn.
       const outDir = exportsDirOf(base, jlcFolder(applied?.row));
       const source = layout ? own!.files[0]! : join(where!.dir, pcb!);
-      const r = await writeJlcFabPackage(source, { outDir, technologies: workspaceTechnologies(this.workspace), ...(writer ? { writer } : {}), ...(hasOwn && !layout ? { remark: `This package is of the KiCad file ${pcb}, not of the cell's own layout, which may differ from it.` } : layout && this.layoutEd.cellsOld() ? { remark: this.layoutEd.cellsOld()! } : {}), ...(layout ? { layout, pours: own!.pours ?? {}, name: d.id.replace(/[^\w.-]+/g, "_") } : {}), ...(excludeDnp === false ? { excludeDnp: false } : {}), ...(this.parts.jlc.status().imported ? { jlcInfo: (c: string) => this.parts.jlc.info(c) } : {}) });
+      // Who is fitted: the schematic as the config builds it, and the schematics of the cells placed here as they are now.
+      const config = { notFitted: applied?.notFitted, dropped };
+      const placed = layout ? fittingsOf(own!.db, state, this.otherCells(), config) : undefined;
+      // A board that is only a KiCad file: a mark in either counts, so only what the schematic leaves out is said.
+      const fittings = placed?.of ?? (state ? new Map([...schematicFittings(state, config)].filter(([, f]) => f !== "fitted")) : undefined);
+      const cellsOld = layout ? this.layoutEd.cellsOld() : undefined;
+      const marksUnsure = placed && fittingsText(placed);
+      const remark = hasOwn && !layout ? `This package is of the KiCad file ${pcb}, not of the cell's own layout, which may differ from it.` : [own?.flips, cellsOld, marksUnsure].filter(Boolean).join(" ");
+      const r = await writeJlcFabPackage(source, { outDir, technologies: workspaceTechnologies(this.workspace), ...(writer ? { writer } : {}), ...(remark ? { remark } : {}), ...(layout ? { layout, pours: own!.pours ?? {}, name: d.id.replace(/[^\w.-]+/g, "_") } : {}), ...(excludeDnp !== undefined ? { excludeDnp } : {}), ...(fittings ? { fittings } : {}), ...(this.parts.jlc.status().imported ? { jlcInfo: (c: string) => this.parts.jlc.info(c) } : {}) });
       // Notes for the fab (Qixi Q0026): the ones picked for the fab package, as notes.txt beside the files; none, no file.
       const fabNotes = this.engine ? notesForExport(this.engine.state, "fab", notes).notes : [];
       const notesFile = join(outDir, "notes.txt");
@@ -2950,7 +2960,7 @@ export class Session {
       return {
         notes: notesSummary(fabNotes),
         dir: outDir, files: [r.gerberZip, r.bom, r.cpl, r.report, ...(fabNotes.length ? [notesFile] : [])].map((f) => basename(f)), text: r.text, ok: r.check.ok, problems: r.check.problems,
-        placements: r.assembly.cpl.length, bomLines: r.assembly.bom.length, noLcsc: r.assembly.noLcsc,
+        placements: r.assembly.cpl.length, bomLines: r.assembly.bom.length, noLcsc: r.assembly.noLcsc, unfitted: r.assembly.unfitted, notInConfig: r.assembly.notInConfig, markedOnBoardOnly: r.assembly.markedOnBoardOnly, ...(cellsOld ? { cellsOld } : {}), ...(marksUnsure ? { marksUnsure } : {}),
         corrected: r.assembly.cpl.filter((c) => c.correction).map((c) => c.designator), ...(r.library ? { library: r.library } : {}),
       };
     },

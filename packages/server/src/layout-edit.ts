@@ -15,7 +15,7 @@ import { runKicadCli } from "./kicad-cli.ts";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import {
-  BLOCK_CELL, blocksOf, type Cell, cellNets, type Instance, alreadyRouted, carryLabels, applyCommands, applyPlaceOps, autoplace, newShorts, opTargets, rebaseOps, removesRoute, routedNets, unrouteOps, type AutoplaceHints, boardFromLayout, boxGeom, cellBox, DEFAULT_DECOUPLING_NM, ensureLayoutIds, GF180MCU, instanceBox, JLC_2LAYER, type Layout, PCB_BY_LAYERS, stackupSettings, type Technology,
+  BLOCK_CELL, blocksOf, type Cell, cellNets, flatCell, type Instance, alreadyRouted, carryLabels, applyCommands, applyPlaceOps, autoplace, newShorts, opTargets, rebaseOps, removesRoute, routedNets, unrouteOps, type AutoplaceHints, boardFromLayout, boxGeom, cellBox, DEFAULT_DECOUPLING_NM, ensureLayoutIds, GF180MCU, instanceBox, JLC_2LAYER, type Layout, PCB_BY_LAYERS, stackupSettings, type Technology,
   type LayoutCommand, type LayoutProvenance, LAYOUT_JSONL, LAYOUT_SCHEMA_VERSION, layoutFromBoard, migrateLayout, outlineBox, type PlaceOp, ratsnest, ratsnestLength, TECHNOLOGIES, timeIdBase, topCell, validateLayout,
 } from "@zhinu/board";
 import { type Actor, type CellLayoutPart, type LayoutEditResult, type LayoutHistoryEntry, type LayoutProposal, type LayoutProposalPart, type LayoutState, type Methods, type NetlistResult, type Project, sketchParts, boardSketches, boardSketchMm } from "@zhinu/core";
@@ -50,6 +50,8 @@ interface DesignLayout {
   redo: Batch[];
   rev: number;
   boardText?: { rev: number; text: string };
+  /** What reading an older file corrected or doubts (`LayoutState.flips`), until the next save. */
+  flips?: string | undefined;
   /** The layout view it was read from (to reload it when a file there changes on disk, D0483). */
   dir?: string;
 }
@@ -138,6 +140,7 @@ export class LayoutEditor {
         s.history = readLayoutHistory<LayoutHistoryEntry>(dir);
         const r = readLayoutView(dir, { source: defaultCellSource(dir, (libId) => this.host.footprint(libId)) });
         s.db = r.db;
+        s.flips = r.flips;
         if (r.db) poursRead(id, r.db, r.pours, true);
         if (s.db) s.proposals = readLayoutProposals<LayoutProposal>(dir);
       }
@@ -175,6 +178,8 @@ export class LayoutEditor {
       s.dir ??= dir;
       s.db = writeLayoutView(dir, s.db, { source: defaultCellSource(dir, (libId) => this.host.footprint(libId)), pours: (db) => pourStates(db, this.host.designId()!) });
       writeLayoutProposals(dir, s.proposals);
+      // The file has the corrected footprints now, and what was done among its warnings.
+      s.flips = undefined;
     }
     this.host.changed(this.host.designId()!, s.rev, board);
   }
@@ -264,7 +269,7 @@ export class LayoutEditor {
     if (!s) throw new Error("Open a cell first");
     const id = this.host.designId()!, pours = s.db ? poursText(s.db, pourStates(s.db, id)) : undefined;
     const cells = this.cellParts(), cellsOld = cellLayoutsText(cells);
-    return { designId: id, layout: s.db, proposals: s.proposals, rev: s.rev, ...(pours ? { pours } : {}), ...(cells.length ? { cells } : {}), ...(cellsOld ? { cellsOld } : {}), ...(s.undo.length ? { undo: s.undo.at(-1)!.label } : {}), ...(s.redo.length ? { redo: s.redo.at(-1)!.label } : {}) };
+    return { designId: id, layout: s.db, proposals: s.proposals, rev: s.rev, ...(pours ? { pours } : {}), ...(cells.length ? { cells } : {}), ...(cellsOld ? { cellsOld } : {}), ...(s.flips ? { flips: s.flips } : {}), ...(s.undo.length ? { undo: s.undo.at(-1)!.label } : {}), ...(s.redo.length ? { redo: s.redo.at(-1)!.label } : {}) };
   }
 
   /** The parts that are cells, and how the layout of each stands on the board (D0541). */
@@ -319,7 +324,7 @@ export class LayoutEditor {
       y += b.y1 - b.y0 + 2_000_000;
       const i: Instance = { ...r.instance, at, rotation: opts.rotation ?? 0 };
       ops.push(...r.ops.map((o): PlaceOp => (o.op === "command" && o.command.op === "place_instance" ? { op: "command", command: { ...o.command, instance: i } } : o)));
-      const parts = db.cells.find((c) => c.name === i.cell)!.instances.length;
+      const parts = r.parts;
       lines.push(`${n}: ${r.instance.block!.name}'s layout, one block of ${parts} part${parts === 1 ? "" : "s"} at (${at.x / 1e6}, ${at.y / 1e6}) mm${opts.at ? "" : ", beside the outline"}.${r.notes.length ? ` ${r.notes.join(" ")}` : ""}`);
     }
     if (!opts.parts && cannot.length) lines.push(`Not placed: ${cannot.join("; ")}.`);
@@ -333,7 +338,9 @@ export class LayoutEditor {
     if (!project || !cells) throw new Error("A cell's layout is updated from the knowledge base, and there is none here");
     const all = this.cellParts(), refs = cellParts(project, cells);
     for (const n of opts.parts ?? []) if (!blocksOf(s.db).some((b) => b.name === n)) throw new Error(`No cell's layout ${n} on the board`);
-    const want = all.filter((p) => (opts.parts ? opts.parts.includes(p.part) && p.state !== "current" : p.state === "old" || p.state === "unknown"));
+    // Placed before the symbols of its parts were kept (fab-fitting.ts needs them): that alone is worth an update.
+    const bare = (p: CellLayoutPart) => p.state === "current" && blocksOf(s.db).some((b) => b.name === p.part && !b.block!.parts);
+    const want = all.filter((p) => (opts.parts ? opts.parts.includes(p.part) && p.state !== "current" : p.state === "old" || p.state === "unknown") || (bare(p) && (!opts.parts || opts.parts.includes(p.part))));
     if (!want.length) return { rev: s.rev, text: "The cells' layouts on this board are as their originals." };
     const nl = this.host.netlist();
     const ops: PlaceOp[] = [], lines: string[] = [], not: string[] = [], done: string[] = [], added: Cell[] = [];
@@ -350,10 +357,15 @@ export class LayoutEditor {
         not.push(`${p.part}: ${(e as Error).message}`);
         continue;
       }
+      // As its original is: what has changed is a cell inside that one, which is updated there first.
+      if (p.inside) {
+        not.push(`${p.part}: ${p.why}`);
+        continue;
+      }
       done.push(p.part);
       added.push(...r.cells);
       ops.push(...r.ops);
-      lines.push(`${p.part}: ${r.instance.block!.name}'s layout as it is now, same place and turn (${p.why}).${r.notes.length ? ` ${r.notes.join(" ")}` : ""}`);
+      lines.push(`${p.part}: ${r.instance.block!.name}'s layout as it is now, same place and turn${r.instance.mirror ? ", on the bottom" : ""} (${p.why ?? "it now says which part of the schematic each one is"}).${r.notes.length ? ` ${r.notes.join(" ")}` : ""}`);
     }
     if (!done.length) throw new Error(`No layout updated. ${not.join("; ")}`);
     if (not.length) lines.push(`Not updated: ${not.join("; ")}.`);
@@ -647,7 +659,7 @@ export class LayoutEditor {
       }
       let n: ReturnType<typeof blockNets>;
       try {
-        n = blockNets(ref, new Set(cellNets(cellOf(b.cell)!)), this.host.netlist());
+        n = blockNets(ref, new Set(cellNets(flatCell(db, b.cell))), this.host.netlist());
       } catch (e) {
         warn.push(`${b.name} (${b.block!.name}'s layout) kept as it is: ${(e as Error).message}.`);
         continue;
@@ -1131,8 +1143,9 @@ export class LayoutEditor {
     const file = join(out, name);
     writeFileSync(file, text);
     // KiCad fills zones itself, but what it opens has the copper as it stands here.
-    const { bad, unsure, changed } = pourProblems(s.db, pourStates(s.db, this.host.designId()!));
+    const { bad, unsure, changed, placed } = pourProblems(s.db, pourStates(s.db, this.host.designId()!));
     if (bad.length || unsure.length || changed.length) warnings.push([...bad, ...unsure, ...changed, "The file has the pours as they are: fill the zones in KiCad (B there), or refill them here and export again."].join(" "));
+    if (placed.length) warnings.push(placed.join(" "));
     // The rules go with it (D0408): the design's layout rules (D0093) and the technology's fab minimums, so kicad-cli's
     // DRC checks what Zhinü's did. What KiCad can't express is said in the warnings.
     if (s.db.technology.kind === "pcb") {

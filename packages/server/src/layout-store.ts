@@ -23,12 +23,12 @@ import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { basename, dirname, join, relative } from "node:path";
 import {
-  BLOCK_CELL, type Cell, checkLayoutHeader, ensureLayoutIds, footprintLibId, layoutHash, sameFootprint, fillZones, pourFailedText, headerHasLayout, LAYOUT_JSONL, LAYOUT_TECHNOLOGY_JSON, type Layout, type LayoutHeader, layoutFromLines, layoutToLines, migrateLayout, namedCells, resolveRules, type Technology, timeIdBase, zoneFillKey, zonesWithoutFill,
+  BLOCK_CELL, type Cell, checkLayoutHeader, ensureLayoutIds, FLIPS_RIGHT_SINCE, flipOriginals, readOldLayout, repairFlips, footprintLibId, layoutHash, sameFootprint, fillZones, pourFailedText, headerHasLayout, LAYOUT_JSONL, LAYOUT_TECHNOLOGY_JSON, type Layout, type LayoutHeader, layoutFromLines, layoutToLines, namedCells, resolveRules, type Technology, timeIdBase, zoneFillKey, zonesWithoutFill,
 } from "@zhinu/board";
 import { CHAT_LAYOUT_PROPOSALS_DIR, KB_CONFIG_PATH, readHistory, type HistoryEntry } from "@zhinu/kb";
 import { relKey, appendHistoryFile, cellIdentity, findCellByRef, readJsonlFile, setLayoutFootprintSource, writeJsonlFile } from "@zhinu/kb-host";
 import { kicadFootprintReader } from "./export.ts";
-import { poursAfterReading, type PourStates } from "./pour-state.ts";
+import { poursAfterReading, type PourStates, zoneKey } from "./pour-state.ts";
 import { importKicadLayout, writeStarterPcb } from "@zhinu/kicad-io";
 
 /** The old (v7) files. */
@@ -202,7 +202,22 @@ export interface LayoutViewRead {
   unfilled?: string[];
   /** How each pour's copper stands to the layout, by zone id (pour-state.ts); a zone not in it isn't known. */
   pours: PourStates;
+  /** In words, the parts whose pads an older version flipped wrong: corrected in `db` (the file follows at the next save), or only said (`repairFlips`). */
+  flips?: string;
 }
+
+/** A layout.json as it is read: ids given, and parts flipped by an older version put right and said. */
+function readWhole(path: string): Pick<LayoutViewRead, "db" | "pours" | "flips"> & { db: Layout } {
+  const r = readOldLayout(JSON.parse(readFileSync(path, "utf8"))), db = withSaid(ensureLayoutIds(r.db), r.said);
+  return { db, pours: r.copper ? allOld(db) : {}, ...(r.said.length ? { flips: r.said.join(" ") } : {}) };
+}
+/** What was done to a layout on reading it stays with it, in its warnings. */
+const withSaid = (db: Layout, said: readonly string[]): Layout => {
+  const add = said.filter((x) => !db.warnings.includes(x));
+  return add.length ? { ...db, warnings: [...db.warnings, ...add] } : db;
+};
+/** Every pour as older than the layout: the pads it was worked out for were wrong. */
+const allOld = (db: Layout): PourStates => Object.fromEntries(topZones(db).map((z, i) => [zoneKey(z, i), "old" as const]));
 
 /**
  * Read a layout view. `source` resolves sub-cells the cache doesn't have; `refill` (default true) rebuilds fills that
@@ -217,7 +232,7 @@ export function readLayoutView(viewDir: string, opts: { source?: CellSource; ref
     checkLayoutHeader(header);
     if (!headerHasLayout(header)) {
       // Only the schematic's settings so far: an old layout.json beside it is still the layout (review of F2).
-      if (existsSync(join(viewDir, LEGACY_LAYOUT_JSON))) return { db: ensureLayoutIds(migrateLayout(JSON.parse(readFileSync(join(viewDir, LEGACY_LAYOUT_JSON), "utf8")))), header, from: "json", file: LEGACY_LAYOUT_JSON, notes, missing: [], pours: {} };
+      if (existsSync(join(viewDir, LEGACY_LAYOUT_JSON))) return { ...readWhole(join(viewDir, LEGACY_LAYOUT_JSON)), header, from: "json", file: LEGACY_LAYOUT_JSON, notes, missing: [] };
       return { db: null, header, from: "jsonl", file: LAYOUT_JSONL, notes, missing: [], pours: {} };
     }
     const techFile = readJson<{ technologies?: Technology[] } & Technology>(join(viewDir, LAYOUT_TECHNOLOGY_JSON));
@@ -255,6 +270,15 @@ export function readLayoutView(viewDir: string, opts: { source?: CellSource; ref
     if (missing.size) standIns.set(viewDir, missing);
     else standIns.delete(viewDir);
     let db = layoutFromLines(header, objects, { technology: technology as Technology, ...(technologies?.length ? { technologies } : {}), cells: [...cells.values()], fills });
+    let flips: string | undefined;
+    if (Number(header.schemaVersion) < FLIPS_RIGHT_SINCE) {
+      // What a flipped footprint was made from is in the file only while a part still uses it: else from the cache or a library.
+      const originals = flipOriginals(db).flatMap((n) => cached.get(n) ?? opts.source?.(n, technology as Technology) ?? []);
+      const r = repairFlips(db, originals);
+      db = withSaid(r.db, r.said);
+      if (r.said.length) (flips = r.said.join(" ")), notes.push(...r.said);
+      if (r.copper) pours = allOld(db);
+    }
     const stale = zonesWithoutFill(objects, fills);
     let unfilled: string[] = [];
     if (stale.length && opts.refill !== false) {
@@ -277,11 +301,11 @@ export function readLayoutView(viewDir: string, opts: { source?: CellSource; ref
         pours = { ...pours, ...Object.fromEntries(stale.map((id) => [id, "failed" as const])) };
       }
     } else if (fresh) writeCaches(viewDir, fillsOf(db), [...cells.values()], pours);
-    return { db, header, from: "jsonl", file: LAYOUT_JSONL, notes, missing: [...missing], ...(unfilled.length ? { unfilled } : {}), pours };
+    return { db, header, from: "jsonl", file: LAYOUT_JSONL, notes, missing: [...missing], ...(unfilled.length ? { unfilled } : {}), ...(flips ? { flips } : {}), pours };
   }
   const legacy = join(viewDir, LEGACY_LAYOUT_JSON);
   // The old file: ids as the migration gives them (each object's place in its list), so its order survives the first save.
-  if (existsSync(legacy)) return { db: ensureLayoutIds(migrateLayout(JSON.parse(readFileSync(legacy, "utf8")))), from: "json", file: LEGACY_LAYOUT_JSON, notes, missing: [], pours: {} };
+  if (existsSync(legacy)) return { ...readWhole(legacy), from: "json", file: LEGACY_LAYOUT_JSON, notes, missing: [] };
   return { db: null, header: layoutHeaderOf(viewDir), from: "none", notes, missing: [], pours: {} };
 }
 
@@ -299,7 +323,8 @@ export function readLayoutPathPours(path: string, footprint?: (libId: string) =>
     if (r.unfilled) throw new Error(`${path} can't be used as it is, a pour's copper would be missing. ${r.unfilled.join(" ")}`);
     return { db: r.db, pours: r.pours };
   }
-  return { db: migrateLayout(JSON.parse(readFileSync(path, "utf8"))), pours: {} };
+  const { db, pours } = readWhole(path);
+  return { db, pours };
 }
 
 // ---------------------------------------------------------------------------------------------------------------------

@@ -85,6 +85,8 @@ export interface LayoutState {
   cells?: CellLayoutPart[];
   /** In words, the placed ones that aren't what their originals hold any more. Absent: all are. */
   cellsOld?: string;
+  /** In words, the parts an older version flipped with wrong pads: corrected as the layout was read, or to be looked at. Until the next save. */
+  flips?: string;
 }
 
 /** A part of the schematic that is a cell, whose layout can be placed in this one as a block (D0541). */
@@ -95,6 +97,8 @@ export interface CellLayoutPart {
   /** `cannot`: not placed, and `why` it can't be. `old`: placed, and `why` it is out of date. `unknown`: placed, its original can't be read. */
   state: "not placed" | "cannot" | "current" | "old" | "unknown";
   why?: string;
+  /** With `old`: it is as its original, and a cell's layout inside that one has changed since: it is updated there first. */
+  inside?: boolean;
 }
 
 export interface LayoutEditResult {

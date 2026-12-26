@@ -10,7 +10,7 @@
  */
 import { existsSync, statSync } from "node:fs";
 import { join } from "node:path";
-import { blockCopy, type BlockCopy, blockCells, blockFits, blocksOf, type Cell, cellNets, type Instance, type Layout, type PlaceOp, type Technology, topCell } from "@zhinu/board";
+import { blockCopy, type BlockCopy, blockCells, blockFits, blocksIn, blocksOf, type Cell, cellNets, flatCell, type Instance, type Layout, type PlaceOp, type Technology, topCell } from "@zhinu/board";
 import { boardInterface, type CellLayoutPart, cellSymbolPins, computeNetlist, ITEM_FIELD, type NetlistResult, type Project } from "@zhinu/core";
 import { withSchematicFields } from "./fab-package.ts";
 import { layoutDirOf } from "./cell-views.ts";
@@ -31,6 +31,8 @@ export interface OtherCells {
   /** By what the part says: `item` (Zhinu_Item) or `design` (its Design field). Undefined: no such cell; a text: why it can't be told. */
   find(ref: { item?: string; design?: string }): OtherCell | string | undefined;
   footprint(libId: string): string | undefined;
+  /** The open cell's own id: nothing that holds its layout can be placed in it. */
+  self?: string;
 }
 
 export interface CellPartRef {
@@ -129,10 +131,11 @@ function readCell(c: OtherCell, dir: string, cells: OtherCells): Read {
     const r = readLayoutView(dir, { source: defaultCellSource(dir, (id) => cells.footprint(id)) });
     if (!r.db) return { why: `${c.name} has no layout of its own yet: open it and lay it out first`, notes: [] };
     if (r.missing.length) return { why: `${c.name}'s layout names footprints that aren't here (${r.missing.join(", ")}): it would be placed without them`, notes: [] };
-    const { bad, unsure } = pourProblems(r.db, r.pours);
+    const { bad, unsure, placed } = pourProblems(r.db, r.pours);
     if (bad.length) return { why: `${c.name}'s pours aren't as they should be, and are copied as they are: open it and refill them (Shift+B). ${bad.join(" ")}`, notes: [] };
+    if (placed.length) return { why: `${c.name} holds a cell whose pours are old, and is copied as it is. In ${c.name}: ${placed.join(" ")}`, notes: [] };
     // Its parts' MPN, LCSC and the like are in its schematic: they go with them, for this board's parts list.
-    return { copy: blockCopy(withSchematicFields(r.db, c.project), c.name), technology: r.db.technology, notes: unsure.length ? [`In ${c.name}: ${unsure.join(" ")}`] : [] };
+    return { copy: blockCopy(withSchematicFields(r.db, c.project), c.name), technology: r.db.technology, notes: [r.flips, ...unsure].some(Boolean) ? [`In ${c.name}: ${[r.flips, ...unsure].filter(Boolean).join(" ")}`] : [] };
   } catch (e) {
     return { why: (e as Error).message, notes: [] };
   }
@@ -147,6 +150,30 @@ export function goneWhy(project: Project, part: string, name: string): string {
     return design ? `its Design field names ${design}, and no cell here is called that (renamed or deleted)` : `the part doesn't say any more that it is ${name}: its Design field is empty`;
   }
   return NO_PART;
+}
+
+/** Why a cell's layout can't go into the open cell's, although it could go elsewhere: the open cell's own layout is in it. */
+function holdsSelf(copy: BlockCopy, cells: OtherCells, name: string): string | undefined {
+  const own = cells.self ? blocksIn(copy.cells, copy.cell).find((b) => b.block.from === cells.self) : undefined;
+  return own ? `${name}'s layout holds this cell's own (as ${own.at} in it): a cell can't be inside itself` : undefined;
+}
+
+/**
+ * The cells' layouts inside a copy that have changed since the cell that holds them took them, in words: they are brought
+ * up to date there first, level by level, never past the cell in between (its own check was for what it holds).
+ */
+function oldInside(copy: BlockCopy, name: string, cells: OtherCells): string | undefined {
+  const old = new Map<string, string>();
+  for (const b of blocksIn(copy.cells, copy.cell)) {
+    const c = cells.find({ design: b.block.from });
+    if (!c || typeof c === "string") continue;
+    const r = cellLayout(c, cells);
+    if (r.copy && r.copy.hash !== b.block.hash) old.set(b.at, `${b.at} (${b.block.name})`);
+  }
+  // Only the innermost: what holds it changes with it.
+  const at = [...old.keys()].filter((k) => ![...old.keys()].some((x) => x.startsWith(`${k}/`)));
+  if (!at.length) return undefined;
+  return `inside ${name}, ${at.map((k) => old.get(k)).join(", ")} ${at.length === 1 ? "has" : "have"} changed since: open the cell it is placed in and update it there, then ${at.some((k) => k.includes("/")) ? "each cell above it, then " : ""}here`;
 }
 
 /** Every part that is a cell, and how it stands on the board. */
@@ -166,7 +193,7 @@ export function cellLayoutParts(db: Layout | null, project: Project | undefined,
     }
     const r = cellLayout(ref.cell, cells);
     if (!i) {
-      const no = r.why ?? (db ? blockFits(db.technology, r.technology!, name) : undefined);
+      const no = r.why ?? holdsSelf(r.copy!, cells, name) ?? (db ? blockFits(db.technology, r.technology!, name) : undefined);
       out.push({ part: ref.part, cell: name, state: no ? "cannot" : "not placed", ...(no ? { why: no } : {}) });
     } else if (i.block!.from !== ref.cell.id) out.push({ part: ref.part, cell: name, state: "old", why: `it is ${i.block!.name}'s layout, and the part is ${name} now` });
     else if (r.why) out.push({ part: ref.part, cell: name, state: "unknown", why: r.why });
@@ -174,12 +201,13 @@ export function cellLayoutParts(db: Layout | null, project: Project | undefined,
     else {
       let why: string | undefined;
       try {
-        const n = blockNets(ref, new Set(cellNets(db!.cells.find((c) => c.name === i.cell)!)), netlist());
+        const n = blockNets(ref, new Set(cellNets(flatCell(db!, i.cell))), netlist());
         if (!sameNets(n, i.block!)) why = "the schematic connects its pins differently now";
       } catch (e) {
         why = (e as Error).message;
       }
-      out.push({ part: ref.part, cell: name, state: why ? "old" : "current", ...(why ? { why } : {}) });
+      const inside = why ? undefined : oldInside(r.copy!, name, cells);
+      out.push({ part: ref.part, cell: name, state: why || inside ? "old" : "current", ...(why || inside ? { why: (why ?? inside)! } : {}), ...(inside ? { inside: true } : {}) });
     }
   }
   for (const b of db ? blocksOf(db) : []) if (!refs.some((r) => r.part === b.name)) out.push({ part: b.name, cell: b.block!.name, state: "old", why: goneWhy(project, b.name, b.block!.name) });
@@ -195,25 +223,52 @@ export function cellLayoutsText(parts: readonly CellLayoutPart[]): string | unde
   return `Out of date: ${off.map((p) => `${p.part} (${p.cell}: ${p.state === "unknown" ? "can't be compared with its original, " : ""}${p.why})`).join("; ")}. Update the layouts of cells (in the layout window's commands; place_cell_layout with update in the chat).`;
 }
 
+/**
+ * The symbols of each designator, one per unit, as KiCad's paths name them: the page's path, then the symbol's id (a page
+ * copied as a file has the same ids). One that two designators have even so names neither, and isn't here.
+ */
+export function symbolIds(project: Pick<Project, "sheets">): Map<string, string[]> {
+  const ids = new Map<string, string[]>();
+  for (const [id, refs] of idRefs(project)) if (refs.size === 1) for (const r of refs) ids.set(r, [...(ids.get(r) ?? []), id]);
+  return ids;
+}
+/** Those that more than one designator has. */
+export const sharedIds = (project: Pick<Project, "sheets">): Set<string> => new Set([...idRefs(project)].flatMap(([id, refs]) => (refs.size > 1 ? [id] : [])));
+function idRefs(project: Pick<Project, "sheets">): Map<string, Set<string>> {
+  const of = new Map<string, Set<string>>();
+  for (const [file, d] of Object.entries(project.sheets)) for (const s of d.symbols) {
+    for (const { path, reference } of s.annotations.length ? s.annotations : [{ path: file, reference: s.fields["Reference"] ?? "" }]) {
+      if (!reference) continue;
+      const id = `${path}/${s.uuid}`;
+      of.set(id, (of.get(id) ?? new Set()).add(reference));
+    }
+  }
+  return of;
+}
+const partIds = (project: Project, names: readonly string[]): Record<string, string[]> => {
+  const ids = symbolIds(project);
+  return Object.fromEntries(names.flatMap((n) => (ids.has(n) ? [[n, ids.get(n)!]] : [])));
+};
+
 /** The ops that put `ref`'s layout on the board, or bring the one there up to date (`now`), and what to say about it. */
-export function blockOps(db: Layout, ref: CellPartRef, netlist: NetlistResult, cells: OtherCells, now?: Instance, added: Cell[] = []): { ops: PlaceOp[]; instance: Instance; notes: string[]; cells: Cell[] } {
+export function blockOps(db: Layout, ref: CellPartRef, netlist: NetlistResult, cells: OtherCells, now?: Instance, added: Cell[] = []): { ops: PlaceOp[]; instance: Instance; notes: string[]; cells: Cell[]; parts: number } {
   if (!ref.cell) throw new Error(`${ref.part}: ${ref.why}`);
   const r = cellLayout(ref.cell, cells);
   if (r.why) throw new Error(r.why);
-  const no = blockFits(db.technology, r.technology!, ref.cell.name);
+  const no = holdsSelf(r.copy!, cells, ref.cell.name) ?? blockFits(db.technology, r.technology!, ref.cell.name);
   if (no) throw new Error(no);
   const copy = r.copy!;
-  const net = blockNets(ref, new Set(cellNets(copy.cell)), netlist);
+  const net = blockNets(ref, new Set(copy.nets), netlist);
   const { add, cell } = blockCells({ ...db, cells: [...db.cells, ...added] }, copy);
   const instance: Instance = {
     ...(now ?? { name: ref.part, at: { x: 0, y: 0 }, rotation: 0, mirror: false, mag: 1 }),
     cell,
-    block: { from: ref.cell.id, name: ref.cell.name, hash: copy.hash, pins: net.pins, nets: net.nets },
+    block: { from: ref.cell.id, name: ref.cell.name, hash: copy.hash, pins: net.pins, nets: net.nets, ...(ref.cell.project ? { parts: partIds(ref.cell.project, copy.cell.instances.map((i) => i.name)) } : {}) },
   };
   const top = topCell(db).name;
   const ops: PlaceOp[] = [
     ...add.map((c): PlaceOp => ({ op: "command", command: { op: "add_cell", cell: c } })),
     { op: "command", command: now ? { op: "set_instance", cell: top, name: now.name, instance } : { op: "place_instance", cell: top, instance } },
   ];
-  return { ops, instance, notes: [...copy.notes, ...r.notes, ...net.notes], cells: add };
+  return { ops, instance, notes: [...copy.notes, ...r.notes, ...net.notes], cells: add, parts: copy.parts };
 }
