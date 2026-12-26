@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { type GuideNow, guideDone, GUIDES } from "./guides.ts";
+import { type GuideNow, guideDone, GUIDES, guideWalkthrough } from "./guides.ts";
 import type { LiveState } from "./live-run.ts";
 
 const live = (x: Partial<LiveState>): LiveState => ({ id: "r", program: "p", ref: "A1", status: "playing", t: 1, reached: 1, speed: 1, vars: [], pins: {}, nets: {}, parts: {}, serial: [], notes: [], sourceHash: "own", ...x }) as LiveState;
@@ -23,5 +23,16 @@ describe("a guide's steps (D0540)", () => {
   });
   it("a step that waits says for what", () => {
     for (const g of Object.values(GUIDES)) for (const s of g.steps) expect(!!s.done, `${g.title}: ${s.title}`).toBe(!!s.waits);
+  });
+  it("speaks of Arduino's tools as it is true where the program would be built", () => {
+    const project = { sheets: { a: { symbols: [{ uuid: "u", annotations: [{ reference: "A1" }] }] } } } as never;
+    const said = (at?: Parameters<typeof guideWalkthrough>[2]) => Object.values(GUIDES).flatMap((g) => guideWalkthrough(g, project, at)!.steps.flatMap((s) => [s.text, ...(s.bullets ?? [])])).join("\n");
+    expect(said()).toMatch(/Arduino IDE's tools on your computer/);
+    expect(said({ own: true, noBuild: "x" })).toBe(said());
+    const there = said({ own: false, noBuild: "Only the owner of this server can build programs" });
+    expect(there).toMatch(/Only the owner of this server can build programs\.\nUntil it is built, this example can't run\./);
+    expect(there).toMatch(/Until then, press Next/);
+    expect(said({ own: false })).not.toMatch(/Until/);
+    for (const x of [there, said({ own: false })]) expect(x).not.toMatch(/your computer|Arduino IDE/);
   });
 });

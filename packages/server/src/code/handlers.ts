@@ -10,7 +10,7 @@ import {
 } from "@zhinu/core";
 import { writeHex } from "../sim/firmware.ts";
 import { simViewDir } from "../sim/view.ts";
-import { buildProgram, findToolchain } from "./build.ts";
+import { buildProgram, findToolchain, type Toolchain } from "./build.ts";
 import { findPicoToolchain } from "./build-pico.ts";
 import { type DetailHost, runDetail } from "./detail.ts";
 import { LiveWorker } from "./live-host.ts";
@@ -70,6 +70,24 @@ export function fits(net: QuickNetlist): void {
 const isLoaded = (c: CodeJson, dir: string) => cameBuilt(c, sourceFiles(dir));
 const targetOf = (b: ReturnType<typeof boardsOf>[number] | undefined): CodeTarget | undefined => b?.pins.chip;
 const BOARDS = "Arduino Uno or Nano or Raspberry Pi Pico";
+
+/**
+ * Why somebody who isn't the owner can't build here, in words for them: building is the owner's (access/methods.ts), and
+ * how the tools or the fence get there is the owner's business. For a program that never was built, which can't play then:
+ * what else it needs, and an example that plays at once.
+ */
+export function visitorSays(o: { server: boolean; fence: boolean; tools: boolean; pico: boolean }, unbuilt: { servo: boolean } | undefined): string {
+  const here = o.server ? "this server" : "this Qixi", This = o.server ? "This server" : "This Qixi";
+  const missing = o.fence && !o.tools;
+  const why = !o.fence ? `Programs can't be built on ${here} as it is set up. Its owner can change that`
+    : missing ? `${This} has no ${o.pico ? "compiler for the Pico" : "Arduino tools"}, so programs can't be built here. Its owner can add ${o.pico ? "it" : "them"}`
+    : `Only the owner of ${here} can build programs. Ask them to open this cell and press Build`;
+  if (!unbuilt) return why;
+  return `${why}${missing && unbuilt.servo ? "; this program also needs Arduino's Servo library" : ""}. The example Knob dimmer comes built and plays here right away`;
+}
+const usesServo = (dir: string) => sourceFiles(dir).some((x) => /^\s*#\s*include\s*<Servo\.h>/m.test(readFileSync(join(dir, x), "utf8")));
+
+const NO_FENCE = "Programs aren't built on this server: people sign in here, and the compiler can't be fenced off from the server's files. The fence is bubblewrap, on Linux: install it, or allow it for the service Qixi runs as";
 
 export class CodeHost {
   private readonly env: CodeHostEnv;
@@ -204,10 +222,11 @@ export class CodeHost {
 
   handlers(): Handlers {
     return {
-      "code.list": async () => {
+      "code.list": async (_p, client) => {
         const picos = boardsOf(this.env.engine().state).filter((b) => b.pins.chip === "pico").map((b) => b.ref);
         // Of the chip that is here; with both kinds, a build for the other says itself what is missing.
-        const t = picos.length && boardsOf(this.env.engine().state).length === picos.length ? await findPicoToolchain() : await findToolchain();
+        const pico = picos.length > 0 && boardsOf(this.env.engine().state).length === picos.length;
+        const t = await this.toolchain(pico ? "pico" : "uno");
         const f = this.env.folder();
         const programs: CodeProgram[] = [];
         for (const n of f ? programNames(codeDir(f)) : []) {
@@ -219,7 +238,13 @@ export class CodeHost {
             // A folder that isn't a program (no code.json, or one that can't be read) isn't listed.
           }
         }
-        return { programs, ...(typeof t === "string" ? { noBuild: t } : {}), ...(picos.length ? { picos } : {}) };
+        let noBuild = typeof t === "string" ? t : undefined;
+        if (!this.env.who(client).owner) {
+          const server = this.env.signIn(), unbuilt = programs.filter((p) => p.buildState === "none" || p.buildState === "failed");
+          const tools = typeof (pico ? await findPicoToolchain() : await findToolchain()) !== "string";
+          noBuild = visitorSays({ server, fence: !server || fenced(), tools, pico }, f && unbuilt.length ? { servo: unbuilt.some((p) => usesServo(join(codeDir(f), p.name))) } : undefined);
+        }
+        return { programs, ...(noBuild ? { noBuild } : {}), ...(picos.length ? { picos } : {}) };
       },
       "code.read": ({ program, file }, client) => this.readFile(this.dirOf(program).dir, file, client),
       "code.write": (p, client) => this.write(p, client),
@@ -430,6 +455,14 @@ export class CodeHost {
     return { ...this.program(p.program), ...(Object.keys(left).length ? { wrote: left } : {}) };
   }
 
+  /** The compiler for this chip, else why nothing can be built, in words for the owner: only they build (others: `visitorSays`). */
+  private async toolchain(target: string): Promise<Toolchain | string> {
+    if (this.env.signIn() && !fenced()) return NO_FENCE;
+    const t = target === "pico" ? await findPicoToolchain() : await findToolchain();
+    if (typeof t !== "string" || !this.env.signIn()) return t;
+    return `This server has no ${target === "pico" ? "compiler for the Pico" : "Arduino tools"}, so programs can't be built here. How to add ${target === "pico" ? "it" : "them"}: docs/server.md, "What a new server does not have"`;
+  }
+
   private async build(name: string, actor: Actor, why?: string): Promise<CodeProgram> {
     const { dir } = this.dirOf(name);
     const cell = this.env.cell();
@@ -437,11 +470,11 @@ export class CodeHost {
       if (this.env.cell() !== cell) throw new Error(`Another cell was opened while ${name} was being built: open its cell and build it again`);
     };
     if (this.building.has(dir)) throw new Error(`${name} is being built already`);
-    if (this.env.signIn() && !fenced()) throw new Error("Programs aren't built on this server: people sign in here, and the compiler can't be fenced off from the server's files. The fence is bubblewrap, on Linux: install it, or allow it for the service Qixi runs as");
+    if (this.env.signIn() && !fenced()) throw new Error(NO_FENCE);
     const target = targetOf(this.boardOf(readCode(dir))) ?? readCode(dir).target;
     if (isLoaded(readCode(dir), dir)) throw new Error(`${name} was built elsewhere, and its source isn't here: load it again when it has changed`);
     if (readCode(dir).build?.ok && !sourceFiles(dir).some((f) => /\.(ino|c|cc|cpp)$/i.test(f))) throw new Error(`There is nothing to compile in ${name}: its last build stays`);
-    const t = target === "pico" ? await findPicoToolchain() : await findToolchain();
+    const t = await this.toolchain(target);
     if (typeof t === "string") throw new Error(t);
     this.building.add(dir);
     try {

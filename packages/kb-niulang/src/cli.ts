@@ -20,6 +20,7 @@ import { upgradeAssemblyFiles } from "./routes.ts";
 import { formatBody, formatSketch } from "./tools.ts";
 import { formatDrive } from "./assembly-tools.ts";
 import { formatMerge, mergeIntoWorkspace, mergesOf, trashMerged } from "./merge.ts";
+import { keepWasmCode } from "../../../apps/qixi/src/keep-wasm-code.ts";
 
 export const usage = `usage: pnpm niulang <command> <kb> …
   items     <kb>                                 the items in the knowledge base
@@ -735,7 +736,10 @@ export function endArg(s: string): MateEndInput {
   return { instance: s.slice(0, i), ref: s.slice(i + 1) };
 }
 
-if (import.meta.main) process.exitCode = await main(process.argv.slice(2));
+if (import.meta.main) {
+  keepWasmCode(); // before any thread starts
+  process.exitCode = await main(process.argv.slice(2));
+}
 
 /**
  * The STEP files a page may show (batch 41 m1): every `.step` / `.stp` in the knowledge base but its exports (files out,

@@ -10,6 +10,9 @@ import react from "@vitejs/plugin-react";
 import { niulangSessionPlugin } from "@niulang/kb/session-addon";
 import { defineConfig } from "vite";
 import { bundleReport } from "../../scripts/bundle-report.ts";
+import { keepWasmCode } from "../qixi/src/keep-wasm-code.ts";
+
+keepWasmCode(); // before any thread starts
 
 const fixture = fileURLToPath(new URL("../../fixtures/niulang/ecc83-kb", import.meta.url));
 

@@ -16,8 +16,9 @@ import { exactHighlights, useExactForm } from "./exact-form.tsx";
 import { ToleranceLabel } from "./tolerance-form.tsx";
 import { DimLabels, MeasureCard, MeasurementsGroup, selectDimension, toolClick, ViewTools } from "./tools.tsx";
 import { ParamsTable, SectionRow } from "./outputs-ui.tsx";
-import { ViewCards, ViewProblem } from "./cards.tsx";
+import { usersOfRef, ViewCards, ViewProblem } from "./cards.tsx";
 import { FaceColourMenu } from "./colour-ui.tsx";
+import { nameStatus } from "./name-status.ts";
 import { CellExampleNews } from "./cell-example-news.tsx";
 import { BodyTrees, type SketchRow } from "./features-panel.tsx";
 import { purposeOf, typeLabel, typeNames } from "./type-names.ts";
@@ -189,18 +190,20 @@ function KeepAll() {
   );
 }
 
-/** The header's status line (item 18): split and lost names, sketches with free values. */
+/** The header's status line (item 18): split and lost names that matter (name-status.ts), sketches with free values. */
 function itemStatus(s: ReturnType<typeof useNiulang>, sketches: SketchRow[]): string[] {
   const out: string[] = [];
   const v = s.viewer.current;
   // Named as several faces from the start (the triangles making exact kept, Niulang 0256): nothing split it.
   const several = new Set(Object.values(s.trees).flatMap((t) => t.features).flatMap(({ feature: f }) => (f.feature === "imported" ? Object.entries(f.names ?? {}).filter(([, x]) => x.length > 1).map(([id]) => id) : [])));
-  for (const { ref, body } of s.refs) {
-    const n = v?.facesOfRefOn(body.key, ref.id).length ?? 0;
-    if (n > 1 && !several.has(ref.id) && (ref.about ?? []).some((a) => typeof a.subject === "string" && a.subject.startsWith("feature:"))) out.push(`${ref.name} split into ${n}`);
-  }
-  const lost = s.refs.filter((r) => r.ref.lost).length;
-  if (lost) out.push(`${lost} name${lost === 1 ? "" : "s"} lost`);
+  out.push(...nameStatus(s.refs.map(({ ref, body }) => {
+    const faces = v?.facesOfRefOn(body.key, ref.id) ?? [];
+    const one = !several.has(ref.id) && (ref.about ?? []).some((a) => typeof a.subject === "string" && a.subject.startsWith("feature:"));
+    return {
+      ref, matters: (!!ref.lost || faces.length > 1) && (refNamed(ref) || usersOfRef(s, ref.id, body.key).length > 0),
+      pieces: one && faces.length > 1 ? faces.flatMap((f) => v?.faceFit(body.key, f) ?? []) : [],
+    };
+  })));
   const free = sketches.filter((k) => k.status !== "fully");
   if (free.length === 1) out.push(`1 sketch has ${free[0]!.status === "under" ? `${free[0]!.dof} free value${free[0]!.dof === 1 ? "" : "s"}` : "too many constraints"}`);
   else if (free.length > 1) out.push(`${free.length} sketches aren't fully constrained`);

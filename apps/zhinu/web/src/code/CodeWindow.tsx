@@ -220,6 +220,10 @@ export function CodeWindow({ req, panelId, onTitle }: { req: CodeRequest; panelI
         : <Source key={`${cell}/${p.name}`} client={client} cell={cell} cellName={place} allowed={allowed} drafts={mine} pen={pen} onRun={list?.noBuild || isBuilt ? undefined : () => void run()} p={p} state={s} panelId={panelId} go={go} finding={finding} onFindClosed={() => setFinding(false)} onFind={find}>
             <RunControls live={{ ...live, state: s, start: async (n, paused) => (paused ? live.start(n, true) : run()) }} program={p.name} disabled={busy} main />
           </Source>}
+      {/* A change that can't be built here, said before Run is pressed: the greyed Build can't be asked on a touch screen. */}
+      {mode === "source" && !isBuilt && list?.noBuild && (mine.length > 0 || p.buildState !== "current") && (
+        <div className="file-note" role="note" data-testid="cant-build">{list.noBuild}.{p.code.build?.ok ? " Run plays the program as it was last built, without the change." : ""}</div>
+      )}
       <ArmLine client={client} state={s} refused={live.refused?.program === p.name ? live.refused : undefined} without={(paused) => { setMode("source"); void live.start(p.name, paused, false); }} />
       <div className="key-strip" role="toolbar" aria-label="Code">
         <span className="key-strip-ctx">{busy ?? "Code:"}</span>

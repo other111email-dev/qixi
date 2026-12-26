@@ -41,7 +41,7 @@ export const GUIDE_ID = "guide";
 const TOOLS = "This step builds the program, so it needs the Arduino IDE's tools on your computer. Without them, press Next.";
 const STOP: GuideStep = { title: "Stop", text: "Press Stop in the Code window. The run ends; the circuit and the program stay as you left them.", at: "A1", open: "code", done: { when: "stopped" }, waits: "Waiting for the run to stop" };
 const BUILD: GuideStep = {
-  title: "Build the program", text: "This program uses Arduino's Servo library, so it is built on your computer first.",
+  title: "Build the program", text: "This program uses Arduino's Servo library, so it is built first.",
   bullets: ["Open the Code window and press Build", "If a library is missing, Status names it, and Look up finds it", TOOLS], at: "A1", open: "code", done: { when: "built" }, waits: "Waiting for a build without errors",
 };
 
@@ -110,8 +110,15 @@ export function guideDone(d: GuideDone, n: GuideNow): boolean {
   }
 }
 
+/** `own`: at one's own computer, as its owner. Elsewhere `noBuild` says why a step's program can't be built (`code.list`), if so. */
+export interface GuidePlace { own: boolean; noBuild?: string | undefined }
+
+/** The line on Arduino's tools as it is true here; none where there is nothing to do about them. */
+const toolsLine = (at: GuidePlace | undefined, step: GuideStep): string[] =>
+  !at || at.own ? [TOOLS] : at.noBuild ? [`${at.noBuild}.`, step.done?.when === "built" ? "Until it is built, this example can't run." : "Until then, press Next."] : [];
+
 /** A guide as a walkthrough of this cell; a step whose part is gone points at the first part there is. */
-export function guideWalkthrough(guide: Guide, project: Project): Walkthrough | undefined {
+export function guideWalkthrough(guide: Guide, project: Project, at?: GuidePlace): Walkthrough | undefined {
   const of = (ref: string): Anchor | undefined => {
     for (const s of Object.values(project.sheets)) for (const x of s.symbols) if (x.annotations.some((a) => a.reference === ref)) return { type: "symbol", id: x.uuid };
     return undefined;
@@ -120,6 +127,6 @@ export function guideWalkthrough(guide: Guide, project: Project): Walkthrough | 
   if (!any) return undefined;
   return {
     uuid: GUIDE_ID, title: guide.title,
-    steps: guide.steps.map((s) => ({ title: s.title, text: s.text, ...(s.bullets ? { bullets: s.bullets } : {}), anchor: of(s.at) ?? { type: "symbol" as const, id: any.uuid }, highlight: (s.also ?? []).flatMap((r) => of(r) ?? []) })),
+    steps: guide.steps.map((s) => ({ title: s.title, text: s.text, ...(s.bullets ? { bullets: s.bullets.flatMap((b) => (b === TOOLS ? toolsLine(at, s) : [b])) } : {}), anchor: of(s.at) ?? { type: "symbol" as const, id: any.uuid }, highlight: (s.also ?? []).flatMap((r) => of(r) ?? []) })),
   };
 }

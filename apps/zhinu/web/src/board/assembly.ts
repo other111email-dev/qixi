@@ -28,6 +28,12 @@ export async function readAssembly(client: Pick<SessionClient, "call">, folders:
   return { id, instances: o.assembly.instances, bodies, plates, meshes: o.meshes, routes: (o.assembly.routes ?? []).map((r) => ({ id: r.route.id, branches: r.geometry.branches, joints: r.geometry.joints })) };
 }
 
+/** Whether what `kbChanged` says can change the picture; `dirs`: the folders of the parts in it. */
+export function mayMove(c: { paths: readonly string[]; items: { created: readonly string[] } }, dirs: readonly string[]): boolean {
+  // A project moved away and back can be named by its cells only (Windows, macOS), not by the views in it.
+  return !!c.items.created.length || c.paths.some((p) => inView(p, "assembly") || dirs.some((d) => p === d || p.startsWith(`${d}/`) || d.startsWith(`${p}/`)));
+}
+
 /** `assembly`: undefined while it is read, null where there is none. `missing`: why its parts aren't shown, in words. */
 export function useAssembly(client: SessionClient, folders: readonly string[] | undefined): { assembly: ShownAssembly | null | undefined; missing?: string } {
   const [got, setGot] = useState<{ key: string; assembly: ShownAssembly | null; missing?: string }>();
@@ -54,8 +60,7 @@ export function useAssembly(client: SessionClient, folders: readonly string[] | 
     };
     void read();
     const off = client.on("kbChanged", (c) => {
-      const own = (p: string) => inView(p, "assembly") || dirs.some((d) => p === d || p.startsWith(`${d}/`) || d.startsWith(`${p}/`));
-      if (!c.paths.some(own)) return;
+      if (!mayMove(c, dirs)) return;
       clearTimeout(wait);
       wait = setTimeout(() => void read(), SETTLE_MS);
     });

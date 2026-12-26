@@ -31,7 +31,7 @@ import { frontView, isViewId, NEW_VIEW_EVENT, OPEN_WHITEBOARD_EVENT, openWindows
 import { DIRECT_OF, KeymapCtx, NIULANG_APP_ACTIONS, NiulangHotkeys, niulangKeys, PANEL_OF, useKeymap, useNiulangKeymap, usePrefs } from "./keys.tsx";
 import { kbInkStore, type KbInkEvents, kbWhiteboardStore, type KbCall, whiteboardItem } from "./stores.ts";
 import { NiulangSettingsCtx, SettingsPanel } from "./settings.tsx";
-import { connectionLost, justReloaded, lazyPanel, PeopleHere, useConnectionLost, usePeopleHere, watchTyping } from "@qixi/workbench";
+import { connectionLost, justReloaded, lazyPanel, narrowWindow, PeopleHere, useConnectionLost, usePeopleHere, watchTyping } from "@qixi/workbench";
 // Windows whose code loads the first time they open (batch 41 p2, F20): the library (its own 3D previews) and the
 // Knowledge window; the sketcher and the Drawing window since batch 44.
 const LibraryPanel = lazyPanel(() => import("./library-panel.tsx"), "LibraryPanel");
@@ -332,7 +332,7 @@ function Connected({ client, me, theme }: { client: NiulangClient; me: Actor; th
         }
         // Beside the 3D window, not a tab in its group: Show in 3D brings the 3D window forward and the wiki stays in view.
         const view = a.getPanel(frontView.id());
-        a.addPanel({ id: "knowledge", component: "knowledge", title: "Knowledge", params: d.params, position: view ? { referencePanel: view.id, direction: "right" } : { direction: "right" } });
+        a.addPanel({ id: "knowledge", component: "knowledge", title: "Knowledge", params: d.params, position: view ? { referencePanel: view.id, direction: narrowWindow() ? "within" : "right" } : { direction: "right" } });
         return;
       }
       const p = a.getPanel(id);
@@ -394,7 +394,7 @@ function Connected({ client, me, theme }: { client: NiulangClient; me: Actor; th
       if (cell) slot.open(cell);
       else slot.clear();
       const near = viewRef(a);
-      a.addPanel({ id: VIEW_IDS[i]!, component: "view", title: "3D", params: cell ? {} : { searchFirst: Date.now() }, ...(near ? { position: { referencePanel: near, direction: "right" } } : a.getPanel("chat") ? { position: { referencePanel: "chat", direction: "left" } } : {}) });
+      a.addPanel({ id: VIEW_IDS[i]!, component: "view", title: "3D", params: cell ? {} : { searchFirst: Date.now() }, ...(near ? { position: { referencePanel: near, direction: narrowWindow() ? "within" : "right" } } : a.getPanel("chat") ? { position: { referencePanel: "chat", direction: "left" } } : {}) });
       fitWindows(a);
     };
     window.addEventListener(NEW_VIEW_EVENT, newView);
@@ -460,6 +460,7 @@ function Connected({ client, me, theme }: { client: NiulangClient; me: Actor; th
         <Bar theme={theme} companion={companion} api={api} shown={shown} sessionMap={features.includes("session-map")} />
         {state.error && <div className="nl-error" role="alert"><span className="level-fail">✕</span> {state.error} <button type="button" className="mini" onClick={() => state.setError(undefined)}>×</button></div>}
         <EngineNote client={client} />
+        <PhoneNote />
         <div className="body">
           <div className="dock">
             <DockviewReact
@@ -513,6 +514,8 @@ function Connected({ client, me, theme }: { client: NiulangClient; me: Actor; th
                   if (!filesTabRemembered()) filesWindow.set("workspace");
                   e.api.addPanel({ id: "explorer", component: "explorer", title: "Files", position: { referencePanel: "view", direction: "left" }, inactive: true });
                 }
+                // On a phone the picture alone (batch 49; as Zhinü, D0050): beside it the chat was a strip of one word a line.
+                if (narrowWindow()) return;
                 e.api.addPanel({ id: "chat", component: "chat", title: "Chat", position: { referencePanel: "view", direction: "right" } });
                 // Side windows at their widths; the 3D view takes the rest.
                 const sides: Record<string, number> = { ...(filesOpen ? { explorer: 240 } : {}), chat: 320 };
@@ -556,6 +559,7 @@ function Connected({ client, me, theme }: { client: NiulangClient; me: Actor; th
  * the dock otherwise split the room, and a 3D window got too narrow for its pane, d5b). Now and once laid out.
  */
 function fitWindows(a: DockviewApi) {
+  if (narrowWindow()) return; // one window with tabs there
   const fit = () => {
     const views = VIEW_IDS.map((x) => a.getPanel(x)).filter((x) => !!x);
     const sides = (a.getPanel("explorer") ? 240 : 0) + (a.getPanel("chat") ? 320 : 0);
@@ -590,12 +594,20 @@ function filesTabRemembered(): boolean {
   }
 }
 
+const NARROW_TABS: Record<string, string> = { chat: "Chat", whiteboard: "Whiteboard", explorer: "Files", library: "Library", settings: "Settings" };
+
 /** Where each window opens when asked for (the bar, the chat's "Show the chat", the explorer). */
 function addWindow(a: DockviewApi, asked: string) {
   // The workspace is a tab of the Files window (batch 25 c16, Niulang 0219): "items" (its old window) opens it there.
   if (asked === "items") filesWindow.set("workspace");
   const id = asked === "items" ? "explorer" : asked;
   if (a.getPanel(id)) return a.getPanel(id)!.api.setActive();
+  // On a phone every window is a tab of the one there is (D0050): side by side none could be read.
+  if (narrowWindow() && a.panels.length) {
+    const title = isViewId(id) ? "3D" : NARROW_TABS[id];
+    if (title) a.addPanel({ id, component: isViewId(id) ? "view" : id, title, position: { referenceGroup: a.activeGroup ?? a.groups[0]! } });
+    return;
+  }
   if (id === "chat") a.addPanel({ id: "chat", component: "chat", title: "Chat", position: { direction: "right" } });
   // Beside the 3D view, or on its own when the view is closed (Items closes it now, Niulang D0215).
   if (id === "whiteboard") a.addPanel({ id: "whiteboard", component: "whiteboard", title: "Whiteboard", ...(viewRef(a) ? { position: { referencePanel: viewRef(a)! } } : {}) });
@@ -631,6 +643,23 @@ function toggleWindow(a: DockviewApi | undefined, asked: string) {
   const p = a.getPanel(id);
   if (p && p.api.isActive) return p.api.close();
   addWindow(a, id);
+}
+
+/** Said once in a browser, on a phone: what Niulang is good for there. OK takes it away, and it doesn't come back. */
+function PhoneNote() {
+  const [shown, setShown] = useState(() => {
+    try {
+      return narrowWindow() && localStorage.getItem("niulang.phoneNote") === null;
+    } catch {
+      return false; // nothing is remembered here: it would come back every time
+    }
+  });
+  if (!shown) return null;
+  const close = () => {
+    setShown(false);
+    try { localStorage.setItem("niulang.phoneNote", "seen"); } catch { /* it was shown */ }
+  };
+  return <div className="file-note" role="note" data-testid="phone-note">On a phone, Niulang is mainly for looking: turn the picture, play a run, read. To build, use a larger screen. <button type="button" className="mini" onClick={close}>OK</button></div>;
 }
 
 /** The add-ons on in the session (features.list), live. */

@@ -3,7 +3,7 @@
  * Here a step is judged by the program and the live run, goes on by itself when it is done, and opens the window it is about.
  */
 import { useEffect, useMemo, useRef, useState } from "react";
-import { type CodeProgram, type Guide, GUIDE_ID, guideDone, GUIDES, type GuideStep, guideWalkthrough, type Project, type SessionClient, type Walkthrough } from "@zhinu/core";
+import { type CodeProgram, type Guide, GUIDE_ID, type GuidePlace, guideDone, GUIDES, type GuideStep, guideWalkthrough, type Project, type SessionClient, type Walkthrough } from "@zhinu/core";
 import { boardViewer } from "./board/api.ts";
 import { openCode } from "./code/open.ts";
 import { useLive } from "./code/use-live.ts";
@@ -22,16 +22,18 @@ export interface CellGuide { guide: Guide; walkthrough: Walkthrough; shipped: st
 
 /** The guide of the open cell, when it came from an example that has one. */
 export function useCellGuide(client: SessionClient | undefined, cell: string | undefined, project: Project | undefined): CellGuide | undefined {
-  const [of, setOf] = useState<{ cell: string; guide: Guide; shipped: string | undefined }>();
+  const [of, setOf] = useState<{ cell: string; guide: Guide; shipped: string | undefined; at: GuidePlace }>();
   const { setPlaying } = useZhinu();
   const ready = !!project;
   useEffect(() => {
     if (!client || !cell || !ready) return;
     let on = true;
-    void client.call("examples.of", {}).then((r) => {
+    void client.call("examples.of", {}).then(async (r) => {
       const guide = GUIDES[r.example ?? ""];
+      const me = client.hello.access;
+      const at = { own: !me?.signIn && (me?.level ?? "owner") === "owner", noBuild: guide && (await client.call("code.list", {}).catch(() => undefined))?.noBuild };
       if (!on) return;
-      setOf(guide && { cell, guide, shipped: r.shipped });
+      setOf(guide && { cell, guide, shipped: r.shipped, at });
       if (starting !== cell) return;
       starting = undefined;
       if (guide) setPlaying({ id: GUIDE_ID, step: 0 });
@@ -39,7 +41,7 @@ export function useCellGuide(client: SessionClient | undefined, cell: string | u
     return () => void (on = false);
   }, [client, cell, ready]);
   return useMemo(() => {
-    const walkthrough = of && of.cell === cell && project && guideWalkthrough(of.guide, project);
+    const walkthrough = of && of.cell === cell && project && guideWalkthrough(of.guide, project, of.at);
     return walkthrough ? { guide: of.guide, walkthrough, shipped: of.shipped } : undefined;
   }, [of, cell, project?.sheets]);
 }

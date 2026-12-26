@@ -12,7 +12,7 @@ import { importKicadSchematic } from "@zhinu/kicad-io";
 import { afterAll, describe, expect, it } from "vitest";
 import { asmRefusal, type BuildOptions, buildProgram, findToolchain, readProblems, sketchToCpp, textRefusal, type Toolchain } from "./build.ts";
 import { readElf } from "./elf.ts";
-import { CodeHost, fits } from "./handlers.ts";
+import { CodeHost, visitorSays, fits } from "./handlers.ts";
 import { LiveWorker } from "./live-host.ts";
 import { pinsInSource } from "./pins.ts";
 import { readPlain, writeFileWhole } from "./programs.ts";
@@ -191,6 +191,34 @@ describe("where people sign in", () => {
     }
     if (can && fenced()) expect((await build({ "t.ino": ok })).build.tool).not.toMatch(/fence/);
   }, 60_000);
+});
+
+describe("no Arduino tools", () => {
+  it("a visitor reads what is true for them, never the owner's advice", () => {
+    const at = { server: true, fence: true, tools: true, pico: false };
+    expect(visitorSays(at, undefined)).toBe("Only the owner of this server can build programs. Ask them to open this cell and press Build");
+    expect(visitorSays(at, { servo: true })).toMatch(/press Build\. The example Knob dimmer comes built/);
+    expect(visitorSays({ ...at, tools: false }, { servo: true })).toMatch(/has no Arduino tools.*Its owner can add them; this program also needs Arduino's Servo library\. The example Knob dimmer/);
+    expect(visitorSays({ ...at, fence: false }, undefined)).toMatch(/can't be built on this server as it is set up/);
+    for (const server of [true, false]) for (const fence of [true, false]) for (const tools of [true, false]) for (const pico of [true, false]) expect(visitorSays({ server, fence, tools, pico }, { servo: true })).not.toMatch(/bubblewrap|IDE|computer/);
+  });
+  it("someone on a server isn't told to install the Arduino IDE on their computer; at one's own computer they are", async () => {
+    const none = mkdtempSync(join(home, "no-tools-")), was = process.env["ARDUINO_PACKAGES"];
+    process.env["ARDUINO_PACKAGES"] = none;
+    const said = async (signIn: boolean, chip: "uno" | "pico") =>
+      (await (new CodeHost({ signIn: () => signIn } as never) as unknown as { toolchain(t: string): Promise<unknown> }).toolchain(chip)) as string;
+    try {
+      for (const chip of ["uno", "pico"] as const) {
+        expect(await said(false, chip)).toMatch(/isn't on this computer.*Arduino IDE/);
+        const server = await said(true, chip);
+        expect(server).not.toMatch(/this computer|IDE/);
+        expect(server).toMatch(fenced() ? /docs\/server\.md/ : /bubblewrap/); // the owner's: how to add them
+      }
+    } finally {
+      if (was === undefined) delete process.env["ARDUINO_PACKAGES"];
+      else process.env["ARDUINO_PACKAGES"] = was;
+    }
+  });
 });
 
 describe("reading what a cell brings", () => {

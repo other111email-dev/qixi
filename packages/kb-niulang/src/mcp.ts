@@ -27,6 +27,9 @@ import { z } from "zod";
 import { makeHandlers } from "./handlers.ts";
 import { openNiulangKb } from "./kb.ts";
 import { NIULANG_INSTRUCTIONS, NIULANG_TOOLS } from "./tools.ts";
+import { keepWasmCode } from "../../../apps/qixi/src/keep-wasm-code.ts";
+
+keepWasmCode(); // before any thread starts
 
 const { values } = parseArgs({
   options: {

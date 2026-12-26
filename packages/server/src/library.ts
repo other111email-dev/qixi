@@ -9,6 +9,7 @@ import { hasPartQuery, kicadLibrariesHowTo, kindOf, type LibSymbol, partQuerySco
 import { parseSymbolLibrary } from "@zhinu/kicad-io";
 import { holdsLibraries, kicadLibraryFolder } from "./kicad-libraries.ts";
 import { KICAD_STOCK_SYMBOL_LIBRARIES } from "./kicad-library-names.ts";
+import { inTurns, straight } from "./in-turns.ts";
 
 export interface LibraryHit {
   libId: string;
@@ -39,6 +40,9 @@ const MEND = "Run Qixi Setup again to put it back (in a source checkout: node sc
 export class SymbolLibraries {
   private dir: string;
   private index?: LibraryHit[];
+  private building?: Promise<void>;
+  /** The read under way: one, whoever goes on with it. */
+  private reading?: Generator<void, LibraryHit[]>;
   private parsed = new Map<string, { symbol: LibSymbol; kicad: string }>();
 
   constructor(dir = defaultSymbolDir()) {
@@ -60,14 +64,34 @@ export class SymbolLibraries {
     return this.dir;
   }
 
+  /**
+   * The search index is there: true, or a promise while it is made a little at a time. KiCad's 22,583 symbols take 2 to
+   * 4 s to read, so a call that a page waits for asks this first; `all` and `search` alone read them at once.
+   */
+  ready(): true | Promise<void> {
+    if (this.index) return true;
+    return (this.building ??= inTurns(this.toIndex()).finally(() => (this.building = undefined)));
+  }
+
   /** Every top-level symbol (the search index, built once). */
   all(): readonly LibraryHit[] {
-    this.index ??= this.build();
-    return this.index;
+    if (!this.index) straight(this.toIndex());
+    return this.index!;
+  }
+
+  /** Goes on with the read under way to its end; a caller that can't wait finishes what `ready` began, and `ready` then finds it done. */
+  private *toIndex(): Generator<void, void> {
+    while (!this.index) {
+      const r = (this.reading ??= this.build()).next();
+      if (r.done) {
+        this.index = r.value;
+        this.reading = undefined;
+      } else yield;
+    }
   }
 
   /** Top-level symbols of every library: `(symbol "Name"` one level in, with its Description/ki_keywords. */
-  private build(): LibraryHit[] {
+  private *build(): Generator<void, LibraryHit[]> {
     const out: LibraryHit[] = [];
     if (!this.available) return out;
     for (const file of readdirSync(this.dir).filter((f) => f.endsWith(".kicad_sym")).sort()) {
@@ -78,6 +102,7 @@ export class SymbolLibraries {
       } catch {
         continue; // one library that can't be read doesn't stop the search; picking from it says so (blocks)
       }
+      yield;
       const starts = [...text.matchAll(/^\t\(symbol "((?:[^"\\]|\\.)*)"/gm)];
       const here: (LibraryHit & { extends?: string })[] = [];
       for (const [i, m] of starts.entries()) {
@@ -86,6 +111,7 @@ export class SymbolLibraries {
         const pins = new Set([...block.matchAll(/\(number "((?:[^"\\]|\\.)*)"/g)].map((n) => n[1])).size;
         const ext = block.match(/^\t\t\(extends "((?:[^"\\]|\\.)*)"\)/m)?.[1];
         here.push({ libId: `${lib}:${m[1]}`, description: prop("Description"), keywords: prop("ki_keywords"), reference: prop("Reference"), pins, ...(ext ? { extends: ext } : {}) });
+        yield;
       }
       // A derived symbol has its parent's pins.
       const byName = new Map(here.map((h) => [h.libId.slice(lib.length + 1), h]));
@@ -105,11 +131,11 @@ export class SymbolLibraries {
    * (name before description); not every word has to match. See core part-query.ts.
    */
   search(query: string, limit = 50): LibraryHit[] {
-    this.index ??= this.build();
+    const index = this.all();
     const q = partQueryWords(query);
     if (!hasPartQuery(q)) return [];
     const scored: [number, LibraryHit][] = [];
-    for (const h of this.index) {
+    for (const h of index) {
       const kind = kindOf({ libId: h.libId, ...(h.reference ? { reference: h.reference } : {}) });
       const score = partQueryScore(q, { kind, name: h.libId, text: `${h.description} ${h.keywords}` });
       if (score) scored.push([score - (h.libId.split(":")[1] ?? h.libId).length * 0.01, h]);

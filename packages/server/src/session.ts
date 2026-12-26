@@ -3864,9 +3864,11 @@ export class Session {
       return null;
     },
     // KiCad's libraries, and the open design's project library of symbols kept from datasheets (D0135).
-    "library.search": ({ query, limit }) => {
+    "library.search": async ({ query, limit }) => {
       const words = query.toLowerCase().split(/\s+/).filter(Boolean);
+      // The open cell's, before the wait: another may be open after it.
       const mine = this.projectLib().hits.filter((h) => words.length && words.every((w) => `${h.libId} ${h.description} ${h.keywords}`.toLowerCase().includes(w)));
+      if (this.libraries.available) await this.libraries.ready();
       return { available: this.libraries.available || mine.length > 0, hits: [...mine, ...this.libraries.search(query, Math.min(limit ?? 50, 200))].slice(0, Math.min(limit ?? 50, 200)) };
     },
     "library.get": ({ libId }) => (libId.startsWith(`${DATASHEET_LIB}:`) ? this.projectLib().get(libId.slice(DATASHEET_LIB.length + 1)) : undefined) ?? this.libraries.get(libId),
@@ -3885,7 +3887,11 @@ export class Session {
         }
       },
       changed: (library) => this.broadcast("libraries", { library }),
-      kicadInstalled: () => (this.libraries.available ? { path: this.libraries.path, shipped: this.libraries.shipped, hits: this.libraries.all() } : undefined),
+      kicadInstalled: () => {
+        const l = this.libraries;
+        return l.available ? { path: l.path, shipped: l.shipped, get hits() { return l.all(); } } : undefined;
+      },
+      kicadReady: () => (this.libraries.available ? this.libraries.ready() : true),
       kicadEntry: (libId) => {
         try {
           return this.libraries.get(libId);
@@ -3914,13 +3920,13 @@ export class Session {
       const opts = { ...(pinCount !== undefined ? { pinCount } : {}), ...(filters ? { filters } : {}), ...(library ? { library } : {}) };
       const n = Math.min(limit ?? 100, shapes ? 100 : 500);
       if (!this.footprints.available) return { available: false, hits: [], total: 0 };
-      const hits = await this.footprints.search(query, { ...opts, limit: n });
+      const { hits, total } = await this.footprints.find(query, { ...opts, limit: n });
       // Shape summaries (D0307): each hit's footprint read once (the agent asks for a few at a time).
       const shaped = shapes ? hits.map((h) => {
         const fp = this.footprints.get(h.libId);
         return fp ? { ...h, shape: shapeSummary(footprintShape(fp, h.libId)) } : h;
       }) : hits;
-      return { available: true, hits: shaped, total: await this.footprints.count(query, opts) };
+      return { available: true, hits: shaped, total };
     },
     "footprint.libraries": () => ({ available: this.footprints.available, libraries: this.footprints.available ? this.footprints.libraries() : [] }),
     "footprint.get": ({ libId, ref }) => {

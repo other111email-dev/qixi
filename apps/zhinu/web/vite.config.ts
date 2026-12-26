@@ -4,6 +4,9 @@ import { VitePWA } from "vite-plugin-pwa";
 import { devDesigns } from "./dev-designs.ts";
 import { pdfjsAssets } from "./pdfjs-assets.ts";
 import { bundleReport } from "../../../scripts/bundle-report.ts";
+import { keepWasmCode } from "../../qixi/src/keep-wasm-code.ts";
+
+keepWasmCode(); // before any thread starts
 
 export default defineConfig({
   plugins: [
