@@ -8,8 +8,8 @@ const list = [
 ];
 
 describe("examples in the cell search", () => {
-  it("an assembly is offered too, marked as opening in Niulang", () => {
-    expect(exampleRows(list, () => {}).map((x) => [x.label, x.note])).toEqual([["Knob dimmer", undefined], ["Box with two pins", "opens in Niulang"]]);
+  it("an assembly is offered too, marked as opening in 3D", () => {
+    expect(exampleRows(list, () => {}).map((x) => [x.label, x.note])).toEqual([["Knob dimmer", undefined], ["Box with two pins", "opens in 3D"]]);
   });
   it("once added, a cell of Zhinü's is listed as a cell; an assembly stays here", () => {
     expect(exampleRows(list.map((x) => ({ ...x, cell: x.id })), () => {}).map((x) => x.label)).toEqual(["Box with two pins"]);

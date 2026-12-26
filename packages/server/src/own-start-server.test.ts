@@ -51,8 +51,8 @@ it("an agent with no window works in its own person's last cell or in none, neve
   const first = await bridge("cc1"), owner = first.hello.access!.person;
   expect([first.hello.designId, first.hello.recentDesignId]).toEqual([undefined, undefined]);
   expect(await first.call("state.get", {})).toBeNull();
-  expect(await first.call("examples.add", { id: "blink" })).toEqual({ designId: "my/blink-2", made: true });
-  expect((await mei.call("state.get", {}))!.designId).toBe("my/blink");
+  expect(await first.call("examples.add", { id: "blink" })).toEqual({ designId: "blink-2", made: true });
+  expect((await mei.call("state.get", {}))!.designId).toBe("blink");
 
   // The owner worked in their copy, closed the window, and Mei opened hers since: the owner's is put away, and opened again for the agent.
   const own = await page(owner, "owner");
@@ -62,8 +62,8 @@ it("an agent with no window works in its own person's last cell or in none, neve
   await mei.call("cell.open", { id: "fixture/rc_filter" });
   await mei.call("cell.open", { id: "my/blink" });
   const second = await bridge("cc2");
-  expect(second.hello.designId).toBe("my/blink-2");
-  expect((await second.call("state.get", {}))!.designId).toBe("my/blink-2");
+  expect(second.hello.designId).toBe("blink-2");
+  expect((await second.call("state.get", {}))!.designId).toBe("blink-2");
   // It still follows a window the owner opens later.
   const later = await page(owner, "owner");
   await later.call("cell.open", { id: "fixture/rc_filter" });
@@ -75,7 +75,7 @@ it("an agent with no window works in its own person's last cell or in none, neve
 
   // Moved into another project: found by its id. Deleted: none, and not Mei's.
   const third = await bridge("cc3");
-  expect(third.hello.designId).toBe("my/blink-2");
+  expect(third.hello.designId).toBe("blink-2");
   await left(third);
   await mei.call("cell.open", { id: "fixture/rc_filter" });
   rmSync(join(KB, "projects/elsewhere/blink-2"), { recursive: true });
@@ -136,17 +136,17 @@ it("a viewer starts on nobody's cell and can look at everybody's; a removed pers
   await zoe.call("examples.add", { id: "oled" });
   const vi = await page("Vi", "viewer");
   expect(vi.hello.designId ?? vi.hello.recentDesignId).toBeUndefined();
-  expect((await vi.call("cells.list", {})).find((c) => c.id === "my/oled")!.by).toBe("Zoe");
+  expect((await vi.call("cells.list", {})).find((c) => c.id === "oled")!.by).toBe("Zoe");
   await vi.call("cell.open", { id: "my/oled" });
-  expect((await vi.call("state.get", {}))!.designId).toBe("my/oled");
+  expect((await vi.call("state.get", {}))!.designId).toBe("oled");
   // Signed out everywhere, she is still one of the people here; removed, as an owner does it, she isn't.
   for (const d of store.list().devices.filter((x) => x.person === "Zoe")) store.removeDevice(d.id);
-  expect((await vi.call("cells.list", {})).find((c) => c.id === "my/oled")!.by).toBe("Zoe");
+  expect((await vi.call("cells.list", {})).find((c) => c.id === "oled")!.by).toBe("Zoe");
   expect(store.removePerson("Zoe")).toBe(true);
-  expect((await vi.call("cells.list", {})).find((c) => c.id === "my/oled")!.by).toBeUndefined();
+  expect((await vi.call("cells.list", {})).find((c) => c.id === "oled")!.by).toBeUndefined();
   const ann = await page("Ann");
   expect((await row(ann, "oled")).cell).toBeUndefined();
-  expect(await ann.call("examples.add", { id: "oled" })).toEqual({ designId: "my/oled-2", made: true });
+  expect(await ann.call("examples.add", { id: "oled" })).toEqual({ designId: "oled-2", made: true });
   // Changing a cell that was still only KiCad's files keeps it in a project of the person's own.
   await ann.call("cell.open", { id: "fixture/reused_sheet" });
   await ann.call("dispatch", { commands: { type: "page.add", args: { cell: (await ann.call("state.get", {}))!.project.rootFile } } } as never);
@@ -159,17 +159,17 @@ it("on one's own computer, without sign-in, all is as before", { timeout: 60_000
     const ben = await connect(mine, {}, human("Ben"));
     await ben.call("cell.open", { id: "my/blink" });
     // Another window is offered the cell opened last, whoever it says it is; an agent works there; what is there is there.
-    expect((await connect(mine, {}, human("Someone"))).hello.recentDesignId).toBe("my/blink");
+    expect((await connect(mine, {}, human("Someone"))).hello.recentDesignId).toBe("blink");
     const cc = await connect(mine, {}, agent("cc-own"));
-    expect(cc.hello.designId).toBe("my/blink");
-    expect(await cc.call("examples.add", { id: "blink" })).toEqual({ designId: "my/blink", made: false });
-    expect((await row(ben)).cell).toBe("my/blink");
+    expect(cc.hello.designId).toBe("blink");
+    expect(await cc.call("examples.add", { id: "blink" })).toEqual({ designId: "blink", made: false });
+    expect((await row(ben)).cell).toBe("blink");
     expect((await ben.call("cells.list", {})).some((c) => c.by)).toBe(false);
     const projects = await ben.call("projects.list", {});
     expect(projects.some((p) => p.by || p.others)).toBe(false);
     expect(projectForNew("my/blink", projects)).toBe("blink");
     await left(ben);
-    expect((await cc.call("state.get", {}))!.designId).toBe("my/blink");
+    expect((await cc.call("state.get", {}))!.designId).toBe("blink");
   } finally {
     mine.close();
   }

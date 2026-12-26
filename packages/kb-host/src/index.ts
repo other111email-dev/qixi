@@ -565,3 +565,4 @@ export { migrateKbV21, testbenchesStep, testbenchesReadmeStep, slotOfBench, V21_
 export { expandHome, isInside, toKey, relKey, leavesBase, type PathModule } from "./os-path.ts";
 export { orphanMeshes, orphanMeshFindings, removeOrphanMeshes, type OrphanMeshFinding } from "./mesh-files.ts";
 export { kicadStub, viewFolders, withBreadboard } from "./breadboard-view.ts";
+export { CELL_PARAMS, cellIdAt, cellIdNow, cellNames, cellNamesNow, cellOfOldLink, cellIdOfEntry, isOldCellName, resolveCell } from "./cell-ids.ts";

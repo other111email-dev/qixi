@@ -9,7 +9,7 @@ import { TOOLS, type ToolContext } from "../../packages/agent/src/tools.ts";
 
 const RPC = `ws://localhost:${process.env["ZHINU_E2E_PORT"] ?? 5190}/rpc`;
 const ben: Actor = { kind: "human", id: "Ben" };
-const CELL = "my/blink", P = "blink", INO = "blink.ino";
+const CELL = "blink", P = "blink", INO = "blink.ino";
 
 /** Pictures to look at: ZHINU_SHOTS=<folder>. */
 const shot = async (page: Page, name: string) => void (process.env["ZHINU_SHOTS"] && (await page.screenshot({ path: `${process.env["ZHINU_SHOTS"]}/${name}.png` })));

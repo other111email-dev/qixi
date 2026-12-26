@@ -169,7 +169,7 @@ describe("files.delete (D0327)", () => {
     const ask = await c.call("files.delete", { paths: ["projects/rc_filter/rc_filter"] });
     expect(ask.status).toBe("confirm");
     expect(ask.report.units).toEqual(["RC-1"]);
-    expect(ask.report.open).toEqual(["fixture/rc_filter"]);
+    expect(ask.report.open).toEqual(["rc_filter"]);
     expect(ask.report.text).toMatch(/Units built from it: RC-1/);
     const gone: string[][] = [];
     c.on("deleted", (e) => gone.push(e.designs));
@@ -177,7 +177,7 @@ describe("files.delete (D0327)", () => {
     expect(done.status).toBe("trashed");
     expect(existsSync(join(WS, "projects/rc_filter/rc_filter"))).toBe(false);
     await new Promise((r) => setTimeout(r, 300));
-    expect(gone.flat()).toContain("fixture/rc_filter");
+    expect(gone.flat()).toContain("rc_filter");
     // Nothing writes it back (autosave of the closed design).
     await new Promise((r) => setTimeout(r, 1500));
     expect(existsSync(join(WS, "projects/rc_filter/rc_filter/views/schematic/schematic.jsonl"))).toBe(false);
@@ -225,7 +225,7 @@ describe("layout.remove (D0327)", () => {
     await c.call("layout.redo", {});
     expect((await c.call("layout.get", {})).layout).toBeNull();
     expect(existsSync(join(WS, folder))).toBe(false);
-    const entry = (await c.call("files.trash", {})).entries.find((e) => e.board === "fixture/rc_filter" && e.paths.includes(folder) && !e.restored)!;
+    const entry = (await c.call("files.trash", {})).entries.find((e) => e.board === "rc_filter" && e.paths.includes(folder) && !e.restored)!;
     await c.call("files.restore", { id: entry.id });
     expect((await c.call("layout.get", {})).layout).not.toBeNull();
 

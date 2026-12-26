@@ -77,6 +77,7 @@ const SAME: Record<string, string[]> = {
   sim: ["simulate"], simulation: ["simulate"], spice: ["simulate"], waveform: ["plot", "simulate"], graph: ["plot"], chart: ["plot"],
   bill: ["bom"], gerber: ["fab"], manufacture: ["fab"], buy: ["distributor"], buying: ["distributor"], price: ["distributor"], stock: ["distributor"],
   cheap: ["distributor"], cheaper: ["distributor"], cheapest: ["distributor"], cost: ["distributor"], supplier: ["distributor"], digikey: ["distributor"], mouser: ["distributor"],
+  draw: ["sketch"], circle: ["sketch", "ink"], circled: ["ink"], drew: ["ink"], doodle: ["sketch"], point: ["sketch"], big: ["whiteboard"], bigger: ["whiteboard"], enlarge: ["whiteboard"],
   erase: ["delete"], remove: ["delete", "remove"], undo: ["undo"], revert: ["undo"],
   cad: ["niulang"], mechanical: ["niulang"], solid: ["niulang"], extrude: ["pad", "feature"], hole: ["feature"], chamfer: ["feature"], fillet: ["feature"],
   stl: ["niulang", "export"], photo: ["image", "photo"], picture: ["image"], oscilloscope: ["scope"], multimeter: ["lab"], strong: ["strength"], stress: ["strength"], heavy: ["mass"], weigh: ["mass"], weight: ["mass"], reason: ["why"],

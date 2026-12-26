@@ -103,8 +103,8 @@ export function AddCell() {
       close();
       // Onto the Workspace only (batch 30 e6, D0500; Ben, 2026-12-08: "can you decouple what is open in schematic/layout
       // windows with whatever new cell i add to workspace?"): no window changes its cell; a click on its row opens it.
-      const mine = z.prefs.workspace?.zhinu ?? [];
-      if (!mine.includes(r.designId)) z.setPrefs({ workspace: { zhinu: [...mine, r.designId] } });
+      const mine = z.prefs.workspace?.cells ?? [];
+      if (!mine.includes(r.designId)) z.setPrefs({ workspace: { cells: [...mine, r.designId] } });
       // An IC cell: its layout starts blank on the knowledge base's IC technology (the layout add-on). That needs the
       // cell open on the page's connection, which follows the window in front, so this one kind still opens (D0500, For Ben).
       // Asked from a window's own cell pill: it opens in that window (D0488), as before.
@@ -186,7 +186,7 @@ export function AddCell() {
         {way === "example" && picked && (
           <>
             <FormField label="Example"><ChipChoice<string> label="Example" value={picked.id} onChange={setExample} options={(examples.list ?? []).map((x) => ({ id: x.id, label: x.title, title: x.text }))} /></FormField>
-            <p className="muted">{picked.text}{picked.kind === "assembly" ? " Opens in Niulang." : ""}</p>
+            <p className="muted">{picked.text}{picked.kind === "assembly" ? " Opens in 3D." : ""}</p>
           </>
         )}
         {way === "import" && (

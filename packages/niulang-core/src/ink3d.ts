@@ -295,7 +295,7 @@ function boxOf(bodies: readonly InkBody[]): [Vec3, Vec3] {
   return [lo, hi];
 }
 /** What is seen inside a loop: a grid of this many points each way over its box. */
-const LOOP_GRID = 7;
+const LOOP_GRID = 10;
 function seenInside(loop: Px[], cam: DrawCamera, size: readonly [number, number], bodies: readonly InkBody[]): InkHit[] {
   const xs = loop.map((p) => p.x), ys = loop.map((p) => p.y);
   const x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys);

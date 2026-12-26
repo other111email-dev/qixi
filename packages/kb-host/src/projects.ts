@@ -140,7 +140,7 @@ export function libraryFolderTaken(kb: string, name: string): boolean {
 /**
  * Where a new designed cell goes in a library (Zhinü D0514; batch 33 m1 For Ben 2: "cell.create in a library"):
  * `libraries/<library>/<folder>`, its schematic view's folder made so findItemDir finds it. The library must exist
- * (its README); the folder must be free in every library and project (folder names are a cell's `my/<folder>` id).
+ * (its README); the folder must be free in every library and project (folder names were a cell's `my/<folder>` id before Qixi Q0084, and old links still use it).
  */
 export function newLibraryItemPath(kb: string, library: string, folder: string): string {
   if (!isSafeFolderName(library)) throw new Error(`"${library}" can't be a library folder name`);

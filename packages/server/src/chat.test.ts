@@ -144,7 +144,7 @@ describe("built-in chat", () => {
     script = [{ content: "As I said, 100 nF." }];
     const before = requests.length;
     await ask(c2, "And C1 again?");
-    const first = requests[before]!.messages.find((m) => m.role === "user")!.content!;
+    const first = String(requests[before]!.messages.find((m) => m.role === "user")!.content);
     for (const once of ["[From Qixi, not written", "[Where the person is now: ", "[Earlier conversation about this cell", "C1 is 100 nF.", "And C1 again?"]) expect(first.split(once), once).toHaveLength(2);
     expect(first.endsWith("And C1 again?")).toBe(true);
     // "New chat" starts fresh: no recap.

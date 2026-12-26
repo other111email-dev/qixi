@@ -14,7 +14,7 @@
  */
 import { ViewBarChips } from "./view-bar.tsx";
 import { PROBE_BLACK } from "@zhinu/render";
-import { LIB_PREFIX, libCellId, useLibraryCells } from "./library-cells.ts";
+import { useLibraryCells } from "./library-cells.ts";
 import { type Anchor, agoWords, type PageEntry, PageTree, pageSummary, pagesAtPath, resolveTarget } from "@zhinu/core";
 import { type CSSProperties, type KeyboardEvent as ReactKeyboardEvent, type ReactNode, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
@@ -187,7 +187,7 @@ interface SearchModelProps {
 function useCellSearch(p: SearchModelProps, q: string) {
   const z = useZhinu();
   const [at, setAt] = useState<number>();
-  const mine = z.prefs.workspace?.zhinu, me = z.src.client?.hello.access?.person;
+  const mine = z.prefs.workspace?.cells, me = z.src.client?.hello.access?.person;
   const used = useMemo(() => new Map((z.prefs.recent?.zhinu ?? []).map((r) => [r.id, Date.parse(r.at)])), [z.prefs.recent?.zhinu]);
   // The Workspace's cells (the person's, the ones on screen, the page's), and their pages: this window's from its own
   // design, the others' from the session (`cell.pages`, read once per page visit), so "pb1" finds a page of another cell.
@@ -198,12 +198,12 @@ function useCellSearch(p: SearchModelProps, q: string) {
     const client = z.src.client;
     if (!client || p.kind !== "schematic" || !p.active) return;
     let live = true;
-    // A library cell in the Workspace (`lib:<library>/<name>`, Q0029) has no pages: not asked (batch 35 r1, E #4).
-    void refreshPages(wsCells.filter((id) => id !== z.src.designId && !id.startsWith(LIB_PREFIX)), (id) => client.call("cell.pages", { id }).then((r) => r.pages)).then(() => live && setOtherPages(Object.fromEntries(pagesCache)));
+    // A cell with no schematic (a library part, Q0029; a mechanical one, Q0084) has no pages: not asked (batch 35 r1, E #4).
+    void refreshPages(wsCells.filter((id) => id !== z.src.designId && z.src.designs.some((d) => d.id === id)), (id) => client.call("cell.pages", { id }).then((r) => r.pages)).then(() => live && setOtherPages(Object.fromEntries(pagesCache)));
     return () => {
       live = false;
     };
-  }, [wsCells.join("|"), z.src.client, z.src.designId, p.kind, p.active]);
+  }, [wsCells.join("|"), z.src.client, z.src.designId, z.src.designs, p.kind, p.active]);
   const own = p.kind === "schematic" && z.project ? z.project : undefined;
   // The page's own cell: the first pages and each sub-cell once with its count (the deep-hierarchy guard, D0469).
   const ownSummary = useMemo(() => (own ? pageSummary(own, { limit: 200 }) : undefined), [own?.sheets]);
@@ -232,7 +232,8 @@ function useCellSearch(p: SearchModelProps, q: string) {
     }
     // Library cells (Q0029), in the Workspace's Find a cell… only: "library · <name>" on the right.
     if (p.libraries) for (const c of libCells) {
-      const id = libCellId(c);
+      const id = c.id;
+      if (designs.some((d) => d.id === id)) continue; // it has a schematic: listed above
       const usedAt = used.get(id);
       out.push({ key: `cell:${id}`, kind: "cell", cell: id, label: c.name, hint: `Library cell · ${c.library} / ${c.name}${c.description ? ` · ${c.description}` : ""}`, words: [c.library, ...(c.description ? [c.description] : [])], group: inWs.has(id) ? "workspace" : usedAt ? "recent" : "all", note: `library · ${c.library}`, ...(usedAt ? { at: usedAt } : {}) });
     }

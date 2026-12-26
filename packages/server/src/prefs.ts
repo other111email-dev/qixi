@@ -3,22 +3,103 @@
  * the person's chat agent can read and change them. Stored in
  * ~/.config/zhinu/prefs.json (or $ZHINU_CONFIG_DIR), keyed by the person's id.
  */
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
-import { ACTION_IDS, checkAppKeymaps, checkCompanion, checkRecent, checkWorkspaceCells, checkLibraryPrefs, checkDockLayouts, checkPlotMouse, checkPythonPrefs, mergePythonPrefs, agentEditsDefault, type EditAction, normalizeCombo, type Prefs, SymbolStyle } from "@zhinu/core";
+import { ACTION_IDS, checkAppKeymaps, checkCompanion, checkRecent, checkWorkspaceCells, checkLibraryPrefs, checkDockLayouts, checkPlotMouse, checkPythonPrefs, mergePythonPrefs, agentEditsDefault, type EditAction, normalizeCombo, type Prefs, SymbolStyle, migratePrefs, PREFS_SCHEMA_VERSION, prefsNow } from "@zhinu/core";
 
 export class PrefsStore {
   private file: string;
   private all: Record<string, Prefs>;
+  private names: () => (id: string) => string;
+  private backups: string;
+  /** The file on disk still has the old shape, and no copy of it could be made: nothing is written before one is. */
+  private unkept = false;
 
-  constructor(configDir = process.env.ZHINU_CONFIG_DIR ?? join(homedir(), ".config", "zhinu")) {
+  /** `names`: gives a function from any name of a cell to its id, for one read of the knowledge base (Qixi Q0084). None: names stay as written. */
+  constructor(configDir = process.env.ZHINU_CONFIG_DIR ?? join(homedir(), ".config", "zhinu"), names: () => (id: string) => string = () => (id) => id) {
+    this.names = names;
     this.file = join(configDir, "prefs.json");
     try {
       this.all = JSON.parse(readFileSync(this.file, "utf8")) as Record<string, Prefs>;
     } catch {
       this.all = {};
     }
+    this.backups = join(configDir, "backups");
+    this.migrate();
+  }
+
+  /**
+   * Settings from before Qixi Q0084 brought to today's (D0013): one Workspace list, cells by their id. The file as it
+   * was is copied to `backups/` first, and the new one put in its place in one step, so stopping anywhere leaves either
+   * the old or the new. A name of no cell here (another knowledge base's, a cell in the trash) stays as written.
+   */
+  private migrate(): void {
+    const now: Record<string, Prefs> = {};
+    let changed = false, idNow: ((id: string) => string) | undefined;
+    for (const [person, p] of Object.entries(this.all)) {
+      if (!p || typeof p !== "object") return; // not a settings file we know: left alone
+      try {
+        now[person] = migratePrefs(p, (id) => (idNow ??= this.names())(id));
+      } catch {
+        now[person] = p; // a file edited by hand into another shape: that person's stay as they are
+      }
+      changed ||= now[person] !== p;
+    }
+    if (!changed) return;
+    this.all = now;
+    this.unkept = true;
+    try {
+      this.write();
+    } catch (e) {
+      console.warn(`Qixi: settings are read in today's shape and left on disk as they were: ${(e as Error).message}`);
+    }
+  }
+
+  /** The file as it was, copied to `backups/` (once per state). Throws when it can't be: then nothing may be written over it. */
+  private keepOld(): void {
+    try {
+      mkdirSync(this.backups, { recursive: true });
+      const was = readFileSync(this.file);
+      for (let i = 1; ; i++) {
+        const to = join(this.backups, `prefs-before-v${PREFS_SCHEMA_VERSION}${i > 1 ? `-${i}` : ""}.json`);
+        if (existsSync(to) && !readFileSync(to).equals(was)) continue; // another state's: kept too
+        if (!existsSync(to)) {
+          copyFileSync(this.file, `${to}.tmp`);
+          renameSync(`${to}.tmp`, to);
+        }
+        break;
+      }
+    } catch (e) {
+      throw new Error(`The settings weren't saved: a copy of them as they were must go into ${this.backups} first, and it couldn't be made (${(e as Error).message})`);
+    }
+  }
+
+  /** The whole file, put in place in one step: a stop while writing never leaves half of it. */
+  private write(): void {
+    if (this.unkept) this.keepOld();
+    mkdirSync(join(this.file, ".."), { recursive: true });
+    const tmp = `${this.file}.${process.pid}.tmp`;
+    writeFileSync(tmp, `${JSON.stringify(this.all, null, 2)}\n`);
+    renameSync(tmp, this.file);
+    this.unkept = false;
+  }
+
+  /** Write `next`; when that fails, what is in memory is what was there before. */
+  private put(next: Record<string, Prefs>): void {
+    const was = this.all;
+    this.all = next;
+    try {
+      this.write();
+    } catch (e) {
+      this.all = was;
+      throw e;
+    }
+  }
+
+  /** As `get`, with every cell in them under today's id: what a window or an agent is given. */
+  cells(person: string): Prefs {
+    return prefsNow(this.get(person), this.names());
   }
 
   /** What the person chose. `agentEdits` is filled with the server's default when they haven't (D0380). */
@@ -39,17 +120,26 @@ export class PrefsStore {
 
   /** Somebody was removed: their last cells go, so the next one of that name doesn't start on them. Other settings stay. */
   forget(who: (person: string) => boolean): void {
+    const next = { ...this.all };
     let changed = false;
     for (const [person, p] of Object.entries(this.all)) {
       if (!who(person) || (!p.recent && !p.workspace)) continue;
       const { recent: _r, workspace: _w, ...rest } = p;
-      this.all[person] = rest;
+      next[person] = rest;
       changed = true;
     }
-    if (changed) writeFileSync(this.file, `${JSON.stringify(this.all, null, 2)}\n`);
+    if (changed) this.put(next);
   }
 
-  set(person: string, patch: Prefs): Prefs {
+  set(person: string, given: Prefs): Prefs {
+    const touches = given.workspace ?? given.recent ?? given.dockLayouts, idNow = touches ? this.names() : (id: string) => id;
+    // As sent when it isn't the shape we know: the checks below say what is wrong with it.
+    let patch = given;
+    try {
+      if (touches) patch = prefsNow(given, idNow);
+    } catch {
+      /* said by the checks */
+    }
     const clean: Prefs = {};
     if (patch.keymap) {
       clean.keymap = {};
@@ -134,7 +224,7 @@ export class PrefsStore {
       if (!r.success) throw new Error('symbolStyle is { symbols?: "ansi" | "iec", rails?: "arrow" | "bar", parts?: { <kind>: "ansi" | "iec" } }');
       clean.symbolStyle = r.data;
     }
-    const cur = this.stored(person);
+    const cur = touches ? prefsNow(this.stored(person), idNow) : this.stored(person);
     // Other apps' keys (Niulang's; batch 11 item 9, D0256): checked, per app over what the person has.
     if (patch.keymaps !== undefined) clean.keymaps = checkAppKeymaps(patch.keymaps, cur.keymaps);
     // The companion (D0131): a patch over what the person has, checked whole.
@@ -151,11 +241,9 @@ export class PrefsStore {
     if (patch.library !== undefined) clean.library = checkLibraryPrefs(patch.library, cur.library);
     // The dock layout per app and cell (batch 36 q2, D0520): a patch per cell over what the person has.
     if (patch.dockLayouts !== undefined) clean.dockLayouts = checkDockLayouts(patch.dockLayouts, cur.dockLayouts);
-    const next: Prefs = { ...cur, ...clean, ...(clean.keymap ? { keymap: clean.keymap } : {}), ...(clean.agentInk ? { agentInk: { ...cur.agentInk, ...clean.agentInk } } : {}), ...(clean.partViews ? { partViews: { ...cur.partViews, ...clean.partViews } } : {}), ...(clean.gridBackground ? { gridBackground: { ...cur.gridBackground, ...clean.gridBackground } } : {}), ...(clean.python ? { python: mergePythonPrefs(cur.python, clean.python) } : {}) };
-    this.all[person] = next;
-    mkdirSync(join(this.file, ".."), { recursive: true });
-    writeFileSync(this.file, `${JSON.stringify(this.all, null, 2)}\n`);
+    const next: Prefs = { ...cur, ...clean, schemaVersion: PREFS_SCHEMA_VERSION, ...(clean.keymap ? { keymap: clean.keymap } : {}), ...(clean.agentInk ? { agentInk: { ...cur.agentInk, ...clean.agentInk } } : {}), ...(clean.partViews ? { partViews: { ...cur.partViews, ...clean.partViews } } : {}), ...(clean.gridBackground ? { gridBackground: { ...cur.gridBackground, ...clean.gridBackground } } : {}), ...(clean.python ? { python: mergePythonPrefs(cur.python, clean.python) } : {}) };
+    this.put({ ...this.all, [person]: next });
     // As get() says it (the default mode filled in): the answer goes to the person's windows as their prefs.
-    return this.get(person);
+    return this.cells(person);
   }
 }

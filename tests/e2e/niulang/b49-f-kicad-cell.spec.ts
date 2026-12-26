@@ -61,7 +61,7 @@ test("opened from a KiCad file and never changed: its assembly from Zhinü, open
   await expect(row).toBeVisible({ timeout: 20_000 });
   const c = await session("fixture/pico_button");
   await c.call("code.load", { program: "loaded", path: join(ROOT, "fixtures/firmware/pico/knob.uf2") });
-  const [n] = await Promise.all([context.waitForEvent("page"), page.getByRole("button", { name: "Open in Niulang" }).click()]);
+  const [n] = await Promise.all([context.waitForEvent("page"), page.getByRole("button", { name: "Open in 3D" }).click()]);
   await n.waitForFunction(() => "D1" in ((window as unknown as W).__niulangWired?.scene.lights() ?? {}), null, { timeout: 60_000 });
   // It is in the Workspace there, under its name.
   await showWorkspace(n);
@@ -139,7 +139,7 @@ test("an older copy of an example says so once, in both apps: the new one comes 
   await line.getByRole("button", { name: "Add the new one beside it" }).click();
   await expect(page).toHaveURL(/knob-dimmer-2/, { timeout: 30_000 });
   await expect(line).toHaveCount(0);
-  await expect.poll(async () => (await c.call("cells.list", {})).filter((x: { id: string }) => x.id.startsWith("my/knob-dimmer")).map((x: { id: string }) => x.id).sort()).toEqual(["my/knob-dimmer", "my/knob-dimmer-2"]);
+  await expect.poll(async () => (await c.call("cells.list", {})).filter((x: { id: string }) => x.id.startsWith("knob-dimmer")).map((x: { id: string }) => x.id).sort()).toEqual(["knob-dimmer", "knob-dimmer-2"]);
   await page.goto(`${URL_}/?design=${encodeURIComponent(old)}`);
   await expect(page.locator("canvas.viewer").first()).toHaveAttribute("data-view", /scale/, { timeout: 60_000 }); // the old one's sheet is there
   await page.waitForTimeout(1500);

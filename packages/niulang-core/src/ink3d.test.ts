@@ -279,12 +279,13 @@ describe("ink in 3D: a circle that starts beside the part (Q0088)", () => {
     const small = embedStroke("b2", drawn(px([0, 0, 5], far), 60), far, SIZE, [box]);
     expect(small.kind).toBe("surface");
     expect(small.words).toContain("round the whole body box");
-    // Seen from low down no face takes it without stretching: hung at the body's middle.
-    const low: DrawCamera = { position: [120, -120, 20], target: [0, 0, 5], up: [0, 0, 1], fov: 40 };
-    const lw = embedStroke("b3", drawn(px([0, 0, 5], low), 215), low, SIZE, [box]);
+    // Seen from a cube's edge no face has most of it: hung at the body's middle.
+    const low: DrawCamera = { position: [120, -120, 25], target: [0, 0, 15], up: [0, 0, 1], fov: 40 };
+    const cube = boxBody("cube", [-15, -15, 0], [15, 15, 30]);
+    const lw = embedStroke("b3", drawn(px([0, 0, 15], low), 150), low, SIZE, [cube]);
     expect(lw).toMatchObject({ kind: "hung" });
-    expect(lw.words).toMatch(/hung at the middle of it, facing .*, its middle at \(/);
-    expect(dist(lw.plane!.origin, low.position)).toBeLessThan(dist([0, 0, 5], low.position) + 0.1);
+    expect(lw.words).toMatch(/^a loop round the whole body cube, hung at the middle of it, facing .*, its middle at \(/);
+    for (const [a, v] of [0, 0, 15].entries()) expect(lw.points.reduce((t, p) => t + p[a]!, 0) / lw.points.length).toBeCloseTo(v, -1);
   });
   it("on a round side it hardly bends over, it stays on the part; in empty space it hangs; round a hole it is a ring", () => {
     // A Ø60 rod along Z.

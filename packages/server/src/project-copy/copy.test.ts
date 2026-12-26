@@ -417,10 +417,10 @@ describe("the review's findings", () => {
     const newer = await project("both1", { ...sim, "projects/both1/both1-cell/notes.md": "from the file" }), p = await hand(olga, newer);
     expect(p.items.find((i) => i.kind === "cell")).toMatchObject({ state: "different", choices: ["mine", "theirs", "both"], otherName: "both1-cell-2" });
     const r = await take(olga, p, { "cell:both1-cell": "both" });
-    expect(r.written).toMatchObject([{ path: "projects/both1/both1-cell-2", title: "both1-cell (from Ben)", design: "my/both1-cell-2" }]);
+    expect(r.written).toMatchObject([{ path: "projects/both1/both1-cell-2", title: "both1-cell (from Ben)", design: "both1-cell-2" }]);
     expect(existsSync(at(B, "projects/both1/both1-cell/notes.md"))).toBe(false);
     expect(text(B, "projects/both1/both1-cell-2/notes.md")).toBe("from the file");
-    expect((await olga.call("cells.list", {})).map((c) => c.id).filter((id) => /both1/.test(id)).sort()).toEqual(["my/both1-cell", "my/both1-cell-2"]);
+    expect((await olga.call("cells.list", {})).map((c) => c.id).filter((id) => /both1/.test(id)).sort()).toEqual(["both1-cell", "both1-cell-2"]);
     // Both open with it, and the one that was here is still edited.
     for (const id of ["my/both1-cell-2", "my/both1-cell"]) {
       await olga.call("cell.open", { id });

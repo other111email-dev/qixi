@@ -14,13 +14,13 @@ import { VIEW_IDS } from "./windows.ts";
 
 export interface ExampleRow { id: string; title: string; text: string; cell?: string; cells?: string[]; kind?: "assembly" }
 
-/** Copies an example into the knowledge base (or finds it there), puts it in the person's Workspace in Zhinü. `cell`: Zhinü's id, `item`: Niulang's. */
+/** Copies an example into the knowledge base (or finds it there), puts it in the person's Workspace. `item`: the same cell, when Niulang has it in its list. */
 export async function addExample(client: Pick<NiulangClient, "call">, id: string, another = false): Promise<{ cell: string; item?: string; made: boolean }> {
   const r = await client.call("examples.add", { id, ...(another ? { another } : {}) });
   if (r.item) return { cell: "", item: r.item, made: r.made };
-  // Read afresh: a list kept in Zhinü meanwhile isn't written over.
-  const kept = (await client.call("prefs.get", {})).workspace, mine = kept?.zhinu ?? [];
-  if (!mine.includes(r.designId)) await client.call("prefs.set", { prefs: { workspace: { zhinu: [...mine, r.designId] } } });
+  // Read afresh: what was kept meanwhile isn't written over.
+  const kept = (await client.call("prefs.get", {})).workspace, mine = kept?.cells ?? [];
+  if (!mine.includes(r.designId)) await client.call("prefs.set", { prefs: { workspace: { cells: [...mine, r.designId] } } });
   const item = niulangIdIn(await client.call("niulang.items.list", {}), (await client.call("cells.list", {})).find((d) => d.id === r.designId)?.folders ?? []);
   return { cell: r.designId, ...(item ? { item } : {}), made: r.made };
 }
@@ -49,8 +49,8 @@ export function useExamples(): { /** undefined: not read yet. */ list: ExampleRo
       await loadItems();
       if (!item) throw new Error("it was added, but isn't in the list of cells yet");
       // Niulang's Workspace keeps it too, as a cell picked in the list.
-      const mine = settings.current?.prefs.workspace?.niulang ?? [];
-      if (!mine.includes(item)) settings.current?.setPrefs({ workspace: { niulang: [...mine, item] } });
+      const mine = settings.current?.prefs.workspace?.cells ?? [];
+      if (!mine.includes(item)) settings.current?.setPrefs({ workspace: { cells: [...mine, item] } });
       if (list?.find((x) => x.id === id)?.kind === "assembly") open(item); else open(item, "breadboard");
       showPanel(VIEW_IDS[slot.index] ?? "view");
       return undefined;

@@ -16,7 +16,7 @@ const chooser = (page: Page, cell: string) => schematicOf(page, cell).locator(".
 test("a schematic just opened and maximised takes the keys, without a click in it", async ({ page }) => {
   const first = "fixture/rc_filter", second = "fixture/opamp_units";
   const c = await connectSession(`ws://localhost:${process.env["ZHINU_E2E_PORT"] ?? 5190}/rpc`, { kind: "human", id: "Ben" }, WebSocket as never);
-  await c.call("prefs.set", { prefs: { workspace: { zhinu: [first, second] } } });
+  await c.call("prefs.set", { prefs: { workspace: { cells: [first, second] } } });
   c.close();
   await page.goto(`/?design=${encodeURIComponent(first)}`);
   await expect(page.locator(".conn-live")).toBeVisible({ timeout: 30_000 });

@@ -217,6 +217,8 @@ export interface UniversalInkProps {
   item?: string | undefined;
   /** What the ink is kept with (a design id, a knowledge base): undo history and "shown to the chat" are per key. */
   historyKey: string;
+  /** Whether a change of `historyKey` is the same cell under a new id (Qixi Q0084): what is being typed and Undo go on. */
+  sameItem?: (was: string, now: string) => boolean;
   /** This person's id: "Show the chat" sends their own new ink. */
   me?: string | undefined;
   dark: boolean;
@@ -281,7 +283,7 @@ function popoutHost(w: Window): HTMLElement | undefined {
   return el;
 }
 
-function InkLayerIn({ store, across, item, historyKey: designId, me, dark, keys: keymap, drawKeys, keysOff, storageKey = "qixi.ink", redrawKey, chat, toast = () => undefined, whiteboards, agentTools, onStrokes, win }: UniversalInkProps) {
+function InkLayerIn({ store, across, item, historyKey: designId, sameItem, me, dark, keys: keymap, drawKeys, keysOff, storageKey = "qixi.ink", redrawKey, chat, toast = () => undefined, whiteboards, agentTools, onStrokes, win }: UniversalInkProps) {
   /** The OS window this layer covers, and whether it is a pop-out (one layer per OS window, batch 37 s7). */
   const W = win ?? window;
   const D = W.document;
@@ -300,7 +302,7 @@ function InkLayerIn({ store, across, item, historyKey: designId, me, dark, keys:
   const refused = useRef<Typing[]>([]);
   const [, setRefusals] = useState(0);
   /** The cell in front: Zhinü's by `historyKey`, Niulang's by `item` (its history is one for all). */
-  const cell = `${designId}\u0001${item ?? ""}`, cellNow = useRef(cell);
+  const cell = `${designId}\u0001${item ?? ""}`, cellNow = useRef(cell), keyWas = useRef(designId);
   const typingNow = useRef(typing), gone = useRef(false);
   typingNow.current = typing;
   // A popped-out window closed: nothing opens here again, so its refused words are said under the bar.
@@ -315,7 +317,12 @@ function InkLayerIn({ store, across, item, historyKey: designId, me, dark, keys:
   useLayoutEffect(() => {
     const was = cellNow.current;
     cellNow.current = cell;
-    if (was === cell || !typing) return;
+    if (was === cell) return;
+    if (sameItem?.(keyWas.current, designId)) {
+      for (const t of refused.current) if (t.cell === was) t.cell = cell;
+      return; // the same cell under its new id: what is being typed goes on
+    }
+    if (!typing) return;
     if (typing.text.trim() && (typing.why || typing.text.trim() !== typing.edit?.was.trim())) {
       refused.current.unshift({ ...typing, cell: was });
       toast(`Not saved: “${typing.text.trim()}”. It opens again with the cell it is for.`);
@@ -334,7 +341,8 @@ function InkLayerIn({ store, across, item, historyKey: designId, me, dark, keys:
       /* private window: not remembered */
     }
   }, [prefs]);
-  if (history.design !== designId) Object.assign(history, { design: designId, undo: [], redo: [] });
+  if (history.design !== designId) Object.assign(history, { design: designId, ...(sameItem?.(history.design, designId) ? {} : { undo: [], redo: [] }) });
+  useLayoutEffect(() => void (keyWas.current = designId), [designId]);
   useEffect(() => {
     if (drawing) return;
     if (typing?.why) refused.current.unshift({ ...typing, cell });

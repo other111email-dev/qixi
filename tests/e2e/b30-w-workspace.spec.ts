@@ -20,14 +20,14 @@ const LIST = '[role="listbox"][aria-label="Find a cell: matches"]';
 async function prefs(patch: { workspace?: string[]; recent?: { id: string; at: string }[] }) {
   const c = await connectSession(RPC, ben, WebSocket as never);
   // Zhinü's lists only: the server keeps the other apps'.
-  await c.call("prefs.set", { prefs: { ...(patch.workspace ? { workspace: { zhinu: patch.workspace } } : {}), ...(patch.recent ? { recent: { zhinu: patch.recent } } : {}) } });
+  await c.call("prefs.set", { prefs: { ...(patch.workspace ? { workspace: { cells: patch.workspace } } : {}), ...(patch.recent ? { recent: { zhinu: patch.recent } } : {}) } });
   c.close();
 }
 async function workspace(): Promise<string[]> {
   const c = await connectSession(RPC, ben, WebSocket as never);
   const p = await c.call("prefs.get", {});
   c.close();
-  return p.workspace?.zhinu ?? [];
+  return p.workspace?.cells ?? [];
 }
 async function open(page: Page, id: string) {
   await page.goto(`/?design=${encodeURIComponent(id)}`);
@@ -41,7 +41,7 @@ const made: string[] = [];
 test.beforeAll(async () => {
   const c = await connectSession(RPC, ben, WebSocket as never);
   const p = await c.call("prefs.get", {});
-  saved = { workspace: p.workspace?.zhinu ?? [], recent: p.recent?.zhinu ?? [] };
+  saved = { workspace: p.workspace?.cells ?? [], recent: p.recent?.zhinu ?? [] };
   c.close();
 });
 test.afterAll(async () => {
@@ -160,10 +160,10 @@ test("e6: adding a cell from Find a cell… only adds it; its Schematic row open
   await form.getByLabel("Cell name").fill(`W new ${tag}`);
   await form.getByLabel("Cell name").press("Enter");
   await expect(form).toHaveCount(0);
-  await expect.poll(workspace).toContain(`my/w-new-${tag}`);
+  await expect.poll(workspace).toContain(`w-new-${tag}`);
   made.push(`projects/w-new-${tag}`);
   await expect(cellItem(page, `W new ${tag}`)).toBeVisible({ timeout: 15_000 });
   await page.waitForTimeout(500);
   await expect(page.locator(".app")).toHaveAttribute("data-design", "fixture/rc_filter");
-  await expect(page.locator(`.schematic[data-cell="my/w-new-${tag}"]`)).toHaveCount(0);
+  await expect(page.locator(`.schematic[data-cell="w-new-${tag}"]`)).toHaveCount(0);
 });

@@ -39,7 +39,7 @@ test("examples still being read say Loading…; Pendulum is marked and opens in 
   if (SHOTS) await page.screenshot({ path: join(SHOTS, "examples-loading.png") });
   go();
   const row = list.locator('[data-value="__example__pendulum"]');
-  await expect(row).toContainText("opens in Niulang");
+  await expect(row).toContainText("opens in 3D");
   await expect(list).not.toContainText("Loading…");
   await expect(list.locator('[data-value="__example__knob-dimmer"]')).not.toContainText("Niulang");
   if (SHOTS) await page.screenshot({ path: join(SHOTS, "examples-in-zhinu.png") });
@@ -50,9 +50,7 @@ test("examples still being read say Loading…; Pendulum is marked and opens in 
   await expect(n).toHaveURL(/\/niulang\/.*item=pendulum/, { timeout: 30_000 });
   await expect(n.getByTestId("viewer")).not.toHaveAttribute("data-loaded", "0", { timeout: 60_000 });
   const c = await connectSession(`ws://localhost:${PORT}/rpc`, ben, WebSocket as never);
-  // Kept by Zhinü, or by Niulang as its first list when it opened the cell.
-  await expect.poll(async () => (await c.call("prefs.get", {})).workspace?.niulang ?? [], { timeout: 15_000 }).toContain("pendulum");
-  const { workspace } = await c.call("prefs.get", {});
-  expect(workspace?.zhinu ?? []).not.toContain("pendulum");
+  // In the one Workspace list, the same in both apps (Qixi Q0084).
+  await expect.poll(async () => (await c.call("prefs.get", {})).workspace?.cells ?? [], { timeout: 15_000 }).toContain("pendulum");
   c.close();
 });

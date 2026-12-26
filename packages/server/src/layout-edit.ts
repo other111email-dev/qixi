@@ -802,6 +802,13 @@ export class LayoutEditor {
     return { rev: s.rev, text: `Removed the board${old.db ? ` (${parts} parts)` : ""} by ${who(actor)}; the schematic stays.` };
   }
 
+  /** The cell is called otherwise now (Qixi Q0084): its open layout goes on under that name. */
+  rename(from: string, to: string): void {
+    const s = this.designs.get(from);
+    if (!s) return;
+    this.designs.delete(from);
+    this.designs.set(to, s);
+  }
   /** Forget what's held for a design (its files went to the trash or came back): read again from disk. */
   forget(designId: string): void {
     this.designs.delete(designId);

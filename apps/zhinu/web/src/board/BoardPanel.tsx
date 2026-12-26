@@ -28,7 +28,7 @@ import { drawSoftEdge } from "../proposal-view.ts";
 import { connectBoard, refreshBoardMarkers } from "../board-link.ts";
 import { viewerApi } from "./link-viewer.ts";
 import { can } from "../role.ts";
-import { openInNiulang } from "../other-app.ts";
+import { openIn3D } from "../other-app.ts";
 import { useHasBreadboard } from "./has-breadboard.ts";
 import { toast } from "../table/TableView.tsx";
 import { readBoardFiles } from "./open-files.ts";
@@ -575,7 +575,7 @@ function BoardPanelBody({ viewer, main, onTitle, row, prefs }: { viewer: BoardVi
         {row?.lead}
         {choice}
         {row?.find}
-        <button type="button" className="chip" onClick={() => void openInNiulang(z.src.client, { folders: z.src.designs.find((d) => d.id === showsCell)?.folders ?? [] }, z.project?.name ?? showsCell, toast, madeToo ? undefined : "breadboard")} title="Move parts and wires, or update it from the schematic">Open in Niulang</button>
+        <button type="button" className="chip" onClick={() => void openIn3D(z.src.client, { folders: z.src.designs.find((d) => d.id === showsCell)?.folders ?? [] }, z.project?.name ?? showsCell, toast, madeToo ? undefined : "breadboard")} title="Move parts and wires, or update it from the schematic">Open in 3D</button>
       </div>
       <div className="board-main" ref={boardMain}>
         <Suspense fallback={<div className="panel-empty">Loading 3D…</div>}>

@@ -37,6 +37,7 @@ export * from "./spatial.ts";
 export * from "./keymap.ts";
 export * from "./app-keymaps.ts";
 export * from "./recent.ts";
+export * from "./prefs-cells.ts";
 export * from "./dock-layouts.ts";
 export * from "./bounds.ts";
 export * from "./proposals.ts";

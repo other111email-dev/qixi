@@ -9,7 +9,7 @@ import { ALWAYS, CALL_TOOL, FIND_TOOLS } from "../tool-search.ts";
 import type { ToolContext } from "../tools.ts";
 import { AnthropicModel } from "./anthropic.ts";
 import { OpenAICompatModel } from "./openai.ts";
-import type { ChatModel, ContextPart } from "./types.ts";
+import type { ChatImage, ChatModel, ContextPart } from "./types.ts";
 
 type Kind = "anthropic" | "compat";
 type Call = { name: string; args: unknown };
@@ -46,14 +46,15 @@ function chat(kind: Kind, o: { on?: string[]; context?: () => string | ContextPa
   };
   const agent = new ChatAgent(model, tools, o.context);
   agent.log = () => undefined;
-  const say = async (text: string, ...answers: (string | Call[])[]) => {
+  const say = (text: string, ...answers: (string | Call[])[]) => saySeeing(undefined, text, ...answers);
+  const saySeeing = async (images: ChatImage[] | undefined, text: string, ...answers: (string | Call[])[]) => {
     script.push(...answers);
     const events: ChatEvent[] = [];
-    await agent.send(text, (e) => events.push(e));
+    await agent.send(text, (e) => events.push(e), images ? { images } : {});
     expect(events.filter((e) => e.type === "error")).toEqual([]);
     return { calls: events.flatMap((e) => (e.type === "tool_call" ? [e.name] : [])), results: events.flatMap((e) => (e.type === "tool_result" ? [e] : [])) };
   };
-  return { bodies, reached, state, say, agent };
+  return { bodies, reached, state, say, saySeeing, agent };
 }
 const names = (b: Body) => b.tools.map((t) => t.name ?? t.function!.name);
 /** A call to a loaded tool, as each kind of service makes it. */
@@ -201,6 +202,16 @@ describe.each(["anthropic", "compat"] as const)("%s", (kind) => {
     expect(r.results[1]!.text).toMatch(/there is no tool named list_designs; it is called list_cells\./);
     expect(r.results[2]!.text).toMatch(/it is called get_bom\./);
     expect(c.reached).toEqual([]);
+  });
+
+  it("the picture of a message is still there for a tool loaded in the middle of that message", async () => {
+    const c = chat(kind), picture = "iVBORw0KGgo=";
+    const r = await c.saySeeing([{ mediaType: "image/png", data: picture }], "Image img-1: circle the fuse box", find("mark_photo"), use(kind, "mark_photo", { image: "img-1", marks: [{ shape: "circle", x: 0.5, y: 0.4, r: 0.1 }] }), "circled");
+    expect(r.calls).toEqual([FIND_TOOLS, "mark_photo"]);
+    expect(r.results[0]!.text).toBe("Loaded: mark_photo.");
+    expect(r.results[1]!.text).toMatch(/^Marked 1 thing on img-1\./);
+    // The model saw the picture when it chose where. (That the tool gets it too: the server's whiteboard-pictures test.)
+    expect(c.bodies.map((b) => JSON.stringify(b.messages).split(picture).length - 1)).toEqual([1, 1, 1]);
   });
 
   it("looking for tools takes nothing from the steps a message may use, up to four times", async () => {

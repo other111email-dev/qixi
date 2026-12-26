@@ -9,7 +9,8 @@ import { showLayoutChecks } from "./board/CheckPane.tsx";
 import { ensureDesignBoard } from "./board/design-board.ts";
 import { useZhinu } from "./context.tsx";
 import { openGuided } from "./guide.tsx";
-import { niulangUrl, openInNiulang } from "./other-app.ts";
+import { openIn3D } from "./other-app.ts";
+import { openThreeD } from "./three-d-open.ts";
 import { showOnSchematic } from "./show.ts";
 import { toast } from "./table/TableView.tsx";
 
@@ -53,7 +54,7 @@ export function useReal(client: SessionClient | undefined, cell: string | undefi
   }, [on, got, cell, ask, project?.sheets]);
 }
 
-const OPEN: Record<RealStep["open"], string> = { breadboard: "Open the assembly", part: "Show the part", startBoard: "Start the board", board: "Open the board", check: "Open the checks", export: "Export…", niulang: "Open in Niulang" };
+const OPEN: Record<RealStep["open"], string> = { breadboard: "Open the assembly", part: "Show the part", startBoard: "Start the board", board: "Open the board", check: "Open the checks", export: "Export…", niulang: "Open in 3D" };
 const MARK = { done: "✓", next: "→", later: "·" } as const, WORD = { done: "done", next: "next", later: "not done" } as const;
 
 /** Under the step's words: how it stands, its window, and the whole way. */
@@ -65,7 +66,7 @@ export function RealLine({ of, step: k, onStep }: { of: CellReal; step: number; 
     if (s.open === "breadboard") return openGuided("breadboard", client, folders, label);
     if (s.open === "part") return showOnSchematic(part);
     if (s.open === "export") return z.setInterop("export");
-    if (s.open === "niulang") return s.item ? void window.open(niulangUrl(s.item), "qixi-niulang") : void openInNiulang(client, { folders }, label, toast);
+    if (s.open === "niulang") return s.item ? openThreeD({ cell: s.item }) : void openIn3D(client, { folders }, label, toast);
     if (!client) return toast("This needs the Qixi server.");
     const show = () => ensureDesignBoard(client, cell).then(() => (boardViewer.reveal("2d"), s.open === "check" ? showLayoutChecks(cell) : undefined));
     if (s.open !== "startBoard") return void show();

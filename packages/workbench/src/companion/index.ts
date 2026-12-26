@@ -6,3 +6,4 @@ export { CALL_EVENT, Companion, type CompanionDock, type CompanionProps, HELPER_
 export { HELPER_OFF, HELPER_WALK, type HelperInput, type HelperPhase, type HelperState, helperSpot, helperStep } from "./helper.ts";
 export { ZHINU_CHARACTER } from "./characters/zhinu.ts";
 export { NIULANG_CHARACTER } from "./characters/niulang.ts";
+export { followHandoffs, HANDOFF_EVENT, type Meeting, signalHandoff, type Side } from "./handoffs.ts";

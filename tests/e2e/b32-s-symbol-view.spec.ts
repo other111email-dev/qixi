@@ -24,7 +24,7 @@ let prefsBefore: Prefs | undefined;
 const made: string[] = [];
 test.afterEach(async () => {
   if (c && prefsBefore) {
-    await c.call("prefs.set", { prefs: { workspace: prefsBefore.workspace ?? { zhinu: [] }, recent: prefsBefore.recent ?? { zhinu: [] }, pinMarks: prefsBefore.pinMarks ?? "off" } as Prefs }).catch(() => undefined);
+    await c.call("prefs.set", { prefs: { workspace: prefsBefore.workspace ?? { cells: [] }, recent: prefsBefore.recent ?? { zhinu: [] }, pinMarks: prefsBefore.pinMarks ?? "off" } as Prefs }).catch(() => undefined);
     for (const path of made) await c.call("files.delete", { paths: [path], root: "kb", why: "b32-s g3 spec cleanup", confirm: true, name: path.split("/").pop()! }).catch(() => undefined);
   }
   made.length = 0;
@@ -72,7 +72,7 @@ test("the Workspace's Make a symbol… → VIN, VOUT, GND; a pin VREF Tab 4 Ente
   const project = await state(cl);
   const { designId: id } = await cl.call("cell.importProject", { name: `sym_divider_${Date.now().toString(36)}`, project, ref: "b32-s g3 e2e" });
   made.push(await folderOf(cl, id));
-  await cl.call("prefs.set", { prefs: { workspace: { zhinu: [id] } } as Prefs });
+  await cl.call("prefs.set", { prefs: { workspace: { cells: [id] } } as Prefs });
   await openCell(page, id);
 
   // The Workspace: Make a symbol… under Schematic, "from 3 pins".

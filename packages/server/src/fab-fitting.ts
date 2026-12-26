@@ -56,7 +56,7 @@ function placedFittings(block: NonNullable<Instance["block"]>, parts: readonly I
   const same = (i: Instance, ref: string): boolean => {
     if (!i.block) return alike(i, fields.get(ref)!);
     cellOf ??= new Map(cellParts(inner.project, cells).map((p) => [p.part, p.cell?.id]));
-    return cellOf.get(ref) === i.block.from;
+    return cellOf.get(ref) === cells.idNow(i.block.from);
   };
   const out = new Map<string, JlcFitting | undefined>();
   for (const i of parts) {

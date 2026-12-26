@@ -307,6 +307,16 @@ describe("the runs' own rules", () => {
     return { runs, on, add, ended, shut, told };
   }
 
+  it("a program goes on when its cell gets its own id (Q0084), and its windows hear the new one", () => {
+    const { runs, on, add, told } = setup(), mei = human("Mei");
+    const r = add("Mei", "fixture/blink");
+    on.set("blink", [mei]); // the session has put the window on the new id already
+    runs.rename("fixture/blink", "blink");
+    expect(runs.seen(mei, "blink")).toBe(r);
+    expect(runs.seen(mei, "fixture/blink")).toBeUndefined();
+    expect([...told.values()].at(-1)).toMatchObject({ status: "playing", cell: "blink" });
+  });
+
   it("the whole computer takes so many; a run nobody watches makes room, a watched one doesn't", () => {
     const { runs, on, add, ended } = setup();
     on.set("a", [human("Mei")]);
