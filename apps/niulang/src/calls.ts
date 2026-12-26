@@ -41,7 +41,7 @@ const SHARED_IN_FLIGHT = new Set(["features.list"]);
 const NO_CHANGE = new Set([
   // Asked as every item opens; not kept, since putting its line away (prefs.set) changes the answer.
   "examples.newer",
-  "hello", "about.newer", "about.report", "niulang.view.set", "prefs.get", "prefs.set", "features.list", "session.map", "people.list", "libraries.shared", "voice.status", "files.list",
+  "hello", "about.newer", "about.report", "projects.list", "niulang.view.set", "prefs.get", "prefs.set", "features.list", "session.map", "people.list", "libraries.shared", "voice.status", "files.list",
   "chat.status", "chat.agent", "chat.list", "chat.history", "niulang.sketch.get", "niulang.intent.about", "niulang.why",
   "niulang.params.get", "niulang.mass.get", "niulang.make.get", "niulang.make.check", "niulang.strength.get", "niulang.strength.field", "niulang.strength.run", "niulang.strength.stop", "niulang.vibration.get", "niulang.vibration.field", "niulang.vibration.run", "niulang.heat.get", "niulang.heat.field", "niulang.heat.run", "niulang.motion.get", "niulang.motion.frames", "niulang.motion.run", "niulang.motion.stop", "niulang.engine.get", "niulang.route.get", "niulang.route.cables", "niulang.library.find", "niulang.library.uses",
   "niulang.across", "niulang.interface.propose", "niulang.review.before", "niulang.walkthrough.get", "niulang.walkthrough.play", "niulang.mate.hit", "kb.whiteboard.list", "kb.whiteboard.get",

@@ -3,7 +3,7 @@
  * takes seconds to read and check, and the server answers everyone else meanwhile. One per run, started by
  * strength-solve.ts and ended with it.
  */
-import { SHORT } from "./heat-steps.ts";
+import { lookAt } from "./heat-steps.ts";
 import { readFileSync, writeFileSync } from "node:fs";
 import { parentPort, workerData } from "node:worker_threads";
 import {
@@ -163,7 +163,7 @@ export type HeatAsk = { do: "heat-deck"; msh: string; deck: string } | { do: "he
 /** `seconds`: how far it goes. */
 export interface HeatTimeDeckAnswer { steps: number; seconds: number }
 /** `rows` as HeatCurves has them; `short`: how much of its way was left at the last step, as a share. */
-export interface HeatTimeReadAnswer { times: number[]; rows: string; /** What is still to go at the last step, as a share of the largest. */ short: number; /** What has gone already in the first step, the same way. */ early: number; /** The first step, s, after which nowhere more than `SHORT` is still to go. */ settled: number }
+export interface HeatTimeReadAnswer { times: number[]; rows: string; /** What is still to go at the last step, as a share of the largest. */ short: number; /** What has gone already in the first step, the same way (`lookAt`). */ early: number; /** The first step, s, after which nowhere more than `SHORT` is still to go. */ settled: number }
 export interface HeatDeckAnswer { points: number; elements: number; folded: number }
 export interface HeatReadAnswer { pass: HeatPass; /** W into the part: sources, fixed, air, in the order given. */ flows: number[]; field: HeatField }
 let heat: Omit<HeatDeckInput, "mesh" | "conductivity"> | undefined;
@@ -229,7 +229,9 @@ function heatRead(a: Extract<HeatAsk, { do: "heat-read" }>): HeatReadAnswer {
 function heatTimeDeck(a: Extract<HeatAsk, { do: "heat-time-deck" }>): HeatTimeDeckAnswer {
   const m = mesh!, h = part.heat!, t = h.time!, rest = a.drive === "rest", [lo, hi] = boundsOf(m.nodes);
   const seconds = a.last ?? settlesIn({ held: heat!.fixed.length > 0, conductivity: h.conductivity, capacity: t.capacity, density: t.density, volume: checkElements(m).volume, length: len(sub(hi, lo)), cooling: heat!.air.reduce((s, x) => s + x.h * areaOf(m, x.tris), 0) });
-  const times = heatTimes(seconds, a.first), shown = surfaceOf(m).order;
+  const times = heatTimes(seconds, a.first), shown = surfaceOf(m).order, held = new Set(heat!.fixed.flatMap((x) => x.points));
+  // Only the surface is shown, and its points would be at their end in any first step, so no steps would ever suit it.
+  if (shown.every((i) => held.has(i))) throw new Refused("every face is kept at a temperature, so the surface can't warm up; only the inside does, and that isn't shown");
   // Counted from the start: 0 everywhere, and around it the difference to that, or 0 for a source alone.
   const at = (x: { at: number }) => (rest ? x.at + h.zero - t.start : 0);
   writeFileSync(a.deck, writeHeatTimeDeck({
@@ -246,14 +248,8 @@ function heatSurface(): Pick<HeatField, "position" | "index"> {
 }
 function heatTimeRead(a: Extract<HeatAsk, { do: "heat-time-read" }>): HeatTimeReadAnswer {
   const { times, shown } = timed!, n = shown.length, rows = parseTimes(readFileSync(a.dat, "utf8"), shown, times.length + 1);
-  let most = 0;
-  for (let i = 0; i < n; i++) most = Math.max(most, Math.abs(rows[times.length * n + i]!));
-  // At the first step it may also have gone past its end, where a place is heated before the cold gets there.
-  const far = (row: number, from: (i: number) => number) => { let x = 0; for (let i = 0; i < n; i++) x = Math.max(x, Math.abs(from(i) - rows[row * n + i]!)); return most > 0 ? x / most : 0; };
-  const left = (row: number) => far(row, (i) => rows[times.length * n + i]!);
-  let at = times.length - 1;
-  while (at > 0 && left(at - 1) <= SHORT) at--;
-  return { times, rows: Buffer.from(rows.buffer).toString("base64"), short: left(times.length - 1), early: far(0, () => 0), settled: times[at]! };
+  const held = new Set(heat!.fixed.flatMap((f) => f.points)), r = lookAt(rows, times.length, n, (i) => held.has(shown[i]!));
+  return { times, rows: Buffer.from(rows.buffer).toString("base64"), short: r.short, early: r.early, settled: times[r.settled]! };
 }
 
 /** The reaction forces' sum: CalculiX's own (*NODE PRINT, TOTALS=ONLY). */

@@ -27,7 +27,7 @@ export interface ProjectNode {
   title: string;
   /** The item the project is about, by folder name: its board, or its top assembly. */
   main?: string;
-  provenance?: { by: string; date: string; origin: string; verification: string; note?: string };
+  provenance?: { by: string; /** The person an agent made it for. */ onBehalfOf?: string; date: string; origin: string; verification: string; note?: string };
 }
 
 /** The project node's id for a project folder. */
@@ -115,8 +115,8 @@ export function planProjects(items: readonly LegacyItem[], taken: Iterable<strin
 }
 
 /** The project node for a planned (or new) project. */
-export function projectNode(folder: string, title: string, main: string | undefined, by: string, date: string, note: string): ProjectNode {
-  return { id: projectId(folder), kind: "project", schemaVersion: 1, title, ...(main ? { main } : {}), provenance: { by, date, origin: "tool", verification: "unverified", note } };
+export function projectNode(folder: string, title: string, main: string | undefined, by: string, date: string, note: string, onBehalfOf?: string): ProjectNode {
+  return { id: projectId(folder), kind: "project", schemaVersion: 1, title, ...(main ? { main } : {}), provenance: { by, ...(onBehalfOf ? { onBehalfOf } : {}), date, origin: "tool", verification: "unverified", note } };
 }
 
 const NAME_CHAR = /[\w.\-]/;

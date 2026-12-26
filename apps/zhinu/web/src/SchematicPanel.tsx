@@ -1875,9 +1875,9 @@ export function SchematicPanel({ panelId, initialPath, pathAsked, onTitle, viewO
           <PartChooser
             project={project}
             client={src.client}
-            onPick={(sym, kicad) => {
+            onPick={(sym, kicad, cell) => {
               setChooser(false);
-              editor.actions.startPlace(sym, kicad);
+              editor.actions.startPlace(sym, kicad, cell);
             }}
             {...(z.has("system") ? { onBlock: (item: string, name: string) => {
               setChooser(false);

@@ -14,7 +14,7 @@ import { CELL_GONE } from "./cell-loaded.ts";
 import { LOCAL_PREFIX, localDesigns, localSession, openStored } from "./local.ts";
 import { connectionLost, justReloaded, usePeopleHere, watchTyping, whoami } from "@qixi/workbench";
 import { movedText } from "./people.tsx";
-import { type Actor, type CommandCall, connectSession, type Methods, type PersonHere, type Presence, type Project, type SessionClient, SessionError, unshareLibSymbols } from "@zhinu/core";
+import { type Actor, amongOthers, type CommandCall, connectSession, type Methods, type PersonHere, type Presence, type Project, type SessionClient, SessionError, unshareLibSymbols } from "@zhinu/core";
 import { importKicadSchematic } from "@zhinu/kicad-io";
 import { applyPatches, enablePatches } from "immer";
 import { useEffect, useRef, useState } from "react";
@@ -29,6 +29,8 @@ export interface DesignEntry {
   root?: string;
   /** Where it lives (cells.list, absolute): matched with Niulang's cells to open a view there (Q0029). */
   folders?: string[];
+  /** An example's copy, where people sign in: who added it (cells.list, Q-a2). */
+  by?: string;
 }
 
 export interface ActivityItem {
@@ -176,14 +178,24 @@ export function useDesignSource(initialId: string, opts: SourceOptions = {}): De
         setClient(conn);
         setMode("live");
         // The cell's load reads the list after its state (reload); without one the list is what the page shows first.
+        let list: DesignEntry[] = [];
         if (!first) {
-          const list = await conn.call("cells.list", {});
+          list = await conn.call("cells.list", {});
           setDesigns(list);
           // An empty knowledge base opens no cell, whose load would say it is connected (Q0062).
           if (!list.length) setStatus("");
         }
         // A page whose URL names no design opens the one opened last in the session (each window has its own, D0189).
-        const recent = conn.hello.designId ?? conn.hello.recentDesignId;
+        let recent = conn.hello.designId ?? conn.hello.recentDesignId;
+        // Where people sign in (Q-a2): the one this person opened last themselves, else the start, never another's work.
+        if (!first && !scoped && amongOthers(conn.hello.access)) {
+          if (!recent) {
+            const mine = await conn.call("prefs.get", {}).then((p) => p.recent?.zhinu ?? [], () => []);
+            recent = mine.find((r) => list.some((d) => d.id === r.id))?.id;
+          }
+          if (cancelled) return;
+          if (!recent && !wanted.current) setStatus("");
+        }
         if (recent && !wanted.current && !scoped) setDesignId(recent);
       } catch (e) {
         if (cancelled) return;
@@ -312,7 +324,7 @@ export function useDesignSource(initialId: string, opts: SourceOptions = {}): De
 
   // Pick a default design once the list is known (live only: offline opens nothing by itself, D0076).
   useEffect(() => {
-    if (scoped || mode !== "live" || !designs.length || designId) return;
+    if (scoped || mode !== "live" || !designs.length || designId || amongOthers(client?.hello.access)) return;
     setDesignId(designs.find((d) => d.id.endsWith("ecc83"))?.id ?? designs[0]!.id);
   }, [mode, designs, designId]);
 

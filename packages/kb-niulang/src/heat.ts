@@ -128,13 +128,14 @@ export function heatHandlers(ctx: StrengthContext): H {
       const a = await bodyOf(item, body), v = await view(a), r = v.result;
       if (!r) throw new Error(`the heat simulation of ${v.bodyTitle} hasn't been run yet`);
       if (v.stale) throw new Error(`the heat simulation of ${v.bodyTitle} is out of date (${v.stale}): run it again`);
+      if (!r.time && v.setup.time) throw new Error(`how ${v.bodyTitle} warms up couldn't be worked out; its result says why`);
       if (!r.time) throw new Error(`the heat simulation of ${v.bodyTitle} is only of the settled end: ask for how it warms up too, and run it again`);
       const c = readField<HeatCurves>(r.time.curves);
       if (!c) throw new Error(`how ${v.bodyTitle} warms up isn't on this computer any more: run its heat simulation again`);
       const p = curveNear(c, (at as [number, number, number] | undefined) ?? hottestOf(c).at);
       const drives = p.drives.map((d) => {
         const n = networkOf(c.times, d.curve);
-        if (n.off > NETWORK_OFF) throw new Error(`the curve there can't be followed closely enough (${(100 * n.off).toFixed(1)} % off): try another place on the part`);
+        if (n.off > NETWORK_OFF) throw new Error(`the curve there can't be followed closely enough (an estimated ${(100 * n.off).toFixed(1)} % off, and the mesh's own error on top): try another place on the part`);
         return { id: d.id, words: d.id === REST ? "without any heat, towards what cools it" : r.flows.find((f) => f.id === d.id)?.words ?? d.id, watts: d.watts, ...n, curve: d.curve };
       });
       return { on: p.on, off: p.off, start: c.start, settled: c.start + drives.reduce((s, d) => s + d.watts * d.curve.at(-1)!, 0), drives, times: c.times };

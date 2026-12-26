@@ -139,6 +139,7 @@ export * from "./trash-protocol.ts";
 // Copying a project between two Qixis (Qixi Q0063).
 export * from "./project-copy.ts";
 export * from "./access-protocol.ts";
+export * from "./shared-server.ts";
 export * from "./backup-protocol.ts";
 export * from "./people-protocol.ts";
 export * from "./open-protocol.ts";

@@ -5,6 +5,7 @@
  */
 import { expect, type Page, test } from "@playwright/test";
 import { connectSession } from "@zhinu/core";
+import { ensureInWorkspace } from "./workspace.ts";
 
 const PORT = Number(process.env.NIULANG_E2E_PORT ?? 5203);
 type Ses = { call(m: string, p: unknown): Promise<never>; close(): void };
@@ -87,4 +88,41 @@ for (const theme of ["light", "dark"]) test(`heat a face, cool the rest by air, 
   await form.getByRole("button", { name: "Strength", exact: true }).click();
   await expect(page.getByTestId("strength-form")).toBeVisible();
   expect(errors).toEqual([]);
+});
+
+test("the temperature a part starts at is that part's own, also when its tick goes off and on", async ({ page }) => {
+  const line = (id: string, from: number[], to: number[]) => ({ id, type: "line", from, to });
+  for (const item of ["warm-one", "warm-two"]) {
+    await c.call("niulang.feature.add", { item, itemTitle: item, feature: { feature: "pad", length: 4, sketch: { title: "Bar", plane: { origin: [0, 0, 0], normal: [0, 0, 1], xDir: [1, 0, 0] }, elements: [line("a", [0, 0], [60, 0]), line("b", [60, 0], [60, 15]), line("c", [60, 15], [0, 15]), line("d", [0, 15], [0, 0])] } } });
+    await c.call("niulang.params.set", { item, material: "aluminium" });
+  }
+  const time = async (item: string) => ((await c.call("niulang.heat.get", { item })) as { setup: { time?: object } }).setup.time;
+  const form = page.getByTestId("heat-form"), tick = form.getByTestId("heat-time"), from = form.getByRole("textbox", { name: "Temperature it starts at (°C)" });
+  const open = async (item: string) => {
+    await expect(page.getByTestId("item-header")).toHaveAttribute("data-cell", item, { timeout: 30_000 });
+    await expect.poll(async () => Number(await page.getByTestId("viewer").getAttribute("data-loaded"))).toBeGreaterThan(0);
+    await page.getByTestId("item-header").click();
+    await page.getByTestId("strength-link").getByRole("button", { name: "Temperatures…" }).click();
+    await expect(tick).toBeVisible({ timeout: 30_000 });
+  };
+  await page.goto("/?item=warm-one");
+  await open("warm-one");
+  await tick.click();
+  await from.fill("31.5");
+  await from.press("Enter");
+  await expect.poll(() => time("warm-one")).toEqual({ start: 31.5 });
+  await tick.click();
+  await expect.poll(() => time("warm-one")).toBeUndefined();
+  // Without loading the page anew, or nothing would be remembered anyway.
+  await page.evaluate(() => { (window as unknown as { same: boolean }).same = true; });
+  await (await ensureInWorkspace(page, "warm-two")).click();
+  await open("warm-two");
+  await tick.click();
+  await expect.poll(() => time("warm-two")).toEqual({});
+  await expect(from).toHaveValue("");
+  await (await ensureInWorkspace(page, "warm-one")).click();
+  await open("warm-one");
+  await tick.click();
+  await expect.poll(() => time("warm-one")).toEqual({ start: 31.5 });
+  expect(await page.evaluate(() => (window as unknown as { same?: boolean }).same)).toBe(true);
 });

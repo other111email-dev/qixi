@@ -154,6 +154,8 @@ export interface CellInfo {
    * and All. Workspace designs only (KiCad demos and test designs have none). Optional and additive (zhinu/v3).
    */
   project?: { folder: string; title: string };
+  /** An example's copy, where people sign in: who added it, if known (Q-a2). Optional and additive. */
+  by?: string;
 }
 
 /** One line on a cell that came from an example (batch 49 item 4). */
@@ -176,6 +178,10 @@ export interface ProjectInfo {
   /** The item it is about (its board or top assembly), by folder name. */
   main?: string;
   items: string[];
+  /** Where people sign in (Q-a2; optional and additive): who made it, if known. */
+  by?: string;
+  /** There, too: not known to be the asking person's own, so a new cell doesn't go in it unasked. */
+  others?: true;
 }
 
 /** What one connected client is doing right now (PLAN §5.6). Never saved. */

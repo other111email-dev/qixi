@@ -84,7 +84,7 @@ test("Zhinü: a changed program says before Run that this server can't build it;
   const f = await rpc!.call("code.read", { program: "blink", file: "blink.ino" });
   await rpc!.call("code.write", { program: "blink", files: { "blink.ino": f.text.replaceAll("delay(500)", "delay(100)") }, fileHashes: { "blink.ino": f.hash }, why: "e2e" });
   const list = await rpc!.call("code.list", {});
-  expect(list.noBuild).toMatch(/docs\/server\.md|bubblewrap/); // the owner's agent: how
+  expect(list.noBuild).toMatch(/guide to setting up a server|bubblewrap/); // the owner's agent: how
   await page.evaluate(() => window.dispatchEvent(new CustomEvent("zhinu-code", { detail: {} })));
   const code = page.getByTestId("code-window");
   await expect(code).toBeVisible();
@@ -99,7 +99,7 @@ test("Niulang on a phone: the picture alone, one note, and the chat as a tab ove
   const page = await visit("Ann", { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
   await page.goto(`${q!.base}/niulang/?item=pendulum`);
   await loaded(page);
-  await expect(page.locator(".chat")).toHaveCount(0);
+  await expect(page.getByText("The AI chat works on")).toHaveCount(0);
   expect((await page.getByTestId("viewer").boundingBox())!.width).toBeGreaterThan(330);
   const note = page.getByTestId("phone-note");
   await expect(note).toContainText("mainly for looking");
@@ -107,8 +107,9 @@ test("Niulang on a phone: the picture alone, one note, and the chat as a tab ove
   await note.getByRole("button", { name: "OK" }).click();
   await expect(note).toHaveCount(0);
   await page.getByRole("button", { name: "Chat", exact: true }).click();
-  await expect(page.locator(".chat")).toBeVisible();
-  expect((await page.locator(".chat").boundingBox())!.width).toBeGreaterThan(330);
+  const chat = page.getByText("The AI chat works on the owner's computer"); // this server has no AI for visitors
+  await expect(chat).toBeVisible();
+  expect((await chat.boundingBox())!.width).toBeGreaterThan(300);
   await shots(page, "phone-chat");
   await page.reload();
   await loaded(page);

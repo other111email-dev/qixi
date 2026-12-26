@@ -139,6 +139,7 @@ import { backupHandlers } from "./backups/download.ts";
 import { accessHandlers, accessMe } from "./access/handlers.ts";
 import { checkEditorParams, EVENT_ACCESS, type GuardContext, GUARDS, LONG_WORK, METHOD_ACCESS, sharedKbPath } from "./access/methods.ts";
 import { samePerson } from "./access/store.ts";
+import { type Asker, examplesBy, isMine, projectBy } from "./whose.ts";
 import { topCell } from "@zhinu/board";
 import { LastMoves, MAX_TEXT, movedInstances, movedSymbols, personBehind, PersonColours, POINTER_MS, pointerAt, Selections, smallEnough } from "./people.ts";
 import { memorySocket, type ServerSocket } from "./memory.ts";
@@ -204,7 +205,7 @@ import { clampStep, fnv1a64, GUIDE_ID, GUIDES, makeReal, REAL_ID, realText, Netl
 import { editCellHeadless, writeDerivedFiles } from "./cell-edit.ts";
 import { type CellRowsTable, cellFolderName, type FeaturesState, kbRootOf, modelRecordLine, pageList, schematicRefs, withoutKbEnv } from "@zhinu/core";
 import { UndoRefused, undoNote, shortActor, type UndoReply, agentEditsDefault, agentEditsOf, CLAUDE_CODE_MODE_DEFAULT, isClaudeCodeMode } from "@zhinu/core";
-import { accessAllows, type AccessLevel, accessRefusal, parseReading, planReading, READING_PROMPT, runErc, type BlockShape, type Sketch, buildReading, type LibSymbol as CoreLibSymbol, type SymbolPlan } from "@zhinu/core";
+import { accessAllows, amongOthers, type AccessLevel, accessRefusal, parseReading, planReading, READING_PROMPT, runErc, type BlockShape, type Sketch, buildReading, type LibSymbol as CoreLibSymbol, type SymbolPlan } from "@zhinu/core";
 import { type DrcEnv, drcRules, keepWaiver, lastDrc, runDesignDrc, unwaive, waiveFinding } from "./drc-host.ts";
 import { lastFabFiles, writeDesignFabFiles } from "./fab-host.ts";
 import { drcLayout } from "./drc-host.ts";
@@ -896,12 +897,26 @@ export class Session {
   /**
    * The design a connection is on: its own, or its window's (D0189), else the design opened last in the
    * session. A connection that hasn't opened one never sees nothing while a design is open (an agent's
-   * bridge reconnecting, a viewer joining an agent that opened one with no window around).
+   * bridge reconnecting, a viewer joining an agent that opened one with no window around). Where people sign in, a
+   * person's window that has opened none is on none: not in the work of whoever opened one last (Q-a2).
    */
   private designIdOf(c: Client): string | undefined {
     if (c.designId) return c.designId;
     const l = this.leaderOf(c);
-    return l?.designId ?? this.lastOpened();
+    return l?.designId ?? (this.signedInWindow(c) ? undefined : this.lastOpened());
+  }
+
+  /** The window of a person signed in with a device of theirs, which this connection is or follows (Q-a2). */
+  private signedInWindow(c: Client, depth = 0): Client | undefined {
+    if (c.actor?.kind !== "agent") return amongOthers(c.access) ? c : undefined;
+    const l = c.follow && depth <= 4 ? this.clients.get(c.follow) : this.leaderOf(c);
+    return l && l !== c ? this.signedInWindow(l, depth + 1) : undefined;
+  }
+
+  /** Who asks, where people sign in: their own things come first there. Undefined on one's own computer. */
+  private asker(c: Client & { actor: Actor }): Asker | undefined {
+    const w = this.signedInWindow(c), person = w?.actor?.kind === "human" ? w.actor.id : undefined;
+    return person ? { person, people: this.gate?.store.list().people.map((p) => p.name) ?? [] } : undefined;
   }
 
   /** The design opened last, while it is open. */
@@ -2206,7 +2221,7 @@ export class Session {
     }
     // A design is an item in a project (D0364): a project of its own, or the one asked for (design.create `project`).
     if (inLibrary) newLibraryItemPath(this.workspace, inLibrary.library, folder);
-    else if (isKb(this.workspace)) newItemPath(this.workspace, folder, { ...(inProject ? { project: inProject } : {}), title: clean, by: client.actor.kind === "agent" ? client.actor.model : client.actor.id, now: host.now() });
+    else if (isKb(this.workspace)) newItemPath(this.workspace, folder, { ...(inProject ? { project: inProject } : {}), title: clean, by: client.actor.kind === "agent" ? client.actor.model : client.actor.id, ...(client.actor.kind === "agent" && client.actor.onBehalfOf ? { onBehalfOf: client.actor.onBehalfOf } : {}), now: host.now() });
     const made = ownDesignDir(this.workspace, folder);
     writeProjectDir(made, saveProject(project, history));
     // Said here, once it is whole: the folder watch sees a new project's folder before the cell in it, and then nothing (batch 45).
@@ -2710,7 +2725,7 @@ export class Session {
       const isWindow = client.actor.kind === "human" && !client.follow && !client.designId;
       const leader = isWindow ? undefined : this.leaderOf(client);
       const designId = isWindow ? undefined : this.designIdOf(client);
-      const recent = (isWindow ? this.designIdOf(client) : undefined) ?? (this.recent && this.opened.has(this.recent) ? this.recent : undefined);
+      const recent = (isWindow ? this.designIdOf(client) : undefined) ?? (this.signedInWindow(client) ? undefined : this.lastOpened());
       return {
         connection: client.id, role, ...(designId ? { designId } : {}), ...(leader ? { follows: leader.id } : {}),
         ...(recent ? { recentDesignId: recent } : {}), ...(hum ? { defaultHuman: hum } : {}),
@@ -2720,8 +2735,9 @@ export class Session {
     // The person's own designs first, then test designs and KiCad demos.
     // `folders` (batch 16 item 12, D0361): where each lives, for the dropdown's This project (Niulang items there).
     // `project` (D0364): the project each workspace design is in, by folder and title.
-    "cells.list": () => {
-      const ws = scanWorkspace(this.workspace);
+    "cells.list": (_p, client) => {
+      const ws = scanWorkspace(this.workspace), asker = this.asker(client);
+      const by = asker && this.workspace ? examplesBy(this.workspace, asker, ws) : undefined;
       const projects = this.workspace ? listProjects(this.workspace) : [], titles = new Map(projects.map((p) => [p.folder, p.title]));
       // A KiCad copy whose schematic wasn't changed yet has a folder too (its breadboard, its programs): Niulang finds it by that.
       // Only the cells the scan has no schematic of are looked at, by the projects' own lists: no second walk (batch 49 item 2, review).
@@ -2732,10 +2748,16 @@ export class Session {
         const copy = ws.find((w) => w.id === id)?.dir ?? made?.get(id);
         const folders = [...new Set([dir, itemDir(dir), ...(copy ? [copy, itemDir(copy)] : [])].map((f) => normalize(f)))];
         const folder = this.workspace ? projectOfDir(this.workspace, copy ?? dir) : undefined;
-        return { id, label, folders, ...(folder ? { project: { folder, title: titles.get(folder) ?? folder } } : {}) };
+        return { id, label, folders, ...(folder ? { project: { folder, title: titles.get(folder) ?? folder } } : {}), ...(by?.has(id) ? { by: by.get(id)! } : {}) };
       });
     },
-    "projects.list": () => (this.workspace ? listProjects(this.workspace).map(({ folder, title, main, items }) => ({ folder, title, ...(main ? { main } : {}), items })) : []),
+    "projects.list": (_p, client) => {
+      const asker = this.asker(client);
+      return this.workspace ? listProjects(this.workspace).map(({ folder, title, main, items, dir }) => {
+        const by = asker && projectBy(dir, asker);
+        return { folder, title, ...(main ? { main } : {}), items, ...(by ? { by } : {}), ...(asker && !isMine(by, asker) ? { others: true as const } : {}) };
+      }) : [];
+    },
     // Items (D0298): the simple list beside Files, the same rows for the page and for agents (as words).
     // Interconnect and Faults (batch 23 item 4, D0440) show with their add-ons on. Faults: only what is kept (faults.stale
     // reads the library and compares it with the design, cached per state); nothing here generates rows.
@@ -2858,7 +2880,7 @@ export class Session {
       return this.createDesign(name, client, undefined, undefined, project, open !== false, library ? { library } : undefined);
     },
     // Examples (Q0062): cells that come with Qixi, copied whole into the knowledge base.
-    "examples.list": ({ app }) => ({ examples: listExamples(this.workspace, app === "niulang" || (app === "zhinu" && this.features.isOn("niulang"))) }),
+    "examples.list": ({ app }, client) => ({ examples: listExamples(this.workspace, app === "niulang" || (app === "zhinu" && this.features.isOn("niulang")), this.asker(client)) }),
     "examples.of": () => {
       const from = this.workspace && this.design ? designDir(this.workspace, this.design.id) : undefined, example = from && exampleOf(from);
       const shipped = example && shippedHash(example);
@@ -2867,7 +2889,7 @@ export class Session {
     "examples.newer": async ({ cell }, client) => {
       const kb = this.workspace;
       const dir = !kb ? undefined : cell !== undefined ? ((c) => c && join(kb, c.dir))(cellIndex(kb).find((c) => c.id === cell)) : this.design && ((d) => d && itemDir(d))(designDir(kb, this.design.id));
-      const newer = kb && dir ? await exampleNews(kb, dir) : undefined;
+      const newer = kb && dir ? await exampleNews(kb, dir, this.asker(client)) : undefined;
       // One person's settings serve every knowledge base they open: two may hold a cell of the same id.
       if (newer) newer.key = `${fnv1a64(resolve(kb!))}/${newer.key}`;
       if (!newer || (this.prefs.get(personOf(client.actor)).exampleNews?.[newer.key] ?? 0) >= newer.version) return {};
@@ -2884,7 +2906,7 @@ export class Session {
       return { steps, text: realText(steps) };
     },
     "examples.add": async ({ id, another }, client) => addExample(id, {
-      kb: this.workspace, actor: client.actor,
+      kb: this.workspace, actor: client.actor, ...((asker) => (asker ? { asker } : {}))(this.asker(client)),
       make: async (name, project, ref, build) => {
         const { designId } = await this.createDesign(name, client, build, { project, ref }, undefined, false);
         return { designId, dir: designDir(this.workspace!, designId)! };

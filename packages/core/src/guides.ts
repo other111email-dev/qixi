@@ -40,9 +40,11 @@ export const GUIDE_ID = "guide";
 
 const TOOLS = "This step builds the program, so it needs the Arduino IDE's tools on your computer. Without them, press Next.";
 const STOP: GuideStep = { title: "Stop", text: "Press Stop in the Code window. The run ends; the circuit and the program stay as you left them.", at: "A1", open: "code", done: { when: "stopped" }, waits: "Waiting for the run to stop" };
+/** What a person does to build: left out where they can't. */
+const BUILDS = ["Open the Code window and press Build", "If a library is missing, Status names it, and Look up finds it", "Press Run: it saves, builds and starts again"] as const;
 const BUILD: GuideStep = {
   title: "Build the program", text: "This program uses Arduino's Servo library, so it is built first.",
-  bullets: ["Open the Code window and press Build", "If a library is missing, Status names it, and Look up finds it", TOOLS], at: "A1", open: "code", done: { when: "built" }, waits: "Waiting for a build without errors",
+  bullets: [...BUILDS.slice(0, 2), TOOLS], at: "A1", open: "code", done: { when: "built" }, waits: "Waiting for a build without errors",
 };
 
 /** By the example's id (its README's `example`). */
@@ -53,7 +55,7 @@ export const GUIDES: Readonly<Record<string, Guide>> = {
       { title: "What is here", text: "An Arduino Uno (A1) switches a light (D1) on and off. The resistor (R1) keeps the current small enough for both.", at: "D1", also: ["R1", "A1"] },
       { title: "Run it", text: "The program comes built, so it runs at once.", bullets: ["Open the Code window", "Press Run"], at: "A1", open: "code", done: { when: "playing" }, waits: "Waiting for the program to run" },
       { title: "See it blink", text: "The same circuit on a breadboard, as you would wire it. The light follows the run.", at: "D1", open: "breadboard", done: { when: "lit", part: "D1" }, waits: "Waiting for the assembly to be open and D1 to light up" },
-      { title: "Make it faster", text: "delay(500) waits half a second. Shorter waits, faster blinks.", bullets: ["In the Code window, press Source", "Change both delay(500) to delay(100)", "Press Run: it saves, builds and starts again", TOOLS], at: "A1", open: "code", done: { when: "playing", changed: true }, waits: "Waiting for your changed program to run" },
+      { title: "Make it faster", text: "delay(500) waits half a second. Shorter waits, faster blinks.", bullets: ["In the Code window, press Source", "Change both delay(500) to delay(100)", BUILDS[2], TOOLS], at: "A1", open: "code", done: { when: "playing", changed: true }, waits: "Waiting for your changed program to run" },
       STOP,
       { title: "Done", text: "You changed a program and saw what it does, without a wire in your hand. Next: add the example Knob servo, where a knob turns something.", at: "D1" },
     ],
@@ -127,6 +129,6 @@ export function guideWalkthrough(guide: Guide, project: Project, at?: GuidePlace
   if (!any) return undefined;
   return {
     uuid: GUIDE_ID, title: guide.title,
-    steps: guide.steps.map((s) => ({ title: s.title, text: s.text, ...(s.bullets ? { bullets: s.bullets.flatMap((b) => (b === TOOLS ? toolsLine(at, s) : [b])) } : {}), anchor: of(s.at) ?? { type: "symbol" as const, id: any.uuid }, highlight: (s.also ?? []).flatMap((r) => of(r) ?? []) })),
+    steps: guide.steps.map((s) => ({ title: s.title, text: s.text, ...(s.bullets ? { bullets: s.bullets.flatMap((b) => (b === TOOLS ? toolsLine(at, s) : at && !at.own && at.noBuild && (BUILDS as readonly string[]).includes(b) ? [] : [b])) } : {}), anchor: of(s.at) ?? { type: "symbol" as const, id: any.uuid }, highlight: (s.also ?? []).flatMap((r) => of(r) ?? []) })),
   };
 }

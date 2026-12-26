@@ -49,7 +49,7 @@ export function leastSquares(a: number[][], b: number[]): number[] {
   return x;
 }
 
-export interface Network { /** s. */ tau: number[]; /** K per watt; they add up to the steady value. */ k: number[]; /** The most it may be off, as a share of the curve's largest: at the steps from the curve it was made from, and between them from other terms that fit the steps as well. */ off: number }
+export interface Network { /** s. */ tau: number[]; /** K per watt; they add up to the steady value. */ k: number[]; /** About how much it is off at the worst moment, as a share of the curve's largest: at the steps from the curve it was made from, and between them from other terms that fit the steps as well. An estimate, not a bound; the mesh's own error comes on top. */ off: number }
 
 /**
  * The network of a curve: `y` at the end of each of CalculiX's steps (`times`), then the steady value. The times of the
@@ -58,7 +58,9 @@ export interface Network { /** s. */ tau: number[]; /** K per watt; they add up 
  * What happens between two steps, and above all before the first, the curve doesn't show: a first step longer than the
  * whole warming up is met by almost any terms. So other terms are fitted too, half a place along and from a tenth of the
  * first step on, and where the two differ between the steps nobody knows which is right. On exact curves with steps far too
- * long that difference is what the network is really off (heat-network.test.ts).
+ * long that difference is about what the network is really off (heat-network.test.ts). It is an estimate: of 305 random curves a
+ * review tried, 17 were really further off, by up to some 15 % of it with a held face (12.6 % said, 14.5 % real). And it is
+ * against the curve given, so what the mesh does to that curve comes on top.
  */
 export function networkOf(times: readonly number[], y: readonly number[]): Network {
   const most = Math.max(...y.map(Math.abs));
@@ -91,5 +93,5 @@ function fit(times: readonly number[], y: readonly number[], most: number, first
 
 /** K per watt, `t` s after a watt went on and stayed on. */
 export const networkAt = (n: Pick<Network, "tau" | "k">, t: number): number => n.k.reduce((s, k, i) => s + k * -Math.expm1(-t / n.tau[i]!), 0);
-/** The most a network may differ from its curve before it isn't used (a choice). */
+/** How far off a network may be estimated to be and still be used (a choice). */
 export const NETWORK_OFF = 0.02;

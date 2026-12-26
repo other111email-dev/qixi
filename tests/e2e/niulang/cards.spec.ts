@@ -94,9 +94,13 @@ test("Niulang: face, edge and item cards in the corner; a split face's pieces", 
   await ben.call("niulang.feature.add", { item, feature: { feature: "pocket", title: "Slot", type: "through-all", sketch: rect("Slot profile", 8, -1, 12, 1, 20) } });
   await expect(row(page, "Slot")).toBeVisible({ timeout: 60_000 });
   await loaded(page);
-  await clickAt(page, [10, -5, 10]);
-  await expect(face).toContainText("Split into 2 pieces");
-  await expect(page.getByTestId("item-status")).toHaveCount(0); // nothing uses the face, and its pieces are one plane: the card says it (batch 49)
+  // The row is there before the cut body is drawn: a click that comes too early picks a face of the old one.
+  await expect(async () => {
+    await clickAt(page, [10, -5, 10]);
+    await expect(face).toContainText("Split into 2 pieces", { timeout: 1500 });
+  }).toPass({ timeout: 60_000 });
+  // Over the tree only what is so: the rectangles' free values. Nothing uses the split face, and its pieces are one plane: the card says it (batch 49).
+  await expect(page.getByTestId("item-status")).toHaveText("2 sketches aren't fully constrained");
   await face.getByRole("button", { name: "Pieces 2" }).click();
   await expect(face.getByTestId("piece")).toHaveCount(2);
   await face.getByTestId("piece").nth(1).click();

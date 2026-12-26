@@ -12,6 +12,7 @@ export function placeWords(p: HeatPlaceTime): string {
     const row = [1e-3, 1e-2, 0.03, 0.1, 0.3, 1].map((f) => `${sig(networkAt(d, f * last))} after ${timeWords(f * last)}`).join(", ");
     out.push(`  ${d.id} (${d.words}): ${d.id === REST ? "K by itself" : "K for each watt"}: ${row}, ${sig(end)} settled.`);
   }
+  if (p.drives.length) out.push(`  These curves are an estimated ${sig(100 * Math.max(...p.drives.map((d) => d.off)), 1)} % off at their worst moment; it may be somewhat more, and the mesh's own error comes on top.`);
   return out.join("\n");
 }
 

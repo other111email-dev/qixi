@@ -12,6 +12,9 @@ import { SCALE_CSS } from "@qixi/view3d/strength-colours";
 import { cancelStrength, patch, put, strengthNow, useStrength } from "./strength-open.tsx";
 import { num, numBox, StudyChips, useMeshSize } from "./strength-parts.tsx";
 
+/** The last start temperature each body had, for when its time is ticked again; kept while the page is open, as the form goes with its cell. */
+const lastStart = new Map<string, number>();
+
 export function HeatForm() {
   const s = useNiulang(), o = useStrength("heat");
   const [watts, setWatts] = useState(""), [kept, setKept] = useState(""), [h, setH] = useState(""), [air, setAir] = useState("");
@@ -22,8 +25,9 @@ export function HeatForm() {
 
   const who = o && `${o.item}\n${o.body}`, view = o?.heat;
   const busy = view?.job?.state === "running" || view?.job?.state === "stopping";
-  /** The start temperature as it is typed, and the last one kept, for when the time is ticked again. */
-  const [begin, setBegin] = useState<string>(), lastStart = useRef<number>(undefined);
+  /** The start temperature as it is typed. */
+  const [typed, setTyped] = useState<{ of: string; text: string }>();
+  const begin = typed && typed.of === who ? typed.text : undefined, setBegin = (text: string | undefined) => setTyped(text === undefined ? undefined : { of: who!, text });
   const take = (v: HeatView, for_: string) => { const now = strengthNow("heat"); if (now && `${now.item}\n${now.body}` === for_) patch({ heat: v }); };
   useEffect(() => {
     const now = strengthNow("heat");
@@ -150,9 +154,10 @@ export function HeatForm() {
           <span className="nl-small" data-testid="heat-material" title={m?.source}>{m?.words ?? (own ? "Given value" : "No material")}{m?.conductivity !== undefined ? ` · conducts ${sig(m.conductivity)} W/(m·K)` : " · conductivity not known here"}{timed ? (m?.capacity !== undefined ? ` · takes ${sig(m.capacity, 4)} J/(kg·K) to warm` : " · specific heat not known here") : ""}</span>
           <button type="button" className="mini" aria-expanded={!!conducts} onClick={() => setConducts(conducts ? undefined : { value: own?.value.toString() ?? "", from: own?.from ?? "", heats: ownHeats?.value.toString() ?? "", heatsFrom: ownHeats?.from ?? "" })}>Its values…</button>
           <label className="nl-small" title="From the moment the heat goes on until it has settled. A live run of a circuit needs it to warm this part with its own heat. Takes a few minutes more."><input type="checkbox" checked={timed} data-testid="heat-time" onChange={(e) => {
-            if (!e.target.checked) lastStart.current = view.setup.time?.start;
+            const had = view.setup.time?.start, last = lastStart.get(who!);
+            if (!e.target.checked) { if (had === undefined) lastStart.delete(who!); else lastStart.set(who!, had); }
             setBegin(undefined);
-            void set("Setting…", { time: !e.target.checked ? null : lastStart.current !== undefined ? { start: lastStart.current } : {} });
+            void set("Setting…", { time: !e.target.checked ? null : last !== undefined ? { start: last } : {} });
           }} /> how it warms up too</label>
           {timed && <label className="nl-small" title="The whole part is at this temperature when the heat goes on. Empty: that of what cools it">from <input className="field-input nl-num" type="text" inputMode="decimal" spellCheck={false} value={begin ?? view.setup.time?.start?.toString() ?? ""} placeholder={coolants.length === 1 ? String(coolants[0]) : ""} aria-label="Temperature it starts at (°C)" onChange={(e) => setBegin(e.target.value)} onBlur={() => void saveBegin()} onKeyDown={(e) => { e.stopPropagation(); if (e.key === "Enter") { e.preventDefault(); void saveBegin(); } }} /> °C</label>}
           {mesh.box(view.size, view.autoSize, (size) => s.run("Setting the mesh size…", async () => { await s.call("strength.set", { item: o.item, body: o.body, size } as never); await again(); }))}

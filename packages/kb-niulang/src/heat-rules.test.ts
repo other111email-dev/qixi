@@ -1,5 +1,6 @@
 /** What steady heat refuses, notices and says (Niulang 0261): nothing filled in, nowhere for the heat to go, out of date, an agent with its own tools, Stop. */
 import { nextSteps } from "./heat-solve.ts";
+import { lookAt } from "./heat-steps.ts";
 import { networkAt } from "@niulang/core";
 import type { Actor } from "@zhinu/core";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -112,7 +113,19 @@ describe.skipIf(!here)("steady heat: runs", () => {
     expect(Math.abs(p.settled - v.result!.passes.at(-1)!.hottest.celsius)).toBeLessThan(0.1);
     const a = await k.as(agent), text = String(await HEAT_TOOLS[0]!.run({ item: "warm", at: [20, 10, 10] }, ((m: string, q: object) => a.call(`niulang.${m}` as never, q as never)) as never));
     expect(text).toMatch(/heat-1 \(all through the body\): K for each watt: [\d.e-]+ after/);
+    expect(text).toMatch(/an estimated [\d.e-]+ % off at their worst moment; it may be somewhat more, and the mesh's own error comes on top\.$/);
     a.close();
+  }, 300_000);
+
+  it("over time with every face kept at a temperature: the surface can't warm up, said at once, and the settled answer stands", async () => {
+    await block("shell", "aluminium");
+    const at = [[20, 10, 0], [20, 10, 10], [0, 10, 5], [40, 10, 5], [20, 0, 5], [20, 20, 5]] as [number, number, number][], faces = await Promise.all(at.map((p) => k.face("shell-body", p)));
+    await k.b.call("niulang.heat.set", { item: "shell", source: { watts: 50 }, temperature: { faces, celsius: 25 }, time: {} });
+    const v = await runHeat(k, "shell");
+    expect(v.result!.time).toBeUndefined();
+    expect(v.result!.notes.join("\n")).toMatch(/How it warms up wasn't worked out: every face is kept at a temperature, so the surface can't warm up; only the inside does, and that isn't shown\. The settled temperatures don't need it\./);
+    expect(v.result!.passes.at(-1)!.hottest.celsius).toBeGreaterThan(25);
+    await expect(k.b.call("niulang.heat.time", { item: "shell" })).rejects.toThrow(/couldn't be worked out; its result says why/);
   }, 300_000);
 
   it("a mesh size larger than the part allows: the finer mesh is the same one, and that is said first", async () => {
@@ -145,4 +158,14 @@ it("how it warms up is worked out again with steps that suit it (batch 49 item 5
   expect(nextSteps(at, { ...good, settled: 2 })).toEqual({ last: 4, first: 1e-5 });
   expect(nextSteps(at, { ...good, early: 0.3 })).toEqual({ last: 1000, first: expect.closeTo(1e-6, 12) });
   expect(nextSteps({ last: 1000, first: 1e-8 }, { ...good, early: 0.3 })).toBeUndefined();
+});
+
+it("a held face that jumps is no reason for shorter steps, nor are the points right beside it; the part having moved is", () => {
+  // Twenty-one points: the first held at 35 K more than the start, the next right beside it.
+  const row = (beside: number, rest: number) => [35, beside, ...Array<number>(19).fill(rest)], end = row(35, 35), held = (i: number) => i === 0;
+  expect(lookAt([...row(17, 0.1), ...row(30, 20), ...row(35, 34.9), ...end], 3, 21, held)).toEqual({ short: expect.closeTo(0.1 / 35, 9), early: expect.closeTo(0.1 / 35, 9), settled: 2 });
+  expect(lookAt([...row(33, 14), ...end], 1, 21, held).early).toBeCloseTo(0.4, 9);
+  // Nothing jumps: one quick point is enough, as a small spot heated on a large part.
+  expect(lookAt([0, 17, ...Array<number>(19).fill(0), 0, 35, ...Array<number>(19).fill(1)], 1, 21, held).early).toBeCloseTo(17 / 35, 9);
+  expect(lookAt([0, 0, 0, 0], 1, 2, () => false)).toEqual({ short: 0, early: 0, settled: 0 });
 });

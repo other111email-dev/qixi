@@ -24,7 +24,7 @@ import {
   type AddPanelPositionOptions,
 } from "dockview-react";
 import "dockview-react/dist/styles/dockview.css";
-import { Suspense, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { createPortal } from "react-dom";
 import { TrashDialog } from "./TrashDialog.tsx";
 import { useExplorerReveal } from "./explorer-reveal.ts";
@@ -983,7 +983,7 @@ function Shell({ api }: { api: React.RefObject<DockviewApi | null> }) {
   // form (New, Import from another tool, Open a KiCad file: the old menu's, D0456), Create "<typed>"… is added as you
   // type; Export stays here, the one way to it besides its key.
   const examples = useExamples();
-  barActions.list = useMemo(() => [
+  const offered = useMemo(() => [
     // Whoever may make cells (D0127 roles: not a technician); offline the form still opens KiCad files and imports in the page.
     ...(editor0 || src.mode === "offline" ? [{ id: "__add__", label: "Add a cell…", run: () => z.askNewDesign() }] : []),
     ...(z.project ? [{ id: "__export__", label: "Export for another tool…", run: () => z.setInterop("export") }] : []),
@@ -992,6 +992,8 @@ function Shell({ api }: { api: React.RefObject<DockviewApi | null> }) {
     // The examples that come with Qixi (Q0062), last: a click adds one whole to the knowledge base and opens it. One that is there already is a cell like the others above; an assembly opens in Niulang.
     ...(editor0 ? exampleRows(examples.list, (id) => void examples.add(id)) : []),
   ], [src.mode, editor0, !!z.project, examples, src.client]);
+  // Before the page is painted.
+  useLayoutEffect(() => barActions.set(offered), [offered]);
   /** A new, empty schematic or layout window, its title's search focused (L7, D0456). */
   const newCellWindow = (kind: "schematic" | "layout") => {
     const d = api.current;

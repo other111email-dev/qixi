@@ -189,7 +189,7 @@ export function projectOfDir(kb: string, dir: string): string | undefined {
  * here, its folder a slug of the name (D0471's rule, e8) and the words kept as its title. Makes the (empty) item
  * folder, so findItemDir finds it.
  */
-export function newItemPath(kb: string, name: string, opts: { project?: string; title?: string; by?: string; now?: string } = {}): string {
+export function newItemPath(kb: string, name: string, opts: { project?: string; title?: string; by?: string; onBehalfOf?: string; now?: string } = {}): string {
   // Names checked before anything is made (batch 32 review, Y finding 1: `project: "../../outside"` made folders
   // outside the knowledge base, because the existing-project branch ran before the check).
   if (!isSafeFolderName(name, true)) throw new Error(`"${name}" can't be a cell folder name (no slashes, and not starting with .)`);
@@ -211,7 +211,7 @@ export function newItemPath(kb: string, name: string, opts: { project?: string; 
   if (!isUnder(projects, join(dir, name))) throw new Error(`"${folder}" is not a project folder in this knowledge base`);
   mkdirSync(dir, { recursive: true });
   if (!readProjectMeta(dir)) {
-    const node = projectNode(folder, asked ?? (opts.title?.trim() || name), name, opts.by ?? "zhinu", opts.now ?? new Date().toISOString(), asked ? "made for its first item, by the name asked for" : "made with its first item");
+    const node = projectNode(folder, asked ?? (opts.title?.trim() || name), name, opts.by ?? "zhinu", opts.now ?? new Date().toISOString(), asked ? "made for its first item, by the name asked for" : "made with its first item", opts.onBehalfOf);
     writeFileSync(join(dir, "README.md"), frontMatterText({ ...node, schemaVersion: 2 }, `# ${node.title}\n`));
   }
   mkdirSync(join(dir, name), { recursive: true });

@@ -8,7 +8,7 @@
  * θ = (qL/k) [1 − Σ 8/(π²(2n+1)²) e^(−(2n+1)²π²αt/4L²)].
  */
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { euler, type HeatPlaceTime, networkAt } from "@niulang/core";
+import { euler, heatTimes, type HeatPlaceTime, networkAt } from "@niulang/core";
 import { findPrograms, missingWords } from "./strength-programs.ts";
 import { box, compare, outline, strengthKb, type StrengthKb } from "./strength-harness.ts";
 import { runHeat } from "./vibration-harness.ts";
@@ -43,7 +43,7 @@ describe.skipIf(!here)("heat over time against known answers", () => {
     say(`LUMP | CalculiX's curve against the exact one | at most ${(100 * Math.max(...p.times.map((t, i) => Math.abs(d.curve[i]! / d.curve.at(-1)! + Math.expm1(-t / tau))))).toFixed(3)} % of the rise`);
     expect(off).toBeLessThan(0.003);
     for (const f of [0.1, 0.5, 1, 2, 4]) expect(compare(`The network, ${f} τ (${(f * tau).toFixed(0)} s): above the air, K`, (1 / (10 * A)) * -Math.expm1(-f), networkAt(d, f * tau)), `${f}`).toBeLessThan(0.01);
-    say(`LUMP | network against CalculiX's curve | ${(100 * atSteps(d, p.times)).toFixed(4)} % | ${d.tau.length} terms, ${p.times.length} steps | says of itself: at most ${(100 * d.off).toFixed(3)} %`);
+    say(`LUMP | network against CalculiX's curve | ${(100 * atSteps(d, p.times)).toFixed(4)} % | ${d.tau.length} terms, ${p.times.length} steps | says of itself: about ${(100 * d.off).toFixed(3)} %`);
   }, 300_000);
 
   it("a bar cold at one end, heated at the other", async () => {
@@ -56,7 +56,7 @@ describe.skipIf(!here)("heat over time against known answers", () => {
     const hot = await k.b.call("niulang.heat.time", { item: "bar", at: [100, 5, 2] }), mid = await k.b.call("niulang.heat.time", { item: "bar", at: [50, 5, 4] });
     for (const [where, p, x] of [["heated end", hot, 0.1], ["half way", mid, 0.05]] as const) {
       const d = p.drives[0]!;
-      say(`BAR | ${where}: network against CalculiX's curve | ${(100 * atSteps(d, p.times)).toFixed(4)} % | ${d.tau.length} terms | says of itself: at most ${(100 * d.off).toFixed(3)} % | CalculiX's curve against the exact one | at most ${(100 * Math.max(...p.times.map((t, i) => Math.abs(d.curve[i]! - exact(t, x)) / (full * (x / L))))).toFixed(3)} % of the rise`);
+      say(`BAR | ${where}: network against CalculiX's curve | ${(100 * atSteps(d, p.times)).toFixed(4)} % | ${d.tau.length} terms | says of itself: about ${(100 * d.off).toFixed(3)} % | CalculiX's curve against the exact one | at most ${(100 * Math.max(...p.times.map((t, i) => Math.abs(d.curve[i]! - exact(t, x)) / (full * (x / L))))).toFixed(3)} % of the rise`);
       let worst = 0;
       for (const t of p.times) worst = Math.max(worst, Math.abs(networkAt(d, t) - exact(t, x)) / (full * (x / L)));
       say(`BAR | ${where}: network against the exact curve | at most ${(100 * worst).toFixed(3)} % of the rise`);
@@ -81,7 +81,7 @@ describe.skipIf(!here)("heat over time against known answers", () => {
     const d = p.drives.find((x) => x.id !== "rest")!, full = exact(1e9);
     let worst = 0, when = 0, half = 0;
     for (let t = p.times[0]!; t < p.times.at(-1)!; t *= 1.05) { const x = Math.abs(networkAt(d, t) - exact(t)) / full; if (x > worst) { worst = x; when = t; } if (!half && networkAt(d, t) > networkAt(d, 1e9) / 2) half = t; }
-    say(`${name} | network against the exact curve | at most ${(100 * worst).toFixed(3)} % of the rise, at ${when.toPrecision(3)} s | says of itself: at most ${(100 * d.off).toFixed(3)} % | first step ${p.times[0]!.toPrecision(3)} s, last ${p.times.at(-1)!.toPrecision(3)} s, ${p.times.length} steps`);
+    say(`${name} | network against the exact curve | at most ${(100 * worst).toFixed(3)} % of the rise, at ${when.toPrecision(3)} s | says of itself: about ${(100 * d.off).toFixed(3)} % | first step ${p.times[0]!.toPrecision(3)} s, last ${p.times.at(-1)!.toPrecision(3)} s, ${p.times.length} steps`);
     return worst;
   };
   it("a held face with weak air beside it warms as fast as without the air (the review's case)", async () => {
@@ -99,6 +99,25 @@ describe.skipIf(!here)("heat over time against known answers", () => {
       expect(against(name, await k.b.call("niulang.heat.time", { item: "cube", at: [20, 10, 10] }), exact)).toBeLessThan(0.01);
     }
   }, 400_000);
+  it("a face held at another temperature than the start takes one round of steps, not one after the other", async () => {
+    await clear();
+    await k.b.call("niulang.heat.set", { item: "bar", source: { faces: [ends[1]], watts: 1 }, temperature: { faces: [ends[0]], celsius: 60 }, time: { start: 25 } });
+    const v = await runHeat(k, "bar"), full = heatTimes(1).length;
+    expect(v.result!.notes).toEqual([]);
+    say(`BAR | held at 60 °C, from 25 °C | ${v.result!.time!.steps} steps`);
+    expect(v.result!.time!.steps).toBe(full); // each round more has some 13 steps more
+    // Without the watt: 35 K times what a bar held at x = 0 and closed at x = L has gone at x.
+    const L = 0.1, a = K / (RHO * C), gone = (t: number, x: number) => { let s = 0; for (let n = 0; n < 3000; n++) { const b = ((2 * n + 1) * Math.PI) / (2 * L); s += (2 / (b * L)) * Math.sin(b * x) * Math.exp(-a * b * b * t); } return 35 * (1 - s); };
+    const rest = async (at: number[]) => { const p = await k.b.call("niulang.heat.time", { item: "bar", at: at as [number, number, number] }); return { on: p.on, d: p.drives.find((d) => d.id === "rest")!, times: p.times }; };
+    const far = await rest([100, 5, 2]);
+    for (const t of [20, 60, 200]) expect(Math.abs(compare(`Bar warming from its held end, closed end, ${t} s: K`, gone(t, L), networkAt(far.d, t))), `${t}`).toBeLessThan(0.01);
+    // Near the held face, where the one round of steps is hardest on it.
+    const near = await rest([3, 5, 4]);
+    let worst = 0;
+    for (let t = near.times[0]!; t < near.times.at(-1)!; t *= 1.1) worst = Math.max(worst, Math.abs(networkAt(near.d, t) - gone(t, near.on[0] / 1000)) / 35);
+    say(`BAR | ${near.on[0].toFixed(2)} mm from its held end: network against the exact curve | at most ${(100 * worst).toFixed(3)} % | says of itself: about ${(100 * near.d.off).toFixed(3)} %`);
+    expect(worst).toBeLessThan(0.02);
+  }, 300_000);
   it("a held face and air that matters as much", async () => {
     await clear();
     await k.b.call("niulang.heat.set", { item: "bar", source: { faces: [ends[1]], watts: 10 }, temperature: { faces: [ends[0]], celsius: 25 }, air: { h: 100, celsius: 25 } });

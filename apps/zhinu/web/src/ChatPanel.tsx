@@ -15,7 +15,7 @@ import { EDIT_ACTIONS, type EditAction, type Keymap, type ReleaseCells, releaseC
 import { CameraScan, UnitChip } from "./unit/UnitChip.tsx";
 import { unitCodeOf } from "./unit/chat-scan.ts";
 import { voiceCommand } from "./voice.ts";
-import { GUIDES, guideWalkthrough, REAL_ID } from "@zhinu/core";
+import { amongOthers, GUIDES, guideWalkthrough, REAL_ID } from "@zhinu/core";
 import { playReal } from "./make-real.tsx";
 import { commandName, runChatCommand } from "./chat-commands.ts";
 import { type ChatAction, type ChatCard, runUnitCommand, UNIT_COMMANDS, UNIT_HELP } from "./chat-unit-commands.ts";
@@ -33,7 +33,8 @@ import { chatStore as store, zhinuChatHost, zhinuChatInk } from "./chat-host.ts"
 
 /** The first thing a person sees in the chat: no model needed, so it works offline (D0035). */
 
-function welcome(km: Keymap, voice = false, needsModel = false): string {
+/** `server`: signed in on a Qixi elsewhere, whose folders aren't this person's. */
+function welcome(km: Keymap, voice = false, needsModel = false, server = false): string {
   const k = (a: EditAction) => (km[a].length ? km[a].map((c) => `**${showCombo(c)}**`).join(" / ") : "*(no key)*");
   // Phones and tablets: no keyboard, so the schematic shows an edit toolbar instead (D0050).
   if (touchScreen)
@@ -61,7 +62,7 @@ function welcome(km: Keymap, voice = false, needsModel = false): string {
     "",
     "Forgot a key, or want different ones? Just ask: *“how do I draw a wire?”*, *“make wire Ctrl+W”*. I can also do edits for you: *“add a 10k pull-up on R3”*, *“start a new cell called preamp”*, *“export this to KiCad”*.",
     "",
-    `**From other tools:** drop KiCad or Altium files (or a netlist from OrCAD, PADS, Virtuoso…) on the window, pick **Add a cell…** → **Import from another tool** (in the Workspace or a window's cell list; ${k("importFrom")}), or ask me: *“import the Altium project in ~/Downloads/board”*. **Export for another tool** (${k("exportFor")}) goes the other way.`,
+    `**From other tools:** drop KiCad or Altium files (or a netlist from OrCAD, PADS, Virtuoso…) on the window, ${server ? "or " : ""}pick **Add a cell…** → **Import from another tool** (in the Workspace or a window's cell list; ${k("importFrom")})${server ? "" : ", or ask me: *“import the Altium project in ~/Downloads/board”*"}. **Export for another tool** (${k("exportFor")}) goes the other way.`,
   ].join("\n");
 }
 
@@ -300,7 +301,7 @@ function OwnerChatPanel() {
       historyKey={src.designId ? "zhinu" : undefined}
       historyNote="Above: this chat so far (saved in the knowledge base's chat/ folder). Asking goes on with it; ☰ has your other chats and New chat."
       {...(src.me?.id ? { person: src.me.id } : {})}
-      welcome={welcome(keymap, !!voiceOk?.available, !!status && !status.config.model && status.config.provider === "openai-compatible")}
+      welcome={welcome(keymap, !!voiceOk?.available, !!status && !status.config.model && status.config.provider === "openai-compatible", amongOthers(client?.hello.access))}
       hideWelcome={settings}
       commandsReady={!!z.project}
       sendRef={sendRef}

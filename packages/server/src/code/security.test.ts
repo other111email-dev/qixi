@@ -212,7 +212,7 @@ describe("no Arduino tools", () => {
         expect(await said(false, chip)).toMatch(/isn't on this computer.*Arduino IDE/);
         const server = await said(true, chip);
         expect(server).not.toMatch(/this computer|IDE/);
-        expect(server).toMatch(fenced() ? /docs\/server\.md/ : /bubblewrap/); // the owner's: how to add them
+        expect(server).toMatch(fenced() ? /guide to setting up a server/ : /bubblewrap/); // the owner's: how to add them
       }
     } finally {
       if (was === undefined) delete process.env["ARDUINO_PACKAGES"];

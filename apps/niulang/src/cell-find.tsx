@@ -8,7 +8,7 @@
  */
 import { useContext, useEffect, useRef, useState } from "react";
 import { rectangleSketch, meshSizeWords } from "@niulang/core";
-import { agoWords } from "@zhinu/core";
+import { agoWords, amongOthers } from "@zhinu/core";
 import { AddCellForm, CellFinder, cellName, ChipChoice, type FinderAction, type FinderItem, FormField } from "@qixi/workbench";
 import { exampleActions, useExamples } from "./examples.ts";
 import { askNewPart } from "./pad-form.tsx";
@@ -148,7 +148,12 @@ export function AddCell() {
       if (!asked) return;
       setName(asked.name);
       asked = undefined;
-      setWay("new"); setKind("part"); setError(undefined); setFile(undefined); setUnit(undefined); setProject(openProject);
+      setWay("new"); setKind("part"); setError(undefined); setFile(undefined); setUnit(undefined);
+      // Where people sign in (Q-a2), not into another person's project unasked.
+      if (amongOthers(s.client.hello.access)) {
+        setProject("");
+        void s.client.call("projects.list", {}).then((l) => l.some((p) => p.folder === openProject && !p.others) && setProject((now) => now || openProject), () => undefined);
+      } else setProject(openProject);
       setOpen(true);
     };
     take();

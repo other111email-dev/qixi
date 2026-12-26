@@ -8,7 +8,10 @@ import { afterAll, describe, expect, it, vi } from "vitest";
 import { serve } from "./index.ts";
 import { SymbolLibraries } from "./library.ts";
 
-const dirs = ["ZHINU_KB", "ZHINU_CONFIG_DIR", "ZHINU_CACHE_DIR"].map((k) => (process.env[k] = mkdtempSync(join(tmpdir(), "zhinu-first-"))));
+const dirs = [0, 1, 2].map(() => mkdtempSync(join(tmpdir(), "zhinu-first-")));
+process.env.ZHINU_KB = dirs[0]!;
+process.env.ZHINU_CONFIG_DIR = dirs[1]!;
+process.env.ZHINU_CACHE_DIR = dirs[2]!;
 process.env.ZHINU_FEATURES = "core";
 afterAll(() => { for (const d of dirs) rmSync(d, { recursive: true, force: true }); });
 

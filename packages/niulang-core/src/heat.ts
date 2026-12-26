@@ -128,7 +128,8 @@ export interface HeatPlaceTime {
   settled: number;
   /**
    * One per source of the setup (and `rest`, "1 W" of which is always on, when the start isn't what cools it): the K a watt
-   * gives here is Σ kᵢ (1 − e^(−t/τᵢ)). `off`: the most that differs from CalculiX's own curve, as a share of its largest.
+   * gives here is Σ kᵢ (1 − e^(−t/τᵢ)). `off`: about how much that is off at the
+   * worst moment, as a share of its largest: an estimate, not a bound, and the mesh's own error comes on top (`networkOf`).
    */
   drives: { id: string; words: string; watts: number; tau: number[]; k: number[]; off: number; /** CalculiX's own: K per watt at `times`, then at the end. */ curve: number[] }[];
   times: number[];

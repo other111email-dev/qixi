@@ -11,7 +11,7 @@
  * Create "<typed>"… (name filled in), the New cell key and the chat.
  */
 import { AddCellForm, ChipChoice, FormField } from "@qixi/workbench";
-import { cellFolderName, projectOfCell, type ProjectInfo } from "@zhinu/core";
+import { amongOthers, cellFolderName, projectForNew, type ProjectInfo } from "@zhinu/core";
 import { type KeyboardEvent, useEffect, useMemo, useRef, useState } from "react";
 import { type NewCellAsk, useZhinu } from "./context.tsx";
 import { useExamples } from "./examples.ts";
@@ -24,15 +24,13 @@ const OWN_PROJECT = "";
 
 const toast = (text: string) => window.dispatchEvent(new CustomEvent("zhinu-toast", { detail: text }));
 
-
-/** The project the open cell is in (shared with the agent's create_cell, batch 32 g5). */
-export const projectOf = projectOfCell;
-
 export function AddCell() {
   const z = useZhinu();
   const ask = z.newDesignAsk || {};
   const client = z.src.client;
   const live = !!client;
+  /** Where people sign in (Q-a2): the window in front may show another's work, so what one makes opens. */
+  const shared = amongOthers(client?.hello.access);
   const [way, setWay] = useState<Way>(ask.way ?? (live ? "new" : "kicad"));
   const [name, setName] = useState(ask.name ?? "");
   const [kind, setKind] = useState<Kind>("pcb");
@@ -83,7 +81,7 @@ export function AddCell() {
     void client.call("projects.list", {}).then((l) => {
       if (!on) return;
       setProjects(l);
-      const mine = projectOf(z.src.designId, l);
+      const mine = projectForNew(z.src.designId, l);
       if (mine && !projectPicked.current) setProject(mine);
     }, () => undefined);
     if (z.has("layout")) void client.call("layout.technology.list", {}).then((r) => on && setIcTech(r.technologies.find((t) => t.kind === "ic")?.id), () => undefined);
@@ -100,7 +98,7 @@ export function AddCell() {
     if (!client) return;
     setBusy(true);
     try {
-      const opens = !!ask.open || (kind === "ic" && !!icTech);
+      const opens = !!ask.open || shared || (kind === "ic" && !!icTech);
       const r = await client.call("cell.create", { name: name.trim(), ...(folder ? { project: folder } : {}), ...(opens ? {} : { open: false }) });
       close();
       // Onto the Workspace only (batch 30 e6, D0500; Ben, 2026-12-08: "can you decouple what is open in schematic/layout
@@ -146,7 +144,7 @@ export function AddCell() {
     // Only an owner takes one in (Q0063).
     ...(live && (z.src.client?.hello.access?.level ?? "owner") === "owner" ? [{ id: "qixi", label: "From another Qixi", title: "A whole project, from the file another Qixi made (.qixi)" }] : []),
   ];
-  const note = way === "qixi" ? "Shows what it brings first" : way === "example" ? "Copied into your knowledge base, and opened" : !live ? "Opens here, in this browser" : ask.open ? "Opens in this window and joins the Workspace" : "Joins the Workspace: click it there to open it";
+  const note = way === "qixi" ? "Shows what it brings first" : way === "example" ? "Copied into your knowledge base, and opened" : !live ? "Opens here, in this browser" : ask.open || shared ? "Opens in this window and joins the Workspace" : "Joins the Workspace: click it there to open it";
   return (
     <>
       <div className="help-back add-cell-back" onClick={close}>
@@ -167,7 +165,7 @@ export function AddCell() {
             ]} /></FormField>
             <FormField label="Project">
               <select className="field-input" value={project} onChange={(e) => { projectPicked.current = true; setProject(e.target.value); }} aria-label="Project" disabled={busy || !live}>
-                {projects.map((p) => <option key={p.folder} value={p.folder}>{p.title}</option>)}
+                {projects.map((p) => <option key={p.folder} value={p.folder}>{p.title}{p.others && p.by ? ` (${p.by}'s)` : ""}</option>)}
                 <option value={NEW_PROJECT}>New project…</option>
                 <option value={OWN_PROJECT}>(none)</option>
               </select>

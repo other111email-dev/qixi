@@ -32,6 +32,9 @@ describe("a guide's steps (D0540)", () => {
     const there = said({ own: false, noBuild: "Only the owner of this server can build programs" });
     expect(there).toMatch(/Only the owner of this server can build programs\.\nUntil it is built, this example can't run\./);
     expect(there).toMatch(/Until then, press Next/);
+    // Nobody is told to press what they can't; where it can be built, they are.
+    expect(there).not.toMatch(/press Build|Look up|it saves, builds/);
+    for (const x of [said(), said({ own: false })]) expect(x).toMatch(/press Build[^]*Look up[^]*it saves, builds|it saves, builds[^]*press Build[^]*Look up/);
     expect(said({ own: false })).not.toMatch(/Until/);
     for (const x of [there, said({ own: false })]) expect(x).not.toMatch(/your computer|Arduino IDE/);
   });

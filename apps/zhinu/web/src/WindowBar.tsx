@@ -187,7 +187,7 @@ interface SearchModelProps {
 function useCellSearch(p: SearchModelProps, q: string) {
   const z = useZhinu();
   const [at, setAt] = useState<number>();
-  const mine = z.prefs.workspace?.zhinu;
+  const mine = z.prefs.workspace?.zhinu, me = z.src.client?.hello.access?.person;
   const used = useMemo(() => new Map((z.prefs.recent?.zhinu ?? []).map((r) => [r.id, Date.parse(r.at)])), [z.prefs.recent?.zhinu]);
   // The Workspace's cells (the person's, the ones on screen, the page's), and their pages: this window's from its own
   // design, the others' from the session (`cell.pages`, read once per page visit), so "pb1" finds a page of another cell.
@@ -226,7 +226,9 @@ function useCellSearch(p: SearchModelProps, q: string) {
       const usedAt = used.get(d.id);
       const group = inWs.has(d.id) ? "workspace" : usedAt ? "recent" : "all";
       const nm = cellName(d);
-      out.push({ key: `cell:${d.id}`, kind: "cell", cell: d.id, label: nm.name, hint: `${nm.title ?? "Cell"} · ${d.root ?? d.id}`, words: [d.id.split("/").pop() ?? d.id, d.id, ...(nm.title ? [nm.title] : [])], group, ...(d.id === p.cell ? { note: "this window" } : group === "all" ? { note: d.id } : usedAt ? { note: agoWords(new Date(usedAt).toISOString()) } : {}), ...(usedAt ? { at: usedAt } : {}) });
+      // Another person's copy of an example says whose it is (Q-a2).
+      const whose = d.by && d.by !== me ? `${d.by}'s` : undefined;
+      out.push({ key: `cell:${d.id}`, kind: "cell", cell: d.id, label: nm.name, hint: `${whose ? `${whose} · ` : ""}${nm.title ?? "Cell"} · ${d.root ?? d.id}`, words: [d.id.split("/").pop() ?? d.id, d.id, ...(nm.title ? [nm.title] : [])], group, ...(d.id === p.cell ? { note: "this window" } : whose ? { note: whose } : group === "all" ? { note: d.id } : usedAt ? { note: agoWords(new Date(usedAt).toISOString()) } : {}), ...(usedAt ? { at: usedAt } : {}) });
     }
     // Library cells (Q0029), in the Workspace's Find a cell… only: "library · <name>" on the right.
     if (p.libraries) for (const c of libCells) {

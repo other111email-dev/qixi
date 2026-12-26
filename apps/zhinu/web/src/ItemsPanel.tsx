@@ -21,7 +21,7 @@ import { askInChat } from "./ask-about.tsx";
 import { boardViewer, viewerFor } from "./board/api.ts";
 import { toast } from "./table/TableView.tsx";
 import { ensureDesignBoard } from "./board/design-board.ts";
-import { barActions, mainLayoutWindow, openWindows } from "./cell-scope.tsx";
+import { mainLayoutWindow, openWindows, useBarActions } from "./cell-scope.tsx";
 import type { SearchItem } from "./cell-search.ts";
 import { useZhinu } from "./context.tsx";
 import { cellLoaded } from "./live.ts";
@@ -190,7 +190,8 @@ export function ItemsPanel() {
     if (it.path) return void window.dispatchEvent(new CustomEvent("zhinu-open-cell-front", { detail: { cell: it.cell, path: it.path } }));
     if (has) toast(`${nameOf(it.cell).name} is already in the Workspace.`);
   };
-  const finder = <div className="items-filter-wrap"><FindACell actions={barActions.list} onPick={pick} /></div>;
+  const actions = useBarActions();
+  const finder = <div className="items-filter-wrap"><FindACell actions={actions} onPick={pick} /></div>;
   // Add a cell… (d9, D0471): a purple link under the cells, like Files' "Add a folder…", for whoever may make cells.
   const mayAdd = z.src.mode === "offline" || can(client, "edit_design");
 

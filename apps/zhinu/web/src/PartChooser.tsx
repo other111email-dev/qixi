@@ -1,11 +1,14 @@
 /**
  * Choose a part to place (A): symbols already used in this design first, then
  * symbol libraries loaded from this device (works offline, D0055), then the
- * KiCad libraries installed on this machine (searched by the session server).
+ * KiCad libraries installed on this machine (searched by the session server); where those aren't there, the generic parts
+ * and the knowledge base's own library cells (chooser-cells.ts).
  */
-import { type BoxPinSpec, historyOf, kicadLibrariesHowTo, type LibSymbol, type Project, type SessionClient, type SymbolHistory, type SymbolProposal } from "@zhinu/core";
+import { amongOthers, type BoxPinSpec, historyOf, type LibraryInfo, type LibSymbol, type Project, type SessionClient, type SymbolHistory, type SymbolProposal } from "@zhinu/core";
 import { type LibraryEntry, parseSymbolLibrary } from "@zhinu/kicad-io";
 import { useEffect, useMemo, useRef, useState } from "react";
+import { type CellHit, findCells, noKicadText, withoutKicad } from "./chooser-cells.ts";
+import type { PlaceCell } from "./Editor.ts";
 import { deviceLibraries, saveDeviceLibrary } from "./local.ts";
 import { lazyPanel } from "@qixi/workbench";
 import { blankSymbol, drawnSpec } from "./symbol-editor/drawn.ts";
@@ -36,6 +39,8 @@ interface Hit {
   description: string;
   /** From this design (no library lookup needed). */
   local?: { symbol: LibSymbol; kicad?: string };
+  /** A library cell: placed as from the Library window. */
+  cell?: PlaceCell;
   /** A design of this workspace placed as a block (a board, cable or sub-assembly, D0125). */
   block?: { item: string };
 }
@@ -43,7 +48,7 @@ interface Hit {
 interface Props {
   project: Project;
   client: SessionClient;
-  onPick(symbol: LibSymbol, kicad?: string): void;
+  onPick(symbol: LibSymbol, kicad?: string, cell?: PlaceCell): void;
   /** A workspace design chosen as a block: placed through `system.placeBlock`. */
   onBlock?(item: string, name: string): void;
   onClose(): void;
@@ -127,6 +132,7 @@ function MakeSymbol({ client, start, onPick, onBack }: { client: SessionClient; 
 export function PartChooser({ project, client, onPick, onBlock, onClose }: Props) {
   const [query, setQuery] = useState("");
   const [remote, setRemote] = useState<Hit[]>([]);
+  const [cells, setCells] = useState<CellHit[]>([]);
   const [status, setStatus] = useState("");
   const [active, setActive] = useState(0);
   // Make a symbol from a pin list (item 23): the form, or a proposal opened from the list.
@@ -152,6 +158,13 @@ export function PartChooser({ project, client, onPick, onBlock, onClose }: Props
   useEffect(() => void loadDevice().then(setDevice), []);
   /** No server (offline / phone): only this design and the device's libraries. */
   const offline = client.hello.connection === "local";
+  /** The session's libraries; undefined: not read yet. */
+  const [libs, setLibs] = useState<LibraryInfo[]>();
+  useEffect(() => {
+    if (!offline) client.call("libraries.list", {}).then((r) => setLibs(r.libraries), () => setLibs([]));
+  }, [client]);
+  const noKicad = !!libs?.length && withoutKicad(libs);
+  const guest = amongOthers(client.hello.access);
   const addLibrary = async (files: FileList) => {
     let n = 0;
     for (const f of files) {
@@ -186,6 +199,7 @@ export function PartChooser({ project, client, onPick, onBlock, onClose }: Props
     const q = query.trim();
     if (!q) {
       setRemote([]);
+      setCells([]);
       setStatus("");
       return;
     }
@@ -195,33 +209,40 @@ export function PartChooser({ project, client, onPick, onBlock, onClose }: Props
       return;
     }
     setStatus("Searching the libraries…");
+    let live = true;
     const t = setTimeout(() => {
-      client
-        .call("library.search", { query: q, limit: 60 })
-        .then((r) => {
+      Promise.all([client.call("library.search", { query: q, limit: 60 }), noKicad && libs ? findCells(client, libs, q) : []])
+        .then(([r, own]) => {
+          if (!live) return;
           setRemote(r.hits);
-          setStatus(r.available ? (r.hits.length ? "" : "No library matches.") : `KiCad's symbol libraries aren't here: the generic parts and your own libraries still work, and Load .kicad_sym… reads a symbol library file. ${kicadLibrariesHowTo("symbol")}`);
+          setCells(own);
+          setStatus(noKicad ? noKicadText(guest, q, r.hits.length + own.length > 0) : r.hits.length ? "" : "No library matches.");
         })
-        .catch((e: Error) => setStatus(e.message));
+        .catch((e: Error) => live && setStatus(e.message));
     }, 200);
-    return () => clearTimeout(t);
-  }, [query, client]);
+    return () => (live = false, clearTimeout(t));
+  }, [query, client, libs]);
 
   const q = query.trim().toLowerCase();
-  const localHits = local.filter((h) => !q || h.libId.toLowerCase().includes(q) || h.description.toLowerCase().includes(q));
+  // One of them already in the cell is placed as a library cell too, so it gets its value and binding again.
+  const cellOf = new Map(cells.filter((c) => cells.filter((x) => x.libId === c.libId).length === 1).map((c) => [c.libId, c.cell]));
+  const localHits = local.filter((h) => !q || h.libId.toLowerCase().includes(q) || h.description.toLowerCase().includes(q)).map((h) => ({ ...h, ...(cellOf.has(h.libId) ? { cell: cellOf.get(h.libId)! } : {}) }));
   const deviceHits: Hit[] = [...device.values()]
     .filter((e) => !localHits.some((l) => l.libId === e.symbol.libId))
     .map((e) => ({ libId: e.symbol.libId, description: e.symbol.fields["Description"] ?? "", local: { symbol: e.symbol, kicad: e.kicad } }))
     .filter((h) => q && (h.libId.toLowerCase().includes(q) || h.description.toLowerCase().includes(q)))
     .slice(0, 60);
   const blockHits = designs.filter((h) => !q || h.description.toLowerCase().includes(q) || h.block!.item.toLowerCase().includes(q));
-  const all = [...localHits, ...blockHits, ...deviceHits, ...remote.filter((r) => !localHits.some((l) => l.libId === r.libId) && !deviceHits.some((d) => d.libId === r.libId))];
+  const cellHits = cells.filter((c) => !localHits.some((l) => l.cell === c.cell));
+  const own: Hit[] = cellHits.map((c) => ({ libId: c.libId, description: c.description, local: { symbol: c.symbol }, cell: c.cell }));
+  const generics = cellHits.filter((c) => c.generic).length, before = localHits.length + blockHits.length + deviceHits.length;
+  const all: Hit[] = [...localHits, ...blockHits, ...deviceHits, ...own, ...remote.filter((r) => !localHits.some((l) => l.libId === r.libId) && !deviceHits.some((d) => d.libId === r.libId))];
   useEffect(() => setActive(0), [query]);
 
   const pick = async (h: Hit | undefined) => {
     if (!h) return;
     if (h.block) return onBlock?.(h.block.item, h.description.split(" · ")[0]!);
-    if (h.local) return onPick(h.local.symbol, h.local.kicad);
+    if (h.local) return onPick(h.local.symbol, h.local.kicad, h.cell);
     setStatus(`Loading ${h.libId}…`);
     try {
       const r = await client.call("library.get", { libId: h.libId });
@@ -241,7 +262,7 @@ export function PartChooser({ project, client, onPick, onBlock, onClose }: Props
       <input
         ref={input}
         value={query}
-        placeholder="Search parts: R, LM358, op amp, connector…"
+        placeholder={noKicad ? "Search parts: R, op amp, connector…" : "Search parts: R, LM358, op amp, connector…"}
         onChange={(e) => setQuery(e.target.value)}
         onKeyDown={(e) => {
           if (e.key === "Escape") onClose();
@@ -262,12 +283,14 @@ export function PartChooser({ project, client, onPick, onBlock, onClose }: Props
         )}
         {localHits.length > 0 && <div className="chooser-group">In this cell</div>}
         {all.map((h, i) => (
-          <div key={h.libId}>
+          <div key={h.cell ? `${h.cell.library}/${h.cell.cell}` : h.libId}>
             {i === localHits.length && blockHits.length > 0 && <div className="chooser-group">Cells in this knowledge base</div>}
             {i === localHits.length + blockHits.length && deviceHits.length > 0 && <div className="chooser-group">Libraries on this device</div>}
-            {i === localHits.length + blockHits.length + deviceHits.length && remote.length > 0 && <div className="chooser-group">KiCad libraries</div>}
+            {i === before && generics > 0 && <div className="chooser-group">Generic parts</div>}
+            {i === before + generics && own.length > generics && <div className="chooser-group">This knowledge base's libraries</div>}
+            {i === before + own.length && remote.length > 0 && <div className="chooser-group">{noKicad ? "Symbols of this cell's project" : "KiCad libraries"}</div>}
             <button className={`chooser-item${i === active ? " on" : ""}`} onMouseEnter={() => setActive(i)} onClick={() => void pick(h)}>
-              <b>{h.block ? h.block.item : h.libId}</b>
+              <b>{h.block ? h.block.item : i >= before && h.cell ? h.cell.cell : h.libId}</b>
               {h.description && <span className="muted"> · {h.description}</span>}
             </button>
           </div>

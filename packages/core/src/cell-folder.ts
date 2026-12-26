@@ -27,3 +27,9 @@ export function projectOfCell(cellId: string | undefined, projects: { folder: st
   const leaf = cellId.split("/").pop();
   return projects.find((p) => leaf && p.items.includes(leaf))?.folder;
 }
+
+/** The project a new cell goes in when none is said: the open cell's, but not another person's where people sign in (Q-a2); undefined: one of its own. */
+export function projectForNew(cellId: string | undefined, projects: { folder: string; items: string[]; others?: true }[]): string | undefined {
+  const p = projectOfCell(cellId, projects);
+  return projects.find((x) => x.folder === p)?.others ? undefined : p;
+}
