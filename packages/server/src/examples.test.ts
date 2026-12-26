@@ -48,7 +48,7 @@ it("two additions at once make one cell (review 14)", { timeout: 60_000 }, async
   const a = await connectSession(url, ben, WebSocket as never), b = await connectSession(url, { kind: "human", id: "Mei" }, WebSocket as never);
   try {
     const both = await Promise.all([a.call("examples.add", { id: "knob-servo" }), a.call("examples.add", { id: "knob-servo" }), b.call("examples.add", { id: "knob-servo" })]);
-    expect(both.map((x) => x.designId)).toEqual(Array(3).fill("my/knob-servo"));
+    expect(both.map((x) => x.designId)).toEqual(Array(3).fill("knob-servo"));
     expect(both.filter((x) => x.made)).toHaveLength(1);
     expect(existsSync(join(WS, "projects/knob-servo-2"))).toBe(false);
   } finally {
@@ -62,7 +62,7 @@ it("the knob dimmer is added whole, opens, and a second time gives back the same
   try {
     expect((await s.call("examples.list", {})).examples).toMatchObject([{ id: "blink", title: "Blink", from: "fixture/blink" }, { id: "knob-dimmer", title: "Knob dimmer", from: "fixture/knob_dimmer" }, { id: "knob-servo", title: "Knob servo", from: "fixture/knob_servo" }, { id: "knob-arm", title: "Knob arm", from: "fixture/knob_arm" }, { id: "thermometer", from: "fixture/uno_tmp36" }, { id: "distance-meter", from: "fixture/uno_hcsr04" }, { id: "room-climate", from: "fixture/uno_dht22" }, { id: "display", title: "Display", from: "fixture/uno_lcd" }, { id: "oled", title: "OLED", from: "fixture/uno_oled" }, { id: "pico-button", title: "Pico button", from: "fixture/pico_button" }]);
     const r = await s.call("examples.add", { id: "knob-dimmer" });
-    expect(r).toEqual({ designId: "my/knob-dimmer", made: true });
+    expect(r).toEqual({ designId: "knob-dimmer", made: true });
     const cell = join(WS, "projects/knob-dimmer/knob-dimmer");
     const at = (p: string) => join(cell, p);
     expect(readFileSync(at("README.md"), "utf8")).toMatch(/example: knob-dimmer[\s\S]*A knob dims an LED/);
@@ -94,9 +94,9 @@ it("the knob dimmer is added whole, opens, and a second time gives back the same
     await s.call("live.do", { do: "stop" });
 
     writeFileSync(at("views/code/knob-dimmer/knob-dimmer.ino"), "// mine\n");
-    expect(await s.call("examples.add", { id: "knob-dimmer" })).toEqual({ designId: "my/knob-dimmer", made: false });
+    expect(await s.call("examples.add", { id: "knob-dimmer" })).toEqual({ designId: "knob-dimmer", made: false });
     expect(readFileSync(at("views/code/knob-dimmer/knob-dimmer.ino"), "utf8")).toBe("// mine\n");
-    expect((await s.call("examples.list", {})).examples.find((x) => x.id === "knob-dimmer")!.cell).toBe("my/knob-dimmer");
+    expect((await s.call("examples.list", {})).examples.find((x) => x.id === "knob-dimmer")!.cell).toBe("knob-dimmer");
     // Zhinü also offers what opens in Niulang, but not where Niulang is off, as here (on: kb-niulang/src/servo-arms.test.ts).
     expect((await s.call("examples.list", { app: "zhinu" })).examples.filter((x) => x.kind)).toEqual([]);
     await expect(s.call("examples.add", { id: "../firmware" })).rejects.toThrow(/No example/);
@@ -265,13 +265,13 @@ it("an older copy of an example says so, the new one comes beside it, and the ol
     expect(await s.call("examples.add", { id: "distance-meter" })).toEqual({ designId: old, made: false }); // the menu opens what is there
     // A double click makes one.
     const two = await Promise.all([s.call("examples.add", { id: "distance-meter", another: true }), s.call("examples.add", { id: "distance-meter", another: true })]);
-    expect(two.map((x) => x.designId)).toEqual(["my/distance-meter-2", "my/distance-meter-2"]);
+    expect(two.map((x) => x.designId)).toEqual(["distance-meter-2", "distance-meter-2"]);
     expect(two.filter((x) => x.made)).toHaveLength(1);
     expect(bytes(join(WS, "projects/distance-meter"))).toEqual(before);
     expect(readCellReadme(readFileSync(join(WS, "projects/distance-meter-2/distance-meter-2/README.md"), "utf8"))!.meta).toMatchObject({ id: "distance-meter-2", title: "Distance meter 2", example: "distance-meter", exampleVersion: expect.anything() as string });
     // The menu now opens the new one, and the old one's line leads there too.
-    expect((await s.call("examples.add", { id: "distance-meter" })).designId).toBe("my/distance-meter-2");
-    expect((await s.call("examples.add", { id: "distance-meter", another: true }))).toEqual({ designId: "my/distance-meter-2", made: false });
+    expect((await s.call("examples.add", { id: "distance-meter" })).designId).toBe("distance-meter-2");
+    expect((await s.call("examples.add", { id: "distance-meter", another: true }))).toEqual({ designId: "distance-meter-2", made: false });
     expect((await s.call("examples.newer", {})).newer).toMatchObject({ have: true });
     await s.call("cell.open", { id: "my/distance-meter-2" });
     expect(await s.call("examples.newer", {})).toEqual({});
@@ -319,7 +319,7 @@ it("the knob arm brings its assembly and the parts it is made of, says which ser
     expect(existsSync(join(WS, "projects/knob-arm"))).toBe(false);
     rmSync(join(WS, "projects/other"), { recursive: true });
     const { designId } = await s.call("examples.add", { id: "knob-arm" }), views = join(WS, "projects/knob-arm/knob-arm/views");
-    expect(designId).toBe("my/knob-arm");
+    expect(designId).toBe("knob-arm");
     await s.call("cell.open", { id: designId });
     const m1 = Object.values((await s.call("state.get", {}))!.project.sheets).flatMap((d) => d.symbols).find((x) => x.annotations[0]?.reference === "M1")!;
     const { arms } = JSON.parse(readFileSync(join(views, "code/servo-arms.json"), "utf8"));
@@ -397,7 +397,7 @@ it("a knob arm that can't be added whole leaves nothing behind", async () => {
     make: async () => {
       mkdirSync(join(project, "knob-arm"), { recursive: true });
       writeFileSync(join(project, "knob-arm/views"), "");
-      return { designId: "my/knob-arm", dir: join(project, "knob-arm/views/schematic") };
+      return { designId: "knob-arm", dir: join(project, "knob-arm/views/schematic") };
     },
   })).rejects.toThrow();
   expect(existsSync(project)).toBe(false);

@@ -76,7 +76,7 @@ import {
 } from "@niulang/core";
 import { knowledgeWritePath, type Writer } from "@zhinu/kb";
 import { agentEditsDefault } from "@zhinu/core";
-import { holdIndexSaves, listProjects, readCellTableText, viewFolders, withBreadboard, writeNode, writeNodes } from "@zhinu/kb-host";
+import { cellNamesNow, holdIndexSaves, listProjects, readCellTableText, viewFolders, withBreadboard, writeNode, writeNodes } from "@zhinu/kb-host";
 import { parseCellTable, pickRow, rowChoices } from "@zhinu/core";
 import { bodiesUsing, BodyNotFound, bodyCommands, cutsOf, paramValues, stepsOf } from "./body.ts";
 import { outputsCommands } from "./outputs.ts";
@@ -397,6 +397,7 @@ export function makeHandlers(rootArg: string, opts: HandlerOptions = {}): Handle
 
   async function itemView(d: NiulangData, index: Awaited<ReturnType<typeof open>>["kb"]["index"], itemId: string): Promise<ItemView> {
     const it = d.items.get(itemId);
+    if (!it && itemId.includes("/") && existsSync(join(root, itemId))) throw new NotFound(`${itemId} carries the same id as another cell, so it can't be told apart here: give one of them an id of its own (the \`id\` in its README.md)`);
     if (!it) throw new NotFound(`no item "${itemId}" in this knowledge base (items: ${[...d.items.keys()].join(", ") || "none"})`);
     const bodies: BodyView[] = [];
     for (const b of [...d.bodies.values()].filter((x) => x.item === itemId).sort((x, y) => x.file.localeCompare(y.file))) {
@@ -1189,8 +1190,9 @@ export function makeHandlers(rootArg: string, opts: HandlerOptions = {}): Handle
     };
   }
   // Whose call it is, for what waits its turn further down (mesh work, turns.ts, Niulang 0253): an agent's is its person's.
+  // Any name of a cell becomes its id here, for the session, the CLI, the MCP and HTTP servers alike (Qixi Q0084).
   for (const [name, f] of Object.entries(handlers) as [string, (...x: unknown[]) => Promise<unknown>][]) {
-    if (typeof f === "function") (handlers as Record<string, unknown>)[name] = (...x: unknown[]) => asPerson(opts.onBehalfOf ?? String((x[0] as { by?: unknown } | undefined)?.by ?? ""), () => f(...x));
+    if (typeof f === "function") (handlers as Record<string, unknown>)[name] = (...x: unknown[]) => asPerson(opts.onBehalfOf ?? String((x[0] as { by?: unknown } | undefined)?.by ?? ""), async () => f(cellNamesNow(root, `niulang.${name}`, x[0]), ...x.slice(1)));
   }
   Object.defineProperty(handlers, "keptStats", { enumerable: false, value: () => ({ ...stats }) });
   // Not a method: the session warms the engine for the item a page shows (batch 41 n3, body.ts warmItem).

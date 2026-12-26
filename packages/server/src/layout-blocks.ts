@@ -33,6 +33,8 @@ export interface OtherCells {
   footprint(libId: string): string | undefined;
   /** The open cell's own id: nothing that holds its layout can be placed in it. */
   self?: string;
+  /** Today's id for the name a placed layout keeps (Qixi Q0084). */
+  idNow(id: string): string;
 }
 
 export interface CellPartRef {
@@ -154,7 +156,7 @@ export function goneWhy(project: Project, part: string, name: string): string {
 
 /** Why a cell's layout can't go into the open cell's, although it could go elsewhere: the open cell's own layout is in it. */
 function holdsSelf(copy: BlockCopy, cells: OtherCells, name: string): string | undefined {
-  const own = cells.self ? blocksIn(copy.cells, copy.cell).find((b) => b.block.from === cells.self) : undefined;
+  const own = cells.self ? blocksIn(copy.cells, copy.cell).find((b) => cells.idNow(b.block.from) === cells.self) : undefined;
   return own ? `${name}'s layout holds this cell's own (as ${own.at} in it): a cell can't be inside itself` : undefined;
 }
 
@@ -195,7 +197,7 @@ export function cellLayoutParts(db: Layout | null, project: Project | undefined,
     if (!i) {
       const no = r.why ?? holdsSelf(r.copy!, cells, name) ?? (db ? blockFits(db.technology, r.technology!, name) : undefined);
       out.push({ part: ref.part, cell: name, state: no ? "cannot" : "not placed", ...(no ? { why: no } : {}) });
-    } else if (i.block!.from !== ref.cell.id) out.push({ part: ref.part, cell: name, state: "old", why: `it is ${i.block!.name}'s layout, and the part is ${name} now` });
+    } else if (cells.idNow(i.block!.from) !== ref.cell.id) out.push({ part: ref.part, cell: name, state: "old", why: `it is ${i.block!.name}'s layout, and the part is ${name} now` });
     else if (r.why) out.push({ part: ref.part, cell: name, state: "unknown", why: r.why });
     else if (r.copy!.hash !== i.block!.hash) out.push({ part: ref.part, cell: name, state: "old", why: `${name}'s layout has changed since it was placed` });
     else {

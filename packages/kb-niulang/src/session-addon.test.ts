@@ -142,7 +142,7 @@ describe.skipIf(!existsSync(ECC83_PCB))("Niulang in Zhinü's session", () => {
     const g = await join_(url, agent);
     const f = await b.call("features.list", {});
     expect(f.modules.find((m) => m.id === "niulang-zhinu-link")).toMatchObject({ on: true, app: "niulang", depends: [NIULANG_ADDON_ID] });
-    expect(f.modules.find((m) => m.id === NIULANG_ADDON_ID)).toMatchObject({ on: true, app: "niulang", neededBy: expect.arrayContaining(["niulang-zhinu-link", "niulang-drawings", "niulang-sheet-metal"]) });
+    expect(f.modules.find((m) => m.id === NIULANG_ADDON_ID)).toMatchObject({ on: true, app: "niulang", neededBy: [] }); // what is inside it goes off with it
     // Planned ones with nothing built stay out of the registry.
     expect(f.modules.some((m) => m.id === "niulang-mesh")).toBe(false);
     // Off: its method and tool go, the rest of Niulang stays; the setting says so in the workspace's one file.

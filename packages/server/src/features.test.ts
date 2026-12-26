@@ -7,7 +7,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 
 import { tmpdir } from "node:os";
 import type { AddressInfo } from "node:net";
 import { join, relative, sep } from "node:path";
-import { type Actor, ADDON_IDS, connectSession } from "@zhinu/core";
+import { type Actor, ADDON_IDS, connectSession, INNER_ADDONS } from "@zhinu/core";
 import { afterAll, beforeAll, expect, it } from "vitest";
 import { serve } from "./index.ts";
 import { FeaturesHost, resolveFeatures, setInstalledDefaultFeatures, storeFeature } from "./features.ts";
@@ -132,6 +132,15 @@ it("the installed program's default (batch 40 c2): on when nothing is stored; an
     storeFeature({ workspace: ws, configDir: cfg }, "lab", false, "Ben");
     expect(resolveFeatures(ws, cfg, false).on).not.toContain("lab");
   } finally {
+    setInstalledDefaultFeatures([]);
+  }
+  // What is inside an add-on comes with it, as from a stored list: Niulang's moving examples need Motion (Q0083).
+  INNER_ADDONS.set("faults", "lab");
+  setInstalledDefaultFeatures(["lab"]);
+  try {
+    expect(resolveFeatures(mkdtempSync(join(tmpdir(), "zhinu-ws-")), cfg, false).on).toContain("faults");
+  } finally {
+    INNER_ADDONS.delete("faults");
     setInstalledDefaultFeatures([]);
   }
   expect(resolveFeatures(mkdtempSync(join(tmpdir(), "zhinu-ws-")), cfg, false)).toMatchObject({ on: [], source: "default" });

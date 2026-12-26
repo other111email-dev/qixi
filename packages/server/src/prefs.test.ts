@@ -1,5 +1,5 @@
 /** Per-person preferences: the companion's settings (D0131) are merged, checked and kept in the config dir. */
-import { mkdtempSync, readFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
@@ -126,5 +126,46 @@ describe("the dock layout per app and cell (batch 36 q2, D0520)", () => {
     expect(kept).toHaveLength(40);
     expect(kept).toContain("c44");
     expect(kept).not.toContain("b");
+  });
+});
+
+describe("one Workspace list (Qixi Q0084)", () => {
+  const names = () => (id: string) => (id === "my/knob-arm" ? "knob-arm" : id);
+  const before = { Ben: { toolbar: true, workspace: { zhinu: ["my/amp", "my/knob-arm"], niulang: ["box", "knob-arm"] } }, Tia: { toolbar: false } };
+  const start = () => {
+    const dir = mkdtempSync(join(tmpdir(), "zhinu-prefs-"));
+    writeFileSync(join(dir, "prefs.json"), JSON.stringify(before));
+    return dir;
+  };
+  const file = (dir: string) => readFileSync(join(dir, "prefs.json"), "utf8");
+
+  it("joins the two, after a copy of the file as it was; a second start changes nothing", () => {
+    const dir = start(), was = file(dir);
+    expect(new PrefsStore(dir, names).get("Ben").workspace).toEqual({ cells: ["my/amp", "knob-arm", "box"] });
+    expect(readdirSync(join(dir, "backups"))).toEqual(["prefs-before-v2.json"]);
+    expect(readFileSync(join(dir, "backups/prefs-before-v2.json"), "utf8")).toBe(was);
+    const now = file(dir);
+    expect(new PrefsStore(dir, names).get("Tia")).toMatchObject({ toolbar: false, schemaVersion: 2 });
+    expect(file(dir)).toBe(now);
+    expect(readdirSync(join(dir, "backups"))).toHaveLength(1);
+  });
+  it("stopped after the copy, or while writing: the next start finishes it, with the one copy", () => {
+    const dir = start(), was = file(dir);
+    mkdirSync(join(dir, "backups"));
+    writeFileSync(join(dir, "backups/prefs-before-v2.json"), was);
+    writeFileSync(join(dir, "prefs.json.123.tmp"), "{ half"); // never read
+    expect(new PrefsStore(dir, names).get("Ben").workspace).toEqual({ cells: ["my/amp", "knob-arm", "box"] });
+    expect(JSON.parse(file(dir)).Ben.schemaVersion).toBe(2);
+    expect(readdirSync(join(dir, "backups"))).toHaveLength(1);
+  });
+  it("one person's damaged settings don't stop the others'", () => {
+    const dir = start();
+    writeFileSync(join(dir, "prefs.json"), JSON.stringify({ ...before, Zoe: { workspace: { zhinu: 3 } } }));
+    expect(new PrefsStore(dir, names).get("Ben").workspace).toEqual({ cells: ["my/amp", "knob-arm", "box"] });
+  });
+  it("an older page's list for its own app adds, and takes nothing away", () => {
+    const p = new PrefsStore(start(), names);
+    expect(p.set("Ben", { workspace: { niulang: ["box", "new"] } }).workspace).toEqual({ cells: ["my/amp", "knob-arm", "box", "new"] });
+    expect(p.set("Ben", { workspace: { cells: ["my/knob-arm"] } }).workspace).toEqual({ cells: ["knob-arm"] });
   });
 });

@@ -101,8 +101,17 @@ describe("live session", () => {
     writeFileSync(join(ws, "buses", "source.json"), JSON.stringify({ id: "fixture/buses", from: "/old/buses.kicad_sch" }));
     const human = await connect(ben);
     await human.call("cell.open", { id: "fixture/buses" });
+    const other = await connect({ kind: "human", id: "Mei" });
+    await other.call("cell.open", { id: "fixture/buses" });
     const { anchors } = await human.call("query.resolve", { target: "J1" });
+    const told = next(other, "cellId");
     await human.call("dispatch", { commands: { type: "knowledge.add", args: { target: { type: "symbol", id: (anchors[0] as { id: string }).id }, kind: "role", text: "bus test connector" } } });
+    // Kept as a cell now, so it has the cell's id (Qixi Q0084): every window is told, and goes on with the same cell.
+    expect(await told).toEqual({ from: "fixture/buses", to: "buses" });
+    expect((await human.call("state.get", {}))!.designId).toBe("buses");
+    expect((await human.call("cells.list", {})).filter((d) => /buses/.test(d.id)).map((d) => d.id)).toEqual(["buses"]);
+    expect(await other.call("cell.open", { id: "fixture/buses" })).toEqual({ designId: "buses" }); // the address goes on working
+    other.close();
     human.close();
     const dir = join(ws, "projects", "buses", "buses", "views", "schematic");
     await until(() => existsSync(join(dir, "schematic.jsonl")));

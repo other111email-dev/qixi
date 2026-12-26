@@ -158,7 +158,7 @@ import { gitUserNameNow } from "./git-user.ts";
 import { designDir, insideDir as isInsideDir, isKb, itemDir, listFiles, makeSourceFolder, nameTaken, ownDesignDir, ownDesignsOf, placeOf, readProjectDir, scanWorkspace, setLinked, sourceFolders, type WorkspaceDesign, writeProjectDir } from "./workspace.ts";
 import { kbAbout, kbPointsHere } from "./kb.ts";
 import { openZhinuKb, resolveDesignDir } from "@zhinu/kb-zhinu";
-import { isInside, relKey, toKey, agentRulesText, cellIdFindings, testbenchFindings, modelNotReportedFindings, drawingsLeftBehindFindings, knowledgeKindFindings, cellIndex, findItemDir, formatCheck, jsonlFindings, listConflicts, listProjects, newItemPath, newLibraryItemPath, projectOfDir, recordWrite, resolveConflictInFile, writeNode } from "@zhinu/kb-host";
+import { type CellEntry, cellIdOfEntry, cellIdAt, cellIdNow, cellNames, cellNamesNow, resolveCell, isInside, relKey, toKey, agentRulesText, cellIdFindings, testbenchFindings, modelNotReportedFindings, drawingsLeftBehindFindings, knowledgeKindFindings, cellIndex, findItemDir, formatCheck, jsonlFindings, listConflicts, listProjects, newItemPath, newLibraryItemPath, projectOfDir, recordWrite, resolveConflictInFile, writeNode } from "@zhinu/kb-host";
 import { adviceFor, cellOfDesignDir, isKnowledgeFileName, knowledgeFileOf, readCellReadme, CHAT_LAYOUT_KB_VERSION, KB_CONFIG_PATH, PROJECTS_DIR, resolve as kbResolve, shortNodeId, touches, RESERVED_LIBRARY_NAMES } from "@zhinu/kb";
 import { KICAD_STOCK_SYMBOL_LIBRARIES } from "./kicad-library-names.ts";
 import { exportDesign, footprintText, kicadFootprintLookup, kicadFootprintReader } from "./export.ts";
@@ -442,9 +442,14 @@ interface Client {
   plotWindows?: { list: PlotWindowInfo[]; at: number };
 }
 
+/** A cell as `kb.cells` and `cell.find` say it (Qixi Q0084). */
+const kbCellInfo = (c: CellEntry, index: CellEntry[]): KbCellInfo => ({ id: cellIdOfEntry(c, index), title: c.title, dir: c.dir, ...(c.name ? { name: c.name } : {}) });
+
 /** One open design and what goes with it, shared by every connection on it (D0189). */
 interface OpenDesign {
   design: DesignSource;
+  /** Its cell's folder in the knowledge base, once it has one: what its id is read from (Qixi Q0084, `keepIds`). */
+  cellDir?: string;
   engine: Engine;
   /** The KiCad source text, to show it under "KiCad original". */
   sources: Map<string, string>;
@@ -785,6 +790,7 @@ export class Session {
     return {
       footprint: (id) => footprintText(id),
       ...(this.design ? { self: this.design.id } : {}),
+      idNow: (id) => this.idNow(id),
       find: ({ item, design }) => {
         if (!kb) return undefined;
         scan ??= scanWorkspace(kb);
@@ -793,7 +799,8 @@ export class Session {
           const dir = join(kb, resolveDesignDir(kb, item));
           w = scan.find((x) => x.dir === dir);
         } else {
-          w = scan.find((x) => x.id === design);
+          const id = design === undefined ? undefined : this.idNow(design); // a Design field from before Q0084 too
+          w = scan.find((x) => x.id === id);
           if (!w) {
             const named = scan.filter((x) => x.name === design);
             if (named.length > 1) return `${named.length} cells are named ${design}: put its id in the part's Design field`;
@@ -946,7 +953,7 @@ export class Session {
   private async reopenOwn(client: Client & { actor: Actor }): Promise<void> {
     const person = client.actor.kind === "agent" && !client.designId && !this.leaderOf(client) ? this.personAmongOthers(client) : undefined;
     if (!person || this.designIdOf(client)) return;
-    const ids = new Set([this.lastOf.get(person), ...(this.prefs.get(person).recent?.zhinu ?? []).map((r) => r.id)]);
+    const ids = new Set([this.lastOf.get(person), ...(this.prefs.cells(person).recent?.zhinu ?? []).map((r) => r.id)]);
     const there = new Set(this.allDesigns().map((d) => d.id)), id = [...ids].find((x) => x !== undefined && there.has(x));
     if (!id) return;
     try {
@@ -1255,7 +1262,12 @@ export class Session {
       pendingChanged: (list) => this.broadcast("featuresPending", list),
     });
     if (this.features.isOn("layout")) this.seedTechnologies(this.features.state().source);
-    this.prefs = new PrefsStore(opts.configDir);
+    const kb = opts.workspace;
+    this.prefs = new PrefsStore(opts.configDir, () => {
+      if (!kb || !isKb(kb)) return (id) => id;
+      const index = cellIndex(kb); // read once for all the names
+      return (id) => cellIdNow(kb, id, index);
+    });
     // Computed traces' Python (D0503): Settings → Python come with each request (handlers' prefsOf).
     this.python = new PythonRunner({ configDir: opts.configDir ?? process.env.ZHINU_CONFIG_DIR ?? join(homedir(), ".config", "zhinu"), prefs: () => ({}) });
     this.explorerRoots = new ExplorerRootsStore(opts.configDir);
@@ -1331,7 +1343,7 @@ export class Session {
     // The unit on the bench, then what each add-on that is on says this person has open (D0259).
     // Then the person's other chat windows (D0290): app, what's open, working or not, last question.
     // Items, sketches, features, mates changed by anyone (Niulang D0052): every window hears it ("kbChanged").
-    if (opts.workspace && opts.kbWatch !== false) this.offKbWatch = watchKb(opts.workspace, (c) => this.broadcast("kbChanged", c), { onError: (e) => console.warn(`Not watching the workspace for item changes: ${e.message}`) });
+    if (opts.workspace && opts.kbWatch !== false) this.offKbWatch = watchKb(opts.workspace, (c) => { this.keepIds(); this.broadcast("kbChanged", c); }, { onError: (e) => console.warn(`Not watching the workspace for item changes: ${e.message}`) });
     // Claude Code in the chat (Qixi Q0015): it works in the knowledge base, starts in the person's mode, and its
     // permission cards go to every window of the person that shows the same chat.
     this.chat.kb = () => (this.workspace && isKb(this.workspace) ? this.workspace : undefined);
@@ -1680,8 +1692,10 @@ export class Session {
   }
 
   /** The handler for a method, if this connection may call it now (add-on on, D0127; role, D0069). */
-  private handlerFor(client: Client, called: string, params: unknown): Handler<keyof Methods> {
+  private handlerFor(client: Client, called: string, given: unknown): Handler<keyof Methods> {
     const method = canonicalMethod(called); // old names (D0472)
+    // An old name of a cell becomes its id here, for every call (Qixi Q0084); no handler translates.
+    const params = this.namesNow(method, given);
     // Add-ons that are off (D0127): their methods are absent; the refusal says which add-on to turn on.
     const allowed = methodAllowed(method, this.features.on());
     if (!allowed.ok) throw new Error(allowed.message);
@@ -1692,7 +1706,55 @@ export class Session {
     const cap = METHOD_CAPABILITIES[method] ?? this.hostCaps[method];
     const role = client.actor?.role ?? DEFAULT_ROLE;
     if (cap && !roleAllows(role, cap)) throw new Error(refusalMessage(role, method, cap));
-    return h;
+    return params === given ? h : (_given, c) => h(params as never, c);
+  }
+
+  private namesNow<T>(method: string, params: T): T {
+    return this.workspace && isKb(this.workspace) ? cellNamesNow(this.workspace, method, params) : params;
+  }
+
+  /** Today's id for any name of a cell (Qixi Q0084); a KiCad file not kept yet, or a name of no cell, as it is. */
+  private idNow(id: string): string {
+    return this.workspace && isKb(this.workspace) ? cellIdNow(this.workspace, id) : id;
+  }
+
+  /**
+   * The open cells keep the id their folder has now (Qixi Q0084). It changes when a KiCad file is saved for the first
+   * time (it becomes a cell), when a README's id is changed, or when a folder copied by hand carries the same id.
+   */
+  private keepIds(): void {
+    const ws = this.workspace;
+    if (!ws || !this.opened.size || !isKb(ws)) return;
+    const index = cellIndex(ws);
+    for (const od of [...this.opened.values()]) {
+      const now = (od.cellDir && cellIdAt(ws, od.cellDir, index)) ?? cellIdNow(ws, od.design.id, index);
+      const dir = resolveCell(ws, now, index)?.dir;
+      if (dir) od.cellDir = dir;
+      if (now !== od.design.id && !this.opened.has(now)) this.renameOpen(od, now);
+    }
+  }
+
+  private renameOpen(od: OpenDesign, to: string): void {
+    const from = od.design.id;
+    if (!od.design.own && !od.design.source) od.design.source = from;
+    od.design.id = to;
+    this.opened.delete(from);
+    this.opened.set(to, od);
+    if (od.boardCache?.designId === from) od.boardCache.designId = to;
+    this.layoutEd.rename(from, to);
+    for (const c of this.clients.values()) {
+      if (c.designId === from) c.designId = to;
+      if (c.here === from) c.here = to;
+    }
+    if (this.recent === from) this.recent = to;
+    for (const [who, id] of this.lastOf) if (id === from) this.lastOf.set(who, to);
+    const busy = this.expanding.get(from);
+    if (busy !== undefined) {
+      this.expanding.delete(from);
+      this.expanding.set(to, busy);
+    }
+    this.shared.delete(from) && this.shared.add(to);
+    this.broadcast("cellId", { from, to });
   }
 
   /** Call a method as a connection, from inside the session (a host add-on's tool, D0225): the same checks as a message. */
@@ -2197,7 +2259,7 @@ export class Session {
       const d = designDir(this.workspace, p.design!);
       const folder = d ? boardsHome(d)?.cell : undefined;
       dir = join(this.workspace, "chat");
-      cell = folder ? [p.design!, folder] : [p.design!];
+      cell = this.touchNames(p.design!, folder);
     } else {
       const d = designDir(this.workspace, p.design!);
       if (!d) throw new Error(`No saved chat for design ${p.design}`);
@@ -2312,6 +2374,12 @@ export class Session {
     return { kind: "design", id: d.id, label: d.label, ...(known ? { dir: join(known, "chat") } : {}), ensure: () => join(this.folderFor(d), "chat") };
   }
 
+  /** The names a chat's lines and a part's Design field may have for a cell (its id, the ones from before Qixi Q0084, its folder). */
+  private touchNames(id: string, folder?: string): string[] {
+    const index = this.workspace ? cellIndex(this.workspace) : [], c = this.workspace ? resolveCell(this.workspace, id, index) : undefined;
+    return [...new Set([id, ...(c ? cellNames(this.workspace!, c, index) : []), ...(folder ? [folder] : [])])];
+  }
+
   /** A Niulang item's chats (for chat.recent): chat/ filtered by the cell (D0468), or its own folder before. */
   private itemChatHome(item: string): { dir: string; cell: CellFilter } | undefined {
     if (!this.workspace) return undefined;
@@ -2398,7 +2466,7 @@ export class Session {
     const inKb = this.chatsInKb();
     const own = inKb ? this.ownHome(c) : undefined;
     const here = w.design ?? w.item;
-    const touched: CellFilter = !inKb ? home?.cell : here ? [here, ...(typeof own?.cell === "string" ? [own.cell] : [])] : undefined;
+    const touched: CellFilter = !inKb ? home?.cell : here ? this.touchNames(here, typeof own?.cell === "string" ? own.cell : undefined) : undefined;
     const latest = home?.dir && existsSync(home.dir) ? listChats(home.dir, who, touched, this.strictly(c))[0] : undefined;
     const f = key && person ? this.chatFollowed.get(person, key) : undefined;
     // Only a chat they may see: they may not be an owner any more, or another person than who had the name.
@@ -2522,8 +2590,10 @@ export class Session {
     const cellDir = cellOfDesignDir(relative(this.workspace, made).replace(/\\/g, "/"));
     if (cellDir) this.broadcast("kbChanged", { paths: [`${cellDir}/README.md`], items: { created: [cellDir], removed: [] } });
     // Not opened (batch 30 e6, D0500): the person's Add a cell… only adds it to the Workspace; no window moves.
-    if (!open) return { designId: `my/${folder}` };
-    return this.handlers["cell.open"]({ id: `my/${folder}` }, client);
+    // By where it is, not by its folder's name: another project may have one of that name (Qixi Q0084).
+    const id = (cellDir && isKb(this.workspace) ? cellIdAt(this.workspace, cellDir) : undefined) ?? this.idNow(`my/${folder}`);
+    if (!open) return { designId: id };
+    return this.handlers["cell.open"]({ id }, client);
   }
 
   /** The design's workspace folder, made on first need (KiCad copies get a source.json; D0040). */
@@ -2548,11 +2618,16 @@ export class Session {
 
   private folderFor(d: DesignSource): string {
     const ws = this.workspace!;
-    const there = designDir(ws, d.id);
+    let there = designDir(ws, d.id);
+    if (!there) this.keepIds(); // its id may have changed since, and with it `d.id`
+    there ??= designDir(ws, d.id);
     if (there) return there;
+    if (d.own || d.copyOnly) return d.dir; // its folder was taken away: made again where it was
     // Whose project it is (Q0074): whoever asks; for a save, whoever changed the cell last.
     const asks = this.context.getStore(), actor = asks && "actor" in asks ? asks.actor : (this.opened.get(d.id)?.engine.log.findLast((t) => t.kind !== "import")?.actor as Actor | undefined);
-    return makeSourceFolder(ws, d.id, d.root.replace(/\.kicad_sch$/, "").split("/").pop()!, join(d.dir, d.root), actor && madeBy(actor));
+    const made = makeSourceFolder(ws, d.source ?? d.id, d.root.replace(/\.kicad_sch$/, "").split("/").pop()!, join(d.dir, d.root), actor && madeBy(actor));
+    this.keepIds(); // the KiCad file is a cell now, with an id of its own
+    return made;
   }
 
 
@@ -2577,7 +2652,7 @@ export class Session {
     const d = this.design;
     if (!d) return undefined;
     // One scan for both lookups (batch 41 z1); a cell of the person's own needs none.
-    const ws = d.id.startsWith("my/") && (d.own || d.copyOnly) ? undefined : scanWorkspace(this.workspace);
+    const ws = d.own ? undefined : scanWorkspace(this.workspace);
     const folder = this.workspace ? designDir(this.workspace, d.id, ws) : undefined;
     return boardFiles(folder, !d.own && !d.copyOnly && this.linked(d, ws) ? { dir: d.dir, root: d.root } : undefined);
   }
@@ -2785,12 +2860,16 @@ export class Session {
 
   /** `ws`: a scan the caller already made (batch 41 z1: one scan per call, not three). */
   private allDesigns(ws: WorkspaceDesign[] = scanWorkspace(this.workspace)): DesignSource[] {
-    const sources = listDesigns(this.roots);
-    // Zhinü's copies stay listed when their KiCad original is gone (D0058).
+    // A KiCad file kept as a cell is listed as that cell, by its id (Qixi Q0084); `source` is still its address.
+    const sources = listDesigns(this.roots).map((d) => {
+      const id = this.idNow(d.id);
+      return id === d.id ? d : { ...d, id, source: d.id };
+    });
+    // Zhinü's copies stay listed when their KiCad original is gone (D0058), and a second copy of one file as its own cell.
     const known = new Set(sources.map((d) => d.id));
     const orphans = ws
       .filter((w) => !w.own && !known.has(w.id))
-      .map((w) => ({ id: w.id, label: `${w.name} (Zhinü copy)`, dir: w.dir, root: w.rootFile, copyOnly: true }));
+      .map((w) => ({ id: w.id, label: `${w.name} (Zhinü copy)`, dir: w.dir, root: w.rootFile, copyOnly: true, ...(w.source ? { source: w.source } : {}) }));
     return [...ownDesignsOf(ws), ...sources, ...orphans];
   }
 
@@ -2811,7 +2890,7 @@ export class Session {
     from(() => { for (const d of this.allDesigns()) for (const n of [d.label, basename(d.id)]) designs.add(n); });
     if (ws) {
       designs.add(basename(ws));
-      from(() => { for (const c of cellIndex(ws)) for (const n of [c.id, c.title, c.folder, c.home, ...(c.formerPaths ?? []).map((f) => basename(f))]) designs.add(n); });
+      from(() => { for (const c of cellIndex(ws)) for (const n of [c.id, c.title, c.folder, c.home, ...(c.formerPaths ?? []).map((f) => basename(f)), ...(c.source ? [basename(c.source)] : [])]) designs.add(n); });
       from(() => { for (const p of listProjects(ws)) for (const n of [p.folder, p.title]) designs.add(n); });
       from(() => { for (const l of this.partLibraries.info([])) if (!l.builtin) for (const n of [l.name, l.title]) designs.add(n); });
     }
@@ -2974,7 +3053,7 @@ export class Session {
     const cell = this.workspace && dir && isKb(this.workspace) ? cellOfDesignDir(relative(this.workspace, dir).split(sep).join("/")) : undefined;
     return {
       ...(this.workspace ? { workspace: this.workspace } : {}),
-      ...(this.workspace ? { design: dir ? { dir, exists: true, files: this.plotSources.mark(dir, this.tagAddons(dir, listFiles(dir, 3000, true))), ...(cell ? { cell } : {}) } : { dir: join(this.workspace, d.own ? d.id.slice(3) : d.root.replace(/\.kicad_sch$/, "").split("/").pop()!), exists: false, files: [] } } : {}),
+      ...(this.workspace ? { design: dir ? { dir, exists: true, files: this.plotSources.mark(dir, this.tagAddons(dir, listFiles(dir, 3000, true))), ...(cell ? { cell } : {}) } : { dir: join(this.workspace, d.own ? basename(itemDir(d.dir)) : d.root.replace(/\.kicad_sch$/, "").split("/").pop()!), exists: false, files: [] } } : {}),
       ...(d.copyOnly ? { source: { dir: "", files: [], linked: false, missing: true } } : !d.own ? { source: { dir: d.dir, files: this.linked(d) && existsSync(d.dir) ? listFiles(d.dir) : [], linked: this.linked(d), ...(existsSync(join(d.dir, d.root)) ? {} : { missing: true }) } } : {}),
       ...(this.workspace && isKb(this.workspace) ? { kb: { dir: this.workspace, files: this.plotSources.mark(this.workspace, this.tagAddons(this.workspace, listFiles(this.workspace, 3000, true).filter((f) => !/^_kb\/(local\/)?(index|metrics|trash)\//.test(f.path)))) } } : {}),
       ...(this.workspace && isKb(this.workspace) && dir ? (() => {
@@ -3049,18 +3128,18 @@ export class Session {
       const has = new Set(ws.map((w) => w.id)), drawn = new Set(ws.map((w) => itemDir(w.dir))), all = this.allDesigns(ws);
       const rest = all.some((d) => !has.has(d.id)) ? projects.flatMap((p) => p.items.map((i) => join(p.dir, i))).filter((d) => !drawn.has(d)) : [];
       const made = this.workspace && rest.length ? sourceFolders(this.workspace, undefined, rest) : undefined;
-      return all.map(({ id, label, dir }) => {
-        const copy = ws.find((w) => w.id === id)?.dir ?? made?.get(id);
+      return all.map(({ id, label, dir, source }) => {
+        const copy = ws.find((w) => w.id === id)?.dir ?? (source ? made?.get(source) : undefined);
         const folders = [...new Set([dir, itemDir(dir), ...(copy ? [copy, itemDir(copy)] : [])].map((f) => normalize(f)))];
         const folder = this.workspace ? projectOfDir(this.workspace, copy ?? dir) : undefined;
         return { id, label, folders, ...(folder ? { project: { folder, title: titles.get(folder) ?? folder } } : {}), ...(by?.has(id) ? { by: by.get(id)! } : {}) };
       });
     },
     "projects.list": (_p, client) => {
-      const asker = this.asker(client);
+      const asker = this.asker(client), index = this.workspace ? cellIndex(this.workspace) : [];
       return this.workspace ? listProjects(this.workspace).map(({ folder, title, main, items, dir }) => {
         const by = asker && projectBy(dir, asker);
-        return { folder, title, ...(main ? { main } : {}), items, ...(by ? { by } : {}), ...(asker && !isMine(by, asker) ? { others: true as const } : {}) };
+        return { folder, title, ...(main ? { main } : {}), items, cells: items.flatMap((i) => cellIdAt(this.workspace!, `projects/${folder}/${i}`, index) ?? []), ...(by ? { by } : {}), ...(asker && !isMine(by, asker) ? { others: true as const } : {}) };
       }) : [];
     },
     // Items (D0298): the simple list beside Files, the same rows for the page and for agents (as words).
@@ -3091,7 +3170,7 @@ export class Session {
       // Parts of the open cell that are this cell (their Design field names it, as the BOM's cell rows read it).
       const open = this.design && this.design.id !== c.id ? this.requireEngine().state : undefined;
       // `current`: the part shows the symbol as saved; Update offers the others (batch 33 c6).
-      const usedIn = open ? cellPartUses(open, c.id, this.uniqueLabel(c), r.symbol) : [];
+      const usedIn = open ? cellPartUses(open, this.touchNames(c.id), this.uniqueLabel(c), r.symbol) : [];
       return { id: c.id, label: c.label, ...(r.symbol ? { symbol: r.symbol } : {}), ...(r.error ? { error: r.error } : {}), pins: c.project ? cellSymbolPins(c.project) : [], ...(this.workspace ? { file: cellSymbolPath(this.workspace, c.dir) } : {}), usedIn };
     },
     "cell.saveSymbol": async ({ id, symbol, check, why }, client) => {
@@ -3105,7 +3184,7 @@ export class Session {
       if (this.design?.id === c.id) throw new Error("A cell can't contain itself: open the cell that uses it");
       const sym = readCellSymbol(c.dir);
       if (!sym.symbol) throw new Error(sym.error ?? `${c.label} has no symbol yet: make one first`);
-      const { updated, commands } = cellPartUpdates(this.requireEngine().state, c.id, this.uniqueLabel(c), sym.symbol, parts);
+      const { updated, commands } = cellPartUpdates(this.requireEngine().state, this.touchNames(c.id), this.uniqueLabel(c), sym.symbol, parts);
       if (check || !commands.length) return { updated, applied: false };
       const r = this.dispatchFrom(client.actor, commands as never, why ?? `update ${updated.map((u) => u.reference).join(", ")} to ${c.label}'s symbol`);
       return { updated, applied: true, seq: r.seq };
@@ -3123,6 +3202,17 @@ export class Session {
       if (!rel || rel.split("/").some((x) => x === ".." || x === "." || !x) || !/^(libraries|projects)\//.test(rel)) throw new Error("cell.views needs a cell folder in the knowledge base (libraries/… or projects/…)");
       return { views: viewFoldersOf(join(this.workspace, rel)) };
     },
+    "kb.cells": () => {
+      if (!this.workspace || !isKb(this.workspace)) return { cells: [] };
+      const index = cellIndex(this.workspace);
+      return { cells: index.map((c) => kbCellInfo(c, index)) };
+    },
+    "cell.find": ({ ref }) => {
+      if (typeof ref !== "string" || !ref) throw new Error("cell.find needs a cell's name (ref)");
+      if (!this.workspace || !isKb(this.workspace)) return {};
+      const index = cellIndex(this.workspace), c = resolveCell(this.workspace, ref, index);
+      return c ? { cell: kbCellInfo(c, index) } : {};
+    },
     "cell.outline": async ({ id }) => {
       if (typeof id !== "string" || !id) throw new Error("cell.outline needs a cell id");
       const d = this.allDesigns().find((x) => x.id === id);
@@ -3130,7 +3220,7 @@ export class Session {
       // One walk of the knowledge base for this call (review fix 3).
       const ws = scanWorkspace(this.workspace);
       const mine = ws.find((w) => w.id === id);
-      const folder = !this.workspace ? undefined : id.startsWith("my/") || !mine ? designDir(this.workspace, id) : mine.dir;
+      const folder = !this.workspace ? undefined : mine?.dir ?? designDir(this.workspace, id);
       let project = this.opened.get(id)?.engine.state;
       if (!project) {
         // What the tree is read from (review fix 2): the saved copy's files, its spice view, and the KiCad files it was
@@ -3785,7 +3875,9 @@ export class Session {
       spawn(cmd, [target], { detached: true, stdio: "ignore", env: withoutKbEnv(process.env) }).on("error", () => undefined).unref();
       return { opened: target, with: "folder" as const };
     },
-    "cell.open": async ({ id }, client) => {
+    "cell.open": async ({ id: called }, client) => {
+      this.keepIds(); // one engine for one folder: a cell open under a name it no longer has is found
+      const id = this.idNow(called);
       // On a connection that follows a window, the window opens it (and everyone following it, D0189).
       const target = this.openerOf(client);
       const before = new Map([...this.clients.values()].map((c) => [c.id, this.designIdOf(c)]));
@@ -3861,7 +3953,7 @@ export class Session {
         savedHistory = loaded.history;
       } else {
         if (!project) throw new Error(`The saved copy of ${id} is missing`);
-        engine = Engine.fromImport(project, client.actor, host, `${d.id}/${d.root}`);
+        engine = Engine.fromImport(project, client.actor, host, `${d.source ?? d.id}/${d.root}`);
         savedHistory = [];
       }
       const od: OpenDesign = { design: d, engine, sources, savedHistory, selections: new Selections(), moves: { schematic: new LastMoves(), layout: new LastMoves() } };
@@ -3869,7 +3961,7 @@ export class Session {
         const base = { seq: txn.seq, actor: txn.actor, kind: txn.kind, summary: describe(txn, state, engine.log) };
         // Lean connections (zhinu/v3, D0204) get the patches without the sheets' KiCad text; both are made once.
         let full: string | undefined, lean: string | undefined;
-        for (const c of this.on(id)) {
+        for (const c of this.on(od.design.id)) {
           if (!this.hears(c, "txn")) continue;
           if (c.lean) lean ??= JSON.stringify({ event: "txn", data: { ...base, patches: leanPatches(txn.patches) } });
           else full ??= JSON.stringify({ event: "txn", data: { ...base, patches: txn.patches } });
@@ -3879,6 +3971,7 @@ export class Session {
         this.scheduleSave(od);
       });
       this.opened.set(id, od);
+      this.keepIds(); // notes its folder
       designLoads.count++;
       switchTo(od);
       // The board is imported (or found in the cache) in the background now, so the first Board view doesn't wait for it (D0205).
@@ -3891,7 +3984,7 @@ export class Session {
       // this call (batch 41 z1), not inside it: the netlist and the SPICE deck held the reply and the page's state.get
       // sent right behind it (0.55 server CPU-s for video).
       setImmediate(() => {
-        if (this.opened.get(id) !== od) return;
+        if (this.opened.get(od.design.id) !== od) return;
         try {
           void this.as({ pinned: od }, () => this.handlers["sim.circuit"]({}, {} as never));
         } catch {
@@ -4181,7 +4274,7 @@ export class Session {
     },
     // An agent acting for no person (a bridge with no name to give, batch 40 q3) reads the defaults, as the sim and
     // Python reads below do; writing preferences still needs a person (prefs.set refuses through personOf).
-    "prefs.get": (_p, client) => (client.actor.kind === "agent" && !client.actor.onBehalfOf ? this.prefs.defaults() : this.prefs.get(personOf(client.actor))),
+    "prefs.get": (_p, client) => (client.actor.kind === "agent" && !client.actor.onBehalfOf ? this.prefs.defaults() : this.prefs.cells(personOf(client.actor))),
     "prefs.set": ({ prefs }, client) => {
       // Claude Code's mode is the person's to choose, not an agent's (Qixi Q0015 review fix 3).
       if (prefs?.claudeCodeMode !== undefined && client.actor.kind !== "human") throw new Error("Only the person changes Claude Code's mode (Settings → Agents)");

@@ -6,6 +6,7 @@
 import { keepOverReload } from "@qixi/workbench/reconnect";
 import type { SessionClient, TextFile } from "@zhinu/core";
 import { useSyncExternalStore } from "react";
+import { cellRenamed, onCellRenamed } from "../cell-renames.ts";
 
 /** Where a text is kept, and how it is read and written. */
 export interface TextPlace {
@@ -74,7 +75,24 @@ export function bringBack(client: Pick<SessionClient, "call">, me: string): void
     if (place && !drafts.has(p.key)) drafts.set(p.key, { place, text, base, hash, kept: true });
   }
   changed();
+  // Kept under a name the cell had before (Qixi Q0084): found by its id, and with it the window on its file.
+  for (const cell of new Set([...drafts.values()].filter((d) => d.kept).map((d) => d.place.cell)))
+    void Promise.resolve(client.call("cell.find", { ref: cell })).then((r) => r?.cell && cellRenamed(cell, r.cell.id), () => undefined);
 }
+/** Keys whose cell has another id now: a save under way when it changed ends on the new one. */
+const rekeyed = new Map<string, string>();
+onCellRenamed((from, to) => {
+  let any = false;
+  for (const [key, d] of [...drafts]) {
+    if (d.place.cell !== from) continue;
+    const now = key.startsWith(`${from}\n`) ? `${to}${key.slice(from.length)}` : key;
+    drafts.delete(key);
+    drafts.set(now, { ...d, place: { ...d.place, key: now, cell: to } });
+    if (now !== key) rekeyed.set(key, now);
+    any = true;
+  }
+  if (any) changed();
+});
 function keptFor(who: string): Kept[] {
   try {
     const had = JSON.parse(sessionStorage.getItem(keepAs(who)) ?? "[]") as unknown;
@@ -162,7 +180,9 @@ export function save(key: string): Promise<TextFile | undefined> {
   if (now) return now;
   const d = drafts.get(key);
   if (!d) return Promise.resolve(undefined);
+  const asked = key;
   const one = d.place.write(d.text, d.hash).then((f) => {
+    const key = rekeyed.get(asked) ?? asked;
     saved.set(key, { n: nextOrder(), file: f });
     // What was typed while it was sent isn't saved yet.
     const is = drafts.get(key);

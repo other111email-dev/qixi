@@ -1436,8 +1436,8 @@ export function SchematicPanel({ panelId, initialPath, pathAsked, onTitle, viewO
     </WindowBar>
   );
   const addToWorkspace = (id: string) => {
-    const now = z.prefs.workspace?.zhinu ?? [];
-    if (!now.includes(id)) z.setPrefs({ workspace: { zhinu: [...now, id] } });
+    const now = z.prefs.workspace?.cells ?? [];
+    if (!now.includes(id)) z.setPrefs({ workspace: { cells: [...now, id] } });
   };
 
   if (win?.cell === "") return <div className="schematic">{bar}<div className="panel-empty win-empty">Type in the cell search to open a cell or one of its pages here: its name, initials and a number (pb1), or “page 2”.</div></div>;

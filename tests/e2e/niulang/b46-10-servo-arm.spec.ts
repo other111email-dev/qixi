@@ -63,7 +63,7 @@ test("added from Find a cell…, only Knob arm joins the Workspace; its parts ar
   await list.getByRole("option", { name: "Knob arm" }).click();
   await expect(page).toHaveURL(/item=knob-arm(&|$)/, { timeout: 60_000 });
   const c = await connectSession(`${URL_.replace("http", "ws")}/rpc`, { kind: "human", id: "Ben" }, WebSocket as never, 10_000);
-  await expect.poll(async () => (await c.call("prefs.get", {})).workspace?.niulang).toEqual(["knob-arm"]);
+  await expect.poll(async () => (await c.call("prefs.get", {})).workspace?.cells).toEqual(["knob-arm"]);
   c.close();
 
   await page.goto(`${URL_}/niulang/?item=knob-arm`);

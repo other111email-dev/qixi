@@ -8,7 +8,7 @@
  *
  * The workspace is a knowledge base (D0108, PLAN Phase 8 step 3b): `_kb/` at
  * the top, and each design an item in a project (D0364; `products/<name>/` before kbSchemaVersion 2):
- *   projects/<project>/<name>/views/schematic/   the design (id "my/<name>"; Qixi Q0008, kbSchemaVersion 6; `hardware/`
+ *   projects/<project>/<name>/views/schematic/   the design (id: its README's, Qixi Q0084; Q0008, kbSchemaVersion 6; `hardware/`
  *                                                before), its knowledge in `views/schematic/knowledge/`, sim decks in
  *                                                `views/simulation/` (`views/spice/` before Q0016); a KiCad copy names its source in the cell's README
  *                                                (`importedFrom`), the machine path in `_kb/local/cells.json`
@@ -23,7 +23,7 @@ import { homedir } from "node:os";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { type FileMap, isV24SchematicFile } from "@zhinu/core";
 import { cellOfDesignDir, cellPaths, combinedKnowledgeText, designFilePlace, designKeyOfCellPath, jsonlSpecFor, readKnowledgeFile, mergeJsonl, readJsonl, writeJsonl, DEFAULT_KB_NAME, KB_CONFIG_PATH, KB_LOCAL_CELLS, newKbFiles, readCellReadme, cellReadmeText, CELL_README_SCHEMA_VERSION } from "@zhinu/kb";
-import { expandHome, isInside, relKey, designMeta, fileStamp, findItemDir, hasDesignFile, isZhinuDesignDir, itemDirMap, itemNames, knowledgeDirTexts, libraryFolderTaken, newItemPath, writeKnowledgeDir } from "@zhinu/kb-host";
+import { cellIdAt, cellIndex, invalidateCellIndex, resolveCell, expandHome, isInside, relKey, designMeta, fileStamp, findItemDir, hasDesignFile, isZhinuDesignDir, itemDirMap, itemNames, knowledgeDirTexts, libraryFolderTaken, newItemPath, writeKnowledgeDir } from "@zhinu/kb-host";
 import { boardsHome, dropTrashedBoardProv, readBoards, splitBoards, writeBoards } from "./cell-whiteboards.ts";
 import { readCellInkFiles, splitInk, writeCellInkFiles } from "./cell-ink-files.ts";
 import { holdCameIn, keepYeses } from "./came-in.ts";
@@ -287,7 +287,7 @@ export function ownDesignDir(workspace: string, rel: string): string {
  * anything else there (a leftover source.json, the person's own folder) doesn't.
  */
 export const nameTaken = (workspace: string, folder: string) =>
-  itemNames(workspace).has(folder) || existsSync(join(workspace, "projects", folder)) || libraryFolderTaken(workspace, folder) || (isKb(workspace) ? hasDesignFile(join(workspace, folder)) : existsSync(join(workspace, folder)));
+  itemNames(workspace).has(folder) || (isKb(workspace) && cellIndex(workspace).some((c) => c.id === folder)) || existsSync(join(workspace, "projects", folder)) || libraryFolderTaken(workspace, folder) || (isKb(workspace) ? hasDesignFile(join(workspace, folder)) : existsSync(join(workspace, folder)));
 
 /** Folders under the workspace with a Zhinü project.json (found by content, D0108 §4), skipping Zhinü's own subfolders. */
 function designFolders(workspace: string): string[] {
@@ -324,8 +324,12 @@ function designFolders(workspace: string): string[] {
 export interface WorkspaceDesign {
   folder: string;
   dir: string;
-  /** "my/<folder>" for designs made in Zhinü; the source design's id for copies of KiCad designs. */
+  /** The cell's id (Qixi Q0084: its README's). In a folder that isn't a knowledge base, as before: "my/<folder>", or the KiCad file's address. */
   id: string;
+  /** What it was called before Q0084: "my/<folder>", or the KiCad file's address for a copy. */
+  oldId: string;
+  /** The KiCad file it is a copy of, by its address ("demo/ecc83"). */
+  source?: string;
   own: boolean;
   name: string;
   rootFile: string;
@@ -370,6 +374,12 @@ export function scanWorkspace(workspace: string | undefined): WorkspaceDesign[] 
   if (!workspace || !existsSync(workspace)) return [];
   const out: WorkspaceDesign[] = [];
   const key = resolve(workspace);
+  // A cell's id depends on the others (two may carry the same), so it is put on after the kept read.
+  const cells = isKb(workspace) ? cellIndex(workspace) : undefined;
+  const named = (d: WorkspaceDesign): WorkspaceDesign => {
+    const id = cells && cellIdAt(workspace, relative(workspace, itemDir(d.dir)).replace(/\\/g, "/"), cells);
+    return { ...d, ...(id ? { id } : {}) };
+  };
   const was = scanCache.get(key);
   const now = new Map<string, { sig: string; design: WorkspaceDesign | undefined }>();
   // This machine's paths of KiCad copies (readSourceInfo), the same file for every design of this knowledge base.
@@ -382,7 +392,7 @@ export function scanWorkspace(workspace: string | undefined): WorkspaceDesign[] 
     const kept = was?.get(dir);
     if (kept && kept.sig === sig) {
       now.set(dir, kept);
-      if (kept.design) out.push({ ...kept.design });
+      if (kept.design) out.push(named(kept.design));
       continue;
     }
     const rel = relative(workspace, item).replace(/\\/g, "/");
@@ -393,8 +403,8 @@ export function scanWorkspace(workspace: string | undefined): WorkspaceDesign[] 
       if (!meta) throw new Error("no design");
       const info = readSourceInfo(dir, workspace);
       const source = info?.id;
-      design = { folder, dir, id: source ?? `my/${folder}`, own: !source, name: meta.name, rootFile: meta.rootFile, linked: !!source && info?.linked !== false };
-      out.push({ ...design });
+      design = { folder, dir, id: source ?? `my/${folder}`, oldId: source ?? `my/${folder}`, ...(source ? { source } : {}), own: !source, name: meta.name, rootFile: meta.rootFile, linked: !!source && info?.linked !== false };
+      out.push(named(design));
     } catch {
       /* not a design folder */
     }
@@ -458,6 +468,7 @@ export function writeCellMeta(cellDir: string, change: Record<string, unknown>):
   for (const [k, v] of Object.entries(meta)) if (v === undefined) delete meta[k];
   mkdirSync(cellDir, { recursive: true });
   writeFileSync(join(cellDir, "README.md"), cellReadmeText(meta, r ? r.body : text));
+  invalidateCellIndex();
 }
 
 /**
@@ -510,6 +521,12 @@ export function insideDir(root: string, p: string): boolean {
 
 /** The folder a design lives in, if it has one yet. An id that would lead outside the knowledge base has none (review fix 1). */
 export function designDir(workspace: string, id: string, ws?: WorkspaceDesign[]): string | undefined {
+  // Any name of a cell, today's or an older one (Qixi Q0084).
+  const cell = isKb(workspace) ? resolveCell(workspace, id) : undefined;
+  if (cell) {
+    const dir = join(workspace, cell.dir);
+    return !hasDesignFile(join(dir, DESIGN_VIEW_DIR)) && hasDesignFile(join(dir, "hardware")) ? join(dir, "hardware") : join(dir, DESIGN_VIEW_DIR);
+  }
   if (id.startsWith("my/")) return ownDesignNameOk(id.slice(3)) ? ownDesignDir(workspace, id.slice(3)) : undefined;
   // `ws`: a scan of this workspace the caller just made (batch 41 z1).
   return (ws ?? scanWorkspace(workspace)).find((d) => d.id === id)?.dir ?? findSourceFolder(workspace, id);

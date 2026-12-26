@@ -16,6 +16,8 @@
 # (ngspice-linux-….tar.gz); without one the system's is used. An update keeps the ones it has. scripts/server-programs.tsv of the
 # version being built says which files are meant (sha256) and, once they are published, where they are downloaded from.
 # --unlisted: take a file although that list names another one or none (one you built yourself).
+# KiCad's symbols and footprints come with every version, as in Qixi's Setups: fetched and checked by the source's own
+# scripts/fetch-kicad-libraries.mjs, 23 MB the first time, 376 MB on the disk.
 #
 # What it makes:
 #   /opt/qixi/releases/<id>/   the versions, root's, which Qixi can read and not change; /opt/qixi/current and previous point at two
@@ -81,9 +83,21 @@ lock() {
 }
 
 NODE=""
+# find_node [installed [update]]: an installed server's is the one its service runs; the one on sudo's PATH can be another, older one.
 find_node() {
-  NODE=$(command -v node) || die "Node 24 isn't installed (docs/server.md, 'Before you start')"
-  NODE=$(readlink -f "$NODE")
+  local first; first=$(readlink -f "$(command -v node)") || first=""
+  if [ "${1:-}" = installed ]; then
+    NODE=$(sed -n 's/^ExecStart=\([^ ]*\) .*/\1/p' "$UNITS/qixi.service" 2>/dev/null) || true
+    if [ -n "$NODE" ] && [ ! -x "$NODE" ] && ! running; then # one that runs has another, from a drop-in
+      # Whatever is built, the service couldn't start again once it is stopped.
+      [ "${2:-}" != update ] || die "ExecStart in $UNITS/qixi.service names $NODE, which isn't there: install Node 24 there again, or name the one there is and run systemctl daemon-reload"
+      say "NOT GOOD: $UNITS/qixi.service names $NODE, which isn't there: Qixi can't start again"
+    fi
+  fi
+  [ -x "$NODE" ] || NODE=$first
+  [ -n "$NODE" ] || die "Node 24 isn't installed (docs/server.md, 'Before you start')"
+  # What a build runs (pnpm) takes the first on PATH.
+  [ "$NODE" = "$first" ] || PATH=$(dirname "$NODE"):$PATH
   local v; v=$("$NODE" -p 'process.versions.node.split(".")[0]')
   [ "$v" -ge 24 ] || die "Qixi needs Node 24 or newer; $NODE is $v"
   # Qixi's own user can't read root's or a person's home (an nvm install).
@@ -185,6 +199,36 @@ put() {
   rm -f -- "${stage:?}/.program.tar.gz"
   PUT="$PUT $p "
 }
+# KiCad's symbols and footprints for the version in $1, in $KICAD_NEW (root's) or, the same ones, in the version
+# $KICAD_OF. The build user fetches and root keeps a copy that root made, never the build user's own files: those could
+# be links, or still be open. The copy counts only when every file is the pinned one, asked of the source's own check
+# ($OPT/releases/.fetch, kept aside in `build`). Without them the version goes on, in words.
+KICAD=vendor/kicad-libraries KICAD_NEW="" KICAD_OF=""
+pinned() { as qixi-build HOME="$BUILD/home" "$NODE" "$OPT/releases/.fetch/fetch.mjs" --pin "$OPT/releases/.fetch/pin.json" --check "$1" >>"$OPT/build.log" 2>&1 </dev/null; }
+drop_kicad() { rm -rf -- "${OPT:?}/releases/.kicad" "${OPT:?}/releases/.fetch"; }
+kicad_libraries() {
+  local stage=$1 new=$OPT/releases/.kicad id has
+  KICAD_NEW="" KICAD_OF=""
+  [ -f "$OPT/releases/.fetch/fetch.mjs" ] || return 0 # a source from before them
+  : >"$OPT/build.log"
+  for id in $(at current) $(at previous); do
+    has=$OPT/releases/$id
+    if [ -d "$has/$KICAD/symbols" ] && [ "$(realpath -- "$has/$KICAD")" = "$(realpath -- "$has")/$KICAD" ] && pinned "$has/$KICAD"; then KICAD_OF=$id; return 0; fi
+  done
+  say "fetching KiCad's symbols and footprints (23 MB)…"
+  : >"$OPT/build.log"
+  mkdir "$new"
+  if as qixi-build HOME="$BUILD/home" "$NODE" "$OPT/releases/.fetch/fetch.mjs" --pin "$OPT/releases/.fetch/pin.json" --out "$stage/$KICAD" >>"$OPT/build.log" 2>&1 </dev/null &&
+    as qixi-build tar -C "$stage/$KICAD" -c . 2>>"$OPT/build.log" </dev/null | tar -x --no-same-owner --no-same-permissions -C "$new" 2>>"$OPT/build.log" &&
+    [ -z "$(find "$new" \( ! -type f ! -type d -o -type f -links +1 \) -print -quit)" ] &&
+    chmod -R u=rwX,go=rX "$new" && pinned "$new"; then KICAD_NEW=$new
+  else
+    tail -3 "$OPT/build.log" >&2
+    rm -rf -- "${OPT:?}/releases/.kicad"
+    say "note: KiCad's symbols and footprints couldn't be fetched (above); going on without them. The next update tries again"
+  fi
+  as qixi-build rm -rf -- "${stage:?}/${KICAD:?}" </dev/null || true
+}
 # What the version that runs uses, in words.
 uses() {
   local v=""
@@ -210,7 +254,7 @@ found_here() {
     const { kicadLibraryFolder } = await import(process.cwd() + "/packages/server/src/kicad-libraries.ts");
     for (const kind of ["symbols", "footprints"]) {
       const f = kicadLibraryFolder(kind, env);
-      console.log(`KiCad ${kind}: ${f ? f.dir : "none (docs/server.md, What a new server does not have)"}`);
+      console.log(`KiCad ${kind}: ${f ? f.dir : "none (docs/server.md, KiCad symbols and footprints)"}`);
     }
     const { findToolchain } = await import(process.cwd() + "/packages/server/src/code/build.ts");
     const t = await findToolchain(env);
@@ -245,10 +289,13 @@ build() {
   end_build
   own root:root "$BUILD"; own -h qixi-build:qixi-build "$BUILD/home"
   for d in "$BUILD"/2*/; do [ ! -d "$d" ] || rm -rf -- "${d:?}"; done # what an interrupted build left
-  trap end_build EXIT # interrupted from here on, nothing of the build runs on
+  drop_kicad
+  trap 'drop_kicad; end_build' EXIT # interrupted from here on, nothing of the build runs on
   mkdir "$stage"
   if [ -n "$commit" ]; then git_in "$from" archive HEAD | tar -x -C "$stage"
   else tar -C "$from" --exclude=node_modules --exclude=dist -c . | tar -x --no-same-owner -C "$stage"; fi
+  # A source folder's vendor can be a link to somewhere else, where nothing may be removed.
+  for d in vendor "$KICAD"; do if [ -L "$stage/$d" ]; then rm -- "$stage/$d"; fi; done
   rm -rf -- "${stage:?}/${ENGINE:?}" "${stage:?}/vendor/ngspice"
   # Kept aside before any package's code runs: root runs this file every night (the backup), so it is the source's own
   # and never what the build left in its place.
@@ -257,15 +304,24 @@ build() {
     die "$from has no scripts/server-setup.sh; nothing else has changed"
   fi
   cp -- "$stage/scripts/server-setup.sh" "$OPT/releases/.command"
+  if [ -f "$stage/scripts/fetch-kicad-libraries.mjs" ] && [ ! -L "$stage/scripts/fetch-kicad-libraries.mjs" ] &&
+    [ -f "$stage/scripts/kicad-libraries.json" ] && [ ! -L "$stage/scripts/kicad-libraries.json" ]; then
+    mkdir "$OPT/releases/.fetch"
+    # Readable to the build user, whatever the source's own modes are.
+    install -m 644 -- "$stage/scripts/fetch-kicad-libraries.mjs" "$OPT/releases/.fetch/fetch.mjs"
+    install -m 644 -- "$stage/scripts/kicad-libraries.json" "$OPT/releases/.fetch/pin.json"
+  fi
   own -R qixi-build:qixi-build "$stage"
   PUT=""
   for p in engine ngspice; do
     if ! put "$p" "$stage" "${!p}" "$unlisted"; then
       end_build
+      drop_kicad
       rm -rf -- "${BUILD:?}/${ID:?}"
       die "$WHY; nothing else has changed"
     fi
   done
+  kicad_libraries "$stage"
   engine_of=$(having engine "$stage") ngspice_of=$(having ngspice "$stage") # before any package's code runs
   say "building $ID (some minutes)…"
   # Not as root: packages' code runs here. Electron's program (the desktop app's) isn't fetched. The packages are copied:
@@ -276,6 +332,7 @@ build() {
     pnpm --filter @qixi/server-app build:pages
     node apps/qixi/src/build-node.ts --release --quiet' build "$stage" >"$OPT/build.log" 2>&1; then
     end_build
+    drop_kicad
     tail -20 "$OPT/build.log" >&2
     rm -rf -- "${BUILD:?}/${ID:?}"
     die "the build failed ($OPT/build.log); nothing else has changed"
@@ -283,6 +340,7 @@ build() {
   # Out of the build user's reach first, then root's, and only then does root write into it: a package could have left a
   # link named RELEASE.
   end_build
+  trap drop_kicad EXIT
   taken=$OPT/releases/.taking
   rm -rf -- "${OPT:?}/releases/.taking"
   mv -T "$stage" "$taken"
@@ -290,6 +348,7 @@ build() {
   own -R root:root "$taken"
   # Again, now that it owns nothing here: what it started meanwhile (its own cron jobs) may hold a file open or have added one.
   end_build
+  trap drop_kicad EXIT
   [ -n "$R" ] || [ -z "$(find "$taken" ! -user root -print -quit)" ] || die "the build user still changed files of $ID; nothing else has changed"
   chmod -R u=rwX,go=rX "$taken"
   rm -rf -- "${taken:?}/RELEASE" "${taken:?}/qixi-server"
@@ -313,7 +372,17 @@ build() {
       cp -a "$OPT/releases/$ngspice_of/$NGSPICE" "$taken/$NGSPICE"
     fi
   fi
+  # KiCad's libraries: these, whatever a package left there. The same ones as another version's take no second room.
+  if [ -L "$taken/vendor" ]; then rm -- "$taken/vendor"; fi
+  rm -rf -- "${taken:?}/${KICAD:?}"
+  if [ -n "$KICAD_NEW" ]; then mkdir -p "$taken/vendor"; mv -T "$KICAD_NEW" "$taken/$KICAD"
+  elif [ -n "$KICAD_OF" ]; then
+    mkdir -p "$taken/vendor"
+    cp -al "$OPT/releases/$KICAD_OF/$KICAD" "$taken/$KICAD" 2>/dev/null || { rm -rf -- "${taken:?}/${KICAD:?}"; cp -a "$OPT/releases/$KICAD_OF/$KICAD" "$taken/$KICAD"; }
+  fi
   mv -T "$taken" "$OPT/releases/$ID"
+  drop_kicad
+  trap - EXIT
 }
 
 at() { # the id `current` or `previous` points at; nothing when there is none
@@ -782,7 +851,7 @@ cmd_update() {
     shift 2
   done
   [ -n "$from" ] || die "update --from <folder> [--engine <file>] [--ngspice <file>]: the new version's source, and the programs beside it"
-  need_root; installed; find_node; lock
+  need_root; installed; find_node installed update; lock
   build "$from" "$engine" "$ngspice" "$unlisted"
   local new=$ID old before
   old=$(at current)
@@ -874,7 +943,7 @@ cmd_restore() {
 }
 
 people() {
-  need_root; installed; find_node
+  need_root; installed; find_node installed
   cd "$OPT/current"
   as qixi HOME="$VAR/home" ZHINU_CONFIG_DIR="$VAR/config" ZHINU_CACHE_DIR="$CACHE" "$NODE" packages/cli/src/main.ts people "$@" --actor "${SUDO_USER:-root}"
 }
@@ -914,7 +983,7 @@ address() {
 }
 
 cmd_status() {
-  need_root; installed; find_node
+  need_root; installed; find_node installed
   local before last
   before=$(at previous)
   say "version $(at current)${before:+, before it $before}"

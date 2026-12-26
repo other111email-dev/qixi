@@ -1,8 +1,7 @@
 /**
  * Opening a cell's view in Niulang (batch 34 w1, Qixi Q0029): the Workspace tree lists the other app's views ("3D in
- * Niulang") and a click opens them there, on the same Qixi server (Niulang at /niulang/, ?item=<its cell id>). Zhinü's
- * cell ids and Niulang's differ (a design id, `my/<folder>`, against the cell's README id), so the cell is matched by its
- * folder: Zhinü's cells.list and Niulang's items.list both say where each cell lives (`folders`, absolute).
+ * Niulang") and a click opens them there, on the same Qixi server (Niulang at /niulang/, ?item=<its cell id>). The
+ * cell has one id in both apps (Qixi Q0084); whether Niulang has it is read from its folder: Zhinü's cells.list and Niulang's items.list both say where each cell lives (`folders`, absolute).
  * Reads only; nothing is written.
  */
 import type { SessionClient } from "@zhinu/core";

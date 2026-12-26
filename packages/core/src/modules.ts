@@ -260,13 +260,13 @@ export function withDependencies(ids: Iterable<string>): string[] {
   return ADDON_IDS.filter((x) => out.has(x));
 }
 
-/** Add-ons that are on and depend (directly or not) on `id`. */
+/** Add-ons that are on, depend (directly or not) on `id` and aren't inside it: those inside go off with it. */
 export function dependentsOf(id: string, on: Iterable<string>): string[] {
   const set = new Set(on);
-  return ADDON_MODULES.filter((m) => m.id !== id && set.has(m.id) && withDependencies([m.id]).includes(id)).map((m) => m.id);
+  return ADDON_MODULES.filter((m) => m.id !== id && INNER_ADDONS.get(m.id) !== id && set.has(m.id) && withDependencies([m.id]).includes(id)).map((m) => m.id);
 }
 
-/** Turn an add-on on (with its dependencies) or off (refused while others that are on need it). */
+/** Turn an add-on on (with its dependencies) or off, with what is inside it (refused while others that are on need it). */
 export function toggleFeature(on: readonly string[], id: string, enable: boolean): { on: string[]; changed: string[] } {
   const m = moduleById(id);
   if (!m) throw new Error(`No feature "${id}". Features: ${ADDON_IDS.join(", ")}`);
@@ -279,8 +279,8 @@ export function toggleFeature(on: readonly string[], id: string, enable: boolean
   if (!cur.has(id)) return { on: ADDON_IDS.filter((x) => cur.has(x)), changed: [] };
   const deps = dependentsOf(id, cur);
   if (deps.length) throw new Error(`${m.name} is needed by ${deps.map((d) => moduleById(d)!.name).join(", ")}: turn ${deps.length > 1 ? "those" : "that"} off first`);
-  cur.delete(id);
-  return { on: ADDON_IDS.filter((x) => cur.has(x)), changed: [id] };
+  const off = ADDON_IDS.filter((x) => cur.has(x) && (x === id || INNER_ADDONS.get(x) === id));
+  return { on: ADDON_IDS.filter((x) => cur.has(x) && !off.includes(x)), changed: off };
 }
 
 /** Whether a session method may run with these add-ons on; the refusal says how to turn it on. */

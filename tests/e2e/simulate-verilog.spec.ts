@@ -14,7 +14,7 @@ const PWM = join(import.meta.dirname, "../../fixtures/verilog/pwm.v");
 const opened: SessionClient[] = [];
 let prefsBefore: Prefs | undefined;
 test.afterEach(async () => {
-  if (opened[0] && prefsBefore) await opened[0].call("prefs.set", { prefs: { workspace: prefsBefore.workspace ?? { zhinu: [] }, recent: prefsBefore.recent ?? { zhinu: [] } } as Prefs }).catch(() => undefined);
+  if (opened[0] && prefsBefore) await opened[0].call("prefs.set", { prefs: { workspace: prefsBefore.workspace ?? { cells: [] }, recent: prefsBefore.recent ?? { zhinu: [] } } as Prefs }).catch(() => undefined);
   prefsBefore = undefined;
   for (const c of opened.splice(0)) c.close();
 });

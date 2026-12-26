@@ -35,7 +35,7 @@ test.afterEach(async () => {
       await c.call("cell.open", { id: "my/board-1" }).catch(() => undefined);
       await c.call("sim.setup.edit", { ops: [{ op: "config.set", config: setupBefore }] }).catch(() => undefined);
     }
-    if (prefsBefore) await c.call("prefs.set", { prefs: { workspace: prefsBefore.workspace ?? { zhinu: [] }, recent: prefsBefore.recent ?? { zhinu: [] } } as Prefs }).catch(() => undefined);
+    if (prefsBefore) await c.call("prefs.set", { prefs: { workspace: prefsBefore.workspace ?? { cells: [] }, recent: prefsBefore.recent ?? { zhinu: [] } } as Prefs }).catch(() => undefined);
   }
   c?.close();
   c = undefined;

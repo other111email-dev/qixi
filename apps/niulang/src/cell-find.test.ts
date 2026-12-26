@@ -35,12 +35,12 @@ describe("examples in Niulang's cell list (Q0062)", () => {
   it("adding one keeps the rest of the person's Zhinü Workspace, and adding again changes nothing", async () => {
     let mine = ["amp"];
     const sets: unknown[] = [];
-    const client = { call: async (m: string, p: { prefs?: { workspace: { zhinu: string[] } } }) => {
+    const client = { call: async (m: string, p: { prefs?: { workspace: { cells: string[] } } }) => {
       if (m === "examples.add") return { designId: "my/knob-dimmer", made: !mine.includes("my/knob-dimmer") };
       if (m === "cells.list") return [{ id: "my/knob-dimmer", folders: ["projects/knob-dimmer/knob-dimmer/views/schematic"] }];
       if (m === "niulang.items.list") return [{ id: "piston", folders: ["projects/piston/piston"] }, { id: "knob-dimmer", folders: ["projects/knob-dimmer/knob-dimmer", "projects/knob-dimmer/knob-dimmer/views/schematic"] }];
-      if (m === "prefs.set") { mine = p.prefs!.workspace.zhinu; sets.push(p); }
-      return { workspace: { zhinu: mine } };
+      if (m === "prefs.set") { mine = p.prefs!.workspace.cells; sets.push(p); }
+      return { workspace: { cells: mine } };
     } } as never;
     expect(await addExample(client, "knob-dimmer")).toEqual({ cell: "my/knob-dimmer", item: "knob-dimmer", made: true });
     expect(mine).toEqual(["amp", "my/knob-dimmer"]);
