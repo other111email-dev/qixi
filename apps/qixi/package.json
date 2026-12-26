@@ -16,6 +16,7 @@
     "@niulang/core": "workspace:*",
     "@niulang/kb": "workspace:*",
     "@zhinu/core": "workspace:*",
+    "@zhinu/mcp": "workspace:*",
     "@zhinu/server": "workspace:*",
     "vite": "^8.3.8"
   },

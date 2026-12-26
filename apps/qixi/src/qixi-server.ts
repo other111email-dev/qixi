@@ -250,7 +250,7 @@ export async function startQixiServer(opts: QixiOptions = {}): Promise<QixiServe
   const nl = niulangAddon();
   try {
     // One session for both apps, with Niulang's add-on (gated like any add-on, D0127).
-    session = attachSession(http, roots, { ...opts.host, workspace, addons: [nl], signIn, ...(server ? { server } : {}) });
+    session = attachSession(http, roots, { mcp: () => import("@zhinu/mcp/http").then((m) => m.mcpHttp), ...opts.host, workspace, addons: [nl], signIn, ...(server ? { server } : {}) });
     session.gate!.headers = { "x-qixi-server": "1", "x-qixi-pages": mode };
 
     if (opts.pages === "built") {

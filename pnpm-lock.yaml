@@ -238,6 +238,9 @@ importers:
       '@vitejs/plugin-react':
         specifier: ^6.1.2
         version: 6.1.2(vite@8.3.8(@types/node@24.19.2)(jiti@2.7.0)(terser@5.51.2)(yaml@2.9.1))
+      '@zhinu/mcp':
+        specifier: workspace:*
+        version: link:../../packages/mcp
       '@zhinu/server':
         specifier: workspace:*
         version: link:../../packages/server
@@ -262,6 +265,9 @@ importers:
       '@zhinu/core':
         specifier: workspace:*
         version: link:../../packages/core
+      '@zhinu/mcp':
+        specifier: workspace:*
+        version: link:../../packages/mcp
       '@zhinu/server':
         specifier: workspace:*
         version: link:../../packages/server
@@ -425,6 +431,9 @@ importers:
       '@vitejs/plugin-react':
         specifier: ^6.1.2
         version: 6.1.2(vite@8.3.8(@types/node@24.19.2)(jiti@2.7.0)(terser@5.51.2)(yaml@2.9.1))
+      '@zhinu/mcp':
+        specifier: workspace:*
+        version: link:../../../packages/mcp
       '@zhinu/server':
         specifier: workspace:*
         version: link:../../../packages/server
@@ -742,9 +751,6 @@ importers:
       '@zhinu/lab':
         specifier: workspace:*
         version: link:../lab
-      '@zhinu/mcp':
-        specifier: workspace:*
-        version: link:../mcp
       '@zhinu/render':
         specifier: workspace:*
         version: link:../render

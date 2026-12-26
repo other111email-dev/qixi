@@ -68,7 +68,7 @@ export class Gate {
   lan: { port: number; fingerprint: string; addresses: () => string[] } | undefined;
   /** A device may have ended or changed level: look at the open connections (the session sets this). */
   onChange: () => void = () => undefined;
-  /** Answers `/mcp` for a program with a key (mcp-http.ts; whoever serves the session sets it). */
+  /** Answers `/mcp` for a program with a key (`@zhinu/mcp/http`, handed in through HostOptions.mcp). */
   programs: ((req: IncomingMessage, res: ServerResponse, access: Access) => void) | undefined;
   private readonly sweep: NodeJS.Timeout;
 

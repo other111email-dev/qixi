@@ -111,7 +111,8 @@ describe.skipIf(process.platform !== "linux")("the server's setup script, rehear
     writeFileSync(env, `${before}QIXI_KICAD_LIBRARIES=none\nKICAD9_SYMBOL_DIR=${join(libs, "symbols")}\nKICAD9_FOOTPRINT_DIR=${join(libs, "footprints")}\nARDUINO_PACKAGES=${arduino}\n`);
     const none = run("status").out;
     for (const w of ["KiCad symbols: none", "KiCad footprints: none", "Arduino tools: none"]) expect(none).toContain(`${w} (docs/server.md, What a new server does not have)`);
-    expect(readFileSync(join(REPO, "docs/server.md"), "utf8")).toContain("### What a new server does not have\n");
+    const guide = join(REPO, "docs/server.md"); // not in the public copy
+    if (existsSync(guide)) expect(readFileSync(guide, "utf8")).toContain("### What a new server does not have\n");
     file(join(libs, "symbols/Device.kicad_sym"), "");
     file(join(arduino, "hardware/avr/1.8.6/cores/arduino/Arduino.h"), "");
     file(join(arduino, "tools/avr-gcc/7.3.0-x/bin/avr-gcc"), "");

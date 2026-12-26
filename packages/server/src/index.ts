@@ -3,7 +3,7 @@
  * process for UI + session) or on its own (`zhinu serve`), for agents and
  * scripts without a UI.
  */
-import type { IncomingMessage, Server } from "node:http";
+import type { IncomingMessage, Server, ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
 import { createServer } from "node:http";
 import { join, relative, sep } from "node:path";
@@ -21,8 +21,7 @@ import { undoSwap } from "./project-copy/swap.ts";
 import type { SecretBox } from "./parts/keys.ts";
 import { type Access, Gate } from "./access/gate.ts";
 import { memorySocket } from "./memory.ts";
-import { connectSession } from "@zhinu/core";
-import type { McpCaller } from "@zhinu/mcp/http";
+import { type Actor, connectSession, type JoinOptions, type SessionClient } from "@zhinu/core";
 import { Limits } from "./access/limits.ts";
 import { isLocal } from "./access/local.ts";
 import type { ServerMode } from "./access/server-mode.ts";
@@ -32,6 +31,21 @@ export type { SecretBox } from "./parts/keys.ts";
 export { PartSearchHost } from "./parts/host.ts";
 
 import type { HostAddon } from "./host-addon.ts";
+
+/** Who is calling `/mcp`: a key's id, its person, and what the gate knows of it. */
+export interface McpProgram {
+  key: string;
+  person: string;
+  userAgent: string;
+  access: Access;
+}
+
+/** Answers `/mcp`; each call works in the session through `connect`. */
+export type ServeMcp = (o: { connect(caller: McpProgram, actor: Actor, join?: JoinOptions): Promise<SessionClient> }) => {
+  handle(req: IncomingMessage, res: ServerResponse, caller: McpProgram): Promise<void>;
+  end(gone: (key: string) => boolean): void;
+  close(): void;
+};
 
 /** Host options: `secretBox` is the OS keychain (desktop app) for distributor keys (D0101). */
 export interface HostOptions {
@@ -47,6 +61,12 @@ export interface HostOptions {
   signIn?: boolean;
   /** A gate made by the host (tests: its own list of people). */
   gate?: Gate;
+  /**
+   * The tools for programs of people's own at `/mcp` (Q0081), loaded with the first one: `@zhinu/mcp/http`'s `mcpHttp`,
+   * handed in by the program that starts the server (the MCP package's tests need this one, so this one can't need it).
+   * Without it a program's key opens nothing.
+   */
+  mcp?: () => Promise<ServeMcp>;
   /** Server mode (Q0059), its settings checked already: only the Qixi server (apps/qixi) runs as one. */
   server?: ServerMode;
 }
@@ -305,8 +325,9 @@ export function attachSession(http: Server, roots: DesignRoots, opts: HostOption
     },
   });
   // Programs of people's own (Q0081): MCP at /mcp, with the key the gate checked. Loaded with the first one.
-  if (gate.signIn) {
-    const load = () => import("@zhinu/mcp/http").then(({ mcpHttp }) => mcpHttp<McpCaller & { access: Access }>({
+  if (gate.signIn && opts.mcp) {
+    const serveMcp = opts.mcp;
+    const load = () => serveMcp().then((mcpHttp) => mcpHttp({
       connect: (caller, actor, join) => connectSession("", actor, memorySocket((ws) => session.connect(ws, { userAgent: caller.userAgent, access: caller.access })), 15_000, { kind: "mcp" }, join),
     }));
     let mcp: ReturnType<typeof load> | undefined;

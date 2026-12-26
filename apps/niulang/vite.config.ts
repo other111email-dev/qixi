@@ -18,7 +18,7 @@ const fixture = fileURLToPath(new URL("../../fixtures/niulang/ecc83-kb", import.
 
 export default defineConfig({
   // Not under vitest: its server has no HTTP server to attach the session to (the tests start their own).
-  plugins: [react(), bundleReport(), ...(process.env.VITEST ? [] : [niulangSessionPlugin({ workspace: (process.env.ZHINU_KB || process.env.ZHINU_WORKSPACE) ?? process.env.NIULANG_KB ?? fixture })])],
+  plugins: [react(), bundleReport(), ...(process.env.VITEST ? [] : [niulangSessionPlugin({ workspace: (process.env.ZHINU_KB || process.env.ZHINU_WORKSPACE) ?? process.env.NIULANG_KB ?? fixture, host: { mcp: () => import("@zhinu/mcp/http").then((m) => m.mcpHttp) } })])],
   server: {
     port: Number(process.env.NIULANG_APP_PORT ?? 5183),
     strictPort: true,

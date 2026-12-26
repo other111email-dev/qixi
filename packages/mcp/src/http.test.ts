@@ -45,7 +45,7 @@ const post = (path: string, headers: Record<string, string>) => fetch(`${base}${
 
 let ben: SessionClient, mei: SessionClient, ann: SessionClient;
 beforeAll(async () => {
-  http = await serve(0, { fixtures: join(import.meta.dirname, "../../../fixtures/kicad") }, { gate: new Gate({ signIn: true, store }) });
+  http = await serve(0, { fixtures: join(import.meta.dirname, "../../../fixtures/kicad") }, { gate: new Gate({ signIn: true, store }), mcp: () => import("./http.ts").then((m) => m.mcpHttp) });
   base = `http://127.0.0.1:${(http.address() as AddressInfo).port}`;
   ben = await person("Ben", "owner");
   mei = await person("Mei", "editor");
