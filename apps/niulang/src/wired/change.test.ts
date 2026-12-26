@@ -1,7 +1,7 @@
 import type { CodeProgram, WiringPart, WiringView } from "@zhinu/core";
 import { expect, test } from "vitest";
 import { builtForPlay } from "./play.ts";
-import { cannotPlay, newer, wrongWith } from "./change.ts";
+import { cannotPlay, newer, wrongWith } from "@qixi/view3d/wired/change";
 
 const part = (ref: string, value: string): WiringPart => ({ ref, kind: "resistor", value, pins: [], connect: { schemaVersion: 1, points: {} } });
 const view = (o: Partial<WiringView> = {}, net = "S", hole = "a1"): WiringView => ({

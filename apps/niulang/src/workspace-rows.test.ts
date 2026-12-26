@@ -1,6 +1,6 @@
 /** Niulang's workspace (batch 25 L9, Niulang 0218; views only since batch 34 w1, Qixi Q0029), in the shared tree. */
 import { describe, expect, it } from "vitest";
-import { byRecent, cellHint, opensHere, pathTo, targetOf, workspaceCells, workspaceRows } from "./workspace-rows.ts";
+import { byRecent, cellHint, onlyBreadboard, opensHere, pathTo, targetOf, workspaceCells, workspaceRows } from "./workspace-rows.ts";
 
 const P = { folder: "ecc83", title: "ECC83 project" };
 const items = [
@@ -62,10 +62,14 @@ describe("Niulang's workspace rows (views only, Q0029)", () => {
     expect(workspaceRows({ items, open: undefined, mine: ["floss-pick"], sheetMetal: new Set(["floss-pick"]) }).find((r) => r.key === "floss-pick")!.icon).toBe("🥫");
   });
 
-  it("a row under Assembly is a view of the same cell (Q0067)", () => {
+  it("one Assembly, with a breadboard, parts placed by hand or both (Q0072)", () => {
     expect(targetOf(["knob-arm", "view:assembly"])).toEqual({ kind: "view", cell: "knob-arm", view: "assembly" });
-    expect(targetOf(["knob-arm", "view:assembly", "view:breadboard"])).toEqual({ kind: "view", cell: "knob-arm", view: "breadboard" });
-    expect(targetOf(["dimmer", "view:breadboard", "view:breadboard"])).toEqual({ kind: "view", cell: "dimmer", view: "breadboard" });
+    for (const views of [["breadboard"], ["assembly"], ["assembly", "breadboard"]]) {
+      const cell = { id: "dimmer", title: "dimmer", cellKind: "board" as const, dir: "projects/dimmer/dimmer", views };
+      const kids = workspaceRows({ items: [cell], open: "dimmer" }).find((r) => r.key === "dimmer")!.children!;
+      expect(kids.map((r) => [r.key, r.children])).toEqual([["view:assembly", undefined], ["knowledge", undefined]]);
+      expect(onlyBreadboard(cell)).toBe(views.length === 1 && views[0] === "breadboard");
+    }
   });
 
   it("a schematic opens here only with a breadboard (Niulang 0257)", () => {

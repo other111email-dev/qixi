@@ -12,7 +12,7 @@ import type { OcctResult } from "@qixi/step";
 import type { ExactAnswer } from "@niulang/core";
 import { useFeatureCall } from "./features-panel.tsx";
 import { useNiulang } from "./state.tsx";
-import type { Highlight } from "./viewer.ts";
+import type { Highlight } from "@qixi/view3d/viewer";
 
 type S = ReturnType<typeof useNiulang>;
 interface Form { item: string; key: string; body: string; title: string; /** The distance as typed, and as last tried. */ within: string; tried?: string; busy: boolean; answer?: ExactAnswer }

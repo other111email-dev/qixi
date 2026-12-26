@@ -41,6 +41,7 @@ export * from "./harness.ts";
 export * from "./path-chain.ts";
 export * from "./explode.ts";
 export * from "./walkthrough.ts";
+export * from "./walkthrough-build.ts";
 export * from "./sketch-modify.ts";
 export * from "./font.ts";
 export * from "./font-subset.ts";

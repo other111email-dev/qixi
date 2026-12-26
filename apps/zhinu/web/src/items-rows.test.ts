@@ -37,18 +37,24 @@ describe("Workspace rows: a cell's views (Q0029)", () => {
     expect(kids.some((c) => /Checks|Outputs|Whiteboard|Simulation|Notes|Faults|Interconnect/.test(c.label))).toBe(false);
     for (const c of kids) expect(c.children).toBeUndefined();
     // Add a view… offers only what can be started: here a program (D0529) and a whiteboard (Q0031: made on purpose, never by opening).
-    expect(addableViews(items).map((a) => a.key)).toEqual(["breadboard", "code", "whiteboard"]);
+    expect(addableViews(items).map((a) => a.key)).toEqual(["assembly", "code", "whiteboard"]);
     // With a program: its Code row after Schematic, opening the Code window, and no Code in Add a view….
     const withCode = { ...items, views: [...(items.views ?? []), "code"] };
     expect(itemsRows(withCode)[0]!.children!.slice(0, 2).map((c) => c.label)).toEqual(["Schematic", "Code"]);
     expect(viewOpen(withCode, "code")).toEqual({ kind: "code" });
-    expect(addableViews(withCode).map((a) => a.key)).toEqual(["breadboard", "whiteboard"]);
-    // On a breadboard (Niulang 0257): under Assembly (Q0067), opening in the layout window (batch 47 item 2), and not offered again.
-    const onBoard = { ...withCode, views: [...withCode.views, "breadboard"] };
-    expect(itemsRows(onBoard)[0]!.children!.find((c) => c.label === "Assembly")!.children![0]).toMatchObject({ label: "Breadboard" });
-    expect(itemsRows(onBoard)[0]!.children!.find((c) => c.label === "Assembly")!.children![0]!.note).toBeUndefined();
-    expect(viewOpen(onBoard, "breadboard")).toEqual({ kind: "breadboard" });
-    expect(addableViews(onBoard).map((a) => a.key)).toEqual(["whiteboard"]);
+    expect(addableViews(withCode).map((a) => a.key)).toEqual(["assembly", "whiteboard"]);
+    // On a breadboard (Niulang 0257): its Assembly (Q0072), opening in the layout window for cross-probing, parts placed by hand or not.
+    const asm = (i: typeof items) => itemsRows(i)[0]!.children!.filter((c) => /Assembly|Breadboard/.test(c.label)).map((c) => [c.label, c.note, c.children]);
+    const onBoard = { ...withCode, views: [...withCode.views, "breadboard"] }, both = { ...onBoard, views: [...onBoard.views, "assembly"] }, mech = { ...withCode, views: [...withCode.views, "assembly"] };
+    for (const i of [onBoard, both]) {
+      expect(asm(i)).toEqual([["Assembly", undefined, undefined]]);
+      expect(viewOpen(i, "assembly")).toEqual({ kind: "breadboard" });
+      expect(viewOpen(i, "layout")).toEqual({ kind: "board" });
+    }
+    // Mechanical parts only: Niulang's.
+    expect(asm(mech)).toEqual([["Assembly", "in Niulang", undefined]]);
+    expect(viewOpen(mech, "assembly")).toEqual({ other: "niulang" });
+    expect(addableViews(both).map((a) => a.key)).toEqual(["whiteboard"]);
     expect(viewOpen(items, "layout")).toEqual({ kind: "board" });
     expect(viewOpen(items, "3d")).toEqual({ other: "niulang" });
     // cell_items in words still lists everything, and says which views the person sees.
@@ -62,7 +68,7 @@ describe("Workspace rows: a cell's views (Q0029)", () => {
     expect(kids.map((c) => c.label)).toEqual(["Schematic", "Knowledge", "＋ Add a view…"]);
     expect(kids.some((c) => /Make a symbol|Start a layout/.test(c.label))).toBe(false);
     const add = kids.at(-1)!;
-    expect(add.choices!.map((c) => c.label)).toEqual(["Symbol", "Layout", "Breadboard", "Code", "Whiteboard"]);
+    expect(add.choices!.map((c) => c.label)).toEqual(["Symbol", "Layout", "Assembly", "Code", "Whiteboard"]);
     for (const c of add.choices!) c.run();
     expect(started).toEqual(["makeSymbol", "startBoard", "newBreadboard", "code", "newWhiteboard"]);
     // With a whiteboard: its row (opening the whiteboard window), and no Whiteboard in Add a view….
@@ -71,7 +77,7 @@ describe("Workspace rows: a cell's views (Q0029)", () => {
     const withBoard = designItems(p, { id: "a", label: "amp", symbol: null });
     expect(itemsRows(withBoard)[0]!.children!.map((c) => c.label)).toEqual(["Schematic", "Whiteboard", "Knowledge"]);
     expect(viewOpen(withBoard, "whiteboard")).toEqual({ kind: "whiteboard" });
-    expect(addableViews(withBoard).map((a) => a.key)).toEqual(["symbol", "layout", "breadboard", "code"]);
+    expect(addableViews(withBoard).map((a) => a.key)).toEqual(["symbol", "layout", "assembly", "code"]);
   });
 
   it("BOM & configs shows when the cell places parts (the BOM is its schematic's), with its badge", () => {

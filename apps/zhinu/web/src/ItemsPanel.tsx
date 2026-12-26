@@ -273,7 +273,7 @@ export function ItemsPanel() {
     if (path.length < 2) return {};
     const closed = path[0]?.startsWith("cell:") ? path[0].slice(5) : undefined;
     const src = closed ? outlines[closed] : path[0] === "design" ? items : undefined;
-    const view = viewOfRowKey(path.at(-1)); // under Assembly one level down (Q0067)
+    const view = viewOfRowKey(path.at(-1));
     return src && view ? { view, src, ...(closed ? { cell: closed } : {}) } : {};
   };
   // The entry behind a view row, for its menu (the Symbol entry, the layout's).
@@ -370,10 +370,10 @@ export function ItemsPanel() {
       // makes the first board (one undoable command), then opens it. Never made by opening anything.
       case "whiteboard":
         return void window.dispatchEvent(new CustomEvent("zhinu-scratch", { detail: o.id }));
-      // Laid out from the schematic and kept as the cell's breadboard view (Niulang 0257), then shown in the layout window (batch 47 item 2).
+      // Laid out from the schematic and kept as the cell's assembly (Niulang 0257), then shown in the layout window (batch 47 item 2).
       case "newBreadboard": {
         if (!client) return toast("A breadboard needs the Qixi server.");
-        return void client.call("wiring.get", { fresh: true }).then((v) => client.call("wiring.write", { wiring: v.wiring, ...(v.hash ? { baseHash: v.hash } : {}), why: "Add a view… › Breadboard" })).then(
+        return void client.call("wiring.get", { fresh: true }).then((v) => client.call("wiring.write", { wiring: v.wiring, ...(v.hash ? { baseHash: v.hash } : {}), why: "Add a view… › Assembly" })).then(
           () => boardViewer.reveal(undefined, { show: "breadboard" }),
           (e: Error) => toast(e.message),
         );

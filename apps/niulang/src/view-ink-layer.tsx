@@ -19,7 +19,7 @@ import { useNiulang } from "./state.tsx";
 import { followMarks, GHOST_ALPHA, isView, lastReading, otherViews, sameCamera, strokeKey, strokesForReading, viewSpace, viewTarget, viewToClient, type ViewInkMark, type WorldLine, worldLines } from "./view-ink.ts";
 import { inkPoints } from "./draw-model.tsx";
 import type { InkEmbed, NiulangInkStore } from "./stores.ts";
-import type { Ink3dLine } from "./viewer.ts";
+import type { Ink3dLine } from "@qixi/view3d/viewer";
 
 /** A hovered pill's view: its flat ink drawn this strongly (FITTED). */
 const HOT_ALPHA = 0.6;

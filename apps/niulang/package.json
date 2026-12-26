@@ -4,9 +4,6 @@
   "license": "AGPL-3.0-or-later",
   "private": true,
   "type": "module",
-  "exports": {
-    "./breadboard": "./src/wired/share.ts"
-  },
   "description": "牛郎 Niulang app: items and assemblies from a knowledge base in 3D, named references, interfaces and the fit check, with Zhinü's chat, explorer, ink and whiteboards, all through Zhinü's session with the Niulang add-on (Niulang D0008, D0015, D0017, D0018)",
   "scripts": {
     "dev": "vite",
@@ -19,6 +16,7 @@
     "@niulang/kb": "workspace:*",
     "@qixi/step": "workspace:*",
     "@qixi/ui": "workspace:*",
+    "@qixi/view3d": "workspace:*",
     "@qixi/workbench": "workspace:*",
     "@zhinu/core": "workspace:*",
     "dockview-react": "^8.8.0",

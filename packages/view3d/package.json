@@ -1,0 +1,30 @@
+{
+  "name": "@qixi/view3d",
+  "version": "0.0.0",
+  "license": "AGPL-3.0-or-later",
+  "private": true,
+  "type": "module",
+  "sideEffects": false,
+  "description": "The 3D view both apps draw an assembly and its breadboard with: Niulang's window, to build it, and Zhinü's layout window, to look and probe (Qixi Q0072)",
+  "exports": {
+    "./*": "./src/*.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json && tsc -p tsconfig.test.json",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@niulang/core": "workspace:*",
+    "@qixi/step": "workspace:*",
+    "@qixi/workbench": "workspace:*",
+    "@zhinu/core": "workspace:*",
+    "three": "0.186.1"
+  },
+  "devDependencies": {
+    "@types/node": "^24.19.2",
+    "@types/three": "0.186.0",
+    "@zhinu/server": "workspace:*",
+    "occt-import-js": "0.0.23",
+    "vitest": "^5.0.5"
+  }
+}

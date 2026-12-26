@@ -349,7 +349,7 @@ function BoardPanelBody({ viewer, main, onTitle, row, prefs }: { viewer: BoardVi
   }, [main, z.project, own, sketchShown, !!board, designId, bs, z.project?.layout]);
   // The cell's breadboard (batch 47 item 2): chosen, or shown by itself where there is no PCB to show.
   const showsCell = main ? designId : row?.cell;
-  const hasBreadboard = useHasBreadboard(z.src.client, z.src.designId === showsCell ? showsCell : undefined);
+  const { has: hasBreadboard, made: madeToo } = useHasBreadboard(z.src.client, z.src.designId === showsCell ? showsCell : undefined);
   const [asked, setAsked] = useState<{ cell: string | undefined; show: BoardShows }>();
   const chosen = asked && asked.cell === showsCell ? asked.show : undefined;
   const pcbKnown = main ? boardChecked : row?.checked !== false;
@@ -360,9 +360,9 @@ function BoardPanelBody({ viewer, main, onTitle, row, prefs }: { viewer: BoardVi
     return () => void (viewer.shows = "pcb");
   }, [viewer, onBreadboard]);
   const choice = (hasBreadboard || onBreadboard) && (
-    <div className="seg" role="group" aria-label="PCB or breadboard">
+    <div className="seg" role="group" aria-label="PCB or assembly">
       <button className={onBreadboard ? "" : "on"} aria-pressed={!onBreadboard} onClick={() => setAsked({ cell: showsCell, show: "pcb" })} title="The cell's circuit board">PCB</button>
-      <button className={onBreadboard ? "on" : ""} aria-pressed={onBreadboard} onClick={() => setAsked({ cell: showsCell, show: "breadboard" })} title="The schematic built on a breadboard, to look at and probe">Breadboard</button>
+      <button className={onBreadboard ? "on" : ""} aria-pressed={onBreadboard} onClick={() => setAsked({ cell: showsCell, show: "breadboard" })} title="The cell's assembly: the schematic built on a breadboard, to look at and probe">Assembly</button>
     </div>
   );
   // Where ink lands (D0107): the design's board in 2D in board mm; the 3D view as a window (screen px), since its camera turns.
@@ -575,7 +575,8 @@ function BoardPanelBody({ viewer, main, onTitle, row, prefs }: { viewer: BoardVi
         {row?.lead}
         {choice}
         {row?.find}
-        <button type="button" className="chip" onClick={() => void openInNiulang(z.src.client, { folders: z.src.designs.find((d) => d.id === showsCell)?.folders ?? [] }, z.project?.name ?? showsCell, toast, "breadboard")} title="Move parts and wires, or update it from the schematic: Niulang's breadboard">Arrange in Niulang</button>
+        <button type="button" className="chip" onClick={() => void openInNiulang(z.src.client, { folders: z.src.designs.find((d) => d.id === showsCell)?.folders ?? [] }, z.project?.name ?? showsCell, toast, madeToo ? undefined : "breadboard")} title={`Move parts and wires, or update it from the schematic${madeToo ? "; the assembly's other parts show there too" : ""}`}>Open in Niulang</button>
+        {madeToo && <span className="muted" data-testid="assembly-rest">Its mechanical parts show in Niulang only, so far</span>}
       </div>
       <div className="board-main" ref={boardMain}>
         <Suspense fallback={<div className="panel-empty">Loading 3D…</div>}>

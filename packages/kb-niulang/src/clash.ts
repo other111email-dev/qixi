@@ -13,7 +13,10 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import {
+  add,
+  applyPoint,
   type AssemblyView,
+  type Box3,
   compose,
   inverse,
   type MateDraftWithId,
@@ -27,6 +30,7 @@ import {
   fastOverlap,
   formatClash,
   formatSweep,
+  len,
   lerpTransform,
   type DriveTarget,
   infoKey,
@@ -36,10 +40,13 @@ import {
   oneMesh,
   type Methods,
   type OverlapAnswer,
+  scale,
   type SweepReport,
   type SweepStep,
   type SweepStepResult,
+  topOf,
   type Transform,
+  type Vec3,
 } from "@niulang/core";
 import type { NiulangData } from "./kb.ts";
 import { leftOutWords, madeExact } from "./mesh-exact.ts";
@@ -121,7 +128,18 @@ interface Part {
 
 const strip = ({ _dir, ...v }: AssemblyView & { _dir: string }): AssemblyView => v;
 
-export function clashHandlers(ctx: ClashContext): ClashHandlers {
+/**
+ * Can these parts go straight into their places, from the side `from`? Every part in the way, by id; none: free;
+ * undefined: not known by `until` (ms, as Date.now()). A pair that overlaps where both belong (a thread, a press fit) is
+ * in the way only where it overlaps more than there.
+ */
+export type WayCheck = (moving: readonly string[], still: readonly string[], from: Vec3, until: number) => Promise<string[] | undefined>;
+/** How much more than in place counts as more: the last digits of a volume, and a thread's turns against each other. FITTED. */
+const MORE = 1.1;
+export interface ClashTools { handlers: ClashHandlers; /** `f` gets the check with the assembly's bodies loaded; `skipped`: parts without a solid, by id. */ ways<T>(assembly: string, f: (check: WayCheck, skipped: string[]) => Promise<T>): Promise<T> }
+
+export const clashHandlers = (ctx: ClashContext): ClashHandlers => clashTools(ctx).handlers;
+export function clashTools(ctx: ClashContext): ClashTools {
   /** STEP hash → its shape and mesh in this engine. */
   let cache = new Map<string, Promise<Loaded>>();
   let cachedEngine: Engine | undefined;
@@ -243,6 +261,20 @@ export function clashHandlers(ctx: ClashContext): ClashHandlers {
     return (id) => at.get(id)!;
   }
 
+  /** Places by instance id, given by id or name. One it doesn't know is refused: passed over, "no clashes" would read as an answer about it. */
+  function byId<T extends Record<string, Transform> | undefined>(view: AssemblyView, given: T): T {
+    if (!given) return given;
+    const out: Record<string, Transform> = {};
+    for (const [key, t] of Object.entries(given)) {
+      const named = view.instances.filter((i) => i.alias.toLowerCase() === key.trim().toLowerCase()), tops = named.filter((i) => !i.in);
+      const fits = view.instances.some((i) => i.id === key) ? [key] : (tops.length ? tops : named).map((i) => i.id);
+      if (fits.length !== 1) throw new Error(`${fits.length ? `several parts are called "${key}" (${fits.join(", ")}): give the id` : `no part "${key}" in ${view.item.title} (its parts: ${view.instances.map((i) => `${i.alias} (${i.id})`).join(", ") || "none"})`}`);
+      if (out[fits[0]!]) throw new Error(`"${key}" is given twice, by name and by id`);
+      out[fits[0]!] = t;
+    }
+    return out as T;
+  }
+
   /** The fast check on every pair; which cross. Pairs placed against each other as last time answer from memory. */
   const fastMemo = new FastChecker();
   function fastPairs(pairs: ReturnType<typeof pairsOf>, at: (id: string) => Transform, band: number) {
@@ -306,14 +338,59 @@ export function clashHandlers(ctx: ClashContext): ClashHandlers {
     };
   }
 
+  const ways: ClashTools["ways"] = async (assembly, f) => {
+    const v = await ctx.assemblyView(assembly), { view } = await ctx.nested(strip(v));
+    const tol = toleranceOf(v), band = tol + MESH_DEFLECTION;
+    return withEngine(async (e) => {
+      const { parts, skipped } = await partsOf(view, e);
+      const top = (id: string) => topOf(view.instances, id), own = placeOf(view, undefined);
+      const boxOf = new Map(parts.map((p) => [p, placedBox(p.loaded.bvh, own(p.instance))]));
+      /** What each pair overlaps by where both belong (mm³); -1: it does, but by triangles, without a volume. */
+      const inPlace = new Map<string, number>();
+      let breath = performance.now();
+      const check: WayCheck = async (moving, still, from, until) => {
+        const d = scale(from, 1 / len(from)), by = new Set<string>();
+        for (const a of parts.filter((p) => moving.includes(top(p.instance)))) for (const b of parts.filter((p) => still.includes(top(p.instance)))) {
+          const id = top(b.instance);
+          if (by.has(id)) continue;
+          const A = boxOf.get(a)!, B = boxOf.get(b)!, far = passes(A, B, d);
+          if (far <= 0) continue;
+          const key = `${a.instance}/${a.body}|${b.instance}/${b.body}`;
+          if (Date.now() > until) return undefined;
+          if (!inPlace.has(key)) {
+            const p = fastOverlap(a.loaded.bvh, own(a.instance), b.loaded.bvh, own(b.instance), band) === "none" ? undefined : (await exact(e, [[a, b]], own, tol, false)).pairs[0];
+            inPlace.set(key, p?.status !== "clash" ? 0 : p.byTriangles ? -1 : p.volume);
+          }
+          const there0 = inPlace.get(key)!;
+          if (there0 < 0) continue;
+          // Steps no longer than half of what goes through or of what it could go through, so nothing thin is stepped over.
+          const thick = Math.min(...[A, B].map((x) => [0, 1, 2].reduce((t, k) => t + Math.abs(d[k]!) * (x.max[k]! - x.min[k]!), 0)));
+          const n = Math.min(200, Math.max(8, Math.ceil(far / Math.max(thick / 2, 0.1))));
+          let looks = 0;
+          for (let i = 1; i <= n && looks < 3; i++) {
+            if (Date.now() > until) return undefined;
+            if (performance.now() - breath > 30) { await new Promise((r) => setImmediate(r)); breath = performance.now(); }
+            const there = moveBy(own(a.instance), scale(d, (far * i) / n));
+            if (fastOverlap(a.loaded.bvh, there, b.loaded.bvh, own(b.instance), band) === "none") continue;
+            looks++; // the triangles say so: the exact shapes have the last word (a pin sliding in its hole)
+            const r = await exact(e, [[a, b]], (x) => (x === a.instance ? there : own(x)), tol, false);
+            if (r.pairs[0]?.status === "clash" && r.pairs[0].volume >= there0 * MORE) { by.add(id); break; }
+          }
+        }
+        return [...by];
+      };
+      return f(check, [...new Set(skipped.map((x) => top(x.instance)))]);
+    });
+  };
+
   const handlers: ClashHandlers = {
     async "clash.check"({ assembly, transforms, tolerance, fast, mesh, by }) {
       const v = await ctx.assemblyView(assembly);
       const top = strip(v), { view } = await ctx.nested(top);
-      const tol = tolerance ?? toleranceOf(v);
+      const tol = tolerance ?? toleranceOf(v), moved = byId(view, transforms);
       return withEngine(async (e) => {
         const { parts, skipped, left } = await partsOf(view, e);
-        const at = placeOf(view, transforms);
+        const at = placeOf(view, moved);
         const all = pairsOf(parts);
         let pairs: ClashPair[];
         let ms = 0;
@@ -344,7 +421,7 @@ export function clashHandlers(ctx: ClashContext): ClashHandlers {
       let at: (value: number, from: Record<string, Transform>, i: number) => Record<string, Transform>;
       let label = p.label, unit = p.unit ?? "";
       if (p.steps?.length) {
-        steps = p.steps;
+        steps = p.steps.map((x) => ({ ...x, transforms: byId(view, x.transforms) }));
         // Between two given steps (for halving): each instance's placement part of the way (FITTED: the drive's own positions would be exact).
         at = (value, _from, i) => {
           const s0 = steps[i - 1]!, s1 = steps[i]!;
@@ -489,5 +566,23 @@ export function clashHandlers(ctx: ClashContext): ClashHandlers {
       return { tolerance, text: `Clash tolerance for ${v.item.title} set to ${tolerance} mm.` };
     },
   };
-  return handlers;
+  return { handlers, ways };
+}
+
+const moveBy = (t: Transform, by: Vec3): Transform => ({ translate: add(t.translate, by), rotate: t.rotate });
+function placedBox(b: MeshBvh, t: Transform): Box3 {
+  const { min, max } = b.root.box, out: Box3 = { min: [Infinity, Infinity, Infinity], max: [-Infinity, -Infinity, -Infinity] };
+  for (const x of [min[0], max[0]]) for (const y of [min[1], max[1]]) for (const z of [min[2], max[2]]) applyPoint(t, [x, y, z]).forEach((c, k) => { out.min[k] = Math.min(out.min[k]!, c); out.max[k] = Math.max(out.max[k]!, c); });
+  return out;
+}
+/** How far box `a` goes along `d` until it is past box `b`; 0: it never comes by. */
+function passes(a: Box3, b: Box3, d: Vec3): number {
+  let from = 0, to = Infinity;
+  for (let k = 0; k < 3; k++) {
+    if (Math.abs(d[k]!) < 1e-9) { if (a.min[k]! >= b.max[k]! || a.max[k]! <= b.min[k]!) return 0; continue; }
+    const t = [(b.min[k]! - a.max[k]!) / d[k]!, (b.max[k]! - a.min[k]!) / d[k]!];
+    from = Math.max(from, Math.min(...t));
+    to = Math.min(to, Math.max(...t));
+  }
+  return to > from && Number.isFinite(to) ? to : 0;
 }

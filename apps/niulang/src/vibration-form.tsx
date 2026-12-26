@@ -7,7 +7,7 @@
 import { useEffect, useRef, useState } from "react";
 import { gb, hzWords, SHAPE_EXAGGERATED, sig, type VibrationView, vibrationLines } from "@niulang/core";
 import { useNiulang } from "./state.tsx";
-import { SCALE_CSS } from "./strength-colours.ts";
+import { SCALE_CSS } from "@qixi/view3d/strength-colours";
 import { cancelStrength, patch, put, strengthNow, useStrength } from "./strength-open.tsx";
 import { num, numBox, StudyChips, useMeshSize, ValuesRow } from "./strength-parts.tsx";
 

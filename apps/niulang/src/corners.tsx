@@ -14,7 +14,7 @@ import { cornerName, type Corner, type NamedRef } from "@niulang/core";
 import { askInChat, CardShell } from "./cards.tsx";
 import { measureFrom } from "./tools.tsx";
 import { type Card, type PickedCorner, useNiulang } from "./state.tsx";
-import type { Hit, Viewer } from "./viewer.ts";
+import type { Hit, Viewer } from "@qixi/view3d/viewer";
 
 type S = ReturnType<typeof useNiulang>;
 const xyz = (p: readonly number[]) => p.map((x) => (Math.abs(x) < 5e-5 ? 0 : x).toFixed(2)).join(", ");

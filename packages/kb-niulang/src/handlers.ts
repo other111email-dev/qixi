@@ -86,7 +86,7 @@ import { drawHandlers } from "./draw.ts";
 import { intentHandlers } from "./intent.ts";
 import { mateHandlers } from "./mates.ts";
 import { assemblyHandlers } from "./assembly.ts";
-import { clashHandlers } from "./clash.ts";
+import { clashTools } from "./clash.ts";
 import { drawingHandlers } from "./drawing.ts";
 import { harnessSource } from "./harness.ts";
 import { sheetCommands } from "./sheet.ts";
@@ -727,6 +727,7 @@ export function makeHandlers(rootArg: string, opts: HandlerOptions = {}): Handle
     readPin: async (item) => readPin((await open()).data, item),
   });
 
+  const clash = clashTools({ root, open, assemblyView, nested, engine: getEngine, write, touch: (rel) => journal.touch(rel), isAgent: (by) => writerFor(by, opts).kind === "agent" });
   const handlers: Handlers = {
     ...outputs,
     ...colours,
@@ -962,7 +963,7 @@ export function makeHandlers(rootArg: string, opts: HandlerOptions = {}): Handle
     },
     ...bodies,
     // Clash check (Niulang D0090–D0092): kb-niulang/src/clash.ts.
-    ...clashHandlers({ root, open, assemblyView, nested, engine: getEngine, write, touch: (rel) => journal.touch(rel), isAgent: (by) => writerFor(by, opts).kind === "agent" }),
+    ...clash.handlers,
     // The review lens (Niulang D0192–D0194): what an agent just did, from the undo journal; kb-niulang/src/review.ts.
     ...reviewHandlers({ root, journal, open, bodyGet: (body) => handlers["body.get"]({ body }), assemblyView: async (item) => strip(await assemblyView(item)) }),
     // Drawings (add-on `drawings`, Niulang D0174–D0178): kb-niulang/src/drawing.ts.
@@ -975,7 +976,7 @@ export function makeHandlers(rootArg: string, opts: HandlerOptions = {}): Handle
     // Exploded views (Niulang D0172): kb-niulang/src/explode.ts.
     ...explodeHandlers({ root, assemblyView, write, touch: (rel, created) => journal.touch(rel, created) }),
     // Walkthroughs of an assembly (Niulang 0260): kb-niulang/src/walkthrough.ts.
-    ...walkthroughHandlers({ root, assemblyView, nested, mates: matesOf, write, writer: (by) => writerFor(by, opts), touch: (rel, created) => journal.touch(rel, created) }),
+    ...walkthroughHandlers({ root, assemblyView, nested, mates: matesOf, ways: clash.ways, write, writer: (by) => writerFor(by, opts), touch: (rel, created) => journal.touch(rel, created) }),
     // Draw to model (Niulang D0043–D0046): kb-niulang/src/draw.ts; keeping a reading is feature.add.
     ...drawHandlers({ root, open, featureAdd: (p) => handlers["feature.add"](p), refName: (p) => handlers["ref.name"](p) }),
     ...intentHandlers({ open, write, writer: (by) => writerFor(by, opts), ensureCollection }),

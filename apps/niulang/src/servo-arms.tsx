@@ -7,7 +7,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { MotionJoint } from "@niulang/core";
 import { type CodeProgram, type LiveDo, type LiveState, type LiveTrace, type ServoArm, type ServoArmView, understood } from "@zhinu/core";
 import { stopWord, WhoseRun } from "@qixi/workbench";
-import { poseOfRun, startOf } from "./arm-pose.ts";
+import { poseOfRun, startOf } from "@qixi/view3d/open-view";
 import { MotionPlot, num4 } from "./motion-plot.tsx";
 import { RunRow, type Timeline } from "./run-row.tsx";
 import { useNiulang } from "./state.tsx";

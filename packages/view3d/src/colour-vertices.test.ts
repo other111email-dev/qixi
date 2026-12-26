@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { colourRuns, faceOfTriangle, stepFaces, type OcctMesh } from "@qixi/step";
 import { colourVertices, type Look } from "./colour-vertices.ts";
-import { camTick } from "./view-stores.ts";
 
 // Two quads (faces) side by side, sharing the middle edge's two vertices; face 0 red, face 1 grey (a metal look).
 //   0---1---4
@@ -63,20 +62,5 @@ describe("colourVertices (batch 41 r1: one draw per mesh)", () => {
     const cv = colourVertices(position, normal, index, colourRuns(m), (r) => lookOf({ color: r.color === null ? null : red }));
     const v = cv.index[6]!;
     expect([...cv.color.slice(v * 3, v * 3 + 3)].map((x) => +x.toFixed(3))).toEqual([0.5, 0.4, 0.3]);
-  });
-});
-
-describe("camTick (batch 41 r1: only what follows the camera re-renders)", () => {
-  it("counts moves and tells its subscribers, and stops telling one that left", () => {
-    const t = camTick();
-    let a = 0, b = 0;
-    const offA = t.subscribe(() => a++);
-    t.subscribe(() => b++);
-    t.bump();
-    t.bump();
-    offA();
-    t.bump();
-    expect(t.get()).toBe(3);
-    expect([a, b]).toEqual([2, 3]);
   });
 });

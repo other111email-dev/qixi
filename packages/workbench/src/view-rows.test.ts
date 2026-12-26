@@ -43,20 +43,16 @@ describe("cell view rows (Q0029)", () => {
     expect(KNOWLEDGE_ICON).toBe("📖");
   });
 
-  it("the breadboard (Niulang 0257): under Assembly (Q0067), opened in either app, offered when missing", () => {
-    expect(listedViews(["breadboard", "3d", "layout", "schematic"])).toEqual(["schematic", "layout", "3d", "breadboard"]);
-    const views = [{ key: "breadboard" as const }];
-    expect(cellViewsText(cellViewRows("zhinu", "dimmer", views))).toBe("Assembly: Breadboard");
-    expect(cellViewsText(cellViewRows("niulang", "dimmer", views))).toBe("Assembly: Breadboard");
-    // A click on Assembly opens the breadboard when there is no other assembly; with one, that one.
-    expect(viewOfRowKey(cellViewRows("niulang", "dimmer", views)[0]!.key)).toBe("breadboard");
-    const both = cellViewRows("niulang", "Knob arm", [{ key: "breadboard" }, { key: "assembly" }, { key: "3d" }]);
-    expect(both.map((r) => r.label)).toEqual(["3D", "Assembly", "Knowledge"]);
-    expect(viewOfRowKey(both[1]!.key)).toBe("assembly");
-    expect(both[1]!.children!.map((r) => [r.label, viewOfRowKey(r.key)])).toEqual([["Knob arm", "assembly"], ["Breadboard", "breadboard"]]);
-    // An assembly alone has nothing under it, as before.
-    expect(cellViewRows("niulang", "Hinge", [{ key: "assembly" }])[0]!.children).toBeUndefined();
-    expect(cellViewRows("zhinu", "amp", [], [{ key: "breadboard", run: () => undefined }]).at(-1)!.choices!.map((c) => c.label)).toEqual(["Breadboard"]);
+  it("a breadboard is no view (Q0072): the cell has an Assembly, one row, with nothing under it", () => {
+    expect(listedViews(["breadboard", "3d", "layout", "schematic"])).toEqual(["schematic", "layout", "3d", "assembly"]);
+    expect(listedViews(["breadboard", "assembly"])).toEqual(["assembly"]);
+    const row = cellViewRows("niulang", "dimmer", [{ key: "assembly" }])[0]!;
+    expect([row.label, row.children, viewOfRowKey(row.key)]).toEqual(["Assembly", undefined, "assembly"]);
+    expect(viewOfRowKey("view:breadboard")).toBeUndefined();
+    // Zhinü opens one with a breadboard, to probe it; one of mechanical parts only is Niulang's.
+    expect(cellViewsText(cellViewRows("zhinu", "dimmer", [{ key: "assembly", here: true }]))).toBe("Assembly");
+    expect(cellViewsText(cellViewRows("zhinu", "Knob arm", [{ key: "assembly" }]))).toBe("Assembly (in Niulang)");
+    expect(cellViewRows("zhinu", "amp", [], [{ key: "assembly", run: () => undefined }]).at(-1)!.choices!.map((c) => c.label)).toEqual(["Assembly"]);
   });
 
   it("the whiteboard view (Q0031): last, opened in either app (no \"in …\"), offered by Add a view… when missing", () => {

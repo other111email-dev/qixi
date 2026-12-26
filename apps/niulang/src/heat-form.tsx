@@ -7,7 +7,7 @@
 import { useEffect, useRef, useState } from "react";
 import { AIR_RANGES, celsiusWords, gb, heatLines, type HeatView, sig } from "@niulang/core";
 import { useNiulang } from "./state.tsx";
-import { SCALE_CSS } from "./strength-colours.ts";
+import { SCALE_CSS } from "@qixi/view3d/strength-colours";
 import { cancelStrength, patch, put, strengthNow, useStrength } from "./strength-open.tsx";
 import { num, numBox, StudyChips, useMeshSize } from "./strength-parts.tsx";
 

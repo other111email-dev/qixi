@@ -9,6 +9,9 @@
  *  - **Only shown.** Where parts go while it plays is worked out here (`stepPose`) and never written to the assembly.
  *  - **Nothing made up.** A draft (`draftSteps`) says what the mates say and leaves the rest blank; the order it goes in
  *    follows the mates and is said to. Whatever a person didn't write is `proposed` until a person keeps it.
+ *  - **It builds up, or it explains** (`order`, batch 49 item 9). `build`: every part lies beside the assembly until its
+ *    step, then goes in; the finished thing comes last (walkthrough-build.ts). `explain`: the finished assembly, a step's
+ *    parts lit, the rest faint; what every walkthrough was before v2.
  *  - **Parts change.** Each step keeps what its parts were when it was written (`was`); `stepIssues` says in words what is
  *    different now, so a step never shows something wrong without saying so.
  *
@@ -20,9 +23,11 @@ import type { AssemblyView } from "./api.ts";
 import { explodedTransforms, type ExplodedView } from "./explode.ts";
 import { Provenance, type Transform, type Vec3 } from "./format.ts";
 import { add, axisAngle, cross, dot, len, norm, scale, sub } from "./geom.ts";
+import { sideWords, joined, cameFrom, type OrderIssue } from "./walkthrough-build.ts";
 import { activeMates, dirOfGeom, endWorld, type MateDraftWithId, movedWith } from "./mates.ts";
 
-export const WALKTHROUGH_SCHEMA_VERSION = 1;
+/** 2 (batch 49 item 9): `order`, and each step's `way`. */
+export const WALKTHROUGH_SCHEMA_VERSION = 2;
 export const WALKTHROUGH_KIND = "assembly-walkthrough";
 
 const V3 = z.tuple([z.number(), z.number(), z.number()]);
@@ -53,6 +58,12 @@ export const WalkStep = StepWords.extend({
   distance: z.number().positive().optional(),
   /** exploded: which view (its id). */
   exploded: z.string().optional(),
+  /**
+   * build: what the clash check said of the way in when the step was written. `found`: the side it can come from, used
+   * where no `direction` is given; `blocked`: the parts in the way, then `free` (another side) or `before` (free had
+   * these not been there yet, from `side` when that isn't the step's own); `unchecked`: why nothing is said. `key`: what was checked (`wayKey`).
+   */
+  way: z.looseObject({ key: z.string(), found: V3.optional(), blocked: z.array(z.string()).optional(), free: V3.optional(), before: z.boolean().optional(), side: V3.optional(), unchecked: z.string().optional() }).optional(),
   /** Where it is looked at from: a direction from the assembly to the eye. Blank: the angle stays as it is. */
   look: V3.optional(),
   /** Its parts as they were when it was written, by instance id. */
@@ -70,6 +81,8 @@ export const AssemblyWalkthrough = z.looseObject({
   kind: z.literal(WALKTHROUGH_KIND),
   schemaVersion: z.literal(WALKTHROUGH_SCHEMA_VERSION),
   title: z.string(),
+  /** build: put together step by step; explain: the finished assembly, explained. */
+  order: z.enum(["build", "explain"]),
   /** The assembly's cell. */
   assembly: z.string(),
   /** Set until a person keeps it: who proposed it, and whether it was drafted from the mates. */
@@ -86,6 +99,15 @@ export const AssemblyWalkthrough = z.looseObject({
   provenance: Provenance.optional(),
 });
 export type AssemblyWalkthrough = z.infer<typeof AssemblyWalkthrough>;
+
+/**
+ * One as it is stored, of this version. v1 had no `order`: a draft from the mates nobody changed or kept was meant as one to
+ * build in; the others, a person's or an agent's words among them, are shown as they always were. It is stored as v2 when it is next changed.
+ */
+export function readWalkthrough(n: Record<string, unknown>) {
+  const bare = n["drafted"] === true && !n["keptBy"] && !(Array.isArray(n["writers"]) && n["writers"].length);
+  return AssemblyWalkthrough.safeParse(n["schemaVersion"] === 1 ? { ...n, schemaVersion: 2, order: bare ? "build" : "explain" } : n);
+}
 
 /** A step as given (a form, an agent): parts by id or name. In a change, null takes a value away. */
 export interface WalkStepDraft {
@@ -108,7 +130,7 @@ export interface WalkStepDraft {
 export interface WalkIssue { kind: "removed" | "renamed" | "swapped" | "shape" | "moved" | "mate" | "view"; part?: string; text: string }
 
 /** A walkthrough as `walkthrough.get` answers it: with what changed under each step, and the parts no step is about. */
-export interface WalkthroughView { walkthrough: AssemblyWalkthrough; issues: WalkIssue[][]; unused: string[] }
+export interface WalkthroughView { walkthrough: AssemblyWalkthrough; issues: WalkIssue[][]; /** build: what doesn't fit in the order, by step. */ order: OrderIssue[][]; unused: string[] }
 
 type Inst = { id: string; alias: string; transform: Transform; in?: string | undefined };
 
@@ -213,7 +235,7 @@ export function stepPose(instances: readonly Inst[], boxes: Readonly<Record<stri
 }
 
 /** Straight out from the assembly's middle towards a part, along the axis it is most to; up when it is in the middle. */
-function outward(part: Box3 | undefined, all: Box3 | undefined): Vec3 {
+export function outward(part: Box3 | undefined, all: Box3 | undefined): Vec3 {
   if (!part || !all) return [0, 0, 1];
   const v = sub(mid(part), mid(all)), k = [0, 1, 2].reduce((a, b) => (Math.abs(v[b]!) > Math.abs(v[a]!) + 1e-6 ? b : a), 2);
   if (Math.abs(v[k]!) < 0.02 * len(sub(all.max, all.min))) return [0, 0, 1];
@@ -269,51 +291,78 @@ export function boxInView(box: Box3, cam: { position: Vec3; target: Vec3; up: Ve
 export type DraftedStep = Omit<WalkStep, "id" | "was">;
 
 /**
- * A first draft of the steps from the mates that hold and the parts there are: the grounded part (else the first), then
- * what is mated to what is in place, ring by ring; equal parts held the same way go in one step. Which way a part comes
- * off is read from its mates (a face's direction, an axis), and left blank where they don't say. The text says only which
- * mates there are: no order of work, tool or torque is known.
+ * The groups of a first draft, in an order the mates allow: the grounded part (else the largest by its `shape`, else the first),
+ * then what is mated to what is in place, ring by ring; equal parts held the same way together; last what no mate joins to
+ * those, each by itself or with what it is mated to.
  */
-export function draftSteps(view: AssemblyView, matesIn: readonly MateDraftWithId[]): DraftedStep[] {
+export function draftGroups(view: AssemblyView, matesIn: readonly MateDraftWithId[], shape: (id: string) => ShapeMark | undefined = () => undefined): { base: string[]; groups: string[][] } {
   const tops = view.instances.filter((i) => !i.in);
-  if (!tops.length) return [];
-  const alias = (id: string) => tops.find((i) => i.id === id)?.alias ?? id;
-  const top = (id: string) => topOf(view.instances, id);
-  const mates = activeMates(matesIn);
-  const joins = mates.flatMap((m) => (m.b && m.mate !== "ground" ? [{ m, a: top(m.a.instance), b: top(m.b.instance) }] : [])).filter((j) => j.a !== j.b && tops.some((i) => i.id === j.a) && tops.some((i) => i.id === j.b));
-  const grounded = mates.filter((m) => m.mate === "ground").map((m) => top(m.a.instance)).filter((id) => tops.some((i) => i.id === id));
-  const base = grounded.length ? [...new Set(grounded)] : [tops[0]!.id];
-  const placed = new Set(base);
-  const out: DraftedStep[] = [{ title: base.map(alias).join(", "), text: grounded.length ? "Held still in the assembly." : "", parts: base, state: "together" }];
+  if (!tops.length) return { base: [], groups: [] };
+  const joins = joined(view, matesIn), area = (id: string) => shape(id)?.area ?? 0;
+  // Equal parts: the same body, or as many faces with the same area (bodies of one design, each drawn where it goes).
+  const kind = (i: (typeof tops)[number]) => { const s = shape(i.id); return s ? `${s.faces} faces, ${s.area.toPrecision(5)} mm²` : `${i.view.item.id} ${i.body ?? ""}`; };
+  const grounded = groundedIn(view, matesIn);
+  const base = grounded.length ? grounded : [tops.reduce((a, b) => (area(b.id) > area(a.id) ? b : a)).id];
+  const placed = new Set(base), groups: string[][] = [];
   for (;;) {
     const ring = tops.filter((i) => !placed.has(i.id)).map((i) => ({ i, with: joins.filter((j) => (j.a === i.id && placed.has(j.b)) || (j.b === i.id && placed.has(j.a))) })).filter((x) => x.with.length);
     if (!ring.length) break;
-    const groups = new Map<string, { ids: string[]; with: typeof joins; dir: Vec3 | undefined }>();
+    const same = new Map<string, string[]>();
     for (const x of ring) {
-      const dir = leaves(view, x.i.id, x.with);
+      const dir = comesOff(view, x.i.id, x.with);
       const on = [...new Set(x.with.map((j) => (j.a === x.i.id ? j.b : j.a)))].sort();
-      const key = JSON.stringify([x.i.view.item.id, x.i.body ?? "", on, x.with.map((j) => j.m.mate).sort(), dir?.map((v) => Math.round(v * 100) / 100 + 0)]);
-      const g = groups.get(key);
-      if (g) { g.ids.push(x.i.id); g.with.push(...x.with); } else groups.set(key, { ids: [x.i.id], with: [...x.with], dir });
+      const key = JSON.stringify([kind(x.i), on, x.with.map((j) => j.m.mate).sort(), dir?.map((v) => Math.round(v * 100) / 100 + 0)]);
+      same.set(key, [...(same.get(key) ?? []), x.i.id]);
     }
-    for (const g of groups.values()) {
-      const to = [...new Set(g.with.map((j) => (g.ids.includes(j.a) ? j.b : j.a)))];
-      out.push({
-        title: g.ids.length > 1 ? `${view.instances.find((i) => i.id === g.ids[0])!.view.item.title} × ${g.ids.length}` : alias(g.ids[0]!),
-        text: `Mated to ${to.map(alias).join(", ")}: ${g.with.map((j) => `${j.m.title} (${j.m.mate})`).join("; ")}.`,
-        parts: g.ids, state: "apart", ...(g.dir ? { direction: g.dir } : {}),
-        mates: g.with.map((j) => ({ id: j.m.id, title: j.m.title })),
-      });
-    }
+    groups.push(...same.values());
     for (const x of ring) placed.add(x.i.id);
   }
-  const loose = tops.filter((i) => !placed.has(i.id)).map((i) => i.id);
-  if (loose.length) out.push({ title: loose.map(alias).join(", "), text: "No mate joins these to the parts before.", parts: loose, state: "together" });
+  for (const { id } of tops) {
+    if (placed.has(id)) continue;
+    const island = [id];
+    for (const x of island) for (const j of joins) for (const y of j.a === x ? [j.b] : j.b === x ? [j.a] : []) if (!island.includes(y)) island.push(y);
+    groups.push(island);
+    for (const x of island) placed.add(x);
+  }
+  return { base, groups };
+}
+
+/** The parts its mates hold still, whatever else is there. */
+export const groundedIn = (view: AssemblyView, mates: readonly MateDraftWithId[]) => [...new Set(activeMates(mates).filter((m) => m.mate === "ground").map((m) => topOf(view.instances, m.a.instance)))].filter((id) => view.instances.some((i) => i.id === id && !i.in));
+
+/**
+ * A first draft of the steps from the mates that hold and the parts there are (`draftGroups`, or those groups in another
+ * order). Which side a part comes from is read from its mates (a face's direction), and left blank where they don't say.
+ * The text says only which mates there are: no order of work, tool or torque is known.
+ */
+export function draftSteps(view: AssemblyView, matesIn: readonly MateDraftWithId[], { base, groups } = draftGroups(view, matesIn)): DraftedStep[] {
+  if (!base.length) return [];
+  const inst = (id: string) => view.instances.find((i) => i.id === id)!, alias = (id: string) => inst(id).alias;
+  const joins = joined(view, matesIn), placed = new Set(base);
+  const out: DraftedStep[] = [{ title: base.map(alias).join(", "), text: groundedIn(view, matesIn).length ? "Held still in the assembly." : "", parts: base, state: "together" }];
+  for (const ids of groups) {
+    const held = joins.filter((j) => (ids.includes(j.a) && placed.has(j.b)) || (ids.includes(j.b) && placed.has(j.a)));
+    const title = ids.length > 1 && ids.every((id) => inst(id).view.item.id === inst(ids[0]!).view.item.id && inst(id).body === inst(ids[0]!).body) ? `${inst(ids[0]!).view.item.title} × ${ids.length}` : ids.map(alias).join(", ");
+    for (const id of ids) placed.add(id);
+    if (!held.length) {
+      out.push({ title, text: `No mate joins ${ids.length > 1 ? "these" : "it"} to the parts before.`, parts: ids, state: "together" });
+      continue;
+    }
+    const dirs = ids.map((id) => comesOff(view, id, held.filter((j) => j.a === id || j.b === id)));
+    const dir = dirs[0] && dirs.every((d) => d && dot(d, dirs[0]!) > 0.99) ? dirs[0] : undefined;
+    const to = [...new Set(held.map((j) => (ids.includes(j.a) ? j.b : j.a)))];
+    out.push({
+      title,
+      text: `Mated to ${to.map(alias).join(", ")}: ${held.map((j) => `${j.m.title} (${j.m.mate})`).join("; ")}.`,
+      parts: ids, state: "apart", ...(dir ? { direction: dir } : {}),
+      mates: held.map((j) => ({ id: j.m.id, title: j.m.title })),
+    });
+  }
   return out;
 }
 
 /** Which way a part comes off what is in place: along the face it sits on, when its mates have one and their axes agree. An axis alone runs both ways, so it says none. */
-function leaves(view: AssemblyView, id: string, joins: readonly { m: MateDraftWithId; a: string; b: string }[]): Vec3 | undefined {
+export function comesOff(view: AssemblyView, id: string, joins: readonly { m: MateDraftWithId; a: string; b: string }[]): Vec3 | undefined {
   const faces: Vec3[] = [], axes: Vec3[] = [];
   for (const j of joins) {
     try {
@@ -347,19 +396,18 @@ export function creditWords(w: Pick<AssemblyWalkthrough, "writers" | "drafted" |
   return t && t[0]!.toUpperCase() + t.slice(1);
 }
 
-const dirWords = (d: Vec3): string => {
-  const u = norm(d), k = u.findIndex((x) => Math.abs(Math.abs(x) - 1) < 1e-6);
-  return k >= 0 ? `${u[k]! > 0 ? "+" : "−"}${"xyz"[k]}` : `(${u.map((x) => +x.toFixed(3)).join(", ")})`;
-};
-
 /** A walkthrough for an agent or a terminal: each step, how it is shown, and what changed under it. */
 export function walkthroughText(v: WalkthroughView, alias: (id: string) => string = (x) => x): string {
   const w = v.walkthrough, p = proposedWords(w);
   const names = (s: WalkStep, ids: readonly string[]) => ids.map((id) => { const a = alias(id); return a === id ? (s.was[id]?.alias ?? id) : a; }).join(", ");
+  const seen = new Set<string>(w.steps.find((s) => s.parts.length)?.placed);
   const lines = w.steps.map((s, k) => {
-    const how = s.state === "apart" ? `apart${s.direction ? ` along ${dirWords(s.direction)}` : ""}${s.distance ? ` ${s.distance} mm` : ""}` : s.state === "exploded" ? `exploded view ${s.exploded ?? "(none named)"}` : "together";
-    return [`${k + 1}. [${s.id}] ${s.title ? `${s.title}: ` : ""}${s.text || "(no text)"}`, `   ${s.parts.length ? `About ${names(s, s.parts)}` : "About the whole assembly"}; ${how}${s.look ? `; looked at from ${dirWords(s.look)}` : ""}.`,
-      ...(s.bullets ?? []).map((b) => `   - ${b}`), ...(v.issues[k] ?? []).map((i) => `   CHANGED SINCE: ${i.text}`)].join("\n");
+    const fresh = s.parts.filter((id) => !seen.has(id));
+    for (const id of s.parts) seen.add(id);
+    const from = cameFrom(s);
+    const how = w.order === "build" && s.state !== "exploded" ? (!s.parts.length ? (k === 0 ? "laid out beside each other" : "as it is by then") : !fresh.length ? "in place already, lit" : `${from ? `in from ${sideWords(from)}${s.direction ? "" : " (found free)"}` : k === w.steps.findIndex((x) => x.parts.length) ? "stands there first" : "no side given or found"}${s.distance ? `, from ${s.distance} mm off` : ""}`) : s.state === "apart" ? `apart${s.direction ? ` along ${sideWords(s.direction)}` : ""}${s.distance ? ` ${s.distance} mm` : ""}` : s.state === "exploded" ? `exploded view ${s.exploded ?? "(none named)"}` : "together";
+    return [`${k + 1}. [${s.id}] ${s.title ? `${s.title}: ` : ""}${s.text || "(no text)"}`, `   ${s.parts.length ? `${w.order === "build" && fresh.length ? "Goes in" : "About"}: ${names(s, s.parts)}` : "About: the whole assembly"}; ${how}${s.look ? `; looked at from ${sideWords(s.look)}` : ""}.`,
+      ...(s.bullets ?? []).map((b) => `   - ${b}`), ...(v.issues[k] ?? []).map((i) => `   CHANGED SINCE: ${i.text}`), ...(v.order[k] ?? []).map((i) => `   DOESN'T FIT: ${i.text}`), ...(w.order === "build" && s.way?.unchecked ? [`   Way in not checked: ${s.way.unchecked}`] : [])].join("\n");
   });
-  return [`${w.title} (${w.id}), ${w.steps.length} step${w.steps.length === 1 ? "" : "s"}.${p ? ` ${p}` : ""}${!p && creditWords(w) ? ` ${creditWords(w)}.` : ""}`, ...lines, ...(v.unused.length ? [`In no step: ${v.unused.map(alias).join(", ")}.`] : [])].join("\n");
+  return [`${w.title} (${w.id}), ${w.steps.length} step${w.steps.length === 1 ? "" : "s"}, ${w.order === "build" ? "building it up" : "explaining it finished"}.${p ? ` ${p}` : ""}${!p && creditWords(w) ? ` ${creditWords(w)}.` : ""}`, ...lines, ...(v.unused.length ? [`In no step: ${v.unused.map(alias).join(", ")}.${w.order === "build" ? " They stay beside it to the end." : ""}`] : [])].join("\n");
 }

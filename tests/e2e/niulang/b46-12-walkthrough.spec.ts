@@ -100,25 +100,36 @@ test("Niulang: a walkthrough drafted, played, changed, played by an agent, and t
   await form.getByRole("button", { name: "Draft from the mates" }).click();
 
   // The draft: said to be one, only what the mates say.
-  await expect(form.getByText("Step 1 of 3")).toBeVisible();
+  await expect(form.getByText("Step 1 of 3")).toBeVisible({ timeout: 25_000 }); // the first use starts the geometry engine and loads the parts (measured 8 s cold, 1 s after)
   await expect(form.getByTestId("walk-proposed")).toContainText("Proposed from the mates, not checked");
   await expect(page.getByTestId("item-card")).toHaveCount(0);
+  const x = async (a: string) => (await hook(page, (t, i: string) => t.pose(i), ids[a]))!.translate[0];
+  const still = () => expect(form).toHaveAttribute("data-moving", "0");
+  // It builds up (batch 49 item 9): the parts to come lie on the floor beside the base.
+  expect(await z("Lid")).toBeCloseTo(0, 3);
+  expect(Math.abs(await x("Lid")) + Math.abs(await z("Lid") - zOf("Lid"))).toBeGreaterThan(5);
+  const beside = await x("Screw 2");
   await shots(page, "draft-1");
   await form.getByRole("button", { name: "Next" }).click();
   await expect(form).toContainText(/Mated to Base: .*Lid on the base \(coincident\)/);
-  await expect.poll(() => z("Lid")).toBeGreaterThan(zOf("Lid") + 20);
+  await still();
+  expect(await z("Lid")).toBeCloseTo(zOf("Lid"), 3);
+  expect(await x("Screw 2")).toBeCloseTo(beside, 3); // its turn hasn't come
   await allInView(page, ids);
   await shots(page, "draft-2");
   await page.keyboard.press("ArrowRight");
   await expect(form.getByText("Step 3 of 3")).toBeVisible();
   await expect(form).toContainText("Screw × 2");
-  await expect.poll(() => z("Lid")).toBeCloseTo(zOf("Lid"), 3); // in place now
-  await expect.poll(() => z("Screw 2")).toBeGreaterThan(zOf("Screw 2") + 20);
+  await still();
+  expect(await z("Screw 2")).toBeCloseTo(zOf("Screw 2"), 3);
   await allInView(page, ids);
   await shots(page, "draft-3");
   await page.keyboard.press("ArrowRight"); // the last: stays
   await page.keyboard.press("ArrowLeft");
   await expect(form.getByText("Step 2 of 3")).toBeVisible();
+  await still();
+  expect(await x("Screw 2")).toBeCloseTo(beside, 3); // taken out again
+  await page.keyboard.press("ArrowRight");
 
   // A small window, wide and then narrow: still the whole of it at every step.
   const win = page.locator(".dv-groupview", { has: page.getByTestId("view-window") });
@@ -128,6 +139,7 @@ test("Niulang: a walkthrough drafted, played, changed, played by an agent, and t
     for (const n of [2, 1, 3]) {
       while (Number(await form.getAttribute("data-step")) !== n) await page.keyboard.press(Number(await form.getAttribute("data-step")) > n ? "ArrowLeft" : "ArrowRight");
       await page.waitForTimeout(700);
+      await still();
       await allInView(page, ids);
       await expect(form.getByRole("button", { name: "Back" })).toBeInViewport({ ratio: 0.9 });
     }
@@ -141,6 +153,9 @@ test("Niulang: a walkthrough drafted, played, changed, played by an agent, and t
   await form.getByRole("button", { name: "Keep" }).click();
   await expect(form.getByTestId("walk-proposed")).toHaveCount(0);
   await form.getByRole("button", { name: "Edit" }).click();
+  // The other kind, a finished assembly explained: its steps stand their parts apart, or not.
+  await form.getByRole("button", { name: "Explains it finished" }).click();
+  await expect(form.getByRole("button", { name: "Explains it finished" })).toHaveAttribute("aria-pressed", "true");
   await form.getByRole("textbox", { name: "What the step says" }).fill("Put both screws in from above.");
   await form.getByRole("textbox", { name: "What the step says" }).press("Enter");
   await expect.poll(async () => (await call("walkthrough.get", { item: ASM })).walkthroughs[0].walkthrough.steps[2].text).toBe("Put both screws in from above.");
@@ -238,10 +253,7 @@ test("Niulang: the example with a walkthrough; it and Motion end each other", as
   await expect(form.getByText("Step 1 of 5")).toBeVisible();
   await expect(form.getByTestId("walk-issues")).toHaveCount(0);
   await shots(page, "example-1");
-  await form.getByRole("button", { name: "Next" }).click();
-  await form.getByRole("button", { name: "Next" }).click();
-  await expect.poll(up).toBeGreaterThan(20);
-  await shots(page, "example-3");
+  await expect.poll(up).toBeCloseTo(-30, 3); // beside the box, on its floor
   // Motion starts: the walkthrough ends, the lid is back.
   await card();
   await page.getByTestId("motion-link").getByRole("button", { name: "Simulate…" }).click();
@@ -252,9 +264,7 @@ test("Niulang: the example with a walkthrough; it and Motion end each other", as
   await card();
   await page.getByTestId("walkthrough-link").getByRole("button", { name: "Open…" }).click();
   await expect(motion).toHaveCount(0);
-  await form.getByRole("button", { name: "Next" }).click();
-  await form.getByRole("button", { name: "Next" }).click();
-  await expect.poll(up).toBeGreaterThan(20);
+  await expect.poll(up).toBeCloseTo(-30, 3);
   await page.waitForTimeout(600);
-  expect(await up()).toBeGreaterThan(20);
+  expect(await up()).toBeCloseTo(-30, 3);
 });

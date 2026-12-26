@@ -106,7 +106,7 @@ A few records about the project's own working setup are left out, so the numberi
 
 ### Qixi (the whole suite)
 
-Cited in code as Q0001. 69 records.
+Cited in code as Q0001. 70 records.
 
 - **Q0001** Qixi decision records: decisions about the whole suite go in docs/decisions/ with Q ids — accepted
 - **Q0002** 3D views orbit without a stop (one shared rotator in @qixi/workbench); a find pill's marker shows in every view at a size you can see — proposed
@@ -177,6 +177,7 @@ Cited in code as Q0001. 69 records.
 - **Q0068** What was typed stays until the answer is in, and every window says when the connection is gone — proposed
 - **Q0069** Zhinü's layout window shows the breadboard for looking and probing; arranging it stays in Niulang — proposed
 - **Q0071** What a sensor senses has a source of its own: every kind of source becomes one value over time before a run starts — proposed
+- **Q0072** Assembly is the view; a breadboard is part of it and no view of its own — proposed
 
 ### Zhinü (schematic editor)
 

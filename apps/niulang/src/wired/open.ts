@@ -19,12 +19,12 @@ export async function schematicOf(call: Call, cell: { title: string; folders?: s
 export const joinCell = async (me: Actor, cell: string): Promise<Z> =>
   (await connectSession(`${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/rpc`, me, WebSocket, 30_000, { app: "niulang" }, { cell })) as Z;
 
-/** Add a view… › Breadboard: laid out from the schematic by rule, and kept. Says why when it can't be. */
+/** Add a view… › Assembly, for a cell with a schematic: laid out from the schematic by rule, and kept. Says why when it can't be. */
 export async function addBreadboard(call: Call, me: Actor, cell: { title: string; folders?: string[] }): Promise<void> {
   const z = await joinCell(me, await schematicOf(call, cell));
   try {
     const v = await z.call("wiring.get", { fresh: true });
-    await z.call("wiring.write", { wiring: v.wiring, ...(v.hash ? { baseHash: v.hash } : {}), why: "Add a view… › Breadboard" });
+    await z.call("wiring.write", { wiring: v.wiring, ...(v.hash ? { baseHash: v.hash } : {}), why: "Add a view… › Assembly" });
   } finally {
     z.close();
   }

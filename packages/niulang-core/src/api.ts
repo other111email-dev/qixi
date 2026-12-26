@@ -736,11 +736,14 @@ export interface Methods {
    * Make or change one (`walkthrough`: id or title; left out: the only one there is, or a new one for `draft`, `steps` or a
    * title alone). `draft`: first steps from the mates and parts, proposed. `steps` replaces them all; `add` (at the end, or
    * as step `at`), `edit` (null takes a value away), `move` and `drop` one, by its id or number (1 = the first).
+   * `order`: build (every new one): each part lies beside the assembly until its step, then goes in, the finished thing last;
+   * explain: the finished assembly. In `build` the answer's `order` says by step what can't be built so, and an agent's
+   * whole new list that can't is refused; which side a part can come from is found with the clash check where none is given.
    * People only: `keep` (no longer proposed; whose words they are stays) and `recheck` (a step's id or number, or true for all: what changed since is
    * all right). `remove` the walkthrough; an agent only one no person wrote in or kept. A change names it by its id or whole title. Nothing here moves a part.
    */
   "walkthrough.set": {
-    params: { item: string; walkthrough?: string; title?: string; draft?: boolean; steps?: WalkStepDraft[]; add?: WalkStepDraft & { at?: number }; edit?: WalkStepDraft & { step: string | number }; move?: { step: string | number; to: number }; drop?: string | number; keep?: boolean; recheck?: string | number | true; remove?: boolean; by: string };
+    params: { item: string; walkthrough?: string; title?: string; order?: "build" | "explain"; draft?: boolean; steps?: WalkStepDraft[]; add?: WalkStepDraft & { at?: number }; edit?: WalkStepDraft & { step: string | number }; move?: { step: string | number; to: number }; drop?: string | number; keep?: boolean; recheck?: string | number | true; remove?: boolean; by: string };
     result: WalkthroughAnswer & { walkthrough?: WalkthroughView };
   };
   /** Play one in a window that shows the assembly: the asker's own, one window. `delivered` 0: nobody has it open. */

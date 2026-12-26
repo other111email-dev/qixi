@@ -2,7 +2,7 @@
 import { PLUGGED_BOARDS, type Connect, type WiringKind, type WiringPart, wrongPoints } from "@zhinu/core";
 import * as THREE from "three";
 import { beforeAll, expect, test, vi } from "vitest";
-import { boardConnect, breadboardConnect, standInConnect } from "../../../../packages/server/src/code/wiring.ts";
+import { boardConnect, breadboardConnect, standInConnect } from "../../../server/src/code/wiring.ts";
 import { standIn } from "./shapes.ts";
 
 // The pictures on a board's top are drawn on a canvas; here nobody looks at them.

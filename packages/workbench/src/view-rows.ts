@@ -10,25 +10,25 @@
  * this app can start). A view of the other app says "in Zhinü" / "in Niulang" and opens there. A view may carry one
  * badge (the check result, a count).
  *
- * The one exception to "no children" (Q0067; Ben, 2026-12-25: "I was thinking breadboard wouldn't that just be an
- * assembly?"): a cell with a breadboard has it under its Assembly row, beside the assembly made by hand, if there is one.
- * A click on that Assembly row opens the one made by hand, else the breadboard. Pure: both apps and their unit tests use it.
+ * A breadboard is no view (Q0072; Ben, 2026-12-25: "breadboard isn't a view. Assembly is the view and only view"): a cell
+ * whose schematic is on a breadboard has an Assembly, one row like any other, whether parts were placed by hand too or not.
+ * It is the same assembly in both: Niulang builds it, Zhinü opens it in its layout window for cross-probing. Pure: both apps and their unit tests use it.
  */
 import type { TreeMenuItem, TreeRow } from "./ItemsTree.tsx";
 
-export type CellViewKey = "schematic" | "code" | "symbol" | "layout" | "breadboard" | "config" | "datasheet" | "models" | "3d" | "assembly" | "drawing" | "whiteboard";
+export type CellViewKey = "schematic" | "code" | "symbol" | "layout" | "config" | "datasheet" | "models" | "3d" | "assembly" | "drawing" | "whiteboard";
 export type QixiApp = "zhinu" | "niulang";
 
 /** The order of the rows, the same in both apps (Q0029). The folder names are `views/<key>/` (kb cell-paths VIEW_NAMES). */
-export const CELL_VIEW_ORDER: readonly CellViewKey[] = ["schematic", "code", "symbol", "layout", "config", "datasheet", "models", "3d", "assembly", "breadboard", "drawing", "whiteboard"];
-export const CELL_VIEW_WORD: Record<CellViewKey, string> = { schematic: "Schematic", code: "Code", symbol: "Symbol", layout: "Layout", breadboard: "Breadboard", config: "BOM & configs", datasheet: "Datasheet", models: "Models", "3d": "3D", assembly: "Assembly", drawing: "Drawing", whiteboard: "Whiteboard" };
+export const CELL_VIEW_ORDER: readonly CellViewKey[] = ["schematic", "code", "symbol", "layout", "config", "datasheet", "models", "3d", "assembly", "drawing", "whiteboard"];
+export const CELL_VIEW_WORD: Record<CellViewKey, string> = { schematic: "Schematic", code: "Code", symbol: "Symbol", layout: "Layout", config: "BOM & configs", datasheet: "Datasheet", models: "Models", "3d": "3D", assembly: "Assembly", drawing: "Drawing", whiteboard: "Whiteboard" };
 /** Emoji only in trees (Q0003): the mockup's icons. */
-export const CELL_VIEW_ICON: Record<CellViewKey, string> = { schematic: "📄", code: "📜", symbol: "🔣", layout: "▦", breadboard: "🍞", config: "🧩", datasheet: "📑", models: "📈", "3d": "🧊", assembly: "⚙️", drawing: "📐", whiteboard: "🖍" };
+export const CELL_VIEW_ICON: Record<CellViewKey, string> = { schematic: "📄", code: "📜", symbol: "🔣", layout: "▦", config: "🧩", datasheet: "📑", models: "📈", "3d": "🧊", assembly: "⚙️", drawing: "📐", whiteboard: "🖍" };
 /**
  * Which app opens a view (Zhinü D0347 rule 1: one library, each tool shows the views it can use). The whiteboard view
  * (Qixi Q0031: a 2D sketch of the cell, each board a page) opens in whichever app the person is in: `both`.
  */
-export const CELL_VIEW_APP: Record<CellViewKey, QixiApp | "both"> = { schematic: "zhinu", code: "zhinu", symbol: "zhinu", layout: "zhinu", breadboard: "both", config: "zhinu", datasheet: "zhinu", models: "zhinu", "3d": "niulang", assembly: "niulang", drawing: "niulang", whiteboard: "both" };
+export const CELL_VIEW_APP: Record<CellViewKey, QixiApp | "both"> = { schematic: "zhinu", code: "zhinu", symbol: "zhinu", layout: "zhinu", config: "zhinu", datasheet: "zhinu", models: "zhinu", "3d": "niulang", assembly: "niulang", drawing: "niulang", whiteboard: "both" };
 /** Whether `app` opens view `k` itself (else it says "in …" and opens the other app). */
 export const opensIn = (k: CellViewKey, app: QixiApp) => CELL_VIEW_APP[k] === app || CELL_VIEW_APP[k] === "both";
 export const APP_WORD: Record<QixiApp, string> = { zhinu: "Zhinü", niulang: "Niulang" };
@@ -58,6 +58,8 @@ export interface CellView {
   /** Muted words after it ("footprint", "JLC 2-layer", "4 features"). */
   note?: string;
   hint?: string;
+  /** This app opens it, though it is built in the other: Zhinü shows an assembly with a breadboard, to probe it. */
+  here?: boolean;
 }
 
 /**
@@ -66,7 +68,8 @@ export interface CellView {
  * elsewhere (simulation runs in the Plot window, Q0029).
  */
 export function listedViews(folders: readonly string[]): CellViewKey[] {
-  const have = new Set(folders);
+  // `views/breadboard/` holds the breadboard's part of the assembly (Niulang 0257, 0263): a folder, no view of its own.
+  const have = new Set(folders.map((f) => (f === "breadboard" ? "assembly" : f)));
   return CELL_VIEW_ORDER.filter((k) => have.has(k));
 }
 
@@ -79,7 +82,7 @@ export function cellViewRows(app: QixiApp, cellLabel: string, views: readonly Ce
   const row = (k: CellViewKey): TreeRow => {
     const v = byKey.get(k)!;
     const at = CELL_VIEW_APP[k];
-    const other = at !== app && at !== "both" ? `in ${APP_WORD[at]}` : undefined;
+    const other = at !== app && at !== "both" && !v.here ? `in ${APP_WORD[at]}` : undefined;
     const word = v.label ?? CELL_VIEW_WORD[k];
     return {
       key: viewRowKey(k),
@@ -92,12 +95,7 @@ export function cellViewRows(app: QixiApp, cellLabel: string, views: readonly Ce
       hint: v.hint ?? `${word} · ${cellLabel}${other ? ` · opens ${other}` : ""}`,
     };
   };
-  const board = byKey.has("breadboard"), made = byKey.has("assembly");
-  const rows: TreeRow[] = CELL_VIEW_ORDER.filter((k) => byKey.has(k) && !(k === "breadboard" && made)).map((k) => {
-    if (!board || (k !== "assembly" && k !== "breadboard")) return row(k);
-    const kids: TreeRow[] = [...(made ? [{ ...row("assembly"), label: cellLabel, hint: `${cellLabel}: the parts placed and joined` }] : []), { ...row("breadboard"), hint: `Breadboard · ${cellLabel}: its schematic laid out as parts and wires` }];
-    return { ...row(k), label: CELL_VIEW_WORD.assembly, icon: CELL_VIEW_ICON.assembly, hint: made ? row("assembly").hint! : `Assembly · ${cellLabel}: a breadboard, laid out from the schematic`, children: kids };
-  });
+  const rows: TreeRow[] = CELL_VIEW_ORDER.filter((k) => byKey.has(k)).map(row);
   rows.push({ key: KNOWLEDGE_ROW, label: "Knowledge", icon: KNOWLEDGE_ICON, hint: `Knowledge · ${cellLabel}: its wiki (what it is for, how it works, parts, nets, groups, chains, probes, FMEA, notes)` });
   const missing = add.filter((a) => !byKey.has(a.key));
   if (missing.length) {
@@ -109,5 +107,5 @@ export function cellViewRows(app: QixiApp, cellLabel: string, views: readonly Ce
 
 /** The views in words, for an agent or a test: "Schematic [ERC ✓], 3D (in Niulang)". */
 export function cellViewsText(rows: readonly TreeRow[]): string {
-  return rows.filter((r) => !r.link && r.key !== KNOWLEDGE_ROW).map((r) => `${r.label}${r.badge ? ` [${r.badge}]` : ""}${r.note ? ` (${r.note})` : ""}${r.children ? `: ${r.children.map((c) => c.label).join(" and ")}` : ""}`).join(", ");
+  return rows.filter((r) => !r.link && r.key !== KNOWLEDGE_ROW).map((r) => `${r.label}${r.badge ? ` [${r.badge}]` : ""}${r.note ? ` (${r.note})` : ""}`).join(", ");
 }

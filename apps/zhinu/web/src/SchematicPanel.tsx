@@ -6,8 +6,8 @@
 import { drawUnfitted, useCellRows } from "./cell-rows.ts";
 import { isAutoNetName, shownNotes, unfittedRefs } from "@zhinu/core";
 import { GuideLine, useCellGuide } from "./guide.tsx";
-import { GUIDE_ID, REAL_ID, REAL_TITLE } from "@zhinu/core";
-import { playReal, RealLine, useReal } from "./make-real.tsx";
+import { GUIDE_ID, REAL_ID } from "@zhinu/core";
+import { RealLine, useReal } from "./make-real.tsx";
 import { EdgeMarker, ElsewhereLine, narrowWindow, registerCommands, usePlaybackFrame, WalkthroughCard } from "@qixi/workbench";
 import { bundleMarks, designHash, expandBundles, hasBundles, isRunStale, type LibSymbol, resolveTarget, runsOf, stubFixAll } from "@zhinu/core";
 import { openTab } from "./workbench/tabs.ts";
@@ -1212,7 +1212,6 @@ export function SchematicPanel({ panelId, initialPath, pathAsked, onTitle, viewO
     const out: MenuItem[] = [];
     const walks = [...(guide ? [guide.walkthrough] : []), ...Object.values(project.walkthroughs)];
     for (const w of walks.slice(0, 6)) out.push({ label: `Play walkthrough ▸ ${w.title}`, run: () => z.setPlaying({ id: w.uuid, step: 0 }) });
-    if (src.client && Object.values(project.sheets).some((s) => s.symbols.length)) out.push({ label: REAL_TITLE, run: () => playReal(src.client, z.setPlaying) });
     if (walks.length > 6) out.push({ label: `${walks.length - 6} more walkthroughs: /play in the chat`, run: () => runInChat("/play") });
     const ovs = Object.values(project.overlays) as Overlay[];
     if (ovs.some((o) => o.text)) {

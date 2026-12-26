@@ -11,8 +11,8 @@ import { cell3dDir, cellFilePath, CellFile, cellOf, cellReadmePath, layoutStepPa
 import { nodeFromKnowledgeLine, readKnowledgeFile } from "@zhinu/core";
 import { decodeView3d, isView3dFile, readCellReadme } from "@zhinu/core";
 import { readStep, stepFaces } from "@qixi/step";
-import { facesInfo } from "../src/faces.ts";
-import { applyDir, applyPoint, axisOffset, boardToItem, unit } from "../src/frames.ts";
+import { facesInfo } from "@qixi/view3d/faces";
+import { applyDir, applyPoint, axisOffset, boardToItem, unit } from "@qixi/view3d/frames";
 
 type Handlers = { [M in keyof Methods]: (p: Methods[M]["params"]) => Promise<Methods[M]["result"]> };
 

@@ -1,14 +1,16 @@
 /**
  * The breadboard in the layout window (batch 47 item 2; Ben, 2026-12-25: "after niulang builds mechanical assembly,
  * zhinu layout window simply displays it for cross probing"): the cell's schematic as Niulang laid it out, drawn by
- * Niulang's own scene (`@niulang/app/breadboard`), to look at and probe. A part, a pin, a hole or a wire clicked is the
+ * Niulang's own scene (`@qixi/view3d`), to look at and probe. A part, a pin, a hole or a wire clicked is the
  * person's selection, which the schematic shows, and what is picked there is marked here. A live run started in the
  * Code window is followed: LEDs, servos, knobs, voltages. Nothing is changed here: arranging it, updating it and
  * turning its knobs are Niulang's. Where it stands in an assembly it is still shown alone.
  *
  * Loaded on first use. Without the Niulang add-on the library's shapes can't be read, and every part is drawn plain.
  */
-import { newer, readShapes, sameBuild, type Stage, WiredScene, type WiredHit, wrongWith, type Change } from "@niulang/app/breadboard";
+import { type Change, newer, sameBuild, wrongWith } from "@qixi/view3d/wired/change";
+import { readShapes } from "@qixi/view3d/wired/library";
+import { type Stage, type WiredHit, WiredScene } from "@qixi/view3d/wired/scene";
 import { type Anchor, type LiveState, plainNet, type SessionClient, wiredAnchors, WiredNets, wiredPicked, wiredWords, type WiringView } from "@zhinu/core";
 import { type CSSProperties, type Ref, useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState } from "react";
 import * as THREE from "three";

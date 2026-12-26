@@ -21,7 +21,7 @@ import { openKnowledge } from "./knowledge-open.ts";
 import { useNiulang } from "./state.tsx";
 import { openInZhinu } from "./other-app.ts";
 import { CELL_VIEW_APP, type CellViewKey } from "@qixi/workbench";
-import { byRecent, onBreadboard, opensHere, pathTo, targetOf, workspaceCells, workspaceRows } from "./workspace-rows.ts";
+import { byRecent, onBreadboard, onlyBreadboard, opensHere, pathTo, targetOf, workspaceCells, workspaceRows } from "./workspace-rows.ts";
 import { thisProject } from "./item-sections.ts";
 import { NiulangSettingsCtx } from "./settings.tsx";
 import { AddCell, askAddCell, WorkspaceFinder } from "./cell-find.tsx";
@@ -42,11 +42,11 @@ export function WorkspacePanel() {
   // Add a view…: a Drawing of a part with a 3D view; a Whiteboard on any cell without one (Qixi Q0031: made only on purpose).
   const addable = (i: (typeof s.items)[number]): CellViewKey[] => [
     ...(i.cellKind === "mechanical" && i.views?.includes("3d") && !i.views.includes("drawing") ? (["drawing"] as const) : []),
-    // Another way to build its schematic (Niulang 0257); a cell with an Uno program has it already.
-    ...(i.views?.includes("schematic") && !onBreadboard(i) ? (["breadboard"] as const) : []),
+    // Its schematic built on a breadboard (Niulang 0257); a cell with an Uno program has it already.
+    ...(i.views?.includes("schematic") && !onBreadboard(i) && !i.views.includes("assembly") ? (["assembly"] as const) : []),
     ...(!i.views?.includes("whiteboard") ? (["whiteboard"] as const) : []),
   ];
-  const rows = workspaceRows({ items: s.items, open, mine, onRemove: (id) => setMine((kept ?? []).filter((x) => x !== id)), fresh: s.fresh, sheetMetal: s.sheetMetal, addable, onAddView: (cell, view) => (view === "drawing" ? openDrawing(cell, true) : view === "whiteboard" ? openWhiteboardView(cell, true) : view === "breadboard" ? newBreadboard(cell) : undefined) });
+  const rows = workspaceRows({ items: s.items, open, mine, onRemove: (id) => setMine((kept ?? []).filter((x) => x !== id)), fresh: s.fresh, sheetMetal: s.sheetMetal, addable, onAddView: (cell, view) => (view === "drawing" ? openDrawing(cell, true) : view === "whiteboard" ? openWhiteboardView(cell, true) : view === "assembly" ? newBreadboard(cell) : undefined) });
   // Cells that just arrived outside the Workspace (an agent's new part elsewhere): listed until opened or dismissed.
   const listed = new Set(workspaceCells(s.items, open, mine).map((i) => i.id));
   const arrived = s.arrived.filter((id) => id !== open && !listed.has(id)).map((id) => s.items.find((i) => i.id === id)).filter((i) => !!i);
@@ -67,13 +67,13 @@ export function WorkspacePanel() {
     s.open(id, view);
     showPanel(VIEW_IDS[s.slot.index] ?? "view");
   };
-  /** Add a view… › Breadboard (Niulang 0257): laid out from the schematic and kept, then shown. */
+  /** Add a view… › Assembly (Niulang 0257): the schematic laid out on a breadboard and kept, then shown (beside the parts placed by hand, if there are). */
   const newBreadboard = (cell: string) => void s.run("Laying the parts out…", async () => {
     const it = s.items.find((i) => i.id === cell);
     if (!it) return;
     await addBreadboard((m, p) => s.client.call(m as never, p as never) as Promise<unknown>, s.me, it);
     await s.loadItems();
-    openCell(cell, "breadboard");
+    openCell(cell, it.views?.includes("assembly") ? undefined : "breadboard");
   });
   /** A cell's drawing (Niulang D0174): its first, or (Add a view…) a new one; the cell opens in 3D beside it. */
   const openDrawing = (item: string, make: boolean) => void s.run(make ? "Making the drawing…" : "Opening the drawing…", async () => {
@@ -104,7 +104,7 @@ export function WorkspacePanel() {
     if (CELL_VIEW_APP[view] === "zhinu") return void (it && openInZhinu((m, p) => s.client.call(m as never, p as never) as Promise<unknown>, it, s.setError));
     if (view === "drawing") return openDrawing(cell, false);
     if (view === "whiteboard") return openWhiteboardView(cell, false);
-    return openCell(cell, view === "breadboard" ? view : undefined);
+    return openCell(cell, view === "assembly" && onlyBreadboard(it) ? "breadboard" : undefined);
   };
   const onOpen = (path: string[]) => {
     const k = path.at(-1) ?? "";
@@ -134,6 +134,8 @@ export function WorkspacePanel() {
       { label: "Open in 3D", run: () => openCell(cell.id) },
       // A second 3D window on this cell, beside the first (batch 26 N3).
       { label: "Open in a new 3D window", run: () => window.dispatchEvent(new CustomEvent(NEW_VIEW_EVENT, { detail: cell.id })) },
+      // An assembly made by hand whose schematic isn't in it yet (Add a view… offers only views the cell lacks).
+      ...(cell.views?.includes("assembly") && cell.views.includes("schematic") && !onBreadboard(cell) ? [{ label: "Build its schematic on a breadboard", run: () => newBreadboard(cell.id) }] : []),
       { label: "New assembly…", run: () => askAssemblyForm({ kind: "new", parts: isAsm ? [] : [cell.id] }) },
       ...(isAsm ? [{ label: "Add a part…", run: () => askAssemblyForm({ kind: "add", into: cell.id }) }] : []),
       // Add to assembly (Niulang D0086): one entry per assembly in the workspace, straight to the session's assembly.add.

@@ -15,7 +15,7 @@ import { type OcctResult, readStep } from "@qixi/step";
 import { type CommandDef, commandsChanged, registerCommands } from "@qixi/workbench";
 import { useKeymap } from "./keys.tsx";
 import { useNiulang } from "./state.tsx";
-import type { Highlight, Viewer } from "./viewer.ts";
+import type { Highlight, Viewer } from "@qixi/view3d/viewer";
 
 type S = ReturnType<typeof useNiulang>;
 

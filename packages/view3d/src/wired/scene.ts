@@ -44,7 +44,7 @@ const START = from(START_ROUND, START_UP);
 
 export class WiredScene {
   private parts = new Map<string, Placed>();
-  private wires: { index: number; mat: THREE.MeshStandardMaterial }[] = [];
+  private wires: { index: number; mat: THREE.MeshStandardMaterial; ends: string[]; on: THREE.Object3D[] }[] = [];
   private view: WiringView | undefined;
   private frame = 0;
   private last = 0;
@@ -205,13 +205,13 @@ export class WiredScene {
         o.userData["wired"] = { kind: "wire", index: i };
         this.root.add(o);
       }
-      this.wires.push({ index: i, mat: m });
+      this.wires.push({ index: i, mat: m, ends: [w.from.ref, w.to.ref], on: [mesh, ...plugs] });
     });
   }
 
   /** What is under a point of the page: a hole, a leg, a socket or a plug's contact before the part they are on. */
   hitAt(clientX: number, clientY: number, /** What is further away than this is behind something else (mm). */ before = Infinity): WiredHit | undefined {
-    const h = this.viewer.rayAt(clientX, clientY).intersectObject(this.root, true).find((x) => { const w = x.object.userData["wired"] as WiredHit | undefined; return w && !(w.kind === "part" && this.away.has(w.ref)); });
+    const h = this.viewer.rayAt(clientX, clientY).intersectObject(this.root, true).find((x) => { const w = x.object.userData["wired"] as WiredHit | undefined; return w && x.object.visible && !(w.kind === "part" && this.away.has(w.ref)); });
     if (h && h.distance > before) return undefined;
     const hit = h?.object.userData["wired"] as WiredHit | undefined;
     if (hit?.kind !== "part" || hit.input) return hit;
@@ -260,13 +260,21 @@ export class WiredScene {
   holds(ref: string): boolean {
     return !!this.parts.get(ref)?.held;
   }
-  /** The assembly's own parts whose moving bodies the window hides: not drawn here either, nor picked. */
-  hideHeld(refs: readonly string[]): void {
+  /**
+   * The assembly's own parts whose moving bodies the window hides or draws itself: not drawn here, nor picked. `out`:
+   * those that aren't in their place yet (a walkthrough's step): the wires to them are not there either.
+   */
+  hideHeld(refs: readonly string[], out: readonly string[] = []): void {
     this.away = new Set(refs.filter((r) => this.holds(r)));
     for (const [ref, p] of this.parts) if (p.held) for (const m of p.movers) m.pivot.visible = !this.away.has(ref);
+    for (const w of this.wires) for (const o of w.on) o.visible = !w.ends.some((e) => out.includes(e));
     this.viewer.render();
   }
   private away = new Set<string>();
+  /** How many wires are seen, and which of the assembly's own parts have their moving bodies drawn here (for tests). */
+  seen(): { wires: number; held: string[] } {
+    return { wires: this.wires.filter((w) => w.on[0]!.visible).length, held: this.drawsOf().map((x) => x.ref).filter((r) => !this.away.has(r)) };
+  }
   /** The bodies of the assembly's own parts that are drawn here, by part. */
   drawsOf(): { ref: string; body: string }[] {
     return [...this.parts].flatMap(([ref, p]) => (p.held?.drawn ? p.movers.map((m) => ({ ref, body: m.def.body })) : []));

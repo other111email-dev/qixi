@@ -44,7 +44,7 @@ export function useCellGuide(client: SessionClient | undefined, cell: string | u
   }, [of, cell, project?.sheets]);
 }
 
-const OPEN = { code: "Open the Code window", breadboard: "Open the breadboard", niulang: "Open in Niulang" } as const;
+const OPEN = { code: "Open the Code window", breadboard: "Open the assembly", niulang: "Open in Niulang" } as const;
 
 /** Under the step's words: the window it is about, and whether it is done. */
 export function GuideLine({ of, step: k, onStep }: { of: CellGuide; step: number; onStep(k: number): void }) {
@@ -96,7 +96,7 @@ export function GuideLine({ of, step: k, onStep }: { of: CellGuide; step: number
 export function openGuided(what: NonNullable<GuideStep["open"]>, client: SessionClient | undefined, folders: readonly string[], label: string): void {
   if (what === "code") return openCode();
   if (!client) return void toast("This needs the Qixi server.");
-  // Laid out from the schematic the first time, as Add a view… › Breadboard does.
+  // Laid out from the schematic the first time, as Add a view… › Assembly does.
   const kept = client.call("wiring.get", {}).then((v) => (v.kept ? undefined : client.call("wiring.write", { wiring: v.wiring, ...(v.hash ? { baseHash: v.hash } : {}), why: "For the guided project" }).then(() => undefined)));
   void kept.then(() => {
     if (what === "breadboard") boardViewer.reveal(undefined, { show: "breadboard" });

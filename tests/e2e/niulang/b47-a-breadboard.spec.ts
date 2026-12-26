@@ -163,21 +163,34 @@ test("one picture, one servo, one Play: the potentiometer on the breadboard move
   await expect(move).toBeVisible({ timeout: 90_000 });
   await expect(page.getByTestId("run-row")).toHaveCount(0);
   await move.click();
-  await page.getByRole("button", { name: "Take it out" }).click();
-  await page.getByRole("button", { name: "Stand its breadboard here…" }).click();
+  // Its place forgotten: it still stands in the assembly, beside the parts, by itself (Q0072).
+  await page.getByRole("button", { name: "Back beside it" }).click();
+  await expect.poll(async () => (await c.call("wiring.get", {})).place).toBeUndefined();
+  await expect.poll(() => page.evaluate(() => (window as unknown as W).__niulangWired?.scene.screenOf("RV1") !== undefined)).toBe(true);
+  await move.click();
   away(servoCell);
   await page.getByRole("combobox", { name: "Which part M1 is" }).selectOption({ label: "Servo" });
   await page.getByTestId("breadboard-place").getByRole("button", { name: "Save" }).click();
-  await expect(page.getByTestId("breadboard-says")).toContainText("Servo doesn't say where its wires go");
+  await expect(page.locator(".nl-wired-foot")).toContainText("Servo doesn't say where its wires go");
   await shots(page, "refused");
   back(servoCell);
   await page.getByTestId("breadboard-place").getByRole("button", { name: "Save" }).click();
   await expect(move).toBeVisible();
-  await expect(page.getByTestId("breadboard-says")).toHaveCount(0);
+  await expect(page.locator(".nl-wired-foot")).not.toContainText("Servo doesn't say");
   back(code);
   expect(await mates()).toBe(9);
 
   // ---------- 1: the breadboard alone, its holes and legs ----------
+  // From the assembly and back; the Workspace has one Assembly, with nothing under it.
+  await page.goto(`${URL_}/niulang/?item=knob-arm`);
+  await page.getByRole("button", { name: "Breadboard…" }).click({ timeout: 90_000 });
+  await page.getByRole("button", { name: "Show it alone" }).click();
+  await expect(page.getByTestId("breadboard-pane")).toBeVisible();
+  await page.getByRole("button", { name: "Whole assembly" }).click();
+  await expect(page.getByTestId("breadboard-pane")).toHaveCount(0);
+  const tree = page.getByRole("tree", { name: "Workspace" });
+  await expect(tree.getByRole("treeitem", { name: /^Assembly(,|$)/ })).toHaveCount(1);
+  await expect(tree.getByRole("treeitem", { name: /^Breadboard(,|$)/ })).toHaveCount(0);
   await page.goto(`${URL_}/niulang/?item=knob-arm&view=breadboard`);
   await expect(page.getByTestId("breadboard-pane")).toContainText("M1", { timeout: 60_000 });
   // The same servo here.

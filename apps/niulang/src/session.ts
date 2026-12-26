@@ -46,10 +46,3 @@ export function niulangCall(client: Pick<NiulangClient, "call">): NiulangCall {
   return (<M extends Method>(method: M, params: Omit<NiulangMethods[M]["params"], "by">) =>
     client.call(`niulang.${method}` as `niulang.${M}`, params as never) as Promise<NiulangMethods[M]["result"]>) as NiulangCall;
 }
-
-/** A knowledge base file. `v` (a mesh's STEP hash, batch 41 m1): its address names it, so the browser may keep it. */
-export async function fetchKbFile(path: string, v?: string): Promise<Uint8Array> {
-  const res = await fetch(`/kb-file/${path.split("/").map(encodeURIComponent).join("/")}${v ? `?v=${encodeURIComponent(v)}` : ""}`);
-  if (!res.ok) throw new Error(`Couldn't load ${path} (${res.status}).`);
-  return new Uint8Array(await res.arrayBuffer());
-}

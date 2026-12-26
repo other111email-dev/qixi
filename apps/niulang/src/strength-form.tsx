@@ -7,10 +7,10 @@
 import { useEffect, useRef, useState } from "react";
 import { ESTIMATE, gb, resultLines, sig, type StrengthView, type Vec3 } from "@niulang/core";
 import { useNiulang } from "./state.tsx";
-import { drawnLarger, SCALE_CSS } from "./strength-colours.ts";
+import { drawnLarger, SCALE_CSS } from "@qixi/view3d/strength-colours";
 import { cancelStrength, type Open, patch, put, type Show, strengthNow, useStrength } from "./strength-open.tsx";
 import { num, numBox as box, StudyChips, useMeshSize, ValuesRow } from "./strength-parts.tsx";
-import type { Viewer } from "./viewer.ts";
+import type { Viewer } from "@qixi/view3d/viewer";
 
 /** An arrow for each loaded face, the way it pushes: at a flat face's middle. A round face's pressure has no one way. */
 function arrowsOf(o: Open, v: Viewer): { at: Vec3; dir: Vec3 }[] {

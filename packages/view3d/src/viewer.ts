@@ -18,7 +18,7 @@ import { colourVertices } from "./colour-vertices.ts";
 import { scaleColour } from "./strength-colours.ts";
 import { colourRuns, decodeStepMesh, faceOfTriangle, materialOf, readStep, STEP_MESH_SUFFIX, stepFaces, type OcctMesh, type OcctResult, type StepFace } from "@qixi/step";
 import { facesInfo, refFaces, type FaceInfo } from "./faces.ts";
-import { fetchKbFile } from "./session.ts";
+import { fetchKbFile } from "./kb-file.ts";
 import { knownMeshes } from "./meshes-known.ts";
 import { type CubeTarget, ViewCube, viewDir } from "./view-cube.ts";
 

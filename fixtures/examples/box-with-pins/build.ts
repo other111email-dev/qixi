@@ -55,13 +55,14 @@ for (const [k, inst] of [p1, p2].entries()) {
 }
 const w = await call("walkthrough.set", { item: ID, title: "Closing the box", steps: [
   { title: "The parts", text: "A box, a lid and two pins. The pins hold the lid on.", look: [1, -1.4, 0.9] },
-  { title: "The box", text: "Stand it with the opening up.", parts: [a], look: [0.7, -1, 1.4] },
-  { title: "The lid", text: "Lay it on the box, its two holes over the holes in the box.", parts: [b], state: "apart", direction: [0, 0, 1], look: [1, -1.4, 0.6] },
-  { title: "The two pins", text: "Push one into each hole until its head is on the lid.", parts: [p1, p2], state: "apart", direction: [0, 0, 1] },
-  { title: "Closed", text: "Pull both pins to open it again.", look: [1, -1.4, 0.9] },
+  { title: "The box", text: "Stand it with the opening up.", parts: [a] },
+  { title: "The lid", text: "Lay it on the box, its two holes over the holes in the box.", parts: [b], direction: [0, 0, 1] },
+  { title: "The two pins", text: "Push one into each hole until its head is on the lid.", parts: [p1, p2], direction: [0, 0, 1] },
+  { title: "Closed", text: "Pull both pins to open it again." },
 ] });
 console.log(w.text);
 if (w.walkthrough.issues.flat().length) throw new Error("a step says something changed");
+if (w.walkthrough.order.flat().length || w.walkthrough.walkthrough.steps.some((x: { way?: { unchecked?: string } }) => x.way?.unchecked)) throw new Error("the order doesn't go together, or wasn't checked");
 const dir = join(tmp[0]!, "projects", ID);
 if (!existsSync(dir)) throw new Error(`the cell isn't at projects/${ID} (${readdirSync(join(tmp[0]!, "projects")).join(", ")})`);
 rmSync(out, { recursive: true, force: true });

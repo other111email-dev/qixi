@@ -8,7 +8,7 @@ import type { CommandDef } from "@qixi/workbench";
 import type { HeatField, HeatView, StrengthField, StrengthView, Study, VibrationField, VibrationView } from "@niulang/core";
 import { useNiulang } from "./state.tsx";
 import { useValue, valueStore } from "./view-stores.ts";
-import type { Highlight, Viewer } from "./viewer.ts";
+import type { Highlight, Viewer } from "@qixi/view3d/viewer";
 
 type S = ReturnType<typeof useNiulang>;
 export type Show = "part" | "stress" | "move";

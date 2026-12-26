@@ -4,7 +4,7 @@ import type { AssemblyView, ItemView } from "./api.ts";
 import type { NamedRef, Transform, Vec3 } from "./format.ts";
 import { add, len, norm, scale, sub } from "./geom.ts";
 import type { MateDraftWithId } from "./mates.ts";
-import { AssemblyWalkthrough, type Box3, boxInView, draftSteps, fitDistance, type PartMark, creditWords, placedAt, sameShape, shapeMark, stepIssues, stepPose, WalkStep, walkthroughBox, walkthroughText } from "./walkthrough.ts";
+import { AssemblyWalkthrough, type Box3, boxInView, draftGroups, draftSteps, readWalkthrough, fitDistance, type PartMark, creditWords, placedAt, sameShape, shapeMark, stepIssues, stepPose, WalkStep, walkthroughBox, walkthroughText } from "./walkthrough.ts";
 
 const prov = { by: "Ben", at: "2026-12-25T00:00:00Z", origin: "human" as const, verified: false };
 const at = (x: number, y: number, z: number): Transform => ({ translate: [x, y, z], rotate: [0, 0, 0, 1] });
@@ -61,12 +61,14 @@ describe("a first draft from the mates", () => {
   it("says only which mates there are: no tools, torques or distances", () => {
     expect(d[1]!.text).toBe("Mated to Box: under ⟷ rim (coincident).");
     expect(d.every((s) => s.distance === undefined && s.look === undefined)).toBe(true);
-    expect(d[3]!.text).toBe("No mate joins these to the parts before.");
+    expect(d[3]!.text).toBe("No mate joins it to the parts before.");
   });
   it("a proposed or suppressed mate is no reason for a step; no parts, no steps", () => {
     const only = draftSteps(view, [mates[0]!, { ...mates[1]!, state: "proposed" }]);
-    expect(only.map((s) => s.parts)).toEqual([["box"], ["lid", "s1", "s2", "w"]]);
+    expect(only.map((s) => s.parts)).toEqual([["box"], ["lid"], ["s1"], ["s2"], ["w"]]);
     expect(draftSteps({ ...view, instances: [] }, [])).toEqual([]);
+    // Nothing held still: the largest part first.
+    expect(draftGroups(view, mates.slice(1), (id) => ({ faces: 6, area: id === "box" ? 9 : 1, print: [] })).base).toEqual(["box"]);
   });
 });
 
@@ -158,10 +160,19 @@ describe("the camera: the whole assembly in view at every step", () => {
 });
 
 describe("the stored form and its words", () => {
-  const w = AssemblyWalkthrough.parse({ id: "walk-1", kind: "assembly-walkthrough", schemaVersion: 1, title: "Together", assembly: "boxed", proposed: { by: "claude", from: "mates" }, steps: [{ id: "s1", text: "", parts: ["lid"], was: { lid: { alias: "Lid", item: "lid" } }, later: 5 }], later: "kept" });
+  const w = AssemblyWalkthrough.parse({ id: "walk-1", kind: "assembly-walkthrough", schemaVersion: 2, order: "explain", title: "Together", assembly: "boxed", proposed: { by: "claude", from: "mates" }, steps: [{ id: "s1", text: "", parts: ["lid"], was: { lid: { alias: "Lid", item: "lid" } }, later: 5 }], later: "kept" });
   it("keeps fields a later version added", () => {
     expect(w).toMatchObject({ later: "kept", steps: [{ later: 5 }] });
-    expect(() => AssemblyWalkthrough.parse({ ...w, schemaVersion: 2 })).toThrow();
+    expect(() => AssemblyWalkthrough.parse({ ...w, schemaVersion: 3 })).toThrow();
+  });
+  it("one of version 1 is read: a draft from the mates builds up, any other is shown as it always was", () => {
+    const v1 = { ...w, schemaVersion: 1, order: undefined };
+    expect(readWalkthrough(v1).data).toMatchObject({ schemaVersion: 2, order: "explain", steps: [{ parts: ["lid"] }] });
+    expect(readWalkthrough({ ...v1, drafted: true }).data!.order).toBe("build");
+    // Changed or kept by somebody: theirs, and shown as it was.
+    expect(readWalkthrough({ ...v1, drafted: true, writers: [{ by: "Ben", kind: "human" }] }).data!.order).toBe("explain");
+    expect(readWalkthrough({ ...v1, drafted: true, writers: [], keptBy: { by: "Ben", at: "2026-12-25T00:00:00Z" } }).data!.order).toBe("explain");
+    expect(readWalkthrough({ ...w, schemaVersion: 3 }).success).toBe(false);
   });
   it("whose words they are stays beside who kept them", () => {
     const bot = { by: "test-model", kind: "agent" as const }, me = { by: "Ben", kind: "human" as const }, keptBy = { by: "Ben", at: "2026-12-25T00:00:00Z" };
@@ -171,9 +182,9 @@ describe("the stored form and its words", () => {
     expect(creditWords({ writers: [], drafted: true, keptBy })).toBe("Drafted from the mates, kept by Ben");
   });
   it("says it is proposed, what is blank and what changed", () => {
-    const t = walkthroughText({ walkthrough: w, issues: [[{ kind: "removed", part: "lid", text: "Lid isn't in the assembly any more." }]], unused: ["box"] });
+    const t = walkthroughText({ walkthrough: w, issues: [[{ kind: "removed", part: "lid", text: "Lid isn't in the assembly any more." }]], order: [[]], unused: ["box"] });
     expect(t).toMatch(/Proposed from the mates, not checked\. The order follows the mates; it may not be the order to build in\./);
-    expect(t).toMatch(/1\. \[s1\] \(no text\)\n {3}About Lid; together\.\n {3}CHANGED SINCE: Lid isn't/);
+    expect(t).toMatch(/1\. \[s1\] \(no text\)\n {3}About: Lid; together\.\n {3}CHANGED SINCE: Lid isn't/);
     expect(t).toMatch(/In no step: box\.$/);
   });
 });

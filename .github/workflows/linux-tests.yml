@@ -92,7 +92,7 @@ jobs:
           - { name: niulang browser 3, e2e: niulang/playwright.config.ts, shard: 3/3 }
           - { name: kicad oracle, unit: "tests/kicad-oracle", exclude: "pour.test.ts" }
           - { name: types, run: "pnpm -r --no-bail --workspace-concurrency=2 typecheck" }
-          - { name: core and small packages, unit: "packages/core packages/board packages/kicad-io packages/kb packages/kb-zhinu packages/cli packages/lab packages/render packages/step packages/ui packages/workbench tests/portability" }
+          - { name: core and small packages, unit: "packages/core packages/board packages/kicad-io packages/kb packages/kb-zhinu packages/cli packages/lab packages/render packages/step packages/ui packages/view3d packages/workbench tests/portability" }
           - { name: niulang, unit: "packages/niulang-core packages/niulang-engine apps/niulang" }
           - { name: web and hosts, unit: "apps/zhinu/web apps/qixi apps/setup packages/kb-host packages/mcp packages/agent" }
           - { name: server 1, unit: "packages/server", shard: 1/3 }

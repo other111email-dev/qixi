@@ -27,7 +27,7 @@ import type { NiulangAction } from "@zhinu/core";
 import { useFeatureCall } from "./features-panel.tsx";
 import { focusFirst } from "./focus-first.ts";
 import { useNiulang } from "./state.tsx";
-import type { Hit } from "./viewer.ts";
+import type { Hit } from "@qixi/view3d/viewer";
 
 type S = ReturnType<typeof useNiulang>;
 type V3 = [number, number, number];

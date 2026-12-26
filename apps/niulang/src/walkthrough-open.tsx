@@ -9,7 +9,7 @@ import { topOf, type WalkthroughAnswer } from "@niulang/core";
 import { leaveExploded } from "./forms.tsx";
 import { cancelMotion } from "./motion-open.tsx";
 import { useNiulang } from "./state.tsx";
-import type { Hit } from "./viewer.ts";
+import type { Hit } from "@qixi/view3d/viewer";
 
 type S = ReturnType<typeof useNiulang>;
 export interface WalkOpen {
@@ -21,12 +21,15 @@ export interface WalkOpen {
   step: number;
   editing: boolean;
   answer?: WalkthroughAnswer;
+  /** The parts shown away from their places now (instance ids): what joins them is not there either. */
+  out?: string[];
 }
 
 let st: { open?: WalkOpen } = {};
 const subs = new Set<() => void>();
 const put = (open: WalkOpen | undefined) => { st = open ? { open } : {}; for (const f of subs) f(); };
 export const patchWalk = (p: Partial<WalkOpen>) => { if (st.open) put({ ...st.open, ...p }); };
+export const walkOut = (out: string[]) => { if (st.open && (st.open.out ?? []).join("|") !== out.join("|")) put({ ...st.open, out }); };
 export const useWalk = () => useSyncExternalStore((f) => (subs.add(f), () => void subs.delete(f)), () => st).open;
 export const walkNow = () => st.open;
 

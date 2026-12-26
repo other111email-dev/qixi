@@ -64,20 +64,26 @@ test("Zhinü's layout window shows the breadboard, probes both ways with the sch
   const scripts: string[] = [];
   page.on("request", (r) => { if (/Breadboard3D|wired\/scene/.test(r.url())) scripts.push(r.url()); });
 
-  // ---------- The click in the Workspace ----------
+  // ---------- Opened in the layout window ----------
+  const openLayout = async () => { await page.reload(); await expect(page.locator(".schematic canvas.viewer").first()).toHaveAttribute("data-view", /scale/, { timeout: 60_000 }); await page.locator('button.icon[aria-label="Layout"]').click(); const search = page.getByRole("combobox", { name: "Open a cell's layout in this window" }); await expect(search).toBeFocused(); await search.pressSequentially("Knob arm"); await expect(page.locator(`[role="listbox"] [data-value="${designId}"]`).first()).toBeVisible(); await page.keyboard.press("Enter"); };
   await page.goto(`${URL_}/?design=${encodeURIComponent(designId)}`);
   await expect(page.locator(".conn-live")).toBeVisible({ timeout: 60_000 });
   await expect(page.locator(".schematic canvas.viewer").first()).toHaveAttribute("data-view", /scale/, { timeout: 30_000 });
   await page.getByRole("tab", { name: "Workspace" }).click();
-  const row = page.getByRole("tree", { name: "Workspace" }).getByRole("treeitem", { name: /^Breadboard(,|$)/ }).first();
-  await expect(row).toBeVisible({ timeout: 30_000 });
+  const row = page.getByRole("tree", { name: "Workspace" }).getByRole("treeitem", { name: /^Assembly(,|$)/ });
+  // One Assembly (Q0072), opened here for cross-probing.
+  await expect(row).toHaveCount(1, { timeout: 30_000 });
+  await expect(row).not.toContainText("in Niulang");
+  const named = (name: RegExp) => page.getByRole("tree", { name: "Workspace" }).getByRole("treeitem", { name });
+  await expect(named(/^Breadboard(,|$)/)).toHaveCount(0);
   expect(scripts).toEqual([]); // loaded on first use
   await row.click();
   const board = page.getByTestId("layout-breadboard"), says = page.getByTestId("breadboard-run");
   await expect(says).toContainText(`${v.wiring.parts.length} parts`, { timeout: 60_000 });
   expect(scripts.length).toBeGreaterThan(0);
   await expect(says).toContainText("No run");
-  await expect(page.getByRole("button", { name: "Arrange in Niulang" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Open in Niulang" })).toBeVisible();
+  await expect(page.getByTestId("assembly-rest")).toBeVisible();
   await expect(page.locator(".breadboard-says")).not.toContainText("Making the real", { timeout: 60_000 });
 
   // Its size and its view as it opened, printed below beside those after F.
@@ -176,17 +182,16 @@ test("Zhinü's layout window shows the breadboard, probes both ways with the sch
   await differs.getByRole("button", { name: "Show the new one" }).click();
   await expect(differs).toHaveCount(0);
   await expect.poll(async () => { const now = await spot("screenOf", "M1"); return Math.hypot(now.x - servoAt.x, now.y - servoAt.y); }).toBeGreaterThan(5);
-  const [niulang] = await Promise.all([page.waitForEvent("popup"), page.getByRole("button", { name: "Arrange in Niulang" }).click()]);
-  await niulang.waitForURL(/\/niulang\/\?item=knob-arm&view=breadboard$/, { waitUntil: "commit" });
+  const [niulang] = await Promise.all([page.waitForEvent("popup"), page.getByRole("button", { name: "Open in Niulang" }).click()]);
+  await niulang.waitForURL(/\/niulang\/\?item=knob-arm$/, { waitUntil: "commit" });
   await niulang.close(); // the page itself is b47-a-breadboard.spec.ts's; both at once need more than 4 GB
 
   // ---------- The choice ----------
-  const openLayout = async () => { await page.reload(); await expect(page.locator(".schematic canvas.viewer").first()).toHaveAttribute("data-view", /scale/, { timeout: 60_000 }); await page.locator('button.icon[aria-label="Layout"]').click(); const search = page.getByRole("combobox", { name: "Open a cell's layout in this window" }); await expect(search).toBeFocused(); await search.pressSequentially("Knob arm"); await expect(page.locator(`[role="listbox"] [data-value="${designId}"]`).first()).toBeVisible(); await page.keyboard.press("Enter"); };
-  const choice = page.getByRole("group", { name: "PCB or breadboard" });
+  const choice = page.getByRole("group", { name: "PCB or assembly" });
   await choice.getByRole("button", { name: "PCB" }).click();
   await expect(board).toHaveCount(0);
   await expect(page.locator(".board-panel")).toHaveAttribute("data-mode", "2d");
-  await choice.getByRole("button", { name: "Breadboard" }).click();
+  await choice.getByRole("button", { name: "Assembly" }).click();
   await expect(says).toBeVisible();
   // No PCB: opened anew the window shows the breadboard by itself; with one, the PCB, a click away from the breadboard.
   await openLayout();
@@ -194,7 +199,7 @@ test("Zhinü's layout window shows the breadboard, probes both ways with the sch
   await c.call("layout.start", { from: "schematic" });
   await openLayout();
   await expect(page.locator(".board-panel")).toHaveAttribute("data-mode", "2d", { timeout: 60_000 });
-  await choice.getByRole("button", { name: "Breadboard" }).click();
+  await choice.getByRole("button", { name: "Assembly" }).click();
   await expect(says).toBeVisible();
 
   // Its rows in the Workspace turn the window that is there, though it isn't the page's own.
@@ -215,7 +220,7 @@ test("Zhinü's layout window shows the breadboard, probes both ways with the sch
   for (let i = 0; i < 5 && (await addons()).includes("niulang"); i++) for (const id of its) if ((await addons()).includes(id)) await c.call("features.set", { id, on: false }).catch(() => undefined);
   expect(await addons()).not.toContain("niulang");
   await openLayout(); // a window of its own, not the page's
-  await choice.getByRole("button", { name: "Breadboard" }).click({ timeout: 60_000 });
+  await choice.getByRole("button", { name: "Assembly" }).click({ timeout: 60_000 });
   await expect(page.getByTestId("breadboard-plain")).toContainText("Niulang's add-on, which is off", { timeout: 60_000 });
   await expect(says).toContainText(`${v.wiring.parts.length} parts`);
   await shots(page, "layout-plain");

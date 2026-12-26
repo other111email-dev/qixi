@@ -4,7 +4,7 @@
  */
 import type { MakeReport } from "@niulang/core";
 import type { NiulangState } from "./state.tsx";
-import type { Highlight } from "./viewer.ts";
+import type { Highlight } from "@qixi/view3d/viewer";
 
 export const rows = (r: MakeReport) => r.bodies.flatMap((b) => b.findings.map((f) => ({ ...f, body: b.body })));
 

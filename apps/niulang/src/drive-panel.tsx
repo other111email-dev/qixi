@@ -20,7 +20,7 @@ import { showCombo } from "@zhinu/core";
 import { useKeymap } from "./keys.tsx";
 import type { Model } from "./state.tsx";
 import { useNiulang } from "./state.tsx";
-import type { Viewer } from "./viewer.ts";
+import type { Viewer } from "@qixi/view3d/viewer";
 import { type SweepFound, sweepFound } from "./drive-words.ts";
 
 /** One thing that can be driven, as the picker lists it. */

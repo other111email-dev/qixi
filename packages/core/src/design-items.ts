@@ -93,7 +93,7 @@ export type ItemOpen =
   | { kind: "whiteboard"; id?: string }
   /** Make a new whiteboard in this cell and open it (c1, D0453). */
   | { kind: "newWhiteboard" }
-  /** Add a view… › Breadboard (Niulang 0257): laid out from the schematic and kept, then shown in the layout window. */
+  /** Add a view… › Assembly (Niulang 0257): laid out from the schematic and kept, then shown in the layout window. */
   | { kind: "newBreadboard" }
   /** The cell's breadboard, in the layout window (batch 47 item 2). */
   | { kind: "breadboard" }

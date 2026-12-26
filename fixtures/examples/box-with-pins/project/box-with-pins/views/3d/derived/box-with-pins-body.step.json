@@ -7,7 +7,7 @@
   },
   "title": "Box with two pins (Box)",
   "units": "mm",
-  "stepHash": "873cac3dea864fb7",
+  "stepHash": "563e6c826f9de049",
   "about": [
     {
       "subject": "feature:box-with-pins-pad-1"
@@ -19,7 +19,7 @@
     "model": "claude-opus-5-6",
     "provider": "anthropic (cloud)",
     "on_behalf_of": "Ben",
-    "date": "2026-12-25T10:32:58.420Z",
+    "date": "2026-12-26T05:12:58.731Z",
     "verification": {
       "level": "unverified"
     }

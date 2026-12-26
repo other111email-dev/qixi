@@ -201,6 +201,9 @@ importers:
       '@qixi/ui':
         specifier: workspace:*
         version: link:../../packages/ui
+      '@qixi/view3d':
+        specifier: workspace:*
+        version: link:../../packages/view3d
       '@qixi/workbench':
         specifier: workspace:*
         version: link:../../packages/workbench
@@ -334,15 +337,18 @@ importers:
       '@lezer/highlight':
         specifier: ^1.2.5
         version: 1.2.5
-      '@niulang/app':
+      '@niulang/core':
         specifier: workspace:*
-        version: link:../../niulang
+        version: link:../../../packages/niulang-core
       '@qixi/step':
         specifier: workspace:*
         version: link:../../../packages/step
       '@qixi/ui':
         specifier: workspace:*
         version: link:../../../packages/ui
+      '@qixi/view3d':
+        specifier: workspace:*
+        version: link:../../../packages/view3d
       '@qixi/workbench':
         specifier: workspace:*
         version: link:../../../packages/workbench
@@ -795,6 +801,40 @@ importers:
       react:
         specifier: ^19.3.1
         version: 19.3.1
+      vitest:
+        specifier: ^5.0.5
+        version: 5.0.5(@opentelemetry/api@1.10.0)(@types/node@24.19.2)(vite@8.3.8(@types/node@24.19.2)(jiti@2.7.0)(terser@5.51.2)(yaml@2.9.1))
+
+  packages/view3d:
+    dependencies:
+      '@niulang/core':
+        specifier: workspace:*
+        version: link:../niulang-core
+      '@qixi/step':
+        specifier: workspace:*
+        version: link:../step
+      '@qixi/workbench':
+        specifier: workspace:*
+        version: link:../workbench
+      '@zhinu/core':
+        specifier: workspace:*
+        version: link:../core
+      three:
+        specifier: 0.186.1
+        version: 0.186.1
+    devDependencies:
+      '@types/node':
+        specifier: ^24.19.2
+        version: 24.19.2
+      '@types/three':
+        specifier: 0.186.0
+        version: 0.186.0
+      '@zhinu/server':
+        specifier: workspace:*
+        version: link:../server
+      occt-import-js:
+        specifier: 0.0.23
+        version: 0.0.23
       vitest:
         specifier: ^5.0.5
         version: 5.0.5(@opentelemetry/api@1.10.0)(@types/node@24.19.2)(vite@8.3.8(@types/node@24.19.2)(jiti@2.7.0)(terser@5.51.2)(yaml@2.9.1))

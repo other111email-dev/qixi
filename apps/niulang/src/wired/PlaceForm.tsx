@@ -2,7 +2,7 @@
 import { useState } from "react";
 import type { BreadboardPlace, WiringView } from "@zhinu/core";
 
-export function PlaceForm({ view, start, instances, save, remove, done }: { view: WiringView; start: BreadboardPlace; instances: { id: string; name: string }[]; save(p: { at: [number, number, number]; turn: number; parts: Record<string, string> }): void; /** It stands there already: take it out again. */ remove?: () => void; done(): void }) {
+export function PlaceForm({ view, start, instances, save, reset, alone, done }: { view: WiringView; start: BreadboardPlace; instances: { id: string; name: string }[]; save(p: { at: [number, number, number]; turn: number; parts: Record<string, string> }): void; /** Its place was typed: back beside the assembly, where it stands by itself. */ reset?: () => void; /** The breadboard without the assembly's other parts. */ alone(): void; done(): void }) {
   const [text, setText] = useState([start.at[0], start.at[1], start.at[2], start.turn].map((v) => String(+v.toFixed(1))));
   const [parts, setParts] = useState<Record<string, string>>(() => Object.fromEntries(Object.entries(start.parts).map(([r, p]) => [r, p.instance])));
   const servos = view.parts.filter((p) => p.kind === "servo"), nums = text.map((t) => (t.trim() ? Number(t) : NaN)), bad = nums.some((n) => !Number.isFinite(n));
@@ -23,7 +23,8 @@ export function PlaceForm({ view, start, instances, save, remove, done }: { view
         </label>
       ))}
       <button type="button" className="primary" disabled={bad} title={bad ? "Type numbers" : undefined} onClick={put}>Save</button>
-      {remove && <button type="button" className="mini" onClick={remove}>Take it out</button>}
+      {reset && <button type="button" className="mini" onClick={reset} title="Forget what was typed here: it stands beside the assembly by itself">Back beside it</button>}
+      <button type="button" className="mini" onClick={alone} title="The breadboard without the assembly's other parts, with its lists of parts and wires">Show it alone</button>
       <button type="button" className="mini" onClick={done}>Cancel</button>
     </div>
   );

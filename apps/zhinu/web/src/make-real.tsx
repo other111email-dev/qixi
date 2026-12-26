@@ -53,7 +53,7 @@ export function useReal(client: SessionClient | undefined, cell: string | undefi
   }, [on, got, cell, ask, project?.sheets]);
 }
 
-const OPEN: Record<RealStep["open"], string> = { breadboard: "Open the breadboard", part: "Show the part", startBoard: "Start the board", board: "Open the board", check: "Open the checks", export: "Export…", niulang: "Open in Niulang" };
+const OPEN: Record<RealStep["open"], string> = { breadboard: "Open the assembly", part: "Show the part", startBoard: "Start the board", board: "Open the board", check: "Open the checks", export: "Export…", niulang: "Open in Niulang" };
 const MARK = { done: "✓", next: "→", later: "·" } as const, WORD = { done: "done", next: "next", later: "not done" } as const;
 
 /** Under the step's words: how it stands, its window, and the whole way. */

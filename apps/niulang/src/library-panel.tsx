@@ -17,7 +17,7 @@ import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { nearestSnap, type SnapPoint } from "@niulang/core";
 import { decodeStepMesh, meshMagic, readStep } from "@qixi/step";
 import { useNiulang } from "./state.tsx";
-import { ViewCube, viewDir } from "./view-cube.ts";
+import { ViewCube, viewDir } from "@qixi/view3d/view-cube";
 
 /** A profile's corner points (a hexagon's, a rectangle's), on its `at`; where an outline's pieces meet (teeth); none for a circle. */
 function cornersOf(p: Profile): [number, number][] {

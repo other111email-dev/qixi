@@ -33,7 +33,7 @@ import { cancelExactForm, exactCommand, ExactForm, useExactForm } from "./exact-
 import { cancelToleranceForm, toleranceCommand, ToleranceForm, useToleranceForm } from "./tolerance-form.tsx";
 import { useValue } from "./view-stores.ts";
 import { reviewLabel, useLens } from "./review-lens.tsx";
-import type { DimSpec, EdgeMark, Hit } from "./viewer.ts";
+import type { DimSpec, EdgeMark, Hit } from "@qixi/view3d/viewer";
 import { runMakeCheck } from "./make-open.ts";
 
 /** Its code loads when it first opens; it then stays, as what is typed in it does. */

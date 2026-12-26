@@ -4,7 +4,7 @@
  * calls are answered here; the server's side is library-add.test.ts), and Make it real.
  */
 import { expect, type Page, test } from "@playwright/test";
-import { type Actor, connectSession } from "@zhinu/core";
+import { type Actor, connectSession, type SessionClient } from "@zhinu/core";
 import { TOOLS, type ToolContext } from "../../packages/agent/src/tools.ts";
 
 const RPC = `ws://localhost:${process.env["ZHINU_E2E_PORT"] ?? 5190}/rpc`;
@@ -13,6 +13,8 @@ const CELL = "my/blink", P = "blink", INO = "blink.ino";
 
 /** Pictures to look at: ZHINU_SHOTS=<folder>. */
 const shot = async (page: Page, name: string) => void (process.env["ZHINU_SHOTS"] && (await page.screenshot({ path: `${process.env["ZHINU_SHOTS"]}/${name}.png` })));
+const botOf: Actor = { kind: "agent", id: "b48-agent", model: "test-model", provider: "none", onBehalfOf: "Ben" };
+const runTool = (agent: SessionClient, name: string, args: Record<string, unknown>) => TOOLS.find((t) => t.name === name)!.run(args as never, { call: agent.call.bind(agent), project: async () => (await agent.call("state.get", {}))?.project } as unknown as ToolContext);
 const card = (page: Page) => page.getByRole("dialog", { name: "Walkthrough" });
 
 test("Blink: its steps come up, and go on as the program runs", async ({ page }) => {
@@ -34,8 +36,8 @@ test("Blink: its steps come up, and go on as the program runs", async ({ page })
   await code.getByRole("button", { name: /^Run/ }).click();
   // Said where the person is, in the Code window's tab too; then the step after it is there.
   await expect(page.getByText("Run it: done. Next, See it blink")).toBeVisible({ timeout: 30_000 });
-  await expect(page.getByTestId("guide-line")).toContainText("Waiting for the breadboard to be open");
-  await card(page).getByRole("button", { name: "Open the breadboard" }).click();
+  await expect(page.getByTestId("guide-line")).toContainText("Waiting for the assembly to be open");
+  await card(page).getByRole("button", { name: "Open the assembly" }).click();
   await expect(page.getByText("See it blink: done. Next, Make it faster")).toBeVisible({ timeout: 30_000 });
   await shot(page, "guide-code");
   await c.call("cell.open", { id: CELL });
@@ -100,17 +102,19 @@ test("Make it real says what is done and what is next, and follows the cell", as
   await page.goto(`/?design=${CELL}`);
   await expect(page.locator(".conn-live")).toBeVisible();
   await expect(page.locator(`.app[data-design="${CELL}"]`)).toBeVisible({ timeout: 15_000 });
-  const sheet = page.locator("main.canvas-wrap, main").first(), box = (await sheet.boundingBox())!;
-  await page.mouse.click(box.x + box.width - 60, box.y + 60, { button: "right" });
-  await page.getByText("Make it real", { exact: true }).click();
+  // From the chat only (Ben: "unneeded, since user can just ask in chat"): the card, as the agent's make_it_real shows it.
+  const agent = await connectSession(RPC, botOf, WebSocket as never);
+  await agent.call("cell.open", { id: CELL });
+  await runTool(agent, "make_it_real", { show: true });
   await expect(card(page)).toContainText("Step 1 of 7");
   await expect(page.getByTestId("real-line")).toContainText("Not laid out yet");
-  await card(page).getByRole("button", { name: "Open the breadboard" }).click();
+  await card(page).getByRole("button", { name: "Open the assembly" }).click();
   // The breadboard is kept now: the step is done without asking again, and the next one is marked.
   await expect(card(page).locator('[data-state="done"]', { hasText: "Breadboard" })).toBeVisible({ timeout: 15_000 });
   await card(page).getByRole("button", { name: "Footprints: next" }).click();
   await expect(page.getByTestId("real-line")).toContainText("No footprint: A1, D1, R1");
   await shot(page, "real");
+  agent.close();
   c.close();
 });
 
@@ -124,10 +128,9 @@ test("asked in the chat: an agent starts the first project, and asks on a card b
   await page.goto("/?design=fixture/knob_dimmer");
   await expect(page.locator('.app[data-design="fixture/knob_dimmer"]')).toBeVisible({ timeout: 15_000 });
   await expect.poll(() => id).toBeTruthy();
-  const agent = await connectSession(RPC, { kind: "agent", id: "b48-agent", model: "test-model", provider: "none", onBehalfOf: "Ben" }, WebSocket as never, 5000, undefined, { follow: id! });
-  const run = (name: string, args: Record<string, unknown>) => TOOLS.find((t) => t.name === name)!.run(args as never, { call: agent.call.bind(agent) } as unknown as ToolContext);
+  const agent = await connectSession(RPC, botOf, WebSocket as never, 5000, undefined, { follow: id! });
 
-  expect(await run("first_project", { example: "blink" })).toContain("First project: Blink");
+  expect(await runTool(agent, "first_project", { example: "blink" })).toContain("First project: Blink");
   await expect(page.locator(`.app[data-design="${CELL}"]`)).toBeVisible({ timeout: 15_000 });
   await expect(card(page)).toContainText("First project: Blink");
 

@@ -9,7 +9,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import type { AcrossAnswer, AssemblyView, BodyTreeView, ClashReport, Corner, ExplodedView, FitReport, Interface, ItemView, MakeReport, Methods, Transform, Vec3 } from "@niulang/core";
 import type { NiulangCall } from "@niulang/kb/tools";
 import type { Actor } from "@zhinu/core";
-import { applyDir, applyPoint, boardToItem } from "./frames.ts";
+import { shownOf } from "@qixi/view3d/open-view";
 import { firstDrawn, niulangCall, type NiulangClient } from "./session.ts";
 import { useMateState } from "./mate-state.ts";
 import { useDrawState } from "./draw-model.tsx";
@@ -18,8 +18,8 @@ import { relatedItems } from "./item-sections.ts";
 import { listMayChange } from "./list-changes.ts";
 import { onBreadboard } from "./workspace-rows.ts";
 import { SHEET_FEATURES } from "./icons.tsx";
-import type { BodySpec, Hit, HoleSpec, PlateSpec, Viewer } from "./viewer.ts";
-import { noteMeshes } from "./meshes-known.ts";
+import type { Hit, Viewer } from "@qixi/view3d/viewer";
+import { noteMeshes } from "@qixi/view3d/meshes-known";
 
 export type ItemRow = Methods["items.list"]["result"][number];
 export interface Inst { id: string; alias: string; transform: Transform; view: ItemView; /** One of the assembly cell's own bodies; supplied with the cell (Niulang 0229). */ body?: string; supplied?: boolean; /** The sub-assembly's instance it sits in (Niulang 0243). */ in?: string }
@@ -284,13 +284,7 @@ export function useCellState(app: AppState, slot: CellSlot) {
     reload(m.id, { quiet }).catch(() => undefined);
   }), [client, reload]);
 
-  const bodies = useMemo<BodySpec[]>(() => (model?.instances ?? []).flatMap((inst) => inst.view.bodies.map((b) => ({ key: `${inst.id}/${b.body.id}`, instance: inst.id, transform: inst.transform, view: b, kind: inst.view.item.cellKind === "board" ? "board" as const : "mechanical" as const }))), [model]);
-  const holes = useMemo<HoleSpec[]>(() => (model?.instances ?? []).flatMap((inst) => (inst.view.board?.holes ?? []).map((h) => ({
-    key: `${inst.id}/${h.ref}`, ref: h.ref, ...(h.part ? { part: h.part } : {}), diameter: h.diameter,
-    at: applyPoint(inst.transform, boardToItem(h.at, inst.view.board!.thickness)), dir: applyDir(inst.transform, [0, 0, 1]),
-  }))), [model]);
-  // Boards with no STEP body get a plate from their outline, so an arrow can land on them (Niulang D0041).
-  const plates = useMemo<PlateSpec[]>(() => (model?.instances ?? []).filter((i) => i.view.board && !i.view.bodies.length).map((i) => ({ key: `${i.id}/plate`, instance: i.id, transform: i.transform, outline: i.view.board!.outline, thickness: i.view.board!.thickness })), [model]);
+  const { bodies, holes, plates } = useMemo(() => shownOf(model?.instances ?? []), [model]);
   // A kept mate moves parts: the old fit report (and its markers) no longer says where things are.
   const mate = useMateState(call as NiulangCall, model?.kind === "assembly" ? model.id : undefined, run, async (id) => { setFit(undefined); setFinding(undefined); await reload(id); }, fail);
   // Draw to model on a part (Niulang D0043–D0046): the reading of this camera's ink.

@@ -1,13 +1,13 @@
 /**
  * An assembly's walkthroughs (batch 46 item 12, Niulang 0260): `walkthrough.get`, `.set` and `.play`. Each is a knowledge
- * node of the assembly's cell (kind `assembly-walkthrough`, v1, `knowledge/answers.jsonl`), written with the caller's
+ * node of the assembly's cell (kind `assembly-walkthrough`, v2; v1 is read too, `knowledge/answers.jsonl`), written with the caller's
  * provenance. What an agent writes, and a draft from the mates, is proposed until a person keeps it; whose words they are
  * is kept beside that (`madeBy`, `writers`, `keptBy`). Nothing here changes the assembly.
  */
 import { statSync } from "node:fs";
 import { join } from "node:path";
 import {
-  type AssemblyView, AssemblyWalkthrough, draftSteps, type Mate, type MateDraftWithId, type Methods, type PartMark, shapeMark, stepIssues, type Vec3, WALKTHROUGH_KIND, WALKTHROUGH_SCHEMA_VERSION, WalkStep, type WalkStepDraft,
+  type AssemblyView, AssemblyWalkthrough, draftGroups, draftSteps, joined, orderIssues, putIn, readWalkthrough, groundedIn, looseBefore, sidesToTry, standsFirst, wayKey, type Mate, type MateDraftWithId, type Methods, type PartMark, shapeMark, stepIssues, type Vec3, WALKTHROUGH_KIND, WALKTHROUGH_SCHEMA_VERSION, WalkStep, type WalkStepDraft,
   type WalkthroughAnswer, walkthroughText, type WalkthroughView, applyPoint, compose, inverse, topOf, type Who,
 } from "@niulang/core";
 import { clampStep, findWalkthroughs } from "@zhinu/core";
@@ -15,6 +15,7 @@ import { knowledgeWritePath, type Writer } from "@zhinu/kb";
 import { recordWrite } from "@zhinu/kb-host";
 import { readExploded } from "./explode.ts";
 import { readKnowledgeKinds, writeKnowledgeKinds } from "./knowledge-file.ts";
+import type { ClashTools, WayCheck } from "./clash.ts";
 import { readStep } from "./step.ts";
 
 export interface WalkthroughContext {
@@ -22,6 +23,8 @@ export interface WalkthroughContext {
   assemblyView(s: string): Promise<AssemblyView & { _dir: string }>;
   nested(view: AssemblyView): Promise<{ view: AssemblyView; problems?: string[] }>;
   mates(item: string): Promise<Mate[]>;
+  /** The clash check's look at whether a part can go straight in (clash.ts). */
+  ways: ClashTools["ways"];
   write(path: string, node: Record<string, unknown>, by: string): Promise<unknown>;
   writer(by: string): Writer;
   touch(rel: string, created?: boolean): void;
@@ -89,7 +92,7 @@ export function walkthroughHandlers(ctx: WalkthroughContext): H {
   function stored(dir: string): { mine: AssemblyWalkthrough[]; newer: { id: string; title: string }[]; broken: { id: string; title: string }[] } {
     const mine: AssemblyWalkthrough[] = [], newer: { id: string; title: string }[] = [], broken: { id: string; title: string }[] = [];
     for (const n of Object.values(readKnowledgeKinds(ctx.root, fileIn(dir), [WALKTHROUGH_KIND]))) {
-      const r = AssemblyWalkthrough.safeParse(n);
+      const r = readWalkthrough(n);
       if (r.success) mine.push(r.data);
       else (Number(n.schemaVersion) > WALKTHROUGH_SCHEMA_VERSION ? newer : broken).push({ id: String(n.id), title: String(n.title ?? n.id) });
     }
@@ -130,18 +133,113 @@ export function walkthroughHandlers(ctx: WalkthroughContext): H {
     return out;
   }
 
+  type Joins = ReturnType<typeof joined>;
+  /** The assembly with what its mates name in it (a part inside a sub-assembly too), and which of its parts they join. */
+  async function mated(v: View): Promise<{ view: AssemblyView; mates: MateDraftWithId[]; joins: Joins }> {
+    const mates = await ctx.mates(v.item.id) as unknown as MateDraftWithId[], here = new Set(v.instances.map((i) => i.id));
+    const view = mates.some((m) => !here.has(m.a.instance) || (m.b && !here.has(m.b.instance))) ? (await ctx.nested(v)).view : v;
+    return { view, mates, joins: joined(view, mates) };
+  }
+
+  /** How long the way in is looked at when one is written; past it the rest is said not to be checked. */
+  const WAY_MS = 20_000;
+
+  /**
+   * A build's steps each get what the clash check says of their way in. One looked at before keeps its answer, also "not
+   * checked", while its parts, their places and shapes, the order and the side are the same: changing words checks nothing.
+   */
+  async function checkWays(v: View, steps: WalkStep[], m: Awaited<ReturnType<typeof mated>>, until: number): Promise<void> {
+    const stands = standsFirst(steps), now = await marks(v, new Set(v.instances.map((i) => i.id)));
+    const looseAt = looseBefore(steps, v.instances, m.joins, stands, { grounded: groundedIn(m.view, m.mates) });
+    const todo = steps.flatMap((s, k) => {
+      const loose = looseAt[k]!, { parts, still } = putIn(steps, k, stands), key = wayKey(s, still, v.instances, (id) => now[id]?.shape, loose);
+      if (!parts.length || !still.length) { delete s.way; return []; }
+      return s.way?.key === key ? [] : [{ s, parts, still, loose, key }];
+    });
+    if (!todo.length) return;
+    const LATE = "looking at all of them takes too long";
+    try {
+      await ctx.ways(v.item.id, async (check, skipped) => {
+        for (const { s, parts, still, loose, key } of todo) {
+          const bare = parts.filter((x) => skipped.includes(x));
+          if (bare.length) { s.way = { key, unchecked: `${bare.map((x) => v.instances.find((i) => i.id === x)?.alias ?? x).join(", ")} has no solid to check` }; continue; }
+          s.way = await wayOf(check, s, parts, still, loose, key, stands, m, until) ?? { key, unchecked: LATE };
+        }
+      });
+    } catch (e) {
+      for (const { s, key } of todo) if (s.way?.key !== key) s.way = { key, unchecked: (e as Error).message };
+    }
+  }
+
+  /** What is said of one step's way in; undefined: not known in time. */
+  async function wayOf(check: WayCheck, s: WalkStep, parts: string[], still: string[], loose: string[], key: string, stands: string[], m: Awaited<ReturnType<typeof mated>>, until: number): Promise<WalkStep["way"]> {
+    const sides = sidesToTry(m.view, parts, m.joins, still), by = s.direction ? await check(parts, still, s.direction, until) : undefined;
+    if (s.direction && !by) return undefined;
+    if (by && !by.length) return { key };
+    let blocked = by, free: Vec3 | undefined;
+    for (const d of sides) {
+      const b = await check(parts, still, d, until);
+      if (!b) return undefined;
+      if (!b.length) { free = d; break; }
+      if (!s.direction && (!blocked || b.length < blocked.length)) blocked = b;
+    }
+    if (!s.direction && free) return { key, found: free };
+    if (!blocked) return undefined;
+    // Would it go in had they not been there yet? Not the first part, nor one it is mated to.
+    const later = blocked.every((x) => !stands.includes(x) && !m.joins.some((j) => (parts.includes(j.a) && j.b === x) || (parts.includes(j.b) && j.a === x)));
+    let before = false;
+    if (!free && later) for (const d of s.direction ? [s.direction] : sides) if ((await check(parts, still.filter((x) => !blocked.includes(x)), d, until))?.length === 0) { before = true; break; }
+    // Nor could the mates tell: is it only shut by parts that went in before anything held them (pins before their lid)?
+    if (!free && !before && loose.length) {
+      const own = s.direction, bare = still.filter((x) => !loose.includes(x));
+      for (const d of [...(own ? [own] : []), ...sides]) {
+        if ((await check(parts, bare, d, until))?.length !== 0) continue;
+        const shut = await check(parts, still, d, until);
+        if (shut?.length) return { key, blocked: shut, before: true, ...(d === own ? {} : { side: d }) };
+      }
+    }
+    return { key, blocked, ...(free ? { free } : {}), ...(before ? { before } : {}) };
+  }
+
+  /**
+   * A draft's groups in an order they can go in: taken off the finished assembly one after another, the last first, each
+   * only when it comes straight off and leaves nothing hanging; built in the reverse of that.
+   */
+  async function buildable(m: Awaited<ReturnType<typeof mated>>, d: ReturnType<typeof draftGroups>, check: WayCheck, until: number): Promise<string[][]> {
+    const left = [...d.groups], out: string[][] = [];
+    const reached = (ids: string[]) => {
+      const seen = new Set(d.base);
+      for (let more = true; more;) { more = false; for (const j of m.joins) for (const [a, b] of [[j.a, j.b], [j.b, j.a]] as const) if (seen.has(a) && !seen.has(b) && ids.includes(b)) { seen.add(b); more = true; } }
+      return seen;
+    };
+    const all = reached(d.groups.flat()), holds = (ids: string[]) => { const seen = reached(ids); return ids.every((x) => seen.has(x) || !all.has(x)); };
+    const free = async (g: string[], still: string[]) => { for (const s of sidesToTry(m.view, g, m.joins, still)) if ((await check(g, still, s, until))?.length === 0) return true; return false; };
+    while (left.length) {
+      let take = left.length - 1;
+      for (let i = left.length - 1; i >= 0 && Date.now() < until; i--) {
+        const still = [...d.base, ...left.filter((_g, k) => k !== i).flat()];
+        if (holds(still) && await free(left[i]!, still)) { take = i; break; }
+      }
+      out.unshift(...left.splice(take, 1));
+    }
+    return out;
+  }
+
   async function answer(v: View): Promise<WalkthroughAnswer> {
     const { mine, newer, broken } = stored(v._dir);
     const about = new Set(mine.flatMap((w) => w.steps.flatMap((s) => Object.keys(s.was).filter((id) => s.was[id]!.shape || s.was[id]!.inside))));
+    // What a way was found shut for: said only while every shape is still that one.
+    if (mine.some((w) => w.order === "build" && w.steps.some((s) => s.way?.blocked))) for (const i of v.instances) about.add(i.id);
     const now = await marks(v, about);
     const mates = await ctx.mates(v.item.id), exploded = readExploded(ctx.root, v._dir);
+    const built = mine.some((w) => w.order === "build") ? await mated(v) : undefined;
     const alias = (id: string) => v.instances.find((i) => i.id === id)?.alias ?? id;
     const walkthroughs = mine.map((w): WalkthroughView => {
       const used = new Set(w.steps.flatMap((s) => [...s.parts, ...(s.placed ?? [])]));
-      return { walkthrough: w, issues: w.steps.map((s) => stepIssues(s, now, { mates, exploded })), unused: v.instances.filter((i) => !used.has(i.id)).map((i) => i.id) };
+      return { walkthrough: w, issues: w.steps.map((s) => stepIssues(s, now, { mates, exploded })), order: w.order === "build" ? orderIssues(w.steps, v.instances, built!.joins, standsFirst(w.steps), { grounded: groundedIn(built!.view, built!.mates), shape: (id) => now[id]?.shape }) : w.steps.map(() => []), unused: v.instances.filter((i) => !used.has(i.id)).map((i) => i.id) };
     });
     const text = [
-      ...(walkthroughs.length ? walkthroughs.map((w) => walkthroughText(w, alias)) : [`${v.item.title} has no walkthrough yet.`]),
+      ...(walkthroughs.length ? walkthroughs.map((w) => walkthroughText(w, alias)) : [`${v.item.title} has no walkthrough yet. Its parts: ${v.instances.map((i) => i.alias).join(", ") || "none"}.`]),
       ...newer.map((n) => `"${n.title}" (${n.id}) was made by a newer Qixi: update to see it. It is left as it is.`),
       ...broken.map((n) => `"${n.title}" (${n.id}) can't be read: its line in ${fileIn(v._dir)} is damaged. A person can remove it.`),
     ].join("\n\n");
@@ -155,15 +253,15 @@ export function walkthroughHandlers(ctx: WalkthroughContext): H {
       return answer(await assembly(item));
     },
 
-    "walkthrough.set": ({ item, walkthrough, title, draft, steps, add, edit, move, drop, keep, recheck, remove, by }) => inTurn(ctx.root, async () => {
+    "walkthrough.set": ({ item, walkthrough, title, order, draft, steps, add, edit, move, drop, keep, recheck, remove, by }) => inTurn(ctx.root, async () => {
       const v = await assembly(item);
       const { mine, newer, broken } = stored(v._dir);
       const w0 = ctx.writer(by), agent = w0.kind === "agent";
       if (agent && keep) throw new Error("only a person keeps a proposed walkthrough: ask them to look at it and press Keep");
       if (agent && recheck !== undefined) throw new Error("only a person says a step is still right after its parts changed: tell them what changed, or edit the step");
       const names = named(mine) || "none";
-      const changes = !!add || !!edit || !!move || drop !== undefined || !!keep || recheck !== undefined || !!remove;
-      if (!changes && !draft && !steps && title === undefined) throw new Error("say what to change: draft, steps, add, edit, move, drop, title, or remove");
+      const changes = !!add || !!edit || !!move || drop !== undefined || !!keep || recheck !== undefined || !!remove || (order !== undefined && title === undefined);
+      if (!changes && !draft && !steps && title === undefined) throw new Error("say what to change: draft, steps, add, edit, move, drop, title, order, or remove");
       let old: AssemblyWalkthrough | undefined, damaged: { id: string; title: string } | undefined;
       if (walkthrough !== undefined) {
         // A change says which one exactly; a part of a title that fits is offered, never taken.
@@ -208,7 +306,7 @@ export function walkthroughHandlers(ctx: WalkthroughContext): H {
       };
       const exploded = readExploded(ctx.root, v._dir);
       const me: Who = { by: w0.id, kind: w0.kind, ...(w0.model ? { model: w0.model } : {}) };
-      const next: AssemblyWalkthrough = structuredClone(old) ?? { id: "", kind: WALKTHROUGH_KIND, schemaVersion: WALKTHROUGH_SCHEMA_VERSION, title: "", assembly: v.item.id, steps: [], about: [{ subject: `cell:${v.item.id}` }], madeBy: me, writers: [] };
+      const next: AssemblyWalkthrough = structuredClone(old) ?? { id: "", kind: WALKTHROUGH_KIND, schemaVersion: WALKTHROUGH_SCHEMA_VERSION, order: "build", title: "", assembly: v.item.id, steps: [], about: [{ subject: `cell:${v.item.id}` }], madeBy: me, writers: [] };
       const ids = new Set(next.steps.map((s) => s.id));
       const newId = () => { let k = next.steps.length + 1; while (ids.has(`s${k}`)) k++; ids.add(`s${k}`); return `s${k}`; };
       const stepAt = (x: string | number): number => {
@@ -262,8 +360,15 @@ export function walkthroughHandlers(ctx: WalkthroughContext): H {
 
       if (title !== undefined && !title.trim()) throw new Error("a walkthrough needs a title");
       next.title = title?.trim() || old?.title || (draft ? "Draft from the mates" : "Walkthrough");
+      // A whole new list is a building order unless it is said not to be, also in place of an older walkthrough's steps.
+      next.order = order ?? (steps ? "build" : next.order);
+      const until = Date.now() + WAY_MS, m = draft || next.order === "build" ? await mated(v) : undefined;
       if (draft) {
-        const d = draftSteps((await ctx.nested(v)).view, await ctx.mates(v.item.id) as unknown as MateDraftWithId[]);
+        const now = await marks(v, new Set(v.instances.map((i) => i.id)));
+        const groups = draftGroups(m!.view, m!.mates, (id) => now[id]?.shape);
+        // Without the clash check (no engine) the mates' own order stays.
+        if (groups.groups.length > 1) await ctx.ways(v.item.id, async (check) => { groups.groups = await buildable(m!, groups, check, until); }).catch(() => undefined);
+        const d = draftSteps(m!.view, m!.mates, groups);
         next.drafted = true;
         if (!d.length) throw new Error(`${v.item.title} has no parts yet: nothing to draft from`);
         for (const s of d) { const n = WalkStep.parse({ ...s, id: newId() }); for (const id of n.parts) fresh.add(id); next.steps.push(n); }
@@ -296,6 +401,7 @@ export function walkthroughHandlers(ctx: WalkthroughContext): H {
           s.parts = s.parts.filter(here);
           if (s.placed) s.placed = s.placed.filter(here);
           s.was = {};
+          if (s.way?.unchecked) delete s.way; // looked at once more
           for (const id of [...s.parts, ...(s.placed ?? [])]) fresh.add(id);
           if (s.mates) { s.mates = s.mates.filter((m) => mates.some((x) => x.id === m.id && !x.suppressed)); if (!s.mates.length) delete s.mates; }
           if (s.state === "exploded" && !exploded.some((e) => e.id === s.exploded)) { s.state = "together"; delete s.exploded; }
@@ -306,12 +412,28 @@ export function walkthroughHandlers(ctx: WalkthroughContext): H {
         const now = await marks(v, fresh);
         for (const s of next.steps) for (const id of [...s.parts, ...(s.placed ?? [])]) if (!s.was[id] && now[id]) s.was[id] = now[id]!;
       }
+      if (next.order === "build") {
+        await checkWays(v, next.steps, m!, until);
+        // The side the mates say is shut and another is open: the open one.
+        if (draft) for (const s of next.steps) if (s.way?.blocked && s.way.free) { delete s.direction; }
+        if (draft) await checkWays(v, next.steps, m!, until);
+        if (agent && steps) {
+          const stands = standsFirst(next.steps), used = new Set(next.steps.flatMap((s) => [...s.parts, ...(s.placed ?? [])])), gone = v.instances.filter((i) => !used.has(i.id)).map((i) => i.alias);
+          const now = await marks(v, new Set(v.instances.map((i) => i.id)));
+          const issues = orderIssues(next.steps, v.instances, m!.joins, stands, { grounded: groundedIn(m!.view, m!.mates), shape: (id) => now[id]?.shape });
+          const stops = gone.length > 0 || issues.flat().some((i) => i.stops);
+          // Refused for one thing, it hears the others too.
+          const wrong = !stops ? [] : [...issues.flatMap((x, k) => x.filter((i) => i.kind !== "again").map((i) => `Step ${k + 1}: ${i.text}`)),
+            ...(gone.length ? [`In no step: ${gone.join(", ")}. Put each in a step, or name what stands there from the start in the first step's \`placed\`.`] : [])];
+          if (wrong.length) throw new Error(`it can't be built in this order, so nothing was written:\n- ${wrong.join("\n- ")}\n\`draft\` proposes an order that goes together; order "explain" is for a walkthrough of the finished assembly`);
+        }
+      }
       // Proposed until a person keeps it: a draft from the mates, and whatever an agent writes (a person's too, once an agent changed it).
       // Once an agent changed a draft, its label is the agent's: "from the mates" is only for what the mates said.
       if (draft) next.proposed = { by: w0.id, from: "mates" };
       else if (agent) next.proposed = { by: w0.id, from: "agent" };
       else if (steps) delete next.proposed; // a person's own, whole
-      if (!draft && (steps || add || edit || move || drop !== undefined || title !== undefined)) {
+      if (!draft && (steps || add || edit || move || drop !== undefined || title !== undefined || order !== undefined)) {
         if (steps && !agent) next.writers = []; // an agent never takes a person out of it
         if (!next.writers.some((x) => x.by === me.by && x.kind === me.kind)) next.writers.push(me);
       }
@@ -328,7 +450,7 @@ export function walkthroughHandlers(ctx: WalkthroughContext): H {
       await ctx.write(file, plain as Record<string, unknown>, by);
       const a = await answer(v), made = a.walkthroughs.find((w) => w.walkthrough.id === next.id)!;
       const alias = (id: string) => v.instances.find((i) => i.id === id)?.alias ?? id;
-      return { ...a, walkthrough: made, text: `${old ? "Changed" : "Made"} ${walkthroughText(made, alias)}${made.walkthrough.proposed && agent ? " The person keeps it or not." : ""}` };
+      return { ...a, walkthrough: made, text: `${old ? "Changed" : "Made"} ${walkthroughText(made, alias)}${made.walkthrough.proposed && agent ? "\nProposed: the person keeps it or not." : ""}` };
     }),
 
     async "walkthrough.play"({ item, walkthrough, step }) {

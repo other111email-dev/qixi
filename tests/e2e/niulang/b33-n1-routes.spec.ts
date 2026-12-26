@@ -61,6 +61,7 @@ test.beforeEach(async () => {
 test.afterEach(async () => {
   const c = await connectSession(RPC, ben, WebSocket as never, 30_000, { app: "niulang" });
   try {
+    await c.call("niulang.walkthrough.set" as never, { item: ASM, walkthrough: "Cable test", remove: true } as never).catch(() => undefined);
     await c.call("niulang.route.remove" as never, { assembly: ASM, route: "W1" } as never).catch(() => undefined);
   } finally {
     c.close();
@@ -81,4 +82,30 @@ test("Niulang: a cable route in the assembly is drawn as a tube, and assembly.ge
   await expect(page.getByTestId("viewer")).not.toHaveAttribute("data-loaded", "0", { timeout: 60_000 });
   await expect.poll(() => page.evaluate(() => (window as unknown as { niulangTest: { routes(): number } }).niulangTest.routes()), { timeout: 30_000 }).toBe(1);
   if (process.env.NIULANG_SHOTS) await page.screenshot({ path: `${process.env.NIULANG_SHOTS}/routes.png` });
+});
+
+test("Niulang: a walkthrough shows a cable once its ends are in place; another view that takes the parts brings it back (batch 49 item 9)", async ({ page }) => {
+  test.skip(!HAS_ECC83_BOARD, NO_ECC83_BOARD);
+  const c = await connectSession(RPC, ben, WebSocket as never, 30_000, { app: "niulang" });
+  const call = (m: string, p: object) => c.call(`niulang.${m}` as never, p as never) as Promise<{ views?: { id: string }[]; exploded?: { id: string }[] }>;
+  await call("walkthrough.set", { item: ASM, title: "Cable test", steps: [{ parts: ["enclosure"] }, { parts: ["board"] }] });
+  const had = (await call("assembly.get", { item: ASM })).exploded?.length ?? 0;
+  const tubes = () => page.evaluate(() => (window as unknown as { niulangTest: { routes(): number } }).niulangTest.routes());
+  try {
+    await page.goto(`/?item=${ASM}`);
+    await expect(page.getByTestId("viewer")).not.toHaveAttribute("data-loaded", "0", { timeout: 60_000 });
+    await expect.poll(tubes, { timeout: 30_000 }).toBe(1);
+    if (!(await page.getByTestId("item-card").count())) await page.getByTestId("item-header").click();
+    await page.getByTestId("walkthrough-link").getByRole("button", { name: "Open…" }).click();
+    const form = page.getByTestId("walk-form");
+    await expect(form.getByText("Step 1 of 2")).toBeVisible();
+    await expect.poll(tubes).toBe(0);
+    // The exploded view takes the parts while the board still lies beside: the walkthrough ends, the cable is there again.
+    await page.keyboard.press("Shift+E");
+    await expect(form).toHaveCount(0, { timeout: 20_000 });
+    await expect.poll(tubes).toBe(1);
+  } finally {
+    if (!had) await call("explode", { assembly: ASM, remove: true }).catch(() => undefined);
+    c.close();
+  }
 });

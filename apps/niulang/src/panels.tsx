@@ -37,7 +37,7 @@ import { firstDrawn } from "./session.ts";
 import { ROW_ICON } from "./icons.tsx";
 import { ViewInk } from "./view-ink-layer.tsx";
 import { camTick, type CamTick, useCamTick, useValue } from "./view-stores.ts";
-import { type Highlight, type MarkerSpec, Viewer, type ViewerCamera } from "./viewer.ts";
+import { type Highlight, type MarkerSpec, Viewer, type ViewerCamera } from "@qixi/view3d/viewer";
 import { makeHighlights } from "./make-open.ts";
 import { onBreadboard } from "./workspace-rows.ts";
 // The breadboard and its run on the 3D view (Niulang 0257): loads when a window first shows one.
