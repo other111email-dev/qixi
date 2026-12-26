@@ -109,7 +109,9 @@ test("place a cell's layout from the command list, drag and turn it, and update 
   await s.call("cell.open", { id: childId });
   await s.call("layout.edit", { ops: [track(on("1"), 2)] as never });
   await s.call("cell.open", { id: above });
-  await page.reload();
+  await page.goto(`/?design=${encodeURIComponent(above)}`);
+  await expect(page.locator(`.app[data-design="${above}"]`)).toBeVisible({ timeout: 60_000 });
+  if (!(await editor.isVisible())) await openBoardViewer(page);
   await expect(editor).toBeVisible({ timeout: 60_000 });
   await expect(editor).toContainText("Out of date: A1");
   await run("update layouts of cells", "Update the layouts of cells");

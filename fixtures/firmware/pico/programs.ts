@@ -85,6 +85,27 @@ function wait(t: Thumb): void {
   t.label("asleep").wfi().cpsie().op16(0xbf00).cpsid().ldr(2, 1, 0x20).cmp(2, 0).bne("asleep").cpsie().op16(0x4770);
 }
 
+/** UART0 on GP0, 115200 baud. */
+function serial(t: Thumb): void {
+  put(t, IO + 4, 2); // GP0: UART0 TX
+  put(t, UART0 + 0x24, 6); // 12 MHz / (16 × 115200) = 6.51
+  put(t, UART0 + 0x28, 33);
+  put(t, UART0 + 0x2c, (3 << 5) | (1 << 4)); // 8 bits, FIFOs
+  put(t, UART0 + 0x30, (1 << 9) | (1 << 8) | 1);
+}
+function say(t: Thumb, word: string): void {
+  // `say`: "adc 1234\n", the word and r6 in four digits by the chip's own divider (2.3.1.5).
+  t.label("say").push(0).movs(7, 9);
+  for (const ch of `${word} `) t.movs(0, ch.charCodeAt(0)).bl("send");
+  for (const by of [1000, 100, 10, 1]) {
+    t.ldc(2, SIO).adds(2, 0x60).str(6, 2, 0).ldc(1, by).str(1, 2, 4);
+    for (let i = 0; i < 4; i++) t.b(`div${by}-${i}`).label(`div${by}-${i}`);
+    t.ldr(6, 2, 0x14).ldr(0, 2, 0x10).adds(0, 48).bl("send");
+  }
+  t.movs(0, 10).bl("send").pop(0);
+  t.label("send").ldc(1, UART0).label("full").ldr(2, 1, 0x18).lsrs(2, 2, 5).lsls(2, 2, 31).bne("full").str(0, 1).op16(0x4770);
+}
+
 /** GP16 and the board's own LED (GP25) half a second on, half a second off. */
 export const blink = (): Uint8Array => image((t) => {
   begin(t, R.io | R.pads | R.timer);
@@ -112,11 +133,7 @@ export const knob = (): Uint8Array => image((t) => {
   put(t, IO + 8 * 15 + 4, 4); // PWM channel 7, B
   put(t, PWM + 7 * 0x14 + 0x10, 4095);
   put(t, PWM + 7 * 0x14, 1);
-  put(t, IO + 4, 2); // GP0: UART0 TX
-  put(t, UART0 + 0x24, 6); // 12 MHz / (16 × 115200) = 6.51
-  put(t, UART0 + 0x28, 33);
-  put(t, UART0 + 0x2c, (3 << 5) | (1 << 4)); // 8 bits, FIFOs
-  put(t, UART0 + 0x30, (1 << 9) | (1 << 8) | 1);
+  serial(t);
   t.movs(7, 0);
   t.label("loop");
   // The button.
@@ -128,16 +145,26 @@ export const knob = (): Uint8Array => image((t) => {
   t.ldc(0, PWM + 7 * 0x14 + 0x0c).lsls(1, 6, 16).str(1, 0);
   t.subs(7, 1).op16(0xd501).bl("say"); // BPL over the call
   t.ldc(0, 10_000).bl("wait").b("loop");
-  // "adc 1234\n": four digits by the chip's own divider (2.3.1.5).
-  t.label("say").push(0).movs(7, 9);
-  for (const ch of "adc ") t.movs(0, ch.charCodeAt(0)).bl("send");
-  for (const by of [1000, 100, 10, 1]) {
-    t.ldc(2, SIO).adds(2, 0x60).str(6, 2, 0).ldc(1, by).str(1, 2, 4);
-    for (let i = 0; i < 4; i++) t.b(`div${by}-${i}`).label(`div${by}-${i}`);
-    t.ldr(6, 2, 0x14).ldr(0, 2, 0x10).adds(0, 48).bl("send");
-  }
-  t.movs(0, 10).bl("send").pop(0);
-  t.label("send").ldc(1, UART0).label("full").ldr(2, 1, 0x18).lsrs(2, 2, 5).lsls(2, 2, 31).bne("full").str(0, 1).op16(0x4770);
+  say(t, "adc");
+  wait(t);
+});
+
+/** Asks an HC-SR04 ten times a second how far it is: trigger on GP14, echo on GP15; "us 1234" goes out on UART0. */
+export const echo = (): Uint8Array => image((t) => {
+  begin(t, R.io | R.pads | R.timer | R.uart0);
+  output(t, 14);
+  put(t, IO + 8 * 15 + 4, 5);
+  serial(t);
+  t.label("loop");
+  put(t, SIO + 0x14, 1 << 14);
+  t.ldc(0, 20).bl("wait");
+  put(t, SIO + 0x18, 1 << 14);
+  t.ldc(0, SIO).ldc(3, 1 << 15).ldc(5, TIMER);
+  t.label("low").ldr(1, 0, 4).tst(1, 3).beq("low").ldr(4, 5, 0x28);
+  t.label("high").ldr(1, 0, 4).tst(1, 3).bne("high").ldr(6, 5, 0x28);
+  t.op16(0x1a00 | (4 << 6) | (6 << 3) | 6).bl("say"); // SUBS r6, r6, r4
+  t.ldc(0, 100_000).bl("wait").b("loop");
+  say(t, "us");
   wait(t);
 });
 

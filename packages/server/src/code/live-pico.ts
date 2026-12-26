@@ -349,8 +349,11 @@ export class LivePico implements LiveChip {
     amps.forEach((a, i) => {
       if (a > 0) given += a;
       else taken -= a;
-      const v = quick.v[quick.pinNode[wired[i]!]!]!;
-      if (v > PICO_PIN_MAX_V) out.push(`${net.pins[wired[i]!]!.name}: ${v.toFixed(1)} V, more than the ${PICO_PIN_MAX_V} V a Pico's pin takes`);
+      const p = net.pins[wired[i]!]!, v = quick.v[quick.pinNode[wired[i]!]!]!;
+      // An HC-SR04's echo is as high as its supply, and mostly too short to be there at the moment looked at: said all the time.
+      const by = net.parts.find((x) => x.kind === "device" && x.pins["echo"] === p.net && (net.fixed[x.pins["supply"] ?? ""] ?? 0) > PICO_PIN_MAX_V);
+      if (by) out.push(`${p.name}: ${by.ref}'s ECHO puts ${net.fixed[(by as { pins: Record<string, string> }).pins["supply"]!]!.toFixed(1)} V on it, more than the ${PICO_PIN_MAX_V} V a Pico's pin takes. Bring it down with two resistors`);
+      else if (v > PICO_PIN_MAX_V) out.push(`${net.pins[wired[i]!]!.name}: ${v.toFixed(1)} V, more than the ${PICO_PIN_MAX_V} V a Pico's pin takes`);
     });
     for (const [a, what] of [[given, "give"], [taken, "take"]] as const) if (a > PICO_ALL_PINS_A) out.push(`the pins ${what} ${Math.round(a * 1000)} mA together, more than the ${PICO_ALL_PINS_A * 1000} mA the chip is rated for`);
     return out;

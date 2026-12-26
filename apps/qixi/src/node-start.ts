@@ -26,6 +26,7 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, uti
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
+import { setFlagsFromString } from "node:v8";
 
 /**
  * The compile cache's bound. Measured 2026-12-20 (batch 41 s1): one checkout's server, CLI (`nets`) and MCP bridge
@@ -159,8 +160,23 @@ export function chooseEntry(name: string, sourceUrl: string, env: NodeJS.Process
   return { url: sourceUrl, built: false };
 }
 
+/**
+ * Node 24's V8 (13.6) can free the same WebAssembly wrapper twice when one thread ends while another uses WebAssembly,
+ * and the whole process stops ("Check failed: jit_page_->allocations_.erase(addr) == 1", nodejs/node#66366; seen in
+ * batch 48's tests on GitHub, the server gone in the middle of a live run). Qixi starts and ends such threads all the
+ * time (runs, drawings, STEP files). Without this one clean-up of compiled code it doesn't happen: the report's own
+ * 200 processes had none. The code of a module nobody uses any more is still freed with the module. Threads take it
+ * from the process. Goes once Node 24 has V8's fix (v8/v8@9b8ca54d5a).
+ */
+export function keepWasmCode(v8 = process.versions.v8): boolean {
+  if (!v8.startsWith("13.6.")) return false;
+  setFlagsFromString("--no-wasm-code-gc");
+  return true;
+}
+
 /** Starts one of Qixi's programs (see the top). `sourceUrl`: the program's TypeScript (new URL("./x.ts", import.meta.url)). */
 export async function startNode(name: "server" | "cli" | "mcp" | "desktop", sourceUrl: URL | string): Promise<void> {
+  keepWasmCode();
   startCompileCache();
   const { url, built } = chooseEntry(name, String(sourceUrl));
   if (process.env["QIXI_NODE_SAY"]) process.stderr.write(`qixi: ${name} from ${built ? "the pre-built bundle" : "source"} (${url})\n`);
