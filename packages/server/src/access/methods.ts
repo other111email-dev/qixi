@@ -155,7 +155,7 @@ export const CHAT_WRITES: ReadonlySet<string> = new Set<keyof Methods>(["chat.se
 
 /** Who hears each event. One that isn't listed (a host add-on's own) goes to the owner only. */
 export const EVENT_ACCESS = {
-  opened: "viewer", cellId: "viewer", txn: "viewer", presence: "viewer", selection: "viewer", people: "viewer", pointer: "viewer", movedAfterYou: "viewer", files: "viewer", kbChanged: "viewer", kbInk: "viewer", drc: "viewer", prefs: "viewer", view: "viewer", play: "viewer", steps: "viewer", tab: "viewer", local: "viewer", openFile: "viewer", explode: "viewer", plot: "viewer", board: "viewer", plotBig: "viewer",
+  opened: "viewer", cellId: "viewer", saveProblem: "viewer", txn: "viewer", presence: "viewer", selection: "viewer", people: "viewer", pointer: "viewer", movedAfterYou: "viewer", files: "viewer", kbChanged: "viewer", kbInk: "viewer", drc: "viewer", prefs: "viewer", view: "viewer", play: "viewer", steps: "viewer", tab: "viewer", local: "viewer", openFile: "viewer", explode: "viewer", plot: "viewer", board: "viewer", plotBig: "viewer",
   simModels: "viewer", libraries: "viewer", masks: "viewer", units: "viewer", diagnosis: "viewer", faults: "viewer", answers: "viewer", unit: "viewer", features: "viewer", datasheets: "viewer", partsPolicy: "viewer", models3d: "viewer", layout: "viewer", layoutMeasure: "viewer", parasitics: "viewer", deleted: "viewer",
   jobs: "editor",
   labPending: "owner", lab: "owner", labConsole: "owner", labSupply: "owner", labTerminal: "owner", chat: "viewer", ai: "viewer", sessionMap: "owner", sessionActivity: "owner", featuresPending: "owner", deleteProposals: "owner", code: "viewer", live: "viewer", wiring: "viewer", sources: "viewer", sharedLibrary: "owner",

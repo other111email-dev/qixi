@@ -808,6 +808,7 @@ export class LayoutEditor {
     if (!s) return;
     this.designs.delete(from);
     this.designs.set(to, s);
+    s.boardText = undefined; // the id is inside it
   }
   /** Forget what's held for a design (its files went to the trash or came back): read again from disk. */
   forget(designId: string): void {

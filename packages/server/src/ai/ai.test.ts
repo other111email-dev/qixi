@@ -44,6 +44,20 @@ async function enter(person: string, level: AccessLevel, d = device(person, leve
 }
 const why = (p: Promise<unknown>) => p.then(() => "", (e: Error) => e.message);
 
+/** A Claude Code that says "Hi." to everything and uses no tool (packages/mcp has the one that does more). */
+const FAKE_CLAUDE = `#!/usr/bin/env node
+import { createInterface } from "node:readline";
+const [first] = process.argv.slice(2), out = (o) => console.log(JSON.stringify(o));
+if (first === "auth") { out({ loggedIn: true, authMethod: "test" }); process.exit(0); }
+if (first === "--version") { console.log("0.0.0 (fake Claude Code)"); process.exit(0); }
+createInterface({ input: process.stdin }).on("line", (l) => {
+  if (JSON.parse(l).type !== "user") return;
+  out({ type: "system", subtype: "init", session_id: "s1" });
+  out({ type: "assistant", message: { content: [{ type: "text", text: "Hi." }] } });
+  out({ type: "result", subtype: "success", is_error: false, result: "Hi.", session_id: "s1" });
+}).on("close", () => process.exit(0));
+`;
+
 /** One question, answered to the end. */
 async function ask(c: SessionClient, text: string): Promise<{ text: string; error: string; results: string[]; events: ChatEvent[] }> {
   const events: ChatEvent[] = [];
@@ -520,6 +534,49 @@ describe("found in the review of daily use (batch 49)", () => {
     // Nobody else reads it that way.
     expect((await mei.call("chat.status", { computer: true })).config.provider).not.toBe("claude-code");
   });
+
+  // The stand-in Claude Code is a #! script, which Windows can't start as a program.
+  it.skipIf(process.platform === "win32")("the line under the box is about the AI picked now, and while one answers, about that one", async () => {
+    const bin = (process.env.ZHINU_CLAUDE_BIN = join(CFG, "fake-claude.mjs"));
+    writeFileSync(bin, FAKE_CLAUDE, { mode: 0o755 });
+    const me = await enter("Ben", "owner"), state = () => me.call("chat.agent", {});
+    try {
+      await me.call("chat.configure", { config: { provider: "claude-code", model: "claude-opus-5-5" } });
+      // A message to Claude Code, then a server AI: no mode of Claude Code's is left standing there.
+      await me.call("ai.choose", { choice: "computer" });
+      expect((await ask(me, "hello")).error).toBe("");
+      expect(await state()).toMatchObject({ provider: "claude-code", mode: "auto" });
+      await me.call("ai.choose", { choice: `server:${sonnet}` });
+      expect(await state()).toMatchObject({ provider: "anthropic" });
+      expect(await state()).not.toHaveProperty("mode");
+      // A message to the server's, then back: the mode is there before the next message, and can be changed.
+      expect((await ask(me, "hello")).error).toBe("");
+      expect(await state()).toMatchObject({ provider: "anthropic" });
+      await me.call("ai.choose", { choice: "computer" });
+      expect(await state()).toMatchObject({ provider: "claude-code", mode: "auto" });
+      expect(await me.call("chat.agent", { mode: "plan" })).toMatchObject({ provider: "claude-code", mode: "plan" });
+      expect((await ask(me, "hello")).error).toBe("");
+      expect(await state()).toMatchObject({ provider: "claude-code", mode: "plan" });
+      // Another picked while one answers: the one that answers is said until it is done.
+      await me.call("ai.choose", { choice: `server:${sonnet}` });
+      let go = () => {};
+      stub.wait = () => new Promise((ok) => (go = ok));
+      const n = stub.calls.length, r = ask(me, "take your time");
+      while (stub.calls.length === n) await new Promise((x) => setTimeout(x, 5));
+      await me.call("ai.choose", { choice: "computer" });
+      expect(await state()).toMatchObject({ provider: "anthropic" });
+      stub.wait = async () => undefined;
+      go();
+      expect((await r).error).toBe("");
+      await expect.poll(async () => (await state()).provider).toBe("claude-code");
+    } finally {
+      stub.wait = async () => undefined;
+      await me.call("chat.agent", { mode: "auto" });
+      await me.call("ai.choose", { choice: "computer" });
+      me.close();
+      delete process.env.ZHINU_CLAUDE_BIN;
+    }
+  }, 60_000);
 
   it("an owner's other tools ask the AI they picked too, and it is counted", async () => {
     await ben.call("cell.open", { id: "fixture/rc_filter" });

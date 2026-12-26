@@ -8,7 +8,7 @@
 import type { SessionClient } from "@zhinu/core";
 import { openThreeD } from "./three-d-open.ts";
 
-const niulangUrl = (id: string) => `${location.origin}/niulang/?item=${encodeURIComponent(id)}`;
+export const niulangUrl = (id: string) => `${location.origin}/niulang/?item=${encodeURIComponent(id)}`;
 
 type NlItem = { id: string; folders?: string[]; dir?: string };
 

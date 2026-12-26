@@ -18,7 +18,7 @@ async function open(page: Page, width: number, height = 820) {
   await page.setViewportSize({ width, height });
   await page.goto("/?design=fixture/rc_filter");
   await expect(page.locator(".conn-live")).toBeVisible();
-  await expect(page.locator('.app[data-design="fixture/rc_filter"]')).toBeVisible({ timeout: 15_000 });
+  await expect(page.locator('.app:is([data-design="fixture/rc_filter"], [data-design="rc_filter"])')).toBeVisible({ timeout: 15_000 });
 }
 const panel = (page: Page, detail: string) => page.evaluate((d) => window.dispatchEvent(new CustomEvent("zhinu-panel", { detail: d })), detail);
 
@@ -111,7 +111,7 @@ test("a tab a person made stays a tab when room comes back; only the app's fold 
   await page.setViewportSize({ width: 1280, height: 820 });
   await page.goto("/?design=demo/complex_hierarchy");
   await expect(page.locator(".conn-live")).toBeVisible();
-  await expect(page.locator('.app[data-design="demo/complex_hierarchy"]')).toBeVisible({ timeout: 15_000 });
+  await expect(page.locator('.app:is([data-design="demo/complex_hierarchy"], [data-design="complex_hierarchy"])')).toBeVisible({ timeout: 15_000 });
   await addKicadOriginal(page);
   const sheet = page.locator(".tree-file", { hasText: "ampli_ht.kicad_sch" });
   await sheet.click({ button: "right" });

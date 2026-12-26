@@ -56,6 +56,8 @@ export interface InkStore {
   flat?(mark: InkMark, stroke: string): boolean;
   /** Change the words of Draw text in place (D0175), on the app's undo; without it, the stroke is replaced. */
   editText?(mark: InkMark, stroke: Stroke, text: string): Promise<void>;
+  /** False: this mark's words aren't changed by `editText` (ink kept elsewhere, over a 3D window in Zhinü, Qixi Q0089): the stroke is replaced. */
+  editsText?(mark: InkMark): boolean;
   /** Undo or redo a step that isn't the ink's own (a sketch on a view, an edited text): the app's undo. */
   undoOther?(which: "undo" | "redo"): void;
   /** What the ink in a place marks, in words, for chat ("Ink on the lid, near Standoff 2"): the app's own describer. Default: core `describePlace` with the view's `info`. */

@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { COVERS_BOTH, followHandoffs, meet, MEET_EVERY, MEET_FOR, sideOfTool, ZHINU_TOOLS } from "./handoffs.ts";
+import { COVERS_BOTH, followArmRuns, followHandoffs, meet, MEET_EVERY, MEET_FOR, sideOfTool, ZHINU_TOOLS } from "./handoffs.ts";
 
 describe("which event is a handoff (Qixi Q0090)", () => {
   test("the whole table", () => {
@@ -10,6 +10,7 @@ describe("which event is a handoff (Qixi Q0090)", () => {
     // Only listing, or a value of the circuit's own, is no handoff.
     expect(one("servo_arm", { ref: "M1", assembly: "arm", joint: "elbow" })).toBe("zhinu");
     expect(one("servo_arm", {})).toBeUndefined();
+    expect(one("servo_arm", { ref: "M1", assembly: "arm", remove: true })).toBeUndefined();
     expect(one("mcp__zhinu__sensor_source", { ref: "U1", heat: { part: "case" } })).toBe("zhinu");
     expect(one("sensor_source", { ref: "U1", fixed: 25 })).toBeUndefined();
   });
@@ -24,7 +25,9 @@ describe("which event is a handoff (Qixi Q0090)", () => {
     const f = followHandoffs();
     expect(["mcp__zhinu__simulate", "Read", "add_knowledge", "name_chat"].map((t) => f.worked(t))).toEqual([undefined, undefined, undefined, undefined]);
     expect(f.worked("mcp__zhinu__niulang_mass")).toBe("zhinu");
-    expect(sideOfTool("list_cells")).toBeUndefined();
+    // Niulang's lists, library and notes are no side's work, as Zhinü's aren't.
+    for (const t of ["list_cells", "niulang_cells", "niulang_items", "niulang_library_find", "niulang_note"]) expect(sideOfTool(t), t).toBeUndefined();
+    expect(sideOfTool("niulang_library_place")).toBe("niulang");
     expect([...ZHINU_TOOLS].filter((t) => t.startsWith("niulang_"))).toEqual([]);
   });
 
@@ -33,6 +36,21 @@ describe("which event is a handoff (Qixi Q0090)", () => {
     f.worked("simulate");
     f.asked();
     expect(f.worked("niulang_mass")).toBeUndefined();
+  });
+});
+
+describe("a live run whose servos turn an assembly", () => {
+  const run = (o: object) => ({ id: "r1", reached: 0, status: "playing", may: "own", assemblies: [{}], ...o });
+  test("this person's own, as it starts, once", () => {
+    const starts = followArmRuns();
+    expect([run({ status: "paused" }), run({}), run({ reached: 0.2 }), run({ reached: 9, status: "paused" }), run({ reached: 9 })].map(starts)).toEqual([false, true, false, false, false]);
+    expect(starts(run({ id: "r2" }))).toBe(true);
+  });
+  test("not another person's, not one that ran before anyone listened, not one without an assembly", () => {
+    for (const may of ["watch", "steer", undefined]) expect(followArmRuns()(run({ may })), String(may)).toBe(false);
+    const late = followArmRuns();
+    expect([null, run({ reached: 600 }), run({ reached: 601 })].map(late)).toEqual([false, false, false]);
+    expect(followArmRuns()(run({ assemblies: [] }))).toBe(false);
   });
 });
 

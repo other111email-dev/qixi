@@ -4,6 +4,8 @@
  * windows, unsaved texts, an open Draw text) goes on with the new one. Told once and not kept: the old name may be
  * used again later, for another cell.
  */
+import { useRef } from "react";
+
 export interface CellRename {
   from: string;
   to: string;
@@ -22,8 +24,18 @@ export function cellRenamed(from: string, to: string, guess?: boolean): void {
   last = { from, to, ...(guess ? { guess } : {}) };
   for (const f of told) f(last);
 }
-/** Whether going from `was` to `now` is the same cell under its new id, not another cell opened. */
-export const sameCell = (was: string | undefined, now: string | undefined): boolean => was === now || (last !== undefined && last.from === was && last.to === now);
+/** Whether going from `was` to `now` is the same cell under its new id, not another cell opened. A guess isn't sure to be: nothing is carried over. */
+export const sameCell = (was: string | undefined, now: string | undefined): boolean => was === now || (last !== undefined && !last.guess && last.from === was && last.to === now);
+
+/**
+ * A number that changes when another cell is opened and stays when the same cell goes on under its new id: what a window
+ * resets for another cell (its page, its open details) goes by this, not by the id.
+ */
+export function useCellVisit(cell: string | undefined): number {
+  const at = useRef({ cell, n: 0 });
+  if (at.current.cell !== cell) at.current = { cell, n: at.current.n + (sameCell(at.current.cell, cell) ? 0 : 1) };
+  return at.current.n;
+}
 
 /** A window's parameters with the new id where they had the old one; undefined: it isn't about that cell. */
 export function renamedParams(params: Record<string, unknown> | undefined, r: CellRename): Record<string, unknown> | undefined {

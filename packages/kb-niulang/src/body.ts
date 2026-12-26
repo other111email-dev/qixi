@@ -1346,11 +1346,35 @@ export function bodyCommands(ctx: BodyContext) {
   }
 
 
+  /** A feature takes its own part's sketches: one of another part would change it whenever that part is changed. */
+  function ownSketch(d: NiulangData, item: string, id: string): void {
+    const of = d.sketches.get(id)?.item;
+    if (item && of && of !== item) throw new Error(`"${d.sketches.get(id)!.value.title ?? id}" is a sketch of ${d.items.get(of)?.value.title ?? of}, not of ${d.items.get(item)?.value.title ?? item}: a feature takes a sketch of its own part`);
+  }
+
+  /** The same sketch, whoever wrote it: numbers to a thousandth of a micron (it may have been solved once more since). */
+  function sameSketch(a: unknown, b: unknown): boolean {
+    if (typeof a === "number" && typeof b === "number") return Math.abs(a - b) <= 1e-6;
+    if (!a || !b || typeof a !== "object" || typeof b !== "object") return a === b;
+    if (Array.isArray(a) !== Array.isArray(b)) return false;
+    const x = a as Record<string, unknown>, y = b as Record<string, unknown>;
+    return [...new Set([...Object.keys(x), ...Object.keys(y)])].every((k) => k === "provenance" || sameSketch(x[k], y[k]));
+  }
+
   /** A sketch for a feature: an existing id, or a draft written to sketches.json (keeping `keepId` when redoing). */
   async function sketchFor(d: NiulangData, item: string, mech: string, raw: unknown, by: string, keepId?: string, open: boolean | "section" = false): Promise<string> {
     if (typeof raw === "string") {
       if (!d.sketches.has(raw)) throw new NotFound(`no sketch "${raw}" (sketches: ${[...d.sketches.keys()].join(", ") || "none"})`);
+      ownSketch(d, item, raw);
       return raw;
+    }
+    const named = (raw as { id?: unknown }).id, there = typeof named === "string" ? d.sketches.get(named)?.value : undefined;
+    if (there) {
+      // A copy of a saved sketch is never written back: it may be older than what is saved (batch 50 item 3).
+      ownSketch(d, item, there.id);
+      const copy = parseSketch(raw);
+      if (![there, solvedSketch(d, there, there.id)].some((s) => sameSketch(copy, s) || sameSketch(solvedSketch(d, copy, "the sketch"), s))) throw new Error(`"${there.title}" isn't this copy of it any more: it was changed since, or the copy changes it. Nothing was made. Use the saved sketch by its id (${there.id}) and change it there, or leave the id out for a new outline`);
+      return there.id;
     }
     const sk = solvedSketch(d, parseSketch({ id: keepId ?? `sketch-${slug(item)}-${d.sketches.size + 1}`, ...(raw as object) }), "the sketch");
     if (open === "section" ? !sketchPoint(sk) : !open) profileOf(sk); // readable errors before anything is written (D0028); a sweep's path is open (D0147)
@@ -1369,6 +1393,7 @@ export function bodyCommands(ctx: BodyContext) {
       if (typeof x !== "string") return solvedSketch(d, parseSketch({ id: ids[i]!, ...(x as object) }), "the sketch");
       const s = d.sketches.get(x)?.value;
       if (!s) throw new NotFound(`no sketch "${x}" (sketches: ${[...d.sketches.keys()].join(", ") || "none"})`);
+      ownSketch(d, item, x);
       return solvedSketch(d, s, x);
     });
     const now = withExprs(d, f, item) as FrameFeature;
@@ -2409,7 +2434,12 @@ export function bodyCommands(ctx: BodyContext) {
     if (plain && length === undefined) throw new Error("a pad needs a length (or type to-next, or up-to-face with upTo)");
     const p = { ...(length !== undefined ? { length } : {}), ...(type ? { type } : {}), ...(upTo ? { upTo } : {}), ...(onto ? { onto } : {}), ...(taper !== undefined ? { taper } : {}), ...(taper2 !== undefined ? { taper2 } : {}), ...(length2 !== undefined ? { length2 } : {}), ...(sideType ? { sideType } : {}), ...(reversed !== undefined ? { reversed } : {}) };
     // The pad's own checks before anything is written (D0029): the sketch closes, the length isn't zero.
-    profileOf(solvedSketch((await ctx.open()).data, parseSketch({ id: "check", ...(sketch as object) }), "the pad"));
+    const { data: d0 } = await ctx.open();
+    if (typeof sketch === "string") {
+      if (!d0.sketches.has(sketch)) throw new NotFound(`no sketch "${sketch}" (sketches: ${[...d0.sketches.keys()].join(", ") || "none"})`);
+      ownSketch(d0, item, sketch);
+    }
+    profileOf(solvedSketch(d0, typeof sketch === "string" ? d0.sketches.get(sketch)!.value : parseSketch({ id: "check", ...(sketch as object) }), "the pad"));
     if (plain) padExtent({ ...p, length: length! });
     let a: BodyAnswer;
     if (feature) {

@@ -387,10 +387,11 @@ export const TOOLS_AS_WRITTEN: NiulangTool[] = [
     run: async (a, call) => {
       const { rectangle, sketch, sketchId, fullyConstrain, ...rest } = a as { rectangle?: Parameters<typeof rectangleSketch>[0]; sketch?: SketchDraft; sketchId?: string; fullyConstrain?: boolean } & Record<string, unknown>;
       if ([rectangle, sketch, sketchId].filter(Boolean).length !== 1) throw new Error("give one of rectangle, sketch or sketchId");
-      let sk = sketchId ? (await call("sketch.get", { sketch: sketchId })).sketch as unknown as Record<string, unknown> : (sketch as Record<string, unknown> | undefined) ?? (() => { const { id: _id, ...r } = rectangleSketch({ ...rectangle!, id: "x" }); return r as unknown as Record<string, unknown>; })();
+      // A saved sketch goes by its id: the pad takes it as it is saved then.
+      let sk: Record<string, unknown> | string = sketchId ? sketchId : (sketch as Record<string, unknown> | undefined) ?? (() => { const { id: _id, ...r } = rectangleSketch({ ...rectangle!, id: "x" }); return r as unknown as Record<string, unknown>; })();
       let note = "";
-      if (!sketchId && fullyConstrain !== false) { const c = completeDraft(sk); sk = c.sketch; note = `\nSketch: ${c.text}`; }
-      const r = await call("pad", { ...(rest as Record<string, unknown>), sketch: sk as SketchDraft } as never);
+      if (typeof sk !== "string" && fullyConstrain !== false) { const c = completeDraft(sk); sk = c.sketch; note = `\nSketch: ${c.text}`; }
+      const r = await call("pad", { ...(rest as Record<string, unknown>), sketch: sk } as never);
       const p = r.props;
       return `${r.feature.title} (${r.feature.id}) made body ${r.body.id} (${r.step}): volume ${p.volume.toFixed(3)} mm³, area ${p.area.toFixed(3)} mm², ${p.faces} faces, ${p.edges} edges, ${p.vertices} vertices. Refs: ${r.refs.map((x) => x.name).join(", ")}.${r.lost.length ? ` Lost (no face any more): ${r.lost.join(", ")}.` : ""}${note}`;
     },

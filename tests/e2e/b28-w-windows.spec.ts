@@ -7,6 +7,7 @@
  * - e5: the layout row (Export…, Layers, View only; no Open…, JLC files, Remove layout); Layers hides the side panel and
  *   survives a reload; Remove layout / Remove schematic from the Workspace tree.
  */
+import { byCell } from "./cell-id.ts";
 import { expect, type Page, test } from "@playwright/test";
 import { type Actor, connectSession, type SessionClient } from "@zhinu/core";
 import { addonsOn, offReason } from "./features.ts";
@@ -34,7 +35,7 @@ async function cellWithLayout(name: string): Promise<string> {
 async function open(page: Page, cell: string) {
   await page.goto(`/?design=${encodeURIComponent(cell)}`);
   await expect(page.locator(".conn-live")).toBeVisible({ timeout: 60_000 });
-  await expect(page.locator(`.app[data-design="${cell}"]`)).toBeVisible({ timeout: 30_000 });
+  await expect(page.locator(`.app${byCell("data-design", cell)}`)).toBeVisible({ timeout: 30_000 });
 }
 
 /** A layout window from the top bar's Layout button, on this cell (typed in its search). */
@@ -50,7 +51,7 @@ async function layoutWindow(page: Page, name: string, cell: string) {
   await page.keyboard.press("Enter");
   await expect(page.locator(".board-panel")).toHaveCount(before + 1);
   // Fixed to this window (a lazy .last() would move to a later window on the same cell).
-  await expect(page.locator(`.layout-row[data-cell="${cell}"]`)).toHaveCount(had.size + 1, { timeout: 15_000 });
+  await expect(page.locator(`.layout-row${byCell("data-cell", cell)}`)).toHaveCount(had.size + 1, { timeout: 15_000 });
   const id = (await ids()).find((x) => !had.has(x));
   const win = page.locator(".board-panel", { has: page.locator(`.layout-row[data-panel="${id}"]`) });
   await expect(win.locator(".layout-editor")).toBeVisible({ timeout: 30_000 });
@@ -165,7 +166,7 @@ test("e3: a board file shows in the editor's look, view only; a click still pick
 test("e3: the schematic's View only takes the editing tools off its strip and keys", async ({ page }) => {
   await page.goto("/?design=fixture/rc_filter");
   await expect(page.locator(".conn-live")).toBeVisible({ timeout: 60_000 });
-  const sch = page.locator('.schematic[data-cell="fixture/rc_filter"]');
+  const sch = page.locator('.schematic:is([data-cell="fixture/rc_filter"], [data-cell="rc_filter"])');
   await expect(sch.locator("canvas.viewer").first()).toHaveAttribute("data-view", /scale/, { timeout: 30_000 });
   const strip = sch.locator(".key-strip");
   await expect(strip).toContainText("Wire");

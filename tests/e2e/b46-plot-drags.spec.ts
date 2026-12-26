@@ -4,6 +4,7 @@
  * menu. In the Plot, Shift and Ctrl keep a drag to one axis and the person's own mouse settings win.
  * The live part needs the Arduino AVR core for the build; it skips without it.
  */
+import { byCell } from "./cell-id.ts";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -26,7 +27,7 @@ async function open(page: Page, design: string) {
   await page.clock.resume();
   await page.goto(`/?design=${design}`);
   await expect(page.locator(".conn-live")).toBeVisible();
-  await expect(page.locator(`.app[data-design="${design}"]`)).toBeVisible({ timeout: 15_000 });
+  await expect(page.locator(`.app${byCell("data-design", design)}`)).toBeVisible({ timeout: 15_000 });
   await expect(page.locator(".dv-groupview").first()).toBeVisible();
   // Whether the browser's own menu would have opened, for each time it was asked for.
   await page.evaluate(() => {

@@ -95,6 +95,7 @@ export * from "./settings/Settings.tsx";
 export * from "./settings/sections.tsx";
 export * from "./settings/ModelSettings.tsx";
 export * from "./settings/commands.ts";
+export { applyViewCube, setViewCubeShown, useViewCubeShown, viewCubeShown } from "./shell/view-cube-shown.ts";
 export { noteError, watchErrors } from "./settings/problem.ts";
 export * from "./media/talk-ink.ts";
 export * from "./media/talk-send.ts";

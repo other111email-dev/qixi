@@ -11,6 +11,7 @@
  * rendered, with Preview / Source, links between files and local images
  * (D0156, D0157). Needs no ngspice.
  */
+import { byCell } from "./cell-id.ts";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, type Page, test } from "@playwright/test";
@@ -27,7 +28,8 @@ async function openDesign(page: Page, id: string) {
   await c.call("cell.open", { id });
   await page.goto(`/?design=${id}`);
   await expect(page.locator(".conn-live")).toBeVisible();
-  await expect(page.locator(`.app[data-design="${id}"]`)).toBeVisible({ timeout: 15_000 });
+  await expect(page.locator(`.app${byCell("data-design", id)}`)).toBeVisible({ timeout: 15_000 });
+  await page.locator('[data-files-tab="files"]').click(); // a page starts on the Workspace
   return c;
 }
 /** An edit saved, so the design has its folder in the workspace (an untouched import has none yet). */
@@ -255,7 +257,7 @@ test("explorer: the open project is the top root with its items and units, the k
 
   // Switching design (in this window: each window has its own, D0189) switches the root.
   await pickDesign(page, "fixture/reused_sheet");
-  await expect(page.locator('.app[data-design="fixture/reused_sheet"]')).toBeVisible({ timeout: 15_000 });
+  await expect(page.locator('.app:is([data-design="fixture/reused_sheet"], [data-design="reused_sheet"])')).toBeVisible({ timeout: 15_000 });
   await expect(product.locator(".tree-root")).toHaveText(/reused_sheet$/);
   await product.locator(".tree-dir", { hasText: /^. Units$/ }).click();
   await expect(product.locator(".tree-dir", { hasText: /RS-9/ })).toBeVisible();

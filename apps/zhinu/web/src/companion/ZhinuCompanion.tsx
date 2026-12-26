@@ -5,10 +5,10 @@
  * at a handoff (Qixi Q0090; handoffs.ts says which events are one).
  */
 import { type CompanionSettings as CoreSettings } from "@zhinu/core";
-import { CALL_EVENT, Companion as Shared, type CompanionSettings, followHandoffs, NIULANG_CHARACTER, signalHandoff, ZHINU_CHARACTER } from "@qixi/workbench/companion";
+import { CALL_EVENT, Companion as Shared, type CompanionSettings, followArmRuns, followHandoffs, newPair, NIULANG_CHARACTER, signalHandoff, ZHINU_CHARACTER } from "@qixi/workbench/companion";
 import { windowPalette } from "@qixi/workbench";
 import type { DockviewApi } from "dockview-react";
-import { type RefObject, useEffect, useState } from "react";
+import { type RefObject, useEffect, useRef, useState } from "react";
 import { chatStore } from "../chat-host.ts";
 import { useZhinu } from "../context.tsx";
 
@@ -62,10 +62,9 @@ function useHandoffs(on: boolean): boolean {
   }, [on]);
   useEffect(() => {
     if (!on || !client) return;
-    let last: string | undefined;
+    const starts = followArmRuns();
     return client.on("live", (s) => {
-      if (s?.status !== "playing" || !s.assemblies?.length || s.id === last) return;
-      last = s.id;
+      if (!starts(s)) return;
       const walks = followHandoffs().worked("live-run-with-arm");
       if (walks) signalHandoff(walks);
     });
@@ -77,7 +76,8 @@ export function Companion({ api, dockReady }: { api: RefObject<DockviewApi | nul
   const z = useZhinu();
   const both = useNiulangWindow(api, dockReady) && z.has("niulang");
   const his = useHandoffs(both);
-  const shared = { api, settings: z.prefs.companion, onSettings: (companion: CompanionSettings) => z.setPrefs({ companion }) };
+  const pair = useRef<ReturnType<typeof newPair>>(undefined);
+  const shared = { api, pair: (pair.current ??= newPair(Date.now())), settings: z.prefs.companion, onSettings: (companion: CompanionSettings) => z.setPrefs({ companion }) };
   return (
     <>
       <Shared

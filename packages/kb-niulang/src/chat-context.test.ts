@@ -115,6 +115,35 @@ describe.skipIf(!existsSync(ECC83_PCB))("Niulang's chat and the open item", () =
     c.close();
   });
 
+  it("what was said last counts, though an assembly said before it takes longer to read", async () => {
+    const c: Client = await connectSession<Methods & NiulangSessionMethods>(url, ben, WebSocket as never, 30_000, { app: "niulang" });
+    // The window closed right after it opened: the slow answer for the assembly must not come back over it.
+    await Promise.all([c.call("niulang.view.set", { item: "ecc83-in-enclosure" }), c.call("niulang.view.set", {})]);
+    await c.call("chat.configure", { config: { provider: "openai-compatible", baseUrl: modelUrl, model: "fake-7b" } });
+    script = [{ content: "Nothing is open." }];
+    await ask(c, "what is open?");
+    expect(told(requests.at(-1)!)).not.toContain("Open in Niulang");
+    // And the other way: from the assembly to a part.
+    await Promise.all([c.call("niulang.view.set", { item: "ecc83-in-enclosure" }), c.call("niulang.view.set", { item: "ecc83-enclosure" })]);
+    script = [{ content: "The enclosure." }];
+    await ask(c, "and now?");
+    expect(told(requests.at(-1)!)).toContain("ECC83 enclosure (`ecc83-enclosure`");
+    expect(told(requests.at(-1)!)).not.toContain("ecc83-in-enclosure`, an assembly");
+    await c.call("niulang.view.set", {});
+    c.close();
+  });
+
+  it("a 3D window beside Zhinü's own (Qixi Q0089): what it shows and what is picked, without claiming no Zhinü cell is open", async () => {
+    const c: Client = await connectSession<Methods & NiulangSessionMethods>(url, ben, WebSocket as never, 30_000, { app: "zhinu" });
+    const { context } = await c.call("niulang.view.set", { item: "ecc83-in-enclosure", selection: ["P5"], beside: true });
+    expect(context).toContain("also has a 3D window open beside their other windows; it shows: ECC83 board in its enclosure (`ecc83-in-enclosure`, an assembly of board `ecc83-pp`");
+    expect(context).toContain("Selected: P5.");
+    expect(context).not.toMatch(/No Zhinü cell is open|don't ask them to open anything/);
+    // The window closed: gone from the next message.
+    expect(await c.call("niulang.view.set", { beside: true })).toEqual({});
+    c.close();
+  });
+
   it("with a non-board item open, \"the pcb\" is the knowledge base's board, named; list_cells says why it's empty (Niulang D0084)", async () => {
     const c: Client = await connectSession<Methods & NiulangSessionMethods>(url, ben, WebSocket as never, 30_000, { app: "niulang" });
     // A mechanical part open (Ben's Cube pyramid; the fixture's enclosure here): no board in it.

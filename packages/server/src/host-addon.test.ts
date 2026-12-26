@@ -391,9 +391,11 @@ describe("the knowledge base with no design open (D0226)", () => {
     const g = await join_(session(), agent);
     await b.call("kb.whiteboard.put", { whiteboard: { id: "wb-enc", name: "Enclosure", strokes: [stroke("e1")], shapes: [] }, item: "box-item" });
     const board = (await b.call("kb.whiteboard.get", { id: "wb-enc" })).whiteboard;
-    await expect(g.call("kb.keep", { caption: "  ", source: { kind: "whiteboard", id: "wb-enc" } , item: "box" })).rejects.toThrow(/caption/);
+    await expect(g.call("kb.keep", { caption: "  ", source: { kind: "whiteboard", id: "wb-enc" } , item: "box-item" })).rejects.toThrow(/caption/);
     await expect(g.call("kb.keep", { caption: "x", source: { kind: "whiteboard", id: "wb-enc" } })).rejects.toThrow(/No design is open/);
-    const r = await g.call("kb.keep", { caption: "Enclosure idea: two-part shell", source: { kind: "whiteboard", id: "wb-enc", title: "Enclosure" }, snapshot: board, item: "box" });
+    // Its folder's name isn't enough to write by; the refusal says which cell it could be (Qixi Q0084).
+    await expect(g.call("kb.keep", { caption: "x", source: { kind: "whiteboard", id: "wb-enc" }, item: "box" })).rejects.toThrow(/"box-item" \(projects\/box\/box\)/);
+    const r = await g.call("kb.keep", { caption: "Enclosure idea: two-part shell", source: { kind: "whiteboard", id: "wb-enc", title: "Enclosure" }, snapshot: board, item: "box-item" });
     expect(r.path).toBe("projects/box/box/knowledge/kept/enclosure-idea-two-part-shell.md");
     expect(await b.call("kb.whiteboard.remove", { id: "wb-enc" })).toEqual({ removed: true });
     const kb = await openKb(ws);
@@ -404,7 +406,7 @@ describe("the knowledge base with no design open (D0226)", () => {
     expect(readFileSync(join(ws, r.path), "utf8")).toMatch(/Kept from the whiteboard "Enclosure" \(wb-enc\)/);
     expect(kb.index.findings.filter((f) => f.severity === "error" || /ownership|home/.test(f.code))).toEqual([]);
     // A quote from a chat: a second item, its own file.
-    const q = await b.call("kb.keep", { caption: "Why the shell is two parts", source: { kind: "chat", id: "c1", quote: "so the USB port can be serviced" }, item: "box" });
+    const q = await b.call("kb.keep", { caption: "Why the shell is two parts", source: { kind: "chat", id: "c1", quote: "so the USB port can be serviced" }, item: "box-item" });
     expect(readFileSync(join(ws, q.path), "utf8")).toContain("> so the USB port can be serviced");
   });
 

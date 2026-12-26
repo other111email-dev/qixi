@@ -3,6 +3,7 @@
  * a bus label on it, C unfolds a member (entry, label, wire), clicking the
  * bus shows the nets it carries, and Ctrl+C / Ctrl+V / Ctrl+D copy buses and entries. Checked through the live session.
  */
+import { byCell, cellIdRe } from "./cell-id.ts";
 import { expect, type Page, test } from "@playwright/test";
 import { type Actor, computeNetlist, connectSession, type SessionClient } from "@zhinu/core";
 import { pickDesign } from "./design-picker.ts";
@@ -32,9 +33,9 @@ async function open(page: Page, design: string) {
   await page.goto(`/?design=${encodeURIComponent(design)}`);
   await expect(page.locator(".conn-live")).toBeVisible();
   const watcher = await session();
-  await expect.poll(async () => (await watcher.call("state.get", {}))?.designId, { timeout: 15_000 }).toBe(design);
+  await expect.poll(async () => (await watcher.call("state.get", {}))?.designId, { timeout: 15_000 }).toMatch(cellIdRe(design));
   watcher.close();
-  await expect(page.locator(`.app[data-design="${design}"]`)).toBeVisible({ timeout: 15_000 });
+  await expect(page.locator(`.app${byCell("data-design", design)}`)).toBeVisible({ timeout: 15_000 });
   await expect(page.locator("canvas.viewer").first()).toHaveAttribute("data-view", /scale/);
   const c = page.locator("canvas.viewer").first();
   const b = (await c.boundingBox())!;
@@ -50,7 +51,7 @@ test("B draws a bus, L labels it D[0..1], C breaks D0 out to a wire; the bus sho
   await pickDesign(page, "__add__"); // the Add a cell form, New (d9, D0471)
   await page.getByLabel("Cell name").fill("E2E buses");
   await page.getByLabel("Cell name").press("Enter");
-  await expect(page).toHaveURL(/design=my%2Fe2e-buses/);
+  await expect(page).toHaveURL(/[?&]design=e2e-buses(?:&|$)/);
   const c = await session();
   await page.locator("canvas.viewer").first().click({ position: { x: 5, y: 5 } });
   // Everything is drawn around the middle of the view, on the 1.27 mm grid.

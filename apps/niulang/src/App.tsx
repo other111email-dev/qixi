@@ -26,12 +26,13 @@ import { ChatPanel, ExplorerPanel, FilePanel, ViewWindow, WhiteboardPanel } from
 import { WorkspacePanel } from "./workspace-panel.tsx";
 import { connect, type NiulangClient } from "./session.ts";
 import { EngineNote } from "./engine-note.tsx";
+import { OnItsPart } from "./sketch-part.tsx";
 import { NiulangCtx, SlotsCtx, useAppState, useCellState, useNiulang } from "./state.tsx";
 import { frontView, isViewId, NEW_VIEW_EVENT, OPEN_WHITEBOARD_EVENT, openWindows, TOGGLE_WINDOW_EVENT, VIEW_IDS } from "./windows.ts";
-import { DIRECT_OF, KeymapCtx, NIULANG_APP_ACTIONS, NiulangHotkeys, niulangKeys, PANEL_OF, useKeymap, useNiulangKeymap, usePrefs } from "./keys.tsx";
+import { KeymapCtx, NIULANG_APP_ACTIONS, NiulangHotkeys, niulangKeys, useKeymap, useNiulangKeymap, usePrefs } from "./keys.tsx";
 import { kbInkStore, type KbInkEvents, kbWhiteboardStore, type KbCall, whiteboardItem } from "./stores.ts";
 import { NiulangSettingsCtx, SettingsPanel } from "./settings.tsx";
-import { connectionLost, justReloaded, lazyPanel, narrowWindow, PeopleHere, useConnectionLost, usePeopleHere, watchTyping } from "@qixi/workbench";
+import { applyViewCube, connectionLost, looksOnly, setDrawLooksOnly, justReloaded, lazyPanel, narrowWindow, PeopleHere, useConnectionLost, usePeopleHere, watchTyping } from "@qixi/workbench";
 // Windows whose code loads the first time they open (batch 41 p2, F20): the library (its own 3D previews) and the
 // Knowledge window; the sketcher and the Drawing window since batch 44.
 const LibraryPanel = lazyPanel(() => import("./library-panel.tsx"), "LibraryPanel");
@@ -39,42 +40,12 @@ const KnowledgePanel = lazyPanel(() => import("./knowledge-panel.tsx"), "Knowled
 const SketchPanel = lazyPanel(() => import("./sketcher.tsx"), "SketchPanel");
 const DrawingPanel = lazyPanel(() => import("./drawing-panel.tsx"), "DrawingPanel");
 import type { KnowledgeTarget } from "@qixi/workbench";
-import { drawingCommands, openDrawingOfOpenPart } from "./drawing-open.ts";
-import { mateFromSelection } from "./corners.tsx";
-import { cancelTool, deleteSelectedDimensions, startEdges, leaveForms, startTool } from "./tools.tsx";
-import { cancelExactForm } from "./exact-form.tsx";
-import { cancelStrength, strengthAddon } from "./strength-open.tsx";
-import { cancelWalk, useWalkPlay } from "./walkthrough-open.tsx";
-import { cancelMotion, motionAddon, motionNow, playMotion } from "./motion-open.tsx";
-import { cancelToleranceForm, startToleranceForm } from "./tolerance-form.tsx";
-import { cancelFeatureForm, featureFormState, FORM_OF, meshPicked, startFeatureForm } from "./feature-tools.tsx";
-import { cancelOutputs, toggleParams, toggleSection } from "./outputs-ui.tsx";
-import { cancelReview, toggleBefore, toggleReview } from "./review-lens.tsx";
-import { cancelMoreForm, explodeKey, MORE_FORM_OF, startMoreForm, cancelSurfaceForm, startSurfaceForm, SURFACE_FORM_OF, cancelSheetForm, flatKey, setSheetAddon, SHEET_FORM_OF, startSheetForm } from "./forms.tsx";
+import { drawingCommands } from "./drawing-open.ts";
+import { putAllAway, undoOwn, useWindowAddons, windowKeys } from "./windows-core.tsx";
+import { useWalkPlay } from "./walkthrough-open.tsx";
 
 /** Something short to say (a blocked pop-out): shown in the app's error line. */
 const NIULANG_SAY = "niulang-say";
-/** In a text box, Ctrl+Z is the box's own. */
-const isTyping = (e: KeyboardEvent) => {
-  const t = e.target as HTMLElement | null;
-  return !!t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.isContentEditable);
-};
-
-/**
- * Undo / redo your own change (Niulang D0107). Refused when someone's later change sits on it: the line says who
- * and what, and asks before taking theirs too (undo anyway).
- */
-async function undoOwn(client: NiulangClient, kind: "undo" | "redo", show: (t: string) => void, anyway = false): Promise<void> {
-  try {
-    const r = await client.call(`niulang.${kind}`, anyway ? { anyway } : {});
-    if (!r) return show(kind === "undo" ? "Nothing of yours to undo." : "Nothing of yours to redo.");
-    if (r.refused === undefined) return show(r.text);
-    if (window.confirm(`${r.refused}\n\n${kind === "undo" ? "Undo" : "Redo"} anyway?`)) return undoOwn(client, kind, show, true);
-    show(r.refused);
-  } catch (x) {
-    show((x as Error).message);
-  }
-}
 const say = (text: string) => window.dispatchEvent(new CustomEvent(NIULANG_SAY, { detail: text }));
 /**
  * Zhinü's window buttons (batch 11 item 8, Niulang D0025, Zhinü D0255): Pop out, Maximise / Restore and
@@ -145,7 +116,7 @@ function Connected({ client, me, theme }: { client: NiulangClient; me: Actor; th
   const firstFront = useRef(true);
   useEffect(() => {
     if (firstFront.current) { firstFront.current = false; return; }
-    cancelToleranceForm(); cancelExactForm(); cancelFeatureForm(); cancelMoreForm(); cancelSurfaceForm(); cancelSheetForm(); cancelTool(); cancelOutputs(); cancelReview(); cancelStrength(); cancelMotion(); cancelWalk();
+    putAllAway();
   }, [front]);
   const call = useMemo<KbCall>(() => ((m, p) => client.call(m, p as never)) as KbCall, [client]);
   // Kept ink and whiteboards hear the session's kbInk (an agent's sketch from the chat shows at once, Zhinü D0349).
@@ -170,10 +141,7 @@ function Connected({ client, me, theme }: { client: NiulangClient; me: Actor; th
   useWalkPlay(state);
   const companion = useCompanionOn(client);
   const features = useFeatures(client);
-  useEffect(() => { strengthAddon.set(features.includes("niulang-checks")); motionAddon.set(features.includes("niulang-motion")); }, [features]);
-  // Sheet metal's keys and strip entries follow its add-on (batch 21 item G, Niulang D0188).
-  const sheetOn = features.includes("niulang-sheet-metal");
-  useEffect(() => setSheetAddon(sheetOn), [sheetOn]);
+  useWindowAddons(features);
   // Which windows are open, for the bar's pressed buttons (as Zhinü's togglePanel).
   const [shown, setShown] = useState<Record<string, boolean>>({});
   // The keys (batch 11 item 9, keys.tsx): set on every render so they use the newest state.
@@ -191,111 +159,27 @@ function Connected({ client, me, theme }: { client: NiulangClient; me: Actor; th
     keymap,
     blocked: () => helpOpen !== false,
     app: NIULANG_APP_ACTIONS,
-    run: (a) => {
-      if (a === "help") setHelpOpen(true);
-      else if (a === "fit") state.viewer.current?.frameAll();
-      else if (a === "seeThrough") state.setSeeThrough((x) => !x);
-      // Tools in the 3D view (tools.tsx, Niulang D0101–D0104): Measure, Fillet, Chamfer; direct edits on the picked faces.
-      else if (a === "measure") { if (state.model) startTool({ kind: "measure" }); else state.setError("Open a cell first, then M measures in 3D"); }
-      else if (a === "measureAngle") { if (state.model) startTool({ kind: "measure", three: true }); else state.setError("Open a cell first, then A measures an angle from three points"); }
-      else if (a === "fillet" || a === "chamfer") startEdges(state, a);
-      // Batch 19's features by hand (batch 20 item A, Niulang D0154): a small form under the view.
-      else if (a === "tolerance") startToleranceForm(state, leaveForms); // Niulang 0246
-      else if (FORM_OF[a]) startFeatureForm(state, FORM_OF[a]!);
-      // Parameters (=) and the section view (Shift+S), batch 20 item C (outputs-ui.tsx, Niulang D0164, D0168).
-      else if (a === "params") toggleParams(state);
-      else if (a === "section") { if (state.model) toggleSection(state); else state.setError("Open a cell first, then Shift+S cuts it with a plane"); }
-      // Batch 20 item D (Niulang D0169–D0172): a small form under the view; the exploded view in an assembly.
-      else if (MORE_FORM_OF[a]) startMoreForm(state, MORE_FORM_OF[a]!);
-      // Batch 21 item F (Niulang D0182): surfaces, a small form under the view.
-      else if (SURFACE_FORM_OF[a]) startSurfaceForm(state, SURFACE_FORM_OF[a]!, featureFormState().sketch);
-      else if (a === "exploded" || a === "explodeBack" || a === "explodeOn") explodeKey(state, a);
-      // Batch 21 item G (forms.tsx, Niulang D0188): sheet metal forms and the flat pattern.
-      else if (SHEET_FORM_OF[a]) startSheetForm(state, SHEET_FORM_OF[a]!);
-      else if (a === "flatPattern") flatKey(state);
-      // The review lens (batch 22 item B, Niulang D0194): I what the agent just did, Shift+I before / after.
-      else if (a === "review") toggleReview(state);
-      else if (a === "reviewBefore") toggleBefore(state);
-      // Delete selected (batch 18 item 6, Niulang D0138): the selected measurements, else the picked faces (delete and heal).
-      else if (a === "deleteSelected") {
-        if (deleteSelectedDimensions(state)) return;
-        if (state.picked?.faces.length) window.dispatchEvent(new CustomEvent("niulang-direct-run", { detail: { op: "delete-faces" } }));
-        else state.setError("Select a measurement (click its words) or click a face in 3D first, then Delete");
-      }
-      else if (DIRECT_OF[a]) {
-        const op = DIRECT_OF[a]!;
-        // No faces but a feature selected: its whole body (Niulang 0240).
-        if (op !== "push-pull" && state.model?.kind === "item" && (state.picked?.faces.length ? meshPicked(state) : state.feature)) startFeatureForm(state, "body"); // a mesh moves whole (Niulang 0249)
-        else if (!state.picked?.faces.length) state.setError("Click a face in 3D first (Shift+click for more)");
-        else startTool({ kind: "direct", op });
-      }
-      else if (a === "sessionMap") {
+    ...windowKeys(state, {
+      help: () => setHelpOpen(true),
+      sessionMap: () => {
         // The session map is a Settings section (Zhinü D0437); its key opens Settings there, with the add-on's off message when it is off.
         settingsSection.ask("session-map");
         if (api.current) addWindow(api.current, "settings");
-      }
-      else if (PANEL_OF[a]) toggleWindow(api.current, PANEL_OF[a]!);
-    },
-    other: (e, a) => {
-      // Mates (Niulang D0041): J draws a mate in an assembly; F, Tab, Ctrl+Enter, Ctrl+⌫ act on a proposal. A key
-      // that finds nothing to do is left to the browser (Tab still moves the focus).
-      const m = state.mate;
-      // Draw to model (Niulang D0043): a reading shown on a part takes Tab, Ctrl+Enter, Ctrl+⌫ and Esc first.
-      const dr = state.draw;
-      // Esc leaves the tool that's on (the measurement in progress first).
-      if (a === "cancel" && (cancelToleranceForm() || cancelExactForm() || cancelFeatureForm() || cancelMoreForm() || cancelSurfaceForm() || cancelSheetForm() || cancelTool() || cancelOutputs() || cancelReview() || cancelStrength() || cancelMotion() || cancelWalk())) { e.preventDefault(); return; }
-      if (dr.draft && (a === "nextReading" || a === "keepProposal" || a === "dropProposal" || a === "cancel")) {
-        const ok = a === "nextReading" ? dr.next() : a === "keepProposal" ? dr.keep() : dr.drop();
-        if (ok) e.preventDefault();
-        return;
-      }
-      // Driving a joint (Niulang D0088): Y plays / pauses; Esc stops driving (after a drawn mate or a proposal).
-      if (a === "play") {
-        // Motion open (Niulang 0258): its run is what plays.
-        if (motionNow() ? playMotion() : state.model?.kind === "assembly" && state.drive.play()) e.preventDefault();
-        return;
-      }
-      // Check clashes (Niulang D0118): X, in an assembly; the answer goes on the card and its Clashes section.
-      if (a === "clash") {
-        const asm = state.model?.kind === "assembly" ? state.model.id : undefined;
-        if (!asm) return;
-        e.preventDefault();
-        void state.run("Checking clashes…", async () => state.setClash(await state.call("clash.check", { assembly: asm })));
-        return;
-      }
-      // Shift+O: the open part's drawing (Niulang D0174).
-      if (a === "drawing") { e.preventDefault(); void openDrawingOfOpenPart(state); return; }
-      // J with corners selected mates them (batch 18 item 5, Niulang D0137); else it draws an arrow.
-      const done = a === "mate" ? (state.model?.kind === "assembly" && (mateFromSelection(state) || (m.setDrawing((x) => !x), true)))
-        : a === "flipMate" ? m.flip()
-        : a === "nextReading" ? m.nextReading()
-        : a === "keepProposal" ? m.keep()
-        : a === "dropProposal" ? m.drop()
-        : a === "cancel" ? (m.drawing ? (m.setDrawing(false), true) : m.draft ? (m.setDraft(undefined), true) : state.drive.driver ? (state.drive.close(), true) : false)
-        : undefined;
-      if (done !== undefined) {
-        if (done) e.preventDefault();
-        return;
-      }
-      // Ctrl+Z / Ctrl+Y outside draw mode: your own changes (features, direct edits, assemblies, mates, keeps, notes, …), with a note on what it undid (Niulang D0107, D0117).
-      if ((a === "undo" || a === "redo") && !drawMode.on && !isTyping(e)) {
-        e.preventDefault();
-        void undoOwn(client, a, state.setError);
-        return;
-      }
-      // No "/" key any more (Zhinü D0373, Niulang D0120): a / command is typed in the chat's box.
-    },
+      },
+      panel: (id) => toggleWindow(api.current, id),
+      undo: (kind) => void undoOwn(client, kind, state.setError),
+    }),
   });
 
   // Browser-kept settings an agent changed (set_preference theme / keyStrip → view.setLocal, Zhinü D0498): applied as
   // if picked on the Settings page, with a note saying who changed it. Niulang keeps its own theme choice; the agent's goes to both.
   const setTheme = useRef(theme.setChoice);
   setTheme.current = theme.setChoice;
-  useEffect(() => client.on("local", ({ by, theme: t, keyStrip }) => {
+  useEffect(() => client.on("local", ({ by, theme: t, keyStrip, viewCube }) => {
     if (t) setTheme.current(t);
     if (keyStrip !== undefined) setKeyStripHidden(!keyStrip);
     const who = by.kind === "agent" ? by.model : by.id;
-    say(`${who} set ${[t ? `the theme to ${t === "system" ? "follow the system" : t}` : "", keyStrip !== undefined ? `the key strip to ${keyStrip ? "shown" : "hidden"}` : ""].filter(Boolean).join(" and ")}.`);
+    say(`${who} set ${[t ? `the theme to ${t === "system" ? "follow the system" : t}` : "", keyStrip !== undefined ? `the key strip to ${keyStrip ? "shown" : "hidden"}` : "", applyViewCube(viewCube)].filter(Boolean).join(" and ")}.`);
   }), [client]);
   // Settings from an agent (open_tab "settings", or "features", its old name) and from find a command (Niulang D0047).
   useEffect(() => client.on("tab", (t) => {
@@ -446,7 +330,7 @@ function Connected({ client, me, theme }: { client: NiulangClient; me: Actor; th
     sketch: (p: IDockviewPanelProps<{ sketch: string; item: string; support?: SketchSupport; title?: string }>) => (
       <>
         <PanelInkTarget panel={p.api.id} view="sketch" title="Sketch" />
-        <SketchPanel {...p.params} onTitle={(t) => p.api.setTitle(t)} onClose={() => p.api.close()} />
+        <OnItsPart item={p.params.item}><SketchPanel {...p.params} onTitle={(t) => p.api.setTitle(t)} onClose={() => p.api.close()} /></OnItsPart>
       </>
     ),
   }), [ink, boards]);
@@ -508,10 +392,9 @@ function Connected({ client, me, theme }: { client: NiulangClient; me: Actor; th
                 // The Files window open at first, as in Zhinü (batch 34 d1/t5, amending Niulang 0218's "starts without
                 // it"; Ben, 2026-12-12: "can you have the side workspace tab open by default just like in zhinu"). Zhinü
                 // opens it on every start wider than 900 px and remembers no closed state (no saved layout), so neither
-                // does Niulang. Its tab is the last used one; the first time, the Workspace (Ben asked for that tab).
+                // does Niulang. It starts on the Workspace.
                 const filesOpen = window.innerWidth > 900;
                 if (filesOpen) {
-                  if (!filesWindow.remembered()) filesWindow.set("workspace");
                   e.api.addPanel({ id: "explorer", component: "explorer", title: "Files", position: { referencePanel: "view", direction: "left" }, inactive: true });
                 }
                 // On a phone the picture alone (batch 49; as Zhinü, D0050): beside it the chat was a strip of one word a line.
@@ -669,6 +552,7 @@ function Bar({ theme, companion, api, shown, sessionMap }: { theme: Theme; compa
   const s = useNiulang();
   const keymap = useKeymap();
   const drawing = useDrawing();
+  useEffect(() => setDrawLooksOnly(looksOnly(s.client as never))); // the level can change while connected
   const asks = useSharedAsks(s.client as never);
   const pending = (useFeaturesState(s.client as never)?.pending.length ?? 0) + asks;
   const people = usePeopleHere(s.client), lost = useConnectionLost();

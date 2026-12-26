@@ -6,6 +6,7 @@
  * The window layouts these opens save (prefs dockLayouts) are put back in afterEach.
  * Run: cd tests/e2e && ZHINU_E2E_PORT=5965 npx playwright test b41-rb-open-error.spec.ts --workers=1
  */
+import { byCell } from "./cell-id.ts";
 import { expect, type Page, test } from "@playwright/test";
 import { type Actor, connectSession, type SessionClient } from "@zhinu/core";
 
@@ -29,19 +30,19 @@ test.afterEach(async () => {
 async function open(page: Page, design: string) {
   await page.goto(`/?design=${encodeURIComponent(design)}`);
   await expect(page.locator(".conn-live")).toBeVisible({ timeout: 30_000 });
-  await expect(page.locator(`.schematic[data-cell="${design}"] canvas.viewer`).first()).toHaveAttribute("data-view", /scale/, { timeout: 30_000 });
+  await expect(page.locator(`.schematic${byCell("data-cell", design)} canvas.viewer`).first()).toHaveAttribute("data-view", /scale/, { timeout: 30_000 });
 }
 
 test("rb: the window in front switched to a cell that can't open says the error, not Opening… for good", async ({ page }) => {
   await open(page, CELL);
   // Focus the window, so it is the one in front (it leads the page, z1).
-  await page.locator(`.schematic[data-cell="${CELL}"] canvas.viewer`).first().click({ position: { x: 5, y: 5 } });
+  await page.locator(`.schematic${byCell("data-cell", CELL)} canvas.viewer`).first().click({ position: { x: 5, y: 5 } });
   await page.evaluate((cell) => window.dispatchEvent(new CustomEvent("zhinu-open-cell-front", { detail: { cell } })), GONE);
   // The window's bar names the new cell; its body (an empty .schematic, no data-cell without a drawing) says the error.
-  await expect(page.locator(`.win-bar[data-kind="schematic"][data-cell="${GONE}"]`)).toHaveCount(1, { timeout: 30_000 });
+  await expect(page.locator(`.win-bar[data-kind="schematic"]${byCell("data-cell", GONE)}`)).toHaveCount(1, { timeout: 30_000 });
   await expect(page.locator(".schematic .panel-empty")).toContainText("This cell isn't in the knowledge base any more", { timeout: 30_000 });
   // Nothing of the cell it left is drawn under the new name.
-  await expect(page.locator(`.schematic[data-cell="${CELL}"] canvas.viewer`)).toHaveCount(0);
+  await expect(page.locator(`.schematic${byCell("data-cell", CELL)} canvas.viewer`)).toHaveCount(0);
 });
 
 test("rb: an address naming a cell that no longer exists says the error, and the other cells can still be picked", async ({ page }) => {
@@ -52,7 +53,7 @@ test("rb: an address naming a cell that no longer exists says the error, and the
   await page.locator('button.icon[aria-label="Schematic"]').click();
   const search = page.getByRole("combobox", { name: "Open a cell or page in this window" });
   await search.pressSequentially("rc filt");
-  await expect(page.locator('[role="listbox"][aria-label="Cells and pages"] [data-value="fixture/rc_filter"]')).toBeVisible({ timeout: 30_000 });
+  await expect(page.locator('[role="listbox"][aria-label="Cells and pages"] :is([data-value="fixture/rc_filter"], [data-value="rc_filter"])')).toBeVisible({ timeout: 30_000 });
 });
 
 // Batch 45, found by Ben: the window remembered that it had tried, and kept the error after the cell was back.
@@ -62,5 +63,5 @@ test("a cell that couldn't be opened opens by itself once it is in the knowledge
   await expect(page.locator(".schematic .panel-empty")).toContainText("This cell isn't in the knowledge base any more", { timeout: 30_000 });
   const made = await me!.call("cell.create", { name } as never) as { designId?: string; id?: string };
   expect(made.designId ?? made.id).toBe(name); // the link's name is from before Qixi Q0084
-  await expect(page.locator(`.schematic[data-cell="${name}"] canvas.viewer`).first()).toHaveAttribute("data-view", /scale/, { timeout: 30_000 });
+  await expect(page.locator(`.schematic${byCell("data-cell", name)} canvas.viewer`).first()).toHaveAttribute("data-view", /scale/, { timeout: 30_000 });
 });

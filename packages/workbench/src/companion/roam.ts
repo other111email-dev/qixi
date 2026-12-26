@@ -103,6 +103,19 @@ export function start(places: Place[], now: number, seed = 0): Roam {
   return { win: p.id, x: home.x, y: home.y, face: -1, act: { k: "stand", until: now + 3000 }, n: seed * 1000, lively: 0, seen: {} };
 }
 
+/**
+ * She comes only once the page holds still. While it loads, windows are still coming and the chat's message box grows
+ * from one line to two: her corner was then the ledge above that box, and the box grew under her (batch 50; Ben's
+ * rule: never on the text box). Settled: what she can stand on is the same for SETTLE ms, or SETTLE_MOST have passed.
+ */
+export const SETTLE = 700, SETTLE_MOST = 4000;
+export interface Settling { key: string; since: number; from: number }
+export function settling(was: Settling | undefined, places: readonly Place[], now: number): Settling & { settled: boolean } {
+  const key = JSON.stringify(places.map((p) => [p.id, p.w, p.h, p.home, p.ledges]));
+  const from = was?.from ?? now, since = was?.key === key ? was.since : now;
+  return { key, since, from, settled: now - since >= SETTLE || now - from >= SETTLE_MOST };
+}
+
 /** Her corner: the window's own (the schematic's empty bottom-right corner), else its bottom right. */
 /**
  * Her corner: the place's home (the biggest schematic's bottom-right), else the window's; moved to the

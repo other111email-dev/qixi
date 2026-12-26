@@ -12,14 +12,14 @@ export const COVERS_BOTH: Readonly<Record<string, { walks: Side; when?: (a: Args
   // Does the board fit its enclosure: his check, of her board.
   niulang_fit: { walks: "niulang" },
   // Her circuit's servo gets a joint of his assembly to turn. Without one the tool only lists, or lets go.
-  servo_arm: { walks: "zhinu", when: (a) => !!a["assembly"] },
+  servo_arm: { walks: "zhinu", when: (a) => !!a["assembly"] && !a["remove"] },
   // Her sensor senses what his heat simulation found; a fixed value, a slider or a curve is hers alone.
   sensor_source: { walks: "zhinu", when: (a) => !!a["heat"] },
   // A live run whose servos turn an assembly (not a tool: the run says so itself, LiveState.assemblies).
   "live-run-with-arm": { walks: "zhinu" },
 };
 
-/** Zhinü's own tools: work on the circuit, the layout, a simulation or the bench. Niulang's all start with `niulang_`. */
+/** Zhinü's own tools: work on the circuit, the layout, a simulation or the bench. Niulang's all start with `niulang_`, apart from the lookups below. */
 export const ZHINU_TOOLS: ReadonlySet<string> = new Set([
   "place_part", "place_parts", "place_array", "place_library_part", "move_part", "delete_part", "set_field", "bind_part", "use_part",
   "draw_wire", "draw_bus", "add_net_wires", "add_label", "add_power", "connect", "connect_chain", "connect_bus", "no_connect",
@@ -29,12 +29,15 @@ export const ZHINU_TOOLS: ReadonlySet<string> = new Set([
   "lab_capture", "lab_read", "lab_supply_set", "lab_supply_output",
 ]);
 
+/** Niulang's lists, library, notes and settings: like Zhinü's own of that kind, no side's work. */
+export const NIULANG_LOOKUPS: ReadonlySet<string> = new Set(["niulang_cells", "niulang_items", "niulang_library_find", "niulang_library_uses", "niulang_note", "niulang_why", "niulang_engine"]);
+
 /** A tool's own name: Claude Code reaches ours over MCP, as mcp__zhinu__simulate. */
 const bare = (tool: string) => tool.replace(/^mcp__[a-z0-9-]+__/, "");
 
 export function sideOfTool(tool: string): Side | undefined {
   const t = bare(tool);
-  return t.startsWith("niulang_") ? "niulang" : ZHINU_TOOLS.has(t) ? "zhinu" : undefined;
+  return NIULANG_LOOKUPS.has(t) ? undefined : t.startsWith("niulang_") ? "niulang" : ZHINU_TOOLS.has(t) ? "zhinu" : undefined;
 }
 
 /**
@@ -52,6 +55,21 @@ export function followHandoffs() {
       if (both && (both.when?.((args ?? {}) as Args) ?? true)) return both.walks;
       return now && was && now !== was ? was : undefined;
     },
+  };
+}
+
+/** What a live run says of itself, as far as a handoff goes (LiveState in @zhinu/core). */
+export interface ArmRun { id: string; /** How far it has been taken (s); the time shown can go back. */ reached: number; status: string; may?: string; assemblies?: readonly unknown[] }
+/** A run already further than this when first heard of (s) didn't start now: the cell or the window was opened onto it. */
+export const JUST_STARTED = 1;
+/** Answers, for each state of a live run as it comes, whether it is this person's own run starting with an assembly its servos turn. Once per run. */
+export function followArmRuns() {
+  let id: string | undefined, over = false;
+  return (s: ArmRun | null): boolean => {
+    if (!s) return false;
+    if (s.id !== id) (id = s.id), (over = s.reached > JUST_STARTED);
+    if (over || s.may !== "own" || s.status !== "playing" || !s.assemblies?.length) return false;
+    return (over = true);
   };
 }
 

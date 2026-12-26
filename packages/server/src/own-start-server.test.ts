@@ -51,34 +51,35 @@ it("an agent with no window works in its own person's last cell or in none, neve
   const first = await bridge("cc1"), owner = first.hello.access!.person;
   expect([first.hello.designId, first.hello.recentDesignId]).toEqual([undefined, undefined]);
   expect(await first.call("state.get", {})).toBeNull();
-  expect(await first.call("examples.add", { id: "blink" })).toEqual({ designId: "blink-2", made: true });
+  expect(await first.call("examples.add", { id: "blink" })).toEqual({ designId: "blink", made: false });
+  expect(await first.call("examples.add", { id: "knob-dimmer" })).toEqual({ designId: "knob-dimmer", made: true });
   expect((await mei.call("state.get", {}))!.designId).toBe("blink");
 
-  // The owner worked in their copy, closed the window, and Mei opened hers since: the owner's is put away, and opened again for the agent.
+  // The owner worked in a cell of their own, closed the window, and Mei opened hers since: the owner's is put away, and opened again for the agent.
   const own = await page(owner, "owner");
-  await own.call("cell.open", { id: "my/blink-2" });
+  await own.call("cell.open", { id: "my/knob-dimmer" });
   await left(first);
   await left(own);
   await mei.call("cell.open", { id: "fixture/rc_filter" });
   await mei.call("cell.open", { id: "my/blink" });
   const second = await bridge("cc2");
-  expect(second.hello.designId).toBe("blink-2");
-  expect((await second.call("state.get", {}))!.designId).toBe("blink-2");
+  expect(second.hello.designId).toBe("knob-dimmer");
+  expect((await second.call("state.get", {}))!.designId).toBe("knob-dimmer");
   // It still follows a window the owner opens later.
   const later = await page(owner, "owner");
   await later.call("cell.open", { id: "fixture/rc_filter" });
   expect((await second.call("state.get", {}))!.designId).toBe("fixture/rc_filter");
-  await later.call("cell.open", { id: "my/blink-2" });
-  await later.call("cell.move", { cell: "blink-2", project: "elsewhere" });
+  await later.call("cell.open", { id: "my/knob-dimmer" });
+  await later.call("cell.move", { cell: "knob-dimmer", project: "elsewhere" });
   await left(later);
   await left(second);
 
   // Moved into another project: found by its id. Deleted: none, and not Mei's.
   const third = await bridge("cc3");
-  expect(third.hello.designId).toBe("blink-2");
+  expect(third.hello.designId).toBe("knob-dimmer");
   await left(third);
   await mei.call("cell.open", { id: "fixture/rc_filter" });
-  rmSync(join(KB, "projects/elsewhere/blink-2"), { recursive: true });
+  rmSync(join(KB, "projects/elsewhere/knob-dimmer"), { recursive: true });
   const fourth = await bridge("cc4");
   expect(fourth.hello.designId).toBeUndefined();
   expect(await fourth.call("state.get", {})).toBeNull();
@@ -145,8 +146,8 @@ it("a viewer starts on nobody's cell and can look at everybody's; a removed pers
   expect(store.removePerson("Zoe")).toBe(true);
   expect((await vi.call("cells.list", {})).find((c) => c.id === "oled")!.by).toBeUndefined();
   const ann = await page("Ann");
-  expect((await row(ann, "oled")).cell).toBeUndefined();
-  expect(await ann.call("examples.add", { id: "oled" })).toEqual({ designId: "oled-2", made: true });
+  expect((await row(ann, "oled")).cell).toBe("oled");
+  expect(await ann.call("examples.add", { id: "oled" })).toEqual({ designId: "oled", made: false });
   // Changing a cell that was still only KiCad's files keeps it in a project of the person's own.
   await ann.call("cell.open", { id: "fixture/reused_sheet" });
   await ann.call("dispatch", { commands: { type: "page.add", args: { cell: (await ann.call("state.get", {}))!.project.rootFile } } } as never);

@@ -5,6 +5,7 @@
  * schematic window's Checks (views only since batch 34 w1, Q0029; the die test rewritten in batch 35 z1). The IC and package are
  * made through the session in this run's throwaway workspace (packages/server/src/items-fixture.ts).
  */
+import { expectCell } from "./cell-id.ts";
 import { existsSync } from "node:fs";
 import { expect, type Page, test } from "@playwright/test";
 import { type Actor, connectSession } from "@zhinu/core";
@@ -22,7 +23,7 @@ async function openItems(page: Page, id: string) {
   c.close();
   await page.goto(`/?design=${id}`);
   await expect(page.locator(".conn-live")).toBeVisible();
-  await expect(page.locator(`.app[data-design="${id}"]`)).toBeVisible({ timeout: 15_000 });
+  await expectCell(page, id);
   // The workspace is a tab of the Files window, before Files (D0462).
   await expect(page.locator(".files-tab [role=tab]").first()).toHaveText("Workspace");
   await page.locator('[data-files-tab="workspace"]').click();

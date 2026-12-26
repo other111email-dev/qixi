@@ -3,6 +3,7 @@
  * big part's solder-bridge rows are one line, "U…: N pin pairs, M matter",
  * with the pairs that matter still listed and Pin pairs opening the rest.
  */
+import { byCell } from "./cell-id.ts";
 import { expect, test } from "@playwright/test";
 import { type Actor, connectSession, type SessionClient } from "@zhinu/core";
 import { addonsOn, offReason } from "./features.ts";
@@ -32,7 +33,7 @@ test("a big part's pin pairs are one line, N pin pairs, M matter; Pin pairs open
   const { designId } = await c.call("cell.importProject", { name: `faults-pairs-${Date.now().toString(36)}`, project, ref: "faults-pairs e2e" });
   await page.goto(`/?design=${encodeURIComponent(designId)}`);
   await expect(page.locator(".conn-live")).toBeVisible({ timeout: 30_000 });
-  await expect(page.locator(`.app[data-design="${designId}"]`)).toBeVisible({ timeout: 15_000 });
+  await expect(page.locator(`.app${byCell("data-design", designId)}`)).toBeVisible({ timeout: 15_000 });
   await c.call("faults.generate", { ngspice: false });
   const { library } = await c.call("faults.library", {});
   // The part with the most folded pairs.

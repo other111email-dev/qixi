@@ -564,7 +564,12 @@ export class ChatHost {
   /** Another AI picked, or its setup changed: the next message starts with that one, told what was said before (`recap`). */
   refresh(window: string): void {
     const c = this.conversations.get(window);
-    if (c && c.route.key !== this.routeOf(window)?.key && !c.agent.running && !c.preparing) this.drop(window);
+    if (c && this.outdated(window, c)) this.drop(window);
+  }
+
+  /** Nothing is being answered, and the window's AI is another one now: the next message won't go on with this conversation. */
+  private outdated(window: string, c: Conversation): boolean {
+    return c.route.key !== this.routeOf(window)?.key && !c.agent.running && !c.preparing;
   }
 
   /**
@@ -822,7 +827,8 @@ export class ChatHost {
     const c = this.conversations.get(clientId);
     if (c && c.person !== person) throw new Error("That chat is another person's");
     if (mode && c) c.mode = mode; // the next message restarts Claude Code in it (the conversation resumes)
-    const provider = (c?.route ?? this.routeOf(clientId))?.config.provider ?? "openai-compatible";
+    // The AI that is answering; else the one the next message goes to, also when another was picked since the last one.
+    const provider = (c && !this.outdated(clientId, c) ? c.route : this.routeOf(clientId))?.config.provider ?? "openai-compatible";
     const m = c?.mode ?? this.pendingModes.get(clientId) ?? this.defaultMode(person);
     if (mode && !c) this.pendingModes.set(clientId, mode);
     return { window: clientId, person, provider, ...(provider === "claude-code" ? { mode: mode ?? m } : {}), waiting: [...(c ? [...c.waiting.values()].map((w) => w.request) : []), ...this.heldIn(clientId)] };

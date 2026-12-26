@@ -16,7 +16,7 @@ test("the bar at 1024 px: Files, Schematic, Layout, 3D, Draw, Simulate, Lab, Plo
   await page.setViewportSize({ width: 1024, height: 700 });
   await page.goto("/?design=fixture/rc_filter");
   await expect(page.locator(".conn-live")).toBeVisible({ timeout: 30_000 });
-  await expect(page.locator('.app[data-design="fixture/rc_filter"]')).toBeVisible({ timeout: 15_000 });
+  await expect(page.locator('.app:is([data-design="fixture/rc_filter"], [data-design="rc_filter"])')).toBeVisible({ timeout: 15_000 });
 
   // The left of the bar, its buttons by name (the name as companion is a button only with that add-on).
   const left = await page.locator(".bar-left").locator(":scope > button, :scope > .picker > .picker-pill").evaluateAll((els) => els.map((e) => e.textContent?.trim() ?? "").filter((t) => !t.includes("Qixi")));

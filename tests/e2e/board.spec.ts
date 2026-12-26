@@ -143,7 +143,7 @@ test("a design with a board never shows the empty board's hint on the way to it 
   await expect(page.locator(".conn-live")).toBeVisible();
   // The cell itself, not only the connection: the layout viewer opened before the cell has arrived shows its
   // "No layout open" panel (no cell yet), a different thing from D0205's hint (batch 31: failed under a full run).
-  await expect(page.locator('.app[data-design="fixture/no_connect_names"]')).toBeVisible({ timeout: 15_000 });
+  await expect(page.locator('.app:is([data-design="fixture/no_connect_names"], [data-design="no_connect_names"])')).toBeVisible({ timeout: 15_000 });
   // Everything the panel shows from the click on, until the design's board is there.
   await page.evaluate(() => {
     const w = window as unknown as { sawHint: boolean };

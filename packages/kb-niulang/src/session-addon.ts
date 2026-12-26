@@ -88,7 +88,7 @@ export type NiulangViews = Map<string, string>;
  * The same per window (connection, Zhinü D0290): the context line for that window's own chat, and a few words for
  * the person's other chats ("assembly … open"). A person may have Niulang in one window and Zhinü in another.
  */
-export type NiulangWindows = Map<string, { person: string; context: string; what: string; item?: { id: string; title: string; dir: string } }>;
+export type NiulangWindows = Map<string, { person: string; context: string; what: string; item?: { id: string; title: string; dir: string }; /** The cell a 3D window among Zhinü's windows shows: its chat isn't moved to it (Qixi Q0089). */ shows?: string }>;
 
 const kindWord = (k: string) => (k === "board" ? "board" : k === "mechanical" ? "mechanical part" : k);
 
@@ -113,6 +113,12 @@ function otherBoards(rows: { id: string; title: string; cellKind: string }[]): s
   return `No board is open. If they ask about "the board" or "the pcb", they mean a board cell in the knowledge base: ${list}. Answer from niulang_show on ${b.length === 1 ? "it" : "the one that fits the question"} (its holes counted by kind and size, its outline, tallest parts), name the board in the answer and ask whether they meant another board; don't look for .kicad_pcb files yourself.`;
 }
 
+/** The line for a 3D window among Zhinü's windows (Qixi Q0089): the page's own cell is open too, and said by Zhinü's own context. */
+function besideContext(what: string, sel: string, boards: readonly string[]): string {
+  const show = boards.length ? ` niulang_show ${boards.map((b) => `\`${b}\``).join(", ")} gives the board's holes counted by kind and size, its outline and tallest parts.` : "";
+  return `The person also has a 3D window open beside their other windows; it shows: ${what}.${sel} "This part", "this face", "the enclosure" or "the 3D" in their questions means what that window shows; its shape, features, sketches, mates and fit are read and changed with the niulang_* tools.${show} Zhinü's open cell and its tools are there too: for its circuit and layout use those.`;
+}
+
 /**
  * The chat's context line for what is open in Niulang (Niulang D0027): the item or assembly with its parts, the
  * selection, and that no Zhinü design is needed (batch 11 item 7: the agent asked Ben to open one in Zhinü).
@@ -132,7 +138,8 @@ export async function viewContext(h: Pick<Handlers, "items.list" | "assembly.get
   }
   const sel = view.selection?.filter((x) => x.trim()).length ? ` Selected: ${view.selection.filter((x) => x.trim()).join(", ")}.` : "";
   const tail = "not Zhinü's schematic tools (get_layout, list_cells, open_cell), and don't ask them to open anything in Zhinü.";
-  if (!boards.length) return `Open in Niulang, the person's 3D view: ${what}.${sel} This is what "the part", "the enclosure" or "this" means in their questions. ${otherBoards(rows)} No Zhinü cell is open and none is needed: answer with the niulang_* tools, ${tail}`;
+  if (!boards.length && !view.beside) return `Open in Niulang, the person's 3D view: ${what}.${sel} This is what "the part", "the enclosure" or "this" means in their questions. ${otherBoards(rows)} No Zhinü cell is open and none is needed: answer with the niulang_* tools, ${tail}`;
+  if (view.beside) return besideContext(what, sel, boards);
   const show = ` (niulang_show ${boards.map((b) => `\`${b}\``).join(", ")} gives the board's holes counted by kind and size, its outline and tallest parts)`;
   return `Open in Niulang, the person's 3D view: ${what}.${sel} This is what "the board", "the pcb", "the enclosure" or "this" means in their questions. No Zhinü cell is open and none is needed: answer with the niulang_* tools${show}, ${tail}`;
 }
@@ -196,6 +203,10 @@ export function niulangHandlers(workspace: string, features: Pick<ReadonlySet<st
   /** The two reads the view context needs, through `run` (so in the worker too). */
   const reader = (a: Actor) => ({ "items.list": (p: object) => run(a, undefined, "items.list", p), "assembly.get": (p: object) => run(a, undefined, "assembly.get", p) }) as unknown as Pick<Handlers, "items.list" | "assembly.get">;
   const out: Record<string, HostAddonHandler> = {};
+  // Reading a cell takes its time, so an earlier answer can be ready after a later one (a quick switch from an assembly
+  // to a part, or a window closed right after it opened): only what was said last is kept, per person and per window.
+  let said = 0;
+  const lastSaid = new Map<unknown, number>();
   // The app says what is open (D0027); kept per person, for their chat agent's context.
   out["niulang.view.set"] = (async (params: NiulangView | undefined, ctx) => {
     if (ctx.actor.kind !== "human") throw new Error("niulang.view.set is for Niulang's app: it says what the person has open");
@@ -209,20 +220,24 @@ export function niulangHandlers(workspace: string, features: Pick<ReadonlySet<st
       const item = params.item;
       setTimeout(() => void h.warmItem?.(item).catch(() => undefined), 0).unref?.();
     }
+    const n = ++said, who = `person:${ctx.actor.id}`;
+    lastSaid.set(who, n).set(ctx.connection, n);
     const context = await viewContext(reader(ctx.actor), params ?? {});
-    if (context) views.set(ctx.actor.id, context);
+    if (lastSaid.get(who) !== n) { /* said again since */ }
+    else if (context) views.set(ctx.actor.id, context);
     else views.delete(ctx.actor.id);
     const what = context ? await viewWhat(reader(ctx.actor), params ?? {}) : undefined;
     // The item's folder too: the window's chat is kept with it (Zhinü D0316, Niulang D0058).
     const row = context && params?.item ? (await reader(ctx.actor)["items.list"]({})).find((r) => r.id === params.item) : undefined;
-    if (context && what) windows.set(ctx.connection, { person: ctx.actor.id, context, what, ...(row ? { item: { id: row.id, title: row.title, dir: row.dir } } : {}) });
+    if (lastSaid.get(ctx.connection) !== n) return context ? { context } : {};
+    if (context && what) windows.set(ctx.connection, { person: ctx.actor.id, context, what, ...(row && !params?.beside ? { item: { id: row.id, title: row.title, dir: row.dir } } : {}), ...(row && params?.beside ? { shows: row.id } : {}) });
     else windows.delete(ctx.connection);
     return context ? { context } : {};
   }) as HostAddonHandler;
   // A walkthrough plays in one window that shows the assembly (Niulang 0260), as Zhinü's view.play (D0193).
   if (play) out["niulang.walkthrough.play"] = (async (params: Record<string, unknown> | undefined, ctx) => {
     const r = await run(ctx.actor, ctx.agentEdits, "walkthrough.play", { ...params, by: byOf(ctx.actor) }) as Methods["walkthrough.play"]["result"];
-    const { delivered } = play(ctx.connection, [...windows].filter(([, w]) => w.item?.id === r.item).map(([id]) => id), { walkthrough: r.walkthrough, step: r.step, item: r.item });
+    const { delivered } = play(ctx.connection, [...windows].filter(([, w]) => (w.item?.id ?? w.shows) === r.item).map(([id]) => id), { walkthrough: r.walkthrough, step: r.step, item: r.item });
     return { ...r, delivered, text: delivered ? `It is playing in the person's window now, from step ${r.step + 1} (Esc or Close stops it).` : r.text };
   }) as HostAddonHandler;
   for (const name of NIULANG_SESSION_METHODS) {

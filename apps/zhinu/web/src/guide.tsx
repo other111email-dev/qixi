@@ -2,6 +2,7 @@
  * A guided first project on its example's schematic (D0540, core guides.ts): played like any walkthrough, on the same card.
  * Here a step is judged by the program and the live run, goes on by itself when it is done, and opens the window it is about.
  */
+import { onCellRenamed } from "./cell-renames.ts";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { type CodeProgram, type Guide, GUIDE_ID, type GuidePlace, guideDone, GUIDES, type GuideStep, guideWalkthrough, type Project, type SessionClient, type Walkthrough } from "@zhinu/core";
 import { boardViewer } from "./board/api.ts";
@@ -21,6 +22,11 @@ const PICKED = "zhinu-guide-next";
 export const guideNext = (cell: string) => { starting = cell; window.dispatchEvent(new CustomEvent(PICKED)); };
 /** The step each cell's guide was at, as long as this page is open; closing the card keeps it. */
 const reached = new Map<string, number>();
+onCellRenamed(({ from, to }) => {
+  const step = reached.get(from);
+  if (step !== undefined) (reached.delete(from), reached.set(to, step));
+  if (starting === from) starting = to;
+});
 
 export interface CellGuide { guide: Guide; walkthrough: Walkthrough; shipped: string | undefined }
 
@@ -29,6 +35,7 @@ export function useCellGuide(client: SessionClient | undefined, cell: string | u
   const [of, setOf] = useState<{ cell: string; guide: Guide | undefined; shipped: string | undefined; at: GuidePlace }>();
   const { setPlaying, playing } = useZhinu();
   const ready = !!project;
+  useEffect(() => onCellRenamed((r) => setOf((o) => (o?.cell === r.from ? { ...o, cell: r.to } : o))), []);
   const [again, setAgain] = useState(0);
   useEffect(() => {
     const picked = () => { if (starting === cell) setAgain((n) => n + 1); };

@@ -177,6 +177,17 @@ describe("one Workspace list (Qixi Q0084)", () => {
     writeFileSync(join(dir, "prefs.json"), JSON.stringify({ ...before, Zoe: { workspace: { zhinu: 3 } } }));
     expect(new PrefsStore(dir, names).get("Ben").workspace).toEqual({ cells: ["my/amp", "knob-arm", "box"] });
   });
+  it("a person's entry that is null doesn't keep the others in the old shape, or without their copy", () => {
+    const dir = mkdtempSync(join(tmpdir(), "zhinu-prefs-")), file = join(dir, "prefs.json");
+    const was = JSON.stringify({ Mei: null, Ben: { workspace: { zhinu: ["amp"], niulang: ["arm"] } } });
+    writeFileSync(file, was);
+    const s = new PrefsStore(dir);
+    expect(s.get("Ben").workspace).toEqual({ cells: ["amp", "arm"] });
+    expect(readFileSync(join(dir, "backups/prefs-before-v2.json"), "utf8")).toBe(was);
+    expect(JSON.parse(readFileSync(file, "utf8")).Mei).toBeNull();
+    expect(s.get("Mei").workspace).toBeUndefined();
+    s.forget((x) => x === "Mei");
+  });
   it("an older page's list for its own app adds, and takes nothing away", () => {
     const p = new PrefsStore(start(), names);
     expect(p.set("Ben", { workspace: { niulang: ["box", "new"] } }).workspace).toEqual({ cells: ["my/amp", "knob-arm", "box", "new"] });

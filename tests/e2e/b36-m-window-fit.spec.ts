@@ -14,7 +14,7 @@ async function fiveWindows(page: Page, width: number) {
   await page.setViewportSize({ width, height: 820 });
   await page.goto("/?design=fixture/rc_filter");
   await expect(page.locator(".conn-live")).toBeVisible();
-  await expect(page.locator('.app[data-design="fixture/rc_filter"]')).toBeVisible({ timeout: 15_000 });
+  await expect(page.locator('.app:is([data-design="fixture/rc_filter"], [data-design="rc_filter"])')).toBeVisible({ timeout: 15_000 });
   for (const detail of ["faults", "settings"]) await page.evaluate((d) => window.dispatchEvent(new CustomEvent("zhinu-panel", { detail: d })), detail);
   // Five views: the Files window's Workspace / Files are one dock tab (D0462).
   await expect(page.locator(".dv-tab")).toHaveCount(5);

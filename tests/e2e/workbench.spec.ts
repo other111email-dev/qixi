@@ -27,7 +27,8 @@ async function openDesign(page: Page) {
   await page.addInitScript((dir) => localStorage.setItem("zhinu-folders", JSON.stringify([dir])), FOLDER);
   await page.goto("/?design=fixture/rc_filter");
   await expect(page.locator(".conn-live")).toBeVisible();
-  await expect(page.locator('.app[data-design="fixture/rc_filter"]')).toBeVisible({ timeout: 15_000 });
+  await expect(page.locator('.app:is([data-design="fixture/rc_filter"], [data-design="rc_filter"])')).toBeVisible({ timeout: 15_000 });
+  await page.locator('[data-files-tab="files"]').click();
   return c;
 }
 const fileButton = (page: Page, name: string) => page.locator(".explorer .tree-file", { hasText: name });

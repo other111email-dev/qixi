@@ -3,7 +3,8 @@
  * panels can be tiled or popped out into other windows and still
  * show the same live design.
  */
-import { effectiveRoots, type ExplorerRoot, type ExplorerRoots, type ExplorerRootsState, rootKey, RELEASE_BLOCKED, bomCsvOf, type ErcViolation, runErc, type FolderListing, type ListedFile, type Keymap, migratePrefs, type Prefs, pushRecent, resolveKeymap, type Actor, computeNetlist, plainNetlistText, NETLIST_FILE, NetlistCache, type FileMap, type NetlistResult, type Project, saveProject, sheetPaths, sheetInstances, tooManyPagesToWalk, childSheets, whiteboardPaths, type FeaturesState, UNITS_DIR, designPathOfCellPath, cellOfDesignDir } from "@zhinu/core";
+import { onCellRenamed } from "./cell-renames.ts";
+import { effectiveRoots, type ExplorerRoot, type ExplorerRoots, type ExplorerRootsState, rootKey, RELEASE_BLOCKED, bomCsvOf, type ErcViolation, runErc, type FolderListing, type ListedFile, type Keymap, migratePrefs, type Prefs, prefsNow, pushRecent, resolveKeymap, type Actor, computeNetlist, plainNetlistText, NETLIST_FILE, NetlistCache, type FileMap, type NetlistResult, type Project, saveProject, sheetPaths, sheetInstances, tooManyPagesToWalk, childSheets, whiteboardPaths, type FeaturesState, UNITS_DIR, designPathOfCellPath, cellOfDesignDir } from "@zhinu/core";
 import { mergeDockLayouts } from "./dock-memory.ts";
 import { cellRows } from "./cell-rows.ts";
 import { darkTheme, lightTheme, type Theme } from "@zhinu/render";
@@ -214,6 +215,8 @@ export function ZhinuProvider({ children, openFile }: { children: ReactNode; ope
   const [played, setPlayed] = useState<{ id: string; step: number; cell?: string }>();
   const cellNow = src.designId;
   const setPlaying = useCallback((p: { id: string; step: number; cell?: string } | undefined) => setPlayed(p && { ...p, cell: p.cell ?? cellNow }), [cellNow]);
+  // The same cell under its new id (Qixi Q0084): its walkthrough plays on.
+  useEffect(() => onCellRenamed((r) => setPlayed((p) => (p?.cell === r.from ? { ...p, cell: r.to } : p))), []);
   const playing = played?.cell === cellNow ? played : undefined;
   const [bulk, setBulk] = useState<{ minimise: boolean; key: number }>();
   const [helpOpen, setHelpOpen] = useState(false);
@@ -463,7 +466,12 @@ export function ZhinuProvider({ children, openFile }: { children: ReactNode; ope
     if (!c) return;
     setPrefsLive(false);
     void c.call("prefs.get", {}).then((p) => (setPrefsState(p), setPrefsLive(true))).catch(() => undefined);
-    return c.on("prefs", setPrefsState);
+    const offs = [
+      c.on("prefs", setPrefsState),
+      // A cell got another id (Qixi Q0084): the Workspace and Recent shown here go on with it (the session gives them so).
+      c.on("cellId", (e) => setPrefsState((p) => prefsNow(p, (id) => (id === e.from ? e.to : id)))),
+    ];
+    return () => offs.forEach((off) => off());
   }, [src.client]);
   // An agent starts a walkthrough here (D0193): the server sends it to this one window only. A window the
   // person isn't looking at doesn't start it; it says how to watch it instead.

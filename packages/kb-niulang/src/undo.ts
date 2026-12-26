@@ -103,8 +103,18 @@ export class UndoJournal {
    */
   private touchers = new Map<string, Set<Entry>>();
 
+  /** Where each cell was at the last undo or redo: one whose making was undone is redone by its name (Qixi Q0089). */
+  private dirs = new Map<string, string>();
+
   constructor(root: string) {
     this.root = root;
+  }
+
+  /** The folders of `cells`; `now`: every cell there is, with its folder. */
+  foldersOf(cells: readonly string[] | undefined, now: Iterable<readonly [string, string]>): string[] | undefined {
+    const today = new Map(now);
+    for (const [cell, dir] of today) this.dirs.set(cell, dir);
+    return cells?.map((c) => today.get(c) ?? this.dirs.get(c)).filter((x): x is string => !!x);
   }
 
   private stack(m: Map<string, number[]>, by: string): number[] {
@@ -330,12 +340,13 @@ export class UndoJournal {
     }
   }
 
-  undo(by: string, anyway = false): UndoAnswer | null {
-    return this.replay(by, "undo", anyway);
+  /** `within`: only a change that wrote in one of these folders (relative to the root), the newest of them (Qixi Q0089). */
+  undo(by: string, anyway = false, within?: readonly string[]): UndoAnswer | null {
+    return this.replay(by, "undo", anyway, within);
   }
 
-  redo(by: string, anyway = false): UndoAnswer | null {
-    return this.replay(by, "redo", anyway);
+  redo(by: string, anyway = false, within?: readonly string[]): UndoAnswer | null {
+    return this.replay(by, "redo", anyway, within);
   }
 
   /** Units of an entry: each node of a collection file (features.json: id → node), else the whole file. */
@@ -379,9 +390,16 @@ export class UndoJournal {
     return { later: [...found].sort((x, y) => y.seq - x.seq), outside: [...outside] };
   }
 
-  private replay(by: string, kind: "undo" | "redo", anyway: boolean): UndoAnswer | null {
+  /** The newest of a stack's changes that wrote in one of these folders. */
+  private newestIn(st: readonly number[], within: readonly string[]): number | undefined {
+    const dirs = within.map((d) => d.replace(/\\/g, "/").replace(/\/+$/, ""));
+    const inside = (rel: string) => { const f = rel.replace(/\\/g, "/"); return dirs.some((d) => f.startsWith(`${d}/`)); };
+    return [...st].reverse().find((seq) => [...this.log[seq - 1]!.files.keys()].some(inside));
+  }
+
+  private replay(by: string, kind: "undo" | "redo", anyway: boolean, within?: readonly string[]): UndoAnswer | null {
     const st = this.stack(kind === "undo" ? this.undoStacks : this.redoStacks, by);
-    const seq = st.at(-1);
+    const seq = within ? this.newestIn(st, within) : st.at(-1);
     if (seq === undefined) return null;
     const own = this.log[seq - 1]!;
     const { later, outside } = this.blame(seq);
@@ -404,7 +422,7 @@ export class UndoJournal {
     const withThem = [...later.map((l) => ({ by: l.by, label: labelOf(l) })), ...(own.with ?? [])];
     const e: Entry = { seq: this.log.length + 1, by, label: own.label, files, kind, at: new Date().toISOString(), agent: own.agent && own.by === by, undid: [own.seq, ...later.map((l) => l.seq).reverse()], ...(withThem.length ? { with: withThem } : {}) };
     this.log.push(e);
-    st.pop();
+    st.splice(st.indexOf(seq), 1);
     own.gone = true;
     for (const l of later) {
       l.gone = true;

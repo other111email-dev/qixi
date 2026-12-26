@@ -126,7 +126,7 @@ export function BodyTrees({ filter, sketches }: { filter: string; sketches: Sket
   const folds = useFolds(s.model?.id, s.me.id);
   const [selSketch, setSelSketchState] = useState<string>();
   // The selected sketch is also the 3D view's (batch 20 item A): its strip offers Revolve, Hole, Sweep, Loft on it.
-  const setSelSketch = (id: string | undefined) => { setSelSketchState(id); selectSketch(id); };
+  const setSelSketch = (id: string | undefined) => { setSelSketchState(id); selectSketch(id, s.model?.id); };
   const [hoverHome, setHoverHome] = useState<string>();
   const features = trees.flatMap((t) => t.features);
   // Sketches are referenced things (D0111): users are the pads and pockets that extrude them.

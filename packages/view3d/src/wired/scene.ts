@@ -337,7 +337,7 @@ export class WiredScene {
     const refs = picked.parts;
     for (const m of this.marked) (m.emissive.copy((m.userData["was"] as THREE.Color | undefined) ?? new THREE.Color(0)), (m.emissiveIntensity = 1));
     this.marked = [];
-    const accent = new THREE.Color(getComputedStyle(document.documentElement).getPropertyValue("--accent").trim() || "#c98a2b");
+    const accent = new THREE.Color(getComputedStyle(this.viewer.canvas instanceof Element ? this.viewer.canvas : document.documentElement).getPropertyValue("--accent").trim() || "#c98a2b");
     const tint = (m: THREE.MeshStandardMaterial, k: number) => {
       m.userData["was"] ??= m.emissive.clone();
       m.emissive.copy(accent);

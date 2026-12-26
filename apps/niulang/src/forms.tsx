@@ -29,7 +29,7 @@ import { createContext, useContext, useEffect, useRef, useSyncExternalStore, typ
 import { type CommandDef } from "@qixi/workbench";
 import { explodedTransforms, type BodyAnswer, type CurveDraft, type ExplodedView, type FeatureDraft, type SheetFlatAnswer, type SketchSummary } from "@niulang/core";
 import type { NiulangAction } from "@zhinu/core";
-import { meshPicked } from "./feature-tools.tsx";
+import { meshPicked, sketchOf } from "./feature-tools.tsx";
 import { useFeatureCall } from "./features-panel.tsx";
 import { useNiulang } from "./state.tsx";
 
@@ -118,6 +118,8 @@ const SH = formStore<SheetState>({ sketches: [] });
 export const useMoreForms = M.use;
 export const useSurfaceForms = SF.use;
 export const useSheetForms = SH.use;
+/** The open form of these three families, in words, if there is one. */
+export const openFormWords = (): string | undefined => (M.st.form ? MORE_WORDS[M.st.form.kind] : SF.st.form ? SURFACE_WORDS[SF.st.form.kind] : SH.st.form ? SHEET_WORDS[SH.st.form.kind] : undefined);
 
 // ══ More: batch 20 item D (Niulang D0169–D0173): rib, thicken, face fillet, curve and table patterns, the exploded view ══
 
@@ -420,7 +422,7 @@ export function pickedSurface(s: S): { body: string; id: string; title: string }
 /** Why a form can't open now, in words (the strip greys it with this), or false. */
 export function surfaceBlocked(s: S, kind: SurfaceKind, sketch?: string): string | false {
   if (s.model?.kind !== "item") return s.model ? "Open the part (surfaces are made in the part)" : "Open a part first";
-  if (kind === "surface") return sketch ? false : "Click a sketch in the Workspace first (open lines are fine)";
+  if (kind === "surface") return sketch && sketch === sketchOf(s) ? false : "Click a sketch in the Workspace first (open lines are fine)";
   if (!openSurfaces(s).length) return "No open surfaces in this part (Q makes one from a sketch)";
   if (kind === "trim") {
     const p = pickedSurface(s);

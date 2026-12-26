@@ -787,9 +787,11 @@ export interface Methods {
    * a kept measurement, the clash tolerance. Its files put back as they were (files it made are removed). `text` says what it undid ("Undid: push/pull Lid top 2 mm
    * (you)"). `refused`: someone's later change sits on it (the agent padded the same part), in words, with
    * `blocking`; again with `anyway` takes those too, in one step. null: nothing of yours to undo.
+   * `cells` (Qixi Q0089): only a change that wrote in one of these cells counts, the newest of them; a window undoes
+   * what was done in what it shows, never a change in a cell that isn't on screen.
    */
-  undo: { params: { anyway?: boolean; by: string }; result: UndoReply | null };
-  redo: { params: { anyway?: boolean; by: string }; result: UndoReply | null };
+  undo: { params: { anyway?: boolean; cells?: string[]; by: string }; result: UndoReply | null };
+  redo: { params: { anyway?: boolean; cells?: string[]; by: string }; result: UndoReply | null };
   /**
    * Measure in 3D (Niulang D0101, D0102): one thing (a hole's Ø, an edge's length, a body's size) or between two
    * (the gap of parallel faces, between two axes, an angle, the shortest distance), in item / assembly mm. Changes
@@ -1393,8 +1395,11 @@ export interface PadCommand {
   feature?: string;
   /** The feature's readable name (default "Pad N"). */
   title?: string;
-  /** Sketch format v1 (sketch.ts); its `id` names it in sketches.json. */
-  sketch: SketchDraft;
+  /**
+   * A saved sketch by its id, padded as it is saved (session API 69), or a new one inline. An inline copy that names a
+   * saved sketch and differs from it is refused: it may be older, and would undo somebody's change.
+   */
+  sketch: SketchDraft | string;
   /** Needed for `type` "length" (the default). */
   length?: number;
   length2?: number;

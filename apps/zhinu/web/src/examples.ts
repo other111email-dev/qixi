@@ -15,10 +15,9 @@ export async function addExample(z: Z, id: string, name: string, another = false
   try {
     const r = await client.call("examples.add", { id, ...(another ? { another } : {}) });
     if (r.item) {
-      // Mechanical parts only: into the Workspace, and shown in 3D. Who has no list yet gets their first when it opens.
-      const theirs = (await client.call("prefs.get", {})).workspace?.cells;
-      // Asked of the server, not setPrefs: that would show this window Niulang's list alone until the answer.
-      if (theirs && !theirs.includes(r.item)) await client.call("prefs.set", { prefs: { workspace: { cells: [...theirs, r.item] } } });
+      // Mechanical parts only: into the Workspace, and shown in 3D, as any other example; a person's first starts their list.
+      const kept = await workspaceWith(client, r.item);
+      if (kept) await client.call("prefs.set", { prefs: { workspace: { cells: kept } } });
       openThreeD({ cell: r.item });
       if (r.made) toast(`Added ${name} to your knowledge base`);
       return undefined;
@@ -29,7 +28,9 @@ export async function addExample(z: Z, id: string, name: string, another = false
     if (kept) z.setPrefs({ workspace: { cells: kept } });
     await z.src.refreshDesigns();
     window.dispatchEvent(new CustomEvent("zhinu-open-cell-front", { detail: { cell: r.designId } }));
-    toast(r.made ? `Added ${name} to your knowledge base: change it as you like` : `${name} was already in your knowledge base`);
+    // Where people sign in, the one that is there is everybody's (Q0092): whose it is, and that a change is for all.
+    const by = r.made ? undefined : (await client.call("cells.list", {}).catch(() => [])).find((c) => c.id === r.designId)?.by;
+    toast(r.made ? `Added ${name} to your knowledge base: change it as you like` : by ? `${name} was already here (${by} added it). Everybody works on this one` : `${name} was already in your knowledge base`);
     return undefined;
   } catch (e) {
     toast(`Couldn't add the example: ${(e as Error).message}`);

@@ -15,6 +15,7 @@ import { besideParts, drawnByScene, standKey, standOf } from "@qixi/view3d/wired
 import { poseOfRun, startOf } from "@qixi/view3d/open-view";
 import { Viewer } from "@qixi/view3d/viewer";
 import { type Anchor, type LiveState, plainNet, type SessionClient, wiredAnchors, WiredNets, wiredPicked, wiredWords, type WiringView } from "@zhinu/core";
+import { useViewCubeShown } from "@qixi/workbench";
 import { type CSSProperties, type Ref, useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState } from "react";
 import { useLive } from "../code/use-live.ts";
 import type { ViewHandle } from "./Board2D.tsx";
@@ -74,6 +75,8 @@ function Drawn({ client, cell, folders, dark, ref }: Props) {
   }, []);
   // After the app has set the theme's colours (a child's effects run before its parent's).
   useEffect(() => { const f = requestAnimationFrame(() => scene.current?.v.applyTheme()); return () => cancelAnimationFrame(f); }, [dark]);
+  const cubeShown = useViewCubeShown();
+  useEffect(() => scene.current?.v.showCube(cubeShown), [cubeShown]);
   const drawnOnce = useRef(false);
   useEffect(() => {
     const v = scene.current?.v;

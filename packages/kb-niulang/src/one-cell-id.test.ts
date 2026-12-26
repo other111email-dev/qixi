@@ -20,6 +20,9 @@ it("two cells of the same name in two projects: two ids, the same two in both ap
   const { designId: b } = await call("cell.create", { name: "Arm", project: "crane" });
   expect(new Set([a, b]).size).toBe(2);
   for (const id of [a, b]) {
+    await call("cell.open", { id }); // Niulang lists a schematic once it has a breadboard
+    const v = await call("wiring.get", { fresh: true });
+    await call("wiring.write", { wiring: v.wiring, ...(v.hash ? { baseHash: v.hash } : {}), why: "test" });
     expect(await zhinuIds()).toContain(id);
     expect(await niulangIds()).toContain(id);
     expect((await call("cell.open", { id })).designId).toBe(id);

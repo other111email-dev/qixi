@@ -9,7 +9,7 @@ import { existsSync } from "node:fs";
 import { join, relative } from "node:path";
 import { type Actor, applyRow, cellTableText, checkCellTable, type ConfigUse, emptyTable, type CellRowsTable, type CellTableInfo, type Methods, parseCellTable, type Project, pickRow, removeRow, schematicRefs, setRow, type SimModelEntry } from "@zhinu/core";
 import { cellOfDesignDir, cellPaths, CONFIG_VIEW, knowledgeFileOf, shortNodeId, TESTBENCHES_DIR, testbenchTests } from "@zhinu/kb";
-import { isInside, cellFrontMatter, cellIndex, findCellByRef, isLibraryPartId, moveCell, openKb, readCellTableText, readKnowledgeDir, writeCellTableText, writeNode } from "@zhinu/kb-host";
+import { isInside, cellFrontMatter, cellIndex, cellToWrite, isLibraryPartId, moveCell, openKb, readCellTableText, readKnowledgeDir, writeCellTableText, writeNode } from "@zhinu/kb-host";
 import { loadDesignAt, resolveDesignDir } from "@zhinu/kb-zhinu";
 import { madeBy } from "./whose.ts";
 import { writeCellMeta } from "./workspace.ts";
@@ -67,8 +67,9 @@ function cellOf(h: CellTableHost, cell: string | undefined): { kb: string; id: s
   const kb = h.workspace();
   if (!kb) throw new Error("Cell tables need a knowledge base; this server has none");
   const openCell = openCellOf(h, kb);
-  const c = cell ? findCellByRef(kb, cell) : openCell ? findCellByRef(kb, openCell) : undefined;
-  if (!c) throw new Error(cell ? `No cell "${cell}" in this knowledge base` : "No cell is open: name one with `cell`");
+  const named = cell || openCell;
+  if (!named) throw new Error("No cell is open: name one with `cell`");
+  const c = cellToWrite(kb, named);
   const project = c.dir === openCell ? h.state() : loadDesignAt(kb, resolveDesignDir(kb, c.dir));
   return { kb, id: c.id, dir: c.dir, ...(project ? { project } : {}) };
 }
@@ -168,14 +169,12 @@ export function cellTableHandlers(h: CellTableHost): Handlers {
     "cell.move": ({ cell, project, library, folder, testbenchFor, dryRun }, client) => {
       const kb = h.workspace();
       if (!kb) throw new Error("Moving cells needs a knowledge base; this server has none");
-      const c = findCellByRef(kb, cell);
-      if (!c) throw new Error(`No cell "${cell}" in this knowledge base`);
+      const c = cellToWrite(kb, cell);
       if (!library && (folder !== undefined || testbenchFor !== undefined)) throw new Error("folder and testbenchFor are for a move into a library");
       if (!library && !project) throw new Error("Say where to: project or library");
       // A bench into libraries/testbenches/ (Qixi Q0045; no longer beside its part, D0514 point 4 superseded): the part
       // must be a library part; it becomes the bench's first tests: entry.
-      const part = testbenchFor !== undefined ? findCellByRef(kb, testbenchFor) : undefined;
-      if (testbenchFor !== undefined && !part) throw new Error(`No cell "${testbenchFor}" to be a testbench for`);
+      const part = testbenchFor !== undefined ? cellToWrite(kb, testbenchFor) : undefined;
       if (part && part.dir === c.dir) throw new Error("A cell can't be its own testbench");
       if (part && library !== TESTBENCHES_DIR) throw new Error(`A testbench goes into libraries/${TESTBENCHES_DIR}/ (library "${TESTBENCHES_DIR}"), not beside its part: every cell of a library of parts must be placeable (Qixi Q0045)`);
       if (part && !isLibraryPartId(kb, part.id)) throw new Error(`${part.id} isn't a library part: a bench in libraries/${TESTBENCHES_DIR}/ tests only library parts (give fits: in its README for project cells, or keep the bench in a project)`);

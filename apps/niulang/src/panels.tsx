@@ -6,7 +6,7 @@
 import { whiteboardItem } from "./stores.ts";
 import { useEffect, useMemo, useRef, useState, useContext } from "react";
 import { type BodyTreeView, type Interface, type NamedRef } from "@niulang/core";
-import { aiName, noAiWords, AiPicker, ModelSettingsForm, CameraCapture, Chat, isOwner, lazyPanel, useChatAi, typingIn, Explorer, type FileEntry, KB_ROOT_NAME, kbRootDetail, type InkStore, Markdown, MicButton, PanelInkTarget, type SlashCommand, touchScreen, useTalkKey, useVoice, useWebcam, Whiteboard, type WhiteboardStore, beginTalk, createTalkInsert, deliverRelease, finishTalk, talkAutoSend } from "@qixi/workbench";
+import { useViewCubeShown, aiName, askBeforeClose, noAiWords, AiPicker, ModelSettingsForm, CameraCapture, Chat, isOwner, lazyPanel, useChatAi, typingIn, Explorer, type FileEntry, KB_ROOT_NAME, kbRootDetail, type InkStore, Markdown, MicButton, PanelInkTarget, type SlashCommand, touchScreen, useTalkKey, useVoice, useWebcam, Whiteboard, type WhiteboardStore, beginTalk, createTalkInsert, deliverRelease, finishTalk, talkAutoSend } from "@qixi/workbench";
 import { isJsonlFile, jsonlToMarkdown, type SessionClient, showCombo, type VoiceStatus, type SpokenWord } from "@zhinu/core";
 import { useKeymap } from "./keys.tsx";
 import { chatStore, niulangChatHost, niulangCommands, niulangChatInk } from "./chat.ts";
@@ -34,6 +34,7 @@ import { NEW_PART_EVENT } from "./item-sections.ts";
 import { itemOfPath, type ItemRow, NiulangCtx, SlotsCtx, useNiulang } from "./state.tsx";
 import { isNarrow, isOneEntry, paneOpen } from "./pane-state.ts";
 import { askAddCell, CellRow } from "./cell-find.tsx";
+import { mayLoseIt, unfinished } from "./unfinished.ts";
 import { VIEW_IDS } from "./windows.ts";
 import { firstDrawn } from "./session.ts";
 import { ROW_ICON } from "./icons.tsx";
@@ -55,10 +56,12 @@ export const showPanel = (id: string, params?: Record<string, unknown>) => windo
  * What a window says when it has nothing of the open item to show (Niulang D0053): opening, not in the knowledge
  * base, couldn't be read, or nothing open. Never the previous item's contents.
  */
-export function openNote(s: Pick<ReturnType<typeof useNiulang>, "selected" | "opening" | "items" | "model">): string | undefined {
+export function openNote(s: Pick<ReturnType<typeof useNiulang>, "selected" | "opening" | "items" | "model"> & { slot?: { given?: unknown } }): string | undefined {
   const title = (id: string) => s.items.find((i) => i.id === id)?.title ?? id;
   if (s.model && s.model.id === s.selected) return undefined;
   const o = s.opening;
+  // The page's open cell isn't in the knowledge base (KiCad's demos, a folder opened on its own): there is nowhere for a 3D.
+  if (o?.state === "missing" && s.slot?.given) return `${o.id} is not a cell of the knowledge base, so it has no 3D view. Open another cell and this window follows it, or pick one in its title.`;
   if (o?.state === "missing") return `There is no cell "${o.id}" in the knowledge base (it may have been removed or renamed). Pick one in the Workspace.`;
   if (o?.state === "failed") return `Couldn't open ${title(o.id)}: ${o.text ?? "unknown error"}`;
   if (s.selected) return `Opening ${title(s.selected)}…`;
@@ -110,14 +113,16 @@ export function FeaturePane({ width }: { width: number }) {
   const nFeatures = Object.values(s.trees).reduce((n, t) => n + t.features.length, 0);
   // d6: one entry once the cell is read (an assembly's mates once they are).
   const allF = Object.values(s.trees).flatMap((t) => t.features);
-  const oneEntry = here ? isOneEntry({
+  // A schematic's cell with no 3D yet (Zhinü's 3D window opens on it, Qixi Q0089): the pane is where one begins.
+  const begin = here && !!item.noBody && !s.bodies.length;
+  const oneEntry = here ? !begin && isOneEntry({
     kind: item.cellKind, features: nFeatures, imports: allF.filter((x) => x.feature.feature === "imported").length, bodies: s.bodies.length,
     named: s.refs.filter((r) => refNamed(r.ref)).length, parts: s.model?.instances.length ?? 0, mates: s.mate.mates?.mates.length ?? 0,
   }) : undefined;
   const open = paneOpen({ pref, force, width, oneEntry, waiting });
   const kind = item ? (item.cellKind === "assembly" ? `assembly · ${s.model?.instances.length ?? 0} parts · ${s.mate.mates?.mates.length ?? 0} mates` : item.cellKind === "mechanical" ? `part · ${nFeatures} feature${nFeatures === 1 ? "" : "s"}` : KIND_ONE[item.cellKind].toLowerCase()) : "";
   const status = here ? itemStatus(s, sketches) : [];
-  const foot = (!item || part) && (
+  const foot = (!item || part || !!item.noBody) && (
     <div className={`${item ? "nl-in-item " : ""}nl-items-foot`}>
       <SketchList filter={f} rows={false} onRows={setSketches} />
       <PadForm />
@@ -160,7 +165,7 @@ export function FeaturePane({ width }: { width: number }) {
           <p className="muted" role="status">{s.opening?.state === "missing" ? openNote(s) : s.items.length ? "Nothing open: pick a cell above, or in the Workspace." : s.error ? "" : "No cells yet."}{s.opening?.state !== "missing" && !s.error && s.client.hello.access?.level !== "viewer" && <> <button type="button" className="link in-text" onClick={() => askAddCell()}>Add your own</button> or <button type="button" className="link in-text" onClick={() => askAddCell("", "example")}>start from an example</button>.</>}</p>
         ))}
         {/* New sketch… and Pad a sketch… (the pane's tools since L9; also find-a-command and the chat): their forms open here, in a quiet footer. */}
-        {foot}
+        {!(s.slot.given && s.opening?.state === "missing") && foot}
       </section>
     </aside>
   );
@@ -386,6 +391,7 @@ export function ViewPanel({ ink, searchFirst }: { ink: InkStore; searchFirst?: n
   const tick = (cams.current ??= camTick());
   // The view cube's target under the pointer, named under it (batch 18 item 12).
   const [cubeHot, setCubeHot] = useState<string>();
+  const cubeShown = useViewCubeShown();
   const firstModel = useRef<string>(undefined);
   // The newest click handler (set below), for the viewer's clicks.
   const clickRef = useRef<NonNullable<Viewer["onClick"]>>(() => undefined);
@@ -395,6 +401,10 @@ export function ViewPanel({ ink, searchFirst }: { ink: InkStore; searchFirst?: n
   // The window the view is in: popped out (Pop out, Niulang D0025) it is another window, and the view is
   // built again there (its WebGL canvas, size watch and frames belong to one window), with the same camera.
   const win = useHostWindow(host);
+  // Closing it with something half done asks first.
+  const sNow = useRef(s);
+  sNow.current = s;
+  useEffect(() => askBeforeClose(VIEW_IDS[s.slot.index]!, () => mayLoseIt(unfinished(sNow.current), win ?? window)), [s.slot.index, win]);
   const kept = useRef<{ model: string; camera: ViewerCamera }>(undefined);
   const testHooks = useRef<unknown>(undefined);
   const [built, setBuilt] = useState(0);
@@ -423,6 +433,7 @@ export function ViewPanel({ ink, searchFirst }: { ink: InkStore; searchFirst?: n
     };
   }, [win]);
 
+  useEffect(() => viewer.current?.showCube(cubeShown), [built, cubeShown]);
   useEffect(() => {
     if (import.meta.env.DEV && s.slot.front && testHooks.current) (window as unknown as { niulangTest?: unknown }).niulangTest = testHooks.current;
   }, [built, s.slot.front]);
@@ -546,7 +557,8 @@ export function ViewPanel({ ink, searchFirst }: { ink: InkStore; searchFirst?: n
     <CellRow searchFirst={searchFirst} />
     <section className="nl-view with-pane">
       {/* The cell's features, a slim pane on the view's left (batch 25 L9, Niulang 0218); folds by itself when narrow (d5b) or for a one-entry cell (d6). */}
-      {!bench && <FeaturePane width={width} />}
+      {/* In Zhinü's page another cell comes by itself: what was typed in the pane was for the one before (Qixi Q0089). */}
+      {!bench && <FeaturePane key={s.slot.given ? s.selected ?? "" : ""} width={width} />}
       {/* See through, Fit view: in the key strip under the view (Niulang D0104); here only which bodies show. */}
       {!bench && bodies.length > 1 && (
         <div className="nl-tools" aria-label="Bodies shown">
@@ -578,7 +590,7 @@ export function ViewPanel({ ink, searchFirst }: { ink: InkStore; searchFirst?: n
         {!bench && model?.kind === "assembly" && <MateLayer host={host} />}
         {!bench && model?.kind === "item" && <DrawModelLayer ink={ink} host={host} />}
         {!bench && model && <FollowCam tick={tick}>{(cam) => <><DimLabels cam={cam} /><ToleranceLabel cam={cam} /></>}</FollowCam>}
-        {!no3d && <ViewCubeControls viewer={viewer} hot={cubeHot} />}
+        {!no3d && cubeShown && <ViewCubeControls viewer={viewer} hot={cubeHot} />}
         {/* A tool belongs to the 3D window in front (batch 26 N3): its card shows there only. */}
         {!bench && s.slot.front && <MeasureCard host={host} />}
         {!bench && <ViewProblem />}

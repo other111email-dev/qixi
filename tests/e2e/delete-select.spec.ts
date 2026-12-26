@@ -5,6 +5,7 @@
  * touches; Ctrl+Shift takes away; Esc clears; middle-drag pans; the explorer deletes exports to the trash and
  * the Trash dialog restores them. Written in daytime (no Playwright then); the coordinator runs it.
  */
+import { byCell, cellIdRe } from "./cell-id.ts";
 import { expect, type Page, test } from "@playwright/test";
 import { type Actor, connectSession, type SessionClient } from "@zhinu/core";
 
@@ -16,9 +17,9 @@ async function open(page: Page, design: string) {
   await page.goto(`/?design=${encodeURIComponent(design)}`);
   await expect(page.locator(".conn-live")).toBeVisible();
   const watcher = await session();
-  await expect.poll(async () => (await watcher.call("state.get", {}))?.designId, { timeout: 15_000 }).toBe(design);
+  await expect.poll(async () => (await watcher.call("state.get", {}))?.designId, { timeout: 15_000 }).toMatch(cellIdRe(design));
   watcher.close();
-  await expect(page.locator(`.app[data-design="${design}"]`)).toBeVisible({ timeout: 15_000 });
+  await expect(page.locator(`.app${byCell("data-design", design)}`)).toBeVisible({ timeout: 15_000 });
   await expect(page.locator("canvas.viewer").first()).toHaveAttribute("data-view", /scale/);
 }
 async function toPage(page: Page, p: { x: number; y: number }) {
@@ -174,6 +175,7 @@ test("the explorer deletes a design's exports to the trash, and the Trash dialog
   const r1 = await part(c, "R1");
   await c.call("dispatch", { commands: { type: "symbol.setField", args: { uuid: r1.uuid, name: "Value", value: "4k7" } } as never });
   await c.call("kb.check", {});
+  await page.locator('[data-files-tab="files"]').click();
   // rc_filter's own exports: with the knowledge base the only root (D0448), other designs' folders (and their exports) show too.
   const design = page.locator(".explorer div:has(> .tree-dir.tree-revealed)").first();
   const dir = design.locator(".tree-dir", { hasText: /^▸ exports$|^▾ exports$/ }).first();

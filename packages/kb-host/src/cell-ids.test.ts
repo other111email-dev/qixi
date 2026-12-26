@@ -63,7 +63,7 @@ describe("older names", () => {
     const { root, cell } = kb();
     for (const ref of ["my/driver-v2", "ne555", "projects/old-project/driver-v2"]) expect(cellIdNow(root, ref)).toBe(ref);
     expect(cellOfOldLink(root, "my/driver-v2")).toMatchObject({ id: "driver", guess: true });
-    expect(cellOfOldLink(root, "projects/old-project/driver-v2")).toMatchObject({ id: "driver", guess: true });
+    expect(cellOfOldLink(root, "projects/old-project/driver-v2")).toBeUndefined(); // a path is an id where two cells carry one
     expect(cellOfOldLink(root, "my/driver")).not.toHaveProperty("guess");
     expect(cellOfOldLink(root, "driver-v2")).toBeUndefined(); // an id is never guessed
     cell("projects/crane/driver-v2", "crane-driver", "Another");

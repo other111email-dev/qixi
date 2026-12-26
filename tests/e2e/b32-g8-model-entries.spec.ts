@@ -7,6 +7,7 @@
  * Everything a test makes in the (throwaway, shared) knowledge base is deleted again, and Recent and the Workspace are
  * put back, in afterEach.
  */
+import { byCell } from "./cell-id.ts";
 import { expect, type Page, test } from "@playwright/test";
 import { type Actor, connectSession, newSimText, type Prefs, type SessionClient } from "@zhinu/core";
 import { addonsOn, offReason } from "./features.ts";
@@ -37,7 +38,7 @@ async function session() {
 async function goto(page: Page, cell: string) {
   await page.goto(`/?design=${encodeURIComponent(cell)}`);
   await expect(page.locator(".conn-live")).toBeVisible({ timeout: 30_000 });
-  await expect(page.locator(`.app[data-design="${cell}"]`)).toBeVisible({ timeout: 30_000 });
+  await expect(page.locator(`.app${byCell("data-design", cell)}`)).toBeVisible({ timeout: 30_000 });
 }
 /** A new cell (kept in `made` for the cleanup), and its folder. */
 async function newCell(c: SessionClient, name: string) {

@@ -625,9 +625,10 @@ export const TOOLS: ToolDef[] = [
   }),
 
   tool("open_cell", "Open a cell in the user's Zhinü window you work with (the user sees it there; their other windows keep their own cells). Use an id from list_cells.", { id: z.string() }, async ({ id }, ctx) => {
-    await ctx.call("cell.open", { id });
+    const r = await ctx.call("cell.open", { id });
     await ctx.reload?.();
-    return `Opened ${id}.`;
+    const now = r?.designId ?? id;
+    return `Opened ${now}.${r?.guess ? ` "${id}" is an old name that no cell has now; ${now} is the one whose folder is called that. Make sure it is the cell that was meant before you change anything.` : now !== id ? ` It was called ${id} before.` : ""}${r?.saveProblem ? ` ${r.saveProblem}.` : ""}`;
   }),
 
   tool(

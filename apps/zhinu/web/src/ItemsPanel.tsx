@@ -442,8 +442,9 @@ export function ItemsPanel() {
   const menu = (path: string[]): TreeMenuItem[] => {
     if (path[1] === KNOWLEDGE_ROW) return [{ label: "Open the Knowledge wiki", run: () => onOpen(path) }];
     const other = path[0]?.startsWith("cell:") ? elsewhere(path[0].slice(5)) : undefined;
+    const asked = viewOfRowKey(path[1]);
     if (other) return [
-      { label: !other.library || path.length > 1 && CELL_VIEW_APP[viewOfRowKey(path[1]) ?? "symbol"] === "niulang" ? (viewOfRowKey(path[1]) === "drawing" ? "Open in Niulang" : "Open in 3D") : "Open in the Library view", run: () => onOpen(path) },
+      { label: !other.library || asked && CELL_VIEW_APP[asked] === "niulang" ? (!asked || IN_ZHINU_TOO.has(asked) ? "Open in 3D" : "Open in Niulang") : "Open in the Library view", run: () => onOpen(path) },
       { label: "Remove from Workspace", run: () => removeCell(path[0]!.slice(5)), disabled: !mine.includes(path[0]!.slice(5)) },
     ];
     if (path[0]?.startsWith("cell:") && path.length === 1) return cellMenu(path[0].slice(5));

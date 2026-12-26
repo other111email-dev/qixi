@@ -4,6 +4,7 @@
  * `sim.setup.edit` for the setup, `sim.file.write` / `sim.file.remove` for test files (D0124), `sim.setup.run` and
  * `sim.runs.*` for runs. The agent's tools call the same methods, so both see and change one setup.
  */
+import { onCellRenamed, useCellVisit } from "../cell-renames.ts";
 import { type CommandCall, DECK_FILE, LOG_FILE, RESULTS_FILE, emptySetup, parseSimPath, simPaths, newSimText, simForm, type ResultLine, type ResultsTable, type SetupOp, type SimFileInfo, type SimRunSummary, type SimSetup } from "@zhinu/core";
 import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
 import { signalOutcome } from "@qixi/workbench/companion";
@@ -71,6 +72,7 @@ export function useSimulationData(client: Client | undefined, cell: string | und
   /** Edits and test-file changes go out one at a time, in order. */
   const queue = useRef<Promise<unknown>>(Promise.resolve());
 
+  const visit = useCellVisit(cell);
   // A new cell: nothing of the old one stays (its runs, files, setup; the poll would read the old cell's run).
   useEffect(() => {
     setPicked(undefined);
@@ -82,7 +84,8 @@ export function useSimulationData(client: Client | undefined, cell: string | und
     setFiles([]);
     setError(undefined);
     latest.current = emptySetup();
-  }, [cell]);
+  }, [visit]);
+  useEffect(() => onCellRenamed((r) => setGot((g) => (g?.cell === r.from ? { ...g, cell: r.to } : g))), []);
   // Anyone's change (the agent's too) shows here: files and the design change → read again.
   useEffect(() => (client ? client.on("files", refresh) : undefined), [client, refresh]);
   useEffect(() => {

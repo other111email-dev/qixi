@@ -9,6 +9,7 @@ import { ACTIONS_OF, defaultsPatch, keymapOf, keymapPatch, overridesOf, SIM_KEEP
 import { currentSituation, HotkeyIndex, pressKey, setKeyStripHidden, useKeyStripHidden } from "@qixi/workbench";
 import { useState } from "react";
 import { useZhinu } from "./context.tsx";
+import { threeDKeys } from "./three-d-windows.ts";
 
 /**
  * Zhinü's keys in the shell's index (@qixi/workbench HotkeyIndex, batch 11 item 9, D0256), with her preferences
@@ -16,8 +17,8 @@ import { useZhinu } from "./context.tsx";
  */
 export function HotkeyHelp({ query, onAsk, runAction }: { query?: string; onAsk?(text: string): void; runAction?(action: string): void }) {
   const z = useZhinu();
-  // The schematic's keys, or the layout editor's (D0262) when it was in use.
-  const [which, setWhich] = useState<"zhinu" | "layout">(currentSituation().startsWith("layout") ? "layout" : "zhinu");
+  // The 3D window's keys when it is in front (Niulang's, Qixi Q0089), else the schematic's, or the layout editor's (D0262) when it was in use.
+  const [which, setWhich] = useState<"zhinu" | "layout" | "niulang">(threeDKeys.here() ? "niulang" : currentSituation().startsWith("layout") ? "layout" : "zhinu");
   const stripHidden = useKeyStripHidden();
   return (
     <HotkeyIndex
@@ -28,21 +29,23 @@ export function HotkeyHelp({ query, onAsk, runAction }: { query?: string; onAsk?
       onReset={() => z.setPrefs(defaultsPatch(which))}
       onClose={() => z.setHelpOpen(false)}
       resetLabel={which === "zhinu" ? "Reset to KiCad's" : "Reset to the defaults"}
-      appName={which === "zhinu" ? "Zhinü" : "Layout"}
+      appName={which === "zhinu" ? "Zhinü" : which === "layout" ? "Layout" : "Niulang"}
       {...(query ? { query } : {})}
       {...(onAsk ? { onAsk } : {})}
-      {...(runAction && which === "zhinu" ? { runAction } : which === "layout" ? { runAction: (a: string) => pressKey(keymapOf(z.prefs, "layout")[a]?.[0]) } : {})}
+      {...(runAction && which === "zhinu" ? { runAction } : which !== "zhinu" ? { runAction: (a: string) => void setTimeout(() => pressKey((keymapOf(z.prefs, which) as Record<string, string[]>)[a]?.[0]), 0) } : {})}
       keyOnly={["help", "talk", "compareBefore", "compareAfter"]}
-      commandWindows={which === "zhinu" ? ["schematic"] : ["layout"]}
+      commandWindows={which === "zhinu" ? ["schematic"] : which === "layout" ? ["layout"] : ["view"]}
       hint="Click a row to do it; click its key to change it. Or just ask in the chat: “what's the key for wires?”, “make wire Ctrl+W”."
       // The schematic's Ctrl+click toggles (D0457); the layout has no Ctrl toggle: Ctrl+press on a part starts Move alone (D0499).
       foot={which === "zhinu"
         ? "Click to select; Shift+click adds, Ctrl+click toggles; drag a part to move it with the selection (its wires follow), Ctrl+drag moves it alone. Zoom: wheel or pinch. Pan: right- or middle-drag, or one finger."
+        : which === "niulang" ? "3D view: drag to orbit, right-drag to pan, scroll to zoom; click a hole or a named face to see its other side."
         : "Click to select; Shift+click adds or takes out; drag a part to move it with the selection, its tracks following; Ctrl+drag moves it alone (tracks stay). Zoom: wheel or pinch. Pan: right- or middle-drag, or one finger."}
     >
         <div className="help-prefs">
           <button type="button" className={`chip${which === "zhinu" ? " on" : ""}`} aria-pressed={which === "zhinu"} onClick={() => setWhich("zhinu")}>Schematic keys</button>
           <button type="button" className={`chip${which === "layout" ? " on" : ""}`} aria-pressed={which === "layout"} onClick={() => setWhich("layout")}>Layout keys</button>
+          {z.has("niulang") && <button type="button" className={`chip${which === "niulang" ? " on" : ""}`} aria-pressed={which === "niulang"} onClick={() => setWhich("niulang")}>3D keys</button>}
           <label><input type="checkbox" checked={!stripHidden} onChange={(e) => setKeyStripHidden(!e.target.checked)} /> Show the key strip (words + keys under the schematic and the layout)</label>
         </div>
         <div className="help-prefs">

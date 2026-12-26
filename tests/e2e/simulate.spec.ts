@@ -6,6 +6,7 @@
  * Each test works on a copy of a fixture in the (throwaway) knowledge base: a cell needs a folder there to have a
  * simulation view. Skipped when ngspice isn't installed (program or library).
  */
+import { byCell } from "./cell-id.ts";
 import { expect, type Page, test } from "@playwright/test";
 import { type Actor, connectSession, newSimText, type Prefs, type SessionClient, simForm } from "@zhinu/core";
 
@@ -33,7 +34,7 @@ async function openCopy(page: Page, fixture: string) {
   await c.call("cell.open", { id: cell });
   await page.goto(`/?design=${encodeURIComponent(cell)}`);
   await expect(page.locator(".conn-live")).toBeVisible();
-  await expect(page.locator(`.app[data-design="${cell}"]`)).toBeVisible({ timeout: 15_000 });
+  await expect(page.locator(`.app${byCell("data-design", cell)}`)).toBeVisible({ timeout: 15_000 });
   return { c, cell };
 }
 

@@ -33,7 +33,7 @@ import { CALL_EVENT, Companion } from "./companion/ZhinuCompanion.tsx";
 import { isThreeD, openThreeD } from "./three-d-open.ts";
 import { ADDON_PANELS } from "./addon-panels.tsx";
 import { type LibraryRequest, openLibrary } from "./library-open.ts";
-import { askBeforeClose, closePanel, useConnectionLost } from "@qixi/workbench";
+import { askBeforeClose, closePanel, applyViewCube, looksOnly, setDrawLooksOnly, useConnectionLost } from "@qixi/workbench";
 import { CODE_EVENT, type CodeRequest } from "./code/open.ts";
 import { allDrafts, bringBack, filePlace, keptText, mayLose, useDraft, useKeptWords } from "./code/drafts.ts";
 import { besidePartner, LIVE_PLOT, rememberHands, tuckSchematic } from "./live/pair.ts";
@@ -62,6 +62,8 @@ import { tableTitleOf } from "./table/table-title.ts";
 import { inDesktopApp, nameOf, type OpenTab, openLocalFile, openTab, panelIdOf, pasteProductLink, readText, takeSharedLink } from "./workbench/tabs.ts";
 import { webInstead } from "./workbench/web-links.tsx";
 import { KNOWLEDGE_EVENT } from "./knowledge-open.ts";
+import { isNiulangWindow, planThreeD, THREE_D_ADDON, THREE_D_EVENT, type ThreeDParams, type ThreeDRequest } from "./three-d-open.ts";
+import { threeDKeys, threeDWindows } from "./three-d-windows.ts";
 import type { KnowledgeTarget } from "@qixi/workbench";
 import { CHAT_PANEL, drawMode, FilesWindow, filesWindow, keptChatWidth, narrowWindow, rememberedChatWidth, useLeavesMarker, setUpWindow, setUpWindows, ShellBar, useDrawing, windowActions, WindowTab, type WindowSetup } from "@qixi/workbench";
 import { type DeletePlace, OpenDialog, PanelInkTarget, useExplorerDelete } from "@qixi/workbench";
@@ -95,6 +97,10 @@ const ImportWizard = lazyPanel(() => import("./Interop.tsx"), "ImportWizard", nu
 const SimFileEditor = lazyPanel(() => import("./sim/SimFileEditor.tsx"), "SimFileEditor");
 const BoardPanel = lazyPanel(() => import("./board/index.ts"), "BoardPanel");
 const LayoutWindow = lazyPanel(() => import("./board/board-window.tsx"), "LayoutWindow");
+// Niulang's 3D window (batch 50 item 3, Qixi Q0089): three.js and all of Niulang's code come with the first one.
+const ThreeDWindow = lazyPanel(() => import("./three-d/ThreeDWindow.tsx"), "ThreeDWindow");
+const SketchWindow = lazyPanel(() => import("./three-d/ThreeDWindow.tsx"), "SketchWindow");
+const ThreeDHost = lazyPanel(() => import("./three-d/ThreeDWindow.tsx"), "ThreeDHost", null);
 const BrowserPanel = lazyPanel(() => import("./workbench/BrowserPanel.tsx"), "BrowserPanel");
 const PdfPanel = lazyPanel(() => import("./workbench/PdfPanel.tsx"), "PdfPanel");
 const PlotPanel = lazyPanel(() => import("./workbench/PlotPanel.tsx"), "PlotPanel");
@@ -354,6 +360,9 @@ const rawComponents = {
   library: (p: IDockviewPanelProps<LibraryRequest>) => <LibraryView req={p.params ?? {}} />,
   // The Knowledge window (Qixi Q0043, batch 38 b6): a cell's wiki, from its 📖 Knowledge row.
   knowledge: (p: IDockviewPanelProps<KnowledgeTarget>) => <KnowledgePanel {...p} />,
+  // Niulang's 3D window (Qixi Q0089), named as in Niulang's own page.
+  view: (p: IDockviewPanelProps<ThreeDParams>) => <ThreeDWindow {...p} />,
+  sketch: (p: IDockviewPanelProps<{ sketch: string; item: string }>) => <SketchWindow {...p} />,
   // The Code window (batch 45 item 5, D0529): the open cell's programs and their run.
   code: (p: IDockviewPanelProps<CodeRequest>) => <CodeWindow req={p.params ?? {}} panelId={p.api.id} onTitle={(t) => p.api.setTitle(t)} />,
   // The symbol editor (D0233): its own window, opened from the library view or a part's card.
@@ -387,7 +396,7 @@ const rawComponents = {
 };
 
 /** What each kind of window shows, in words, for ink drawn over it (D0107). */
-const VIEW_NAMES: Record<string, string> = { knowledge: "Knowledge", code: "Code", explorer: "Files", items: "Workspace", schematic: "schematic", file: "file", chat: "Chat", board: "layout", session: "Session map", library: "Library", symbol: "Symbol editor", scratch: "Whiteboard", lab: "Lab bench", faults: "Faults", pdf: "PDF", browser: "Browser", table: "table", plot: "plot" };
+const VIEW_NAMES: Record<string, string> = { view: "3D", sketch: "Sketch", knowledge: "Knowledge", code: "Code", explorer: "Files", items: "Workspace", schematic: "schematic", file: "file", chat: "Chat", board: "layout", session: "Session map", library: "Library", symbol: "Symbol editor", scratch: "Whiteboard", lab: "Lab bench", faults: "Faults", pdf: "PDF", browser: "Browser", table: "table", plot: "plot" };
 
 /**
  * Every panel takes over zoom keys in the window it's in, so a popped-out window zooms on its own and follows the theme (@qixi/workbench windows.tsx, D0255),
@@ -597,7 +606,7 @@ function ZhinuWindowExtras({ group }: IDockviewHeaderActionsProps) {
 const GroupActions = windowActions({ popoutUrl: "/popout.html", toast, extra: (p) => <ZhinuWindowExtras {...p} /> });
 /** Every Zhinü window, main and pop-outs: zoom on its own, the theme, the app's keys (windows.tsx). */
 // Minimum widths (batch 36 M, Q0034): schematics and layouts need room for their bars; the rest take the shared ones.
-const WINDOWS: WindowSetup = { app: "zhinu", each: installAppKeys, minWidth: (id) => (id.startsWith("schematic") || id.startsWith("board") ? 320 : undefined) };
+const WINDOWS: WindowSetup = { app: "zhinu", each: installAppKeys, minWidth: (id) => (id.startsWith("schematic") || id.startsWith("board") || isNiulangWindow(id) ? 320 : undefined) };
 
 export function App() {
   const api = useRef<DockviewApi | null>(null);
@@ -792,6 +801,18 @@ function showCode(d: DockviewApi, req: CodeRequest) {
   if (!narrow()) tuckSchematic(d, isSideId);
 }
 
+/** A 3D window (Qixi Q0089): the one asked for brought forward, else opened beside the main views. */
+function showThreeD(d: DockviewApi, req: ThreeDRequest, openCell: string | undefined) {
+  const plan = planThreeD(d, req, openCell, Date.now(), threeDKeys.busy);
+  if ("full" in plan) return toast("Four 3D windows are open: close one first, or pick another cell in a window's title.");
+  if ("show" in plan) {
+    const p = d.getPanel(plan.show)!;
+    if (plan.params) p.api.updateParameters({ ...p.params, ...plan.params });
+    return p.api.setActive();
+  }
+  d.addPanel({ id: plan.add, component: "view", title: "3D", params: plan.params, ...withPosition(besideMain(d, views.front())) });
+}
+
 /** The library view (D0216): one window, brought forward and sent to what was asked for (a cell, a part to bind). */
 function showLibrary(d: DockviewApi, req: LibraryRequest) {
   const p = d.getPanel("library");
@@ -915,7 +936,7 @@ function useDockMemory(api: React.RefObject<DockviewApi | null>, ready: boolean,
     };
     const allowed = (id: string, p: { params?: Record<string, unknown> }) => {
       const table = p.params?.["table"];
-      return !off(id) && !(id.startsWith("table") && typeof table === "string" && off(table));
+      return !off(id) && !(isNiulangWindow(id) && !z.has(THREE_D_ADDON)) && !(id.startsWith("table") && typeof table === "string" && off(table));
     };
     const layout = layoutToRestore(z.prefs.dockLayouts, cell, new Set(Object.keys(components)), allowed);
     if (!layout) return;
@@ -977,6 +998,7 @@ function Shell({ api }: { api: React.RefObject<DockviewApi | null> }) {
     return () => window.removeEventListener("zhinu-layout-settings", on);
   }, [!!layoutSettingsAsked]);
   const drawing = useDrawing();
+  useEffect(() => setDrawLooksOnly(looksOnly(z.src.client))); // the level can change while connected
   const { src } = z;
   const localFiles = useRef<HTMLInputElement>(null);
   const editor0 = can(src.client, "edit_design");
@@ -1057,6 +1079,7 @@ function Shell({ api }: { api: React.RefObject<DockviewApi | null> }) {
     // keeps the id until it has.
     const keysTo = (p: IDockviewPanel | undefined) => {
       if (p?.api.component === "schematic") views.activate(p.id);
+      threeDWindows.active(p?.id, !!p && isSideId(p.id));
     };
     keysTo(d.activePanel);
     const sub = d.onDidActivePanelChange((e) => {
@@ -1105,6 +1128,7 @@ function Shell({ api }: { api: React.RefObject<DockviewApi | null> }) {
     if (!p) return;
     const seen = scratchSeen.current;
     const ink = Object.values(p.overlays).filter((o) => o.ink?.space.type === "scratch");
+    if (seen.design !== src.designId && sameCell(seen.design, src.designId)) seen.design = src.designId;
     if (seen.design !== src.designId) return void (scratchSeen.current = { design: src.designId, ids: new Set(ink.map((o) => o.uuid)) });
     const fresh = ink.find((o) => !seen.ids.has(o.uuid) && p.provenance[o.uuid]?.createdBy.kind === "agent");
     for (const o of ink) seen.ids.add(o.uuid);
@@ -1142,7 +1166,7 @@ function Shell({ api }: { api: React.RefObject<DockviewApi | null> }) {
     if (!d || !z.features) return;
     for (const p of [...d.panels]) {
       const params = p.params as { table?: string } | undefined;
-      if (offPanel(p.id) || (p.id.startsWith("table") && params?.table && offPanel(params.table))) p.api.close();
+      if (offPanel(p.id) || (isNiulangWindow(p.id) && !has.current(THREE_D_ADDON)) || (p.id.startsWith("table") && params?.table && offPanel(params.table))) p.api.close();
     }
   }, [z.features]);
   // The page loaded itself again after a restart: a program that was running isn't any more, and its window may be closed now.
@@ -1153,12 +1177,6 @@ function Shell({ api }: { api: React.RefObject<DockviewApi | null> }) {
       if (words) toast(words);
     }, () => undefined);
   }, [src.mode === "live" ? src.client : undefined]);
-  // With nothing open the Files tab has nothing to show: a browser that hasn't used it yet shows the Workspace until a cell opens; it isn't remembered.
-  const start = src.mode === "live" && !src.designId && !src.status;
-  useEffect(() => {
-    if (start && !filesWindow.remembered()) filesWindow.show("workspace");
-    else if (src.designId) filesWindow.show(undefined);
-  }, [start, src.designId]);
   // Hotkeys can ask for a panel (e.g. Chat).
   useEffect(() => {
     const on = (e: Event) => {
@@ -1201,6 +1219,13 @@ function Shell({ api }: { api: React.RefObject<DockviewApi | null> }) {
     window.addEventListener("zhinu-library", library);
     const knowledge = (e: Event) => api.current && showKnowledge(api.current, (e as CustomEvent<KnowledgeTarget>).detail ?? {});
     window.addEventListener(KNOWLEDGE_EVENT, knowledge);
+    const threeD = (e: Event) => {
+      const off = !has.current(THREE_D_ADDON);
+      if (holdAsk(e, off)) return;
+      if (off) return toast("3D is Niulang's, an add-on that is off: turn it on in Settings → Add-ons.");
+      showThreeD(api.current!, (e as CustomEvent<ThreeDRequest>).detail ?? {}, srcNow.current.designId || undefined);
+    };
+    window.addEventListener(THREE_D_EVENT, threeD);
     const symbolEditor = (e: Event) => api.current && showSymbolEditor(api.current, (e as CustomEvent<SymbolEditorRequest>).detail ?? {});
     window.addEventListener("zhinu-symbol-editor", symbolEditor);
     const code = (e: Event) => api.current && showCode(api.current, (e as CustomEvent<CodeRequest>).detail ?? {});
@@ -1229,6 +1254,7 @@ function Shell({ api }: { api: React.RefObject<DockviewApi | null> }) {
       window.removeEventListener("zhinu-tab", tab);
       window.removeEventListener("zhinu-session-map", sessionMap);
       window.removeEventListener("zhinu-library", library);
+      window.removeEventListener(THREE_D_EVENT, threeD);
       window.removeEventListener(CODE_EVENT, code);
       window.removeEventListener(KNOWLEDGE_EVENT, knowledge);
       window.removeEventListener("zhinu-symbol-editor", symbolEditor);
@@ -1290,11 +1316,11 @@ function Shell({ api }: { api: React.RefObject<DockviewApi | null> }) {
   useEffect(() => {
     const c = src.client;
     if (!c) return;
-    return c.on("local", ({ by, theme, keyStrip }) => {
+    return c.on("local", ({ by, theme, keyStrip, viewCube }) => {
       if (theme) setThemeChoice.current(theme);
       if (keyStrip !== undefined) setKeyStripHidden(!keyStrip);
       const who = by.kind === "agent" ? by.model : by.id;
-      const what = [theme ? `the theme to ${theme === "system" ? "follow the system" : theme}` : "", keyStrip !== undefined ? `the key strip to ${keyStrip ? "shown" : "hidden"}` : ""].filter(Boolean).join(" and ");
+      const what = [theme ? `the theme to ${theme === "system" ? "follow the system" : theme}` : "", keyStrip !== undefined ? `the key strip to ${keyStrip ? "shown" : "hidden"}` : "", applyViewCube(viewCube)].filter(Boolean).join(" and ");
       toast(`${who} set ${what}.`);
     });
   }, [src.client]);
@@ -1327,6 +1353,7 @@ function Shell({ api }: { api: React.RefObject<DockviewApi | null> }) {
     window.addEventListener("pointerdown", mine, true);
     return () => (window.removeEventListener("zhinu-step-shown", shown), window.removeEventListener("zhinu-steps-ended", ended), window.removeEventListener("pointerdown", mine, true), off());
   }, [src.client, src.designId]);
+  const threeDOpen = useSyncExternalStore(threeDWindows.subscribe, threeDWindows.any);
   const [message, setMessage] = useState<string | { text: string; href?: string; action?: ToastAction }>();
   // Find a part, pin or net (D0082): from the toolbars' Find buttons or Ctrl+F.
   const [finding, setFinding] = useState(false);
@@ -1374,6 +1401,7 @@ function Shell({ api }: { api: React.RefObject<DockviewApi | null> }) {
   // The design's own windows (batch 23 item 4, D0440): no top-bar buttons any more; they open from Items, here and their keys.
   useEffect(() => registerCommands([
     { id: "zhinu.board", title: "Layout viewer", words: ["layout", "board", "pcb", "2d", "3d"], where: "Zhinü", run: () => window.dispatchEvent(new CustomEvent("zhinu-board-open")) },
+    { id: "zhinu.threeD", title: "3D view of the open cell", words: ["3d", "niulang", "mechanical", "part", "assembly", "cad", "model"], where: "Zhinü", run: () => window.dispatchEvent(new CustomEvent(THREE_D_EVENT)), hidden: () => !has.current(THREE_D_ADDON) },
     { id: "zhinu.bomTable", title: "BOM & configs", words: ["bom", "bill of materials", "parts list", "table", "config", "configs", "configuration", "variants"], where: "Zhinü", run: () => openTab({ tab: "table", table: "bom" }) },
     // One Netlist window (batch 35 n2, D0517): the Interconnect table is its connector grouping, so its words find it too.
     { id: "zhinu.netlist", title: "Netlist", words: ["netlist", "nets", "pins", "connectors", "interconnect", "cables", "harness", "system"], where: "Zhinü", run: () => openTab({ tab: "table", table: "nets" }) },
@@ -1651,6 +1679,7 @@ function Shell({ api }: { api: React.RefObject<DockviewApi | null> }) {
       {/* Not on a phone (D0050): she and her words would stand on the notes and parts a small screen shows. */}
       {z.has("companion") && !narrow() && <Companion api={api} dockReady={dockReady} />}
       <UniversalInk />
+      {threeDOpen && z.has(THREE_D_ADDON) && <ThreeDHost api={api} />}
       {z.helpOpen && <HotkeyHelp {...(helpQuery ? { query: helpQuery } : {})} onAsk={(text) => runInChat(text)} runAction={(a) => ((APP_ACTIONS as readonly string[]).includes(a) ? runApp(a as EditAction) : pressKey(z.keymap[a as EditAction]?.[0]))} />}
       {z.newDesignAsk && <AddCell />}
       {copyAsk && <Suspense fallback={null}><ProjectCopy ask={copyAsk} onClose={() => setCopyAsk(undefined)} /></Suspense>}

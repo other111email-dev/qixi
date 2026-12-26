@@ -8,6 +8,7 @@
  */
 import { useConnectionLost } from "../reconnect.ts";
 import { closeLostWords, useLostWords, useNotSaved } from "../settings/not-saved.ts";
+import { useDrawFirst } from "../ink/draw-mode.ts";
 import { usePopoutWindows } from "./popout-windows.ts";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
@@ -95,7 +96,8 @@ function useScrollEdge() {
 }
 
 export function ShellBar(p: ShellBarProps) {
-  const edge = useScrollEdge();
+  const edge = useScrollEdge(), drawFirst = useDrawFirst();
+  const draw = <button className={`icon draw-toggle${p.draw.on ? " on" : ""}`} onClick={p.draw.toggle} aria-pressed={p.draw.on} title={p.draw.title}>Draw</button>;
   // One pill for the connection and what leaves this computer (batch 26 d5a; Ben, 2026-12-04: "combine "Live Ben" and
   // "Something leaves this computer" into one pill, and that brings you to session map"; words, not emoji: ""local" /
   // "online" i think that's way more clear").
@@ -106,6 +108,7 @@ export function ShellBar(p: ShellBarProps) {
           a › at its edge says so (batch 26 d5a). */}
       <div className="bar-left-wrap">
       <div className="bar-left" ref={edge.ref}>
+      {drawFirst && draw}
       <button className={`icon${p.files.on ? " on" : ""}`} onClick={p.files.toggle} aria-label="Show files" aria-pressed={p.files.on} title={p.files.badge?.n ? `${p.files.title}. ${p.files.badge.label}` : p.files.title}>Files{p.files.badge?.n ? <sup className="badge" aria-label={p.files.badge.label} data-testid="files-badge">{p.files.badge.n}</sup> : null}</button>
       {/* The companion (Zhinü D0131, D0147): with its add-on on, the name calls it over (no extra header width). */}
       {p.companion ? (
@@ -114,7 +117,7 @@ export function ShellBar(p: ShellBarProps) {
         <strong className="brand">{p.brand}</strong>
       )}
       {p.afterBrand}
-      <button className={`icon draw-toggle${p.draw.on ? " on" : ""}`} onClick={p.draw.toggle} aria-pressed={p.draw.on} title={p.draw.title}>Draw</button>
+      {!drawFirst && draw}
       {p.tools}
       </div>
       {edge.more && <button type="button" className="bar-more" onClick={edge.scroll} aria-label="More buttons: scroll the bar" title="More buttons this way: the bar scrolls">›</button>}

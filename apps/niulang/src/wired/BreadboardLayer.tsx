@@ -455,7 +455,8 @@ export function BreadboardLayer({ host, built, width, inside }: { host: RefObjec
 
   // ---------- Keys ----------
   const situation = runs ? RUNS : STILL;
-  useEffect(() => { if (s.slot.front && !inside) setSituation(situation); }, [s.slot.front, situation, inside]);
+  const keysHere = s.slot.front && s.slot.keys !== false;
+  useEffect(() => { if (keysHere && !inside) setSituation(situation); }, [keysHere, situation, inside]);
   const does = useRef({ play, go, fit: () => {}, mine, why });
   does.current = { play, go, fit: () => scene.current?.fit(), mine, why };
   useEffect(() => {

@@ -15,5 +15,5 @@ test("the live session is joined even when the socket takes 5 s to open", async 
   await page.goto("/?design=fixture/rc_filter");
   await expect(page.locator(".conn-live")).toBeVisible({ timeout: 20_000 });
   await expect(page.locator(".conn-offline")).toHaveCount(0);
-  await expect(page.locator('.app[data-design="fixture/rc_filter"]')).toBeVisible({ timeout: 15_000 });
+  await expect(page.locator('.app:is([data-design="fixture/rc_filter"], [data-design="rc_filter"])')).toBeVisible({ timeout: 15_000 });
 });

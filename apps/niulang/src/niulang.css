@@ -32,6 +32,10 @@
 /* Batch 9 (Niulang D0018, D0019): windows in the dock. */
 .niulang .nl-side { height: 100%; box-sizing: border-box; border: 0; }
 .nl-view { height: 100%; }
+/* In Zhinü's window frame (embed.tsx, Qixi Q0089): the window fills its dock panel; its busy words lie over it, so the picture never jumps. */
+.nl-embed { position: relative; display: flex; flex-direction: column; height: 100%; min-width: 0; min-height: 0; }
+.nl-embed > .nl-view-win, .nl-embed > .nl-sketch { flex: 1; min-height: 0; height: auto; }
+.nl-embed-busy { position: absolute; z-index: 4; top: 8px; right: 12px; pointer-events: none; font-size: 12px; }
 /* A 3D window (batch 26 d14): the white row with the cell pill, then the view with its pane. */
 .nl-view-win { display: flex; flex-direction: column; height: 100%; min-width: 0; min-height: 0; }
 .nl-view-win > .nl-view { flex: 1; min-height: 0; height: auto; }
