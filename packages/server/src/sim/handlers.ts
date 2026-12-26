@@ -21,7 +21,7 @@ import { projectForRow } from "../cell-table-host.ts";
 /** A sim deck's relative include, read from the sims folder (`../circuit.cir` is the design's circuit; Qixi Q0008 puts the two in different views). */
 const simInclude = (dir: string, p: string) => resolvePath(placeOf(dir, posix.normalize(`${SIMS_DIR}/${p.replace(/\\/g, "/")}`)));
 import {
-  type Actor, quickStandIns, type StandInAssignment, DIGITAL_FILE, spiceLogicalLines, startsControl, actorLabel, AUTO_STAND_IN_NOTE, dcSourcesIn, genericModelEntries, autoStandIn, genericModelFiles, buildRunDeck, buildSpice, netlistRefusal, checksPass, CIRCUIT_FILE, describeAnalysis, type Engine, fnv1a64, isUsable, LIBRARY_MODEL_FIELD, type Methods, modelForPart, modelPinChecksFor, modelPinCheckText, modelStatus, newSimText, type Project, reviewLevel, runFromDeck, SCRATCH_SIM, DECK_FILE, LOG_FILE, RAW_FILE, RESULTS_FILE, RUN_FILE, resultLineText, type RunRecordV2, simPaths, SIM_RUNS_DIR, SIM_CIRCUIT_INCLUDE, SIM_SETUP_FILE, type PointSettings, ITEM_FIELD, setFormLines, SIM_KEEP_RAW_DEFAULT,
+  type Actor, unsourcedSupplies, unsourcedText, quickStandIns, type StandInAssignment, DIGITAL_FILE, spiceLogicalLines, startsControl, actorLabel, AUTO_STAND_IN_NOTE, dcSourcesIn, genericModelEntries, autoStandIn, genericModelFiles, buildRunDeck, buildSpice, netlistRefusal, checksPass, CIRCUIT_FILE, describeAnalysis, type Engine, fnv1a64, isUsable, LIBRARY_MODEL_FIELD, type Methods, modelForPart, modelPinChecksFor, modelPinCheckText, modelStatus, newSimText, type Project, reviewLevel, runFromDeck, SCRATCH_SIM, DECK_FILE, LOG_FILE, RAW_FILE, RESULTS_FILE, RUN_FILE, resultLineText, type RunRecordV2, simPaths, SIM_RUNS_DIR, SIM_CIRCUIT_INCLUDE, SIM_SETUP_FILE, type PointSettings, ITEM_FIELD, setFormLines, SIM_KEEP_RAW_DEFAULT,
   plainRelativePath, includePathOf, SIMS_DIR, SimAnalysis, simFieldsOf, simFilePath, simFileRisks, simForm, type SimModelEntry, type SimModelInfo, SimModelWrite, type SimPartInfo, type SimRun, SimStep, simTextHash, type SpiceNetlist, STAND_IN_NOTE_FIELD, standInById, standInOfFields, standInParams, standIns as STAND_INS, suggestStandIns, type SymbolInstance,
 } from "@zhinu/core";
 import { cleanRuns, listRuns, outOfDate, removeRun, writeCircuit } from "./files.ts";
@@ -499,6 +499,8 @@ export function simHandlers(host: SimHost): Handlers {
     const own = opts.config || opts.fill || opts.stretch ? { path: CIRCUIT_FILE, hash: fnv1a64(netlist.circuit), changed: false } : writeCircuit(dir, netlist.circuit);
     const circuitText = withAdded(netlist.circuit, extra);
     const circuit = extra ? { ...own, hash: fnv1a64(circuitText) } : own;
+    const dead = unsourcedSupplies(e.state, netlist, [extra, ...tests.map((t) => t.text)]);
+    if (dead.length) vaWarnings.push(unsourcedText(dead));
     const elementName = (ref: string) => netlist.elements.find((x) => x.ref.toUpperCase() === ref.toUpperCase() || x.name.toUpperCase() === ref.toUpperCase() || `${x.ref}${x.unit ?? ""}`.toUpperCase() === ref.toUpperCase())?.name;
     const standIns = netlist.elements.filter((x) => x.source === "stand-in" && (!x.unit || x.unit === "A")).map((x) => {
       const sym = symbolById(e.state, x.symbolId);

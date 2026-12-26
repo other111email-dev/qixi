@@ -294,7 +294,7 @@ it("the knob servo comes with its source and summary, unbuilt, and says so when 
     expect(p).toMatchObject({ name: "knob-servo", ref: "A1", buildState: "none", code: { summary: { sourceHash: p.sourceHash } } });
     // Its pins are read from the source, the servo's through attach().
     expect(p.pins.filter((x) => ["A0", "D8", "D9"].includes(x.pin)).map((x) => [x.pin, x.verdict, x.net?.replace(/^\//, "")]).sort()).toEqual([["A0", "match", "KNOB"], ["D8", "match", "TONE"], ["D9", "match", "SERVO"]]);
-    await expect(s.call("live.start", { program: "knob-servo" })).rejects.toThrow(/isn't built yet: build it first/);
+    await expect(s.call("live.start", { program: "knob-servo" })).rejects.toThrow(/isn't built yet(: build it first|\. The Arduino)/);
     const { parts } = await s.call("wiring.get", {});
     expect(parts.map((x) => x.kind)).toEqual(expect.arrayContaining(["servo", "buzzer", "pot"]));
     // Nothing of the Servo library comes with it.

@@ -911,18 +911,23 @@ export class Session {
     return own && this.opened.has(own) ? own : undefined;
   }
 
+  /** Who opened the last cell (`recent`), when they signed in with a device of theirs. */
+  private recentOf?: string | undefined;
+
   /** The cell each person had last, where people sign in (Q-a2): their agent works there when they have no window open. */
   private lastOf = new Map<string, string>();
 
   /**
    * The person this connection is or works for, where people sign in (Q-a2); undefined on one's own computer. An agent is
-   * as the window it follows; with none (Claude Code through the bridge), a Qixi server is always among others.
+   * as the window it follows; with none (Claude Code through the bridge), a Qixi server is always among others, and any
+   * other Qixi with sign-in is once somebody else, signed in with a device of theirs, opened the last cell.
    */
   private personAmongOthers(c: Client, depth = 0): string | undefined {
     if (c.actor?.kind !== "agent") return amongOthers(c.access) ? c.actor?.id : undefined;
     const l = c.follow && depth <= 4 ? this.clients.get(c.follow) : this.leaderOf(c);
     if (l && l !== c) return this.personAmongOthers(l, depth + 1);
-    return this.gate?.server || amongOthers(c.access) ? c.actor.onBehalfOf : undefined;
+    const me = c.actor.onBehalfOf;
+    return this.gate?.server || amongOthers(c.access) || (this.recentOf !== undefined && !samePerson(this.recentOf, me ?? "")) ? me : undefined;
   }
 
   /** An agent with no window of its person's about, where people sign in: that person's own last cell is opened again if it was put away, or none (deleted since, or never one). */
@@ -2661,7 +2666,7 @@ export class Session {
   }
 
   private requireEngine(): Engine {
-    if (!this.engine) throw new Error("No cell is open. Call design.open first.");
+    if (!this.engine) throw new Error("No cell is open. Open a cell first.");
     return this.engine;
   }
 
@@ -3512,6 +3517,7 @@ export class Session {
           target.active = Date.now();
           this.recent = id;
           const person = this.personAmongOthers(target);
+          this.recentOf = person;
           if (person) this.lastOf.set(person, id);
         }
         // A chat the window carries over to this design is remembered here now, not only when it's next read (D0447
@@ -4453,7 +4459,7 @@ export class Session {
       sourceDir: () => (this.design && !this.design.own ? dirname(join(this.design.dir, this.design.root)) : undefined),
       exportDir: () => {
         // No cell open: the protocol's own words, not a TypeError (batch 40 rf; c3 fixed the agent tools only).
-        if (!this.design) throw new Error("No cell is open. Call design.open first.");
+        if (!this.design) throw new Error("No cell is open. Open a cell first.");
         return this.workspace ? this.folderFor(this.design) : join(tmpdir(), "zhinu-export", this.design.id.replace(/[^\w.-]+/g, "_"));
       },
       filesChanged: () => this.design && this.toDesign(this.design.id, "files", { designId: this.design.id }),

@@ -84,6 +84,34 @@ it("an agent with no window works in its own person's last cell or in none, neve
   expect(await fourth.call("state.get", {})).toBeNull();
 });
 
+it("an agent whose window closed isn't left on another's cell; the same with sign-in outside server mode", { timeout: 60_000 }, async () => {
+  const s2 = new AccessStore(), g2 = new Gate({ signIn: true, store: s2 }), wifi = await serve(0, { fixtures: FIX }, { gate: g2 });
+  try {
+    const port = (wifi.address() as AddressInfo).port;
+    const of = (person: string, level: AccessLevel) => ({ cookie: `qixi_device_${port}=${s2.redeem(s2.invite({ person, level, by: "test" }).code, "")!.token}`, origin: `http://127.0.0.1:${port}` });
+    const program = (id: string) => connect(wifi, { authorization: `Bearer ${g2.programToken}` }, agent(id));
+    const cc = await program("w1"), owner = cc.hello.access!.person;
+    const own = await connect(wifi, of(owner, "owner"), human(owner));
+    await own.call("cell.open", { id: "fixture/rc_filter" });
+    // The owner's own last cell, as before.
+    expect((await cc.call("state.get", {}))!.designId).toBe("fixture/rc_filter");
+    const annH = of("Ann", "editor"), ann = await connect(wifi, annH, human("Ann"));
+    await ann.call("cell.open", { id: "fixture/buses" });
+    const Socket = class extends WS { constructor(url: string) { super(url, { headers: annH }); } };
+    const hers = await connectSession(`ws://127.0.0.1:${port}/rpc`, agent("w2"), Socket as never, 5000, undefined, { follow: ann.hello.connection });
+    open.push(hers);
+    const mei = await connect(wifi, of("Mei", "editor"), human("Mei"));
+    await mei.call("cell.open", { id: "fixture/reused_sheet" });
+    await left(ann);
+    await left(own);
+    await mei.call("cell.open", { id: "fixture/reused_sheet" });
+    expect((await hers.call("state.get", {}))!.designId).toBe("fixture/buses");
+    for (const c of [cc, await program("w3")]) expect((await c.call("state.get", {}))!.designId).toBe("fixture/rc_filter");
+  } finally {
+    wifi.close();
+  }
+});
+
 it("a viewer starts on nobody's cell and can look at everybody's; a removed person's copy stays, with no name said", { timeout: 60_000 }, async () => {
   const zoe = await page("Zoe");
   await zoe.call("examples.add", { id: "oled" });

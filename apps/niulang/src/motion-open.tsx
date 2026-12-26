@@ -66,6 +66,16 @@ export function motionCommand(S: () => S): CommandDef {
   };
 }
 
+/** Beside Drive, where one looks for what moves it, on a cell that comes with a motion setup (batch 49). */
+export function MotionHere() {
+  const s = useNiulang();
+  return (
+    <span className="nl-small" data-testid="motion-here">
+      <span className="muted">Motion</span> <button type="button" className="mini" title="It moves by itself, as it is set up: gravity, motors, springs" onClick={() => startMotion(s)}>Simulate…</button>
+    </span>
+  );
+}
+
 /** On the assembly's card. */
 export function MotionLink() {
   const s = useNiulang(), on = useValue(motionAddon), open = useMotion();

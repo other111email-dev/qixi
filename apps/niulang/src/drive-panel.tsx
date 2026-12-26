@@ -12,7 +12,8 @@
  * agent's niulang_drive stores them), not per browser; "Clashes?" sweeps From → To on the server (clash.sweep)
  * and says where the parts first touch ("Clash at 14.5°", click: the slider goes there).
  */
-import { useMotion } from "./motion-open.tsx";
+import { motionAddon, MotionHere, useMotion } from "./motion-open.tsx";
+import { useValue } from "./view-stores.ts";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { type AssemblyView, type DriveFrame, type DriveTarget, type Driver, makeDriver, type Mate, type MatesAnswer } from "@niulang/core";
 import type { NiulangCall } from "@niulang/kb/tools";
@@ -211,11 +212,13 @@ function DriveRowNow() {
   const d = s.drive;
   const km = useKeymap();
   const key = (a: keyof typeof km) => (km[a]?.[0] ? showCombo(km[a][0]) : "");
-  if (s.model?.kind !== "assembly" || !d.choices.length) return null;
+  const motion = useValue(motionAddon) && s.model?.kind === "assembly" && s.model.motion;
+  if (s.model?.kind !== "assembly" || !(d.choices.length || motion)) return null;
   const info = d.driver?.info;
   const sw = d.sweep;
   return (
     <div className="nl-strip nl-drive" data-testid="drive-row">
+      {motion && !d.driver && <MotionHere />}
       <span className="muted">Drive</span>
       <select className="field-input" aria-label="What to drive" value={d.choice ?? ""} onChange={(e) => d.open(e.target.value || undefined)}>
         <option value="">a joint…</option>

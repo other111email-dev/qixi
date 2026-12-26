@@ -126,6 +126,7 @@ export * from "./quick-oled.ts";
 export * from "./sources.ts";
 export * from "./sim-setup.ts";
 export * from "./spice-dc.ts";
+export * from "./unsourced.ts";
 export * from "./xspice.ts";
 export * from "./sim-protocol.ts";
 export * from "./datasheet-protocol.ts";

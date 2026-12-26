@@ -12,7 +12,7 @@
  * X only, Ctrl+wheel Y only; right-drag pans, a drag draws the zoom box
  * (D0531); Fit (Home) shows it all, rounded out to ticks. Ticks are round exact values (plot-ticks.ts).
  */
-import { type BigPlotInfo, type BigPlotSlice, fitRange, niceTicks, type SessionClient, siFormat, type TickNotation, zoomRange } from "@zhinu/core";
+import { type BigPlotInfo, type BigPlotSlice, fitRange, fitValues, niceTicks, type SessionClient, siFormat, type TickNotation, zoomRange } from "@zhinu/core";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 const COLOURS = ["#0072B2", "#E69F00", "#009E73", "#CC79A7", "#56B4E9", "#D55E00", "#F0E442", "#999999"];
@@ -57,7 +57,7 @@ export function BigPlotView({ info: first, client, title, dark }: { info: BigPlo
   const fitY = useCallback((names: string[]): Range => {
     const ts = info.traces.filter((t) => names.includes(t.name) && Number.isFinite(t.min));
     if (!ts.length) return { min: -1, max: 1 };
-    return fitRange(Math.min(...ts.map((t) => t.min)), Math.max(...ts.map((t) => t.max)), 6);
+    return fitValues(Math.min(...ts.map((t) => t.min)), Math.max(...ts.map((t) => t.max)), 6);
   }, [info.traces]);
   const fit = useCallback(() => {
     if (!info.ready) return;

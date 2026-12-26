@@ -15,6 +15,10 @@ it("the usual words find the generic part first", () => {
   expect(names("GND")[0]).toBe("GND");
   expect(names("op amp")[0]).toBe("OpAmp");
   expect(names("led")[0]).toBe("LED");
+  // What gives a voltage before what names a net.
+  for (const q of ["supply", "Supply", "power supply", "voltage source"]) expect(names(q)[0]).toBe("V");
+  expect(names("supply").indexOf("VCC")).toBeGreaterThan(names("supply").indexOf("Battery"));
+  expect(names("VCC")[0]).toBe("VCC");
   expect(rankCells(generics, "R")[0]).toMatchObject({ libId: "Zhinu_Generic:R", generic: true, cell: { library: GENERIC_LIBRARY, cell: "R" } });
 });
 

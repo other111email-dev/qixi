@@ -8,7 +8,7 @@ import { mkdtempSync } from "node:fs";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { type Actor, connectSession, pinLocation, type SessionClient, traceOfNet, voltageOf } from "@zhinu/core";
+import { type Actor, connectSession, isUnsourcedText, pinLocation, type SessionClient, traceOfNet, unsourcedText, voltageOf } from "@zhinu/core";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { serve } from "./index.ts";
 import { findNgspice } from "./sim/ngspice.ts";
@@ -53,6 +53,24 @@ async function circuit(c: SessionClient, name: string, parts: Part[], nets: Reco
 const at = (x: number[], y: number[], t: number) => y[x.reduce((best, v, i) => (Math.abs(v - t) < Math.abs(x[best]! - t) ? i : best), 0)]!;
 
 describe.skipIf(!ngspice.available)("generic sources, battery and switch simulate in ngspice (D0511)", () => {
+  it("a power symbol with no source behind it is said in the run; with one, or with one in the test, it isn't", async () => {
+    const c = await connectSession(url, ben, WebSocket as never);
+    await c.call("cell.create", { name: "gen-dead" });
+    const place = async (cell: string, x: number, y: number, parameters?: Record<string, string>) => (await c.call("libraries.place", { library: "generic", cell, ...(parameters ? { parameters } : {}), at: { x, y } })).uuid!;
+    await place("R", 50.8, 50.8, { value: "10k" });
+    const p1 = async (ref: string, pin: string) => pinLocation((await c.call("state.get", {}))!.project, ref, pin)!.at;
+    const top = await p1("R1", "1"), low = await p1("R1", "2");
+    await place("VCC", top.x, top.y);
+    await place("GND", low.x, low.y);
+    const run = async (text: string) => (await c.call("sim.run", { text, record: false, facts: false, overlays: false })).run.warnings.filter(isUnsourcedText);
+    expect(await run(".op")).toEqual([unsourcedText(["VCC"])]);
+    expect(await run("Vtest VCC 0 DC 5\n.op")).toEqual([]);
+    await place("V", 101.6, 50.8, { value: "5" });
+    for (const [pin, net] of [["1", "VCC"], ["2", "GND"]] as const) { const a = await p1("V1", pin); await place(net, a.x, a.y); }
+    expect(await run(".op")).toEqual([]);
+    c.close();
+  });
+
   it("an SPDT switch moves from throw 1 to throw 2 at 1 ms: A has the 5 V source's voltage before, B after", async () => {
     const c = await connectSession(url, ben, WebSocket as never);
     const deck = await circuit(c, "gen-spdt", [

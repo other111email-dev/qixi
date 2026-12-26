@@ -240,6 +240,8 @@ export interface AssemblyView {
   interfaces: Interface[];
   /** Its exploded views (Niulang D0172, additive): views/assembly/explode.json. */
   exploded?: ExplodedView[];
+  /** It comes with a motion setup (Niulang 0258, additive): views/assembly/motion.json is there. */
+  motion?: true;
   /**
    * The row of its cell's table shown (Qixi Q0007, additive): an option's instance holds the row's cell, or is left
    * out (none). `rows`: every row's id, the first the default. Absent: the cell has no table.

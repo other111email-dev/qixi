@@ -87,6 +87,8 @@ test("a new person starts with their own things, and A finds the generic parts w
   await expect(ann.getByText(/No cell is open\./)).toBeVisible();
   await expect(ann.locator('[data-files-tab="workspace"]')).toHaveAttribute("aria-selected", "true");
   await shot(ann, "ann-first-page");
+  // Shown for now: the tab she uses later is her own.
+  expect(await ann.evaluate(() => localStorage.getItem("zhinu.filesTab"))).toBeNull();
   // Its two links are Add a cell's own ways.
   const form = ann.getByRole("dialog", { name: "Add a cell" });
   await ann.getByRole("button", { name: "start from an example" }).click();
@@ -131,7 +133,7 @@ test("a new person starts with their own things, and A finds the generic parts w
   await ann.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
   await ann.keyboard.press("a");
   const chooser = ann.getByRole("dialog", { name: "Add a part" }), items = chooser.locator(".chooser-item");
-  for (const [typed, first] of [["ground", /^(GND|Chassis|Earth)/], ["C", /^C /], ["resistor", /^R /]] as const) {
+  for (const [typed, first] of [["ground", /^(GND|Chassis|Earth)/], ["C", /^C /], ["supply", /^V /], ["resistor", /^R /]] as const) {
     await chooser.getByLabel("Search parts").fill(typed);
     await expect(items.first()).toContainText(first);
   }

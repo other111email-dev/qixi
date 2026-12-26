@@ -157,7 +157,7 @@ export function FeaturePane({ width }: { width: number }) {
             {here && <MeasurementsGroup />}
           </>
         ) : (
-          <p className="muted" role="status">{s.opening?.state === "missing" ? openNote(s) : s.items.length ? "Nothing open: pick a cell above, or in the Workspace." : s.error ? "" : "No cells yet."}{s.opening?.state !== "missing" && !s.error && <> <button type="button" className="link in-text" onClick={() => askAddCell()}>Add your own</button> or <button type="button" className="link in-text" onClick={() => askAddCell("", "example")}>start from an example</button>.</>}</p>
+          <p className="muted" role="status">{s.opening?.state === "missing" ? openNote(s) : s.items.length ? "Nothing open: pick a cell above, or in the Workspace." : s.error ? "" : "No cells yet."}{s.opening?.state !== "missing" && !s.error && s.client.hello.access?.level !== "viewer" && <> <button type="button" className="link in-text" onClick={() => askAddCell()}>Add your own</button> or <button type="button" className="link in-text" onClick={() => askAddCell("", "example")}>start from an example</button>.</>}</p>
         ))}
         {/* New sketch… and Pad a sketch… (the pane's tools since L9; also find-a-command and the chat): their forms open here, in a quiet footer. */}
         {foot}

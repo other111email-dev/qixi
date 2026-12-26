@@ -224,9 +224,6 @@ export class CodeHost {
     return {
       "code.list": async (_p, client) => {
         const picos = boardsOf(this.env.engine().state).filter((b) => b.pins.chip === "pico").map((b) => b.ref);
-        // Of the chip that is here; with both kinds, a build for the other says itself what is missing.
-        const pico = picos.length > 0 && boardsOf(this.env.engine().state).length === picos.length;
-        const t = await this.toolchain(pico ? "pico" : "uno");
         const f = this.env.folder();
         const programs: CodeProgram[] = [];
         for (const n of f ? programNames(codeDir(f)) : []) {
@@ -238,12 +235,7 @@ export class CodeHost {
             // A folder that isn't a program (no code.json, or one that can't be read) isn't listed.
           }
         }
-        let noBuild = typeof t === "string" ? t : undefined;
-        if (!this.env.who(client).owner) {
-          const server = this.env.signIn(), unbuilt = programs.filter((p) => p.buildState === "none" || p.buildState === "failed");
-          const tools = typeof (pico ? await findPicoToolchain() : await findToolchain()) !== "string";
-          noBuild = visitorSays({ server, fence: !server || fenced(), tools, pico }, f && unbuilt.length ? { servo: unbuilt.some((p) => usesServo(join(codeDir(f), p.name))) } : undefined);
-        }
+        const noBuild = await this.whyNoBuild(client, programs);
         return { programs, ...(noBuild ? { noBuild } : {}), ...(picos.length ? { picos } : {}) };
       },
       "code.read": ({ program, file }, client) => this.readFile(this.dirOf(program).dir, file, client),
@@ -572,13 +564,27 @@ export class CodeHost {
     this.env.simChanged();
   }
 
+  /** Why this person can't build here, if so; `programs`: those whose needs are said when they were never built. */
+  private async whyNoBuild(client: RunClient, programs: readonly CodeProgram[]): Promise<string | undefined> {
+    // Of the chip that is here; with both kinds, a build for the other says itself what is missing.
+    const boards = boardsOf(this.env.engine().state), pico = boards.length > 0 && boards.every((b) => b.pins.chip === "pico");
+    const t = await this.toolchain(pico ? "pico" : "uno");
+    if (this.env.who(client).owner) return typeof t === "string" ? t : undefined;
+    const f = this.env.folder(), server = this.env.signIn(), unbuilt = programs.filter((p) => p.buildState === "none" || p.buildState === "failed");
+    const tools = typeof (pico ? await findPicoToolchain() : await findToolchain()) !== "string";
+    return visitorSays({ server, fence: !server || fenced(), tools, pico }, f && unbuilt.length ? { servo: unbuilt.some((p) => usesServo(join(codeDir(f), p.name))) } : undefined);
+  }
+
   // ---------- Starting and stopping ----------
 
   private async start(name: string, paused: boolean, client: RunClient, withArms: boolean): Promise<LiveState> {
     const { dir } = this.dirOf(name);
     const p = this.program(name);
     const b = p.code.build;
-    if (!b?.ok || p.buildState === "none") throw new Error(`${name} ${b && !b.ok ? "didn't build" : "isn't built yet"}: build it first`);
+    if (!b?.ok || p.buildState === "none") {
+      const why = await this.whyNoBuild(client, [p]);
+      throw new Error(`${name} ${b && !b.ok ? "didn't build" : "isn't built yet"}${why ? `. ${why}` : ": build it first"}`);
+    }
     const board = this.boardOf(p.code);
     if (!board) throw new Error(this.onlyWires() ?? `${name} has no ${BOARDS} to run on in the open schematic${p.code.part ? " (its part is gone: choose another)" : ""}`);
     const pico = board.pins.chip === "pico";

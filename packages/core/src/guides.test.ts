@@ -35,6 +35,10 @@ describe("a guide's steps (D0540)", () => {
     // Nobody is told to press what they can't; where it can be built, they are.
     expect(there).not.toMatch(/press Build|Look up|it saves, builds/);
     for (const x of [said(), said({ own: false })]) expect(x).toMatch(/press Build[^]*Look up[^]*it saves, builds|it saves, builds[^]*press Build[^]*Look up/);
+    // Nor told that they did it, or sent on to an example that can't run for them.
+    expect(there).not.toMatch(/You changed a program|example Knob (servo|arm)/);
+    expect(there).toMatch(/You ran a program[^]*example Knob dimmer/);
+    expect(said()).toMatch(/You changed a program[^]*example Knob servo/);
     expect(said({ own: false })).not.toMatch(/Until/);
     for (const x of [there, said({ own: false })]) expect(x).not.toMatch(/your computer|Arduino IDE/);
   });

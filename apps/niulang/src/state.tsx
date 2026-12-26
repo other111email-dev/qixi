@@ -45,7 +45,7 @@ function sameShown(a: unknown, b: unknown): boolean {
   return a !== undefined && b !== undefined && JSON.stringify(a, strip) === JSON.stringify(b, strip);
 }
 
-export interface Model { kind: "item" | "assembly"; id: string; title: string; instances: Inst[]; interfaces: Interface[]; /** An assembly's exploded views (Niulang D0172). */ exploded?: ExplodedView[]; /** The row of its cell's table shown (Qixi Q0007): an option's instance holds the row's cell, or is left out. */ row?: { row: string; rows: string[] }; /** Its table didn't read or the row isn't in it (shown as drawn). */ rowError?: string; /** Its cable routes (Qixi Q0025). */ routes?: NonNullable<AssemblyView["routes"]> }
+export interface Model { kind: "item" | "assembly"; id: string; title: string; instances: Inst[]; interfaces: Interface[]; /** It comes with a motion setup (Niulang 0258). */ motion?: true; /** An assembly's exploded views (Niulang D0172). */ exploded?: ExplodedView[]; /** The row of its cell's table shown (Qixi Q0007): an option's instance holds the row's cell, or is left out. */ row?: { row: string; rows: string[] }; /** Its table didn't read or the row isn't in it (shown as drawn). */ rowError?: string; /** Its cable routes (Qixi Q0025). */ routes?: NonNullable<AssemblyView["routes"]> }
 
 /** `&view=` of the address (Niulang 0257). */
 const viewInAddress = () => (new URLSearchParams(location.search).get("view") === "breadboard" ? ("breadboard" as const) : undefined);
@@ -195,7 +195,7 @@ export function useCellState(app: AppState, slot: CellSlot) {
     owed.current = false;
     if (o.kind === "assembly" && o.assembly) {
       const a = o.assembly;
-      const next: Model = { kind: "assembly", id, title: a.item.title, instances: a.instances, interfaces: a.interfaces, ...(a.exploded ? { exploded: a.exploded } : {}), ...(a.row ? { row: { row: a.row.row, rows: a.row.rows } } : {}), ...(a.rowError ? { rowError: a.rowError } : {}), ...(a.routes?.length ? { routes: a.routes } : {}) };
+      const next: Model = { kind: "assembly", id, title: a.item.title, instances: a.instances, interfaces: a.interfaces, ...(a.exploded ? { exploded: a.exploded } : {}), ...(a.motion ? { motion: a.motion } : {}), ...(a.row ? { row: { row: a.row.row, rows: a.row.rows } } : {}), ...(a.rowError ? { rowError: a.rowError } : {}), ...(a.routes?.length ? { routes: a.routes } : {}) };
       if (quiet && sameShown(next, modelRef.current)) return;
       setModel(next);
       setTrees({});

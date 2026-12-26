@@ -10,10 +10,14 @@ export interface CellHit { libId: string; description: string; symbol: LibSymbol
 
 const wordsOf = (s: string) => s.toLowerCase().split(/[^a-z0-9+]+/).filter(Boolean);
 
+const SUPPLY = /^((power|voltage|dc) )?(supply|source)$/;
+
 /** How well a cell answers `q`: 0 its name, then its kind ("R", "resistor"), its name's beginning, a word of its description; undefined: not at all. */
 export function cellRank(c: Pick<CellSummary, "name" | "kind" | "description">, q: string): number | undefined {
   const typed = q.trim().toLowerCase(), words = wordsOf(typed);
   if (c.name.toLowerCase() === typed) return 0;
+  // Who types "supply" wants something that gives a voltage: a power symbol only names its net.
+  if (SUPPLY.test(typed)) return c.name === "V" ? 0 : c.kind === "source" || c.kind === "battery" ? 1 : 2;
   const kinds = partQueryWords(typed).kinds as readonly string[];
   if (kinds.includes(searchKindOfCell(c.kind) as string)) return 1;
   if (words.length && words.every((w) => wordsOf(c.name).some((x) => x.startsWith(w)))) return 2;
@@ -44,7 +48,9 @@ export const GENERIC_ONLY: readonly Pick<LibraryInfo, "name">[] = [{ name: GENER
 /** `failed`: the libraries that couldn't be searched, and why. */
 export async function findCells(client: Pick<SessionClient, "call">, libs: readonly (Pick<LibraryInfo, "name"> & Partial<LibraryInfo>)[], q: string): Promise<{ hits: CellHit[]; failed: string[] }> {
   const read = libs.filter((l) => !l.error && l.name !== KICAD_LIBRARY && !(l.mechanical && l.builtin)), failed: string[] = [];
-  const all = await Promise.all(read.map((l) => client.call("libraries.cells", { library: l.name, text: q, symbols: true }).then((r) => r.cells, (e: Error) => (failed.push(`${l.name}: ${e.message}`), [] as CellSummary[]))));
+  // The voltage source's own words have "supply", not "power supply".
+  const text = SUPPLY.test(q.trim().toLowerCase()) ? q.trim().split(/\s+/).at(-1)! : q;
+  const all = await Promise.all(read.map((l) => client.call("libraries.cells", { library: l.name, text, symbols: true }).then((r) => r.cells, (e: Error) => (failed.push(`${l.name}: ${e.message}`), [] as CellSummary[]))));
   return { hits: rankCells(all.flat(), q).slice(0, 60), failed };
 }
 

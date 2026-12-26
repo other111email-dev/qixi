@@ -6,7 +6,7 @@
  */
 import { describe, expect, it } from "vitest";
 import { checkPlot, parsePlot, plotToCsv, traceKind, type PlotData } from "./plot.ts";
-import { decimalText, fitRange, niceStep, niceTicks, tickLabel } from "./plot-ticks.ts";
+import { decimalText, fitRange, fitValues, niceStep, niceTicks, tickLabel } from "./plot-ticks.ts";
 import { applyPlotOps, checkPlotView, defaultView, migratePlotView, PLOT_VIEW_SCHEMA_VERSION } from "./plot-view.ts";
 
 describe("ticks", () => {
@@ -40,6 +40,9 @@ describe("ticks", () => {
   });
 
   it("Fit rounds outward to ticks", () => {
+    expect(fitValues(4.99999998, 5.00000002)).toEqual(fitRange(5, 5));
+    expect(fitValues(4.99999, 5.00001)).toEqual(fitRange(4.99999, 5.00001));
+    expect(fitValues(-8e-15, 8e-15)).toEqual(fitRange(-8e-15, 8e-15));
     expect(fitRange(0.13, 0.87)).toEqual({ min: 0.1, max: 0.9 });
     expect(fitRange(0.13, 1.87)).toEqual({ min: 0, max: 2 });
     expect(fitRange(-3.3, 12.1)).toEqual({ min: -4, max: 14 });

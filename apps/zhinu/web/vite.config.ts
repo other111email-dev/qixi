@@ -2,6 +2,7 @@ import react from "@vitejs/plugin-react";
 import { defineConfig } from "vite";
 import { VitePWA } from "vite-plugin-pwa";
 import { devDesigns } from "./dev-designs.ts";
+import { answerPageVisit, isPageVisit } from "./page-visits.ts";
 import { pdfjsAssets } from "./pdfjs-assets.ts";
 import { bundleReport } from "../../../scripts/bundle-report.ts";
 import { keepWasmCode } from "../../qixi/src/keep-wasm-code.ts";
@@ -35,9 +36,11 @@ export default defineConfig({
         // pdf.js data (D0088) too, so datasheets open offline: character maps, standard fonts, decoders.
         globPatterns: ["**/*.{js,mjs,css,html,svg,woff2,woff,ttf,bcmap,pfb,wasm,icc}"],
         maximumFileSizeToCacheInBytes: 16 * 1024 * 1024,
-        // The live session and the server API are never answered from the cache; nor Niulang's pages and the workspace's
-        // files, which the Qixi server serves beside Zhinü's (Q0051): Zhinü's page must not answer a visit to /niulang/. Nor the sign-in page (Q0058).
-        navigateFallbackDenylist: [/^\/api\//, /^\/rpc/, /^\/niulang(\/|$)/, /^\/kb-file\//, /^\/sign-in/],
+        // A visit asks the server first and opens the kept page without one (page-visits.ts): neither Workbox's fallback
+        // nor its "/" as index.html, which both answer from the cache.
+        navigateFallback: null,
+        directoryIndex: null,
+        runtimeCaching: [{ urlPattern: isPageVisit, handler: answerPageVisit }],
       },
     }),
   ],

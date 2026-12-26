@@ -21,6 +21,8 @@ const NAMES: Record<FilesTab, string> = { workspace: "Workspace", files: "Files"
 
 let app = "qixi";
 let tab: FilesTab = "files";
+/** Shown for now and not remembered: `tab` is what the person chose. */
+let shown: FilesTab | undefined;
 let readFor: string | undefined;
 const fns = new Set<() => void>();
 const keyOf = () => `${app}.filesTab`;
@@ -48,17 +50,24 @@ export const filesWindow = {
   },
   get(): FilesTab {
     read();
-    return tab;
+    return shown ?? tab;
   },
   set(t: FilesTab): void {
     read();
-    if (t === tab) return;
+    if (t === tab && !shown) return;
+    shown = undefined;
     tab = t;
     try {
       localStorage.setItem(keyOf(), t);
     } catch {
       /* not remembered */
     }
+    for (const f of fns) f();
+  },
+  /** Show a tab without remembering it; undefined: back to the person's own. A tab they pick ends it. */
+  show(t: FilesTab | undefined): void {
+    if (t === shown) return;
+    shown = t;
     for (const f of fns) f();
   },
   /** This browser has a last-used tab for the app; without one an app may choose what it starts on. */

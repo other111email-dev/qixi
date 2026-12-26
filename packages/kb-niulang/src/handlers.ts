@@ -68,6 +68,7 @@ import {
   solveSketch,
   proposeInterfaces,
   cellFilePath,
+  MOTION_FILE,
   cellReadmePath,
   newCellNode,
   viewDirOf,
@@ -449,7 +450,7 @@ export function makeHandlers(rootArg: string, opts: HandlerOptions = {}): Handle
     const interfaces = [...d.interfaces.values()].map((x) => x.value).filter((x) => x.sides.every((side) => ids.has(side.item))).sort((x, y) => x.id.localeCompare(y.id));
     const exploded = readExploded(root, owner.dir); // Niulang D0172 (additive)
     const bom = bomOf(owner.value.id, a.value.instances, (c) => { const v = d.items.get(c)?.value; return v && { ...v, cuts: cutsOf(d, c).cuts }; });
-    return { assembly: a.value, item: owner.value, instances, ...(bom.lines.length || bom.supplied.length ? { bom } : {}), interfaces, ...(exploded.length ? { exploded } : {}), _dir: owner.dir };
+    return { assembly: a.value, item: owner.value, instances, ...(bom.lines.length || bom.supplied.length ? { bom } : {}), interfaces, ...(exploded.length ? { exploded } : {}), ...(existsSync(join(root, cellFilePath(owner.dir, MOTION_FILE))) ? { motion: true as const } : {}), _dir: owner.dir };
   }
 
   /**

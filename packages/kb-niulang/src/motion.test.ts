@@ -20,12 +20,15 @@ describe("motion of an assembly", () => {
     expect(v.noMass.map((m) => m.name)).toEqual(["Arm"]); // the base stands still: it needs none
     expect(v.blocked.join(" ")).toContain("no material is set");
     await expect(k.b.call("niulang.motion.run", { item: "swing" })).rejects.toThrow(/no mass for Arm/);
+    // Nothing is set up yet: the assembly doesn't say that it is (batch 49).
+    expect((await k.b.call("niulang.assembly.get", { item: "swing" })).motion).toBeUndefined();
   });
 
   it("runs, stores the answer with who ran it, and the arm swings as its own mass says", async () => {
     await k.b.call("niulang.params.set", { item: "arm", material: "aluminium" } as never);
     let v = await set({ gravity: [0, -1, 0], seconds: 1 });
     expect(v.blocked).toEqual([]);
+    expect((await k.b.call("niulang.assembly.get", { item: "swing" })).motion).toBe(true);
     expect(v.leftOut.join(" ")).toContain("Friction and damping in the joints aren't given");
     v = await k.moving();
     expect(v.stale).toBeUndefined();

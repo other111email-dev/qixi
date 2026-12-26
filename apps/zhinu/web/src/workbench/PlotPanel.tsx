@@ -30,7 +30,7 @@
  */
 import { useGone } from "@qixi/workbench/reconnect";
 import {
-  alignPlot, applyPlotOps, looksDigital, axisKey, computedIdOf, computedKey, isComputedKey, pickSignals, unkept, type ComputeAnswer, type ComputedTrace, checkPlotView, differenceName, differenceTrace, filterSignalTree, firstCrossing, fitRange, gestureAxes, niceTicks, panRange, parsePlot, plotColumns, plotFromRaw, plotHeader, plotJudge, plotOpenWhy, plotToCsv, plotViewPathFor, PLOT_LOCK_DEFAULTS, resolvePlotMouse, runsOf, shownSignals, siFormat, signalSource, signalsUnder, signalTree, sourceSignal, spiceNodeName, tickLabels, traceKind, unsavedCount, valueAt, firstView, zoomRange,
+  alignPlot, applyPlotOps, looksDigital, axisKey, computedIdOf, computedKey, isComputedKey, pickSignals, unkept, type ComputeAnswer, type ComputedTrace, checkPlotView, differenceName, differenceTrace, filterSignalTree, firstCrossing, fitRange, fitValues, gestureAxes, niceTicks, panRange, parsePlot, plotColumns, plotFromRaw, plotHeader, plotJudge, plotOpenWhy, plotToCsv, plotViewPathFor, PLOT_LOCK_DEFAULTS, resolvePlotMouse, runsOf, shownSignals, siFormat, signalSource, signalsUnder, signalTree, sourceSignal, spiceNodeName, tickLabels, traceKind, unsavedCount, valueAt, firstView, zoomRange,
   flatOfTrace, fromTraceName, netAnchor, netNameOf, pathOfTrace, signalHoverText, withAnchors, type SignalContext,
   badgeOf, cellDirOfPath, kbPathOf, kbRefOf, plotFileWhat, type PlotNames, type PlotWindowInfo, signalPath,
   type BigPlotInfo, type Join, type Marker, type PlotData, type PlotGesture, type PlotGestureAction, type PlotLock, type PlotMeasurement, type PlotOp, type PlotPoint, type PlotSource, type PlotSourceKind, type PlotTrace, type PlotView, type SignalNode, type SimRun, type TickNotation, type TraceKind, type TraceStyle,
@@ -986,17 +986,18 @@ export function PlotPanel(p: OpenTab & { /** Switch this window to another run o
     return (source && loadedSource(source.id)?.traces.find((x) => x.name === trace)?.kind) ?? "samples";
   };
 
-  // A narrow window a Run filled (D0531) starts with its signal list folded, so the curves get the room; Signals shows it.
+  // A narrow window starts with its signal list folded, so the curves get the room (D0531 for a Run's; batch 49 for any,
+  // below 440 px, where less than half would be left for them); Signals shows it.
   const [narrowed, setNarrowed] = useState(false);
   const [listed, setListed] = useState<boolean>();
   useEffect(() => {
     const el = root.current;
-    if (!el || !p.follows) return;
-    const see = new ResizeObserver(() => setNarrowed(el.clientWidth > 0 && el.clientWidth < 560));
+    if (!el) return;
+    const see = new ResizeObserver(() => setNarrowed(el.clientWidth > 0 && el.clientWidth < (p.follows ? 560 : 440)));
     see.observe(el);
     return () => see.disconnect();
-  }, [p.follows, big]);
-  const list = listed ?? !(p.follows && narrowed && strips.length);
+  }, [p.follows, big, data !== undefined]);
+  const list = listed ?? !(narrowed && strips.length);
 
   const lineOf = (signal: string) => {
     const t = data?.traces[indexOf.get(signal) ?? -1];
@@ -1064,7 +1065,7 @@ export function PlotPanel(p: OpenTab & { /** Switch this window to another run o
           </span>
         )}
         <span className="plot-grow" />
-        {p.follows && data && <button className={`chip${list ? " on" : ""}`} aria-pressed={list} onClick={() => setListed(!list)} title="The list of this run's signals, to tick more or fewer">Signals</button>}
+        {(p.follows || narrowed || listed !== undefined) && data && <button className={`chip${list ? " on" : ""}`} aria-pressed={list} onClick={() => setListed(!list)} title="The list of signals, to tick more or fewer">Signals</button>}
         <button className={`chip${opening ? " on" : ""}`} onClick={() => setOpening(true)} title="Open a run or a file into this window, beside what it shows: names first, a signal's data when you tick it">Open…</button>
         {opening && client && createPortal(<OpenDialog client={client} title="Open a run or file" accept={plotAccept} placeholder="Filter: tran, divider, .csv…" {...(z.cellInKb ? { near: z.cellInKb } : {})} onClose={() => setOpening(false)} onOpen={openChoice} />, document.body)}
         <button className="chip" onClick={exportCsv} disabled={!data || !shown.size} title="Save the shown traces as CSV (units in the header, where they came from in # lines)">Export…</button>
@@ -1384,7 +1385,7 @@ function Strip(s: StripProps) {
           if (log) return uPlot.rangeLog(Math.max(min, 1e-30), Math.max(max, 1e-29), 10, true) as [number, number];
           // Fit rounds out to ticks (D0464), like x.
           if (!Number.isFinite(min) || !Number.isFinite(max)) return [0, 1];
-          const f = fitRange(min, max, 5);
+          const f = fitValues(min, max, 5);
           return [f.min, f.max];
         },
       };

@@ -1141,11 +1141,12 @@ function Shell({ api }: { api: React.RefObject<DockviewApi | null> }) {
       if (offPanel(p.id) || (p.id.startsWith("table") && params?.table && offPanel(params.table))) p.api.close();
     }
   }, [z.features]);
-  // With nothing open the Files tab has nothing to show: a browser that hasn't used it yet starts on the Workspace (as Niulang).
+  // With nothing open the Files tab has nothing to show: a browser that hasn't used it yet shows the Workspace until a cell opens; it isn't remembered.
   const start = src.mode === "live" && !src.designId && !src.status;
   useEffect(() => {
-    if (start && !filesWindow.remembered()) filesWindow.set("workspace");
-  }, [start]);
+    if (start && !filesWindow.remembered()) filesWindow.show("workspace");
+    else if (src.designId) filesWindow.show(undefined);
+  }, [start, src.designId]);
   // Hotkeys can ask for a panel (e.g. Chat).
   useEffect(() => {
     const on = (e: Event) => {

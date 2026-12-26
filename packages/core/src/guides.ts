@@ -23,6 +23,8 @@ export type GuideDone =
 export interface GuideStep {
   title: string;
   text: string;
+  /** The same for who can't build a program here (`GuidePlace.noBuild`), where the text speaks of what a build gave. */
+  noBuild?: string;
   /** What to do, one thing a line. */
   bullets?: string[];
   /** The part it is about, by its reference designator, and others to light up. */
@@ -40,6 +42,8 @@ export const GUIDE_ID = "guide";
 
 const TOOLS = "This step builds the program, so it needs the Arduino IDE's tools on your computer. Without them, press Next.";
 const STOP: GuideStep = { title: "Stop", text: "Press Stop in the Code window. The run ends; the circuit and the program stay as you left them.", at: "A1", open: "code", done: { when: "stopped" }, waits: "Waiting for the run to stop" };
+/** What runs for everybody: it comes built. */
+const NEXT_BUILT = "Next: add the example Knob dimmer. It comes built, and its knob dims a light while it runs.";
 /** What a person does to build: left out where they can't. */
 const BUILDS = ["Open the Code window and press Build", "If a library is missing, Status names it, and Look up finds it", "Press Run: it saves, builds and starts again"] as const;
 const BUILD: GuideStep = {
@@ -57,7 +61,7 @@ export const GUIDES: Readonly<Record<string, Guide>> = {
       { title: "See it blink", text: "The same circuit on a breadboard, as you would wire it. The light follows the run.", at: "D1", open: "breadboard", done: { when: "lit", part: "D1" }, waits: "Waiting for the assembly to be open and D1 to light up" },
       { title: "Make it faster", text: "delay(500) waits half a second. Shorter waits, faster blinks.", bullets: ["In the Code window, press Source", "Change both delay(500) to delay(100)", BUILDS[2], TOOLS], at: "A1", open: "code", done: { when: "playing", changed: true }, waits: "Waiting for your changed program to run" },
       STOP,
-      { title: "Done", text: "You changed a program and saw what it does, without a wire in your hand. Next: add the example Knob servo, where a knob turns something.", at: "D1" },
+      { title: "Done", text: "You changed a program and saw what it does, without a wire in your hand. Next: add the example Knob servo, where a knob turns something.", noBuild: `You ran a program and watched the light follow it, without a wire in your hand. ${NEXT_BUILT}`, at: "D1" },
     ],
   },
   "knob-servo": {
@@ -69,7 +73,7 @@ export const GUIDES: Readonly<Record<string, Guide>> = {
       { title: "Turn the knob", text: "In Niulang the breadboard's parts can be worked while the program runs.", bullets: ["Open the assembly in Niulang", "Drag the knob round"], at: "RV1", open: "niulang", done: { when: "turned", part: "RV1" }, waits: "Waiting for RV1 to be turned" },
       { title: "The arm follows", text: "The Uno reads the knob on A0 and sends pulses from D9. Their width says the angle, and the servo goes there no faster than its data sheet says.", at: "M1", also: ["A1"], done: { when: "arrived", part: "M1" }, waits: "Waiting for the arm to get there" },
       STOP,
-      { title: "Done", text: "The knob, the program and the servo work together. Before you build it for real, read the cell's README: a bigger servo needs a supply of its own. Next: the example Knob arm, where the servo lifts a weight.", at: "M1" },
+      { title: "Done", text: "The knob, the program and the servo work together. Before you build it for real, read the cell's README: a bigger servo needs a supply of its own. Next: the example Knob arm, where the servo lifts a weight.", noBuild: `This example runs once its program is built. ${NEXT_BUILT}`, at: "M1" },
     ],
   },
   "knob-arm": {
@@ -129,6 +133,6 @@ export function guideWalkthrough(guide: Guide, project: Project, at?: GuidePlace
   if (!any) return undefined;
   return {
     uuid: GUIDE_ID, title: guide.title,
-    steps: guide.steps.map((s) => ({ title: s.title, text: s.text, ...(s.bullets ? { bullets: s.bullets.flatMap((b) => (b === TOOLS ? toolsLine(at, s) : at && !at.own && at.noBuild && (BUILDS as readonly string[]).includes(b) ? [] : [b])) } : {}), anchor: of(s.at) ?? { type: "symbol" as const, id: any.uuid }, highlight: (s.also ?? []).flatMap((r) => of(r) ?? []) })),
+    steps: guide.steps.map((s) => ({ title: s.title, text: (at && !at.own && at.noBuild && s.noBuild) || s.text, ...(s.bullets ? { bullets: s.bullets.flatMap((b) => (b === TOOLS ? toolsLine(at, s) : at && !at.own && at.noBuild && (BUILDS as readonly string[]).includes(b) ? [] : [b])) } : {}), anchor: of(s.at) ?? { type: "symbol" as const, id: any.uuid }, highlight: (s.also ?? []).flatMap((r) => of(r) ?? []) })),
   };
 }

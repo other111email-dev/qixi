@@ -62,6 +62,12 @@ afterAll(() => {
   http.close();
 });
 
+it("somebody who can't build hears why and what plays here, not only to build it", { timeout: 60_000 }, async () => {
+  const mei = await page("Mei", "editor");
+  await mei.c.call("cell.open", { id: (await mei.c.call("examples.add", { id: "knob-servo" })).designId });
+  expect(await why(mei.c.call("live.start", { program: "knob-servo" }))).toMatch(/^knob-servo isn't built yet\. .*owner.*Knob dimmer comes built and plays here right away$/);
+});
+
 describe("several live runs", () => {
   it("two people run the same program at once, each with their own knob, breakpoints and place in time", async () => {
     const mei = await page("Mei", "editor", first), li = await page("Li", "editor", first);

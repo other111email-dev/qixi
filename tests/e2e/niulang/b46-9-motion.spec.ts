@@ -46,7 +46,14 @@ test("Niulang: the example arm runs, Play moves it on screen, and without its mo
   await page.goto(`/?item=${ID}`);
   await expect(page.getByTestId("viewer")).not.toHaveAttribute("data-loaded", "0", { timeout: 60_000 });
   const before = (await call("niulang.assembly.get", { item: ID })).instances as { id: string; transform: unknown }[], arm = before[1]!.id;
-  if (!(await page.getByTestId("item-card").count())) await page.getByTestId("item-header").click();
+  // In sight as the cell opens, before Drive, which would pull the parts along their mates (batch 49).
+  await expect(page.getByTestId("item-card")).toHaveCount(0);
+  await expect(page.getByTestId("drive-row")).toContainText(/^Motion Simulate…Drive/);
+  await shots(page, "opened");
+  await page.getByTestId("motion-here").getByRole("button", { name: "Simulate…" }).click();
+  await expect(page.getByTestId("motion-run")).toBeVisible({ timeout: 60_000 });
+  await page.getByTestId("item-header").click();
+  await page.getByTestId("motion-link").getByRole("button", { name: "Close" }).click();
   await page.getByTestId("motion-link").getByRole("button", { name: "Simulate…" }).click();
   const form = page.getByTestId("motion-form");
   await expect(form.locator("[data-motion=motor-1]")).toContainText("at most 200 N·mm", { timeout: 60_000 });
