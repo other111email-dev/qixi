@@ -26,7 +26,7 @@ import { runMarks, setRunMarks } from "./run-marks.ts";
 import { runsThisText, useLive } from "./use-live.ts";
 import { useTextEdit } from "./use-text-edit.ts";
 import { buildWords, fileOfRun, pinValues, summaryWords, useWords, wiredWords } from "./words.ts";
-import { CODE_TARGETS } from "@zhinu/core";
+import { cameBuilt, CODE_TARGETS } from "@zhinu/core";
 
 type Mode = "summary" | "source";
 type Goto = { file: string; line: number; key: number };
@@ -35,8 +35,7 @@ const inField = (t: EventTarget | null) => !!(t as Element | null)?.closest?.("i
 /** Keys belong to a field, the text or a button in focus: Space on Step steps. */
 const typing = (t: EventTarget | null) => !!(t as HTMLElement | null)?.closest?.('input, textarea, select, button, a, [contenteditable="true"]:not([aria-readonly="true"])');
 
-/** Built elsewhere and loaded: nothing here to build it from. */
-const isLoaded = (p: CodeProgram) => p.code.build?.image !== undefined && p.code.build.elf === undefined && !p.files.length;
+const isLoaded = (p: CodeProgram) => cameBuilt(p.code, p.files);
 
 export function CodeWindow({ req, panelId, onTitle }: { req: CodeRequest; panelId: string; onTitle?(t: string): void }) {
   const z = useZhinu();
@@ -197,7 +196,7 @@ export function CodeWindow({ req, panelId, onTitle }: { req: CodeRequest; panelI
     </div>
   );
 
-  const target = CODE_TARGETS[p.code.target] ?? p.code.target, given = isLoaded(p);
+  const target = CODE_TARGETS[p.code.target] ?? p.code.target, isBuilt = isLoaded(p);
   return (
     <div className="code-win" ref={root} tabIndex={-1} data-own-keys onKeyDown={keys} data-testid="code-window">
       <div className="code-find">
@@ -217,15 +216,15 @@ export function CodeWindow({ req, panelId, onTitle }: { req: CodeRequest; panelI
         </div>
       )}
       {mode === "summary"
-        ? <Summary p={p} state={s} noBuild={given ? undefined : list?.noBuild} onAsk={ask} client={client} onBuild={() => void build()} onLine={(file, line) => (setMode("source"), setGo({ file, line, key: Date.now() }))} />
-        : <Source key={`${cell}/${p.name}`} client={client} cell={cell} cellName={place} allowed={allowed} drafts={mine} pen={pen} onRun={list?.noBuild || given ? undefined : () => void run()} p={p} state={s} panelId={panelId} go={go} finding={finding} onFindClosed={() => setFinding(false)} onFind={find}>
+        ? <Summary p={p} state={s} noBuild={isBuilt ? undefined : list?.noBuild} onAsk={ask} client={client} onBuild={() => void build()} onLine={(file, line) => (setMode("source"), setGo({ file, line, key: Date.now() }))} />
+        : <Source key={`${cell}/${p.name}`} client={client} cell={cell} cellName={place} allowed={allowed} drafts={mine} pen={pen} onRun={list?.noBuild || isBuilt ? undefined : () => void run()} p={p} state={s} panelId={panelId} go={go} finding={finding} onFindClosed={() => setFinding(false)} onFind={find}>
             <RunControls live={{ ...live, state: s, start: async (n, paused) => (paused ? live.start(n, true) : run()) }} program={p.name} disabled={busy} main />
           </Source>}
       <ArmLine client={client} state={s} refused={live.refused?.program === p.name ? live.refused : undefined} without={(paused) => { setMode("source"); void live.start(p.name, paused, false); }} />
       <div className="key-strip" role="toolbar" aria-label="Code">
         <span className="key-strip-ctx">{busy ?? "Code:"}</span>
-        {given ? loadButton("chip key-strip-k") : <button className="chip key-strip-k" onClick={() => void build()} disabled={!!busy || !!list?.noBuild} title={list?.noBuild ?? `${mine.length ? "Save, then build" : "Build"} with your own Arduino tools and put the result on the part`} aria-keyshortcuts="B">{mine.length ? "Save and build" : "Build"} <kbd>B</kbd></button>}
-        <button className="chip key-strip-k" onClick={() => void run()} disabled={!!busy} title={given ? "Run it from the start with its circuit" : "Run it from the start with its circuit, saving and building first if the source changed"} aria-keyshortcuts="R">Run <kbd>R</kbd></button>
+        {isBuilt ? loadButton("chip key-strip-k") : <button className="chip key-strip-k" onClick={() => void build()} disabled={!!busy || !!list?.noBuild} title={list?.noBuild ?? `${mine.length ? "Save, then build" : "Build"} with your own Arduino tools and put the result on the part`} aria-keyshortcuts="B">{mine.length ? "Save and build" : "Build"} <kbd>B</kbd></button>}
+        <button className="chip key-strip-k" onClick={() => void run()} disabled={!!busy} title={isBuilt ? "Run it from the start with its circuit" : "Run it from the start with its circuit, saving and building first if the source changed"} aria-keyshortcuts="R">Run <kbd>R</kbd></button>
         <button className="chip key-strip-k" onClick={find} aria-keyshortcuts="Control+F">Find <kbd>Ctrl+F</kbd></button>
         <button className="chip key-strip-k" onClick={openLivePlot} title="The run's waveforms and timeline">Plot</button>
       </div>

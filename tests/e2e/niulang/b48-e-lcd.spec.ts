@@ -70,6 +70,7 @@ test("what the program writes is on the display's glass while it runs", async ({
   await expect(page.getByTestId("wired-display")).toContainText("Hello, Qixi");
 
   // The contrast knob at its other end: the text is still there, and nobody can see it.
+  await page.getByTestId("breadboard-pane").getByRole("button", { name: /^RV1/ }).click(); // its slider is in its own card
   await page.getByLabel("Turn RV1").fill("0");
   await expect.poll(ink, { timeout: 10_000 }).toBe(0);
   await expect.poll(async () => (await look())?.why).toMatch(/contrast pin VO is at 5\.0 V/);

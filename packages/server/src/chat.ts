@@ -289,6 +289,8 @@ export class ChatHost {
 
   /** `rpcUrl`: where external processes (Claude Code's MCP bridge) reach this session. */
   private readonly configDir: string;
+  /** The settings folder as it is written and as it really is (it may be a link). */
+  private settingsAt = (): string[] => [...new Set([this.configDir, realPath(this.configDir, this.configDir)])];
   constructor(socket: SocketCtor, rpcUrl: () => string | undefined, configDir = process.env.ZHINU_CONFIG_DIR ?? join(homedir(), ".config", "zhinu")) {
     this.socket = socket;
     this.rpcUrl = rpcUrl;
@@ -510,7 +512,7 @@ export class ChatHost {
       if (kb && this.config.provider === "claude-code") ensureScratch(kb);
       const state = { mode: this.pendingModes.get(clientId) ?? this.defaultMode(human.id) };
       this.pendingModes.delete(clientId);
-      const model = createModel(this.config, url ? { cwd: kb ?? repoRoot(), mcp: { command: process.execPath, args: [MCP_MAIN, "--url", url, "--follow", clientId], ...bridgeEnv() }, human: human.id, mode: () => state.mode, ...(kb ? { kb } : {}), settings: this.configDir } : undefined); // throws if not configured
+      const model = createModel(this.config, url ? { cwd: kb ?? repoRoot(), mcp: { command: process.execPath, args: [MCP_MAIN, "--url", url, "--follow", clientId], ...bridgeEnv() }, human: human.id, mode: () => state.mode, ...(kb ? { kb } : {}), settings: this.settingsAt() } : undefined); // throws if not configured
       const actor = this.actorFor(human);
       const link = new SessionLink(() => connectSession("memory://session", actor, this.socket, 5000, undefined, { follow: clientId }));
       const key = resumeKey && this.config.provider === "claude-code" ? `${human.id}\u0000${resumeKey}` : undefined;
@@ -619,7 +621,7 @@ export class ChatHost {
    * person in the chat and waits; the first answer from a window that was open before Claude Code started wins.
    */
   private ask(clientId: string, conv: Conversation, req: PermissionAsk, signal: AbortSignal, emit: (e: ChatEvent) => void): Promise<PermissionReply> {
-    const d = describePermission(req.tool, req.input, (p) => this.rel(p), this.configDir);
+    const d = describePermission(req.tool, req.input, (p) => this.rel(p), this.settingsAt());
     if (WRITE_TOOLS.has(req.tool) && d.path) {
       // Qixi's own settings are the person's (D0540): "Ask me first" would be worth little if an agent could write them.
       const own = realPath(this.configDir, this.configDir), to = relKey(own, realPath(d.path, this.kb() ?? process.cwd()));

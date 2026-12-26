@@ -234,7 +234,17 @@ describe("the chip and its circuit", () => {
         }
         put(DMA + 0x430, 1);
       });
-      expect(chained).toMatch(/starts itself again at once, for ever/);
+      expect(chained).toMatch(/more than 3 million things in one moment/);
+      // One long transfer isn't that: all of the flash, byte by byte, as for a checksum.
+      const long = after((t, put) => {
+        put(0x4000c000 + 0x3000, 1 << 2);
+        put(DMA, 0x10000000);
+        put(DMA + 4, 0x20000100);
+        put(DMA + 8, 2 << 20);
+        put(DMA + 0x0c, (0x3f << 15) | (1 << 4) | 1); // no pacing, reading on, bytes
+        t.ldc(0, DMA + 8).ldr(1, 0).ldc(0, 0x20000200).str(1, 0);
+      });
+      expect(long).not.toMatch(/stands still/);
       after((_, put) => {
         put(0x4000c000 + 0x3000, (1 << 14) | (1 << 5));
         put(0x40050000 + 0x10, 0);
@@ -375,6 +385,12 @@ describe("through the session", () => {
     await expect(c.call("code.load", { program: "x", file: "../x.uf2", data: "" })).rejects.toThrow(/plain name/);
     await expect(c.call("code.load", { program: "x", file: "x.uf2", data: data(new Uint8Array(512)) })).rejects.toThrow(/isn't a UF2 file/);
     await expect(c.call("code.build", { program: "blink" })).rejects.toThrow(/built elsewhere, and its source isn't here/);
+    // Its record is as it was, and it still plays; then it gets a sketch, which is what is built from then on.
+    const kept = (await c.call("code.list", {})).programs.find((p) => p.name === "blink")!;
+    expect(kept).toMatchObject({ files: ["about.md"], buildState: "current", code: { main: "about.md", build: { ok: true, image: "build/blink.uf2" } } });
+    const grown = await c.call("code.write", { program: "blink", files: { "b2.ino": "void setup() { pinMode(16, OUTPUT); }\nvoid loop() {}\n" }, baseHash: kept.sourceHash });
+    expect(grown).toMatchObject({ files: ["about.md", "b2.ino"], buildState: "old", code: { main: "b2.ino" } });
+    await expect(c.call("code.load", { program: "blink", path })).rejects.toThrow(/has its own source/);
     await c.call("code.write", { program: "own", files: { "own.ino": "void setup() { pinMode(16, OUTPUT); }\nvoid loop() { int on = digitalRead(2); digitalWrite(LED_BUILTIN, on); }\n" } });
     const own = (await c.call("code.list", {})).programs.find((p) => p.name === "own")!;
     expect(own).toMatchObject({ buildState: "none", code: { target: "pico" } });

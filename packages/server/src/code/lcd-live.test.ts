@@ -121,6 +121,13 @@ describe("a 16x2 display on an Uno", () => {
     expect(rows[40]).toBe("0000000004".padEnd(32, "0"));
   }, 60_000);
 
+  it("has its registers as after power once the watchdog resets it, also with its flag up", async () => {
+    const r = start(await circuit("uno_oled"), "i2c-reset");
+    r.to(0.1);
+    // TWCR before; then TWCR, TWSR, TWDR after, and how often the interrupt came: never.
+    expect(r.run.state("paused", 1).serial.map((x) => x.text.trim())).toEqual(["A4", "0 F8 FF 0"]);
+  }, 60_000);
+
   it("doesn't stop a program whose display isn't there, has no ground, or listens elsewhere, and says so", async () => {
     const net = await circuit("uno_oled");
     const missing: [string, QuickNetlist][] = [["taken away", { ...net, parts: net.parts.filter((p) => p.kind !== "device") }], ["no ground", wired(net, { gnd: undefined })], ["no supply", wired(net, { supply: undefined })]];

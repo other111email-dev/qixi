@@ -6,7 +6,7 @@ import { randomUUID } from "node:crypto";
 import { existsSync, lstatSync, readFileSync, statSync } from "node:fs";
 import { basename, isAbsolute, join, relative } from "node:path";
 import {
-  type Actor, type ArmsJob, boardsOf, boardThatOnlyWires, type CodeTarget, CODE_TARGETS, type CodeEvents, type CodeJson, type CodeMethods, CODE_SCHEMA_VERSION, type CodeProgram, type Engine, FIRMWARE_FIELD, firmwareHash, IMAGE_MAX, imageNameOk, isQuantity, type LiveDetail, type LiveState, plainNet, computeNetlist, quickNetlist, type QuickNetlist, quickNets, sameCircuit, lineHunks, textLines, movedLine,
+  type Actor, type ArmsJob, boardsOf, boardThatOnlyWires, cameBuilt, isSource, type CodeTarget, CODE_TARGETS, type CodeEvents, type CodeJson, type CodeMethods, CODE_SCHEMA_VERSION, type CodeProgram, type Engine, FIRMWARE_FIELD, firmwareHash, IMAGE_MAX, imageNameOk, isQuantity, type LiveDetail, type LiveState, plainNet, computeNetlist, quickNetlist, type QuickNetlist, quickNets, sameCircuit, lineHunks, textLines, movedLine,
 } from "@zhinu/core";
 import { writeHex } from "../sim/firmware.ts";
 import { simViewDir } from "../sim/view.ts";
@@ -65,8 +65,7 @@ export function fits(net: QuickNetlist): void {
 }
 
 /** What a program for this board is built for. */
-/** A program that came built (`code.load`): only its image is here, no source it was made from. */
-const isLoaded = (c: CodeJson, dir: string) => c.build?.image !== undefined && c.build.elf === undefined && !sourceFiles(dir).length;
+const isLoaded = (c: CodeJson, dir: string) => cameBuilt(c, sourceFiles(dir));
 const targetOf = (b: ReturnType<typeof boardsOf>[number] | undefined): CodeTarget | undefined => b?.pins.chip;
 const BOARDS = "Arduino Uno or Nano or Raspberry Pi Pico";
 
@@ -393,7 +392,8 @@ export class CodeHost {
       checkFront(f, there.get(f)?.toString("utf8"), files[f]!);
     }
     if (over.length && p.baseHash === undefined) throw new Error(`${over.join(", ")} ${over.length === 1 ? "is" : "are"} in ${p.program} already: read it first, then write with the hash it was read at (baseHash, the program's sourceHash)`);
-    const main = p.main ?? old?.main ?? Object.keys(files).find((f) => /\.ino$/i.test(f)) ?? `${p.program}.ino`;
+    // A loaded program has only its notes: its first sketch is what it begins with from then on.
+    const ino = Object.keys(files).find((f) => /\.ino$/i.test(f)), main = p.main ?? (old && ino && !isSource(old.main) ? ino : old?.main) ?? ino ?? `${p.program}.ino`;
     if (!old && !(main in files)) files[main] = NEW_SKETCH;
     if (old && !(main in files) && !sourceFiles(dir).includes(main)) throw new Error(`${main} isn't in the program`);
     // What is sent as it was is nobody's change.
@@ -434,6 +434,7 @@ export class CodeHost {
     if (this.env.signIn() && !fenced()) throw new Error("Programs aren't built on this server: people sign in here, and the compiler can't be fenced off from the server's files. The fence is bubblewrap, on Linux: install it, or allow it for the service Qixi runs as");
     const target = targetOf(this.boardOf(readCode(dir))) ?? readCode(dir).target;
     if (isLoaded(readCode(dir), dir)) throw new Error(`${name} was built elsewhere, and its source isn't here: load it again when it has changed`);
+    if (readCode(dir).build?.ok && !sourceFiles(dir).some((f) => /\.(ino|c|cc|cpp)$/i.test(f))) throw new Error(`There is nothing to compile in ${name}: its last build stays`);
     const t = target === "pico" ? await findPicoToolchain() : await findToolchain();
     if (typeof t === "string") throw new Error(t);
     this.building.add(dir);
@@ -501,7 +502,7 @@ export class CodeHost {
     const picos = boardsOf(this.env.engine().state).filter((b) => b.pins.chip === "pico");
     const board = p.ref !== undefined ? picos.find((b) => b.ref === p.ref) : (picos.find((b) => b.symbol === old?.part) ?? (picos.length === 1 ? picos[0] : undefined));
     if (!board) throw new Error(p.ref !== undefined ? `${p.ref} isn't a Raspberry Pi Pico in the open schematic` : picos.length ? `Which one is it for? There are ${picos.map((b) => b.ref).join(", ")}` : "There is no Raspberry Pi Pico in the open schematic for it to run on");
-    if (old && (old.target !== "pico" || sourceFiles(dir).some((f) => !/\.(md|txt)$/i.test(f)))) throw new Error(`${p.program} has its own source here, which this file wasn't built from as far as Qixi knows: load it under another name`);
+    if (old && (old.target !== "pico" || sourceFiles(dir).some(isSource))) throw new Error(`${p.program} has its own source here, which this file wasn't built from as far as Qixi knows: load it under another name`);
     const why = p.why?.trim().slice(0, 1000), at = new Date().toISOString(), main = old?.main ?? "about.md";
     const image = `build/${p.program}.${file.split(".").pop()!.toLowerCase()}`, cell = this.env.cell();
     let pinsSeen: { pin: string; uses: string[] }[] | undefined;

@@ -19,7 +19,7 @@ import { Worker } from "node:worker_threads";
 import { gunzip } from "node:zlib";
 import { type Actor, type ArduinoLibraryRow, type ArduinoMethods, type ArduinoRelease, arduinoFacts } from "@zhinu/core";
 import { readZip } from "../zip.ts";
-import { ARDUINO, type Entry, NOT_SEEN } from "./library-list.ts";
+import { ARDUINO, type Entry, plain } from "./library-list.ts";
 import { librariesIn, sketchbooks } from "./libraries.ts";
 
 /** Limits, chosen: the list was 6 MB packed and 41 MB unpacked in 2026, nearly all libraries are under 10 MB. */
@@ -77,7 +77,8 @@ export function search(all: Map<string, Entry>, p: { query?: string | undefined;
 }
 
 /** The folder a library goes to, as Arduino names it. */
-const folderOf = (name: string) => name.replace(/[^\w.-]/g, "_");
+/** Not one of the names Windows keeps for a device, nor with a dot at its end, which Windows drops. */
+const folderOf = (name: string) => name.replace(/[^\w.-]/g, "_").replace(/^(con|prn|aux|nul|com\d|lpt\d)(?=\.|$)/i, "$1_").replace(/\.$/, "_");
 
 /** A library's archive as files below its one top folder. Refuses anything that could land elsewhere. */
 export function unpackLibrary(zip: Uint8Array): { path: string; data: Uint8Array }[] {
@@ -296,7 +297,7 @@ export class ArduinoLibraries {
 
   handlers(host: ArduinoHost): { [M in keyof ArduinoMethods]: (p: ArduinoMethods[M]["params"], client: { actor: Actor }) => ArduinoMethods[M]["result"] | Promise<ArduinoMethods[M]["result"]> } {
     const reasonOf = (why: string | undefined) => {
-      const reason = why?.replace(NOT_SEEN, " ").trim().slice(0, 500);
+      const reason = why === undefined ? "" : plain(why).slice(0, 500);
       if (!reason) throw new Error("Say why: your person reads it on the card that asks them");
       return reason;
     };
@@ -311,8 +312,8 @@ export class ArduinoLibraries {
         if (c.actor.kind === "human") return this.add(p);
         const reason = reasonOf(p.why), { all, unknown, into } = await this.plan(p), x = all[0]!;
         await host.ask(c, {
-          title: `Add the Arduino library ${x.name} ${x.version}`,
-          detail: [...arduinoFacts(x), ...all.slice(1).flatMap((n) => ["", `Brings with it, because it needs it: ${n.name} ${n.version}`, ...arduinoFacts(n)]), "", ...(unknown.length ? [`It also names ${unknown.join(", ")}, which isn't in the list`] : []), `From: ${from()}, checked against Arduino's list`, `Into: ${into}`].join("\n"),
+          title: `Add the Arduino library ${plain(x.name)} ${x.version}`,
+          detail: [...arduinoFacts(x), ...all.slice(1).flatMap((n) => ["", `Brings with it, because it needs it: ${plain(n.name)} ${n.version}`, ...arduinoFacts(n)]), "", ...(unknown.length ? [`It also names ${unknown.map(plain).join(", ")}, which isn't in the list`] : []), `From: ${from()}, checked against Arduino's list`, `Into: ${into}`].join("\n"),
           reason,
         });
         return this.add(p, exactly(all));

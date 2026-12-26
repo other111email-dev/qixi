@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { type Actor, connectSession, REAL_ID } from "@zhinu/core";
 import { afterAll, beforeAll, expect, it } from "vitest";
+import { layoutDirOf } from "./cell-views.ts";
 import { serve } from "./index.ts";
 import { realFacts } from "./make-real.ts";
 
@@ -99,6 +100,17 @@ it("tracks are judged by the copper against the schematic as it is now, and half
   const l = (await facts(nets(["A", ["R1.1", "R2.2"]], ["B", ["R1.2", "R2.1"]]))).layout!;
   expect(l.unrouted).toEqual(["A", "B"]);
   expect(l.shorts!.length).toBeGreaterThan(0);
+
+  // A bridge a person said is fine counts as in Check; one only proposed doesn't.
+  const folder = join(WS, "waived"), rewired = nets(["A", ["R1.1", "R2.2"]], ["B", ["R1.2", "R2.1"]]);
+  mkdirSync(layoutDirOf(folder), { recursive: true });
+  const waive = async (status: string) => {
+    writeFileSync(join(layoutDirOf(folder), "waivers.json"), JSON.stringify({ schemaVersion: 1, waivers: [{ finding: "lvs_short:A|B", check: "lvs_short", reason: "bridged", by: "x", origin: "ai", at: "t", status }] }));
+    return (await realFacts({ env: { designId: "w", folder, where: { dir, names: ["w.kicad_pcb"] } as never, netlist: rewired } })).layout!;
+  };
+  expect((await waive("proposed")).shorts).toEqual(["A and B"]);
+  expect(await waive("kept")).toMatchObject({ shorts: [], unrouted: ["A", "B"] });
+  expect((await facts(same)).layout).toMatchObject({ unrouted: [], shorts: [] }); // not the last answer for another schematic
 
   const drc = { report: { errors: 0, warnings: 0 }, ranAt: "2999-01-01T00:00:00Z", lvs: {} };
   expect((await facts(same, drc as never)).check).toEqual({ errors: 0, warnings: 0, old: false });

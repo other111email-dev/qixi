@@ -5,9 +5,11 @@ export const ARDUINO = "https://downloads.arduino.cc";
 export interface Entry extends ArduinoRelease { text?: string; website?: string; url: string; sha256: string; needs: string[]; headers: string[]; kind: number }
 
 
-/** Control characters, and those that hide text or turn its direction (U+202E and the like). */
-export const NOT_SEEN = /[\u0000-\u001f\u007f-\u009f\u00ad\u061c\u200b-\u200f\u2028-\u202e\u2060-\u206f\ufeff]+/g;
-const words = (x: unknown, max: number): string | undefined => (typeof x === "string" ? x.replace(NOT_SEEN, " ").replace(/\s*<[^<>\s]*@[^<>\s]*>/g, "").trim().slice(0, max) || undefined : undefined);
+/** Control characters, those that hide text or turn its direction (U+202E and the like), and blanks that aren't spaces. */
+const NOT_SEEN = /[\u0000-\u001f\u007f-\u009f\u00ad\u061c\u115f\u1160\u180e\u200b-\u200f\u2028-\u202e\u2060-\u206f\u2800\u3164\ufeff\uffa0\u{e0000}-\u{e007f}]+/gu;
+/** Someone's free text for a line of a card: one line, and no run of blanks that would wrap into a line of its own. */
+export const plain = (x: string): string => x.replace(NOT_SEEN, " ").replace(/\s+/g, " ").trim();
+const words = (x: unknown, max: number): string | undefined => (typeof x === "string" ? plain(plain(x).replace(/\s*<[^<>\s]*@[^<>\s]*>/g, "")).slice(0, max) || undefined : undefined);
 const release = (v: string) => v.split("+", 1)[0]!.split("-", 1)[0]!;
 const early = (v: string) => v.split("+", 1)[0]!.slice(release(v).length + 1);
 /** By semver's order (semver.org, 11): by the numbers; a pre-release (`2.0.0-beta.1`) comes before its release. */

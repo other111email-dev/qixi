@@ -37,21 +37,22 @@ describe("bashKind (review fix 1)", () => {
 });
 
 describe("what only the person may allow or change (D0540)", () => {
-  it("arduino-cli's own downloads ask every time, however it is called; the rest is remembered by its subcommand", () => {
+  it("arduino-cli asks every time, however it is called", () => {
     for (const c of ["arduino-cli lib install DHT", "arduino-cli core install arduino:avr", "/usr/local/bin/arduino-cli lib install x", "~/bin/arduino-cli.exe lib upgrade", "env X=1 arduino-cli lib install x", "echo y | arduino-cli lib install x", "arduino-cli --config-file c.yaml lib install x", "'/a b/arduino-cli' lib install x", "arduino-cli \"lib\" install x", "arduino-cli \\\n lib install x", "arduino --install-library DHT", "arduino-ide --install-boards x"]) {
       expect(bashKind(c), c).toEqual({ warning: expect.stringMatching(/installs something/) });
     }
-    expect(bashKind("arduino-cli version")).toEqual({ scope: "Bash(arduino-cli version)" });
-    expect(bashKind("arduino-cli --verbose board list").scope).toBeUndefined();
-    expect(claudeCodeSettings().permissions.ask).toEqual(expect.arrayContaining(["Bash(arduino-cli lib:*)", "Bash(arduino-cli core:*)", "Bash(*arduino-cli* lib *)", "Bash(*arduino-cli* core *)"]));
+    for (const c of ["arduino-cli upgrade", "arduino-cli update", "arduino-cli config set directories.user /x", "arduino-cli compile --profile p .", "arduino-cli compile -m p", "arduino-cli compile .", "arduino-cli daemon"]) expect(bashKind(c).warning, c).toMatch(/installs something/);
+    expect(claudeCodeSettings().permissions.ask).toEqual(expect.arrayContaining(["Bash(*arduino-cli*)"]));
   });
   it("Qixi's settings folder isn't written, and a command that names it warns", () => {
     for (const c of ["cat ~/.config/zhinu/prefs.json", "ls /home/ann/.config/zhinu", "touch prefs.json", "ls $ZHINU_CONFIG_DIR"]) expect(bashKind(c).warning, c).toMatch(/Qixi's own settings/);
-    expect(bashKind("ls /srv/qixi-settings/x", "/srv/qixi-settings/").warning).toMatch(/Qixi's own settings/);
-    expect(bashKind("ls /srv/other", "/srv/qixi-settings").warning).toBeUndefined();
-    const s = claudeCodeSettings("/kb", "/srv/qixi-settings").permissions;
+    expect(bashKind("ls /srv/qixi-settings/x", ["/srv/qixi-settings/"]).warning).toMatch(/Qixi's own settings/);
+    for (const c of ["ls /srv/other", "ls /srv/qixi-settings-kb/x", "ls /srv/qixi-settings.old"]) expect(bashKind(c, ["/srv/qixi-settings"]).warning, c).toBeUndefined();
+    expect(bashKind("ls /srv/qixi-settings-kb /srv/qixi-settings", ["/srv/qixi-settings"]).warning).toMatch(/settings/);
+    expect(bashKind("ls ~/.config/zhinu-notes").warning).toBeUndefined();
+    const s = claudeCodeSettings("/kb", ["/srv/qixi-settings"]).permissions;
     for (const t of ["Edit", "Write", "NotebookEdit"]) expect(s.deny).toEqual(expect.arrayContaining([`${t}(~/.config/zhinu/**)`, `${t}(//srv/qixi-settings/**)`]));
-    expect(s.ask).toEqual(expect.arrayContaining(["Bash(*.config/zhinu*)", "Bash(*/srv/qixi-settings*)"]));
+    expect(s.ask).toEqual(expect.arrayContaining(["Bash(*.config/zhinu*)", "Bash(*/srv/qixi-settings/*)", "Bash(*/srv/qixi-settings)"]));
   });
 });
 

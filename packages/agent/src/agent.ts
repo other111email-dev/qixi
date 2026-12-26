@@ -74,8 +74,8 @@ export interface ClaudeCodeHost {
    */
   mode?: () => ClaudeCodeMode;
   kb?: string;
-  /** Qixi's settings folder on this computer: Claude Code may not write there (D0540). */
-  settings?: string;
+  /** Qixi's settings folder on this computer, and where it really is if it is a link: Claude Code may not write there (D0540). */
+  settings?: string[];
 }
 
 /** What Claude Code is told about working in Zhinü's chat with all its tools (Qixi Q0015). */

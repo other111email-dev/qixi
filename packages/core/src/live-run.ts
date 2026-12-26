@@ -19,6 +19,10 @@ export const CODE_FILE = "code.json";
 export const CODE_SCHEMA_VERSION = 2;
 
 export type CodeTarget = "uno" | "nano" | "pico";
+/** Whether a file of a program is source; the rest are its notes. */
+export const isSource = (file: string): boolean => !/\.(md|txt)$/i.test(file);
+/** A program that came built (`code.load`): what runs is here, no source it was made from. Its notes don't count. */
+export const cameBuilt = (code: CodeJson, files: string[]): boolean => code.build?.image !== undefined && code.build.elf === undefined && !files.some(isSource);
 export const CODE_TARGETS: Record<CodeTarget, string> = { uno: "Arduino Uno (ATmega328P)", nano: "Arduino Nano (ATmega328P)", pico: "Raspberry Pi Pico (RP2040)" };
 /** A program built elsewhere that a Pico runs: a `.uf2`, `.elf` or `.bin`. Biggest file taken. */
 export const IMAGE_MAX = 16 * 1024 * 1024;

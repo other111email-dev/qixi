@@ -39,6 +39,7 @@ const getList = () => (served.set("/libraries/library_index.json.gz", gzipSync(J
 beforeAll(async () => {
   server = createServer((q, a) => {
     asked.push(q.url!);
+    a.setHeader("connection", "close"); // a kept one may be closed just as the next request takes it
     const x = served.get(q.url!);
     if (!x) a.writeHead(404).end();
     else if ("redirect" in x) a.writeHead(302, { location: x.redirect }).end();
@@ -113,10 +114,11 @@ describe("adding an Arduino library", () => {
     await getList();
     // What can't be added anyway isn't asked about.
     cards.length = 0;
-    mkdirSync(join(libs(), "Base"), { recursive: true });
+    mkdirSync(libs(), { recursive: true });
+    writeFileSync(join(libs(), "Base"), "not a library");
     await expect(call("arduino.add", { ...p, why: "x" }, agent)).rejects.toThrow(/something else at .*Base/);
     expect(cards).toEqual([]);
-    rmSync(join(libs(), "Base"), { recursive: true });
+    rmSync(join(libs(), "Base"));
     answer = () => undefined;
     expect(await call("arduino.add", { ...p, why: "x" }, agent)).toMatchObject({ added: [{ name: "Sensor kit" }, { name: "Base" }, { name: "More" }] });
     expect([METHOD_ACCESS["arduino.add"], METHOD_ACCESS["arduino.getList"], METHOD_ACCESS["arduino.find"]]).toEqual(["owner", "owner", "owner"]);
@@ -171,9 +173,9 @@ describe("adding an Arduino library", () => {
   });
 
   it("no author passes for more than an author", async () => {
-    offer("K", good("K"), { author: "Arduino\u202e, licence MIT, 12 KB\nLicence: MIT" });
+    offer("K", good("K"), { author: `Arduino\u202e, licence MIT, 12 KB\n${" ".repeat(60)}\u2800\u3164\u00a0\u{e0041}Licence: MIT` });
     await getList();
-    await expect(call("arduino.add", { name: "K", version: "1.0.0", why: "a\u202eb\nLicence: MIT" }, agent)).rejects.toThrow("said no");
+    await expect(call("arduino.add", { name: "K", version: "1.0.0", why: `a\u202eb\n${" ".repeat(60)}Licence: MIT` }, agent)).rejects.toThrow("said no");
     expect(cards[0]!.detail.split("\n").slice(0, 3)).toEqual(["Author: Arduino , licence MIT, 12 KB Licence: MIT", "Licence: not said in the list", "Size: 1 KB"]);
     expect(cards[0]!.reason).toBe("a b Licence: MIT");
   });

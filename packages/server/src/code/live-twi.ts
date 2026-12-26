@@ -42,6 +42,7 @@ export class LiveTwi {
   /** A START was written while a STOP goes out, or together with it. */
   private next = 0;
   private stuck = 0;
+  private ended = FREE;
   private readonly unanswered = new Uint8Array(128);
   private readonly cpu: CPU;
   private readonly bus: { /** The pins changed. */ moved(): void; /** A pin of port C in the circuit now: high, low, or between (undefined). */ level(bit: number): boolean | undefined; note(text: string): void };
@@ -49,17 +50,33 @@ export class LiveTwi {
   constructor(cpu: CPU, bus: LiveTwi["bus"]) {
     this.cpu = cpu;
     this.bus = bus;
-    cpu.data[TWSR] = FREE;
-    cpu.data[TWDR] = 0xff;
+    this.reset();
     cpu.writeHooks[TWCR] = (value) => (this.control(value), true);
     // Only the prescaler can be written (§22.9.3).
     cpu.writeHooks[TWSR] = (value) => ((cpu.data[TWSR] = (cpu.data[TWSR]! & 0xf8) | (value & 3)), true);
   }
 
+  /** As after power or a watchdog reset (§22.9): writing 0 to TWCR, as a program would, leaves its flag up. */
+  reset(): void {
+    const { cpu } = this;
+    cpu.clearInterrupt(INTERRUPT);
+    cpu.clearClockEvent(this.step);
+    this.sda = this.scl = this.doing = this.at = this.next = 0;
+    cpu.data[TWCR] = 0;
+    cpu.data[TWSR] = 0;
+    cpu.data[TWDR] = 0xff;
+    this.status = FREE;
+  }
+
+  /** What the last step ended with. TWSR has it only while the flag is up, and F8 while a step runs ("no relevant state information available"). */
   private get status(): number {
-    return this.cpu.data[TWSR]! & 0xf8;
+    return this.ended;
   }
   private set status(v: number) {
+    this.ended = v;
+    this.tell(v);
+  }
+  private tell(v: number): void {
     this.cpu.data[TWSR] = (this.cpu.data[TWSR]! & 3) | v;
   }
 
@@ -91,6 +108,7 @@ export class LiveTwi {
     else if (status === STARTED || status === AGAIN) this.send(cpu.data[TWDR]!, 1);
     else if (status === CALLED_R || status === GOT || status === CALLED_R + 8 || status === GOT + 8) {
       // After a NACK the table has only START and STOP: it goes on reading a bus nobody drives. Choice.
+      if (status === CALLED_R + 8) this.unheard(this.address);
       this.byte = 0;
       this.ack = value & TWEA ? 1 : 0;
       this.go(READ);
@@ -121,6 +139,7 @@ export class LiveTwi {
   }
   private go(what: number): void {
     this.doing = what;
+    this.tell(FREE);
     this.at = 0;
     this.stuck = 0;
     this.step();

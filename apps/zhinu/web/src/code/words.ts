@@ -1,5 +1,5 @@
 /** The Code window's words, apart from React so tests read them. */
-import type { CodePin, CodeProgram, LiveState } from "@zhinu/core";
+import { cameBuilt, type CodePin, type CodeProgram, type LiveState } from "@zhinu/core";
 
 const USE: Record<CodePin["use"], string> = { input: "Reads on or off", output: "Set as an output", pwm: "Dims with PWM", "analog-in": "Reads a voltage", serial: "Serial", unknown: "Used, not clear how" };
 export const useWords = (p: CodePin) => USE[p.use];
@@ -23,7 +23,7 @@ export function buildWords(p: CodeProgram): { text: string; tone: "good" | "warn
     case "none": return { text: "Not built yet", tone: "muted" };
     case "old": return { text: "Out of date: the source has changed since", tone: "warn" };
     case "failed": return { text: `Failed${errors ? ` with ${errors} error${errors === 1 ? "" : "s"}` : ""}`, tone: "bad" };
-    case "current": return b?.image && !b.elf ? { text: "Ready to play", tone: "good" } : { text: "Up to date with the source", tone: "good" };
+    case "current": return cameBuilt(p.code, p.files) ? { text: "Ready to play", tone: "good" } : { text: "Up to date with the source", tone: "good" };
   }
 }
 

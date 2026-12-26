@@ -27,8 +27,8 @@ const START_HZ = 6.5e6;
 const PAD_RESET = 0x56;
 /** Temperature sensor (4.9.5): 0.706 V at 27 °C, which is what it is here. */
 const TEMP_V = 0.706;
-/** Things of the chip that may happen at one and the same moment: more than a DMA channel moves in filling the RAM byte by byte. */
-const AT_ONCE = 1_000_000;
+/** Things of the chip that may happen at one and the same moment: enough for DMA, which takes no time here, to go through all 2 MB of flash byte by byte. */
+const AT_ONCE = 3_000_000;
 /** Lines of serial text kept, and a line's length, as on the Uno (firmware-emulator.ts). */
 const LINES = 2000, LINE_BYTES = 1000;
 
@@ -494,7 +494,7 @@ export class LivePico implements LiveChip {
       if (a.nanos > clock.nanosCounter) once = 0;
       else if (++once > AT_ONCE) {
         own.stuck = true;
-        this.halt("The program set the chip up so that something starts itself again at once, for ever (DMA channels that start each other, or a timer of no length): time can't go on, so it stands still here");
+        this.halt("The program has the chip do more than 3 million things in one moment: DMA channels that start each other for ever, a timer of no length, or a very long DMA transfer, which takes no time here. It stands still here");
         break;
       }
       clock.nextAlarm = a.next;

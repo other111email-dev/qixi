@@ -153,3 +153,28 @@ it("is kept on disk whole, for a clone too", async () => {
   const cell = (await a1())!.cell;
   expect(text.split("\n").filter(Boolean).map((l) => JSON.parse(l) as { kind?: string; name?: string }).some((o) => o.kind === "cell" && o.name === cell)).toBe(true);
 });
+
+it("a block's cell that can't be found is said as it is, and a deleted block leaves no copy behind", { timeout: 60_000 }, async () => {
+  const cell = (await a1())!.cell;
+  const field = async (name: string, value: string) => {
+    const p = (await s.call("state.get", {}))!.project as Project, sym = p.sheets[p.rootFile]!.symbols.find((x) => x.annotations.some((a) => a.reference === "A1"))!;
+    await s.call("dispatch", { commands: [{ type: "symbol.setField", args: { uuid: sym.uuid, name, value } }] as never });
+    return sym.fields[name] ?? "";
+  };
+  const item = await field("Zhinu_Item", "");
+  await field("Design", "renamed-cell");
+  expect((await state()).cells!.find((c) => c.part === "A1")).toMatchObject({ state: "old", why: "its Design field names renamed-cell, and no cell here is called that (renamed or deleted)" });
+  await expect(s.call("layout.updateCells", {})).rejects.toThrow(/No layout updated. A1: its Design field names renamed-cell/);
+  // Updating the board from the schematic keeps it: the part is still there.
+  expect((await s.call("layout.syncNets", {})).text).toMatch(/A1 .*kept as it is: its Design field names renamed-cell/);
+  expect((await a1())!.cell).toBe(cell);
+  await field("Zhinu_Item", item);
+  await field("Design", "");
+  expect((await state()).cells![0]!.state).toBe("current");
+
+  await s.call("layout.edit", { ops: [{ op: "command", command: { op: "remove_instance", cell: (await lay()).top, name: "A1" } }] as never });
+  expect((await lay()).cells.some((c) => c.name === cell)).toBe(false);
+  await s.call("layout.undo", {});
+  expect((await a1())!.cell).toBe(cell);
+  expect((await lay()).cells.some((c) => c.name === cell)).toBe(true);
+});

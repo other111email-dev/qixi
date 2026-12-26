@@ -108,6 +108,7 @@ export function expandBlocks(db: Layout): Layout {
   for (const b of top.instances) {
     if (!b.block) continue;
     const c = cells.get(b.cell)!, t = instanceXform(b), rot = b.rotation ?? 0;
+    const zero = t({ x: 0, y: 0 }), turned = (v: NmPoint): NmPoint => ({ x: t(v).x - zero.x, y: t(v).y - zero.y });
     const names = blockNetNames(db, b);
     const net = (n: string) => names.get(n) ?? inBlock(b.name, n);
     const netOf = (n: string | null | undefined) => (n ? net(n) : n);
@@ -119,6 +120,8 @@ export function expandBlocks(db: Layout): Layout {
       const name = inBlock(b.name, i.name);
       const { sourceId: _s, ...rest } = i;
       const next: Instance = { ...rest, id: id("i", i, k), name, at: t(i.at), rotation: turn((i.rotation ?? 0) + rot) };
+      // An array's steps turn with the block.
+      if (i.array) next.array = { ...i.array, col: turned(i.array.col), row: turned(i.array.row) };
       if (i.pcb) next.pcb = {
         ...i.pcb,
         nets: i.pcb.nets.map((n) => netOf(n) ?? null),
@@ -148,7 +151,9 @@ function upright(g: Extract<LayoutShape["geom"], { type: "text" }>): typeof g {
  * The parent's schematic with each block's parts in place of the part they are the layout of: a net on its pin has the
  * pads on that net inside instead, and its own nets are nets too. So the comparison sees a wrong or missing connection
  * at a block as at any part. What is inside is taken from its layout: whether that matches its own schematic is that
- * cell's check. A pin whose net has no copper in the block stays as the part's pin, so it shows as missing.
+ * cell's check. What the layout can't answer for stays as the part's own pin, so it shows as missing: a connected pin
+ * with nothing behind it inside, or whose net has no copper there, and a pin on another net than the one that has its
+ * inside net. A pin the schematic leaves unconnected asks for nothing.
  */
 export function schematicWithBlocks<N extends { name: string; nodes: { ref: string; pin: string }[] }>(db: Layout, schematic: N[], opts: { schematicParts?: string[] } = {}): { schematic: N[]; opts: { schematicParts?: string[] } } {
   const blocks = blocksOf(db);
@@ -165,15 +170,25 @@ export function schematicWithBlocks<N extends { name: string; nodes: { ref: stri
     }
     return [b.name, { b, pads, parts, names: blockNetNames(db, b), done: new Set<string>() }] as const;
   }));
+  const loose = (net: string) => net.startsWith("unconnected-");
+  // The schematic's net that has each inside net, whatever the order of the list: the one it was placed on, else a
+  // connected one, else the unconnected pin's.
+  const owner = new Map<string, string>(), key = (ref: string, net: string) => `${ref}\n${net}`;
+  for (const n of schematic) for (const x of n.nodes) {
+    const k = of.get(x.ref), net = k?.b.block!.pins[x.pin];
+    if (!k || net === undefined) continue;
+    const at = key(x.ref, net), was = owner.get(at);
+    if (was === undefined || n.name === k.b.block!.nets[net] || (loose(was) && !loose(n.name))) owner.set(at, n.name);
+  }
   const out = schematic.map((n) => ({
     ...n,
     nodes: n.nodes.flatMap((x) => {
       const k = of.get(x.ref);
       if (!k) return [x];
       const net = k.b.block!.pins[x.pin];
-      if (net === undefined || k.done.has(net)) return [];
-      const pads = k.pads.get(net);
-      if (!pads) return [x];
+      const pads = net === undefined ? undefined : k.pads.get(net);
+      if (net === undefined || !pads || owner.get(key(x.ref, net)) !== n.name) return loose(n.name) ? [] : [x];
+      if (k.done.has(net)) return [];
       k.done.add(net);
       return pads;
     }),

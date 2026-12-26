@@ -7,6 +7,7 @@ import { blockCells, blockCopy, blockFits, blockProblems, expandBlocks } from ".
 import { boardFromLayout } from "./board-view.ts";
 import { validateLayout } from "./commands.ts";
 import { collectDrcItems, runDrc } from "./drc.ts";
+import { instanceXform } from "./geometry.ts";
 import { ensureLayoutIds, layoutFromLines, layoutToLines } from "./layout-jsonl.ts";
 import { lvsPcb } from "./lvs.ts";
 import { type Layout, migrateLayout } from "./model.ts";
@@ -105,6 +106,44 @@ describe("what reads the copper", () => {
     expect(wrong(boardWithFilter({ nets: { "/IN": "VIN", GND: "VIN" } })).length).toBeGreaterThan(0);
     // No such pin inside.
     expect(wrong(boardWithFilter(), BOARD_NETS.map((n) => ({ ...n, nodes: n.nodes.map((x) => (x.ref === "A1" && x.pin === "2" ? { ...x, pin: "3" } : x)) }))).length).toBeGreaterThan(0);
+  });
+
+  describe("no pin of a block is passed over (review)", () => {
+    const missing = (db: Layout, nets: typeof BOARD_NETS) => lvsPcb(db, nets, { schematicParts: ["J1", "R1", "A1"] }).findings.filter((f) => /\bA1\b(?!\/)/.test(f.message)).map((f) => f.message);
+    const withPin = (net: string, pin: string) => BOARD_NETS.map((n) => (n.name === net ? { ...n, nodes: [...n.nodes, { ref: "A1", pin }] } : n));
+    const onSame = (): Layout => {
+      const db = clone(boardWithFilter());
+      topOf(db).instances.find((i) => i.name === "A1")!.block!.pins["3"] = "/IN";
+      return db;
+    };
+    it("a connected pin with nothing behind it shows as missing; an unconnected one doesn't", () => {
+      expect(missing(boardWithFilter(), BOARD_NETS)).toEqual([]);
+      expect(missing(boardWithFilter(), withPin("VIN", "9")).join()).toMatch(/A1/);
+      expect(missing(boardWithFilter(), [...BOARD_NETS, { name: "unconnected-(A1-NC-Pad9)", nodes: [{ ref: "A1", pin: "9" }] }])).toEqual([]);
+    });
+    it("two pins on one inside net and on two nets here is reported, in either order", () => {
+      const nets = withPin("GND", "3");
+      expect(missing(onSame(), withPin("VIN", "3"))).toEqual([]);
+      expect(missing(onSame(), nets).join()).toMatch(/A1/);
+      expect(missing(onSame(), [...nets].reverse()).join()).toMatch(/A1/);
+    });
+    it("an unconnected pin first in the list doesn't take the net from the connected one", () => {
+      const nc = { name: "unconnected-(A1-Pad3)", nodes: [{ ref: "A1", pin: "3" }] };
+      const all = (nets: typeof BOARD_NETS) => lvsPcb(onSame(), nets, { schematicParts: ["J1", "R1", "A1"] }).findings.map((f) => f.message).sort();
+      expect(all([nc, ...BOARD_NETS])).toEqual(all(BOARD_NETS));
+      expect(all([...BOARD_NETS, nc])).toEqual(all(BOARD_NETS));
+    });
+  });
+
+  it("an array inside a turned block turns with it", () => {
+    const child = filterLayout(), r1 = topOf(child).instances.find((i) => i.name === "R1")!;
+    r1.array = { cols: 2, rows: 2, col: { x: mm(1), y: 0 }, row: { x: 0, y: mm(3) } };
+    const got = topOf(expandBlocks(boardWithFilter({ child, rotation: 90, pour: false }))).instances.find((i) => i.name === "A1/R1")!.array!;
+    const flat = topOf(expandBlocks(boardWithFilter({ child, rotation: 0, pour: false }))).instances.find((i) => i.name === "A1/R1")!.array!;
+    expect([flat.col, flat.row]).toEqual([{ x: mm(1), y: 0 }, { x: 0, y: mm(3) }]);
+    // As the block's own places turn: a point 1 mm to the right goes where the layout's turn takes it.
+    const t = instanceXform({ at: { x: 0, y: 0 }, rotation: 90, mirror: false, mag: 1 } as never);
+    expect([got.col, got.row]).toEqual([t({ x: mm(1), y: 0 }), t({ x: 0, y: mm(3) })]);
   });
 
   it("the board view, the Gerbers and the drill file have it", () => {

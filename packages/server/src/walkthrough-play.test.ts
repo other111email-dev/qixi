@@ -57,7 +57,7 @@ describe("walkthroughs start by themselves in the person's window (D0193)", () =
     expect(made).toContain("playing in the person's window");
     await settle();
     const uuid = Object.values((await w1.call("state.get", {}))!.project.walkthroughs).find((w) => w.title === "Filter tour")!.uuid;
-    expect(p1).toEqual([{ walkthrough: uuid, step: 0, by: expect.objectContaining({ id: "walk-agent" }) }]);
+    expect(p1).toEqual([{ walkthrough: uuid, step: 0, cell: "fixture/rc_filter", by: expect.objectContaining({ id: "walk-agent" }) }]);
     expect(p2).toEqual([]);
     expect(p3).toEqual([]);
 

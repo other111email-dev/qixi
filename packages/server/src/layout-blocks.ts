@@ -92,6 +92,8 @@ export function blockNets(ref: CellPartRef, inside: ReadonlySet<string>, netlist
     if (was !== undefined && was !== to) throw new Error(`${ref.part}'s pins on ${net} are on two nets here, ${was} and ${to}: inside ${ref.cell!.name} they are one, so placing it would short them. Join them in the schematic, or change ${ref.cell!.name}`);
     nets[net] = to;
   }
+  const none = [...above.keys()].filter((p) => !ref.pins.has(p));
+  if (none.length) notes.push(`${ref.part}'s pin${none.length === 1 ? "" : "s"} ${none.join(", ")} ${none.length === 1 ? "is" : "are"} connected here, and ${ref.cell!.name} has nothing of that name to connect: the design check shows ${none.length === 1 ? "it" : "them"} as missing. Give the net the same name in ${ref.cell!.name}, or change the part's pins.`);
   if (bare.length) notes.push(`${ref.cell!.name}'s layout has no copper on the net of ${ref.part}'s pin${bare.length === 1 ? "" : "s"} ${bare.join(", ")}: bring its own layout up to date with its schematic.`);
   const loose = [...inside].filter((n) => /^\/?(GND|VSS|0)$/i.test(n) && !nets[n]);
   if (loose.length) notes.push(`${loose.join(", ")} inside ${ref.part} is on none of its connected pins, so it isn't this board's ground: it is ${loose.map((n) => `${ref.part}/${n.replace(/^\//, "")}`).join(", ")}.`);
@@ -136,6 +138,17 @@ function readCell(c: OtherCell, dir: string, cells: OtherCells): Read {
   }
 }
 
+export const NO_PART = "the schematic has no such part any more";
+/** Why a block's part isn't among the cells: it is gone, or it is there and names a cell that isn't (renamed, deleted). */
+export function goneWhy(project: Project, part: string, name: string): string {
+  for (const d of Object.values(project.sheets)) for (const s of d.symbols) {
+    if (![s.fields["Reference"], ...s.annotations.map((a) => a.reference)].includes(part)) continue;
+    const design = s.fields["Design"]?.trim();
+    return design ? `its Design field names ${design}, and no cell here is called that (renamed or deleted)` : `the part doesn't say any more that it is ${name}: its Design field is empty`;
+  }
+  return NO_PART;
+}
+
 /** Every part that is a cell, and how it stands on the board. */
 export function cellLayoutParts(db: Layout | null, project: Project | undefined, netlist: () => NetlistResult, cells: OtherCells): CellLayoutPart[] {
   if (!project) return [];
@@ -169,7 +182,7 @@ export function cellLayoutParts(db: Layout | null, project: Project | undefined,
       out.push({ part: ref.part, cell: name, state: why ? "old" : "current", ...(why ? { why } : {}) });
     }
   }
-  for (const b of db ? blocksOf(db) : []) if (!refs.some((r) => r.part === b.name)) out.push({ part: b.name, cell: b.block!.name, state: "old", why: "the schematic has no such part any more" });
+  for (const b of db ? blocksOf(db) : []) if (!refs.some((r) => r.part === b.name)) out.push({ part: b.name, cell: b.block!.name, state: "old", why: goneWhy(project, b.name, b.block!.name) });
   return out;
 }
 const flat = (o: Record<string, string>) => JSON.stringify(Object.entries(o).sort(([a], [b]) => (a < b ? -1 : 1)));
@@ -179,7 +192,7 @@ export const sameNets = (a: { pins: Record<string, string>; nets: Record<string,
 export function cellLayoutsText(parts: readonly CellLayoutPart[]): string | undefined {
   const off = parts.filter((p) => p.state === "old" || p.state === "unknown");
   if (!off.length) return undefined;
-  return `Out of date: ${off.map((p) => `${p.part} (${p.cell}: ${p.state === "unknown" ? "can't be compared with its original, " : ""}${p.why})`).join("; ")}. Update the layouts of cells (in the layout window's commands; update_cell_layout in the chat).`;
+  return `Out of date: ${off.map((p) => `${p.part} (${p.cell}: ${p.state === "unknown" ? "can't be compared with its original, " : ""}${p.why})`).join("; ")}. Update the layouts of cells (in the layout window's commands; place_cell_layout with update in the chat).`;
 }
 
 /** The ops that put `ref`'s layout on the board, or bring the one there up to date (`now`), and what to say about it. */

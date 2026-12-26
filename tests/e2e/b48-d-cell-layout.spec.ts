@@ -77,7 +77,9 @@ test("place a cell's layout from the command list, drag and turn it, and update 
   expect(Object.values((await a1())!.block!.nets)).toContain("+5V");
   await expect(editor).toContainText("Placed the layout");
 
-  // Drag it onto the board by its copper, then turn it.
+  // Beside the outline is under the Layers list in a window this small: onto the board first, then drag and turn it by hand.
+  const put = (await a1())!.at;
+  await s.call("layout.edit", { ops: [{ op: "move", names: [b.ref], by: { x: mm(10) - put.x, y: mm(8) - put.y } }] as never });
   await canvas.click({ position: { x: 5, y: 5 } });
   await page.keyboard.press("f");
   let fitted = "";
@@ -87,13 +89,16 @@ test("place a cell's layout from the command list, drag and turn it, and update 
     return same;
   }).toBe(true);
   const was = (await a1())!;
-  const from = await screenOf(page, { x: was.at.x / 1e6, y: was.at.y / 1e6 }), to = await screenOf(page, { x: 20, y: 15 });
+  const from = await screenOf(page, { x: was.at.x / 1e6, y: was.at.y / 1e6 }), to = await screenOf(page, { x: 14, y: 20 });
+  await editor.screenshot({ path: test.info().outputPath("before.png") });
+  expect(await page.evaluate((q) => document.elementFromPoint(q.x, q.y)?.className, from)).toContain("board-2d");
   await page.mouse.move(from.x, from.y);
   await page.mouse.down();
   await page.mouse.move((from.x + to.x) / 2, (from.y + to.y) / 2, { steps: 5 });
   await page.mouse.move(to.x, to.y, { steps: 5 });
   await page.mouse.up();
-  await expect.poll(async () => Math.abs((await a1())!.at.x / 1e6 - 20)).toBeLessThan(1.5);
+  await editor.screenshot({ path: test.info().outputPath("dragged.png") });
+  await expect.poll(async () => Math.abs((await a1())!.at.y / 1e6 - 20)).toBeLessThan(1.5);
   await expect(editor.locator(".layout-card")).toContainText("the layout of blkchild, one block of 1 part");
   await page.keyboard.press("r");
   await expect.poll(async () => (await a1())!.rotation).toBe(90);

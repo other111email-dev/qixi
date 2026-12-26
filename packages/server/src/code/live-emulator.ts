@@ -249,6 +249,10 @@ export class LiveEmulator extends FirmwareEmulator implements LiveChip {
     if (!p) return this.stateOf(this.ports.c, "c", bit) === PinState.InputPullUp;
     return this.inputs[p.isHigh] ? true : this.inputs[p.isLow] ? false : undefined;
   }
+  protected override clearRegisters(): void {
+    super.clearRegisters();
+    this.twi?.reset();
+  }
   /** While the I2C hardware is on, A4 and A5 are its. */
   protected override stateOf(port: AVRIOPort, k: string, bit: number): PinState {
     return (k === "c" ? this.twi?.pin(bit) : undefined) ?? super.stateOf(port, k, bit);

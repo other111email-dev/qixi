@@ -24,6 +24,12 @@ describe("the Code window's words", () => {
   it("never calls an old or failed build up to date", () => {
     expect((["none", "old", "failed", "current"] as const).map((buildState) => buildWords(program({ buildState })).tone)).toEqual(["muted", "warn", "bad", "good"]);
   });
+  it("a loaded program with its notes is ready to play; with a sketch of its own it is one to build", () => {
+    const code = { ...program().code, target: "pico" as const, main: "about.md", build: { ok: true, at: "", sourceHash: "a", tool: "blink.uf2, built elsewhere", image: "build/blink.uf2", problems: [] } };
+    expect(buildWords(program({ code, files: ["about.md"], buildState: "current" })).text).toBe("Ready to play");
+    expect(buildWords(program({ code, files: ["about.md", "b2.ino"], buildState: "old" })).text).toBe("Out of date: the source has changed since");
+    expect(buildWords(program({ code: { ...code, build: { ...code.build, elf: "build/x.elf", image: "build/x.elf" } }, files: ["x.ino"], buildState: "current" })).text).toBe("Up to date with the source");
+  });
   it("a pin on a net with nothing else isn't called unconnected", () => {
     expect(wiredWords({ pin: "D7", use: "output", net: "X", parts: [], verdict: "check" })).toBe("Net X, no other part");
     expect(wiredWords({ pin: "D7", use: "output", parts: [], verdict: "check" })).toBe("Not connected");

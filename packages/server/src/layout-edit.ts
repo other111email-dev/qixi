@@ -22,7 +22,7 @@ import { type Actor, type CellLayoutPart, type LayoutEditResult, type LayoutHist
 import { type BoardFile, druWithTechnology, importBoardFiles, importKicadLayout, layoutRuleFiles, technologyKicadRules, writeKicadPcb, writeStarterPcb, type StarterConnector } from "@zhinu/kicad-io";
 import { exportsDirOf, layoutDirOf } from "./cell-views.ts";
 import { appendLayoutHistory, defaultCellSource, readLayoutHistory, readLayoutProposals, readLayoutView, writeLayoutProposals, writeLayoutView, writePourStates } from "./layout-store.ts";
-import { blockNets, blockOps, cellLayoutParts, cellLayoutsText, cellParts, type OtherCells, sameNets } from "./layout-blocks.ts";
+import { blockNets, blockOps, cellLayoutParts, cellLayoutsText, cellParts, type OtherCells, sameNets, goneWhy, NO_PART } from "./layout-blocks.ts";
 import { pourProblems, poursRead, poursText, pourStates } from "./pour-state.ts";
 import { isInside } from "@zhinu/kb-host";
 
@@ -278,8 +278,7 @@ export class LayoutEditor {
   }
 
   /** Copies of cells' layouts nothing places any more (after an update, or a deleted block), and the footprints only they used. */
-  private dropCopies(db: Layout, ops: PlaceOp[]): PlaceOp[] {
-    const after = applyPlaceOps(db, ops, prov({ kind: "human", id: "-" }, this.host.now())).db;
+  private unusedCopies(after: Layout): PlaceOp[] {
     const out: PlaceOp[] = [];
     for (let cells = after.cells; ; ) {
       const used = new Set(cells.flatMap((c) => c.instances.map((i) => i.cell)));
@@ -336,22 +335,29 @@ export class LayoutEditor {
     const want = all.filter((p) => (opts.parts ? opts.parts.includes(p.part) && p.state !== "current" : p.state === "old" || p.state === "unknown"));
     if (!want.length) return { rev: s.rev, text: "The cells' layouts on this board are as their originals." };
     const nl = this.host.netlist();
-    const ops: PlaceOp[] = [], lines: string[] = [], added: Cell[] = [];
+    const ops: PlaceOp[] = [], lines: string[] = [], not: string[] = [], done: string[] = [], added: Cell[] = [];
     for (const p of want) {
       const ref = refs.find((q) => q.part === p.part);
       if (!ref) {
-        lines.push(`${p.part}: not updated, ${p.why}. Update the board from the schematic, or delete it.`);
+        not.push(`${p.part}: ${p.why}`);
         continue;
       }
-      const r = blockOps(s.db, ref, nl, cells, blocksOf(s.db).find((b) => b.name === p.part)!, added);
+      let r: ReturnType<typeof blockOps>;
+      try {
+        r = blockOps(s.db, ref, nl, cells, blocksOf(s.db).find((b) => b.name === p.part)!, added);
+      } catch (e) {
+        not.push(`${p.part}: ${(e as Error).message}`);
+        continue;
+      }
+      done.push(p.part);
       added.push(...r.cells);
       ops.push(...r.ops);
       lines.push(`${p.part}: ${r.instance.block!.name}'s layout as it is now, same place and turn (${p.why}).${r.notes.length ? ` ${r.notes.join(" ")}` : ""}`);
     }
-    if (!ops.length) return { rev: s.rev, text: lines.join("\n") };
-    ops.push(...this.dropCopies(s.db, ops));
-    const r = this.edit(ops, actor, opts.why ?? `the layout${want.length === 1 ? "" : "s"} of ${want.map((p) => p.part).join(", ")} brought up to date`);
-    return { ...r, text: `${r.proposal ? "Proposed: update" : "Updated"} ${lines.join("\n")}\nTracks that ended on ${want.length === 1 ? "it" : "them"} stay where they were, and pours may need a refill: run the design check.${r.proposal ? `\n${r.text.split("\n")[0]}` : ""}` };
+    if (!done.length) throw new Error(`No layout updated. ${not.join("; ")}`);
+    if (not.length) lines.push(`Not updated: ${not.join("; ")}.`);
+    const r = this.edit(ops, actor, opts.why ?? `the layout${done.length === 1 ? "" : "s"} of ${done.join(", ")} brought up to date`);
+    return { ...r, text: `${r.proposal ? "Proposed: update" : "Updated"} ${lines.join("\n")}\nTracks that ended on ${done.length === 1 ? "it" : "them"} stay where they were, and pours may need a refill: run the design check.${r.proposal ? `\n${r.text.split("\n")[0]}` : ""}` };
   }
 
   /**
@@ -374,7 +380,9 @@ export class LayoutEditor {
 
   /** Apply ops as one undo step (no proposal check: callers decide). */
   private apply(s: DesignLayout & { db: Layout }, ops: PlaceOp[], p: LayoutProvenance, force = false, logAs?: { actor: Actor; kind?: LayoutHistoryEntry["kind"] }): LayoutEditResult {
-    const r = applyPlaceOps(s.db, ops, p, { force });
+    let r = applyPlaceOps(s.db, ops, p, { force });
+    const unused = this.unusedCopies(r.db);
+    if (unused.length) r = applyPlaceOps(s.db, [...ops, ...unused], p, { force });
     const problems = validateLayout(r.db);
     if (problems.length) throw new Error(`That would leave the layout broken: ${problems.slice(0, 3).join("; ")}`);
     s.db = r.db;
@@ -619,7 +627,12 @@ export class LayoutEditor {
     for (const b of blocksOf(db)) {
       const ref = cellRefs.get(b.name);
       if (!ref) {
-        if (!schParts.length || refs.has(b.name)) continue;
+        if (!schParts.length) continue;
+        const why = goneWhy(project!, b.name, b.block!.name);
+        if (why !== NO_PART || refs.has(b.name)) {
+          warn.push(`${b.name} (${b.block!.name}'s layout) kept as it is: ${why}.`);
+          continue;
+        }
         if (keepRemoved || b.locked) warn.push(`${b.name} (${b.block!.name}'s layout) isn't in the schematic any more, kept${b.locked ? " (locked)" : ""}.`);
         else {
           ops.push({ op: "command", command: { op: "remove_instance", cell: top.name, name: b.name } });

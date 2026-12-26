@@ -41,12 +41,12 @@ describe("a heat result as a source", () => {
   it("lists the bodies that have a result, each with the hottest place of its surface, not of its inside", async () => {
     expect(hottestOn(field)).toEqual({ celsius: 40, at: [10, 0, 0] });
     const pass = { hottest: { celsius: 66, at: [0, 7, 2] } };
-    const v: Record<string, object> = { a: { body: "a", bodyTitle: "Base", result: { passes: [pass] } }, b: { body: "b", bodyTitle: "Fin", result: { passes: [pass] }, stale: "the part has changed" }, c: { body: "c", bodyTitle: "Lid" }, d: { body: "d", bodyTitle: "Foot", result: { passes: [pass] } } };
+    const v: Record<string, { body: string } & Record<string, unknown>> = { a: { body: "a", bodyTitle: "Base", result: { passes: [pass] } }, b: { body: "b", bodyTitle: "Fin", result: { passes: [pass] }, stale: "the part has changed" }, c: { body: "c", bodyTitle: "Lid" }, d: { body: "d", bodyTitle: "Foot", result: { passes: [pass] } } };
     const call = async (m: string, p: object) => {
       if (m === "items.list") return [{ id: "sink", title: "Heatsink", dir: "x" }, { id: "box", title: "Box", dir: "y" }];
       const at = v[(p as { body: string }).body];
       if (!at) throw new Error("no such body");
-      return m === "heat.get" ? at : at["body"] === "d" ? { why: "gone" } : { field };
+      return m === "heat.get" ? at : at.body === "d" ? { why: "gone" } : { field };
     };
     const list = await heatPlaces(call, (dir) => (dir === "x" ? ["a", "b", "c", "d", "gone"] : []))();
     expect(list).toEqual([{ of: "heat", cell: "sink", body: "a", title: "Heatsink: Base", at: [10, 0, 0], value: 40 }, { of: "heat", cell: "sink", body: "b", title: "Heatsink: Fin", at: [10, 0, 0], value: 40, stale: "the part has changed" }, { of: "heat", cell: "sink", body: "d", title: "Heatsink: Foot", at: [0, 7, 2], value: 66, stale: expect.stringMatching(/aren't on this computer/) }]);

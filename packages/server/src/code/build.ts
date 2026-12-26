@@ -303,10 +303,13 @@ async function coreLibrary(t: Toolchain, target: CodeTarget, kit: Kit): Promise<
  * (-fdebug-prefix-map), but `__FILE__` in a header of the core and the linker's own files are text in the program itself:
  * there the folder is written over with one of the same length, "arduino////…", which is as good a path.
  */
-export function unnamed(elf: Buffer, folder: string): Buffer {
+/** On Windows a path may come back in other letter case (`anyCase`). */
+export function unnamed(elf: Buffer, folder: string, anyCase = process.platform === "win32"): Buffer {
+  // Byte for byte as characters, so places in one are places in the other.
+  const plain = (b: Buffer) => (anyCase ? b.toString("latin1").toLowerCase() : b.toString("latin1")), text = plain(elf);
   for (const f of new Set([folder, folder.replaceAll("\\", "/")])) {
     const was = Buffer.from(f), now = Buffer.from("arduino".slice(0, was.length).padEnd(was.length, "/"));
-    for (let i = elf.indexOf(was); i >= 0; i = elf.indexOf(was, i + was.length)) now.copy(elf, i);
+    for (let i = text.indexOf(plain(was)); i >= 0; i = text.indexOf(plain(was), i + was.length)) now.copy(elf, i);
   }
   return elf;
 }

@@ -10,7 +10,7 @@ import { boardsOf, connectSession, quickNetlist, type SessionClient } from "@zhi
 import { importKicadSchematic } from "@zhinu/kicad-io";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { serve } from "../index.ts";
-import { buildProgram, type Toolchain } from "./build.ts";
+import { buildProgram, type Toolchain, unnamed } from "./build.ts";
 import { findPicoToolchain } from "./build-pico.ts";
 import { readElf } from "./elf.ts";
 import { LivePico } from "./live-pico.ts";
@@ -44,6 +44,15 @@ void loop() {
 
 it("says what to install where there is no compiler", async () => {
   expect(await findPicoToolchain({ ARDUINO_PACKAGES: "/nowhere" })).toMatch(/Boards Manager: Arduino Mbed OS RP2040 Boards/);
+});
+
+it("a folder's path is written over wherever it stands, on Windows in any letter case", () => {
+  const folder = "C:\\Users\\Ann\\packages", text = "x\0C:\\Users\\Ann\\packages\\a.h\0c:/users/ann/packages/crt0.o\0y";
+  const out = unnamed(Buffer.from(text), folder, true).toString();
+  expect(out).toHaveLength(text.length);
+  expect(out).not.toMatch(/ann/i);
+  expect(out).toMatch(/arduino\/+\\a\.h/);
+  expect(unnamed(Buffer.from(text), folder, false).toString()).toContain("c:/users/ann"); // elsewhere case counts
 });
 
 it("an .elf with a great many sections is refused, and one at the limit holds nothing up", () => {
@@ -104,6 +113,13 @@ describe.skipIf(!can)("a sketch for the Pico", () => {
     await c.call("live.do", { do: "stop" });
   });
 
+  it("a loaded program that gets a sketch is built from it", { timeout: 300_000 }, async () => {
+    const file = readFileSync(join(REPO, "fixtures/firmware/pico/blink.uf2")).toString("base64");
+    const loaded = await c.call("code.load", { program: "grows", file: "blink.uf2", data: file });
+    await c.call("code.write", { program: "grows", files: { "b2.ino": SKETCH }, baseHash: loaded.sourceHash });
+    expect(await c.call("code.build", { program: "grows" })).toMatchObject({ buildState: "current", code: { main: "b2.ino", build: { ok: true, elf: "build/grows.elf", image: "build/grows.elf" } } });
+  });
+
   it("runs the same with and without the skipping of idle passes: every edge of every pin, at the same nanosecond", { timeout: 300_000 }, async () => {
     const b = await buildProgram(tools as Toolchain, "t", "t.ino", { "t.ino": SKETCH.replace("delay(20);", "analogWrite(15, millis() & 255);\n  delay(20);") }, "x", { target: "pico", libraries: [] });
     const project = await importKicadSchematic("pico_button.kicad_sch", async (f) => readFileSync(join(REPO, "fixtures/kicad/pico_button", f), "utf8"));
@@ -127,10 +143,16 @@ describe.skipIf(!can)("a sketch for the Pico", () => {
     const said = async (text: string) => (await build(text)).build.problems.map((p) => p.text).join("\n");
     const end = "\nvoid setup() {}\nvoid loop() {}\n";
     expect(await said(`#include "${homedir()}/.bashrc"${end}`)).toMatch(/reads or asks about a file/);
-    // Refused, and the answer is the same whether the file is there or not.
-    const asked = await said(`#if __has_include("/etc/passwd")\n#endif${end}`);
-    expect(asked).toMatch(/missing binary operator|reads or asks about a file/);
-    expect(await said(`#if __has_include("/etc/nothing")\n#endif${end}`)).toBe(asked);
+    // No way of asking about a file is ever answered "there": it is refused, or the answer is "no" for every file (the
+    // compiler's own sys/cdefs.h says so once the name is taken away), the same for one that is there and one that isn't.
+    const asks = async (ask: string, file: string) => (await buildProgram(t, "t", "t.ino", { "t.ino": `#define C(a, b) a##b\n${ask.replace("FILE", file)}\n#error there\n#endif${end}`, "a.h": "\n" }, "x", { target: "pico", libraries: [] })).build;
+    for (const [ask, ok] of [["#if __has_include(FILE)", true], ["#undef __has_include\n#if __has_include(FILE)", false], ["#if __has_include_next(FILE)", false], ["#if __has_include__(FILE)", false], ["#if C(__has_,include__)(FILE)", false]] as const) {
+      const [is, isnt] = [await asks(ask, '"/etc/passwd"'), await asks(ask, '"/etc/nothing"')];
+      expect(is.ok, ask).toBe(ok);
+      expect(is.problems.map((p) => p.text), ask).toEqual(isnt.problems.map((p) => p.text));
+      expect(JSON.stringify(is.problems), ask).not.toMatch(/there"/);
+    }
+    for (const file of ['"a.h"', "<Arduino.h>"]) expect((await asks("#if __has_include(FILE)", file)).ok, file).toBe(true);
     // Nothing is read before the guard: not a header the core only asks for, from the program or from a library.
     const bad = `#if __has_include__("/etc/passwd")\n#endif\n#pragma GCC pch_preprocess "/etc/passwd"\n`, lib = mkdtempSync(join(tmpdir(), "zhinu-picolib-"));
     for (const h of ["RPC.h", "SerialRPC.h", "sys/stat.h"]) {
@@ -159,6 +181,7 @@ describe.skipIf(!can)("a sketch for the Pico", () => {
     expect(ring.elf!.includes(homedir())).toBe(false);
     expect(b.elf!.includes(homedir())).toBe(false);
     expect(b.elf!.includes("zhinu-code-")).toBe(false);
+    expect(b.elf!.toString("latin1").toLowerCase()).not.toContain(homedir().toLowerCase());
     const info = debugInfo(readElf(b.elf!), { "t.ino": SKETCH });
     expect(info.vars.map((v) => [v.name, v.type, v.bytes])).toEqual([["presses", "signed", 4], ["last", "unsigned", 4], ["half", "float", 4]]);
   });

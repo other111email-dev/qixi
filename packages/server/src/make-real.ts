@@ -1,11 +1,11 @@
 /** What "Make it real" (D0540, core make-real.ts) is judged by, read from the open cell's files. Writes nothing. */
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
-import { instanceBox, lvsPcb, outlineBox, routeItems, topCell, unroutedNets } from "@zhinu/board";
+import { instanceBox, type Layout, lvsPcb, outlineBox, routeItems, topCell, unroutedNets } from "@zhinu/board";
 import { type DrcRunResult, fabKinds, type RealFacts, sketchParts, type WiringView } from "@zhinu/core";
 import { cellIndex } from "@zhinu/kb-host";
 import { exportsDirOf } from "./cell-views.ts";
-import { type DrcEnv, drcLayout } from "./drc-host.ts";
+import { type DrcEnv, drcLayout, readWaivers } from "./drc-host.ts";
 import { itemDir } from "./workspace.ts";
 
 const time = (path: string): number => {
@@ -48,6 +48,21 @@ export function assembliesWith(kb: string, id: string): RealFacts["inCase"] {
   });
 }
 
+type Nets = Parameters<typeof lvsPcb>[1];
+/** The last comparisons: seconds on a big board, and asked after every edit. */
+const kept = new Map<string, { of: string; found: ReturnType<typeof lvsPcb>["findings"] }>();
+function compared(id: string, db: Layout, files: string[], nets: Nets) {
+  // The files' times, and what was read besides them (a footprint that came from a library since).
+  const of = JSON.stringify([files.map((f) => [f, time(f)]), db.cells.map((c) => [c.name, c.shapes.length, c.pads]), nets]);
+  const had = kept.get(id);
+  if (had?.of === of && files.length && files.every((f) => time(f))) return had.found;
+  const found = lvsPcb(db, nets).findings;
+  kept.delete(id);
+  kept.set(id, { of, found });
+  if (kept.size > 4) kept.delete(kept.keys().next().value!);
+  return found;
+}
+
 export async function realFacts(o: { env: DrcEnv; kb?: string; wiring?: WiringView; drc?: DrcRunResult }): Promise<RealFacts> {
   const { env, wiring: w, drc } = o, parts = env.project ? sketchParts(env.project) : [];
   const facts: RealFacts = {
@@ -65,10 +80,16 @@ export async function realFacts(o: { env: DrcEnv; kb?: string; wiring?: WiringVi
       const b = instanceBox(at.db, i);
       return !!box && !!b && (b.x1 < box.x0 || b.x0 > box.x1 || b.y1 < box.y0 || b.y0 > box.y1);
     }).map((i) => i.name);
-    facts.layout = at.from === "board" ? { foreign: true, missing: [], beside: [], unrouted: [] } : { missing: parts.filter((p) => !on.has(p.ref)).map((p) => p.ref), beside, unrouted: [...unroutedNets(routeItems(at.db)).keys()] };
+    facts.layout = at.from === "board" ? { foreign: true, missing: [], beside: [], unrouted: [] } : { missing: parts.filter((p) => !on.has(p.ref)).map((p) => p.ref), beside, unrouted: env.netlist ? [] : [...unroutedNets(routeItems(at.db)).keys()] };
     // By the copper against the schematic as it is now: the board's own names of its nets stay as they were when it is rewired.
     if (at.from !== "board" && env.netlist) {
-      const found = lvsPcb(at.db, env.netlist.nets).findings, names = (check: string) => found.filter((f) => f.check === check).map((f) => f.id.slice(f.id.indexOf(":") + 1));
+      let waived: Set<string>;
+      try {
+        waived = new Set(readWaivers(env.folder).filter((w) => w.status === "kept").map((w) => w.finding)); // as Check: a person said these are fine
+      } catch {
+        waived = new Set(); // a file this Qixi can't read: Check says so
+      }
+      const found = compared(env.designId, at.db, at.files, env.netlist.nets).filter((f) => !waived.has(f.id)), names = (check: string) => found.filter((f) => f.check === check).map((f) => f.id.slice(f.id.indexOf(":") + 1));
       facts.layout.unrouted = names("lvs_open");
       facts.layout.shorts = names("lvs_short").map((x) => x.replaceAll("|", " and "));
     }

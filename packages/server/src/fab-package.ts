@@ -20,7 +20,7 @@ import { runKicadCli } from "./kicad-cli.ts";
 import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync, mkdirSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
-import { boardFromLayout, expandBlocks, importFabPackage, jlcAssembly, jlcReportText, type JlcAssembly, type Layout, padlessNote, type Technology, TECHNOLOGIES, techChecked, widenSilk, writeFabFiles } from "@zhinu/board";
+import { boardFromLayout, importFabPackage, jlcAssembly, jlcReportText, type JlcAssembly, type Layout, padlessNote, type Technology, TECHNOLOGIES, techChecked, widenSilk, writeFabFiles } from "@zhinu/board";
 import { JLC_LIBRARY_LABEL, type JlcInfo } from "@zhinu/core";
 import { importKicadLayout } from "@zhinu/kicad-io";
 import { poursForFab, type PourStates } from "./pour-state.ts";
@@ -237,17 +237,23 @@ export function withSchematicFields(db: Layout, project: FieldsProject | undefin
   const off = new Set<string>(opts.dnp ? (opts.dropped ?? []) : []);
   for (const sheet of Object.values(project.sheets)) for (const s of sheet.symbols) for (const r of new Set([s.fields["Reference"], ...s.annotations.map((a) => a.reference)])) if (r) (byRef.set(r, s.fields), s.dnp && off.add(r));
   // A cell's layout placed as a block (D0541) that isn't fitted: none of the parts in it are.
-  const blocks = (opts.dnp ? (db.cells.find((c) => c.name === db.top)?.instances ?? []) : []).filter((i) => i.block && off.has(i.name)).map((i) => `${i.name}/`);
-  if (blocks.length) db = expandBlocks(db);
+  const cells: Layout["cells"] = [];
+  const unfitted = (name: string, cell: string): string => {
+    const c = db.cells.find((x) => x.name === cell);
+    if (!c) return cell;
+    cells.push({ ...c, name: `${cell}~${name}`, instances: c.instances.map((i) => (i.pcb ? { ...i, pcb: { ...i.pcb, dnp: true } } : i)) });
+    return `${cell}~${name}`;
+  };
   const top = db.cells.find((c) => c.name === db.top);
   if (!top) return db;
   const instances = top.instances.map((i) => {
+    if (i.block) return opts.dnp && off.has(i.name) ? { ...i, cell: unfitted(i.name, i.cell) } : i;
     const f = byRef.get(i.name);
-    if (i.pcb && !f && opts.dnp && (off.has(i.name) || blocks.some((b) => i.name.startsWith(b))) && !i.pcb.dnp) return { ...i, pcb: { ...i.pcb, dnp: true } };
+    if (i.pcb && !f && opts.dnp && off.has(i.name) && !i.pcb.dnp) return { ...i, pcb: { ...i.pcb, dnp: true } };
     if (!i.pcb || !f) return i;
     const extra = Object.fromEntries(Object.entries(f).filter(([k, v]) => !BOARD_OWN.has(k) && !k.startsWith("Sim.") && v.trim() && v !== "~"));
     const dnp = opts.dnp && off.has(i.name) && !i.pcb.dnp;
     return Object.keys(extra).length || dnp ? { ...i, pcb: { ...i.pcb, ...(dnp ? { dnp: true } : {}), fields: { ...(i.pcb.fields ?? {}), ...extra } } } : i;
   });
-  return { ...db, cells: db.cells.map((c) => (c === top ? { ...c, instances } : c)) };
+  return { ...db, cells: [...db.cells.map((c) => (c === top ? { ...c, instances } : c)), ...cells] };
 }

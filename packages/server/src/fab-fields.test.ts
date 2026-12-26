@@ -1,7 +1,10 @@
 /** Dry run 2 (D0409): the JLC BOM takes each part's LCSC number from the schematic, bound after the board was made. */
+import { mkdtempSync, readFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { boardWithFilter, JLC_2LAYER, LAYOUT_SCHEMA_VERSION, type Layout, boardFromLayout, jlcAssembly } from "@zhinu/board";
 import { expect, it } from "vitest";
-import { jlcFolder, withSchematicFields } from "./fab-package.ts";
+import { jlcFolder, withSchematicFields, writeJlcFabPackage } from "./fab-package.ts";
 
 it("schematic fields (LCSC, MPN) go onto the footprints for the BOM; the board's own fields and the layout stay", () => {
   const db: Layout = {
@@ -43,9 +46,16 @@ it("each config's JLC package has its own folder, so Export BOM… for every Bui
   expect(new Set(["WS-A", "WS-B", "low cost/2"].map(jlcFolder))).toEqual(new Set(["jlc-WS-A", "jlc-WS-B", "jlc-low_cost_2"]));
 });
 
-it("a cell's layout placed as a block that a config doesn't fit: none of its parts are (D0541)", () => {
-  const db = boardWithFilter({ pour: false }), project = { sheets: {} };
-  const off = (x: Layout) => jlcAssembly(boardFromLayout(x)).bom.flatMap((l) => l.designators);
-  expect(off(withSchematicFields(db, project, { dnp: true })).sort()).toEqual(["A1/R1", "A1/R2", "J1", "R1"]);
-  expect(off(withSchematicFields(db, project, { dnp: true, dropped: new Set(["A1"]) })).sort()).toEqual(["J1", "R1"]);
+it("a cell's layout placed as a block that isn't fitted: the JLC package orders and places none of its parts (D0541)", async () => {
+  const db = boardWithFilter({ pour: false });
+  const a1 = (dnp: boolean) => ({ sheets: { s: { symbols: [{ fields: { Reference: "A1", Design: "filter" }, annotations: [{ reference: "A1" }], dnp }] } } });
+  const lists = async (layout: Layout) => {
+    const r = await writeJlcFabPackage("board.json", { outDir: mkdtempSync(join(tmpdir(), "zhinu-jlc-")), layout });
+    return [r.bom, r.cpl].map((f) => ["A1/R1", "A1/R2", "J1", "R1"].filter((n) => new RegExp(`(^|[",\\s])${n}($|[",\\s])`, "m").test(readFileSync(f, "utf8"))));
+  };
+  const fitted = ["A1/R1", "A1/R2", "J1", "R1"], without = ["J1", "R1"];
+  expect(await lists(withSchematicFields(db, a1(false), { dnp: true }))).toEqual([fitted, fitted]);
+  // Marked not fitted, and taken out by the config ("none").
+  expect(await lists(withSchematicFields(db, a1(true), { dnp: true }))).toEqual([without, without]);
+  expect(await lists(withSchematicFields(db, { sheets: {} }, { dnp: true, dropped: new Set(["A1"]) }))).toEqual([without, without]);
 });
