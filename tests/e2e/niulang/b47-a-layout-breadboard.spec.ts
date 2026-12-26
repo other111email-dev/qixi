@@ -86,7 +86,7 @@ test("Zhinü's layout window shows the breadboard, probes both ways with the sch
   await expect(says).toContainText(`${v.wiring.parts.length} parts`, { timeout: 60_000 });
   expect(scripts.length).toBeGreaterThan(0);
   await expect(says).toContainText("No run");
-  await expect(page.getByRole("button", { name: "Open in Niulang" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Open in 3D" })).toBeVisible();
   // Everything of the assembly beside the breadboard, where Niulang has it (batch 49 item 1).
   const placed = (await c.call("niulang.assembly.get" as never, { item: "knob-arm" } as never)) as unknown as { instances: { id: string; alias: string; transform: Pose }[] };
   const poses = (ids: string[]) => page.evaluate((x) => Object.fromEntries(x.map((i) => [i, (window as unknown as W).__zhinuBreadboard.viewer.poseOf(i)])), ids);
@@ -233,7 +233,7 @@ test("Zhinü's layout window shows the breadboard, probes both ways with the sch
   await differs.getByRole("button", { name: "Show the new one" }).click();
   await expect(differs).toHaveCount(0);
   await expect.poll(async () => { const now = await spot("screenOf", "A1"); return Math.hypot(now.x - boardAt.x, now.y - boardAt.y); }).toBeGreaterThan(3);
-  const [niulang] = await Promise.all([page.waitForEvent("popup"), page.getByRole("button", { name: "Open in Niulang" }).click()]);
+  const [niulang] = await Promise.all([page.waitForEvent("popup"), page.getByRole("button", { name: "Open in 3D" }).click()]);
   await niulang.waitForURL(/\/niulang\/\?item=knob-arm$/, { waitUntil: "commit" });
   await niulang.close(); // the page itself is b47-a-breadboard.spec.ts's; both at once need more than 4 GB
 

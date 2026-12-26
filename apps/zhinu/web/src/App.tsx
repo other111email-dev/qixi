@@ -30,6 +30,7 @@ import { createPortal } from "react-dom";
 import { TrashDialog } from "./TrashDialog.tsx";
 import { useExplorerReveal } from "./explorer-reveal.ts";
 import { CALL_EVENT, Companion } from "./companion/ZhinuCompanion.tsx";
+import { isThreeD, openThreeD } from "./three-d-open.ts";
 import { ADDON_PANELS } from "./addon-panels.tsx";
 import { type LibraryRequest, openLibrary } from "./library-open.ts";
 import { askBeforeClose, closePanel, useConnectionLost } from "@qixi/workbench";
@@ -991,7 +992,7 @@ function Shell({ api }: { api: React.RefObject<DockviewApi | null> }) {
     ...(z.project ? [{ id: "__export__", label: "Export for another tool…", run: () => z.setInterop("export") }] : []),
     // A whole project as one file for another Qixi (Q0063); bringing one in is a way of Add a cell….
     ...(editor0 && src.client ? [{ id: "__copy__", label: "Copy a project to another Qixi…", run: () => openCopyProject() }] : []),
-    // The examples that come with Qixi (Q0062), last: a click adds one whole to the knowledge base and opens it. One that is there already is a cell like the others above; an assembly opens in Niulang.
+    // The examples that come with Qixi (Q0062), last: a click adds one whole to the knowledge base and opens it. One that is there already is a cell like the others above; an assembly opens in 3D.
     ...(editor0 ? exampleRows(examples.list, (id) => void examples.add(id)) : []),
   ], [src.mode, editor0, !!z.project, examples, src.client]);
   // Before the page is painted.
@@ -1115,6 +1116,7 @@ function Shell({ api }: { api: React.RefObject<DockviewApi | null> }) {
     inkPlayback.changed();
   }, [agentInkPrefs?.rough, agentInkPrefs?.hidden, agentInkPrefs?.playback]);
   const [open, setOpen] = useState<Record<PanelKind, boolean>>({ explorer: false, chat: false, simulate: false, lab: false, faults: false, settings: false });
+  const [threeD, setThreeD] = useState(false);
   // Add-ons that are off (D0127): their panels and tabs don't open, and close when one is turned off.
   const has = useRef(z.has);
   has.current = z.has;
@@ -1427,6 +1429,12 @@ function Shell({ api }: { api: React.RefObject<DockviewApi | null> }) {
     return () => window.removeEventListener("zhinu-toast", on);
   }, []);
 
+  /** The 3D button: closes the 3D windows that are open (each asks first about what isn't saved), or opens one. */
+  const toggleThreeD = () => {
+    const open3d = api.current?.panels.filter((p) => isThreeD(p.id)) ?? [];
+    if (open3d.length) open3d.forEach((p) => closePanel(p));
+    else openThreeD();
+  };
   const togglePanel = (kind: PanelKind) => {
     const d = api.current;
     if (!d) return;
@@ -1468,9 +1476,9 @@ function Shell({ api }: { api: React.RefObject<DockviewApi | null> }) {
   return (
     <div className="app" data-palette="shared" data-role={role} data-design={z.project ? src.designId : ""}>
       <ShellBar
-        brand="织女 Zhinü"
+        brand="七夕 Qixi"
         files={{ on: open.explorer, toggle: () => togglePanel("explorer"), title: "Your workspace and the cell's files (one window, two tabs: Workspace and Files)" }}
-        {...(z.has("companion") && !narrow() ? { companion: { call: () => window.dispatchEvent(new Event(CALL_EVENT)), title: "Zhinü, your companion: call her over. Click her for her settings (D0147)" } } : {})}
+        {...(z.has("companion") && !narrow() ? { companion: { call: () => window.dispatchEvent(new Event(CALL_EVENT)), title: threeD ? "Zhinü and Niulang, your companions: call them over. Click one for their settings" : "Zhinü, your companion: call her over. Click her for her settings (D0147)" } } : {})}
         afterBrand={
           <>
             <input ref={localFiles} type="file" accept=".kicad_sch" multiple hidden onChange={(e) => e.target.files && src.openLocal([...e.target.files])} aria-label="KiCad files" />
@@ -1478,6 +1486,8 @@ function Shell({ api }: { api: React.RefObject<DockviewApi | null> }) {
                 cells; Schematic and Layout open a new, empty window whose title is the search. */}
             <button className="icon" onClick={() => newCellWindow("schematic")} title="A new schematic window: type a cell or page in its title (pb1, sheet 2…)" aria-label="Schematic">Schematic</button>
             {(!z.features || z.has("layout")) && <button className="icon" onClick={() => newCellWindow("layout")} title="A new layout window: type a cell in its title" aria-label="Layout">Layout</button>}
+            {/* 3D beside Layout (batch 50, Q0090): the mechanical side, in this page; only with Niulang's add-on. */}
+            {z.has("niulang") && <button className={`icon${threeD ? " on" : ""}`} onClick={toggleThreeD} aria-pressed={threeD} title="The open cell in 3D: its part, assembly or breadboard" aria-label="3D">3D</button>}
           </>
         }
         draw={{ on: drawing, toggle: () => drawMode.toggle(), title: `Draw anywhere: on the schematic, the layout, a datasheet, any window; then show it to the chat (${z.keymap.ink.map(showCombo).join(" / ") || "no key"})` }}
@@ -1555,6 +1565,7 @@ function Shell({ api }: { api: React.RefObject<DockviewApi | null> }) {
               }
               const sync = () => {
                 setOpen(Object.fromEntries(Object.keys(SIDE_PANELS).map((k) => [k, !!e.api.getPanel(k)])) as Record<PanelKind, boolean>);
+                setThreeD(e.api.panels.some((p) => isThreeD(p.id)));
               };
               // Side windows (files, chat, simulate…) keep their width when other windows open or close;
               // only dragging a divider changes it. When the middle empties (every view closed), the chat takes the space.
@@ -1636,8 +1647,9 @@ function Shell({ api }: { api: React.RefObject<DockviewApi | null> }) {
         </div>
       </div>
       {/* The companion (D0147): the scene behind the app, and Zhinü over it, in every window. */}
+      {/* With Niulang's 3D window here, the boy and his ox too, by their own windows (Qixi Q0090). */}
       {/* Not on a phone (D0050): she and her words would stand on the notes and parts a small screen shows. */}
-      {z.has("companion") && !narrow() && <Companion api={api} />}
+      {z.has("companion") && !narrow() && <Companion api={api} dockReady={dockReady} />}
       <UniversalInk />
       {z.helpOpen && <HotkeyHelp {...(helpQuery ? { query: helpQuery } : {})} onAsk={(text) => runInChat(text)} runAction={(a) => ((APP_ACTIONS as readonly string[]).includes(a) ? runApp(a as EditAction) : pressKey(z.keymap[a as EditAction]?.[0]))} />}
       {z.newDesignAsk && <AddCell />}

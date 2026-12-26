@@ -1,10 +1,14 @@
 /**
- * Opening a cell's view in Niulang (batch 34 w1, Qixi Q0029): the Workspace tree lists the other app's views ("3D in
- * Niulang") and a click opens them there, on the same Qixi server (Niulang at /niulang/, ?item=<its cell id>). The
- * cell has one id in both apps (Qixi Q0084); whether Niulang has it is read from its folder: Zhinü's cells.list and Niulang's items.list both say where each cell lives (`folders`, absolute).
+ * Opening a cell's mechanical views (batch 34 w1, Qixi Q0029). Its 3D and Assembly open in the 3D window of this page
+ * (batch 50, Q0090; three-d-open.ts); what only Niulang's page has, a drawing, opens there, on the same Qixi server
+ * (/niulang/, ?item=<its cell id>). The cell has one id in both apps (Qixi Q0084); whether Niulang has it is read from its
+ * folder: Zhinü's cells.list and Niulang's items.list both say where each cell lives (`folders`, absolute).
  * Reads only; nothing is written.
  */
 import type { SessionClient } from "@zhinu/core";
+import { openThreeD } from "./three-d-open.ts";
+
+const niulangUrl = (id: string) => `${location.origin}/niulang/?item=${encodeURIComponent(id)}`;
 
 type NlItem = { id: string; folders?: string[]; dir?: string };
 
@@ -27,21 +31,28 @@ export async function niulangCell(client: Pick<SessionClient, "call">, where: { 
   return niulangIdOf(where, (await client.call("niulang.items.list" as never, {} as never)) as unknown as NlItem[]);
 }
 
-/** Where a Niulang cell opens, on its breadboard when asked (Niulang 0257) (the same server; a named window so a second click reuses it). */
-export const niulangUrl = (id: string, view?: "breadboard") => `${location.origin}/niulang/?item=${encodeURIComponent(id)}${view ? `&view=${view}` : ""}`;
+type Where = { folders?: readonly string[]; dir?: string };
 
-/**
- * Open a cell in Niulang: `folders` are where it lives (a design's `folders`, or a library cell's folder). Says why in
- * `say` when it can't (no server, Niulang's add-on off, no such cell in Niulang).
- */
-export async function openInNiulang(client: SessionClient | undefined, where: { folders?: readonly string[]; dir?: string }, label: string, say: (msg: string) => void, view?: "breadboard"): Promise<void> {
-  if (!client) return say("Opening in Niulang needs the Qixi server.");
-  let id: string | undefined;
+/** The cell's id for Niulang's windows: `folders` are where it lives (a design's `folders`), `dir` a library cell's folder. Says why in `say` when there is none (no server, Niulang's add-on off, nothing of it in 3D). */
+async function mechanical(client: SessionClient | undefined, where: Where, label: string, say: (msg: string) => void): Promise<string | undefined> {
+  if (!client) return void say("Opening it in 3D needs the Qixi server.");
   try {
-    id = await niulangCell(client, where);
+    const id = await niulangCell(client, where);
+    if (!id) say(`${label} has nothing in 3D yet.`);
+    return id;
   } catch (e) {
-    return say(`Niulang isn't on here: ${(e as Error).message}`);
+    return void say(`Niulang isn't on here: ${(e as Error).message}`);
   }
-  if (!id) return say(`${label} has nothing Niulang opens yet.`);
-  window.open(niulangUrl(id, view), "qixi-niulang");
+}
+
+/** Open a cell in the 3D window, on its breadboard when asked (Niulang 0257). */
+export async function openIn3D(client: SessionClient | undefined, where: Where, label: string, say: (msg: string) => void, view?: "breadboard"): Promise<void> {
+  const item = await mechanical(client, where, label, say);
+  if (item) openThreeD({ cell: item, ...(view ? { view } : {}) });
+}
+
+/** Open a cell in Niulang's own page (a named window, so a second click reuses it): what has no window here, a drawing or a sketch. */
+export async function openInNiulang(client: SessionClient | undefined, where: Where, label: string, say: (msg: string) => void): Promise<void> {
+  const item = await mechanical(client, where, label, say);
+  if (item) window.open(niulangUrl(item), "qixi-niulang");
 }

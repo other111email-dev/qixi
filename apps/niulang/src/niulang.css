@@ -53,6 +53,7 @@
 /* Ink embedded in 3D (Niulang D0220): what the newest drawing at this camera was read as, and "Keep it flat". */
 .nl-ink-read { position: absolute; z-index: 3; left: 50%; bottom: 8px; transform: translateX(-50%); max-width: min(560px, 70%); display: flex; gap: 6px; align-items: center; padding: 4px 8px; border-radius: 12px; background: var(--bar); border: 1px solid var(--border); font-size: 12px; }
 .nl-ink-read-words { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.nl-ink-flat, .nl-ink-read .chip { flex: none; white-space: nowrap; }
 .nl-back-views { position: absolute; z-index: 3; top: 8px; right: 8px; display: flex; gap: 6px; align-items: center; flex-wrap: wrap; padding: 4px 8px; border-radius: 12px; background: var(--bar); border: 1px solid var(--border); font-size: 12px; }
 
 /* The feature tree inside Items (batch 12 item 9, option A of docs/mockups/feature-tree.html; Niulang D0031). */

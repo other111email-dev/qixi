@@ -85,17 +85,12 @@ export function forReading(x: ChatExchange, chatDir: string | undefined, workspa
 const APP_NAMES: Record<string, string> = { zhinu: "Zhinü", niulang: "Niulang" };
 export const appName = (app: string) => APP_NAMES[app] ?? app;
 
-function ago(at: string | undefined, now: number): string {
-  if (!at) return "";
-  const s = Math.max(0, Math.round((now - Date.parse(at)) / 1000));
-  return s < 60 ? "just now" : s < 3600 ? `${Math.round(s / 60)} min ago` : `${Math.round(s / 3600)} h ago`;
-}
-
 /**
  * The lines an agent gets about its person's other windows (D0290): a few lines, not the transcripts. Nothing when
- * there are none.
+ * there are none. Without how long ago: an agent is told again whenever this text changes (Qixi Q0091), and
+ * recent_chats has the times.
  */
-export function windowsContext(list: ChatWindowInfo[], now = Date.now()): string | undefined {
+export function windowsContext(list: ChatWindowInfo[]): string | undefined {
   if (!list.length) return undefined;
   const rows = list.map((w) => {
     const parts = [`${appName(w.app)} window \`${w.window}\``];
@@ -103,7 +98,7 @@ export function windowsContext(list: ChatWindowInfo[], now = Date.now()): string
     if (w.working) parts.push(`its chat agent${w.model ? ` (${w.model})` : ""} is answering now`);
     else if (w.exchanges) parts.push(`${w.exchanges} exchange${w.exchanges > 1 ? "s" : ""} in its chat${w.model ? ` (${w.model})` : ""}`);
     else parts.push("no chat there yet");
-    if (w.lastQuestion) parts.push(`${w.working ? "asked" : "last asked"} "${oneLine(w.lastQuestion)}" ${ago(w.lastAt, now)}`.trim());
+    if (w.lastQuestion) parts.push(`${w.working ? "asked" : "last asked"} "${oneLine(w.lastQuestion)}"`);
     return `- ${parts.join("; ")}`;
   });
   return [

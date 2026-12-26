@@ -13,11 +13,11 @@ const project = (): Project => ({
 });
 
 describe("Workspace rows: a cell's views (Q0029)", () => {
-  it("one design row; under it only views in the one order, no children, Zhinü's own unmarked and Niulang's 'in Niulang'", () => {
+  it("one design row; under it only views in the one order, no children, unmarked when they open in this page (3D too, Q0090), a drawing 'in Niulang'", () => {
     const items = designItems(project(), {
       id: "ecc83-pp", label: "ecc83-pp", files: ["exports/bom.csv", "exports/netlist.net"],
       layout: { kind: "pcb", technology: "2-layer" }, checks: { drc: 0, lvs: null }, symbol: { pins: 4 },
-      views: ["3d", "datasheet", "layout", "schematic", "simulation", "symbol"],
+      views: ["3d", "drawing", "datasheet", "layout", "schematic", "simulation", "symbol"],
       designs: [{ id: "ecc83-pp", label: "ecc83-pp", kind: "pcb" }, { id: "my/amp_core", label: "amp_core", kind: "ic", technology: "GF180MCU" }],
     });
     expect(items.others.map((o) => o.id)).toEqual(["my/amp_core"]); // still there for agents and a die's name
@@ -30,7 +30,8 @@ describe("Workspace rows: a cell's views (Q0029)", () => {
       "🔣 Symbol (4 pins)",
       "🖼️ Layout [DRC ✓] (2-layer)",
       "📑 Datasheet",
-      "🧊 3D (in Niulang)",
+      "🧊 3D",
+      "📐 Drawing (in Niulang)",
       "📖 Knowledge", // the cell's wiki (Qixi Q0043): after the views, not one of them
     ]);
     // Gone from the tree: Checks, Interconnect, Outputs, Simulations, Faults, Notes, Whiteboards (their windows have them).
@@ -51,12 +52,13 @@ describe("Workspace rows: a cell's views (Q0029)", () => {
       expect(viewOpen(i, "assembly")).toEqual({ kind: "breadboard" });
       expect(viewOpen(i, "layout")).toEqual({ kind: "board" });
     }
-    // Mechanical parts only: Niulang's.
-    expect(asm(mech)).toEqual([["Assembly", "in Niulang", undefined]]);
-    expect(viewOpen(mech, "assembly")).toEqual({ other: "niulang" });
+    // Mechanical parts only: in the 3D window.
+    expect(asm(mech)).toEqual([["Assembly", undefined, undefined]]);
+    expect(viewOpen(mech, "assembly")).toEqual({ threeD: true });
     expect(addableViews(both).map((a) => a.key)).toEqual(["whiteboard"]);
     expect(viewOpen(items, "layout")).toEqual({ kind: "board" });
-    expect(viewOpen(items, "3d")).toEqual({ other: "niulang" });
+    expect(viewOpen(items, "3d")).toEqual({ threeD: true });
+    expect(viewOpen(items, "drawing")).toEqual({ other: "niulang" });
     // cell_items in words still lists everything, and says which views the person sees.
     expect(items.entries.map((e) => e.key)).toContain("whiteboards");
   });

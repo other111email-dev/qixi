@@ -5,6 +5,7 @@
  * netlist) read the config view through these. A config's note (why it exists) is a node of the config view's
  * knowledge, `views/config/knowledge/knowledge.jsonl`, about `config:<cell id>/<config>` (Q0013).
  */
+import { existsSync } from "node:fs";
 import { join, relative } from "node:path";
 import { type Actor, applyRow, cellTableText, checkCellTable, type ConfigUse, emptyTable, type CellRowsTable, type CellTableInfo, type Methods, parseCellTable, type Project, pickRow, removeRow, schematicRefs, setRow, type SimModelEntry } from "@zhinu/core";
 import { cellOfDesignDir, cellPaths, CONFIG_VIEW, knowledgeFileOf, shortNodeId, TESTBENCHES_DIR, testbenchTests } from "@zhinu/kb";

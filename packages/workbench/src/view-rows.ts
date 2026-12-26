@@ -31,6 +31,8 @@ export const CELL_VIEW_ICON: Record<CellViewKey, string> = { schematic: "📄", 
 export const CELL_VIEW_APP: Record<CellViewKey, QixiApp | "both"> = { schematic: "zhinu", code: "zhinu", symbol: "zhinu", layout: "zhinu", config: "zhinu", datasheet: "zhinu", models: "zhinu", "3d": "niulang", assembly: "niulang", drawing: "niulang", whiteboard: "both" };
 /** Whether `app` opens view `k` itself (else it says "in …" and opens the other app). */
 export const opensIn = (k: CellViewKey, app: QixiApp) => CELL_VIEW_APP[k] === app || CELL_VIEW_APP[k] === "both";
+/** Niulang's views that open in Zhinü's page: in its 3D window (batch 50, Q0090), an assembly with a breadboard in the layout window, to probe it. */
+export const IN_ZHINU_TOO: ReadonlySet<CellViewKey> = new Set<CellViewKey>(["3d", "assembly"]);
 export const APP_WORD: Record<QixiApp, string> = { zhinu: "Zhinü", niulang: "Niulang" };
 
 /** The row keys: `view:<key>`, and Add a view…. */
@@ -58,7 +60,7 @@ export interface CellView {
   /** Muted words after it ("footprint", "JLC 2-layer", "4 features"). */
   note?: string;
   hint?: string;
-  /** This app opens it, though it is built in the other: Zhinü shows an assembly with a breadboard, to probe it. */
+  /** This app opens it, though CELL_VIEW_APP says the other: in Zhinü, what has a window there (IN_ZHINU_TOO). */
   here?: boolean;
 }
 

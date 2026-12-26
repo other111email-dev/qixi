@@ -5,6 +5,7 @@
  *   node packages/server/src/ai/stub.ts 6559      a stub to try the pages with: key stub-key
  *
  * What a question says decides the answer: "call <tool> <json>" calls that tool first, then answers with its result.
+ * As a real model has to (Q0091), it loads a tool it wasn't given with find_tools before it calls it.
  */
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
@@ -47,7 +48,10 @@ const MODELS = [
   { id: "claude-haiku-5-5", display_name: "Claude Haiku 5.5" },
 ];
 
-type Block = { type: string; text?: string; content?: unknown };
+type Block = { type: string; text?: string; content?: unknown; name?: string };
+type Message = { role: string; content: unknown; tool_calls?: { function: { name: string } }[] };
+/** The tool an answer before asked for. */
+const askedFor = (m: Message | undefined) => m?.tool_calls?.[0]?.function.name ?? (Array.isArray(m?.content) ? (m.content as Block[]).find((b) => b.type === "tool_use")?.name : undefined);
 const words = (c: unknown): string => (typeof c === "string" ? c : Array.isArray(c) ? (c as Block[]).map((b) => b.text ?? (b.type === "tool_result" ? words(b.content) : "")).join("\n") : "");
 
 export async function stubAi(port = 0): Promise<Stub> {
@@ -70,20 +74,28 @@ export async function stubAi(port = 0): Promise<Stub> {
     if (path.endsWith("/models")) return send(200, { data: claude ? MODELS.map((m) => ({ ...m, type: "model", capabilities: { effort: { supported: m.id !== "claude-haiku-5-5" } } })) : [{ id: "big-model" }, { id: "small-model" }] });
     await s.wait();
     if (s.fail) return send(s.fail.status, s.fail.body, s.fail.headers);
-    const messages = body["messages"] as { role: string; content: unknown }[];
+    const messages = body["messages"] as Message[];
     const last = messages.at(-1)!, asked = words(last.content);
-    const call = last.role === "user" && /(?:^|\n)call (\S+)(?: (\{.*\}))?\s*$/.exec(asked);
-    const result = last.role === "tool" || (Array.isArray(last.content) && (last.content as Block[])[0]?.type === "tool_result");
+    const isResult = (m: Message) => m.role === "tool" || (Array.isArray(m.content) && (m.content as Block[])[0]?.type === "tool_result");
+    const found = isResult(last) && askedFor(messages.findLast((m) => m.role === "assistant")) === "find_tools";
+    // The question itself, also after its tool was loaded.
+    const question = found ? messages.findLast((m) => m.role === "user" && !isResult(m)) : last;
+    let call: string[] | null = question?.role === "user" ? /(?:^|\n)call (\S+)(?: (\{.*\}))?\s*$/.exec(words(question.content)) : null;
+    const given = ((body["tools"] ?? []) as { name?: string; function?: { name: string } }[]).map((t) => t.name ?? t.function?.name);
+    const load = !!call && !found && !given.includes(call[1]) && given.includes("find_tools"), times = load ? 1 : s.times;
+    if (call && load) call = ["", "find_tools", JSON.stringify({ names: [call[1]] })];
+    else if (call && !claude && !given.includes(call[1]) && given.includes("call_tool")) call = ["", "call_tool", JSON.stringify({ name: call[1], arguments: JSON.parse(call[2] ?? "{}") })];
+    const result = isResult(last);
     const text = result ? `The tool said: ${asked.slice(0, 2000)}` : `${body["model"]} heard: ${asked.slice(-200)}`;
     const t = s.tokens;
     if (claude)
       return send(200, {
         id: "msg_stub", type: "message", role: "assistant", model: body["model"], stop_sequence: null,
-        content: call ? Array.from({ length: s.times }, (_, i) => ({ type: "tool_use", id: `toolu_${s.calls.length}_${i}`, name: call[1], input: JSON.parse(call[2] ?? "{}") })) : [{ type: "text", text }], stop_reason: call ? "tool_use" : "end_turn",
+        content: call ? Array.from({ length: times }, (_, i) => ({ type: "tool_use", id: `toolu_${s.calls.length}_${i}`, name: call![1], input: JSON.parse(call![2] ?? "{}") })) : [{ type: "text", text }], stop_reason: call ? "tool_use" : "end_turn",
         ...(t ? { usage: { input_tokens: t.in, output_tokens: t.out, cache_read_input_tokens: t.cached ?? 0, cache_creation_input_tokens: 0 } } : {}),
       });
     return send(200, {
-      choices: [{ message: call ? { role: "assistant", content: null, tool_calls: Array.from({ length: s.times }, (_, i) => ({ id: `call_${s.calls.length}_${i}`, type: "function", function: { name: call[1], arguments: call[2] ?? "{}" } })) } : { role: "assistant", content: text }, finish_reason: call ? "tool_calls" : "stop" }],
+      choices: [{ message: call ? { role: "assistant", content: null, tool_calls: Array.from({ length: times }, (_, i) => ({ id: `call_${s.calls.length}_${i}`, type: "function", function: { name: call![1], arguments: call![2] ?? "{}" } })) } : { role: "assistant", content: text }, finish_reason: call ? "tool_calls" : "stop" }],
       ...(t ? { usage: { prompt_tokens: t.in + (t.cached ?? 0), completion_tokens: t.out, prompt_tokens_details: { cached_tokens: t.cached ?? 0 } } } : {}),
     });
   })().catch((e: Error) => {

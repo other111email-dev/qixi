@@ -106,7 +106,7 @@ A few records about the project's own working setup are left out, so the numberi
 
 ### Qixi (the whole suite)
 
-Cited in code as Q0001. 84 records.
+Cited in code as Q0001. 87 records.
 
 - **Q0001** Qixi decision records: decisions about the whole suite go in docs/decisions/ with Q ids — accepted
 - **Q0002** 3D views orbit without a stop (one shared rotator in @qixi/workbench); a find pill's marker shows in every view at a size you can see — proposed
@@ -192,6 +192,9 @@ Cited in code as Q0001. 84 records.
 - **Q0084** A cell has one id, its README's, and a person one Workspace list, in both apps — proposed
 - **Q0086** Each window wears its own colours: Zhinü's purple, Niulang's orange, and one shared purple, blue and pink — proposed
 - **Q0087** Claude Code's mode is in the panel that opens from the model's name; under the message box only when it lets more through than usual — proposed
+- **Q0088** A stroke that starts on Niulang's 3D window is in 3D, whichever Draw is on, whether or not it touches the part; Shift+D asks for flat; flat ink gets Put it in 3D; a circle that isn't wholly on a face stays one flat loop round what it was drawn round (amends Q0030 point 6, Q0035, Niulang 0220) — proposed
+- **Q0090** One top bar with 3D in it, a cell's 3D opens in the same page, and both companions are there and meet at a real handoff — proposed
+- **Q0091** A chat message carries a small set of tools, and the model loads the rest when it needs them — proposed
 
 ### Zhinü (schematic editor)
 

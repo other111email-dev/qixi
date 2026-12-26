@@ -186,7 +186,7 @@ export function AddCell() {
         {way === "example" && picked && (
           <>
             <FormField label="Example"><ChipChoice<string> label="Example" value={picked.id} onChange={setExample} options={(examples.list ?? []).map((x) => ({ id: x.id, label: x.title, title: x.text }))} /></FormField>
-            <p className="muted">{picked.text}{picked.kind === "assembly" ? " Opens in Niulang." : ""}</p>
+            <p className="muted">{picked.text}{picked.kind === "assembly" ? " Opens in 3D." : ""}</p>
           </>
         )}
         {way === "import" && (

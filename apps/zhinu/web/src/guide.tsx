@@ -9,7 +9,7 @@ import { openCode } from "./code/open.ts";
 import { useLive } from "./code/use-live.ts";
 import { afterDrawing } from "./after-drawing.ts";
 import { useZhinu } from "./context.tsx";
-import { openInNiulang } from "./other-app.ts";
+import { openIn3D } from "./other-app.ts";
 import { toast } from "./table/TableView.tsx";
 
 /** How long "Done" stands before the next step comes up (ms): long enough to be read. */
@@ -62,7 +62,7 @@ export function useCellGuide(client: SessionClient | undefined, cell: string | u
   }, [of, cell, project?.sheets]);
 }
 
-const OPEN = { code: "Open the Code window", breadboard: "Open the assembly", niulang: "Open in Niulang" } as const;
+const OPEN = { code: "Open the Code window", breadboard: "Open the assembly", niulang: "Open in 3D" } as const;
 
 /** Under the step's words: the window it is about, and whether it is done. */
 export function GuideLine({ of, step: k, onStep }: { of: CellGuide; step: number; onStep(k: number): void }) {
@@ -118,6 +118,6 @@ export function openGuided(what: NonNullable<GuideStep["open"]>, client: Session
   const kept = client.call("wiring.get", {}).then((v) => (v.kept ? undefined : client.call("wiring.write", { wiring: v.wiring, ...(v.hash ? { baseHash: v.hash } : {}), why: "For the guided project" }).then(() => undefined)));
   void kept.then(() => {
     if (what === "breadboard") boardViewer.reveal(undefined, { show: "breadboard" });
-    else void openInNiulang(client, { folders }, label, toast, label === "Knob arm" ? undefined : "breadboard");
+    else void openIn3D(client, { folders }, label, toast, label === "Knob arm" ? undefined : "breadboard");
   }, (e: Error) => toast(e.message));
 }

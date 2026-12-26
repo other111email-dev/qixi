@@ -20,7 +20,7 @@ import { basename, dirname, isAbsolute, join, normalize, relative, resolve } fro
 import { fileURLToPath } from "node:url";
 import { anthropicCredentials, ChatAgent, type ChatImage, type ChatModel, claudeCodeStatus, createModel, createViewer, DEFAULT_CONFIG, imageModelConfig, type ModelAccess, probeOpenAICompat, providerLabel, SessionLink, whereOf } from "@zhinu/agent";
 import { type AlwaysFile, type AlwaysRule, type ChatAgentState, CLAUDE_CODE_MODE_DEFAULT, type ClaudeCodeMode, describePermission, guardedPath, offersFor, parseAlwaysFile, type PermissionAnswer, type PermissionRequest, ruleCovers, WRITE_TOOLS } from "@zhinu/core";
-import type { PermissionAsk, PermissionReply } from "@zhinu/agent";
+import type { ContextPart, PermissionAsk, PermissionReply } from "@zhinu/agent";
 import { type Actor, Anchor, type ChatAttachment, type ChatConfig, type ChatEvent, type ChatStatus, connectSession, type DataRoute, type ImageModelConfig, type SavedAttachment, type SocketCtor } from "@zhinu/core";
 import { z } from "zod";
 import { cellIdNow, relKey, isInside } from "@zhinu/kb-host";
@@ -298,7 +298,7 @@ export class ChatHost {
    * connection the conversation belongs to, so it can name the person's *other* windows (D0290) and say what is open
    * in this one.
    */
-  contextFor: (person: string, window: string) => string | undefined = () => undefined;
+  contextFor: (person: string, window: string) => ContextPart[] = () => [];
   /** The knowledge base the chat's Claude Code works in (Qixi Q0015); none: the repository, as before. */
   kb: () => string | undefined = () => undefined;
   /** The person's default Claude Code mode for new chats (Settings → Agents, Qixi Q0015). */

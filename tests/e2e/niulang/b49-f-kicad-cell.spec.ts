@@ -61,7 +61,7 @@ test("opened from a KiCad file and never changed: its assembly from Zhinü, open
   await expect(row).toBeVisible({ timeout: 20_000 });
   const c = await session("fixture/pico_button");
   await c.call("code.load", { program: "loaded", path: join(ROOT, "fixtures/firmware/pico/knob.uf2") });
-  const [n] = await Promise.all([context.waitForEvent("page"), page.getByRole("button", { name: "Open in Niulang" }).click()]);
+  const [n] = await Promise.all([context.waitForEvent("page"), page.getByRole("button", { name: "Open in 3D" }).click()]);
   await n.waitForFunction(() => "D1" in ((window as unknown as W).__niulangWired?.scene.lights() ?? {}), null, { timeout: 60_000 });
   // It is in the Workspace there, under its name.
   await showWorkspace(n);

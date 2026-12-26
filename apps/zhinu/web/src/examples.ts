@@ -5,7 +5,7 @@ import { afterDrawing } from "./after-drawing.ts";
 import { useZhinu } from "./context.tsx";
 import type { ExampleRow } from "./example-rows.ts";
 import { guideNext } from "./guide.tsx";
-import { niulangUrl } from "./other-app.ts";
+import { openThreeD } from "./three-d-open.ts";
 
 type Z = ReturnType<typeof useZhinu>;
 /** Adds an example whole, or finds it there, and opens it in the window in front; what went wrong, if anything. `another`: today's, beside an older one. */
@@ -15,13 +15,12 @@ export async function addExample(z: Z, id: string, name: string, another = false
   try {
     const r = await client.call("examples.add", { id, ...(another ? { another } : {}) });
     if (r.item) {
-      // No cell of Zhinü's: into Niulang's Workspace, as Niulang does itself, and shown there. Who has none there yet gets
-      // their first list from Niulang when it opens the cell.
+      // Mechanical parts only: into the Workspace, and shown in 3D. Who has no list yet gets their first when it opens.
       const theirs = (await client.call("prefs.get", {})).workspace?.cells;
       // Asked of the server, not setPrefs: that would show this window Niulang's list alone until the answer.
       if (theirs && !theirs.includes(r.item)) await client.call("prefs.set", { prefs: { workspace: { cells: [...theirs, r.item] } } });
-      if (!window.open(niulangUrl(r.item), "qixi-niulang")) toast(`${name} is in your knowledge base: open it in Niulang (the browser kept its window from opening)`);
-      else if (r.made) toast(`Added ${name} to your knowledge base, open in Niulang`);
+      openThreeD({ cell: r.item });
+      if (r.made) toast(`Added ${name} to your knowledge base`);
       return undefined;
     }
     // Its steps come up as it opens (D0540): picked from the list, also when it is there already.

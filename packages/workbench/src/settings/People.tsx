@@ -5,7 +5,11 @@
  */
 import { useCallback, useEffect, useState } from "react";
 import type { AccessLevel, AccessLink, AccessList, AccessMe } from "@zhinu/core";
+import { lazyPanel } from "../lazy-panel.tsx";
 import type { SettingsClient } from "./sections.tsx";
+
+/** Loaded when a link is made. */
+const SignInCode = lazyPanel(() => import("./SignInCode.tsx"), "SignInCode", null);
 
 const LEVELS: { id: AccessLevel; name: string; may: string }[] = [
   { id: "viewer", name: "View", may: "looks at everything shared, changes nothing" },
@@ -85,6 +89,7 @@ function Owner({ client, me, toast }: { client: SettingsClient; me: AccessMe; to
             <button type="button" className="mini" onClick={() => void navigator.clipboard.writeText(url).then(() => toast("Link copied"), () => setError("The browser didn't allow copying: select the link and copy it"))}>Copy</button>
             <button type="button" className="mini" onClick={() => setLink(undefined)}>Done</button>
           </div>
+          <SignInCode key={link.id} link={link} url={url} invites={list?.invites ?? []} />
         </div>
       )}
       <h4>People</h4>

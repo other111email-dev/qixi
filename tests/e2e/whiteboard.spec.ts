@@ -64,7 +64,9 @@ function scriptedModel(): Promise<{ url: string; server: Server; asked: string[]
       asked.push(user);
       const m = user.match(/circle line (\d+) of (\S+)/i);
       const message =
-        last.role === "user" && m
+        last.role === "user" && m // sketch isn't among the tools a request carries: loaded first (Q0091)
+          ? { role: "assistant", content: null, tool_calls: [{ id: "call-0", type: "function", function: { name: "find_tools", arguments: '{"names":["sketch"]}' } }] }
+          : m && last.role === "tool" && /^(Already l|L)oaded: /.test(String(last.content))
           ? { role: "assistant", content: null, tool_calls: [{ id: "call-1", type: "function", function: { name: "sketch", arguments: JSON.stringify({ place: "file", file: m[2], shapes: [{ kind: "ellipse", lines: [Number(m[1]), Number(m[1])] }], title: `line ${m[1]}` }) } }] }
           : { role: "assistant", content: last.role === "tool" ? `Circled it: ${String(last.content).split("\n")[0]}` : "I only know how to circle lines." };
       res.setHeader("content-type", "application/json");

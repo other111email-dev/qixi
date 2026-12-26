@@ -39,7 +39,7 @@ test("examples still being read say Loading…; Pendulum is marked and opens in 
   if (SHOTS) await page.screenshot({ path: join(SHOTS, "examples-loading.png") });
   go();
   const row = list.locator('[data-value="__example__pendulum"]');
-  await expect(row).toContainText("opens in Niulang");
+  await expect(row).toContainText("opens in 3D");
   await expect(list).not.toContainText("Loading…");
   await expect(list.locator('[data-value="__example__knob-dimmer"]')).not.toContainText("Niulang");
   if (SHOTS) await page.screenshot({ path: join(SHOTS, "examples-in-zhinu.png") });

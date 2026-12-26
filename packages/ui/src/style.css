@@ -28,6 +28,13 @@ html, body, #root { margin: 0; height: 100%; background: var(--bg); color: var(-
 .bar-left::-webkit-scrollbar { display: none; }
 /* At 1024 px every left button fits (batch 26 d5a): 6 px between buttons, 10 px inside them. */
 .bar > .bar-left-wrap .bar-left > button, .bar > .bar-right > button, .bar > .bar-right > select { padding-left: 10px; padding-right: 10px; }
+/* With 3D beside Layout (batch 50, Q0090) the same width holds one button more: a little closer together there. */
+@media (max-width: 1100px) {
+  .bar { gap: 8px; padding-left: 10px; padding-right: 10px; }
+  .bar-left, .bar-right { gap: 4px; }
+  .bar-right { padding-left: 8px; }
+  .bar > .bar-left-wrap .bar-left > button:not(.brand-button), .bar > .bar-right > button, .bar > .bar-right > select { padding-left: 7px; padding-right: 7px; }
+}
 /* The › at the left group's scroll edge (batch 26 d5a): shown only while buttons are hidden past it; a click scrolls. */
 .bar button.bar-more { position: absolute; right: 0; top: 50%; transform: translateY(-50%); padding: 2px 9px; font-weight: 700; border-radius: 999px; color: var(--accent); background: var(--bar); box-shadow: -14px 0 12px var(--bar); }
 .bar-left > * { flex: none; }
@@ -969,6 +976,8 @@ body:has(> .popout-note) > .dv-popout-window { position: relative !important; fl
 .phone-qr { display: flex; gap: 10px; align-items: flex-start; flex-wrap: wrap; }
 .phone-qr-code { background: #fff; padding: 6px; border-radius: 10px; line-height: 0; }
 .phone-qr-code svg { width: 180px; height: 180px; }
+/* A sign-in link is longer: its code keeps its own size, five pixels a module. */
+.phone-qr-code.sign-in-code svg { width: auto; height: auto; max-width: 100%; }
 /* The name of something too small to read at this zoom, next to the pointer (D0149). */
 .lod-tip { position: absolute; z-index: 30; pointer-events: none; background: var(--card, var(--bg)); color: var(--fg); border: 1px solid var(--border); border-radius: 8px; padding: 3px 8px; font-size: 12px; box-shadow: 0 2px 10px #0003; white-space: nowrap; }
 /* The symbol editor (D0166): a drawing in library mm, y flipped. */

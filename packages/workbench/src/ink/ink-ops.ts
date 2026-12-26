@@ -9,19 +9,28 @@ import type { InkMark, InkStore, NewInk } from "../adapters.ts";
 /** A stroke in its place, as the ink layer keys it. */
 export const strokeKey = (space: InkSpace, id: string) => `${inkSpaceKey(space)}\u0001${id}`;
 
-/** Each stroke is one mark. */
-export const newInk = (items: { space: InkSpace; stroke: Stroke }[]): NewInk[] => items.map(({ space, stroke }) => ({ strokes: [stroke], space }));
+/** Each stroke is one mark; one kept flat on a 3D view says so (Qixi Q0088). */
+export const newInk = (items: { space: InkSpace; stroke: Stroke; flat?: boolean }[]): NewInk[] => items.map(({ space, stroke, flat }) => ({ strokes: [stroke], space, ...(flat ? { flat } : {}) }));
 
-/** Remove strokes (by `strokeKey`): their marks go; strokes sharing a mark with ones that stay are added back on their own. */
-export function inkRemoval(marks: InkMark[], keys: Set<string>): { erase: string[]; add: NewInk[] } {
+/** Remove strokes (by `strokeKey`): their marks go; strokes sharing a mark with ones that stay are added back on their own (`flat`: which of those stay flat on a 3D view). */
+export function inkRemoval(marks: InkMark[], keys: Set<string>, flat?: InkStore["flat"]): { erase: string[]; add: NewInk[] } {
   const out = { erase: [] as string[], add: [] as NewInk[] };
   for (const o of marks) {
     const hit = o.strokes.filter((s) => keys.has(strokeKey(o.space, s.id)));
     if (!hit.length) continue;
     out.erase.push(o.id);
-    out.add.push(...newInk(o.strokes.filter((s) => !keys.has(strokeKey(o.space, s.id))).map((stroke) => ({ space: o.space, stroke }))));
+    out.add.push(...newInk(o.strokes.filter((s) => !keys.has(strokeKey(o.space, s.id))).map((stroke) => ({ space: o.space, stroke, ...(flat?.(o, stroke.id) ? { flat: true } : {}) }))));
   }
   return out;
+}
+
+/** A changed copy put back is flat or in 3D as the stroke it takes the place of is now, not as it was at the change (Qixi Q0088). */
+export function sameFlat<I extends { flat?: boolean }>(now: readonly I[], back: readonly I[], isFlat: (i: I) => boolean | undefined): void {
+  back.forEach((b, n) => {
+    const flat = now[n] && isFlat(now[n]);
+    if (flat) b.flat = true;
+    else if (flat === false) delete b.flat;
+  });
 }
 
 /**
