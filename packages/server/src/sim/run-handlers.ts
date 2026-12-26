@@ -8,7 +8,7 @@ import { cpus } from "node:os";
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync, renameSync, appendFileSync as appendFile } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import {
-  type Actor, actorLabel, defaultJobs, emptySetup, fnv1a64, parseRaw, plotsFrom, type PlotData, pointFolder, pointPass, type PointSettings, pointSettings, readSetup, RESULTS_FILE, resultLineText, resultsText, resultsTable, type ResultLine,
+  type Actor, actorLabel, isUnsourcedText, defaultJobs, emptySetup, fnv1a64, parseRaw, plotsFrom, type PlotData, pointFolder, pointPass, type PointSettings, pointSettings, readSetup, RESULTS_FILE, resultLineText, resultsText, resultsTable, type ResultLine,
   type RunRecordV2, type SetupBinding, type SetupOutput, type SimPoint, type SimRun, type SimRunChange, type SimSetup, type SimSetupMethods, SIM_SETUP_FILE, SIM_POINTS_DIR, RAW_FILE, setupPoints, setupProblems, setupText, simTextHash, specPass, type SpiceNetlist, type ComputeAnswer,
 } from "@zhinu/core";
 import { asked } from "../access/limits.ts";
@@ -45,6 +45,8 @@ export interface RunDeps<P extends PreparedLike> {
   prepareRun(actor: Actor, tests: TestToRun[], opts: { standIns: boolean; beforeChange?: () => void; bindings?: SetupBinding[]; config?: string; fill?: SlotFill; boardCopper?: boolean }): Promise<P>;
   runTest(prep: P, actor: Actor, test: { name: string; text: string }, abs: string, opts: { saveAll?: boolean; point?: PointSettings; label: string; onStart?: (jobId: string) => void }): Promise<TestResult>;
   baseRecord(prep: P, actor: Actor, at: string, o: { why?: string | undefined; name?: string; tests: string[]; points: number; mode: RunRecordV2["mode"]; kind: RunRecordV2["kind"]; jobs?: number; netlist?: RunRecordV2["netlist"] }): RunRecordV2;
+  /** The run's line for supplies nothing feeds, once its tests ran (unsourced.ts). */
+  deadRails(prep: P): string[];
   writeRunFile(view: string, runRel: string, rec: RunRecordV2): void;
   freezeInputs(view: string, runRel: string, tests: Record<string, string>, setupText?: string): void;
   netlistOf(): SpiceNetlist;
@@ -242,7 +244,7 @@ export function runHandlers<P extends PreparedLike>(host: RunHost, deps: RunDeps
         if (cur) {
           const lines = readRunResults(view, runRel);
           const state: RunRecordV2["state"] = me.stop || lines.length < total ? "stopped" : lines.every((l) => Object.values(l.tests).every((t) => t.state === "failed")) ? "failed" : "done";
-          deps.writeRunFile(view, runRel, { ...cur, state, pointsDone: lines.length, failed: lines.filter((l) => l.pass === false).length, finishedAt: new Date().toISOString() });
+          deps.writeRunFile(view, runRel, { ...cur, state, warnings: [...cur.warnings.filter((w) => !isUnsourcedText(w)), ...deps.deadRails(prep)], pointsDone: lines.length, failed: lines.filter((l) => l.pass === false).length, finishedAt: new Date().toISOString() });
         }
         if (live.get(key) === me) live.delete(key);
         host.filesChanged();

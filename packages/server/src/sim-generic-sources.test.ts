@@ -53,7 +53,7 @@ async function circuit(c: SessionClient, name: string, parts: Part[], nets: Reco
 const at = (x: number[], y: number[], t: number) => y[x.reduce((best, v, i) => (Math.abs(v - t) < Math.abs(x[best]! - t) ? i : best), 0)]!;
 
 describe.skipIf(!ngspice.available)("generic sources, battery and switch simulate in ngspice (D0511)", () => {
-  it("a power symbol with no source behind it is said in the run; with one, or with one in the test, it isn't", async () => {
+  it("a power symbol with no source behind it is said in the run; with one, or with one in the test, it isn't", { timeout: 60_000 }, async () => {
     const c = await connectSession(url, ben, WebSocket as never);
     await c.call("cell.create", { name: "gen-dead" });
     const place = async (cell: string, x: number, y: number, parameters?: Record<string, string>) => (await c.call("libraries.place", { library: "generic", cell, ...(parameters ? { parameters } : {}), at: { x, y } })).uuid!;
@@ -64,10 +64,38 @@ describe.skipIf(!ngspice.available)("generic sources, battery and switch simulat
     await place("GND", low.x, low.y);
     const run = async (text: string) => (await c.call("sim.run", { text, record: false, facts: false, overlays: false })).run.warnings.filter(isUnsourcedText);
     expect(await run(".op")).toEqual([unsourcedText(["VCC"])]);
-    expect(await run("Vtest VCC 0 DC 5\n.op")).toEqual([]);
+    expect(await run(".tran 10u 1m")).toEqual([unsourcedText(["VCC"])]);
+    // What a review found said wrongly: the rail has its voltage in each.
+    for (const [feeds, volts] of [
+      ["Vtest VCC 0 DC 5\n.op", 4.9],
+      ["V1 sup 0 5\nRs sup VCC 0.1\n.op", 4.9],
+      ["V1 p 0 SIN(0 10 1k)\nL1 p 0 1m\nL2 s 0 1m\nK1 L1 L2 0.99\nD1 s VCC dm\nC1 VCC 0 1u\n.model dm D\n.tran 10u 3m", 5],
+      ["C1 VCC 0 1u IC=5\n.tran 10u 1m uic", 4],
+      ["V1 clk 0 PULSE(0 5 0 1u 1u 50u 100u)\nC1 clk a 1u\nD1 0 a dm\nD2 a VCC dm\nC2 VCC 0 1u\n.model dm D\n.tran 1u 2m", 1],
+    ] as const) {
+      const { run: r } = await c.call("sim.run", { text: feeds, record: false, facts: false, overlays: false });
+      const t = r.plots.map((x) => traceOfNet(x, "VCC")).find(Boolean);
+      expect(Math.max(...(t?.y ?? [voltageOf(r, "VCC")?.volts ?? 0])), feeds).toBeGreaterThan(volts);
+      expect(r.warnings.filter(isUnsourcedText), feeds).toEqual([]);
+    }
+    // The setup's own run says it in its record, which the Simulation window reads; not with a source in its test.
+    for (const [extra, says] of [["", [unsourcedText(["VCC"])]], ["Rs sup VCC 0.1\nV1 sup 0 5\n", []]] as const) {
+      await c.call("dispatch", { commands: { type: "sim.file.write", args: { name: "tran", text: `T\n.include ../schematic/derived/circuit.cir\n${extra}.tran 10u 1m\n.end\n` } } });
+      const { dir } = await c.call("sim.setup.run", { wait: true });
+      expect((await c.call("sim.runs.get", { dir })).summary.record.warnings.filter(isUnsourcedText)).toEqual(says);
+    }
     await place("V", 101.6, 50.8, { value: "5" });
     for (const [pin, net] of [["1", "VCC"], ["2", "GND"]] as const) { const a = await p1("V1", pin); await place(net, a.x, a.y); }
     expect(await run(".op")).toEqual([]);
+    c.close();
+  });
+
+  it("no advice to add a source where an Arduino feeds the rail once its program is built", { timeout: 60_000 }, async () => {
+    const c = await connectSession(url, ben, WebSocket as never);
+    const { designId } = await c.call("examples.add", { id: "knob-servo" });
+    await c.call("cell.open", { id: designId });
+    const { run } = await c.call("sim.run", { text: ".op", record: false, facts: false, overlays: false });
+    expect(run.warnings.filter(isUnsourcedText)).toEqual([]);
     c.close();
   });
 

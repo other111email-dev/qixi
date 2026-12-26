@@ -112,6 +112,25 @@ it("an agent whose window closed isn't left on another's cell; the same with sig
   }
 });
 
+it("the owner's agent, there already, keeps the owner's cell when their window closes and somebody else opens one", { timeout: 60_000 }, async () => {
+  const s2 = new AccessStore(), g2 = new Gate({ signIn: true, store: s2 }), wifi = await serve(0, { fixtures: FIX }, { gate: g2 });
+  try {
+    const port = (wifi.address() as AddressInfo).port, program = { authorization: `Bearer ${g2.programToken}` };
+    const cc = await connect(wifi, program, agent("o1")), owner = cc.hello.access!.person;
+    const by = (code: string) => ({ cookie: `qixi_device_${port}=${s2.redeem(code, "")!.token}`, origin: `http://127.0.0.1:${port}` });
+    // Qixi's own window on its own computer.
+    const own = await connect(wifi, by(s2.appCode(owner)), human(owner));
+    await own.call("cell.open", { id: "fixture/rc_filter" });
+    expect((await cc.call("state.get", {}))!.designId).toBe("fixture/rc_filter");
+    await left(own);
+    const mei = await connect(wifi, by(s2.invite({ person: "Mei", level: "editor", by: "test" }).code), human("Mei"));
+    await mei.call("cell.open", { id: "fixture/reused_sheet" });
+    expect((await cc.call("state.get", {}))!.designId).toBe("fixture/rc_filter");
+  } finally {
+    wifi.close();
+  }
+});
+
 it("a viewer starts on nobody's cell and can look at everybody's; a removed person's copy stays, with no name said", { timeout: 60_000 }, async () => {
   const zoe = await page("Zoe");
   await zoe.call("examples.add", { id: "oled" });

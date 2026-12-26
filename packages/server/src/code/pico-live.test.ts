@@ -395,7 +395,9 @@ describe("through the session", () => {
     const own = (await c.call("code.list", {})).programs.find((p) => p.name === "own")!;
     expect(own).toMatchObject({ buildState: "none", code: { target: "pico" } });
     expect(own.pins.map((x) => [x.pin, x.verdict])).toEqual([["GP2", "match"], ["GP16", "match"], ["GP25", "match"]]);
-    await expect(c.call("live.start", { program: "own" })).rejects.toThrow(/isn't built yet: build it first/);
+    // Where the compiler isn't there, that is what it says; with it, to build first.
+    const { noBuild } = await c.call("code.list", {});
+    await expect(c.call("live.start", { program: "own" })).rejects.toThrow(`own isn't built yet${noBuild ? `. ${noBuild}` : ": build it first"}`);
     await expect(c.call("code.load", { program: "own", path })).rejects.toThrow(/has its own source/);
     await c.call("cell.open", { id: "fixture/knob_dimmer" });
     await expect(c.call("code.load", { program: "x", path })).rejects.toThrow(/no Raspberry Pi Pico in the open schematic/);

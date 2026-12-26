@@ -21,7 +21,7 @@ import { projectForRow } from "../cell-table-host.ts";
 /** A sim deck's relative include, read from the sims folder (`../circuit.cir` is the design's circuit; Qixi Q0008 puts the two in different views). */
 const simInclude = (dir: string, p: string) => resolvePath(placeOf(dir, posix.normalize(`${SIMS_DIR}/${p.replace(/\\/g, "/")}`)));
 import {
-  type Actor, unsourcedSupplies, unsourcedText, quickStandIns, type StandInAssignment, DIGITAL_FILE, spiceLogicalLines, startsControl, actorLabel, AUTO_STAND_IN_NOTE, dcSourcesIn, genericModelEntries, autoStandIn, genericModelFiles, buildRunDeck, buildSpice, netlistRefusal, checksPass, CIRCUIT_FILE, describeAnalysis, type Engine, fnv1a64, isUsable, LIBRARY_MODEL_FIELD, type Methods, modelForPart, modelPinChecksFor, modelPinCheckText, modelStatus, newSimText, type Project, reviewLevel, runFromDeck, SCRATCH_SIM, DECK_FILE, LOG_FILE, RAW_FILE, RESULTS_FILE, RUN_FILE, resultLineText, type RunRecordV2, simPaths, SIM_RUNS_DIR, SIM_CIRCUIT_INCLUDE, SIM_SETUP_FILE, type PointSettings, ITEM_FIELD, setFormLines, SIM_KEEP_RAW_DEFAULT,
+  type Actor, railLevel, unsourcedRails, unsourcedText, quickStandIns, type StandInAssignment, DIGITAL_FILE, spiceLogicalLines, startsControl, actorLabel, AUTO_STAND_IN_NOTE, dcSourcesIn, genericModelEntries, autoStandIn, genericModelFiles, buildRunDeck, buildSpice, netlistRefusal, checksPass, CIRCUIT_FILE, describeAnalysis, type Engine, fnv1a64, isUsable, LIBRARY_MODEL_FIELD, type Methods, modelForPart, modelPinChecksFor, modelPinCheckText, modelStatus, newSimText, type Project, reviewLevel, runFromDeck, SCRATCH_SIM, DECK_FILE, LOG_FILE, RAW_FILE, RESULTS_FILE, RUN_FILE, resultLineText, type RunRecordV2, simPaths, SIM_RUNS_DIR, SIM_CIRCUIT_INCLUDE, SIM_SETUP_FILE, type PointSettings, ITEM_FIELD, setFormLines, SIM_KEEP_RAW_DEFAULT,
   plainRelativePath, includePathOf, SIMS_DIR, SimAnalysis, simFieldsOf, simFilePath, simFileRisks, simForm, type SimModelEntry, type SimModelInfo, SimModelWrite, type SimPartInfo, type SimRun, SimStep, simTextHash, type SpiceNetlist, STAND_IN_NOTE_FIELD, standInById, standInOfFields, standInParams, standIns as STAND_INS, suggestStandIns, type SymbolInstance,
 } from "@zhinu/core";
 import { cleanRuns, listRuns, outOfDate, removeRun, writeCircuit } from "./files.ts";
@@ -499,16 +499,18 @@ export function simHandlers(host: SimHost): Handlers {
     const own = opts.config || opts.fill || opts.stretch ? { path: CIRCUIT_FILE, hash: fnv1a64(netlist.circuit), changed: false } : writeCircuit(dir, netlist.circuit);
     const circuitText = withAdded(netlist.circuit, extra);
     const circuit = extra ? { ...own, hash: fnv1a64(circuitText) } : own;
-    const dead = unsourcedSupplies(e.state, netlist, [extra, ...tests.map((t) => t.text)]);
-    if (dead.length) vaWarnings.push(unsourcedText(dead));
+    /** Rails nothing feeds, and what this run's results said of each: only one that was dead in all of them is said. */
+    const rails = unsourcedRails(e.state, netlist, [extra, ...tests.map((t) => t.text)]).map((r) => ({ ...r, dead: false, live: false }));
     const elementName = (ref: string) => netlist.elements.find((x) => x.ref.toUpperCase() === ref.toUpperCase() || x.name.toUpperCase() === ref.toUpperCase() || `${x.ref}${x.unit ?? ""}`.toUpperCase() === ref.toUpperCase())?.name;
     const standIns = netlist.elements.filter((x) => x.source === "stand-in" && (!x.unit || x.unit === "A")).map((x) => {
       const sym = symbolById(e.state, x.symbolId);
       return { ref: x.ref, standIn: x.standIn?.id ?? "", summary: x.model.replace(/^stand-in: /, ""), auto: (sym?.fields[STAND_IN_NOTE_FIELD] ?? "") === AUTO_STAND_IN_NOTE };
     });
-    return { dir, netlist, va, vaWarnings, info, added, circuit, circuitText, devices: bindings.filter((b) => b.cell), elementName, standIns, ...(verilog ? { verilog } : {}), simulator: `${info.version ?? "ngspice"} (${info.via})`, ...(opts.config ? { config: opts.config } : {}), ...(opts.fill ? { fill: opts.fill } : {}) };
+    return { dir, netlist, rails, va, vaWarnings, info, added, circuit, circuitText, devices: bindings.filter((b) => b.cell), elementName, standIns, ...(verilog ? { verilog } : {}), simulator: `${info.version ?? "ngspice"} (${info.via})`, ...(opts.config ? { config: opts.config } : {}), ...(opts.fill ? { fill: opts.fill } : {}) };
   };
   type Prepared = Awaited<ReturnType<typeof prepareRun>>;
+  /** The run's line for supplies that gave nothing (unsourced.ts), if any. */
+  const deadRails = (prep: Prepared): string[] => ((nets) => (nets.length ? [unsourcedText(nets)] : []))(prep.rails.filter((r) => r.dead && !r.live).map((r) => r.net));
 
   /**
    * Run one test in a folder (deck.cir, out.raw, log.txt there): its deck built from the test file and the circuit, with a
@@ -565,8 +567,12 @@ export function simHandlers(host: SimHost): Handlers {
     else {
       made = runFromDeck(netlist, rd, out.plots, prep.simulator, trimLog(out.log), { saveAll: !!opts.saveAll });
       if (dcFail && made.op) delete made.op;
+      for (const r of prep.rails) {
+        const level = railLevel(out.plots, r.node);
+        if (level) r[level] = true;
+      }
     }
-    made = { ...made, warnings: [...prep.vaWarnings, ...made.warnings, ...rd.warnings, ...(firmware ? [...firmware.warnings, ...((l) => (l ? [`Firmware: ${l}.`] : []))(speedLine(firmware))] : []), ...(vl ? [...vl.compiled.warnings.slice(0, 8).map((p) => `Icarus: ${problemText(p)}`), ...(levels?.warnings ?? []), ...((l) => (l ? [l] : []))(verilogFinished(out.log))] : [])] };
+    made = { ...made, warnings: [...prep.vaWarnings, ...(error ? [] : deadRails(prep)), ...made.warnings, ...rd.warnings, ...(firmware ? [...firmware.warnings, ...((l) => (l ? [`Firmware: ${l}.`] : []))(speedLine(firmware))] : []), ...(vl ? [...vl.compiled.warnings.slice(0, 8).map((p) => `Icarus: ${problemText(p)}`), ...(levels?.warnings ?? []), ...((l) => (l ? [l] : []))(verilogFinished(out.log))] : [])] };
     const analyses = rd.ownControl ? ["the file's own .control script"] : rd.analyses.map((x) => (x.a ? describeAnalysis(x.a, rd.step) : x.line));
     return { rd, out, error, made, analyses, ...(firmware?.parts.length ? { firmware } : {}), seconds: Math.round((Date.now() - t0) / 100) / 10 };
   };
@@ -603,7 +609,7 @@ export function simHandlers(host: SimHost): Handlers {
     ...(prep.netlist.bridges.length ? { bridges: prep.netlist.bridges as unknown as Record<string, unknown>[] } : {}),
     ...(prep.netlist.digital.length ? { digital: prep.netlist.digital } : {}),
     partModels: [...prep.netlist.partModels.map((u) => ({ ...u })), ...prep.devices.map((b) => ({ ref: b.path, source: "schematic" as const, ...(b.cell ? { cell: b.cell } : {}), entry: "schematic", level: "structural", why: "a Netlist binding: the cell's schematic as a subcircuit" }))],
-    warnings: [...prep.vaWarnings],
+    warnings: [...prep.vaWarnings, ...deadRails(prep)],
     pid: process.pid,
   });
   /** The current setup's Netlist bindings (Q0016), [] when there's no setup. */
@@ -681,7 +687,7 @@ export function simHandlers(host: SimHost): Handlers {
   };
   return {
     ...setupHandlers(setupHost),
-    ...runHandlers(setupHost, { prepareRun, runTest, baseRecord, writeRunFile, freezeInputs, netlistOf: () => netlistOf(), boardLinesNow: () => boardLinesNow(netlistOf()), keepRaw: (a: Actor) => host.keepRaw?.(a) ?? SIM_KEEP_RAW_DEFAULT, resolveFill: fillFor }),
+    ...runHandlers(setupHost, { prepareRun, runTest, baseRecord, deadRails, writeRunFile, freezeInputs, netlistOf: () => netlistOf(), boardLinesNow: () => boardLinesNow(netlistOf()), keepRaw: (a: Actor) => host.keepRaw?.(a) ?? SIM_KEEP_RAW_DEFAULT, resolveFill: fillFor }),
     ...verilogHandlers({ engine: () => host.engine(), kb: ws, designFolder: () => host.designFolder?.() ?? undefined, makeDesignFolder: simDir, configDir: () => host.configDir?.(), ownersCall: () => host.ownersCall?.() ?? true, netlist: () => netlistOf(true), ngspice: () => findNgspice(), filesChanged: () => host.filesChanged(), changed }),
     ...firmwareHandlers({ engine: () => host.engine(), kb: ws, designFolder: () => host.designFolder?.() ?? undefined, makeDesignFolder: simDir, filesChanged: () => host.filesChanged(), changed }),
     "sim.status": async ({ fresh }) => ({ ...(await findNgspice(!!fresh)), openvaf: await findOpenvaf(!!fresh), xspice: await findXspice(!!fresh) }),

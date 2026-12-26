@@ -1,29 +1,38 @@
 import { expect, it } from "vitest";
 import type { Project } from "./model.ts";
-import { isUnsourcedText, unsourcedSupplies, unsourcedText } from "./unsourced.ts";
+import type { RawPlot } from "./sim-raw.ts";
+import { isUnsourcedText, railLevel, unfedRails, unsourcedText } from "./unsourced.ts";
 
-const lib = (power: string, pins: [string, string][]) => ({ power, pins: pins.map(([number, type]) => ({ number, type })) });
-const project = {
-  sheets: { a: {
-    symbols: [{ uuid: "p", libId: "VCC", fields: { Value: "VCC" } }, { uuid: "g", libId: "GND", fields: { Value: "GND" } }, { uuid: "u", libId: "IC", fields: { Value: "x" } }, { uuid: "l", libId: "REG", fields: { Value: "y" } }],
-    libSymbols: { VCC: lib("global", [["1", "power_in"]]), GND: lib("global", [["1", "power_in"]]), IC: lib("none", [["8", "power_in"], ["4", "power_in"]]), REG: lib("none", [["2", "power_out"]]) },
-  } },
-} as unknown as Project;
-const x = (name: string, symbolId: string, pin: string, node: string) => ({ name, symbolId, pins: [{ pin, port: "p", node }, { pin: "4", port: "n", node: "0" }] });
-const dead = (circuit: string, elements: ReturnType<typeof x>[] = [], more: string[] = []) => unsourcedSupplies(project, { circuit, elements, nodes: { VCC: "VCC", GND: "0", IN: "IN" } } as never, more);
+const lib = (power: string) => ({ power, pins: [] });
+const project = (rail: string) => ({ sheets: { a: { symbols: [{ uuid: "p", libId: rail, fields: { Value: rail } }], libSymbols: { [rail]: lib("global") } } } }) as unknown as Project;
+const fed = (circuit: string, more: string[] = [], rail = "VCC") => !unfedRails(project(rail), { circuit, nodes: { [rail]: rail, GND: "0" } }, more).length;
 
-it("a rail with only loads on it, tied or not, has no source", () => {
-  expect(dead("R1 VCC 0 10k")).toEqual(["VCC"]);
-  expect(dead("C1 VCC 0 1u\nR_ZHINU_DC1 VCC 0 1G")).toEqual(["VCC"]);
-  expect(dead("XU1 VCC 0 opamp", [x("XU1", "u", "8", "VCC")])).toEqual(["VCC"]);
-  expect(dead("R1 VCC 0 10k", [], [".control\nlet v = v(VCC)\nprint VCC\n.endc"])).toEqual(["VCC"]);
+it("only loads on the rail, tied or not: nothing feeds it", () => {
+  expect(fed("R1 VCC 0 10k")).toBe(false);
+  expect(fed("R1 VCC 0 10k", ['.include "../../circuit.cir"\n.op'])).toBe(false);
+  expect(fed("D1 VCC a led\nR1 a 0 1k\nR_ZHINU_DC1 VCC 0 1G\n.model led D(is=1n)")).toBe(false);
+  expect(fed("R1 VCC 0 10k\nR2 IN 0 1k\nV1 IN 0 5")).toBe(false);
 });
-it("one with a source, also through a part, in the test or from a part that may give one, isn't named", () => {
-  expect(dead("V1 VCC 0 5")).toEqual([]);
-  expect(dead("V1 IN 0 5\nD1 IN VCC dmod")).toEqual([]);
-  expect(dead("R1 VCC 0 10k", [], ["VT VCC 0 DC 5"])).toEqual([]);
-  expect(dead("XU2 VCC 0 reg", [x("XU2", "l", "2", "VCC")])).toEqual([]);
-  expect(dead("XU3 VCC 0 device")).toEqual([]);
-  expect(dead("R1 IN 0 1k")).toEqual([]);
+it.each([
+  ["a source", "V1 VCC 0 5", []],
+  ["a source through a node only the test names", "R1 VCC 0 1k", ["V1 sup 0 5\nRs sup VCC 0.1"]],
+  ["coupled inductors and a diode", "R1 VCC 0 1k", ["V1 p 0 SIN(0 10 1k)\nL1 p 0 1m\nL2 s 0 1m\nK1 L1 L2 0.99\nD1 s VCC dm\n.model dm D"]],
+  ["a capacitor with a start voltage", "C1 VCC 0 1u IC=5\nR1 VCC 0 1Meg", []],
+  ["a charge pump", "R1 VCC 0 1Meg", ["V1 clk 0 PULSE(0 5 0 1u 1u 1m 2m)\nC1 clk a 1u\nD1 0 a dm\nD2 a VCC dm\nC2 VCC 0 1u\n.model dm D"]],
+  ["an included file", "R1 VCC 0 1k", [".include supply.cir"]],
+  [".ic", "R1 VCC 0 1k", [".ic v(VCC)=5"]],
+  ["a subcircuit", "R1 VCC 0 1k\nXU1 VCC 0 reg", []],
+  ["a script", "R1 VCC 0 1k", [".control\nalter r1 5\n.endc"]],
+])("%s could feed it: nothing is said", (_what, circuit, more) => expect(fed(circuit, more)).toBe(true));
+it("a ground by another name is no supply", () => {
+  for (const g of ["GNDA", "AGND", "VSS", "Earth", "0V"]) expect(fed(`C1 ${g} IN 1u\nR1 ${g} 0 1`, [], g)).toBe(true);
+});
+it("the results decide: 0 V all the time, any voltage at all, or nothing kept", () => {
+  const plot = (values: number[], more: Partial<RawPlot> = {}) => ({ title: "", plotname: "Transient Analysis", complex: false, points: values.length, vectors: [{ name: "v(vcc)", type: "voltage", real: values }], ...more }) as RawPlot;
+  expect(railLevel([plot([0, 1e-9, 0])], "vcc")).toBe("dead");
+  expect(railLevel([plot([0, 0]), plot([0, 0.2, 0])], "vcc")).toBe("live");
+  expect(railLevel([plot([0]), plot([NaN])], "vcc")).toBe("live");
+  expect(railLevel([plot([0], { complex: true })], "vcc")).toBeUndefined();
+  expect(railLevel([plot([0])], "vdd")).toBeUndefined();
 });
 it("the sentence is known again", () => expect(isUnsourcedText(unsourcedText(["VCC", "+5V"]))).toBe(true));

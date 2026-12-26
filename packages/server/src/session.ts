@@ -3518,7 +3518,10 @@ export class Session {
           this.recent = id;
           const person = this.personAmongOthers(target);
           this.recentOf = person;
-          if (person) this.lastOf.set(person, id);
+          // The owner's too, at their own computer: their agent keeps it once somebody else has a cell open.
+          const who = person ?? target.actor?.id;
+          if (who && target.actor?.kind !== "agent") this.lastOf.set(who, id);
+          else if (person) this.lastOf.set(person, id);
         }
         // A chat the window carries over to this design is remembered here now, not only when it's next read (D0447
         // review fix 5: the page may read its chat before the switch reaches the server).
