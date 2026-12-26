@@ -17,7 +17,7 @@ import { type NewCellAsk, useZhinu } from "./context.tsx";
 import { useExamples } from "./examples.ts";
 import { openTakeProject } from "./project-copy-open.ts";
 
-type Way = NonNullable<NewCellAsk["way"]> | "example" | "qixi";
+type Way = NonNullable<NewCellAsk["way"]> | "qixi";
 type Kind = "pcb" | "ic" | "package";
 const NEW_PROJECT = "__new__";
 const OWN_PROJECT = "";

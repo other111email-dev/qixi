@@ -1,7 +1,7 @@
 /** What A finds without KiCad's libraries (batch 49, the first tester's visit). */
-import { type CellSummary, genericLibrary, GENERIC_LIBRARY } from "@zhinu/core";
+import { type CellSummary, genericLibrary, GENERIC_LIBRARY, LibSymbol, placeCell, styledSymbol } from "@zhinu/core";
 import { expect, it } from "vitest";
-import { findCells, noKicadText, rankCells, withoutKicad } from "./chooser-cells.ts";
+import { findCells, GENERIC_ONLY, noKicadText, rankCells, sameCell, withoutKicad } from "./chooser-cells.ts";
 
 const generics = Object.values(genericLibrary().cells).map((c) => ({ library: GENERIC_LIBRARY, name: c.name, kind: c.kind, description: c.description, pins: c.symbol.pins.length, packages: {}, verification: "unverified", symbol: c.symbol }) as CellSummary);
 const names = (q: string, cells = generics) => rankCells(cells, q).map((h) => h.cell.cell);
@@ -32,7 +32,9 @@ it("every library is asked but KiCad's, the mechanical built-in one and one that
   const lib = (name: string, more = {}) => ({ name, title: name, description: "", builtin: false, cells: 1, location: "", ...more });
   const client = { call: async (_m: string, p: { library: string }) => (asked.push(p.library), { cells: p.library === GENERIC_LIBRARY ? generics : [] }) };
   const libs = [lib(GENERIC_LIBRARY, { builtin: true }), lib("mine"), lib("broken", { error: "no" }), lib("hardware", { builtin: true, mechanical: true })];
-  expect((await findCells(client as never, libs, "R"))[0]!.cell.cell).toBe("R");
+  const r = await findCells(client as never, libs, "R");
+  expect(r.failed).toEqual([]);
+  expect(r.hits[0]!.cell.cell).toBe("R");
   expect(asked).toEqual([GENERIC_LIBRARY, "mine"]);
   expect(withoutKicad(libs)).toBe(true);
 });
@@ -42,4 +44,24 @@ it("on somebody's server the line is short and names nothing the person can't do
   expect(noKicadText(true, "lm358", false)).toMatch(/^Nothing here is called “lm358”\. Try what it is/);
   expect(noKicadText(true, "lm358", false)).not.toMatch(/Setup|script|KICAD9/);
   expect(noKicadText(false, "R", true)).toMatch(/Qixi Setup/);
+});
+
+it("with no list of libraries the generic parts still come; a library that fails is said", async () => {
+  const ok = { call: async () => ({ cells: generics }) };
+  expect((await findCells(ok as never, GENERIC_ONLY, "resistor")).hits[0]!.cell).toEqual({ library: GENERIC_LIBRARY, cell: "R" });
+  const no = { call: async () => { throw new Error("busy"); } };
+  expect(await findCells(no as never, GENERIC_ONLY, "R")).toEqual({ hits: [], failed: ["generic: busy"] });
+});
+
+it("a symbol in the cell is the library's only while it is drawn as the library's", () => {
+  const lib = genericLibrary(), cells = rankCells(generics, "R");
+  // As it is kept in a cell: placed, saved and read again.
+  const placed = LibSymbol.parse(JSON.parse(JSON.stringify(placeCell(lib, lib.cells["R"]!).symbol)));
+  expect(sameCell(placed, cells)?.cell).toEqual({ library: GENERIC_LIBRARY, cell: "R" });
+  // Changed in the cell under the same libId, a pin or the drawing: placed as it is there, with no binding of the library's.
+  expect(sameCell({ ...placed, pins: placed.pins.map((p, i) => (i ? p : { ...p, name: "X" })) }, cells)).toBeUndefined();
+  expect(sameCell({ ...placed, graphics: [] }, cells)).toBeUndefined();
+  // Another drawing style has a libId of its own.
+  const iec = styledSymbol(lib.cells["R"]!, "iec");
+  if (iec.libId !== placed.libId) expect(sameCell(iec, cells)).toBeUndefined();
 });

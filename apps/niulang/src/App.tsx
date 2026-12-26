@@ -511,7 +511,7 @@ function Connected({ client, me, theme }: { client: NiulangClient; me: Actor; th
                 // does Niulang. Its tab is the last used one; the first time, the Workspace (Ben asked for that tab).
                 const filesOpen = window.innerWidth > 900;
                 if (filesOpen) {
-                  if (!filesTabRemembered()) filesWindow.set("workspace");
+                  if (!filesWindow.remembered()) filesWindow.set("workspace");
                   e.api.addPanel({ id: "explorer", component: "explorer", title: "Files", position: { referencePanel: "view", direction: "left" }, inactive: true });
                 }
                 // On a phone the picture alone (batch 49; as Zhinü, D0050): beside it the chat was a strip of one word a line.
@@ -583,15 +583,6 @@ function viewGroupRef(a: DockviewApi) {
   const id = viewRef(a);
   const g = id ? a.getPanel(id)?.group : undefined;
   return g ? { referenceGroup: g } : undefined;
-}
-
-/** Whether this browser has a last-used Files window tab for Niulang (`niulang.filesTab`, Zhinü D0462). */
-function filesTabRemembered(): boolean {
-  try {
-    return localStorage.getItem("niulang.filesTab") !== null;
-  } catch {
-    return false;
-  }
 }
 
 const NARROW_TABS: Record<string, string> = { chat: "Chat", whiteboard: "Whiteboard", explorer: "Files", library: "Library", settings: "Settings" };

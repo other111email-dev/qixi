@@ -103,6 +103,13 @@ interface ExplodeForm {
  */
 const EXPLODE_WARN_PARTS = 20000;
 
+/** A window with nothing open: how to start. What makes a cell is a link, for whoever may (Add a cell…'s own ways). */
+function NoCell() {
+  const z = useZhinu();
+  if (!can(z.src.client, "edit_design")) return <>No cell is open. Click “No cell open” above to open one.</>;
+  return <>No cell is open. Click “No cell open” above to open one, <button type="button" className="link in-text" onClick={() => z.askNewDesign({ open: true })}>add your own</button> or <button type="button" className="link in-text" onClick={() => z.askNewDesign({ way: "example" })}>start from an example</button>.</>;
+}
+
 export function SchematicPanel({ panelId, initialPath, pathAsked, onTitle, viewOnly = false, setViewOnly }: Props) {
   // The view in front plays walkthroughs and answers agents (views.ts).
   const primary = useFrontView() === panelId;
@@ -299,7 +306,7 @@ export function SchematicPanel({ panelId, initialPath, pathAsked, onTitle, viewO
     views.setViewOnly(panelId, viewOnly);
   }, [viewOnly, panelId]);
 
-  const guide = useCellGuide(primary ? src.client : undefined, src.designId, project);
+  const { example, guide } = useCellGuide(primary ? src.client : undefined, src.designId, project);
   const real = useReal(primary ? src.client : undefined, src.designId, project, z.playing?.id === REAL_ID);
   const walkthrough = primary && z.playing && project ? (z.playing.id === GUIDE_ID ? guide?.walkthrough : z.playing.id === REAL_ID ? real?.walkthrough : project.walkthroughs[z.playing.id]) : undefined;
   const step = walkthrough?.steps[z.playing!.step];
@@ -1434,7 +1441,7 @@ export function SchematicPanel({ panelId, initialPath, pathAsked, onTitle, viewO
   };
 
   if (win?.cell === "") return <div className="schematic">{bar}<div className="panel-empty win-empty">Type in the cell search to open a cell or one of its pages here: its name, initials and a number (pb1), or “page 2”.</div></div>;
-  if (!project) return <div className="schematic">{bar}{src.mode === "offline" && !src.designId.startsWith(LOCAL_PREFIX) ? <NotConnected /> : <div className="panel-empty">{src.status || (src.mode === "live" && !src.designId ? "No cell is open. Click “No cell open” above to open one, add your own, or start from an example." : "Loading…")}</div>}</div>;
+  if (!project) return <div className="schematic">{bar}{src.mode === "offline" && !src.designId.startsWith(LOCAL_PREFIX) ? <NotConnected /> : <div className="panel-empty">{src.status || (src.mode === "live" && !src.designId ? <NoCell /> : "Loading…")}</div>}</div>;
 
   // On a phone the card of what's selected covers the lower third of the sheet: away while a tool is in hand (D0050).
   const cardAway = narrowWindow() && editor.mode.kind !== "select" && editor.mode.kind !== "move";
@@ -1699,7 +1706,7 @@ export function SchematicPanel({ panelId, initialPath, pathAsked, onTitle, viewO
             onClose={() => setShowing(undefined)}
           />
         )}
-        {!elsewhere && <CellExampleNews />}
+        {example && !elsewhere && <CellExampleNews />}
         {elsewhere && <ElsewhereLine label={elsewhere.label} where={`sheet ${z.sheetName(elsewhere.path)}`} onGo={() => (elsewhere.go(), setElsewhere(undefined))} onClose={() => setElsewhere(undefined)} />}
         {units && ab.serial && <AsBuiltLegend placed={new Set(placedAb.map((x) => x.mark.id))} />}
         {/* Sheet notes (Q0028): the note edited in place, the note being dragged. */}

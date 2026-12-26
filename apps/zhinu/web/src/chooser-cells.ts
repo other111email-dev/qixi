@@ -3,7 +3,7 @@
  * the knowledge base's own library cells, searched as the Library window does (`libraries.cells`) and placed as from it
  * (`libraries.place`: the part keeps its value and its binding).
  */
-import { type CellSummary, GENERIC_LIBRARY, KICAD_LIBRARY, kicadLibrariesHowTo, type LibraryInfo, type LibSymbol, partQueryWords, searchKindOfCell, type SessionClient } from "@zhinu/core";
+import { type CellSummary, GENERIC_LIBRARY, KICAD_LIBRARY, kicadLibrariesHowTo, type LibraryInfo, type LibSymbol, partQueryWords, searchKindOfCell, type SessionClient, stableJson } from "@zhinu/core";
 import type { PlaceCell } from "./Editor.ts";
 
 export interface CellHit { libId: string; description: string; symbol: LibSymbol; cell: PlaceCell; generic: boolean }
@@ -38,10 +38,24 @@ export function rankCells(cells: readonly CellSummary[], q: string): CellHit[] {
 /** KiCad's libraries aren't among the session's. */
 export const withoutKicad = (libs: readonly LibraryInfo[]) => !libs.some((l) => l.name === KICAD_LIBRARY);
 
-export async function findCells(client: Pick<SessionClient, "call">, libs: readonly LibraryInfo[], q: string): Promise<CellHit[]> {
-  const read = libs.filter((l) => !l.error && l.name !== KICAD_LIBRARY && !(l.mechanical && l.builtin));
-  const all = await Promise.all(read.map((l) => client.call("libraries.cells", { library: l.name, text: q, symbols: true }).then((r) => r.cells, () => [] as CellSummary[])));
-  return rankCells(all.flat(), q).slice(0, 60);
+/** What is searched when the list of libraries couldn't be read: the generic parts come with Qixi. */
+export const GENERIC_ONLY: readonly Pick<LibraryInfo, "name">[] = [{ name: GENERIC_LIBRARY }];
+
+/** `failed`: the libraries that couldn't be searched, and why. */
+export async function findCells(client: Pick<SessionClient, "call">, libs: readonly (Pick<LibraryInfo, "name"> & Partial<LibraryInfo>)[], q: string): Promise<{ hits: CellHit[]; failed: string[] }> {
+  const read = libs.filter((l) => !l.error && l.name !== KICAD_LIBRARY && !(l.mechanical && l.builtin)), failed: string[] = [];
+  const all = await Promise.all(read.map((l) => client.call("libraries.cells", { library: l.name, text: q, symbols: true }).then((r) => r.cells, (e: Error) => (failed.push(`${l.name}: ${e.message}`), [] as CellSummary[]))));
+  return { hits: rankCells(all.flat(), q).slice(0, 60), failed };
+}
+
+/**
+ * The library cell a symbol of the open cell is, when it is drawn as that cell is: then it is placed as the library's, with
+ * its value and binding. A symbol changed in the cell keeps its libId but not its drawing: it is placed as it is there,
+ * bound to nothing, and the library's own is listed beside it.
+ */
+export function sameCell(symbol: LibSymbol, cells: readonly CellHit[]): CellHit | undefined {
+  const named = cells.filter((c) => c.libId === symbol.libId);
+  return named.length === 1 && stableJson(named[0]!.symbol) === stableJson(symbol) ? named[0] : undefined;
 }
 
 /** The line under the list. `guest`: on somebody's server, where a person can't add KiCad's libraries. */

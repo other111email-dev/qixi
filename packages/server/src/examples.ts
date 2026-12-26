@@ -109,6 +109,15 @@ const copiesOf = (kb: string, id: string, asker?: Asker): Copy[] => cellIndex(kb
   const dir = join(kb, c.dir), meta = c.top === "projects" ? metaOf(dir) : undefined;
   return meta?.["example"] === id && (!asker || isMine(exampleBy(dir, meta, asker, false), asker)) ? [{ id: c.id, dir: join(kb, c.dir), version: noted(meta) }] : [];
 });
+/** The ids of the cells that came from each example, whoever added them. */
+export function exampleCells(kb: string): Map<string, string[]> {
+  const out = new Map<string, string[]>();
+  for (const c of cellIndex(kb)) {
+    const id = c.top === "projects" ? metaOf(join(kb, c.dir))?.["example"] : undefined;
+    if (typeof id === "string") out.set(id, [...(out.get(id) ?? []), c.id]);
+  }
+  return out;
+}
 /** Where an assembly example was added, if it is still there. `asker`: by them. */
 const assemblyAt = (kb: string, id: string, asker?: Asker): { item: string; version: number } | undefined => {
   const c = newest(copiesOf(kb, id, asker));

@@ -12,7 +12,7 @@ import { niulangIdIn } from "./other-app.ts";
 import { showPanel } from "./panels.tsx";
 import { VIEW_IDS } from "./windows.ts";
 
-export interface ExampleRow { id: string; title: string; text: string; cell?: string; kind?: "assembly" }
+export interface ExampleRow { id: string; title: string; text: string; cell?: string; cells?: string[]; kind?: "assembly" }
 
 /** Copies an example into the knowledge base (or finds it there), puts it in the person's Workspace in Zhinü. `cell`: Zhinü's id, `item`: Niulang's. */
 export async function addExample(client: Pick<NiulangClient, "call">, id: string, another = false): Promise<{ cell: string; item?: string; made: boolean }> {

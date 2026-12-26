@@ -79,9 +79,9 @@ function useOpenElsewhere(s: NiulangState): string[] {
 
 /** Open the Add a cell form (in the Workspace), with a name already in it (Find a cell's Create "…"…). */
 export const ADD_CELL_EVENT = "niulang-add-cell";
-let asked: { name: string } | undefined;
-export function askAddCell(name = ""): void {
-  asked = { name };
+let asked: { name: string; way: Way } | undefined;
+export function askAddCell(name = "", way: Way = "new"): void {
+  asked = { name, way };
   showPanel("items");
   window.dispatchEvent(new Event(ADD_CELL_EVENT));
 }
@@ -147,8 +147,9 @@ export function AddCell() {
     const take = () => {
       if (!asked) return;
       setName(asked.name);
+      setWay(asked.way);
       asked = undefined;
-      setWay("new"); setKind("part"); setError(undefined); setFile(undefined); setUnit(undefined);
+      setKind("part"); setError(undefined); setFile(undefined); setUnit(undefined);
       // Where people sign in (Q-a2), not into another person's project unasked.
       if (amongOthers(s.client.hello.access)) {
         setProject("");

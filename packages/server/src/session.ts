@@ -122,7 +122,7 @@ import { FollowedChats, focusLine, placeKey, type Where, whereOf } from "./chat-
 import { appendExchange, type CellFilter, chatMatches, findChat, isChatId, LEGACY_CHAT_ID, listChats, newChatId, readAll, readChat, renameChat, summaryOf, trashChat } from "./chat-folder.ts";
 import { boardsHome, cellBoardOf, cellViewBoardOf, tracked } from "./cell-whiteboards.ts";
 import { type DesignRoots, type DesignSource, listDesigns, readDesignFile } from "./designs.ts";
-import { addExample, exampleNews, exampleOf, listExamples, shippedHash } from "./examples.ts";
+import { addExample, exampleCells, exampleNews, exampleOf, listExamples, shippedHash } from "./examples.ts";
 import { projectCopyHandlers } from "./project-copy/host.ts";
 import { type LibraryHit, SymbolLibraries } from "./library.ts";
 import { FootprintLibraries } from "./footprints.ts";
@@ -139,7 +139,7 @@ import { backupHandlers } from "./backups/download.ts";
 import { accessHandlers, accessMe } from "./access/handlers.ts";
 import { checkEditorParams, EVENT_ACCESS, type GuardContext, GUARDS, LONG_WORK, METHOD_ACCESS, sharedKbPath } from "./access/methods.ts";
 import { samePerson } from "./access/store.ts";
-import { type Asker, examplesBy, isMine, projectBy } from "./whose.ts";
+import { type Asker, examplesBy, isMine, madeBy, projectBy } from "./whose.ts";
 import { topCell } from "@zhinu/board";
 import { LastMoves, MAX_TEXT, movedInstances, movedSymbols, personBehind, PersonColours, POINTER_MS, pointerAt, Selections, smallEnough } from "./people.ts";
 import { memorySocket, type ServerSocket } from "./memory.ts";
@@ -903,19 +903,48 @@ export class Session {
   private designIdOf(c: Client): string | undefined {
     if (c.designId) return c.designId;
     const l = this.leaderOf(c);
-    return l?.designId ?? (this.signedInWindow(c) ? undefined : this.lastOpened());
+    if (l?.designId) return l.designId;
+    const person = this.personAmongOthers(c);
+    if (!person) return this.lastOpened();
+    // Their agent with no window of theirs about: the cell they had last, while it is open (hello opens it again).
+    const own = !l && c.actor?.kind === "agent" ? this.lastOf.get(person) : undefined;
+    return own && this.opened.has(own) ? own : undefined;
   }
 
-  /** The window of a person signed in with a device of theirs, which this connection is or follows (Q-a2). */
-  private signedInWindow(c: Client, depth = 0): Client | undefined {
-    if (c.actor?.kind !== "agent") return amongOthers(c.access) ? c : undefined;
+  /** The cell each person had last, where people sign in (Q-a2): their agent works there when they have no window open. */
+  private lastOf = new Map<string, string>();
+
+  /**
+   * The person this connection is or works for, where people sign in (Q-a2); undefined on one's own computer. An agent is
+   * as the window it follows; with none (Claude Code through the bridge), a Qixi server is always among others.
+   */
+  private personAmongOthers(c: Client, depth = 0): string | undefined {
+    if (c.actor?.kind !== "agent") return amongOthers(c.access) ? c.actor?.id : undefined;
     const l = c.follow && depth <= 4 ? this.clients.get(c.follow) : this.leaderOf(c);
-    return l && l !== c ? this.signedInWindow(l, depth + 1) : undefined;
+    if (l && l !== c) return this.personAmongOthers(l, depth + 1);
+    return this.gate?.server || amongOthers(c.access) ? c.actor.onBehalfOf : undefined;
+  }
+
+  /** An agent with no window of its person's about, where people sign in: that person's own last cell is opened again if it was put away, or none (deleted since, or never one). */
+  private async reopenOwn(client: Client & { actor: Actor }): Promise<void> {
+    const person = client.actor.kind === "agent" && !client.designId && !this.leaderOf(client) ? this.personAmongOthers(client) : undefined;
+    if (!person || this.designIdOf(client)) return;
+    const ids = new Set([this.lastOf.get(person), ...(this.prefs.get(person).recent?.zhinu ?? []).map((r) => r.id)]);
+    const there = new Set(this.allDesigns().map((d) => d.id)), id = [...ids].find((x) => x !== undefined && there.has(x));
+    if (!id) return;
+    try {
+      await this.handlers["cell.open"]({ id }, client);
+      this.lastOf.set(person, id);
+    } catch {
+      return; // it can't be read: on none, as with no cell
+    } finally {
+      client.designId = undefined; // following still: a window the person opens later leads it
+    }
   }
 
   /** Who asks, where people sign in: their own things come first there. Undefined on one's own computer. */
   private asker(c: Client & { actor: Actor }): Asker | undefined {
-    const w = this.signedInWindow(c), person = w?.actor?.kind === "human" ? w.actor.id : undefined;
+    const person = this.personAmongOthers(c);
     return person ? { person, people: this.gate?.store.list().people.map((p) => p.name) ?? [] } : undefined;
   }
 
@@ -2221,7 +2250,7 @@ export class Session {
     }
     // A design is an item in a project (D0364): a project of its own, or the one asked for (design.create `project`).
     if (inLibrary) newLibraryItemPath(this.workspace, inLibrary.library, folder);
-    else if (isKb(this.workspace)) newItemPath(this.workspace, folder, { ...(inProject ? { project: inProject } : {}), title: clean, by: client.actor.kind === "agent" ? client.actor.model : client.actor.id, ...(client.actor.kind === "agent" && client.actor.onBehalfOf ? { onBehalfOf: client.actor.onBehalfOf } : {}), now: host.now() });
+    else if (isKb(this.workspace)) newItemPath(this.workspace, folder, { ...(inProject ? { project: inProject } : {}), title: clean, ...madeBy(client.actor), now: host.now() });
     const made = ownDesignDir(this.workspace, folder);
     writeProjectDir(made, saveProject(project, history));
     // Said here, once it is whole: the folder watch sees a new project's folder before the cell in it, and then nothing (batch 45).
@@ -2254,7 +2283,11 @@ export class Session {
 
   private folderFor(d: DesignSource): string {
     const ws = this.workspace!;
-    return designDir(ws, d.id) ?? makeSourceFolder(ws, d.id, d.root.replace(/\.kicad_sch$/, "").split("/").pop()!, join(d.dir, d.root));
+    const there = designDir(ws, d.id);
+    if (there) return there;
+    // Whose project it is (Q-a2): whoever asks; for a save, whoever changed the cell last.
+    const asks = this.context.getStore(), actor = asks && "actor" in asks ? asks.actor : (this.opened.get(d.id)?.engine.log.findLast((t) => t.kind !== "import")?.actor as Actor | undefined);
+    return makeSourceFolder(ws, d.id, d.root.replace(/\.kicad_sch$/, "").split("/").pop()!, join(d.dir, d.root), actor && madeBy(actor));
   }
 
 
@@ -2723,9 +2756,10 @@ export class Session {
       // A person's new connection (a window) is on no design until it opens one; it is offered the one its
       // person used last, else the one opened last in the session.
       const isWindow = client.actor.kind === "human" && !client.follow && !client.designId;
+      await this.reopenOwn(client as Client & { actor: Actor });
       const leader = isWindow ? undefined : this.leaderOf(client);
       const designId = isWindow ? undefined : this.designIdOf(client);
-      const recent = (isWindow ? this.designIdOf(client) : undefined) ?? (this.signedInWindow(client) ? undefined : this.lastOpened());
+      const recent = (isWindow ? this.designIdOf(client) : undefined) ?? (this.personAmongOthers(client) ? undefined : this.lastOpened());
       return {
         connection: client.id, role, ...(designId ? { designId } : {}), ...(leader ? { follows: leader.id } : {}),
         ...(recent ? { recentDesignId: recent } : {}), ...(hum ? { defaultHuman: hum } : {}),
@@ -2880,7 +2914,11 @@ export class Session {
       return this.createDesign(name, client, undefined, undefined, project, open !== false, library ? { library } : undefined);
     },
     // Examples (Q0062): cells that come with Qixi, copied whole into the knowledge base.
-    "examples.list": ({ app }, client) => ({ examples: listExamples(this.workspace, app === "niulang" || (app === "zhinu" && this.features.isOn("niulang")), this.asker(client)) }),
+    "examples.list": ({ app }, client) => {
+      const examples = listExamples(this.workspace, app === "niulang" || (app === "zhinu" && this.features.isOn("niulang")), this.asker(client));
+      const from = app === "niulang" && this.workspace ? exampleCells(this.workspace) : undefined;
+      return { examples: from ? examples.map((x) => ({ ...x, ...(from.has(x.id) ? { cells: from.get(x.id)! } : {}) })) : examples };
+    },
     "examples.of": () => {
       const from = this.workspace && this.design ? designDir(this.workspace, this.design.id) : undefined, example = from && exampleOf(from);
       const shipped = example && shippedHash(example);
@@ -3473,6 +3511,8 @@ export class Session {
         if (!target.scoped) {
           target.active = Date.now();
           this.recent = id;
+          const person = this.personAmongOthers(target);
+          if (person) this.lastOf.set(person, id);
         }
         // A chat the window carries over to this design is remembered here now, not only when it's next read (D0447
         // review fix 5: the page may read its chat before the switch reaches the server).

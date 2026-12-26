@@ -982,7 +982,7 @@ function Shell({ api }: { api: React.RefObject<DockviewApi | null> }) {
   // The cell search's actions, in each window's pill and the Workspace's Find a cell… (d9, D0471): Add a cell… opens the
   // form (New, Import from another tool, Open a KiCad file: the old menu's, D0456), Create "<typed>"… is added as you
   // type; Export stays here, the one way to it besides its key.
-  const examples = useExamples();
+  const examples = useExamples(true);
   const offered = useMemo(() => [
     // Whoever may make cells (D0127 roles: not a technician); offline the form still opens KiCad files and imports in the page.
     ...(editor0 || src.mode === "offline" ? [{ id: "__add__", label: "Add a cell…", run: () => z.askNewDesign() }] : []),
@@ -1141,6 +1141,11 @@ function Shell({ api }: { api: React.RefObject<DockviewApi | null> }) {
       if (offPanel(p.id) || (p.id.startsWith("table") && params?.table && offPanel(params.table))) p.api.close();
     }
   }, [z.features]);
+  // With nothing open the Files tab has nothing to show: a browser that hasn't used it yet starts on the Workspace (as Niulang).
+  const start = src.mode === "live" && !src.designId && !src.status;
+  useEffect(() => {
+    if (start && !filesWindow.remembered()) filesWindow.set("workspace");
+  }, [start]);
   // Hotkeys can ask for a panel (e.g. Chat).
   useEffect(() => {
     const on = (e: Event) => {

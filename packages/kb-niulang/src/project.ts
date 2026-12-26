@@ -5,6 +5,7 @@
  */
 import { projectOfPath } from "@zhinu/kb";
 import { newItemPath } from "@zhinu/kb-host";
+import { whose } from "@zhinu/server/turns";
 import type { NiulangData } from "./kb.ts";
 
 /** The project folder an item is in, from its folder (relative to the knowledge base); none before projects. */
@@ -17,5 +18,6 @@ export function newItemDir(root: string, d: NiulangData, id: string, opts: { pro
     const of = new Set(opts.parts.map((p) => { const it = d.items.get(p); return it ? projectOfItemDir(it.dir) : undefined; }));
     if (of.size === 1) project = [...of][0];
   }
-  return newItemPath(root, id, { ...(project ? { project } : {}), ...(opts.title ? { title: opts.title } : {}), ...(opts.by ? { by: opts.by } : {}) });
+  const person = whose(); // an agent's call is its person's: the project is theirs (Q-a2)
+  return newItemPath(root, id, { ...(project ? { project } : {}), ...(opts.title ? { title: opts.title } : {}), ...(opts.by ? { by: opts.by } : {}), ...(person && person !== opts.by ? { onBehalfOf: person } : {}) });
 }

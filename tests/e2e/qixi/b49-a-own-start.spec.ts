@@ -85,7 +85,25 @@ test("a new person starts with their own things, and A finds the generic parts w
   // Ann: the start, though Mei has a cell open.
   const ann = await signIn(browser, await invite("Ann"));
   await expect(ann.getByText(/No cell is open\./)).toBeVisible();
+  await expect(ann.locator('[data-files-tab="workspace"]')).toHaveAttribute("aria-selected", "true");
   await shot(ann, "ann-first-page");
+  // Its two links are Add a cell's own ways.
+  const form = ann.getByRole("dialog", { name: "Add a cell" });
+  await ann.getByRole("button", { name: "start from an example" }).click();
+  await expect(form.getByRole("radio", { name: "Example", exact: true })).toBeChecked();
+  await expect(form.getByRole("radio", { name: "Knob dimmer" })).toBeVisible();
+  await ann.keyboard.press("Escape");
+  await ann.getByRole("button", { name: "add your own" }).click();
+  await expect(form.getByLabel("Cell name")).toBeVisible();
+  await ann.keyboard.press("Escape");
+  // Niulang's page with nothing open has them too.
+  const cad = await ann.context().newPage();
+  await cad.goto(`${BASE}/niulang/`);
+  await expect(cad.getByText(/Nothing open: pick a cell/)).toBeVisible({ timeout: 60_000 });
+  await shot(cad, "ann-first-page-niulang");
+  await cad.getByRole("button", { name: "start from an example" }).click();
+  await expect(cad.getByRole("radio", { name: "Pendulum" })).toBeVisible();
+  await cad.close();
   await find(ann, "blink");
   await expect(ann.locator('[data-value="my/blink"]')).toContainText("Mei's");
   await expect(ann.locator('[data-value="__example__blink"]')).toBeVisible();
@@ -99,7 +117,6 @@ test("a new person starts with their own things, and A finds the generic parts w
   await on(ann, "my/blink");
   await ann.locator('[data-files-tab="workspace"]').click();
   await ann.getByRole("button", { name: "Add a cell…" }).first().click();
-  const form = ann.getByRole("dialog", { name: "Add a cell" });
   await form.getByLabel("Cell name").fill("RC filter");
   await expect(form.getByLabel("Project").locator("option", { hasText: "(Mei's)" })).toHaveCount(1);
   await expect(form.getByLabel("Project")).toHaveValue("");

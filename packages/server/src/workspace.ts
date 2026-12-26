@@ -568,7 +568,7 @@ const sourceCache = new Map<string, Map<string, { sig: string; id: string | unde
 export const sourceCacheSize = (workspace: string) => sourceCache.get(resolve(workspace))?.size ?? 0;
 
 /** A new folder for a design copied from KiCad, named after it (unique), with source.json. */
-export function makeSourceFolder(workspace: string, id: string, name: string, from: string): string {
+export function makeSourceFolder(workspace: string, id: string, name: string, from: string, made: { by?: string; onBehalfOf?: string } = {}): string {
   const base = name.replace(/[/\\:*?"<>|]+/g, "_").trim() || "design";
   let folder = base;
   for (let i = 2; nameTaken(workspace, folder); i++) folder = `${base} (${i})`;
@@ -579,7 +579,7 @@ export function makeSourceFolder(workspace: string, id: string, name: string, fr
     return dir;
   }
   // Qixi Q0005, Q0008: the cell's README says what it was imported from (an id); this machine's path is local.
-  const cell = join(workspace, newItemPath(workspace, folder, { title: name }));
+  const cell = join(workspace, newItemPath(workspace, folder, { title: name, ...made }));
   const dir = join(cell, DESIGN_VIEW_DIR);
   mkdirSync(dir, { recursive: true });
   writeCellMeta(cell, { id: basename(cell), title: name, importedFrom: { id } });

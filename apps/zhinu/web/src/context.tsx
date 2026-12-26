@@ -43,7 +43,7 @@ export const GROUPS = [
 /** How the Add a cell form opens (batch 26 d9, D0471): Find a cell's Create "<typed>"… fills the name. */
 export interface NewCellAsk {
   name?: string;
-  way?: "new" | "import" | "kicad";
+  way?: "new" | "import" | "kicad" | "example";
   /**
    * Open the new cell in the window in front: asked from a window's own cell pill, which switches that window (D0488).
    * From the Workspace (its Find a cell…, its Add a cell… link) the cell only joins the Workspace (batch 30 e6, D0500).

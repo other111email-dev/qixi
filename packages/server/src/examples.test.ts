@@ -197,6 +197,10 @@ it("a copy without a number that a migration wrote again is as it was: not \"you
       writeFileSync(f, f.endsWith("l") ? `${text.trim().split("\n").reverse().map((l) => JSON.stringify(turned(JSON.parse(l)))).join("\n")}\n` : JSON.stringify(turned(JSON.parse(text))));
     }
     expect(await s.call("examples.newer", { cell: item! })).toEqual({});
+    // Niulang's list names the cells to ask that of; the others are never asked about.
+    const listed = (await s.call("examples.list", { app: "niulang" })).examples;
+    expect(listed.filter((x) => x.cells?.includes(item!))).toHaveLength(1);
+    expect((await s.call("examples.list", { app: "zhinu" })).examples.some((x) => x.cells)).toBe(false);
     // One number changed is a change.
     const motion = join(project, "swing-arm/views/assembly/motion.json");
     writeFileSync(motion, readFileSync(motion, "utf8").replace('"limit":200', '"limit":201'));

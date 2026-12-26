@@ -1,6 +1,7 @@
 /** The examples that come with Qixi (Q0062): what the cell search and Add a cell offer, and adding one. */
 import { useEffect, useMemo, useState } from "react";
 import type { SessionClient } from "@zhinu/core";
+import { afterDrawing } from "./after-drawing.ts";
 import { useZhinu } from "./context.tsx";
 import type { ExampleRow } from "./example-rows.ts";
 import { guideNext } from "./guide.tsx";
@@ -44,7 +45,8 @@ export async function workspaceWith(client: Pick<SessionClient, "call">, cell: s
 
 const toast = (text: string) => window.dispatchEvent(new CustomEvent("zhinu-toast", { detail: text }));
 
-export function useExamples(): { /** undefined: not read yet. */ list: ExampleRow[] | undefined; /** Adds it whole and opens it in the window in front; what went wrong, if anything. */ add(id: string): Promise<string | undefined> } {
+/** `later`: the page opens with this, so the list waits for the open cell's drawing. */
+export function useExamples(later = false): { /** undefined: not read yet. */ list: ExampleRow[] | undefined; /** Adds it whole and opens it in the window in front; what went wrong, if anything. */ add(id: string): Promise<string | undefined> } {
   const z = useZhinu();
   const client = z.src.client, offline = z.src.mode === "offline";
   const [list, setList] = useState<ExampleRow[]>();
@@ -52,8 +54,9 @@ export function useExamples(): { /** undefined: not read yet. */ list: ExampleRo
   useEffect(() => {
     if (!client) return setList(offline ? [] : undefined);
     let on = true;
-    void client.call("examples.list", { app: "zhinu" }).then((r) => on && setList(r.examples), () => on && setList([]));
-    return () => void (on = false);
+    const read = () => void client.call("examples.list", { app: "zhinu" }).then((r) => on && setList(r.examples), () => on && setList([]));
+    const off = later && z.src.designId ? afterDrawing(read) : read();
+    return () => (off?.(), void (on = false));
   }, [client, offline, z.src.designs.length]);
   return useMemo(() => ({
     list,

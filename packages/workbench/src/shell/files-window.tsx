@@ -61,6 +61,14 @@ export const filesWindow = {
     }
     for (const f of fns) f();
   },
+  /** This browser has a last-used tab for the app; without one an app may choose what it starts on. */
+  remembered(): boolean {
+    try {
+      return localStorage.getItem(keyOf()) !== null;
+    } catch {
+      return false;
+    }
+  },
   subscribe(f: () => void): () => void {
     fns.add(f);
     return () => void fns.delete(f);

@@ -7,7 +7,7 @@
 import { amongOthers, type BoxPinSpec, historyOf, type LibraryInfo, type LibSymbol, type Project, type SessionClient, type SymbolHistory, type SymbolProposal } from "@zhinu/core";
 import { type LibraryEntry, parseSymbolLibrary } from "@zhinu/kicad-io";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { type CellHit, findCells, noKicadText, withoutKicad } from "./chooser-cells.ts";
+import { type CellHit, findCells, noKicadText, withoutKicad, GENERIC_ONLY, sameCell } from "./chooser-cells.ts";
 import type { PlaceCell } from "./Editor.ts";
 import { deviceLibraries, saveDeviceLibrary } from "./local.ts";
 import { lazyPanel } from "@qixi/workbench";
@@ -160,8 +160,9 @@ export function PartChooser({ project, client, onPick, onBlock, onClose }: Props
   const offline = client.hello.connection === "local";
   /** The session's libraries; undefined: not read yet. */
   const [libs, setLibs] = useState<LibraryInfo[]>();
+  const [libsError, setLibsError] = useState<string>();
   useEffect(() => {
-    if (!offline) client.call("libraries.list", {}).then((r) => setLibs(r.libraries), () => setLibs([]));
+    if (!offline) client.call("libraries.list", {}).then((r) => (setLibs(r.libraries), setLibsError(undefined)), (e: Error) => setLibsError(e.message));
   }, [client]);
   const noKicad = !!libs?.length && withoutKicad(libs);
   const guest = amongOthers(client.hello.access);
@@ -211,22 +212,24 @@ export function PartChooser({ project, client, onPick, onBlock, onClose }: Props
     setStatus("Searching the libraries…");
     let live = true;
     const t = setTimeout(() => {
-      Promise.all([client.call("library.search", { query: q, limit: 60 }), noKicad && libs ? findCells(client, libs, q) : []])
+      Promise.all([client.call("library.search", { query: q, limit: 60 }), libsError !== undefined ? findCells(client, GENERIC_ONLY, q) : noKicad && libs ? findCells(client, libs, q) : { hits: [], failed: [] }])
         .then(([r, own]) => {
           if (!live) return;
           setRemote(r.hits);
-          setCells(own);
-          setStatus(noKicad ? noKicadText(guest, q, r.hits.length + own.length > 0) : r.hits.length ? "" : "No library matches.");
+          setCells(own.hits);
+          const failed = [...(libsError !== undefined ? [libsError] : []), ...own.failed], found = r.hits.length + own.hits.length > 0;
+          setStatus(failed.length ? `Not every library could be searched (${failed.join("; ")})` : noKicad ? noKicadText(guest, q, found) : found ? "" : libs || offline ? "No library matches." : "Searching the libraries…");
         })
         .catch((e: Error) => live && setStatus(e.message));
     }, 200);
     return () => (live = false, clearTimeout(t));
-  }, [query, client, libs]);
+  }, [query, client, libs, libsError]);
 
   const q = query.trim().toLowerCase();
-  // One of them already in the cell is placed as a library cell too, so it gets its value and binding again.
-  const cellOf = new Map(cells.filter((c) => cells.filter((x) => x.libId === c.libId).length === 1).map((c) => [c.libId, c.cell]));
-  const localHits = local.filter((h) => !q || h.libId.toLowerCase().includes(q) || h.description.toLowerCase().includes(q)).map((h) => ({ ...h, ...(cellOf.has(h.libId) ? { cell: cellOf.get(h.libId)! } : {}) }));
+  const localHits = local.filter((h) => !q || h.libId.toLowerCase().includes(q) || h.description.toLowerCase().includes(q)).map((h) => {
+    const same = sameCell(h.local!.symbol, cells);
+    return same ? { ...h, cell: same.cell } : h;
+  });
   const deviceHits: Hit[] = [...device.values()]
     .filter((e) => !localHits.some((l) => l.libId === e.symbol.libId))
     .map((e) => ({ libId: e.symbol.libId, description: e.symbol.fields["Description"] ?? "", local: { symbol: e.symbol, kicad: e.kicad } }))

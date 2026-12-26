@@ -10,6 +10,7 @@ import { type Actor, applyRow, cellTableText, checkCellTable, type ConfigUse, em
 import { cellOfDesignDir, cellPaths, CONFIG_VIEW, knowledgeFileOf, shortNodeId, TESTBENCHES_DIR, testbenchTests } from "@zhinu/kb";
 import { isInside, cellFrontMatter, cellIndex, findCellByRef, isLibraryPartId, moveCell, openKb, readCellTableText, readKnowledgeDir, writeCellTableText, writeNode } from "@zhinu/kb-host";
 import { loadDesignAt, resolveDesignDir } from "@zhinu/kb-zhinu";
+import { madeBy } from "./whose.ts";
 import { writeCellMeta } from "./workspace.ts";
 import { loadModels } from "./sim/models.ts";
 
@@ -182,8 +183,7 @@ export function cellTableHandlers(h: CellTableHost): Handlers {
       // A renamed cell keeps its id: one without a README id has its folder name as id, so write that down first, or
       // links, bindings and testbench_for naming it would break (batch 34 review, chain B #2).
       if (!dryRun && folder !== undefined && folder !== c.folder) writeCellMeta(join(kb, c.dir), { id: c.id });
-      const by = client.actor.kind === "agent" ? client.actor.model : client.actor.id;
-      const r = moveCell(kb, c.dir, project ?? "", { by, ...(dryRun ? { dryRun } : {}), ...(library ? { library } : {}), ...(folder !== undefined ? { folder } : {}), ...(part ? { testbench: true } : {}) });
+      const r = moveCell(kb, c.dir, project ?? "", { ...madeBy(client.actor), ...(dryRun ? { dryRun } : {}), ...(library ? { library } : {}), ...(folder !== undefined ? { folder } : {}), ...(part ? { testbench: true } : {}) });
       if (part) {
         const had = testbenchTests(cellFrontMatter(kb, dryRun ? c.dir : r.to));
         if (!dryRun) writeCellMeta(join(kb, r.to), { testbench_for: undefined, tests: [...new Set([part.id, ...had])] });

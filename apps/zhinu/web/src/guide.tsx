@@ -7,6 +7,7 @@ import { type CodeProgram, type Guide, GUIDE_ID, type GuidePlace, guideDone, GUI
 import { boardViewer } from "./board/api.ts";
 import { openCode } from "./code/open.ts";
 import { useLive } from "./code/use-live.ts";
+import { afterDrawing } from "./after-drawing.ts";
 import { useZhinu } from "./context.tsx";
 import { openInNiulang } from "./other-app.ts";
 import { toast } from "./table/TableView.tsx";
@@ -20,29 +21,32 @@ export const guideNext = (cell: string) => void (starting = cell);
 
 export interface CellGuide { guide: Guide; walkthrough: Walkthrough; shipped: string | undefined }
 
-/** The guide of the open cell, when it came from an example that has one. */
-export function useCellGuide(client: SessionClient | undefined, cell: string | undefined, project: Project | undefined): CellGuide | undefined {
-  const [of, setOf] = useState<{ cell: string; guide: Guide; shipped: string | undefined; at: GuidePlace }>();
+/** The open cell's example, when it came from one, and that example's guide, when it has one. */
+export function useCellGuide(client: SessionClient | undefined, cell: string | undefined, project: Project | undefined): { example: boolean; guide: CellGuide | undefined } {
+  const [of, setOf] = useState<{ cell: string; guide: Guide | undefined; shipped: string | undefined; at: GuidePlace }>();
   const { setPlaying } = useZhinu();
   const ready = !!project;
   useEffect(() => {
     if (!client || !cell || !ready) return;
     let on = true;
-    void client.call("examples.of", {}).then(async (r) => {
+    const ask = () => void client.call("examples.of", {}).then(async (r) => {
       const guide = GUIDES[r.example ?? ""];
       const me = client.hello.access;
       const at = { own: !me?.signIn && (me?.level ?? "owner") === "owner", noBuild: guide && (await client.call("code.list", {}).catch(() => undefined))?.noBuild };
       if (!on) return;
-      setOf(guide && { cell, guide, shipped: r.shipped, at });
+      setOf(r.example === undefined ? undefined : { cell, guide, shipped: r.shipped, at });
       if (starting !== cell) return;
       starting = undefined;
       if (guide) setPlaying({ id: GUIDE_ID, step: 0 });
     }, () => undefined);
-    return () => void (on = false);
+    // One just added plays its steps as it opens; for any other this can wait.
+    const off = starting === cell ? ask() : afterDrawing(ask);
+    return () => (off?.(), void (on = false));
   }, [client, cell, ready]);
   return useMemo(() => {
-    const walkthrough = of && of.cell === cell && project && guideWalkthrough(of.guide, project, of.at);
-    return walkthrough ? { guide: of.guide, walkthrough, shipped: of.shipped } : undefined;
+    const here = of?.cell === cell ? of : undefined, g = here?.guide;
+    const walkthrough = here && g && project && guideWalkthrough(g, project, here.at);
+    return { example: !!here, guide: walkthrough ? { guide: g, walkthrough, shipped: here.shipped } : undefined };
   }, [of, cell, project?.sheets]);
 }
 
