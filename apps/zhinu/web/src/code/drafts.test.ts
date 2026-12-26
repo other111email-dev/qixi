@@ -184,7 +184,7 @@ describe("whose run it is", () => {
 });
 
 it("a cell added to the Workspace leaves what was added meanwhile (review 15)", async () => {
-  const client = { call: async () => ({ workspace: { cells: ["my/a", "my/new-meanwhile"] } }) } as never;
+  const client = { call: async () => ({ workspace: { zhinu: ["my/a", "my/new-meanwhile"] } }) } as never;
   expect(await workspaceWith(client, "my/b")).toEqual(["my/a", "my/new-meanwhile", "my/b"]);
   expect(await workspaceWith(client, "my/a")).toBeUndefined();
 });

@@ -444,9 +444,9 @@ describe("chats per window, through the session (D0315, D0316)", () => {
     const c = await connect(ben, "zhinu");
     await c.call("cell.open", { id: "fixture/rc_filter" });
     await c.call("chat.reset", {});
-    script.push({ content: null, tool_calls: [{ id: "t1", type: "function", function: { name: "name_chat", arguments: JSON.stringify({ title: "Filter corner" }) } }] });
+    script.push({ content: null, tool_calls: [{ id: "t0", type: "function", function: { name: "find_tools", arguments: '{"names":["name_chat"]}' } }] }, { content: null, tool_calls: [{ id: "t1", type: "function", function: { name: "name_chat", arguments: JSON.stringify({ title: "Filter corner" }) } }] });
     const events = await ask(c, "Where's the corner?", "1.6 kHz.");
-    expect((events.find((e) => e.type === "tool_result") as { isError: boolean; text: string }).isError).toBe(false);
+    expect((events.findLast((e) => e.type === "tool_result") as { isError: boolean; text: string }).isError).toBe(false);
     // The first exchange isn't saved until it is answered, so the name is kept for it.
     expect((await list(c)).current).toMatchObject({ title: "Filter corner" });
     c.close();

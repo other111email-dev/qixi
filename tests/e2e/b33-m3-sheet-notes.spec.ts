@@ -22,7 +22,7 @@ test.afterEach(async () => {
   // One by one: a file already gone (the ink's, after Make it knowledge) doesn't keep the rest.
   for (const p of made) await c?.call("files.delete", { paths: [p], root: "kb", why: "b33-m3 spec cleanup", confirm: true }).catch(() => undefined);
   made.length = 0;
-  if (c && prefsBefore) await c.call("prefs.set", { prefs: { workspace: prefsBefore.workspace ?? { cells: [] }, recent: prefsBefore.recent ?? { zhinu: [] } } as Prefs }).catch(() => undefined);
+  if (c && prefsBefore) await c.call("prefs.set", { prefs: { workspace: prefsBefore.workspace ?? { zhinu: [] }, recent: prefsBefore.recent ?? { zhinu: [] } } as Prefs }).catch(() => undefined);
   c?.close();
   c = undefined;
   prefsBefore = undefined;

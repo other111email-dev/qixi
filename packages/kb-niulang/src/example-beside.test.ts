@@ -34,7 +34,7 @@ it("Knob arm: schematic, program, parts and assembly beside the old ones, and it
   const before = bytes("projects/knob-arm");
   expect((await call("examples.newer", { cell: "knob-arm" })).newer.text).toBe("Qixi has a newer Knob arm than this one.");
   const { designId, made } = await call("examples.add", { id: "knob-arm", another: true });
-  expect([designId, made]).toEqual(["knob-arm-2", true]);
+  expect([designId, made]).toEqual(["my/knob-arm-2", true]);
   expect(bytes("projects/knob-arm")).toEqual(before);
   expect(readdirSync(join(k.dir, "projects/knob-arm-2")).filter((x) => !x.includes(".")).sort()).toEqual(["knob-arm-2", "knob-arm-2-arm", "knob-arm-2-servo", "knob-arm-2-stand", "knob-arm-2-weight"]);
   expect([...duplicateCellIds(k.dir, cellIndex(k.dir))]).toEqual([]);
@@ -46,7 +46,7 @@ it("Knob arm: schematic, program, parts and assembly beside the old ones, and it
   await call("cell.open", { id: designId });
   const [servo] = (await call("arms.get")).servos;
   expect(servo).toMatchObject({ ref: "M1", missing: [], arm: { assembly: "knob-arm-2" } });
-  expect((await call("arms.of", { assembly: "knob-arm" })).cells.filter((c: { arms: unknown[] }) => c.arms.length).map((c: { cell: string }) => c.cell)).toEqual(["knob-arm"]);
+  expect((await call("arms.of", { assembly: "knob-arm" })).cells.filter((c: { arms: unknown[] }) => c.arms.length).map((c: { cell: string }) => c.cell)).toEqual(["my/knob-arm"]);
 });
 
 it("Box with two pins: its steps are of its own parts, and its bodies need no new build", { timeout: 60_000 }, async () => {

@@ -83,7 +83,7 @@ const newest = (dir: string, rels: string[]): number => Math.max(0, ...rels.map(
 export function workspaceDesigns(workspace: string | undefined): (OtherDesign & { names: string[] })[] {
   const list = scanWorkspace(workspace).map((w) => {
     const lay = layoutOf(boardDirOf(w.dir), ownBoard(w.dir));
-    const names = [...new Set([w.name, basename(itemDir(w.dir)), w.oldId.replace(/^my\//, ""), w.id])];
+    const names = [...new Set([w.name, basename(itemDir(w.dir)), w.id.replace(/^my\//, "")])];
     return { id: w.id, label: w.name, kind: lay?.kind ?? ("pcb" as LayoutTechnology), ...(lay ? { technology: lay.technology } : {}), names, dir: w.dir };
   });
   // A package: a board whose saved sheets name an IC design (its die). Plain text search of the sheet files, capped.

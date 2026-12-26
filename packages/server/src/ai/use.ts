@@ -42,9 +42,10 @@ function ends(span: AiSpan, from: number): number {
 }
 
 /**
- * Tokens as the model's unit. Anthropic reads its cache for a tenth of the price or less and writes it for a quarter
- * more (platform.claude.com, prompt caching, 2026-12-25); another service's cache counts in full unless the owner
- * entered its price.
+ * Tokens as the model's unit. Without a price for what comes from the cache, Anthropic's counts as a tenth of the
+ * price in, the most it costs (platform.claude.com, pricing, 2026-12-26: 0.1 of it, 0.05 for Opus and Sonnet 5.5 and
+ * 5.6, 0.025 for Fable 5.1 and 5.2), so a limit is never passed by it; the form says so (Q0091). Writing it costs a
+ * quarter more. Another service's cache counts in full.
  */
 export function amount(t: Tokens, price: AiPrice | undefined, where: AiWhere): number {
   if (!price) return t.in + t.cached + t.written + t.out;

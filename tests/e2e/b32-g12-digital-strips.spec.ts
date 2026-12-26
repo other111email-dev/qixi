@@ -37,7 +37,7 @@ test.afterEach(async () => {
   // Remove the cell this spec made (its folder, its runs), put Recent and the Workspace back (as g8's spec does).
   if (openBefore) await c?.call("cell.open", { id: openBefore }).catch(() => undefined);
   if (c && made) await c.call("files.delete", { paths: [made], root: "kb", why: "b32-g12 spec cleanup", confirm: true }).catch(() => undefined);
-  if (c && prefsBefore) await c.call("prefs.set", { prefs: { workspace: prefsBefore.workspace ?? { cells: [] }, recent: prefsBefore.recent ?? { zhinu: [] } } as Prefs }).catch(() => undefined);
+  if (c && prefsBefore) await c.call("prefs.set", { prefs: { workspace: prefsBefore.workspace ?? { zhinu: [] }, recent: prefsBefore.recent ?? { zhinu: [] } } as Prefs }).catch(() => undefined);
   c?.close();
   c = undefined;
   made = undefined;

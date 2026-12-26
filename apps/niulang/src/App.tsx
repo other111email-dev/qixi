@@ -102,7 +102,7 @@ export function App() {
   }, []);
   if (!conn || "error" in conn) {
     return (
-      <div className="app niulang">
+      <div className="app niulang" data-palette="shared">
         <ShellBar
           brand="牛郎 Niulang"
           files={{ on: false, toggle: () => undefined, title: "The knowledge base's files" }}
@@ -456,7 +456,7 @@ function Connected({ client, me, theme }: { client: NiulangClient; me: Actor; th
     <NiulangCtx.Provider value={state}>
      <KeymapCtx.Provider value={keymap}>
      <NiulangSettingsCtx.Provider value={settingsValue}>
-      <div className="app niulang">
+      <div className="app niulang" data-palette="shared">
         <Bar theme={theme} companion={companion} api={api} shown={shown} sessionMap={features.includes("session-map")} />
         {state.error && <div className="nl-error" role="alert"><span className="level-fail">✕</span> {state.error} <button type="button" className="mini" onClick={() => state.setError(undefined)}>×</button></div>}
         <EngineNote client={client} />

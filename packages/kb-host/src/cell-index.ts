@@ -27,10 +27,6 @@ export interface CellEntry {
   title: string;
   /** Folders it had before a move (README `formerPaths`, Qixi Q0045): an old path still finds it. */
   formerPaths?: string[];
-  /** The KiCad file it was copied from, by its address (README `importedFrom.id`, e.g. `demo/ecc83`). */
-  source?: string;
-  /** A library cell's own name (README `name`). */
-  name?: string;
 }
 
 const readText = (p: string) => {
@@ -49,7 +45,7 @@ const isDir = (p: string) => {
 };
 
 /** One cell's id and title, from its README (v6), else its old cell.json / item.json, else its folder name. */
-export function cellIdentity(kb: string, dir: string): { id: string; title: string; formerPaths?: string[]; source?: string; name?: string } {
+export function cellIdentity(kb: string, dir: string): { id: string; title: string; formerPaths?: string[] } {
   let r: ReturnType<typeof readCellReadme>;
   try {
     r = readCellReadme(readText(join(kb, dir, "README.md")) ?? "");
@@ -59,8 +55,7 @@ export function cellIdentity(kb: string, dir: string): { id: string; title: stri
   if (r) {
     // Only cell folders (formerPathsOf): a crafted `formerPaths: [projects]` would catch other cells' old paths (fixT).
     const former = formerPathsOf(r.meta as Record<string, unknown>).filter((f) => f !== dir);
-    const from = r.meta.importedFrom as { id?: unknown } | undefined;
-    return { id: r.meta.id, title: typeof r.meta.title === "string" ? r.meta.title : basename(dir), ...(former.length ? { formerPaths: former } : {}), ...(typeof from?.id === "string" ? { source: from.id } : {}), ...(typeof r.meta.name === "string" ? { name: r.meta.name } : {}) };
+    return { id: r.meta.id, title: typeof r.meta.title === "string" ? r.meta.title : basename(dir), ...(former.length ? { formerPaths: former } : {}) };
   }
   for (const n of [LEGACY_CELL_JSON, LEGACY_ITEM_JSON]) {
     try {

@@ -29,7 +29,7 @@ export const METHOD_ACCESS = {
   "backups.list": "owner", "backups.make": "owner", "backups.download": "owner",
 
   // Cells.
-  "cells.list": "viewer", "cell.items": "viewer", "cell.pages": "viewer", "cell.outline": "viewer", "cell.views": "viewer", "cell.find": "viewer", "kb.cells": "viewer", "cell.symbol": "viewer", "cell.table": "viewer", "cell.configUses": "viewer", "cell.open": "viewer", "projects.list": "viewer",
+  "cells.list": "viewer", "cell.items": "viewer", "cell.pages": "viewer", "cell.outline": "viewer", "cell.views": "viewer", "cell.symbol": "viewer", "cell.table": "viewer", "cell.configUses": "viewer", "cell.open": "viewer", "projects.list": "viewer",
   "examples.list": "viewer", "examples.of": "viewer", "examples.newer": "viewer", "real.get": "viewer", "examples.add": "editor",
   // A project's file (Q0063): taking one in is the owner's, since a simulation in it may run commands on this computer. So are chats, and a folder of the server's disk.
   "project.copy.make": "editor", "project.copy.read": "editor", "project.copy.start": "owner", "project.copy.add": "owner", "project.copy.look": "owner", "project.copy.take": "owner", "project.copy.drop": "editor",
@@ -155,7 +155,7 @@ export const CHAT_WRITES: ReadonlySet<string> = new Set<keyof Methods>(["chat.se
 
 /** Who hears each event. One that isn't listed (a host add-on's own) goes to the owner only. */
 export const EVENT_ACCESS = {
-  opened: "viewer", cellId: "viewer", txn: "viewer", presence: "viewer", selection: "viewer", people: "viewer", pointer: "viewer", movedAfterYou: "viewer", files: "viewer", kbChanged: "viewer", kbInk: "viewer", drc: "viewer", prefs: "viewer", view: "viewer", play: "viewer", steps: "viewer", tab: "viewer", local: "viewer", openFile: "viewer", explode: "viewer", plot: "viewer", board: "viewer", plotBig: "viewer",
+  opened: "viewer", txn: "viewer", presence: "viewer", selection: "viewer", people: "viewer", pointer: "viewer", movedAfterYou: "viewer", files: "viewer", kbChanged: "viewer", kbInk: "viewer", drc: "viewer", prefs: "viewer", view: "viewer", play: "viewer", steps: "viewer", tab: "viewer", local: "viewer", openFile: "viewer", explode: "viewer", plot: "viewer", board: "viewer", plotBig: "viewer",
   simModels: "viewer", libraries: "viewer", masks: "viewer", units: "viewer", diagnosis: "viewer", faults: "viewer", answers: "viewer", unit: "viewer", features: "viewer", datasheets: "viewer", partsPolicy: "viewer", models3d: "viewer", layout: "viewer", layoutMeasure: "viewer", parasitics: "viewer", deleted: "viewer",
   jobs: "editor",
   labPending: "owner", lab: "owner", labConsole: "owner", labSupply: "owner", labTerminal: "owner", chat: "viewer", ai: "viewer", sessionMap: "owner", sessionActivity: "owner", featuresPending: "owner", deleteProposals: "owner", code: "viewer", live: "viewer", wiring: "viewer", sources: "viewer", sharedLibrary: "owner",

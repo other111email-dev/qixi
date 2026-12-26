@@ -741,6 +741,8 @@ export function ChatPanel() {
         welcome={welcome(owner && !picked && !ready, media.voice, noAiWords(mine))}
         hideWelcome={settings}
         {...(settingsCtx ? { agentChanges: { mode: settingsCtx.prefs.agentEdits ?? "direct", set: (mode: "propose" | "direct") => settingsCtx.setPrefs({ agentEdits: mode }) } } : {})}
+        claudeCodeUsual={settingsCtx?.prefs.claudeCodeMode}
+        whoseAi={mine?.choice}
         // ☰ and "Chat" (or the chat's own name) are in the window's bar (Zhinü D0446), with no cell after it (batch 25 L9,
         // Niulang 0218; Ben: "niulang chat also no longer show what cell it tied to"). The agent still gets the open cell (focus).
         // Where the person is, with each message (Zhinü D0447): Ben's Niulang chat first answered about Zhinü's library.

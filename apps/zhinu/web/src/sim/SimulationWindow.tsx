@@ -39,8 +39,8 @@ export function SimulationWindow({ panelId }: { panelId: string }) {
   const configs = rows.table ? { names: rows.table.rows.map((r) => r.row), default: defaultRow(rows.table) } : undefined;
   const onPick = (it: SearchItem) => {
     if (it.group === "all") {
-      const now = z.prefs.workspace?.cells ?? [];
-      if (!now.includes(it.cell)) z.setPrefs({ workspace: { cells: [...now, it.cell] } });
+      const now = z.prefs.workspace?.zhinu ?? [];
+      if (!now.includes(it.cell)) z.setPrefs({ workspace: { zhinu: [...now, it.cell] } });
     }
     win?.setCell(it.cell);
   };

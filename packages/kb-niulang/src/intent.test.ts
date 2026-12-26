@@ -32,7 +32,7 @@ const plate = () => { const { id: _i, kind: _k, schemaVersion: _v, ...s } = rect
 const hole = (x: number, y: number) => ({ plane: top(2), elements: [{ id: "c", type: "circle" as const, center: [x, y] as [number, number], radius: 1.5 }] });
 const call = (id: string, name: string, args: object) => ({ id, type: "function", function: { name, arguments: JSON.stringify(args) } });
 
-const requests: { messages: { role: string; content: unknown }[]; tools: { function: { name: string } }[] }[] = [];
+const requests: { messages: { role: string; content: unknown }[]; tools: { function: { name: string; description: string } }[] }[] = [];
 let script: object[] = [];
 
 function ask(c: Client, text: string): Promise<ChatEvent[]> {
@@ -103,6 +103,7 @@ describe("design intent in the knowledge base, reasons as history (Niulang D0098
 
     // 1. Ben says why: the model notes it without asking, quoting him.
     script = [
+      { content: null, tool_calls: [call("n0", "find_tools", { names: ["niulang_note", "niulang_why", "niulang_feature_edit", "niulang_feature_add"] })] },
       { content: null, tool_calls: [call("n1", "niulang_note", { about: holes, kind: "intent", text: "lightening holes, to save material", words: "holes here here here to save material" })] },
       { content: "Noted in the knowledge base: lightening holes, to save material." },
     ];
@@ -110,8 +111,8 @@ describe("design intent in the knowledge base, reasons as history (Niulang D0098
     expect(ev.find((e) => e.type === "error")).toBeUndefined();
     expect(String(requests[0]!.messages[0]!.content)).toContain(NIULANG_PROMPT);
     expect(NIULANG_PROMPT).toContain(NIULANG_INTENT_RULE);
-    expect(requests[0]!.tools.map((t) => t.function.name)).toEqual(expect.arrayContaining(["niulang_note", "niulang_why"]));
-    expect(results(ev)[0]).toMatchObject({ isError: false, text: expect.stringContaining("Noted in the knowledge base (intent, unverified): Pocket 1, Pocket 2, Pocket 3: lightening holes, to save material") });
+    expect(requests[0]!.tools.find((t) => t.function.name === "find_tools")!.function.description).toMatch(/niulang_note.*niulang_why/);
+    expect(results(ev)[1]).toMatchObject({ isError: false, text: expect.stringContaining("Noted in the knowledge base (intent, unverified): Pocket 1, Pocket 2, Pocket 3: lightening holes, to save material") });
 
     // 2. "Line them up on a midline": the model moves them (its edits carry the reason) and notes the intent too.
     script = [

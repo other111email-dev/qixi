@@ -192,9 +192,9 @@ function Take({ client, file, onClose }: { client: SessionClient; file: File; on
     setBusy("Taking it in…");
     try {
       const r = await client.call("project.copy.take", { id: plan.id, stamp: plan.stamp, choices });
-      const cells = r.written.flatMap((w) => (w.design ? [w.design] : [])), mine = z.prefs.workspace?.cells ?? [];
+      const cells = r.written.flatMap((w) => (w.design ? [w.design] : [])), mine = z.prefs.workspace?.zhinu ?? [];
       const more = cells.filter((c) => !mine.includes(c));
-      if (more.length) z.setPrefs({ workspace: { cells: [...mine, ...more] } });
+      if (more.length) z.setPrefs({ workspace: { zhinu: [...mine, ...more] } });
       await z.src.refreshDesigns();
       setDone(r);
     } catch (e) {

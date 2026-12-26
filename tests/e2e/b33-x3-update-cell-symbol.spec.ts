@@ -21,7 +21,7 @@ test.afterEach(async () => {
   // The cell open before is opened again first (review H nit, as x1's spec does): the open cell never names a deleted one.
   if (openBefore) await c?.call("cell.open", { id: openBefore }).catch(() => undefined);
   if (c && prefsBefore) {
-    await c.call("prefs.set", { prefs: { workspace: prefsBefore.workspace ?? { cells: [] }, recent: prefsBefore.recent ?? { zhinu: [] } } as Prefs }).catch(() => undefined);
+    await c.call("prefs.set", { prefs: { workspace: prefsBefore.workspace ?? { zhinu: [] }, recent: prefsBefore.recent ?? { zhinu: [] } } as Prefs }).catch(() => undefined);
     for (const path of made) await c.call("files.delete", { paths: [path], root: "kb", why: "b33 x3 spec cleanup", confirm: true, name: path.split("/").pop()! }).catch(() => undefined);
   }
   made.length = 0;
@@ -51,7 +51,7 @@ test("a cell's own symbol changed: the symbol window offers Update U2, which giv
   // The symbol changes: EN added.
   expect((await c.call("cell.saveSymbol", { id: cell, symbol: cellSymbolFromPins([{ name: "IN", type: "input" }, { name: "EN", type: "input" }, { name: "OUT", type: "output" }] as never, "x3_filter") })).saved).toBe(true);
 
-  await c.call("prefs.set", { prefs: { workspace: { cells: [user, cell] } } as Prefs });
+  await c.call("prefs.set", { prefs: { workspace: { zhinu: [user, cell] } } as Prefs });
   await page.goto(`/?design=${encodeURIComponent(user)}`);
   await expect(page.locator(".conn-live")).toBeVisible({ timeout: 30_000 });
   await expect(page.locator(`.app[data-design="${user}"]`)).toBeVisible({ timeout: 15_000 });

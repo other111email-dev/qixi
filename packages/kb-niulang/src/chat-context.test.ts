@@ -22,7 +22,9 @@ process.env.ZHINU_AGENT_EDITS = "propose"; // written for Manual mode (D0041); A
 const ben: Actor = { kind: "human", id: "Ben" };
 type Client = SessionClient<Methods & NiulangSessionMethods>;
 
-const requests: { messages: { role: string; content: unknown }[]; tools: { function: { name: string } }[] }[] = [];
+/** What a request tells the model: the instructions, and Qixi's note with the last message (Q0091). */
+const told = (r: { messages: { content: unknown }[] }) => `${r.messages[0]!.content}\n${r.messages.at(-1)!.content}`;
+const requests: { messages: { role: string; content: unknown }[]; tools: { function: { name: string; description: string } }[] }[] = [];
 let script: object[] = [];
 
 function ask(c: Client, text: string): Promise<ChatEvent[]> {
@@ -86,21 +88,22 @@ describe.skipIf(!existsSync(ECC83_PCB))("Niulang's chat and the open item", () =
 
     await c.call("chat.configure", { config: { provider: "openai-compatible", baseUrl: modelUrl, model: "fake-7b" } });
     script = [
+      { content: null, tool_calls: [{ id: "h0", type: "function", function: { name: "find_tools", arguments: '{"names":["niulang_show"]}' } }] },
       { content: null, tool_calls: [{ id: "h1", type: "function", function: { name: "niulang_show", arguments: '{"cell":"ecc83-pp"}' } }] },
       { content: "33 holes: 4 mounting holes (3.2 mm) and 29 plated pad holes; no vias." },
     ];
     const events = await ask(c, "how many holes on the pcb?");
     expect(events.find((e) => e.type === "error")).toBeUndefined();
 
-    // The model was given Niulang's section and the open item, in the system prompt.
-    const system = String(requests[0]!.messages[0]!.content);
+    // The model was given Niulang's section, and the open item with the question.
+    const system = told(requests[0]!);
     expect(requests[0]!.messages[0]!.role).toBe("system");
     expect(system).toContain(NIULANG_PROMPT);
     expect(system).toContain(set.context!);
-    expect(requests[0]!.tools.map((t) => t.function.name)).toContain("niulang_show");
+    expect(requests[0]!.tools.find((t) => t.function.name === "find_tools")!.function.description).toContain("niulang_show");
 
     // niulang_show's first line is the answer, read from the board through Zhinü's importer.
-    const result = events.find((e): e is Extract<ChatEvent, { type: "tool_result" }> => e.type === "tool_result");
+    const result = events.findLast((e): e is Extract<ChatEvent, { type: "tool_result" }> => e.type === "tool_result");
     expect(result?.isError).toBe(false);
     expect(result?.text.split("\n")[0]).toContain("33 drilled holes: 4 mounting holes (4 × 3.2 mm plated); 29 plated pad holes (10 × 0.8 mm, 2 × 1 mm, 9 × 1.02 mm, 8 × 1.5 mm); no vias.");
 
@@ -108,7 +111,7 @@ describe.skipIf(!existsSync(ECC83_PCB))("Niulang's chat and the open item", () =
     expect(await c.call("niulang.view.set", {})).toEqual({});
     script = [{ content: "Nothing is open." }];
     await ask(c, "and now?");
-    expect(String(requests.at(-1)!.messages[0]!.content)).not.toContain("Open in Niulang");
+    expect(told(requests.at(-1)!)).not.toContain("Open in Niulang");
     c.close();
   });
 
@@ -126,19 +129,20 @@ describe.skipIf(!existsSync(ECC83_PCB))("Niulang's chat and the open item", () =
     script = [
       // A model that still tries Zhinü first: the empty list says why instead of just being empty.
       { content: null, tool_calls: [{ id: "d1", type: "function", function: { name: "list_cells", arguments: "{}" } }] },
+      { content: null, tool_calls: [{ id: "h1", type: "function", function: { name: "find_tools", arguments: '{"names":["niulang_show"]}' } }] },
       { content: null, tool_calls: [{ id: "h2", type: "function", function: { name: "niulang_show", arguments: '{"cell":"ecc83-pp"}' } }] },
       { content: "The ECC83 push-pull preamp board (ecc83-pp) has 33 drilled holes: 4 mounting holes (3.2 mm) and 29 plated pad holes; no vias. Or did you mean another board?" },
     ];
     const events = await ask(c, "how many holes on pcb?");
     expect(events.find((e) => e.type === "error")).toBeUndefined();
-    const system = String(requests[from]!.messages[0]!.content);
+    const system = told(requests[from]!);
     expect(system).toContain(set.context!);
     expect(system).toContain("name the board and ask whether they meant another; never read .kicad_pcb files yourself.");
 
     const results = events.filter((e): e is Extract<ChatEvent, { type: "tool_result" }> => e.type === "tool_result");
     expect(results[0]?.text).toContain("No Zhinü cells in this knowledge base (it may hold Niulang cells only");
-    expect(results[1]?.isError).toBe(false);
-    expect(results[1]?.text.split("\n")[0]).toContain("33 drilled holes");
+    expect(results[2]?.isError).toBe(false);
+    expect(results[2]?.text.split("\n")[0]).toContain("33 drilled holes");
     const answer = events.filter((e): e is Extract<ChatEvent, { type: "text" }> => e.type === "text").map((e) => e.text).join("");
     expect(answer).toMatch(/ECC83 push-pull preamp board.*or did you mean another board\?/i);
     await c.call("niulang.view.set", {});

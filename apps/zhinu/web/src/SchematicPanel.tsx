@@ -8,7 +8,7 @@ import { isAutoNetName, shownNotes, unfittedRefs } from "@zhinu/core";
 import { GuideLine, useCellGuide } from "./guide.tsx";
 import { GUIDE_ID, REAL_ID } from "@zhinu/core";
 import { RealLine, useReal } from "./make-real.tsx";
-import { EdgeMarker, ElsewhereLine, narrowWindow, registerCommands, usePlaybackFrame, WalkthroughCard } from "@qixi/workbench";
+import { EdgeMarker, ElsewhereLine, narrowWindow, paletteAt, registerCommands, usePlaybackFrame, WalkthroughCard } from "@qixi/workbench";
 import { bundleMarks, designHash, expandBundles, hasBundles, isRunStale, type LibSymbol, resolveTarget, runsOf, stubFixAll } from "@zhinu/core";
 import { openTab } from "./workbench/tabs.ts";
 import { openKnowledgePage, wikiPageOf } from "./knowledge-link.ts";
@@ -1436,8 +1436,8 @@ export function SchematicPanel({ panelId, initialPath, pathAsked, onTitle, viewO
     </WindowBar>
   );
   const addToWorkspace = (id: string) => {
-    const now = z.prefs.workspace?.cells ?? [];
-    if (!now.includes(id)) z.setPrefs({ workspace: { cells: [...now, id] } });
+    const now = z.prefs.workspace?.zhinu ?? [];
+    if (!now.includes(id)) z.setPrefs({ workspace: { zhinu: [...now, id] } });
   };
 
   if (win?.cell === "") return <div className="schematic">{bar}<div className="panel-empty win-empty">Type in the cell search to open a cell or one of its pages here: its name, initials and a number (pb1), or “page 2”.</div></div>;
@@ -1474,7 +1474,7 @@ export function SchematicPanel({ panelId, initialPath, pathAsked, onTitle, viewO
           const b = sv.blocks.find((x) => x.uuid === blockMenu.uuid);
           if (!b) return null;
           return createPortal(
-            <div className="ctx-menu" role="menu" aria-label={`Block ${b.ref}`} style={{ left: blockMenu.x, top: blockMenu.y }}>
+            <div className="ctx-menu" data-palette={paletteAt(root.current)} role="menu" aria-label={`Block ${b.ref}`} style={{ left: blockMenu.x, top: blockMenu.y }}>
               <div className="menu-label">{b.ref} · {b.item}</div>
               <button role="menuitem" title={`Open ${b.ref}'s cell (Back returns here)`} onClick={() => (setBlockMenu(undefined), void openCell(z, b.uuid, sv.sn, netsToLight()))}>Open cell</button>
               {bundleParts && bundleParts.uuids.includes(b.uuid) && (viewOnly || !contactsLocal) && (() => {
@@ -1493,6 +1493,7 @@ export function SchematicPanel({ panelId, initialPath, pathAsked, onTitle, viewO
         {symMenu && root.current && createPortal(
           <form
             className="ctx-menu"
+            data-palette={paletteAt(root.current)}
             role="menu"
             aria-label={`Part ${symMenu.ref}`}
             style={{ left: symMenu.x, top: symMenu.y }}
@@ -1756,6 +1757,7 @@ export function SchematicPanel({ panelId, initialPath, pathAsked, onTitle, viewO
         {explodeForm && root.current && createPortal(
           <form
             className="ctx-menu explode-form"
+            data-palette={paletteAt(root.current)}
             role="dialog"
             aria-label={`Sub-sheet ${explodeForm.name}`}
             style={{ left: Math.max(4, Math.min(explodeForm.x, (root.current.ownerDocument.defaultView?.innerWidth ?? 1200) - 270)), top: Math.max(4, Math.min(explodeForm.y, (root.current.ownerDocument.defaultView?.innerHeight ?? 800) - 150)) }}

@@ -209,3 +209,101 @@ describe("ink in 3D: off the part, and ambiguous", () => {
     expect(ms, `${ms} ms of CPU`).toBeLessThan(1500);
   });
 });
+
+// Qixi Q0088 (batch 50 item 6). Ben, 2026-12-26: "Sometimes i might draw circle that doesn't start touching part. So
+// instead, have any stroke that starts on 3d window be 3d." Each circle is looked at in the model: it must still be one
+// flat loop round what it was drawn round, and be where it was drawn through its own camera.
+describe("ink in 3D: a circle that starts beside the part (Q0088)", () => {
+  const box = boxBody("box", [-30, -20, 0], [30, 20, 10]);
+  /** Drawn from the left of its middle, as a person draws, a little unsteady. */
+  const drawn = (c: Px, r: number): Px[] => Array.from({ length: 41 }, (_, i) => {
+    const a = Math.PI + (i / 40) * 2 * Math.PI;
+    return { x: c.x + r * Math.cos(a) + 1.2 * Math.sin(i * 1.7), y: c.y + r * Math.sin(a) + Math.cos(i * 2.3) };
+  });
+  const whereDrawn = (points: readonly (readonly number[])[], pts: Px[], cam = CAM) => {
+    for (const [i, p] of points.entries()) {
+      const q = px(p as Vec3, cam);
+      expect(Math.hypot(q.x - pts[i]!.x, q.y - pts[i]!.y)).toBeLessThan(0.1);
+    }
+  };
+  /** Every point on the plane z = 10 (the top face's), and the loop holds the point it was drawn round. */
+  const onTopRound = (points: readonly (readonly number[])[], round: Vec3) => {
+    for (const p of points) expect(p[2]).toBeCloseTo(10, 2);
+    const angles = points.map((p) => Math.atan2(p[1]! - round[1], p[0]! - round[0]));
+    let turn = 0;
+    for (let i = 1; i < angles.length; i++) turn += Math.atan2(Math.sin(angles[i]! - angles[i - 1]!), Math.cos(angles[i]! - angles[i - 1]!));
+    expect(Math.abs(turn)).toBeGreaterThan(5.5);
+  };
+
+  it("round part of an edge, half off the part: lies whole on the face's plane, past its edge", () => {
+    const pts = drawn(px([15, 20, 10]), 40);
+    const w = embedStroke("e1", pts, CAM, SIZE, [box]);
+    expect(w.kind).toBe("surface");
+    expect(w.words).toMatch(/^a loop on the plane of Top face, running past its edge/);
+    onTopRound(w.points, [15, 20, 10]);
+    whereDrawn(w.points, pts);
+    // It follows that face when the part changes.
+    expect(w.anchors).toHaveLength(1);
+  });
+  it("just over an edge: no bit of it bends up where it misses the part", () => {
+    const w = embedStroke("e2", drawn(px([13, 13, 10]), 40), CAM, SIZE, [box]);
+    expect(w.kind).toBe("surface");
+    onTopRound(w.points, [13, 13, 10]);
+  });
+  it("over the front edge, as much on one face as on the other: not folded, hung at the edge", () => {
+    const pts = drawn(px([15, -20, 10]), 40);
+    const w = embedStroke("e3", pts, CAM, SIZE, [box]);
+    expect(w.kind).toBe("hung");
+    expect(w.words).toMatch(/^a loop round part of what is seen, hung at the depth/);
+    whereDrawn(w.points, pts);
+    // The plane goes through the part there, not in front of or behind it.
+    expect(dist(w.plane!.origin, CAM.position)).toBeLessThan(dist([15, 0, 10], CAM.position) + 2);
+    const mid = w.points.reduce<Vec3>((s, p) => [s[0] + p[0]! / w.points.length, s[1] + p[1]! / w.points.length, s[2] + p[2]! / w.points.length], [0, 0, 0]);
+    expect(dist(mid, [15, -20, 10])).toBeLessThan(6);
+  });
+  it("round a corner: a marker on it, or, wide, a loop round it", () => {
+    const small = embedStroke("k1", drawn(px([-30, 20, 10]), 45), CAM, SIZE, [box]);
+    expect(small).toMatchObject({ kind: "marker", marker: { at: [-30, 20, 10], what: "corner" } });
+    onTopRound(small.points, [-30, 20, 10]);
+    const wide = embedStroke("k2", drawn(px([30, -20, 10]), 95), CAM, SIZE, [box]);
+    expect(wide.kind).toBe("surface");
+    onTopRound(wide.points, [30, -20, 10]);
+  });
+  it("round a whole body, big or small on screen: goes round the body, and is no mark on one of its corners", () => {
+    const pts = drawn(px([0, 0, 5]), 275);
+    const w = embedStroke("b1", pts, CAM, SIZE, [box]);
+    expect(w.words).toMatch(/^a loop round a whole body, on the plane of Top face/);
+    onTopRound(w.points, [0, 0, 10]);
+    const far: DrawCamera = { ...CAM, position: [240, -420, 540] };
+    const small = embedStroke("b2", drawn(px([0, 0, 5], far), 60), far, SIZE, [box]);
+    expect(small.kind).toBe("surface");
+    expect(small.words).toContain("round a whole body");
+    // Seen from low down no face takes it without stretching: hung at the body's middle.
+    const low: DrawCamera = { position: [120, -120, 20], target: [0, 0, 5], up: [0, 0, 1], fov: 40 };
+    const lw = embedStroke("b3", drawn(px([0, 0, 5], low), 170), low, SIZE, [box]);
+    expect(lw).toMatchObject({ kind: "hung" });
+    expect(lw.words).toContain("hung at the middle of it (0, 0, 5)");
+  });
+  it("on a round side it hardly bends over, it stays on the part; in empty space it hangs; round a hole it is a ring", () => {
+    // A Ø60 rod along Z.
+    const n = 64, pos: number[] = [], idx: number[] = [];
+    for (let i = 0; i < n; i++) {
+      const a = (i / n) * 2 * Math.PI, b = ((i + 1) / n) * 2 * Math.PI, k = pos.length / 3;
+      for (const [t, z] of [[a, -40], [b, -40], [b, 40], [a, 40]] as const) pos.push(30 * Math.cos(t), 30 * Math.sin(t), z);
+      idx.push(k, k + 1, k + 2, k, k + 2, k + 3);
+    }
+    const rod: InkBody = { id: "rod", meshes: [{ attributes: { position: { array: pos } }, index: { array: idx }, brep_faces: [{ first: 0, last: 2 * n - 1 }] }] };
+    const side: DrawCamera = { position: [0, -150, 0], target: [0, 0, 0], up: [0, 0, 1], fov: 40 };
+    const r = embedStroke("r1", drawn({ x: 400, y: 300 }, 40), side, SIZE, [rod]);
+    expect(r.kind).toBe("surface");
+    for (const p of r.points) expect(Math.hypot(p[0]!, p[1]!)).toBeCloseTo(30, 0);
+    expect(embedStroke("s1", drawn({ x: 90, y: 80 }, 40), CAM, SIZE, [box]).kind).toBe("hung");
+    expect(embedStroke("h1", drawn(px([0, 0, 10]), 45), CAM, SIZE, [plate]).kind).toBe("ring");
+  });
+  it("a line across an edge is read as before (only closed loops changed)", () => {
+    const on = px([0, -20, 10]);
+    const w = embedStroke("l1", Array.from({ length: 20 }, (_, i) => ({ x: on.x - 400 + 22 * i, y: on.y })), CAM, SIZE, [box]);
+    expect(w.kind).toBe("hung");
+    expect(w.words).toContain("partly off the part");
+  });
+});

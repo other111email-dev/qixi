@@ -25,7 +25,7 @@ const made: string[] = [];
 test.afterEach(async () => {
   if (c && made.length) await c.call("files.delete", { paths: [...made], root: "kb", why: "b38-b6 spec cleanup", confirm: true }).catch((e: unknown) => console.warn(`b38-b6 cleanup: couldn't remove ${made.join(", ")}: ${(e as Error).message}`));
   made.length = 0;
-  if (c && prefsBefore) await c.call("prefs.set", { prefs: { workspace: prefsBefore.workspace ?? { cells: [] }, recent: prefsBefore.recent ?? { zhinu: [] }, wikiIndexes: prefsBefore.wikiIndexes ?? "list" } as Prefs }).catch(() => undefined);
+  if (c && prefsBefore) await c.call("prefs.set", { prefs: { workspace: prefsBefore.workspace ?? { zhinu: [] }, recent: prefsBefore.recent ?? { zhinu: [] }, wikiIndexes: prefsBefore.wikiIndexes ?? "list" } as Prefs }).catch(() => undefined);
   c?.close();
   bot?.close();
   c = bot = undefined;
@@ -55,7 +55,7 @@ test("📖 Knowledge in the Workspace opens the wiki: home, parts, R1's page mar
   await run("record_overview", { purpose: "A one-resistor test cell for the Knowledge wiki spec (TEST DATA).", how: "R1 is the only part." }, bot);
   const folder = (await c.call("knowledge.wiki", {})).dir;
   made.push(folder.split("/").slice(0, 2).join("/"));
-  await c.call("prefs.set", { prefs: { workspace: { cells: [designId] }, wikiIndexes: "list" } as Prefs });
+  await c.call("prefs.set", { prefs: { workspace: { zhinu: [designId] }, wikiIndexes: "list" } as Prefs });
 
   await page.goto(`/?design=${encodeURIComponent(designId)}`);
   await expect(page.locator(".conn-live")).toBeVisible({ timeout: 30_000 });

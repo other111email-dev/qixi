@@ -76,8 +76,38 @@ test("a Bash request is a card in the chat; the map says 1 waiting; Always for t
   for (const b of ["Allow", "Allow for this chat", "Deny"]) await expect(card.getByRole("button", { name: b, exact: true })).toBeVisible();
   // A command isn't in a folder: no "Always for this folder" for Bash (Q0015 review fix 1).
   await expect(card.getByRole("button", { name: "Always for this folder", exact: true })).toHaveCount(0);
-  // The chat's own Claude Code menu, beside Design changes: the two "auto"s say which they are.
-  await expect(chat.getByRole("button", { name: "Claude Code mode" })).toHaveText(/Claude Code: Auto/);
+  // Claude Code's mode is in the panel that opens from the model's name (Q0087), not in the line under the box, which
+  // names it only while this chat lets more through than new chats do.
+  const line = chat.locator(".chat-line");
+  await expect(line).not.toContainText("Claude Code:");
+  await chat.locator(".chat-model").click();
+  const mode = chat.getByRole("combobox", { name: "Claude Code mode" });
+  await expect(mode).toHaveValue("auto");
+  await mode.selectOption("acceptEdits");
+  await expect(line).toContainText("Claude Code: Accept edits");
+  // Only for Claude Code: another provider in the form has no such setting.
+  const provider = chat.getByRole("combobox", { name: "Provider" });
+  await provider.selectOption("anthropic");
+  await expect(mode).toHaveCount(0);
+  await provider.selectOption("claude-code");
+  await mode.selectOption("manual");
+  await expect(line).not.toContainText("Claude Code:");
+  await mode.selectOption("auto");
+  await expect(line).not.toContainText("Claude Code:");
+  // The line is right whatever changed the mode: the person's usual mode, and the session map (Q0087).
+  await c.call("prefs.set", { prefs: { claudeCodeMode: "manual" } });
+  await expect(line).toContainText("Claude Code: Auto");
+  if (addonsOn("session-map")) {
+    const window = (await c.call("session.map", {})).nodes.find((n) => n.id === "agent:chat")!.chats![0]!.window;
+    await c.call("chat.agent", { mode: "manual", window });
+    await expect(line).not.toContainText("Claude Code:");
+    await c.call("chat.agent", { mode: "auto", window });
+    await expect(line).toContainText("Claude Code: Auto");
+  }
+  await c.call("prefs.set", { prefs: { claudeCodeMode: "auto" } });
+  await expect(line).not.toContainText("Claude Code:");
+  if (shoot) await chat.screenshot({ path: join(SHOTS, "mode-in-model-panel.png") });
+  await chat.locator(".chat-model").click();
   await expect(chat.getByRole("button", { name: "Design changes" })).toHaveText(/Design changes:/);
   if (shoot) await chat.screenshot({ path: join(SHOTS, "card.png") });
 

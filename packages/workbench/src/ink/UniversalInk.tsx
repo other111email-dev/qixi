@@ -26,7 +26,7 @@
  * the app's `ChatHost.attachInk`. What only one app has (agent-ink toggles, whiteboards, talking while
  * drawing) comes in through props.
  */
-import { acrossIsWhole, acrossWords, type InkAcross, type InkAcrossAnchor, actionIn, comboOf, DRAW_ACTIONS, type DrawAction, inkCrossings, keymapOf, type InkDescription, type InkPlaces, inkSpaceKey, type InkSpace, isDesignSpace, placeName, showCombo, splitStroke, type Stroke, strokeOutline, type ChatAttachment } from "@zhinu/core";
+import { acrossIsWhole, acrossWords, type InkAcross, type InkAcrossAnchor, actionIn, comboOf, DRAW_ACTIONS, type DrawAction, inkCrossings, keymapOf, type InkDescription, type InkPlaces, inkSpaceKey, type InkSpace, isDesignSpace, placeName, showCombo, splitStroke, type Stroke, strokeOutline, type ChatAttachment, wholeStroke } from "@zhinu/core";
 import { type ReactNode, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { createPortal } from "react-dom";
 import { Refused } from "../keep-typed.tsx";
@@ -49,9 +49,8 @@ import { DrawTools } from "./DrawTools.tsx";
 type Pt = { x: number; y: number };
 type Rect = { left: number; top: number; right: number; bottom: number };
 /** A stroke in its place. */
+/** `flat`: on a 3D view, kept flat at its camera (Qixi Q0088). */
 type Item = { space: InkSpace; stroke: Stroke; flat?: boolean };
-/** As the store takes them; drawn with the global Draw over a 3D view: kept flat at its camera (Q0030). */
-const toNewInk = (items: Item[]): NewInk[] => newInk(items).map((n, i) => (items[i]!.flat ? { ...n, flat: true } : n));
 /** A stroke across places as this page keeps it (Qixi Q0030): who and when are the session's. */
 type Across = Omit<InkAcross, "by" | "at" | "origin">;
 type Step =
@@ -107,7 +106,7 @@ function popoutTarget(w: Window): DrawTarget {
 
 type ShapeTool = "line" | "arrow" | "rect" | "ellipse" | "step";
 /** The strip's short words for the draw keys, and which of them the strip shows while drawing (Zhinü D0384). */
-const DRAW_SHORT: Record<DrawAction, string> = { drawUndo: "Undo", drawRedo: "Redo", drawClear: "Clear", drawSelect: "Select", drawPen: "Pen", drawEraser: "Eraser", drawShapes: "Shapes", drawText: "Text", drawColor1: "Red", drawColor2: "Blue", drawColor3: "Green", drawColor4: "Black", drawDelete: "Delete", drawShowChat: "Show the chat", drawFaces: "On the faces" };
+const DRAW_SHORT: Record<DrawAction, string> = { drawUndo: "Undo", drawRedo: "Redo", drawClear: "Clear", drawSelect: "Select", drawPen: "Pen", drawEraser: "Eraser", drawShapes: "Shapes", drawText: "Text", drawColor1: "Red", drawColor2: "Blue", drawColor3: "Green", drawColor4: "Black", drawDelete: "Delete", drawShowChat: "Show the chat", drawFaces: "In 3D / flat" };
 // Redo (R) joined in batch 23 item 5 (D0442); Select (V) left the strip to keep it at 8, still on its button and in the index.
 const DRAW_STRIP: DrawAction[] = ["drawPen", "drawEraser", "drawShapes", "drawText", "drawUndo", "drawRedo", "drawClear", "drawShowChat"];
 
@@ -493,7 +492,24 @@ function InkLayerIn({ store, across, item, historyKey: designId, me, dark, keys:
 
   const fail = (e: Error) => toast(e.message);
   const change = (c: { erase: string[]; add: NewInk[] }) => (store ? applyInkChange(store, c) : undefined);
-  const removal = (keys: Set<string>) => inkRemoval(ink, keys);
+  const removal = (keys: Set<string>) => inkRemoval(ink, keys, store?.flat?.bind(store));
+  /** Is a stroke flat on its 3D view now (kept so, or on its way)? Undefined: this page doesn't have it. */
+  const isFlat = (space: InkSpace, id: string): boolean | undefined => {
+    if (space.type !== "view") return false;
+    const k = itemKey(space, id);
+    const kept = ink.find((o) => o.strokes.some((s) => s.id === id) && inkSpaceKey(o.space) === inkSpaceKey(space));
+    if (kept) return !!store?.flat?.(kept, id);
+    const sent = pending.find((i) => itemKey(i.space, i.stroke.id) === k);
+    return sent && !!sent.flat;
+  };
+  /** Before strokes go: the undo step remembers which were flat then ("Keep it flat" and "Put it in 3D" change it). */
+  const noteFlat = (items: Item[]) => {
+    for (const i of items) {
+      const flat = isFlat(i.space, i.stroke.id);
+      if (flat) i.flat = true;
+      else if (flat === false) delete i.flat;
+    }
+  };
   /** `no`: instead of a passing message when it is refused. */
   const add = (list: Item[], no: (e: Error) => void = fail) => {
     if (!list.length) return;
@@ -501,7 +517,7 @@ function InkLayerIn({ store, across, item, historyKey: designId, me, dark, keys:
     setPending((p) => [...p, ...items]);
     const keys = new Set(items.map((i) => itemKey(i.space, i.stroke.id)));
     setHidden((h) => ([...h].some((k) => keys.has(k)) ? new Set([...h].filter((k) => !keys.has(k))) : h));
-    const sent = change({ erase: [], add: toNewInk(items) });
+    const sent = change({ erase: [], add: newInk(items) });
     // Each stroke becomes one mark; remember which, until this page has the change back (see erase).
     items.forEach((it, i) => {
       const k = itemKey(it.space, it.stroke.id);
@@ -526,6 +542,7 @@ function InkLayerIn({ store, across, item, historyKey: designId, me, dark, keys:
     return unsaved;
   };
   const erase = (items: Item[]) => {
+    noteFlat(items);
     const keys = new Set(items.map((i) => itemKey(i.space, i.stroke.id)));
     setPending((p) => p.filter((i) => !keys.has(itemKey(i.space, i.stroke.id))));
     // Strokes sent but not back in this page's state yet (an undo right after drawing, on a busy server):
@@ -542,6 +559,7 @@ function InkLayerIn({ store, across, item, historyKey: designId, me, dark, keys:
   };
   /** Swap strokes for changed copies (moved, recoloured) in one batch: one undo step. */
   const swap = (before: Item[], changed: Item[], no: (e: Error) => void = fail) => {
+    noteFlat(before);
     const after = changed.map((i) => ({ ...i }));
     const gone = new Set(before.map((i) => itemKey(i.space, i.stroke.id)));
     setHidden((h) => new Set([...h, ...gone]));
@@ -551,7 +569,7 @@ function InkLayerIn({ store, across, item, historyKey: designId, me, dark, keys:
     // the old one stayed on the server beside its changed copy (a full e2e run, draw-text-edit).
     eraseUnsaved(gone);
     const r = removal(gone);
-    const sent = change({ erase: r.erase, add: [...r.add, ...toNewInk(after)] });
+    const sent = change({ erase: r.erase, add: [...r.add, ...newInk(after)] });
     // The changed copies' marks too, for the next change made before they're back.
     after.forEach((it, i) => {
       const made = sent?.then((ids) => ids[r.add.length + i], () => undefined);
@@ -604,7 +622,7 @@ function InkLayerIn({ store, across, item, historyKey: designId, me, dark, keys:
   // ---------- Where a stroke goes ----------
 
   /** The places on screen now, for splitting a stroke (core splitStroke). */
-  const placesNow = (): InkPlaces & { fallback: string } => {
+  const placesNow = (): InkPlaces & { fallback: string; viewAt(p: Pt): string | undefined } => {
     const byEl = new Map<Element, DrawTarget>();
     for (const t of drawTargets.all()) if (visibleRect(t, D)) byEl.set(t.el()!, t);
     const keyed = new Map<string, { t: DrawTarget; space: InkSpace }>();
@@ -614,8 +632,21 @@ function InkLayerIn({ store, across, item, historyKey: designId, me, dark, keys:
       return k;
     };
     const fallback = keyOf(appTarget, appTarget.spaces()[0]!);
+    /** Under a point: what is there, topmost first, without this surface and its toolbar. */
+    const under = (p: Pt) => D.elementsFromPoint(p.x, p.y).find((e) => !root.current?.contains(e));
     return {
       fallback,
+      /** The 3D view of the window a point is on, also on that window's own title, key strip or lists (Qixi Q0088). */
+      viewAt(p) {
+        const e = under(p);
+        const frame = e?.closest(".dv-groupview");
+        for (const [el, t] of byEl) {
+          if (!e || !(el.contains(e) || (frame && el.closest(".dv-groupview") === frame))) continue;
+          const sp = t.spaces()[0];
+          if (sp?.type === "view") return keyOf(t, sp);
+        }
+        return undefined;
+      },
       at(p) {
         // The topmost thing under the point that isn't this surface or its toolbar, then up to the view it's in.
         for (const e of D.elementsFromPoint(p.x, p.y)) {
@@ -666,12 +697,13 @@ function InkLayerIn({ store, across, item, historyKey: designId, me, dark, keys:
   /** A stroke drawn on the surface (screen px): one piece per place it crosses, one command batch, one undo step. */
   const onStroke = (s: Stroke, time?: { start: number; end: number }, no?: (e: Error) => void) => {
     const pl = placesNow();
+    // Where a stroke starts decides (Qixi Q0088): on a 3D window it is that window's, whole, and in 3D, unless flat was asked for.
+    const on3d = drawMode.scope === "in3d" && s.points[0] ? pl.viewAt(s.points[0]) : undefined;
     // A dock window's own area around a view (its toolbar) is only passed over on the way from one view to another.
-    const pieces = splitStroke(s, pl, pl.fallback, { minor: (k) => k.startsWith("panel:") });
+    const pieces = on3d ? [wholeStroke(s, pl, on3d)] : splitStroke(s, pl, pl.fallback, { minor: (k) => k.startsWith("panel:") });
     // Over two or more windows (Q0030): kept once, whole, with every place it touches as an anchor.
     const onSketch = pieces.some((p) => { const t = drawTargets.get(p.key.split("\u0001")[0]!); return !!t?.shapes?.on && !!t.spaces()[0] && inkSpaceKey(t.spaces()[0]!) === inkSpaceKey(p.space); });
-    // The 3D window's own Ink (scope "faces") keeps its pieces as before: it is about the part, not the windows.
-    if (across?.available() && drawMode.scope === "global" && !onSketch && new Set(pieces.map((p) => p.key)).size > 1) {
+    if (across?.available() && !onSketch && new Set(pieces.map((p) => p.key)).size > 1) {
       const a = acrossOf(s, pieces);
       acrossPut([a]);
       record({ kind: "acrossAdd", list: [a] });
@@ -686,7 +718,7 @@ function InkLayerIn({ store, across, item, historyKey: designId, me, dark, keys:
       if (t.shapes?.on && t.spaces()[0] && inkSpaceKey(t.spaces()[0]!) === inkSpaceKey(p.space)) {
         t.shapes.onStroke(p.stroke);
         sketched = true;
-      } else inkItems.push({ space: p.space, stroke: p.stroke, ...(p.space.type === "view" && drawMode.scope !== "faces" ? { flat: true } : {}) });
+      } else inkItems.push({ space: p.space, stroke: p.stroke, ...(p.space.type === "view" && !on3d ? { flat: true } : {}) });
     }
     let step: Step | undefined;
     add(inkItems, no && ((e) => (unrecord(step), no(e))));
@@ -732,7 +764,7 @@ function InkLayerIn({ store, across, item, historyKey: designId, me, dark, keys:
       acrossPut([after]);
       return;
     }
-    const before: Item = { space: d.space, stroke: d.src }, after: Item = { space: d.space, stroke: { ...change(d.src), id: newId() }, ...(d.space.type === "view" && drawMode.scope !== "faces" ? { flat: true } : {}) };
+    const before: Item = { space: d.space, stroke: d.src }, after: Item = { space: d.space, stroke: { ...change(d.src), id: newId() }, ...(isFlat(d.space, d.src.id) ? { flat: true } : {}) };
     const step: Step = { kind: "replace", before: [before], after: [after] };
     record(step);
     swap([before], [after], no && ((e) => (unrecord(step), no(e))));
@@ -854,10 +886,10 @@ function InkLayerIn({ store, across, item, historyKey: designId, me, dark, keys:
   const shownTargets = drawTargets.all().filter((t) => visibleRect(t, D));
   /** The windows on screen in every OS window (main and pop-outs): what's open, for the chat (D0375; batch 37 s7). */
   const openTargets = drawTargets.all().filter((t) => visibleRect(t));
-  // A 3D window shown (Niulang's view registers places of type "view"): Shift+D and the Flat / On the faces chips (Q0035).
+  // A 3D window shown (Niulang's view registers places of type "view"): Shift+D and the In 3D / Flat chips (Q0035, Q0088).
   const has3d = shownTargets.some((t) => t.spaces().some((sp) => sp.type === "view"));
-  const switchFaces = (to?: DrawScope) => {
-    const r = drawMode.switchFaces(live.current.has3d, to);
+  const switchFlat = (to?: DrawScope) => {
+    const r = drawMode.switchFlat(live.current.has3d, to);
     if (typeof r !== "string") toast(r.why);
   };
   const sketchedTargets = shownTargets.filter((t) => t.shapes && ((t.shapes.strokes.length ?? 0) > 0 || t.shapes.hasShapes));
@@ -1110,7 +1142,7 @@ function InkLayerIn({ store, across, item, historyKey: designId, me, dark, keys:
     }
     if (a === "drawDelete") return selected ? deleteSelected() : undefined;
     if (a === "drawShowChat") return void showChat();
-    if (a === "drawFaces") return switchFaces();
+    if (a === "drawFaces") return switchFlat();
     const n = Number(a.slice("drawColor".length)) - 1;
     const c = INK_COLORS[n];
     if (c) setColor(c);
@@ -1127,7 +1159,7 @@ function InkLayerIn({ store, across, item, historyKey: designId, me, dark, keys:
     words: ["draw", "ink", "sketch"],
     ...(dk[a]?.[0] ? { key: dk[a][0] } : {}),
     strip: DRAW_STRIP.includes(a) ? ["drawing"] : [],
-    // On the faces needs a 3D window (Q0035); find a command shows why when there's none.
+    // In 3D / flat needs a 3D window (Q0035); find a command shows why when there's none.
     ...(a === "drawFaces" ? { disabled: () => (live.current.has3d ? false : "Open a 3D window first (Niulang)") } : {}),
     run: () => { if (!drawMode.on) drawMode.set(true); live.current.drawAct(a); },
   })))), [dk, nested]);
@@ -1269,12 +1301,12 @@ function InkLayerIn({ store, across, item, historyKey: designId, me, dark, keys:
             {/* Clear asks nothing, also with others' ink on the page: U (or Undo) brings all of it back (Zhinü D0384). */}
             <button className="mini" onClick={clear} disabled={!inkShown.length && !alsoCleared.length && !sketchedTargets.length} title="Erase every drawing in the windows shown (on the 3D view: at every camera); Undo brings it back">Clear {kb("drawClear")}</button>
             {agentTools?.(agentInk)}
-            {/* Over a 3D window: which Draw this is (Q0035). Flat is the global Draw (D); On the faces is the 3D window's Ink. */}
+            {/* Over a 3D window: what a stroke started on it becomes (Q0035, Q0088). */}
             {has3d && (
-              <span className="ink-scope" role="group" aria-label="Over the 3D window">
+              <span className="ink-scope" role="group" aria-label="On the 3D window">
                 <span className="sep" />
-                <button className={`chip${scopeNow === "global" ? " on" : ""}`} aria-pressed={scopeNow === "global"} onClick={() => switchFaces("global")} title={`Flat over the 3D window, kept with its camera (the top bar's Draw, ${keys("ink") || "D"})`}>Flat</button>
-                <button className={`chip${scopeNow === "faces" ? " on" : ""}`} aria-pressed={scopeNow === "faces"} onClick={() => switchFaces("faces")} title={`On the part's faces: strokes lie on them and follow them (the 3D window's Ink${dk.drawFaces?.[0] ? `; ${showCombo(dk.drawFaces[0])} switches` : ""})`}>On the faces {kb("drawFaces")}</button>
+                <button className={`chip${scopeNow === "in3d" ? " on" : ""}`} aria-pressed={scopeNow === "in3d"} onClick={() => switchFlat("in3d")} title="A stroke that starts on the 3D window is in 3D: on the part where it touches it, else hung in space beside it. It turns with the view">In 3D</button>
+                <button className={`chip${scopeNow === "flat" ? " on" : ""}`} aria-pressed={scopeNow === "flat"} onClick={() => switchFlat("flat")} title={`The next strokes stay flat over the 3D window, kept with its camera${dk.drawFaces?.[0] ? ` (${showCombo(dk.drawFaces[0])} switches)` : ""}`}>Flat {kb("drawFaces")}</button>
               </span>
             )}
             {toggles.map((t) => (

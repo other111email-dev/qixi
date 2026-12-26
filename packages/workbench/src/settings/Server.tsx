@@ -6,6 +6,7 @@
 import { type AccessLevel, type AccessLink, type AccessList, type AccessMe, AI_SPAN_NAMES, AI_SPANS, aiAmount, type AiKeyInfo, type AiLimits, type AiModelInfo, type AiOffered, type AiPersonInfo, type AiState, type AiWhere, parseAiAmount, type ServerLook, type ServerState } from "@zhinu/core";
 import { type FormEvent, useCallback, useEffect, useState } from "react";
 import { UseBar } from "../chat/AiPicker.tsx";
+import { lazyPanel } from "../lazy-panel.tsx";
 import { limitText } from "./ai-amounts.ts";
 import { size } from "./Backups.tsx";
 import { inviteMessage } from "./invite-message.ts";
@@ -14,6 +15,8 @@ import { linkUrl } from "./People.tsx";
 import type { SettingsClient } from "./sections.tsx";
 
 const REFRESH_MS = 5000;
+/** Loaded when a link is made. */
+const SignInCode = lazyPanel(() => import("./SignInCode.tsx"), "SignInCode", null);
 const LEVELS: [AccessLevel, string][] = [["editor", "Edit"], ["viewer", "View"], ["owner", "Owner"]];
 const time = (iso: string) => new Date(iso).toLocaleString(undefined, { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" });
 /** When a device was last seen is written once a day. */
@@ -103,7 +106,7 @@ export function ServerSection({ client, me, toast }: { client: SettingsClient; m
       ))}
 
       <div className="server-head"><h4>People</h4><button type="button" className="primary" onClick={() => setInviting(true)}>Invite someone…</button></div>
-      {inviting && <Invite client={client} ai={ai} me={me} act={act} allow={allow} close={() => setInviting(false)} toast={toast} />}
+      {inviting && <Invite client={client} invites={access.invites} ai={ai} me={me} act={act} allow={allow} close={() => setInviting(false)} toast={toast} />}
       <ul className="server-list" aria-label="People">
         {access.people.map((p) => {
           const own = ai.people.find((x) => x.name === p.name), here = server.people.find((x) => x.name === p.name);
@@ -287,7 +290,7 @@ function PersonRow({ person, owner, own, ai, access, client, act, allow, asked }
   );
 }
 
-function Invite({ client, ai, me, act, allow, close, toast }: { client: SettingsClient; ai: AiState; me: AccessMe; act: Act; allow(person: string, model: string, may: boolean): Promise<void>; close(): void; toast(text: string): void }) {
+function Invite({ client, invites, ai, me, act, allow, close, toast }: { client: SettingsClient; invites: AccessList["invites"]; ai: AiState; me: AccessMe; act: Act; allow(person: string, model: string, may: boolean): Promise<void>; close(): void; toast(text: string): void }) {
   const [name, setName] = useState("");
   const [levelPicked, setLevel] = useState<AccessLevel>();
   const [mayPicked, setMay] = useState<string[]>();
@@ -331,6 +334,7 @@ function Invite({ client, ai, me, act, allow, close, toast }: { client: Settings
             <button type="button" className="mini" onClick={() => copy(inviteMessage({ name: link.person, url, owner: me.person, expires: time(link.expires) }), "Message")}>Copy a message with the steps</button>
             <button type="button" className="mini" onClick={close}>Done</button>
           </div>
+          <SignInCode key={link.id} link={link} url={url} invites={invites} />
           {/\.ts\.net(:\d+)?\//.test(url) && <p className="muted">The message says: get Tailscale, accept your share, then open this link in the browser they'll use. The share is made in Tailscale's own admin page.</p>}
         </>
       )}
@@ -428,14 +432,14 @@ function ModelForm({ client, ai, model, close, reload }: { client: SettingsClien
             </label>
           </div>
           {list && <p className="muted">{!list.length ? "There is no list here: type the model's name." : local ? "The models found at this address." : "The models this key can use. One key works for all of them."}</p>}
-          <div className="chat-actions"><label htmlFor="server-ai-name"><strong>Server AI:</strong></label><input id="server-ai-name" className="field-input" value={name} onChange={(e) => (setName(e.target.value), setNamed(true))} /><span className="muted">what people see in their list</span></div>
+          <div className="chat-actions"><label htmlFor="server-ai-name">Name:</label><input id="server-ai-name" className="field-input" value={name} onChange={(e) => (setName(e.target.value), setNamed(true))} /><span className="muted">What people see in their list. The model above is the one they get.</span></div>
           {!local && (
             <>
               <div className="chat-actions"><span>Price in $ for a million tokens:</span>
                 <label>in <input className="field-input server-limit" aria-label="Price in" value={price.in} onChange={(e) => setPrice({ ...price, in: e.target.value })} /></label>
                 <label>out <input className="field-input server-limit" aria-label="Price out" value={price.out} onChange={(e) => setPrice({ ...price, out: e.target.value })} /></label>
                 <label>from its cache <input className="field-input server-limit" aria-label="Price from its cache" value={price.cached} onChange={(e) => setPrice({ ...price, cached: e.target.value })} /></label></div>
-              <p className="muted">From the provider's price page. With a price, limits are in $; without, in tokens.{model && (model.unit === "$") !== (prices.in !== undefined && prices.out !== undefined) ? " This changes the unit, so its limits start empty, and you say again who may use it." : ""}</p>
+              <p className="muted">From the provider's price page{where === "anthropic" ? ", where the cache's is called \"cache hits\". Left empty, it counts as a tenth of the price in; newer models cost less" : ". Left empty, what comes from its cache counts at the full price in"}. With a price, limits are in $; without, in tokens.{model && (model.unit === "$") !== (prices.in !== undefined && prices.out !== undefined) ? " This changes the unit, so its limits start empty, and you say again who may use it." : ""}</p>
             </>
           )}
         </>

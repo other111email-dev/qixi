@@ -61,8 +61,8 @@ test("an IC's Layout says GF180MCU; a package says Package layout; each cell's v
   await makeItemsDesigns(c);
   // The die in the Workspace too, so its rows are listed (the person's list, batch 30 e3); put back after.
   const before = await c.call("prefs.get", {});
-  const mine = before.workspace?.cells ?? [];
-  await c.call("prefs.set", { prefs: { workspace: { ...before.workspace, cells: [...mine, ...[ITEMS_DESIGNS.die].filter((x) => !mine.includes(x))] } } });
+  const mine = before.workspace?.zhinu ?? [];
+  await c.call("prefs.set", { prefs: { workspace: { ...before.workspace, zhinu: [...mine, ...[ITEMS_DESIGNS.die].filter((x) => !mine.includes(x))] } } });
   c.close();
   try {
     await openItems(page, ITEMS_DESIGNS.pkg);
@@ -94,7 +94,7 @@ test("an IC's Layout says GF180MCU; a package says Package layout; each cell's v
     await expect(page.locator('.win-row[data-kind="schematic"] .win-cell-name', { hasText: "usb_phy" }).first()).toBeVisible({ timeout: 15_000 });
   } finally {
     const c2 = await connectSession(RPC, ben, WebSocket as never);
-    await c2.call("prefs.set", { prefs: { workspace: before.workspace ?? { cells: [] } } }).catch(() => undefined);
+    await c2.call("prefs.set", { prefs: { workspace: before.workspace ?? { zhinu: [] } } }).catch(() => undefined);
     c2.close();
   }
 });

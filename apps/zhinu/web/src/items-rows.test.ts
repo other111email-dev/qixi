@@ -28,7 +28,7 @@ describe("Workspace rows: a cell's views (Q0029)", () => {
     expect(kids.map((c) => `${c.icon} ${c.label}${c.badge ? ` [${c.badge}]` : ""}${c.note ? ` (${c.note})` : ""}`)).toEqual([
       "📄 Schematic [ERC ✓]",
       "🔣 Symbol (4 pins)",
-      "▦ Layout [DRC ✓] (2-layer)",
+      "🖼️ Layout [DRC ✓] (2-layer)",
       "📑 Datasheet",
       "🧊 3D (in Niulang)",
       "📖 Knowledge", // the cell's wiki (Qixi Q0043): after the views, not one of them

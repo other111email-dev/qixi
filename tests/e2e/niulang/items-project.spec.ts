@@ -35,9 +35,9 @@ const optionIds = async (page: Page) => { await openPicker(page, "Cell"); return
 async function keep(ids: string[]) {
   const c = await session({ kind: "human", id: "Ben" });
   try {
-    const p = (await c.call("prefs.get", {})) as { workspace?: { cells?: string[] } };
-    await c.call("prefs.set", { prefs: { workspace: { cells: ids } } });
-    return p.workspace?.cells;
+    const p = (await c.call("prefs.get", {})) as { workspace?: { niulang?: string[] } };
+    await c.call("prefs.set", { prefs: { workspace: { niulang: ids } } });
+    return p.workspace?.niulang;
   } finally {
     c.close();
   }

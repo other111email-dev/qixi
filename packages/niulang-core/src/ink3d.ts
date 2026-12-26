@@ -10,13 +10,16 @@
  *   2. a closed round stroke (a circle):
  *      `ring` round a hole (a full circular edge whose centre is inside it and whose rim it encloses): a ring
  *      about the hole's axis, as wide as drawn; else `marker` round a snap point it encloses (a corner first): a
- *      ring hung on that point, facing the drawing camera.
+ *      ring round that point, on the plane of the face it is mostly about, else facing the drawing camera.
  *   3. an arrow (the shared finder, Zhinü D0353) with one end on a face and the other off it: `arrow` along that
  *      face's normal (into it when the tip is on it, out of it when the tail is), as long as drawn.
  *   4. otherwise each point is cast from the drawing camera onto the model: `surface` when at least 80 % of it
  *      lands on the part and it crosses no silhouette, the points that miss hung beside their neighbours; else
  *      `hung` (off the part, half on and half off, across a silhouette): on a plane facing the drawing camera at
  *      the depth of the nearest geometry.
+ * A closed loop that isn't a ring or a marker (Qixi Q0088: Ben's circles that start beside the part) stays one flat loop
+ * where casting its points would break it (`asLoop`): on the plane of the face it is mostly about, also past that face's
+ * edge, else hung at the depth of what it goes round, so it still goes round it from the side.
  * Only what the camera sees is drawn on: a ray stops at the first face, so ink never lands on hidden faces.
  */
 import type { InkWorld } from "@zhinu/core";
@@ -238,6 +241,81 @@ export function screenCircle(pts: Px[]): { center: Px; radius: number } | undefi
   return { center: { x: c.center[0], y: c.center[1] }, radius: c.radius };
 }
 
+/** At most this gap between a loop's ends, as a share of its size, for it to count as closed (FITTED). */
+const LOOP_GAP = 0.3;
+/** A closed stroke of any shape (a circle, an oval, a box), by its ends and its length. */
+function closedLoop(pts: Px[]): boolean {
+  if (pts.length < 6) return false;
+  const D = diagOf(pts);
+  return D >= 8 && d2(pts[0]!, pts.at(-1)!) <= LOOP_GAP * D && pathLen(pts) >= 2 * D;
+}
+function insideLoop(p: Px, loop: Px[]): boolean {
+  let inside = false;
+  for (let i = 0, j = loop.length - 1; i < loop.length; j = i++) {
+    const a = loop[i]!, b = loop[j]!;
+    if ((a.y > p.y) !== (b.y > p.y) && p.x < ((b.x - a.x) * (p.y - a.y)) / (b.y - a.y) + a.x) inside = !inside;
+  }
+  return inside;
+}
+/** The bodies a loop goes all the way round on screen: every corner of their box is inside it. */
+function wholeInside(loop: Px[], cam: DrawCamera, size: readonly [number, number], bodies: readonly InkBody[]): InkBody[] {
+  return bodies.filter((b) => {
+    const { box } = trisOf(b);
+    if (!(box[0][0] <= box[1][0])) return false;
+    return Array.from({ length: 8 }, (_, i): Vec3 => [box[i & 1]![0], box[(i >> 1) & 1]![1], box[(i >> 2) & 1]![2]]).every((c) => {
+      const q = projectPoint(cam, size, c);
+      return !!q && insideLoop(q, loop);
+    });
+  });
+}
+/** What is seen inside a loop: a grid of this many points each way over its box. */
+const LOOP_GRID = 7;
+function seenInside(loop: Px[], cam: DrawCamera, size: readonly [number, number], bodies: readonly InkBody[]): InkHit[] {
+  const xs = loop.map((p) => p.x), ys = loop.map((p) => p.y);
+  const x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys);
+  const seen: InkHit[] = [];
+  for (let i = 0; i < LOOP_GRID; i++) for (let j = 0; j < LOOP_GRID; j++) {
+    const p = { x: x0 + ((x1 - x0) * (i + 0.5)) / LOOP_GRID, y: y0 + ((y1 - y0) * (j + 0.5)) / LOOP_GRID };
+    const h = insideLoop(p, loop) ? hitWithNormal(bodies, cameraRay(cam, size, p)) : undefined;
+    if (h) seen.push(h);
+  }
+  return seen;
+}
+
+/** At least this share of what a loop touches and holds is on one flat face for it to lie on that face's plane (FITTED). */
+const LOOP_FACE = 0.6;
+/** No longer than this many times its size as drawn when laid on that plane: a face seen nearly edge-on stretches it (FITTED). */
+const LOOP_STRETCH = 3;
+/**
+ * A loop laid whole on the plane of the flat face it is mostly about, also where it runs past that face's edge: seen
+ * from the side it still goes round what it was drawn round. `on`: where its own points land. Undefined: no such face,
+ * or one seen so nearly edge-on that the loop would be drawn out long.
+ */
+function layLoop(loop: Px[], on: InkHit[], cam: DrawCamera, size: readonly [number, number], bodies: readonly InkBody[]): { body: InkBody; face: number; at: Vec3; normal: Vec3; points: Vec3[] } | undefined {
+  const count = new Map<string, { hit: InkHit; n: number }>();
+  let all = 0;
+  for (const h of [...on, ...seenInside(fewer(loop), cam, size, bodies)]) {
+    const k = `${h.body}#${h.face}`, c = count.get(k);
+    all++;
+    if (c) c.n++;
+    else count.set(k, { hit: h, n: 1 });
+  }
+  if (!all) return undefined;
+  const { hit, n } = [...count.values()].reduce((a, b) => (b.n > a.n ? b : a));
+  const body = bodies.find((b) => b.id === hit.body)!;
+  if (n < LOOP_FACE * all || fitsOf(body)[hit.face]?.surface !== "plane") return undefined;
+  const points: Vec3[] = [];
+  for (const p of loop) {
+    const ray = cameraRay(cam, size, p), t = rayPlane(ray, hit.point, hit.normal);
+    if (t === undefined || t <= 0) return undefined;
+    points.push(add(ray.o, scale(ray.d, t)));
+  }
+  const { eye, f } = forwardOf(cam);
+  const reach = Math.max(...points.map((p) => len(sub(p, points[0]!))));
+  if (reach > LOOP_STRETCH * diagOf(loop) * mmPerPx(cam, size, dot(sub(hit.point, eye), f))) return undefined;
+  return { body, face: hit.face, at: hit.point, normal: hit.normal, points };
+}
+
 // ── The kinds ────────────────────────────────────────────────────────────────────────────────────────
 
 type Read = Omit<InkWorld, "stroke">;
@@ -335,6 +413,7 @@ function asRing(pts: Px[], c: { center: Px; radius: number }, cam: DrawCamera, s
 
 function asMarker(pts: Px[], c: { center: Px; radius: number }, cam: DrawCamera, size: readonly [number, number], bodies: readonly InkBody[]): Read | undefined {
   if (c.radius > 80) return undefined; // a circle round a whole body is not a mark on one point (FITTED)
+  if (wholeInside(pts, cam, size, bodies).length) return undefined; // nor is a small one (Qixi Q0088)
   const { eye, f } = forwardOf(cam);
   let best: { at: Vec3; what: "corner" | "middle" | "centre"; score: number } | undefined;
   for (const b of bodies) for (const s of snapPointsOf(asDraw(b))) {
@@ -348,10 +427,13 @@ function asMarker(pts: Px[], c: { center: Px; radius: number }, cam: DrawCamera,
     best = { at: s.at, what: s.what, score };
   }
   if (!best) return undefined;
-  const points = onPlane(cam, size, pts, best.at, f);
+  // On the plane of the face the point is on, when the circle is mostly about that face; else facing the drawing camera.
+  const on = pts.map((p) => hitWithNormal(bodies, cameraRay(cam, size, p))).filter((h): h is InkHit => !!h);
+  const laid = layLoop(pts, on, cam, size, bodies);
+  const points = laid && Math.abs(dot(sub(best.at, laid.at), laid.normal)) < 0.01 ? laid.points : onPlane(cam, size, pts, best.at, f);
   const name = best.what === "centre" ? "hole centre" : best.what === "middle" ? "edge middle" : "corner";
-  const on = faceAt(bodies, best.at);
-  return { kind: "marker", points, words: `a mark on the ${name} ${at3(best.at)}`, marker: { at: best.at, what: best.what }, ...(on ? { anchors: [anchorOn(on.body, on.face)] } : {}) };
+  const at = faceAt(bodies, best.at);
+  return { kind: "marker", points, words: `a mark on the ${name} ${at3(best.at)}`, marker: { at: best.at, what: best.what }, ...(at ? { anchors: [anchorOn(at.body, at.face)] } : {}) };
 }
 
 function asArrow(pts: Px[], cam: DrawCamera, size: readonly [number, number], bodies: readonly InkBody[]): Read | undefined {
@@ -624,6 +706,57 @@ function asCast(all: Px[], cam: DrawCamera, size: readonly [number, number], bod
   };
 }
 
+/** Points further from their middle plane than this share of the loop's size: folded over an edge, no longer a loop (FITTED). */
+const LOOP_FOLD = 0.08;
+
+/** How far a closed line is from flat: its points' largest distance from its middle plane, over its size. */
+function foldOf(pts: Vec3[]): number {
+  const mid = scale(pts.reduce<Vec3>((s, p) => add(s, p), [0, 0, 0]), 1 / pts.length);
+  // Newell's normal: the area it encloses, seen from each axis.
+  const n = pts.reduce<Vec3>((s, p, i) => add(s, cross(sub(p, mid), sub(pts[(i + 1) % pts.length]!, mid))), [0, 0, 0]);
+  const size = 2 * Math.max(...pts.map((p) => len(sub(p, mid))));
+  if (!(len(n) > 1e-9) || !(size > 0)) return 0;
+  const u = norm(n);
+  return Math.max(...pts.map((p) => Math.abs(dot(sub(p, mid), u)))) / size;
+}
+
+/**
+ * A closed loop round something (Ben, 2026-12-26: "Sometimes i might draw circle that doesn't start touching part"),
+ * where its points cast one by one would fold it over an edge or bend up the bit that misses. Undefined: it lies well
+ * on the faces (`asCast`), or there is nothing in it (hung beside the part, `asCast`).
+ */
+function asLoop(all: Px[], cam: DrawCamera, size: readonly [number, number], bodies: readonly InkBody[]): Read | undefined {
+  const pts = fewer(all);
+  if (!closedLoop(pts)) return undefined;
+  const { eye, f } = forwardOf(cam);
+  const depthOf = (p: Vec3) => dot(sub(p, eye), f);
+  const hang = (at: Vec3, words: string): Read => {
+    const origin = add(eye, scale(f, depthOf(at)));
+    return { kind: "hung", points: onPlane(cam, size, all, origin, f), words: `${words}, facing the view it was drawn from`, plane: { origin, normal: scale(f, -1) } };
+  };
+  const hits = pts.map((p) => hitWithNormal(bodies, cameraRay(cam, size, p)));
+  const on = hits.filter((h): h is InkHit => !!h);
+  // All of it on one face, or on faces it hardly bends over (a round side): as drawn there.
+  if (on.length === pts.length && (new Set(on.map((h) => `${h.body}#${h.face}`)).size === 1 || foldOf(on.map((h) => h.point)) <= LOOP_FOLD)) return undefined;
+  const whole = wholeInside(pts, cam, size, bodies);
+  const round = whole.length > 1 ? `${whole.length} whole bodies` : whole.length ? "a whole body" : "";
+  const laid = layLoop(all, on, cam, size, bodies);
+  if (laid) {
+    const name = `the plane of ${laid.body.refOfFace?.get(laid.face)?.name ?? "a face"}`;
+    return { kind: "surface", points: laid.points, words: `a loop ${round ? `round ${round}, on ${name}` : `on ${name}, running past its edge`}, from ${at3(laid.points[0]!)}`, anchors: [anchorOn(laid.body, laid.face)] };
+  }
+  if (whole.length) {
+    const lo: Vec3 = [Infinity, Infinity, Infinity], hi: Vec3 = [-Infinity, -Infinity, -Infinity];
+    for (const { box } of whole.map(trisOf)) for (let a = 0; a < 3; a++) { lo[a] = Math.min(lo[a]!, box[0][a]!); hi[a] = Math.max(hi[a]!, box[1][a]!); }
+    const at = lerp(lo, hi, 0.5);
+    return hang(at, `a loop round ${round}, hung at the middle of ${whole.length > 1 ? "them" : "it"} ${at3(at)}`);
+  }
+  const seen = [...on, ...seenInside(pts, cam, size, bodies)];
+  if (!seen.length) return undefined;
+  const mid = seen.sort((a, b) => depthOf(a.point) - depthOf(b.point))[seen.length >> 1]!;
+  return hang(mid.point, `a loop round part of what is seen, hung at the depth of what it goes round ${at3(mid.point)}`);
+}
+
 /** One stroke in the model (see the top of this file). */
 export function embedStroke(id: string, pts: Px[], cam: DrawCamera, size: readonly [number, number], bodies: readonly InkBody[]): InkWorld {
   const read = (): Read => {
@@ -643,7 +776,7 @@ export function embedStroke(id: string, pts: Px[], cam: DrawCamera, size: readon
         if (a) return a;
       }
     }
-    return asCast(pts, cam, size, bodies);
+    return asLoop(pts, cam, size, bodies) ?? asCast(pts, cam, size, bodies);
   };
   const r = read();
   return roundWorld({ stroke: id, ...r });

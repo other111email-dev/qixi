@@ -92,13 +92,11 @@ export function cellForPart(cells: ModelCellInfo[], mpn: string, aliases: string
   return cells.find((c) => c.library && c.names.some((n) => want.includes(norm(n)))) ?? cells.find((c) => !c.library && c.names.some((n) => want.includes(norm(n))));
 }
 
-/** A cell by its id, its folder (relative), the "my/<folder>" it had before Qixi Q0084, or its folder's last part / name when that is unique. */
+/** A cell by its id, its folder (relative), the session's "my/<folder>", or its folder's last part / name when that is unique. */
 export function cellByRef(cells: ModelCellInfo[], ref: string): ModelCellInfo | undefined {
-  const own = /^my\//.test(ref.trim()), r = ref.trim().replace(/\/+$/, "").replace(/^my\//, "");
+  // A session's id for a cell made in Zhinü is "my/<its folder>" (server workspace.ts scanWorkspace).
+  const r = ref.trim().replace(/\/+$/, "").replace(/^my\//, "");
   const k = r.toLowerCase();
-  // That one was a folder, never an id: another cell may carry it as its id.
-  const folder = own ? cells.filter((c) => c.dir.endsWith(`/${r}`)) : [];
-  if (folder.length) return folder.find((c) => c.dir.startsWith("projects/")) ?? folder[0];
   const exact = cells.find((c) => c.id.toLowerCase() === k || c.dir === r);
   if (exact) return exact;
   const byName = cells.filter((c) => c.dir.endsWith(`/${r}`) || c.names.some((n) => n.toLowerCase() === k));

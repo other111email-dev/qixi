@@ -65,8 +65,17 @@ async function setup(page: Page) {
   return c;
 }
 
-/** A tool call to mark_photo on the first image id in the message, then a final answer. */
-const markThen = (final: string, marks: object[]) => (last: string) => {
+/** mark_photo loaded (Q0091), then a call to it on the first image id in the message, then a final answer. */
+const markThen = (final: string, marks: object[]) => {
+  let asked = "";
+  return (last: string) => {
+    if (/^(Already l|L)oaded: /.test(last)) return mark(final, marks, asked);
+    if (!/Image img-/.test(last)) return mark(final, marks, last);
+    asked = last;
+    return { content: null, tool_calls: [{ id: "m0", type: "function", function: { name: "find_tools", arguments: '{"names":["mark_photo"]}' } }] };
+  };
+};
+const mark = (final: string, marks: object[], last: string) => {
   if (last.startsWith("{") || /Marked \d/.test(last)) return { content: final };
   const id = /Image (img-[\w-]+)/.exec(last)?.[1];
   if (!id) return { content: `no image id in: ${last.slice(0, 200)}` };

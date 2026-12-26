@@ -34,7 +34,7 @@ export interface InkMark {
 /** Ink to add: one mark's strokes in one place. */
 export type NewInk = Pick<InkInfo, "strokes"> & {
   space: AnyInkSpace;
-  /** Drawn with the global Draw over a 3D view (Qixi Q0030): kept flat at its camera, not read onto the faces. */
+  /** On a 3D view, kept flat at its camera, not read into the model: drawn so, or started in another window (Qixi Q0088). */
   flat?: boolean;
 };
 
@@ -52,6 +52,8 @@ export interface InkStore {
   change?(c: { erase: string[]; add: NewInk[] }): Promise<string[]>;
   /** The strokes as shown now (Zhinü: sheet ink follows the part it's anchored to, D0128); default the mark's own. */
   shown?(mark: InkMark): Stroke[];
+  /** Is this kept stroke flat on a 3D view (no place in the model)? It stays so when moved, recoloured or put back (Qixi Q0088). */
+  flat?(mark: InkMark, stroke: string): boolean;
   /** Change the words of Draw text in place (D0175), on the app's undo; without it, the stroke is replaced. */
   editText?(mark: InkMark, stroke: Stroke, text: string): Promise<void>;
   /** Undo or redo a step that isn't the ink's own (a sketch on a view, an edited text): the app's undo. */

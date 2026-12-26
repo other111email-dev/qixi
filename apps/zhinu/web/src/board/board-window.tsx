@@ -115,8 +115,8 @@ export function LayoutWindow({ panelId, viewerId, onTitle, prefs }: { panelId: s
   useEffect(() => () => viewer.setMarkers(probeSlot, []), [viewer, probeSlot]);
   const onPick = (it: SearchItem) => {
     if (it.group === "all") {
-      const now = z.prefs.workspace?.cells ?? [];
-      if (!now.includes(it.cell)) z.setPrefs({ workspace: { cells: [...now, it.cell] } });
+      const now = z.prefs.workspace?.zhinu ?? [];
+      if (!now.includes(it.cell)) z.setPrefs({ workspace: { zhinu: [...now, it.cell] } });
     }
     // The main layout window follows the page: moving it moves the page (and the schematic link with it).
     if (main) return z.src.open(it.cell);

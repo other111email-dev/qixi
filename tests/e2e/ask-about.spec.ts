@@ -171,8 +171,8 @@ test("right-click an ERC marker, an agent's note or a part: Ask about this puts 
   await input.press("Enter");
   await expect(page.locator(".msg-ai").last()).toHaveText(`That marker is about pin ${pin}.`);
   const sent = textOf(seen.at(-1)!.messages.at(-1));
-  // The person's words come first, after the focus line a new conversation is given (D0447).
-  expect(sent).toMatch(/^(\[Where the person is now: Zhinü; [^\n]*\]\n\n)?⟨ERC: .+⟩ why\?/);
+  // The person's words come first, after Qixi's note (Q0091) and the focus line a new conversation is given (D0447).
+  expect(sent).toMatch(/^(\[From Qixi, not written by the person: [\s\S]*?\n\[End of Qixi's note\]\n\n)?(\[Where the person is now: Zhinü; [^\n]*\]\n\n)?⟨ERC: .+⟩ why\?/);
   expect(sent).toContain("Reference ⟨ERC:");
   expect(sent).toContain("(id erc:");
 

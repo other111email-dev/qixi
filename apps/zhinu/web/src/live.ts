@@ -19,7 +19,6 @@ import { importKicadSchematic } from "@zhinu/kicad-io";
 import { applyPatches, enablePatches } from "immer";
 import { useEffect, useRef, useState } from "react";
 import { stillKept } from "./code/drafts.ts";
-import { cellRenamed } from "./cell-renames.ts";
 import { requestedRole } from "./role.ts";
 
 enablePatches();
@@ -111,19 +110,6 @@ export function useDesignSource(initialId: string, opts: SourceOptions = {}): De
   const [designs, setDesigns] = useState<DesignEntry[]>([]);
   /** The design this page wants shown (from its URL, its own choice, or the session switching). */
   const wanted = useRef<string | undefined>(initialId || undefined);
-  /** The cell this page is on has another id (Qixi Q0084): the same cell goes on, nothing is opened again. */
-  const renamed = (c: SessionClient, from: string, to: string) => {
-    if (from === to) return;
-    cellRenamed(from, to);
-    if (wanted.current === from) wanted.current = to;
-    if (c.hello.designId === from) c.hello.designId = to;
-    if (asked.current.designId === from) asked.current = { ...asked.current, designId: to };
-    if (expectOpened.current === from) expectOpened.current = to;
-    if (missed.current === from) missed.current = to;
-    if (early.current?.id === from) early.current = { ...early.current, id: to };
-    setDesignId((d) => (d === from ? to : d));
-    setProjectId((d) => (d === from ? to : d));
-  };
   const [designId, setDesignId] = useState(initialId);
   const [project, setProject] = useState<Project>();
   const [projectId, setProjectId] = useState<string>();
@@ -175,7 +161,7 @@ export function useDesignSource(initialId: string, opts: SourceOptions = {}): De
           const c = conn;
           expectOpened.current = first;
           const opened = c.call("cell.open", { id: first }).then(
-            (r) => renamed(c, first, r.designId), // an old link names it otherwise
+            () => undefined,
             (e: Error) => {
               notOpened(c, first, e);
               // The list wasn't asked for (the open's load asks for it): the person picks another cell from it.
@@ -295,10 +281,6 @@ export function useDesignSource(initialId: string, opts: SourceOptions = {}): De
       client.on("kbChanged", (c) => {
         if (c.items.created.length || c.items.removed.length) void client.call("cells.list", {}).then((l) => setDesigns(l), () => undefined);
       }),
-      client.on("cellId", (e) => {
-        renamed(client, e.from, e.to);
-        void client.call("cells.list", {}).then((l) => setDesigns(l), () => undefined);
-      }),
       client.on("opened", (e) => {
         // The page's own first open (above): its load is already under way.
         if (expectOpened.current && expectOpened.current === e.designId) return void (expectOpened.current = undefined);
@@ -365,14 +347,12 @@ export function useDesignSource(initialId: string, opts: SourceOptions = {}): De
       asked.current = { designId, client };
       // One that wasn't there is tried again once the list has it (added again, or its folder came back).
       const back = missed.current === designId && designs.some((d) => d.id === designId);
-      // The same under a name from before (Qixi Q0084): the list has it by its id.
-      if (missed.current === designId && !back) void client.call("cell.find", { ref: designId }).then(({ cell }) => cell && missed.current === designId && renamed(client, designId, cell.id), () => undefined);
       if (projectRef.current && client.hello.designId === designId && !back) return;
       if (again && !back) return;
       missed.current = undefined;
       setStatus("Opening…");
       wanted.current = designId;
-      client.call("cell.open", { id: designId }).then((r) => renamed(client, designId, r.designId), (e: Error) => notOpened(client, designId, e));
+      client.call("cell.open", { id: designId }).catch((e: Error) => notOpened(client, designId, e));
       client.hello.designId = designId;
       return;
     }

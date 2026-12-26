@@ -49,7 +49,7 @@ test("d8: a saved list that is D0156's old default shows the knowledge base alon
 test("d9, e3, batch 30 e5 / e6: Find a cell… lists Workspace, Recent, All and Actions on a click; a pick only joins the Workspace", async ({ page }) => {
   // A Workspace of its own (put back after the file, restoreWorkspaceAfter): earlier specs' cells would fill the list.
   const c = await session();
-  await c.call("prefs.set", { prefs: { workspace: { cells: ["fixture/rc_filter"] } } });
+  await c.call("prefs.set", { prefs: { workspace: { zhinu: ["fixture/rc_filter"] } } });
   c.close();
   await open(page);
   const find = await workspaceTab(page);
@@ -76,7 +76,7 @@ test("d9, e3, batch 30 e5 / e6: Find a cell… lists Workspace, Recent, All and 
     const c = await session();
     const p = await c.call("prefs.get", {});
     c.close();
-    return p.workspace?.cells ?? [];
+    return p.workspace?.zhinu ?? [];
   }).toContain("fixture/reused_sheet");
   await expect(page.getByRole("tree", { name: "Workspace" }).getByRole("treeitem", { name: /^reused_sheet/ })).toBeVisible();
   await page.waitForTimeout(500);
@@ -145,11 +145,11 @@ test("d9: Create \"<typed>\"… opens the Add a cell form with the name filled i
   await expect(form).toHaveCount(0);
   // Made and in the Workspace; nothing opened it (batch 30 e6, D0500).
   const c = await session();
-  await expect.poll(async () => (await c.call("prefs.get", {})).workspace?.cells ?? []).toContain(`e2e-form-cell-${tag}`);
+  await expect.poll(async () => (await c.call("prefs.get", {})).workspace?.zhinu ?? []).toContain(`my/e2e-form-cell-${tag}`);
   const cells = await c.call("cells.list", {});
   c.close();
-  expect(cells.find((d) => d.id === `e2e-form-cell-${tag}`)?.label).toBe(`E2E form cell ${tag}`);
-  await expect(page.locator(`.schematic[data-cell="e2e-form-cell-${tag}"]`)).toHaveCount(0);
+  expect(cells.find((d) => d.id === `my/e2e-form-cell-${tag}`)?.label).toBe(`E2E form cell ${tag}`);
+  await expect(page.locator(`.schematic[data-cell="my/e2e-form-cell-${tag}"]`)).toHaveCount(0);
   await expect(page.locator('.app[data-design="fixture/rc_filter"]')).toBeVisible();
   // The purple link under the Workspace's cells opens the same form; Esc closes it.
   await page.locator('[data-files-tab="workspace"]').click();
@@ -237,8 +237,8 @@ test("d9: a page picked in Find a cell opens on that page in a window on another
   const p = await secondPage();
   // In the Workspace, so its pages are listed (other cells' pages come from the session).
   const c = await session();
-  const ws = (await c.call("prefs.get", {})).workspace?.cells ?? [];
-  if (!ws.includes("fixture/reused_sheet")) await c.call("prefs.set", { prefs: { workspace: { cells: [...ws, "fixture/reused_sheet"] } } });
+  const ws = (await c.call("prefs.get", {})).workspace?.zhinu ?? [];
+  if (!ws.includes("fixture/reused_sheet")) await c.call("prefs.set", { prefs: { workspace: { zhinu: [...ws, "fixture/reused_sheet"] } } });
   c.close();
   await open(page, "fixture/rc_filter");
   await expect(page.locator('.schematic[data-cell="fixture/rc_filter"] canvas.viewer').first()).toHaveAttribute("data-view", /scale/, { timeout: 30_000 });

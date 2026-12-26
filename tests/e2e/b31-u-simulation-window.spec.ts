@@ -18,7 +18,7 @@ let c: SessionClient | undefined;
 let prefsBefore: Prefs | undefined;
 test.afterEach(async () => {
   // Opening and importing cells adds them to Recent and the Workspace: put both back (batch 30's lesson).
-  if (c && prefsBefore) await c.call("prefs.set", { prefs: { workspace: prefsBefore.workspace ?? { cells: [] }, recent: prefsBefore.recent ?? { zhinu: [] } } as Prefs }).catch(() => undefined);
+  if (c && prefsBefore) await c.call("prefs.set", { prefs: { workspace: prefsBefore.workspace ?? { zhinu: [] }, recent: prefsBefore.recent ?? { zhinu: [] } } as Prefs }).catch(() => undefined);
   c?.close();
   c = undefined;
   prefsBefore = undefined;

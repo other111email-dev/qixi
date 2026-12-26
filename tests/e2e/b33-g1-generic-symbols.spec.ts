@@ -23,7 +23,7 @@ let openBefore: string | undefined;
 test.afterEach(async () => {
   if (openBefore) await c?.call("cell.open", { id: openBefore }).catch(() => undefined);
   if (c && made) await c.call("files.delete", { paths: [made], root: "kb", why: "b33-g1 spec cleanup", confirm: true }).catch(() => undefined);
-  if (c && prefsBefore) await c.call("prefs.set", { prefs: { symbolStyle: prefsBefore.symbolStyle ?? {}, workspace: prefsBefore.workspace ?? { cells: [] }, recent: prefsBefore.recent ?? { zhinu: [] } } as Prefs }).catch(() => undefined);
+  if (c && prefsBefore) await c.call("prefs.set", { prefs: { symbolStyle: prefsBefore.symbolStyle ?? {}, workspace: prefsBefore.workspace ?? { zhinu: [] }, recent: prefsBefore.recent ?? { zhinu: [] } } as Prefs }).catch(() => undefined);
   c?.close();
   c = undefined;
   made = undefined;

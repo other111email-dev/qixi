@@ -5,7 +5,7 @@
 import { describe, expect, it } from "vitest";
 import { inkSpaceKey, type InkWorld, type ViewInkSpace } from "@zhinu/core";
 import type { InkMark } from "@qixi/workbench";
-import { HUNG_ALPHA, lastReading, LOST_ALPHA, otherViews, strokeKey, strokesForReading, type ViewInkMark, worldLines } from "./view-ink.ts";
+import { flatHere, HUNG_ALPHA, lastReading, LOST_ALPHA, otherViews, strokeKey, strokesForReading, type ViewInkMark, worldLines } from "./view-ink.ts";
 import { kbInkStore } from "./stores.ts";
 
 const view = (x: number): ViewInkSpace => ({ type: "view", item: "box", camera: { position: [x, 0, 100], target: [0, 0, 0], up: [0, 0, 1], fov: 40 }, size: [800, 600] });
@@ -155,6 +155,29 @@ describe("the ink store with a 3D reader (Niulang D0220)", () => {
     store.addEmbed("0", "box", () => { throw new Error("boom"); });
     await store.add({ space, strokes: [stroke("c2")] }, { keep: true });
     expect(puts.at(-1)!.ink.world).toBeUndefined();
+  });
+
+  it("flat ink: asked flat it isn't read; Put it in 3D reads it in place, from its own camera; flat stays flat until then (Qixi Q0088)", async () => {
+    const { call, puts } = fake();
+    const store = kbInkStore(call);
+    const space = view(0);
+    const off = store.addEmbed("0", "box", (ink) => ink.strokes.map((s) => w(s.id, "ring")));
+    const a = await store.add({ space, strokes: [stroke("a")], flat: true }, { keep: true });
+    await store.add({ space, strokes: [stroke("b")] }, { keep: true });
+    const kinds = () => store.marks().map((m) => (m as ViewInkMark).world?.map((x) => x.kind));
+    expect(kinds()).toEqual([["flat"], ["ring"]]);
+    expect(store.marks().map((m) => store.flat!(m, m.strokes[0]!.id))).toEqual([true, false]);
+    expect(flatHere(store.marks(), space)).toEqual({ marks: [a], strokes: 1 });
+    expect(flatHere(store.marks(), view(50))).toEqual({ marks: [], strokes: 0 });
+    await store.putIn3d([a]);
+    expect(puts.at(-1)).toMatchObject({ replaces: a, ink: { space, strokes: [stroke("a")], world: [w("a", "ring")] } });
+    expect(kinds()).toEqual([["ring"], ["ring"]]);
+    expect(flatHere(store.marks(), space).strokes).toBe(0);
+    // No 3D window can read it: said, and it stays flat.
+    await store.flatten(a);
+    off();
+    await expect(store.putIn3d([a])).rejects.toThrow("stays flat");
+    expect(kinds()[0]).toEqual(["flat"]);
   });
 
   it("one reader per 3D window: each cell's ink is read by a window showing it; closing one leaves the others' (batch 26 review)", async () => {

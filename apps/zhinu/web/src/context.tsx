@@ -3,7 +3,7 @@
  * panels can be tiled or popped out into other windows and still
  * show the same live design.
  */
-import { effectiveRoots, type ExplorerRoot, type ExplorerRoots, type ExplorerRootsState, rootKey, RELEASE_BLOCKED, bomCsvOf, type ErcViolation, runErc, type FolderListing, type ListedFile, type Keymap, migratePrefs, type Prefs, pushRecent, resolveKeymap, type Actor, computeNetlist, plainNetlistText, NETLIST_FILE, NetlistCache, type FileMap, type NetlistResult, type Project, saveProject, sheetPaths, sheetInstances, tooManyPagesToWalk, childSheets, whiteboardPaths, type FeaturesState, UNITS_DIR, designPathOfCellPath, cellOfDesignDir } from "@zhinu/core";
+import { effectiveRoots, type ExplorerRoot, type ExplorerRoots, type ExplorerRootsState, rootKey, RELEASE_BLOCKED, bomCsvOf, type ErcViolation, runErc, type FolderListing, type ListedFile, type Keymap, type Prefs, pushRecent, resolveKeymap, type Actor, computeNetlist, plainNetlistText, NETLIST_FILE, NetlistCache, type FileMap, type NetlistResult, type Project, saveProject, sheetPaths, sheetInstances, tooManyPagesToWalk, childSheets, whiteboardPaths, type FeaturesState, UNITS_DIR, designPathOfCellPath, cellOfDesignDir } from "@zhinu/core";
 import { mergeDockLayouts } from "./dock-memory.ts";
 import { cellRows } from "./cell-rows.ts";
 import { darkTheme, lightTheme, type Theme } from "@zhinu/render";
@@ -165,7 +165,7 @@ const IN_PAGE_ADDONS = new Set(["interop", "session-map"]);
 const PREFS_KEY = "zhinu.prefs";
 function localPrefs(): Prefs {
   try {
-    return migratePrefs(JSON.parse(localStorage.getItem(PREFS_KEY) ?? "{}") as Prefs);
+    return JSON.parse(localStorage.getItem(PREFS_KEY) ?? "{}") as Prefs;
   } catch {
     return {};
   }

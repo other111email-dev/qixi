@@ -25,7 +25,7 @@ test.afterEach(async () => {
   // A cleanup that fails says so (batch 35 r1: it used to be swallowed, leaving cells in the e2e knowledge base unseen).
   if (c && made.length) await c.call("files.delete", { paths: [...made], root: "kb", why: "b34-w1 spec cleanup", confirm: true }).catch((e: unknown) => console.warn(`b34-w1 cleanup: couldn't remove ${made.join(", ")}: ${(e as Error).message}`));
   made.length = 0;
-  if (c && prefsBefore) await c.call("prefs.set", { prefs: { workspace: prefsBefore.workspace ?? { cells: [] }, recent: prefsBefore.recent ?? { zhinu: [] } } as Prefs }).catch(() => undefined);
+  if (c && prefsBefore) await c.call("prefs.set", { prefs: { workspace: prefsBefore.workspace ?? { zhinu: [] }, recent: prefsBefore.recent ?? { zhinu: [] } } as Prefs }).catch(() => undefined);
   c?.close();
   c = undefined;
   prefsBefore = undefined;
@@ -107,7 +107,7 @@ test("a library cell joins the Workspace from Find a cell…, with its views; th
   const hit = page.locator('[role="listbox"][aria-label="Find a cell: matches"]').getByText("W1-LDR", { exact: true }).first();
   await expect(hit).toBeVisible({ timeout: 20_000 });
   await hit.click();
-  await expect.poll(async () => (await c.call("prefs.get", {})).workspace?.cells ?? []).toContain((await c.call("kb.cells", {})).cells.find((x) => x.dir.startsWith(`libraries/${LIB}/`))!.id);
+  await expect.poll(async () => (await c.call("prefs.get", {})).workspace?.zhinu ?? []).toContain(`lib:${LIB}/W1-LDR`);
   const cell = tree(page).getByRole("treeitem", { name: /^W1-LDR(,|$)/ }).first();
   await expect(cell).toBeVisible();
   await cell.getByRole("button", { name: "Unfold W1-LDR" }).click();

@@ -29,7 +29,7 @@ const made: string[] = [];
 test.afterEach(async () => {
   if (c) {
     if (openBefore) await c.call("cell.open", { id: openBefore }).catch(() => undefined);
-    if (prefsBefore) await c.call("prefs.set", { prefs: { workspace: prefsBefore.workspace ?? { cells: [] }, recent: prefsBefore.recent ?? { zhinu: [] } } as Prefs }).catch(() => undefined);
+    if (prefsBefore) await c.call("prefs.set", { prefs: { workspace: prefsBefore.workspace ?? { zhinu: [] }, recent: prefsBefore.recent ?? { zhinu: [] } } as Prefs }).catch(() => undefined);
     for (const path of made) await c.call("files.delete", { paths: [path], root: "kb", why: "b35-n2 spec cleanup", confirm: true, name: path.split("/").pop()! }).catch(() => undefined);
   }
   made.length = 0;

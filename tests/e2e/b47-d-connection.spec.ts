@@ -259,9 +259,9 @@ test("two sheet notes: one that was refused stays when another is opened, and ne
 });
 
 test("Draw's text that was refused opens again only in the cell it is for", async ({ page }) => {
-  const before = (await c.call("prefs.get", {})).workspace?.cells ?? [], name = `b47 d other ${Date.now().toString(36)}`;
+  const before = (await c.call("prefs.get", {})).workspace?.zhinu ?? [], name = `b47 d other ${Date.now().toString(36)}`;
   const other = (await c.call("cell.create", { name })).designId;
-  await c.call("prefs.set", { prefs: { workspace: { cells: [cell, other] } } });
+  await c.call("prefs.set", { prefs: { workspace: { zhinu: [cell, other] } } });
   let otherDir = "";
   try {
     await c.call("cell.open", { id: other });
@@ -300,7 +300,7 @@ test("Draw's text that was refused opens again only in the cell it is for", asyn
     await draw.click();
     await expect(words).toHaveValue("Only here");
   } finally {
-    await c.call("prefs.set", { prefs: { workspace: { cells: before } } }).catch(() => undefined);
+    await c.call("prefs.set", { prefs: { workspace: { zhinu: before } } }).catch(() => undefined);
     if (otherDir) await c.call("files.delete", { paths: [otherDir.split("/").slice(0, 2).join("/")], root: "kb", why: "b47-d spec cleanup", confirm: true }).catch(() => undefined);
   }
 });

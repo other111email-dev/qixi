@@ -354,6 +354,8 @@ export function ChatPanel() {
       }
       {...(!owner ? {} : { model: { label: who, open: settings, onClick: () => setSettings((s) => !s), title: "The model and the agent's identity in the cell's history. Click for the model settings." } })}
       agentChanges={{ mode: z.prefs.agentEdits ?? "direct", set: (mode) => z.setPrefs({ agentEdits: mode }) }}
+      claudeCodeUsual={z.prefs.claudeCodeMode}
+      whoseAi={mine?.choice}
       effort={cfg && cfg.provider !== "openai-compatible" ? cfg.effort : undefined}
       // ☰ and "Chat · <design>" are in the window's bar (D0446); the row under it only for the Unit chip, while set.
       head={<UnitChip client={client} />}

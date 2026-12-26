@@ -31,7 +31,7 @@ let prefsBefore: Prefs | undefined;
 const made: string[] = [];
 test.afterEach(async () => {
   if (c) {
-    if (prefsBefore) await c.call("prefs.set", { prefs: { workspace: prefsBefore.workspace ?? { cells: [] }, recent: prefsBefore.recent ?? { zhinu: [] } } as Prefs }).catch(() => undefined);
+    if (prefsBefore) await c.call("prefs.set", { prefs: { workspace: prefsBefore.workspace ?? { zhinu: [] }, recent: prefsBefore.recent ?? { zhinu: [] } } as Prefs }).catch(() => undefined);
     for (const path of made) await c.call("files.delete", { paths: [path], root: "kb", why: "b32-g6 spec cleanup", confirm: true, name: path.split("/").pop()! }).catch(() => undefined);
   }
   made.length = 0;
@@ -167,7 +167,7 @@ test("the harness's Make a symbol… gives J1 (8), J2 (2), J3 (6); D<0:7> with P
   const tag = Date.now().toString(36);
   const { designId: id } = await cl.call("cell.importNetlist", { name: `g6${tag}_harness`, text: part("J1", "trunk") + part("J2", "to B") + part("J3", "to C") + TRUNK.map((n, i) => net(n, `J1-${i + 1}`, i < 2 ? `J2-${i + 1}` : `J3-${i - 1}`)).join("") });
   made.push(await folderOf(cl, id));
-  await cl.call("prefs.set", { prefs: { workspace: { cells: [id] } } as Prefs });
+  await cl.call("prefs.set", { prefs: { workspace: { zhinu: [id] } } as Prefs });
   if (SHOTS) await page.setViewportSize({ width: 1500, height: 950 });
   await openCell(page, id);
   await page.getByRole("tab", { name: "Workspace" }).click();

@@ -72,6 +72,7 @@ export * from "./shell/AddCellForm.tsx";
 export * from "./shell/manifest.ts";
 // Window buttons, pop-outs and zoom per window (batch 11 item 8, Zhinü D0255, Niulang D0025).
 export * from "./shell/windows.tsx";
+export * from "./shell/window-palette.ts";
 export * from "./shell/before-close.ts";
 // Showing never moves the view (Q0044): the edge marker and the other-sheet line.
 export * from "./edge-marker.tsx";

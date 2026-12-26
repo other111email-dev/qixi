@@ -116,13 +116,12 @@ export interface CellPartUse {
 const sameSymbol = (a: LibSymbol | undefined, b: LibSymbol) => !!a && JSON.stringify({ ...a, libId: "" }) === JSON.stringify({ ...b, libId: "" });
 
 /**
- * The open cell's parts that are cell `id` (or one of its names, Qixi Q0084; as the BOM's cell rows read the Design field), with whether each is current.
+ * The open cell's parts that are cell `id` (as the BOM's cell rows read the Design field), with whether each is current.
  * `label` matches too only when given: the caller passes it only when no other cell has that name (batch 33 review H
  * fix 4), so an update never takes a part of another cell with the same name.
  */
-export function cellPartUses(open: Project, id: string | readonly string[], label: string | undefined, symbol: LibSymbol | undefined): CellPartUse[] {
-  const ids = typeof id === "string" ? [id] : id;
-  return Object.values(open.sheets).flatMap((d) => d.symbols.filter((s) => ids.includes(s.fields["Design"] ?? "") || (label !== undefined && s.fields["Design"] === label)).map((s) => ({
+export function cellPartUses(open: Project, id: string, label: string | undefined, symbol: LibSymbol | undefined): CellPartUse[] {
+  return Object.values(open.sheets).flatMap((d) => d.symbols.filter((s) => s.fields["Design"] === id || (label !== undefined && s.fields["Design"] === label)).map((s) => ({
     uuid: s.uuid,
     reference: s.annotations[0]?.reference ?? s.fields["Reference"] ?? "?",
     current: !symbol || sameSymbol(d.libSymbols[s.libId], symbol),
@@ -135,10 +134,10 @@ export function cellPartUses(open: Project, id: string | readonly string[], labe
  * field, not a library cell). Pins are kept by number; wires on them follow; a pin the symbol no longer has leaves its
  * wires where they were. `parts` (uuids or designators) narrows it; parts already current are left out.
  */
-export function cellPartUpdates(open: Project, id: string | readonly string[], label: string | undefined, symbol: LibSymbol, parts?: string[]): { updated: { uuid: string; reference: string; removed: string[]; added: string[] }[]; commands: { type: "libraries.updatePart"; args: Record<string, unknown> }[] } {
+export function cellPartUpdates(open: Project, id: string, label: string | undefined, symbol: LibSymbol, parts?: string[]): { updated: { uuid: string; reference: string; removed: string[]; added: string[] }[]; commands: { type: "libraries.updatePart"; args: Record<string, unknown> }[] } {
   const uses = cellPartUses(open, id, label, symbol);
   const unknown = (parts ?? []).filter((x) => !uses.some((u) => u.uuid === x || u.reference === x));
-  if (unknown.length) throw new Error(`Not a part of cell ${label ?? (typeof id === "string" ? id : id[0])} here: ${unknown.join(", ")}`);
+  if (unknown.length) throw new Error(`Not a part of cell ${label ?? id} here: ${unknown.join(", ")}`);
   const want = uses.filter((u) => !u.current && (!parts?.length || parts.includes(u.uuid) || parts.includes(u.reference)));
   const kicad = libSymbolKicad(symbol);
   const updated: { uuid: string; reference: string; removed: string[]; added: string[] }[] = [];

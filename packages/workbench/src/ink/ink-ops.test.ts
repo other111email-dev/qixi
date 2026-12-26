@@ -28,6 +28,9 @@ describe("ink layer with a non-design InkStore", () => {
     const r = inkRemoval(store.marks(), new Set([strokeKey(view, "c")]));
     expect(r.erase).toEqual(["ink-3"]);
     expect(r.add.map((x) => x.strokes.map((s) => s.id))).toEqual([["d"]]);
+    // One that was flat on the 3D view goes back flat, not read into the model (Qixi Q0088).
+    expect(r.add[0]!.flat).toBeUndefined();
+    expect(inkRemoval(store.marks(), new Set([strokeKey(view, "c")]), (_m, id) => id === "d").add).toEqual([{ space: view, strokes: [stroke("d", 40)], flat: true }]);
     await applyInkChange(store, r);
     expect(store.marks().flatMap((m) => m.strokes.map((s) => s.id))).toEqual(["a", "b", "d"]);
   });

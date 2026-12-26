@@ -20,7 +20,7 @@ test.afterEach(async () => {
   // Leave the knowledge base as it was: the test's cell goes, the prefs come back.
   if (me && made.length) await me.call("files.delete", { paths: [...made], root: "kb", why: "b37-v1 spec cleanup", confirm: true }).catch((e: unknown) => console.warn(`b37-v1 cleanup: ${(e as Error).message}`));
   made.length = 0;
-  if (me && prefsBefore) await me.call("prefs.set", { prefs: { workspace: prefsBefore.workspace ?? { cells: [] }, recent: prefsBefore.recent ?? { zhinu: [] } } as Prefs }).catch(() => undefined);
+  if (me && prefsBefore) await me.call("prefs.set", { prefs: { workspace: prefsBefore.workspace ?? { zhinu: [] }, recent: prefsBefore.recent ?? { zhinu: [] } } as Prefs }).catch(() => undefined);
   ai?.close();
   second?.close();
   me?.close();
@@ -50,7 +50,7 @@ test("the part's wiki page says who verified: a model, then a person over it; Ve
   await expect(ai.call("dispatch", { commands: [{ type: "provenance.verify", args: { target: fact } }] as never })).rejects.toThrow(/own work/);
   await second.call("dispatch", { commands: [{ type: "provenance.verify", args: { target: fact, how: "re-derived", note: "R1 feeds C1: the series arm" } }] as never });
   made.push((await me.call("knowledge.wiki", {})).dir.split("/").slice(0, 2).join("/"));
-  await me.call("prefs.set", { prefs: { workspace: { cells: [designId] } } as Prefs });
+  await me.call("prefs.set", { prefs: { workspace: { zhinu: [designId] } } as Prefs });
 
   await page.goto(`/?design=${encodeURIComponent(designId)}`);
   await expect(page.locator(".conn-live")).toBeVisible({ timeout: 30_000 });

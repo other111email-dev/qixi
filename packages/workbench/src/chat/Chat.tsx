@@ -5,7 +5,8 @@
  * The app supplies a `ChatHost` (how a message is sent and the answer streams back) and plugs in its
  * extras: the head (model, settings), its own items and actions, more buttons by the message box.
  */
-import { type ChatAgentState, CLAUDE_CODE_MODES, claudeCodeModeInfo, type ClaudeCodeMode, type ChatAttachment, type ChatFocus, PERMISSION_ANSWERS, type PermissionRequest } from "@zhinu/core";
+import { type ChatAgentState, CLAUDE_CODE_MODE_DEFAULT, claudeCodeModeInfo, claudeCodeMoreThanUsual, type ClaudeCodeMode, type ChatAttachment, type ChatFocus, PERMISSION_ANSWERS, type PermissionRequest } from "@zhinu/core";
+import { ChatClaudeCodeCtx } from "./claude-code-mode.tsx";
 import { type ReactNode, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import { type ChatHost, SHOW_PERMISSION_EVENT, type SlashCommand, type SlashContext } from "../adapters.ts";
 import { type ChatItem, type ChatStore, type ShownAttachment, shownOf, shownSaved } from "./chat-store.ts";
@@ -97,6 +98,10 @@ export interface ChatProps {
    * batch 22 N; moved under the box in batch 23, D0444).
    */
   agentChanges?: { mode: "propose" | "direct"; set(mode: "propose" | "direct"): void };
+  /** The person's Claude Code mode for new chats (Settings → Agents): a chat that lets more through than that says so under the box. */
+  claudeCodeUsual?: ClaudeCodeMode | undefined;
+  /** Whose AI answers (Q0080: this computer's own, the server's, the person's): what the chat knows of its agent is read again when it changes. */
+  whoseAi?: string | undefined;
   /** The model, first in the line under the box; a click opens the model settings (`open`: they are open). */
   model?: { label: string; title?: string; open?: boolean; onClick(): void };
   /** The model's effort, when the provider has one ("high"). */
@@ -163,8 +168,11 @@ export function Chat(p: ChatProps) {
   const list = useRef<HTMLDivElement>(null);
   const attachInput = useRef<HTMLInputElement>(null);
   // Claude Code in the chat (Qixi Q0015): its mode for this chat and the cards already waiting (a second window, a
-  // reload), read on open and after each answer.
+  // reload), read on open, after each answer and whenever something else may have changed it, since the line under the
+  // box must be right (Q0087): the model's panel, another AI chosen, the person's usual mode, New chat, the session map.
   const [agent, setAgent] = useState<ChatAgentState>();
+  const [fresh, setFresh] = useState(0);
+  const modeSet = useSyncExternalStore(store.subscribe, () => store.modeSet);
   useEffect(() => {
     const a = host?.agent;
     if (!a) return;
@@ -177,7 +185,7 @@ export function Chat(p: ChatProps) {
     return () => {
       live = false;
     };
-  }, [host, store, p.historyKey, running]);
+  }, [host, store, p.historyKey, running, p.model?.open, p.whoseAi, p.claudeCodeUsual, fresh, modeSet]);
   const claudeCode = host?.agent && agent?.provider === "claude-code" && agent.mode ? { mode: agent.mode, set: (m: ClaudeCodeMode) => void host.agent!.state(m).then(setAgent, () => undefined) } : undefined;
   // The session map's "1 waiting" (Qixi Q0015): bring that card into view.
   useEffect(() => {
@@ -520,7 +528,7 @@ export function Chat(p: ChatProps) {
 
   const newChat = () => {
     if (!chats) return;
-    void chats.reset().catch(() => undefined);
+    void chats.reset().then(() => setFresh((n) => n + 1), () => undefined); // it starts in the person's usual mode
     store.sent = false;
     store.pending = [];
     store.set([], false);
@@ -580,7 +588,7 @@ export function Chat(p: ChatProps) {
       {/* The transcript's own box: a list of chats over it ends above the message box, whatever its width. */}
       <div className="chat-middle">
         {!side && chatList}
-        {p.aboveList}
+        <ChatClaudeCodeCtx.Provider value={claudeCode}>{p.aboveList}</ChatClaudeCodeCtx.Provider>
         <div className="chat-list" ref={list}>
           {items.length === 0 && !p.hideWelcome && <Markdown className="msg msg-ai chat-welcome" text={p.welcome} />}
           {items.map((it, i) => p.renderItem?.(it, i, items) ?? <DefaultItem key={i} it={it} p={p} />)}
@@ -617,7 +625,7 @@ export function Chat(p: ChatProps) {
       <ChatInput running={running} hasPending={pending.length > 0} onSend={send} onStop={p.onStop} placeholder={p.placeholder} insert={p.insert} leading={<PlusMenu onFile={() => attachInput.current?.click()} {...(p.onCamera ? { onCamera: p.onCamera } : {})} items={p.plusItems ?? []} />}>
         {p.inputExtra}
       </ChatInput>
-      <ChatLine model={p.model} effort={p.effort} agentChanges={p.agentChanges} claudeCode={claudeCode} running={running} fill={p.contextFill} />
+      <ChatLine model={p.model} effort={p.effort} agentChanges={p.agentChanges} claudeCode={claudeCode?.mode} usual={p.claudeCodeUsual ?? CLAUDE_CODE_MODE_DEFAULT} running={running} fill={p.contextFill} />
     </div>
     </div>
   );
@@ -640,7 +648,7 @@ function useMenu() {
 
 /**
  * The design-changes menu (batch 22 N; named in Qixi Q0015): Auto or Propose, each with its line. It says which menu it
- * is ("Design changes: Auto"), so its "Auto" reads apart from Claude Code's beside it.
+ * is ("Design changes: Auto"), so its "Auto" reads apart from Claude Code's, in the model's panel (Q0087).
  */
 function AgentChangesMenu({ mode, set }: { mode: AgentMode; set(mode: AgentMode): void }) {
   const m = useMenu();
@@ -652,29 +660,6 @@ function AgentChangesMenu({ mode, set }: { mode: AgentMode; set(mode: AgentMode)
       {m.open && (
         <div className="chat-menu chat-menu-up chat-menu-right" role="menu" aria-label="Design changes">
           {AGENT_MODES.map((x) => (
-            <button key={x.value} type="button" role="menuitemradio" aria-checked={x.value === mode} className={x.value === mode ? "on" : ""} onClick={() => { m.setOpen(false); set(x.value); }}>
-              <strong>{x.label}</strong>
-              <span className="muted">{x.line}</span>
-            </button>
-          ))}
-        </div>
-      )}
-    </div>
-  );
-}
-
-/** Claude Code's mode for this chat (Qixi Q0015): Ask, Accept edits, Auto, Plan; the default for new chats is in Settings → Agents. */
-function ClaudeCodeMenu({ mode, set }: { mode: ClaudeCodeMode; set(mode: ClaudeCodeMode): void }) {
-  const m = useMenu();
-  const info = claudeCodeModeInfo(mode);
-  return (
-    <div className="chat-menu-anchor chat-mode" ref={m.box}>
-      <button type="button" className="chat-line-item" aria-haspopup="menu" aria-expanded={m.open} aria-label="Claude Code mode" title={`Claude Code: ${info.label}. ${info.line} For this chat; new chats start in Settings → Agents' mode.`} onClick={() => m.setOpen((o) => !o)}>
-        Claude Code: {info.label} ▾
-      </button>
-      {m.open && (
-        <div className="chat-menu chat-menu-up chat-menu-right" role="menu" aria-label="Claude Code mode">
-          {CLAUDE_CODE_MODES.map((x) => (
             <button key={x.value} type="button" role="menuitemradio" aria-checked={x.value === mode} className={x.value === mode ? "on" : ""} onClick={() => { m.setOpen(false); set(x.value); }}>
               <strong>{x.label}</strong>
               <span className="muted">{x.line}</span>
@@ -731,18 +716,22 @@ export function PermissionCard({ request: r, answered, by, onAnswer }: { request
 
 /**
  * The quiet line under the message box (batch 23 item 2, D0444; Claude desktop's): the model (a click opens its
- * settings), the effort, the Auto / Manual menu and a ring (how full the context is, or spinning while an answer
- * runs). What a provider lacks is left out.
+ * settings, Claude Code's mode among them), the effort, the Auto / Propose menu and a ring (how full the context is, or spinning while an answer
+ * runs). What a provider lacks is left out. Claude Code's mode is named here only while this chat lets more through than
+ * the person's chats usually do (Q0087).
  */
-function ChatLine({ model, effort, agentChanges, claudeCode, running, fill }: { model: ChatProps["model"]; effort: string | undefined; agentChanges: ChatProps["agentChanges"]; claudeCode: { mode: ClaudeCodeMode; set(m: ClaudeCodeMode): void } | undefined; running: boolean; fill: number | undefined }) {
+function ChatLine({ model, effort, agentChanges, claudeCode, usual, running, fill }: { model: ChatProps["model"]; effort: string | undefined; agentChanges: ChatProps["agentChanges"]; claudeCode: ClaudeCodeMode | undefined; usual: ClaudeCodeMode; running: boolean; fill: number | undefined }) {
   if (!model && !agentChanges && !running && fill === undefined) return null;
+  const cc = claudeCode && claudeCodeModeInfo(claudeCode);
   const pct = fill === undefined ? undefined : Math.round(Math.min(1, Math.max(0, fill)) * 100);
   return (
     <div className="chat-line" aria-label="Chat settings">
-      {model && <button type="button" className="chat-line-item chat-model" onClick={model.onClick} aria-pressed={!!model.open} title={model.title ?? "The model; click for its settings"}>{model.label}</button>}
+      {model && <button type="button" className="chat-line-item chat-model" onClick={model.onClick} aria-pressed={!!model.open} title={`${model.title ?? "The model; click for its settings"}${cc ? ` Claude Code: ${cc.label}.` : ""}`}>{model.label}</button>}
       {effort && <span className="chat-line-item chat-effort" title="The model's effort (in the model settings)">{effort}</span>}
       {agentChanges && <AgentChangesMenu {...agentChanges} />}
-      {claudeCode && <ClaudeCodeMenu {...claudeCode} />}
+      {cc && claudeCodeMoreThanUsual(cc.value, usual) && (
+        <button type="button" className="chat-line-item" onClick={() => model && !model.open && model.onClick()} title={`Claude Code: ${cc.label}. ${cc.line} Your new chats start in ${claudeCodeModeInfo(usual).label}; click the model to change this chat's.`}>Claude Code: {cc.label}</button>
+      )}
       {(running || pct !== undefined) && (
         <span
           className={`chat-ring${running ? " running" : ""}`}

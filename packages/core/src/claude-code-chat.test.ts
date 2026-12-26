@@ -1,6 +1,6 @@
 /** Claude Code in the Qixi chat (Qixi Q0015): the design-file guard, what a card says and covers, the settings handed over. */
 import { describe, expect, it } from "vitest";
-import { bashKind, claudeCodeModeInfo, claudeCodeSettings, cliMode, describePermission, folderWithin, guardedPath, offersFor, parseAlwaysFile, ruleCovers } from "./claude-code-chat.ts";
+import { bashKind, claudeCodeModeInfo, claudeCodeMoreThanUsual, claudeCodeSettings, cliMode, describePermission, folderWithin, guardedPath, offersFor, parseAlwaysFile, ruleCovers } from "./claude-code-chat.ts";
 
 const rel = (kb: string) => (p: string) => (p.startsWith(`${kb}/`) ? p.slice(kb.length + 1) : p.startsWith("/") ? undefined : p);
 
@@ -98,4 +98,16 @@ it("hands Claude Code deny rules for design files (relative and absolute) and as
   // Claude Code's own name for Ask (review fix 2).
   expect(cliMode("manual")).toBe("default");
   expect(cliMode("auto")).toBe("auto");
+});
+
+it("a chat says under its box that it lets more through than usual (Q0087)", () => {
+  for (const m of ["manual", "acceptEdits", "auto", "plan"] as const) expect(claudeCodeMoreThanUsual(m, m)).toBe(false);
+  expect(claudeCodeMoreThanUsual("auto", "manual")).toBe(true);
+  expect(claudeCodeMoreThanUsual("auto", "acceptEdits")).toBe(true); // commands go ahead too
+  expect(claudeCodeMoreThanUsual("acceptEdits", "auto")).toBe(true); // every edit, unjudged
+  expect(claudeCodeMoreThanUsual("acceptEdits", "plan")).toBe(true);
+  for (const usual of ["auto", "acceptEdits", "plan", "manual"] as const) {
+    expect(claudeCodeMoreThanUsual("manual", usual)).toBe(false);
+    expect(claudeCodeMoreThanUsual("plan", usual)).toBe(false);
+  }
 });

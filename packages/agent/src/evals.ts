@@ -12,7 +12,7 @@ import type { ChatEvent, ChatModel, TurnContext } from "./providers/types.ts";
 export interface EvalCase {
   id: string;
   question: string;
-  /** The cell to open first (the knowledge base's cell id, e.g. "usb-led"). */
+  /** The cell to open first (the knowledge base's cell id, e.g. "my/usb-led"). */
   cell: string;
   expect: {
     /** A step card must come from the turn (make_steps, show_probe, create_walkthrough). */

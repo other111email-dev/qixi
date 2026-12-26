@@ -29,6 +29,12 @@ export const cliMode = (m: ClaudeCodeMode): string => (m === "manual" ? "default
 export const isClaudeCodeMode = (m: unknown): m is ClaudeCodeMode => CLAUDE_CODE_MODES.some((x) => x.value === m);
 export const claudeCodeModeInfo = (m: ClaudeCodeMode | undefined) => CLAUDE_CODE_MODES.find((x) => x.value === m) ?? CLAUDE_CODE_MODES.find((x) => x.value === CLAUDE_CODE_MODE_DEFAULT)!;
 
+/**
+ * Whether a chat's mode lets things through without asking that the person's usual mode (new chats', Settings → Agents)
+ * asks about or judges: Auto or Accept edits, when that isn't the usual one. The chat then names it under its box (Q0087).
+ */
+export const claudeCodeMoreThanUsual = (mode: ClaudeCodeMode, usual: ClaudeCodeMode): boolean => mode !== usual && (mode === "auto" || mode === "acceptEdits");
+
 /** The person's answer on a permission card. */
 export type PermissionAnswer = "allow" | "allow-chat" | "allow-folder" | "deny";
 

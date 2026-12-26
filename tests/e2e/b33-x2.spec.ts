@@ -38,7 +38,7 @@ test.afterEach(async () => {
   if (c) {
     // The cell open before the test is open again after it (batch 33 X review, as b33-x1's spec).
     if (openBefore) await c.call("cell.open", { id: openBefore }).catch(() => undefined);
-    if (prefsBefore) await c.call("prefs.set", { prefs: { workspace: prefsBefore.workspace ?? { cells: [] }, recent: prefsBefore.recent ?? { zhinu: [] } } as Prefs }).catch(() => undefined);
+    if (prefsBefore) await c.call("prefs.set", { prefs: { workspace: prefsBefore.workspace ?? { zhinu: [] }, recent: prefsBefore.recent ?? { zhinu: [] } } as Prefs }).catch(() => undefined);
     for (const path of made) await c.call("files.delete", { paths: [path], root: "kb", why: "b33-x2 spec cleanup", confirm: true, name: path.split("/").pop()! }).catch(() => undefined);
   }
   for (const d of dirs) if (kb) rmSync(join(kb, d), { recursive: true, force: true });

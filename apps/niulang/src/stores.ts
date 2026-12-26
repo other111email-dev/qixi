@@ -5,7 +5,7 @@
  */
 import { describePlace, inkSpaceKey, type InkSpace, type InkWorld, type KbInk, type Stroke, type KbWhiteboard, type KbInkMethods, type KbWhiteboardMethods, placeName } from "@zhinu/core";
 import type { InkMark, InkStore, NewInk, WhiteboardStore } from "@qixi/workbench";
-import type { ViewInkMark } from "./view-ink.ts";
+import { flatStroke, isView, type ViewInkMark } from "./view-ink.ts";
 
 type KbMethods = KbInkMethods & KbWhiteboardMethods;
 /** What the stores need of a session client. */
@@ -32,6 +32,8 @@ export type NiulangInkStore = InkStore & {
   follows(window: string, cell: string): boolean;
   /** "Keep it flat": the mark's strokes kept again with no place in the model (2D view ink, as before L4). */
   flatten(id: string): Promise<void>;
+  /** "Put it in 3D", its counterpart (Qixi Q0088): these marks' flat strokes read into the model, from the camera they were drawn at. */
+  putIn3d(ids: string[]): Promise<void>;
   /** Show through on or off for these strokes (Niulang 0222), through the session (`kb.ink.through`, who and when kept). */
   through(strokes: { mark: string; stroke: string }[], on: boolean): Promise<void>;
   /**
@@ -119,6 +121,31 @@ export function kbInkStore(call: KbCall, events?: KbInkEvents): NiulangInkStore 
       await reread(key);
       changed();
     },
+    async putIn3d(ids) {
+      const keys = new Set<string>();
+      let unread = 0;
+      try {
+        for (const id of ids) {
+          const key = keyOf(id);
+          const m = (key ? byKey.get(key)?.find((x) => x.id === id) : undefined) as ViewInkMark | undefined;
+          if (!key || !m) continue;
+          const flat = m.strokes.filter((st) => flatStroke(m, st.id));
+          const read = flat.length ? worldFor({ space: m.space, strokes: flat }) : undefined;
+          if (!read) {
+            unread += flat.length;
+            continue;
+          }
+          const world = m.strokes.flatMap((st) => read.find((w) => w.stroke === st.id) ?? m.world?.find((w) => w.stroke === st.id) ?? []);
+          // Rewritten in place, as Keep it flat: still who drew it, when.
+          await call("kb.ink.put", { space: key, ink: { space: m.space as unknown as Record<string, unknown>, strokes: m.strokes, world }, replaces: id });
+          keys.add(key);
+        }
+      } finally {
+        for (const k of keys) await reread(k);
+        if (keys.size) changed();
+      }
+      if (unread) throw new Error(`${unread === 1 ? "A stroke" : `${unread} strokes`} couldn't be read into the model, and stay${unread === 1 ? "s" : ""} flat`);
+    },
     async through(list, on) {
       const byKey = new Map<string, { marks: Set<string>; strokes: Set<string> }>();
       for (const { mark, stroke } of list) {
@@ -151,6 +178,7 @@ export function kbInkStore(call: KbCall, events?: KbInkEvents): NiulangInkStore 
       for (const k of keys) await reread(k);
       if (keys.size) changed();
     },
+    flat: (m, stroke) => isView(m.space as InkSpace) && flatStroke(m, stroke),
     describe(space, marks, target) {
       const s = space as InkSpace;
       return describeWithWorld(s, marks, target?.info?.(s) ?? { name: target?.name(s) ?? placeName(s) });
@@ -179,7 +207,7 @@ export function kbInkStore(call: KbCall, events?: KbInkEvents): NiulangInkStore 
         return id;
       }
       const key = inkSpaceKey(ink.space);
-      // The global Draw over the 3D view (Qixi Q0030): flat, pinned to its camera; the 3D window's own Ink lies it on the faces.
+      // Started on the 3D view, it is read into the model; asked flat, or started in another window, it is pinned to its camera (Qixi Q0088).
       const world = ink.flat ? flatWorld(ink.strokes) : worldFor(ink);
       const { id } = await call("kb.ink.put", { space: key, ink: { space: ink.space as unknown as Record<string, unknown>, strokes: ink.strokes, ...(world ? { world } : {}) } });
       await reread(key);

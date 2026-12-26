@@ -17,9 +17,9 @@ export async function addExample(z: Z, id: string, name: string, another = false
     if (r.item) {
       // No cell of Zhinü's: into Niulang's Workspace, as Niulang does itself, and shown there. Who has none there yet gets
       // their first list from Niulang when it opens the cell.
-      const theirs = (await client.call("prefs.get", {})).workspace?.cells;
+      const theirs = (await client.call("prefs.get", {})).workspace?.niulang;
       // Asked of the server, not setPrefs: that would show this window Niulang's list alone until the answer.
-      if (theirs && !theirs.includes(r.item)) await client.call("prefs.set", { prefs: { workspace: { cells: [...theirs, r.item] } } });
+      if (theirs && !theirs.includes(r.item)) await client.call("prefs.set", { prefs: { workspace: { niulang: [...theirs, r.item] } } });
       if (!window.open(niulangUrl(r.item), "qixi-niulang")) toast(`${name} is in your knowledge base: open it in Niulang (the browser kept its window from opening)`);
       else if (r.made) toast(`Added ${name} to your knowledge base, open in Niulang`);
       return undefined;
@@ -27,7 +27,7 @@ export async function addExample(z: Z, id: string, name: string, another = false
     // Its steps come up as it opens (D0540): picked from the list, also when it is there already.
     if (r.made || !another) guideNext(r.designId);
     const kept = await workspaceWith(client, r.designId);
-    if (kept) z.setPrefs({ workspace: { cells: kept } });
+    if (kept) z.setPrefs({ workspace: { zhinu: kept } });
     await z.src.refreshDesigns();
     window.dispatchEvent(new CustomEvent("zhinu-open-cell-front", { detail: { cell: r.designId } }));
     toast(r.made ? `Added ${name} to your knowledge base: change it as you like` : `${name} was already in your knowledge base`);
@@ -40,7 +40,7 @@ export async function addExample(z: Z, id: string, name: string, another = false
 
 /** The person's Workspace list with a cell added; undefined: it is there. Read afresh, so what was kept meanwhile (here or in another window) isn't written over. */
 export async function workspaceWith(client: Pick<SessionClient, "call">, cell: string): Promise<string[] | undefined> {
-  const mine = (await client.call("prefs.get", {})).workspace?.cells ?? [];
+  const mine = (await client.call("prefs.get", {})).workspace?.zhinu ?? [];
   return mine.includes(cell) ? undefined : [...mine, cell];
 }
 

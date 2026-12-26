@@ -20,6 +20,7 @@ import { type ReactNode, useCallback, useEffect, useRef, useState } from "react"
 import { installWindowZoom } from "./window-zoom.ts";
 import { closePanel } from "./before-close.ts";
 import { popoutWindows } from "./popout-windows.ts";
+import { installWindowPalettes } from "./window-palette.ts";
 import { CHAT_PANEL, chatBar } from "../chat/chat-bar.ts";
 import { ChatTab } from "../chat/ChatTab.tsx";
 import { titleSlots, useTitleClaimed } from "./title-slots.ts";
@@ -403,7 +404,9 @@ export function setUpWindows(api: DockviewApi, s: WindowSetup): { dispose(): voi
     if (w && !api.getPopouts().some((p) => p.window === w)) popoutWindows.remove(w);
   });
   for (const p of api.getPopouts()) if (p.window) popoutWindows.add(p.window);
+  // Each window in its own colours (batch 50, Q0086).
+  const palettes = installWindowPalettes(api);
   // Minimum widths and folding to a tab (batch 36 M, Q0034).
   const fit = installWindowFit(api, s);
-  return { dispose: () => { front.dispose(); pop.dispose(); unpop.dispose(); fit.dispose(); } };
+  return { dispose: () => { front.dispose(); pop.dispose(); unpop.dispose(); palettes.dispose(); fit.dispose(); } };
 }

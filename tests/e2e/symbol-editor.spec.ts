@@ -27,7 +27,7 @@ let prefsBefore: Prefs | undefined;
 test.afterEach(async () => {
   if (!prefsBefore) return;
   const c = await connectSession(RPC, ben, WebSocket as never);
-  await c.call("prefs.set", { prefs: { workspace: prefsBefore.workspace ?? { cells: [] }, recent: prefsBefore.recent ?? { zhinu: [] } } as Prefs }).catch(() => undefined);
+  await c.call("prefs.set", { prefs: { workspace: prefsBefore.workspace ?? { zhinu: [] }, recent: prefsBefore.recent ?? { zhinu: [] } } as Prefs }).catch(() => undefined);
   c.close();
   prefsBefore = undefined;
 });

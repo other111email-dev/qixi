@@ -212,8 +212,8 @@ test("review 5, 12: closing the pill's search gives the focus back to the pill; 
 test("review 6, 2 (batch 27 e3): Find a cell lists on a click and ignores ↓ Enter once closed; Enter on a Workspace row's × only removes it", async ({ page }) => {
   // Both cells in the Workspace (set through the session: this spec doesn't lean on what others left).
   const c = await connectSession(`ws://localhost:${process.env["ZHINU_E2E_PORT"] ?? 5190}/rpc`, { kind: "human", id: "Ben" } satisfies Actor, WebSocket as never);
-  const before = (await c.call("prefs.get", {})).workspace?.cells ?? [];
-  await c.call("prefs.set", { prefs: { workspace: { cells: [...new Set([...before, "fixture/rc_filter", "fixture/label_on_wire"])] } } });
+  const before = (await c.call("prefs.get", {})).workspace?.zhinu ?? [];
+  await c.call("prefs.set", { prefs: { workspace: { zhinu: [...new Set([...before, "fixture/rc_filter", "fixture/label_on_wire"])] } } });
   c.close();
   await open(page, "fixture/label_on_wire");
   const rcWindows = await page.locator('.schematic[data-cell="fixture/rc_filter"]').count();
