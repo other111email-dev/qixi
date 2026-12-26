@@ -248,6 +248,14 @@ export class WiredScene {
     for (const m of p.movers) m.pivot.quaternion.setFromAxisAngle(new THREE.Vector3(...m.def.axis).normalize(), (deg * Math.PI) / 180);
     this.viewer.render();
   }
+  /** No run: every servo's arm where the part starts, as first drawn. */
+  restArms(): void {
+    for (const [ref, p] of this.parts) if (p.part.kind === "servo") this.setAngle(ref, p.part.start ?? 0);
+  }
+  /** Each servo's angle as drawn (deg), for tests. */
+  angles(): Record<string, number> {
+    return Object.fromEntries([...this.parts].flatMap(([r, p]) => (p.angle === undefined ? [] : [[r, p.angle]])));
+  }
   /** Which way each arm really points in the picture (deg about z, by its body's place), for tests. */
   arms(): Record<string, number> {
     return Object.fromEntries([...this.parts].filter(([, p]) => p.part.kind === "servo" && p.movers[0]).map(([r, p]) => {

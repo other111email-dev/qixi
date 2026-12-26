@@ -91,3 +91,15 @@ test("3: in an assembly the breadboard stands as one piece, and the assembly's o
   scene.show(view, undefined, stand);
   expect(scene.drawsOf()).toEqual([]);
 });
+
+test("batch 49: without a run a servo's horn goes back to where the part starts", () => {
+  const servo: WiringPart = { ref: "M1", kind: "servo", pins: [], connect: legs({ 1: 0 }), start: 15 };
+  const { scene } = stage([servo]);
+  const rest = scene.arms()["M1"]!;
+  expect(scene.angles()).toEqual({ M1: 15 });
+  scene.setAngle("M1", 70);
+  expect(scene.arms()["M1"]).toBeCloseTo(rest + 55);
+  scene.restArms();
+  expect(scene.arms()["M1"]).toBeCloseTo(rest);
+  expect(scene.angles()).toEqual({ M1: 15 });
+});

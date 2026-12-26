@@ -1,22 +1,25 @@
 /**
- * The breadboard in Zhinü's layout window (batch 47 item 2), on the example Knob arm: a click on Breadboard in the
- * Workspace shows it there, alone though it stands in the cell's assembly; what is clicked on it is selected in the
- * schematic and the other way round; the PCB / Breadboard choice; and a run started elsewhere is followed. With the
- * Niulang add-on off it is still there, drawn plain.
+ * A cell's assembly in Zhinü's layout window (batch 47 item 2, batch 49 item 1), on the example Knob arm: a click on
+ * Assembly in the Workspace shows its stand, arm, weight and servo with the breadboard beside them; what is clicked on the
+ * breadboard is selected in the schematic and the other way round, a mechanical part selects nothing and can't be moved;
+ * the PCB / Assembly choice; and a run started elsewhere turns the arm. With the Niulang add-on off the breadboard is
+ * still there, drawn plain.
  *
  * The program is fixtures/firmware/servo-tone, committed built, so this runs without the Arduino tools and Servo library.
  * Run: cd tests/e2e && ZHINU_SAFE_MEM=4G NIULANG_E2E_PORT=6320 ../../scripts/safe-run.sh npx playwright test -c niulang/playwright.config.ts --workers=1 b47-a-layout-breadboard.spec.ts
  * Pictures (light and dark) with B47_SHOTS=<folder>.
  */
 import { type ChildProcess, spawn } from "node:child_process";
-import { closeSync, copyFileSync, mkdirSync, mkdtempSync, openSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { closeSync, copyFileSync, mkdirSync, mkdtempSync, openSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, type Page, test } from "@playwright/test";
 import { type Anchor, connectSession, findSymbols, symbolBox } from "@zhinu/core";
 
 type XY = { x: number; y: number };
-type W = { __zhinuBreadboard: { scene: { screenOf(ref: string, body?: string): XY | undefined; screenOfPoint(ref: string, point: string): XY | undefined; spotsLit(): number; lights(): Record<string, number>; arms(): Record<string, number> } } };
+type Pose = { translate: number[]; rotate: number[] };
+type V = { bodyKeys(): string[]; poseOf(instance: string): Pose | undefined; project(p: number[]): XY | undefined; pickPoint(x: number, y: number): { instance: string } | undefined; getCamera(): { position: number[]; target: number[] }; setCamera(c: { position: number[]; target: number[] }): void; canvas: HTMLCanvasElement };
+type W = { __zhinuBreadboard: { scene: { screenOf(ref: string, body?: string): XY | undefined; screenOfPoint(ref: string, point: string): XY | undefined; spotsLit(): number; lights(): Record<string, number>; angles(): Record<string, number> }; viewer: V } };
 const ROOT = join(import.meta.dirname, "../../.."), SHOTS = process.env.B47_SHOTS;
 const PORT = Number(process.env.NIULANG_E2E_PORT ?? 5203) + 2, URL_ = `http://localhost:${PORT}`;
 let server: ChildProcess, dir: string;
@@ -83,8 +86,15 @@ test("Zhinü's layout window shows the breadboard, probes both ways with the sch
   expect(scripts.length).toBeGreaterThan(0);
   await expect(says).toContainText("No run");
   await expect(page.getByRole("button", { name: "Open in Niulang" })).toBeVisible();
-  await expect(page.getByTestId("assembly-rest")).toBeVisible();
+  // Everything of the assembly beside the breadboard, where Niulang has it (batch 49 item 1).
+  const placed = (await c.call("niulang.assembly.get" as never, { item: "knob-arm" } as never)) as unknown as { instances: { id: string; alias: string; transform: Pose }[] };
+  const poses = (ids: string[]) => page.evaluate((x) => Object.fromEntries(x.map((i) => [i, (window as unknown as W).__zhinuBreadboard.viewer.poseOf(i)])), ids);
+  await expect(says).toContainText(`${placed.instances.length} mechanical`, { timeout: 60_000 });
+  expect(placed.instances.map((i) => i.alias).join(" ")).toMatch(/Stand|Arm|Servo/);
+  const asDesigned = async () => { const now = await poses(placed.instances.map((i) => i.id)); for (const i of placed.instances) for (const k of ["translate", "rotate"] as const) i.transform[k].forEach((x, n) => expect(now[i.id]![k][n]).toBeCloseTo(x, 4)); };
   await expect(page.locator(".breadboard-says")).not.toContainText("Making the real", { timeout: 60_000 });
+  await asDesigned();
+  await shots(page, "layout-assembly");
 
   // Its size and its view as it opened, printed below beside those after F.
   const look0 = () => page.evaluate(() => { const g = (window as unknown as W).__zhinuBreadboard.scene, e = document.querySelector('[data-testid="layout-breadboard"]')!, p = g.screenOf("RV1")!; return `${e.clientWidth} x ${e.clientHeight}, RV1 at ${p.x.toFixed(1)}, ${p.y.toFixed(1)}`; });
@@ -93,6 +103,17 @@ test("Zhinü's layout window shows the breadboard, probes both ways with the sch
   const spot = async (f: "screenOf" | "screenOfPoint", ref: string, b?: string) => { const box = (await board.boundingBox())!, p = (await page.evaluate(([g, r, q]) => (window as unknown as W).__zhinuBreadboard.scene[g as "screenOf"](r!, q), [f, ref, b] as const))!; return { x: box.x + p.x, y: box.y + p.y }; };
   const lit = () => page.evaluate(() => (window as unknown as W).__zhinuBreadboard.scene.spotsLit());
   const picked = async () => (await c.call("selection.get", {}))?.anchors ?? [];
+  /** Close to the breadboard: with the whole assembly in the picture its holes are a pixel apart. */
+  const closer = () => page.evaluate(() => {
+    const { scene, viewer } = (window as unknown as W).__zhinuBreadboard, box = viewer.canvas.getBoundingClientRect(), cam = viewer.getCamera(), k = scene.screenOf("RV1")!;
+    // Along the ray to the potentiometer, found by where it is on the screen: a third of the way each time.
+    const d = cam.target.map((x, i) => x - cam.position[i]!), l = Math.hypot(...d), f = d.map((x) => x / l);
+    const right = [f[1]!, -f[0]!, 0], rl = Math.hypot(...right), r = right.map((x) => x / rl), u = [r[1]! * f[2]! - r[2]! * f[1]!, r[2]! * f[0]! - r[0]! * f[2]!, r[0]! * f[1]! - r[1]! * f[0]!];
+    const per = (2 * l * Math.tan((20 * Math.PI) / 180)) / box.height, sx = (k.x - box.width / 2) * per, sy = (box.height / 2 - k.y) * per;
+    const to = cam.target.map((x, i) => x + r[i]! * sx + u[i]! * sy);
+    viewer.setCamera({ target: to, position: to.map((x, i) => x - f[i]! * l * 0.45) });
+  });
+  for (let i = 0; i < 3; i++) await closer();
   const pot = await spot("screenOf", "RV1", "knob");
   await page.mouse.move(pot.x, pot.y + 2);
   await expect(page.getByTestId("breadboard-tip")).toContainText("RV1");
@@ -130,21 +151,47 @@ test("Zhinü's layout window shows the breadboard, probes both ways with the sch
   expect(await lit()).toBeGreaterThan(3);
   await shots(page, "layout-hole");
 
+  // ---------- A mechanical part: its name, no selection, and it stays where it is ----------
+  await page.getByRole("button", { name: "Fit", exact: true }).last().click();
+  const arm = placed.instances.find((i) => /^Arm/.test(i.alias))!, stand = placed.instances.find((i) => /^Stand/.test(i.alias))!;
+  const onPart = (id: string) => page.evaluate((want) => {
+    const { viewer } = (window as unknown as W).__zhinuBreadboard, r = viewer.canvas.getBoundingClientRect();
+    for (let y = r.top + 4; y < r.bottom - 4; y += 5) for (let x = r.left + 4; x < r.right - 4; x += 5) if ([[0, 0], [3, 0], [0, 3], [-3, 0], [0, -3]].every(([a, b]) => viewer.pickPoint(x + a!, y + b!)?.instance === want)) return { x, y };
+    return undefined;
+  }, id);
+  const at0 = (await onPart(stand.id))!;
+  expect(at0).toBeDefined();
+  await page.mouse.move(at0.x, at0.y);
+  await expect(page.getByTestId("breadboard-tip")).toContainText(stand.alias);
+  await page.mouse.click(at0.x, at0.y);
+  await expect.poll(picked).toEqual([]);
+  await expect(board).toHaveAttribute("data-picked", "");
+  await page.mouse.down();
+  await page.mouse.move(at0.x + 40, at0.y + 10, { steps: 4 });
+  await page.mouse.up();
+  await asDesigned();
+
   // ---------- A run started elsewhere ----------
-  const arms = async () => (await page.evaluate(() => (window as unknown as W).__zhinuBreadboard.scene.arms()))["M1"]!;
-  const rest = await arms(), start = v.parts.find((p) => p.ref === "M1")!.start ?? 0;
+  const horns = () => page.evaluate(() => (window as unknown as W).__zhinuBreadboard.scene.angles()), hornsAtRest = await horns();
+  const turned = async () => { const q = (await poses([arm.id]))[arm.id]!.rotate, p = arm.transform.rotate; return (2 * Math.acos(Math.min(1, Math.abs(q.reduce((n, x, i) => n + x * p[i]!, 0)))) * 180) / Math.PI; };
   const { id: run } = await c.call("live.start", { program: "knob-arm" });
   await expect(says).toContainText("Run playing", { timeout: 60_000 });
   await c.call("live.input", { ref: "RV1", input: { kind: "position", value: 0.95 }, run });
   await expect.poll(async () => Math.abs((await c.call("live.state", {})).state!.parts["M1"]!.servo!.angle ?? 0), { timeout: 60_000 }).toBeGreaterThan(20);
   await c.call("live.do", { do: "pause" });
   await expect(says).toContainText("Run paused");
-  const angle = (await c.call("live.state", {})).state!.parts["M1"]!.servo!.angle!;
-  await expect.poll(async () => Math.abs(Math.abs(((((await arms()) - rest) % 360) + 540) % 360 - 180) - Math.abs(angle - start))).toBeLessThan(0.1);
+  // The arm is where the run has it, and what isn't on the servo stays.
+  const has = (await c.call("live.state", {})).state!.assemblies!.find((x) => x.assembly === "knob-arm")!;
+  expect(has.groups.some((g) => g.parts.includes(arm.id))).toBe(true);
+  await expect.poll(turned).toBeGreaterThan(20);
+  expect(Math.abs((await horns())["M1"]! - hornsAtRest["M1"]!)).toBeGreaterThan(5);
+  expect((await poses([stand.id]))[stand.id]!.rotate).toEqual(stand.transform.rotate.map((x) => expect.closeTo(x, 4)));
   await expect(page.getByRole("button", { name: "Play", exact: true })).toHaveCount(0); // it only follows
   await shots(page, "layout-run");
   await c.call("live.do", { do: "stop" });
   await expect(says).toContainText("No run");
+  await expect.poll(turned).toBeLessThan(0.01); // as designed again
+  await expect.poll(horns).toEqual(hornsAtRest); // and the horn with it
 
   // ---------- The bar's Find, and the Fit key ----------
   const find = async (ref: string) => {
@@ -173,15 +220,15 @@ test("Zhinü's layout window shows the breadboard, probes both ways with the sch
   await expect.poll(off).toBeLessThan(3);
 
   // ---------- Another arrangement kept meanwhile: said, and drawn on a click ----------
-  const servoAt = await spot("screenOf", "M1");
+  const boardAt = await spot("screenOf", "A1");
   const other = await c.call("wiring.get", {});
-  await c.call("wiring.write", { wiring: { ...other.wiring, parts: other.wiring.parts.map((p) => (p.ref === "M1" ? { ...p, at: [p.at[0], p.at[1] + 30, p.at[2]] as [number, number, number] } : p)) }, ...(other.hash ? { baseHash: other.hash } : {}), why: "the servo further back" });
+  await c.call("wiring.write", { wiring: { ...other.wiring, parts: other.wiring.parts.map((p) => (p.ref === "A1" ? { ...p, at: [p.at[0], p.at[1] + 30, p.at[2]] as [number, number, number] } : p)) }, ...(other.hash ? { baseHash: other.hash } : {}), why: "the Arduino further back" });
   const differs = page.getByTestId("breadboard-differs");
   await expect(differs).toContainText("Ben kept another arrangement");
-  expect(await spot("screenOf", "M1")).toEqual(servoAt);
+  expect(await spot("screenOf", "A1")).toEqual(boardAt);
   await differs.getByRole("button", { name: "Show the new one" }).click();
   await expect(differs).toHaveCount(0);
-  await expect.poll(async () => { const now = await spot("screenOf", "M1"); return Math.hypot(now.x - servoAt.x, now.y - servoAt.y); }).toBeGreaterThan(5);
+  await expect.poll(async () => { const now = await spot("screenOf", "A1"); return Math.hypot(now.x - boardAt.x, now.y - boardAt.y); }).toBeGreaterThan(3);
   const [niulang] = await Promise.all([page.waitForEvent("popup"), page.getByRole("button", { name: "Open in Niulang" }).click()]);
   await niulang.waitForURL(/\/niulang\/\?item=knob-arm$/, { waitUntil: "commit" });
   await niulang.close(); // the page itself is b47-a-breadboard.spec.ts's; both at once need more than 4 GB
@@ -213,6 +260,30 @@ test("Zhinü's layout window shows the breadboard, probes both ways with the sch
   await expect(says).toBeVisible();
   await expect(page.locator(".board-panel")).toHaveCount(1);
 
+  // ---------- An assembly made or taken away meanwhile, by whoever ----------
+  const made = join(dir, "kb/projects/knob-arm/knob-arm/views/assembly"), away = join(dir, "assembly-away");
+  renameSync(made, away);
+  await expect(says).not.toContainText("mechanical", { timeout: 30_000 });
+  // The picture has none of them either.
+  const bodies = () => page.evaluate(() => (window as unknown as W).__zhinuBreadboard.viewer.bodyKeys().length);
+  await expect.poll(bodies).toBe(0);
+  await expect(says).toContainText(`${v.wiring.parts.length} parts`);
+  renameSync(away, made);
+  await expect(says).toContainText(`${placed.instances.length} mechanical`, { timeout: 30_000 });
+  await asDesigned();
+  const all = await bodies();
+  expect(all).toBeGreaterThan(placed.instances.length - 1);
+
+  // One shape that can't be read: it is named, the others are there.
+  const standFiles = /kb-file\/.*-stand-body\.step/;
+  await page.route(standFiles, (x) => x.abort());
+  await openLayout();
+  await choice.getByRole("button", { name: "Assembly" }).click({ timeout: 60_000 });
+  await expect(page.getByTestId("assembly-unread")).toContainText(`Couldn't be drawn: ${stand.alias} (`, { timeout: 60_000 });
+  await expect.poll(bodies).toBeGreaterThan(0);
+  expect(await bodies()).toBeLessThan(all);
+  await page.unroute(standFiles);
+
   // ---------- Niulang's add-on off ----------
   const addons = async () => (await c.call("features.list", {})).on;
   // Those that need it first: each pass turns off what nothing needs any more.
@@ -222,8 +293,15 @@ test("Zhinü's layout window shows the breadboard, probes both ways with the sch
   await openLayout(); // a window of its own, not the page's
   await choice.getByRole("button", { name: "Assembly" }).click({ timeout: 60_000 });
   await expect(page.getByTestId("breadboard-plain")).toContainText("Niulang's add-on, which is off", { timeout: 60_000 });
+  await expect(page.getByTestId("assembly-missing")).toContainText("mechanical parts come from Niulang's add-on, which is off");
   await expect(says).toContainText(`${v.wiring.parts.length} parts`);
   await shots(page, "layout-plain");
+  // Turned on while the window is open: the rest comes by itself.
+  await c.call("features.set", { id: "niulang", on: true });
+  await expect(says).toContainText(`${placed.instances.length} mechanical`, { timeout: 60_000 });
+  await expect(page.getByTestId("assembly-missing")).toHaveCount(0);
+  await expect(page.getByTestId("breadboard-plain")).toHaveCount(0, { timeout: 60_000 });
+  await expect.poll(bodies).toBe(all);
   c.close();
   main.close();
 });

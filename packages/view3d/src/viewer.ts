@@ -17,6 +17,7 @@ import { type BodyColours, type BodyView, type Box3, boxInView, fitDistance, uni
 import { colourVertices } from "./colour-vertices.ts";
 import { scaleColour } from "./strength-colours.ts";
 import { colourRuns, decodeStepMesh, faceOfTriangle, materialOf, readStep, STEP_MESH_SUFFIX, stepFaces, type OcctMesh, type OcctResult, type StepFace } from "@qixi/step";
+import { designedRange } from "./designed.ts";
 import { facesInfo, refFaces, type FaceInfo } from "./faces.ts";
 import { fetchKbFile } from "./kb-file.ts";
 import { knownMeshes } from "./meshes-known.ts";
@@ -443,10 +444,18 @@ export class Viewer {
     });
   }
 
-  /** Load and show these bodies and holes; resolves when every STEP is read. */
-  async show(bodies: BodySpec[], holes: HoleSpec[], { keepCamera = false, plates = [] as PlateSpec[] } = {}) {
+  /** Load and show these bodies and holes; resolves when every STEP is read. `unread`: told of each that can't be read, and the others are shown; without it one that can't be read shows nothing new. */
+  async show(bodies: BodySpec[], holes: HoleSpec[], { keepCamera = false, plates = [] as PlateSpec[], unread }: { keepCamera?: boolean; plates?: PlateSpec[]; unread?: (spec: BodySpec, why: unknown) => void } = {}) {
     const gen = ++this.generation;
-    const loaded = await Promise.all(bodies.map(async (spec) => ({ spec, step: await loadStep(spec.view.step, spec.view.body.stepHash) })));
+    const loaded = (await Promise.all(bodies.map(async (spec) => {
+      try {
+        return [{ spec, step: await loadStep(spec.view.step, spec.view.body.stepHash) }];
+      } catch (e) {
+        if (!unread) throw e;
+        unread(spec, e);
+        return [];
+      }
+    }))).flat();
     if (gen !== this.generation) return;
     this.root.clear();
     this.overlay.clear();
@@ -689,6 +698,11 @@ export class Viewer {
     const ds: number[] = [];
     for (const x of [box.min.x, box.max.x]) for (const y of [box.min.y, box.max.y]) for (const z of [box.min.z, box.max.z]) ds.push(x * normal[0] + y * normal[1] + z * normal[2]);
     return [Math.min(...ds), Math.max(...ds)];
+  }
+
+  /** The same of everything shown at its designed place: hidden, driven, exploded or in a run, it stays the same. */
+  designedRange(normal: Vec3): [number, number] | undefined {
+    return designedRange([...[...this.bodies.values()].map((b) => ({ object: b.group, own: b.spec.transform })), ...[...this.plates.values()].map((p) => ({ object: p.mesh, own: p.spec.transform }))], normal);
   }
 
   private applySection() {

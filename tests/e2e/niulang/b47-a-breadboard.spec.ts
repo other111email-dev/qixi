@@ -17,7 +17,7 @@ import { type Anchor, connectSession } from "@zhinu/core";
 
 type XY = { x: number; y: number };
 type W = {
-  __niulangWired: { viewer: { project(p: number[]): XY; depthAt(x: number, y: number): number | undefined }; scene: { screenOf(ref: string, body?: string): XY | undefined; screenOfPoint(ref: string, point: string): XY | undefined; spotsLit(): number; drawsOf(): { ref: string }[]; arms(): Record<string, number> } };
+  __niulangWired: { viewer: { project(p: number[]): XY; depthAt(x: number, y: number): number | undefined }; scene: { screenOf(ref: string, body?: string): XY | undefined; screenOfPoint(ref: string, point: string): XY | undefined; spotsLit(): number; drawsOf(): { ref: string }[]; arms(): Record<string, number>; angles(): Record<string, number> } };
   niulangTest: { pose(i: string): { rotate: number[] } | undefined };
 };
 const ROOT = join(import.meta.dirname, "../../.."), SHOTS = process.env.B47_SHOTS;
@@ -79,6 +79,7 @@ test("one picture, one servo, one Play: the potentiometer on the breadboard move
   const asm = (await (main as any).call("niulang.assembly.get", { item: "knob-arm" })).instances as { id: string; alias: string }[], arm = asm.find((x) => x.alias === "Arm")!.id;
   await expect(page.getByTestId("run-row")).toHaveCount(1);
   await shots(page, "assembly");
+  const horn = () => page.evaluate(() => (window as unknown as W).__niulangWired.scene.angles()["M1"]!), hornAtRest = await horn();
   await page.getByTestId("run-play").click();
   await expect.poll(async () => (await c.call("live.state", {})).state?.status, { timeout: 60_000 }).toBe("playing");
   const at = async (ref: string, body?: string) => { const box = (await page.locator(".nl-canvas").first().boundingBox())!, p = (await page.evaluate(([r, b]) => (window as unknown as W).__niulangWired.scene.screenOf(r!, b), [ref, body] as const))!; return { x: box.x + p.x, y: box.y + p.y }; };
@@ -102,6 +103,7 @@ test("one picture, one servo, one Play: the potentiometer on the breadboard move
   await expect(page.getByTestId("run-row")).toHaveCount(1);
   await c.call("live.do", { do: "stop" });
   await expect.poll(() => turned(page, arm)).toBeLessThan(0.01);
+  await expect.poll(horn).toBe(hornAtRest); // the horn goes back with it
   await page.locator(".nl-strength-close").click(); // the Close of Motion's own rows; the card with the other one makes way for them
 
   // Moved as one piece, and kept.

@@ -262,8 +262,8 @@ export function BreadboardLayer({ host, built, width, inside }: { host: RefObjec
     return p?.position ?? (p?.pressed === undefined ? local ?? view?.parts.find((x) => x.ref === ref)?.start ?? 0 : p.pressed ? 1 : 0);
   }, [mine, inputs, view]);
   useEffect(() => { for (const p of inputParts) scene.current?.setInput(p.ref, valueOf(p.ref)); }, [inputParts, valueOf, drawn]);
-  /** The arms go where the run says they are. Without an angle an arm stays where it was, and the card says why. */
-  const setArms = (r: LiveState | null) => { for (const [ref, p] of Object.entries(r?.parts ?? {})) if (typeof p.servo?.angle === "number") scene.current?.setAngle(ref, p.servo.angle); };
+  /** The arms go where the run says they are, and back without one. Where a run gives no angle an arm stays where it was, and the card says why. */
+  const setArms = (r: LiveState | null) => { if (!r) scene.current?.restArms(); for (const [ref, p] of Object.entries(r?.parts ?? {})) if (typeof p.servo?.angle === "number") scene.current?.setAngle(ref, p.servo.angle); };
   useEffect(() => { scene.current?.setLights(mine?.parts); setArms(mine); }, [mine, drawn]);
   /** The assembly's joints go where the run says; Motion's own rows do it while they are open. */
   const moved = useRef(false), movedBy = useRef<string>(undefined), pose = useRef<(st: LiveState | null) => void>(() => undefined);

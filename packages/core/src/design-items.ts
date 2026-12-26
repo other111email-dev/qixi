@@ -536,7 +536,9 @@ export function itemsText(items: DesignItems, opts: { all?: boolean } = {}): str
   const d = items.design;
   const L = [`${d.label} (${d.id}): ${DESIGN_KIND_WORD[d.kind]}${d.technology ? ` · ${d.technology}` : ""}.`];
   // The person's Workspace lists only the cell's views (Q0029); the rest below is what its windows show.
-  if (items.views?.length) L.push(`Views (the person's Workspace rows under this cell; each opens its window): ${items.views.join(", ")}.`);
+  // A breadboard is part of the Assembly and no row of its own (Q0072).
+  const views = [...new Set((items.views ?? []).map((v) => (v === "breadboard" ? "assembly" : v)))];
+  if (views.length) L.push(`Views (the person's Workspace rows under this cell; each opens its window): ${views.join(", ")}.${items.views!.includes("breadboard") ? " Its breadboard is in the assembly." : ""}`);
   L.push("What the cell holds, by its windows (nested rows are the hierarchy: sheets under the sheet that places them, folded ones marked):");
   const max = opts.all ? Infinity : 12;
   const row = (r: ItemRow) => `${r.label}${r.badge ? ` [${r.badge}]` : ""}${r.note ? ` (${r.note})` : ""}${r.open?.kind === "design" ? ` = cell ${r.open.id}` : ""}${r.folded ? " (folded)" : ""}`;

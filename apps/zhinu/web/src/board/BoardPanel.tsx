@@ -362,7 +362,7 @@ function BoardPanelBody({ viewer, main, onTitle, row, prefs }: { viewer: BoardVi
   const choice = (hasBreadboard || onBreadboard) && (
     <div className="seg" role="group" aria-label="PCB or assembly">
       <button className={onBreadboard ? "" : "on"} aria-pressed={!onBreadboard} onClick={() => setAsked({ cell: showsCell, show: "pcb" })} title="The cell's circuit board">PCB</button>
-      <button className={onBreadboard ? "on" : ""} aria-pressed={onBreadboard} onClick={() => setAsked({ cell: showsCell, show: "breadboard" })} title="The cell's assembly: the schematic built on a breadboard, to look at and probe">Assembly</button>
+      <button className={onBreadboard ? "on" : ""} aria-pressed={onBreadboard} onClick={() => setAsked({ cell: showsCell, show: "breadboard" })} title="The cell's assembly: the schematic built on a breadboard, with the parts Niulang put together, to look at and probe">Assembly</button>
     </div>
   );
   // Where ink lands (D0107): the design's board in 2D in board mm; the 3D view as a window (screen px), since its camera turns.
@@ -575,12 +575,11 @@ function BoardPanelBody({ viewer, main, onTitle, row, prefs }: { viewer: BoardVi
         {row?.lead}
         {choice}
         {row?.find}
-        <button type="button" className="chip" onClick={() => void openInNiulang(z.src.client, { folders: z.src.designs.find((d) => d.id === showsCell)?.folders ?? [] }, z.project?.name ?? showsCell, toast, madeToo ? undefined : "breadboard")} title={`Move parts and wires, or update it from the schematic${madeToo ? "; the assembly's other parts show there too" : ""}`}>Open in Niulang</button>
-        {madeToo && <span className="muted" data-testid="assembly-rest">Its mechanical parts show in Niulang only, so far</span>}
+        <button type="button" className="chip" onClick={() => void openInNiulang(z.src.client, { folders: z.src.designs.find((d) => d.id === showsCell)?.folders ?? [] }, z.project?.name ?? showsCell, toast, madeToo ? undefined : "breadboard")} title="Move parts and wires, or update it from the schematic">Open in Niulang</button>
       </div>
       <div className="board-main" ref={boardMain}>
         <Suspense fallback={<div className="panel-empty">Loading 3D…</div>}>
-          <Breadboard3D ref={view} key={showsCell} client={z.src.client!} cell={showsCell} background={z.dark ? BG_2D : "#dfe2e6"} />
+          <Breadboard3D ref={view} key={showsCell} client={z.src.client!} cell={showsCell} folders={madeToo ? z.src.designs.find((d) => d.id === showsCell)?.folders : undefined} dark={z.dark} />
         </Suspense>
       </div>
     </div>

@@ -23,6 +23,11 @@ export function niulangIdOf(where: { folders?: readonly string[]; dir?: string }
   return items.find((i) => (dir && i.dir && norm(i.dir) === dir) || (i.folders ?? []).some((f) => mine.has(cellFolder(f))))?.id;
 }
 
+/** The same, asked of the session; throws where Niulang's add-on is off. */
+export async function niulangCell(client: Pick<SessionClient, "call">, where: { folders?: readonly string[]; dir?: string }): Promise<string | undefined> {
+  return niulangIdOf(where, (await client.call("niulang.items.list" as never, {} as never)) as unknown as NlItem[]);
+}
+
 /** Where a Niulang cell opens, on its breadboard when asked (Niulang 0257) (the same server; a named window so a second click reuses it). */
 export const niulangUrl = (id: string, view?: "breadboard") => `${location.origin}/niulang/?item=${encodeURIComponent(id)}${view ? `&view=${view}` : ""}`;
 
@@ -32,13 +37,12 @@ export const niulangUrl = (id: string, view?: "breadboard") => `${location.origi
  */
 export async function openInNiulang(client: SessionClient | undefined, where: { folders?: readonly string[]; dir?: string }, label: string, say: (msg: string) => void, view?: "breadboard"): Promise<void> {
   if (!client) return say("Opening in Niulang needs the Qixi server.");
-  let items: NlItem[];
+  let id: string | undefined;
   try {
-    items = (await client.call("niulang.items.list" as never, {} as never)) as unknown as NlItem[];
+    id = await niulangCell(client, where);
   } catch (e) {
     return say(`Niulang isn't on here: ${(e as Error).message}`);
   }
-  const id = niulangIdOf(where, items);
   if (!id) return say(`${label} has nothing Niulang opens yet.`);
   window.open(niulangUrl(id, view), "qixi-niulang");
 }

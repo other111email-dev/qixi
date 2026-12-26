@@ -4,9 +4,9 @@ import { besideIt, type BreadboardPlace, placePoint, type WiringView } from "@zh
 import type { Viewer } from "../viewer.ts";
 import type { Stand, WiredScene } from "./scene.ts";
 
-/** To the left of the parts drawn, 15 mm clear, its middle at theirs. Worked out, never written. */
-export function besideParts(v: Pick<Viewer, "sectionRange">, view: WiringView): BreadboardPlace {
-  const x = v.sectionRange([1, 0, 0]) ?? [0, 0], y = v.sectionRange([0, 1, 0]) ?? [0, 0];
+/** To the left of the parts as designed, 15 mm clear, its middle at theirs. Worked out, never written. */
+export function besideParts(v: Pick<Viewer, "designedRange">, view: WiringView): BreadboardPlace {
+  const x = v.designedRange([1, 0, 0]) ?? [0, 0], y = v.designedRange([0, 1, 0]) ?? [0, 0];
   const at = view.wiring.parts.flatMap((w) => { const p = view.parts.find((q) => q.ref === w.ref); return p && !besideIt(p) ? Object.values(p.connect.points).map((q) => placePoint(w.at, w.turn, q.at)) : []; });
   const right = Math.max(0, ...at.map((p) => p[0])), mid = at.length ? (Math.min(...at.map((p) => p[1])) + Math.max(...at.map((p) => p[1]))) / 2 : 0;
   return { schemaVersion: 1, at: [Math.round(x[0] - 15 - right), Math.round((y[0] + y[1]) / 2 - mid), 0], turn: 0, parts: {} };
