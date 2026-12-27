@@ -32,7 +32,7 @@ import { frontView, isViewId, NEW_VIEW_EVENT, OPEN_WHITEBOARD_EVENT, openWindows
 import { KeymapCtx, NIULANG_APP_ACTIONS, NiulangHotkeys, niulangKeys, useKeymap, useNiulangKeymap, usePrefs } from "./keys.tsx";
 import { kbInkStore, type KbInkEvents, kbWhiteboardStore, type KbCall, whiteboardItem } from "./stores.ts";
 import { NiulangSettingsCtx, SettingsPanel } from "./settings.tsx";
-import { applyViewCube, connectionLost, looksOnly, setDrawLooksOnly, justReloaded, lazyPanel, narrowWindow, PeopleHere, useConnectionLost, usePeopleHere, watchTyping } from "@qixi/workbench";
+import { applyViewCube, connectionLost, looksOnly, setDrawLooksOnly, justReloaded, lazyPanel, narrowWindow, PeopleHere, useConnectionLost, usePeopleHere, watchLine, watchTyping } from "@qixi/workbench";
 // Windows whose code loads the first time they open (batch 41 p2, F20): the library (its own 3D previews) and the
 // Knowledge window; the sketcher and the Drawing window since batch 44.
 const LibraryPanel = lazyPanel(() => import("./library-panel.tsx"), "LibraryPanel");
@@ -41,7 +41,7 @@ const SketchPanel = lazyPanel(() => import("./sketcher.tsx"), "SketchPanel");
 const DrawingPanel = lazyPanel(() => import("./drawing-panel.tsx"), "DrawingPanel");
 import type { KnowledgeTarget } from "@qixi/workbench";
 import { drawingCommands } from "./drawing-open.ts";
-import { putAllAway, undoOwn, useWindowAddons, windowKeys } from "./windows-core.tsx";
+import { cellsShown, putAside, putStrayAway, undoShown, useWindowAddons, windowKeys } from "./windows-core.tsx";
 import { useWalkPlay } from "./walkthrough-open.tsx";
 
 /** Something short to say (a blocked pop-out): shown in the app's error line. */
@@ -61,15 +61,15 @@ export function App() {
   const [conn, setConn] = useState<{ client: NiulangClient; me: Actor } | { error: string }>();
   useEffect(() => {
     let live = true;
-    let c: NiulangClient | undefined;
+    let c: NiulangClient | undefined, unwatch: (() => void) | undefined;
     watchTyping(window);
-    connect().then((x) => { c = x.client; if (!live) return x.client.close(); setConn(x); void x.client.closed.then(() => live && connectionLost()); }, (e: Error & { served?: boolean }) => {
+    connect().then((x) => { c = x.client; if (!live) return x.client.close(); setConn(x); unwatch = watchLine(x.client); void x.client.closed.then(() => live && connectionLost()); }, (e: Error & { served?: boolean }) => {
       if (!live) return;
       setConn({ error: e.message });
       // There is a server, or was a moment ago: it is asked again.
       if (e.served || justReloaded()) connectionLost();
     });
-    return () => { live = false; c?.close(); };
+    return () => { live = false; unwatch?.(); c?.close(); };
   }, []);
   if (!conn || "error" in conn) {
     return (
@@ -111,13 +111,16 @@ function Connected({ client, me, theme }: { client: NiulangClient; me: Actor; th
     frontView.set(i);
     setFrontIndex(i);
   };
-  // A tool belongs to the window it was started in: another 3D window coming to the front ends it (its picks, its form
-  // are on the other cell). Not on the first render.
-  const firstFront = useRef(true);
+  // A tool or form belongs to the window it was started in: another 3D window coming to the front ends it (what it holds
+  // is on the other cell), but for one that waits for a click in the picture, which goes on (Q0105).
+  const [shown, setShown] = useState<Record<string, boolean>>({});
+  const cells = slots.map((x, i) => (shown[VIEW_IDS[i]!] && x.selected) || "");
+  const wasFront = useRef(front);
   useEffect(() => {
-    if (firstFront.current) { firstFront.current = false; return; }
-    putAllAway();
-  }, [front]);
+    if (wasFront.current !== front) putAside(cells);
+    else putStrayAway(cells);
+    wasFront.current = front;
+  }, [front, cells.join("\n")]);
   const call = useMemo<KbCall>(() => ((m, p) => client.call(m, p as never)) as KbCall, [client]);
   // Kept ink and whiteboards hear the session's kbInk (an agent's sketch from the chat shows at once, Zhinü D0349).
   const inkEvents = useMemo<KbInkEvents>(() => (fn) => client.on("kbInk", fn), [client]);
@@ -143,7 +146,6 @@ function Connected({ client, me, theme }: { client: NiulangClient; me: Actor; th
   const features = useFeatures(client);
   useWindowAddons(features);
   // Which windows are open, for the bar's pressed buttons (as Zhinü's togglePanel).
-  const [shown, setShown] = useState<Record<string, boolean>>({});
   // The keys (batch 11 item 9, keys.tsx): set on every render so they use the newest state.
   const [prefs, setPrefs] = usePrefs(client);
   // Recently opened cells (batch 30 e3 / e5, Niulang 0228): the Workspace's order and Find a cell…'s Recent, in prefs.
@@ -167,7 +169,13 @@ function Connected({ client, me, theme }: { client: NiulangClient; me: Actor; th
         if (api.current) addWindow(api.current, "settings");
       },
       panel: (id) => toggleWindow(api.current, id),
-      undo: (kind) => void undoOwn(client, kind, state.setError),
+      // In the part you look at (Q0105); a sketch's window in front is its own part's.
+      undo: (kind) => {
+        const p = api.current?.activePanel, drawing = p?.id.startsWith("drawing:") ? p.id.slice("drawing:".length) : undefined;
+        if (drawing) return void client.call("niulang.drawing.list", {}).then((all) => { const of = all.find((x) => x.id === drawing)?.item; undoShown(client, kind, state.setError, of ? [of] : cellsShown(state)); }, state.fail);
+        const sketch = p?.id.startsWith("sketch:") ? (p.params as { item?: string } | undefined)?.item : undefined;
+        undoShown(client, kind, state.setError, cellsShown(state, sketch ? { item: sketch } : undefined));
+      },
     }),
   });
 

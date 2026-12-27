@@ -506,14 +506,14 @@ export function FeatureDetails() {
               <button key={v} type="button" className={`chip${(x.type === v && !x.onto) || (picksEnd && v === "up-to-face") ? " on" : ""}`} aria-pressed={x.type === v && !x.onto} onClick={() => {
                 if (v === "up-to-face") {
                   s.setError(undefined);
-                  return waitForEnd(picksEnd ? undefined : { feature: x.id, take: (ref) => set({ type: v, upTo: ref, ...(x.onto ? { onto: null } : {}) }) }, x.id);
+                  return waitForEnd(picksEnd ? undefined : { feature: x.id, item: s.model!.id, take: (ref) => set({ type: v, upTo: ref, ...(x.onto ? { onto: null } : {}) }) }, x.id);
                 }
                 if (x.type !== v || x.onto) set({ type: v, ...(x.onto ? { onto: null } : {}), ...(v === "length" && !x.length ? { length: 10 } : {}) });
               }}>{w}</button>))}
               {/* Laid on a curved face (Niulang 0241), a length out from it or into it. */}
               <button type="button" className={`chip${x.onto || picksOnto ? " on" : ""}`} aria-pressed={!!x.onto} title="Wrap the sketch round a round face, or lay it on another curved one" onClick={() => {
                 s.setError(undefined);
-                waitForEnd(picksOnto ? undefined : { feature: x.id, onto: true, take: (ref) => set({ onto: ref, type: "length", sideType: "one-side", taper: null, taper2: null, ...(x.length ? {} : { length: 1 }) }) }, x.id);
+                waitForEnd(picksOnto ? undefined : { feature: x.id, item: s.model!.id, onto: true, take: (ref) => set({ onto: ref, type: "length", sideType: "one-side", taper: null, taper2: null, ...(x.length ? {} : { length: 1 }) }) }, x.id);
               }}>Onto a curved face</button>
               {picksEnd && <span className="nl-small" role="status">Click the face it should end at</span>}{picksOnto && <span className="nl-small" role="status">Click the curved face</span>}</span>
             {x.onto && <><span className="k">Onto</span><span className="nl-small">{refName(x.onto)}</span></>}

@@ -10,13 +10,13 @@ import type { NiulangState } from "./state.tsx";
 import { DIRECT_OF, PANEL_OF } from "./keys.tsx";
 import { openDrawingOfOpenPart } from "./drawing-open.ts";
 import { mateFromSelection } from "./corners.tsx";
-import { cancelTool, deleteSelectedDimensions, runDeleteFaces, startEdges, leaveForms, startTool } from "./tools.tsx";
+import { cancelTool, deleteSelectedDimensions, runDeleteFaces, startEdges, leaveForms, startTool, toolPicksIn } from "./tools.tsx";
 import { cancelExactForm } from "./exact-form.tsx";
 import { cancelStrength, strengthAddon } from "./strength-open.tsx";
 import { cancelWalk } from "./walkthrough-open.tsx";
 import { cancelMotion, motionAddon, motionNow, playMotion } from "./motion-open.tsx";
 import { cancelToleranceForm, startToleranceForm } from "./tolerance-form.tsx";
-import { cancelFeatureForm, featureFormState, FORM_OF, meshPicked, startFeatureForm } from "./feature-tools.tsx";
+import { cancelFeatureForm, featureFormState, formPicksIn, FORM_OF, meshPicked, startFeatureForm } from "./feature-tools.tsx";
 import { cancelOutputs, toggleParams, toggleSection } from "./outputs-ui.tsx";
 import { cancelReview, toggleBefore, toggleReview } from "./review-lens.tsx";
 import { cancelMoreForm, explodeKey, MORE_FORM_OF, startMoreForm, cancelSurfaceForm, startSurfaceForm, SURFACE_FORM_OF, cancelSheetForm, flatKey, setSheetAddon, SHEET_FORM_OF, startSheetForm } from "./forms.tsx";
@@ -34,6 +34,27 @@ export function putAllAway(): boolean {
   // One that leaves in two steps (a measurement's first pick, then the tool) is asked again.
   for (const f of AWAY) for (let n = 0; n < 3 && f(); n++) was = true;
   return was;
+}
+
+/** The part whose edges or faces a tool, a form or a card waits for a click on, if one does. */
+const waitsIn = (): string | undefined => toolPicksIn() ?? formPicksIn();
+/**
+ * Another 3D window came to the front (Qixi Q0105): what waits for a click in the picture goes on while a window shows its
+ * part (`shown`: the cells of all of them), since the click may be meant for that very window; the rest is put away. It
+ * takes nothing of another part: a click there says where to click. True when something was put away.
+ */
+export function putAside(shown: readonly string[]): boolean {
+  const on = waitsIn();
+  if (!on || !shown.includes(on)) return putAllAway();
+  const stays = [toolPicksIn() && cancelTool, formPicksIn() && cancelFeatureForm];
+  let was = false;
+  for (const f of AWAY) if (!stays.includes(f)) for (let n = 0; n < 3 && f(); n++) was = true;
+  return was;
+}
+/** No window shows the part any more: nothing can be clicked for it. */
+export function putStrayAway(shown: readonly string[]): void {
+  const on = waitsIn();
+  if (on && !shown.includes(on)) putAllAway();
 }
 
 /** The keys and strip entries of Niulang's add-ons follow what is on. */
@@ -66,6 +87,18 @@ export async function undoOwn(client: NiulangClient, kind: "undo" | "redo", show
     show((x as Error).message);
   }
 }
+/** The cells a 3D window shows, for undo to stay in: a part, an assembly with its parts. A sketch in front: its part. */
+export function cellsShown(s: Pick<NiulangState, "selected" | "model">, sketch?: { item: string }): string[] {
+  if (sketch) return [sketch.item];
+  return [...new Set([...(s.selected ? [s.selected] : []), ...(s.model && s.model.id === s.selected ? s.model.instances.map((i) => i.view.item.id) : [])])];
+}
+
+/** Undo or redo in what is looked at, on both pages (Qixi Q0089, Q0105): never the newest change of some part out of sight. */
+export function undoShown(client: NiulangClient, kind: "undo" | "redo", show: (t: string) => void, cells: readonly string[]): void {
+  if (!cells.length) return show("Open a cell in the 3D window first.");
+  void undoOwn(client, kind, show, cells);
+}
+
 /** What each page does itself: its hotkey list, its session map, its windows, and undo in what its window shows. */
 export interface KeysTo {
   help(): void;
@@ -82,8 +115,8 @@ export function windowKeys(state: NiulangState, to: KeysTo): Required<Pick<Shell
       else if (a === "fit") state.viewer.current?.frameAll();
       else if (a === "seeThrough") state.setSeeThrough((x) => !x);
       // Tools in the 3D view (tools.tsx, Niulang D0101–D0104): Measure, Fillet, Chamfer; direct edits on the picked faces.
-      else if (a === "measure") { if (state.model) startTool({ kind: "measure" }); else state.setError("Open a cell first, then M measures in 3D"); }
-      else if (a === "measureAngle") { if (state.model) startTool({ kind: "measure", three: true }); else state.setError("Open a cell first, then A measures an angle from three points"); }
+      else if (a === "measure") { if (state.model) startTool({ kind: "measure" }, state.model.id); else state.setError("Open a cell first, then M measures in 3D"); }
+      else if (a === "measureAngle") { if (state.model) startTool({ kind: "measure", three: true }, state.model.id); else state.setError("Open a cell first, then A measures an angle from three points"); }
       else if (a === "fillet" || a === "chamfer") startEdges(state, a);
       // Batch 19's features by hand (batch 20 item A, Niulang D0154): a small form under the view.
       else if (a === "tolerance") startToleranceForm(state, leaveForms); // Niulang 0246

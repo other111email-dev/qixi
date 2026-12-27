@@ -134,7 +134,7 @@ export function useCellState(app: AppState, slot: CellSlot) {
     setAsked(given.view);
   }, [!!given, given?.cell, given?.view, given?.at]);
 
-  const [seeThrough, setSeeThrough] = useState(true);
+  const [clearFor, setClearFor] = useState<{ item?: boolean; assembly?: boolean }>({});
   const [hidden, setHidden] = useState<string[]>([]);
   // What's under the pointer in the 3D view: its own store, not state of the page, so a hover re-renders only what
   // shows it (batch 41 r1, view-stores.ts); read it with useValue(s.hover).
@@ -320,6 +320,11 @@ export function useCellState(app: AppState, slot: CellSlot) {
   const { bodies, holes, plates } = useMemo(() => shownOf(model?.instances ?? []), [model]);
   // A kept mate moves parts: the old fit report (and its markers) no longer says where things are.
   const mate = useMateState(call as NiulangCall, model?.kind === "assembly" ? model.id : undefined, run, async (id) => { setFit(undefined); setFinding(undefined); await reload(id); }, fail);
+  // An assembly opens solid, a part see-through (Qixi Q0099); See through changes it for that kind of cell in this window.
+  // Until a person has chosen, an assembly is seen through while a mate is drawn or proposed: its arrow starts on a board
+  // inside its box, and the proposal shows where the part would go in there.
+  const kindShown = model?.kind ?? "item", seeThrough = clearFor[kindShown] ?? (kindShown === "item" || mate.drawing || !!mate.draft);
+  const setSeeThrough = (f: (on: boolean) => boolean) => setClearFor((c) => ({ ...c, [kindShown]: f(seeThrough) }));
   // Draw to model on a part (Niulang D0043–D0046): the reading of this camera's ink.
   // The mates follow the assembly when it's read again (kbChanged: a mate added by the chat or another window), so
   // the Drive row's list and Details' mates are current (batch 16 item 2). Also on every outside change to its files

@@ -13,8 +13,8 @@ export interface ThreeDRequest {
   cell?: string | undefined;
   /** One more window, empty, its title the search (as the Schematic and Layout buttons). */
   another?: boolean;
-  /** Show the cell's breadboard. */
-  view?: "breadboard";
+  /** Show the cell's breadboard alone, or its whole assembly (also where the window has the breadboard alone now). */
+  view?: "breadboard" | "assembly";
 }
 
 /** The 3D window that follows the open cell, brought forward or opened; or as asked. */
@@ -53,7 +53,7 @@ export type ThreeDPlan = { show: string; params?: ThreeDParams } | { add: string
 export function planThreeD(d: Dock, req: ThreeDRequest, openCell: string | undefined, now = Date.now(), busy: (id: string) => boolean = () => false): ThreeDPlan {
   const there = panelsOf(d);
   const free = THREE_D_IDS.find((id) => !d.getPanel(id));
-  const asked = req.view ? { view: req.view, viewOf: req.cell ?? openCell, asked: now } : {};
+  const asked: ThreeDParams = req.view === "breadboard" ? { view: req.view, viewOf: req.cell ?? openCell, asked: now } : req.view ? { view: undefined, viewOf: undefined, asked: now } : {};
   if (req.another) return free ? { add: free, params: { cell: "", searchFirst: now } } : { full: true };
   const follows = there.find((p) => cellOf(p) === undefined);
   const want = req.cell && req.cell !== openCell ? req.cell : undefined;

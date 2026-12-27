@@ -14,7 +14,7 @@ import { cornerClick, cornerLabel } from "./corners.tsx";
 import { strengthHighlights, useStrength } from "./strength-open.tsx";
 import { exactHighlights, useExactForm } from "./exact-form.tsx";
 import { ToleranceLabel } from "./tolerance-form.tsx";
-import { DimLabels, MeasureCard, MeasurementsGroup, selectDimension, toolClick, ViewTools } from "./tools.tsx";
+import { DimLabels, followPicks, MeasureCard, MeasurementsGroup, selectDimension, toolClick, ViewTools } from "./tools.tsx";
 import { ParamsTable, SectionRow } from "./outputs-ui.tsx";
 import { usersOfRef, ViewCards, ViewProblem } from "./cards.tsx";
 import { FaceColourMenu } from "./colour-ui.tsx";
@@ -352,28 +352,32 @@ export function useHostWindow(el: React.RefObject<HTMLElement | null>): Window {
  * A 3D window (batch 26 N3, Niulang 0221): its own cell, from its slot (`view` is the first, `view:1`… the others), so
  * two windows show two cells, each with its own feature pane, picks and cards.
  */
-export function ViewWindow({ panelId, ink, searchFirst }: { panelId: string; ink: InkStore; searchFirst?: number | undefined }) {
+export function ViewWindow({ panelId, ink, searchFirst, find }: { panelId: string; ink: InkStore; searchFirst?: number | undefined; find?: React.ReactNode }) {
   const slots = useContext(SlotsCtx);
   const s = slots[Math.max(0, (VIEW_IDS as readonly string[]).indexOf(panelId))];
   if (!s) return null;
   return (
     <NiulangCtx.Provider value={s}>
-      <ViewPanel ink={ink} searchFirst={searchFirst} />
+      <ViewPanel ink={ink} searchFirst={searchFirst} find={find} />
     </NiulangCtx.Provider>
   );
 }
 
-export function ViewPanel({ ink, searchFirst }: { ink: InkStore; searchFirst?: number | undefined }) {
+/** A 3D window lower than this (px), as beside a schematic on a laptop, is low. */
+const LOW = 520;
+
+export function ViewPanel({ ink, searchFirst, find }: { ink: InkStore; searchFirst?: number | undefined; find?: React.ReactNode }) {
   const s = useNiulang();
-  // The window's width, for the feature pane (d5b: it folds away under ~500 px).
+  // The window's width, for the feature pane (d5b: it folds away under ~500 px); low, its rows stay one line each, so the picture keeps room.
   const win3d = useRef<HTMLDivElement>(null);
-  const [width, setWidth] = useState(0);
+  const [width, setWidth] = useState(0), [low, setLow] = useState(false);
   useEffect(() => {
     const el = win3d.current;
     if (!el || typeof ResizeObserver === "undefined") return;
-    const ro = new ResizeObserver(() => setWidth(el.clientWidth));
+    const measure = () => { setWidth(el.clientWidth); setLow(el.clientHeight > 0 && el.clientHeight < LOW); };
+    const ro = new ResizeObserver(measure);
     ro.observe(el);
-    setWidth(el.clientWidth);
+    measure();
     return () => ro.disconnect();
   }, []);
   const { model, bodies, holes, viewer, breadboard: bench } = s;
@@ -384,8 +388,13 @@ export function ViewPanel({ ink, searchFirst }: { ink: InkStore; searchFirst?: n
   const exactForm = useExactForm();
   const strength = useStrength();
   const hover = useValue(s.hover);
+  // Which part of an assembly is pointed at, before what of it.
+  const overBody = hover && "body" in hover.hit ? hover.hit.body : undefined;
+  const partName = model?.kind === "assembly" && overBody ? model.instances.find((i) => bodies.some((b) => b.key === overBody && b.instance === i.id))?.alias : undefined;
   const host = useRef<HTMLDivElement>(null);
   const [no3d, setNo3d] = useState(false);
+  /** The assembly's parts that couldn't be drawn, in words. */
+  const [unread, setUnread] = useState<string>();
   // The camera's tick: only what follows the camera re-renders when it moves (batch 41 r1, view-stores.ts).
   const cams = useRef<CamTick>(undefined);
   const tick = (cams.current ??= camTick());
@@ -438,16 +447,27 @@ export function ViewPanel({ ink, searchFirst }: { ink: InkStore; searchFirst?: n
     if (import.meta.env.DEV && s.slot.front && testHooks.current) (window as unknown as { niulangTest?: unknown }).niulangTest = testHooks.current;
   }, [built, s.slot.front]);
 
+  const sNow = useRef(s);
+  sNow.current = s;
   useEffect(() => {
     const v = viewer.current;
     if (!v) return;
+    setUnread(undefined);
     // Nothing (yet) of the open item: an empty view, never the previous item's bodies (Niulang D0053).
     if (!model) { void v.show([], [], { plates: [] }); return; }
     // The breadboard is drawn by its own layer; the cell's 3D is fitted afresh when it comes back.
     if (bench) { firstModel.current = undefined; void v.show([], [], { keepCamera: true, plates: [] }).then(() => { firstDrawn(); }, () => firstDrawn()); return; }
     const keep = firstModel.current === model.id;
     firstModel.current = model.id;
-    v.show(bodies, holes, { keepCamera: keep, plates: s.plates }).then(() => s.setLoaded((n) => n + 1), (e: unknown) => { firstDrawn(); s.fail(e); });
+    // In an assembly one part that can't be read is named and the others are shown (batch 49, now here: Qixi Q0099).
+    const failed = new Map<string, string>(), nameOf = (id: string) => model.instances.find((i) => i.id === id)?.alias ?? id;
+    let on = true;
+    v.show(bodies, holes, { keepCamera: keep, plates: s.plates, ...(model.kind === "assembly" ? { unread: (b: { instance: string }, e: unknown) => failed.set(nameOf(b.instance), e instanceof Error ? e.message : String(e)) } : {}) }).then((reshaped) => {
+      if (reshaped.length) followPicks(sNow.current, v, reshaped);
+      s.setLoaded((n) => n + 1);
+      if (on && failed.size) setUnread(`Couldn't be drawn: ${[...failed].map(([name, why]) => `${name} (${why})`).join(", ")}`);
+    }, (e: unknown) => { firstDrawn(); s.fail(e); });
+    return () => { on = false; };
   }, [bodies, holes, s.plates, model, built, bench]);
   // Drawn and shown (after the render that says so): the side panels' calls held while the item opened go now (batch 41
   // v1, calls.ts). A failed drawing lets them go above.
@@ -552,9 +572,9 @@ export function ViewPanel({ ink, searchFirst }: { ink: InkStore; searchFirst?: n
   };
 
   return (
-    <div className="nl-view-win" ref={win3d} data-testid="view-window" data-slot={s.slot.index} data-cell={s.selected ?? ""} data-front={s.slot.front}>
+    <div className={`nl-view-win${low ? " low" : ""}`} ref={win3d} data-testid="view-window" data-slot={s.slot.index} data-cell={s.selected ?? ""} data-front={s.slot.front}>
     {/* The white row: the cell as a pill (batch 26 d14, M1 §3 mark 1). */}
-    <CellRow searchFirst={searchFirst} />
+    <CellRow searchFirst={searchFirst} find={bench || benchHere ? find : undefined} />
     <section className="nl-view with-pane">
       {/* The cell's features, a slim pane on the view's left (batch 25 L9, Niulang 0218); folds by itself when narrow (d5b) or for a one-entry cell (d6). */}
       {/* In Zhinü's page another cell comes by itself: what was typed in the pane was for the one before (Qixi Q0089). */}
@@ -572,6 +592,7 @@ export function ViewPanel({ ink, searchFirst }: { ink: InkStore; searchFirst?: n
       <div className="nl-canvas" ref={host} data-testid="viewer" data-loaded={s.loaded} onMouseDown={keepTyping}>
         {hover && (
           <div className="lod-tip" style={{ left: hover.x + 14, top: hover.y + 10 }} data-testid="hover-tip">
+            {partName && <b>{partName} · </b>}
             {hover.hit.kind === "hole" ? `${hover.hit.hole.ref} · hole ⌀${hover.hit.hole.diameter} mm`
               : hover.hit.kind === "edge" ? `Edge${hover.hit.refs[0] && hover.hit.refs[1] ? `: ${hover.hit.refs[0].name} | ${hover.hit.refs[1].name}` : ""} · ${hover.hit.edge.circle?.full ? `Ø${(2 * hover.hit.edge.circle.radius).toFixed(2)} circle` : `${hover.hit.edge.length.toFixed(2)} mm`}`
               : hover.hit.kind === "dim" ? "Measurement line (click to measure from it)"
@@ -580,6 +601,7 @@ export function ViewPanel({ ink, searchFirst }: { ink: InkStore; searchFirst?: n
               : `Face ${hover.hit.face} · ${hover.hit.info.flat || s.viewer.current?.faceFit(hover.hit.body, hover.hit.face)?.surface === "plane" ? "flat" : "curved"} · ${hover.hit.info.area.toFixed(1)} mm²`}
           </div>
         )}
+        {unread && <div className="nl-unread" role="alert" data-testid="assembly-unread"><span className="level-fail">{unread}</span></div>}
         {!no3d && openNote(s) && <div className="panel-empty" role="status" data-testid="view-note">{openNote(s)}</div>}
         {!no3d && model && model.id === s.selected && !bench && !bodies.length && !s.plates.length && (
           <div className="panel-empty" role="status" data-testid="view-note">{model.title} has no body yet: pad a sketch (Pad a sketch… in the features on the left), or ask the chat.</div>

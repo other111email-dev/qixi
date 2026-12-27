@@ -36,7 +36,6 @@ import { type LibraryRequest, openLibrary } from "./library-open.ts";
 import { askBeforeClose, closePanel, applyViewCube, looksOnly, setDrawLooksOnly, useConnectionLost } from "@qixi/workbench";
 import { CODE_EVENT, type CodeRequest } from "./code/open.ts";
 import { allDrafts, bringBack, filePlace, keptText, mayLose, useDraft, useKeptWords } from "./code/drafts.ts";
-import { openIn3D } from "./other-app.ts";
 import { besidePartner, LIVE_PLOT, rememberHands, tuckSchematic } from "./live/pair.ts";
 import type { SymbolEditorRequest } from "./symbol-editor/open.ts";
 import { isMarkdownFile, type MarkdownMode, MarkdownToggle, MarkdownView, showLink } from "./MarkdownView.tsx";
@@ -75,7 +74,7 @@ import { onCellRenamed, renamedParams, sameCell } from "./cell-renames.ts";
 import { needsOf, noteOf, planStepWindows, stepWindows, windowsNow } from "./step-windows.ts";
 import { useSimDecor } from "./sim/explorer.ts";
 import type { ToastAction } from "./undo-note.ts";
-import { DOCK_APP, dockMemoryOn, layoutToRestore, savableLayout, saveLayoutPatch } from "./dock-memory.ts";
+import { assemblyWindows, DOCK_APP, dockMemoryOn, layoutToRestore, savableLayout, saveLayoutPatch } from "./dock-memory.ts";
 import { isOwner, lazyChunk, lazyPanel, useSharedAsks } from "@qixi/workbench";
 import { ZhinuPeople } from "./people.tsx";
 // Notes a person's open gestures from the start, for the Plot that loads later (plot-gestures.ts).
@@ -149,7 +148,7 @@ function ExplorerPanel({ containerApi }: IDockviewPanelProps) {
         ? client.call("folder.readBytes", { dir, path }).then((r) => fromBase64(r.base64))
         : client.call("files.read", { root: root as "design" | "source" | "workspace", path: rest.join(":") }).then((r) => new TextEncoder().encode(r.text));
       return void ready
-        .then(() => (!f.folder && designs() ? boardViewer.reveal(undefined, { show: "pcb" }) : bytes().then(async (data) => {
+        .then(() => (!f.folder && designs() ? boardViewer.reveal() : bytes().then(async (data) => {
           const name = path.split("/").pop()!;
           // The KiCad board reader loads with the first board file opened (batch 41 p2).
           const { board } = (await import("@zhinu/kicad-io")).importBoardFiles([{ name, data }]);
@@ -954,6 +953,17 @@ function useDockMemory(api: React.RefObject<DockviewApi | null>, ready: boolean,
       }
       return;
     }
+    // A layout window saved while it showed the cell's assembly: that is the 3D window now (Q0099), in its place.
+    const client = z.src.client;
+    if (client && z.has(THREE_D_ADDON) && d.panels.some((p) => p.view.contentComponent === "board"))
+      void client.call("cell.items", {}).then((i) => {
+        if (i.design.id !== cell || zNow.current.src.designId !== cell) return;
+        const [first, ...rest] = assemblyWindows(d.panels, cell, i.views ?? []).map((id) => d.getPanel(id)!);
+        if (!first) return;
+        const front = first.api.isVisible;
+        d.addPanel({ id: "view", component: "view", title: "3D", params: {}, inactive: !front, position: { referencePanel: first.id, direction: "within" } });
+        for (const p of [first, ...rest]) p.api.close();
+      }, () => undefined);
     // The side windows keep the widths they came back at (the keeper in onReady would put the defaults back).
     setTimeout(() => {
       for (const id of Object.keys(SIDE_PANELS)) {
@@ -1072,12 +1082,6 @@ function Shell({ api }: { api: React.RefObject<DockviewApi | null> }) {
   // The side windows' widths the person left them at (onReady keeps them); a restored layout updates them.
   const sideWidths = useRef<Record<string, number>>({});
   useDockMemory(api, dockReady, sideWidths);
-  // A link to a cell with no schematic opens its 3D, as a click in the Workspace does (batch 51 item 3): after the
-  // cell's saved arrangement is back (the hook above, on the same conditions), which would take the window away again.
-  useEffect(() => {
-    const cell = src.noSchematic;
-    if (cell && dockReady && z.prefsLive && z.features) void openIn3D(src.client, { dir: cell.dir }, cell.title, toast);
-  }, [src.noSchematic, dockReady, z.prefsLive, !!z.features]);
   useEffect(() => {
     const d = api.current;
     if (!d) return;
@@ -1207,10 +1211,10 @@ function Shell({ api }: { api: React.RefObject<DockviewApi | null> }) {
       if (!api.current) return;
       const ask = (e as CustomEvent<BoardOpen | undefined>).detail, id = ask?.id ?? "board";
       const at = showBoard(api.current, id, srcNow.current.designId), r = ask?.request;
-      // Another window than the one asked came forward: it shows the PCB, the breadboard, 2D or 3D. Framing
-      // asked for alone stays with the page's own viewer, whose marks they are; asked for together with these, it isn't done.
-      if (at === id || !(r?.show || r?.mode)) return;
-      viewerFor(at).ask({ ...(r.mode ? { mode: r.mode } : {}), ...(r.show ? { show: r.show } : {}) });
+      // Another window than the one asked came forward: it shows 2D or 3D. Framing
+      // asked for alone stays with the page's own viewer, whose marks they are; asked for together with that, it isn't done.
+      if (at === id || !r?.mode) return;
+      viewerFor(at).ask({ mode: r.mode });
       e.preventDefault();
     };
     window.addEventListener("zhinu-board-open", board);

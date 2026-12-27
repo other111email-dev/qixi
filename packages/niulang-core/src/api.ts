@@ -507,7 +507,7 @@ export interface Methods {
    * (Niulang D0003).
    */
   /** `corner` (batch 18 item 5, Niulang D0137): name the corner where `faces` meet, at this point (body mm); the ref is a point. */
-  "ref.name": { params: { body: string; name: string; role?: NamedRef["role"]; faces: number[]; corner?: Vec3; by: string }; result: NamedRef };
+  "ref.name": { params: { body: string; name: string; role?: NamedRef["role"]; faces: number[]; /** The body's shape the numbers are of (`body.faces`' `shape`, a body's `stepHash`): refused when it has another now (Qixi Q0105). */ shape?: string; corner?: Vec3; by: string }; result: NamedRef };
   "ref.rename": { params: { ref: string; name: string; by: string }; result: NamedRef };
   "interface.add": { params: { assembly: string; interface: Omit<Interface, "id" | "kind" | "about" | "provenance">; by: string }; result: Interface };
   /** Pair every board hole with the nearest mount ref (within a few mm), as proposals the person keeps or drops. */
@@ -530,7 +530,7 @@ export interface Methods {
    */
   /** What mending a mesh would find and do (Niulang 0249); changes nothing. `hole`: the widest hole to close, mm (none given: 0, so each is listed with its size). */
   "mesh.look": { params: { body: string; hole?: number; join?: number }; result: MeshLook };
-  "body.faces": { params: { body: string; limit?: number }; result: { body: string; total: number; faces: FaceRow[]; text: string } };
+  "body.faces": { params: { body: string; limit?: number }; result: { body: string; total: number; faces: FaceRow[]; /** The shape the numbers are of, for `ref.name` and `direct` (Qixi Q0105). */ shape: string; text: string } };
   /**
    * An exact body from a mesh body (Niulang 0248): its flat, round, cone and ball faces as exact surfaces, meeting in exact
    * edges, as one closed solid beside the mesh, which stays as it is. Checked first: valid, and no further from the mesh than
@@ -1137,6 +1137,8 @@ export interface DirectCommand {
   item?: string;
   faces?: string[];
   pick?: number[];
+  /** The body's shape `pick`'s numbers are of (its `stepHash`, or `body.faces`' `shape`): refused when it has another now (Qixi Q0105). */
+  shape?: string;
   name?: string;
   distance?: number;
   move?: [number, number, number];
