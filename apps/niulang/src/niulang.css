@@ -25,6 +25,7 @@
 .nl-ref { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 .nl-ref .nl-small { flex-basis: 100%; }
 .nl-across p { padding: 6px 8px; border: 1px solid var(--accent-pink); border-radius: 10px; background: var(--bg); }
+.nl-unread { position: absolute; z-index: 3; left: 12px; right: 12px; bottom: 12px; width: fit-content; max-width: min(640px, calc(100% - 24px)); box-sizing: border-box; padding: 8px 12px; background: var(--panel); border: 1px solid var(--border); border-radius: 10px; font-size: 12px; }
 .nl-error { padding: 4px 16px; background: var(--bar); border-bottom: 1px solid var(--bad); font-size: 13px; }
 /* The engine note under the bar (engine-note.tsx): in line with the windows below it. */
 .niulang > .caution-note { margin: 10px 10px 0; align-items: center; }
@@ -312,6 +313,9 @@
 /* The strength simulation's rows under the 3D view (Niulang 0251): several tool rows, scrolling when the window is low. */
 .nl-strength { flex: none; max-height: 45%; overflow: auto; }
 .nl-strength-close { margin-left: auto; }
+.nl-view-win.low :is(.nl-tools, .nl-run-row) { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: thin; }
+.nl-view-win.low :is(.nl-tools, .nl-run-row) > * { flex-shrink: 0; }
+.nl-view-win.low .nl-run-row > input[type="range"] { flex: 1 0 120px; }
 .nl-tool-row .nl-strength-way { width: auto; }
 .nl-tool-row .nl-strength-from { width: 14em; }
 .nl-strength-scale { display: inline-flex; align-items: center; gap: 6px; }
