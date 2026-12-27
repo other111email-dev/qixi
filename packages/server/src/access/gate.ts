@@ -55,8 +55,6 @@ export function requestAccess(req: IncomingMessage): { access: Access; standing:
   return standing && { access: p.access, standing, signIn: p.gate.signIn, named: (person: string) => p.gate.store.named(person) };
 }
 
-/** Kinds of failed sign-ins with a service that the log says in one minute: part of a kind is what the caller wrote. */
-const FAULT_KINDS = 20;
 const BODY_MAX = 4096;
 /** The sign-in page's few bytes are there at once; a caller that holds them back holds a connection. */
 const BODY_MS = 10_000;
@@ -347,12 +345,12 @@ export class Gate {
   }
 
   private faultAt = new Map<string, number>();
-  /** For the owner, one line a minute for each kind: anybody can make a sign-in fail as often as they like. */
+  /** For the owner, one line a minute for each kind: anybody can make a sign-in fail as often as they like. No kind has a stranger's words in it, so there are few. */
   private fault(e: SignInFault): void {
-    const now = Date.now();
+    const now = this.store.now();
     for (const [what, at] of this.faultAt) if (now - at >= 60_000) this.faultAt.delete(what);
-    if (!e.log || this.faultAt.has(e.log) || this.faultAt.size >= FAULT_KINDS) return;
-    this.faultAt.set(e.log, now);
+    if (!e.log || !e.kind || this.faultAt.has(e.kind)) return;
+    this.faultAt.set(e.kind, now);
     console.warn(`Qixi sign-in: ${e.log}`);
   }
 
@@ -395,7 +393,7 @@ export class Gate {
       const agent = String(req.headers["user-agent"] ?? "");
       if (purpose.for === "link") {
         const person = this.store.linkAccount(purpose.device, account);
-        return done(`${name} added`, `${person} can sign in with this ${name} account from now on.`);
+        return done(`${name} added`, `${person} can sign in with this ${name} account${account.name ? ` (${account.name})` : ""} from now on.`);
       }
       const r = purpose.for === "invite" ? this.store.redeem(purpose.code, agent, account) : this.store.signInWith(account, agent);
       if (r) return done("Signed in", `You're signed in as ${r.person}.`, this.deviceCookie(req, r));

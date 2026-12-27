@@ -102,6 +102,8 @@ export interface AccessMethods {
   /** End signing in with an account: a person their own, an owner anybody's. The browsers it signed in are signed out, but for the one that asks. */
   "access.unlink": { params: { id: string }; result: null };
   "access.setLevel": { params: { person: string; level: AccessLevel }; result: null };
+  /** Sign somebody out everywhere: their browsers, programs, unused links and accounts at Google or GitHub end. They stay on the list. */
+  "access.signOutPerson": { params: { person: string }; result: null };
   /** Take somebody off the list: their devices and links end, and what the owner opened to them (a server AI, limits) goes. Their designs and chats stay. */
   "access.removePerson": { params: { person: string }; result: null };
   "access.phone": { params: Record<string, never>; result: AccessPhone };

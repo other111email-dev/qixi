@@ -9,7 +9,7 @@
  * `GET /kb-file/<path relative to the root>`. The CLI and the MCP server call
  * the same handlers in-process.
  */
-import type { Wheel } from "@zhinu/core";
+import type { CellThere, Wheel } from "@zhinu/core";
 import type { FlatBend } from "./sheet-metal.ts";
 import type { SheetDfmFinding } from "./sheet-metal-tech.ts";
 import type { BuildTimings, EngineProblem, ShapeProps } from "./engine.ts";
@@ -404,6 +404,8 @@ export interface LibraryAddAnswer extends LibraryUsesAnswer {
 export type LibraryPlaceParams = { library?: string; cell: string; inputs?: Record<string, string>; assembly?: string; assemblyTitle?: string; project?: string; by: string };
 
 export interface AssemblyAnswer {
+  /** Made new, and another project has a cell of this name too (Qixi Q0101). */
+  also?: CellThere;
   item: Cell;
   assembly: Assembly;
   /** Instances this call added, with where they were put (assembly mm). */
@@ -508,7 +510,7 @@ export interface Methods {
    * (Niulang D0003).
    */
   /** `corner` (batch 18 item 5, Niulang D0137): name the corner where `faces` meet, at this point (body mm); the ref is a point. */
-  "ref.name": { params: { body: string; name: string; role?: NamedRef["role"]; faces: number[]; corner?: Vec3; by: string }; result: NamedRef };
+  "ref.name": { params: { body: string; name: string; role?: NamedRef["role"]; faces: number[]; /** The body's shape the numbers are of (`body.faces`' `shape`, a body's `stepHash`): refused when it has another now (Qixi Q0105). */ shape?: string; corner?: Vec3; by: string }; result: NamedRef };
   "ref.rename": { params: { ref: string; name: string; by: string }; result: NamedRef };
   "interface.add": { params: { assembly: string; interface: Omit<Interface, "id" | "kind" | "about" | "provenance">; by: string }; result: Interface };
   /** Pair every board hole with the nearest mount ref (within a few mm), as proposals the person keeps or drops. */
@@ -531,7 +533,7 @@ export interface Methods {
    */
   /** What mending a mesh would find and do (Niulang 0249); changes nothing. `hole`: the widest hole to close, mm (none given: 0, so each is listed with its size). */
   "mesh.look": { params: { body: string; hole?: number; join?: number }; result: MeshLook };
-  "body.faces": { params: { body: string; limit?: number }; result: { body: string; total: number; faces: FaceRow[]; text: string } };
+  "body.faces": { params: { body: string; limit?: number }; result: { body: string; total: number; faces: FaceRow[]; /** The shape the numbers are of, for `ref.name` and `direct` (Qixi Q0105). */ shape: string; text: string } };
   /**
    * An exact body from a mesh body (Niulang 0248): its flat, round, cone and ball faces as exact surfaces, meeting in exact
    * edges, as one closed solid beside the mesh, which stays as it is. Checked first: valid, and no further from the mesh than
@@ -546,7 +548,7 @@ export interface Methods {
    * first body by default; `newBody` starts another; an `item` that doesn't exist yet is made (a mechanical
    * part titled `itemTitle`). An agent's add is a proposal the person keeps or drops (D0033).
    */
-  "feature.add": { params: { item: string; itemTitle?: string; project?: string; body?: string; newBody?: boolean; after?: string; feature: FeatureDraft; reason?: string; inferred?: string[]; by: string }; result: BodyAnswer };
+  "feature.add": { params: { item: string; itemTitle?: string; /** It makes a new part: refused, with the cell that is there, when one has the name (Qixi Q0101). */ newPart?: boolean; /** Its title may be another cell's: a library's part, an opposite hand. */ named?: boolean; project?: string; body?: string; newBody?: boolean; after?: string; feature: FeatureDraft; reason?: string; inferred?: string[]; by: string }; result: BodyAnswer };
   /** Change a feature's parameters (`set`: length, radius, edges, sketch, …) and rebuild. An agent's edit is a proposal. */
   "feature.edit": { params: { feature: string; set: Record<string, unknown>; reason?: string; inferred?: string[]; by: string }; result: BodyAnswer };
   "feature.rename": { params: { feature: string; title: string; by: string }; result: BodyAnswer };
@@ -779,7 +781,7 @@ export interface Methods {
    * its numbers are in; without it the answer is an error that gives its size in both), a 3MF says its own. `mesh` in the
    * answer: its size in mm, what was found on it, whether it is closed.
    */
-  "step.import": { params: { item?: string; title?: string; project?: string; file: string; data?: string; path?: string; unit?: "mm" | "inch"; by: string }; result: { item: string; body: string; step: string; title: string; mesh?: MeshAbout } };
+  "step.import": { params: { item?: string; title?: string; project?: string; file: string; data?: string; path?: string; unit?: "mm" | "inch"; /** A part of its own though the file is here already (Qixi Q0101); its name must be free. */ another?: boolean; /** A person typed the title: a file that is here already is said (`error.there`, why "file") and not answered with. */ named?: boolean; by: string }; result: { item: string; body: string; step: string; title: string; mesh?: MeshAbout; /** The file was imported before: this is that cell, and nothing was made. */ there?: CellThere; /** Another project has a cell of this name too. */ also?: CellThere } };
   /** One direct edit in one call (D0049, D0050): faces by ref, or picked by number on the body's STEP and named first. */
   direct: { params: DirectCommand; result: BodyAnswer };
   /**
@@ -1215,6 +1217,8 @@ export interface DirectCommand {
   item?: string;
   faces?: string[];
   pick?: number[];
+  /** The body's shape `pick`'s numbers are of (its `stepHash`, or `body.faces`' `shape`): refused when it has another now (Qixi Q0105). */
+  shape?: string;
   name?: string;
   distance?: number;
   move?: [number, number, number];
@@ -1452,6 +1456,10 @@ export interface DecideAnswer {
 }
 
 export interface BodyAnswer extends BodyTreeView {
+  /** Made new, and another project has a cell of this name too (Qixi Q0101). */
+  also?: CellThere;
+  /** Named as a new part (`itemTitle`), and it was there already: it went into this one (Qixi Q0101). */
+  onto?: { cell: string; title: string };
   /** Refs that split, merged, went or came back in this build (D0032). */
   refChanges: RefChange[];
   /** The features the command changed. */
@@ -1461,6 +1469,8 @@ export interface BodyAnswer extends BodyTreeView {
 export interface PadCommand {
   item: string;
   itemTitle?: string;
+  /** As `feature.add`'s (Qixi Q0101). */
+  newPart?: boolean;
   /** A new item's project (Niulang D0115). */
   project?: string;
   /** The body to fuse it into (default the item's first body, Niulang D0031). */
@@ -1493,6 +1503,10 @@ export interface PadCommand {
 }
 
 export interface PadAnswer {
+  /** Made new, and another project has a cell of this name too (Qixi Q0101). */
+  also?: CellThere;
+  /** Named as a new part (`itemTitle`), and it was there already: it went into this one (Qixi Q0101). */
+  onto?: { cell: string; title: string };
   feature: PadFeature;
   /** The body's tree after the pad (Niulang D0031): pads now fuse into the item's body. */
   tree?: BodyTreeView;

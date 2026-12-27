@@ -30,7 +30,7 @@ import { type ServiceAccount, writeSecret } from "./accounts.ts";
 /** Choices, not measurements: time to choose an account and type a password. GitHub's own code lasts ten minutes too. */
 export const FLOW_MS = 10 * 60_000;
 const ANSWER_MS = 10_000, ANSWER_MAX = 256 * 1024;
-/** Questions to the services going on at once, and finished flows remembered: more are told to try again. */
+/** Questions to one service going on at once: more are told to try again. Finished flows remembered: then the oldest goes. */
 const ASKING_MAX = 20, USED_MAX = 20_000;
 
 // ---- the owner's settings ----
@@ -97,13 +97,16 @@ export class ServiceSettings {
 /** What went wrong, for the person; `log` for the owner, never with a value from a person or a secret. */
 export class SignInFault extends Error {
   readonly log: string | undefined;
-  constructor(text: string, log?: string) {
+  /** What counts as the same in the log: `log` itself, unless its words can be anybody's. */
+  readonly kind: string | undefined;
+  constructor(text: string, log?: string, kind = log) {
     super(text);
     this.log = log;
+    this.kind = kind;
   }
 }
 const START_AGAIN = "This took too long, was used already, or began in another browser. Start again.";
-const bad = (service: SignInService, log: string) => new SignInFault(`${SERVICE_NAME[service]} couldn't say who you are. Try again, or use a link from the owner of this Qixi.`, `${SERVICE_NAME[service]}: ${log}`);
+const bad = (service: SignInService, log: string, kind = log) => new SignInFault(`${SERVICE_NAME[service]} couldn't say who you are. Try again, or use a link from the owner of this Qixi.`, `${SERVICE_NAME[service]}: ${log}`, `${SERVICE_NAME[service]}: ${kind}`);
 
 /** Where the services answer. Google's page says to take everything else from its discovery document. */
 export interface Endpoints {
@@ -241,6 +244,11 @@ interface Flow {
 
 /** A parameter that is there once: said twice, it is nobody's to pick from. */
 const one = (q: URLSearchParams, k: string) => (q.getAll(k).length === 1 ? q.get(k)! : undefined);
+/** The code of an answer that isn't an error. */
+const codeOf = (q: URLSearchParams) => {
+  const c = q.has("error") ? undefined : one(q, "code");
+  return c && c.length <= 2048 ? c : undefined;
+};
 const random = () => randomBytes(32).toString("base64url");
 const same = (a: unknown, b: string) => typeof a === "string" && a.length === b.length && timingSafeEqual(createHash("sha256").update(a).digest(), createHash("sha256").update(b).digest());
 export const isService = (s: unknown): s is SignInService => SIGN_IN_SERVICES.includes(s as SignInService);
@@ -253,7 +261,7 @@ export class SignInWith {
   private readonly key = randomBytes(32);
   /** Flows that came back, until they would have ended anyway. */
   private readonly used = new Map<string, number>();
-  private asking = 0;
+  private readonly asking: Record<SignInService, number> = { google: 0, github: 0 };
   private readonly tools: Tools;
 
   constructor(o: { origin: string; settings?: ServiceSettings; endpoints?: Endpoints; now?: () => number }) {
@@ -288,26 +296,31 @@ export class SignInWith {
     const flow = this.open(cookie);
     return flow && flow.service === service && flow.until > this.tools.now() && same(one(q, "state"), flow.state) && !this.used.has(flow.id) ? flow : undefined;
   }
-  /** Whether `finish` would go on with it. Asks nobody and changes nothing. */
+  /** Whether `finish` would ask the service with it: once for each flow. An answer with an error isn't remembered, so it counts for the address like a stranger's. */
   expects(service: SignInService, q: URLSearchParams, cookie: string | undefined): boolean {
-    return !!this.flow(service, q, cookie);
+    return !!codeOf(q) && !!this.flow(service, q, cookie);
   }
 
   /** Who came back, and for what. Everything about the browser and the flow is checked before the service is asked anything. */
   async finish(service: SignInService, q: URLSearchParams, cookie: string | undefined): Promise<{ account: ServiceAccount; purpose: Purpose }> {
     const app = this.app(service), flow = this.flow(service, q, cookie), now = this.tools.now();
     if (!flow) throw new SignInFault(START_AGAIN);
-    for (const [id, until] of this.used) if (until <= now) this.used.delete(id);
-    if (this.used.size >= USED_MAX) throw new SignInFault("Too many people are signing in just now. Try again in some minutes.", "too many finished sign-ins to remember");
-    this.used.set(flow.id, flow.until);
+    const given = codeOf(q);
+    if (given) {
+      // Once for each flow; one that came back with an error asks the service nothing and isn't remembered. Never refused for
+      // being many: whoever filled this would lock everybody out. For a flow that is forgotten early, a replay needs the
+      // browser's cookie, which the answer took away, and the service takes a code once.
+      for (const [id, until] of this.used) if (until <= now) this.used.delete(id);
+      if (this.used.size >= USED_MAX) this.used.delete(this.used.keys().next().value!);
+      this.used.set(flow.id, flow.until);
+    }
     // RFC 9207: whose answer it is, where the service says so (Google does).
     if (q.has("iss") && service === "google" && !GOOGLE_ISSUERS.includes(one(q, "iss") ?? "")) throw bad(service, "the answer is another service's");
     if (q.has("error")) {
       if (one(q, "error") === "access_denied") throw new SignInFault(`You didn't allow it at ${SERVICE_NAME[service]}, so nothing was changed.`);
-      throw bad(service, `it refused: ${code(one(q, "error"))}`);
+      throw bad(service, `it refused: ${code(one(q, "error"))}`, "came back with an error");
     }
-    const given = one(q, "code");
-    if (!given || given.length > 2048) throw bad(service, "it sent no code");
+    if (!given) throw bad(service, "it sent no code");
     const s = SERVICES[service];
     const body = new URLSearchParams({ grant_type: "authorization_code", code: given, client_id: app.id, client_secret: app.secret, redirect_uri: returnAddress(this.origin, service), code_verifier: flow.verifier });
     const { body: tokens } = await this.get(service, await s.token(this.tools), { method: "POST", headers: { accept: "application/json", "content-type": "application/x-www-form-urlencoded" }, body });
@@ -316,8 +329,8 @@ export class SignInWith {
 
   /** One question to a service: no redirect followed, an end to the time and the size, and its error by its short name only. */
   private async get(service: SignInService, url: string, init: RequestInit = {}): Promise<{ body: Json; keep: number }> {
-    if (this.asking >= ASKING_MAX) throw new SignInFault("Too many people are signing in just now. Try again in a moment.", "too many sign-ins at once");
-    this.asking++;
+    if (this.asking[service] >= ASKING_MAX) throw new SignInFault("Too many people are signing in just now. Try again in a moment.", "too many sign-ins at once");
+    this.asking[service]++;
     try {
       let r: Response, text = "";
       try {
@@ -342,7 +355,7 @@ export class SignInWith {
       const age = Number(/max-age=(\d{1,9})/.exec(r.headers.get("cache-control") ?? "")?.[1] ?? 0);
       return { body, keep: Math.min(age, 86_400) * 1000 };
     } finally {
-      this.asking--;
+      this.asking[service]--;
     }
   }
 

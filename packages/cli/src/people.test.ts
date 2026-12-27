@@ -2,7 +2,7 @@
 import { mkdtempSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { Readable } from "node:stream";
+import { PassThrough, Readable } from "node:stream";
 import { AccessStore } from "@zhinu/server/access";
 import { expect, it, vi } from "vitest";
 import { runPeople } from "./people.ts";
@@ -54,6 +54,22 @@ it("Google or GitHub: the id and the secret are read, kept for Qixi alone, and g
   expect(readFileSync(file, "utf8")).not.toContain("made-up");
   expect(await typed(["apple"], "")).toBe(1);
 
+  // At a real terminal, both lines in one paste: the id shows, the secret doesn't.
+  const shown: string[] = [], write = vi.spyOn(process.stdout, "write").mockImplementation((s) => (shown.push(String(s)), true));
+  const tty = Object.assign(new PassThrough(), { isTTY: true, setRawMode: () => tty }), was = Object.getOwnPropertyDescriptor(process, "stdin")!;
+  Object.defineProperty(process, "stdin", { value: tty, configurable: true });
+  try {
+    const done = runPeople(["sign-in-with", "github"], { url: "https://qixi.example.com" }, () => "me");
+    tty.write("Iv1.madeup0000\rmade-up-secret-0002\r");
+    expect(await done).toBe(0);
+  } finally {
+    Object.defineProperty(process, "stdin", was);
+    write.mockRestore();
+  }
+  expect(shown.join("")).toContain("Iv1.madeup0000");
+  expect(shown.join("")).not.toMatch(/made-up|secret-0002/);
+  expect(readFileSync(file, "utf8")).toContain("made-up-secret-0002");
+
   const store = new AccessStore();
   store.redeem(store.invite({ person: "Mei", level: "editor", by: "t" }).code, "", { service: "github", sub: "7", name: "mei-hub" });
   said.length = 0;
@@ -62,5 +78,10 @@ it("Google or GitHub: the id and the secret are read, kept for Qixi alone, and g
   expect(await runPeople(["unlink", id], {}, () => "me")).toBe(0);
   expect([store.accounts(), store.list().devices]).toEqual([[], []]);
   await expect(runPeople(["unlink", id], {}, () => "me")).rejects.toThrow(/No account/);
+  store.redeem(store.invite({ person: "Mei", level: "editor", by: "t" }).code, "", { service: "github", sub: "7" });
+  store.addProgram("Mei", "Claude Code");
+  expect(await runPeople(["sign-out", "mei"], {}, () => "me")).toBe(0);
+  expect([store.accounts(), store.list().devices, store.list().people.length]).toEqual([[], [], 1]);
+  await expect(runPeople(["sign-out", "Olaf"], {}, () => "me")).rejects.toThrow(/Nobody called Olaf/);
   log.mockRestore();
 });

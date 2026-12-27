@@ -20,17 +20,24 @@ const _same: Same<CompanionSettings, CoreSettings> = true;
 void _same;
 
 /** Whether a window of Niulang's kind is in front in some part of the dock (a tab behind another isn't there to stand by). */
-function useNiulangWindow(api: RefObject<DockviewApi | null>, dockReady: boolean): boolean {
-  const [there, setThere] = useState(false);
+/** Lower than this (px, its title bar with it) a window of his has no spot where he covers neither the picture nor its buttons: he goes (Q0099); he comes when it has a little more, so a line of words at the top of the page doesn't send him off and back. */
+const HIS_ROOM = 560, HE_COMES = 600;
+/** `there`: one of Niulang's windows shows; `room`: one of them is high enough for him. */
+function useNiulangWindow(api: RefObject<DockviewApi | null>, dockReady: boolean): { there: boolean; room: boolean } {
+  const [there, setThere] = useState(false), [room, setRoom] = useState(false);
   useEffect(() => {
     const d = api.current;
     if (!d) return;
-    const look = () => setThere(d.groups.some((g) => !!g.activePanel && windowPalette(g.activePanel.view.contentComponent) === "niulang"));
+    const look = () => {
+      const his = d.groups.filter((g) => !!g.activePanel && windowPalette(g.activePanel.view.contentComponent) === "niulang");
+      setThere(his.length > 0);
+      setRoom((was) => his.some((g) => g.api.height >= (was ? HIS_ROOM : HE_COMES)));
+    };
     look();
     const subs = [d.onDidLayoutChange(look), d.onDidActivePanelChange(look)];
     return () => subs.forEach((s) => s.dispose());
   }, [api, dockReady]);
-  return there;
+  return { there, room };
 }
 
 /** Listens for handoffs: the chat agent's tools as they finish, and a live run whose servos turn an assembly. Answers whether the agent is busy on Niulang's side. */
@@ -74,8 +81,8 @@ function useHandoffs(on: boolean): boolean {
 
 export function Companion({ api, dockReady }: { api: RefObject<DockviewApi | null>; dockReady: boolean }) {
   const z = useZhinu();
-  const both = useNiulangWindow(api, dockReady) && z.has("niulang");
-  const his = useHandoffs(both);
+  const { there, room } = useNiulangWindow(api, dockReady), both = there && z.has("niulang"), he = both && room;
+  const his = useHandoffs(he);
   const pair = useRef<ReturnType<typeof newPair>>(undefined);
   const shared = { api, pair: (pair.current ??= newPair(Date.now())), settings: z.prefs.companion, onSettings: (companion: CompanionSettings) => z.setPrefs({ companion }) };
   return (
@@ -88,7 +95,7 @@ export function Companion({ api, dockReady }: { api: RefObject<DockviewApi | nul
         docId={z.project ? z.src.designId : undefined}
         doc={z.project}
       />
-      {both && <Shared {...shared} character={NIULANG_CHARACTER} side="niulang" quiet agentWorking={his} working={his} dark={z.dark} homeSelector="canvas" />}
+      {he && <Shared {...shared} character={NIULANG_CHARACTER} side="niulang" quiet agentWorking={his} working={his} dark={z.dark} homeSelector="canvas" />}
     </>
   );
 }

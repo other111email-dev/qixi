@@ -11,7 +11,7 @@ import { serveApp } from "../http.ts";
 import { BEFORE_SIGN_IN } from "./before-sign-in.ts";
 import { signInPage } from "./page.ts";
 import { serverMode } from "./server-mode.ts";
-import { FLOW_MS, ServiceSettings } from "./services.ts";
+import { FLOW_MS, ServiceSettings, SignInWith } from "./services.ts";
 import { GITHUB_APP, GOOGLE_APP, jwt, type StandIn, standInServices } from "./stand-in-services.ts";
 import { AccessStore, MAX_ACCOUNT_DEVICES } from "./store.ts";
 
@@ -568,6 +568,7 @@ it("tries are limited for each address, coming back as well as starting; one who
 }, 20_000);
 
 it("made-up errors don't fill the log", async () => {
+  ahead = 61_000; // a new minute for the log
   said.length = 0;
   const b = new Browser();
   for (let i = 0; i < 40; i++) {
@@ -575,7 +576,57 @@ it("made-up errors don't fill the log", async () => {
     u.searchParams.set("error", `made_up_${i}`);
     expect((await b.back(u)).status).toBe(400);
   }
-  expect(said.length).toBeLessThanOrEqual(20);
+  expect(said).toEqual(["Qixi sign-in: GitHub: it refused: made_up_0"]);
+  // A real mistake is still said.
+  there.instead = { "/github/token": { status: 503 } };
+  await b.all("github");
+  expect(said.join("\n")).toMatch(/answered 503/);
+});
+
+it("many finished sign-ins lock nobody out: errors aren't kept, and of the others the oldest is forgotten", async () => {
+  const w = new SignInWith({ origin: ORIGIN, settings, endpoints: there.endpoints }), used = (w as unknown as { used: Map<string, number> }).used;
+  const begun = async () => {
+    const { to, cookie } = await w.start("github", { for: "signIn" });
+    return { q: new URL(there.yes(to)).searchParams, cookie };
+  };
+  const no = await begun(), cancelled = new URLSearchParams({ state: no.q.get("state")!, error: "access_denied" });
+  await expect(w.finish("github", cancelled, no.cookie)).rejects.toThrow(/didn't allow it/);
+  expect(used.size).toBe(0);
+  // So it isn't let past the limit for an address either, nor is an answer without a code that can be one.
+  expect(w.expects("github", cancelled, no.cookie)).toBe(false);
+  expect(w.expects("github", new URLSearchParams({ state: no.q.get("state")!, code: "x".repeat(2049) }), no.cookie)).toBe(false);
+  expect(w.expects("github", no.q, no.cookie)).toBe(true);
+  for (let i = 0; i < 20_000; i++) used.set(`f${i}`, Date.now() + FLOW_MS);
+  const a = await begun();
+  expect((await w.finish("github", a.q, a.cookie)).account.sub).toBe(String(there.is.id));
+  expect([used.size, used.has("f0"), used.has("f1")]).toEqual([20_000, false, true]);
+  await expect(w.finish("github", a.q, a.cookie)).rejects.toThrow(/used already/);
+  // The oldest once it is forgotten: the service itself takes no code twice.
+  used.clear();
+  await expect(w.finish("github", a.q, a.cookie)).rejects.toThrow(/couldn't say/);
+});
+
+it("Sign out everywhere ends all that somebody who got in could have made: browsers, a program's key, another account, a link", async () => {
+  const thief = await member("Hit"), second = { ...thief.is, id: 990011, login: "thief" };
+  there.is = second;
+  expect((await thief.b.all("github", { link: true })).status).toBe(200);
+  const program = store.addProgram("Hit", "Claude Code"), link = invite("Hit"), begun = await thief.b.there("github", { link: true });
+  const other = await member("Not hit");
+  // Ending the one account isn't enough, as Settings says.
+  store.unlinkAccount(store.accounts().find((a) => a.person === "Hit" && a.service === "google")!.id);
+  expect(store.byToken(program.key)?.person).toBe("Hit");
+  expect(store.signOutPerson("hit")).toBe(true);
+  expect(store.byToken(program.key)).toBeUndefined();
+  expect([store.list().devices, store.list().invites, store.accounts()].map((l) => (l as { person: string }[]).filter((x) => x.person === "Hit"))).toEqual([[], [], []]);
+  there.is = second;
+  expect((await new Browser().all("github")).status).toBe(403);
+  expect((await thief.b.back(begun)).status).toBe(409);
+  expect(await thief.b.who()).toBeUndefined();
+  expect((await new Browser().start("github", { code: link })).status).toBe(404);
+  // Still on the list, and nobody else is touched.
+  expect(store.list().people.map((p) => p.name)).toContain("Hit");
+  expect(await other.b.who()).toBe("Not hit");
+  expect(store.signOutPerson("Nobody of this name")).toBe(false);
 });
 
 it("a good answer that is too long, or that is somewhere else, isn't taken", async () => {

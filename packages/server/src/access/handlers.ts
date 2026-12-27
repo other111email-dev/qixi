@@ -100,6 +100,12 @@ export function accessHandlers(host: AccessHandlerHost): Handlers {
       if (!g.store.removePerson(String(person))) throw new Error(`Nobody called ${person} is here`);
       return null;
     },
+    "access.signOutPerson": ({ person }, c) => {
+      const g = gate(c);
+      if (samePerson(host.standing(c)?.person ?? c.actor.id, String(person))) throw new Error("You can't sign yourself out everywhere here: another owner can, or the server's terminal (people sign-out)");
+      if (!g.store.signOutPerson(String(person))) throw new Error(`Nobody called ${person} is here`);
+      return null;
+    },
     "access.phone": (_p, c) => {
       const g = gate(c), at = g.addresses()[0];
       if (!at) return { enabled: false, hint: g.lan ? "This computer has no address on a network now: connect it to the Wi-Fi, then type /phone again." : NO_LAN.replace("then make the link", "then type /phone again") };

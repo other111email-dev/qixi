@@ -50,6 +50,11 @@ export async function runPeople(args: string[], values: { as?: string; url?: str
     forgetPerson(name); // a running server drops them from its memory too, when it sees that they are gone
     return console.log("Removed, with their devices, links, server AI, last cells and folders in Files. Their designs and chats stay."), 0;
   }
+  if (sub === "sign-out" && rest.length) {
+    const name = rest.join(" ");
+    if (!store.signOutPerson(name)) throw new Error(`Nobody called ${name} is here`);
+    return console.log(`${name} is signed out everywhere: browsers, programs, unused links and accounts. Open connections close within half a minute. They come back with a new link.`), 0;
+  }
   if (sub === "take-over" && rest.length) {
     console.log(`Every chat under the name ${store.takeOver(rest.join(" "))} opens for them now, whoever of that name wrote it.`);
     return 0;
@@ -72,6 +77,10 @@ export async function runPeople(args: string[], values: { as?: string; url?: str
   return 1;
 }
 
+const MAKE_APP = {
+  google: "At console.cloud.google.com, in a project of yours: Google Auth Platform, Clients, Create client, type Web application.",
+  github: "At github.com/settings/developers: OAuth Apps, New OAuth App. The homepage is this Qixi's address; leave Device Flow off.",
+};
 /** The owner's app at Google or GitHub: its id and secret, asked for here and never on a command line, which others can read. */
 async function signInWith([service, off]: string[], url: string | undefined): Promise<number> {
   const settings = new ServiceSettings(), origin = url ? new URL(url).origin : "https://<this server's name>";
@@ -86,7 +95,7 @@ async function signInWith([service, off]: string[], url: string | undefined): Pr
     settings.set(service, undefined);
     return console.log(`Signing in with ${name} is off, and its id and secret are gone from here. Browsers that are signed in stay so; links work.`), 0;
   }
-  console.log(`The return address to enter at ${name}: ${returnAddress(origin, service)}\nHow to make the app there: docs/server.md, "Sign in with Google or GitHub".`);
+  console.log(`${MAKE_APP[service]}\nThe return address to enter there: ${returnAddress(origin, service)}\nIt then shows a client ID and a client secret. Leave that page open and paste them here.`);
   const tty = !!process.stdin.isTTY;
   let quiet = false;
   const out = new Writable({ write: (c, _e, done) => (quiet || process.stdout.write(c), done()) });
@@ -94,12 +103,13 @@ async function signInWith([service, off]: string[], url: string | undefined): Pr
   // Both lines may be there at once when they come from a file, so they are read as they come.
   const lines = ask[Symbol.asyncIterator]();
   ask.once("SIGINT", () => process.exit(130));
+  // From the first line's own event on: both may be pasted at once, and then the secret comes before anybody awaits it.
+  ask.once("line", () => (quiet = true));
   const line = async (what: string) => {
     if (tty) process.stdout.write(what);
     return String((await lines.next()).value ?? "").trim();
   };
   const id = await line("Client ID: ");
-  quiet = true;
   const secret = await line("Client secret (not shown): ");
   ask.close();
   if (tty) process.stdout.write("\n");

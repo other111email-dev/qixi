@@ -44,4 +44,27 @@ describe("keys go to the window in front", () => {
     threeDWindows.drop("view");
     expect(threeDWindows.any()).toBe(false);
   });
+  it("a drawing has the keys as a sketch has; the library keeps the host there", () => {
+    threeDWindows.putView("view", {});
+    threeDWindows.putSketch("drawing:d", { sketch: "d", item: "" });
+    threeDWindows.active("drawing:d", false);
+    expect(threeDWindows.get()).toMatchObject({ sketch: "drawing:d", keys: true, sketches: { "drawing:d": { item: "" } } });
+    threeDWindows.putOther("nl-library");
+    threeDWindows.active("nl-library", false);
+    // Its keys are the 3D window's, never the schematic's: undo after a part was placed takes that part back.
+    expect(threeDWindows.get()).toMatchObject({ view: "view", sketch: undefined, keys: true });
+    threeDWindows.active("schematic-1", false);
+    expect(threeDWindows.get()).toMatchObject({ other: undefined, keys: false });
+    threeDWindows.active("nl-library", false);
+    threeDWindows.active("view", false);
+    expect(threeDWindows.get()).toMatchObject({ view: "view", other: undefined, keys: true });
+    threeDWindows.active("nl-library", false);
+    // Without a 3D window they stay here too: undo then says so (embed.tsx) and touches nothing.
+    for (const id of ["drawing:d", "view"]) threeDWindows.drop(id);
+    expect(threeDWindows.get()).toMatchObject({ view: undefined, keys: true });
+    expect(threeDWindows.any()).toBe(true);
+    threeDWindows.drop("nl-library");
+    expect(threeDWindows.any()).toBe(false);
+    expect(threeDWindows.get().keys).toBe(false);
+  });
 });

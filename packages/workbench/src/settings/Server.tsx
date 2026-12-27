@@ -88,12 +88,6 @@ export function ServerSection({ client, me, toast }: { client: SettingsClient; m
   };
   if (!all) return error ? <p className="error" role="alert">{error}</p> : <p className="muted">Loading…</p>;
   const { server, ai, access } = all, m = server.machine, accounts = access.accounts ?? [];
-  const signOut = (person: string) => act(Promise.all([
-    ...access.devices.filter((d) => d.person === person).map((d) => client.call("access.removeDevice", { id: d.id })),
-    ...access.invites.filter((i) => i.person === person).map((i) => client.call("access.cancelInvite", { id: i.id })),
-    // Else they would be back in with one click.
-    ...accounts.filter((a) => a.person === person).map((a) => client.call("access.unlink", { id: a.id })),
-  ]));
   return (
     <div className="server-page">
       {error && <p className="error" role="alert">{error}</p>}
@@ -140,7 +134,7 @@ export function ServerSection({ client, me, toast }: { client: SettingsClient; m
                   {!nowhere && <p><strong>Sign out everywhere:</strong> {p.name} needs a new link to come back. Their server AI and limits stay for then.</p>}
                   <p><strong>Remove:</strong> {nowhere ? "takes" : "also takes"} {p.name} off this list, with their server AI, limits and a key of theirs kept here, and stops what they have running. Their designs stay; their chats stay on the disk, and nobody opens them here again.</p>
                   <div className="chat-actions">
-                    {!nowhere && <button type="button" className="mini" onClick={() => void signOut(p.name).then(() => setLeaving(undefined))}>Sign out everywhere</button>}
+                    {!nowhere && <button type="button" className="mini" onClick={() => void act(client.call("access.signOutPerson", { person: p.name })).then(() => setLeaving(undefined))}>Sign out everywhere</button>}
                     <button type="button" className="mini" onClick={() => void act(client.call("access.removePerson", { person: p.name })).then(() => setLeaving(undefined))}>Remove {p.name}</button>
                     <button type="button" className="mini" onClick={() => setLeaving(undefined)}>Cancel</button>
                   </div>
@@ -286,7 +280,7 @@ function PersonRow({ person, owner, own, ai, access, client, act, allow, asked }
         {(access.accounts ?? []).filter((a) => a.person === person).map((a) => (
           <li key={a.id} className="chat-actions">
             <span>Signs in with {accountText(a)} <span className="muted">since {time(a.at)}</span></span>
-            <button type="button" className="mini" title="It no longer signs them in, and the browsers it signed in are signed out" aria-label={`End ${person}'s ${accountText(a)}`} onClick={() => void act(client.call("access.unlink", { id: a.id }))}>End</button>
+            <button type="button" className="mini" title="It no longer signs them in, and the browsers it signed in are signed out. If somebody else got into this account, use Sign out everywhere: it also ends programs and other accounts" aria-label={`End ${person}'s ${accountText(a)}`} onClick={() => void act(client.call("access.unlink", { id: a.id }))}>End</button>
           </li>
         ))}
         {links.map((i) => (

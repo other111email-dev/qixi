@@ -305,5 +305,15 @@ describe("accounts people sign in with (Q0106)", () => {
     await own.call("access.unlink", { id: udos });
     await udo.closed;
     expect((await own.call("access.list", {})).accounts).toBeUndefined();
+    // Out everywhere: an owner's to do, for somebody else, and the open connection ends.
+    const ute = await join_(linked("Ute", "editor", "3"), human("Ute"));
+    expect(await why(una.call("access.signOutPerson", { person: "Ute" }))).toMatch(/owner/);
+    expect(await why(bot.call("access.signOutPerson", { person: "Ute" }))).not.toBe("");
+    expect(await why(own.call("access.signOutPerson", { person: "olga" }))).toMatch(/can't sign yourself out/);
+    expect(await why(own.call("access.signOutPerson", { person: "Nobody" }))).toMatch(/Nobody called/);
+    await own.call("access.signOutPerson", { person: "Ute" });
+    await ute.closed;
+    const l = await own.call("access.list", {});
+    expect([l.accounts, l.devices.some((d) => d.person === "Ute"), l.people.some((p) => p.name === "Ute")]).toEqual([undefined, false, true]);
   });
 });

@@ -534,6 +534,29 @@ export class AccessStore {
     return gone;
   }
 
+  /**
+   * Out everywhere, in one step, so nothing that somebody else makes under this name meanwhile is left: browsers,
+   * programs with a key, unused links, accounts. They stay on the list. False: nobody of that name.
+   */
+  signOutPerson(person: string): boolean {
+    const known = this.write((f) => {
+      const p = f.people.find((x) => same(x.name, person));
+      if (!p) return false;
+      f.invites = f.invites.filter((i) => !same(i.person, person));
+      f.devices = f.devices.filter((d) => !same(d.person, person));
+      try {
+        const all = readAccounts(this.dir);
+        if (all.accounts.some((a) => a.person === p.id)) this.saveAccounts(f, { ...all, accounts: all.accounts.filter((a) => a.person !== p.id) });
+      } catch (e) {
+        // A file that can't be read signs nobody in, and must not keep them signed in either.
+        console.error(`Qixi sign-in: ${(e as Error).message}`);
+      }
+      return true;
+    });
+    if (known) this.onChange();
+    return known;
+  }
+
   cancelInvite(id: string): boolean {
     return this.write((f) => {
       const n = f.invites.length;

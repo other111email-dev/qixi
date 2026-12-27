@@ -127,8 +127,9 @@ export const featuresUsage = `  zhinu features list [<kb>]                     t
 export const peopleUsage = `  zhinu people                                   who may connect to this computer's Qixi: people, their devices, unused links (Q0058)
   zhinu people invite <name> [--as owner|editor|viewer] [--url https://…]   a one-time sign-in link, good for a day (default: editor)
   zhinu people remove <device-id> | cancel <link-id> | set <name> owner|editor|viewer | remove-person <name> [--yes: also the only owner]
+  zhinu people sign-out <name>                   end everything they are signed in with: browsers, programs, unused links, accounts; they stay on the list
   zhinu people take-over <name>                  every chat under this name opens for the person who has it now, whoever wrote it
-  zhinu people sign-in-with [google|github [off]]   a server's: let invited people sign in with Google or GitHub (Q0106, docs/server.md); asks for the id and the secret
+  zhinu people sign-in-with [google|github [off]]   a server's: let invited people sign in with Google or GitHub (Q0106); says what to do there and asks for the id and the secret
   zhinu people unlink <account-id>               end signing in with that account, and sign out the browsers it signed in`;
 
 export const cellUsage = [
