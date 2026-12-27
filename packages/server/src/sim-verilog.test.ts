@@ -396,12 +396,15 @@ describe.skipIf(!tool.available)("hostile Verilog", () => {
 
   it("a path is held to the rule for reading files: no chats, _kb or hidden folders", async () => {
     const kb = process.env.ZHINU_KB!;
+    // A name no other test here uses: a file that is in the cell already with other text is never written over.
+    const text = body("always @(posedge clk) io1 <= i2;");
     for (const d of ["projects/p/chat", "_kb", "projects/.git", "projects/p/rtl"]) {
       mkdirSync(join(kb, d), { recursive: true });
-      writeFileSync(join(kb, d, "a.v"), body("always @(posedge clk) io1 <= i2;"));
+      writeFileSync(join(kb, d, "by_path.v"), text);
     }
-    for (const d of ["projects/p/chat", "_kb", "projects/.git"]) await expect(c.call("sim.verilog.set", { symbol: u1, path: `${d}/a.v` }), d).rejects.toThrow(/never from chats/);
-    expect((await c.call("sim.verilog.set", { symbol: u1, path: "projects/p/rtl/a.v" })).verilog!.file).toBe("a.v");
+    for (const d of ["projects/p/chat", "_kb", "projects/.git"]) await expect(c.call("sim.verilog.set", { symbol: u1, path: `${d}/by_path.v` }), d).rejects.toThrow(/never from chats/);
+    const { verilog } = await c.call("sim.verilog.set", { symbol: u1, path: "projects/p/rtl/by_path.v" });
+    expect(verilog).toMatchObject({ file: "by_path.v", sources: [{ name: "by_path.v", text }] });
   }, 60_000);
 
   it("an endless loop is ended by Stop", async () => {

@@ -744,12 +744,14 @@ RestrictRealtime=yes
 LockPersonality=yes
 ProtectControlGroups=yes
 ProtectKernelModules=yes
+ProtectKernelTunables=yes
+ProtectKernelLogs=yes
+ProtectHostname=yes
 RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK
 SystemCallArchitectures=native
-# Left out on purpose: MemoryDenyWriteExecute (Node compiles as it runs), and RestrictNamespaces, ProtectKernelTunables
-# and ProtectKernelLogs (bubblewrap, which contains simulations and the Python of their outputs, needs namespaces and all of /proc),
-# and ProtectHostname: it lays two files over /proc/sys/kernel, and under systemd 255 (Ubuntu 24.04) no sandbox gets a /proc
-# of its own then (Q0104). Without rights (CapabilityBoundingSet) Qixi can't change the host's name anyway.
+# Left out on purpose: MemoryDenyWriteExecute (Node compiles as it runs) and RestrictNamespaces (bubblewrap, which contains
+# simulations and the Python of their outputs, makes them). The Protect… ones cover parts of /proc: then no sandbox can have
+# a /proc of its own under Ubuntu 24.04, and none of Qixi's asks for one (Q0095).
 
 [Install]
 WantedBy=multi-user.target

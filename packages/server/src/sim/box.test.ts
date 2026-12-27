@@ -2,14 +2,16 @@
  * The simulation sandbox (Q0095), attacked: what a deck's own script, or a program in ngspice's place, may try. Each of
  * these worked before the sandbox. `sh` stands in for ngspice in most: a script that has a shell can do anything it can.
  */
-import { spawn } from "node:child_process";
-import { copyFileSync, existsSync, lstatSync, mkdtempSync, readdirSync, readFileSync, statfsSync, writeFileSync } from "node:fs";
+import { spawn, spawnSync } from "node:child_process";
+import { copyFileSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, statfsSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
 import { arch, homedir, release, tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { allEnded, boxCommand, boxState, FREE, LIMITS, mayNotRead, NO_BOX, scratchFolders, startNgspice } from "./box.ts";
 import { REFUSED, syscallFilter } from "./box-filter.ts";
+import { BWRAP } from "../fence.ts";
+import { containedCommand } from "../python/native.ts";
 import { jobs } from "../jobs.ts";
 import { compileVerilogA, findOpenvaf } from "./models.ts";
 import { findNgspice, runDeckIn, runNgspice } from "./ngspice.ts";
@@ -24,6 +26,12 @@ process.env.QIXI_TEST_KEY = SECRET;
 const box = await boxState(true);
 const ng = await findNgspice(true);
 const folder = () => mkdtempSync(join(tmpdir(), "zhinu-run-"));
+/** With the two folders a box is made from. */
+const scratch = () => {
+  const dir = folder();
+  for (const d of ["run", "tmp"]) mkdirSync(join(dir, d));
+  return dir;
+};
 /** A shell script in ngspice's place, with its output. */
 async function sh(script: string, o: { dir?: string; models?: string[]; helpers?: boolean; timeoutMs?: number; fileBytes?: number; addressKb?: number } = {}) {
   const dir = o.dir ?? folder();
@@ -84,9 +92,8 @@ describe.skipIf(!box.works)("breaking out of the simulation sandbox", () => {
   it("sees and stops no other program", async () => {
     const r = await sh(`kill -0 ${process.pid} && echo REACHES; kill -0 ${process.ppid} && echo REACHES; ls /proc/${process.pid} && echo LISTS; true`);
     expect(r.out).not.toMatch(/REACHES|LISTS/);
-    const withProc = await sh(`grep -l . /proc/[0-9]*/comm | wc -l; cat /proc/[0-9]*/environ | tr '\\0' '\\n'; true`, { helpers: true });
-    expect(Number(withProc.stdout.trim().split("\n")[0])).toBeLessThan(10);
-    expect(withProc.out).not.toContain(SECRET);
+    // With firmware or Verilog as without: nothing of /proc but how much memory is free.
+    expect((await sh("ls -A /proc; cat /proc/self/mountinfo 2>/dev/null; true", { helpers: true })).stdout.trim()).toBe("meminfo");
   });
 
   it.skipIf(!syscallFilter())("can't make a sandbox of its own inside (a user namespace gives it rights over the kernel)", async () => {
@@ -414,8 +421,28 @@ describe("without a working sandbox", () => {
   });
 });
 
-it.skipIf(!box.works)("asks for no host name of its own: the service of a server set up before Q0104 (ProtectHostname) refuses that, and nothing would be simulated", () => {
+it.skipIf(!box.works)("asks for no host name of its own: the server's service (ProtectHostname) refuses that, and nothing would be simulated", () => {
+  expect(readFileSync(join(import.meta.dirname, "../../../../scripts/server-setup.sh"), "utf8")).toContain("ProtectHostname=yes");
   expect(boxCommand(["/bin/true"], [], folder())[1]).not.toContain("--hostname");
+});
+
+// Seen on Ubuntu 24.04: inside Qixi's service the kernel refused a new /proc, since the one there has parts covered.
+describe.skipIf(!box.works)("where the kernel refuses a sandbox its own /proc", () => {
+  const covered = (cmd: string, args: string[]) => spawnSync(BWRAP!, ["--dev-bind", "/", "/", "--tmpfs", "/proc/bus", cmd, ...args], { encoding: "utf8", timeout: 20_000 });
+  const refused = /Can't mount proc/.test(covered(BWRAP!, ["--ro-bind", "/", "/", "--unshare-all", "--proc", "/proc", "/bin/true"]).stderr);
+  it("none of the sandboxes asks for one", () => {
+    expect(boxCommand(["/bin/true"], [], scratch())[1]).not.toContain("--proc");
+    expect(containedCommand(["/bin/true"], [], "bubblewrap").args).not.toContain("--proc");
+    for (const f of ["../fence.ts", "box.ts", "verilog.ts", "../python/native.ts", "../code/tool-run.ts"]) expect(readFileSync(join(import.meta.dirname, f), "utf8"), f).not.toMatch(/["']--proc["']/);
+  });
+  it.skipIf(!refused)("a simulation, with firmware too, and an editor's Python still start there", () => {
+    const [cmd, args] = boxCommand(["/bin/sh", "-c", "(sleep 0.2; echo late) & echo started"], [], scratch());
+    const sim = covered(cmd, args);
+    expect(`${sim.stdout}${sim.stderr}`).toBe("started\nlate\n");
+    const py = containedCommand(["/usr/bin/python3", "-I", "-c", "print('python')"], [], "bubblewrap");
+    const r = covered(py.cmd, py.args);
+    expect(`${r.stdout}${r.stderr}`).toBe("python\n");
+  });
 });
 
 describe("the filter for system calls", () => {

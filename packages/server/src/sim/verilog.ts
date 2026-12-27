@@ -324,7 +324,7 @@ function compileBox(cmd: string, args: string[], dir: string, icarus: Icarus): [
   const [c, a] = limited(cmd, args, COMPILE_FILE_KB);
   if (detectContainment() !== "bubblewrap") return [c, a];
   const ro = ["/usr", "/bin", "/sbin", "/lib", "/lib32", "/lib64", "/etc/ld.so.cache", "/nix/store"].filter(existsSync).flatMap((p) => ["--ro-bind", p, p]);
-  return ["bwrap", [...ro, "--dev", "/dev", "--proc", "/proc", "--tmpfs", "/tmp", "--ro-bind", icarus.root!, icarus.root!, "--bind", dir, dir, "--unshare-all", "--die-with-parent", "--new-session", "--chdir", dir, c, ...a]];
+  return ["bwrap", [...ro, "--dev", "/dev", "--tmpfs", "/tmp", "--ro-bind", icarus.root!, icarus.root!, "--bind", dir, dir, "--unshare-all", "--die-with-parent", "--new-session", "--chdir", dir, c, ...a]];
 }
 
 // ---------- Compiling and checking ----------

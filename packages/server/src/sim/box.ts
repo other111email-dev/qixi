@@ -13,8 +13,8 @@
  *  - bubblewrap 0.5 or newer at one of fence.ts BWRAP's places, /bin/sh, and util-linux's `prlimit`;
  *  - user namespaces for bubblewrap: `kernel.unprivileged_userns_clone` 1 where that exists; on Ubuntu 24.04, whose
  *    `kernel.apparmor_restrict_unprivileged_userns` is 1, an AppArmor profile for /usr/bin/bwrap with `userns,`;
- *  - inside a systemd service: no RestrictNamespaces; /proc in full only for circuits with firmware or Verilog. And no
- *    `--hostname` here: the ProtectHostname of a service set up before Q0104 refuses it, and then nothing starts (the computer's name shows inside).
+ *  - inside a systemd service: no RestrictNamespaces, and no
+ *    `--hostname` here: the service's ProtectHostname refuses it, and then nothing starts (the computer's name shows inside).
  * All of bubblewrap's options are in fence.ts `fenceArgs` and in `command` here, nowhere else.
  *
  * On a server (QIXI_SERVER=1) nothing is simulated when the box doesn't work. On a person's own computer without one,
@@ -82,7 +82,7 @@ export function boxState(fresh = false): Promise<BoxState> {
     else {
       const scratch = await makeScratch();
       try {
-        const [cmd, args] = command(["/bin/sh", "-c", '[ -e /etc/shadow ] || grep -q ^root: /etc/passwd && echo sees; unshare -U true 2>/dev/null && echo nests; : > here && echo held'], { scratch, at: ["/box"], reads: [], limits: LIMITS.own, proc: false });
+        const [cmd, args] = command(["/bin/sh", "-c", '[ -e /etc/shadow ] || grep -q ^root: /etc/passwd && echo sees; unshare -U true 2>/dev/null && echo nests; : > here && echo held'], { scratch, at: ["/box"], reads: [], limits: LIMITS.own, helpers: true });
         const r = await quietly(cmd, args, { cwd: "/", env: boxEnv({}), timeoutMs: 10_000 });
         const lines = r.stdout.split("\n").filter(Boolean);
         if (r.code !== 0 || !lines.includes("held")) {
@@ -155,15 +155,17 @@ interface Boxed {
   at: string[];
   reads: string[];
   limits: Limits;
-  proc: boolean;
+  /** Qixi's own programs beside ngspice (firmware, Verilog). */
+  helpers: boolean;
   cpuS?: number;
 }
 
 /**
  * The first process of the box ends with it, and everything in it: firmware (D0526) writes its serial text just after
- * ngspice closes its pipe. So it waits for the others, 3 s at most. /proc shows only the box's: bwrap (1), this shell, those.
+ * ngspice closes its pipe. So it waits for the others, 3 s at most: `kill -0 -1` asks whether anything but bubblewrap and
+ * this shell is left in the box.
  */
-const WAIT_FOR_ALL = `"$@"; s=$?; i=0; while [ $i -lt 60 ]; do n=0; for p in /proc/[0-9]*; do case "\${p#/proc/}" in 1|$$) ;; *) n=1 ;; esac; done; [ $n = 0 ] && break; i=$((i+1)); sleep 0.05; done; exit $s`;
+const WAIT_FOR_ALL = `"$@"; s=$?; i=0; while [ $i -lt 60 ] && kill -0 -1 2>/dev/null; do i=$((i+1)); sleep 0.05; done; exit $s`;
 /** Bubblewrap says there which process is the first of its box. Not in the box. */
 const INFO = "info";
 /** Outside the box: when memory runs out the kernel ends the simulation first, not Qixi. On a server it also lets others go before it. */
@@ -179,9 +181,9 @@ function command(argv: string[], b: Boxed): [string, string[]] {
   writeFileSync(join(b.scratch, "passwd"), `qixi:x:${process.getuid?.() ?? 1000}:${process.getgid?.() ?? 1000}::/tmp:/bin/sh\n`);
   const file = filter ? join(b.scratch, "filter") : "";
   if (filter) writeFileSync(file, filter);
-  const limits = ["--core=0", ...(b.limits.addressKb ? [`--as=${b.limits.addressKb * 1024}`] : []), `--fsize=${b.limits.fileBytes}`, `--nofile=${b.proc ? OPEN_FIRMWARE : OPEN}`, ...(b.cpuS ? [`--cpu=${b.cpuS}`] : []), ...(countsTasks() ? [`--nproc=${b.proc ? TASKS_FIRMWARE : TASKS}`] : [])];
-  const fence = fenceArgs({ reads: b.reads, writes: { from: join(b.scratch, "run"), at: b.at }, chdir: b.at[0]!, tmp: join(b.scratch, "tmp"), accounts: join(b.scratch, "passwd"), proc: b.proc });
-  return ["/bin/sh", ["-c", OUTSIDE(boxNeeded()), "sh", BWRAP!, file, join(b.scratch, INFO), "--info-fd", "8", ...fence, PRLIMIT!, ...limits, "--", ...(b.proc ? ["/bin/sh", "-c", WAIT_FOR_ALL, "sh"] : []), ...argv]];
+  const limits = ["--core=0", ...(b.limits.addressKb ? [`--as=${b.limits.addressKb * 1024}`] : []), `--fsize=${b.limits.fileBytes}`, `--nofile=${b.helpers ? OPEN_FIRMWARE : OPEN}`, ...(b.cpuS ? [`--cpu=${b.cpuS}`] : []), ...(countsTasks() ? [`--nproc=${b.helpers ? TASKS_FIRMWARE : TASKS}`] : [])];
+  const fence = fenceArgs({ reads: b.reads, writes: { from: join(b.scratch, "run"), at: b.at }, chdir: b.at[0]!, tmp: join(b.scratch, "tmp"), accounts: join(b.scratch, "passwd") });
+  return ["/bin/sh", ["-c", OUTSIDE(boxNeeded()), "sh", BWRAP!, file, join(b.scratch, INFO), "--info-fd", "8", ...fence, PRLIMIT!, ...limits, "--", ...(b.helpers ? ["/bin/sh", "-c", WAIT_FOR_ALL, "sh"] : []), ...argv]];
 }
 
 /** Nothing of the server's environment: a script can print it. `extra`: what this run needs. */
@@ -473,7 +475,7 @@ export async function askNgspice(s: NgspiceStart, inBox = true): Promise<RunResu
   if (box.works && inBox) {
     const scratch = await makeScratch();
     try {
-      const [cmd, args] = command(s.argv, { scratch, at: ["/box"], reads: [programFolder(s.argv[0]!), s.argv[0]!, ...s.own], limits: limits(), proc: false });
+      const [cmd, args] = command(s.argv, { scratch, at: ["/box"], reads: [programFolder(s.argv[0]!), s.argv[0]!, ...s.own], limits: limits(), helpers: false });
       return await quietly(cmd, args, { cwd: "/", env: boxEnv(s.env ?? {}), timeoutMs: s.timeoutMs });
     } finally {
       await dropScratch(scratch);
@@ -492,7 +494,7 @@ export interface NgspiceRun extends NgspiceStart {
   models: string[];
   job: JobOwner;
   onStart?: ((jobId: string) => void) | undefined;
-  /** It starts programs of Qixi's own (firmware, Verilog): they see /proc, may be more, and are waited for. */
+  /** It starts programs of Qixi's own (firmware, Verilog): they may be more, and are waited for. */
   helpers?: boolean | undefined;
   /** A smaller limit for one result file. */
   fileBytes?: number | undefined;
@@ -539,7 +541,7 @@ export async function startNgspice(r: NgspiceRun): Promise<NgspiceRan> {
     // A person's own ngspice settings; on a server there are none.
     const rc = join(homedir(), ".spiceinit"), mine = !box.needed && existsSync(rc) && !mayNotRead(rc);
     const env = boxEnv({ ...(mine ? { HOME: homedir() } : {}), ...r.env });
-    const [cmd, args] = command(r.argv, { scratch, at: [real, ...dirs.slice(1)], reads: [programFolder(r.argv[0]!), r.argv[0]!, ...r.own, ...r.models, ...(mine ? [rc] : [])], limits: lim, proc: !!r.helpers, cpuS: Math.ceil(r.timeoutMs / 1000) * 8 });
+    const [cmd, args] = command(r.argv, { scratch, at: [real, ...dirs.slice(1)], reads: [programFolder(r.argv[0]!), r.argv[0]!, ...r.own, ...r.models, ...(mine ? [rc] : [])], limits: lim, helpers: !!r.helpers, cpuS: Math.ceil(r.timeoutMs / 1000) * 8 });
     const job = jobs.run({ kind: "ngspice", label, ...by, command: cmd, args, cwd: "/", timeoutMs: r.timeoutMs, env, endedBy: signalOf, boxed: true });
     r.onStart?.(job.id);
     // On a server (Q0059): stopped when its results fill the disk or the person's day.
@@ -614,7 +616,7 @@ const ENDINGS: Record<number, string> = { 132: "SIGILL", 134: "SIGABRT", 135: "S
 const signalOf = (code: number): string | undefined => ENDINGS[code];
 
 /** For tests: the command as a run would start it, in a folder made with `run` and `tmp` in it. */
-export const boxCommand = (argv: string[], reads: string[], scratch: string): [string, string[]] => command(argv, { scratch, at: ["/box"], reads: [programFolder(argv[0]!), ...reads], limits: limits(), proc: true });
+export const boxCommand = (argv: string[], reads: string[], scratch: string): [string, string[]] => command(argv, { scratch, at: ["/box"], reads: [programFolder(argv[0]!), ...reads], limits: limits(), helpers: true });
 
 /** For tests: its folders that are there now. */
 export const scratchFolders = () => (existsSync(scratchRoot()) ? readdirSync(scratchRoot()).filter((n) => basename(n).startsWith(SCRATCH)) : []);
