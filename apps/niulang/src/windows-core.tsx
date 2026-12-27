@@ -17,13 +17,12 @@ import { cancelWalk } from "./walkthrough-open.tsx";
 import { cancelMotion, motionAddon, motionNow, playMotion } from "./motion-open.tsx";
 import { cancelToleranceForm, startToleranceForm } from "./tolerance-form.tsx";
 import { cancelFeatureForm, featureFormState, FORM_OF, meshPicked, startFeatureForm } from "./feature-tools.tsx";
-import { cancelSlicer, slicerAddon } from "./slicer-open.ts";
 import { cancelOutputs, toggleParams, toggleSection } from "./outputs-ui.tsx";
 import { cancelReview, toggleBefore, toggleReview } from "./review-lens.tsx";
 import { cancelMoreForm, explodeKey, MORE_FORM_OF, startMoreForm, cancelSurfaceForm, startSurfaceForm, SURFACE_FORM_OF, cancelSheetForm, flatKey, setSheetAddon, SHEET_FORM_OF, startSheetForm } from "./forms.tsx";
 
 /** Every form and tool that Esc leaves, in its order: the measurement in progress first, then what is under it. */
-const AWAY: readonly (() => boolean)[] = [cancelToleranceForm, cancelExactForm, cancelFeatureForm, cancelMoreForm, cancelSurfaceForm, cancelSheetForm, cancelTool, cancelOutputs, cancelSlicer, cancelReview, cancelStrength, cancelMotion, cancelWalk];
+const AWAY: readonly (() => boolean)[] = [cancelToleranceForm, cancelExactForm, cancelFeatureForm, cancelMoreForm, cancelSurfaceForm, cancelSheetForm, cancelTool, cancelOutputs, cancelReview, cancelStrength, cancelMotion, cancelWalk];
 /** Esc: leave the one on top. */
 const putOneAway = (): boolean => AWAY.some((f) => f());
 /**
@@ -39,7 +38,7 @@ export function putAllAway(): boolean {
 
 /** The keys and strip entries of Niulang's add-ons follow what is on. */
 export function useWindowAddons(features: readonly string[]): void {
-  useEffect(() => { strengthAddon.set(features.includes("niulang-checks")); motionAddon.set(features.includes("niulang-motion")); slicerAddon.set(features.includes("niulang-slicer")); }, [features]);
+  useEffect(() => { strengthAddon.set(features.includes("niulang-checks")); motionAddon.set(features.includes("niulang-motion")); }, [features]);
   // Sheet metal's keys and strip entries follow its add-on (batch 21 item G, Niulang D0188).
   const sheetOn = features.includes("niulang-sheet-metal");
   useEffect(() => setSheetAddon(sheetOn), [sheetOn]);

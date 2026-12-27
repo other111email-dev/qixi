@@ -5,9 +5,7 @@
  */
 import { tslotBody } from "./tslot.ts";
 import { configViewPath, writeConfigurations } from "./configs.ts";
-import { createHash } from "node:crypto";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { exactOnly, meshMass, oneMesh,
   applyExprs,
@@ -410,35 +408,6 @@ export function outputsCommands(ctx: OutputsContext) {
     writeFileSync(join(ctx.root, rel), bytes);
   }
 
-  /** How finely a body is cut into triangles for printing: 0.01 mm chord or 0.1% of its size, whichever is bigger; 0.2 rad
-   * (FITTED: slicers like Cura see facets above ~0.05 mm on small round parts). */
-  const fineOf = (e: Engine | undefined, deflection?: number) => async (shape: string) => {
-    const pr = await e!.call("props", { shape });
-    const size = Math.max(...[0, 1, 2].map((k) => pr.bbox[1][k]! - pr.bbox[0][k]!));
-    return { linearDeflection: deflection ?? Math.max(0.01, size * 0.001), angularDeflection: 0.2 };
-  };
-  type Placed = Awaited<ReturnType<typeof placedBodies>>["bodies"];
-  /** Each body's triangles, by its STEP or mesh file. */
-  async function meshesOf(d: NiulangData, bodies: Placed, e: Engine | undefined, by: string, deflection?: number): Promise<Map<string, Mesh>> {
-    const meshes = new Map<string, Mesh>(), fine = fineOf(e, deflection);
-    for (const b of bodies) {
-      if (meshes.has(b.step)) continue;
-      // A mesh goes out as it came in (Niulang 0242): its own triangles, moved to where its part is.
-      if (d.bodies.get(b.body)?.value.mesh) { meshes.set(b.step, oneMesh((await readStep(join(ctx.root, b.step))).meshes)); continue; }
-      meshes.set(b.step, await withShape(ctx.root, e!, b.step, by, async (shape) => e!.call("tessellate", { shape, ...(await fine(shape)) }, { by, label: `mesh of ${b.step}` })));
-    }
-    return meshes;
-  }
-  /** A part as it goes to a slicer (Qixi Q0094): the same triangles as its STL, nothing written. */
-  async function forSlicer(item: string, by: string): Promise<{ title: string; parts: PlacedMesh[]; up?: [number, number, number]; left?: string[] }> {
-    const { data: d } = await ctx.open(), it = itemOf(d, item);
-    if (it.value.cellKind === "assembly") throw new Error(`${it.value.title} is an assembly: slice its parts one by one`);
-    const { title, bodies, left } = await placedBodies(d, it.value.id);
-    const e = bodies.every((b) => d.bodies.get(b.body)?.value.mesh) ? undefined : await ctx.engine();
-    const meshes = await meshesOf(d, bodies, e, by), up = tableOf(d, it.value.id).making?.up;
-    return { title, parts: bodies.map((b) => ({ name: b.name, mesh: meshes.get(b.step)!, ...(b.transform ? { transform: b.transform } : {}) })), ...(up ? { up: [...up] as [number, number, number] } : {}), ...(left?.length ? { left } : {}) };
-  }
-
   const exportMesh: H<"export.mesh"> = async ({ item, format, out, deflection, by }) => {
     const { data: d } = await ctx.open();
     const it = itemOf(d, item);
@@ -452,7 +421,11 @@ export function outputsCommands(ctx: OutputsContext) {
     const coloursOf = (b: { body: string }) => bodyColoursOf(d, b.body);
     const colourOfBody = (b: { item: string; body: string }) => { const c = coloursOf(b); return c.body ?? c.part ?? c.material ?? colourOf(tableOf(d, b.item)); };
     const refsOf = (body: string) => [...d.refs.values()].filter((r) => r.value.body === body).map((r) => r.value);
-    const fine = fineOf(e, deflection);
+    const fine = async (shape: string) => {
+      const pr = await e!.call("props", { shape });
+      const size = Math.max(...[0, 1, 2].map((k) => pr.bbox[1][k]! - pr.bbox[0][k]!));
+      return { linearDeflection: deflection ?? Math.max(0.01, size * 0.001), angularDeflection: 0.2 };
+    };
     /** Each face's colour in the engine's face order, or undefined when no face has its own (Niulang D0227). */
     const faceColours = (b: { body: string }, mesh: Mesh) => { const c = coloursOf(b); return c.refs.length ? faceColoursOf(mesh, refsOf(b.body), c) : undefined; };
     if (format === "step") {
@@ -478,7 +451,15 @@ export function outputsCommands(ctx: OutputsContext) {
       const skipped = styling.filter((x) => x.skipped).map((x) => `${x.name}: faces not coloured one by one (${x.skipped})`);
       return { file: rel, format, bytes: text.length, triangles: 0, text: `Wrote ${rel}: STEP of ${title}, ${bodies.length} bod${bodies.length === 1 ? "y" : "ies"} as ${bodies.length} named product${bodies.length === 1 ? "" : "s"}, ${coloured ? `${coloured} coloured${coloured < parts.length ? ` (${parts.length - coloured} with no material or colour set)` : ""}` : "no colours (set a material or a colour with niulang_params)"}${styledFaces ? `, ${styledFaces} face${styledFaces === 1 ? "" : "s"} in their own colours` : ""}, ${(text.length / 1024).toFixed(1)} KB, millimetres.${skipped.length ? ` ${skipped.join("; ")}.` : ""}${without}` };
     }
-    const meshes = await meshesOf(d, bodies, e, by, deflection);
+    const meshes = new Map<string, Mesh>();
+    // Fine enough to print: 0.01 mm chord or 0.1% of the part's size, whichever is bigger; 0.2 rad (FITTED: slicers
+    // like Cura see facets above ~0.05 mm on small round parts).
+    for (const b of bodies) {
+      if (meshes.has(b.step)) continue;
+      // A mesh goes out as it came in (Niulang 0242): its own triangles, moved to where its part is.
+      if (isMesh(b)) { meshes.set(b.step, oneMesh((await readStep(join(ctx.root, b.step))).meshes)); continue; }
+      meshes.set(b.step, await withShape(ctx.root, e!, b.step, by, async (shape) => e!.call("tessellate", { shape, ...(await fine(shape)) }, { by, label: `mesh of ${b.step}` })));
+    }
     const placed: PlacedMesh[] = bodies.map((b) => ({ name: b.name, mesh: meshes.get(b.step)!, ...(b.transform ? { transform: b.transform } : {}) }));
     const triangles = placed.reduce((s, p) => s + p.mesh.index.length / 3, 0);
     const rel = outPath(d, it.value.id, out, it.value.id, format);
@@ -525,16 +506,7 @@ export function outputsCommands(ctx: OutputsContext) {
     return { item: id, title, ...bom, ...(rel ? { file: rel } : {}), csv, text: [`${title}. ${bomText(bom)}`, ...notes, ...(rel ? [`Wrote ${rel} (CSV).`] : [])].join(" ") };
   };
 
-  const handlers = { "export.parts": exportParts, "params.get": get, "params.set": set, "mass.get": mass, "export.mesh": exportMesh, "export.dxf": exportDxf } satisfies { [M in keyof Methods]?: H<M> };
-  /** A mark of what forSlicer gives: each body's file as it is, and the way up. */
-  async function sliceMark(item: string): Promise<string> {
-    const { data: d } = await ctx.open(), it = itemOf(d, item), h = createHash("sha256");
-    const { bodies } = await placedBodies(d, it.value.id);
-    for (const b of bodies) h.update(`\n${b.body}\n`).update(await readFile(join(ctx.root, b.step)).catch(() => "not there"));
-    return h.update(JSON.stringify(tableOf(d, it.value.id).making?.up ?? null)).digest("hex").slice(0, 16);
-  }
-
-  return { handlers, forSlicer, sliceMark };
+  return { "export.parts": exportParts, "params.get": get, "params.set": set, "mass.get": mass, "export.mesh": exportMesh, "export.dxf": exportDxf } satisfies { [M in keyof Methods]?: H<M> };
 }
 
 type ParamsSetAnswerRow = { body: string; status: string; volume?: number; text: string };

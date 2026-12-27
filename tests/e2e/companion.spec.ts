@@ -14,6 +14,7 @@ import { join } from "node:path";
 import { type Actor, connectSession } from "@zhinu/core";
 import { expect, type Locator, type Page, test } from "@playwright/test";
 import { addonsOn, offReason } from "./features.ts";
+import { watchPage } from "./tell.ts";
 
 // An add-on's spec (D0127): skipped in the core-only pass.
 test.skip(!addonsOn("companion"), offReason("companion"));
@@ -151,7 +152,8 @@ test("turned on in an open cell: she goes to the next thing pointed at, not only
   }
 });
 
-test("she goes to what Zhinü points at: a highlight, a walkthrough step, a probe; a click makes her react", async ({ page }) => {
+test("she goes to what Zhinü points at: a highlight, a walkthrough step, a probe; a click makes her react", async ({ page }, info) => {
+  const watch = watchPage(page);
   await open(page, LA("2026-09-02T13:00-07:00"));
   await page.clock.runFor(2000);
   const { uuid, at } = await r1();
@@ -215,7 +217,12 @@ test("she goes to what Zhinü points at: a highlight, a walkthrough step, a prob
   // Played from the chat (D0171: the Agents window is gone; right-click the schematic works too).
   await page.getByRole("textbox", { name: "Message" }).fill("/play Companion tour");
   await page.keyboard.press("Enter");
-  await arrives(page, `walk:${w.created[0]!}:0`);
+  try {
+    await arrives(page, `walk:${w.created[0]!}:0`);
+  } catch (e) {
+    await watch.tell(info, "walkthrough-not-reached", { walkthrough: w.created[0] }); // red once on GitHub, never here (batch 50)
+    throw e;
+  }
   await page.clock.runFor(30_000);
   await expect(her(page)).toHaveAttribute("data-act", "point");
   // Never inside the walkthrough card (D0195; Ben: "she's in the way of walkthrough text"): on its top edge at most.

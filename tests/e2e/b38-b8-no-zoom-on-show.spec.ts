@@ -45,9 +45,17 @@ async function open(page: Page, design: string) {
 async function zoomAndPanAway(page: Page, canvas: Locator) {
   const box = (await canvas.boundingBox())!;
   await page.mouse.move(box.x + 20, box.y + 20);
+  // The page counts the wheel's turns it got: a slow one took the last after two reads of the view had been the same, and
+  // the view was off by just that turn.
+  await page.evaluate(() => {
+    const w = window as unknown as { __turns?: number };
+    if (w.__turns === undefined) window.addEventListener("wheel", () => void (w.__turns = w.__turns! + 1), { capture: true, passive: true });
+    w.__turns = 0;
+  });
   for (let i = 0; i < 4; i++) await page.mouse.wheel(0, -200);
   await page.keyboard.down("Shift");
   for (let i = 0; i < 6; i++) await page.mouse.wheel(0, -1500);
+  await expect.poll(() => page.evaluate(() => (window as unknown as { __turns: number }).__turns)).toBe(10);
   await page.keyboard.up("Shift");
   await expect.poll(async () => (await viewOf(canvas))?.scale ?? 0).toBeGreaterThan(0);
   // Settled: two reads the same.

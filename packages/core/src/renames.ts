@@ -89,7 +89,6 @@ export const ARG_ALIASES: Readonly<Record<string, Readonly<Record<string, string
   niulang_strength: NIULANG_ITEM,
   niulang_strength_setup: NIULANG_ITEM,
   niulang_strength_run: NIULANG_ITEM,
-  niulang_slice: NIULANG_ITEM,
   niulang_motion: NIULANG_ITEM,
   niulang_motion_setup: NIULANG_ITEM,
   niulang_motion_run: NIULANG_ITEM,

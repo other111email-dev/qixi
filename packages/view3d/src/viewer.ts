@@ -13,7 +13,7 @@ import { freeOrbit, levelUp } from "@qixi/workbench/orbit";
 import { LineMaterial } from "three/examples/jsm/lines/LineMaterial.js";
 import { LineSegments2 } from "three/examples/jsm/lines/LineSegments2.js";
 import { LineSegmentsGeometry } from "three/examples/jsm/lines/LineSegmentsGeometry.js";
-import { type BodyColours, type BodyView, type Box3, boxInView, fitDistance, unionBox, colourOfFace, type Corner, type InkBody, cornersOf, isCornerRef, type FaceFit, fitFace, type MeasureTarget, type MeshEdge, meshEdges, type NamedRef, nearestSnap, placeTarget, type RouteSegment, SEGMENT, type SliceLayers, sliceSegments, type SnapPoint, snapPoints, type StrengthField, type Transform, type Vec3 } from "@niulang/core";
+import { type BodyColours, type BodyView, type Box3, boxInView, fitDistance, unionBox, colourOfFace, type Corner, type InkBody, cornersOf, isCornerRef, type FaceFit, fitFace, type MeasureTarget, type MeshEdge, meshEdges, type NamedRef, nearestSnap, placeTarget, type RouteSegment, type SnapPoint, snapPoints, type StrengthField, type Transform, type Vec3 } from "@niulang/core";
 import { colourVertices } from "./colour-vertices.ts";
 import { scaleColour } from "./strength-colours.ts";
 import { colourRuns, decodeStepMesh, faceOfTriangle, materialOf, readStep, STEP_MESH_SUFFIX, stepFaces, type OcctMesh, type OcctResult, type StepFace } from "@qixi/step";
@@ -199,8 +199,6 @@ const f32 = (a: ArrayLike<number>) => (a instanceof Float32Array ? a : Float32Ar
 
 /** A theme variable, read in the view's own window (a pop-out follows the main window's theme, Niulang D0025). */
 /** Empty a group, its shapes and materials freed. */
-/** More stretches of a slice than this are drawn as lines, not bars: at 400 000 bars an Intel HD 520 takes 31 ms a frame (2026-12-26). */
-const LINES_FROM = 400_000;
 function dropGroup(g: THREE.Group) {
   g.traverse((c) => {
     if (!(c instanceof THREE.Mesh || c instanceof THREE.LineSegments || c instanceof THREE.Line)) return;
@@ -325,7 +323,7 @@ export class Viewer {
     this.scene.add(new THREE.HemisphereLight(0xffffff, 0x8a7a66, 1.6));
     const sun = new THREE.DirectionalLight(0xffffff, 1.6);
     sun.position.set(80, -120, 200);
-    this.scene.add(sun, this.root, this.extra, this.beforeLayer, this.sectionParts, this.overlay, this.markers, this.ghost, this.drawGhost, this.sketchLines, this.strength, this.slice, this.loadArrows, this.clashes, this.routes, this.routeHandles, this.edgeLines, this.dims, this.snapDots, this.ink3d);
+    this.scene.add(sun, this.root, this.extra, this.beforeLayer, this.sectionParts, this.overlay, this.markers, this.ghost, this.drawGhost, this.sketchLines, this.strength, this.loadArrows, this.clashes, this.routes, this.routeHandles, this.edgeLines, this.dims, this.snapDots, this.ink3d);
     this.resize = new (this.win as unknown as typeof globalThis).ResizeObserver(() => { this.fitSize(); this.hoverAgain(); });
     this.resize.observe(el);
     this.fitSize();
@@ -647,7 +645,7 @@ export class Viewer {
 
   private applyLook() {
     for (const b of this.bodies.values()) {
-      b.group.visible = (!!this.roles || !this.hidden.has(b.spec.key)) && !this.beforeHidden.has(b.spec.key) && !this.elsewhere.has(b.spec.key) && this.strengthOf !== b.spec.key && !this.sliced;
+      b.group.visible = (!!this.roles || !this.hidden.has(b.spec.key)) && !this.beforeHidden.has(b.spec.key) && !this.elsewhere.has(b.spec.key) && this.strengthOf !== b.spec.key;
       for (const m of b.meshes) {
         const role = this.roles?.(b.spec.instance); // a walkthrough's step (Niulang 0260), instead of See through
         const clear = role ? role === "faint" : this.seeThrough && b.spec.kind === "mechanical";
@@ -1557,62 +1555,6 @@ export class Viewer {
     };
     this.swinging = this.win.requestAnimationFrame(tick);
   }
-
-  /**
-   * A slice's layers (Qixi Q0094) in the part's place: each stretch a bar as wide and high as the slicer lays it, in its
-   * kind's colour (`SLICE_KINDS`' order). Above LINES_FROM stretches they are plain lines, to stay quick. None: the part again.
-   */
-  setSlice(s: SliceLayers | undefined, colours: readonly string[] = []) {
-    if (!s && !this.sliced) return;
-    for (const c of this.slice.children) if (c instanceof THREE.InstancedMesh) c.dispose();
-    dropGroup(this.slice);
-    this.sliced = undefined;
-    if (s) {
-      const { data, ends } = sliceSegments(s), n = data.length / SEGMENT, inks = colours.map((c) => new THREE.Color(css(this.el, c))), bars = n <= LINES_FROM;
-      if (bars) {
-        const mesh = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshStandardMaterial({ roughness: 0.8, metalness: 0 }), n), m = mesh.instanceMatrix.array as Float32Array, ink = new Float32Array(3 * n);
-        for (let i = 0; i < n; i++) {
-          const [x0, y0, x1, y1, z, h, w, kind] = data.subarray(i * SEGMENT, (i + 1) * SEGMENT) as unknown as number[];
-          const dx = x1! - x0!, dy = y1! - y0!, l = Math.hypot(dx, dy) || 1e-6, ux = dx / l, uy = dy / l, long = l + (kind! < 2 ? w! : 0); // walls meet at their corners
-          m.set([ux * long, uy * long, 0, 0, -uy * w!, ux * w!, 0, 0, 0, 0, h!, 0, (x0! + x1!) / 2, (y0! + y1!) / 2, z!, 1], 16 * i);
-          (inks[kind!] ?? inks[0]!).toArray(ink, 3 * i);
-        }
-        mesh.instanceColor = new THREE.InstancedBufferAttribute(ink, 3);
-        mesh.frustumCulled = false; // its box would be the whole slice's, worked out again for each layer shown
-        this.slice.add(mesh);
-      } else {
-        const at = new Float32Array(6 * n), ink = new Float32Array(6 * n);
-        for (let i = 0; i < n; i++) {
-          const o = i * SEGMENT, z = data[o + 4]!, c = inks[data[o + 7]!] ?? inks[0]!;
-          at.set([data[o]!, data[o + 1]!, z, data[o + 2]!, data[o + 3]!, z], 6 * i);
-          c.toArray(ink, 6 * i); c.toArray(ink, 6 * i + 3);
-        }
-        const g = new THREE.BufferGeometry();
-        g.setAttribute("position", new THREE.BufferAttribute(at, 3));
-        g.setAttribute("color", new THREE.BufferAttribute(ink, 3));
-        const lines = new THREE.LineSegments(g, new THREE.LineBasicMaterial({ vertexColors: true }));
-        lines.frustumCulled = false;
-        this.slice.add(lines);
-      }
-      const [a, b, c] = s.turn;
-      this.slice.quaternion.setFromRotationMatrix(new THREE.Matrix4().set(...a, 0, ...b, 0, ...c, 0, 0, 0, 0, 1));
-      this.sliced = { ends };
-    }
-    this.el.dataset["slice"] = s ? String(this.sliced!.ends.length) : "";
-    this.applyLook();
-  }
-  /** Shows the first `count` layers, a raft's among them. */
-  setSliceTop(count: number) {
-    const n = this.sliced?.ends[Math.min(count, this.sliced.ends.length) - 1] ?? 0;
-    for (const c of this.slice.children) {
-      if (c instanceof THREE.InstancedMesh) c.count = n;
-      else if (c instanceof THREE.LineSegments) c.geometry.setDrawRange(0, 2 * n);
-    }
-    this.el.dataset["sliceTop"] = this.sliced ? String(count) : "";
-    this.render();
-  }
-  private slice = new THREE.Group();
-  private sliced: { ends: number[] } | undefined;
 
   /** Arrows ending at loaded faces, the way each load pushes (Niulang 0251), in the accent colour. */
   setLoadArrows(arrows: { at: Vec3; dir: Vec3 }[]) {
