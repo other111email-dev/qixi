@@ -17,7 +17,7 @@ Qixi is **AI-native**: any AI app can work in it with you, and every change reco
 
 **Niulang** models parts from sketches and features on exact geometry (OpenCascade), imports and exports STEP, and builds assemblies with mates, motion and clash checks. It also has sheet metal, 2D drawings, cable routes and a check that a Zhinü board fits its enclosure. It is younger than Zhinü.
 
-Both tools run in one Qixi server: Zhinü at `/`, Niulang at `/niulang/`. They work on the same knowledge base folder and share one session, one history and one chat. The installed Qixi is that same server in a desktop app.
+Both tools are one app, served by one Qixi server (`/niulang/` is Niulang's own page, from before). They work on the same knowledge base folder and share one session, one history and one chat. The installed Qixi is that same server in a desktop app.
 
 ## Key ideas
 
@@ -32,7 +32,7 @@ Both tools run in one Qixi server: Zhinü at `/`, Niulang at `/niulang/`. They w
 
 Download **Qixi Setup** for your computer (Windows, Mac or Linux) from the [release page](https://github.com/other111email-dev/qixi/releases) and open it. Setup installs Qixi for you (no administrator rights, no Node, KiCad or ngspice needed) and can connect your AI app to it. [INSTALL.md](INSTALL.md) has the steps: which file to pick, opening it the first time (the Setups aren't signed yet), where your designs go, connecting an AI and sending feedback. An AI agent can follow it too: ask yours to *"read INSTALL.md, then help me install and try Qixi"*.
 
-Qixi opens as a desktop app: Zhinü in the Qixi window, Niulang in a window of its own, both on the same designs. While it runs, a browser tab at http://localhost:5173 works too.
+Qixi opens as a desktop app, one window for both: **3D** in the bar at the top is Niulang. While it runs, a browser tab at http://localhost:5173 works too.
 
 Developers can also run it from a source checkout (Node 24 and pnpm, [INSTALL.md §8](INSTALL.md#8-from-a-source-checkout-developers)).
 

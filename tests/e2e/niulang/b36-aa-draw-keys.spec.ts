@@ -1,9 +1,8 @@
 /**
- * D inside a focused 3D window (Qixi Q0035, batch 36 AA). Ben, 2026-12-12: "in future might have problem where user
- * inside 3d window focus presses D but meant to draw global, but we can work that out later". D is always the global
- * Draw (flat over the 3D view), whatever window has the focus; while drawing, Shift+D switches to on the faces and
- * back; the 3D window's Ink (key strip) still starts on the faces. The Ink bar shows which (Flat / On the faces), and
- * find a command lists both.
+ * Draw's keys on Niulang's 3D window (Qixi Q0035, batch 36 AA; Q0088, batch 50). D turns the one Draw on, whatever window
+ * has the focus, and a stroke started on the 3D window is in 3D; while drawing, Shift+D makes the next strokes flat, and
+ * back; the 3D window's Ink (key strip) starts the same Draw. The Ink bar shows which (In 3D / Flat), and find a command
+ * lists both.
  * Run: cd tests/e2e && NIULANG_E2E_PORT=5840 npx playwright test -c niulang/playwright.config.ts --workers=1 b36-aa-draw-keys.spec.ts
  */
 import { expect, type Page, test } from "@playwright/test";
@@ -49,7 +48,7 @@ async function stroke(page: Page, pts: V3[]) {
   await page.mouse.up();
 }
 
-test("D in a focused 3D window is the flat Draw; Shift+D and the 3D window's Ink lie strokes on the faces", async ({ page }) => {
+test("D and the 3D window's Ink draw in 3D; Shift+D while drawing makes the next strokes flat", async ({ page }) => {
   test.setTimeout(180_000);
   const rect = { plane: plane(0), elements: [
     { id: "b", type: "line", from: [-30, -20], to: [30, -20] }, { id: "r", type: "line", from: [30, -20], to: [30, 20] },
@@ -76,44 +75,44 @@ test("D in a focused 3D window is the flat Draw; Shift+D and the 3D window's Ink
   await index.getByLabel("Type what you want").fill("draw");
   await expect(index.locator('[role="option"]', { hasText: "Draw anywhere" }).first()).toBeVisible();
   await expect(index.locator('[role="option"]', { hasText: "Ink on the part" }).first()).toBeVisible();
-  await index.getByLabel("Type what you want").fill("on the part's faces");
-  await expect(index.locator('[role="option"]', { hasText: "flat (switch)" }).first()).toBeVisible();
+  await index.getByLabel("Type what you want").fill("in 3D / flat");
+  await expect(index.locator('[role="option"]', { hasText: "in 3D / flat (switch)" }).first()).toBeVisible();
   await page.keyboard.press("Escape");
   await expect(index).toHaveCount(0);
 
-  // 1. The 3D window focused, D: the global Draw, a flat stroke kept at this camera.
+  // 1. The 3D window focused, D: in 3D, a stroke lies on the top face.
   await viewer.click({ position: { x: 8, y: 8 } });
   await page.keyboard.press("d");
   await expect(uink).toHaveAttribute("data-drawing", "on");
-  await expect(uink).toHaveAttribute("data-scope", "global");
-  await expect(bar.getByRole("button", { name: "Flat", exact: true })).toHaveAttribute("aria-pressed", "true");
+  await expect(uink).toHaveAttribute("data-scope", "in3d");
+  await expect(bar.getByRole("button", { name: "In 3D", exact: true })).toHaveAttribute("aria-pressed", "true");
   await stroke(page, wavy(0));
-  await expect.poll(kinds, { timeout: 15_000 }).toEqual(["flat"]);
-  if (process.env.ZHINU_SHOTS) await page.screenshot({ path: `${process.env.ZHINU_SHOTS}/aa-d-flat.png` });
+  await expect.poll(kinds, { timeout: 15_000 }).toEqual(["surface"]);
+  if (process.env.ZHINU_SHOTS) await page.screenshot({ path: `${process.env.ZHINU_SHOTS}/aa-d-in3d.png` });
 
-  // 2. Shift+D while drawing: on the faces; a stroke lies on the top face.
+  // 2. Shift+D while drawing: flat; a stroke is kept flat at this camera.
   await page.keyboard.press("Shift+D");
-  await expect(uink).toHaveAttribute("data-scope", "faces");
+  await expect(uink).toHaveAttribute("data-scope", "flat");
   await expect(uink).toHaveAttribute("data-drawing", "on");
-  await expect(bar.getByRole("button", { name: /^On the faces/ })).toHaveAttribute("aria-pressed", "true");
+  await expect(bar.getByRole("button", { name: /^Flat/ })).toHaveAttribute("aria-pressed", "true");
   await stroke(page, wavy(10));
   await expect.poll(kinds, { timeout: 15_000 }).toEqual(["flat", "surface"]);
-  if (process.env.ZHINU_SHOTS) await page.screenshot({ path: `${process.env.ZHINU_SHOTS}/aa-shift-d-faces.png` });
-  // Shift+D again: flat; the Flat chip says so. D turns Draw off whichever it is.
+  if (process.env.ZHINU_SHOTS) await page.screenshot({ path: `${process.env.ZHINU_SHOTS}/aa-shift-d-flat.png` });
+  // Shift+D again: in 3D. D turns Draw off whichever it is.
   await page.keyboard.press("Shift+D");
-  await expect(uink).toHaveAttribute("data-scope", "global");
+  await expect(uink).toHaveAttribute("data-scope", "in3d");
   await page.keyboard.press("Shift+D");
-  await expect(uink).toHaveAttribute("data-scope", "faces");
+  await expect(uink).toHaveAttribute("data-scope", "flat");
   await page.keyboard.press("d");
   await expect(uink).toHaveAttribute("data-drawing", "off");
 
-  // 3. The 3D window's own Ink (the key strip): on the faces; the Flat chip switches it to the global Draw.
+  // 3. The 3D window's own Ink (the key strip): in 3D, also after flat was asked for; the Flat chip switches it.
   await inkOnFaces(page);
-  await expect(uink).toHaveAttribute("data-scope", "faces");
+  await expect(uink).toHaveAttribute("data-scope", "in3d");
   await stroke(page, wavy(20));
   await expect.poll(kinds, { timeout: 15_000 }).toEqual(["flat", "surface", "surface"]);
-  await bar.getByRole("button", { name: "Flat", exact: true }).click();
-  await expect(uink).toHaveAttribute("data-scope", "global");
+  await bar.getByRole("button", { name: /^Flat/ }).click();
+  await expect(uink).toHaveAttribute("data-scope", "flat");
   await page.keyboard.press("d");
   await expect(uink).toHaveAttribute("data-drawing", "off");
 });

@@ -390,10 +390,10 @@ describe("JLC rows the technology files lacked (batch 22 item D, D0414–D0416)"
     expect(constraint(resolveRules(jlc(() => {})), "track_width", { net: "X", layer: "F.Cu" })?.min).toBe(100_000);
   });
 
-  it("the layout format is 7 (b22 E's `unlocked` text field), and v5 reads as 7", async () => {
-    expect(LAYOUT_SCHEMA_VERSION).toBe(8);
+  it("the layout format is 10 (blocks to any depth and on the other side, batch 49), and v5 reads as 10", async () => {
+    expect(LAYOUT_SCHEMA_VERSION).toBe(10);
     const { migrateLayout } = await import("./model.ts");
-    expect(migrateLayout({ ...jlc(() => {}), layoutSchemaVersion: 5 }).layoutSchemaVersion).toBe(8);
+    expect(migrateLayout({ ...jlc(() => {}), layoutSchemaVersion: 5 }).layoutSchemaVersion).toBe(10);
   });
 });
 

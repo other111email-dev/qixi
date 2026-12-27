@@ -1,0 +1,208 @@
+{
+  "description": "The example with an assembly in the live run (batch 46, Q0066): a knob turns a small servo through an Arduino Uno, and the servo turns an arm made in Niulang. RV1's wiper goes to A0, D9 drives the signal pin of the servo M1. M1 has its own 6 V supply V1 behind R1 (1 ohm, chosen for the example: a small supply and its leads), its ground joined with the Uno's, so what the arm asks of the servo can be seen as a drop of SERVO_V. The sketch is fixtures/firmware/knob-arm.ino. M1's figures are those of the data sheet named in its Zhinu.Sim.Source; it has no SPICE model, so a full SPICE run leaves it out (Sim.Enable 0).",
+  "generatedBy": "fixtures/kicad/build.ts",
+  "nets": [
+    {
+      "name": "",
+      "nodes": [
+        "RV1.2",
+        "A1.9"
+      ]
+    },
+    {
+      "name": "",
+      "nodes": [
+        "A1.24",
+        "M1.1"
+      ]
+    },
+    {
+      "name": "",
+      "nodes": [
+        "M1.2",
+        "R1.1"
+      ]
+    },
+    {
+      "name": "",
+      "nodes": [
+        "R1.2",
+        "V1.1"
+      ]
+    },
+    {
+      "name": "",
+      "nodes": [
+        "RV1.3",
+        "A1.5"
+      ]
+    },
+    {
+      "name": "",
+      "nodes": [
+        "RV1.1",
+        "A1.6",
+        "A1.7",
+        "A1.29",
+        "M1.3",
+        "V1.2"
+      ]
+    },
+    {
+      "name": "",
+      "nodes": [
+        "A1.15"
+      ]
+    },
+    {
+      "name": "",
+      "nodes": [
+        "A1.16"
+      ]
+    },
+    {
+      "name": "",
+      "nodes": [
+        "A1.17"
+      ]
+    },
+    {
+      "name": "",
+      "nodes": [
+        "A1.18"
+      ]
+    },
+    {
+      "name": "",
+      "nodes": [
+        "A1.19"
+      ]
+    },
+    {
+      "name": "",
+      "nodes": [
+        "A1.20"
+      ]
+    },
+    {
+      "name": "",
+      "nodes": [
+        "A1.21"
+      ]
+    },
+    {
+      "name": "",
+      "nodes": [
+        "A1.22"
+      ]
+    },
+    {
+      "name": "",
+      "nodes": [
+        "A1.23"
+      ]
+    },
+    {
+      "name": "",
+      "nodes": [
+        "A1.25"
+      ]
+    },
+    {
+      "name": "",
+      "nodes": [
+        "A1.26"
+      ]
+    },
+    {
+      "name": "",
+      "nodes": [
+        "A1.27"
+      ]
+    },
+    {
+      "name": "",
+      "nodes": [
+        "A1.28"
+      ]
+    },
+    {
+      "name": "",
+      "nodes": [
+        "A1.1"
+      ]
+    },
+    {
+      "name": "",
+      "nodes": [
+        "A1.8"
+      ]
+    },
+    {
+      "name": "",
+      "nodes": [
+        "A1.4"
+      ]
+    },
+    {
+      "name": "",
+      "nodes": [
+        "A1.3"
+      ]
+    },
+    {
+      "name": "",
+      "nodes": [
+        "A1.2"
+      ]
+    },
+    {
+      "name": "",
+      "nodes": [
+        "A1.30"
+      ]
+    },
+    {
+      "name": "",
+      "nodes": [
+        "A1.10"
+      ]
+    },
+    {
+      "name": "",
+      "nodes": [
+        "A1.11"
+      ]
+    },
+    {
+      "name": "",
+      "nodes": [
+        "A1.12"
+      ]
+    },
+    {
+      "name": "",
+      "nodes": [
+        "A1.13"
+      ]
+    },
+    {
+      "name": "",
+      "nodes": [
+        "A1.14"
+      ]
+    },
+    {
+      "name": "",
+      "nodes": [
+        "A1.31"
+      ]
+    },
+    {
+      "name": "",
+      "nodes": [
+        "A1.32"
+      ]
+    }
+  ]
+}

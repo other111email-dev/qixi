@@ -198,7 +198,7 @@ a.mini { text-decoration: none; display: inline-block; }
 /* .wb fills the window (absolute, inset 0), which is also the containing block the picked-dots bubble needs. */
 /* Out of the plot's way: top right, beside the legend, never over the dots being picked. */
 .plot-big-canvas { position: relative; flex: 1; min-width: 0; padding: 0; overflow: hidden; }
-.plot-big-canvas canvas { display: block; cursor: grab; }
+.plot-big-canvas canvas { display: block; cursor: crosshair; }
 
 /* The Plot window to M3 (batch 26 d12, d13): the white row's pill and its menu, the bottom toolbar, the empty window. */
 .plot-grow { flex: 1; }

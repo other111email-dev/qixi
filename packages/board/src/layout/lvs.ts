@@ -17,6 +17,7 @@
  */
 import { linkBoard, issueText, type SchematicNet } from "../link.ts";
 import { boardFromLayout } from "./board-view.ts";
+import { expandBlocks, schematicWithBlocks } from "./blocks.ts";
 import { copperPieces, type DrcFinding } from "./drc.ts";
 import type { Layout } from "./model.ts";
 import { featureBox } from "./poly.ts";
@@ -48,10 +49,12 @@ export interface LvsXref {
 
 const RULE = { id: "lvs", name: "layout matches the schematic", why: "The board must connect exactly what the schematic connects", source: "the design's schematic netlist (D0063)" };
 
-export function lvsPcb(db: Layout, schematic: SchematicNet[], opts: { schematicParts?: string[] } = {}): LvsReport {
+export function lvsPcb(dbIn: Layout, schematicIn: SchematicNet[], optsIn: { schematicParts?: string[] } = {}): LvsReport {
+  // A block stands for its part of the schematic (D0541): its pads take the place of the part's pins.
+  const db = expandBlocks(dbIn), { schematic, opts } = schematicWithBlocks(dbIn, schematicIn, optsIn);
   const findings: DrcFinding[] = [];
   const board = boardFromLayout(db);
-  const link = linkBoard(board, schematic);
+  const link = linkBoard(board, schematic, { whole: true });
   const fpAt = new Map(board.footprints.map((f) => [f.refdes, { x: Math.round(f.at.x * 1e6), y: Math.round(f.at.y * 1e6) }]));
   const near = (p: { x: number; y: number }) => ({ x0: p.x - 2e6, y0: p.y - 2e6, x1: p.x + 2e6, y1: p.y + 2e6 });
   const schParts = new Set([...(opts.schematicParts ?? []), ...schematic.flatMap((n) => n.nodes.map((x) => x.ref))]);

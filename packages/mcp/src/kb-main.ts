@@ -25,6 +25,9 @@ import { drawingsLeftBehindFindings, fixLinks, formatAbout, formatCheck, modelNo
 import { openZhinuKb } from "@zhinu/kb-zhinu";
 import { z } from "zod";
 import { claudeCodeModel } from "./client-model.ts";
+import { keepWasmCode } from "../../../apps/qixi/src/keep-wasm-code.ts";
+
+keepWasmCode(); // before any thread starts
 
 const { values } = parseArgs({
   options: {

@@ -15,7 +15,7 @@ import type { InkFace, InkWorld } from "@zhinu/core";
 import type { Vec3 } from "./format.ts";
 import { add, cross, dot, len, norm, scale, sub } from "./geom.ts";
 import { type FaceFit, faceDistance, fingerprintOf, fitFaces, matchFaces } from "./faces.ts";
-import { at3, axisName, fmt, type InkBody, openEnd, r3, trisOf } from "./ink3d.ts";
+import { at3, axisName, fmt, type InkBody, middleOf, openEnd, r3, trisOf } from "./ink3d.ts";
 
 export interface Frame { o: Vec3; x: Vec3; z: Vec3 }
 
@@ -200,6 +200,7 @@ export function followWorld(w: InkWorld, bodies: readonly InkBody[]): { world: I
     out.ring = { center: rv(m0.point(w.ring.center)), axis: rv(m0.dir(w.ring.axis)), radius: r3(w.ring.radius + hole - w.ring.hole), hole };
   }
   if (w.marker) out.marker = { ...w.marker, at: rv(m0.point(w.marker.at)) };
+  if (w.plane) out.plane = { origin: rv(m0.point(w.plane.origin)), normal: rv(m0.dir(w.plane.normal)) };
   if (w.arrow) out.arrow = { ...w.arrow, at: rv(m0.point(w.arrow.at)), normal: rv(m0.dir(w.arrow.normal)) };
   if (w.text) out.text = { ...w.text, at: rv(m0.point(w.text.at)), normal: rv(m0.dir(w.text.normal)), right: rv(m0.dir(w.text.right)) };
   if (w.hole) {
@@ -240,6 +241,8 @@ export function followWorld(w: InkWorld, bodies: readonly InkBody[]): { world: I
   return { world: out, changed: moved || !!w.lost !== lost || stale };
 }
 
+/** The end of a loop's words (`asLoop`, Qixi Q0088): where its middle is. */
+const LOOP_MIDDLE = /its middle at \([^()]*\)$/;
 const LOST = "; lost its face (kept where it last was)";
 /** The words of a reading said again after it moved (the places in them are new). */
 function wordsAgain(was: InkWorld, w: InkWorld): string {
@@ -251,6 +254,7 @@ function wordsAgain(was: InkWorld, w: InkWorld): string {
     else if (w.kind === "marker" && w.marker) words = base.replace(/\([^()]*\)$/, at3(w.marker.at));
     else if (w.kind === "arrow" && w.arrow) words = base.replace(/at \([^()]*\)/, `at ${at3(w.arrow.at)}`);
     else if (w.kind === "segment" && w.segment) words = `a line from the ${w.segment.fromWhat} ${at3(w.segment.from)} to the ${w.segment.toWhat} ${at3(w.segment.to)}, ${fmt(w.segment.length)} mm apart`;
+    else if (w.points.length && LOOP_MIDDLE.test(base)) words = base.replace(LOOP_MIDDLE, `its middle at ${at3(middleOf(w.points))}`);
     else if (w.kind === "surface" && w.points.length) words = base.replace(/from \([^()]*\) to \([^()]*\)$/, `from ${at3(w.points[0]!)} to ${at3(w.points.at(-1)!)}`);
     else if (w.kind === "text" && w.text) words = base.replace(/at \([^()]*\)$/, `at ${at3(w.text.at)}`);
     else if (w.kind === "hole" && w.hole) words = holeWords(w.hole);

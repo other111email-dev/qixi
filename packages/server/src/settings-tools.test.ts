@@ -121,6 +121,10 @@ describe("set_preference, the one entry point for settings (D0498)", () => {
     expect(got.w1![0]).toMatchObject({ theme: "dark", keyStrip: false, by: { kind: "agent", model: "claude-opus-5-5" } });
     expect(got.w2![0]).toMatchObject({ theme: "dark", keyStrip: false });
     expect(got.other).toEqual([]);
+    // The view cube, per kind of screen (batch 50 item 16).
+    expect(await run(bot, { viewCube: ["hidden on phones", "shown on computers"] })).toMatch(/view cube hidden on phones, shown on computers \(sent to 2 windows/);
+    await expect.poll(() => got.w1!.at(-1)).toMatchObject({ viewCube: { phone: false, computer: true } });
+    await expect(bot.call("view.setLocal", { viewCube: { tablet: true } } as never)).rejects.toThrow(/viewCube is/);
     // An agent acting for nobody reaches nobody's windows (not everyone's): refused, as its prefs are.
     const nobodys = await connect({ kind: "agent", id: "loose-agent", model: "test-model", provider: "vitest (not an AI)" } as Actor);
     await expect(nobodys.call("view.setLocal", { theme: "dark" })).rejects.toThrow(/no preferences/);

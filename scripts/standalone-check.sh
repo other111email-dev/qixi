@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# standalone-check.sh: run Qixi with KiCad, ngspice and FreeCAD really gone (batch 38 b1, Q0041).
+# standalone-check.sh: run Qixi with KiCad, ngspice and FreeCAD really gone (batch 38 b1, Q0041);
+# since batch 44 Icarus, Gmsh and CalculiX too.
 # Ben, 2026-12-14: "i don't want qixi dependent on kicad. i want it be able to stand alone".
 #
 #   scripts/standalone-check.sh                 run every suite, one after another, and print a summary
@@ -29,7 +30,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 ROOT=$(pwd)
 SAFE_RUN=${ZHINU_STANDALONE_SAFE_RUN:-$ROOT/scripts/safe-run.sh}
-HIDE_RE='kicad|ngspice|freecad|eeschema|pcbnew|gerbview|pcb_calculator|pl_editor|bitmap2component|_pcbnew|libngspice'
+HIDE_RE='kicad|ngspice|freecad|eeschema|pcbnew|gerbview|pcb_calculator|pl_editor|bitmap2component|_pcbnew|libngspice|iverilog|^vvp|libvvp|gmsh|^ccx|calculix'
 
 command -v bwrap >/dev/null || { echo "standalone-check: needs bwrap (bubblewrap): sudo apt install bubblewrap" >&2; exit 2; }
 
@@ -48,7 +49,9 @@ done
 for d in /usr/share/kicad /usr/local/share/kicad /usr/share/freecad /usr/lib/freecad /usr/lib/freecad-python3 \
          /usr/share/ngspice /usr/lib/x86_64-linux-gnu/ngspice /usr/lib/x86_64-linux-gnu/kicad /usr/lib/kicad \
          /usr/local/lib/ngspice /opt/kicad /opt/freecad "$HOME/.config/kicad" "$HOME/.local/share/kicad" \
-         "$HOME/.cache/kicad" "$HOME/.config/FreeCAD" "$HOME/.local/share/FreeCAD" "$HOME/.FreeCAD"; do
+         "$HOME/.cache/kicad" "$HOME/.config/FreeCAD" "$HOME/.local/share/FreeCAD" "$HOME/.FreeCAD" \
+         /var/lib/flatpak/app/org.freecad.FreeCAD "$HOME/.local/share/flatpak/app/org.freecad.FreeCAD" \
+         "$HOME"/.local/opt/iverilog*; do   # batch 44: FreeCAD's flatpak also brings gmsh and ccx; Icarus is our own build
   [ -d "$d" ] && args+=(--tmpfs "$d")
 done
 # Mixed folders: a symlink farm without the hidden names. The farm is a real folder of symlinks built here on each
@@ -97,7 +100,7 @@ probe() {
   printf '  %s\n' "${HIDDEN[@]:-}"
   run_hidden bash -c '
     fail=0
-    for t in kicad kicad-cli eeschema pcbnew ngspice freecad freecadcmd FreeCAD FreeCADCmd; do
+    for t in kicad kicad-cli eeschema pcbnew ngspice freecad freecadcmd FreeCAD FreeCADCmd iverilog vvp gmsh ccx; do
       if command -v "$t" >/dev/null 2>&1; then echo "  STILL FOUND: $t ($(command -v "$t"))"; fail=1; fi
     done
     for f in /usr/share/kicad/symbols /usr/share/kicad/footprints /usr/share/kicad/3dmodels /usr/share/kicad/demos \
@@ -106,9 +109,12 @@ probe() {
     done
     if python3 -c "import ctypes; ctypes.CDLL(\"libngspice.so.0\")" 2>/dev/null; then echo "  STILL LOADS: libngspice.so.0"; fail=1; fi
     if python3 -c "import pcbnew" 2>/dev/null; then echo "  STILL IMPORTS: pcbnew"; fail=1; fi
+    for d in /var/lib/flatpak/app/org.freecad.FreeCAD "$HOME"/.local/opt/iverilog*; do
+      if [ -n "$(ls -A "$d" 2>/dev/null)" ]; then echo "  STILL FOUND: $d"; fail=1; fi
+    done
     env | grep -E "^(KICAD|ZHINU_NGSPICE|ZHINU_KICAD_CLI)" && fail=1
     for t in node pnpm git python3 bash; do command -v "$t" >/dev/null || { echo "  MISSING (should stay): $t"; fail=1; }; done
-    [ $fail = 0 ] && echo "standalone-check: KiCad, ngspice and FreeCAD are gone; node, pnpm, git and python3 still work."
+    [ $fail = 0 ] && echo "standalone-check: KiCad, ngspice, FreeCAD, Icarus, Gmsh and CalculiX are gone; node, pnpm, git and python3 still work."
     exit $fail'
 }
 
@@ -149,7 +155,7 @@ for s in "${suites[@]}"; do
   result[$s]=$rc
   echo "standalone-check: $s: exit $rc"
 done
-echo "standalone-check summary (KiCad, ngspice and FreeCAD hidden):"
+echo "standalone-check summary (KiCad, ngspice, FreeCAD, Icarus, Gmsh and CalculiX hidden):"
 fail=0
 for s in "${suites[@]}"; do
   if [ "${result[$s]}" = 0 ]; then echo "  pass  $s"; else echo "  FAIL  $s (exit ${result[$s]}, $LOG/$s.log)"; fail=1; fi

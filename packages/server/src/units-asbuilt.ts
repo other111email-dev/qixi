@@ -19,6 +19,8 @@ export interface AsBuiltCtx {
   slotsOf(data: UnitsData, serial: string): { slot: string; item: string; name?: string; occupant?: string }[];
   result(r: { written: boolean; message: string }): string;
   writerOf(a: Actor): Writer;
+  /** Looks and writes with no other change to units in between (units.ts). */
+  oneChange<T>(f: (root: string) => Promise<T>): Promise<T>;
 }
 
 const humanOnly = (a: Actor, what: string) => {
@@ -102,33 +104,34 @@ export function asBuiltHandlers(c: AsBuiltCtx): Handlers {
     },
     "units.applyRework": async ({ from, id, to, force }, client) => {
       humanOnly(client.actor, "apply rework to another unit");
-      const root = ws();
-      const data = loadUnits(root);
-      const src = asBuilt(data, from).find((e) => e.id === id);
-      if (!src) throw new Error(`${from} has no rework in effect with id ${id}`);
-      // The same design, or it means something else: the source's, else the open design's; neither: refuse.
-      const expected = data.records.get(from)?.item ?? openItem();
-      if (!expected && !force) throw new Error(`${from} names no design and none is open, so I can't tell whether the others match; pass force to apply it anyway`);
-      const skipped: string[] = [];
-      const targets: string[] = [];
-      for (const serial of [...new Set(to)]) {
-        const rec = data.records.get(serial);
-        if (!rec) throw new Error(`No unit ${serial}`);
-        if (serial === from) skipped.push(`${serial} (the source)`);
-        else if (asBuilt(data, serial).some((e) => sameRework(e, src))) skipped.push(`${serial} (already has it)`);
-        else if (!force && expected && rec.item !== expected) throw new Error(`${serial} was built from ${rec.item ?? "no recorded design"}, not ${expected}; pass force to apply it anyway`);
-        else targets.push(serial);
-      }
-      const applied: { serial: string; id: string }[] = [];
-      for (const serial of targets) {
-        const ev: UnitEventInput = { kind: "rework", action: src.action, ...(src.ref ? { ref: src.ref } : {}), ...(src.from ? { from: src.from } : {}), ...(src.to ? { to: src.to } : {}), ...(src.value ? { value: src.value } : {}), text: `${src.text} (same as ${from} ${id})`.slice(0, 4000) };
-        const r = await logUnitEvent(root, serial, ev, c.writerOf(client.actor));
-        result(r);
-        applied.push({ serial, id: r.id ?? "" });
-        host.changed(serial);
-      }
-      const what = describeEvent(src).replace(/^\S+ \S+ /, "").replace(/ \[.*$/, "");
-      return { applied, message: `${applied.length ? `Applied "${what}" to ${applied.map((a) => a.serial).join(", ")}.` : "Nothing applied."}${skipped.length ? ` Skipped ${skipped.join(", ")}.` : ""}` };
+      return c.oneChange(async (root) => {
+        const data = loadUnits(root);
+        const src = asBuilt(data, from).find((e) => e.id === id);
+        if (!src) throw new Error(`${from} has no rework in effect with id ${id}`);
+        // The same design, or it means something else: the source's, else the open design's; neither: refuse.
+        const expected = data.records.get(from)?.item ?? openItem();
+        if (!expected && !force) throw new Error(`${from} names no design and none is open, so I can't tell whether the others match; pass force to apply it anyway`);
+        const skipped: string[] = [];
+        const targets: string[] = [];
+        for (const serial of [...new Set(to)]) {
+          const rec = data.records.get(serial);
+          if (!rec) throw new Error(`No unit ${serial}`);
+          if (serial === from) skipped.push(`${serial} (the source)`);
+          else if (asBuilt(data, serial).some((e) => sameRework(e, src))) skipped.push(`${serial} (already has it)`);
+          else if (!force && expected && rec.item !== expected) throw new Error(`${serial} was built from ${rec.item ?? "no recorded design"}, not ${expected}; pass force to apply it anyway`);
+          else targets.push(serial);
+        }
+        const applied: { serial: string; id: string }[] = [];
+        for (const serial of targets) {
+          const ev: UnitEventInput = { kind: "rework", action: src.action, ...(src.ref ? { ref: src.ref } : {}), ...(src.from ? { from: src.from } : {}), ...(src.to ? { to: src.to } : {}), ...(src.value ? { value: src.value } : {}), text: `${src.text} (same as ${from} ${id})`.slice(0, 4000) };
+          const r = await logUnitEvent(root, serial, ev, c.writerOf(client.actor));
+          result(r);
+          applied.push({ serial, id: r.id ?? "" });
+          host.changed(serial);
+        }
+        const what = describeEvent(src).replace(/^\S+ \S+ /, "").replace(/ \[.*$/, "");
+        return { applied, message: `${applied.length ? `Applied "${what}" to ${applied.map((a) => a.serial).join(", ")}.` : "Nothing applied."}${skipped.length ? ` Skipped ${skipped.join(", ")}.` : ""}` };
+      });
     },
     "units.scan": ({ raw, explicit }) => {
       const root = ws();

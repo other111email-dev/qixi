@@ -180,6 +180,11 @@ export class Asked {
     return this.limits.begin(this.person);
   }
 
+  /** Programs of theirs that may run live at once (code/runs.ts counts them). */
+  get liveRuns(): number {
+    return this.limits.settings.liveRuns;
+  }
+
   simulationTurn<T>(fn: () => Promise<T>): Promise<T> {
     return this.limits.turn(this.person, fn);
   }

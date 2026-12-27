@@ -40,7 +40,7 @@ test("a message from item B carries only B's line, drawn just before Send, folde
     const chat = page.locator(".nl-chat");
     await chat.locator(".chat-model").click();
     const form = page.getByRole("form", { name: "Model settings" });
-    await form.getByPlaceholder("e.g. qwen3-coder:30b").fill("scripted");
+    await form.getByPlaceholder("e.g. qwen3:8b").fill("scripted");
     await form.getByPlaceholder("http://localhost:11434/v1").fill(url);
     await form.getByRole("button", { name: "Save" }).click();
     await expect(chat.locator(".chat-model")).toHaveText("scripted"); // the model sits under the box (D0444)
@@ -112,7 +112,11 @@ test("a message from item B carries only B's line, drawn just before Send, folde
     await expect(rows.first().locator("img")).toHaveCount(1);
     await expect(rows.first()).not.toContainText("Raw strokes");
     await expect(chat.locator(".msg-ai").last()).toContainText("Seen.", { timeout: 30_000 });
-    const sent = asked.at(-1)!;
+    // The person's own part, after Qixi's note (Q0091): the note says what B is made of, and A is a part of it.
+    const [note, sent, ...more] = asked.at(-1)!.split("[End of Qixi's note]") as [string, string, ...string[]];
+    expect(more).toEqual([]);
+    expect(note).not.toContain("Shown to you with this message");
+    expect(note).not.toContain("Raw strokes");
     expect(sent).toContain("ECC83 board in the bad enclosure");
     expect(sent).not.toContain("ECC83 enclosure (bad)");
     expect(sent).not.toContain("whiteboard");

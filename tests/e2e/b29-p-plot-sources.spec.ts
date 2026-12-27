@@ -69,7 +69,7 @@ test("the Plot window lists only what can be plotted, the open cell's first; a B
     put(join(kb, `${OTHER}/other/production/units/OT-1/captures/2026-12-08T09-00-00-000-scope.csv`), "t,v\n0,1\n1,2\n2,3\n");
 
     await page.goto("/?design=fixture/orientations");
-    await expect(page.locator('.app[data-design="fixture/orientations"]')).toBeVisible({ timeout: 15_000 });
+    await expect(page.locator('.app:is([data-design="fixture/orientations"], [data-design="orientations"])')).toBeVisible({ timeout: 15_000 });
     await page.locator(".bar-left").getByRole("button", { name: "Plot", exact: true }).click();
     // Open… (D0505): Recent runs lists the units' captures beside the runs, newest first.
     await page.locator(".plot-panel.plot-empty").getByRole("button", { name: "Open…" }).click();

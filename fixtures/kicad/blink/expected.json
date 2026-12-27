@@ -1,0 +1,197 @@
+{
+  "description": "The first guided project (batch 48, D0540): an Arduino Uno blinks an LED. D9 drives D1 through R1 (220 Ω). The sketch is fixtures/firmware/blink.ino. D1's diode numbers are made up for the example (about 1.8 V at 14 mA, like a red LED), not a real part's.",
+  "generatedBy": "fixtures/kicad/build.ts",
+  "nets": [
+    {
+      "name": "",
+      "nodes": [
+        "A1.24",
+        "R1.1"
+      ]
+    },
+    {
+      "name": "",
+      "nodes": [
+        "R1.2",
+        "D1.2"
+      ]
+    },
+    {
+      "name": "",
+      "nodes": [
+        "A1.6",
+        "A1.7",
+        "A1.29",
+        "D1.1"
+      ]
+    },
+    {
+      "name": "",
+      "nodes": [
+        "A1.15"
+      ]
+    },
+    {
+      "name": "",
+      "nodes": [
+        "A1.16"
+      ]
+    },
+    {
+      "name": "",
+      "nodes": [
+        "A1.17"
+      ]
+    },
+    {
+      "name": "",
+      "nodes": [
+        "A1.18"
+      ]
+    },
+    {
+      "name": "",
+      "nodes": [
+        "A1.19"
+      ]
+    },
+    {
+      "name": "",
+      "nodes": [
+        "A1.20"
+      ]
+    },
+    {
+      "name": "",
+      "nodes": [
+        "A1.21"
+      ]
+    },
+    {
+      "name": "",
+      "nodes": [
+        "A1.22"
+      ]
+    },
+    {
+      "name": "",
+      "nodes": [
+        "A1.23"
+      ]
+    },
+    {
+      "name": "",
+      "nodes": [
+        "A1.25"
+      ]
+    },
+    {
+      "name": "",
+      "nodes": [
+        "A1.26"
+      ]
+    },
+    {
+      "name": "",
+      "nodes": [
+        "A1.27"
+      ]
+    },
+    {
+      "name": "",
+      "nodes": [
+        "A1.28"
+      ]
+    },
+    {
+      "name": "",
+      "nodes": [
+        "A1.1"
+      ]
+    },
+    {
+      "name": "",
+      "nodes": [
+        "A1.8"
+      ]
+    },
+    {
+      "name": "",
+      "nodes": [
+        "A1.4"
+      ]
+    },
+    {
+      "name": "",
+      "nodes": [
+        "A1.5"
+      ]
+    },
+    {
+      "name": "",
+      "nodes": [
+        "A1.3"
+      ]
+    },
+    {
+      "name": "",
+      "nodes": [
+        "A1.2"
+      ]
+    },
+    {
+      "name": "",
+      "nodes": [
+        "A1.30"
+      ]
+    },
+    {
+      "name": "",
+      "nodes": [
+        "A1.9"
+      ]
+    },
+    {
+      "name": "",
+      "nodes": [
+        "A1.10"
+      ]
+    },
+    {
+      "name": "",
+      "nodes": [
+        "A1.11"
+      ]
+    },
+    {
+      "name": "",
+      "nodes": [
+        "A1.12"
+      ]
+    },
+    {
+      "name": "",
+      "nodes": [
+        "A1.13"
+      ]
+    },
+    {
+      "name": "",
+      "nodes": [
+        "A1.14"
+      ]
+    },
+    {
+      "name": "",
+      "nodes": [
+        "A1.31"
+      ]
+    },
+    {
+      "name": "",
+      "nodes": [
+        "A1.32"
+      ]
+    }
+  ]
+}

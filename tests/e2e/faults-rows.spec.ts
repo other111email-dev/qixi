@@ -6,6 +6,7 @@
  * main way in ("ask the chat is much more useful"), which needs a model
  * (D0009). The narrow side panel, whose columns are cut off, says the whole row.
  */
+import { byCell } from "./cell-id.ts";
 import { expect, type Page, test } from "@playwright/test";
 import { type Actor, connectSession, type SessionClient } from "@zhinu/core";
 import { addonsOn, offReason } from "./features.ts";
@@ -37,7 +38,7 @@ async function setup(page: Page): Promise<SessionClient> {
   const { designId } = await c.call("cell.importProject", { name: `faults-rows-${Date.now().toString(36)}`, project, ref: "faults-rows e2e" });
   await page.goto(`/?design=${encodeURIComponent(designId)}`);
   await expect(page.locator(".conn-live")).toBeVisible({ timeout: 30_000 });
-  await expect(page.locator(`.app[data-design="${designId}"]`)).toBeVisible({ timeout: 15_000 });
+  await expect(page.locator(`.app${byCell("data-design", designId)}`)).toBeVisible({ timeout: 15_000 });
   await c.call("faults.generate", {});
   return c;
 }

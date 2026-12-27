@@ -11,6 +11,7 @@
  * completely desolate where becomes unintuitive to use. aim for the sweet spot".
  */
 import { type Subject, KICAD_LIBRARY, datasheetTarget, factHeadline, GENERIC_LIBRARY, librariesOf, netCardTitle, type FootprintCheck, INFO_SECTIONS, type InfoSection, type Project, type ResolvedFact, shortId, systemBlocks, writeKnowledge, knowledgeFileOf, splitKnowledgeText } from "@zhinu/core";
+import { lazyPanel } from "@qixi/workbench";
 import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { askInChat, type ChatRef } from "./ask-about.tsx";
 import { inspected } from "./inspect.ts";
@@ -22,11 +23,15 @@ import { categoryOfPart, libraryActions } from "./library-actions.tsx";
 import { openLibrary } from "./library-open.ts";
 import { runInChat } from "./chat-queue.ts";
 import { useZhinu } from "./context.tsx";
-import { SimPartModel } from "./sim/SimPartModel.tsx";
 import { SystemInspector } from "./SystemInspector.tsx";
 import { PoweredNet } from "./PoweredNet.tsx";
 import type { Settings } from "./settings.ts";
 import { openDatasheet as openDatasheetTarget, openTab } from "./workbench/tabs.ts";
+
+/** A part's simulation model (stand-ins, firmware, Verilog): its code loads when the section first opens. */
+const SimPartModel = lazyPanel(() => import("./sim/SimPartModel.tsx"), "SimPartModel");
+/** The resistance, inductance and capacitance of a net on the layout (D0535, add-on). */
+const ParasiticsCard = lazyPanel(() => import("./ParasiticsCard.tsx"), "ParasiticsCard", null);
 
 export interface Info {
   kind: "symbol" | "net" | "sheet" | "other";
@@ -40,6 +45,8 @@ export interface Info {
   ids: string[];
   /** A net's card: the net as KiCad names it ("/IN"), so the title can be its short name (D0502). */
   net?: string;
+  /** A cell's layout placed as a block on the open layout (D0541): it needs no footprint. */
+  block?: boolean;
   /** Its page in the Knowledge wiki when it isn't the part's or the net's (e.g. a pour's net on the layout). */
   wikiPage?: string;
 }
@@ -168,7 +175,12 @@ function FieldInput({ name, value, onSave, focusKey }: { name: string; value: st
       ref.current?.select();
     }
   }, [focusKey]);
-  const save = () => v !== value && onSave(v);
+  // Escape's own blur comes before the old value is drawn again: without this it saved what was typed.
+  const dropped = useRef(false);
+  const save = () => {
+    if (dropped.current) return void (dropped.current = false);
+    if (v !== value) onSave(v);
+  };
   return (
     <input
       ref={ref}
@@ -180,6 +192,7 @@ function FieldInput({ name, value, onSave, focusKey }: { name: string; value: st
       onKeyDown={(e) => {
         if (e.key === "Enter") (e.target as HTMLInputElement).blur();
         if (e.key === "Escape") {
+          dropped.current = true;
           setV(value);
           (e.target as HTMLInputElement).blur();
         }
@@ -250,7 +263,7 @@ export function InfoPanel({ info, project, cell, open, onToggle, onClose, settin
 
   // One status line, only when something needs doing; each item does it.
   const status: ReactNode[] = [];
-  if (fpPart && client && fpRow && !fpRow.footprint) status.push(<button key="fp" className="link" onClick={() => setFpOpen(true)} title="Choose a footprint: KiCad's libraries, filtered by this symbol">No footprint</button>);
+  if (fpPart && client && fpRow && !fpRow.footprint && !info.block) status.push(<button key="fp" className="link" onClick={() => setFpOpen(true)} title="Choose a footprint: KiCad's libraries, filtered by this symbol">No footprint</button>);
   // A generic part (D0206 rule 7): bind it to a real one in the library view (batch 7 A).
   const binding = partId ? librariesOf(project).bindings[partId] : undefined;
   // A part never placed from a library gets its way to bind from the library link (no status: imported designs would show it on every part).
@@ -295,6 +308,7 @@ export function InfoPanel({ info, project, cell, open, onToggle, onClose, settin
         <div key={l} className="muted info-line">{l}</div>
       ))}
       {info.kind === "net" && <PoweredNet project={project} net={info.title.replace(/^net /, "")} />}
+      {info.kind === "net" && z.has("parasitics") && <ParasiticsCard net={info.net ?? info.title.replace(/^net /, "")} />}
       {status.length > 0 && <div className="info-line info-status" role="status">{dotted(status)}</div>}
       {staleOpen && staleCount > 0 && <StaleList facts={staleFacts} project={project} />}
       {children}

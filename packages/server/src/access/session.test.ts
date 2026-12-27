@@ -4,7 +4,7 @@ import type { Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { hostname, tmpdir, userInfo } from "node:os";
 import { join } from "node:path";
-import { type AccessLevel, type Actor, connectSession, type Methods, type SessionClient } from "@zhinu/core";
+import { type AccessLevel, type Actor, connectSession, type Methods, onCallError, type SessionClient } from "@zhinu/core";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { WebSocket as WS } from "ws";
 import { serve } from "../index.ts";
@@ -103,7 +103,7 @@ describe("who is speaking", () => {
 
 describe("what each may call", () => {
   const all = Object.entries(METHOD_ACCESS) as [keyof Methods, AccessLevel][];
-  const REFUSED = /Q0058|only looks|owner of this Qixi|editor/;
+  const REFUSED = /You have the permission View|owner of this Qixi/;
 
   it("every method is refused without sign-in: no connection opens at all", async () => {
     const tries = [{}, { origin: `http://127.0.0.1:${port}` }, { cookie: `qixi_device_${port}=${"a".repeat(43)}`, origin: `http://127.0.0.1:${port}` }, { authorization: `Bearer ${"a".repeat(43)}` }];
@@ -148,9 +148,48 @@ describe("what each may call", () => {
     // Let through: whatever a handler says about empty parameters, it isn't a refusal by level.
     for (const [m, level] of all) {
       if (level !== "viewer" || GUARDS[m] || m === "hello" || m === "access.signOut") continue;
-      expect(await why(viewer.call(m, {} as never)), `viewer ${m}`).not.toMatch(/Q0058/);
+      expect(await why(viewer.call(m, {} as never)), `viewer ${m}`).not.toMatch(REFUSED);
     }
   }, 60_000);
+
+  it("a refusal says so to the page, without codes, and isn't a fault to report; a failure is", async () => {
+    const editor = await join_(device("Eli", "editor").headers, human("Eli"));
+    const heard: [string, string, boolean][] = [];
+    onCallError((...x) => void heard.push(x));
+    await why(editor.call("voice.status", {}));
+    await why(editor.call("dispatch", { commands: { type: "sim.file.approve", args: {} } } as never));
+    await why(editor.call("cell.open", { id: "no/such cell" } as never));
+    onCallError(() => undefined);
+    expect(heard.map((x) => [x[0], x[2]])).toEqual([["voice.status", true], ["dispatch", true], ["cell.open", false]]);
+    expect(heard[0]![1]).toBe("Only the owner of this Qixi can do that. You have the permission Edit: you can edit designs and run simulations.");
+    expect(heard[1]![1]).toBe("Approving a simulation's script is for the owner of this Qixi only");
+  });
+
+  it("an owner removes somebody, not themselves", async () => {
+    const olaf = await join_(device("Olaf", "owner").headers, human("Olaf")), d = device("Rue", "editor");
+    const rue = await join_(d.headers, human("Rue"));
+    expect(await why(rue.call("access.removePerson", { person: "Olaf" }))).toMatch(REFUSED);
+    expect(await why(olaf.call("access.removePerson", { person: "olaf" }))).toMatch(/can't remove yourself/);
+    const recent = { zhinu: [{ id: "my/rues", label: "Rue's", at: "2026-12-26T00:00:00.000Z" }] };
+    await rue.call("prefs.set", { prefs: { recent, toolbar: true } } as never);
+    await olaf.call("access.removePerson", { person: "rue" });
+    await rue.closed;
+    expect((await olaf.call("access.list", {})).people.map((p) => p.name)).not.toContain("Rue");
+    expect(await why(olaf.call("access.removePerson", { person: "Rue" }))).toMatch(/Nobody called Rue/);
+    // The next one of that name doesn't start on their cells; harmless settings may stay.
+    const next = await join_(device("Rue", "editor").headers, human("Rue")), kept = (await next.call("prefs.get", {})) as { recent?: unknown; toolbar?: boolean };
+    expect(kept.recent).toBeUndefined();
+    expect(kept.toolbar).toBe(true);
+    // Removed in the terminal, by a program of its own, and invited again before this server looked: the same.
+    await next.call("prefs.set", { prefs: { recent } } as never);
+    expect(new AccessStore().removePerson("Rue")).toBe(true);
+    const third = await join_(device("Rue", "editor").headers, human("Rue"));
+    expect((await third.call("prefs.get", {}) as { recent?: unknown }).recent).toBeUndefined();
+    // Hers now, and nobody drops them again.
+    await third.call("prefs.set", { prefs: { recent } } as never);
+    await join_(device("Rue", "editor").headers, human("Rue"));
+    expect((await third.call("prefs.get", {}) as { recent?: unknown }).recent).toMatchObject({ zhinu: [{ id: "my/rues" }] });
+  });
 
   it("a method nobody listed is the owner's", async () => {
     const editor = await join_(device("Eva", "editor").headers, human("Eva"));

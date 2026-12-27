@@ -73,8 +73,12 @@ import { SizeTolerance } from "./tolerance.ts";
  * another (a boolean join) or as the other side of its split, and a step result's `note`. Only additions, so v3–v17 read as v18 unchanged.
  * 19 (batch 43 m2, Niulang 0248; 18 is m1b's): an imported feature's `madeFrom`, when its STEP was made from a mesh body: which
  * body and file, and how close the two are. Only additions, so v3–v18 read as v19 unchanged.
+ * 20 (batch 44 n3, Niulang 0252): snap fits, `snap-clip` and `snap-catch`. Only additions, so v3–v19 read as v20 unchanged.
+ * 21 (batch 44 n4, Niulang 0254): frames, `frame`: bars along sketches' lines. Only an addition, so v3–v20 read as v21 unchanged.
+ * 22 (batch 45 E, Niulang 0256): `madeFrom.kept`, the areas of a mesh made exact that weren't recognised and stay flat triangles.
+ * Only an addition, so v3–v21 read as v22 unchanged.
  */
-export const FEATURE_SCHEMA_VERSION = 19;
+export const FEATURE_SCHEMA_VERSION = 22;
 
 const V3 = z.tuple([z.number(), z.number(), z.number()]);
 
@@ -254,6 +258,8 @@ export const MadeFromMesh = z.object({
   body: z.string(), title: z.string(), file: z.string(), fileHash: z.string(),
   max: z.number(), usual: z.number(), within: z.number(), points: z.number(), coarse: z.number(),
   volume: z.number(), meshVolume: z.number(), faces: z.object({ flat: z.number(), round: z.number(), cone: z.number(), ball: z.number() }),
+  /** v22 (Niulang 0256): what wasn't recognised and stays the mesh's flat triangles: how many, in how many areas, their share of the surface (0 to 1); of that, what was recognised but couldn't be joined; and the thin faces that join them to rounds. */
+  kept: z.object({ triangles: z.number(), areas: z.number(), share: z.number(), beside: z.number().optional(), joins: z.number() }).optional(),
 });
 export type MadeFromMesh = z.infer<typeof MadeFromMesh>;
 
@@ -740,7 +746,71 @@ export const JogFeature = z.object({
 });
 export type JogFeature = z.infer<typeof JogFeature>;
 
-export const Feature = z.discriminatedUnion("feature", [PadFeature, PocketFeature, FilletFeature, ChamferFeature, ImportedFeature, DirectFeature, RevolveFeature, GrooveFeature, ShellFeature, LoftFeature, PatternFeature, SweepFeature, DraftFeature, BooleanFeature, HoleFeature, SplitFeature, FaceFilletFeature, RibFeature, ThickenFeature, SurfaceExtrudeFeature, SurfaceRevolveFeature, FillFeature, RuledFeature, BoundaryFeature, TrimFeature, KnitFeature, BaseFlangeFeature, EdgeFlangeFeature, HemFeature, JogFeature]);
+// ── Snap fits (v20, batch 44 n3, Niulang 0252) ──
+
+/**
+ * A clip that bends (v20): it stands on `face` (a flat face of its body, by ref) and hooks into `wall`, a flat face of
+ * another body of the same part, square to it. snap.ts says what each number is. Its other half is a `snap-catch`.
+ */
+export const SnapClipFeature = z.object({
+  ...common,
+  feature: z.literal("snap-clip"),
+  face: z.string(),
+  wall: z.string(),
+  /** Where its middle is along the wall: the model's coordinate there, mm (snap.ts `acrossOf`). */
+  along: z.number(),
+  /** From its foot to the hook's ledge, mm. */
+  length: z.number(),
+  thickness: z.number(),
+  width: z.number(),
+  /** How far the hook stands out of the clip, mm. */
+  hook: z.number(),
+  /** Clear space between clip and wall, and all round the hook in its catch, mm. */
+  gap: z.number(),
+  /** The slope that bends it going in, degrees off the clip's own direction. */
+  leadIn: z.number(),
+});
+export type SnapClipFeature = z.infer<typeof SnapClipFeature>;
+
+/** The recess a clip hooks into (v20), cut in the clip's `wall`; its place and size are the clip's, worked out at every build. */
+export const SnapCatchFeature = z.object({
+  ...common,
+  feature: z.literal("snap-catch"),
+  clip: z.object({ body: z.string(), feature: z.string() }),
+  /** The face it is cut into, by ref (the clip's `wall`), so what makes that face is known to be used here. */
+  wall: z.string(),
+  /** Right through the wall, so the hook can be pushed out from outside. */
+  through: z.boolean().default(false),
+});
+export type SnapCatchFeature = z.infer<typeof SnapCatchFeature>;
+
+// ── Frames (v21, batch 44 n4, Niulang 0254) ──
+
+/** A bar's cross-section (`@zhinu/core` frame-profiles.ts FrameSection), its numbers kept with the frame. */
+export const FrameSectionNode = z.discriminatedUnion("kind", [
+  z.object({ kind: z.enum(["square-tube", "rect-tube"]), w: z.number(), h: z.number(), t: z.number(), ro: z.number(), ri: z.number() }),
+  z.object({ kind: z.literal("round-tube"), d: z.number(), t: z.number() }),
+  z.object({ kind: z.literal("angle"), a: z.number(), t: z.number(), r1: z.number(), r2: z.number() }),
+  z.object({ kind: z.literal("t-slot"), w: z.number(), slot: z.number(), inner: z.number(), lip: z.number(), depth: z.number(), bore: z.number(), r: z.number(), web: z.number() }),
+]);
+
+/** Bars along the straight lines of one or more sketches, all of one profile (v21); frame.ts lays them out and lists the pieces. */
+export const FrameFeature = z.object({
+  ...common,
+  feature: z.literal("frame"),
+  /** Sketch ids; their construction lines make no bars. */
+  sketches: z.array(z.string()).min(1),
+  /** Which profile: a cell of the standard hardware and a size of its table, with the numbers it had when chosen (so a later table can't change a design). */
+  profile: z.object({ cell: z.string(), size: z.string(), title: z.string(), standard: z.string(), /** Published, cm². */ area: z.number().optional(), section: FrameSectionNode }),
+  corner: z.enum(["mitre", "butt", "open"]),
+  /** The section turned about its line, degrees. */
+  turn: z.number().default(0),
+  /** Butted corners: the other bar of each corner runs through. */
+  swap: z.boolean().default(false),
+});
+export type FrameFeature = z.infer<typeof FrameFeature>;
+
+export const Feature = z.discriminatedUnion("feature", [FrameFeature, SnapClipFeature, SnapCatchFeature, PadFeature, PocketFeature, FilletFeature, ChamferFeature, ImportedFeature, DirectFeature, RevolveFeature, GrooveFeature, ShellFeature, LoftFeature, PatternFeature, SweepFeature, DraftFeature, BooleanFeature, HoleFeature, SplitFeature, FaceFilletFeature, RibFeature, ThickenFeature, SurfaceExtrudeFeature, SurfaceRevolveFeature, FillFeature, RuledFeature, BoundaryFeature, TrimFeature, KnitFeature, BaseFlangeFeature, EdgeFlangeFeature, HemFeature, JogFeature]);
 export type Feature = z.infer<typeof Feature>;
 export type FeatureType = Feature["feature"];
 
@@ -899,6 +969,8 @@ export function refsUsed(f: Feature): string[] {
   if (f.feature === "thicken") return [...new Set(f.faces)];
   if (f.feature === "face-fillet") return [...new Set(f.faces)];
   if (f.feature === "edge-flange" || f.feature === "hem" || f.feature === "jog") return [f.edge];
+  if (f.feature === "snap-clip") return [f.face]; // its wall is another body's
+  if (f.feature === "snap-catch") return [f.wall];
   return [];
 }
 
@@ -919,6 +991,7 @@ export const givesSurface = (f: Feature): boolean => (SURFACE_KINDS as readonly 
 /** The sketches (ids) a feature is made from: its own, a loft's sections and guides, a sweep's profile, paths and guide, a surface's curves. */
 export function sketchesUsed(f: Feature): string[] {
   const of = (c: CurveSource) => ("sketch" in c ? [c.sketch] : []);
+  if (f.feature === "frame") return [...new Set(f.sketches)];
   if (f.feature === "loft") return [...new Set([...f.sections, ...(f.guides ?? [])])];
   if (f.feature === "sweep") return [...new Set([f.profile, ...(f.path ? [f.path] : []), ...(f.paths ?? []), ...(f.guide ? [f.guide] : [])])];
   if (f.feature === "pattern") return f.path ? [f.path] : [];
@@ -933,10 +1006,10 @@ export function refsMade(f: Feature): string[] {
 }
 
 /** The feature type in words, as the tree and Details show it. */
-export const FEATURE_WORDS: Record<FeatureType, string> = {pad: "pad", pocket: "pocket", fillet: "fillet", chamfer: "chamfer", imported: "imported STEP", direct: "direct edit", revolve: "revolve", groove: "groove", shell: "shell", loft: "loft", pattern: "pattern", sweep: "sweep", draft: "draft", boolean: "boolean", hole: "hole", split: "split", "face-fillet": "face fillet", rib: "rib", thicken: "thicken", "surface-extrude": "extruded surface", "surface-revolve": "revolved surface", fill: "fill surface", ruled: "ruled surface", boundary: "boundary surface", trim: "trim", knit: "knit", "base-flange": "base flange", "edge-flange": "edge flange", hem: "hem", jog: "jog"};
+export const FEATURE_WORDS: Record<FeatureType, string> = {frame: "frame", "snap-clip": "snap clip", "snap-catch": "snap catch", pad: "pad", pocket: "pocket", fillet: "fillet", chamfer: "chamfer", imported: "imported STEP", direct: "direct edit", revolve: "revolve", groove: "groove", shell: "shell", loft: "loft", pattern: "pattern", sweep: "sweep", draft: "draft", boolean: "boolean", hole: "hole", split: "split", "face-fillet": "face fillet", rib: "rib", thicken: "thicken", "surface-extrude": "extruded surface", "surface-revolve": "revolved surface", fill: "fill surface", ruled: "ruled surface", boundary: "boundary surface", trim: "trim", knit: "knit", "base-flange": "base flange", "edge-flange": "edge flange", hem: "hem", jog: "jog"};
 
 /** A type name's word (Niulang D0098), as the Items list shows it beside the purpose name: "Pocket 2". */
-export const TYPE_NAME_WORDS: Record<FeatureType, string> = {pad: "Pad", pocket: "Pocket", fillet: "Fillet", chamfer: "Chamfer", imported: "Imported STEP", direct: "Direct edit", revolve: "Revolve", groove: "Groove", shell: "Shell", loft: "Loft", pattern: "Pattern", sweep: "Sweep", draft: "Draft", boolean: "Boolean", hole: "Hole", split: "Split", "face-fillet": "Face fillet", rib: "Rib", thicken: "Thicken", "surface-extrude": "Surface extrude", "surface-revolve": "Surface revolve", fill: "Fill", ruled: "Ruled", boundary: "Boundary", trim: "Trim", knit: "Knit", "base-flange": "Base flange", "edge-flange": "Edge flange", hem: "Hem", jog: "Jog"};
+export const TYPE_NAME_WORDS: Record<FeatureType, string> = {frame: "Frame", "snap-clip": "Snap clip", "snap-catch": "Snap catch", pad: "Pad", pocket: "Pocket", fillet: "Fillet", chamfer: "Chamfer", imported: "Imported STEP", direct: "Direct edit", revolve: "Revolve", groove: "Groove", shell: "Shell", loft: "Loft", pattern: "Pattern", sweep: "Sweep", draft: "Draft", boolean: "Boolean", hole: "Hole", split: "Split", "face-fillet": "Face fillet", rib: "Rib", thicken: "Thicken", "surface-extrude": "Surface extrude", "surface-revolve": "Surface revolve", fill: "Fill", ruled: "Ruled", boundary: "Boundary", trim: "Trim", knit: "Knit", "base-flange": "Base flange", "edge-flange": "Edge flange", hem: "Hem", jog: "Jog"};
 
 const typeNumber = (type: FeatureType, name: string | undefined): number | undefined => {
   const m = name?.match(/^(.*) (\d+)$/);

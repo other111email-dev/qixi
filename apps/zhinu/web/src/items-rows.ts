@@ -10,11 +10,14 @@
  * Files. Whiteboards are a view of the cell (Qixi Q0031): its Whiteboard row, once it has one; Add a view… › Whiteboard. The cell's `entries` (cell_items in words) keep everything, for agents and for the badges here.
  */
 import { type DesignItems, DESIGN_ICON, DESIGN_KIND_WORD, type ItemEntry, type ItemOpen, type ItemRow, type Project, whiteboards } from "@zhinu/core";
-import { type CellView, type CellViewKey, cellViewRows, listedViews, type TreeRow } from "@qixi/workbench";
+import { type CellView, type CellViewKey, cellViewRows, IN_ZHINU_TOO, listedViews, type TreeRow } from "@qixi/workbench";
 
 /** The ERC (or DRC) row of the cell's Checks entry: the one badge a view carries (Q0029: the check result). */
 const checkOf = (items: DesignItems, label: string): ItemRow | undefined => items.entries.find((e) => e.key === "checks")?.children?.find((c) => c.label === label);
 const entry = (items: DesignItems, key: ItemEntry["key"]): ItemEntry | undefined => items.entries.find((e) => e.key === key);
+
+/** Its assembly has a breadboard: Zhinü opens it, in the layout window, to look at and probe (Q0072). */
+const probed = (items: DesignItems): boolean => !!items.views?.includes("breadboard");
 
 /** The views the tree lists for a cell (its folders; BOM & configs whenever it places parts: the BOM is read from its schematic). */
 export function zhinuViews(items: DesignItems): CellView[] {
@@ -40,7 +43,8 @@ export function zhinuViews(items: DesignItems): CellView[] {
     else if (k === "models") {
       const n = entry(items, "models")?.badge;
       out.push({ key: k, ...(n ? { note: `${n} ${n === "1" ? "entry" : "entries"}` } : {}) });
-    } else out.push({ key: k });
+    }
+    else out.push({ key: k, ...(IN_ZHINU_TOO.has(k) ? { here: true } : {}) });
   }
   return out;
 }
@@ -61,13 +65,15 @@ export function withPageBoards(items: DesignItems, project: Pick<Project, "sketc
   return { ...items, views: has ? [...views, "whiteboard"] : views.filter((v) => v !== "whiteboard") };
 }
 
-/** What a view row of a Zhinü cell opens (Niulang's views open in Niulang: `other`). */
-export function viewOpen(items: DesignItems, k: CellViewKey): ItemOpen | { other: "niulang" } | { folder: string } | undefined {
+/** What a view row of a Zhinü cell opens: a window on the cell, the 3D window (`threeD`), or Niulang's page (`other`: a drawing). */
+export function viewOpen(items: DesignItems, k: CellViewKey): ItemOpen | { threeD: true } | { other: "niulang" } | { folder: string } | undefined {
   switch (k) {
     case "schematic":
       return entry(items, "schematic")?.open;
     case "symbol":
       return { kind: "symbol" };
+    case "code":
+      return { kind: "code" };
     case "layout":
       return { kind: "board" };
     case "config":
@@ -75,6 +81,11 @@ export function viewOpen(items: DesignItems, k: CellViewKey): ItemOpen | { other
     case "datasheet":
     case "models":
       return { folder: `views/${k}` };
+    // For cross-probing, in the layout window; one of mechanical parts only has nothing of the schematic to probe: in 3D.
+    case "assembly":
+      return probed(items) ? { kind: "breadboard" } : { threeD: true };
+    case "3d":
+      return { threeD: true };
     // The cell's whiteboard view (Qixi Q0031): the whiteboard window, on its first board.
     case "whiteboard":
       return { kind: "whiteboard" };
@@ -91,6 +102,9 @@ export function addableViews(items: DesignItems): { key: CellViewKey; open: Item
   if (symbol?.open?.kind === "makeSymbol") out.push({ key: "symbol", open: symbol.open, ...(symbol.badge ? { label: `Symbol (${symbol.badge})` } : {}) });
   const layout = entry(items, "layout");
   if (layout?.open?.kind === "startBoard") out.push({ key: "layout", open: layout.open });
+  // Another way to build the schematic (Niulang 0257); a cell with an Uno program has it already.
+  if ((items.views ?? []).includes("schematic") && !items.views!.includes("breadboard") && !items.views!.includes("assembly")) out.push({ key: "assembly", open: { kind: "newBreadboard" } });
+  if (!(items.views ?? []).includes("code")) out.push({ key: "code", open: { kind: "code" } });
   // Q0031: a whiteboard is made only on purpose, from here (or by the agent's sketch tools on this cell).
   if (!(items.views ?? []).includes("whiteboard")) out.push({ key: "whiteboard", open: { kind: "newWhiteboard" } });
   return out;

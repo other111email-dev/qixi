@@ -14,7 +14,7 @@ import { boardDirOf } from "./cell-views.ts";
 
 const REPO = join(import.meta.dirname, "../../..");
 
-export const ITEMS_DESIGNS = { ic: "my/amp_core", die: "my/usb_phy", pkg: "my/hub_package" } as const;
+export const ITEMS_DESIGNS = { ic: "amp_core", die: "usb_phy", pkg: "hub_package" } as const;
 
 /** Wait until the design's folder has been saved (autosave), then return it. */
 async function folderOf(c: SessionClient): Promise<string> {

@@ -18,9 +18,9 @@ test("the cell pill names the row and switches rows", async ({ page }) => {
   test.setTimeout(120_000);
   const c = await connectSession(RPC, ben, WebSocket as never);
   const cells = await c.call("cells.list", {}).catch(() => [] as { id: string }[]);
-  if (!(cells as { id: string }[]).some((d) => d.id === "my/workstation")) await buildCardsKb(<M extends keyof Methods>(m: M, p: Methods[M]["params"]) => c.call(m, p));
+  if (!(cells as { id: string }[]).some((d) => d.id === "workstation")) await buildCardsKb(<M extends keyof Methods>(m: M, p: Methods[M]["params"]) => c.call(m, p));
   c.close();
-  await page.goto(`/?design=${encodeURIComponent("my/workstation")}`);
+  await page.goto(`/?design=${encodeURIComponent("workstation")}`);
   await expect(page.locator(".conn-live")).toBeVisible();
   const pill = page.locator("button.win-cell").first();
   await expect(pill.locator(".win-cell-name")).toHaveText("workstation");

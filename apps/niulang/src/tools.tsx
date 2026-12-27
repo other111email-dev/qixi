@@ -17,19 +17,33 @@
  * The tool's own row (its number box) sits between the view and the strip; it is the tool's input, not a panel.
  */
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
-import { type CommandDef, drawMode, KeyStrip, registerCommands, setLookOnlyStrips, setSituation, typingIn, useDrawing } from "@qixi/workbench";
+import { type CommandDef, drawMode, KeyStrip, lazyPanel, registerCommands, setLookOnlyStrips, setSituation, typingIn, useDrawing } from "@qixi/workbench";
 import { type BodyAnswer, DIRECT_TITLES, type EdgePick, type FaceOp, type KeptMeasurement, type MeasureAt, type Measurement, type MeasureTarget, measureOne, measureThree, measureTwo, mm, sizeOf, type Vec3 } from "@niulang/core";
 import { askInChat, CardShell } from "./cards.tsx";
 import { useKeymap } from "./keys.tsx";
 import { useFeatureCall } from "./features-panel.tsx";
+import { focusFirst } from "./focus-first.ts";
 import { cancelFeatureForm, FeatureForm, featureFormCommands, featureFormState, FORM_WORDS, meshPicked, pickWanted, startFeatureForm, takePick, useFeatureForms } from "./feature-tools.tsx";
 import { cancelMoreForm, explodeLabel, MORE_WORDS, moreCommands, MoreForm, useMoreForms, cancelSurfaceForm, pickedSurface, SURFACE_WORDS, surfaceCommands, SurfaceForm, useSurfaceForms, cancelSheetForm, SHEET_WORDS, sheetCommands, SheetForm, useSheetForms } from "./forms.tsx";
 import { useNiulang } from "./state.tsx";
+import { slicerCommand, useSlicer } from "./slicer-open.ts";
+import { heatCommand, strengthCommand, useStrength, vibrationCommand } from "./strength-open.tsx";
+import { useWalk, walkClick, walkCommand } from "./walkthrough-open.tsx";
+import { motionCommand, useMotion } from "./motion-open.tsx";
 import { cancelExactForm, exactCommand, ExactForm, useExactForm } from "./exact-form.tsx";
 import { cancelToleranceForm, toleranceCommand, ToleranceForm, useToleranceForm } from "./tolerance-form.tsx";
 import { useValue } from "./view-stores.ts";
 import { reviewLabel, useLens } from "./review-lens.tsx";
-import type { DimSpec, EdgeMark, Hit } from "./viewer.ts";
+import type { DimSpec, EdgeMark, Hit } from "@qixi/view3d/viewer";
+import { runMakeCheck } from "./make-open.ts";
+
+/** Its code loads when it first opens; it then stays, as what is typed in it does. */
+const WalkthroughForm = lazyPanel(() => import("./walkthrough-form.tsx"), "WalkthroughForm", null);
+const SlicerForm = lazyPanel(() => import("./slicer-form.tsx"), "SlicerForm", null);
+const StrengthForm = lazyPanel(() => import("./strength-form.tsx"), "StrengthForm", null);
+const MotionForm = lazyPanel(() => import("./motion-form.tsx"), "MotionForm", null);
+const VibrationForm = lazyPanel(() => import("./vibration-form.tsx"), "VibrationForm", null);
+const HeatForm = lazyPanel(() => import("./heat-form.tsx"), "HeatForm", null);
 
 // ── The tool store (one per page: the main window and its pop-outs share it) ─────────────────────────
 
@@ -63,7 +77,12 @@ interface ToolState {
 }
 
 /** Who takes the edges clicked in the view: a sketch's "Pick edges in 3D" (D0125). */
-export interface EdgeFor { sketch: string; take(pick: EdgePick, words: string): void }
+export interface EdgeFor { /** The part the sketch is in: only its own edges are taken (a page may show several, Qixi Q0089). */ item: string; sketch: string; take(pick: EdgePick, words: string): void }
+/** Is it this sketch of this part that waits? Two parts may each have a "sketch-1". */
+export const edgeForIs = (f: Pick<EdgeFor, "item" | "sketch"> | undefined, item: string, sketch: string): boolean => f?.item === item && f.sketch === sketch;
+/** Why an edge clicked in a window that shows `shown` isn't taken; undefined: it is the sketch's own part. */
+export const notItsPart = (f: Pick<EdgeFor, "item">, shown: { kind?: string; id?: string } | undefined): string | undefined =>
+  shown?.kind === "item" && shown.id === f.item ? undefined : `The sketch is in ${f.item}: click an edge in the 3D window that shows that part; Esc stops picking`;
 
 let st: ToolState = { mine: [], kept: [], picks: [], amount: "1", axis: "x" };
 const subs = new Set<() => void>();
@@ -88,12 +107,12 @@ export function startTool(t: Tool | undefined) {
     ...(next?.kind === "edges" ? {} : { picks: [] }),
     ...(next?.kind === "direct" ? { amount: next.op === "rotate" ? "90" : "2" } : {}),
   });
-  if (next && next.kind !== "measure") requestAnimationFrame(() => requestAnimationFrame(() => { const b = document.querySelector<HTMLInputElement>("[data-testid=tool-row] input[type=number]"); b?.focus(); b?.select(); }));
+  if (next && next.kind !== "measure") focusFirst("[data-testid=tool-row] input[type=number]");
 }
 
 /** A sketch picks body edges in the view (D0125); undefined stops (only that sketch's own picking, when named). */
-export function pickEdgesFor(x: EdgeFor | undefined, sketch?: string) {
-  if (!x && sketch && st.edgeFor?.sketch !== sketch) return;
+export function pickEdgesFor(x: EdgeFor | undefined, own?: { item: string; sketch: string }) {
+  if (!x && own && !edgeForIs(st.edgeFor, own.item, own.sketch)) return;
   set({ edgeFor: x, ...(x ? { tool: undefined, first: undefined, picks: [] } : {}) });
 }
 
@@ -286,6 +305,8 @@ function edgeClick(s: ReturnType<typeof useNiulang>, hit: Hit | undefined) {
 function sketchEdgeClick(s: ReturnType<typeof useNiulang>, hit: Hit | undefined) {
   const f = st.edgeFor;
   if (!f || !hit) return;
+  const other = notItsPart(f, s.model);
+  if (other) return s.setError(other);
   if (hit.kind !== "edge") return s.setError("Click an edge of the part (it lights up under the pointer), not a face; Esc stops picking");
   const [a, b] = hit.refs;
   if (!a || !b) return s.setError("This edge's faces have no names yet, so the sketch couldn't follow it; pick another edge");
@@ -304,6 +325,7 @@ export function toolClick(s: ReturnType<typeof useNiulang>, hit: Hit | undefined
   if (st.edgeFor) { sketchEdgeClick(s, hit); return true; }
   if (st.tool?.kind === "measure") { measureClick(s, hit); return true; }
   if (st.tool?.kind === "edges") { edgeClick(s, hit); return true; }
+  if (walkClick(s, hit)) return true; // a walkthrough's step takes the part (Niulang 0260)
   // A feature form waiting for its axis or plane (Niulang 0240).
   return takePick(s, hit);
 }
@@ -320,8 +342,11 @@ export function useToolView() {
   const hover = useValue(s.hover);
   const v = s.viewer.current;
   const item = s.model?.id;
+  // The measurements and tools held here are of the window in front.
+  const front = s.slot.front;
   // The dimensions kept with the item: read on open and when its measurements.json changes.
   useEffect(() => {
+    if (!front) return;
     set({ kept: [], mine: [], first: undefined, second: undefined, open: undefined, picks: [], tool: undefined });
     if (!item) return;
     let live = true;
@@ -329,10 +354,10 @@ export function useToolView() {
     void load();
     const off = s.client.on("kbChanged", (c) => { if (c.paths.some((p) => p.endsWith("/measurements.json") || p.endsWith("/knowledge.jsonl") || p.endsWith("/knowledge/notes.jsonl"))) void load(); /* kept measurements are knowledge lines (Qixi Q0012), in notes.jsonl since Q0042 */ });
     return () => { live = false; off(); };
-  }, [item]);
+  }, [item, front]);
   // Kept ones are re-measured on the server after every change to the part (D0123): read them again when a tree changes.
   useEffect(() => {
-    if (!item) return;
+    if (!item || !front) return;
     let live = true;
     void s.call("measurements.get", { item }).then((k) => live && set({ kept: k }), () => undefined);
     return () => { live = false; };
@@ -361,12 +386,12 @@ export function useToolView() {
   useEffect(() => { v?.setSnapDot("picked", t.first?.hit.kind === "vertex" ? t.first.hit.at : undefined); }, [t.first, v, s.loaded]);
   useEffect(() => {
     if (!v) return;
-    const dims: DimSpec[] = [
+    const dims: DimSpec[] = !front ? [] : [
       ...t.kept.filter((k) => !k.hidden).map((k) => ({ id: k.id, from: k.from, to: k.to, ...(k.box ? { box: k.box } : {}), ...(k.via ? { via: k.via } : {}), agent: k.writer === "agent", pickable: k.state === "ok" && k.unit === "mm", pending: k.state !== "ok" })),
       ...t.mine.map((x) => ({ id: x.id, from: x.m.from, to: x.m.to, ...(x.m.box ? { box: x.m.box } : {}), ...(x.m.via ? { via: x.m.via } : {}) })),
     ];
     v.setDimensions(dims);
-  }, [t.kept, t.mine, v, s.loaded]);
+  }, [t.kept, t.mine, v, s.loaded, front]);
 }
 
 /** Strips that show `kind: "view"` commands only (Niulang D0189, narrowing D0103 / D0104; Ben, 2026-12-01: AI drafts, people review). */
@@ -397,7 +422,8 @@ export function useViewCommands(): string {
   const situation = t.tool?.kind === "measure" ? "niulang.measure" : t.tool?.kind === "edges" ? "niulang.edges" : ff.form || mf.form || sf.form || shf.form || tf || xf ? "niulang.form" : lens.on ? "niulang.review" : asm && s.mate.draft ? "niulang.mate" : onSurface ? "niulang.surface" : picked ? "niulang.picked" : asm ? "niulang.assembly" : s.feature ? "niulang.feature" : ff.sketch ? "niulang.sketch" : "niulang.idle";
   // Two 3D windows (batch 26 N3): the one in front owns the strip's situation and the commands (the keys act on it).
   const front = s.slot.front;
-  useEffect(() => { if (s.model && front) setSituation(situation); }, [situation, !!s.model, front]);
+  const keysHere = front && s.slot.keys !== false;
+  useEffect(() => { if (s.model && keysHere) setSituation(situation); }, [situation, !!s.model, keysHere]);
   const defs = useMemo<CommandDef[]>(() => {
     const S = () => sNow.current;
     const noFaces = () => (S().picked?.faces.length ? meshPicked(S()) : "Click a face first (Shift+click for more)");
@@ -405,10 +431,9 @@ export function useViewCommands(): string {
     const direct = (op: Exclude<FaceOp, "delete-faces">, id: string, key: string | undefined, short: string): CommandDef => ({ id: `view.${id}`, title: `${DIRECT_TITLES[op]} the picked faces`, short, where: "3D view", kind: "build", ...(key ? { key } : {}), strip: ["niulang.picked"], disabled: noFaces, active: () => st.tool?.kind === "direct" && st.tool.op === op, run: () => startTool({ kind: "direct", op }) });
     return [
       { id: "view.seeThrough", title: "See through on/off", short: "See through", where: "3D view", kind: "view", words: ["transparent", "x-ray"], ...(k("seeThrough") ? { key: k("seeThrough") } : {}), strip: ["niulang.idle", "niulang.assembly", "niulang.review"], active: () => S().seeThrough, run: () => S().setSeeThrough((x) => !x) },
-      // The 3D window's own Ink tool (Qixi Q0030): strokes lie on the part's faces (Niulang D0220). The top bar's Draw
-      // and D are the global Draw, flat over this window, whatever window has the focus (Qixi Q0035); while drawing,
-      // Shift+D switches flat / on the faces (the draw table's drawFaces; outside Draw Shift+D is Draft).
-      { id: "view.draw", title: "Ink on the part: strokes lie on its faces (D is the flat Draw; while drawing, Shift+D switches)", short: "Ink", where: "3D view", kind: "view", words: ["ink", "sketch", "pen", "draw", "faces"], strip: ["niulang.idle", "niulang.assembly"], active: () => drawMode.on && drawMode.scope === "faces", run: () => (drawMode.on && drawMode.scope === "faces" ? drawMode.set(false) : drawMode.set(true, "faces")) },
+      // Draw from the 3D window's own strip: the same Draw as the top bar's and D since Qixi Q0088 (a stroke started on this
+      // window is in 3D whichever is on). While drawing, Shift+D switches in 3D / flat (outside Draw it is Draft).
+      { id: "view.draw", draws: true, title: "Ink on the part: strokes started on the 3D window are in 3D, as with Draw (D); while drawing, Shift+D makes them flat", short: "Ink", where: "3D view", kind: "view", words: ["ink", "sketch", "pen", "draw", "faces"], strip: ["niulang.idle", "niulang.assembly"], active: () => drawMode.on && drawMode.scope === "in3d", run: () => (drawMode.on && drawMode.scope === "in3d" ? drawMode.set(false) : drawMode.set(true, "in3d")) },
       { id: "view.measure", title: "Measure: click two things (a hole, an edge, a face, a corner)", short: "Measure", where: "3D view", kind: "view", words: ["dimension", "distance", "size", "diameter", "length", "ruler"], ...(k("measure") ? { key: k("measure") } : {}), strip: ["niulang.idle", "niulang.assembly", "niulang.measure", "niulang.review"], disabled: () => (S().model ? false : "Open a cell first"), active: () => st.tool?.kind === "measure", run: () => startTool({ kind: "measure" }) },
       { id: "view.measureAngle", title: "Angle from three points: click a point, the vertex, then another point", short: "3-point angle", where: "3D view", words: ["angle", "vertex", "degrees", "three points"], ...(k("measureAngle") ? { key: k("measureAngle") } : {}), strip: ["niulang.measure"], disabled: () => (S().model ? false : "Open a cell first"), active: () => st.tool?.kind === "measure" && !!st.tool.three, run: () => startTool(st.tool?.kind === "measure" && st.tool.three ? { kind: "measure" } : { kind: "measure", three: true }) },
       { id: "view.mate", title: "Draw a mate (an arrow from the part that moves onto where it goes)", short: "Mate", where: "3D view", kind: "build", words: ["joint", "constraint", "assembly"], ...(k("mate") ? { key: k("mate") } : {}), disabled: () => (S().model?.kind === "assembly" ? false : "Assemblies only"), active: () => S().mate.drawing, run: () => S().mate.setDrawing((x) => !x) },
@@ -417,6 +442,12 @@ export function useViewCommands(): string {
       direct("rotate", "rotateFaces", k("rotateFaces"), "Rotate"),
       toleranceCommand(S, k("tolerance"), leaveForms),
       exactCommand(S, leaveForms),
+      strengthCommand(S),
+      slicerCommand(S),
+      walkCommand(S),
+      motionCommand(S),
+      vibrationCommand(S),
+      heatCommand(S),
       { id: "view.deleteFaces", title: "Delete the picked faces and heal the hole", short: "Delete face", where: "3D view", kind: "build", words: ["remove", "heal"], ...(k("deleteSelected") ? { key: k("deleteSelected") } : {}), strip: ["niulang.picked"], disabled: noFaces, run: () => runDeleteFaces(S()) },
       { id: "view.fillet", title: "Fillet: click edges (or a face: every edge around it), type the radius, Enter", short: "Fillet", where: "3D view", kind: "build", words: ["round", "blend", "radius"], ...(k("fillet") ? { key: k("fillet") } : {}), strip: ["niulang.picked", "niulang.edges"], disabled: noPart, active: () => st.tool?.kind === "edges" && st.tool.feature === "fillet", run: () => startEdges(S(), "fillet") },
       { id: "view.chamfer", title: "Chamfer: click edges (or a face: every edge around it), type the size, Enter", short: "Chamfer", where: "3D view", kind: "build", words: ["bevel"], ...(k("chamfer") ? { key: k("chamfer") } : {}), strip: ["niulang.picked", "niulang.edges"], disabled: noPart, active: () => st.tool?.kind === "edges" && st.tool.feature === "chamfer", run: () => startEdges(S(), "chamfer") },
@@ -424,6 +455,8 @@ export function useViewCommands(): string {
       { id: "view.play", title: "Play / pause the driven joint (the Drive row above; the first joint if none is picked)", short: "Play", where: "3D view", kind: "view", words: ["drive", "animate", "motion", "joint"], ...(k("play") ? { key: k("play") } : {}), strip: ["niulang.assembly"], disabled: () => (S().model?.kind !== "assembly" ? "Assemblies only" : S().drive.choices.length ? false : "Nothing to drive yet: mate the parts first"), active: () => S().drive.playing, run: () => void S().drive.play() },
       // Check clashes (Niulang D0090, key D0118): the answer goes on the card and the 3D view (problems() in cards.tsx) and Details' Clashes.
       { id: "view.clash", title: "Check clashes: where the parts overlap now (touching is not a clash)", short: "Clashes", where: "3D view", kind: "view", words: ["clash", "interference", "overlap", "collision"], ...(k("clash") ? { key: k("clash") } : {}), disabled: () => (S().model?.kind === "assembly" ? false : "Assemblies only"), run: () => { const s = S(), asm = s.model?.id; if (s.model?.kind === "assembly" && asm) void s.run("Checking clashes…", async () => s.setClash(await s.call("clash.check", { assembly: asm }))); } },
+      // Can it be made? (Niulang 0250): the answer is on the part's card (click its name over the features) and lit in 3D.
+      { id: "view.make", title: "Can it be made? Check the part for 3D printing or CNC milling, as its card says", short: "Can it be made", where: "3D view", kind: "view", words: ["printing", "milling", "cnc", "manufacture", "dfm", "overhang", "thin wall"], disabled: () => (S().model?.kind === "item" ? false : "Parts only"), run: () => { const s = S(); if (s.model?.kind === "item") { s.setFeature(undefined); s.setCard({ kind: "item" }); runMakeCheck(s); } } },
       // A mate proposal on an assembly (Niulang D0041; was the assembly's own strip in mates-panel.tsx).
       { id: "view.mateKeep", title: "Keep the proposed mate", short: "Keep", where: "3D view", ...(k("keepProposal") ? { key: k("keepProposal") } : {}), strip: ["niulang.mate"], run: () => void S().mate.keep() },
       { id: "view.mateDrop", title: "Drop the proposed mate", short: "Drop", where: "3D view", ...(k("dropProposal") ? { key: k("dropProposal") } : {}), strip: ["niulang.mate"], run: () => void S().mate.drop() },
@@ -466,10 +499,11 @@ export function startEdges(s: ReturnType<typeof useNiulang>, feature: "fillet" |
   }
 }
 
-function runDeleteFaces(s: ReturnType<typeof useNiulang>) {
+/** Delete and heal the picked faces of this window (its number goes with it: every 3D window of the page hears it). */
+export function runDeleteFaces(s: ReturnType<typeof useNiulang>) {
   const p = s.picked;
   if (!p?.faces.length) return s.setError("Click a face in 3D first (Shift+click for more)");
-  window.dispatchEvent(new CustomEvent("niulang-direct-run", { detail: { op: "delete-faces" } }));
+  window.dispatchEvent(new CustomEvent("niulang-direct-run", { detail: { op: "delete-faces", window: s.slot.index } }));
 }
 
 /** Leave whatever row or tool is open (before another takes its place). */
@@ -480,10 +514,22 @@ export function leaveForms(): void {
 /** The tool's own row (its number), and the strip, under the view. */
 export function ViewTools() {
   const s = useNiulang();
+  // The tool and the forms are one page's, on the part of the window in front: another window neither shows them (its
+  // Apply would act on its own part) nor closes them when its cell changes.
+  const front = s.slot.front;
   const t = useTools();
   const situation = useViewCommands();
   useToolView();
   const go = useFeatureCall();
+  // Opened once, the strength rows stay mounted (they draw nothing while closed): what was typed is still there.
+  const strengthOpened = useRef(false);
+  if (useStrength("strength")) strengthOpened.current = true;
+  const slicerOpened = useRef(false);
+  if (useSlicer()) slicerOpened.current = true;
+  const walk = useWalk();
+  const motionOpened = useRef(false);
+  if (useMotion()) motionOpened.current = true;
+  const vibration = !!useStrength("vibration"), heat = !!useStrength("heat");
   const box = useRef<HTMLInputElement>(null);
   const ffl = useFeatureForms();
   const mfl = useMoreForms();
@@ -536,21 +582,23 @@ export function ViewTools() {
   };
   const runRef = useRef(runDirect);
   runRef.current = runDirect;
+  // Another 3D window's Delete isn't this one's: it has its own part and its own picked faces.
+  const index = s.slot.index;
   useEffect(() => {
-    const on = (e: Event) => runRef.current((e as CustomEvent<{ op: FaceOp }>).detail.op);
+    const on = (e: Event) => { const d = (e as CustomEvent<{ op: FaceOp; window: number }>).detail; if (d.window === index) runRef.current(d.op); };
     window.addEventListener("niulang-direct-run", on);
     return () => window.removeEventListener("niulang-direct-run", on);
-  }, []);
+  }, [index]);
   // Enter with one thing measured: its own number ("Just this").
   const sRef = useRef(s);
   sRef.current = s;
   useEffect(() => {
-    const on = (e: KeyboardEvent) => { if (e.key === "Enter" && !typingIn(e.target) && measureEnter(sRef.current)) e.preventDefault(); };
+    const on = (e: KeyboardEvent) => { if (e.key === "Enter" && !typingIn(e.target) && sRef.current.slot.front && sRef.current.slot.keys !== false && measureEnter(sRef.current)) e.preventDefault(); };
     window.addEventListener("keydown", on);
     return () => window.removeEventListener("keydown", on);
   }, []);
   // Faces unpicked: the direct tool has nothing to work on.
-  useEffect(() => { if (t.tool?.kind === "direct" && !s.picked?.faces.length) set({ tool: undefined }); }, [s.picked, t.tool]);
+  useEffect(() => { if (front && t.tool?.kind === "direct" && !s.picked?.faces.length) set({ tool: undefined }); }, [s.picked, t.tool, front]);
 
   const applyEdges = () => {
     if (t.tool?.kind !== "edges") return;
@@ -578,8 +626,8 @@ export function ViewTools() {
   const tool = t.tool;
   return (
     <>
-      {tool && tool.kind !== "measure" && (
-        <div className="nl-tool-row" data-testid="tool-row" role="group" aria-label="The tool's numbers">
+      {front && tool && tool.kind !== "measure" && (
+        <div className="nl-tool-row" data-testid="tool-row" data-picks role="group" aria-label="The tool's numbers">
           {tool.kind === "edges" && (
             <>
               <span className="nl-small">{t.picks.length ? `${tool.feature === "fillet" ? "Fillet" : "Chamfer"} ${t.picks.length === 1 ? t.picks[0]!.words : `${t.picks.length} picks`}:` : "Click edges, or a face for every edge around it."}</span>
@@ -608,12 +656,13 @@ export function ViewTools() {
           )}
         </div>
       )}
-      <ToleranceForm />
-      <ExactForm />
-      <FeatureForm />
-      <MoreForm />
-      <SurfaceForm />
-      <SheetForm />
+      {s.slot.front && slicerOpened.current && <SlicerForm />}
+      {s.slot.front && strengthOpened.current && <StrengthForm />}
+      {s.slot.front && walk && <WalkthroughForm />}
+      {s.slot.front && motionOpened.current && <MotionForm />}
+      {s.slot.front && vibration && <VibrationForm />}
+      {s.slot.front && heat && <HeatForm />}
+      {front && <><ToleranceForm /><ExactForm /><FeatureForm /><MoreForm /><SurfaceForm /><SheetForm /></>}
       {s.model && <div data-testid="key-strip" className="nl-key-strip"><KeyStrip situation={situation} {...(label ? { label } : {})} /></div>}
     </>
   );

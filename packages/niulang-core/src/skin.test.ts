@@ -84,6 +84,9 @@ describe("outlines as cubic pieces (Niulang 0241)", () => {
   });
 });
 
+/** Fitting a side to its guides is seconds of arithmetic in loftSkin itself (2.2 s of the bend's; the volume check 0.13 s, batch 45 K): a busy laptop took it over 5 s. */
+const GUIDED = 30_000;
+
 describe("loftSkin (Niulang 0241)", () => {
   it("straight ends square: two equal squares make the box, with a side per edge", () => {
     const s = loftSkin([rect(20, 20, 0), rect(20, 20, 20)], { start: 1, end: 1 });
@@ -112,7 +115,7 @@ describe("loftSkin (Niulang 0241)", () => {
     expect(volume(loftSkin([circle(10, 0), circle(10, 30)], { guides: [bulge(1), straight(1), bulge(-1), straight(-1)] }))).toBeCloseTo(Math.PI * 10 * 30 * 12, 1);
     // A middle section on the guides changes nothing.
     expect(volume(loftSkin([circle(10, 0), circle(13, 15), circle(10, 30)], { guides: [bulge(1), bulge(-1)] }))).toBeCloseTo(BULGED, 1);
-  });
+  }, GUIDED);
   it("guides round a bend: a quarter ring, and a ball from arcs to a point", () => {
     const up = sk([{ id: "c", type: "circle", center: [0, 0], radius: 10 }], { origin: [30, 0, 30], normal: [1, 0, 0], xDir: [0, 1, 0] }, "turned");
     const arc = (x: number, z: number) => sk([{ id: "g", type: "arc", from: [x, 0], to: [30, z], center: [30, 0], ccw: false }], XZ, `arc ${x}`);
@@ -121,7 +124,7 @@ describe("loftSkin (Niulang 0241)", () => {
     expect(s.patches).toHaveLength(1);
     const dome = (x: number) => sk([{ id: "g", type: "arc", from: [x, 0], to: [0, 10], center: [0, 0], ccw: x > 0 }], XZ, `dome ${x}`);
     expect(volume(loftSkin([circle(10, 0), tip(10)], { guides: [dome(10), dome(-10)] }))).toBeCloseTo((2 / 3) * Math.PI * 1000, 1);
-  });
+  }, GUIDED);
   it("says in words what's wrong, where and by how much", () => {
     expect(() => loftSkin([circle(10, 0), circle(9, 30)], { guides: [bulge(1)] })).toThrow("guide 1 (right) misses section 2 (circle 30) by 1 mm, at (10, 0, 30)");
     expect(() => loftSkin([circle(10, 0), circle(10, 40)], { guides: [bulge(1)] })).toThrow("guide 1 (right) stops 10 mm before section 2 (circle 40)");

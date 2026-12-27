@@ -10,7 +10,7 @@ import { addonsOn } from "./features.ts";
 test("at 1024 px: the left buttons fit, or the › shows; narrower, the › shows and scrolls the bar", async ({ page }) => {
   await page.setViewportSize({ width: 1024, height: 720 });
   await page.goto("/?design=fixture/rc_filter");
-  await expect(page.locator('.app[data-design="fixture/rc_filter"]')).toBeVisible({ timeout: 15_000 });
+  await expect(page.locator('.app:is([data-design="fixture/rc_filter"], [data-design="rc_filter"])')).toBeVisible({ timeout: 15_000 });
   const bar = page.locator("header.bar");
   const left = bar.locator(".bar-left");
   // The measurement for the report (BAR_SHOTS=dir also saves a picture).
@@ -46,7 +46,7 @@ test("at 1024 px: the left buttons fit, or the › shows; narrower, the › show
 
 test("the Plot button: between Lab and Library, opens an empty Plot window, then brings it forward", async ({ page }) => {
   await page.goto("/?design=fixture/rc_filter");
-  await expect(page.locator('.app[data-design="fixture/rc_filter"]')).toBeVisible({ timeout: 15_000 });
+  await expect(page.locator('.app:is([data-design="fixture/rc_filter"], [data-design="rc_filter"])')).toBeVisible({ timeout: 15_000 });
   const left = page.locator(".bar-left");
   const names = await left.locator(":scope > button").allTextContents();
   const i = names.indexOf("Plot");

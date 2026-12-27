@@ -3,7 +3,7 @@
  * a real design (a KiCad fixture imported into Zhinü's format) inside a
  * knowledge base, its facts and groups mapped onto parts, pins and nets.
  */
-import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { readFileSync } from "node:fs";
@@ -12,7 +12,7 @@ import { newKbFiles } from "@zhinu/kb";
 import { initKb } from "@zhinu/kb-host";
 import { importKicadSchematic } from "@zhinu/kicad-io";
 import { beforeAll, describe, expect, it } from "vitest";
-import { findDesigns, openZhinuKb } from "./index.ts";
+import { createUnit, findDesigns, loadUnits, logUnitEvent, openZhinuKb } from "./index.ts";
 
 const FIXTURE = join(import.meta.dirname, "../../../fixtures/kicad/rc_filter");
 let project: Project;
@@ -114,4 +114,25 @@ it("a design that doesn't load is reported once per open, not once more at every
   expect(first).toBe(1);
   expect(await count()).toBe(first);
   expect(await count()).toBe(first);
+});
+
+describe("a unit's log", () => {
+  it("events written at the same moment each get their own number and all stay (batch 46 item 1)", async () => {
+    const root = join(mkdtempSync(join(tmpdir(), "zhinu-units-")), "kb"), ben = { kind: "human" as const, id: "Ben" };
+    initKb(root, newKbFiles("T"));
+    await createUnit(root, { serial: "B-1", type: "board" }, ben);
+    const rs = await Promise.all(["one", "two", "three"].map((text) => logUnitEvent(root, "B-1", { kind: "note", text }, ben)));
+    expect(new Set(rs.map((r) => r.id)).size).toBe(3);
+    expect(loadUnits(root).logs.get("B-1")!.flatMap((e) => (e.kind === "note" ? [e.text] : []))).toEqual(["one", "two", "three"]);
+  });
+
+  it("also when the folder is spelled in several ways: the number is counted again when it is taken", async () => {
+    const top = mkdtempSync(join(tmpdir(), "zhinu-units-")), root = join(top, "kb"), link = join(top, "link"), ben = { kind: "human" as const, id: "Ben" };
+    initKb(root, newKbFiles("T"));
+    symlinkSync(root, link, "junction");
+    await createUnit(root, { serial: "B-1", type: "board" }, ben);
+    const rs = await Promise.all([root, link, `${root}/`, link, root].map((r, i) => logUnitEvent(r, "B-1", { kind: "note", text: `n${i}` }, ben)));
+    expect(rs.map((r) => r.written)).toEqual([true, true, true, true, true]);
+    expect(loadUnits(root).logs.get("B-1")!.filter((e) => e.kind === "note")).toHaveLength(5);
+  });
 });

@@ -28,6 +28,8 @@ export interface InkSurfaceProps {
   color: string;
   /** Pen width in px on screen (stored in space units). */
   widthPx: number;
+  /** The same three as chosen by now: a key counts from the press, `tool`, `color` and `widthPx` once the page has drawn it. */
+  chosen?(): Pick<InkSurfaceProps, "tool" | "color" | "widthPx">;
   dark: boolean;
   /** Strokes already there, drawn under the one being drawn (and hit by the eraser). */
   strokes: Stroke[];
@@ -65,6 +67,8 @@ export function InkSurface(props: InkSurfaceProps) {
   const canvas = useRef<HTMLCanvasElement>(null);
   const live = useRef(props);
   live.current = props;
+  /** The props, with the tool, colour and width as chosen by now. */
+  const now = (): InkSurfaceProps => ({ ...live.current, ...live.current.chosen?.() });
   const current = useRef<{ id: number; points: InkPoint[]; erasing: boolean; erased: Set<string>; started?: number; shape?: "line" | "arrow" | "rect" | "ellipse"; moving?: { id: string; from: Pt; by: Pt } } | undefined>(undefined);
   const touches = useRef(new Map<number, PointerEvent>());
   /** Pointers handed to the view underneath (pan/zoom), by id. */
@@ -83,7 +87,7 @@ export function InkSurface(props: InkSurfaceProps) {
     const ctx = el.getContext("2d")!;
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.clearRect(0, 0, w, h);
-    const p = live.current, c = current.current;
+    const p = now(), c = current.current;
     const mv = c?.moving;
     for (const s of p.strokes) {
       if (c?.erased.has(s.id)) continue;
@@ -204,7 +208,7 @@ export function InkSurface(props: InkSurfaceProps) {
         }
       } else if (e.pointerType === "mouse" && e.button !== 0) return handOver(e);
       if (e.pointerType === "pen") penSeen.current = true;
-      const p = live.current, tool = p.tool;
+      const p = now(), tool = p.tool;
       // The pen's eraser end (button 5) erases whatever tool is chosen.
       const erasing = tool === "eraser" || (e.pointerType === "pen" && (e.button === 5 || (e.buttons & 32) !== 0));
       if (!erasing && tool === "select") {
@@ -278,7 +282,7 @@ export function InkSurface(props: InkSurfaceProps) {
       const c = current.current;
       if (!c || c.id !== e.pointerId) return;
       current.current = undefined;
-      const p = live.current;
+      const p = now();
       if (c.moving) {
         const { id, by } = c.moving;
         if (e.type !== "pointercancel" && Math.hypot(by.x, by.y) * p.pxPerUnit > 2) p.onMove?.(id, by.x, by.y);
@@ -305,7 +309,7 @@ export function InkSurface(props: InkSurfaceProps) {
     win.addEventListener("pointercancel", ended);
     // Select: a double-click opens Draw text for editing (D0175).
     const dbl = (e: MouseEvent) => {
-      if (live.current.tool !== "select" || !live.current.onDouble) return;
+      if (now().tool !== "select" || !live.current.onDouble) return;
       e.preventDefault();
       e.stopPropagation();
       live.current.onDouble(live.current.toSpace(e.clientX, e.clientY));
@@ -315,8 +319,13 @@ export function InkSurface(props: InkSurfaceProps) {
     el.addEventListener("pointermove", move);
     el.addEventListener("pointerup", up);
     el.addEventListener("pointercancel", up);
-    // The wheel always zooms/pans the view underneath.
-    const wheel = (e: WheelEvent) => forward(e);
+    // The wheel zooms/pans the view underneath, but not in the middle of a stroke: its points are read with the view as it
+    // is at the end, so the first ones would land elsewhere (Qixi Q0088).
+    const wheel = (e: WheelEvent) => {
+      if (!current.current) return forward(e);
+      e.preventDefault();
+      e.stopPropagation();
+    };
     el.addEventListener("wheel", wheel, { passive: false });
     return () => {
       el.removeEventListener("dblclick", dbl);
