@@ -5,7 +5,7 @@
  *
  *  - `NiulangHost` holds what Niulang's page holds in `Connected`: the list of cells and one cell state per window. The
  *    page mounts it once, while one of these windows is open; it draws nothing. Unmounted, all of it goes.
- *  - `NiulangView`, `NiulangSketch`, `NiulangDrawing` and `NiulangLibrary` are the windows. They sit elsewhere in the page (each in its dock panel, or in a
+ *  - `NiulangView` and `NiulangSketch` are the windows. They sit elsewhere in the page (each in its dock panel, or in a
  *    popped-out window), so they read the host through a store, not through React's context.
  *
  * **Which cell an edit goes to.** A window's cell is the page's to say (`HostPage.windows`), never the window's own. When it
@@ -15,10 +15,9 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useSyncExternalStore } from "react";
 import type { SketchSupport } from "@niulang/core";
 import { type Actor, keymapOf, type NiulangAction, type NiulangKeymap, type Prefs } from "@zhinu/core";
-import { drawMode, handleAppKey, type InkStore, lazyPanel, registerCommands, type ShellTheme } from "@qixi/workbench";
+import { drawMode, handleAppKey, type InkStore, lazyPanel, type ShellTheme } from "@qixi/workbench";
 import "./niulang.css";
 import { type CallsWrapper, wrapCalls } from "./calls.ts";
-import { drawingCommands } from "./drawing-open.ts";
 import { EngineNote } from "./engine-note.tsx";
 import { KeymapCtx, NIULANG_APP_ACTIONS } from "./keys.tsx";
 import { ViewWindow } from "./panels.tsx";
@@ -34,8 +33,6 @@ import { unfinished } from "./unfinished.ts";
 import { frontView, VIEW_IDS } from "./windows.ts";
 
 const SketchPanel = lazyPanel(() => import("./sketcher.tsx"), "SketchPanel");
-const DrawingPanel = lazyPanel(() => import("./drawing-panel.tsx"), "DrawingPanel");
-const LibraryPanel = lazyPanel(() => import("./library-panel.tsx"), "LibraryPanel");
 
 /** What a sketch window is on (sketch-open.tsx `openSketch`): the part is named here, whatever cell is open. */
 export interface SketchParams { sketch: string; item: string; support?: SketchSupport; title?: string }
@@ -65,7 +62,7 @@ export interface HostPage {
   features: readonly string[];
   /** The open 3D windows, by panel id (`view`, `view:1`…). */
   windows: Readonly<Record<string, HostWindow>>;
-  /** The window of Niulang's last in front: a 3D window, or a sketch or drawing and its part. */
+  /** The window of Niulang's last in front: a 3D window, or a sketch (`sketch:<id>`) and its part. */
   front: { view?: string | undefined; sketch?: { id: string; item: string } | undefined };
   /** Whether that window has the page's keys now (else a schematic or another window has). */
   keys: boolean;
@@ -74,8 +71,6 @@ export interface HostPage {
   help(): void;
   /** A window asked for by name (Niulang's names: `view`, `chat`, `sketch:<id>`, `knowledge`, …). */
   panel(id: string, params?: Record<string, unknown>): void;
-  /** A cell to show in a 3D window, asked for where none is open (a part placed from the library into a new assembly). */
-  openCell(id: string, view?: "breadboard"): void;
   /** Put this window beside the 3D window, so both show. */
   beside(id: string): void;
   sessionMap(): void;
@@ -104,6 +99,7 @@ export interface HostKeys {
   busy(panelId: string): boolean;
 }
 
+const NONE: HostWindow = { cell: "", open: () => undefined };
 
 /** `onKeys`, `onInk`: what the page needs of the host while it is there; undefined when it goes. */
 export function NiulangHost({ page, onKeys, onInk }: { page: HostPage; onKeys(k: HostKeys | undefined): void; onInk(ink: InkStore | undefined): void }) {
@@ -112,9 +108,8 @@ export function NiulangHost({ page, onKeys, onInk }: { page: HostPage; onKeys(k:
   const asked = Math.max(0, (VIEW_IDS as readonly string[]).indexOf(page.front.view ?? ""));
   // The window in front, or any that is there: the one in front may have just closed.
   const front = page.windows[VIEW_IDS[asked]!] ? asked : Math.max(0, VIEW_IDS.findIndex((v) => !!page.windows[v]));
-  const none: HostWindow = { cell: "", open: page.openCell };
   const slot = (i: number): CellSlot => {
-    const w = page.windows[VIEW_IDS[i]!] ?? none;
+    const w = page.windows[VIEW_IDS[i]!] ?? NONE;
     return { index: i, front: front === i, url: false, keys: page.keys && !page.front.sketch, given: { cell: w.cell || undefined, open: w.open, view: w.view, at: w.asked, follow: w.follow } };
   };
   const s0 = useCellState(app, slot(0));
@@ -154,17 +149,13 @@ export function NiulangHost({ page, onKeys, onInk }: { page: HostPage; onKeys(k:
   const keymap = useMemo(() => keymapOf(page.prefs, "niulang") as NiulangKeymap, [page.prefs.keymaps?.niulang]);
   const settings = useMemo<NiulangSettingsValue>(() => ({ prefs: page.prefs, setPrefs: page.setPrefs, keymap, theme: page.theme }), [page.prefs, keymap, page.theme.choice]);
 
-  // On the 3D window's strip and in the hotkey index, as in Niulang's page (App.tsx).
-  useEffect(() => registerCommands(drawingCommands(() => now.current.state, keymap.drawing?.[0])), [keymap.drawing?.[0]]);
-  useEffect(() => registerCommands([{ id: "view.library", title: "Mechanical library: screws, nuts, washers, standoffs…, placed into the open assembly", short: "Library", where: "3D view", kind: "view", words: ["library", "hardware", "screw", "nut", "washer", "standoff"], strip: ["niulang.assembly"], run: () => now.current.page.panel("library") }]), []);
-
   const keysNow = useRef(keymap);
   keysNow.current = keymap;
   useEffect(() => {
     /** The cells the window in front shows: a sketch's part, a part, an assembly with its parts. Undo stays in them. */
     const cells = (): string[] => {
       const { page: p, state: s } = now.current;
-      if (p.front.sketch) return p.front.sketch.item ? [p.front.sketch.item] : [];
+      if (p.front.sketch) return [p.front.sketch.item];
       return [...new Set([...(s.selected ? [s.selected] : []), ...(s.model && s.model.id === s.selected ? s.model.instances.map((i) => i.view.item.id) : [])])];
     };
     const undo = (kind: "undo" | "redo") => {
@@ -269,30 +260,6 @@ export function NiulangSketch({ onTitle, onClose, ...p }: SketchParams & { onTit
       {/* With no 3D window on a cell, what went wrong is said here. */}
       {!l.slots.some((x) => x.selected) && <Said s={l.state} />}
       <OnItsPart item={p.item}><SketchPanel {...p} onTitle={onTitle} onClose={onClose} /></OnItsPart>
-    </Around>
-  );
-}
-
-/** A drawing's window (Qixi Q0100): a part's or a cable's, named by its id, whatever the 3D windows show. */
-export function NiulangDrawing({ drawing, onTitle, onItem }: { drawing: string; onTitle(t: string): void; /** The part it draws, once read. */ onItem(item: string): void }) {
-  const l = useLive();
-  if (!l) return <Waiting />;
-  return (
-    <Around l={l} state={l.state}>
-      {!l.slots.some((x) => x.selected) && <Said s={l.state} />}
-      <DrawingPanel drawing={drawing} onTitle={onTitle} onItem={onItem} />
-    </Around>
-  );
-}
-
-/** The mechanical library (Niulang D0130): standard hardware, placed into the assembly of the 3D window in front. */
-export function NiulangLibrary() {
-  const l = useLive();
-  if (!l) return <Waiting />;
-  return (
-    <Around l={l} state={l.state}>
-      {!l.slots.some((x) => x.selected) && <Said s={l.state} />}
-      <LibraryPanel />
     </Around>
   );
 }

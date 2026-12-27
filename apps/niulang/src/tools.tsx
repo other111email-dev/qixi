@@ -26,6 +26,7 @@ import { focusFirst } from "./focus-first.ts";
 import { cancelFeatureForm, FeatureForm, featureFormCommands, featureFormState, FORM_WORDS, meshPicked, pickWanted, startFeatureForm, takePick, useFeatureForms } from "./feature-tools.tsx";
 import { cancelMoreForm, explodeLabel, MORE_WORDS, moreCommands, MoreForm, useMoreForms, cancelSurfaceForm, pickedSurface, SURFACE_WORDS, surfaceCommands, SurfaceForm, useSurfaceForms, cancelSheetForm, SHEET_WORDS, sheetCommands, SheetForm, useSheetForms } from "./forms.tsx";
 import { useNiulang } from "./state.tsx";
+import { slicerCommand } from "./slicer-open.ts";
 import { heatCommand, strengthCommand, useStrength, vibrationCommand } from "./strength-open.tsx";
 import { useWalk, walkClick, walkCommand } from "./walkthrough-open.tsx";
 import { motionCommand, useMotion } from "./motion-open.tsx";
@@ -441,6 +442,7 @@ export function useViewCommands(): string {
       toleranceCommand(S, k("tolerance"), leaveForms),
       exactCommand(S, leaveForms),
       strengthCommand(S),
+      slicerCommand(S),
       walkCommand(S),
       motionCommand(S),
       vibrationCommand(S),

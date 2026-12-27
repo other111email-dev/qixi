@@ -37,7 +37,7 @@ type P2 = [number, number];
 
 type Pick = { line: number; view: string; circle: boolean };
 
-export function DrawingPanel({ drawing: id, onTitle, onItem }: { drawing: string; onTitle(t: string): void; onItem?(item: string): void }) {
+export function DrawingPanel({ drawing: id, onTitle }: { drawing: string; onTitle(t: string): void }) {
   const s = useNiulang();
   const [a, setA] = useState<DrawingAnswer>();
   const [err, setErr] = useState<string>();
@@ -61,7 +61,6 @@ export function DrawingPanel({ drawing: id, onTitle, onItem }: { drawing: string
 
   const load = () => call("niulang.drawing.get", { drawing: id }).then((r) => { setA(r); setErr(undefined); onTitle(`Drawing · ${r.drawing.title}`); }, (e: Error) => setErr(e.message));
   useEffect(() => { void load(); }, [id]);
-  useEffect(() => { if (a) onItem?.(a.drawing.item); }, [a?.drawing.item]);
   // The part or the drawing changed (the agent, another window, a feature edit): read it again.
   useEffect(() => s.client.on("kbChanged", (c) => { if (c.paths.some((p) => ["3d", "drawing", "assembly", "schematic"].some((v) => inCellView(p, v)) || p.endsWith("drawings.json") || p.includes("/mechanical/") || p.endsWith(".step"))) void load(); }), [id]);
 

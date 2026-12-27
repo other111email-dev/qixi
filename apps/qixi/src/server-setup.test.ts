@@ -102,6 +102,16 @@ describe.skipIf(process.platform !== "linux")("the server's setup script, rehear
     expect(st.code).toBe(0);
   });
 
+  it("status says whether simulations run in their sandbox, as Qixi found it when it started (Q0095)", () => {
+    const f = at("var/cache/qixi/simulations/sandbox.txt");
+    file(f, "SIMULATIONS ARE OFF, their sandbox doesn't work: no \x1b[31muser namespaces (tried 2026-12-26T20:00:00Z)\nmore\n");
+    const out = run("status").out;
+    expect(out).toContain("qixi-server: SIMULATIONS ARE OFF, their sandbox doesn't work: no [31muser namespaces");
+    expect(out).not.toMatch(/\x1b|^more$/m);
+    file(f, "simulations run in a sandbox (bubblewrap) (tried 2026-12-26T20:00:00Z)\n");
+    expect(run("status").out).toContain("simulations run in a sandbox (bubblewrap)");
+  });
+
   it("status says whether KiCad's libraries and the Arduino tools are there, as Qixi itself finds them", () => {
     expect(run("status").out).not.toMatch(/KiCad|Arduino/); // a version without that code
     // Qixi's own two files; what they import from a package comes from this checkout.

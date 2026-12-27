@@ -10,7 +10,7 @@ import { meansOf } from "./code/live-run.ts";
 import { runDetail } from "./code/detail.ts";
 import { DetailChip, type LiveWay } from "./code/detail-chip.ts";
 import { findXspice, runDeckIn } from "./sim/ngspice.ts";
-import { finishFirmware, firmwareDeckOptions, startFirmware } from "./sim/firmware.ts";
+import { finishFirmware, firmwareDeckOptions, firmwareReads, startFirmware } from "./sim/firmware.ts";
 import { STRETCH, stretchCircuit } from "./sim/stretch.ts";
 
 process.env.ZHINU_KB = mkdtempSync(join(tmpdir(), "zhinu-ws-"));
@@ -42,7 +42,7 @@ describe.skipIf(!xspice.available)("a stretch in mid-program", () => {
       const dir = mkdtempSync(join(tmpdir(), "zhinu-stretch-"));
       const rd = buildRunDeck(`t\n.include ../circuit.cir\n${text}`, n.circuit, { firmware: firmwareDeckOptions(n), program: true });
       const fw = startFirmware(n, rd, dir, () => hex, starts);
-      const out = await runDeckIn(fw.deck, dir, { env: fw.env });
+      const out = await runDeckIn(fw.deck, dir, { env: fw.env, own: firmwareReads(), helpers: true });
       const f = await finishFirmware(n, dir, out.plots, 1);
       expect(f.error, out.log).toBeUndefined();
       const vec = (name: string) => out.plots[0]!.vectors.find((v) => v.name === name)!.real;
@@ -74,7 +74,7 @@ describe.skipIf(!xspice.available)("a stretch of the knob dimmer", () => {
     const dir = mkdtempSync(join(tmpdir(), "zhinu-stretch-"));
     const rd = buildRunDeck(["t", ".include ../circuit.cir", ".tran 10u 8.16m", ...put.lines].join("\n"), n.circuit, { firmware: firmwareDeckOptions(n), program: true, point: { params: [], alters: put.alters } });
     const fw = startFirmware(n, rd, dir, () => knob, { A1: way });
-    const out = await runDeckIn(fw.deck, dir, { env: fw.env });
+    const out = await runDeckIn(fw.deck, dir, { env: fw.env, own: firmwareReads(), helpers: true });
     expect((await finishFirmware(n, dir, out.plots, 1)).error, out.log).toBeUndefined();
     const vec = (name: string) => out.plots[0]!.vectors.find((v) => v.name === name)!.real;
     const t = vec("time");

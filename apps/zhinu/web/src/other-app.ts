@@ -1,12 +1,14 @@
 /**
  * Opening a cell's mechanical views (batch 34 w1, Qixi Q0029). Its 3D and Assembly open in the 3D window of this page
- * (batch 50, Q0090; three-d-open.ts), a drawing and a sketch in windows of their own beside it (Q0100). Nothing here leads
- * to Niulang's own page (/niulang/, ?item=<its cell id>), which stays for old links. The cell has one id in both apps (Qixi Q0084); whether Niulang has it is read from its
+ * (batch 50, Q0090; three-d-open.ts); what only Niulang's page has, a drawing, opens there, on the same Qixi server
+ * (/niulang/, ?item=<its cell id>). The cell has one id in both apps (Qixi Q0084); whether Niulang has it is read from its
  * folder: Zhinü's cells.list and Niulang's items.list both say where each cell lives (`folders`, absolute).
  * Reads only; nothing is written.
  */
 import type { SessionClient } from "@zhinu/core";
-import { openNiulangWindow, openThreeD } from "./three-d-open.ts";
+import { openThreeD } from "./three-d-open.ts";
+
+export const niulangUrl = (id: string) => `${location.origin}/niulang/?item=${encodeURIComponent(id)}`;
 
 type NlItem = { id: string; folders?: string[]; dir?: string; views?: string[] };
 
@@ -82,21 +84,8 @@ export async function openAssembly(client: SessionClient | undefined, where: Whe
   openThreeD({ cell: it.id, view: assemblyView(it.views) });
 }
 
-/** A cell's drawing, its first, in its window here. Opening never makes one: Shift+O in the 3D window does. */
-export async function openDrawing(client: SessionClient | undefined, where: Where, label: string, say: (msg: string) => void): Promise<void> {
+/** Open a cell in Niulang's own page (a named window, so a second click reuses it): what has no window here, a drawing or a sketch. */
+export async function openInNiulang(client: SessionClient | undefined, where: Where, label: string, say: (msg: string) => void): Promise<void> {
   const item = await mechanical(client, where, label, say);
-  if (!item) return;
-  try {
-    const [first] = (await client!.call("niulang.drawing.list" as never, { item } as never)) as unknown as { id: string }[];
-    if (!first) return say(`${label} has no drawing yet: open it in 3D, then Shift+O makes one.`);
-    openNiulangWindow({ drawing: first.id });
-  } catch (e) {
-    say(`The drawing couldn't be opened: ${(e as Error).message}`);
-  }
-}
-
-/** A sketch of a cell, in its window here. */
-export async function openSketchOf(client: SessionClient | undefined, where: Where, sketch: string, label: string, say: (msg: string) => void): Promise<void> {
-  const item = await mechanical(client, where, label, say);
-  if (item) openNiulangWindow({ sketch, item });
+  if (item) window.open(niulangUrl(item), "qixi-niulang");
 }

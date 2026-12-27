@@ -38,6 +38,6 @@ describe("which 3D window answers", () => {
     expect(planThreeD(dock({}), { cell: "a", view: "breadboard" }, "a", 5)).toEqual({ add: "view", params: { view: "breadboard", viewOf: "a", asked: 5 } });
   });
   it("which windows go with the add-on", () => {
-    expect(["view", "view:2", "sketch:x", "drawing:x", "nl-library", "schematic-1", "board", "library"].map((x) => isNiulangWindow(x))).toEqual([true, true, true, true, true, false, false, false]);
+    expect(["view", "view:2", "sketch:x", "schematic-1", "board"].map((x) => isNiulangWindow(x))).toEqual([true, true, true, false, false]);
   });
 });

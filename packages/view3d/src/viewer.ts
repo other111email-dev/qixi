@@ -13,13 +13,14 @@ import { freeOrbit, levelUp } from "@qixi/workbench/orbit";
 import { LineMaterial } from "three/examples/jsm/lines/LineMaterial.js";
 import { LineSegments2 } from "three/examples/jsm/lines/LineSegments2.js";
 import { LineSegmentsGeometry } from "three/examples/jsm/lines/LineSegmentsGeometry.js";
-import { type BodyColours, type BodyView, type Box3, boxInView, fitDistance, unionBox, colourOfFace, type Corner, type InkBody, cornersOf, isCornerRef, type FaceFit, fitFace, type MeasureTarget, type MeshEdge, meshEdges, type NamedRef, nearestSnap, placeTarget, type RouteSegment, type SnapPoint, snapPoints, type StrengthField, type Transform, type Vec3 } from "@niulang/core";
+import { type BodyColours, type BodyView, type Box3, boxInView, fitDistance, unionBox, colourOfFace, type Corner, type InkBody, cornersOf, isCornerRef, type FaceFit, fitFace, type MeasureTarget, type MeshEdge, meshEdges, type NamedRef, nearestSnap, placeTarget, type RouteSegment, type SliceLayers, type SnapPoint, snapPoints, type StrengthField, type Transform, type Vec3 } from "@niulang/core";
 import { colourVertices } from "./colour-vertices.ts";
 import { scaleColour } from "./strength-colours.ts";
 import { colourRuns, decodeStepMesh, faceOfTriangle, materialOf, readStep, STEP_MESH_SUFFIX, stepFaces, type OcctMesh, type OcctResult, type StepFace } from "@qixi/step";
 import { designedRange } from "./designed.ts";
 import { facesInfo, refFaces, type FaceInfo } from "./faces.ts";
 import { fetchKbFile } from "./kb-file.ts";
+import { SliceScene } from "./slice-scene.ts";
 import { knownMeshes } from "./meshes-known.ts";
 import { type CubeTarget, ViewCube, viewDir } from "./view-cube.ts";
 
@@ -362,7 +363,7 @@ export class Viewer {
       }
       this.dragging = false;
       this.resting = e;
-      const hit = this.covered ? undefined : this.pick(e);
+      const hit = this.covered || this.sliced ? undefined : this.pick(e);
       this.setSnapDot("hover", hit?.kind === "vertex" ? hit.at : undefined);
       this.onHover?.(hit, { x: e.clientX - r.left, y: e.clientY - r.top });
     });
@@ -382,7 +383,7 @@ export class Viewer {
         // a right-click on ink opens the ink's menu (contextmenu), not a face's card
       } else if (click && e.button === 2 && this.onFaceMenu && this.pick(e)?.kind === "face") {
         // a right-click on a face opens its menu (Colour…, Niulang D0227) at contextmenu, not its card
-      } else if (click && !this.covered) this.onClick?.(this.pick(e), e.shiftKey, px);
+      } else if (click && !this.covered && !this.sliced) this.onClick?.(this.pick(e), e.shiftKey, px);
       down = undefined;
     });
     canvas.addEventListener("contextmenu", (e) => {
@@ -423,10 +424,12 @@ export class Viewer {
     this.paint(this.lastHighlights, this.lastHoleTones);
     this.paintEdges(this.lastEdgeMarks);
     this.setDimensions(this.lastDims);
+    if (this.sliceOf) { const { s, colours, at } = this.sliceOf; this.setSlice(s, colours); this.setSliceAt(...at); }
   }
 
   private fitSize() {
     const w = this.el.clientWidth || 1, h = this.el.clientHeight || 1;
+    this.el.dataset["cube"] = ViewCube.side(h) === ViewCube.SIZE ? "" : "small"; // its arrows stand round it (niulang.css)
     this.renderer.setSize(w, h, false);
     for (const g of [this.edgeLines, this.dims, this.ink3d]) g.traverse((o) => { const m = (o as THREE.Mesh).material as LineMaterial | undefined; if (m && "resolution" in m) m.resolution.set(w, h); });
     const held = this.holdsAll();
@@ -645,7 +648,7 @@ export class Viewer {
 
   private applyLook() {
     for (const b of this.bodies.values()) {
-      b.group.visible = (!!this.roles || !this.hidden.has(b.spec.key)) && !this.beforeHidden.has(b.spec.key) && !this.elsewhere.has(b.spec.key) && this.strengthOf !== b.spec.key;
+      b.group.visible = (!!this.roles || !this.hidden.has(b.spec.key)) && !this.beforeHidden.has(b.spec.key) && !this.elsewhere.has(b.spec.key) && this.strengthOf !== b.spec.key && !this.sliced;
       for (const m of b.meshes) {
         const role = this.roles?.(b.spec.instance); // a walkthrough's step (Niulang 0260), instead of See through
         const clear = role ? role === "faint" : this.seeThrough && b.spec.kind === "mechanical";
@@ -785,16 +788,33 @@ export class Viewer {
 
   /** What's shown: its box's centre and diagonal (visible bodies only, so hiding the base and fitting shows the lid). */
   private shownBox(): THREE.Box3 {
+    if (this.sliced) return new THREE.Box3(new THREE.Vector3(...this.sliced.box.min), new THREE.Vector3(...this.sliced.box.max));
     const box = new THREE.Box3();
     for (const b of this.bodies.values()) if (b.group.visible) box.expandByObject(b.group);
     for (const p of this.plates.values()) box.expandByObject(p.mesh);
     if (this.extra.children.length) box.expandByObject(this.extra);
     return box;
   }
-  private shown(): { c: THREE.Vector3; size: number } | undefined {
+  private shown(): { c: THREE.Vector3; size: number; box: THREE.Box3 } | undefined {
     const box = this.shownBox();
     if (box.isEmpty()) return undefined;
-    return { c: box.getCenter(new THREE.Vector3()), size: box.getSize(new THREE.Vector3()).length() };
+    return { c: box.getCenter(new THREE.Vector3()), size: box.getSize(new THREE.Vector3()).length(), box };
+  }
+  /**
+   * How far away Fit looks from. In a low view (ViewCube.LOW) no further than it takes to have the box's corners in
+   * sight with a little room round them: the usual distance leaves the parts a third of the height, too small to aim at.
+   */
+  private fitDist(s: { c: THREE.Vector3; size: number; box: THREE.Box3 }, dir: THREE.Vector3): number {
+    const usual = s.size * 1.25 * new THREE.Vector3(...Viewer.HOME).length();
+    if (this.el.clientHeight >= ViewCube.LOW) return usual;
+    const away = dir.clone().normalize(), right = new THREE.Vector3(0, 0, 1).cross(away).normalize(), up = away.clone().cross(right);
+    const v = 0.85 * Math.tan((this.camera.fov * Math.PI) / 360), h = v * this.camera.aspect, at = new THREE.Vector3();
+    let need = 0;
+    for (const x of [s.box.min.x, s.box.max.x]) for (const y of [s.box.min.y, s.box.max.y]) for (const z of [s.box.min.z, s.box.max.z]) {
+      at.set(x, y, z).sub(s.c);
+      need = Math.max(need, at.dot(away) + Math.max(Math.abs(at.dot(up)) / v, Math.abs(at.dot(right)) / h));
+    }
+    return Math.min(usual, need);
   }
 
   /** Fit's direction (front-right-top, a little from the front): the home view. */
@@ -809,7 +829,7 @@ export class Viewer {
     if (!fit) this.aimTo = undefined; // the person turned it: a walkthrough's angle is over
     const to = new THREE.Vector3(...viewDir(dir));
     const target = s?.c ?? this.controls.target.clone();
-    const dist = fit ? fit.dist : s ? s.size * 1.25 * new THREE.Vector3(...Viewer.HOME).length() : this.camera.position.distanceTo(this.controls.target);
+    const dist = fit ? fit.dist : s ? this.fitDist(s as Parameters<Viewer["fitDist"]>[0], to) : this.camera.position.distanceTo(this.controls.target);
     const from = this.camera.position.clone().sub(this.controls.target);
     const d0 = from.length(), f0 = from.normalize(), t0 = this.controls.target.clone();
     // After a free orbit the camera may be upside down (Q0002): it stands up again on the way, as the cube's views are.
@@ -946,7 +966,8 @@ export class Viewer {
     this.framed = true;
     const { c, size } = s;
     this.controls.target.copy(c);
-    this.camera.position.copy(c.clone().add(new THREE.Vector3(...Viewer.HOME).multiplyScalar(size * 1.25)));
+    const dir = new THREE.Vector3(...Viewer.HOME);
+    this.camera.position.copy(c).addScaledVector(dir.clone().normalize(), this.fitDist(s, dir));
     levelUp(this.camera);
     this.camera.near = size / 200;
     this.camera.far = size * 20;
@@ -1555,6 +1576,47 @@ export class Viewer {
     };
     this.swinging = this.win.requestAnimationFrame(tick);
   }
+
+  /**
+   * A slice on the printer (Qixi Q0094, Q0103; slice-scene.ts) instead of the part: `colours` are its kinds' theme
+   * variables, in `SLICE_KINDS`' order. The camera takes in the whole printer the first time, and goes back to where it
+   * was with none.
+   */
+  setSlice(s: SliceLayers | undefined, colours: readonly string[] = []) {
+    if (!s && !this.sliced) return;
+    if (this.sliced) { this.scene.remove(this.sliced.group); this.sliced.dispose(); }
+    const first = !this.sliced;
+    this.sliceOf = s && { s, colours, at: this.sliceOf?.at ?? [Infinity, 1] };
+    this.sliced = undefined;
+    if (s) {
+      const c = (v: string) => new THREE.Color(css(this.el, v));
+      this.sliced = new SliceScene(s, { kinds: colours.map(c), plate: c("--bg").lerp(c("--border"), 0.45), grid: c("--border").lerp(c("--muted"), 0.5), space: c("--accent"), nozzle: c("--muted") });
+      this.scene.add(this.sliced.group);
+      if (first) { this.beforeSlice = { at: this.getCamera(), planes: [this.camera.near, this.camera.far] }; this.inSight = this.sliced.box; this.aim(Viewer.HOME, 0); }
+    } else {
+      this.inSight = undefined; this.aimTo = undefined;
+      if (this.easing) { this.win.cancelAnimationFrame(this.easing); this.easing = 0; }
+      const was = this.beforeSlice;
+      this.beforeSlice = undefined;
+      if (was) { [this.camera.near, this.camera.far] = was.planes; this.camera.updateProjectionMatrix(); this.setCamera(was.at); }
+    }
+    this.el.dataset["slice"] = this.sliced ? String(this.sliced.layers) : "";
+    this.dims.visible = this.edgeLines.visible = this.overlay.visible = this.ink3d.visible = !this.sliced;
+    this.applyLook();
+    this.render();
+  }
+  /** Shows the slice up to a point (0 to 1) of its `layer`'s time, a raft's layers counted, with the nozzle there. */
+  setSliceAt(layer: number, f = 1) {
+    if (!this.sliced || !this.sliceOf) return;
+    this.sliceOf.at = [layer, f];
+    this.sliced.show(layer, f);
+    this.el.dataset["sliceTop"] = String(layer);
+    this.render();
+  }
+  private sliced: SliceScene | undefined;
+  /** What `sliced` was made of, for another theme's colours. */
+  private sliceOf: { s: SliceLayers; colours: readonly string[]; at: [layer: number, f: number] } | undefined;
+  private beforeSlice: { at: ViewerCamera; planes: [number, number] } | undefined;
 
   /** Arrows ending at loaded faces, the way each load pushes (Niulang 0251), in the accent colour. */
   setLoadArrows(arrows: { at: Vec3; dir: Vec3 }[]) {

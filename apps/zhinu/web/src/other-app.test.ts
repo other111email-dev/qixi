@@ -1,6 +1,6 @@
 /** Every way to a cell's assembly opens the 3D window (Qixi Q0099). */
 import { beforeEach, expect, test, vi } from "vitest";
-import { openAssembly, openDrawing, openSketchOf } from "./other-app.ts";
+import { openAssembly } from "./other-app.ts";
 
 const sent: { type: string; detail: unknown }[] = [], said: string[] = [];
 beforeEach(() => {
@@ -44,22 +44,4 @@ test("another failure is said as it is, and a cell that isn't there too", async 
   await open("/kb/p/other");
   expect(said).toEqual(["The assembly couldn't be opened: no answer", "Knob arm has nothing in 3D yet."]);
   expect(sent).toEqual([]);
-});
-
-test("a drawing and a sketch open in this page, and opening makes no drawing (Q0100)", async () => {
-  let list: unknown = [{ id: "d1" }, { id: "d2" }];
-  const calls: string[] = [];
-  const client = { call: async (m: string) => (calls.push(m), m === "niulang.drawing.list" ? list : items) } as never;
-  const where = { folders: ["/kb/p/knob-arm"] }, say = (m: string) => said.push(m);
-  await openDrawing(client, where, "Knob arm", say);
-  await openSketchOf(client, where, "s1", "Knob arm", say);
-  expect(sent).toEqual([
-    { type: "zhinu-niulang-window", detail: { drawing: "d1" } },
-    { type: "zhinu-niulang-window", detail: { sketch: "s1", item: "knob-arm" } },
-  ]);
-  list = [];
-  await openDrawing(client, where, "Knob arm", say);
-  expect(sent).toHaveLength(2);
-  expect(said).toEqual(["Knob arm has no drawing yet: open it in 3D, then Shift+O makes one."]);
-  expect(calls).not.toContain("niulang.drawing.create");
 });

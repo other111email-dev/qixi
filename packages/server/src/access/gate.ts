@@ -9,6 +9,7 @@
  *  - a program of a person's own shows a key they made for it, and gets /mcp and /rpc with it, never more than an editor;
  *  - a request a reverse proxy passed on is never "this computer" (local.ts);
  *  - someone who isn't signed in gets the sign-in page and nothing else: no page bundle, no dev source, no API;
+ *  - what someone not signed in asks for is counted for each address (Q0104, before-sign-in.ts);
  *  - in server mode (Q0059) only under the public name in the server's settings, over https; any other Host gets 421.
  *
  * It wraps the server's `emit`, so it runs before every listener, also ones added before or after it (Vite's).
@@ -19,6 +20,7 @@ import type { IncomingMessage, Server, ServerResponse } from "node:http";
 import { join, relative, sep } from "node:path";
 import type { Duplex } from "node:stream";
 import type { AccessLevel } from "@zhinu/core";
+import { BeforeSignIn } from "./before-sign-in.ts";
 import { fromLoopback, isLocal, localHost, localOrigin, proxied, sameOrigin } from "./local.ts";
 import { pagePolicy, signInPage } from "./page.ts";
 import { sharedKbPath } from "./methods.ts";
@@ -52,6 +54,8 @@ export function requestAccess(req: IncomingMessage): { access: Access; standing:
 }
 
 const BODY_MAX = 4096;
+/** The sign-in page's few bytes are there at once; a caller that holds them back holds a connection. */
+const BODY_MS = 10_000;
 /** Connections of devices that ended by time (not by a click) are closed within this. */
 const SWEEP_MS = 30_000;
 
@@ -71,6 +75,7 @@ export class Gate {
   /** Answers `/mcp` for a program with a key (`@zhinu/mcp/http`, handed in through HostOptions.mcp). */
   programs: ((req: IncomingMessage, res: ServerResponse, access: Access) => void) | undefined;
   private readonly sweep: NodeJS.Timeout;
+  private readonly before = new BeforeSignIn();
 
   constructor(o: { signIn?: boolean; store?: AccessStore; server?: ServerMode | undefined } = {}) {
     if (o.server && o.signIn === false) throw new Error("A Qixi server never runs without sign-in (QIXI_SERVER=1, Q0059)");
@@ -108,7 +113,7 @@ export class Gate {
     http.emit = ((event: string, ...args: unknown[]) => {
       if (event === "request" && this.answers(args[0] as IncomingMessage, args[1] as ServerResponse)) return true;
       if (event === "upgrade" && !this.lets(args[0] as IncomingMessage)) {
-        (args[1] as Duplex).destroy();
+        this.noUpgrade(args[0] as IncomingMessage, args[1] as Duplex);
         return true;
       }
       // Files of the knowledge base are other people's: a browser takes them as the type said, never as a page it guessed.
@@ -210,6 +215,14 @@ export class Gate {
     return a.via === "program" || this.ownPage(req);
   }
 
+  /** A connection that may not be opened: counted like any other request before signing in, and told why. */
+  private noUpgrade(req: IncomingMessage, socket: Duplex): void {
+    const stranger = !this.accessOf(req), wait = stranger ? this.before.ask(req, "other") : 0;
+    const status = wait ? "429 Too Many Requests" : stranger ? "401 Unauthorized" : "403 Forbidden";
+    socket.on("error", () => undefined); // the caller may be gone already
+    socket.end(`HTTP/1.1 ${status}\r\nConnection: close\r\nContent-Length: 0\r\n${wait ? `Retry-After: ${wait}\r\n` : ""}\r\n`, () => socket.destroy());
+  }
+
   /** True when the gate answered the request itself: the sign-in page, or a refusal. */
   answers(req: IncomingMessage, res: ServerResponse): boolean {
     const path = pathOf(req);
@@ -219,6 +232,8 @@ export class Gate {
     }
     if (this.server && !this.named(req)) {
       if (this.accessOf(req)) return false; // a program of this account, at this computer's own address
+      const wait = this.before.ask(req, "other");
+      if (wait) return this.tooMany(res, wait, false);
       this.text(res, 421, "Refused: this Qixi answers only under its own address\n");
       return true;
     }
@@ -228,6 +243,12 @@ export class Gate {
       return true;
     }
     const rebound = !this.signIn && isLocal(req) && !localHost(req.headers.host);
+    const call = path === "/sign-in" && req.method === "POST";
+    // The sign-in's calls count for themselves, in signInCall: a link that works is never refused.
+    if (!this.accessOf(req) && (!call || rebound)) {
+      const wait = this.before.ask(req, "other");
+      if (wait) return this.tooMany(res, wait, false);
+    }
     if (path === "/sign-in" && !rebound) {
       if (req.method === "POST") void this.signInCall(req, res);
       else this.page(res, 200, this.signIn || encrypted(req) || isLocal(req));
@@ -254,7 +275,21 @@ export class Gate {
     return true;
   }
 
+  private tooMany(res: ServerResponse, wait: number, call: boolean): true {
+    const more = { "retry-after": String(wait), connection: "close" };
+    const why = "Too many requests came from your network just now. Wait a minute, then try again.";
+    if (call) this.json(res, 429, { ok: false, again: true, error: why }, more);
+    else {
+      this.head(res, 429, "text/plain; charset=utf-8", more);
+      res.end(`${why}\n`);
+    }
+    return true;
+  }
+
   private head(res: ServerResponse, status: number, type: string, more: Record<string, string> = {}) {
+    // A refusal of a request with a body ends the connection: what the caller still sends isn't read.
+    const h = res.req.headers, body = h["transfer-encoding"] !== undefined || Number(h["content-length"] ?? 0) > 0;
+    if (status >= 400 && body) more = { connection: "close", ...more };
     res.writeHead(status, { "content-type": type, "cache-control": "no-store", "x-content-type-options": "nosniff", ...this.headers, ...more });
   }
   private text(res: ServerResponse, status: number, body: string) {
@@ -271,30 +306,46 @@ export class Gate {
     res.end(signInPage({ nonce, form }));
   }
 
-  /** The sign-in page's calls: `{code, look: true}` says who a link is for; `{code}` uses it and sets the cookie. */
+  /**
+   * The sign-in page's calls: `{code, look: true}` says who a link is for; `{code}` uses it and sets the cookie. All but a
+   * link that works count for the address (Q0104), so a neighbour's flood never keeps somebody with a link out.
+   */
   private async signInCall(req: IncomingMessage, res: ServerResponse): Promise<void> {
+    const no = (status: number, body: { error?: string } = {}) => {
+      const wait = this.accessOf(req) ? 0 : this.before.ask(req, "signIn");
+      if (wait) this.tooMany(res, wait, true);
+      else this.json(res, status, { ok: false, ...body });
+    };
     try {
       // Only from the page itself: another site can't sign a browser in as someone.
-      if (!this.ownPage(req) || !/^application\/json\b/.test(req.headers["content-type"] ?? "")) return this.json(res, 403, { ok: false, error: "Open the link in the browser you want to sign in." });
-      if (!this.reachable(req) && !isLocal(req)) return this.json(res, 403, { ok: false, error: "This Qixi answers only its own computer." });
+      if (!this.ownPage(req) || !/^application\/json\b/.test(req.headers["content-type"] ?? "")) return no(403, { error: "Open the link in the browser you want to sign in." });
+      if (!this.reachable(req) && !isLocal(req)) return no(403, { error: "This Qixi answers only its own computer." });
       let body = "";
-      for await (const c of req) {
-        body += c;
-        if (body.length > BODY_MAX) return this.json(res, 413, { ok: false });
+      const late = setTimeout(() => req.destroy(), BODY_MS);
+      try {
+        for await (const c of req) {
+          body += c;
+          if (body.length > BODY_MAX) return no(413);
+        }
+      } catch {
+        if (!this.accessOf(req)) this.before.ask(req, "signIn");
+        return void res.destroy(); // too late, or the caller went
+      } finally {
+        clearTimeout(late);
       }
       let p: { code?: unknown; look?: unknown };
       try {
         p = JSON.parse(body) as typeof p;
       } catch {
-        return this.json(res, 400, { ok: false });
+        return no(400);
       }
-      if (typeof p?.code !== "string" || p.code.length > 100) return this.json(res, 400, { ok: false });
+      if (typeof p?.code !== "string" || p.code.length > 100) return no(400);
       if (p.look) {
         const l = this.store.look(p.code);
-        return l ? this.json(res, 200, { ok: true, ...l, days: DEVICE_DAYS }) : this.json(res, 404, { ok: false });
+        return l ? this.json(res, 200, { ok: true, ...l, days: DEVICE_DAYS }) : no(404);
       }
       const r = this.store.redeem(p.code, String(req.headers["user-agent"] ?? ""));
-      if (!r) return this.json(res, 404, { ok: false });
+      if (!r) return no(404);
       const secure = this.https(req) ? "; Secure" : "";
       const age = r.days ? `; Max-Age=${r.days * 86400}` : "";
       return this.json(res, 200, { ok: true, person: r.person }, { "set-cookie": `${this.cookieName(req)}=${r.token}; Path=/${secure}; HttpOnly; SameSite=Strict${age}` });

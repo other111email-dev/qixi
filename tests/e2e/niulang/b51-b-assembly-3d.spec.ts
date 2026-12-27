@@ -335,10 +335,81 @@ test("an arrangement saved with the assembly in a Layout window comes back with 
   await expect(page.locator(".board-panel")).toHaveCount(1);
   // Saved with the cell picked in it, not while it was still empty.
   await expect.poll(async () => JSON.stringify((await c.call("prefs.get", {})).dockLayouts ?? {}), { timeout: 15_000 }).toMatch(new RegExp(`"contentComponent":"board"[^}]*"params":{[^}]*"cell":"${designId}"`));
-  await page.reload();
+  // As it was saved before the Layout window was the PCB's only: without the word a layout saved now has.
+  const saved = async () => (await c.call("prefs.get", {})).dockLayouts!["zhinu"]![designId]!;
+  await page.goto("about:blank"); // nothing saves meanwhile
+  const { layoutIsPcb, ...old } = (await saved()).layout;
+  expect(layoutIsPcb).toBe(true);
+  await c.call("prefs.set", { prefs: { dockLayouts: { zhinu: { [designId]: { at: new Date().toISOString(), layout: old } } } } } as never);
+  await page.goto(`${URL_}/?design=${encodeURIComponent(designId)}`);
   const view = page.getByTestId("view-window");
   await expect(view.getByTestId("cell-pill")).toContainText("Blink", { timeout: 60_000 });
   await expect.poll(() => page.evaluate(() => !!(window as unknown as W).__niulangWired?.scene.screenOf("D1")), { timeout: 60_000 }).toBe(true);
   await expect(page.locator(".board-panel")).toHaveCount(0);
+
+  // A Layout window opened now is the PCB's, to start one in: it is there after a reload, and no 3D window in its place.
+  await page.locator(".dv-groupview").filter({ has: view }).getByRole("button", { name: "Close", exact: true }).click();
+  await expect(view).toHaveCount(0);
+  await page.locator('button.icon[aria-label="Layout"]').click();
+  await expect(page.locator(".board-panel")).toHaveCount(1);
+  await expect.poll(async () => { const l = JSON.stringify((await saved()).layout); return [/"contentComponent":"board"/.test(l), /"contentComponent":"view"/.test(l), /"layoutIsPcb":true/.test(l)]; }, { timeout: 15_000 }).toEqual([true, false, true]);
+  await page.reload();
+  await expect(page.locator(".board-panel")).toHaveCount(1, { timeout: 60_000 });
+  await page.waitForTimeout(3000); // the cell's views are asked for after the windows are back
+  await expect(page.locator(".board-panel")).toHaveCount(1);
+  await expect(view).toHaveCount(0);
   c.close();
 });
+
+for (const size of [{ width: 1366, height: 768 }, { width: 1920, height: 1080 }])
+  test(`an assembly just opened has a picture to work in at ${size.width}×${size.height}`, async ({ page }) => {
+    test.setTimeout(150_000);
+    await page.setViewportSize(size);
+    const c = await connectSession(`${URL_.replace("http", "ws")}/rpc`, { kind: "human", id: "Ben" }, WebSocket as never), { designId } = await c.call("examples.add", { id: "knob-arm" });
+    await page.goto(`${URL_}/?design=${encodeURIComponent(designId)}`);
+    await expect(page.locator(".schematic canvas.viewer").first()).toHaveAttribute("data-view", /scale/, { timeout: 60_000 });
+    await page.getByRole("tab", { name: "Workspace" }).click();
+    await page.getByRole("tree", { name: "Workspace" }).getByRole("treeitem", { name: /^Assembly(,|$)/ }).first().click();
+    const view = page.getByTestId("view-window"), picture = view.getByTestId("viewer");
+    await expect(view.getByTestId("breadboard-count")).toContainText("mechanical", { timeout: 60_000 });
+    const high = async () => (await picture.boundingBox())!.height;
+    await expect.poll(high).toBeGreaterThanOrEqual(250);
+    await expect(page.locator(".schematic canvas.viewer").first()).toBeVisible();
+    // All of it is in the picture, and so is the cube with its arrows.
+    const inside = () => page.evaluate(() => {
+      const w = (window as unknown as W).__niulangWired, el = document.querySelector(".nl-canvas")!, r = el.getBoundingClientRect();
+      const at = ["RV1", "A1", "M1"].map((ref) => w.scene.screenOf(ref));
+      const cube = [...el.querySelectorAll(".nl-cube .mini")].map((b) => b.getBoundingClientRect());
+      return at.every((p) => p && p.x > 0 && p.y > 0 && p.x < r.width && p.y < r.height) && cube.length > 0 && cube.every((b) => b.top >= r.top && b.bottom <= r.bottom && b.left >= r.left);
+    });
+    await expect.poll(inside).toBe(true);
+    await expect(view.locator(".nl-run-row")).toBeVisible();
+    await page.waitForTimeout(3000); // the companions have come
+    await shots(page, `assembly-${size.width}`);
+    // Looked at from near enough: about 90 px apart in the low picture before Fit went by the corners.
+    const wide = await page.evaluate(() => { const g = (window as unknown as W).__niulangWired.scene, a = g.screenOf("A1")!, b = g.screenOf("M1")!; return Math.hypot(a.x - b.x, a.y - b.y); });
+    console.log(`${size.width}x${size.height}: picture ${await high()} px high, Arduino to servo ${wide.toFixed(0)} px`);
+    expect(wide).toBeGreaterThan(120);
+    // In a low window Niulang stays out, and Zhinü stands beside it.
+    const p = (await view.boundingBox())!;
+    if (await view.getByTestId("low-rows").count()) {
+      for (const her of await page.locator(".companion-her").all()) {
+        const b = (await her.boundingBox())!;
+        expect(b.x + b.width - 12 <= p.x || b.x + 12 >= p.x + p.width || b.y + b.height - 12 <= p.y || b.y >= p.y + p.height, JSON.stringify({ b, p })).toBe(true);
+      }
+      // A word each for the rows, and the list on its strip; what is unfolded stays so after a reload.
+      const row = view.getByTestId("routes-row");
+      await expect(row).toBeHidden();
+      await view.getByTestId("low-rows").getByRole("button", { name: "Cables" }).click();
+      await expect(row).toBeVisible();
+      await expect(view.getByTestId("feature-pane")).toHaveAttribute("data-open", "false");
+      await view.getByRole("button", { name: "Show the features" }).click();
+      await expect(view.getByTestId("feature-pane")).toHaveAttribute("data-open", "true");
+      await page.reload();
+      await page.getByRole("tab", { name: "Workspace" }).click();
+      await page.getByRole("tree", { name: "Workspace" }).getByRole("treeitem", { name: /^Assembly(,|$)/ }).first().click();
+      await expect(row).toBeVisible({ timeout: 60_000 });
+      await expect(view.getByTestId("feature-pane")).toHaveAttribute("data-open", "true");
+    } else expect(size.height).toBeGreaterThan(1000);
+    c.close();
+  });

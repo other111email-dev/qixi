@@ -131,7 +131,7 @@ export function layoutToRestore(all: DockLayouts | undefined, cell: string, know
 
 /**
  * The Layout windows of a restored arrangement that showed the cell's assembly, before the 3D window did (Qixi Q0099):
- * they showed it by themselves where the cell has a breadboard and no PCB. `views`: the cell's view folders. None when a
+ * they showed it by themselves where the cell has a breadboard and no PCB. For an arrangement saved before that (`savedBefore`). `views`: the cell's view folders. None when a
  * 3D window is there already. Pure, so it is tested without a dock.
  */
 export function assemblyWindows(panels: readonly { id: string; params?: Record<string, unknown> | undefined }[], cell: string, views: readonly string[]): string[] {
@@ -139,9 +139,21 @@ export function assemblyWindows(panels: readonly { id: string; params?: Record<s
   return panels.filter((p) => p.id === "board" || (p.id.startsWith("board-") && p.params?.["cell"] === cell)).map((p) => p.id);
 }
 
+/**
+ * What a layout saved from now on says of itself (Qixi Q0099): its Layout windows show the PCB. One without it was saved
+ * while they could show the assembly, and only that one is changed. In `layout`, which is the app's own to fill.
+ */
+const PCB_ONLY = "layoutIsPcb";
+
+/** This cell's saved layout is from before the Layout window was the PCB's only. */
+export function savedBefore(all: DockLayouts | undefined, cell: string): boolean {
+  const e = dockLayoutOf(all, DOCK_APP, cell);
+  return !!e && e.layout?.[PCB_ONLY] !== true;
+}
+
 /** The prefs patch that saves this cell's layout (per cell; the server merges it over the person's others). */
 export function saveLayoutPatch(cell: string, layout: Record<string, unknown>, at = new Date().toISOString()): DockLayouts {
-  return { [DOCK_APP]: { [cell]: { at, layout } } };
+  return { [DOCK_APP]: { [cell]: { at, layout: { ...layout, [PCB_ONLY]: true } } } };
 }
 
 /** Merges a patch over the prefs this page holds (as the server does), so a local copy keeps the other cells' layouts. */

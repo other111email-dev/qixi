@@ -43,7 +43,9 @@ import { camTick, type CamTick, useCamTick, useValue } from "./view-stores.ts";
 import { type Highlight, type MarkerSpec, Viewer, type ViewerCamera } from "@qixi/view3d/viewer";
 import { makeHighlights } from "./make-open.ts";
 import { onBreadboard } from "./workspace-rows.ts";
+import { useSlicer } from "./slicer-open.ts";
 // The breadboard and its run on the 3D view (Niulang 0257): loads when a window first shows one.
+const SlicerForm = lazyPanel(() => import("./slicer-form.tsx"), "SlicerForm", null);
 const BreadboardLayer = lazyPanel(() => import("./wired/BreadboardLayer.tsx"), "BreadboardLayer");
 
 /** The open item's kind, as the Items panel's heading. */
@@ -72,6 +74,9 @@ export function openNote(s: Pick<ReturnType<typeof useNiulang>, "selected" | "op
 
 /** The feature pane's open / closed, remembered per window kind (L9: "collapsible to a thin strip"). */
 const PANE_KEY = "niulang.featurePane.3d";
+/** In a low window an assembly's list starts folded, so the picture has the room; unfolded there by the person, it stays (Q0099). */
+const LOW_PANE_KEY = "niulang.featurePane.low";
+const lowPaneOpen = () => { try { return localStorage.getItem(LOW_PANE_KEY) === "open"; } catch { return false; } };
 const paneOpenAtFirst = () => {
   try { return localStorage.getItem(PANE_KEY) !== "closed"; } catch { return true; }
 };
@@ -84,19 +89,19 @@ const paneOpenAtFirst = () => {
  * line only when something needs saying. Before batch 25 this was the Items panel (Niulang D0077, D0110–D0112); the
  * workspace (workspace-panel.tsx) now shows how cells relate. Collapses to a thin strip, remembered.
  */
-export function FeaturePane({ width }: { width: number }) {
+export function FeaturePane({ width, low = false }: { width: number; low?: boolean }) {
   const s = useNiulang();
   const [filter, setFilter] = useState("");
   const [sketches, setSketches] = useState<SketchRow[]>([]);
   // The person's choice, remembered (L9); a click in this situation (this cell, this width class) wins over the
   // automatic folding: narrow window (d5b), one-entry cell (d6). pane-state.ts says which.
-  const [pref, setPref] = useState(paneOpenAtFirst);
+  const [pref, setPref] = useState(paneOpenAtFirst), [lowPref, setLowPref] = useState(lowPaneOpen);
   const [force, setForce] = useState<boolean>();
   const [waiting, setWaiting] = useState(newPartWaiting);
   const setOpen = (on: boolean) => {
-    setPref(on);
+    (low ? setLowPref : setPref)(on);
     setForce(on);
-    try { localStorage.setItem(PANE_KEY, on ? "open" : "closed"); } catch { /* not remembered */ }
+    try { localStorage.setItem(low ? LOW_PANE_KEY : PANE_KEY, on ? "open" : "closed"); } catch { /* not remembered */ }
   };
   // New part… (Add a cell) starts Pad a sketch here: the pane opens for it.
   useEffect(() => {
@@ -105,7 +110,7 @@ export function FeaturePane({ width }: { width: number }) {
     return () => window.removeEventListener(NEW_PART_EVENT, show);
   }, [s.slot.front]);
   const narrow = isNarrow(width);
-  useEffect(() => setForce(undefined), [s.selected, narrow]);
+  useEffect(() => setForce(undefined), [s.selected, narrow, low]);
   const f = filter.trim().toLowerCase();
   const item = s.items.find((i) => i.id === s.selected);
   const part = item?.cellKind === "mechanical";
@@ -119,7 +124,7 @@ export function FeaturePane({ width }: { width: number }) {
     kind: item.cellKind, features: nFeatures, imports: allF.filter((x) => x.feature.feature === "imported").length, bodies: s.bodies.length,
     named: s.refs.filter((r) => refNamed(r.ref)).length, parts: s.model?.instances.length ?? 0, mates: s.mate.mates?.mates.length ?? 0,
   }) : undefined;
-  const open = paneOpen({ pref, force, width, oneEntry, waiting });
+  const open = paneOpen({ pref: low ? lowPref : pref, force, width, oneEntry, waiting });
   const kind = item ? (item.cellKind === "assembly" ? `assembly · ${s.model?.instances.length ?? 0} parts · ${s.mate.mates?.mates.length ?? 0} mates` : item.cellKind === "mechanical" ? `part · ${nFeatures} feature${nFeatures === 1 ? "" : "s"}` : KIND_ONE[item.cellKind].toLowerCase()) : "";
   const status = here ? itemStatus(s, sketches) : [];
   const foot = (!item || part || !!item.noBody) && (
@@ -366,6 +371,12 @@ export function ViewWindow({ panelId, ink, searchFirst, find }: { panelId: strin
 /** A 3D window lower than this (px), as beside a schematic on a laptop, is low. */
 const LOW = 520;
 
+/** The rows a low window folds behind a word each in the cell's row, for an assembly (Q0099). What the person unfolded stays, in this browser. */
+const ROWS = ["Bodies", "Motion", "Cables"] as const;
+type Row = (typeof ROWS)[number];
+const ROWS_KEY = "niulang.lowRows";
+const rowsAtFirst = (): Row[] => { try { return ROWS.filter((r) => (localStorage.getItem(ROWS_KEY) ?? "").split(",").includes(r)); } catch { return []; } };
+
 export function ViewPanel({ ink, searchFirst, find }: { ink: InkStore; searchFirst?: number | undefined; find?: React.ReactNode }) {
   const s = useNiulang();
   // The window's width, for the feature pane (d5b: it folds away under ~500 px); low, its rows stay one line each, so the picture keeps room.
@@ -381,6 +392,16 @@ export function ViewPanel({ ink, searchFirst, find }: { ink: InkStore; searchFir
     return () => ro.disconnect();
   }, []);
   const { model, bodies, holes, viewer, breadboard: bench } = s;
+  const [unfolded, setUnfolded] = useState(rowsAtFirst);
+  const folds = low && !bench && model?.kind === "assembly";
+  const has: Record<Row, boolean> = { Bodies: bodies.length > 1, Motion: s.drive.choices.length > 0 || !!(model?.kind === "assembly" && model.motion), Cables: true };
+  // A joint being driven keeps its row: the slider is there, whoever started it.
+  const shows = (r: Row) => !folds || unfolded.includes(r) || (r === "Motion" && !!s.drive.driver);
+  const flip = (r: Row) => setUnfolded((was) => {
+    const next = was.includes(r) ? was.filter((x) => x !== r) : [...was, r];
+    try { localStorage.setItem(ROWS_KEY, next.join(",")); } catch { /* not remembered */ }
+    return next;
+  });
   // The cell's breadboard beside its own assembly, in one picture and one run (batch 47 item 3).
   const benchHere = !bench && model?.kind === "assembly" && model.id === s.selected && onBreadboard(s.items.find((i) => i.id === s.selected));
   // The review lens (Niulang D0192–D0194): what the agent just did, read when the item opens or changes.
@@ -395,6 +416,7 @@ export function ViewPanel({ ink, searchFirst, find }: { ink: InkStore; searchFir
   const [no3d, setNo3d] = useState(false);
   /** The assembly's parts that couldn't be drawn, in words. */
   const [unread, setUnread] = useState<string>();
+  const slicing = useSlicer();
   // The camera's tick: only what follows the camera re-renders when it moves (batch 41 r1, view-stores.ts).
   const cams = useRef<CamTick>(undefined);
   const tick = (cams.current ??= camTick());
@@ -571,11 +593,15 @@ export function ViewPanel({ ink, searchFirst, find }: { ink: InkStore; searchFir
   return (
     <div className={`nl-view-win${low ? " low" : ""}`} ref={win3d} data-testid="view-window" data-slot={s.slot.index} data-cell={s.selected ?? ""} data-front={s.slot.front}>
     {/* The white row: the cell as a pill (batch 26 d14, M1 §3 mark 1). */}
-    <CellRow searchFirst={searchFirst} find={bench || benchHere ? find : undefined} />
-    <section className="nl-view with-pane">
+    <CellRow searchFirst={searchFirst} find={bench || benchHere ? find : undefined} rows={folds ? (
+      <div className="nl-low-rows" role="group" aria-label="Rows to show" data-testid="low-rows">
+        {ROWS.filter((r) => has[r]).map((r) => <button key={r} type="button" className={`chip${shows(r) ? " on" : ""}`} aria-pressed={shows(r)} onClick={() => flip(r)}>{r}</button>)}
+      </div>
+    ) : undefined} />
+    <section className={`nl-view with-pane${ROWS.filter((r) => !shows(r)).map((r) => ` no-${r.toLowerCase()}`).join("")}`}>
       {/* The cell's features, a slim pane on the view's left (batch 25 L9, Niulang 0218); folds by itself when narrow (d5b) or for a one-entry cell (d6). */}
       {/* In Zhinü's page another cell comes by itself: what was typed in the pane was for the one before (Qixi Q0089). */}
-      {!bench && <FeaturePane key={s.slot.given ? s.selected ?? "" : ""} width={width} />}
+      {!bench && <FeaturePane key={s.slot.given ? s.selected ?? "" : ""} width={width} low={folds} />}
       {/* See through, Fit view: in the key strip under the view (Niulang D0104); here only which bodies show. */}
       {!bench && bodies.length > 1 && (
         <div className="nl-tools" aria-label="Bodies shown">
@@ -612,6 +638,7 @@ export function ViewPanel({ ink, searchFirst, find }: { ink: InkStore; searchFir
         {!no3d && cubeShown && <ViewCubeControls viewer={viewer} hot={cubeHot} />}
         {/* A tool belongs to the 3D window in front (batch 26 N3): its card shows there only. */}
         {!bench && s.slot.front && <MeasureCard host={host} />}
+        {!bench && !no3d && s.slot.front && slicing && <SlicerForm />}
         {!bench && <ViewProblem />}
         {!bench && <ViewCards host={host} />}
         {faceMenu && <FaceColourMenu menu={faceMenu} onClose={() => setFaceMenu(undefined)} />}

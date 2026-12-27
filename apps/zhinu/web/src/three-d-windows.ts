@@ -6,24 +6,22 @@
 import type { InkStore } from "@qixi/workbench";
 import { isThreeD, type ThreeDParams } from "./three-d-open.ts";
 
-/** What a sketch window is on: its own part, whatever cell is open. A drawing's window too ("" until it has been read): its undo stays in that part. */
+/** What a sketch window is on: its own part, whatever cell is open. */
 export interface SketchWin { sketch: string; item: string }
 
 export interface ThreeDWindows {
   /** The open 3D windows, by panel id. */
   views: Readonly<Record<string, ThreeDParams>>;
   sketches: Readonly<Record<string, SketchWin>>;
-  /** Other windows of Niulang's that need its host (the mechanical library). */
-  others: readonly string[];
   /** The 3D window last in front. */
   view?: string | undefined;
-  /** The sketch or drawing in front of the page, while it is. */
+  /** The sketch in front of the page, while it is. */
   sketch?: string | undefined;
   /** One of these windows is the last main window in front: the page's keys are its. */
   keys: boolean;
 }
 
-let state: ThreeDWindows = { views: {}, sketches: {}, others: [], keys: false };
+let state: ThreeDWindows = { views: {}, sketches: {}, keys: false };
 const fns = new Set<() => void>();
 const set = (next: ThreeDWindows) => { state = next; for (const f of fns) f(); };
 const without = <T,>(o: Readonly<Record<string, T>>, id: string): Record<string, T> => Object.fromEntries(Object.entries(o).filter(([k]) => k !== id));
@@ -32,14 +30,12 @@ export const threeDWindows = {
   get: () => state,
   subscribe(f: () => void) { fns.add(f); return () => void fns.delete(f); },
   /** Whether any is open: the host is mounted while one is. */
-  any: () => Object.keys(state.views).length + Object.keys(state.sketches).length + state.others.length > 0,
+  any: () => Object.keys(state.views).length + Object.keys(state.sketches).length > 0,
   /** Whether one shows this cell (`params.cell` undefined: it follows the open cell, which is this one). */
   shows: (openCell: string) => Object.values(state.views).some((p) => (p.cell ?? openCell) === openCell),
   putView(id: string, params: ThreeDParams) { set({ ...state, views: { ...state.views, [id]: params }, ...(state.view ? {} : { view: id }) }); },
   putSketch(id: string, s: SketchWin) { set({ ...state, sketches: { ...state.sketches, [id]: s } }); },
-  putOther(id: string) { if (!state.others.includes(id)) set({ ...state, others: [...state.others, id] }); },
   drop(id: string) {
-    if (state.others.includes(id)) return set({ ...state, others: state.others.filter((x) => x !== id) });
     const views = without(state.views, id), sketches = without(state.sketches, id);
     const left = Object.keys(views)[0];
     const next = { ...state, views, sketches, ...(state.view === id ? { view: left } : {}), ...(state.sketch === id ? { sketch: undefined } : {}) };
@@ -50,7 +46,7 @@ export const threeDWindows = {
   active(id: string | undefined, side: boolean) {
     if (!id || side) return;
     if (isThreeD(id)) { if (state.view !== id || state.sketch || !state.keys) set({ ...state, view: id, sketch: undefined, keys: true }); }
-    else if (id.startsWith("sketch:") || id.startsWith("drawing:")) { if (state.sketch !== id || !state.keys) set({ ...state, sketch: id, keys: true }); }
+    else if (id.startsWith("sketch:")) { if (state.sketch !== id || !state.keys) set({ ...state, sketch: id, keys: true }); }
     else if (state.keys) set({ ...state, sketch: undefined, keys: false });
   },
 };

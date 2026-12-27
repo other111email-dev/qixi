@@ -19,7 +19,6 @@ export const WINDOW_PALETTE: Readonly<Record<string, Palette>> = {
   view: "niulang", // 3D
   sketch: "niulang",
   drawing: "niulang",
-  "nl-library": "niulang", // the mechanical library, in the one page (Q0100)
   // Both tools'.
   explorer: "shared", // Workspace and Files
   file: "shared",

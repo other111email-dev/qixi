@@ -6,7 +6,6 @@ export { probeOpenAICompat } from "./providers/openai.ts";
 export type { ChatEvent, ChatImage, ChatModel, ContextPart, PermissionAsk, PermissionReply, TurnContext } from "./providers/types.ts";
 export * from "./tools.ts";
 export { ALWAYS, ChatTools, searchTools } from "./tool-search.ts";
-export { ngspiceSolver, ngspiceVersion } from "./debug-tools.ts";
 export { historyLines } from "./history-tools.ts";
 export { PARASITICS_TOOLS } from "./parasitics-tools.ts";
 export * from "./evals.ts";

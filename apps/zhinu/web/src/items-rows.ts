@@ -65,8 +65,8 @@ export function withPageBoards(items: DesignItems, project: Pick<Project, "sketc
   return { ...items, views: has ? [...views, "whiteboard"] : views.filter((v) => v !== "whiteboard") };
 }
 
-/** What a view row of a Zhinü cell opens: a window on the cell, the 3D window (`threeD`), or its drawing's window. */
-export function viewOpen(items: DesignItems, k: CellViewKey): ItemOpen | { threeD: true } | { drawing: true } | { folder: string } | undefined {
+/** What a view row of a Zhinü cell opens: a window on the cell, the 3D window (`threeD`), or Niulang's page (`other`: a drawing). */
+export function viewOpen(items: DesignItems, k: CellViewKey): ItemOpen | { threeD: true } | { other: "niulang" } | { folder: string } | undefined {
   switch (k) {
     case "schematic":
       return entry(items, "schematic")?.open;
@@ -90,7 +90,7 @@ export function viewOpen(items: DesignItems, k: CellViewKey): ItemOpen | { three
     case "whiteboard":
       return { kind: "whiteboard" };
     default:
-      return { drawing: true };
+      return { other: "niulang" };
   }
 }
 

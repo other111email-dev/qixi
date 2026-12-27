@@ -1,6 +1,6 @@
 /** The dock layout kept per cell (batch 36 q2, D0520): what is saved and what comes back. */
 import { describe, expect, it } from "vitest";
-import { assemblyWindows, layoutToRestore, mergeDockLayouts, restorableLayout, savableLayout, saveLayoutPatch } from "./dock-memory.ts";
+import { assemblyWindows, layoutToRestore, mergeDockLayouts, restorableLayout, savableLayout, savedBefore, saveLayoutPatch } from "./dock-memory.ts";
 
 const leaf = (id: string, views: string[], activeView = views[0]) => ({ type: "leaf", data: { id, views, activeView }, size: 300 });
 const panel = (id: string, contentComponent: string, params?: Record<string, unknown>) => ({ id, contentComponent, ...(params ? { params } : {}) });
@@ -40,6 +40,14 @@ describe("a layout window that showed the assembly (Q0099)", () => {
     expect(assemblyWindows(windows, "a", ["schematic", "breadboard", "layout"])).toEqual([]);
     expect(assemblyWindows(windows, "a", ["schematic", "assembly"])).toEqual([]);
     expect(assemblyWindows([...windows, w("view")], "a", ["breadboard"])).toEqual([]);
+  });
+  it("only in an arrangement saved before that: one saved now says so, and nothing else in it changes", () => {
+    const old = { zhinu: { a: { at: "2026-12-13T10:00:00.000Z", layout: { grid: {} } } } };
+    expect(savedBefore(old, "a")).toBe(true);
+    expect(savedBefore(old, "b")).toBe(false);
+    const now = mergeDockLayouts(old, saveLayoutPatch("a", { grid: {} }, "2026-12-27T10:00:00Z"));
+    expect(savedBefore(now, "a")).toBe(false);
+    expect(layoutToRestore(now, "a", new Set())).toEqual(layoutToRestore(old, "a", new Set()));
   });
 });
 

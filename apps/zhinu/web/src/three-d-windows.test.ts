@@ -44,18 +44,4 @@ describe("keys go to the window in front", () => {
     threeDWindows.drop("view");
     expect(threeDWindows.any()).toBe(false);
   });
-  it("a drawing has the keys as a sketch has, on its own part once read; the library keeps the host there", () => {
-    threeDWindows.putView("view", {});
-    threeDWindows.putSketch("drawing:d", { sketch: "d", item: "" });
-    threeDWindows.active("drawing:d", false);
-    threeDWindows.putSketch("drawing:d", { sketch: "d", item: "plate" });
-    expect(threeDWindows.get()).toMatchObject({ sketch: "drawing:d", keys: true, sketches: { "drawing:d": { item: "plate" } } });
-    threeDWindows.putOther("nl-library");
-    threeDWindows.active("nl-library", false);
-    expect(threeDWindows.get()).toMatchObject({ sketch: undefined, keys: false });
-    for (const id of ["drawing:d", "view"]) threeDWindows.drop(id);
-    expect(threeDWindows.any()).toBe(true);
-    threeDWindows.drop("nl-library");
-    expect(threeDWindows.any()).toBe(false);
-  });
 });
