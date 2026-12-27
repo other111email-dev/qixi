@@ -23,7 +23,7 @@ import { type AlwaysFile, type AlwaysRule, type ChatAgentState, CLAUDE_CODE_MODE
 import type { ContextPart, PermissionAsk, PermissionReply } from "@zhinu/agent";
 import { type Actor, Anchor, type ChatAttachment, type ChatConfig, type ChatEvent, type ChatStatus, connectSession, type DataRoute, type ImageModelConfig, type SavedAttachment, type SocketCtor } from "@zhinu/core";
 import { z } from "zod";
-import { cellIdNow, relKey, isInside } from "@zhinu/kb-host";
+import { cellIdNow, cellIndexOnce, relKey, isInside } from "@zhinu/kb-host";
 
 const ConfigSchema = z.object({
   provider: z.enum(["openai-compatible", "anthropic", "claude-code"]),
@@ -526,11 +526,11 @@ export class ChatHost {
   private savedFor(key: string, cell: string): { id: string; model: string; at: string } | undefined {
     const all = this.resumable(), kb = this.kb();
     if (all[key] || !kb || cell.startsWith("chat:")) return all[key];
-    const before = key.slice(0, key.length - cell.length);
+    const before = key.slice(0, key.length - cell.length), index = cellIndexOnce(kb);
     return Object.entries(all)
       .filter(([k]) => {
         const old = k.startsWith(before) ? k.slice(before.length) : "";
-        return old !== "" && !old.includes("\u0000") && !old.startsWith("chat:") && cellIdNow(kb, old) === cell;
+        return old !== "" && !old.includes("\u0000") && !old.startsWith("chat:") && cellIdNow(kb, old, index()) === cell;
       })
       .sort((a, b) => b[1].at.localeCompare(a[1].at))[0]?.[1];
   }

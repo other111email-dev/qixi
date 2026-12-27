@@ -830,21 +830,22 @@ export class Session {
   /** The knowledge base's cells as the layout editor asks for them (layout-blocks.ts). */
   private otherCells(): OtherCells {
     const kb = this.workspace;
-    let scan: WorkspaceDesign[] | undefined;
+    let scan: WorkspaceDesign[] | undefined, read: CellEntry[] | undefined;
+    const index = () => (read ??= this.cellsNow());
     return {
       footprint: (id) => footprintText(id),
       ...(this.design ? { self: this.design.id } : {}),
       // What a part or a placed layout says its cell is, maybe before Q0084: read only, so an old folder name counts.
-      idNow: (id) => this.oldName(id),
+      idNow: (id) => this.oldName(id, index()),
       find: ({ item, design }) => {
         if (!kb) return undefined;
-        scan ??= scanWorkspace(kb);
+        scan ??= scanWorkspace(kb, index());
         let w: WorkspaceDesign | undefined;
         if (item) {
-          const dir = join(kb, resolveDesignDir(kb, item));
+          const dir = join(kb, resolveDesignDir(kb, item, index));
           w = scan.find((x) => x.dir === dir);
         } else {
-          const id = design === undefined ? undefined : this.oldName(design);
+          const id = design === undefined ? undefined : this.oldName(design, index());
           w = scan.find((x) => x.id === id);
           if (!w) {
             const named = scan.filter((x) => x.name === design);
@@ -1287,6 +1288,7 @@ export class Session {
     this.gate = opts.gate;
     this.limits = opts.limits;
     if (opts.gate) opts.gate.onChange = () => this.endSignedOut();
+    if (opts.gate) opts.gate.onAsking = (waiting) => this.broadcast("joinAsks", { waiting });
     this.forgetRemoved(); // from now on
     this.kbFileListeners.push((path) => this.layoutEd.fileChanged(path)); // F2 (e17): layout.jsonl reloads after a conflict is decided
     this.roots = roots;
@@ -1767,12 +1769,19 @@ export class Session {
   }
 
   /** Today's id for any name of a cell (Qixi Q0084); a KiCad file not kept yet, or a name of no cell, as it is. */
-  private oldName(id: string): string {
-    const kb = this.workspace, index = kb && isKb(kb) ? cellIndex(kb) : [], c = index.length ? cellOfOldLink(kb!, id, index) : undefined;
+  private oldName(id: string, index = this.cellsNow()): string {
+    const c = index.length ? cellOfOldLink(this.workspace!, id, index) : undefined;
     return c ? cellIdOfEntry(c, index) : id;
   }
-  private idNow(id: string): string {
-    return this.workspace && isKb(this.workspace) ? cellIdNow(this.workspace, id) : id;
+  private idNow(id: string, index = this.cellsNow()): string {
+    return index.length ? cellIdNow(this.workspace!, id, index) : id;
+  }
+  /**
+   * The knowledge base's cells (none in a folder that isn't one). It looks at every cell's time stamps, so a call reads
+   * it once and passes it on, never once per cell (batch 52); the next call looks again and sees what was changed outside.
+   */
+  private cellsNow(): CellEntry[] {
+    return this.workspace && isKb(this.workspace) ? cellIndex(this.workspace) : [];
   }
 
   /**
@@ -1784,7 +1793,7 @@ export class Session {
     if (!ws || !this.opened.size || !isKb(ws)) return;
     const index = cellIndex(ws), all = [...this.opened.values()];
     for (const od of all) {
-      this.nowACell(od);
+      this.nowACell(od, index);
       const was = od.apart, now = this.look(od, index);
       if (!now && od.unreadable !== undefined) {
         od.unreadable = undefined; // as they were again (a merge given up): a save goes there, and the next time is said again
@@ -1968,10 +1977,10 @@ export class Session {
   }
 
   /** A KiCad file open with nothing changed, and a cell made from it came with a pull: its windows go on in that cell (Qixi Q0102). */
-  private nowACell(od: OpenDesign): void {
+  private nowACell(od: OpenDesign, index: CellEntry[]): void {
     const from = od.design.id;
     if (od.cellDir || od.design.own || od.design.copyOnly || unsavedOf(od.engine) || this.expanding.has(from)) return;
-    const to = this.idNow(from);
+    const to = this.idNow(from, index);
     if (to === from) return;
     this.opened.delete(from);
     if (this.recent === from) this.recent = undefined;
@@ -2816,8 +2825,8 @@ export class Session {
   }
 
   /** The names a chat's lines and a part's Design field may have for a cell (its id, the ones from before Qixi Q0084, its folder). */
-  private touchNames(id: string, folder?: string): string[] {
-    const index = this.workspace ? cellIndex(this.workspace) : [], c = this.workspace ? resolveCell(this.workspace, id, index) : undefined;
+  private touchNames(id: string, folder?: string, index = this.workspace ? cellIndex(this.workspace) : []): string[] {
+    const c = this.workspace ? resolveCell(this.workspace, id, index) : undefined;
     return [...new Set([id, ...(c ? cellNames(this.workspace!, c, index) : []), ...(folder ? [folder] : [])])];
   }
 
@@ -3105,12 +3114,12 @@ export class Session {
     };
   }
 
-  private boardWhere() {
+  private boardWhere(ws?: WorkspaceDesign[], index?: CellEntry[]) {
     const d = this.design;
     if (!d) return undefined;
     // One scan for both lookups (batch 41 z1); a cell of the person's own needs none.
-    const ws = d.own ? undefined : scanWorkspace(this.workspace);
-    const folder = this.workspace ? designDir(this.workspace, d.id, ws) : undefined;
+    ws ??= d.own ? undefined : scanWorkspace(this.workspace, index);
+    const folder = this.workspace ? designDir(this.workspace, d.id, ws, index) : undefined;
     return boardFiles(folder, !d.own && !d.copyOnly && this.linked(d, ws) ? { dir: d.dir, root: d.root } : undefined);
   }
 
@@ -3288,21 +3297,23 @@ export class Session {
    * sibling `symbol/` holds the symbol), its name and its schematic (open: the engine's; else its saved copy).
    */
   /** A cell's name when no other cell has it (a Design field naming it then means this cell), else undefined (review H fix 4). */
-  private uniqueLabel(c: { id: string; label: string }): string | undefined {
-    return this.allDesigns().some((d) => d.id !== c.id && d.label === c.label) ? undefined : c.label;
+  private uniqueLabel(c: { id: string; label: string; all: DesignSource[] }): string | undefined {
+    return c.all.some((d) => d.id !== c.id && d.label === c.label) ? undefined : c.label;
   }
 
-  private async symbolCell(id?: string): Promise<{ id: string; label: string; dir: string; project?: Project }> {
+  /** `all`, `index`: the cells as this call read them, once. */
+  private async symbolCell(id?: string): Promise<{ id: string; label: string; dir: string; project?: Project; all: DesignSource[]; index: CellEntry[] }> {
     const cid = id ?? this.design?.id;
     if (!cid) throw new Error("No cell is open: say which cell");
     if (!this.workspace) throw new Error("A cell's symbol lives in the knowledge base; this server has none");
     // Only a cell that exists (open here, or listed): an unknown id would make a junk folder on save, and a "my/../…"
     // id one outside the knowledge base (batch 32 review fix 1). The folder must also stay inside the knowledge base.
-    if (!this.opened.has(cid) && !this.allDesigns().some((d) => d.id === cid)) throw new Error(`No cell ${cid} in the knowledge base`);
-    const dir = designDir(this.workspace, cid);
+    const index = this.cellsNow(), ws = scanWorkspace(this.workspace, index), all = this.allDesigns(ws, index);
+    if (!this.opened.has(cid) && !all.some((d) => d.id === cid)) throw new Error(`No cell ${cid} in the knowledge base`);
+    const dir = designDir(this.workspace, cid, ws, index);
     if (!dir) throw new Error(`No cell ${cid} in the knowledge base (a KiCad cell gets a folder when it is saved)`);
     if (!isInsideDir(this.workspace, dir)) throw new Error(`Cell ${cid}'s folder is outside the knowledge base`);
-    const mine = scanWorkspace(this.workspace).find((w) => w.id === cid);
+    const mine = ws.find((w) => w.id === cid);
     let project = this.opened.get(cid)?.engine.state;
     if (!project) {
       try {
@@ -3312,14 +3323,15 @@ export class Session {
         project = undefined; // no schematic to compare with: the window still opens the symbol
       }
     }
-    return { id: cid, label: mine?.name ?? project?.name ?? cid.split("/").pop() ?? cid, dir, ...(project ? { project } : {}) };
+    return { id: cid, label: mine?.name ?? project?.name ?? cid.split("/").pop() ?? cid, dir, ...(project ? { project } : {}), all, index };
   }
 
-  /** `ws`: a scan the caller already made (batch 41 z1: one scan per call, not three). */
-  private allDesigns(ws: WorkspaceDesign[] = scanWorkspace(this.workspace)): DesignSource[] {
+  /** `ws`, `index`: a scan and the cells the caller already has (batch 41 z1: one scan per call, not three). */
+  private allDesigns(ws?: WorkspaceDesign[], index = this.cellsNow()): DesignSource[] {
+    ws ??= scanWorkspace(this.workspace, index);
     // A KiCad file kept as a cell is listed as that cell, by its id (Qixi Q0084); `source` is still its address.
     const sources = listDesigns(this.roots).map((d) => {
-      const id = this.idNow(d.id);
+      const id = this.idNow(d.id, index);
       return id === d.id ? d : { ...d, id, source: d.id };
     });
     // Zhinü's copies stay listed when their KiCad original is gone (D0058), and a second copy of one file as its own cell.
@@ -3577,12 +3589,12 @@ export class Session {
     // `folders` (batch 16 item 12, D0361): where each lives, for the dropdown's This project (Niulang items there).
     // `project` (D0364): the project each workspace design is in, by folder and title.
     "cells.list": (_p, client) => {
-      const ws = scanWorkspace(this.workspace), asker = this.asker(client);
+      const index = this.cellsNow(), ws = scanWorkspace(this.workspace, index), asker = this.asker(client);
       const by = asker && this.workspace ? examplesBy(this.workspace, asker, ws) : undefined;
       const projects = this.workspace ? listProjects(this.workspace) : [], titles = new Map(projects.map((p) => [p.folder, p.title]));
       // A KiCad copy whose schematic wasn't changed yet has a folder too (its breadboard, its programs): Niulang finds it by that.
       // Only the cells the scan has no schematic of are looked at, by the projects' own lists: no second walk (batch 49 item 2, review).
-      const has = new Set(ws.map((w) => w.id)), drawn = new Set(ws.map((w) => itemDir(w.dir))), all = this.allDesigns(ws);
+      const has = new Set(ws.map((w) => w.id)), drawn = new Set(ws.map((w) => itemDir(w.dir))), all = this.allDesigns(ws, index);
       const rest = all.some((d) => !has.has(d.id)) ? projects.flatMap((p) => p.items.map((i) => join(p.dir, i))).filter((d) => !drawn.has(d)) : [];
       const made = this.workspace && rest.length ? sourceFolders(this.workspace, undefined, rest) : undefined;
       return all.map(({ id, label, dir, source }) => {
@@ -3609,9 +3621,9 @@ export class Session {
       const open = this.opened.get(id);
       let project = open?.engine.state;
       if (!project) {
-        const d = this.allDesigns().find((x) => x.id === id);
+        const index = this.cellsNow(), ws = scanWorkspace(this.workspace, index), d = this.allDesigns(ws, index).find((x) => x.id === id);
         if (!d) throw new Error(`No cell ${id}`);
-        const saved = this.workspace ? readProjectDir(designDir(this.workspace, id)) : undefined;
+        const saved = this.workspace ? readProjectDir(designDir(this.workspace, id, ws, index)) : undefined;
         project = saved ? loadProject(saved).project : d.own || d.copyOnly ? undefined : await importKicadSchematic(d.root, async (f) => readDesignFile(d, f));
         if (!project) throw new Error(`The saved copy of ${id} is missing`);
       }
@@ -3627,7 +3639,7 @@ export class Session {
       // Parts of the open cell that are this cell (their Design field names it, as the BOM's cell rows read it).
       const open = this.design && this.design.id !== c.id ? this.requireEngine().state : undefined;
       // `current`: the part shows the symbol as saved; Update offers the others (batch 33 c6).
-      const usedIn = open ? cellPartUses(open, this.touchNames(c.id), this.uniqueLabel(c), r.symbol) : [];
+      const usedIn = open ? cellPartUses(open, this.touchNames(c.id, undefined, c.index), this.uniqueLabel(c), r.symbol) : [];
       return { id: c.id, label: c.label, ...(r.symbol ? { symbol: r.symbol } : {}), ...(r.error ? { error: r.error } : {}), pins: c.project ? cellSymbolPins(c.project) : [], ...(this.workspace ? { file: cellSymbolPath(this.workspace, c.dir) } : {}), usedIn };
     },
     "cell.saveSymbol": async ({ id, symbol, check, why }, client) => {
@@ -3641,7 +3653,7 @@ export class Session {
       if (this.design?.id === c.id) throw new Error("A cell can't contain itself: open the cell that uses it");
       const sym = readCellSymbol(c.dir);
       if (!sym.symbol) throw new Error(sym.error ?? `${c.label} has no symbol yet: make one first`);
-      const { updated, commands } = cellPartUpdates(this.requireEngine().state, this.touchNames(c.id), this.uniqueLabel(c), sym.symbol, parts);
+      const { updated, commands } = cellPartUpdates(this.requireEngine().state, this.touchNames(c.id, undefined, c.index), this.uniqueLabel(c), sym.symbol, parts);
       if (check || !commands.length) return { updated, applied: false };
       const r = this.dispatchFrom(client.actor, commands as never, why ?? `update ${updated.map((u) => u.reference).join(", ")} to ${c.label}'s symbol`);
       return { updated, applied: true, seq: r.seq };
@@ -3672,12 +3684,12 @@ export class Session {
     },
     "cell.outline": async ({ id }) => {
       if (typeof id !== "string" || !id) throw new Error("cell.outline needs a cell id");
-      const d = this.allDesigns().find((x) => x.id === id);
+      // One walk of the knowledge base and one look at its cells for this call (review fix 3, batch 52).
+      const index = this.cellsNow(), ws = scanWorkspace(this.workspace, index);
+      const d = this.allDesigns(ws, index).find((x) => x.id === id);
       if (!d) throw new Error(`No cell ${id}`);
-      // One walk of the knowledge base for this call (review fix 3).
-      const ws = scanWorkspace(this.workspace);
       const mine = ws.find((w) => w.id === id);
-      const folder = !this.workspace ? undefined : mine?.dir ?? designDir(this.workspace, id);
+      const folder = !this.workspace ? undefined : mine?.dir ?? designDir(this.workspace, id, ws, index);
       let project = this.opened.get(id)?.engine.state;
       if (!project) {
         // What the tree is read from (review fix 2): the saved copy's files, its spice view, and the KiCad files it was
@@ -3702,16 +3714,17 @@ export class Session {
       const label = mine?.name ?? project.name;
       // Its board files, as cell.items finds them for the open cell (boardWhere): without them a closed IC's GDS read as
       // "Layout, from the schematic" in the Workspace (batch 35 z1).
-      const where = boardFiles(folder, !d.own && !d.copyOnly && this.linked(d) ? { dir: d.dir, root: d.root } : undefined);
-      const host = designItemsHost({ id, label, ...(this.workspace ? { workspace: this.workspace } : {}), ...(folder ? { folder } : {}), ...(where ? { board: where } : {}), ...(lastDrc(id) ? { drc: lastDrc(id)! } : {}) });
+      const where = boardFiles(folder, !d.own && !d.copyOnly && this.linked(d, ws) ? { dir: d.dir, root: d.root } : undefined);
+      const host = designItemsHost({ id, label, ...(this.workspace ? { workspace: this.workspace } : {}), ...(folder ? { folder } : {}), ...(where ? { board: where } : {}), ...(lastDrc(id) ? { drc: lastDrc(id)! } : {}), ws });
       return designItems(project, { ...host, ...(this.addon["interconnect.get"] ? { interconnect: true } : {}) });
     },
     "cell.items": async ({ text, all }, client) => {
       const d = this.design;
       if (!d) throw new Error("No cell is open");
       this.flush();
-      const where = this.boardWhere();
-      const label = scanWorkspace(this.workspace).find((w) => w.id === d.id)?.name ?? this.requireEngine().state.name;
+      const index = this.cellsNow(), ws = scanWorkspace(this.workspace, index), where = this.boardWhere(ws, index);
+      const folder = this.workspace && designDir(this.workspace, d.id, ws, index);
+      const label = ws.find((w) => w.id === d.id)?.name ?? this.requireEngine().state.name;
       let faults: { rows: number; stale: number } | null | undefined;
       const fl = this.addon["faults.library"];
       if (fl) {
@@ -3722,7 +3735,7 @@ export class Session {
           faults = null; // an unreadable library: the node still opens the window, which says why
         }
       }
-      const host = designItemsHost({ id: d.id, label, ...(this.workspace ? { workspace: this.workspace } : {}), ...(this.workspace && designDir(this.workspace, d.id) ? { folder: designDir(this.workspace, d.id)! } : {}), ...(where ? { board: where } : {}), ...(lastDrc(d.id) ? { drc: lastDrc(d.id)! } : {}) });
+      const host = designItemsHost({ id: d.id, label, ...(this.workspace ? { workspace: this.workspace } : {}), ...(folder ? { folder } : {}), ...(where ? { board: where } : {}), ...(lastDrc(d.id) ? { drc: lastDrc(d.id)! } : {}), ws });
       const items = designItems(this.requireEngine().state, { ...host, ...(this.addon["interconnect.get"] ? { interconnect: true } : {}), ...(faults !== undefined ? { faults } : {}) });
       return { ...items, ...(text ? { text: itemsText(items, { all: !!all }) } : {}) };
     },
@@ -3739,8 +3752,9 @@ export class Session {
     },
     // Examples (Q0062): cells that come with Qixi, copied whole into the knowledge base.
     "examples.list": ({ app }) => {
-      const examples = listExamples(this.workspace, app === "niulang" || (app === "zhinu" && this.features.isOn("niulang")));
-      const from = app === "niulang" && this.workspace ? exampleCells(this.workspace) : undefined;
+      const index = this.workspace ? cellIndex(this.workspace) : [];
+      const examples = listExamples(this.workspace, app === "niulang" || (app === "zhinu" && this.features.isOn("niulang")), index);
+      const from = app === "niulang" && this.workspace ? exampleCells(this.workspace, index) : undefined;
       return { examples: from ? examples.map((x) => ({ ...x, ...(from.has(x.id) ? { cells: from.get(x.id)! } : {}) })) : examples };
     },
     "examples.of": () => {
@@ -4344,10 +4358,11 @@ export class Session {
     },
     "cell.open": async ({ id: called }, client) => {
       this.keepIds(); // one engine for one folder: a cell open under a name it no longer has is found
-      let id = this.idNow(called);
+      const index = this.cellsNow(); // read once for everything up to the first wait
+      let id = this.idNow(called, index);
       // An old link's folder name, when one cell has it: only opening may go by that (Qixi Q0084).
-      const link = id === called && !this.opened.has(id) && this.workspace && isKb(this.workspace) ? cellOfOldLink(this.workspace, called) : undefined;
-      if (link) id = cellIdOfEntry(link, cellIndex(this.workspace!));
+      const link = id === called && !this.opened.has(id) && this.workspace && isKb(this.workspace) ? cellOfOldLink(this.workspace, called, index) : undefined;
+      if (link) id = cellIdOfEntry(link, index);
       const opened = () => {
         const saveProblem = this.saveNote(this.opened.get(id));
         return { designId: id, ...(link?.guess ? { guess: true as const } : {}), ...(saveProblem ? { saveProblem } : {}) };
@@ -4386,15 +4401,15 @@ export class Session {
         return opened();
       }
       // One scan of the knowledge base for the whole open (batch 41 z1; it was one per lookup).
-      const ws = scanWorkspace(this.workspace);
-      const d = this.allDesigns(ws).find((x) => x.id === id);
+      const ws = scanWorkspace(this.workspace, index);
+      const d = this.allDesigns(ws, index).find((x) => x.id === id);
       if (!d) throw new Error(`No design ${id}`);
       const sources = new Map<string, string>();
       // Saved before? Continue from there (knowledge, walkthroughs, edits): the KiCad files aren't needed,
       // so a deleted or broken original can't stop it opening (D0058). Otherwise start from the KiCad files.
       // Its whiteboards as read now are the ones this design has seen (Q0031: a save never removes one Niulang added).
-      const from = this.workspace && isKb(this.workspace) ? resolveCell(this.workspace, id)?.dir : undefined;
-      const { files: saved, onDisk } = this.workspace ? this.readCell(designDir(this.workspace, id, ws), from && join(this.workspace, from)) : { files: undefined, onDisk: undefined };
+      const from = this.workspace && isKb(this.workspace) ? resolveCell(this.workspace, id, index)?.dir : undefined;
+      const { files: saved, onDisk } = this.workspace ? this.readCell(designDir(this.workspace, id, ws, index), from && join(this.workspace, from)) : { files: undefined, onDisk: undefined };
       const project = d.own || d.copyOnly || saved
         ? undefined
         : await importKicadSchematic(d.root, async (f) => {
@@ -4420,13 +4435,14 @@ export class Session {
       }
       let engine: Engine, savedHistory: HistoryBatch[];
       if (saved) {
-        ({ engine, savedHistory } = this.engineOf(saved, this.workspace ? designDir(this.workspace, id) : undefined));
+        ({ engine, savedHistory } = this.engineOf(saved, this.workspace ? designDir(this.workspace, id, ws, index) : undefined));
       } else {
         if (!project) throw new Error(`The saved copy of ${id} is missing`);
         engine = Engine.fromImport(project, client.actor, host, `${d.source ?? d.id}/${d.root}`);
         savedHistory = [];
       }
-      const home = this.workspace && isKb(this.workspace) ? resolveCell(this.workspace, id)?.dir : undefined;
+      // A KiCad file was waited for: the cells are looked at again.
+      const home = this.workspace && isKb(this.workspace) ? resolveCell(this.workspace, id, saved ? index : undefined)?.dir : undefined;
       const od: OpenDesign = { design: d, ...(home ? { cellDir: home } : {}), engine, sources, savedHistory, selections: new Selections(), moves: { schematic: new LastMoves(), layout: new LastMoves() } };
       this.follow(od);
       this.opened.set(id, od);
@@ -5099,7 +5115,7 @@ export class Session {
       const w = od.engine.state.walkthroughs[walkthrough];
       if (!w) throw new Error(`No steps ${walkthrough} in ${home}`);
       const i = Math.max(0, Math.min(w.steps.length - 1, Math.floor(step) - 1));
-      const marks = stepMarks(w, i, (id) => this.idNow(id));
+      const index = this.cellsNow(), marks = stepMarks(w, i, (id) => this.idNow(id, index));
       const byCell = marksByCell(marks, home);
       let shown = 0;
       const closed: string[] = [];
@@ -5209,10 +5225,11 @@ export class Session {
           const ws = this.workspace;
           if (!ws) return undefined;
           const rel = (dir: string) => relative(ws, itemDir(dir)).replace(/\\/g, "/");
-          let d: { id: string; name: string; dir: string } | undefined = scanWorkspace(ws).find((w) => rel(w.dir) === cellDir);
+          const index = this.cellsNow(), scan = scanWorkspace(ws, index);
+          let d: { id: string; name: string; dir: string } | undefined = scan.find((w) => rel(w.dir) === cellDir);
           // A cell open somewhere whose folder holds only its runs so far (a KiCad cell not changed yet): its engine.
           if (!d) for (const [id, o] of this.opened) {
-            const dir = designDir(ws, id);
+            const dir = designDir(ws, id, scan, index);
             if (dir && rel(dir) === cellDir) {
               d = { id, name: o.engine.state.name, dir };
               break;

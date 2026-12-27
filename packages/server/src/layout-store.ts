@@ -26,7 +26,7 @@ import {
   BLOCK_CELL, type Cell, checkLayoutHeader, ensureLayoutIds, FLIPS_RIGHT_SINCE, flipOriginals, readOldLayout, repairFlips, footprintLibId, layoutHash, sameFootprint, fillZones, pourFailedText, headerHasLayout, LAYOUT_JSONL, LAYOUT_TECHNOLOGY_JSON, type Layout, type LayoutHeader, layoutFromLines, layoutToLines, namedCells, resolveRules, type Technology, timeIdBase, zoneFillKey, zonesWithoutFill,
 } from "@zhinu/board";
 import { CHAT_LAYOUT_PROPOSALS_DIR, KB_CONFIG_PATH, readHistory, type HistoryEntry } from "@zhinu/kb";
-import { relKey, appendHistoryFile, cellIdentity, findCellByRef, readJsonlFile, setLayoutFootprintSource, writeJsonlFile } from "@zhinu/kb-host";
+import { type CellEntry, relKey, appendHistoryFile, cellIdentity, cellIndexOnce, findCellByRef, readJsonlFile, setLayoutFootprintSource, writeJsonlFile } from "@zhinu/kb-host";
 import { kicadFootprintReader } from "./export.ts";
 import { poursAfterReading, type PourStates, zoneKey } from "./pour-state.ts";
 import { importKicadLayout, writeStarterPcb } from "@zhinu/kicad-io";
@@ -153,8 +153,8 @@ export function kicadFootprintCell(libId: string, footprint: (id: string) => str
  * A cell of the knowledge base by id (a project cell made from a footprint changed on one board, a library cell's
  * footprint) as a layout cell named `name`: its own `views/layout/layout.jsonl`.
  */
-export function kbLayoutCell(kb: string, id: string, technology: Technology): Cell | undefined {
-  const hit = findCellByRef(kb, id);
+export function kbLayoutCell(kb: string, id: string, technology: Technology, index?: CellEntry[]): Cell | undefined {
+  const hit = findCellByRef(kb, id, index);
   if (!hit) return undefined;
   const view = join(kb, hit.dir, "views", "layout");
   if (!existsSync(join(view, LAYOUT_JSONL))) return undefined;
@@ -178,10 +178,10 @@ export function installLayoutFootprintSource(): void {
   setLayoutFootprintSource(read ? (libId, technology) => kicadFootprintCell(libId, read, technology) : undefined);
 }
 
-/** The default source: the knowledge base's cells by id, then KiCad's library (when the host can read it). */
+/** The default source: the knowledge base's cells by id, then KiCad's library (when the host can read it). For one read or write of a layout: it looks at the cells once. */
 export function defaultCellSource(viewDir: string, footprint?: (libId: string) => string | undefined): CellSource {
-  const kb = kbRootOf(viewDir);
-  return (name, technology) => (kb ? kbLayoutCell(kb, name, technology) : undefined) ?? (footprint && name.includes(":") ? kicadFootprintCell(name, footprint, technology) : undefined);
+  const kb = kbRootOf(viewDir), index = kb ? cellIndexOnce(kb) : undefined;
+  return (name, technology) => (kb ? kbLayoutCell(kb, name, technology, index!()) : undefined) ?? (footprint && name.includes(":") ? kicadFootprintCell(name, footprint, technology) : undefined);
 }
 
 // ---------------------------------------------------------------------------------------------------------------------

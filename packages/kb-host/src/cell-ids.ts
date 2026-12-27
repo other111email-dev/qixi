@@ -9,7 +9,7 @@
  *    through it. `cellOfOldLink` also tries the folder's name, for opening an old link, and nothing else.
  */
 import { basename } from "node:path";
-import { cellIndex, type CellEntry } from "./cell-index.ts";
+import { cellIndex, cellIndexOnce, type CellEntry } from "./cell-index.ts";
 
 /** Every cell's id by its folder, worked out once per index (`cellIndex` gives the same one while nothing changed). */
 const idsOf = new WeakMap<readonly CellEntry[], Map<string, string>>();
@@ -147,7 +147,7 @@ function withNow(v: unknown, path: string[], now: (ref: string) => string): unkn
 export function cellNamesNow<T>(kb: string, method: string, params: T): T {
   const paths = CELL_PARAMS.get(method);
   if (!paths || !params || typeof params !== "object" || Array.isArray(params)) return params;
-  let index: CellEntry[] | undefined;
-  const now = (ref: string) => cellIdNow(kb, ref, (index ??= cellIndex(kb)));
+  const index = cellIndexOnce(kb);
+  const now = (ref: string) => cellIdNow(kb, ref, index());
   return paths.reduce<unknown>((v, path) => withNow(v, path.replaceAll("[]", "").split("."), now), params) as T;
 }

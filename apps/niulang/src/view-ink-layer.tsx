@@ -104,7 +104,7 @@ export function ViewInk({ ink, host, cam }: { ink: InkStore; host: React.RefObje
   const win = `${s.slot.index}`;
   useDrawTarget(viewTarget(`view:${win}:${model.id}`, () => host.current, now, model.title, () => ink.marks()));
   const cur = now();
-  const st = ink as InkStore & Partial<Pick<NiulangInkStore, "addEmbed" | "follows" | "flatten" | "putIn3d" | "through" | "rewrite">>;
+  const st = ink as InkStore & Partial<Pick<NiulangInkStore, "addEmbed" | "follows" | "flatten" | "putIn3d" | "through" | "rewrite" | "notSaved" | "notSavedElsewhere" | "discardElsewhere" | "saveAgain">>;
   // Only the first window open on this cell writes followed ink back (the others draw it where it is).
   const writer = useSyncExternalStore(ink.subscribe, () => st.follows?.(win, model.id) ?? true);
 
@@ -157,6 +157,9 @@ export function ViewInk({ ink, host, cam }: { ink: InkStore; host: React.RefObje
   }, [lines, s.dark, s.loaded]);
   useEffect(() => () => s.viewer.current?.setInk3d([]), []);
   const reading = cur ? lastReading(marks, cur) : undefined;
+  // Shown here only: a save that failed (Qixi Q0107).
+  const failed = st.notSaved?.(model.id), away = failed ? undefined : st.notSavedElsewhere?.(model.id);
+  const said = (p: Promise<void>) => void p.catch((e: unknown) => s.setError(e instanceof Error ? e.message : String(e)));
   // Flat ink drawn from here stays flat until asked (Qixi Q0088).
   const flat = cur && st.putIn3d ? flatHere(marks, cur) : { marks: [], strokes: 0 };
 
@@ -249,6 +252,19 @@ export function ViewInk({ ink, host, cam }: { ink: InkStore; host: React.RefObje
 
   return (
     <>
+      {failed && (
+        <div className="nl-ink-read nl-ink-unsaved" role="status" data-testid="ink-unsaved" title={failed.why}>
+          <span className="nl-ink-read-words">{failed.count === 1 ? "1 stroke isn't" : `${failed.count} strokes aren't`} saved yet: {failed.why}</span>
+          <button type="button" className="chip" data-testid="ink-save-again" onClick={() => said(st.saveAgain!())}>Try again</button>
+        </div>
+      )}
+      {away && (
+        <div className="nl-ink-read nl-ink-unsaved" role="status" data-testid="ink-unsaved-away" title={away.why}>
+          <span className="nl-ink-read-words">{away.count === 1 ? "1 stroke" : `${away.count} strokes`} on {away.cells.join(", ")} {away.count === 1 ? "isn't" : "aren't"} saved yet: {away.why}</span>
+          <button type="button" className="chip" onClick={() => said(st.saveAgain!())}>Try again</button>
+          <button type="button" className="chip" data-testid="ink-discard-away" onClick={() => said(st.discardElsewhere!(model.id))}>Discard</button>
+        </div>
+      )}
       <canvas ref={faded} className="nl-faded-ink" aria-hidden data-testid="faded-ink" data-count={others.reduce((n, o) => n + o.marks.length, 0)} data-alpha={GHOST_ALPHA} data-in-model={lines.length} data-texts={lines.filter((l) => l.text).length} data-through={lines.filter((l) => l.through).length} data-selected={selected.size} data-lost={lines.filter((l) => l.lost).length} />
       {(reading || flat.strokes > 0) && (
         <div className="nl-ink-read" data-testid={reading ? "ink-read" : "ink-flat"} title={reading?.words.join("\n")}>

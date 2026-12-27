@@ -7,7 +7,7 @@
 #   sudo qixi-server backup                     a backup now (nightly by itself)
 #   sudo qixi-server restore <backup file>      put a backup's data back; the present data is moved aside, never deleted
 #   sudo qixi-server invite <name> [--as owner|editor|viewer]     a one-time sign-in link (default: editor)
-#   sudo qixi-server people …                   list, remove, cancel, set, remove-person, take-over, sign-in-with, unlink (as `zhinu people`)
+#   sudo qixi-server people …                   list, remove, cancel, set, remove-person, take-over, sign-in-with, asking, let-in, refuse, let-anyone-in, unlink (as `zhinu people`)
 #   sudo qixi-server status
 #
 # <folder>: Qixi's source: a git checkout (its committed files are taken) or an unpacked copy. Default: this one.

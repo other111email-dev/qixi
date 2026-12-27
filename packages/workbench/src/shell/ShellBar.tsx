@@ -38,7 +38,7 @@ export interface ShellBarProps {
    * when something does; click opens the session map, which is a Settings section now. Shown with the add-on on.
    */
   leaves?: { out: boolean; title: string; open(): void };
-  /** Settings (Zhinü D0295, was Features): shown with a live session; `pending`: add-ons an agent asked for. */
+  /** Settings (Zhinü D0295, was Features): shown with a live session; `pending`: what agents ask for, and people who ask to join. */
   settings?: ShellToggle & { pending: number };
   chat: ShellToggle;
   theme: { choice: ShellTheme; set(c: ShellTheme): void };
@@ -126,7 +126,7 @@ export function ShellBar(p: ShellBarProps) {
       <div className="bar-right" role="group" aria-label="Settings, chat and connection">
       {p.settings && (
         <button className={`icon${p.settings.on ? " on" : ""}`} onClick={p.settings.toggle} aria-pressed={p.settings.on} aria-label="Settings" title="Settings: add-ons, chat and models, hotkeys, display, the companion, the knowledge base (Zhinü D0295)">
-          Settings{p.settings.pending ? <sup className="badge" aria-label={`${p.settings.pending} agent requests waiting`}>{p.settings.pending}</sup> : null}
+          Settings{p.settings.pending ? <sup className="badge" aria-label={`${p.settings.pending} requests waiting`}>{p.settings.pending}</sup> : null}
         </button>
       )}
       <button className={`icon${p.chat.on ? " on" : ""}`} onClick={p.chat.toggle} aria-pressed={p.chat.on} title="Chat with an AI agent">Chat</button>

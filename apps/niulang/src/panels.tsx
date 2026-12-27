@@ -43,6 +43,7 @@ import { camTick, type CamTick, useCamTick, useValue } from "./view-stores.ts";
 import { type Highlight, type MarkerSpec, Viewer, type ViewerCamera } from "@qixi/view3d/viewer";
 import { makeHighlights } from "./make-open.ts";
 import { onBreadboard } from "./workspace-rows.ts";
+import { useFirstPicture } from "./wired/first-picture.ts";
 import { useSlicer } from "./slicer-open.ts";
 // The breadboard and its run on the 3D view (Niulang 0257): loads when a window first shows one.
 const SlicerForm = lazyPanel(() => import("./slicer-form.tsx"), "SlicerForm", null);
@@ -403,7 +404,10 @@ export function ViewPanel({ ink, searchFirst, find }: { ink: InkStore; searchFir
     return next;
   });
   // The cell's breadboard beside its own assembly, in one picture and one run (batch 47 item 3).
-  const benchHere = !bench && model?.kind === "assembly" && model.id === s.selected && onBreadboard(s.items.find((i) => i.id === s.selected));
+  const hasBench = onBreadboard(s.items.find((i) => i.id === s.selected));
+  const benchHere = !bench && model?.kind === "assembly" && model.id === s.selected && hasBench;
+  // Its code loads while the cell is read, not after.
+  useEffect(() => { if (hasBench) BreadboardLayer.preload(); }, [hasBench]);
   // The review lens (Niulang D0192–D0194): what the agent just did, read when the item opens or changes.
   const lens = useReviewLens();
   const exactForm = useExactForm();
@@ -414,6 +418,8 @@ export function ViewPanel({ ink, searchFirst, find }: { ink: InkStore; searchFir
   const partName = model?.kind === "assembly" && overBody ? model.instances.find((i) => bodies.some((b) => b.key === overBody && b.instance === i.id))?.alias : undefined;
   const host = useRef<HTMLDivElement>(null);
   const [no3d, setNo3d] = useState(false);
+  // Both in one first picture (batch 52 item 2). Until the list of cells is in, whether there is a breadboard isn't known.
+  const first = useFirstPicture(viewer, !no3d && !bench && model?.kind === "assembly" && model.id === s.selected ? model.id : undefined, s.items.some((i) => i.id === s.selected) ? benchHere : undefined);
   /** The assembly's parts that couldn't be drawn, in words. */
   const [unread, setUnread] = useState<string>();
   const slicing = useSlicer();
@@ -456,6 +462,7 @@ export function ViewPanel({ ink, searchFirst, find }: { ink: InkStore; searchFir
     // The 3D window in front's (two 3D windows, batch 26 N3); set again when another comes to the front (below).
     if (import.meta.env.DEV) testHooks.current = { project: (p: [number, number, number]) => v.project(p), setCamera: (c: ViewerCamera) => v.setCamera(c), camera: () => v.getCamera(), ink3d: () => v.ink3dCount(), model: () => modelNow.current, pick: (x: number, y: number, skip?: string) => v.pickPoint(x, y, skip ? { skip } : {}), drawGhostLines: () => v.drawGhostLines(), sketchLines: (id: string) => v.sketchLineCount(id), sketchExternal: (id: string) => v.sketchExternalCount(id), pose: (inst: string) => v.poseOf(inst), clashes: () => v.clashCount(), routes: () => v.routeCount(), routeHandles: () => v.routeHandleCount(), snapDot: (tone?: "hover" | "picked" | "selected") => v.snapDotAt(tone), cube: (key?: string) => v.cubeInfo(key), section: () => v.sectionOf(), litFaces: (tone: Highlight["tone"]) => v.litFaces(tone) };
     if (!camera) firstModel.current = undefined;
+    first.parts(undefined);
     setBuilt((n) => n + 1);
     return () => {
       if (firstModel.current) kept.current = { model: firstModel.current, camera: v.getCamera() };
@@ -474,19 +481,21 @@ export function ViewPanel({ ink, searchFirst, find }: { ink: InkStore; searchFir
     if (!v) return;
     setUnread(undefined);
     // Nothing (yet) of the open item: an empty view, never the previous item's bodies (Niulang D0053).
-    if (!model) { void v.show([], [], { plates: [] }); return; }
+    if (!model) { first.parts(undefined); void v.show([], [], { plates: [] }); return; }
     // The breadboard is drawn by its own layer; the cell's 3D is fitted afresh when it comes back.
-    if (bench) { firstModel.current = undefined; void v.show([], [], { keepCamera: true, plates: [] }).then(() => { firstDrawn(); }, () => firstDrawn()); return; }
+    if (bench) { first.parts(undefined); firstModel.current = undefined; void v.show([], [], { keepCamera: true, plates: [] }).then(() => { firstDrawn(); }, () => firstDrawn()); return; }
     const keep = firstModel.current === model.id;
-    firstModel.current = model.id;
+    if (!keep) first.parts(undefined);
     // In an assembly one part that can't be read is named and the others are shown (batch 49, now here: Qixi Q0099).
     const failed = new Map<string, string>(), nameOf = (id: string) => model.instances.find((i) => i.id === id)?.alias ?? id;
     let on = true;
     v.show(bodies, holes, { keepCamera: keep, plates: s.plates, ...(model.kind === "assembly" ? { unread: (b: { instance: string }, e: unknown) => failed.set(nameOf(b.instance), e instanceof Error ? e.message : String(e)) } : {}) }).then((reshaped) => {
       if (reshaped.length) followPicks(sNow.current, v, reshaped);
       s.setLoaded((n) => n + 1);
+      // Only now is it framed: a second reading that overtakes the first frames it still.
+      if (on) { firstModel.current = model.id; first.parts({ framed: !keep }); }
       if (on && failed.size) setUnread(`Couldn't be drawn: ${[...failed].map(([name, why]) => `${name} (${why})`).join(", ")}`);
-    }, (e: unknown) => { firstDrawn(); s.fail(e); });
+    }, (e: unknown) => { if (on) first.parts({ framed: false }); firstDrawn(); s.fail(e); });
     return () => { on = false; };
   }, [bodies, holes, s.plates, model, built, bench]);
   // Drawn and shown (after the render that says so): the side panels' calls held while the item opened go now (batch 41
@@ -614,7 +623,7 @@ export function ViewPanel({ ink, searchFirst, find }: { ink: InkStore; searchFir
           ))}
         </div>
       )}
-      <div className="nl-canvas" ref={host} data-testid="viewer" data-loaded={s.loaded} onMouseDown={keepTyping}>
+      <div className={`nl-canvas${first.held ? " held" : ""}`} ref={host} data-testid="viewer" data-loaded={s.loaded} onMouseDown={keepTyping}>
         {hover && (
           <div className="lod-tip" style={{ left: hover.x + 14, top: hover.y + 10 }} data-testid="hover-tip">
             {partName && <b>{partName} · </b>}
@@ -627,6 +636,7 @@ export function ViewPanel({ ink, searchFirst, find }: { ink: InkStore; searchFir
           </div>
         )}
         {unread && <div className="nl-unread" role="alert" data-testid="assembly-unread"><span className="level-fail">{unread}</span></div>}
+        {!no3d && first.held && <div className="panel-empty" role="status">Opening {model?.title}…</div>}
         {!no3d && openNote(s) && <div className="panel-empty" role="status" data-testid="view-note">{openNote(s)}</div>}
         {!no3d && model && model.id === s.selected && !bench && !bodies.length && !s.plates.length && (
           <div className="panel-empty" role="status" data-testid="view-note">{model.title} has no body yet: pad a sketch (Pad a sketch… in the features on the left), or ask the chat.</div>
@@ -647,7 +657,7 @@ export function ViewPanel({ ink, searchFirst, find }: { ink: InkStore; searchFir
       </div>
       {bench ? !no3d && <BreadboardLayer host={host} built={built} width={width} /> : <>
       {/* The Drive row sits just above the key strip (Niulang D0089, D0104). */}
-      {!no3d && benchHere && <BreadboardLayer key={`in ${s.selected}`} host={host} built={built} width={width} inside />}
+      {!no3d && benchHere && <BreadboardLayer key={`in ${s.selected}`} host={host} built={built} width={width} inside={first} />}
       <DriveRow />
       {/* Cables (Qixi Q0025, batch 33 n2): routes, their length and its proposal, the drive sweep. */}
       <RoutesRow />

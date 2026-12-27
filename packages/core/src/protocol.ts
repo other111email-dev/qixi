@@ -1398,6 +1398,8 @@ export interface Events extends DatasheetEvents, Models3dEvents, LayoutEditEvent
   chat: ChatEvent;
   /** Which AIs there are, who may use them or how much is used changed (ai-protocol.ts): ask again. To owners and the person it is about. */
   ai: null;
+  /** How many ask to join this Qixi now (Qixi Q0110; additive in zhinu/v6): to owners. */
+  joinAsks: { waiting: number };
   /** The session map changed (D0078); only to connections that called session.map. */
   sessionMap: SessionMap;
   /** Wires that just carried something (no content), batched; only to connections that called session.map. */
