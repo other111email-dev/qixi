@@ -546,12 +546,17 @@ export class AccessStore {
 
   /** From now on whoever has an account at the service comes in, for ANYONE_HOURS or until `most` did. Said by whoever runs the machine. */
   letAnyoneIn(o: { level: AccessLevel; most: number; by: string }): AccessAnyone {
+    this.ownerFirst();
     const level = Level.exclude(["owner"]).safeParse(o.level).data;
     if (!level) throw new Error("Strangers come in as viewer or editor, never as owner");
     if (!Number.isInteger(o.most) || o.most < 1 || o.most > ANYONE_MOST) throw new Error(`Say how many may come in at most: a number from 1 to ${ANYONE_MOST}`);
     const now = this.now(), anyone = { level, most: o.most, came: 0, at: new Date(now).toISOString(), until: new Date(now + ANYONE_HOURS * 3600_000).toISOString(), by: o.by };
     this.write(() => this.asks.change((q) => void (q.anyone = anyone)));
     return { level, most: o.most, came: 0, until: anyone.until };
+  }
+  /** Until an owner has signed in, a stranger could come in under the name the owner is about to take. */
+  ownerFirst(): void {
+    if (!this.hasOwnerDevice()) throw new Error('No owner is signed in here yet, and a stranger could take your name. First make your own link (zhinu people invite "<your name>" --as owner), open it and sign in, then run this again');
   }
   /** Ended now. Who came in stays. False: it wasn't on. */
   stopAnyone(): boolean {
@@ -576,7 +581,7 @@ export class AccessStore {
     }
   }
 
-  /** Not one an owner said no to, nor one that was somebody's here and was ended: removing somebody has to hold. */
+  /** Not one an owner said no to, nor one that was somebody's here and was ended: removing somebody has to hold. Known from the day asking or this was first turned on. */
   private mayComeIn(q: Asks | undefined, account: ServiceAccount): boolean {
     return !!this.anyoneOf(q) && !q!.refused.some((x) => isAccount(x, account)) && !q!.ended.some((x) => isAccount(x, account));
   }

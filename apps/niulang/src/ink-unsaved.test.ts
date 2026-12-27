@@ -250,10 +250,13 @@ describe("ink on a 3D view while it is being saved", () => {
     t.keep.write([{ space: A, strokes: [stroke("a")], at: "2026-12-27T00:00:00Z" }]);
     let listed = () => {};
     s.listing = new Promise((go) => (listed = go));
+    s.slow = true;
     const store = page(s, t.keep), other = page(s);
     const loaded = store.load(), otherLoaded = other.load();
     await tick();
-    expect(strokesOf(s.all() as never)).toEqual(["a"]); // saved, after the list was read
+    expect(s.all()).toEqual([]); // both lists are read by now
+    await s.go();
+    expect(strokesOf(s.all() as never)).toEqual(["a"]);
     listed();
     await Promise.all([loaded, otherLoaded]);
     expect(strokesOf(store.marks())).toEqual(["a"]);
