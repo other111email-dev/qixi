@@ -13,11 +13,7 @@ import { freeOrbit, levelUp } from "@qixi/workbench/orbit";
 import { LineMaterial } from "three/examples/jsm/lines/LineMaterial.js";
 import { LineSegments2 } from "three/examples/jsm/lines/LineSegments2.js";
 import { LineSegmentsGeometry } from "three/examples/jsm/lines/LineSegmentsGeometry.js";
-<<<<<<< HEAD
-import { type BodyColours, type BodyView, type Box3, boxInView, fitDistance, unionBox, colourOfFace, type Corner, type InkBody, cornersOf, isCornerRef, type FaceFit, fitFace, followFaces, type MeasureTarget, type MeshEdge, meshEdges, type NamedRef, nearestSnap, placeTarget, type RouteSegment, SEGMENT, type SliceLayers, sliceSegments, type SnapPoint, snapPoints, type StrengthField, type Transform, type Vec3 } from "@niulang/core";
-=======
-import { type BodyColours, type BodyView, type Box3, boxInView, fitDistance, unionBox, colourOfFace, type Corner, type InkBody, cornersOf, isCornerRef, type FaceFit, fitFace, type MeasureTarget, type MeshEdge, meshEdges, type NamedRef, nearestSnap, placeTarget, type RouteSegment, type SliceLayers, type SnapPoint, snapPoints, type StrengthField, type Transform, type Vec3 } from "@niulang/core";
->>>>>>> refs/heads/b50-trial6
+import { type BodyColours, type BodyView, type Box3, boxInView, fitDistance, unionBox, colourOfFace, type Corner, type InkBody, cornersOf, isCornerRef, type FaceFit, fitFace, followFaces, type MeasureTarget, type MeshEdge, meshEdges, type NamedRef, nearestSnap, placeTarget, type RouteSegment, type SliceLayers, type SnapPoint, snapPoints, type StrengthField, type Transform, type Vec3 } from "@niulang/core";
 import { colourVertices } from "./colour-vertices.ts";
 import { scaleColour } from "./strength-colours.ts";
 import { colourRuns, decodeStepMesh, faceOfTriangle, materialOf, readStep, STEP_MESH_SUFFIX, stepFaces, type OcctMesh, type OcctResult, type StepFace } from "@qixi/step";

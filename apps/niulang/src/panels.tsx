@@ -395,12 +395,9 @@ export function ViewPanel({ ink, searchFirst, find }: { ink: InkStore; searchFir
   const partName = model?.kind === "assembly" && overBody ? model.instances.find((i) => bodies.some((b) => b.key === overBody && b.instance === i.id))?.alias : undefined;
   const host = useRef<HTMLDivElement>(null);
   const [no3d, setNo3d] = useState(false);
-<<<<<<< HEAD
   /** The assembly's parts that couldn't be drawn, in words. */
   const [unread, setUnread] = useState<string>();
-=======
   const slicing = useSlicer();
->>>>>>> refs/heads/b50-trial6
   // The camera's tick: only what follows the camera re-renders when it moves (batch 41 r1, view-stores.ts).
   const cams = useRef<CamTick>(undefined);
   const tick = (cams.current ??= camTick());

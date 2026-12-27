@@ -22,10 +22,10 @@ let code = "";
 const NO = "This link doesn't work any more: each link works once, and only for a day. Ask the owner of this Qixi for a new one.";
 const go = () => {
   const to = new URLSearchParams(location.search).get("go") || (location.pathname === "/sign-in" ? "/" : location.pathname);
-  // Read as the browser will: it drops tabs and line breaks, so "/<tab>/other.site" is another site's address.
+  // Read as the browser will: it drops tabs and line breaks, so "/<tab>/other.site" is another site's address, and "/.//other.site" becomes one.
   let u;
   try { u = new URL(to, location.origin); } catch { u = null; }
-  location.replace(u && u.origin === location.origin ? u.pathname + u.search + u.hash : "/");
+  location.replace(u && u.origin === location.origin && !u.pathname.startsWith("//") ? u.pathname + u.search + u.hash : "/");
 };
 const use = async () => {
   $("in").disabled = true;
