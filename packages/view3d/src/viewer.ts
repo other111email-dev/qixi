@@ -1870,14 +1870,16 @@ export class Viewer {
 
   /**
    * The bodies shown, as the ink reader takes them (Niulang D0220): meshes in the view's frame (an instance's
-   * transform applied), so a stroke read with the camera of `getCamera()` lands where it was drawn.
+   * transform applied), so a stroke read with the camera of `getCamera()` lands where it was drawn. `designed`: where the
+   * assembly has them, whatever moves them for show now (a driven joint, a walkthrough, a run).
    */
-  inkBodies(opts: { hidden?: boolean } = {}): InkBody[] {
+  inkBodies(opts: { hidden?: boolean; designed?: boolean } = {}): InkBody[] {
     const out: InkBody[] = [];
     for (const [key, b] of this.bodies) {
       if (!opts.hidden && (!b.group.visible || this.hidden.has(key))) continue;
       b.group.updateMatrix();
-      const m = b.group.matrix;
+      const own = b.spec.transform;
+      const m = opts.designed ? new THREE.Matrix4().compose(new THREE.Vector3(...own.translate), new THREE.Quaternion(...own.rotate), new THREE.Vector3(1, 1, 1)) : b.group.matrix;
       const hit = this.inkBodyCache.get(b);
       let ib = hit && hit.m.equals(m) ? hit.ib : undefined;
       if (!ib) {

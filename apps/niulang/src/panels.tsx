@@ -443,6 +443,8 @@ export function ViewPanel({ ink, searchFirst, find }: { ink: InkStore; searchFir
   sNow.current = s;
   useEffect(() => askBeforeClose(VIEW_IDS[s.slot.index]!, () => mayLoseIt(unfinished(sNow.current), win ?? window)), [s.slot.index, win]);
   const kept = useRef<{ model: string; camera: ViewerCamera }>(undefined);
+  /** The view that went had a driven joint's parts where the joint puts them. */
+  const driven = useRef(false);
   const testHooks = useRef<unknown>(undefined);
   const [built, setBuilt] = useState(0);
   // Right-click a face → Colour… (Niulang D0227).
@@ -453,6 +455,8 @@ export function ViewPanel({ ink, searchFirst, find }: { ink: InkStore; searchFir
     const camera = kept.current && kept.current.model === firstModel.current ? kept.current.camera : undefined;
     try { v = new Viewer(host.current, camera ? { camera } : {}); } catch { setNo3d(true); return; }
     viewer.current = v;
+    // In another window (Pop out, Dock) the parts stay where the slider says.
+    if (driven.current && sNow.current.drive.frame) v.setPose(sNow.current.drive.frame.transforms);
     v.onCamera = () => tick.bump();
     v.onHover = (hit, at) => s.setHover(hit ? { hit, ...at } : undefined);
     v.onClick = (hit, shift, at) => clickRef.current(hit, shift, at);
@@ -466,6 +470,8 @@ export function ViewPanel({ ink, searchFirst, find }: { ink: InkStore; searchFir
     setBuilt((n) => n + 1);
     return () => {
       if (firstModel.current) kept.current = { model: firstModel.current, camera: v.getCamera() };
+      const f = sNow.current.drive.frame;
+      driven.current = !!f && v.isPosed(f.transforms);
       v.dispose();
       viewer.current = undefined;
     };
