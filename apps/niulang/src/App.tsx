@@ -32,7 +32,7 @@ import { frontView, isViewId, NEW_VIEW_EVENT, OPEN_WHITEBOARD_EVENT, openWindows
 import { KeymapCtx, NIULANG_APP_ACTIONS, NiulangHotkeys, niulangKeys, useKeymap, useNiulangKeymap, usePrefs } from "./keys.tsx";
 import { kbInkStore, type KbInkEvents, kbWhiteboardStore, type KbCall, whiteboardItem } from "./stores.ts";
 import { NiulangSettingsCtx, SettingsPanel } from "./settings.tsx";
-import { applyViewCube, connectionLost, looksOnly, setDrawLooksOnly, justReloaded, lazyPanel, narrowWindow, PeopleHere, useConnectionLost, usePeopleHere, watchTyping } from "@qixi/workbench";
+import { applyViewCube, connectionLost, looksOnly, setDrawLooksOnly, justReloaded, lazyPanel, narrowWindow, PeopleHere, useConnectionLost, usePeopleHere, watchLine, watchTyping } from "@qixi/workbench";
 // Windows whose code loads the first time they open (batch 41 p2, F20): the library (its own 3D previews) and the
 // Knowledge window; the sketcher and the Drawing window since batch 44.
 const LibraryPanel = lazyPanel(() => import("./library-panel.tsx"), "LibraryPanel");
@@ -61,15 +61,15 @@ export function App() {
   const [conn, setConn] = useState<{ client: NiulangClient; me: Actor } | { error: string }>();
   useEffect(() => {
     let live = true;
-    let c: NiulangClient | undefined;
+    let c: NiulangClient | undefined, unwatch: (() => void) | undefined;
     watchTyping(window);
-    connect().then((x) => { c = x.client; if (!live) return x.client.close(); setConn(x); void x.client.closed.then(() => live && connectionLost()); }, (e: Error & { served?: boolean }) => {
+    connect().then((x) => { c = x.client; if (!live) return x.client.close(); setConn(x); unwatch = watchLine(x.client); void x.client.closed.then(() => live && connectionLost()); }, (e: Error & { served?: boolean }) => {
       if (!live) return;
       setConn({ error: e.message });
       // There is a server, or was a moment ago: it is asked again.
       if (e.served || justReloaded()) connectionLost();
     });
-    return () => { live = false; c?.close(); };
+    return () => { live = false; unwatch?.(); c?.close(); };
   }, []);
   if (!conn || "error" in conn) {
     return (

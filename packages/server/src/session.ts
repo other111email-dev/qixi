@@ -1946,6 +1946,13 @@ export class Session {
     });
   }
 
+  /** Whose connection this is and the cell it is on, for the server's log. */
+  whoIsOn(ws: unknown): string {
+    const c = [...this.clients.values()].find((x) => x.ws === ws);
+    if (!c) return "not known";
+    return `${this.standing(c)?.person ?? c.actor?.id ?? "no name yet"}, ${this.designIdOf(c) ?? "no cell open"}`;
+  }
+
   /** Attach a new connection (a WebSocket, or an in-process one). `info`: how it connected, for the session map (D0078). */
   connect(ws: ServerSocket, how: { userAgent?: string; inProcess?: boolean; access?: Access } = {}): void {
     const { access, ...info } = how;
