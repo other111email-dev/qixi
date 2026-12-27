@@ -28,16 +28,40 @@ export interface AccessDevice {
   at: string;
   expires: string;
   lastSeen: string;
+  /** A program of theirs with a key, not a browser (Q0081). */
+  program?: boolean;
 }
 
-/** How this connection is known. `open`: from this computer with sign-in off (the default in a source checkout). */
+/** Services whose accounts people can sign in with, where the owner set one up (Q0106). */
+export const SIGN_IN_SERVICES = ["google", "github"] as const;
+export type SignInService = (typeof SIGN_IN_SERVICES)[number];
+export const SERVICE_NAME: Record<SignInService, string> = { google: "Google", github: "GitHub" };
+
+/** An account at such a service that a person here signs in with. `name`: its address or handle, only to read. */
+export interface AccessAccount {
+  id: string;
+  person: string;
+  service: SignInService;
+  name?: string;
+  at: string;
+}
+
+/**
+ * How this connection is known. `open`: from this computer with sign-in off (the default in a source checkout). `key`:
+ * a program of a person's own (their Claude Code) with a key they made for it.
+ */
 export interface AccessMe {
   person: string;
   level: AccessLevel;
-  via: "open" | "device" | "program";
+  via: "open" | "device" | "program" | "key";
   /** Sign-in is on for every connection, this computer's too. */
   signIn: boolean;
   device?: string;
+  /** This Qixi has backups an owner can see (Q0065). */
+  backups?: boolean;
+  /** The person's own accounts at Google or GitHub, and the services this Qixi offers (`access.me`, not `hello`). */
+  accounts?: AccessAccount[];
+  services?: SignInService[];
 }
 
 /** A link to give to a person: opened once, it signs that browser in. `urls` are complete addresses. */
@@ -55,6 +79,8 @@ export interface AccessList {
   people: AccessPerson[];
   invites: AccessInvite[];
   devices: (AccessDevice & { connected: boolean; current: boolean })[];
+  /** What people sign in with besides links (Q0106); none: left out. */
+  accounts?: AccessAccount[];
   signIn: boolean;
   /** The addresses other devices open: a server's public one (Q0059), or those on the Wi-Fi (ZHINU_LAN=1); none: only this computer reaches Qixi. */
   lan: string[];
@@ -73,7 +99,13 @@ export interface AccessMethods {
   "access.invite": { params: { person: string; level: AccessLevel }; result: AccessLink };
   "access.cancelInvite": { params: { id: string }; result: null };
   "access.removeDevice": { params: { id: string }; result: null };
+  /** End signing in with an account: a person their own, an owner anybody's. The browsers it signed in are signed out, but for the one that asks. */
+  "access.unlink": { params: { id: string }; result: null };
   "access.setLevel": { params: { person: string; level: AccessLevel }; result: null };
+  /** Sign somebody out everywhere: their browsers, programs, unused links and accounts at Google or GitHub end. They stay on the list. */
+  "access.signOutPerson": { params: { person: string }; result: null };
+  /** Take somebody off the list: their devices and links end, and what the owner opened to them (a server AI, limits) goes. Their designs and chats stay. */
+  "access.removePerson": { params: { person: string }; result: null };
   "access.phone": { params: Record<string, never>; result: AccessPhone };
 }
 
@@ -84,10 +116,15 @@ export function accessAllows(level: AccessLevel, needed: AccessLevel): boolean {
   return RANK[level] >= RANK[needed];
 }
 
+/** Refused by design: this person may not do it. An answer says so (`refused`), so that "Report a problem" doesn't take it for a fault. */
+export class AccessRefusal extends Error {}
+
+/** The levels as people read them. */
+export const PERMISSION: Record<AccessLevel, string> = { owner: "Owner", editor: "Edit", viewer: "View" };
 /** The refusal, in words for the person. */
-export function accessRefusal(level: AccessLevel, needed: AccessLevel, method: string): string {
+export function accessRefusal(level: AccessLevel, needed: AccessLevel): string {
   const may = level === "viewer" ? "look, not change anything" : "edit designs and run simulations";
   return needed === "owner"
-    ? `Only the owner of this Qixi can do that (${method}, Q0058). You're here as ${level === "viewer" ? "a viewer" : "an editor"}: you can ${may}.`
-    : `You're here as a viewer: you can ${may}. Ask the owner of this Qixi if you need to (${method}, Q0058).`;
+    ? `Only the owner of this Qixi can do that. You have the permission ${PERMISSION[level]}: you can ${may}.`
+    : `You have the permission View: you can ${may}. Ask the owner of this Qixi if you need to.`;
 }

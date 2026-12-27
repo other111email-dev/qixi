@@ -13,11 +13,11 @@ const project = (): Project => ({
 });
 
 describe("Workspace rows: a cell's views (Q0029)", () => {
-  it("one design row; under it only views in the one order, no children, Zhinü's own unmarked and Niulang's 'in Niulang'", () => {
+  it("one design row; under it only views in the one order, no children, unmarked when they open in this page (3D too, Q0090, and a drawing, Q0100)", () => {
     const items = designItems(project(), {
       id: "ecc83-pp", label: "ecc83-pp", files: ["exports/bom.csv", "exports/netlist.net"],
       layout: { kind: "pcb", technology: "2-layer" }, checks: { drc: 0, lvs: null }, symbol: { pins: 4 },
-      views: ["3d", "datasheet", "layout", "schematic", "simulation", "symbol"],
+      views: ["3d", "drawing", "datasheet", "layout", "schematic", "simulation", "symbol"],
       designs: [{ id: "ecc83-pp", label: "ecc83-pp", kind: "pcb" }, { id: "my/amp_core", label: "amp_core", kind: "ic", technology: "GF180MCU" }],
     });
     expect(items.others.map((o) => o.id)).toEqual(["my/amp_core"]); // still there for agents and a die's name
@@ -28,18 +28,37 @@ describe("Workspace rows: a cell's views (Q0029)", () => {
     expect(kids.map((c) => `${c.icon} ${c.label}${c.badge ? ` [${c.badge}]` : ""}${c.note ? ` (${c.note})` : ""}`)).toEqual([
       "📄 Schematic [ERC ✓]",
       "🔣 Symbol (4 pins)",
-      "▦ Layout [DRC ✓] (2-layer)",
+      "🖼️ Layout [DRC ✓] (2-layer)",
       "📑 Datasheet",
-      "🧊 3D (in Niulang)",
+      "🧊 3D",
+      "📐 Drawing",
       "📖 Knowledge", // the cell's wiki (Qixi Q0043): after the views, not one of them
     ]);
     // Gone from the tree: Checks, Interconnect, Outputs, Simulations, Faults, Notes, Whiteboards (their windows have them).
     expect(kids.some((c) => /Checks|Outputs|Whiteboard|Simulation|Notes|Faults|Interconnect/.test(c.label))).toBe(false);
     for (const c of kids) expect(c.children).toBeUndefined();
-    // Add a view… offers only what can be started: here a whiteboard (Q0031: made on purpose, never by opening).
-    expect(addableViews(items).map((a) => a.key)).toEqual(["whiteboard"]);
+    // Add a view… offers only what can be started: here a program (D0529) and a whiteboard (Q0031: made on purpose, never by opening).
+    expect(addableViews(items).map((a) => a.key)).toEqual(["assembly", "code", "whiteboard"]);
+    // With a program: its Code row after Schematic, opening the Code window, and no Code in Add a view….
+    const withCode = { ...items, views: [...(items.views ?? []), "code"] };
+    expect(itemsRows(withCode)[0]!.children!.slice(0, 2).map((c) => c.label)).toEqual(["Schematic", "Code"]);
+    expect(viewOpen(withCode, "code")).toEqual({ kind: "code" });
+    expect(addableViews(withCode).map((a) => a.key)).toEqual(["assembly", "whiteboard"]);
+    // On a breadboard (Niulang 0257): its Assembly (Q0072), opening in the 3D window with its schematic for cross-probing (Q0099), parts placed by hand or not.
+    const asm = (i: typeof items) => itemsRows(i)[0]!.children!.filter((c) => /Assembly|Breadboard/.test(c.label)).map((c) => [c.label, c.note, c.children]);
+    const onBoard = { ...withCode, views: [...withCode.views, "breadboard"] }, both = { ...onBoard, views: [...onBoard.views, "assembly"] }, mech = { ...withCode, views: [...withCode.views, "assembly"] };
+    for (const i of [onBoard, both]) {
+      expect(asm(i)).toEqual([["Assembly", undefined, undefined]]);
+      expect(viewOpen(i, "assembly")).toEqual({ kind: "breadboard" });
+      expect(viewOpen(i, "layout")).toEqual({ kind: "board" });
+    }
+    // Mechanical parts only: in the 3D window.
+    expect(asm(mech)).toEqual([["Assembly", undefined, undefined]]);
+    expect(viewOpen(mech, "assembly")).toEqual({ threeD: true });
+    expect(addableViews(both).map((a) => a.key)).toEqual(["whiteboard"]);
     expect(viewOpen(items, "layout")).toEqual({ kind: "board" });
-    expect(viewOpen(items, "3d")).toEqual({ other: "niulang" });
+    expect(viewOpen(items, "3d")).toEqual({ threeD: true });
+    expect(viewOpen(items, "drawing")).toEqual({ drawing: true });
     // cell_items in words still lists everything, and says which views the person sees.
     expect(items.entries.map((e) => e.key)).toContain("whiteboards");
   });
@@ -51,16 +70,16 @@ describe("Workspace rows: a cell's views (Q0029)", () => {
     expect(kids.map((c) => c.label)).toEqual(["Schematic", "Knowledge", "＋ Add a view…"]);
     expect(kids.some((c) => /Make a symbol|Start a layout/.test(c.label))).toBe(false);
     const add = kids.at(-1)!;
-    expect(add.choices!.map((c) => c.label)).toEqual(["Symbol", "Layout", "Whiteboard"]);
+    expect(add.choices!.map((c) => c.label)).toEqual(["Symbol", "Layout", "Assembly", "Code", "Whiteboard"]);
     for (const c of add.choices!) c.run();
-    expect(started).toEqual(["makeSymbol", "startBoard", "newWhiteboard"]);
+    expect(started).toEqual(["makeSymbol", "startBoard", "newBreadboard", "code", "newWhiteboard"]);
     // With a whiteboard: its row (opening the whiteboard window), and no Whiteboard in Add a view….
     const p = project();
     p.sketches = { w1: { id: "w1", name: "Whiteboard 1", strokes: [], shapes: [] } as never };
     const withBoard = designItems(p, { id: "a", label: "amp", symbol: null });
     expect(itemsRows(withBoard)[0]!.children!.map((c) => c.label)).toEqual(["Schematic", "Whiteboard", "Knowledge"]);
     expect(viewOpen(withBoard, "whiteboard")).toEqual({ kind: "whiteboard" });
-    expect(addableViews(withBoard).map((a) => a.key)).toEqual(["symbol", "layout"]);
+    expect(addableViews(withBoard).map((a) => a.key)).toEqual(["symbol", "layout", "assembly", "code"]);
   });
 
   it("BOM & configs shows when the cell places parts (the BOM is its schematic's), with its badge", () => {

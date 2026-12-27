@@ -6,8 +6,8 @@
  * (get_hotkeys / set_hotkey with app "niulang").
  */
 import { createContext, useContext, useEffect, useMemo, useState } from "react";
-import { appKeyListener, HotkeyIndex, setKeyStripHidden, useKeyStripHidden } from "@qixi/workbench";
-import { defaultsPatch, keymapOf, keymapPatch, NIULANG_ACTIONS, type NiulangAction, type NiulangKeymap, overridesOf, type Prefs } from "@zhinu/core";
+import { appKeyListener, HotkeyIndex, savingPrefs, setKeyStripHidden, useKeyStripHidden } from "@qixi/workbench";
+import { defaultsPatch, keymapOf, keymapPatch, NIULANG_ACTIONS, type NiulangAction, type NiulangKeymap, overridesOf, type Prefs, prefsNow } from "@zhinu/core";
 import type { NiulangClient } from "./session.ts";
 
 /** The listener in every Niulang window (installed per window through the shell's setUpWindows). */
@@ -29,12 +29,14 @@ export function usePrefs(client: NiulangClient): [Prefs, (patch: Prefs) => void]
     let live = true;
     client.call("prefs.get", {}).then((p) => live && setPrefs(p), () => undefined);
     const off = client.on("prefs", setPrefs);
-    return () => { live = false; off(); };
+    // A cell got another id (Qixi Q0084): its row in the Workspace and Recent go on with it.
+    const offId = client.on("cellId", (e) => setPrefs((p) => prefsNow(p, (id) => (id === e.from ? e.to : id))));
+    return () => { live = false; off(); offId(); };
   }, [client]);
   const set = (patch: Prefs) => {
-    // Per-app lists (keymaps, the Workspace, Recent) are merged here as the server merges them: a patch names its own app only.
+    // Per-app lists (keymaps, Recent) are merged here as the server merges them: a patch names its own app only.
     setPrefs((p) => ({ ...p, ...patch, ...(patch.keymaps ? { keymaps: { ...p.keymaps, ...patch.keymaps } } : {}), ...(patch.workspace ? { workspace: { ...p.workspace, ...patch.workspace } } : {}), ...(patch.recent ? { recent: { ...p.recent, ...patch.recent } } : {}) }));
-    void client.call("prefs.set", { prefs: patch }).then(setPrefs, () => undefined);
+    void savingPrefs(patch, client.call("prefs.set", { prefs: patch })).then((p) => p && setPrefs(p));
   };
   return [prefs, set];
 }

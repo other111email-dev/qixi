@@ -40,7 +40,7 @@ test("the agent's computed trace: under Computed, its card with the formula and 
   await page.clock.resume();
   await page.goto("/?design=fixture/sim_rc");
   await expect(page.locator(".conn-live")).toBeVisible();
-  await expect(page.locator('.app[data-design="fixture/sim_rc"]')).toBeVisible({ timeout: 15_000 });
+  await expect(page.locator('.app:is([data-design="fixture/sim_rc"], [data-design="sim_rc"])')).toBeVisible({ timeout: 15_000 });
 
   const { run } = await c.call("sim.run", { analysis: { kind: "tran", stop: "4m" } });
   await c.call("view.openTab", { tab: "plot", run: run.uuid, plot: 0, title: "RC transient" });
@@ -97,7 +97,8 @@ test("the agent's computed trace: under Computed, its card with the formula and 
   await expect(card).not.toContainText("AI proposal");
   // Kept beside the run's file (D0505: a Plot shows a run by its file).
   const runFile = kbPathOf((await c.call("plot.runFile", { run: run.uuid })).file)!;
-  const viewOf = async () => JSON.parse((await c.call("files.read", { root: "kb", path: plotViewPathFor(runFile) })).text) as PlotView;
+  // The window keeps its view a moment after the last change (0.4 s): until the first time there is no file (batch 46).
+  const viewOf = async () => JSON.parse((await c.call("files.read", { root: "kb", path: plotViewPathFor(runFile) }).catch((e: Error) => { if (/ENOENT/.test(e.message)) return { text: "{}" }; throw e; })).text) as Partial<PlotView>;
   await expect.poll(async () => (await viewOf()).computed?.find((x) => x.id === "c1")?.kept?.by).toBe("Ben");
 
   // Edit the Python: Enter recomputes and keeps it as Ben's.
@@ -116,7 +117,7 @@ test("the agent's computed trace: under Computed, its card with the formula and 
 
   // Reopening the plot keeps it (the view stores the script; the window runs it again).
   await page.reload();
-  await expect(page.locator('.app[data-design="fixture/sim_rc"]')).toBeVisible({ timeout: 15_000 });
+  await expect(page.locator('.app:is([data-design="fixture/sim_rc"], [data-design="sim_rc"])')).toBeVisible({ timeout: 15_000 });
   await c.call("view.openTab", { tab: "plot", run: run.uuid, plot: 0, title: "RC transient" });
   await expect(page.locator(".plot-panel").getByRole("tree", { name: "Signals" }).locator('.plot-computed-row[data-computed="c1"] .tree-size')).toHaveText("V", { timeout: 120_000 });
   await expect(page.locator('.plot-panel .plot-chip[data-signal="computed:c1"]')).toContainText("IN − (OUT shifted 90°)");

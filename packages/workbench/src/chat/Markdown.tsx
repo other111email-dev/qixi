@@ -10,8 +10,8 @@
  */
 import { lazy, memo, Suspense } from "react";
 
-/** A link or image on another site (`https:`, `mailto:`, …), not a file next to this one. */
-export const isOutsideLink = (href?: string) => !!href && /^[a-z][a-z0-9+.-]*:/i.test(href);
+/** A link or image on another site (`https:`, `mailto:`, `//name/…`), not a file next to this one. */
+export const isOutsideLink = (href?: string) => !!href && /^\s*([a-z][a-z0-9+.-]*:|[\\/]{2})/i.test(href);
 
 /**
  * Links and images inside Zhinü (a `.md` file of the knowledge base): `link` is

@@ -29,11 +29,18 @@ export * from "./chat/queue.ts";
 export * from "./chat/images.ts";
 export * from "./chat/Markdown.tsx";
 export * from "./lazy-panel.tsx";
+export * from "./this-computer.ts";
+export * from "./kb-download.ts";
 export * from "./katex-lazy.ts";
 export * from "./early-whoami.ts";
+export * from "./reconnect.ts";
+export * from "./plain-error.ts";
+export * from "./keep-typed.tsx";
+export { notSaved, savingPrefs } from "./settings/not-saved.ts";
 export * from "./chat/agent-modes.ts";
 export * from "./chat/Chat.tsx";
-export * from "./chat/OwnersChat.tsx";
+export * from "./chat/is-owner.ts";
+export * from "./chat/AiPicker.tsx";
 export * from "./chat/ChatChats.tsx";
 export * from "./chat/chat-bar.ts";
 // The whiteboard's drawing core and a whiteboard over a WhiteboardStore (Zhinü D0142, D0173; shared in batch 9, D0228).
@@ -41,6 +48,7 @@ export * from "./whiteboard/view.ts";
 export * from "./whiteboard/draw.ts";
 export * from "./whiteboard/editor.ts";
 export * from "./whiteboard/first.ts";
+export * from "./whiteboard/shape-words.ts";
 export * from "./whiteboard/Whiteboard.tsx";
 export * from "./ink/ink-ops.ts";
 export * from "./ink/across-store.ts";
@@ -66,8 +74,13 @@ export * from "./shell/AddCellForm.tsx";
 export * from "./shell/manifest.ts";
 // Window buttons, pop-outs and zoom per window (batch 11 item 8, Zhinü D0255, Niulang D0025).
 export * from "./shell/windows.tsx";
+export * from "./shell/window-palette.ts";
+export * from "./shell/before-close.ts";
 // Showing never moves the view (Q0044): the edge marker and the other-sheet line.
 export * from "./edge-marker.tsx";
+export * from "./example-news.tsx";
+// The card a walkthrough is played on (Zhinü D0193, Niulang 0260).
+export * from "./walkthrough-card.tsx";
 export * from "./shell/popout-windows.ts";
 export * from "./shell/title-slots.ts";
 export * from "./shell/files-window.tsx";
@@ -84,6 +97,7 @@ export * from "./settings/Settings.tsx";
 export * from "./settings/sections.tsx";
 export * from "./settings/ModelSettings.tsx";
 export * from "./settings/commands.ts";
+export { applyViewCube, setViewCubeShown, useViewCubeShown, viewCubeShown } from "./shell/view-cube-shown.ts";
 export { noteError, watchErrors } from "./settings/problem.ts";
 export * from "./media/talk-ink.ts";
 export * from "./media/talk-send.ts";
@@ -100,3 +114,7 @@ export * from "./library/model-note.tsx";
 export * from "./shell/Splitter.tsx";
 export * from "./cells/cell-search.ts";
 export * from "./cells/cell-name.ts";
+// The live run's buzzers in the browser, and whose run it is, in both apps (batch 46, Zhinü D0532, D0533).
+export * from "./live/live-sound.ts";
+export * from "./live/LiveSoundControls.tsx";
+export * from "./live/WhoseRun.tsx";

@@ -64,6 +64,16 @@ export const HUNG_ALPHA = 0.35;
 const inModel = (w: InkWorld | undefined): w is InkWorld => !!w && w.kind !== "flat" && w.points.length >= 1;
 const worldOf = (m: InkMark, stroke: string) => (m as ViewInkMark).world?.find((w) => w.stroke === stroke);
 
+/** A stroke of a mark with no place in the model: kept flat, or older than the reading (Qixi Q0088). */
+export const flatStroke = (m: InkMark, stroke: string): boolean => !inModel(worldOf(m, stroke));
+
+/** A person's drawings at this camera with a flat stroke, and how many of those: what "Put it in 3D" reads (Qixi Q0088). */
+export function flatHere(marks: InkMark[], now: ViewInkSpace): { marks: string[]; strokes: number } {
+  const here = marks.filter((x) => isView(x.space) && sameCamera(x.space, now) && x.origin === "human")
+    .map((x) => ({ id: x.id, n: x.strokes.filter((st) => flatStroke(x, st.id)).length })).filter((x) => x.n);
+  return { marks: here.map((x) => x.id), strokes: here.reduce((n, x) => n + x.n, 0) };
+}
+
 /** A view (camera) of this item with ink, other than the one shown now (Niulang D0128, 0222). */
 export interface OtherView {
   /** Its space key (stable: the pills and the hover light are keyed by it). */

@@ -6,6 +6,7 @@
  * schematic; a datasheet cell edit goes through datasheet.edit. Screenshots of
  * each go to screenshots/table-viewer-*.png at the top of the checkout.
  */
+import { byCell } from "./cell-id.ts";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, type Page, test } from "@playwright/test";
@@ -28,7 +29,7 @@ test("every table is a tab of one viewer: sort, filter, columns, export, selecti
   await c.call("cell.open", { id });
   await page.goto(`/?design=${id}`);
   await expect(page.locator(".conn-live")).toBeVisible();
-  await expect(page.locator(`.app[data-design="${id}"]`)).toBeVisible({ timeout: 15_000 });
+  await expect(page.locator(`.app${byCell("data-design", id)}`)).toBeVisible({ timeout: 15_000 });
 
   // BOM: from the header button.
   await openBomTable(page);

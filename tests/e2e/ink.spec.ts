@@ -4,6 +4,7 @@
  * it, attach it to the chat; one finger draws while two fingers pan (touch,
  * through Chromium's touch emulation); and ink on the board.
  */
+import { byCell, cellIdRe } from "./cell-id.ts";
 import { expect, type Page, test } from "@playwright/test";
 import { type Actor, computeNetlist, connectSession, describeInk, findSymbols, type Overlay, type Project, type SessionClient, symbolBox } from "@zhinu/core";
 import { openBoardViewer } from "./open-window.ts";
@@ -18,9 +19,9 @@ async function open(page: Page, design: string) {
   await page.goto(`/?design=${encodeURIComponent(design)}`);
   await expect(page.locator(".conn-live")).toBeVisible();
   const watcher = await session();
-  await expect.poll(async () => (await watcher.call("state.get", {}))?.designId, { timeout: 15_000 }).toBe(design);
+  await expect.poll(async () => (await watcher.call("state.get", {}))?.designId, { timeout: 15_000 }).toMatch(cellIdRe(design));
   watcher.close();
-  await expect(page.locator(`.app[data-design="${design}"]`)).toBeVisible({ timeout: 15_000 });
+  await expect(page.locator(`.app${byCell("data-design", design)}`)).toBeVisible({ timeout: 15_000 });
   await expect(page.locator("canvas.viewer").first()).toHaveAttribute("data-view", /scale/);
 }
 
@@ -155,6 +156,9 @@ test("ink on the board: circle a footprint, in words", async ({ page }) => {
   if (!(await hasBoard())) await example.click();
   await page.locator(".dv-groupview", { has: panel }).getByRole("button", { name: "Maximise" }).click();
   await expect(page.locator("canvas.board-2d")).toHaveAttribute("data-view", /scale/);
+  // It says so before the window has grown too: measure only once the view stands still (joint run 7 of batch 47 circled an empty spot).
+  let view = "";
+  await expect.poll(async () => { const was = view; view = `${await page.locator("canvas.board-2d").getAttribute("data-view")} ${JSON.stringify(await page.locator("canvas.board-2d").boundingBox())}`; return view === was; }, { intervals: [400] }).toBe(true);
 
   const screenOf = (key: string) => page.evaluate((k) => (window as unknown as { zhinuBoard: { screenOf(a: unknown): { x: number; y: number } } }).zhinuBoard.screenOf({ pad: k }), key);
   const p1 = await screenOf("R1.1"), p2 = await screenOf("R1.2");

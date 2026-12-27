@@ -88,7 +88,8 @@ function infoOf(card: CardModel, project: NonNullable<ReturnType<typeof useZhinu
         kind: "symbol",
         title: ref,
         fields: [...Object.entries(first.x.fields).filter(([k]) => k !== "Reference"), ["Library", first.x.libId]] as [string, string][],
-        lines: card.lines.slice(1),
+        lines: card.block ? card.lines : card.lines.slice(1),
+        ...(card.block ? { block: true } : {}),
         pins: pins.map((p) => ({ pin: p.number, name: p.name, net: netOfPin.get(`${ref}.${p.number}`) ?? "" })).sort((a, b) => a.pin.localeCompare(b.pin, undefined, { numeric: true })),
         ids: [...ids],
       };

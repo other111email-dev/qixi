@@ -1,0 +1,80 @@
+/*
+ * The look of what both tools share (Qixi Q0086, batch 50 item 4): the top bar and the windows that belong to neither
+ * tool alone (packages/workbench/src/shell/window-palette.ts says which), in the purple, blue and pink of the 织女 Zhinü name, the quiet version Ben chose
+ * (docs/mockups/one-app-batch-50.html): pale in the title bars, the full colours only on what is on, a thin line under
+ * the top bar. A third palette beside zhinu.css and niulang.css, never a page's own: it holds inside
+ * `data-palette="shared"`. The blue and the pink are deeper than Zhinü's here, so that text and its background always
+ * pass WCAG AA (contrast.test.ts, every pair, light and dark).
+ */
+[data-palette="shared"] {
+  --bg: #f6f3fd;
+  --fg: #262140;
+  --muted: #5f597d;
+  --bar: #ffffff;
+  --border: #e0d9f0;
+  --accent: #6f42cf;
+  --accent-blue: #2d61c2;
+  --accent-pink: #af3074;
+  --brand: linear-gradient(90deg, #6f42cf, #2d61c2 55%, #af3074);
+  --soft: color-mix(in srgb, var(--accent) 10%, var(--bar));
+  /* Title bars, the one in front's border, what is on (and the text on it), the line under the top bar. */
+  --title: linear-gradient(90deg, #efe8fd, #e6effd 55%, #fce8f2);
+  --title-front: linear-gradient(90deg, #e4d9fb, #d6e5fc 55%, #f9d9e8);
+  --front: #3b7be8;
+  --on: linear-gradient(90deg, #6f42cf, #2d61c2 55%, #af3074);
+  --on-ink: #ffffff;
+  --line: linear-gradient(90deg, #7c4ddb, #3b7be8 55%, #e0559b);
+  --shadow: 0 2px 10px #3b2a7a14, 0 1px 2px #3b2a7a10;
+  --panel: #ffffffee;
+  --good: #27704b;
+  --bad: #b5301f;
+  --warn: #855600;
+  --agent-ink: #0b7168;
+  --person-ink: #ffffff;
+  --person-1: #1d62c9;
+  --person-2: #b8206f;
+  --person-3: #2c7331;
+  --person-4: #7336bd;
+  --person-5: #a63a16;
+  --person-6: #55606f;
+  --grid-dot: #5a469633;
+  --grid-line: #5a469610;
+  --layout-grid-dot: #ffffff29;
+  --layout-grid-line: #ffffff10;
+}
+:root[data-theme="dark"] [data-palette="shared"], :root[data-theme="dark"][data-palette="shared"] {
+  --bg: #16142a;
+  --fg: #ebe8fb;
+  --muted: #a9a4c9;
+  --bar: #201d38;
+  --border: #37325a;
+  --accent: #b39aff;
+  --accent-blue: #86aefc;
+  --accent-pink: #f592c4;
+  --brand: linear-gradient(90deg, #b39aff, #86aefc 55%, #f592c4);
+  --soft: color-mix(in srgb, var(--accent) 14%, var(--bar));
+  /* Night versions of the same three, dim enough to sit behind words; what is on keeps white text, not a bright fill. */
+  --title: linear-gradient(90deg, #2a2449, #22294b 55%, #35233f);
+  --title-front: linear-gradient(90deg, #372e60, #2a3560 55%, #462c50);
+  --front: #6f97e8;
+  --on: linear-gradient(90deg, #6a46bf, #3160b5 55%, #a33a74);
+  --on-ink: #ffffff;
+  --line: linear-gradient(90deg, #6a46bf, #3160b5 55%, #a33a74);
+  --shadow: 0 2px 12px #0006;
+  --panel: #201d38ee;
+  --good: #5cc98d;
+  --bad: #ff8475;
+  --warn: #f0b955;
+  --agent-ink: #4fd1c5;
+  --person-ink: #17142a;
+  --person-1: #7fb2ff;
+  --person-2: #ff8fc8;
+  --person-3: #7ed787;
+  --person-4: #c9a2ff;
+  --person-5: #ff9d7a;
+  --person-6: #b9c3d1;
+  --grid-dot: #dcd2ff38;
+  --grid-line: #dcd2ff10;
+  --layout-grid-dot: #ffffff29;
+  --layout-grid-line: #ffffff10;
+}

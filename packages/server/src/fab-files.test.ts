@@ -48,7 +48,7 @@ describe("fab files through the session (D0275)", () => {
     expect(await human.call("layout.fab.get", {})).toBeNull();
     const told = next(human, "files");
     const r = await human.call("layout.fab.write", {});
-    expect(await told).toMatchObject({ designId: "fixture/tiny" });
+    expect(await told).toMatchObject({ designId: "tiny" }); // the first change made it a cell: its own id (Q0084)
     expect(r.from).toBe("kicad_pcb");
     expect(r.technology).toBe("pcb");
     expect(r.dir).toMatch(/exports[\\/]fab$/);

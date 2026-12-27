@@ -8,6 +8,7 @@
  * place) and the ngspice deck link for a simulated row (item 13, D0182; a
  * quiet link since batch 5 item 2).
  */
+import { byCell } from "./cell-id.ts";
 import { expect, test } from "@playwright/test";
 import { type Actor, connectSession } from "@zhinu/core";
 import { addonsOn, offReason } from "./features.ts";
@@ -25,7 +26,7 @@ test("generate, sort, select a row to highlight it, gaps, CSV export", async ({ 
   await c.call("cell.open", { id });
   await page.goto(`/?design=${id}`);
   await expect(page.locator(".conn-live")).toBeVisible();
-  await expect(page.locator(`.app[data-design="${id}"]`)).toBeVisible({ timeout: 15_000 });
+  await expect(page.locator(`.app${byCell("data-design", id)}`)).toBeVisible({ timeout: 15_000 });
 
   await openFaults(page);
   const panel = page.locator(".bench.faults");

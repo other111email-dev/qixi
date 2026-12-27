@@ -33,7 +33,7 @@ async function open(page: Page) {
   await expect(page.locator(".conn-live")).toBeVisible();
   // The windows are up: an agent's view.openTab goes to the dock, and one sent before it exists has nowhere to open
   // (live alone isn't enough: batch 38 fixE2E, the standalone run's slower start lost the Plot tab).
-  await expect(page.locator('.app[data-design="fixture/rc_filter"]')).toBeVisible({ timeout: 15_000 });
+  await expect(page.locator('.app:is([data-design="fixture/rc_filter"], [data-design="rc_filter"])')).toBeVisible({ timeout: 15_000 });
   await expect(page.locator(".dv-groupview").first()).toBeVisible();
 }
 const maximise = (page: Page, panel: string) => page.locator(".dv-groupview", { has: page.locator(panel) }).getByRole("button", { name: "Maximise" }).click();
@@ -208,12 +208,19 @@ test("20 traces × 10 million samples: summarised on the server, pan / zoom quic
       await expect.poll(async () => (await big.getAttribute("data-view-ms")) !== before || Date.now() - t0 > 400, { timeout: 10_000 }).toBe(true);
       times.push(Date.now() - t0);
     }
-    // Pan: a drag.
+    // Pan: a right-drag; the zoom box: a drag (D0531).
     const x0 = await big.getAttribute("data-x");
-    await page.mouse.down();
+    await page.mouse.down({ button: "right" });
     await page.mouse.move(cb.x + 200, cb.y + 150, { steps: 8 });
-    await page.mouse.up();
+    await page.mouse.up({ button: "right" });
     await expect.poll(() => big.getAttribute("data-x")).not.toBe(x0);
+    const x1 = await big.getAttribute("data-x");
+    await page.mouse.down();
+    await page.mouse.move(cb.x + 300, cb.y + 200, { steps: 8 });
+    await expect(big.locator(".plot-boxzoom")).toBeVisible();
+    await page.mouse.up();
+    await expect(big.locator(".plot-boxzoom")).toHaveCount(0);
+    await expect.poll(() => big.getAttribute("data-x")).not.toBe(x1);
     await canvas.hover({ position: { x: 300, y: 150 } });
     times.sort((a, b) => a - b);
     expect(times[Math.floor(times.length / 2)]!, `view times ${times.join(", ")} ms`).toBeLessThan(1000);
