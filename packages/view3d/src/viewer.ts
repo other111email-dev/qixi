@@ -13,13 +13,18 @@ import { freeOrbit, levelUp } from "@qixi/workbench/orbit";
 import { LineMaterial } from "three/examples/jsm/lines/LineMaterial.js";
 import { LineSegments2 } from "three/examples/jsm/lines/LineSegments2.js";
 import { LineSegmentsGeometry } from "three/examples/jsm/lines/LineSegmentsGeometry.js";
-import { type BodyColours, type BodyView, type Box3, boxInView, fitDistance, unionBox, colourOfFace, type Corner, type InkBody, cornersOf, isCornerRef, type FaceFit, fitFace, type MeasureTarget, type MeshEdge, meshEdges, type NamedRef, nearestSnap, placeTarget, type RouteSegment, SEGMENT, type SliceLayers, sliceSegments, type SnapPoint, snapPoints, type StrengthField, type Transform, type Vec3 } from "@niulang/core";
+<<<<<<< HEAD
+import { type BodyColours, type BodyView, type Box3, boxInView, fitDistance, unionBox, colourOfFace, type Corner, type InkBody, cornersOf, isCornerRef, type FaceFit, fitFace, followFaces, type MeasureTarget, type MeshEdge, meshEdges, type NamedRef, nearestSnap, placeTarget, type RouteSegment, SEGMENT, type SliceLayers, sliceSegments, type SnapPoint, snapPoints, type StrengthField, type Transform, type Vec3 } from "@niulang/core";
+=======
+import { type BodyColours, type BodyView, type Box3, boxInView, fitDistance, unionBox, colourOfFace, type Corner, type InkBody, cornersOf, isCornerRef, type FaceFit, fitFace, type MeasureTarget, type MeshEdge, meshEdges, type NamedRef, nearestSnap, placeTarget, type RouteSegment, type SliceLayers, type SnapPoint, snapPoints, type StrengthField, type Transform, type Vec3 } from "@niulang/core";
+>>>>>>> refs/heads/b50-trial6
 import { colourVertices } from "./colour-vertices.ts";
 import { scaleColour } from "./strength-colours.ts";
 import { colourRuns, decodeStepMesh, faceOfTriangle, materialOf, readStep, STEP_MESH_SUFFIX, stepFaces, type OcctMesh, type OcctResult, type StepFace } from "@qixi/step";
 import { designedRange } from "./designed.ts";
 import { facesInfo, refFaces, type FaceInfo } from "./faces.ts";
 import { fetchKbFile } from "./kb-file.ts";
+import { SliceScene } from "./slice-scene.ts";
 import { knownMeshes } from "./meshes-known.ts";
 import { type CubeTarget, ViewCube, viewDir } from "./view-cube.ts";
 
@@ -106,6 +111,9 @@ export interface Ink3dLine {
   /** A text or step number lying on its plane: the picture of it, where (top left, or centre), its plane and size in mm. */
   text?: { canvas: HTMLCanvasElement; at: readonly number[]; normal: readonly number[]; right: readonly number[]; wMm: number; hMm: number; centre: boolean };
 }
+
+/** A body shown in another shape than before: where its picked faces are now, or undefined when one isn't surely there (Qixi Q0105). */
+export interface Reshaped { key: string; /** The new shape's name (its STEP's hash). */ shape?: string | undefined; follow(faces: readonly number[]): number[] | undefined }
 
 interface LoadedBody {
   spec: BodySpec;
@@ -199,8 +207,6 @@ const f32 = (a: ArrayLike<number>) => (a instanceof Float32Array ? a : Float32Ar
 
 /** A theme variable, read in the view's own window (a pop-out follows the main window's theme, Niulang D0025). */
 /** Empty a group, its shapes and materials freed. */
-/** More stretches of a slice than this are drawn as lines, not bars: at 400 000 bars an Intel HD 520 takes 31 ms a frame (2026-12-26). */
-const LINES_FROM = 400_000;
 function dropGroup(g: THREE.Group) {
   g.traverse((c) => {
     if (!(c instanceof THREE.Mesh || c instanceof THREE.LineSegments || c instanceof THREE.Line)) return;
@@ -229,6 +235,8 @@ export class Viewer {
   /** Drawn in the view by a layer of its own (the breadboard and its run, Niulang 0257): counted by Fit, never picked here. */
   readonly extra = new THREE.Group();
   private bodies = new Map<string, LoadedBody>();
+  /** The bodies last shown, also while nothing is (the breadboard over them): what picked face numbers are of. */
+  private lastShown = new Map<string, LoadedBody>();
   private holes = new Map<string, { spec: HoleSpec; mesh: THREE.Mesh }>();
   private markers = new THREE.Group();
   private plates = new Map<string, { spec: PlateSpec; mesh: THREE.Mesh }>();
@@ -325,7 +333,7 @@ export class Viewer {
     this.scene.add(new THREE.HemisphereLight(0xffffff, 0x8a7a66, 1.6));
     const sun = new THREE.DirectionalLight(0xffffff, 1.6);
     sun.position.set(80, -120, 200);
-    this.scene.add(sun, this.root, this.extra, this.beforeLayer, this.sectionParts, this.overlay, this.markers, this.ghost, this.drawGhost, this.sketchLines, this.strength, this.slice, this.loadArrows, this.clashes, this.routes, this.routeHandles, this.edgeLines, this.dims, this.snapDots, this.ink3d);
+    this.scene.add(sun, this.root, this.extra, this.beforeLayer, this.sectionParts, this.overlay, this.markers, this.ghost, this.drawGhost, this.sketchLines, this.strength, this.loadArrows, this.clashes, this.routes, this.routeHandles, this.edgeLines, this.dims, this.snapDots, this.ink3d);
     this.resize = new (this.win as unknown as typeof globalThis).ResizeObserver(() => { this.fitSize(); this.hoverAgain(); });
     this.resize.observe(el);
     this.fitSize();
@@ -364,7 +372,7 @@ export class Viewer {
       }
       this.dragging = false;
       this.resting = e;
-      const hit = this.covered ? undefined : this.pick(e);
+      const hit = this.covered || this.sliced ? undefined : this.pick(e);
       this.setSnapDot("hover", hit?.kind === "vertex" ? hit.at : undefined);
       this.onHover?.(hit, { x: e.clientX - r.left, y: e.clientY - r.top });
     });
@@ -384,7 +392,7 @@ export class Viewer {
         // a right-click on ink opens the ink's menu (contextmenu), not a face's card
       } else if (click && e.button === 2 && this.onFaceMenu && this.pick(e)?.kind === "face") {
         // a right-click on a face opens its menu (Colour…, Niulang D0227) at contextmenu, not its card
-      } else if (click && !this.covered) this.onClick?.(this.pick(e), e.shiftKey, px);
+      } else if (click && !this.covered && !this.sliced) this.onClick?.(this.pick(e), e.shiftKey, px);
       down = undefined;
     });
     canvas.addEventListener("contextmenu", (e) => {
@@ -425,6 +433,7 @@ export class Viewer {
     this.paint(this.lastHighlights, this.lastHoleTones);
     this.paintEdges(this.lastEdgeMarks);
     this.setDimensions(this.lastDims);
+    if (this.sliceOf) { const { s, colours, at } = this.sliceOf; this.setSlice(s, colours); this.setSliceAt(...at); }
   }
 
   private fitSize() {
@@ -450,8 +459,9 @@ export class Viewer {
     });
   }
 
-  /** Load and show these bodies and holes; resolves when every STEP is read. `unread`: told of each that can't be read, and the others are shown; without it one that can't be read shows nothing new. */
-  async show(bodies: BodySpec[], holes: HoleSpec[], { keepCamera = false, plates = [] as PlateSpec[], unread }: { keepCamera?: boolean; plates?: PlateSpec[]; unread?: (spec: BodySpec, why: unknown) => void } = {}) {
+  /** Load and show these bodies and holes; resolves when every STEP is read, with the bodies whose shape is another than the one shown before.
+   * `unread`: told of each that can't be read, and the others are shown; without it one that can't be read shows nothing new. */
+  async show(bodies: BodySpec[], holes: HoleSpec[], { keepCamera = false, plates = [] as PlateSpec[], unread }: { keepCamera?: boolean; plates?: PlateSpec[]; unread?: (spec: BodySpec, why: unknown) => void } = {}): Promise<Reshaped[]> {
     const gen = ++this.generation;
     const loaded = (await Promise.all(bodies.map(async (spec) => {
       try {
@@ -462,7 +472,7 @@ export class Viewer {
         return [];
       }
     }))).flat();
-    if (gen !== this.generation) return;
+    if (gen !== this.generation) return [];
     this.root.clear();
     this.overlay.clear();
     this.bodies.clear();
@@ -554,6 +564,13 @@ export class Viewer {
     this.paint(this.lastHighlights, this.lastHoleTones);
     this.paintEdges(this.lastEdgeMarks);
     this.hoverAgain();
+    if (!this.bodies.size) return [];
+    const before = this.lastShown;
+    this.lastShown = new Map(this.bodies);
+    return [...this.bodies].flatMap(([key, now]) => {
+      const was = before.get(key);
+      return was && was.spec.view.body.id === now.spec.view.body.id && was.step !== now.step ? [{ key, shape: now.spec.view.body.stepHash, follow: (faces: readonly number[]) => followFaces(this.geoOf(was).fits, this.geoOf(now).fits, faces) }] : [];
+    });
   }
 
   /** Faces of a ref in this reading, per body key. */
@@ -787,6 +804,7 @@ export class Viewer {
 
   /** What's shown: its box's centre and diagonal (visible bodies only, so hiding the base and fitting shows the lid). */
   private shownBox(): THREE.Box3 {
+    if (this.sliced) return new THREE.Box3(new THREE.Vector3(...this.sliced.box.min), new THREE.Vector3(...this.sliced.box.max));
     const box = new THREE.Box3();
     for (const b of this.bodies.values()) if (b.group.visible) box.expandByObject(b.group);
     for (const p of this.plates.values()) box.expandByObject(p.mesh);
@@ -1559,60 +1577,45 @@ export class Viewer {
   }
 
   /**
-   * A slice's layers (Qixi Q0094) in the part's place: each stretch a bar as wide and high as the slicer lays it, in its
-   * kind's colour (`SLICE_KINDS`' order). Above LINES_FROM stretches they are plain lines, to stay quick. None: the part again.
+   * A slice on the printer (Qixi Q0094, Q0103; slice-scene.ts) instead of the part: `colours` are its kinds' theme
+   * variables, in `SLICE_KINDS`' order. The camera takes in the whole printer the first time, and goes back to where it
+   * was with none.
    */
   setSlice(s: SliceLayers | undefined, colours: readonly string[] = []) {
     if (!s && !this.sliced) return;
-    for (const c of this.slice.children) if (c instanceof THREE.InstancedMesh) c.dispose();
-    dropGroup(this.slice);
+    if (this.sliced) { this.scene.remove(this.sliced.group); this.sliced.dispose(); }
+    const first = !this.sliced;
+    this.sliceOf = s && { s, colours, at: this.sliceOf?.at ?? [Infinity, 1] };
     this.sliced = undefined;
     if (s) {
-      const { data, ends } = sliceSegments(s), n = data.length / SEGMENT, inks = colours.map((c) => new THREE.Color(css(this.el, c))), bars = n <= LINES_FROM;
-      if (bars) {
-        const mesh = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshStandardMaterial({ roughness: 0.8, metalness: 0 }), n), m = mesh.instanceMatrix.array as Float32Array, ink = new Float32Array(3 * n);
-        for (let i = 0; i < n; i++) {
-          const [x0, y0, x1, y1, z, h, w, kind] = data.subarray(i * SEGMENT, (i + 1) * SEGMENT) as unknown as number[];
-          const dx = x1! - x0!, dy = y1! - y0!, l = Math.hypot(dx, dy) || 1e-6, ux = dx / l, uy = dy / l, long = l + (kind! < 2 ? w! : 0); // walls meet at their corners
-          m.set([ux * long, uy * long, 0, 0, -uy * w!, ux * w!, 0, 0, 0, 0, h!, 0, (x0! + x1!) / 2, (y0! + y1!) / 2, z!, 1], 16 * i);
-          (inks[kind!] ?? inks[0]!).toArray(ink, 3 * i);
-        }
-        mesh.instanceColor = new THREE.InstancedBufferAttribute(ink, 3);
-        mesh.frustumCulled = false; // its box would be the whole slice's, worked out again for each layer shown
-        this.slice.add(mesh);
-      } else {
-        const at = new Float32Array(6 * n), ink = new Float32Array(6 * n);
-        for (let i = 0; i < n; i++) {
-          const o = i * SEGMENT, z = data[o + 4]!, c = inks[data[o + 7]!] ?? inks[0]!;
-          at.set([data[o]!, data[o + 1]!, z, data[o + 2]!, data[o + 3]!, z], 6 * i);
-          c.toArray(ink, 6 * i); c.toArray(ink, 6 * i + 3);
-        }
-        const g = new THREE.BufferGeometry();
-        g.setAttribute("position", new THREE.BufferAttribute(at, 3));
-        g.setAttribute("color", new THREE.BufferAttribute(ink, 3));
-        const lines = new THREE.LineSegments(g, new THREE.LineBasicMaterial({ vertexColors: true }));
-        lines.frustumCulled = false;
-        this.slice.add(lines);
-      }
-      const [a, b, c] = s.turn;
-      this.slice.quaternion.setFromRotationMatrix(new THREE.Matrix4().set(...a, 0, ...b, 0, ...c, 0, 0, 0, 0, 1));
-      this.sliced = { ends };
+      const c = (v: string) => new THREE.Color(css(this.el, v));
+      this.sliced = new SliceScene(s, { kinds: colours.map(c), plate: c("--bg").lerp(c("--border"), 0.45), grid: c("--border").lerp(c("--muted"), 0.5), space: c("--accent"), nozzle: c("--muted") });
+      this.scene.add(this.sliced.group);
+      if (first) { this.beforeSlice = { at: this.getCamera(), planes: [this.camera.near, this.camera.far] }; this.inSight = this.sliced.box; this.aim(Viewer.HOME, 0); }
+    } else {
+      this.inSight = undefined; this.aimTo = undefined;
+      if (this.easing) { this.win.cancelAnimationFrame(this.easing); this.easing = 0; }
+      const was = this.beforeSlice;
+      this.beforeSlice = undefined;
+      if (was) { [this.camera.near, this.camera.far] = was.planes; this.camera.updateProjectionMatrix(); this.setCamera(was.at); }
     }
-    this.el.dataset["slice"] = s ? String(this.sliced!.ends.length) : "";
+    this.el.dataset["slice"] = this.sliced ? String(this.sliced.layers) : "";
+    this.dims.visible = this.edgeLines.visible = this.overlay.visible = this.ink3d.visible = !this.sliced;
     this.applyLook();
-  }
-  /** Shows the first `count` layers, a raft's among them. */
-  setSliceTop(count: number) {
-    const n = this.sliced?.ends[Math.min(count, this.sliced.ends.length) - 1] ?? 0;
-    for (const c of this.slice.children) {
-      if (c instanceof THREE.InstancedMesh) c.count = n;
-      else if (c instanceof THREE.LineSegments) c.geometry.setDrawRange(0, 2 * n);
-    }
-    this.el.dataset["sliceTop"] = this.sliced ? String(count) : "";
     this.render();
   }
-  private slice = new THREE.Group();
-  private sliced: { ends: number[] } | undefined;
+  /** Shows the slice up to a point (0 to 1) of its `layer`'s time, a raft's layers counted, with the nozzle there. */
+  setSliceAt(layer: number, f = 1) {
+    if (!this.sliced || !this.sliceOf) return;
+    this.sliceOf.at = [layer, f];
+    this.sliced.show(layer, f);
+    this.el.dataset["sliceTop"] = String(layer);
+    this.render();
+  }
+  private sliced: SliceScene | undefined;
+  /** What `sliced` was made of, for another theme's colours. */
+  private sliceOf: { s: SliceLayers; colours: readonly string[]; at: [layer: number, f: number] } | undefined;
+  private beforeSlice: { at: ViewerCamera; planes: [number, number] } | undefined;
 
   /** Arrows ending at loaded faces, the way each load pushes (Niulang 0251), in the accent colour. */
   setLoadArrows(arrows: { at: Vec3; dir: Vec3 }[]) {

@@ -37,7 +37,7 @@ export const NIULANG_WRITERS: Readonly<Record<string, true | ((p: Params) => boo
   // Drawings and draw-to-model.
   "drawing.create": true, "drawing.edit": true, "drawing.dimension": true, "drawing.view": true, "drawing.export": true, "draw.keep": true,
   // Files out (into the knowledge base's exports).
-  "export.mesh": true, "export.dxf": true, "export.parts": (p) => p?.write !== false, "sheet.flat": (p) => p?.write !== false,
+  "export.mesh": true, "slicer.save": true, "export.dxf": true, "export.parts": (p) => p?.write !== false, "sheet.flat": (p) => p?.write !== false,
   // Strength simulation (Niulang 0251): a run writes its answer beside the setup, after it has answered.
   "strength.set": true, "strength.run": true,
   // Motion (Niulang 0258): the same.

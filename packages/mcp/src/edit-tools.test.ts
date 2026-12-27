@@ -132,8 +132,8 @@ it.skipIf(!existsSync(LIBS))("a new design, built by an agent and exported, open
   expect(await run("reimport_kicad", {})).toMatch(/changed R\d/);
   const values = Object.values((await link.project())!.sheets).flatMap((d) => d.symbols.map((x) => x.fields["Value"]));
   expect(values.filter((v) => v === "47k")).toHaveLength(1);
-  // A second one of the name in another project gets an id of its own, and the answer names the first (Qixi Q0101).
-  expect(await run("create_cell", { name: "My Divider", project: "Another task" })).toMatch(/\(my-divider-2\).*has a cell "My Divider" too: my-divider\./);
+  // A second design with the same name gets its own folder.
+  expect(await run("create_cell", { name: "My Divider" })).toMatch(/\(my-divider-2\)/);
   link.close();
 }, 90_000);
 

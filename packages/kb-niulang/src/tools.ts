@@ -7,7 +7,7 @@
  */
 import { directionOf, fitWords, type BodyAnswer, completeConstraints, hasSketchExprs, resolveParams, constraintLabel, constraintShapes, editSketch, formatDrills, formatFit, type Method, type Methods, newSketch, parseSketch, rectangleSketch, type SketchAnswer, type SketchDraft, type SketchOp, sourceWords } from "@niulang/core";
 import { z } from "zod";
-import { alsoText, ontoText, ARG_ALIASES, usesOldArgs } from "@zhinu/core";
+import { ARG_ALIASES, usesOldArgs } from "@zhinu/core";
 import { DRAW_TOOLS } from "./draw-tools.ts";
 import { MATE_TOOLS } from "./mate-tools.ts";
 import { ASSEMBLY_TOOLS } from "./assembly-tools.ts";
@@ -335,7 +335,7 @@ export const TOOLS_AS_WRITTEN: NiulangTool[] = [
     method: "body.faces",
     description: "A body's faces by number, largest first: flat ones with where they are and which way they face, round ones with their diameter and axis. On a mesh (an imported STL, OBJ or 3MF) these are the flat areas and round holes found on it, with how far its triangles are from the plane or cylinder fitted to them: say that error when you design against one, and that it is a guess when the list says so. Then niulang_ref_name names the one you want, for a sketch, a mate or a measurement.",
     input: { body: z.string(), limit: z.number().int().min(1).max(500).optional().describe("How many (30)") },
-    run: async ({ body, limit }, call) => (await call("body.faces", { body: String(body), ...(limit ? { limit: Number(limit) } : {}) })).text,
+    run: async ({ body, limit }, call) => { const r = await call("body.faces", { body: String(body), ...(limit ? { limit: Number(limit) } : {}) }); return `${r.text}\nThese numbers are of the shape ${r.shape}: give it to niulang_ref_name with them, and it says so if the part has changed.`; },
   },
   {
     name: "niulang_mesh_look",
@@ -358,9 +358,9 @@ export const TOOLS_AS_WRITTEN: NiulangTool[] = [
     name: "niulang_ref_name",
     method: "ref.name",
     description: "Name a reference from B-rep face indices of a body's STEP (as the viewer picked them, or as niulang_faces lists them). People pick faces in the app. With `corner` (a point in body mm) it names the corner where those faces meet: a point ref, mated point to point, onto a face or an axis (niulang_mate_add with its ref:<id>).",
-    input: { body: z.string(), name: z.string(), faces: z.array(z.number().int()), role: z.enum(["mount", "clearance-face", "cutout", "datum", "other"]).optional(), corner: z.tuple([z.number(), z.number(), z.number()]).optional().describe("A corner: where the faces meet, body mm (the selection's corner gives it)") },
-    run: async ({ body, name, faces, role, corner }, call) => {
-      const r = await call("ref.name", { body: String(body), name: String(name), faces: faces as number[], ...(role ? { role: role as "mount" } : {}), ...(corner ? { corner: corner as [number, number, number] } : {}) });
+    input: { body: z.string(), name: z.string(), faces: z.array(z.number().int()), shape: z.string().optional().describe("The shape the numbers are of, as niulang_faces says it: refused when the part has changed since"), role: z.enum(["mount", "clearance-face", "cutout", "datum", "other"]).optional(), corner: z.tuple([z.number(), z.number(), z.number()]).optional().describe("A corner: where the faces meet, body mm (the selection's corner gives it)") },
+    run: async ({ body, name, faces, shape, role, corner }, call) => {
+      const r = await call("ref.name", { body: String(body), name: String(name), faces: faces as number[], ...(shape ? { shape: String(shape) } : {}), ...(role ? { role: role as "mount" } : {}), ...(corner ? { corner: corner as [number, number, number] } : {}) });
       const fit = r.faces.length === 1 ? fitWords(r.faces[0]!) : "";
       return `Named ${r.name} (${r.id}): ${r.geometry.type}${fit ? `, ${fit}` : ""}.`;
     },
@@ -401,7 +401,7 @@ export const TOOLS_AS_WRITTEN: NiulangTool[] = [
       if (typeof sk !== "string" && fullyConstrain !== false && !(await namesSaved(sk, call))) { const c = completeDraft(sk); sk = c.sketch; note = `\nSketch: ${c.text}`; }
       const r = await call("pad", { ...(rest as Record<string, unknown>), sketch: sk } as never);
       const p = r.props;
-      return `${r.feature.title} (${r.feature.id}) made body ${r.body.id} (${r.step}): volume ${p.volume.toFixed(3)} mm³, area ${p.area.toFixed(3)} mm², ${p.faces} faces, ${p.edges} edges, ${p.vertices} vertices. Refs: ${r.refs.map((x) => x.name).join(", ")}.${r.lost.length ? ` Lost (no face any more): ${r.lost.join(", ")}.` : ""}${note}${alsoText(r)}${ontoText(r)}`;
+      return `${r.feature.title} (${r.feature.id}) made body ${r.body.id} (${r.step}): volume ${p.volume.toFixed(3)} mm³, area ${p.area.toFixed(3)} mm², ${p.faces} faces, ${p.edges} edges, ${p.vertices} vertices. Refs: ${r.refs.map((x) => x.name).join(", ")}.${r.lost.length ? ` Lost (no face any more): ${r.lost.join(", ")}.` : ""}${note}`;
     },
   },
   {
@@ -433,8 +433,7 @@ export const TOOLS_AS_WRITTEN: NiulangTool[] = [
       // A sketch made here (not an existing sketch id) is completed to 0 free first (Niulang D0056).
       let note = "";
       if (f.sketch && typeof f.sketch === "object" && fullyConstrain !== false && !(await namesSaved(f.sketch as Record<string, unknown>, call))) { const c = completeDraft(f.sketch as Record<string, unknown>); f.sketch = c.sketch; note = `\nSketch: ${c.text}`; }
-      const r = await call("feature.add", { ...(rest as Record<string, unknown>), feature: f } as never);
-      return formatBody(r) + note + alsoText(r) + ontoText(r);
+      return formatBody(await call("feature.add", { ...(rest as Record<string, unknown>), feature: f } as never)) + note;
     },
   },
   {

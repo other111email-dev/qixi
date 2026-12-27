@@ -209,9 +209,9 @@ describe("built pages (pages: \"built\", what the installed Qixi serves)", () =>
     expect(await upgrade()).toBe(101);
     expect(await upgrade(`http://127.0.0.1:${s.port}`)).toBe(101);
     expect(await upgrade("http://localhost:5183")).toBe(101);
-    expect(await upgrade("https://evil.example")).toBe("refused");
-    expect(await upgrade("http://localhost.evil.example")).toBe("refused");
-    expect(await upgrade("null")).toBe("refused");
+    expect(await upgrade("https://evil.example")).toBe(403);
+    expect(await upgrade("http://localhost.evil.example")).toBe(403);
+    expect(await upgrade("null")).toBe(403);
   });
 
   it("answers only under this computer's own names: a rebound DNS name (another site at 127.0.0.1) is refused (review rq)", async () => {

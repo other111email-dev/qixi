@@ -6,7 +6,6 @@
 import { useEffect, useState } from "react";
 import { type PadAnswer, rectangleSketch, type SketchDraft } from "@niulang/core";
 import { useNiulang } from "./state.tsx";
-import { idFor } from "./id-for.ts";
 import { NEW_PART_EVENT } from "./item-sections.ts";
 
 const SIDES = [["one-side", "One side"], ["symmetric", "Symmetric"], ["two-sides", "Two sides"]] as const;
@@ -49,8 +48,6 @@ export function PadForm() {
   const [error, setError] = useState<string>();
   // The project Add a cell chose for a new part (else the open cell's).
   const [project, setProject] = useState<string | undefined>();
-  /** The name Add a cell gave: a new part is meant, whatever has the name by now (Qixi Q0101). */
-  const [fresh, setFresh] = useState<string>();
 
   const current = s.items.find((i) => i.id === s.selected && i.cellKind === "mechanical");
   // The Item dropdown's New part… (batch 16 item 12, Niulang D0106): the form, open, for a new item.
@@ -59,7 +56,7 @@ export function PadForm() {
       if (!newPartAsked) return;
       const ask = newPartAsked;
       newPartAsked = false;
-      setOpen(true); setItem(ask.name); setFresh(ask.name || undefined); setProject(ask.project); setDone(undefined); setError(undefined);
+      setOpen(true); setItem(ask.name); setProject(ask.project); setDone(undefined); setError(undefined);
     };
     start();
     window.addEventListener(NEW_PART_EVENT, start);
@@ -94,22 +91,19 @@ export function PadForm() {
     if (end === "length" && !Number.isFinite(num(taper || "0"))) { setError("Taper is an angle in degrees (0: straight sides)"); return; }
     // A name (Add a cell's "Hat bracket") becomes an id; the name is the new part's title (batch 26 d14).
     const typed = item.trim() || "new-part";
-    const target = fresh && typed === fresh ? idFor(typed, new Set(s.items.map((i) => i.id))) : s.items.some((i) => i.id === typed) || /^[a-z0-9][a-z0-9-]*$/.test(typed) ? typed : typed.toLowerCase().normalize("NFKD").replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "") || "new-part";
+    const target = s.items.some((i) => i.id === typed) || /^[a-z0-9][a-z0-9-]*$/.test(typed) ? typed : typed.toLowerCase().normalize("NFKD").replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "") || "new-part";
     const openProject = project ?? s.items.find((i) => i.id === s.selected)?.project?.folder;
     const r = await s.run("Padding…", () => s.call("pad", {
       item: target, sketch: sk, reversed,
       ...(end === "length" ? { length: num(length), sideType: side, ...(num(taper || "0") ? { taper: num(taper) } : {}), ...(side === "two-sides" ? { length2: num(length2) } : {}) } : { type: end, ...(upTo ? { upTo } : {}) }),
       // A new part goes into the open item's project (Niulang D0115), else a project of its own.
-      ...(!s.items.some((i) => i.id === target) ? { itemTitle: typed, newPart: true, ...(openProject ? { project: openProject } : {}) } : {}),
+      ...(!s.items.some((i) => i.id === target) ? { itemTitle: typed, ...(openProject ? { project: openProject } : {}) } : {}),
     }));
     if (!r) return;
     setDone(r);
-    setFresh(undefined); // it is there now: the next pad goes on with it
     await s.loadItems();
-    const into = r.tree?.item ?? target; // its id, when a cell elsewhere had the one asked for
-    if (into !== target) setItem(into);
-    if (s.selected === into) await s.reload(into);
-    else s.open(into);
+    if (s.selected === target) await s.reload(target);
+    else s.open(target);
   };
 
   return (

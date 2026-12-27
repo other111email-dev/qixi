@@ -109,9 +109,9 @@ import { exactOnly, BODY_MESH_VERSION,
 } from "@niulang/core";
 import type { Writer } from "@zhinu/kb";
 import { DERIVED_DIR } from "@zhinu/core";
-import { cellOfFiles, cellsOfName, CellTaken, comingIn, IMPORTED_HASH, listFiles, readConfig, recordWrite } from "@zhinu/kb-host";
+import { listFiles, readConfig, recordWrite } from "@zhinu/kb-host";
 import { dropTolerances, keepTolerances, toleranceRow } from "./tolerances.ts";
-import { featureNamed, refNamed } from "./by-name.ts";
+import { featureNamed, ownBody, ownFaces as ownPicks, refNamed } from "./by-name.ts";
 import type { NiulangData } from "./kb.ts";
 import { fingerprintOf, geometryOf } from "@niulang/core";
 import { hashBytes, readStep } from "./step.ts";
@@ -124,7 +124,7 @@ import { meshToImport, openWords } from "./mesh-import.ts";
 import { mendFirst } from "./mesh-look.ts";
 import { viewFileIn } from "./cell-files.ts";
 import { removeNodes, storeBuildResult } from "./view-store.ts";
-import { idForName, newItemDir, newNamedDir } from "./project.ts";
+import { newItemDir } from "./project.ts";
 import { baseFlangeTechText, loadSheetTechnology, sheetTechnologyOrWhy } from "./sheet-tech.ts";
 
 /**
@@ -1377,6 +1377,7 @@ export function bodyCommands(ctx: BodyContext) {
       return there.id;
     }
     const sk = solvedSketch(d, parseSketch({ id: keepId ?? `sketch-${slug(item)}-${d.sketches.size + 1}`, ...(raw as object) }), "the sketch");
+    for (const x of sk.external ?? []) if (x.source.kind === "edge") ownPicks(d, item, undefined, { edges: [x.source.edge] });
     if (open === "section" ? !sketchPoint(sk) : !open) profileOf(sk); // readable errors before anything is written (D0028); a sweep's path is open (D0147)
     ctx.ensureCollection(viewFileIn(ctx.root, mech, "sketches.json"));
     await write(viewFileIn(ctx.root, mech, "sketches.json"), { ...sk, provenance: undefined } as unknown as Record<string, unknown>, by);
@@ -1778,6 +1779,8 @@ export function bodyCommands(ctx: BodyContext) {
     const [a, b] = [face, wall].map((r) => ({ id: r.body, body: d.bodies.get(r.body)?.value, item: d.trees.get(r.body)?.item ?? d.bodies.get(r.body)?.item }));
     for (const x of [a!, b!]) if (x.body) exactOnly(x.body, "a snap fit");
     if (!a!.item || a!.item !== b!.item) throw new Error(`the two bodies must be in the same part, drawn closed (${a!.id} is in ${a!.item ?? "no part"}, ${b!.id} in ${b!.item ?? "no part"})`);
+    ownBody(d, item, body || undefined);
+    ownPicks(d, item, undefined, { faces: [face.id, wall.id] });
     const { feature: _f, title, at, through, along, ...rest } = draft;
     const frame = snapFrame(face.geometry, wall.geometry, 0);
     const place = along ?? alongOf(frame, (at ?? wall.faces[0]?.centroid ?? (wall.geometry as { origin: Vec3 }).origin) as Vec3);
@@ -1804,17 +1807,16 @@ export function bodyCommands(ctx: BodyContext) {
       const on = d.refs.get(c.wall)?.value.body;
       return addOne({ ...a, body: on!, feature: { ...a.feature, clip: { body: c.body, feature: c.id }, wall: c.wall } });
     }
-    const { item, itemTitle, project, named, newPart } = a, old = newPart || !item?.trim() ? undefined : (await ctx.open()).data.items.get(item);
-    const found = !item?.trim() || named || old ? {} : cellsOfName(ctx.root, itemTitle?.trim() || item, { project, as: "part" }), also = found.also ?? found.there;
-    const r = await addOne(a);
-    // A new part, and another cell has this name (Qixi Q0101); or what was named as a new one went into the part that is there.
-    return also ? { ...r, also } : old && itemTitle?.trim() && !named ? { ...r, onto: { cell: old.value.id, title: old.value.title } } : r;
+    return addOne(a);
   };
 
-  const addOne: H<"feature.add"> = async ({ item, itemTitle, newPart, named, project, body, newBody, after, feature: draft, reason, inferred, by }) => {
+  const addOne: H<"feature.add"> = async ({ item, itemTitle, project, body, newBody, after, feature: draft, reason, inferred, by }) => {
     if ("tolerances" in draft) throw new Error("a tolerance is set on its size once the feature is there: tolerance.set (niulang_tolerance)");
     let { data: d } = await ctx.open();
     body ||= undefined;
+    ownBody(d, item, body);
+    ownPicks(d, item, body, draft as unknown as Record<string, unknown>);
+    if (draft.feature === "split" && draft.of) ownBody(d, item, draft.of.body);
     // Bars are solids side by side, so a frame is a body of its own unless a body is named (Niulang 0254): one left empty (its frame deleted), else a new one.
     if (!body && draft.feature === "frame") {
       body = [...d.trees.values()].find((t) => t.item === item && t.value.bodyKind !== "mesh" && t.value.features.every((x) => d.features.get(x)?.value.deleted))?.value.body;
@@ -1899,22 +1901,12 @@ export function bodyCommands(ctx: BodyContext) {
     }
     if (!item?.trim()) throw new Error("say which item the feature belongs to (a new id makes a new part)");
     let it = d.items.get(item);
-    // A form's new part (Qixi Q0101): its name may be taken in its project.
-    const { there } = newPart ? cellsOfName(ctx.root, itemTitle?.trim() || item, { project, as: "part" }) : {};
-    if (there) throw new CellTaken(there);
-    if (newPart) it = undefined; // a cell elsewhere may have the id: the new one gets another
     if (!it) {
       if (!/^[a-z0-9][a-z0-9-]*$/.test(item)) throw new Error(`a new item's id is lowercase letters, digits and dashes ("${item}" isn't)`);
       const surfaceStart = draft.feature === "surface-extrude" || draft.feature === "surface-revolve" || ((draft.feature === "fill" || draft.feature === "ruled" || draft.feature === "boundary") && !JSON.stringify(draft).includes('"surface"'));
       if (draft.feature !== "pad" && draft.feature !== "revolve" && draft.feature !== "base-flange" && draft.feature !== "frame" && !(draft.feature === "boolean" && draft.operation === "join") && !((draft.feature === "loft" || draft.feature === "sweep") && !draft.subtractive) && !surfaceStart) throw new Error(`a new part starts with a pad, a revolve, a loft, a sweep, a frame or a surface from a sketch (a ${draft.feature}${draft.feature === "loft" ? " that cuts" : ""} needs a solid or a surface to work on)`);
       // A new part goes into a project (Niulang D0115): the one asked for, else its own.
-      const made = newNamedDir(ctx.root, d, item, { ...(project ? { project } : {}), title: itemTitle?.trim() || item, by, named: !!named, as: "part" });
-      try {
-        await write(cellReadmePath(made.dir), newCellNode({ id: made.id, title: itemTitle?.trim() || item }), by);
-      } finally {
-        made.end();
-      }
-      item = made.id;
+      await write(cellReadmePath(newItemDir(ctx.root, d, item, { ...(project ? { project } : {}), title: itemTitle?.trim() || item, by })), newCellNode({ id: item, title: itemTitle?.trim() || item }), by);
       ({ data: d } = await ctx.open());
       it = d.items.get(item)!;
     }
@@ -2133,6 +2125,7 @@ export function bodyCommands(ctx: BodyContext) {
     if (bad.length) throw new Error(`can't change ${bad.join(", ")} of a feature (make a new one instead)`);
     // Expressions (Niulang D0164): a string on a numeric field binds it, a plain number unbinds it.
     const asked = Object.keys(set), asked0: Record<string, unknown> = set;
+    ownPicks(d, f.item, f.value.body, set); // only what is given now: what was kept before is left as it is
     const split = splitEdit(set, f.value.feature);
     const exprs: Record<string, string> = { ...(f.value.exprs ?? {}) };
     const numbers: Record<string, unknown> = { ...split.numbers };
@@ -2443,7 +2436,7 @@ export function bodyCommands(ctx: BodyContext) {
   };
 
   /** The pad (D0029) on top of the tree (D0031): a new pad fuses into the item's body; with `feature`, redoes it. */
-  const pad: H<"pad"> = async ({ item, itemTitle, newPart, project, feature, title, sketch, length, length2, sideType, reversed, type, upTo, taper, taper2, onto, body, newBody, reason, by }) => {
+  const pad: H<"pad"> = async ({ item, itemTitle, project, feature, title, sketch, length, length2, sideType, reversed, type, upTo, taper, taper2, onto, body, newBody, reason, by }) => {
     const plain = (type ?? "length") === "length";
     if (plain && length === undefined) throw new Error("a pad needs a length (or type to-next, or up-to-face with upTo)");
     const p = { ...(length !== undefined ? { length } : {}), ...(type ? { type } : {}), ...(upTo ? { upTo } : {}), ...(onto ? { onto } : {}), ...(taper !== undefined ? { taper } : {}), ...(taper2 !== undefined ? { taper2 } : {}), ...(length2 !== undefined ? { length2 } : {}), ...(sideType ? { sideType } : {}), ...(reversed !== undefined ? { reversed } : {}) };
@@ -2462,7 +2455,7 @@ export function bodyCommands(ctx: BodyContext) {
       if (f.value.feature !== "pad") throw new Error(`${feature} is a ${f.value.feature}, not a pad`);
       a = await edit({ feature: f.value.id, set: { ...p, sketch, ...(title?.trim() ? { title: title.trim() } : {}) }, ...(reason ? { reason } : {}), by });
     } else {
-      a = await add({ item, ...(itemTitle ? { itemTitle } : {}), ...(newPart ? { newPart } : {}), ...(project ? { project } : {}), ...(body ? { body } : {}), ...(newBody ? { newBody } : {}), feature: { feature: "pad", ...(title ? { title } : {}), sketch, ...p }, ...(reason ? { reason } : {}), by });
+      a = await add({ item, ...(itemTitle ? { itemTitle } : {}), ...(project ? { project } : {}), ...(body ? { body } : {}), ...(newBody ? { newBody } : {}), feature: { feature: "pad", ...(title ? { title } : {}), sketch, ...p }, ...(reason ? { reason } : {}), by });
     }
     const id = a.changed[0]!;
     const row = a.features.find((r) => r.feature.id === id)!;
@@ -2473,7 +2466,7 @@ export function bodyCommands(ctx: BodyContext) {
       feature: PadFeature.parse(row.feature), body: a.body, step: a.step,
       refs: refs.filter((x) => !x.lost), lost: refs.filter((x) => x.lost).map((x) => x.id),
       props: { volume: a.tree.result?.volume ?? 0, area: a.tree.result?.area ?? 0, solids: 1, faces: a.tree.result?.faces ?? 0, edges: a.tree.result?.edges ?? 0, vertices: a.tree.result?.vertices ?? 0, bbox: a.tree.result?.bbox ?? [[0, 0, 0], [0, 0, 0]], valid: a.tree.result?.status === "ok" },
-      tree: a, ...(a.also ? { also: a.also } : {}), ...(a.onto ? { onto: a.onto } : {}),
+      tree: a,
     };
   };
 
@@ -2482,7 +2475,8 @@ export function bodyCommands(ctx: BodyContext) {
    * a project (the one asked for, else its own, Niulang D0115) with the file as its body, as a STEP is (no feature
    * tree: the first direct edit starts one, D0049). `data` is the file's bytes in base64.
    */
-  const stepImport: H<"step.import"> = async ({ item, title, project, file, data, path, unit, another, named, by }) => {
+  const stepImport: H<"step.import"> = async ({ item, title, project, file, data, path, unit, by }) => {
+    const { data: d } = await ctx.open();
     // `path` (Niulang D0216, the agent's way): a .step / .stp file on this computer, absolute or in the knowledge base.
     let bytes: Uint8Array;
     if (path?.trim()) {
@@ -2502,37 +2496,19 @@ export function bodyCommands(ctx: BodyContext) {
     const name = title?.trim() || base || "Imported part";
     let id = item?.trim() || slug(name);
     if (!/^[a-z0-9][a-z0-9-]*$/.test(id)) throw new Error(`a new item's id is lowercase letters, digits and dashes ("${id}" isn't)`);
-    // The very file somebody imported already (Qixi Q0101): their part is the one everybody works on. Not for a library's
-    // part (it names its id), nor for whoever asks for one of their own.
-    const hash = `${hashBytes(bytes)}${unit ? `-${unit}` : ""}`;
-    let { data: d } = await ctx.open(); // nothing waits from the last look until the folder is made
-    // Somebody is bringing it in this moment: then it is there.
-    for (let busy; !item?.trim() && !another && (busy = comingIn(ctx.root, hash)); { data: d } = await ctx.open()) await busy;
     if (item?.trim() && d.items.has(id)) throw new Error(`item ${id} is taken`);
-    const there = item?.trim() || another ? undefined : cellOfFiles(ctx.root, hash, name);
-    if (there && named) throw new CellTaken(there); // a name was typed: said, and asked, not opened
-    if (there) {
-      const own = [...d.bodies.values()].filter((b) => b.item === there.cell), b = own.find((x) => x.value.id === `body-${there.cell}`) ?? own[0];
-      return { item: there.cell, body: b?.value.id ?? "", step: b?.step ?? "", title: there.title, there };
-    }
-    const { also } = item?.trim() ? {} : cellsOfName(ctx.root, name, { project, as: "part" });
-    if (!item?.trim()) id = idForName(ctx.root, d, name, id, project, "part");
-    const made = item?.trim() ? undefined : newNamedDir(ctx.root, d, id, { ...(project ? { project } : {}), title: name, by, as: "part", hash });
-    const dir = made?.dir ?? newItemDir(ctx.root, d, id, { ...(project ? { project } : {}), title: name, by });
-    try {
-      await write(cellReadmePath(dir), { ...newCellNode({ id, title: name }), ...(item?.trim() ? {} : { [IMPORTED_HASH]: hash }) }, by);
-      const rel = `${importedStepPath(dir, slug(base || name)).replace(/\.step$/, "")}.${format ?? "step"}`;
-      mkdirSync(join(ctx.root, dirOf(rel)), { recursive: true });
-      ctx.touch?.(rel);
-      writeFileSync(join(ctx.root, rel), bytes);
-      const body = `body-${id}`;
-      // The record first: it says the unit a mesh is read in.
-      await write(`${rel}.json`, { id: body, kind: "mechanical-body", schemaVersion: mesh ? BODY_MESH_VERSION : 1, is: { body }, title: name, ...(mesh ? { mesh: mesh.source } : {}), units: "mm", stepHash: hashBytes(bytes), about: [{ item: id }] }, by);
-      meshNow(rel); // the 3D view's mesh, made in the mesh thread while the answer goes back (batch 41 m1)
-      return { item: id, body, step: rel, title: name, ...(mesh ? { mesh: mesh.about } : {}), ...(also ? { also } : {}) };
-    } finally {
-      made?.end(); // whole: whoever brings in the same file meanwhile gets this one
-    }
+    for (let k = 2; d.items.has(id); k++) id = `${slug(name)}-${k}`;
+    const dir = newItemDir(ctx.root, d, id, { ...(project ? { project } : {}), title: name, by });
+    await write(cellReadmePath(dir), newCellNode({ id, title: name }), by);
+    const rel = `${importedStepPath(dir, slug(base || name)).replace(/\.step$/, "")}.${format ?? "step"}`;
+    mkdirSync(join(ctx.root, dirOf(rel)), { recursive: true });
+    ctx.touch?.(rel);
+    writeFileSync(join(ctx.root, rel), bytes);
+    const body = `body-${id}`;
+    // The record first: it says the unit a mesh is read in.
+    await write(`${rel}.json`, { id: body, kind: "mechanical-body", schemaVersion: mesh ? BODY_MESH_VERSION : 1, is: { body }, title: name, ...(mesh ? { mesh: mesh.source } : {}), units: "mm", stepHash: hashBytes(bytes), about: [{ item: id }] }, by);
+    meshNow(rel); // the 3D view's mesh, made in the mesh thread while the answer goes back (batch 41 m1)
+    return { item: id, body, step: rel, title: name, ...(mesh ? { mesh: mesh.about } : {}) };
   };
 
   const commands = {

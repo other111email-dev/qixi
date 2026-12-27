@@ -35,9 +35,6 @@ export async function makeItemsDesigns(c: SessionClient): Promise<{ workspace: s
   const as = (base: LibSymbol, libId: string): LibSymbol => ({ ...base, libId });
 
   const make = async (name: string, parts: [LibSymbol, string, number][], board: { gds?: true; pcb?: string }) => {
-    // One set for everybody on this server (Qixi Q0101): made by the first test that needs it.
-    const { there } = await c.call("cell.named", { name });
-    if (there) return (await c.call("cell.open", { id: there.cell }), folderOf(c));
     await c.call("cell.create", { name });
     const s = (await c.call("state.get", {}))!;
     let x = 25.4;

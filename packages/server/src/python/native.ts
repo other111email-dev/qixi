@@ -113,7 +113,7 @@ export function findPython(opts: { path?: string; configDir: string; fresh?: boo
 
 let containment: Containment | undefined;
 
-/** How this computer can contain a script (checked once, by running a trivial command each way). */
+/** How this computer can contain a script (checked once, by running a trivial command each way: in bubblewrap with the very options scripts get, since a service may be refused one of them). */
 export function detectContainment(fresh = false): Containment {
   if (containment && !fresh) return containment;
   const ok = (cmd: string, args: string[]) => {
@@ -123,7 +123,7 @@ export function detectContainment(fresh = false): Containment {
   const forced = process.env.ZHINU_PYTHON_CONTAIN as Containment | undefined; // tests: pretend a computer can't
   if (forced && ["bubblewrap", "unshare", "sandbox-exec", "none"].includes(forced)) return (containment = forced);
   if (platform() === "linux") {
-    if (onPath("bwrap") && ok("bwrap", ["--ro-bind", "/", "/", "--unshare-all", "--die-with-parent", "--dev", "/dev", "true"])) return (containment = "bubblewrap");
+    if (onPath("bwrap") && ok("bwrap", [...fenceArgs({ reads: [], chdir: "/" }), "/bin/sh", "-c", "exit 0"])) return (containment = "bubblewrap");
     if (onPath("unshare") && ok("unshare", ["-rn", "true"])) return (containment = "unshare");
   }
   if (platform() === "darwin" && existsSync("/usr/bin/sandbox-exec") && ok("/usr/bin/sandbox-exec", ["-p", "(version 1)(allow default)", "/usr/bin/true"])) return (containment = "sandbox-exec");

@@ -7,11 +7,12 @@ import { homedir, tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { readStl, SEGMENT, sliceSegments } from "@niulang/core";
+import { FILE_FOR_YOU_RE } from "@zhinu/core";
 import { jobs } from "@zhinu/server/jobs";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { makeHandlers } from "./handlers.ts";
 import { niulangAccess } from "./session-addon.ts";
-import { backOnPart, slicerHandlers, standing, timeWords } from "./slicer.ts";
+import { onPart, slicerHandlers, standing, timeWords } from "./slicer.ts";
 import { SLICER_TOOLS } from "./slicer-tools.ts";
 import { type Bed, CuraProfiles, idOfFile, readIni, readMaterial } from "./slicer/cura-profiles.ts";
 import { findCura, isCuraName, readyCura } from "./slicer/find.ts";
@@ -38,7 +39,9 @@ const mode = process.env.STAND_IN ?? "";
 if (mode === "hang") setInterval(() => {}, 1000);
 else if (mode === "fail") { console.error("[t] [error] the model is upside down"); process.exit(3); }
 else {
-  if (mode === "beside") fs.writeFileSync(out, ";LAYER:0\\nG0 X50 Y50 Z0.4\\nG1 X50 Y100.5 E2\\n");
+  if (mode === "otherhead") fs.writeFileSync(out, ";MATERIAL:6666\\n;LAYER:0\\nG0 X40 Y40 Z0.3\\nG1 X41 Y41 E2\\n");
+  else if (mode === "head") fs.writeFileSync(out, ";FLAVOR:Marlin\\n;TIME:6666\\n;Filament used: 0m\\n;Layer height: 0.3\\n;MINX:2.14748e+06\\n;MINY:2.14748e+06\\n;MINZ:2.14748e+06\\n;MAXX:-2.14748e+06\\n;MAXY:-2.14748e+06\\n;MAXZ:-2.14748e+06\\n;TARGET_MACHINE.NAME:My Little\\n\\n;Generated with Cura_SteamEngine 9.9.9\\n;LAYER_COUNT:1\\n;LAYER:0\\nG0 X40 Y40 Z0.3\\n;MESH:0.stl\\nG1 X41 Y41 E2\\n;MESH:NONMESH\\n;TIME_ELAPSED:3725\\n");
+  else if (mode === "beside") fs.writeFileSync(out, ";LAYER:0\\nG0 X50 Y50 Z0.4\\nG1 X50 Y100.5 E2\\n");
   else fs.writeFileSync(out, ";LAYER_COUNT:3\\n;LAYER:-1\\nG1 X1 Y1 Z0.2 E1\\n;LAYER:0\\nG0 X0 Y0 Z0.4\\nG1 X1 Y1 E2\\n;LAYER:1\\nG0 X0 Y0 Z0.6\\nG1 X1 Y1 E3\\nG1 E1 X5 Y5\\n" + "G0 Z50\\n");
   console.error("[t] [warning] JSON setting 'a' has no [default_]value!\\n[t] [warning] a thin wall was left out\\n[t] [info] Print time (s): 3725\\n[t] [info] Filament (mm^3): 10000");
 }
@@ -302,17 +305,18 @@ describe("the engine", () => {
 
 describe("the layers, for the 3D window", () => {
   const set = { global: { line_width: "0.4", layer_height: "0.2", layer_height_0: "0.3", machine_nozzle_size: "0.4" }, extruder: { wall_line_width_0: "0.35", infill_line_width: "0.5", raft_base_line_width: "0.8", raft_surface_layers: "1", raft_surface_line_width: "0.45" } };
-  const read = (g: string, most?: number) => { const f = join(top, "g.gcode"); writeFileSync(f, g); return readPaths(f, set, most); };
+  const bed: Bed = { x: 100, y: 200, z: 300, round: false, middle: false };
+  const read = (g: string, most?: number) => { const f = join(top, "g.gcode"); writeFileSync(f, g); return readPaths(f, set, 100, most); };
   const RAFT = "M82\nG1 X5 Y5 Z1 E9\nG92 E0\n;LAYER:-2\nG0 X0 Y0 Z0.3\n;TYPE:SUPPORT\nG1 X10 E1\n;LAYER:-1\nG0 X0 Y0 Z0.5\nG1 X10 E2\n;LAYER:0\nG0 X0 Y0 Z1.0\n;TYPE:WALL-OUTER\nG1 F1500 X10 E3\nG1 Y10 E4\nG1 E3.5\nG0 X0 Y0\nG1 E4\nG1 Y5 E5\n;TYPE:FILL\nG1 X2 E6\n;LAYER:1\nG0 X1 Y1 Z1.2\nG1 X2 E7\nG1 X9 Y9\n;TYPE:ODD\nG0 Z50\n";
   it("only what lays plastic down, by layer and kind, as wide as set", async () => {
     const p = (await read(RAFT))!;
     expect(p.raft).toBe(2);
     expect(p.bottom).toBeCloseTo(0.7, 9); // the first layer is 0.3 high on a gap of 0.2 over the raft
-    expect(p.layers).toEqual([
+    expect(p.layers.map(({ until: _, ...l }) => l)).toEqual([
       { z: 0.3, height: 0.3, runs: [5, 0.8, 2] }, { z: 0.5, height: 0.2, runs: [5, 0.45, 2] },
       { z: 1, height: 0.3, runs: [0, 0.35, 3, 0, 0.35, 2, 3, 0.5, 2] }, { z: 1.2, height: 0.2, runs: [3, 0.5, 2] },
     ]);
-    const { data, ends } = sliceSegments({ ...p, at: [100, 0, -0.7], turn: [[1, 0, 0], [0, 1, 0], [0, 0, 1]] });
+    const { data, ends } = sliceSegments({ ...p, at: [100, 0, -0.7], bed });
     expect(ends).toEqual([1, 2, 6, 7]);
     const round = (i: number) => [...data.slice(8 * i, 8 * i + 8)].map((v) => +v.toFixed(3));
     expect(round(2)).toEqual([100, 0, 110, 0, 0.15, 0.3, 0.35, 0]);
@@ -320,7 +324,19 @@ describe("the layers, for the 3D window", () => {
   });
   it("E said for each move (M83) reads the same", async () => {
     const p = (await read("M83\n;LAYER:0\nG0 X0 Y0 Z0.3\n;TYPE:SKIN\nG1 X4 E1\nG1 X8 E0.5\nG1 X9 E-2\nG1 X20 Y20\n"))!;
-    expect(p.layers).toEqual([{ z: 0.3, height: 0.3, runs: [2, 0.4, 3] }]);
+    expect(p.layers).toMatchObject([{ z: 0.3, height: 0.3, runs: [2, 0.4, 3] }]);
+  });
+  it("when each line is laid: by length and speed, travel too, stretched to the slicer's own times", async () => {
+    // 10 mm at 10 mm/s, 10 mm of travel at 20, 5 mm at 10: 2 s by the numbers, which the slicer says take 4.
+    const g = "M83\n;LAYER:0\nG0 F600 X0 Y0 Z0.3\nG1 X10 E1\nG0 F1200 X10 Y10\nG1 F600 X15 E1\n;TIME_ELAPSED:4\n;LAYER:1\nG0 F600 X15 Y10 Z0.6\nG1 X5 E1\n;TIME_ELAPSED:9.5\nG0 X0 Y200\n";
+    const at = (p: NonNullable<Awaited<ReturnType<typeof read>>>) => [...sliceSegments({ ...p, at: [0, 0, 0], bed }).times].map((v) => +v.toFixed(2));
+    const p = (await read(g))!;
+    expect(p.layers.map((l) => l.until)).toEqual([4, 9.5]);
+    expect(at(p)).toEqual([0.01, 0.51, 0.75, 1, 0.03, 1]); // the first hundredths: down to the layer
+    // Without its times the layers share the whole print's 100 s by their moves.
+    const q = (await read(g.replace(/;TIME.*\n/g, "")))!;
+    expect(q.layers[1]!.until).toBeCloseTo(100, 1);
+    expect(q.layers[0]!.until).toBeGreaterThan(0); expect(q.layers[0]!.until).toBeLessThan(100);
   });
   it("too many lines, or nothing it knows: none", async () => {
     expect(await read(RAFT, 5)).toBeUndefined();
@@ -328,27 +344,22 @@ describe("the layers, for the 3D window", () => {
   });
   it("a bed bigger than 16 bits of 0.01 mm: coarser steps, still in place", async () => {
     const p = (await read(";LAYER:0\nG0 X-400 Y0 Z0.3\nG1 X400 E1\n"))!;
-    const { data } = sliceSegments({ ...p, at: [0, 0, 0], turn: [[1, 0, 0], [0, 1, 0], [0, 0, 1]] });
+    const { data } = sliceSegments({ ...p, at: [0, 0, 0], bed });
     expect(data[0]).toBeCloseTo(-400, 1); expect(data[2]).toBeCloseTo(400, 1);
   });
-  it("goes back to where the part is, also when it was turned", () => {
-    const l = { layers: [], raft: 0, unit: 0.01, points: "", bottom: 0.7 };
-    expect(backOnPart(l, { lo: [2, 4, 6], hi: [12, 24, 46] }, { x: 100, y: 200, middle: false }, undefined)).toMatchObject({ at: [-43, -86, 5.3], turn: [[1, 0, 0], [0, 1, 0], [0, 0, 1]] });
-    expect(backOnPart(l, { lo: [2, 4, 6], hi: [12, 24, 46] }, { x: 100, y: 200, middle: true }, undefined).at).toEqual([7, 14, 5.3]);
-    for (const up of [[1, 0, 0], [0, 0, -1], [1, 2, -3]] as [number, number, number][]) {
-      const p = [3, 5, 7], q = standing([{ name: "t", mesh: { position: p, index: [0, 0, 0] } as never }], up)[0]!.mesh.position as number[];
-      const back = backOnPart(l, { lo: [0, 0, 0], hi: [0, 0, 0] }, { x: 0, y: 0, middle: true }, up).turn.map((r) => r[0] * q[0]! + r[1] * q[1]! + r[2] * q[2]!);
-      back.forEach((v, k) => expect(v).toBeCloseTo(p[k]!, 9));
-    }
+  it("stands where the part does, for either kind of printer", () => {
+    const l = { layers: [], raft: 0, unit: 0.01, points: "", times: "", bottom: 0.7 }, box = { lo: [2, 4, 6], hi: [12, 24, 46] } as never;
+    expect(onPart(l, box, bed)).toEqual({ layers: [], raft: 0, unit: 0.01, points: "", times: "", bed, at: [-43, -86, 5.3] });
+    expect(onPart(l, box, { ...bed, middle: true }).at).toEqual([7, 14, 5.3]);
   });
 });
 
 describe("slicing a part, with a stand-in for Cura", () => {
   const dir = join(top, "slice"), seen = join(dir, "seen.json");
   let s: ReturnType<typeof standIn>;
-  const agent = { is: false };
+  const agent = { is: false }, shape = { is: "m" };
   /** A box, and with `lid` another body on it, 5 mm along from the box's corner. */
-  const ctx = (up?: [number, number, number], size: [number, number, number] = [10, 20, 40], lid = false) => slicerHandlers({ mesh: async () => ({ title: "Box", parts: [{ name: "Box: base", mesh: box(...size) }, ...(lid ? [{ name: "Box: lid", mesh: box(10, 20, 3), transform: { translate: [5, 0, size[2]] as [number, number, number], rotate: [0, 0, 0, 1] as [number, number, number, number] } }] : [])], ...(up ? { up } : {}) }), mark: async () => "m", isAgent: () => agent.is });
+  const ctx = (up?: [number, number, number], size: [number, number, number] = [10, 20, 40], lid = false) => slicerHandlers({ mesh: async () => ({ title: "Box", parts: [{ name: "Box: base", mesh: box(...size) }, ...(lid ? [{ name: "Box: lid", mesh: box(10, 20, 3), transform: { translate: [5, 0, size[2]] as [number, number, number], rotate: [0, 0, 0, 1] as [number, number, number, number] } }] : [])], ...(up ? { up } : {}) }), mark: async () => shape.is, isAgent: () => agent.is, keep: async (item, name, from) => { const to = join(dir, "kept", item, name); mkdirSync(dirname(to), { recursive: true }); cpSync(from, to); return `${item}/${name}`; } });
   const saw = () => JSON.parse(readFileSync(seen, "utf8")) as { args: string[]; stl: string; stls: string[]; cwd: string; kb: string | null };
   beforeAll(() => { s = standIn(dir); });
   const use = (path: string | undefined = s.app) => {
@@ -477,6 +488,56 @@ describe("slicing a part, with a stand-in for Cura", () => {
       }
     } finally { writeFileSync(f, was); if (display === undefined) delete process.env["DISPLAY"]; else process.env["DISPLAY"] = display; }
   });
+  /** The stand-in with a head as this kind of printer's G-code has it, so it can be saved. */
+  const sliceToSave = async (name?: string) => {
+    use();
+    process.env["STAND_IN"] = "head";
+    return (await ctx()["slicer.slice"]({ item: "box", by: "Ben", ...(name ? { quality: name } : {}) }));
+  };
+  it("the G-code of a slice is saved by the part, its material and layer height, and is the one that was sliced", async () => {
+    const a = await sliceToSave(), f = await ctx()["slicer.save"]({ item: "box", gcode: a.gcode!, by: "Ben" });
+    expect(f).toMatchObject({ file: "box/Box_Generic-PLA_0.3mm.gcode", name: "Box_Generic-PLA_0.3mm.gcode" });
+    expect(f.text).toContain("Nothing was sent to a printer.");
+    const text = readFileSync(join(dir, "kept", f.file), "utf8");
+    expect(text).toMatch(/^;FLAVOR:Marlin\n;TIME:3725\n;Filament used: 4\.\d+m\n/);
+    expect(f.bytes).toBe(Buffer.byteLength(text));
+    // The same again: the older one is replaced.
+    const b = await sliceToSave();
+    expect((await ctx()["slicer.save"]({ item: "box", gcode: b.gcode!, by: "Ben" })).file).toBe(f.file);
+    expect(readdirSync(join(dir, "kept/box"))).toEqual(["Box_Generic-PLA_0.3mm.gcode"]);
+  });
+  it("the part changed since, another part's, or gone: nothing is saved, and it says so", async () => {
+    const a = await sliceToSave();
+    await expect(ctx()["slicer.save"]({ item: "other", gcode: a.gcode!, by: "Ben" })).rejects.toThrow("slice the part again");
+    await expect(ctx()["slicer.save"]({ item: "box", gcode: "../../etc/passwd", by: "Ben" })).rejects.toThrow("slice the part again");
+    shape.is = "n";
+    try { await expect(ctx()["slicer.save"]({ item: "box", gcode: a.gcode!, by: "Ben" })).rejects.toThrow("Box changed since it was sliced"); } finally { shape.is = "m"; }
+    await expect(ctx()["slicer.save"]({ item: "box", gcode: a.gcode!, by: "Ben" })).rejects.toThrow("slice the part again");
+  });
+  it("a head it doesn't know: no G-code to save, and why; the last few are kept, no more", async () => {
+    use();
+    process.env["STAND_IN"] = "otherhead";
+    const a = await ctx()["slicer.slice"]({ item: "box", by: "Ben" });
+    expect(a).not.toHaveProperty("gcode");
+    expect(a.noGcode).toContain("open the part in Cura and save it there");
+    const first = await sliceToSave();
+    for (let i = 0; i < 4; i++) await sliceToSave();
+    await expect(ctx()["slicer.save"]({ item: "box", gcode: first.gcode!, by: "Ben" })).rejects.toThrow("isn't kept any more");
+    expect(readdirSync(join(dir, "cache/slicers/made"))).toHaveLength(4);
+  });
+  it("the chat's tool saves only when told to, and names the file for the person", async () => {
+    use();
+    process.env["STAND_IN"] = "head";
+    const h = ctx(), t = SLICER_TOOLS.find((x) => x.name === "niulang_slice")!, asked: string[] = [];
+    const call = (async (m: string, p: object) => { asked.push(m); return (h as never as Record<string, (p: object) => Promise<unknown>>)[m]!({ ...p, by: "agent" }); }) as never;
+    const plain = await t.run({ item: "box" } as never, call);
+    expect(asked).toEqual(["slicer.slice"]);
+    expect(plain).not.toMatch(FILE_FOR_YOU_RE);
+    const saved = await t.run({ item: "box", save: true } as never, call) as string;
+    expect(asked.slice(1)).toEqual(["slicer.slice", "slicer.save"]);
+    expect(FILE_FOR_YOU_RE.exec(saved)![1]).toBe("box/Box_Generic-PLA_0.3mm.gcode");
+    expect(saved.startsWith(plain as string)).toBe(true); // what it answers without a file stays whole
+  });
   it("an agent never opens the window, by the method or by its tool", async () => {
     use();
     agent.is = true;
@@ -544,7 +605,7 @@ describe("slicing a part, with a stand-in for Cura", () => {
     await early;
     let go!: () => void, asked!: () => void;
     const wait = new Promise<void>((ok) => { go = ok; }), meshing = new Promise<void>((ok) => { asked = ok; });
-    const h = slicerHandlers({ mesh: async () => { asked(); await wait; return { title: "Box", parts: [{ name: "b", mesh: box(10, 20, 40) }] }; }, mark: async () => "m", isAgent: () => false });
+    const h = slicerHandlers({ mesh: async () => { asked(); await wait; return { title: "Box", parts: [{ name: "b", mesh: box(10, 20, 40) }] }; }, mark: async () => "m", isAgent: () => false, keep: async () => "" });
     const late = expect(h["slicer.slice"]({ item: "box", by: "Ben" })).rejects.toThrow("The slice was stopped by Ben");
     await meshing;
     expect(await h["slicer.stop"]({ by: "Ben" })).toEqual({ stopped: 1 });
@@ -599,6 +660,8 @@ describe("slicing a part, with a stand-in for Cura", () => {
     const old = [aged(join(cache, "slicers/.unpacking-aaaaaa/x"), 2), aged(join(temp, "qixi-slice-aaaaaa/x"), 2), aged(join(open, "box/Box.3mf"), MONTH)];
     const kept = [aged(join(cache, "slicers/.unpacking-bbbbbb/x"), 0), aged(join(temp, "qixi-slice-bbbbbb/x"), 0), aged(join(temp, "other/x"), 99), aged(join(open, "lid/Lid.3mf"), 24), aged(join(open, "mixed/notes.txt"), MONTH)];
     old.push(aged(join(open, "mixed/Mixed.3mf"), MONTH));
+    const gcode = (n: number, hours: number) => aged(join(cache, `slicers/made/0000000${n}-0000-4000-8000-000000000000.gcode`), hours);
+    old.push(gcode(1, 25)); kept.push(gcode(2, 23)); // G-code nobody saved
     await firstUse(cache, temp);
     expect([old.filter(existsSync), kept.filter((d) => !existsSync(d))]).toEqual([[], []]);
     expect(existsSync(join(open, "box"))).toBe(false); // its folder went with its last file
@@ -637,7 +700,7 @@ describe("slicing a part, with a stand-in for Cura", () => {
     expect(asked).not.toContain("UltiMaker-Cura");
     await ctx()["slicer.get"]({});
     expect(readFileSync(log, "utf8").trim().split("\n")).toHaveLength(asked.length);
-    expect(readdirSync(join(dir, "cache/slicers")).filter((d) => d !== "open")).toHaveLength(1); // "open": the files for its window
+    expect(readdirSync(join(dir, "cache/slicers")).filter((d) => d !== "open" && d !== "made")).toHaveLength(1); // "open": the files for its window, "made": G-code to save
   });
   it("the mark of a part is another one when its shape or way up changed, not for its material or a file beside it", async () => {
     const kb = join(dir, "kb-mark"), item = "ecc83-enclosure";
@@ -655,7 +718,7 @@ describe("slicing a part, with a stand-in for Cura", () => {
     expect(await mark()).not.toBe(second);
   });
   it("is the owner's: it runs a program of this computer", () => {
-    expect(["get", "set", "slice", "open", "stop", "now"].map((m) => niulangAccess(`niulang.slicer.${m}`, {}))).toEqual(Array(6).fill("owner"));
+    expect(["get", "set", "slice", "open", "stop", "now", "save"].map((m) => niulangAccess(`niulang.slicer.${m}`, {}))).toEqual(Array(7).fill("owner"));
   });
   it("time in words", () => expect([42, 537, 3600, 3725].map(timeWords)).toEqual(["1 min", "9 min", "1 h 0 min", "1 h 2 min"]));
 });
@@ -678,14 +741,18 @@ describe.skipIf(!real)("with the Cura on this computer", () => {
     const partBox = { lo: [0, 1, 2].map((k) => Math.min(...at.map((q) => q[k]!))), hi: [0, 1, 2].map((k) => Math.max(...at.map((q) => q[k]!))) };
     // The layers lie where the part is: the outer walls' own edges on its box, and its top at its top; also on its side.
     for (const up of [undefined, [1, 0, 0]] as const) {
-      const b = await h["slicer.slice"]({ item: "ecc83-enclosure", printer: p.name, paths: true, ...(up ? { up: [...up] } : {}), by: "test" }), { data } = sliceSegments(b.paths!), T = b.paths!.turn;
+      const b = await h["slicer.slice"]({ item: "ecc83-enclosure", printer: p.name, paths: true, ...(up ? { up: [...up] } : {}), by: "test" }), { data, times } = sliceSegments(b.paths!);
+      const box = up ? { lo: [partBox.lo[1], partBox.lo[2], partBox.lo[0]], hi: [partBox.hi[1], partBox.hi[2], partBox.hi[0]] } : partBox, size = [0, 1, 2].map((k) => box.hi[k]! - box.lo[k]!);
+      expect(b.paths!.layers.at(-1)!.until).toBeCloseTo(b.result!.seconds, -1);
+      expect(times.every((v) => v >= 0 && v <= 1)).toBe(true);
       const lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity];
       for (let i = 0; i < data.length; i += SEGMENT) if (data[i + 7] === 0) for (const e of [0, 2]) {
         const w = data[i + 6]! / 2, z = data[i + 4]!, t = data[i + 5]! / 2;
-        for (const [dx, dy, dz] of [[-w, -w, -t], [w, w, t]] as const) { const q = [data[i + e]! + dx, data[i + e + 1]! + dy, z + dz]; T.forEach((r, k) => { const v = r[0] * q[0]! + r[1] * q[1]! + r[2] * q[2]!; lo[k] = Math.min(lo[k]!, v); hi[k] = Math.max(hi[k]!, v); }); }
+        for (const [dx, dy, dz] of [[-w, -w, -t], [w, w, t]] as const) { [data[i + e]! + dx, data[i + e + 1]! + dy, z + dz].forEach((v, k) => { lo[k] = Math.min(lo[k]!, v); hi[k] = Math.max(hi[k]!, v); }); }
       }
       if (process.env["QIXI_SHOW"]) appendFileSync(process.env["QIXI_SHOW"], `\n${up ?? "Z"} up: walls ${lo.map((v) => v.toFixed(2))} to ${hi.map((v) => v.toFixed(2))}, ${data.length / SEGMENT} lines, ${b.paths!.points.length} characters; part ${JSON.stringify(partBox)}\n`);
-      for (const k of [0, 1, 2]) { expect(Math.abs(lo[k]! - partBox.lo[k]!)).toBeLessThan(0.45); expect(Math.abs(hi[k]! - partBox.hi[k]!)).toBeLessThan(0.45); }
+      if (up) for (const n of [Math.max(size[0]!, size[1]!), Math.min(size[0]!, size[1]!)]) expect([0, 1].some((k) => Math.abs(hi[k]! - lo[k]! - n) < 0.9)).toBe(true);
+      else for (const k of [0, 1, 2]) { expect(Math.abs(lo[k]! - box.lo[k]!)).toBeLessThan(0.45); expect(Math.abs(hi[k]! - box.hi[k]!)).toBeLessThan(0.45); }
     }
     const own = p.materials.find((m) => m.name === p.now.material)!;
     // Every quality it offers works out and slices.

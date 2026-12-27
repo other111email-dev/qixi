@@ -33,7 +33,7 @@ test("place a cell's layout from the command list, drag and turn it, and update 
   const s = me;
   // The cell below: a two-pin header with a track on each pin, its layout drawn.
   const part = (ref: string) => `[\n${ref}\nFP\nConn\n\n\n\n]\n`, net = (name: string, ...pins: string[]) => `(\n${name}\n${pins.join("\n")}\n)\n`;
-  await s.call("cell.importNetlist", { another: true, name: "blkchild", text: part("J1") + part("U1") + net("VIN", "J1-1", "U1-1") + net("GND", "J1-2", "U1-2") });
+  await s.call("cell.importNetlist", { name: "blkchild", text: part("J1") + part("U1") + net("VIN", "J1-1", "U1-1") + net("GND", "J1-2", "U1-2") });
   const child = (await s.call("system.items", {})).find((i) => i.name === "blkchild")!;
   const nets = computeNetlist((await s.call("state.get", {}))!.project as Project).nets;
   const on = (pin: string) => nets.find((n) => n.nodes.some((x) => x.ref === "J1" && x.pin === pin))!.name;

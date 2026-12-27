@@ -49,7 +49,7 @@ describe("mesh editing, harder", () => {
   afterAll(() => { s?.close(); serverEngine().close(); http?.close(); delete process.env.ZHINU_FEATURES; rmSync(dir, { recursive: true, force: true }); });
   type P = { item: string; body: string };
   type As = { item: { id: string }; placed: { instance: string }[] };
-  const bring = (name: string, t: Tri[]) => s.call("niulang.step.import", { file: `${name}.stl`, another: true, data: stl(t).toString("base64"), unit: "mm" }) as Promise<P>;
+  const bring = (name: string, t: Tri[]) => s.call("niulang.step.import", { file: `${name}.stl`, data: stl(t).toString("base64"), unit: "mm" }) as Promise<P>;
   const rect = (from: [number, number], w: number, h: number, plane: Plane) => { const { id: _i, ...r } = rectangleSketch({ id: "x", width: w, height: h, at: from, plane }); return r; };
   const add = (p: P, feature: Record<string, unknown>) => s.call("niulang.feature.add", { item: p.item, body: p.body, feature: feature as never });
   type Got = Awaited<ReturnType<typeof add>>;

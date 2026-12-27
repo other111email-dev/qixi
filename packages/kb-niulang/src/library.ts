@@ -12,7 +12,7 @@
 import type { AssemblyAnswer, BodyAnswer, FeatureDraft, LibraryPin, LibraryPlaceAnswer, LibraryPlaceParams, Methods } from "@niulang/core";
 import { z } from "zod";
 import type { NiulangTool } from "./tools.ts";
-import { alsoText, type BuiltinGenerator, cellPoint, fileThereWords, hardwareModel, MACHINE_PART_GENERATOR_ID, matesText, MemoryGeneratorCache, type Profile, runGenerator, type SolidRecipe, STANDARD_HARDWARE_LIBRARY, standardHardwareLibrary } from "@zhinu/core";
+import { type BuiltinGenerator, cellPoint, hardwareModel, MACHINE_PART_GENERATOR_ID, matesText, MemoryGeneratorCache, type Profile, runGenerator, type SolidRecipe, STANDARD_HARDWARE_LIBRARY, standardHardwareLibrary } from "@zhinu/core";
 
 export interface LibraryContext {
   hasItem(id: string): Promise<boolean>;
@@ -92,7 +92,7 @@ export async function libraryPlace(ctx: LibraryContext, p: LibraryPlaceParams): 
   let built = false;
   if (!(await ctx.hasItem(recipe.id))) {
     for (const [i, s] of recipe.steps.entries())
-      await ctx.featureAdd({ item: recipe.id, ...(i === 0 ? { itemTitle: recipe.title, named: true } : {}), ...(p.project ? { project: p.project } : {}), feature: stepFeature(s), reason: `${recipe.title} from ${lib.title} (${G.id} v${G.version})`, by: p.by });
+      await ctx.featureAdd({ item: recipe.id, ...(i === 0 ? { itemTitle: recipe.title } : {}), ...(p.project ? { project: p.project } : {}), feature: stepFeature(s), reason: `${recipe.title} from ${lib.title} (${G.id} v${G.version})`, by: p.by });
     // The recipe's names on the refs the features made ("Head start face" → "head underside"; Niulang D0032 names them
     // "<feature> start face", "<feature> end face", "<feature> side <element>").
     const auto = await ctx.refsOf(recipe.id);
@@ -213,12 +213,10 @@ export const LIBRARY_TOOLS: NiulangTool[] = [
       unit: z.enum(["mm", "inch"]).optional().describe("What an STL's or OBJ's numbers are in (needed for those, not for the others)"),
       title: z.string().optional().describe("The part's title (default the file name)"),
       project: z.string().optional().describe("The project it goes in (default a project of its own)"),
-      another: z.boolean().optional().describe("The person asked for a part of their own though this file is here already; give it a title of its own"),
     },
-    run: async ({ path, title, project, unit, another }, call) => {
-      const r = await call("step.import", { file: "", path: String(path), ...(unit ? { unit: unit as "mm" | "inch" } : {}), ...(title ? { title: String(title) } : {}), ...(project ? { project: String(project) } : {}), ...(another ? { another: true } : {}) });
-      if (r.there) return `${fileThereWords(r.there)} (part ${r.item}). If the person wants another one of their own, call this again with another: true and a title that is free.`;
-      return `Imported ${r.title} as part ${r.item} (body ${r.body}, ${r.step}).${r.mesh ? ` ${r.mesh.text}` : ""}${alsoText(r)}`;
+    run: async ({ path, title, project, unit }, call) => {
+      const r = await call("step.import", { file: "", path: String(path), ...(unit ? { unit: unit as "mm" | "inch" } : {}), ...(title ? { title: String(title) } : {}), ...(project ? { project: String(project) } : {}) });
+      return `Imported ${r.title} as part ${r.item} (body ${r.body}, ${r.step}).${r.mesh ? ` ${r.mesh.text}` : ""}`;
     },
   },
 ];

@@ -9,8 +9,9 @@ import { existsSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSyn
 import { homedir } from "node:os";
 import { dirname, isAbsolute, join, normalize, posix, resolve as resolvePath, sep } from "node:path";
 import { cameIn } from "../came-in.ts";
+import { boxState, scriptsContained } from "./box.ts";
 import { itemDir, placeOf, readProjectDir } from "../workspace.ts";
-import type { ComputeAnswer, PlotData, SetupBinding } from "@zhinu/core";
+import type { ComputeAnswer, Element, PlotData, SetupBinding } from "@zhinu/core";
 import { applyRow, type ConfigUse, defaultRow, loadProject, parseCellTable, readSetup } from "@zhinu/core";
 import { cellOfDesignDir, relativePath } from "@zhinu/kb";
 import { relKey, isInside, readCellTableText } from "@zhinu/kb-host";
@@ -28,7 +29,7 @@ import { cleanRuns, listRuns, outOfDate, removeRun, writeCircuit } from "./files
 import { cellModelEntries, findOpenvaf, findModel, linkModel, loadModels, netlistModels, osdiFor, reviewModel, setDefault, validateModel, writeModel } from "./models.ts";
 import { fitFromDatasheet, fitToWrite } from "./fit.ts";
 import { setupHandlers } from "./setup-handlers.ts";
-import { runHandlers, type RunHost } from "./run-handlers.ts";
+import { type TestToRun, runHandlers, type RunHost } from "./run-handlers.ts";
 import { deviceSubckt as deviceSubckt0, resolveFill, type SlotFill, subcktName } from "./testbench.ts";
 import { findDatasheet } from "../datasheet.ts";
 import { asked } from "../access/limits.ts";
@@ -37,9 +38,9 @@ import { defaultSymbolDir } from "../library.ts";
 import { FIRMWARE_TIMEOUT_MS, finishFirmware, firmwareDeckOptions, firmwareReads, readHex, refuseTooMany, speedLine, startFirmware } from "./firmware.ts";
 import { shiftTime, stopWith, STRETCH, type Stretch, stretchCircuit } from "./stretch.ts";
 import { firmwareHandlers, partFirmware } from "./firmware-handlers.ts";
-import { clearVerilog, type CompiledVerilog, compileVerilog, findIcarus, findIvlng, type Icarus, problemText, readVerilogSources, startVerilog, VERILOG_RESULT_BYTES, VERILOG_TIMEOUT_MS, verilogFinished, verilogLevels, verilogProblem, verilogRunBox, type VerilogSources, VerilogYes } from "./verilog.ts";
+import { clearVerilog, type CompiledVerilog, compileVerilog, findIcarus, findIvlng, type Icarus, problemText, readVerilogSources, startVerilog, VERILOG_MEMORY_KB, VERILOG_RESULT_BYTES, VERILOG_TIMEOUT_MS, verilogFinished, verilogLevels, verilogProblem, type VerilogSources, VerilogYes } from "./verilog.ts";
 import { partVerilog, verilogHandlers } from "./verilog-handlers.ts";
-import { dcSolveFailed, findNgspice, findXspice, ngspiceEnv, pathWithoutSpaces, plainNode, probesCurrents, problems, runDeckIn } from "./ngspice.ts";
+import { dcSolveFailed, findNgspice, findXspice, noNgspice, pathWithoutSpaces, plainNode, probesCurrents, problems, runDeckIn, solveCircuit } from "./ngspice.ts";
 
 /** A library model as the session reports it. */
 export const modelInfo = (e: SimModelEntry): SimModelInfo => ({ ...e, status: modelStatus(e), checksPass: checksPass(e), usable: isUsable(e), verification: reviewLevel(e) });
@@ -78,7 +79,7 @@ export interface SimHost {
   evaluate?(code: string, plot: PlotData, actor: Actor): Promise<ComputeAnswer>;
   /** Make a cell in a project of the knowledge base, not opened (testbench cells, Q0016). */
   /** `library` (+ `folder`, as given): made in that library instead of a project (a library part's bench beside it, D0514). */
-  makeCell?(actor: Actor, opts: { project?: string; library?: string; folder?: string; name: string; /** Nobody chose the name: a number when it is taken (Qixi Q0101). */ ownName?: boolean; why: string }): Promise<{ cell: string; path: string; id: string }>;
+  makeCell?(actor: Actor, opts: { project?: string; library?: string; folder?: string; name: string; why: string }): Promise<{ cell: string; path: string; id: string }>;
 }
 
 const symbolById = (p: Project, id: string): SymbolInstance | undefined => {
@@ -202,8 +203,16 @@ function partInfo(p: Project, symbol: string, n: SpiceNetlist, library: SimModel
   };
 }
 
+/** A caller's circuit for `sim.solve`: two-pin elements with plain names and numbers, nothing else becomes a line of a deck. */
+const circuitElements = (list: Element[]): Element[] => {
+  if (!Array.isArray(list) || list.length > 5000) throw new Error("sim.solve: give at most 5000 elements");
+  const word = (x: unknown) => typeof x === "string" && /^[^\s"'`(){},;=$]{1,200}$/.test(x);
+  for (const e of list) if (!/^[RCLDVI]$/.test(e?.kind) || !word(e.name) || e.nodes?.length !== 2 || !e.nodes.every(word) || typeof e.value !== "number") throw new Error("sim.solve: an element isn't a two-pin part with plain names and a value");
+  return list;
+};
+
 /** KiCad's symbol folder, for ${KICAD9_SYMBOL_DIR} in Sim.Library (KiCad's simulation library, Simulation_SPICE.sp); an older KiCad's variable counts too. */
-function kicadSymbolDir(): string {
+export function kicadSymbolDir(): string {
   const env = process.env;
   for (const v of ["KICAD9_SYMBOL_DIR", "KICAD8_SYMBOL_DIR", "KICAD7_SYMBOL_DIR", "KICAD_SYMBOL_DIR"]) if (env[v]) return env[v]!;
   return defaultSymbolDir();
@@ -332,7 +341,6 @@ export function simHandlers(host: SimHost): Handlers {
     host.modelsChanged?.();
   };
   // ---- Running tests (shared by sim.run and the points runner, Q0016) ----
-  type TestToRun = { name: string; text: string; author: "human" | "agent"; approved: boolean };
   /** The circuit's Verilog compiled and allowed to run (D0527), or an error that says why not. */
   const prepareVerilog = async (actor: Actor, netlist: SpiceNetlist, info: Awaited<ReturnType<typeof findNgspice>>, tests: TestToRun[]): Promise<{ compiled: CompiledVerilog; icarus: Icarus; link: { so: string; vpi: string }; reads: string[] }> => {
     const refs = netlist.verilog.map((v) => v.ref).join(", ");
@@ -368,8 +376,7 @@ export function simHandlers(host: SimHost): Handlers {
     }
     const compiled = await compileVerilog(icarus, netlist.verilog, sources);
     if ("problems" in compiled) throw new Error(`${refs}'s Verilog can't run: ${compiled.problems.slice(0, 8).map(problemText).join(" · ")}`);
-    const env = (info.bundled ? ngspiceEnv(info) : undefined) ?? process.env;
-    return { compiled, icarus, link, reads: [ws(), icarus.root, dirname(realpathSync(link.so)), env["SPICE_SCRIPTS"], env["SPICE_LIB_DIR"]].filter((x): x is string => !!x) };
+    return { compiled, icarus, link, reads: [icarus.root, dirname(realpathSync(link.so))].filter((x): x is string => !!x) };
   };
   /** The nodes the circuit's parts are on, for the board's capacitance (D0535): one on any other node would leave it floating. */
   const deckNodes = (n: ReturnType<typeof netlistOf>): DeckNodes => ({ nodes: n.nodes, used: new Set(n.elements.flatMap((x) => x.pins.map((p) => p.node.toLowerCase()))), digital: new Set(n.digital.map((d) => d.node.toLowerCase())) });
@@ -397,6 +404,19 @@ export function simHandlers(host: SimHost): Handlers {
    * knowledge base refuse it; ngspice must be there. Then `beforeChange` (a sim file's write), stand-ins for parts with
    * no model (one undoable edit), Verilog-A models compiled, circuit.cir written.
    */
+  /**
+   * On a server whose sandbox works (Q0095) the script a person wrote there runs when a person asks for it, without the
+   * owner: it reaches nothing. Not in a cell that came from another Qixi, nor an agent's script: those wait as before.
+   */
+  const mayScript = (actor: Actor) => {
+    const view = host.designFolder?.();
+    return actor.kind === "human" && scriptsContained() && !(view && cameIn(itemDir(view)));
+  };
+  /** The person who wrote or last changed this sim file did so here (its `author` says "agent" for an editor's script: methods.ts). */
+  const personsOwn = (name: string, text: string) => {
+    const s = host.engine().state, f = s.sims?.[name], p = f && s.provenance[f.uuid];
+    return !!p && f.text === text && ((p.modifiedBy ?? p.createdBy) as Actor).kind === "human";
+  };
   const prepareRun = async (actor: Actor, tests: TestToRun[], opts: { standIns: boolean; beforeChange?: () => void; bindings?: SetupBinding[]; config?: string; fill?: SlotFill; boardCopper?: boolean; stretch?: Stretch }) => {
     const e = host.engine();
     const dir = simDir();
@@ -413,7 +433,7 @@ export function simHandlers(host: SimHost): Handlers {
     };
     const pathOk = (p: string) => plainRelativePath(p) && inside(simInclude(dir, p));
     for (const t of tests) {
-      const risks = simFileRisks(t.text, { pathOk });
+      const risks = simFileRisks(t.text, { pathOk }).filter((r) => r.kind !== "script" || !(t.own && mayScript(actor)));
       if (risks.length && t.author === "agent" && !t.approved) {
         if (actor.kind === "human" && !human) throw new Error(`${t.name === SCRATCH_SIM ? "This deck" : `${t.name}.cir`} has lines that reach outside the simulation (${risks.map((r) => `line ${r.line + 1}: ${r.why}`).join("; ")}). Only the owner of this Qixi can run them.`);
         throw new Error(`${t.name === SCRATCH_SIM ? "This deck" : `${t.name}.cir`} has lines that reach outside the simulation, which an agent wrote or which came from another Qixi (${risks.map((r) => `line ${r.line + 1}: ${r.why}`).join("; ")}). They run only after the person approves the exact text: ${t.name === SCRATCH_SIM ? "write it as a sim file (sim_file_write) and ask them to approve it in Simulate" : "ask them to approve it in Simulate"}.`);
@@ -424,7 +444,7 @@ export function simHandlers(host: SimHost): Handlers {
     const agentFiles = agentWrittenFiles(e.state, host.sourceDir(), inside, !human || guest);
     if (agentFiles.length) throw new Error(`${agentFiles.join("; ")}: outside the knowledge base, the cell's folders and KiCad's libraries. ${human ? "This cell came from another Qixi, so files elsewhere on this computer aren't read for it. Put the model beside the cell," : actor.kind === "human" ? "Only the owner of this Qixi can simulate with that (ngspice would show the file's lines in the log);" : "An agent can't simulate with that (ngspice would show the file's lines in the log); the person can run it themselves,"} or move the file into the knowledge base.`);
     const info = await findNgspice();
-    if (!info.available) throw new Error(`ngspice isn't installed. ${info.install ?? ""}`);
+    if (!info.available) throw new Error(noNgspice(info));
     opts.beforeChange?.();
     // The tests' own DC sources (D0510): a logic part's bridges read its supply from them when the design has none.
     const dcSources = Object.assign({}, ...tests.map((t) => dcSourcesIn(t.text))) as Record<string, { volts: number; source: string }>;
@@ -532,7 +552,15 @@ export function simHandlers(host: SimHost): Handlers {
     const fw = netlist.firmware.length ? startFirmware(netlist, rd, abs, (name) => (view ? readHex(simViewDir(view), name) : undefined), opts.stretch?.starts) : undefined;
     const vl = prep.verilog;
     const ready = vl ? startVerilog(vl.compiled, fw?.deck ?? rd.deck, abs, vl.icarus, vl.link) : (fw?.deck ?? rd.deck);
-    const out = await runDeckIn(ready, abs, { ...(vl ? { box: verilogRunBox(realpathSync(abs), [...vl.reads, ...netlist.includes.filter((f) => isAbsolute(f)).flatMap((f) => [f, dirname(f)]), ...va.files, ...(fw ? firmwareReads() : [])]), timeoutMs: VERILOG_TIMEOUT_MS, maxResultBytes: VERILOG_RESULT_BYTES } : {}), ...(fw ? { env: fw.env, timeoutMs: FIRMWARE_TIMEOUT_MS } : {}), job: { by: actor.kind === "human" ? actor.id : actor.model, label: opts.label }, ...(opts.onStart ? { onStart: opts.onStart } : {}), ...(cmPath ? { cmPath } : {}) });
+    const out = await runDeckIn(ready, abs, {
+      own: [...va.files, ...(vl?.reads ?? []), ...(fw ? firmwareReads() : [])],
+      ...(vl || fw ? { helpers: true } : {}),
+      ...(vl ? { timeoutMs: VERILOG_TIMEOUT_MS, maxResultBytes: VERILOG_RESULT_BYTES, addressKb: VERILOG_MEMORY_KB } : {}),
+      ...(fw ? { env: fw.env, timeoutMs: FIRMWARE_TIMEOUT_MS } : {}),
+      job: { by: actor.kind === "human" ? actor.id : actor.model, label: opts.label },
+      ...(opts.onStart ? { onStart: opts.onStart } : {}),
+      ...(cmPath ? { cmPath } : {}),
+    });
     if (opts.stretch) shiftTime(out.plots, opts.stretch.from, join(abs, RAW_FILE));
     writeFileSync(join(abs, LOG_FILE), out.log);
     if (vl) clearVerilog(abs);
@@ -559,7 +587,7 @@ export function simHandlers(host: SimHost): Handlers {
     // Verilog (D0527): ngspice ends well with every output at 0 V when it didn't run. No numbers then, whatever the plot says.
     const levels = vl ? verilogLevels(netlist.verilog, netlist.bridges, ((f) => (existsSync(f) ? readFileSync(f, "utf8") : undefined))(join(abs, DIGITAL_FILE))) : undefined;
     if (vl && !out.stopped && !out.timedOut) {
-      const failed = verilogProblem(out.log, vl.compiled.marker) ?? levels?.error;
+      const failed = verilogProblem(out.log, vl.compiled.marker, out.printed) ?? levels?.error;
       if (failed) error = error ? `${failed}. ${error}` : failed;
     }
     let made: Omit<SimRun, "uuid" | "at" | "by">;
@@ -572,7 +600,7 @@ export function simHandlers(host: SimHost): Handlers {
         if (level) r[level] = true;
       }
     }
-    made = { ...made, warnings: [...prep.vaWarnings, ...(error ? [] : deadRails(prep)), ...made.warnings, ...rd.warnings, ...(firmware ? [...firmware.warnings, ...((l) => (l ? [`Firmware: ${l}.`] : []))(speedLine(firmware))] : []), ...(vl ? [...vl.compiled.warnings.slice(0, 8).map((p) => `Icarus: ${problemText(p)}`), ...(levels?.warnings ?? []), ...((l) => (l ? [l] : []))(verilogFinished(out.log))] : [])] };
+    made = { ...made, warnings: [...(out.unread ?? []).map((u) => `Too much for one run: ${u}.`), ...prep.vaWarnings, ...(error ? [] : deadRails(prep)), ...made.warnings, ...rd.warnings, ...(firmware ? [...firmware.warnings, ...((l) => (l ? [`Firmware: ${l}.`] : []))(speedLine(firmware))] : []), ...(vl ? [...vl.compiled.warnings.slice(0, 8).map((p) => `Icarus: ${problemText(p)}`), ...(levels?.warnings ?? []), ...((l) => (l ? [l] : []))(verilogFinished(out.log))] : [])] };
     const analyses = rd.ownControl ? ["the file's own .control script"] : rd.analyses.map((x) => (x.a ? describeAnalysis(x.a, rd.step) : x.line));
     return { rd, out, error, made, analyses, ...(firmware?.parts.length ? { firmware } : {}), seconds: Math.round((Date.now() - t0) / 100) / 10 };
   };
@@ -687,10 +715,11 @@ export function simHandlers(host: SimHost): Handlers {
   };
   return {
     ...setupHandlers(setupHost),
-    ...runHandlers(setupHost, { prepareRun, runTest, baseRecord, deadRails, writeRunFile, freezeInputs, netlistOf: () => netlistOf(), boardLinesNow: () => boardLinesNow(netlistOf()), keepRaw: (a: Actor) => host.keepRaw?.(a) ?? SIM_KEEP_RAW_DEFAULT, resolveFill: fillFor }),
+    ...runHandlers(setupHost, { prepareRun, personsOwn, runTest, baseRecord, deadRails, writeRunFile, freezeInputs, netlistOf: () => netlistOf(), boardLinesNow: () => boardLinesNow(netlistOf()), keepRaw: (a: Actor) => host.keepRaw?.(a) ?? SIM_KEEP_RAW_DEFAULT, resolveFill: fillFor }),
     ...verilogHandlers({ engine: () => host.engine(), kb: ws, designFolder: () => host.designFolder?.() ?? undefined, makeDesignFolder: simDir, configDir: () => host.configDir?.(), ownersCall: () => host.ownersCall?.() ?? true, netlist: () => netlistOf(true), ngspice: () => findNgspice(), filesChanged: () => host.filesChanged(), changed }),
     ...firmwareHandlers({ engine: () => host.engine(), kb: ws, designFolder: () => host.designFolder?.() ?? undefined, makeDesignFolder: simDir, filesChanged: () => host.filesChanged(), changed }),
-    "sim.status": async ({ fresh }) => ({ ...(await findNgspice(!!fresh)), openvaf: await findOpenvaf(!!fresh), xspice: await findXspice(!!fresh) }),
+    "sim.solve": ({ elements }) => solveCircuit(elements && circuitElements(elements)),
+    "sim.status": async ({ fresh }) => ({ ...(await findNgspice(!!fresh)), ...(process.platform === "linux" ? { box: await boxState() } : {}), openvaf: await findOpenvaf(!!fresh), xspice: await findXspice(!!fresh) }),
     "sim.netlist": ({ write, row }) => {
       // A config of the cell (Qixi Q0007, Q0021): the simulation leaves its unfitted parts out and takes each part's model by its rule.
       const r = row ? projectForRow(host.workspace?.(), host.designFolder?.() ?? undefined, host.engine().state, row, { dropUnfitted: true, models: loadModels(host.workspace?.()) }) : undefined;
@@ -737,13 +766,14 @@ export function simHandlers(host: SimHost): Handlers {
       let name: string;
       let text: string;
       let author: "human" | "agent";
-      let approved = false;
+      let approved = false, own = false;
       let write: { text: string; why: string } | undefined;
       if (params.text !== undefined) {
         name = SCRATCH_SIM;
         // Lines added after the circuit; a whole file (with its title line) only when it includes circuit.cir itself.
         text = /circuit\.cir/i.test(params.text) ? params.text : `Quick check (not saved as a simulation)\n.include ${SIM_CIRCUIT_INCLUDE}\n${params.text}`;
         author = human ? "human" : "agent";
+        own = client.actor.kind === "human";
       } else {
         let f = params.sim ? e.state.sims?.[params.sim] : undefined;
         if (params.analysis) {
@@ -766,14 +796,15 @@ export function simHandlers(host: SimHost): Handlers {
         author = f?.author ?? (human ? "human" : "agent");
         if (write && !human) author = "agent";
         if (write && human && !(f?.author === "agent" && f.approved?.hash !== simTextHash(f.text) && simFileRisks(text).some((r) => simFileRisks(f!.text).some((o) => o.text.trim() === r.text.trim())))) author = "human";
+        own = !f || personsOwn(name, f.text);
         approved = !!f?.approved && f.approved.hash === simTextHash(text);
       }
       // 2.–4. Safety, ngspice, then the design's changes (the file's lines, stand-ins) and the netlist.
-      const prep = await prepareRun(client.actor, [{ name, text, author, approved }], {
+      const prep = await prepareRun(client.actor, [{ name, text, author, approved, own }], {
         standIns: record !== false,
         ...(stretch ? { stretch } : {}),
         beforeChange: () => {
-          if (write) e.dispatch(client.actor, { type: "sim.file.write", args: { name, text: write.text } }, { why: write.why });
+          if (write) e.dispatch(client.actor, { type: "sim.file.write", args: { name, text: write.text, ...(human ? {} : { copied: true }) } }, { why: write.why });
         },
       });
       // Only the setup's own runs have the board's copper (D0535): said, not left to be noticed.
@@ -853,7 +884,7 @@ export function simHandlers(host: SimHost): Handlers {
       }
     },
 
-    "sim.files": () => {
+    "sim.files": (_p, client) => {
       const e = host.engine();
       const dir = simDirIfAny();
       const runs = dir ? listRuns(dir) : [];
@@ -888,7 +919,7 @@ export function simHandlers(host: SimHost): Handlers {
           const latest = runs.find((r) => r.sim === f.name);
           return {
             name: f.name, path: simFilePath(f.name), text: f.text, hash: hashes.get(f.name)!, form: simForm(f.text), author: f.author, risks,
-            needsApproval: risks.length > 0 && f.author === "agent" && f.approved?.hash !== hashes.get(f.name),
+            needsApproval: risks.some((r) => r.kind !== "script" || !(client.actor && mayScript(client.actor) && personsOwn(f.name, f.text))) && f.author === "agent" && f.approved?.hash !== hashes.get(f.name),
             ...(latest ? { latest: info(latest) } : {}),
           };
         }),

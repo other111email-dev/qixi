@@ -11,6 +11,7 @@
  */
 import { expect, type Page, test } from "@playwright/test";
 import { connectSession } from "@zhinu/core";
+import { solid } from "./settled.ts";
 
 const PORT = Number(process.env.NIULANG_E2E_PORT ?? 5203);
 type Call = { call(m: string, p: unknown): Promise<unknown>; close(): void };
@@ -37,7 +38,7 @@ async function open(page: Page, item: string) {
   await page.addInitScript(() => localStorage.setItem("niulang.theme", "light"));
   await page.goto(`/?item=${item}`);
   await loaded(page);
-  await page.getByRole("button", { name: "See through" }).click(); // solid
+  await solid(page);
   await page.evaluate((c) => (window as unknown as { niulangTest: { setCamera(c: unknown): void } }).niulangTest.setCamera(c), CAMERA);
 }
 const row = (page: Page, title: string) => page.getByTestId("feature-tree").locator(".nl-feat", { hasText: title });

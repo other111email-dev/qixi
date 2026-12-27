@@ -40,7 +40,7 @@ const net = (name: string, ...pins: string[]) => `(\n${name}\n${pins.join("\n")}
 
 it("generates, stores, reports, goes stale after an edit, and takes an agent's reasoned row", async () => {
   const s = await connectSession(url, ben, WebSocket as never);
-  await s.call("cell.importNetlist", { another: true, name: "divider", text: part("J1", "Conn") + part("R1", "10k") + part("R2", "10k") + part("C1", "100n") + net("+12V", "J1-1", "R1-1") + net("VREF", "R1-2", "R2-1", "C1-1") + net("GND", "J1-2", "R2-2", "C1-2") });
+  await s.call("cell.importNetlist", { name: "divider", text: part("J1", "Conn") + part("R1", "10k") + part("R2", "10k") + part("C1", "100n") + net("+12V", "J1-1", "R1-1") + net("VREF", "R1-2", "R2-1", "C1-1") + net("GND", "J1-2", "R2-2", "C1-2") });
   expect((await s.call("faults.stale", {})).generated).toBe(false);
   expect((await s.call("faults.report", {})).text).toMatch(/No fault library yet/);
 
@@ -121,7 +121,7 @@ it("generates, stores, reports, goes stale after an edit, and takes an agent's r
 
 it("keeps the simulated rows' circuits under the design's sims/faults/, checkable and runnable (D0182)", async () => {
   const s = await connectSession(url, ben, WebSocket as never);
-  await s.call("cell.importNetlist", { another: true, name: "divider2", text: part("J1", "Conn") + part("R1", "10k") + part("R2", "10k") + part("C1", "100n") + net("+12V", "J1-1", "R1-1") + net("VREF", "R1-2", "R2-1", "C1-1") + net("GND", "J1-2", "R2-2", "C1-2") });
+  await s.call("cell.importNetlist", { name: "divider2", text: part("J1", "Conn") + part("R1", "10k") + part("R2", "10k") + part("C1", "100n") + net("+12V", "J1-1", "R1-1") + net("VREF", "R1-2", "R2-1", "C1-1") + net("GND", "J1-2", "R2-2", "C1-2") });
   await s.call("faults.generate", {});
   const hw = join(WS, "projects", "divider2", "divider2", "views", "schematic");
   // The decks are derived (rebuilt by faults.generate): the schematic view's derived/faults/ (Qixi Q0008).
@@ -163,7 +163,7 @@ it("keeps the simulated rows' circuits under the design's sims/faults/, checkabl
 
 it("FMEA rows in the cell's knowledge (batch 37 H3, Q0039): none without chains, all when asked, judgement kept, reports into knowledge/derived/fmea", async () => {
   const s = await connectSession(url, ben, WebSocket as never);
-  await s.call("cell.importNetlist", { another: true, name: "fmea-divider", text: part("J1", "Conn") + part("R1", "10k") + part("R2", "10k") + part("C1", "100n") + net("+12V", "J1-1", "R1-1") + net("VREF", "R1-2", "R2-1", "C1-1") + net("GND", "J1-2", "R2-2", "C1-2") });
+  await s.call("cell.importNetlist", { name: "fmea-divider", text: part("J1", "Conn") + part("R1", "10k") + part("R2", "10k") + part("C1", "100n") + net("+12V", "J1-1", "R1-1") + net("VREF", "R1-2", "R2-1", "C1-1") + net("GND", "J1-2", "R2-2", "C1-2") });
   // No part is on a chain: no rows (the library is there; rows when asked).
   const g = await s.call("faults.generate", {});
   expect(g.fmea).toEqual({ rows: 0, created: 0, outOfDate: 0 });

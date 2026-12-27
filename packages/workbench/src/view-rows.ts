@@ -12,7 +12,7 @@
  *
  * A breadboard is no view (Q0072; Ben, 2026-12-25: "breadboard isn't a view. Assembly is the view and only view"): a cell
  * whose schematic is on a breadboard has an Assembly, one row like any other, whether parts were placed by hand too or not.
- * It is the same assembly in both: Niulang builds it, Zhinü opens it in its layout window for cross-probing. Pure: both apps and their unit tests use it.
+ * It is the same assembly in both: it opens in the 3D window, probed with its schematic (Q0099). Pure: both apps and their unit tests use it.
  */
 import type { TreeMenuItem, TreeRow } from "./ItemsTree.tsx";
 
@@ -31,7 +31,7 @@ export const CELL_VIEW_ICON: Record<CellViewKey, string> = { schematic: "📄", 
 export const CELL_VIEW_APP: Record<CellViewKey, QixiApp | "both"> = { schematic: "zhinu", code: "zhinu", symbol: "zhinu", layout: "zhinu", config: "zhinu", datasheet: "zhinu", models: "zhinu", "3d": "niulang", assembly: "niulang", drawing: "niulang", whiteboard: "both" };
 /** Whether `app` opens view `k` itself (else it says "in …" and opens the other app). */
 export const opensIn = (k: CellViewKey, app: QixiApp) => CELL_VIEW_APP[k] === app || CELL_VIEW_APP[k] === "both";
-/** Niulang's views that open in Zhinü's page: in its 3D window (batch 50, Q0090), an assembly with a breadboard in the layout window, to probe it. */
+/** Niulang's views that open in Zhinü's page: in its 3D window (batch 50, Q0090), an assembly with a breadboard too (Q0099). */
 export const IN_ZHINU_TOO: ReadonlySet<CellViewKey> = new Set<CellViewKey>(["3d", "assembly"]);
 export const APP_WORD: Record<QixiApp, string> = { zhinu: "Zhinü", niulang: "Niulang" };
 

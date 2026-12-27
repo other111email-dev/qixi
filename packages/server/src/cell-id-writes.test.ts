@@ -302,7 +302,7 @@ it("a step's mark on a KiCad file's part is found by the file's old name once th
   await other.call("cell.open", { id: "fixture/rc_filter" });
   await label(other, "KEPT_NOW");
   await until(() => existsSync(at("projects/rc_filter/rc_filter/README.md")));
-  await c.call("cell.create", { name: "elsewhere-4", project: "p" } as never);
+  await c.call("cell.create", { name: "elsewhere", project: "p" } as never);
   const { ends } = await c.call("steps.resolve", { targets: ["fixture/rc_filter/R1.1", "rc_filter/R1.1"] });
   expect(ends.map((e) => (e.ok ? e.end.cell : e.error))).toEqual(["rc_filter", "rc_filter"]);
 });

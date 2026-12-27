@@ -25,6 +25,7 @@
 .nl-ref { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 .nl-ref .nl-small { flex-basis: 100%; }
 .nl-across p { padding: 6px 8px; border: 1px solid var(--accent-pink); border-radius: 10px; background: var(--bg); }
+.nl-unread { position: absolute; z-index: 3; left: 12px; right: 12px; bottom: 12px; width: fit-content; max-width: min(640px, calc(100% - 24px)); box-sizing: border-box; padding: 8px 12px; background: var(--panel); border: 1px solid var(--border); border-radius: 10px; font-size: 12px; }
 .nl-error { padding: 4px 16px; background: var(--bar); border-bottom: 1px solid var(--bad); font-size: 13px; }
 /* The engine note under the bar (engine-note.tsx): in line with the windows below it. */
 .niulang > .caution-note { margin: 10px 10px 0; align-items: center; }
@@ -312,17 +313,52 @@
 /* The strength simulation's rows under the 3D view (Niulang 0251): several tool rows, scrolling when the window is low. */
 .nl-strength { flex: none; max-height: 45%; overflow: auto; }
 .nl-strength-close { margin-left: auto; }
+.nl-view-win.low :is(.nl-tools, .nl-run-row) { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: thin; }
+.nl-view-win.low :is(.nl-tools, .nl-run-row) > * { flex-shrink: 0; }
+.nl-view-win.low .nl-run-row > input[type="range"] { flex: 1 0 120px; }
 .nl-tool-row .nl-strength-way { width: auto; }
 .nl-tool-row .nl-strength-from { width: 14em; }
 .nl-strength-scale { display: inline-flex; align-items: center; gap: 6px; }
 .nl-strength-bar { display: inline-block; width: 120px; height: 10px; border-radius: 999px; border: 1px solid var(--border); }
 .nl-strength-lines { flex: 1 1 100%; }
 .nl-strength-lines p { margin: 2px 0; }
-.nl-slice-layers { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
-.nl-slice-layers .nl-drive-slider { flex: 1 1 160px; min-width: 120px; }
-.nl-slice-at { min-width: 12em; font-variant-numeric: tabular-nums; }
-.nl-slice-kinds { display: inline-flex; flex-wrap: wrap; gap: 2px 10px; }
-.nl-slice-kinds i { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 4px; }
+/* Slicing over the 3D view (Qixi Q0103): it takes no room from the picture. The view cube, where it is shown, keeps its corner. */
+.nl-slice { --cube: 12px; position: absolute; inset: 0; z-index: 4; pointer-events: none; font-size: 13px; container-type: inline-size; display: flex; flex-direction: column; }
+.nl-canvas:has(.nl-cube) .nl-slice { --cube: 168px; }
+.nl-slice-top, .nl-slice-view > * { pointer-events: auto; }
+.nl-slice-top, .nl-slice-time, .nl-slice-say, .nl-slice-sum, .nl-slice-details, .nl-slice-layer output { background: var(--bar); border: 1px solid var(--border); border-radius: 12px; }
+.nl-slice-top { flex: none; margin: 8px 10px 0; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 6px 10px; }
+.nl-slice .nl-slice-pick { width: auto; flex: 1 1 6em; min-width: 0; max-width: 14em; text-overflow: ellipsis; }
+.nl-slice-view { position: relative; flex: 1; min-height: 0; }
+.nl-slice-view > * { position: absolute; }
+.nl-slice-view > .nl-slice-kinds { left: 14px; top: 8px; display: flex; flex-direction: column; gap: 2px; color: var(--muted); font-size: 12px; pointer-events: none; }
+.nl-slice-kinds i { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 6px; }
+.nl-slice-say { left: 50%; top: 8px; transform: translateX(-50%); width: max-content; max-width: min(480px, 70%); padding: 6px 12px; z-index: 1; }
+.nl-slice-layer { right: 14px; top: 8px; bottom: 116px; display: flex; flex-direction: column; align-items: center; gap: 6px; }
+.nl-slice-layer output { padding: 2px 8px; font-variant-numeric: tabular-nums; }
+.nl-slice-layer input { flex: 1; min-height: 0; width: 24px; writing-mode: vertical-lr; direction: rtl; accent-color: var(--accent); }
+.nl-slice-time { left: var(--cube); right: 292px; bottom: 12px; display: flex; align-items: center; gap: 10px; padding: 5px 14px 5px 6px; border-radius: 999px; }
+.nl-slice-time input { flex: 1; min-width: 0; accent-color: var(--accent); }
+.nl-slice-time output { white-space: nowrap; color: var(--muted); font-variant-numeric: tabular-nums; }
+.nl-slice-sum { right: 12px; bottom: 12px; width: 268px; box-sizing: border-box; padding: 10px 12px; }
+.nl-slice-line { display: flex; align-items: center; gap: 8px; }
+.nl-slice-line strong { font-size: 17px; margin-right: auto; }
+.nl-slice .nl-slice-more { flex: none; width: 24px; height: 24px; padding: 0; border-radius: 50%; }
+.nl-slice .nl-slice-more.warned { border-color: var(--warn); color: var(--warn); font-weight: 700; }
+.nl-slice-do { display: flex; gap: 8px; margin-top: 8px; }
+.nl-slice-do button { flex: 1; white-space: nowrap; }
+.nl-slice-details { position: absolute; z-index: 1; right: 0; bottom: calc(100% + 8px); width: 300px; max-width: calc(100cqw - 24px); max-height: 50vh; overflow: auto; box-sizing: border-box; padding: 8px 12px; }
+.nl-slice-details p { margin: 3px 0; }
+.nl-slice-details .warned { color: var(--warn); }
+.nl-canvas:has(> .nl-slice) .nl-dims { display: none; }
+@container (max-width: 760px) {
+  /* The time over the summary, not beside it. */
+  .nl-slice-time { right: 12px; bottom: 116px; }
+  .nl-slice-layer { bottom: 160px; }
+}
+@container (max-width: 460px) {
+  .nl-slice .nl-slice-pick { flex: 1 1 28%; max-width: none; }
+}
 /* The wired-up view (batch 45 N, Niulang 0255): the 3D fills the window, its card and hover words over it. */
 .nl-wired-kind { flex: 1; }
 .nl-wired-colour { flex: none; width: 9px; height: 9px; border-radius: 50%; border: 1px solid var(--border); margin-right: 5px; }
