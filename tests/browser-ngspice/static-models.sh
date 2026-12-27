@@ -18,6 +18,13 @@ s = s.replace(b, "static int qixi_builtin_models(void);\n" + b)
 s = s.replace("/* end of function load_opus */\n", '/* end of function load_opus */\n#include "builtin-models.c"\n')
 assert '#include "builtin-models.c"' in s
 open(p, "w").write(s)
+# Three helpers of the models are at the end of dlmain.c, whose rest is only for plug-ins.
+p = sys.argv[1].split("/src/spicelib/")[0]
+s = open(p + "/src/xspice/icm/dlmain.c").read()
+assert s.count("#define DFLT_BUF_SIZE") == 1, "dlmain.c isn't what it was in ngspice 47"
+s = s[s.index("#define DFLT_BUF_SIZE"):]
+assert "coreitf" not in s and all(f in s for f in ("fopen_with_path(", "cm_message_printf(", "cm_is_inertial("))
+open(p + "/src/spicelib/devices/builtin-helpers.c", "w").write(s)
 # They start a program (d_process) or load a library (d_cosim); neither is there in a browser.
 p = sys.argv[1].split("/src/spicelib/")[0] + "/src/xspice/icm/digital/modpath.lst"
 s = open(p).read().split("\n")
