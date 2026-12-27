@@ -526,8 +526,6 @@ export function BreadboardLayer({ host, built, width, inside }: { host: RefObjec
   /** Shown alone, though it stands in an assembly: the way back. */
   const madeToo = !inside && !!item?.views?.includes("assembly");
   const whole = <button type="button" className="chip" onClick={() => cell && s.open(cell)} title="Everything together: the breadboard and the parts placed by hand">Whole assembly</button>;
-  /** What the picture holds, in one line; shown alone, the list's head says it while the list is open. */
-  const counts = view && (inside || !open) ? <span className="nl-small muted" role="status" data-testid="breadboard-count">{placed.length} parts · {view.wiring.wires.length} wires{inside ? ` · ${s.model?.instances.length ?? 0} mechanical` : ""}</span> : null;
   const others = inside && s.model ? s.model.instances.map((i) => ({ id: i.id, name: i.alias })) : [];
   return (
     <>
@@ -576,7 +574,7 @@ export function BreadboardLayer({ host, built, width, inside }: { host: RefObjec
             </div>
           )}
           {!view && <p className="nl-wired-empty muted" data-testid="wired-empty">{err ? "" : "Laying the parts out…"}</p>}
-          <div className="nl-wired-foot" data-picked={[...picked.parts, ...picked.points.map((p) => `${p.ref} ${p.point}`), ...picked.nets].join(" | ")}>
+          <div className="nl-wired-foot">
             {err && <div className="nl-wired-say" role="alert"><span className="level-fail">{err}</span> {!view && <button type="button" className="mini" onClick={() => setAgain((n) => n + 1)}>Try again</button>}</div>}
             {change && (
               <div className="nl-wired-say" role="status" data-testid="wired-differs">
@@ -595,15 +593,14 @@ export function BreadboardLayer({ host, built, width, inside }: { host: RefObjec
         </>, box)}
       {inside && z && view && stands && (placing
         ? <PlaceForm view={view} start={stands} instances={others} save={(p) => void place(p)} {...(view.place ? { reset: () => void place(null) } : {})} alone={() => cell && s.open(cell, "breadboard")} done={() => { setPlacing(false); setErr(undefined); }} />
-        : !inRow && <div className="nl-tool-row">{moveIt}{counts}</div>)}
-      {!inside && (madeToo || counts) && !inRow && <div className="nl-tool-row">{madeToo && whole}{counts}</div>}
+        : !inRow && <div className="nl-tool-row">{moveIt}</div>)}
+      {!inside && madeToo && !inRow && <div className="nl-tool-row">{whole}</div>}
       {inside && !stand && err && <div className="nl-tool-row" role="alert" data-testid="breadboard-says"><span className="nl-small level-fail">{err}</span></div>}
       {runs && shown && !(inside && motion) && (
         <RunRow line={line} after={!noRun && <>
           <WhoseRun state={mine} start={runs ? () => void start() : undefined} allow={(others) => void act(async () => { if (z) setRun(await z.call("live.allow", { others, ...(mine ? { run: mine.id } : {}) })); })} />
           <LiveSoundControls state={mine} listen={(f) => { sound.current = f; return () => { sound.current = undefined; }; }} />
           {inside && !placing && moveIt}
-          {!placing && counts}
           {madeToo && whole}
         </>}>
           {programs.list.length > 1 && <select className="field-input" value={program ?? ""} aria-label="Program" onChange={(e) => setProgram(e.target.value)}>{programs.list.map((p) => <option key={p.name} value={p.name}>{p.code.title}</option>)}</select>}

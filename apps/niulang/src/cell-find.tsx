@@ -6,7 +6,7 @@
  * ways: New (a part, an assembly or a sheet-metal part) and Import a file. Every change goes through the session's
  * commands (hard rule 3).
  */
-import { type ReactNode, useContext, useEffect, useRef, useState } from "react";
+import { useContext, useEffect, useRef, useState } from "react";
 import { agoWords } from "@zhinu/core";
 import { CellFinder, cellName, type FinderAction, type FinderItem, lazyPanel } from "@qixi/workbench";
 import { exampleActions, useExamples } from "./examples.ts";
@@ -143,7 +143,7 @@ export function WorkspaceFinder() {
  */
 const FIND_LABEL = "Open a cell in this window";
 
-export function CellRow({ searchFirst, find }: { searchFirst?: number | undefined; /** Find in the cell, from the page around it (Qixi Q0099). */ find?: ReactNode }) {
+export function CellRow({ searchFirst }: { searchFirst?: number | undefined }) {
   const s = useNiulang();
   const elsewhere = useOpenElsewhere(s);
   const kept = useKept();
@@ -232,7 +232,6 @@ export function CellRow({ searchFirst, find }: { searchFirst?: number | undefine
         </button>
       )}
       {!searching && s.slot.given?.follow && <button type="button" className="mini" data-testid="cell-follow" onClick={s.slot.given.follow} title="This window stays on its own cell: show the open cell again, and follow it">Follow the open cell</button>}
-      {!searching && find}
     </div>
   );
 }

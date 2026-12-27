@@ -71,12 +71,18 @@ export function addonFiles(workspace: string | undefined): Map<string, number> {
 }
 
 /**
- * The add-ons an installed program has on when nothing is stored and nothing says otherwise (instead of none). The
- * installed Qixi (Qixi Q0051, batch 40 c2) sets Niulang's add-on, so an installed Qixi has Niulang too; a stored
- * setting, $ZHINU_FEATURES, a source checkout or found data still decide first. Default: none (the bare default).
+ * What an installed Qixi and a server start with (Q0098, amends Q0051 point 9 and Q0083 point 3): the add-ons whose
+ * button stands in the top bar beside Schematic and Simulate. The others are turned on in Settings, Add-ons.
+ */
+export const INSTALLED_FEATURES: readonly string[] = ["niulang", "layout", "lab"];
+
+/**
+ * The add-ons an installed program has on when nothing is stored and nothing says otherwise (instead of none):
+ * INSTALLED_FEATURES in the installed Qixi and on a server. A stored setting, $ZHINU_FEATURES or a source checkout
+ * still decide first; found data comes on top. Default: none (the bare default).
  */
 let installedDefault: string[] = [];
-export function setInstalledDefaultFeatures(ids: string[]): void {
+export function setInstalledDefaultFeatures(ids: readonly string[]): void {
   installedDefault = [...ids];
 }
 

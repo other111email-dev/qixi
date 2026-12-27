@@ -22,8 +22,9 @@ import type { LabConsoleInfo, LabConsoleLine, LabDmmFunction, LabInstrumentStatu
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useZhinu } from "../context.tsx";
 import { openTab } from "../workbench/tabs.ts";
+import { isOwner, onQixisComputer } from "@qixi/workbench";
 import { useGone } from "@qixi/workbench/reconnect";
-import { BenchLost, DutConsoleDetails, LAST_READ, SuppliesNotConnected, SupplyCards } from "./SupplyConsole.tsx";
+import { BenchLost, BenchPlace, DutConsoleDetails, LAST_READ, SuppliesNotConnected, SupplyCards } from "./SupplyConsole.tsx";
 import { DeviceBar, DeviceForm, type DeviceRow, dutId, Filters, SendBox, Terminal, type TermLine, unlinked } from "./LabConsole.tsx";
 import "./bench.css";
 
@@ -78,6 +79,8 @@ export function LabPanel() {
   const { lines, consoles, opened, changed, closed } = useTermLines(client);
 
   if (!client) return <div className="panel-empty">The lab bench needs the Qixi server (it talks to the instruments).</div>;
+  // A window kept from before, or of somebody who was an owner: the bar has no Lab for them (Q0098).
+  if (!isOwner(client)) return <div className="panel-empty">The Lab is for the owner of this Qixi: it works its instruments.</div>;
   const decide = (id: string, approve: boolean) => client.call("lab.decide", { id, approve }).catch((e: Error) => toast(e.message));
   const simulate = (model: string) => {
     if (model === "DUT") {
@@ -169,6 +172,7 @@ export function LabPanel() {
         onSimulate={(m) => void simulate(m)}
         reload={load}
       />
+      {!onQixisComputer() && <BenchPlace host={location.hostname} />}
       {/* The filters row (M3 mark 3): All or one device; who wrote it. */}
       <Filters lines={lines} rows={rows} consoles={consoles} device={device} writer={writer} onDevice={setDevice} onWriter={setWriter} />
       {gone ? <BenchLost supply={!rows.length || rows.some((r) => r.kind === "supply")} /> : <SuppliesNotConnected rows={rows} />}

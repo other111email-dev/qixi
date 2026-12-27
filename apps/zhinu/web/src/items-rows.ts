@@ -16,7 +16,7 @@ import { type CellView, type CellViewKey, cellViewRows, IN_ZHINU_TOO, listedView
 const checkOf = (items: DesignItems, label: string): ItemRow | undefined => items.entries.find((e) => e.key === "checks")?.children?.find((c) => c.label === label);
 const entry = (items: DesignItems, key: ItemEntry["key"]): ItemEntry | undefined => items.entries.find((e) => e.key === key);
 
-/** Its assembly has a breadboard: probed together with its schematic, which opens too (Q0072, Q0099). */
+/** Its assembly has a breadboard: Zhinü opens it, in the layout window, to look at and probe (Q0072). */
 const probed = (items: DesignItems): boolean => !!items.views?.includes("breadboard");
 
 /** The views the tree lists for a cell (its folders; BOM & configs whenever it places parts: the BOM is read from its schematic). */
@@ -81,7 +81,7 @@ export function viewOpen(items: DesignItems, k: CellViewKey): ItemOpen | { three
     case "datasheet":
     case "models":
       return { folder: `views/${k}` };
-    // In the 3D window either way (Q0099); with a breadboard the schematic it is probed with is the page's open cell.
+    // For cross-probing, in the layout window; one of mechanical parts only has nothing of the schematic to probe: in 3D.
     case "assembly":
       return probed(items) ? { kind: "breadboard" } : { threeD: true };
     case "3d":

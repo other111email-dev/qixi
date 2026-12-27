@@ -238,7 +238,7 @@ function Said({ s }: { s: NiulangState }) {
 }
 
 /** A 3D window: the cell the page gave it, with its features, tools and cards. */
-export function NiulangView({ panelId, searchFirst, find }: { panelId: string; searchFirst?: number | undefined; /** The page's own Find in this window's cell, shown while there is a breadboard to find on. */ find?: React.ReactNode }) {
+export function NiulangView({ panelId, searchFirst }: { panelId: string; searchFirst?: number | undefined }) {
   const l = useLive();
   const s = l?.slots[(VIEW_IDS as readonly string[]).indexOf(panelId)];
   if (!l || !s) return <Waiting />;
@@ -246,7 +246,7 @@ export function NiulangView({ panelId, searchFirst, find }: { panelId: string; s
     <Around l={l} state={s}>
       {s.slot.front && <EngineNote client={l.client} />}
       {s.slot.front && <Said s={s} />}
-      <ViewWindow panelId={panelId} ink={l.ink} searchFirst={searchFirst} find={find} />
+      <ViewWindow panelId={panelId} ink={l.ink} searchFirst={searchFirst} />
     </Around>
   );
 }

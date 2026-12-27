@@ -10,7 +10,7 @@ import { join, relative, sep } from "node:path";
 import { type Actor, ADDON_IDS, connectSession, INNER_ADDONS } from "@zhinu/core";
 import { afterAll, beforeAll, expect, it } from "vitest";
 import { serve } from "./index.ts";
-import { FeaturesHost, resolveFeatures, setInstalledDefaultFeatures, storeFeature } from "./features.ts";
+import { FeaturesHost, INSTALLED_FEATURES, resolveFeatures, setInstalledDefaultFeatures, storeFeature } from "./features.ts";
 process.env.ZHINU_AGENT_EDITS = "propose"; // written for Manual mode (D0041); Auto, the default since D0380, has its own tests
 const WS = mkdtempSync(join(tmpdir(), "zhinu-ws-"));
 process.env.ZHINU_KB = WS;
@@ -144,6 +144,24 @@ it("the installed program's default (batch 40 c2): on when nothing is stored; an
     setInstalledDefaultFeatures([]);
   }
   expect(resolveFeatures(mkdtempSync(join(tmpdir(), "zhinu-ws-")), cfg, false)).toMatchObject({ on: [], source: "default" });
+});
+
+it("an installed Qixi and a server start with Niulang, Layout and Lab; a stored list stays as it is (Q0098)", () => {
+  const ws = mkdtempSync(join(tmpdir(), "zhinu-ws-")), cfg = mkdtempSync(join(tmpdir(), "zhinu-cfg-"));
+  setInstalledDefaultFeatures(INSTALLED_FEATURES);
+  try {
+    // Niulang is a host's add-on, which this session doesn't have.
+    expect(resolveFeatures(ws, cfg, false)).toMatchObject({ on: ["lab", "layout"], source: "default" });
+    // Turned off: one stays off, the other stays on.
+    storeFeature({ workspace: ws, configDir: cfg }, "lab", false, "Ben");
+    expect(resolveFeatures(ws, cfg, false)).toMatchObject({ on: ["layout"], source: "kb" });
+    // A knowledge base whose list is from before these were on by default.
+    storeFeature({ workspace: ws, configDir: cfg }, "faults", true, "Ben");
+    storeFeature({ workspace: ws, configDir: cfg }, "layout", false, "Ben");
+    expect(resolveFeatures(ws, cfg, false)).toMatchObject({ on: ["faults"], source: "kb" });
+  } finally {
+    setInstalledDefaultFeatures([]);
+  }
 });
 
 it("settings: workspace file first, then $ZHINU_FEATURES, the person's default, data found, bare", () => {

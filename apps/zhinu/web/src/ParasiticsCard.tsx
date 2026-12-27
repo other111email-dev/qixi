@@ -47,7 +47,7 @@ export function ParasiticsCard({ net }: { net: string }) {
     client.call("parasitics.beside", { net, other }).then(async (b) => {
       setBeside(b);
       (await import("./board/layout/beside.ts")).markBeside(b);
-      boardViewer.reveal();
+      boardViewer.reveal(undefined, { show: "pcb" });
     }, (e: Error) => setError(e.message));
   };
   const r = a?.result, R = r?.resistance, L = r?.inductance, C = r?.capacitance;

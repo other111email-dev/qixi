@@ -22,14 +22,14 @@ export default defineConfig({
       useCredentials: true,
       includeAssets: ["icon.svg", "popout.html"],
       manifest: {
-        name: "织女 Zhinü",
-        short_name: "Zhinü",
-        description: "Schematic editor you can talk to",
+        name: "Qixi",
+        short_name: "Qixi",
+        description: "Schematic editor and mechanical CAD on one knowledge base",
         theme_color: "#7c4ddb",
         background_color: "#17142a",
         display: "standalone",
         icons: [{ src: "icon.svg", sizes: "any", type: "image/svg+xml", purpose: "any" }],
-        // Android: "Share → Zhinü" from a shop page opens it in the browser tile with its part bar (D0092, D0104).
+        // Android: "Share → Qixi" from a shop page opens it in the browser tile with its part bar (D0092, D0104).
         share_target: { action: "/", method: "GET", params: { title: "share-title", text: "share-text", url: "share-url" } },
       },
       workbox: {
