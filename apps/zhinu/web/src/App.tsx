@@ -36,6 +36,7 @@ import { type LibraryRequest, openLibrary } from "./library-open.ts";
 import { askBeforeClose, closePanel, applyViewCube, looksOnly, setDrawLooksOnly, useConnectionLost } from "@qixi/workbench";
 import { CODE_EVENT, type CodeRequest } from "./code/open.ts";
 import { allDrafts, bringBack, filePlace, keptText, mayLose, useDraft, useKeptWords } from "./code/drafts.ts";
+import { openIn3D } from "./other-app.ts";
 import { besidePartner, LIVE_PLOT, rememberHands, tuckSchematic } from "./live/pair.ts";
 import type { SymbolEditorRequest } from "./symbol-editor/open.ts";
 import { isMarkdownFile, type MarkdownMode, MarkdownToggle, MarkdownView, showLink } from "./MarkdownView.tsx";
@@ -1071,6 +1072,12 @@ function Shell({ api }: { api: React.RefObject<DockviewApi | null> }) {
   // The side windows' widths the person left them at (onReady keeps them); a restored layout updates them.
   const sideWidths = useRef<Record<string, number>>({});
   useDockMemory(api, dockReady, sideWidths);
+  // A link to a cell with no schematic opens its 3D, as a click in the Workspace does (batch 51 item 3): after the
+  // cell's saved arrangement is back (the hook above, on the same conditions), which would take the window away again.
+  useEffect(() => {
+    const cell = src.noSchematic;
+    if (cell && dockReady && z.prefsLive && z.features) void openIn3D(src.client, { dir: cell.dir }, cell.title, toast);
+  }, [src.noSchematic, dockReady, z.prefsLive, !!z.features]);
   useEffect(() => {
     const d = api.current;
     if (!d) return;

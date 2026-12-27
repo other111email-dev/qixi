@@ -28,7 +28,7 @@ import { blankVerilog, type BridgeUse, parseVcd, VERILOG_DIR, VERILOG_MAX_BYTES,
 import { sharedKbPath } from "../access/methods.ts";
 import { detectContainment } from "../python/native.ts";
 import { boxNeeded, boxState, NO_BOX } from "./box.ts";
-import type { NgspiceInfo } from "./ngspice.ts";
+import { LOG_KEPT, type NgspiceInfo } from "./ngspice.ts";
 
 // ---------- Files ----------
 
@@ -324,7 +324,7 @@ function compileBox(cmd: string, args: string[], dir: string, icarus: Icarus): [
   const [c, a] = limited(cmd, args, COMPILE_FILE_KB);
   if (detectContainment() !== "bubblewrap") return [c, a];
   const ro = ["/usr", "/bin", "/sbin", "/lib", "/lib32", "/lib64", "/etc/ld.so.cache", "/nix/store"].filter(existsSync).flatMap((p) => ["--ro-bind", p, p]);
-  return ["bwrap", [...ro, "--dev", "/dev", "--proc", "/proc", "--tmpfs", "/tmp", "--ro-bind", icarus.root!, icarus.root!, "--bind", dir, dir, "--unshare-all", "--die-with-parent", "--new-session", "--chdir", dir, c, ...a]];
+  return ["bwrap", [...ro, "--dev", "/dev", "--tmpfs", "/tmp", "--ro-bind", icarus.root!, icarus.root!, "--bind", dir, dir, "--unshare-all", "--die-with-parent", "--new-session", "--chdir", dir, c, ...a]];
 }
 
 // ---------- Compiling and checking ----------
@@ -535,9 +535,6 @@ export function startVerilog(c: CompiledVerilog, deck: string, dir: string, icar
 export function clearVerilog(dir: string): void {
   for (const f of [...Object.values(LINKS), PROGRAM_FILE]) rmSync(join(dir, f), { force: true });
 }
-
-/** What a job keeps of a program's output (jobs.ts, its default): the rest is lost. */
-const LOG_KEPT = 32 << 20;
 
 /**
  * Why a finished run's voltages can't be trusted, from ngspice's log (undefined: the Verilog ran). ngspice exits well and

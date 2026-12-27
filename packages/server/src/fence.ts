@@ -52,8 +52,6 @@ export interface Fence {
   tmp?: string;
   /** The list of accounts it sees (/etc/passwd), made up: ngspice's library looks for its user's home there and crashes without. */
   accounts?: string;
-  /** False: no /proc, for a program that needs none (it would name the folders of the computer). */
-  proc?: boolean;
 }
 
 /** Looked up once: a sweep starts hundreds. */
@@ -65,9 +63,10 @@ export function fenceArgs(o: Fence): string[] {
   const args = system.flatMap(({ name }) => ["--ro-bind", name, name]);
   if (o.tmp) args.push("--dir", "/dev", ...["null", "zero", "random", "urandom"].flatMap((d) => ["--dev-bind", `/dev/${d}`, `/dev/${d}`]), "--bind", o.tmp, "/tmp", "--symlink", "../tmp", "/var/tmp");
   else args.push("--dev", "/dev", "--tmpfs", "/tmp", "--tmpfs", "/var/tmp");
-  if (o.proc !== false) args.push("--proc", "/proc");
-  // ngspice looks there for how much memory is free, many times a run, and says so in its log when it can't.
-  else if (real("/proc/meminfo")) args.push("--dir", "/proc", "--ro-bind", "/proc/meminfo", "/proc/meminfo");
+  // No /proc: it names the computer's folders, and inside a systemd service the kernel may refuse a new one (seen on
+  // Ubuntu 24.04: "Can't mount proc on /newroot/proc"), so nothing here may need it. Only how much memory is free:
+  // ngspice looks for that many times a run, and says so in its log when it can't.
+  if (real("/proc/meminfo")) args.push("--dir", "/proc", "--ro-bind", "/proc/meminfo", "/proc/meminfo");
   if (o.accounts) args.push("--ro-bind", o.accounts, "/etc/passwd");
   args.push("--dir", "/run");
   const shown = system.map((x) => x.at).filter((p): p is string => !!p), home = real(homedir());

@@ -2,6 +2,7 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { digitalBuses, busValues, parseVcd, VCD_MAX } from "./xspice.ts";
 import { withDigital } from "./plot-raw.ts";
+import { runFromDeck } from "./sim.ts";
 import { parseRaw, RAW_MAX } from "./sim-raw.ts";
 
 const MB = 1_000_000;
@@ -12,9 +13,9 @@ function linear(make: (bytes: number) => string, read: (t: string) => unknown) {
     const t = make(bytes);
     let best = Infinity;
     for (let i = 0; i < 3; i++) {
-      const t0 = performance.now();
+      const t0 = Date.now();
       read(t);
-      best = Math.min(best, performance.now() - t0);
+      best = Math.min(best, Date.now() - t0);
     }
     return best;
   };
@@ -35,6 +36,25 @@ describe("a raw file written to be slow", () => {
     "one word": (n) => `${head(1, 1e9)} 0 a v\nValues:\n${"x".repeat(n)}`,
   };
   for (const [what, make] of Object.entries(files)) it(what, () => linear(make, (t) => parseRaw(t)), 30_000);
+
+  // Reading isn't all: a run is made of it, which looks at every name again.
+  const run = (t: string) => runFromDeck({ nodes: { out: "out" }, elements: [], missing: [], disabled: [], warnings: [], designHash: "", hash: "" } as never, { commands: [], ownControl: true, analyses: [] } as never, parseRaw(t), "ngspice", "", {});
+  const names = (name: string) => (n: number) => {
+    const k = Math.floor(n / name.length);
+    return `${head(k + 1, 2)} 0 time time\n${` 1 ${name} voltage\n`.repeat(k)}Values:\n${`0 ${"1 ".repeat(k + 1)}\n`.repeat(2)}`;
+  };
+  for (const name of [`v(n.x.${"#".repeat(488)}`, `v(n.x.${"#".repeat(487)})`, `v(${"(".repeat(490)}`, `i(${":".repeat(490)}`, `${"#branch".repeat(70)}x`, `@${"[i]".repeat(160)}x`, `v(${"a.".repeat(245)}`])
+    it(`a run with many names like ${name.slice(0, 12)}…`, () => {
+      linear(names(name), run);
+      // Twice as many take twice as long whatever a name costs, so its own length is measured against plain names as long.
+      const took = (n: string) => {
+        const t = names(n)(4 * MB), t0 = Date.now();
+        run(t);
+        return Date.now() - t0;
+      };
+      const plain = took(`v(${"a".repeat(name.length - 3)})`), hostile = took(name);
+      expect(hostile, `${plain} ms for plain names`).toBeLessThan(Math.max(1000, 8 * plain));
+    }, 60_000);
 
   it("keeps to its limits, and says so", () => {
     Object.assign(RAW_MAX, { vectors: 3, plots: 2, values: 12 });
@@ -67,6 +87,14 @@ describe("a VCD file written to be slow", () => {
     linear((n) => "$var wire 1 a b $end\n".repeat(n / 21), (t) => parseVcd(t));
     linear((n) => `$comment ${"x ".repeat(n / 2)}`, (t) => parseVcd(t));
   }, 30_000);
+  it("words that are passed over count too", () => {
+    Object.assign(VCD_MAX, { words: 1000 });
+    for (const t of [`$comment ${"x ".repeat(5000)}$end`, `$var ${"x ".repeat(5000)}$end`, `$timescale ${"x ".repeat(5000)}$end`]) {
+      const said: string[] = [];
+      expect(parseVcd(`${t} $var wire 1 a late $end #1 1a`, said).map((x) => x.name)).not.toContain("late");
+      expect(said.join()).toMatch(/change too often/);
+    }
+  });
   it("keeps to its limits, and says so", () => {
     Object.assign(VCD_MAX, { signals: 2, words: 40 });
     const said: string[] = [];
