@@ -15,7 +15,7 @@ describe("can it be made: bodies, making and limits", () => {
     const step = await b().call("niulang.step.import", { file: "given.step", data: readFileSync(join(dir(), x.file)).toString("base64") });
     const itemOf = (r: unknown) => (r as { item: string | { id: string } }).item, idOf = (r: unknown) => { const i = itemOf(r); return typeof i === "string" ? i : i.id; };
     expect(only(await check(idOf(step), JLC))).toMatchObject([{ check: "pin", value: 2 }]);
-    const send = (file: string, t: Parameters<typeof stlBinary>[0]) => b().call("niulang.step.import", { file, another: true, unit: "mm", data: Buffer.from(stlBinary(t)).toString("base64") });
+    const send = (file: string, t: Parameters<typeof stlBinary>[0]) => b().call("niulang.step.import", { file, unit: "mm", data: Buffer.from(stlBinary(t)).toString("base64") });
     // 40 × 40 × 6, hole Ø8; then 1 mm thick with a Ø2 hole.
     const good = await check(idOf(await send("good.stl", plateWithHole(40, 6, 4, 48))), JLC);
     expect(only(good), good.text).toEqual([]);

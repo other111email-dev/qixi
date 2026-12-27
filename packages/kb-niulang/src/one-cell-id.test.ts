@@ -17,8 +17,7 @@ const niulangIds = async () => (await call("niulang.items.list")).map((c: { id: 
 
 it("two cells of the same name in two projects: two ids, the same two in both apps", { timeout: 60_000 }, async () => {
   const { designId: a } = await call("cell.create", { name: "Arm", project: "robot" });
-  const { designId: b, also } = await call("cell.create", { name: "Arm", project: "crane" });
-  expect(also).toMatchObject({ cell: a, title: "Arm", home: "robot" }); // made, and it says that the robot has one too (Qixi Q0101)
+  const { designId: b } = await call("cell.create", { name: "Arm", project: "crane" });
   expect(new Set([a, b]).size).toBe(2);
   for (const id of [a, b]) {
     await call("cell.open", { id }); // Niulang lists a schematic once it has a breadboard

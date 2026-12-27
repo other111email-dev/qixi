@@ -2,7 +2,7 @@
  * The session's `access.*` methods (Q0058): the owner's people, links and devices; everyone's own "who am I" and sign
  * out. People only: an agent, whoever it works for, never lets anyone in, removes anyone or changes what they may do.
  */
-import { type AccessMe, type AccessMethods, type Actor, qrSvg } from "@zhinu/core";
+import { type AccessMe, type AccessMethods, AccessRefusal, accessRefusal, type Actor, qrSvg } from "@zhinu/core";
 import type { Access, Gate, Standing } from "./gate.ts";
 import { hasBackups } from "../backups/folder.ts";
 import { samePerson } from "./store.ts";
@@ -39,7 +39,18 @@ export function accessHandlers(host: AccessHandlerHost): Handlers {
     return g;
   };
   return {
-    "access.me": (_p, c) => accessMe(c, host.standing(c), host.gate()),
+    "access.me": (_p, c) => {
+      const me = accessMe(c, host.standing(c), host.gate()), services = host.gate()?.services() ?? [];
+      if (c.actor.kind !== "human" || me.via !== "device") return me;
+      const accounts = host.gate()!.accounts().filter((a) => samePerson(a.person, me.person));
+      return { ...me, ...(services.length ? { services } : {}), ...(accounts.length ? { accounts } : {}) };
+    },
+    "access.unlink": ({ id }, c) => {
+      const g = gate(c), s = host.standing(c), a = g.accounts().find((x) => x.id === String(id));
+      if (!a || (s?.level !== "owner" && !(s?.person && samePerson(a.person, s.person)))) throw a ? new AccessRefusal(accessRefusal(s?.level ?? "viewer", "owner")) : new Error("That account isn't used here any more");
+      g.store.unlinkAccount(a.id, c.access?.device);
+      return null;
+    },
     "access.signOut": (_p, c) => {
       const g = gate(c), device = c.access?.device;
       if (!device) throw new Error("This page is open at Qixi's own computer without signing in: there is nothing to sign out of");
@@ -55,9 +66,10 @@ export function accessHandlers(host: AccessHandlerHost): Handlers {
       return null;
     },
     "access.list": (_p, c) => {
-      const g = gate(c), l = g.store.list(), on = host.connected();
+      const g = gate(c), l = g.store.list(), on = host.connected(), accounts = g.accounts();
       return {
         people: l.people, invites: l.invites, devices: l.devices.map((d) => ({ ...d, connected: on.has(d.id), current: d.id === c.access?.device })),
+        ...(accounts.length ? { accounts } : {}),
         signIn: g.signIn, lan: g.addresses(), ...(!g.signIn && !g.lan ? { hint: NO_LAN } : {}),
       };
     },

@@ -193,8 +193,6 @@ export * from "./symbol-views.ts";
 export * from "./model-fit.ts";
 export * from "./explorer-roots.ts";
 export * from "./cell-folder.ts";
-export * from "./cell-there.ts";
-export * from "./new-cell-place.ts";
 export * from "./kb-word.ts";
 export * from "./footprints.ts";
 export * from "./footprint-geometry.ts";

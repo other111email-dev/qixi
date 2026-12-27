@@ -84,7 +84,7 @@ describe("assemblies and driving a joint, through the session", () => {
     expect(xs).toEqual([...xs].sort((p, q) => p - q)); // each to the right of the last: none on top of another
     expect(new Set(xs).size).toBe(4);
     expect(loadNiulang(dir).items.get("two-plates")!.value.children).toEqual([{ cell: "plate-a", qty: 1 }, { cell: "plate-b", qty: 3 }]);
-    await expect(a.call("niulang.assembly.create", { title: "Two plates", parts: [] })).rejects.toThrow(/already a cell "Two plates" in project "Two plates": two-plates/);
+    await expect(a.call("niulang.assembly.create", { title: "Two plates", parts: [] })).rejects.toThrow(/already an assembly "two-plates"/);
     a.close();
   }, 60_000);
 

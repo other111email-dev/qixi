@@ -400,7 +400,7 @@ export function testbenchHandlers(host: RunHost): Pick<Handlers, "sim.testbench.
       const project = projectIn?.trim() || device!.path.split("/")[1]!;
       const title = device ? String(device.meta.title ?? device.path.split("/").pop()) : fitsWords(fits) ?? "parts";
       const said = why ?? `a testbench for ${title}`;
-      const made = await host.makeCell(client.actor, { project, name: name?.trim() || `${title} testbench`, ownName: !name?.trim(), why: said });
+      const made = await host.makeCell(client.actor, { project, name: name?.trim() || `${title} testbench`, why: said });
       const tests = [...new Set([...(device ? [String(device.meta.id)] : []), ...extra])];
       // The README says what it tests (the device's README isn't touched: its testbenches are found from theirs).
       writeCellMeta(join(kb, made.path), benchMeta(tests, fits, slot));

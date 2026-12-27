@@ -202,9 +202,9 @@ Cited in code as Q0001. 97 records.
 - **Q0095** Every simulation on Linux runs in a sandbox, and a server without one simulates nothing — proposed
 - **Q0097** A source checkout has one Qixi in the applications menu, and every page is called Qixi with one icon — proposed
 - **Q0098** An installed Qixi and a server start with Layout and Lab on, beside Niulang — proposed
-- **Q0101** Any cell is one for everybody; a second one only for somebody who asks — proposed
 - **Q0103** A slice is shown on the printer, with a slider for the layers and one for the time, and its G-code can be saved as a file — proposed
 - **Q0104** A public server is made by one script on an empty Ubuntu machine, rehearsed in a virtual one; before signing in each address has an allowance — proposed
+- **Q0106** Invited people may sign in with Google or GitHub: the service says who somebody is, Qixi alone whether they may come in; off until the owner sets it up on a server; own code, no new dependency — proposed
 
 ### Zhinü (schematic editor)
 

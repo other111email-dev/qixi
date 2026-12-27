@@ -53,7 +53,7 @@ describe("a mesh cut into and added to: shapes and histories", () => {
   const rect = (from: [number, number], w: number, h: number, plane: Plane = TOP) => { const { id: _i, ...r } = rectangleSketch({ id: "x", width: w, height: h, at: from, plane }); return r; };
   const points = (p: [number, number][], plane: Plane = TOP) => ({ title: "Holes", plane, elements: p.map((q, i) => ({ id: `p${i + 1}`, type: "point" as const, at: q })) });
   const hole = (p: [number, number][], plane: Plane = TOP, more: Record<string, unknown> = {}) => ({ feature: "hole", sketch: points(p, plane), size: "M3", hole: "simple", diameter: 3, ...more });
-  const bring = async (name: string, bytes: Buffer, unit: "mm" | "inch" = "mm") => s.call("niulang.step.import", { file: `${name}.stl`, another: true, data: bytes.toString("base64"), unit });
+  const bring = async (name: string, bytes: Buffer, unit: "mm" | "inch" = "mm") => s.call("niulang.step.import", { file: `${name}.stl`, data: bytes.toString("base64"), unit });
   const add = (p: P, feature: Record<string, unknown>) => s.call("niulang.feature.add", { item: p.item, body: p.body, feature: feature as never });
   type Body = Awaited<ReturnType<typeof add>>;
   const get = async (p: P) => (await s.call("niulang.body.get", { body: p.body })) as unknown as Body;

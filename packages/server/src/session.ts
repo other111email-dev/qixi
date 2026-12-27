@@ -146,7 +146,7 @@ import { forgetPerson } from "./access/forget.ts";
 import { accessHandlers, accessMe } from "./access/handlers.ts";
 import { CHAT_WRITES, checkEditorParams, EVENT_ACCESS, type GuardContext, GUARDS, LONG_WORK, METHOD_ACCESS, sharedKbPath } from "./access/methods.ts";
 import { type Named, personKey, rightsOf, samePerson } from "./access/store.ts";
-import { type Asker, cellBy, examplesBy, isMine, madeBy, projectBy } from "./whose.ts";
+import { type Asker, examplesBy, isMine, madeBy, projectBy } from "./whose.ts";
 import { topCell } from "@zhinu/board";
 import { LastMoves, MAX_TEXT, movedInstances, movedSymbols, personBehind, PersonColours, POINTER_MS, pointerAt, Selections, smallEnough } from "./people.ts";
 import { memorySocket, type ServerSocket } from "./memory.ts";
@@ -158,7 +158,7 @@ import { gitUserNameNow } from "./git-user.ts";
 import { cellViewDir, writeCellMeta, designDir, insideDir as isInsideDir, isKb, itemDir, listFiles, makeSourceFolder, nameTaken, ownDesignDir, ownDesignsOf, placeOf, readProjectDir, scanWorkspace, setLinked, sourceFolders, type WorkspaceDesign, writeProjectDir } from "./workspace.ts";
 import { kbAbout, kbPointsHere } from "./kb.ts";
 import { openZhinuKb, resolveDesignDir } from "@zhinu/kb-zhinu";
-import { type CellEntry, cellOfFiles, cellsOfName, CellTaken, freeCellName, type NewHome, IMPORTED_HASH, cellIdOfEntry, cellIdAt, cellIdNow, cellNames, cellNamesNow, cellFrontMatter, cellOfOldLink, cellToWrite, resolveCell, isInside, relKey, toKey, agentRulesText, cellIdFindings, testbenchFindings, modelNotReportedFindings, drawingsLeftBehindFindings, knowledgeKindFindings, cellIndex, formatCheck, jsonlFindings, listConflicts, listProjects, newItemPath, newLibraryItemPath, projectOfDir, recordWrite, resolveConflictInFile, writeNode } from "@zhinu/kb-host";
+import { type CellEntry, cellIdOfEntry, cellIdAt, cellIdNow, cellNames, cellNamesNow, cellFrontMatter, cellOfOldLink, cellToWrite, resolveCell, isInside, relKey, toKey, agentRulesText, cellIdFindings, testbenchFindings, modelNotReportedFindings, drawingsLeftBehindFindings, knowledgeKindFindings, cellIndex, formatCheck, jsonlFindings, listConflicts, listProjects, newItemPath, newLibraryItemPath, projectOfDir, recordWrite, resolveConflictInFile, writeNode } from "@zhinu/kb-host";
 import { adviceFor, cellOfDesignDir, isKnowledgeFileName, knowledgeFileOf, readCellReadme, CHAT_LAYOUT_KB_VERSION, KB_CONFIG_PATH, KB_LOCAL_DIR, PROJECTS_DIR, resolve as kbResolve, shortNodeId, touches, RESERVED_LIBRARY_NAMES } from "@zhinu/kb";
 import { KICAD_STOCK_SYMBOL_LIBRARIES } from "./kicad-library-names.ts";
 import { exportDesign, footprintText, kicadFootprintLookup, kicadFootprintReader } from "./export.ts";
@@ -211,7 +211,7 @@ import { DEFAULT_CONFIG, probeOpenAICompat } from "@zhinu/agent";
 import { boardsOf, parseVerdict, quickNetlist, VERIFY_SYSTEM, verifyCandidates, verifyPrompt } from "@zhinu/core";
 import { clampStep, fnv1a64, GUIDE_ID, GUIDES, makeReal, REAL_ID, realText, NetlistCache, cellSymbolPins, DIGITAL_FILE, type CommandCall, notesForExport, notesSummary } from "@zhinu/core";
 import { editCellHeadless, writeDerivedFiles } from "./cell-edit.ts";
-import { type CellRowsTable, type CellThere, cellFolderName, cellNameKey, filesHash, takenWords, type FeaturesState, kbRootOf, modelRecordLine, pageList, schematicRefs, withoutKbEnv } from "@zhinu/core";
+import { type CellRowsTable, cellFolderName, type FeaturesState, kbRootOf, modelRecordLine, pageList, schematicRefs, withoutKbEnv } from "@zhinu/core";
 import { UndoRefused, undoNote, shortActor, type UndoReply, agentEditsDefault, agentEditsOf, CLAUDE_CODE_MODE_DEFAULT, isClaudeCodeMode } from "@zhinu/core";
 import { type AiMethods, accessAllows, amongOthers, type AccessLevel, AccessRefusal, accessRefusal, parseReading, planReading, READING_PROMPT, runErc, type BlockShape, type Sketch, buildReading, type LibSymbol as CoreLibSymbol, type SymbolPlan } from "@zhinu/core";
 import { type DrcEnv, drcRules, keepWaiver, lastDrc, renameDrc, runDesignDrc, unwaive, waiveFinding } from "./drc-host.ts";
@@ -477,8 +477,6 @@ interface OpenDesign {
   cellDir?: string;
   /** The id its README says, while no other cell says the same: its folder is followed by it when it is moved or renamed outside Qixi. */
   writtenId?: string;
-  /** Said once when a KiCad file becomes a cell and another cell has its name (Qixi Q0101). */
-  besides?: string;
   /** Its folder's schematic as last read or saved (`schematicOnDisk`). */
   onDisk?: string;
   /** Why it isn't saved into its folder now; it stays until the folder is this cell's again, with the schematic it had. */
@@ -1894,8 +1892,7 @@ export class Session {
       this.expanding.set(to, busy);
     }
     this.shared.delete(from) && this.shared.add(to);
-    this.broadcast("cellId", { from, to, ...(od.besides ? { note: od.besides } : {}) });
-    delete od.besides;
+    this.broadcast("cellId", { from, to });
     this.code.runs.rename(from, to);
   }
 
@@ -1905,68 +1902,7 @@ export class Session {
     // The tool that asks is open to viewers; what it writes counts as the person's all the same (Q0059).
     const person = this.limited(client);
     if (person !== undefined && this.accessFor(method, params) === "editor") this.limits!.wrote(person, Buffer.byteLength(JSON.stringify(params ?? {})));
-    return this.as(client, async () => {
-      try {
-        return this.sayWhose(client, await h(params as never, client));
-      } catch (e) {
-        if (e instanceof CellTaken) e.message = takenWords(this.withWhose(client, e.there));
-        throw e;
-      }
-    });
-  }
-
-  /** The cell that was there already, with whose it is where people sign in (Qixi Q0101). The same object. */
-  private withWhose(client: Client & { actor: Actor }, there: CellThere): CellThere {
-    const asker = this.asker(client), by = asker && this.workspace ? cellBy(this.workspace, there.dir, asker) : undefined;
-    if (by) Object.assign(there, isMine(by, asker!) ? { mine: true } : { by });
-    return there;
-  }
-  /** An import's answer, when it opened the cell that is there. */
-  private sayWhose<T>(client: Client & { actor: Actor }, result: T): T {
-    if (!result || typeof result !== "object" || result instanceof RawJson) return result;
-    const { there, also } = result as { there?: Partial<CellThere>; also?: Partial<CellThere> };
-    if (there?.why === "file" && there.dir) this.withWhose(client, there as CellThere);
-    if (also?.why === "name" && also.dir) this.withWhose(client, also as CellThere);
-    return result;
-  }
-
-  /**
-   * Something new may have this name where it goes, or `CellTaken` says which cell has it there (Qixi Q0101). Nothing may
-   * wait between this and making it. `also`: one elsewhere has the name, which is said and nothing more.
-   */
-  private nameFree(name: string, to: NewHome = {}): { also?: CellThere } {
-    const { there, also } = this.cellNamed(name, to);
-    if (there) throw new CellTaken(there);
-    return also ? { also } : {};
-  }
-  private cellNamed(name: string, to: NewHome = {}): { there?: CellThere; also?: CellThere } {
-    const ws = this.workspace, clean = typeof name === "string" ? name.trim() : "";
-    if (!ws || !clean) return {};
-    if (isKb(ws)) return cellsOfName(ws, clean, to);
-    // A plain folder: its cells are its folders.
-    const key = cellNameKey(clean), d = scanWorkspace(ws).find((x) => cellNameKey(x.name) === key || x.folder.toLowerCase() === clean.toLowerCase());
-    return d ? { there: { cell: d.id, title: d.name, dir: d.folder, why: "name", schematic: true } } : {};
-  }
-
-  /** A name Qixi gives, which nobody chose: with a number when it is taken. */
-  private ownName(name: string, to: NewHome = {}): string {
-    return this.workspace && isKb(this.workspace) ? freeCellName(this.workspace, name, to) : name;
-  }
-
-  /**
-   * A cell from another tool's files. The very files that somebody imported already open the cell that is there; one that
-   * only has the name is refused, for it may be something else or an older state. `another`: one of their own was asked for. `named`: a
-   * person typed the name, so the one that is there is said and not opened. No name: Qixi's own (`unnamed`).
-   */
-  private async importedCell(typed: string | undefined, unnamed: string, client: Client & { actor: Actor }, o: { hash?: string | undefined; another?: boolean | undefined; named?: boolean | undefined; build?: ((e: Engine) => void) | undefined; from?: { project: Project; ref: string } }): Promise<{ designId: string; there?: CellThere; also?: CellThere }> {
-    const kb = this.workspace && isKb(this.workspace) ? this.workspace : undefined, hash = typeof o.hash === "string" && o.hash.length < 20_000 ? o.hash : undefined;
-    let name = typed?.trim() || unnamed;
-    const there = kb && hash && !o.another ? cellOfFiles(kb, hash, name) : undefined;
-    if (there && o.named) throw new CellTaken(there);
-    if (there) return { designId: (await this.handlers["cell.open"]({ id: there.cell }, client)).designId, there };
-    if (!typed?.trim()) name = this.ownName(name);
-    const also = this.nameFree(name);
-    return { designId: (await this.createDesign(name, client, o.build, o.from, undefined, true, undefined, hash)).designId, ...also };
+    return this.as(client, async () => h(params as never, client));
   }
 
   /** The host add-ons that are on, with their tools that may run now. */
@@ -2299,14 +2235,12 @@ export class Session {
       if (MAP_CHANGES.has(msg.method)) this.map.changed();
       // An app's window says which item it shows in its own way (Niulang's view); Zhinü's cells are followed in cell.open.
       if (client.app && client.app !== "zhinu") this.syncHere([client]);
-      if (client.actor) this.sayWhose(client as Client & { actor: Actor }, result);
       if (result instanceof RawJson) this.sendRaw(client, `{"id":${JSON.stringify(msg.id)},"result":${result.text}}`);
       else this.send(client, { id: msg.id, result: client.oldKbWords ? oldKbWords(msg.method, result) : result });
       // Newcomers learn who is already here.
       if (msg.method === "hello") this.send(client, { event: "presence", data: await this.as(client, () => this.handlers["presence.list"]({}, client as Client & { actor: Actor })) });
     } catch (e) {
-      if (e instanceof CellTaken && client.actor) e.message = takenWords(this.withWhose(client as Client & { actor: Actor }, e.there));
-      this.send(client, { id: msg.id, error: { message: (e as Error).message, ...(e instanceof CellTaken ? { there: e.there } : {}), ...(e instanceof AccessRefusal ? { refused: true as const } : {}) } });
+      this.send(client, { id: msg.id, error: { message: (e as Error).message, ...(e instanceof AccessRefusal ? { refused: true as const } : {}) } });
     }
   }
 
@@ -2783,7 +2717,7 @@ export class Session {
   }
 
   /** A new design in the workspace (D0039), optionally built by `build` before anyone sees it. */
-  private async createDesign(name: string, client: Client & { actor: Actor }, build?: (e: Engine) => void, from?: { project: Project; ref: string }, inProject?: string, open = true, inLibrary?: { library: string; folder?: string }, importedHash?: string): Promise<{ designId: string }> {
+  private async createDesign(name: string, client: Client & { actor: Actor }, build?: (e: Engine) => void, from?: { project: Project; ref: string }, inProject?: string, open = true, inLibrary?: { library: string; folder?: string }): Promise<{ designId: string }> {
     if (!this.workspace) throw new Error("This server doesn't keep a knowledge base, so it can't create cells");
     const clean = name.trim();
     if (!clean) throw new Error("Give the cell a name");
@@ -2816,7 +2750,7 @@ export class Session {
     else if (isKb(this.workspace)) newItemPath(this.workspace, folder, { ...(inProject ? { project: inProject } : {}), title: clean, ...madeBy(client.actor), now: host.now() });
     const made = ownDesignDir(this.workspace, folder);
     // Its id in its README from the start (Qixi Q0084): it stays when the folder is renamed.
-    if (isKb(this.workspace) && !existsSync(join(itemDir(made), "README.md"))) writeCellMeta(itemDir(made), { id: folder, title: clean, ...(importedHash ? { [IMPORTED_HASH]: importedHash } : {}) });
+    if (isKb(this.workspace) && !existsSync(join(itemDir(made), "README.md"))) writeCellMeta(itemDir(made), { id: folder, title: clean });
     writeProjectDir(made, saveProject(project, history));
     // Said here, once it is whole: the folder watch sees a new project's folder before the cell in it, and then nothing (batch 45).
     const cellDir = cellOfDesignDir(relative(this.workspace, made).replace(/\\/g, "/"));
@@ -2861,12 +2795,8 @@ export class Session {
     if (d.own || d.copyOnly) return d.dir;
     // Whose project it is (Q0074): whoever asks; for a save, whoever changed the cell last.
     const asks = this.context.getStore(), actor = asks && "actor" in asks ? asks.actor : (this.opened.get(d.id)?.engine.log.findLast((t) => t.kind !== "import")?.actor as Actor | undefined);
-    const name = d.root.replace(/\.kicad_sch$/, "").split("/").pop()!, named = isKb(ws) ? this.cellNamed(name) : {}, other = named.there ?? named.also;
-    const made = makeSourceFolder(ws, d.source ?? d.id, name, join(d.dir, d.root), actor && madeBy(actor));
+    const made = makeSourceFolder(ws, d.source ?? d.id, d.root.replace(/\.kicad_sch$/, "").split("/").pop()!, join(d.dir, d.root), actor && madeBy(actor));
     if (od && isKb(ws)) {
-      // What was changed here isn't in that cell, and is never put into it: two cells, and that is said (Qixi Q0101).
-      const who = other && asks && "actor" in asks ? this.asker(asks as Client & { actor: Actor }) : undefined, by = who && cellBy(ws, other!.dir, who);
-      if (other) od.besides = `There was already a cell "${other.title}" (${other.cell}${by ? `, made by ${by}` : ""}) in the knowledge base. This KiCad file with your changes is a cell of its own, ${basename(itemDir(made))}: they are two cells now`;
       od.cellDir = relKey(ws, itemDir(made));
       od.onDisk = schematicOnDisk(itemDir(made));
     }
@@ -3516,13 +3446,7 @@ export class Session {
     "cell.create": async ({ name, project, library, open }, client) => {
       // Q0045: libraries/testbenches/ takes only testbenches, made by make_testbench (sim.testbench.create) with what they test.
       if (library && RESERVED_LIBRARY_NAMES.has(library.toLowerCase())) throw new Error(`libraries/${library}/ is reserved for testbenches: make one with make_testbench (it writes what the bench tests and its slot)`);
-      const also = this.nameFree(name, { project, library });
-      return { ...(await this.createDesign(name, client, undefined, undefined, project, open !== false, library ? { library } : undefined)), ...also };
-    },
-    "cell.named": ({ name, project, library, as }, client) => {
-      const r = this.cellNamed(name, { project, library, as });
-      for (const t of [r.there, r.also]) if (t) this.withWhose(client, t);
-      return r;
+      return this.createDesign(name, client, undefined, undefined, project, open !== false, library ? { library } : undefined);
     },
     // Examples (Q0062): cells that come with Qixi, copied whole into the knowledge base.
     "examples.list": ({ app }) => {
@@ -3718,36 +3642,36 @@ export class Session {
       e.dispatch(client.actor, command, { why: `placement from board sketch "${k.name}"` });
       return { sketch: k.id, placed: plan.parts.length, unplaced: plan.unplaced.length, text: describePlacement(plan) };
     },
-    "cell.importNetlist": async ({ name, text, path, another, named }, client) => {
+    "cell.importNetlist": async ({ name, text, path }, client) => {
       const content = text ?? (path ? readFileSync(path, "utf8") : undefined);
       if (content === undefined) throw new Error("Give the netlist's text or the path of its file");
       const data = parseNetlist(content);
-      const base = name?.trim() || (path ? basename(path).replace(/\.[^.]+$/, "") : "");
-      const opened = await this.importedCell(base, `Imported ${NETLIST_KINDS[data.format].label}`, client, { hash: filesHash([new TextEncoder().encode(content)]), another, named, build: (e) => {
+      const base = name?.trim() || (path ? basename(path).replace(/\.[^.]+$/, "") : `Imported ${NETLIST_KINDS[data.format].label}`);
+      const opened = await this.createDesign(base, client, (e) => {
         e.dispatch(client.actor, netlistCommands(data, e.state.rootFile), { why: `drawn from a ${NETLIST_KINDS[data.format].label}${path ? ` (${path})` : ""}` });
-      } });
-      return { ...opened, format: data.format, parts: data.parts.length, nets: data.nets.length, warnings: data.warnings };
+      });
+      return { designId: opened.designId, format: data.format, parts: data.parts.length, nets: data.nets.length, warnings: data.warnings };
     },
-    "cell.importProject": ({ name, project, ref, hash, another, named }, client) => this.importedCell(name, `${/^(Altium|KiCad|PADS Logic|OrCAD):/.exec(ref)?.[1] ?? "Imported"} design`, client, { hash, another, named, from: { project, ref } }),
-    "cell.importAltium": async ({ paths, name, another }, client) => {
+    "cell.importProject": ({ name, project, ref }, client) => this.createDesign(name, client, undefined, { project, ref }),
+    "cell.importAltium": async ({ paths, name }, client) => {
       const files: Record<string, Uint8Array> = {};
       for (const p of paths) files[basename(p)] = new Uint8Array(readFileSync(p));
       const base = name?.trim() || basename(paths[0]!).replace(/\.schdoc$/i, "");
       const r = importAltium(files, base);
-      const opened = await this.importedCell(base, "Imported design", client, { hash: filesHash(Object.values(files)), another, from: { project: r.project, ref: paths.join(", ") } });
-      return { ...opened, warnings: r.warnings, parts: Object.values(r.project.sheets).reduce((n, d) => n + d.symbols.length, 0) };
+      const opened = await this.createDesign(base, client, undefined, { project: r.project, ref: paths.join(", ") });
+      return { designId: opened.designId, warnings: r.warnings, parts: Object.values(r.project.sheets).reduce((n, d) => n + d.symbols.length, 0) };
     },
-    "cell.importPads": async ({ path, name, another }, client) => {
+    "cell.importPads": async ({ path, name }, client) => {
       const base = name?.trim() || basename(path).replace(/\.[^.]+$/, "");
-      const bytes = new Uint8Array(readFileSync(path)), r = importPadsLogic(bytes, base);
-      const opened = await this.importedCell(base, "Imported design", client, { hash: filesHash([bytes]), another, from: { project: r.project, ref: path } });
-      return { ...opened, warnings: r.warnings, parts: Object.values(r.project.sheets).reduce((n, d) => n + d.symbols.length, 0) };
+      const r = importPadsLogic(new Uint8Array(readFileSync(path)), base);
+      const opened = await this.createDesign(base, client, undefined, { project: r.project, ref: path });
+      return { designId: opened.designId, warnings: r.warnings, parts: Object.values(r.project.sheets).reduce((n, d) => n + d.symbols.length, 0) };
     },
-    "cell.importOrcad": async ({ path, name, another }, client) => {
+    "cell.importOrcad": async ({ path, name }, client) => {
       const base = name?.trim() || basename(path).replace(/\.dsn$/i, "");
-      const bytes = new Uint8Array(readFileSync(path)), r = importOrcad(bytes, base);
-      const opened = await this.importedCell(base, "Imported design", client, { hash: filesHash([bytes]), another, from: { project: r.project, ref: path } });
-      return { ...opened, warnings: r.warnings, parts: Object.values(r.project.sheets).reduce((n, d) => n + d.symbols.length, 0) };
+      const r = importOrcad(new Uint8Array(readFileSync(path)), base);
+      const opened = await this.createDesign(base, client, undefined, { project: r.project, ref: path });
+      return { designId: opened.designId, warnings: r.warnings, parts: Object.values(r.project.sheets).reduce((n, d) => n + d.symbols.length, 0) };
     },
     "cell.exportNetlist": ({ format, row }) => {
       const e = this.requireEngine(), d = this.design!;
@@ -5125,9 +5049,7 @@ export class Session {
         return this.python.run(requestFor(code, plot), "agent", undefined, this.pythonPrefs(a));
       },
       // Q0016: testbench cells, made in the device's project and not opened.
-      makeCell: async (a, { project, library, folder, name: asked, ownName }) => {
-        const name = ownName ? this.ownName(asked, { project, library }) : asked;
-        if (!folder) this.nameFree(name, { project, library }); // a bench's folder is looked at when it is made
+      makeCell: async (a, { project, library, folder, name }) => {
         const r = await this.createDesign(name, { actor: a } as never, undefined, undefined, library ? undefined : project, false, library ? { library, ...(folder ? { folder } : {}) } : undefined);
         const ws = this.workspace!;
         const cellDir = itemDir(designDir(ws, r.designId) ?? "");

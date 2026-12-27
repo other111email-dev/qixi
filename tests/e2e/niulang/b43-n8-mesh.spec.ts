@@ -46,10 +46,7 @@ for (const theme of ["light", "dark"] as const) test(`Niulang: an STL comes in w
   await expect(form.getByRole("button", { name: "Import", exact: true })).toBeDisabled();
 
   const name = `Got ${theme}`;
-  // A file of its own per theme: the very same bytes a second time open the cell that is there (Qixi Q0101).
-  const own = (b: Buffer) => (b.write(theme, 40, "latin1"), b); // in the 80 bytes of header nobody reads
-  const mine = own(Buffer.from(stlBinary(plateWithHole(40, 6, 4, 48))));
-  await form.getByLabel("File to import").setInputFiles({ name: `${name}.stl`, mimeType: "model/stl", buffer: mine });
+  await form.getByLabel("File to import").setInputFiles({ name: `${name}.stl`, mimeType: "model/stl", buffer: Buffer.from(stlBinary(plateWithHole(40, 6, 4, 48))) });
   await form.getByLabel("Name", { exact: true }).fill(name);
   await expect(form.getByRole("radio", { name: "mm: 40 × 40 × 6 mm" })).toBeVisible();
   await expect(form.getByRole("radio", { name: "inch: 1016 × 1016 × 152.4 mm" })).toBeVisible();
@@ -78,7 +75,7 @@ for (const theme of ["light", "dark"] as const) test(`Niulang: an STL comes in w
   // A scan: the card says it is a guess, and how far off.
   const c = await session();
   try {
-    const scan = own(Buffer.from(stlBinary(noisy(box([-20, -15, 0], [20, 15, 6], 30), 0.02))));
+    const scan = Buffer.from(stlBinary(noisy(box([-20, -15, 0], [20, 15, 6], 30), 0.02)));
     await c.call("niulang.step.import", { file: `Scan ${theme}.stl`, data: scan.toString("base64"), unit: "mm" });
     await page.goto(`/?item=scan-${theme}`);
     await loaded(page);

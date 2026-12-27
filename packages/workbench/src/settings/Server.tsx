@@ -7,6 +7,7 @@ import { type AccessLevel, type AccessLink, type AccessList, type AccessMe, AI_S
 import { type FormEvent, useCallback, useEffect, useState } from "react";
 import { UseBar } from "../chat/AiPicker.tsx";
 import { lazyPanel } from "../lazy-panel.tsx";
+import { accountText, OwnAccounts } from "./Accounts.tsx";
 import { limitText } from "./ai-amounts.ts";
 import { size } from "./Backups.tsx";
 import { inviteMessage } from "./invite-message.ts";
@@ -86,10 +87,12 @@ export function ServerSection({ client, me, toast }: { client: SettingsClient; m
     if (r.ask) setAsks((l) => [...l.filter((x) => x.text !== r.ask), { text: r.ask!, yes: () => call({ sure: true }) }]);
   };
   if (!all) return error ? <p className="error" role="alert">{error}</p> : <p className="muted">Loading…</p>;
-  const { server, ai, access } = all, m = server.machine;
+  const { server, ai, access } = all, m = server.machine, accounts = access.accounts ?? [];
   const signOut = (person: string) => act(Promise.all([
     ...access.devices.filter((d) => d.person === person).map((d) => client.call("access.removeDevice", { id: d.id })),
     ...access.invites.filter((i) => i.person === person).map((i) => client.call("access.cancelInvite", { id: i.id })),
+    // Else they would be back in with one click.
+    ...accounts.filter((a) => a.person === person).map((a) => client.call("access.unlink", { id: a.id })),
   ]));
   return (
     <div className="server-page">
@@ -110,7 +113,7 @@ export function ServerSection({ client, me, toast }: { client: SettingsClient; m
       <ul className="server-list" aria-label="People">
         {access.people.map((p) => {
           const own = ai.people.find((x) => x.name === p.name), here = server.people.find((x) => x.name === p.name);
-          const nowhere = !access.devices.some((d) => d.person === p.name) && !access.invites.some((i) => i.person === p.name), waiting = own?.waiting ?? [];
+          const nowhere = !access.devices.some((d) => d.person === p.name) && !access.invites.some((i) => i.person === p.name) && !accounts.some((a) => a.person === p.name), waiting = own?.waiting ?? [];
           const mine = p.name === me.person, owner = p.level === "owner", shown = open === p.name;
           const names = ai.models.filter((x) => own?.may.includes(x.id)).map((x) => x.name);
           const top = Object.values(own?.use ?? {}).filter((u) => u.part || u.full).sort((a, b) => (b.full ? 2 : b.part!.of) - (a.full ? 2 : a.part!.of))[0];
@@ -149,6 +152,7 @@ export function ServerSection({ client, me, toast }: { client: SettingsClient; m
         })}
       </ul>
       <p className="muted settings-hint">Anyone can always use their own AI, or none. That is their choice and isn't counted here.</p>
+      <OwnAccounts client={client} />
 
       <div className="server-head"><h4>Server AI</h4>{!ai.off && ai.models.length > 0 && <button type="button" className="mini" onClick={() => void act(client.call("ai.off", { off: true }))}>Turn off for everyone but me</button>}</div>
       {ai.models.length > 0 && (
@@ -277,6 +281,12 @@ function PersonRow({ person, owner, own, ai, access, client, act, allow, asked }
           <li key={d.id} className="chat-actions">
             <span>{d.label}{d.program ? ", a program" : ""}{d.current ? " (this one)" : d.connected ? " (connected)" : ""} <span className="muted">since {time(d.at)}, last seen {day(d.lastSeen)}</span></span>
             {!d.current && <button type="button" className="mini" aria-label={`Sign out ${person}'s ${d.label}`} onClick={() => void act(client.call("access.removeDevice", { id: d.id }))}>Sign out</button>}
+          </li>
+        ))}
+        {(access.accounts ?? []).filter((a) => a.person === person).map((a) => (
+          <li key={a.id} className="chat-actions">
+            <span>Signs in with {accountText(a)} <span className="muted">since {time(a.at)}</span></span>
+            <button type="button" className="mini" title="It no longer signs them in, and the browsers it signed in are signed out" aria-label={`End ${person}'s ${accountText(a)}`} onClick={() => void act(client.call("access.unlink", { id: a.id }))}>End</button>
           </li>
         ))}
         {links.map((i) => (

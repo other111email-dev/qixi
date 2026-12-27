@@ -62,7 +62,7 @@ describe("the rest of mesh editing", () => {
   afterAll(() => { s?.close(); serverEngine().close(); http?.close(); delete process.env.ZHINU_FEATURES; rmSync(dir, { recursive: true, force: true }); });
 
   type P = { item: string; body: string; step: string };
-  const bring = (name: string, t: Tri[], unit: "mm" | "inch" = "mm") => s.call("niulang.step.import", { file: `${name}.stl`, another: true, data: stl(t).toString("base64"), unit }) as Promise<P>;
+  const bring = (name: string, t: Tri[], unit: "mm" | "inch" = "mm") => s.call("niulang.step.import", { file: `${name}.stl`, data: stl(t).toString("base64"), unit }) as Promise<P>;
   const rect = (from: [number, number], w: number, h: number, plane: Plane) => { const { id: _i, ...r } = rectangleSketch({ id: "x", width: w, height: h, at: from, plane }); return r; };
   const add = (p: { item: string; body: string }, feature: Record<string, unknown>, more: Record<string, unknown> = {}) => s.call("niulang.feature.add", { item: p.item, body: p.body, feature: feature as never, ...more });
   type Got = Awaited<ReturnType<typeof add>>;
