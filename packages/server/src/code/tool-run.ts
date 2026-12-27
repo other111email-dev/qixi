@@ -9,7 +9,6 @@
 import { spawn, spawnSync } from "node:child_process";
 import { existsSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
-import { BWRAP } from "../fence.ts";
 
 /** Limits, chosen with room to spare: the example's largest step (linking) runs in well under half of them. */
 const MEMORY_KB = 1024 * 1024;
@@ -30,6 +29,8 @@ export interface Tools {
   fence?: boolean;
 }
 
+/** Bubblewrap where the system has it, by its full path: never one that a changed PATH names. */
+const BWRAP = ["/usr/bin/bwrap", "/bin/bwrap", "/usr/local/bin/bwrap", "/run/current-system/sw/bin/bwrap"].find((p) => existsSync(p));
 const system = () => ["/usr", "/bin", "/sbin", "/lib", "/lib32", "/lib64", "/etc/ld.so.cache", "/nix/store"].filter(existsSync).flatMap((p) => ["--ro-bind", p, p]);
 let works: boolean | undefined;
 /** Whether the fence works here: tried once, since a service or a container may not be allowed one. */

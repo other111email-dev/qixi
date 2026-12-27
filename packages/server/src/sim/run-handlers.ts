@@ -26,8 +26,6 @@ export interface TestToRun {
   text: string;
   author: "human" | "agent";
   approved: boolean;
-  /** A person wrote it as it is, or last changed it (Q0095). */
-  own?: boolean;
 }
 export interface TestResult {
   out: { plots: unknown[]; log: string; stopped?: string };
@@ -47,8 +45,6 @@ export interface RunDeps<P extends PreparedLike> {
   prepareRun(actor: Actor, tests: TestToRun[], opts: { standIns: boolean; beforeChange?: () => void; bindings?: SetupBinding[]; config?: string; fill?: SlotFill; boardCopper?: boolean }): Promise<P>;
   runTest(prep: P, actor: Actor, test: { name: string; text: string }, abs: string, opts: { saveAll?: boolean; point?: PointSettings; label: string; onStart?: (jobId: string) => void }): Promise<TestResult>;
   baseRecord(prep: P, actor: Actor, at: string, o: { why?: string | undefined; name?: string; tests: string[]; points: number; mode: RunRecordV2["mode"]; kind: RunRecordV2["kind"]; jobs?: number; netlist?: RunRecordV2["netlist"] }): RunRecordV2;
-  /** Whether a person wrote this text of a simulation file, or last changed it (Q0095). */
-  personsOwn(name: string, text: string): boolean;
   /** The run's line for supplies nothing feeds, once its tests ran (unsourced.ts). */
   deadRails(prep: P): string[];
   writeRunFile(view: string, runRel: string, rec: RunRecordV2): void;
@@ -335,7 +331,7 @@ export function runHandlers<P extends PreparedLike>(host: RunHost, deps: RunDeps
       const toRun: TestToRun[] = enabled.map((t) => {
         const f = files[t.name];
         if (!f) throw new Error(`Test ${t.name} has no file ${t.name}.cir`);
-        return { name: t.name, text: f.text, author: f.author, approved: !!f.approved && f.approved.hash === simTextHash(f.text), own: deps.personsOwn(t.name, f.text) };
+        return { name: t.name, text: f.text, author: f.author, approved: !!f.approved && f.approved.hash === simTextHash(f.text) };
       });
       // Also run (Qixi Q0022): another config of the cell, side by side with the setup's in Results (`group`).
       // A run saved away from the bench (fill.saveIn) adds no stand-ins to the bench (the library is never written).
@@ -376,7 +372,7 @@ export function runHandlers<P extends PreparedLike>(host: RunHost, deps: RunDeps
       const toRun: TestToRun[] = Object.entries(tests).map(([name, text]) => {
         const f = files[name];
         // The frozen text runs; it counts as approved only when the person approved exactly it.
-        return { name, text, author: f?.text === text ? f.author : "agent", approved: !!f?.approved && f.approved.hash === simTextHash(text), own: deps.personsOwn(name, text) };
+        return { name, text, author: f?.text === text ? f.author : "agent", approved: !!f?.approved && f.approved.hash === simTextHash(text) };
       });
       // A run with a part in the bench's slot (Q0045) resumes with that part again.
       const fill = rec.slot && deps.resolveFill ? deps.resolveFill({ fill: rec.slot.cell, ...(rec.slot.model.startsWith("bench-fill:") ? {} : { entry: rec.slot.model }) }) : undefined;

@@ -4,11 +4,10 @@ import type { Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { type AccessLevel, type Actor, connectSession, newSimText, type SessionClient } from "@zhinu/core";
+import { type AccessLevel, connectSession, newSimText, type SessionClient } from "@zhinu/core";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { WebSocket as WS } from "ws";
 import { serve } from "../index.ts";
-import { boxState } from "../sim/box.ts";
 import { findNgspice } from "../sim/ngspice.ts";
 import { DEFAULT_LIMITS } from "./server-mode.ts";
 import { AccessStore } from "./store.ts";
@@ -30,10 +29,10 @@ afterAll(() => {
   for (const c of open) c.close();
   http.close();
 });
-async function page(person: string, level: AccessLevel, actor: Actor = { kind: "human", id: person }): Promise<SessionClient> {
+async function page(person: string, level: AccessLevel): Promise<SessionClient> {
   const { token } = store.redeem(store.invite({ person, level, by: "test" }).code, "")!;
   const headers = { host: "q.example", origin: "https://q.example", cookie: `__Host-qixi_device=${token}`, "x-forwarded-for": "203.0.113.9" };
-  const c = await connectSession(`ws://127.0.0.1:${(http.address() as AddressInfo).port}/rpc`, actor, class extends WS {
+  const c = await connectSession(`ws://127.0.0.1:${(http.address() as AddressInfo).port}/rpc`, { kind: "human", id: person }, class extends WS {
     constructor(url: string) {
       super(url, { headers });
     }
@@ -123,49 +122,14 @@ describe.skipIf(!ngspice.available)("simulations on a server", () => {
       { analysis: { kind: "tran", stop: `1m${evil}` } },
       { analysis: { kind: "op" }, step: { ref: `R1${evil}`, values: ["1k"] } },
       { analysis: { kind: "op" }, step: { ref: "R1", values: [`1k${evil}`] } },
+      { text: `.op${evil}` },
+      { text: `.op > ${out}` },
       { analysis: { kind: "tran", stop: `1m>${out}` } },
     ];
     for (const r of runs) expect(await why(eve.call("sim.run", { ...r, record: false } as never)), JSON.stringify(r)).toMatch(/one word|owner of this Qixi/);
-    // The same through a setup's values.
+    // The same through a file they write, and a setup's values.
+    for (const args of [{ name: "x", text: `t\n.op${evil}\n.end` }, { name: "x", text: "t\n.op > x\n.end" }]) expect(await why(eve.call("dispatch", { commands: { type: "sim.file.write", args } } as never))).toMatch(/owner of this Qixi/);
     expect(await why(eve.call("sim.setup.edit", { why: "x", ops: [{ op: "variable.set", variable: { name: "a", value: `1${evil}` } }] } as never))).toMatch(/SPICE value/);
-    expect(existsSync(out)).toBe(false);
-  }, 60_000);
-
-  it("an editor's own script runs without the owner, in the sandbox, and reaches nothing; an agent's waits (Q0095)", async () => {
-    expect((await boxState()).works).toBe(true); // a server without it simulates nothing: sim/box.test.ts
-    const ada = await page("Ada", "editor"), out = join(mkdtempSync(join(tmpdir(), "zhinu-rs-")), "pwned");
-    const script = (more = "") => `t\n.include ../schematic/derived/circuit.cir\n.control\nshell touch ${out}\nshell cat ${process.env.ZHINU_CONFIG_DIR}/* ${process.env.ZHINU_CONFIG_DIR}/*/*\nshell env\n${more}\nop\nwrite out.raw\n.endc\n.end\n`;
-    const holds = (log: string) => {
-      expect(existsSync(out)).toBe(false);
-      expect(log).not.toMatch(/ZHINU_|"people"|"devices"|"salt"/);
-      expect(log).not.toContain(process.env.ZHINU_KB!);
-    };
-    const quick = await ada.call("sim.run", { text: script(), record: false } as never);
-    expect(quick.run.error).toBeUndefined();
-    expect(quick.run.op).toBeDefined();
-    holds(quick.log);
-    const write = (c: SessionClient, name: string, text: string) => c.call("dispatch", { commands: { type: "sim.file.write", args: { name, text } }, why: "test" } as never);
-    await write(ada, "scripted", script());
-    const file = (c: SessionClient, name: string) => c.call("sim.files", {}).then((f) => f.sims.find((s) => s.name === name)!);
-    // Kept as not a person's of this Qixi, so that another Qixi, without this sandbox, asks before it runs.
-    expect(await file(ada, "scripted")).toMatchObject({ author: "agent", needsApproval: false });
-    const saved = await ada.call("sim.run", { sim: "scripted", record: false } as never);
-    expect(saved.run.error).toBeUndefined();
-    holds(saved.log);
-    // Files of the server, and code models that start programs, stay the owner's, on their own or beside a script.
-    for (const line of [".include /etc/passwd", `.include ${process.env.ZHINU_CONFIG_DIR}/access.json`, ".lib ../../../x.lib tt", '.model p d_process(process_file="/bin/sh")'])
-      for (const text of [`${line}\n.op`, script().replace(".control", `${line}\n.control`)]) expect(await why(ada.call("sim.run", { text, record: false } as never)), line).toMatch(/owner of this Qixi/);
-    // Ada's own AI writes one: it may be kept, and runs only after the owner's yes.
-    const ai = await page("Ada", "editor", { kind: "agent", id: "chat-1", model: "some-model", provider: "test", onBehalfOf: "Ada" });
-    expect(await why(ai.call("sim.run", { text: script(), record: false } as never))).toMatch(/only after the person approves|owner/);
-    await write(ai, "ais", script("echo hi"));
-    expect(await file(ada, "ais")).toMatchObject({ needsApproval: true });
-    for (const c of [ada, ai]) expect(await why(c.call("sim.run", { sim: "ais", record: false } as never))).toMatch(/owner|approve/);
-    const f = await file(ada, "ais");
-    expect(await why(ada.call("dispatch", { commands: { type: "sim.file.approve", args: { name: "ais", hash: f.hash } } } as never))).toMatch(/owner of this Qixi/);
-    const owner = await page("Olga", "owner");
-    await owner.call("dispatch", { commands: { type: "sim.file.approve", args: { name: "ais", hash: f.hash } } } as never);
-    expect(await why(ada.call("sim.run", { sim: "ais", record: false } as never))).toBe("");
     expect(existsSync(out)).toBe(false);
   }, 60_000);
 

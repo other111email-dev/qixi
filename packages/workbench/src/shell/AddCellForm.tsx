@@ -32,6 +32,8 @@ export interface AddCellFormProps {
   busy?: boolean;
   /** A problem to show above the buttons (the server refused). */
   error?: string | undefined;
+  /** The problem is a cell that is there already: a button that opens it (Qixi Q0101). */
+  openThere?(): void;
   onSubmit(): void;
   onCancel(): void;
 }
@@ -69,7 +71,7 @@ export function AddCellForm(p: AddCellFormProps) {
         ))}
       </div>
       <div className="add-cell-fields">{p.children}</div>
-      {p.error && <div className="add-cell-error" role="alert">{p.error}</div>}
+      {p.error && <div className="add-cell-error" role="alert">{p.error}{p.openThere && <> <button type="button" className="mini" onClick={p.openThere}>Open that one</button></>}</div>}
       <div className="add-cell-actions">
         {p.note && <span className="muted add-cell-note">{p.note}</span>}
         <button type="button" className="mini" onClick={p.onCancel}>Cancel</button>

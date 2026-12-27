@@ -4,7 +4,7 @@
  * Everything here goes through session methods and commands the UI uses too;
  * the agent is a helper, never needed (D0009).
  */
-import { simulationsOff, kbPathOf, partModelLines, plotFileWhat, describeAnalysis, FIRMWARE_MAX_S, type FirmwareRun, firmwareSpeed, formatSi, isRunStale, type Methods, type Project, runsOf, type SimModelInfo, type SimRun, type SimValidation, standIns, validationSummary, serialText, shortLine, type SimPartFirmware, type SimPartVerilog, voltageOf, chipName, chipOfTrace, designSignals, netSignal, resolveSignal, signalPath, treeLabel, unnamedNetLabel, type NetInfo } from "@zhinu/core";
+import { kbPathOf, partModelLines, plotFileWhat, describeAnalysis, FIRMWARE_MAX_S, type FirmwareRun, firmwareSpeed, formatSi, isRunStale, type Methods, type Project, runsOf, type SimModelInfo, type SimRun, type SimValidation, standIns, validationSummary, serialText, shortLine, type SimPartFirmware, type SimPartVerilog, voltageOf, chipName, chipOfTrace, designSignals, netSignal, resolveSignal, signalPath, treeLabel, unnamedNetLabel, type NetInfo } from "@zhinu/core";
 import { z } from "zod";
 import type { ToolContext, ToolDef } from "./tools.ts";
 
@@ -132,7 +132,7 @@ function failText(run: SimRun): string {
 
 async function simulate(ctx: ToolContext, args: { analysis?: z.infer<typeof Analysis> | undefined; sim?: string | undefined; step?: { ref: string; values: string[] } | undefined; show_plot: boolean; save_all?: boolean | undefined; why?: string | undefined }) {
   const st = await ctx.call("sim.status", {});
-  if (!st.available) return `Nothing can be simulated yet: ${simulationsOff(st)} Tell the person; the netlist is in circuit.cir in the cell folder, and export_spice writes a snapshot for another simulator.`;
+  if (!st.available) return `ngspice isn't installed on this computer, so nothing can be simulated yet. ${st.install ?? ""} Tell the person; the netlist is in circuit.cir in the cell folder, and export_spice writes a snapshot for another simulator.`;
   const res = await ctx.call("sim.run", { ...(args.analysis ? { analysis: args.analysis } : {}), ...(args.sim ? { sim: args.sim } : {}), ...(args.step ? { step: args.step } : {}), ...(args.why ? { why: args.why } : {}), ...(args.save_all ? { saveAll: true } : {}) });
   const { run } = res;
   if (run.error) return [failText(run), firmwareText(res.firmware), standInText(res)].filter(Boolean).join("\n");
@@ -254,7 +254,7 @@ export const SIM_TOOLS: ToolDef[] = [
     async (a, ctx) => {
       await design(ctx);
       const st = await ctx.call("sim.status", {});
-      if (!st.available) return simulationsOff(st);
+      if (!st.available) return `ngspice isn't installed on this computer: ${st.install ?? ""}`;
       const res = await ctx.call("sim.run", { text: a.lines, record: false, ...(a.why ? { why: a.why } : {}) });
       const { run } = res;
       const meas = res.log.split("\n").filter((l) => /^\s*\S+\s*=\s*[-+\d.e]+/i.test(l) || /^Measurements? for/i.test(l)).slice(0, 40);
@@ -425,7 +425,7 @@ export const SIM_TOOLS: ToolDef[] = [
       let latest = runsOf(p).find((r) => r.op);
       if ((!latest || isRunStale(latest, n.designHash)) && runIfNeeded) {
         const st = await ctx.call("sim.status", {});
-        if (!st.available) return `No current simulation, and none can be run: ${simulationsOff(st)}`;
+        if (!st.available) return `No current simulation, and ngspice isn't installed: ${st.install ?? ""}`;
         latest = (await ctx.call("sim.run", { analysis: { kind: "op" }, why: `voltage at ${target}` })).run;
       }
       if (!latest?.op) return "No operating-point simulation yet. Run simulate with analysis op.";

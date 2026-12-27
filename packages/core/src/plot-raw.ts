@@ -13,7 +13,7 @@
  * Portable (D0019).
  */
 import type { PlotData } from "./plot.ts";
-import { parseRaw, readRaw, type RawPlot } from "./sim-raw.ts";
+import { parseRaw, type RawPlot } from "./sim-raw.ts";
 import { plotsFrom } from "./sim.ts";
 import { busValues, digitalBuses, digitalTrace, parseVcd } from "./xspice.ts";
 
@@ -45,7 +45,7 @@ export function parseRawBytes(bytes: Uint8Array): RawPlot[] {
     const nl = bytes.indexOf(10, b);
     const headerText = `${latin1(bytes, at, b)}Values:\n`;
     // The header parsed as an ASCII plot with no values gives names, types and counts.
-    const head = readRaw(headerText, true)[0];
+    const head = parseRaw(headerText)[0];
     if (!head) throw new Error("Not an ngspice raw file (no header before Binary:)");
     const width = head.complex ? 16 : 8;
     const start = nl + 1;

@@ -7,8 +7,14 @@
  * plain code (core/debug.ts), so they are instant and need no model to be
  * right; the model only phrases them and handles what the tree doesn't cover.
  */
+import { execFile } from "node:child_process";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { promisify } from "node:util";
 import {
   builtinSolver,
+  type Circuit,
   Conclusion,
   type DebugRun,
   type DebugTree,
@@ -21,15 +27,50 @@ import {
   Hypothesis,
   isTreeStale,
   MeasureNode,
+  parseNgspiceOp,
   type Project,
   type ProbeRef,
   type Solver,
   simulateExpectations,
+  spiceDeck,
   Symptom,
   When,
 } from "@zhinu/core";
 import { z } from "zod";
 import type { ToolContext, ToolDef } from "./tools.ts";
+
+const run = promisify(execFile);
+
+// ---------- ngspice (PLAN Phase 5) ----------
+
+/** The ngspice binary to use: $ZHINU_NGSPICE, else "ngspice" on the PATH. */
+export const ngspiceBin = () => process.env["ZHINU_NGSPICE"] ?? "ngspice";
+
+/** ngspice's version line if it runs, else undefined. */
+export async function ngspiceVersion(bin = ngspiceBin()): Promise<string | undefined> {
+  try {
+    const { stdout } = await run(bin, ["--version"], { timeout: 10_000 });
+    return stdout.split("\n").find((l) => /ngspice/i.test(l))?.trim() ?? "ngspice";
+  } catch {
+    return undefined;
+  }
+}
+
+/** Operating point with the user's installed ngspice, run as a separate program (PLAN §9). */
+export function ngspiceSolver(bin = ngspiceBin()): Solver {
+  return async (c: Circuit) => {
+    const dir = await mkdtemp(join(tmpdir(), "zhinu-ngspice-"));
+    try {
+      const file = join(dir, "op.cir");
+      await writeFile(file, spiceDeck(c));
+      const { stdout } = await run(bin, ["-b", file], { timeout: 30_000, maxBuffer: 16 << 20 });
+      const v = parseNgspiceOp(stdout, c);
+      return v.size > 1 ? v : undefined;
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  };
+}
 
 // ---------- Helpers ----------
 
@@ -211,9 +252,9 @@ export const DEBUG_TOOLS: ToolDef[] = [
       const notes: string[] = [];
       let method = "estimated by the agent (FITTED)";
       if (a.simulate && nodes.length) {
-        const ver = a.simulate.solver === "builtin" || ctx.programs === false ? undefined : (await ctx.call("sim.solve", {})).name;
-        if (a.simulate.solver === "ngspice" && !ver) throw new Error(ctx.programs === false ? "This tool uses the built-in solver here: leave the solver out, or simulate the cell itself (simulate)" : `There is no ngspice program here (set ZHINU_NGSPICE to one). Use solver "builtin" or estimate.`);
-        const solver: Solver = ver ? async (c) => ((v) => (v ? new Map(v) : undefined))((await ctx.call("sim.solve", { elements: c.elements })).volts) : builtinSolver;
+        const ver = a.simulate.solver === "builtin" || ctx.programs === false ? undefined : await ngspiceVersion();
+        if (a.simulate.solver === "ngspice" && !ver) throw new Error(ctx.programs === false ? "This tool uses the built-in solver here: leave the solver out, or simulate the cell itself (simulate)" : `ngspice isn't installed (tried "${ngspiceBin()}"; set ZHINU_NGSPICE). Use solver "builtin" or estimate.`);
+        const solver = ver ? ngspiceSolver() : builtinSolver;
         const hyps = a.hypotheses.length ? a.hypotheses : a.extend ? treeById(p, a.extend.tree).hypotheses : [];
         const sim = await simulateExpectations(p, hyps, nodes.map((n) => MeasureNode.parse({ ...n, branches: [] })), { supplies: a.simulate.supplies, ...(a.simulate.ground ? { ground: a.simulate.ground } : {}) }, solver);
         for (const n of nodes) {

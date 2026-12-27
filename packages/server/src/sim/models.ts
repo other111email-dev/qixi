@@ -25,7 +25,7 @@ import {
 } from "@zhinu/core";
 import { isPlainName, MODEL_ENTRY_FILE, MODELS_VIEW, prepareNode, type Writer } from "@zhinu/kb";
 import { cellByRef, cellFm, cellFolders, cellForPart, cellInfos, type ModelCellInfo, newModelCell, writeNode } from "@zhinu/kb-host";
-import { findNgspice, noNgspice, problems, runNgspice } from "./ngspice.ts";
+import { findNgspice, problems, runNgspice } from "./ngspice.ts";
 
 const run = promisify(execFile);
 
@@ -406,7 +406,7 @@ export async function validateModel(ws: string | undefined, id: string, actor: A
   if (!e) throw new Error(`No model ${id} in the library`);
   if (!e.doc.checks.length) throw new Error(`${e.doc.part.mpn} has no checks: add datasheet points (sim.model.write with checks) first. A model with no checks never becomes a default.`);
   const ng = await findNgspice();
-  if (!ng.available) throw new Error(`The checks can't run: ${noNgspice(ng)}`);
+  if (!ng.available) throw new Error(`ngspice isn't installed, so the checks can't run. ${ng.install ?? ""}`);
   const lint = lintModel(e.doc, e.text);
   // Verilog-A: compile on demand. Without OpenVAF nothing is recorded (the model may pass on a computer that has it);
   // a model that doesn't compile fails every check, with OpenVAF's messages, for this model text.

@@ -37,7 +37,7 @@ const place = (name: string, of: string, at: { x: number; y: number }, nets: (st
 /** A cell with a header J1 (VIN, GND) and a resistor between them, from a netlist; its id kept by name. */
 async function make(name: string) {
   const part = (ref: string) => `[\n${ref}\nFP\nX\n\n\n\n]\n`, net = (n: string, ...pins: string[]) => `(\n${n}\n${pins.join("\n")}\n)\n`;
-  await s.call("cell.importNetlist", { name, text: part("J1") + part("R1") + net("VIN", "J1-1", "R1-1") + net("GND", "J1-2", "R1-2") });
+  await s.call("cell.importNetlist", { another: true, name, text: part("J1") + part("R1") + net("VIN", "J1-1", "R1-1") + net("GND", "J1-2", "R1-2") });
   ids[name] = (await s.call("cells.list", {})).find((c) => c.label === name)!.id;
   return { on: pinNet(await project()) };
 }

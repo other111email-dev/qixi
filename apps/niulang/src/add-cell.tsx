@@ -1,7 +1,7 @@
 /** Niulang's Add a cell form (Niulang 0221): asked for with `askAddCell` (cell-find.tsx), so it isn't on the first screen. */
 import { useEffect, useRef, useState } from "react";
 import { rectangleSketch, meshSizeWords } from "@niulang/core";
-import { amongOthers } from "@zhinu/core";
+import { amongOthers, type CellThere, fileThereWords, takenWords } from "@zhinu/core";
 import { AddCellForm, ChipChoice, FormField } from "@qixi/workbench";
 import { ADD_CELL_EVENT, takeAsked, useKept, type Way } from "./cell-find.tsx";
 import { useExamples } from "./examples.ts";
@@ -13,13 +13,8 @@ import { VIEW_IDS } from "./windows.ts";
 
 type Kind = "part" | "assembly" | "sheet";
 
-/** A cell id from its name: lowercase letters, digits and dashes, not taken yet. */
-export function idFor(name: string, taken: ReadonlySet<string>): string {
-  const base = name.toLowerCase().normalize("NFKD").replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "") || "cell";
-  let id = base;
-  for (let n = 2; taken.has(id); n++) id = `${base}-${n}`;
-  return id;
-}
+/** A cell id from its name: lowercase letters, digits and dashes. Whether it is free, the server says (Qixi Q0101). */
+export const idFor = (name: string): string => name.toLowerCase().normalize("NFKD").replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "") || "cell";
 
 /** An STL or OBJ doesn't say its unit (Niulang 0242): its size as numbers, read here, so the form can show both. */
 function useMeshSize(file: File | undefined): { asks: boolean; size?: number[]; error?: string } {
@@ -51,6 +46,9 @@ export function AddCellBody() {
   const mesh = useMeshSize(file);
   const [unit, setUnit] = useState<"mm" | "inch">();
   const [error, setError] = useState<string>();
+  /** The cell that has the name already (Qixi Q0101): open it, or type another. */
+  const [there, setThere] = useState<CellThere>();
+  const [proposed, setProposed] = useState("");
   const [busy, setBusy] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
   const openProject = s.items.find((i) => i.id === s.selected)?.project?.folder ?? "";
@@ -79,12 +77,14 @@ export function AddCellBody() {
   }, [openProject]);
   if (!open) return null;
   const projects = [...new Map(s.items.flatMap((i) => (i.project ? [[i.project.folder, i.project.title] as const] : []))).entries()];
-  const taken = new Set(s.items.map((i) => i.id));
   const close = () => setOpen(false);
   // A new cell joins the Workspace and opens nothing (batch 30 e6, Niulang 0228): a click on its row opens it.
   const added = (id: string) => kept.add(id);
+  const openIt = (t: CellThere) => { close(); added(t.cell); s.open(t.cell); };
+  const named = (n: string) => { setName(n); setThere(undefined); setError(undefined); };
   const submit = async () => {
     setError(undefined);
+    setThere(undefined);
     setBusy(true);
     try {
       if (way === "example") {
@@ -100,16 +100,17 @@ export function AddCellBody() {
           r.onerror = () => no(r.error);
           r.readAsDataURL(file);
         });
-        const r = await s.call("step.import", { file: file.name, data, ...(mesh.asks && unit ? { unit } : {}), ...(name.trim() ? { title: name.trim() } : {}), ...(project ? { project } : {}) });
+        const r = await s.call("step.import", { file: file.name, data, ...(mesh.asks && unit ? { unit } : {}), ...(name.trim() ? { title: name.trim() } : {}), ...(project ? { project } : {}), ...(name.trim() && name.trim() !== proposed ? { another: true } : {}) });
         await s.loadItems();
+        if (r.there) return void (openIt(r.there), s.fail(new Error(fileThereWords(r.there))));
         close();
         return void added(r.item);
       }
       const title = name.trim();
       if (!title) throw new Error("Give it a name");
-      const id = idFor(title, taken);
+      const id = idFor(title);
       if (kind === "assembly") {
-        const a = await s.call("assembly.create", { title, id, parts: [], ...(project ? { project } : {}) });
+        const a = await s.call("assembly.create", { title, parts: [], ...(project ? { project } : {}) });
         await s.loadItems();
         close();
         return void added(a.item.id);
@@ -118,11 +119,14 @@ export function AddCellBody() {
         // A sheet-metal part starts as a plate (a base flange from a rectangle), then the sheet metal tools add flanges.
         const t = Number(thick);
         if (!(t > 0)) throw new Error("The thickness is a number of mm above 0");
-        await s.call("feature.add", { item: id, itemTitle: title, ...(project ? { project } : {}), feature: { feature: "base-flange", title: "Plate", sketch: (({ id: _id, ...r }) => r)(rectangleSketch({ id: "x", title: "Plate", width: 100, height: 60, at: [-50, -30] })) as never, thickness: t } });
+        await s.call("feature.add", { item: id, itemTitle: title, newPart: true, ...(project ? { project } : {}), feature: { feature: "base-flange", title: "Plate", sketch: (({ id: _id, ...r }) => r)(rectangleSketch({ id: "x", title: "Plate", width: 100, height: 60, at: [-50, -30] })) as never, thickness: t } });
         await s.loadItems();
         close();
         return void added(id);
       }
+      // Asked now, not after the sketch is drawn.
+      const has = (await s.client.call("cell.named", { name: title })).there;
+      if (has) return void (setThere(has), setError(takenWords(has)));
       // A part: Pad a sketch, in the 3D window's feature pane, with the name in it (its first pad makes the part).
       close();
       s.open("");
@@ -130,6 +134,7 @@ export function AddCellBody() {
       requestAnimationFrame(() => askNewPart(title, project || undefined));
     } catch (e) {
       setError((e as Error).message);
+      setThere((e as { there?: CellThere }).there);
     } finally {
       setBusy(false);
     }
@@ -139,12 +144,13 @@ export function AddCellBody() {
     <AddCellForm
       ways={[{ id: "new", label: "New" }, { id: "step", label: "Import a file" }, ...(examples.list?.length ? [{ id: "example", label: "Example" }] : [])]}
       way={way}
-      onWay={(w) => (setWay(w as Way), setError(undefined))}
+      onWay={(w) => (setWay(w as Way), setError(undefined), setThere(undefined))}
       note={way === "example" ? "Copied into your knowledge base, and opened on a breadboard" : way === "new" && kind === "part" ? "Opens Pad a sketch in the 3D window: its first pad makes the part" : "Joins the Workspace: click it there to open it"}
       submitLabel={way === "example" ? (picked?.cell ? "Open" : "Add and open") : way === "step" ? "Import" : "Create"}
       canSubmit={way === "example" ? !!picked : way === "step" ? !!file && (!mesh.asks || !!unit) && !mesh.error : !!name.trim()}
       busy={busy}
       error={error}
+      {...(there && (there.schematic || !there.library) ? { openThere: () => openIt(there) } : {})}
       onSubmit={() => void submit()}
       onCancel={close}
     >
@@ -155,7 +161,7 @@ export function AddCellBody() {
         </>
       ) : way === "new" ? (
         <>
-          <FormField label="Name"><input className="field-input" value={name} onChange={(e) => setName(e.target.value)} placeholder="Hat bracket" aria-label="Name" /></FormField>
+          <FormField label="Name"><input className="field-input" value={name} onChange={(e) => named(e.target.value)} placeholder="Hat bracket" aria-label="Name" /></FormField>
           <FormField label="Kind" {...(kind === "sheet" && sheetOff ? { hint: "Sheet metal is an add-on that is off: turn it on in Settings → Add-ons" } : {})}>
             <ChipChoice label="Kind" value={kind} onChange={(v) => setKind(v as Kind)} options={[{ id: "part", label: "Part" }, { id: "assembly", label: "Assembly" }, { id: "sheet", label: "Sheet-metal part" }]} />
           </FormField>
@@ -168,14 +174,14 @@ export function AddCellBody() {
       ) : (
         <>
           <FormField label="File" hint="STEP, or a mesh: STL, OBJ, 3MF">
-            <input ref={fileRef} type="file" accept=".step,.stp,.stl,.obj,.3mf,.STEP,.STP,.STL,.OBJ,.3MF" aria-label="File to import" onChange={(e) => { const f = e.target.files?.[0]; setFile(f); setUnit(undefined); if (f && !name.trim()) setName(f.name.replace(/\.(step|stp|stl|obj|3mf)$/i, "")); }} />
+            <input ref={fileRef} type="file" accept=".step,.stp,.stl,.obj,.3mf,.STEP,.STP,.STL,.OBJ,.3MF" aria-label="File to import" onChange={(e) => { const f = e.target.files?.[0]; setFile(f); setUnit(undefined); const from = f?.name.replace(/\.(step|stp|stl|obj|3mf)$/i, "") ?? ""; setProposed(from); if (f && !name.trim()) named(from); }} />
           </FormField>
           {mesh.asks && (
             <FormField label="Its numbers are in" hint={mesh.error ?? (mesh.size ? "The file doesn't say its unit: pick the size the part really has" : "Reading its size…")}>
               <ChipChoice label="Unit" value={unit ?? ""} onChange={(v) => setUnit(v as "mm" | "inch")} options={(["mm", "inch"] as const).map((u) => ({ id: u, label: mesh.size ? `${u}: ${meshSizeWords(mesh.size.map((x) => (u === "inch" ? 25.4 * x : x)))}` : u }))} />
             </FormField>
           )}
-          <FormField label="Name" hint="Leave it as the file's name, or give it another"><input className="field-input" value={name} onChange={(e) => setName(e.target.value)} aria-label="Name" /></FormField>
+          <FormField label="Name" hint="Leave it as the file's name, or give it another"><input className="field-input" value={name} onChange={(e) => named(e.target.value)} aria-label="Name" /></FormField>
         </>
       )}
       {way !== "example" && <FormField label="Project">
@@ -184,7 +190,7 @@ export function AddCellBody() {
           <option value="">(a project of its own)</option>
         </select>
       </FormField>}
-      {way === "new" && kind !== "part" && name.trim() && <div className="muted add-cell-hint">Saved as {project ? `${project}/` : ""}{idFor(name, taken)}</div>}
+      {way === "new" && kind !== "part" && name.trim() && <div className="muted add-cell-hint">Saved as {project ? `${project}/` : ""}{idFor(name)}</div>}
     </AddCellForm>
   );
 }

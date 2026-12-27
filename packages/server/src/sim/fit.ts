@@ -15,7 +15,7 @@ import {
   type Actor, autoChecks, lintModel, checkCommands, checkDeck, type DatasheetDoc, evaluateCheck, type FitReport, fitParameters, fittedNumbers, modelSlug, renderModel, SimModelDoc, type SimCheckResult, type SimModelForm, modelTemplateFor,
 } from "@zhinu/core";
 import { compileVerilogA } from "./models.ts";
-import { findNgspice, noNgspice, problems, runNgspice } from "./ngspice.ts";
+import { findNgspice, problems, runNgspice } from "./ngspice.ts";
 
 /** Run `fn` over items, at most `n` at a time. */
 async function pool<T, R>(items: T[], n: number, fn: (t: T) => Promise<R>): Promise<R[]> {
@@ -33,7 +33,7 @@ async function pool<T, R>(items: T[], n: number, fn: (t: T) => Promise<R>): Prom
 export async function fitFromDatasheet(doc: DatasheetDoc, opts: { form?: SimModelForm; maxIterations?: number } = {}): Promise<FitReport> {
   const started = Date.now();
   const ng = await findNgspice();
-  if (!ng.available) throw new Error(`The model can't be fitted: ${noNgspice(ng)}`);
+  if (!ng.available) throw new Error(`ngspice isn't installed, so the model can't be fitted. ${ng.install ?? ""}`);
   const t = modelTemplateFor(doc, opts.form);
   const auto = autoChecks(doc, t);
   if (!auto.checks.length) throw new Error(`No checks from ${doc.part.mpn}'s reading: its characteristics have no rows the ${doc.partClass} template knows (${auto.skipped.slice(0, 4).map((s) => s.why).join("; ") || "no rows"}). Add rows or figure points, or set the class.`);

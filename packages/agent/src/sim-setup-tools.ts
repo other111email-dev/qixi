@@ -5,7 +5,7 @@
  * Everything goes through the sim.setup.* / sim.runs.* / sim.testbench.* methods the window uses too (D0004), so
  * the agent's setup and the person's are the same thing.
  */
-import { simulationsOff, describeSpec, formatSi, type ResultsTable, type SetupOp, type SimSetup, type SimRunSummary } from "@zhinu/core";
+import { describeSpec, formatSi, type ResultsTable, type SetupOp, type SimSetup, type SimRunSummary } from "@zhinu/core";
 import { z } from "zod";
 import type { ToolContext, ToolDef } from "./tools.ts";
 
@@ -109,7 +109,7 @@ export const SIM_SETUP_TOOLS: ToolDef[] = [
     async (a, ctx) => {
       await needCell(ctx);
       const st = await ctx.call("sim.status", {});
-      if (!st.available) return simulationsOff(st);
+      if (!st.available) return `ngspice isn't installed on this computer: ${st.install ?? ""}`;
       const r = await ctx.call("sim.setup.run", { ...(a.why ? { why: a.why } : {}), ...(a.name ? { name: a.name } : {}), ...(a.mode ? { mode: a.mode } : {}), ...(a.jobs ? { jobs: a.jobs } : {}), wait: a.wait, ...(a.fill ? { fill: a.fill } : {}), ...(a.entry ? { entry: a.entry } : {}), ...(a.pins ? { pins: a.pins } : {}) });
       const slot = r.record.slot ? ` with ${r.record.slot.cell} in the slot (${r.record.slot.refs.join(", ")}, model ${r.record.slot.model})` : "";
       // Saved in a project cell (a library bench with a project's cell in its slot): not the open bench's run folder.

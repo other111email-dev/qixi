@@ -5,7 +5,6 @@
  */
 import { describe, expect, it } from "vitest";
 import { deckNetlist, parseRawBytes, plotFromRaw, plotViewPathFor } from "./plot-raw.ts";
-import { parseRaw } from "./sim-raw.ts";
 import { signalTree } from "./plot-signals.ts";
 import { isPlotViewPath } from "@zhinu/kb";
 
@@ -105,21 +104,5 @@ describe("AC runs of Verilog-A models (D0132)", () => {
     // A decade sweep stays on a log axis.
     const dec = acText.replace(/15996000|15998000|16000000/g, (m) => ({ "15996000": "1", "15998000": "10", "16000000": "100" })[m]!);
     expect(plotFromRaw(enc(dec), { deck: acDeck })[0]!.x.log).toBe(true);
-  });
-});
-
-describe("a raw file that a script wrote by hand (Q0095)", () => {
-  const head = (vars: number, points: number, rest: string) => `Title: x\nPlotname: Transient Analysis\nFlags: real\nNo. Variables: ${vars}\nNo. Points: ${points}\nVariables:\n\t0\ttime\ttime\n\t1\tv(a)\tvoltage\n${rest}`;
-  it("has the points and names that are in it, not those its header claims", () => {
-    const t0 = Date.now();
-    const [p] = parseRaw(head(2, 2e9, "Values:\n0\t0\n\t1\n1\t1\n\t2\n"));
-    expect(p).toMatchObject({ points: 2 });
-    expect(p!.vectors.map((v) => v.real)).toEqual([[0, 1], [1, 2]]);
-    expect(parseRaw(head(2e9, 1, "Values:\n0\t0\n\t1\n"))[0]!.vectors).toHaveLength(2);
-    expect(parseRaw(head(0, 2e9, "Values:\n"))).toEqual([]);
-    expect(parseRaw(head(-3, -5, "Values:\n0\t0\n"))).toEqual([]);
-    expect(() => parseRawBytes(enc(head(2, 2e9, "Binary:\nxxxx")))).toThrow(/cut short/);
-    expect(() => parseRawBytes(enc(head(0, 2e9, "Binary:\nxxxx")))).not.toThrow();
-    expect(Date.now() - t0).toBeLessThan(2000);
   });
 });

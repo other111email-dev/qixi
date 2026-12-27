@@ -24,10 +24,7 @@ import { memorySocket } from "./memory.ts";
 import { type Actor, connectSession, type JoinOptions, type SessionClient } from "@zhinu/core";
 import { Limits } from "./access/limits.ts";
 import { isLocal } from "./access/local.ts";
-import { sharedKbPath } from "./access/methods.ts";
 import type { ServerMode } from "./access/server-mode.ts";
-import { boxState, NO_BOX, simulationsOnServer } from "./sim/box.ts";
-import { genericModelDir, kicadSymbolDir } from "./sim/handlers.ts";
 import { startLan } from "./lan.ts";
 
 export type { SecretBox } from "./parts/keys.ts";
@@ -316,11 +313,6 @@ export function attachSession(http: Server, roots: DesignRoots, opts: HostOption
   const gate = opts.gate ?? new Gate(opts.server ? { ...(opts.signIn === undefined ? {} : { signIn: opts.signIn }), server: opts.server } : { signIn: opts.signIn ?? process.env["QIXI_SIGN_IN"] === "1" });
   gate.guard(http);
   const limits = opts.server ? new Limits(opts.server.limits, workspace) : undefined;
-  // Simulations only in their sandbox (Q0095): tried now, so its state is known and said before anyone asks.
-  if (opts.server) {
-    simulationsOnServer({ kb: workspace, libraries: () => [kicadSymbolDir(), genericModelDir()], shared: sharedKbPath });
-    void boxState(true).then((b) => console.log(b.works ? "Qixi: simulations run in a sandbox (bubblewrap)" : `Qixi: ${NO_BOX(b.why)}`));
-  }
   const session = new Session(roots, {
     workspace,
     gate,

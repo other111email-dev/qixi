@@ -50,9 +50,15 @@ describe("Import STEP… as a new part", () => {
     expect(items.find((i) => i.id === "spare-lid")).toMatchObject({ cellKind: "mechanical", title: "Spare lid", project: { folder: "ecc83-pp" } });
     const it = (await b.call("niulang.item.get", { item: "spare-lid" })) as { bodies?: { body: { id: string } }[] };
     expect(JSON.stringify(it)).toContain("body-spare-lid");
-    // The same file again: a second part with its own id, not an overwrite.
-    const again = await b.call("niulang.step.import", { file: "Spare lid.step", data: bytes.toString("base64") });
-    expect(again.item).toBe("spare-lid-2");
+    // The same file again: the part that is there (Qixi Q0101). A second one only when asked for, by a name of its own.
+    const again = await b.call("niulang.step.import", { file: "Lid from Mei.step", data: bytes.toString("base64") });
+    expect(again).toMatchObject({ item: "spare-lid", body: "body-spare-lid", step: r.step, there: { cell: "spare-lid", why: "file" } });
+    const more = { file: "Spare lid.step", data: bytes.toString("base64"), another: true };
+    await expect(b.call("niulang.step.import", more)).rejects.toMatchObject({ there: { cell: "spare-lid", why: "name" } });
+    expect((await b.call("niulang.step.import", { ...more, title: "Lid for the bench" })).item).toBe("lid-for-the-bench");
+    // Another file under the name: refused, and theirs is as it was.
+    await expect(b.call("niulang.step.import", { file: "Spare lid.step", data: Buffer.concat([bytes, Buffer.from("\n")]).toString("base64") })).rejects.toMatchObject({ there: { cell: "spare-lid" } });
+    expect(readFileSync(join(dir, r.step)).equals(bytes)).toBe(true);
     b.close();
   }, 60_000);
 
