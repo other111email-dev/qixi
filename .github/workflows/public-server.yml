@@ -96,6 +96,7 @@ jobs:
       - name: Rent a machine
         run: '"$RUNNER_TEMP/timed" "a new machine answers (image downloaded too)" scripts/try-public-server.sh new "$UBUNTU"'
       - name: From nothing to signed in
+        id: installed
         run: |
           t=$SECONDS
           "$RUNNER_TEMP/timed" "server-machine.sh" "$RUNNER_TEMP/install"
@@ -112,7 +113,7 @@ jobs:
           grep -q "KiCad symbols: .*/vendor/kicad-libraries/symbols" said.txt
           ssh server 'caddy version; node --version; bwrap --version; ngspice --version | grep -o "ngspice-[0-9.]*" | head -1; cat /etc/caddy/Caddyfile; systemctl is-active qixi caddy qixi-backup.timer unattended-upgrades'
       - name: The sandbox and Ubuntu's protection
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && steps.installed.outcome == 'success' }}
         # Asked as Qixi's own user. In the sandbox somebody asks for all rights there are and tries to use one.
         run: |
           ssh server "VERSION=$UBUNTU bash -s" <<'END'
@@ -137,7 +138,7 @@ jobs:
           exit $bad
           END
       - name: From outside, nothing but the sign-in page
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && steps.installed.outcome == 'success' }}
         run: |
           # Every port of the machine, without any firewall in front of it.
           sudo nmap -Pn -n -p- -T4 --open -oG open.txt 203.0.113.1 >/dev/null
@@ -152,28 +153,28 @@ jobs:
           ! curl -sk -m 10 -o /dev/null --resolve other.example:443:203.0.113.1 https://other.example/ || exit 1
           node scripts/server-outside.mjs "$URL"
       - name: Simulations, Python, a STEP file, through Caddy
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && steps.installed.outcome == 'success' }}
         run: node scripts/server-try.mjs "$URL" "$("$RUNNER_TEMP/invite" Owner owner)"
       - name: A flood before signing in
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && steps.installed.outcome == 'success' }}
         run: |
           node scripts/server-outside.mjs "$URL" "$("$RUNNER_TEMP/invite" Mei editor)" --flood
           ssh server 'journalctl -u qixi --no-pager -o cat | grep "too many requests"'
           sleep 130   # until this address has its allowance again
       - name: Update, giving it Qixi's own ngspice
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && steps.installed.outcome == 'success' }}
         run: |
           scp "$RUNNER_TEMP/programs/ngspice-linux-x64.tar.gz" server:
           "$RUNNER_TEMP/timed" "update" ssh server 'qixi-server update --from ~/qixi --unlisted --ngspice ~/ngspice-linux-x64.tar.gz' | tee said.txt
           grep -q "Qixi's own ngspice-47" said.txt
           node scripts/server-try.mjs "$URL" "$("$RUNNER_TEMP/invite" Owner owner)" --want-own-programs
       - name: Back
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && steps.installed.outcome == 'success' }}
         run: |
           "$RUNNER_TEMP/timed" "back" ssh server qixi-server back
           node scripts/server-outside.mjs "$URL" "$("$RUNNER_TEMP/invite" Owner owner)" --cells server-try,knob-dimmer
       - name: The program ends, Caddy restarts, the machine restarts
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && steps.installed.outcome == 'success' }}
         run: |
           ssh server 'bash -s' <<'END'
           set -euo pipefail
@@ -193,7 +194,7 @@ jobs:
           echo "| the machine restarts, until Qixi answers | $((SECONDS - t)) s |" >> "$GITHUB_STEP_SUMMARY"
           node scripts/server-try.mjs "$URL" "$("$RUNNER_TEMP/invite" Owner owner)"
       - name: A backup, taken off the machine
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && steps.installed.outcome == 'success' }}
         run: |
           "$RUNNER_TEMP/timed" "backup" ssh server qixi-server backup
           ssh server qixi-server people list | tee people-before.txt

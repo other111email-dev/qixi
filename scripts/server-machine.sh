@@ -32,8 +32,9 @@ while [ $# -gt 0 ]; do
 done
 [ "$(id -u)" = 0 ] || die "run it as root, or with sudo"
 [ -d /run/systemd/system ] || die "it needs a machine with systemd"
-. /etc/os-release
-case "$ID $VERSION_ID" in "ubuntu 22.04"|"ubuntu 24.04") ;; *) die "it is for Ubuntu 22.04 and 24.04; this is $PRETTY_NAME" ;; esac
+# Asked in a shell of its own: that file sets NAME, among others.
+SYSTEM=$(. /etc/os-release; echo "$ID $VERSION_ID")
+case "$SYSTEM" in "ubuntu 22.04"|"ubuntu 24.04") ;; *) die "it is for Ubuntu 22.04 and 24.04; this is $SYSTEM" ;; esac
 
 # ---- the name, before anything is changed ----
 
@@ -41,14 +42,14 @@ case "$ID $VERSION_ID" in "ubuntu 22.04"|"ubuntu 24.04") ;; *) die "it is for Ub
 ADDRESS=$(ip -4 route get 1.1.1.1 | sed -n 's/.* src \([0-9.]*\).*/\1/p')
 [ -n "$ADDRESS" ] || die "this machine has no IPv4 address that leads to the internet"
 [ -n "$NAME" ] || NAME=${ADDRESS//./-}.sslip.io
-[[ $NAME =~ ^[a-z0-9]([a-z0-9.-]*[a-z0-9])?\.[a-z]{2,}$ ]] || die "--name is a name like qixi.example.com, in small letters, without https://"
+[[ $NAME =~ ^[a-z0-9]([a-z0-9.-]*[a-z0-9])?\.[a-z]{2,}$ ]] || die "$NAME isn't a name like qixi.example.com, in small letters, without https://"
 FOUND=$(getent ahosts "$NAME" | awk '{print $1}' | sort -u) || true
 [ -n "$FOUND" ] || die "the internet doesn't know $NAME yet. Its DNS needs an A record with $ADDRESS; a new one can take some minutes. Nothing has changed"
 for a in $FOUND; do
   # An IPv6 address of a name counts too: the certificate's maker asks there first.
   ip -o addr show | grep -qF " $a/" || die "$NAME leads to $a, which isn't this machine ($ADDRESS). Correct the DNS record (and remove an AAAA record that isn't this machine's). Nothing has changed"
 done
-echo "server-machine: $PRETTY_NAME, address $ADDRESS, name $NAME"
+echo "server-machine: $SYSTEM, address $ADDRESS, name $NAME"
 
 # ---- the system ----
 
