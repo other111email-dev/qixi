@@ -410,6 +410,7 @@ function CellSearch(p: WindowBarProps & { anchor: HTMLElement | null; close(refo
         <input
           ref={input}
           {...m.field}
+          data-kept
           className="field-input cell-search-field"
           value={q}
           onChange={(e) => setQ(e.target.value)}
@@ -604,6 +605,7 @@ export function FindField(p: WindowBarProps) {
         ))}
         <input
           ref={input}
+          data-kept
           value={q}
           onChange={(e) => (setQ(e.target.value), setError(undefined))}
           onKeyDown={key}

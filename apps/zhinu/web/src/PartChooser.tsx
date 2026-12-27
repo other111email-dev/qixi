@@ -262,7 +262,7 @@ export function PartChooser({ project, client, onPick, onBlock, onClose }: Props
   );
   return (
     <div className="chooser" role="dialog" aria-label="Add a part">
-      <input
+      <input data-kept
         ref={input}
         value={query}
         placeholder={noKicad ? "Search parts: R, op amp, connector…" : "Search parts: R, LM358, op amp, connector…"}

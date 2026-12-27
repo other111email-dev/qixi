@@ -45,6 +45,7 @@ import { chatClock, inkForMessage, sameDrawing } from "./chat-ink.ts";
 import { talkInk } from "../media/talk-ink.ts";
 import { type InkTool, InkSurface, TEXT_PX } from "./InkSurface.tsx";
 import { DrawTools } from "./DrawTools.tsx";
+import { WhoseInk } from "./WhoseInk.tsx";
 
 type Pt = { x: number; y: number };
 type Rect = { left: number; top: number; right: number; bottom: number };
@@ -283,6 +284,9 @@ function popoutHost(w: Window): HTMLElement | undefined {
   return el;
 }
 
+/** A pen's width, in px on screen. */
+const widthOf = (tool: InkTool) => (tool === "marker" ? 14 : 3);
+
 function InkLayerIn({ store, across, item, historyKey: designId, sameItem, me, dark, keys: keymap, drawKeys, keysOff, storageKey = "qixi.ink", redrawKey, chat, toast = () => undefined, whiteboards, agentTools, onStrokes, win }: UniversalInkProps) {
   /** The OS window this layer covers, and whether it is a pop-out (one layer per OS window, batch 37 s7). */
   const W = win ?? window;
@@ -294,9 +298,15 @@ function InkLayerIn({ store, across, item, historyKey: designId, sameItem, me, d
   const targetsVersion = useTargetsVersion();
   const root = useRef<HTMLDivElement>(null);
   const passive = useRef<HTMLCanvasElement>(null);
-  const [prefs, setPrefs] = useState(() => loadPrefs(storageKey));
+  const [prefs, drawPrefs] = useState(() => loadPrefs(storageKey));
+  /** What is chosen, from the key or click on: the page draws it a moment later, and a stroke may have begun by then (batch 51 item 4). */
+  const chosen = useRef(prefs);
+  const setPrefs = (change: (p: typeof prefs) => typeof prefs) => drawPrefs((chosen.current = change(chosen.current)));
   const [menu, setMenu] = useState(false);
-  const [selected, setSelected] = useState<string>();
+  const [selected, drawSelected] = useState<string>();
+  /** The picked drawing, from the click or key on, as `chosen` is: P, 3 and a stroke at once recoloured the one picked before. */
+  const picked = useRef<string>(undefined);
+  const setSelected = (id: string | undefined) => drawSelected((picked.current = id));
   const [typing, setTyping] = useState<Typing>();
   /** Words that were refused, waiting for their box to open again: another may be open, or Draw off (batch 47 item 7). */
   const refused = useRef<Typing[]>([]);
@@ -383,6 +393,9 @@ function InkLayerIn({ store, across, item, historyKey: designId, sameItem, me, d
   const acrossList = useSyncExternalStore(across?.subscribe ?? noSubscribe, across ? () => across.list() : () => noAcross, () => noAcross);
   const hasPassive = ink.some((o) => !isDesignSpace(o.space)) || acrossList.length > 0;
   const agentInk = useMemo(() => ink.filter((o) => o.origin === "ai"), [ink]);
+  /** Other people's ink: the pointer over it says whose (batch 50 item 13). */
+  const isOthers = (o: { origin: string; by: string }) => o.origin === "human" && !!me && !!o.by && o.by !== "human" && o.by !== me;
+  const othersInk = useMemo(() => ink.filter(isOthers).map((o) => ({ space: o.space as InkSpace, by: o.by, strokes: shownOf(o) })), [ink, store, me]);
 
   // Follow the views: redraw when any of them moves, pans, zooms or scrolls.
   useEffect(() => {
@@ -764,7 +777,7 @@ function InkLayerIn({ store, across, item, historyKey: designId, sameItem, me, d
     if (items.length) erase(items);
     const steps: Step[] = [...(items.length ? [{ kind: "erase", items } as Step] : []), ...(acrossGone.length ? [{ kind: "acrossErase", list: acrossGone } as Step] : [])];
     if (steps.length) record(steps.length === 1 ? steps[0]! : { kind: "multi", steps });
-    if (selected && dids.includes(selected)) setSelected(undefined);
+    if (picked.current && dids.includes(picked.current)) setSelected(undefined);
   };
   const replaceShown = (d: Shown, change: (s: Stroke) => Stroke, no?: (e: Error) => void) => {
     if (d.sketch) return;
@@ -835,13 +848,14 @@ function InkLayerIn({ store, across, item, historyKey: designId, sameItem, me, d
   const setTool = (tool: InkTool) => (setPrefs((p) => ({ ...p, tool, ...(SHAPES.some((x) => x.tool === tool) ? { shape: tool as ShapeTool } : {}) })), setMenu(false), tool !== "select" && setSelected(undefined));
   const setColor = (color: string) => {
     setPrefs((p) => ({ ...p, color, tool: p.tool === "eraser" ? "pen" : p.tool }));
-    const d = selected ? byDid.get(selected) : undefined;
+    const d = picked.current ? byDid.get(picked.current) : undefined;
     if (d && d.src.color !== color) replaceShown(d, (s) => ({ ...s, color }));
   };
   const deleteSelected = () => {
-    if (!selected) return;
-    const x = shapeOf(selected);
-    if (!x) return onErase([selected]);
+    const did = picked.current;
+    if (!did) return;
+    const x = shapeOf(did);
+    if (!x) return onErase([did]);
     x.t.shapes?.remove?.(x.id);
     record({ kind: "design" });
     setSelected(undefined);
@@ -1149,10 +1163,10 @@ function InkLayerIn({ store, across, item, historyKey: designId, sameItem, me, d
     if (a === "drawEraser") return setTool("eraser");
     if (a === "drawText") return setTool("text");
     if (a === "drawShapes") {
-      const i = SHAPES.findIndex((x) => x.tool === prefs.tool);
-      return setTool(i >= 0 ? SHAPES[(i + 1) % SHAPES.length]!.tool : prefs.shape);
+      const i = SHAPES.findIndex((x) => x.tool === chosen.current.tool);
+      return setTool(i >= 0 ? SHAPES[(i + 1) % SHAPES.length]!.tool : chosen.current.shape);
     }
-    if (a === "drawDelete") return selected ? deleteSelected() : undefined;
+    if (a === "drawDelete") return deleteSelected();
     if (a === "drawShowChat") return void showChat();
     if (a === "drawFaces") return switchFlat();
     const n = Number(a.slice("drawColor".length)) - 1;
@@ -1190,7 +1204,7 @@ function InkLayerIn({ store, across, item, historyKey: designId, sameItem, me, d
         return drawMode.toggle();
       }
       if (!drawMode.on) return;
-      const del = live.current.selected && (e.key === "Delete" || e.key === "Backspace");
+      const del = (picked.current || live.current.selected) && (e.key === "Delete" || e.key === "Backspace");
       const act = del ? "delete" : km.undo.includes(c) ? "undo" : km.redo.includes(c) ? "redo" : km.cancel.includes(c) ? "cancel" : undefined;
       if (!act) {
         // The draw tool's own keys (Zhinü D0384), before the app sees them: Niulang's C is Clear here, Chamfer after Done.
@@ -1228,6 +1242,7 @@ function InkLayerIn({ store, across, item, historyKey: designId, sameItem, me, d
   return (
     <div className="uink" ref={root} data-window={nested ? "popout" : "main"} data-drawing={drawing ? "on" : "off"} data-scope={scopeNow} data-across={acrossShownText}>
       {!drawing && hasPassive && <canvas ref={passive} className="uink-passive" aria-hidden />}
+      <WhoseInk win={W} marks={othersInk} targets={() => drawTargets.all().filter((t) => visibleRect(t, D))} whole={shownList.flatMap((x) => (x.across && isOthers(x.across) ? [{ across: x.across, stroke: x.shown }] : []))} />
       {playing && !nested && (
         <div className="agent-ink-play" role="status" aria-live="polite">
           <span className="dot" aria-hidden />
@@ -1243,7 +1258,8 @@ function InkLayerIn({ store, across, item, historyKey: designId, sameItem, me, d
             pxPerUnit={1}
             tool={prefs.tool}
             color={prefs.color}
-            widthPx={prefs.tool === "marker" ? 14 : 3}
+            widthPx={widthOf(prefs.tool)}
+            chosen={() => ({ tool: chosen.current.tool, color: chosen.current.color, widthPx: widthOf(chosen.current.tool) })}
             dark={dark}
             strokes={shownList.filter((s) => s.did !== typing?.edit?.did).map((s) => s.shown)}
             clipOf={clipOf}

@@ -132,19 +132,26 @@ const ended = (file: string): boolean => {
     return false;
   }
 };
+/** An emulator says two lines for each transient, of which there are at most FIRMWARE_MAX_EMULATORS. */
+const LINES_MAX = 100;
+/** Bytes of one part's file that are read (chosen; each transient keeps SERIAL_MAX of text at most). */
+const OUT_MAX = 20e6;
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 /** After ngspice ended: collect what each emulator said, check the pins, write firmware.json, clear the helper files. */
 export async function finishFirmware(n: SpiceNetlist, dir: string, plots: RawPlot[], seconds: number): Promise<FirmwareRun & { error?: string }> {
   // ngspice closes the pipes as it ends, and the emulators write their last line then: give them a moment.
   const outs = n.firmware.map((f) => join(dir, `firmware-${f.key}.out`));
-  for (let i = 0; i < 60 && !outs.every(ended); i++) await sleep(50);
+  // One this big isn't an emulator's: a script in the circuit wrote it.
+  const big = (f: string) => (statSync(f, { throwIfNoEntry: false })?.size ?? 0) > OUT_MAX;
+  for (let i = 0; !outs.some(big) && i < 60 && !outs.every(ended); i++) await sleep(50);
   const parts: FirmwareSerial[] = [];
   const errors: string[] = [];
   n.firmware.forEach((f, i) => {
     let lines: string[] = [];
-    try {
-      lines = readFileSync(outs[i]!, "utf8").split("\n").filter((l) => l.trim());
+    if (big(outs[i]!)) errors.push(`${f.ref}'s firmware wrote more than Qixi reads (${OUT_MAX / 1e6} MB)`);
+    else try {
+      lines = readFileSync(outs[i]!, "utf8").split("\n", LINES_MAX).filter((l) => l.trim());
     } catch {
       errors.push(`${f.ref}'s firmware didn't run (its emulator didn't start or was stopped)`);
     }

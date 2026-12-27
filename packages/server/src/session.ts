@@ -198,7 +198,8 @@ import { unitsHandlers, writerOf } from "./units.ts";
 import { FaultsKept, faultsHandlers } from "./faults.ts";
 import { answersHandlers, parseTranslation, TRANSLATE_SYSTEM, translatePrompt } from "./answers.ts";
 import { wikiHandlers } from "./wiki.ts";
-import { ngspiceSolver, ngspiceVersion, TOOLS, toolJsonSchema, type ToolContext, type ToolDef } from "@zhinu/agent";
+import { faultSolver } from "./sim/ngspice.ts";
+import { TOOLS, toolJsonSchema, type ToolContext, type ToolDef } from "@zhinu/agent";
 import type { HostAddon, HostAddonHandler } from "./host-addon.ts";
 import { kbInkHandlers } from "./kb-ink.ts";
 import { keepThis } from "./kb-keep.ts";
@@ -1944,6 +1945,13 @@ export class Session {
       const wb = inView ? cellViewBoardOf(join(this.workspace!, rel), `${inView[1]}/${inView[2]}`) : /^chat\/whiteboards\/[^/]+\.json$/.test(rel) ? cellBoardOf(join(this.workspace!, rel)) : undefined;
       return a || wb ? { ...f, ...(a ? { addon: a } : {}), ...(wb ? { whiteboard: wb } : {}) } : f;
     });
+  }
+
+  /** Whose connection this is and the cell it is on, for the server's log. */
+  whoIsOn(ws: unknown): string {
+    const c = [...this.clients.values()].find((x) => x.ws === ws);
+    if (!c) return "not known";
+    return `${this.standing(c)?.person ?? c.actor?.id ?? "no name yet"}, ${this.designIdOf(c) ?? "no cell open"}`;
   }
 
   /** Attach a new connection (a WebSocket, or an in-process one). `info`: how it connected, for the session map (D0078). */
@@ -5507,10 +5515,7 @@ export class Session {
         const d = this.workspace && this.design ? designDir(this.workspace, this.design.id) : undefined;
         return d ? relKey(this.workspace!, d) : undefined;
       },
-      ngspice: async () => {
-        const v = await ngspiceVersion();
-        return v ? { solve: ngspiceSolver(), name: v } : undefined;
-      },
+      ngspice: faultSolver,
       changed: () => this.design && this.toDesign(this.design.id, "faults", { designId: this.design.id }),
       filesChanged: () => this.design && this.toDesign(this.design.id, "files", { designId: this.design.id }),
       pads: () => this.faultPads(),

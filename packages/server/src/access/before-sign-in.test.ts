@@ -7,6 +7,7 @@ import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { serveApp } from "../http.ts";
 import { addressOf, BEFORE_SIGN_IN, BeforeSignIn } from "./before-sign-in.ts";
+import { signInPage } from "./page.ts";
 import { serverMode } from "./server-mode.ts";
 import { AccessStore } from "./store.ts";
 
@@ -58,6 +59,38 @@ describe("the allowance", () => {
     expect((b as unknown as { left: Map<string, unknown> }).left.size).toBe(20_000);
     expect(b.ask(from("127.0.0.1", "203.0.113.9"), "other")).toBe(0);
   });
+});
+
+it("the sign-in page keeps the link when it is told to wait, for the look and for the yes", async () => {
+  const script = /<script[^>]*>([\s\S]*)<\/script>/.exec(signInPage({ nonce: "n", form: true }))![1]!;
+  const parts: Record<string, { textContent: string; hidden: boolean; disabled: boolean; onclick?: () => void; focus(): void }> = {};
+  const document = { getElementById: (id: string) => (parts[id] ??= { textContent: "", hidden: id === "in", disabled: false, focus: () => undefined }) };
+  const sent: { code: string; look?: boolean }[] = [];
+  let wait = true, at = "";
+  const fetch = async (_: string, o: { body: string }) => {
+    const p = JSON.parse(o.body) as { code: string; look?: boolean };
+    sent.push(p);
+    return { json: async () => (wait ? { ok: false, again: true, error: "Wait a minute" } : { ok: true, person: "Mei", level: "editor", days: 90 }) };
+  };
+  const location = { hash: "#the-code", pathname: "/sign-in", search: "", origin: "https://q.example", replace: (x: string) => (at = x) };
+  new Function("document", "location", "history", "fetch", "addEventListener", script)(document, location, { replaceState: () => undefined }, fetch, () => undefined);
+  const settled = () => new Promise((r) => setTimeout(r, 5));
+  await settled();
+  expect(parts["say"]!.textContent).toBe("Wait a minute");
+  expect(parts["in"]).toMatchObject({ hidden: false, textContent: "Try again" });
+  wait = false;
+  parts["in"]!.onclick!();
+  await settled();
+  expect(parts["in"]).toMatchObject({ hidden: false, textContent: "Sign in as Mei" });
+  wait = true;
+  parts["in"]!.onclick!();
+  await settled();
+  expect(parts["in"]).toMatchObject({ hidden: false, disabled: false });
+  wait = false;
+  parts["in"]!.onclick!();
+  await settled();
+  expect(at).toBe("/");
+  expect(sent.map((x) => [x.code, !!x.look])).toEqual([["the-code", true], ["the-code", true], ["the-code", false], ["the-code", false]]);
 });
 
 describe("a server on the internet", () => {

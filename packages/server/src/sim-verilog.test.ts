@@ -2,7 +2,6 @@
  * Verilog in a simulation (D0527, batch 44 V) through the session's API: fixtures/verilog on the parts of
  * fixtures/kicad/sim_verilog. Skips where Icarus with libvvp, ngspice, or ngspice's link to Icarus isn't there.
  */
-import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
@@ -13,10 +12,11 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { WebSocket as WS } from "ws";
 import { DEFAULT_LIMITS } from "./access/server-mode.ts";
 import { AccessStore } from "./access/store.ts";
+import { startNgspice } from "./sim/box.ts";
 import { serve } from "./index.ts";
 import { detectContainment } from "./python/native.ts";
 import { findNgspice } from "./sim/ngspice.ts";
-import { compiledProblem, findIcarus, VERILOG_YES_MAX, verilogProblem, verilogRunBox, verilogTool, VerilogYes } from "./sim/verilog.ts";
+import { compiledProblem, findIcarus, VERILOG_YES_MAX, verilogProblem, verilogTool, VerilogYes } from "./sim/verilog.ts";
 import { simViewDir } from "./sim/view.ts";
 
 process.env.ZHINU_KB = mkdtempSync(join(tmpdir(), "zhinu-ws-"));
@@ -515,12 +515,11 @@ describe("the pieces", () => {
     expect(say('    "a\\";')).toMatch(/can't read/);
     expect(say('L_0x1 .sfunc/e 2 4 "$time", "v64", E_0x2;')).toBeUndefined();
   });
-  it.skipIf(detectContainment() !== "bubblewrap")("the simulation's fence: writes only in the run's folder, sees no sockets of /run, and lets what it started finish", () => {
+  it.skipIf(detectContainment() !== "bubblewrap")("the simulation's fence: writes only in the run's folder, sees no sockets of /run, and lets what it started finish", async () => {
     const dir = realpathSync(mkdtempSync(join(tmpdir(), "zhinu-fence-")));
     const outside = join(REPO, `zhinu-fence-${process.pid}`);
-    const { command, args } = verilogRunBox(dir)("/bin/sh", ["-c", `ls -A /run; touch "${outside}"; (sleep 0.3; echo late > late.txt) & exit 3`]);
-    const r = spawnSync(command, args, { encoding: "utf8" });
-    expect(r.status).toBe(3);
+    const r = await startNgspice({ argv: ["/bin/sh", "-c", `ls -A /run; touch "${outside}"; (sleep 0.3; echo late > late.txt) & exit 3`], own: [], timeoutMs: 10_000, dir, models: [], job: {}, helpers: true });
+    expect(r.code).toBe(3);
     expect(r.stdout.trim()).toBe("");
     expect(existsSync(outside)).toBe(false);
     expect(readFileSync(join(dir, "late.txt"), "utf8")).toBe("late\n");

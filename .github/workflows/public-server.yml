@@ -110,6 +110,7 @@ jobs:
           ssh server qixi-server status | tee said.txt
           grep -q "the address answers" said.txt
           grep -q "qixi-server: running" said.txt
+          grep -q "simulations run in a sandbox (bubblewrap)" said.txt
           grep -q "KiCad symbols: .*/vendor/kicad-libraries/symbols" said.txt
           ssh server 'caddy version; node --version; bwrap --version; ngspice --version | grep -o "ngspice-[0-9.]*" | head -1; cat /etc/caddy/Caddyfile; systemctl is-active qixi caddy qixi-backup.timer unattended-upgrades'
       - name: The sandbox and Ubuntu's protection
@@ -137,6 +138,20 @@ jobs:
           journalctl -k --no-pager | grep -i 'apparmor="DENIED"' | tail -5
           exit $bad
           END
+      - name: Which of the service's settings stop a sandbox with its own /proc
+        if: ${{ !cancelled() && steps.installed.outcome == 'success' }}
+        # A question, not a check: what a program in Qixi's service may do, with each setting left out, and with it alone.
+        run: |
+          ssh server 'bash -s' <<'END'
+          mapfile -t all < <(grep -E '^(Protect|Private|NoNew|Capab|Restrict[ARS]|LockP|SystemCall|ReadWrite|UMask)' /etc/systemd/system/qixi.service)
+          try() { local a=(); for p in "$@"; do a+=(-p "$p"); done; systemd-run --quiet --wait --pipe -p User=qixi -p Group=qixi "${a[@]}" bwrap --unshare-all --ro-bind /usr /usr --symlink usr/lib /lib --symlink usr/lib64 /lib64 --symlink usr/bin /bin --proc /proc --chdir / true 2>&1 | head -1; }
+          echo "none of them: $(try)"; echo "all of them: $(try "${all[@]}")"
+          for x in "${all[@]}"; do rest=(); for y in "${all[@]}"; do [ "$x" = "$y" ] || rest+=("$y"); done; echo "without $x: $(try "${rest[@]}")"; done
+          for x in "${all[@]}"; do echo "only $x: $(try "$x")"; done
+          a=(); for p in "${all[@]}"; do a+=(-p "$p"); done
+          systemd-run --quiet --wait --pipe -p User=qixi "${a[@]}" grep ' /proc' /proc/self/mountinfo
+          systemctl --version | head -1
+          END
       - name: From outside, nothing but the sign-in page
         if: ${{ !cancelled() && steps.installed.outcome == 'success' }}
         run: |
@@ -155,6 +170,17 @@ jobs:
       - name: Simulations, Python, a STEP file, through Caddy
         if: ${{ !cancelled() && steps.installed.outcome == 'success' }}
         run: node scripts/server-try.mjs "$URL" "$("$RUNNER_TEMP/invite" Owner owner)"
+      - name: Ubuntu 24.04 without the profile, no sandbox, so no simulation
+        if: ${{ !cancelled() && steps.installed.outcome == 'success' && matrix.ubuntu == '24.04' }}
+        run: |
+          up() { for _ in $(seq 1 60); do [ "$(curl -s --cacert "$NODE_EXTRA_CA_CERTS" -m 5 -o /dev/null -w '%{http_code}' "$URL/sign-in")" = 200 ] && return; sleep 1; done; }
+          ssh server 'apparmor_parser -R /etc/apparmor.d/qixi-bwrap && systemctl restart qixi'; up; sleep 5
+          bad=0
+          ssh server qixi-server status | grep "SIMULATIONS ARE OFF" || bad=1
+          node scripts/server-try.mjs "$URL" "$("$RUNNER_TEMP/invite" Owner owner)" --want-no-simulations || bad=1
+          ssh server 'apparmor_parser -r /etc/apparmor.d/qixi-bwrap && systemctl restart qixi'; up; sleep 5
+          ssh server qixi-server status | grep "simulations run in a sandbox" || bad=1
+          exit $bad
       - name: A flood before signing in
         if: ${{ !cancelled() && steps.installed.outcome == 'success' }}
         run: |
@@ -194,6 +220,7 @@ jobs:
           echo "| the machine restarts, until Qixi answers | $((SECONDS - t)) s |" >> "$GITHUB_STEP_SUMMARY"
           node scripts/server-try.mjs "$URL" "$("$RUNNER_TEMP/invite" Owner owner)"
       - name: A backup, taken off the machine
+        id: backup
         if: ${{ !cancelled() && steps.installed.outcome == 'success' }}
         run: |
           "$RUNNER_TEMP/timed" "backup" ssh server qixi-server backup
@@ -205,6 +232,8 @@ jobs:
         if: ${{ always() }}
         run: ssh server 'journalctl -u qixi --no-pager -o cat | tail -80; echo ---; journalctl -u caddy --no-pager -o cat | cut -c1-300 | tail -30'
       - name: The machine is destroyed; a new one from the backup file
+        if: ${{ !cancelled() && steps.backup.outcome == 'success' }}
+        id: again
         run: |
           scripts/try-public-server.sh destroy
           "$RUNNER_TEMP/timed" "a second new machine answers" scripts/try-public-server.sh new "$UBUNTU"
@@ -218,6 +247,7 @@ jobs:
           ssh server qixi-server people list | tee people-after.txt
           grep -q Mei people-before.txt; grep -q Mei people-after.txt
       - name: Every file of the backup is there
+        if: ${{ !cancelled() && steps.again.outcome == 'success' }}
         run: |
           ssh server 'mkdir -m 700 b && tar -xzf backup.tar.gz -C b && { diff -rq b/kb /var/lib/qixi/kb || true; } > d.txt; cat d.txt; echo "$(find b/kb -type f | wc -l) files in the backup"; ! grep "^Only in b" d.txt'
           node scripts/server-try.mjs "$URL" "$("$RUNNER_TEMP/invite" Owner owner)"
