@@ -5,10 +5,10 @@
  * D0111), read back for the portable logic in core/units.ts.
  */
 import { existsSync, readdirSync, readFileSync, writeFileSync, mkdirSync } from "node:fs";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { designKey, SERIAL, type SerialConfig, type UnitEvent, UnitEventInput, type UnitRecord, type UnitsData, unitSubject, type UnitType } from "@zhinu/core";
 import { parseFrontMatter, type Writer } from "@zhinu/kb";
-import { findCellByRef, hasDesignFile, newUnitHome, uniqueCellId, unitHome, unitHomes, writeNode, type WriteResult } from "@zhinu/kb-host";
+import { findCellByRef, hasDesignFile, newUnitHome, uniqueCellId, unitHome, unitHomes, writeNode, type WriteResult, inTurn } from "@zhinu/kb-host";
 import { cellOfDesignDir } from "@zhinu/kb";
 
 /**
@@ -147,13 +147,17 @@ export async function createUnit(root: string, u: NewUnit, writer: Writer): Prom
 }
 
 /** Append one event to a unit's log. `at` defaults to now. */
-export async function logUnitEvent(root: string, serial: string, input: UnitEventInput, writer: Writer, at = new Date().toISOString()): Promise<WriteResult & { event?: UnitEvent }> {
+export function logUnitEvent(root: string, serial: string, input: UnitEventInput, writer: Writer, at = new Date().toISOString()): Promise<WriteResult & { event?: UnitEvent }> {
+  // An event's id is the count of those before it, so two at once must not count the same ones (batch 46 item 1).
+  return inTurn(`unit-log:${resolve(root)}:${serial}`, () => logOne(root, serial, input, writer, at));
+}
+
+async function logOne(root: string, serial: string, input: UnitEventInput, writer: Writer, at: string): Promise<WriteResult & { event?: UnitEvent }> {
   const ev = UnitEventInput.parse(input);
   const home = unitHome(root, serial);
   if (!home || !existsSync(join(root, home, "record.md"))) throw new Error(`No unit ${serial}`);
   const logPath = join(root, home, "log.jsonl");
-  const count = existsSync(logPath) ? readFileSync(logPath, "utf8").split("\n").filter((l) => l.trim()).length : 0;
-  const id = `${serial}.${count + 1}`;
+  const lines = () => (existsSync(logPath) ? readFileSync(logPath, "utf8").split("\n").filter((l) => l.trim()).length : 0);
   // In files, `about` names subjects as { kind: value } (the engine's form, D0108).
   const about: Record<string, unknown>[] = [{ unit: serial }];
   if (ev.kind === "install" || ev.kind === "remove") about.push({ unit: ev.child });
@@ -167,8 +171,15 @@ export async function logUnitEvent(root: string, serial: string, input: UnitEven
       default: return `${serial} ${ev.kind}`;
     }
   })();
-  const node: Record<string, unknown> = { id, title, at, ...ev, about };
-  const r = await writeNode(root, { path: `${home}/log.jsonl`, node }, writer);
+  let count = lines(), id: string, r: WriteResult;
+  for (let i = 1; ; i++) {
+    id = `${serial}.${count + 1}`;
+    r = await writeNode(root, { path: `${home}/log.jsonl`, node: { id, title, at, ...ev, about } }, writer);
+    // Refused, and the log grew meanwhile (another process, or this event's turn was passed): its number is taken, so the next.
+    const now = lines();
+    if (r.written || now === count || i >= 20) break;
+    count = now;
+  }
   return { ...r, ...(r.written ? { event: { ...ev, id, unit: serial, at, by: writer.onBehalfOf ?? writer.id, ...(writer.model ? { model: writer.model } : {}) } as UnitEvent } : {}) };
 }
 

@@ -4,7 +4,7 @@ import type { Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { type AccessLevel, connectSession, type SessionClient } from "@zhinu/core";
+import { type AccessLevel, connectSession, newSimText, type SessionClient } from "@zhinu/core";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { WebSocket as WS } from "ws";
 import { serve } from "../index.ts";
@@ -63,15 +63,16 @@ describe.skipIf(!ngspice.available)("simulations on a server", () => {
     const ann = await page("Ann", "editor");
     await ann.call("sim.run", { analysis: { kind: "op" }, record: false } as never);
     await ann.call("sim.setup.edit", { why: "sweep", ops: [{ op: "test.set", test: { name: "op" } }, { op: "parameter.set", parameter: { name: "R1", values: ["1k", "2k", "3k", "4k"] } }] } as never);
-    let most = 0;
+    const programs = async () => (await ann.call("jobs.list", {})).jobs.filter((j) => j.kind === "ngspice" && j.by === "Ann");
+    const before = new Set((await programs()).map((j) => j.id));
     const run = await ann.call("sim.setup.run", { why: "test", mode: "sweeps", jobs: 4 } as never);
     expect(run.points).toBe(4);
     expect(await why(ann.call("sim.run", { text: ".op", record: false } as never))).toMatch(/a simulation running already/);
-    await expect.poll(async () => {
-      most = Math.max(most, (await running(ann, "Ann")).length);
-      return (await ann.call("sim.runs.get", { dir: run.dir })).summary.record?.state;
-    }, { timeout: 40_000, interval: 20 }).toBe("done");
-    expect(most).toBe(1);
+    await expect.poll(async () => (await ann.call("sim.runs.get", { dir: run.dir })).summary.record?.state, { timeout: 40_000 }).toBe("done");
+    // Four programs, by their own times: each started when the one before had ended (a short one is over before a look at what runs).
+    await expect.poll(async () => (await programs()).filter((j) => !before.has(j.id) && j.endedAt).length).toBe(4);
+    const four = (await programs()).filter((j) => !before.has(j.id)).sort((a, b) => a.startedAt.localeCompare(b.startedAt));
+    for (const [i, j] of four.slice(1).entries()) expect(j.startedAt >= four[i]!.endedAt!, `${four[i]!.endedAt} then ${j.startedAt}`).toBe(true);
     await expect.poll(() => why(ann.call("sim.run", { text: ".op", record: false } as never))).toBe("");
   }, 60_000);
 
@@ -82,6 +83,34 @@ describe.skipIf(!ngspice.available)("simulations on a server", () => {
     expect(await why(eda.call("sim.run", { text: ".op", record: false } as never))).toMatch(/written 5 MB today/);
     expect(await why(eda.call("cells.list", {}))).toBe("");
   }, 60_000);
+
+  it("an editor adds a test, runs it, changes it and runs it again; the netlist it takes in stays Qixi's", async () => {
+    const zoe = await page("Zoe", "editor");
+    const write = (text: string) => zoe.call("dispatch", { commands: { type: "sim.file.write", args: { name: "mine", text } } } as never);
+    // As Simulate's Tests, Add… does it.
+    await write(newSimText("mine", { analysis: { kind: "op" } }));
+    await zoe.call("sim.setup.edit", { why: "a test", ops: [{ op: "test.set", test: { name: "mine" } }] } as never);
+    const ran = async () => {
+      const run = await zoe.call("sim.setup.run", { why: "test", mode: "single" } as never);
+      await expect.poll(async () => (await zoe.call("sim.runs.get", { dir: run.dir })).summary.record?.state, { timeout: 40_000 }).toBe("done");
+    };
+    await ran();
+    await write(newSimText("mine", { analysis: { kind: "tran", step: "10u", stop: "1m" } as never }));
+    await ran();
+    expect((await zoe.call("sim.run", { sim: "mine", record: false } as never)).run.error).toBeUndefined();
+    expect((await zoe.call("sim.run", { text: newSimText("mine", { analysis: { kind: "op" } }), record: false } as never)).run.error).toBeUndefined();
+    // She can't write that file herself, by its place or by a simulation's name.
+    const files = (await zoe.call("files.list", {})).design!.files.map((f) => f.path), circuit = files.find((f) => f.endsWith("circuit.cir"));
+    if (circuit) {
+      const t = await zoe.call("files.text", { root: "design", path: circuit });
+      expect(t.readOnly).toMatch(/Qixi made this file/);
+      const to = (text: string) => why(zoe.call("files.write", { root: "design", path: circuit, text, baseHash: t.hash }));
+      expect(await to("* mine\n")).toMatch(/circuit\.cir wasn't changed\. Qixi made this file/);
+      expect(await to(".include /etc/passwd")).toMatch(/outside the design's folder/); // said first: what no editor writes anywhere
+      expect((await zoe.call("files.text", { root: "design", path: circuit })).hash).toBe(t.hash);
+    }
+    for (const name of ["../schematic/derived/circuit", "../../schematic/derived/circuit.cir"]) expect(await why(zoe.call("dispatch", { commands: { type: "sim.file.write", args: { name, text: "t\n.op\n.end" } } } as never)), name).toMatch(/can't be a simulation name/);
+  }, 90_000);
 
   it("an editor's simulation can't carry a command in any parameter (batch 43 rs: an analysis with a line break ran the shell)", async () => {
     const eve = await page("Eve", "editor");
@@ -103,4 +132,46 @@ describe.skipIf(!ngspice.available)("simulations on a server", () => {
     expect(await why(eve.call("sim.setup.edit", { why: "x", ops: [{ op: "variable.set", variable: { name: "a", value: `1${evil}` } }] } as never))).toMatch(/SPICE value/);
     expect(existsSync(out)).toBe(false);
   }, 60_000);
+
+  it("removing a person ends their simulation, their run of many points and their program at once", async () => {
+    const gone = async (person: string, start: (c: SessionClient) => Promise<unknown>, going: (c: SessionClient) => Promise<boolean>) => {
+      const c = await page(person, "editor"), watcher = await page(`${person}'s owner`, "owner");
+      const ended = why(start(c));
+      await expect.poll(() => going(watcher), { timeout: 30_000 }).toBe(true);
+      const at = Date.now();
+      await watcher.call("access.removePerson", { person });
+      await expect.poll(() => going(watcher), { timeout: 5_000, interval: 50 }).toBe(false);
+      expect(Date.now() - at).toBeLessThan(3000); // ngspice gets 1.5 s to go by itself
+      await ended;
+      await new Promise((r) => setTimeout(r, 1500));
+      expect(await going(watcher)).toBe(false); // no next point
+    };
+    const sims = (by: string) => async (c: SessionClient) => (await running(c, by)).length > 0;
+    await gone("Gus", (c) => c.call("sim.run", LONG as never), sims("Gus"));
+    await gone("Ida", async (c) => {
+      await c.call("dispatch", { commands: { type: "sim.file.write", args: { name: "long", text: `long\n.include ../schematic/derived/circuit.cir\n${LONG.text}\n.end\n` } } } as never);
+      await c.call("sim.setup.edit", { why: "sweep", ops: [{ op: "test.set", test: { name: "long" } }, { op: "parameter.set", parameter: { name: "R1", values: ["1k", "2k", "3k", "4k"] } }] } as never);
+      await c.call("sim.setup.run", { why: "test", mode: "sweeps", jobs: 4, wait: true } as never);
+    }, sims("Ida"));
+    // One browser of two signed out is no reason to stop.
+    const one = await page("Pia", "editor"), two = await page("Pia", "editor");
+    const run = why(two.call("sim.run", LONG as never));
+    await expect.poll(async () => (await running(two, "Pia")).length, { timeout: 20_000 }).toBe(1);
+    await one.call("access.signOut", {});
+    await new Promise((r) => setTimeout(r, 300));
+    expect((await running(two, "Pia")).length).toBe(1);
+    await two.call("jobs.cancel", { id: (await running(two, "Pia"))[0]!.id });
+    await run;
+  }, 120_000);
 });
+
+it("removing a person ends the program they have running live", async () => {
+  const kit = await page("Kit", "editor"), owner = await page("Kit's owner", "owner");
+  const { designId } = await kit.call("examples.add", { id: "blink" });
+  await kit.call("cell.open", { id: designId });
+  await owner.call("cell.open", { id: designId });
+  expect(await kit.call("live.start", { program: "blink" })).toMatchObject({ by: "Kit" });
+  expect((await owner.call("live.state", {})).state).toMatchObject({ by: "Kit" });
+  await owner.call("access.removePerson", { person: "Kit" });
+  await expect.poll(async () => (await owner.call("live.state", {})).state, { timeout: 5_000 }).toBe(null);
+}, 60_000);

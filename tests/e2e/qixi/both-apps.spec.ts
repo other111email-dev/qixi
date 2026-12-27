@@ -33,7 +33,10 @@ test("Zhinü at / and Niulang at /niulang/ share one session", async ({ page, co
   await n.goto("/niulang/");
   await expect(n).toHaveTitle("牛郎 Niulang");
   await expect(n.locator(".conn-live")).toBeVisible({ timeout: 30_000 });
-  const board = (await openPicker(n, "Cell")).filter({ hasText: "ECC83 push-pull preamp board" });
+  const cells = await openPicker(n, "Cell");
+  // Found by its name: with nothing typed the list shows eight of a group ("N more, keep typing"), and specs before this one leave cells.
+  await n.getByRole("combobox", { name: "Open a cell in this window" }).fill("ECC83 push-pull preamp board");
+  const board = cells.filter({ hasText: "ECC83 push-pull preamp board" });
   await expect(board.first()).toBeVisible({ timeout: 30_000 });
   await board.first().click();
   await expect(n).toHaveURL(/item=ecc83-pp/);

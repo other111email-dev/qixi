@@ -8,6 +8,8 @@
  * the person set up the same thing. The circuit's notes (stand-ins, parts left out) and the model library sit under the
  * Data View; knowledge isn't shown here (f7: agents read and write it, people read it with the file viewer's Preview).
  */
+import { useCellVisit } from "../cell-renames.ts";
+import { chatHasAi } from "@qixi/workbench";
 import { type SimModelInfo, type SimNetlistInfo, type SimStatus } from "@zhinu/core";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useZhinu } from "../context.tsx";
@@ -20,6 +22,7 @@ import { showOnSchematic } from "../show.ts";
 import { askInChat } from "../chat-queue.ts";
 import { SimNotes } from "./SimNotes.tsx";
 import { ModelLibrary } from "./ModelLibrary.tsx";
+import { type Unallowed, unallowed, VerilogAsk } from "./VerilogAsk.tsx";
 import { SimulationView } from "./SimulationView.tsx";
 import { useCellRows } from "../cell-rows.ts";
 import { defaultRow } from "@zhinu/core";
@@ -37,8 +40,8 @@ export function SimulationWindow({ panelId }: { panelId: string }) {
   const configs = rows.table ? { names: rows.table.rows.map((r) => r.row), default: defaultRow(rows.table) } : undefined;
   const onPick = (it: SearchItem) => {
     if (it.group === "all") {
-      const now = z.prefs.workspace?.zhinu ?? [];
-      if (!now.includes(it.cell)) z.setPrefs({ workspace: { zhinu: [...now, it.cell] } });
+      const now = z.prefs.workspace?.cells ?? [];
+      if (!now.includes(it.cell)) z.setPrefs({ workspace: { cells: [...now, it.cell] } });
     }
     win?.setCell(it.cell);
   };
@@ -66,8 +69,12 @@ export function SimulationWindow({ panelId }: { panelId: string }) {
     client.call("sim.model.list", {}).then((r) => live && setLibrary(r.models), () => live && setLibrary([]));
     return () => void (live = false);
   }, [client, cell, project?.sheets, libTick]);
+  /** Verilog to allow before the run that was asked for (D0527). */
+  const [ask, setAsk] = useState<Unallowed[]>();
+  const visit = useCellVisit(cell);
+  useEffect(() => setAsk(undefined), [visit]);
   const [hasModel, setHasModel] = useState<boolean>();
-  const modelChosen = useCallback(() => (client ? client.call("chat.status", {}).then((s) => !!s.config.model || s.config.provider !== "openai-compatible", () => false) : Promise.resolve(false)), [client]);
+  const modelChosen = useCallback(() => (client ? chatHasAi(client) : Promise.resolve(false)), [client]);
   useEffect(() => void modelChosen().then(setHasModel), [modelChosen]);
 
   const stand = useMemo(() => {
@@ -127,6 +134,9 @@ export function SimulationWindow({ panelId }: { panelId: string }) {
       )}
     </>
   );
+  const actions = data.actions({ canEdit, canRun: canRun && !!status?.available, openFile: z.openFile });
+  // A check that fails doesn't stop the run: the server asks for the yes itself.
+  const run = () => void unallowed(client, project).catch(() => []).then((list) => (list.length ? setAsk(list) : (setAsk(undefined), actions.run())));
   return (
     <SimulationView
       setup={data.setup}
@@ -140,12 +150,13 @@ export function SimulationWindow({ panelId }: { panelId: string }) {
       group={data.group}
       configs={configs}
       alsoRun={data.alsoRun}
+      boardCopper={z.has("parasitics")}
       setAlsoRun={data.setAlsoRun}
       busy={data.busy}
       lead={lead}
-      notice={notice}
+      notice={ask ? <><VerilogAsk client={client} list={ask} done={(go) => { setAsk(undefined); if (go) actions.run(); }} />{notice}</> : notice}
       footer={footer}
-      actions={data.actions({ canEdit, canRun: canRun && !!status?.available, openFile: z.openFile })}
+      actions={{ ...actions, run }}
     />
   );
 }

@@ -1,6 +1,7 @@
 # ngspice 47 for Qixi's own copy (Qixi Q0048; batch 39 n5): built from the release tarball on each system, staged as
 # vendor/ngspice/<platform>-<arch> (scripts/stage-ngspice.sh) with COPYING, checked (scripts/ngspice-smoke.sh), and
-# kept as one artifact per system: ngspice-win32-x64, ngspice-darwin-arm64, ngspice-darwin-x64, ngspice-linux-x64.
+# kept as one artifact per system: ngspice-win32-x64, ngspice-darwin-arm64, ngspice-darwin-x64, ngspice-linux-x64,
+# ngspice-linux-arm64 (for a server on an Arm machine, Q0064; no Setup carries it).
 # Each artifact is a .tar.gz of the staged folder (artifacts don't keep the programs' execute bits).
 #
 # What's left out, and why (Q0048, PLAN §9): readline (GPL), fftw (GPL), OpenMP (Windows: libomp140 isn't
@@ -8,12 +9,18 @@
 # LGPL MP3 code), X11, and the table code model (GPL-2.0+, left out by stage-ngspice.sh). Each build is checked to load
 # only the system's own libraries.
 #
-# Started by hand (Actions → ngspice → Run workflow), or by setup.yml / release.yml.
+# Started by hand (Actions → ngspice → Run workflow), or by setup.yml / release.yml (all but Linux on Arm), or by arm.yml
+# (`only: linux-arm64`).
 name: ngspice
 
 on:
   workflow_dispatch:
   workflow_call:
+    inputs:
+      only:
+        description: "linux-arm64: only that one; setups: those a Setup carries (all but linux-arm64); empty: all"
+        type: string
+        default: ""
 
 permissions:
   contents: read
@@ -35,6 +42,7 @@ env:
 jobs:
   windows:
     name: Windows x64 (MinGW)
+    if: ${{ inputs.only != 'linux-arm64' }}
     runs-on: windows-2025
     timeout-minutes: 60   # a hung step would otherwise bill up to 6 hours (batch 40 g2)
     defaults:
@@ -121,6 +129,7 @@ jobs:
 
   macos:
     name: macOS ${{ matrix.arch }}
+    if: ${{ inputs.only != 'linux-arm64' }}
     strategy:
       fail-fast: false
       matrix:
@@ -176,11 +185,15 @@ jobs:
           if-no-files-found: error
 
   linux:
-    name: Linux x64 (AlmaLinux 8, glibc 2.28)
-    runs-on: ubuntu-24.04
+    name: Linux ${{ matrix.arch }} (AlmaLinux 8, glibc 2.28)
+    strategy:
+      fail-fast: false
+      matrix:
+        arch: ${{ fromJSON(inputs.only == 'linux-arm64' && '["arm64"]' || inputs.only == 'setups' && '["x64"]' || '["x64","arm64"]') }}
+    runs-on: ${{ matrix.arch == 'arm64' && 'ubuntu-24.04-arm' || 'ubuntu-24.04' }}
     timeout-minutes: 45   # a hung step would otherwise bill up to 6 hours (batch 40 g2)
     # An older base, so the program starts on older distributions too (Q0048: the copy built on Ubuntu 22.04 needs
-    # glibc 2.35). AlmaLinux 8 has glibc 2.28 and is supported until 2029.
+    # glibc 2.35). AlmaLinux 8 has glibc 2.28 and is supported until 2029; its image is for both processors.
     container: almalinux:8
     steps:
       - name: Tools
@@ -202,27 +215,27 @@ jobs:
           make -j4
           make install DESTDIR="$PWD/inst"
       - name: Stage
-        run: scripts/stage-ngspice.sh "ngspice-$NGSPICE_VERSION/release/inst/qixi-ngspice" linux-x64 "ngspice-$NGSPICE_VERSION/COPYING"
+        run: scripts/stage-ngspice.sh "ngspice-$NGSPICE_VERSION/release/inst/qixi-ngspice" linux-${{ matrix.arch }} "ngspice-$NGSPICE_VERSION/COPYING"
       - name: Only basic system libraries, glibc 2.31 or older
         run: |
           bad=0
-          for f in vendor/ngspice/linux-x64/bin/ngspice vendor/ngspice/linux-x64/lib/ngspice/*.cm; do
+          for f in vendor/ngspice/linux-${{ matrix.arch }}/bin/ngspice vendor/ngspice/linux-${{ matrix.arch }}/lib/ngspice/*.cm; do
             for lib in $(objdump -p "$f" | awk '/NEEDED/ {print $2}'); do
               case "$lib" in libc.so.*|libm.so.*|libdl.so.*|libpthread.so.*|librt.so.*|libstdc++.so.*|libgcc_s.so.*|ld-linux*) ;;
                 *) echo "$(basename "$f") needs $lib"; bad=1 ;;
               esac
             done
           done
-          newest=$(objdump -T vendor/ngspice/linux-x64/bin/ngspice vendor/ngspice/linux-x64/lib/ngspice/*.cm | grep -o 'GLIBC_[0-9.]*' | sed 's/GLIBC_//' | sort -uV | tail -1)
+          newest=$(objdump -T vendor/ngspice/linux-${{ matrix.arch }}/bin/ngspice vendor/ngspice/linux-${{ matrix.arch }}/lib/ngspice/*.cm | grep -o 'GLIBC_[0-9.]*' | sed 's/GLIBC_//' | sort -uV | tail -1)
           echo "newest glibc symbol: $newest"
           [ "$(printf '%s\n2.31\n' "$newest" | sort -V | tail -1)" = 2.31 ] || { echo "needs glibc $newest (more than 2.31)"; bad=1; }
           exit $bad
       - name: Check
-        run: scripts/ngspice-smoke.sh vendor/ngspice/linux-x64
+        run: scripts/ngspice-smoke.sh vendor/ngspice/linux-${{ matrix.arch }}
       - name: Pack
-        run: tar -czf ngspice-linux-x64.tar.gz -C vendor/ngspice linux-x64
+        run: tar -czf ngspice-linux-${{ matrix.arch }}.tar.gz -C vendor/ngspice linux-${{ matrix.arch }}
       - uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4 # v5.0.0
         with:
-          name: ngspice-linux-x64
-          path: ngspice-linux-x64.tar.gz
+          name: ngspice-linux-${{ matrix.arch }}
+          path: ngspice-linux-${{ matrix.arch }}.tar.gz
           if-no-files-found: error

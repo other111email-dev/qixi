@@ -9,6 +9,7 @@
  * cell"). They are the person's, for this page's session: kept in the page, not in the design (a kept one is later,
  * L2's "keep this"). The markers are drawn as the agent's overlays are (D0005 anchors; probe, arrow, region, highlight).
  */
+import { onCellRenamed } from "./cell-renames.ts";
 import { type Anchor, type Overlay, probeLabel, type Project, stepOfGroup } from "@zhinu/core";
 import { useSyncExternalStore } from "react";
 
@@ -146,6 +147,16 @@ export const RELEASE_GRACE_MS = 1500;
 const HELD = new Map<string, number>();
 const DROP = new Map<string, ReturnType<typeof setTimeout>>();
 let formWanted: { cell: string; id: string } | undefined;
+// The same cell under its new id (Qixi Q0084): its marks stay; its windows take hold under the new one.
+onCellRenamed(({ from, to }) => {
+  const list = all.get(from);
+  if (formWanted?.cell === from) formWanted = { ...formWanted, cell: to };
+  if (!list?.length) return;
+  NEXT[to] = NEXT[from] ?? -1;
+  delete NEXT[from];
+  all.delete(from);
+  set(to, list);
+});
 const formFns = new Set<() => void>();
 
 /** What Mark ▸ offers (D0518), in the words of Find's pill form: the marker and, for a probe, its colour. */

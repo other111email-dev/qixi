@@ -13,7 +13,7 @@
  *
  * Designs aren't rewritten here: like every design format bump (D0013) they migrate when opened.
  */
-import { existsSync, mkdirSync, readdirSync, renameSync, rmdirSync, writeFileSync } from "node:fs";
+import { existsSync, inFolder, mkdirSync, readdirSync, renameSync, rmdirSync, writeFileSync } from "@zhinu/kb-host/confined-fs";
 import { dirname, join } from "node:path";
 import { LIBRARY_SCHEMA_VERSION, libraryFilesVersion, loadLibrary, migrateLibraryFiles } from "@zhinu/core";
 import { KB_BACKUPS_DIR } from "@zhinu/kb";
@@ -103,7 +103,7 @@ export function upgradeLibraryFolder(kb: string, rel: string, opts: { check?: bo
 }
 
 /** Migrate (or with `check`, only list) the knowledge base's library folders. */
-export function migrateLibraryFolders(workspace: string, opts: { check?: boolean } = {}): LibraryMigration[] {
+function migrateLibraryFoldersIn(workspace: string, opts: { check?: boolean } = {}): LibraryMigration[] {
   const root = join(workspace, "libraries");
   if (!existsSync(root)) return [];
   const out: LibraryMigration[] = [];
@@ -116,3 +116,8 @@ export function migrateLibraryFolders(workspace: string, opts: { check?: boolean
 
 export const migrationLine = (m: LibraryMigration) =>
   m.error ? `${m.library}: can't migrate (${m.error}); left as it was` : m.from === m.to ? `${m.library}: already library format v${m.to}${m.backup ? ` (old files moved to ${m.backup})` : ""}` : `${m.library}: library format v${m.from} → v${m.to}, ${m.cells} cell${m.cells === 1 ? "" : "s"}${m.written ? "" : " (not written)"}${m.backup ? `; old files in ${m.backup}` : ""}`;
+
+/** Held to its folder: a path a file made up can't lead out of it (confined-fs.ts). */
+export function migrateLibraryFolders(...a: Parameters<typeof migrateLibraryFoldersIn>): ReturnType<typeof migrateLibraryFoldersIn> {
+  return inFolder(a[0], () => migrateLibraryFoldersIn(...a));
+}

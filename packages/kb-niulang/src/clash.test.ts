@@ -89,6 +89,13 @@ describe("the clash check through the session", () => {
     expect(fast.clashes.map((p) => p.bAlias)).toEqual(["Blade B"]);
   }, 60_000);
 
+  it("places by a part's name or id; one it doesn't know is refused, never passed over", async () => {
+    const shut = await b.call("niulang.clash.check", { assembly: "hinge", transforms: { b: bladeB(0) }, mesh: false });
+    expect((await b.call("niulang.clash.check", { assembly: "hinge", transforms: { "blade b": bladeB(0) }, mesh: false })).clashes).toEqual(shut.clashes);
+    await expect(b.call("niulang.clash.check", { assembly: "hinge", transforms: { Blade: bladeB(0) } })).rejects.toThrow(/no part "Blade" in Test hinge \(its parts: Blade A \(a\), Blade B \(b\), Pin \(pin\)\)/);
+    await expect(b.call("niulang.clash.sweep", { assembly: "hinge", steps: [{ value: 0, transforms: { B2: bladeB(0) } }] })).rejects.toThrow(/no part "B2"/);
+  }, 60_000);
+
   it("a sweep over positions per step (as the drive gives them): the overlap per angle and where B comes clear", async () => {
     const steps = Array.from({ length: 13 }, (_, i) => ({ value: i * 5, transforms: { b: bladeB(i * 5) } }));
     const r = await b.call("niulang.clash.sweep", { assembly: "hinge", steps, label: "Blade B angle", unit: "°" });

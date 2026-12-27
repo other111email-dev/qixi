@@ -4,6 +4,7 @@
  * `sim.setup.edit` for the setup, `sim.file.write` / `sim.file.remove` for test files (D0124), `sim.setup.run` and
  * `sim.runs.*` for runs. The agent's tools call the same methods, so both see and change one setup.
  */
+import { onCellRenamed, useCellVisit } from "../cell-renames.ts";
 import { type CommandCall, DECK_FILE, LOG_FILE, RESULTS_FILE, emptySetup, parseSimPath, simPaths, newSimText, simForm, type ResultLine, type ResultsTable, type SetupOp, type SimFileInfo, type SimRunSummary, type SimSetup } from "@zhinu/core";
 import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
 import { signalOutcome } from "@qixi/workbench/companion";
@@ -28,6 +29,9 @@ export function rawFileIds(run: SimRunSummary, points: readonly number[], test: 
   const want = new Set(points);
   return run.raws.filter((r) => r.test === test && want.has(r.point)).sort((a, b) => a.point - b.point).map((r) => kbFile(`${view}/${r.path}`));
 }
+
+/** More points than this and a run's curves wait for Plot all. */
+const AUTO_PLOT_POINTS = 10;
 
 export interface SimulationData {
   setup: SimSetup;
@@ -68,6 +72,7 @@ export function useSimulationData(client: Client | undefined, cell: string | und
   /** Edits and test-file changes go out one at a time, in order. */
   const queue = useRef<Promise<unknown>>(Promise.resolve());
 
+  const visit = useCellVisit(cell);
   // A new cell: nothing of the old one stays (its runs, files, setup; the poll would read the old cell's run).
   useEffect(() => {
     setPicked(undefined);
@@ -79,7 +84,8 @@ export function useSimulationData(client: Client | undefined, cell: string | und
     setFiles([]);
     setError(undefined);
     latest.current = emptySetup();
-  }, [cell]);
+  }, [visit]);
+  useEffect(() => onCellRenamed((r) => setGot((g) => (g?.cell === r.from ? { ...g, cell: r.to } : g))), []);
   // Anyone's change (the agent's too) shows here: files and the design change → read again.
   useEffect(() => (client ? client.on("files", refresh) : undefined), [client, refresh]);
   useEffect(() => {
@@ -120,6 +126,20 @@ export function useSimulationData(client: Client | undefined, cell: string | und
     const t = setInterval(refresh, 1500);
     return () => (live = false, clearInterval(t));
   }, [client, groupKey, tick]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // The outputs ticked Plot open by themselves when a run started here is done (batch 45): a few points as a family,
+  // a big sweep only by Plot all.
+  const autoPlot = useRef<{ dir: string; show: Record<string, string[]> }>(undefined);
+  useEffect(() => {
+    const a = autoPlot.current;
+    if (!a || !run || run.dir !== a.dir || state === "running") return;
+    autoPlot.current = undefined;
+    for (const [test, show] of Object.entries(a.show)) {
+      const points = [...new Set(run.raws.filter((r) => r.test === test).map((r) => r.point))];
+      const ids = points.length <= AUTO_PLOT_POINTS ? rawFileIds(run, points, test) : [];
+      if (ids.length) openTab({ tab: "plot", fileId: ids[0]!, title: test, show, follows: `${cell}:${test}`, ...(ids.length > 1 ? { family: ids.slice(1) } : {}) });
+    }
+  }, [run?.dir, state]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const shown = got && got.cell === cell ? got : undefined;
   const setup = shown?.setup ?? emptySetup();
@@ -209,6 +229,9 @@ export function useSimulationData(client: Client | undefined, cell: string | und
           if (r) for (const c of also) await call(client.call("sim.setup.run", { why: `Run in the Simulation window: also ${c}`, config: c, group: group! }));
           setBusy(false);
           if (!r) return signalOutcome(false, "simulation");
+          const show: Record<string, string[]> = {};
+          for (const o of latest.current.outputs) if (o.plot && o.kind === "signal") (show[o.test] ??= []).push(o.expr);
+          autoPlot.current = { dir: r.dir, show };
           setPicked(r.dir);
           refresh();
         });
@@ -231,8 +254,11 @@ export function useSimulationData(client: Client | undefined, cell: string | und
         if (view && folder) openFile(kbFile(`${view}/${simPaths.point(folder, Number(dir), r.record.points, test)}/${file === "log" ? LOG_FILE : DECK_FILE}`));
       },
       openTest: (t) => {
-        const id = byName.has(t.name) ? viewFile(simPaths.test(t.name)) : undefined;
-        return id ? openFile(id) : toast(`${t.name}.cir isn't there: add it again or write it in Files`);
+        const id = viewFile(simPaths.test(t.name));
+        const gone = () => toast(`${t.name}.cir isn't there: add it again or write it in Files`);
+        if (id && byName.has(t.name)) return openFile(id);
+        // The setup is read apart from the test files and often lands first: ask before saying a file isn't there (batch 46).
+        void client.call("sim.files", {}).then((r) => (id && r.sims.some((f) => f.name === t.name) ? openFile(id) : gone()), (e: Error) => toast(e.message));
       },
       exportResults: (r) => (r.path ? openFile(kbFile(`${r.path}/${RESULTS_FILE}`)) : toast("This run isn't in the knowledge base")),
     };
@@ -246,7 +272,7 @@ export function useSimulationData(client: Client | undefined, cell: string | und
       {error && <div>{error}</div>}
       {approval.map((f) => (
         <div key={f.name}>
-          <b>{f.name}.cir</b>: an agent wrote lines that reach outside the simulation ({f.risks.map((r) => `line ${r.line + 1}: ${r.text.trim()}`).join("; ")}). It runs only after you approve exactly this text.{" "}
+          <b>{f.name}.cir</b>: an agent wrote, or another Qixi sent, lines that reach outside the simulation ({f.risks.map((r) => `line ${r.line + 1}: ${r.text.trim()}`).join("; ")}). It runs only after you approve exactly this text.{" "}
           {canApprove.current && <button className="mini" onClick={() => void approve(f)}>I checked it: approve</button>}
         </div>
       ))}

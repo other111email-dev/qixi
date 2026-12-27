@@ -7,14 +7,17 @@
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
+import { type Named, rightsOf } from "./access/store.ts";
 
 export type ConsentWhat = "images" | "voice";
 
 interface ConsentFile {
   schemaVersion: 1;
-  /** person → what → host → when they said yes */
+  /** person (with the list's id, for somebody invited later: store.ts, rightsOf) → what → host → when they said yes */
   people: Record<string, Partial<Record<ConsentWhat, Record<string, string>>>>;
 }
+
+const keyOf = (who: Named) => ((id) => (id === undefined ? who.name : `${who.name}\u0000${id}`))(rightsOf(who));
 
 export class ConsentStore {
   readonly file: string;
@@ -30,12 +33,12 @@ export class ConsentStore {
     }
   }
 
-  allowed(person: string, what: ConsentWhat, host: string | undefined): boolean {
-    return !host || !!this.data.people[person]?.[what]?.[host];
+  allowed(who: Named, what: ConsentWhat, host: string | undefined): boolean {
+    return !host || !!this.data.people[keyOf(who)]?.[what]?.[host];
   }
 
-  allow(person: string, what: ConsentWhat, host: string, at: string): void {
-    const p = (this.data.people[person] ??= {});
+  allow(who: Named, what: ConsentWhat, host: string, at: string): void {
+    const p = (this.data.people[keyOf(who)] ??= {});
     (p[what] ??= {})[host] = at;
     mkdirSync(dirname(this.file), { recursive: true });
     const tmp = `${this.file}.tmp`;

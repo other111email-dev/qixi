@@ -8,7 +8,9 @@
  * normal field: it reads the scan itself). While a burst might be a scan,
  * its keys are held back from the app's hotkeys; if it turns out not to be
  * one (a pause, another key), they are replayed in order, so a single
- * hotkey reaches the app `maxGap` ms late, which nobody notices.
+ * hotkey reaches the app up to 2 × `maxGap` ms late. A press of the pointer
+ * lets them go at once: P and a stroke right after it is drawn with the pen
+ * (batch 51 item 4), unless the keys held are enough for a scan already.
  */
 
 export interface WedgeOptions {
@@ -126,9 +128,15 @@ export function installWedge(win: Window, onScan: (text: string) => void, opts: 
     timer = setTimeout(flush, o.maxGap * 2);
   };
 
+  const onPress = () => {
+    if (held.length && held.length < o.minLength) flush();
+  };
+
   win.addEventListener("keydown", onKey, true);
+  win.addEventListener("pointerdown", onPress, true);
   return () => {
     flush();
+    win.removeEventListener("pointerdown", onPress, true);
     win.removeEventListener("keydown", onKey, true);
   };
 }

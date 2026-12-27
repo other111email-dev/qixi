@@ -252,8 +252,8 @@ export const DEBUG_TOOLS: ToolDef[] = [
       const notes: string[] = [];
       let method = "estimated by the agent (FITTED)";
       if (a.simulate && nodes.length) {
-        const ver = a.simulate.solver === "builtin" ? undefined : await ngspiceVersion();
-        if (a.simulate.solver === "ngspice" && !ver) throw new Error(`ngspice isn't installed (tried "${ngspiceBin()}"; set ZHINU_NGSPICE). Use solver "builtin" or estimate.`);
+        const ver = a.simulate.solver === "builtin" || ctx.programs === false ? undefined : await ngspiceVersion();
+        if (a.simulate.solver === "ngspice" && !ver) throw new Error(ctx.programs === false ? "This tool uses the built-in solver here: leave the solver out, or simulate the cell itself (simulate)" : `ngspice isn't installed (tried "${ngspiceBin()}"; set ZHINU_NGSPICE). Use solver "builtin" or estimate.`);
         const solver = ver ? ngspiceSolver() : builtinSolver;
         const hyps = a.hypotheses.length ? a.hypotheses : a.extend ? treeById(p, a.extend.tree).hypotheses : [];
         const sim = await simulateExpectations(p, hyps, nodes.map((n) => MeasureNode.parse({ ...n, branches: [] })), { supplies: a.simulate.supplies, ...(a.simulate.ground ? { ground: a.simulate.ground } : {}) }, solver);

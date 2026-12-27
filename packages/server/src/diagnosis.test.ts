@@ -214,3 +214,81 @@ it("a library from faults.generate: a failed bring-up step is ranked against the
   expect(dx.text).toMatch(/unverified/);
   s.close();
 }, 30000);
+
+const sameMomentBoard = async (s: Awaited<ReturnType<typeof connectSession>>, name: string, serial: string) => {
+  await s.call("cell.importNetlist", { name, text: part("J1", "Conn") + part("U1", "AMS1117-3.3") + part("C2", "10u") + net("+5V", "J1-1", "U1-3") + net("+3V3", "U1-2", "C2-1") + net("GND", "J1-2", "U1-1", "C2-2") });
+  await s.call("units.create", { type: "board", serial, item: `projects/${name}/${name}/views/schematic` });
+};
+
+it("bring-up runs and results sent at the same moment from one window are all kept", async () => {
+  const s = await connectSession(url, ben, WebSocket as never);
+  await sameMomentBoard(s, "samerun", "SR-1");
+  const runs = await Promise.all([1, 2, 3].map(() => s.call("bringup.run.start", { serial: "SR-1" })));
+  expect(runs.map((r) => r.run.id)).toEqual(["run-001", "run-002", "run-003"]);
+  const id = "run-001";
+  const steps = ["inspect.visual", "unpowered.+5V", "unpowered.+3V3"];
+  await Promise.all([
+    ...steps.map((step) => s.call("bringup.run.record", { serial: "SR-1", id, step, status: "pass", note: `note ${step}` })),
+    // With a number, it is put on the unit's log before the run is written.
+    s.call("bringup.run.record", { serial: "SR-1", id, step: "rail.+5V", values: [{ check: 0, value: 5 }] }),
+  ]);
+  const got = await s.call("bringup.run.get", { serial: "SR-1", id });
+  expect(got.run.results.map((r) => r.step)).toEqual(expect.arrayContaining(steps));
+  expect([...got.run.results.map((r) => r.step), ...Object.keys(got.run.partial)]).toContain("rail.+5V");
+  // One that is refused doesn't hold up the next.
+  const [bad, good] = await Promise.allSettled([
+    s.call("bringup.run.record", { serial: "SR-1", id: "run-002", step: "nope", status: "pass" }),
+    s.call("bringup.run.record", { serial: "SR-1", id: "run-002", step: "inspect.visual", status: "pass" }),
+  ]);
+  expect([bad!.status, good!.status]).toEqual(["rejected", "fulfilled"]);
+  s.close();
+}, 30000);
+
+it("steps that fail at the same moment go into one diagnosis, with every observation", async () => {
+  const s = await connectSession(url, ben, WebSocket as never);
+  await sameMomentBoard(s, "samefail", "SF-1");
+  const { run } = await s.call("bringup.run.start", { serial: "SF-1", library: boardLibrary("hand") });
+  await Promise.all(["unpowered.+5V", "unpowered.+3V3"].map((step) => s.call("bringup.run.record", { serial: "SF-1", id: run.id, step, values: [{ check: 0, value: 2 }] })));
+  const got = await s.call("bringup.run.get", { serial: "SF-1", id: run.id });
+  expect(got.results["unpowered.+5V"]?.status).toBe("fail");
+  expect(got.results["unpowered.+3V3"]?.status).toBe("fail");
+  expect(got.run.diagnoses.map((d) => d.id)).toEqual(["dx-001"]);
+  // Each failed step gives its value and the step itself as a test.
+  const seen = (await s.call("diagnosis.get", { serial: "SF-1", id: "dx-001" })).diagnosis.observations;
+  expect(seen.flatMap((o) => (o.observable.type === "test" ? [o.observable.id] : []))).toEqual(["unpowered.+5V", "unpowered.+3V3"]);
+  expect(seen).toHaveLength(4);
+  s.close();
+}, 30000);
+
+it("diagnoses started, and what is added to one, at the same moment are all kept", async () => {
+  const s = await connectSession(url, ben, WebSocket as never);
+  const bot = await connectSession(url, agent, WebSocket as never);
+  await sameMomentBoard(s, "samedx", "SD-1");
+  const library = boardLibrary("hand");
+  const started = await Promise.all([1, 2].map(() => s.call("diagnosis.start", { serial: "SD-1", observations: [], library })));
+  expect(started.map((d) => d.diagnosis.id)).toEqual(["dx-001", "dx-002"]);
+  const dx = { serial: "SD-1", id: "dx-001" };
+  const sense = (at: string) => ({ observable: { type: "sense" as const, kind: "hot" as const, at }, state: "powered_idle" as const, value: "hot" });
+  await Promise.all([
+    ...["U1", "C2", "J1"].map((at) => s.call("diagnosis.observe", { ...dx, observations: [sense(at)] })),
+    s.call("diagnosis.ruleOut", { ...dx, row: "R5.open", why: "measured" }),
+  ]);
+  const got = (await s.call("diagnosis.get", dx)).diagnosis;
+  expect(got.observations.map((o) => (o.observable as { at?: string }).at).sort()).toEqual(["C2", "J1", "U1"]);
+  expect(got.ruledOut.map((r) => r.row)).toEqual(["R5.open"]);
+
+  // An agent's measurement waits for a person's yes. What is added while it waits stays, and nobody waits for it.
+  await s.call("lab.simulate", { model: "34465A", id: "dmm-same", signals: { 1: { shape: "dc", offset: 0.02 } } });
+  const asked = new Promise<LabPending[]>((resolve) => s.on("labPending", (l) => l.length && resolve(l)));
+  const measuring = bot.call("diagnosis.measure", { ...dx, instrument: "dmm-same", observable: { type: "dc_voltage", at: { net: "+3V3" } }, state: "powered_idle" });
+  const [p] = await asked;
+  await s.call("diagnosis.observe", { ...dx, observations: [sense("R1")] });
+  await s.call("lab.decide", { id: p!.id, approve: true });
+  await measuring;
+  const after = (await s.call("diagnosis.get", dx)).diagnosis.observations;
+  expect(after).toHaveLength(5);
+  expect(after.some((o) => (o.observable as { at?: unknown }).at === "R1")).toBe(true);
+  expect(after.some((o) => o.observable.type === "dc_voltage")).toBe(true);
+  s.close();
+  bot.close();
+}, 30000);

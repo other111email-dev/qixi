@@ -17,7 +17,7 @@
  * leave it). Which steps a knowledge base has had is in `kb.json` (`kbV10Steps`). The version is bumped last; the log
  * is `_kb/local/migrations/kb-v10-<time>.json`. Old `table.jsonl` files are still read for one version.
  */
-import { lstatSync, mkdirSync, readdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { inFolder, lstatSync, mkdirSync, readFileSync, readdirSync, renameSync, writeFileSync } from "./confined-fs.ts";
 import { basename, dirname, join } from "node:path";
 import { cellPaths, CONFIG_VIEW_KB_VERSION, decode3d, encode3d, KB_BACKUPS_DIR, KB_CONFIG_PATH, KB_MIGRATIONS_DIR, MODELS_VIEW_KB_VERSION, THREE_D_FILE } from "@zhinu/kb";
 import { cellTableText, type CellRow, type CellRowsTable, emptyTable, parseCellTable } from "@zhinu/core";
@@ -170,7 +170,7 @@ export interface KbV10Migration {
  * Bring a knowledge base at kbSchemaVersion 9 to 10 (see the top of this file). `dryRun`: the plan only. Tests:
  * `_crashAfter` stops as a crash would after that many moves / writes.
  */
-export function migrateKbV10(kb: string, opts: { dryRun?: boolean; now?: string; by?: string; steps?: V10Step[]; _crashAfter?: number } = {}): KbV10Migration {
+function migrateKbV10In(kb: string, opts: { dryRun?: boolean; now?: string; by?: string; steps?: V10Step[]; _crashAfter?: number } = {}): KbV10Migration {
   const cfgPath = join(kb, KB_CONFIG_PATH);
   const cfg = readJson<Record<string, unknown>>(cfgPath);
   const from = Number(cfg?.kbSchemaVersion ?? 1);
@@ -204,4 +204,9 @@ export function migrateKbV10(kb: string, opts: { dryRun?: boolean; now?: string;
   const steps = [...new Set([...had, ...todo.map((t) => t.id)])];
   writeAtomic(cfgPath, json({ ...cur, kbSchemaVersion: Math.max(Number(cur.kbSchemaVersion ?? 1), out.to), kbV10Steps: steps }));
   return { ...out, record };
+}
+
+/** Held to its folder: a path a file made up can't lead out of it (confined-fs.ts). */
+export function migrateKbV10(...a: Parameters<typeof migrateKbV10In>): ReturnType<typeof migrateKbV10In> {
+  return inFolder(a[0], () => migrateKbV10In(...a));
 }

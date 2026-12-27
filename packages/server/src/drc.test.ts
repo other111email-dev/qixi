@@ -63,8 +63,11 @@ describe("DRC through the session (D0266)", () => {
     const a = await connect(agent);
     await a.call("cell.open", { id: "fixture/tiny" });
     const before = r.report.errors;
+    expect((await human.call("layout.file", { fills: false }))?.designId).toBe("fixture/tiny");
     const w = await a.call("layout.drc.waive", { finding: clr.id, reason: "zone clearance handled by the refill" });
     expect(w.waiver).toMatchObject({ status: "proposed", origin: "ai", by: "qwen3-coder-30b" });
+    // That made the cell, and gave it its id (Qixi Q0084): the board comes under it, or the page takes it for another cell's.
+    expect((await human.call("layout.file", { fills: false }))?.designId).toBe("tiny");
     expect((await human.call("layout.drc.get", {}))!.report.errors).toBe(before);
     // Ben keeps it: out of the counts, kept in the list with who and why; saved with the design.
     const kept = await human.call("layout.drc.keepWaiver", { finding: clr.id });

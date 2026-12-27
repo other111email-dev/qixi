@@ -61,7 +61,7 @@ export const LAYOUT_WORD: Record<LayoutTechnology, string> = { pcb: "Layout", ic
 /** `parts` is the BOM entry (its key kept from before it was renamed, D0440). */
 export type ItemKey = "schematic" | "symbol" | "layout" | "parts" | "interconnect" | "datasheets" | "models" | "simulations" | "checks" | "faults" | "notes" | "whiteboards" | "outputs";
 export const ITEM_ORDER: ItemKey[] = ["schematic", "symbol", "layout", "parts", "interconnect", "datasheets", "models", "simulations", "checks", "faults", "notes", "whiteboards", "outputs"];
-export const ITEM_ICON: Record<ItemKey, string> = { schematic: "📄", symbol: "🔣", layout: "▦", parts: "🧩", interconnect: "🔌", datasheets: "📑", models: "🧪", simulations: "〰", checks: "✓", faults: "⚠", notes: "📝", whiteboards: "🖍", outputs: "📦" };
+export const ITEM_ICON: Record<ItemKey, string> = { schematic: "📄", symbol: "🔣", layout: "🖼️", parts: "🧩", interconnect: "🔌", datasheets: "📑", models: "🧪", simulations: "〰", checks: "✓", faults: "⚠", notes: "📝", whiteboards: "🖍", outputs: "📦" };
 export const DESIGN_ICON: Record<LayoutTechnology, string> = { pcb: "⚡", ic: "◈", package: "⬚" };
 
 /** What clicking a row opens. `path`s of files are in the design's folder ("exports/bom.csv"). */
@@ -93,13 +93,19 @@ export type ItemOpen =
   | { kind: "whiteboard"; id?: string }
   /** Make a new whiteboard in this cell and open it (c1, D0453). */
   | { kind: "newWhiteboard" }
+  /** Add a view… › Assembly (Niulang 0257): laid out from the schematic and kept, then shown in the layout window. */
+  | { kind: "newBreadboard" }
+  /** The cell's breadboard, in the layout window (batch 47 item 2). */
+  | { kind: "breadboard" }
   | { kind: "folder"; path: string }
   /** A kept layout measurement (D0495): the layout view opens and selects it. Version 6. */
   | { kind: "measurement"; id: string }
   /** The cell's symbol view in the symbol window (D0507). Version 7. */
   | { kind: "symbol" }
   /** No symbol yet: Make a symbol… from the schematic's pins (D0507). Version 7. */
-  | { kind: "makeSymbol" };
+  | { kind: "makeSymbol" }
+  /** The cell's programs: the Code window (D0529). */
+  | { kind: "code" };
 
 export interface ItemRow {
   label: string;
@@ -530,7 +536,9 @@ export function itemsText(items: DesignItems, opts: { all?: boolean } = {}): str
   const d = items.design;
   const L = [`${d.label} (${d.id}): ${DESIGN_KIND_WORD[d.kind]}${d.technology ? ` · ${d.technology}` : ""}.`];
   // The person's Workspace lists only the cell's views (Q0029); the rest below is what its windows show.
-  if (items.views?.length) L.push(`Views (the person's Workspace rows under this cell; each opens its window): ${items.views.join(", ")}.`);
+  // A breadboard is part of the Assembly and no row of its own (Q0072).
+  const views = [...new Set((items.views ?? []).map((v) => (v === "breadboard" ? "assembly" : v)))];
+  if (views.length) L.push(`Views (the person's Workspace rows under this cell; each opens its window): ${views.join(", ")}.${items.views!.includes("breadboard") ? " Its breadboard is in the assembly." : ""}`);
   L.push("What the cell holds, by its windows (nested rows are the hierarchy: sheets under the sheet that places them, folded ones marked):");
   const max = opts.all ? Infinity : 12;
   const row = (r: ItemRow) => `${r.label}${r.badge ? ` [${r.badge}]` : ""}${r.note ? ` (${r.note})` : ""}${r.open?.kind === "design" ? ` = cell ${r.open.id}` : ""}${r.folded ? " (folded)" : ""}`;

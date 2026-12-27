@@ -111,8 +111,8 @@ it.skipIf(!existsSync(LIBS))("a new design, built by an agent and exported, open
     if (r.isError) throw new Error(`${name}: ${r.text}`);
     return r.text;
   };
-  expect(await run("create_cell", { name: "My Divider" })).toMatch(/my\/my-divider/); // a slug folder, the typed name its title (D0471)
-  expect(await run("list_cells", {})).toMatch(/^Open now: my\/my-divider/);
+  expect(await run("create_cell", { name: "My Divider" })).toMatch(/\(my-divider\)/); // a slug folder, the typed name its title (D0471)
+  expect(await run("list_cells", {})).toMatch(/^Open now: my-divider/);
   const out = await run("place_array", { part: "Device:R", value: "10k", count: 3, arrangement: "column", spacing: 10.16 });
   const refs = out.match(/^Placed (.+?) \(/)![1]!.split(", ");
   expect(refs).toEqual(["R1", "R2", "R3"]);
@@ -133,7 +133,7 @@ it.skipIf(!existsSync(LIBS))("a new design, built by an agent and exported, open
   const values = Object.values((await link.project())!.sheets).flatMap((d) => d.symbols.map((x) => x.fields["Value"]));
   expect(values.filter((v) => v === "47k")).toHaveLength(1);
   // A second design with the same name gets its own folder.
-  expect(await run("create_cell", { name: "My Divider" })).toMatch(/my\/my-divider-2/);
+  expect(await run("create_cell", { name: "My Divider" })).toMatch(/\(my-divider-2\)/);
   link.close();
 }, 90_000);
 
@@ -177,7 +177,7 @@ it("an agent imports a netlist from Altium and exports it for Virtuoso (D0054)",
     return r.text;
   };
   const protel = "[\nR1\nRES0805\n10k\n\n\n\n]\n[\nC1\nCAP0805\n100n\n\n\n\n]\n(\nVOUT\nR1-2\nC1-1\n)\n(\nGND\nC1-2\nR1-1\n)\n";
-  expect(await run("import_netlist", { text: protel, name: "From Altium" })).toMatch(/Opened my\/from-altium: 2 parts, 2 nets from a protel netlist/);
+  expect(await run("import_netlist", { text: protel, name: "From Altium" })).toMatch(/Opened from-altium: 2 parts, 2 nets from a protel netlist/);
   const nets = (await link.call("query.netlist", {})).nets;
   expect(nets.find((n) => n.name === "VOUT")!.nodes.sort()).toEqual(["C1.1", "R1.2"]);
   const out = await run("export_netlist", { format: "cdl" });

@@ -17,7 +17,7 @@
  * `_kb/local/migrations/kb-v9-<time>.json`. Old ids (`sim-model:<slug>`) stay findable through `formerIds`, so a part's
  * `Zhinu.Sim.Model` field keeps working.
  */
-import { lstatSync, mkdirSync, readdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { inFolder, lstatSync, mkdirSync, readFileSync, readdirSync, renameSync, writeFileSync } from "./confined-fs.ts";
 import { basename, dirname, join } from "node:path";
 import { isPlainName, KB_BACKUPS_DIR, KB_CONFIG_PATH, KB_MIGRATIONS_DIR, MODELS_VIEW_KB_VERSION, OLD_LIBRARY_MODEL_FILE, OLD_SIM_MODELS_DIR, kicadModelEntry, KICAD_MODEL_ENTRY } from "@zhinu/kb";
 import { sourceKindOfV1, uniqueEntryId, upgradeSidecarV1 } from "@zhinu/core";
@@ -243,7 +243,7 @@ export interface KbV9Migration {
  * Bring a knowledge base at kbSchemaVersion 8 to 9 (see the top of this file). `dryRun`: the plan only. Tests:
  * `_crashAfter` stops as a crash would after that many moves / writes.
  */
-export function migrateKbV9(kb: string, opts: { dryRun?: boolean; now?: string; by?: string; steps?: V9Step[]; _crashAfter?: number } = {}): KbV9Migration {
+function migrateKbV9In(kb: string, opts: { dryRun?: boolean; now?: string; by?: string; steps?: V9Step[]; _crashAfter?: number } = {}): KbV9Migration {
   const cfgPath = join(kb, KB_CONFIG_PATH);
   const cfg = readJson<Record<string, unknown>>(cfgPath);
   const from = Number(cfg?.kbSchemaVersion ?? 1);
@@ -277,4 +277,9 @@ export function migrateKbV9(kb: string, opts: { dryRun?: boolean; now?: string; 
   const steps = [...new Set([...had, ...todo.map((t) => t.id)])];
   writeAtomic(cfgPath, json({ ...cur, kbSchemaVersion: Math.max(Number(cur.kbSchemaVersion ?? 1), out.to), kbV9Steps: steps }));
   return { ...out, record };
+}
+
+/** Held to its folder: a path a file made up can't lead out of it (confined-fs.ts). */
+export function migrateKbV9(...a: Parameters<typeof migrateKbV9In>): ReturnType<typeof migrateKbV9In> {
+  return inFolder(a[0], () => migrateKbV9In(...a));
 }

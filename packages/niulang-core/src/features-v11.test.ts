@@ -5,7 +5,7 @@ import { FEATURE_SCHEMA_VERSION, parseFeature } from "./features.ts";
 describe("feature format v11 (K's v10 kept, L's mitre default for older edge flanges)", () => {
   const common = { kind: "feature", title: "F", body: "b" };
   it("K's v10 boundary surfaces, curve continuity and trims by a body read as they are", () => {
-    expect(FEATURE_SCHEMA_VERSION).toBe(19); // v19 (batch 43 m2): made exact from a mesh, 0248; v18 (batch 43 m1b): more on meshes, 0249; v17 (batch 43 m1): meshes, 0247; v12 (batch 27 e14): a base flange's technology; v13 (batch 28 e13): colours; v14 (batch 43 n9): Niulang 0240; v15 (batch 43 n4): tolerances, 0246; v16 (batch 43 n10): 0241
+    expect(FEATURE_SCHEMA_VERSION).toBe(22); // v21 (batch 44 n4): frames, 0254; v20 (batch 44 n3): snap fits, 0252; v19 (batch 43 m2): made exact from a mesh, 0248; v18 (batch 43 m1b): more on meshes, 0249; v17 (batch 43 m1): meshes, 0247; v12 (batch 27 e14): a base flange's technology; v13 (batch 28 e13): colours; v14 (batch 43 n9): Niulang 0240; v15 (batch 43 n4): tolerances, 0246; v16 (batch 43 n10): 0241
     for (const v of [14, 15]) expect(parseFeature({ ...common, id: "l", schemaVersion: v, feature: "loft", sections: ["a", "b"] })).toEqual(parseFeature({ ...common, id: "l", schemaVersion: FEATURE_SCHEMA_VERSION, feature: "loft", sections: ["a", "b"] }));
     const bnd = parseFeature({ ...common, id: "s", schemaVersion: 10, feature: "boundary", curves: [{ sketch: "a" }, { surface: "f", continuity: "G1" }, { sketch: "c" }], style: "curved" });
     expect(bnd).toMatchObject({ schemaVersion: FEATURE_SCHEMA_VERSION, feature: "boundary", style: "curved", curves: [{ sketch: "a" }, { surface: "f", continuity: "G1" }, { sketch: "c" }] });

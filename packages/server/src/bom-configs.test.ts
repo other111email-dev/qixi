@@ -25,13 +25,23 @@ const ben: Actor = { kind: "human", id: "Ben" };
 let url = "";
 let close: () => void;
 beforeAll(async () => {
-  const http = await serve(0, {});
+  const http = await serve(0, { fixtures: join(import.meta.dirname, "../../../fixtures/kicad") });
   url = `ws://127.0.0.1:${(http.address() as AddressInfo).port}/rpc`;
   close = () => http.close();
 });
 afterAll(() => {
   close();
   for (const d of tmp) rmSync(d, { recursive: true, force: true });
+});
+
+it("a test design or KiCad demo that is open has no configs, which is an answer; with nothing open it says so (batch 46)", async () => {
+  const s = await connectSession(url, ben, WebSocket as never);
+  await expect(s.call("cell.table", {})).rejects.toThrow(/No cell is open/);
+  await s.call("cell.open", { id: "fixture/rc_filter" });
+  expect(await s.call("cell.table", {})).toEqual({ cell: "fixture/rc_filter", dir: "", table: null, findings: [] });
+  // Writing one still needs a cell of the knowledge base.
+  await expect(s.call("cell.setRow", { row: { row: "A" } })).rejects.toThrow(/No cell is open/);
+  s.close();
 });
 
 it("the workstation's BOM & configs: the tree, Changes from WS-A, the screws' configs, Export BOM…, Uses", { timeout: 180_000 }, async () => {

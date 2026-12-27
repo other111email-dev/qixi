@@ -378,6 +378,8 @@ export interface PartLibraryHost {
   personStyle?(actor: Actor): SymbolStyle | undefined;
   /** KiCad's symbol libraries (D0335): the index (no symbol read), where they are, and whether that is Qixi's own copy (D0523); absent = none here. */
   kicadInstalled?(): { path: string; shipped?: boolean; hits: readonly { libId: string; description: string; keywords: string; reference?: string; pins?: number }[] } | undefined;
+  /** Its `hits` are there: true, or a promise while they are read a little at a time (SymbolLibraries.ready). Without it they are read at once. */
+  kicadReady?(): true | Promise<void>;
   /** A KiCad library symbol with its original text, for placing it from "KiCad 9". */
   kicadEntry?(libId: string): { symbol: LibSymbol; kicad: string } | undefined;
 }
@@ -539,7 +541,7 @@ export function kicadMatches(host: Pick<PartLibraryHost, "kicadInstalled">, stac
 
 /** The shared parts' own methods are in shared-library/host.ts (Q0057). */
 type LibMethod = Exclude<Extract<keyof Methods, `libraries.${string}`>, SharedMethod>;
-type LibHandlers = { [M in LibMethod]: (params: Methods[M]["params"], client: { actor: Actor }) => Methods[M]["result"] };
+type LibHandlers = { [M in LibMethod]: (params: Methods[M]["params"], client: { actor: Actor }) => Methods[M]["result"] | Promise<Methods[M]["result"]> };
 
 export function partLibraryHandlers(host: PartLibraryHost): LibHandlers {
   const libs = host.libraries;
@@ -549,16 +551,24 @@ export function partLibraryHandlers(host: PartLibraryHost): LibHandlers {
     if (!p) throw new Error("No cell is open");
     return p;
   };
+  /**
+   * For the calls that look through KiCad's symbols: the first one waits while they are read, and others are served. The
+   * open cell's libraries are read before the wait: another cell may be open after it.
+   */
+  const withKicad = <P, T>(needs: (params: P) => boolean, handler: (params: P, own: DesignLibraries) => T) => (params: P): T | Promise<T> => {
+    const own = design(), ready = !needs(params) || (host.kicadReady?.() ?? true);
+    return ready === true ? handler(params, own) : ready.then(() => handler(params, own));
+  };
   const wrote = <T,>(library: string, r: T): T => (host.changed?.(library), r);
   return {
-    "libraries.list": () => {
+    "libraries.list": withKicad(() => true, (_p: Methods["libraries.list"]["params"], own) => {
       const k = host.kicadInstalled?.();
-      const stack = withInstalled(design().stack, !!k);
+      const stack = withInstalled(own.stack, !!k);
       const policy = stack.find((e) => e.library === KICAD_LIBRARY)?.policy;
       const kicad: LibraryInfo[] = k ? [{ name: KICAD_LIBRARY, title: KICAD_LIBRARY_TITLE, description: k.shipped ? "KiCad's own symbol libraries, shipped with Qixi (read-only; CC-BY-SA 4.0 with KiCad's exception for designs). Its categories are KiCad's libraries." : "KiCad's own symbol libraries, installed on this computer (read-only). Its categories are KiCad's libraries.", builtin: true, cells: k.hits.length, location: k.path, ...(policy ? { policy } : {}) }] : [];
       return { libraries: [...libs.info(stack), ...kicad], stack };
-    },
-    "libraries.categories": ({ library }) => {
+    }),
+    "libraries.categories": withKicad((p) => p.library === KICAD_LIBRARY, ({ library }: Methods["libraries.categories"]["params"]) => {
       const counts = new Map<string, number>();
       if (library === KICAD_LIBRARY) {
         for (const h of host.kicadInstalled?.()?.hits ?? []) {
@@ -567,7 +577,7 @@ export function partLibraryHandlers(host: PartLibraryHost): LibHandlers {
         }
       } else for (const c of Object.values(libs.get(library).cells)) counts.set(c.kind, (counts.get(c.kind) ?? 0) + 1);
       return { categories: [...counts].sort((a, b) => a[0].localeCompare(b[0])).map(([name, count]) => ({ name, count })) };
-    },
+    }),
     "libraries.inferSources": ({ check, why }, client) => {
       const project = needDesign();
       const found: { uuid: string; reference: string; library: string; cell: string }[] = [];
@@ -585,7 +595,7 @@ export function partLibraryHandlers(host: PartLibraryHost): LibHandlers {
       const r = host.dispatch(found.map((f) => ({ type: "libraries.bind", args: { uuid: f.uuid, binding: { library: KICAD_LIBRARY, cell: f.cell, parameters: {}, why: `Inferred: ${f.reference}'s symbol ${f.cell} is the one in KiCad's libraries (same pins)` } } })), why ?? "bound parts to the KiCad library they came from (inferred)", client);
       return { found, seq: r.seq };
     },
-    "libraries.cells": ({ library, kind, text, symbols, category }) => {
+    "libraries.cells": withKicad((p) => p.library === KICAD_LIBRARY, ({ library, kind, text, symbols, category }: Methods["libraries.cells"]["params"]) => {
       if (library === KICAD_LIBRARY) {
         const words = (text ?? "").toLowerCase().split(/\s+/).filter(Boolean);
         const hits = (host.kicadInstalled?.()?.hits ?? [])
@@ -610,7 +620,7 @@ export function partLibraryHandlers(host: PartLibraryHost): LibHandlers {
         .filter((c) => !kind || c.kind === kind)
         .filter((c) => words.every((w) => `${c.name} ${c.description} ${c.keywords.join(" ")} ${c.sourcing?.mpn ?? ""}`.toLowerCase().includes(w)));
       return { cells: cells.map((c) => ({ ...cellSummary(library, c), ...(symbols ? { symbol: c.symbol } : {}) })) };
-    },
+    }),
     "libraries.cell": ({ library, cell }) => {
       if (library === KICAD_LIBRARY) {
         const k = host.kicadEntry?.(cell);
@@ -627,14 +637,14 @@ export function partLibraryHandlers(host: PartLibraryHost): LibHandlers {
       // A generic switch, controlled source or battery: its views for these inputs (D0511).
       return cellOutput(library === GENERIC_LIBRARY ? parametricCell(c, inputs ?? {}) : c, inputs ?? {}, `libraries/${library}`);
     },
-    "libraries.find": ({ stack, ...q }) => {
-      const s = withInstalled(stack ?? design().stack, !!host.kicadInstalled?.());
+    "libraries.find": withKicad((p) => !!p.text?.trim(), ({ stack, ...q }: Methods["libraries.find"]["params"], here) => {
+      const s = withInstalled(stack ?? here.stack, !!host.kicadInstalled?.());
       const own = findParts(libs.all(), s, q);
       // KiCad's symbols by name and words too (G38, D0409): "USB_C_Receptacle_USB2.0" is found.
       const kicad = kicadMatches(host, s, q);
       const matches = [...own, ...kicad].sort((a, b) => a.rank - b.rank);
       return { matches: q.limit ? matches.slice(0, q.limit) : matches, stack: s };
-    },
+    }),
     "libraries.stack": () => {
       const d = design();
       return { stack: withInstalled(d.stack, !!host.kicadInstalled?.()), bindings: d.bindings };

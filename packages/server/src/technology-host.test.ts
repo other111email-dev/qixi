@@ -163,7 +163,7 @@ describe("technologies/ in the knowledge base (D0449)", () => {
     expect(ensureTechnologies(ws)).toEqual({ created: false, seeded: [], moved: [], kept: [], failed: [] });
     expect(existsSync(join(ws, "technologies"))).toBe(false);
     for (const [p, t] of Object.entries(newKbFiles("Later"))) (mkdirSync(join(ws, p, ".."), { recursive: true }), writeFileSync(join(ws, p), t));
-    expect(ensureTechnologies(ws).seeded).toHaveLength(6); // five PCB / IC and JLCCNC sheet metal (Q0010)
+    expect(ensureTechnologies(ws).seeded).toHaveLength(TECHNOLOGIES.length + SHIPPED_OTHER_TECHNOLOGY_FILES.length); // five PCB / IC and JLCCNC sheet metal (Q0010)
   });
 
   it("a review or a refresh that only moves dates leaves a seeded copy unedited; a rule change marks it edited; Zhinü's file changing shows as differs", async () => {
@@ -205,7 +205,7 @@ describe("technologies/ in the knowledge base (D0449)", () => {
     await h["layout.technology.save"]({ from: "my-shop", id: "my-shop-2", name: "My shop 2" }, { actor: ben });
     expect(existsSync(join(ws, "technologies/my-shop/technology.json"))).toBe(true);
     expect(existsSync(join(ws, "common"))).toBe(false);
-    expect(readdirSync(join(ws, "technologies")).filter((f) => existsSync(join(ws, "technologies", f, "technology.json")))).toHaveLength(8); // 6 seeded, my-shop moved in, my-shop-2
+    expect(readdirSync(join(ws, "technologies")).filter((f) => existsSync(join(ws, "technologies", f, "technology.json")))).toHaveLength(TECHNOLOGIES.length + SHIPPED_OTHER_TECHNOLOGY_FILES.length + 2); // the shipped ones seeded, my-shop moved in, my-shop-2
     expect(migrations(ws)).toHaveLength(1);
     expect(JSON.parse(readFileSync(join(ws, KB_MIGRATIONS_DIR, migrations(ws)[0]!), "utf8"))).toMatchObject({ kind: "technologies-folder", from: "common/technologies", to: "technologies", moved: ["my-shop.tech.json"], kept: [], failed: [] });
     // A file of the same name in both stays in common/ (the new one wins), and repeated calls neither record nor log it.
@@ -362,14 +362,15 @@ describe("technologies as folders (batch 27 e13, Qixi Q0010)", () => {
     ensureTechnologies(ws);
     expect(readdirSync(join(ws, "technologies/jlccnc-sheet-metal")).sort()).toEqual(["README.md", "technology.json"]);
     const l = await handlers(ws)["layout.technology.list"]({}, { actor: ben });
-    expect(l.others).toEqual([{ id: "jlccnc-sheet-metal", name: "JLCCNC sheet metal (laser cut, bent)", kind: "sheet-metal", where: "kb", version: 1, path: "technologies/jlccnc-sheet-metal/technology.json" }]);
+    expect((l.others ?? []).map((t) => [t.id, t.kind]).sort()).toEqual([["jlc3dp-fdm", "additive"], ["jlccnc-cnc-milling", "cnc-milling"], ["jlccnc-sheet-metal", "sheet-metal"], ["prusa-fdm-0.4", "additive"], ["prusa-nextruder-0.4", "additive"]]);
+    expect(l.others!.filter((t) => t.id === "jlccnc-sheet-metal")).toEqual([{ id: "jlccnc-sheet-metal", name: "JLCCNC sheet metal (laser cut, bent)", kind: "sheet-metal", where: "kb", version: 1, path: "technologies/jlccnc-sheet-metal/technology.json" }]);
     expect(l.technologies.map((t) => t.id)).not.toContain("jlccnc-sheet-metal");
     expect(workspaceTechnologies(ws).map((t) => t.id)).not.toContain("jlccnc-sheet-metal");
     // A knowledge base seeded before it shipped gets it once; removed, it doesn't come back.
     const old = newKb();
     mkdirSync(join(old, "_kb/local"), { recursive: true });
     writeFileSync(join(old, SEED_RECORD), JSON.stringify({ schemaVersion: 1, kind: "technologies-seeded", copied: TECHNOLOGIES.map((t) => ({ technology: t.id, version: 1, sha256: "x" })) }));
-    expect(ensureTechnologies(old).seeded).toEqual(["jlccnc-sheet-metal"]);
+    expect(ensureTechnologies(old).seeded).toEqual(SHIPPED_OTHER_TECHNOLOGY_FILES.map((r) => String(r.id)));
     rmSync(join(old, "technologies/jlccnc-sheet-metal"), { recursive: true });
     expect(ensureTechnologies(old).seeded).toEqual([]);
   });

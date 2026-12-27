@@ -123,7 +123,7 @@ export function LibraryBrowser(p: LibraryBrowserProps) {
   return (
     <LibraryFrame
       client={client}
-      top={<input className="libview-search" value={text} onChange={(e) => setText(e.target.value)} placeholder={p.searchHint ?? "Search every library"} aria-label="Search the libraries" />}
+      top={<input data-kept className="libview-search" value={text} onChange={(e) => setText(e.target.value)} placeholder={p.searchHint ?? "Search every library"} aria-label="Search the libraries" />}
       path={<>
         {library ? <button className="link" onClick={() => pickLibrary(library)}>{title}</button> : <span className="muted">no library</span>}
         {library && (category || cell) && <> › <button className="link" onClick={() => (setCategory(category || cellCat), setCellName(""))}>{category || cellCat}</button></>}

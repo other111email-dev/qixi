@@ -62,6 +62,8 @@ jobs:
   ngspice:
     if: ${{ inputs.ngspice_run_id == '' }}
     uses: ./.github/workflows/ngspice.yml
+    with:
+      only: setups
 
   release-copy:
     name: Release copy

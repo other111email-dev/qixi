@@ -12,7 +12,7 @@ const board = (page: Page) => page.evaluate(() => (window as unknown as { zhinuB
 async function openHierarchy(page: Page) {
   await page.goto("/?design=demo/complex_hierarchy");
   await expect(page.locator(".conn-live")).toBeVisible();
-  await expect(page.locator('.app[data-design="demo/complex_hierarchy"]')).toBeVisible({ timeout: 15_000 });
+  await expect(page.locator('.app:is([data-design="demo/complex_hierarchy"], [data-design="complex_hierarchy"])')).toBeVisible({ timeout: 15_000 });
   const canvas = page.locator(".schematic canvas.viewer").first();
   await expect(canvas).toHaveAttribute("data-view", /scale/);
   await canvas.click({ position: { x: 5, y: 5 } });

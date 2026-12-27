@@ -38,23 +38,47 @@ describe("keyboard-wedge scans", () => {
   });
 });
 
+// Node has no KeyboardEvent: keydown events with a key are enough here (and a stand-in for the replay of a non-scan).
+(globalThis as { KeyboardEvent?: unknown }).KeyboardEvent ??= class extends Event {
+  key: string;
+  constructor(type: string, init: { key: string }) {
+    super(type);
+    this.key = init.key;
+  }
+};
+const press = (k: string) => Object.assign(new Event("keydown", { cancelable: true }), { key: k });
+
+describe("installWedge and the pointer (batch 51 item 4)", () => {
+  /** What the app hears, in order, after these keys (a scanner's pace) and a press. */
+  const heard = (keys: string[]) => {
+    const win = new EventTarget(), out: string[] = [], scans: string[] = [];
+    const stop = installWedge(win as unknown as Window, (t) => scans.push(t));
+    win.addEventListener("keydown", (e) => out.push((e as KeyboardEvent).key));
+    win.addEventListener("pointerdown", () => out.push("press"));
+    for (const k of keys) win.dispatchEvent(press(k));
+    win.dispatchEvent(new Event("pointerdown"));
+    const atPress = [...out];
+    win.dispatchEvent(press("Enter"));
+    stop();
+    return { atPress, scans };
+  };
+
+  it("a held key reaches the app before a press that follows it", () => {
+    expect(heard(["p", "3"])).toEqual({ atPress: ["p", "3", "press"], scans: [] });
+  });
+
+  it("a press in the middle of a scan leaves the scan whole", () => {
+    expect(heard([..."TRV-1001"])).toEqual({ atPress: ["press"], scans: ["TRV-1001"] });
+  });
+});
+
 describe("installWedge on a busy page", () => {
   it("times keys by when they happened, so a scan held up behind other work is still a scan", () => {
-    // Node has no KeyboardEvent: keydown events with a key are enough here (and a stand-in for the replay of a non-scan).
-    const g = globalThis as { KeyboardEvent?: unknown };
-    g.KeyboardEvent ??= class extends Event {
-      key: string;
-      constructor(type: string, init: { key: string }) {
-        super(type);
-        this.key = init.key;
-      }
-    };
     const win = new EventTarget();
     const scans: string[] = [];
     const stop = installWedge(win as unknown as Window, (t) => scans.push(t));
-    const key = (k: string) => Object.assign(new Event("keydown", { cancelable: true }), { key: k });
     // The scanner typed these within a millisecond; the page only gets to each one 60 ms after the last.
-    const queued = [..."TRV-1001", "Enter"].map(key);
+    const queued = [..."TRV-1001", "Enter"].map(press);
     for (const e of queued) {
       const until = performance.now() + 60;
       while (performance.now() < until);
