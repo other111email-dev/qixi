@@ -50,4 +50,4 @@ jobs:
         run: docker run --rm --network none -v "$PWD:/w" -w /w "$EMSDK" node tests/browser-ngspice/try-in-node.mjs built
       - name: Logs
         if: failure()
-        run: tail -n 60 work/web/*.log | cut -c1-400 || true
+        run: tail -n 40 work/web/link.log | cut -c1-400 || true

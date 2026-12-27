@@ -27,10 +27,13 @@ run configure.log "${em[@]}" ../configure "${host[@]}" --with-x=no --enable-xspi
 sed -i 's|^SUBDIRS = mif .*|SUBDIRS = mif cm enh evt idn|' src/xspice/Makefile
 sed -i -e 's|^CMDIRS = .*|CMDIRS = spice2poly digital analog xtradev xtraevt tlines|' -e 's|^\t$(CC).* $^ $(LIBS) -o $@$|\ttouch $@|' "$icm/GNUmakefile"
 [ "$(grep -c 'touch \$@$' "$icm/GNUmakefile")" = 1 ] || { echo "the code models' makefile isn't what it was in ngspice 47"; exit 1; }
+# In a cross build the cmpp that runs here is in build/, which this makefile doesn't know when it asks for the models' names.
+[ "$how" = native ] || sed -i 's|^    cmpp = ../cmpp/cmpp$|    cmpp = ../cmpp/build/cmpp|' "$icm/GNUmakefile"
 run cmpp.log "${emm[@]}" make -C src/xspice/cmpp
 run icm.log "${emm[@]}" make -C "$icm" -j"$jobs"
 objs=$(find "$icm"/{spice2poly,digital,analog,xtradev,xtraevt,tlines} -mindepth 2 -name '*.o' | sort | tr '\n' ' ')
 echo "code model objects: $(wc -w <<< "$objs")"
+[ "$(wc -w <<< "$objs")" -gt 100 ] || { echo "the code models weren't built"; tail -40 icm.log; exit 1; }
 for d in include/ngspice include/cppduals/duals misc maths frontend spicelib xspice; do run "make-${d//\//-}.log" "${emm[@]}" make -C "src/$d" -j"$jobs"; done
 ext=$(sed -n 's/^EXEEXT = *//p' src/Makefile)
 run link.log "${emm[@]}" make -C src -j"$jobs" "ngspice$ext" LDFLAGS="$link" LIBS="$objs $icm/tline_common.o $icm/msline_common.o -lm $libs"

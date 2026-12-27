@@ -1,0 +1,42 @@
+digital-gates (made up for this test)
+V1 clk 0 PULSE(0 5 1u 10n 10n 5u 10u)
+V2 x 0 PULSE(0 5 3u 10n 10n 13u 29u)
+Aadc [clk x] [ck xd] ADC
+.model ADC adc_bridge(in_low=1.5 in_high=3.5)
+Apu one PU
+.model PU d_pullup(load=1p)
+Apd zero PD
+.model PD d_pulldown(load=1p)
+An1 [ck xd] n1 ND
+.model ND d_nand(rise_delay=10n fall_delay=12n)
+Ao1 [ck xd] o1 ORM
+.model ORM d_or(rise_delay=10n fall_delay=10n)
+Ax1 [ck xd] x1 XO
+.model XO d_xor(rise_delay=10n fall_delay=10n)
+Ai1 n1 i1 INV
+.model INV d_inverter(rise_delay=5n fall_delay=5n)
+Ab1 i1 b1 BUF
+.model BUF d_buffer(rise_delay=5n fall_delay=5n)
+Aff1 nq ck zero zero q nq FF
+.model FF d_dff(clk_delay=20n ic=0)
+Atf1 one ck zero zero tq ntq TF
+.model TF d_tff(clk_delay=20n ic=0)
+Asr1 xd n1 one zero zero lq nlq SR
+.model SR d_srlatch(sr_delay=20n ic=0)
+Adac [n1 o1 x1 b1 q tq lq] [vn vo vx vb vq vt vl] DAC
+.model DAC dac_bridge(out_low=0 out_high=5 t_rise=10n t_fall=10n)
+R1 vn 0 10k
+R2 vo 0 10k
+R3 vx 0 10k
+R4 vb 0 10k
+R5 vq 0 10k
+R6 vt 0 10k
+R7 vl 0 10k
+.control
+set filetype=ascii
+set noaskquit
+tran 50n 100u
+write out.raw all
+quit
+.endc
+.end

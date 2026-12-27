@@ -1,0 +1,25 @@
+sources-params-poly (made up for this test)
+.param tau={1m/2} g=3
+V1 in 0 PULSE(0 1 0.1m 1u 1u 2m 5m)
+B1 a 0 V=tanh(v(in)*{g})+0.1*sin(6283*time)
+R1 a b 1k
+C1 b 0 {tau/1k}
+E1 p 0 POLY(2) in 0 b 0 0 1 2 0 0.5
+RP p 0 1k
+G1 0 q VALUE={v(b)*v(in)*1m}
+RQ q 0 1k
+L1 in l1 1m
+L2 l2 0 4m
+K1 L1 L2 0.98
+RL1 l1 0 50
+RL2 l2 0 200
+T1 in 0 t 0 Z0=50 TD=100u
+RT t 0 75
+.control
+set filetype=ascii
+set noaskquit
+tran 5u 4m
+write out.raw all
+quit
+.endc
+.end

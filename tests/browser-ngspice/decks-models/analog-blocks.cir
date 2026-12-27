@@ -1,0 +1,23 @@
+analog-blocks (made up for this test)
+V1 in 0 SIN(0 1 1k)
+A1 in g1 GA
+.model GA gain(gain=2.5 in_offset=0.1)
+R1 g1 0 1k
+A2 in l1 LI
+.model LI limit(gain=3 out_lower_limit=-1 out_upper_limit=1.5 limit_range=0.1)
+R2 l1 0 1k
+A3 in s1 SX
+.model SX s_xfer(gain=1 num_coeff=[1] den_coeff=[1.6e-4 1] int_ic=[0])
+R3 s1 0 1k
+A4 in %gd(sw 0) ASW
+.model ASW aswitch(cntl_off=0.2 cntl_on=0.6 r_off=1meg r_on=10 log=TRUE)
+R4 sup sw 1k
+V2 sup 0 5
+.control
+set filetype=ascii
+set noaskquit
+tran 5u 3m
+write out.raw all
+quit
+.endc
+.end

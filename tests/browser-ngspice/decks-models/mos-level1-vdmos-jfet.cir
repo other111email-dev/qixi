@@ -1,0 +1,21 @@
+mos-level1-vdmos-jfet (made up for this test)
+VDD d 0 10
+VG g 0 PULSE(0 5 0 100n 100n 4u 10u)
+R1 d a 1k
+M1 a g 0 0 NM L=1u W=20u
+.model NM NMOS(LEVEL=1 VTO=1 KP=50u LAMBDA=0.02 CGSO=1n CGDO=1n)
+R2 d b 100
+M2 b g 0 PM
+.model PM VDMOS(NCHAN VTO=2 KP=5 RD=20m RS=5m CGS=300p CGDMAX=200p CGDMIN=20p CJO=200p)
+R3 d j 4.7k
+J1 j 0 s NJ
+R4 s 0 1k
+.model NJ NJF(VTO=-2 BETA=1m LAMBDA=0.01)
+.control
+set filetype=ascii
+set noaskquit
+tran 20n 30u
+write out.raw all
+quit
+.endc
+.end

@@ -1,0 +1,20 @@
+diode-zener-bjt (made up for this test)
+V1 in 0 SIN(0 5 1k)
+R1 in d 1k
+D1 d 0 DZ
+.model DZ D(IS=1e-14 RS=2 BV=3.3 IBV=5m CJO=20p TT=5n)
+VCC c 0 10
+RB c b 100k
+CB in b 1u
+RC c q 2.2k
+Q1 q b e NQ
+RE e 0 470
+.model NQ NPN(IS=1e-14 BF=200 VAF=80 CJE=10p CJC=4p TF=0.4n RB=100)
+.control
+set filetype=ascii
+set noaskquit
+tran 5u 3m
+write out.raw all
+quit
+.endc
+.end

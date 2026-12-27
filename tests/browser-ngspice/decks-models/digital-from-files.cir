@@ -1,0 +1,24 @@
+digital-from-files (made up for this test)
+Asrc [s0 s1] SRC
+.model SRC d_source(input_file="src.txt")
+Adac [s0 s1] [a b] DAC
+.model DAC dac_bridge(out_low=0 out_high=5 t_rise=10n t_fall=10n)
+R1 a 0 10k
+R2 b 0 10k
+Afs %vd([c 0]) FS
+.model FS filesource(file="wave.txt" amploffset=[0] amplscale=[2])
+R3 c 0 1k
+.control
+set filetype=ascii
+set noaskquit
+echo "0.0 0s 0s" > src.txt
+echo "2.0e-6 1s 0s" >> src.txt
+echo "5.0e-6 0s 1s" >> src.txt
+echo "0 0" > wave.txt
+echo "5e-6 1" >> wave.txt
+echo "1e-5 0" >> wave.txt
+tran 50n 10u
+write out.raw all
+quit
+.endc
+.end

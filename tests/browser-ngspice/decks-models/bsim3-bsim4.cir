@@ -1,0 +1,21 @@
+bsim3-bsim4 (made up for this test)
+VDD d 0 1.8
+VI i 0 PULSE(0 1.8 0 1n 1n 20n 50n)
+M1 o i d d P3 L=0.18u W=4u
+M2 o i 0 0 N3 L=0.18u W=2u
+C1 o 0 20f
+M3 q i d d P4 L=0.18u W=4u
+M4 q i 0 0 N4 L=0.18u W=2u
+C2 q 0 20f
+.model N3 NMOS(LEVEL=8 VERSION=3.3.0 TOX=4n VTH0=0.4)
+.model P3 PMOS(LEVEL=8 VERSION=3.3.0 TOX=4n VTH0=-0.4)
+.model N4 NMOS(LEVEL=14 VERSION=4.8.3 TOXE=4n VTH0=0.4)
+.model P4 PMOS(LEVEL=14 VERSION=4.8.3 TOXE=4n VTH0=-0.4)
+.control
+set filetype=ascii
+set noaskquit
+tran 0.1n 150n
+write out.raw all
+quit
+.endc
+.end
