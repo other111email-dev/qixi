@@ -144,7 +144,7 @@ export function DistributorsSource(p: OpenTab) {
       top={
         <>
           <form className="wb-bar" onSubmit={(e) => { e.preventDefault(); void search(query, qty); }}>
-            <input data-kept className="parts-query" value={query} onChange={(e) => setQuery(e.target.value)} onPaste={(e) => { const u = productLinkIn(e.clipboardData.getData("text")); if (u) (e.preventDefault(), setLink(u)); }} placeholder="Part number or description, e.g. LM358DR or 10k 0603" aria-label="Search parts" />
+            <input className="parts-query" value={query} onChange={(e) => setQuery(e.target.value)} onPaste={(e) => { const u = productLinkIn(e.clipboardData.getData("text")); if (u) (e.preventDefault(), setLink(u)); }} placeholder="Part number or description, e.g. LM358DR or 10k 0603" aria-label="Search parts" />
             <label className="muted">Qty <input type="number" min={1} value={qty} onChange={(e) => setQty(Math.max(1, Number(e.target.value) || 1))} aria-label="Quantity" style={{ width: "5em" }} /></label>
             <button type="submit" className="primary" disabled={busy || !query.trim()}>{busy ? "Searching…" : "Search"}</button>
             <button type="button" className="mini" disabled={busy || !query.trim() || !client} onClick={() => void search(query, qty, true)} title="Search only this computer: parts you looked at or used before, this cell, your libraries">Offline</button>

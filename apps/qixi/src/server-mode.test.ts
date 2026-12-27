@@ -180,10 +180,8 @@ describe("one person's limits", () => {
   it("a connection that doesn't answer pings is ended", async () => {
     const calls: string[] = [];
     const fake = (answers: boolean) => ({ ping() { calls.push("ping"); if (answers) this.pong?.(); }, once(_: string, fn: () => void) { this.pong = fn; }, terminate: () => void calls.push(answers ? "wrong" : "ended"), pong: undefined as (() => void) | undefined });
-    const silent = fake(false), said: unknown[] = [];
-    const t = keepAlive([{ clients: new Set([fake(true), silent]) } as never], 10, (ws) => said.push(ws));
+    const t = keepAlive([{ clients: new Set([fake(true), fake(false)]) } as never], 10);
     await expect.poll(() => calls.includes("ended")).toBe(true);
-    expect(said[0]).toBe(silent); // for the server's log
     clearInterval(t);
     expect(calls).not.toContain("wrong");
   });

@@ -45,7 +45,6 @@ import { chatClock, inkForMessage, sameDrawing } from "./chat-ink.ts";
 import { talkInk } from "../media/talk-ink.ts";
 import { type InkTool, InkSurface, TEXT_PX } from "./InkSurface.tsx";
 import { DrawTools } from "./DrawTools.tsx";
-import { WhoseInk } from "./WhoseInk.tsx";
 
 type Pt = { x: number; y: number };
 type Rect = { left: number; top: number; right: number; bottom: number };
@@ -384,9 +383,6 @@ function InkLayerIn({ store, across, item, historyKey: designId, sameItem, me, d
   const acrossList = useSyncExternalStore(across?.subscribe ?? noSubscribe, across ? () => across.list() : () => noAcross, () => noAcross);
   const hasPassive = ink.some((o) => !isDesignSpace(o.space)) || acrossList.length > 0;
   const agentInk = useMemo(() => ink.filter((o) => o.origin === "ai"), [ink]);
-  /** Other people's ink: the pointer over it says whose (batch 50 item 13). */
-  const isOthers = (o: { origin: string; by: string }) => o.origin === "human" && !!me && !!o.by && o.by !== "human" && o.by !== me;
-  const othersInk = useMemo(() => ink.filter(isOthers).map((o) => ({ space: o.space as InkSpace, by: o.by, strokes: shownOf(o) })), [ink, store, me]);
 
   // Follow the views: redraw when any of them moves, pans, zooms or scrolls.
   useEffect(() => {
@@ -1232,7 +1228,6 @@ function InkLayerIn({ store, across, item, historyKey: designId, sameItem, me, d
   return (
     <div className="uink" ref={root} data-window={nested ? "popout" : "main"} data-drawing={drawing ? "on" : "off"} data-scope={scopeNow} data-across={acrossShownText}>
       {!drawing && hasPassive && <canvas ref={passive} className="uink-passive" aria-hidden />}
-      <WhoseInk win={W} marks={othersInk} targets={() => drawTargets.all().filter((t) => visibleRect(t, D))} whole={shownList.flatMap((x) => (x.across && isOthers(x.across) ? [{ across: x.across, stroke: x.shown }] : []))} />
       {playing && !nested && (
         <div className="agent-ink-play" role="status" aria-live="polite">
           <span className="dot" aria-hidden />

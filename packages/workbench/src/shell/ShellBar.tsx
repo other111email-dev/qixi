@@ -6,7 +6,7 @@
  * session map is a Settings section). Markup and classes are Zhinü's bar as
  * it was (App.tsx before batch 10), so Zhinü looks the same; each tool fills the slots from its manifest.
  */
-import { useLineSays } from "../reconnect.ts";
+import { useConnectionLost } from "../reconnect.ts";
 import { closeLostWords, useLostWords, useNotSaved } from "../settings/not-saved.ts";
 import { useDrawFirst } from "../ink/draw-mode.ts";
 import { usePopoutWindows } from "./popout-windows.ts";
@@ -53,7 +53,7 @@ export interface ShellBarProps {
 /** Under the bar, on a phone too: no connection, and what to do; or what was kept over a reload. */
 /** Under the bar: the connection, and settings that aren't saved. The same above each popped-out window (batch 47 item 7). */
 function ConnectionNote({ kept }: Pick<ShellBarProps, "kept">) {
-  const lost = useLineSays(), notSaved = useNotSaved(), words = useLostWords(), popouts = usePopoutWindows();
+  const lost = useConnectionLost(), notSaved = useNotSaved(), words = useLostWords(), popouts = usePopoutWindows();
   const notes = (kept?: ShellBarProps["kept"]) => (<>
     {(lost || kept) && (
       <div className="file-note" role="status" data-testid="connection-note">

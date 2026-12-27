@@ -190,7 +190,7 @@ export function niulangHandlers(workspace: string, features: Pick<ReadonlySet<st
       writing++;
       mainState = true;
     }
-    if (MAIN_THREAD_READS.has(m) && !m.startsWith("strength.") && !m.startsWith("motion.") && !m.startsWith("vibration.") && !m.startsWith("heat.") && m !== "engine.get") mainState = true;
+    if (MAIN_THREAD_READS.has(m) && !m.startsWith("strength.") && !m.startsWith("motion.") && !m.startsWith("vibration.") && !m.startsWith("heat.") && !m.startsWith("slicer.") && m !== "engine.get") mainState = true;
     try {
       return await (forActor(a, edits)[m as Method] as (p: unknown) => Promise<unknown>)(params);
     } finally {
@@ -260,8 +260,8 @@ export function niulangHandlers(workspace: string, features: Pick<ReadonlySet<st
   return out;
 }
 
-/** Shared by every design, or brought in from outside: the owner's (Qixi Q0058). */
-const OWNERS = new Set(["library.add"]);
+/** Shared by every design, or brought in from outside, or running a program of this computer (Qixi Q0094): the owner's (Qixi Q0058). */
+const OWNERS = new Set(["library.add", "slicer.get", "slicer.set", "slicer.slice", "slicer.open", "slicer.stop"]);
 /** Long work in the engine that writes nothing: not for someone who only looks. */
 const HEAVY = new Set(["clash.sweep", "draw.check", "mesh.look", "body.exact", "make.check", "strength.stop", "motion.stop"]);
 

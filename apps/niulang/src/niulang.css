@@ -318,6 +318,11 @@
 .nl-strength-bar { display: inline-block; width: 120px; height: 10px; border-radius: 999px; border: 1px solid var(--border); }
 .nl-strength-lines { flex: 1 1 100%; }
 .nl-strength-lines p { margin: 2px 0; }
+.nl-slice-layers { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
+.nl-slice-layers .nl-drive-slider { flex: 1 1 160px; min-width: 120px; }
+.nl-slice-at { min-width: 12em; font-variant-numeric: tabular-nums; }
+.nl-slice-kinds { display: inline-flex; flex-wrap: wrap; gap: 2px 10px; }
+.nl-slice-kinds i { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 4px; }
 /* The wired-up view (batch 45 N, Niulang 0255): the 3D fills the window, its card and hover words over it. */
 .nl-wired-kind { flex: 1; }
 .nl-wired-colour { flex: none; width: 9px; height: 9px; border-radius: 50%; border: 1px solid var(--border); margin-right: 5px; }

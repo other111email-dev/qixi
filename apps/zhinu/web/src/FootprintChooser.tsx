@@ -154,7 +154,7 @@ export function FootprintChooser({ client, project, part, onClose }: Props) {
   const shownFilters = row?.filters.join(" ") ?? "";
   return (
     <div className="chooser fp-chooser" role="dialog" aria-label={`Footprint for ${part}`}>
-      <input data-kept
+      <input
         ref={input}
         value={query}
         placeholder={`Search footprints for ${part}: 0603, SOT-23-5, QFN-24, USB C…`}
