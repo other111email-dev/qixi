@@ -241,6 +241,9 @@ uses() {
     v=$(as qixi ngspice --version 2>/dev/null </dev/null | grep -o 'ngspice-[0-9.]*' | head -1) || true
     say "simulations: this system's ${v:-ngspice}; Qixi is tested with ngspice-$(listed "$OPT/current" ngspice 4) (docs/server.md, --ngspice)"
   else say "simulations: none, there is no ngspice on this machine (docs/server.md)"; fi
+  # Said by Qixi itself when it starts, from inside its service: whether the sandbox works there (Q0095).
+  if [ -f "$CACHE/simulations/sandbox.txt" ]; then say "$(as qixi head -c 600 "$CACHE/simulations/sandbox.txt" 2>/dev/null </dev/null | head -1 | tr -d '\000-\037')"
+  elif ! command -v bwrap >/dev/null; then say "simulations are off: they need bubblewrap, which isn't installed (docs/server.md, Simulations)"; fi
 }
 
 # What Qixi finds of KiCad's libraries and the Arduino tools on this machine, asked of Qixi's own code with its settings.
@@ -741,11 +744,14 @@ RestrictRealtime=yes
 LockPersonality=yes
 ProtectControlGroups=yes
 ProtectKernelModules=yes
+ProtectKernelTunables=yes
+ProtectKernelLogs=yes
 ProtectHostname=yes
 RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK
 SystemCallArchitectures=native
-# Left out on purpose: MemoryDenyWriteExecute (Node compiles as it runs), and RestrictNamespaces, ProtectKernelTunables
-# and ProtectKernelLogs (bubblewrap, which contains the Python of simulation outputs, needs namespaces and all of /proc).
+# Left out on purpose: MemoryDenyWriteExecute (Node compiles as it runs) and RestrictNamespaces (bubblewrap, which contains
+# simulations and the Python of their outputs, makes them). The Protect… ones cover parts of /proc: then no sandbox can have
+# a /proc of its own under Ubuntu 24.04, and none of Qixi's asks for one (Q0095).
 
 [Install]
 WantedBy=multi-user.target
@@ -802,7 +808,7 @@ cmd_install() {
   find_node
   local t u
   for t in git tar gzip curl flock setsid pkill pnpm; do command -v "$t" >/dev/null || die "$t isn't installed (docs/server.md, 'Before you start')"; done
-  command -v bwrap >/dev/null || say "note: without bubblewrap, outputs of simulations that need Python don't run"
+  command -v bwrap >/dev/null || say "note: without bubblewrap no simulation runs (docs/server.md, Simulations)"
   lock
   [ ! -L "$OPT/current" ] || die "Qixi is installed already: use update --from <folder>"
   for u in "qixi /var/lib/qixi/home" "qixi-build /var/cache/qixi-build/home"; do

@@ -1,26 +1,32 @@
 #!/usr/bin/env node
 /**
  * server-try.mjs: a look through an installed Qixi server as a browser behind its proxy would (Q0064), for the throwaway
- * machine of .github/workflows/arm.yml. Signs in with a one-time link, simulates, runs a contained Python script and
+ * machines of .github/workflows/arm.yml and public-server.yml. Signs in with a one-time link, simulates, runs a contained Python script and
  * opens a STEP file, and prints what answered. It writes into the server's knowledge base: never point it at one in use.
  *
- *   node scripts/server-try.mjs <port> <the link that `qixi-server invite … --as owner` printed> [--want-own-programs]
+ *   node scripts/server-try.mjs <port, or https://<name>> <the link that `qixi-server invite … --as owner` printed> [--want-own-programs]
  *
+ * A port: this machine's own, with what a proxy adds made up. https://<name>: through the real proxy, from anywhere
+ * (NODE_EXTRA_CA_CERTS=<file> when it made its certificate itself).
+ *
+ * --want-no-simulations: fail unless this server refuses to simulate and says why (its sandbox was made not to work).
  * --want-own-programs: fail unless simulations use Qixi's own ngspice and Niulang its native engine.
  */
 import { readFileSync } from "node:fs";
 import { request } from "node:http";
+import { request as secure } from "node:https";
 import { createRequire } from "node:module";
 import { join } from "node:path";
 import { connectSession } from "../packages/core/src/index.ts";
 
-const [port, link, want] = process.argv.slice(2);
-if (!port || !link) throw new Error("server-try.mjs <port> <sign-in link> [--want-own-programs]");
+const [where, link, wanted] = process.argv.slice(2), want = wanted === "--want-own-programs";
+if (!where || !link) throw new Error("server-try.mjs <port, or https://<name>> <sign-in link> [--want-own-programs]");
 const root = join(import.meta.dirname, ".."), url = new URL(link), code = url.hash.slice(1);
+const outside = where.startsWith("https://"), to = outside ? new URL(where) : undefined;
 /** What the proxy adds. */
-const proxy = { host: url.host, "x-forwarded-for": "203.0.113.9", "x-forwarded-proto": "https", "x-forwarded-host": url.host };
+const proxy = outside ? {} : { host: url.host, "x-forwarded-for": "203.0.113.9", "x-forwarded-proto": "https", "x-forwarded-host": url.host };
 const ask = (path, headers, body) => new Promise((ok, no) => {
-  const r = request({ host: "127.0.0.1", port, path, method: body ? "POST" : "GET", headers: { ...proxy, ...headers } }, (res) => {
+  const r = (outside ? secure : request)({ host: to?.hostname ?? "127.0.0.1", port: outside ? to.port || 443 : where, path, method: body ? "POST" : "GET", headers: { ...proxy, ...headers } }, (res) => {
     let text = "";
     res.on("data", (d) => (text += d));
     res.on("end", () => ok({ status: res.statusCode, text, cookie: String(res.headers["set-cookie"] ?? "").split(";")[0] }));
@@ -50,15 +56,23 @@ check("Zhinü's page", page.status === 200 && page.text.includes("/assets/"), `H
 
 // The server's own WebSocket package: Node's built-in one doesn't send another Host.
 const WS = createRequire(join(root, "packages/server/package.json"))("ws");
-const s = await connectSession(`ws://127.0.0.1:${port}/rpc`, { kind: "human", id: "x" }, class extends WS {
-  constructor(to) {
-    super(to, { headers: { ...proxy, origin: url.origin, cookie } });
+const s = await connectSession(outside ? `wss://${to.host}/rpc` : `ws://127.0.0.1:${where}/rpc`, { kind: "human", id: "x" }, class extends WS {
+  constructor(at) {
+    super(at, { headers: { ...proxy, origin: url.origin, cookie } });
   }
 }, 30_000);
+await s.call("cell.importNetlist", { name: "server-try", text: "* divider\nV1 in 0 DC 10\nR1 in out 1k\nR2 out 0 1k\n.end\n" }).then((r) => s.call("cell.open", { id: r.designId }));
+if (wanted === "--want-no-simulations") {
+  const said = await s.call("sim.run", { analysis: { kind: "op" }, record: false }).then((r) => r.run.error ?? "it simulated", (e) => e.message);
+  check("without its sandbox the server simulates nothing", /Simulations are off on this server/.test(said), said);
+  s.close();
+  process.exit(failed.length ? 1 : 0);
+}
 const ngspice = await s.call("sim.status", { fresh: true });
 check("ngspice", ngspice.available && (!want || /-47/.test(ngspice.version ?? "")), `${ngspice.version} ${ngspice.path}`);
-await s.call("cell.importNetlist", { name: "server-try", text: "* divider\nV1 in 0 DC 10\nR1 in out 1k\nR2 out 0 1k\n.end\n" }).then((r) => s.call("cell.open", { id: r.designId }));
 await timed("a simulation: 10 V over two equal resistors", () => s.call("sim.run", { analysis: { kind: "op" }, record: false }), ({ run }) => [Math.abs((run.op?.voltages.out ?? 0) - 5) < 1e-6, run.error ?? `${run.simulator}, ${run.op?.voltages.out} V`]);
+const reaching = "t\n.include ../schematic/derived/circuit.cir\n.control\nshell cat /var/lib/qixi/config/access.json /etc/qixi/server.env\nshell env\nop\nwrite out.raw\n.endc\n.end\n";
+await timed("a simulation's own script runs, and gets neither the sign-in list nor the settings", () => s.call("sim.run", { text: reaching, record: false }), ({ run, log }) => [!run.error && /cat: \/var\/lib\/qixi\/config\/access\.json: No such file/.test(log) && !/"people"|"devices"|QIXI_|ZHINU_/.test(log), run.error ?? (log.match(/^.*cat:.*$/gm) ?? log.slice(-300))]);
 await s.call("examples.add", { id: "knob-dimmer" }).then((r) => s.call("cell.open", { id: r.designId }));
 // An old ngspice, as Ubuntu 22.04's 36, can't run a part's program, and Qixi says so.
 await timed("a simulation with an Arduino's program", () => s.call("sim.run", { analysis: { kind: "op" }, record: false }).catch((e) => ({ run: { error: e.message } })), ({ run }) => [!run.error || (!want && /can't run firmware/.test(run.error)), run.error ?? run.simulator]);

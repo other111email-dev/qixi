@@ -2,6 +2,8 @@
  * Session methods for simulation (D0098), merged into protocol.ts `Methods`.
  * The server host runs ngspice; the netlist is built in portable code.
  */
+import type { Element } from "./debug-sim.ts";
+import type { SimRisk } from "./sim-files.ts";
 import type { FirmwareChip, FirmwareRun } from "./firmware.ts";
 import type { VerilogPinMatch } from "./verilog.ts";
 import type { SimAnalysisInput, SimRun } from "./sim.ts";
@@ -46,7 +48,12 @@ export interface SimStatus {
   install?: string;
   /** OpenVAF, for Verilog-A models (D0122). */
   openvaf?: OpenvafStatus;
+  /** Linux: whether simulations run in the sandbox (Q0095); `why` when they don't. `needed`: a server, which then runs none. */
+  box?: { works: boolean; needed: boolean; why?: string };
 }
+
+/** Why nothing can be simulated here: ngspice isn't there, or a server's sandbox doesn't work (Q0095). */
+export const simulationsOff = (s: SimStatus): string => (s.box?.needed && !s.box.works ? (s.install ?? "Simulations are off on this server") : `ngspice isn't installed on this computer. ${s.install ?? ""}`.trim());
 
 /** A model checked against the symbols of the open cell's parts that use it (g2). */
 export interface SimModelPinCheck {
@@ -111,8 +118,8 @@ export interface SimFileInfo {
   form: SimForm;
   author: "human" | "agent";
   /** .control lines that reach outside the run (shell, other files). */
-  risks: { line: number; text: string; why: string }[];
-  /** An agent wrote risky lines and no person approved this text. */
+  risks: SimRisk[];
+  /** An agent wrote risky lines and no person approved this text. On a server whose sandbox works, scripts a person wrote there don't need it (Q0095). */
   needsApproval: boolean;
   latest?: SimRunInfo;
 }
@@ -297,6 +304,11 @@ export interface SimSetupMethods {
 export interface SimMethods extends SimSetupMethods {
   /** Is ngspice installed (`fresh`: look again)? Never downloads anything. */
   "sim.status": { params: { fresh?: boolean }; result: SimStatus };
+  /**
+   * Node voltages of a small circuit of Qixi's own (a debug tree's fault simulation), from the ngspice program on this
+   * computer; without `elements`: only its name. No `name`: it isn't there, use the built-in solver.
+   */
+  "sim.solve": { params: { elements?: Element[] }; result: { name?: string; volts?: [string, number][] } };
   /** The open design's SPICE netlist, with what has no model; `write`: also save it as exports/spice/<name>.cir. */
   "sim.netlist": { params: { write?: boolean; /** A row of the cell's table (Q0007): unfitted parts out. */ row?: string }; result: SimNetlistInfo };
   /**

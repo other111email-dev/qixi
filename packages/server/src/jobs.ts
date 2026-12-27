@@ -63,6 +63,10 @@ export interface RunSpec extends JobOwner {
   maxBuffer?: number;
   /** How far it is, from a line it wrote on stdout; undefined for a line that doesn't say. Shown in the job list. */
   progress?: (line: string) => { fraction?: number; text?: string } | undefined;
+  /** For a program that runs another one (the simulation box): the signal that ended that one, from the code it ends with. */
+  endedBy?: (code: number) => string | undefined;
+  /** The command is bubblewrap: stopping it ends what is in its box first. */
+  boxed?: boolean;
 }
 
 export interface RunResult {
@@ -107,6 +111,25 @@ function stop(child: ChildProcess, grace = KILL_GRACE_MS): void {
   }, grace);
   t.unref();
   child.once("exit", () => clearTimeout(t));
+}
+
+/**
+ * Stop bubblewrap and what is in it (Linux). A signal to bubblewrap alone isn't enough: ended while it is still making
+ * its box, it leaves the half-made one behind for ever, holding our pipes (Q0095). So: hold it still, end what it started
+ * (the first process of a box takes the rest along), then itself. It is our child and held still, so its children's
+ * numbers can't be another program's.
+ */
+function stopBox(child: ChildProcess): void {
+  if (child.exitCode !== null || child.signalCode !== null || !child.pid) return;
+  child.kill("SIGSTOP");
+  try {
+    const proc = `/proc/${child.pid}`, until = performance.now() + 50;
+    while (!/\) [TZX]/.test(readFileSync(`${proc}/stat`, "utf8")) && performance.now() < until);
+    for (const p of readFileSync(`${proc}/task/${child.pid}/children`, "utf8").split(" ").map(Number)) if (Number.isInteger(p) && p > 1) process.kill(p, "SIGKILL");
+  } catch {
+    // ended meanwhile
+  }
+  child.kill("SIGKILL");
 }
 
 /** Resident memory of a process in bytes (Linux; undefined elsewhere). */
@@ -241,7 +264,7 @@ export class JobRunner {
     const info = this.begin(what, (by) => {
       cancelled = true;
       cancelledBy = by;
-      if (child) stop(child);
+      if (child) (spec.boxed ? stopBox : stop)(child);
     });
     const max = spec.maxBuffer ?? 32 << 20;
     const done = new Promise<RunResult>((resolve, reject) => {
@@ -255,7 +278,7 @@ export class JobRunner {
       }
       const live = this.live.get(info.id);
       if (live && child.pid) live.info.pid = child.pid;
-      if (cancelled) stop(child);
+      if (cancelled) (spec.boxed ? stopBox : stop)(child);
       child.stdout!.setEncoding("utf8").on("data", (d: string) => {
         if (stdout.length < max) stdout += d;
         if (!spec.progress) return;
@@ -271,7 +294,7 @@ export class JobRunner {
       });
       const timer = spec.timeoutMs ? setTimeout(() => {
         timedOut = true;
-        if (child) stop(child);
+        if (child) (spec.boxed ? stopBox : stop)(child);
       }, spec.timeoutMs) : undefined;
       let settled = false;
       child.once("error", (e) => {
@@ -281,7 +304,8 @@ export class JobRunner {
         this.end(info.id, "failed", { error: e.message });
         reject(new JobError("failed", `${spec.command} didn't start: ${e.message}`, { stdout, stderr }));
       });
-      child.once("close", (code, signal) => {
+      child.once("close", (code, own) => {
+        const signal = own ?? (code === null ? undefined : spec.endedBy?.(code));
         if (settled) return;
         settled = true;
         clearTimeout(timer);

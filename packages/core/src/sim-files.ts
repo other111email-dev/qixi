@@ -264,6 +264,12 @@ export function unsafeCommand(cmd: string): string | undefined {
 }
 
 /**
+ * `script`: commands of ngspice (what the sandbox on a server holds, Q0095); `file`: reads a file elsewhere; `model`: a
+ * code model that starts a program or reads by a path.
+ */
+export interface SimRisk { line: number; text: string; kind: "script" | "file" | "model"; why: string }
+
+/**
  * What in a sim file needs the person's approval when an agent wrote it
  * (D0124). An allowlist, not a parser of ngspice's command language:
  * - every line of a `.control` script (ngspice commands can reach the shell,
@@ -275,34 +281,34 @@ export function unsafeCommand(cmd: string): string | undefined {
  * - `.include` / `.lib` of a file outside the knowledge base (`pathOk`; default: a plain relative path).
  * The person's own text runs as written.
  */
-export function simFileRisks(text: string, opts: { pathOk?: (path: string) => boolean } = {}): { line: number; text: string; why: string }[] {
+export function simFileRisks(text: string, opts: { pathOk?: (path: string) => boolean } = {}): SimRisk[] {
   const pathOk = opts.pathOk ?? plainRelativePath;
-  const out: { line: number; text: string; why: string }[] = [];
+  const out: SimRisk[] = [];
   let inControl = false;
   text.replace(/\r/g, "").split("\n").forEach((raw, i) => {
     const l = raw.trim();
-    if (i === 0 && /^\*\s*ng_script/i.test(l)) out.push({ line: i, text: raw, why: "this title makes ngspice run every line as a command" });
+    if (i === 0 && /^\*\s*ng_script/i.test(l)) out.push({ line: i, text: raw, kind: "script", why: "this title makes ngspice run every line as a command" });
     const hidden = /^\*\s*ng_script/i.test(l) ? undefined : commandComment(raw);
-    if (hidden) out.push({ line: i, text: raw, why: hidden });
+    if (hidden) out.push({ line: i, text: raw, kind: "script", why: hidden });
     if (startsControl(raw)) inControl = true;
     if (inControl) {
-      if (l && !/^[ \t]*\*/.test(raw) && !/^[ \t]*\.(control|endc)[ \t]*$/i.test(raw)) out.push({ line: i, text: raw, why: "a line of a .control script (ngspice commands can reach files and the shell)" });
+      if (l && !/^[ \t]*\*/.test(raw) && !/^[ \t]*\.(control|endc)[ \t]*$/i.test(raw)) out.push({ line: i, text: raw, kind: "script", why: "a line of a .control script (ngspice commands can reach files and the shell)" });
       if (endsControl(raw)) inControl = false;
       return;
     }
-    if (l.includes("`")) out.push({ line: i, text: raw, why: "backquotes run a shell command" });
+    if (l.includes("`")) out.push({ line: i, text: raw, kind: "script", why: "backquotes run a shell command" });
     if (isCircuitInclude(l)) return;
     const extra = ANALYSIS.test(l) ? unsafeCommand(analysisWords(l)) : undefined;
-    if (extra) out.push({ line: i, text: raw, why: extra });
+    if (extra) out.push({ line: i, text: raw, kind: "script", why: extra });
     const p = includePathOf(l);
-    if (p !== undefined && !pathOk(p)) out.push({ line: i, text: raw, why: `reads ${p}, outside the knowledge base` });
+    if (p !== undefined && !pathOk(p)) out.push({ line: i, text: raw, kind: "file", why: `reads ${p}, outside the knowledge base` });
   });
   // XSPICE (D0510): a code model that reaches outside ngspice, or one that reads a file by a path. Read on logical lines
   // (continuations joined, comments stripped, as ngspice does), reported on the line the statement starts on.
   const lines = text.replace(/\r/g, "").split("\n"), said = new Set(out.map((o) => `${o.line} ${o.why}`));
   for (const ll of spiceLogicalLines(text)) {
     const xs = /^(codemodel\b|\.model\s)/i.test(ll.text) ? xspiceRisk(ll.text) : undefined;
-    if (xs && !said.has(`${ll.line} ${xs}`)) out.push({ line: ll.line, text: lines[ll.line]!, why: xs });
+    if (xs && !said.has(`${ll.line} ${xs}`)) out.push({ line: ll.line, text: lines[ll.line]!, kind: "model", why: xs });
   }
   return out.sort((a, b) => a.line - b.line);
 }
