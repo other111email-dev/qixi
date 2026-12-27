@@ -84,7 +84,7 @@ export const MODULES: readonly ModuleManifest[] = [
     title: "Your slicer",
     core: false,
     why: "print time and filament from the person's own slicer, for those with a 3D printer; needs Cura on the computer (Qixi Q0094)",
-    methods: ["slicer.get", "slicer.set", "slicer.slice", "slicer.open", "slicer.stop"],
+    methods: ["slicer.get", "slicer.set", "slicer.slice", "slicer.open", "slicer.stop", "slicer.now"],
     cli: [],
     paths: [],
   },

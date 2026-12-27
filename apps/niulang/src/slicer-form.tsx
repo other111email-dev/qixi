@@ -18,8 +18,9 @@ export function SlicerForm() {
   const [top, setTop] = useState(0), [show, setShow] = useState(true), [note, setNote] = useState<string>();
   // What was asked last: an answer for another part, or an older one, isn't shown.
   const asked = useRef(0);
-  // The part being sliced for this row, until its answer, its error or a Stop.
-  const slicing = useRef<string | undefined>(undefined);
+  // The slice this row asked for: of which shape (slicer.now), and whether it still runs.
+  const mine = useRef<{ item: string; shape: Promise<string | undefined>; runs: boolean } | undefined>(undefined);
+  const [waiting, setWaiting] = useState(false);
   useEffect(() => {
     if (!open) return;
     if (!item) return void cancelSlicer();
@@ -28,13 +29,39 @@ export function SlicerForm() {
     s.call("slicer.get", {}).then((v) => live && setView(v), (e: Error) => live && setErr(e.message));
     return () => { live = false; };
   }, [open, item]);
-  // The part changed: its last answer is about another shape.
+  const halt = async () => {
+    const m = mine.current;
+    if (!m) return;
+    mine.current = undefined; asked.current++;
+    setBusy(false); setSaid(undefined);
+    if (m.runs) await s.call("slicer.stop", { item: m.item });
+  };
+  const fail = (e: Error) => setErr(e.message);
+  // The row goes (Done, another part, another 3D window in front): nobody would see its slice, so that ends too.
   useEffect(() => {
-    asked.current++; setSaid(undefined); setNote(undefined); setBusy(false);
-    const was = slicing.current;
-    slicing.current = undefined;
-    if (was) void s.call("slicer.stop", { item: was }).then(({ stopped }) => stopped && was === item && setNote("The part changed, so its slice was stopped."), (e: Error) => setErr(e.message));
-  }, [item, s.rev]);
+    if (!open || !item) return;
+    return () => { if (mine.current?.runs) void halt().catch(fail); };
+  }, [open, item]);
+  useEffect(() => { mine.current = undefined; setSaid(undefined); setNote(undefined); }, [item]);
+  // Something in the part's folder changed. A note or a measurement leaves the slice as it is; another shape doesn't.
+  useEffect(() => {
+    const m = mine.current;
+    if (!m) return;
+    void Promise.all([m.shape, s.call("slicer.now", { item: m.item, mark: true })]).then(async ([was, now]) => {
+      if (mine.current !== m || was === now.shape) return;
+      const ran = m.runs;
+      await halt();
+      setNote(ran ? "The part changed, so its slice was stopped." : "The part changed: slice it again.");
+    }).catch(fail);
+  }, [s.rev]);
+  // Another slice may be running (one at a time): said here, for that can take minutes.
+  useEffect(() => {
+    setWaiting(false);
+    if (!busy || !item) return;
+    let live = true;
+    const t = setInterval(() => void s.call("slicer.now", { item }).then((n) => live && setWaiting(n.waiting), () => undefined), 1000);
+    return () => { live = false; clearInterval(t); };
+  }, [busy, item]);
   const paths = open && show && said?.item === item ? said?.answer.paths : undefined;
   useEffect(() => {
     const v = s.viewer.current;
@@ -50,20 +77,21 @@ export function SlicerForm() {
   const slice = async () => {
     const n = ++asked.current;
     setBusy(true); setErr(undefined); setSaid(undefined); setNote(undefined);
-    slicing.current = item;
+    const m = { item, shape: s.call("slicer.now", { item, mark: true }).then((x) => x.shape, () => undefined), runs: true };
+    mine.current = m;
     try {
       // What is chosen in the slicer is left to it, so its own fine-tuning (an intent, a profile) stays in.
       const a = await s.call("slicer.slice", { item, paths: true, ...(printer ? { printer: printer.name } : {}), ...(material && material.name !== printer?.now.material ? { material: material.name } : {}), ...(quality && (quality !== printer?.now.quality || material?.name !== printer?.now.material) ? { quality } : {}) });
       if (asked.current === n) { setSaid({ item, answer: a }); setTop(a.paths?.layers.length ?? 0); setShow(true); s.setPicked(undefined); }
-    } catch (e) { if (asked.current === n) setErr((e as Error).message); } finally { if (asked.current === n) { setBusy(false); slicing.current = undefined; } }
+    } catch (e) { if (asked.current === n) setErr((e as Error).message); } finally { m.runs = false; if (asked.current === n) setBusy(false); }
   };
   // Stopped when the server says so; when it stopped nothing, the slice was done and its answer is on its way.
   const stop = async () => {
     const n = asked.current;
     try {
       const { stopped } = await s.call("slicer.stop", { item });
-      if (!stopped || slicing.current && asked.current !== n) return;
-      asked.current++; slicing.current = undefined;
+      if (!stopped || asked.current !== n) return;
+      asked.current++; mine.current = undefined;
       setBusy(false); setErr(undefined); setNote("Stopped.");
     } catch (e) { setErr((e as Error).message); }
   };
@@ -88,7 +116,7 @@ export function SlicerForm() {
         {choose("Printer", printer?.name, view!.printers.map((p) => p.name), (v) => setPick({ printer: v }))}
         {printer && choose("Material", material?.name, printer.materials.map((m) => m.name), (v) => setPick({ ...pick, material: v }))}
         {material && choose("Quality", quality, material.qualities, (v) => setPick({ ...pick, quality: v }))}
-        <button type="button" className="mini primary" disabled={busy || !printer || !material || !quality} onClick={() => void slice()}>{busy ? "Slicing…" : "Slice"}</button>
+        <button type="button" className="mini primary" disabled={busy || !printer || !material || !quality} onClick={() => void slice()}>{waiting ? "Waiting for another slice" : busy ? "Slicing…" : "Slice"}</button>
         {busy && <button type="button" className="mini" onClick={() => void stop()}>Stop</button>}
         <button type="button" className="mini" title="Opens Cura's own window with this part in it, to print it" onClick={() => void openIt()}>Open in Cura</button>
       </> : view && <>

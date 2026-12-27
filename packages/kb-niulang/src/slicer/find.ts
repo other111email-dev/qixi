@@ -8,7 +8,7 @@
  * Windows: refused in words, as the settings (38 000 characters) are longer than a command line may be there.
  */
 import { createHash } from "node:crypto";
-import { accessSync, constants, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { accessSync, constants, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { basename, delimiter, dirname, join, resolve } from "node:path";
 import { withoutKbEnv } from "@zhinu/core";
@@ -168,19 +168,28 @@ const HOUR = 3_600_000, OPENED_MS = 30 * 24 * HOUR;
 const swept = new Set<string>();
 /**
  * What a Qixi that was cut off left behind, once per server: half an unpacking and a slice's folder, both longer ago than
- * either may take, and the copies made for Cura's window a month ago. Real folders with these names only, never a link.
+ * either may take, and the copies made for Cura's window a month ago. Real folders only: never a link, nor through one.
  */
 function sweep(): void {
   const cache = cacheDir();
   if (swept.has(cache)) return;
   swept.add(cache);
-  for (const [dir, starts, ms] of [[cache, ".unpacking-", HOUR], [tmpdir(), SLICE_DIR, HOUR], [join(cache, "open"), "", OPENED_MS]] as const) {
-    let names: string[] = [];
-    try { names = readdirSync(dir).filter((n) => n.startsWith(starts)); } catch { /* not there: nothing left */ }
-    for (const n of names) try {
-      const s = lstatSync(join(dir, n));
-      if (s.isDirectory() && Date.now() - s.mtimeMs > ms) rmSync(join(dir, n), { recursive: true, force: true });
+  const folder = (p: string) => { try { return lstatSync(p).isDirectory(); } catch { return false; } };
+  const names = (p: string) => { try { return readdirSync(p); } catch { return []; } };
+  const ours = folder(cache);
+  for (const [dir, starts] of [...(ours ? [[cache, ".unpacking-"]] : []), [tmpdir(), SLICE_DIR]] as [string, string][]) {
+    for (const p of names(dir).filter((n) => n.startsWith(starts)).map((n) => join(dir, n))) try {
+      if (folder(p) && Date.now() - lstatSync(p).mtimeMs > HOUR) rmSync(p, { recursive: true, force: true });
     } catch { /* another person's, or gone meanwhile */ }
+  }
+  // Only what fileToOpen writes: a part's folder with .3mf files in it. Anything else there isn't Qixi's to remove.
+  const open = join(cache, "open");
+  if (ours && folder(open)) for (const d of names(open).map((n) => join(open, n)).filter(folder)) {
+    for (const f of names(d).filter((n) => n.endsWith(".3mf")).map((n) => join(d, n))) try {
+      const s = lstatSync(f);
+      if (s.isFile() && Date.now() - s.mtimeMs > OPENED_MS) rmSync(f);
+    } catch { /* gone meanwhile */ }
+    try { if (!names(d).length) rmdirSync(d); } catch { /* something came into it */ }
   }
 }
 

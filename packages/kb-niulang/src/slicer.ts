@@ -11,11 +11,13 @@ import { type CuraReady, fileToOpen, findCura, givenPath, keepPath, notHere, rea
 import { printersOf, resolveFor } from "./slicer/profiles-thread.ts";
 import { type LaidPaths, slice } from "./slicer/slice.ts";
 
-type H = { [M in "slicer.get" | "slicer.set" | "slicer.slice" | "slicer.open" | "slicer.stop"]: (p: Methods[M]["params"]) => Promise<Methods[M]["result"]> };
+type H = { [M in "slicer.get" | "slicer.set" | "slicer.slice" | "slicer.open" | "slicer.stop" | "slicer.now"]: (p: Methods[M]["params"]) => Promise<Methods[M]["result"]> };
 
 export interface SlicerContext {
   /** A part's bodies as triangles, fine enough to print; its title; the way up it is made (`params.set` making). */
   mesh(item: string, by: string): Promise<{ title: string; parts: PlacedMesh[]; up?: Vec3; left?: string[] }>;
+  /** Another one when the part's shape or its way up changed. */
+  mark(item: string): Promise<string>;
   isAgent(by: string): boolean;
 }
 
@@ -26,7 +28,7 @@ const gone = () => (process.env["QIXI_CURA"] === undefined && givenPath() ? `Cur
  * Slices from the call to the answer, so that Stop counts from the first second: finding Cura, unpacking it, its
  * profiles and the part's triangles take a while before there is an engine to stop. `job`: the engine's, once it runs.
  */
-interface Going { by: string; item: string; stopped?: boolean; job?: string; /** Waiting for its turn: ends the wait. */ wake?: () => void }
+interface Going { by: string; item: string; stopped?: boolean; job?: string; /** Waiting for its turn: ends the wait. */ wake?: () => void; waiting?: boolean }
 const going = new Set<Going>();
 /** One engine at a time, whoever asks: each takes every core and a lot of memory. The rest wait here, in order. */
 let before: Promise<unknown> = Promise.resolve();
@@ -35,7 +37,9 @@ async function inTurn<T>(g: Going, work: () => Promise<T>): Promise<T> {
   let done!: () => void;
   before = Promise.all([mine, new Promise<void>((ok) => { done = ok; })]);
   try {
+    g.waiting = true;
     await Promise.race([mine, new Promise<void>((ok) => { g.wake = ok; })]);
+    g.waiting = false;
     unlessStopped(g);
     return await work();
   } finally { done(); }
@@ -170,6 +174,7 @@ export function slicerHandlers(ctx: SlicerContext): H {
       for (const g of mine) { g.stopped = true; g.wake?.(); if (g.job) jobs.cancel(g.job, by); }
       return { stopped: mine.length };
     },
+    "slicer.now": async ({ item, mark, by }) => ({ ...(mark ? { shape: await ctx.mark(item) } : {}), waiting: [...going].some((g) => g.by === by && g.item === item && !!g.waiting && !g.stopped) }),
     // A window on the person's screen, which writes their Cura settings: theirs to open, never an agent's.
     "slicer.open": async ({ item, up, by }) => {
       if (ctx.isAgent(by)) throw new Error("Opening Cura's window is for the person: ask them to press Open in Cura in the Slice row under the 3D view");

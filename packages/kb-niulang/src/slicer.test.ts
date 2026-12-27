@@ -2,7 +2,7 @@
  * The person's own slicer (Qixi Q0094): with a stand-in for Cura (a small program and profiles written here, so no Cura
  * is needed), and one real slice where a Cura with a printer is on this computer.
  */
-import { appendFileSync, chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs";
+import { appendFileSync, chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -319,7 +319,7 @@ describe("slicing a part, with a stand-in for Cura", () => {
   const dir = join(top, "slice"), seen = join(dir, "seen.json");
   let s: ReturnType<typeof standIn>;
   const agent = { is: false };
-  const ctx = (up?: [number, number, number], size: [number, number, number] = [10, 20, 40]) => slicerHandlers({ mesh: async () => ({ title: "Box", parts: [{ name: "b", mesh: box(...size) }], ...(up ? { up } : {}) }), isAgent: () => agent.is });
+  const ctx = (up?: [number, number, number], size: [number, number, number] = [10, 20, 40]) => slicerHandlers({ mesh: async () => ({ title: "Box", parts: [{ name: "b", mesh: box(...size) }], ...(up ? { up } : {}) }), mark: async () => "m", isAgent: () => agent.is });
   const saw = () => JSON.parse(readFileSync(seen, "utf8")) as { args: string[]; stl: string; cwd: string; kb: string | null };
   beforeAll(() => { s = standIn(dir); });
   const use = (path: string | undefined = s.app) => {
@@ -462,6 +462,8 @@ describe("slicing a part, with a stand-in for Cura", () => {
     const second = expect(ctx()["slicer.slice"]({ item: "box", by: "Ada" })).rejects.toThrow("The slice was stopped by Ada"), third = ctx()["slicer.slice"]({ item: "box", by: "Kim" });
     await new Promise((ok) => setTimeout(ok, 400));
     expect(running()).toBe(1);
+    const waits = async (by: string) => (await ctx()["slicer.now"]({ item: "box", by })).waiting;
+    expect([await waits("Ben"), await waits("Ada"), await waits("Kim")]).toEqual([false, true, true]);
     expect(await ctx()["slicer.stop"]({ by: "Ada" })).toEqual({ stopped: 1 });
     await second; // while the first still runs
     expect(running()).toBe(1);
@@ -478,7 +480,7 @@ describe("slicing a part, with a stand-in for Cura", () => {
     await early;
     let go!: () => void, asked!: () => void;
     const wait = new Promise<void>((ok) => { go = ok; }), meshing = new Promise<void>((ok) => { asked = ok; });
-    const h = slicerHandlers({ mesh: async () => { asked(); await wait; return { title: "Box", parts: [{ name: "b", mesh: box(10, 20, 40) }] }; }, isAgent: () => false });
+    const h = slicerHandlers({ mesh: async () => { asked(); await wait; return { title: "Box", parts: [{ name: "b", mesh: box(10, 20, 40) }] }; }, mark: async () => "m", isAgent: () => false });
     const late = expect(h["slicer.slice"]({ item: "box", by: "Ben" })).rejects.toThrow("The slice was stopped by Ben");
     await meshing;
     expect(await h["slicer.stop"]({ by: "Ben" })).toEqual({ stopped: 1 });
@@ -518,14 +520,41 @@ describe("slicing a part, with a stand-in for Cura", () => {
     expect(["UltiMaker-Cura-5.8.1-linux-X64.AppImage", "Ultimaker_Cura-4.13.AppImage", "UltimakerCura.AppImage", "cura.AppImage", "UltiMaker Cura.app"].filter((n) => !isCuraName(n))).toEqual([]);
     expect(["Accurate-9.AppImage", "Curator.AppImage", "Obscura.app"].filter(isCuraName)).toEqual([]);
   });
-  it("clears what an interrupted unpacking or slice left, and old copies for the window; nothing recent", async () => {
+  /** The first use of Cura by a server whose cache and temporary folder are these. */
+  const firstUse = async (cache: string, temp: string) => {
+    const was = process.env["TMPDIR"];
     use();
-    const cache = join(dir, "cache-left"), temp = join(dir, "temp"), was = process.env["TMPDIR"], at = (d: string, hours: number) => { mkdirSync(d, { recursive: true }); put(join(d, "x"), "x"); const t = Date.now() / 1000 - hours * 3600; utimesSync(d, t, t); return d; };
-    const old = [at(join(cache, "slicers/.unpacking-aaaaaa"), 2), at(join(temp, "qixi-slice-aaaaaa"), 2), at(join(cache, "slicers/open/box"), 24 * 31)];
-    const kept = [at(join(cache, "slicers/.unpacking-bbbbbb"), 0), at(join(temp, "qixi-slice-bbbbbb"), 0), at(join(temp, "other"), 99), at(join(cache, "slicers/open/lid"), 24)];
     process.env["ZHINU_CACHE_DIR"] = cache; process.env["TMPDIR"] = temp;
     try { await ctx()["slicer.get"]({}); } finally { if (was === undefined) delete process.env["TMPDIR"]; else process.env["TMPDIR"] = was; }
+  };
+  /** A file whose own time and whose folder's are some hours ago. */
+  const aged = (f: string, hours: number) => { put(f, "x"); const t = Date.now() / 1000 - hours * 3600; utimesSync(f, t, t); utimesSync(dirname(f), t, t); return f; };
+  const MONTH = 24 * 31;
+  it("clears what an interrupted unpacking or slice left, and old copies for the window; nothing recent", async () => {
+    const cache = join(dir, "cache-left"), temp = join(dir, "temp"), open = join(cache, "slicers/open");
+    const old = [aged(join(cache, "slicers/.unpacking-aaaaaa/x"), 2), aged(join(temp, "qixi-slice-aaaaaa/x"), 2), aged(join(open, "box/Box.3mf"), MONTH)];
+    const kept = [aged(join(cache, "slicers/.unpacking-bbbbbb/x"), 0), aged(join(temp, "qixi-slice-bbbbbb/x"), 0), aged(join(temp, "other/x"), 99), aged(join(open, "lid/Lid.3mf"), 24), aged(join(open, "mixed/notes.txt"), MONTH)];
+    old.push(aged(join(open, "mixed/Mixed.3mf"), MONTH));
+    await firstUse(cache, temp);
     expect([old.filter(existsSync), kept.filter((d) => !existsSync(d))]).toEqual([[], []]);
+    expect(existsSync(join(open, "box"))).toBe(false); // its folder went with its last file
+  });
+  it("a copy written again just now stays, however old its folder is", async () => {
+    const cache = join(dir, "cache-again"), f = aged(join(cache, "slicers/open/box/Box.3mf"), MONTH), was = statSync(dirname(f)).mtimeMs;
+    writeFileSync(f, "again");
+    expect(statSync(dirname(f)).mtimeMs).toBe(was); // writing a file again doesn't change its folder's time
+    await firstUse(cache, join(dir, "temp"));
+    expect(existsSync(f)).toBe(true);
+  });
+  it("never deletes through a link: slicers, open, or a part's folder", async () => {
+    const theirs = join(dir, "theirs"), temp = join(dir, "temp"), files = ["a/plan.3mf", "open/a/plan.3mf", ".unpacking-x/plan.3mf"].map((f) => aged(join(theirs, f), MONTH));
+    const link = (at: string, to: string) => { mkdirSync(dirname(at), { recursive: true }); symlinkSync(to, at); };
+    link(join(dir, "cache-a/slicers"), theirs);
+    link(join(dir, "cache-b/slicers/open"), theirs);
+    link(join(dir, "cache-c/slicers/open/a"), join(theirs, "a"));
+    link(join(dir, "cache-c/slicers/.unpacking-y"), theirs);
+    for (const c of ["cache-a", "cache-b", "cache-c"]) await firstUse(join(dir, c), temp);
+    expect(files.filter((f) => !existsSync(f))).toEqual([]);
   });
   it("none there: says what to do instead", async () => {
     use(join(dir, "nowhere"));
@@ -546,8 +575,23 @@ describe("slicing a part, with a stand-in for Cura", () => {
     expect(readFileSync(log, "utf8").trim().split("\n")).toHaveLength(asked.length);
     expect(readdirSync(join(dir, "cache/slicers")).filter((d) => d !== "open")).toHaveLength(1); // "open": the files for its window
   });
+  it("the mark of a part is another one when its shape or way up changed, not for its material or a file beside it", async () => {
+    const kb = join(dir, "kb-mark"), item = "ecc83-enclosure";
+    cpSync(FIXTURE, kb, { recursive: true });
+    const h = makeHandlers(kb), mark = async () => (await h["slicer.now"]({ item, mark: true, by: "test" })).shape;
+    const first = await mark(), step = join(kb, (await h["item.get"]({ item })).bodies[0]!.step);
+    expect(first).toMatch(/^[0-9a-f]{16}$/);
+    await h["params.set"]({ item, material: "pc", by: "test" });
+    put(join(dirname(step), "note.txt"), "a note");
+    expect(await mark()).toBe(first);
+    appendFileSync(step, "\n");
+    const second = await mark();
+    expect(second).not.toBe(first);
+    await h["params.set"]({ item, making: { process: "fdm", up: [1, 0, 0] }, by: "test" } as never);
+    expect(await mark()).not.toBe(second);
+  });
   it("is the owner's: it runs a program of this computer", () => {
-    expect(["get", "set", "slice", "open", "stop"].map((m) => niulangAccess(`niulang.slicer.${m}`, {}))).toEqual(["owner", "owner", "owner", "owner", "owner"]);
+    expect(["get", "set", "slice", "open", "stop", "now"].map((m) => niulangAccess(`niulang.slicer.${m}`, {}))).toEqual(Array(6).fill("owner"));
   });
   it("time in words", () => expect([42, 537, 3600, 3725].map(timeWords)).toEqual(["1 min", "9 min", "1 h 0 min", "1 h 2 min"]));
 });

@@ -161,7 +161,7 @@ export const NIULANG_SESSION_METHODS = [
   "niulang.export.dxf", "niulang.export.parts",
   "niulang.sheet.flat",
   "niulang.engine.get",
-  "niulang.slicer.get", "niulang.slicer.set", "niulang.slicer.slice", "niulang.slicer.open", "niulang.slicer.stop",
+  "niulang.slicer.get", "niulang.slicer.set", "niulang.slicer.slice", "niulang.slicer.open", "niulang.slicer.stop", "niulang.slicer.now",
   "niulang.strength.get",
   "niulang.strength.field",
   "niulang.strength.set",

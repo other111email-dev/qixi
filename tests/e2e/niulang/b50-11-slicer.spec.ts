@@ -29,16 +29,27 @@ test("slice the enclosure, look through its layers", async ({ page }) => {
   await expect(row.getByTestId("slicer-note")).toHaveText("Stopped.");
   await expect(slice).toBeEnabled();
   await expect(row.getByTestId("slicer-answer")).toHaveCount(0);
-  // The part changes while it is sliced: the slice is stopped, and the row says so.
-  const d = await connectSession(`ws://localhost:${PORT}/rpc`, { kind: "human", id: "Ada" } as never, WebSocket as never);
+  const answer = row.getByTestId("slicer-answer"), note = row.getByTestId("slicer-note"), done = "Nothing was sent to a printer";
+  const as = (id: string) => connectSession(`ws://localhost:${PORT}/rpc`, { kind: "human", id } as never, WebSocket as never);
+  const item = "ecc83-enclosure", ada = await as("Ada"), ben = await as("Ben");
+  // The part is made another way up while it is sliced: the slice is stopped, and the row says so.
   await slice.click();
   await expect(row.getByRole("button", { name: "Stop" })).toBeVisible();
-  await d.call("niulang.params.set" as never, { item: "ecc83-enclosure", material: "pc" } as never);
-  await expect(row.getByTestId("slicer-note")).toHaveText("The part changed, so its slice was stopped.");
-  d.close();
+  await ada.call("niulang.params.set" as never, { item, making: { process: "fdm", up: [1, 0, 0] } } as never);
+  await expect(note).toHaveText("The part changed, so its slice was stopped.");
   await expect(slice).toBeEnabled();
+  await ada.call("niulang.params.set" as never, { item, making: null } as never);
+  // Somebody else's slice first: this one says that it waits. Then another material, which isn't the slicer's: it goes on.
+  const hers = (ada.call("niulang.slicer.slice" as never, { item } as never) as Promise<unknown>).catch(() => undefined);
   await slice.click();
-  await expect(row.getByTestId("slicer-answer")).toContainText("Nothing was sent to a printer", { timeout: 90_000 });
+  await expect(row.getByRole("button", { name: "Waiting for another slice" })).toBeVisible();
+  await ada.call("niulang.slicer.stop" as never, {} as never);
+  await hers;
+  await ada.call("niulang.params.set" as never, { item, material: "pc" } as never);
+  await expect(answer).toContainText(done, { timeout: 90_000 });
+  await ada.call("niulang.params.set" as never, { item, material: "abs" } as never);
+  await page.waitForTimeout(1500);
+  await expect(answer).toContainText(done);
   const all = Number(await viewer.getAttribute("data-slice"));
   expect(all).toBeGreaterThan(20);
   await expect(viewer).toHaveAttribute("data-slice-top", String(all));
@@ -51,5 +62,18 @@ test("slice the enclosure, look through its layers", async ({ page }) => {
   await expect(viewer).toHaveAttribute("data-slice-top", "12");
   await row.getByRole("button", { name: /^Done/ }).click();
   await expect(viewer).toHaveAttribute("data-slice", "");
+  // Another 3D window in front takes the row away, and its slice with it.
+  await page.keyboard.press("Shift+?");
+  await page.keyboard.type("slice");
+  await page.waitForTimeout(300);
+  await page.keyboard.press("Enter");
+  await slice.click();
+  await expect(row.getByRole("button", { name: "Stop" })).toBeVisible();
+  await page.getByRole("button", { name: "3D", exact: true }).first().click();
+  await expect(page.getByTestId("view-window")).toHaveCount(2);
+  await expect(row).toHaveCount(0);
+  await page.waitForTimeout(500);
+  expect((await ben.call("niulang.slicer.stop" as never, {} as never)) as unknown).toEqual({ stopped: 0 });
+  ada.close(); ben.close();
   expect(errors).toEqual([]);
 });

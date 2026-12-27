@@ -860,6 +860,11 @@ export interface Methods {
   "slicer.slice": { params: { item: string; printer?: string; material?: string; quality?: string; up?: Vec3; paths?: boolean; by: string }; result: SliceAnswer };
   /** Stops the slices this person or agent has asked for, of `item` or all: from the call on, also before the engine runs. How many it stopped. */
   "slicer.stop": { params: { item?: string; by: string }; result: { stopped: number } };
+  /**
+   * For a window that shows a slice. `shape`: a mark of what a slice is of (the bodies' files and the way up), asked for
+   * with `mark`; another mark, another shape. `waiting`: this person's slice of the part waits for another one to end.
+   */
+  "slicer.now": { params: { item: string; mark?: boolean; by: string }; result: { shape?: string; waiting: boolean } };
   /** Opens the slicer's own window with the part in it, on the computer Qixi runs on. People only. */
   "slicer.open": { params: { item: string; up?: Vec3; by: string }; result: { file: string; text: string } };
   /** DXF of one flat face (a ref, by id or name) for laser cutting (Niulang D0167), written into the knowledge base. */

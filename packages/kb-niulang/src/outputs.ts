@@ -5,7 +5,9 @@
  */
 import { tslotBody } from "./tslot.ts";
 import { configViewPath, writeConfigurations } from "./configs.ts";
+import { createHash } from "node:crypto";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { exactOnly, meshMass, oneMesh,
   applyExprs,
@@ -524,7 +526,15 @@ export function outputsCommands(ctx: OutputsContext) {
   };
 
   const handlers = { "export.parts": exportParts, "params.get": get, "params.set": set, "mass.get": mass, "export.mesh": exportMesh, "export.dxf": exportDxf } satisfies { [M in keyof Methods]?: H<M> };
-  return { handlers, forSlicer };
+  /** A mark of what forSlicer gives: each body's file as it is, and the way up. */
+  async function sliceMark(item: string): Promise<string> {
+    const { data: d } = await ctx.open(), it = itemOf(d, item), h = createHash("sha256");
+    const { bodies } = await placedBodies(d, it.value.id);
+    for (const b of bodies) h.update(`\n${b.body}\n`).update(await readFile(join(ctx.root, b.step)).catch(() => "not there"));
+    return h.update(JSON.stringify(tableOf(d, it.value.id).making?.up ?? null)).digest("hex").slice(0, 16);
+  }
+
+  return { handlers, forSlicer, sliceMark };
 }
 
 type ParamsSetAnswerRow = { body: string; status: string; volume?: number; text: string };
