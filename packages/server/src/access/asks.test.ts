@@ -7,7 +7,7 @@ import { join } from "node:path";
 import type { AccessMethods, Actor } from "@zhinu/core";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { serveApp } from "../http.ts";
-import { ASK_DAYS, ASK_KEPT_MS, looksLike, MAX_ASKS } from "./asks.ts";
+import { ANYONE_HOURS, ANYONE_MOST, ASK_DAYS, ASK_KEPT_MS, couldPassFor, looksLike, MAX_ASKS } from "./asks.ts";
 import { BEFORE_SIGN_IN } from "./before-sign-in.ts";
 import type { Gate } from "./gate.ts";
 import { accessHandlers } from "./handlers.ts";
@@ -82,6 +82,7 @@ class Browser {
     const u = new URL(there.yes(r.to));
     return this.ask(u.pathname + u.search, { fromElsewhere: true });
   }
+  enter = (headers: Record<string, string> = {}) => this.ask("/sign-in", { post: { enter: true }, headers });
   click = (headers: Record<string, string> = {}) => this.ask("/sign-in", { post: { ask: true }, headers });
   async who(): Promise<unknown> {
     const r = await this.ask("/api/whoami");
@@ -98,6 +99,7 @@ beforeEach(() => {
   ahead = 0;
   there.reset();
   said.length = 0;
+  store.stopAnyone();
   store.setAsking(false);
   store.setAsking(true);
 });
@@ -154,7 +156,7 @@ describe.each(["google", "github"] as const)("with %s", (service) => {
 
     const a = store.asksWaiting()[0]!;
     expect(a).toMatchObject({ service, suggest: `lin-${service}`, name: service === "google" ? is.email : is.login });
-    expect(store.letIn({ id: a.id, person: `Lin ${service}`, level: "viewer", by: "Ben" })).toEqual({ person: `Lin ${service}`, level: "viewer" });
+    expect(store.letIn({ id: a.id, person: `Lin ${service}`, level: "viewer", by: "Ben" })).toEqual({ name: `Lin ${service}`, level: "viewer" });
     expect(await b.who()).toBeUndefined(); // the same button first
     expect((await b.with(service)).status).toBe(200);
     expect(await b.who()).toBe(`Lin ${service}`);
@@ -223,6 +225,40 @@ describe("whose click it is", () => {
   });
 });
 
+describe("a page that is of no use any more", () => {
+  /** The page's own script with a made-up browser's parts; the button pressed, answered with this. */
+  const press = async (html: string, status: number, body: object) => {
+    let to = "";
+    const part = () => ({ textContent: "", disabled: false, onclick: undefined as (() => unknown) | undefined });
+    const parts: Record<string, ReturnType<typeof part>> = {}, get = (k: string) => (parts[k] ??= part());
+    const run = new Function("document", "location", "history", "sessionStorage", "fetch", /<script[^>]*>([\s\S]*)<\/script>/.exec(html)![1]!);
+    run({ getElementById: get, querySelector: get }, { origin: ORIGIN, replace: (x: string) => (to = x) }, { replaceState: () => undefined }, { getItem: () => null, removeItem: () => undefined }, async () => ({ status, json: async () => body }));
+    await get("on").onclick!();
+    const label = get("on").textContent, text = get("p").textContent;
+    if (label) await get("on").onclick!();
+    return { label, text, to, disabled: get("on").disabled };
+  };
+  it.each([["ask", false], ["come in", true]] as const)("%s: too old or the server started again, the button leads back to signing in; only too many tries can be tried again", async (_what, anyone) => {
+    if (anyone) store.letAnyoneIn({ level: "viewer", most: 3, by: "Ben" });
+    somebody();
+    const b = new Browser(), html = (await b.with()).body;
+    ahead = FLOW_MS + 1;
+    const late = anyone ? await b.enter() : await b.click();
+    expect(late.status).toBe(400);
+    expect(await press(html, late.status, JSON.parse(late.body) as object)).toEqual({ label: "Back to Qixi", text: expect.stringContaining("Start again"), to: "/", disabled: false });
+    expect(await press(html, 409, { ok: false, error: "Full" })).toMatchObject({ label: "Back to Qixi", text: "Full", to: "/" });
+    expect(await press(html, 429, { ok: false, error: "Wait" })).toEqual({ label: "", text: "Wait", to: "", disabled: false });
+  });
+});
+
+it("names that look alike: Greek, Cyrillic and Armenian letters, small capitals, and letters that show nothing", () => {
+  for (const [a, b] of [["Μei", "Mei"], ["Νina", "Nina"], ["Ηarry", "Harry"], ["ɡreg", "greg"], ["Beո", "Ben"], ["Bеn", "Ben"], ["ʙᴇɴ", "Ben"], ["Be\u3164n", "Ben"], ["Be\u200bn", "Ben"]] as const) expect([a, looksLike(a, b), couldPassFor(a, [b])]).toEqual([a, true, true]);
+  for (const [a, b] of [["Mei", "Lin"], ["Νίκος", "Мария"], ["李雷", "韩梅"]] as const) expect(looksLike(a, b), a).toBe(false);
+  // Where no owner looks, only plain letters: no list of twins is complete.
+  expect([couldPassFor("Ζωή", []), couldPassFor("zoe", [])]).toEqual([true, false]);
+  for (const c of "\u3164\u115F\u1160\uFFA0") expect(() => store.invite({ person: `Be${c}n`, level: "viewer", by: "Ben" })).toThrow(/letters/);
+});
+
 describe("the owner's yes", () => {
   it("never somebody who is here, nor a name that could be taken for theirs", () => {
     store.ask(account("Ben"));
@@ -233,7 +269,7 @@ describe("the owner's yes", () => {
     expect(() => store.letIn({ id: a.id, person: "", level: "viewer", by: "Ben" })).toThrow(/name/);
     expect(store.list().people.filter((p) => looksLike(p.name, "Ben"))).toEqual([{ name: "Ben", level: "owner" }]);
     expect(waits("Ben")).toBeTruthy();
-    expect(store.letIn({ id: a.id, person: "Another Ben", level: "editor", by: "Ben" }).person).toBe("Another Ben");
+    expect(store.letIn({ id: a.id, person: "Another Ben", level: "editor", by: "Ben" }).name).toBe("Another Ben");
   });
   it("never as owner, whoever asks for it", () => {
     store.ask(account("grab"));
@@ -297,7 +333,7 @@ describe("the session's methods", () => {
     const agent: Actor = { kind: "agent", model: "some-model", onBehalfOf: "Ben" } as Actor, id = l.asking!.waiting[0]!.id;
     expect(call("access.me", {})).toMatchObject({ asking: 1 });
     for (const f of [() => call("access.letIn", { id, person: "Ada", level: "viewer" }, agent), () => call("access.refuse", { id }, agent), () => call("access.asking", { on: true }, agent), () => call("access.list", {}, agent)]) expect(f).toThrow(/for a person to decide/);
-    expect(call("access.letIn", { id, person: "Ada", level: "viewer" })).toMatchObject({ level: "viewer" });
+    expect(call("access.letIn", { id, person: "Ada", level: "viewer" })).toEqual({ name: "Ada", level: "viewer" });
     expect(told).toEqual([1, 0]);
     expect(call("access.me", {})).not.toHaveProperty("asking");
     call("access.asking", { on: false });
@@ -326,10 +362,10 @@ describe("a flood", () => {
     await b.with();
     expect((await b.click()).status).toBe(200);
   });
-  it("of many: the list has an end, nobody is pushed out within a day, and nobody shut out for longer", () => {
+  it("of many: the list has an end, nobody is pushed out within a day, and then one place comes free", () => {
     store.ask(account("real"));
     for (let i = 1; i < MAX_ASKS; i++) store.ask(account(`flood-${i}`));
-    expect(() => store.ask(account("shut-out"))).toThrow(/Too many people wait/);
+    expect(() => store.ask(account("shut-out"))).toThrow(/list .* is full. A link .* always works/);
     expect([store.asksWaiting().length, !!waits("real")]).toEqual([MAX_ASKS, true]);
     ahead = ASK_KEPT_MS + 1000;
     expect(store.ask(account("next-day"))).toBe("waiting");
@@ -387,5 +423,162 @@ describe("time, restarts and other versions", () => {
     expect(readFileSync(FILE, "utf8")).toBe(`{"a-strangers-name`);
     expect(said.join("\n")).not.toContain("strangers-name");
     writeFileSync(FILE, had, { mode: 0o600 });
+  });
+});
+
+describe("anyone comes in, on a throwaway server", () => {
+  const on = (most = 5, level: "viewer" | "editor" = "editor") => store.letAnyoneIn({ level, most, by: "Ben" });
+  /** Back from the service, and the one press. */
+  const comes = async (b = new Browser(), service: "google" | "github" = "github") => {
+    const page = await b.with(service), r = page.body.includes(">Come in</button>") ? await b.enter() : undefined;
+    return { b, page, r, who: await b.who() };
+  };
+
+  it("never as owner, never without a number, and off until it is said", async () => {
+    for (const level of ["owner", "", undefined]) expect(() => store.letAnyoneIn({ level: level as never, most: 5, by: "Ben" })).toThrow(/never as owner/);
+    for (const most of [0, -1, 1.5, NaN, ANYONE_MOST + 1, undefined]) expect(() => store.letAnyoneIn({ level: "viewer", most: most as never, by: "Ben" })).toThrow(/at most/);
+    expect(store.anyone()).toBeUndefined();
+    somebody();
+    const { b, page } = await comes();
+    expect(page.body).not.toContain("Come in");
+    expect((await b.enter()).status).toBe(409);
+    expect(await b.who()).toBeUndefined();
+  });
+
+  it.each([["google", true], ["github", false]] as const)("%s, asking on: %s; told first, in with one press, and again without one", async (service, asking) => {
+    store.setAsking(asking);
+    on(5, "viewer");
+    somebody(`walker-${service}`);
+    const b = new Browser();
+    expect((await b.ask("/sign-in")).body).toContain("for now anyone may come in");
+    const page = await b.with(service);
+    expect([page.status, await b.who()]).toEqual([200, undefined]);
+    expect(page.body).toMatch(/Everybody here sees everything in it.*what you make too.*They will see you as walker-/);
+    expect(page.body).not.toContain("Ben");
+    expect((await b.enter({ origin: "https://evil.example" })).status).toBe(403);
+    expect((await new Browser().enter()).status).toBe(400);
+    expect(store.anyone()!.came).toBe(0);
+    expect(JSON.parse((await b.enter()).body)).toMatchObject({ ok: true, in: true, person: `walker-${service}` });
+    expect(await b.who()).toBe(`walker-${service}`);
+    expect(store.list().people.find((p) => p.name === `walker-${service}`)!.level).toBe("viewer");
+    const phone = new Browser();
+    expect((await phone.with(service)).body).toContain("signed in as");
+    expect([await phone.who(), store.anyone()!.came]).toEqual([`walker-${service}`, 1]);
+  });
+
+  it("the number holds when many press at the same moment; then the page is what it was: asking, or the refusal", async () => {
+    on(2);
+    const all: Browser[] = [];
+    for (let i = 0; i < 6; i++) {
+      somebody(`rush-${i}`);
+      all.push(new Browser());
+      expect((await all[i]!.with()).body).toContain(">Come in<");
+    }
+    const got = await Promise.all(all.map((b) => b.enter()));
+    expect(got.map((r) => r.status).sort()).toEqual([200, 200, 409, 409, 409, 409]);
+    expect((await Promise.all(all.map((b) => b.who()))).filter(Boolean)).toHaveLength(2);
+    expect(store.anyone()).toBeUndefined();
+    somebody("too-late");
+    expect((await new Browser().with()).body).toContain(">Ask to join<");
+    store.setAsking(false);
+    expect((await new Browser().with()).body).toContain("Only for people who were invited");
+  });
+
+  it("the same account pressed twice at once is one person", async () => {
+    on();
+    somebody("twice");
+    const [a, b] = [new Browser(), new Browser()];
+    await a.with();
+    await b.with();
+    expect((await Promise.all([a.enter(), b.enter()])).map((r) => r.status).sort()).toEqual([200, 409]);
+    expect(store.anyone()!.came).toBe(1);
+  });
+
+  it("the number and the end hold over a restart, two programs, and somebody being removed", async () => {
+    on(2);
+    const next = new AccessStore(cfg, () => Date.now() + ahead);
+    expect(next.comeIn(account("re-1"), "")).toBeTruthy();
+    expect(store.anyone()).toMatchObject({ came: 1, most: 2 });
+    expect(store.removePerson("re-1")).toBe(true);
+    expect(store.comeIn(account("start-2"), "")).toBeTruthy();
+    expect(new AccessStore(cfg).comeIn(account("start-3"), "")).toBeUndefined();
+    on(5);
+    ahead = ANYONE_HOURS * 3600_000 + 1000;
+    expect([store.anyone(), store.comeIn(account("next-day"), "")]).toEqual([undefined, undefined]);
+    // Who is in stays.
+    expect(store.list().people.map((p) => p.name)).toContain("start-2");
+  });
+
+  it("who was removed, signed out everywhere or refused doesn't walk in again, under another handle or on another day either", async () => {
+    on();
+    const is = somebody("pest"), first = await comes();
+    expect(first.who).toBe("pest");
+    store.removePerson("pest");
+    expect(await first.b.who()).toBeUndefined();
+    store.stopAnyone();
+    on();
+    there.is = { ...is, login: "nicer" };
+    expect((await comes()).page.body).toContain(">Ask to join<");
+    expect(store.comeIn({ service: "github", sub: String(is.id), name: "nicer" }, "")).toBeUndefined();
+    const out = account("out");
+    expect(store.comeIn(out, "")).toBeTruthy();
+    store.signOutPerson("out");
+    expect(store.comeIn(out, "")).toBeUndefined();
+    const no = account("no");
+    store.ask(no);
+    store.refuseAsk(waits("no")!.id, "Ben");
+    expect(store.comeIn(no, "")).toBeUndefined();
+    // Removed between the page and the press.
+    somebody("quick");
+    const b = new Browser();
+    await b.with();
+    store.stopAnyone();
+    expect((await b.enter()).status).toBe(409);
+  });
+
+  it("somebody who waits comes in, and waits no more", async () => {
+    const is = somebody("queue");
+    store.ask({ service: "github", sub: String(is.id), name: is.login });
+    on();
+    expect((await comes()).who).toBe("queue");
+    expect(waits("queue")).toBeUndefined();
+  });
+
+  it("names: nobody's here, nobody's who was, none of the house's, and all different", () => {
+    on(20);
+    const as = (name: string) => store.comeIn(account(name), "")!.person;
+    store.invite({ person: "Removed Rita", level: "viewer", by: "Ben" });
+    store.removePerson("Removed Rita");
+    const got = ["ben", "BEN-official", "b3n", "removed-rita", "owner", "qixi-admin", "...", "x".repeat(80)].map(as);
+    for (const g of got) expect(g).toMatch(/^Guest \d+$/);
+    expect(new Set(got).size).toBe(got.length);
+    expect(as("zoltan")).toBe("zoltan");
+    expect(as("zoltan")).toMatch(/^Guest/);
+    expect([couldPassFor("Lin", ["Ben"]), couldPassFor("ruben", ["Ben"])]).toEqual([false, true]);
+  });
+
+  it("an address Google doesn't call confirmed doesn't come in; one network alone doesn't take all the places", async () => {
+    on(ANYONE_MOST);
+    somebody("unsure");
+    there.is.verified = false;
+    expect((await comes(new Browser(), "google")).page.body).not.toContain("Come in");
+    const got: number[] = [];
+    for (let i = 0; i < BEFORE_SIGN_IN.join.burst + 1; i++) {
+      somebody(`crowd${i}`);
+      got.push((await comes(new Browser("198.51.100.99"))).r!.status);
+    }
+    expect([got.filter((x) => x === 200).length, got.at(-1)]).toEqual([BEFORE_SIGN_IN.join.burst, 429]);
+  });
+
+  it("an owner sees it and ends it with one press; an agent can't, and no method turns it on", () => {
+    const h = accessHandlers({ gate: () => gate, standing: () => ({ level: "owner", person: "Ben" }), connected: () => new Set() });
+    const c = { actor: { kind: "human", id: "Ben" } as Actor };
+    on(7, "viewer");
+    store.comeIn(account("seen"), "");
+    expect(h["access.list"]({}, c).asking!.anyone).toMatchObject({ level: "viewer", came: 1, most: 7, until: expect.any(String) });
+    expect(() => h["access.stopAnyone"]({}, { actor: { kind: "agent", model: "m", onBehalfOf: "Ben" } as Actor })).toThrow(/for a person/);
+    h["access.stopAnyone"]({}, c);
+    expect(h["access.list"]({}, c).asking).not.toHaveProperty("anyone");
+    expect(Object.keys(h).filter((m) => /anyone/i.test(m))).toEqual(["access.stopAnyone"]);
   });
 });

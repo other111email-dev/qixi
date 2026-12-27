@@ -328,13 +328,16 @@ export function kbInkHandlers(workspace: () => string | undefined, nodesOf?: Ink
       const cur = await inkFile(space); // nothing waits between this and the write
       // `replaces` (Niulang D0220, "Keep it flat"): the mark is rewritten in place and keeps who drew it and when;
       // as with kb.ink.remove, people may rewrite any ink, an agent only its own.
-      const old = replaces === undefined ? undefined : cur?.file.marks.find((m) => m.id === replaces);
-      if (replaces !== undefined && !old) throw new Error(`No ink ${replaces} in ${space}`);
+      const named = replaces === undefined ? undefined : cur?.file.marks.find((m) => m.id === replaces);
+      if (replaces !== undefined && !named) throw new Error(`No ink ${replaces} in ${space}`);
+      // A person's strokes sent again (the answer to the first was lost, Qixi Q0107) are the mark there is, known by who
+      // drew it and the strokes' ids: kept once, and as they are now if they were changed meanwhile (kept flat, followed
+      // their face). Not an agent's: it may well call each of its drawings "s1".
+      const strokeIds = (l: readonly Stroke[]) => JSON.stringify(l.map((s) => s.id));
+      const old = named ?? (actor.kind === "human" ? cur?.file.marks.find((m) => m.origin === "human" && m.by === byOf(actor) && strokeIds(m.strokes) === strokeIds(strokes)) : undefined);
       if (old && actor.kind !== "human" && !(old.origin === "ai" && old.by === actor.model)) throw new Error("An agent can only rewrite its own ink; ask the person to change theirs");
-      // The same strokes sent twice (the answer to the first was lost, Qixi Q0107) are kept once.
-      const plain = (l: readonly Stroke[]) => JSON.stringify(l.map(({ by: _, ...s }) => s));
-      const again = old ? undefined : cur?.file.marks.find((m) => m.by === byOf(actor) && plain(m.strokes) === plain(strokes));
-      if (again) return { id: again.id };
+      const plain = (l: readonly Stroke[], w: readonly InkWorld[] | undefined) => JSON.stringify([l.map(({ by: _, ...s }) => s), (w ?? []).map(({ through: _, ...x }) => x)]);
+      if (old && !named && plain(old.strokes, old.world) === plain(strokes, world)) return { id: old.id };
       const oldBy = new Map(old?.strokes.map((s) => [s.id, s.by]) ?? []);
       // Show through is kb.ink.through's (Niulang 0222): a rewrite (the 3D view writing followed ink back from its
       // copy) keeps each stroke's flag as the file has it now, so one set meanwhile (an agent's) isn't dropped.

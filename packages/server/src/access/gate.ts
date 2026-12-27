@@ -21,7 +21,7 @@ import { realpathSync } from "node:fs";
 import type { IncomingMessage, Server, ServerResponse } from "node:http";
 import { join, relative, sep } from "node:path";
 import type { Duplex } from "node:stream";
-import { type AccessAccount, type AccessAsk, type AccessLevel, AccessRefusal, SERVICE_NAME, type SignInService } from "@zhinu/core";
+import { type AccessAccount, type AccessLevel, type AccessList, AccessRefusal, SERVICE_NAME, type SignInService } from "@zhinu/core";
 import type { ServiceAccount } from "./accounts.ts";
 import { ASK_DAYS } from "./asks.ts";
 import { BeforeSignIn } from "./before-sign-in.ts";
@@ -117,10 +117,11 @@ export class Gate {
   }
 
   /** Whether people may ask to join, and who waits; undefined where nobody signs in with an account. */
-  asking(): { on: boolean; waiting: AccessAsk[] } | undefined {
+  asking(): AccessList["asking"] {
     if (!this.services().length) return undefined;
     try {
-      return { on: this.store.asking(), waiting: this.store.asksWaiting() };
+      const anyone = this.store.anyone();
+      return { on: this.store.asking(), waiting: this.store.asksWaiting(), ...(anyone ? { anyone } : {}) };
     } catch (e) {
       this.warn(e);
       return { on: false, waiting: [] };
@@ -361,7 +362,7 @@ export class Gate {
     res.end(page(nonce));
   }
   private page(res: ServerResponse, status: number, form: boolean) {
-    this.html(res, status, (nonce) => signInPage({ nonce, form, services: this.services(), asking: this.store.asking() }));
+    this.html(res, status, (nonce) => signInPage({ nonce, form, services: this.services(), asking: this.store.asking(), anyone: !!this.store.anyone() }));
   }
   private deviceCookie(req: IncomingMessage, r: { token: string; days?: number }): string {
     return `${this.cookieName(req)}=${r.token}; Path=/${this.https(req) ? "; Secure" : ""}; HttpOnly; SameSite=Strict${r.days ? `; Max-Age=${r.days * 86400}` : ""}`;
@@ -431,6 +432,11 @@ export class Gate {
       if (r) return done("Signed in", `You're signed in as ${r.person}.`, this.deviceCookie(req, r));
       if (purpose.for === "invite") return no(404, "This link doesn't work any more", "It was used, has ended or was replaced meanwhile. Ask the owner of this Qixi for a new one.");
       const whose = `This ${name} account${account.name ? ` (${account.name})` : ""} belongs to nobody here.`;
+      const as = this.store.comesInAs(account);
+      if (as) {
+        const text = `Anyone with a ${name} account may come in for now. Everybody here sees everything in it, what you make too: put in nothing private. They will see you as ${as}.`;
+        return this.html(res, 200, (nonce) => afterServicePage({ nonce, title: "Come in?", text, on: false, press: "enter" }), { "set-cookie": [over, this.askCookie(req, this.with!.sealAccount(account))] });
+      }
       if (!this.store.asking()) return no(403, "Only for people who were invited", `${whose} If you were invited, open your link first and choose ${name} there. Otherwise ask the owner of this Qixi.`);
       // Only an account that says something an owner can know somebody by.
       if (!account.name) return no(403, "Only for people who were invited", `${whose} ${name} hasn't confirmed its address, so the owner couldn't tell who asks. Ask them for a link.`);
@@ -440,7 +446,7 @@ export class Gate {
         return no(403, title, text);
       }
       const text = `${whose} You can ask the owner to let you in: they see this ${service === "google" ? "address" : "handle"} and since when you wait. If you were invited, open your link instead and choose ${name} there.`;
-      return this.html(res, 403, (nonce) => afterServicePage({ nonce, title: "You aren't in this Qixi yet", text, on: false, ask: true }), { "set-cookie": [over, this.askCookie(req, this.with!.sealAccount(account))] });
+      return this.html(res, 403, (nonce) => afterServicePage({ nonce, title: "You aren't in this Qixi yet", text, on: false, press: "ask" }), { "set-cookie": [over, this.askCookie(req, this.with!.sealAccount(account))] });
     } catch (e) {
       if (e instanceof SignInFault) {
         this.fault(e);
@@ -466,6 +472,19 @@ export class Gate {
     }
     const at = this.store.ask({ ...account, name: account.name });
     this.json(res, 200, { ok: true, ...askWords(at, account) }, { "set-cookie": this.askCookie(req, "") });
+  }
+
+  /** "Come in" was clicked, on a server that lets anyone in for now. */
+  private comeIn(req: IncomingMessage, res: ServerResponse, refuse: (status: number, body?: { error?: string }) => void): void {
+    const account = this.with?.openAccount(this.cookie(req, this.cookieName(req, "ask")));
+    if (!account?.name || !this.services().includes(account.service)) return refuse(400, { error: START_AGAIN });
+    // As for a request to join: one address alone doesn't use up all the places.
+    const wait = this.before.ask(req, "join");
+    if (wait) return this.json(res, 429, { ok: false, error: "Many people came from your network. Try again in an hour, or ask the owner of this Qixi for a link." }, { "retry-after": String(wait) });
+    const r = this.store.comeIn(account, String(req.headers["user-agent"] ?? ""));
+    if (!r) return refuse(409, { error: `This Qixi doesn't let everybody in any more. Sign in with ${SERVICE_NAME[account.service]} again to see what you can do.` });
+    res.setHeader("set-cookie", [this.askCookie(req, ""), this.deviceCookie(req, r)]);
+    this.json(res, 200, { ok: true, in: true, person: r.person });
   }
 
   /**
@@ -495,13 +514,14 @@ export class Gate {
       } finally {
         clearTimeout(late);
       }
-      let p: { code?: unknown; look?: unknown; service?: unknown; link?: unknown; ask?: unknown };
+      let p: { code?: unknown; look?: unknown; service?: unknown; link?: unknown; ask?: unknown; enter?: unknown };
       try {
         p = JSON.parse(body) as typeof p;
       } catch {
         return no(400);
       }
       if (p?.ask === true) return this.askToJoin(req, res, no);
+      if (p?.enter === true) return this.comeIn(req, res, no);
       if (p?.service !== undefined) return await this.startWith(req, res, p, no);
       if (typeof p?.code !== "string" || p.code.length > 100) return no(400);
       if (p.look) {

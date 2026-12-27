@@ -10,7 +10,13 @@ import type { InkMark } from "@qixi/workbench";
 import type { ViewInkMark } from "./view-ink.ts";
 
 /** What of an unsaved stroke is kept over a reload: enough to send it again. */
-export interface KeptInk { space: InkSpace; strokes: Stroke[]; world?: InkWorld[]; at: string }
+export interface KeptInk {
+  space: InkSpace; strokes: Stroke[]; world?: InkWorld[]; at: string;
+  /** Show through asked for and not in the file yet, by stroke. */
+  through?: [string, boolean][];
+  /** Erased, but it may be in the file: it was sent and no answer came. */
+  gone?: true;
+}
 /** Where unsaved ink is kept while the page is away (the browser's: `tabInkKeep`; tests: a list). */
 export interface InkKeep { read(): KeptInk[]; write(list: KeptInk[]): void; close?(): void }
 
@@ -18,7 +24,8 @@ export interface InkKeep { read(): KeptInk[]; write(list: KeptInk[]): void; clos
 export class InkNotSaved extends Error {
   readonly kept: string[];
   constructor(why: string, kept: string[]) {
-    super(`Not saved yet: ${why.replace(/[.\s]+$/, "")}. The drawing stays here and is tried again.`);
+    const said = why.replace(/[.\s]+$/, "");
+    super(kept.length ? `Not saved yet: ${said}. The drawing stays here and is tried again.` : `Not erased from the knowledge base yet: ${said}. It is tried again.`);
     this.kept = kept;
   }
 }
@@ -42,6 +49,8 @@ interface Unsaved {
   mark: ViewInkMark;
   /** Its id in the knowledge base, once it has one, and what was sent last. */
   real?: string;
+  /** It was sent, so it may be in the file though no answer came. */
+  asked?: true;
   sent?: { strokes: Stroke[]; world: InkWorld[] | undefined };
   through: Map<string, boolean>;
   gone?: true;
@@ -56,13 +65,14 @@ interface Unsaved {
 export const RETRY_MS = [2000, 5000, 15_000, 30_000, 60_000];
 let made = 0;
 
-export function unsavedInk(s: InkSaving, keep?: InkKeep) {
+/** `who`: the person's id, as their saved ink has it (what goes along to the chat is looked up by it). */
+export function unsavedInk(s: InkSaving, keep?: InkKeep, who = "human") {
   const list = new Map<string, Unsaved>();
   /** What an unsaved mark became, for a button pressed just as it was saved. */
   const became = new Map<string, string>();
   let closed = false;
   const store = () => {
-    if (!closed) keep?.write([...list.values()].filter((e) => !e.gone).map(({ mark: m }) => ({ space: m.space, strokes: m.strokes, at: m.at!, ...(m.world ? { world: m.world } : {}) })));
+    if (!closed) keep?.write([...list.values()].map(({ mark: m, through, gone }) => ({ space: m.space, strokes: m.strokes, at: m.at!, ...(m.world ? { world: m.world } : {}), ...(through.size ? { through: [...through] } : {}), ...(gone ? { gone } : {}) })));
   };
   const changed = () => (store(), s.changed());
   const ids = (strokes: readonly Stroke[]) => strokes.map((x) => x.id).join("\n");
@@ -73,6 +83,9 @@ export function unsavedInk(s: InkSaving, keep?: InkKeep) {
     if (closed) keep?.write(keep.read().filter((k) => ids(k.strokes) !== ids(e.mark.strokes)));
   };
 
+  /** Its saved mark, by the strokes: for one whose answer was lost. */
+  const inFile = (e: Unsaved) => s.saved(e.key).find((m) => ids(m.strokes) === ids(e.mark.strokes));
+
   /** Until the file says what is shown. */
   async function save(e: Unsaved): Promise<void> {
     let removed = false;
@@ -81,7 +94,15 @@ export function unsavedInk(s: InkSaving, keep?: InkKeep) {
       const now = { strokes: e.mark.strokes, world: e.mark.world };
       const ink = { space: e.mark.space, strokes: now.strokes, ...(now.world ? { world: now.world.map(({ through: _, ...w }) => w) } : {}) }; // Show through is said by who sets it, on its own
       if (!e.real) {
-        if (e.gone) break;
+        if (e.gone) {
+          if (!e.asked) break;
+          await s.reread(e.key);
+          const there = inFile(e);
+          if (!there) break;
+          e.real = there.id;
+          continue;
+        }
+        e.asked = true;
         e.real = await s.put(e.key, ink);
         e.sent = now;
         became.set(e.id, e.real);
@@ -112,7 +133,7 @@ export function unsavedInk(s: InkSaving, keep?: InkKeep) {
     return (e.running ??= save(e).then(() => undefined, async (x: unknown) => {
       const why = x instanceof Error ? x.message : String(x);
       // Erased before it was ever saved, or removed by someone else meanwhile: nothing left to save.
-      const over = (e.gone && !e.real) || (e.real && (await s.reread(e.key).then(() => !s.saved(e.key).some((m) => m.id === e.real), () => false)));
+      const over = (e.gone && !e.real && !e.asked) || (e.real && (await s.reread(e.key).then(() => !s.saved(e.key).some((m) => m.id === e.real), () => false)));
       if (over) {
         drop(e);
         changed();
@@ -122,15 +143,20 @@ export function unsavedInk(s: InkSaving, keep?: InkKeep) {
       const ms = RETRY_MS[e.tries++];
       if (ms !== undefined && !closed) e.timer = setTimeout(() => { run(e).catch(() => undefined); }, ms);
       changed();
-      throw new InkNotSaved(why, [e.id]);
+      throw new InkNotSaved(why, e.gone ? [] : [e.id]);
     }).finally(() => { delete e.running; }));
   }
   const add = (ink: KeptInk): Unsaved => {
-    const e: Unsaved = { id: `unsaved-${++made}`, key: inkSpaceKey(ink.space), through: new Map(), tries: 0, mark: undefined as never };
-    e.mark = { id: e.id, space: ink.space, strokes: ink.strokes, by: "human", origin: "human", kept: true, at: ink.at, ...(ink.world ? { world: ink.world } : {}) };
+    // The stroke's id in it: another page's "unsaved-1" is another drawing (what was shown to the chat is remembered by id).
+    const e: Unsaved = { id: `unsaved-${++made}-${ink.strokes[0]?.id}`, key: inkSpaceKey(ink.space), through: new Map(ink.through ?? []), tries: 0, mark: undefined as never, ...(ink.gone ? { gone: true, asked: true } : {}) };
+    e.mark = { id: e.id, space: ink.space, strokes: ink.strokes, by: who, origin: "human", kept: true, at: ink.at, ...(ink.world ? { world: ink.world } : {}) };
     list.set(e.id, e);
     return e;
   };
+
+  const cellOf = (e: Unsaved) => (e.mark.space as { item?: string }).item;
+  const failing = (of: (item: string | undefined) => boolean) => [...list.values()].filter((e) => e.why && !e.gone && of(cellOf(e)));
+  const said = (f: Unsaved[]) => (f.length ? { count: f.reduce((n, e) => n + e.mark.strokes.length, 0), why: f.at(-1)!.why! } : undefined);
 
   return {
     /** Shown from now on; `save` sends it, `forget` takes it back. */
@@ -138,6 +164,16 @@ export function unsavedInk(s: InkSaving, keep?: InkKeep) {
       const e = add({ ...ink, at: new Date().toISOString() });
       changed();
       return { save: async () => (await run(e), e.real ?? e.id), forget: () => (drop(e), changed()) };
+    },
+    /** Saved marks to be erased where that failed, and it isn't known whether they are gone: out of sight, and tried again. */
+    eraseLater(key: string, marks: readonly InkMark[]): void {
+      for (const m of marks) {
+        const e = add({ space: m.space as InkSpace, strokes: m.strokes, at: m.at ?? new Date().toISOString(), gone: true });
+        e.real = m.id;
+        e.key = key;
+        run(e).catch(() => undefined);
+      }
+      changed();
     },
     /** What the last page (or the last connection) had not saved: shown again and sent. Sent twice is kept once (`kb.ink.put`). */
     bringBack(): void {
@@ -161,6 +197,7 @@ export function unsavedInk(s: InkSaving, keep?: InkKeep) {
     change(id: string, to: { world?: InkWorld[]; strokes?: Stroke[] }): Promise<void> {
       const e = list.get(id)!;
       e.mark = { ...e.mark, ...to };
+      for (const w of to.world ?? []) if (w.kind === "flat") e.through.delete(w.stroke); // nothing to show through any more
       changed();
       return run(e);
     },
@@ -171,7 +208,7 @@ export function unsavedInk(s: InkSaving, keep?: InkKeep) {
       const world = e.mark.world?.map((w) => {
         if (!strokes.includes(w.stroke) || w.kind === "flat") return w;
         const { through: _, ...rest } = w;
-        return on ? { ...rest, through: { by: "human", at: new Date().toISOString(), origin: "human" as const } } : rest;
+        return on ? { ...rest, through: { by: who, at: new Date().toISOString(), origin: "human" as const } } : rest;
       });
       const same = e.sent && e.sent.world === e.mark.world;
       e.mark = { ...e.mark, ...(world ? { world } : {}) };
@@ -183,8 +220,8 @@ export function unsavedInk(s: InkSaving, keep?: InkKeep) {
     erase(id: string): Promise<void> {
       const e = list.get(id)!;
       e.gone = true;
-      // Never answered for, and nothing under way: there is nothing to remove.
-      if (!e.real && !e.running) {
+      // Never sent: there is nothing to remove. Sent without an answer, it is looked for in the file.
+      if (!e.real && !e.running && !e.asked) {
         drop(e);
         changed();
         return Promise.resolve();
@@ -195,10 +232,14 @@ export function unsavedInk(s: InkSaving, keep?: InkKeep) {
     /** How many are on their way now (not those that failed and wait). */
     saving: () => [...list.values()].filter((e) => e.running).length,
     /** Ink of a cell that couldn't be saved, and why. */
-    failed(item: string): { count: number; why: string } | undefined {
-      const f = [...list.values()].filter((e) => e.why && !e.gone && (e.mark.space as { item?: string }).item === item);
-      return f.length ? { count: f.reduce((n, e) => n + e.mark.strokes.length, 0), why: f.at(-1)!.why! } : undefined;
+    failed: (item: string) => said(failing((i) => i === item)),
+    /** The same of all other cells: one may be gone, and then no window of its own can say it. */
+    failedElsewhere(item: string): { count: number; why: string; cells: string[] } | undefined {
+      const f = failing((i) => i !== item), sum = said(f);
+      return sum && { ...sum, cells: [...new Set(f.map((e) => (e.mark.space as { title?: string; item?: string }).title ?? cellOf(e) ?? ""))] };
     },
+    /** The ids of those. */
+    elsewhere: (item: string) => failing((i) => i !== item).map((e) => e.id),
     async again(): Promise<void> {
       const all = await Promise.allSettled([...list.values()].filter((e) => e.why).map((e) => ((e.tries = 0), run(e))));
       const bad = all.find((r) => r.status === "rejected");
@@ -213,12 +254,15 @@ export function unsavedInk(s: InkSaving, keep?: InkKeep) {
   };
 }
 
+/** Its name in the tab: the person's, and the knowledge base's where the address names one (`/k/<id>/`, Qixi Q0111: a server with several). */
+export const keptInkName = (who: string, pathname: string): string => `qixi.unsavedInk:${/^\/k\/([a-z0-9]{1,32})(?=\/|$)/.exec(pathname)?.[0].concat(":") ?? ""}${who}`;
+
 /**
  * The tab keeps unsaved ink over a reload, as it does unsaved text (Zhinü D0534): for the same person, in this tab only.
  * While there is any, closing the page asks first (a stroke is normally saved long before anyone could).
  */
 export function tabInkKeep(who: string): InkKeep {
-  const name = `qixi.unsavedInk:${who}`;
+  const name = keptInkName(who, location.pathname);
   const ask = (e: BeforeUnloadEvent) => e.preventDefault();
   let kept = true, leaving = false;
   const asks = (on: boolean) => (on && !leaving ? window.addEventListener : window.removeEventListener).call(window, "beforeunload", ask as EventListener);

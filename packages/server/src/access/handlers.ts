@@ -111,6 +111,10 @@ export function accessHandlers(host: AccessHandlerHost): Handlers {
       gate(c).store.setAsking(!!on);
       return null;
     },
+    "access.stopAnyone": (_p, c) => {
+      gate(c).store.stopAnyone();
+      return null;
+    },
     "access.letIn": ({ id, person, level }, c) => gate(c).store.letIn({ id: String(id), person, level, by: c.actor.id }),
     "access.refuse": ({ id }, c) => {
       gate(c).store.refuseAsk(String(id), c.actor.id);

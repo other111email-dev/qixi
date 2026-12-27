@@ -16,10 +16,10 @@ import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { closeSync, mkdirSync, openSync, readFileSync, rmSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
-import { type AccessAccount, type AccessAsk, type AccessDevice, type AccessInvite, type AccessLevel, type AccessPerson, AccessRefusal, PERMISSION, SERVICE_NAME } from "@zhinu/core";
+import { type AccessAccount, type AccessAnyone, type AccessAsk, type AccessDevice, type AccessInvite, type AccessLevel, type AccessPerson, AccessRefusal, PERMISSION, SERVICE_NAME } from "@zhinu/core";
 import { z } from "zod";
 import { type Account, type Accounts, readAccounts, type ServiceAccount, writeAccounts, writeSecret } from "./accounts.ts";
-import { ASK_DAYS, ASK_KEPT_MS, AsksFile, looksLike, MAX_ASKS } from "./asks.ts";
+import { ANYONE_HOURS, ANYONE_MOST, ASK_DAYS, ASK_KEPT_MS, type Asks, AsksFile, couldPassFor, looksLike, MAX_ASKS } from "./asks.ts";
 
 export const ACCESS_SCHEMA_VERSION = 1;
 /** Choices, not measurements (Q0058): a link is for now, a device is asked again a few times a year. */
@@ -75,12 +75,14 @@ const same = (a: string, b: string) => fold(a) === fold(b);
 export const personKey = (s: string): string => fold(s);
 const fold = (s: string) => s.normalize("NFKC").trim().replace(/\s+/g, " ").toLowerCase();
 
+/** Letters by Unicode's book that show nothing: Hangul's fillers. */
+const BLANK = /[\u115F\u1160\u3164\uFFA0]/;
 /** A person's name as it is kept, or why it can't be one: it ends up in every record they make. */
 export function personName(raw: unknown): string {
   const name = typeof raw === "string" ? raw.normalize("NFKC").trim().replace(/\s+/g, " ") : "";
   if (!name) throw new Error("Say who the link is for: their name");
   // No control or invisible characters (two names that look the same), and no name JavaScript objects have already.
-  if (name.length > 60 || !/^[\p{L}\p{M}\p{N}\p{P}\p{S} ]+$/u.test(name) || !/[\p{L}\p{N}]/u.test(name) || name in {} || fold(name) in {}) throw new Error("A name is letters, digits and signs, at most 60 characters");
+  if (name.length > 60 || BLANK.test(name) || !/^[\p{L}\p{M}\p{N}\p{P}\p{S} ]+$/u.test(name) || !/[\p{L}\p{N}]/u.test(name) || name in {} || fold(name) in {}) throw new Error("A name is letters, digits and signs, at most 60 characters");
   return name;
 }
 
@@ -474,7 +476,7 @@ export class AccessStore {
         q.waiting = q.waiting.filter(this.alive);
         if (q.waiting.length >= MAX_ASKS) {
           const oldest = q.waiting.reduce((a, b) => (b.at < a.at ? b : a));
-          if (now - Date.parse(oldest.at) < ASK_KEPT_MS) throw new AccessRefusal("Too many people wait for an answer here just now. Try again tomorrow, or ask the owner of this Qixi for a link");
+          if (now - Date.parse(oldest.at) < ASK_KEPT_MS) throw new AccessRefusal("The list of people who ask to join is full. A link from the owner of this Qixi always works");
           q.waiting = q.waiting.filter((x) => x !== oldest);
         }
         q.waiting.push({ id: randomUUID(), service: account.service, sub: account.sub, name: account.name, at: new Date(now).toISOString(), expires: new Date(now + ASK_DAYS * 86400_000).toISOString() });
@@ -508,7 +510,7 @@ export class AccessStore {
    * An owner says yes: somebody new on the list, whom this account signs in from now on. Never a person who is here already:
    * whoever asks could call themselves that. Never an owner.
    */
-  letIn(o: { id: string; person: string; level: AccessLevel; by: string }): { person: string; level: AccessLevel } {
+  letIn(o: { id: string; person: string; level: AccessLevel; by: string }): AccessPerson {
     const name = personName(o.person);
     const level = Level.exclude(["owner"]).safeParse(o.level).data;
     if (!level) throw new Error("Somebody who asked comes in as viewer or editor. You can change that afterwards");
@@ -522,7 +524,7 @@ export class AccessStore {
       f.people.push(person);
       this.addAccount(f, person, { service: x.service, sub: x.sub, name: x.name });
       this.askNote((q) => void q.joined.push({ id: x.id, service: x.service, sub: x.sub, name: x.name, person: person.id, level, at: new Date(this.now()).toISOString(), by: o.by }));
-      return { person: name, level };
+      return { name, level };
     });
     this.onAsks();
     return r;
@@ -538,6 +540,83 @@ export class AccessStore {
       });
     });
     this.onAsks();
+  }
+
+  // ---- anyone comes in, for a throwaway server (Q0110, point 11) ----
+
+  /** From now on whoever has an account at the service comes in, for ANYONE_HOURS or until `most` did. Said by whoever runs the machine. */
+  letAnyoneIn(o: { level: AccessLevel; most: number; by: string }): AccessAnyone {
+    const level = Level.exclude(["owner"]).safeParse(o.level).data;
+    if (!level) throw new Error("Strangers come in as viewer or editor, never as owner");
+    if (!Number.isInteger(o.most) || o.most < 1 || o.most > ANYONE_MOST) throw new Error(`Say how many may come in at most: a number from 1 to ${ANYONE_MOST}`);
+    const now = this.now(), anyone = { level, most: o.most, came: 0, at: new Date(now).toISOString(), until: new Date(now + ANYONE_HOURS * 3600_000).toISOString(), by: o.by };
+    this.write(() => this.asks.change((q) => void (q.anyone = anyone)));
+    return { level, most: o.most, came: 0, until: anyone.until };
+  }
+  /** Ended now. Who came in stays. False: it wasn't on. */
+  stopAnyone(): boolean {
+    return this.write(() => {
+      const on = !!this.anyoneOf(this.asks.read());
+      if (this.asks.read()?.anyone) this.asks.change((q) => void delete q.anyone);
+      return on;
+    });
+  }
+  private anyoneOf(q: Asks | undefined): Asks["anyone"] {
+    const a = q?.anyone;
+    return a && a.came < a.most && Date.parse(a.until) > this.now() ? a : undefined;
+  }
+  /** While it is on. A file that can't be read: it isn't. */
+  anyone(): AccessAnyone | undefined {
+    this.asking(); // says once in the log when the file is broken
+    try {
+      const a = this.anyoneOf(this.asks.read());
+      return a && { level: a.level, most: a.most, came: a.came, until: a.until };
+    } catch {
+      return undefined;
+    }
+  }
+
+  /** Not one an owner said no to, nor one that was somebody's here and was ended: removing somebody has to hold. */
+  private mayComeIn(q: Asks | undefined, account: ServiceAccount): boolean {
+    return !!this.anyoneOf(q) && !q!.refused.some((x) => isAccount(x, account)) && !q!.ended.some((x) => isAccount(x, account));
+  }
+  /** What an account would be called if it came in now; undefined: it can't. */
+  comesInAs(account: ServiceAccount): string | undefined {
+    if (!account.name || !this.anyone() || !this.mayComeIn(this.asks.read(), account)) return undefined;
+    return this.guestName(this.read(), account.name);
+  }
+  /** No owner looks at it, so nothing that could pass for somebody here or somebody who was. */
+  private guestName(f: File, handle: string): string {
+    const taken = [...f.people, ...(this.ids()?.gone ?? [])].map((p) => p.name);
+    try {
+      const name = personName(handle.replace(/(.)@.*$/, "$1"));
+      if (!couldPassFor(name, taken)) return name;
+    } catch {
+      /* not a name */
+    }
+    for (let i = 1; ; i++) if (!taken.some((t) => looksLike(t, `Guest ${i}`))) return `Guest ${i}`;
+  }
+
+  /** Somebody new, and their browser signed in, in one step, so the count holds. Undefined: not any more, or not this account. */
+  comeIn(account: ServiceAccount, userAgent: string): { token: string; person: string; days: number } | undefined {
+    const token = secret();
+    const r = this.write((f) => {
+      const q = this.asks.read(), a = this.anyoneOf(q);
+      if (!a || !account.name || !this.mayComeIn(q, account)) return undefined;
+      if (readAccounts(this.dir).accounts.some((x) => isAccount(x, account) && f.people.some((p) => p.id === x.person))) throw new AccessRefusal(`You are in already: sign in with ${SERVICE_NAME[account.service]} again`);
+      if (f.people.length >= MAX_PEOPLE) throw new AccessRefusal("This Qixi is full");
+      const person = { name: this.guestName(f, account.name), level: a.level, id: randomUUID() };
+      f.people.push(person);
+      this.addAccount(f, person, account, (x) => this.addDevice(f, person.name, token, userAgent, x));
+      // Not askNote: somebody who can't be counted doesn't come in.
+      this.asks.change((x) => {
+        x.anyone!.came++;
+        x.joined.push({ id: randomUUID(), service: account.service, sub: account.sub, name: account.name!, person: person.id, level: a.level, at: new Date(this.now()).toISOString(), by: `let-anyone-in, ${a.by}` });
+      });
+      return { token, person: person.name, days: DEVICE_DAYS };
+    });
+    if (r) this.onAsks();
+    return r;
   }
 
   /** Whom an owner said no to. */
@@ -752,5 +831,6 @@ export class AccessStore {
   }
 }
 
+export { ANYONE_HOURS, ANYONE_MOST } from "./asks.ts";
 /** Whether two names are the same person's. */
 export const samePerson = same;

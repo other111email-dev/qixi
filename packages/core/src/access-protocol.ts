@@ -63,6 +63,15 @@ export interface AccessAsk {
   was?: { person: string; at: string };
 }
 
+/** Whoever has an account comes in without a yes (Q0110, point 11): turned on in the server's terminal only, for a throwaway server. */
+export interface AccessAnyone {
+  level: Exclude<AccessLevel, "owner">;
+  /** So many came in, of so many who may. */
+  came: number;
+  most: number;
+  until: string;
+}
+
 /**
  * How this connection is known. `open`: from this computer with sign-in off (the default in a source checkout). `key`:
  * a program of a person's own (their Claude Code) with a key they made for it.
@@ -101,7 +110,7 @@ export interface AccessList {
   /** What people sign in with besides links (Q0106); none: left out. */
   accounts?: AccessAccount[];
   /** Whether people who weren't invited may ask to join, and who waits (Q0110); left out where people can't sign in with an account. */
-  asking?: { on: boolean; waiting: AccessAsk[] };
+  asking?: { on: boolean; waiting: AccessAsk[]; anyone?: AccessAnyone };
   signIn: boolean;
   /** The addresses other devices open: a server's public one (Q0059), or those on the Wi-Fi (ZHINU_LAN=1); none: only this computer reaches Qixi. */
   lan: string[];
@@ -129,6 +138,8 @@ export interface AccessMethods {
   "access.removePerson": { params: { person: string }; result: null };
   /** Let people who weren't invited ask to join (Q0110), or not: then the requests that wait end. */
   "access.asking": { params: { on: boolean }; result: null };
+  /** Nobody comes in without a yes any more. Turning that on is for the server's terminal. */
+  "access.stopAnyone": { params: Record<string, never>; result: null };
   /** Yes to a request: somebody new, under a name that nobody here has, whom that account signs in. */
   "access.letIn": { params: { id: string; person: string; level: Exclude<AccessLevel, "owner"> }; result: AccessPerson };
   /** No to a request: that account can't ask again. */

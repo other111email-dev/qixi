@@ -8,6 +8,8 @@
  *  - `ended`: accounts that somebody here signed in with until it was ended or they were removed: an owner sees that when
  *    one of them asks.
  *
+ *  - `anyone`: for a throwaway server, whoever has an account comes in without a yes, until a time or a number is reached.
+ *
  * An account is the service's own id, as in accounts.ts; `name` is only for people to read. Strangers fill this file, so
  * each list has an end. A file of its own: an older Qixi leaves it alone, and one that can't be read stops asking and
  * nothing else.
@@ -20,9 +22,16 @@ import { writeSecret } from "./accounts.ts";
 
 /** Choices, not measurements: how long a request waits for an answer. */
 export const ASK_DAYS = 14;
-/** Requests waiting at once. When the list is full, one that waited ASK_KEPT_MS makes room: a flood shuts nobody out for longer than that, and pushes nobody out sooner. */
+/**
+ * Requests waiting at once. When the list is full, one that waited ASK_KEPT_MS makes room, so nobody is pushed out within
+ * their first day. It doesn't keep a place for anybody: many accounts that try all the time take each one that comes free,
+ * and a new person may not get on the list while that goes on. Links work, and an owner can empty the list.
+ */
 export const MAX_ASKS = 50;
 export const ASK_KEPT_MS = 86400_000;
+/** "Let anyone in" (Q0110, point 11) ends by itself after this, and lets in no more than a list of people can hold beside the owners. */
+export const ANYONE_HOURS = 24;
+export const ANYONE_MOST = 100;
 /** Of answers and ended accounts: then the oldest goes. */
 const MAX_KEPT = 500;
 
@@ -30,6 +39,7 @@ const Account = { service: z.enum(SIGN_IN_SERVICES), sub: z.string().min(1).max(
 const Asks = z.object({
   schemaVersion: z.literal(1),
   on: z.boolean(),
+  anyone: z.object({ level: z.enum(["viewer", "editor"]), most: z.number().int(), came: z.number().int(), at: z.string(), until: z.string(), by: z.string() }).optional(),
   waiting: z.array(z.object({ id: z.string(), ...Account, name: z.string(), at: z.string(), expires: z.string() })),
   refused: z.array(z.object({ id: z.string(), ...Account, name: z.string(), at: z.string(), by: z.string() })),
   joined: z.array(z.object({ id: z.string(), ...Account, name: z.string(), person: z.string(), level: z.string(), at: z.string(), by: z.string() })),
@@ -80,12 +90,30 @@ export class AsksFile {
   }
 }
 
-/** Letters that look like another one: the common ones of Cyrillic and Greek, and the digits people swap for letters. */
+/** Letters that look like another one: common ones of Greek, Cyrillic and Armenian, small capitals, and the digits people swap for letters. */
 const TWIN: Record<string, string> = {
-  а: "a", в: "b", е: "e", ѕ: "s", і: "l", ј: "j", к: "k", м: "m", н: "h", о: "o", р: "p", с: "c", т: "t", у: "y", х: "x", ӏ: "l", ԁ: "d", ԝ: "w", г: "r",
-  α: "a", β: "b", ε: "e", η: "n", ι: "l", κ: "k", μ: "u", ν: "v", ο: "o", ρ: "p", τ: "t", υ: "u", χ: "x", ı: "l", ß: "b",
-  "0": "o", "1": "l", i: "l", "3": "e", "5": "s", "|": "l", "!": "l", "@": "a", $: "s",
+  а: "a", в: "b", е: "e", ѕ: "s", і: "l", ј: "j", к: "k", м: "m", н: "h", о: "o", р: "p", с: "c", т: "t", у: "y", х: "x", ӏ: "l", ԁ: "d", ԝ: "w", г: "r", һ: "h", ԛ: "q", п: "n",
+  α: "a", β: "b", ε: "e", η: "n", ι: "l", κ: "k", μ: "u", ν: "v", ο: "o", ρ: "p", τ: "t", υ: "u", χ: "x", ϲ: "c", ϳ: "j", ı: "l", ß: "b",
+  ո: "n", ս: "u", օ: "o", հ: "h", ց: "g", զ: "q", յ: "j", ք: "p", ւ: "l",
+  ɡ: "g", ɑ: "a", ɩ: "l", ɪ: "l", ʀ: "r", ʏ: "y", ʙ: "b", ʜ: "h", ʟ: "l", ɴ: "n", ɢ: "g", ᴀ: "a", ᴄ: "c", ᴅ: "d", ᴇ: "e", ᴊ: "j", ᴋ: "k", ᴍ: "m", ᴏ: "o", ᴘ: "p", ᴛ: "t", ᴜ: "u", ᴠ: "v", ᴡ: "w", ᴢ: "z",
+  "0": "o", "1": "l", i: "l", "3": "e", "5": "s", "8": "b", "|": "l", "!": "l", "@": "a", $: "s",
 };
-const looks = (name: string) => [...name.normalize("NFKD").toLowerCase()].map((c) => TWIN[c] ?? c).join("").replace(/[^\p{L}\p{N}]/gu, "").replace(/rn/g, "m").replace(/vv/g, "w");
+/** Greek capitals look like other letters than their small ones do: looked at before a name is made small. */
+const CAPITAL: Record<string, string> = { Α: "a", Β: "b", Ε: "e", Ζ: "z", Η: "h", Ι: "l", Κ: "k", Μ: "m", Ν: "n", Ο: "o", Ρ: "p", Τ: "t", Υ: "y", Χ: "x" };
+const twin = (c: string) => {
+  const small = CAPITAL[c] ?? c.toLowerCase();
+  return TWIN[small] ?? small;
+};
+const looks = (name: string) => [...name.normalize("NFKD").replace(/\p{Default_Ignorable_Code_Point}/gu, "")].map(twin).join("").replace(/[^\p{L}\p{N}]/gu, "").replace(/rn/g, "m").replace(/vv/g, "w");
 /** Whether two names could be taken for each other. Rough on purpose, and only ever a reason to choose another name. */
 export const looksLike = (a: string, b: string): boolean => looks(a) === looks(b) && looks(a) !== "";
+/** Names nobody gets without an owner having looked at them. */
+const NOT_A_GUEST = ["qixi", "zhinu", "niulang", "owner", "admin", "administrator", "root", "system", "support", "claude"].map(looks);
+/** Stricter, where no owner looks at the name: other letters than a to z (no list of twins is complete), one name in the other, or a name of the house. */
+export const couldPassFor = (name: string, people: readonly string[]): boolean => {
+  const a = looks(name);
+  return !a || /[^\x20-\x7e]/.test(name) || NOT_A_GUEST.some((x) => a.includes(x)) || people.some((p) => {
+    const b = looks(p);
+    return a === b || (Math.min(a.length, b.length) > 1 && (a.includes(b) || b.includes(a)));
+  });
+};

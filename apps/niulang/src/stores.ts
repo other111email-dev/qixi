@@ -44,6 +44,10 @@ export type NiulangInkStore = InkStore & {
   rewrite(list: { id: string; world: InkWorld[]; strokes: Stroke[] }[]): Promise<void>;
   /** Strokes on a cell that couldn't be saved (still shown, and tried again), and why (Qixi Q0107). */
   notSaved(cell: string): { count: number; why: string } | undefined;
+  /** The same of all other cells (one may be gone, and has no window to say it). */
+  notSavedElsewhere(cell: string): { count: number; why: string; cells: string[] } | undefined;
+  /** Give up the unsaved strokes of all other cells. */
+  discardElsewhere(cell: string): Promise<void>;
   /** Try those again now. */
   saveAgain(): Promise<void>;
   /** The connection is over: what isn't saved is kept for the next store. */
@@ -61,9 +65,10 @@ function describeWithWorld(space: InkSpace, marks: InkMark[], info: Parameters<t
  * Ink kept in the knowledge base, one file per place (`kb.ink.*`). `load()` reads every place with ink;
  * after each change only that place is read again (the session sends no ink events yet, S1's note).
  * Ink that isn't kept (`keep: false`) lives in this page only. A stroke is shown as soon as it is added, with its place
- * in the model, and saved behind that (ink-unsaved.ts, Qixi Q0107). `keep`: where unsaved ink outlives a reload.
+ * in the model, and saved behind that (ink-unsaved.ts, Qixi Q0107). `keep`: where unsaved ink outlives a reload; `me`: whose
+ * ink is drawn here.
  */
-export function kbInkStore(call: KbCall, events?: KbInkEvents, keep?: InkKeep): NiulangInkStore {
+export function kbInkStore(call: KbCall, events?: KbInkEvents, keep?: InkKeep, me?: string): NiulangInkStore {
   /** The 3D windows' readers, by window id. */
   const embeds = new Map<string, { cell: string; fn: InkEmbed; here?: (ink: NewInk) => boolean }>();
   /** Marks by space key. */
@@ -72,18 +77,25 @@ export function kbInkStore(call: KbCall, events?: KbInkEvents, keep?: InkKeep): 
   let all: InkMark[] = [];
   const fns = new Set<() => void>();
   const changed = () => {
-    all = [...[...byKey].flatMap(([k, l]) => unsaved.over(k, l.filter((m) => !going.has(m.id)))), ...unsaved.marks(), ...local];
+    all = [...[...byKey].flatMap(([k, l]) => unsaved.over(k, l.filter((m) => !going.has(m.id) && !swapped.has(m.id)))), ...unsaved.marks(), ...local];
     for (const f of fns) f();
   };
   /** Saved marks being erased: out of sight at once. */
   const going = new Set<string>();
+  /** The same for marks being changed for others, until it is known how that went. */
+  const swapped = new Set<string>();
   const keyOf = (id: string) => [...byKey].find(([, l]) => l.some((m) => m.id === id))?.[0];
   /** The newest reading of each place asked for: an older answer that comes in after it is dropped, and waits for it. */
   const newest = new Map<string, Promise<void>>();
+  /** When the reading a place has now was asked for: `load` keeps one that is newer than its list. */
+  const readAt = new Map<string, number>();
+  let asks = 0;
   const reread = (key: string): Promise<void> => {
+    const asked = ++asks;
     const mine: Promise<void> = call("kb.ink.get", { space: key }).then(({ ink }) => {
       const last = newest.get(key);
       if (last && last !== mine) return last;
+      readAt.set(key, asked);
       if (ink.length) byKey.set(key, ink.map(markOf));
       else byKey.delete(key);
       return undefined;
@@ -96,7 +108,7 @@ export function kbInkStore(call: KbCall, events?: KbInkEvents, keep?: InkKeep): 
     remove: async (space, id) => void (await call("kb.ink.remove", { space, ids: [id] })),
     through: async (space, id, strokes, on) => void (await call("kb.ink.through", { space, marks: [id], strokes, on })),
     reread, saved: (key) => byKey.get(key) ?? [], changed: () => changed(),
-  }, keep);
+  }, keep, me);
   /**
    * "Put it in 3D" and "Keep it flat" on their way: what each stroke is to be, by its id, from the click until this page
    * has read it back. An Undo pressed in between asks `flat`, and would otherwise put the stroke back as it was before
@@ -148,6 +160,8 @@ export function kbInkStore(call: KbCall, events?: KbInkEvents, keep?: InkKeep): 
   };
   const store: NiulangInkStore = {
     notSaved: (cell) => unsaved.failed(cell),
+    notSavedElsewhere: (cell) => unsaved.failedElsewhere(cell),
+    discardElsewhere: (cell) => store.erase(unsaved.elsewhere(cell)),
     saveAgain: () => unsaved.again(),
     saving: () => unsaved.saving(),
     close: () => unsaved.close(),
@@ -267,9 +281,13 @@ export function kbInkStore(call: KbCall, events?: KbInkEvents, keep?: InkKeep): 
       unsaved.bringBack();
       // Every place's ink in one call (batch 41 v1: was one kb.ink.get per place, 13 on Ben's knowledge base). A server
       // from before (no `ink` in the answer) is read place by place as then.
+      const asked = ++asks;
       const { spaces } = await call("kb.ink.list", { marks: true });
-      byKey.clear();
+      // The list takes a while: a stroke saved meanwhile (here or in another window) isn't in it, and that place was read again.
+      const older = (key: string) => (readAt.get(key) ?? 0) < asked;
+      for (const key of [...byKey.keys()]) if (older(key)) byKey.delete(key);
       await Promise.all(spaces.map(async (s) => {
+        if (!older(s.space)) return;
         if (!s.ink) return reread(s.space);
         if (s.ink.length) byKey.set(s.space, s.ink.map(markOf));
       }));
@@ -285,14 +303,29 @@ export function kbInkStore(call: KbCall, events?: KbInkEvents, keep?: InkKeep): 
     },
     async change({ erase, add }) {
       // The new ones are shown as the old ones go, and sent when those are gone from the file.
+      const olds = erase.map(unsaved.now).flatMap((id) => {
+        const key = unsaved.has(id) ? undefined : keyOf(id);
+        return key ? [{ key, mark: byKey.get(key)!.find((m) => m.id === id)! }] : [];
+      });
+      for (const o of olds) swapped.add(o.mark.id);
       const news = add.map((ink) => (inkLifetime(ink.space) === "persisted" ? begin(ink) : addLocal(ink)));
       try {
         if (erase.length) await store.erase(erase);
       } catch (e) {
-        for (const x of news) if (typeof x !== "string") x.forget();
-        for (const x of news) if (typeof x === "string") local.splice(local.findIndex((m) => m.id === x), 1);
-        changed();
-        throw e;
+        // The answer may be what got lost. Only when the old ones are all known to be in the file still are they shown
+        // again and the new ones let go; else the new ones may be the only copy: they are saved, and the old ones erased later.
+        const read = new Map(await Promise.all([...new Set(olds.map((o) => o.key))].map(async (k) => [k, await reread(k).then(() => true, () => false)] as const)));
+        const there = (o: (typeof olds)[number]) => !!byKey.get(o.key)?.some((m) => m.id === o.mark.id);
+        if (olds.length === erase.length && olds.every((o) => read.get(o.key) && there(o))) {
+          for (const o of olds) swapped.delete(o.mark.id);
+          for (const x of news) if (typeof x !== "string") x.forget();
+          for (const x of news) if (typeof x === "string") local.splice(local.findIndex((m) => m.id === x), 1);
+          changed();
+          throw e;
+        }
+        for (const o of olds) if (!read.get(o.key) || there(o)) unsaved.eraseLater(o.key, [o.mark]);
+      } finally {
+        for (const o of olds) swapped.delete(o.mark.id);
       }
       return Promise.all(news.map((x) => (typeof x === "string" ? x : x.save())));
     },

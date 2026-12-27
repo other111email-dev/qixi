@@ -44,9 +44,25 @@ describe("ink in the knowledge base, saved on its own", () => {
     const first = await put(1, "x"), again = await put(1, "x");
     expect(again.id).toBe(first.id);
     expect(await get(1)).toEqual(["x"]);
-    // The same id with another drawing is another stroke (an agent's "s1").
-    expect((await put(1, "x", {}, 9)).id).not.toBe(first.id);
-    expect(await get(1)).toEqual(["x", "x"]);
+    // An agent may call each of its drawings "s1": another drawing under the same id is another mark.
+    const agent: Actor = { kind: "agent", model: "m", provider: "p" } as Actor;
+    const by = (at: number) => ink["kb.ink.put"]({ space: inkSpaceKey(space(2)), ink: { space: space(2), strokes: [stroke("s1", at)] } } as never, agent);
+    expect((await by(9)).id).not.toBe((await by(1)).id);
+    expect(await get(2)).toEqual(["s1", "s1"]);
+  });
+
+  it("sent again after a lost answer, a stroke is the mark there is, as it is now: kept flat, or where its face went", async () => {
+    const at = (kind: "surface" | "flat", x = 1) => put(0, "x", { ink: { space: space(0), strokes: [stroke("x", x)], world: [{ stroke: "x", kind, points: kind === "flat" ? [] : [[x, 0, 10], [2, 0, 10]], words: "" }] } });
+    const marks = async () => (await ink["kb.ink.get"]({ space: inkSpaceKey(space(0)) }, ben)).ink;
+    const first = await at("surface"), [was] = await marks();
+    await ink["kb.ink.through"]({ space: inkSpaceKey(space(0)), marks: [first.id], strokes: ["x"], on: true }, ben);
+    expect((await at("surface", 5)).id).toBe(first.id);
+    expect(await marks()).toMatchObject([{ id: first.id, by: "Ben", at: was!.at, strokes: [{ points: [{ x: 5, y: 2 }, { x: 30, y: 40 }] }], world: [{ points: [[5, 0, 10], [2, 0, 10]], through: { by: "Ben" } }] }]);
+    expect((await at("flat")).id).toBe(first.id);
+    expect((await marks()).map((m) => m.world![0]!.kind)).toEqual(["flat"]);
+    // Somebody else's stroke with that id is theirs.
+    await ink["kb.ink.put"]({ space: inkSpaceKey(space(0)), ink: { space: space(0), strokes: [stroke("x")] } } as never, { kind: "human", id: "Ann" });
+    expect((await marks()).map((m) => m.by)).toEqual(["Ben", "Ann"]);
   });
 
   it("a file changed by hand during a save keeps both", async () => {

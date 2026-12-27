@@ -169,7 +169,7 @@ test("an older copy says so once on the page, put away in one window it is gone 
 
   // The 3D window's button.
   await page.goto(`${URL_}/niulang/?item=knob-arm`);
-  await line(page).getByRole("button", { name: "Add and open Qixi's, keep this one" }).click({ timeout: 60_000 });
+  await line(page).getByRole("button", { name: "Add Qixi's as a second cell and open it" }).click({ timeout: 60_000 });
   await expect(page).toHaveURL(/item=knob-arm-2(?!.*view=breadboard)/, { timeout: 60_000 });
   await expect(page.getByTestId("breadboard-count")).toContainText("mechanical", { timeout: 60_000 });
   await expect.poll(() => page.evaluate(() => (window as unknown as W).__niulangWired!.viewer.bodyKeys().length), { timeout: 60_000 }).toBeGreaterThan(2);

@@ -40,11 +40,21 @@ export function ExampleNews({ client, cell, now, add }: { client: Asks | undefin
   const at = useRef<HTMLSpanElement>(null), [onScreen, setOnScreen] = useState(false);
   const says = useSays(newer && nameOf(newer), onScreen);
   useEffect(() => {
-    const el = at.current, win = el?.ownerDocument.defaultView as (Window & typeof globalThis) | null | undefined;
-    if (!el || !win) return;
-    const seen = new win.IntersectionObserver((e) => setOnScreen(e.at(-1)!.isIntersecting));
-    seen.observe(el);
-    return () => seen.disconnect();
+    const el = at.current;
+    if (!el) return;
+    let win: Window | null = null, seen: IntersectionObserver | undefined;
+    // Popped out, the window's content moves into another document without being made anew: look from there then.
+    const look = () => {
+      const now = el.ownerDocument.defaultView as (Window & typeof globalThis) | null;
+      if (!now || now === win) return;
+      win = now;
+      seen?.disconnect();
+      seen = new now.IntersectionObserver((e) => setOnScreen(e.at(-1)!.isIntersecting));
+      seen.observe(el);
+    };
+    look();
+    const t = setInterval(look, 1000);
+    return () => { clearInterval(t); seen?.disconnect(); };
   }, [!!newer]);
   // Put away in another window of this person's, on this page or another.
   useEffect(() => (client && newer ? client.on("prefs", (p) => { if ((p.exampleNews?.[newer.key] ?? 0) >= newer.version) setNewer(undefined); }) : undefined), [client, newer]);
@@ -72,7 +82,7 @@ export function ExampleNews({ client, cell, now, add }: { client: Asks | undefin
       <span className="example-news-at" ref={at} aria-hidden="true" />
       {says && <div className="elsewhere-line example-news" role="status" data-testid="example-news">
         <span>{newer.text}</span>
-        <button type="button" className="mini" disabled={busy} onClick={() => void go()} title={newer.have ? "Qixi's is in your knowledge base already, as a cell of its own. This one stays as it is" : `Adds Qixi's ${newer.title} as a second cell and opens it. This one stays as it is`}>{newer.have ? "Open Qixi's, keep this one" : "Add and open Qixi's, keep this one"}</button>
+        <button type="button" className="mini" disabled={busy} onClick={() => void go()} title={newer.have ? "Qixi's is in your knowledge base already, as a cell of its own. This one stays as it is" : `Adds Qixi's ${newer.title} as a second cell and opens it. This one stays as it is`}>{newer.have ? "Open Qixi's, keep this one" : "Add Qixi's as a second cell and open it"}</button>
         <button type="button" className="mini" onClick={putAway} aria-label="Don't say this again for this cell" title="Don't say this again for this cell">×</button>
       </div>}
     </>

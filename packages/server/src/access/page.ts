@@ -101,43 +101,47 @@ addEventListener("pageshow", () => { for (const b of document.querySelectorAll("
 
 const escape = (s: string) => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 
-/** The one button of somebody whom nobody invited (Q0110). Who asks is in the sealed cookie, not here; the answer's words take the page's place. */
-const ASK = `const b = document.getElementById("on"), p = document.querySelector("p");
+/** The one button of somebody whom nobody invited (Q0110): to ask, or to come in where anyone may. Who asks is in the sealed cookie, not here; the answer's words take the page's place. */
+const press = (what: "ask" | "enter") => `const b = document.getElementById("on"), p = document.querySelector("p");
 b.onclick = async () => {
   b.disabled = true;
   try {
-    const r = await (await fetch("/sign-in", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ ask: true }) })).json();
+    const a = await fetch("/sign-in", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ ${what}: true }) }), r = await a.json();
+    if (r.in) return on();
     p.textContent = r.text || r.error || "That didn't work. Try again.";
-    if (r.title) { document.title = document.querySelector("h1").textContent = r.title; b.textContent = "Back to Qixi"; b.onclick = on; }
+    if (r.title) document.title = document.querySelector("h1").textContent = r.title;
+    // Answered, or this page is of no use any more (too old, the server started again, turned off): the button leads back to signing in.
+    if (r.title || a.status === 400 || a.status === 409) { b.textContent = "Back to Qixi"; b.onclick = on; }
   } catch { p.textContent = "Qixi didn't answer. Try again."; }
   b.disabled = false;
 };`;
+const PRESS = { ask: "Ask to join", enter: "Come in" };
 
 /**
  * What the browser gets when it comes back from a service. A page and no redirect: the sign-in cookie is SameSite=Strict, so
  * a browser sends it only with what a page of this Qixi asks for. `on`: it goes on by itself.
- * `ask`: its button asks to join instead.
+ * `press`: its button asks to join, or lets them in, instead.
  */
-export function afterServicePage(o: { nonce: string; title: string; text: string; on: boolean; ask?: boolean }): string {
+export function afterServicePage(o: { nonce: string; title: string; text: string; on: boolean; press?: "ask" | "enter" }): string {
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="referrer" content="no-referrer"><title>${escape(o.title)}</title><style nonce="${o.nonce}">${CSS}</style></head><body><main>
-<h1>${escape(o.title)}</h1><p role="status">${escape(o.text)}</p><button id="on">${o.on ? "Go on" : o.ask ? "Ask to join" : "Back to Qixi"}</button>
+<h1>${escape(o.title)}</h1><p role="status">${escape(o.text)}</p><button id="on">${o.on ? "Go on" : o.press ? PRESS[o.press] : "Back to Qixi"}</button>
 <script nonce="${o.nonce}">"use strict";
 ${GO}
 // What the service sent goes out of the address bar and the history.
 history.replaceState(null, "", "/sign-in");
 const on = () => { const to = sessionStorage.getItem("${BACK}") || "/"; sessionStorage.removeItem("${BACK}"); leave(to); };
 document.getElementById("on").onclick = on;
-${o.on ? "on();" : o.ask ? ASK : ""}</script>
+${o.on ? "on();" : o.press ? press(o.press) : ""}</script>
 </main></body></html>`;
 }
 
-/** `form`: whether a link could work here at all. `services`: what else people can sign in with; `asking`: also to ask to join. */
-export function signInPage(o: { nonce: string; form: boolean; services?: SignInService[]; asking?: boolean }): string {
-  const services = o.services ?? [], asking = !!o.asking && services.length > 0;
+/** `form`: whether a link could work here at all. `services`: what else people can sign in with; `asking`: also to ask to join; `anyone`: also to come in. */
+export function signInPage(o: { nonce: string; form: boolean; services?: SignInService[]; asking?: boolean; anyone?: boolean }): string {
+  const services = o.services ?? [], anyone = !!o.anyone && services.length > 0, asking = anyone || (!!o.asking && services.length > 0);
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="referrer" content="no-referrer"><title>Sign in to Qixi</title><style nonce="${o.nonce}">${CSS}${services.length ? WITH_CSS : ""}</style></head><body><main>
 <h1>${o.form ? "Sign in to Qixi" : "Qixi answers only its own computer"}</h1>
 ${o.form
-    ? `<p id="say" role="status">You need a link from the owner of this Qixi: open it in this browser, or paste it here.${asking ? " Without one, choose an account below: then you can ask to join." : ""}</p>
+    ? `<p id="say" role="status">You need a link from the owner of this Qixi: open it in this browser, or paste it here.${anyone ? " Without one, choose an account below: for now anyone may come in." : asking ? " Without one, choose an account below: then you can ask to join." : ""}</p>
 <form id="paste"><input id="link" aria-label="Sign-in link" placeholder="https://…/sign-in#…" autocomplete="off" spellcheck="false"><button>Continue</button></form>
 <button id="in" hidden>Sign in</button>
 ${services.length ? `<div class="with" role="group" aria-label="With an account">${services.map(button).join("")}</div>

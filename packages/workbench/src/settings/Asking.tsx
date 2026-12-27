@@ -14,9 +14,15 @@ const time = (iso: string) => new Date(iso).toLocaleString(undefined, { day: "nu
 
 export function Asking({ asking, client, act, toast }: { asking: NonNullable<AccessList["asking"]>; client: SettingsClient; act: Act; toast(text: string): void }) {
   const [all, setAll] = useState(false);
-  const { on, waiting } = asking, shown = all ? waiting : waiting.slice(0, SHOWN);
+  const { on, waiting, anyone } = asking, shown = all ? waiting : waiting.slice(0, SHOWN);
   return (
     <>
+      {anyone && (
+        <div className="server-look" role="group" aria-label="Anyone can come in">
+          <span><strong>Anyone can come in</strong> with an account, without your yes, {anyone.level === "editor" ? "to edit" : "to view"}, until {time(anyone.until)}. {anyone.came} of at most {anyone.most} came in.</span>
+          <button type="button" className="mini" title="Nobody new comes in without your yes. Who is in stays" onClick={() => void act(client.call("access.stopAnyone", {}))}>End this</button>
+        </div>
+      )}
       {waiting.length > 0 && <p className="muted settings-hint">Anybody can choose any handle. If you aren't sure who it is, ask them another way first.</p>}
       {shown.map((a) => <Ask key={a.id} a={a} client={client} act={act} toast={toast} />)}
       {shown.length < waiting.length && <button type="button" className="mini" onClick={() => setAll(true)}>Show all {waiting.length} who ask</button>}

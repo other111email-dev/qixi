@@ -125,7 +125,7 @@ function Connected({ client, me, theme }: { client: NiulangClient; me: Actor; th
   const call = useMemo<KbCall>(() => ((m, p) => client.call(m, p as never)) as KbCall, [client]);
   // Kept ink and whiteboards hear the session's kbInk (an agent's sketch from the chat shows at once, Zhinü D0349).
   const inkEvents = useMemo<KbInkEvents>(() => (fn) => client.on("kbInk", fn), [client]);
-  const ink = useMemo(() => kbInkStore(call, inkEvents, tabInkKeep(me.id)), [call]);
+  const ink = useMemo(() => kbInkStore(call, inkEvents, tabInkKeep(me.id), me.id), [call]);
   // Whiteboards are the open item's (Niulang D0080), then the knowledge base's own.
   const boards = useMemo(() => kbWhiteboardStore(call, undefined, inkEvents), [call]);
   useEffect(() => () => boards.close(), [boards]);

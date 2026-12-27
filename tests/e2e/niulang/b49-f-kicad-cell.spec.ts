@@ -136,7 +136,7 @@ test("an older copy of an example says so once, in both apps: the new one comes 
   await page.goto(`${URL_}/?design=${encodeURIComponent(old)}`);
   await expect(line).toContainText("Qixi's example Knob dimmer was updated after this one was added.", { timeout: 60_000 });
   await shots(page, "newer-zhinu");
-  await line.getByRole("button", { name: "Add and open Qixi's, keep this one" }).click();
+  await line.getByRole("button", { name: "Add Qixi's as a second cell and open it" }).click();
   await expect(page).toHaveURL(/knob-dimmer-2/, { timeout: 30_000 });
   await expect(line).toHaveCount(0);
   await expect.poll(async () => (await c.call("cells.list", {})).filter((x: { id: string }) => x.id.startsWith("knob-dimmer")).map((x: { id: string }) => x.id).sort()).toEqual(["knob-dimmer", "knob-dimmer-2"]);

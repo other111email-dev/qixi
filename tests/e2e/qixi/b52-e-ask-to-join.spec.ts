@@ -42,6 +42,12 @@ const signIn = async (p: Page, service: "Google" | "GitHub") => {
   await p.goto(q!.base);
   await p.getByRole("button", { name: `Sign in with ${service}` }).click();
 };
+/** Asked from a tab of their own browser: Playwright's own requests don't know the made-up host name. */
+const whoami = async (p: Page) => {
+  const tab = await p.context().newPage(), r = (await tab.goto(`${q!.base}/api/whoami`))!, text = await r.text();
+  await tab.close();
+  return { status: r.status(), body: r.ok() ? (JSON.parse(text) as object) : undefined };
+};
 const settingsButton = () => ben.getByRole("button", { name: /^Settings/ });
 
 test("off at first; the owner turns it on; somebody asks, waits, is let in and signs in without a link", async () => {
@@ -72,7 +78,7 @@ test("off at first; the owner turns it on; somebody asks, waits, is let in and s
   await expect(lin.getByRole("heading", { name: "Sign in to Qixi" })).toBeVisible();
   await signIn(lin, "GitHub");
   await expect(lin.getByRole("heading", { name: "Waiting for the owner" })).toBeVisible();
-  expect((await lin.request.get(`${q!.base}/api/whoami`)).status()).toBe(403);
+  expect((await whoami(lin)).status).toBe(403);
 
   // The owner sees it without looking for it.
   await expect(settingsButton()).toContainText("1");
@@ -96,7 +102,7 @@ test("off at first; the owner turns it on; somebody asks, waits, is let in and s
 
   await signIn(lin, "GitHub");
   await inside(lin);
-  expect(await (await lin.request.get(`${q!.base}/api/whoami`)).json()).toMatchObject({ name: "Lin", level: "editor" });
+  expect((await whoami(lin)).body).toMatchObject({ name: "Lin", level: "editor" });
   await lin.context().close();
 });
 
@@ -119,5 +125,34 @@ test("a no: a plain page, and no way to ask again", async () => {
   await shot(p, "no");
   expect(q!.people(["asking"])).toContain("refused: Google account ben@elsewhere.example");
   expect(there!.leaked(q!.log())).toEqual([]);
+  await p.context().close();
+});
+
+test("a throwaway server: turned on in the terminal, a stranger is in with one press; the owner sees it, removes them and ends it", async () => {
+  test.setTimeout(240_000);
+  expect(q!.people(["let-anyone-in", "editor", "--at-most", "3"], "yes\n")).toContain("On, until");
+  there!.is = { ...there!.is, id: 4003, login: "stranger" };
+  const p = await someone();
+  await signIn(p, "GitHub");
+  await expect(p.getByRole("heading", { name: "Come in?" })).toBeVisible();
+  await expect(p.locator("body")).toContainText("Everybody here sees everything in it, what you make too");
+  await shot(p, "come-in");
+  await p.getByRole("button", { name: "Come in" }).click();
+  await inside(p);
+  expect((await whoami(p)).body).toMatchObject({ name: "stranger", level: "editor" });
+
+  const line = ben.getByRole("group", { name: "Anyone can come in" });
+  await expect(line).toContainText("1 of at most 3 came in", { timeout: 15_000 });
+  await shot(ben, "owner-anyone");
+  await ben.getByRole("button", { name: "Sign out stranger" }).click();
+  await ben.getByRole("button", { name: "Remove stranger" }).click();
+  await expect(ben.getByRole("list", { name: "People", exact: true })).not.toContainText("stranger");
+  await signIn(p, "GitHub");
+  await expect(p.getByRole("heading", { name: "You aren't in this Qixi yet" })).toBeVisible();
+  await line.getByRole("button", { name: "End this" }).click();
+  await expect(line).toHaveCount(0);
+  there!.is = { ...there!.is, id: 4004, login: "another" };
+  await signIn(p, "GitHub");
+  await expect(p.getByRole("button", { name: "Ask to join" })).toBeVisible();
   await p.context().close();
 });

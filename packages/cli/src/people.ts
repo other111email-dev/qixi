@@ -6,7 +6,7 @@
 import { createInterface } from "node:readline/promises";
 import { Writable } from "node:stream";
 import { type AccessLevel, SERVICE_NAME } from "@zhinu/core";
-import { AccessStore } from "@zhinu/server/access";
+import { AccessStore, ANYONE_HOURS, ANYONE_MOST } from "@zhinu/server/access";
 import { forgetPerson } from "@zhinu/server/forget";
 import { isService, returnAddress, ServiceSettings } from "@zhinu/server/sign-in-with";
 import { peopleUsage } from "./usage.ts";
@@ -17,7 +17,7 @@ const level = (v: string | undefined): AccessLevel => {
   return v as AccessLevel;
 };
 
-export async function runPeople(args: string[], values: { as?: string; url?: string; json?: boolean; yes?: boolean }, who: () => string): Promise<number> {
+export async function runPeople(args: string[], values: { as?: string; url?: string; json?: boolean; yes?: boolean; "at-most"?: string }, who: () => string): Promise<number> {
   const store = new AccessStore();
   const [sub, ...rest] = args;
   if (!sub || sub === "list") {
@@ -70,8 +70,9 @@ export async function runPeople(args: string[], values: { as?: string; url?: str
       store.setAsking(rest[0] === "on");
       return console.log(rest[0] === "off" ? "Nobody can ask to join now, and the requests that waited have ended." : `People can ask to join now, from the sign-in page.${new ServiceSettings().on().length ? "" : " They need an account for it: set up Google or GitHub first (sign-in-with)."}`), 0;
     }
-    const waiting = store.asksWaiting(), day = (at: string) => at.slice(0, 16).replace("T", " ");
-    if (values.json) return console.log(JSON.stringify({ on: store.asking(), waiting, refused: store.asksRefused() }, null, 2)), 0;
+    const waiting = store.asksWaiting(), anyone = store.anyone(), day = (at: string) => at.slice(0, 16).replace("T", " ");
+    if (values.json) return console.log(JSON.stringify({ on: store.asking(), ...(anyone ? { anyone } : {}), waiting, refused: store.asksRefused() }, null, 2)), 0;
+    if (anyone) console.log(`ANYONE can come in without a yes, as ${anyone.level}, until ${day(anyone.until)} UTC: ${anyone.came} of at most ${anyone.most} came in. End it: zhinu people let-anyone-in off`);
     console.log(`Asking to join is ${store.asking() ? "on" : "off"}. ${waiting.length ? "Waiting:" : "Nobody waits."}`);
     for (const a of waiting) {
       console.log(`  ${a.id}  ${SERVICE_NAME[a.service]} account ${a.name}, since ${day(a.at)} UTC`);
@@ -82,6 +83,7 @@ export async function runPeople(args: string[], values: { as?: string; url?: str
     for (const a of store.asksRefused()) console.log(`  refused: ${SERVICE_NAME[a.service]} account ${a.name}, ${day(a.at)} UTC, by ${a.by}`);
     return 0;
   }
+  if (sub === "let-anyone-in") return letAnyoneIn(store, rest, values, who);
   if (sub === "let-in" && rest.length > 1) {
     const to = level(values.as ?? "viewer"), p = store.letIn({ id: rest[0]!, person: rest.slice(1).join(" "), level: to, by: who() });
     return console.log(`${p.name} is here now (${p.level}) and signs in with that account. They need no link.`), 0;
@@ -101,6 +103,31 @@ export async function runPeople(args: string[], values: { as?: string; url?: str
   }
   console.error(`usage:\n${peopleUsage}`);
   return 1;
+}
+
+/** For a throwaway server (Q0110, point 11): only here, and only after a typed yes. */
+async function letAnyoneIn(store: AccessStore, rest: string[], values: { yes?: boolean; "at-most"?: string }, who: () => string): Promise<number> {
+  if (rest.length === 1 && rest[0] === "off") return console.log(store.stopAnyone() ? "Ended: nobody new comes in without a yes or a link. Who is in stays; see: zhinu people list" : "It wasn't on. Nothing was changed."), 0;
+  const how = "zhinu people let-anyone-in viewer|editor --at-most <number>";
+  if (rest.length !== 1) throw new Error(`Say what strangers may do, viewer or editor, or off: ${how}`);
+  const to = rest[0]!;
+  if (to === "owner") throw new Error("Strangers never come in as owner: an owner has a terminal on this machine. Say viewer or editor");
+  if (to !== "viewer" && to !== "editor") throw new Error(`Strangers come in as viewer or editor, not "${to}": ${how}`);
+  const most = values["at-most"];
+  if (most === undefined) throw new Error(`Say how many may come in at most: ${how}`);
+  if (!/^\d{1,3}$/.test(most) || +most < 1 || +most > ANYONE_MOST) throw new Error(`--at-most is a number from 1 to ${ANYONE_MOST}`);
+  const on = new ServiceSettings().on().map((s) => SERVICE_NAME[s]);
+  if (!on.length) throw new Error("Nobody can sign in with an account here yet. Set up GitHub or Google first: zhinu people sign-in-with");
+  console.log(`This lets strangers in. Anybody on the internet with a ${on.join(" or ")} account can come in without your yes, and see EVERYTHING in this knowledge base.${to === "editor" ? " As editors they can also change it and run simulations on this machine." : ""}\nOnly for a server with nothing private on it.\nIt ends after ${ANYONE_HOURS} hours, or when ${+most} came in. Who is in stays until you remove them.`);
+  if (!values.yes) {
+    const ask = createInterface({ input: process.stdin, output: process.stdout });
+    if (process.stdin.isTTY) process.stdout.write("Type yes to turn it on: ");
+    const said = String((await ask[Symbol.asyncIterator]().next()).value ?? "").trim().toLowerCase();
+    ask.close();
+    if (said !== "yes") return console.log("Nothing was changed."), 1;
+  }
+  const a = store.letAnyoneIn({ level: to, most: +most, by: who() });
+  return console.log(`On, until ${a.until.slice(0, 16).replace("T", " ")} UTC. End it sooner: zhinu people let-anyone-in off, or in Settings, Server.`), 0;
 }
 
 const MAKE_APP = {

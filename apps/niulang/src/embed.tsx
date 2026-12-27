@@ -150,7 +150,7 @@ export function NiulangHost({ page, onKeys, onInk }: { page: HostPage; onKeys(k:
 
   // Ink drawn over a 3D window is kept with the cell it shows, as in Niulang's page (Q0088), never with the page's own.
   const events = useMemo<KbInkEvents>(() => (fn) => client.on("kbInk", fn), [client]);
-  const ink = useMemo(() => kbInkStore(((m, p) => client.call(m, p as never)) as KbCall, events, tabInkKeep(page.me.id)), [client, events]);
+  const ink = useMemo(() => kbInkStore(((m, p) => client.call(m, p as never)) as KbCall, events, tabInkKeep(page.me.id), page.me.id), [client, events]);
   useEffect(() => { ink.load().catch(state.fail); onInk(ink); return () => { onInk(undefined); ink.close(); }; }, [ink]);
 
   const keymap = useMemo(() => keymapOf(page.prefs, "niulang") as NiulangKeymap, [page.prefs.keymaps?.niulang]);
