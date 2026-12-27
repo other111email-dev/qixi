@@ -120,7 +120,7 @@ if [ -L /opt/qixi/current ]; then
   echo "it is installed already: left as it is (docs/server.md, Update)"
   grep -qxF "QIXI_PUBLIC_URL=https://$NAME" /etc/qixi/server.env || die "it is installed under another name: change QIXI_PUBLIC_URL in /etc/qixi/server.env to https://$NAME, restart it (systemctl restart qixi), then run this again"
   # A download that failed the first time: tried again, and nothing done when they are there.
-  if [ $ARDUINO = 1 ] && [ ! -e /etc/qixi/no-arduino ] && [ -f /opt/qixi/current/scripts/server-arduino.tsv ]; then qixi-server arduino || true; fi
+  if [ $ARDUINO = 1 ] && [ ! -e /etc/qixi/no-arduino ] && [ -f /opt/qixi/current/server-arduino.tsv ]; then qixi-server arduino || true; fi
 else "$HERE/scripts/server-setup.sh" install --url "https://$NAME" --from "$HERE" ${SETUP[@]+"${SETUP[@]}"}; fi
 
 say "5. Caddy: https://$NAME"

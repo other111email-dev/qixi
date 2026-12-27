@@ -116,7 +116,12 @@ jobs:
           grep -q "Arduino tools: Arduino AVR core 1.8.6" said.txt
           grep -q "Pico tools: Arduino Mbed OS RP2040 core 4.1.5" said.txt
           grep -q "examples: all of them come built" said.txt
-          ssh server 'du -sh /opt/qixi/arduino; stat -c "%U %a" /opt/qixi/arduino; [ -z "$(find /opt/qixi/arduino ! -user root -print -quit)" ]; ! runuser -u qixi -- touch /opt/qixi/arduino/x'
+          ssh server 'bash -es' <<'END'
+          du -sh /opt/qixi/arduino; stat -c "%U %a" /opt/qixi/arduino
+          other=$(find /opt/qixi/arduino ! -user root -print -quit)
+          if [ -n "$other" ]; then echo "FAILED: $other isn't root's"; exit 1; fi
+          if runuser -u qixi -- touch /opt/qixi/arduino/x; then echo "FAILED: the service can write there"; exit 1; fi
+          END
           ssh server 'caddy version; node --version; bwrap --version; ngspice --version | grep -o "ngspice-[0-9.]*" | head -1; cat /etc/caddy/Caddyfile; systemctl is-active qixi caddy qixi-backup.timer unattended-upgrades'
       - name: The sandbox and Ubuntu's protection
         if: ${{ !cancelled() && steps.installed.outcome == 'success' }}

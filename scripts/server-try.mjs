@@ -77,7 +77,7 @@ const reaching = "t\n.include ../schematic/derived/circuit.cir\n.control\nshell 
 await timed("a simulation's own script runs, and gets neither the sign-in list nor the settings", () => s.call("sim.run", { text: reaching, record: false }), ({ run, log }) => [!run.error && /cat: \/var\/lib\/qixi\/config\/access\.json: No such file/.test(log) && !/"people"|"devices"|QIXI_|ZHINU_/.test(log), run.error ?? (log.match(/^.*cat:.*$/gm) ?? log.slice(-300))]);
 await s.call("examples.add", { id: "knob-dimmer" }).then((r) => s.call("cell.open", { id: r.designId }));
 // An old ngspice, as Ubuntu 22.04's 36, can't run a part's program, and Qixi says so.
-await timed("a simulation with an Arduino's program", () => s.call("sim.run", { analysis: { kind: "op" }, record: false }).catch((e) => ({ run: { error: e.message } })), ({ run }) => [!run.error || (!want && /can't run firmware/.test(run.error)), run.error ?? run.simulator]);
+await timed("a simulation with an Arduino's program", () => s.call("sim.run", { analysis: { kind: "op" }, record: false }).catch((e) => ({ run: { error: e.message } })), ({ run }) => [!run.error || (!want && /can't run firmware/.test(run.error)), run.error ? `it does NOT run${want ? "" : ", as expected before Qixi's own ngspice is there"}: ${run.error}` : run.simulator]);
 const python = await s.call("python.status", { fresh: true });
 check("Python, contained by bubblewrap", python.native.found && python.native.contained === "bubblewrap", python.native);
 const script = (text) => () => s.call("python.evaluate", { code: text, engine: "native", data: { x: [0, 1, 2], signals: [{ name: "V(a)", y: [3, 3, 3] }] } });
@@ -107,7 +107,7 @@ if (wanted.includes("--want-arduino")) {
   await timed("Knob arm runs, and its servo knows where it is", runs, (r) => [r?.status === "playing" && r.reached > 0.3 && r.parts.M1?.servo?.angle !== undefined, r?.error ?? { status: r?.status, reached: r?.reached, servo: r?.parts.M1?.servo, assemblies: r?.assemblies?.length }]);
   const built = (p) => [p.buildState === "current" && p.code.build?.ok && !/without a fence/.test(p.code.build.tool), p.code.build?.ok ? p.code.build.tool : p.code.build];
   const source = readFileSync(join(root, "fixtures/firmware/knob-arm.ino"), "utf8");
-  await s.call("code.write", { program: "knob-arm", files: { "knob-arm.ino": `${source}// changed ${Date.now()}\n` } });
+  await s.call("code.write", { program: "knob-arm", baseHash: arm.sourceHash, files: { "knob-arm.ino": `${source}// changed ${Date.now()}\n` } });
   await timed("a changed sketch with Servo is built", () => s.call("code.build", { program: "knob-arm" }), built);
   await timed("the changed one runs", runs, (r) => [r?.status === "playing" && r.reached > 0.3, r?.error ?? r?.status]);
   await s.call("examples.add", { id: "pico-button" }).then((r) => s.call("cell.open", { id: r.designId }));

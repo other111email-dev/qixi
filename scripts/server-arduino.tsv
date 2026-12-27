@@ -7,8 +7,9 @@
 # sha256    of that archive
 #
 # One line each, separated by tabs. All of it comes from https://downloads.arduino.cc. Nothing of it is in Qixi or its releases.
-# The script holds arduino-cli to its sum itself. arduino-cli holds each archive to the sum in Arduino's own signed list,
-# and the script first makes sure that the list names exactly the sums written here.
+# The script holds arduino-cli and every archive named here to its sum, before anything of it is started.
+# The cores bring more programs, for uploading to a board: avrdude, arduinoOTA, bossac, dfu-util, openocd, rp2040tools. No sum
+# of them is here. arduino-cli fetches them, held to Arduino's own signed list; none is started or kept on the server.
 # The sums: cli from the maker's 1.6.0-checksums.txt (github.com/arduino/arduino-cli/releases/tag/v1.6.0), the others from
 # Arduino's package_index.json and library_index.json, all read on 2026-12-27.
 # The versions of the cores, compilers and Servo are those Qixi's builds were written and tested with (D0528, D0532, D0538).
