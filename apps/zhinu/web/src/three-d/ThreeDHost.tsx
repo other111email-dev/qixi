@@ -5,12 +5,11 @@
  */
 import type { DockviewApi } from "dockview-react";
 import { type RefObject, useMemo, useSyncExternalStore } from "react";
-import { type HostPage, type HostWindow, NiulangHost, type SketchParams } from "@niulang/app/embed";
+import { type HostPage, type HostWindow, NiulangHost } from "@niulang/app/embed";
 import { filesWindow } from "@qixi/workbench";
 import { useZhinu } from "../context.tsx";
 import { openKnowledge } from "../knowledge-open.ts";
-import { niulangUrl } from "../other-app.ts";
-import { openThreeD, type ThreeDParams } from "../three-d-open.ts";
+import { isThreeD, type NiulangWindowRequest, openNiulangWindow, openThreeD, type ThreeDParams } from "../three-d-open.ts";
 import { threeDInk, threeDKeys, threeDWindows } from "../three-d-windows.ts";
 
 const toast = (text: string) => window.dispatchEvent(new CustomEvent("zhinu-toast", { detail: text }));
@@ -67,27 +66,25 @@ export function ThreeDHost({ api }: { api: RefObject<DockviewApi | null> }) {
     sessionMap: () => window.dispatchEvent(new CustomEvent("zhinu-session-map")),
     say: toast,
     beside,
+    openCell: (cell, view) => openThreeD({ cell, ...(view ? { view } : {}) }),
     panel: (id, params) => {
       const d = api.current;
       if (!d) return;
-      if (id === "view") return void (open.view && d.getPanel(open.view) ? d.getPanel(open.view)!.api.setActive() : openThreeD());
-      if (id.startsWith("sketch:")) {
-        const there = d.getPanel(id);
-        if (there) return there.api.setActive();
-        const group = open.view ? d.getPanel(open.view)?.group : undefined;
-        d.addPanel({ id, component: "sketch", title: "Sketch", params: params as unknown as SketchParams, ...(group ? { position: { referenceGroup: group } } : {}) });
-        return;
-      }
+      // The 3D window that asked, by its own name (view:1…), else the one in front.
+      if (isThreeD(id) && d.getPanel(id)) return d.getPanel(id)!.api.setActive();
+      if (isThreeD(id)) return void (open.view && d.getPanel(open.view) ? d.getPanel(open.view)!.api.setActive() : openThreeD());
+      if (id.startsWith("sketch:")) return openNiulangWindow(params as unknown as NiulangWindowRequest);
+      if (id.startsWith("drawing:")) return openNiulangWindow({ drawing: String(params?.["drawing"] ?? id.slice(8)) });
+      if (id === "library") return openNiulangWindow({ library: true });
+      if (id === "settings") return side("settings");
       if (id === "chat") return side("chat");
       if (id === "knowledge") return openKnowledge((params ?? {}) as never);
       if (id === "whiteboard") return void window.dispatchEvent(new CustomEvent("zhinu-scratch"));
       if (id === "items") return z.setNewDesignAsk({});
       if (id === "explorer") return (filesWindow.set("workspace"), side("explorer"));
       if (id.startsWith("file:")) return z.openFile(`disk:workspace:${String(params?.path ?? id.slice(5))}`);
-      // Drawings and the library aren't here yet: Niulang's own page has them.
-      const cell = open.view ? windows[open.view]?.cell : "";
-      if (!window.open(cell ? niulangUrl(cell) : "/niulang/", "qixi-niulang")) return toast("The browser kept Niulang's page from opening: allow pop-ups for this page.");
-      toast(`${id.startsWith("drawing") ? "Drawings are" : "That is"} in Niulang's own page for now: opened beside this one.`);
+      // Everything Niulang's windows ask for has its window here (Q0100). A name nobody taught this page is said, never a second tab.
+      toast(`This page has no window named "${id}".`);
     },
   };
   return <NiulangHost page={page} onKeys={threeDKeys.set} onInk={threeDInk.set} />;

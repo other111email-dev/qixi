@@ -261,7 +261,7 @@ export function niulangHandlers(workspace: string, features: Pick<ReadonlySet<st
 }
 
 /** Shared by every design, or brought in from outside, or running a program of this computer (Qixi Q0094): the owner's (Qixi Q0058). */
-const OWNERS = new Set(["library.add", "slicer.get", "slicer.set", "slicer.slice", "slicer.open", "slicer.stop", "slicer.now"]);
+const OWNERS = new Set(["library.add", "slicer.get", "slicer.set", "slicer.slice", "slicer.open", "slicer.stop", "slicer.now", "slicer.save"]);
 /** Long work in the engine that writes nothing: not for someone who only looks. */
 const HEAVY = new Set(["clash.sweep", "draw.check", "mesh.look", "body.exact", "make.check", "strength.stop", "motion.stop"]);
 

@@ -843,11 +843,12 @@ export async function placeOwnCell(ctx: CellContext, p: LibraryPlaceParams): Pro
   let note = "";
   // The part's id: the cell and its inputs; one taken by another part (the source part itself, for a cell with no
   // inputs) gets -2, -3, …; one already made from the same cell, revision and inputs is reused.
-  let id = base;
+  let id = base, changed: string | undefined;
   // Reused only while it is still what was placed (review 7): its function as built, hashed into the pin.
   for (let k = 2; d.items.has(id); k++) {
     const had = await ctx.readPin(id);
     if (had && had.library === library && had.cell === cell.name && had.revision === cell.revision && stable(had.inputs) === stable(inputs) && had.functionHash !== undefined && had.functionHash === placedHash(d, id)) break;
+    if (had?.cell === cell.name && had.library === library) changed ??= id;
     id = `${base}-${k}`;
   }
   const existing = d.items.get(id);
@@ -899,7 +900,7 @@ export async function placeOwnCell(ctx: CellContext, p: LibraryPlaceParams): Pro
   if (p.assembly) assembly = await ctx.assemblyAdd({ assembly: p.assembly, item: id, by: p.by });
   else if (p.assemblyTitle) assembly = await ctx.assemblyCreate({ title: p.assemblyTitle, parts: [{ item: id }], ...(p.project ? { project: p.project } : {}), by: p.by });
   const instance = assembly?.assembly.instances.filter((x) => x.item === id).at(-1)?.id;
-  const text = `${title} (${cell.name} r${cell.revision} from ${library}): ${built ? "built" : "already in the project, reused"} (${id})${assembly ? `, placed in ${assembly.assembly.id} as ${instance}` : ""}.${note} Refs: ${Object.keys(refs).slice(0, 8).join(", ") || "none"}${Object.keys(refs).length > 8 ? ", …" : ""}.`;
+  const text = `${title} (${cell.name} r${cell.revision} from ${library}): ${built ? "built" : "already in the project, reused"} (${id})${built && changed ? `, a part of its own beside ${changed}, which was changed or is of another revision` : ""}${assembly ? `, placed in ${assembly.assembly.id} as ${instance}` : ""}.${note} Refs: ${Object.keys(refs).slice(0, 8).join(", ") || "none"}${Object.keys(refs).length > 8 ? ", …" : ""}.`;
   return { item: id, title, built, refs, ...(assembly ? { assembly } : {}), ...(instance ? { instance } : {}), pin, text };
 }
 

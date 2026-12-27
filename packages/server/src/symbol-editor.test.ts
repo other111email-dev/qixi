@@ -4,7 +4,7 @@
  * cell back to unverified); the parts bound to it updated in one undo step, wires on kept pins
  * following. And the agent's edit_library_symbol. The parts are TEST DATA.
  */
-import { existsSync, mkdtempSync, readdirSync, readFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -274,7 +274,11 @@ it("review H fix 4: a part whose Design field names another cell with the same n
   const s = await connectSession(url, ben, WebSocket as never);
   try {
     const { designId: id } = await s.call("cell.create", { name: "twin" });
-    const { designId: other } = await s.call("cell.create", { name: "twin" });
+    const { designId: other } = await s.call("cell.create", { name: "twin two" });
+    // Two cells of one name are made by hand or by a pull now (Q0101).
+    const readme = join(process.env.ZHINU_KB!, "projects", other, other, "README.md"), was = readFileSync(readme, "utf8");
+    writeFileSync(readme, was.replace(/^title: .*$/m, "title: twin"));
+    expect(readFileSync(readme, "utf8")).not.toBe(was);
     expect(other).not.toBe(id);
     const v1 = cellSymbolFromPins([{ name: "IN", type: "input" }] as never, "twin");
     expect((await s.call("cell.saveSymbol", { id, symbol: v1 })).saved).toBe(true);

@@ -80,6 +80,7 @@ import type { ExplodeRequest, FileRequest, LocalSetting, TabRequest } from "./wo
 import type { PlotOp, PlotRequest, PlotView, PlotWindowInfo } from "./plot-view.ts";
 import type { PlotNames } from "./plot-files.ts";
 import type { PersonInfo, Symbology, UnitContext, UnitContextConfig, UnitCorrection } from "./unit-context.ts";
+import type { CellThere } from "./cell-there.ts";
 import type { FeaturePending, FeaturesState } from "./modules.ts";
 import type { NewerRelease } from "./newer-release.ts";
 import type { ProblemReport } from "./problem-report.ts";
@@ -504,6 +505,13 @@ export interface StepPlace {
 export const STEP_CARD_RE = /\[step card (.+)#([^\]#\s]+)\]/;
 export const stepCardTag = (cell: string, walkthrough: string): string => `[step card ${cell}#${walkthrough}]`;
 
+/**
+ * A file an agent saved for the person (Qixi Q0103): the chat shows it with a Download button, from the tool's result,
+ * never from the answer's text. A path from the knowledge base's root.
+ */
+export const FILE_FOR_YOU_RE = /\[file for the person (.+)\]$/m;
+export const fileForYouTag = (path: string): string => `[file for the person ${path}]`;
+
 /** A step shown (e9, D0493). */
 export interface StepShown {
   /** The cell the walkthrough is kept in. */
@@ -707,7 +715,10 @@ export interface Methods extends SimMethods, CodeMethods, ArduinoMethods, TextEd
   /** `project` (D0364): the project folder it goes in; without it the design is a project of its own. Additive (zhinu/v3). */
   /** `open: false` (batch 30 e6, D0500): made and saved, not opened on this connection (Add a cell… in the Workspace only adds). Additive. */
   /** `library` (Zhinü D0514): made inside that knowledge base library (`libraries/<library>/<folder>`) instead of a project, e.g. a part's bench beside it (Qixi Q0023). Additive. */
-  "cell.create": { params: { name: string; project?: string; library?: string; open?: boolean }; result: { designId: string } };
+  /** Refused when a cell of the same project has the name (Qixi Q0101): the error's `there` says which and whose. One elsewhere: made, and `also` names it. */
+  "cell.create": { params: { name: string; project?: string; library?: string; open?: boolean }; result: { designId: string; also?: CellThere } };
+  /** The cells a name means for something new in this project or library (Qixi Q0101), so a form can ask before it goes on: `there` has the name in the same place, `also` elsewhere. Additive. */
+  "cell.named": { params: { name: string; project?: string; library?: string; /** What is to be made, when it is only a part or only an assembly. */ as?: "part" | "assembly" }; result: { there?: CellThere; also?: CellThere } };
   /** The examples that come with Qixi (Q0062); `cell`: already in the knowledge base, as this cell. Additive. */
   "examples.list": { params: { /** Also those only Niulang opens (Niulang 0258: an assembly that moves); "zhinu": where Niulang is on, since they open there. */ app?: "niulang" | "zhinu" }; result: { examples: { id: string; title: string; text: string; /** An assembly, not a schematic with a program. */ kind?: "assembly"; /** The test design it is made from (listed only in a source checkout). */ from: string; cell?: string; /** For Niulang: the ids of every cell that came from it, so a page asks `examples.newer` of those alone. Additive. */ cells?: string[] }[] } };
   /** The example the open cell came from, if it did: which guide goes with it (core guides.ts), and `shipped`, the `sourceHash` of the program it came with. Additive. */
@@ -725,19 +736,22 @@ export interface Methods extends SimMethods, CodeMethods, ArduinoMethods, TextEd
    * A netlist from another tool (Altium, OrCAD, Allegro, PADS, CADSTAR,
    * Virtuoso) as a new design, drawn as boxes with labelled pins (D0054).
    * `text` is the file's content, or `path` a file on this computer.
+   *
+   * This and the imports below (Qixi Q0101, additive): files imported before open the cell that is there, which `there`
+   * names, unless `another` asks for one of its own. A cell that only has the name is a refusal, as `cell.create`'s.
    */
-  "cell.importNetlist": { params: { name?: string; text?: string; path?: string }; result: { designId: string; format: string; parts: number; nets: number; warnings: string[] } };
+  "cell.importNetlist": { params: { name?: string; text?: string; path?: string; another?: boolean; /** A person typed the name: a file that is here already is said (`error.there`, why "file") and not opened. */ named?: boolean }; result: { designId: string; there?: CellThere; also?: CellThere; format: string; parts: number; nets: number; warnings: string[] } };
   /**
    * A design read in the page from another tool's files (e.g. Altium .SchDoc,
    * D0059), saved as a new design and opened; marked imported from `ref`.
    */
-  "cell.importProject": { params: { name: string; project: Project; ref: string }; result: { designId: string } };
+  "cell.importProject": { params: { /** Empty: Qixi names it, with a number when that is taken. */ name: string; project: Project; ref: string; /** `filesHash` of the files it was read from. */ hash?: string; another?: boolean; /** As `cell.importNetlist`'s. */ named?: boolean }; result: { designId: string; there?: CellThere; also?: CellThere } };
   /** Altium .SchDoc files on this computer as a new design (D0059). */
-  "cell.importAltium": { params: { paths: string[]; name?: string }; result: { designId: string; warnings: string[]; parts: number } };
+  "cell.importAltium": { params: { paths: string[]; name?: string; another?: boolean }; result: { designId: string; there?: CellThere; also?: CellThere; warnings: string[]; parts: number } };
   /** A PADS Logic ASCII schematic export (.txt) on this computer as a new design (D0062). */
-  "cell.importPads": { params: { path: string; name?: string }; result: { designId: string; warnings: string[]; parts: number } };
+  "cell.importPads": { params: { path: string; name?: string; another?: boolean }; result: { designId: string; there?: CellThere; also?: CellThere; warnings: string[]; parts: number } };
   /** An OrCAD Capture .DSN (Capture 16 and later) on this computer as a new design; experimental (D0061). */
-  "cell.importOrcad": { params: { path: string; name?: string }; result: { designId: string; warnings: string[]; parts: number } };
+  "cell.importOrcad": { params: { path: string; name?: string; another?: boolean }; result: { designId: string; there?: CellThere; also?: CellThere; warnings: string[]; parts: number } };
   /** The open design as a netlist for another tool, written to exports/<format>/ (D0054). */
   "cell.exportNetlist": { params: { format: "orcadpcb2" | "pads" | "cadstar" | "cdl" | "protel" | "allegro" | "edif"; /** A row of the cell's table (Q0007): its unfitted parts are left out. */ row?: string }; result: { file: string; text: string } };
   /**
@@ -1303,9 +1317,9 @@ export interface KbCellInfo {
 
 export interface Events extends DatasheetEvents, Models3dEvents, LayoutEditEvents, TrashEvents, LayoutMeasureEvents, ParasiticsEvents, PeopleEvents, CodeEvents {
   /** A design was opened (clients reload state). */
-  opened: { designId: string };
-  /** An open cell's id changed (Qixi Q0084; additive in zhinu/v6): a KiCad file kept as a cell for the first time, or its README's id changed. The same cell stays open. */
-  cellId: { from: string; to: string };
+  opened: { designId: string; /** Read again because another program changed its files (Qixi Q0102): what to tell the person. */ note?: string };
+  /** An open cell's id changed (Qixi Q0084; additive in zhinu/v6): a KiCad file kept as a cell for the first time, or its README's id changed. The same cell stays open. `note`: another cell has the KiCad file's name, so there are two now (Q0101). */
+  cellId: { from: string; to: string; note?: string };
   /** An open cell's changes can't be saved in its folder (Qixi Q0084; additive in zhinu/v6): `text` says why and where they are kept; none: they are saved again. */
   saveProblem: { designId: string; text?: string };
   /** A transaction was applied; clients apply `patches` to stay in sync. */
@@ -1397,7 +1411,7 @@ export interface Events extends DatasheetEvents, Models3dEvents, LayoutEditEvent
 }
 
 export type Request<M extends Method = Method> = { id: number; method: M; params: Methods[M]["params"] };
-export type Response = { id: number; result: unknown } | { id: number; error: { message: string; /** By design: this person may not do it (AccessRefusal). */ refused?: true } };
+export type Response = { id: number; result: unknown } | { id: number; error: { message: string; /** By design: this person may not do it (AccessRefusal). */ refused?: true; /** Nothing was made: this cell has the name (Qixi Q0101). */ there?: CellThere } };
 export type EventMessage<E extends keyof Events = keyof Events> = { event: E; data: Events[E] };
 
 /** A cell's table as the session gives it (Qixi Q0007). */

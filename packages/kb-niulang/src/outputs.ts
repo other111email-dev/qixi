@@ -7,7 +7,7 @@ import { tslotBody } from "./tslot.ts";
 import { configViewPath, writeConfigurations } from "./configs.ts";
 import { createHash } from "node:crypto";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { readFile } from "node:fs/promises";
+import { copyFile, mkdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { exactOnly, meshMass, oneMesh,
   applyExprs,
@@ -534,7 +534,16 @@ export function outputsCommands(ctx: OutputsContext) {
     return h.update(JSON.stringify(tableOf(d, it.value.id).making?.up ?? null)).digest("hex").slice(0, 16);
   }
 
-  return { handlers, forSlicer, sliceMark };
+  /** A slice's G-code beside the part's other exports, by its own name. */
+  async function keepSlice(item: string, name: string, from: string): Promise<string> {
+    const { data: d } = await ctx.open(), it = itemOf(d, item), rel = cellExportPath(it.dir, "3d", name);
+    ctx.touch?.(rel);
+    await mkdir(join(ctx.root, rel, ".."), { recursive: true });
+    await copyFile(from, join(ctx.root, rel));
+    return rel;
+  }
+
+  return { handlers, forSlicer, sliceMark, keepSlice };
 }
 
 type ParamsSetAnswerRow = { body: string; status: string; volume?: number; text: string };

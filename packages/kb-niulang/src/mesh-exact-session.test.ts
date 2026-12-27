@@ -48,7 +48,7 @@ describe("make exact", () => {
     delete process.env.ZHINU_FEATURES;
     rmSync(dir, { recursive: true, force: true });
   });
-  const bring = (name: string, tris: Tri[]) => s.call("niulang.step.import", { file: `${name}.stl`, data: Buffer.from(stlBinary(tris)).toString("base64"), unit: "mm" });
+  const bring = (name: string, tris: Tri[]) => s.call("niulang.step.import", { file: `${name}.stl`, another: true, data: Buffer.from(stlBinary(tris)).toString("base64"), unit: "mm" });
   const files = () => (readdirSync(dir, { recursive: true }) as string[]).filter((f) => !/journal|_kb|\.git|\.stl\.mesh$/.test(f)).sort(); // the drawing's own copy (.mesh) comes when the server gets to it
   const vol = (a: { tree: { result?: { volume?: number | undefined; status?: string; steps?: unknown } | undefined } }) => { expect(a.tree.result?.status, JSON.stringify(a.tree.result?.steps)).toBe("ok"); return a.tree.result!.volume!; };
   const faceAt = async (body: string, at: Vec3) => {

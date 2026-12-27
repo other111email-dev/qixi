@@ -651,7 +651,7 @@ function homePage(ix: WikiIndex): WikiPage {
   info.push({ section: "Knowledge" }, { label: "Records", value: [String(all.length)] }, { label: "Verified by a person", value: [String(all.filter((n) => levelOf(n).who === "person" && levelOf(n).level === "verified").length)] });
   if (src.netlist) pillList.push({ label: "Schematic", hint: "Opens the schematic window", do: { act: "schematic" } });
   if (src.model?.features?.length || src.model?.bodies?.length) pillList.push({ label: "Show in 3D", hint: "Opens the cell in Niulang's 3D window; your view stays where it is", do: { act: "show3d", subject: `cell:${src.name}` } });
-  if (src.model?.drawing) pillList.push({ label: "Open drawing", hint: "Opens the cell's drawing in Niulang", do: { act: "drawing" } });
+  if (src.model?.drawing) pillList.push({ label: "Open drawing", hint: "Opens the cell's drawing", do: { act: "drawing" } });
   for (const r of runsOf(ix, ix.byKind.get("probe") ?? []).slice(0, 2)) pillList.push(runPill(ix, r)!);
 
   // Purpose / How it works / Limits (the overview record, Q0043: no invented values; what's missing stays missing).
@@ -1074,7 +1074,7 @@ function modelPage(ix: WikiIndex, kind: "feature" | "body" | "face" | "mate", id
     if (f.sketch) {
       const sk = m.sketches?.find((s) => s.id === f.sketch);
       blocks.push({ h: "Sketch" }, { p: [`Drawn on ${sk?.title ?? f.sketch}.`] });
-      pl.push({ label: "Open sketch", hint: "Opens the sketch in Niulang", do: { act: "sketch", id: f.sketch } });
+      pl.push({ label: "Open sketch", hint: "Opens the sketch", do: { act: "sketch", id: f.sketch } });
     }
     if (deps.length) blocks.push({ h: "What depends on it" }, { p: ["Later features on the same body: ", ...joinWords(deps.slice(0, 8).map((d) => ({ to: `feature:${d.id}`, text: d.title ?? d.id }))), "."] });
     // Why it is there and why it changed (Niulang D0098), oldest first: the card's Knowledge fold had them (fixK9).
@@ -1103,7 +1103,7 @@ function modelPage(ix: WikiIndex, kind: "feature" | "body" | "face" | "mate", id
     title = x.title ?? x.id;
     info.push(...rows(row("Kind", x.kind), row("Between", [x.a, x.b].filter(Boolean).join(" and ") || undefined)));
     if (x.text) blocks.push({ p: [x.text] });
-    pl.push({ label: "Open in assembly", hint: "Opens the assembly in Niulang", do: { act: "assembly" } });
+    pl.push({ label: "Open in assembly", hint: "Opens the assembly in 3D", do: { act: "assembly" } });
   }
   if (intents.length) {
     blocks.unshift({ h: "Design intent" }, { list: intents.map((n) => [linkTo(n, n.text ?? recordTitle(n))]) });
@@ -1114,7 +1114,7 @@ function modelPage(ix: WikiIndex, kind: "feature" | "body" | "face" | "mate", id
   const other = recs.filter((n) => n.kind !== "intent" && n.kind !== "measurement");
   if (other.length) blocks.push({ h: "Decisions and notes" }, { list: other.map((n) => [linkTo(n, n.text ?? recordTitle(n))]) });
   if (!blocks.length) blocks.push({ p: [`Nothing is written about this ${kind} yet.`], muted: true });
-  if (m.drawing) pl.push({ label: "Open drawing", hint: "Opens the cell's drawing in Niulang", do: { act: "drawing" } });
+  if (m.drawing) pl.push({ label: "Open drawing", hint: "Opens the cell's drawing", do: { act: "drawing" } });
   const word = { feature: "Feature", body: "Body", face: "Face", mate: "Mate" }[kind];
   return { key, title, lede: [`${word} of ${ix.src.name}.`], crumbs: [INDEX_WORD[under], title], under, infobox: { title, rows: info, pills: pl }, blocks, records: recs.map((n) => n.id) };
 }

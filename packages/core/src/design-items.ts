@@ -93,9 +93,9 @@ export type ItemOpen =
   | { kind: "whiteboard"; id?: string }
   /** Make a new whiteboard in this cell and open it (c1, D0453). */
   | { kind: "newWhiteboard" }
-  /** Add a view… › Assembly (Niulang 0257): laid out from the schematic and kept, then shown in the layout window. */
+  /** Add a view… › Assembly (Niulang 0257): laid out from the schematic and kept, then shown in the 3D window. */
   | { kind: "newBreadboard" }
-  /** The cell's breadboard, in the layout window (batch 47 item 2). */
+  /** The cell's assembly with its breadboard, in the 3D window, its schematic open beside it to probe (Qixi Q0099). */
   | { kind: "breadboard" }
   | { kind: "folder"; path: string }
   /** A kept layout measurement (D0495): the layout view opens and selects it. Version 6. */

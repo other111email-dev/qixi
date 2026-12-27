@@ -1,17 +1,20 @@
 /**
  * `slicer.*` (add-on `slicer`, Qixi Q0094): the person's own slicer, run without its window on a part. Printer, material
- * and quality are the slicer's; Qixi has none of its own. Nothing is written into the knowledge base.
+ * and quality are the slicer's; Qixi has none of its own. Only `slicer.save` writes into the knowledge base (Q0103).
  */
 import { spawn } from "node:child_process";
+import { randomUUID } from "node:crypto";
+import { existsSync, rmSync, statSync } from "node:fs";
+import { join } from "node:path";
 import { withoutKbEnv } from "@zhinu/core";
 import { jobs } from "@zhinu/server/jobs";
 import { type Methods, type PlacedMesh, type SliceAnswer, type SliceLayers, type SlicerView, transformPoint, type Vec3, write3mf, writeStl } from "@niulang/core";
 import { type Bed, type CuraPrinter, Which } from "./slicer/cura-profiles.ts";
-import { type CuraReady, fileToOpen, findCura, givenPath, keepPath, notHere, readyCura, windowOf } from "./slicer/find.ts";
+import { type CuraReady, fileToOpen, findCura, givenPath, keepPath, madeDir, notHere, readyCura, windowOf } from "./slicer/find.ts";
 import { printersOf, resolveFor } from "./slicer/profiles-thread.ts";
 import { type LaidBox, type LaidPaths, slice } from "./slicer/slice.ts";
 
-type H = { [M in "slicer.get" | "slicer.set" | "slicer.slice" | "slicer.open" | "slicer.stop" | "slicer.now"]: (p: Methods[M]["params"]) => Promise<Methods[M]["result"]> };
+type H = { [M in "slicer.get" | "slicer.set" | "slicer.slice" | "slicer.open" | "slicer.stop" | "slicer.now" | "slicer.save"]: (p: Methods[M]["params"]) => Promise<Methods[M]["result"]> };
 
 export interface SlicerContext {
   /** A part's bodies as triangles, fine enough to print; its title; the way up it is made (`params.set` making). */
@@ -19,7 +22,18 @@ export interface SlicerContext {
   /** Another one when the part's shape or its way up changed. */
   mark(item: string): Promise<string>;
   isAgent(by: string): boolean;
+  /** Copies a file into the part's 3D view, `derived/exports/`, by this name; where it is then, from the knowledge base's root. */
+  keep(item: string, name: string, from: string): Promise<string>;
 }
+
+/** The last slices' G-code, until it is saved or newer ones come: which part it is of, and of which shape. */
+interface Made { id: string; file: string; item: string; mark: string; name: string; title: string }
+const made: Made[] = [];
+const MOST_MADE = 4;
+const forget = (m: Made) => { const i = made.indexOf(m); if (i >= 0) made.splice(i, 1); rmSync(m.file, { force: true }); };
+/** A name for a file on a printer's card: letters, numbers, dots and dashes. */
+const plain = (s: string) => s.normalize("NFKC").replace(/[^\p{L}\p{N}.]+/gu, "-").replace(/^[-.]+|[-.]+$/g, "");
+const NO_HEAD = "Qixi can't fill in the top of this printer's kind of G-code file, so it doesn't give it out: open the part in Cura and save it there.";
 
 const NONE = "No Cura was found on this computer (looked in Applications, Desktop, Downloads, /opt and the PATH). Give the path of its AppImage or folder in the Slice row under the 3D view, or export a 3MF and open it in your slicer.";
 /** The path a person gave, when it is the one that counts and nothing is there now. */
@@ -44,6 +58,8 @@ async function inTurn<T>(g: Going, work: () => Promise<T>): Promise<T> {
     return await work();
   } finally { done(); }
 }
+/** Also while its part is still made ready, which takes seconds beside a running engine: it has to wait for that one. */
+const waits = (g: Going) => !g.stopped && (!!g.waiting || (!g.job && [...going].some((o) => o !== g && !!o.job && !o.stopped)));
 const unlessStopped = (g: Going) => { if (g.stopped) throw new Error(`The slice was stopped by ${g.by}`); };
 const NO_PRINTERS = "Cura has no printer set up yet: open Cura once and add yours.";
 
@@ -81,10 +97,10 @@ export function boxOf(parts: readonly PlacedMesh[]): Box {
 }
 const sizeOf = ({ lo, hi }: Box) => [0, 1, 2].map((k) => hi[k]! - lo[k]!) as unknown as Vec3;
 
-/** The layers back from the bed to the part: its box's middle was put on the bed's, its lowest point on the bed or raft. */
-export function backOnPart({ bottom, ...laid }: LaidPaths, box: Box, bed: Pick<Bed, "x" | "y" | "middle">, up: Vec3 | undefined): SliceLayers {
-  const R = turnOf(up) ?? [[1, 0, 0], [0, 1, 0], [0, 0, 1]], mid = (k: number) => (box.lo[k]! + box.hi[k]!) / 2;
-  return { ...laid, at: [mid(0) - (bed.middle ? 0 : bed.x / 2), mid(1) - (bed.middle ? 0 : bed.y / 2), box.lo[2]! - bottom], turn: [0, 1, 2].map((k) => R.map((r) => r[k]!)) as unknown as SliceLayers["turn"] };
+/** The layers where the part stands (`box`: its own, the way up it is made): its box's middle was put on the bed's, its lowest point on the bed or raft. */
+export function onPart({ bottom, ...laid }: LaidPaths, box: Box, bed: Bed): SliceLayers {
+  const mid = (k: number) => (box.lo[k]! + box.hi[k]!) / 2;
+  return { ...laid, bed, at: [mid(0) - (bed.middle ? 0 : bed.x / 2), mid(1) - (bed.middle ? 0 : bed.y / 2), box.lo[2]! - bottom] };
 }
 
 /** Why a slice that lays plastic beside the bed, or higher than the printer goes, isn't given out: the engine says nothing of it. */
@@ -139,13 +155,16 @@ export function slicerHandlers(ctx: SlicerContext): H {
       throw e;
     }
     unlessStopped(g);
-    const m = await ctx.mesh(item, by), way = up ?? m.up;
+    // Before the triangles: a change after this makes it another shape, and the G-code isn't given out.
+    const mark = await ctx.mark(item), m = await ctx.mesh(item, by), way = up ?? m.up;
     unlessStopped(g);
     if (up && !(Math.hypot(...up) > 0)) throw new Error("up is a direction in the part, such as [0, 0, 1]");
     const parts = standing(m.parts, way), box = boxOf(parts), size = sizeOf(box), { bed } = r;
     const fits = bed.round ? Math.hypot(size[0], size[1]) <= Math.min(bed.x, bed.y) : size[0] <= bed.x && size[1] <= bed.y;
     if (!fits || size[2] > bed.z) throw new Error(`${m.title} stands ${size.map(r1).join(" × ")} mm this way up; ${r.printer} prints ${bed.x} × ${bed.y} × ${bed.z} mm${bed.round ? " (round bed)" : ""}. Another way up may fit (\`up\`); turning it on the bed isn't done here`);
-    const s = await inTurn(g, () => slice(cura, r, onBed(parts, box, 0, 0).map((p) => ({ name: p.name, stl: writeStl([p], `Qixi ${p.name}`) })), { by, label: `slicing ${m.title}` }, paths, { before: () => unlessStopped(g), started: (id) => { g.job = id; } }));
+    const id = randomUUID(), file = join(madeDir(), `${id}.gcode`);
+    const s = await inTurn(g, () => slice(cura, r, onBed(parts, box, 0, 0).map((p) => ({ name: p.name, stl: writeStl([p], `Qixi ${p.name}`) })), { by, label: `slicing ${m.title}` }, paths, { before: () => unlessStopped(g), started: (j) => { g.job = j; }, keep: file })).catch((e: unknown) => { rmSync(file, { force: true }); throw e; });
+    if (g.stopped || s.laid?.off || !s.headKnown) rmSync(file, { force: true });
     unlessStopped(g);
     if (s.laid?.off) throw new Error(offBed(m.title, r.printer, s.laid, bed));
     const grams = r.density ? (s.filament / 1000) * r.density : undefined;
@@ -155,6 +174,10 @@ export function slicerHandlers(ctx: SlicerContext): H {
     const yes = (k: string) => at(k) === "True";
     const used = { layerHeight: Number(r.global["layer_height"]), infill: Number(at("infill_sparse_density")), supports: yes("support_enable"), bed: String(r.global["adhesion_type"]), nozzleTemperature: Number(at("material_print_temperature")), bedTemperature: Number(r.global["material_bed_temperature"]) };
     const chosen = { printer: r.printer, material: r.material, quality: r.quality, ...(r.intent ? { intent: r.intent } : {}), ...(r.profile ? { profile: r.profile } : {}), ...(r.changed.length ? { changed: r.changed } : {}) };
+    if (s.headKnown) {
+      made.push({ id, file, item, mark, title: m.title, name: `${[m.title, r.material, `${used.layerHeight}mm`].map(plain).join("_").slice(0, 120)}.gcode` });
+      for (const old of made.slice(0, -MOST_MADE)) forget(old);
+    }
     const text = [
       `${m.title}: ${timeWords(s.seconds)} and ${grams !== undefined ? `${r1(grams)} g` : `${r1(s.filament / 1000)} cm³`} of ${r.material}${metres !== undefined ? ` (${metres.toFixed(2)} m)` : ""}, as Cura ${cura.version} estimates it, ${s.layers} layers of ${used.layerHeight} mm${s.raft ? ` on a raft of ${s.raft}` : ""}.`,
       `On ${r.printer}, quality ${r.profile ? `"${r.profile}", your own profile on ${r.quality}` : r.quality}${r.intent ? ` (${r.intent})` : ""}: infill ${used.infill}%, supports ${used.supports ? "on" : "off"}, bed adhesion ${used.bed}, nozzle ${used.nozzleTemperature} °C, bed ${used.bedTemperature} °C. From Cura's own profiles and what is set there.`,
@@ -164,9 +187,9 @@ export function slicerHandlers(ctx: SlicerContext): H {
       ...(grams === undefined ? ["The weight isn't given: the material in Cura has no density."] : []),
       ...(s.warnings.length ? [`Cura says: ${s.warnings.join("; ")}.`] : []),
       ...(m.left?.length ? [`${m.left.join(". ")}.`] : []),
-      "Nothing was sent to a printer: to print, open the part in Cura.",
+      "Nothing was sent to a printer.",
     ].join("\n");
-    return { result: { ...chosen, program: `Cura ${cura.version}`, seconds: s.seconds, filament: s.filament, ...(grams !== undefined ? { grams } : {}), ...(metres !== undefined ? { metres } : {}), layers: s.layers, raft: s.raft, ...(s.top !== undefined ? { top: s.top } : {}), size: [...size] as Vec3, ...(way ? { up: way } : {}), used, warnings: s.warnings }, ...(s.paths ? { paths: backOnPart(s.paths, box, bed, way) } : paths ? { why: "The layers aren't drawn: too many lines, or a printer Qixi can't read the G-code of." } : {}), text };
+    return { result: { ...chosen, program: `Cura ${cura.version}`, seconds: s.seconds, filament: s.filament, ...(grams !== undefined ? { grams } : {}), ...(metres !== undefined ? { metres } : {}), layers: s.layers, raft: s.raft, ...(s.top !== undefined ? { top: s.top } : {}), size: [...size] as Vec3, ...(way ? { up: way } : {}), used, warnings: s.warnings, ...(m.left?.length ? { left: m.left } : {}) }, ...(s.headKnown ? { gcode: id } : { noGcode: NO_HEAD }), ...(s.paths ? { paths: onPart(s.paths, box, bed) } : paths ? { why: "The layers aren't drawn: too many lines, or a printer Qixi can't read the G-code of." } : {}), text };
   };
   return {
     "slicer.get": async () => view(),
@@ -187,7 +210,14 @@ export function slicerHandlers(ctx: SlicerContext): H {
       for (const g of mine) { g.stopped = true; g.wake?.(); if (g.job) jobs.cancel(g.job, by); }
       return { stopped: mine.length };
     },
-    "slicer.now": async ({ item, mark, by }) => ({ ...(mark ? { shape: await ctx.mark(item) } : {}), waiting: [...going].some((g) => g.by === by && g.item === item && !!g.waiting && !g.stopped) }),
+    "slicer.now": async ({ item, mark, by }) => ({ ...(mark ? { shape: await ctx.mark(item) } : {}), waiting: [...going].some((g) => g.by === by && g.item === item && waits(g)) }),
+    "slicer.save": async ({ item, gcode }) => {
+      const m = made.find((x) => x.id === gcode && x.item === item);
+      if (!m || !existsSync(m.file)) throw new Error("This slice's G-code isn't kept any more: slice the part again, then save it");
+      if ((await ctx.mark(item)) !== m.mark) { forget(m); throw new Error(`${m.title} changed since it was sliced: slice it again, then save the G-code`); }
+      const bytes = statSync(m.file).size, file = await ctx.keep(item, m.name, m.file);
+      return { file, name: m.name, bytes, text: `Saved ${m.name} (${bytes < 1e6 ? `${Math.max(1, Math.round(bytes / 1e3))} kB` : `${(bytes / 1e6).toFixed(1)} MB`}) with the part, as ${file}. Nothing was sent to a printer.` };
+    },
     // A window on the person's screen, which writes their Cura settings: theirs to open, never an agent's.
     "slicer.open": async ({ item, up, by }) => {
       if (ctx.isAgent(by)) throw new Error("Opening Cura's window is for the person: ask them to press Open in Cura in the Slice row under the 3D view");

@@ -82,7 +82,8 @@ export function SketchPanel({ sketch: id, item, support, title, onTitle, onClose
   const [loads, setLoads] = useState(0);
   useEffect(() => {
     let live = true;
-    s.client.call("niulang.sketch.get", { sketch: id }).then((a) => { if (!live) return; setAnswer(a); onTitle(`Sketch · ${a.sketch.title}`); setLoads((n) => n + 1); }, () => onTitle(`Sketch · ${title ?? "new"}`));
+    const asked = edits.current.asked;
+    s.client.call("niulang.sketch.get", { sketch: id }).then((a) => { if (!live) return; if (asked === edits.current.asked) setAnswer(a); else setRev((n) => n + 1); onTitle(`Sketch · ${a.sketch.title}`); setLoads((n) => n + 1); }, () => onTitle(`Sketch · ${title ?? "new"}`));
     return () => { live = false; };
   }, [id]);
 
@@ -98,14 +99,24 @@ export function SketchPanel({ sketch: id, item, support, title, onTitle, onClose
   }), [s.client]);
   const seenRev = useRef(rev);
   const missed = useRef(false);
+  // A reading asked for before an edit can come after that edit's own answer (reads have a thread of their own): it would
+  // take away what was just drawn, and a click on it did nothing until the next reading (batch 51). So it isn't shown,
+  // and the sketch is read again once no edit is on its way.
+  const edits = useRef({ asked: 0, open: 0 });
   useEffect(() => {
     if (rev === seenRev.current) return;
     seenRev.current = rev;
-    if (drag.current) { missed.current = true; return; } // read when the mouse is let go
+    if (drag.current || edits.current.open) { missed.current = true; return; } // read when the mouse is let go, or the edit has answered
     let live = true;
+    const asked = edits.current.asked;
     // The re-read keeps what this window's own pad said ("volume …"): the pad's kbChanged can arrive after its answer,
     // and the server's usedBy has no result, so the line went back to "pads this sketch" (batch 15, seen in sketch-free).
-    s.client.call("niulang.sketch.get", { sketch: id }).then((a) => { if (live && !drag.current) { setAnswer((prev) => keepResults(prev, a)); setPreview(undefined); } }, () => undefined);
+    s.client.call("niulang.sketch.get", { sketch: id }).then((a) => {
+      if (!live) return;
+      if (drag.current || edits.current.open) { missed.current = true; return; }
+      if (asked !== edits.current.asked) return setRev((n) => n + 1);
+      setAnswer((prev) => keepResults(prev, a)); setPreview(undefined);
+    }, () => undefined);
     return () => { live = false; };
   }, [rev, id]);
 
@@ -160,7 +171,10 @@ export function SketchPanel({ sketch: id, item, support, title, onTitle, onClose
     setError(undefined);
     drewHere.current = true;
     const fresh = !answer;
+    edits.current.asked++; edits.current.open++;
     const r = await s.run(label, () => s.client.call("niulang.sketch.edit", { sketch: id, ops, ...(fresh ? { item, ...(support ? { support } : {}), ...(title ? { title } : {}) } : {}) }));
+    edits.current.open--;
+    if (missed.current && !edits.current.open && !drag.current) { missed.current = false; setRev((n) => n + 1); }
     setPreview(undefined);
     if (!r) return undefined;
     setAnswer(r);

@@ -7,7 +7,7 @@
 #   sudo qixi-server backup                     a backup now (nightly by itself)
 #   sudo qixi-server restore <backup file>      put a backup's data back; the present data is moved aside, never deleted
 #   sudo qixi-server invite <name> [--as owner|editor|viewer]     a one-time sign-in link (default: editor)
-#   sudo qixi-server people …                   list, remove, cancel, set, remove-person, take-over (as `zhinu people`)
+#   sudo qixi-server people …                   list, remove, cancel, set, remove-person, take-over, sign-in-with, unlink (as `zhinu people`)
 #   sudo qixi-server status
 #
 # <folder>: Qixi's source: a git checkout (its committed files are taken) or an unpacked copy. Default: this one.
@@ -951,7 +951,7 @@ cmd_restore() {
 people() {
   need_root; installed; find_node installed
   cd "$OPT/current"
-  as qixi HOME="$VAR/home" ZHINU_CONFIG_DIR="$VAR/config" ZHINU_CACHE_DIR="$CACHE" "$NODE" packages/cli/src/main.ts people "$@" --actor "${SUDO_USER:-root}"
+  as qixi HOME="$VAR/home" ZHINU_CONFIG_DIR="$VAR/config" ZHINU_CACHE_DIR="$CACHE" QIXI_PUBLIC_URL="$(setting QIXI_PUBLIC_URL)" "$NODE" packages/cli/src/main.ts people "$@" --actor "${SUDO_USER:-root}"
 }
 
 cmd_invite() {

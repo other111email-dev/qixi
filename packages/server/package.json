@@ -9,6 +9,7 @@
     ".": "./src/index.ts",
     "./features": "./src/features.ts",
     "./access": "./src/access/store.ts",
+    "./sign-in-with": "./src/access/services.ts",
     "./forget": "./src/access/forget.ts",
     "./server-mode": "./src/access/server-mode.ts",
     "./git-user": "./src/git-user.ts",

@@ -45,6 +45,8 @@ const BODY_WORDS: Record<string, string> = { move: "Move", turn: "Turn", scale: 
 type Vals = Record<string, string>;
 interface Form {
   kind: FormKind;
+  /** The part (or assembly) it was opened on: it is that one's in every window, and no other's (Qixi Q0105). */
+  item: string;
   v: Vals;
   /** The body it adds to, and what it works on (the sketch, the faces' refs, the feature). */
   body: string;
@@ -56,17 +58,17 @@ interface Form {
 /** A face (by ref) or an edge (by its two faces), and what it can be: a plane, an axis. */
 export interface FormPick { words: string; body: string; /** In an assembly: the instance the face is on. */ instance?: string; ref?: string; edge?: EdgePick; index?: number; is: "plane" | "axis" }
 /** A feature's card waiting for the face it should end at, or be laid on (its "Up to face" and "Onto a curved face" chips): the next face clicked. */
-interface EndPick { feature: string; onto?: boolean; take(ref: string): void }
+interface EndPick { feature: string; item: string; onto?: boolean; take(ref: string): void }
 interface FState { form?: Form; end?: EndPick; sketch?: string; /** The part it was selected in: a page may show several (Qixi Q0089). */ sketchItem?: string; sketches: SketchSummary[] }
 
 let st: FState = { sketches: [] };
 const subs = new Set<() => void>();
 const put = (p: Partial<FState>) => { st = { ...st, ...p }; for (const f of subs) f(); };
 const subscribe = (f: () => void) => (subs.add(f), () => void subs.delete(f));
-/** As this window sees it: a sketch selected in another part isn't its own. */
+/** As this window sees it: a sketch selected in another part, or a form opened on one, isn't its own. */
 export function useFeatureForms(): FState {
-  const s = useNiulang(), x = useSyncExternalStore(subscribe, () => st);
-  return x.sketch && x.sketchItem !== s.model?.id ? { ...x, sketch: undefined } : x;
+  const s = useNiulang(), x = useSyncExternalStore(subscribe, () => st), id = s.model?.id;
+  return (x.sketch && x.sketchItem !== id) || (x.form && x.form.item !== id) ? { ...x, sketch: x.sketchItem === id ? x.sketch : undefined, form: x.form?.item === id ? x.form : undefined } : x;
 }
 export const featureFormState = () => st;
 
@@ -83,6 +85,9 @@ export function waitForEnd(end: EndPick | undefined, feature?: string): void { i
 
 /** True while a click in the 3D view goes to a form or a card (a face, or an edge), not to the selection. */
 export const pickWanted = (x: Pick<FState, "end" | "form">): boolean => !!x.end || !!wants(x.form);
+
+/** The part a form or a card waits for a click on, if one does. */
+export const formPicksIn = (): string | undefined => st.end?.item ?? (wants(st.form) ? st.form!.item : undefined);
 
 /** Esc: the open form leaves (or a card stops waiting for its face). True when there was one. */
 export function cancelFeatureForm(): boolean {
@@ -127,8 +132,17 @@ function pickSnap(s: S, what: "face" | "wall", id: string, at?: V3): string | un
 const wants = (f: Form | undefined): "plane" | "axis" | "snap" | undefined =>
   !f ? undefined : f.kind === "snap" ? "snap" : f.kind === "mirror" || (f.kind === "body" && f.v.do === "mirror") ? "plane" : f.kind === "revolve" || f.kind === "groove" || f.kind === "polar" || (f.kind === "body" && f.v.do === "turn") ? "axis" : undefined;
 
+/** Said for a click in a window that shows another cell than what waits for it (Qixi Q0105). */
+export const clickThere = (s: Pick<S, "items">, what: string, item: string): string =>
+  `${what} is in ${s.items.find((i) => i.id === item)?.title ?? item}: click in the 3D window that shows it; Esc stops picking`;
+
 /** A click in the 3D view while a form wants an axis or a plane (tools.tsx asks before the usual click). True: taken. */
 export function takePick(s: S, hit: Hit | undefined): boolean {
+  const on = hit && formPicksIn();
+  if (on && on !== s.model?.id) {
+    s.setError(clickThere(s, st.end ? "The feature" : `The form ${FORM_WORDS[st.form!.kind]}`, on));
+    return true;
+  }
   if (st.end) {
     if (!hit) return false;
     const r = hit.kind === "face" ? hit.ref : undefined;
@@ -227,7 +241,7 @@ export function formBlocked(s: S, kind: FormKind): string | false {
 
 /** Open a form (a key, the strip, the hotkey index). The same one again closes it. */
 export function startFeatureForm(s: S, kind: FormKind, onBody?: string): void {
-  if (st.form?.kind === kind && !onBody) return void put({ form: undefined });
+  if (st.form?.kind === kind && st.form.item === s.model?.id && !onBody) return void put({ form: undefined });
   const why = !onBody && formBlocked(s, kind);
   if (why) return s.setError(why);
   s.setError(undefined);
@@ -238,7 +252,7 @@ export function startFeatureForm(s: S, kind: FormKind, onBody?: string): void {
   if (s.model?.kind === "assembly") {
     const spec = s.viewer.current?.bodySpec(s.picked!.body);
     if (!spec) return s.setError("That part isn't shown");
-    put({ form: { kind, body: spec.view.body.id, v: { plane: "x", instance: spec.instance, hand: "" } } });
+    put({ form: { kind, item: s.model.id, body: spec.view.body.id, v: { plane: "x", instance: spec.instance, hand: "" } } });
     return;
   }
   if (FACE_KINDS.includes(kind)) {
@@ -286,7 +300,7 @@ export function startFeatureForm(s: S, kind: FormKind, onBody?: string): void {
     if (kind === "frame") { body = ""; Object.assign(v, { ...frameChoice(FRAME_PROFILES[0]!.cell), more: "", corner: "mitre", swap: "", turn: "" }); } // a body of its own
     if (kind === "loft") Object.assign(v, { more: "", ruled: "", cut: "", guides: "", squareStart: "", squareEnd: "" });
   }
-  put({ form: { kind, v, body, ...(faces ? { faces } : {}), ...(feature ? { feature } : {}) } });
+  put({ form: { kind, item: s.model!.id, v, body, ...(faces ? { faces } : {}), ...(feature ? { feature } : {}) } });
   offerPicked(s);
   // The form is under the 3D view: bring it to the front (a sketch clicked in Items opened the sketcher's tab over it).
   window.dispatchEvent(new CustomEvent("niulang-panel", { detail: "view" }));
@@ -525,8 +539,9 @@ export function FeatureForm() {
   const go = useFeatureCall();
   const sRef = useRef(s);
   sRef.current = s;
-  // The part changed under the form (another item opened): it closes.
-  useEffect(() => { put({ form: undefined, sketch: undefined }); }, [s.model?.id]);
+  // The part changed under the form (another item opened): it closes. One of another window's part isn't this window's to close.
+  const left = useRef<string>(undefined);
+  useEffect(() => { const from = left.current; left.current = s.model?.id; put({ sketch: undefined, ...(from === st.form?.item ? { form: undefined } : {}) }); }, [s.model?.id]);
   const f = t.form;
   if (!f || !s.model) return null;
   const apply = () => {

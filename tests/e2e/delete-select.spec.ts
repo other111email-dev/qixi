@@ -104,7 +104,12 @@ test("a box left to right selects what's inside; Delete removes it in one undo s
   // (Viewer.tsx, `if (!userMoved.current) fit()`) in an effect after the parts are drawn, from the empty sheet's fit.
   // Page positions read before that refit are off once it lands (the long-run flake at the Ctrl+Shift step, batches
   // 15, 17, 30, 31, 33): wait for the view the box was dragged in.
-  await expect(canvas).toHaveAttribute("data-view", viewBefore);
+  // And that it stays: read at once, it can still be that view from before the empty sheet's fit.
+  await expect(async () => {
+    await expect(canvas).toHaveAttribute("data-view", viewBefore, { timeout: 1000 });
+    await page.waitForTimeout(500);
+    expect(await canvas.getAttribute("data-view")).toBe(viewBefore);
+  }).toPass({ timeout: 20_000 });
 
   // Right to left over just R1's middle: it touches R1 only (dashed box).
   let r1 = await toPage(page, (await part(c, "R1")).at);

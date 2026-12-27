@@ -13,8 +13,8 @@ export interface ThreeDRequest {
   cell?: string | undefined;
   /** One more window, empty, its title the search (as the Schematic and Layout buttons). */
   another?: boolean;
-  /** Show the cell's breadboard. */
-  view?: "breadboard";
+  /** Show the cell's breadboard alone, or its whole assembly (also where the window has the breadboard alone now). */
+  view?: "breadboard" | "assembly";
 }
 
 /** The 3D window that follows the open cell, brought forward or opened; or as asked. */
@@ -22,11 +22,22 @@ export function openThreeD(req: ThreeDRequest = {}): void {
   window.dispatchEvent(new CustomEvent<ThreeDRequest>(THREE_D_EVENT, { detail: req }));
 }
 
+/**
+ * Niulang's other windows in this page (Qixi Q0100): a drawing, a sketch on its own part, and the mechanical library
+ * (standard hardware, placed into the assembly in the 3D window). App.tsx listens and puts them in the dock.
+ */
+export type NiulangWindowRequest = { drawing: string } | { sketch: string; item: string; support?: unknown; title?: string } | { library: true };
+export const NIULANG_WINDOW_EVENT = "zhinu-niulang-window";
+export const NIULANG_LIBRARY = "nl-library";
+export function openNiulangWindow(req: NiulangWindowRequest): void {
+  window.dispatchEvent(new CustomEvent<NiulangWindowRequest>(NIULANG_WINDOW_EVENT, { detail: req }));
+}
+
 /** The 3D windows, up to four (Niulang 0221). The first follows the open cell until a cell of its own is picked in it. */
 export const THREE_D_IDS = ["view", "view:1", "view:2", "view:3"] as const;
 export const isThreeD = (id: string | undefined | null): boolean => !!id && (THREE_D_IDS as readonly string[]).includes(id);
 /** Niulang's windows in Zhinü's frame: they go when its add-on is turned off. */
-export const isNiulangWindow = (id: string | undefined | null): boolean => isThreeD(id) || !!id?.startsWith("sketch:");
+export const isNiulangWindow = (id: string | undefined | null): boolean => isThreeD(id) || id === NIULANG_LIBRARY || !!id?.startsWith("sketch:") || !!id?.startsWith("drawing:");
 
 /** What a 3D window keeps in the dock. `cell`: its own ("": none yet); none: it follows the open cell. */
 export interface ThreeDParams {
@@ -53,7 +64,7 @@ export type ThreeDPlan = { show: string; params?: ThreeDParams } | { add: string
 export function planThreeD(d: Dock, req: ThreeDRequest, openCell: string | undefined, now = Date.now(), busy: (id: string) => boolean = () => false): ThreeDPlan {
   const there = panelsOf(d);
   const free = THREE_D_IDS.find((id) => !d.getPanel(id));
-  const asked = req.view ? { view: req.view, viewOf: req.cell ?? openCell, asked: now } : {};
+  const asked: ThreeDParams = req.view === "breadboard" ? { view: req.view, viewOf: req.cell ?? openCell, asked: now } : req.view ? { view: undefined, viewOf: undefined, asked: now } : {};
   if (req.another) return free ? { add: free, params: { cell: "", searchFirst: now } } : { full: true };
   const follows = there.find((p) => cellOf(p) === undefined);
   const want = req.cell && req.cell !== openCell ? req.cell : undefined;

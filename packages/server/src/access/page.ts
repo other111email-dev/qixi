@@ -3,6 +3,8 @@
  * file), in both themes. The link's code is in the address after `#`, which a browser doesn't send: it isn't in a
  * proxy's log or a Referer, and a chat app that fetches the link for a preview can't use it up.
  */
+import { SERVICE_NAME, type SignInService } from "@zhinu/core";
+
 const CSS = `:root{color-scheme:light dark;--bg:#fafafa;--fg:#333;--muted:#6b6b6b;--card:#fff;--border:#ddd;--accent:#3a6ea5}
 @media (prefers-color-scheme:dark){:root{--bg:#1e1e1e;--fg:#ddd;--muted:#a0a0a0;--card:#262626;--border:#444;--accent:#5b93cf}}
 *{box-sizing:border-box}body{font:15px/1.5 system-ui,sans-serif;display:grid;place-items:center;min-height:100vh;margin:0;padding:16px;color:var(--fg);background:var(--bg)}
@@ -10,6 +12,23 @@ main{width:100%;max-width:420px;padding:24px;border:1px solid var(--border);bord
 h1{font-size:19px;margin:0 0 8px}p{margin:8px 0}.muted{color:var(--muted);font-size:13px}
 input{width:100%;font:inherit;padding:8px 10px;margin:8px 0;border:1px solid var(--border);border-radius:8px;background:var(--bg);color:var(--fg)}
 button{font:inherit;padding:8px 16px;border:0;border-radius:999px;background:var(--accent);color:#fff;cursor:pointer}button:disabled{opacity:.6}`;
+
+/**
+ * The services' buttons (Q0106), only where there are some. Google's rules ask for its G in its own colours on white, these
+ * words and colours, and a place no lower than another service's (https://developers.google.com/identity/branding-guidelines,
+ * read 2026-12-26; the G is the one of its own button). GitHub's ask for no logo, so it has none.
+ */
+const WITH_CSS = `.with{display:flex;flex-wrap:wrap;gap:8px;margin:12px 0}.with button{display:flex;align-items:center;gap:10px;padding:9px 12px;border:1px solid #747775;background:#fff;color:#1f1f1f;font-size:14px;font-weight:500;line-height:20px}.with svg{width:18px;height:18px}`;
+const G = `<svg viewBox="0 0 48 48" aria-hidden="true"><path fill="#EA4335" d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z"/><path fill="#4285F4" d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z"/><path fill="#FBBC05" d="M10.53 28.59c-.48-1.45-.76-2.99-.76-4.59s.27-3.14.76-4.59l-7.98-6.19C.92 16.46 0 20.12 0 24c0 3.88.92 7.54 2.56 10.78l7.97-6.19z"/><path fill="#34A853" d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z"/></svg>`;
+const button = (s: SignInService) => `<button type="button" data-with="${s}">${s === "google" ? G : ""}Sign in with ${SERVICE_NAME[s]}</button>`;
+
+/** To an address of this Qixi, whatever was asked for. */
+const GO = `const leave = (to) => {
+  // Read as the browser will: it drops tabs and line breaks, so "/<tab>/other.site" is another site's address, and "/.//other.site" becomes one.
+  let u;
+  try { u = new URL(to, location.origin); } catch { u = null; }
+  location.replace(u && u.origin === location.origin && !u.pathname.startsWith("//") ? u.pathname + u.search + u.hash : "/");
+};`;
 
 const JS = `"use strict";
 const $ = (id) => document.getElementById(id);
@@ -20,13 +39,10 @@ const post = async (body) => {
 const say = (t) => { $("say").textContent = t; };
 let code = "";
 const NO = "This link doesn't work any more: each link works once, and only for a day. Ask the owner of this Qixi for a new one.";
-const go = () => {
-  const to = new URLSearchParams(location.search).get("go") || (location.pathname === "/sign-in" ? "/" : location.pathname);
-  // Read as the browser will: it drops tabs and line breaks, so "/<tab>/other.site" is another site's address.
-  let u;
-  try { u = new URL(to, location.origin); } catch { u = null; }
-  location.replace(u && u.origin === location.origin ? u.pathname + u.search + u.hash : "/");
-};
+let open = "";
+const wanted = () => new URLSearchParams(location.search).get("go") || (location.pathname === "/sign-in" ? "/" : location.pathname);
+${GO}
+const go = () => leave(wanted());
 const use = async () => {
   $("in").disabled = true;
   try {
@@ -54,6 +70,7 @@ const look = async (text) => {
     }
     if (!r.ok) { say(r.error || NO); return; }
     if (r.app) return use();
+    open = code;
     say("This link signs this browser in as " + r.person + " (" + r.level + "). It stays signed in until it is removed or " + r.days + " days have passed.");
     $("paste").hidden = true;
     $("in").hidden = false;
@@ -66,16 +83,54 @@ $("paste").onsubmit = (e) => { e.preventDefault(); look($("link").value); };
 addEventListener("hashchange", () => look(location.hash));
 if (location.hash.length > 1) look(location.hash);`;
 
-/** `why`: what the page says first. `form`: whether a link could work here at all. */
-export function signInPage(o: { nonce: string; form: boolean }): string {
-  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="referrer" content="no-referrer"><title>Sign in to Qixi</title><style nonce="${o.nonce}">${CSS}</style></head><body><main>
+/** Where to go afterwards stays in this tab: nothing of it is sent anywhere. */
+const BACK = "qixi-after-sign-in";
+/** With an open link the account is linked for whom it is; without one it signs in whoever has it linked. */
+const WITH_JS = `
+for (const b of document.querySelectorAll("[data-with]")) b.onclick = async () => {
+  b.disabled = true;
+  try {
+    const r = await post({ service: b.dataset.with, ...(open ? { code: open } : {}) });
+    if (r.ok) { sessionStorage.setItem("${BACK}", wanted()); location.assign(r.to); return; }
+    say(r.error || NO);
+  } catch { say("Qixi didn't answer. Try again."); }
+  b.disabled = false;
+};
+// Back from the service with the browser's own button: the page is as it was left.
+addEventListener("pageshow", () => { for (const b of document.querySelectorAll("[data-with]")) b.disabled = false; });`;
+
+const escape = (s: string) => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
+
+/**
+ * What the browser gets when it comes back from a service. A page and no redirect: the sign-in cookie is SameSite=Strict, so
+ * a browser sends it only with what a page of this Qixi asks for. `on`: it goes on by itself.
+ */
+export function afterServicePage(o: { nonce: string; title: string; text: string; on: boolean }): string {
+  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="referrer" content="no-referrer"><title>${escape(o.title)}</title><style nonce="${o.nonce}">${CSS}</style></head><body><main>
+<h1>${escape(o.title)}</h1><p role="status">${escape(o.text)}</p><button id="on">${o.on ? "Go on" : "Back to Qixi"}</button>
+<script nonce="${o.nonce}">"use strict";
+${GO}
+// What the service sent goes out of the address bar and the history.
+history.replaceState(null, "", "/sign-in");
+const on = () => { const to = sessionStorage.getItem("${BACK}") || "/"; sessionStorage.removeItem("${BACK}"); leave(to); };
+document.getElementById("on").onclick = on;
+${o.on ? "on();" : ""}</script>
+</main></body></html>`;
+}
+
+/** `form`: whether a link could work here at all. `services`: what else people can sign in with. */
+export function signInPage(o: { nonce: string; form: boolean; services?: SignInService[] }): string {
+  const services = o.services ?? [];
+  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="referrer" content="no-referrer"><title>Sign in to Qixi</title><style nonce="${o.nonce}">${CSS}${services.length ? WITH_CSS : ""}</style></head><body><main>
 <h1>${o.form ? "Sign in to Qixi" : "Qixi answers only its own computer"}</h1>
 ${o.form
     ? `<p id="say" role="status">You need a link from the owner of this Qixi: open it in this browser, or paste it here.</p>
 <form id="paste"><input id="link" aria-label="Sign-in link" placeholder="https://…/sign-in#…" autocomplete="off" spellcheck="false"><button>Continue</button></form>
 <button id="in" hidden>Sign in</button>
-<p class="muted">There are no passwords. The owner makes links in Settings, under Server.</p>
-<script nonce="${o.nonce}">${JS}</script>`
+${services.length ? `<div class="with" role="group" aria-label="With an account">${services.map(button).join("")}</div>
+<p class="muted">An account works for people who were invited: open your link first and choose the account here, once. Afterwards it signs you in on any device, without a link. The owner of this Qixi sees which account it is.</p>
+` : ""}<p class="muted">There are no passwords${services.length ? " here" : ""}. The owner makes links in Settings, under Server.</p>
+<script nonce="${o.nonce}">${JS}${services.length ? WITH_JS : ""}</script>`
     : `<p>To use it from a phone or another computer, its owner starts it with ZHINU_LAN=1 (this Wi-Fi only) or with sign-in on, and makes a sign-in link in Settings, under People and devices.</p>`}
 </main></body></html>`;
 }
