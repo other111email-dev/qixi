@@ -42,5 +42,8 @@ describe("ink with a 3D window open", () => {
     expect(both.describe!(v3d, [], undefined).text).toBe("v");
     expect(both.describe!(sheet, [], undefined).text).toBe("z");
     expect(withViewInk(z, undefined)).toBe(z);
+    // Flat over the 3D is the 3D's store's to know, or Undo would put the stroke back into the model.
+    const flat = withViewInk(z, { ...v, flat: () => true });
+    expect([flat.flat!(both.marks()[0]!, "s"), flat.flat!({ ...both.marks()[0]!, space: sheet }, "s")]).toEqual([true, false]);
   });
 });

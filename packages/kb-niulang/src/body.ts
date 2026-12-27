@@ -1373,7 +1373,7 @@ export function bodyCommands(ctx: BodyContext) {
       // A copy of a saved sketch is never written back: it may be older than what is saved (batch 50 item 3).
       ownSketch(d, item, there.id);
       const copy = parseSketch(raw);
-      if (![there, solvedSketch(d, there, there.id)].some((s) => sameSketch(copy, s) || sameSketch(solvedSketch(d, copy, "the sketch"), s))) throw new Error(`"${there.title}" isn't this copy of it any more: it was changed since, or the copy changes it. Nothing was made. Use the saved sketch by its id (${there.id}) and change it there, or leave the id out for a new outline`);
+      if (![there, solvedSketch(d, there, there.id)].some((s) => sameSketch(copy, s) || sameSketch(solvedSketch(d, copy, "the sketch"), s))) throw new Error(`"${there.title}" isn't this copy of it any more: it was changed since, or the copy changes it. Nothing was made. Use the saved sketch by its id (${there.id}) and change it there`);
       return there.id;
     }
     const sk = solvedSketch(d, parseSketch({ id: keepId ?? `sketch-${slug(item)}-${d.sketches.size + 1}`, ...(raw as object) }), "the sketch");

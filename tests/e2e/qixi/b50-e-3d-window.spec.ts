@@ -328,7 +328,7 @@ test("a stroke over the 3D window is kept with the cell it shows, not with the o
   test.setTimeout(180_000);
   const c = await ben();
   await pageCell(c);
-  const strokes = async () => ((await c.call("kb.ink.list", { marks: true })).spaces as { space: string }[]).filter((x) => x.space.includes("ecc83-enclosure")).length;
+  const strokes = async () => ((await c.call("kb.ink.list", { marks: true })).spaces as { space: string; count: number }[]).filter((x) => x.space.includes("ecc83-enclosure")).reduce((n, x) => n + x.count, 0);
   await start(page, PAGE);
   await open3d(page, { cell: "ecc83-enclosure" });
   await loaded(page);

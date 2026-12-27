@@ -157,6 +157,13 @@ export function completeDraft(draft: Record<string, unknown>): { sketch: Record<
   return { sketch: done, text: `${c.text} ${OFFER}` };
 }
 
+/**
+ * Does this inline sketch name a saved one? Then it goes on as it is: completing it drops the id, and the server, which
+ * refuses an older copy, would take it for a new outline and write it over the saved sketch (batch 50 item 3).
+ */
+const namesSaved = async (sk: Record<string, unknown>, call: Parameters<NiulangTool["run"]>[1]): Promise<boolean> =>
+  typeof sk.id === "string" && call("sketch.get", { sketch: sk.id }).then(() => true, () => false);
+
 const SKETCH_TOOLS: NiulangTool[] = [
   {
     name: "niulang_sketch_list",
@@ -390,7 +397,7 @@ export const TOOLS_AS_WRITTEN: NiulangTool[] = [
       // A saved sketch goes by its id: the pad takes it as it is saved then.
       let sk: Record<string, unknown> | string = sketchId ? sketchId : (sketch as Record<string, unknown> | undefined) ?? (() => { const { id: _id, ...r } = rectangleSketch({ ...rectangle!, id: "x" }); return r as unknown as Record<string, unknown>; })();
       let note = "";
-      if (typeof sk !== "string" && fullyConstrain !== false) { const c = completeDraft(sk); sk = c.sketch; note = `\nSketch: ${c.text}`; }
+      if (typeof sk !== "string" && fullyConstrain !== false && !(await namesSaved(sk, call))) { const c = completeDraft(sk); sk = c.sketch; note = `\nSketch: ${c.text}`; }
       const r = await call("pad", { ...(rest as Record<string, unknown>), sketch: sk } as never);
       const p = r.props;
       return `${r.feature.title} (${r.feature.id}) made body ${r.body.id} (${r.step}): volume ${p.volume.toFixed(3)} mm³, area ${p.area.toFixed(3)} mm², ${p.faces} faces, ${p.edges} edges, ${p.vertices} vertices. Refs: ${r.refs.map((x) => x.name).join(", ")}.${r.lost.length ? ` Lost (no face any more): ${r.lost.join(", ")}.` : ""}${note}`;
@@ -424,7 +431,7 @@ export const TOOLS_AS_WRITTEN: NiulangTool[] = [
       if (rectangle) { const { id: _i, kind: _k, schemaVersion: _v, ...sk } = rectangleSketch({ ...rectangle, id: "x" }); f.sketch = sk; }
       // A sketch made here (not an existing sketch id) is completed to 0 free first (Niulang D0056).
       let note = "";
-      if (f.sketch && typeof f.sketch === "object" && fullyConstrain !== false) { const c = completeDraft(f.sketch as Record<string, unknown>); f.sketch = c.sketch; note = `\nSketch: ${c.text}`; }
+      if (f.sketch && typeof f.sketch === "object" && fullyConstrain !== false && !(await namesSaved(f.sketch as Record<string, unknown>, call))) { const c = completeDraft(f.sketch as Record<string, unknown>); f.sketch = c.sketch; note = `\nSketch: ${c.text}`; }
       return formatBody(await call("feature.add", { ...(rest as Record<string, unknown>), feature: f } as never)) + note;
     },
   },

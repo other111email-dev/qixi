@@ -65,10 +65,17 @@ describe("niulang.sketch.* in the session", () => {
       await expect(c.call("niulang.feature.edit", { feature: feature.id, set: { sketch: was } } as never)).rejects.toThrow(/isn't this copy/);
       expect(await holes()).toBe(1);
     }
+    // Through the agent's tools too, which complete a new outline's constraints and drop its id.
+    const viaTool = (name: string, a: object) => NIULANG_TOOLS.find((t) => t.name === name)!.run(a as never, ((m: string, p: object) => g.call(`niulang.${m}` as never, p as never)) as never);
+    await expect(viaTool("niulang_pad", { ...P, feature: feature.id, sketch: was })).rejects.toThrow(/isn't this copy/);
+    await expect(viaTool("niulang_feature_add", { item: "late", feature: { feature: "pocket", length: 1, sketch: was } })).rejects.toThrow(/isn't this copy/);
+    expect(await holes()).toBe(1);
+    expect((await b.call("niulang.sketch.list", { item: "late" })).map((s) => s.id)).toEqual(["late-outline"]);
     const again = await b.call("niulang.pad", { ...P, feature: feature.id, sketch: "late-outline" });
     expect(again.props.volume).toBeCloseTo((200 - 4 * Math.PI) * 5, 3);
     // The copy as it is saved now goes too, and changes nothing in it.
     expect((await b.call("niulang.pad", { ...P, feature: feature.id, sketch: await saved() })).props.volume).toBeCloseTo(again.props.volume, 6);
+    expect(await viaTool("niulang_pad", { ...P, feature: feature.id, sketch: await saved() })).toMatch(/made body/);
     expect(await holes()).toBe(1);
     await expect(b.call("niulang.pad", { ...P, sketch: "no-such" })).rejects.toThrow(/no sketch "no-such"/);
   }, 120_000);
