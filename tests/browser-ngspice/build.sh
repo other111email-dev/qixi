@@ -14,10 +14,10 @@ icm="$PWD/src/xspice/icm"
 if [ "$how" = native ]; then
   em=(); emm=(); flags="-O2"; host=(); link=""; libs="-lstdc++ -ldl"
 else
-  em=(emconfigure); emm=(emmake); flags="-O3 -sSUPPORT_LONGJMP=$how"; libs="-lc++ -lc++abi"
+  em=(emconfigure); emm=(emmake); flags="-O3 -sSUPPORT_LONGJMP=$how"; libs=""
   # cmpp, which writes the code models' C, is built for this machine: ngspice's own way for a cross build.
   host=(--host=wasm32-unknown-emscripten --build=x86_64-pc-linux-gnu CC_FOR_BUILD="${CC_FOR_BUILD:-cc}")
-  link="$flags -sALLOW_MEMORY_GROWTH=1 -sMAXIMUM_MEMORY=4GB -sSTACK_SIZE=4MB -sMODULARIZE=1 -sEXPORT_ES6=1 -sENVIRONMENT=web,worker,node -sINVOKE_RUN=0 -sEXIT_RUNTIME=1 -sFORCE_FILESYSTEM=1 -sEXPORTED_RUNTIME_METHODS=FS,ENV,callMain,HEAPU8"
+  link="$flags -sDEFAULT_TO_CXX -sALLOW_MEMORY_GROWTH=1 -sMAXIMUM_MEMORY=4GB -sSTACK_SIZE=4MB -sMODULARIZE=1 -sEXPORT_ES6=1 -sENVIRONMENT=web,worker,node -sINVOKE_RUN=0 -sEXIT_RUNTIME=1 -sFORCE_FILESYSTEM=1 -sEXPORTED_RUNTIME_METHODS=FS,ENV,callMain,HEAPU8"
 fi
 # As Qixi's own copy (ngspice.yml), without OSDI, which loads compiled libraries, and CIDER, which nothing in Qixi uses.
 run configure.log "${em[@]}" ../configure "${host[@]}" --with-x=no --enable-xspice --disable-osdi --disable-cider --with-readline=no --with-editline=no \
