@@ -1612,8 +1612,6 @@ body:has(> .popout-note) > .dv-popout-window { position: relative !important; fl
 .win-row { flex: none; gap: 6px; padding: 6px 10px; border-bottom: 1px solid var(--border); background: var(--bar); font-weight: 400; font-size: 13px; container-type: inline-size; }
 .win-row .win-find { margin-left: auto; flex: 1 1 140px; max-width: 320px; }
 .win-row .win-find-field { flex: 1 1 auto; }
-.cell-row .win-find { margin-left: auto; flex: 0 1 320px; justify-content: flex-end; }
-.cell-row .win-find-field { flex: 1 1 auto; }
 .chip.win-cell { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; flex: 0 1 auto; min-width: 0; max-width: 60%; overflow: hidden; font-weight: 600; }
 .chip.win-cell .win-cell-name { flex: 0 0 auto; }
 .chip.win-cell .win-cell-page { font-weight: 400; color: var(--muted); overflow: hidden; text-overflow: ellipsis; min-width: 0; }

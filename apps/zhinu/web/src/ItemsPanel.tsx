@@ -9,7 +9,7 @@ import { openFabView, openKicadProject } from "./outputs.tsx";
 import { agoWords, type DesignItems, datasheetTarget, designItems, isViewFolder, type ItemOpen, type ItemRow, projectOfCell, workspaceOrder } from "@zhinu/core";
 import { cellName, ItemsTree, type TreeMenuItem, type TreeRow } from "@qixi/workbench";
 import { itemsRows, viewOpen, viewRows, withPageBoards } from "./items-rows.ts";
-import { openAssembly, openIn3D, openInNiulang } from "./other-app.ts";
+import { openIn3D, openInNiulang } from "./other-app.ts";
 import { CELL_VIEW_APP, cellViewRows, IN_ZHINU_TOO, KNOWLEDGE_ROW, listedViews, viewOfRowKey, type CellViewKey } from "@qixi/workbench";
 import { openKnowledge } from "./knowledge-open.ts";
 import { openCode } from "./code/open.ts";
@@ -303,7 +303,7 @@ export function ItemsPanel() {
     if ("other" in o || "threeD" in o) {
       const id = cell ?? src.design.id;
       const folders = z.src.designs.find((x) => x.id === id)?.folders ?? [];
-      return void ("other" in o ? openInNiulang : view === "assembly" ? openAssembly : openIn3D)(client, { folders }, src.design.label, toast);
+      return void ("other" in o ? openInNiulang : openIn3D)(client, { folders }, src.design.label, toast);
     }
     if ("folder" in o) return revealInExplorer(o.folder);
     if (cell) runIn(cell, o);
@@ -321,9 +321,9 @@ export function ItemsPanel() {
       case "sheet":
         return z.openFile(`sheet:${o.path}`);
       case "board":
-        return void ensureDesignBoard(client, designId).then(() => boardViewer.reveal());
+        return void ensureDesignBoard(client, designId).then(() => boardViewer.reveal(undefined, { show: "pcb" }));
       case "breadboard":
-        return void openAssembly(client, { open: true, folders: z.src.designs.find((x) => x.id === designId)?.folders ?? [] }, d?.label ?? "This cell", toast);
+        return boardViewer.reveal(undefined, { show: "breadboard" });
       // A kept layout measurement (e11, D0495): the layout, with it selected (its card shows it; Delete removes it).
       case "measurement":
         return void ensureDesignBoard(client, designId).then(() => {
@@ -388,11 +388,11 @@ export function ItemsPanel() {
       // makes the first board (one undoable command), then opens it. Never made by opening anything.
       case "whiteboard":
         return void window.dispatchEvent(new CustomEvent("zhinu-scratch", { detail: o.id }));
-      // Laid out from the schematic and kept as the cell's assembly (Niulang 0257), then shown in the 3D window.
+      // Laid out from the schematic and kept as the cell's assembly (Niulang 0257), then shown in the layout window (batch 47 item 2).
       case "newBreadboard": {
         if (!client) return toast("A breadboard needs the Qixi server.");
         return void client.call("wiring.get", { fresh: true }).then((v) => client.call("wiring.write", { wiring: v.wiring, ...(v.hash ? { baseHash: v.hash } : {}), why: "Add a view… › Assembly" })).then(
-          () => run({ kind: "breadboard" }),
+          () => boardViewer.reveal(undefined, { show: "breadboard" }),
           (e: Error) => toast(e.message),
         );
       }
@@ -429,7 +429,7 @@ export function ItemsPanel() {
     const other = path[0]?.startsWith("cell:") ? elsewhere(path[0].slice(5)) : undefined;
     if (other) {
       const view = viewOfRowKey(path[1]);
-      if (!other.library || (view && CELL_VIEW_APP[view] === "niulang")) return void (view === "assembly" ? openAssembly : !view || IN_ZHINU_TOO.has(view) ? openIn3D : openInNiulang)(client, { dir: other.dir }, other.name, toast);
+      if (!other.library || (view && CELL_VIEW_APP[view] === "niulang")) return void (!view || IN_ZHINU_TOO.has(view) ? openIn3D : openInNiulang)(client, { dir: other.dir }, other.name, toast);
       return openLibrary({ library: other.library, cell: other.name });
     }
     if (path[0]?.startsWith("cell:") && path.length === 1) return openCellWindow(path[0].slice(5));
@@ -457,7 +457,7 @@ export function ItemsPanel() {
     if (!view || !src) return [];
     const row: ItemRow = entryOf(src, view) ?? { label: view };
     const vo = viewOpen(src, view);
-    const openIt: TreeMenuItem = { label: vo && "other" in vo ? "Open in Niulang" : vo && ("threeD" in vo || ("kind" in vo && vo.kind === "breadboard")) ? "Open in 3D" : "Open", run: () => openView(src, view, cell) };
+    const openIt: TreeMenuItem = { label: vo && "other" in vo ? "Open in Niulang" : vo && "threeD" in vo ? "Open in 3D" : "Open", run: () => openView(src, view, cell) };
     // The Symbol row (D0507), on an open or a closed cell alike: the symbol is a file of its own.
     const symCell = cell ?? d?.id;
     // Make a symbol… is under Add a view… now (Q0029); the row is the symbol the cell has.

@@ -8,7 +8,6 @@
  */
 import { expect, type Locator, type Page, test } from "@playwright/test";
 import { connectSession } from "@zhinu/core";
-import { solid } from "./settled.ts";
 // The clicks on the 3D view were placed for a 3D window about 1000 px wide (its width at 1360 px before batch 34 d1
 // opened the Files window at start); 1600 px gives it that room again, with Files open (batch 35 z1).
 test.use({ viewport: { width: 1600, height: 820 } });
@@ -49,7 +48,7 @@ test("Niulang: in an assembly a click selects a named face and its card shows th
   const strip = page.getByTestId("key-strip");
   for (const w of ["Look", "Pick faces"]) await expect(strip).not.toContainText(w);
   // Solid, the lid hidden: Standoff 2 (a cylinder r 3 at x 5.86, y 44.545, z 0–6) seen from inside the box, under the board.
-  await solid(page);
+  await page.getByRole("button", { name: "See through" }).click();
   await page.locator(".nl-tools button", { hasText: /lid$/ }).first().click();
   const s2: V3 = [5.86, 44.545, 3];
   await setCamera(page, { position: [s2[0] + 16, s2[1] - 16, 4], target: s2, up: [0, 0, 1], fov: 50 });
@@ -88,7 +87,7 @@ test("Niulang: in an assembly a click selects a named face and its card shows th
   await setCamera(page, { position: [s2[0] + 16, s2[1] - 16, 4], target: s2, up: [0, 0, 1], fov: 50 });
   const q = await at(page, side);
   await page.mouse.move(q.x, q.y);
-  await expect(page.getByTestId("hover-tip")).toHaveText("ECC83 enclosure (bad) · Standoff 2"); // its part, then the face (Qixi Q0099)
+  await expect(page.getByTestId("hover-tip")).toHaveText("Standoff 2");
   await clickAt(page, side);
   const card = page.getByTestId("face-card");
   await expect(card.getByTestId("card-title")).toContainText("Standoff 2");
@@ -122,7 +121,7 @@ test("Niulang: in an assembly, click a face, Shift+click another, E pushes both"
   await page.addInitScript(() => localStorage.setItem("niulang.theme", "light"));
   await page.goto(`/?item=${asm.item.id}`);
   await loaded(page);
-  await solid(page);
+  await page.getByRole("button", { name: "See through" }).click(); // solid
   await setCamera(page, { position: w([42, -64, 56]), target: w([0, 0, 8]), up: [0, 0, 1], fov: 40 });
   const strip = page.getByTestId("key-strip");
   // Click the top: selected, its card in the corner.

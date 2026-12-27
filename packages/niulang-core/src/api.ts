@@ -9,7 +9,7 @@
  * `GET /kb-file/<path relative to the root>`. The CLI and the MCP server call
  * the same handlers in-process.
  */
-import type { Wheel } from "@zhinu/core";
+import type { CellThere, Wheel } from "@zhinu/core";
 import type { FlatBend } from "./sheet-metal.ts";
 import type { SheetDfmFinding } from "./sheet-metal-tech.ts";
 import type { BuildTimings, EngineProblem, ShapeProps } from "./engine.ts";
@@ -28,6 +28,7 @@ import type { WalkStepDraft, WalkthroughView } from "./walkthrough.ts";
 import type { CableSpec, LengthProposalRecord, Route, RouteDraft, RouteGeometry } from "./route.ts";
 import type { LengthProposal, RouteDriveReport } from "./route-plan.ts";
 import type { Mesh } from "./engine.ts";
+import type { SliceLayers } from "./slice-layers.ts";
 import type { HitAnswer, Mate, MateDraft, MateEnd, MateProposal, MateSolveReport, MateSuggestion, MateType, NestedMate } from "./mates.ts";
 import type { Sketch, SketchDraft, SketchSupport } from "./sketch.ts";
 import type { SketchOp } from "./sketch-edit.ts";
@@ -403,6 +404,8 @@ export interface LibraryAddAnswer extends LibraryUsesAnswer {
 export type LibraryPlaceParams = { library?: string; cell: string; inputs?: Record<string, string>; assembly?: string; assemblyTitle?: string; project?: string; by: string };
 
 export interface AssemblyAnswer {
+  /** Made new, and another project has a cell of this name too (Qixi Q0101). */
+  also?: CellThere;
   item: Cell;
   assembly: Assembly;
   /** Instances this call added, with where they were put (assembly mm). */
@@ -545,7 +548,7 @@ export interface Methods {
    * first body by default; `newBody` starts another; an `item` that doesn't exist yet is made (a mechanical
    * part titled `itemTitle`). An agent's add is a proposal the person keeps or drops (D0033).
    */
-  "feature.add": { params: { item: string; itemTitle?: string; project?: string; body?: string; newBody?: boolean; after?: string; feature: FeatureDraft; reason?: string; inferred?: string[]; by: string }; result: BodyAnswer };
+  "feature.add": { params: { item: string; itemTitle?: string; /** It makes a new part: refused, with the cell that is there, when one has the name (Qixi Q0101). */ newPart?: boolean; /** Its title may be another cell's: a library's part, an opposite hand. */ named?: boolean; project?: string; body?: string; newBody?: boolean; after?: string; feature: FeatureDraft; reason?: string; inferred?: string[]; by: string }; result: BodyAnswer };
   /** Change a feature's parameters (`set`: length, radius, edges, sketch, …) and rebuild. An agent's edit is a proposal. */
   "feature.edit": { params: { feature: string; set: Record<string, unknown>; reason?: string; inferred?: string[]; by: string }; result: BodyAnswer };
   "feature.rename": { params: { feature: string; title: string; by: string }; result: BodyAnswer };
@@ -778,7 +781,7 @@ export interface Methods {
    * its numbers are in; without it the answer is an error that gives its size in both), a 3MF says its own. `mesh` in the
    * answer: its size in mm, what was found on it, whether it is closed.
    */
-  "step.import": { params: { item?: string; title?: string; project?: string; file: string; data?: string; path?: string; unit?: "mm" | "inch"; by: string }; result: { item: string; body: string; step: string; title: string; mesh?: MeshAbout } };
+  "step.import": { params: { item?: string; title?: string; project?: string; file: string; data?: string; path?: string; unit?: "mm" | "inch"; /** A part of its own though the file is here already (Qixi Q0101); its name must be free. */ another?: boolean; /** A person typed the title: a file that is here already is said (`error.there`, why "file") and not answered with. */ named?: boolean; by: string }; result: { item: string; body: string; step: string; title: string; mesh?: MeshAbout; /** The file was imported before: this is that cell, and nothing was made. */ there?: CellThere; /** Another project has a cell of this name too. */ also?: CellThere } };
   /** One direct edit in one call (D0049, D0050): faces by ref, or picked by number on the body's STEP and named first. */
   direct: { params: DirectCommand; result: BodyAnswer };
   /**
@@ -847,6 +850,25 @@ export interface Methods {
    * with the pieces to saw for its frames under it. `write` false: only the answer.
    */
   "export.parts": { params: { item: string; out?: string; write?: boolean; by: string }; result: { item: string; title: string; lines: BomLine[]; supplied: BomLine[]; /** Relative to the knowledge base root. */ file?: string; csv: string; text: string } };
+  /** The person's own slicer (Qixi Q0094, add-on `slicer`): the one found, its printers, and their materials and qualities. */
+  "slicer.get": { params: Record<string, never>; result: SlicerView };
+  /** Where the slicer is, when it isn't found by itself; null: look for it again. People only. Kept in Qixi's settings folder. */
+  "slicer.set": { params: { path: string | null; by: string }; result: SlicerView };
+  /**
+   * Slice a part without the slicer's window. Printer, material and quality: names from the slicer's own lists, what is
+   * chosen there now when left out. `up`: the part's direction that points up (default how it is made, else +Z).
+   * `paths`: its layers too, for the 3D window; `why` says when they are too many to draw.
+   */
+  "slicer.slice": { params: { item: string; printer?: string; material?: string; quality?: string; up?: Vec3; paths?: boolean; by: string }; result: SliceAnswer };
+  /** Stops the slices this person or agent has asked for, of `item` or all: from the call on, also before the engine runs. How many it stopped. */
+  "slicer.stop": { params: { item?: string; by: string }; result: { stopped: number } };
+  /**
+   * For a window that shows a slice. `shape`: a mark of what a slice is of (the bodies' files and the way up), asked for
+   * with `mark`; another mark, another shape. `waiting`: this person's slice of the part waits for another one to end.
+   */
+  "slicer.now": { params: { item: string; mark?: boolean; by: string }; result: { shape?: string; waiting: boolean } };
+  /** Opens the slicer's own window with the part in it, on the computer Qixi runs on. People only. */
+  "slicer.open": { params: { item: string; up?: Vec3; by: string }; result: { file: string; text: string } };
   /** DXF of one flat face (a ref, by id or name) for laser cutting (Niulang D0167), written into the knowledge base. */
   "export.dxf": { params: { ref: string; out?: string; by: string }; result: ExportAnswer };
   /**
@@ -1061,6 +1083,57 @@ export interface MassAnswer extends Partial<MassProps> {
   text: string;
 }
 
+/** A printer set up in the person's slicer, with the names it knows (Qixi Q0094). */
+export interface SlicerPrinter {
+  name: string;
+  definition: string;
+  nozzle?: string;
+  extruders: number;
+  /** What is chosen in the slicer now. */
+  now: { material?: string; quality?: string; intent?: string; /** A quality profile of the person's own, on top of `quality`. */ profile?: string };
+  /** Each with the qualities the slicer has for it. */
+  materials: { name: string; qualities: string[] }[];
+  /** The one last used there. */
+  active: boolean;
+  bed?: SlicerBed;
+}
+/** The space a printer prints in, mm. `middle`: its zero is in the bed's middle, not in a corner. */
+export interface SlicerBed { x: number; y: number; z: number; round: boolean; middle: boolean }
+export interface SlicerView {
+  /** "Cura 5.8.1"; none when there is none, or it can't be used (`problem`). */
+  program?: string;
+  path?: string;
+  /** The path the person gave. */
+  given?: string;
+  /** Qixi can't slice on this kind of computer yet: a path wouldn't help. */
+  notHere?: boolean;
+  printers: SlicerPrinter[];
+  problem?: string;
+  text: string;
+}
+export interface SliceResult {
+  program: string; printer: string; material: string; quality: string; intent?: string;
+  /** The person's own quality profile on top of `quality`, and what they changed there since, in words with its value. */
+  profile?: string; changed?: string[];
+  /** The slicer's estimate. */
+  seconds: number;
+  /** mm³. */
+  filament: number;
+  /** From the density and diameter in the slicer's material; left out when it has none. */
+  grams?: number;
+  metres?: number;
+  layers: number;
+  raft: number;
+  /** mm above the bed. */
+  top?: number;
+  /** As it stands on the bed, mm. */
+  size: Vec3;
+  up?: Vec3;
+  used: { layerHeight: number; infill: number; supports: boolean; bed: string; nozzleTemperature: number; bedTemperature: number };
+  warnings: string[];
+}
+/** The result, or what the person has to choose first. */
+export interface SliceAnswer { result?: SliceResult; ask?: { words: string; options: string[] }; paths?: SliceLayers; why?: string; text: string }
 export interface ExportAnswer {
   /** Path relative to the knowledge base root (GET /kb-file/<file>). */
   file: string;
@@ -1374,6 +1447,10 @@ export interface DecideAnswer {
 }
 
 export interface BodyAnswer extends BodyTreeView {
+  /** Made new, and another project has a cell of this name too (Qixi Q0101). */
+  also?: CellThere;
+  /** Named as a new part (`itemTitle`), and it was there already: it went into this one (Qixi Q0101). */
+  onto?: { cell: string; title: string };
   /** Refs that split, merged, went or came back in this build (D0032). */
   refChanges: RefChange[];
   /** The features the command changed. */
@@ -1383,6 +1460,8 @@ export interface BodyAnswer extends BodyTreeView {
 export interface PadCommand {
   item: string;
   itemTitle?: string;
+  /** As `feature.add`'s (Qixi Q0101). */
+  newPart?: boolean;
   /** A new item's project (Niulang D0115). */
   project?: string;
   /** The body to fuse it into (default the item's first body, Niulang D0031). */
@@ -1415,6 +1494,10 @@ export interface PadCommand {
 }
 
 export interface PadAnswer {
+  /** Made new, and another project has a cell of this name too (Qixi Q0101). */
+  also?: CellThere;
+  /** Named as a new part (`itemTitle`), and it was there already: it went into this one (Qixi Q0101). */
+  onto?: { cell: string; title: string };
   feature: PadFeature;
   /** The body's tree after the pad (Niulang D0031): pads now fuse into the item's body. */
   tree?: BodyTreeView;

@@ -44,7 +44,7 @@ describe("Workspace rows: a cell's views (Q0029)", () => {
     expect(itemsRows(withCode)[0]!.children!.slice(0, 2).map((c) => c.label)).toEqual(["Schematic", "Code"]);
     expect(viewOpen(withCode, "code")).toEqual({ kind: "code" });
     expect(addableViews(withCode).map((a) => a.key)).toEqual(["assembly", "whiteboard"]);
-    // On a breadboard (Niulang 0257): its Assembly (Q0072), opening in the 3D window with its schematic for cross-probing (Q0099), parts placed by hand or not.
+    // On a breadboard (Niulang 0257): its Assembly (Q0072), opening in the layout window for cross-probing, parts placed by hand or not.
     const asm = (i: typeof items) => itemsRows(i)[0]!.children!.filter((c) => /Assembly|Breadboard/.test(c.label)).map((c) => [c.label, c.note, c.children]);
     const onBoard = { ...withCode, views: [...withCode.views, "breadboard"] }, both = { ...onBoard, views: [...onBoard.views, "assembly"] }, mech = { ...withCode, views: [...withCode.views, "assembly"] };
     for (const i of [onBoard, both]) {

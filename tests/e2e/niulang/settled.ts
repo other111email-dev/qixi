@@ -22,10 +22,3 @@ export async function pageSettled(page: Page, timeout = 90_000): Promise<void> {
     return quiet >= 2;
   }, { timeout, intervals: [100, 250] }).toBe(true);
 }
-
-/** Nothing seen through, whatever is open: a part opens see-through, an assembly solid (Qixi Q0099). */
-export async function solid(page: Page): Promise<void> {
-  const chip = page.getByRole("button", { name: "See through" });
-  if ((await chip.getAttribute("aria-pressed")) === "true") await chip.click();
-  await expect(chip).toHaveAttribute("aria-pressed", "false");
-}

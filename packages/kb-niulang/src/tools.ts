@@ -7,7 +7,7 @@
  */
 import { directionOf, fitWords, type BodyAnswer, completeConstraints, hasSketchExprs, resolveParams, constraintLabel, constraintShapes, editSketch, formatDrills, formatFit, type Method, type Methods, newSketch, parseSketch, rectangleSketch, type SketchAnswer, type SketchDraft, type SketchOp, sourceWords } from "@niulang/core";
 import { z } from "zod";
-import { ARG_ALIASES, usesOldArgs } from "@zhinu/core";
+import { alsoText, ontoText, ARG_ALIASES, usesOldArgs } from "@zhinu/core";
 import { DRAW_TOOLS } from "./draw-tools.ts";
 import { MATE_TOOLS } from "./mate-tools.ts";
 import { ASSEMBLY_TOOLS } from "./assembly-tools.ts";
@@ -20,6 +20,7 @@ import { VIBRATION_TOOLS } from "./vibration-tools.ts";
 import { HEAT_TOOLS } from "./heat-tools.ts";
 import { ROUTE_TOOLS } from "./route-tools.ts";
 import { DRAWING_TOOLS } from "./drawing-tools.ts";
+import { SLICER_TOOLS } from "./slicer-tools.ts";
 
 /** Run a command as the asker; `by` is the host's to fill in. */
 export type NiulangCall = <M extends Method>(method: M, params: Omit<Methods[M]["params"], "by">) => Promise<Methods[M]["result"]>;
@@ -400,7 +401,7 @@ export const TOOLS_AS_WRITTEN: NiulangTool[] = [
       if (typeof sk !== "string" && fullyConstrain !== false && !(await namesSaved(sk, call))) { const c = completeDraft(sk); sk = c.sketch; note = `\nSketch: ${c.text}`; }
       const r = await call("pad", { ...(rest as Record<string, unknown>), sketch: sk } as never);
       const p = r.props;
-      return `${r.feature.title} (${r.feature.id}) made body ${r.body.id} (${r.step}): volume ${p.volume.toFixed(3)} mm³, area ${p.area.toFixed(3)} mm², ${p.faces} faces, ${p.edges} edges, ${p.vertices} vertices. Refs: ${r.refs.map((x) => x.name).join(", ")}.${r.lost.length ? ` Lost (no face any more): ${r.lost.join(", ")}.` : ""}${note}`;
+      return `${r.feature.title} (${r.feature.id}) made body ${r.body.id} (${r.step}): volume ${p.volume.toFixed(3)} mm³, area ${p.area.toFixed(3)} mm², ${p.faces} faces, ${p.edges} edges, ${p.vertices} vertices. Refs: ${r.refs.map((x) => x.name).join(", ")}.${r.lost.length ? ` Lost (no face any more): ${r.lost.join(", ")}.` : ""}${note}${alsoText(r)}${ontoText(r)}`;
     },
   },
   {
@@ -432,7 +433,8 @@ export const TOOLS_AS_WRITTEN: NiulangTool[] = [
       // A sketch made here (not an existing sketch id) is completed to 0 free first (Niulang D0056).
       let note = "";
       if (f.sketch && typeof f.sketch === "object" && fullyConstrain !== false && !(await namesSaved(f.sketch as Record<string, unknown>, call))) { const c = completeDraft(f.sketch as Record<string, unknown>); f.sketch = c.sketch; note = `\nSketch: ${c.text}`; }
-      return formatBody(await call("feature.add", { ...(rest as Record<string, unknown>), feature: f } as never)) + note;
+      const r = await call("feature.add", { ...(rest as Record<string, unknown>), feature: f } as never);
+      return formatBody(r) + note + alsoText(r) + ontoText(r);
     },
   },
   {
@@ -690,6 +692,8 @@ export const TOOLS_AS_WRITTEN: NiulangTool[] = [
   ...CLASH_TOOLS,
   // Walkthroughs of an assembly (Niulang 0260): walkthrough-tools.ts.
   ...WALKTHROUGH_TOOLS,
+  // The person's own slicer (add-on `slicer`, Qixi Q0094): slicer-tools.ts.
+  ...SLICER_TOOLS,
   // Strength simulation (add-on `checks`, Niulang 0251): strength-tools.ts.
   ...STRENGTH_TOOLS,
   // Motion of an assembly (add-on `motion`, Niulang 0258): motion-tools.ts.

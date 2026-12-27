@@ -117,7 +117,7 @@ export const CELL_PARAMS: ReadonlyMap<string, readonly string[]> = new Map<strin
   ...list("kb.ink.list kb.ink.across.list kb.whiteboard.list kb.whiteboard.get kb.whiteboard.put kb.whiteboard.rename kb.whiteboard.remove kb.keep").map((m) => [m, ["item"]] as const),
   ...list(`item.get assembly.get open body.get feature.add drawing.create drawing.list draw.read draw.keep draw.check review.last review.before
     walkthrough.get walkthrough.set walkthrough.play sketch.list sketch.edit step.import direct pad measure measurements.get measurements.clear measurements.set
-    params.get params.set tolerance.get colour.set make.get make.check mass.get export.mesh export.parts sheet.flat strength.get strength.field strength.set
+    params.get params.set tolerance.get colour.set make.get make.check mass.get export.mesh export.parts slicer.slice slicer.stop slicer.now slicer.open sheet.flat strength.get strength.field strength.set
     strength.run vibration.get vibration.field vibration.set vibration.run heat.get heat.field heat.time heat.set heat.run motion.get motion.frames motion.set
     motion.run library.add`).map((m) => [`niulang.${m}`, ["item"]] as const),
   ...list(`assembly.supplied assembly.remove assembly.mirror drive interface.add interface.propose fit.check across mates.get mate.hit mate.propose mate.add

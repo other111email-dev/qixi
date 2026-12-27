@@ -469,7 +469,10 @@ export function ZhinuProvider({ children, openFile }: { children: ReactNode; ope
     const offs = [
       c.on("prefs", setPrefsState),
       // A cell got another id (Qixi Q0084): the Workspace and Recent shown here go on with it (the session gives them so).
-      c.on("cellId", (e) => setPrefsState((p) => prefsNow(p, (id) => (id === e.from ? e.to : id)))),
+      c.on("cellId", (e) => {
+        setPrefsState((p) => prefsNow(p, (id) => (id === e.from ? e.to : id)));
+        if (e.note && (c.hello.designId === e.to || c.hello.designId === e.from)) toast(e.note);
+      }),
     ];
     return () => offs.forEach((off) => off());
   }, [src.client]);

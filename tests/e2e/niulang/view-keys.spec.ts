@@ -13,7 +13,6 @@
  */
 import { expect, type Page, test } from "@playwright/test";
 import { connectSession } from "@zhinu/core";
-import { solid } from "./settled.ts";
 // The clicks on the 3D view were placed for a 3D window about 1000 px wide (its width at 1360 px before batch 34 d1
 // opened the Files window at start); 1600 px gives it that room again, with Files open (batch 35 z1).
 test.use({ viewport: { width: 1600, height: 820 } });
@@ -59,7 +58,7 @@ async function openCube(page: Page, item: string) {
   await page.addInitScript(() => localStorage.setItem("niulang.theme", "light"));
   await page.goto(`/?item=${item}`);
   await loaded(page);
-  await solid(page);
+  await page.getByRole("button", { name: "See through" }).click(); // solid
   await T(page, (h, c) => h.setCamera(c), CAMERA);
 }
 async function makeCube(item: string) {
@@ -103,7 +102,7 @@ test("Niulang: Shift+click a corner on each of two parts, J → coincident, the 
   await page.addInitScript(() => localStorage.setItem("niulang.theme", "light"));
   await page.goto(`/?item=${asm.item.id}`);
   await loaded(page);
-  await solid(page);
+  await page.getByRole("button", { name: "See through" }).click();
   await page.keyboard.press("f"); // fit both
   await page.waitForTimeout(300);
   // B's top-front-left corner and A's top-front-right corner.

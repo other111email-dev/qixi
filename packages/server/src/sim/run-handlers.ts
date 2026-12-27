@@ -67,7 +67,7 @@ export interface RunHost extends SimSetupHost {
   writeTestFile(actor: Actor, name: string, text: string, why: string): void;
   /** Make a cell in the knowledge base (testbench cells), not opened: its design id, folder and README id. */
   /** `library` (+ `folder`, as given): made in that library instead of a project (a library part's bench beside it, D0514). */
-  makeCell?(actor: Actor, opts: { project?: string; library?: string; folder?: string; name: string; why: string }): Promise<{ cell: string; path: string; id: string }>;
+  makeCell?(actor: Actor, opts: { project?: string; library?: string; folder?: string; name: string; /** Nobody chose the name: a number when it is taken (Qixi Q0101). */ ownName?: boolean; why: string }): Promise<{ cell: string; path: string; id: string }>;
   /** A cell's schematic as a subcircuit (a testbench's device, Q0016). */
   deviceSubckt?(cellPath: string): { text: string; ports: { net: string; node: string }[]; name: string };
 }

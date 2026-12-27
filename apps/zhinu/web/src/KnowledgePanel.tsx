@@ -12,7 +12,7 @@ import type { IDockviewPanelProps } from "dockview-react";
 import { useZhinu } from "./context.tsx";
 import { revealInExplorer } from "./explorer-reveal.ts";
 import { openLibrary } from "./library-open.ts";
-import { openAssembly, openIn3D, openInNiulang } from "./other-app.ts";
+import { openIn3D, openInNiulang } from "./other-app.ts";
 import { showOnSchematic } from "./show.ts";
 import { toast } from "./table/TableView.tsx";
 import { openTab } from "./workbench/tabs.ts";
@@ -85,9 +85,8 @@ export function KnowledgePanel(p: IDockviewPanelProps<KnowledgeTarget>) {
         const parts = a.dir.split("/");
         return openLibrary({ library: parts[1], cell: parts.slice(2).join("/") });
       }
-      case "assembly":
-        return void openAssembly(client, { dir: cell.dir }, cell.name, say);
       case "show3d":
+      case "assembly":
         return void openIn3D(client, { dir: cell.dir }, cell.name, say);
       case "sketch":
       case "drawing":

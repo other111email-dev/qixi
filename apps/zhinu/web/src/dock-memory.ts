@@ -8,7 +8,6 @@
  * not kept (a pop-out would open a browser window on load); a window kind this page doesn't have (an add-on turned off)
  * is left out. A phone keeps its own tabs (D0050): nothing saved or restored there.
  */
-import { isThreeD } from "./three-d-open.ts";
 import { checkDockLayouts, DOCK_LAYOUT_MAX_BYTES, dockLayoutOf, type DockLayouts } from "@zhinu/core";
 
 /**
@@ -127,16 +126,6 @@ export function restorableLayout(saved: unknown, known: ReadonlySet<string>, all
 export function layoutToRestore(all: DockLayouts | undefined, cell: string, known: ReadonlySet<string>, allowed?: (id: string, panel: PanelState) => boolean): Record<string, unknown> | undefined {
   const e = dockLayoutOf(all, DOCK_APP, cell);
   return e && typeof e === "object" ? restorableLayout(e.layout, known, allowed) : undefined;
-}
-
-/**
- * The Layout windows of a restored arrangement that showed the cell's assembly, before the 3D window did (Qixi Q0099):
- * they showed it by themselves where the cell has a breadboard and no PCB. `views`: the cell's view folders. None when a
- * 3D window is there already. Pure, so it is tested without a dock.
- */
-export function assemblyWindows(panels: readonly { id: string; params?: Record<string, unknown> | undefined }[], cell: string, views: readonly string[]): string[] {
-  if (!views.includes("breadboard") || views.includes("layout") || panels.some((p) => isThreeD(p.id))) return [];
-  return panels.filter((p) => p.id === "board" || (p.id.startsWith("board-") && p.params?.["cell"] === cell)).map((p) => p.id);
 }
 
 /** The prefs patch that saves this cell's layout (per cell; the server merges it over the person's others). */

@@ -3,14 +3,14 @@
  * Here a step is judged by the program and the live run, goes on by itself when it is done, and opens the window it is about.
  */
 import { onCellRenamed } from "./cell-renames.ts";
-import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { type CodeProgram, type Guide, GUIDE_ID, type GuidePlace, guideDone, GUIDES, type GuideStep, guideWalkthrough, type Project, type SessionClient, type Walkthrough } from "@zhinu/core";
+import { boardViewer } from "./board/api.ts";
 import { openCode } from "./code/open.ts";
 import { useLive } from "./code/use-live.ts";
 import { afterDrawing } from "./after-drawing.ts";
 import { useZhinu } from "./context.tsx";
-import { openAssembly } from "./other-app.ts";
-import { threeDWindows } from "./three-d-windows.ts";
+import { openIn3D } from "./other-app.ts";
 import { toast } from "./table/TableView.tsx";
 
 /** How long "Done" stands before the next step comes up (ms): long enough to be read. */
@@ -89,8 +89,7 @@ export function GuideLine({ of, step: k, onStep }: { of: CellGuide; step: number
   if (from.current.step !== k || from.current.run !== live?.id) from.current = { step: k, run: live?.id, at: Object.fromEntries(Object.entries(live?.parts ?? {}).flatMap(([r, p]) => (p.position === undefined ? [] : [[r, p.position]]))) };
   // A step about the breadboard isn't over before the person has it in front of them, whatever the run does meanwhile.
   const [opened, setOpened] = useState<number>();
-  const shown = useSyncExternalStore(threeDWindows.subscribe, () => threeDWindows.shows(cell));
-  const looked = step.open !== "breadboard" || opened === k || shown;
+  const looked = step.open !== "breadboard" || opened === k || boardViewer.shows === "breadboard";
   const now = !!step.done && looked && guideDone(step.done, { program, live, shipped: of.shipped, from: from.current.at });
   // Once done it stays done: a blinking light goes out again. A step gone back to waits for Next, so Back isn't undone at once.
   const [done, setDone] = useState<number>();
@@ -124,5 +123,8 @@ export function openGuided(what: NonNullable<GuideStep["open"]>, client: Session
   if (!client) return void toast("This needs the Qixi server.");
   // Laid out from the schematic the first time, as Add a view… › Assembly does.
   const kept = client.call("wiring.get", {}).then((v) => (v.kept ? undefined : client.call("wiring.write", { wiring: v.wiring, ...(v.hash ? { baseHash: v.hash } : {}), why: "For the guided project" }).then(() => undefined)));
-  void kept.then(() => openAssembly(client, { open: true, folders }, label, toast), (e: Error) => toast(e.message));
+  void kept.then(() => {
+    if (what === "breadboard") boardViewer.reveal(undefined, { show: "breadboard" });
+    else void openIn3D(client, { folders }, label, toast, label === "Knob arm" ? undefined : "breadboard");
+  }, (e: Error) => toast(e.message));
 }
