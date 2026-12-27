@@ -337,7 +337,7 @@ export function OpenDialog({ client, title = "Open a run or file", accept = () =
             ))}
           </div>
           <div className="open-main">
-            <input ref={input} type="text" autoFocus value={query} placeholder={place === "computer" ? "Filter, or a path: ~/Downloads, /tmp…" : place === "cells" && cell ? `Filter ${cell.name}'s results: tran, vout…` : placeholder} aria-label="Filter" onChange={(e) => (typing.current++, setQuery(e.target.value))} />
+            <input data-kept ref={input} type="text" autoFocus value={query} placeholder={place === "computer" ? "Filter, or a path: ~/Downloads, /tmp…" : place === "cells" && cell ? `Filter ${cell.name}'s results: tran, vout…` : placeholder} aria-label="Filter" onChange={(e) => (typing.current++, setQuery(e.target.value))} />
             {place === "cells" && !cell && (
               <div className="open-where chips" role="group" aria-label="Which cells">
                 <button className={`chip${withResults ? " on" : ""}`} aria-pressed={withResults} onClick={() => (setWithResults(true), input.current?.focus())} title="Only cells with runs or captures of their own">With results</button>

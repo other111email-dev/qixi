@@ -11,7 +11,7 @@ import { relKey, readCellTableText, viewFolders, withBreadboard } from "@zhinu/k
 import { BOARD_FOLDER } from "./board.ts";
 import { LAYOUT_FOLDER } from "./drc-host.ts";
 import { layoutTechnologyOf } from "./layout-store.ts";
-import { itemDir, listFiles, placeOf, scanWorkspace } from "./workspace.ts";
+import { itemDir, listFiles, placeOf, scanWorkspace, type WorkspaceDesign } from "./workspace.ts";
 import { boardDirOf, isSchematicView, layoutDirOf } from "./cell-views.ts";
 import { cellSymbolPinCount } from "./cell-symbol.ts";
 
@@ -80,8 +80,8 @@ const newest = (dir: string, rels: string[]): number => Math.max(0, ...rels.map(
 }));
 
 /** The workspace's designs, each with its kind (an IC when its board is a GDS; a package when it carries an IC design's die). */
-export function workspaceDesigns(workspace: string | undefined): (OtherDesign & { names: string[] })[] {
-  const list = scanWorkspace(workspace).map((w) => {
+export function workspaceDesigns(workspace: string | undefined, ws = scanWorkspace(workspace)): (OtherDesign & { names: string[] })[] {
+  const list = ws.map((w) => {
     const lay = layoutOf(boardDirOf(w.dir), ownBoard(w.dir));
     const names = [...new Set([w.name, basename(itemDir(w.dir)), w.oldId.replace(/^my\//, ""), w.id])];
     return { id: w.id, label: w.name, kind: lay?.kind ?? ("pcb" as LayoutTechnology), ...(lay ? { technology: lay.technology } : {}), names, dir: w.dir };
@@ -125,9 +125,10 @@ export function checkCounts(r: DrcRunResult | undefined): { drc: number; lvs?: n
 
 /**
  * Everything `designItems` needs from disk for the open design. `folder`: its folder in the workspace (if saved);
- * `board`: where its board files are; `drc`: the design's last DRC / LVS (absent: a board shows them as not run).
+ * `board`: where its board files are; `drc`: the design's last DRC / LVS (absent: a board shows them as not run);
+ * `ws`: a scan of the workspace the caller just made.
  */
-export function designItemsHost(o: { id: string; label: string; workspace?: string; folder?: string; board?: { dir: string; names: string[] }; drc?: DrcRunResult }): DesignItemsHost {
+export function designItemsHost(o: { id: string; label: string; workspace?: string; folder?: string; board?: { dir: string; names: string[] }; drc?: DrcRunResult; ws?: WorkspaceDesign[] }): DesignItemsHost {
   const files = o.folder && existsSync(o.folder) ? designFiles(o.folder) : [];
   // The design's own layout first (what DRC checks too, drc-host.ts drcLayout), else its board files.
   const own = o.folder ? ownLayoutOf(o.folder) : undefined;
@@ -156,7 +157,7 @@ export function designItemsHost(o: { id: string; label: string; workspace?: stri
     ...(o.folder && existsSync(o.folder) ? { views: viewFoldersOf(itemDir(o.folder)) } : {}),
     // BOM & configs (Qixi Q0022): how many configs the cell's config view has (its row's badge).
     ...(o.folder && o.workspace ? { configs: configCount(o.workspace, itemDir(o.folder)) } : {}),
-    designs: workspaceDesigns(o.workspace),
+    designs: workspaceDesigns(o.workspace, o.ws),
   };
 }
 

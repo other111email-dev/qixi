@@ -468,7 +468,7 @@ export class CodeHost {
     if (this.env.signIn() && !fenced()) return NO_FENCE;
     const t = target === "pico" ? await findPicoToolchain() : await findToolchain();
     if (typeof t !== "string" || !this.env.signIn()) return t;
-    return `This server has no ${target === "pico" ? "compiler for the Pico" : "Arduino tools"}, so programs can't be built here. How to add ${target === "pico" ? "it" : "them"} is in the guide to setting up a server, under "What a new server does not have"`;
+    return `This server has no ${target === "pico" ? "compiler for the Pico" : "Arduino tools"}, so programs can't be built here. Whoever runs the server adds ${target === "pico" ? "it" : "them"} with one line in its terminal: sudo qixi-server arduino`;
   }
 
   private async build(name: string, actor: Actor, why?: string): Promise<CodeProgram> {

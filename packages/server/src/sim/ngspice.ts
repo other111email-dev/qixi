@@ -15,22 +15,20 @@
  * Either way the deck's .control section runs the analyses and writes ASCII
  * raw files, which sim-raw.ts reads. Offline; nothing is downloaded.
  *
+ * Nothing here starts a program: box.ts does, in a sandbox on Linux (Q0095).
  * Runs go through the job runner (D0251): each shows as a job while it runs,
  * can be stopped with jobs.cancel, and a stop or a crash comes back as an
  * error to the caller.
  */
-import { execFile } from "node:child_process";
-import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { basename, join, relative, resolve } from "node:path";
-import { promisify } from "node:util";
-import { DIGITAL_FILE, parseRaw, type RawPlot, withoutKbEnv } from "@zhinu/core";
-import { asked } from "../access/limits.ts";
-import { JobError, type JobOwner, jobs } from "../jobs.ts";
-import { includedCommand } from "./included.ts";
-
-const run = promisify(execFile);
+import { basename, delimiter, dirname, isAbsolute, join, relative, resolve } from "node:path";
+import { DIGITAL_FILE, type Element, parseRaw, type RawPlot, type Solver, spiceDeck } from "@zhinu/core";
+import { programFolder } from "../fence.ts";
+import { JobError, type JobOwner } from "../jobs.ts";
+import { askNgspice, askPython, boxNeeded, boxState, NO_BOX, OPEN, startNgspice } from "./box.ts";
+import { deckFiles } from "./included.ts";
 
 export interface NgspiceInfo {
   available: boolean;
@@ -41,8 +39,10 @@ export interface NgspiceInfo {
   path?: string;
   /** True when it is Qixi's own copy (Q0048). */
   bundled?: boolean;
-  /** How to install it, when it isn't found (for this OS). */
+  /** How to install it, when it isn't found (for this OS); on a server whose sandbox doesn't work, that. */
   install?: string;
+  /** Linux: whether it runs in the sandbox (Q0095). */
+  sandbox?: boolean;
 }
 
 const HELPER = join(import.meta.dirname, "ngspice-shared.py");
@@ -122,28 +122,50 @@ function bundledSpinit(home: string): string {
   return dir;
 }
 
-/** The environment a run of this ngspice needs: a bundled copy gets its spinit (Q0048); others inherit the server's. */
-export function ngspiceEnv(info: NgspiceInfo): NodeJS.ProcessEnv | undefined {
+/** What a run of this ngspice needs in its environment: a bundled copy gets its spinit (Q0048). */
+export function ngspiceEnv(info: NgspiceInfo): { SPICE_LIB_DIR: string; SPICE_SCRIPTS: string } | undefined {
   if (!info.bundled || !info.path) return undefined;
   const home = resolve(info.path, "..", "..");
-  return { ...withoutKbEnv(process.env), SPICE_LIB_DIR: join(home, "share", "ngspice"), SPICE_SCRIPTS: bundledSpinit(home) };
+  return { SPICE_LIB_DIR: join(home, "share", "ngspice"), SPICE_SCRIPTS: bundledSpinit(home) };
+}
+
+/** A program by its full path: the sandbox shows the folder it is really in. */
+const onPath = (bin: string): string | undefined => (isAbsolute(bin) ? bin : bin.includes("/") ? resolve(bin) : (process.env["PATH"] ?? "").split(delimiter).filter(isAbsolute).map((d) => join(d, bin)).find((p) => existsSync(p)));
+
+/**
+ * Ask a program its version: in the sandbox, and on a person's own computer outside it when it doesn't run there (one that
+ * needs libraries from a folder of its own). `sandbox` says which it was; runs then go the same way.
+ */
+async function ask(argv: string[], own: string[], timeoutMs: number, env?: NodeJS.ProcessEnv, good: (out: string) => boolean = () => true): Promise<{ out: string; sandbox: boolean } | undefined> {
+  const box = await boxState();
+  for (const inBox of box.works ? (box.needed ? [true] : [true, false]) : [false]) {
+    const r = await askNgspice({ argv, own, timeoutMs, ...(env ? { env } : {}) }, inBox);
+    const out = `${r.stdout}\n${r.stderr}`;
+    if (r.code === 0 && good(out)) return { out, sandbox: inBox };
+  }
+  return undefined;
 }
 
 async function tryProgram(bin: string, env?: NodeJS.ProcessEnv): Promise<NgspiceInfo | undefined> {
-  try {
-    const { stdout, stderr } = await run(bin, ["--version"], { timeout: 10_000, ...(env ? { env } : {}) });
-    const v = versionOf(`${stdout}\n${stderr}`);
-    return { available: true, via: "program", path: bin, version: v ? `ngspice-${v}` : "ngspice" };
-  } catch {
-    return undefined;
-  }
+  const path = process.platform === "win32" ? bin : onPath(bin);
+  const r = path ? await ask([path, "--version"], Object.values(env ?? {}).filter((x): x is string => !!x), 10_000, env) : undefined;
+  if (!r) return undefined;
+  const v = versionOf(r.out);
+  return { available: true, via: "program", path: path!, version: v ? `ngspice-${v}` : "ngspice", ...(process.platform === "linux" ? { sandbox: r.sandbox } : {}) };
 }
 
-async function python(): Promise<string | undefined> {
+/** A Python for ngspice's library, and the folders it reads itself from. */
+interface Py { path: string; dirs: string[] }
+const PY = "import ctypes,json,os,sys;print(json.dumps([sys.version_info[0],sys.executable]+[os.path.realpath(p) for p in {sys.prefix,sys.base_prefix,sys.exec_prefix} if p]))";
+async function python(): Promise<Py | undefined> {
   for (const p of process.platform === "win32" ? ["python", "py"] : ["python3", "python"]) {
+    const path = process.platform === "win32" ? p : onPath(p);
+    if (!path) continue;
+    // Not ngspice, and a fixed line: outside, where it can say which folders the sandbox has to show.
+    const r = await askPython([path, "-I", "-c", PY]);
     try {
-      const { stdout } = await run(p, ["-I", "-c", "import ctypes,sys;print(sys.version_info[0])"], { timeout: 10_000 });
-      if (stdout.trim() === "3") return p;
+      const [version, exe, ...dirs] = JSON.parse(r) as [number, string, ...string[]];
+      if (version === 3) return { path: process.platform === "win32" ? p : exe || path, dirs };
     } catch {
       // next
     }
@@ -151,26 +173,26 @@ async function python(): Promise<string | undefined> {
   return undefined;
 }
 
-async function tryLibrary(lib: string, py: string): Promise<NgspiceInfo | undefined> {
+async function tryLibrary(lib: string, py: Py): Promise<NgspiceInfo | undefined> {
   if (lib.includes("/") || lib.includes("\\") ? !existsSync(lib) : false) return undefined;
-  try {
-    const { stdout } = await run(py, ["-I", HELPER, lib, "version"], { timeout: 15_000 });
-    const v = versionOf(stdout);
-    if (!v) return undefined;
-    return { available: true, via: "shared library", path: lib, version: `ngspice-${v}` };
-  } catch {
-    return undefined;
-  }
+  const r = await ask([py.path, "-I", HELPER, lib, "version"], libraryReads(lib, py), 15_000, undefined, (out) => !!versionOf(out));
+  return r ? { available: true, via: "shared library", path: lib, version: `ngspice-${versionOf(r.out)}`, ...(process.platform === "linux" ? { sandbox: r.sandbox } : {}) } : undefined;
 }
+const libraryReads = (lib: string, py: Py) => [HELPER, ...py.dirs, ...(isAbsolute(lib) ? [lib, dirname(lib), programFolder(lib)] : [])];
 
-let cached: { at: number; info: NgspiceInfo; py?: string } | undefined;
+/** What to say when it can't run: not there, or a server without its sandbox. */
+export const noNgspice = (info: NgspiceInfo): string => (info.sandbox === false && boxNeeded() ? info.install! : `ngspice isn't installed. ${info.install ?? ""}`.trim());
+
+let cached: { at: number; info: NgspiceInfo; py?: Py } | undefined;
 
 /** Find ngspice (cached for a minute; `fresh` looks again, e.g. after installing it). */
 export async function findNgspice(fresh = false): Promise<NgspiceInfo> {
   if (!fresh && cached && Date.now() - cached.at < 60_000) return cached.info;
   const env = process.env;
   let info: NgspiceInfo | undefined;
-  let py: string | undefined;
+  let py: Py | undefined;
+  const box = await boxState(fresh);
+  if (box.needed && !box.works) return { available: false, install: NO_BOX(box.why), sandbox: false };
   if (env["ZHINU_NGSPICE"] !== "none") {
     if (env["ZHINU_NGSPICE"]) info = await tryProgram(env["ZHINU_NGSPICE"]);
     const home = info ? undefined : bundledNgspiceHome(env);
@@ -211,10 +233,10 @@ export const probesCurrents = (version?: string) => Number(version?.match(/(\d+)
  */
 export async function runNgspice(deck: string, runs: string[][], opts: { timeoutMs?: number; osdi?: string[]; saveAll?: { devices: string[] }; job?: JobOwner } = {}): Promise<NgspiceOutput> {
   const info = await findNgspice();
-  if (!info.available) throw new Error(`ngspice isn't installed. ${info.install ?? installHint()}`);
+  if (!info.available) throw new Error(noNgspice(info));
   const dir = await mkdtemp(join(tmpdir(), "zhinu-ngspice-"));
   try {
-    const raw = join(dir, "out.raw").replace(/\\/g, "/");
+    const raw = join(dir, "out.raw");
     const body = deck.replace(/\n\.end\s*$/i, "\n");
     const control = [
       ".control",
@@ -223,25 +245,25 @@ export async function runNgspice(deck: string, runs: string[][], opts: { timeout
       "set noaskquit",
       // Compiled Verilog-A models (D0122): pre_ commands run before the circuit is read.
       ...(opts.osdi ?? []).map((f, i) => `pre_osdi ${pathWithoutSpaces(f, dir, i)}`),
-      ...runs.flatMap((cmds) => [...cmds, `write ${raw} all`]),
+      ...runs.flatMap((cmds) => [...cmds, "write out.raw all"]),
       ...(info.via === "program" ? ["quit"] : []),
       ".endc",
     ];
     // Save all (D0123): every node (sub-circuits' insides too) and every device current; ngspice < 39 has no .probe alli, so name the two-terminal devices' currents.
     const saveAll = opts.saveAll ? (probesCurrents(info.version) ? [".save all"] : [`.save all ${opts.saveAll.devices.filter((d) => /^[rcld]/i.test(d)).map((d) => `@${d.toLowerCase()}[i]`).join(" ")}`.trimEnd()]) : [];
     const text = [body.trimEnd(), ...saveAll, ...(probesCurrents(info.version) ? [".probe alli"] : []), ...control, ".end", ""].join("\n");
-    const file = join(dir, "deck.cir");
-    await writeFile(file, text);
-    const danger = includedCommand(text, dir);
-    if (danger) throw new Error(danger);
+    await writeFile(join(dir, DECK), text);
+    const files = deckFiles(text, dir);
+    if (files.refused) throw new Error(files.refused);
     const timeout = opts.timeoutMs ?? 60_000;
     let log = "";
     try {
-      const r = await ngspiceJob(info, file, dir, timeout, opts.job ?? {}).done;
-      log = `${r.stdout}\n${r.stderr}`;
+      const r = await ngspiceRun(info, dir, timeout, opts.job ?? {}, { models: files.files, vars: files.vars, own: opts.osdi ?? [] });
+      log = await shortLog(`${r.stdout}\n${r.stderr}`);
+      if (r.big.includes("out.raw")) throw new Error(tooBig(r.fileBytes));
     } catch (e) {
       // A stop, a timeout or a crash: the caller gets the error (D0251), never a hang.
-      if (e instanceof JobError) throw new Error(e.reason === "crashed" ? `${e.message}. ${problems(`${e.stdout}\n${e.stderr}`)}`.trim() : e.message);
+      if (e instanceof JobError) throw new Error(e.reason === "crashed" ? `${e.message}. ${problems(await shortLog(`${e.stdout}\n${e.stderr}`))}`.trim() : e.message);
       throw e;
     }
     if (!existsSync(raw)) throw new Error(`ngspice didn't produce results. ${problems(log) || "No message from ngspice."}`);
@@ -279,16 +301,124 @@ export function pathWithoutSpaces(file: string, dir: string, i = 0): string {
 export const fatalInLibrary = (log: string) => /cannot recover and awaits to be detached|fatal error in ngspice, exit\(\d+\)/i.test(log); // the second: the ngspice program itself, seen with the ngspice-47 Qixi ships
 const FATAL_HINT = "ngspice stopped on a fatal error in the deck (the lines above say which); nothing was simulated. Fix that line and run again: each run starts a fresh ngspice.";
 
+/** A log's lines, one after the other. */
+function* linesOf(log: string): Generator<string> {
+  for (let at = 0; at < log.length; ) {
+    const nl = log.indexOf("\n", at), end = nl < 0 ? log.length : nl;
+    yield log.slice(at, end);
+    at = end + 1;
+  }
+}
+/** The longest line that is read or shown. */
+const LINE_MAX = 1000;
+/** Chosen: what a log keeps of its start and of its end, and of what lies between: lines about errors, values it printed, and of those for one name. */
+const LOG_END = 1_000_000, LOG_ERRORS = 200, LOG_VALUES = 2000, LOG_VALUES_OF_ONE = 100;
+/** Bytes that are looked through before others get their turn (chosen: well under 0.2 s here). */
+const LOG_PIECE = 4_000_000;
+/**
+ * What Qixi decides by whether a run can be trusted (below here, in verilog.ts and in handlers.ts), in small letters:
+ * each has room of its own in a shortened log, so no other line can push it out. A new check of a log needs its words
+ * here (sim-log.test.ts). Plain words, since one pattern of all of them took ten times as long.
+ */
+const DECIDING = [
+  "time reversal", "zhinu verilog runs", "$finish called at", "fatal: ", "failed to load simulation binary", "no entry function", "icarus shim failed", "mismatched xspice/co-simulator",
+  "can not be reused", "cannot open shared library", "cannot open dynamic library", "cannot open dll", "unable to find definition", "unknown model", "d_cosim", "d_process", "transient op started",
+  "source stepping failed", "gmin stepping failed", "no convergence in dc", "dc solution failed", "iteration limit reached", "circuit not parsed", "error opening osdi lib",
+  ".osdi couldn't be loaded", "cannot recover and awaits to be detached", "fatal error in ngspice, exit",
+];
+const AS_SAID: Record<string, RegExp> = { "fatal: ": /^FATAL: \S+:\d+:/, "$finish called at": /^\S+:\d+: \$finish called at/ };
+/** `gain = 1.5e+01`: what .meas and print say. */
+const VALUE = /^[ \t]*([^\s=]{1,200})[ \t]*=[ \t]*[-+]?\.?\d/gm;
+
+/**
+ * A log short enough to keep, show and search (Q0095: a script can print without end, and the server has one thread for
+ * everybody): its start, its end, and of what lies between the lines that say something about the run itself, and the
+ * values it printed. What is missing is said.
+ */
+export async function shortLog(log: string): Promise<string> {
+  if (log.length <= 2 * LOG_END) return log;
+  const from = log.lastIndexOf("\n", LOG_END) + 1 || LOG_END, to = log.indexOf("\n", log.length - LOG_END) + 1 || log.length - LOG_END;
+  const deciding: string[] = [], errors: string[] = [], values: string[] = [], of = new Map<string, number>();
+  // The first two lines of each: once it has them its words aren't looked for any more, so a log full of them costs nothing.
+  let left = DECIDING.map((words) => ({ words, n: 0 })), osdi = 0, moreErrors = false, moreValues = false;
+  for (let at = from; at < to; ) {
+    // Whole lines, unless one is longer than a piece.
+    const cut = at + LOG_PIECE >= to ? to : log.lastIndexOf("\n", at + LOG_PIECE) + 1;
+    const piece = log.slice(at, cut > at ? cut : at + LOG_PIECE);
+    at += piece.length;
+    // Only the İ gets longer in small letters; then nothing would be where it was.
+    const small = piece.replaceAll("İ", "I").toLowerCase();
+    /** The line around a place, or what is near it: a line may be all of the log. */
+    const lineAt = (k: number) => {
+      const before = Math.max(0, k - LINE_MAX), start = before + piece.slice(before, k).lastIndexOf("\n") + 1;
+      const after = piece.slice(k, k + LINE_MAX), nl = after.indexOf("\n"), end = k + (nl < 0 ? after.length : nl);
+      return { text: piece.slice(start, end), end };
+    };
+    const found: { k: number; text: string }[] = [];
+    for (const d of left)
+      for (let k = small.indexOf(d.words), next = 0; k >= 0 && d.n < 2; k = small.indexOf(d.words, next)) {
+        const line = lineAt(k);
+        next = Math.max(line.end, k + 1);
+        // As Icarus says it, with the place (verilogFinished): the same words printed by the Verilog take no room.
+        if (AS_SAID[d.words] && !AS_SAID[d.words]!.test(line.text)) continue;
+        d.n++;
+        found.push({ k, text: line.text });
+      }
+    left = left.filter((d) => d.n < 2);
+    // "osdi … version" in one line.
+    for (let k = osdi < 2 ? small.indexOf("osdi") : -1; k >= 0 && osdi < 2; ) {
+      const line = lineAt(k);
+      if (small.slice(k, line.end).includes("version")) (osdi++, found.push({ k, text: line.text }));
+      k = small.indexOf("osdi", Math.max(line.end, k + 1));
+    }
+    deciding.push(...new Set(found.sort((a, b) => a.k - b.k).map((x) => x.text)));
+    const telling = /error|failed|cannot|unable to/g;
+    for (let m = moreErrors ? null : telling.exec(small); m; m = telling.exec(small)) {
+      if (errors.length >= LOG_ERRORS) {
+        moreErrors = true;
+        break;
+      }
+      const line = lineAt(m.index);
+      errors.push(line.text);
+      telling.lastIndex = Math.max(line.end, m.index + 1);
+    }
+    VALUE.lastIndex = 0;
+    for (let v = values.length < LOG_VALUES || !moreValues ? VALUE.exec(piece) : null; v; v = VALUE.exec(piece)) {
+      const n = of.get(v[1]!) ?? 0;
+      if (values.length >= LOG_VALUES || n >= LOG_VALUES_OF_ONE) {
+        moreValues = true;
+        if (values.length >= LOG_VALUES) break;
+        continue;
+      }
+      of.set(v[1]!, n + 1);
+      values.push(lineAt(v.index + v[0].length).text);
+    }
+    await new Promise((ok) => setImmediate(ok));
+  }
+  const part = (what: string, lines: string[]) => (lines.length ? [`Zhinü: ${what}:`, ...lines] : []);
+  return [
+    log.slice(0, from).trimEnd(),
+    `Zhinü: ${Math.round((to - from) / 1e5) / 10} MB of the log are left out here${deciding.length + errors.length + values.length ? ", but for what follows" : ""}.`,
+    ...part("lines that say how the run went", deciding),
+    ...part(`its lines about errors${moreErrors ? ` (the first ${LOG_ERRORS}, there are more)` : ""}`, errors),
+    ...part(`values it printed${moreValues ? ` (not all: at most ${LOG_VALUES}, and ${LOG_VALUES_OF_ONE} of one name)` : ""}`, values),
+    "Zhinü: the end of the log:",
+    log.slice(to),
+  ].join("\n");
+}
+
 /** The lines of a log that say what went wrong. */
 export function problems(log: string): string {
-  const said = log
-    .split("\n")
-    .filter((l) => /error|fatal|singular|not found|unknown|could not|couldn't|cannot|no such file|undefined|failed|timestep too small/i.test(l) && !/^\s*$/.test(l))
-    .filter((l) => !/cannot recover and awaits to be detached|^\s*simulation interrupted due to error!?\s*$/i.test(l))
-    .map((l) => l.trim())
-    .filter((l, i, a) => a.indexOf(l) === i)
-    .slice(0, 8)
-    .join(" · ");
+  const found = new Set<string>();
+  for (const line of linesOf(log)) {
+    const l = line.slice(0, LINE_MAX).trim();
+    if (!l) continue;
+    if (!/error|fatal|singular|not found|unknown|could not|couldn't|cannot|no such file|undefined|failed|timestep too small/i.test(l)) continue;
+    if (/cannot recover and awaits to be detached|^simulation interrupted due to error!?$/i.test(l)) continue;
+    found.add(l);
+    if (found.size === 8) break;
+  }
+  const said = [...found].join(" · ");
   const hints = [...(osdiLoadFailed(log) ? [OSDI_HINT] : []), ...(fatalInLibrary(log) ? [FATAL_HINT] : [])];
   return [said, ...hints].filter(Boolean).join(" · ");
 }
@@ -298,12 +428,21 @@ export function problems(log: string): string {
  * says `Error opening osdi lib "…"` / `Library … couldn't be loaded!` (seen) or
  * names the OSDI version (FITTED: ngspice's osdiregistry.c checks the version).
  */
-export const osdiLoadFailed = (log: string) => /error opening osdi lib|\.osdi couldn't be loaded|osdi.*version/i.test(log);
+export const osdiLoadFailed = (log: string) => {
+  if (/error opening osdi lib|\.osdi couldn't be loaded/i.test(log)) return true;
+  if (!/osdi/i.test(log)) return false;
+  // "osdi … version" in one line; as one pattern it tried every osdi with all that follows it.
+  for (const l of linesOf(log.toLowerCase())) {
+    const at = l.indexOf("osdi");
+    if (at >= 0 && l.includes("version", at)) return true;
+  }
+  return false;
+};
 const OSDI_HINT = "ngspice couldn't load the compiled Verilog-A model: OpenVAF and ngspice must agree on the OSDI version (ngspice 43 loads OSDI 0.3, from OpenVAF 23.5 or OpenVAF-reloaded's osdi_0.3 builds; OpenVAF-reloaded 24 writes OSDI 0.4, which needs ngspice 44 or newer).";
 
 const trimLog = (log: string) => {
   const lines = log.split("\n").filter((l) => l.trim() && !/^\*\*|^\*{6}/.test(l.trim()));
-  return lines.slice(-60).join("\n");
+  return lines.slice(-60).map((l) => (l.length > LINE_MAX ? `${l.slice(0, LINE_MAX)}…` : l)).join("\n");
 };
 
 /**
@@ -313,26 +452,24 @@ const trimLog = (log: string) => {
  * script writes by plain name land in it. Nothing is deleted afterwards.
  * Returns the plots of out.raw (none if ngspice wrote none) and the whole log.
  */
-export async function runDeckIn(deck: string, dir: string, opts: { timeoutMs?: number; /** A result file (out.raw, digital.vcd) this big or bigger is not read: it goes, and the run failed. */ maxResultBytes?: number; job?: JobOwner; onStart?: (jobId: string) => void; /** Where XSPICE code models read their files (D0510; the shared library only). */ cmPath?: string; /** More for the environment of ngspice and what it starts (firmware, D0526). */ env?: NodeJS.ProcessEnv; /** The command that runs ngspice with limits (Verilog, D0527); the program only. */ box?: (cmd: string, args: string[]) => { command: string; args: string[] } } = {}): Promise<{ plots: RawPlot[]; log: string; timedOut: boolean; stopped?: string; crashed?: string }> {
+export async function runDeckIn(deck: string, dir: string, opts: { timeoutMs?: number; /** A result file (out.raw, digital.vcd) this big or bigger is not read: it goes, and the run failed. */ maxResultBytes?: number; job?: JobOwner; onStart?: (jobId: string) => void; /** Where XSPICE code models read their files (D0510; the shared library only). */ cmPath?: string; /** More for the environment of ngspice and what it starts (firmware, D0526). */ env?: NodeJS.ProcessEnv; /** Folders and files of Qixi's own that this run reads (compiled models, the emulator, Icarus). */ own?: string[]; /** It starts programs of Qixi's own (firmware, Verilog). */ helpers?: boolean; /** The most address space of one program (Verilog). */ addressKb?: number } = {}): Promise<{ plots: RawPlot[]; log: string; timedOut: boolean; stopped?: string; crashed?: string; /** Bytes of log ngspice wrote, and what of its results wasn't read. */ printed?: number; unread?: string[] }> {
   const info = await findNgspice();
-  if (!info.available) throw new Error(`ngspice isn't installed. ${info.install ?? installHint()}`);
-  const file = join(dir, "deck.cir");
-  await writeFile(file, deck);
-  const danger = includedCommand(deck, dir);
-  if (danger) return { plots: [], log: `Zhinü: ${danger}\n`, timedOut: false, crashed: danger };
+  if (!info.available) throw new Error(noNgspice(info));
+  await writeFile(join(dir, DECK), deck);
+  const files = deckFiles(deck, dir, opts.cmPath);
+  if (files.refused) return { plots: [], log: `Zhinü: ${files.refused}\n`, timedOut: false, crashed: files.refused };
   const timeout = opts.timeoutMs ?? 60_000;
   let log = "";
   let timedOut = false;
   let stopped: string | undefined;
   let crashed: string | undefined;
-  let unwatch: (() => void) | undefined;
   try {
-    const job = ngspiceJob(info, file, dir, timeout, opts.job ?? {}, opts.cmPath, opts.env, opts.box);
-    opts.onStart?.(job.id);
-    // On a server (Q0059): stopped when its results fill the disk or the person's day.
-    unwatch = asked()?.watchFolder(dir, (why) => jobs.cancel(job.id, why));
-    const r = await job.done;
-    log = `${r.stdout}\n${r.stderr}`;
+    const r = await ngspiceRun(info, dir, timeout, opts.job ?? {}, { ...opts, models: files.files, vars: files.vars });
+    log = [r.stdout, r.stderr, ...r.notes].join("\n");
+    if (r.big.length) crashed = tooBig(r.fileBytes);
+    else if (info.sandbox && hidden(log)) log += `\n${SEES}${files.files.length > MANY_FILES ? ` ${DEEP}` : ""}\n`;
+    // jobs.ts keeps no more of it.
+    if (Math.max(r.stdout.length, r.stderr.length) >= LOG_KEPT) log += `\nZhinü: ngspice printed more than ${LOG_KEPT >> 20} MB; what came after that is lost, values too.\n`;
   } catch (e) {
     if (!(e instanceof JobError)) throw e;
     log = `${e.stdout}\n${e.stderr}`;
@@ -343,30 +480,62 @@ export async function runDeckIn(deck: string, dir: string, opts: { timeoutMs?: n
       stopped = e.message;
       log += `\nZhinü: ${e.message}.\n`;
     } else {
-      crashed = e.message;
-      log += `\nZhinü: ${e.message}.\n`;
+      crashed = /SIGXFSZ/.test(e.message) ? tooBig(opts.maxResultBytes) : e.message;
+      log += `\nZhinü: ${crashed}.\n`;
     }
-  } finally {
-    unwatch?.();
   }
   const raw = join(dir, "out.raw");
   if (opts.maxResultBytes) {
     const big = [raw, join(dir, DIGITAL_FILE)].filter((f) => existsSync(f) && statSync(f).size >= opts.maxResultBytes!);
     for (const f of big) rmSync(f);
-    if (big.length) crashed = `its results are over ${Math.round(opts.maxResultBytes / 1e6)} MB, more than one simulation may give. Shorten the .tran, or slow down what switches fastest`;
+    if (big.length) crashed = tooBig(opts.maxResultBytes);
   }
-  const plots = existsSync(raw) && !stopped ? parseRaw(await readFile(raw, "utf8")) : [];
-  return { plots, log: log.replace(/\n{3,}/g, "\n\n"), timedOut, ...(stopped ? { stopped } : {}), ...(crashed ? { crashed } : {}) };
+  const unread: string[] = [];
+  const plots = existsSync(raw) && !stopped ? parseRaw(await readFile(raw, "utf8"), unread) : [];
+  const printed = log.length;
+  log = (await shortLog(log)).replace(/\n{3,}/g, "\n\n") + unread.map((u) => `\nZhinü: too much for one run: ${u}.\n`).join("");
+  return { plots, log, timedOut, printed, ...(unread.length ? { unread } : {}), ...(stopped ? { stopped } : {}), ...(crashed ? { crashed } : {}) };
 }
 
+const DECK = "deck.cir";
+const tooBig = (bytes: number | undefined) => `its results are over ${bytes && Number.isFinite(bytes) ? `${Math.round(bytes / 1e6)} MB` : "the size allowed"}, more than one simulation may give. Shorten the .tran, or slow down what switches fastest`;
+/** What a job keeps of a program's output (jobs.ts, its default): the rest is lost. */
+export const LOG_KEPT = 32 << 20;
+const hidden = (log: string) => /no such file or directory|can't open|cannot open|could not open|read-only file system/i.test(log);
+const SEES = "Zhinü: the simulation runs in a sandbox. It reads the model files it names with .include or .lib, and writes only in its own folder.";
+/** From so many model files on, the number of open files may be why one can't be read (chosen, under box.ts's limit). */
+const MANY_FILES = 50;
+const DEEP = `It may have ${OPEN} files open at once, and ngspice keeps each one open while it reads those it includes: models that include each other more than about ${MANY_FILES} deep can't be read. Put them in fewer files.`;
+
 /** One ngspice run as a job (D0251), by either path (D0098): the program in batch mode, or the shared library through the Python helper. */
-function ngspiceJob(info: NgspiceInfo, file: string, dir: string, timeoutMs: number, owner: JobOwner, cmPath?: string, extra?: NodeJS.ProcessEnv, box?: (cmd: string, args: string[]) => { command: string; args: string[] }) {
-  const label = owner.label ?? "ngspice simulation";
-  const by = owner.by ? { by: owner.by } : {};
-  const env = (own: NodeJS.ProcessEnv | undefined) => (extra ? { env: { ...(own ?? withoutKbEnv(process.env)), ...extra } } : own ? { env: own } : {});
+function ngspiceRun(info: NgspiceInfo, dir: string, timeoutMs: number, job: JobOwner, o: { models: string[]; vars: Record<string, string>; own?: string[]; cmPath?: string; env?: NodeJS.ProcessEnv; helpers?: boolean; addressKb?: number; maxResultBytes?: number; onStart?: (jobId: string) => void }) {
+  const file = join(info.sandbox ? realpathSync(dir) : dir, DECK), py = cached?.py;
+  const spinit = ngspiceEnv(info);
+  const common = { dir, timeoutMs, job, models: o.models, env: { ...o.vars, ...spinit, ...o.env }, onStart: o.onStart, helpers: o.helpers, addressKb: o.addressKb, fileBytes: o.maxResultBytes, inBox: info.sandbox };
   return info.via === "program"
-    ? jobs.run({ kind: "ngspice", label, ...by, ...(box ? box(info.path!, ["-b", file]) : { command: info.path!, args: ["-b", file] }), cwd: dir, timeoutMs, ...env(info.bundled ? ngspiceEnv(info) : undefined) })
-    : jobs.run({ kind: "ngspice", label, ...by, command: cached?.py ?? "python3", args: ["-I", HELPER, info.path!, "run", file, ...(cmPath ? [cmPath] : [])], cwd: dir, timeoutMs, ...env(undefined) });
+    ? startNgspice({ ...common, argv: [info.path!, "-b", file], own: [...(spinit ? Object.values(spinit) : []), ...(o.own ?? [])] })
+    : startNgspice({ ...common, argv: [py?.path ?? "python3", "-I", HELPER, info.path!, "run", file, ...(o.cmPath ? [o.cmPath] : [])], own: [...(py ? libraryReads(info.path!, py) : [HELPER]), ...(o.own ?? [])] });
+}
+
+/**
+ * The node voltages of one of Qixi's own small circuits (fault simulation, D0068), and which ngspice gave them. The ngspice
+ * *program* the person has, as before Q0095: with the library only, or the copy Qixi brings, the built-in solver is used.
+ */
+export async function solveCircuit(elements?: Element[]): Promise<{ name?: string; volts?: [string, number][] }> {
+  const info = await findNgspice();
+  if (!info.available || info.via !== "program" || info.bundled) return {};
+  const name = info.version ?? "ngspice";
+  if (!elements) return { name };
+  const deck = spiceDeck({ elements, netNode: new Map(), pinNode: new Map(), skipped: [] }).replace(/\n\.control[\s\S]*$/, "\n.end\n");
+  const { plots } = await runNgspice(deck, [["op"]], { timeoutMs: 30_000, job: { label: "simulate a fault" } });
+  const volts = (plots[0]?.vectors ?? []).flatMap((v): [string, number][] => (v.type === "voltage" && v.real.length ? [[v.name.replace(/^v\((.*)\)$/, "$1"), v.real[0]!]] : []));
+  return { name, ...(volts.length ? { volts: [["0", 0], ...volts] } : {}) };
+}
+
+/** The same as a solver for the fault library; undefined when there is no such ngspice. */
+export async function faultSolver(): Promise<{ solve: Solver; name: string } | undefined> {
+  const { name } = await solveCircuit();
+  return name ? { name, solve: async (c) => ((v) => (v ? new Map(v) : undefined))((await solveCircuit(c.elements)).volts) } : undefined;
 }
 
 export interface XspiceInfo {
@@ -383,7 +552,7 @@ let xspiceCached: { at: number; info: XspiceInfo; ngspice?: string } | undefined
  */
 export async function findXspice(fresh = false): Promise<XspiceInfo> {
   const ng = await findNgspice(fresh);
-  if (!ng.available) return { available: false, why: `ngspice isn't installed. ${ng.install ?? installHint()}` };
+  if (!ng.available) return { available: false, why: noNgspice(ng) };
   if (!fresh && xspiceCached && xspiceCached.ngspice === ng.path && Date.now() - xspiceCached.at < 60_000) return xspiceCached.info;
   const dir = await mkdtemp(join(tmpdir(), "zhinu-xspice-"));
   let info: XspiceInfo;

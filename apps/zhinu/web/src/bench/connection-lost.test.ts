@@ -5,7 +5,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { expect, it, vi } from "vitest";
 import { follow } from "../code/use-live.ts";
 import { type DeviceRow, SendBox, unlinked } from "./LabConsole.tsx";
-import { BenchLost, ChannelCard, SuppliesNotConnected } from "./SupplyConsole.tsx";
+import { BenchLost, BenchPlace, ChannelCard, SuppliesNotConnected } from "./SupplyConsole.tsx";
 
 // role.ts reads the page's address when it loads.
 vi.hoisted(() => vi.stubGlobal("location", { search: "", href: "http://localhost/" }));
@@ -27,6 +27,10 @@ it("a supply's channel: the last reading is marked as that, and its output can't
 it("says in plain sight that outputs may still be on, where there is a supply", () => {
   expect(renderToStaticMarkup(createElement(BenchLost, { supply: true }))).toMatch(/role="alert".*Outputs may still be on.*switch them off at the supply itself/);
   expect(renderToStaticMarkup(createElement(BenchLost, { supply: false }))).not.toContain("Outputs");
+});
+
+it("away from Qixi's computer, says whose instruments these are (Q0098)", () => {
+  expect(renderToStaticMarkup(createElement(BenchPlace, { host: "qixi.example.com" }))).toContain("Instruments at the Qixi server (qixi.example.com), not at this computer.");
 });
 
 it("names each saved supply that isn't connected, and only those", () => {

@@ -9,7 +9,7 @@
  *    through it. `cellOfOldLink` also tries the folder's name, for opening an old link, and nothing else.
  */
 import { basename } from "node:path";
-import { cellIndex, type CellEntry } from "./cell-index.ts";
+import { cellIndex, cellIndexOnce, type CellEntry } from "./cell-index.ts";
 
 /** Every cell's id by its folder, worked out once per index (`cellIndex` gives the same one while nothing changed). */
 const idsOf = new WeakMap<readonly CellEntry[], Map<string, string>>();
@@ -117,7 +117,7 @@ export const CELL_PARAMS: ReadonlyMap<string, readonly string[]> = new Map<strin
   ...list("kb.ink.list kb.ink.across.list kb.whiteboard.list kb.whiteboard.get kb.whiteboard.put kb.whiteboard.rename kb.whiteboard.remove kb.keep").map((m) => [m, ["item"]] as const),
   ...list(`item.get assembly.get open body.get feature.add drawing.create drawing.list draw.read draw.keep draw.check review.last review.before
     walkthrough.get walkthrough.set walkthrough.play sketch.list sketch.edit step.import direct pad measure measurements.get measurements.clear measurements.set
-    params.get params.set tolerance.get colour.set make.get make.check mass.get export.mesh export.parts sheet.flat strength.get strength.field strength.set
+    params.get params.set tolerance.get colour.set make.get make.check mass.get export.mesh export.parts slicer.slice slicer.stop slicer.now slicer.save slicer.open sheet.flat strength.get strength.field strength.set
     strength.run vibration.get vibration.field vibration.set vibration.run heat.get heat.field heat.time heat.set heat.run motion.get motion.frames motion.set
     motion.run library.add`).map((m) => [`niulang.${m}`, ["item"]] as const),
   ...list(`assembly.supplied assembly.remove assembly.mirror drive interface.add interface.propose fit.check across mates.get mate.hit mate.propose mate.add
@@ -147,7 +147,7 @@ function withNow(v: unknown, path: string[], now: (ref: string) => string): unkn
 export function cellNamesNow<T>(kb: string, method: string, params: T): T {
   const paths = CELL_PARAMS.get(method);
   if (!paths || !params || typeof params !== "object" || Array.isArray(params)) return params;
-  let index: CellEntry[] | undefined;
-  const now = (ref: string) => cellIdNow(kb, ref, (index ??= cellIndex(kb)));
+  const index = cellIndexOnce(kb);
+  const now = (ref: string) => cellIdNow(kb, ref, index());
   return paths.reduce<unknown>((v, path) => withNow(v, path.replaceAll("[]", "").split("."), now), params) as T;
 }

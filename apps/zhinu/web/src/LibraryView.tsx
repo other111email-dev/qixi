@@ -527,7 +527,7 @@ export function LibraryView({ req }: { req: LibraryRequest }) {
       viewRef={viewRef}
       bottomRef={bottomRef}
       top={<>
-        <input className="libview-search" value={text} onChange={(e) => setText(e.target.value)} placeholder="Search every library: 330, 0603, LED, op amp…" aria-label="Search the libraries" />
+        <input data-kept className="libview-search" value={text} onChange={(e) => setText(e.target.value)} placeholder="Search every library: 330, 0603, LED, op amp…" aria-label="Search the libraries" />
         <button className="mini" onClick={() => openTab({ tab: "table", table: "search", ...(cell?.sourcing?.mpn || text ? { query: cell?.sourcing?.mpn ?? text } : {}), ...(bindTo ? { part: bindTo } : {}) })} title="Part search at distributors (Digi-Key, Mouser, Octopart) with your own keys: stock, prices, Use this part (D0101)">Search distributors</button>
       </>}
       path={<>

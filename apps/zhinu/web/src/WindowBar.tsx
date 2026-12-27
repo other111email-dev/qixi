@@ -23,6 +23,7 @@ import { askInChat } from "./ask-about.tsx";
 import { pagesCache, refreshPages } from "./cell-pages.ts";
 import { openWindows } from "./cell-scope.tsx";
 import { useStepNote } from "./step-windows.ts";
+import { threeDFind } from "./three-d-windows.ts";
 import { pageItems, parseQuery, type SearchItem, type SearchRow, searchGroups, subCellItems } from "./cell-search.ts";
 import { useZhinu } from "./context.tsx";
 import { can } from "./role.ts";
@@ -410,6 +411,7 @@ function CellSearch(p: WindowBarProps & { anchor: HTMLElement | null; close(refo
         <input
           ref={input}
           {...m.field}
+          data-kept
           className="field-input cell-search-field"
           value={q}
           onChange={(e) => setQ(e.target.value)}
@@ -489,7 +491,7 @@ export function FindField(p: WindowBarProps) {
     const on = (e: Event) => {
       // The window in front; with none yet, the first schematic window (else the first): one field, not all of them.
       const wins = openWindows.get();
-      const target = openWindows.front() ?? (wins.find((w) => w.kind === "schematic") ?? wins[0])?.id;
+      const target = threeDFind.front() ?? openWindows.front() ?? (wins.find((w) => w.kind === "schematic") ?? wins[0])?.id;
       if (target !== p.panelId) return;
       e.preventDefault();
       setOpen(true);
@@ -604,6 +606,7 @@ export function FindField(p: WindowBarProps) {
         ))}
         <input
           ref={input}
+          data-kept
           value={q}
           onChange={(e) => (setQ(e.target.value), setError(undefined))}
           onKeyDown={key}

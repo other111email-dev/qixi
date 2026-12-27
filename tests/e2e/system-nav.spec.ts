@@ -21,8 +21,8 @@ test.setTimeout(90_000);
 test("double-click a block opens its board, Back returns with the block selected; stale blocks update in one click", async ({ page, baseURL }) => {
   const RPC = `${baseURL!.replace(/^http/, "ws")}/rpc`;
   const s = await connectSession(RPC, ben, WebSocket as never);
-  await s.call("cell.importNetlist", { name: "navmain", text: part("J1", "Conn") + part("U1", "MCU") + net("VBAT", "J1-1", "U1-1") + net("GND", "J1-2", "U1-2") });
-  await s.call("cell.importNetlist", { name: "navmotor", text: part("J5", "Conn") + part("U9", "DRV") + net("VIN", "J5-1", "U9-1") + net("GND", "J5-2", "U9-2") });
+  await s.call("cell.importNetlist", { another: true, name: "navmain", text: part("J1", "Conn") + part("U1", "MCU") + net("VBAT", "J1-1", "U1-1") + net("GND", "J1-2", "U1-2") });
+  await s.call("cell.importNetlist", { another: true, name: "navmotor", text: part("J5", "Conn") + part("U9", "DRV") + net("VIN", "J5-1", "U9-1") + net("GND", "J5-2", "U9-2") });
   const rig = await s.call("cell.create", { name: "navrig" });
   const items = await s.call("system.items", {});
   const main = items.find((i) => i.name === "navmain")!, motor = items.find((i) => i.name === "navmotor")!;
@@ -112,8 +112,8 @@ test("double-click a block opens its board, Back returns with the block selected
 test("a system is an ordinary schematic: boards come from Add part, problems show in /check in the chat, no System panel (D0125)", async ({ page, baseURL }) => {
   const RPC = `${baseURL!.replace(/^http/, "ws")}/rpc`;
   const s = await connectSession(RPC, ben, WebSocket as never);
-  await s.call("cell.importNetlist", { name: "partsboard", text: part("J1", "Conn") + part("U1", "MCU") + net("VBAT", "J1-1", "U1-1") + net("GND", "J1-2", "U1-2") });
-  await s.call("cell.importNetlist", { name: "partsboard2", text: part("J2", "Conn") + net("VIN", "J2-1") });
+  await s.call("cell.importNetlist", { another: true, name: "partsboard", text: part("J1", "Conn") + part("U1", "MCU") + net("VBAT", "J1-1", "U1-1") + net("GND", "J1-2", "U1-2") });
+  await s.call("cell.importNetlist", { another: true, name: "partsboard2", text: part("J2", "Conn") + net("VIN", "J2-1") });
   const rig = await s.call("cell.create", { name: "partsrig" });
   // One block placed through the API so the design opens on its schematic.
   await s.call("system.placeBlock", { item: (await s.call("system.items", {})).find((i) => i.name === "partsboard")!.item });
@@ -149,8 +149,8 @@ test("a system is an ordinary schematic: boards come from Add part, problems sho
 test("interconnect table: open it, drill into A1 J1 → A2 J5 and verify a pin (D0126, D0154)", async ({ page, baseURL }) => {
   const RPC = `${baseURL!.replace(/^http/, "ws")}/rpc`;
   const s = await connectSession(RPC, ben, WebSocket as never);
-  await s.call("cell.importNetlist", { name: "icmain", text: part("J1", "Conn") + part("U1", "MCU") + net("VBAT", "J1-1", "U1-1") + net("CAN_TX", "J1-2", "U1-2") });
-  await s.call("cell.importNetlist", { name: "icmotor", text: part("J5", "Conn") + part("U9", "DRV") + net("VBAT", "J5-1", "U9-1") + net("C3_net5", "J5-2", "U9-2") });
+  await s.call("cell.importNetlist", { another: true, name: "icmain", text: part("J1", "Conn") + part("U1", "MCU") + net("VBAT", "J1-1", "U1-1") + net("CAN_TX", "J1-2", "U1-2") });
+  await s.call("cell.importNetlist", { another: true, name: "icmotor", text: part("J5", "Conn") + part("U9", "DRV") + net("VBAT", "J5-1", "U9-1") + net("C3_net5", "J5-2", "U9-2") });
   const rig = await s.call("cell.create", { name: "icrig" });
   const items = await s.call("system.items", {});
   const a = await s.call("system.placeBlock", { item: items.find((i) => i.name === "icmain")!.item, contacts: true });

@@ -43,6 +43,10 @@ export interface InkStore {
   marks(): InkMark[];
   /** Called when marks change (any source: this person, an agent, another window). */
   subscribe(fn: () => void): () => void;
+  /**
+   * The new mark's id once it is kept. A store that shows ink before it is kept rejects with `kept` on the error (the ids
+   * of marks it still shows and tries again, Qixi Q0107): a caller that offers the ink again itself erases those.
+   */
   add(ink: NewInk, opts: { keep: boolean }): Promise<string>;
   erase(ids: string[]): Promise<void>;
   /**
@@ -50,6 +54,8 @@ export interface InkStore {
    * added marks, in order. Without it, the ink layer erases, then adds one by one.
    */
   change?(c: { erase: string[]; add: NewInk[] }): Promise<string[]>;
+  /** How many strokes are on their way to where they are kept; `marks` may show them already (Qixi Q0107). What is sent to a chat waits for them. */
+  saving?(): number;
   /** The strokes as shown now (Zhinü: sheet ink follows the part it's anchored to, D0128); default the mark's own. */
   shown?(mark: InkMark): Stroke[];
   /** Is this kept stroke flat on a 3D view (no place in the model)? It stays so when moved, recoloured or put back (Qixi Q0088). */

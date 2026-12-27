@@ -7,7 +7,7 @@
  */
 import { directionOf, fitWords, type BodyAnswer, completeConstraints, hasSketchExprs, resolveParams, constraintLabel, constraintShapes, editSketch, formatDrills, formatFit, type Method, type Methods, newSketch, parseSketch, rectangleSketch, type SketchAnswer, type SketchDraft, type SketchOp, sourceWords } from "@niulang/core";
 import { z } from "zod";
-import { ARG_ALIASES, usesOldArgs } from "@zhinu/core";
+import { alsoText, ontoText, ARG_ALIASES, usesOldArgs } from "@zhinu/core";
 import { DRAW_TOOLS } from "./draw-tools.ts";
 import { MATE_TOOLS } from "./mate-tools.ts";
 import { ASSEMBLY_TOOLS } from "./assembly-tools.ts";
@@ -20,6 +20,7 @@ import { VIBRATION_TOOLS } from "./vibration-tools.ts";
 import { HEAT_TOOLS } from "./heat-tools.ts";
 import { ROUTE_TOOLS } from "./route-tools.ts";
 import { DRAWING_TOOLS } from "./drawing-tools.ts";
+import { SLICER_TOOLS } from "./slicer-tools.ts";
 
 /** Run a command as the asker; `by` is the host's to fill in. */
 export type NiulangCall = <M extends Method>(method: M, params: Omit<Methods[M]["params"], "by">) => Promise<Methods[M]["result"]>;
@@ -156,6 +157,13 @@ export function completeDraft(draft: Record<string, unknown>): { sketch: Record<
   const { id: _id, kind: _kind, schemaVersion: _sv, ...done } = editSketch(sk, c.ops, { writer: "agent" }).sketch as unknown as Record<string, unknown>;
   return { sketch: done, text: `${c.text} ${OFFER}` };
 }
+
+/**
+ * Does this inline sketch name a saved one? Then it goes on as it is: completing it drops the id, and the server, which
+ * refuses an older copy, would take it for a new outline and write it over the saved sketch (batch 50 item 3).
+ */
+const namesSaved = async (sk: Record<string, unknown>, call: Parameters<NiulangTool["run"]>[1]): Promise<boolean> =>
+  typeof sk.id === "string" && call("sketch.get", { sketch: sk.id }).then(() => true, () => false);
 
 const SKETCH_TOOLS: NiulangTool[] = [
   {
@@ -327,7 +335,7 @@ export const TOOLS_AS_WRITTEN: NiulangTool[] = [
     method: "body.faces",
     description: "A body's faces by number, largest first: flat ones with where they are and which way they face, round ones with their diameter and axis. On a mesh (an imported STL, OBJ or 3MF) these are the flat areas and round holes found on it, with how far its triangles are from the plane or cylinder fitted to them: say that error when you design against one, and that it is a guess when the list says so. Then niulang_ref_name names the one you want, for a sketch, a mate or a measurement.",
     input: { body: z.string(), limit: z.number().int().min(1).max(500).optional().describe("How many (30)") },
-    run: async ({ body, limit }, call) => (await call("body.faces", { body: String(body), ...(limit ? { limit: Number(limit) } : {}) })).text,
+    run: async ({ body, limit }, call) => { const r = await call("body.faces", { body: String(body), ...(limit ? { limit: Number(limit) } : {}) }); return `${r.text}\nThese numbers are of the shape ${r.shape}: give it to niulang_ref_name with them, and it says so if the part has changed.`; },
   },
   {
     name: "niulang_mesh_look",
@@ -350,9 +358,9 @@ export const TOOLS_AS_WRITTEN: NiulangTool[] = [
     name: "niulang_ref_name",
     method: "ref.name",
     description: "Name a reference from B-rep face indices of a body's STEP (as the viewer picked them, or as niulang_faces lists them). People pick faces in the app. With `corner` (a point in body mm) it names the corner where those faces meet: a point ref, mated point to point, onto a face or an axis (niulang_mate_add with its ref:<id>).",
-    input: { body: z.string(), name: z.string(), faces: z.array(z.number().int()), role: z.enum(["mount", "clearance-face", "cutout", "datum", "other"]).optional(), corner: z.tuple([z.number(), z.number(), z.number()]).optional().describe("A corner: where the faces meet, body mm (the selection's corner gives it)") },
-    run: async ({ body, name, faces, role, corner }, call) => {
-      const r = await call("ref.name", { body: String(body), name: String(name), faces: faces as number[], ...(role ? { role: role as "mount" } : {}), ...(corner ? { corner: corner as [number, number, number] } : {}) });
+    input: { body: z.string(), name: z.string(), faces: z.array(z.number().int()), shape: z.string().optional().describe("The shape the numbers are of, as niulang_faces says it: refused when the part has changed since"), role: z.enum(["mount", "clearance-face", "cutout", "datum", "other"]).optional(), corner: z.tuple([z.number(), z.number(), z.number()]).optional().describe("A corner: where the faces meet, body mm (the selection's corner gives it)") },
+    run: async ({ body, name, faces, shape, role, corner }, call) => {
+      const r = await call("ref.name", { body: String(body), name: String(name), faces: faces as number[], ...(shape ? { shape: String(shape) } : {}), ...(role ? { role: role as "mount" } : {}), ...(corner ? { corner: corner as [number, number, number] } : {}) });
       const fit = r.faces.length === 1 ? fitWords(r.faces[0]!) : "";
       return `Named ${r.name} (${r.id}): ${r.geometry.type}${fit ? `, ${fit}` : ""}.`;
     },
@@ -390,10 +398,10 @@ export const TOOLS_AS_WRITTEN: NiulangTool[] = [
       // A saved sketch goes by its id: the pad takes it as it is saved then.
       let sk: Record<string, unknown> | string = sketchId ? sketchId : (sketch as Record<string, unknown> | undefined) ?? (() => { const { id: _id, ...r } = rectangleSketch({ ...rectangle!, id: "x" }); return r as unknown as Record<string, unknown>; })();
       let note = "";
-      if (typeof sk !== "string" && fullyConstrain !== false) { const c = completeDraft(sk); sk = c.sketch; note = `\nSketch: ${c.text}`; }
+      if (typeof sk !== "string" && fullyConstrain !== false && !(await namesSaved(sk, call))) { const c = completeDraft(sk); sk = c.sketch; note = `\nSketch: ${c.text}`; }
       const r = await call("pad", { ...(rest as Record<string, unknown>), sketch: sk } as never);
       const p = r.props;
-      return `${r.feature.title} (${r.feature.id}) made body ${r.body.id} (${r.step}): volume ${p.volume.toFixed(3)} mm³, area ${p.area.toFixed(3)} mm², ${p.faces} faces, ${p.edges} edges, ${p.vertices} vertices. Refs: ${r.refs.map((x) => x.name).join(", ")}.${r.lost.length ? ` Lost (no face any more): ${r.lost.join(", ")}.` : ""}${note}`;
+      return `${r.feature.title} (${r.feature.id}) made body ${r.body.id} (${r.step}): volume ${p.volume.toFixed(3)} mm³, area ${p.area.toFixed(3)} mm², ${p.faces} faces, ${p.edges} edges, ${p.vertices} vertices. Refs: ${r.refs.map((x) => x.name).join(", ")}.${r.lost.length ? ` Lost (no face any more): ${r.lost.join(", ")}.` : ""}${note}${alsoText(r)}${ontoText(r)}`;
     },
   },
   {
@@ -424,8 +432,9 @@ export const TOOLS_AS_WRITTEN: NiulangTool[] = [
       if (rectangle) { const { id: _i, kind: _k, schemaVersion: _v, ...sk } = rectangleSketch({ ...rectangle, id: "x" }); f.sketch = sk; }
       // A sketch made here (not an existing sketch id) is completed to 0 free first (Niulang D0056).
       let note = "";
-      if (f.sketch && typeof f.sketch === "object" && fullyConstrain !== false) { const c = completeDraft(f.sketch as Record<string, unknown>); f.sketch = c.sketch; note = `\nSketch: ${c.text}`; }
-      return formatBody(await call("feature.add", { ...(rest as Record<string, unknown>), feature: f } as never)) + note;
+      if (f.sketch && typeof f.sketch === "object" && fullyConstrain !== false && !(await namesSaved(f.sketch as Record<string, unknown>, call))) { const c = completeDraft(f.sketch as Record<string, unknown>); f.sketch = c.sketch; note = `\nSketch: ${c.text}`; }
+      const r = await call("feature.add", { ...(rest as Record<string, unknown>), feature: f } as never);
+      return formatBody(r) + note + alsoText(r) + ontoText(r);
     },
   },
   {
@@ -683,6 +692,8 @@ export const TOOLS_AS_WRITTEN: NiulangTool[] = [
   ...CLASH_TOOLS,
   // Walkthroughs of an assembly (Niulang 0260): walkthrough-tools.ts.
   ...WALKTHROUGH_TOOLS,
+  // The person's own slicer (add-on `slicer`, Qixi Q0094): slicer-tools.ts.
+  ...SLICER_TOOLS,
   // Strength simulation (add-on `checks`, Niulang 0251): strength-tools.ts.
   ...STRENGTH_TOOLS,
   // Motion of an assembly (add-on `motion`, Niulang 0258): motion-tools.ts.

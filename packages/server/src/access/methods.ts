@@ -15,6 +15,7 @@
  * checkEditorParams: what an editor may not write into a design, whichever method carries it.
  */
 import { type AccessLevel, AccessRefusal, type Events, includePathOf, type Methods, plainRelativePath, SIM_CIRCUIT_INCLUDE, simFileRisks } from "@zhinu/core";
+import { scriptsContained } from "../sim/box.ts";
 
 export type MethodAccess = AccessLevel;
 
@@ -23,8 +24,9 @@ export const METHOD_ACCESS = {
   // About's buttons (batch 43 a3, a4): asking GitHub reaches the network; a report answers with the person's own text, cleaned.
   "about.newer": "owner", "about.report": "viewer",
   // Who may connect.
-  "access.me": "viewer", "access.signOut": "viewer",
-  "access.list": "owner", "access.invite": "owner", "access.cancelInvite": "owner", "access.removeDevice": "owner", "access.setLevel": "owner", "access.removePerson": "owner", "access.phone": "owner",
+  "access.me": "viewer", "access.signOut": "viewer", "access.unlink": "viewer", // their own account; anybody's is the owner's (the handler checks)
+  "access.list": "owner", "access.invite": "owner", "access.cancelInvite": "owner", "access.removeDevice": "owner", "access.setLevel": "owner", "access.removePerson": "owner", "access.signOutPerson": "owner", "access.phone": "owner",
+  "access.asking": "owner", "access.letIn": "owner", "access.refuse": "owner", "access.stopAnyone": "owner", // who asks to join (Q0110)
   // The server's backups (Q0065): they hold keys and sign-in data. Agents are refused in the handlers.
   "backups.list": "owner", "backups.make": "owner", "backups.download": "owner",
 
@@ -33,6 +35,7 @@ export const METHOD_ACCESS = {
   "examples.list": "viewer", "examples.of": "viewer", "examples.newer": "viewer", "real.get": "viewer", "examples.add": "editor",
   // A project's file (Q0063): taking one in is the owner's, since a simulation in it may run commands on this computer. So are chats, and a folder of the server's disk.
   "project.copy.make": "editor", "project.copy.read": "editor", "project.copy.start": "owner", "project.copy.add": "owner", "project.copy.look": "owner", "project.copy.take": "owner", "project.copy.drop": "editor",
+  "cell.named": "viewer", // the list of cells says as much
   "cell.create": "editor", "cell.updateParts": "editor", "cell.saveSymbol": "editor", "cell.removeSymbol": "editor", "cell.setRow": "editor", "cell.removeRow": "editor", "cell.exportNetlist": "editor", "cell.export": "editor", "cell.exportPdf": "editor",
   "cell.importNetlist": "editor", // its text; a path is the owner's (GUARDS)
   "cell.importProject": "owner", "cell.importAltium": "owner", "cell.importPads": "owner", "cell.importOrcad": "owner", "cell.reimport": "owner", "cell.setLinked": "owner", "cell.move": "owner",
@@ -114,7 +117,7 @@ export const METHOD_ACCESS = {
 
   // Simulations. A deck line that reaches the shell or files is refused for non-owners (sim/handlers.ts, dispatch).
   "sim.status": "viewer", "sim.files": "viewer", "sim.part": "viewer", "sim.firmware.serial": "viewer", "sim.setup.get": "viewer", "sim.runs.list": "viewer", "sim.runs.get": "viewer", "sim.runs.changes": "viewer", "sim.runs.asRan": "viewer", "sim.testbench.list": "viewer", "sim.model.list": "viewer", "sim.model.entries": "viewer",
-  "sim.firmware.set": "editor", "sim.netlist": "editor", "sim.circuit": "editor", "sim.run": "editor", "sim.setup.write": "editor", "sim.setup.edit": "editor", "sim.setup.undo": "editor", "sim.setup.run": "editor", "sim.runs.resume": "editor", "sim.runs.stop": "editor", "sim.runs.reevaluate": "editor", "sim.runs.name": "editor", "sim.testbench.create": "editor",
+  "sim.firmware.set": "editor", "sim.netlist": "editor", "sim.circuit": "editor", "sim.run": "editor", "sim.solve": "editor", "sim.setup.write": "editor", "sim.setup.edit": "editor", "sim.setup.undo": "editor", "sim.setup.run": "editor", "sim.runs.resume": "editor", "sim.runs.stop": "editor", "sim.runs.reevaluate": "editor", "sim.runs.name": "editor", "sim.testbench.create": "editor",
   // Programs of a cell and their live run (batch 45, core live-run.ts). Building runs a compiler on this computer: the owner's.
   "code.list": "viewer", "code.read": "viewer", "live.state": "viewer", "live.traces": "viewer", "wiring.get": "viewer", "wiring.write": "editor", "wiring.place": "editor",
   "arms.get": "viewer", "arms.of": "viewer", "arms.set": "editor", "sources.get": "viewer", "sources.results": "viewer", "sources.set": "editor",
@@ -158,7 +161,7 @@ export const EVENT_ACCESS = {
   opened: "viewer", cellId: "viewer", saveProblem: "viewer", txn: "viewer", presence: "viewer", selection: "viewer", people: "viewer", pointer: "viewer", movedAfterYou: "viewer", files: "viewer", kbChanged: "viewer", kbInk: "viewer", drc: "viewer", prefs: "viewer", view: "viewer", play: "viewer", steps: "viewer", tab: "viewer", local: "viewer", openFile: "viewer", explode: "viewer", plot: "viewer", board: "viewer", plotBig: "viewer",
   simModels: "viewer", libraries: "viewer", masks: "viewer", units: "viewer", diagnosis: "viewer", faults: "viewer", answers: "viewer", unit: "viewer", features: "viewer", datasheets: "viewer", partsPolicy: "viewer", models3d: "viewer", layout: "viewer", layoutMeasure: "viewer", parasitics: "viewer", deleted: "viewer",
   jobs: "editor",
-  labPending: "owner", lab: "owner", labConsole: "owner", labSupply: "owner", labTerminal: "owner", chat: "viewer", ai: "viewer", sessionMap: "owner", sessionActivity: "owner", featuresPending: "owner", deleteProposals: "owner", code: "viewer", live: "viewer", wiring: "viewer", sources: "viewer", sharedLibrary: "owner",
+  labPending: "owner", lab: "owner", labConsole: "owner", labSupply: "owner", labTerminal: "owner", chat: "viewer", ai: "viewer", sessionMap: "owner", sessionActivity: "owner", featuresPending: "owner", deleteProposals: "owner", code: "viewer", live: "viewer", wiring: "viewer", sources: "viewer", sharedLibrary: "owner", joinAsks: "owner",
 } as const satisfies Record<keyof Events, MethodAccess>;
 
 const refuse = (what: string): never => {
@@ -243,6 +246,9 @@ export const GUARDS: Partial<Record<keyof Methods, (params: P, c: GuardContext) 
  *  - a simulation file with a line that reaches outside, or the approval of one;
  *  - a model or include path outside the design's folder.
  * An agent's lines like these wait for a person's approval; an editor's wait for the owner to write them.
+ *
+ * On a server whose sandbox works (Q0095) a script is let through, marked `copied`: it counts as nobody's here (sim-commands.ts),
+ * so away from this server it waits for approval as an agent's does. Who may run it is prepareRun's to say (sim/handlers.ts).
  */
 export function checkEditorParams(params: unknown, method?: string): void {
   // Zhinü's generic models and KiCad's own libraries by their variable, else a path below the design's folder.
@@ -271,6 +277,7 @@ export function checkEditorParams(params: unknown, method?: string): void {
     if (o["type"] === "sim.file.write") {
       const args = o["args"] as P | undefined, text = args?.["text"];
       checkDeck(text);
+      if (args && typeof text === "string" && simFileRisks(text).length) args["copied"] = true;
       if (typeof text === "string") return walk({ ...o, type: undefined, args: { ...args, text: besideCircuitLine(text) } }, depth);
     }
     library(o["Sim.Library"]);
@@ -304,8 +311,8 @@ function besideCircuitLine(text: string): string {
   }).join("\n");
 }
 
-/** A deck an editor writes or runs: no line that needs approval (sim-files.ts). */
+/** A deck an editor writes or runs: no line that needs approval (sim-files.ts), but for scripts where the sandbox holds them (Q0095). */
 export function checkDeck(text: unknown): void {
-  const risks = typeof text === "string" ? simFileRisks(text) : [];
+  const risks = typeof text === "string" ? simFileRisks(text).filter((r) => r.kind !== "script" || !scriptsContained()) : [];
   if (risks.length) refuse(`A simulation that reaches outside its run (${risks.map((r) => `line ${r.line + 1}: ${r.why}`).join("; ")})`);
 }

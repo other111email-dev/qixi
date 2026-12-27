@@ -6,7 +6,7 @@
  * session map is a Settings section). Markup and classes are Zhinü's bar as
  * it was (App.tsx before batch 10), so Zhinü looks the same; each tool fills the slots from its manifest.
  */
-import { useConnectionLost } from "../reconnect.ts";
+import { useLineSays } from "../reconnect.ts";
 import { closeLostWords, useLostWords, useNotSaved } from "../settings/not-saved.ts";
 import { useDrawFirst } from "../ink/draw-mode.ts";
 import { usePopoutWindows } from "./popout-windows.ts";
@@ -38,7 +38,7 @@ export interface ShellBarProps {
    * when something does; click opens the session map, which is a Settings section now. Shown with the add-on on.
    */
   leaves?: { out: boolean; title: string; open(): void };
-  /** Settings (Zhinü D0295, was Features): shown with a live session; `pending`: add-ons an agent asked for. */
+  /** Settings (Zhinü D0295, was Features): shown with a live session; `pending`: what agents ask for, and people who ask to join. */
   settings?: ShellToggle & { pending: number };
   chat: ShellToggle;
   theme: { choice: ShellTheme; set(c: ShellTheme): void };
@@ -53,7 +53,7 @@ export interface ShellBarProps {
 /** Under the bar, on a phone too: no connection, and what to do; or what was kept over a reload. */
 /** Under the bar: the connection, and settings that aren't saved. The same above each popped-out window (batch 47 item 7). */
 function ConnectionNote({ kept }: Pick<ShellBarProps, "kept">) {
-  const lost = useConnectionLost(), notSaved = useNotSaved(), words = useLostWords(), popouts = usePopoutWindows();
+  const lost = useLineSays(), notSaved = useNotSaved(), words = useLostWords(), popouts = usePopoutWindows();
   const notes = (kept?: ShellBarProps["kept"]) => (<>
     {(lost || kept) && (
       <div className="file-note" role="status" data-testid="connection-note">
@@ -126,7 +126,7 @@ export function ShellBar(p: ShellBarProps) {
       <div className="bar-right" role="group" aria-label="Settings, chat and connection">
       {p.settings && (
         <button className={`icon${p.settings.on ? " on" : ""}`} onClick={p.settings.toggle} aria-pressed={p.settings.on} aria-label="Settings" title="Settings: add-ons, chat and models, hotkeys, display, the companion, the knowledge base (Zhinü D0295)">
-          Settings{p.settings.pending ? <sup className="badge" aria-label={`${p.settings.pending} agent requests waiting`}>{p.settings.pending}</sup> : null}
+          Settings{p.settings.pending ? <sup className="badge" aria-label={`${p.settings.pending} requests waiting`}>{p.settings.pending}</sup> : null}
         </button>
       )}
       <button className={`icon${p.chat.on ? " on" : ""}`} onClick={p.chat.toggle} aria-pressed={p.chat.on} title="Chat with an AI agent">Chat</button>

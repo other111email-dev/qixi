@@ -75,8 +75,9 @@ test("Blink: its steps come up, and go on as the program runs", async ({ page })
     await shot(page, "guide-step4-dark");
     await page.evaluate((t) => (t === null ? document.documentElement.removeAttribute("data-theme") : document.documentElement.setAttribute("data-theme", t)), was);
   }
-  await page.setViewportSize({ width: 1280, height: 800 });
-  expect(await whole(page)).toBeGreaterThan(0);
+  // Low enough that the step's words can't all show, whatever the windows around it take: × and Next are pressed all the same.
+  await page.setViewportSize({ width: 1280, height: 640 });
+  await expect.poll(() => whole(page)).toBeGreaterThan(0); // the first look may still see the layout from before
   await card(page).getByRole("button", { name: "Close walkthrough" }).click();
   await expect(card(page)).toHaveCount(0);
   await pickAgain(page);

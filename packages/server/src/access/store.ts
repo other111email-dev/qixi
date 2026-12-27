@@ -13,11 +13,13 @@
  * every write, and MAX_PEOPLE / MAX_INVITES / MAX_DEVICES refuse more.
  */
 import { createHash, randomBytes, randomUUID } from "node:crypto";
-import { closeSync, mkdirSync, openSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { closeSync, mkdirSync, openSync, readFileSync, rmSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
-import { type AccessDevice, type AccessInvite, type AccessLevel, type AccessPerson, PERMISSION } from "@zhinu/core";
+import { type AccessAccount, type AccessAnyone, type AccessAsk, type AccessDevice, type AccessInvite, type AccessLevel, type AccessPerson, AccessRefusal, PERMISSION, SERVICE_NAME } from "@zhinu/core";
 import { z } from "zod";
+import { type Account, type Accounts, readAccounts, type ServiceAccount, writeAccounts, writeSecret } from "./accounts.ts";
+import { ANYONE_HOURS, ANYONE_MOST, ASK_DAYS, ASK_KEPT_MS, type Asks, AsksFile, couldPassFor, looksLike, MAX_ASKS } from "./asks.ts";
 
 export const ACCESS_SCHEMA_VERSION = 1;
 /** Choices, not measurements (Q0058): a link is for now, a device is asked again a few times a year. */
@@ -28,6 +30,8 @@ export const MAX_INVITES = 50;
 export const MAX_DEVICES = 200;
 /** Programs of one person: nobody fills the list of devices for the others. */
 export const MAX_PROGRAMS = 10;
+/** Browsers one account keeps signed in: one more ends the one not seen for longest, so nobody fills the list for the others. */
+export const MAX_ACCOUNT_DEVICES = 10;
 /** The link the installed app opens its own window with: used at once. */
 const APP_LINK_MS = 2 * 60_000;
 /** `lastSeen` is for the list of devices, which says the day: written once a day per device. */
@@ -61,6 +65,8 @@ const Ids = z.object({
 const MAX_GONE = 1000;
 type Ids = z.infer<typeof Ids>;
 
+/** The same account at the same service: by the service's own id, never by what it is called. */
+const isAccount = (a: Pick<ServiceAccount, "service" | "sub">, b: Pick<ServiceAccount, "service" | "sub">) => a.service === b.service && a.sub === b.sub;
 const hash = (secret: string) => createHash("sha256").update(secret).digest("hex");
 const secret = () => randomBytes(32).toString("base64url");
 /** Names that look the same are the same person. */
@@ -69,12 +75,14 @@ const same = (a: string, b: string) => fold(a) === fold(b);
 export const personKey = (s: string): string => fold(s);
 const fold = (s: string) => s.normalize("NFKC").trim().replace(/\s+/g, " ").toLowerCase();
 
+/** Letters by Unicode's book that show nothing: Hangul's fillers. */
+const BLANK = /[\u115F\u1160\u3164\uFFA0]/;
 /** A person's name as it is kept, or why it can't be one: it ends up in every record they make. */
 export function personName(raw: unknown): string {
   const name = typeof raw === "string" ? raw.normalize("NFKC").trim().replace(/\s+/g, " ") : "";
   if (!name) throw new Error("Say who the link is for: their name");
   // No control or invisible characters (two names that look the same), and no name JavaScript objects have already.
-  if (name.length > 60 || !/^[\p{L}\p{M}\p{N}\p{P}\p{S} ]+$/u.test(name) || !/[\p{L}\p{N}]/u.test(name) || name in {} || fold(name) in {}) throw new Error("A name is letters, digits and signs, at most 60 characters");
+  if (name.length > 60 || BLANK.test(name) || !/^[\p{L}\p{M}\p{N}\p{P}\p{S} ]+$/u.test(name) || !/[\p{L}\p{N}]/u.test(name) || name in {} || fold(name) in {}) throw new Error("A name is letters, digits and signs, at most 60 characters");
   return name;
 }
 
@@ -117,7 +125,7 @@ export function isOf(x: { by: string; person?: string | undefined }, who: Named)
 export const rightsOf = (who: Named): string | undefined => (who.before ? undefined : who.id);
 
 export class AccessStore {
-  private readonly dir: string;
+  readonly dir: string;
   private readonly file: string;
   private data: File = { schemaVersion: ACCESS_SCHEMA_VERSION, people: [], invites: [], devices: [] };
   private stamp = "";
@@ -126,12 +134,16 @@ export class AccessStore {
   private appDevice: { hash: string; id: string; person: string } | undefined;
   /** Something changed that may end a connection (a device removed, a level changed). */
   onChange: () => void = () => undefined;
+  /** Somebody asked to join, or an owner answered. */
+  onAsks: () => void = () => undefined;
   readonly now: () => number;
+  private readonly asks: AsksFile;
 
   constructor(configDir = process.env["ZHINU_CONFIG_DIR"] ?? join(homedir(), ".config", "zhinu"), now: () => number = Date.now) {
     this.dir = configDir;
     this.file = join(configDir, "access.json");
     this.now = now;
+    this.asks = new AsksFile(configDir);
   }
 
   /** Undefined: there have been no ids yet. A file that can't be read gives nobody theirs back. */
@@ -148,12 +160,6 @@ export class AccessStore {
     } catch {
       return { schemaVersion: 1, people: [], gone: [], lost: true };
     }
-  }
-  private replace(file: string, data: unknown): void {
-    const tmp = `${file}.${process.pid}.tmp`;
-    rmSync(tmp, { force: true });
-    writeFileSync(tmp, `${JSON.stringify(data, null, 2)}\n`, { mode: 0o600, flag: "wx" });
-    renameSync(tmp, file);
   }
 
   /** The file as it is now. One that can't be read lets nobody in (never "no file, so nobody is refused"). */
@@ -217,8 +223,9 @@ export class AccessStore {
       f.devices = f.devices.filter(this.alive);
       if (f.people.some((p) => p.level === "owner")) f.begun = true;
       const now: Ids = { schemaVersion: 1, people: f.people.map((p) => ({ id: p.id!, name: p.name, ...(p.before ? { before: true } : {}), ...(p.all ? { all: true } : {}), has: hasOf(p.name) })), gone: [...(ids?.gone ?? []), ...left].slice(-MAX_GONE), ...(lost || (ids?.gone.length ?? 0) + left.length > MAX_GONE ? { lost: true } : {}) };
-      if (JSON.stringify(now) !== JSON.stringify(ids)) this.replace(join(this.dir, "access-ids.json"), now);
-      this.replace(this.file, f);
+      if (JSON.stringify(now) !== JSON.stringify(ids)) writeSecret(join(this.dir, "access-ids.json"), now);
+      writeSecret(this.file, f);
+      this.tidyAccounts(f, left);
       this.stamp = "";
       return out;
     } finally {
@@ -271,11 +278,15 @@ export class AccessStore {
     return i && level ? { person: i.person, level, app: false } : undefined;
   }
 
-  /** Use a link: once. The cookie's value for this device, or undefined (unknown, used, ended). */
-  redeem(code: string, userAgent: string): { token: string; person: string; days?: number } | undefined {
+  /**
+   * Use a link: once. The cookie's value for this device, or undefined (unknown, used, ended). `account`: from now on they
+   * sign in with it too; when it can't be theirs, that is refused and the link stays unused.
+   */
+  redeem(code: string, userAgent: string, account?: ServiceAccount): { token: string; person: string; days?: number } | undefined {
     const h = hash(code);
     const token = secret();
     if (this.appLink?.hash === h) {
+      if (account) return undefined;
       const l = this.appLink;
       this.appLink = undefined;
       if (l.expires <= this.now()) return undefined;
@@ -287,13 +298,345 @@ export class AccessStore {
     return this.write((f) => {
       const i = f.invites.find((x) => x.hash === h && this.alive(x));
       if (!i) return undefined;
-      const live = f.devices.filter(this.alive);
-      if (live.length >= MAX_DEVICES) throw new Error(`${MAX_DEVICES} devices are signed in already: the owner has to remove some first`);
+      const person = f.people.find((p) => same(p.name, i.person));
+      if (!person) return undefined;
+      if (account) this.addAccount(f, person, account, (a) => this.addDevice(f, person.name, token, userAgent, a));
+      else this.addDevice(f, i.person, token, userAgent);
       f.invites = f.invites.filter((x) => x !== i);
-      const at = new Date(this.now()).toISOString();
-      f.devices.push({ id: randomUUID(), hash: hash(token), person: i.person, label: deviceLabel(userAgent), at, lastSeen: at, expires: new Date(this.now() + DEVICE_DAYS * 86400_000).toISOString() });
       return { token, person: i.person, days: DEVICE_DAYS };
     });
+  }
+
+  /** A browser of a person's, signed in from now on. With an account: one of the few it keeps. */
+  private addDevice(f: File, person: string, token: string, userAgent: string, account?: Account): void {
+    if (account) {
+      const its = f.devices.filter((d) => account.devices.includes(d.id) && this.alive(d)).sort((a, b) => a.lastSeen.localeCompare(b.lastSeen) || a.at.localeCompare(b.at));
+      const out = new Set(its.slice(0, Math.max(0, its.length - MAX_ACCOUNT_DEVICES + 1)).map((d) => d.id));
+      f.devices = f.devices.filter((d) => !out.has(d.id));
+    }
+    if (f.devices.filter(this.alive).length >= MAX_DEVICES) throw new AccessRefusal(`${MAX_DEVICES} devices are signed in already: the owner has to remove some first`);
+    const at = new Date(this.now()).toISOString(), id = randomUUID();
+    f.devices.push({ id, hash: hash(token), person, label: deviceLabel(userAgent), at, lastSeen: at, expires: new Date(this.now() + DEVICE_DAYS * 86400_000).toISOString() });
+    account?.devices.push(id);
+  }
+
+  // ---- accounts at Google or GitHub (Q0106, accounts.ts) ----
+
+  /**
+   * An account becomes a person's, in the middle of a write. One that is another person's here stays theirs; one of a
+   * person who is gone is nobody's. One for each service, so what an owner sees is all there is.
+   */
+  private addAccount(f: File, person: { name: string; id?: string | undefined }, account: ServiceAccount, more: (a: Account) => void = () => undefined): void {
+    const all = readAccounts(this.dir), service = SERVICE_NAME[account.service], here = new Set(f.people.map((p) => p.id));
+    const its = (a: Account) => a.service === account.service && a.sub === account.sub;
+    const known = all.accounts.find((a) => its(a) && here.has(a.person));
+    if (known && known.person !== person.id) throw new AccessRefusal(`This ${service} account is somebody else's here already. Choose another one`);
+    if (!known && all.accounts.some((a) => a.service === account.service && a.person === person.id)) throw new AccessRefusal(`${person.name} signs in with another ${service} account already. To change it, sign in without it and end that one in Settings first`);
+    const a: Account = known ?? { id: randomUUID(), service: account.service, sub: account.sub, person: person.id!, at: new Date(this.now()).toISOString(), devices: [] };
+    if (account.name) a.name = account.name;
+    more(a);
+    this.saveAccounts(f, { ...all, accounts: [...all.accounts.filter((x) => !its(x)), a] });
+    // Somebody here now: what they asked before, or were refused, is over.
+    this.askNote((q) => {
+      q.waiting = q.waiting.filter((x) => !isAccount(x, account));
+      q.refused = q.refused.filter((x) => !isAccount(x, account));
+      q.ended = q.ended.filter((x) => !isAccount(x, account));
+    });
+  }
+  /** Without what belongs to nobody any more. */
+  private saveAccounts(f: File, all: Accounts, left: readonly { id: string; name: string }[] = []): void {
+    const people = new Set(f.people.map((p) => p.id)), devices = new Set(f.devices.filter(this.alive).map((d) => d.id));
+    const keep = all.accounts.filter((a) => people.has(a.person));
+    const gone = readAccounts(this.dir).accounts.filter((a) => !keep.some((x) => isAccount(x, a)));
+    writeAccounts(this.dir, { schemaVersion: 1, accounts: keep.map((a) => ({ ...a, devices: a.devices.filter((d) => devices.has(d)) })) });
+    // Should one of them ask to join: whose it was.
+    const at = new Date(this.now()).toISOString();
+    const ended = gone.flatMap((a) => {
+      const p = [...f.people, ...left].find((x) => x.id === a.person);
+      return p ? [{ service: a.service, sub: a.sub, person: p.name, at }] : [];
+    });
+    if (ended.length) this.askNote((q) => (q.ended = [...q.ended.filter((x) => !ended.some((e) => isAccount(e, x))), ...ended]));
+  }
+  /** Something about the requests that goes with another change: only where asking was turned on once, and never in that change's way. */
+  private askNote(change: Parameters<AsksFile["change"]>[0]): void {
+    try {
+      if (this.asks.read()) this.asks.change(change);
+    } catch (e) {
+      console.error(`Qixi sign-in: ${(e as Error).message}`);
+    }
+  }
+  /** After somebody was removed. Only tidying: an account whose person isn't on the list opens nothing. */
+  private tidyAccounts(f: File, left: readonly { id: string; name: string }[]): void {
+    try {
+      const all = readAccounts(this.dir);
+      if (all.accounts.some((a) => !f.people.some((p) => p.id === a.person))) this.saveAccounts(f, all, left);
+    } catch (e) {
+      console.error(`Qixi sign-in: ${(e as Error).message}`);
+    }
+  }
+
+  /** Whose account it is, if it is somebody's who is here now. */
+  private ofAccount(account: ServiceAccount): { name: string; id: string } | undefined {
+    const a = readAccounts(this.dir).accounts.find((x) => x.service === account.service && x.sub === account.sub);
+    return a && this.people().find((p) => p.id === a.person);
+  }
+
+  /** Sign a browser in as the person whose account it is; undefined: nobody's here (and nothing is written). */
+  signInWith(account: ServiceAccount, userAgent: string): { token: string; person: string; days: number } | undefined {
+    if (!this.ofAccount(account)) return undefined;
+    const token = secret();
+    const r = this.write((f) => {
+      const all = readAccounts(this.dir), a = all.accounts.find((x) => x.service === account.service && x.sub === account.sub);
+      const person = a && f.people.find((p) => p.id === a.person);
+      if (!person) return undefined;
+      if (account.name) a.name = account.name;
+      this.addDevice(f, person.name, token, userAgent, a);
+      this.saveAccounts(f, all);
+      return { token, person: person.name, days: DEVICE_DAYS };
+    });
+    if (r) this.onChange();
+    return r;
+  }
+
+  /** An account for the person of a browser that is signed in now. */
+  linkAccount(device: string, account: ServiceAccount): string {
+    return this.write((f) => {
+      const d = f.devices.find((x) => x.id === device && this.alive(x) && !x.program), person = d && f.people.find((p) => same(p.name, d.person));
+      if (!person) throw new AccessRefusal("This browser isn't signed in any more. Sign in first, then add the account");
+      this.addAccount(f, person, account);
+      return person.name;
+    });
+  }
+
+  /** The accounts people here sign in with. */
+  accounts(): AccessAccount[] {
+    const all = readAccounts(this.dir).accounts;
+    if (!all.length) return [];
+    const people = this.people();
+    return all.flatMap((a) => {
+      const p = people.find((x) => x.id === a.person);
+      return p ? [{ id: a.id, person: p.name, service: a.service, at: a.at, ...(a.name ? { name: a.name } : {}) }] : [];
+    });
+  }
+
+  /** The account opens nothing from now on, and the browsers it signed in are signed out (not `keep`, the one that asks). */
+  unlinkAccount(id: string, keep?: string): boolean {
+    const gone = this.write((f) => {
+      const all = readAccounts(this.dir), a = all.accounts.find((x) => x.id === id);
+      if (!a) return false;
+      f.devices = f.devices.filter((d) => d.id === keep || !a.devices.includes(d.id));
+      this.saveAccounts(f, { ...all, accounts: all.accounts.filter((x) => x !== a) });
+      return true;
+    });
+    if (gone) this.onChange();
+    return gone;
+  }
+
+  // ---- asking to join (Q0110, asks.ts) ----
+
+  /** Whether an account that belongs to nobody here may ask. A file that can't be read: no. */
+  asking(): boolean {
+    try {
+      return !!this.asks.read()?.on;
+    } catch (e) {
+      const m = (e as Error).message;
+      if (m !== this.asksWarned) console.error(`Qixi sign-in: ${(this.asksWarned = m)}`);
+      return false;
+    }
+  }
+  private asksWarned = "";
+
+  /** Off: the requests that wait end. Who was refused stays so. */
+  setAsking(on: boolean): void {
+    this.write(() => this.asks.change((q) => {
+      q.on = on;
+      if (!on) q.waiting = [];
+    }));
+    this.onAsks();
+  }
+
+  /** How it is with an account that signs nobody in: it may ask, it waits, or an owner said no. */
+  asked(account: ServiceAccount): "may" | "waiting" | "refused" {
+    const q = this.asks.read();
+    if (q?.refused.some((x) => isAccount(x, account))) return "refused";
+    return q?.waiting.some((x) => isAccount(x, account) && this.alive(x)) ? "waiting" : "may";
+  }
+
+  /** The account asks to join, once. "here": it is somebody's by now. */
+  ask(account: ServiceAccount & { name: string }): "waiting" | "refused" | "here" {
+    this.people(); // gives everybody an id, in a write of its own
+    const known = () => readAccounts(this.dir).accounts.some((a) => isAccount(a, account) && this.read().people.some((p) => p.id === a.person));
+    const r = this.write(() => {
+      if (!this.asks.read()?.on) throw new AccessRefusal("This Qixi takes no requests now. Ask its owner for a link");
+      if (known()) return "here";
+      const was = this.asked(account);
+      if (was !== "may") return was;
+      return this.asks.change((q) => {
+        const now = this.now();
+        q.waiting = q.waiting.filter(this.alive);
+        if (q.waiting.length >= MAX_ASKS) {
+          const oldest = q.waiting.reduce((a, b) => (b.at < a.at ? b : a));
+          if (now - Date.parse(oldest.at) < ASK_KEPT_MS) throw new AccessRefusal("The list of people who ask to join is full. A link from the owner of this Qixi always works");
+          q.waiting = q.waiting.filter((x) => x !== oldest);
+        }
+        q.waiting.push({ id: randomUUID(), service: account.service, sub: account.sub, name: account.name, at: new Date(now).toISOString(), expires: new Date(now + ASK_DAYS * 86400_000).toISOString() });
+        return "waiting" as const;
+      });
+    });
+    this.onAsks();
+    return r;
+  }
+
+  /** Who waits for an answer, the first one first. */
+  asksWaiting(): AccessAsk[] {
+    const q = this.asks.read();
+    if (!q?.waiting.length) return [];
+    const people = this.people(), linked = readAccounts(this.dir).accounts;
+    return q.waiting.filter((x) => this.alive(x) && !linked.some((a) => isAccount(a, x) && people.some((p) => p.id === a.person))).map((x) => {
+      // Of an address the part before the @: the whole is the owner's to see, a person's name is everybody's.
+      const short = x.name.replace(/(.)@.*$/, "$1"), like = people.find((p) => looksLike(p.name, short) || looksLike(p.name, x.name))?.name;
+      const was = q.ended.find((e) => isAccount(e, x));
+      let suggest = "";
+      try {
+        if (!like) suggest = personName(short);
+      } catch {
+        /* the owner thinks of one */
+      }
+      return { id: x.id, service: x.service, name: x.name, at: x.at, expires: x.expires, suggest, ...(like ? { like } : {}), ...(was ? { was: { person: was.person, at: was.at } } : {}) };
+    });
+  }
+
+  /**
+   * An owner says yes: somebody new on the list, whom this account signs in from now on. Never a person who is here already:
+   * whoever asks could call themselves that. Never an owner.
+   */
+  letIn(o: { id: string; person: string; level: AccessLevel; by: string }): AccessPerson {
+    const name = personName(o.person);
+    const level = Level.exclude(["owner"]).safeParse(o.level).data;
+    if (!level) throw new Error("Somebody who asked comes in as viewer or editor. You can change that afterwards");
+    const r = this.write((f) => {
+      const x = this.stillWaits(o.id);
+      const known = f.people.find((p) => same(p.name, name)), like = known ?? f.people.find((p) => looksLike(p.name, name));
+      if (known) throw new Error(`${known.name} is here already. If this is ${known.name}, send them a link: they add the account themselves. If it is somebody else, choose another name`);
+      if (like) throw new Error(`"${name}" could be taken for ${like.name}, who is here already: choose another name`);
+      if (f.people.length >= MAX_PEOPLE) throw new Error(`There are ${MAX_PEOPLE} people already: remove some first`);
+      const person = { name, level, id: randomUUID() };
+      f.people.push(person);
+      this.addAccount(f, person, { service: x.service, sub: x.sub, name: x.name });
+      this.askNote((q) => void q.joined.push({ id: x.id, service: x.service, sub: x.sub, name: x.name, person: person.id, level, at: new Date(this.now()).toISOString(), by: o.by }));
+      return { name, level };
+    });
+    this.onAsks();
+    return r;
+  }
+
+  /** An owner says no: the account can't ask again. An invitation still works for it. */
+  refuseAsk(id: string, by: string): void {
+    this.write(() => {
+      const x = this.stillWaits(id);
+      this.asks.change((q) => {
+        q.waiting = q.waiting.filter((y) => y.id !== id);
+        q.refused.push({ id: x.id, service: x.service, sub: x.sub, name: x.name, at: new Date(this.now()).toISOString(), by });
+      });
+    });
+    this.onAsks();
+  }
+
+  // ---- anyone comes in, for a throwaway server (Q0110, point 11) ----
+
+  /** From now on whoever has an account at the service comes in, for ANYONE_HOURS or until `most` did. Said by whoever runs the machine. */
+  letAnyoneIn(o: { level: AccessLevel; most: number; by: string }): AccessAnyone {
+    this.ownerFirst();
+    const level = Level.exclude(["owner"]).safeParse(o.level).data;
+    if (!level) throw new Error("Strangers come in as viewer or editor, never as owner");
+    if (!Number.isInteger(o.most) || o.most < 1 || o.most > ANYONE_MOST) throw new Error(`Say how many may come in at most: a number from 1 to ${ANYONE_MOST}`);
+    const now = this.now(), anyone = { level, most: o.most, came: 0, at: new Date(now).toISOString(), until: new Date(now + ANYONE_HOURS * 3600_000).toISOString(), by: o.by };
+    this.write(() => this.asks.change((q) => void (q.anyone = anyone)));
+    return { level, most: o.most, came: 0, until: anyone.until };
+  }
+  /** Until an owner has signed in, a stranger could come in under the name the owner is about to take. */
+  ownerFirst(): void {
+    if (!this.hasOwnerDevice()) throw new Error('No owner is signed in here yet, and a stranger could take your name. First make your own link (zhinu people invite "<your name>" --as owner), open it and sign in, then run this again');
+  }
+  /** Ended now. Who came in stays. False: it wasn't on. */
+  stopAnyone(): boolean {
+    return this.write(() => {
+      const on = !!this.anyoneOf(this.asks.read());
+      if (this.asks.read()?.anyone) this.asks.change((q) => void delete q.anyone);
+      return on;
+    });
+  }
+  private anyoneOf(q: Asks | undefined): Asks["anyone"] {
+    const a = q?.anyone;
+    return a && a.came < a.most && Date.parse(a.until) > this.now() ? a : undefined;
+  }
+  /** While it is on. A file that can't be read: it isn't. */
+  anyone(): AccessAnyone | undefined {
+    this.asking(); // says once in the log when the file is broken
+    try {
+      const a = this.anyoneOf(this.asks.read());
+      return a && { level: a.level, most: a.most, came: a.came, until: a.until };
+    } catch {
+      return undefined;
+    }
+  }
+
+  /** Not one an owner said no to, nor one that was somebody's here and was ended: removing somebody has to hold. Known from the day asking or this was first turned on. */
+  private mayComeIn(q: Asks | undefined, account: ServiceAccount): boolean {
+    return !!this.anyoneOf(q) && !q!.refused.some((x) => isAccount(x, account)) && !q!.ended.some((x) => isAccount(x, account));
+  }
+  /** What an account would be called if it came in now; undefined: it can't. */
+  comesInAs(account: ServiceAccount): string | undefined {
+    if (!account.name || !this.anyone() || !this.mayComeIn(this.asks.read(), account)) return undefined;
+    return this.guestName(this.read(), account.name);
+  }
+  /** No owner looks at it, so nothing that could pass for somebody here or somebody who was. */
+  private guestName(f: File, handle: string): string {
+    const taken = [...f.people, ...(this.ids()?.gone ?? [])].map((p) => p.name);
+    try {
+      const name = personName(handle.replace(/(.)@.*$/, "$1"));
+      if (!couldPassFor(name, taken)) return name;
+    } catch {
+      /* not a name */
+    }
+    for (let i = 1; ; i++) if (!taken.some((t) => looksLike(t, `Guest ${i}`))) return `Guest ${i}`;
+  }
+
+  /** Somebody new, and their browser signed in, in one step, so the count holds. Undefined: not any more, or not this account. */
+  comeIn(account: ServiceAccount, userAgent: string): { token: string; person: string; days: number } | undefined {
+    const token = secret();
+    const r = this.write((f) => {
+      const q = this.asks.read(), a = this.anyoneOf(q);
+      if (!a || !account.name || !this.mayComeIn(q, account)) return undefined;
+      if (readAccounts(this.dir).accounts.some((x) => isAccount(x, account) && f.people.some((p) => p.id === x.person))) throw new AccessRefusal(`You are in already: sign in with ${SERVICE_NAME[account.service]} again`);
+      if (f.people.length >= MAX_PEOPLE) throw new AccessRefusal("This Qixi is full");
+      const person = { name: this.guestName(f, account.name), level: a.level, id: randomUUID() };
+      f.people.push(person);
+      this.addAccount(f, person, account, (x) => this.addDevice(f, person.name, token, userAgent, x));
+      // Not askNote: somebody who can't be counted doesn't come in.
+      this.asks.change((x) => {
+        x.anyone!.came++;
+        x.joined.push({ id: randomUUID(), service: account.service, sub: account.sub, name: account.name!, person: person.id, level: a.level, at: new Date(this.now()).toISOString(), by: `let-anyone-in, ${a.by}` });
+      });
+      return { token, person: person.name, days: DEVICE_DAYS };
+    });
+    if (r) this.onAsks();
+    return r;
+  }
+
+  /** Whom an owner said no to. */
+  asksRefused(): { service: ServiceAccount["service"]; name: string; at: string; by: string }[] {
+    return (this.asks.read()?.refused ?? []).map(({ service, name, at, by }) => ({ service, name, at, by }));
+  }
+
+  /** Two owners may answer at once: the first answer counts, and the second is told. */
+  private stillWaits(id: string) {
+    const q = this.asks.read(), x = q?.waiting.find((y) => y.id === id && this.alive(y));
+    if (x) return x;
+    const no = q?.refused.find((y) => y.id === id), yes = q?.joined.find((y) => y.id === id);
+    if (no) throw new Error(`${no.by} said no to them already. To let them in after all, send them a link`);
+    if (yes) throw new Error(`${yes.by} let them in already`);
+    throw new Error("This request isn't there any more: it has ended");
   }
 
   /** The device a cookie signs in, if it does now. */
@@ -430,6 +773,29 @@ export class AccessStore {
     return gone;
   }
 
+  /**
+   * Out everywhere, in one step, so nothing that somebody else makes under this name meanwhile is left: browsers,
+   * programs with a key, unused links, accounts. They stay on the list. False: nobody of that name.
+   */
+  signOutPerson(person: string): boolean {
+    const known = this.write((f) => {
+      const p = f.people.find((x) => same(x.name, person));
+      if (!p) return false;
+      f.invites = f.invites.filter((i) => !same(i.person, person));
+      f.devices = f.devices.filter((d) => !same(d.person, person));
+      try {
+        const all = readAccounts(this.dir);
+        if (all.accounts.some((a) => a.person === p.id)) this.saveAccounts(f, { ...all, accounts: all.accounts.filter((a) => a.person !== p.id) });
+      } catch (e) {
+        // A file that can't be read signs nobody in, and must not keep them signed in either.
+        console.error(`Qixi sign-in: ${(e as Error).message}`);
+      }
+      return true;
+    });
+    if (known) this.onChange();
+    return known;
+  }
+
   cancelInvite(id: string): boolean {
     return this.write((f) => {
       const n = f.invites.length;
@@ -470,5 +836,6 @@ export class AccessStore {
   }
 }
 
+export { ANYONE_HOURS, ANYONE_MOST } from "./asks.ts";
 /** Whether two names are the same person's. */
 export const samePerson = same;

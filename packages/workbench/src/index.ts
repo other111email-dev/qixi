@@ -29,6 +29,8 @@ export * from "./chat/queue.ts";
 export * from "./chat/images.ts";
 export * from "./chat/Markdown.tsx";
 export * from "./lazy-panel.tsx";
+export * from "./this-computer.ts";
+export * from "./kb-download.ts";
 export * from "./katex-lazy.ts";
 export * from "./early-whoami.ts";
 export * from "./reconnect.ts";
@@ -105,6 +107,7 @@ export * from "./library/CellFunction.tsx";
 export * from "./library/LibraryBrowser.tsx";
 // Get shared parts, in both Library views (Qixi Q0057).
 export * from "./library/GetSharedParts.tsx";
+export { useJoinAsks } from "./settings/join-asks.ts";
 // The library window's frame both apps use, and a splitter any window can use (batch 18, Zhinü D0382, Niulang D0134).
 export * from "./library/LibraryFrame.tsx";
 // "model not reported" beside a library entry's provenance (batch 37 s2).

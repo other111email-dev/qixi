@@ -238,7 +238,7 @@ export function HotkeyIndex(p: HotkeyIndexProps) {
         </div>
         <label className="help-find">
           <span>Type what you want:</span>
-          <input ref={box} className="field-input" value={q} onChange={(e) => setQ(e.target.value)} placeholder="rotate, wire, fillet, export…" aria-label="Type what you want" />
+          <input data-kept ref={box} className="field-input" value={q} onChange={(e) => setQ(e.target.value)} placeholder="rotate, wire, fillet, export…" aria-label="Type what you want" />
         </label>
         <div ref={list} className="help-rows" role="listbox" aria-label="Commands">
           {rows.map((r, i) => (

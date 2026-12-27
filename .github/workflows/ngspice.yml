@@ -10,7 +10,7 @@
 # only the system's own libraries.
 #
 # Started by hand (Actions → ngspice → Run workflow), or by setup.yml / release.yml (all but Linux on Arm), or by arm.yml
-# (`only: linux-arm64`).
+# (`only: linux-arm64`), public-server.yml (`only: linux-x64`) or server-programs.yml (`only: linux-both`).
 name: ngspice
 
 on:
@@ -18,7 +18,7 @@ on:
   workflow_call:
     inputs:
       only:
-        description: "linux-arm64: only that one; setups: those a Setup carries (all but linux-arm64); empty: all"
+        description: "linux-arm64, linux-x64: only that one; linux-both: those two; setups: those a Setup carries (all but linux-arm64); empty: all"
         type: string
         default: ""
 
@@ -42,7 +42,7 @@ env:
 jobs:
   windows:
     name: Windows x64 (MinGW)
-    if: ${{ inputs.only != 'linux-arm64' }}
+    if: ${{ !startsWith(inputs.only, 'linux-') }}
     runs-on: windows-2025
     timeout-minutes: 60   # a hung step would otherwise bill up to 6 hours (batch 40 g2)
     defaults:
@@ -129,7 +129,7 @@ jobs:
 
   macos:
     name: macOS ${{ matrix.arch }}
-    if: ${{ inputs.only != 'linux-arm64' }}
+    if: ${{ !startsWith(inputs.only, 'linux-') }}
     strategy:
       fail-fast: false
       matrix:
@@ -189,7 +189,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        arch: ${{ fromJSON(inputs.only == 'linux-arm64' && '["arm64"]' || inputs.only == 'setups' && '["x64"]' || '["x64","arm64"]') }}
+        arch: ${{ fromJSON(inputs.only == 'linux-arm64' && '["arm64"]' || (inputs.only == 'setups' || inputs.only == 'linux-x64') && '["x64"]' || '["x64","arm64"]') }}
     runs-on: ${{ matrix.arch == 'arm64' && 'ubuntu-24.04-arm' || 'ubuntu-24.04' }}
     timeout-minutes: 45   # a hung step would otherwise bill up to 6 hours (batch 40 g2)
     # An older base, so the program starts on older distributions too (Q0048: the copy built on Ubuntu 22.04 needs

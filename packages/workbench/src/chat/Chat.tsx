@@ -5,13 +5,14 @@
  * The app supplies a `ChatHost` (how a message is sent and the answer streams back) and plugs in its
  * extras: the head (model, settings), its own items and actions, more buttons by the message box.
  */
-import { type ChatAgentState, CLAUDE_CODE_MODE_DEFAULT, claudeCodeModeInfo, claudeCodeMoreThanUsual, type ClaudeCodeMode, type ChatAttachment, type ChatFocus, PERMISSION_ANSWERS, type PermissionRequest } from "@zhinu/core";
+import { type ChatAgentState, CLAUDE_CODE_MODE_DEFAULT, claudeCodeModeInfo, claudeCodeMoreThanUsual, type ClaudeCodeMode, type ChatAttachment, type ChatFocus, FILE_FOR_YOU_RE, PERMISSION_ANSWERS, type PermissionRequest } from "@zhinu/core";
 import { ChatClaudeCodeCtx } from "./claude-code-mode.tsx";
 import { type ReactNode, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import { type ChatHost, SHOW_PERMISSION_EVENT, type SlashCommand, type SlashContext } from "../adapters.ts";
 import { type ChatItem, type ChatStore, type ShownAttachment, shownOf, shownSaved } from "./chat-store.ts";
+import { downloadFromKb, firstTime } from "../kb-download.ts";
 import { commandName, isChatCommand, modelText } from "./commands.ts";
-import { useConnectionLost, useStayWhile } from "../reconnect.ts";
+import { keepOverReload, useConnectionLost, useStayWhile } from "../reconnect.ts";
 import { MAYBE_DONE, plainError } from "../plain-error.ts";
 import { imageFiles, pdfFiles } from "./images.ts";
 import { Markdown } from "./Markdown.tsx";
@@ -436,6 +437,8 @@ export function Chat(p: ChatProps) {
       const g = store.removedGps.get(a);
       return g?.keep ? { ...a, text: `${a.text ? `${a.text}\n` : ""}Location where it was taken: ${g.lat}, ${g.lon}` } : a;
     }), ...(p.extraAttachments?.(t) ?? [])];
+    // On its way it is nowhere else, a PDF without a word too: no reload until it is there, or back in the box.
+    const sent = keepOverReload({ keep: () => false });
     store.pending = [];
     const said: ChatItem = { kind: "user", text: spoken ? `🎤 ${t}` : t, ...(attachments.length ? { attachments: attachments.map(shownOf) } : {}) };
     store.set([...store.items.filter((x) => x !== notSent.current), said], true);
@@ -456,6 +459,8 @@ export function Chat(p: ChatProps) {
       }
       store.set([...store.items.filter((x) => !boxed || x !== said), line], false);
       return false;
+    } finally {
+      sent();
     }
     return true;
   };
@@ -778,8 +783,9 @@ function DefaultItem({ it, p }: { it: ChatItem; p: ChatProps }) {
         {it.actions && p.renderActions?.(it.actions)}
       </div>
     );
-  if (it.kind === "tool")
-    return (
+  if (it.kind === "tool") {
+    const file = fileOf(it);
+    const row = (
       <details className={`tool${it.result?.isError ? " tool-err" : ""}`}>
         <summary>
           {it.result ? (it.result.isError ? "✗" : "✓") : "…"} {describeCall(it.name, it.args)}
@@ -788,6 +794,8 @@ function DefaultItem({ it, p }: { it: ChatItem; p: ChatProps }) {
         {it.result && <pre>{it.result.text}</pre>}
       </details>
     );
+    return file ? <>{row}<FileForYou id={`${it.id} ${file}`} path={file} /></> : row;
+  }
   if (it.kind === "custom") return null;
   if (it.kind === "permission") return <PermissionCard request={it.request} answered={it.answered} by={it.by} {...(p.host?.agent ? { onAnswer: (a) => p.host!.agent!.answer(it.request.id, a) } : {})} />;
   if (it.kind === "divider") return <div className="chat-divider" role="separator" aria-label={it.text}><span>{it.text}</span></div>;
@@ -796,6 +804,23 @@ function DefaultItem({ it, p }: { it: ChatItem; p: ChatProps }) {
       {/* A command's answer is Markdown (`code`, **bold**); other notes stay plain text. */}
       {it.actions || /[`*]/.test(it.text) ? <Markdown className={`msg-${it.kind}`} text={it.text} /> : <div className={`msg-${it.kind}`}>{it.text}</div>}
       {it.actions && p.renderActions?.(it.actions)}
+    </div>
+  );
+}
+
+/** The file a tool saved for the person (Q0103): only the tools that do, from their result. */
+export function fileOf(it: Extract<ChatItem, { kind: "tool" }>): string | undefined {
+  if (!/^(?:mcp__\w+__)?niulang_slice$/.test(it.name) || !it.result || it.result.isError) return undefined;
+  const path = FILE_FOR_YOU_RE.exec(it.result.text)?.[1];
+  return path && !path.startsWith("/") && !path.split("/").includes("..") ? path : undefined;
+}
+/** The file's name and Download; the download starts by itself where the browser lets it, once. */
+function FileForYou({ id, path }: { id: string; path: string }) {
+  useEffect(() => { if (document.visibilityState === "visible" && firstTime(id)) downloadFromKb(path); }, [id]);
+  return (
+    <div className="chat-file" data-testid="chat-file">
+      <span title={path}>{path.split("/").pop()}</span>
+      <button type="button" className="mini primary" onClick={() => downloadFromKb(path)}>Download</button>
     </div>
   );
 }
@@ -829,7 +854,7 @@ export function scannerTimed(times: readonly number[]): boolean {
  */
 export function ChatInput({ running, hasPending, onSend, onStop, placeholder, insert = noInsert, leading, children }: { leading?: ReactNode; running: boolean; hasPending: boolean; onSend: (t: string, how: { queue?: boolean; scanned?: boolean }) => boolean | Promise<boolean>; onStop: () => void; placeholder: string; insert?: ChatInsert | undefined; children?: ReactNode }) {
   const [text, setText] = useState("");
-  useStayWhile(!!text.trim());
+  useStayWhile(!!text.trim() || hasPending);
   const box = useRef<HTMLTextAreaElement>(null);
   // When each printable key of this message came (from an empty box): a scanner's burst sets a unit (D0444).
   const keyTimes = useRef<number[]>([]);

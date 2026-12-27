@@ -34,6 +34,7 @@ export * from "./tolerance.ts";
 export * from "./expr.ts";
 export * from "./params.ts";
 export * from "./outputs.ts";
+export * from "./slice-layers.ts";
 export * from "./drawing.ts";
 export * from "./drawing-views.ts";
 export * from "./drawing-out.ts";

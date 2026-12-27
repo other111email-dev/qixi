@@ -18,9 +18,9 @@ async function index(page: Page) {
   return dialog;
 }
 
-for (const [app, path, words, entry, otherPath, otherTitle] of [
-  ["zhinu", "/", "niulang", "Open Niulang", "/niulang/", "牛郎 Niulang"],
-  ["niulang", "/niulang/", "zhinu", "Open Zhinü", "/", "Zhinü"],
+for (const [app, path, words, entry, otherPath, otherApp] of [
+  ["zhinu", "/", "niulang", "Open Niulang", "/niulang/", "niulang"],
+  ["niulang", "/niulang/", "zhinu", "Open Zhinü", "/", "zhinu"],
 ] as const) {
   test(`${app}: "${entry}" in the hotkey index opens the other app from the same server`, async ({ page, context }) => {
     for (const scheme of ["light", "dark"] as const) {
@@ -38,7 +38,8 @@ for (const [app, path, words, entry, otherPath, otherTitle] of [
         await other.waitForLoadState();
         expect(new URL(other.url()).pathname).toBe(otherPath);
         expect(new URL(other.url()).port).toBe(new URL(page.url()).port);
-        await expect(other).toHaveTitle(otherTitle);
+        await expect(other).toHaveTitle("Qixi"); // both pages; which one it is: its colours
+        await expect(other.locator("html")).toHaveAttribute("data-palette", otherApp);
         await expect(other.locator(".conn-live")).toBeVisible({ timeout: 30_000 });
       } finally {
         await other.close();

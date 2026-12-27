@@ -1,7 +1,7 @@
 /** Batch 41 z1: the windows that show one cell's table share one read of it; a changed file is read again. */
 import { describe, expect, it } from "vitest";
 import { cellRows, loadCellTable } from "./cell-rows.ts";
-import { CELL_GONE, cellLoaded, openingStatus } from "./cell-loaded.ts";
+import { CELL_GONE, cellLoaded, NO_SCHEMATIC, openingStatus } from "./cell-loaded.ts";
 
 /** A connection whose cell.table answers when told to, counting the asks. */
 function fakeClient() {
@@ -63,5 +63,6 @@ describe("openingStatus (review rb of batch 41 z1)", () => {
     expect(openingStatus("Disconnected from the session")).toBe("Opening…");
     expect(openingStatus("Error: No design my/gone")).toBe("Error: No design my/gone");
     expect(openingStatus(CELL_GONE)).toBe(CELL_GONE);
+    expect(openingStatus(NO_SCHEMATIC)).toBe(NO_SCHEMATIC);
   });
 });

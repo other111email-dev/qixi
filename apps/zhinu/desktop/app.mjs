@@ -31,7 +31,7 @@
 import { smokeFail, smokeStage, smokeStep } from "./smoke-steps.mjs";
 import { app, BrowserWindow, dialog, safeStorage, session, shell, webContents } from "electron";
 import { askBeforeLeaving } from "./unsaved.mjs";
-import { gitUserName, rememberKb, kbChoice, setInstalledDefaultFeatures } from "@zhinu/server";
+import { gitUserName, rememberKb, kbChoice, INSTALLED_FEATURES, setInstalledDefaultFeatures } from "@zhinu/server";
 import { startQixiServer } from "../../qixi/src/qixi-server.ts";
 import { readServerFile, removeServerFile, serverFilePath, writeServerFile } from "../../qixi/src/server-file.ts";
 
@@ -225,8 +225,8 @@ app.whenReady().then(async () => {
   smokeStep("keychain");
   const box = keychain();
   // The Qixi server (Q0051): both apps' built pages, one session with Niulang's add-on; 5173 first, else a free port.
-  // Niulang's add-on on unless the person (or their knowledge base) says otherwise (Q0051: testers get Niulang too).
-  setInstalledDefaultFeatures(["niulang"]);
+  // Niulang, Layout and Lab are on unless the person (or their knowledge base) says otherwise (Q0051, Q0098).
+  setInstalledDefaultFeatures(INSTALLED_FEATURES);
   const want = Number(process.env.QIXI_PORT ?? 5173);
   smokeStep(`server starting (port ${want} first, knowledge base ${process.env.ZHINU_KB || process.env.ZHINU_WORKSPACE || "default"})`);
   server = await startQixiServer({ pages: "built", port: Number.isInteger(want) && want >= 0 ? want : 5173, portFallback: true, signIn: true, ...(box ? { host: { secretBox: box } } : {}) });

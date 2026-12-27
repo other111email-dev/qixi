@@ -39,8 +39,9 @@ pnpm e2e              # browser tests (Playwright; first: cd tests/e2e && npx pl
 pnpm --filter @qixi/server-app dev   # the Qixi server: Zhinü at http://localhost:5173/, Niulang at /niulang/, the session at ws://localhost:5173/rpc
 pnpm --filter @zhinu/web dev         # Zhinü alone on http://localhost:5173 (test designs + KiCad demos)
 ZHINU_KB=$(mktemp -d) ZHINU_CONFIG_DIR=$(mktemp -d) QIXI_PORT=5180 pnpm --filter @qixi/server-app dev   # throwaway instance for trying edits
-scripts/qixi-server.sh [start|stop|restart|status]   # the Qixi server in the background, opens the browser (zhinu-desktop.sh / niulang-desktop.sh open one app)
-pnpm desktop          # the desktop app (Electron), as Setup installs it: the Qixi server (5173 first, else a free port), Zhinü's window, Niulang in its own; pnpm desktop:check runs it hidden as a smoke test
+scripts/qixi-server.sh [start|stop|restart|status]   # the Qixi server in the background, opens the browser
+scripts/menu-entry.sh [--dry-run]   # Linux: one "Qixi" in the applications menu for this checkout; the older zhinu.desktop / niulang.desktop of this checkout go to ~/Desktop/Qixi_backup
+pnpm desktop          # the desktop app (Electron), as Setup installs it: the Qixi server (5173 first, else a free port), one window; pnpm desktop:check runs it hidden as a smoke test
 scripts/build-setup.sh --release . --no-release --ngspice vendor/ngspice   # Qixi Setup for this system (apps/setup) from this checkout, as the Setup workflow does; scripts/setup-appimage-check.sh <AppImage> installs and checks it on a fake home (Linux)
 cd tests/e2e && node desktop/draw-on-page.mjs   # drives the desktop app (a visible window): draw on a web page in the browser tile
 scripts/standalone-check.sh    # runs the suites with KiCad, ngspice and FreeCAD hidden (Linux, bubblewrap)
@@ -95,7 +96,7 @@ Qixi ships with a bare core; add-ons are turned on per knowledge base (`zhinu fe
 - **Niulang add-on:** a manifest in `packages/niulang-core/src/modules.ts` (methods, CLI commands, data paths).
 - **Tests turn it on:** `process.env.ZHINU_FEATURES = "<id>"` in server tests; e2e specs skip with `test.skip(!addonsOn(id), …)`.
 
-From a source checkout every add-on is on; an installed Qixi starts with the core and Niulang (when the knowledge base has no setting of its own).
+From a source checkout every add-on is on; an installed Qixi and a server start with the core, Niulang, Layout and Lab (when the knowledge base has no setting of its own).
 
 **Connectivity rules learned from KiCad** are written at the top of `packages/core/src/connectivity.ts`, and each has a test design. If you change a rule, a fixture must prove it against `kicad-cli`.
 

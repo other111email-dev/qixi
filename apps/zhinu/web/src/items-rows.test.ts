@@ -13,7 +13,7 @@ const project = (): Project => ({
 });
 
 describe("Workspace rows: a cell's views (Q0029)", () => {
-  it("one design row; under it only views in the one order, no children, unmarked when they open in this page (3D too, Q0090), a drawing 'in Niulang'", () => {
+  it("one design row; under it only views in the one order, no children, unmarked when they open in this page (3D too, Q0090, and a drawing, Q0100)", () => {
     const items = designItems(project(), {
       id: "ecc83-pp", label: "ecc83-pp", files: ["exports/bom.csv", "exports/netlist.net"],
       layout: { kind: "pcb", technology: "2-layer" }, checks: { drc: 0, lvs: null }, symbol: { pins: 4 },
@@ -31,7 +31,7 @@ describe("Workspace rows: a cell's views (Q0029)", () => {
       "🖼️ Layout [DRC ✓] (2-layer)",
       "📑 Datasheet",
       "🧊 3D",
-      "📐 Drawing (in Niulang)",
+      "📐 Drawing",
       "📖 Knowledge", // the cell's wiki (Qixi Q0043): after the views, not one of them
     ]);
     // Gone from the tree: Checks, Interconnect, Outputs, Simulations, Faults, Notes, Whiteboards (their windows have them).
@@ -44,7 +44,7 @@ describe("Workspace rows: a cell's views (Q0029)", () => {
     expect(itemsRows(withCode)[0]!.children!.slice(0, 2).map((c) => c.label)).toEqual(["Schematic", "Code"]);
     expect(viewOpen(withCode, "code")).toEqual({ kind: "code" });
     expect(addableViews(withCode).map((a) => a.key)).toEqual(["assembly", "whiteboard"]);
-    // On a breadboard (Niulang 0257): its Assembly (Q0072), opening in the layout window for cross-probing, parts placed by hand or not.
+    // On a breadboard (Niulang 0257): its Assembly (Q0072), opening in the 3D window with its schematic for cross-probing (Q0099), parts placed by hand or not.
     const asm = (i: typeof items) => itemsRows(i)[0]!.children!.filter((c) => /Assembly|Breadboard/.test(c.label)).map((c) => [c.label, c.note, c.children]);
     const onBoard = { ...withCode, views: [...withCode.views, "breadboard"] }, both = { ...onBoard, views: [...onBoard.views, "assembly"] }, mech = { ...withCode, views: [...withCode.views, "assembly"] };
     for (const i of [onBoard, both]) {
@@ -58,7 +58,7 @@ describe("Workspace rows: a cell's views (Q0029)", () => {
     expect(addableViews(both).map((a) => a.key)).toEqual(["whiteboard"]);
     expect(viewOpen(items, "layout")).toEqual({ kind: "board" });
     expect(viewOpen(items, "3d")).toEqual({ threeD: true });
-    expect(viewOpen(items, "drawing")).toEqual({ other: "niulang" });
+    expect(viewOpen(items, "drawing")).toEqual({ drawing: true });
     // cell_items in words still lists everything, and says which views the person sees.
     expect(items.entries.map((e) => e.key)).toContain("whiteboards");
   });

@@ -76,9 +76,7 @@ export interface OverlayView {
 }
 export type BoardOverlay = (ctx: CanvasRenderingContext2D, view: OverlayView) => void;
 
-/** What a layout window shows of its cell: the PCB, or the schematic built on a breadboard (batch 47 item 2). */
-export type BoardShows = "pcb" | "breadboard";
-export interface BoardRequest { mode?: "2d" | "3d"; show?: BoardShows; frameMarkers?: boolean; frameHighlight?: boolean }
+export interface BoardRequest { mode?: "2d" | "3d"; frameMarkers?: boolean; frameHighlight?: boolean }
 /** `zhinu-board-open`'s detail: whose window, and what is asked of it. Taken (`preventDefault`) by the App when it gave `request` to another window on the cell. */
 export interface BoardOpen { id: string; request?: BoardRequest }
 
@@ -153,7 +151,7 @@ export function createBoardViewer(id: string) {
       set({ board: { ...board, zones }, fillsLoading: false });
     },
     /** Bring this board's panel forward (App opens one if needed), optionally in 2D or 3D. */
-    reveal(mode?: "2d" | "3d", opts: { frameMarkers?: boolean; frameHighlight?: boolean; show?: BoardShows } = {}) {
+    reveal(mode?: "2d" | "3d", opts: { frameMarkers?: boolean; frameHighlight?: boolean } = {}) {
       const request: BoardRequest = { ...(mode ? { mode } : {}), ...opts };
       const asks = Object.keys(request).length > 0;
       // The page's own reveal may bring another window on the cell forward (App, D0488): then that one does it.
@@ -168,8 +166,6 @@ export function createBoardViewer(id: string) {
     answered(serial: number) {
       if (state.request?.serial === serial) set({ request: undefined });
     },
-    /** What its panel shows now; Find picks on the breadboard while that is it. */
-    shows: "pcb" as BoardShows,
     /** Board points of what's highlighted: a pad ("U3.7") or every pad of a part ("U3"), for framing it (D0082). */
     highlightPoints(): Point[] {
       const b = state.board;

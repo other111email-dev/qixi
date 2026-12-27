@@ -82,17 +82,21 @@ export function useDriveState(model: Model | undefined, mates: MatesAnswer | und
   /** Limits set here since the mates were read (stored on the server too; the mates answer catches up on its next read). */
   const setHere = useRef(new Map<string, { min: number; max: number }>());
   const last = useRef<DriveFrame>(undefined);
+  /** Where the joint was put, and from where: the same assembly read again (an answer that comes late, a part changed) leaves it there. */
+  const put = useRef<{ key: string; from: string; value: number }>(undefined);
   const dir = useRef(1);
 
-  // A new model or new mates: the old driver is stale; the view goes back to the stored positions.
+  // A new model or new mates: the old driver is stale; the view goes back to the stored positions, until it is opened again below.
   const stamp = mates ? JSON.stringify(mates.mates.map((m: Mate) => [m.id, m.state, m.angle, m.offset, m.suppressed, m.ratio, m.lead, m.phase, m.flip]).concat((mates.nested ?? []).map((m) => [m.id, m.angle, m.offset, m.ratio, m.lead]))) : "";
   useEffect(() => {
+    // Something else has the parts now (the exploded view): the joint doesn't take them back by itself.
+    if (last.current && !viewer.current?.isPosed(last.current.transforms)) put.current = undefined;
     setDriver(undefined); setFrame(undefined); setPlaying(false); setSweep(undefined); last.current = undefined;
     viewer.current?.setPose(undefined);
   }, [model, stamp]);
   useEffect(() => { if (!assembly) setChoice(undefined); }, [assembly]);
 
-  const open = useCallback((key: string | undefined) => {
+  const open = useCallback((key: string | undefined, again = false) => {
     setPlaying(false);
     viewer.current?.setPose(undefined);
     setChoice(key);
@@ -105,18 +109,30 @@ export function useDriveState(model: Model | undefined, mates: MatesAnswer | und
       const d = makeDriver(viewOf(model), [...mates.mates, ...(mates.nested ?? [])], c.target, setHere.current.get(`${assembly}/${c.key}`) ?? mates.limits?.[c.key] ?? {});
       setDriver(d);
       setLimitsState({ min: d.info.min, max: d.info.max });
-      last.current = d.start;
-      setFrame(d.start);
+      // The value counts from where the part stands, and is of this movement (the same number may be another one after a
+      // mate went): kept at this angle, moved by a mate, or free in another way, it starts anew.
+      const from = JSON.stringify([assembly, d.info.kind, d.free?.dir, d.start.value, model.instances.find((i) => i.id === d.info.instance)?.transform], (_k, x: unknown) => (typeof x === "number" ? Math.round(x * 1e6) / 1e6 + 0 : x)), was = put.current;
+      const stay = again && was?.key === c.key && was.from === from ? Math.min(d.info.max, Math.max(d.info.min, was.value)) : undefined;
+      const f = stay === undefined ? d.start : d.at(stay, d.start);
+      put.current = { key: c.key, from, value: f.value };
+      last.current = f;
+      setFrame(f);
+      if (stay !== undefined) viewer.current?.setPose(f.transforms);
     } catch (e) { fail(e); setChoice(undefined); }
   }, [choices, model, mates, assembly, fail]);
 
   // Re-open the same choice after a reload (its driver was dropped above).
-  useEffect(() => { if (choice && !driver && choices.some((c) => c.key === choice)) open(choice); }, [driver, choices]);
+  useEffect(() => {
+    if (!choice || driver) return;
+    if (choices.some((c) => c.key === choice)) open(choice, true);
+    else put.current = undefined; // it can't be driven now: if it can again, from where it stands
+  }, [driver, choices]);
 
   const setValue = useCallback((v: number) => {
     if (!driver || !last.current) return;
     const f = driver.at(v, last.current);
     last.current = f;
+    if (put.current) put.current.value = f.value;
     setFrame(f);
     viewer.current?.setPose(f.transforms);
   }, [driver]);
@@ -190,6 +206,8 @@ export function useDriveState(model: Model | undefined, mates: MatesAnswer | und
     setPlaying(false);
     void run(`Keeping ${driver.info.label} at ${+frame.value.toFixed(2)}${driver.info.unit}…`, async () => {
       await call("drive", { assembly, ...targetOf(c), value: frame.value, keep: true });
+      // It is the assembly's now: read again, or undone before that, the row starts from where the parts stand.
+      put.current = undefined;
       await reload(assembly);
     });
   };
