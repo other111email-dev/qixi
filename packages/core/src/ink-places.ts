@@ -195,14 +195,7 @@ const runLength = (pts: Pt[]) => pts.reduce((s, p, i) => (i ? s + dist(pts[i - 1
  * recognised as one stroke later (inkCrossings).
  */
 export function splitStroke(s: Stroke, places: InkPlaces, fallback?: string, opts: { minor?(key: string): boolean } = {}): InkPiece[] {
-  const piece = (key: string, points: InkPoint[], extra: Partial<Stroke> = {}): Omit<InkPiece, "stroke"> & { stroke: Omit<Stroke, "id"> } => {
-    const k = places.pxPerUnit(key) || 1;
-    const { id: _id, ...rest } = s;
-    void _id;
-    const out: Omit<Stroke, "id"> = { ...rest, ...extra, width: s.width / k, points: points.map((p) => ({ ...places.toSpace(key, p), ...(p.p !== undefined ? { p: p.p } : {}) })) };
-    if (s.size !== undefined) out.size = s.size / k;
-    return { key, space: places.space(key), stroke: out };
-  };
+  const piece = (key: string, points: InkPoint[], extra: Partial<Stroke> = {}) => pieceIn(s, places, key, points, extra);
   let parts: (ReturnType<typeof piece> & { px?: number })[] = [];
   const shape = s.shape;
   if (shape === "rect" || shape === "ellipse" || shape === "step" || shape === "text") {
@@ -227,6 +220,22 @@ export function splitStroke(s: Stroke, places: InkPlaces, fallback?: string, opt
   // A stroke from one view to another passing over a toolbar or a title bar on its way: that bit isn't a place it was drawn on.
   if (opts.minor && parts.some((p) => !opts.minor!(p.key))) parts = parts.filter((p) => !opts.minor!(p.key) || (p.px ?? Infinity) >= PASSING_PX);
   return parts.map(({ px: _px, ...p }, i) => ({ ...p, stroke: { ...p.stroke, id: parts.length > 1 ? `${s.id}.${i + 1}` : s.id } as Stroke }));
+}
+
+/** Points of a stroke in one place's units. */
+function pieceIn(s: Stroke, places: InkPlaces, key: string, points: InkPoint[], extra: Partial<Stroke> = {}): Omit<InkPiece, "stroke"> & { stroke: Omit<Stroke, "id"> } {
+  const k = places.pxPerUnit(key) || 1;
+  const { id: _id, ...rest } = s;
+  void _id;
+  const out: Omit<Stroke, "id"> = { ...rest, ...extra, width: s.width / k, points: points.map((p) => ({ ...places.toSpace(key, p), ...(p.p !== undefined ? { p: p.p } : {}) })) };
+  if (s.size !== undefined) out.size = s.size / k;
+  return { key, space: places.space(key), stroke: out };
+}
+
+/** The whole stroke in one place, also where it runs out of it (Qixi Q0088: one started on a 3D window is that window's). */
+export function wholeStroke(s: Stroke, places: InkPlaces, key: string): InkPiece {
+  const p = pieceIn(s, places, key, s.points);
+  return { ...p, stroke: { ...p.stroke, id: s.id } as Stroke };
 }
 
 /** The stroke a piece came from (pieces of one stroke are "<id>.1", "<id>.2"…). */

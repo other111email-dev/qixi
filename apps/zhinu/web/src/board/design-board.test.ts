@@ -1,6 +1,7 @@
 import { Board, BOARD_SCHEMA_VERSION } from "@zhinu/board";
 import type { SessionClient } from "@zhinu/core";
 import { describe, expect, it, vi } from "vitest";
+import { cellRenamed } from "../cell-renames.ts";
 import { boardViewer } from "./api.ts";
 import { ensureDesignBoard } from "./design-board.ts";
 
@@ -58,6 +59,17 @@ describe("the design's board, loaded on demand (D0197)", () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  it("a cell that gets its own id while its board is on the way: the board is shown under the new id (Qixi Q0084)", async () => {
+    let answer!: (v: unknown) => void;
+    const client = { call: (m: string) => (m === "layout.file" ? new Promise((r) => { answer = r; }) : Promise.resolve(null)) } as unknown as SessionClient;
+    const done = ensureDesignBoard(client, "fixture/d4");
+    cellRenamed("fixture/d4", "d4");
+    answer({ designId: "d4", board, from: "kicad", files: ["t.kicad_pcb"] });
+    await done;
+    expect(boardViewer.get()).toMatchObject({ designId: "d4", from: "kicad" });
+    expect(boardViewer.get().board).toBeDefined();
   });
 
   it("nothing is asked without a session or a design", async () => {

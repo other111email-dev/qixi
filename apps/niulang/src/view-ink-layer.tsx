@@ -16,10 +16,10 @@ import { embedInk } from "@niulang/core";
 import type { Stroke } from "@zhinu/core";
 import { drawStroke, inkColor, type InkStore, useDrawing, useDrawTarget } from "@qixi/workbench";
 import { useNiulang } from "./state.tsx";
-import { followMarks, GHOST_ALPHA, isView, lastReading, otherViews, sameCamera, strokeKey, strokesForReading, viewSpace, viewTarget, viewToClient, type ViewInkMark, type WorldLine, worldLines } from "./view-ink.ts";
+import { flatHere, followMarks, GHOST_ALPHA, isView, lastReading, otherViews, sameCamera, strokeKey, strokesForReading, viewSpace, viewTarget, viewToClient, type ViewInkMark, type WorldLine, worldLines } from "./view-ink.ts";
 import { inkPoints } from "./draw-model.tsx";
 import type { InkEmbed, NiulangInkStore } from "./stores.ts";
-import type { Ink3dLine } from "./viewer.ts";
+import type { Ink3dLine } from "@qixi/view3d/viewer";
 
 /** A hovered pill's view: its flat ink drawn this strongly (FITTED). */
 const HOT_ALPHA = 0.6;
@@ -104,7 +104,7 @@ export function ViewInk({ ink, host, cam }: { ink: InkStore; host: React.RefObje
   const win = `${s.slot.index}`;
   useDrawTarget(viewTarget(`view:${win}:${model.id}`, () => host.current, now, model.title, () => ink.marks()));
   const cur = now();
-  const st = ink as InkStore & Partial<Pick<NiulangInkStore, "addEmbed" | "follows" | "flatten" | "through" | "rewrite">>;
+  const st = ink as InkStore & Partial<Pick<NiulangInkStore, "addEmbed" | "follows" | "flatten" | "putIn3d" | "through" | "rewrite">>;
   // Only the first window open on this cell writes followed ink back (the others draw it where it is).
   const writer = useSyncExternalStore(ink.subscribe, () => st.follows?.(win, model.id) ?? true);
 
@@ -112,14 +112,17 @@ export function ViewInk({ ink, host, cam }: { ink: InkStore; host: React.RefObje
   const bodies = useMemo(() => (s.loaded ? s.viewer.current?.inkBodies({ hidden: true }) ?? [] : []), [s.loaded, model.id]);
   const followed = useMemo(() => followMarks(kept, model.id, bodies), [kept, bodies, model.id]);
   const marks = followed.marks;
-  const written = useRef(new Set<string>());
+  const written = useRef(new Map<string, string>());
   useEffect(() => {
     if (!st.rewrite || !writer || !followed.writes.length) return;
-    // Once per mark and place (a write that didn't take isn't tried again in a loop).
+    // Once per move, from where the file has it to where it is now (a write that didn't take isn't tried again in a
+    // loop). Only the last one counts: a mark that comes back to a place it was in before is written there again
+    // (batch 46 item 1: every place ever written was skipped, and the file kept the one before).
     const todo = followed.writes.filter((w) => {
-      const sig = `${w.mark.id}:${JSON.stringify(w.world.map((x) => [x.points[0], x.lost]))}`;
-      if (written.current.has(sig)) return false;
-      written.current.add(sig);
+      const places = (world: typeof w.world | undefined) => JSON.stringify((world ?? []).map((x) => [x.points[0], x.lost]));
+      const move = `${places(w.mark.world)} > ${places(w.world)}`;
+      if (written.current.get(w.mark.id) === move) return false;
+      written.current.set(w.mark.id, move);
       return true;
     });
     if (todo.length) void st.rewrite(todo.map((w) => ({ id: w.mark.id, world: w.world, strokes: w.strokes })));
@@ -144,15 +147,18 @@ export function ViewInk({ ink, host, cam }: { ink: InkStore; host: React.RefObje
   useEffect(() => {
     const v = s.viewer.current;
     if (!v) return;
-    // While drawing, ghosts step aside as the 2D ones do; ink on the part stays where it is.
-    v.setInk3d(lines.filter((l) => !drawing || l.alpha >= 1).map((l) => ({
+    // All of it while drawing too, also what hangs in space (Qixi Q0088: a circle beside the part went away as soon as
+    // one turned the part with Draw on). Only other cameras' flat ink steps aside then.
+    v.setInk3d(lines.map((l) => ({
       mark: l.mark, stroke: l.stroke, points: l.points, ...(l.copies ? { copies: l.copies } : {}), color: inkColor(l.color, s.dark), width: l.width, alpha: l.alpha,
       through: l.through, lost: l.lost, ...(l.hot ? { hot: true } : {}), ...(l.selected ? { selected: true } : {}),
       ...(l.text ? { text: textPicture(l as WorldLine & { text: NonNullable<WorldLine["text"]> }, s.dark) } : {}),
     })));
-  }, [lines, drawing, s.dark, s.loaded]);
+  }, [lines, s.dark, s.loaded]);
   useEffect(() => () => s.viewer.current?.setInk3d([]), []);
   const reading = cur ? lastReading(marks, cur) : undefined;
+  // Flat ink drawn from here stays flat until asked (Qixi Q0088).
+  const flat = cur && st.putIn3d ? flatHere(marks, cur) : { marks: [], strokes: 0 };
 
   // Picking ink (Niulang 0222): a click near a stroke or on a text selects it (Shift adds); right-click → Show through.
   const pickAt = (p: { x: number; y: number }): string | undefined => {
@@ -244,10 +250,12 @@ export function ViewInk({ ink, host, cam }: { ink: InkStore; host: React.RefObje
   return (
     <>
       <canvas ref={faded} className="nl-faded-ink" aria-hidden data-testid="faded-ink" data-count={others.reduce((n, o) => n + o.marks.length, 0)} data-alpha={GHOST_ALPHA} data-in-model={lines.length} data-texts={lines.filter((l) => l.text).length} data-through={lines.filter((l) => l.through).length} data-selected={selected.size} data-lost={lines.filter((l) => l.lost).length} />
-      {reading && (
-        <div className="nl-ink-read" data-testid="ink-read" title={reading.words.join("\n")}>
-          <span className="muted">In 3D:</span> <span className="nl-ink-read-words">{reading.words.join("; ")}</span>
-          {st.flatten && <button type="button" className="chip" data-testid="ink-keep-flat" onClick={() => void st.flatten!(reading.mark).catch((e: unknown) => s.setError(String(e)))} title="Read wrong? Keep this drawing as 2D ink on this view, as before (it shows faded from other cameras)">Keep it flat</button>}
+      {(reading || flat.strokes > 0) && (
+        <div className="nl-ink-read" data-testid={reading ? "ink-read" : "ink-flat"} title={reading?.words.join("\n")}>
+          {reading && <><span className="muted nl-ink-flat">In 3D:</span> <span className="nl-ink-read-words">{reading.words.join("; ")}</span></>}
+          {reading && st.flatten && <button type="button" className="chip" data-testid="ink-keep-flat" onClick={() => void st.flatten!(reading.mark).catch((e: unknown) => s.setError(String(e)))} title="Read wrong? Keep this drawing as 2D ink on this view, as before (it shows faded from other cameras)">Keep it flat</button>}
+          {flat.strokes > 0 && <span className="muted nl-ink-flat">{flat.strokes} flat stroke{flat.strokes === 1 ? "" : "s"}</span>}
+          {flat.strokes > 0 && <button type="button" className="chip" data-testid="ink-put-3d" onClick={() => void st.putIn3d!(flat.marks).catch((e: unknown) => s.setError(String(e)))} title={`Read ${flat.strokes === 1 ? "the flat stroke" : "the flat strokes"} drawn from here into the model, so ${flat.strokes === 1 ? "it turns" : "they turn"} with it`}>{flat.strokes === 1 ? "Put it in 3D" : "Put them in 3D"}</button>}
         </div>
       )}
       {others.length > 0 && !drawing && (

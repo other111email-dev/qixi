@@ -13,6 +13,7 @@
 import type { BodyTree, CurveSource, Feature, RevolveAxis, StepResult } from "./features.ts";
 import { FEATURE_WORDS, refsMade, refsUsed, surfacesUsed } from "./features.ts";
 import { describeDirect, isBodyOp } from "./direct.ts";
+import { frameProfileWords } from "./frame.ts";
 import { planeFrame, type Sketch, toPlane } from "./sketch.ts";
 
 /** Why a feature isn't built, or undefined when it is (before failures, which only the engine knows). */
@@ -229,7 +230,7 @@ export function describeFeature(f: Feature): string {
     case "chamfer":
       return `${f.chamferType === "equal" ? `${f.size} mm` : f.chamferType === "two-distances" ? `${f.size} × ${f.size2} mm` : `${f.size} mm at ${f.angle}°`} on ${f.edges.length} edge pick${f.edges.length === 1 ? "" : "s"}`;
     case "imported":
-      if (f.madeFrom) return `made exact from ${f.madeFrom.title} (${f.madeFrom.file}): at most ${+f.madeFrom.max.toPrecision(2)} mm from it, ${+f.madeFrom.usual.toPrecision(2)} mm typically`;
+      if (f.madeFrom) return `made exact from ${f.madeFrom.title} (${f.madeFrom.file}): at most ${+f.madeFrom.max.toPrecision(2)} mm from it, ${+f.madeFrom.usual.toPrecision(2)} mm typically${f.madeFrom.kept ? `; ${f.madeFrom.kept.share < 0.01 ? "under 1" : Math.round(100 * f.madeFrom.kept.share)} % of the surface stays as ${f.madeFrom.kept.triangles} flat triangle${f.madeFrom.kept.triangles === 1 ? "" : "s"}` : ""}`;
       return `from ${f.step}`;
     case "direct":
       return describeDirect(f.op, f.params, f.faces.length);
@@ -291,6 +292,12 @@ export function describeFeature(f: Feature): string {
       return `${f.surface} by ${f.by ?? `the solid of body ${f.byBody}`}, ${f.remove ? "the piece at" : "kept at"} (${(f.at ?? [0, 0, 0]).map((x) => +x.toFixed(3)).join(", ")})${f.remove ? " removed" : ""}`;
     case "boundary":
       return `${f.style}, between ${f.curves.map(curveWords).join(" + ")}`;
+    case "frame":
+      return `${frameProfileWords(f.profile)} (${f.profile.standard}) along ${f.sketches.join(", ")}, corners ${f.corner === "mitre" ? "mitred" : f.corner === "butt" ? `butted${f.swap ? ", the other bars running through" : ""}` : "left open"}${f.turn ? `, turned ${f.turn}°` : ""}`;
+    case "snap-clip":
+      return `${f.length} × ${f.width} × ${f.thickness} mm, hook ${f.hook} mm, gap ${f.gap} mm, lead-in ${f.leadIn}°, at ${+f.along.toFixed(3)} mm along ${f.wall}`;
+    case "snap-catch":
+      return `for ${f.clip.feature} on body ${f.clip.body}${f.through ? ", right through the wall" : ""}`;
     case "knit":
       return `${f.surfaces.join(", ")} ${f.solid ? `into a solid, ${f.operation === "cut" ? "cut from" : "joined to"} the body` : "into one surface"}${f.tolerance !== 1e-7 ? `, tolerance ${f.tolerance} mm` : ""}`;
   }

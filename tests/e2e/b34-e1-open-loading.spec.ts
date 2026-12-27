@@ -58,7 +58,7 @@ async function holdBrowse(page: Page) {
 async function openDialog(page: Page) {
   await page.goto("/?design=fixture/rc_filter");
   await expect(page.locator(".conn-live")).toBeVisible({ timeout: 60_000 });
-  if (!(await page.locator(".explorer").isVisible())) await page.getByRole("button", { name: "Show files" }).click();
+  if (!(await page.locator('[data-files-tab="files"]').isVisible())) await page.getByRole("button", { name: "Show files" }).click();
   await page.locator('[data-files-tab="files"]').click();
   await page.locator(".explorer .explorer-blank").click({ button: "right" });
   await page.getByRole("menuitem", { name: /^Open a run or file…/ }).click();

@@ -17,7 +17,7 @@
  * `kb.json` (`kbV7Steps`, shared: a clone has had them too), so a step added later runs once even at v7. The version
  * is bumped last; the log is `_kb/local/migrations/kb-v7-<time>.json`. A second run does nothing.
  */
-import { readFileSync, renameSync, writeFileSync, mkdirSync } from "node:fs";
+import { inFolder, mkdirSync, readFileSync, renameSync, writeFileSync } from "./confined-fs.ts";
 import { basename, dirname, join } from "node:path";
 import { JSONL_KB_VERSION, KB_CONFIG_PATH, KB_MIGRATIONS_DIR, mergeGitattributes } from "@zhinu/kb";
 import { kbStepPending, runKbStep, type V6Move, type V6Step } from "./cell-layout.ts";
@@ -98,7 +98,7 @@ export interface KbV7Migration {
  * Bring a knowledge base at kbSchemaVersion 6 to 7 (see the top of this file). `dryRun`: the plan only. Tests:
  * `_crashAfter` stops as a crash would after that many moves / writes.
  */
-export function migrateKbV7(kb: string, opts: { dryRun?: boolean; now?: string; by?: string; steps?: V7Step[]; _crashAfter?: number } = {}): KbV7Migration {
+function migrateKbV7In(kb: string, opts: { dryRun?: boolean; now?: string; by?: string; steps?: V7Step[]; _crashAfter?: number } = {}): KbV7Migration {
   const cfgPath = join(kb, KB_CONFIG_PATH);
   const cfg = readJson<Record<string, unknown>>(cfgPath);
   const from = Number(cfg?.kbSchemaVersion ?? 1);
@@ -135,4 +135,9 @@ export function migrateKbV7(kb: string, opts: { dryRun?: boolean; now?: string; 
   const steps = [...new Set([...had, ...todo.map((t) => t.id)])];
   writeAtomic(cfgPath, json({ ...cur, kbSchemaVersion: Math.max(Number(cur.kbSchemaVersion ?? 1), out.to), kbV7Steps: steps }));
   return { ...out, record };
+}
+
+/** Held to its folder: a path a file made up can't lead out of it (confined-fs.ts). */
+export function migrateKbV7(...a: Parameters<typeof migrateKbV7In>): ReturnType<typeof migrateKbV7In> {
+  return inFolder(a[0], () => migrateKbV7In(...a));
 }

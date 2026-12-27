@@ -31,7 +31,7 @@
  * `libraries/**\/views/3d/**`, which holds `views/3d/imported/`; the shipped default names no home for Niulang's kinds.
  * Nothing to add to `_kb/ownership.md` (kb-v16.test.ts checks both).
  */
-import { lstatSync, mkdirSync, readdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { inFolder, lstatSync, mkdirSync, readFileSync, readdirSync, renameSync, writeFileSync } from "./confined-fs.ts";
 import { basename, dirname, join } from "node:path";
 import { createHash } from "node:crypto";
 import { DRAWING_VIEW_KB_VERSION, KB_BACKUPS_DIR, KB_CONFIG_PATH, KB_MIGRATIONS_DIR, KB_TRASH_DIR, LIBRARY_RESERVED, LIBRARY_STEP_KB_VERSION, libraryCellStepFile, OLD_LIBRARY_MODELS_DIR } from "@zhinu/kb";
@@ -302,7 +302,7 @@ export interface KbV16Migration {
  * Bring a knowledge base at kbSchemaVersion 15 to 16 (see the top of this file). `dryRun`: the plan only. Tests:
  * `_crashAfter` stops as a crash would after that many moves / writes.
  */
-export function migrateKbV16(kb: string, opts: { dryRun?: boolean; now?: string; by?: string; steps?: V16Step[]; _crashAfter?: number } = {}): KbV16Migration {
+function migrateKbV16In(kb: string, opts: { dryRun?: boolean; now?: string; by?: string; steps?: V16Step[]; _crashAfter?: number } = {}): KbV16Migration {
   const cfgPath = join(kb, KB_CONFIG_PATH);
   const cfg = readJson<Record<string, unknown>>(cfgPath);
   const from = Number(cfg?.kbSchemaVersion ?? 1);
@@ -337,4 +337,9 @@ export function migrateKbV16(kb: string, opts: { dryRun?: boolean; now?: string;
   const steps = [...new Set([...had, ...todo.map((t) => t.id)])];
   writeAtomic(cfgPath, json({ ...cur, kbSchemaVersion: Math.max(Number(cur.kbSchemaVersion ?? 1), out.to), kbV16Steps: steps }));
   return { ...out, record };
+}
+
+/** Held to its folder: a path a file made up can't lead out of it (confined-fs.ts). */
+export function migrateKbV16(...a: Parameters<typeof migrateKbV16In>): ReturnType<typeof migrateKbV16In> {
+  return inFolder(a[0], () => migrateKbV16In(...a));
 }

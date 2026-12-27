@@ -13,6 +13,7 @@
  * Screenshots go to ZHINU_SHOTS when set. Each test deletes the cells and folders it made and puts the prefs back in
  * afterEach. Parts, cells and runs are TEST DATA.
  */
+import { byCell } from "./cell-id.ts";
 import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { expect, type Locator, type Page, test } from "@playwright/test";
@@ -38,7 +39,7 @@ test.afterEach(async () => {
   if (c) {
     // The cell open before the test is open again after it (batch 33 X review, as b33-x1's spec).
     if (openBefore) await c.call("cell.open", { id: openBefore }).catch(() => undefined);
-    if (prefsBefore) await c.call("prefs.set", { prefs: { workspace: prefsBefore.workspace ?? { zhinu: [] }, recent: prefsBefore.recent ?? { zhinu: [] } } as Prefs }).catch(() => undefined);
+    if (prefsBefore) await c.call("prefs.set", { prefs: { workspace: prefsBefore.workspace ?? { cells: [] }, recent: prefsBefore.recent ?? { zhinu: [] } } as Prefs }).catch(() => undefined);
     for (const path of made) await c.call("files.delete", { paths: [path], root: "kb", why: "b33-x2 spec cleanup", confirm: true, name: path.split("/").pop()! }).catch(() => undefined);
   }
   for (const d of dirs) if (kb) rmSync(join(kb, d), { recursive: true, force: true });
@@ -68,7 +69,7 @@ const folderOf = async (cl: SessionClient, id: string) => (await cl.call("cell.s
 async function openCell(page: Page, id: string) {
   await page.goto(`/?design=${encodeURIComponent(id)}`);
   await expect(page.locator(".conn-live")).toBeVisible({ timeout: 30_000 });
-  await expect(page.locator(`.app[data-design="${id}"]`)).toBeVisible({ timeout: 15_000 });
+  await expect(page.locator(`.app${byCell("data-design", id)}`)).toBeVisible({ timeout: 15_000 });
   await expect(page.locator("canvas.viewer").first()).toHaveAttribute("data-view", /scale/);
   await page.keyboard.press("Home");
   await page.evaluate(() => new Promise((res) => requestAnimationFrame(() => requestAnimationFrame(res))));
@@ -222,7 +223,7 @@ test("b15 + b16: F fits after opening with no click; Open… › Cells shows a c
 
   await page.goto("/?design=fixture/sim_rc");
   await expect(page.locator(".conn-live")).toBeVisible({ timeout: 30_000 });
-  await expect(page.locator('.app[data-design="fixture/sim_rc"]')).toBeVisible({ timeout: 15_000 });
+  await expect(page.locator('.app:is([data-design="fixture/sim_rc"], [data-design="sim_rc"])')).toBeVisible({ timeout: 15_000 });
   // Open a run's file as Files or the Simulation window does, from a person's click (a Files row stands in): the focus
   // stays where it was (here: the page). Only an open a person asked for arms the keys (batch 33 X review, finding 1).
   await openByClick(page, { tab: "plot", kbFile: `${one}/points/1/tran/out.csv`, title: "tran" });
@@ -232,7 +233,11 @@ test("b15 + b16: F fits after opening with no click; Open… › Cells shows a c
   const strip = plot.locator(".plot-strip").first().locator(".u-over");
   const fitted = await plotRanges(plot);
   const zoomIn = async () => {
-    const o = (await strip.boundingBox())!;
+    // The strip is made anew each time a source joins the plot (Plot all): it can be there at one look and gone at the
+    // next (seen on GitHub), so its place comes from the look that finds it.
+    let o: { x: number; y: number; width: number; height: number } | null = null;
+    await expect.poll(async () => (o = await strip.boundingBox({ timeout: 1000 }).catch(() => null)) !== null, { timeout: 15_000 }).toBe(true);
+    o = o!;
     await page.mouse.move(o.x + o.width / 2, o.y + o.height / 2);
     await page.keyboard.down("Shift");
     await page.mouse.wheel(0, -400);
@@ -325,7 +330,7 @@ test("b15 review: a Plot an agent (or a restored layout) opens takes no focus an
 
   await page.goto("/?design=fixture/sim_rc");
   await expect(page.locator(".conn-live")).toBeVisible({ timeout: 30_000 });
-  await expect(page.locator('.app[data-design="fixture/sim_rc"]')).toBeVisible({ timeout: 15_000 });
+  await expect(page.locator('.app:is([data-design="fixture/sim_rc"], [data-design="sim_rc"])')).toBeVisible({ timeout: 15_000 });
   // Ben works in the schematic (a click there, well before the agent's plot lands).
   const canvas = page.locator("canvas.viewer").first();
   const cb = (await canvas.boundingBox())!;

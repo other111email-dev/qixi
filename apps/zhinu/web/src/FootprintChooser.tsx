@@ -5,7 +5,7 @@
  * pad ↔ pin check of the highlighted footprint against this part (D0178).
  * Assigning goes through symbol.setField (one command API, D0004).
  */
-import { type Footprint, type FootprintCheck, type FootprintHit, type FootprintIssue, kicadLibrariesHowTo, type Project, type SessionClient } from "@zhinu/core";
+import { amongOthers, type Footprint, type FootprintCheck, type FootprintHit, type FootprintIssue, kicadLibrariesHowTo, type Project, type SessionClient } from "@zhinu/core";
 import { useEffect, useMemo, useRef, useState } from "react";
 
 /** Every unit of a designator, on every sheet. */
@@ -178,7 +178,7 @@ export function FootprintChooser({ client, project, part, onClose }: Props) {
       )}
       <div className="fp-body">
         <div className="chooser-list">
-          {!available && <div className="muted fp-note">KiCad's footprint libraries aren't here. {kicadLibrariesHowTo("footprint")} Generic chip parts (0402–1206) get generated footprints without them; type a footprint id (Library:Name) into the Footprint field, or make one from a datasheet.</div>}
+          {!available && <div className="muted fp-note">{amongOthers(client.hello.access) ? "This Qixi doesn't have KiCad's footprints." : <>KiCad's footprint libraries aren't here. {kicadLibrariesHowTo("footprint")}</>} Generic chip parts (0402–1206) get generated footprints without them; type a footprint id (Library:Name) into the Footprint field, or make one from a datasheet.</div>}
           {available && searching && !hits.length && <div className="muted fp-note">Searching KiCad's footprint libraries… (the first search reads them all, a few seconds)</div>}
           {available && row && !searching && !hits.length && (
             <div className="muted fp-note">

@@ -5,6 +5,9 @@
   "private": true,
   "type": "module",
   "description": "MCP bridge: lets AI agents (Claude Code, local models, …) work in a live Zhinü session",
+  "exports": {
+    "./http": "./src/http.ts"
+  },
   "bin": {
     "zhinu-mcp": "./src/main.ts",
     "zhinu-kb-mcp": "./src/kb-main.ts"

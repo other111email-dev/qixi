@@ -34,7 +34,7 @@ export interface InkMark {
 /** Ink to add: one mark's strokes in one place. */
 export type NewInk = Pick<InkInfo, "strokes"> & {
   space: AnyInkSpace;
-  /** Drawn with the global Draw over a 3D view (Qixi Q0030): kept flat at its camera, not read onto the faces. */
+  /** On a 3D view, kept flat at its camera, not read into the model: drawn so, or started in another window (Qixi Q0088). */
   flat?: boolean;
 };
 
@@ -52,8 +52,12 @@ export interface InkStore {
   change?(c: { erase: string[]; add: NewInk[] }): Promise<string[]>;
   /** The strokes as shown now (Zhinü: sheet ink follows the part it's anchored to, D0128); default the mark's own. */
   shown?(mark: InkMark): Stroke[];
+  /** Is this kept stroke flat on a 3D view (no place in the model)? It stays so when moved, recoloured or put back (Qixi Q0088). */
+  flat?(mark: InkMark, stroke: string): boolean;
   /** Change the words of Draw text in place (D0175), on the app's undo; without it, the stroke is replaced. */
   editText?(mark: InkMark, stroke: Stroke, text: string): Promise<void>;
+  /** False: this mark's words aren't changed by `editText` (ink kept elsewhere, over a 3D window in Zhinü, Qixi Q0089): the stroke is replaced. */
+  editsText?(mark: InkMark): boolean;
   /** Undo or redo a step that isn't the ink's own (a sketch on a view, an edited text): the app's undo. */
   undoOther?(which: "undo" | "redo"): void;
   /** What the ink in a place marks, in words, for chat ("Ink on the lid, near Standoff 2"): the app's own describer. Default: core `describePlace` with the view's `info`. */
@@ -83,6 +87,8 @@ export interface WhiteboardStore {
   list(): Promise<{ id: string; name: string; group?: string }[]>;
   /** What the whiteboards are with (a design, an item): the shared panel makes a first one once per home (Zhinü D0348). */
   home?: string;
+  /** This store for the home it has now, whatever it moves to later: a change asked for in one cell is read and written there. None: the home never changes. */
+  here?(): Pick<WhiteboardStore, "list" | "get" | "put" | "rename" | "remove">;
   get(id: string): Promise<KbWhiteboard>;
   /** Saves the whole whiteboard; the store decides how (design command or `kb.whiteboard.put`). */
   put(board: KbWhiteboard): Promise<void>;

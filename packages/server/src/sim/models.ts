@@ -21,7 +21,7 @@ import { dirname, join } from "node:path";
 import { promisify } from "node:util";
 import type { z } from "zod";
 import {
-  type Actor, actorLabel, checkCommands, checkDeck, checksPass, docHash, entrySummary, evaluateCheck, fnv1a64, isEntryId, isUsable, lintModel, modelEntryDocId, type ModelEntrySummary, modelSlug, openvafMessages, schematicEntry, uniqueEntryId, unsafeModel, SIM_MODEL_KIND, SIM_MODEL_SCHEMA_VERSION, SIM_MODELS_DIR, type SimCheckResult, type SimModelWrite, SimModelDoc, type SimModelEntry, type SimValidation,
+  type Actor, actorLabel, checkCommands, checkDeck, checksPass, docHash, entrySummary, evaluateCheck, fnv1a64, isEntryId, isUsable, lintModel, modelEntryDocId, type ModelEntrySummary, modelSlug, openvafMessages, schematicEntry, uniqueEntryId, unsafeModel, unsafeVerilogA, SIM_MODEL_KIND, SIM_MODEL_SCHEMA_VERSION, SIM_MODELS_DIR, type SimCheckResult, type SimModelWrite, SimModelDoc, type SimModelEntry, type SimValidation,
 } from "@zhinu/core";
 import { isPlainName, MODEL_ENTRY_FILE, MODELS_VIEW, prepareNode, type Writer } from "@zhinu/kb";
 import { cellByRef, cellFm, cellFolders, cellForPart, cellInfos, type ModelCellInfo, newModelCell, writeNode } from "@zhinu/kb-host";
@@ -85,6 +85,9 @@ export const osdiPath = (text: string, compiler: string, slug = "model") => join
 export async function compileVerilogA(text: string, opts: { slug?: string; file?: string } = {}): Promise<string> {
   const info = await findOpenvaf();
   if (!info.available) throw new OpenvafMissing(`OpenVAF isn't installed, so Verilog-A models can't be compiled. ${info.install ?? openvafHint()}`);
+  // Again here, whatever wrote the file: a library part may have come from anywhere (Qixi Q0063).
+  const unsafe = unsafeVerilogA(text);
+  if (unsafe) throw new Error(`This Verilog-A isn't compiled: ${unsafe}`);
   const out = osdiPath(text, `${info.version ?? ""}|${info.path ?? ""}`, opts.slug);
   if (existsSync(out)) return out;
   mkdirSync(dirname(out), { recursive: true });
@@ -321,7 +324,7 @@ export async function writeModel(ws: string | undefined, input: WriteModelInput,
     cell: cell.id,
     level: input.level ?? old?.doc.level ?? "electrical",
     // D0510: a model built on ngspice's XSPICE code models (A lines) is an xspice entry; its digital ports get bridges.
-    language: input.form === "verilog-a" ? "verilog-a" : /^\s*a\S*\s/im.test(input.text) ? "xspice" : "spice",
+    language: input.form === "verilog-a" ? "verilog-a" : /^[^\S\r\n\u2028\u2029]*a\S*\s/im.test(input.text) ? "xspice" : "spice",
     source: { ...(old?.doc.source ?? {}), ...(input.source ?? {}), kind: sourceKind, ...(input.datasheet.source ? { datasheet: input.datasheet.source } : {}), ...(input.datasheet.revision ? { revision: input.datasheet.revision } : {}) },
     ...(input.corners ? { corners: input.corners } : {}),
     ...(input.sims ? { sims: input.sims } : {}),

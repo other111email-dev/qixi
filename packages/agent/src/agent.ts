@@ -10,11 +10,29 @@ import { type AnswerFinding, checkAnswer, MAKE_STEPS_ACTION, RETRY_NOTE, STEP_CA
 import { ClaudeCodeModel } from "./providers/claude-code.ts";
 import { AnthropicModel } from "./providers/anthropic.ts";
 import { OpenAICompatModel } from "./providers/openai.ts";
-import type { ChatEvent, ChatImage, ChatModel, TurnContext } from "./providers/types.ts";
+import type { ChatEvent, ChatImage, ChatModel, ContextPart, TurnContext } from "./providers/types.ts";
+import { notOffered } from "./tool-search.ts";
 import { hostTool, runTool, type ToolContext, type ToolDef, TOOLS, toolsFor } from "./tools.ts";
 
 
 export const DEFAULT_CONFIG: ChatConfig = { provider: "openai-compatible", model: "", baseUrl: "http://localhost:11434/v1" };
+
+/**
+ * A model reached by way of the server's own code (Q0080), which holds the key, checks who may use it and
+ * counts it: the providers here get neither key nor address.
+ */
+export interface ModelAccess {
+  /** Sends one request to the model's API: `url`'s path and the body are used, never its host. */
+  fetch: typeof fetch;
+  /** As its people read it, e.g. "Server AI: Sonnet 5.6". */
+  name: string;
+  /** For provenance, without the address. */
+  label: string;
+  /** Where what they write goes, when it leaves the server's own network. */
+  host?: string;
+  /** The model takes an effort setting (Anthropic models differ). Undefined: send none. */
+  effort?: boolean;
+}
 
 /** How the agent is named in provenance. */
 export function providerLabel(c: ChatConfig): string {
@@ -74,6 +92,8 @@ export interface ClaudeCodeHost {
    */
   mode?: () => ClaudeCodeMode;
   kb?: string;
+  /** Qixi's settings folder on this computer, and where it really is if it is a link: Claude Code may not write there (D0540). */
+  settings?: string[];
 }
 
 /** What Claude Code is told about working in Zhinü's chat with all its tools (Qixi Q0015). */
@@ -102,12 +122,18 @@ export function whereOf(c: ChatConfig): { where: "local" | "cloud"; host: string
 }
 
 /** A model that only looks and answers (no tools, nothing kept): an image model (D0144), or the chat model asked to read a picture (D0134). */
-export function createViewer(c: ChatConfig, cwd: string): ChatModel {
-  if (c.provider === "claude-code") return new ClaudeCodeModel({ model: c.model || "claude-opus-5-5", cwd, access: "read", appendSystemPrompt: "You are describing an image for Zhinü, a schematic editor. Answer with text only; you have no tools." });
-  return createModel(c);
+export function createViewer(c: ChatConfig, cwd: string, access?: ModelAccess): ChatModel {
+  if (c.provider === "claude-code" && !access) return new ClaudeCodeModel({ model: c.model || "claude-opus-5-5", cwd, access: "read", appendSystemPrompt: "You are describing an image for Zhinü, a schematic editor. Answer with text only; you have no tools." });
+  return createModel(c, undefined, access);
 }
 
-export function createModel(c: ChatConfig, host?: ClaudeCodeHost): ChatModel {
+export function createModel(c: ChatConfig, host?: ClaudeCodeHost, access?: ModelAccess): ChatModel {
+  if (access) {
+    if (!c.model) throw new Error("Choose a model first.");
+    if (c.provider === "anthropic") return new AnthropicModel({ model: c.model, fallbacks: false, access });
+    if (c.provider === "openai-compatible") return new OpenAICompatModel({ baseUrl: "http://server-ai.invalid/v1", model: c.model, name: access.name, fetch: access.fetch });
+    throw new Error("Claude Code isn't available here");
+  }
   if (c.provider === "claude-code") {
     if (!host) throw new Error("Claude Code isn't available here");
     const model = c.model || "claude-opus-5-5";
@@ -116,7 +142,7 @@ export function createModel(c: ChatConfig, host?: ClaudeCodeHost): ChatModel {
       cwd: host.cwd,
       mcp: { command: host.mcp.command, args: [...host.mcp.args, "--model", model, "--provider", providerLabel(c), "--on-behalf-of", host.human], ...(host.mcp.env ? { env: host.mcp.env } : {}) },
       access: c.claudeCodeAccess ?? "read",
-      ...(host.mode ? { full: { mode: host.mode, settings: () => claudeCodeSettings(host.kb) } } : {}),
+      ...(host.mode ? { full: { mode: host.mode, settings: () => claudeCodeSettings(host.kb, host.settings) } } : {}),
       appendSystemPrompt: `${SYSTEM_PROMPT}\n\n${host.mode ? CLAUDE_CODE_FULL_PROMPT : "You are running inside Zhinü's chat panel, started by Zhinü's server. The person is chatting in the app, not a terminal: they can't answer permission prompts, and anything that would need one is refused."} Zhinü's MCP tools (mcp__zhinu__*) act in the live session they're looking at. Zhinü keeps this Claude Code running for the chat; when it restarts it (settings changed, idle for a while, or the server restarted) the conversation continues with a fresh connection to Zhinü, so earlier connection troubles don't carry over. If those tools aren't in your list, they may be deferred or the zhinu server may still be starting: load them with ToolSearch (query \"+zhinu\" or select:mcp__zhinu__<name>), which waits for a server that is connecting, and call one. Only say the connection to Zhinü is down after a zhinu tool call has failed, and quote its error. Add-ons that are on (their sections follow, if any) bring their own tools through the same zhinu server (e.g. mcp__zhinu__niulang_show); when a question is about an add-on's things, load and use its tools, not the schematic ones.`,
     });
   }
@@ -130,14 +156,14 @@ export class ChatAgent {
   private model: ChatModel;
   private tools: ToolContext;
   private busy?: AbortController;
-  private context: () => string | undefined;
+  private context: () => string | ContextPart[] | undefined;
   /** Where the answer check says what it found (e12, D0494), so the pattern can be tuned. */
   log: (entry: AnswerFinding & { at: "answer" | "retry" }) => void = (e) => {
     if (e.fire || e.places.length) console.info(`[answer-check] ${e.at}: ${e.reason}${e.places.length ? ` (${e.places.slice(0, 4).join("; ")})` : ""}`);
   };
 
-  /** `context`: extra system context, read on every message (e.g. the unit on the bench, D0070). */
-  constructor(model: ChatModel, tools: ToolContext, context: () => string | undefined = () => undefined) {
+  /** `context`: extra system context, read on every message (e.g. the unit on the bench, D0070); in parts, only those that changed are sent again (Q0091). */
+  constructor(model: ChatModel, tools: ToolContext, context: () => string | ContextPart[] | undefined = () => undefined) {
     this.model = model;
     this.tools = tools;
     this.context = context;
@@ -155,7 +181,9 @@ export class ChatAgent {
     try {
       // The person's "Agent changes" mode (D0380), read each message: a change in Settings applies to the next one.
       const mode = await Promise.resolve(this.tools.call("prefs.get", {})).then((p) => agentChangesLine(agentEditsOf(p)), () => undefined);
-      const context = [this.context(), mode].filter((x) => !!x).join("\n\n") || undefined;
+      const given = this.context(), about: ContextPart[] = typeof given === "string" ? [{ about: "what is open", text: given }] : (given ?? []).slice();
+      if (mode) about.push({ about: "agents' changes", text: mode });
+      const context = about.map((p) => p.text).join("\n\n") || undefined;
       // Only the tools of add-ons that are on (D0127); read each message, so turning one on applies to the next.
       const own = await this.tools.call("features.list", {}).then((f) => toolsFor(new Set(f.on)), () => TOOLS);
       // Host add-ons' tools and prompt sections (D0225), for those that are on; none from an older Zhinü.
@@ -180,12 +208,13 @@ export class ChatAgent {
           system: context ? `${base}\n\n${context}` : base,
           ...(context ? { context } : {}),
           ...(addons ? { addons } : {}),
+          parts: { context: about, addons: (host?.prompts ?? []).map((p) => ({ about: `the add-on ${p.module}`, text: p.text })) },
           tools,
           runTool: (name, args) => {
             // Porting (batch 32 g11, D0509) is a long job by design (a design takes tens of tool calls, a folder
             // hundreds): once the agent reads the porting guide, this message may take up to PORT_STEPS steps.
             if (name === "schematic_porting_guide") ctx.maxSteps = Math.max(ctx.maxSteps, PORT_STEPS);
-            return offered.has(name) ? runTool(name, args, this.tools, extra) : Promise.resolve({ text: `Error: ${name} belongs to an add-on that is off (see list_features)`, isError: true });
+            return offered.has(name) ? runTool(name, args, this.tools, extra) : Promise.resolve({ text: `Error: ${notOffered(name)}`, isError: true });
           },
           emit: watch,
           signal: ac.signal,

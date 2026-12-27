@@ -316,6 +316,33 @@ export class MeshBvh {
     return out;
   }
 
+  /** Does a triangle cross the way from `o` along `d` (its length is 1 in `t`), between `from` and `to`? Batch 44 n1. */
+  blocked(o: Vec3, d: Vec3, from = 0, to = Infinity): boolean {
+    const inv: Vec3 = [1 / (d[0] || 1e-300), 1 / (d[1] || 1e-300), 1 / (d[2] || 1e-300)];
+    const stack: Node[] = [this.root];
+    while (stack.length) {
+      const n = stack.pop()!;
+      if (!rayMeetsBox(o, inv, n.box)) continue;
+      if (n.tris) { for (const t of n.tris) { const at = rayAt(o, d, this.tri(t)); if (at > from && at < to) return true; } }
+      else stack.push(n.left!, n.right!);
+    }
+    return false;
+  }
+
+  /** The first triangle on the way from `o` along `d`, between `from` and `to`, and how far along. */
+  first(o: Vec3, d: Vec3, from = 0, to = Infinity): { tri: number; at: number } | undefined {
+    const inv: Vec3 = [1 / (d[0] || 1e-300), 1 / (d[1] || 1e-300), 1 / (d[2] || 1e-300)];
+    const stack: Node[] = [this.root];
+    let best: { tri: number; at: number } | undefined;
+    while (stack.length) {
+      const n = stack.pop()!;
+      if (!rayMeetsBox(o, inv, n.box)) continue;
+      if (n.tris) { for (const t of n.tris) { const at = rayAt(o, d, this.tri(t)); if (at > from && at < (best?.at ?? to)) best = { tri: t, at }; } }
+      else stack.push(n.left!, n.right!);
+    }
+    return best;
+  }
+
   /** Is the point inside the closed mesh? Ray parity along a direction no face of a CAD part lines up with. */
   inside(p: Vec3, work?: MeshWork): boolean {
     const r = this.root.box;
@@ -352,20 +379,22 @@ function boxesMeet(a: Box, b: Box, pad: number): boolean {
 }
 
 /** Möller–Trumbore: does the ray from o along d cross the triangle (in front of o)? Scalar, no allocation (it runs per sample per triangle). */
-function rayHits(o: Vec3, d: Vec3, [a, b, c]: [Vec3, Vec3, Vec3]): boolean {
+const rayHits = (o: Vec3, d: Vec3, t: [Vec3, Vec3, Vec3]): boolean => rayAt(o, d, t) > 0;
+/** Where along d it crosses the triangle's plane inside it; NaN when it doesn't. */
+function rayAt(o: Vec3, d: Vec3, [a, b, c]: [Vec3, Vec3, Vec3]): number {
   const e1x = b[0] - a[0], e1y = b[1] - a[1], e1z = b[2] - a[2];
   const e2x = c[0] - a[0], e2y = c[1] - a[1], e2z = c[2] - a[2];
   const px = d[1] * e2z - d[2] * e2y, py = d[2] * e2x - d[0] * e2z, pz = d[0] * e2y - d[1] * e2x;
   const det = e1x * px + e1y * py + e1z * pz;
-  if (Math.abs(det) < 1e-12) return false;
+  if (Math.abs(det) < 1e-12) return NaN;
   const inv = 1 / det;
   const sx = o[0] - a[0], sy = o[1] - a[1], sz = o[2] - a[2];
   const u = (sx * px + sy * py + sz * pz) * inv;
-  if (u < 0 || u > 1) return false;
+  if (u < 0 || u > 1) return NaN;
   const qx = sy * e1z - sz * e1y, qy = sz * e1x - sx * e1z, qz = sx * e1y - sy * e1x;
   const v = (d[0] * qx + d[1] * qy + d[2] * qz) * inv;
-  if (v < 0 || u + v > 1) return false;
-  return (e2x * qx + e2y * qy + e2z * qz) * inv > 0;
+  if (v < 0 || u + v > 1) return NaN;
+  return (e2x * qx + e2y * qy + e2z * qz) * inv;
 }
 
 /**

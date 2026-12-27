@@ -5,6 +5,7 @@
  * points and opens one in the Plot; the window keeps its own cell when another window opens another. Run needs ngspice.
  * Each test works on its own copy of the divider in the (throwaway) knowledge base and puts Recent and the Workspace back (afterEach).
  */
+import { byCell } from "./cell-id.ts";
 import { expect, type Locator, type Page, test } from "@playwright/test";
 import { type Actor, connectSession, newSimText, type Prefs, type SessionClient } from "@zhinu/core";
 import { pickDesign } from "./design-picker.ts";
@@ -18,7 +19,7 @@ let c: SessionClient | undefined;
 let prefsBefore: Prefs | undefined;
 test.afterEach(async () => {
   // Opening and importing cells adds them to Recent and the Workspace: put both back (batch 30's lesson).
-  if (c && prefsBefore) await c.call("prefs.set", { prefs: { workspace: prefsBefore.workspace ?? { zhinu: [] }, recent: prefsBefore.recent ?? { zhinu: [] } } as Prefs }).catch(() => undefined);
+  if (c && prefsBefore) await c.call("prefs.set", { prefs: { workspace: prefsBefore.workspace ?? { cells: [] }, recent: prefsBefore.recent ?? { zhinu: [] } } as Prefs }).catch(() => undefined);
   c?.close();
   c = undefined;
   prefsBefore = undefined;
@@ -33,7 +34,7 @@ async function open(page: Page): Promise<{ w: Locator; cell: string }> {
   await c.call("cell.open", { id: cell });
   await page.goto(`/?design=${encodeURIComponent(cell)}`);
   await expect(page.locator(".conn-live")).toBeVisible();
-  await expect(page.locator(`.app[data-design="${cell}"]`)).toBeVisible({ timeout: 15_000 });
+  await expect(page.locator(`.app${byCell("data-design", cell)}`)).toBeVisible({ timeout: 15_000 });
   await page.getByRole("button", { name: "Simulate", exact: true }).click();
   const w = page.locator(".simw");
   await expect(w.getByLabel("Data View")).toBeVisible();
@@ -136,7 +137,7 @@ test("the window keeps its cell when another window opens another cell (D0456)",
   await expect(w.locator(".win-cell")).toContainText("divider_tb_");
   // The schematic window picks sim_rc: the page follows it; the Simulation window stays on the divider's copy.
   await pickDesign(page, "fixture/sim_rc");
-  await expect(page.locator('.app[data-design="fixture/sim_rc"]')).toBeVisible({ timeout: 15_000 });
+  await expect(page.locator('.app:is([data-design="fixture/sim_rc"], [data-design="sim_rc"])')).toBeVisible({ timeout: 15_000 });
   await expect(w.locator(".win-cell")).toContainText("divider_tb_");
   await expect(w.getByLabel("Data View")).toBeVisible();
   // A test's name opens the window's own cell's file, not the front cell's (review fix 1).
@@ -144,4 +145,40 @@ test("the window keeps its cell when another window opens another cell (D0456)",
   await expect(tests).toContainText("check");
   await tests.getByRole("button", { name: "check", exact: true }).click();
   await expect(page.locator(".code, .file-edit").filter({ hasText: "* divider copy's own test" }).first()).toBeVisible({ timeout: 10_000 });
+});
+
+test("a test clicked before the list of test files has come still opens (batch 46)", async ({ page }) => {
+  // The setup's tests and the test files are two answers: hold the second, as a slow moment does.
+  const held = { on: false, queue: [] as (() => void)[] };
+  const filesIds = new Set<number>();
+  const read = (m: string | Buffer) => {
+    try {
+      return JSON.parse(String(m)) as { id?: number; method?: string };
+    } catch {
+      return {}; // not JSON: passed on as it is
+    }
+  };
+  await page.routeWebSocket(/\/rpc$/, (ws) => {
+    const server = ws.connectToServer();
+    ws.onMessage((m) => {
+      const r = read(m);
+      if (r.method === "sim.files" && r.id !== undefined) filesIds.add(r.id);
+      server.send(m);
+    });
+    server.onMessage((m) => {
+      const { id } = read(m);
+      if (held.on && id !== undefined && filesIds.has(id)) held.queue.push(() => ws.send(m));
+      else ws.send(m);
+    });
+  });
+  const { w } = await open(page);
+  held.on = true;
+  const text = newSimText("early").replace(/\n\.op\n/, "\n* clicked early\n.op\n");
+  await c!.call("dispatch", { commands: { type: "sim.file.write", args: { name: "early", text } } as never });
+  await c!.call("sim.setup.edit", { ops: [{ op: "test.set", test: { name: "early" } }], why: "e2e" });
+  await w.getByLabel("Data View").getByRole("region", { name: "Tests" }).getByRole("button", { name: "early", exact: true }).click();
+  await expect(page.getByText("early.cir isn't there")).toHaveCount(0);
+  held.on = false;
+  for (const send of held.queue.splice(0)) send();
+  await expect(page.locator(".code, .file-edit").filter({ hasText: "* clicked early" }).first()).toBeVisible({ timeout: 10_000 });
 });

@@ -351,6 +351,17 @@ describe("inside sub-assemblies", () => {
     expect(applyPoint(s.transforms["gb/b"]!, [0, 0, 0])[2]).toBeCloseTo(0, 5);
     expect(s.inside!.map((f) => f.instance)).toEqual(["gb/a", "gb/b"]);
   });
+  it("put in its place, it goes there whole: its wheels stay turned as they were (batch 47)", () => {
+    // Tipped and off its place; the wheels free to turn, without the gears that would hold one to the other.
+    const g = at([100, 50, 7], turn(norm([1, 2, 1]), 50)), v = nest(g), ms = [...top, ...inner.filter((m) => m.mate !== "gear")];
+    const s = solveMates(v, ms), was = Object.fromEntries(v.instances.map((i) => [i.id, i.transform]));
+    expect(s.checks.every((c) => c.holds)).toBe(true);
+    for (const w of ["gb/a", "gb/b"]) {
+      const before = compose(inverse(was.gb!), was[w]!), after = compose(inverse(s.transforms.gb!), s.transforms[w]!);
+      expect(turned(compose(inverse(before), after), [1, 0, 0], Z)).toBeCloseTo(0, 6);
+    }
+    expect(s.inside!.map((f) => f.instance)).toEqual(["gb/a", "gb/b"]);
+  });
   it("a gear inside drives the other gear there, and the gearbox stays where it is", () => {
     for (const ms of [[...top, ...inner], inner]) {
       const v = nest(), f = makeDriver(v, ms, { instance: "gb/a" }).at(60);

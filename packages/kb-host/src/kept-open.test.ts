@@ -47,6 +47,19 @@ const nextCtimeTick = (path: string) => {
   throw new Error("the file clock didn't move");
 };
 
+describe("a file moved while the knowledge base is opened (batch 44 rME)", () => {
+  it("is found where it is now, not \"no such file\"", async () => {
+    const root = tree({ ...newKbFiles("T"), "a.md": A("A"), "p/z.md": A("Z").replace("id: a", "id: z"), "p/y.md": A("Y").replace("id: a", "id: y") });
+    const opening = openKb(root); // listed, and the first file read; the rest after this turn
+    renameSync(join(root, "p/z.md"), join(root, "p/moved.md"));
+    rmSync(join(root, "p/y.md"));
+    const { index } = await opening;
+    expect(Object.keys(index.files)).toContain("p/moved.md");
+    expect(Object.keys(index.files)).not.toContain("p/z.md");
+    expect(Object.keys(index.files)).not.toContain("p/y.md");
+  });
+});
+
 describe("the kept plain open (batch 37 s1)", () => {
   it("hands back the last open while nothing changed, racy files included (checked by content)", async () => {
     const root = tree({ ...newKbFiles("T"), "a.md": A("A one") }); // all just written: racy

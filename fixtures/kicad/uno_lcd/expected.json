@@ -1,0 +1,239 @@
+{
+  "description": "A character display in the live run (batch 48, D0542): a 16x2 display DS1 on an Arduino Uno over four data lines, wired as Arduino's LiquidCrystal examples are: RS on D12, E on D11, D4 to D7 on D5, D4, D3 and D2, R/W to ground. RV1 sets the contrast, R1 (220 ohm, chosen for the example) feeds the backlight. The sketch is fixtures/firmware/lcd.ino. The display has no SPICE model (Sim.Enable 0).",
+  "generatedBy": "fixtures/kicad/build.ts",
+  "nets": [
+    {
+      "name": "",
+      "nodes": [
+        "A1.27",
+        "DS1.4"
+      ]
+    },
+    {
+      "name": "",
+      "nodes": [
+        "A1.26",
+        "DS1.6"
+      ]
+    },
+    {
+      "name": "",
+      "nodes": [
+        "A1.20",
+        "DS1.11"
+      ]
+    },
+    {
+      "name": "",
+      "nodes": [
+        "A1.19",
+        "DS1.12"
+      ]
+    },
+    {
+      "name": "",
+      "nodes": [
+        "A1.18",
+        "DS1.13"
+      ]
+    },
+    {
+      "name": "",
+      "nodes": [
+        "A1.17",
+        "DS1.14"
+      ]
+    },
+    {
+      "name": "",
+      "nodes": [
+        "DS1.3",
+        "RV1.2"
+      ]
+    },
+    {
+      "name": "",
+      "nodes": [
+        "DS1.15",
+        "R1.2"
+      ]
+    },
+    {
+      "name": "",
+      "nodes": [
+        "DS1.2",
+        "R1.1",
+        "RV1.1",
+        "A1.5"
+      ]
+    },
+    {
+      "name": "",
+      "nodes": [
+        "DS1.1",
+        "DS1.5",
+        "DS1.16",
+        "RV1.3",
+        "A1.6",
+        "A1.7",
+        "A1.29"
+      ]
+    },
+    {
+      "name": "",
+      "nodes": [
+        "A1.15"
+      ]
+    },
+    {
+      "name": "",
+      "nodes": [
+        "A1.16"
+      ]
+    },
+    {
+      "name": "",
+      "nodes": [
+        "A1.21"
+      ]
+    },
+    {
+      "name": "",
+      "nodes": [
+        "A1.22"
+      ]
+    },
+    {
+      "name": "",
+      "nodes": [
+        "A1.23"
+      ]
+    },
+    {
+      "name": "",
+      "nodes": [
+        "A1.24"
+      ]
+    },
+    {
+      "name": "",
+      "nodes": [
+        "A1.25"
+      ]
+    },
+    {
+      "name": "",
+      "nodes": [
+        "A1.28"
+      ]
+    },
+    {
+      "name": "",
+      "nodes": [
+        "A1.1"
+      ]
+    },
+    {
+      "name": "",
+      "nodes": [
+        "A1.8"
+      ]
+    },
+    {
+      "name": "",
+      "nodes": [
+        "A1.4"
+      ]
+    },
+    {
+      "name": "",
+      "nodes": [
+        "A1.3"
+      ]
+    },
+    {
+      "name": "",
+      "nodes": [
+        "A1.2"
+      ]
+    },
+    {
+      "name": "",
+      "nodes": [
+        "A1.30"
+      ]
+    },
+    {
+      "name": "",
+      "nodes": [
+        "A1.9"
+      ]
+    },
+    {
+      "name": "",
+      "nodes": [
+        "A1.10"
+      ]
+    },
+    {
+      "name": "",
+      "nodes": [
+        "A1.11"
+      ]
+    },
+    {
+      "name": "",
+      "nodes": [
+        "A1.12"
+      ]
+    },
+    {
+      "name": "",
+      "nodes": [
+        "A1.13"
+      ]
+    },
+    {
+      "name": "",
+      "nodes": [
+        "A1.14"
+      ]
+    },
+    {
+      "name": "",
+      "nodes": [
+        "A1.31"
+      ]
+    },
+    {
+      "name": "",
+      "nodes": [
+        "A1.32"
+      ]
+    },
+    {
+      "name": "",
+      "nodes": [
+        "DS1.7"
+      ]
+    },
+    {
+      "name": "",
+      "nodes": [
+        "DS1.8"
+      ]
+    },
+    {
+      "name": "",
+      "nodes": [
+        "DS1.9"
+      ]
+    },
+    {
+      "name": "",
+      "nodes": [
+        "DS1.10"
+      ]
+    }
+  ]
+}
