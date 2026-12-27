@@ -479,6 +479,7 @@ export class Viewer {
     this.ghost.clear();
     this.beforeLayer.clear();
     this.beforeHidden.clear();
+    if (this.beforePlaced) this.posed = undefined;
     this.beforePlaced = false;
     this.el.dataset["before"] = "";
     for (const p of plates) {
@@ -559,6 +560,8 @@ export class Viewer {
     // Keep the camera only once it was framed: an earlier show() superseded before it framed (React's
     // effects run twice in development) would otherwise leave the camera where it started, inside the model.
     if (!keepCamera || !this.framed) this.frameAll();
+    // Moved while the shapes were read (a joint driven): the new bodies go where the parts were put, not back.
+    if (this.posed) this.walkPose(this.posed);
     this.paint(this.lastHighlights, this.lastHoleTones);
     this.paintEdges(this.lastEdgeMarks);
     this.hoverAgain();
@@ -1456,6 +1459,7 @@ export class Viewer {
     if (!transforms && this.onTaken) return;
     // Something else moves the parts: the walkthrough that had them ends (Niulang 0260).
     if (transforms && this.onTaken) { const f = this.onTaken; this.onTaken = undefined; f(); }
+    this.posed = transforms;
     const at = (inst: string, own: Transform) => transforms?.[inst] ?? own;
     const place = (o: THREE.Object3D, t: Transform) => { o.position.set(...t.translate); o.quaternion.set(...t.rotate); };
     for (const b of this.bodies.values()) place(b.group, at(b.spec.instance, b.spec.transform));
@@ -1476,6 +1480,13 @@ export class Viewer {
       ring.matrix.decompose(h.mesh.position, h.mesh.quaternion, new THREE.Vector3());
     }
     this.render();
+  }
+
+  /** What `setPose` was last given, for bodies that come after it. */
+  private posed: Record<string, Transform> | undefined;
+  /** Are the parts where this `setPose` put them, with nothing after it? */
+  isPosed(transforms: Record<string, Transform>): boolean {
+    return this.posed === transforms;
   }
 
   /** An instance's transform as shown (from its first body or plate). */

@@ -138,6 +138,78 @@ test("Niulang: an arrow between two wheels offers gear and asks for a belt's tee
   await shots(page, "gear-clash");
 });
 
+/** Wheel A driven to 60° from its row, with the gear in place. */
+async function driveTo60(page: Page, a: string) {
+  const drive = page.getByTestId("drive-row");
+  await drive.getByLabel("What to drive").selectOption(`free:${a}:0`);
+  await drive.getByTestId("drive-slider").fill("60");
+  await expect(drive.getByTestId("drive-value")).toHaveAttribute("data-value", "60");
+  await expect.poll(async () => Math.abs(await spun(page, a))).toBeCloseTo(60, 1);
+}
+/** The model the window has now is marked, and `other` waits until it has been read again. */
+const marked = (page: Page) => hook(page, (t) => { (window as unknown as { was: unknown }).was = (t as unknown as { model(): unknown }).model(); });
+const other = (page: Page) => expect.poll(() => hook(page, (t) => (t as unknown as { model(): unknown }).model() !== (window as unknown as { was: unknown }).was), { timeout: 30_000 }).toBe(true);
+const wheelGear = async () => {
+  const [, a, b] = (await call("niulang.assembly.get", { item: IDS[3] })).instances.map((i: { id: string }) => i.id) as [string, string, string];
+  gear = (await call("niulang.mate.add", { assembly: IDS[3], mate: { mate: "gear", title: "Gears", a: { instance: a, ref: "Wheel side hole1" }, b: { instance: b, ref: "Wheel side hole1" }, ratio: [20, 40] } })).mate.id;
+  return [a, b] as const;
+};
+
+test("Niulang: a joint driven before the assembly has been read again after a mate's change stays where it was put", async ({ page }) => {
+  test.setTimeout(180_000);
+  // The answers to the assembly's readings are held while `holding`: a slow server.
+  const held: (() => void)[] = [];
+  let holding = false;
+  await page.routeWebSocket(/\/rpc/, (ws) => {
+    const there = ws.connectToServer();
+    ws.onMessage((m) => { if (holding && (JSON.parse(String(m)) as { method?: string }).method === "niulang.open") held.push(() => there.send(m)); else there.send(m); });
+  });
+  const [a, b] = await wheelGear();
+  await open(page, IDS[3]!);
+  if (!(await page.getByTestId("item-card").count())) await page.getByTestId("item-header").click();
+  const teeth = page.getByTestId("mates").locator(".nl-mate", { hasText: "gear" }).getByLabel("Teeth, first : second");
+  await expect(teeth).toHaveValue("20 : 40", { timeout: 20_000 });
+  holding = true;
+  await teeth.fill("20:60");
+  await teeth.press("Enter");
+  // The mates are the new ones, the parts not read again yet: the row can be used.
+  await expect.poll(() => held.length, { timeout: 20_000 }).toBeGreaterThan(0);
+  await expect(teeth).toHaveValue("20 : 60");
+  await page.getByTestId("item-card").getByRole("button", { name: "Close" }).click();
+  await driveTo60(page, a);
+  await marked(page);
+  holding = false;
+  for (const f of held.splice(0)) f();
+  await other(page);
+  await expect(page.getByTestId("drive-value")).toHaveAttribute("data-value", "60");
+  await expect.poll(async () => Math.abs(await spun(page, a))).toBeCloseTo(60, 1);
+  expect((await spun(page, b)) / (await spun(page, a))).toBeCloseTo(-1 / 3, 2);
+});
+
+test("Niulang: a part changed while a joint is driven comes in where the joint has it", async ({ page }) => {
+  test.setTimeout(180_000);
+  const [a] = await wheelGear();
+  await open(page, IDS[3]!);
+  await driveTo60(page, a);
+  // Wheel A gets thicker, and its new shape comes late: after the row is back at 60°.
+  let go = () => {}, asked = 0;
+  const later = new Promise<void>((r) => { go = r; });
+  await page.route((u) => decodeURIComponent(u.href).includes(IDS[1]!), async (r) => { asked++; await later; await r.continue(); });
+  await marked(page);
+  const wheel = Object.values((await call("niulang.item.get", { item: IDS[1] })).bodies as { body: { id: string } }[])[0]!.body.id;
+  const pad = (await call("niulang.body.get", { body: wheel })).features[0].feature.id as string;
+  await call("niulang.feature.edit", { feature: pad, set: { length: 5 } });
+  await other(page);
+  await expect.poll(() => asked, { timeout: 20_000 }).toBeGreaterThan(0);
+  await expect(page.getByTestId("drive-value")).toHaveAttribute("data-value", "60");
+  const loaded = await page.getByTestId("viewer").getAttribute("data-loaded");
+  go();
+  await expect(page.getByTestId("viewer")).not.toHaveAttribute("data-loaded", loaded!, { timeout: 30_000 });
+  await expect.poll(async () => Math.abs(await spun(page, a))).toBeCloseTo(60, 1);
+  await expect(page.getByTestId("drive-value")).toHaveAttribute("data-value", "60");
+  await call("niulang.feature.edit", { feature: pad, set: { length: 4 } });
+});
+
 test("Niulang: in a machine, the gearbox's own wheels turn from the same Drive row", async ({ page }) => {
   test.setTimeout(180_000);
   const g = await call("niulang.assembly.get", { item: IDS[3] });
