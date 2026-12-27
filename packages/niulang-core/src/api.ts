@@ -28,6 +28,7 @@ import type { WalkStepDraft, WalkthroughView } from "./walkthrough.ts";
 import type { CableSpec, LengthProposalRecord, Route, RouteDraft, RouteGeometry } from "./route.ts";
 import type { LengthProposal, RouteDriveReport } from "./route-plan.ts";
 import type { Mesh } from "./engine.ts";
+import type { SliceLayers } from "./slice-layers.ts";
 import type { HitAnswer, Mate, MateDraft, MateEnd, MateProposal, MateSolveReport, MateSuggestion, MateType, NestedMate } from "./mates.ts";
 import type { Sketch, SketchDraft, SketchSupport } from "./sketch.ts";
 import type { SketchOp } from "./sketch-edit.ts";
@@ -507,7 +508,7 @@ export interface Methods {
    * (Niulang D0003).
    */
   /** `corner` (batch 18 item 5, Niulang D0137): name the corner where `faces` meet, at this point (body mm); the ref is a point. */
-  "ref.name": { params: { body: string; name: string; role?: NamedRef["role"]; faces: number[]; /** The body's shape the numbers are of (`body.faces`' `shape`, a body's `stepHash`): refused when it has another now (Qixi Q0105). */ shape?: string; corner?: Vec3; by: string }; result: NamedRef };
+  "ref.name": { params: { body: string; name: string; role?: NamedRef["role"]; faces: number[]; corner?: Vec3; by: string }; result: NamedRef };
   "ref.rename": { params: { ref: string; name: string; by: string }; result: NamedRef };
   "interface.add": { params: { assembly: string; interface: Omit<Interface, "id" | "kind" | "about" | "provenance">; by: string }; result: Interface };
   /** Pair every board hole with the nearest mount ref (within a few mm), as proposals the person keeps or drops. */
@@ -530,7 +531,7 @@ export interface Methods {
    */
   /** What mending a mesh would find and do (Niulang 0249); changes nothing. `hole`: the widest hole to close, mm (none given: 0, so each is listed with its size). */
   "mesh.look": { params: { body: string; hole?: number; join?: number }; result: MeshLook };
-  "body.faces": { params: { body: string; limit?: number }; result: { body: string; total: number; faces: FaceRow[]; /** The shape the numbers are of, for `ref.name` and `direct` (Qixi Q0105). */ shape: string; text: string } };
+  "body.faces": { params: { body: string; limit?: number }; result: { body: string; total: number; faces: FaceRow[]; text: string } };
   /**
    * An exact body from a mesh body (Niulang 0248): its flat, round, cone and ball faces as exact surfaces, meeting in exact
    * edges, as one closed solid beside the mesh, which stays as it is. Checked first: valid, and no further from the mesh than
@@ -847,6 +848,30 @@ export interface Methods {
    * with the pieces to saw for its frames under it. `write` false: only the answer.
    */
   "export.parts": { params: { item: string; out?: string; write?: boolean; by: string }; result: { item: string; title: string; lines: BomLine[]; supplied: BomLine[]; /** Relative to the knowledge base root. */ file?: string; csv: string; text: string } };
+  /** The person's own slicer (Qixi Q0094, add-on `slicer`): the one found, its printers, and their materials and qualities. */
+  "slicer.get": { params: Record<string, never>; result: SlicerView };
+  /** Where the slicer is, when it isn't found by itself; null: look for it again. People only. Kept in Qixi's settings folder. */
+  "slicer.set": { params: { path: string | null; by: string }; result: SlicerView };
+  /**
+   * Slice a part without the slicer's window. Printer, material and quality: names from the slicer's own lists, what is
+   * chosen there now when left out. `up`: the part's direction that points up (default how it is made, else +Z).
+   * `paths`: its layers too, for the 3D window; `why` says when they are too many to draw.
+   */
+  "slicer.slice": { params: { item: string; printer?: string; material?: string; quality?: string; up?: Vec3; paths?: boolean; by: string }; result: SliceAnswer };
+  /** Stops the slices this person or agent has asked for, of `item` or all: from the call on, also before the engine runs. How many it stopped. */
+  "slicer.stop": { params: { item?: string; by: string }; result: { stopped: number } };
+  /**
+   * For a window that shows a slice. `shape`: a mark of what a slice is of (the bodies' files and the way up), asked for
+   * with `mark`; another mark, another shape. `waiting`: this person's slice of the part waits for another one to end.
+   */
+  "slicer.now": { params: { item: string; mark?: boolean; by: string }; result: { shape?: string; waiting: boolean } };
+  /**
+   * The G-code of a slice (`gcode` of its answer) as a file in the part's 3D view, `derived/exports/`, for the person to
+   * download; an older one of the same name is replaced. Refused when the part changed since. Nothing goes to a printer.
+   */
+  "slicer.save": { params: { item: string; gcode: string; by: string }; result: { /** Relative to the knowledge base root. */ file: string; name: string; bytes: number; text: string } };
+  /** Opens the slicer's own window with the part in it, on the computer Qixi runs on. People only. */
+  "slicer.open": { params: { item: string; up?: Vec3; by: string }; result: { file: string; text: string } };
   /** DXF of one flat face (a ref, by id or name) for laser cutting (Niulang D0167), written into the knowledge base. */
   "export.dxf": { params: { ref: string; out?: string; by: string }; result: ExportAnswer };
   /**
@@ -1061,6 +1086,59 @@ export interface MassAnswer extends Partial<MassProps> {
   text: string;
 }
 
+/** A printer set up in the person's slicer, with the names it knows (Qixi Q0094). */
+export interface SlicerPrinter {
+  name: string;
+  definition: string;
+  nozzle?: string;
+  extruders: number;
+  /** What is chosen in the slicer now. */
+  now: { material?: string; quality?: string; intent?: string; /** A quality profile of the person's own, on top of `quality`. */ profile?: string };
+  /** Each with the qualities the slicer has for it. */
+  materials: { name: string; qualities: string[] }[];
+  /** The one last used there. */
+  active: boolean;
+  bed?: SlicerBed;
+}
+/** The space a printer prints in, mm. `middle`: its zero is in the bed's middle, not in a corner. */
+export interface SlicerBed { x: number; y: number; z: number; round: boolean; middle: boolean }
+export interface SlicerView {
+  /** "Cura 5.8.1"; none when there is none, or it can't be used (`problem`). */
+  program?: string;
+  path?: string;
+  /** The path the person gave. */
+  given?: string;
+  /** Qixi can't slice on this kind of computer yet: a path wouldn't help. */
+  notHere?: boolean;
+  printers: SlicerPrinter[];
+  problem?: string;
+  text: string;
+}
+export interface SliceResult {
+  program: string; printer: string; material: string; quality: string; intent?: string;
+  /** The person's own quality profile on top of `quality`, and what they changed there since, in words with its value. */
+  profile?: string; changed?: string[];
+  /** The slicer's estimate. */
+  seconds: number;
+  /** mm³. */
+  filament: number;
+  /** From the density and diameter in the slicer's material; left out when it has none. */
+  grams?: number;
+  metres?: number;
+  layers: number;
+  raft: number;
+  /** mm above the bed. */
+  top?: number;
+  /** As it stands on the bed, mm. */
+  size: Vec3;
+  up?: Vec3;
+  used: { layerHeight: number; infill: number; supports: boolean; bed: string; nozzleTemperature: number; bedTemperature: number };
+  warnings: string[];
+  /** Bodies of the part that aren't in the slice, and why. */
+  left?: string[];
+}
+/** The result, or what the person has to choose first. */
+export interface SliceAnswer { result?: SliceResult; ask?: { words: string; options: string[] }; paths?: SliceLayers; why?: string; /** The slice's G-code, for `slicer.save`; or why there is none to save. */ gcode?: string; noGcode?: string; text: string }
 export interface ExportAnswer {
   /** Path relative to the knowledge base root (GET /kb-file/<file>). */
   file: string;
@@ -1137,8 +1215,6 @@ export interface DirectCommand {
   item?: string;
   faces?: string[];
   pick?: number[];
-  /** The body's shape `pick`'s numbers are of (its `stepHash`, or `body.faces`' `shape`): refused when it has another now (Qixi Q0105). */
-  shape?: string;
   name?: string;
   distance?: number;
   move?: [number, number, number];

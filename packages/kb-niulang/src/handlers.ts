@@ -10,7 +10,7 @@
  * found: `lost`), and the next write to that body stores the result.
  */
 import { pinOf } from "./tslot.ts";
-import { ownBody, ownFaces, refNamed } from "./by-name.ts";
+import { refNamed } from "./by-name.ts";
 import { libraryPlace, libraryFindText } from "./library.ts";
 import { type CellContext, findCell, libraryAdd, libraryUses, ownCellsText, placedHash, placeOwnCell } from "./cells.ts";
 import { type Actor, STANDARD_HARDWARE_LIBRARY } from "@zhinu/core";
@@ -80,6 +80,7 @@ import { cellNamesNow, holdIndexSaves, listProjects, readCellTableText, viewFold
 import { parseCellTable, pickRow, rowChoices } from "@zhinu/core";
 import { bodiesUsing, BodyNotFound, bodyCommands, cutsOf, paramValues, stepsOf } from "./body.ts";
 import { outputsCommands } from "./outputs.ts";
+import { slicerHandlers } from "./slicer.ts";
 import { bodyColoursOf, colourCommands } from "./colours.ts";
 import { boardView } from "./board.ts";
 import { heightClaims, loadNiulang, type NiulangData, openNiulangKb, refUsers, sideAbout } from "./kb.ts";
@@ -377,17 +378,6 @@ export function makeHandlers(rootArg: string, opts: HandlerOptions = {}): Handle
   }
 
   /**
-   * Face numbers are of one shape of the body (Qixi Q0105): the part rebuilt since, the same number is another face, and
-   * a Delete took that one. `shape` is what the asker counted on; nothing given: as before. A STEP changed outside since
-   * it was read keeps its old hash in the knowledge base, and a window shows it by that one.
-   */
-  async function sameShape(b: { value: { title: string; stepHash?: string | undefined; id: string }; step: string }, shape: string | undefined): Promise<void> {
-    if (!shape || shape === hashBytes(new Uint8Array(readFileSync(join(root, b.step))))) return;
-    if (shape === b.value.stepHash && !bodies.isBuilding(b.value.id)) return;
-    throw new Error(`${b.value.title} changed since those faces were picked, so their numbers can be other faces now. Nothing was changed: pick them again`);
-  }
-
-  /**
    * A mesh file's faces are found by our own reader, so they can change while the file doesn't (Niulang 0248: a flat between
    * two rounded corners was read as one huge round). A round face named before that and not there now is lost, and says so;
    * else it would go on standing for an axis the part doesn't have. Only rounds are asked: a flat was never read wrong.
@@ -608,7 +598,6 @@ export function makeHandlers(rootArg: string, opts: HandlerOptions = {}): Handle
     for (const op of ops) {
       if (op.op !== "external" || op.source?.kind !== "edge") continue;
       const pick = op.source.edge;
-      ownFaces(d, item, undefined, { edges: [pick] }); // the sketch's own part, as `checkSketchSource` asks of a sketch's
       const ids = ("between" in pick ? pick.between : [pick.of]).map((x) => refId(x) ?? x);
       // Stored by id (names change, D0003).
       if ("between" in pick) pick.between = [ids[0]!, ids[1]!]; else pick.of = ids[0]!;
@@ -686,7 +675,7 @@ export function makeHandlers(rootArg: string, opts: HandlerOptions = {}): Handle
     const nested = (listed?.lines ?? []).filter((l) => d.assemblies.has(l.cell)).map((l) => `${l.title} is an assembly: what it is made of is in its own parts list.`);
     return { bom: { lines, supplied: listed?.supplied ?? [] }, notes: [...[item, ...(listed?.lines ?? []).map((l) => l.cell)].flatMap((c) => cutsOf(d, c).notes), ...nested] };
   };
-  const outputs = outputsCommands({ root, parts: partsOf, checkMaking: (m) => checkMaking(root, m), open, write, isAgent: (by) => writerFor(by, opts).kind === "agent", ensureCollection, engine: getEngine, recompute: (body, by) => handlers["body.recompute"]({ body, by }).then((a) => ({ ...(a.tree.result ? { result: a.tree.result } : {}), text: a.text })), assembly: (item) => handlers["assembly.get"]({ item }), touch: (rel) => journal.touch(rel),
+  const { handlers: outputs, forSlicer, sliceMark, keepSlice } = outputsCommands({ root, parts: partsOf, checkMaking: (m) => checkMaking(root, m), open, write, isAgent: (by) => writerFor(by, opts).kind === "agent", ensureCollection, engine: getEngine, recompute: (body, by) => handlers["body.recompute"]({ body, by }).then((a) => ({ ...(a.tree.result ? { result: a.tree.result } : {}), text: a.text })), assembly: (item) => handlers["assembly.get"]({ item }), touch: (rel) => journal.touch(rel),
     // A parameter moved bound sketch dimensions (D0196): the sketches that follow them, and the bodies built on any of them.
     sketchesMoved: async (ids, by) => {
       const followed: string[] = [];
@@ -903,16 +892,15 @@ export function makeHandlers(rootArg: string, opts: HandlerOptions = {}): Handle
         ...(f.normal ? { dir: f.normal } : f.axis ? { dir: f.axis } : {}), ...(f.radius !== undefined ? { radius: f.radius } : {}), ...(f.hollow !== undefined ? { hollow: f.hollow } : {}), ...(f.fit ? { fit: f.fit } : {}), ...(names.has(f.index) ? { ref: names.get(f.index)! } : {}),
       }));
       const lines = faces.map((f) => `${f.face}: ${f.surface === "plane" ? `flat, facing ${v3(f.dir)}, middle ${v3(f.at)}` : f.surface === "cylinder" ? `round${f.hollow === undefined ? "" : f.hollow ? " (a hole)" : " (a shaft)"}, Ø${+(2 * f.radius!).toFixed(4)}, axis ${v3(f.dir)} through ${v3(f.at)}` : `neither flat nor round, middle ${v3(f.at)}`}, ${+f.area.toFixed(2)} mm²${f.fit ? `, ${fitWords(f)}` : ""}${f.ref ? `, named ${f.ref}` : ""}`);
-      return { body, total: step.faces.length, faces, shape: step.hash, text: [`${b.value.title}${b.value.mesh ? ` (${meshWords(b.value)})` : ""}: ${step.faces.length} face${step.faces.length === 1 ? "" : "s"}${faces.length < step.faces.length ? `, the ${faces.length} largest` : ""}. Millimetres.`, ...lines].join("\n") };
+      return { body, total: step.faces.length, faces, text: [`${b.value.title}${b.value.mesh ? ` (${meshWords(b.value)})` : ""}: ${step.faces.length} face${step.faces.length === 1 ? "" : "s"}${faces.length < step.faces.length ? `, the ${faces.length} largest` : ""}. Millimetres.`, ...lines].join("\n") };
     },
-    async "ref.name"({ body, name, role, faces, shape, corner, by }) {
+    async "ref.name"({ body, name, role, faces, corner, by }) {
       if (!name.trim()) throw new Error("a ref needs a name");
       if (!faces.length) throw new Error("pick at least one face");
       if (corner && faces.length < 2) throw new Error("a corner is where two or more faces meet: give them all");
       const { data: d } = await open();
       const b = d.bodies.get(body);
       if (!b) throw new NotFound(`no body "${body}" (bodies: ${[...d.bodies.keys()].join(", ") || "none"})`);
-      await sameShape(b, shape);
       await storeRematch(d, body, by);
       const step = await readStep(join(root, b.step));
       const picked = faces.map((i) => {
@@ -982,6 +970,8 @@ export function makeHandlers(rootArg: string, opts: HandlerOptions = {}): Handle
     ...reviewHandlers({ root, journal, open, bodyGet: (body) => handlers["body.get"]({ body }), assemblyView: async (item) => strip(await assemblyView(item)) }),
     // Drawings (add-on `drawings`, Niulang D0174–D0178): kb-niulang/src/drawing.ts.
     ...drawingHandlers({ root, madeExact: async () => madeExact((await open()).data), tolerances: async (item) => partTolerances((await open()).data, item), items: () => handlers["items.list"]({}), item: (item) => handlers["item.get"]({ item }), engine: getEngine, write, ensureCollection, touch: (rel, created) => journal.touch(rel, created), faceWords, nameFaces: async (body, faces, name, by) => (await handlers["ref.name"]({ body, name, role: "other", faces, by })).id, harness: (assembly, route) => harnessSource({ root, open, routeGet: (p) => handlers["route.get"](p), assemblyTitle: async (asm) => (await assemblyView(asm)).item.title, linkOn: () => methodOn("fit.check", on) }, assembly, route) }),
+    // The person's own slicer (add-on `slicer`, Qixi Q0094): kb-niulang/src/slicer.ts.
+    ...slicerHandlers({ mesh: forSlicer, mark: sliceMark, keep: keepSlice, isAgent: (by) => writerFor(by, opts).kind === "agent" }),
     // Strength simulation (add-on `checks`, Niulang 0251): kb-niulang/src/strength.ts.
     // A part's natural frequencies and steady heat are the same add-on's (Niulang 0261): vibration.ts, heat.ts.
     ...((c: StrengthContext) => ({ ...strengthHandlers(c), ...vibrationHandlers(c), ...heatHandlers(c) }))({ root, open, write, ensureCollection, item: (item) => handlers["item.get"]({ item }), faceWords, nameFaces: async (body, faces, name, by) => (await handlers["ref.name"]({ body, name, role: "other", faces, by })).id }),
@@ -1113,7 +1103,7 @@ export function makeHandlers(rootArg: string, opts: HandlerOptions = {}): Handle
       return { sketch: r.sketch, report: r.report, item: itemId!, made: r.made, ...(r.did ? { did: r.did } : {}), usedBy };
     },
     // A direct edit in one call (Niulang D0049, D0050): picked faces named first, then a direct feature.
-    async direct({ op, body, item, faces, pick, shape, name, distance, move, axis, angle, axisRef, axisEdge, factor, about, plane, planeRef, hole, join: near, within, copy, title, reason, inferred, by }) {
+    async direct({ op, body, item, faces, pick, name, distance, move, axis, angle, axisRef, axisEdge, factor, about, plane, planeRef, hole, join: near, within, copy, title, reason, inferred, by }) {
       if (isBodyOp(op)) {
         // The whole body, in place or as a copy (Niulang 0240).
         if (faces?.length || pick?.length) throw new Error(`${op} takes the whole body, not faces (to move some faces, use ${op === "rotate-body" ? "rotate" : "move"})`);
@@ -1124,21 +1114,18 @@ export function makeHandlers(rootArg: string, opts: HandlerOptions = {}): Handle
       const { data: d0 } = await open();
       // By name: on the body or part asked for; without either, a name several parts have is refused (batch 43 rn2).
       const on = body ? [body] : item ? [...d0.bodies.values()].filter((b) => b.item === item).map((b) => b.value.id) : undefined;
-      ownBody(d0, item, body); // before a face is named below
       const refs = (faces ?? []).map((x) => refNamed(d0, x, on)?.id ?? x);
-      ownFaces(d0, item, body, { faces: refs });
       if (pick?.length) {
         if (!body) throw new Error("say which body the picked faces are on");
         const { data: d } = await open();
         const b = d.bodies.get(body);
         if (!b) throw new NotFound(`no body "${body}" (bodies: ${[...d.bodies.keys()].join(", ") || "none"})`);
-        await sameShape(b, shape);
         let label = name?.trim();
         if (!label) {
           const step = await readStep(join(root, b.step));
           label = faceWords(b.value.title, pick.map((i) => step.faces[i]).filter((f): f is FaceFit => !!f));
         }
-        refs.push((await handlers["ref.name"]({ body, name: label, role: "other", faces: pick, ...(shape ? { shape } : {}), by })).id);
+        refs.push((await handlers["ref.name"]({ body, name: label, role: "other", faces: pick, by })).id);
       }
       if (!refs.length) throw new Error("say which faces: refs by id or name (faces), or face numbers on a body (body + pick)");
       let turn = axis;

@@ -33,6 +33,7 @@ const use = async () => {
     const r = await post({ code });
     if (r.ok) return go();
     say(r.error || NO);
+    if (r.again) { $("in").disabled = false; return; }
   } catch { say("Qixi didn't answer. Try again."); $("in").disabled = false; return; }
   $("in").hidden = true;
   $("paste").hidden = false;
@@ -44,6 +45,13 @@ const look = async (text) => {
   history.replaceState(null, "", location.pathname + location.search);
   try {
     const r = await post({ code, look: true });
+    if (r.again) {
+      // The link still works: a button to try it again, as it is no longer in the address bar.
+      say(r.error);
+      $("paste").hidden = true; $("in").hidden = false; $("in").textContent = "Try again";
+      $("in").onclick = () => { $("in").onclick = use; $("in").hidden = true; $("paste").hidden = false; look(text); };
+      return;
+    }
     if (!r.ok) { say(r.error || NO); return; }
     if (r.app) return use();
     say("This link signs this browser in as " + r.person + " (" + r.level + "). It stays signed in until it is removed or " + r.days + " days have passed.");

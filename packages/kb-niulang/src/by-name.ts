@@ -35,36 +35,3 @@ export function refNamed(d: NiulangData, x: string, bodies?: readonly string[]):
   };
   return pick(on.filter((r) => low(r.name) === low(x))) ?? pick(on.filter((r) => r.aliases.some((a) => low(a) === low(x))));
 }
-
-/** The part (cell) a body is in. */
-export const partOf = (d: NiulangData, body: string): string | undefined => d.trees.get(body)?.item ?? d.bodies.get(body)?.item;
-const titleOf = (d: NiulangData, item: string) => d.items.get(item)?.value.title ?? item;
-
-/** A feature works on a body of its own part (Qixi Q0105): another part's, given beside `item`, is refused before anything is written. */
-export function ownBody(d: NiulangData, item: string | undefined, body: string | undefined): void {
-  const of = body && item?.trim() ? partOf(d, body) : undefined;
-  if (of && of !== item) throw new Error(`${d.bodies.get(body!)?.value.title ?? body} is a body of ${titleOf(d, of)}, not of ${titleOf(d, item!)}: a feature works on a body of its own part. Nothing was changed: give a body of ${titleOf(d, item!)}, or ask for the feature in ${titleOf(d, of)}`);
-}
-
-/**
- * The edges and faces a feature is given are its own part's (Qixi Q0105). `picks`: what was asked, in any of the shapes a
- * feature takes them: `edges` ({between} or {of}), `faces`, `edge`. A name nobody has is left for what names it.
- */
-export function ownFaces(d: NiulangData, item: string | undefined, body: string | undefined, picks: Record<string, unknown>): void {
-  const mine = item?.trim() || (body && partOf(d, body));
-  if (!mine) return;
-  const bodies = body ? [body] : [...d.bodies.values()].filter((b) => b.item === mine).map((b) => b.value.id);
-  const one = (x: unknown, what: string) => {
-    if (typeof x !== "string") return;
-    const r = refNamed(d, x, bodies) ?? (body ? undefined : refNamed(d, x)), of = r && partOf(d, r.body);
-    if (r && of && of !== mine) throw new Error(`${what}${r.name} is on ${titleOf(d, of)}, not on ${titleOf(d, mine)}: a feature takes the edges and faces of its own part. Nothing was changed: pick on ${titleOf(d, mine)}`);
-  };
-  const edge = (e: unknown) => {
-    if (typeof e === "string") return one(e, "");
-    const p = e as { between?: unknown; of?: unknown } | null | undefined;
-    if (Array.isArray(p?.between)) for (const x of p.between) one(x, "the edge at ");
-    else one(p?.of, "the edges around ");
-  };
-  for (const k of ["edges", "faces"]) if (Array.isArray(picks[k])) for (const e of picks[k] as unknown[]) edge(e);
-  edge(picks.edge);
-}

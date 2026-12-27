@@ -28,7 +28,7 @@ import { lensProblems, useLens } from "./review-lens.tsx";
 import { CornerCard } from "./corners.tsx";
 import { DrawSection } from "./draw-model.tsx";
 import { MatesSection } from "./mates-panel.tsx";
-import { MeasurementsSection, shapeOf, toolState, useTools } from "./tools.tsx";
+import { MeasurementsSection, toolState, useTools } from "./tools.tsx";
 import { MassLine } from "./outputs-ui.tsx";
 import { type Card, useNiulang } from "./state.tsx";
 import { typeNameOf } from "./type-names.ts";
@@ -270,7 +270,7 @@ function FaceCard({ c, host, onClose }: { c: Extract<Card, { kind: "face" }>; ho
         {/* Name… only for grouping several faces, a face with no name, or one piece of a split face (Niulang D0104). */}
         {(group || !ref || split) && (
           <NameForm label={group ? `Name these ${group.length} faces…` : split ? "Name this piece…" : "Name…"} onName={(name, role) => void s.run("Naming…", async () => {
-            await s.call("ref.name", { body: spec!.view.body.id, name, role, faces: group ?? [c.face], ...shapeOf(spec) });
+            await s.call("ref.name", { body: spec!.view.body.id, name, role, faces: group ?? [c.face] });
             s.setPicked(undefined);
             await reload();
           })} />
@@ -335,7 +335,7 @@ function EdgeCard({ c, host, onClose }: { c: Extract<Card, { kind: "edge" }>; ho
         {([[fa, ra], [fb, rb]] as const).map(([f, r]) => (
           <div key={f} className="nl-small">
             {r ? <RefName r={r} onRename={(name) => void s.run("Renaming…", async () => { await s.call("ref.rename", { ref: r.id, name }); await s.reload(s.model!.id); })} />
-              : <NameForm label={`Name face ${f}…`} onName={(name, role) => void s.run("Naming…", async () => { await s.call("ref.name", { body: spec!.view.body.id, name, role, faces: [f], ...shapeOf(spec) }); await s.reload(s.model!.id); })} />}
+              : <NameForm label={`Name face ${f}…`} onName={(name, role) => void s.run("Naming…", async () => { await s.call("ref.name", { body: spec!.view.body.id, name, role, faces: [f] }); await s.reload(s.model!.id); })} />}
           </div>
         ))}
       </div>

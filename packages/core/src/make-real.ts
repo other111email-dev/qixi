@@ -83,7 +83,7 @@ export function makeReal(f: RealFacts): RealStep[] {
       says: !l ? "Needs the board first" : !fab ? "Not written yet" : fab.old ? "Older than the board: write them again" : "Written, and as new as the board",
     },
     {
-      key: "case", title: "Case", text: "In the 3D window, put the board into an assembly with the parts around it, and look whether they clash.", open: "niulang",
+      key: "case", title: "Case", text: "In Niulang, put the board into an assembly with the parts around it, and look whether they clash.", open: "niulang",
       ...(f.inCase[0] ? { item: f.inCase[0].id } : {}),
       done: !!l && f.inCase.length > 0,
       says: f.inCase.length ? `${l ? "In" : "No board yet, but this cell is in"} ${f.inCase.map((a) => `${a.name} with ${n(a.others, "other part")}`).join(", ")}` : "Not in an assembly with other parts yet",

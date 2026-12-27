@@ -244,30 +244,6 @@ export function faceDistance(a: FaceFingerprint, b: FaceFingerprint): number {
   return moved / size + areaChange + turn / 10;
 }
 
-/**
- * Picked faces of a body after its shape changed (Qixi Q0105): face numbers are of one shape only, so each picked face
- * is looked for in the new one by its place and form. Undefined when one of them isn't surely there: gone, or as near
- * to a face that was beside it (a hole taken out next to a hole of the same size), or two are as near.
- */
-export function followFaces(before: readonly FaceFit[], after: readonly FaceFit[], picked: readonly number[]): number[] | undefined {
-  const out: number[] = [];
-  for (const i of picked) {
-    const was = before[i];
-    if (!was) return undefined;
-    let best: { f: FaceFit; d: number } | undefined, second = Infinity;
-    for (const f of after) {
-      const d = faceDistance(was, f);
-      if (d === Infinity) continue;
-      if (!best || d < best.d) { second = best?.d ?? Infinity; best = { f, d }; } else if (d < second) second = d;
-    }
-    if (!best || second - best.d < 1e-6 || out.includes(best.f.index)) return undefined;
-    const { f, d } = best;
-    if (before.some((b) => b.index !== i && faceDistance(b, f) <= d)) return undefined;
-    out.push(f.index);
-  }
-  return out;
-}
-
 /** FITTED (Niulang D0009): how far a face may change and still be "the same face". */
 export const MATCH_MOVE_MM = 5;
 export const MATCH_AREA = 0.25;

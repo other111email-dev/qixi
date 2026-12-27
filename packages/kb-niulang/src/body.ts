@@ -111,7 +111,7 @@ import type { Writer } from "@zhinu/kb";
 import { DERIVED_DIR } from "@zhinu/core";
 import { listFiles, readConfig, recordWrite } from "@zhinu/kb-host";
 import { dropTolerances, keepTolerances, toleranceRow } from "./tolerances.ts";
-import { featureNamed, ownBody, ownFaces as ownPicks, refNamed } from "./by-name.ts";
+import { featureNamed, refNamed } from "./by-name.ts";
 import type { NiulangData } from "./kb.ts";
 import { fingerprintOf, geometryOf } from "@niulang/core";
 import { hashBytes, readStep } from "./step.ts";
@@ -1377,7 +1377,6 @@ export function bodyCommands(ctx: BodyContext) {
       return there.id;
     }
     const sk = solvedSketch(d, parseSketch({ id: keepId ?? `sketch-${slug(item)}-${d.sketches.size + 1}`, ...(raw as object) }), "the sketch");
-    for (const x of sk.external ?? []) if (x.source.kind === "edge") ownPicks(d, item, undefined, { edges: [x.source.edge] });
     if (open === "section" ? !sketchPoint(sk) : !open) profileOf(sk); // readable errors before anything is written (D0028); a sweep's path is open (D0147)
     ctx.ensureCollection(viewFileIn(ctx.root, mech, "sketches.json"));
     await write(viewFileIn(ctx.root, mech, "sketches.json"), { ...sk, provenance: undefined } as unknown as Record<string, unknown>, by);
@@ -1779,8 +1778,6 @@ export function bodyCommands(ctx: BodyContext) {
     const [a, b] = [face, wall].map((r) => ({ id: r.body, body: d.bodies.get(r.body)?.value, item: d.trees.get(r.body)?.item ?? d.bodies.get(r.body)?.item }));
     for (const x of [a!, b!]) if (x.body) exactOnly(x.body, "a snap fit");
     if (!a!.item || a!.item !== b!.item) throw new Error(`the two bodies must be in the same part, drawn closed (${a!.id} is in ${a!.item ?? "no part"}, ${b!.id} in ${b!.item ?? "no part"})`);
-    ownBody(d, item, body || undefined);
-    ownPicks(d, item, undefined, { faces: [face.id, wall.id] });
     const { feature: _f, title, at, through, along, ...rest } = draft;
     const frame = snapFrame(face.geometry, wall.geometry, 0);
     const place = along ?? alongOf(frame, (at ?? wall.faces[0]?.centroid ?? (wall.geometry as { origin: Vec3 }).origin) as Vec3);
@@ -1814,9 +1811,6 @@ export function bodyCommands(ctx: BodyContext) {
     if ("tolerances" in draft) throw new Error("a tolerance is set on its size once the feature is there: tolerance.set (niulang_tolerance)");
     let { data: d } = await ctx.open();
     body ||= undefined;
-    ownBody(d, item, body);
-    ownPicks(d, item, body, draft as unknown as Record<string, unknown>);
-    if (draft.feature === "split" && draft.of) ownBody(d, item, draft.of.body);
     // Bars are solids side by side, so a frame is a body of its own unless a body is named (Niulang 0254): one left empty (its frame deleted), else a new one.
     if (!body && draft.feature === "frame") {
       body = [...d.trees.values()].find((t) => t.item === item && t.value.bodyKind !== "mesh" && t.value.features.every((x) => d.features.get(x)?.value.deleted))?.value.body;
@@ -2125,7 +2119,6 @@ export function bodyCommands(ctx: BodyContext) {
     if (bad.length) throw new Error(`can't change ${bad.join(", ")} of a feature (make a new one instead)`);
     // Expressions (Niulang D0164): a string on a numeric field binds it, a plain number unbinds it.
     const asked = Object.keys(set), asked0: Record<string, unknown> = set;
-    ownPicks(d, f.item, f.value.body, set); // only what is given now: what was kept before is left as it is
     const split = splitEdit(set, f.value.feature);
     const exprs: Record<string, string> = { ...(f.value.exprs ?? {}) };
     const numbers: Record<string, unknown> = { ...split.numbers };

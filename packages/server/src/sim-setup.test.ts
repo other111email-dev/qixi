@@ -9,7 +9,7 @@ import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { boardStack, collectDrcItems, copperKey, PARASITICS_CALCULATION } from "@zhinu/board";
-import { type Actor, connectSession, pinLocation, type SessionClient } from "@zhinu/core";
+import { type Actor, connectSession, pinLocation, RAW_MAX, type SessionClient } from "@zhinu/core";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { serve } from "./index.ts";
 import { findNgspice } from "./sim/ngspice.ts";
@@ -109,6 +109,17 @@ describe.skipIf(!ngspice.available)("runs of the setup with ngspice", () => {
       expect(got.results.map((l) => l.pass)).toEqual([true, false, true, false]);
       expect(got.table?.rows[0]).toMatchObject({ output: "tran/vout", failed: 2 });
       expect(got.summary.fail).toBe(2);
+      // A waveform that is too much to read whole gives no number, not one from the part that was read.
+      const most = RAW_MAX.values;
+      RAW_MAX.values = 12;
+      try {
+        await c.call("sim.runs.reevaluate", { dir: r.dir });
+        const cut = await c.call("sim.runs.get", { dir: r.dir });
+        expect(cut.results).toHaveLength(4);
+        for (const l of cut.results) expect(l.outputs["tran/vout"]).toMatchObject({ value: null, pass: false, error: expect.stringMatching(/not evaluated: .*only the first 12 values were read/) });
+      } finally {
+        RAW_MAX.values = most;
+      }
       // Re-evaluate with a wider spec: no simulating, every point passes.
       await c.call("sim.setup.edit", { ops: [{ op: "output.set", output: { test: "tran", name: "vout", expr: "average(V(\"/VOUT\"))", spec: { min: "3", max: "7" } } }] });
       const re = await c.call("sim.runs.reevaluate", { dir: r.dir });

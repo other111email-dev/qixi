@@ -26,9 +26,9 @@ import { basename, delimiter, dirname, isAbsolute, join, relative, resolve } fro
 import { isInside } from "@zhinu/kb-host";
 import { blankVerilog, type BridgeUse, parseVcd, VERILOG_DIR, VERILOG_MAX_BYTES, VERILOG_MODEL, VERILOG_TOP, VERILOG_TOP_FILE, type VerilogProblem, verilogMainOk, verilogNameOk, type VerilogTool, verilogTop, type VerilogUse, withoutKbEnv } from "@zhinu/core";
 import { sharedKbPath } from "../access/methods.ts";
-import { fenceArgs, programFolder } from "../fence.ts";
 import { detectContainment } from "../python/native.ts";
-import type { NgspiceInfo } from "./ngspice.ts";
+import { boxNeeded, boxState, NO_BOX } from "./box.ts";
+import { LOG_KEPT, type NgspiceInfo } from "./ngspice.ts";
 
 // ---------- Files ----------
 
@@ -267,7 +267,7 @@ export async function verilogTool(ng: NgspiceInfo, fresh = false): Promise<Veril
   const icarus = await findIcarus(fresh);
   if (!icarus.tool.available) return icarus.tool;
   const link = ng.available ? findIvlng(ng, icarus) : (ng.install ?? "ngspice isn't installed");
-  return { ...icarus.tool, ...(typeof link === "string" ? { available: false, why: link } : {}), contained: detectContainment() === "bubblewrap" };
+  return { ...icarus.tool, ...(typeof link === "string" ? { available: false, why: link } : {}), contained: (await boxState()).works };
 }
 
 // ---------- Running a program with limits ----------
@@ -293,7 +293,7 @@ function program(cmd: string, args: string[], o: { cwd: string; timeoutMs: numbe
     let timedOut = false;
     const env = withoutKbEnv(process.env);
     // Icarus reads these: only what Qixi says goes.
-    for (const k of Object.keys(env)) if (/^(IVERILOG|VVP|IVL)/i.test(k)) delete env[k];
+    for (const k of Object.keys(env)) if (/^(IVERILOG|VVP|IVL)/i.test(k) || (boxNeeded() && !/^(PATH|LANG|LC_\w+)$/.test(k))) delete env[k];
     const p = spawn(cmd, args, { cwd: o.cwd, env, stdio: ["ignore", "pipe", "pipe"], windowsHide: true, detached: process.platform !== "win32" });
     const add = (d: Buffer) => {
       if (out.length < KEEP_OUTPUT) out += d.toString("latin1");
@@ -324,27 +324,7 @@ function compileBox(cmd: string, args: string[], dir: string, icarus: Icarus): [
   const [c, a] = limited(cmd, args, COMPILE_FILE_KB);
   if (detectContainment() !== "bubblewrap") return [c, a];
   const ro = ["/usr", "/bin", "/sbin", "/lib", "/lib32", "/lib64", "/etc/ld.so.cache", "/nix/store"].filter(existsSync).flatMap((p) => ["--ro-bind", p, p]);
-  return ["bwrap", [...ro, "--dev", "/dev", "--proc", "/proc", "--tmpfs", "/tmp", "--ro-bind", icarus.root!, icarus.root!, "--bind", dir, dir, "--unshare-all", "--die-with-parent", "--new-session", "--chdir", dir, c, ...a]];
-}
-
-/**
- * The fence ends with the program it was made for, and everything in it: firmware in the same circuit (D0526) writes its
- * serial text just after ngspice closes its pipe, and was killed before it could. So the first process waits for the
- * others, 3 s at most, as finishFirmware does. In the fence /proc shows only its own: bwrap (1), this shell, and those.
- */
-const WAIT_FOR_ALL = `"$@"; s=$?; i=0; while [ $i -lt 60 ]; do n=0; for p in /proc/[0-9]*; do case "\${p#/proc/}" in 1|$$) ;; *) n=1 ;; esac; done; [ $n = 0 ] && break; i=$((i+1)); sleep 0.05; done; exit $s`;
-
-/**
- * The simulation itself: only its run's folder writable, no network, and of the rest only the system, ngspice and
- * `reads` (the knowledge base, models, Icarus) are there (fence.ts). ngspice keeps a scratch file in /tmp (C's tmpfile),
- * so it gets an empty one of its own.
- */
-export function verilogRunBox(dir: string, reads: string[] = []): (cmd: string, args: string[]) => { command: string; args: string[] } {
-  return (cmd, args) => {
-    const [command, a] = limited(cmd, args, Math.ceil(VERILOG_RESULT_BYTES / 1024));
-    if (detectContainment() !== "bubblewrap") return { command, args: a };
-    return { command: "bwrap", args: [...fenceArgs({ reads: [...reads, programFolder(cmd)], writes: dir, chdir: dir }), "/bin/sh", "-c", WAIT_FOR_ALL, "sh", command, ...a] };
-  };
+  return ["bwrap", [...ro, "--dev", "/dev", "--tmpfs", "/tmp", "--ro-bind", icarus.root!, icarus.root!, "--bind", dir, dir, "--unshare-all", "--die-with-parent", "--new-session", "--chdir", dir, c, ...a]];
 }
 
 // ---------- Compiling and checking ----------
@@ -377,7 +357,8 @@ const WHY: [RegExp, string][] = [
 export function compiledProblem(vvp: string, icarusRoot: string, data: ReadonlySet<string>): string | undefined {
   for (const line of vvp.split("\n")) {
     // What is outside strings: opcodes, and system functions Icarus writes bare ($time).
-    const bare = line.replace(/"(?:[^"\\]|\\.)*"/g, '""');
+    // (One left open is matched too, to its end: else every quote in it is tried again with all that follows.)
+    const bare = line.replace(/"(?:[^"\\]|\\.)*("?)/g, (_, end) => (end ? '""' : '"'));
     // A string left open would go on in the next line for Icarus's engine, and its text be read as code from there
     // (`line 1 "a\" writes such a name), so what is read here wouldn't be what runs.
     if (bare.replaceAll('""', "").includes('"')) return "the compiled file has a name or text Qixi can't read (a \\ before a closing quote, as in a `line directive)";
@@ -431,9 +412,8 @@ export function icarusProblems(out: string, files: ReadonlySet<string>): Verilog
 }
 
 /** The ports a part's module really has, as compiled, against those read from the text (core parseVerilog). */
-function portProblem(vvp: string, p: VerilogUse): string | undefined {
-  const lines = vvp.split("\n");
-  const at = lines.findIndex((l) => new RegExp(`\\.scope module, "zhinu_${p.key}" "${p.module.replace(/\$/g, "\\$")}"`).test(l));
+function portProblem(lines: readonly string[], p: VerilogUse): string | undefined {
+  const at = lines.findIndex((l) => l.includes(`.scope module, "zhinu_${p.key}" "${p.module}"`));
   if (at < 0) return `${p.ref}: module ${p.module} isn't in the compiled file`;
   const real: string[] = [];
   for (let i = at + 1; i < lines.length && /^\s+\./.test(lines[i]!); i++) {
@@ -461,6 +441,9 @@ export interface CompiledVerilog {
 export async function compileVerilog(icarus: Icarus, parts: VerilogUse[], sources: ReadonlyMap<string, VerilogSources>): Promise<CompiledVerilog | { problems: VerilogProblem[] }> {
   const fail = (text: string) => ({ problems: [{ text }] });
   if (!icarus.tool.available || !icarus.iverilog || !icarus.root) return fail(icarus.tool.why ?? "Icarus Verilog isn't installed");
+  // On a server an editor wrote this text: compiled in its box, or not at all.
+  const box = await boxState();
+  if (box.needed && (!box.works || detectContainment() !== "bubblewrap")) return fail(NO_BOX(box.why));
   const all = new Map([...sources.values()].flatMap((s) => s.files.map((f) => [f.name, f.text] as const)));
   const mains = [...new Set(parts.map((p) => p.file))];
   for (const f of mains) if (!all.has(f)) return fail(`${f} isn't in the cell any more`);
@@ -514,7 +497,8 @@ export async function compileVerilog(icarus: Icarus, parts: VerilogUse[], source
     // Linux stops Icarus there; elsewhere it is only refused.
     if (statSync(join(dir, "zhinu-out.vvp")).size >= COMPILE_FILE_KB * 1024) return fail(`it compiles to over ${COMPILE_FILE_KB / 1024} MB, more than Qixi runs`);
     const vvp = readFileSync(join(dir, "zhinu-out.vvp"), "latin1");
-    const bad = compiledProblem(vvp, icarus.root, new Set([...names].filter((n) => /\.(hex|mem)$/i.test(n)))) ?? parts.map((p) => portProblem(vvp, p)).find(Boolean);
+    const lines = vvp.split("\n");
+    const bad = compiledProblem(vvp, icarus.root, new Set([...names].filter((n) => /\.(hex|mem)$/i.test(n)))) ?? parts.map((p) => portProblem(lines, p)).find(Boolean);
     if (bad) return fail(bad);
     // `$finish(0)` ends the Verilog without a word, and its outputs would hold with nothing said: make it say so.
     const heard = vvp.replace(/"\$finish", \d+'s?b[01]+ \{0 0 0\}/g, '"$finish" {0 0 0}');
@@ -552,20 +536,17 @@ export function clearVerilog(dir: string): void {
   for (const f of [...Object.values(LINKS), PROGRAM_FILE]) rmSync(join(dir, f), { force: true });
 }
 
-/** What a job keeps of a program's output (jobs.ts, its default): the rest is lost. */
-const LOG_KEPT = 32 << 20;
-
 /**
  * Why a finished run's voltages can't be trusted, from ngspice's log (undefined: the Verilog ran). ngspice exits well and
  * writes every output as 0 V when the link fails (seen: "d_cosim failed to load simulation binary").
  */
-export function verilogProblem(log: string, marker: string): string | undefined {
+export function verilogProblem(log: string, marker: string, printed = log.length): string | undefined {
   const said = log.split("\n").map((l) => l.trim()).filter((l) => /failed to load simulation binary|no entry function|Icarus shim failed|mismatched XSPICE\/co-simulator|can not be reused|Cannot open (shared|dynamic) library|Cannot open DLL|unable to find definition of model/i.test(l));
   if (/unable to find definition of model|unknown model type/i.test(log) && /d_cosim/i.test(log)) return "this ngspice has no d_cosim code model, which runs the Verilog. Use the ngspice that comes with Qixi, or a newer one";
   if (said.length) return `ngspice's link to Icarus failed, so the parts' outputs mean nothing: ${[...new Set(said)].slice(0, 3).join(" · ").slice(0, 500)}`;
   // Icarus ran ahead of the circuit, which then changed in that time: an input would reach the Verilog late (d_cosim, vpi.c).
   if (/time reversal/i.test(log)) return "the Verilog and the circuit lost step, so the parts' outputs can't be trusted: the simulation's time step is too long for how fast the Verilog's outputs change. Give the .tran a largest step (its fourth number) well below the shortest time between two changes, such as .tran 5n 20u 0 5n";
-  if (log.length >= LOG_KEPT) return `the Verilog prints more than ${LOG_KEPT >> 20} MB, so what went wrong after that can't be seen: print less ($display)`;
+  if (printed >= LOG_KEPT) return `the Verilog prints more than ${LOG_KEPT >> 20} MB, so what went wrong after that can't be seen: print less ($display)`;
   if (!log.includes(marker)) return "the Verilog never started, or was ended while it ran (it may use 2 GB of memory), so the parts' outputs mean nothing";
   return undefined;
 }
@@ -579,8 +560,9 @@ const when = (s: number) => (s < 2e-9 ? "the start" : s < 1e-6 ? `${Number((s * 
  * nothing gives.
  */
 export function verilogLevels(parts: readonly VerilogUse[], bridges: readonly BridgeUse[], vcd: string | undefined): { error?: string; warnings: string[] } {
-  const signals = new Map((vcd === undefined ? [] : parseVcd(vcd)).map((s) => [s.name.toLowerCase(), s]));
   const warnings: string[] = [];
+  const signals = new Map((vcd === undefined ? [] : parseVcd(vcd, warnings)).map((s) => [s.name.toLowerCase(), s]));
+  if (warnings.length) warnings.splice(0, Infinity, `Too much for one run: ${warnings.join("; ")}. Whether an output was unknown (x) or off (z) after that can't be told.`);
   const unseen: string[] = [];
   for (const p of parts) {
     for (const b of p.bits) {

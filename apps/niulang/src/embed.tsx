@@ -28,7 +28,7 @@ import { OnItsPart } from "./sketch-part.tsx";
 import { type CellSlot, NiulangCtx, type NiulangState, SlotsCtx, useAppState, useCellState } from "./state.tsx";
 import { type KbCall, type KbInkEvents, kbInkStore, type NiulangInkStore } from "./stores.ts";
 import { useWalkPlay } from "./walkthrough-open.tsx";
-import { cellsShown, putAllAway, putAside, putStrayAway, undoShown, useWindowAddons, windowKeys } from "./windows-core.tsx";
+import { putAllAway, undoOwn, useWindowAddons, windowKeys } from "./windows-core.tsx";
 import { unfinished } from "./unfinished.ts";
 import { frontView, VIEW_IDS } from "./windows.ts";
 
@@ -125,18 +125,17 @@ export function NiulangHost({ page, onKeys, onInk }: { page: HostPage; onKeys(k:
   // The tools and forms are one page's, on the window in front. Another window in front, or another cell in it, and they
   // are put away before anything of the new cell shows: nothing half-typed goes on to a cell it wasn't meant for.
   const cell = page.windows[VIEW_IDS[front]!]?.cell ?? "";
-  // One that waits for a click in the picture goes on when only the window in front is another (Q0105).
-  const shown = VIEW_IDS.map((v) => page.windows[v]?.cell ?? "");
-  const was = useRef({ front, cell });
+  const was = useRef(`${front}\n${cell}`);
   useLayoutEffect(() => {
-    const { front: f, cell: other } = was.current;
-    was.current = { front, cell };
-    if (f === front && other === cell) return void putStrayAway(shown);
-    if ((f !== front || !other ? putAside(shown) : putAllAway()) && other && other !== cell) {
+    const is = `${front}\n${cell}`;
+    if (was.current === is) return;
+    const other = was.current.split("\n")[1];
+    was.current = is;
+    if (putAllAway() && other && other !== cell) {
       const title = now.current.state.items.find((i) => i.id === other)?.title ?? other;
       now.current.page.say(`The 3D window left ${title}: the tool or form open on it was closed, nothing of it was kept.`);
     }
-  }, [front, cell, shown.join("\n")]);
+  }, [front, cell]);
   useLayoutEffect(() => () => void putAllAway(), []);
 
   useWindowAddons(page.features);
@@ -153,7 +152,18 @@ export function NiulangHost({ page, onKeys, onInk }: { page: HostPage; onKeys(k:
   const keysNow = useRef(keymap);
   keysNow.current = keymap;
   useEffect(() => {
-    const undo = (kind: "undo" | "redo") => { const { page: p, state: s } = now.current; undoShown(client, kind, p.say, cellsShown(s, p.front.sketch)); };
+    /** The cells the window in front shows: a sketch's part, a part, an assembly with its parts. Undo stays in them. */
+    const cells = (): string[] => {
+      const { page: p, state: s } = now.current;
+      if (p.front.sketch) return [p.front.sketch.item];
+      return [...new Set([...(s.selected ? [s.selected] : []), ...(s.model && s.model.id === s.selected ? s.model.instances.map((i) => i.view.item.id) : [])])];
+    };
+    const undo = (kind: "undo" | "redo") => {
+      const c = cells();
+      const { page: p } = now.current;
+      if (!c.length) return p.say("Open a cell in the 3D window first.");
+      void undoOwn(client, kind, p.say, c);
+    };
     onKeys({
       busy: (id) => { const s = now.current.slots[(VIEW_IDS as readonly string[]).indexOf(id)]; return !!s && !!unfinished(s); },
       take(e) {
@@ -228,7 +238,7 @@ function Said({ s }: { s: NiulangState }) {
 }
 
 /** A 3D window: the cell the page gave it, with its features, tools and cards. */
-export function NiulangView({ panelId, searchFirst, find }: { panelId: string; searchFirst?: number | undefined; /** The page's own Find in this window's cell, shown while there is a breadboard to find on. */ find?: React.ReactNode }) {
+export function NiulangView({ panelId, searchFirst }: { panelId: string; searchFirst?: number | undefined }) {
   const l = useLive();
   const s = l?.slots[(VIEW_IDS as readonly string[]).indexOf(panelId)];
   if (!l || !s) return <Waiting />;
@@ -236,7 +246,7 @@ export function NiulangView({ panelId, searchFirst, find }: { panelId: string; s
     <Around l={l} state={s}>
       {s.slot.front && <EngineNote client={l.client} />}
       {s.slot.front && <Said s={s} />}
-      <ViewWindow panelId={panelId} ink={l.ink} searchFirst={searchFirst} find={find} />
+      <ViewWindow panelId={panelId} ink={l.ink} searchFirst={searchFirst} />
     </Around>
   );
 }

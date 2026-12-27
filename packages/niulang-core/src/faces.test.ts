@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { faceDistance, fingerprintOf, fitFaces, followFaces, geometryOf, matchFaces, type StepMesh, stepFaces } from "./faces.ts";
+import { faceDistance, fingerprintOf, fitFaces, geometryOf, matchFaces, type StepMesh, stepFaces } from "./faces.ts";
 import { writeStep } from "./step-writer.ts";
 
 /** A mesh from faces given as triangle lists (each face → one brep_faces range). */
@@ -46,18 +46,6 @@ describe("face fingerprints (Niulang D0009)", () => {
     const g = geometryOf([c!]);
     expect(g.type).toBe("axis");
     if (g.type === "axis") expect(g.origin).toEqual([3, 4, 6]);
-  });
-
-  it("follows picked faces into the part's next shape, whatever their numbers are there (Qixi Q0105)", () => {
-    const before = fitFaces([mesh([square(0), tube(3, 4, 2, 6), tube(20, 20, 2, 6)])]);
-    // A face put before them: every number is one more.
-    expect(followFaces(before, fitFaces([mesh([square(9), square(0), tube(3, 4, 2, 6), tube(20, 20, 2, 6)])]), [1, 0])).toEqual([2, 1]);
-    // The picked one gone: never the one beside it, however alike.
-    const pair = fitFaces([mesh([tube(3, 4, 2, 6), tube(8, 4, 2, 6)])]);
-    expect(followFaces(pair, fitFaces([mesh([tube(8, 4, 2, 6)])]), [0])).toBeUndefined();
-    expect(followFaces(pair, fitFaces([mesh([tube(8, 4, 2, 6)])]), [1])).toEqual([0]);
-    // Two as near as each other: not sure, so not said.
-    expect(followFaces(fitFaces([mesh([square(0)])]), fitFaces([mesh([square(1), square(-1)])]), [0])).toBeUndefined();
   });
 
   it("finds a ref's faces again when they moved a little, and not when they're gone", () => {

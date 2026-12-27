@@ -1,6 +1,6 @@
 /** The dock layout kept per cell (batch 36 q2, D0520): what is saved and what comes back. */
 import { describe, expect, it } from "vitest";
-import { assemblyWindows, layoutToRestore, mergeDockLayouts, restorableLayout, savableLayout, saveLayoutPatch } from "./dock-memory.ts";
+import { layoutToRestore, mergeDockLayouts, restorableLayout, savableLayout, saveLayoutPatch } from "./dock-memory.ts";
 
 const leaf = (id: string, views: string[], activeView = views[0]) => ({ type: "leaf", data: { id, views, activeView }, size: 300 });
 const panel = (id: string, contentComponent: string, params?: Record<string, unknown>) => ({ id, contentComponent, ...(params ? { params } : {}) });
@@ -29,17 +29,6 @@ describe("savableLayout", () => {
     expect((s["panels"] as Record<string, { params?: Record<string, unknown> }>)["schematic-1"]!.params).toEqual({ cell: "a", viewOnly: true, path: "/" });
     expect(savableLayout({ grid: {}, panels: { p: { id: "p", contentComponent: "x", params: { big: "x".repeat(70_000) } } } })).toBeUndefined();
     expect(savableLayout({ panels: {} })).toBeUndefined();
-  });
-});
-
-describe("a layout window that showed the assembly (Q0099)", () => {
-  const w = (id: string, cell?: string) => ({ id, ...(cell ? { params: { cell } } : {}) });
-  it("is the 3D window now, where the cell has a breadboard and no PCB", () => {
-    const windows = [w("schematic-1"), w("board"), w("board-x", "a"), w("board-y", "b")];
-    expect(assemblyWindows(windows, "a", ["schematic", "breadboard"])).toEqual(["board", "board-x"]);
-    expect(assemblyWindows(windows, "a", ["schematic", "breadboard", "layout"])).toEqual([]);
-    expect(assemblyWindows(windows, "a", ["schematic", "assembly"])).toEqual([]);
-    expect(assemblyWindows([...windows, w("view")], "a", ["breadboard"])).toEqual([]);
   });
 });
 

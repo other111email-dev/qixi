@@ -13,13 +13,14 @@ import { freeOrbit, levelUp } from "@qixi/workbench/orbit";
 import { LineMaterial } from "three/examples/jsm/lines/LineMaterial.js";
 import { LineSegments2 } from "three/examples/jsm/lines/LineSegments2.js";
 import { LineSegmentsGeometry } from "three/examples/jsm/lines/LineSegmentsGeometry.js";
-import { type BodyColours, type BodyView, type Box3, boxInView, fitDistance, unionBox, colourOfFace, type Corner, type InkBody, cornersOf, isCornerRef, type FaceFit, fitFace, followFaces, type MeasureTarget, type MeshEdge, meshEdges, type NamedRef, nearestSnap, placeTarget, type RouteSegment, type SnapPoint, snapPoints, type StrengthField, type Transform, type Vec3 } from "@niulang/core";
+import { type BodyColours, type BodyView, type Box3, boxInView, fitDistance, unionBox, colourOfFace, type Corner, type InkBody, cornersOf, isCornerRef, type FaceFit, fitFace, type MeasureTarget, type MeshEdge, meshEdges, type NamedRef, nearestSnap, placeTarget, type RouteSegment, type SliceLayers, type SnapPoint, snapPoints, type StrengthField, type Transform, type Vec3 } from "@niulang/core";
 import { colourVertices } from "./colour-vertices.ts";
 import { scaleColour } from "./strength-colours.ts";
 import { colourRuns, decodeStepMesh, faceOfTriangle, materialOf, readStep, STEP_MESH_SUFFIX, stepFaces, type OcctMesh, type OcctResult, type StepFace } from "@qixi/step";
 import { designedRange } from "./designed.ts";
 import { facesInfo, refFaces, type FaceInfo } from "./faces.ts";
 import { fetchKbFile } from "./kb-file.ts";
+import { SliceScene } from "./slice-scene.ts";
 import { knownMeshes } from "./meshes-known.ts";
 import { type CubeTarget, ViewCube, viewDir } from "./view-cube.ts";
 
@@ -106,9 +107,6 @@ export interface Ink3dLine {
   /** A text or step number lying on its plane: the picture of it, where (top left, or centre), its plane and size in mm. */
   text?: { canvas: HTMLCanvasElement; at: readonly number[]; normal: readonly number[]; right: readonly number[]; wMm: number; hMm: number; centre: boolean };
 }
-
-/** A body shown in another shape than before: where its picked faces are now, or undefined when one isn't surely there (Qixi Q0105). */
-export interface Reshaped { key: string; follow(faces: readonly number[]): number[] | undefined }
 
 interface LoadedBody {
   spec: BodySpec;
@@ -230,8 +228,6 @@ export class Viewer {
   /** Drawn in the view by a layer of its own (the breadboard and its run, Niulang 0257): counted by Fit, never picked here. */
   readonly extra = new THREE.Group();
   private bodies = new Map<string, LoadedBody>();
-  /** The bodies last shown, also while nothing is (the breadboard over them): what picked face numbers are of. */
-  private lastShown = new Map<string, LoadedBody>();
   private holes = new Map<string, { spec: HoleSpec; mesh: THREE.Mesh }>();
   private markers = new THREE.Group();
   private plates = new Map<string, { spec: PlateSpec; mesh: THREE.Mesh }>();
@@ -367,7 +363,7 @@ export class Viewer {
       }
       this.dragging = false;
       this.resting = e;
-      const hit = this.covered ? undefined : this.pick(e);
+      const hit = this.covered || this.sliced ? undefined : this.pick(e);
       this.setSnapDot("hover", hit?.kind === "vertex" ? hit.at : undefined);
       this.onHover?.(hit, { x: e.clientX - r.left, y: e.clientY - r.top });
     });
@@ -387,7 +383,7 @@ export class Viewer {
         // a right-click on ink opens the ink's menu (contextmenu), not a face's card
       } else if (click && e.button === 2 && this.onFaceMenu && this.pick(e)?.kind === "face") {
         // a right-click on a face opens its menu (Colour…, Niulang D0227) at contextmenu, not its card
-      } else if (click && !this.covered) this.onClick?.(this.pick(e), e.shiftKey, px);
+      } else if (click && !this.covered && !this.sliced) this.onClick?.(this.pick(e), e.shiftKey, px);
       down = undefined;
     });
     canvas.addEventListener("contextmenu", (e) => {
@@ -428,6 +424,7 @@ export class Viewer {
     this.paint(this.lastHighlights, this.lastHoleTones);
     this.paintEdges(this.lastEdgeMarks);
     this.setDimensions(this.lastDims);
+    if (this.sliceOf) { const { s, colours, at } = this.sliceOf; this.setSlice(s, colours); this.setSliceAt(...at); }
   }
 
   private fitSize() {
@@ -453,9 +450,8 @@ export class Viewer {
     });
   }
 
-  /** Load and show these bodies and holes; resolves when every STEP is read, with the bodies whose shape is another than the one shown before.
-   * `unread`: told of each that can't be read, and the others are shown; without it one that can't be read shows nothing new. */
-  async show(bodies: BodySpec[], holes: HoleSpec[], { keepCamera = false, plates = [] as PlateSpec[], unread }: { keepCamera?: boolean; plates?: PlateSpec[]; unread?: (spec: BodySpec, why: unknown) => void } = {}): Promise<Reshaped[]> {
+  /** Load and show these bodies and holes; resolves when every STEP is read. `unread`: told of each that can't be read, and the others are shown; without it one that can't be read shows nothing new. */
+  async show(bodies: BodySpec[], holes: HoleSpec[], { keepCamera = false, plates = [] as PlateSpec[], unread }: { keepCamera?: boolean; plates?: PlateSpec[]; unread?: (spec: BodySpec, why: unknown) => void } = {}) {
     const gen = ++this.generation;
     const loaded = (await Promise.all(bodies.map(async (spec) => {
       try {
@@ -466,7 +462,7 @@ export class Viewer {
         return [];
       }
     }))).flat();
-    if (gen !== this.generation) return [];
+    if (gen !== this.generation) return;
     this.root.clear();
     this.overlay.clear();
     this.bodies.clear();
@@ -558,13 +554,6 @@ export class Viewer {
     this.paint(this.lastHighlights, this.lastHoleTones);
     this.paintEdges(this.lastEdgeMarks);
     this.hoverAgain();
-    if (!this.bodies.size) return [];
-    const before = this.lastShown;
-    this.lastShown = new Map(this.bodies);
-    return [...this.bodies].flatMap(([key, now]) => {
-      const was = before.get(key);
-      return was && was.spec.view.body.id === now.spec.view.body.id && was.step !== now.step ? [{ key, follow: (faces: readonly number[]) => followFaces(this.geoOf(was).fits, this.geoOf(now).fits, faces) }] : [];
-    });
   }
 
   /** Faces of a ref in this reading, per body key. */
@@ -658,7 +647,7 @@ export class Viewer {
 
   private applyLook() {
     for (const b of this.bodies.values()) {
-      b.group.visible = (!!this.roles || !this.hidden.has(b.spec.key)) && !this.beforeHidden.has(b.spec.key) && !this.elsewhere.has(b.spec.key) && this.strengthOf !== b.spec.key;
+      b.group.visible = (!!this.roles || !this.hidden.has(b.spec.key)) && !this.beforeHidden.has(b.spec.key) && !this.elsewhere.has(b.spec.key) && this.strengthOf !== b.spec.key && !this.sliced;
       for (const m of b.meshes) {
         const role = this.roles?.(b.spec.instance); // a walkthrough's step (Niulang 0260), instead of See through
         const clear = role ? role === "faint" : this.seeThrough && b.spec.kind === "mechanical";
@@ -798,6 +787,7 @@ export class Viewer {
 
   /** What's shown: its box's centre and diagonal (visible bodies only, so hiding the base and fitting shows the lid). */
   private shownBox(): THREE.Box3 {
+    if (this.sliced) return new THREE.Box3(new THREE.Vector3(...this.sliced.box.min), new THREE.Vector3(...this.sliced.box.max));
     const box = new THREE.Box3();
     for (const b of this.bodies.values()) if (b.group.visible) box.expandByObject(b.group);
     for (const p of this.plates.values()) box.expandByObject(p.mesh);
@@ -1568,6 +1558,47 @@ export class Viewer {
     };
     this.swinging = this.win.requestAnimationFrame(tick);
   }
+
+  /**
+   * A slice on the printer (Qixi Q0094, Q0103; slice-scene.ts) instead of the part: `colours` are its kinds' theme
+   * variables, in `SLICE_KINDS`' order. The camera takes in the whole printer the first time, and goes back to where it
+   * was with none.
+   */
+  setSlice(s: SliceLayers | undefined, colours: readonly string[] = []) {
+    if (!s && !this.sliced) return;
+    if (this.sliced) { this.scene.remove(this.sliced.group); this.sliced.dispose(); }
+    const first = !this.sliced;
+    this.sliceOf = s && { s, colours, at: this.sliceOf?.at ?? [Infinity, 1] };
+    this.sliced = undefined;
+    if (s) {
+      const c = (v: string) => new THREE.Color(css(this.el, v));
+      this.sliced = new SliceScene(s, { kinds: colours.map(c), plate: c("--bg").lerp(c("--border"), 0.45), grid: c("--border").lerp(c("--muted"), 0.5), space: c("--accent"), nozzle: c("--muted") });
+      this.scene.add(this.sliced.group);
+      if (first) { this.beforeSlice = { at: this.getCamera(), planes: [this.camera.near, this.camera.far] }; this.inSight = this.sliced.box; this.aim(Viewer.HOME, 0); }
+    } else {
+      this.inSight = undefined; this.aimTo = undefined;
+      if (this.easing) { this.win.cancelAnimationFrame(this.easing); this.easing = 0; }
+      const was = this.beforeSlice;
+      this.beforeSlice = undefined;
+      if (was) { [this.camera.near, this.camera.far] = was.planes; this.camera.updateProjectionMatrix(); this.setCamera(was.at); }
+    }
+    this.el.dataset["slice"] = this.sliced ? String(this.sliced.layers) : "";
+    this.dims.visible = this.edgeLines.visible = this.overlay.visible = this.ink3d.visible = !this.sliced;
+    this.applyLook();
+    this.render();
+  }
+  /** Shows the slice up to a point (0 to 1) of its `layer`'s time, a raft's layers counted, with the nozzle there. */
+  setSliceAt(layer: number, f = 1) {
+    if (!this.sliced || !this.sliceOf) return;
+    this.sliceOf.at = [layer, f];
+    this.sliced.show(layer, f);
+    this.el.dataset["sliceTop"] = String(layer);
+    this.render();
+  }
+  private sliced: SliceScene | undefined;
+  /** What `sliced` was made of, for another theme's colours. */
+  private sliceOf: { s: SliceLayers; colours: readonly string[]; at: [layer: number, f: number] } | undefined;
+  private beforeSlice: { at: ViewerCamera; planes: [number, number] } | undefined;
 
   /** Arrows ending at loaded faces, the way each load pushes (Niulang 0251), in the accent colour. */
   setLoadArrows(arrows: { at: Vec3; dir: Vec3 }[]) {

@@ -37,7 +37,7 @@ export const NIULANG_WRITERS: Readonly<Record<string, true | ((p: Params) => boo
   // Drawings and draw-to-model.
   "drawing.create": true, "drawing.edit": true, "drawing.dimension": true, "drawing.view": true, "drawing.export": true, "draw.keep": true,
   // Files out (into the knowledge base's exports).
-  "export.mesh": true, "export.dxf": true, "export.parts": (p) => p?.write !== false, "sheet.flat": (p) => p?.write !== false,
+  "export.mesh": true, "slicer.save": true, "export.dxf": true, "export.parts": (p) => p?.write !== false, "sheet.flat": (p) => p?.write !== false,
   // Strength simulation (Niulang 0251): a run writes its answer beside the setup, after it has answered.
   "strength.set": true, "strength.run": true,
   // Motion (Niulang 0258): the same.
@@ -61,6 +61,8 @@ export const NIULANG_READS: ReadonlySet<string> = new Set([
   "library.find", "library.uses",
   "drawing.get", "drawing.list", "draw.read", "draw.check", "intent.about",
   "strength.get", "strength.field", "strength.stop", "vibration.get", "vibration.field", "heat.get", "heat.field", "heat.time", "motion.get", "motion.frames", "motion.stop", "engine.get",
+  // The person's slicer (Qixi Q0094): `slicer.set` writes Qixi's own settings folder, not the knowledge base.
+  "slicer.get", "slicer.set", "slicer.slice", "slicer.open", "slicer.stop", "slicer.now",
 ]);
 
 /** Does this call write (so the kept knowledge base is dropped around it)? Unknown names write, to be safe. */

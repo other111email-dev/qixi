@@ -10,7 +10,7 @@
  */
 import { useCellVisit } from "../cell-renames.ts";
 import { chatHasAi } from "@qixi/workbench";
-import { type SimModelInfo, type SimNetlistInfo, type SimStatus } from "@zhinu/core";
+import { simulationsOff, type SimModelInfo, type SimNetlistInfo, type SimStatus } from "@zhinu/core";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useZhinu } from "../context.tsx";
 import { useWindowCell } from "../cell-scope.tsx";
@@ -109,7 +109,7 @@ export function SimulationWindow({ panelId }: { panelId: string }) {
     <>
       {status && !status.available && (
         <div className="sim-missing simw-notice" role="alert">
-          <b>ngspice isn't installed.</b> Zhinü uses your own copy and never downloads it. {status.install}{" "}
+          {status.box?.needed && !status.box.works ? simulationsOff(status) : <><b>ngspice isn't installed.</b> Zhinü uses your own copy and never downloads it. {status.install}</>}{" "}
           <button className="mini" onClick={() => check(true)}>Check again</button>
         </div>
       )}
